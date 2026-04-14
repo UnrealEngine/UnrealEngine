@@ -94,7 +94,7 @@ void UPCGComputeGraph::OnKernelCompilationComplete(int32 InKernelIndex, FCompute
 	else
 	{
 		// We may in general have kernels with no corresponding node.
-		UE_LOG(LogPCG, Verbose, TEXT("Compilation message ignored for kernel index %d which has no associated node."), InKernelIndex);
+		UE_LOGF(LogPCG, Verbose, "Compilation message ignored for kernel index %d which has no associated node.", InKernelIndex);
 	}
 }
 
@@ -105,7 +105,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGComputeGraph::ComputeKernelBindingD
 	const FComputeGraphEdge& GraphEdge = GraphEdges[InBindingIndex];
 
 #if PCG_DATA_DESCRIPTION_LOGGING
-	UE_LOG(LogPCG, Warning, TEXT("Computing data desc for kernel %d, DI '%s', edge index %d (function '%s'), %s"),
+	UE_LOGF(LogPCG, Warning, "Computing data desc for kernel %d, DI '%ls', edge index %d (function '%ls'), %ls",
 		GraphEdge.KernelIndex,
 		*DataInterfaces[GraphEdge.DataInterfaceIndex]->GetName(),
 		InBindingIndex,
@@ -146,7 +146,7 @@ int32 UPCGComputeGraph::GetBindingIndex(const FPCGKernelPin& InKernelPin) const
 	}
 	else
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Kernel pin not registered in compute graph. May be due to unsupported pin type. KernelIndex=%d, PinLabel='%s', Input=%d"),
+		UE_LOGF(LogPCG, Warning, "Kernel pin not registered in compute graph. May be due to unsupported pin type. KernelIndex=%d, PinLabel='%ls', Input=%d",
 			InKernelPin.KernelIndex,
 			*InKernelPin.PinLabel.ToString(),
 			InKernelPin.bIsInput);
@@ -218,20 +218,20 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 			const FPCGDataDesc& DataDesc = InDataDesc->GetDataDescriptions()[DataIndex];
 			const FPCGDataTypeIdentifier& Type = DataDesc.GetType();
 
-			UE_LOG(LogPCG, Display, TEXT("\t\tData Index %d"), DataIndex);
-			UE_LOG(LogPCG, Display, TEXT("\t\t\tType: %s"), *Type.ToString());
-			UE_LOG(LogPCG, Display, TEXT("\t\t\tNum Elements: %s (%s)"), *DataDesc.GetElementCount().ToString(), *UEnum::GetValueAsString(DataDesc.GetElementDimension()));
+			UE_LOGF(LogPCG, Display, "\t\tData Index %d", DataIndex);
+			UE_LOGF(LogPCG, Display, "\t\t\tType: %ls", *Type.ToString());
+			UE_LOGF(LogPCG, Display, "\t\t\tNum Elements: %ls (%ls)", *DataDesc.GetElementCount().ToString(), *UEnum::GetValueAsString(DataDesc.GetElementDimension()));
 
 			if (Type.IsChildOf(FPCGDataTypeInfoTexture2DSingleBase::AsId()) || Type.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
 			{
-				UE_LOG(LogPCG, Display, TEXT("\t\t\tFormat: %s"), *UEnum::GetValueAsString(DataDesc.GetRenderTargetFormat()));
-				UE_LOG(LogPCG, Display, TEXT("\t\t\tTransform: %s"), *DataDesc.GetTextureTransform().ToString());
-				UE_LOG(LogPCG, Display, TEXT("\t\t\tFilter: %s"), *UEnum::GetValueAsString(DataDesc.GetTextureFilter()));
-				UE_LOG(LogPCG, Display, TEXT("\t\t\tNumMips: %d"), DataDesc.GetTextureNumMips());
+				UE_LOGF(LogPCG, Display, "\t\t\tFormat: %ls", *UEnum::GetValueAsString(DataDesc.GetRenderTargetFormat()));
+				UE_LOGF(LogPCG, Display, "\t\t\tTransform: %ls", *DataDesc.GetTextureTransform().ToString());
+				UE_LOGF(LogPCG, Display, "\t\t\tFilter: %ls", *UEnum::GetValueAsString(DataDesc.GetTextureFilter()));
+				UE_LOGF(LogPCG, Display, "\t\t\tNumMips: %d", DataDesc.GetTextureNumMips());
 			}
 			else
 			{
-				UE_LOG(LogPCG, Display, TEXT("\t\t\tAttributes (%d)"), DataDesc.GetAttributeDescriptions().Num());
+				UE_LOGF(LogPCG, Display, "\t\t\tAttributes (%d)", DataDesc.GetAttributeDescriptions().Num());
 
 				TSharedPtr<const FPCGProxyForGPUDataCollection> UpstreamDataCollectionInfo;
 
@@ -278,7 +278,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 
 					if (SourceBufferAttributeId == INDEX_NONE)
 					{
-						UE_LOG(LogPCG, Display, TEXT("\t\t\t\tID: %d\t\tName: %s\t\tType: %s\t\tAllocated: %s\t\tUniqueStringKeys%s"),
+						UE_LOGF(LogPCG, Display, "\t\t\t\tID: %d\t\tName: %ls\t\tType: %ls\t\tAllocated: %ls\t\tUniqueStringKeys%ls",
 							AttributeDesc.GetAttributeId(),
 							*AttributeDesc.GetAttributeKey().GetIdentifier().ToString(),
 							*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(AttributeDesc.GetAttributeKey().GetType())).ToString(),
@@ -287,7 +287,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 					}
 					else
 					{
-						UE_LOG(LogPCG, Display, TEXT("\t\t\t\tID: %d\t\tName: %s\t\tType: %s\t\tAllocated: %s\t\tUniqueStringKeys%s\t\tSource Buffer ID: %d"),
+						UE_LOGF(LogPCG, Display, "\t\t\t\tID: %d\t\tName: %ls\t\tType: %ls\t\tAllocated: %ls\t\tUniqueStringKeys%ls\t\tSource Buffer ID: %d",
 							AttributeDesc.GetAttributeId(),
 							*AttributeDesc.GetAttributeKey().GetIdentifier().ToString(),
 							*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(AttributeDesc.GetAttributeKey().GetType())).ToString(),
@@ -297,7 +297,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 					}
 				}
 
-				UE_LOG(LogPCG, Display, TEXT("\t\t\tTags (%d)"), DataDesc.GetTagStringKeys().Num());
+				UE_LOGF(LogPCG, Display, "\t\t\tTags (%d)", DataDesc.GetTagStringKeys().Num());
 
 				FString TagStringKeys;
 				for (int32 TagStringKey : DataDesc.GetTagStringKeys())
@@ -306,7 +306,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 					TagStringKeys += FString::Format(TEXT("{0}"), { TagStringKey });
 				}
 
-				UE_LOG(LogPCG, Display, TEXT("\t\t\tTag String Keys%s"), *TagStringKeys);
+				UE_LOGF(LogPCG, Display, "\t\t\tTag String Keys%ls", *TagStringKeys);
 			}
 		}
 	};
@@ -319,8 +319,8 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 		{
 			const UPCGSettings* Settings = PCGKernel->GetSettings();
 
-			UE_LOG(LogPCG, Display, TEXT("Settings: %s"), Settings ? *Settings->GetName() : TEXT("MISSINGSETTINGS"));
-			UE_LOG(LogPCG, Display, TEXT("Kernel: %s"), *PCGKernel->GetName());
+			UE_LOGF(LogPCG, Display, "Settings: %ls", Settings ? *Settings->GetName() : TEXT("MISSINGSETTINGS"));
+			UE_LOGF(LogPCG, Display, "Kernel: %ls", *PCGKernel->GetName());
 
 			TArray<FPCGPinProperties> InputPins;
 			PCGKernel->GetInputPinsAndOverridablePins(InputPins);
@@ -330,7 +330,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 				{
 					if (const TSharedPtr<const FPCGDataCollectionDesc> DataDesc = InBinding->GetCachedKernelPinDataDesc(PCGKernel, Pin.Label, true))
 					{
-						UE_LOG(LogPCG, Display, TEXT("\tInput Pin: %s (%d data)"), *Pin.Label.ToString(), DataDesc->GetDataDescriptions().Num());
+						UE_LOGF(LogPCG, Display, "\tInput Pin: %ls (%d data)", *Pin.Label.ToString(), DataDesc->GetDataDescriptions().Num());
 
 						LogDataDescription(DataDesc, FPCGKernelPin(KernelIndex, Pin.Label, true));
 					}
@@ -345,7 +345,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 				{
 					if (const TSharedPtr<const FPCGDataCollectionDesc> DataDesc = InBinding->GetCachedKernelPinDataDesc(PCGKernel, Pin.Label, false))
 					{
-						UE_LOG(LogPCG, Display, TEXT("\tOutput Pin: %s (%d data)"), *Pin.Label.ToString(), DataDesc->GetDataDescriptions().Num());
+						UE_LOGF(LogPCG, Display, "\tOutput Pin: %ls (%d data)", *Pin.Label.ToString(), DataDesc->GetDataDescriptions().Num());
 
 						LogDataDescription(DataDesc, FPCGKernelPin(KernelIndex, Pin.Label, false));
 					}
@@ -443,7 +443,7 @@ bool UPCGComputeGraph::ComputeTaggedDataPinDesc(const FPCGTaggedData& InTaggedDa
 				if (const int32* AttributeIndex = InBinding->GetSourceBufferAttributeToGraphAttributeIndex().Find(UPCGDataBinding::FSourceBufferAndAttributeIndex(DataGPU, Index)))
 				{
 					const int32 NewId = PCGComputeHelpers::GetAttributeIdFromMetadataAttributeIndex(*AttributeIndex);
-					//UE_LOG(LogPCG, Warning, TEXT("Remapped attribute '%s' ID: %d -> %d"), *AttrDesc.Name.ToString(), AttrDesc.Index, NewId);
+					//UE_LOGF(LogPCG, Warning, "Remapped attribute '%ls' ID: %d -> %d", *AttrDesc.Name.ToString(), AttrDesc.Index, NewId);
 					AttrDesc.SetAttributeId(NewId);
 				}
 
@@ -458,7 +458,7 @@ bool UPCGComputeGraph::ComputeTaggedDataPinDesc(const FPCGTaggedData& InTaggedDa
 					{
 						if (const int32* GraphStringKey = InBinding->GetSourceBufferToGraphStringKey().Find({ DataGPU->GetBuffer(), SourceStringKey }))
 						{
-							//UE_LOG(LogPCG, Warning, TEXT("Remapped string key: %d -> %d"), SourceStringKey, *GraphStringKey);
+							//UE_LOGF(LogPCG, Warning, "Remapped string key: %d -> %d", SourceStringKey, *GraphStringKey);
 							GraphStringKeys.AddUnique(*GraphStringKey);
 							bStringKeyRemapped = true;
 						}

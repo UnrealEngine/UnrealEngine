@@ -238,12 +238,12 @@ void FFusionSampler::SetSpeed(float InSpeed, bool InMaintainPitch)
 	FScopeLock Lock(&GetBusLock());
 	if (InSpeed <= Defaults::kMinRenderSpeed)
 	{
-		UE_LOG(LogFusionSampler, Warning, TEXT("Speed value cannot be less than %.8f. Clamping"), Defaults::kMinRenderSpeed);
+		UE_LOGF(LogFusionSampler, Warning, "Speed value cannot be less than %.8f. Clamping", Defaults::kMinRenderSpeed);
 		Speed = Defaults::kMinRenderSpeed;	
 	}
 	else if (InSpeed > Defaults::kMaxRenderSpeed)
 	{
-		UE_LOG(LogFusionSampler, Warning, TEXT("Speed value cannot greater than %.2f. Clamping"), Defaults::kMaxRenderSpeed);
+		UE_LOGF(LogFusionSampler, Warning, "Speed value cannot greater than %.2f. Clamping", Defaults::kMaxRenderSpeed);
 		Speed = Defaults::kMaxRenderSpeed;
 	}
 	else
@@ -419,7 +419,7 @@ int32 FFusionSampler::StartNote(FMidiVoiceId InVoiceId, uint8 InMidiNoteNumber, 
 
 	if (VoicePool == nullptr)
 	{
-		UE_LOG(LogFusionSampler, Warning, TEXT("Cannot \"start note \" on a sampler with no voice pool!"));
+		UE_LOGF(LogFusionSampler, Warning, "Cannot \"start note \" on a sampler with no voice pool!");
 		return 0;
 	}
 
@@ -545,7 +545,7 @@ bool FFusionSampler::TryKeyOnZone(FMidiVoiceId InVoiceId, uint8 InTriggeredNote,
 	FFusionVoice* Voice = VoicePool->GetFreeVoice(this, InVoiceId, InKeyzone, [this](FFusionVoice* Voice) { return RelinquishVoice(Voice); }, PitchShifterFactory);
 	if (Voice == nullptr)
 	{
-		UE_LOG(LogFusionSampler, Warning, TEXT("Voice pool failed to create voice, can't play note!"));
+		UE_LOGF(LogFusionSampler, Warning, "Voice pool failed to create voice, can't play note!");
 		return false;
 	}
 
@@ -2011,7 +2011,7 @@ void FFusionSampler::SetSubstreamMidiGain(int32 Idx, uint8 InMidiGain)
 {
 	if (Idx >= kMaxSubstreams)
 	{
-		UE_LOG(LogFusionSampler, Error, TEXT("Substream index out of range!"));
+		UE_LOGF(LogFusionSampler, Error, "Substream index out of range!");
 		return;
 	}
 

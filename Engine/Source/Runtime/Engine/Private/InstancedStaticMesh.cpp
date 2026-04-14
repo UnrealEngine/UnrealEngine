@@ -1525,7 +1525,7 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 		if (!OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_InstancedStaticMeshes))
 		{
 			OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-			UE_LOG(LogStaticMesh, Error, TEXT("Overlay material with missing usage flag was applied to instanced static mesh %s"), *InProxyDesc.GetStaticMesh()->GetPathName());
+			UE_LOGF(LogStaticMesh, Error, "Overlay material with missing usage flag was applied to instanced static mesh %ls", *InProxyDesc.GetStaticMesh()->GetPathName());
 		}
 	}
 
@@ -2311,7 +2311,7 @@ void FInstancedStaticMeshSceneProxy::GetRayTracingWPOConfig(bool& bOutHasRayTrac
 
 	if (InstanceSceneDataBuffers->IsInstanceDataGPUOnly())
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("Dynamic ray tracing geometry not currently supported for GPU instanced static meshes (%s). Falling back to static ray tracing geometry."), *StaticMesh->GetPathName());
+		UE_LOGF(LogStaticMesh, Warning, "Dynamic ray tracing geometry not currently supported for GPU instanced static meshes (%ls). Falling back to static ray tracing geometry.", *StaticMesh->GetPathName());
 
 		// TODO: Update FInstancedStaticMeshSceneProxy to make it compatible with GPU Scene when using WPO materials.
 		bOutDynamicRayTracingGeometry = false;
@@ -2586,7 +2586,7 @@ FPrimitiveSceneProxy* UInstancedStaticMeshComponent::CreateStaticMeshSceneProxy(
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for UInstancedStaticMeshComponent %s (UInstancedStaticMeshComponent PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for UInstancedStaticMeshComponent %ls (UInstancedStaticMeshComponent PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 
@@ -2841,7 +2841,7 @@ void UInstancedStaticMeshComponent::InitInstanceBody(int32 InstanceIdx, FBodyIns
 {
 	if (!GetStaticMesh())
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("Unable to create a body instance for %s in Actor %s. No StaticMesh set."), *GetName(), GetOwner() ? *GetOwner()->GetName() : TEXT("?"));
+		UE_LOGF(LogStaticMesh, Warning, "Unable to create a body instance for %ls in Actor %ls. No StaticMesh set.", *GetName(), GetOwner() ? *GetOwner()->GetName() : TEXT("?"));
 		return;
 	}
 
@@ -2877,7 +2877,7 @@ void UInstancedStaticMeshComponent::CreateAllInstanceBodies()
 	UBodySetup* BodySetup = GetBodySetup();
 	if (!BodySetup)
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("Instance Static Mesh Component unable to create InstanceBodies!"));
+		UE_LOGF(LogStaticMesh, Warning, "Instance Static Mesh Component unable to create InstanceBodies!");
 		return;
 	}
 
@@ -5262,13 +5262,13 @@ void UInstancedStaticMeshComponent::PostLoad()
 		// No custom data at all, add all zeroes
 		if (PerInstanceSMCustomData.Num() == 0)
 		{
-			UE_LOG(LogStaticMesh, Warning, TEXT("%s has %d instances, and %d NumCustomDataFloats, but no PerInstanceSMCustomData.  Allocating %d custom floats."), *GetFullName(), PerInstanceSMData.Num(), NumCustomDataFloats, PerInstanceSMData.Num() * NumCustomDataFloats);
+			UE_LOGF(LogStaticMesh, Warning, "%ls has %d instances, and %d NumCustomDataFloats, but no PerInstanceSMCustomData.  Allocating %d custom floats.", *GetFullName(), PerInstanceSMData.Num(), NumCustomDataFloats, PerInstanceSMData.Num() * NumCustomDataFloats);
 			PerInstanceSMCustomData.AddZeroed(PerInstanceSMData.Num() * NumCustomDataFloats);
 		}
 		else
 		{
 			// Custom data exists, so we preserve it in our new allocation
-			UE_LOG(LogStaticMesh, Warning, TEXT("%s has %d instances, and %d NumCustomDataFloats, but has %d PerInstanceSMCustomData.  Allocating %d custom floats to match."), *GetFullName(), PerInstanceSMData.Num(), NumCustomDataFloats, PerInstanceSMCustomData.Num(), PerInstanceSMData.Num() * NumCustomDataFloats);
+			UE_LOGF(LogStaticMesh, Warning, "%ls has %d instances, and %d NumCustomDataFloats, but has %d PerInstanceSMCustomData.  Allocating %d custom floats to match.", *GetFullName(), PerInstanceSMData.Num(), NumCustomDataFloats, PerInstanceSMCustomData.Num(), PerInstanceSMData.Num() * NumCustomDataFloats);
 
 			const int32 NumCustomDataFloatsPrev = PerInstanceSMCustomData.Num() / PerInstanceSMData.Num();
 
@@ -5434,7 +5434,7 @@ bool UInstancedStaticMeshComponent::ComponentOverlapComponentImpl(class UPrimiti
 	//We do not support Instanced static meshes vs Instanced static meshes
 	if (PrimComp->IsA<UInstancedStaticMeshComponent>())
 	{
-		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapComponent : (%s) Does not support InstancedStaticMesh with Physics Asset"), *PrimComp->GetPathName());
+		UE_LOGF(LogCollision, Warning, "ComponentOverlapComponent : (%ls) Does not support InstancedStaticMesh with Physics Asset", *PrimComp->GetPathName());
 		return false;
 	}
 

@@ -151,18 +151,18 @@ namespace ZenReaderIntegrationTest
 	bool DownloadMetadataOnly(const FString& Host, const FString& Namespace, const FString& Bucket, const FString& BuildId,
 		const FString& LocalPath, const FString& ZenExePath, const FString& OidcExePath)
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Downloading metadata files from cloud using zen.exe..."));
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Host: %s"), *Host);
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Namespace: %s"), *Namespace);
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Bucket: %s"), *Bucket);
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  BuildId: %s"), *BuildId);
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  LocalPath: %s"), *LocalPath);
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "Downloading metadata files from cloud using zen.exe...");
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "  Host: %ls", *Host);
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "  Namespace: %ls", *Namespace);
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "  Bucket: %ls", *Bucket);
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "  BuildId: %ls", *BuildId);
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "  LocalPath: %ls", *LocalPath);
 
 		// Create local directory
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 		if (!PlatformFile.CreateDirectoryTree(*LocalPath))
 		{
-			UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to create directory: %s"), *LocalPath);
+			UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to create directory: %ls", *LocalPath);
 			return false;
 		}
 
@@ -172,21 +172,21 @@ namespace ZenReaderIntegrationTest
 			*EscapeCommandLineArgument(Host), *EscapeCommandLineArgument(Namespace), *EscapeCommandLineArgument(Bucket),
 			*EscapeCommandLineArgument(BuildId), *EscapeCommandLineArgument(LocalPath), *EscapeCommandLineArgument(OidcExePath));
 
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Executing: %s %s"), *ZenExePath, *Arguments);
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Downloading metadata only (.utoc, .uondemandtoc, .umeta) - skipping .ucas files"));
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "Executing: %ls %ls", *ZenExePath, *Arguments);
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "Downloading metadata only (.utoc, .uondemandtoc, .umeta) - skipping .ucas files");
 
 		void* ReadPipe = nullptr;
 		void* WritePipe = nullptr;
 		if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 		{
-			UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to create pipe for zen.exe process"));
+			UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to create pipe for zen.exe process");
 			return false;
 		}
 
 		FProcHandle ProcHandle = FPlatformProcess::CreateProc(*ZenExePath, *Arguments, false, false, false, nullptr, 0, nullptr, WritePipe);
 		if (!ProcHandle.IsValid())
 		{
-			UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to start zen.exe process"));
+			UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to start zen.exe process");
 			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
 			return false;
 		}
@@ -202,7 +202,7 @@ namespace ZenReaderIntegrationTest
 			double CurrentTime = FPlatformTime::Seconds();
 			if (CurrentTime - StartTime > TimeoutSeconds)
 			{
-				UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("zen.exe operation timed out"));
+				UE_LOGF(LogZenReaderIntegrationTest, Error, "zen.exe operation timed out");
 				FPlatformProcess::TerminateProc(ProcHandle, true);
 				FPlatformProcess::ClosePipe(ReadPipe, 0);
 				FPlatformProcess::CloseProc(ProcHandle);
@@ -220,7 +220,7 @@ namespace ZenReaderIntegrationTest
 				{
 					StdOut = StdOut.Right(MaxOutputSize);
 				}
-				UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("%s"), *NewOutput.TrimStartAndEnd());
+				UE_LOGF(LogZenReaderIntegrationTest, Display, "%ls", *NewOutput.TrimStartAndEnd());
 			}
 		}
 
@@ -228,7 +228,7 @@ namespace ZenReaderIntegrationTest
 		if (!RemainingOutput.IsEmpty())
 		{
 			StdOut += RemainingOutput;
-			UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("%s"), *RemainingOutput.TrimStartAndEnd());
+			UE_LOGF(LogZenReaderIntegrationTest, Display, "%ls", *RemainingOutput.TrimStartAndEnd());
 		}
 
 		int32 ReturnCode = 0;
@@ -238,22 +238,22 @@ namespace ZenReaderIntegrationTest
 
 		if (ReturnCode != 0)
 		{
-			UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("zen.exe failed with code %d"), ReturnCode);
+			UE_LOGF(LogZenReaderIntegrationTest, Error, "zen.exe failed with code %d", ReturnCode);
 			return false;
 		}
 
 		// Verify .utoc files were downloaded
 		TArray<FString> DownloadedUtocFiles;
 		PlatformFile.FindFilesRecursively(DownloadedUtocFiles, *LocalPath, TEXT(".utoc"));
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Found %d .utoc files after download"), DownloadedUtocFiles.Num());
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "Found %d .utoc files after download", DownloadedUtocFiles.Num());
 
 		if (DownloadedUtocFiles.Num() == 0)
 		{
-			UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("No .utoc files downloaded - metadata download failed"));
+			UE_LOGF(LogZenReaderIntegrationTest, Error, "No .utoc files downloaded - metadata download failed");
 			return false;
 		}
 
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Metadata download complete"));
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "Metadata download complete");
 		return true;
 	}
 
@@ -261,8 +261,8 @@ namespace ZenReaderIntegrationTest
 	bool ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName,
 		TMap<FIoChunkId, FAssetInfo>& Assets)
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Processing container header for %s"), *ContainerName);
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Packages: %d"), Header.PackageIds.Num());
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "Processing container header for %ls", *ContainerName);
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "  Packages: %d", Header.PackageIds.Num());
 
 		for (int32 PackageIndex = 0; PackageIndex < Header.PackageIds.Num(); ++PackageIndex)
 		{
@@ -283,8 +283,8 @@ namespace ZenReaderIntegrationTest
 
 					if (!IsAligned(EntryPtr, alignof(FFilePackageStoreEntry)))
 					{
-						UE_LOG(LogZenReaderIntegrationTest, Warning,
-							TEXT("Skipping misaligned FFilePackageStoreEntry for package index %d"), PackageIndex);
+						UE_LOGF(LogZenReaderIntegrationTest, Warning,
+							"Skipping misaligned FFilePackageStoreEntry for package index %d", PackageIndex);
 						continue;
 					}
 
@@ -301,7 +301,7 @@ namespace ZenReaderIntegrationTest
 		// Extract soft dependencies
 		if (Header.SoftPackageReferences.bContainsSoftPackageReferences && Header.SoftPackageReferences.PackageIds.Num() > 0)
 		{
-			UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Soft package references: %d"), Header.SoftPackageReferences.PackageIds.Num());
+			UE_LOGF(LogZenReaderIntegrationTest, Display, "  Soft package references: %d", Header.SoftPackageReferences.PackageIds.Num());
 
 			const uint8* IndicesData = Header.SoftPackageReferences.PackageIndices.GetData();
 			int32 CurrentOffset = 0;
@@ -350,12 +350,12 @@ namespace ZenReaderIntegrationTest
 	/** Export assets to CSV */
 	bool ExportToCSV(const TArray<FAssetInfo>& Assets, const FString& OutputPath)
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Exporting %d assets to: %s"), Assets.Num(), *OutputPath);
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "Exporting %d assets to: %ls", Assets.Num(), *OutputPath);
 
 		TUniquePtr<IFileHandle> FileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*OutputPath));
 		if (!FileHandle)
 		{
-			UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to open CSV file for writing: %s"), *OutputPath);
+			UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to open CSV file for writing: %ls", *OutputPath);
 			return false;
 		}
 
@@ -363,7 +363,7 @@ namespace ZenReaderIntegrationTest
 		FTCHARToUTF8 HeaderUTF8(*Header);
 		if (!FileHandle->Write((const uint8*)HeaderUTF8.Get(), HeaderUTF8.Length()))
 		{
-			UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to write CSV header"));
+			UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to write CSV header");
 			return false;
 		}
 
@@ -389,7 +389,7 @@ namespace ZenReaderIntegrationTest
 			FTCHARToUTF8 RowUTF8(*Row);
 			if (!FileHandle->Write((const uint8*)RowUTF8.Get(), RowUTF8.Length()))
 			{
-				UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to write CSV row"));
+				UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to write CSV row");
 				return false;
 			}
 		}
@@ -397,7 +397,7 @@ namespace ZenReaderIntegrationTest
 		FileHandle->Flush();
 		FileHandle.Reset();
 
-		UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("CSV export complete"));
+		UE_LOGF(LogZenReaderIntegrationTest, Display, "CSV export complete");
 		return true;
 	}
 
@@ -407,9 +407,9 @@ bool RunTestZenReaderIntegration()
 {
 	using namespace ZenReaderIntegrationTest;
 
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("========================================"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Zen Reader Integration Test"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("========================================"));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "========================================");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Zen Reader Integration Test");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "========================================");
 
 	// Parse command line
 	FString Host;
@@ -427,25 +427,25 @@ bool RunTestZenReaderIntegration()
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("namespace="), Namespace))
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Missing required parameter: -namespace="));
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "Missing required parameter: -namespace=");
 		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("bucket="), Bucket))
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Missing required parameter: -bucket="));
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "Missing required parameter: -bucket=");
 		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("build-id="), BuildId))
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Missing required parameter: -build-id="));
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "Missing required parameter: -build-id=");
 		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("container="), ContainerName))
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Missing required parameter: -container="));
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "Missing required parameter: -container=");
 		return false;
 	}
 
@@ -469,15 +469,15 @@ bool RunTestZenReaderIntegration()
 		PlatformFile.CreateDirectoryTree(*OutputDir);
 	}
 
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Test Configuration:"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Host: %s"), *Host);
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Namespace: %s"), *Namespace);
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Bucket: %s"), *Bucket);
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  BuildId: %s"), *BuildId);
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Container: %s"), *ContainerName);
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  LocalPath: %s"), *LocalPath);
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Output: %s"), *OutputPath);
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Test Configuration:");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Host: %ls", *Host);
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Namespace: %ls", *Namespace);
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Bucket: %ls", *Bucket);
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  BuildId: %ls", *BuildId);
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Container: %ls", *ContainerName);
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  LocalPath: %ls", *LocalPath);
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Output: %ls", *OutputPath);
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
 
 	// Find zen.exe and OidcToken.exe
 	FString ZenExePath;
@@ -490,16 +490,16 @@ bool RunTestZenReaderIntegration()
 	IoStoreConfig::FindOidcTokenExePath(OidcExePath, ZenExePath);
 
 	// Step 1: Download metadata only (no .ucas files)
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Step 1: Download metadata files only"));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Step 1: Download metadata files only");
 	if (!DownloadMetadataOnly(Host, Namespace, Bucket, BuildId, LocalPath, ZenExePath, OidcExePath))
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to download metadata"));
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to download metadata");
 		return false;
 	}
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
 
 	// Step 2: Find the .utoc file for the specified container
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Step 2: Locating container .utoc file"));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Step 2: Locating container .utoc file");
 	FString TocFileName = ContainerName + TEXT(".utoc");
 	FString TocFilePath;
 
@@ -513,16 +513,16 @@ bool RunTestZenReaderIntegration()
 
 	if (!MatchingFile)
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Could not find %s in downloaded files"), *TocFileName);
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "Could not find %ls in downloaded files", *TocFileName);
 		return false;
 	}
 
 	TocFilePath = *MatchingFile;
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  TOC file: %s"), *TocFilePath);
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  TOC file: %ls", *TocFilePath);
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
 
 	// Step 3: Initialize FIoStoreReaderZenBuild
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Step 3: Initializing FIoStoreReaderZenBuild"));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Step 3: Initializing FIoStoreReaderZenBuild");
 
 	FString ContainerPath = FPaths::ChangeExtension(TocFilePath, TEXT(""));
 	FString PartCacheDir = FPaths::Combine(LocalPath, TEXT("PartCache"), ContainerName);
@@ -543,17 +543,17 @@ bool RunTestZenReaderIntegration()
 
 	if (!InitStatus.IsOk())
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to initialize zen reader: %s"), *InitStatus.ToString());
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to initialize zen reader: %ls", *InitStatus.ToString());
 		return false;
 	}
 
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Zen reader initialized"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Container ID: %s"), *LexToString(ZenReader->GetContainerId()));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Chunk count: %d"), ZenReader->GetChunkCount());
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Zen reader initialized");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Container ID: %ls", *LexToString(ZenReader->GetContainerId()));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Chunk count: %d", ZenReader->GetChunkCount());
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
 
 	// Step 4: Enumerate all chunks
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Step 4: Enumerating chunks"));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Step 4: Enumerating chunks");
 
 	TMap<FIoChunkId, FAssetInfo> AssetMap;
 	AssetMap.Reserve(ZenReader->GetChunkCount());
@@ -579,28 +579,28 @@ bool RunTestZenReaderIntegration()
 		return true;
 	});
 
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Enumerated %d chunks"), AssetMap.Num());
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Enumerated %d chunks", AssetMap.Num());
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
 
 	// Step 5: Read container header chunk (THIS WILL TRIGGER ZEN DOWNLOAD!)
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Step 5: Reading container header (will trigger zen download)"));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Step 5: Reading container header (will trigger zen download)");
 
 	FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(ZenReader->GetContainerId().Value(), 0, EIoChunkType::ContainerHeader);
 	TIoStatusOr<FIoBuffer> HeaderBuffer = ZenReader->Read(ContainerHeaderChunkId, FIoReadOptions());
 
 	if (!HeaderBuffer.IsOk())
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to read container header: %s"), *HeaderBuffer.Status().ToString());
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("This indicates the zen reader failed to download chunks on-demand"));
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to read container header: %ls", *HeaderBuffer.Status().ToString());
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "This indicates the zen reader failed to download chunks on-demand");
 		return false;
 	}
 
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Container header read successfully via zen download!"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Size: %llu bytes"), HeaderBuffer.ValueOrDie().GetSize());
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Container header read successfully via zen download!");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Size: %llu bytes", HeaderBuffer.ValueOrDie().GetSize());
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
 
 	// Step 6: Deserialize container header
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Step 6: Deserializing container header"));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Step 6: Deserializing container header");
 
 	FIoContainerHeader Header;
 	FMemoryReaderView HeaderReader(HeaderBuffer.ValueOrDie().GetView());
@@ -618,7 +618,7 @@ bool RunTestZenReaderIntegration()
 
 			if (!HeaderReader.IsError())
 			{
-				UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Loaded soft package references: %d packages"),
+				UE_LOGF(LogZenReaderIntegrationTest, Display, "  Loaded soft package references: %d packages",
 					Header.SoftPackageReferences.PackageIds.Num());
 			}
 		}
@@ -626,21 +626,21 @@ bool RunTestZenReaderIntegration()
 
 	if (HeaderReader.IsError() || HeaderReader.IsCriticalError())
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to deserialize container header"));
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to deserialize container header");
 		return false;
 	}
 
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  Container header deserialized successfully"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  Container header deserialized successfully");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
 
 	// Step 7: Process container header to extract dependencies
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Step 7: Extracting package dependencies"));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Step 7: Extracting package dependencies");
 	if (!ProcessContainerHeader(Header, ContainerName, AssetMap))
 	{
-		UE_LOG(LogZenReaderIntegrationTest, Error, TEXT("Failed to process container header"));
+		UE_LOGF(LogZenReaderIntegrationTest, Error, "Failed to process container header");
 		return false;
 	}
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
 
 	// Step 8: Convert map to array and sort
 	TArray<FAssetInfo> Assets;
@@ -656,23 +656,23 @@ bool RunTestZenReaderIntegration()
 	});
 
 	// Step 9: Export to CSV
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Step 9: Exporting to CSV"));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Step 9: Exporting to CSV");
 	if (!ExportToCSV(Assets, OutputPath))
 	{
 		return false;
 	}
 
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("========================================"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("ZEN READER INTEGRATION TEST COMPLETE"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("========================================"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Assets exported: %d"), Assets.Num());
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Output file: %s"), *OutputPath);
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("Compare this CSV with the baseline to verify zen reader works correctly:"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("  diff baseline_assets.csv zen_reader_assets.csv"));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT("The files should be identical if zen reader is working properly."));
-	UE_LOG(LogZenReaderIntegrationTest, Display, TEXT(""));
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "========================================");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "ZEN READER INTEGRATION TEST COMPLETE");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "========================================");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Assets exported: %d", Assets.Num());
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Output file: %ls", *OutputPath);
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "Compare this CSV with the baseline to verify zen reader works correctly:");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "  diff baseline_assets.csv zen_reader_assets.csv");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "The files should be identical if zen reader is working properly.");
+	UE_LOGF(LogZenReaderIntegrationTest, Display, "");
 
 	return true;
 }

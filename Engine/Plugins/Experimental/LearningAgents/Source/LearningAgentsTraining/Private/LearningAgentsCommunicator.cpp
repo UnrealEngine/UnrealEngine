@@ -27,21 +27,21 @@ FLearningAgentsSharedMemoryTrainerProcess ULearningAgentsCommunicatorLibrary::Sp
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("LearningAgentsUseExternalTrainingProcess")) || SharedMemorySettings.bUseExternalTrainingProcess)
 	{
-		UE_LOG(LogLearning, Display, TEXT("SpawnSharedMemoryTrainingProcess: Skipping spawning because bUseExternalTrainingProcess is True."));
+		UE_LOGF(LogLearning, Display, "SpawnSharedMemoryTrainingProcess: Skipping spawning because bUseExternalTrainingProcess is True.");
 		return TrainerProcess;
 	}
 
 	const FString PythonExecutablePath = UE::Learning::Trainer::GetPythonExecutablePath(TrainerProcessSettings.GetIntermediatePath());
 	if (!FPaths::FileExists(PythonExecutablePath))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpawnSharedMemoryTrainingProcess: Can't find Python executable \"%s\"."), *PythonExecutablePath);
+		UE_LOGF(LogLearning, Error, "SpawnSharedMemoryTrainingProcess: Can't find Python executable \"%ls\".", *PythonExecutablePath);
 		return TrainerProcess;
 	}
 
 	const FString PythonContentPath = UE::Learning::Trainer::GetPythonContentPath(TrainerProcessSettings.GetEditorEnginePath());
 	if (!FPaths::DirectoryExists(PythonContentPath))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpawnSharedMemoryTrainingProcess: Can't find LearningAgents plugin Content \"%s\"."), *PythonContentPath);
+		UE_LOGF(LogLearning, Error, "SpawnSharedMemoryTrainingProcess: Can't find LearningAgents plugin Content \"%ls\".", *PythonContentPath);
 		return TrainerProcess;
 	}
 
@@ -50,7 +50,7 @@ FLearningAgentsSharedMemoryTrainerProcess ULearningAgentsCommunicatorLibrary::Sp
 	const FString CustomTrainerModulePath = TrainerProcessSettings.GetCustomTrainerModulePath();
 	if (!CustomTrainerModulePath.IsEmpty() and !FPaths::DirectoryExists(CustomTrainerModulePath))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpawnSharedMemoryTrainingProcess: Can't find custom trainer module \"%s\"."), *CustomTrainerModulePath);
+		UE_LOGF(LogLearning, Error, "SpawnSharedMemoryTrainingProcess: Can't find custom trainer module \"%ls\".", *CustomTrainerModulePath);
 		return TrainerProcess;
 	}
 
@@ -78,7 +78,7 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSharedMemory
 	bool bTaskNameOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsTaskName="), CmdLineTaskName);
 	if (bTaskNameOverridden)
 	{
-		UE_LOG(LogLearning, Display, TEXT("Overriding Task Name from the cmdline: %s"), *CmdLineTaskName);
+		UE_LOGF(LogLearning, Display, "Overriding Task Name from the cmdline: %ls", *CmdLineTaskName);
 	}
 
 	// Timeout
@@ -86,7 +86,7 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSharedMemory
 	bool bTimeoutOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsTimeout="), CmdLineTimeout);
 	if (bTimeoutOverridden)
 	{
-		UE_LOG(LogLearning, Display, TEXT("Overriding Timeout with value from the cmdline: %f"), CmdLineTimeout);
+		UE_LOGF(LogLearning, Display, "Overriding Timeout with value from the cmdline: %f", CmdLineTimeout);
 	}
 
 	// Controls Guid
@@ -95,7 +95,7 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSharedMemory
 	FGuid CmdLineControlsGuid;
 	if (FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsControlsGuid="), CmdLineControlsGuidString) && FGuid::Parse(CmdLineControlsGuidString, CmdLineControlsGuid))
 	{
-		UE_LOG(LogLearning, Display, TEXT("Overriding Controls Guid with value from the cmdline: %s"), *CmdLineControlsGuid.ToString(PLATFORM_MAC ? EGuidFormats::Short : EGuidFormats::DigitsWithHyphensInBraces));
+		UE_LOGF(LogLearning, Display, "Overriding Controls Guid with value from the cmdline: %ls", *CmdLineControlsGuid.ToString(PLATFORM_MAC ? EGuidFormats::Short : EGuidFormats::DigitsWithHyphensInBraces));
 	}
 
 	// Config Path
@@ -103,7 +103,7 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSharedMemory
 	bool bConfigPathOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsConfigPath="), CmdLineConfigPath);
 	if (bConfigPathOverridden)
 	{
-		UE_LOG(LogLearning, Display, TEXT("Overriding Config Path with value from the cmdline: %s"), *CmdLineConfigPath);
+		UE_LOGF(LogLearning, Display, "Overriding Config Path with value from the cmdline: %ls", *CmdLineConfigPath);
 	}
 
 	Communicator.Trainer = MakeShared<UE::Learning::FSharedMemoryTrainer>(
@@ -134,21 +134,21 @@ FLearningAgentsSocketTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSoc
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("LearningAgentsUseExternalTrainingProcess")) || SocketSettings.bUseExternalTrainingProcess)
 	{
-		UE_LOG(LogLearning, Display, TEXT("SpawnSocketTrainingProcess: Skipping spawning because bUseExternalTrainingProcess is True."));
+		UE_LOGF(LogLearning, Display, "SpawnSocketTrainingProcess: Skipping spawning because bUseExternalTrainingProcess is True.");
 		return TrainerProcess;
 	}
 
 	const FString PythonExecutablePath = UE::Learning::Trainer::GetPythonExecutablePath(TrainerProcessSettings.GetIntermediatePath());
 	if (!FPaths::FileExists(PythonExecutablePath))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpawnSocketTrainingProcess: Can't find Python executable \"%s\"."), *PythonExecutablePath);
+		UE_LOGF(LogLearning, Error, "SpawnSocketTrainingProcess: Can't find Python executable \"%ls\".", *PythonExecutablePath);
 		return TrainerProcess;
 	}
 
 	const FString PythonContentPath = UE::Learning::Trainer::GetPythonContentPath(TrainerProcessSettings.GetEditorEnginePath());
 	if (!FPaths::DirectoryExists(PythonContentPath))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpawnSocketTrainingProcess: Can't find LearningAgents plugin Content \"%s\"."), *PythonContentPath);
+		UE_LOGF(LogLearning, Error, "SpawnSocketTrainingProcess: Can't find LearningAgents plugin Content \"%ls\".", *PythonContentPath);
 		return TrainerProcess;
 	}
 
@@ -157,7 +157,7 @@ FLearningAgentsSocketTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSoc
 	const FString CustomTrainerModulePath = TrainerProcessSettings.GetCustomTrainerModulePath();
 	if (!CustomTrainerModulePath.IsEmpty() and !FPaths::DirectoryExists(CustomTrainerModulePath))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpawnSocketTrainingProcess: Can't find custom trainer module \"%s\"."), *CustomTrainerModulePath);
+		UE_LOGF(LogLearning, Error, "SpawnSocketTrainingProcess: Can't find custom trainer module \"%ls\".", *CustomTrainerModulePath);
 		return TrainerProcess;
 	}
 
@@ -190,11 +190,11 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommun
 	bool bHostnameOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsHostname="), CmdLineHostname);
 	if (bHostnameOverridden)
 	{
-		UE_LOG(LogLearning, Display, TEXT("Using Hostname override from the cmdline: %s"), *CmdLineHostname);
+		UE_LOGF(LogLearning, Display, "Using Hostname override from the cmdline: %ls", *CmdLineHostname);
 	}
 	else if (bIpAddressOverridden)
 	{
-		UE_LOG(LogLearning, Display, TEXT("Using Ip Address override from the cmdline: %s"), *CmdLineIpAddress);
+		UE_LOGF(LogLearning, Display, "Using Ip Address override from the cmdline: %ls", *CmdLineIpAddress);
 	}
 
 	// Port
@@ -202,7 +202,7 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommun
 	bool bPortOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsPort="), CmdLinePort);
 	if (bPortOverridden)
 	{
-		UE_LOG(LogLearning, Display, TEXT("Using Port override from the cmdline: %u"), CmdLinePort);
+		UE_LOGF(LogLearning, Display, "Using Port override from the cmdline: %u", CmdLinePort);
 	}
 
 	// Timeout
@@ -210,7 +210,7 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommun
 	bool bTimeoutOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsTimeout="), CmdLineTimeout);
 	if (bTimeoutOverridden)
 	{
-		UE_LOG(LogLearning, Display, TEXT("Overriding Timeout with value from the cmdline: %f"), CmdLineTimeout);
+		UE_LOGF(LogLearning, Display, "Overriding Timeout with value from the cmdline: %f", CmdLineTimeout);
 	}
 
 	FLearningAgentsCommunicator Communicator;
@@ -227,7 +227,7 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommun
 
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeSocketCommunicator: Failed to connect to training process: %s. Check log for additional errors."), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "MakeSocketCommunicator: Failed to connect to training process: %ls. Check log for additional errors.", UE::Learning::Trainer::GetResponseString(Response));
 		Communicator.Trainer->Terminate();
 	}
 

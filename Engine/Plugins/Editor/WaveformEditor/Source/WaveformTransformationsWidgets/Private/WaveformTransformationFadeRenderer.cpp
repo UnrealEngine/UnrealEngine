@@ -335,7 +335,7 @@ FReply FWaveformTransformationFadeRenderer::OnMouseWheel(SWidget& OwnerWidget, c
 
 				if (TransactionResult == INDEX_NONE)
 				{
-					UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin FadeTransformation OnMouseWheel Transaction Failed"));
+					UE_LOGF(LogWaveformTransformation, Warning, "Begin FadeTransformation OnMouseWheel Transaction Failed");
 				}
 			}
 
@@ -374,7 +374,7 @@ FReply FWaveformTransformationFadeRenderer::OnMouseWheel(SWidget& OwnerWidget, c
 
 				if (TransactionResult == INDEX_NONE)
 				{
-					UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin FadeTransformation OnMouseWheel Transaction Failed"));
+					UE_LOGF(LogWaveformTransformation, Warning, "Begin FadeTransformation OnMouseWheel Transaction Failed");
 				}
 			}
 
@@ -509,7 +509,7 @@ FReply FWaveformTransformationFadeRenderer::OnMouseButtonDown(SWidget& OwnerWidg
 
 			if (TransactionResult == INDEX_NONE)
 			{
-				UE_LOG(LogWaveformTransformation, Warning, TEXT("Begin FadeTransformation OnMouseButtonDown Transaction Failed"));
+				UE_LOGF(LogWaveformTransformation, Warning, "Begin FadeTransformation OnMouseButtonDown Transaction Failed");
 			}
 		}
 
@@ -643,7 +643,7 @@ void FWaveformTransformationFadeRenderer::ShowSelectFadeModeMenuAtCursor(const F
 {
 	if (!FSlateApplication::IsInitialized())
 	{
-		UE_LOG(LogWaveformTransformation, Warning, TEXT("FSlateApplication not initialized in WaveformTransformationTrimFadeRenderer."));
+		UE_LOGF(LogWaveformTransformation, Warning, "FSlateApplication not initialized in WaveformTransformationTrimFadeRenderer.");
 
 		return;
 	}

@@ -24,7 +24,7 @@ namespace UE::ConcertSyncClient::Replication::Private
 				}
 				return EBreakBehavior::Continue;
 			});
-			UE_CLOG(!bWasFound, LogConcert, Warning, TEXT("Object %s is not a valid argument because it is not contained in any stream."), *ObjectPath.ToString());
+			UE_CLOGF(!bWasFound, LogConcert, Warning, "Object %ls is not a valid argument because it is not contained in any stream.", *ObjectPath.ToString());
 		}
 	}
 }
@@ -47,7 +47,7 @@ TFuture<FConcertReplication_ChangeAuthority_Response> IConcertClientReplicationM
 	
 	if (!HasRegisteredStreams())
 	{
-		UE_LOG(LogConcert, Error, TEXT("Attempted to take authority while not connected!"));
+		UE_LOGF(LogConcert, Error, "Attempted to take authority while not connected!");
 		TMap<FSoftObjectPath, FConcertStreamArray> Result;
 		Algo::Transform(Objects, Result, [](const FSoftObjectPath& Path){ return Path; });
 		return MakeFulfilledPromise<FConcertReplication_ChangeAuthority_Response>(FConcertReplication_ChangeAuthority_Response{EReplicationResponseErrorCode::Handled ,MoveTemp(Result) }).GetFuture();
@@ -65,7 +65,7 @@ TFuture<FConcertReplication_ChangeAuthority_Response> IConcertClientReplicationM
 	{
 		// Not only does this warn about incorrect API use at runtime, this also helps debug (incorrectly written) unit tests
 		const FString ObjectsAsString = FString::JoinBy(Objects, TEXT(","), [](const FSoftObjectPath& Path){ return Path.ToString(); });
-		UE_LOG(LogConcert, Warning, TEXT("Local client did not register any stream for the given objects. This take authority request will not be sent. Objects: %s"), *ObjectsAsString);
+		UE_LOGF(LogConcert, Warning, "Local client did not register any stream for the given objects. This take authority request will not be sent. Objects: %ls", *ObjectsAsString);
 		return MakeFulfilledPromise<FConcertReplication_ChangeAuthority_Response>(FConcertReplication_ChangeAuthority_Response{}).GetFuture();
 	}
 	
@@ -78,7 +78,7 @@ TFuture<FConcertReplication_ChangeAuthority_Response> IConcertClientReplicationM
 	
 	if (!HasRegisteredStreams())
 	{
-		UE_LOG(LogConcert, Error, TEXT("Attempted to take authority while not connected!"));
+		UE_LOGF(LogConcert, Error, "Attempted to take authority while not connected!");
 		TMap<FSoftObjectPath, FConcertStreamArray> Result;
 		Algo::Transform(Objects, Result, [](const FSoftObjectPath& Path){ return Path; });
 		return MakeFulfilledPromise<FConcertReplication_ChangeAuthority_Response>(FConcertReplication_ChangeAuthority_Response{ EReplicationResponseErrorCode::Handled, MoveTemp(Result) }).GetFuture();
@@ -96,7 +96,7 @@ TFuture<FConcertReplication_ChangeAuthority_Response> IConcertClientReplicationM
 	{
 		// Not only does this warn about incorrect API use at runtime, this also helps debug (incorrectly written) unit tests
 		const FString ObjectsAsString = FString::JoinBy(Objects, TEXT(","), [](const FSoftObjectPath& Path){ return Path.ToString(); });
-		UE_LOG(LogConcert, Warning, TEXT("Local client did not register any stream for the given objects. This release authority request will not be sent. Objects: %s"), *ObjectsAsString);
+		UE_LOGF(LogConcert, Warning, "Local client did not register any stream for the given objects. This release authority request will not be sent. Objects: %ls", *ObjectsAsString);
 		return MakeFulfilledPromise<FConcertReplication_ChangeAuthority_Response>(FConcertReplication_ChangeAuthority_Response{}).GetFuture();
 	}
 	

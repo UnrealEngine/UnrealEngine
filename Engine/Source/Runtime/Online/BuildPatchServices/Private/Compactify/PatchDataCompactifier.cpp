@@ -190,7 +190,7 @@ namespace BuildPatchServices
 		FStatsTimeGuard FindFilesTotalTimeStat(*StatsCollector, TEXT("Data Compactifier: Find All Files Time"));
 		TArray<FString> AllFiles;
 		FileSystem->ParallelFindFilesRecursively(AllFiles, *Configuration.CloudDirectory, nullptr, EAsyncExecution::Thread);
-		UE_LOG(LogDataCompactifier, Log, TEXT("Found %d files in %s"), AllFiles.Num(), *FindFilesTotalTimeStat.Refresh().GetAsString());
+		UE_LOGF(LogDataCompactifier, Log, "Found %d files in %ls", AllFiles.Num(), *FindFilesTotalTimeStat.Refresh().GetAsString());
 		return AllFiles;
 	}
 
@@ -236,7 +236,7 @@ namespace BuildPatchServices
 							}
 							else
 							{
-								UE_LOG(LogDataCompactifier, Warning, TEXT("Could not find a size position of %s. Assuming 0 bytes."), *Elem);
+								UE_LOGF(LogDataCompactifier, Warning, "Could not find a size position of %ls. Assuming 0 bytes.", *Elem);
 							}
 							FileData.Name = Configuration.CloudDirectory / Elem;
 							ManifestReferences.Add(MoveTemp(FileData));
@@ -245,12 +245,12 @@ namespace BuildPatchServices
 				}
 				else if (bFileStillExists)
 				{
-					UE_LOG(LogDataCompactifier, Warning, TEXT("Could not determine size of %s. Assuming 0 bytes."), *Filename);
+					UE_LOGF(LogDataCompactifier, Warning, "Could not determine size of %ls. Assuming 0 bytes.", *Filename);
 					FileStatData.FileSize = 0;
 				}
 				else
 				{
-					UE_LOG(LogDataCompactifier, Log, TEXT("File removed since enumeration %s. Using 0 bytes."), *Filename);
+					UE_LOGF(LogDataCompactifier, Log, "File removed since enumeration %ls. Using 0 bytes.", *Filename);
 					FileStatData.FileSize = 0;
 				}
 				return FManifestResult(bEnumerateSuccess, FileStatData.FileSize, MoveTemp(ManifestReferences));
@@ -261,13 +261,13 @@ namespace BuildPatchServices
 				if (!Result.bSuccess)
 				{
 					bSuccess = false;
-					UE_LOG(LogDataCompactifier, Error, TEXT("Failed to extract references from %s."), *Filename);
+					UE_LOGF(LogDataCompactifier, Error, "Failed to extract references from %ls.", *Filename);
 				}
 				else
 				{
 					const int32 NumReferences = Result.References.Num();
 					ReferencedFileSet.Append(MoveTemp(Result.References));
-					UE_LOG(LogDataCompactifier, Display, TEXT("Extracted %d references from %s. Unioning with existing files, new count of %d."), NumReferences, *Filename, ReferencedFileSet.Num());
+					UE_LOGF(LogDataCompactifier, Display, "Extracted %d references from %ls. Unioning with existing files, new count of %d.", NumReferences, *Filename, ReferencedFileSet.Num());
 				}
 			};
 
@@ -283,7 +283,7 @@ namespace BuildPatchServices
 		FStatsCollector::SetAsPercentage(AllFilesProgress, (double)FirstNonManifest / (double)AllFiles.Num());
 
 		LogStats();
-		UE_LOG(LogDataCompactifier, Display, TEXT("Manifests handling completed in %s. Found %u references in manifests."), *FindAllReferencedFilesTimeStat.Refresh().GetAsString(), ReferencedFileSet.Num());
+		UE_LOGF(LogDataCompactifier, Display, "Manifests handling completed in %ls. Found %u references in manifests.", *FindAllReferencedFilesTimeStat.Refresh().GetAsString(), ReferencedFileSet.Num());
 
 		return bSuccess;
 	}
@@ -300,7 +300,7 @@ namespace BuildPatchServices
 			DeletedChunkOutput = FileSystem->CreateFileWriter(*Configuration.DeletedChunkLogFile);
 			if (!DeletedChunkOutput.IsValid())
 			{
-				UE_LOG(LogDataCompactifier, Error, TEXT("Could not open output file for writing %s."), *Configuration.DeletedChunkLogFile);
+				UE_LOGF(LogDataCompactifier, Error, "Could not open output file for writing %ls.", *Configuration.DeletedChunkLogFile);
 				bSuccess = false;
 			}
 		}
@@ -314,7 +314,7 @@ namespace BuildPatchServices
 			TArray<FString> AllFiles = FindAllFiles();
 			if (AllFiles.Num() == 0)
 			{
-				UE_LOG(LogDataCompactifier, Log, TEXT("Could not find any file in the cloud directory %s."), *Configuration.CloudDirectory);
+				UE_LOGF(LogDataCompactifier, Log, "Could not find any file in the cloud directory %ls.", *Configuration.CloudDirectory);
 				return true;
 			}
 
@@ -328,7 +328,7 @@ namespace BuildPatchServices
 			// If we don't have any manifest files, notify that we'll continue to delete all mature chunks.
 			if (FirstNonManifest == 0)
 			{
-				UE_LOG(LogDataCompactifier, Log, TEXT("Could not find any manifest files. Proceeding to delete all mature data."));
+				UE_LOGF(LogDataCompactifier, Log, "Could not find any manifest files. Proceeding to delete all mature data.");
 			}
 
 			float StatsLoggerTimeSeconds = 60.0f;
@@ -349,7 +349,7 @@ namespace BuildPatchServices
 
 				// Now handle all CloudDir files.
 				FTaskScheduler<FDataFileResult, MaxFileHandlingThreads> DataFileTasks;
-				UE_LOG(LogDataCompactifier, Log, TEXT("Using %d queue depth for file handling operations."), MaxFileHandlingThreads);
+				UE_LOGF(LogDataCompactifier, Log, "Using %d queue depth for file handling operations.", MaxFileHandlingThreads);
 				for (int32 FileIdx = FirstNonManifest; FileIdx < AllFiles.Num(); ++FileIdx)
 				{
 					const FString& Filename = AllFiles[FileIdx];
@@ -375,11 +375,11 @@ namespace BuildPatchServices
 						}
 						else if (bFileStillExists)
 						{
-							UE_LOG(LogDataCompactifier, Warning, TEXT("Could not determine size of %s. Assuming 0 bytes."), *Filename);
+							UE_LOGF(LogDataCompactifier, Warning, "Could not determine size of %ls. Assuming 0 bytes.", *Filename);
 						}
 						else
 						{
-							UE_LOG(LogDataCompactifier, Log, TEXT("File removed since enumeration %s. Using 0 bytes."), *Filename);
+							UE_LOGF(LogDataCompactifier, Log, "File removed since enumeration %ls. Using 0 bytes.", *Filename);
 						}
 						return FDataFileResult();
 					};
@@ -404,7 +404,7 @@ namespace BuildPatchServices
 								FTCHARToUTF8 UTF8String(*OutputLine);
 								DeletedChunkOutput->Serialize((UTF8CHAR*)UTF8String.Get(), UTF8String.Length() * sizeof(UTF8CHAR));
 							}
-							UE_LOG(LogDataCompactifier, Log, TEXT("Deprecated data %s%s."), *Filename, Configuration.bRunPreview ? TEXT("") : TEXT(" deleted"));
+							UE_LOGF(LogDataCompactifier, Log, "Deprecated data %ls%ls.", *Filename, Configuration.bRunPreview ? TEXT("") : TEXT(" deleted"));
 						}
 					};
 
@@ -415,7 +415,7 @@ namespace BuildPatchServices
 				}
 				DataFileTasks.WaitAll();
 				FStatsCollector::SetAsPercentage(AllFilesProgress, 1);
-				UE_LOG(LogDataCompactifier, Display, TEXT("Cloud files handling completed in %s."), *HandleAllCloudFilesTimeStat.Refresh().GetAsString());
+				UE_LOGF(LogDataCompactifier, Display, "Cloud files handling completed in %ls.", *HandleAllCloudFilesTimeStat.Refresh().GetAsString());
 				LogStats();
 			}
 		}

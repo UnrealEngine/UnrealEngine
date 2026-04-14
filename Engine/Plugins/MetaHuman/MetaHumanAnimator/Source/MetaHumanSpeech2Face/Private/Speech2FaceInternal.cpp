@@ -47,13 +47,13 @@ TSharedPtr<UE::NNE::IModelInstanceCPU> FSpeech2FaceInternal::TryLoadModelData(co
 	if (!IsValid(ModelData))
 	{
 		check(false);
-		UE_LOG(LogSpeech2FaceSolver, Error, TEXT("Failed to load model, it is invalid (nullptr)"));
+		UE_LOGF(LogSpeech2FaceSolver, Error, "Failed to load model, it is invalid (nullptr)");
 		return nullptr;
 	}
 
 	if (!FModuleManager::Get().LoadModule(TEXT("NNERuntimeORT")))
 	{
-		UE_LOG(LogSpeech2FaceSolver, Error, TEXT("Failed to load model, could not load NNE Runtime module (NNERuntimeORT): %s"), *ModelData->GetPathName());
+		UE_LOGF(LogSpeech2FaceSolver, Error, "Failed to load model, could not load NNE Runtime module (NNERuntimeORT): %ls", *ModelData->GetPathName());
 		return nullptr;
 	}
 
@@ -61,7 +61,7 @@ TSharedPtr<UE::NNE::IModelInstanceCPU> FSpeech2FaceInternal::TryLoadModelData(co
 
 	if (!NNERuntimeCPU.IsValid())
 	{
-		UE_LOG(LogSpeech2FaceSolver, Error, TEXT("Failed to load model, could not load NNE Runtime: %s"), *ModelData->GetPathName());
+		UE_LOGF(LogSpeech2FaceSolver, Error, "Failed to load model, could not load NNE Runtime: %ls", *ModelData->GetPathName());
 		return nullptr;
 	}
 
@@ -69,7 +69,7 @@ TSharedPtr<UE::NNE::IModelInstanceCPU> FSpeech2FaceInternal::TryLoadModelData(co
 
 	if (!ModelCpu.IsValid())
 	{
-		UE_LOG(LogSpeech2FaceSolver, Error, TEXT("Failed to load model, could not create model CPU: %s"), *ModelData->GetPathName());
+		UE_LOGF(LogSpeech2FaceSolver, Error, "Failed to load model, could not create model CPU: %ls", *ModelData->GetPathName());
 		return nullptr;
 	}
 
@@ -77,11 +77,11 @@ TSharedPtr<UE::NNE::IModelInstanceCPU> FSpeech2FaceInternal::TryLoadModelData(co
 
 	if (ModelInstance.IsValid())
 	{
-		UE_LOG(LogSpeech2FaceSolver, Display, TEXT("Loaded model: %s"), *ModelData->GetPathName());
+		UE_LOGF(LogSpeech2FaceSolver, Display, "Loaded model: %ls", *ModelData->GetPathName());
 	}
 	else
 	{
-		UE_LOG(LogSpeech2FaceSolver, Error, TEXT("Failed to load model, could not create model instance: %s"), *ModelData->GetPathName());
+		UE_LOGF(LogSpeech2FaceSolver, Error, "Failed to load model, could not create model instance: %ls", *ModelData->GetPathName());
 	}
 
 	return ModelInstance;
@@ -108,7 +108,7 @@ bool FSpeech2FaceInternal::GenerateFaceAnimation(const FSpeech2Face::FAudioParam
 	uint32 SampleRate;
 	if (!InAudioParams.SpeechRecording->GetImportedSoundWaveData(PcmData, SampleRate, ChannelNum))
 	{
-		UE_LOG(LogSpeech2FaceSolver, Error, TEXT("Could not get imported PCM data for SoundWave %s"), *InAudioParams.SpeechRecording->GetName());
+		UE_LOGF(LogSpeech2FaceSolver, Error, "Could not get imported PCM data for SoundWave %ls", *InAudioParams.SpeechRecording->GetName());
 		return false;
 	}
 
@@ -118,7 +118,7 @@ bool FSpeech2FaceInternal::GenerateFaceAnimation(const FSpeech2Face::FAudioParam
 	}
 
 	// Prepare audio
-	UE_LOG(LogSpeech2FaceSolver, Log, TEXT("Preparing samples for solve"));
+	UE_LOGF(LogSpeech2FaceSolver, Log, "Preparing samples for solve");
 	FloatSamples Samples;
 	if (!GetFloatSamples(InAudioParams.SpeechRecording, PcmData, SampleRate, InAudioParams.bDownmixChannels, InAudioParams.AudioChannelIndex, InAudioParams.AudioStartOffsetSec, Samples))
 	{
@@ -130,7 +130,7 @@ bool FSpeech2FaceInternal::GenerateFaceAnimation(const FSpeech2Face::FAudioParam
 		return false;
 	}
 
-	UE_LOG(LogSpeech2FaceSolver, Log, TEXT("Extracting audio features"));
+	UE_LOGF(LogSpeech2FaceSolver, Log, "Extracting audio features");
 	TArray<float> ExtractedAudioData;
 	if (!ExtractAudioFeatures(Samples, AudioExtractor, ExtractedAudioData))
 	{
@@ -146,7 +146,7 @@ bool FSpeech2FaceInternal::GenerateFaceAnimation(const FSpeech2Face::FAudioParam
 	TArray<float> RigLogicBlinkValues;
 	TArray<float> RigLogicHeadValues;
 
-	UE_LOG(LogSpeech2FaceSolver, Log, TEXT("Running predictor"));
+	UE_LOGF(LogSpeech2FaceSolver, Log, "Running predictor");
 
 	if (!RunPredictor(RigControlNames.Num(), BlinkRigControlNames.Num(), Samples.Num(), ExtractedAudioData, RigLogicValues, RigLogicBlinkValues, RigLogicHeadValues))
 	{
@@ -164,7 +164,7 @@ bool FSpeech2FaceInternal::GenerateFaceAnimation(const FSpeech2Face::FAudioParam
 	// Copy rig logic values to structured frame by frame rig control values
 	if (InOutputAnimationFps == RigLogicPredictorOutputFps)
 	{
-		UE_LOG(LogSpeech2FaceSolver, Log, TEXT("Copying samples"));
+		UE_LOGF(LogSpeech2FaceSolver, Log, "Copying samples");
 		const int32 NumFrames = RigLogicValues.Num() / RigControlNames.Num();
 		OutAnimation.Empty(NumFrames);
 		OutHeadAnimation.Empty(NumFrames);
@@ -213,7 +213,7 @@ bool FSpeech2FaceInternal::GenerateFaceAnimation(const FSpeech2Face::FAudioParam
 	}
 	else
 	{
-		UE_LOG(LogSpeech2FaceSolver, Log, TEXT("Resampling"));
+		UE_LOGF(LogSpeech2FaceSolver, Log, "Resampling");
 
 		// Resample output animation
 		OutAnimation = ResampleAnimation(RigLogicValues, RigControlNames, RigControlNames.Num(), InOutputAnimationFps);
@@ -257,7 +257,7 @@ bool FSpeech2FaceInternal::GenerateFaceAnimation(const FSpeech2Face::FAudioParam
 	// We should always have the same number of frames for the face and head animation
 	check(OutHeadAnimation.Num() == OutAnimation.Num());
 
-	UE_LOG(LogSpeech2FaceSolver, Log, TEXT("Sound Wave Processing Complete"));
+	UE_LOGF(LogSpeech2FaceSolver, Log, "Sound Wave Processing Complete");
 	return true;
 }
 
@@ -287,7 +287,7 @@ bool FSpeech2FaceInternal::ExtractAudioFeatures(const FloatSamples& Samples, con
 		TArray<FTensorShape, TInlineAllocator<1>> ExtractorInputShapes = { FTensorShape::Make(ExtractorInputShapesData) };
 		if (AudioExtractor->SetInputTensorShapes(ExtractorInputShapes) != IModelInstanceCPU::ESetInputTensorShapesStatus::Ok)
 		{
-			UE_LOG(LogSpeech2FaceSolver, Error, TEXT("Could not set the audio extractor input tensor shapes"));
+			UE_LOGF(LogSpeech2FaceSolver, Error, "Could not set the audio extractor input tensor shapes");
 			return false;
 		}
 
@@ -302,7 +302,7 @@ bool FSpeech2FaceInternal::ExtractAudioFeatures(const FloatSamples& Samples, con
 		TArray<FTensorBindingCPU, TInlineAllocator<1>> ExtractorOutputBindings = { {(void*)ExtractorOutputData.GetData(), ExtractorOutputData.Num() * sizeof(float)} };
 		if (AudioExtractor->RunSync(ExtractorInputBindings, ExtractorOutputBindings) != IModelInstanceCPU::ESetInputTensorShapesStatus::Ok)
 		{
-			UE_LOG(LogSpeech2FaceSolver, Error, TEXT("The audio extractor NNE model failed to execute"));
+			UE_LOGF(LogSpeech2FaceSolver, Error, "The audio extractor NNE model failed to execute");
 			return false;
 		}
 
@@ -389,7 +389,7 @@ bool FSpeech2FaceInternal::RunPredictor(
 
 	if (RigLogicPredictor->RunSync(InputBindings, OutputBindings) != IModelInstanceCPU::ESetInputTensorShapesStatus::Ok)
 	{
-		UE_LOG(LogSpeech2FaceSolver, Error, TEXT("The rig logic model failed to execute"));
+		UE_LOGF(LogSpeech2FaceSolver, Error, "The rig logic model failed to execute");
 		return false;
 	}
 
@@ -419,7 +419,7 @@ bool FSpeech2FaceInternal::GetFloatSamples(const TWeakObjectPtr<const USoundWave
 	const uint32 TotalSamplesToSkip = SecondsToSkip * SampleRate * SoundWave->NumChannels;
 	if (TotalSamplesToSkip >= TotalSampleCount)
 	{
-		UE_LOG(LogSpeech2FaceSolver, Error, TEXT("Could not get float samples with %d skipped samples from %d samples for SoundWave %s"), TotalSamplesToSkip, TotalSampleCount, *SoundWave->GetName());
+		UE_LOGF(LogSpeech2FaceSolver, Error, "Could not get float samples with %d skipped samples from %d samples for SoundWave %ls", TotalSamplesToSkip, TotalSampleCount, *SoundWave->GetName());
 		return false;
 	}
 
@@ -470,7 +470,7 @@ bool FSpeech2FaceInternal::GetFloatSamples(const TWeakObjectPtr<const USoundWave
 		FloatSamples ResampledAudio;
 		if (!ResampleAudio(MoveTemp(OutSamples), SampleRate, AudioEncoderSampleRateHz, ResampledAudio))
 		{
-			UE_LOG(LogSpeech2FaceSolver, Error, TEXT("Could not resample audio from %d to %d for SoundWave %s"), SampleRate, AudioEncoderSampleRateHz, *SoundWave->GetName());
+			UE_LOGF(LogSpeech2FaceSolver, Error, "Could not resample audio from %d to %d for SoundWave %ls", SampleRate, AudioEncoderSampleRateHz, *SoundWave->GetName());
 			return false;
 		}
 		OutSamples = MoveTemp(ResampledAudio);

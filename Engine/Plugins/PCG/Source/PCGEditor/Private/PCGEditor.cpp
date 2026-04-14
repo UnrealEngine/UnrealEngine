@@ -1419,7 +1419,7 @@ void FPCGEditor::OnDeterminismGraphTest() const
 	if (PCGSourceBeingInspected->GetExecutionState().GetGraph() != MainGraph)
 	{
 		// TODO: Should we alert the user more directly or disable this altogether?
-		UE_LOG(LogPCGEditor, Warning, TEXT("Running Determinism on a PCG Component with different/no attached PCG Graph"));
+		UE_LOGF(LogPCGEditor, Warning, "Running Determinism on a PCG Component with different/no attached PCG Graph");
 	}
 
 	DeterminismWidget->ClearItems();
@@ -1570,7 +1570,7 @@ void FPCGEditor::OnAddDynamicInputPin()
 
 	if (!ensure(SelectedNodes.Num() == 1))
 	{
-		UE_LOG(LogPCGEditor, Warning, TEXT("Attempting to add new input pin to multiple nodes."));
+		UE_LOGF(LogPCGEditor, Warning, "Attempting to add new input pin to multiple nodes.");
 		return;
 	}
 
@@ -1602,7 +1602,7 @@ void FPCGEditor::OnRenameNode()
 
 	if (!ensure(SelectedNodes.Num() == 1))
 	{
-		UE_LOG(LogPCGEditor, Warning, TEXT("Attempting to rename multiple nodes."));
+		UE_LOGF(LogPCGEditor, Warning, "Attempting to rename multiple nodes.");
 		return;
 	}
 
@@ -1648,14 +1648,14 @@ bool FPCGEditor::InternalValidationOnAction()
 	UPCGEditorGraph* FocusedEditorGraph = GetFocusedEditorGraph();
 	if (!FocusedGraphWidget || FocusedEditorGraph == nullptr)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("FocusedGraphWidget or FocusedEditorGraph is null, aborting"));
+		UE_LOGF(LogPCGEditor, Error, "FocusedGraphWidget or FocusedEditorGraph is null, aborting");
 		return false;
 	}
 
 	UPCGGraph* PCGGraph = FocusedEditorGraph->GetPCGGraph();
 	if (PCGGraph == nullptr)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("PCGGraph is null, aborting"));
+		UE_LOGF(LogPCGEditor, Error, "PCGGraph is null, aborting");
 		return false;
 	}
 
@@ -2026,7 +2026,7 @@ void FPCGEditor::OnCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph)
 	// If we have at most 1 node to collapse, just exit
 	if (NodesToCollapse.Num() <= 1)
 	{
-		UE_LOG(LogPCGEditor, Warning, TEXT("There were less than 2 PCG nodes selected, abort"));
+		UE_LOGF(LogPCGEditor, Warning, "There were less than 2 PCG nodes selected, abort");
 		return;
 	}
 
@@ -2048,7 +2048,7 @@ void FPCGEditor::OnCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph)
 
 		if (NewPCGGraph == nullptr)
 		{
-			UE_LOG(LogPCGEditor, Warning, TEXT("Subgraph asset creation was aborted or failed, abort."));
+			UE_LOGF(LogPCGEditor, Warning, "Subgraph asset creation was aborted or failed, abort.");
 			return;
 		}
 	}
@@ -2141,7 +2141,7 @@ void FPCGEditor::OnExportNodes()
 	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
 	if (!FocusedEditorGraph || !FocusedGraphWidget)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("FocusedGraphWidget or Focused editor graph is null, aborting"));
+		UE_LOGF(LogPCGEditor, Error, "FocusedGraphWidget or Focused editor graph is null, aborting");
 		return;
 	}
 
@@ -2190,7 +2190,7 @@ void FPCGEditor::OnExportNodes()
 
 		if (NewSettings == nullptr)
 		{
-			UE_LOG(LogPCGEditor, Warning, TEXT("Settings asset creation was aborted or failed, abort."));
+			UE_LOGF(LogPCGEditor, Warning, "Settings asset creation was aborted or failed, abort.");
 			return;
 		}
 	}
@@ -4174,7 +4174,7 @@ void FPCGEditor::OnNodeTitleCommitted(const FText& NewText, ETextCommit::Type Co
 			}
 			else
 			{
-				UE_LOG(LogPCGEditor, Warning, TEXT("%s"), *FText::Format(LOCTEXT("UnableToRenameNode", "Unable to rename node {0}. Reason: {1}"), NodeBeingChanged->GetNodeTitle(ENodeTitleType::FullTitle), std::move(ErrorText)).ToString());
+				UE_LOGF(LogPCGEditor, Warning, "%ls", *FText::Format(LOCTEXT("UnableToRenameNode", "Unable to rename node {0}. Reason: {1}"), NodeBeingChanged->GetNodeTitle(ENodeTitleType::FullTitle), std::move(ErrorText)).ToString());
 			}
 		}
 

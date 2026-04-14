@@ -27,13 +27,13 @@ FMessageSanitizerGDK::~FMessageSanitizerGDK()
 
 void FMessageSanitizerGDK::HandleAppResume()
 {
-	UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("FMessageSanitizerGDK::HandleAppResume"));
+	UE_LOGF(LogOnlineSanitizeGDK, Verbose, "FMessageSanitizerGDK::HandleAppResume");
 	ResetBlockedUserCache();
 }
 
 void FMessageSanitizerGDK::HandleAppReactivated()
 {
-	UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("FMessageSanitizerGDK::HandleAppReactivated"));
+	UE_LOGF(LogOnlineSanitizeGDK, Verbose, "FMessageSanitizerGDK::HandleAppReactivated");
 	ResetBlockedUserCache();
 }
 
@@ -57,7 +57,7 @@ void FMessageSanitizerGDK::SanitizeDisplayName(const FString& DisplayName, const
 			const IOnlineIdentityPtr IdentityInterface = GDKSubsystem->GetIdentityInterface();
 			if (!IdentityInterface.IsValid())
 			{
-				UE_LOG(LogOnlineSanitizeGDK, Warning, TEXT("SanitizeDisplayName: couldn't get the identity interface"));
+				UE_LOGF(LogOnlineSanitizeGDK, Warning, "SanitizeDisplayName: couldn't get the identity interface");
 				GDKSubsystem->ExecuteNextTick([this, CompletionDelegate, DisplayName]()
 					{
 						QUICK_SCOPE_CYCLE_COUNTER(STAT_FMessageSanitizerGDK_SanitizeDisplayName_Delegate);
@@ -69,7 +69,7 @@ void FMessageSanitizerGDK::SanitizeDisplayName(const FString& DisplayName, const
 			const FUniqueNetIdPtr UserId = GetFirstSignedInUser(IdentityInterface);
 			if (!UserId.IsValid())
 			{
-				UE_LOG(LogOnlineSanitizeGDK, Warning, TEXT("SanitizeDisplayName: invalid UserId"));
+				UE_LOGF(LogOnlineSanitizeGDK, Warning, "SanitizeDisplayName: invalid UserId");
 				GDKSubsystem->ExecuteNextTick([this, CompletionDelegate, DisplayName]()
 					{
 						QUICK_SCOPE_CYCLE_COUNTER(STAT_FMessageSanitizerGDK_SanitizeDisplayName_Delegate);
@@ -126,7 +126,7 @@ void FMessageSanitizerGDK::SanitizeDisplayNames(const TArray<FString>& DisplayNa
 			const IOnlineIdentityPtr IdentityInterface = GDKSubsystem->GetIdentityInterface();
 			if (!IdentityInterface.IsValid())
 			{
-				UE_LOG(LogOnlineSanitizeGDK, Warning, TEXT("SanitizeDisplayNames: couldn't get the identity interface"));
+				UE_LOGF(LogOnlineSanitizeGDK, Warning, "SanitizeDisplayNames: couldn't get the identity interface");
 				GDKSubsystem->ExecuteNextTick([this, CompletionDelegate, DisplayNames]()
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_FMessageSanitizerGDK_SanitizeDisplayNames_Delegate);
@@ -138,7 +138,7 @@ void FMessageSanitizerGDK::SanitizeDisplayNames(const TArray<FString>& DisplayNa
 			const FUniqueNetIdPtr UserId = GetFirstSignedInUser(IdentityInterface);
 			if (!UserId.IsValid())
 			{
-				UE_LOG(LogOnlineSanitizeGDK, Warning, TEXT("SanitizeDisplayNames: invalid UserId"));
+				UE_LOGF(LogOnlineSanitizeGDK, Warning, "SanitizeDisplayNames: invalid UserId");
 				GDKSubsystem->ExecuteNextTick([this, CompletionDelegate, DisplayNames]()
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(STAT_FMessageSanitizerGDK_SanitizeDisplayNames_Delegate);
@@ -253,7 +253,7 @@ void FMessageSanitizerGDK::QueryBlockedUser(int32 LocalUserNum, const FString& F
 				ensure(RemoteUserData.State == EOnlineAsyncTaskState::Done || RemoteUserData.State == EOnlineAsyncTaskState::Failed);
 				ensure(RemoteUserData.Delegates.Num() == 0);
 				
-				UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("QueryBlockedUser - cached result local(%s) remote(%s) blocked:%d"), *LocalUserIdStr, *FromUserIdStr, RemoteUserData.bIsBlocked);
+				UE_LOGF(LogOnlineSanitizeGDK, Verbose, "QueryBlockedUser - cached result local(%ls) remote(%ls) blocked:%d", *LocalUserIdStr, *FromUserIdStr, RemoteUserData.bIsBlocked);
 
 				FBlockedQueryResult Result;
 				Result.UserId = FromUserIdStr;
@@ -268,7 +268,7 @@ void FMessageSanitizerGDK::QueryBlockedUser(int32 LocalUserNum, const FString& F
 
 void FMessageSanitizerGDK::FRemoteUserBlockInfo::UpdatePermission(bool bSucceeded, bool bInIsBlocked, bool bInIsBlockedNonFriends)
 {
-	UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("OnQueryBlockedUserComplete - user(%s) blocked:%d blockedNonFriends:%d"), *RemoteUserId, bInIsBlocked, bInIsBlockedNonFriends);
+	UE_LOGF(LogOnlineSanitizeGDK, Verbose, "OnQueryBlockedUserComplete - user(%ls) blocked:%d blockedNonFriends:%d", *RemoteUserId, bInIsBlocked, bInIsBlockedNonFriends);
 
 	bIsBlocked = bInIsBlocked;
 	bIsBlockedNonFriends = bInIsBlockedNonFriends;
@@ -302,24 +302,24 @@ void FMessageSanitizerGDK::OnQueryBlockedUserComplete(const FOnlineError& Reques
 				FRemoteUserBlockInfo* RemoteUserData = UserBlockQueries->RemoteUserData.Find(RemoteUserId);
 				if (RemoteUserData)
 				{
-					UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("OnQueryBlockedUserComplete - user(%s) blocked:%d"), *RemoteUserId, !bHasPermission);
+					UE_LOGF(LogOnlineSanitizeGDK, Verbose, "OnQueryBlockedUserComplete - user(%ls) blocked:%d", *RemoteUserId, !bHasPermission);
 					const bool bIsBlocked = !bHasPermission;
 					RemoteUserData->UpdatePermission(RequestStatus.bSucceeded, bIsBlocked, bIsBlocked);
 				}
 				else
 				{
-					UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("OnQueryBlockedUserComplete: No remote data found for user %s"), *RemoteUserId);
+					UE_LOGF(LogOnlineSanitizeGDK, Verbose, "OnQueryBlockedUserComplete: No remote data found for user %ls", *RemoteUserId);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("OnQueryBlockedUserComplete: No local data found for user %s"), *LocalUserId);
+			UE_LOGF(LogOnlineSanitizeGDK, Verbose, "OnQueryBlockedUserComplete: No local data found for user %ls", *LocalUserId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("OnQueryBlockedUserComplete: Invalid requesting user"));
+		UE_LOGF(LogOnlineSanitizeGDK, Verbose, "OnQueryBlockedUserComplete: Invalid requesting user");
 	}
 }
 
@@ -354,25 +354,25 @@ void FMessageSanitizerGDK::OnQueryCrossPlatformPermissionsComplete(const FOnline
 				FRemoteUserBlockInfo* RemoteUserData = UserBlockQueries->RemoteUserData.Find(OtherPlatformId);
 				if (RemoteUserData)
 				{
-					UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("OnQueryBlockedUserComplete - other platform user(%s) blocked:%d blockednonfriend:%d"), *OtherPlatformId, bCrossPlatformIsBlocked, bCrossPlatformIsBlockedNonFriends);
+					UE_LOGF(LogOnlineSanitizeGDK, Verbose, "OnQueryBlockedUserComplete - other platform user(%ls) blocked:%d blockednonfriend:%d", *OtherPlatformId, bCrossPlatformIsBlocked, bCrossPlatformIsBlockedNonFriends);
 					RemoteUserData->UpdatePermission(RequestStatus.bSucceeded, bCrossPlatformIsBlocked, bCrossPlatformIsBlockedNonFriends);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("OnQueryBlockedUserComplete: No local data found for user %s"), *LocalUserId);
+			UE_LOGF(LogOnlineSanitizeGDK, Verbose, "OnQueryBlockedUserComplete: No local data found for user %ls", *LocalUserId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("OnQueryBlockedUserComplete: Invalid requesting user"));
+		UE_LOGF(LogOnlineSanitizeGDK, Verbose, "OnQueryBlockedUserComplete: Invalid requesting user");
 	}
 }
 
 void FMessageSanitizerGDK::ResetBlockedUserCache()
 {
-	UE_LOG(LogOnlineSanitizeGDK, Verbose, TEXT("ResetBlockedUserCache"));
+	UE_LOGF(LogOnlineSanitizeGDK, Verbose, "ResetBlockedUserCache");
 	for (TPair<FString, FBlockedUserData>& LocalUserBlockData : UserBlockData)
 	{
 		for (TPair<FString, FRemoteUserBlockInfo>& RemoteUserData : LocalUserBlockData.Value.RemoteUserData)

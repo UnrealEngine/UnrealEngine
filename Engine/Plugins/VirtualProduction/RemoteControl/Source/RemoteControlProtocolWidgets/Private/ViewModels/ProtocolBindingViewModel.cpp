@@ -531,7 +531,7 @@ void FProtocolBindingViewModel::AddDefaultRangeMappings()
 			}
 			else
 			{
-				UE_LOG(LogRemoteControlProtocolWidgets, Warning, TEXT("AddDefaultRangeMappings type: %s for default value resolution."), *MappingPropertyTypeName.ToString());
+				UE_LOGF(LogRemoteControlProtocolWidgets, Warning, "AddDefaultRangeMappings type: %ls for default value resolution.", *MappingPropertyTypeName.ToString());
 			}
 		}
 		

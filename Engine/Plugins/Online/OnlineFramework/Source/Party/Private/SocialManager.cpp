@@ -336,7 +336,7 @@ void USocialManager::CreateParty(const FOnlinePartyTypeId& PartyTypeId, const FP
 {
 	if (const USocialParty* ExistingParty = GetPartyInternal(PartyTypeId, true))
 	{
-		UE_LOG(LogParty, Warning, TEXT("Existing party [%s] of type [%d] found when trying to create a new one. Cannot create new one until the existing one has been left."), *ExistingParty->GetPartyId().ToDebugString(), PartyTypeId.GetValue());
+		UE_LOGF(LogParty, Warning, "Existing party [%ls] of type [%d] found when trying to create a new one. Cannot create new one until the existing one has been left.", *ExistingParty->GetPartyId().ToDebugString(), PartyTypeId.GetValue());
 		OnCreatePartyComplete.ExecuteIfBound(ECreatePartyCompletionResult::AlreadyInPartyOfSpecifiedType);
 	}
 	else
@@ -350,7 +350,7 @@ void USocialManager::CreateParty(const FOnlinePartyTypeId& PartyTypeId, const FP
 		}
 		else
 		{
-			UE_LOG(LogParty, Warning, TEXT("Cannot create party of type [%d] - PartyInterface.IsValid=%s PrimaryLocalUserId.IsValid=%s primary OSS [%s]"), PartyTypeId.GetValue(), *LexToString(PartyInterface.IsValid()), *LexToString(PrimaryLocalUserId.IsValid()), *GetSocialOssName(ESocialSubsystem::Primary).ToString());
+			UE_LOGF(LogParty, Warning, "Cannot create party of type [%d] - PartyInterface.IsValid=%ls PrimaryLocalUserId.IsValid=%ls primary OSS [%ls]", PartyTypeId.GetValue(), *LexToString(PartyInterface.IsValid()), *LexToString(PrimaryLocalUserId.IsValid()), *GetSocialOssName(ESocialSubsystem::Primary).ToString());
 			OnCreatePartyComplete.ExecuteIfBound(ECreatePartyCompletionResult::UnknownClientFailure);
 		}
 	}
@@ -358,7 +358,7 @@ void USocialManager::CreateParty(const FOnlinePartyTypeId& PartyTypeId, const FP
 
 void USocialManager::CreatePersistentParty(const FOnCreatePartyAttemptComplete& OnCreatePartyComplete)
 {
-	UE_LOG(LogParty, Log, TEXT("Attempting to create new persistent party"));
+	UE_LOGF(LogParty, Log, "Attempting to create new persistent party");
 
 	// If the player tries to join a party while persistent party creation is in progress, the persistent party
 	// should be left when creation completes before attempting to handle the join attempt.
@@ -445,7 +445,7 @@ void USocialManager::RegisterSocialInteractions()
 
 FJoinPartyResult USocialManager::ValidateJoinAttempt(const FOnlinePartyTypeId& PartyTypeId) const
 {
-	UE_LOG(LogParty, VeryVerbose, TEXT("Validating join attempt of party of type [%d]"), PartyTypeId.GetValue());
+	UE_LOGF(LogParty, VeryVerbose, "Validating join attempt of party of type [%d]", PartyTypeId.GetValue());
 
 	FJoinPartyResult ValidationResult;
 
@@ -501,7 +501,7 @@ FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoi
 
 FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, const FValidateJoinTargetOptions& ValidateOptions) const
 {
-	UE_LOG(LogParty, VeryVerbose, TEXT("Validating user [%s] as join target of party type [%d]"), *UserToJoin.ToDebugString(), PartyTypeId.GetValue());
+	UE_LOGF(LogParty, VeryVerbose, "Validating user [%ls] as join target of party type [%d]", *UserToJoin.ToDebugString(), PartyTypeId.GetValue());
 
 	FJoinPartyResult PartyTypeValidation = ValidateJoinAttempt(PartyTypeId);
 	if (!PartyTypeValidation.WasSuccessful())
@@ -602,7 +602,7 @@ bool USocialManager::CanAcceptInvitationsFromAwayUsers() const
 
 void USocialManager::JoinParty(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, const FOnJoinPartyAttemptComplete& OnJoinPartyComplete, const FName& JoinMethod)
 {
-	UE_LOG(LogParty, Log, TEXT("Attempting to join user [%s]'s party of type [%d] by [%s]"), *UserToJoin.ToDebugString(), PartyTypeId.GetValue(), *JoinMethod.ToString());
+	UE_LOGF(LogParty, Log, "Attempting to join user [%ls]'s party of type [%d] by [%ls]", *UserToJoin.ToDebugString(), PartyTypeId.GetValue(), *JoinMethod.ToString());
 
 	FJoinPartyAttempt NewAttempt(&UserToJoin, PartyTypeId, JoinMethod, OnJoinPartyComplete);
 	NewAttempt.AnalyticsContext = UserToJoin.GetAnalyticsContext();
@@ -680,7 +680,7 @@ TSubclassOf<USocialParty> USocialManager::GetPartyClassForType(const FOnlinePart
 
 void USocialManager::OnJoinPartyAttemptCompleteInternal(const FJoinPartyAttempt& JoinAttemptInfo, const FJoinPartyResult& Result)
 {
-	UE_LOG(LogParty, Log, TEXT("JoinPartyAttempt [%s] completed with result [%s] and reason [%s]"), *JoinAttemptInfo.ToDebugString(), ToString(Result.GetResult()), ToString(Result.GetDenialReason().GetReason()));
+	UE_LOGF(LogParty, Log, "JoinPartyAttempt [%ls] completed with result [%ls] and reason [%ls]", *JoinAttemptInfo.ToDebugString(), ToString(Result.GetResult()), ToString(Result.GetDenialReason().GetReason()));
 }
 
 void USocialManager::OnToolkitCreatedInternal(USocialToolkit& NewToolkit)
@@ -772,7 +772,7 @@ void USocialManager::RegisterSecondaryPlayer(int32 LocalPlayerNum, const FOnJoin
 					}
 					else
 					{
-						UE_LOG(LogParty, Warning, TEXT("RegisterSecondaryPlayer RemoveLocalMember failed LeaveResult=%s"), ToString(LeaveResult));
+						UE_LOGF(LogParty, Warning, "RegisterSecondaryPlayer RemoveLocalMember failed LeaveResult=%ls", ToString(LeaveResult));
 						USocialToolkit* LambdaSocialToolkit = GetSocialToolkit(LocalPlayerNum);
 						USocialParty* LambdaPersistentParty = GetPersistentParty();
 						FUniqueNetIdRepl LambdaSecondaryUserId = LambdaSocialToolkit->GetLocalUser().GetUserId(ESocialSubsystem::Primary);
@@ -821,7 +821,7 @@ void USocialManager::JoinPartyInternal(FJoinPartyAttempt& JoinAttempt)
 	}
 	else
 	{
-		UE_LOG(LogParty, Error, TEXT("USocialManager::JoinPartyInternal Invalid LocalUserId=[%s] on primary subsystem."), *LocalUserId.ToDebugString());
+		UE_LOGF(LogParty, Error, "USocialManager::JoinPartyInternal Invalid LocalUserId=[%ls] on primary subsystem.", *LocalUserId.ToDebugString());
 	}
 }
 
@@ -848,7 +848,7 @@ void USocialManager::FinishJoinPartyAttempt(FJoinPartyAttempt& JoinAttemptToDest
 	{
 		// Something goofed when trying to join a new persistent party, so create a replacement immediately
 		// TODO:  See if the below warning happens, and if so, flesh out this flow
-		UE_CLOG(!GetFirstLocalUserToolkit()->CanAutoRecreatePersistentParty(), LogParty, Warning, TEXT("FinishJoinPartyAttempt creating a persistent party when we shouldn't!"));
+		UE_CLOGF(!GetFirstLocalUserToolkit()->CanAutoRecreatePersistentParty(), LogParty, Warning, "FinishJoinPartyAttempt creating a persistent party when we shouldn't!");
 		CreatePersistentParty();
 	}
 }
@@ -1042,7 +1042,7 @@ void USocialManager::HandleToolkitReset(int32 LocalUserNum)
 
 void USocialManager::RestorePartyStateFromPartySystem(const FOnRestorePartyStateFromPartySystemComplete& OnRestoreComplete)
 {
-	UE_LOG(LogParty, Log, TEXT("RestorePartyStateFromPartySystem"));
+	UE_LOGF(LogParty, Log, "RestorePartyStateFromPartySystem");
 	FUniqueNetIdRepl LocalUserId = GetFirstLocalUserId(ESocialSubsystem::Primary);
 
 	// If the player has any parties, do not try to restore
@@ -1076,7 +1076,7 @@ void USocialManager::OnRestorePartiesComplete(const FUniqueNetId& LocalUserId, c
 			check(Party.IsValid());
 			if (!EstablishNewParty(LocalUserId, *PartyId, Party->PartyTypeId))
 			{
-				UE_LOG(LogParty, Warning, TEXT("OnRestorePartiesComplete: User=[%s] Party=[%s] Type=%d failed to establish party"), *LocalUserId.ToDebugString(), *PartyId->ToDebugString(), Party->PartyTypeId.GetValue());
+				UE_LOGF(LogParty, Warning, "OnRestorePartiesComplete: User=[%ls] Party=[%ls] Type=%d failed to establish party", *LocalUserId.ToDebugString(), *PartyId->ToDebugString(), Party->PartyTypeId.GetValue());
 			}
 		}
 	}
@@ -1105,7 +1105,7 @@ void USocialManager::HandleQueryJoinabilityComplete(const FUniqueNetId& LocalUse
 			{
 				if (bCreatingPersistentParty && PartyTypeId == IOnlinePartySystem::GetPrimaryPartyTypeId())
 				{
-					UE_LOG(LogParty, Log, TEXT("HandleQueryJoinabilityComplete: User=[%s] Party=[%s] Delaying join until persistent party creation has completed."), *LocalUserId.ToDebugString(), *PartyId.ToDebugString());
+					UE_LOGF(LogParty, Log, "HandleQueryJoinabilityComplete: User=[%ls] Party=[%ls] Delaying join until persistent party creation has completed.", *LocalUserId.ToDebugString(), *PartyId.ToDebugString());
 
 					// When the internal persistent party creation completes, the new party will be left to process the join request.
 					JoinAttempt->ActionTimeTracker.BeginStep(FJoinPartyAttempt::Step_WaitForPersistentPartyCreation);
@@ -1146,7 +1146,7 @@ void USocialManager::HandleCreatePartyComplete(const FUniqueNetId& LocalUserId, 
 		}
 	}
 
-	UE_LOG(LogParty, Verbose, TEXT("Finished trying to create party [%s] with result [%s]"), PartyId.IsValid() ? *PartyId->ToDebugString() : TEXT("Invalid"), ToString(LocalCreationResult));
+	UE_LOGF(LogParty, Verbose, "Finished trying to create party [%ls] with result [%ls]", PartyId.IsValid() ? *PartyId->ToDebugString() : TEXT("Invalid"), ToString(LocalCreationResult));
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_SocialManager_HandleCreatePartyComplete_Delegate);
 		CompletionDelegate.ExecuteIfBound(LocalCreationResult);
@@ -1157,7 +1157,7 @@ void USocialManager::HandleJoinPartyComplete(const FUniqueNetId& LocalUserId, co
 {
 	ABORT_DURING_SHUTDOWN();
 
-	UE_LOG(LogParty, Log, TEXT("Attempt to join party of type [%d] completed with result [%s] and reason code [%d] by user is [%s] "), PartyTypeId.GetValue(), ToString(Result), NotApprovedReasonCode, *LocalUserId.ToDebugString());
+	UE_LOGF(LogParty, Log, "Attempt to join party of type [%d] completed with result [%ls] and reason code [%d] by user is [%ls] ", PartyTypeId.GetValue(), ToString(Result), NotApprovedReasonCode, *LocalUserId.ToDebugString());
 
 	FJoinPartyResult JoinResult(Result, NotApprovedReasonCode);
 	FJoinPartyAttempt* JoinAttempt = JoinAttemptsByTypeId.Find(PartyTypeId);
@@ -1191,10 +1191,10 @@ void USocialManager::HandleJoinPartyComplete(const FUniqueNetId& LocalUserId, co
 	else
 	{
 		//@note DanH: Should be quite impossible, but happening in the wild without repro steps (FORT-123031) - putting in lots of mines here to make sure we see it if it happens in-house
-		UE_LOG(LogParty, Error, TEXT("Attempt to join party of type [%d] completed with result [%s], but there is no existing FJoinPartyAttempt object."), PartyTypeId.GetValue(), ToString(Result));
+		UE_LOGF(LogParty, Error, "Attempt to join party of type [%d] completed with result [%ls], but there is no existing FJoinPartyAttempt object.", PartyTypeId.GetValue(), ToString(Result));
 		if (!ensure(!JoinResult.WasSuccessful()))
 		{
-			UE_LOG(LogParty, Error, TEXT("Auto-bailing on party of type [%d] - cannot finish establishing it without a valid FJoinPartyAttempt."), PartyTypeId.GetValue());
+			UE_LOGF(LogParty, Error, "Auto-bailing on party of type [%d] - cannot finish establishing it without a valid FJoinPartyAttempt.", PartyTypeId.GetValue());
 			IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
 			PartyInterface->LeaveParty(LocalUserId, PartyId, true, FOnLeavePartyComplete::CreateUObject(this, &USocialManager::HandleLeavePartyForMissingJoinAttempt, PartyTypeId));
 		}
@@ -1210,7 +1210,7 @@ void USocialManager::HandlePersistentPartyStateChanged(EPartyState NewState, EPa
 {
 	ABORT_DURING_SHUTDOWN();
 
-	UE_LOG(LogParty, Log, TEXT("Persistent party state changed to %s"), ToString(NewState));
+	UE_LOGF(LogParty, Log, "Persistent party state changed to %ls", ToString(NewState));
 
 	if (NewState == EPartyState::Disconnected)
 	{
@@ -1236,7 +1236,7 @@ void USocialManager::HandleLeavePartyForJoinComplete(ELeavePartyCompletionResult
 
 	if (LeftParty)
 	{
-		UE_LOG(LogParty, Log, TEXT("Attempt to leave party [%s] for pending join completed with result [%s]"), *LeftParty->ToDebugString(), ToString(LeaveResult));
+		UE_LOGF(LogParty, Log, "Attempt to leave party [%ls] for pending join completed with result [%ls]", *LeftParty->ToDebugString(), ToString(LeaveResult));
 	}
 }
 
@@ -1306,14 +1306,14 @@ void USocialManager::HandlePartyLeft(EMemberExitedReason Reason, USocialParty* L
 			{
 				// An attempt to join a party of this type has been initiated, but something/someone decided to leave the party before the attempt was ready to do so
 				// It's not worth accounting for the potential limbo that this could put us into, so just abort the join attempt and let the explicit leave action win
-				UE_LOG(LogParty, Log, TEXT("Finished leaving party [%s] before the current join attempt established join info. Cancelling join attempt."), *LeftParty->ToDebugString());
+				UE_LOGF(LogParty, Log, "Finished leaving party [%ls] before the current join attempt established join info. Cancelling join attempt.", *LeftParty->ToDebugString());
 				FinishJoinPartyAttempt(*JoinAttempt, FJoinPartyResult(EPartyJoinDenialReason::JoinAttemptAborted));
 			}
 		}
 
 		if (LeftParty->IsPersistentParty() && GetFirstLocalUserToolkit()->CanAutoRecreatePersistentParty())
 		{
-			UE_LOG(LogParty, Verbose, TEXT("Finished leaving persistent party without a join/rejoin target. Creating a new persistent party now."));
+			UE_LOGF(LogParty, Verbose, "Finished leaving persistent party without a join/rejoin target. Creating a new persistent party now.");
 
 			// This wasn't part of a join process, so immediately create a new persistent party
 			CreatePersistentParty();

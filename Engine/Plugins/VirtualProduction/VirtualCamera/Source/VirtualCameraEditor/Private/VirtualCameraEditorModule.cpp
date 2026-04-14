@@ -72,7 +72,7 @@ private:
 				FTopLevelAssetPath(TEXT("/VirtualCamera/VCamActor"), TEXT("VCamActor_C")),
 				FLoadAssetAsyncDelegate::CreateLambda([](const FTopLevelAssetPath& /*AssetPath*/, UObject* LoadedObject, EAsyncLoadingResult::Type)
 				{
-					UE_CLOG(LoadedObject == nullptr, LogVirtualCameraEditor, Warning, TEXT("Failed to load '/VirtualCamera/VCamActor.VCamActor_C'. Has the Blueprint been moved?"));
+					UE_CLOGF(LoadedObject == nullptr, LogVirtualCameraEditor, Warning, "Failed to load '/VirtualCamera/VCamActor.VCamActor_C'. Has the Blueprint been moved?");
 				}));
 		}
 	}

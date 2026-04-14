@@ -241,7 +241,7 @@ namespace UE::MovieGraph::DefaultRenderer
 
 				TSharedPtr<AccumulatorType> NewAccumulatorInstance = MakeShared<AccumulatorType>();
 				Accumulators.Add(MakeShared<UE::MovieGraph::DefaultRenderer::FSurfaceAccumulatorPool::FInstance>(NewAccumulatorInstance));
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Allocated a Accumulator for Pool %s, New Pool Count: %d"), *AccumulatorType::GetName().ToString(), Accumulators.Num());
+				UE_LOGF(LogMovieRenderPipeline, Log, "Allocated a Accumulator for Pool %ls, New Pool Count: %d", *AccumulatorType::GetName().ToString(), Accumulators.Num());
 			}
 
 			// Ensure we've either updated the reused accumulator to our new data
@@ -342,7 +342,7 @@ public:
 		}
 
 		FMoviePipelineAccumulatorPoolPtr NewAccumulatorPool = MakeShared<UE::MovieGraph::DefaultRenderer::FSurfaceAccumulatorPool, ESPMode::ThreadSafe>();
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Allocated a Accumulator Pool for AccumulatorType: %s"), *AccumulatorType::GetName().ToString());
+		UE_LOGF(LogMovieRenderPipeline, Log, "Allocated a Accumulator Pool for AccumulatorType: %ls", *AccumulatorType::GetName().ToString());
 		
 		PooledAccumulators.Emplace(AccumulatorType::GetName(), NewAccumulatorPool);
 		

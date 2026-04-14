@@ -60,7 +60,7 @@ ULiveLinkHubSessionData* UE::LiveLinkHub::FileUtilities::Private::LoadConfig(con
 				return FromJson(JsonObject);
 			}
 
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Could not load config %s because the version field %s was missing or invalid."),
+			UE_LOGF(LogLiveLinkHub, Error, "Could not load config %ls because the version field %ls was missing or invalid.",
 				*InFilePath, *JsonVersionKey);
 		}
 	}
@@ -90,7 +90,7 @@ ULiveLinkHubSessionData* UE::LiveLinkHub::FileUtilities::Private::FromJson(const
 
 		if (!bResult)
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Could not convert from json to LiveLinkHubSessionData."))
+			UE_LOGF(LogLiveLinkHub, Error, "Could not convert from json to LiveLinkHubSessionData.")
 		}
 
 		return OutConfigData;

@@ -88,10 +88,10 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCopyPointsKernel::ComputeOutputBind
 			}
 			else
 			{
-				UE_LOG(LogPCG, Warning, TEXT("No analysis data received by copy points kernel, no points will be copied."));
+				UE_LOGF(LogPCG, Warning, "No analysis data received by copy points kernel, no points will be copied.");
 				if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 				{
-					UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+					UE_LOGF(LogPCG, Error, "Data was not read back.");
 				}
 
 				return nullptr;

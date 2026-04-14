@@ -53,14 +53,14 @@ void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidget(const FWidg
 {
 	if (!InWidgetPath.IsValid())
 	{
-		UE_LOG(LogAIAssistant, Warning, TEXT("No valid widget path found to generate widget query."));
+		UE_LOGF(LogAIAssistant, Warning, "No valid widget path found to generate widget query.");
 		return;
 	}
 
 	FSlateQuerier SlateQuerier = FSlateQuerier(InWidgetPath);
 	if (!SlateQuerier.GenerateAndSendQuery())
 	{
-		UE_LOG(LogAIAssistant, Warning, TEXT("Could not generate query for widget."));
+		UE_LOGF(LogAIAssistant, Warning, "Could not generate query for widget.");
 	}
 }
 
@@ -284,9 +284,9 @@ void FSlateQuerier::SendQuery()
 		UAIAssistantSubsystem::GetAIAssistantWebBrowserWidget();
 	if (!WebBrowser.IsValid())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning,
-			TEXT("Cannot send query: AI Assistant web browser widget is not available."));
+			"Cannot send query: AI Assistant web browser widget is not available.");
 		return;
 	}
 	WebBrowser->CreateConversation();

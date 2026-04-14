@@ -47,7 +47,7 @@ UXRVisualizationLoadHelper::UXRVisualizationLoadHelper(const FObjectInitializer&
 
 		if ((GenericHMD == nullptr) || (OculusControllerMesh == nullptr) || (ViveControllerMesh == nullptr) || (STEMControllerMesh == nullptr))
 		{
-			UE_LOG(LogXRVisual, Error, TEXT("XR Visualizations failed to load"));
+			UE_LOGF(LogXRVisual, Error, "XR Visualizations failed to load");
 		}
 	}
 }

@@ -162,7 +162,7 @@ int32 EnumValueBytesToIndex(UEnum* Enum, const TArray<uint8>& ValueBytes, bool b
 			break;
 		}
 		default:
-			UE_LOG(LogVariantContent, Error, TEXT("Invalid size for signed int value: %d"), Size);
+			UE_LOGF(LogVariantContent, Error, "Invalid size for signed int value: %d", Size);
 			return INDEX_NONE;
 		}
 	}
@@ -195,7 +195,7 @@ int32 EnumValueBytesToIndex(UEnum* Enum, const TArray<uint8>& ValueBytes, bool b
 			break;
 		}
 		default:
-			UE_LOG(LogVariantContent, Error, TEXT("Invalid size for unsigned int value: %d"), Size);
+			UE_LOGF(LogVariantContent, Error, "Invalid size for unsigned int value: %d", Size);
 			return INDEX_NONE;
 		}
 	}
@@ -249,7 +249,7 @@ TArray<uint8> EnumIndexToValueBytes(UEnum* Enum, int32 Index, int32 Size, bool b
 			break;
 		}
 		default:
-			UE_LOG(LogVariantContent, Error, TEXT("Invalid size for signed int value: %d"), Size);
+			UE_LOGF(LogVariantContent, Error, "Invalid size for signed int value: %d", Size);
 			return NewValueBytes;
 		}
 	}
@@ -282,7 +282,7 @@ TArray<uint8> EnumIndexToValueBytes(UEnum* Enum, int32 Index, int32 Size, bool b
 			break;
 		}
 		default:
-			UE_LOG(LogVariantContent, Error, TEXT("Invalid size for unsigned int value: %d"), Size);
+			UE_LOGF(LogVariantContent, Error, "Invalid size for unsigned int value: %d", Size);
 			return NewValueBytes;
 		}
 	}
@@ -413,7 +413,7 @@ void UPropertyValue::Serialize(FArchive& Ar)
 		// CapturedPropSegment and clear the deprecated arrays
 		if (CustomVersion < FVariantManagerObjectVersion::SerializePropertiesAsNames)
 		{
-			UE_LOG(LogVariantContent, Warning, TEXT("Captured property '%s' was created with an older Unreal Studio version (4.21 or less). A conversion to the new storage format is required and will be attempted. There may be some data loss."), *FullDisplayString);
+			UE_LOGF(LogVariantContent, Warning, "Captured property '%ls' was created with an older Unreal Studio version (4.21 or less). A conversion to the new storage format is required and will be attempted. There may be some data loss.", *FullDisplayString);
 
 			int32 NumDeprecatedProps = Properties_DEPRECATED.Num();
 			if (NumDeprecatedProps > 0)
@@ -446,7 +446,7 @@ void UPropertyValue::Serialize(FArchive& Ar)
 				}
 				else
 				{
-					UE_LOG(LogVariantContent, Warning, TEXT("Failed to convert property '%s'! Captured data will be ignored and property will fail to resolve."), *FullDisplayString);
+					UE_LOGF(LogVariantContent, Warning, "Failed to convert property '%ls'! Captured data will be ignored and property will fail to resolve.", *FullDisplayString);
 					CapturedPropSegments.Reset();
 				}
 			}
@@ -475,7 +475,7 @@ void UPropertyValue::Serialize(FArchive& Ar)
 			}
 			else
 			{
-				//UE_LOG(LogVariantContent, Error, TEXT("Failed to retrieve property class for property '%s'"), *GetFullDisplayString());
+				//UE_LOGF(LogVariantContent, Error, "Failed to retrieve property class for property '%ls'", *GetFullDisplayString());
 				bHasRecordedData = false;
 			}
 		}
@@ -493,7 +493,7 @@ void UPropertyValue::Serialize(FArchive& Ar)
 			}
 			else
 			{
-				//UE_LOG(LogVariantContent, Error, TEXT("Failed to retrieve property class for property '%s'"), *GetFullDisplayString());
+				//UE_LOGF(LogVariantContent, Error, "Failed to retrieve property class for property '%ls'", *GetFullDisplayString());
 				bHasRecordedData = false;
 			}
 		}
@@ -564,7 +564,7 @@ bool UPropertyValue::Resolve(UObject* Object)
 
 				if (!bFoundParameterWithClassType)
 				{
-					UE_LOG(LogVariantContent, Error, TEXT("Property setter does not have a parameter that can receive an object of the property type (%s)!"), *ThisClass->GetName());
+					UE_LOGF(LogVariantContent, Error, "Property setter does not have a parameter that can receive an object of the property type (%ls)!", *ThisClass->GetName());
 					PropertySetter = nullptr;
 				}
 			}
@@ -917,13 +917,13 @@ int32 UPropertyValue::GetRecordedDataAsEnumIndex()
 	UEnum* Enum = GetEnumPropertyEnum();
 	if (!Enum)
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Invalid enum for enum property '%s'"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "Invalid enum for enum property '%ls'", *GetFullDisplayString());
 		return INDEX_NONE;
 	}
 
 	if (!HasRecordedData())
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Enum property '%s' has no recorded data!"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "Enum property '%ls' has no recorded data!", *GetFullDisplayString());
 		return INDEX_NONE;
 	}
 
@@ -933,7 +933,7 @@ int32 UPropertyValue::GetRecordedDataAsEnumIndex()
 	bool bEnumIsSignedInt = IsNumericPropertySigned();
 	if (!bEnumIsSignedInt && !IsNumericPropertyUnsigned())
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Invalid underlying format for enum property!"));
+		UE_LOGF(LogVariantContent, Error, "Invalid underlying format for enum property!");
 		return INDEX_NONE;
 	}
 
@@ -945,7 +945,7 @@ void UPropertyValue::SanitizeRecordedEnumData()
 	UEnum* Enum = GetEnumPropertyEnum();
 	if (!Enum)
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Invalid enum for enum property '%s'"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "Invalid enum for enum property '%ls'", *GetFullDisplayString());
 		return;
 	}
 
@@ -959,7 +959,7 @@ void UPropertyValue::SanitizeRecordedEnumData()
 		}
 		else
 		{
-			UE_LOG(LogVariantContent, Error, TEXT("Enum property '%s' points to an enum that doesn't have any valid values!"), *GetFullDisplayString());
+			UE_LOGF(LogVariantContent, Error, "Enum property '%ls' points to an enum that doesn't have any valid values!", *GetFullDisplayString());
 			return;
 		}
 	}
@@ -970,20 +970,20 @@ void UPropertyValue::SetRecordedDataFromEnumIndex(int32 Index)
 	UEnum* Enum = GetEnumPropertyEnum();
 	if (!Enum)
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Invalid enum for enum property '%s'"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "Invalid enum for enum property '%ls'", *GetFullDisplayString());
 		return;
 	}
 
 	if(!IsEnumIndexValid(Enum, Index))
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Invalid index for enum '%s'!"), *Enum->GetName());
+		UE_LOGF(LogVariantContent, Error, "Invalid index for enum '%ls'!", *Enum->GetName());
 		return;
 	}
 
 	bool bEnumIsSignedInt = IsNumericPropertySigned();
 	if (!bEnumIsSignedInt && !IsNumericPropertyUnsigned())
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Invalid underlying format for enum property!"));
+		UE_LOGF(LogVariantContent, Error, "Invalid underlying format for enum property!");
 		return;
 	}
 
@@ -1127,7 +1127,7 @@ int32 UPropertyValue::GetValueSizeInBytes() const
 		return Prop->GetElementSize();
 	}
 
-	UE_LOG(LogVariantContent, Warning, TEXT("Returning size zero for PropertyValue '%s'"), *GetFullDisplayString());
+	UE_LOGF(LogVariantContent, Warning, "Returning size zero for PropertyValue '%ls'", *GetFullDisplayString());
 	return 0;
 }
 
@@ -1140,7 +1140,7 @@ int32 UPropertyValue::GetPropertyOffsetInBytes() const
 	}
 
 	// Dangerous
-	UE_LOG(LogVariantContent, Warning, TEXT("Returning offset zero for PropertyValue '%s'"), *GetFullDisplayString());
+	UE_LOGF(LogVariantContent, Warning, "Returning offset zero for PropertyValue '%ls'", *GetFullDisplayString());
 	return 0;
 }
 
@@ -1165,7 +1165,7 @@ const TArray<uint8>& UPropertyValue::GetRecordedData()
 		}
 		else
 		{
-			UE_LOG(LogVariantContent, Warning, TEXT("Failed to find object with the correct class at path '%s' for property '%s'. Value will be ignored."),
+			UE_LOGF(LogVariantContent, Warning, "Failed to find object with the correct class at path '%ls' for property '%ls'. Value will be ignored.",
 				*TempObjPtr.ToString(),
 				*FullDisplayString
 			);
@@ -1310,7 +1310,7 @@ const TArray<uint8>& UPropertyValue::GetDefaultValue()
 							bool bEnumIsSignedInt = IsNumericPropertySigned();
 							if (!bEnumIsSignedInt && !IsNumericPropertyUnsigned())
 							{
-								UE_LOG(LogVariantContent, Error, TEXT("Invalid underlying format for enum property!"));
+								UE_LOGF(LogVariantContent, Error, "Invalid underlying format for enum property!");
 								return DefaultValue;
 							}
 
@@ -1327,7 +1327,7 @@ const TArray<uint8>& UPropertyValue::GetDefaultValue()
 								}
 								else
 								{
-									UE_LOG(LogVariantContent, Error, TEXT("Enum property '%s' points to an enum that doesn't have any valid values!"), *GetFullDisplayString());
+									UE_LOGF(LogVariantContent, Error, "Enum property '%ls' points to an enum that doesn't have any valid values!", *GetFullDisplayString());
 								}
 							}
 						}
@@ -1440,12 +1440,12 @@ void UPropertyValue::ApplyViaFunctionSetter(UObject* TargetObject)
 
 	if (!TargetObject)
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Trying to apply via function setter with a nullptr target object! (UPropertyValue: %s)"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "Trying to apply via function setter with a nullptr target object! (UPropertyValue: %ls)", *GetFullDisplayString());
 		return;
 	}
 	if (!PropertySetter)
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Trying to apply via function setter with a nullptr function setter! (UPropertyValue: %s)"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "Trying to apply via function setter with a nullptr function setter! (UPropertyValue: %ls)", *GetFullDisplayString());
 		return;
 	}
 
@@ -1491,7 +1491,7 @@ void UPropertyValue::ApplyViaFunctionSetter(UObject* TargetObject)
 			const TCHAR* Result = PropertyParam->ImportText_Direct( **Defaults, PropertyParam->ContainerPtrToValuePtr<uint8>(Parms), NULL, ExportFlags );
 			if (!Result)
 			{
-				UE_LOG(LogVariantContent, Error, TEXT("Failed at applying the default value for parameter '%s' of PropertyValue '%s'"), *PropertyParam->GetName(), *GetFullDisplayString());
+				UE_LOGF(LogVariantContent, Error, "Failed at applying the default value for parameter '%ls' of PropertyValue '%ls'", *PropertyParam->GetName(), *GetFullDisplayString());
 			}
 		}
 
@@ -1532,7 +1532,7 @@ void UPropertyValue::ApplyViaFunctionSetter(UObject* TargetObject)
 	}
 	else
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Did not find a parameter that could receive our value of class %s"), *GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantContent, Error, "Did not find a parameter that could receive our value of class %ls", *GetPropertyClass()->GetName());
 	}
 
 	// Destroy our params
@@ -1841,7 +1841,7 @@ void UPropertyValueTransform::Serialize(FArchive& Ar)
 		PropertySetterName = FName(TEXT("SetRelativeScale3D"));
 		break;
 	default:
-		UE_LOG(LogVariantContent, Error, TEXT("Problem serializing old PropertyValueTransform '%s'"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "Problem serializing old PropertyValueTransform '%ls'", *GetFullDisplayString());
 		break;
 	}
 }
@@ -1867,7 +1867,7 @@ void UPropertyValueVisibility::Serialize(FArchive& Ar)
 		PropertySetterName = FName(TEXT("SetVisibility"));
 		break;
 	default:
-		UE_LOG(LogVariantContent, Error, TEXT("Problem serializing old PropertyValueVisibility '%s'"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "Problem serializing old PropertyValueVisibility '%ls'", *GetFullDisplayString());
 		break;
 	}
 }

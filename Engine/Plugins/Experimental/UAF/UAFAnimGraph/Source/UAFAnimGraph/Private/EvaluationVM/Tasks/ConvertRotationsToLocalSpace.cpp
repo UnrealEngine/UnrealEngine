@@ -32,7 +32,7 @@ void FAnimNextConvertRotationsToLocalSpaceTask::Execute(UE::UAF::FEvaluationVM& 
 			if (Collection == nullptr || !Collection->IsValid())
 			{
 				// No pose to convert, we are done
-				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextConvertRotationsToLocalSpaceTask::Execute: Failed to fully execute - No pose data to convert."));
+				UE_LOGF(LogAnimation, Warning, "FAnimNextConvertRotationsToLocalSpaceTask::Execute: Failed to fully execute - No pose data to convert.");
 				break;
 			}
 
@@ -52,7 +52,7 @@ void FAnimNextConvertRotationsToLocalSpaceTask::Execute(UE::UAF::FEvaluationVM& 
 			if (!Keyframe || !Keyframe->IsValid())
 			{
 				// No pose to convert
-				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextConvertRotationsToLocalSpaceTask::Execute: Failed to fully execute - No pose data to convert."));
+				UE_LOGF(LogAnimation, Warning, "FAnimNextConvertRotationsToLocalSpaceTask::Execute: Failed to fully execute - No pose data to convert.");
 				return;
 			}
 

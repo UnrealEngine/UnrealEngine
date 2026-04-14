@@ -126,7 +126,7 @@ void FUObjectTrace::StartCapturingSnapshot()
 
 	if (bIsCapturingSnapshot)
 	{
-		UE_LOG(LogUObjectTrace, Warning, TEXT("Already capturing a UObject Trace Snapshot."));
+		UE_LOGF(LogUObjectTrace, Warning, "Already capturing a UObject Trace Snapshot.");
 		return;
 	}
 
@@ -136,7 +136,7 @@ void FUObjectTrace::StartCapturingSnapshot()
 		const TCHAR* FailReason = nullptr;
 		if (!CoreUObjectChannel.Toggle(true, &FailReason))
 		{
-			UE_LOG(LogUObjectTrace, Error, TEXT("Failed to enable the CoreUObject trace channel."));
+			UE_LOGF(LogUObjectTrace, Error, "Failed to enable the CoreUObject trace channel.");
 			return;
 		}
 	}
@@ -160,7 +160,7 @@ void FUObjectTrace::StartCapturingSnapshot()
 	bIsCapturingSnapshot = false;
 	const uint64 EndTime = FPlatformTime::Cycles64();
 
-	UE_LOG(LogUObjectTrace, Log, TEXT("UObject Trace Snapshot captured in %.3f seconds (%u objects)."),
+	UE_LOGF(LogUObjectTrace, Log, "UObject Trace Snapshot captured in %.3f seconds (%u objects).",
 		(double)(EndTime - StartTime) * FPlatformTime::GetSecondsPerCycle64(), ObjectsTraced);
 
 	if (bShouldToggleChannel)
@@ -168,7 +168,7 @@ void FUObjectTrace::StartCapturingSnapshot()
 		const TCHAR* FailReason = nullptr;
 		if (CoreUObjectChannel.Toggle(false, &FailReason))
 		{
-			UE_LOG(LogUObjectTrace, Error, TEXT("Failed to disable the CoreUObject trace channel."));
+			UE_LOGF(LogUObjectTrace, Error, "Failed to disable the CoreUObject trace channel.");
 		}
 	}
 }

@@ -142,7 +142,7 @@ void FNaniteRayTracingBLASCache::ProcessCacheRequests(TConstArrayView<FNaniteRay
 			const int32 AllocOffset = Allocator.Allocate(Request.Size);
 			if (Allocator.GetMaxSize() > (int32)MaxSizeBytes)
 			{
-				//UE_LOG(LogRenderer, Warning, TEXT("FNaniteRayTracingBLASCache [%d] failed to allocate %d, %d/%d"), RootPageIndex, Request.Size, Allocator.GetSparselyAllocatedSize(), MaxSizeBytes);
+				//UE_LOGF(LogRenderer, Warning, "FNaniteRayTracingBLASCache [%d] failed to allocate %d, %d/%d", RootPageIndex, Request.Size, Allocator.GetSparselyAllocatedSize(), MaxSizeBytes);
 				// If we went over the limit, undo that last one and bail
 				Allocator.Free(AllocOffset, Request.Size);
 			}

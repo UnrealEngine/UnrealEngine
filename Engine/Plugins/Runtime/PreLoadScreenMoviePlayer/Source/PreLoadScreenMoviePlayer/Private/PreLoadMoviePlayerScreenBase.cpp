@@ -88,14 +88,14 @@ void FPreLoadMoviePlayerScreenBase::Init()
 {
 	if (bInitialized || !MovieStreamer.IsValid())
 	{
-		UE_LOG(LogPreloadMoviePlayer, Log, TEXT("Init failed for PreLoadMoviePlayerScreenBase"));
+		UE_LOGF(LogPreloadMoviePlayer, Log, "Init failed for PreLoadMoviePlayerScreenBase");
 		return;
 	}
 
 	InitSettingsFromConfig(GGameIni);
 	if (MovieAttributes.MoviePaths.IsEmpty())
 	{
-		UE_LOG(LogPreloadMoviePlayer, Log, TEXT("Init failed for PreLoadMoviePlayerScreenBase, no MoviePaths defined."));
+		UE_LOGF(LogPreloadMoviePlayer, Log, "Init failed for PreLoadMoviePlayerScreenBase, no MoviePaths defined.");
 		return;
 	}
 
@@ -140,7 +140,7 @@ void FPreLoadMoviePlayerScreenBase::Init()
 		FSlateApplication::Get().RegisterGameViewport(MovieViewport.ToSharedRef());
 	}
 
-	UE_LOG(LogPreloadMoviePlayer, Log, TEXT("Init completed for PreLoadMoviePlayerScreenBase"));
+	UE_LOGF(LogPreloadMoviePlayer, Log, "Init completed for PreLoadMoviePlayerScreenBase");
 }
 
 void FPreLoadMoviePlayerScreenBase::OnPlay(TWeakPtr<SWindow> TargetWindow)

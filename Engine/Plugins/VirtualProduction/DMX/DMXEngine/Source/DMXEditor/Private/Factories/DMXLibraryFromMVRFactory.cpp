@@ -36,7 +36,7 @@ UObject* UDMXLibraryFromMVRFactory::FactoryCreateFile(UClass* InClass, UObject* 
 
 	if (!FPaths::FileExists(InFilename))
 	{
-		UE_LOG(LogDMXEditor, Error, TEXT("Failed to create DMX Library for MVR '%s'. Cannot find file."), *InFilename);
+		UE_LOGF(LogDMXEditor, Error, "Failed to create DMX Library for MVR '%ls'. Cannot find file.", *InFilename);
 		return nullptr;
 	}
 	UDMXEditorSettings* DMXEditorSettings = GetMutableDefault<UDMXEditorSettings>();

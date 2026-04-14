@@ -200,7 +200,7 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (Algo::AnyOf(Context->TextureOutputInfo, [](const FPCGDownsampleTextureContext::FTextureOutputInfo& InInfo) { return !InInfo.OutputHandle; }))
 	{
-		UE_LOG(LogPCG, Error, TEXT("Downsample operation failed - null output texture handle encountered."));
+		UE_LOGF(LogPCG, Error, "Downsample operation failed - null output texture handle encountered.");
 		return true;
 	}
 

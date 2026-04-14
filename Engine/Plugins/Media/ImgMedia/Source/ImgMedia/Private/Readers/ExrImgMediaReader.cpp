@@ -110,7 +110,7 @@ FExrImgMediaReader::EReadResult FExrImgMediaReader::ReadTiles
 					FScopeLock RegionScopeLock(&CanceledFramesCriticalSection);
 					if (CanceledFrames.Remove(ConverterParams.FrameId) > 0)
 					{
-						UE_LOG(LogImgMedia, Verbose, TEXT("Reader %p: Canceling Frame %i At tile row # %i"), this, ConverterParams.FrameId, TileRow);
+						UE_LOGF(LogImgMedia, Verbose, "Reader %p: Canceling Frame %i At tile row # %i", this, ConverterParams.FrameId, TileRow);
 						Result = Cancelled;
 						break;
 					}
@@ -282,7 +282,7 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTil
 
 				if (bHasTiles)
 				{
-					UE_LOG(LogImgMedia, Error, TEXT("Non-GPU reader doesn't currently support natively-tiled EXR file %s"), *Image);
+					UE_LOGF(LogImgMedia, Error, "Non-GPU reader doesn't currently support natively-tiled EXR file %ls", *Image);
 				}
 				else if (LayerName.IsEmpty())
 				{
@@ -330,7 +330,7 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTil
 
 void FExrImgMediaReader::CancelFrame(int32 FrameNumber)
 {
-	UE_LOG(LogImgMedia, Verbose, TEXT("Reader %p: Canceling Frame. %i"), this, FrameNumber);
+	UE_LOGF(LogImgMedia, Verbose, "Reader %p: Canceling Frame. %i", this, FrameNumber);
 	FScopeLock RegionScopeLock(&CanceledFramesCriticalSection);
 	CanceledFrames.Add(FrameNumber);
 }
@@ -359,7 +359,7 @@ TSharedPtr<IImgMediaReader, ESPMode::ThreadSafe> FExrImgMediaReader::GetReader(c
 	const bool bIsDevelopmentCustomFormat = Info.FormatName.Equals(TEXT("EXR CUSTOM"));
 	if (bIsDevelopmentCustomFormat)
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("Support for the (development-only) custom EXR format has been removed."));
+		UE_LOGF(LogImgMedia, Error, "Support for the (development-only) custom EXR format has been removed.");
 		return nullptr;
 	}
 

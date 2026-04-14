@@ -430,7 +430,7 @@ namespace Mdl
 					return;
 				}
 
-				UE_LOG(LogMDLImporter, Error, TEXT("[MaterialPrinter] ran into unhandled Semantic: '%s' Semantic: '%d'"), *FunctionName, Semantic);
+				UE_LOGF(LogMDLImporter, Error, "[MaterialPrinter] ran into unhandled Semantic: '%ls' Semantic: '%d'", *FunctionName, Semantic);
 				return;
 			}
 			case mi::neuraylib::IExpression::EK_TEMPORARY:
@@ -590,7 +590,7 @@ namespace Mdl
 					else
 					{
 						// when the compiler removes unresolved resources, this is never reached
-						UE_LOG(LogMDLImporter, Error, TEXT("[MaterialPrinter] unresolved texture: '%hs'"), MdlPath);
+						UE_LOGF(LogMDLImporter, Error, "[MaterialPrinter] unresolved texture: '%s'", MdlPath);
 					}
 				}
 				TraverseResult << TEXT(")");
@@ -781,7 +781,7 @@ namespace Mdl
 					TraverseResult << (ChildIndex == 0 ? "\n" : ",\n") << GetIndentation(Indent);  // no names
 					return;
 				}
-				UE_LOG(LogMDLImporter, Error, TEXT("[MaterialPrinter] ran into unhandled Semantic: '%s' Semantic: '%d'"), *FunctionName, Semantic);
+				UE_LOGF(LogMDLImporter, Error, "[MaterialPrinter] ran into unhandled Semantic: '%ls' Semantic: '%d'", *FunctionName, Semantic);
 				return;
 			}
 			default:
@@ -897,7 +897,7 @@ namespace Mdl
 
 				// error case (should not happen):
 				FString Name = UTF8_TO_TCHAR(FuncDef->get_mdl_name());
-				UE_LOG(LogMDLImporter, Error, TEXT("[MaterialPrinter] ran into unhandled Semantic: '%s' Semantic: '%d'"), *Name, Semantic);
+				UE_LOGF(LogMDLImporter, Error, "[MaterialPrinter] ran into unhandled Semantic: '%ls' Semantic: '%d'", *Name, Semantic);
 				break;
 			}
 			default:

@@ -39,7 +39,7 @@ bool FRazerChromaEditorDynamicAPI::LoadAPI(void* RazerChromaEditorDLLHandle)
 {
 	if (!RazerChromaEditorDLLHandle)
 	{
-		UE_LOG(LogRazerChroma, Fatal, TEXT("[%hs] Razer Chroma Editor handle is null! This device never should have been created. Fatal exit!"), __func__);
+		UE_LOGF(LogRazerChroma, Fatal, "[%s] Razer Chroma Editor handle is null! This device never should have been created. Fatal exit!", __func__);
 		return false;
 	}
 	

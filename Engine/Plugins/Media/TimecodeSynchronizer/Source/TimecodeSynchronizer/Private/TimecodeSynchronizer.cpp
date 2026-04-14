@@ -130,7 +130,7 @@ namespace TimecodeSynchronizerPrivate
 				// reporting incorrect values.
 				if (OldestSample > NewestSample)
 				{
-					UE_LOG(LogTimecodeSynchronizer, Warning, TEXT("Source %s reported out of order frame times (Oldest = %d | Newest = %d)"),
+					UE_LOGF(LogTimecodeSynchronizer, Warning, "Source %ls reported out of order frame times (Oldest = %d | Newest = %d)",
 						*InputSource.GetDisplayName(), OldestSample.GetFrame().Value, NewestSample.GetFrame().Value);
 
 					bTimecodeErrors = true;
@@ -144,7 +144,7 @@ namespace TimecodeSynchronizerPrivate
 				// then the source is reporting incorrect values.
 				if ((OldestSample >= RolloverFrame) || (NewestSample >= RolloverFrame))
 				{
-					UE_LOG(LogTimecodeSynchronizer, Warning, TEXT("Source %s reported frames that go beyond expected rollover point (Oldest = %d | Newest = %d | Rollover = %d"),
+					UE_LOGF(LogTimecodeSynchronizer, Warning, "Source %ls reported frames that go beyond expected rollover point (Oldest = %d | Newest = %d | Rollover = %d",
 						*InputSource.GetDisplayName(), OldestSample.GetFrame().Value, NewestSample.GetFrame().Value, RolloverFrame.GetFrame().Value);
 
 					bTimecodeErrors = true;
@@ -159,7 +159,7 @@ namespace TimecodeSynchronizerPrivate
 					const int32 Offset = (OldestSample - NewestSample).GetFrame().Value;
 					if (FMath::Abs<int32>(Offset) < (RolloverFrame.GetFrame().Value / 2))
 					{
-						UE_LOG(LogTimecodeSynchronizer, Warning, TEXT("Source %s reported out of order frame times (Oldest = %d | Newest = %d)"),
+						UE_LOGF(LogTimecodeSynchronizer, Warning, "Source %ls reported out of order frame times (Oldest = %d | Newest = %d)",
 							*InputSource.GetDisplayName(), OldestSample.GetFrame().Value, NewestSample.GetFrame().Value);
 
 						bTimecodeErrors = true;
@@ -263,7 +263,7 @@ void UTimecodeSynchronizer::PostEditChangeChainProperty(FPropertyChangedChainEve
 			|| !TimeSynchronizationInputSources[MainSynchronizationSourceIndex]->bUseForSynchronization)
 		{
 			MainSynchronizationSourceIndex = INDEX_NONE;
-			UE_LOG(LogTimecodeSynchronizer, Warning, TEXT("The MainSynchronizationSourceIndex is not valid."));
+			UE_LOGF(LogTimecodeSynchronizer, Warning, "The MainSynchronizationSourceIndex is not valid.");
 		}
 	}
 
@@ -316,12 +316,12 @@ FFrameTime UTimecodeSynchronizer::GetProviderFrameTime() const
 			}
 			else
 			{
-				UE_LOG(LogTimecodeSynchronizer, Log, TEXT("Unable to get frame time - Specified source was not ready."));
+				UE_LOGF(LogTimecodeSynchronizer, Log, "Unable to get frame time - Specified source was not ready.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogTimecodeSynchronizer, Log, TEXT("Unable to get frame time - Invalid source specified."));
+			UE_LOGF(LogTimecodeSynchronizer, Log, "Unable to get frame time - Invalid source specified.");
 		}
 	}
 	else if (CachedProxiedTimecodeProvider)
@@ -404,7 +404,7 @@ void UTimecodeSynchronizer::Register()
 		{
 			if (GEngine->GetCustomTimeStep() == nullptr)
 			{
-				UE_LOG(LogTimecodeSynchronizer, Error, TEXT("Engine does not have Genlock in place."));
+				UE_LOGF(LogTimecodeSynchronizer, Error, "Engine does not have Genlock in place.");
 				SwitchState(ESynchronizationState::Error);
 				return;
 			}
@@ -413,7 +413,7 @@ void UTimecodeSynchronizer::Register()
 
 			if (FixedFrameRateCustomTimeStep == nullptr)
 			{
-				UE_LOG(LogTimecodeSynchronizer, Error, TEXT("Engine CustomTimeStep must be a FixedFrameRateCustomTimeStep."));
+				UE_LOGF(LogTimecodeSynchronizer, Error, "Engine CustomTimeStep must be a FixedFrameRateCustomTimeStep.");
 				SwitchState(ESynchronizationState::Error);
 				return;
 			}
@@ -445,7 +445,7 @@ void UTimecodeSynchronizer::Register()
 		bShouldResetTimecodeProvider = true;
 		if (!GEngine->SetTimecodeProvider(this))
 		{
-			UE_LOG(LogTimecodeSynchronizer, Error, TEXT("TimecodeProvider failed to be set on Engine."));
+			UE_LOGF(LogTimecodeSynchronizer, Error, "TimecodeProvider failed to be set on Engine.");
 			SwitchState(ESynchronizationState::Error);
 			return;
 		}
@@ -487,7 +487,7 @@ void UTimecodeSynchronizer::OnTimecodeProviderChanged()
 	if (bRegistered && !IsError())
 	{
 		bShouldResetTimecodeProvider = false;
-		UE_LOG(LogTimecodeSynchronizer, Error, TEXT("The Engine's TimecodeProvider changed."));
+		UE_LOGF(LogTimecodeSynchronizer, Error, "The Engine's TimecodeProvider changed.");
 		SwitchState(ESynchronizationState::Error);
 		return;
 	}
@@ -515,7 +515,7 @@ void UTimecodeSynchronizer::Tick(float DeltaTime)
 		const double TimeSinceStarted = FApp::GetCurrentTime() - StartPreRollingTime;
 		if (TimeSinceStarted > PreRollingTimeout)
 		{
-			UE_LOG(LogTimecodeSynchronizer, Error, TEXT("PreRoll Timeout."));
+			UE_LOGF(LogTimecodeSynchronizer, Error, "PreRoll Timeout.");
 			SwitchState(ESynchronizationState::Error);
 		}
 	}
@@ -525,14 +525,14 @@ bool UTimecodeSynchronizer::StartSynchronization()
 {
 	if (IsSynchronizing() || IsSynchronized())
 	{
-		UE_LOG(LogTimecodeSynchronizer, Log, TEXT("Already synchronizing or synchronized."));
+		UE_LOGF(LogTimecodeSynchronizer, Log, "Already synchronizing or synchronized.");
 		return true;
 	}
 	else
 	{
 		if (!ensure(SynchronizedSources.Num() == 0) || !ensure(NonSynchronizedSources.Num() == 0) || !ensure(ActiveMainSynchronizationTimecodedSourceIndex))
 		{
-			UE_LOG(LogTimecodeSynchronizer, Error, TEXT("StartSynchronization called without properly closing sources"));
+			UE_LOGF(LogTimecodeSynchronizer, Error, "StartSynchronization called without properly closing sources");
 			CloseSources();
 		}
 
@@ -542,12 +542,12 @@ bool UTimecodeSynchronizer::StartSynchronization()
 
 		if (SynchronizedSources.Num() == 0)
 		{
-			UE_LOG(LogTimecodeSynchronizer, Warning, TEXT("No sources available to synchronize."));
+			UE_LOGF(LogTimecodeSynchronizer, Warning, "No sources available to synchronize.");
 			SwitchState(ESynchronizationState::Error);
 		}
 		else if (TimecodeProviderType == ETimecodeSynchronizationTimecodeType::InputSource && ActiveMainSynchronizationTimecodedSourceIndex == INDEX_NONE)
 		{
-			UE_LOG(LogTimecodeSynchronizer, Warning, TEXT("The Main Synchronization Source could not be found."));
+			UE_LOGF(LogTimecodeSynchronizer, Warning, "The Main Synchronization Source could not be found.");
 			SwitchState(ESynchronizationState::Error);
 		}
 		else
@@ -692,14 +692,14 @@ bool UTimecodeSynchronizer::Tick_TestGenlock()
 	{
 		if (RegisteredCustomTimeStep == nullptr)
 		{
-			UE_LOG(LogTimecodeSynchronizer, Error, TEXT("The registered Genlock source is invalid."));
+			UE_LOGF(LogTimecodeSynchronizer, Error, "The registered Genlock source is invalid.");
 			SwitchState(ESynchronizationState::Error);
 			return false;
 		}
 
 		if (GEngine->GetCustomTimeStep() != RegisteredCustomTimeStep)
 		{
-			UE_LOG(LogTimecodeSynchronizer, Error, TEXT("The registered Genlock source is not the Engine CustomTimeStep."));
+			UE_LOGF(LogTimecodeSynchronizer, Error, "The registered Genlock source is not the Engine CustomTimeStep.");
 			SwitchState(ESynchronizationState::Error);
 			return false;
 		}
@@ -707,7 +707,7 @@ bool UTimecodeSynchronizer::Tick_TestGenlock()
 		const ECustomTimeStepSynchronizationState SynchronizationState = RegisteredCustomTimeStep->GetSynchronizationState();
 		if (SynchronizationState != ECustomTimeStepSynchronizationState::Synchronized && SynchronizationState != ECustomTimeStepSynchronizationState::Synchronizing)
 		{
-			UE_LOG(LogTimecodeSynchronizer, Error, TEXT("The Genlock source stopped while synchronizing."));
+			UE_LOGF(LogTimecodeSynchronizer, Error, "The Genlock source stopped while synchronizing.");
 			SwitchState(ESynchronizationState::Error);
 			return false;
 		}
@@ -721,7 +721,7 @@ bool UTimecodeSynchronizer::Tick_TestTimecode()
 {
 	if (GEngine->GetTimecodeProvider() != this)
 	{
-		UE_LOG(LogTimecodeSynchronizer, Error, TEXT("The registered TimecodeProvider is not the Engine TimecodeProvider."));
+		UE_LOGF(LogTimecodeSynchronizer, Error, "The registered TimecodeProvider is not the Engine TimecodeProvider.");
 		SwitchState(ESynchronizationState::Error);
 		return false;
 	}
@@ -730,7 +730,7 @@ bool UTimecodeSynchronizer::Tick_TestTimecode()
 	{
 		if (!SynchronizedSources.IsValidIndex(ActiveMainSynchronizationTimecodedSourceIndex))
 		{
-			UE_LOG(LogTimecodeSynchronizer, Error, TEXT("The InputSource '%d' that we try to synchronize on is not valid."), ActiveMainSynchronizationTimecodedSourceIndex);
+			UE_LOGF(LogTimecodeSynchronizer, Error, "The InputSource '%d' that we try to synchronize on is not valid.", ActiveMainSynchronizationTimecodedSourceIndex);
 			SwitchState(ESynchronizationState::Error);
 			return false;
 		}
@@ -741,7 +741,7 @@ bool UTimecodeSynchronizer::Tick_TestTimecode()
 	{
 		if (CachedProxiedTimecodeProvider == nullptr)
 		{
-			UE_LOG(LogTimecodeSynchronizer, Error, TEXT("The TimecodeProvider became invalid while synchronizing."));
+			UE_LOGF(LogTimecodeSynchronizer, Error, "The TimecodeProvider became invalid while synchronizing.");
 			SwitchState(ESynchronizationState::Error);
 			return false;
 		}
@@ -749,14 +749,14 @@ bool UTimecodeSynchronizer::Tick_TestTimecode()
 		const ETimecodeProviderSynchronizationState SynchronizationState = CachedProxiedTimecodeProvider->GetSynchronizationState();
 		if (SynchronizationState != ETimecodeProviderSynchronizationState::Synchronized && SynchronizationState != ETimecodeProviderSynchronizationState::Synchronizing)
 		{
-			UE_LOG(LogTimecodeSynchronizer, Error, TEXT("The TimecodeProvider stopped while synchronizing."));
+			UE_LOGF(LogTimecodeSynchronizer, Error, "The TimecodeProvider stopped while synchronizing.");
 			SwitchState(ESynchronizationState::Error);
 			return false;
 		}
 
 		if (CachedProxiedTimecodeProvider->GetFrameRate() != GetFrameRate())
 		{
-			UE_LOG(LogTimecodeSynchronizer, Error, TEXT("The TimecodeProvider frame rate do not correspond to the specified frame rate."));
+			UE_LOGF(LogTimecodeSynchronizer, Error, "The TimecodeProvider frame rate do not correspond to the specified frame rate.");
 			SwitchState(ESynchronizationState::Error);
 		}
 
@@ -780,7 +780,7 @@ void UTimecodeSynchronizer::TickPreRolling_WaitReadiness()
 			const FFrameRate SourceFrameRate = InputSource.GetFrameRate();
 			if (!SourceFrameRate.IsMultipleOf(CachedSyncState.FrameRate) && !SourceFrameRate.IsFactorOf(CachedSyncState.FrameRate))
 			{
-				UE_LOG(LogTimecodeSynchronizer, Warning, TEXT("Source %s doesn't have a frame rate common to TimecodeSynchronizer frame rate."), *InputSource.GetDisplayName())
+				UE_LOGF(LogTimecodeSynchronizer, Warning, "Source %ls doesn't have a frame rate common to TimecodeSynchronizer frame rate.", *InputSource.GetDisplayName())
 			}
 		}
 		else
@@ -840,7 +840,7 @@ void UTimecodeSynchronizer::Tick_Synchronized()
 			const FTimecodeSourceState& SynchronizerRelativeState = InputSource.GetSynchronizerRelativeState();
 			if (!UTimeSynchronizationSource::IsFrameBetweenWithRolloverModulus(UseFrameTime, SynchronizerRelativeState.OldestAvailableSample, SynchronizerRelativeState.NewestAvailableSample, CachedSyncState.RolloverFrame.GetValue()))
 			{
-				UE_LOG(LogTimecodeSynchronizer, Warning, TEXT("Source '%s' doesn't have the timecode ready."), *InputSource.GetDisplayName());
+				UE_LOGF(LogTimecodeSynchronizer, Warning, "Source '%ls' doesn't have the timecode ready.", *InputSource.GetDisplayName());
 			}
 		}
 	}
@@ -851,7 +851,7 @@ void UTimecodeSynchronizer::Tick_Synchronized()
 			const FTimecodeSourceState& SynchronizerRelativeState = InputSource.GetSynchronizerRelativeState();
 			if (SynchronizerRelativeState.OldestAvailableSample > UseFrameTime || UseFrameTime > SynchronizerRelativeState.NewestAvailableSample)
 			{
-				UE_LOG(LogTimecodeSynchronizer, Warning, TEXT("Source '%s' doesn't have the timecode ready."), *InputSource.GetDisplayName());
+				UE_LOGF(LogTimecodeSynchronizer, Warning, "Source '%ls' doesn't have the timecode ready.", *InputSource.GetDisplayName());
 			}
 		}
 	}
@@ -934,7 +934,7 @@ void UTimecodeSynchronizer::OpenSources()
 			}
 			else
 			{
-				UE_LOG(LogTimecodeSynchronizer, Warning, TEXT("Source %d, could not be open."), Index);
+				UE_LOGF(LogTimecodeSynchronizer, Warning, "Source %d, could not be open.", Index);
 			}
 		}
 	}
@@ -1018,7 +1018,7 @@ void UTimecodeSynchronizer::UpdateSourceStates()
 		{
 			for (const FTimecodeSynchronizerActiveTimecodedInputSource* InvalidSource : InvalidSources)
 			{
-				UE_LOG(LogTimecodeSynchronizer, Error, TEXT("Source '%s' is not valid during State '%s'"), *(InvalidSource->GetDisplayName()), *StateString);
+				UE_LOGF(LogTimecodeSynchronizer, Error, "Source '%ls' is not valid during State '%ls'", *(InvalidSource->GetDisplayName()), *StateString);
 			}
 		}
 
@@ -1028,7 +1028,7 @@ void UTimecodeSynchronizer::UpdateSourceStates()
 		{
 			for (const FTimecodeSynchronizerActiveTimecodedInputSource* UnreadySource : UnreadySources)
 			{
-				UE_LOG(LogTimecodeSynchronizer, Error, TEXT("Source '%s' became unready during State '%s'"), *(UnreadySource->GetDisplayName()), *StateString);
+				UE_LOGF(LogTimecodeSynchronizer, Error, "Source '%ls' became unready during State '%ls'", *(UnreadySource->GetDisplayName()), *StateString);
 			}
 		}
 

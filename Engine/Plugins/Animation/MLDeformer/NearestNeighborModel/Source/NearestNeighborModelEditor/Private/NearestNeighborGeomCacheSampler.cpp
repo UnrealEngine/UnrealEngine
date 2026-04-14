@@ -71,7 +71,7 @@ namespace UE::NearestNeighborModel
 		const int32 NumKeys = DataModel->GetNumberOfKeys();
 		if (Frame < 0 || Frame >= NumKeys)
 		{
-			UE_LOG(LogNearestNeighborModel, Warning, TEXT("AnimSequence only has %d keys, but being sampled with key %d"), NumKeys, Frame);
+			UE_LOGF(LogNearestNeighborModel, Warning, "AnimSequence only has %d keys, but being sampled with key %d", NumKeys, Frame);
 			return false;
 		}
 
@@ -300,7 +300,7 @@ namespace UE::NearestNeighborModel
 			}
 			for(int32 i = 0; i < VertexMisMatchNames.Num(); i++)
 			{
-				UE_LOG(LogNearestNeighborModel, Warning, TEXT("%s is skipped because it has different vertex counts in skeletal mesh and geometry cache."), *VertexMisMatchNames[i]);
+				UE_LOGF(LogNearestNeighborModel, Warning, "%ls is skipped because it has different vertex counts in skeletal mesh and geometry cache.", *VertexMisMatchNames[i]);
 			}
 			GeomCacheMeshDatas.Reset();
 			GeomCacheMeshDatas.AddDefaulted(MeshMappings.Num());
@@ -314,7 +314,7 @@ namespace UE::NearestNeighborModel
 	{
 		if(MeshMappings.IsEmpty())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("MeshMappings is empty. Unable to match skeletal mesh with geometry cache."));
+			UE_LOGF(LogNearestNeighborModel, Error, "MeshMappings is empty. Unable to match skeletal mesh with geometry cache.");
 			return EOpFlag::Error;
 		}
 		else

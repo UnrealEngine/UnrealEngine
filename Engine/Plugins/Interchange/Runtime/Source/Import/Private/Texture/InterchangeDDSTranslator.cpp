@@ -64,7 +64,7 @@ namespace UE::Interchange::Private::InterchangeDDSTranslator
 
 		if (!FPaths::FileExists(Filename))
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("Failed to import DDS, cannot open file. [%s]"), *Filename);
+			UE_LOGF(LogInterchangeImport, Error, "Failed to import DDS, cannot open file. [%ls]", *Filename);
 			return {};
 		}
 
@@ -75,7 +75,7 @@ namespace UE::Interchange::Private::InterchangeDDSTranslator
 		}
 		else if (!FFileHelper::LoadFileToArray(DDSSourceData, *Filename))
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("Failed to import DDS, cannot load file content into an array. [%s]"), *Filename);
+			UE_LOGF(LogInterchangeImport, Error, "Failed to import DDS, cannot load file content into an array. [%ls]", *Filename);
 			return {};
 		}
 
@@ -89,7 +89,7 @@ namespace UE::Interchange::Private::InterchangeDDSTranslator
 			check(Error != UE::DDS::EDDSError::OK);
 			if (Error != UE::DDS::EDDSError::NotADds && Error != UE::DDS::EDDSError::IoError)
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Failed to load DDS (Error=%d) [%s]"), (int)Error, *Filename);
+				UE_LOGF(LogInterchangeImport, Warning, "Failed to load DDS (Error=%d) [%ls]", (int)Error, *Filename);
 			}
 			return {};
 		}
@@ -104,7 +104,7 @@ namespace UE::Interchange::Private::InterchangeDDSTranslator
 			{
 				if (DDS->MipCount != FImageCoreUtils::GetMipCountFromDimensions(DDS->Width, DDS->Height, DDS->Depth, DDS->IsValidTextureVolume()))
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("Imported DDS files must either be a single base mip, or a full mip chain, not a partial mip chain (found %d expected %d) [%s]"), DDS->MipCount, FImageCoreUtils::GetMipCountFromDimensions(DDS->Width, DDS->Height, DDS->Depth, DDS->IsValidTextureVolume()), *Filename);
+					UE_LOGF(LogInterchangeImport, Warning, "Imported DDS files must either be a single base mip, or a full mip chain, not a partial mip chain (found %d expected %d) [%ls]", DDS->MipCount, FImageCoreUtils::GetMipCountFromDimensions(DDS->Width, DDS->Height, DDS->Depth, DDS->IsValidTextureVolume()), *Filename);
 				}
 			}
 
@@ -124,7 +124,7 @@ namespace UE::Interchange::Private::InterchangeDDSTranslator
 		if (MipCount > MAX_TEXTURE_MIP_COUNT)
 		{
 			// resolution can be above MAX_TEXTURE_MIP_COUNT for VT
-			UE_LOG(LogInterchangeImport, Warning, TEXT("DDS exceeds MAX_TEXTURE_MIP_COUNT"));
+			UE_LOGF(LogInterchangeImport, Warning, "DDS exceeds MAX_TEXTURE_MIP_COUNT");
 			MipCount = MAX_TEXTURE_MIP_COUNT;
 		}
 
@@ -375,7 +375,7 @@ TOptional<UE::Interchange::FImportSlicedImage> UInterchangeDDSTranslator::GetSli
 	}
 	else
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Failed to import DDS, unsupported format. [%s]"), *Filename);
+		UE_LOGF(LogInterchangeImport, Error, "Failed to import DDS, unsupported format. [%ls]", *Filename);
 		return TOptional<UE::Interchange::FImportSlicedImage>();
 	}
 

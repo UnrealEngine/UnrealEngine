@@ -100,7 +100,7 @@ FMovieSceneLiveLinkSectionTemplate::FMovieSceneLiveLinkSectionTemplate(const UMo
 	bIsSectionUsable = CacheIsSectionUsable();
 	if (SubjectPreset.Key.SubjectName.Name != NAME_None && !bIsSectionUsable)
 	{
-		UE_LOG(LogLiveLinkMovieScene, Verbose, TEXT("Subject '%s' LiveLinkSection isn't usable. No samples were recorded."), *SubjectPreset.Key.SubjectName.ToString());
+		UE_LOGF(LogLiveLinkMovieScene, Verbose, "Subject '%ls' LiveLinkSection isn't usable. No samples were recorded.", *SubjectPreset.Key.SubjectName.ToString());
 	}
 
 	InitializePropertyHandlers();
@@ -213,13 +213,13 @@ bool FMovieSceneLiveLinkSectionTemplate::GetLiveLinkFrameArray(const FFrameTime&
 			bSendInterpolated = true; //if we don't send at least one key send interpolated
 			if (EndIndex != INDEX_NONE)
 			{
-				UE_LOG(LogLiveLinkMovieScene, Verbose, TEXT("Send Key LiveLink Start/End Index '%d'  '%d'"), StartIndex,EndIndex);
+				UE_LOGF(LogLiveLinkMovieScene, Verbose, "Send Key LiveLink Start/End Index '%d'  '%d'", StartIndex,EndIndex);
 				for (int32 Index = StartIndex; Index <= EndIndex; ++Index)
 				{
 					Frame = Times[Index];
 					if (Frame > FrameRangeStart && Frame <= FrameRangeEnd) // doing (begin,end] want to make sure we get the last frame always, future better than past.
 					{
-						UE_LOG(LogLiveLinkMovieScene, Verbose, TEXT("Send Key LiveLink Key Index '%d'"), Index);
+						UE_LOGF(LogLiveLinkMovieScene, Verbose, "Send Key LiveLink Key Index '%d'", Index);
 						bSendInterpolated = false;
 						const FLiveLinkWorldTime LiveLinkWorldTime = ConvertFrameTimeToLiveLinkWorldTime(Times[Index], FrameRate, FrameTime, WorldTime);
 

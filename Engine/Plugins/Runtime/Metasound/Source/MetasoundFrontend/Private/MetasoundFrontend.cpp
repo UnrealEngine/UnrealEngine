@@ -120,7 +120,7 @@ namespace Metasound
 					if (!bCreateProxies &&
 						((EMetasoundFrontendLiteralType::UObject == LiteralType) || (EMetasoundFrontendLiteralType::UObjectArray == LiteralType)))
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Ignoring default literal set on vertex %s of node %s. Please update construct of node to use FNodeData"), *ClassInput.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString());
+						UE_LOGF(LogMetaSound, Warning, "Ignoring default literal set on vertex %ls of node %ls. Please update construct of node to use FNodeData", *ClassInput.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString());
 						DefaultLiteral = nullptr;
 					}
 				}

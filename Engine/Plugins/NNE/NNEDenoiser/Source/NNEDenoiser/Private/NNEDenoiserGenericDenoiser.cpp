@@ -193,7 +193,7 @@ bool FGenericDenoiser::Prepare(FIntPoint Extent)
 
 	LastExtent = Extent;
 
-	UE_LOG(LogNNEDenoiser, Log, TEXT("Prepared neural denoiser model:\n  Viewport   %dx%d\n  Num. tiles %dx%d\n  Tile size  %dx%d"),
+	UE_LOGF(LogNNEDenoiser, Log, "Prepared neural denoiser model:\n  Viewport   %dx%d\n  Num. tiles %dx%d\n  Tile size  %dx%d",
 		Extent.X, Extent.Y, Tiling.Count.X, Tiling.Count.Y, Tiling.TileSize.X, Tiling.TileSize.Y);
 
 	return true;

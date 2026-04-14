@@ -34,7 +34,7 @@ void FLiveLinkHubModule::StartupModule()
 	const bool bConfigValue = bCreateLiveLinkHubInstance = GConfig->GetBoolOrDefault(TEXT("LiveLink"), TEXT("bCreateLiveLinkHubInstance"), false, GEngineIni);
 
 	bCreateLiveLinkHubInstance = bCreateLiveLinkHubInstance && !IsRunningCommandlet() && FApp::CanEverRender();
-	UE_LOG(LogLiveLinkHub, Display, TEXT("LiveLinkHubModule::StartupModule - LiveLinkHub instance %s (Config: %d)"), bCreateLiveLinkHubInstance ? TEXT("will be created.") : TEXT("will not be created."), (int32) bConfigValue);
+	UE_LOGF(LogLiveLinkHub, Display, "LiveLinkHubModule::StartupModule - LiveLinkHub instance %ls (Config: %d)", bCreateLiveLinkHubInstance ? TEXT("will be created.") : TEXT("will not be created."), (int32) bConfigValue);
 
 	if (bCreateLiveLinkHubInstance)
 	{

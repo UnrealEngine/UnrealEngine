@@ -62,7 +62,7 @@ void FDisplayClusterMessageInterceptor::Start(TSharedPtr<IMessageBus, ESPMode::T
 
 	if (!bIsIntercepting && InterceptionSettings.bIsEnabled && InterceptedBus)
 	{
-		UE_LOG(LogDisplayClusterInterception, Display, TEXT("Starting interception of bus messages"));
+		UE_LOGF(LogDisplayClusterInterception, Display, "Starting interception of bus messages");
 
 		for (const FInterceptedMessageDescriptor& Descriptor : InterceptedMessages)
 		{
@@ -70,7 +70,7 @@ void FDisplayClusterMessageInterceptor::Start(TSharedPtr<IMessageBus, ESPMode::T
 			for (const FTopLevelAssetPath& MessageType : Descriptor.MessageTypes)
 			{
 				InterceptedBus->Intercept(AsShared(), MessageType);
-				UE_LOG(LogDisplayClusterInterception, Display, TEXT("Intercepting message type: '%s' with annotation '%s'"), *MessageType.ToString(), *AnnotationString);
+				UE_LOGF(LogDisplayClusterInterception, Display, "Intercepting message type: '%ls' with annotation '%ls'", *MessageType.ToString(), *AnnotationString);
 			}
 
 		}
@@ -86,7 +86,7 @@ void FDisplayClusterMessageInterceptor::Stop()
 		InterceptedBus->Unintercept(AsShared(), IMessageBus::PATHNAME_All);
 		bIsIntercepting = false;
 		Purge();
-		UE_LOG(LogDisplayClusterInterception, Display, TEXT("Stopping interception of bus messages."));
+		UE_LOGF(LogDisplayClusterInterception, Display, "Stopping interception of bus messages.");
 	}
 
 	InterceptedBus.Reset();
@@ -111,7 +111,7 @@ void FDisplayClusterMessageInterceptor::SyncMessages()
 			SyncMessagesEvent.Type = MessageId;					// the actually message id we received
 			const bool bPrimaryOnly = false; //All nodes are broadcasting events to synchronize them across cluster
 			ClusterManager->EmitClusterEventJson(SyncMessagesEvent, bPrimaryOnly);
-			UE_LOG(LogDisplayClusterInterception, VeryVerbose, TEXT("Emitting cluster event for message %s on frame %d"), *MessageId, GFrameCounter);
+			UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Emitting cluster event for message %ls on frame %d", *MessageId, GFrameCounter);
 		}
 	}
 
@@ -128,12 +128,12 @@ void FDisplayClusterMessageInterceptor::SyncMessages()
 			{
 				if (!EnumHasAnyFlags(It.Value().ContextPtr->GetFlags(), EMessageFlags::Reliable))
 				{
-					UE_LOG(LogDisplayClusterInterception, VeryVerbose, TEXT("Discarding unreliable message '%s' left intercepted for more than %0.1f seconds"), *It.Key(), InterceptionSettings.TimeoutSeconds);
+					UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Discarding unreliable message '%ls' left intercepted for more than %0.1f seconds", *It.Key(), InterceptionSettings.TimeoutSeconds);
 					It.RemoveCurrent();
 				}
 				else
 				{
-					UE_LOG(LogDisplayClusterInterception, Warning, TEXT("Forcing dispatching of reliable message '%s' left intercepted for more than %0.1f seconds"), *It.Key(), InterceptionSettings.TimeoutSeconds);
+					UE_LOGF(LogDisplayClusterInterception, Warning, "Forcing dispatching of reliable message '%ls' left intercepted for more than %0.1f seconds", *It.Key(), InterceptionSettings.TimeoutSeconds);
 
 					// Force treatment if not synced after a certain amount of time and the message is reliable
 					ContextToForward.Add(It.Value().ContextPtr);
@@ -162,7 +162,7 @@ void FDisplayClusterMessageInterceptor::HandleClusterEvent(const FDisplayCluster
 			ContextSync->NodesReceived.Add(InEvent.Name);
 			if (ContextSync->NodesReceived.Num() >= (int32)ClusterManager->GetNodesAmount())
 			{
-				UE_LOG(LogDisplayClusterInterception, VeryVerbose, TEXT("Fowarding message for message id %s on frame %d"), *InEvent.Type, GFrameCounter);
+				UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Fowarding message for message id %ls on frame %d", *InEvent.Type, GFrameCounter);
 				ContextToForward.Add(ContextSync->ContextPtr);
 				ContextMap.Remove(InEvent.Type);
 			}
@@ -203,7 +203,7 @@ void FDisplayClusterMessageInterceptor::HandleClusterNodeFailure(const FString& 
 			const uint32 NodesReceivedNum = static_cast<uint32>(MessageContext.Value.NodesReceived.Num());
 			if (NodesReceivedNum >= NodesInCluster)
 			{
-				UE_LOG(LogDisplayClusterInterception, VeryVerbose, TEXT("Fowarding message for message id %s on frame %d"), *MessageContext.Key, GFrameCounter);
+				UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Fowarding message for message id %ls on frame %d", *MessageContext.Key, GFrameCounter);
 				ContextToForward.Add(MessageContext.Value.ContextPtr);
 				ContextsToClear.Add(MessageContext.Key);
 			}
@@ -253,7 +253,7 @@ bool FDisplayClusterMessageInterceptor::InterceptMessage(const TSharedRef<IMessa
 			const FString* MessageId = Context->GetAnnotations().Find(Descriptor->Annotation);
 			if (MessageId)
 			{
-				UE_LOG(LogDisplayClusterInterception, VeryVerbose, TEXT("Intercepted message '%s'"), **MessageId);
+				UE_LOGF(LogDisplayClusterInterception, VeryVerbose, "Intercepted message '%ls'", **MessageId);
 
 				FScopeLock Lock(&ContextQueueCS);
 				ContextMap.Add(*MessageId, FContextSync(Context));

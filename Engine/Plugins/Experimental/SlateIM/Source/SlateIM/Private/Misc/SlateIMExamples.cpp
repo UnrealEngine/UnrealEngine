@@ -196,13 +196,13 @@ void FSlateIMTestWidget::DrawBasics()
 			constexpr FStringView ClickText = TEXT("Click Me!");
 			if (SlateIM::Button(ClickText))
 			{
-				UE_LOG(LogSlateIM, Log, TEXT("Button was clicked"));
+				UE_LOGF(LogSlateIM, Log, "Button was clicked");
 			}
 
 			SlateIM::HAlign(HAlign_Fill);
 			if (SlateIM::Button(TEXT("Filled Button")))
 			{
-				UE_LOG(LogSlateIM, Log, TEXT("Button was clicked"));
+				UE_LOGF(LogSlateIM, Log, "Button was clicked");
 			}
 
 			{
@@ -258,7 +258,7 @@ void FSlateIMTestWidget::DrawBasics()
 	
 			if (SlateIM::CheckBox(CheckStateEnum, {.Label = TEXT("Undetermined Check Box")}))
 			{
-				UE_LOG(LogSlateIM, Log, TEXT("Check Box State Changed"));
+				UE_LOGF(LogSlateIM, Log, "Check Box State Changed");
 			}
 
 			// ComboBox example
@@ -267,7 +267,7 @@ void FSlateIMTestWidget::DrawBasics()
 			{
 				if (ComboBoxItems.IsValidIndex(SelectedItemIndex))
 				{
-					UE_LOG(LogSlateIM, Log, TEXT("Combo Box Item %s chosen"), *ComboBoxItems[SelectedItemIndex]);
+					UE_LOGF(LogSlateIM, Log, "Combo Box Item %ls chosen", *ComboBoxItems[SelectedItemIndex]);
 				}
 			}
 			SlateIM::Text(TEXT("Combo Box"));
@@ -278,7 +278,7 @@ void FSlateIMTestWidget::DrawBasics()
 			{
 				if (ComboBoxItems.IsValidIndex(SearchableComboBoxSelectedItemIndex))
 				{
-					UE_LOG(LogSlateIM, Log, TEXT("Searchable Combo Box Item %s chosen"), *ComboBoxItems[SearchableComboBoxSelectedItemIndex]);
+					UE_LOGF(LogSlateIM, Log, "Searchable Combo Box Item %ls chosen", *ComboBoxItems[SearchableComboBoxSelectedItemIndex]);
 				}
 			}
 			SlateIM::Text(TEXT("Searchable Combo Box"));
@@ -345,7 +345,7 @@ void FSlateIMTestWidget::DrawBasics()
 				// Slider example
 				if (SlateIM::Slider(SliderVal, {.Max = SliderMax, .Step = 1.f}))
 				{
-					UE_LOG(LogSlateIM, Log, TEXT("Slider Value Changed [%f]"), SliderVal);
+					UE_LOGF(LogSlateIM, Log, "Slider Value Changed [%f]", SliderVal);
 				}
 
 				// ProgressBar example
@@ -423,7 +423,7 @@ void FSlateIMTestWidget::DrawBasics()
 			SlateIM::AddMenuSection(TEXT("Menu Section 1"));
 			if (SlateIM::AddMenuButton(TEXT("Menu Item 1"), {.ToolTipText = TEXT("Menu Item Tool Tip 1")}))
 			{
-				UE_LOG(LogSlateIM, Log, TEXT("Menu Item One menu option clicked"));
+				UE_LOGF(LogSlateIM, Log, "Menu Item One menu option clicked");
 			}
 
 			SlateIM::AddMenuButton(TEXT("Menu Item 2"), {.ToolTipText = TEXT("Menu Item Tool Tip 2")});
@@ -434,7 +434,7 @@ void FSlateIMTestWidget::DrawBasics()
 
 			if (SlateIM::AddMenuToggleButton(TEXT("Menu Item With Toggle"), MenuToggleState, {.ToolTipText = TEXT("Toggle this box")}))
 			{
-				UE_LOG(LogSlateIM, Log, TEXT("Menu Item With Toggle clicked"));
+				UE_LOGF(LogSlateIM, Log, "Menu Item With Toggle clicked");
 			}
 
 			SlateIM::AddMenuSeparator();
@@ -610,7 +610,7 @@ void FSlateIMTestWidget::DrawTables()
 
 					if (SlateIM::Button(TEXT("Click")))
 					{
-						UE_LOG(LogSlateIM, Log, TEXT("Button %d clicked"), i + 1);
+						UE_LOGF(LogSlateIM, Log, "Button %d clicked", i + 1);
 					}
 				}
 				SlateIM::EndHorizontalStack();
@@ -670,7 +670,7 @@ void FSlateIMTestWidget::DrawTables()
 					SlateIM::HAlign(HAlign_Center);
 					if (SlateIM::Button(TEXT("Click")))
 					{
-						UE_LOG(LogSlateIM, Log, TEXT("Table Button %d clicked"), i + 1);
+						UE_LOGF(LogSlateIM, Log, "Table Button %d clicked", i + 1);
 					}
 				}
 			}

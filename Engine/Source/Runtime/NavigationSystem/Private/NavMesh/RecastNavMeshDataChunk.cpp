@@ -115,13 +115,13 @@ void URecastNavMeshDataChunk::Serialize(FArchive& Ar)
 
 		if (NavMeshVersion < NAVMESHVER_MIN_COMPATIBLE)
 		{
-			UE_LOG(LogNavigation, Warning, TEXT("%s: URecastNavMeshDataChunk: Nav mesh version %d < Min compatible %d. Nav mesh needs to be rebuilt. \n"), *GetFullName(), NavMeshVersion, NAVMESHVER_MIN_COMPATIBLE);
+			UE_LOGF(LogNavigation, Warning, "%ls: URecastNavMeshDataChunk: Nav mesh version %d < Min compatible %d. Nav mesh needs to be rebuilt. \n", *GetFullName(), NavMeshVersion, NAVMESHVER_MIN_COMPATIBLE);
 
 			CleanUpBadVersion();
 		}
 		else if (NavMeshVersion > NAVMESHVER_LATEST)
 		{
-			UE_LOG(LogNavigation, Warning, TEXT("%s: URecastNavMeshDataChunk: Nav mesh version %d > NAVMESHVER_LATEST %d. Newer nav mesh should not be loaded by older versioned code. At a minimum the nav mesh needs to be rebuilt. \n"), *GetFullName(), NavMeshVersion, NAVMESHVER_LATEST);
+			UE_LOGF(LogNavigation, Warning, "%ls: URecastNavMeshDataChunk: Nav mesh version %d > NAVMESHVER_LATEST %d. Newer nav mesh should not be loaded by older versioned code. At a minimum the nav mesh needs to be rebuilt. \n", *GetFullName(), NavMeshVersion, NAVMESHVER_LATEST);
 
 			CleanUpBadVersion();
 		}
@@ -214,7 +214,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 
 TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh, const bool bKeepCopyOfData, const bool bKeepCopyOfCacheData)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%s Attaching to NavMesh - %s"), ANSI_TO_TCHAR(__FUNCTION__), *NavigationDataName.ToString());
+	UE_LOGF(LogNavigation, Verbose, "%ls Attaching to NavMesh - %ls", ANSI_TO_TCHAR(__FUNCTION__), *NavigationDataName.ToString());
 	
 	TArray<FNavTileRef> Result;
 	Result.Reserve(Tiles.Num());
@@ -236,7 +236,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 			{
 				if (TileData.TileRawData->RawData == nullptr)
 				{
-					UE_LOG(LogNavigation, Warning, TEXT("Null rawdata. This can be caused by the reuse of unloaded sublevels. 'LevelStreaming.ShouldReuseUnloadedButStillAroundLevels 0' can be used until this gets fixed."));
+					UE_LOGF(LogNavigation, Warning, "Null rawdata. This can be caused by the reuse of unloaded sublevels. 'LevelStreaming.ShouldReuseUnloadedButStillAroundLevels 0' can be used until this gets fixed.");
 					continue;
 				}
 				
@@ -341,7 +341,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::AttachTiles(ARecastNavMesh& NavMesh
 #endif // WITH_NAVMESH_SEGMENT_LINKS		
 	}
 
-	UE_LOG(LogNavigation, Verbose, TEXT("Attached %d tiles to NavMesh - %s"), Result.Num(), *NavigationDataName.ToString());
+	UE_LOGF(LogNavigation, Verbose, "Attached %d tiles to NavMesh - %ls", Result.Num(), *NavigationDataName.ToString());
 	return Result;
 }
 
@@ -359,7 +359,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 
 TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh, const bool bTakeDataOwnership, const bool bTakeCacheDataOwnership)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%s Detaching from %s"), ANSI_TO_TCHAR(__FUNCTION__), *NavigationDataName.ToString());
+	UE_LOGF(LogNavigation, Verbose, "%ls Detaching from %ls", ANSI_TO_TCHAR(__FUNCTION__), *NavigationDataName.ToString());
 
 	TArray<FNavTileRef> Result;
 	Result.Reserve(Tiles.Num());
@@ -454,7 +454,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 		}
 	}
 
-	UE_LOG(LogNavigation, Verbose, TEXT("Detached %d tiles from NavMesh - %s"), Result.Num(), *NavigationDataName.ToString());
+	UE_LOGF(LogNavigation, Verbose, "Detached %d tiles from NavMesh - %ls", Result.Num(), *NavigationDataName.ToString());
 	return Result;
 }
 #endif // WITH_RECAST
@@ -462,7 +462,7 @@ TArray<FNavTileRef> URecastNavMeshDataChunk::DetachTiles(ARecastNavMesh& NavMesh
 void URecastNavMeshDataChunk::MoveTiles(FPImplRecastNavMesh& NavMeshImpl, const FIntPoint& Offset, const FVector::FReal RotationDeg, const FVector2D& RotationCenter)
 {
 #if WITH_RECAST	
-	UE_LOG(LogNavigation, Verbose, TEXT("%s Moving %i tiles on navmesh %s."), ANSI_TO_TCHAR(__FUNCTION__), Tiles.Num(), *NavigationDataName.ToString());
+	UE_LOGF(LogNavigation, Verbose, "%ls Moving %i tiles on navmesh %ls.", ANSI_TO_TCHAR(__FUNCTION__), Tiles.Num(), *NavigationDataName.ToString());
 
 	dtNavMesh* NavMesh = NavMeshImpl.DetourNavMesh;
 	if (NavMesh != nullptr)
@@ -471,7 +471,7 @@ void URecastNavMeshDataChunk::MoveTiles(FPImplRecastNavMesh& NavMeshImpl, const 
 		{
 			if (TileData.TileCacheDataSize != 0)
 			{
-				UE_LOG(LogNavigation, Error, TEXT("   TileCacheRawData is expected to be empty. No support for moving the cache data yet."));
+				UE_LOGF(LogNavigation, Error, "   TileCacheRawData is expected to be empty. No support for moving the cache data yet.");
 				continue;
 			}
 
@@ -499,12 +499,12 @@ void URecastNavMeshDataChunk::MoveTiles(FPImplRecastNavMesh& NavMeshImpl, const 
 				const int OffsetWithRotY = Offset.Y + DeltaY;
 
 				const bool bSuccess = dtTransformTileData(TileData.TileRawData->RawData, TileData.TileDataSize, OffsetWithRotX, OffsetWithRotY, TileWidth, TileHeight, RotationDeg, NavMesh->getBVQuantFactor(Header->resolution));
-				UE_CLOG(bSuccess, LogNavigation, Verbose, TEXT("   Moved tile from (%i,%i) to (%i,%i)."), TileData.OriginalX, TileData.OriginalY, (TileData.OriginalX + OffsetWithRotX), (TileData.OriginalY + OffsetWithRotY));
+				UE_CLOGF(bSuccess, LogNavigation, Verbose, "   Moved tile from (%i,%i) to (%i,%i).", TileData.OriginalX, TileData.OriginalY, (TileData.OriginalX + OffsetWithRotX), (TileData.OriginalY + OffsetWithRotY));
 			}
 		}
 	}
 
-	UE_LOG(LogNavigation, Verbose, TEXT("%s Moving done."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_LOGF(LogNavigation, Verbose, "%ls Moving done.", ANSI_TO_TCHAR(__FUNCTION__));
 #endif// WITH_RECAST
 }
 

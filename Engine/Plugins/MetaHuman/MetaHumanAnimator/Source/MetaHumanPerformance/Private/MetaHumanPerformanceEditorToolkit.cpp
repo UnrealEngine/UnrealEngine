@@ -1589,7 +1589,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessingFinished(TSharedPtr<con
 			// TODO a more specific error is needed here
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PipelineProcessingError", "The Processing Pipeline failed with an error."));
 		}
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("The Processing Pipeline failed with an error: %s"), *InPipelineData->GetErrorMessage());
+		UE_LOGF(LogMetaHumanPerformance, Warning, "The Processing Pipeline failed with an error: %ls", *InPipelineData->GetErrorMessage());
 	}
 	else
 	{
@@ -1601,7 +1601,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleProcessingFinished(TSharedPtr<con
 			if (Performance->DiagnosticsIndicatesProcessingIssue(DiagnosticsWarningMessage))
 			{
 				FMessageDialog::Open(EAppMsgType::Ok, DiagnosticsWarningMessage, LOCTEXT("PipelineProcessingDiagnosticsWarningTitle", "Processing Pipeline Diagnostics Warning"));
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("The Processing Pipeline diagnostics check found a potential issue with the data: %s"), *DiagnosticsWarningMessage.ToString());
+				UE_LOGF(LogMetaHumanPerformance, Warning, "The Processing Pipeline diagnostics check found a potential issue with the data: %ls", *DiagnosticsWarningMessage.ToString());
 			}
 		}
 	}
@@ -2117,7 +2117,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleExportAnimationClicked()
 
 	if (ProcessingRate != DisplayRate)
 	{
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("The shot frame rate of %s doesn't match the current display frame rate of %s. The animation will be exported using the display rate."), *ProcessingRate.ToPrettyText().ToString(), *DisplayRate.ToPrettyText().ToString());
+		UE_LOGF(LogMetaHumanPerformance, Warning, "The shot frame rate of %ls doesn't match the current display frame rate of %ls. The animation will be exported using the display rate.", *ProcessingRate.ToPrettyText().ToString(), *DisplayRate.ToPrettyText().ToString());
 	}
 
 	UMetaHumanPerformanceExportAnimationSettings* ExportSettings = UMetaHumanPerformanceExportUtils::GetExportAnimationSequenceSettings(Performance);

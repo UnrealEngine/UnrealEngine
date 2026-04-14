@@ -467,7 +467,7 @@ void FRewindData::ApplyTargets(const int32 Frame, const bool bResetSimulation)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (!History.TargetPositions.IsClean(RewindFrameAndPhase) && Chaos::FPhysicsSolverBase::CanDebugNetworkPhysicsPrediction())
 		{
-			UE_LOG(LogChaos, Log, TEXT("Reset particle %d position to the target %s at frame %d"), PTParticle->UniqueIdx().Idx, *PTParticle->GetX().ToString(), Frame);
+			UE_LOGF(LogChaos, Log, "Reset particle %d position to the target %ls at frame %d", PTParticle->UniqueIdx().Idx, *PTParticle->GetX().ToString(), Frame);
 		}
 #endif
 	}
@@ -938,7 +938,7 @@ bool FRewindData::CanRewindToFrame(int32 RewindFrame)
 	{
 		if (Chaos::ResimConsoleVars::bEnableRewindLogs)
 		{
-			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | CanRewindToFrame | Failed due to rewind frame being later than latest simulated frame | Rewind Frame: %d | Latest Frame: %d"), RewindFrame, LatestFrame);
+			UE_LOGF(LogChaos, Log, "CLIENT | PT | CanRewindToFrame | Failed due to rewind frame being later than latest simulated frame | Rewind Frame: %d | Latest Frame: %d", RewindFrame, LatestFrame);
 		}
 
 		ClearResimHelper();
@@ -951,7 +951,7 @@ bool FRewindData::CanRewindToFrame(int32 RewindFrame)
 	{
 		if (Chaos::ResimConsoleVars::bEnableRewindLogs)
 		{
-			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | CanRewindToFrame | Failed due to NumResimFrames is larger than the cached data in marshaling manager | Rewind Frame: %d | Resim Frames: %d | Marshaling History Count:: %d"), RewindFrame, NumResimFrames, Solver->GetMarshallingManager().GetNumHistory_Internal());
+			UE_LOGF(LogChaos, Log, "CLIENT | PT | CanRewindToFrame | Failed due to NumResimFrames is larger than the cached data in marshaling manager | Rewind Frame: %d | Resim Frames: %d | Marshaling History Count:: %d", RewindFrame, NumResimFrames, Solver->GetMarshallingManager().GetNumHistory_Internal());
 		}
 
 		ClearResimHelper();
@@ -964,7 +964,7 @@ bool FRewindData::CanRewindToFrame(int32 RewindFrame)
 	{
 		if (Chaos::ResimConsoleVars::bEnableRewindLogs)
 		{
-			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | CanRewindToFrame | Failed due to rewind frame earlier than available history | Rewind Frame: %d | Earliest Frame: %d"), RewindFrame, EarliestFrame);
+			UE_LOGF(LogChaos, Log, "CLIENT | PT | CanRewindToFrame | Failed due to rewind frame earlier than available history | Rewind Frame: %d | Earliest Frame: %d", RewindFrame, EarliestFrame);
 		}
 
 		ClearResimHelper();
@@ -976,7 +976,7 @@ bool FRewindData::CanRewindToFrame(int32 RewindFrame)
 	{
 		if (Chaos::ResimConsoleVars::bEnableRewindLogs)
 		{
-			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | CanRewindToFrame | Failed due to rewinding to last available frame and bNeedsSave is set to true"));
+			UE_LOGF(LogChaos, Log, "CLIENT | PT | CanRewindToFrame | Failed due to rewinding to last available frame and bNeedsSave is set to true");
 		}
 
 		ClearResimHelper();
@@ -1012,7 +1012,7 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 
 	if (Chaos::ResimConsoleVars::bEnableRewindLogs)
 	{
-		UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | FRewindData::RewindToFrame | Rewinding from Frame %d to Frame %d"), CurFrame, RewindFrame);
+		UE_LOGF(LogChaos, Log, "CLIENT | PT | FRewindData::RewindToFrame | Rewinding from Frame %d to Frame %d", CurFrame, RewindFrame);
 	}
 
 	//If property changed between Frame and CurFrame, record the latest value and rewind to old
@@ -1591,7 +1591,7 @@ void FRewindData::DumpHistory_Internal(const int32 FramePrintOffset, const FStri
 
 	FString Path = FPaths::ProfilingDir() + FString::Printf(TEXT("/RewindData/%s_%d_%d.txt"), *Filename, EarliestFrame + FramePrintOffset, CurFrame - 1 + FramePrintOffset);
 	FFileHelper::SaveStringToFile(Out, *Path);
-	UE_LOG(LogChaos, Warning, TEXT("Saved:%s"), *Path);
+	UE_LOGF(LogChaos, Warning, "Saved:%ls", *Path);
 }
 
 bool FRewindData::GetUseCollisionResimCache() const
@@ -2312,7 +2312,7 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 	{
 		if (Chaos::ResimConsoleVars::bEnableRewindLogs)
 		{
-			UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | FindValidResimFrame | Resim is blocked | BlockResimFrame: %d | RequestedFrame: %d"), BlockResimFrame, RequestedFrame);
+			UE_LOGF(LogChaos, Log, "CLIENT | PT | FindValidResimFrame | Resim is blocked | BlockResimFrame: %d | RequestedFrame: %d", BlockResimFrame, RequestedFrame);
 		}
 		return ValidFrame;
 	}
@@ -2419,7 +2419,7 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 		bHasCustomDataHistory = true;
 		
 #if DEBUG_REWIND_DATA
-		UE_LOG(LogChaos, Log, TEXT("CLIENT | PT | FindValidResimFrame | Processing resim particles | Check Frame: %d | Total Particle Count: %d | ResimIslands Particle Count: %d | ResimFrameValidation: %d | ValidTargetFrame: %d"), CheckFrame, DirtyParticles.Num(), IslandValidationIslandParticles.Num(), ResimFrameValidation, ValidTargetFrame);
+		UE_LOGF(LogChaos, Log, "CLIENT | PT | FindValidResimFrame | Processing resim particles | Check Frame: %d | Total Particle Count: %d | ResimIslands Particle Count: %d | ResimFrameValidation: %d | ValidTargetFrame: %d", CheckFrame, DirtyParticles.Num(), IslandValidationIslandParticles.Num(), ResimFrameValidation, ValidTargetFrame);
 #endif
 
 		if (ResimFrameValidation == static_cast<int32>(EResimFrameValidation::IslandValidation))
@@ -2507,7 +2507,7 @@ int32 FRewindData::FindValidResimFrame(const int32 RequestedFrame)
 			}
 
 	#if DEBUG_REWIND_DATA
-			UE_LOG(LogChaos, Warning, TEXT("CLIENT | PT | FindValidResimFrame | No valid resim frame found | RequestedFrame: %d | ValidFrame: %d | ValidTargetFrame: %d | EarliestFrame: %d | HasTargetHistory: %d | HasCustomDataHistory: %d | EarliestHistoryFrame: %d | CurrentFrame: %d | FramesSaved: %d | ResimFrameValidation: %d"), RequestedFrame, ValidFrame, ValidTargetFrame, EarliestFrame, bHasTargetHistory, bHasCustomDataHistory, GetEarliestFrame_Internal(), CurrentFrame(), FramesSaved, ResimFrameValidation);
+			UE_LOGF(LogChaos, Warning, "CLIENT | PT | FindValidResimFrame | No valid resim frame found | RequestedFrame: %d | ValidFrame: %d | ValidTargetFrame: %d | EarliestFrame: %d | HasTargetHistory: %d | HasCustomDataHistory: %d | EarliestHistoryFrame: %d | CurrentFrame: %d | FramesSaved: %d | ResimFrameValidation: %d", RequestedFrame, ValidFrame, ValidTargetFrame, EarliestFrame, bHasTargetHistory, bHasCustomDataHistory, GetEarliestFrame_Internal(), CurrentFrame(), FramesSaved, ResimFrameValidation);
 	#endif
 		}
 	}

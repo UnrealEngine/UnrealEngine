@@ -206,7 +206,7 @@ void UText3DDefaultGeometryExtension::PrepareBuild(EText3DRendererFlags InUpdate
 	if (TypefaceIndex == INDEX_NONE)
 	{
 		const UFont* Font = TextComponent->GetFont();
-		UE_LOG(LogText3D, Error, TEXT("Invalid typeface index returned for font %s : %i"), Font ? *Font->GetName() : TEXT("invalid"), TypefaceIndex);
+		UE_LOGF(LogText3D, Error, "Invalid typeface index returned for font %ls : %i", Font ? *Font->GetName() : TEXT("invalid"), TypefaceIndex);
 		return;
 	}
 

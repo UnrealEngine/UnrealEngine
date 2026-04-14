@@ -139,7 +139,7 @@ void FUnrealInsightsLauncher::StartUnrealInsights(const FString& Path, const FSt
 
 	if (UnrealInsightsHandle.IsValid())
 	{
-		UE_LOG(LogTraceUtilities, Log, TEXT("Launched Unreal Insights executable: %s %s"), *Path, *Parameters);
+		UE_LOGF(LogTraceUtilities, Log, "Launched Unreal Insights executable: %ls %ls", *Path, *Parameters);
 		Callback(EStartInsightsResult::Completed);
 	}
 	else
@@ -159,13 +159,13 @@ void FUnrealInsightsLauncher::CloseUnrealInsights()
 	}
 	else
 	{
-		UE_LOG(LogTraceUtilities, Log, TEXT("Could not find the Unreal Insights process handler"));
+		UE_LOGF(LogTraceUtilities, Log, "Could not find the Unreal Insights process handler");
 	}
 }
 
 void FUnrealInsightsLauncher::BuildUnrealInsights(const FString& Path, const FString& LaunchParameters, StartUnrealInsightsCallback Callback)
 {
-	UE_LOG(LogTraceUtilities, Log, TEXT("Could not find the Unreal Insights executable: %s. Attempting to build UnrealInsights."), *Path);
+	UE_LOGF(LogTraceUtilities, Log, "Could not find the Unreal Insights executable: %ls. Attempting to build UnrealInsights.", *Path);
 
 	FString Arguments;
 #if PLATFORM_WINDOWS
@@ -311,7 +311,7 @@ bool FUnrealInsightsLauncher::OpenActiveTraceFromStore(const FString& TraceHostA
 	// Fallback to old method of using last active session, in case running with old server
 	if (!SessionInfo)
 	{
-		UE_LOG(LogTraceUtilities, Warning, TEXT("Unable to find session using guid. Possibly running with older server version. Falling back to last active session."));
+		UE_LOGF(LogTraceUtilities, Warning, "Unable to find session using guid. Possibly running with older server version. Falling back to last active session.");
 		SessionInfo = StoreClient->GetSessionInfo(0);
 	}
 	

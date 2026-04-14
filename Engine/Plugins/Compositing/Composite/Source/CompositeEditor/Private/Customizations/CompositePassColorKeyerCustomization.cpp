@@ -554,7 +554,7 @@ void FCompositePassColorKeyerCustomization::CaptureMediaTexture()
 			else
 			{
 				// Asset exists, but for some reason isn't a 2D texture. Abort
-				UE_LOG(LogCompositeEditor, Display, TEXT("Could not overwrite %s with clean plate as it is not a valid texture asset"), *RequestedFullPath);
+				UE_LOGF(LogCompositeEditor, Display, "Could not overwrite %ls with clean plate as it is not a valid texture asset", *RequestedFullPath);
 				return;
 			}
 		}
@@ -572,7 +572,7 @@ void FCompositePassColorKeyerCustomization::CaptureMediaTexture()
 
 		if (!CleanPlate)
 		{
-			UE_LOG(LogCompositeEditor, Display, TEXT("Failed to create texture asset for clean plate at %s"), *RequestedFullPath);
+			UE_LOGF(LogCompositeEditor, Display, "Failed to create texture asset for clean plate at %ls", *RequestedFullPath);
 			return;
 		}
 		

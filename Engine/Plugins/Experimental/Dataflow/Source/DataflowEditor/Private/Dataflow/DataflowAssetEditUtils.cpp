@@ -839,7 +839,7 @@ namespace UE::Dataflow
 				}
 				else
 				{
-					UE_LOG(LogChaosDataflow, Error, TEXT("Failed to reconnect output [%s] to input [%s] - incompatible types"), *Connection.Out, *Connection.In);
+					UE_LOGF(LogChaosDataflow, Error, "Failed to reconnect output [%ls] to input [%ls] - incompatible types", *Connection.Out, *Connection.In);
 				}
 			}
 			return EChangeResult::Changed;

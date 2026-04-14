@@ -542,7 +542,7 @@ UTexture* FChannelTextureRenderer::AllocateSectionTextureResource(int32 InSizeX,
 	}
 	else
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Invalid parameters specified for UTexture2DArray_Create()"));
+		UE_LOGF(LogTexture, Warning, "Invalid parameters specified for UTexture2DArray_Create()");
 	}
 	return SectionTexture;
 }
@@ -962,7 +962,7 @@ void FChannelTextureRenderer::DownloadSectionTextureToAsset(UTexture* InAllocate
 				}
 				else
 				{
-					UE_LOG(LogTexture, Warning, TEXT("Invalid CollectedSize for the downloaded data FChannelTextureRenderer::DownloadSectionTextureToAsset. ChannelTexture is going to be invalid"));
+					UE_LOGF(LogTexture, Warning, "Invalid CollectedSize for the downloaded data FChannelTextureRenderer::DownloadSectionTextureToAsset. ChannelTexture is going to be invalid");
 				}
 			}		
 		});

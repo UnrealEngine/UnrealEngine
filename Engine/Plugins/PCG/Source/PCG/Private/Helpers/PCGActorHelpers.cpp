@@ -622,7 +622,7 @@ bool UPCGActorHelpers::DeleteActors(UWorld* World, const TArray<TSoftObjectPtr<A
 	{
 		if (!ensure(World->DestroyActor(ActorToDestroy)))
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Actor %s failed to be destroyed."), *ActorToDestroy->GetPathName());
+			UE_LOGF(LogPCG, Warning, "Actor %ls failed to be destroyed.", *ActorToDestroy->GetPathName());
 		}
 	}
 

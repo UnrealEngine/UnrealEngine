@@ -632,7 +632,7 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 
 	if (InPerformance == nullptr)
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to export Animation Sequence. Performance is not valid"));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Failed to export Animation Sequence. Performance is not valid");
 		return nullptr;
 	}
 
@@ -668,7 +668,7 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 		const TSet<FString> AnimationCurves = InPerformance->GetAnimationCurveNames();
 		if (NewAnimSequence != nullptr && !SMetaHumanPerformanceExportSettings::ShowSettingsDialog(InExportSettings, InPerformance, AnimationCurves, TAttribute<TObjectPtr<UObject>>::CreateLambda([InExportSettings] { return InExportSettings->TargetSkeletonOrSkeletalMesh; })))
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Export of Animation Sequence '%s' has been cancelled"), *NewAnimSequence->GetName());
+			UE_LOGF(LogMetaHumanPerformance, Error, "Export of Animation Sequence '%ls' has been cancelled", *NewAnimSequence->GetName());
 			if (bUseExisting)
 			{
 				DeleteAsset(NewAnimSequence);
@@ -711,12 +711,12 @@ UAnimSequence* UMetaHumanPerformanceExportUtils::ExportAnimationSequence(UMetaHu
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to create Animation Sequence '%s/%s due to invalid target Skeleton'"), *PackagePath, *AssetName);
+			UE_LOGF(LogMetaHumanPerformance, Error, "Failed to create Animation Sequence '%ls/%ls due to invalid target Skeleton'", *PackagePath, *AssetName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to create Animation Sequence '%s/%s'"), *PackagePath, *AssetName);
+		UE_LOGF(LogMetaHumanPerformance, Error, "Failed to create Animation Sequence '%ls/%ls'", *PackagePath, *AssetName);
 	}
 
 	return NewAnimSequence;
@@ -885,12 +885,12 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigTrack(const FBakeControlRig
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to add new Control Rig track in the Level Sequence '%s'"), *(InParams.LevelSequence->GetName()));
+			UE_LOGF(LogMetaHumanPerformance, Error, "Failed to add new Control Rig track in the Level Sequence '%ls'", *(InParams.LevelSequence->GetName()));
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to obtain Control Rig Blueprint class '%s'"), *(InParams.Performance->ControlRigClass->GetName()));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Failed to obtain Control Rig Blueprint class '%ls'", *(InParams.Performance->ControlRigClass->GetName()));
 	}
 }
 
@@ -900,7 +900,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 	if (InPerformance == nullptr)
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Invalid Performance passed to ExportLevelSequence"));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Invalid Performance passed to ExportLevelSequence");
 		return nullptr;
 	}
 
@@ -940,13 +940,13 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 		NewLevelSequence = CreateAssetWithDialog<ULevelSequence>(InExportSettings->AssetName, InExportSettings->PackagePath, *LevelSequenceFactory, LOCTEXT("SaveLevelSequenceAssetDialogTitle", "Save Level Sequence As"), bUseExisting);
 		if (NewLevelSequence == nullptr)
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to create new Level Sequence named '%s'"), *(InExportSettings->PackagePath / InExportSettings->AssetName))
+			UE_LOGF(LogMetaHumanPerformance, Error, "Failed to create new Level Sequence named '%ls'", *(InExportSettings->PackagePath / InExportSettings->AssetName))
 			return nullptr;
 		}
 
 		if (!SMetaHumanPerformanceExportSettings::ShowSettingsDialog(InExportSettings, InPerformance))
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Export of Level Sequence '%s' has been cancelled"), *NewLevelSequence->GetName());
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Export of Level Sequence '%ls' has been cancelled", *NewLevelSequence->GetName());
 			if (bUseExisting)
 			{
 				DeleteAsset(NewLevelSequence);
@@ -960,7 +960,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 		if (NewLevelSequence == nullptr)
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Failed to create new Level Sequence asset named '%s'"), *(InExportSettings->PackagePath / InExportSettings->AssetName))
+			UE_LOGF(LogMetaHumanPerformance, Error, "Failed to create new Level Sequence asset named '%ls'", *(InExportSettings->PackagePath / InExportSettings->AssetName))
 			return nullptr;
 		}
 	}
@@ -1185,7 +1185,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Unable to update offset transform. Failed to find '%s' component in spawned class '%s'"), *MetaHumanFaceComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Unable to update offset transform. Failed to find '%ls' component in spawned class '%ls'", *MetaHumanFaceComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
 				}
 
 				// Updated spawnable to be owned by the movie scene and set as the spawnable's template
@@ -1216,7 +1216,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to find '%s' component in spawned class '%s'"), *MetaHumanFaceComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to find '%ls' component in spawned class '%ls'", *MetaHumanFaceComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
 				}
 
 				if (USkeletalMeshComponent* BodyComponent = GetComponentByNameOrClass<USkeletalMeshComponent>(SpawnedMetaHuman, MetaHumanBodyComponentName))
@@ -1242,12 +1242,12 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to find '%s' component in spawned class '%s'"), *MetaHumanBodyComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to find '%ls' component in spawned class '%ls'", *MetaHumanBodyComponentName.ToString(), *InExportSettings->TargetMetaHumanClass->GetName());
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to spawn Actor of class '%s'"), *InExportSettings->TargetMetaHumanClass->GetName());
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to spawn Actor of class '%ls'", *InExportSettings->TargetMetaHumanClass->GetName());
 			}
 
 			// Clean up temporary world
@@ -1256,7 +1256,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to spawn Actor of class '%s' in the Level"), *InExportSettings->TargetMetaHumanClass->GetName());
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to spawn Actor of class '%ls' in the Level", *InExportSettings->TargetMetaHumanClass->GetName());
 		}
 	}
 
@@ -1328,13 +1328,13 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to add new Transform track in the Level Sequence '%s'"), *InExportSettings->AssetName);
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add new Transform track in the Level Sequence '%ls'", *InExportSettings->AssetName);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Export identity was set no valid identity was found in '%s'. Skipping identity export"), *InExportSettings->AssetName);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Export identity was set no valid identity was found in '%ls'. Skipping identity export", *InExportSettings->AssetName);
 		}
 	}
 
@@ -1372,7 +1372,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to determine frame range for the video media track"));
+						UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to determine frame range for the video media track");
 					}
 				}
 
@@ -1424,7 +1424,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Export video track was set no video sequence was found in '%s'. Skipping video track export"), (FootageCaptureData != nullptr) ? *FootageCaptureData->GetName() : TEXT("No Footage Capture Data"));
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Export video track was set no video sequence was found in '%ls'. Skipping video track export", (FootageCaptureData != nullptr) ? *FootageCaptureData->GetName() : TEXT("No Footage Capture Data"));
 		}
 	}
 
@@ -1462,7 +1462,7 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to determine frame range for depth media track"));
+						UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to determine frame range for depth media track");
 					}
 				}
 
@@ -1505,12 +1505,12 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to add depth track in the exported Level Sequence '%s'"), *InExportSettings->AssetName);
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add depth track in the exported Level Sequence '%ls'", *InExportSettings->AssetName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Export depth track was set but no depth sequence was found in '%s' Capture Data. Skipping depth track export"), (FootageCaptureData != nullptr) ? *FootageCaptureData->GetName() : TEXT("No Footage Capture Data"));
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Export depth track was set but no depth sequence was found in '%ls' Capture Data. Skipping depth track export", (FootageCaptureData != nullptr) ? *FootageCaptureData->GetName() : TEXT("No Footage Capture Data"));
 		}
 	}
 
@@ -1546,18 +1546,18 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to determine frame range for audio track"));
+						UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to determine frame range for audio track");
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to add audio track in the exported Level Sequence '%s'"), *InExportSettings->AssetName);
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add audio track in the exported Level Sequence '%ls'", *InExportSettings->AssetName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to add audio track in the exported Level Sequence '%s'"), *InExportSettings->AssetName);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add audio track in the exported Level Sequence '%ls'", *InExportSettings->AssetName);
 		}
 	}
 
@@ -1869,7 +1869,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 
 	if (!RecordControlRig->SupportsEvent(BackwardsSolveEventName))
 	{
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("ControlRig '%s' doesn't support the Backwards Solve event. No keys will be recorded."), *RecordControlRig->GetName());
+		UE_LOGF(LogMetaHumanPerformance, Warning, "ControlRig '%ls' doesn't support the Backwards Solve event. No keys will be recorded.", *RecordControlRig->GetName());
 		return;
 	}
 
@@ -1891,7 +1891,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 
 			if (!PreviewSkelMesh)
 			{
-				UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find Skeleton. Head Movement export will be disabled."));
+				UE_LOGF(LogMetaHumanPerformance, Error, "Could not find Skeleton. Head Movement export will be disabled.");
 			}
 			else if (GetBoneGlobalTransform(PreviewSkelMesh->GetSkeleton(), HeadBoneName, HeadBoneInitialTransform))
 			{
@@ -1909,7 +1909,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find head bone in Skeleton '%s'. Head Movement export will be disabled."), *PreviewSkelMesh->GetSkeleton()->GetName());
+				UE_LOGF(LogMetaHumanPerformance, Error, "Could not find head bone in Skeleton '%ls'. Head Movement export will be disabled.", *PreviewSkelMesh->GetSkeleton()->GetName());
 			}
 		}
 	}
@@ -2037,7 +2037,7 @@ void UMetaHumanPerformanceExportUtils::SetHeadControlSwitchEnabled(class UMovieS
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find switch for head control '%s' for Control Rig '%s'"), *UMetaHumanPerformanceControlRigComponent::HeadIKSwitchControlName.ToString(), *InControlRigTrack->GetControlRig()->GetName());
+				UE_LOGF(LogMetaHumanPerformance, Error, "Could not find switch for head control '%ls' for Control Rig '%ls'", *UMetaHumanPerformanceControlRigComponent::HeadIKSwitchControlName.ToString(), *InControlRigTrack->GetControlRig()->GetName());
 			}
 		}
 	}
@@ -2123,7 +2123,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to determine frame range for soundwave asset. Timecode information will be incorrect."));
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to determine frame range for soundwave asset. Timecode information will be incorrect.");
 				}
 			}
 		}
@@ -2141,7 +2141,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to determine frame range for the image sequence. Timecode information will be incorrect."));
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to determine frame range for the image sequence. Timecode information will be incorrect.");
 			}
 		}
 
@@ -2151,7 +2151,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		FTransform HeadBoneInitialTransform;
 		if (!GetBoneGlobalTransform(AnimSequence->GetSkeleton(), HeadBoneName, HeadBoneInitialTransform))
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("Could not find head bone in Skeleton '%s'. Head Movement export will be disabled."), *AnimSequence->GetSkeleton()->GetName());
+			UE_LOGF(LogMetaHumanPerformance, Error, "Could not find head bone in Skeleton '%ls'. Head Movement export will be disabled.", *AnimSequence->GetSkeleton()->GetName());
 			InExportSettings->bEnableHeadMovement = false;
 		}
 
@@ -2213,7 +2213,7 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 				{
 					if (!AnimationController.AddCurve(CurveId, AACF_Editable, bShouldTransact))
 					{
-						UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to add animation curve '%s' into '%s'"), *Sample.Key, *AnimSequence->GetName());
+						UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to add animation curve '%ls' into '%ls'", *Sample.Key, *AnimSequence->GetName());
 						continue;
 					}
 
@@ -2519,7 +2519,7 @@ bool UMetaHumanPerformanceExportUtils::ApplyNeutralPoseCalibration(const UMetaHu
 		const FFrameAnimationData& NeutralAnimationFrame = InPerformance->AnimationData[InPerformance->NeutralPoseCalibrationFrame - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
 		if (!NeutralAnimationFrame.Pose.IsValid())
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Neutral pose calibration frame %i is not a solved frame"), InPerformance->NeutralPoseCalibrationFrame);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Neutral pose calibration frame %i is not a solved frame", InPerformance->NeutralPoseCalibrationFrame);
 			return false;
 		}
 
@@ -2532,7 +2532,7 @@ bool UMetaHumanPerformanceExportUtils::ApplyNeutralPoseCalibration(const UMetaHu
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Neutral pose calibration curve '%s' not found in neutral pose calibration frame %i"), *Curve.ToString(), InPerformance->NeutralPoseCalibrationFrame);
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Neutral pose calibration curve '%ls' not found in neutral pose calibration frame %i", *Curve.ToString(), InPerformance->NeutralPoseCalibrationFrame);
 				return false;
 			}
 		}
@@ -2548,14 +2548,14 @@ bool UMetaHumanPerformanceExportUtils::ApplyNeutralPoseCalibration(const UMetaHu
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Neutral pose calibration curve '%s' not found in frame %i"), *Curve.ToString(), InFrameNumber);
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Neutral pose calibration curve '%ls' not found in frame %i", *Curve.ToString(), InFrameNumber);
 				return false;
 			}
 		}
 
 		if (!NeutralPoseCalibration.ProcessFrame(InPerformance->NeutralPoseCalibrationCurves, AnimationValues))
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Neutral pose calibration failed for frame %i"), InFrameNumber);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Neutral pose calibration failed for frame %i", InFrameNumber);
 			return false;
 		}
 

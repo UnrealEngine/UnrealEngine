@@ -162,15 +162,15 @@ void FRHITestsModule::RunAllTests()
 	{
 		if (!GRHITestFilter.IsEmpty())
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("RHI test filter: '%s'"), *GRHITestFilter);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "RHI test filter: '%ls'", *GRHITestFilter);
 		}
 		if (RunOnRenderThreadSynchronous(RunTests_RenderThread))
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("RHI unit tests completed. All tests passed."));
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "RHI unit tests completed. All tests passed.");
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("RHI unit tests completed. At least one test failed."));
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "RHI unit tests completed. At least one test failed.");
 		}
 	}
 }

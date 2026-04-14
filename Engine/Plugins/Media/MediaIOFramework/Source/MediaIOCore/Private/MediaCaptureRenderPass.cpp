@@ -438,7 +438,7 @@ namespace UE::MediaCapture
 		{
 			if (MediaCapture->GetDesiredCaptureOptions().Crop != EMediaCaptureCroppingType::None)
 			{
-				UE_LOG(LogMediaIOCore, Warning, TEXT("The capture for %s will not be cropped because ResizeMethod was already set to \'Resize in Render Pass\' and these options are mutually exclusive."), *MediaCapture->GetMediaOutputName());
+				UE_LOGF(LogMediaIOCore, Warning, "The capture for %ls will not be cropped because ResizeMethod was already set to \'Resize in Render Pass\' and these options are mutually exclusive.", *MediaCapture->GetMediaOutputName());
 			}
 			else
 			{
@@ -618,7 +618,7 @@ namespace UE::MediaCapture
 				// Validate if we have a resources used to capture source texture
 				if (!CapturingFrame->HasValidResource())
 				{
-					UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. A capture frame had an invalid render resource."), *MediaCapture->GetMediaOutputName());
+					UE_LOGF(LogMediaIOCore, Error, "The capture will stop for '%ls'. A capture frame had an invalid render resource.", *MediaCapture->GetMediaOutputName());
 					return PreviousOutput;
 				}
 

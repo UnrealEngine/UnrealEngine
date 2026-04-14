@@ -99,9 +99,9 @@ namespace UE::AIAssistant
 		{
 			if (Result.HasError())
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogAIAssistant, Error,
-					TEXT("JavaScript Execution Failed %s: '%s'"),
+					"JavaScript Execution Failed %ls: '%ls'",
 					*HandlerContext, *Result.GetError());
 				ResetState(ELoadState::Error);
 				return true;

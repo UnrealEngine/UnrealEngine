@@ -140,7 +140,7 @@ const T* FindTypedField(const TSharedPtr<FPropertyNode>& PropertyNode, const FSt
 	{
 		if (ShouldLog())
 		{
-			UE_LOG(LogEditCondition, Warning, TEXT("EditCondition parsing failed: Field name \"%s\" was found in class \"%s\" but marked deprecated."), *FieldName, *Property->GetOwnerStruct()->GetName());
+			UE_LOGF(LogEditCondition, Warning, "EditCondition parsing failed: Field name \"%ls\" was found in class \"%ls\" but marked deprecated.", *FieldName, *Property->GetOwnerStruct()->GetName());
 		}
 	}
 

@@ -1287,13 +1287,13 @@ bool URigVM::ResolveFunctionsIfRequired()
 				if(!FunctionNameString.Equals(Function->Name, ESearchCase::CaseSensitive))
 				{
 					FunctionNames[FunctionIndex] = *Function->Name;
-					UE_LOG(LogRigVM, Verbose, TEXT("Redirected function '%s' to '%s' for VM '%s'"), *FunctionNameString, *Function->Name, *GetPathName());
+					UE_LOGF(LogRigVM, Verbose, "Redirected function '%ls' to '%ls' for VM '%ls'", *FunctionNameString, *Function->Name, *GetPathName());
 				}
 			}
 			else
 			{
 				// We cannot recover from missing functions.
-				UE_LOG(LogRigVM, Error, TEXT("No handler found for function '%s' for VM '%s'"), *FunctionNameString, *GetPathName());
+				UE_LOGF(LogRigVM, Error, "No handler found for function '%ls' for VM '%ls'", *FunctionNameString, *GetPathName());
 
 				// Print more information to help with debugging
 				if (LocalizedRegistry.IsValid())
@@ -1301,11 +1301,11 @@ bool URigVM::ResolveFunctionsIfRequired()
 					for (int32 FactoryIndex = 0; FactoryIndex < LocalizedRegistry->GetFactories_NoLock().Num(); FactoryIndex++)
 					{
 						const FRigVMDispatchFactory* AvailableFactory = LocalizedRegistry->GetFactories_NoLock()[FactoryIndex];
-						UE_LOG(LogRigVM, Error, TEXT("Available factory [%03d] '%s' for VM '%s'"), FactoryIndex, *AvailableFactory->GetFactoryName().ToString(), *GetPathName());
+						UE_LOGF(LogRigVM, Error, "Available factory [%03d] '%ls' for VM '%ls'", FactoryIndex, *AvailableFactory->GetFactoryName().ToString(), *GetPathName());
 					}
 					for (const FRigVMFunction& AvailableFunction : LocalizedRegistry->GetFunctions_NoLock())
 					{
-						UE_LOG(LogRigVM, Error, TEXT("Available function [%03d] '%s' for VM '%s'"), AvailableFunction.Index, *AvailableFunction.Name, *GetPathName());
+						UE_LOGF(LogRigVM, Error, "Available function [%03d] '%ls' for VM '%ls'", AvailableFunction.Index, *AvailableFunction.Name, *GetPathName());
 					}
 				}
 				
@@ -1732,7 +1732,7 @@ ERigVMExecuteResult URigVM::ExecuteVM(FRigVMExtendedExecuteContext& Context, con
 			const FTopLevelAssetPath ContextPublicDataAssetPath(Context.GetContextPublicDataStruct());
 			if (ByteCode.GetPublicContextAssetPath().IsNull() || ByteCode.GetPublicContextAssetPath() != ContextPublicDataAssetPath)
 			{
-				UE_LOG(LogRigVM, Error, TEXT("Context PublicData [%s] does not match ByteCode Public Data [%s]. Likely a corrupt VM. Exiting."), *ContextPublicDataAssetPath.ToString(), *ByteCode.GetPublicContextAssetPath().ToString());
+				UE_LOGF(LogRigVM, Error, "Context PublicData [%ls] does not match ByteCode Public Data [%ls]. Likely a corrupt VM. Exiting.", *ContextPublicDataAssetPath.ToString(), *ByteCode.GetPublicContextAssetPath().ToString());
 				return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
 			}
 		}
@@ -2461,7 +2461,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 				const TArray<FRigVMBranchInfo>& Branches = ByteCode.BranchInfos;
 				if(Branches.IsEmpty())
 				{
-					UE_LOG(LogRigVM, Error, TEXT("No branches in ByteCode - but JumpToBranch instruction %d found. Likely a corrupt VM. Exiting."), ContextPublicData.InstructionIndex);
+					UE_LOGF(LogRigVM, Error, "No branches in ByteCode - but JumpToBranch instruction %d found. Likely a corrupt VM. Exiting.", ContextPublicData.InstructionIndex);
 					return Context.CurrentExecuteResult = ERigVMExecuteResult::Failed;
 				}
 
@@ -2488,12 +2488,12 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 					{
 						if(PassIndex == 0 && BranchLabel != FRigVMStruct::ControlFlowCompletedName)
 						{
-							UE_LOG(LogRigVM, Warning, TEXT("Branch '%s' was not found for instruction %d."), *BranchLabel.ToString(), ContextPublicData.InstructionIndex);
+							UE_LOGF(LogRigVM, Warning, "Branch '%ls' was not found for instruction %d.", *BranchLabel.ToString(), ContextPublicData.InstructionIndex);
 							BranchLabel = FRigVMStruct::ControlFlowCompletedName;
 							continue;
 						}
 						
-						UE_LOG(LogRigVM, Error, TEXT("Branch '%s' was not found for instruction %d."), *BranchLabel.ToString(), ContextPublicData.InstructionIndex);
+						UE_LOGF(LogRigVM, Error, "Branch '%ls' was not found for instruction %d.", *BranchLabel.ToString(), ContextPublicData.InstructionIndex);
 						return ERigVMExecuteResult::Failed;
 					}
 					break;
@@ -2832,7 +2832,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 					{
 						if(!LiteralMemoryStorage.GetPropertyPaths().IsValidIndex(Operand.GetRegisterOffset()))
 						{
-							UE_LOG(LogRigVM, Error, TEXT("%s: Cannot resolve literal memory property path '%d'."), *GetPathName(), Operand.GetRegisterOffset());
+							UE_LOGF(LogRigVM, Error, "%ls: Cannot resolve literal memory property path '%d'.", *GetPathName(), Operand.GetRegisterOffset());
 							return ResetLocalizedRegistry();
 						}
 						Property = LiteralMemoryStorage.GetPropertyPaths()[Operand.GetRegisterOffset()].GetTailProperty();
@@ -2841,7 +2841,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 					{
 						if(!LiteralMemoryStorage.IsValidIndex(Operand.GetRegisterIndex()))
 						{
-							UE_LOG(LogRigVM, Error, TEXT("%s: Cannot resolve literal memory property '%d'."), *GetPathName(), Operand.GetRegisterIndex());
+							UE_LOGF(LogRigVM, Error, "%ls: Cannot resolve literal memory property '%d'.", *GetPathName(), Operand.GetRegisterIndex());
 							return ResetLocalizedRegistry();
 						}
 						Property = LiteralMemoryStorage.GetProperty(Operand.GetRegisterIndex());
@@ -2854,7 +2854,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 					{
 						if(!DefaultWorkMemoryStorage.GetPropertyPaths().IsValidIndex(Operand.GetRegisterOffset()))
 						{
-							UE_LOG(LogRigVM, Error, TEXT("%s: Cannot resolve work memory property path '%d'."), *GetPathName(), Operand.GetRegisterOffset());
+							UE_LOGF(LogRigVM, Error, "%ls: Cannot resolve work memory property path '%d'.", *GetPathName(), Operand.GetRegisterOffset());
 							return ResetLocalizedRegistry();
 						}
 						Property = DefaultWorkMemoryStorage.GetPropertyPaths()[Operand.GetRegisterOffset()].GetTailProperty();
@@ -2863,7 +2863,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 					{
 						if(!DefaultWorkMemoryStorage.IsValidIndex(Operand.GetRegisterIndex()))
 						{
-							UE_LOG(LogRigVM, Error, TEXT("%s: Cannot resolve work memory property '%d'."), *GetPathName(), Operand.GetRegisterIndex());
+							UE_LOGF(LogRigVM, Error, "%ls: Cannot resolve work memory property '%d'.", *GetPathName(), Operand.GetRegisterIndex());
 							return ResetLocalizedRegistry();
 						}
 						Property = DefaultWorkMemoryStorage.GetProperty(Operand.GetRegisterIndex());
@@ -2880,7 +2880,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 						}
 						if(!ExternalPropertyPaths.IsValidIndex(Operand.GetRegisterOffset()))
 						{
-							UE_LOG(LogRigVM, Error, TEXT("%s: Cannot resolve external variable property path '%d'."), *GetPathName(), Operand.GetRegisterOffset());
+							UE_LOGF(LogRigVM, Error, "%ls: Cannot resolve external variable property path '%d'.", *GetPathName(), Operand.GetRegisterOffset());
 							return ResetLocalizedRegistry();
 						}
 						Property = ExternalPropertyPaths[Operand.GetRegisterOffset()].GetTailProperty();
@@ -2889,7 +2889,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 					{
 						if(!ExternalVariables.IsValidIndex(Operand.GetRegisterIndex()))
 						{
-							UE_LOG(LogRigVM, Error, TEXT("%s: Cannot resolve external variable '%d'."), *GetPathName(), Operand.GetRegisterIndex());
+							UE_LOGF(LogRigVM, Error, "%ls: Cannot resolve external variable '%d'.", *GetPathName(), Operand.GetRegisterIndex());
 							return ResetLocalizedRegistry();
 						}
 						Property = ExternalVariables[Operand.GetRegisterIndex()].GetProperty();
@@ -2946,7 +2946,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 						}
 						else
 						{
-							UE_LOG(LogRigVM, Error, TEXT("%s: Cannot resolve Argument Type %d for function '%s'."), *GetPathName(), (int32)ArgumentTypeIndex, *Function->Name);
+							UE_LOGF(LogRigVM, Error, "%ls: Cannot resolve Argument Type %d for function '%ls'.", *GetPathName(), (int32)ArgumentTypeIndex, *Function->Name);
 							return ResetLocalizedRegistry();
 						}
 					}
@@ -2973,14 +2973,14 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 		const FRigVMDispatchFactory* Factory = Pair.Key;
 		if (Factory == nullptr)
 		{
-			UE_LOG(LogRigVM, Error, TEXT("Found an unexpected nullptr for required dispatch factories in VM '%s'."), *GetPathName());
+			UE_LOGF(LogRigVM, Error, "Found an unexpected nullptr for required dispatch factories in VM '%ls'.", *GetPathName());
 			return ResetLocalizedRegistry();
 		}
 
 		UScriptStruct* FactoryStruct = Factory->GetScriptStruct();
 		if (FactoryStruct == nullptr)
 		{
-			UE_LOG(LogRigVM, Error, TEXT("Dispatch factory '%s' has an unexpected nullptr for its script struct in VM '%s'."), *Factory->GetFactoryName().ToString(), *GetPathName());
+			UE_LOGF(LogRigVM, Error, "Dispatch factory '%ls' has an unexpected nullptr for its script struct in VM '%ls'.", *Factory->GetFactoryName().ToString(), *GetPathName());
 			return ResetLocalizedRegistry();
 		}
 
@@ -3003,7 +3003,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 					const FRigVMTemplateArgumentType OriginalType = ReadLock.GetRegistry().GetType_NoLock(OriginalTypeIndices[TypeIndex]);
 					if (!OriginalType.IsValid())
 					{
-						UE_LOG(LogRigVM, Error, TEXT("Cannot register dispatch dispatch '%s' for VM '%s'. Invalid types found.\nCannot localize registry."), *Factory->GetFactoryName().ToString(), *GetPathName());
+						UE_LOGF(LogRigVM, Error, "Cannot register dispatch dispatch '%ls' for VM '%ls'. Invalid types found.\nCannot localize registry.", *Factory->GetFactoryName().ToString(), *GetPathName());
 						return ResetLocalizedRegistry();
 					}
 
@@ -3014,14 +3014,14 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 					TemporaryTypeIndices.Add(TemporaryRegistry->FindOrAddType_NoLock(OriginalType, true /* force */));
 					if (TemporaryTypeIndices.Last() == INDEX_NONE)
 					{
-						UE_LOG(LogRigVM, Error, TEXT("Cannot register type '%s' in dispatch '%s' for VM '%s'\nCannot localize registry."), *OriginalType.CPPType.ToString(), *Factory->GetFactoryName().ToString(), *GetPathName());
+						UE_LOGF(LogRigVM, Error, "Cannot register type '%ls' in dispatch '%ls' for VM '%ls'\nCannot localize registry.", *OriginalType.CPPType.ToString(), *Factory->GetFactoryName().ToString(), *GetPathName());
 						return ResetLocalizedRegistry();
 					}
 
 					const FRigVMTemplateArgumentType TemporaryType = TemporaryRegistry->GetType_NoLock(TemporaryTypeIndices.Last());
 					if(TemporaryType != OriginalType)
 					{
-						UE_LOG(LogRigVM, Error, TEXT("Registered type '%s' in dispatch '%s' does not match ('%s') for VM '%s'\nCannot localize registry."), *OriginalType.CPPType.ToString(), *Factory->GetFactoryName().ToString(), *TemporaryType.CPPType.ToString(), *GetPathName());
+						UE_LOGF(LogRigVM, Error, "Registered type '%ls' in dispatch '%ls' does not match ('%ls') for VM '%ls'\nCannot localize registry.", *OriginalType.CPPType.ToString(), *Factory->GetFactoryName().ToString(), *TemporaryType.CPPType.ToString(), *GetPathName());
 						return ResetLocalizedRegistry();
 					}
 				}
@@ -3048,7 +3048,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 				{
 					FRigVMTemplateTypeMap Types = Template->GetTypesForPermutation_NoLock(PermutationIndex, TemporaryHandle);
 					const FString TypesString = Template->GetStringFromArgumentTypes(Types, TemporaryHandle);
-					UE_LOG(LogRigVM, Error, TEXT("Cannot create permutation [%03d] of template '%s' types '%s' for VM '%s'\nCannot localize registry."), PermutationIndex, *Template->GetNotation().ToString(), *TypesString, *GetPathName());
+					UE_LOGF(LogRigVM, Error, "Cannot create permutation [%03d] of template '%ls' types '%ls' for VM '%ls'\nCannot localize registry.", PermutationIndex, *Template->GetNotation().ToString(), *TypesString, *GetPathName());
 					return ResetLocalizedRegistry();
 				}
 
@@ -3066,13 +3066,13 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 				{
 					for (int32 OriginalFunctionIndex = 0; OriginalFunctionIndex < OriginalFunctionsForFactory.Num(); OriginalFunctionIndex++)
 					{
-						UE_LOG(LogRigVM, Error, TEXT("Original function [%03d] '%s' of template '%s' for VM '%s'."), OriginalFunctionIndex, *OriginalFunctionsForFactory[OriginalFunctionIndex]->Name, *Template->GetNotation().ToString(), *GetPathName());
+						UE_LOGF(LogRigVM, Error, "Original function [%03d] '%ls' of template '%ls' for VM '%ls'.", OriginalFunctionIndex, *OriginalFunctionsForFactory[OriginalFunctionIndex]->Name, *Template->GetNotation().ToString(), *GetPathName());
 					}
 					for (TemporaryFunctionIndex = 0; TemporaryFunctionIndex < TemporaryFunctionsForFactory.Num(); TemporaryFunctionIndex++)
 					{
-						UE_LOG(LogRigVM, Error, TEXT("Temporary function [%03d] '%s' of template '%s' for VM '%s'."), TemporaryFunctionIndex, *TemporaryFunctionsForFactory[TemporaryFunctionIndex]->Name, *Template->GetNotation().ToString(), *GetPathName());
+						UE_LOGF(LogRigVM, Error, "Temporary function [%03d] '%ls' of template '%ls' for VM '%ls'.", TemporaryFunctionIndex, *TemporaryFunctionsForFactory[TemporaryFunctionIndex]->Name, *Template->GetNotation().ToString(), *GetPathName());
 					}
-					UE_LOG(LogRigVM, Error, TEXT("Missing expected permutation '%s' of template '%s' for VM '%s'.\nCannot localize registry."), *OriginalFunction->Name, *Template->GetNotation().ToString(), *GetPathName());
+					UE_LOGF(LogRigVM, Error, "Missing expected permutation '%ls' of template '%ls' for VM '%ls'.\nCannot localize registry.", *OriginalFunction->Name, *Template->GetNotation().ToString(), *GetPathName());
 					return ResetLocalizedRegistry();
 				}
 			}
@@ -3096,14 +3096,14 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 				for (int32 FactoryIndex = 0; FactoryIndex < TemporaryRegistry->GetFactories_NoLock().Num(); FactoryIndex++)
 				{
 					const FRigVMDispatchFactory* AvailableFactory = TemporaryRegistry->GetFactories_NoLock()[FactoryIndex];
-					UE_LOG(LogRigVM, Error, TEXT("Available factory [%03d] '%s' for VM '%s'"), FactoryIndex, *AvailableFactory->GetFactoryName().ToString(), *GetPathName());
+					UE_LOGF(LogRigVM, Error, "Available factory [%03d] '%ls' for VM '%ls'", FactoryIndex, *AvailableFactory->GetFactoryName().ToString(), *GetPathName());
 				}
 				for (const FRigVMFunction& AvailableFunction : TemporaryRegistry->GetFunctions_NoLock())
 				{
-					UE_LOG(LogRigVM, Error, TEXT("Available function [%03d] '%s' for VM '%s'"), AvailableFunction.Index, *AvailableFunction.Name, *GetPathName());
+					UE_LOGF(LogRigVM, Error, "Available function [%03d] '%ls' for VM '%ls'", AvailableFunction.Index, *AvailableFunction.Name, *GetPathName());
 				}
 
-				UE_LOG(LogRigVM, Error, TEXT("Cannot find expected permutation '%s' for VM '%s'\nCannot localize registry."), *Function->Name, *GetPathName());
+				UE_LOGF(LogRigVM, Error, "Cannot find expected permutation '%ls' for VM '%ls'\nCannot localize registry.", *Function->Name, *GetPathName());
 				return ResetLocalizedRegistry();
 			}
 		}
@@ -3124,7 +3124,7 @@ bool URigVM::CreateLocalizedRegistryIfRequired_NoLock(bool bForce)
 	// if any of the functions fail to resolve we'll revert back to the global registry
 	if(!ResolveFunctionsIfRequired())
 	{
-		UE_LOG(LogRigVM, Error, TEXT("Cannot localize registry due to missing function."));
+		UE_LOGF(LogRigVM, Error, "Cannot localize registry due to missing function.");
 		return ResetLocalizedRegistry();
 	}
 
@@ -3523,7 +3523,7 @@ void URigVM::PreCacheSingleMemoryHandle(const FRigVMRegistryHandle& InRegistry, 
 		PropertyPath = &Memory->GetPropertyPaths()[InArg.GetRegisterOffset()];
 		if (PropertyPath->IsEmpty())
 		{
-			UE_LOG(LogRigVM, Error, TEXT("VM '%s' uses an invalid property path."), *GetPathName());
+			UE_LOGF(LogRigVM, Error, "VM '%ls' uses an invalid property path.", *GetPathName());
 			PropertyPath = nullptr;
 		}
 	}
@@ -3715,7 +3715,7 @@ void URigVM::RefreshExternalPropertyPaths()
 			if (!ExternalPropertyPaths[PropertyPathIndex].IsValid())
 			{
 #if UE_BUILD_DEBUG
-				UE_LOG(LogRigVM, Warning, TEXT("Unable to resolve property path '%s' for property '%s'."), *ExternalPropertyPathDescriptions[PropertyPathIndex].SegmentPath, *ExternalVariables[PropertyIndex].GetProperty()->GetPathName());
+				UE_LOGF(LogRigVM, Warning, "Unable to resolve property path '%ls' for property '%ls'.", *ExternalPropertyPathDescriptions[PropertyPathIndex].SegmentPath, *ExternalVariables[PropertyIndex].GetProperty()->GetPathName());
 #endif
 			}
 #endif

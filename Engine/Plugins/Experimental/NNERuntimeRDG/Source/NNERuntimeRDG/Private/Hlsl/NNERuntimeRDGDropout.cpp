@@ -46,7 +46,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (OutputTensorDescs.Num() == 2)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Dropout: Is only supported in inference mode at the moment, without the ability to output a 'mask'."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Dropout: Is only supported in inference mode at the moment, without the ability to output a 'mask'.");
 				return false;
 			}
 			
@@ -94,7 +94,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 		if (InputTypes.Num() > 1)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Dropout: Is only supported in inference mode at the moment, 'ratio' and 'training_mode' will be ignored."));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Dropout: Is only supported in inference mode at the moment, 'ratio' and 'training_mode' will be ignored.");
 		}
 
 		bIsValid &= InputValidator.Validate(InputTypes);

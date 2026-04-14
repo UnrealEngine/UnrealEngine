@@ -597,13 +597,11 @@ void UMetaHumanIdentityPose::UpdateRateMatchingDropFrames()
 		const TArray<FFrameNumber> RateMatchingDropFrames = CalculateRateMatchingDropFrames(TargetFrameRate, MoveTemp(SequencedImageTrackInfos));
 		RateMatchingDropFrameRanges = PackIntoFrameRanges(RateMatchingDropFrames);
 
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanIdentity,
 			Warning,
-			TEXT(
-				"Detected mismatch in image media frame rates. We need to exclude some frames to make sure everything is paired up correctly, "
-				"you will not be able to promote these frames in the identity (%s)"
-			),
+			"Detected mismatch in image media frame rates. We need to exclude some frames to make sure everything is paired up correctly, "
+				"you will not be able to promote these frames in the identity (%ls)",
 			*GetPathName()
 		);
 	}

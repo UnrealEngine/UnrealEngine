@@ -215,7 +215,7 @@ bool FSourceControlHelper::Save(const TArray<UPackage*>& Packages) const
 	{
 		if (!Checkout(PackagesToCheckout))
 		{
-			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error checking out packages"));
+			UE_LOGF(LogWorldPartitionBuilderSourceControlHelper, Error, "Error checking out packages");
 			return false;
 		}
 	}
@@ -231,7 +231,7 @@ bool FSourceControlHelper::Save(const TArray<UPackage*>& Packages) const
 		SaveArgs.SaveFlags = PackageHelper.UseSourceControl() ? ESaveFlags::SAVE_None : ESaveFlags::SAVE_Async;
 		if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
 		{
-			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error saving package %s."), *Package->GetName());
+			UE_LOGF(LogWorldPartitionBuilderSourceControlHelper, Error, "Error saving package %ls.", *Package->GetName());
 			return false;
 		}
 	}
@@ -241,7 +241,7 @@ bool FSourceControlHelper::Save(const TArray<UPackage*>& Packages) const
 	{
 		if (!Add(PackagesToAdd))
 		{
-			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error adding packages to revision control."));
+			UE_LOGF(LogWorldPartitionBuilderSourceControlHelper, Error, "Error adding packages to revision control.");
 			return false;
 		}
 	}
@@ -256,7 +256,7 @@ bool FSourceControlHelper::Copy(const FString& SrcFilePath, const FString& DstFi
 	// Check if the source file exists
 	if (!PlatformFile.FileExists(*SrcFilePath))
 	{
-		UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Source file does not exist: %s"), *SrcFilePath);
+		UE_LOGF(LogWorldPartitionBuilderSourceControlHelper, Error, "Source file does not exist: %ls", *SrcFilePath);
 		return false;
 	}
 
@@ -268,7 +268,7 @@ bool FSourceControlHelper::Copy(const FString& SrcFilePath, const FString& DstFi
 	{
 		if (!Checkout(DstFilePath))
 		{
-			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error checking out destination file %s."), *DstFilePath);
+			UE_LOGF(LogWorldPartitionBuilderSourceControlHelper, Error, "Error checking out destination file %ls.", *DstFilePath);
 			return false;
 		}
 	}
@@ -276,7 +276,7 @@ bool FSourceControlHelper::Copy(const FString& SrcFilePath, const FString& DstFi
 	// Attempt to copy the file
 	if (!PlatformFile.CopyFile(*DstFilePath, *SrcFilePath))
 	{
-		UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error copying file from %s to %s."), *SrcFilePath, *DstFilePath);
+		UE_LOGF(LogWorldPartitionBuilderSourceControlHelper, Error, "Error copying file from %ls to %ls.", *SrcFilePath, *DstFilePath);
 		return false;
 	}
 
@@ -285,7 +285,7 @@ bool FSourceControlHelper::Copy(const FString& SrcFilePath, const FString& DstFi
 	{
 		if (!Add(DstFilePath))
 		{
-			UE_LOG(LogWorldPartitionBuilderSourceControlHelper, Error, TEXT("Error adding file %s to revision control."), *DstFilePath);
+			UE_LOGF(LogWorldPartitionBuilderSourceControlHelper, Error, "Error adding file %ls to revision control.", *DstFilePath);
 			return false;
 		}
 	}

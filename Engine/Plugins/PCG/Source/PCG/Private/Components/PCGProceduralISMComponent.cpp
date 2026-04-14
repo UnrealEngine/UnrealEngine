@@ -231,13 +231,13 @@ FPrimitiveSceneProxy* UPCGProceduralISMComponent::CreateStaticMeshSceneProxy(Nan
 	
 	if (!UseGPUScene(GetWorld()->Scene->GetShaderPlatform()))
 	{
-		UE_LOG(LogPCG, Warning, TEXT("PCGProceduralISMComponent depends on GPUScene functionality which is not available on this platform, component will not render."));
+		UE_LOGF(LogPCG, Warning, "PCGProceduralISMComponent depends on GPUScene functionality which is not available on this platform, component will not render.");
 		return nullptr;
 	}
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Skipping CreateSceneProxy for PCGProceduralISMComponent %s (PCGProceduralISMComponent PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogPCG, Verbose, "Skipping CreateSceneProxy for PCGProceduralISMComponent %ls (PCGProceduralISMComponent PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 
@@ -394,13 +394,13 @@ void UPCGProceduralISMComponent::ValidateComponentSetup()
 {
 	if (bAffectDynamicIndirectLighting)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Affecting indirect lighting is not currently supported by PCGProceduralISMComponent, disabling."));
+		UE_LOGF(LogPCG, Warning, "Affecting indirect lighting is not currently supported by PCGProceduralISMComponent, disabling.");
 		bAffectDynamicIndirectLighting = false;
 	}
 
 	if (bAffectDistanceFieldLighting)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Affecting distance field lighting is not currently supported by PCGProceduralISMComponent, disabling."));
+		UE_LOGF(LogPCG, Warning, "Affecting distance field lighting is not currently supported by PCGProceduralISMComponent, disabling.");
 		bAffectDistanceFieldLighting = false;
 	}
 }

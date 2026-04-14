@@ -281,7 +281,7 @@ void UE::SculptUtil::PrecalculateNormalsROI(
 			}
 		}
 
-		UE_LOG(LogTemp, Warning, TEXT("LIST %d  INDEXSET %d"), List.Num(), IndexSetTemp.Indices().Num());
+		UE_LOGF(LogTemp, Warning, "LIST %d  INDEXSET %d", List.Num(), IndexSetTemp.Indices().Num());
 	}
 	else
 	{

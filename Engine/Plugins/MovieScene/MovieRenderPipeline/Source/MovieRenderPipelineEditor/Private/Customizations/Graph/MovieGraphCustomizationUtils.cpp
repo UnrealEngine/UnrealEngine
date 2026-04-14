@@ -117,7 +117,7 @@ namespace UE::MovieRenderPipelineEditor::Private
 							
 							if (Result != FPropertyAccess::Success)
 							{
-								UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to insert token into format string (could not update FProperty)."));
+								UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to insert token into format string (could not update FProperty).");
 							}
 						}
 					})

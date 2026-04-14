@@ -91,7 +91,7 @@ bool FCLionSourceCodeAccessor::OpenFileAtLine(const FString& FullPath, int32 Lin
 	FProcHandle Proc = FPlatformProcess::CreateProc(*ExecutablePath, *Path, true, true, false, nullptr, 0, nullptr, nullptr);
 	if (!Proc.IsValid())
 	{
-		UE_LOG(LogCLionAccessor, Warning, TEXT("Opening file (%s) at a specific line failed."), *Path);
+		UE_LOGF(LogCLionAccessor, Warning, "Opening file (%ls) at a specific line failed.", *Path);
 		FPlatformProcess::CloseProc(Proc);
 		return false;
 	}
@@ -159,7 +159,7 @@ bool FCLionSourceCodeAccessor::OpenSourceFiles(const TArray<FString>& AbsoluteSo
 	FProcHandle Proc = FPlatformProcess::CreateProc(*ExecutablePath, *SourceFilesList, true, false, false, nullptr, 0, nullptr, nullptr);
 	if (!Proc.IsValid())
 	{
-		UE_LOG(LogCLionAccessor, Warning, TEXT("Opening the source file (%s) failed."), *SourceFilesList);
+		UE_LOGF(LogCLionAccessor, Warning, "Opening the source file (%ls) failed.", *SourceFilesList);
 		FPlatformProcess::CloseProc(Proc);
 		return false;
 	}

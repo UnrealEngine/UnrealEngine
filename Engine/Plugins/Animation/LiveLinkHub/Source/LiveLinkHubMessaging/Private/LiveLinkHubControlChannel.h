@@ -166,7 +166,7 @@ public:
 		const FGuid SourceId = InSource->GetSourceId();
 		if (!DisconnectingSources.Contains(SourceId))
 		{
-			UE_LOG(LogLiveLinkHubMessaging, Verbose, TEXT("MessageBusSource(%s) : Sending disconnect message to %s"), *InSource->GetAddress().ToString(), *InSource->GetConnectionAddress().ToString());
+			UE_LOGF(LogLiveLinkHubMessaging, Verbose, "MessageBusSource(%ls) : Sending disconnect message to %ls", *InSource->GetAddress().ToString(), *InSource->GetConnectionAddress().ToString());
 
 			FLiveLinkHubDisconnectMessage Message{ InSource->GetSourceType().ToString(), InSource->GetSourceMachineName().ToString(), SourceId };
 			Endpoint->Send(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(MoveTemp(Message)), EMessageFlags::None, {}, nullptr, { InSource->GetConnectionAddress() }, FTimespan::Zero(), FDateTime::MaxValue());
@@ -263,14 +263,14 @@ private:
 				if (!bIsStillValid)
 				{
 					// Source is invalid (disconnected/timed out), replace it
-					UE_LOG(LogLiveLinkHubMessaging, Verbose, TEXT("Found invalid LiveLinkHub source %s from %s, will replace"),
+					UE_LOGF(LogLiveLinkHubMessaging, Verbose, "Found invalid LiveLinkHub source %ls from %ls, will replace",
 						*SourceId.ToString(), *IncomingMessage.MachineName);
 					return SourceId;
 				}
 				else if (SourceType.ToString() == IncomingMessage.ProviderName)
 				{
 					// Same provider name from same machine - likely a reconnection
-					UE_LOG(LogLiveLinkHubMessaging, Verbose, TEXT("Found duplicate LiveLinkHub source %s from %s, will replace"),
+					UE_LOGF(LogLiveLinkHubMessaging, Verbose, "Found duplicate LiveLinkHub source %ls from %ls, will replace",
 						*SourceId.ToString(), *IncomingMessage.MachineName);
 					return SourceId;
 				}
@@ -359,13 +359,13 @@ private:
 
 			if (bSourceStillValid)
 			{
-				UE_LOG(LogLiveLinkHubMessaging, Display, TEXT("Ignoring discovery request from %s because we're already tracking an active connection."), *Context->GetSender().ToString());
+				UE_LOGF(LogLiveLinkHubMessaging, Display, "Ignoring discovery request from %ls because we're already tracking an active connection.", *Context->GetSender().ToString());
 				return;
 			}
 			else
 			{
 				// Source is no longer valid (timed out, disconnected, etc.) - remove it and allow reconnection
-				UE_LOG(LogLiveLinkHubMessaging, Display, TEXT("Removing invalid tracked provider %s to allow reconnection."), *Context->GetSender().ToString());
+				UE_LOGF(LogLiveLinkHubMessaging, Display, "Removing invalid tracked provider %ls to allow reconnection.", *Context->GetSender().ToString());
 				TrackedProviders.Remove(Context->GetSender());
 			}
 		}
@@ -415,7 +415,7 @@ private:
 				FGuid StaleSourceId = FindStaleLiveLinkHubSource(Message, Context);
 				if (StaleSourceId.IsValid())
 				{
-					UE_LOG(LogLiveLinkHubMessaging, Display, TEXT("Removing stale LiveLinkHub source from %s"), *Message.MachineName);
+					UE_LOGF(LogLiveLinkHubMessaging, Display, "Removing stale LiveLinkHub source from %ls", *Message.MachineName);
 					ILiveLinkClient& Client = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 					Client.RemoveSource(StaleSourceId);
 				}
@@ -423,7 +423,7 @@ private:
 			else
 			{
 				// This is a regular UE client so we always allow multiple connections
-				UE_LOG(LogLiveLinkHubMessaging, Verbose, TEXT("Adding UE client connection from %s (no deduplication)"), *Message.MachineName);
+				UE_LOGF(LogLiveLinkHubMessaging, Verbose, "Adding UE client connection from %ls (no deduplication)", *Message.MachineName);
 			}
 
 			const double MachineTimeOffset = LiveLinkMessageBusHelper::CalculateProviderMachineOffset(Message.CreationTime, Context);

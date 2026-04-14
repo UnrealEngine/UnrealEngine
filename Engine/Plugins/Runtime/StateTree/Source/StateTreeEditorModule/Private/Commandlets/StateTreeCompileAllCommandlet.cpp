@@ -39,12 +39,12 @@ int32 UStateTreeCompileAllCommandlet::Main(const FString& Params)
 	SourceControlProvider = bNoSourceControl ? nullptr : &SourceControl.GetProvider();
 
 	// Load assets
-	UE_LOG(LogStateTreeCompile, Display, TEXT("Loading Asset Registry..."));
+	UE_LOGF(LogStateTreeCompile, Display, "Loading Asset Registry...");
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
 	AssetRegistryModule.Get().SearchAllAssets(/*bSynchronousSearch =*/true);
-	UE_LOG(LogStateTreeCompile, Display, TEXT("Finished Loading Asset Registry."));
+	UE_LOGF(LogStateTreeCompile, Display, "Finished Loading Asset Registry.");
 	
-	UE_LOG(LogStateTreeCompile, Display, TEXT("Gathering All StateTrees From Asset Registry..."));
+	UE_LOGF(LogStateTreeCompile, Display, "Gathering All StateTrees From Asset Registry...");
 	TArray<FAssetData> StateTreeAssetList;
 	AssetRegistryModule.Get().GetAssetsByClass(UStateTree::StaticClass()->GetClassPathName(), StateTreeAssetList, /*bSearchSubClasses*/false);
 
@@ -52,12 +52,12 @@ int32 UStateTreeCompileAllCommandlet::Main(const FString& Params)
 	for (const FAssetData& Asset : StateTreeAssetList)
 	{
 		const FString ObjectPath = Asset.GetObjectPathString();
-		UE_LOG(LogStateTreeCompile, Display, TEXT("Loading and Compiling: '%s' [%d/%d]..."), *ObjectPath, Counter+1, StateTreeAssetList.Num());
+		UE_LOGF(LogStateTreeCompile, Display, "Loading and Compiling: '%ls' [%d/%d]...", *ObjectPath, Counter+1, StateTreeAssetList.Num());
 
 		UStateTree* StateTree = Cast<UStateTree>(StaticLoadObject(Asset.GetClass(), /*Outer*/nullptr, *ObjectPath, /*FileName*/nullptr, LOAD_NoWarn));
 		if (StateTree == nullptr)
 		{
-			UE_LOG(LogStateTreeCompile, Error, TEXT("Failed to Load: '%s'."), *ObjectPath);
+			UE_LOGF(LogStateTreeCompile, Error, "Failed to Load: '%ls'.", *ObjectPath);
 		}
 		else
 		{
@@ -93,24 +93,24 @@ bool UStateTreeCompileAllCommandlet::CompileAndSaveStateTree(TNonNullPtr<UStateT
 			FString OtherCheckedOutUser;
 			if (SourceControlState->IsCheckedOutOther(&OtherCheckedOutUser))
 			{
-				UE_LOG(LogStateTreeCompile, Error, TEXT("Overwriting package %s already checked out by %s, will not submit"), *PackageFileName, *OtherCheckedOutUser);
+				UE_LOGF(LogStateTreeCompile, Error, "Overwriting package %ls already checked out by %ls, will not submit", *PackageFileName, *OtherCheckedOutUser);
 				return false;
 			}
 			else if (!SourceControlState->IsCurrent())
 			{
-				UE_LOG(LogStateTreeCompile, Error, TEXT("Overwriting package %s (not at head revision), will not submit"), *PackageFileName);
+				UE_LOGF(LogStateTreeCompile, Error, "Overwriting package %ls (not at head revision), will not submit", *PackageFileName);
 				return false;
 			}
 			else if (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded())
 			{
-				UE_LOG(LogStateTreeCompile, Log, TEXT("Package %s already checked out"), *PackageFileName);
+				UE_LOGF(LogStateTreeCompile, Log, "Package %ls already checked out", *PackageFileName);
 			}
 			else if (SourceControlState->IsSourceControlled())
 			{
-				UE_LOG(LogStateTreeCompile, Log, TEXT("Checking out package %s from revision control"), *PackageFileName);
+				UE_LOGF(LogStateTreeCompile, Log, "Checking out package %ls from revision control", *PackageFileName);
 				if (SourceControlProvider->Execute(ISourceControlOperation::Create<FCheckOut>(), PackageFileName) != ECommandResult::Succeeded)
 				{
-					UE_LOG(LogStateTreeCompile, Log, TEXT("Failed to check out package %s from revision control"), *PackageFileName);
+					UE_LOGF(LogStateTreeCompile, Log, "Failed to check out package %ls from revision control", *PackageFileName);
 					return false;
 				}
 			}
@@ -120,11 +120,11 @@ bool UStateTreeCompileAllCommandlet::CompileAndSaveStateTree(TNonNullPtr<UStateT
 	// Save StateTree asset.
 	if (!SavePackageHelper(Package, PackageFileName))
 	{
-		UE_LOG(LogStateTreeCompile, Error, TEXT("Failed to save %s."), *PackageFileName);
+		UE_LOGF(LogStateTreeCompile, Error, "Failed to save %ls.", *PackageFileName);
 		return false;
 	}
 
-	UE_LOG(LogStateTreeCompile, Log, TEXT("Compile and save %s succeeded."), *PackageFileName);
+	UE_LOGF(LogStateTreeCompile, Log, "Compile and save %ls succeeded.", *PackageFileName);
 
 	return true;
 }

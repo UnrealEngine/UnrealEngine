@@ -421,7 +421,7 @@ void FConcertTakeRecorderClientSessionCustomization::CustomizeDetails(IDetailLay
 	RemoteSettingsProperty->MarkHiddenByCustomization();
 
 	PopulateClientList();
-	UE_LOG(LogConcertTakeRecorder, Display, TEXT("Customization Event"));
+	UE_LOGF(LogConcertTakeRecorder, Display, "Customization Event");
 	{
 		FDetailWidgetRow& Row = RecordSettings.AddCustomRow(LOCTEXT("MultiUserRecordSettings", "Multi-user Client Record Settings"));
 		auto HandleGenerateRow = [this](TSharedPtr<FConcertClientRecordSetting> InClientInfo,

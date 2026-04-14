@@ -55,7 +55,7 @@ void FDisplayClusterWatchdogTimer::ResetTimer()
 
 uint32 FDisplayClusterWatchdogTimer::Run()
 {
-	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("Watchdog %s: working thread started"), *TimerName);
+	UE_LOGF(LogDisplayClusterNetwork, Log, "Watchdog %ls: working thread started", *TimerName);
 
 	while (!bThreadExitRequested)
 	{
@@ -68,7 +68,7 @@ uint32 FDisplayClusterWatchdogTimer::Run()
 			break;
 		}
 
-		UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("Watchdog %s: timer set - %u ms"), *TimerName, Timeout);
+		UE_LOGF(LogDisplayClusterNetwork, Verbose, "Watchdog %ls: timer set - %u ms", *TimerName, Timeout);
 
 		// Wait for specified amount of time
 		EvtWaitableObject->Wait(Timeout);
@@ -85,12 +85,12 @@ uint32 FDisplayClusterWatchdogTimer::Run()
 			// If the timer was not reset manually, we need to notify the listeners about timeout
 			if (!bTimerWasReset)
 			{
-				UE_LOG(LogDisplayClusterNetwork, Log, TEXT("Watchdog %s: timeout!"), *TimerName);
+				UE_LOGF(LogDisplayClusterNetwork, Log, "Watchdog %ls: timeout!", *TimerName);
 				OnWatchdogTimeOut().Broadcast();
 			}
 			else
 			{
-				UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("Watchdog %s: timer reset"), *TimerName);
+				UE_LOGF(LogDisplayClusterNetwork, Verbose, "Watchdog %ls: timer reset", *TimerName);
 			}
 
 			// Reset internal state so the timer is ready for new start
@@ -102,7 +102,7 @@ uint32 FDisplayClusterWatchdogTimer::Run()
 		}
 	}
 
-	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("Watchdog %s: working thread finished"), *TimerName);
+	UE_LOGF(LogDisplayClusterNetwork, Log, "Watchdog %ls: working thread finished", *TimerName);
 
 	return 0;
 }

@@ -98,7 +98,7 @@ TOnlineAsyncOpHandle<FQueryFriends> FSocialXbl::QueryFriends(FQueryFriends::Para
 			if (Result != S_OK)
 			{
 				FOnlineError Error = Errors::FromHRESULT(Result);
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to make query. Error %s"), __FUNCTION__, *Error.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to make query. Error %ls", __FUNCTION__, *Error.GetLogString());
 				Op.SetError(MoveTemp(Error));
 				Promise->EmplaceValue();
 				return Future;
@@ -113,7 +113,7 @@ TOnlineAsyncOpHandle<FQueryFriends> FSocialXbl::QueryFriends(FQueryFriends::Para
 				if (FAILED(Result))
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed query friends. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed query friends. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;
 				}
@@ -125,7 +125,7 @@ TOnlineAsyncOpHandle<FQueryFriends> FSocialXbl::QueryFriends(FQueryFriends::Para
 				{
 					XblSocialRelationshipResultCloseHandle(RelationshipHandle);
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed get query friends result. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed get query friends result. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;
 				}
@@ -157,7 +157,7 @@ TOnlineAsyncOpHandle<FQueryFriends> FSocialXbl::QueryFriends(FQueryFriends::Para
 								{
 									XblSocialRelationshipResultCloseHandle(RelationshipHandle);
 									FOnlineError Error = Errors::FromHRESULT(Result);
-									UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed get query friends result. Error %s"), __FUNCTION__, *Error.GetLogString());
+									UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed get query friends result. Error %ls", __FUNCTION__, *Error.GetLogString());
 									Op->SetError(MoveTemp(Error));
 									return;
 								}
@@ -184,7 +184,7 @@ TOnlineAsyncOpHandle<FQueryFriends> FSocialXbl::QueryFriends(FQueryFriends::Para
 					{
 						XblSocialRelationshipResultCloseHandle(RelationshipHandle);
 						FOnlineError Error = Errors::FromHRESULT(Result);
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed query friends pages. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed query friends pages. Error %ls", __FUNCTION__, *Error.GetLogString());
 						Op.SetError(MoveTemp(Error));
 						return Future;
 					}
@@ -200,7 +200,7 @@ TOnlineAsyncOpHandle<FQueryFriends> FSocialXbl::QueryFriends(FQueryFriends::Para
 					{
 						XblSocialRelationshipResultCloseHandle(RelationshipHandle);
 						FOnlineError Error = Errors::FromHRESULT(Result);
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed query friends page. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed query friends page. Error %ls", __FUNCTION__, *Error.GetLogString());
 						Op.SetError(MoveTemp(Error));
 						return Future;
 					}
@@ -338,7 +338,7 @@ TOnlineAsyncOpHandle<FQueryBlockedUsers> FSocialXbl::QueryBlockedUsers(FQueryBlo
 			if (Result != S_OK)
 			{
 				FOnlineError Error = Errors::FromHRESULT(Result);
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to make query. Error %s"), __FUNCTION__, *Error.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to make query. Error %ls", __FUNCTION__, *Error.GetLogString());
 				Op.SetError(MoveTemp(Error));
 				return;
 			}
@@ -351,7 +351,7 @@ TOnlineAsyncOpHandle<FQueryBlockedUsers> FSocialXbl::QueryBlockedUsers(FQueryBlo
 				if (FAILED(Result))
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed query avoid list. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed query avoid list. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;
 				}
@@ -362,7 +362,7 @@ TOnlineAsyncOpHandle<FQueryBlockedUsers> FSocialXbl::QueryBlockedUsers(FQueryBlo
 				if (Result != S_OK)
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed get query avoid list result. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed get query avoid list result. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;
 				}

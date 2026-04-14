@@ -186,7 +186,7 @@ public:
 
 		if (bReturnVal)
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Blocking disabled assert: %s"), V);
+			UE_LOGF(LogUnitTest, Log, "Blocking disabled assert: %ls", V);
 		}
 
 		return bReturnVal;

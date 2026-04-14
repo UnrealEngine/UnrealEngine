@@ -72,12 +72,12 @@ int32 ProcessArchive(
 	int32* OutNumNotFound,
 	int32* OutNumDuplicates)
 {
-	UE_LOG(LogASDTool, Display, TEXT("Processing archive '%s'..."), *ArchivePath);
+	UE_LOGF(LogASDTool, Display, "Processing archive '%ls'...", *ArchivePath);
 
 	TUniquePtr<FArchive> LibraryAr(IFileManager::Get().CreateFileReader(*ArchivePath));
 	if (!LibraryAr)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to open '%s'."), *ArchivePath);
+		UE_LOGF(LogASDTool, Error, "Failed to open '%ls'.", *ArchivePath);
 		return 0;
 	}
 
@@ -193,7 +193,7 @@ int32 ProcessArchive(
 
 	}, bSingleThreaded);
 
-	UE_LOG(LogASDTool, Display, TEXT("Processed %d unique shaders from '%s'. %d not found in SHK, %d duplicates skipped."),
+	UE_LOGF(LogASDTool, Display, "Processed %d unique shaders from '%ls'. %d not found in SHK, %d duplicates skipped.",
 		(int32)NumProcessed, *ArchivePath, NumNotFound, NumDuplicates);
 
 	return (int32)NumProcessed;

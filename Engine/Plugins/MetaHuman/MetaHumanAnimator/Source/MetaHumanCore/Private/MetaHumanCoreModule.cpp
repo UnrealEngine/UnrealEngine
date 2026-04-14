@@ -54,7 +54,7 @@ public:
 		// only flag a warning if we are not running packaging or cooking, as there is no RHI present in this case
 		if (Run != TEXT("cook") && Run != TEXT("package")&& !IsRunningCommandlet() && !FMetaHumanSupportedRHI::IsSupported())
 		{
-			UE_LOG(LogMetaHumanCore, Warning, TEXT("Unsupported RHI. Set RHI to %s"), *FMetaHumanSupportedRHI::GetSupportedRHINames().ToString());
+			UE_LOGF(LogMetaHumanCore, Warning, "Unsupported RHI. Set RHI to %ls", *FMetaHumanSupportedRHI::GetSupportedRHINames().ToString());
 		}
 
 		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("mh.Core.CheckRHI"));

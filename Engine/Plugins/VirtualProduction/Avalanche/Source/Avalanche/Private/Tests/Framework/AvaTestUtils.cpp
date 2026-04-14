@@ -113,6 +113,6 @@ void FAvaTestUtils::GenerateRectangleForDynamicMesh(
 
 void FAvaTestUtils::LogActorLocation(AActor* InActor)
 {
-	UE_LOG(LogAvaTest, Error, TEXT("CHILD %s LOCATION : %s"), *InActor->GetActorNameOrLabel(),
+	UE_LOGF(LogAvaTest, Error, "CHILD %ls LOCATION : %ls", *InActor->GetActorNameOrLabel(),
 	       *InActor->GetActorTransform().GetLocation().ToString());
 }

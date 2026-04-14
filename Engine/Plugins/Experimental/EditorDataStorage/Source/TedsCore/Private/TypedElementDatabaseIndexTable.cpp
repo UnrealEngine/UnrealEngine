@@ -144,8 +144,8 @@ namespace UE::Editor::DataStorage
 				DrainDeletionQueue(DomainRemainingTime);
 			}
 
-			UE_LOG(LogEditorDataStorage, Verbose,
-				TEXT("Mapping cleanup - %7.2fms - Domain %s has%sremaining rows, Batch size: %i, Job count: %i, Remaining jobs: %i, Max batches: %i"),
+			UE_LOGF(LogEditorDataStorage, Verbose,
+				"Mapping cleanup - %7.2fms - Domain %ls has%lsremaining rows, Batch size: %i, Job count: %i, Remaining jobs: %i, Max batches: %i",
 				FTimespan(FTimespan::FromSeconds(FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - DomainStartTime))).GetTotalMilliseconds(),
 				*DomainName.ToString(),
 				Info.DeletionQueue.IsEmpty() ? TEXT(" no ") : TEXT(" "),

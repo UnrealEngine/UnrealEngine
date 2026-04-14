@@ -94,7 +94,7 @@ void FAudioPropertiesSheetBuilderInstantiator::CreateBuilderWidget(TArrayView<TS
 {
 	for (TSoftObjectPtr<UObject> SourceObject : SourceObjects)
 	{
-		UE_LOG(LogAudioPropertiesEditor, Log, TEXT("Loading Object %s to open property sheet builder"), *SourceObject->GetPathName())
+		UE_LOGF(LogAudioPropertiesEditor, Log, "Loading Object %ls to open property sheet builder", *SourceObject->GetPathName())
 		FStreamableDelegate LibDelegate = FStreamableDelegate::CreateSP(this, &FAudioPropertiesSheetBuilderInstantiator::SourceObjectAsyncLoadComplete, SourceObject);
 		UAssetManager::GetStreamableManager().RequestAsyncLoad(SourceObject.ToSoftObjectPath(), MoveTemp(LibDelegate));
 	}
@@ -107,7 +107,7 @@ void FAudioPropertiesSheetBuilderInstantiator::SourceObjectAsyncLoadComplete(TSo
 		return;
 	}
 
-	UE_LOG(LogAudioPropertiesEditor, Log, TEXT("Opening property sheet builder with source %s"), *LoadedObject->GetPathName())
+	UE_LOGF(LogAudioPropertiesEditor, Log, "Opening property sheet builder with source %ls", *LoadedObject->GetPathName())
 	
 	TObjectPtr<UObject> LoadedSource = LoadedObject.Get();
 	const UClass* SourceClass = LoadedSource.GetClass();

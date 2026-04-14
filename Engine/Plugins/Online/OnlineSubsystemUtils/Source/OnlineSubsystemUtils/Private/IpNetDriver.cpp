@@ -270,7 +270,7 @@ private:
 
 		if (DeltaReceiveTime > GIpNetDriverLongFramePrintoutThresholdSecs)
 		{
-			UE_LOG(LogNet, Warning, TEXT("Took too long to receive packets. Time: %2.2f %s"), DeltaReceiveTime, *Driver->GetName());
+			UE_LOGF(LogNet, Warning, "Took too long to receive packets. Time: %2.2f %ls", DeltaReceiveTime, *Driver->GetName());
 		}
 	}
 
@@ -397,7 +397,7 @@ private:
 					// NOTE: For RecvMulti, this will mass-dump packets, leading to packetloss. Avoid using with RecvMulti.
 					bBreak = true;
 
-					UE_LOG(LogNet, Verbose, TEXT("Stopping packet reception after processing for more than %f seconds. %s"),
+					UE_LOGF(LogNet, Verbose, "Stopping packet reception after processing for more than %f seconds. %ls",
 							Driver->MaxSecondsInReceive, *Driver->GetName());
 				}
 			}
@@ -511,7 +511,7 @@ private:
 							}
 							else
 							{
-								UE_LOG(LogNet, Warning, TEXT("IpNetDriver receive thread received a packet of %d bytes, which is larger than the data buffer size of %d bytes."),
+								UE_LOGF(LogNet, Warning, "IpNetDriver receive thread received a packet of %d bytes, which is larger than the data buffer size of %d bytes.",
 										BytesRead, MAX_PACKET_SIZE);
 
 								continue;
@@ -770,7 +770,7 @@ FUniqueSocket UIpNetDriver::CreateSocketForProtocol(const FName& ProtocolType)
 
 	if (SocketSubsystem == NULL)
 	{
-		UE_LOG(LogNet, Warning, TEXT("UIpNetDriver::CreateSocket: Unable to find socket subsystem"));
+		UE_LOGF(LogNet, Warning, "UIpNetDriver::CreateSocket: Unable to find socket subsystem");
 		return NULL;
 	}
 
@@ -817,19 +817,19 @@ FUniqueSocket UIpNetDriver::CreateAndBindSocket(TSharedRef<FInternetAddr> BindAd
 
 	if (NewSocket->SetReuseAddr(bReuseAddressAndPort) == false)
 	{
-		UE_LOG(LogNet, Log, TEXT("setsockopt with SO_REUSEADDR failed"));
+		UE_LOGF(LogNet, Log, "setsockopt with SO_REUSEADDR failed");
 	}
 
 	if (NewSocket->SetRecvErr() == false)
 	{
-		UE_LOG(LogNet, Log, TEXT("setsockopt with IP_RECVERR failed"));
+		UE_LOGF(LogNet, Log, "setsockopt with IP_RECVERR failed");
 	}
 
 	int32 ActualRecvSize(0);
 	int32 ActualSendSize(0);
 	NewSocket->SetReceiveBufferSize(DesiredRecvSize, ActualRecvSize);
 	NewSocket->SetSendBufferSize(DesiredSendSize, ActualSendSize);
-	UE_LOG(LogInit, Log, TEXT("%s: Socket queue. Rx: %i (config %i) Tx: %i (config %i)"), SocketSubsystem->GetSocketAPIName(),
+	UE_LOGF(LogInit, Log, "%ls: Socket queue. Rx: %i (config %i) Tx: %i (config %i)", SocketSubsystem->GetSocketAPIName(),
 		ActualRecvSize, DesiredRecvSize, ActualSendSize, DesiredSendSize);
 
 	// Bind socket to our port.
@@ -844,7 +844,7 @@ FUniqueSocket UIpNetDriver::CreateAndBindSocket(TSharedRef<FInternetAddr> BindAd
 
 		if (bExitOnBindFailure)
 		{
-			UE_LOG(LogNet, Fatal, TEXT("Fatal error: %s"), *Error);
+			UE_LOGF(LogNet, Fatal, "Fatal error: %ls", *Error);
 		}
 
 		return nullptr;
@@ -895,7 +895,7 @@ bool UIpNetDriver::InitBase( bool bInitAsClient, FNetworkNotify* InNotify, const
 	ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
 	if (SocketSubsystem == nullptr)
 	{
-		UE_LOG(LogNet, Warning, TEXT("Unable to find socket subsystem"));
+		UE_LOGF(LogNet, Warning, "Unable to find socket subsystem");
 		return false;
 	}
 
@@ -915,7 +915,7 @@ bool UIpNetDriver::InitBase( bool bInitAsClient, FNetworkNotify* InNotify, const
 
 	if (!bInitBindSocketsSuccess)
 	{
-		UE_LOG(LogNet, Error, TEXT("InitBindSockets failed: %s"), ToCStr(Error));
+		UE_LOGF(LogNet, Error, "InitBindSockets failed: %ls", ToCStr(Error));
 
 		return false;
 	}
@@ -955,17 +955,17 @@ bool UIpNetDriver::InitBase( bool bInitAsClient, FNetworkNotify* InNotify, const
 
 			RecvMultiState->CountBytes(MemArc);
 
-			UE_LOG(LogNet, Log, TEXT("NetDriver RecvMulti state size: %i, Retrieve Timestamps: %i"), MemArc.GetMax(),
+			UE_LOGF(LogNet, Log, "NetDriver RecvMulti state size: %i, Retrieve Timestamps: %i", MemArc.GetMax(),
 					(uint32)bRetrieveTimestamps);
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("NetDriver could not enable RecvMulti, as current socket subsystem does not support it."));
+			UE_LOGF(LogNet, Warning, "NetDriver could not enable RecvMulti, as current socket subsystem does not support it.");
 		}
 	}
 	else if (bRecvMultiEnabled && bRecvThreadEnabled)
 	{
-		UE_LOG(LogNet, Warning, TEXT("NetDriver RecvMulti is not yet supported with the Receive Thread enabled."));
+		UE_LOGF(LogNet, Warning, "NetDriver RecvMulti is not yet supported with the Receive Thread enabled.");
 	}
 
 	// Success.
@@ -981,13 +981,13 @@ bool UIpNetDriver::InitConnect( FNetworkNotify* InNotify, const FURL& ConnectURL
 	ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
 	if (SocketSubsystem == nullptr)
 	{
-		UE_LOG(LogNet, Warning, TEXT("Unable to find socket subsystem"));
+		UE_LOGF(LogNet, Warning, "Unable to find socket subsystem");
 		return false;
 	}
 
 	if( !InitBase( true, InNotify, ConnectURL, false, Error ) )
 	{
-		UE_LOG(LogNet, Warning, TEXT("Failed to init net driver ConnectURL: %s: %s"), *ConnectURL.ToString(), *Error);
+		UE_LOGF(LogNet, Warning, "Failed to init net driver ConnectURL: %ls: %ls", *ConnectURL.ToString(), *Error);
 		return false;
 	}
 
@@ -1008,7 +1008,7 @@ bool UIpNetDriver::InitConnect( FNetworkNotify* InNotify, const FURL& ConnectURL
 		}
 	}
 	
-	UE_LOG(LogNet, Log, TEXT("Game client on port %i, rate %i"), ConnectURL.Port, ServerConnection->CurrentNetSpeed );
+	UE_LOGF(LogNet, Log, "Game client on port %i, rate %i", ConnectURL.Port, ServerConnection->CurrentNetSpeed );
 	CreateInitialClientChannels();
 
 	return true;
@@ -1018,7 +1018,7 @@ bool UIpNetDriver::InitListen( FNetworkNotify* InNotify, FURL& LocalURL, bool bR
 {
 	if( !InitBase( false, InNotify, LocalURL, bReuseAddressAndPort, Error ) )
 	{
-		UE_LOG(LogNet, Warning, TEXT("Failed to init net driver ListenURL: %s: %s"), *LocalURL.ToString(), *Error);
+		UE_LOGF(LogNet, Warning, "Failed to init net driver ListenURL: %ls: %ls", *LocalURL.ToString(), *Error);
 		return false;
 	}
 
@@ -1027,7 +1027,7 @@ bool UIpNetDriver::InitListen( FNetworkNotify* InNotify, FURL& LocalURL, bool bR
 	// Update result URL.
 	//LocalURL.Host = LocalAddr->ToString(false);
 	LocalURL.Port = LocalAddr->GetPort();
-	UE_LOG(LogNet, Log, TEXT("%s IpNetDriver listening on port %i"), *GetDescription(), LocalURL.Port );
+	UE_LOGF(LogNet, Log, "%ls IpNetDriver listening on port %i", *GetDescription(), LocalURL.Port );
 
 	return true;
 }
@@ -1111,7 +1111,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 						}
 						else
 						{
-							UE_LOG(LogNet, Log, TEXT("Received packet with bytes > max MTU from an incoming IP address that doesn't match expected server address: Actual: %s Expected: %s"),
+							UE_LOGF(LogNet, Log, "Received packet with bytes > max MTU from an incoming IP address that doesn't match expected server address: Actual: %ls Expected: %ls",
 								*FromAddr->ToString(true),
 								MyServerConnection->RemoteAddr.IsValid() ? *MyServerConnection->RemoteAddr->ToString(true) : TEXT("Invalid"));
 							continue;
@@ -1120,7 +1120,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 
 					if (Connection != nullptr)
 					{
-						UE_LOG(LogSecurity, Warning, TEXT("%s: Malformed_Packet: Received Packet with bytes > max MTU"), *Connection->RemoteAddressToString());
+						UE_LOGF(LogSecurity, Warning, "%ls: Malformed_Packet: Received Packet with bytes > max MTU", *Connection->RemoteAddressToString());
 					}
 				}
 				else
@@ -1150,7 +1150,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 					// boot the given connection.
 					// May be DDoS concerns with the cost of looking up the connections for malicious packets
 					// from sources that won't have connections.
-					UE_CLOG(!DDoS.CheckLogRestrictions(), LogNet, Warning, TEXT("%s"), *ErrorString);
+					UE_CLOGF(!DDoS.CheckLogRestrictions(), LogNet, Warning, "%ls", *ErrorString);
 				}
 
 				// Unexpected packet errors should continue to the next iteration, rather than block all further receives this tick
@@ -1168,7 +1168,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("Incoming ip address doesn't match expected server address: Actual: %s Expected: %s"),
+				UE_LOGF(LogNet, Warning, "Incoming ip address doesn't match expected server address: Actual: %ls Expected: %ls",
 					*FromAddr->ToString(true),
 					MyServerConnection->RemoteAddr.IsValid() ? *MyServerConnection->RemoteAddr->ToString(true) : TEXT("Invalid"));
 			}
@@ -1215,7 +1215,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 					{
 						if (LogPortUnreach)
 						{
-							UE_LOG(LogNet, Log, TEXT("Received ICMP port unreachable from client %s.  Disconnecting."),
+							UE_LOGF(LogNet, Log, "Received ICMP port unreachable from client %ls.  Disconnecting.",
 								*FromAddr->ToString(true));
 						}
 						Connection->CleanUp();
@@ -1228,7 +1228,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 
 				if (LogPortUnreach && !DDoS.CheckLogRestrictions())
 				{
-					UE_LOG(LogNet, Log, TEXT("Received ICMP port unreachable from %s.  No matching connection found."),
+					UE_LOGF(LogNet, Log, "Received ICMP port unreachable from %ls.  No matching connection found.",
 						*FromAddr->ToString(true));
 				}
 			}
@@ -1272,7 +1272,7 @@ void UIpNetDriver::TickDispatch(float DeltaTime)
 				}
 				else
 				{
-					UE_LOG(LogNet, VeryVerbose, TEXT("NotifyAcceptingConnection denied from: %s"), *FromAddr->ToString(true));
+					UE_LOGF(LogNet, VeryVerbose, "NotifyAcceptingConnection denied from: %ls", *FromAddr->ToString(true));
 				}
 			}
 
@@ -1341,7 +1341,7 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 			{
 				if (bRestartedHandshake)
 				{
-					UE_LOG(LogNet, Log, TEXT("Finding connection to update to new address: %s"), *IncomingAddress);
+					UE_LOGF(LogNet, Log, "Finding connection to update to new address: %ls", *IncomingAddress);
 
 					TSharedPtr<StatelessConnectHandlerComponent> CurComp;
 					UIpConnection* FoundConn = nullptr;
@@ -1397,11 +1397,11 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 						ReturnVal = FoundConn;
 
 						// We shouldn't need to log IncomingAddress, as the UNetConnection should dump it with it's description.
-						UE_LOG(LogNet, Log, TEXT("Updated IP address for connection. Connection = %s, Old Address = %s"), *FoundConn->Describe(), *OldAddress);
+						UE_LOGF(LogNet, Log, "Updated IP address for connection. Connection = %ls, Old Address = %ls", *FoundConn->Describe(), *OldAddress);
 					}
 					else
 					{
-						UE_LOG(LogNet, Log, TEXT("Failed to find an existing connection with a matching cookie. Restarted Handshake failed."));
+						UE_LOGF(LogNet, Log, "Failed to find an existing connection with a matching cookie. Restarted Handshake failed.");
 					}
 				}
 
@@ -1428,7 +1428,7 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 #if !UE_BUILD_SHIPPING
 	else if (FParse::Param(FCommandLine::Get(), TEXT("NoPacketHandler")))
 	{
-		UE_CLOG(!DDoS.CheckLogRestrictions(), LogNet, Log, TEXT("Accepting connection without handshake, due to '-NoPacketHandler'."))
+		UE_CLOGF(!DDoS.CheckLogRestrictions(), LogNet, Log, "Accepting connection without handshake, due to '-NoPacketHandler'.")
 
 		bIgnorePacket = false;
 		bPassedChallenge = true;
@@ -1436,7 +1436,7 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 #endif
 	else
 	{
-		UE_LOG(LogNet, Log, TEXT("Invalid Notify (%i) or ConnectionlessHandler (%i) or StatelessConnectComponent (%i); can't accept connections."),
+		UE_LOGF(LogNet, Log, "Invalid Notify (%i) or ConnectionlessHandler (%i) or StatelessConnectComponent (%i); can't accept connections.",
 			(int32)(Notify != nullptr), (int32)(ConnectionlessHandler.IsValid()), (int32)(StatelessConnectComponent.IsValid()));
 	}
 
@@ -1446,7 +1446,7 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 		{
 			SCOPE_CYCLE_COUNTER(Stat_IpNetDriverAddNewConnection);
 
-			UE_LOG(LogNet, Log, TEXT("Server accepting post-challenge connection from: %s"), *IncomingAddress);
+			UE_LOGF(LogNet, Log, "Server accepting post-challenge connection from: %ls", *IncomingAddress);
 
 			ReturnVal = NewObject<UIpConnection>(GetTransientPackage(), NetConnectionClass);
 			check(ReturnVal != nullptr);
@@ -1482,7 +1482,7 @@ UNetConnection* UIpNetDriver::ProcessConnectionlessPacket(FReceivedPacketView& P
 	}
 	else
 	{
-		UE_LOG(LogNet, VeryVerbose, TEXT("Server failed post-challenge connection from: %s"), *IncomingAddress);
+		UE_LOGF(LogNet, VeryVerbose, "Server failed post-challenge connection from: %ls", *IncomingAddress);
 	}
 
 	if (bIgnorePacket)
@@ -1545,7 +1545,7 @@ void UIpNetDriver::LowLevelSend(TSharedPtr<const FInternetAddr> Address, void* D
 	}
 	else
 	{
-		UE_LOG(LogNet, Warning, TEXT("UIpNetDriver::LowLevelSend: Invalid send address '%s'"), *Address->ToString(true));
+		UE_LOGF(LogNet, Warning, "UIpNetDriver::LowLevelSend: Invalid send address '%ls'", *Address->ToString(true));
 	}
 }
 
@@ -1579,14 +1579,14 @@ void UIpNetDriver::LowLevelDestroy()
 		// If using a recieve thread, shut down the socket, which will signal the thread to exit gracefully, then wait on the thread.
 		if (SocketReceiveThread.IsValid() && SocketReceiveThreadRunnable.IsValid())
 		{
-			UE_LOG(LogNet, Log, TEXT("Shutting down and waiting for socket receive thread for %s"), *GetDescription());
+			UE_LOGF(LogNet, Log, "Shutting down and waiting for socket receive thread for %ls", *GetDescription());
 
 			SocketReceiveThreadRunnable->bIsRunning = false;
 			
 			if (!CurrentSocket->Shutdown(ESocketShutdownMode::Read))
 			{
 				const ESocketErrors ShutdownError = SocketSubsystem->GetLastErrorCode();
-				UE_LOG(LogNet, Log, TEXT("UIpNetDriver::LowLevelDestroy Socket->Shutdown returned error %s (%d) for %s"), SocketSubsystem->GetSocketError(ShutdownError), static_cast<int>(ShutdownError), *GetDescription());
+				UE_LOGF(LogNet, Log, "UIpNetDriver::LowLevelDestroy Socket->Shutdown returned error %ls (%d) for %ls", SocketSubsystem->GetSocketError(ShutdownError), static_cast<int>(ShutdownError), *GetDescription());
 			}
 
 			SCOPE_CYCLE_COUNTER(STAT_IpNetDriver_Destroy_WaitForReceiveThread);
@@ -1595,7 +1595,7 @@ void UIpNetDriver::LowLevelDestroy()
 
 		if(!CurrentSocket->Close())
 		{
-			UE_LOG(LogExit, Log, TEXT("closesocket error (%i)"), (int32)SocketSubsystem->GetLastErrorCode() );
+			UE_LOGF(LogExit, Log, "closesocket error (%i)", (int32)SocketSubsystem->GetLastErrorCode() );
 		}
 
 		FNetConnectionAddressResolution* ConnResolver = FNetDriverAddressResolution::GetConnectionResolver(IpServerConnection);
@@ -1607,7 +1607,7 @@ void UIpNetDriver::LowLevelDestroy()
 
 		ClearSockets();
 
-		UE_LOG(LogExit, Log, TEXT("%s shut down"),*GetDescription() );
+		UE_LOGF(LogExit, Log, "%ls shut down",*GetDescription() );
 	}
 
 }
@@ -1702,7 +1702,7 @@ void UIpNetDriver::TestSuddenPortChange(uint32 NumConnections)
 				// to the IP/Port we just set which is invalid. On Windows, this causes an error to be returned in
 				// RecvFrom (WSAECONNRESET). When AllowPlayerPortUnreach is true, these errors are ignored.
 				AllowPlayerPortUnreach = true;
-				UE_LOG(LogNet, Log, TEXT("TestSuddenPortChange - Changed this connection: %s."), *TestConnection->Describe());
+				UE_LOGF(LogNet, Log, "TestSuddenPortChange - Changed this connection: %ls.", *TestConnection->Describe());
 			}
 		}
 	}
@@ -1761,7 +1761,7 @@ void UIpNetDriver::TrackAndLogNewIP(const FInternetAddr& InAddr)
 
 		if (bLogIPHit)
 		{
-			UE_LOG(LogNet, Log, TEXT("NotifyAcceptingConnection accepted from: %s"), ToCStr(InAddr.ToString(true)));
+			UE_LOGF(LogNet, Log, "NotifyAcceptingConnection accepted from: %ls", ToCStr(InAddr.ToString(true)));
 		}
 		else if (IPHitCount == static_cast<uint32>(MaxIPHitLogs) + 1)
 		{
@@ -1849,7 +1849,7 @@ void UIpNetDriver::TickNewIPTracking(float DeltaTime)
 	{
 		if (bExceededIPAggregationLimit)
 		{
-			UE_LOG(LogNet, Log, TEXT("NotifyAcceptingConnection accepted aggregation: Last tracking period exceeded limit."));
+			UE_LOGF(LogNet, Log, "NotifyAcceptingConnection accepted aggregation: Last tracking period exceeded limit.");
 		}
 		else if (AggregatedIPsToLog.Num() > 0)
 		{
@@ -1870,7 +1870,7 @@ void UIpNetDriver::TickNewIPTracking(float DeltaTime)
 				AggregateIPLogStr.Appendf(TEXT(" (%i)"), NewIPHitCount[HashIdx]);
 			}
 
-			UE_LOG(LogNet, Log, TEXT("%s"), ToCStr(AggregateIPLogStr.ToString()));
+			UE_LOGF(LogNet, Log, "%ls", ToCStr(AggregateIPLogStr.ToString()));
 		}
 
 		ResetNewIPTracking();
@@ -1901,7 +1901,7 @@ UE::Net::ERecreateSocketResult UIpNetDriver::RecreateSocket(int32 OverridePort)
 
 			if (NewSocket.IsValid())
 			{
-				UE_LOG(LogNet, Log, TEXT("Recreated socket for bind address: %s"), ToCStr(LocalAddr->ToString(true)));
+				UE_LOGF(LogNet, Log, "Recreated socket for bind address: %ls", ToCStr(LocalAddr->ToString(true)));
 
 				FSetSocketComplete SetCallback =
 					[ThisPtr = TWeakObjectPtr<UIpNetDriver>(this)]()
@@ -1919,7 +1919,7 @@ UE::Net::ERecreateSocketResult UIpNetDriver::RecreateSocket(int32 OverridePort)
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("Could not recreate socket for bind address %s, got error %s"), ToCStr(LocalAddr->ToString(false)),
+				UE_LOGF(LogNet, Warning, "Could not recreate socket for bind address %ls, got error %ls", ToCStr(LocalAddr->ToString(false)),
 						ToCStr(Error));
 
 				Result = ERecreateSocketResult::Error;
@@ -2022,7 +2022,7 @@ uint32 UIpNetDriver::FReceiveThreadRunnable::Run()
 	const float SleepTimeForWaitableErrorsInSec = CVarRcvThreadSleepTimeForWaitableErrorsInSeconds.GetValueOnAnyThread();
 	const int32 ActionForLongRecvErrors = CVarRcvThreadShouldSleepForLongRecvErrors.GetValueOnAnyThread();
 
-	UE_LOG(LogNet, Log, TEXT("UIpNetDriver::FReceiveThreadRunnable::Run starting up."));
+	UE_LOGF(LogNet, Log, "UIpNetDriver::FReceiveThreadRunnable::Run starting up.");
 
 	// Wait for the Socket to be set
 	while (bIsRunning && !Socket.IsValid())
@@ -2143,7 +2143,7 @@ uint32 UIpNetDriver::FReceiveThreadRunnable::Run()
 		FPlatformProcess::SleepNoStats(PollTimeMS / 1000.f);
 	}
 
-	UE_LOG(LogNet, Log, TEXT("UIpNetDriver::FReceiveThreadRunnable::Run returning."));
+	UE_LOGF(LogNet, Log, "UIpNetDriver::FReceiveThreadRunnable::Run returning.");
 
 	return 0;
 }

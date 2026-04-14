@@ -40,7 +40,7 @@ void FDisplayClusterViewport::UpdateConfiguration_ProjectionPolicy(const FDispla
 
 	if (bNeedUpdateProjectionPolicy)
 	{
-		UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Update projection policy for viewport '%s'."), *GetId());
+		UE_LOGF(LogDisplayClusterViewport, Verbose, "Update projection policy for viewport '%ls'.", *GetId());
 
 		// Release current projection
 		OnHandleEndScene();

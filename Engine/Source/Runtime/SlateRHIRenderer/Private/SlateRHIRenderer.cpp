@@ -287,13 +287,13 @@ private:
 
 		if (Extent.X > MAX_VIEWPORT_SIZE)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Tried to set viewport width size to %d.  Clamping size to max allowed size of %d instead."), Extent.X, MAX_VIEWPORT_SIZE);
+			UE_LOGF(LogSlate, Warning, "Tried to set viewport width size to %d.  Clamping size to max allowed size of %d instead.", Extent.X, MAX_VIEWPORT_SIZE);
 			Extent.X = MAX_VIEWPORT_SIZE;
 		}
 
 		if (Extent.Y > MAX_VIEWPORT_SIZE)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Tried to set viewport height size to %d.  Clamping size to max allowed size of %d instead."), Extent.Y, MAX_VIEWPORT_SIZE);
+			UE_LOGF(LogSlate, Warning, "Tried to set viewport height size to %d.  Clamping size to max allowed size of %d instead.", Extent.Y, MAX_VIEWPORT_SIZE);
 			Extent.Y = MAX_VIEWPORT_SIZE;
 		}
 
@@ -1153,7 +1153,7 @@ void FSlateRHIRenderer::DrawWindowViewport_RenderThread(
 
 		if (ViewRectClamped != ScreenshotState.ViewRect)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Slate: Screenshot rect max coordinate had to be clamped from [%d, %d] to [%d, %d]"), ScreenshotState.ViewRect.Max.X, ScreenshotState.ViewRect.Max.Y, ViewRectClamped.Max.X, ViewRectClamped.Max.Y);
+			UE_LOGF(LogSlate, Warning, "Slate: Screenshot rect max coordinate had to be clamped from [%d, %d] to [%d, %d]", ScreenshotState.ViewRect.Max.X, ScreenshotState.ViewRect.Max.Y, ViewRectClamped.Max.X, ViewRectClamped.Max.Y);
 		}
 
 		if (!ViewRectClamped.IsEmpty())

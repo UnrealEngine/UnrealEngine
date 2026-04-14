@@ -59,7 +59,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bAutoRegisterWithObserverRegistry)
 		{
-			UE_LOG(LogMass, Error, TEXT("%hs attempting to register %s while it\'s misconfigured, OperationFlags: %#x")
+			UE_LOGF(LogMass, Error, "%s attempting to register %ls while it\'s misconfigured, OperationFlags: %#x"
 				, __FUNCTION__, *MyClass->GetName(), ObservedOperations);
 		}
 	}

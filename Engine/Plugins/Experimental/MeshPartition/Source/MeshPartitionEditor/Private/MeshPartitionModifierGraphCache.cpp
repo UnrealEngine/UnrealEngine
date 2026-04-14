@@ -78,18 +78,15 @@ void FModifierGraphCache::CacheMergedBaseMesh(const FGuid& InCacheKey, const FMe
 	// New cache entry exceeds the entire cache budget
 	if (NewEntryMemorySizeMB >= CacheMemoryBudgetMB)
 	{
-		UE_LOG(LogMegaMeshEditor, Log,
-			   TEXT("Attempted to store a mesh in the MegaMesh cache which completely exceeds the maximum cache size.\n")
-			   TEXT("Consider increasing the cache memory budget (MegaMesh.Cache.MemoryBudgetMB [new_size])\n")
-			   TEXT("Otherwise, disabling the cache altogether is possible to reduce memory consumption ")
-			   TEXT("at the cost of editor iteration performance. (MegaMesh.Cache.Enabled 0)"));
+		UE_LOGF(LogMegaMeshEditor, Log,
+			   "Attempted to store a mesh in the MegaMesh cache which completely exceeds the maximum cache size.\n" "Consider increasing the cache memory budget (MegaMesh.Cache.MemoryBudgetMB [new_size])\n" "Otherwise, disabling the cache altogether is possible to reduce memory consumption " "at the cost of editor iteration performance. (MegaMesh.Cache.Enabled 0)");
 		return;
 	}
 
 	while (BaseMeshMemoryUsedMB + NewEntryMemorySizeMB > CacheMemoryBudgetMB && MergedBaseCache.Num() > 0)
 	{
 		double EvictedSize = RemoveLeastRecentlyUsedMergedBase_Unsafe();
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Cache memory limit exceeded. Evicted entry with %.3f MB to create space for new entry"), EvictedSize);
+		UE_LOGF(LogMegaMeshEditor, Verbose, "Cache memory limit exceeded. Evicted entry with %.3f MB to create space for new entry", EvictedSize);
 	}
 
 	AddMergedBaseToCache_Unsafe(InCacheKey, InMesh);

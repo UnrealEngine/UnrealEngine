@@ -35,10 +35,10 @@ void UMovieGraphVideoOutputNode::OnAllShotFramesSubmittedImpl(UMovieGraphPipelin
 		const FString FullPath = OutputSettingsNode->OutputDirectory.Path / FileNameFormat;
 		if (!(FullPath.Contains(TEXT("{shot_name}")) || FullPath.Contains(TEXT("{camera_name}"))))
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Warning, TEXT("Asked Movie Render Graph to flush file writes to disk after each shot (via Global Output Settings), but filename format doesn't seem to separate video files per shot. This will cause the file to overwrite itself, is this intended?"));
+			UE_LOGF(LogMovieRenderPipelineIO, Warning, "Asked Movie Render Graph to flush file writes to disk after each shot (via Global Output Settings), but filename format doesn't seem to separate video files per shot. This will cause the file to overwrite itself, is this intended?");
 		}
 
-		UE_LOG(LogMovieRenderPipelineIO, Log, TEXT("MoviePipelineVideoOutputBase flushing %d tasks to disk..."), AllWriters.Num());
+		UE_LOGF(LogMovieRenderPipelineIO, Log, "MoviePipelineVideoOutputBase flushing %d tasks to disk...", AllWriters.Num());
 		const double FlushBeginTime = FPlatformTime::Seconds();
 		
 		// Finalize will clear the AllWriters array, so any subsequent requests to write to that shot will try to generate a new file.
@@ -48,7 +48,7 @@ void UMovieGraphVideoOutputNode::OnAllShotFramesSubmittedImpl(UMovieGraphPipelin
 		OnAllFramesFinalized(InPipeline, InShotEvaluatedGraph);
 
 		const float ElapsedS = static_cast<float>(FPlatformTime::Seconds() - FlushBeginTime);
-		UE_LOG(LogMovieRenderPipelineIO, Log, TEXT("Finished flushing tasks to disk after %2.2fs!"), ElapsedS);
+		UE_LOGF(LogMovieRenderPipelineIO, Log, "Finished flushing tasks to disk after %2.2fs!", ElapsedS);
 	}
 }
 
@@ -449,14 +449,14 @@ UMovieGraphVideoOutputNode::FMovieGraphCodecWriterWithPromise* UMovieGraphVideoO
 			if (bHasError)
 			{
 				OutputWriter->Promise.SetValue(false);
-				UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to initialize encoder for FileName: %s"), *FinalFilePath);
+				UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to initialize encoder for FileName: %ls", *FinalFilePath);
 			}
 		}
 	}
 
 	if (!OutputWriter)
 	{
-		UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to generate writer for FileName: %s"), *FinalFilePath);
+		UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to generate writer for FileName: %ls", *FinalFilePath);
 	}
 
 	return OutputWriter;

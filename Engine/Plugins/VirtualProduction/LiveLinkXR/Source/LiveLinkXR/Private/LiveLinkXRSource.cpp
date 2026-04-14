@@ -30,7 +30,7 @@ FLiveLinkXRSource::FLiveLinkXRSource(const FLiveLinkXRConnectionSettings& InConn
 
 	if (!GEngine->XRSystem.IsValid())
 	{
-		UE_LOG(LogLiveLinkXR, Error, TEXT("LiveLinkXRSource: Couldn't find a valid XR System"));
+		UE_LOGF(LogLiveLinkXR, Error, "LiveLinkXRSource: Couldn't find a valid XR System");
 		return;
 	}
 
@@ -42,14 +42,14 @@ FLiveLinkXRSource::FLiveLinkXRSource(const FLiveLinkXRConnectionSettings& InConn
 
 	if (!FLiveLinkXROpenXRExtModule::IsAvailable())
 	{
-		UE_LOG(LogLiveLinkXR, Error, TEXT("LiveLinkXRSource: FLiveLinkXROpenXRExtModule not available"));
+		UE_LOGF(LogLiveLinkXR, Error, "LiveLinkXRSource: FLiveLinkXROpenXRExtModule not available");
 		return;
 	}
 
 	TSharedPtr<FLiveLinkXROpenXRExtension> XrExt = FLiveLinkXROpenXRExtModule::Get().GetExtension();
 	if (!ensure(XrExt) || !XrExt->IsSupported())
 	{
-		UE_LOG(LogLiveLinkXR, Error, TEXT("LiveLinkXRSource: Extension plugin failed to initialize"));
+		UE_LOGF(LogLiveLinkXR, Error, "LiveLinkXRSource: Extension plugin failed to initialize");
 		return;
 	}
 
@@ -172,7 +172,7 @@ uint32 FLiveLinkXRSource::Run()
 			}
 			else
 			{
-				UE_LOG(LogLiveLinkXR, Error, TEXT("Source thread couldn't pin FLiveLinkXROpenXRExtension; stopping"));
+				UE_LOGF(LogLiveLinkXR, Error, "Source thread couldn't pin FLiveLinkXROpenXRExtension; stopping");
 				bStopping = true;
 				return 1;
 			}

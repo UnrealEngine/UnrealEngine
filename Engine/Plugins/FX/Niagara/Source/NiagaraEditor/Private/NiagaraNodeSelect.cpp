@@ -33,7 +33,7 @@ void UNiagaraNodeSelect::ChangeValuePinType(int32 Index, FNiagaraTypeDefinition 
 {
 	if(Index < 0 || Index >= OutputVars.Num())
 	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("Tried assigning type %s to index %i. Out of bounds."), *Type.GetName(), Index);
+		UE_LOGF(LogNiagaraEditor, Error, "Tried assigning type %ls to index %i. Out of bounds.", *Type.GetName(), Index);
 		return;
 	}
 
@@ -109,7 +109,7 @@ TArray<UEdGraphPin*> UNiagaraNodeSelect::GetOptionPins(int32 Index) const
 
 	if (Index < 0 || Index >= OutputVars.Num())
 	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("Tried retrieving option pins for index index %i. Out of bounds."), Index);
+		UE_LOGF(LogNiagaraEditor, Error, "Tried retrieving option pins for index index %i. Out of bounds.", Index);
 		return OptionPins;
 	}
 	
@@ -125,7 +125,7 @@ TArray<UEdGraphPin*> UNiagaraNodeSelect::GetOptionPins(int32 Index) const
 
 	if (NumOptionsPerVariable != OptionPins.Num())
 	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("Could not retrieve %i option pins for output pin %i. Retrieved %i pins instead."), NumOptionsPerVariable, Index, OptionPins.Num());
+		UE_LOGF(LogNiagaraEditor, Error, "Could not retrieve %i option pins for output pin %i. Retrieved %i pins instead.", NumOptionsPerVariable, Index, OptionPins.Num());
 		return {};
 	}
 

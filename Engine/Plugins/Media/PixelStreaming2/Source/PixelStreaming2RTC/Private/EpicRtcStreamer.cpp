@@ -1018,7 +1018,7 @@ namespace UE::PixelStreaming2
 			TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&Body);
 			if (!ensure(FJsonSerializer::Serialize(ProtocolJson.ToSharedRef(), JsonWriter)))
 			{
-				UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("Cannot serialize protocol json object"));
+				UE_LOGF(LogPixelStreaming2RTC, Warning, "Cannot serialize protocol json object");
 				return;
 			}
 
@@ -1128,7 +1128,7 @@ namespace UE::PixelStreaming2
 		FString DataTrackId = ToString(DataTrack->GetId());
 		if (bIsOn)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::HandleRelayStatusMessage() Adding new PlayerId [%s] with DataTrackId [%s]"), *PlayerId, *DataTrackId);
+			UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::HandleRelayStatusMessage() Adding new PlayerId [%ls] with DataTrackId [%ls]", *PlayerId, *DataTrackId);
 
 			FString SFUId;
 			if (FindPlayerFromTrack(DataTrack, SFUId))
@@ -1154,12 +1154,12 @@ namespace UE::PixelStreaming2
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::HandleRelayStatusMessage() Failed to find SFU PlayerContext"));
+				UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::HandleRelayStatusMessage() Failed to find SFU PlayerContext");
 			}
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::HandleRelayStatusMessage() Removing PlayerId [%s] with DataTrackId [%s]"), *PlayerId, *DataTrackId);
+			UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::HandleRelayStatusMessage() Removing PlayerId [%ls] with DataTrackId [%ls]", *PlayerId, *DataTrackId);
 
 			OnDataTrackClosed(PlayerId);
 			Participants->Remove(PlayerId);
@@ -1594,7 +1594,7 @@ namespace UE::PixelStreaming2
 	void FEpicRtcStreamer::OnRoomJoinedUpdate(EpicRtcParticipantInterface* ParticipantInterface)
 	{
 		const FString ParticipantId = ToString(ParticipantInterface->GetId());
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Player (%s) joined"), *ParticipantId);
+		UE_LOGF(LogPixelStreaming2RTC, Log, "Player (%ls) joined", *ParticipantId);
 
 		if (ParticipantId == StreamerId)
 		{
@@ -1719,7 +1719,7 @@ namespace UE::PixelStreaming2
 	void FEpicRtcStreamer::OnRoomLeftUpdate(const EpicRtcStringView Participant)
 	{
 		FString ParticipantId = ToString(Participant);
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnRoomLeftUpdate(Participant [%s] left the room.)"), *ParticipantId);
+		UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnRoomLeftUpdate(Participant [%ls] left the room.)", *ParticipantId);
 
 		if (ParticipantId == StreamerId)
 		{
@@ -1840,7 +1840,7 @@ namespace UE::PixelStreaming2
 				break;
 		}
 
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnLocalSdpUpdate(Participant [%s], Type [%s])"), *ParticipantId, *SdpType);
+		UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnLocalSdpUpdate(Participant [%ls], Type [%ls])", *ParticipantId, *SdpType);
 
 		return nullptr;
 	}
@@ -1859,7 +1859,7 @@ namespace UE::PixelStreaming2
 				break;
 		}
 
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnRemoteSdpUpdate(Participant [%s], Type [%s])"), *ParticipantId, *SdpType);
+		UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnRemoteSdpUpdate(Participant [%ls], Type [%ls])", *ParticipantId, *SdpType);
 
 		return nullptr;
 	}
@@ -1874,11 +1874,11 @@ namespace UE::PixelStreaming2
 		FString PlayerId;
 		bool	bFoundPlayer = FindPlayerFromTrack(AudioTrack, PlayerId);
 		FString AudioTrackId = ToString(AudioTrack->GetId());
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnAudioTrackMuted(AudioTrack [%s], bIsMuted[%s], PlayerId[%s])"), *AudioTrackId, bIsMuted ? TEXT("True") : TEXT("False"), *PlayerId);
+		UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnAudioTrackMuted(AudioTrack [%ls], bIsMuted[%ls], PlayerId[%ls])", *AudioTrackId, bIsMuted ? TEXT("True") : TEXT("False"), *PlayerId);
 
 		if (!bFoundPlayer)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("FEpicRtcStreamer::OnAudioTrackMuted(Failed to find a player for audio track [%s])"), *AudioTrackId);
+			UE_LOGF(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnAudioTrackMuted(Failed to find a player for audio track [%ls])", *AudioTrackId);
 			return;
 		}
 
@@ -1919,7 +1919,7 @@ namespace UE::PixelStreaming2
 
 		if (!bFoundPlayer)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnAudioTrackFrame(Failed to find a player for audio track [%s])"), *AudioTrackId);
+			UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnAudioTrackFrame(Failed to find a player for audio track [%ls])", *AudioTrackId);
 			return;
 		}
 
@@ -1962,11 +1962,11 @@ namespace UE::PixelStreaming2
 		FString PlayerId;
 		bool	bFoundPlayer = FindPlayerFromTrack(VideoTrack, PlayerId);
 		FString VideoTrackId = ToString(VideoTrack->GetId());
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnVideoTrackMuted(VideoTrack [%s], bIsMuted[%s], PlayerId[%s])"), *VideoTrackId, bIsMuted ? TEXT("True") : TEXT("False"), *PlayerId);
+		UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnVideoTrackMuted(VideoTrack [%ls], bIsMuted[%ls], PlayerId[%ls])", *VideoTrackId, bIsMuted ? TEXT("True") : TEXT("False"), *PlayerId);
 
 		if (!bFoundPlayer)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("FEpicRtcStreamer::OnVideoTrackMuted(Failed to find a player for video track [%s])"), *VideoTrackId);
+			UE_LOGF(LogPixelStreaming2RTC, Warning, "FEpicRtcStreamer::OnVideoTrackMuted(Failed to find a player for video track [%ls])", *VideoTrackId);
 			return;
 		}
 
@@ -2007,7 +2007,7 @@ namespace UE::PixelStreaming2
 
 		if (!bFoundPlayer)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnVideoTrackFrame(Failed to find a player for video track [%s])"), *VideoTrackId);
+			UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnVideoTrackFrame(Failed to find a player for video track [%ls])", *VideoTrackId);
 			return;
 		}
 
@@ -2109,7 +2109,7 @@ namespace UE::PixelStreaming2
 				return;
 			}
 			Type = Data[0];
-			UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FEpicRtcStreamer::OnDataTrackMessage(Received multiplexed message of type [%d] with PlayerId [%s])"), Type, *PlayerId);
+			UE_LOGF(LogPixelStreaming2RTC, VeryVerbose, "FEpicRtcStreamer::OnDataTrackMessage(Received multiplexed message of type [%d] with PlayerId [%ls])", Type, *PlayerId);
 		}
 		else if (Type == ToStreamerProtocol->Find(EPixelStreaming2ToStreamerMessage::ChannelRelayStatus)->GetID())
 		{
@@ -2118,7 +2118,7 @@ namespace UE::PixelStreaming2
 		}
 		else if (!FindPlayerFromTrack(DataTrack, PlayerId))
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FEpicRtcStreamer::OnDataTrackMessage(Failed to find a player for data track [%s])"), *DataTrackId);
+			UE_LOGF(LogPixelStreaming2RTC, Log, "FEpicRtcStreamer::OnDataTrackMessage(Failed to find a player for data track [%ls])", *DataTrackId);
 			return;
 		}
 
@@ -2196,7 +2196,7 @@ namespace UE::PixelStreaming2
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Cannot set target window - target window is not valid."));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Cannot set target window - target window is not valid.");
 			}
 		}
 

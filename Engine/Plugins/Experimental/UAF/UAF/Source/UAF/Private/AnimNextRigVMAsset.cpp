@@ -148,7 +148,7 @@ TArray<FRigVMExternalVariable> UUAFRigVMAsset::GetExternalVariablesImpl(bool bFa
 				FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Desc.ID, Property, Container);
 				if(!ExternalVariable.IsValid())
 				{
-					UE_LOG(LogRigVM, Error, TEXT("%s: Property '%s' of type '%s' is not supported."), *GetName(), *Property->GetName(), *Property->GetCPPType());
+					UE_LOGF(LogRigVM, Error, "%ls: Property '%ls' of type '%ls' is not supported.", *GetName(), *Property->GetName(), *Property->GetCPPType());
 					continue;
 				}
 
@@ -217,8 +217,8 @@ bool UUAFRigVMAsset::ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHan
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Error,
-					TEXT("ExecuteParameterlessFunction: Unsupported floating point value size %zu calling function %s"),
+				UE_LOGF(LogAnimation, Error,
+					"ExecuteParameterlessFunction: Unsupported floating point value size %zu calling function %ls",
 					ReturnValueSize, *Function.Name.ToString());
 				return false;
 			}
@@ -232,8 +232,8 @@ bool UUAFRigVMAsset::ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHan
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Error,
-				TEXT("ExecuteParameterlessFunction: Unsupported numerical property type %s calling function %s"),
+			UE_LOGF(LogAnimation, Error,
+				"ExecuteParameterlessFunction: Unsupported numerical property type %ls calling function %ls",
 				*NumProp->GetCPPType(), *Function.Name.ToString());
 			return false;
 		}
@@ -248,8 +248,8 @@ bool UUAFRigVMAsset::ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHan
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Error,
-			TEXT("ExecuteParameterlessFunction: return type size mismatch for '%s' -- expected %d bytes, got %d. Binding may be stale."),
+		UE_LOGF(LogAnimation, Error,
+			"ExecuteParameterlessFunction: return type size mismatch for '%ls' -- expected %d bytes, got %d. Binding may be stale.",
 			*Function.Name.ToString(), ReturnValueSize, ReturnPropSize);
 		return false;
 	}

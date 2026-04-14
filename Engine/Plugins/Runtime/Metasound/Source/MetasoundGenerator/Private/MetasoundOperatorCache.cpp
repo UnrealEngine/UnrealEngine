@@ -311,7 +311,7 @@ namespace Metasound
 			TRACE_COUNTER_SET(MetaSound_OperatorPool_HitRatio, OperatorPoolPrivate::GetHitRatio());
 			CacheStatTracker->RecordCacheEvent(InOperatorID, bCacheHit, InContext);
 #endif
-			UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Attempt to claim operator with ID %s from operator pool resulted in %s"), *InOperatorID.ToString(), *::LexToString(bCacheHit));
+			UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Attempt to claim operator with ID %ls from operator pool resulted in %ls", *InOperatorID.ToString(), *::LexToString(bCacheHit));
 		}
 
 		return OpAndInputs;
@@ -382,7 +382,7 @@ namespace Metasound
 			CacheStatTracker->OnOperatorAdded(InOperatorID);
 #endif // #if METASOUND_OPERATORCACHEPROFILER_ENABLED
 
-			UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Adding operator with ID %s to operator pool"), *InOperatorID.ToString());
+			UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Adding operator with ID %ls to operator pool", *InOperatorID.ToString());
 
 			if (TArray<FOperatorAndInputs>* OperatorArray = Operators.Find(InOperatorID))
 			{
@@ -429,7 +429,7 @@ namespace Metasound
 
 		if (!TasksToCancel.IsEmpty())
 		{
-			UE_LOG(LogMetasoundGenerator, Display, TEXT("Cancelling active MetaSound Cache Pool Operator build requests..."));
+			UE_LOGF(LogMetasoundGenerator, Display, "Cancelling active MetaSound Cache Pool Operator build requests...");
 
 			for (TPair<FTaskId, FTask>& Pair : TasksToCancel)
 			{
@@ -461,7 +461,7 @@ namespace Metasound
 			Graph = FMetasoundFrontendRegistryContainer::Get()->GetGraph(InBuildData->RegistryKey);
 			if (!Graph.IsValid())
 			{
-				UE_LOG(LogMetasoundGenerator, Error, TEXT("Failed to retrieve graph '%s' synchronously when attempting to BuildAndAddOperator to pool"), *InBuildData->RegistryKey.ToString());
+				UE_LOGF(LogMetasoundGenerator, Error, "Failed to retrieve graph '%ls' synchronously when attempting to BuildAndAddOperator to pool", *InBuildData->RegistryKey.ToString());
 				return;
 			}
 		}
@@ -498,7 +498,7 @@ namespace Metasound
 
 			if (!PreCacheData->InitParams.Graph)
 			{
-				UE_LOG(LogMetasoundGenerator, Error, TEXT("Failed to retrieve graph '%s' async when attempting to BuildAndAddOperator to pool"), *PreCacheData->RegistryKey.ToString());
+				UE_LOGF(LogMetasoundGenerator, Error, "Failed to retrieve graph '%ls' async when attempting to BuildAndAddOperator to pool", *PreCacheData->RegistryKey.ToString());
 				return;
 			}
 
@@ -563,7 +563,7 @@ namespace Metasound
 
 
 			const int32 NumToMove = FMath::Min(NumToTouch, GetNumCachedOperatorsWithID(InOperatorID));
-			UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Touching operator %d operators with ID %s in operator pool"), NumToMove, *InOperatorID.ToString());
+			UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Touching operator %d operators with ID %ls in operator pool", NumToMove, *InOperatorID.ToString());
 			if (!NumToMove)
 			{
 				return;
@@ -609,7 +609,7 @@ namespace Metasound
 		{
 			if (TSharedPtr<FOperatorPool> Pool = WeakPoolPtr.Pin())
 			{
-				UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Removing operators with ID %s from operator pool"), *OperatorID.ToString());
+				UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Removing operators with ID %ls from operator pool", *OperatorID.ToString());
 
 				// Move operators out of the map while holding CritSec, then destroy
 				// them after the lock is released. Operator dtors (e.g.
@@ -722,10 +722,10 @@ namespace Metasound
 			if (NumToTrim > 0)
 			{
 				TrimmedOperators.Reserve(NumToTrim);
-				UE_LOG(LogMetasoundGenerator, Verbose, TEXT("Trimming %d operators"), NumToTrim);
+				UE_LOGF(LogMetasoundGenerator, Verbose, "Trimming %d operators", NumToTrim);
 				for (int32 i = 0; i < NumToTrim; i++)
 				{
-					UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Trimming operator with ID %s"), *Stack[i].ToString());
+					UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Trimming operator with ID %ls", *Stack[i].ToString());
 					TArray<FOperatorAndInputs>* OperatorArray = Operators.Find(Stack[i]);
 					if (ensure(OperatorArray))
 					{

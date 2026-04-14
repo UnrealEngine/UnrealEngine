@@ -10,7 +10,7 @@ bool UConcertReplicationBlueprintFunctionLibrary::MakePropertyChainByLiteralPath
 {
 	if (!Class)
 	{
-		UE_LOG(LogConcert, Error, TEXT("UConcertReplicationBlueprintFunctionLibrary::MakePropertyChainByLiteralPath: Invalid class!"))
+		UE_LOGF(LogConcert, Error, "UConcertReplicationBlueprintFunctionLibrary::MakePropertyChainByLiteralPath: Invalid class!")
 		return false;
 	}
 
@@ -21,7 +21,7 @@ bool UConcertReplicationBlueprintFunctionLibrary::MakePropertyChainByLiteralPath
 		const FProperty* Property = PropertyChain->ResolveProperty(**Class, bLogOnFail);
 		if (!ensure(Property) || !UE::ConcertSyncCore::PropertyChain::IsReplicatableProperty(*Property))
 		{
-			UE_LOG(LogConcert, Error, TEXT("UConcertReplicationBlueprintFunctionLibrary::MakePropertyChainByLiteralPath: Property path [%s] resolved to a property that is not replicatable!"),
+			UE_LOGF(LogConcert, Error, "UConcertReplicationBlueprintFunctionLibrary::MakePropertyChainByLiteralPath: Property path [%ls] resolved to a property that is not replicatable!",
 				*FString::JoinBy(PathToProperty, TEXT(", "), [](const FName& Name){ return TEXT("\"") + Name.ToString() + TEXT("\""); })
 				);
 			return false;
@@ -31,7 +31,7 @@ bool UConcertReplicationBlueprintFunctionLibrary::MakePropertyChainByLiteralPath
 		return true;
 	}
 
-	UE_LOG(LogConcert, Error, TEXT("UConcertReplicationBlueprintFunctionLibrary::MakePropertyChainByLiteralPath: Path [%s] does not point to any property in class %s or it is not replicatable!"),
+	UE_LOGF(LogConcert, Error, "UConcertReplicationBlueprintFunctionLibrary::MakePropertyChainByLiteralPath: Path [%ls] does not point to any property in class %ls or it is not replicatable!",
 		*FString::JoinBy(PathToProperty, TEXT(", "), [](const FName& Name){ return TEXT("\"") + Name.ToString() + TEXT("\""); }),
 		*Class->GetPathName()
 		);
@@ -42,7 +42,7 @@ TArray<FConcertPropertyChainWrapper> UConcertReplicationBlueprintFunctionLibrary
 {
 	if (!Class)
 	{
-		UE_LOG(LogConcert, Error, TEXT("UConcertReplicationBlueprintFunctionLibrary::GetPropertiesIn: No class set!"))
+		UE_LOGF(LogConcert, Error, "UConcertReplicationBlueprintFunctionLibrary::GetPropertiesIn: No class set!")
 		return {};
 	}
 
@@ -65,7 +65,7 @@ TArray<FConcertPropertyChainWrapper> UConcertReplicationBlueprintFunctionLibrary
 {
 	if (!Class)
 	{
-		UE_LOG(LogConcert, Error, TEXT("UConcertReplicationBlueprintFunctionLibrary::GetPropertiesIn: No class set!"))
+		UE_LOGF(LogConcert, Error, "UConcertReplicationBlueprintFunctionLibrary::GetPropertiesIn: No class set!")
 		return {};
 	}
 
@@ -84,7 +84,7 @@ TArray<FConcertPropertyChainWrapper> UConcertReplicationBlueprintFunctionLibrary
 {
 	if (!Class)
 	{
-		UE_LOG(LogConcert, Error, TEXT("UConcertReplicationBlueprintFunctionLibrary::GetPropertiesIn: No class set!"))
+		UE_LOGF(LogConcert, Error, "UConcertReplicationBlueprintFunctionLibrary::GetPropertiesIn: No class set!")
 		return {};
 	}
 

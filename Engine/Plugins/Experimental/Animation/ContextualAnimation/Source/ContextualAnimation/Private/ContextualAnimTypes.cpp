@@ -184,12 +184,12 @@ bool FContextualAnimTrack::DoesQuerierPassSelectionCriteria(const FContextualAni
 	{
 		if (Criterion && !Criterion->DoesQuerierPassCondition(Primary, Querier))
 		{
-			UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t\t '%s' condition check failed."), *GetNameSafe(Criterion));
+			UE_LOGF(LogContextualAnim, Verbose, "\t\t\t '%ls' condition check failed.", *GetNameSafe(Criterion));
 			return false;
 		}
 		else
 		{
-			UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t\t '%s' condition check passed."), *GetNameSafe(Criterion));
+			UE_LOGF(LogContextualAnim, Verbose, "\t\t\t '%ls' condition check passed.", *GetNameSafe(Criterion));
 		}
 	}
 
@@ -513,21 +513,21 @@ bool FContextualAnimSceneBindings::BindActorToRole(AActor& ActorRef, FName Role,
 	const UContextualAnimSceneActorComponent* Comp = ActorRef.FindComponentByClass<UContextualAnimSceneActorComponent>();
 	if (Comp == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%s' to Role: '%s'. Reason: Missing SceneActorComp"),
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%ls' to Role: '%ls'. Reason: Missing SceneActorComp",
 			*GetNameSafe(&ActorRef), *Role.ToString());
 		return false;
 	}
 
 	if (SceneAsset == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%s' (Net Role: %d) to Role: '%s'. Reason: Invalid SceneAsset"),
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%ls' (Net Role: %d) to Role: '%ls'. Reason: Invalid SceneAsset",
 			*GetNameSafe(&ActorRef), ActorRef.GetLocalRole(), *Role.ToString());
 		return false;
 	}
 
 	if(const FContextualAnimSceneBinding* Binding = FindBindingByRole(Role))
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%s' to Role: '%s'. Reason: %s already bound"), 
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%ls' to Role: '%ls'. Reason: %ls already bound", 
 			*GetNameSafe(&ActorRef), *Role.ToString(), *GetNameSafe(Binding->GetActor()));
 		return false;
 	}
@@ -535,7 +535,7 @@ bool FContextualAnimSceneBindings::BindActorToRole(AActor& ActorRef, FName Role,
 	const FContextualAnimTrack* AnimTrackPtr = SceneAsset->GetAnimTrack(SectionIdx, AnimSetIdx, Role);
 	if(AnimTrackPtr == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%s' to Role: '%s'. Reason: Can't find valid AnimTrack for it. SceneAsset: %s SectionIdx: %d AnimSetIdx: %d"),
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::BindActorToRole. Failed to bind Actor: '%ls' to Role: '%ls'. Reason: Can't find valid AnimTrack for it. SceneAsset: %ls SectionIdx: %d AnimSetIdx: %d",
 			*GetNameSafe(&ActorRef), *Role.ToString(), *GetNameSafe(SceneAsset), SectionIdx, AnimSetIdx);
 		return false;
 	}
@@ -551,7 +551,7 @@ const FContextualAnimTrack& FContextualAnimSceneBindings::GetAnimTrackFromBindin
 {
 	if(!IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::GetAnimTrackFromBinding Failed. Reason: Invalid Bindings. Bindings ID: %d Num: %d Scene Asset: %s"), 
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::GetAnimTrackFromBinding Failed. Reason: Invalid Bindings. Bindings ID: %d Num: %d Scene Asset: %ls", 
 			GetID(), Num(), *GetNameSafe(GetSceneAsset()));
 
 		return FContextualAnimTrack::EmptyTrack;
@@ -562,7 +562,7 @@ const FContextualAnimTrack& FContextualAnimSceneBindings::GetAnimTrackFromBindin
 		return *AnimTrack;
 	}
 
-	UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::GetAnimTrackFromBinding Failed. Reason: Can't find AnimTrack for binding. Bindings ID: %d Num: %d Scene Asset: %s"),
+	UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::GetAnimTrackFromBinding Failed. Reason: Can't find AnimTrack for binding. Bindings ID: %d Num: %d Scene Asset: %ls",
 		GetID(), Num(), *GetNameSafe(GetSceneAsset()));
 	return FContextualAnimTrack::EmptyTrack;
 }
@@ -571,7 +571,7 @@ const FContextualAnimIKTargetDefContainer& FContextualAnimSceneBindings::GetIKTa
 {
 	if (!IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::GetIKTargetDefContainerFromBinding Failed. Reason: Invalid Bindings. Bindings ID: %d Num: %d Scene Asset: %s"),
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::GetIKTargetDefContainerFromBinding Failed. Reason: Invalid Bindings. Bindings ID: %d Num: %d Scene Asset: %ls",
 			GetID(), Num(), *GetNameSafe(GetSceneAsset()));
 
 		return FContextualAnimIKTargetDefContainer::EmptyContainer;
@@ -584,7 +584,7 @@ FTransform FContextualAnimSceneBindings::GetIKTargetTransformFromBinding(const F
 {
 	if (!IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::GetIKTargetTransformFromBinding Failed. Reason: Invalid Bindings. Bindings ID: %d Num: %d Scene Asset: %s"),
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::GetIKTargetTransformFromBinding Failed. Reason: Invalid Bindings. Bindings ID: %d Num: %d Scene Asset: %ls",
 			GetID(), Num(), *GetNameSafe(GetSceneAsset()));
 
 		return FTransform::Identity;
@@ -602,7 +602,7 @@ FTransform FContextualAnimSceneBindings::GetAlignmentTransformFromBinding(const 
 {
 	if (!IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::GetAlignmentTransformFromBinding Failed. Reason: Invalid Bindings. Bindings ID: %d Num: %d Scene Asset: %s"),
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::GetAlignmentTransformFromBinding Failed. Reason: Invalid Bindings. Bindings ID: %d Num: %d Scene Asset: %ls",
 			GetID(), Num(), *GetNameSafe(GetSceneAsset()));
 
 		return FTransform::Identity;
@@ -631,14 +631,14 @@ bool FContextualAnimSceneBindings::CheckConditions(const UContextualAnimSceneAss
 		UContextualAnimSceneActorComponent* SceneActorComp = Actor ? Actor->FindComponentByClass<UContextualAnimSceneActorComponent>() : nullptr;
 		if (SceneActorComp == nullptr)
 		{
-			UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t\t Missing ContextualAnimSceneActorComponent on the Actor."));
+			UE_LOGF(LogContextualAnim, Verbose, "\t\t\t Missing ContextualAnimSceneActorComponent on the Actor.");
 			return false;
 		}
 		
 		const FContextualAnimTrack* AnimTrack = SceneAsset.GetAnimTrack(SectionIdx, AnimSetIdx, Role);
 		if (AnimTrack == nullptr)
 		{
-			UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t\t Missing AnimTrack in SceneAsset for role '%s'."), *Role.ToString());
+			UE_LOGF(LogContextualAnim, Verbose, "\t\t\t Missing AnimTrack in SceneAsset for role '%ls'.", *Role.ToString());
 			return false;
 		}
 
@@ -655,22 +655,22 @@ bool FContextualAnimSceneBindings::CheckConditions(const UContextualAnimSceneAss
 	const FContextualAnimSceneBindingContext* PrimaryPtr = Params.Find(PrimaryRole);
 	if (PrimaryPtr == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t Missing actor to bind to the primary role '%s'."), *PrimaryRole.ToString());
+		UE_LOGF(LogContextualAnim, Verbose, "\t\t Missing actor to bind to the primary role '%ls'.", *PrimaryRole.ToString());
 		return false;
 	}
 
 	// Test primary actor first
 	// Passing the same data twice (as primary and querier) feels weird, but this allow us to run the selection mechanism even on the primary actor.
-	UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t Checking binding conditions for primary role '%s' (Actor: %s)"), *PrimaryRole.ToString(), *GetNameSafe(PrimaryPtr->GetActor()));
+	UE_LOGF(LogContextualAnim, Verbose, "\t\t Checking binding conditions for primary role '%ls' (Actor: %ls)", *PrimaryRole.ToString(), *GetNameSafe(PrimaryPtr->GetActor()));
 
 	if (DoCheck(*PrimaryPtr, *PrimaryPtr, PrimaryRole) == false)
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t Actor '%s' failed to pass some of the conditions for primary role '%s'."), *GetNameSafe(PrimaryPtr->GetActor()), *PrimaryRole.ToString());
+		UE_LOGF(LogContextualAnim, Verbose, "\t\t Actor '%ls' failed to pass some of the conditions for primary role '%ls'.", *GetNameSafe(PrimaryPtr->GetActor()), *PrimaryRole.ToString());
 		return false;
 	}
 	else
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t Actor '%s' passed all the conditions for primary role '%s'."), *GetNameSafe(PrimaryPtr->GetActor()), *PrimaryRole.ToString());
+		UE_LOGF(LogContextualAnim, Verbose, "\t\t Actor '%ls' passed all the conditions for primary role '%ls'.", *GetNameSafe(PrimaryPtr->GetActor()), *PrimaryRole.ToString());
 	}
 
 	// Now test secondary actors
@@ -680,15 +680,15 @@ bool FContextualAnimSceneBindings::CheckConditions(const UContextualAnimSceneAss
 		FName RoleToBind = Pair.Key;
 		if (RoleToBind != PrimaryRole)
 		{
-			UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t Checking binding conditions for role '%s' (Actor: %s)"), *RoleToBind.ToString(), *GetNameSafe(Pair.Value.GetActor()));
+			UE_LOGF(LogContextualAnim, Verbose, "\t\t Checking binding conditions for role '%ls' (Actor: %ls)", *RoleToBind.ToString(), *GetNameSafe(Pair.Value.GetActor()));
 			if (DoCheck(*PrimaryPtr, Pair.Value, RoleToBind) == false)
 			{
-				UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t Actor '%s' failed to pass some of the conditions for role '%s'."), *GetNameSafe(Pair.Value.GetActor()), *RoleToBind.ToString());
+				UE_LOGF(LogContextualAnim, Verbose, "\t\t Actor '%ls' failed to pass some of the conditions for role '%ls'.", *GetNameSafe(Pair.Value.GetActor()), *RoleToBind.ToString());
 				return false;
 			}
 			else
 			{
-				UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t Actor '%s' passed all the conditions for role '%s'."), *GetNameSafe(Pair.Value.GetActor()), *RoleToBind.ToString());	
+				UE_LOGF(LogContextualAnim, Verbose, "\t\t Actor '%ls' passed all the conditions for role '%ls'.", *GetNameSafe(Pair.Value.GetActor()), *RoleToBind.ToString());	
 				ValidEntries++;
 			}
 		}
@@ -697,7 +697,7 @@ bool FContextualAnimSceneBindings::CheckConditions(const UContextualAnimSceneAss
 	const int32 NumMandatoryRoles = SceneAsset.GetNumMandatoryRoles(SectionIdx, AnimSetIdx);
 	if (ValidEntries < NumMandatoryRoles)
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("\t Missing mandatory roles %d/%d. SceneAsset: %s SectionIdx: %d AnimSetIdx: %d"),
+		UE_LOGF(LogContextualAnim, Verbose, "\t Missing mandatory roles %d/%d. SceneAsset: %ls SectionIdx: %d AnimSetIdx: %d",
 			ValidEntries, NumMandatoryRoles, *GetNameSafe(&SceneAsset), SectionIdx, AnimSetIdx);
 
 		return false;
@@ -739,7 +739,7 @@ bool FContextualAnimSceneBindings::TryCreateBindings(const UContextualAnimSceneA
 	const TArray<FContextualAnimRoleDefinition>& Roles = SceneAsset.GetRolesAsset()->Roles;
 	if (Roles.Num() > 2)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::TryCreateBindings Failed. Reason: Trying to create bindings with two actors for a SceneAsset with more than two roles. SceneAsset: %s Num Roles: %d SectionIdx: %d AnimSetIdx: %d"),
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::TryCreateBindings Failed. Reason: Trying to create bindings with two actors for a SceneAsset with more than two roles. SceneAsset: %ls Num Roles: %d SectionIdx: %d AnimSetIdx: %d",
 			*GetNameSafe(&SceneAsset), Roles.Num(), SectionIdx, AnimSetIdx);
 
 		return false;
@@ -769,24 +769,24 @@ int32 FContextualAnimSceneBindings::FindAnimSet(const UContextualAnimSceneAsset&
 	const int32 NumSets = Section->GetNumAnimSets();
 	int32 NumValid = 0;
 	
-	UE_LOG(LogContextualAnim, Verbose, TEXT("Find AnimSet in Section '%d' ('%s'). NumSets: %d. SceneAsset: %s"), 
+	UE_LOGF(LogContextualAnim, Verbose, "Find AnimSet in Section '%d' ('%ls'). NumSets: %d. SceneAsset: %ls", 
 		SectionIdx, *Section->GetName().ToString(), NumSets, *GetNameSafe(&SceneAsset));
 
 	if (NumSets == 1)
 	{
 		const FContextualAnimSet* AnimSet = Section->GetAnimSet(0);
-		UE_LOG(LogContextualAnim, Verbose, TEXT("\t Checking binding conditions for AnimSet '0' ('%s')."), *AnimSet->Name.ToString());
+		UE_LOGF(LogContextualAnim, Verbose, "\t Checking binding conditions for AnimSet '0' ('%ls').", *AnimSet->Name.ToString());
 
 		if (CheckConditions(SceneAsset, SectionIdx, 0, Params))
 		{
 			AnimSetIdxSelected = 0;
 			NumValid = 1;
 
-			UE_LOG(LogContextualAnim, Verbose, TEXT("\t AnimSet '0' ('%s') can be selected"), *AnimSet->Name.ToString());
+			UE_LOGF(LogContextualAnim, Verbose, "\t AnimSet '0' ('%ls') can be selected", *AnimSet->Name.ToString());
 		}
 		else
 		{
-			UE_LOG(LogContextualAnim, Verbose, TEXT("\t AnimSet '0' ('%s') can NOT be selected."), *AnimSet->Name.ToString());
+			UE_LOGF(LogContextualAnim, Verbose, "\t AnimSet '0' ('%ls') can NOT be selected.", *AnimSet->Name.ToString());
 		}
 	}
 	else if (NumSets > 1)
@@ -797,7 +797,7 @@ int32 FContextualAnimSceneBindings::FindAnimSet(const UContextualAnimSceneAsset&
 		for (int32 AnimSetIdx = 0; AnimSetIdx < NumSets; AnimSetIdx++)
 		{
 			const FContextualAnimSet* AnimSet = Section->GetAnimSet(AnimSetIdx);
-			UE_LOG(LogContextualAnim, Verbose, TEXT("\t Checking binding conditions for AnimSet '%d' ('%s')."), AnimSetIdx, *AnimSet->Name.ToString());
+			UE_LOGF(LogContextualAnim, Verbose, "\t Checking binding conditions for AnimSet '%d' ('%ls').", AnimSetIdx, *AnimSet->Name.ToString());
 
 			if (CheckConditions(SceneAsset, SectionIdx, AnimSetIdx, Params))
 			{
@@ -805,12 +805,12 @@ int32 FContextualAnimSceneBindings::FindAnimSet(const UContextualAnimSceneAsset&
 				ValidSets.Add(MakeTuple(AnimSetIdx, AnimSetRandomWeight));
 				TotalWeight += AnimSetRandomWeight;
 
-				UE_LOG(LogContextualAnim, Verbose, TEXT("\t AnimSet '%d' ('%s') can be selected. Adding it to the list of valid sets with a random weight of %.2f."), 
+				UE_LOGF(LogContextualAnim, Verbose, "\t AnimSet '%d' ('%ls') can be selected. Adding it to the list of valid sets with a random weight of %.2f.", 
 					AnimSetIdx, *AnimSet->Name.ToString(), AnimSetRandomWeight);
 			}
 			else
 			{
-				UE_LOG(LogContextualAnim, Verbose, TEXT("\t AnimSet '%d' ('%s') can NOT be selected."), 
+				UE_LOGF(LogContextualAnim, Verbose, "\t AnimSet '%d' ('%ls') can NOT be selected.", 
 					AnimSetIdx, *Section->GetAnimSet(AnimSetIdx)->Name.ToString());
 			}
 		}
@@ -833,12 +833,12 @@ int32 FContextualAnimSceneBindings::FindAnimSet(const UContextualAnimSceneAsset&
 
 	if (AnimSetIdxSelected != INDEX_NONE)
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("Find AnimSet Result: SUCCESS. %d/%d AnimSets have passed the binding conditions. AnimSet '%d' ('%s') was selected."), 
+		UE_LOGF(LogContextualAnim, Verbose, "Find AnimSet Result: SUCCESS. %d/%d AnimSets have passed the binding conditions. AnimSet '%d' ('%ls') was selected.", 
 			NumValid, NumSets, AnimSetIdxSelected, *SceneAsset.GetSection(SectionIdx)->GetAnimSet(AnimSetIdxSelected)->Name.ToString());
 	}
 	else
 	{
-		UE_LOG(LogContextualAnim, Verbose, TEXT("Find AnimSet Result: FAILURE. No AnimSet passed the binding conditions."));
+		UE_LOGF(LogContextualAnim, Verbose, "Find AnimSet Result: FAILURE. No AnimSet passed the binding conditions.");
 	}
 
 	return AnimSetIdxSelected;
@@ -872,14 +872,14 @@ int32 FContextualAnimSceneBindings::FindAnimSetForTransitionTo(int32 NewSectionI
 {
 	if (!IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::FindAnimSetForTransition Invalid Bindings"));
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::FindAnimSetForTransition Invalid Bindings");
 		return INDEX_NONE;
 	}
 
 	const FContextualAnimSceneSection* Section = GetSceneAsset()->GetSection(NewSectionIdx);
 	if (Section == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::FindAnimSetForTransition. Invalid NewSectionIdx %d"), NewSectionIdx);
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::FindAnimSetForTransition. Invalid NewSectionIdx %d", NewSectionIdx);
 		return INDEX_NONE;
 	}
 
@@ -903,7 +903,7 @@ bool FContextualAnimSceneBindings::TryCreateBindings(const UContextualAnimSceneA
 	const TArray<FContextualAnimRoleDefinition>& Roles = SceneAsset.GetRolesAsset()->Roles;
 	if (Roles.Num() > 2)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::TryCreateBindings Failed. Reason: Trying to create bindings with two actors for a SceneAsset with more than two roles. SceneAsset: %s Num Roles: %d SectionIdx: %d"),
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::TryCreateBindings Failed. Reason: Trying to create bindings with two actors for a SceneAsset with more than two roles. SceneAsset: %ls Num Roles: %d SectionIdx: %d",
 			*GetNameSafe(&SceneAsset), Roles.Num(), SectionIdx);
 
 		return false;
@@ -951,7 +951,7 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 	if (!IsValid())
 	{
 		const UContextualAnimSceneAsset* Asset = SceneAsset.Get();
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Invalid Bindings. Id: %d Asset: %s HasValidData: %d Num: %d"), 
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Invalid Bindings. Id: %d Asset: %ls HasValidData: %d Num: %d", 
 			GetID(), *GetNameSafe(Asset), Asset ? Asset->HasValidData() : 0, Num());  
 
 		return false;
@@ -967,7 +967,7 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 		}
 		else
 		{
-			UE_LOG(LogContextualAnim, VeryVerbose, TEXT("FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Can't find Primary Binding. Asset: %s WarpPointDefinitionMode: PrimaryActor WarpTargetName: %s"),
+			UE_LOGF(LogContextualAnim, VeryVerbose, "FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Can't find Primary Binding. Asset: %ls WarpPointDefinitionMode: PrimaryActor WarpTargetName: %ls",
 				*GetNameSafe(SceneAsset.Get()), *WarpPointDef.WarpTargetName.ToString());
 		}
 	}
@@ -987,13 +987,13 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 			}
 			else
 			{
-				UE_LOG(LogContextualAnim, VeryVerbose, TEXT("FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Can't find socket used as warp point in primary actor. Asset: %s WarpPointDefinitionMode: Socket WarpTargetName: %s SocketName: %s Primary Actor: %s"),
+				UE_LOGF(LogContextualAnim, VeryVerbose, "FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Can't find socket used as warp point in primary actor. Asset: %ls WarpPointDefinitionMode: Socket WarpTargetName: %ls SocketName: %ls Primary Actor: %ls",
 					*GetNameSafe(SceneAsset.Get()), *WarpPointDef.WarpTargetName.ToString(), *WarpPointDef.SocketName.ToString(), *GetNameSafe(PrimaryBinding->GetActor()));
 			}
 		}
 		else
 		{
-			UE_LOG(LogContextualAnim, VeryVerbose, TEXT("FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Can't find Primary Binding. Asset: %s WarpPointDefinitionMode: Socket WarpTargetName: %s SocketName: %s"),
+			UE_LOGF(LogContextualAnim, VeryVerbose, "FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Can't find Primary Binding. Asset: %ls WarpPointDefinitionMode: Socket WarpTargetName: %ls SocketName: %ls",
 				*GetNameSafe(SceneAsset.Get()), *WarpPointDef.WarpTargetName.ToString(), *WarpPointDef.SocketName.ToString());
 		}
 	}
@@ -1017,7 +1017,7 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 				}
 				else
 				{
-					UE_LOG(LogContextualAnim, VeryVerbose, TEXT("FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Can't find binding for Params.OtherRole. Asset: %s WarpPointDefinitionMode: Custom WarpTargetName: %s Params.OtherRole: %s"),
+					UE_LOGF(LogContextualAnim, VeryVerbose, "FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Can't find binding for Params.OtherRole. Asset: %ls WarpPointDefinitionMode: Custom WarpTargetName: %ls Params.OtherRole: %ls",
 						*GetNameSafe(SceneAsset.Get()), *WarpPointDef.WarpTargetName.ToString(), *Params.OtherRole.ToString());
 				}
 			}
@@ -1029,7 +1029,7 @@ bool FContextualAnimSceneBindings::CalculateWarpPoint(const FContextualAnimWarpP
 		}
 		else
 		{
-			UE_LOG(LogContextualAnim, VeryVerbose, TEXT("FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Can't find binding for Params.Origin. Asset: %s WarpPointDefinitionMode: Custom WarpTargetName: %s Params.Origin: %s"),
+			UE_LOGF(LogContextualAnim, VeryVerbose, "FContextualAnimSceneBindings::CalculateWarpPoint failed. Reason: Can't find binding for Params.Origin. Asset: %ls WarpPointDefinitionMode: Custom WarpTargetName: %ls Params.Origin: %ls",
 				*GetNameSafe(SceneAsset.Get()), *WarpPointDef.WarpTargetName.ToString(), *Params.Origin.ToString());
 		}
 	}
@@ -1041,7 +1041,7 @@ void FContextualAnimSceneBindings::TransitionTo(int32 NewSectionIdx, int32 NewAn
 {
 	if (!IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("FContextualAnimSceneBindings::TransitionTo NewSectionIdx: %d NewAnimSetIdx: %d Failed. Reason: Invalid Bindings. Bindings ID: %d Num: %d Scene Asset: %s."),
+		UE_LOGF(LogContextualAnim, Warning, "FContextualAnimSceneBindings::TransitionTo NewSectionIdx: %d NewAnimSetIdx: %d Failed. Reason: Invalid Bindings. Bindings ID: %d Num: %d Scene Asset: %ls.",
 			NewSectionIdx, NewAnimSetIdx, GetID(), Num(), *GetNameSafe(GetSceneAsset()));
 		return;
 	}

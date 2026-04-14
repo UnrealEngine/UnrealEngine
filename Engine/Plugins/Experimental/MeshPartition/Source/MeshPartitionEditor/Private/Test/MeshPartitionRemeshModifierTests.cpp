@@ -81,8 +81,8 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 		UMeshPartitionDefinition* MeshPartitionDefinition = LoadObject<UMeshPartitionDefinition>(nullptr, TestAutomationDefaultDefinitionPath);
 		if (!MeshPartitionDefinition)
 		{
-			UE_LOG(LogMegaMeshEditor, Warning,
-				TEXT("Failed to load MeshPartitionDefinition (%s)"), *TestAutomationDefaultDefinitionPath);
+			UE_LOGF(LogMegaMeshEditor, Warning,
+				"Failed to load MeshPartitionDefinition (%ls)", *TestAutomationDefaultDefinitionPath);
 		}
 		MeshPartition->SetMeshPartitionDefinition(MeshPartitionDefinition);
 
@@ -389,13 +389,13 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 	{
 		if (!IsValid(World))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("ImportHeightmap: Invalid World"));
+			UE_LOGF(LogMegaMeshEditor, Error, "ImportHeightmap: Invalid World");
 			return nullptr;
 		}
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MeshPartition"));
 		if (!Plugin.IsValid())
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("ImportHeightmap: MeshPartition plugin not found"));
+			UE_LOGF(LogMegaMeshEditor, Error, "ImportHeightmap: MeshPartition plugin not found");
 			return nullptr;
 		}
 
@@ -414,7 +414,7 @@ TEST_CLASS_WITH_FLAGS(Remesh, "MeshPartition.Modifier", EAutomationTestFlags::Ed
 
 		if (!Importer.Import(SourceControlHelper))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("ImportHeightmap failed: %s"),
+			UE_LOGF(LogMegaMeshEditor, Error, "ImportHeightmap failed: %ls",
 				*Importer.GetErrorText().ToString());
 			return nullptr;
 		}

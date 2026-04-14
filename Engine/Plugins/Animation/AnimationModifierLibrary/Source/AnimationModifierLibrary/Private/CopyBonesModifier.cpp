@@ -20,7 +20,7 @@ void UCopyBonesModifier::OnApply_Implementation(UAnimSequence* Animation)
 {
 	if (Animation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("CopyBonesModifier failed. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "CopyBonesModifier failed. Reason: Invalid Animation");
 		return;
 	}
 
@@ -29,7 +29,7 @@ void UCopyBonesModifier::OnApply_Implementation(UAnimSequence* Animation)
 
 	if (Model == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("CopyBonesModifier failed. Reason: Invalid Data Model. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "CopyBonesModifier failed. Reason: Invalid Data Model. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 

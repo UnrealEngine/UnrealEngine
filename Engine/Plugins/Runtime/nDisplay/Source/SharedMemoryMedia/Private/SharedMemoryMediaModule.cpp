@@ -35,7 +35,7 @@ public:
 	/** */
 	void ShutdownModule()
 	{
-		UE_LOG(LogSharedMemoryMedia, Log, TEXT("Shutting down module SharedMemoryMedia'..."));
+		UE_LOGF(LogSharedMemoryMedia, Log, "Shutting down module SharedMemoryMedia'...");
 
 		// unregister share memory player factory
 		if (IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>("Media"))

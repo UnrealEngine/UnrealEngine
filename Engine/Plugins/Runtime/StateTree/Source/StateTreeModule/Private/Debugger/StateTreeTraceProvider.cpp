@@ -142,12 +142,12 @@ void FStateTreeTraceProvider::AppendInstanceEvent(
 			}
 			else
 			{
-				UE_LOG(LogStateTree, Error, TEXT("Instance event refers to an unloaded asset."));
+				UE_LOGF(LogStateTree, Error, "Instance event refers to an unloaded asset.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogStateTree, Error, TEXT("Instance event refers to an asset Id that wasn't added previously."));
+			UE_LOGF(LogStateTree, Error, "Instance event refers to an asset Id that wasn't added previously.");
 		}
 	}
 	else if (InEventType == EStateTreeTraceEventType::Pop)

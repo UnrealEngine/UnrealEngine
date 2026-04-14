@@ -171,7 +171,7 @@ bool MeshDetails_Spatial::Node::Divide(MeshDetails_Tri* d_tri, Node* triNodes)
 
 	//	if (!didAdd)
 	//	{
-	//		//UE_LOG(LogMesh, Log, TEXT("Triangle not added to any of the child nodes: %d"), ti));
+	//		//UE_LOGF(LogMesh, Log, "Triangle not added to any of the child nodes: %d", ti));
 	//	}
 	//});
 

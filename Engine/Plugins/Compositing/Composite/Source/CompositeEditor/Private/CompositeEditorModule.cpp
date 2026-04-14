@@ -144,7 +144,7 @@ void FCompositeEditorModule::OnLevelActorAdded(AActor* InActor)
 			{
 				CompositeActor->SetIsActive(false);
 
-				UE_LOG(LogCompositeEditor, Display, TEXT("No more than one composite actor should be active at the same time."));
+				UE_LOGF(LogCompositeEditor, Display, "No more than one composite actor should be active at the same time.");
 			}
 			break;
 		}

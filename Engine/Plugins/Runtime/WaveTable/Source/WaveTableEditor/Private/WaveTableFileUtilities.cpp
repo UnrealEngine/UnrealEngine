@@ -88,12 +88,12 @@ namespace WaveTable::Editor
 						}
 						else
 						{
-							UE_LOG(LogWaveTableEditor, Error, TEXT("Failed to import/reimport file '%s': Invalid num channels '%u' imported"), *InFilePath, NumChannels);
+							UE_LOGF(LogWaveTableEditor, Error, "Failed to import/reimport file '%ls': Invalid num channels '%u' imported", *InFilePath, NumChannels);
 						}
 					}
 					else
 					{
-						UE_LOG(LogWaveTableEditor, Error, TEXT("Failed to import/reimport file '%s'"), *InFilePath);
+						UE_LOGF(LogWaveTableEditor, Error, "Failed to import/reimport file '%ls'", *InFilePath);
 					}
 				}
 			}

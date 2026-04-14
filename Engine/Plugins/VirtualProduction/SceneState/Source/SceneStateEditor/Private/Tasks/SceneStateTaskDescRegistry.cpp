@@ -53,14 +53,14 @@ void FSceneStateTaskDescRegistry::CacheTaskDescs()
 			const UScriptStruct* const SupportedTask = TaskDesc.GetSupportedTask();
 			if (!SupportedTask)
 			{
-				UE_LOG(LogSceneStateEditor, Error, TEXT("Task Desc '%s' cannot be registered because it does not have a valid supported task!")
+				UE_LOGF(LogSceneStateEditor, Error, "Task Desc '%ls' cannot be registered because it does not have a valid supported task!"
 					, *GetNameSafe(NewInstance.GetScriptStruct()));
 				continue;
 			}
 
 			if (const TInstancedStruct<FSceneStateTaskDesc>* ExistingInstance = TaskDescs.Find(SupportedTask))
 			{
-				UE_LOG(LogSceneStateEditor, Warning, TEXT("Existing Task Desc '%s' will get replaced by '%s'")
+				UE_LOGF(LogSceneStateEditor, Warning, "Existing Task Desc '%ls' will get replaced by '%ls'"
 					, *GetNameSafe(ExistingInstance->GetScriptStruct())
 					, *GetNameSafe(NewInstance.GetScriptStruct()));
 			}

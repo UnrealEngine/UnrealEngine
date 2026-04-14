@@ -104,7 +104,7 @@ bool UMovieGraphAppleProResNode::Initialize_EncodeThread(MovieRenderGraph::IVide
 	const FProResWriter* CodecWriter = static_cast<FProResWriter*>(InWriter);
 	if(!CodecWriter->Writer->Initialize())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Apple ProRes writer."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to initialize Apple ProRes writer.");
 		return false;
 	}
 	
@@ -227,7 +227,7 @@ void UMovieGraphAppleProResNode::BeginFinalize_EncodeThread(MovieRenderGraph::IV
 	{
 		if (!AudioData.FinishedSegments.IsValidIndex(SourceData.Key))
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid shot index was requested for audio data, skipping audio writes."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid shot index was requested for audio data, skipping audio writes.");
 			continue;
 		}
 

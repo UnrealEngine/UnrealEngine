@@ -49,11 +49,11 @@ bool UAudioGameplayComponent::HasPayloadType(PayloadFlags InType) const
 
 void UAudioGameplayComponent::Enable()
 {
-	UE_LOG(AudioGameplayLog, VeryVerbose, TEXT("AudioGameplayComponent Enabled (%s)."), *GetFullName());
+	UE_LOGF(AudioGameplayLog, VeryVerbose, "AudioGameplayComponent Enabled (%ls).", *GetFullName());
 }
 
 void UAudioGameplayComponent::Disable()
 {
-	UE_LOG(AudioGameplayLog, VeryVerbose, TEXT("AudioGameplayComponent Disabled (%s)."), *GetFullName());
+	UE_LOGF(AudioGameplayLog, VeryVerbose, "AudioGameplayComponent Disabled (%ls).", *GetFullName());
 }
 

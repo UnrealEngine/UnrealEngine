@@ -1281,7 +1281,7 @@ namespace SSAMTests
 		// TArray slack and alignment overhead.
 		const int64 MemoryGrowth = (int64)SizeAfterAllLevels - (int64)SizeAfterLevel1;
 
-		UE_LOG(LogTemp, Display, TEXT("UE-363476 test: SizeAfterLevel1=%u, SizeAfterAllLevels=%u, Growth=%lld bytes"),
+		UE_LOGF(LogTemp, Display, "UE-363476 test: SizeAfterLevel1=%u, SizeAfterAllLevels=%u, Growth=%lld bytes",
 			SizeAfterLevel1, SizeAfterAllLevels, MemoryGrowth);
 
 		TestTrue(TEXT("Memory growth across level transitions stays bounded (UE-363476)"), MemoryGrowth < 16384);

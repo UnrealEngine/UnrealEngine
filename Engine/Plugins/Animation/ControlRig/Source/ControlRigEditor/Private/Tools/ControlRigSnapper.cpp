@@ -121,18 +121,18 @@ static bool LocalGetControlRigControlTransforms(IMovieScenePlayer* Player, const
 {
 	if (ControlRig == nullptr || ControlRig->GetHierarchy() == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("No Control Rig or Hierarchy"));
+		UE_LOGF(LogControlRig, Error, "No Control Rig or Hierarchy");
 		return false;
 	}
 	if (Frames.Num() > ParentTransforms.Num())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Number of Frames %d to Snap greater  than Parent Frames %d"), Frames.Num(), ParentTransforms.Num());
+		UE_LOGF(LogControlRig, Error, "Number of Frames %d to Snap greater  than Parent Frames %d", Frames.Num(), ParentTransforms.Num());
 		return false;
 	}
 	FRigTransformElement* ControlElement = ControlRig->FindControl(ControlName);
 	if (ControlElement == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Can not find Control %s"), *(ControlName.ToString()));
+		UE_LOGF(LogControlRig, Error, "Can not find Control %ls", *(ControlName.ToString()));
 		return false;
 	}
 	if (UMovieScene* MovieScene = MovieSceneSequence->GetMovieScene())
@@ -577,7 +577,7 @@ bool FControlRigSnapper::SnapIt(FFrameNumber StartFrame, FFrameNumber EndFrame,c
 		}
 		if (Frames.Num() == 0)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("No Frames To Snap, probably no keys within time range"));
+			UE_LOGF(LogControlRig, Error, "No Frames To Snap, probably no keys within time range");
 			return false;
 		}
 
@@ -591,7 +591,7 @@ bool FControlRigSnapper::SnapIt(FFrameNumber StartFrame, FFrameNumber EndFrame,c
 		bool bSnapToFirstFrameNotParents = !CalculateWorldTransformsFromParents(Sequencer.Get(), ParentToSnap, Frames, WorldTransformToSnap);
 		if (Frames.Num() != WorldTransformToSnap.Num())
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Number of Frames %d to Snap different than Parent Frames %d"), Frames.Num(),WorldTransformToSnap.Num());
+			UE_LOGF(LogControlRig, Error, "Number of Frames %d to Snap different than Parent Frames %d", Frames.Num(),WorldTransformToSnap.Num());
 			ScopedTransaction.Cancel();
 			return false;
 		}

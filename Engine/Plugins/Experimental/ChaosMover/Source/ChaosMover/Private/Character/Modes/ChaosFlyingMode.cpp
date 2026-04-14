@@ -30,7 +30,7 @@ void UChaosFlyingMode::GenerateMove_Implementation(const FMoverSimContext& SimCo
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosFlyingMode. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosFlyingMode. Check you have a Chaos Backend");
 		return;
 	}
 
@@ -38,14 +38,14 @@ void UChaosFlyingMode::GenerateMove_Implementation(const FMoverSimContext& SimCo
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosFlyingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosFlyingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs");
 		return;
 	}
 
 	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
 	if (!SharedSettingsStrongPtr)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosFlyingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosFlyingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
 		return;
 	}
 	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
@@ -114,14 +114,14 @@ void UChaosFlyingMode::SimulationTick_Implementation(const FSimulationTickParams
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosFlyingMode. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosFlyingMode. Check you have a Chaos Backend");
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* DefaultSimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!DefaultSimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosFlyingMode requires FChaosMoverSimulationDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosFlyingMode requires FChaosMoverSimulationDefaultInputs");
 		return;
 	}
 

@@ -17,7 +17,7 @@
 void USequencerBakeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	UE_LOG(LogMovieScene, Log, TEXT("USequencerBakeSubsystem subsystem initialized."));
+	UE_LOGF(LogMovieScene, Log, "USequencerBakeSubsystem subsystem initialized.");
 
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	OnSequencerCreatedHandle = SequencerModule.RegisterOnSequencerCreated(FOnSequencerCreated::FDelegate::CreateUObject(this, &USequencerBakeSubsystem::OnSequencerCreated));
@@ -38,7 +38,7 @@ void USequencerBakeSubsystem::Deinitialize()
 
 	Super::Deinitialize();
 
-	UE_LOG(LogMovieScene, Log, TEXT("USequencerBakeSubsystem subsystem deinitialized."));
+	UE_LOGF(LogMovieScene, Log, "USequencerBakeSubsystem subsystem deinitialized.");
 
 	ISequencerModule* SequencerModulePtr = FModuleManager::Get().GetModulePtr<ISequencerModule>("Sequencer");
 	if (SequencerModulePtr)
@@ -49,7 +49,7 @@ void USequencerBakeSubsystem::Deinitialize()
 
 void USequencerBakeSubsystem::OnSequencerCreated(TSharedRef<ISequencer> InSequencer)
 {
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("ULevelSequenceEditorSubsystem::OnSequencerCreated"));
+	UE_LOGF(LogMovieScene, VeryVerbose, "ULevelSequenceEditorSubsystem::OnSequencerCreated");
 
 	TSharedPtr<UE::Sequencer::FSequencerBaker> BakerPtr = MakeShared<UE::Sequencer::FSequencerBaker>();
 	TSharedPtr<ISequencer> SequencerPtr = InSequencer.ToSharedPtr();
@@ -61,7 +61,7 @@ void USequencerBakeSubsystem::OnSequencerCreated(TSharedRef<ISequencer> InSequen
 
 void USequencerBakeSubsystem::OnSequencerClosed(TSharedRef<ISequencer> InSequencer)
 {
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("ULevelSequenceEditorSubsystem::OnSequencerClosed"));
+	UE_LOGF(LogMovieScene, VeryVerbose, "ULevelSequenceEditorSubsystem::OnSequencerClosed");
 
 	InSequencer.Get().OnCloseEvent().RemoveAll(this);
 

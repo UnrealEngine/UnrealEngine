@@ -494,7 +494,7 @@ void UFractureToolVoronoiCutterBase::AddLineVisualizations(TArray<FCellDiagramRe
 	constexpr int32 MaxSitesToShowEdges = 100000;
 	if (TotalSites > MaxSitesToShowEdges)
 	{
-		UE_LOG(LogFractureTool, Warning, TEXT("Voronoi diagram(s) number of sites too large; will not display Voronoi diagram edges"));
+		UE_LOGF(LogFractureTool, Warning, "Voronoi diagram(s) number of sites too large; will not display Voronoi diagram edges");
 		RestoreEditorViewFlags();
 		return;
 	}
@@ -591,7 +591,7 @@ void UFractureToolVoronoiCutterBase::UpdateVisualizations(TArray<FFractureToolCo
 		// Voronoi site point visualization doesn't need background compute, but is skipped if there are too many sites
 		if (LocalVoronoiSites.Num() * FractureContexts.Num() > MaxSitesToShowSites || VoronoiSites.Num() + LocalVoronoiSites.Num() > MaxSitesToShowSites)
 		{
-			UE_LOG(LogFractureTool, Warning, TEXT("Voronoi diagram(s) number of sites too large; will not display Voronoi diagram sites"));
+			UE_LOGF(LogFractureTool, Warning, "Voronoi diagram(s) number of sites too large; will not display Voronoi diagram sites");
 			ClearVisualizations();
 			break;
 		}

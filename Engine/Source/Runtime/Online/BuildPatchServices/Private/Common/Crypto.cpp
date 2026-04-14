@@ -31,7 +31,7 @@ namespace BuildPatchServices
 			const int32 ExpectedKeyLength = EVP_CIPHER_key_length(Cipher);
 			if (Key.Num() < ExpectedKeyLength)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("Invalid Key Size, failed to construct Encryptor. KeySize=[%d] Expected=[%d]"), Key.Num(), ExpectedKeyLength);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "Invalid Key Size, failed to construct Encryptor. KeySize=[%d] Expected=[%d]", Key.Num(), ExpectedKeyLength);
 				ensure(Key.Num() >= ExpectedKeyLength);
 				return;
 			}
@@ -39,7 +39,7 @@ namespace BuildPatchServices
 			const int32 IVExpectedLength = EVP_CIPHER_iv_length(Cipher);
 			if (InitializationVector.Num() < IVExpectedLength)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("Invalid InitializationVector Size, failed to create Encryptor. InitializationVectorSize=[%d] Expected=[%d]"), InitializationVector.Num(), IVExpectedLength);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "Invalid InitializationVector Size, failed to create Encryptor. InitializationVectorSize=[%d] Expected=[%d]", InitializationVector.Num(), IVExpectedLength);
 				ensure(InitializationVector.Num() >= IVExpectedLength);
 				return;
 			}
@@ -47,7 +47,7 @@ namespace BuildPatchServices
 			const int InitResult = EVP_EncryptInit_ex(Context, Cipher, nullptr, Key.GetData(), InitializationVector.GetData());
 			if (InitResult != OpenSSLCipherSuccess)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FEncryptor_AES_256_GCM_OpenSSL::constructor: EVP_EncryptInit_ex failed. Result=[%d]"), InitResult);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FEncryptor_AES_256_GCM_OpenSSL::constructor: EVP_EncryptInit_ex failed. Result=[%d]", InitResult);
 				return;
 			}
 
@@ -65,7 +65,7 @@ namespace BuildPatchServices
 		{
 			if (!bIsInitialized)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FEncryptor_AES_256_GCM_OpenSSL::GetCipherText failed. Encryptor was not properly initialized"));
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FEncryptor_AES_256_GCM_OpenSSL::GetCipherText failed. Encryptor was not properly initialized");
 				return false;
 			}
 			int CiphertextBytesWritten = 0;
@@ -74,14 +74,14 @@ namespace BuildPatchServices
 			const int UpdateResult = EVP_EncryptUpdate(Context, OutCiphertext.GetData(), &CiphertextBytesWritten, Plaintext.GetData(), Plaintext.Num());
 			if (UpdateResult != OpenSSLCipherSuccess)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FEncryptor_AES_256_GCM_OpenSSL::GetCipherText: EVP_EncryptUpdate failed. Result=[%d]"), UpdateResult);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FEncryptor_AES_256_GCM_OpenSSL::GetCipherText: EVP_EncryptUpdate failed. Result=[%d]", UpdateResult);
 				return false;
 			}
 			ensure(CiphertextBytesWritten == Plaintext.Num());
 			const int FinalizeResult = EVP_EncryptFinal_ex(Context, OutCiphertext.GetData(), &CiphertextBytesWritten);
 			if (FinalizeResult != OpenSSLCipherSuccess)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FEncryptor_AES_256_GCM_OpenSSL::GetCipherText: EVP_EncryptFinal_ex failed. Result=[%d]"), FinalizeResult);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FEncryptor_AES_256_GCM_OpenSSL::GetCipherText: EVP_EncryptFinal_ex failed. Result=[%d]", FinalizeResult);
 				return false;
 			}
 			ensure(CiphertextBytesWritten == 0);
@@ -92,7 +92,7 @@ namespace BuildPatchServices
 		{
 			if (!bIsInitialized)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FEncryptor_AES_256_GCM_OpenSSL::GetAuthTag failed. Encryptor was not properly initialized"));
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FEncryptor_AES_256_GCM_OpenSSL::GetAuthTag failed. Encryptor was not properly initialized");
 				return false;
 			}
 			OutAuthTag.Empty(AES256_GCM_AuthTagSizeInBytes);
@@ -100,7 +100,7 @@ namespace BuildPatchServices
 			const int GenerateAuthTagResult = EVP_CIPHER_CTX_ctrl(Context, EVP_CTRL_GCM_GET_TAG, OutAuthTag.Num(), OutAuthTag.GetData());
 			if (GenerateAuthTagResult != OpenSSLCipherSuccess)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FEncryptor_AES_256_GCM_OpenSSL::GetAuthTag: EVP_CIPHER_CTX_ctrl failed. Result=[%d]"), GenerateAuthTagResult);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FEncryptor_AES_256_GCM_OpenSSL::GetAuthTag: EVP_CIPHER_CTX_ctrl failed. Result=[%d]", GenerateAuthTagResult);
 				return false;
 			}
 			return true;
@@ -121,7 +121,7 @@ namespace BuildPatchServices
 			const int32 ExpectedKeyLength = EVP_CIPHER_key_length(Cipher);
 			if (Key.Num() < ExpectedKeyLength)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("Invalid Key Size, failed to construct Decriptor. KeySize=[%d] Expected=[%d]"), Key.Num(), ExpectedKeyLength);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "Invalid Key Size, failed to construct Decriptor. KeySize=[%d] Expected=[%d]", Key.Num(), ExpectedKeyLength);
 				ensure(Key.Num() >= ExpectedKeyLength);
 				return;
 			}
@@ -129,14 +129,14 @@ namespace BuildPatchServices
 			const int32 IVExpectedLength = EVP_CIPHER_iv_length(Cipher);
 			if (InitializationVector.Num() < IVExpectedLength)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("Invalid InitializationVector Size, failed to create Decriptor. InitializationVectorSize=[%d] Expected=[%d]"), InitializationVector.Num(), IVExpectedLength);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "Invalid InitializationVector Size, failed to create Decriptor. InitializationVectorSize=[%d] Expected=[%d]", InitializationVector.Num(), IVExpectedLength);
 				ensure(InitializationVector.Num() >= IVExpectedLength);
 				return;
 			}
 
 			if (AuthTag.Num() < AES256_GCM_AuthTagSizeInBytes)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("Invalid AuthTag Size, failed to create Decriptor. AuthTag Size=[%d] Expected=[%d]"), AuthTag.Num(), AES256_GCM_AuthTagSizeInBytes);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "Invalid AuthTag Size, failed to create Decriptor. AuthTag Size=[%d] Expected=[%d]", AuthTag.Num(), AES256_GCM_AuthTagSizeInBytes);
 				ensure(AuthTag.Num() >= AES256_GCM_AuthTagSizeInBytes);
 				return;
 			}
@@ -144,7 +144,7 @@ namespace BuildPatchServices
 			const int InitResult = EVP_DecryptInit_ex(Context, Cipher, nullptr, Key.GetData(), InitializationVector.GetData());
 			if (InitResult != OpenSSLCipherSuccess)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FDecryptor_AES_256_GCM_OpenSSL::Constructor: EVP_DecryptInit_ex failed. Result=[%d]"), InitResult);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FDecryptor_AES_256_GCM_OpenSSL::Constructor: EVP_DecryptInit_ex failed. Result=[%d]", InitResult);
 				return;
 			}
 			const int CTXBlockSize = EVP_CIPHER_CTX_block_size(Context);
@@ -153,7 +153,7 @@ namespace BuildPatchServices
 			const int SetTagResult = EVP_CIPHER_CTX_ctrl(Context, EVP_CTRL_GCM_SET_TAG, AuthTag.Num(), const_cast<uint8*>(AuthTag.GetData()));
 			if (SetTagResult != OpenSSLCipherSuccess)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FDecryptor_AES_256_GCM_OpenSSL::Constructor: EVP_CIPHER_CTX_ctrl failed. Result=[%d]"), SetTagResult);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FDecryptor_AES_256_GCM_OpenSSL::Constructor: EVP_CIPHER_CTX_ctrl failed. Result=[%d]", SetTagResult);
 				return;
 			}
 			bIsInitialized = true;
@@ -168,7 +168,7 @@ namespace BuildPatchServices
 		{
 			if (!bIsInitialized)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FEncryptor_AES_256_GCM_OpenSSL::GetPlainText failed. Decryptor was not properly initialized"));
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FEncryptor_AES_256_GCM_OpenSSL::GetPlainText failed. Decryptor was not properly initialized");
 				return false;
 			}
 			int PlaintextBytesWritten = 0;
@@ -177,7 +177,7 @@ namespace BuildPatchServices
 			const int UpdateResult = EVP_DecryptUpdate(Context, OutPlaintext.GetData(), &PlaintextBytesWritten, Ciphertext.GetData(), Ciphertext.Num());
 			if (UpdateResult != OpenSSLCipherSuccess)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FDecryptor_AES_256_GCM_OpenSSL::GetPlainText: EVP_DecryptUpdate failed. Result=[%d]"), UpdateResult);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FDecryptor_AES_256_GCM_OpenSSL::GetPlainText: EVP_DecryptUpdate failed. Result=[%d]", UpdateResult);
 				return false;
 			}
 			ensure(PlaintextBytesWritten == Ciphertext.Num());
@@ -185,7 +185,7 @@ namespace BuildPatchServices
 			const int FinalizeResult = EVP_DecryptFinal_ex(Context, OutPlaintext.GetData(), &PlaintextBytesWritten);
 			if (FinalizeResult != OpenSSLCipherSuccess)
 			{
-				UE_LOG(LogBPSCryptoOpenSSL, Warning, TEXT("FDecryptor_AES_256_GCM_OpenSSL::GetPlainText: EVP_DecryptFinal_ex failed. Result=[%d]"), FinalizeResult);
+				UE_LOGF(LogBPSCryptoOpenSSL, Warning, "FDecryptor_AES_256_GCM_OpenSSL::GetPlainText: EVP_DecryptFinal_ex failed. Result=[%d]", FinalizeResult);
 				return false;
 			}
 			ensure(PlaintextBytesWritten == 0);

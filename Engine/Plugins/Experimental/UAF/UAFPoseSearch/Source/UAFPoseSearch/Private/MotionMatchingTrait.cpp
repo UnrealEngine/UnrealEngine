@@ -85,35 +85,35 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, PostEvaluate has not being called last frame! Some trait in the TraitStack didn't propagate correctly the PostEvaluate!"));
+			UE_LOGF(LogPoseSearch, Error, "FMotionMatchingTrait::PreUpdate, PostEvaluate has not being called last frame! Some trait in the TraitStack didn't propagate correctly the PostEvaluate!");
 		}
 #endif // WITH_EDITOR
 
 		TTraitBinding<IBlendStack> BlendStackBinding;
 		if (!Binding.GetStackInterface(BlendStackBinding))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing IBlendStack"));
+			UE_LOGF(LogPoseSearch, Error, "FMotionMatchingTrait::PreUpdate, missing IBlendStack");
 			return;
 		}
 
 		TTraitBinding<IPoseHistory> PoseHistoryTrait;
 		if (!Context.GetScopedInterface<IPoseHistory>(PoseHistoryTrait))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing UE::UAF::IPoseHistory"));
+			UE_LOGF(LogPoseSearch, Error, "FMotionMatchingTrait::PreUpdate, missing UE::UAF::IPoseHistory");
 			return;
 		}
 
 		TTraitBinding<ITimeline> TimelineTrait;
 		if (!Binding.GetStackInterface(TimelineTrait))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing ITimeline"));
+			UE_LOGF(LogPoseSearch, Error, "FMotionMatchingTrait::PreUpdate, missing ITimeline");
 			return;
 		}
 
 		const UE::PoseSearch::IPoseHistory* PoseHistory = PoseHistoryTrait.GetPoseHistory(Context);
 		if (!PoseHistory)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing UE::PoseSearch::IPoseHistory"));
+			UE_LOGF(LogPoseSearch, Error, "FMotionMatchingTrait::PreUpdate, missing UE::PoseSearch::IPoseHistory");
 			return;
 		}
 
@@ -473,7 +473,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 		else if (EAsyncBuildIndexResult::Success != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(CurrentResultDatabase, ERequestAsyncBuildFlag::ContinueRequest))
 		{
-			UE_LOG(LogPoseSearch, Warning, TEXT("FMotionMatchingTrait::PreUpdate called while '%s' is indexing. returning an invalid result.."), *CurrentResultDatabase->GetName());
+			UE_LOGF(LogPoseSearch, Warning, "FMotionMatchingTrait::PreUpdate called while '%ls' is indexing. returning an invalid result..", *CurrentResultDatabase->GetName());
 		}
 #endif // WITH_EDITOR
 		
@@ -562,7 +562,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 		if (InstanceData->bIsPostEvaluateBeingCalled)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PostEvaluate, PostEvaluate called without calling PreUpdate on this frame! Some trait in the TraitStack doesn't propagate correctly the PreUpdate!"));
+			UE_LOGF(LogPoseSearch, Error, "FMotionMatchingTrait::PostEvaluate, PostEvaluate called without calling PreUpdate on this frame! Some trait in the TraitStack doesn't propagate correctly the PreUpdate!");
 		}
 		else
 		{
@@ -649,7 +649,7 @@ void FAnimNextMotionMatchingTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 	if (!RootMotionProvider)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNextMotionMatchingTask::Execute, missing RootMotionProvider"));
+		UE_LOGF(LogPoseSearch, Error, "FAnimNextMotionMatchingTask::Execute, missing RootMotionProvider");
 		return;
 	}
 	

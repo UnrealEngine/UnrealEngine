@@ -616,7 +616,7 @@ void FSourceCodeNavigationImpl::NavigateToFunctionSource( const FString& Functio
 				
 			if((PathSearch(EnginePath) == false) && (PathSearch(ProjectPath) == false))
 			{
-				UE_LOG(LogSelectionDetails, Warning, TEXT("NavigateToFunctionSource:  Didn't find source file for [%s] - File [%s], Line [%i], Column [%i]"),
+				UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource:  Didn't find source file for [%ls] - File [%ls], Line [%i], Column [%i]",
 					*FunctionSymbolName,
 					*SourceFileName,
 					SourceLineNumber,
@@ -624,11 +624,11 @@ void FSourceCodeNavigationImpl::NavigateToFunctionSource( const FString& Functio
 			}
 			else
 			{
-				UE_LOG(LogSelectionDetails, Verbose, TEXT("NavigateToFunctionSource:  Found symbol file in renamed or moved code base."));
+				UE_LOGF(LogSelectionDetails, Verbose, "NavigateToFunctionSource:  Found symbol file in renamed or moved code base.");
 			}
 		}
 
-		UE_LOG(LogSelectionDetails, Verbose, TEXT( "NavigateToFunctionSource:  Found symbols for [%s] - File [%s], Line [%i], Column [%i]" ),
+		UE_LOGF(LogSelectionDetails, Verbose, "NavigateToFunctionSource:  Found symbols for [%ls] - File [%ls], Line [%i], Column [%i]",
 			*FunctionSymbolName,
 			*SourceFileName,
 			SourceLineNumber,
@@ -647,7 +647,7 @@ void FSourceCodeNavigationImpl::NavigateToFunctionSource( const FString& Functio
 	else
 	{
 		TCHAR ErrorBuffer[ MAX_SPRINTF ];
-		UE_LOG(LogSelectionDetails, Warning, TEXT( "NavigateToFunctionSource:  Unable to find source file and line number for '%s' [%s]" ),
+		UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource:  Unable to find source file and line number for '%ls' [%ls]",
 			*FunctionSymbolName,
 			FPlatformMisc::GetSystemErrorMessage( ErrorBuffer, MAX_SPRINTF, 0 ) );
 	}
@@ -702,29 +702,29 @@ void FSourceCodeNavigationImpl::NavigateToFunctionSource( const FString& Functio
                     }
                     else
                     {
-                        UE_LOG(LogSelectionDetails, Warning, TEXT("NavigateToFunctionSource: Unable to open file %s and line number %s"), *FileName, *LineNumber);
+                        UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: Unable to open file %ls and line number %ls", *FileName, *LineNumber);
                     }
                 }
                 else
                 {
                     if (!FPaths::FileExists(FullDsymPath))
                     {
-                        UE_LOG(LogSelectionDetails, Warning, TEXT("NavigateToFunctionSource: Missing dSYM files, please install Editor symbols for debugging"));
+                        UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: Missing dSYM files, please install Editor symbols for debugging");
                     }
                     else
                     {
-                        UE_LOG(LogSelectionDetails, Warning, TEXT("NavigateToFunctionSource: Unexpected SourceCodeLookup.sh output: %s"), *Results);
+                        UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: Unexpected SourceCodeLookup.sh output: %ls", *Results);
                     }
                 }
             }
             else if (ReturnCode != 0 || !Errors.IsEmpty())
             {
-                UE_LOG(LogSelectionDetails, Warning, TEXT("NavigateToFunctionSource: SourceCodeLookup.sh failed with code: %d\n%s"), ReturnCode, *Errors);
+                UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: SourceCodeLookup.sh failed with code: %d\n%ls", ReturnCode, *Errors);
             }
 		}
 	}
     
-    UE_LOG(LogSelectionDetails, Warning, TEXT("NavigateToFunctionSource: Unable to look up symbol: %s in module:%s"), *FunctionSymbolName, *FunctionModuleName);
+    UE_LOGF(LogSelectionDetails, Warning, "NavigateToFunctionSource: Unable to look up symbol: %ls in module:%ls", *FunctionSymbolName, *FunctionModuleName);
     
 #endif	// PLATFORM_WINDOWS
 }
@@ -1007,7 +1007,7 @@ void FSourceCodeNavigationImpl::GatherFunctions( const FString& ModuleName, cons
 	else
 	{
 		TCHAR ErrorBuffer[ MAX_SPRINTF ];
-		UE_LOG(LogSelectionDetails, Warning, TEXT( "GatherFunctions:  Unable to enumerate symbols for module '%s', search mask '%s' [%s]" ),
+		UE_LOGF(LogSelectionDetails, Warning, "GatherFunctions:  Unable to enumerate symbols for module '%ls', search mask '%ls' [%ls]",
 			*ModuleName,
 			*SearchMask,
 			FPlatformMisc::GetSystemErrorMessage( ErrorBuffer, MAX_SPRINTF, 0 ) );
@@ -2319,7 +2319,7 @@ void FSourceCodeNavigationImpl::LaunchIDEInstaller(const FString& Filepath)
 	
 	if (Params.Len() == 0)
 	{
-		UE_LOG(LogSelectionDetails, Warning, TEXT("LaunchIDEInstaller: Failed to load suggested Visual Studio components from [%s]"), *WindowsSDKFile);
+		UE_LOGF(LogSelectionDetails, Warning, "LaunchIDEInstaller: Failed to load suggested Visual Studio components from [%ls]", *WindowsSDKFile);
 	}
 
 	Params.Append(TEXT("--productId \"Microsoft.VisualStudio.Product.Community\" --campaign \"EpicGames_UE5\""));

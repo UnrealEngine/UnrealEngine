@@ -160,7 +160,7 @@ bool UCompositeCoreSubsystem::ValidateProjectSettings()
 		// We inform the user and offer them the option to activate project settings.
 		UE_CALL_ONCE([&]{ PrimitiveHoldoutSettingsNotification(); });
 #else
-		UE_CALL_ONCE([&]{ UE_LOG(LogCompositeCore, Warning, TEXT("Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled for holdout composite.")); });
+		UE_CALL_ONCE([&]{ UE_LOGF(LogCompositeCore, Warning, "Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled for holdout composite."); });
 #endif
 	}
 
@@ -178,7 +178,7 @@ void UCompositeCoreSubsystem::PrimitiveHoldoutSettingsNotification()
 
 	if (!bAlphaOutputMissing && !bPrimitiveHoldoutMissing)
 	{
-		UE_LOG(LogCompositeCore, Warning, TEXT("\"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings are valid, but one or more console variables have been disabled."));
+		UE_LOGF(LogCompositeCore, Warning, "\"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings are valid, but one or more console variables have been disabled.");
 		return;
 	}
 

@@ -56,7 +56,7 @@ namespace UELocal
 	{
 		if (PropertySet == nullptr)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("%s: Property Set is null"), *CallerString);
+			UE_LOGF(LogTemp, Warning, "%ls: Property Set is null", *CallerString);
 			return nullptr;
 		}
 
@@ -71,13 +71,13 @@ namespace UELocal
 				}
 				else
 				{
-					UE_LOG(LogTemp, Warning, TEXT("%s: Property %s does not have a compatible Type"), *CallerString, *PropertyName);
+					UE_LOGF(LogTemp, Warning, "%ls: Property %ls does not have a compatible Type", *CallerString, *PropertyName);
 					return nullptr;
 				}
 			}
 		}
 
-		UE_LOG(LogTemp, Warning, TEXT("%s: Could not find a Property named %s in the Property Set %s"), *CallerString, *PropertyName,
+		UE_LOGF(LogTemp, Warning, "%ls: Could not find a Property named %ls in the Property Set %ls", *CallerString, *PropertyName,
 			*PropertySet->GetName());
 		return nullptr;
 	}
@@ -166,7 +166,7 @@ UScriptableTool_RenderAPI* UScriptableTool_RenderAPI::DrawLine(FVector Start, FV
 {
 	if (ActiveVisualizer == nullptr)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[ScriptableInteractiveTool::DrawLine] DrawLine can only be called during OnScriptRender event callback"));
+		UE_LOGF(LogTemp, Warning, "[ScriptableInteractiveTool::DrawLine] DrawLine can only be called during OnScriptRender event callback");
 		return this;
 	}
 
@@ -180,7 +180,7 @@ UScriptableTool_RenderAPI* UScriptableTool_RenderAPI::DrawRectWidthHeightXY(FTra
 {
 	if (ActiveVisualizer == nullptr)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[ScriptableInteractiveTool::DrawRectWidthHeight] DrawRectWidthHeight can only be called during OnScriptRender event callback"));
+		UE_LOGF(LogTemp, Warning, "[ScriptableInteractiveTool::DrawRectWidthHeight] DrawRectWidthHeight can only be called during OnScriptRender event callback");
 		return this;
 	}
 
@@ -218,7 +218,7 @@ UScriptableTool_HUDAPI* UScriptableTool_HUDAPI::DrawTextAtLocation(FVector Locat
 {
 	if (ActiveCanvas == nullptr || ActiveSceneView == nullptr)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[ScriptableInteractiveTool::DrawTextAtLocation] DrawTextAtLocation can only be called during OnScriptDrawHUD event callback"));
+		UE_LOGF(LogTemp, Warning, "[ScriptableInteractiveTool::DrawTextAtLocation] DrawTextAtLocation can only be called during OnScriptDrawHUD event callback");
 		return this;
 	}
 
@@ -248,7 +248,7 @@ UScriptableTool_HUDAPI* UScriptableTool_HUDAPI::DrawTextArrayAtLocation(FVector 
 {
 	if (ActiveCanvas == nullptr || ActiveSceneView == nullptr)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[ScriptableInteractiveTool::DrawTextAtLocation] DrawTextAtLocation can only be called during OnScriptDrawHUD event callback"));
+		UE_LOGF(LogTemp, Warning, "[ScriptableInteractiveTool::DrawTextAtLocation] DrawTextAtLocation can only be called during OnScriptDrawHUD event callback");
 		return this;
 	}
 
@@ -291,7 +291,7 @@ UScriptableTool_HUDAPI* UScriptableTool_HUDAPI::GetCanvasLocation(FVector Locati
 {
 	if (ActiveCanvas == nullptr || ActiveSceneView == nullptr)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[ScriptableInteractiveTool::GetCanvasLocation] DrawTextAtLocation can only be called during OnScriptDrawHUD event callback"));
+		UE_LOGF(LogTemp, Warning, "[ScriptableInteractiveTool::GetCanvasLocation] DrawTextAtLocation can only be called during OnScriptDrawHUD event callback");
 		CanvasLocation = FVector2D::Zero();
 	}
 	else
@@ -521,7 +521,7 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveTool::AddPropertySe
 
 	if (NamedPropertySets.Contains(Identifier) || Identifier.Len() == 0 )
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[AddPropertySetOfType] PropertySet Identifier %s is invalid or already in use!"), *Identifier);
+		UE_LOGF(LogTemp, Warning, "[AddPropertySetOfType] PropertySet Identifier %ls is invalid or already in use!", *Identifier);
 		return nullptr;
 	}
 
@@ -529,14 +529,14 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveTool::AddPropertySe
 	UClass* BasePropertySetClass = UScriptableInteractiveToolPropertySet::StaticClass();
 	if (Class->IsChildOf(BasePropertySetClass) == false)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[AddPropertySetOfType] Class Type %s is not a UScriptableInteractiveToolPropertySet Subclass!"), *Class->GetAuthoredName());
+		UE_LOGF(LogTemp, Warning, "[AddPropertySetOfType] Class Type %ls is not a UScriptableInteractiveToolPropertySet Subclass!", *Class->GetAuthoredName());
 		return nullptr;
 	}
 
 	UObject* NewPropertySetObj = NewObject<UScriptableInteractiveToolPropertySet>(this, Class);
 	if (NewPropertySetObj == nullptr)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[AddPropertySetOfType] failed to create instance of Class Type %s"), *Class->GetAuthoredName());
+		UE_LOGF(LogTemp, Warning, "[AddPropertySetOfType] failed to create instance of Class Type %ls", *Class->GetAuthoredName());
 		return nullptr;
 	}
 	UScriptableInteractiveToolPropertySet* NewPropertySet = Cast<UScriptableInteractiveToolPropertySet>(NewPropertySetObj);
@@ -634,7 +634,7 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveTool::WatchFloatPro
 	{
 		if (NumericProp->IsFloatingPoint() == false)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("WatchFloatProperty: Property %s is not Float type"), *PropertyName);
+			UE_LOGF(LogTemp, Warning, "WatchFloatProperty: Property %ls is not Float type", *PropertyName);
 			return PropertySet;
 		}
 
@@ -666,7 +666,7 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveTool::WatchIntPrope
 	{
 		if (NumericProp->IsInteger() == false)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("WatchIntProperty: Property %s is not Integer type"), *PropertyName);
+			UE_LOGF(LogTemp, Warning, "WatchIntProperty: Property %ls is not Integer type", *PropertyName);
 			return PropertySet;
 		}
 
@@ -877,7 +877,7 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveTool::WatchProperty
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("WatchProperty: Property %s is an unsupported type"), *PropertyName);
+			UE_LOGF(LogTemp, Warning, "WatchProperty: Property %ls is an unsupported type", *PropertyName);
 		}
 	}
 	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
@@ -976,7 +976,7 @@ UScriptableInteractiveToolPropertySet* UScriptableInteractiveTool::WatchProperty
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("WatchProperty: Property Type for Property %s is not currently supported"), *PropertyName)
+		UE_LOGF(LogTemp, Warning, "WatchProperty: Property Type for Property %ls is not currently supported", *PropertyName)
 
 		//PropertySet->WatchProperty<uint32>(
 		//	[this, ArrayIndex, Property, PropertySet]()->uint32 { 
@@ -1010,7 +1010,7 @@ void UScriptableInteractiveTool::CreateTRSGizmo(
 
 	if (Gizmos.Contains(Identifier) || Identifier.Len() == 0)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[CreateTRSGizmo] Gizmo Identifier %s is invalid or already in use!"), *Identifier);
+		UE_LOGF(LogTemp, Warning, "[CreateTRSGizmo] Gizmo Identifier %ls is invalid or already in use!", *Identifier);
 		return;
 	}
 
@@ -1050,7 +1050,7 @@ void UScriptableInteractiveTool::CreateTRSGizmo(
 
 	if (SubElements == ETransformGizmoSubElements::None)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[CreateTRSGizmo] Cannot create a Transform Gizmo thath as no sub-widgets"));
+		UE_LOGF(LogTemp, Warning, "[CreateTRSGizmo] Cannot create a Transform Gizmo thath as no sub-widgets");
 		return;
 	}
 
@@ -1059,7 +1059,7 @@ void UScriptableInteractiveTool::CreateTRSGizmo(
 		UE::TransformGizmoUtil::CreateCustomTransformGizmo(GetToolManager(), SubElements, this, Identifier);
 	if (NewGizmo == nullptr)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[CreateTRSGizmo] Gizmo creation failed"));
+		UE_LOGF(LogTemp, Warning, "[CreateTRSGizmo] Gizmo creation failed");
 		return;
 	}
 
@@ -1138,7 +1138,7 @@ void UScriptableInteractiveTool::DestroyTRSGizmo(
 	TObjectPtr<UCombinedTransformGizmo>* Found = Gizmos.Find(Identifier);
 	if ( Found == nullptr )
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[DestroyTRSGizmo] Gizmo Identifier %s could not be found"), *Identifier);
+		UE_LOGF(LogTemp, Warning, "[DestroyTRSGizmo] Gizmo Identifier %ls could not be found", *Identifier);
 		return;
 	}
 
@@ -1168,7 +1168,7 @@ void UScriptableInteractiveTool::SetGizmoVisible(
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[SetGizmoVisible] Gizmo Identifier %s could not be found"), *Identifier);
+		UE_LOGF(LogTemp, Warning, "[SetGizmoVisible] Gizmo Identifier %ls could not be found", *Identifier);
 	}
 }
 
@@ -1193,7 +1193,7 @@ void UScriptableInteractiveTool::SetGizmoTransform(
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[SetGizmoTransform] Gizmo Identifier %s could not be found"), *Identifier);
+		UE_LOGF(LogTemp, Warning, "[SetGizmoTransform] Gizmo Identifier %ls could not be found", *Identifier);
 	}
 }
 
@@ -1208,7 +1208,7 @@ FTransform UScriptableInteractiveTool::GetGizmoTransform(
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[GetGizmoTransform] Gizmo Identifier %s could not be found"), *Identifier);
+		UE_LOGF(LogTemp, Warning, "[GetGizmoTransform] Gizmo Identifier %ls could not be found", *Identifier);
 		return FTransform::Identity;
 	}
 }
@@ -1236,11 +1236,11 @@ void UScriptableInteractiveTool::AddLogMessage(FText Message, bool bHighlighted)
 	{
 		if (bHighlighted)
 		{
-			UE_LOG(LogScriptableInteractiveTool, Warning, TEXT("%s"), *Message.ToString() );
+			UE_LOGF(LogScriptableInteractiveTool, Warning, "%ls", *Message.ToString() );
 		}
 		else
 		{
-			UE_LOG(LogScriptableInteractiveTool, Display, TEXT("%s"), *Message.ToString() );
+			UE_LOGF(LogScriptableInteractiveTool, Display, "%ls", *Message.ToString() );
 		}
 	}
 }

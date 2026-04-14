@@ -49,7 +49,7 @@ struct FTmvMediaTranscodeJobListItem : public TSharedFromThis<FTmvMediaTranscode
 		}
 		else
 		{
-			UE_LOG(LogTmvMediaEditor, Error, TEXT("Unable to build list items: invalid transcode list."));
+			UE_LOGF(LogTmvMediaEditor, Error, "Unable to build list items: invalid transcode list.");
 		}
 		return Items;
 	}
@@ -59,7 +59,7 @@ struct FTmvMediaTranscodeJobListItem : public TSharedFromThis<FTmvMediaTranscode
 	{
 		if (!InList)
 		{
-			UE_LOG(LogTmvMediaEditor, Error, TEXT("Unable to refresh list items: invalid transcode list."));
+			UE_LOGF(LogTmvMediaEditor, Error, "Unable to refresh list items: invalid transcode list.");
 			return;
 		}
 		
@@ -904,7 +904,7 @@ void STmvMediaTranscodeList::CopySelectedJobs()
 	TArray<TSharedPtr<FTmvMediaTranscodeJobListItem>> SelectedItems = JobListView->GetSelectedItems();
 	if (SelectedItems.IsEmpty())
 	{
-		UE_LOG(LogTmvMediaEditor, Warning, TEXT("No items selected."));
+		UE_LOGF(LogTmvMediaEditor, Warning, "No items selected.");
 		return;
 	}
 	
@@ -955,7 +955,7 @@ void STmvMediaTranscodeList::Paste()
 
 	if (!PastedText.StartsWith(UE::TmvMediaEditor::TranscodeList::JobClipboardPrefix))
 	{
-		UE_LOG(LogTmvMediaEditor, Error, TEXT("Paste Jobs: clipboard data is not the expected format."));
+		UE_LOGF(LogTmvMediaEditor, Error, "Paste Jobs: clipboard data is not the expected format.");
 		return;
 	}
 
@@ -966,13 +966,13 @@ void STmvMediaTranscodeList::Paste()
 	
 	if (!UE::TmvMedia::TranscodeSerialization::DeserializeTranscodeListItemsFromJson(Reader, Items))
 	{
-		UE_LOG(LogTmvMediaEditor, Error, TEXT("Paste Jobs: Failed to parse clipboard data."));
+		UE_LOGF(LogTmvMediaEditor, Error, "Paste Jobs: Failed to parse clipboard data.");
 		return;
 	}
 
 	if (Items.IsEmpty())
 	{
-		UE_LOG(LogTmvMediaEditor, Error, TEXT("Paste Jobs: Pasted item list is empty."));
+		UE_LOGF(LogTmvMediaEditor, Error, "Paste Jobs: Pasted item list is empty.");
 		return;
 	}
 

@@ -102,7 +102,7 @@ void UPCGLandscapeData::PostLoad()
 		}
 		else
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Was unable to load landscape in landscape data"));
+			UE_LOGF(LogPCG, Warning, "Was unable to load landscape in landscape data");
 		}
 	}
 
@@ -580,7 +580,7 @@ const UPCGBasePointData* UPCGLandscapeData::CreateBasePointData(FPCGContext* Con
 		}
 
 		check(NumPoints - PointsBeforeNum <= PointCountUpperBound);
-		UE_LOG(LogPCG, Verbose, TEXT("Landscape %s extracted %d of %d potential points"), *LandscapeProxy->GetFName().ToString(), NumPoints - PointsBeforeNum, PointCountUpperBound);
+		UE_LOGF(LogPCG, Verbose, "Landscape %ls extracted %d of %d potential points", *LandscapeProxy->GetFName().ToString(), NumPoints - PointsBeforeNum, PointCountUpperBound);
 	}
 
 	return Data;
@@ -737,7 +737,7 @@ void UPCGLandscapeData::InitializeTargetMetadata(const FPCGInitializeFromDataPar
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Landscape data is unable to access the landscape cache (Note: Will happen if there is no PCG world actor."));
+		UE_LOGF(LogPCG, Error, "Landscape data is unable to access the landscape cache (Note: Will happen if there is no PCG world actor.");
 	}
 
 	// Create secondary attributes as we need them

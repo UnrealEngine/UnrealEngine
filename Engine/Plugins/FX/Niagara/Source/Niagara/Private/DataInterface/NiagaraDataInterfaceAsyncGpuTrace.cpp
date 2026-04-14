@@ -162,7 +162,7 @@ bool UNiagaraDataInterfaceAsyncGpuTrace::InitPerInstanceData(void* PerInstanceDa
 	// if nothing is supported then we shouldn't bother with initializing things
 	if (PIData->ProviderType == ENDICollisionQuery_AsyncGpuTraceProvider::None)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Failed to find a supported provider when initializing %s with TraceProvider = %s.  Failed to initialize System %s."),
+		UE_LOGF(LogNiagara, Warning, "Failed to find a supported provider when initializing %ls with TraceProvider = %ls.  Failed to initialize System %ls.",
 			*GetPathNameSafe(this),
 			*StaticEnum<ENDICollisionQuery_AsyncGpuTraceProvider::Type>()->GetDisplayValueAsText(TraceProvider).ToString(),
 			*GetPathNameSafe(InSystemInstance->GetSystem()));

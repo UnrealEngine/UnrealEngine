@@ -1530,7 +1530,7 @@ namespace UE::Interchange::Private::MeshHelper
 			const TOptional<UE::Interchange::FMeshPayloadData>& MorphTargetPayloadData = Pair.Value;
 			if (!MorphTargetPayloadData.IsSet())
 			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("Empty morph target optional payload data [%s]."), *MorphTargetUniqueId);
+				UE_LOGF(LogInterchangeImport, Error, "Empty morph target optional payload data [%ls].", *MorphTargetUniqueId);
 				continue;
 			}
 
@@ -1540,7 +1540,7 @@ namespace UE::Interchange::Private::MeshHelper
 			const int32 DestinationVertexIndexMax = VertexOffset + SourceMeshVertexCount;
 			if (DestinationMeshDescription.Vertices().Num() <= (DestinationVertexIndexMax - 1))
 			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("Corrupted morph target optional payload data [%s]."), *MorphTargetUniqueId);
+				UE_LOGF(LogInterchangeImport, Error, "Corrupted morph target optional payload data [%ls].", *MorphTargetUniqueId);
 				continue;
 			}
 
@@ -1589,7 +1589,7 @@ namespace UE::Interchange::Private::MeshHelper
 
 			if (MorphTargetName != MorphTargetNameBase)
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Duplicate morph target '%s' found, renamed to '%s'."), *MorphTargetNameBase, *MorphTargetName.ToString());
+				UE_LOGF(LogInterchangeImport, Warning, "Duplicate morph target '%ls' found, renamed to '%ls'.", *MorphTargetNameBase, *MorphTargetName.ToString());
 			}
 
 			//Systemic morph target normals registration can be memory expensive for large mesh description (UE-348667).
@@ -1962,8 +1962,8 @@ namespace UE::Interchange::Private::MeshHelper
 			// bone influence data (based on the description's supplied stride data) later on is safe. 
 			if (FString Reason; !Description.IsValid(&Reason))
 			{
-				UE_LOG(LogInterchangeImport, Warning 
-					,TEXT("Invalid description while building nanite assembly data for mesh '%s' - %s")
+				UE_LOGF(LogInterchangeImport, Warning 
+					,"Invalid description while building nanite assembly data for mesh '%ls' - %ls"
 					,*MeshFactoryNode->GetDisplayLabel()
 					,*Reason
 				);
@@ -1973,9 +1973,9 @@ namespace UE::Interchange::Private::MeshHelper
 			// Skeletal mesh assemblies must have binding data.
 			if (IsSkeletalMesh() && Description.BoneInfluences.IsEmpty())
 			{
-				UE_LOG(LogInterchangeImport, Warning
-					,TEXT("Invalid description while building nanite assembly data for mesh '%s' - Skeletal "
-						  "meshes must have at least one bone influence per instance.")
+				UE_LOGF(LogInterchangeImport, Warning
+					,"Invalid description while building nanite assembly data for mesh '%ls' - Skeletal "
+						  "meshes must have at least one bone influence per instance."
 					,*MeshFactoryNode->GetDisplayLabel()
 				);
 				return;
@@ -2037,8 +2037,8 @@ namespace UE::Interchange::Private::MeshHelper
 			// Report invalid instance indices
 			if (NumInstancesWithInvalidPartIndex > 0)
 			{
-				UE_LOG(LogInterchangeImport, Warning
-					, TEXT("Nanite assembly description part index data for mesh '%s' contains one or more invalid indices.")
+				UE_LOGF(LogInterchangeImport, Warning
+					, "Nanite assembly description part index data for mesh '%ls' contains one or more invalid indices."
 					, *MeshFactoryNode->GetDisplayLabel()
 				);
 			}
@@ -2056,8 +2056,8 @@ namespace UE::Interchange::Private::MeshHelper
 
 			if (!Builder.GetData().IsValid())
 			{
-				UE_LOG(LogInterchangeImport, Warning
-					,TEXT("Nanite assembly builder data for mesh '%s' is invalid, skipping.")
+				UE_LOGF(LogInterchangeImport, Warning
+					,"Nanite assembly builder data for mesh '%ls' is invalid, skipping."
 					, *MeshFactoryNode->GetDisplayLabel()
 				);
 				return;
@@ -2082,8 +2082,8 @@ namespace UE::Interchange::Private::MeshHelper
 			{
 				SetNaniteEnabled(bOriginalNaniteEnabledValue);
 
-				UE_LOG(LogInterchangeImport, Warning
-					, TEXT("Failed to apply assembly builder data to mesh '%s', skipping.")
+				UE_LOGF(LogInterchangeImport, Warning
+					, "Failed to apply assembly builder data to mesh '%ls', skipping."
 					, * MeshFactoryNode->GetDisplayLabel()
 				);
 				return;
@@ -2265,7 +2265,7 @@ namespace UE::Interchange::Private::MeshHelper
 				{
 					Message.Append(FString::Printf(TEXT("... %s\n"), *PartUid));
 				}
-				UE_LOG(LogInterchangeImport, Warning, TEXT("%s"), *Message);
+				UE_LOGF(LogInterchangeImport, Warning, "%ls", *Message);
 			}
 
 			return bFoundAtLeastOnePartObject;

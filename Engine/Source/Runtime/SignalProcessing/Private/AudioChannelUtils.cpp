@@ -48,7 +48,7 @@ namespace Audio::ChannelUtils
 					}
 					else
 					{
-						UE_LOG(LogSignalProcessing, Error, TEXT("Invalid channel index '%d' in AudioDefaultChannelOrder in ini file."), i);
+						UE_LOGF(LogSignalProcessing, Error, "Invalid channel index '%d' in AudioDefaultChannelOrder in ini file.", i);
 						bOverridden = false;
 						break;
 					}
@@ -74,7 +74,7 @@ namespace Audio::ChannelUtils
 
 				if (!bIsValid)
 				{
-					UE_LOG(LogSignalProcessing, Error, TEXT("Invalid channel index or duplicate entries in AudioDefaultChannelOrder in ini file."));
+					UE_LOGF(LogSignalProcessing, Error, "Invalid channel index or duplicate entries in AudioDefaultChannelOrder in ini file.");
 				}
 				else
 				{

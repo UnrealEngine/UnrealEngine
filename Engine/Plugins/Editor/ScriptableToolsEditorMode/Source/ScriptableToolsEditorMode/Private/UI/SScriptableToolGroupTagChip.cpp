@@ -92,7 +92,7 @@ void SScriptableToolGroupTagChip::Construct(const FArguments& InArgs)
 							.ContentPadding(0)
 							.OnClicked_Lambda([WeakSelf]()
 								{
-									//UE_LOG(LogScriptableToolEditor, Log, TEXT("Clear button clicked!"))
+									//UE_LOGF(LogScriptableToolEditor, Log, "Clear button clicked!")
 										const TSharedPtr<SScriptableToolGroupTagChip> Self = WeakSelf.Pin();
 									if (Self.IsValid() && Self->OnClearPressed.IsBound())
 									{

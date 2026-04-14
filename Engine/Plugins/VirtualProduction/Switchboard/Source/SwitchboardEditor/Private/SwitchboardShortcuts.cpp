@@ -235,7 +235,7 @@ FString GetShortcutLocationDir(EShortcutLocation Location)
 	const HRESULT Hres = SHGetKnownFolderPath(*KnownFolder, 0, nullptr, &OutKnownFolderPath);
 	if (FAILED(Hres))
 	{
-		UE_LOG(LogSwitchboardPlugin, Log, TEXT("SHGetKnownFolderPath failed with HRESULT %08X"), Hres);
+		UE_LOGF(LogSwitchboardPlugin, Log, "SHGetKnownFolderPath failed with HRESULT %08X", Hres);
 		return FString();
 	}
 

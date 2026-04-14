@@ -72,7 +72,7 @@ static bool bDoNotCompensate = false;
 
 FKeyHandle AddOrUpdateKey(FMovieSceneControlRigSpaceChannel* Channel, UMovieSceneSection* SectionToKey, FFrameNumber Time, ISequencer& Sequencer, const FGuid& InObjectBindingID, FTrackInstancePropertyBindings* PropertyBindings)
 {
-	UE_LOG(LogControlRigEditor, Log, TEXT("We don't support adding keys to the Space Channel via the + key. Please use the Space Channel Area in the Animation Panel"));
+	UE_LOGF(LogControlRigEditor, Log, "We don't support adding keys to the Space Channel via the + key. Please use the Space Channel Area in the Animation Panel");
 
 	FKeyHandle Handle = FKeyHandle::Invalid();
 

@@ -1210,7 +1210,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 						bSendMissingPluginNotification = true;
 
 						const FString Message = FString::Printf(TEXT("%s seems to require a missing a plugin."), *Pin->GetPackage()->GetPathName());
-						UE_LOG(LogRigVMDeveloper, Error, TEXT("%s"), *Message);
+						UE_LOGF(LogRigVMDeveloper, Error, "%ls", *Message);
 
 						FNotificationInfo Info(FText::FromString(Message));
 						Info.bUseSuccessFailIcons = true;
@@ -1898,7 +1898,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 			Graph->RuntimeAST = WorkData.AST;
 		}
 #if UE_BUILD_DEBUG
-		//UE_LOG(LogRigVMDeveloper, Display, TEXT("%s"), *AST->DumpDot());
+		//UE_LOGF(LogRigVMDeveloper, Display, "%ls", *AST->DumpDot());
 #endif
 	}
 	ensure(WorkData.AST.IsValid());
@@ -1984,7 +1984,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				if (!InterfaceOperand)
 				{
 					bAllArgumentsValid = false;
-					UE_LOG(LogRigVMDeveloper, Warning, TEXT("Cannot convert function to callable '%s', missing interface operand for argument '%s'."), *Pair.Key, *FunctionArgument.Name.ToString());
+					UE_LOGF(LogRigVMDeveloper, Warning, "Cannot convert function to callable '%ls', missing interface operand for argument '%ls'.", *Pair.Key, *FunctionArgument.Name.ToString());
 					break;
 				}
 
@@ -3960,7 +3960,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 		const FRigVMCallableInfo* NewCallable = ByteCode.FindCallable(OldCallable->FunctionHash);
 		if (!ensure(NewCallable != nullptr))
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("'%s': Unexpected missing callable '%s' when inlining function '%s'."),
+			UE_LOGF(LogRigVMDeveloper, Error, "'%ls': Unexpected missing callable '%ls' when inlining function '%ls'.",
 				*GetPackage()->GetPathName(), *OldCallable->Name.ToString(), *Header.LibraryPointer.GetLibraryNodePath());
 			return false;
 		}
@@ -4113,10 +4113,10 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 				// for now variable paths are not supported for mapping.
 				if (OuterVariablePath.Contains(TEXT(".")))
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogRigVMDeveloper,
 						Error,
-						TEXT("Variable '%s' on function '%s' is mapped to path '%s'. Property paths on variable mappings are not yet supported."),
+						"Variable '%ls' on function '%ls' is mapped to path '%ls'. Property paths on variable mappings are not yet supported.",
 						*InnerVariableName.ToString(),
 						*FunctionReferenceNode->GetReferencedFunctionHeader().Name.ToString(),
 						*OuterVariablePath);

@@ -144,7 +144,7 @@ void UGroomSolverComponent::SelectDynamicCurves()
 
 				if(!bHasValidBounds)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Groom solver max distance should be higher than the min distance"))
+					UE_LOGF(LogTemp, Warning, "Groom solver max distance should be higher than the min distance")
 				}
 				
 				const uint32 NumGroups = GroomComponent->GetGroupCount();
@@ -210,7 +210,7 @@ void UGroomSolverComponent::SelectDynamicCurves()
 						PointOffset += NumTotalPoints;
 						
 						// Keep it for now for debugging since it is WIP
-                        //UE_LOG(LogTemp, Log, TEXT("Num Curves = %d Distance Ratio = %f Simulated Curves = %d | Num LODs = %d | Points Scale = %f"),
+                        //UE_LOGF(LogTemp, Log, "Num Curves = %d Distance Ratio = %f Simulated Curves = %d | Num LODs = %d | Points Scale = %f",
 						//	NumTotalCurves, DistanceRatio, NumDynamicCurves, FMath::CeilLogTwo(NumTotalCurves), PointsScale);
 					}
 				}

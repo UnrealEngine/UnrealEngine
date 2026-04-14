@@ -352,7 +352,7 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("Trying to compile OpenColorIO shader %s at run-time, which is not supported on consoles!"), *InColorTransform->GetFriendlyName());
+		UE_LOGF(LogShaders, Fatal, "Trying to compile OpenColorIO shader %ls at run-time, which is not supported on consoles!", *InColorTransform->GetFriendlyName());
 	}
 	else
 	{
@@ -418,14 +418,14 @@ void FOpenColorIOShaderMap::Compile(FOpenColorIOTransformResource* InColorTransf
 				}
 				else if (ShaderType)
 				{
-					UE_LOG(LogShaders, Display, TEXT("Skipping compilation of %s as it isn't supported on this target type."), *InColorTransform->GetFriendlyName());
+					UE_LOGF(LogShaders, Display, "Skipping compilation of %ls as it isn't supported on this target type.", *InColorTransform->GetFriendlyName());
 					InColorTransform->RemoveOutstandingCompileId(CompilingId);
 				}
 			}
   
 			if (!CorrespondingTransform)
 			{
-				UE_LOG(LogShaders, Log, TEXT("		%u Shaders"), NumShaders);
+				UE_LOGF(LogShaders, Log, "		%u Shaders", NumShaders);
 			}
 
 			// Register this shader map in the global script->shadermap map
@@ -511,7 +511,7 @@ bool FOpenColorIOShaderMap::TryToAddToExistingCompilationTask(FOpenColorIOTransf
 	{
 		CorrespondingColorTransforms->AddUnique(InColorTransform);
 
-		UE_LOG(LogShaders, Log, TEXT("TryToAddToExistingCompilationTask %p %d"), InColorTransform, GetCompilingId());
+		UE_LOGF(LogShaders, Log, "TryToAddToExistingCompilationTask %p %d", InColorTransform, GetCompilingId());
 
 		return true;
 	}
@@ -528,7 +528,7 @@ bool FOpenColorIOShaderMap::IsOpenColorIOShaderComplete(const FOpenColorIOTransf
 	{
 		if (!bSilent)
 		{
-			UE_LOG(LogShaders, Warning, TEXT("Incomplete shader %s, missing FOpenColorIOShader %s."), *InColorTransform->GetFriendlyName(), InShaderType->GetName());
+			UE_LOGF(LogShaders, Warning, "Incomplete shader %ls, missing FOpenColorIOShader %ls.", *InColorTransform->GetFriendlyName(), InShaderType->GetName());
 		}
 		return false;
 	}

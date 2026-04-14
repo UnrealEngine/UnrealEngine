@@ -63,7 +63,7 @@ bool FRtspMediaPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions
 	
 	CurrentUrl = InUrl;
 	
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Reading options"));
+	UE_LOGF(LogRtspMedia, Verbose, "Reading options");
 	const int64 MaxQueuedVideoSamplesOption = InOptions->GetMediaOption(RtspMedia::Option::MaxQueuedVideoSamples, static_cast<int64>(RtspMedia::Default::MaxQueuedVideoSamples));
 	Samples = MakeUnique<FMediaSamples>(RtspMedia::Default::MaxQueuedAudioSamples, static_cast<int32>(FMath::Clamp(MaxQueuedVideoSamplesOption, 2, 16)));
 
@@ -135,7 +135,7 @@ void FRtspMediaPlayer::Close()
 		return;
 	}
 	
-	UE_LOG(LogRtspMedia, Log, TEXT("Closing media player"));
+	UE_LOGF(LogRtspMedia, Log, "Closing media player");
 	
 	ResetRestartState();
 
@@ -179,7 +179,7 @@ void FRtspMediaPlayer::HandleOnClientStateChanged(ERtspClientState InNewState, E
 		case ERtspClientState::Playing:
 			if (!RtpDecoder.IsValid() || !RtpDecoder->Start())
 			{
-				UE_LOG(LogRtspMedia, Error, TEXT("Failed to start RTP decoder"));
+				UE_LOGF(LogRtspMedia, Error, "Failed to start RTP decoder");
 				SetState(EMediaState::Error);
 				EventSink.ReceiveMediaEvent(EMediaEvent::MediaOpenFailed);
 				// If the decoder fails to start we intentionally close the media source rather than trigger a retry.
@@ -209,7 +209,7 @@ void FRtspMediaPlayer::HandleOnRtpPacketReceived(FRtpPacket InPacket)
 {
 	if (!RtpDecoder.IsValid())
 	{
-		UE_LOG(LogRtspMedia, Verbose, TEXT("RTP decoder was not available when packet was received"));
+		UE_LOGF(LogRtspMedia, Verbose, "RTP decoder was not available when packet was received");
 		return;
 	}
 	
@@ -218,11 +218,11 @@ void FRtspMediaPlayer::HandleOnRtpPacketReceived(FRtpPacket InPacket)
 
 void FRtspMediaPlayer::HandleOnSdpSessionReceived(const FSdpSession& Session)
 {
-	UE_LOG(LogRtspMedia, Verbose, TEXT("SDP received"));
+	UE_LOGF(LogRtspMedia, Verbose, "SDP received");
 
 	if (!Session.HasVideo())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("No video track present within SDP session"));
+		UE_LOGF(LogRtspMedia, Error, "No video track present within SDP session");
 		HandlePlayerError();
 		return;
 	}
@@ -251,7 +251,7 @@ void FRtspMediaPlayer::HandleOnSdpSessionReceived(const FSdpSession& Session)
 		DecoderPollIntervalMs,
 		bProvideCpuBufferOption))
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Failed to initialise decoder"));
+		UE_LOGF(LogRtspMedia, Error, "Failed to initialise decoder");
 		SetState(EMediaState::Error);
 		EventSink.ReceiveMediaEvent(EMediaEvent::MediaOpenFailed);
 		Close();
@@ -267,7 +267,7 @@ void FRtspMediaPlayer::HandleOnSdpSessionReceived(const FSdpSession& Session)
 
 void FRtspMediaPlayer::HandleOnVideoDimensions(int32 InWidth, int32 InHeight)
 {
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Player was provided with updated video dimensions. Width: %d Height: %d"), InWidth, InHeight);
+	UE_LOGF(LogRtspMedia, Verbose, "Player was provided with updated video dimensions. Width: %d Height: %d", InWidth, InHeight);
 
 	TWeakPtr<FRtspMediaPlayer> WeakSelf = AsWeak();
 	AsyncTask(ENamedThreads::GameThread, [WeakSelf, InWidth, InHeight]
@@ -326,7 +326,7 @@ void FRtspMediaPlayer::ResetRestartState()
 
 void FRtspMediaPlayer::InitializeClient()
 {
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Initialising RTSP Client"));
+	UE_LOGF(LogRtspMedia, Verbose, "Initialising RTSP Client");
 
 	RtspClient = MakeUnique<FRtspClient>();
 
@@ -365,7 +365,7 @@ void FRtspMediaPlayer::HandlePlayerError()
 
 	if (RestartAttempts >= MaxRestartAttempts)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Reached the max number of client restart attempts (%d). Stopping."), MaxRestartAttempts);
+		UE_LOGF(LogRtspMedia, Warning, "Reached the max number of client restart attempts (%d). Stopping.", MaxRestartAttempts);
 	}
 	
 	CurrentStatus = EMediaStatus::None;
@@ -392,7 +392,7 @@ void FRtspMediaPlayer::ScheduleRestart()
 	RestartCountdownSeconds = Delay + FMath::FRandRange(0.0f, 1.0f);
 	RestartAttempts++;
 
-	UE_LOG(LogRtspMedia, Log, TEXT("Restarting RTSP client in %.1f seconds. Attempt number %d"), RestartCountdownSeconds, RestartAttempts);
+	UE_LOGF(LogRtspMedia, Log, "Restarting RTSP client in %.1f seconds. Attempt number %d", RestartCountdownSeconds, RestartAttempts);
 
 	CurrentStatus = EMediaStatus::Connecting;
 	CurrentState = EMediaState::Preparing;

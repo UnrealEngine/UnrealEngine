@@ -344,7 +344,7 @@ void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegi
 					{
 						return;
 					}
-					UE_LOG(LogRigVM, Error, TEXT("Localized Registry Function '%s' mismatch for argument '%s'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%s]"), *GlobalFunction->Struct->GetStructCPPName(), CurrentArg.Name, Owner ? *Owner->GetPathName() : TEXT("null"));
+					UE_LOGF(LogRigVM, Error, "Localized Registry Function '%ls' mismatch for argument '%ls'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%ls]", *GlobalFunction->Struct->GetStructCPPName(), CurrentArg.Name, Owner ? *Owner->GetPathName() : TEXT("null"));
 				};
 
 				// do a rough pass to see of all arguments match.
@@ -375,7 +375,7 @@ void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegi
 						const int32* GlobalArgIndex = GlobalArgumentToIndex.Find(ArgName);
 						if (!GlobalArgIndex)
 						{
-							UE_LOG(LogRigVM, Error, TEXT("Localized Registry Function '%s' is missing formerly existing argument '%s'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%s]"), *GlobalFunction->Struct->GetStructCPPName(), *ArgName.ToString(), Owner ? *Owner->GetPathName() : TEXT("null"));
+							UE_LOGF(LogRigVM, Error, "Localized Registry Function '%ls' is missing formerly existing argument '%ls'. Please outdate function instead of changing them in the code and roll back potential changes. Owner: [%ls]", *GlobalFunction->Struct->GetStructCPPName(), *ArgName.ToString(), Owner ? *Owner->GetPathName() : TEXT("null"));
 							continue;
 						}
 						CompareArguments(Arguments[SerializedArgIndex], GlobalFunction->Arguments[*GlobalArgIndex]);

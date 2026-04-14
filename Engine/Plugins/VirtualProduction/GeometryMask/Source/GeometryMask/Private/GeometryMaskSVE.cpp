@@ -14,7 +14,7 @@ FGeometryMaskSceneViewExtension::FGeometryMaskSceneViewExtension(
 	UWorld* InWorld)
 	: FWorldSceneViewExtension(AutoRegister, InWorld)
 {
-	UE_LOG(LogGeometryMask, VeryVerbose, TEXT("SVE registered for world: %s"), *InWorld->GetName());
+	UE_LOGF(LogGeometryMask, VeryVerbose, "SVE registered for world: %ls", *InWorld->GetName());
 	
 	GeometryMaskSubsystemWeak = GEngine->GetEngineSubsystem<UGeometryMaskSubsystem>();
 }

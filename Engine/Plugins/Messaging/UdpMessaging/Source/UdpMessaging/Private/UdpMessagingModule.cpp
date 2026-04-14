@@ -223,7 +223,7 @@ public:
 		// load dependencies
 		if (FModuleManager::Get().LoadModule(TEXT("Networking")) == nullptr)
 		{
-			UE_LOG(LogUdpMessaging, Error, TEXT("The required module 'Networking' failed to load. Plug-in 'UDP Messaging' cannot be used."));
+			UE_LOGF(LogUdpMessaging, Error, "The required module 'Networking' failed to load. Plug-in 'UDP Messaging' cannot be used.");
 
 			return;
 		}
@@ -472,7 +472,7 @@ protected:
 			// Detect 169.254.x.x addresses.
 			if (OutEndpoint.Address.A == 169 &&	OutEndpoint.Address.B == 254)
 			{
-				UE_LOG(LogUdpMessaging, Warning, TEXT("Detected IPv4 address in the form of 169.254.x.x. This is a link assigned address and may prevent you from reach external endpoints. "));
+				UE_LOGF(LogUdpMessaging, Warning, "Detected IPv4 address in the form of 169.254.x.x. This is a link assigned address and may prevent you from reach external endpoints. ");
 			}
 		}
 		return bParsedAddr;
@@ -491,7 +491,7 @@ protected:
 			}
 			else
 			{
-				UE_LOG(LogUdpMessaging, Warning, TEXT("Invalid UDP Messaging Endpoint '%s'"), *EndpointAsString);
+				UE_LOGF(LogUdpMessaging, Warning, "Invalid UDP Messaging Endpoint '%ls'", *EndpointAsString);
 			}
 		}
 		return Endpoints;
@@ -512,7 +512,7 @@ protected:
 		{
 			if (!Settings->UnicastEndpoint.IsEmpty())
 			{
-				UE_LOG(LogUdpMessaging, Warning, TEXT("Invalid setting for UnicastEndpoint '%s' - binding to all local network adapters instead"), *Settings->UnicastEndpoint);
+				UE_LOGF(LogUdpMessaging, Warning, "Invalid setting for UnicastEndpoint '%ls' - binding to all local network adapters instead", *Settings->UnicastEndpoint);
 			}
 
 			UnicastEndpoint = FIPv4Endpoint::Any;
@@ -524,7 +524,7 @@ protected:
 		{
 			if (!Settings->MulticastEndpoint.IsEmpty())
 			{
-				UE_LOG(LogUdpMessaging, Warning, TEXT("Invalid setting for MulticastEndpoint '%s' - using default endpoint '%s' instead"), *Settings->MulticastEndpoint, *UDP_MESSAGING_DEFAULT_MULTICAST_ENDPOINT.ToText().ToString());
+				UE_LOGF(LogUdpMessaging, Warning, "Invalid setting for MulticastEndpoint '%ls' - using default endpoint '%ls' instead", *Settings->MulticastEndpoint, *UDP_MESSAGING_DEFAULT_MULTICAST_ENDPOINT.ToText().ToString());
 			}
 
 			MulticastEndpoint = UDP_MESSAGING_DEFAULT_MULTICAST_ENDPOINT;
@@ -546,7 +546,7 @@ protected:
 		{
 			Settings->SaveConfig();
 		}
-		UE_LOG(LogUdpMessaging, Log, TEXT("Initializing bridge on interface %s to multicast group %s."), *UnicastEndpoint.ToString(), *MulticastEndpoint.ToText().ToString());
+		UE_LOGF(LogUdpMessaging, Log, "Initializing bridge on interface %ls to multicast group %ls.", *UnicastEndpoint.ToString(), *MulticastEndpoint.ToText().ToString());
 
 		TSharedRef<FUdpMessageTransport, ESPMode::ThreadSafe> Transport = MakeShared<FUdpMessageTransport, ESPMode::ThreadSafe>(
 			UnicastEndpoint, MulticastEndpoint, MoveTemp(StaticEndpoints), Settings->ExcludedEndpoints, Settings->MulticastTimeToLive);
@@ -571,7 +571,7 @@ protected:
 		{
 			if (!Settings->TunnelUnicastEndpoint.IsEmpty())
 			{
-				UE_LOG(LogUdpMessaging, Warning, TEXT("Invalid setting for UnicastEndpoint '%s' - binding to all local network adapters instead"), *Settings->UnicastEndpoint);
+				UE_LOGF(LogUdpMessaging, Warning, "Invalid setting for UnicastEndpoint '%ls' - binding to all local network adapters instead", *Settings->UnicastEndpoint);
 			}
 
 			UnicastEndpoint = FIPv4Endpoint::Any;
@@ -583,7 +583,7 @@ protected:
 		{
 			if (!Settings->TunnelMulticastEndpoint.IsEmpty())
 			{
-				UE_LOG(LogUdpMessaging, Warning, TEXT("Invalid setting for MulticastEndpoint '%s' - using default endpoint '%s' instead"), *Settings->MulticastEndpoint, *UDP_MESSAGING_DEFAULT_MULTICAST_ENDPOINT.ToText().ToString());
+				UE_LOGF(LogUdpMessaging, Warning, "Invalid setting for MulticastEndpoint '%ls' - using default endpoint '%ls' instead", *Settings->MulticastEndpoint, *UDP_MESSAGING_DEFAULT_MULTICAST_ENDPOINT.ToText().ToString());
 			}
 
 			MulticastEndpoint = UDP_MESSAGING_DEFAULT_MULTICAST_ENDPOINT;
@@ -596,7 +596,7 @@ protected:
 			Settings->SaveConfig();
 		}
 
-		UE_LOG(LogUdpMessaging, Log, TEXT("Initializing tunnel on interface %s to multicast group %s."), *UnicastEndpoint.ToString(), *MulticastEndpoint.ToText().ToString());
+		UE_LOGF(LogUdpMessaging, Log, "Initializing tunnel on interface %ls to multicast group %ls.", *UnicastEndpoint.ToString(), *MulticastEndpoint.ToText().ToString());
 
 		MessageTunnel = MakeShareable(new FUdpMessageTunnel(UnicastEndpoint, MulticastEndpoint));
 
@@ -611,7 +611,7 @@ protected:
 			}
 			else
 			{
-				UE_LOG(LogUdpMessaging, Warning, TEXT("Invalid UDP RemoteTunnelEndpoint '%s' - skipping"), *Settings->RemoteTunnelEndpoints[EndpointIndex]);
+				UE_LOGF(LogUdpMessaging, Warning, "Invalid UDP RemoteTunnelEndpoint '%ls' - skipping", *Settings->RemoteTunnelEndpoints[EndpointIndex]);
 			}
 		}
 	}
@@ -641,7 +641,7 @@ protected:
 
 			if (Settings->bShareKnownNodesWithActiveConnections)
 			{
-				UE_LOG(LogUdpMessaging, Display, TEXT("Sharing known nodes with endpoints is enabled."));
+				UE_LOGF(LogUdpMessaging, Display, "Sharing known nodes with endpoints is enabled.");
 			}
 		}
 	}

@@ -498,7 +498,7 @@ void UISMEditorTool::OnClicked(const FInputDeviceRay& ClickPos)
 	FMeshSceneRayHit HitResult;
 	if (MeshScene->FindNearestRayIntersection(ClickPos.WorldRay, HitResult))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Hit Component %s, Element Index %d, Triangle %d"),
+		UE_LOGF(LogTemp, Warning, "Hit Component %ls, Element Index %d, Triangle %d",
 			   *HitResult.HitComponent->GetName(), HitResult.HitComponentElementIndex, HitResult.HitMeshTriIndex);
 
 		FSelectedInstance NewItem{ 

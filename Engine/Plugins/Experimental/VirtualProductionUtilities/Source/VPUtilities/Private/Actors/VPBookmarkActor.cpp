@@ -39,7 +39,7 @@ AVPBookmarkActor::AVPBookmarkActor(const FObjectInitializer& ObjectInitializer)
 		}
 		else
 		{
-			UE_LOG(LogVPUtilities, Warning, TEXT("Failed to load bookmark spline: %s"), *GetDefault<UVPBookmarkSettings>()->BookmarkMeshPath.ToString());
+			UE_LOGF(LogVPUtilities, Warning, "Failed to load bookmark spline: %ls", *GetDefault<UVPBookmarkSettings>()->BookmarkMeshPath.ToString());
 		}
 
 	}
@@ -56,7 +56,7 @@ AVPBookmarkActor::AVPBookmarkActor(const FObjectInitializer& ObjectInitializer)
 		}
 		else
 		{
-			UE_LOG(LogVPUtilities, Warning, TEXT("Failed to load bookmark material: %s"), *GetDefault<UVPBookmarkSettings>()->BookmarkMaterialPath.ToString());
+			UE_LOGF(LogVPUtilities, Warning, "Failed to load bookmark material: %ls", *GetDefault<UVPBookmarkSettings>()->BookmarkMaterialPath.ToString());
 		}
 	}
 	//Apply found material to all material slots on the BookmarkMeshComponent
@@ -83,7 +83,7 @@ AVPBookmarkActor::AVPBookmarkActor(const FObjectInitializer& ObjectInitializer)
 		}
 		else
 		{
-			UE_LOG(LogVPUtilities, Warning, TEXT("Failed to load bookmark material: %s"), *GetDefault<UVPBookmarkSettings>()->BookmarkSplineMeshPath.ToString());
+			UE_LOGF(LogVPUtilities, Warning, "Failed to load bookmark material: %ls", *GetDefault<UVPBookmarkSettings>()->BookmarkSplineMeshPath.ToString());
 		}
 	}
 
@@ -99,7 +99,7 @@ AVPBookmarkActor::AVPBookmarkActor(const FObjectInitializer& ObjectInitializer)
 		}
 		else
 		{
-			UE_LOG(LogVPUtilities, Warning, TEXT("Failed to load bookmark spline material: %s"), *GetDefault<UVPBookmarkSettings>()->BookmarkSplineMeshMaterialPath.ToString());
+			UE_LOGF(LogVPUtilities, Warning, "Failed to load bookmark spline material: %ls", *GetDefault<UVPBookmarkSettings>()->BookmarkSplineMeshMaterialPath.ToString());
 		}
 	}
 	
@@ -122,7 +122,7 @@ AVPBookmarkActor::AVPBookmarkActor(const FObjectInitializer& ObjectInitializer)
 		}
 		else
 		{
-			UE_LOG(LogVPUtilities, Warning, TEXT("Failed to load bookmark spline material: %s"), *GetDefault<UVPBookmarkSettings>()->BookmarkLabelMaterialPath.ToString());
+			UE_LOGF(LogVPUtilities, Warning, "Failed to load bookmark spline material: %ls", *GetDefault<UVPBookmarkSettings>()->BookmarkLabelMaterialPath.ToString());
 		}
 	}
 
@@ -165,7 +165,7 @@ void AVPBookmarkActor::CaptureSnapshot()
 #if WITH_EDITOR
 	if (!SceneCaptureComponent->TextureTarget)
 	{
-		UE_LOG(LogVPUtilities, Verbose, TEXT("Creating transient texture target"));
+		UE_LOGF(LogVPUtilities, Verbose, "Creating transient texture target");
 		UTextureRenderTarget2D* NewRenderTarget2D = NewObject<UTextureRenderTarget2D>();
 		NewRenderTarget2D->RenderTargetFormat = RTF_RGBA8_SRGB;
 		
@@ -187,7 +187,7 @@ void AVPBookmarkActor::CaptureSnapshot()
 	}
 	if (!SnapshotTexture)
 	{
-		UE_LOG(LogVPUtilities, Verbose, TEXT("Creating transient snapshot texture"));
+		UE_LOGF(LogVPUtilities, Verbose, "Creating transient snapshot texture");
 		SnapshotTexture = UTexture2D::CreateTransient(SceneCaptureComponent->TextureTarget->SizeX, SceneCaptureComponent->TextureTarget->SizeY, EPixelFormat::PF_B8G8R8A8);
 	}
 
@@ -195,7 +195,7 @@ void AVPBookmarkActor::CaptureSnapshot()
 	{
 		if (!SceneCaptureComponent->TextureTarget->GameThread_GetRenderTargetResource())
 		{
-			UE_LOG(LogVPUtilities, Warning, TEXT("Unable to get render target resource"));
+			UE_LOGF(LogVPUtilities, Warning, "Unable to get render target resource");
 			return;
 		}
 		SceneCaptureComponent->CaptureScene();
@@ -223,7 +223,7 @@ void AVPBookmarkActor::UpdateTimestamp()
 
 void AVPBookmarkActor::OnBookmarkActivation_Implementation(UVPBookmark* BookmarkOut, bool bIsActive)
 {
-	UE_LOG(LogVPUtilities, Display, TEXT("Bookmark Created"));
+	UE_LOGF(LogVPUtilities, Display, "Bookmark Created");
 }
 
 void AVPBookmarkActor::OnBookmarkChanged_Implementation(UVPBookmark* BookmarkOut)
@@ -235,7 +235,7 @@ void AVPBookmarkActor::OnBookmarkChanged_Implementation(UVPBookmark* BookmarkOut
 		BookmarkInterface->Execute_GenerateBookmarkName(BookmarkActor);
 	}
 	BookmarkObject = BookmarkOut;
-	UE_LOG(LogVPUtilities, Display, TEXT("Bookmark Updated"));
+	UE_LOGF(LogVPUtilities, Display, "Bookmark Updated");
 }
 
 void AVPBookmarkActor::UpdateBookmarkSplineMeshIndicator_Implementation()
@@ -261,17 +261,17 @@ void AVPBookmarkActor::GenerateBookmarkName_Implementation()
 
 void AVPBookmarkActor::OnActorDroppedFromCarry_Implementation()
 {
-	UE_LOG(LogVPUtilities, Display, TEXT("Bookmark %s dropped from carry by VR Interactor"), *this->GetName());
+	UE_LOGF(LogVPUtilities, Display, "Bookmark %ls dropped from carry by VR Interactor", *this->GetName());
 }
 
 void AVPBookmarkActor::OnActorSelectedForTransform_Implementation()
 {
-	UE_LOG(LogVPUtilities, Display, TEXT("Bookmark %s selected by VR Interactor"), *this->GetName());
+	UE_LOGF(LogVPUtilities, Display, "Bookmark %ls selected by VR Interactor", *this->GetName());
 }
 
 void AVPBookmarkActor::OnActorDroppedFromTransform_Implementation()
 {
-	UE_LOG(LogVPUtilities, Display, TEXT("Bookmark %s dropped from transform dragging by VR Interactor"), *this->GetName());
+	UE_LOGF(LogVPUtilities, Display, "Bookmark %ls dropped from transform dragging by VR Interactor", *this->GetName());
 }
 
 

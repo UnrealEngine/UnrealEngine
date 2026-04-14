@@ -93,10 +93,10 @@ void FNiagaraStatelessSetShaderParameterContext::ValidateIncludeStructType(uint3
 		}
 
 		const TCHAR* StructType = Member.GetStructMetadata() ? Member.GetStructMetadata()->GetStructTypeName() : TEXT("null");
-		UE_LOG(LogNiagara, Fatal, TEXT("Shader parameter struct member (%s) at offset (%u) is not of type (%s) struct type is (%s)"), Member.GetName(), StructOffset, StructMetaData->GetStructTypeName(), StructType);
+		UE_LOGF(LogNiagara, Fatal, "Shader parameter struct member (%ls) at offset (%u) is not of type (%ls) struct type is (%ls)", Member.GetName(), StructOffset, StructMetaData->GetStructTypeName(), StructType);
 		return;
 	}
 
-	UE_LOG(LogNiagara, Fatal, TEXT("Failed to find shader parameter struct member type (%s) at offset (%u)"), StructMetaData->GetStructTypeName(), StructOffset);
+	UE_LOGF(LogNiagara, Fatal, "Failed to find shader parameter struct member type (%ls) at offset (%u)", StructMetaData->GetStructTypeName(), StructOffset);
 }
 #endif //DO_CHECK

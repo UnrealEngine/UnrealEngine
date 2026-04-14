@@ -370,7 +370,7 @@ void FloatTest()
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
 	GEngineLoop.PreInit(ArgC, ArgV);
-	UE_LOG(LogBlankProgram, Display, TEXT("Hello World2"));
+	UE_LOGF(LogBlankProgram, Display, "Hello World2");
 	BitstreamTest();
 	IntegerTest();
 	FloatTest();

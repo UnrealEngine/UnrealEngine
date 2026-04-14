@@ -373,14 +373,14 @@ void FShapeProxyComponentProviderRegistry::LogOnce(const UClass* InClass) const
 	
 	if (!QueriedUnregisteredClass.Contains(InClass))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("No shape proxy provider found for class %s. Did you call RegisterProvider for that class?"), *InClass->GetName());
+		UE_LOGF(LogTemp, Warning, "No shape proxy provider found for class %ls. Did you call RegisterProvider for that class?", *InClass->GetName());
 		QueriedUnregisteredClass.Add(InClass);
 	}
 }
 
 void FShapeProxyComponentProviderRegistry::LogNull()
 {
-	UE_LOG(LogTemp, Warning, TEXT("Null proxy provided."));
+	UE_LOGF(LogTemp, Warning, "Null proxy provided.");
 }
 
 #undef LOCTEXT_NAMESPACE

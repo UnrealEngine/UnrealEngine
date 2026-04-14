@@ -370,7 +370,7 @@ namespace UE::MultiUserClient::Replication
 		const FOnlineClient* ClientToAssignTo = ClientManager.FindClient(ClientId);
 		if (!ensure(ClientToAssignTo))
 		{
-			UE_LOG(LogConcert, Error, TEXT("Property Reassignment: The target client is not editable."));
+			UE_LOGF(LogConcert, Error, "Property Reassignment: The target client is not editable.");
 			return;
 		}
 
@@ -430,8 +430,8 @@ namespace UE::MultiUserClient::Replication
 	{
 		if (InProgressOperation && !ClientManager.FindClient(InProgressOperation->AssignedToClient))
 		{
-			UE_LOG(LogConcert, Warning,
-				TEXT("Client %s disconnected while reassigning objects to it. Cancelling the operation however object may already have been removed on other clients."),
+			UE_LOGF(LogConcert, Warning,
+				"Client %ls disconnected while reassigning objects to it. Cancelling the operation however object may already have been removed on other clients.",
 				*InProgressOperation->AssignedToClient.ToString()
 				);
 			InProgressOperation.Reset();
@@ -472,7 +472,7 @@ namespace UE::MultiUserClient::Replication
 		const FOnlineClient* ClientToAssignTo = ClientManager.FindClient(InProgressOperation->AssignedToClient);
 		if (!ensureMsgf(ClientToAssignTo, TEXT("FReassignObjectPropertiesLogic should have cancelled the change upon disconnect")))
 		{
-			UE_LOG(LogConcert, Error, TEXT("Property Reassignment: The target client is no longer editable."));
+			UE_LOGF(LogConcert, Error, "Property Reassignment: The target client is no longer editable.");
 			return;
 		}
 		
@@ -484,7 +484,7 @@ namespace UE::MultiUserClient::Replication
 		});
 		if (!bAtLeastOneSucceeded)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Property Reassignment: No reassignment will take place because all remote clients failed."));
+			UE_LOGF(LogConcert, Warning, "Property Reassignment: No reassignment will take place because all remote clients failed.");
 			InProgressOperation.Reset();
 			return;
 		}
@@ -508,7 +508,7 @@ namespace UE::MultiUserClient::Replication
 		});
 		if (!ensure(SubmitOperation))
 		{
-			UE_LOG(LogConcert, Error, TEXT("Property Reassignment: Failed to give target client properties."));
+			UE_LOGF(LogConcert, Error, "Property Reassignment: Failed to give target client properties.");
 			return;
 		}
 		

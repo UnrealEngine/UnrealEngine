@@ -126,7 +126,7 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 	const TArray<UAnimSequence*> AnimSequences = GetObjectInstancesSorted<UAnimSequence>();
 	const TArray<UAnimationCompressionLibraryDatabase*> Databases = GetObjectInstancesSorted<UAnimationCompressionLibraryDatabase>();
 
-	UE_LOG(LogAnimationCompression, Log, TEXT("===== Bone Compression Setting Assets ====="));
+	UE_LOGF(LogAnimationCompression, Log, "===== Bone Compression Setting Assets =====");
 	for (const UAnimBoneCompressionSettings* Settings : BoneSettings)
 	{
 		int32 NumReferences = 0;
@@ -144,12 +144,12 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 			TotalSize += Size;
 		}
 
-		UE_LOG(LogAnimationCompression, Log, TEXT("%s ..."), *Settings->GetPathName());
-		UE_LOG(LogAnimationCompression, Log, TEXT("    used by %d / %d (%.1f %%) anim sequences"), NumReferences, AnimSequences.Num(), Percentage(NumReferences, AnimSequences.Num()));
-		UE_LOG(LogAnimationCompression, Log, TEXT("    uses %.2f MB / %.2f MB (%.1f %%)"), BytesToMB(UsedSize), BytesToMB(TotalSize), Percentage(UsedSize, TotalSize));
+		UE_LOGF(LogAnimationCompression, Log, "%ls ...", *Settings->GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "    used by %d / %d (%.1f %%) anim sequences", NumReferences, AnimSequences.Num(), Percentage(NumReferences, AnimSequences.Num()));
+		UE_LOGF(LogAnimationCompression, Log, "    uses %.2f MB / %.2f MB (%.1f %%)", BytesToMB(UsedSize), BytesToMB(TotalSize), Percentage(UsedSize, TotalSize));
 	}
 
-	UE_LOG(LogAnimationCompression, Log, TEXT("===== Bone Compression Codecs ====="));
+	UE_LOGF(LogAnimationCompression, Log, "===== Bone Compression Codecs =====");
 	for (const UAnimBoneCompressionCodec* Codec : BoneCodecs)
 	{
 		int32 NumReferences = 0;
@@ -169,18 +169,18 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 
 		if (Codec->Description.IsEmpty())
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("%s ..."), *Codec->GetPathName());
+			UE_LOGF(LogAnimationCompression, Log, "%ls ...", *Codec->GetPathName());
 		}
 		else
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("%s (%s) ..."), *Codec->GetPathName(), *Codec->Description);
+			UE_LOGF(LogAnimationCompression, Log, "%ls (%ls) ...", *Codec->GetPathName(), *Codec->Description);
 		}
 
-		UE_LOG(LogAnimationCompression, Log, TEXT("    used by %d / %d (%.1f %%) anim sequences"), NumReferences, AnimSequences.Num(), Percentage(NumReferences, AnimSequences.Num()));
-		UE_LOG(LogAnimationCompression, Log, TEXT("    uses %.2f MB / %.2f MB (%.1f %%)"), BytesToMB(UsedSize), BytesToMB(TotalSize), Percentage(UsedSize, TotalSize));
+		UE_LOGF(LogAnimationCompression, Log, "    used by %d / %d (%.1f %%) anim sequences", NumReferences, AnimSequences.Num(), Percentage(NumReferences, AnimSequences.Num()));
+		UE_LOGF(LogAnimationCompression, Log, "    uses %.2f MB / %.2f MB (%.1f %%)", BytesToMB(UsedSize), BytesToMB(TotalSize), Percentage(UsedSize, TotalSize));
 	}
 
-	UE_LOG(LogAnimationCompression, Log, TEXT("===== Curve Compression Setting Assets ====="));
+	UE_LOGF(LogAnimationCompression, Log, "===== Curve Compression Setting Assets =====");
 	for (const UAnimCurveCompressionSettings* Settings : CurveSettings)
 	{
 		int32 NumReferences = 0;
@@ -198,12 +198,12 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 			TotalSize += Size;
 		}
 
-		UE_LOG(LogAnimationCompression, Log, TEXT("%s ..."), *Settings->GetPathName());
-		UE_LOG(LogAnimationCompression, Log, TEXT("    used by %d / %d (%.1f %%) anim sequences"), NumReferences, AnimSequences.Num(), Percentage(NumReferences, AnimSequences.Num()));
-		UE_LOG(LogAnimationCompression, Log, TEXT("    uses %.2f MB / %.2f MB (%.1f %%)"), BytesToMB(UsedSize), BytesToMB(TotalSize), Percentage(UsedSize, TotalSize));
+		UE_LOGF(LogAnimationCompression, Log, "%ls ...", *Settings->GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "    used by %d / %d (%.1f %%) anim sequences", NumReferences, AnimSequences.Num(), Percentage(NumReferences, AnimSequences.Num()));
+		UE_LOGF(LogAnimationCompression, Log, "    uses %.2f MB / %.2f MB (%.1f %%)", BytesToMB(UsedSize), BytesToMB(TotalSize), Percentage(UsedSize, TotalSize));
 	}
 
-	UE_LOG(LogAnimationCompression, Log, TEXT("===== Curve Compression Codecs ====="));
+	UE_LOGF(LogAnimationCompression, Log, "===== Curve Compression Codecs =====");
 	for (const UAnimCurveCompressionCodec* Codec : CurveCodecs)
 	{
 		int32 NumReferences = 0;
@@ -221,12 +221,12 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 			TotalSize += Size;
 		}
 
-		UE_LOG(LogAnimationCompression, Log, TEXT("%s ..."), *Codec->GetPathName());
-		UE_LOG(LogAnimationCompression, Log, TEXT("    used by %d / %d (%.1f %%) anim sequences"), NumReferences, AnimSequences.Num(), Percentage(NumReferences, AnimSequences.Num()));
-		UE_LOG(LogAnimationCompression, Log, TEXT("    uses %.2f MB / %.2f MB (%.1f %%)"), BytesToMB(UsedSize), BytesToMB(TotalSize), Percentage(UsedSize, TotalSize));
+		UE_LOGF(LogAnimationCompression, Log, "%ls ...", *Codec->GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "    used by %d / %d (%.1f %%) anim sequences", NumReferences, AnimSequences.Num(), Percentage(NumReferences, AnimSequences.Num()));
+		UE_LOGF(LogAnimationCompression, Log, "    uses %.2f MB / %.2f MB (%.1f %%)", BytesToMB(UsedSize), BytesToMB(TotalSize), Percentage(UsedSize, TotalSize));
 	}
 
-	UE_LOG(LogAnimationCompression, Log, TEXT("===== Animation Compression Library Database Assets ====="));
+	UE_LOGF(LogAnimationCompression, Log, "===== Animation Compression Library Database Assets =====");
 	for (const UAnimationCompressionLibraryDatabase* Database : Databases)
 	{
 		int32 NumReferences = 0;
@@ -249,10 +249,10 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 		const uint32 DatabaseBulkDataSize = DatabaseBulkDataSizeMedium + DatabaseBulkDataSizeLow;
 		const uint32 SequencesSize = Database->CookedCompressedBytes.Num() - DatabaseSize;	// CompressedBytes contains the DB metadata and the sequences but not the bulk data
 
-		UE_LOG(LogAnimationCompression, Log, TEXT("%s ..."), *Database->GetPathName());
-		UE_LOG(LogAnimationCompression, Log, TEXT("    used by %d / %d (%.1f %%) anim sequences"), NumReferences, AnimSequences.Num(), Percentage(NumReferences, AnimSequences.Num()));
-		UE_LOG(LogAnimationCompression, Log, TEXT("    sequences use %.2f MB"), BytesToMB(SequencesSize));
-		UE_LOG(LogAnimationCompression, Log, TEXT("    database uses %.2f MB (%.2f MB streamable)"), BytesToMB(DatabaseTotalSize), BytesToMB(DatabaseBulkDataSize));
+		UE_LOGF(LogAnimationCompression, Log, "%ls ...", *Database->GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "    used by %d / %d (%.1f %%) anim sequences", NumReferences, AnimSequences.Num(), Percentage(NumReferences, AnimSequences.Num()));
+		UE_LOGF(LogAnimationCompression, Log, "    sequences use %.2f MB", BytesToMB(SequencesSize));
+		UE_LOGF(LogAnimationCompression, Log, "    database uses %.2f MB (%.2f MB streamable)", BytesToMB(DatabaseTotalSize), BytesToMB(DatabaseBulkDataSize));
 	}
 
 	LogAnimationCompression.SetVerbosity(OldVerbosity);
@@ -272,43 +272,43 @@ void FACLPlugin::ListAnimSequences(const TArray<FString>& Args)
 	SIZE_T BoneDataTotalSize = 0;
 	SIZE_T CurveDataTotalSize = 0;
 
-	UE_LOG(LogAnimationCompression, Log, TEXT("===== Anim Sequence Assets ====="));
+	UE_LOGF(LogAnimationCompression, Log, "===== Anim Sequence Assets =====");
 	for (const UAnimSequence* AnimSeq : AnimSequences)
 	{
-		UE_LOG(LogAnimationCompression, Log, TEXT("%s ..."), *AnimSeq->GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "%ls ...", *AnimSeq->GetPathName());
 
 		UAnimSequence::FScopedCompressedAnimSequence CompressedAnimSequence = AnimSeq->GetCompressedData();
 		const FCompressedAnimSequence& CompressedData = CompressedAnimSequence.Get();
 		if (CompressedData.BoneCompressionCodec->Description.IsEmpty())
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("    uses bone codec %s"), *CompressedData.BoneCompressionCodec->GetPathName());
+			UE_LOGF(LogAnimationCompression, Log, "    uses bone codec %ls", *CompressedData.BoneCompressionCodec->GetPathName());
 		}
 		else
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("    uses bone codec %s (%s)"), *CompressedData.BoneCompressionCodec->GetPathName(), *CompressedData.BoneCompressionCodec->Description);
+			UE_LOGF(LogAnimationCompression, Log, "    uses bone codec %ls (%ls)", *CompressedData.BoneCompressionCodec->GetPathName(), *CompressedData.BoneCompressionCodec->Description);
 		}
 
 		const SIZE_T BoneDataSize = GetCompressedBoneSize(CompressedData);
-		UE_LOG(LogAnimationCompression, Log, TEXT("    has %.2f KB of bone data"), BytesToKB(BoneDataSize));
+		UE_LOGF(LogAnimationCompression, Log, "    has %.2f KB of bone data", BytesToKB(BoneDataSize));
 
 #if WITH_EDITORONLY_DATA
 		if (CompressedData.CompressedDataStructure)
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("    has a bone error of %.4f cm"), CompressedData.CompressedDataStructure->BoneCompressionErrorStats.MaxError);
+			UE_LOGF(LogAnimationCompression, Log, "    has a bone error of %.4f cm", CompressedData.CompressedDataStructure->BoneCompressionErrorStats.MaxError);
 		}
 #endif
 
-		UE_LOG(LogAnimationCompression, Log, TEXT("    uses curve codec %s"), *CompressedData.CurveCompressionCodec->GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "    uses curve codec %ls", *CompressedData.CurveCompressionCodec->GetPathName());
 
 		const SIZE_T CurveDataSize = GetCompressedCurveSize(CompressedData);
-		UE_LOG(LogAnimationCompression, Log, TEXT("    has %.2f KB of curve data"), BytesToKB(CurveDataSize));
+		UE_LOGF(LogAnimationCompression, Log, "    has %.2f KB of curve data", BytesToKB(CurveDataSize));
 
 		BoneDataTotalSize += BoneDataSize;
 		CurveDataTotalSize += CurveDataSize;
 	}
 
-	UE_LOG(LogAnimationCompression, Log, TEXT("Total bone data size: %.2f MB"), BytesToMB(BoneDataTotalSize));
-	UE_LOG(LogAnimationCompression, Log, TEXT("Total curve data size: %.2f MB"), BytesToMB(CurveDataTotalSize));
+	UE_LOGF(LogAnimationCompression, Log, "Total bone data size: %.2f MB", BytesToMB(BoneDataTotalSize));
+	UE_LOGF(LogAnimationCompression, Log, "Total curve data size: %.2f MB", BytesToMB(CurveDataTotalSize));
 
 	LogAnimationCompression.SetVerbosity(OldVerbosity);
 }
@@ -334,7 +334,7 @@ void FACLPlugin::SetDatabaseVisualFidelity(const TArray<FString>& Args)
 	}
 	else if (Args.Num() != 0)
 	{
-		UE_LOG(LogAnimationCompression, Warning, TEXT("Invalid visual fidelity: %s"), *Args[0]);
+		UE_LOGF(LogAnimationCompression, Warning, "Invalid visual fidelity: %ls", *Args[0]);
 	}
 
 	const TArray<UAnimationCompressionLibraryDatabase*> DatabaseAssets = GetObjectInstancesSorted<UAnimationCompressionLibraryDatabase>();

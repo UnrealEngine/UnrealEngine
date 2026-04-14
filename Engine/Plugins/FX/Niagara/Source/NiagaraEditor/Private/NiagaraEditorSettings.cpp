@@ -787,7 +787,7 @@ bool UNiagaraEditorSettings::IsAllowedAssetObjectByClassUsageInternal(const UObj
 		{
 			if (GbLogFoundButNotAllowedAssets)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to object %s with class %s which is not allowed in this editor context."),
+				UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to object %ls with class %ls which is not allowed in this editor context.",
 					*AssetObject.GetPathName(), *ObjectInPackage->GetPathName(), *ObjectInPackage->GetClass()->GetClassPathName().ToString());
 			}
 			return false;
@@ -801,7 +801,7 @@ bool UNiagaraEditorSettings::IsAllowedAssetObjectByClassUsageInternal(const UObj
 		{
 			if (IsAllowedAssetObjectByClassUsageInternal(*NiagaraNode->GetReferencedAsset(), CheckedAssetObjects) == false)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to referenced asset %s which is not allowed in this editor context."),
+				UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to referenced asset %ls which is not allowed in this editor context.",
 					*AssetObject.GetPathName(), *NiagaraNode->GetReferencedAsset()->GetPathName());
 				return false;
 			}
@@ -848,7 +848,7 @@ bool UNiagaraEditorSettings::IsAllowedObjectByClassUsageInternal(const UObject& 
 		{
 			if (GbLogFoundButNotAllowedAssets)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to object %s with class %s which is not allowed in this editor context."),
+				UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to object %ls with class %ls which is not allowed in this editor context.",
 					*InObject.GetPackage()->GetPathName(), *ObjectInPackage->GetPathName(), *ObjectInPackage->GetClass()->GetClassPathName().ToString());
 			}
 			return false;
@@ -862,7 +862,7 @@ bool UNiagaraEditorSettings::IsAllowedObjectByClassUsageInternal(const UObject& 
 		{
 			if (IsAllowedAssetObjectByClassUsageInternal(*NiagaraNode->GetReferencedAsset(), CheckedObjects) == false)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to referenced asset %s which is not allowed in this editor context."),
+				UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to referenced asset %ls which is not allowed in this editor context.",
 					*InObject.GetPackage()->GetPathName(), *NiagaraNode->GetReferencedAsset()->GetPathName());
 				return false;
 			}
@@ -907,12 +907,12 @@ bool UNiagaraEditorSettings::IsAllowedAssetByClassUsage(const FAssetData& InAsse
 					{
 						if (UsedClass == nullptr)
 						{
-							UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to class %s which is was not found."),
+							UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to class %ls which is was not found.",
 								*InAssetData.GetFullName(), *ClassUsageListLine);
 						}
 						else
 						{
-							UE_LOG(LogNiagaraEditor, Log, TEXT("Asset %s is not allowed due to class %s which is not allowed in this editor context."),
+							UE_LOGF(LogNiagaraEditor, Log, "Asset %ls is not allowed due to class %ls which is not allowed in this editor context.",
 								*InAssetData.GetFullName(), *UsedClass->GetPathName());
 						}
 					}

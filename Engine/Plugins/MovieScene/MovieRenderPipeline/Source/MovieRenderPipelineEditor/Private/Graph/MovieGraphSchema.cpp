@@ -67,7 +67,7 @@ namespace UE::MovieGraph::Private
 		UMovieGraphNode* RuntimeNode = EdGraphNode->GetRuntimeNode();
 		if (!IsValid(RuntimeNode))
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Cannot find the runtime node associated with the editor node (the node may be from a plugin that's not currently loaded)."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Cannot find the runtime node associated with the editor node (the node may be from a plugin that's not currently loaded).");
 			return nullptr;
 		}
 
@@ -514,7 +514,7 @@ bool UMovieGraphSchema::TryCreateConnection(UEdGraphPin* InA, UEdGraphPin* InB) 
 	// on creating the connection.
 	if (!IsValid(RuntimeNodeA) || !IsValid(RuntimeNodeB))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Cannot create a connection to/from a node which is not currently valid (it may be from a plugin that's not currently loaded)."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Cannot create a connection to/from a node which is not currently valid (it may be from a plugin that's not currently loaded).");
 		return false;
 	}
 
@@ -549,7 +549,7 @@ void UMovieGraphSchema::BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNot
 	UMovieGraphNode* RuntimeNode = MoviePipelineEdGraphNode->GetRuntimeNode();
 	if (!IsValid(RuntimeNode))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Cannot remove connection from node which is not currently valid (it may be from a plugin that's not currently loaded)."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Cannot remove connection from node which is not currently valid (it may be from a plugin that's not currently loaded).");
 		return;
 	}
 
@@ -582,7 +582,7 @@ void UMovieGraphSchema::BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* 
 
 	if (!IsValid(SourceRuntimeNode) || !IsValid(TargetRuntimeNode))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Cannot remove connection from node which is not currently valid (it may be from a plugin that's not currently loaded)."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Cannot remove connection from node which is not currently valid (it may be from a plugin that's not currently loaded).");
 		return;
 	}
 

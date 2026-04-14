@@ -197,7 +197,7 @@ TArray<FRCSetAssetByPathBehaviorNewPathElement> URCSetAssetByPathBehaviorNew::Ge
 	URCController* OwningController = ControllerWeakPtr.Get();
 	if (!OwningController)
 	{
-		UE_LOG(LogRemoteControl, Error, TEXT("Owning controller is invalid."));
+		UE_LOGF(LogRemoteControl, Error, "Owning controller is invalid.");
 		return PathElements;
 	}
 
@@ -228,14 +228,14 @@ TArray<FRCSetAssetByPathBehaviorNewPathElement> URCSetAssetByPathBehaviorNew::Ge
 
 				if (!PathElement.Controller)
 				{
-					UE_LOG(LogRemoteControl, Error, TEXT("Unable to find controller. [%s]"), *PathPart.Path);
+					UE_LOGF(LogRemoteControl, Error, "Unable to find controller. [%ls]", *PathPart.Path);
 					PathElement.Path = TEXT("InvalidControllerName");
 					PathElement.bIsError = true;
 				}
 			}
 			else
 			{
-				UE_LOG(LogRemoteControl, Error, TEXT("Unable to find remote control preset."));
+				UE_LOGF(LogRemoteControl, Error, "Unable to find remote control preset.");
 				PathElement.Path = TEXT("InvalidPreset");
 				PathElement.bIsError = true;
 			}
@@ -253,11 +253,11 @@ TArray<FRCSetAssetByPathBehaviorNewPathElement> URCSetAssetByPathBehaviorNew::Ge
 				{
 					if (PathPart.Path.IsEmpty())
 					{
-						UE_LOG(LogRemoteControl, Error, TEXT("Failed to get owning controller value as string."));
+						UE_LOGF(LogRemoteControl, Error, "Failed to get owning controller value as string.");
 					}
 					else
 					{
-						UE_LOG(LogRemoteControl, Error, TEXT("Failed to get controller value as string. [%s]"), *PathPart.Path);
+						UE_LOGF(LogRemoteControl, Error, "Failed to get controller value as string. [%ls]", *PathPart.Path);
 					}
 
 					PathElement.Path = TEXT("UnableToGetControllerValue");

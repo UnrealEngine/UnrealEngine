@@ -160,7 +160,7 @@ void FDisplayClusterMediaInputBase::OverrideTextureRegions_RenderThread(FIntRect
 
 void FDisplayClusterMediaInputBase::ImportMediaData_RenderThread(FRHICommandListImmediate& RHICmdList, const FMediaInputTextureInfo& TextureInfo)
 {
-	UE_LOG(LogDisplayClusterMedia, Verbose, TEXT("MediaInput '%s': importing texture on RT frame '%llu'..."), *GetMediaId(), GFrameCounterRenderThread);
+	UE_LOGF(LogDisplayClusterMedia, Verbose, "MediaInput '%ls': importing texture on RT frame '%llu'...", *GetMediaId(), GFrameCounterRenderThread);
 
 	// Render media texture
 	MediaTexture->JustInTimeRender();
@@ -170,7 +170,7 @@ void FDisplayClusterMediaInputBase::ImportMediaData_RenderThread(FRHICommandList
 
 	if (!SrcTexture || !DstTexture)
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaInput '%s': wrong texture on RT frame '%llu'..."), *GetMediaId(), GFrameCounterRenderThread);
+		UE_LOGF(LogDisplayClusterMedia, Warning, "MediaInput '%ls': wrong texture on RT frame '%llu'...", *GetMediaId(), GFrameCounterRenderThread);
 		return;
 	}
 
@@ -272,27 +272,27 @@ void FDisplayClusterMediaInputBase::OnMediaEvent(EMediaEvent MediaEvent)
 	{
 	/** The player started connecting to the media source. */
 	case EMediaEvent::MediaConnecting:
-		UE_LOG(LogDisplayClusterMedia, Log, TEXT("Media event for '%s': Connection"), *GetMediaId());
+		UE_LOGF(LogDisplayClusterMedia, Log, "Media event for '%ls': Connection", *GetMediaId());
 		break;
 
 	/** A new media source has been opened. */
 	case EMediaEvent::MediaOpened:
-		UE_LOG(LogDisplayClusterMedia, Log, TEXT("Media event for '%s': Opened"), *GetMediaId());
+		UE_LOGF(LogDisplayClusterMedia, Log, "Media event for '%ls': Opened", *GetMediaId());
 		break;
 
 	/** The current media source has been closed. */
 	case EMediaEvent::MediaClosed:
-		UE_LOG(LogDisplayClusterMedia, Log, TEXT("Media event for '%s': Closed"), *GetMediaId());
+		UE_LOGF(LogDisplayClusterMedia, Log, "Media event for '%ls': Closed", *GetMediaId());
 		OnPlayerClosed();
 		break;
 		
 	/** A media source failed to open. */
 	case EMediaEvent::MediaOpenFailed:
-		UE_LOG(LogDisplayClusterMedia, Log, TEXT("Media event for '%s': OpenFailed"), *GetMediaId());
+		UE_LOGF(LogDisplayClusterMedia, Log, "Media event for '%ls': OpenFailed", *GetMediaId());
 		break;
 
 	default:
-		UE_LOG(LogDisplayClusterMedia, Log, TEXT("Media event for '%s': %d"), *GetMediaId(), static_cast<int32>(MediaEvent));
+		UE_LOGF(LogDisplayClusterMedia, Log, "Media event for '%ls': %d", *GetMediaId(), static_cast<int32>(MediaEvent));
 		break;
 	}
 }
@@ -302,11 +302,11 @@ bool FDisplayClusterMediaInputBase::StartPlayer()
 	const bool bIsPlaying = MediaPlayer->OpenSource(MediaSource);
 	if (bIsPlaying)
 	{
-		UE_LOG(LogDisplayClusterMedia, Log, TEXT("Started playing media: %s"), *GetMediaId());
+		UE_LOGF(LogDisplayClusterMedia, Log, "Started playing media: %ls", *GetMediaId());
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("Couldn't start playing media: %s"), *GetMediaId());
+		UE_LOGF(LogDisplayClusterMedia, Warning, "Couldn't start playing media: %ls", *GetMediaId());
 	}
 
 	return bIsPlaying;
@@ -320,7 +320,7 @@ void FDisplayClusterMediaInputBase::OnPlayerClosed()
 		const double CurrentTime = FPlatformTime::Seconds();
 		if (CurrentTime - LastRestartTimestamp > Interval)
 		{
-			UE_LOG(LogDisplayClusterMedia, Log, TEXT("MediaPlayer '%s' is in error, restarting it."), *GetMediaId());
+			UE_LOGF(LogDisplayClusterMedia, Log, "MediaPlayer '%ls' is in error, restarting it.", *GetMediaId());
 
 			StartPlayer();
 			LastRestartTimestamp = CurrentTime;

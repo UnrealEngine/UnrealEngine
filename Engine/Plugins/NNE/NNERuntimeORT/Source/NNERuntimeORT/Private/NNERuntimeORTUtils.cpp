@@ -37,14 +37,14 @@ Microsoft::WRL::ComPtr<ID3D12Device1> CreateD3D12Device(IUnknown* AdapterPtr, D3
 	void* D3D12Module = FPlatformProcess::GetDllHandle(TEXT("d3d12.dll"));
 	if (!D3D12Module)
 	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to load module 'd3d12.dll'"));
+		UE_LOGF(LogNNERuntimeORT, Log, "Failed to load module 'd3d12.dll'");
 		return {};
 	}
 
 	decltype(&D3D12CreateDevice) D3D12CreateDeviceFun = reinterpret_cast<decltype(&D3D12CreateDevice)>(FPlatformProcess::GetDllExport(D3D12Module, TEXT("D3D12CreateDevice")));
 	if (!D3D12CreateDeviceFun)
 	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to get export 'D3D12CreateDevice' from module 'd3d12.dll'"));
+		UE_LOGF(LogNNERuntimeORT, Log, "Failed to get export 'D3D12CreateDevice' from module 'd3d12.dll'");
 		return {};
 	}
 
@@ -52,7 +52,7 @@ Microsoft::WRL::ComPtr<ID3D12Device1> CreateD3D12Device(IUnknown* AdapterPtr, D3
 	HRESULT Hr = D3D12CreateDeviceFun(AdapterPtr, FeatureLevel, IID_PPV_ARGS(&D3D12Device));
 	if (FAILED(Hr))
 	{
-		UE_LOG(LogNNERuntimeORT, Log, TEXT("Failed to create D3D12 device, D3D12CreateDevice error code :%x"), Hr);
+		UE_LOGF(LogNNERuntimeORT, Log, "Failed to create D3D12 device, D3D12CreateDevice error code :%x", Hr);
 		return {};
 	}
 
@@ -111,7 +111,7 @@ bool IsD3D12Available()
 	const uint32 AdapterCount = AdapterList->GetAdapterCount();
 	if (AdapterCount <= DeviceIndex)
 	{
-		UE_LOG(LogNNERuntimeORT, Warning, TEXT("Invalid device index %d. Number of available devices is %d."), DeviceIndex, AdapterCount);
+		UE_LOGF(LogNNERuntimeORT, Warning, "Invalid device index %d. Number of available devices is %d.", DeviceIndex, AdapterCount);
 		return false;
 	}
 
@@ -281,14 +281,14 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 		Ort::ThrowOnError(Ort::GetApi().GetExecutionProviderApi("DML", ORT_API_VERSION, reinterpret_cast<const void**>(&DmlApi)));
 		if (!DmlApi)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Ort DirectML Api not available!"));
+			UE_LOGF(LogNNERuntimeORT, Error, "Ort DirectML Api not available!");
 			return {};
 		}
 
 		OrtStatusPtr Status = DmlApi->SessionOptionsAppendExecutionProvider_DML(*SessionOptions.Get(), DeviceIndex);
 		if (Status)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to add DirectML execution provider to OnnxRuntime session options: %s"), ANSI_TO_TCHAR(Ort::GetApi().GetErrorMessage(Status)));
+			UE_LOGF(LogNNERuntimeORT, Error, "Failed to add DirectML execution provider to OnnxRuntime session options: %ls", ANSI_TO_TCHAR(Ort::GetApi().GetErrorMessage(Status)));
 			return {};
 		}
 
@@ -297,7 +297,7 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 
 	if (!GDynamicRHI)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("No RHI found, could not initialize"));
+		UE_LOGF(LogNNERuntimeORT, Error, "No RHI found, could not initialize");
 		return {};
 	}
 
@@ -311,12 +311,12 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 	{
 		if (GDynamicRHI)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("%s RHI is not supported by DirectML, please use D3D12."), GDynamicRHI->GetName());
+			UE_LOGF(LogNNERuntimeORT, Error, "%ls RHI is not supported by DirectML, please use D3D12.", GDynamicRHI->GetName());
 			return {};
 		}
 		else
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("No RHI found"));
+			UE_LOGF(LogNNERuntimeORT, Error, "No RHI found");
 			return {};
 		}
 	}
@@ -328,7 +328,7 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 	ID3D12Device* D3D12Device = RHI->RHIGetDevice(DeviceIndex);
 	if (!D3D12Device)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to get D3D12 Device from RHI for device index %d"), DeviceIndex);
+		UE_LOGF(LogNNERuntimeORT, Error, "Failed to get D3D12 Device from RHI for device index %d", DeviceIndex);
 		return {};
 	}
 
@@ -344,7 +344,7 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 	HRESULT Hr = DMLCreateDevice(D3D12Device, DmlCreateFlags, IID_PPV_ARGS(&DmlDevice));
 	if (FAILED(Hr))
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to create DirectML device, DMLCreateDevice error code :%x"), Hr);
+		UE_LOGF(LogNNERuntimeORT, Error, "Failed to create DirectML device, DMLCreateDevice error code :%x", Hr);
 		return {};
 	}
 
@@ -352,14 +352,14 @@ TUniquePtr<Ort::SessionOptions> CreateSessionOptionsForDirectML(const TSharedRef
 	Ort::ThrowOnError(Ort::GetApi().GetExecutionProviderApi("DML", ORT_API_VERSION, reinterpret_cast<const void**>(&DmlApi)));
 	if (!DmlApi)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Ort DirectML Api not available!"));
+		UE_LOGF(LogNNERuntimeORT, Error, "Ort DirectML Api not available!");
 		return {};
 	}
 
 	OrtStatusPtr Status = DmlApi->SessionOptionsAppendExecutionProvider_DML1(*SessionOptions, DmlDevice.Get(), RHI->RHIGetCommandQueue());
 	if (Status)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to add DirectML execution provider to OnnxRuntime session options: %s"), ANSI_TO_TCHAR(Ort::GetApi().GetErrorMessage(Status)));
+		UE_LOGF(LogNNERuntimeORT, Error, "Failed to add DirectML execution provider to OnnxRuntime session options: %ls", ANSI_TO_TCHAR(Ort::GetApi().GetErrorMessage(Status)));
 		return {};
 	}
 
@@ -387,7 +387,7 @@ bool OptimizeModel(const TSharedRef<FEnvironment> &Environment, Ort::SessionOpti
 		TUniquePtr<Ort::Session> Session = CreateOrtSessionFromArray(Environment.Get(), InputModel, SessionOptions);
 		if (!Session)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to create ONNX Runtime session"));
+			UE_LOGF(LogNNERuntimeORT, Error, "Failed to create ONNX Runtime session");
 			
 			IFileManager::Get().Delete(*ModelOptimizedPath);
 			
@@ -516,7 +516,7 @@ bool OrtApiCallWithStatus(FunctionType &&Function, ArgTypes &&... Args)
 	{
 		OrtErrorCode Code = Ort::GetApi().GetErrorCode(StatusPtr);
 		const char* Message = Ort::GetApi().GetErrorMessage(StatusPtr);
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("ONNX Runtime error %d: %hs"), (int32)Code, Message)
+		UE_LOGF(LogNNERuntimeORT, Error, "ONNX Runtime error %d: %s", (int32)Code, Message)
 		return false;
 	}
 	return true;
@@ -538,7 +538,7 @@ bool GuardedOrtApiCallWithStatus(FunctionType &&Function, ArgTypes &&... Args)
 		}
 		__except(EXCEPTION_EXECUTE_HANDLER)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("ONNX Runtime unknown exception (SEH)!"));
+			UE_LOGF(LogNNERuntimeORT, Error, "ONNX Runtime unknown exception (SEH)!");
 			return false;
 		}
 	}

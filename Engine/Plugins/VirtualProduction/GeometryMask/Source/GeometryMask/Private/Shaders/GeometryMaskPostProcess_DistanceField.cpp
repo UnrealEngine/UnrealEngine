@@ -341,7 +341,7 @@ void FGeometryMaskPostProcess_DistanceField::Execute_RenderThread(
 #if WITH_EDITOR
 				if (MaxStepCount > UE::GeometryMask::Private::MaxSteps)
 				{
-					UE_LOG(LogGeometryMask, Warning, TEXT("JumpFlood requires too many steps (%u), maximum is %u."), MaxStepCount, UE::GeometryMask::Private::MaxSteps);
+					UE_LOGF(LogGeometryMask, Warning, "JumpFlood requires too many steps (%u), maximum is %u.", MaxStepCount, UE::GeometryMask::Private::MaxSteps);
 				}
 				
 				if (DebugPass > 1)

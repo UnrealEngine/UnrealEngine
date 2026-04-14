@@ -191,7 +191,7 @@ void FExpressionObject::Load(FArchive& Ar)
 			}
 			break;
 		default:
-			UE_LOG(LogCurveExpression, Error, TEXT("Invalid element type found in serialized expression"));
+			UE_LOGF(LogCurveExpression, Error, "Invalid element type found in serialized expression");
 			Ar.SetError();
 			return;
 		}

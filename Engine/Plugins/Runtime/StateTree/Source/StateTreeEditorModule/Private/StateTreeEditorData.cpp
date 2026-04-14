@@ -774,7 +774,7 @@ void UStateTreeEditorData::ReparentStates()
 		UObject* ExpectedOuter = ParentState ? Cast<UObject>(ParentState) : Cast<UObject>(TreeData);
 		if (State.GetOuter() != ExpectedOuter)
 		{
-			UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Fixing outer on state %s."), *TreeData->GetFullName(), *GetNameSafe(&State));
+			UE_LOGF(LogStateTreeEditor, Log, "%ls: Fixing outer on state %ls.", *TreeData->GetFullName(), *GetNameSafe(&State));
 			State.Rename(nullptr, ExpectedOuter, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 		}
 
@@ -925,7 +925,7 @@ void UStateTreeEditorData::FixDuplicateIDs()
 			{
 				Node.ID = UE::StateTree::PropertyHelpers::MakeDeterministicID(*this, TEXT("Evaluators"), Index);
 				
-				UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Found Evaluator '%s' with duplicate ID, changing ID:%s to ID:%s."),
+				UE_LOGF(LogStateTreeEditor, Log, "%ls: Found Evaluator '%ls' with duplicate ID, changing ID:%ls to ID:%ls.",
 					*GetFullName(), *Node.GetName().ToString(), *OldID.ToString(), *Node.ID.ToString());
 				EditorBindings.CopyBindings(OldID, Node.ID);
 				bDirty = true;
@@ -945,7 +945,7 @@ void UStateTreeEditorData::FixDuplicateIDs()
 			{
 				Node.ID = UE::StateTree::PropertyHelpers::MakeDeterministicID(*this, TEXT("GlobalTasks"), Index);
 				
-				UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Found GlobalTask '%s' with duplicate ID, changing ID:%s to ID:%s."),
+				UE_LOGF(LogStateTreeEditor, Log, "%ls: Found GlobalTask '%ls' with duplicate ID, changing ID:%ls to ID:%ls.",
 					*GetFullName(), *Node.GetName().ToString(), *OldID.ToString(), *Node.ID.ToString());
 				EditorBindings.CopyBindings(OldID, Node.ID);
 				bDirty = true;
@@ -970,7 +970,7 @@ void UStateTreeEditorData::FixDuplicateIDs()
 				{
 					Node.ID = UE::StateTree::PropertyHelpers::MakeDeterministicID(State, TEXT("EnterConditions"), Index);
 					
-					UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Found Enter Condition '%s' with duplicate ID on state '%s', changing ID:%s to ID:%s."),
+					UE_LOGF(LogStateTreeEditor, Log, "%ls: Found Enter Condition '%ls' with duplicate ID on state '%ls', changing ID:%ls to ID:%ls.",
 						*Self.GetFullName(), *Node.GetName().ToString(), *GetNameSafe(&State), *OldID.ToString(), *Node.ID.ToString());
 					EditorBindings.CopyBindings(OldID, Node.ID);
 					bDirty = true;
@@ -992,7 +992,7 @@ void UStateTreeEditorData::FixDuplicateIDs()
 				{
 					Node.ID = UE::StateTree::PropertyHelpers::MakeDeterministicID(State, TEXT("Consideration"), Index);
 					
-					UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Found Consideration '%s' with duplicate ID on state '%s', changing ID:%s to ID:%s."),
+					UE_LOGF(LogStateTreeEditor, Log, "%ls: Found Consideration '%ls' with duplicate ID on state '%ls', changing ID:%ls to ID:%ls.",
 						*Self.GetFullName(), *Node.GetName().ToString(), *GetNameSafe(&State), *OldID.ToString(), *Node.ID.ToString());
 					EditorBindings.CopyBindings(OldID, Node.ID);
 					bDirty = true;
@@ -1014,7 +1014,7 @@ void UStateTreeEditorData::FixDuplicateIDs()
 				{
 					Node.ID = UE::StateTree::PropertyHelpers::MakeDeterministicID(State, TEXT("Tasks"), Index);
 
-					UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Found Task '%s' with duplicate ID on state '%s', changing ID:%s to ID:%s."),
+					UE_LOGF(LogStateTreeEditor, Log, "%ls: Found Task '%ls' with duplicate ID on state '%ls', changing ID:%ls to ID:%ls.",
 						*Self.GetFullName(), *Node.GetName().ToString(), *GetNameSafe(&State), *OldID.ToString(), *Node.ID.ToString());
 					EditorBindings.CopyBindings(OldID, Node.ID);
 					bDirty = true;
@@ -1032,7 +1032,7 @@ void UStateTreeEditorData::FixDuplicateIDs()
 			{
 				State.SingleTask.ID = UE::StateTree::PropertyHelpers::MakeDeterministicID(State, TEXT("SingleTask"), 0);
 
-				UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Found enter condition '%s' with duplicate ID on state '%s', changing ID:%s to ID:%s."),
+				UE_LOGF(LogStateTreeEditor, Log, "%ls: Found enter condition '%ls' with duplicate ID on state '%ls', changing ID:%ls to ID:%ls.",
 					*Self.GetFullName(), *State.SingleTask.GetName().ToString(), *GetNameSafe(&State), *OldID.ToString(), *State.SingleTask.ID.ToString());
 				EditorBindings.CopyBindings(OldID, State.SingleTask.ID);
 				bDirty = true;
@@ -1055,7 +1055,7 @@ void UStateTreeEditorData::FixDuplicateIDs()
 					{
 						Node.ID = UE::StateTree::PropertyHelpers::MakeDeterministicID(State, TEXT("TransitionConditions"), ((uint64)TransitionIndex << 32) | (uint64)Index);
 
-						UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Found transition condition '%s' with duplicate ID on state '%s', changing ID:%s to ID:%s."),
+						UE_LOGF(LogStateTreeEditor, Log, "%ls: Found transition condition '%ls' with duplicate ID on state '%ls', changing ID:%ls to ID:%ls.",
 							*Self.GetFullName(), *Node.GetName().ToString(), *GetNameSafe(&State), *OldID.ToString(), *Node.ID.ToString());
 						EditorBindings.CopyBindings(OldID, Node.ID);
 						bDirty = true;

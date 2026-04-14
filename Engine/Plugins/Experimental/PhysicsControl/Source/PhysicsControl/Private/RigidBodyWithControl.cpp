@@ -65,8 +65,8 @@ static void SetRecordParameters(
 	}
 	else
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetRecordParameters: Failed to find modifier with name %s"), *Name.ToString());
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetRecordParameters: Failed to find modifier with name %ls", *Name.ToString());
 	}
 }
 
@@ -80,8 +80,8 @@ static void SetRecordParameters(
 	}
 	else
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetRecordParameters: Failed to find control with name %s"), *Name.ToString());
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetRecordParameters: Failed to find control with name %ls", *Name.ToString());
 	}
 }
 
@@ -95,8 +95,8 @@ static void SetRecordParameters(
 	}
 	else
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetRecordParameters: Failed to find control with name %s"), *Name.ToString());
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetRecordParameters: Failed to find control with name %ls", *Name.ToString());
 	}
 }
 
@@ -244,7 +244,7 @@ void FAnimNode_RigidBodyWithControl::CreateWorldSpaceControlRootBody(UPhysicsAss
 	}
 	else
 	{
-		UE_LOG(LogPhysicsControl, Error, TEXT("Failed to create world space control root actor"));
+		UE_LOGF(LogPhysicsControl, Error, "Failed to create world space control root actor");
 	}
 }
 
@@ -321,8 +321,8 @@ bool FAnimNode_RigidBodyWithControl::CreateNamedControl(
 
 	if (!JointHandle)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("Unable to create world space control constraint for bone %s"), *ChildBoneName.ToString());
+		UE_LOGF(LogPhysicsControl, Warning,
+			"Unable to create world space control constraint for bone %ls", *ChildBoneName.ToString());
 		return false;
 	}
 
@@ -361,7 +361,7 @@ FName FAnimNode_RigidBodyWithControl::GetUniqueBodyModifierName(const FName Bone
 
 	if (UniqueName.IsNone())
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("Unable to find a suitable Body Modifier name"));
+		UE_LOGF(LogPhysicsControl, Warning, "Unable to find a suitable Body Modifier name");
 	}
 
 	return UniqueName;
@@ -375,7 +375,7 @@ FName FAnimNode_RigidBodyWithControl::GetUniqueControlName(const FName ParentBon
 
 	if (UniqueName.IsNone())
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("Unable to find a suitable Control name"));
+		UE_LOGF(LogPhysicsControl, Warning, "Unable to find a suitable Control name");
 	}
 
 	return UniqueName;
@@ -494,56 +494,56 @@ void FAnimNode_RigidBodyWithControl::LogControlsModifiersAndSets()
 
 #define RBWC_LOG_LEVEL Verbose
 
-	UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("Controls:"));
+	UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "Controls:");
 	for (const TMap<FName, FRigidBodyControlRecord>::ElementType& NameRecordPair : ControlRecords)
 	{
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("  %s:"), *NameRecordPair.Key.ToString());
+		UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "  %ls:", *NameRecordPair.Key.ToString());
 		const FRigidBodyControlRecord& Record = NameRecordPair.Value;
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    Parent bone: %s -> Child bone: %s"), 
+		UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "    Parent bone: %ls -> Child bone: %ls", 
 			*Record.Control.ParentBoneName.ToString(), *Record.Control.ChildBoneName.ToString());
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    Enabled %d"),
+		UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "    Enabled %d",
 			Record.IsEnabled());
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    Linear: Strength %f DampingRatio %f ExtraDamping %f"),
+		UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "    Linear: Strength %f DampingRatio %f ExtraDamping %f",
 			Record.Control.ControlData.LinearStrength, 
 			Record.Control.ControlData.LinearDampingRatio, 
 			Record.Control.ControlData.LinearExtraDamping);
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    Angular: Strength %f DampingRatio %f ExtraDamping %f"),
+		UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "    Angular: Strength %f DampingRatio %f ExtraDamping %f",
 			Record.Control.ControlData.AngularStrength, 
 			Record.Control.ControlData.AngularDampingRatio, 
 			Record.Control.ControlData.AngularExtraDamping);
 	}
 
-	UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("Body Modifiers:"));
+	UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "Body Modifiers:");
 	for (const TMap<FName, FRigidBodyModifierRecord>::ElementType& NameRecordPair : ModifierRecords)
 	{
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("  %s:"), *NameRecordPair.Key.ToString());
+		UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "  %ls:", *NameRecordPair.Key.ToString());
 		const FRigidBodyModifierRecord& Record = NameRecordPair.Value;
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    Bone: %s Body: %s"),
+		UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "    Bone: %ls Body: %ls",
 			*Record.Modifier.BoneName.ToString(), *GetBodyFromBoneName(Record.Modifier.BoneName).ToString());
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    Movement: %s GravityMultiplier: %f"),
+		UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "    Movement: %ls GravityMultiplier: %f",
 			*GetPhysicsMovementTypeName(Record.Modifier.ModifierData.MovementType).ToString(),
 			Record.Modifier.ModifierData.GravityMultiplier);
 	}
 
-	UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("Control sets:"));
+	UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "Control sets:");
 	for (const TMap<FName, TArray<FName>>::ElementType& Pair : NameRecords.ControlSets)
 	{
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("  %s:"), *Pair.Key.ToString());
+		UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "  %ls:", *Pair.Key.ToString());
 		const TArray<FName>& Names = Pair.Value;
 		for (FName Name : Names)
 		{
-			UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    %s"), *Name.ToString());
+			UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "    %ls", *Name.ToString());
 		}
 	}
 
-	UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("Body Modifier sets:"));
+	UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "Body Modifier sets:");
 	for (const TMap<FName, TArray<FName>>::ElementType& Pair : NameRecords.BodyModifierSets)
 	{
-		UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("  %s:"), *Pair.Key.ToString());
+		UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "  %ls:", *Pair.Key.ToString());
 		const TArray<FName>& Names = Pair.Value;
 		for (FName Name : Names)
 		{
-			UE_LOG(LogPhysicsControl, RBWC_LOG_LEVEL, TEXT("    %s"), *Name.ToString());
+			UE_LOGF(LogPhysicsControl, RBWC_LOG_LEVEL, "    %ls", *Name.ToString());
 		}
 	}
 #undef RBWC_LOG_LEVEL
@@ -834,8 +834,8 @@ void FAnimNode_RigidBodyWithControl::ApplyControlAndBodyModifierDatas(
 			}
 			else
 			{
-				UE_LOG(LogPhysicsControl, Warning,
-					TEXT("ApplyControlAndBodyModifierDatas: Failed to find control with name %s"), *Name.ToString());
+				UE_LOGF(LogPhysicsControl, Warning,
+					"ApplyControlAndBodyModifierDatas: Failed to find control with name %ls", *Name.ToString());
 			}
 		}
 	}
@@ -852,8 +852,8 @@ void FAnimNode_RigidBodyWithControl::ApplyControlAndBodyModifierDatas(
 			}
 			else
 			{
-				UE_LOG(LogPhysicsControl, Warning,
-					TEXT("ApplyControlAndBodyModifierDatas: Failed to find control with name %s"), *Name.ToString());
+				UE_LOGF(LogPhysicsControl, Warning,
+					"ApplyControlAndBodyModifierDatas: Failed to find control with name %ls", *Name.ToString());
 			}
 		}
 	}
@@ -870,8 +870,8 @@ void FAnimNode_RigidBodyWithControl::ApplyControlAndBodyModifierDatas(
 			}
 			else
 			{
-				UE_LOG(LogPhysicsControl, Warning,
-					TEXT("ApplyControlAndBodyModifierDatas: Failed to find modifier with name %s"), *Name.ToString());
+				UE_LOGF(LogPhysicsControl, Warning,
+					"ApplyControlAndBodyModifierDatas: Failed to find modifier with name %ls", *Name.ToString());
 			}
 		}
 	}
@@ -1067,8 +1067,8 @@ void FAnimNode_RigidBodyWithControl::ApplyKinematicTargets()
 							// being an offset in bone space. We need to add support for the other
 							// spaces too. If we reach here, the offset will be applied in
 							// simulation space, which is not even one of the options.
-							UE_LOG(LogPhysicsControl, Warning,
-								TEXT("RigidBodyWithControl only supports kinematic target offsets in bone space"));
+							UE_LOGF(LogPhysicsControl, Warning,
+								"RigidBodyWithControl only supports kinematic target offsets in bone space");
 							break;
 						}
 					}
@@ -1144,14 +1144,14 @@ void FAnimNode_RigidBodyWithControl::ApplyCurrentControlProfile()
 		}
 		else
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("ApplyCurrentControlProfile: Profile %s not found"), *CurrentControlProfile.ToString());
+			UE_LOGF(LogPhysicsControl, Warning,
+				"ApplyCurrentControlProfile: Profile %ls not found", *CurrentControlProfile.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("ApplyCurrentControlProfile: No control profile asset loaded"));
+		UE_LOGF(LogPhysicsControl, Warning,
+			"ApplyCurrentControlProfile: No control profile asset loaded");
 	}
 }
 

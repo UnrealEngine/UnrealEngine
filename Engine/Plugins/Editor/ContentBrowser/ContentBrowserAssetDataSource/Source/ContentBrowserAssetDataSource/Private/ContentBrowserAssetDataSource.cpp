@@ -3457,7 +3457,7 @@ void UContentBrowserAssetDataSource::OnAssetsAdded(TConstArrayView<FAssetData> I
 		[this, &Cache, &InAssets, &Updates](int32 Index)
 		{
 			const FAssetData& InAssetData = InAssets[Index];
-			UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetsAdded: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
+			UE_LOGF(LogContentBrowserAssetDataSource, VeryVerbose, "OnAssetsAdded: %ls", *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 			if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 			{
 				Updates.ProduceItem(Index, FContentBrowserItemDataUpdate::MakeItemAddedUpdate(CreateAssetFileItem(InAssetData)));
@@ -3482,7 +3482,7 @@ void UContentBrowserAssetDataSource::OnAssetRemoved(const FAssetData& InAssetDat
 	LLM_SCOPE_BYNAME(TEXT("UContentBrowserAssetDataSource"))
 	if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetRemoved: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
+		UE_LOGF(LogContentBrowserAssetDataSource, VeryVerbose, "OnAssetRemoved: %ls", *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 		QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemRemovedUpdate(CreateAssetFileItem(InAssetData)));
 	}
 }
@@ -3493,7 +3493,7 @@ void UContentBrowserAssetDataSource::OnAssetRenamed(const FAssetData& InAssetDat
 	LLM_SCOPE_BYNAME(TEXT("UContentBrowserAssetDataSource"))
 	if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetRenamed: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
+		UE_LOGF(LogContentBrowserAssetDataSource, VeryVerbose, "OnAssetRenamed: %ls", *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 
 		// The owner folder of this asset is no longer considered empty
 		OnPathPopulated(InAssetData);
@@ -3511,7 +3511,7 @@ void UContentBrowserAssetDataSource::OnAssetUpdated(const FAssetData& InAssetDat
 	LLM_SCOPE_BYNAME(TEXT("UContentBrowserAssetDataSource"))
 	if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetUpdated: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
+		UE_LOGF(LogContentBrowserAssetDataSource, VeryVerbose, "OnAssetUpdated: %ls", *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 
 		FAssetPropertyTagCache::Get().TryCacheClass(InAssetData.AssetClassPath);
 		QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemModifiedUpdate(CreateAssetFileItem(InAssetData)));
@@ -3524,7 +3524,7 @@ void UContentBrowserAssetDataSource::OnAssetUpdatedOnDisk(const FAssetData& InAs
 
 	if (ContentBrowserAssetData::IsPrimaryAsset(InAssetData))
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, VeryVerbose, TEXT("OnAssetUpdatedOnDisk: %s"), *WriteToString<256>(InAssetData.GetSoftObjectPath()));
+		UE_LOGF(LogContentBrowserAssetDataSource, VeryVerbose, "OnAssetUpdatedOnDisk: %ls", *WriteToString<256>(InAssetData.GetSoftObjectPath()));
 
 		FAssetPropertyTagCache::Get().TryCacheClass(InAssetData.AssetClassPath);
 		QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemModifiedUpdate(CreateAssetFileItem(InAssetData)));
@@ -3758,7 +3758,7 @@ bool UContentBrowserAssetDataSource::SetAssetFolderAttributes(const FName InPath
 		if (bHasChanged)
 		{
 			const EContentBrowserFolderAttributes NewAttributes = InAttributesToSet & ~(PreviousAttributes);
-			UE_LOG(LogContentBrowserAssetDataSource, Verbose, TEXT("Updated folder attributes: %s %s"), *WriteToString<256>(InPath), *WriteToString<256>(NewAttributes));
+			UE_LOGF(LogContentBrowserAssetDataSource, Verbose, "Updated folder attributes: %ls %ls", *WriteToString<256>(InPath), *WriteToString<256>(NewAttributes));
 		}
 		return bHasChanged;
 	}

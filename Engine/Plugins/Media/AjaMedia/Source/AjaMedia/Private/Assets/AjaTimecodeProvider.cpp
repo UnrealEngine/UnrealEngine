@@ -26,7 +26,7 @@ struct UAjaTimecodeProvider::FAJACallback : public AJA::IAJATimecodeChannelCallb
 		Owner->State = bSucceed ? ETimecodeProviderSynchronizationState::Synchronized : ETimecodeProviderSynchronizationState::Error;
 		if (!bSucceed)
 		{
-			UE_LOG(LogAjaMedia, Error, TEXT("The initialization of '%s' failed. The TimecodeProvider won't be synchronized."), *Owner->GetName());
+			UE_LOGF(LogAjaMedia, Error, "The initialization of '%ls' failed. The TimecodeProvider won't be synchronized.", *Owner->GetName());
 		}
 	}
 };
@@ -82,14 +82,14 @@ bool UAjaTimecodeProvider::Initialize(class UEngine* InEngine)
 	if (!FAja::IsInitialized())
 	{
 		State = ETimecodeProviderSynchronizationState::Error;
-		UE_LOG(LogAjaMedia, Warning, TEXT("The TimecodeProvider '%s' can't be initialized. AJA is not initialized on your machine."), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "The TimecodeProvider '%ls' can't be initialized. AJA is not initialized on your machine.", *GetName());
 		return false;
 	}
 
 	if (!FAja::CanUseAJACard())
 	{
 		State = ETimecodeProviderSynchronizationState::Error;
-		UE_LOG(LogAjaMedia, Warning, TEXT("The TimecodeProvider '%s' can't be initialized because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage"), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "The TimecodeProvider '%ls' can't be initialized because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage", *GetName());
 		return false;
 	}
 
@@ -104,7 +104,7 @@ bool UAjaTimecodeProvider::Initialize(class UEngine* InEngine)
 		if ((bUseDedicatedPin && !LTCConfiguration.IsValid()) || (!bUseDedicatedPin && !TimecodeConfiguration.IsValid()))
 		{
 			State = ETimecodeProviderSynchronizationState::Error;
-			UE_LOG(LogAjaMedia, Warning, TEXT("The TimecodeProvider '%s' configuration is invalid."), *GetName());
+			UE_LOGF(LogAjaMedia, Warning, "The TimecodeProvider '%ls' configuration is invalid.", *GetName());
 			return false;
 		}
 	}
@@ -236,7 +236,7 @@ void UAjaTimecodeProvider::OnConfigurationAutoDetected(TArray<FAjaDeviceProvider
 	
 	if (!bConfigurationFound)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("No configuration was detected for TimecodeProvider '%s'"), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "No configuration was detected for TimecodeProvider '%ls'", *GetName());
 		ReleaseResources();
 		return;
 	}

@@ -105,7 +105,7 @@ namespace UE::ApvMedia
 			np = 2;
 			break;
 		default:
-			UE_LOG(LogApvMedia, Error, TEXT("FApvImageBitmap: unsupported color format"));
+			UE_LOGF(LogApvMedia, Error, "FApvImageBitmap: unsupported color format");
 			return false;
 		}
 
@@ -188,7 +188,7 @@ namespace UE::ApvMedia
 			ApvMemoryCallbacks.free = ApvFreeHandler;
 			if (oapv_set_memory_callbacks(&ApvMemoryCallbacks) != OAPV_OK)
 			{
-				UE_LOG(LogApvMedia, Error, TEXT("ApvDecoder: Failed to install APV memory callback handlers."));
+				UE_LOGF(LogApvMedia, Error, "ApvDecoder: Failed to install APV memory callback handlers.");
 			}
 			bIsInstalled = true;	// don't call this again.
 		}
@@ -201,16 +201,16 @@ namespace UE::ApvMedia
 		switch (verbosity)
 		{
 		case OAPV_LOG_ERROR:
-			UE_LOG(LogApvMedia, Error, TEXT("OpenApv: %s"), StringCast<TCHAR>(message).Get());
+			UE_LOGF(LogApvMedia, Error, "OpenApv: %ls", StringCast<TCHAR>(message).Get());
 			break;
 		case OAPV_LOG_WARNING:
-			UE_LOG(LogApvMedia, Warning, TEXT("OpenApv: %s"), StringCast<TCHAR>(message).Get());
+			UE_LOGF(LogApvMedia, Warning, "OpenApv: %ls", StringCast<TCHAR>(message).Get());
 			break;
 		case OAPV_LOG_INFO:
-			UE_LOG(LogApvMedia, Log, TEXT("OpenApv: %s"), StringCast<TCHAR>(message).Get());
+			UE_LOGF(LogApvMedia, Log, "OpenApv: %ls", StringCast<TCHAR>(message).Get());
 			break;
 		case OAPV_LOG_DEBUG:
-			UE_LOG(LogApvMedia, Verbose, TEXT("OpenApv: %s"), StringCast<TCHAR>(message).Get());
+			UE_LOGF(LogApvMedia, Verbose, "OpenApv: %ls", StringCast<TCHAR>(message).Get());
 			break;
 		}
 	}
@@ -250,7 +250,7 @@ namespace UE::ApvMedia
 			ApvCpuTraceCallbacks.end_event = ApvCpuTraceEnd;
 			if (oapv_set_cputrace_callbacks(&ApvCpuTraceCallbacks) != OAPV_OK)
 			{
-				UE_LOG(LogApvMedia, Error, TEXT("ApvDecoder: Failed to install APV cpu trace callback handlers."));
+				UE_LOGF(LogApvMedia, Error, "ApvDecoder: Failed to install APV cpu trace callback handlers.");
 			}
 			bIsInstalled = true;	// Don't call this again.
 		}
@@ -278,19 +278,19 @@ namespace UE::ApvMedia
 		did = oapvd_create(&DecoderDescriptor, &Err);
 		if (did == nullptr)
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("ApvDecoderContext: cannot create OpenApv decoder (err=%d)"), Err);
+			UE_LOGF(LogApvMedia, Error, "ApvDecoderContext: cannot create OpenApv decoder (err=%d)", Err);
 		}
 		else
 		{
-			UE_LOG(LogApvMedia, Log,
-				TEXT("ApvDecoderContext: created OpenApv decoder (v%s) with %d worker threads"),
+			UE_LOGF(LogApvMedia, Log,
+				"ApvDecoderContext: created OpenApv decoder (v%ls) with %d worker threads",
 				StringCast<TCHAR>(oapv_version(nullptr)).Get(), DecoderDescriptor.threads);
 		}
 		
 		mid = oapvm_create(&Err);
 		if(OAPV_FAILED(Err))
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("ApvDecoderContext: cannot create OpenApv metadata container (err=%d)"), Err);
+			UE_LOGF(LogApvMedia, Error, "ApvDecoderContext: cannot create OpenApv metadata container (err=%d)", Err);
 		}
 	}
 		

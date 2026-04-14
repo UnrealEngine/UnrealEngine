@@ -184,15 +184,15 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 
 				if(Verbosity == ELogVerbosity::Error || Verbosity == ELogVerbosity::Fatal)
 				{
-					UE_LOG(LogRigVMDeveloper, Error, TEXT("%s"), *Message);
+					UE_LOGF(LogRigVMDeveloper, Error, "%ls", *Message);
 				}
 				else if(Verbosity == ELogVerbosity::Warning)
 				{
-					UE_LOG(LogRigVMDeveloper, Warning, TEXT("%s"), *Message);
+					UE_LOGF(LogRigVMDeveloper, Warning, "%ls", *Message);
 				}
 				else
 				{
-					UE_LOG(LogRigVMDeveloper, Display, TEXT("%s"), *Message);
+					UE_LOGF(LogRigVMDeveloper, Display, "%ls", *Message);
 				}
 			});
 
@@ -377,10 +377,9 @@ FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG
 	{
 		auto PrintHelp = []()
 		{
-			UE_LOG(LogRigVMDeveloper, Warning, TEXT("Valid Arguments:\n"
+			UE_LOGF(LogRigVMDeveloper, Warning, "Valid Arguments:\n"
 				"subject=/Script/RigVM.RigVMFunction_MathBoolOr - the path name of the subject (struct or graph function). alternatively you can pass a template notation.\n"
-				"filepath=c:/temp/NodePreview.png\n"
-			));
+				"filepath=c:/temp/NodePreview.png\n");
 			return;					
 		};
 		if (Args.Num() != 2)
@@ -414,7 +413,7 @@ FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG
 					}
 					if (TemplateNotation.IsNone())
 					{
-						UE_LOG(LogRigVMDeveloper, Error, TEXT("Invalid Subject '%s'"), *SubjectPathName);
+						UE_LOGF(LogRigVMDeveloper, Error, "Invalid Subject '%ls'", *SubjectPathName);
 						return;
 					}
 				}
@@ -434,22 +433,22 @@ FAutoConsoleCommand FCmdRigVMJsonRenderNodeToPNG
 		{
 			if (URigVMEditorBlueprintLibrary::RenderRigVMSubjectToPNG(Subject, FilePath))
 			{
-				UE_LOG(LogRigVMDeveloper, Log, TEXT("Successfully rendered image of '%s' to file '%s'."), *Subject->GetPathName(), *FilePath);
+				UE_LOGF(LogRigVMDeveloper, Log, "Successfully rendered image of '%ls' to file '%ls'.", *Subject->GetPathName(), *FilePath);
 			}
 			else
 			{
-				UE_LOG(LogRigVMDeveloper, Warning, TEXT("Error when rendering node of '%s' to file '%s'."), *Subject->GetPathName(), *FilePath);
+				UE_LOGF(LogRigVMDeveloper, Warning, "Error when rendering node of '%ls' to file '%ls'.", *Subject->GetPathName(), *FilePath);
 			}
 		}
 		else if (!TemplateNotation.IsNone())
 		{
 			if (URigVMEditorBlueprintLibrary::RenderRigVMTemplateToPNG(TemplateNotation, FilePath))
 			{
-				UE_LOG(LogRigVMDeveloper, Log, TEXT("Successfully rendered image of '%s' to file '%s'."), *TemplateNotation.ToString(), *FilePath);
+				UE_LOGF(LogRigVMDeveloper, Log, "Successfully rendered image of '%ls' to file '%ls'.", *TemplateNotation.ToString(), *FilePath);
 			}
 			else
 			{
-				UE_LOG(LogRigVMDeveloper, Warning, TEXT("Error when rendering node of '%s' to file '%s'."), *TemplateNotation.ToString(), *FilePath);
+				UE_LOGF(LogRigVMDeveloper, Warning, "Error when rendering node of '%ls' to file '%ls'.", *TemplateNotation.ToString(), *FilePath);
 			}
 		}
 		else
@@ -579,14 +578,14 @@ bool URigVMEditorBlueprintLibrary::RenderModelNodeToPNG(URigVMEditorAsset* Edito
 	//create directory if it doesn't exist
 	if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(OutFileName), true))
 	{
-		UE_LOG(LogRigVMDeveloper, Warning, TEXT("Cannot create directory for file '%s'."), *OutFileName);
+		UE_LOGF(LogRigVMDeveloper, Warning, "Cannot create directory for file '%ls'.", *OutFileName);
 		return false;
 	}
 
 	// we only allow png extensions
 	if (!OutFileName.EndsWith(TEXT(".png"), ESearchCase::IgnoreCase))
 	{
-		UE_LOG(LogRigVMDeveloper, Warning, TEXT("Image file '%s' is not a PNG."), *OutFileName);
+		UE_LOGF(LogRigVMDeveloper, Warning, "Image file '%ls' is not a PNG.", *OutFileName);
 		return false;
 	}
 

@@ -136,7 +136,7 @@ void UnregisterObjectCustomizations()
 
 void FConcertTakeRecorderManager::Register(TSharedRef<IConcertClientSession> InSession)
 {
-	UE_LOG(LogConcertTakeRecorder, Display, TEXT("Multi-user Take Recorder Session Startup: %s"), *InSession->GetSessionInfo().SessionName);
+	UE_LOGF(LogConcertTakeRecorder, Display, "Multi-user Take Recorder Session Startup: %ls", *InSession->GetSessionInfo().SessionName);
 	WeakSession = nullptr;
 
 	if (bConcertUseTakePresetPathForRecord == 0)
@@ -178,7 +178,7 @@ void FConcertTakeRecorderManager::Register(TSharedRef<IConcertClientSession> InS
 
 void FConcertTakeRecorderManager::Unregister(TSharedRef<IConcertClientSession> InSession)
 {
-	UE_LOG(LogConcertTakeRecorder, Display, TEXT("Multi-user Take Recorder Session Shutdown: %s"), *InSession->GetSessionInfo().SessionName);
+	UE_LOGF(LogConcertTakeRecorder, Display, "Multi-user Take Recorder Session Shutdown: %ls", *InSession->GetSessionInfo().SessionName);
 
 	if (TSharedPtr<IConcertClientSession> Session = WeakSession.Pin())
 	{
@@ -419,7 +419,7 @@ void FConcertTakeRecorderManager::OnTakeRecorderStopped(UTakeRecorder* TakeRecor
 #if WITH_EDITOR
 	if (GEngine && GEngine->CanTransact() && WeakSession.IsValid())
 	{
-		UE_LOG(LogConcertTakeRecorder, Warning, TEXT("A transaction is pending but we are currently stopping a Take Recorder. Transactions during a Recorder Stop can cause asset locking between Multi-user clients."));
+		UE_LOGF(LogConcertTakeRecorder, Warning, "A transaction is pending but we are currently stopping a Take Recorder. Transactions during a Recorder Stop can cause asset locking between Multi-user clients.");
 	}
 #endif
 }
@@ -491,7 +491,7 @@ void FConcertTakeRecorderManager::OnTakeRecorderInitialized(UTakeRecorder* TakeR
 				Writer.SerializeObject(TakeMetaData);
 
 				InLocalIdentifierTable.GetState(TakeInitializedEvent.IdentifierState);
-				UE_LOG(LogConcertTakeRecorder, Display, TEXT("Sending custom event to initialize recording."));
+				UE_LOGF(LogConcertTakeRecorder, Display, "Sending custom event to initialize recording.");
 				Session->SendCustomEvent(TakeInitializedEvent, Session->GetSessionClientEndpointIds(), EConcertMessageFlags::ReliableOrdered | EConcertMessageFlags::UniqueId);
 				bIsRecording = true;
 			}
@@ -607,11 +607,11 @@ void FConcertTakeRecorderManager::OnTakeInitializedEvent(const FConcertSessionCo
 			bIsRecording = NewRecorder->Initialize(LevelSequence, Sources, TakeMetadata, DefaultParams);
 			if (bIsRecording)
 			{
-				UE_LOG(LogConcertTakeRecorder, Display, TEXT("Take initialized for recording by multi-user event."));
+				UE_LOGF(LogConcertTakeRecorder, Display, "Take initialized for recording by multi-user event.");
 			}
 			else
 			{
-				UE_LOG(LogConcertTakeRecorder, Error, TEXT("Failed to initialize for recording by multi-user event."));
+				UE_LOGF(LogConcertTakeRecorder, Error, "Failed to initialize for recording by multi-user event.");
 			}
 
 		}
@@ -751,7 +751,7 @@ void FConcertTakeRecorderManager::OnSessionClientChanged(IConcertClientSession& 
 	case EConcertClientStatus::Connected:
 	{
 		check(Index == INDEX_NONE);
-		UE_LOG(LogConcertTakeRecorder, Display, TEXT("Session Client Change: %s Connected."), *InClientInfo.ClientInfo.DisplayName);
+		UE_LOGF(LogConcertTakeRecorder, Display, "Session Client Change: %ls Connected.", *InClientInfo.ClientInfo.DisplayName);
 		FConcertClientRecordSetting RecordSetting;
 		RecordSetting.Details = InClientInfo;
 		Clients.Emplace(MoveTemp(RecordSetting));
@@ -760,7 +760,7 @@ void FConcertTakeRecorderManager::OnSessionClientChanged(IConcertClientSession& 
 	}
 	break;
 	case EConcertClientStatus::Disconnected:
-		UE_LOG(LogConcertTakeRecorder, Display, TEXT("Session Client Change: %s Disconnected."), *InClientInfo.ClientInfo.DisplayName);
+		UE_LOGF(LogConcertTakeRecorder, Display, "Session Client Change: %ls Disconnected.", *InClientInfo.ClientInfo.DisplayName);
 		break;
 	case EConcertClientStatus::Updated:
 		break;
@@ -789,7 +789,7 @@ void FConcertTakeRecorderManager::DisconnectFromSession()
 
 void FConcertTakeRecorderManager::ConnectToSession(IConcertClientSession& InSession)
 {
-	UE_LOG(LogConcertTakeRecorder, Display, TEXT("Multi-user Take Recorder Connected to Session: %s"), *InSession.GetSessionInfo().SessionName);
+	UE_LOGF(LogConcertTakeRecorder, Display, "Multi-user Take Recorder Connected to Session: %ls", *InSession.GetSessionInfo().SessionName);
 
 	ClientChangeDelegate = InSession.OnSessionClientChanged().AddRaw(this, &FConcertTakeRecorderManager::OnSessionClientChanged);
 
@@ -806,7 +806,7 @@ void FConcertTakeRecorderManager::OnSessionConnectionChanged(IConcertClientSessi
 	}
 	else if (ConnectionStatus == EConcertConnectionStatus::Disconnecting)
 	{
-		UE_LOG(LogConcertTakeRecorder, Display, TEXT("Multi-user Take Recorder Disconnecting from Session: %s"), *InSession.GetSessionInfo().SessionName);
+		UE_LOGF(LogConcertTakeRecorder, Display, "Multi-user Take Recorder Disconnecting from Session: %ls", *InSession.GetSessionInfo().SessionName);
 		DisconnectFromSession();
 	}
 
@@ -900,7 +900,7 @@ void FConcertTakeRecorderManager::SendInitialState(IConcertClientSession& Sessio
 
 void FConcertTakeRecorderManager::RecordSettingChange(const FConcertClientRecordSetting& RecordSetting)
 {
-	UE_LOG(LogConcertTakeRecorder, Display, TEXT("Record Setting Changed"));
+	UE_LOGF(LogConcertTakeRecorder, Display, "Record Setting Changed");
 
 	TSharedPtr<IConcertClientSession> Session = WeakSession.Pin();
 	if (Session.IsValid())
@@ -990,7 +990,7 @@ void FConcertTakeRecorderManager::UpdateSessionClientList()
 
 	for (FConcertSessionClientInfo& Client : ConnectedClients)
 	{
-		UE_LOG(LogConcertTakeRecorder, Display, TEXT("Session Client Add->%s"), *Client.ToDisplayString().ToString());
+		UE_LOGF(LogConcertTakeRecorder, Display, "Session Client Add->%ls", *Client.ToDisplayString().ToString());
 		AddRemoteClient(Client);
 	}
 
@@ -1037,7 +1037,7 @@ EPackageFilterResult FConcertTakeRecorderManager::ShouldPackageBeFiltered(const 
 		}
 	}
 	FString YesOrNo = bShouldFilter ? TEXT("Yes") : TEXT("UseDefault");
-	UE_LOG(LogConcertTakeRecorder, Verbose, TEXT("Considering package %s for filtering: %s"), *FullName, *YesOrNo);
+	UE_LOGF(LogConcertTakeRecorder, Verbose, "Considering package %ls for filtering: %ls", *FullName, *YesOrNo);
 	return bShouldFilter ? EPackageFilterResult::Exclude : EPackageFilterResult::UseDefault;
 }
 

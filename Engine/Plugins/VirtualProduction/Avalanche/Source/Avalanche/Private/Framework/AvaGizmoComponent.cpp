@@ -31,7 +31,7 @@ UAvaGizmoComponent::UAvaGizmoComponent()
 	}
 	else
 	{
-		UE_LOG(LogAva, Warning, TEXT("DefaultMaterial could not be loaded from path: '%s'"), DefaultMaterialPath);
+		UE_LOGF(LogAva, Warning, "DefaultMaterial could not be loaded from path: '%ls'", DefaultMaterialPath);
 	}
 }
 
@@ -260,7 +260,7 @@ void UAvaGizmoComponent::RestoreComponentValues()
 
 				if (ActualNumMaterials != ExpectedNumMaterials)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Material count mismatch when restoring component '%s' - got %i, expected %i"),
+					UE_LOGF(LogTemp, Warning, "Material count mismatch when restoring component '%ls' - got %i, expected %i",
 						*Component->GetName(),
 						ActualNumMaterials,
 						ExpectedNumMaterials);
@@ -569,7 +569,7 @@ void UAvaGizmoComponent::StoreComponentValues()
 
 			if (!bWasOneOrMorePrimitiveComponents)
 			{
-				UE_LOG(LogAva, Warning, TEXT("Actor '%s' doesn't contain any components applicable to UAvaGizmoComponent"), *Owner->GetName());
+				UE_LOGF(LogAva, Warning, "Actor '%ls' doesn't contain any components applicable to UAvaGizmoComponent", *Owner->GetName());
 			}
 		}
 	}

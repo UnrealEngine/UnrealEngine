@@ -34,7 +34,7 @@ public:
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogHAPMedia, Log, TEXT("Failed to initialize Windows Media Foundation, Error %i"), Result);
+			UE_LOGF(LogHAPMedia, Log, "Failed to initialize Windows Media Foundation, Error %i", Result);
 
 			return;
 		}

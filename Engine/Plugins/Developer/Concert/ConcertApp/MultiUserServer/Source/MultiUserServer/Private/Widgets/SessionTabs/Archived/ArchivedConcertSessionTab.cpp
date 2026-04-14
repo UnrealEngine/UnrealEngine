@@ -89,17 +89,17 @@ UE::ConcertSyncCore::FOperationErrorResult DeleteActivitiesInArchivedSession(con
 	using namespace UE::ConcertSyncCore;
 
 	const FString SessionId = ArchivedSessionId.ToString(EGuidFormats::DigitsWithHyphens);
-	UE_LOG(LogConcert, Log, TEXT("Deleting %d activities from session %s..."), ToDelete.Num(), *SessionId);
+	UE_LOGF(LogConcert, Log, "Deleting %d activities from session %ls...", ToDelete.Num(), *SessionId);
 	TOptional<FString> ErrorMessage;
 	ON_SCOPE_EXIT
 	{
 		if (ErrorMessage)
 		{
-			UE_LOG(LogConcert, Error, TEXT("Finished deleting activities from %s with error: %s."), *SessionId, **ErrorMessage);
+			UE_LOGF(LogConcert, Error, "Finished deleting activities from %ls with error: %ls.", *SessionId, **ErrorMessage);
 		}
 		else
 		{
-			UE_LOG(LogConcert, Log, TEXT("Finished deleting activities from %s successfully."), *SessionId);
+			UE_LOGF(LogConcert, Log, "Finished deleting activities from %ls successfully.", *SessionId);
 		}
 	};
 
@@ -167,7 +167,7 @@ void FArchivedConcertSessionTab::OnRequestDeleteActivities(const TSet<TSharedRef
 					const FOperationErrorResult ErrorResult = DeleteActivitiesInArchivedSession(PinnedThis->SyncServer->GetConcertServer(), PinnedThis->InspectedSessionID, Selection);
 					if (ErrorResult.HadError())
 					{
-						UE_LOG(LogConcert, Error, TEXT("Failed to delete activities from session %s: %s"), *PinnedThis->InspectedSessionID.ToString(), *ErrorResult.ErrorMessage->ToString());
+						UE_LOGF(LogConcert, Error, "Failed to delete activities from session %ls: %ls", *PinnedThis->InspectedSessionID.ToString(), *ErrorResult.ErrorMessage->ToString());
 						
 						const TSharedRef<SMessageDialog> ErrorDialog = SNew(SMessageDialog)
 							.Title(LOCTEXT("ErrorDeletingSessions", "Error deleting sessions"))
@@ -375,7 +375,7 @@ void FArchivedConcertSessionTab::SpawnDialogForMutingOrUnmuting(bool bShouldMute
 					}
 					else
 					{
-						UE_LOG(LogConcert, Error, TEXT("Failed to mute activities from session %s"), *PinnedThis->InspectedSessionID.ToString(EGuidFormats::DigitsWithHyphens));
+						UE_LOGF(LogConcert, Error, "Failed to mute activities from session %ls", *PinnedThis->InspectedSessionID.ToString(EGuidFormats::DigitsWithHyphens));
 						
 						const TSharedRef<SMessageDialog> ErrorDialog = SNew(SMessageDialog)
 							.Title(LOCTEXT("ErrorMutingSessions.Title", "Error muting sessions"))

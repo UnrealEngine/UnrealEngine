@@ -204,7 +204,7 @@ bool UMetaHumanCalibrationGenerator::Init(const UMetaHumanCalibrationGeneratorCo
 	{
 		ErrorMessage = FString::Printf(TEXT("Invalid config for stereo calibration process: %s"), *ConfigValidity.GetError());
 
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "%ls", *ErrorMessage);
 		return false;
 	}
 
@@ -220,7 +220,7 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 	{
 		ErrorMessage = FString::Printf(TEXT("Stereo calibration process expects 2 cameras, but found %d"), InCaptureData->ImageSequences.Num());
 
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "%ls", *ErrorMessage);
 		return false;
 	}
 
@@ -231,7 +231,7 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 	{
 		ErrorMessage = TEXT("No valid cameras found");
 
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "%ls", *ErrorMessage);
 		return false;
 	}
 
@@ -245,10 +245,10 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 	FIntVector2 SecondCameraImageDimensions;
 	FImageSequenceUtils::GetImageSequenceInfoFromAsset(SecondCameraImageSource, SecondCameraImageDimensions, NumberOfImages);
 
-	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *FirstCameraName, FirstCameraImageDimensions.X, FirstCameraImageDimensions.Y);
+	UE_LOGF(LogMetaHumanCalibrationGenerator, Display, "Adding %ls camera with image size %dx%d", *FirstCameraName, FirstCameraImageDimensions.X, FirstCameraImageDimensions.Y);
 	StereoCalibrator->AddCamera(FirstCameraName, FirstCameraImageDimensions.X, FirstCameraImageDimensions.Y);
 
-	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *SecondCameraName, SecondCameraImageDimensions.X, SecondCameraImageDimensions.Y);
+	UE_LOGF(LogMetaHumanCalibrationGenerator, Display, "Adding %ls camera with image size %dx%d", *SecondCameraName, SecondCameraImageDimensions.X, SecondCameraImageDimensions.Y);
 	StereoCalibrator->AddCamera(SecondCameraName, SecondCameraImageDimensions.X, SecondCameraImageDimensions.Y);
 
 	bCamerasConfigured = true;
@@ -279,7 +279,7 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	{
 		ErrorMessage = FString::Printf(TEXT("Invalid options for stereo calibration process: %s"), *OptionsValidity.GetError());
 
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "%ls", *ErrorMessage);
 		return false;
 	}
 
@@ -297,7 +297,7 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	{
 		ErrorMessage = TEXT("Frame Resolver is NOT valid.");
 
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "%ls", *ErrorMessage);
 		return false;
 	}
 
@@ -307,7 +307,7 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	{
 		ErrorMessage = TEXT("No matching frames found.");
 
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "%ls", *ErrorMessage);
 		return false;
 	}
 
@@ -406,7 +406,7 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	{
 		ErrorMessage = FString::Printf(TEXT("Not enough valid frames detected to run calibration (Minimum is %d)"), MinimumRequiredFrames);
 
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "%ls", *ErrorMessage);
 		return false;
 	}
 
@@ -426,11 +426,11 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	{
 		ErrorMessage = TEXT("Failed to calibrate the footage");
 
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "%ls", *ErrorMessage);
 		return false;
 	}
 
-	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Successfully calibrated with reprojection error of %lf"), OutReprojectionError);
+	UE_LOGF(LogMetaHumanCalibrationGenerator, Display, "Successfully calibrated with reprojection error of %lf", OutReprojectionError);
 
 	LastRMSError = OutReprojectionError;
 
@@ -476,13 +476,13 @@ bool UMetaHumanCalibrationGenerator::ExportCalibration(UCameraCalibration* InCam
 {
 	if (!InCameraCalibration)
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Invalid camera calibration provided"));
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "Invalid camera calibration provided");
 		return false;
 	}
 
 	if (InPath.Path.IsEmpty())
 	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Invalid path provided"));
+		UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "Invalid path provided");
 		return false;
 	}
 
@@ -502,7 +502,7 @@ bool UMetaHumanCalibrationGenerator::ExportCalibration(UCameraCalibration* InCam
 		bool bSuccess = FileManager.MakeDirectory(*BaseDirectory, true);
 		if (!bSuccess)
 		{
-			UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Failed to create a directory: %s"), *BaseDirectory);
+			UE_LOGF(LogMetaHumanCalibrationGenerator, Error, "Failed to create a directory: %ls", *BaseDirectory);
 			return false;
 		}
 	}

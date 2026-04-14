@@ -91,7 +91,7 @@ namespace Chaos::VisualDebugger::CombinedTraceFile
 
 		if (InFileHandlesToCombine.Num() == 0)
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("Failed to combine files because an empty file handles array was provided."));
+			UE_LOGF(LogChaosVDEditor, Error, "Failed to combine files because an empty file handles array was provided.");
 			return false;
 		}
 
@@ -99,7 +99,7 @@ namespace Chaos::VisualDebugger::CombinedTraceFile
 		
 		if (FileSystem.FileExists(*InCombinedFilePathName))
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("Failed to combine files because an the target file name already exists."));
+			UE_LOGF(LogChaosVDEditor, Error, "Failed to combine files because an the target file name already exists.");
 			return false;
 		}
 
@@ -109,7 +109,7 @@ namespace Chaos::VisualDebugger::CombinedTraceFile
 
 		if (!FileWriter)
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("Failed to combine files because there was an error while creating the target file."))
+			UE_LOGF(LogChaosVDEditor, Error, "Failed to combine files because there was an error while creating the target file.")
 			return false;
 		}
 		
@@ -196,7 +196,7 @@ namespace Chaos::VisualDebugger::CombinedTraceFile
 		IFileHandle* ContainerFileHandle = FileSystem.OpenRead(*InContainerFilePath);
 		if (!ensure(ContainerFileHandle))
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("Failed to read combined trace file. There was an error trying to open the file for read | File path [%s]."), *InContainerFilePath);
+			UE_LOGF(LogChaosVDEditor, Error, "Failed to read combined trace file. There was an error trying to open the file for read | File path [%ls].", *InContainerFilePath);
 			return FileHandles;
 		}
 
@@ -209,7 +209,7 @@ namespace Chaos::VisualDebugger::CombinedTraceFile
 
 		if (FileTableHeader.FileTablePos == 0)
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("Failed to read combined trace file. The serialized file table header is not valid | File path [%s]."), *InContainerFilePath);
+			UE_LOGF(LogChaosVDEditor, Error, "Failed to read combined trace file. The serialized file table header is not valid | File path [%ls].", *InContainerFilePath);
 			return FileHandles;
 		}
 
@@ -227,7 +227,7 @@ namespace Chaos::VisualDebugger::CombinedTraceFile
 			}
 			else
 			{
-				UE_LOG(LogChaosVDEditor, Error, TEXT("Failed to create a inner file handle for. there was an error trying to open the file for read | Combined file path [%s]."), *InContainerFilePath);
+				UE_LOGF(LogChaosVDEditor, Error, "Failed to create a inner file handle for. there was an error trying to open the file for read | Combined file path [%ls].", *InContainerFilePath);
 			}
 		}
 

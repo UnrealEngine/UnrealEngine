@@ -314,7 +314,7 @@ void FNetworkPredictionTrace::TraceSystemFault(const TCHAR* Fmt, ...)
 	Builder.AppendV(Fmt, Args);
 	va_end(Args);
 
-	UE_LOG(LogNetworkPrediction, Log, TEXT("SystemFault: %s"), Builder.ToString());
+	UE_LOGF(LogNetworkPrediction, Log, "SystemFault: %ls", Builder.ToString());
 
 	UE_TRACE_LOG(NetworkPrediction, SystemFault, NetworkPredictionChannel)
 		<< SystemFault.Message(Builder.GetData(), Builder.Len());

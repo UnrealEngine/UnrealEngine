@@ -71,7 +71,7 @@ namespace UE::ConcertTrace
 		if (!bIsChannelEnabled)
 		{
 			// Warn so developer can debug it
-			UE_LOG(LogConcert, Warning, TEXT("Skipping Concert init event because the Concert channel is not enabled."));
+			UE_LOGF(LogConcert, Warning, "Skipping Concert init event because the Concert channel is not enabled.");
 			return;
 		}
 		

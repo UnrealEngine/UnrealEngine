@@ -118,7 +118,7 @@ bool OpenRider(const FString& ExecutablePath, const FString& Params, const FStri
 	const bool bResult = Proc.IsValid();
 	if (!bResult)
 	{
-		UE_LOG(LogRiderAccessor, Warning, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogRiderAccessor, Warning, "%ls", *ErrorMessage);
 		FPlatformProcess::CloseProc(Proc);
 	}
 	return bResult;

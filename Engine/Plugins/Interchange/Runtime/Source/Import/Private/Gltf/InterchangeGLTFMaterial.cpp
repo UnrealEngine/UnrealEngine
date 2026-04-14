@@ -840,12 +840,12 @@ namespace UE::Interchange::GLTFMaterials
 					}
 					else
 					{
-						UE_LOG(LogInterchangeImport, Warning, TEXT("Couldn't load %s"), *PackagePath);
+						UE_LOGF(LogInterchangeImport, Warning, "Couldn't load %ls", *PackagePath);
 					}
 				}
 				else
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("Couldn't find %s"), *PackagePath);
+					UE_LOGF(LogInterchangeImport, Warning, "Couldn't find %ls", *PackagePath);
 				}
 
 				bAllLoaded = false;

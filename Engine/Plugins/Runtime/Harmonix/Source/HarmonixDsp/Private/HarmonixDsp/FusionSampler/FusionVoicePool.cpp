@@ -284,19 +284,19 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 	// we could be in the middle of changing our polyphony
 	if (NumAllocatedVoices < 1)
 	{
-		UE_LOG(LogFusionVoicePool, Warning, TEXT("Can't get free voice! NumAllocatedVoices <= 0!"));
+		UE_LOGF(LogFusionVoicePool, Warning, "Can't get free voice! NumAllocatedVoices <= 0!");
 		return nullptr;
 	}
 
 	if (InSampler == nullptr)
 	{
-		UE_LOG(LogFusionVoicePool, Warning, TEXT("Can't get free voice! Passed in a null sampler!"));
+		UE_LOGF(LogFusionVoicePool, Warning, "Can't get free voice! Passed in a null sampler!");
 		return nullptr;
 	}
 
 	if (!InKeyzone->SoundWaveProxy)
 	{
-		UE_LOG(LogFusionVoicePool, Warning, TEXT("Asked to allocate a InSampler voice for an invalid sample"));
+		UE_LOGF(LogFusionVoicePool, Warning, "Asked to allocate a InSampler voice for an invalid sample");
 		return nullptr;
 	}
 
@@ -306,16 +306,16 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 		if (!PitchShifterFactory)
 		{
 			FName FactoryName = InKeyzone->TimeStretchConfig.PitchShifter.Name;
-			UE_LOG(LogFusionVoicePool, Warning,
-				TEXT("Attempting to play a fusion InKeyzone that is set to \"maintain time\", but no shifter factory was available for assigned Pitch Shifter: %s. Check project configuration! (%s)"),
+			UE_LOGF(LogFusionVoicePool, Warning,
+				"Attempting to play a fusion InKeyzone that is set to \"maintain time\", but no shifter factory was available for assigned Pitch Shifter: %ls. Check project configuration! (%ls)",
 				*FactoryName.ToString(), *InKeyzone->SoundWaveProxy->GetFName().ToString());
 			return nullptr;
 		}
 
 		if (InKeyzone->TimeStretchConfig.OriginalTempo <= 0.0f)
 		{
-			UE_LOG(LogFusionVoicePool, Warning,
-				TEXT("Attempting to play a fusion InKeyzone that is set to \"maintain time\", but the original tempo for the keyzone is invalid (OriginalTempo = %.2f)! Unable to perform pitch shifting or time stretching."),
+			UE_LOGF(LogFusionVoicePool, Warning,
+				"Attempting to play a fusion InKeyzone that is set to \"maintain time\", but the original tempo for the keyzone is invalid (OriginalTempo = %.2f)! Unable to perform pitch shifting or time stretching.",
 				InKeyzone->TimeStretchConfig.OriginalTempo);
 			return nullptr;
 		}
@@ -448,14 +448,14 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 	// did we find one to use?
 	if (!BestVoice)
 	{
-		UE_LOG(LogFusionVoicePool, Verbose, TEXT("Can't get free voice! Failed to find an available voice."));
+		UE_LOGF(LogFusionVoicePool, Verbose, "Can't get free voice! Failed to find an available voice.");
 		return nullptr;
 	}
 
 	// Now we have a best choice. Now... do we need a shifter?
 	if (InKeyzone->TimeStretchConfig.bMaintainTime && !BestVoice->GetPitchShifter() && !PitchShifterFactory->HasFreePitchShifters(InKeyzone->TimeStretchConfig))
 	{
-		UE_LOG(LogFusionVoicePool, Warning, TEXT("Can't get free voice! Voice needs a shifter but we don't have one!"));
+		UE_LOGF(LogFusionVoicePool, Warning, "Can't get free voice! Voice needs a shifter but we don't have one!");
 		return nullptr;
 	}
 
@@ -470,13 +470,13 @@ FFusionVoice* FFusionVoicePool::GetFreeVoice(
 
 	if (BestVoice->AssignIDs(InSampler, InKeyzone, InVoiceID, Handler, ShifterToUse))
 	{
-		UE_LOG(LogFusionVoicePool, Verbose, TEXT("Successfully returning fusion voice from fusion voice pool."));
+		UE_LOGF(LogFusionVoicePool, Verbose, "Successfully returning fusion voice from fusion voice pool.");
 		BestVoice->SetIsRendererForAlias(IsRendererForAlias);
 		return BestVoice;
 	}
 	else
 	{
-		UE_LOG(LogFusionVoicePool, Warning, TEXT("Can't get free voice! Failed to Assign IDs!"));
+		UE_LOGF(LogFusionVoicePool, Warning, "Can't get free voice! Failed to Assign IDs!");
 		return nullptr;
 	}
 }

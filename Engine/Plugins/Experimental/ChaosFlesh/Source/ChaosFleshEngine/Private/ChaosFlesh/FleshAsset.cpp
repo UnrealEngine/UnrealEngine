@@ -502,7 +502,7 @@ FGuid UFleshAsset::GetAssetGuid() const
 
 void UFleshAsset::PostEditCallback()
 {
-	//UE_LOG(LogFleshAssetInternal, Log, TEXT("UFleshAsset::PostEditCallback()"));
+	//UE_LOGF(LogFleshAssetInternal, Log, "UFleshAsset::PostEditCallback()");
 }
 
 TManagedArray<FVector3f>& UFleshAsset::GetPositions()

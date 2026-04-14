@@ -122,7 +122,7 @@ float UChaosCharacterMovementMode::GetMaxSpeed() const
 		return SharedSettingsStrongPtr->MaxSpeed;
 	}
 
-	UE_LOG(LogChaosMover, Warning, TEXT("Invalid max speed on ChaosCharacterMoverComponent"));
+	UE_LOGF(LogChaosMover, Warning, "Invalid max speed on ChaosCharacterMoverComponent");
 	return 0.0f;
 }
 
@@ -147,7 +147,7 @@ float UChaosCharacterMovementMode::GetAcceleration() const
 		return SharedSettingsStrongPtr->Acceleration;
 	}
 	
-	UE_LOG(LogChaosMover, Warning, TEXT("Invalid acceleration on ChaosCharacterMoverComponent"));
+	UE_LOGF(LogChaosMover, Warning, "Invalid acceleration on ChaosCharacterMoverComponent");
 	return 0.0f;
 }
 

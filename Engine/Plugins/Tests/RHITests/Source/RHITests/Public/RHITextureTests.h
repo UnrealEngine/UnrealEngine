@@ -295,7 +295,7 @@ public:
 
 		if (bResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), *TestName);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", *TestName);
 		}
 
 		return bResult;
@@ -316,7 +316,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Skipping test for lack of format support. \"Test_RHIFormat_RenderTargetFormat (%s)\""), GPixelFormats[Format].Name);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Skipping test for lack of format support. \"Test_RHIFormat_RenderTargetFormat (%ls)\"", GPixelFormats[Format].Name);
 		}
 		return bResult;
 	}
@@ -336,7 +336,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Skipping test for lack of format support. \"Test_RHIFormat_DepthFormat (%s)\""), GPixelFormats[ResourceFormat].Name);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Skipping test for lack of format support. \"Test_RHIFormat_DepthFormat (%ls)\"", GPixelFormats[ResourceFormat].Name);
 		}
 		return bResult;
 	}
@@ -610,7 +610,7 @@ public:
 		{
 			if (!GPixelFormats[Format].Supported)
 			{
-				UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test skipped (format not supported). \"%s\""), *TestName);
+				UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (format not supported). \"%ls\"", *TestName);
 				return true;
 			}
 			FRHITextureCreateDesc Desc;
@@ -621,7 +621,7 @@ public:
 
 				if (!UE::PixelFormat::HasCapabilities(Format, EPixelFormatCapabilities::Texture3D))
 				{
-					UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test skipped (format not supported as Texture3D). \"%s\""), *TestName);
+					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (format not supported as Texture3D). \"%ls\"", *TestName);
 					return true;
 				}
 
@@ -631,7 +631,7 @@ public:
 			{
 				if (!UE::PixelFormat::HasCapabilities(Format, EPixelFormatCapabilities::Texture2D))
 				{
-					UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test skipped (format not supported as Texture2D). \"%s\""), *TestName);
+					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped (format not supported as Texture2D). \"%ls\"", *TestName);
 					return true;
 				}
 
@@ -643,7 +643,7 @@ public:
 			FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
 			if (Texture == nullptr)
 			{
-				UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test failed (couldn't create texture). \"%s\""), *TestName);
+				UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test failed (couldn't create texture). \"%ls\"", *TestName);
 				return false;
 			}
 
@@ -928,12 +928,8 @@ public:
 				{
 					if (Row[X] != Index)
 					{
-						UE_LOG(LogRHIUnitTestCommandlet, Error,
-							TEXT("Dumping Test Data:\n")
-							TEXT("\tCoordinates: [%d, %d]\n")
-							TEXT("\tExpected Value: %d\n")
-							TEXT("\tActual Value: %d\n")
-							TEXT("%s"),
+						UE_LOGF(LogRHIUnitTestCommandlet, Error,
+							"Dumping Test Data:\n" "\tCoordinates: [%d, %d]\n" "\tExpected Value: %d\n" "\tActual Value: %d\n" "%ls",
 							X, Y, Index, Row[X], *DumpTestData(Ptr, Stride, CheckSize, DataOffset));
 
 						return false;
@@ -1152,11 +1148,11 @@ public:
 				bool bReadbackOK = CheckTestData(ReadbackData, Pitch * sizeof(uint32), PatternSize, FIntPoint::ZeroValue, Extent, PatternOffset, ImageIndex);
 				if (bReadbackOK)
 				{
-					UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 				}
 				else
 				{
-					UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"%s\""), TestName);
+					UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"%ls\"", TestName);
 				}
 				Readback.Unlock();
 
@@ -1479,18 +1475,18 @@ public:
 
 					if (InvalidSamples.Num())
 					{
-						UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test failed. \"%s\""), TestName);
-						UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("%s results:\n%s"), TestName, *SampleStr);
+						UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test failed. \"%ls\"", TestName);
+						UE_LOGF(LogRHIUnitTestCommandlet, Display, "%ls results:\n%ls", TestName, *SampleStr);
 						for (const auto& InvalidSample : InvalidSamples)
 						{
-							UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("[%2d, %2d]: [%d, %d, %d, %d] != [%d, %d, %d, %d]"),
+							UE_LOGF(LogRHIUnitTestCommandlet, Display, "[%2d, %2d]: [%d, %d, %d, %d] != [%d, %d, %d, %d]",
 								InvalidSample.Get<0>(), InvalidSample.Get<1>(),
 								InvalidSample.Get<2>().R, InvalidSample.Get<2>().G, InvalidSample.Get<2>().B, InvalidSample.Get<2>().A,
 								InvalidSample.Get<3>().R, InvalidSample.Get<3>().G, InvalidSample.Get<3>().B, InvalidSample.Get<3>().A);
 						}
 						return false;
 					}
-					UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+					UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 					return true;
 				};
 
@@ -1649,7 +1645,7 @@ public:
 
 			if (!bDataMatches)
 			{
-				UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test failed. \"%s\""), *TestName);
+				UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test failed. \"%ls\"", *TestName);
 				return false;
 			}
 
@@ -1661,7 +1657,7 @@ public:
 
 		}
 		
-		UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), *TestName);
+		UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", *TestName);
 		return true;
 	}
 

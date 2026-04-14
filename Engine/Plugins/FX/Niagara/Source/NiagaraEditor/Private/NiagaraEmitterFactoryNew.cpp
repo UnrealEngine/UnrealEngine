@@ -139,7 +139,7 @@ UNiagaraNodeFunctionCall* AddModuleFromAssetPath(FString AssetPath, UNiagaraNode
 	}
 	else
 	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("Failed to create default modules for emitter.  Missing %s"), *AssetRef.ToString());
+		UE_LOGF(LogNiagaraEditor, Error, "Failed to create default modules for emitter.  Missing %ls", *AssetRef.ToString());
 		return nullptr;
 	}
 }

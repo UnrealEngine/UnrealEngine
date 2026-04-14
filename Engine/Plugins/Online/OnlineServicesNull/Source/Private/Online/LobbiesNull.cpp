@@ -72,7 +72,7 @@ TOnlineAsyncOpHandle<FCreateLobby> FLobbiesNull::CreateLobby(FCreateLobby::Param
 		TOnlineResult<FGetPresenceLobby> GetPresenceLobbyResult = GetPresenceLobby({ Params.LocalAccountId });
 		if (GetPresenceLobbyResult.IsOk())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("[%s] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby"), UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogTemp, Warning, "[%ls] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby", UTF8_TO_TCHAR(__FUNCTION__));
 			Op->SetError(Errors::InvalidState());
 			return Op->GetHandle();
 		}
@@ -107,7 +107,7 @@ TOnlineAsyncOpHandle<FCreateLobby> FLobbiesNull::CreateLobby(FCreateLobby::Param
 
 TOnlineAsyncOpHandle<FFindLobbies> FLobbiesNull::FindLobbies(FFindLobbies::Params&& Params)
 {
-	UE_LOG(LogOnlineServices, Verbose, TEXT("FLobbiesNull::FindLobbies"));
+	UE_LOGF(LogOnlineServices, Verbose, "FLobbiesNull::FindLobbies");
 	if (!CurrentLobbySearch.IsValid())
 	{
 		CurrentLobbySearch = MakeShared<FFindLobbies::Result>();
@@ -128,7 +128,7 @@ TOnlineAsyncOpHandle<FJoinLobby> FLobbiesNull::JoinLobby(FJoinLobby::Params&& Pa
 		TOnlineResult<FGetPresenceLobby> GetPresenceLobbyResult = GetPresenceLobby({ Params.LocalAccountId });
 		if (GetPresenceLobbyResult.IsOk())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("[%s] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby"), UTF8_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogTemp, Warning, "[%ls] Failed: bPresenceEnabled was set to true, but there is already a presence Lobby", UTF8_TO_TCHAR(__FUNCTION__));
 			Op->SetError(Errors::InvalidState());
 			return Op->GetHandle();
 		}
@@ -151,11 +151,11 @@ TOnlineAsyncOpHandle<FJoinLobby> FLobbiesNull::JoinLobby(FJoinLobby::Params&& Pa
 	{
 		if (!Lobby.IsValid())
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("Failed to find a lobby with ID %d"), Op->GetParams().LobbyId.GetHandle())
+			UE_LOGF(LogOnlineServices, Warning, "Failed to find a lobby with ID %d", Op->GetParams().LobbyId.GetHandle())
 		}
 		else
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("Lobby with name %s already exists"), *LobbyName.ToString());
+			UE_LOGF(LogOnlineServices, Warning, "Lobby with name %ls already exists", *LobbyName.ToString());
 		}
 		Op->SetError(Errors::RequestFailure());  
 		return Op->GetHandle();
@@ -211,7 +211,7 @@ TSharedRef<FLobbyNull> FLobbiesNull::CreateNamedLobby(const FCreateLobby::Params
 
 uint32 FLobbiesNull::FindLANSession()
 {
-	UE_LOG(LogOnlineServices, Verbose, TEXT("FLobbiesNull::FindLANSession"));
+	UE_LOGF(LogOnlineServices, Verbose, "FLobbiesNull::FindLANSession");
 	uint32 Return = ONLINE_IO_PENDING;
 
 	// Recreate the unique identifier for this client
@@ -224,7 +224,7 @@ uint32 FLobbiesNull::FindLANSession()
 	LANSessionManager.CreateClientQueryPacket(Packet, LANSessionManager.LanNonce);
 	if (LANSessionManager.Search(Packet, ResponseDelegate, TimeoutDelegate) == false)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("FLobbiesNull::FindLANSession: Failed, returning"));
+		UE_LOGF(LogOnlineServices, Warning, "FLobbiesNull::FindLANSession: Failed, returning");
 		Return = ONLINE_FAIL;
 
 		FinalizeLANSearch();
@@ -236,7 +236,7 @@ uint32 FLobbiesNull::FindLANSession()
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("FLobbiesNull::FindLANSession: searching...."));
+		UE_LOGF(LogOnlineServices, Verbose, "FLobbiesNull::FindLANSession: searching....");
 	}
 
 
@@ -251,7 +251,7 @@ bool FLobbiesNull::NeedsToAdvertise()
 
 uint32 FLobbiesNull::UpdateLANStatus()
 {
-	UE_LOG(LogOnlineServices, Verbose, TEXT("FLobbiesNull::UpdateLANStatus"));
+	UE_LOGF(LogOnlineServices, Verbose, "FLobbiesNull::UpdateLANStatus");
 	uint32 Result = ONLINE_SUCCESS;
 
 	if ( NeedsToAdvertise() )
@@ -259,11 +259,11 @@ uint32 FLobbiesNull::UpdateLANStatus()
 		// set up LAN session
 		if (LANSessionManager.GetBeaconState() == ELanBeaconState::NotUsingLanBeacon)
 		{
-			UE_LOG(LogOnlineServices, Verbose, TEXT("FLobbiesNull::UpdateLANStatus- Hosting.."));
+			UE_LOGF(LogOnlineServices, Verbose, "FLobbiesNull::UpdateLANStatus- Hosting..");
 			FOnValidQueryPacketDelegate QueryPacketDelegate = FOnValidQueryPacketDelegate::CreateRaw(this, &FLobbiesNull::OnValidQueryPacketReceived);
 			if (!LANSessionManager.Host(QueryPacketDelegate))
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("FLobbiesNull::Failed to host!"));
+				UE_LOGF(LogOnlineServices, Warning, "FLobbiesNull::Failed to host!");
 				Result = ONLINE_FAIL;
 
 				LANSessionManager.StopLANSession();
@@ -287,7 +287,7 @@ void FLobbiesNull::AppendLobbyToPacket(FNboSerializeToBuffer& Packet, const TSha
 	using namespace NboSerializerNullSvc;
 
 	/** Owner of the session */
-	UE_LOG(LogOnlineServices, Verbose, TEXT("AppendLobbyToPacket: Appending IP %s"), *Lobby->HostAddr->ToString(true));
+	UE_LOGF(LogOnlineServices, Verbose, "AppendLobbyToPacket: Appending IP %ls", *Lobby->HostAddr->ToString(true));
 
 	SerializeToBuffer(Packet, Lobby->Data->OwnerAccountId);
 	SerializeToBuffer(Packet, Lobby->Data->Attributes);
@@ -302,7 +302,7 @@ void FLobbiesNull::AppendLobbyToPacket(FNboSerializeToBuffer& Packet, const TSha
 
 void FLobbiesNull::OnValidQueryPacketReceived(uint8* PacketData, int32 PacketLength, uint64 ClientNonce)
 {
-	UE_LOG(LogOnlineServices, Verbose, TEXT("FLobbiesNull::OnValidQueryPacketReceived"));
+	UE_LOGF(LogOnlineServices, Verbose, "FLobbiesNull::OnValidQueryPacketReceived");
 	// Iterate through all registered sessions and respond for each one that can be joinable
 	for (TPair<FName, TSharedRef<FLobbyNull>>& Pair : NamedLobbies)
 	{
@@ -324,7 +324,7 @@ void FLobbiesNull::OnValidQueryPacketReceived(uint8* PacketData, int32 PacketLen
 		}
 		else
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("LAN broadcast packet overflow, cannot broadcast on LAN"));
+			UE_LOGF(LogOnlineServices, Warning, "LAN broadcast packet overflow, cannot broadcast on LAN");
 		}
 	}
 }
@@ -333,7 +333,7 @@ void FLobbiesNull::ReadLobbyFromPacket(FNboSerializeFromBuffer& Packet, const TS
 {
 	using namespace NboSerializerNullSvc;
 
-	UE_LOG(LogOnlineServices, Verbose, TEXT("Reading session information from server"));
+	UE_LOGF(LogOnlineServices, Verbose, "Reading session information from server");
 
 	/** Owner of the session */
 	FAccountId OwningAccountId;
@@ -353,7 +353,7 @@ void FLobbiesNull::ReadLobbyFromPacket(FNboSerializeFromBuffer& Packet, const TS
 	Session->HostAddr->SetPort(Session->HostAddrPort);
 	Session->Data->Attributes.Add(FName(TEXT("ConnectAddress")), Session->HostAddr->ToString(true));
 	Session->Data->LobbyId = FOnlineLobbyIdRegistryNull::Get().GetNext(); //TODO: this should be coming from the packet, not a random GUID
-	UE_LOG(LogOnlineServices, Verbose, TEXT("ReadLobby: Got IP %s"), *Session->HostAddr->ToString(true));
+	UE_LOGF(LogOnlineServices, Verbose, "ReadLobby: Got IP %ls", *Session->HostAddr->ToString(true));
 
 	// todo: make all the members (not just the host
 	TSharedRef<FLobbyMember> NewMember = MakeShared<FLobbyMember>();
@@ -366,7 +366,7 @@ void FLobbiesNull::ReadLobbyFromPacket(FNboSerializeFromBuffer& Packet, const TS
 
 void FLobbiesNull::OnValidResponsePacketReceived(uint8* PacketData, int32 PacketLength)
 {
-	UE_LOG(LogOnlineServices, Verbose, TEXT("FLobbiesNull::OnValidResponsePacketReceived"));
+	UE_LOGF(LogOnlineServices, Verbose, "FLobbiesNull::OnValidResponsePacketReceived");
 	if (CurrentLobbySearch.IsValid())
 	{
 		TSharedRef<FLobbyNull> Lobby = MakeShared<FLobbyNull>();
@@ -386,13 +386,13 @@ void FLobbiesNull::OnValidResponsePacketReceived(uint8* PacketData, int32 Packet
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("Failed to create new online game settings object"));
+		UE_LOGF(LogOnlineServices, Warning, "Failed to create new online game settings object");
 	}
 }
 
 uint32 FLobbiesNull::FinalizeLANSearch()
 {
-	UE_LOG(LogOnlineServices, Verbose, TEXT("FLobbiesNull::FinalizeLANSearch"));
+	UE_LOGF(LogOnlineServices, Verbose, "FLobbiesNull::FinalizeLANSearch");
 	if (LANSessionManager.GetBeaconState() == ELanBeaconState::Searching)
 	{
 		LANSessionManager.StopLANSession();
@@ -403,14 +403,14 @@ uint32 FLobbiesNull::FinalizeLANSearch()
 
 void FLobbiesNull::OnLANSearchTimeout()
 {
-	UE_LOG(LogOnlineServices, Warning, TEXT("FLobbiesNull::OnLANSearchTimeout"));
+	UE_LOGF(LogOnlineServices, Warning, "FLobbiesNull::OnLANSearchTimeout");
 	FinalizeLANSearch();
 
 	if (CurrentLobbySearch.IsValid())
 	{
 		if (CurrentLobbySearch->Lobbies.Num() > 0)
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("FLobbiesNull::OnLANSearchTimeout: Had results!"));
+			UE_LOGF(LogOnlineServices, Warning, "FLobbiesNull::OnLANSearchTimeout: Had results!");
 			// Allow game code to sort the servers (todo)
 			//CurrentSessionSearch->SortSearchResults();
 			FFindLobbies::Result Result = *CurrentLobbySearch; // copy it- not sure if moving something owned by a shared ptr is a good idea
@@ -422,7 +422,7 @@ void FLobbiesNull::OnLANSearchTimeout()
 		}
 	}
 	
-	UE_LOG(LogOnlineServices, Warning, TEXT("FLobbiesNull::OnLANSearchTimeout: no results"));
+	UE_LOGF(LogOnlineServices, Warning, "FLobbiesNull::OnLANSearchTimeout: no results");
 	// Trigger the delegate as complete
 	CurrentLobbySearchHandle->SetError(Errors::Unknown());
 	CurrentLobbySearch.Reset();

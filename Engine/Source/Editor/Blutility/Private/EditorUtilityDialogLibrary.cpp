@@ -68,14 +68,14 @@ UEditorUtilityDialogWidget* UEditorUtilityDialogLibrary::CreateEditorUtilityDial
 {
 	if (!WidgetClass)
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("CreateEditorUtilityDialogWidget: WidgetClass is null."));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "CreateEditorUtilityDialogWidget: WidgetClass is null.");
 		return nullptr;
 	}
 
 	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 	if (!World)
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("CreateEditorUtilityDialogWidget: No editor world available."));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "CreateEditorUtilityDialogWidget: No editor world available.");
 		return nullptr;
 	}
 
@@ -84,7 +84,7 @@ UEditorUtilityDialogWidget* UEditorUtilityDialogLibrary::CreateEditorUtilityDial
 	UEditorUtilityDialogWidget* Widget = CreateWidget<UEditorUtilityDialogWidget>(World, WidgetClass);
 	if (!Widget)
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("CreateEditorUtilityDialogWidget: Failed to create widget of class %s."), *WidgetClass->GetName());
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "CreateEditorUtilityDialogWidget: Failed to create widget of class %ls.", *WidgetClass->GetName());
 		return nullptr;
 	}
 
@@ -102,7 +102,7 @@ FEditorUtilityDialogResult UEditorUtilityDialogLibrary::ShowModalEditorUtilityDi
 
 	if (!WidgetInstance)
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("ShowModalEditorUtilityDialogInstance: WidgetInstance is null."));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "ShowModalEditorUtilityDialogInstance: WidgetInstance is null.");
 		return Result;
 	}
 
@@ -130,7 +130,7 @@ void UEditorUtilityDialogLibrary::ShowEditorUtilityDialogInstance(
 {
 	if (!WidgetInstance)
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("ShowEditorUtilityDialogInstance: WidgetInstance is null."));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "ShowEditorUtilityDialogInstance: WidgetInstance is null.");
 		return;
 	}
 
@@ -157,21 +157,21 @@ TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>> UEditorUtil
 {
 	if (!WidgetClass)
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("ShowEditorUtilityDialog: WidgetClass is null."));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "ShowEditorUtilityDialog: WidgetClass is null.");
 		return TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>>(nullptr, nullptr);
 	}
 
 	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
 	if (!World)
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("ShowEditorUtilityDialog: No editor world available."));
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "ShowEditorUtilityDialog: No editor world available.");
 		return TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>>(nullptr, nullptr);
 	}
 
 	UEditorUtilityDialogWidget* Widget = CreateWidget<UEditorUtilityDialogWidget>(World, WidgetClass);
 	if (!Widget)
 	{
-		UE_LOG(LogEditorUtilityBlueprint, Error, TEXT("ShowEditorUtilityDialog: Failed to create widget of class %s."), *WidgetClass->GetName());
+		UE_LOGF(LogEditorUtilityBlueprint, Error, "ShowEditorUtilityDialog: Failed to create widget of class %ls.", *WidgetClass->GetName());
 		return TPair<UEditorUtilityDialogWidget*, TSharedPtr<SEditorUtilityDialog>>(nullptr, nullptr);
 	}
 

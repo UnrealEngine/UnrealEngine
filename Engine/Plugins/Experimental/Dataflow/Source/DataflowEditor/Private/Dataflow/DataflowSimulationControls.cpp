@@ -164,7 +164,7 @@ namespace UE::Dataflow
 						{
 							if (!GeometryCachable->IsSkeletalMeshAnimationCompatible(SkeletalMeshComponent))
 							{
-								UE_LOG(LogChaosSimulation, Warning, TEXT("Asset is not compatible with the skeletal mesh [%s] for animation updates, check if Skeletons match"), *SkeletalMeshComponent->GetSkeletalMeshAsset()->GetName());
+								UE_LOGF(LogChaosSimulation, Warning, "Asset is not compatible with the skeletal mesh [%ls] for animation updates, check if Skeletons match", *SkeletalMeshComponent->GetSkeletalMeshAsset()->GetName());
 							}
 						}
 						// Setup the animation instance

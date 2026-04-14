@@ -76,7 +76,7 @@ TOnlineAsyncOpHandle<FQueryAchievementDefinitions> FAchievementsEOSGS::QueryAchi
 		{
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Achievements_QueryDefinitions failed with result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "EOS_Achievements_QueryDefinitions failed with result=[%ls]", *LexToString(Data->ResultCode));
 
 				InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 				return;
@@ -100,7 +100,7 @@ TOnlineAsyncOpHandle<FQueryAchievementDefinitions> FAchievementsEOSGS::QueryAchi
 				const EOS_EResult CopyResult = EOS_Achievements_CopyAchievementDefinitionV2ByIndex(AchievementsHandle, &CopyOptions, &EOSDefinition);
 				if (CopyResult != EOS_EResult::EOS_Success)
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Achievements_CopyAchievementDefinitionV2ByIndex failed with result=[%s]"), *LexToString(CopyResult));
+					UE_LOGF(LogOnlineServices, Warning, "EOS_Achievements_CopyAchievementDefinitionV2ByIndex failed with result=[%ls]", *LexToString(CopyResult));
 
 					InAsyncOp.SetError(Errors::FromEOSResult(CopyResult));
 					return;
@@ -109,7 +109,7 @@ TOnlineAsyncOpHandle<FQueryAchievementDefinitions> FAchievementsEOSGS::QueryAchi
 				const int ExpectedDefinitionApiVersion = 2;
 				UE_EOS_CHECK_API_MISMATCH(EOS_ACHIEVEMENTS_DEFINITIONV2_API_LATEST, ExpectedDefinitionApiVersion);
 				const bool bDefsApiVersionOk = EOSDefinition->ApiVersion == ExpectedDefinitionApiVersion;
-				UE_CLOG(!bDefsApiVersionOk, LogOnlineServices, Warning, TEXT("EOS_Achievements_DefinitionV2 version mismatch Expected=%d Actual=%d"), ExpectedDefinitionApiVersion, EOSDefinition->ApiVersion);
+				UE_CLOGF(!bDefsApiVersionOk, LogOnlineServices, Warning, "EOS_Achievements_DefinitionV2 version mismatch Expected=%d Actual=%d", ExpectedDefinitionApiVersion, EOSDefinition->ApiVersion);
 
 				FString AchievementId = UTF8_TO_TCHAR(EOSDefinition->AchievementId);
 				FAchievementDefinition& AchievementDefinition = NewAchievementDefinitions.Emplace(AchievementId);
@@ -129,7 +129,7 @@ TOnlineAsyncOpHandle<FQueryAchievementDefinitions> FAchievementsEOSGS::QueryAchi
 					const int ExpectedStatThresholdsApiVersion = 1;
 					UE_EOS_CHECK_API_MISMATCH(EOS_ACHIEVEMENTS_STATTHRESHOLDS_API_LATEST, ExpectedStatThresholdsApiVersion);
 					const bool bStatsApiVersionOk = EOSStatThreshold.ApiVersion == ExpectedStatThresholdsApiVersion;
-					UE_CLOG(!bStatsApiVersionOk, LogOnlineServices, Warning, TEXT("EOS_Achievements_StatThresholds version mismatch Expected=%d Actual=%d"), ExpectedStatThresholdsApiVersion, EOSStatThreshold.ApiVersion);
+					UE_CLOGF(!bStatsApiVersionOk, LogOnlineServices, Warning, "EOS_Achievements_StatThresholds version mismatch Expected=%d Actual=%d", ExpectedStatThresholdsApiVersion, EOSStatThreshold.ApiVersion);
 
 					FAchievementStatDefinition& StatDefinition = AchievementDefinition.StatDefinitions.Emplace_GetRef();
 					StatDefinition.StatId = UTF8_TO_TCHAR(EOSStatThreshold.Name);
@@ -226,7 +226,7 @@ TOnlineAsyncOpHandle<FQueryAchievementStates> FAchievementsEOSGS::QueryAchieveme
 
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Achievements_QueryPlayerAchievements failed with result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "EOS_Achievements_QueryPlayerAchievements failed with result=[%ls]", *LexToString(Data->ResultCode));
 
 				InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 				return;
@@ -253,7 +253,7 @@ TOnlineAsyncOpHandle<FQueryAchievementStates> FAchievementsEOSGS::QueryAchieveme
 				const EOS_EResult CopyResult = EOS_Achievements_CopyPlayerAchievementByIndex(AchievementsHandle, &CopyOptions, &EOSPlayerAchievement);
 				if (CopyResult != EOS_EResult::EOS_Success)
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Achievements_CopyPlayerAchievementByIndex failed with result=[%s]"), *LexToString(CopyResult));
+					UE_LOGF(LogOnlineServices, Warning, "EOS_Achievements_CopyPlayerAchievementByIndex failed with result=[%ls]", *LexToString(CopyResult));
 
 					InAsyncOp.SetError(Errors::FromEOSResult(CopyResult));
 					return;
@@ -262,7 +262,7 @@ TOnlineAsyncOpHandle<FQueryAchievementStates> FAchievementsEOSGS::QueryAchieveme
 				const int ExpectedPlayerAchievementApiVersion = 2;
 				UE_EOS_CHECK_API_MISMATCH(EOS_ACHIEVEMENTS_PLAYERACHIEVEMENT_API_LATEST, ExpectedPlayerAchievementApiVersion);
 				const bool bPlayerAchievementApiVersionOk = EOSPlayerAchievement->ApiVersion == ExpectedPlayerAchievementApiVersion;
-				UE_CLOG(!bPlayerAchievementApiVersionOk, LogOnlineServices, Warning, TEXT("EOS_Achievements_PlayerAchievement version mismatch Expected=%d Actual=%d"), ExpectedPlayerAchievementApiVersion, EOSPlayerAchievement->ApiVersion);
+				UE_CLOGF(!bPlayerAchievementApiVersionOk, LogOnlineServices, Warning, "EOS_Achievements_PlayerAchievement version mismatch Expected=%d Actual=%d", ExpectedPlayerAchievementApiVersion, EOSPlayerAchievement->ApiVersion);
 
 				FString AchievementId = UTF8_TO_TCHAR(EOSPlayerAchievement->AchievementId);
 				FAchievementState& AchievementState = NewAchievementStates.Emplace(AchievementId);
@@ -375,12 +375,12 @@ TOnlineAsyncOpHandle<FUnlockAchievements> FAchievementsEOSGS::UnlockAchievements
 		{
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Achievements_UnlockAchievements failed with result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "EOS_Achievements_UnlockAchievements failed with result=[%ls]", *LexToString(Data->ResultCode));
 				InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 				return;
 			}
 
-			UE_LOG(LogOnlineServices, Verbose, TEXT("EOS_Achievements_UnlockAchievements succeeded"));
+			UE_LOGF(LogOnlineServices, Verbose, "EOS_Achievements_UnlockAchievements succeeded");
 
 			const FUnlockAchievements::Params& Params = InAsyncOp.GetParams();
 			const FDateTime TimeNow = FDateTime::Now();
@@ -413,7 +413,7 @@ void FAchievementsEOSGS::HandleAchievementsUnlocked(const EOS_Achievements_OnAch
 		const FString AchievementId = UTF8_TO_TCHAR(Data->AchievementId);
 		const FDateTime UnlockTime = FDateTime::FromUnixTimestamp(Data->UnlockTime);
 
-		UE_LOG(LogOnlineServices, Verbose, TEXT("%hs User=%s AchievId=%s"), __FUNCTION__, *ToLogString(LocalAccountId), *AchievementId);
+		UE_LOGF(LogOnlineServices, Verbose, "%s User=%ls AchievId=%ls", __FUNCTION__, *ToLogString(LocalAccountId), *AchievementId);
 
 		if (FAchievementStateMap* LocalUserAchievementStates = AchievementStates.Find(LocalAccountId))
 		{

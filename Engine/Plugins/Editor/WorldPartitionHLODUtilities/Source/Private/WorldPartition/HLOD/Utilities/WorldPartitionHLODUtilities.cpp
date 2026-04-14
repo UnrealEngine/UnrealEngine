@@ -201,7 +201,7 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 		{
 			if (!ActorInstance.ActorSetInstance->bIsSpatiallyLoaded)
 			{
-				UE_LOG(LogHLODBuilder, Warning, TEXT("Tried to included non-spatially loaded actor %s into HLOD"), *ActorDescView.GetActorName().ToString());
+				UE_LOGF(LogHLODBuilder, Warning, "Tried to included non-spatially loaded actor %ls into HLOD", *ActorDescView.GetActorName().ToString());
 				continue;
 			}
 
@@ -429,7 +429,7 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 
 		if (HLODActor->GetHLODResourcesPackagePath() != HLODResourcesPackagePath)
 		{
-			UE_LOG(LogHLODBuilder, Error, TEXT("Changing or removing HLOD's external resources package path is not supported. Please delete HLODs and try again."));
+			UE_LOGF(LogHLODBuilder, Error, "Changing or removing HLOD's external resources package path is not supported. Please delete HLODs and try again.");
 		}
 
 		// If any change was performed, mark HLOD package as dirty
@@ -437,7 +437,7 @@ TArray<AWorldPartitionHLOD*> FWorldPartitionHLODUtilities::CreateHLODActors(FHLO
 		{
 			HLODActor->MarkPackageDirty();
 			HLODActor->UpdateHLODBuildReportHeader();
-			UE_CLOG(!bNewActor, LogHLODBuilder, Log, TEXT("Marking existing HLOD actor \"%s\" dirty, reason \"%s\"."), *HLODActor->GetActorLabel(), DirtyReason);
+			UE_CLOGF(!bNewActor, LogHLODBuilder, Log, "Marking existing HLOD actor \"%ls\" dirty, reason \"%ls\".", *HLODActor->GetActorLabel(), DirtyReason);
 		}
 
 		HLODActors.Add(HLODActor);
@@ -749,7 +749,7 @@ bool LoadSourceActors(const AWorldPartitionHLOD* InHLODActor, UWorld* TargetWorl
 	}
 	
 	bool bLoadSuccess = InHLODActor->GetSourceActors()->LoadSourceActors(bOutIsDirty, TargetWorld);
-	UE_CLOG(bOutIsDirty, LogHLODBuilder, Warning, TEXT("HLOD actor \"%s\" needs to be rebuilt as it didn't succeed in loading all actors."), *InHLODActor->GetActorLabel());
+	UE_CLOGF(bOutIsDirty, LogHLODBuilder, Warning, "HLOD actor \"%ls\" needs to be rebuilt as it didn't succeed in loading all actors.", *InHLODActor->GetActorLabel());
 
 	if (bLoadSuccess)
 	{
@@ -856,7 +856,7 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 		bool bLoadSucceeded = LoadSourceActors(HLODActor, BuildHLODWorld, bIsDirty);
 		if (!ensure(bLoadSucceeded))
 		{
-			UE_LOG(LogHLODBuilder, Error, TEXT("FWorldPartitionHLODUtilities::BuildHLOD() - Failed to load source actors"));
+			UE_LOGF(LogHLODBuilder, Error, "FWorldPartitionHLODUtilities::BuildHLOD() - Failed to load source actors");
 			return 0;
 		}
 
@@ -931,7 +931,7 @@ bool FWorldPartitionHLODUtilities::BuildHLOD(const FHLODBuildParams& InBuildPara
 	const UHLODLayer* HLODLayer = HLODActor->GetSourceActors()->GetHLODLayer();
 	if (!HLODLayer)
 	{
-		UE_LOG(LogHLODBuilder, Error, TEXT("FWorldPartitionHLODUtilities::BuildHLOD() - Failed to find HLOD Layer"));
+		UE_LOGF(LogHLODBuilder, Error, "FWorldPartitionHLODUtilities::BuildHLOD() - Failed to find HLOD Layer");
 		return false;
 	}
 
@@ -1002,10 +1002,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			if (BuildResult.HLODComponents.IsEmpty())
 			{
-				UE_LOG(LogHLODBuilder, Display, TEXT("HLOD generation created no component for HLOD actor %s. Listing source components:"), *HLODActor->GetActorLabel());
+				UE_LOGF(LogHLODBuilder, Display, "HLOD generation created no component for HLOD actor %ls. Listing source components:", *HLODActor->GetActorLabel());
 				for (UActorComponent* SourceComponent : HLODBuildContext.SourceComponents)
 				{
-					UE_LOG(LogHLODBuilder, Display, TEXT("\t* %s"), *SourceComponent->GetPathName());
+					UE_LOGF(LogHLODBuilder, Display, "\t* %ls", *SourceComponent->GetPathName());
 				}
 			}
 

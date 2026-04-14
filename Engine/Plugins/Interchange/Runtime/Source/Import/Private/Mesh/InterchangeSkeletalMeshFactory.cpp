@@ -159,7 +159,7 @@ namespace UE
 						const TOptional<FInterchangeMeshPayLoadKey>& OptionalPayLoadKey = MorphTargetMeshNode->GetPayLoadKey();
 						if (!OptionalPayLoadKey.IsSet())
 						{
-							UE_LOG(LogInterchangeImport, Warning, TEXT("Empty LOD morph target mesh reference payload when importing SkeletalMesh asset %s."), *AssetName);
+							UE_LOGF(LogInterchangeImport, Warning, "Empty LOD morph target mesh reference payload when importing SkeletalMesh asset %ls.", *AssetName);
 							continue;
 						}
 						const FInterchangeMeshPayLoadKey& PayLoadKey = OptionalPayLoadKey.GetValue();
@@ -190,7 +190,7 @@ namespace UE
 						TOptional<UE::Interchange::FMeshPayloadData>& MorphTargetMeshPayload = TempMorphTargetMeshDescriptionsPerMorphTargetName.FindChecked(MorphTargetPayloadKeyString);
 						if (!MorphTargetMeshPayload.IsSet())
 						{
-							UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid skeletal mesh morph target payload key [%s] for SkeletalMesh asset %s."), *MorphTargetPayloadKeyString, *AssetName);
+							UE_LOGF(LogInterchangeImport, Warning, "Invalid skeletal mesh morph target payload key [%ls] for SkeletalMesh asset %ls.", *MorphTargetPayloadKeyString, *AssetName);
 							continue;
 						}
 						MorphTargetMeshPayload->VertexOffset = VertexOffset;
@@ -551,7 +551,7 @@ namespace UE
 					TOptional<UE::Interchange::FMeshPayloadData> LodMeshPayload = MeshNodeContextAndFuture.Value;
 					if (!LodMeshPayload.IsSet())
 					{
-						UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid skeletal mesh payload key [%s] for SkeletalMesh asset %s."), *MeshNodeContext.TranslatorPayloadKey.UniqueId, *Arguments.AssetName);
+						UE_LOGF(LogInterchangeImport, Warning, "Invalid skeletal mesh payload key [%ls] for SkeletalMesh asset %ls.", *MeshNodeContext.TranslatorPayloadKey.UniqueId, *Arguments.AssetName);
 						continue;
 					}
 					
@@ -835,8 +835,8 @@ namespace UE
 
 				if (bNumRemapped != InOutDescription.BoneInfluences.Num())
 				{
-					UE_LOG(LogInterchangeImport, Warning
-						, TEXT("Failed to remap one or more Nanite Assembly Bone Influence's while processing skeletal mesh '%s'")
+					UE_LOGF(LogInterchangeImport, Warning
+						, "Failed to remap one or more Nanite Assembly Bone Influence's while processing skeletal mesh '%ls'"
 						, *AssetName
 					);
 					return false;
@@ -1018,7 +1018,7 @@ void UInterchangeSkeletalMeshFactory::CreatePayloadTasks(const FImportAssetObjec
 						TOptional<FInterchangeMeshPayLoadKey> OptionalPayLoadKey = MorphTargetMeshNode->GetPayLoadKey();
 						if (!OptionalPayLoadKey.IsSet())
 						{
-							UE_LOG(LogInterchangeImport, Warning, TEXT("Empty LOD morph target mesh reference payload when importing SkeletalMesh asset %s."), *Arguments.AssetName);
+							UE_LOGF(LogInterchangeImport, Warning, "Empty LOD morph target mesh reference payload when importing SkeletalMesh asset %ls.", *Arguments.AssetName);
 							continue;
 						}
 						FInterchangeMeshPayLoadKey& MorphPayLoadKey = OptionalPayLoadKey.GetValue();
@@ -1088,7 +1088,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 	{
 		if (!Arguments.ReimportObject)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create or find a SkeletalMesh asset named %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Warning, "Could not create or find a SkeletalMesh asset named %ls.", *Arguments.AssetName);
 		}
 		return ImportAssetResult;
 	}
@@ -1565,7 +1565,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Imp
 
 		if (bOutInfluenceCountLimitHit)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Asset [%s] contains too many influences."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Warning, "Asset [%ls] contains too many influences.", *Arguments.AssetName);
 		}
 
 		if (ContentInfo.bApplyGeometryOnly)
@@ -1730,11 +1730,11 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 	{
 		if (Arguments.ReimportObject == nullptr)
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("Could not create SkeletalMesh asset %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Error, "Could not create SkeletalMesh asset %ls.", *Arguments.AssetName);
 		}
 		else
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("Could not find reimported SkeletalMesh asset %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Error, "Could not find reimported SkeletalMesh asset %ls.", *Arguments.AssetName);
 		}
 		return ImportAssetResult;
 	}
@@ -1991,7 +1991,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 	}
 	else
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Interchange Import UInterchangeSkeletalMeshFactory::EndImportAssetObject_GameThread, USkeleton* SkeletonReference is nullptr."));
+		UE_LOGF(LogInterchangeImport, Error, "Interchange Import UInterchangeSkeletalMeshFactory::EndImportAssetObject_GameThread, USkeleton* SkeletonReference is nullptr.");
 	}
 
 	if (ImportAssetObjectData.bIsReImport)

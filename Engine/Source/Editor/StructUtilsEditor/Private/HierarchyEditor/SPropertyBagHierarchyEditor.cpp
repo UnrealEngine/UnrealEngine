@@ -27,7 +27,7 @@ void SPropertyBagHierarchyEditor::Construct(const FArguments& InArgs, TNotNull<U
 	TSharedPtr<IPropertyHandle> PropertyBagHandle = HierarchyViewModel->GetPropertyBagHandle();
 	if (!PropertyBagHandle.IsValid())
 	{
-		UE_LOG(LogStructUtilsEditor, Warning, TEXT("SPropertyBagHierarchyEditor::Construct — HierarchyViewModel has no valid property bag handle."));
+		UE_LOGF(LogStructUtilsEditor, Warning, "SPropertyBagHierarchyEditor::Construct — HierarchyViewModel has no valid property bag handle.");
 		return;
 	}
 
@@ -36,13 +36,13 @@ void SPropertyBagHierarchyEditor::Construct(const FArguments& InArgs, TNotNull<U
 
 	if (!PropertyBagSchemaCDO.IsValid())
 	{
-		UE_LOG(LogStructUtilsEditor, Warning, TEXT("SPropertyBagHierarchyEditor::Construct — Failed to extract PropertyBagSchema CDO."));
+		UE_LOGF(LogStructUtilsEditor, Warning, "SPropertyBagHierarchyEditor::Construct — Failed to extract PropertyBagSchema CDO.");
 		return;
 	}
 
 	if (!HierarchyRoot.IsValid())
 	{
-		UE_LOG(LogStructUtilsEditor, Warning, TEXT("SPropertyBagHierarchyEditor::Construct — HierarchyViewModel has no valid hierarchy root."));
+		UE_LOGF(LogStructUtilsEditor, Warning, "SPropertyBagHierarchyEditor::Construct — HierarchyViewModel has no valid hierarchy root.");
 		return;
 	}
 	

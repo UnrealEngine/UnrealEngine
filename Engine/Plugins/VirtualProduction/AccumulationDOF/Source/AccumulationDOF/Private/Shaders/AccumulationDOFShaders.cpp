@@ -38,7 +38,7 @@ void AccumulateSample(
 
 	if (!PrevAccumRT || !SampleRT || !OutputRT)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("AccumulateSample: Null render target"));
+		UE_LOGF(LogAccumulationDOF, Error, "AccumulateSample: Null render target");
 		return;
 	}
 
@@ -48,13 +48,13 @@ void AccumulateSample(
 
 	if (!PrevAccumTexture || !SampleTexture || !OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("AccumulateSample: Failed to get RHI textures"));
+		UE_LOGF(LogAccumulationDOF, Error, "AccumulateSample: Failed to get RHI textures");
 		return;
 	}
 
 	if (PrevAccumTexture == OutputTexture || SampleTexture == OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("AccumulateSample: Input and output textures must not alias"));
+		UE_LOGF(LogAccumulationDOF, Error, "AccumulateSample: Input and output textures must not alias");
 		return;
 	}
 
@@ -155,7 +155,7 @@ void NormalizeAccumulation(
 
 	if (!AccumRT || !OutputRT)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("NormalizeAccumulation: Null render target"));
+		UE_LOGF(LogAccumulationDOF, Error, "NormalizeAccumulation: Null render target");
 		return;
 	}
 
@@ -164,13 +164,13 @@ void NormalizeAccumulation(
 
 	if (!AccumTexture || !OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("NormalizeAccumulation: Failed to get RHI textures"));
+		UE_LOGF(LogAccumulationDOF, Error, "NormalizeAccumulation: Failed to get RHI textures");
 		return;
 	}
 
 	if (AccumTexture == OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("NormalizeAccumulation: Input and output textures must not alias"));
+		UE_LOGF(LogAccumulationDOF, Error, "NormalizeAccumulation: Input and output textures must not alias");
 		return;
 	}
 
@@ -232,7 +232,7 @@ void CopyTexture(
 
 	if (!SourceRT || !OutputRT)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("CopyTexture: Null render target"));
+		UE_LOGF(LogAccumulationDOF, Error, "CopyTexture: Null render target");
 		return;
 	}
 
@@ -241,13 +241,13 @@ void CopyTexture(
 
 	if (!SourceTexture || !OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("CopyTexture: Failed to get RHI textures"));
+		UE_LOGF(LogAccumulationDOF, Error, "CopyTexture: Failed to get RHI textures");
 		return;
 	}
 
 	if (SourceTexture == OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("CopyTexture: Source and output textures must not alias"));
+		UE_LOGF(LogAccumulationDOF, Error, "CopyTexture: Source and output textures must not alias");
 		return;
 	}
 
@@ -311,7 +311,7 @@ void CopyCropped(
 
 	if (!SourceRT || !OutputRT)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("CopyCropped: Null render target"));
+		UE_LOGF(LogAccumulationDOF, Error, "CopyCropped: Null render target");
 		return;
 	}
 
@@ -320,13 +320,13 @@ void CopyCropped(
 
 	if (!SourceTexture || !OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("CopyCropped: Failed to get RHI textures"));
+		UE_LOGF(LogAccumulationDOF, Error, "CopyCropped: Failed to get RHI textures");
 		return;
 	}
 
 	if (SourceTexture == OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("CopyCropped: Source and output textures must not alias"));
+		UE_LOGF(LogAccumulationDOF, Error, "CopyCropped: Source and output textures must not alias");
 		return;
 	}
 
@@ -387,7 +387,7 @@ void ApplyMedianFilter(
 
 	if (!InputRT || !OutputRT)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApplyMedianFilter: Null render target"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApplyMedianFilter: Null render target");
 		return;
 	}
 
@@ -396,13 +396,13 @@ void ApplyMedianFilter(
 
 	if (!InputTexture || !OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApplyMedianFilter: Failed to get RHI textures"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApplyMedianFilter: Failed to get RHI textures");
 		return;
 	}
 
 	if (InputTexture == OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApplyMedianFilter: Input and output textures must not alias"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApplyMedianFilter: Input and output textures must not alias");
 		return;
 	}
 
@@ -571,7 +571,7 @@ void CopyWithProgressBar(
 
 	if (!SourceRT || !OutputRT)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("CopyWithProgressBar: Null render target"));
+		UE_LOGF(LogAccumulationDOF, Error, "CopyWithProgressBar: Null render target");
 		return;
 	}
 
@@ -580,13 +580,13 @@ void CopyWithProgressBar(
 
 	if (!SourceTexture || !OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("CopyWithProgressBar: Failed to get RHI textures"));
+		UE_LOGF(LogAccumulationDOF, Error, "CopyWithProgressBar: Failed to get RHI textures");
 		return;
 	}
 
 	if (SourceTexture == OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("CopyWithProgressBar: Input and output textures must not alias"));
+		UE_LOGF(LogAccumulationDOF, Error, "CopyWithProgressBar: Input and output textures must not alias");
 		return;
 	}
 
@@ -619,7 +619,7 @@ void ApplyLateralCA(
 
 	if (!SampleRT || !OutputRT)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApplyLateralCA: Null render target"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApplyLateralCA: Null render target");
 		return;
 	}
 
@@ -628,13 +628,13 @@ void ApplyLateralCA(
 
 	if (!SampleTexture || !OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApplyLateralCA: Failed to get RHI textures"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApplyLateralCA: Failed to get RHI textures");
 		return;
 	}
 
 	if (SampleTexture == OutputTexture)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApplyLateralCA: Input and output textures must not alias"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApplyLateralCA: Input and output textures must not alias");
 		return;
 	}
 

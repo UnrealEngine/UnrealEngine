@@ -14,7 +14,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogUnrealCalibrationParser, Log, All);
 	if (!(Condition))																     \
 	{                                                                                    \
 		FText ErrorMessage = FText::Format(FText::FromString(TEXT("{0}")), Message);     \
-		UE_LOG(LogUnrealCalibrationParser, Error, TEXT("%s"), *ErrorMessage.ToString()); \
+		UE_LOGF(LogUnrealCalibrationParser, Error, "%ls", *ErrorMessage.ToString()); \
 		return MakeError(MoveTemp(ErrorMessage));                                        \
 	}
 
@@ -28,7 +28,7 @@ bool DoesSupportVersion(uint32 InVersion)
 
 FUnrealCalibrationParser::FParseResult FUnrealCalibrationParser::Parse(const FString& InFile)
 {
-	UE_LOG(LogUnrealCalibrationParser, Display, TEXT("Parsing the calibration file: %s"), *InFile);
+	UE_LOGF(LogUnrealCalibrationParser, Display, "Parsing the calibration file: %ls", *InFile);
 
 	FString Content;
 

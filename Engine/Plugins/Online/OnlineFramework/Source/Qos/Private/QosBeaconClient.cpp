@@ -19,7 +19,7 @@ AQosBeaconClient::AQosBeaconClient(const FObjectInitializer& ObjectInitializer) 
 void AQosBeaconClient::OnConnected()
 {
 	// Start a timer and wait for a response
-	UE_LOG(LogBeacon, Verbose, TEXT("Qos beacon connection established, sending request."));
+	UE_LOGF(LogBeacon, Verbose, "Qos beacon connection established, sending request.");
 	ServerQosRequest(DestSessionId);
 	QosStartTime = FPlatformTime::Seconds();
 	bPendingQosRequest = true;
@@ -48,7 +48,7 @@ void AQosBeaconClient::SendQosRequest(const FOnlineSessionSearchResult& DesiredH
 				}
 				else
 				{
-					UE_LOG(LogBeacon, Warning, TEXT("SendQosRequest: Failure to init client beacon with %s."), *ConnectURL.ToString());
+					UE_LOGF(LogBeacon, Warning, "SendQosRequest: Failure to init client beacon with %ls.", *ConnectURL.ToString());
 				}
 			}
 		}
@@ -77,7 +77,7 @@ void AQosBeaconClient::ServerQosRequest_Implementation(const FString& InSessionI
 void AQosBeaconClient::ClientQosResponse_Implementation(EQosResponseType Response)
 {
 	double EndTime = FPlatformTime::Seconds();
-	UE_LOG(LogBeacon, Display, TEXT("ClientQosResponse: total time: %f RPC time: %f."), EndTime - ConnectionStartTime, EndTime - QosStartTime);
+	UE_LOGF(LogBeacon, Display, "ClientQosResponse: total time: %f RPC time: %f.", EndTime - ConnectionStartTime, EndTime - QosStartTime);
 
 	int32 ResponseTime = FMath::TruncToInt((EndTime - QosStartTime) * 1000.0);
 	QosRequestComplete.ExecuteIfBound(EQosResponseType::Success, ResponseTime);

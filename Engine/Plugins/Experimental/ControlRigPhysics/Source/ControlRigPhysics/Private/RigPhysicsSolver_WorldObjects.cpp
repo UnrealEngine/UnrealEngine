@@ -33,7 +33,7 @@ void FRigPhysicsSolver::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSett
 			FWorldObject& WorldObject = WorldObjectPair.Value;
 			if (WorldObject.ActorHandle)
 			{
-				UE_LOG(LogRigPhysics, Warning, TEXT("Expiring world object %s"),
+				UE_LOGF(LogRigPhysics, Warning, "Expiring world object %ls",
 					*WorldObject.ActorHandle->GetName().ToString());
 
 				Simulation->DestroyActor(WorldObject.ActorHandle);
@@ -51,7 +51,7 @@ void FRigPhysicsSolver::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSett
 			{
 				if (WorldObject.ActorHandle)
 				{
-					UE_LOG(LogRigPhysics, Log, TEXT("Expiring world object %s"), 
+					UE_LOGF(LogRigPhysics, Log, "Expiring world object %ls", 
 						*WorldObject.ActorHandle->GetName().ToString());
 
 					Simulation->DestroyActor(WorldObject.ActorHandle);
@@ -75,8 +75,8 @@ void FRigPhysicsSolver::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSett
 		{
 			if (WorldObject.LastSeenUpdateCounter == -1)
 			{
-				UE_LOG(LogRigPhysics, Log,
-					TEXT("Adding object %s"), *WorldObject.ActorHandle->GetName().ToString());
+				UE_LOGF(LogRigPhysics, Log,
+					"Adding object %ls", *WorldObject.ActorHandle->GetName().ToString());
 
 				// We need to call InitWorldTransform (not just SetWorldTransform) here, to ensure the
 				// velocities are set to zero (though they should be after creation anyway), and that

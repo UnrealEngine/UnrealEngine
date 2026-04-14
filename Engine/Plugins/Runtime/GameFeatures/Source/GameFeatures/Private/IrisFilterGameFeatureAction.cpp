@@ -78,14 +78,14 @@ void UIrisFilterGameFeatureAction::AddFilterToWorld(UWorld* World)
 
 	if (!ReplicationSystem->CreateFilter(FilterDefinition).IsValid())
 	{
-		UE_LOG(LogIrisFilterGameFeatureAction, Warning, TEXT("Failed to create filter %s"), *FilterDefinition.FilterName.ToString());
+		UE_LOGF(LogIrisFilterGameFeatureAction, Warning, "Failed to create filter %ls", *FilterDefinition.FilterName.ToString());
 		return;
 	}
 
-	UE_LOG(
+	UE_LOGF(
 		LogIrisFilterGameFeatureAction,
 		Verbose,
-		TEXT("Created filter %s in world %s"),
+		"Created filter %ls in world %ls",
 		*FilterDefinition.FilterName.ToString(),
 		*World->GetName());
 

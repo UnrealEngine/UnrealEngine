@@ -1147,7 +1147,7 @@ FPrimitiveSceneProxy* UGeometryCollectionComponent::CreateSceneProxy()
 	{		
 		if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 		{
-			UE_LOG(LogGeometryCollectionComponent, Verbose, TEXT("Skipping CreateSceneProxy for UGeometryCollectionComponent %s (UGeometryCollectionComponent PSOs are still compiling)"), *GetFullName());
+			UE_LOGF(LogGeometryCollectionComponent, Verbose, "Skipping CreateSceneProxy for UGeometryCollectionComponent %ls (UGeometryCollectionComponent PSOs are still compiling)", *GetFullName());
 			return nullptr;
 		}
 

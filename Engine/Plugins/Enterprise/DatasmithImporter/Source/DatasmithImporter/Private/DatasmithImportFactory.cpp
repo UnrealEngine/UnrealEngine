@@ -403,7 +403,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		int ElapsedMin = int(ElapsedSeconds / 60.0);
 		ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-		UE_LOG(LogDatasmithImport, Log, TEXT("%s %s in [%d min %.3f s]%s"), ImportContext.bIsAReimport ? TEXT("Reimported") : TEXT("Imported"), ImportContext.Scene->GetName(), ElapsedMin, ElapsedSeconds, *MemoryStats);
+		UE_LOGF(LogDatasmithImport, Log, "%ls %ls in [%d min %.3f s]%ls", ImportContext.bIsAReimport ? TEXT("Reimported") : TEXT("Imported"), ImportContext.Scene->GetName(), ElapsedMin, ElapsedSeconds, *MemoryStats);
 	}
 
 } // ns DatasmithImportFactoryImpl
@@ -505,7 +505,7 @@ UObject* UDatasmithImportFactory::FactoryCreateFile(UClass* InClass, UObject* In
 	TSharedPtr<FExternalSource> ExternalSource = IExternalSourceModule::GetOrCreateExternalSource(SourceUri);
 	if ( !ExternalSource )
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith import error: no suitable external source found for this file path. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith import error: no suitable external source found for this file path. Abort import.");
 		return nullptr;
 	}
 
@@ -564,7 +564,7 @@ UObject* UDatasmithImportFactory::CreateFromExternalSource(UClass* InClass, UObj
 	}
 	else
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith import error: Scene translation failure. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith import error: Scene translation failure. Abort import.");
 		return ExitReturn();
 	}
 
@@ -573,7 +573,7 @@ UObject* UDatasmithImportFactory::CreateFromExternalSource(UClass* InClass, UObj
 		bOperationCanceled = true;
 		bOutOperationCanceled = true;
 		ImportContext.SceneAsset = nullptr;
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith import error. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith import error. Abort import.");
 		return ExitReturn();
 	}
 
@@ -739,7 +739,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportStaticMesh(UStaticMesh* M
 	TSharedPtr<FExternalSource> ExternalSource = IExternalSourceModule::Get().GetManager().TryGetExternalSourceFromImportData(*MeshImportData);
 	if (!ExternalSource)
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportStaticMesh error: cannot resolve the external source from Source file or URI. Abort import"));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportStaticMesh error: cannot resolve the external source from Source file or URI. Abort import");
 		bOperationCanceled = true;
 		return EReimportResult::Failed;
 	}
@@ -755,7 +755,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportStaticMesh(UStaticMesh* M
 	if (ImportContext.SceneAsset == nullptr)
 	{
 		bOperationCanceled = true;
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportStaticMesh error: no UDatasmithScene associated with asset %s. Aborting reimport."), *Mesh->GetName());
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportStaticMesh error: no UDatasmithScene associated with asset %ls. Aborting reimport.", *Mesh->GetName());
 		return EReimportResult::Failed;
 	}
 
@@ -783,7 +783,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportStaticMesh(UStaticMesh* M
 	else
 	{
 		bOperationCanceled = true;
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportStaticMesh error: Scene translation failure. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportStaticMesh error: Scene translation failure. Abort import.");
 		return EReimportResult::Failed;
 	}
 
@@ -804,7 +804,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportStaticMesh(UStaticMesh* M
 
 	if ( !MeshElement.IsValid() )
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportStaticMesh error: mesh not found in imported scene. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportStaticMesh error: mesh not found in imported scene. Abort import.");
 		return EReimportResult::Failed;
 	}
 
@@ -834,7 +834,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportStaticMesh(UStaticMesh* M
 
 	if ( !ImportedStaticMesh || ImportContext.ImportedStaticMeshes.Num() == 0 )
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportStaticMesh error: other. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportStaticMesh error: other. Abort import.");
 		return EReimportResult::Failed;
 	}
 
@@ -874,7 +874,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportScene(UDatasmithScene* Sc
 	TSharedPtr<FExternalSource> ExternalSource = IExternalSourceModule::Get().GetManager().TryGetExternalSourceFromImportData(AssetImportData);
 	if (!ExternalSource)
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportScene error: Import source is not available. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportScene error: Import source is not available. Abort import.");
 		return EReimportResult::Failed;
 	}
 
@@ -911,7 +911,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportScene(UDatasmithScene* Sc
 	}
 	else
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith import error: Scene translation failure. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith import error: Scene translation failure. Abort import.");
 		return EReimportResult::Failed;
 	}
 
@@ -919,7 +919,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportScene(UDatasmithScene* Sc
 
 	if (!Import( ImportContext ))
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith import error. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith import error. Abort import.");
 		return EReimportResult::Failed;
 	}
 
@@ -928,7 +928,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportScene(UDatasmithScene* Sc
 	// Copy over the changes the user may have done on the options
 	if (!SceneAsset->AssetImportData)
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith import error: Missing scene asset import data. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith import error: Missing scene asset import data. Abort import.");
 		return EReimportResult::Failed;
 	}
 
@@ -948,21 +948,21 @@ EReimportResult::Type UDatasmithImportFactory::ReimportMaterial( UMaterialInterf
 	UDatasmithAssetImportData* MaterialImportData = Material ? Cast< UDatasmithAssetImportData >( Material->AssetImportData ) : nullptr;
 	if ( MaterialImportData == nullptr )
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportMaterial error: missing import data."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportMaterial error: missing import data.");
 		return EReimportResult::Failed;
 	}
 
 	FString ImportPath = MaterialImportData->AssetImportOptions.PackagePath.ToString();
 	if ( ImportPath.IsEmpty() )
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportMaterial error: missing import path."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportMaterial error: missing import path.");
 		return EReimportResult::Failed;
 	}
 
 	TSharedPtr<FExternalSource> ExternalSource = IExternalSourceModule::Get().GetManager().TryGetExternalSourceFromImportData(*MaterialImportData);
 	if (!ExternalSource)
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportMaterial error: cannot resolve the external source from Source file or URI. Abort import"));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportMaterial error: cannot resolve the external source from Source file or URI. Abort import");
 		return EReimportResult::Failed;
 	}
 
@@ -992,7 +992,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportMaterial( UMaterialInterf
 	}
 	else
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportMaterial error: Scene load failure. Abort import."));
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportMaterial error: Scene load failure. Abort import.");
 		return EReimportResult::Failed;
 	}
 
@@ -1019,7 +1019,7 @@ EReimportResult::Type UDatasmithImportFactory::ReimportMaterial( UMaterialInterf
 
 	if ( !MaterialElement.IsValid() )
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith ReimportMaterial error: Material '%s' not found in the source"), *Material->GetName());
+		UE_LOGF(LogDatasmithImport, Warning, "Datasmith ReimportMaterial error: Material '%ls' not found in the source", *Material->GetName());
 		return EReimportResult::Failed;
 	}
 

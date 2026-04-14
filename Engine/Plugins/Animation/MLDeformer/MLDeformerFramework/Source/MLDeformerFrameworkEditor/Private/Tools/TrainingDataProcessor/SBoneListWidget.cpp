@@ -388,13 +388,13 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	{
 		if (!GetBoneNames.IsBound())
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Please set a GetBoneNames to your SBoneListWidget when creating your SBoneListWidget."));
+			UE_LOGF(LogMLDeformer, Warning, "Please set a GetBoneNames to your SBoneListWidget when creating your SBoneListWidget.");
 			return;
 		}
 
 		if (!Skeleton.IsValid())
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("No skeleton is available to pick bones from"));
+			UE_LOGF(LogMLDeformer, Warning, "No skeleton is available to pick bones from");
 			return;
 		}
 
@@ -404,7 +404,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		TArray<FName>* BoneNames = GetBoneNames.Execute();
 		if (!BoneNames)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("There are no bones that can be added."));
+			UE_LOGF(LogMLDeformer, Warning, "There are no bones that can be added.");
 			return;
 		}
 
@@ -451,7 +451,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	{
 		if (!GetBoneNames.IsBound())
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Please set a GetBoneNames to your SBoneListWidget when creating your SBoneListWidget."));
+			UE_LOGF(LogMLDeformer, Warning, "Please set a GetBoneNames to your SBoneListWidget when creating your SBoneListWidget.");
 			return;
 		}
 
@@ -476,7 +476,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	{
 		if (!GetBoneNames.IsBound())
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Please set a GetBoneNames to your SBoneListWidget when creating your SBoneListWidget."));
+			UE_LOGF(LogMLDeformer, Warning, "Please set a GetBoneNames to your SBoneListWidget when creating your SBoneListWidget.");
 			return;
 		}
 

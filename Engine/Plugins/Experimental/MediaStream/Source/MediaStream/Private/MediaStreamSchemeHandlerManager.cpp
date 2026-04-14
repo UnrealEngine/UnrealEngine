@@ -56,7 +56,7 @@ TSharedPtr<IMediaStreamSchemeHandler> FMediaStreamSchemeHandlerManager::GetHandl
 {
 	if (InScheme.IsNone())
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Scheme in FMediaStreamSchemeHandlerManager::GetHandlerTypeForScheme"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Scheme in FMediaStreamSchemeHandlerManager::GetHandlerTypeForScheme");
 		return nullptr;
 	}
 
@@ -75,7 +75,7 @@ UMediaPlayer* FMediaStreamSchemeHandlerManager::CreateOrUpdatePlayer(const FMedi
 
 	if (!HandlerPtr)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("No handler for scheme in FMediaStreamSchemeHandlerManager::CreateOrUpdatePlayer [%s]"), *Source.Scheme.ToString());
+		UE_LOGF(LogMediaStream, Error, "No handler for scheme in FMediaStreamSchemeHandlerManager::CreateOrUpdatePlayer [%ls]", *Source.Scheme.ToString());
 		return nullptr;
 	}
 
@@ -86,7 +86,7 @@ FMediaStreamSource FMediaStreamSchemeHandlerManager::CreateSource(UObject* InOut
 {
 	if (!IsValid(InOuter))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamSchemeHandlerManager::GetSourceFromSchemePath"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamSchemeHandlerManager::GetSourceFromSchemePath");
 		return {};
 	}
 
@@ -94,7 +94,7 @@ FMediaStreamSource FMediaStreamSchemeHandlerManager::CreateSource(UObject* InOut
 
 	if (!HandlerPtr)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Missing handler for Scheme in FMediaStreamSchemeHandlerManager::GetMediaSourceFromSchemePath [%s://%s]"), *InScheme.ToString(), *InPath);
+		UE_LOGF(LogMediaStream, Error, "Missing handler for Scheme in FMediaStreamSchemeHandlerManager::GetMediaSourceFromSchemePath [%ls://%ls]", *InScheme.ToString(), *InPath);
 		return {};
 	}
 

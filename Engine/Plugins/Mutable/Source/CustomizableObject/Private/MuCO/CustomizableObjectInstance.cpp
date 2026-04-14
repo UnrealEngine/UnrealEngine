@@ -4297,8 +4297,8 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 				const FName Name = TextureName(Image.Get(), Context->bBake);
 				Texture = CreateTexture(Name);
 #if WITH_EDITOR
-				UE_LOG(LogMutable, Warning,
-					TEXT("Tried to reuse an uncompressed texture with name %s. Make sure the selected Mutable state disables texture compression/streaming, that one of the state's runtime parameters affects the texture and that the CO is compiled with max. optimization settings."),
+				UE_LOGF(LogMutable, Warning,
+					"Tried to reuse an uncompressed texture with name %ls. Make sure the selected Mutable state disables texture compression/streaming, that one of the state's runtime parameters affects the texture and that the CO is compiled with max. optimization settings.",
 					*Texture->GetName());
 #endif
 			}

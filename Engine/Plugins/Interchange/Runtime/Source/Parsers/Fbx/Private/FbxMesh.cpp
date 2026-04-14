@@ -1881,8 +1881,8 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 						}
 						while (ShapeNameToFbxShape.Contains(UniqueShapeName));
 
-						UE_LOG(LogInterchangeFbxParser, Warning,
-							TEXT("Duplicate morph target channel name '%s' found in FBX file. It will be imported as '%s'."),
+						UE_LOGF(LogInterchangeFbxParser, Warning,
+							"Duplicate morph target channel name '%ls' found in FBX file. It will be imported as '%ls'.",
 							*ShapeName, *UniqueShapeName);
 
 						ShapeName = UniqueShapeName;

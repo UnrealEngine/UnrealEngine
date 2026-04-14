@@ -111,7 +111,7 @@ namespace BuildPatchServices
 			}
 			else
 			{
-				UE_LOG(LogFileAttributesParser, Error, TEXT("Did not find opening quote for filename. Pos:%d"), CharPtr - *AttributesList);
+				UE_LOGF(LogFileAttributesParser, Error, "Did not find opening quote for filename. Pos:%d", CharPtr - *AttributesList);
 				return false;
 			}
 			while (*CharPtr != Quote && *CharPtr != EOFile && *CharPtr != EOLine) { ++CharPtr; }
@@ -155,7 +155,7 @@ namespace BuildPatchServices
 			AttributeParams.ParseIntoArrayWS(AttributeParamsArray);
 			if (AttributeParamsArray.Num() == 0)
 			{
-				UE_LOG(LogFileAttributesParser, Error, TEXT("No attributes have been set for %s"), *Filename);
+				UE_LOGF(LogFileAttributesParser, Error, "No attributes have been set for %ls", *Filename);
 				Successful = false;
 			}
 
@@ -181,7 +181,7 @@ namespace BuildPatchServices
 
 		if (!Successful)
 		{
-			UE_LOG(LogFileAttributesParser, Error, TEXT("Please provide the correct attribute. If no attribute is needed, remove the file from the input."));
+			UE_LOGF(LogFileAttributesParser, Error, "Please provide the correct attribute. If no attribute is needed, remove the file from the input.");
 		}
 
 		return Successful;

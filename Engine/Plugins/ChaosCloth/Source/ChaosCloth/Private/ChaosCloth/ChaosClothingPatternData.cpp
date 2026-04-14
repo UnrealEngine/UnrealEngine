@@ -120,7 +120,7 @@ void FClothingPatternData::GenerateDerivedPatternData(
 			if (TriangleIndex == INDEX_NONE)
 			{
 				// We failed to find a corresponding triangle. This pattern data is invalid.
-				UE_LOG(LogChaosCloth, Warning, TEXT("Invalid pattern data. Failed to find a matching welded triangle. Panel-based cloth is disabled for this LOD."));
+				UE_LOGF(LogChaosCloth, Warning, "Invalid pattern data. Failed to find a matching welded triangle. Panel-based cloth is disabled for this LOD.");
 
 				// Reset all of the pattern data and return
 				Reset();

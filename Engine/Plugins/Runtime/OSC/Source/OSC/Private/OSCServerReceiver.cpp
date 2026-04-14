@@ -38,14 +38,14 @@ namespace UE::OSC
 	{
 		bStopping = true;
 
-		UE_LOG(LogOSC, Display, TEXT("Destroying OSC Socket Receiver '%s'"), *GetDescription());
+		UE_LOGF(LogOSC, Display, "Destroying OSC Socket Receiver '%ls'", *GetDescription());
 		if (Thread)
 		{
 			const FString& ThreadName = Thread->GetThreadName();
-			UE_LOG(LogOSC, Display, TEXT("Killing process thread '%s'..."), *ThreadName);
+			UE_LOGF(LogOSC, Display, "Killing process thread '%ls'...", *ThreadName);
 			constexpr bool bWait = true;
 			Thread->Kill(bWait);
-			UE_LOG(LogOSC, Display, TEXT("Process thread '%s' killed successfully."), *ThreadName);
+			UE_LOGF(LogOSC, Display, "Process thread '%ls' killed successfully.", *ThreadName);
 			Thread.Reset();
 		}
 
@@ -53,7 +53,7 @@ namespace UE::OSC
 		{
 			const FString SocketDesc = Socket->GetDescription();
 			const bool bSocketClosed = Socket->Close();
-			UE_LOG(LogOSC, Display, TEXT("Socket '%s' '%s' closed."), *SocketDesc, bSocketClosed ? TEXT("successfully") : TEXT("failed to"));
+			UE_LOGF(LogOSC, Display, "Socket '%ls' '%ls' closed.", *SocketDesc, bSocketClosed ? TEXT("successfully") : TEXT("failed to"));
 			Socket.Reset();
 		}
 	}
@@ -69,7 +69,7 @@ namespace UE::OSC
 		{
 			const ESocketErrors SocketError = SocketSubsystem.GetLastErrorCode();
 
-			UE_LOG(LogOSC, Warning, TEXT("OSC Socket Receiver: Failed to configure socket %s: Error code %d: %s"),
+			UE_LOGF(LogOSC, Warning, "OSC Socket Receiver: Failed to configure socket %ls: Error code %d: %ls",
 				*InName, int32(SocketError), SocketSubsystem.GetSocketError(SocketError));
 
 			return false;
@@ -79,7 +79,7 @@ namespace UE::OSC
 		{
 			const ESocketErrors SocketError = SocketSubsystem.GetLastErrorCode();
 
-			UE_LOG(LogOSC, Warning, TEXT("OSC Socket Receiver: Failed to bind %s to %s. Error code %d: %s"),
+			UE_LOGF(LogOSC, Warning, "OSC Socket Receiver: Failed to bind %ls to %ls. Error code %d: %ls",
 				*InName, *InEndpoint.ToString(), int32(SocketError), SocketSubsystem.GetSocketError(SocketError));
 
 			return false;
@@ -93,7 +93,7 @@ namespace UE::OSC
 		if (!Socket->SetMulticastLoopback(Options.bMulticastLoopback) || !Socket->SetMulticastTtl(1))
 		{
 			const ESocketErrors SocketError = InSocketSubsystem.GetLastErrorCode();
-			UE_LOG(LogOSC, Warning, TEXT("OSC Socket Receiver: Failed to configure multicast for %s (loopback: %i). Error code %d."),
+			UE_LOGF(LogOSC, Warning, "OSC Socket Receiver: Failed to configure multicast for %ls (loopback: %i). Error code %d.",
 				*InName, Options.bMulticastLoopback, int32(SocketError));
 			return false;
 		}
@@ -114,7 +114,7 @@ namespace UE::OSC
 		if (!Socket->JoinMulticastGroup(*AddressToUse, *FIPv4Endpoint(FIPv4Address::Any, 0).ToInternetAddr()))
 		{
 			const ESocketErrors SocketError = InSocketSubsystem.GetLastErrorCode();
-			UE_LOG(LogOSC, Warning, TEXT("OSC Server Receiver: Failed to subscribe %s to multicast group %s. Error code %d."),
+			UE_LOGF(LogOSC, Warning, "OSC Server Receiver: Failed to subscribe %ls to multicast group %ls. Error code %d.",
 				*InName, *InEndpoint.Address.ToString(), int32(SocketError));
 			return false;
 		}
@@ -133,7 +133,7 @@ namespace UE::OSC
 		Socket = SocketSubsystem.CreateUniqueSocket(NAME_DGram, *InName, RemoteAddr->GetProtocolType());
 		if (!Socket.IsValid())
 		{
-			UE_LOG(LogOSC, Warning, TEXT("OSCServer '%s' failed to create socket"), *InName);
+			UE_LOGF(LogOSC, Warning, "OSCServer '%ls' failed to create socket", *InName);
 			return false;
 		}
 
@@ -175,7 +175,7 @@ namespace UE::OSC
 			if (NewReceiver->Socket)
 			{
 				NewReceiver->StartThread(InName, InEndpoint);
-				UE_LOG(LogOSC, Display, TEXT("OSCServer '%s' started"), *InName);
+				UE_LOGF(LogOSC, Display, "OSCServer '%ls' started", *InName);
 			}
 		}
 		else

@@ -242,12 +242,12 @@ void FConversationCompiler::RebuildBank(UConversationDatabase* ConversationAsset
 					}
 					else
 					{
-						UE_LOG(LogCommonConversationGraph, Warning, TEXT("Invalid TaskSubNode inside Conversation Asset %s"), *ConversationAsset->GetPrimaryAssetId().ToString());
+						UE_LOGF(LogCommonConversationGraph, Warning, "Invalid TaskSubNode inside Conversation Asset %ls", *ConversationAsset->GetPrimaryAssetId().ToString());
 					}
 				}
 				else
 				{
-					UE_LOG(LogCommonConversationGraph, Warning, TEXT("Invalid TypedSubNode inside Conversation Asset %s"), *ConversationAsset->GetPrimaryAssetId().ToString());
+					UE_LOGF(LogCommonConversationGraph, Warning, "Invalid TypedSubNode inside Conversation Asset %ls", *ConversationAsset->GetPrimaryAssetId().ToString());
 				}
 			}
 		}

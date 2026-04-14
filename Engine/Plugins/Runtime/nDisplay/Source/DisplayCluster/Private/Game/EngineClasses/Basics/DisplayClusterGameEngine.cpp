@@ -63,7 +63,7 @@ static TAutoConsoleVariable<int32> CVarGameStartBarrierAvoidance(
 
 void UDisplayClusterGameEngine::Init(class IEngineLoop* InEngineLoop)
 {
-	UE_LOG(LogDisplayClusterEngine, Log, TEXT("UDisplayClusterGameEngine::Init"));
+	UE_LOGF(LogDisplayClusterEngine, Log, "UDisplayClusterGameEngine::Init");
 
 	// Detect requested operation mode
 	OperationMode = DetectOperationMode();
@@ -133,7 +133,7 @@ void UDisplayClusterGameEngine::Init(class IEngineLoop* InEngineLoop)
 		FString NodeId;
 		if (!ParseCommandArg(FCommandLine::Get(), DisplayClusterStrings::args::Node, NodeId))
 		{
-			UE_LOG(LogDisplayClusterEngine, Log, TEXT("Node ID is not specified. Trying to resolve from host address..."));
+			UE_LOGF(LogDisplayClusterEngine, Log, "Node ID is not specified. Trying to resolve from host address...");
 
 			// Find node ID based on the host address
 			if (!GetResolvedNodeId(ConfigData, NodeId))
@@ -141,7 +141,7 @@ void UDisplayClusterGameEngine::Init(class IEngineLoop* InEngineLoop)
 				FDisplayClusterAppExit::ExitApplication(FString("Couldn't resolve node ID. Try to specify host addresses explicitly."), FDisplayClusterAppExit::EExitType::KillImmediately);
 			}
 
-			UE_LOG(LogDisplayClusterEngine, Log, TEXT("Node ID has been successfully resolved: %s"), *NodeId);
+			UE_LOGF(LogDisplayClusterEngine, Log, "Node ID has been successfully resolved: %ls", *NodeId);
 		}
 
 		// Clean node ID string
@@ -172,7 +172,7 @@ EDisplayClusterOperationMode UDisplayClusterGameEngine::DetectOperationMode() co
 		OpMode = EDisplayClusterOperationMode::Cluster;
 	}
 
-	UE_LOG(LogDisplayClusterEngine, Log, TEXT("Detected operation mode: %s"), *DisplayClusterTypesConverter::template ToString(OpMode));
+	UE_LOGF(LogDisplayClusterEngine, Log, "Detected operation mode: %ls", *DisplayClusterTypesConverter::template ToString(OpMode));
 
 	return OpMode;
 }
@@ -183,7 +183,7 @@ bool UDisplayClusterGameEngine::InitializeInternals()
 	const IPDisplayCluster* const DCAPI = GDisplayCluster;
 	if (!DCAPI)
 	{
-		UE_LOG(LogDisplayClusterEngine, Warning, TEXT("Could not initialize DC game engine, invalid GDisplayCluster"));
+		UE_LOGF(LogDisplayClusterEngine, Warning, "Could not initialize DC game engine, invalid GDisplayCluster");
 		return false;
 	}
 
@@ -201,7 +201,7 @@ bool UDisplayClusterGameEngine::InitializeInternals()
 	// Enable/disable audio on this node
 	const UDisplayClusterConfigurationClusterNode* CfgLocalNode = DCAPI->GetPrivateConfigMgr()->GetLocalNode();
 	const bool bSoundEnabled = (CfgLocalNode ? CfgLocalNode->bIsSoundEnabled : false);
-	UE_LOG(LogDisplayClusterEngine, Log, TEXT("Configuring sound enabled: %s"), *DisplayClusterTypesConverter::template ToString(bSoundEnabled));
+	UE_LOGF(LogDisplayClusterEngine, Log, "Configuring sound enabled: %ls", *DisplayClusterTypesConverter::template ToString(bSoundEnabled));
 	if (!bSoundEnabled)
 	{
 		AudioDeviceManager = nullptr;
@@ -216,13 +216,13 @@ bool UDisplayClusterGameEngine::GetResolvedNodeId(const UDisplayClusterConfigura
 	TArray<TSharedPtr<FInternetAddr>> LocalAddresses;
 	if (!ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalAdapterAddresses(LocalAddresses))
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("Couldn't get local addresses list. Cannot find node ID by its address."));
+		UE_LOGF(LogDisplayClusterCluster, Error, "Couldn't get local addresses list. Cannot find node ID by its address.");
 		return false;
 	}
 
 	if (LocalAddresses.Num() < 1)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("No local addresses found"));
+		UE_LOGF(LogDisplayClusterCluster, Error, "No local addresses found");
 		return false;
 	}
 
@@ -233,7 +233,7 @@ bool UDisplayClusterGameEngine::GetResolvedNodeId(const UDisplayClusterConfigura
 			const FIPv4Endpoint ep(LocalAddress);
 			const FString epaddr = ep.Address.ToString();
 
-			UE_LOG(LogDisplayClusterCluster, Log, TEXT("Comparing addresses: %s - %s"), *epaddr, *it.Value->Host);
+			UE_LOGF(LogDisplayClusterCluster, Log, "Comparing addresses: %ls - %ls", *epaddr, *it.Value->Host);
 
 			//@note: don't add "127.0.0.1" or "localhost" here. There will be a bug. It has been proved already.
 			if (epaddr.Equals(it.Value->Host, ESearchCase::IgnoreCase))
@@ -256,23 +256,23 @@ bool UDisplayClusterGameEngine::ValidateConfigFile(const FString& FilePath)
 	{
 		case EDisplayClusterConfigurationVersion::Version_426:
 			// Old 4.26 and 4.27p1 formats are not allowed as well
-			UE_LOG(LogDisplayClusterEngine, Error, TEXT("Detected old (.ndisplay 4.26 or .ndisplay 4.27p1) config format. Please upgrade to the actual version."));
+			UE_LOGF(LogDisplayClusterEngine, Error, "Detected old (.ndisplay 4.26 or .ndisplay 4.27p1) config format. Please upgrade to the actual version.");
 			return true;
 
 		case EDisplayClusterConfigurationVersion::Version_427:
 			// Ok, it's one of the actual config formats
-			UE_LOG(LogDisplayClusterEngine, Log, TEXT("Detected (.ndisplay 4.27) config format"));
+			UE_LOGF(LogDisplayClusterEngine, Log, "Detected (.ndisplay 4.27) config format");
 			return true;
 
 		case EDisplayClusterConfigurationVersion::Version_500:
 			// Ok, it's one of the actual config formats
-			UE_LOG(LogDisplayClusterEngine, Log, TEXT("Detected (.ndisplay 5.00) config format"));
+			UE_LOGF(LogDisplayClusterEngine, Log, "Detected (.ndisplay 5.00) config format");
 			return true;
 
 		case EDisplayClusterConfigurationVersion::Unknown:
 		default:
 			// Something unexpected came here
-			UE_LOG(LogDisplayClusterEngine, Error, TEXT("Unknown or unsupported config format"));
+			UE_LOGF(LogDisplayClusterEngine, Error, "Unknown or unsupported config format");
 			break;
 	}
 
@@ -289,7 +289,7 @@ void UDisplayClusterGameEngine::PreExit()
 
 void UDisplayClusterGameEngine::PreExitImpl()
 {
-	UE_LOG(LogDisplayClusterEngine, Log, TEXT("UDisplayClusterGameEngine::PreExitImpl"));
+	UE_LOGF(LogDisplayClusterEngine, Log, "UDisplayClusterGameEngine::PreExitImpl");
 
 	if (OperationMode == EDisplayClusterOperationMode::Cluster)
 	{
@@ -302,7 +302,7 @@ void UDisplayClusterGameEngine::PreExitImpl()
 
 bool UDisplayClusterGameEngine::LoadMap(FWorldContext& WorldContext, FURL URL, class UPendingNetGame* Pending, FString& Error)
 {
-	UE_LOG(LogDisplayClusterEngine, Log, TEXT("UDisplayClusterGameEngine::LoadMap, URL=%s"), *URL.ToString());
+	UE_LOGF(LogDisplayClusterEngine, Log, "UDisplayClusterGameEngine::LoadMap, URL=%ls", *URL.ToString());
 
 	if (OperationMode == EDisplayClusterOperationMode::Cluster)
 	{
@@ -336,7 +336,7 @@ bool UDisplayClusterGameEngine::LoadMap(FWorldContext& WorldContext, FURL URL, c
 
 			RunningMode = EDisplayClusterRunningMode::WaitingForSync;
 			// Assume that all nodes are now out of sync.
-			UE_LOG(LogDisplayClusterEngine, Display, TEXT("LoadMap occurred after startup for Level %s"), *WaitForGameEvent.Type);
+			UE_LOGF(LogDisplayClusterEngine, Display, "LoadMap occurred after startup for Level %ls", *WaitForGameEvent.Type);
 		}
 		else
 		{
@@ -353,7 +353,7 @@ bool UDisplayClusterGameEngine::LoadMap(FWorldContext& WorldContext, FURL URL, c
 
 void UDisplayClusterGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
 {
-	UE_LOG(LogDisplayClusterEngine, Verbose, TEXT("UDisplayClusterGameEngine::Tick, Delta=%f, Idle=%d"), DeltaSeconds, bIdleMode ? 1 : 0);
+	UE_LOGF(LogDisplayClusterEngine, Verbose, "UDisplayClusterGameEngine::Tick, Delta=%f, Idle=%d", DeltaSeconds, bIdleMode ? 1 : 0);
 
 	if (CanTick())
 	{
@@ -361,30 +361,30 @@ void UDisplayClusterGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
 
 		//////////////////////////////////////////////////////////////////////////////////////////////
 		// Frame start barrier
-		UE_LOG(LogDisplayClusterEngine, Verbose, TEXT("Sync frame start"));
+		UE_LOGF(LogDisplayClusterEngine, Verbose, "Sync frame start");
 		ClusterMgr.GetNetApi().GetClusterSyncAPI()->WaitForFrameStart();
 
 		// Perform StartFrame notification
 		GDisplayCluster->StartFrame(GFrameCounter);
 
-		UE_LOG(LogDisplayClusterEngine, Verbose, TEXT("DisplayCluster delta seconds: %f"), DeltaSeconds);
+		UE_LOGF(LogDisplayClusterEngine, Verbose, "DisplayCluster delta seconds: %f", DeltaSeconds);
 
 		// Perform PreTick for DisplayCluster module
-		UE_LOG(LogDisplayClusterEngine, Verbose, TEXT("Perform PreTick()"));
+		UE_LOGF(LogDisplayClusterEngine, Verbose, "Perform PreTick()");
 		GDisplayCluster->PreTick(DeltaSeconds);
 
 		// Perform UGameEngine::Tick() calls for scene actors
-		UE_LOG(LogDisplayClusterEngine, Verbose, TEXT("Perform UGameEngine::Tick()"));
+		UE_LOGF(LogDisplayClusterEngine, Verbose, "Perform UGameEngine::Tick()");
 		Super::Tick(DeltaSeconds, bIdleMode || bForcedTickIdleMode);
 
 		// Perform PostTick for DisplayCluster module
-		UE_LOG(LogDisplayClusterEngine, Verbose, TEXT("Perform PostTick()"));
+		UE_LOGF(LogDisplayClusterEngine, Verbose, "Perform PostTick()");
 		GDisplayCluster->PostTick(DeltaSeconds);
 
 		if (Diagnostics.bSimulateLag)
 		{
 			const float LagTime = FMath::RandRange(Diagnostics.MinLagTime, Diagnostics.MaxLagTime);
-			UE_LOG(LogDisplayClusterEngine, Log, TEXT("Simulating lag: %f seconds"), LagTime);
+			UE_LOGF(LogDisplayClusterEngine, Log, "Simulating lag: %f seconds", LagTime);
 			FPlatformProcess::Sleep(LagTime);
 		}
 
@@ -400,11 +400,11 @@ void UDisplayClusterGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
 			bIsRenderingSuspended = false;
 		}
 
-		UE_LOG(LogDisplayClusterEngine, Verbose, TEXT("Sync frame end"));
+		UE_LOGF(LogDisplayClusterEngine, Verbose, "Sync frame end");
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterEngine, Verbose, TEXT("UDisplayClusterGameEngine::Tick, Tick() is not allowed"));
+		UE_LOGF(LogDisplayClusterEngine, Verbose, "UDisplayClusterGameEngine::Tick, Tick() is not allowed");
 		Super::Tick(DeltaSeconds, bIdleMode);
 	}
 }
@@ -412,7 +412,7 @@ void UDisplayClusterGameEngine::Tick(float DeltaSeconds, bool bIdleMode)
 
 void UDisplayClusterGameEngine::UpdateTimeAndHandleMaxTickRate()
 {
-	UE_LOG(LogDisplayClusterEngine, Verbose, TEXT("UDisplayClusterGameEngine::UpdateTimeAndHandleMaxTickRate"));
+	UE_LOGF(LogDisplayClusterEngine, Verbose, "UDisplayClusterGameEngine::UpdateTimeAndHandleMaxTickRate");
 
 	UEngine::UpdateTimeAndHandleMaxTickRate();
 
@@ -442,7 +442,7 @@ bool UDisplayClusterGameEngine::OutOfSync() const
 
 void UDisplayClusterGameEngine::ReceivedSync(const FString &Level, const FString &NodeId)
 {
-	UE_LOG(LogDisplayClusterEngine,Display, TEXT("GameSyncChange event received."));
+	UE_LOGF(LogDisplayClusterEngine,Display, "GameSyncChange event received.");
 	TSet<FString> &SyncItem = SyncMap.FindOrAdd(Level);
 	SyncItem.Add(NodeId);
 	if (SyncItem.Num() == GDisplayCluster->GetPrivateClusterMgr()->GetNodesAmount())
@@ -456,7 +456,7 @@ void UDisplayClusterGameEngine::ReceivedSync(const FString &Level, const FString
 			Result = Result + ", " + Value;
 			return MoveTemp(Result);
 		});
-		UE_LOG(LogDisplayClusterEngine,Display, TEXT("    %s -> %s"), *SyncObj.Key, *Join);
+		UE_LOGF(LogDisplayClusterEngine,Display, "    %ls -> %ls", *SyncObj.Key, *Join);
 	}
 }
 
@@ -470,7 +470,7 @@ void UDisplayClusterGameEngine::CheckGameStartBarrier()
 	{
 		if (!OutOfSync())
 		{
-			UE_LOG(LogDisplayClusterEngine, Display, TEXT("CheckGameStartBarrier - we are no longer out of sync. Restoring Play."));
+			UE_LOGF(LogDisplayClusterEngine, Display, "CheckGameStartBarrier - we are no longer out of sync. Restoring Play.");
 			if (RunningMode == EDisplayClusterRunningMode::Startup)
 			{
 				GDisplayCluster->GetPrivateClusterMgr()->GetNetApi().GetClusterSyncAPI()->WaitForGameStart();
@@ -480,7 +480,7 @@ void UDisplayClusterGameEngine::CheckGameStartBarrier()
 		}
 		else if (!UGameplayStatics::IsGamePaused(WorldContextObject))
 		{
-			UE_LOG(LogDisplayClusterEngine, Display, TEXT("CheckGameStartBarrier - we are out of sync. Pausing Play."));
+			UE_LOGF(LogDisplayClusterEngine, Display, "CheckGameStartBarrier - we are out of sync. Pausing Play.");
 			// A 1 or more nodes is out of sync. Do not advance game until everyone is back in sync.
 			//
 			UGameplayStatics::SetGamePaused(WorldContextObject,true);

@@ -1405,7 +1405,7 @@ namespace Metasound
 			if (!bIsInputWidgetTransacting)
 			{
 				bPostTransaction = true;
-				UE_LOG(LogMetaSound, Warning, TEXT("Unmatched MetaSound editor widget transaction."));
+				UE_LOGF(LogMetaSound, Warning, "Unmatched MetaSound editor widget transaction.");
 			}
 
 			SetValue(BuildPageID, *GraphMember, bPostTransaction);

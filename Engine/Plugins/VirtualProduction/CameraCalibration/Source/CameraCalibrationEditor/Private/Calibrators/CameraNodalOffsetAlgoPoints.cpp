@@ -2378,7 +2378,7 @@ int32 UCameraNodalOffsetAlgoPoints::ImportCalibrationRow(const TSharedRef<FJsonO
 	}
 	else
 	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("NodalOffsetPoints algo failed to import calibration row because at least one field could not be deserialized from the json file."));
+		UE_LOGF(LogCameraCalibrationEditor, Warning, "NodalOffsetPoints algo failed to import calibration row because at least one field could not be deserialized from the json file.");
 	}
 
 	return NewRow->Index;

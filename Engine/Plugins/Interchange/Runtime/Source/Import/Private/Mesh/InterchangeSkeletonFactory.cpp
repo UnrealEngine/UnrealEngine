@@ -66,7 +66,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletonFactory::BeginIm
 
 	if (!Skeleton)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create Skeleton asset %s"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Could not create Skeleton asset %ls", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 	SkeletonNode->SetCustomReferenceObject(FSoftObjectPath(Skeleton));
@@ -76,7 +76,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletonFactory::BeginIm
 	FString RootJointUid;
 	if (!SkeletonNode->GetCustomRootJointUid(RootJointUid))
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create Skeleton asset %s, because there is no valid root joint node"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Could not create Skeleton asset %ls, because there is no valid root joint node", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 	if (bIsReImport)

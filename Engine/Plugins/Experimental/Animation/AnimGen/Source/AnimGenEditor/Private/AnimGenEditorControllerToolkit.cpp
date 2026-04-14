@@ -107,7 +107,7 @@ EAssetCommandResult UAnimGenEditorControllerAssetDefinition::OpenAssets(const FA
 		}),
 		FSimpleDelegate::CreateLambda([]()
 			{
-				UE_LOG(LogAnimGen, Warning, TEXT("AnimGen Controller toolkit may not function properly without Python enabled"));
+				UE_LOGF(LogAnimGen, Warning, "AnimGen Controller toolkit may not function properly without Python enabled");
 			}));
 
 	return EAssetCommandResult::Handled;

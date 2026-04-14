@@ -132,7 +132,7 @@ void SCaptureDialog::Construct(const FArguments& InArgs)
 		WindowTitle = TEXT("Capture new actors and properties");
 		break;
 	default:
-		UE_LOG(LogVariantManager, Error, TEXT("Invalid SCaptureDialog type!"));
+		UE_LOGF(LogVariantManager, Error, "Invalid SCaptureDialog type!");
 		return;
 	}
 	

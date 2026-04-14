@@ -332,7 +332,7 @@ void FDisplayClusterViewport::OnHandleStartScene()
 			// No projection policy for this viewport
 			if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::HandleStartScene_InvalidProjectionPolicy))
 			{
-				UE_LOG(LogDisplayClusterViewport, Error, TEXT("No projection policy assigned for Viewports '%s'."), *GetId());
+				UE_LOGF(LogDisplayClusterViewport, Error, "No projection policy assigned for Viewports '%ls'.", *GetId());
 			}
 		}
 	}
@@ -619,7 +619,7 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateFrameContexts_FrameTargetRectHasZeroSize))
 		{
-			UE_LOG(LogDisplayClusterViewport, Error, TEXT("The viewport '%s' FrameTarget rect has zero size %dx%d: Disabled"), *GetId(), FrameTargetRect.Size().X, FrameTargetRect.Size().Y);
+			UE_LOGF(LogDisplayClusterViewport, Error, "The viewport '%ls' FrameTarget rect has zero size %dx%d: Disabled", *GetId(), FrameTargetRect.Size().X, FrameTargetRect.Size().Y);
 		}
 
 		return false;
@@ -675,7 +675,7 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateFrameContexts_RenderTargetRectHasZeroSize))
 		{
-			UE_LOG(LogDisplayClusterViewport, Error, TEXT("The viewport '%s' RenderTarget rect has zero size %dx%d: Disabled"), *GetId(), DesiredContextSize.X, DesiredContextSize.Y);
+			UE_LOGF(LogDisplayClusterViewport, Error, "The viewport '%ls' RenderTarget rect has zero size %dx%d: Disabled", *GetId(), DesiredContextSize.X, DesiredContextSize.Y);
 		}
 
 		return false;
@@ -698,7 +698,7 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateFrameContexts_TileSizeNotEqualContextSize))
 		{
-			UE_LOG(LogDisplayClusterViewport, Error, TEXT("The viewport '%s' context size [%dx%d] should be equal with tile size [%dx%d]: Disabled"), *GetId(), ContextSize.X, ContextSize.Y, TileContextSize.X, TileContextSize.Y);
+			UE_LOGF(LogDisplayClusterViewport, Error, "The viewport '%ls' context size [%dx%d] should be equal with tile size [%dx%d]: Disabled", *GetId(), ContextSize.X, ContextSize.Y, TileContextSize.X, TileContextSize.Y);
 		}
 
 		return false;

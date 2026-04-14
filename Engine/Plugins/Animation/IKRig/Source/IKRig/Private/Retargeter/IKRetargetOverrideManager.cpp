@@ -287,7 +287,7 @@ void FIKRetargetRuntimeOverrideManager::DebugPrintVariables(FInstancedPropertyBa
 		return;
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("=== Dumping FInstancedPropertyBag ==="));
+	UE_LOGF(LogTemp, Warning, "=== Dumping FInstancedPropertyBag ===");
 	for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
 	{
 		if (FProperty* Prop = BagStruct->FindPropertyByName(Desc.Name))
@@ -295,10 +295,10 @@ void FIKRetargetRuntimeOverrideManager::DebugPrintVariables(FInstancedPropertyBa
 			const void* ValuePtr = Prop->ContainerPtrToValuePtr<void>(ContainerMemory);
 			FString ExportedValueStr;
 			Prop->ExportTextItem_Direct(ExportedValueStr, ValuePtr, nullptr, nullptr, PPF_None);
-			UE_LOG(LogTemp, Warning, TEXT("  [%s] %s : %s"), *Prop->GetCPPType(), *Desc.Name.ToString(), *ExportedValueStr);
+			UE_LOGF(LogTemp, Warning, "  [%ls] %ls : %ls", *Prop->GetCPPType(), *Desc.Name.ToString(), *ExportedValueStr);
 		}
 	}
-	UE_LOG(LogTemp, Warning, TEXT("====================================="));
+	UE_LOGF(LogTemp, Warning, "=====================================");
 }
 
 void FIKRetargetRuntimeOverrideManager::UpdateCachedValues(FIKRetargetProcessor& Processor)

@@ -2630,7 +2630,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FName InputName = InputNode->Name;
 		if (InputNode->Interface.Outputs.IsEmpty())
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to migrate input node '%s': Input has no outputs assigned on interface."), *InputName.ToString());
+			UE_LOGF(LogMetaSound, Error, "Failed to migrate input node '%ls': Input has no outputs assigned on interface.", *InputName.ToString());
 			return;
 		}
 
@@ -2682,7 +2682,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								bool bEdgeRemoved = OutBuilder.RemoveEdge(EdgeToRemove);
 								if (!bEdgeRemoved)
 								{
-									UE_LOG(LogMetaSound, Display, TEXT("Editor graph '%s' migration failed to remove exact node '%s' connection to class output '%s': Removing any existing connections."),
+									UE_LOGF(LogMetaSound, Display, "Editor graph '%ls' migration failed to remove exact node '%ls' connection to class output '%ls': Removing any existing connections.",
 										*ConnectedNode->GetDisplayName().ToString(),
 										*Linked->GetName(),
 										*InputName.ToString());
@@ -2701,7 +2701,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								}
 								else
 								{
-									UE_LOG(LogMetaSound, Display, TEXT("Editor graph '%s' migration failed to remove connected for node '%s' class output '%s': Ignoring connection upgrade from input '%s' "),
+									UE_LOGF(LogMetaSound, Display, "Editor graph '%ls' migration failed to remove connected for node '%ls' class output '%ls': Ignoring connection upgrade from input '%ls' ",
 										*OutBuilder.GetDebugName(),
 										*ConnectedNode->GetDisplayName().ToString(),
 										*Linked->GetName(),
@@ -2710,7 +2710,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 							else
 							{
-								UE_LOG(LogMetaSound, Display, TEXT("Editor graph '%s' migration failed to find node '%s' class output '%s': Ignoring connection upgrade from input '%s'"),
+								UE_LOGF(LogMetaSound, Display, "Editor graph '%ls' migration failed to find node '%ls' class output '%ls': Ignoring connection upgrade from input '%ls'",
 									*OutBuilder.GetDebugName(),
 									*ConnectedNode->GetDisplayName().ToString(),
 									*Linked->GetName(),

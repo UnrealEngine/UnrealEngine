@@ -51,7 +51,7 @@ FIntPoint FDisplayClusterMediaCaptureNodeTile::GetCaptureSize() const
 	// Return backbuffer runtime size
 	if (!(GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport))
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("'%s' couldn't get viewport size"), *GetMediaId());
+		UE_LOGF(LogDisplayClusterMedia, Warning, "'%ls' couldn't get viewport size", *GetMediaId());
 		return { };
 	}
 
@@ -69,7 +69,7 @@ FIntPoint FDisplayClusterMediaCaptureNodeTile::GetCaptureSize() const
 	const int32 ThisTileWidth  = bEndingX ? EndingTileWidth  : NonEndingTileWidth;
 	const int32 ThisTileHeight = bEndingY ? EndingTileHeight : NonEndingTileHeight;
 
-	UE_LOG(LogDisplayClusterMedia, Log, TEXT("'%s' capture size is [%d, %d]"), *GetMediaId(), ThisTileWidth, ThisTileHeight);
+	UE_LOGF(LogDisplayClusterMedia, Log, "'%ls' capture size is [%d, %d]", *GetMediaId(), ThisTileWidth, ThisTileHeight);
 
 	return FIntPoint{ ThisTileWidth, ThisTileHeight };
 }
@@ -78,13 +78,13 @@ void FDisplayClusterMediaCaptureNodeTile::ProcessPostBackbufferUpdated_RenderThr
 {
 	if (!Viewport)
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("'%s' couldn't capture backbuffer tile [%d:%d], nullptr viewport"), *GetMediaId(), TilePosition.X, TilePosition.Y);
+		UE_LOGF(LogDisplayClusterMedia, Warning, "'%ls' couldn't capture backbuffer tile [%d:%d], nullptr viewport", *GetMediaId(), TilePosition.X, TilePosition.Y);
 		return;
 	}
 
 	if (!bValidTileSettings)
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("'%s' couldn't capture backbuffer tile [%d:%d], layout [%d:%d] - invalid tile settings"), *GetMediaId(), TilePosition.X, TilePosition.Y, TileLayout.X, TileLayout.Y);
+		UE_LOGF(LogDisplayClusterMedia, Warning, "'%ls' couldn't capture backbuffer tile [%d:%d], layout [%d:%d] - invalid tile settings", *GetMediaId(), TilePosition.X, TilePosition.Y, TileLayout.X, TileLayout.Y);
 		return;
 	}
 
@@ -113,7 +113,7 @@ void FDisplayClusterMediaCaptureNodeTile::ProcessPostBackbufferUpdated_RenderThr
 		// Final tile sub-region
 		const FIntRect TextureRegion = { RectStart, RectEnd };
 
-		UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("'%s' capturing backbuffer tile [%d:%d], region [%d:%d - %d:%d] of size [%dx%d]"),
+		UE_LOGF(LogDisplayClusterMedia, VeryVerbose, "'%ls' capturing backbuffer tile [%d:%d], region [%d:%d - %d:%d] of size [%dx%d]",
 			*GetMediaId(), TilePosition.X, TilePosition.Y,
 			RectStart.X, RectStart.Y, RectEnd.X, RectEnd.Y,
 			BackbufferTextureRef->Desc.Extent.X, BackbufferTextureRef->Desc.Extent.Y);

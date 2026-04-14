@@ -2929,7 +2929,7 @@ bool FName::IsWithinBounds(FNameEntryId Id)
 #if DO_CHECK
 void FName::ReportInvalidInternalNumber(FNameEntryId ComparisonId, int32 InternalNumber)
 {
-	UE_LOG(LogCore, Fatal, TEXT("Trying to construct an invalid FName '%s' with internal number: %d"), *GetNamePool().Resolve(ComparisonId).GetPlainNameString(), InternalNumber);
+	UE_LOGF(LogCore, Fatal, "Trying to construct an invalid FName '%ls' with internal number: %d", *GetNamePool().Resolve(ComparisonId).GetPlainNameString(), InternalNumber);
 	for (;;);
 }
 #endif

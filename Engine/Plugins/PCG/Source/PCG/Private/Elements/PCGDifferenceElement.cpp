@@ -76,7 +76,7 @@ void UPCGDifferenceSettings::ApplyStructuralDeprecation(UPCGNode* InOutNode)
 			// Reconnect union back to source
 			UnionOutputPin->AddEdgeTo(SourcePin);		
 
-			UE_LOG(LogPCG, Log, TEXT("Difference node of previous version detected. A 'Union' node was created automatically to replicate the previous version's behavior."));
+			UE_LOGF(LogPCG, Log, "Difference node of previous version detected. A 'Union' node was created automatically to replicate the previous version's behavior.");
 		}
 	}
 	

@@ -81,14 +81,14 @@ bool LoadDirectoryToArray(TArray64<uint8>& Result, const FString& Path)
 			{
 				if (StatData.FileSize < 0)
 				{
-					UE_LOG(LogNNERuntimeCoreMLUtils, Warning, TEXT("File %s has unknown size (FileSize is %lld)"), FilenameOrDirectory, StatData.FileSize);
+					UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "File %ls has unknown size (FileSize is %lld)", FilenameOrDirectory, StatData.FileSize);
 					return false;
 				}
 
 				FString RelativePath(FilenameOrDirectory);
 				if (!FPaths::MakePathRelativeTo(RelativePath, *DirectoryPath))
 				{
-					UE_LOG(LogNNERuntimeCoreMLUtils, Warning, TEXT("Failed to convert %s to a relative path of %s"), FilenameOrDirectory, *DirectoryPath);
+					UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Failed to convert %ls to a relative path of %ls", FilenameOrDirectory, *DirectoryPath);
 					return false;
 				}
 
@@ -134,7 +134,7 @@ bool LoadDirectoryToArray(TArray64<uint8>& Result, const FString& Path)
 		TUniquePtr<IFileHandle> FileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenRead(*Info.FullPath));
 		if (!FileHandle || !FileHandle->Read(Result.GetData() + WriteOffset, Info.FileEntry.FileSize))
 		{
-			UE_LOG(LogNNERuntimeCoreMLUtils, Warning, TEXT("Failed to read from %s"), *Info.FullPath);
+			UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Failed to read from %ls", *Info.FullPath);
 			return false;
 		}
 		WriteOffset += Info.FileEntry.FileSize;
@@ -156,7 +156,7 @@ bool SaveArrayToDirectory(TConstArrayView64<uint8> Data, const TCHAR* Path)
 
 	if (!IFileManager::Get().MakeDirectory(*BasePath, /*Tree=*/true))
 	{
-		UE_LOG(LogNNERuntimeCoreMLUtils, Warning, TEXT("Failed to create directory %s"), *BasePath);
+		UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Failed to create directory %ls", *BasePath);
 		return false;
 	}
 
@@ -166,7 +166,7 @@ bool SaveArrayToDirectory(TConstArrayView64<uint8> Data, const TCHAR* Path)
 
 	if (Header.Version != FolderSerializationVersion)
 	{
-		UE_LOG(LogNNERuntimeCoreMLUtils, Warning, TEXT("Unexpected version %i encountered"), Header.Version);
+		UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Unexpected version %i encountered", Header.Version);
 		return false;
 	}
 
@@ -184,7 +184,7 @@ bool SaveArrayToDirectory(TConstArrayView64<uint8> Data, const TCHAR* Path)
 
 		if (!NormalizedPath.StartsWith(BasePathForCheck))
 		{
-			UE_LOG(LogNNERuntimeCoreMLUtils, Warning, TEXT("Path traversal detected: %s resolved outside base directory"), *Entry.RelativePath);
+			UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Path traversal detected: %ls resolved outside base directory", *Entry.RelativePath);
 			return false;
 		}
 		
@@ -192,14 +192,14 @@ bool SaveArrayToDirectory(TConstArrayView64<uint8> Data, const TCHAR* Path)
 		int64 End = Start + Entry.FileSize;
 		if (Entry.FileSize < 0 || End > Data.Num())
 		{
-			UE_LOG(LogNNERuntimeCoreMLUtils, Warning, TEXT("Corrupted File Size. Read %lld at location %lld but data only has total size %lld."), Entry.FileSize, Start, Data.Num());
+			UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Corrupted File Size. Read %lld at location %lld but data only has total size %lld.", Entry.FileSize, Start, Data.Num());
 			return false;
 		}
 
 		TConstArrayView64<uint8> Buffer(Data.GetData() + Start, Entry.FileSize);
 		if (!FFileHelper::SaveArrayToFile(Buffer, *NormalizedPath))
 		{
-			UE_LOG(LogNNERuntimeCoreMLUtils, Warning, TEXT("Save to file %s failed"), *NormalizedPath);
+			UE_LOGF(LogNNERuntimeCoreMLUtils, Warning, "Save to file %ls failed", *NormalizedPath);
 			return false;
 		}
 

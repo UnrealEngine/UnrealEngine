@@ -32,7 +32,7 @@ bool FWebAPILiquidJSProcess::TryStart()
 
 	if (!PlatformFile.DirectoryExists(*Root))
 	{
-		UE_LOG(LogWebAPILiquidJS, Warning, TEXT("WebAPIGeneratorApp folder doesn't exist (%s)"), *Root);
+		UE_LOGF(LogWebAPILiquidJS, Warning, "WebAPIGeneratorApp folder doesn't exist (%ls)", *Root);
 		return false;
 	}
 
@@ -219,7 +219,7 @@ uint32 FWebAPILiquidJSProcess::Run()
 				}
 				else
 				{
-					UE_LOG(LogWebAPILiquidJS, Log, TEXT("%s"), *Line);
+					UE_LOGF(LogWebAPILiquidJS, Log, "%ls", *Line);
 				}
 			}
 		}
@@ -227,7 +227,7 @@ uint32 FWebAPILiquidJSProcess::Run()
 		return ProcessOutput.Len();
 	};
 
-	UE_LOG(LogWebAPILiquidJS, Log, TEXT("WebApp started, initial launch will take longer as it will be building the WebApp"));
+	UE_LOGF(LogWebAPILiquidJS, Log, "WebApp started, initial launch will take longer as it will be building the WebApp");
 
 	while (FPlatformProcess::IsProcRunning(Process))
 	{
@@ -251,7 +251,7 @@ uint32 FWebAPILiquidJSProcess::Run()
 	}
 	else
 	{
-		UE_LOG(LogWebAPILiquidJS, Log, TEXT("WebApp exited"));
+		UE_LOGF(LogWebAPILiquidJS, Log, "WebApp exited");
 	}
 
 	EStatus PreStopStatus = Status;

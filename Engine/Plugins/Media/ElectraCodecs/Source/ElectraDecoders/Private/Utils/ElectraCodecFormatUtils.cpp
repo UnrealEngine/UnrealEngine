@@ -312,7 +312,7 @@ static void DetermineCodecTypeFromMimeType(Electra::FCodecTypeFormat& InOut)
 		// Check if the mime type turns up a different format (if any) than the user had already set (if any).
 		if (InOut.Type != Electra::FCodecTypeFormat::EType::Invalid && Type != Electra::FCodecTypeFormat::EType::Invalid && InOut.Type != Type)
 		{
-			UE_LOG(LogElectraFormatUtils, Log, TEXT("Format was set as %s but identifed as %s from MIME type \"%s\""), GetTypeName(InOut.Type), GetTypeName(Type), *InOut.MimeType);
+			UE_LOGF(LogElectraFormatUtils, Log, "Format was set as %ls but identifed as %ls from MIME type \"%ls\"", GetTypeName(InOut.Type), GetTypeName(Type), *InOut.MimeType);
 		}
 
 		// Set the type from the mime type unless the user has explicitly set the type already.
@@ -339,7 +339,7 @@ static void DetermineCodecTypeFromMimeType(Electra::FCodecTypeFormat& InOut)
 			}
 			else
 			{
-				UE_LOG(LogElectraFormatUtils, Log, TEXT("The MIME type \"%s\" specifies more than one codec. Ignoring all of them."), *InOut.MimeType);
+				UE_LOGF(LogElectraFormatUtils, Log, "The MIME type \"%ls\" specifies more than one codec. Ignoring all of them.", *InOut.MimeType);
 			}
 		}
 	}
@@ -402,7 +402,7 @@ static bool ParseCodecRFC_AVC(Electra::FCodecTypeFormat& InOut)
 
 		if (InOut.FourCC && InOut.FourCC != Codec4CC)
 		{
-			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from RFC6381 \"%s\""), InOut.FourCC, Codec4CC, *InOut.RFC6381);
+			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from RFC6381 \"%ls\"", InOut.FourCC, Codec4CC, *InOut.RFC6381);
 		}
 		// Update the info only if no explicit or different 4CC is set.
 		if (InOut.FourCC == 0 || InOut.FourCC == Codec4CC)
@@ -509,7 +509,7 @@ static bool ParseCodecRFC_HEVC(Electra::FCodecTypeFormat& InOut)
 
 		if (InOut.FourCC && InOut.FourCC != Codec4CC)
 		{
-			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from RFC6381 \"%s\""), InOut.FourCC, Codec4CC, *InOut.RFC6381);
+			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from RFC6381 \"%ls\"", InOut.FourCC, Codec4CC, *InOut.RFC6381);
 		}
 		// Update the info only if no explicit or different 4CC is set.
 		if (InOut.FourCC == 0 || InOut.FourCC == Codec4CC)
@@ -542,7 +542,7 @@ static bool ParseCodecRFC_VPx(Electra::FCodecTypeFormat& InOut)
 	uint32 Codec4CC = (rfc.StartsWith(TEXT("vp08")) || rfc.StartsWith(TEXT("vp8"))) ? Make4CC('v','p','0','8') : Make4CC('v','p','0','9');
 	if (InOut.FourCC && InOut.FourCC != Codec4CC)
 	{
-		UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from RFC6381 \"%s\""), InOut.FourCC, Codec4CC, *InOut.RFC6381);
+		UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from RFC6381 \"%ls\"", InOut.FourCC, Codec4CC, *InOut.RFC6381);
 		InOut.FourCC = Codec4CC;
 	}
 	if (InOut.MimeType.IsEmpty())
@@ -628,7 +628,7 @@ static bool ParseCodecRFC_AV1(Electra::FCodecTypeFormat& InOut)
 	const uint32 Codec4CC = Make4CC('a','v','0','1');
 	if (InOut.FourCC && InOut.FourCC != Codec4CC)
 	{
-		UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from RFC6381 \"%s\""), InOut.FourCC, Codec4CC, *InOut.RFC6381);
+		UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from RFC6381 \"%ls\"", InOut.FourCC, Codec4CC, *InOut.RFC6381);
 		InOut.FourCC = Codec4CC;
 	}
 	if (rfc.Len() > 4)
@@ -843,7 +843,7 @@ static bool ParseCodecRFC_MP4A(Electra::FCodecTypeFormat& InOut)
 			{
 				if (Parts.Num() < 3)
 				{
-					UE_LOG(LogElectraFormatUtils, Log, TEXT("RFC6381 \"%s\" type needs the audio type indicator"), *InOut.RFC6381);
+					UE_LOGF(LogElectraFormatUtils, Log, "RFC6381 \"%ls\" type needs the audio type indicator", *InOut.RFC6381);
 					return false;
 				}
 				LexFromString(AudioObjectType, *Parts[2]);
@@ -915,7 +915,7 @@ static bool ParseCodecRFC_MP4A(Electra::FCodecTypeFormat& InOut)
 
 	if (InOut.FourCC && Codec4CC && InOut.FourCC != Codec4CC)
 	{
-		UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from RFC6381 \"%s\""), InOut.FourCC, Codec4CC, *InOut.RFC6381);
+		UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from RFC6381 \"%ls\"", InOut.FourCC, Codec4CC, *InOut.RFC6381);
 		InOut.FourCC = Codec4CC;
 	}
 
@@ -1039,7 +1039,7 @@ static int32 DetermineCodecTypeFromDCR_avcc(Electra::FCodecTypeFormat& InOut)
 			if ((vid.Profile.Profile && vid.Profile.Profile != dcr.GetAVCProfileIndication()) ||
 				(vid.Profile.Level && vid.Profile.Level != dcr.GetAVCLevelIndication()))
 			{
-				UE_LOG(LogElectraFormatUtils, Log, TEXT("AVC profile and level was set as %d,%d but specified as %d,%d in AVCDecoderConfigurationRecord"), vid.Profile.Profile, vid.Profile.Level, dcr.GetAVCProfileIndication(), dcr.GetAVCLevelIndication());
+				UE_LOGF(LogElectraFormatUtils, Log, "AVC profile and level was set as %d,%d but specified as %d,%d in AVCDecoderConfigurationRecord", vid.Profile.Profile, vid.Profile.Level, dcr.GetAVCProfileIndication(), dcr.GetAVCLevelIndication());
 			}
 			vid.Profile.Profile = dcr.GetAVCProfileIndication();
 			vid.Profile.Level = dcr.GetAVCLevelIndication();
@@ -1048,7 +1048,7 @@ static int32 DetermineCodecTypeFromDCR_avcc(Electra::FCodecTypeFormat& InOut)
 			int32 FourCC = InOut.CSD.IsEmpty() ? Make4CC('a','v','c','3') : Make4CC('a','v','c','1');
 			if (InOut.FourCC && InOut.FourCC != FourCC && FourCC == Make4CC('a','v','c','3'))
 			{
-				UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from AVCDecoderConfigurationRecord"), InOut.FourCC, FourCC);
+				UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from AVCDecoderConfigurationRecord", InOut.FourCC, FourCC);
 			}
 			InOut.FourCC = FourCC;
 
@@ -1061,7 +1061,7 @@ static int32 DetermineCodecTypeFromDCR_avcc(Electra::FCodecTypeFormat& InOut)
 				if ((vid.Width && vid.Width != w) ||
 					(vid.Height && vid.Height != h))
 				{
-					UE_LOG(LogElectraFormatUtils, Log, TEXT("Dimensions were set as %u*%u but given as %d*%d by the SPS"), vid.Width, vid.Height, w, h);
+					UE_LOGF(LogElectraFormatUtils, Log, "Dimensions were set as %u*%u but given as %d*%d by the SPS", vid.Width, vid.Height, w, h);
 					vid.Width = w > 0 ? (uint32)w : vid.Width;
 					vid.Height = h > 0 ? (uint32)h : vid.Height;
 				}
@@ -1124,7 +1124,7 @@ static int32 DetermineCodecTypeFromDCR_hvcc(Electra::FCodecTypeFormat& InOut)
 			if ((vid.Profile.Profile && vid.Profile.Profile != dcr.GetGeneralProfileIDC()) ||
 				(vid.Profile.Level && vid.Profile.Level != dcr.GetGeneralLevelIDC()))
 			{
-				UE_LOG(LogElectraFormatUtils, Log, TEXT("HEVC profile and level was set as %d,%d but specified as %d,%d in HEVCDecoderConfigurationRecord"), vid.Profile.Profile, vid.Profile.Level, dcr.GetGeneralProfileIDC(), dcr.GetGeneralLevelIDC());
+				UE_LOGF(LogElectraFormatUtils, Log, "HEVC profile and level was set as %d,%d but specified as %d,%d in HEVCDecoderConfigurationRecord", vid.Profile.Profile, vid.Profile.Level, dcr.GetGeneralProfileIDC(), dcr.GetGeneralLevelIDC());
 			}
 			vid.Profile.Tier = dcr.GetGeneralTierFlag();
 			vid.Profile.ProfileSpace = dcr.GetGeneralProfileSpace();
@@ -1136,7 +1136,7 @@ static int32 DetermineCodecTypeFromDCR_hvcc(Electra::FCodecTypeFormat& InOut)
 			int32 FourCC = InOut.CSD.IsEmpty() ? Make4CC('h','e','v','1') : Make4CC('h','v','c','1');
 			if (InOut.FourCC && InOut.FourCC != FourCC && FourCC == Make4CC('h','e','v','1'))
 			{
-				UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from HEVCDecoderConfigurationRecord"), InOut.FourCC, FourCC);
+				UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from HEVCDecoderConfigurationRecord", InOut.FourCC, FourCC);
 			}
 			InOut.FourCC = FourCC;
 
@@ -1149,7 +1149,7 @@ static int32 DetermineCodecTypeFromDCR_hvcc(Electra::FCodecTypeFormat& InOut)
 				if ((vid.Width && vid.Width != w) ||
 					(vid.Height && vid.Height != h))
 				{
-					UE_LOG(LogElectraFormatUtils, Log, TEXT("Dimensions were set as %u*%u but given as %d*%d by the SPS"), vid.Width, vid.Height, w, h);
+					UE_LOGF(LogElectraFormatUtils, Log, "Dimensions were set as %u*%u but given as %d*%d by the SPS", vid.Width, vid.Height, w, h);
 					vid.Width = w > 0 ? w : vid.Width;
 					vid.Height = h > 0 ? h : vid.Height;
 				}
@@ -1207,7 +1207,7 @@ static int32 DetermineCodecTypeFromDCR_vpcc(Electra::FCodecTypeFormat& InOut)
 			if ((vid.Profile.Profile && vid.Profile.Profile != dcr.GetProfile()) ||
 				(vid.Profile.Level && vid.Profile.Level != dcr.GetLevel()))
 			{
-				UE_LOG(LogElectraFormatUtils, Log, TEXT("VPx profile and level was set as %d,%d but specified as %d,%d in VPCodecConfigurationRecord"), vid.Profile.Profile, vid.Profile.Level, dcr.GetProfile(), dcr.GetLevel());
+				UE_LOGF(LogElectraFormatUtils, Log, "VPx profile and level was set as %d,%d but specified as %d,%d in VPCodecConfigurationRecord", vid.Profile.Profile, vid.Profile.Level, dcr.GetProfile(), dcr.GetLevel());
 			}
 			vid.Profile.Profile = dcr.GetProfile();
 			vid.Profile.Level = dcr.GetLevel();
@@ -1260,7 +1260,7 @@ static int32 DetermineCodecTypeFromDCR_av1c(Electra::FCodecTypeFormat& InOut)
 			if ((vid.Profile.Profile && vid.Profile.Profile != dcr.GetProfile()) ||
 				(vid.Profile.Level && vid.Profile.Level != dcr.GetLevel()))
 			{
-				UE_LOG(LogElectraFormatUtils, Log, TEXT("AV1 profile and level was set as %d,%d but specified as %d,%d in AV1CodecConfigurationRecord"), vid.Profile.Profile, vid.Profile.Level, dcr.GetProfile(), dcr.GetLevel());
+				UE_LOGF(LogElectraFormatUtils, Log, "AV1 profile and level was set as %d,%d but specified as %d,%d in AV1CodecConfigurationRecord", vid.Profile.Profile, vid.Profile.Level, dcr.GetProfile(), dcr.GetLevel());
 			}
 			vid.Profile.Profile = dcr.GetProfile();
 			vid.Profile.Level = dcr.GetLevel();
@@ -1274,7 +1274,7 @@ static int32 DetermineCodecTypeFromDCR_av1c(Electra::FCodecTypeFormat& InOut)
 					const uint8 OBUheaderByte = *CurrentOBU;
 					if ((OBUheaderByte & 0x80) != 0)
 					{
-						UE_LOG(LogElectraFormatUtils, Log, TEXT("obu_forbidden_bit not zero"));
+						UE_LOGF(LogElectraFormatUtils, Log, "obu_forbidden_bit not zero");
 						return -1;
 					}
 					const ElectraDecodersUtil::AV1Video::EOBUType OBUtype = (const ElectraDecodersUtil::AV1Video::EOBUType)(OBUheaderByte >> 3);
@@ -1301,7 +1301,7 @@ static int32 DetermineCodecTypeFromDCR_av1c(Electra::FCodecTypeFormat& InOut)
 						ElectraDecodersUtil::AV1Video::FSequenceHeader sh;
 						if (!sh.ParseFrom(bs))
 						{
-							UE_LOG(LogElectraFormatUtils, Log, TEXT("Failed to parse sequence_header_obu"));
+							UE_LOGF(LogElectraFormatUtils, Log, "Failed to parse sequence_header_obu");
 							return -1;
 						}
 
@@ -1311,7 +1311,7 @@ static int32 DetermineCodecTypeFromDCR_av1c(Electra::FCodecTypeFormat& InOut)
 						if ((vid.Width && vid.Width != w) ||
 							(vid.Height && vid.Height != h))
 						{
-							UE_LOG(LogElectraFormatUtils, Log, TEXT("Dimensions were set as %u*%u but given as %d*%d by the sequence header"), vid.Width, vid.Height, w, h);
+							UE_LOGF(LogElectraFormatUtils, Log, "Dimensions were set as %u*%u but given as %d*%d by the sequence header", vid.Width, vid.Height, w, h);
 							vid.Width = w ? w : vid.Width;
 							vid.Height = h ? h : vid.Height;
 						}
@@ -1429,7 +1429,7 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 				ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord dcr;
 				if (!(esds.GetCodecSpecificData().Num() && dcr.Parse(esds.GetCodecSpecificData())))
 				{
-					UE_LOG(LogElectraFormatUtils, Log, TEXT("ESDescriptor lacks mandatory AudioSpecificConfig for ISO/IEC 14496-3 streams"));
+					UE_LOGF(LogElectraFormatUtils, Log, "ESDescriptor lacks mandatory AudioSpecificConfig for ISO/IEC 14496-3 streams");
 					return -1;
 				}
 				InOut.DCR = BoxData;
@@ -1517,7 +1517,7 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 		InOut.Type = Electra::FCodecTypeFormat::EType::Audio;
 		if (InOut.FourCC && InOut.FourCC != FourCC)
 		{
-			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x from FESDescriptor"), InOut.FourCC, FourCC);
+			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from FESDescriptor", InOut.FourCC, FourCC);
 		}
 		InOut.FourCC = FourCC;
 		MakeHumanReadableRFC_MP4A(InOut, AudioObjectType, Mpeg, Layer);
@@ -1541,7 +1541,7 @@ static int32 DetermineCodecTypeFromDCR_Opus(Electra::FCodecTypeFormat& InOut)
 		uint32 FourCC = Make4CC('O','p','u','s');
 		if (InOut.FourCC && InOut.FourCC != FourCC)
 		{
-			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x"), InOut.FourCC, FourCC);
+			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x", InOut.FourCC, FourCC);
 		}
 		InOut.FourCC = FourCC;
 		return 1;
@@ -1566,7 +1566,7 @@ static int32 DetermineCodecTypeFromDCR_Flac(Electra::FCodecTypeFormat& InOut)
 		uint32 FourCC = Make4CC('f','L','a','C');
 		if (InOut.FourCC && InOut.FourCC != FourCC)
 		{
-			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x"), InOut.FourCC, FourCC);
+			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x", InOut.FourCC, FourCC);
 		}
 		InOut.FourCC = FourCC;
 		return 1;
@@ -1590,7 +1590,7 @@ static int32 DetermineCodecTypeFromDCR_tx3g(Electra::FCodecTypeFormat& InOut)
 		uint32 FourCC = Make4CC('t','x','3','g');
 		if (InOut.FourCC && InOut.FourCC != FourCC)
 		{
-			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x"), InOut.FourCC, FourCC);
+			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x", InOut.FourCC, FourCC);
 		}
 		InOut.FourCC = FourCC;
 		return 1;
@@ -1614,7 +1614,7 @@ static int32 DetermineCodecTypeFromDCR_wvtt(Electra::FCodecTypeFormat& InOut)
 		uint32 FourCC = Make4CC('w','v','t','t');
 		if (InOut.FourCC && InOut.FourCC != FourCC)
 		{
-			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x"), InOut.FourCC, FourCC);
+			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x", InOut.FourCC, FourCC);
 		}
 		InOut.FourCC = FourCC;
 		return 1;
@@ -1639,7 +1639,7 @@ static int32 DetermineCodecTypeFromDCR_stpp(Electra::FCodecTypeFormat& InOut)
 		uint32 FourCC = Make4CC('s','t','p','p');
 		if (InOut.FourCC && InOut.FourCC != FourCC)
 		{
-			UE_LOG(LogElectraFormatUtils, Log, TEXT("FourCC was set as %08x but identifed as %08x"), InOut.FourCC, FourCC);
+			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x", InOut.FourCC, FourCC);
 		}
 		InOut.FourCC = FourCC;
 		return 1;

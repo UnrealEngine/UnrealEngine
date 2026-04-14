@@ -148,8 +148,8 @@ void Device::Free()
 		Drained += Drain(NonAsyncPostExecQueue);
 		NativeTasks.clear();
 
-		UE_LOG(LogDevice, Display,
-				TEXT("[%s] Shutdown drained %llu native tasks (expected on fast exit)"),
+		UE_LOGF(LogDevice, Display,
+				"[%ls] Shutdown drained %llu native tasks (expected on fast exit)",
 				*Name(), (unsigned long long)Drained);
 	}
 
@@ -310,7 +310,7 @@ DeviceBufferRef Device::AddInternal(DeviceBufferRef& Buffer)
 		if (Cached)
 		{
 			/// Copy from Cached => Buffer (replaces the underlying object)
-			UE_LOG(LogDevice, Log, TEXT("DeviceBuffer with Hash: %llu already exists [0x%x] [Will replace: 0x%x]"), Hash->Value(), Cached.get(), Buffer.get());
+			UE_LOGF(LogDevice, Log, "DeviceBuffer with Hash: %llu already exists [0x%x] [Will replace: 0x%x]", Hash->Value(), Cached.get(), Buffer.get());
 			Buffer = Cached;
 
 			return Cached;
@@ -324,7 +324,7 @@ DeviceBufferRef Device::AddInternal(DeviceBufferRef& Buffer)
 		DeviceBufferPtr BufferRef = Buffer; ///!owningRef ? std::shared_ptr<DeviceBuffer>(Buffer, Device::CollectBuffer) : owningRef;
 		if (TextureGraphEngine::GetBlobber()->IsCacheEnabled())
 			Cache.Insert(Hash->Value(), BufferRef);
-		UE_LOG(LogDevice, VeryVerbose, TEXT("Device count: %d"), Cache.GetCache().Num());
+		UE_LOGF(LogDevice, VeryVerbose, "Device count: %d", Cache.GetCache().Num());
 	}
 
 	return Buffer;
@@ -498,7 +498,7 @@ void Device::RemoveInternal(DeviceBuffer* Buffer)
 	Buffer->MarkForCollection();
 	Buffer->ReleaseNative();
 
-	UE_LOG(LogDevice, VeryVerbose, TEXT("Deleting DeviceBuffer Ptr: 0x%p"), Buffer);
+	UE_LOGF(LogDevice, VeryVerbose, "Deleting DeviceBuffer Ptr: 0x%p", Buffer);
 
 	delete Buffer;
 }
@@ -639,7 +639,7 @@ AsyncJobResultPtr Device::UpdateDeviceTransfers()
 						if (NextDevice != Device_Null::Get())
 						{
 							FString nextDeviceName = NextDevice->Name(); 
-							UE_LOG(LogDevice, Log, TEXT("Transfer Buffer: %s [%s => %s]"), *Buffer->GetName(), *DeviceName, *nextDeviceName);
+							UE_LOGF(LogDevice, Log, "Transfer Buffer: %ls [%ls => %ls]", *Buffer->GetName(), *DeviceName, *nextDeviceName);
 
 							BlobRef BlobObj = TextureGraphEngine::GetBlobber()->Find(BufferHash);
 
@@ -783,7 +783,7 @@ AsyncDeviceBufferRef Device::SplitToTiles_Generic(const CombineSplitArgs& SplitA
 
 	return cti::when_all(Promises.begin(), Promises.end()).then([Buffer]() mutable
 	{
-		UE_LOG(LogDevice, Log, TEXT("SplitTiles_Generic Tile updates finished!"));
+		UE_LOGF(LogDevice, Log, "SplitTiles_Generic Tile updates finished!");
 		return Buffer;
 	});
 }
@@ -882,7 +882,7 @@ void Device::PreExecThreadFunc()
 
 			if (Task)
 			{
-				UE_LOG(LogDevice, VeryVerbose, TEXT("PreExec - %s"), *Task->GetDebugName());
+				UE_LOGF(LogDevice, VeryVerbose, "PreExec - %ls", *Task->GetDebugName());
 
 				CurrentWaitTask = Task;
 				ON_SCOPE_EXIT
@@ -924,7 +924,7 @@ void Device::ExecThreadFunc()
 
 				if (Task)
 				{
-					UE_LOG(LogDevice, VeryVerbose, TEXT("Exec - %s"), *Task->GetDebugName());
+					UE_LOGF(LogDevice, VeryVerbose, "Exec - %ls", *Task->GetDebugName());
 
 					/// If the Task is not async, then it needs to exec in the ExecThreadType background UE thread.
 					/// Otherwise we can just run it in the current thread.
@@ -952,7 +952,7 @@ void Device::ExecThreadFunc()
 						Task->ExecAsync(ENamedThreads::AnyThread, ENamedThreads::AnyThread)
 							.then([this, Task](int32) mutable
 							{
-								UE_LOG(LogDevice, VeryVerbose, TEXT("[%u] END - Device::ExecAsync Task: %s [SUCCESS]"), Task->GetTaskId(), *Task->GetName());
+								UE_LOGF(LogDevice, VeryVerbose, "[%u] END - Device::ExecAsync Task: %ls [SUCCESS]", Task->GetTaskId(), *Task->GetName());
 								if (!Task->IsDone())
 								{
 									if (Task->IsAsync())
@@ -965,7 +965,7 @@ void Device::ExecThreadFunc()
 							})
 							.fail([this, Task](std::exception_ptr e) mutable
 							{
-								UE_LOG(LogDevice, VeryVerbose, TEXT("[%u] END - Device::ExecAsync Task: %s [FAIL]"), Task->GetTaskId(), *Task->GetName());
+								UE_LOGF(LogDevice, VeryVerbose, "[%u] END - Device::ExecAsync Task: %ls [FAIL]", Task->GetTaskId(), *Task->GetName());
 								if (!Task->IsDone())
 								{
 									if (Task->IsAsync())
@@ -1000,7 +1000,7 @@ void Device::PostExecThreadFunc()
 
 				DeviceNativeTaskPtrWVec Tasks = NativePostExec.to_vector_and_clear();
 
-				UE_LOG(LogDevice, VeryVerbose, TEXT("[%s] PostExec Task list: %d"), *Name(), (int32)Tasks.size());
+				UE_LOGF(LogDevice, VeryVerbose, "[%ls] PostExec Task list: %d", *Name(), (int32)Tasks.size());
 
 				for (DeviceNativeTaskPtrW& taskW : Tasks)
 				{
@@ -1008,7 +1008,7 @@ void Device::PostExecThreadFunc()
 
 					if (Task)
 					{
-						UE_LOG(LogDevice, Log, TEXT("PostExec - %s"), *Task->GetDebugName());
+						UE_LOGF(LogDevice, Log, "PostExec - %ls", *Task->GetDebugName());
 
 						Task->PostExec();
 						MarkTaskFinished(Task, true);
@@ -1116,13 +1116,13 @@ void Device::PrintStats()
 
 	FString DeviceName = Name();
 
-	UE_LOG(LogDevice, Log, TEXT("===== BEGIN Device: %s STATS ====="), *DeviceName);
-	UE_LOG(LogDevice, Log, TEXT("Total Objects     : %llu"), NumObjects);
-	UE_LOG(LogDevice, Log, TEXT("Native Objects    : %llu"), NumNativeObjects);
-	UE_LOG(LogDevice, Log, TEXT("Raw Mem Usage     : %0.2f MB"), MemUsageMB);
-	UE_LOG(LogDevice, Log, TEXT("Native Mem Usage  : %0.2f MB"), NativeMemUsageMB);
+	UE_LOGF(LogDevice, Log, "===== BEGIN Device: %ls STATS =====", *DeviceName);
+	UE_LOGF(LogDevice, Log, "Total Objects     : %llu", NumObjects);
+	UE_LOGF(LogDevice, Log, "Native Objects    : %llu", NumNativeObjects);
+	UE_LOGF(LogDevice, Log, "Raw Mem Usage     : %0.2f MB", MemUsageMB);
+	UE_LOGF(LogDevice, Log, "Native Mem Usage  : %0.2f MB", NativeMemUsageMB);
 
-	UE_LOG(LogDevice, Log, TEXT("===== END Device  : %s STATS ====="), *DeviceName); 
+	UE_LOGF(LogDevice, Log, "===== END Device  : %ls STATS =====", *DeviceName); 
 }
 
 uint32 Device::TraverseBufferCache(Visitor visitor)

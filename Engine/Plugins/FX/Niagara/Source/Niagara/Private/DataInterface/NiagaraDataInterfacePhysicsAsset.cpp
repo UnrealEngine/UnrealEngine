@@ -293,7 +293,7 @@ void CreateInternalArrays(const TArray<TWeakObjectPtr<UPhysicsAsset>>& PhysicsAs
 		}
 		else
 		{
-			UE_LOG(LogPhysicsAsset, Warning, TEXT("Number of physics asset primitives is higher than the niagara %d limit"), PHYSICS_ASSET_MAX_PRIMITIVES);
+			UE_LOGF(LogPhysicsAsset, Warning, "Number of physics asset primitives is higher than the niagara %d limit", PHYSICS_ASSET_MAX_PRIMITIVES);
 		}
 	}
 }
@@ -525,7 +525,7 @@ void FNDIPhysicsAssetProxy::ConsumePerInstanceDataFromGameThread(void* PerInstan
 	}
 	else
 	{
-		UE_LOG(LogPhysicsAsset, Log, TEXT("ConsumePerInstanceDataFromGameThread() ... could not find %d"), Instance);
+		UE_LOGF(LogPhysicsAsset, Log, "ConsumePerInstanceDataFromGameThread() ... could not find %d", Instance);
 	}
 	SourceData->~FNDIPhysicsAssetData();
 }
@@ -648,9 +648,9 @@ void UNiagaraDataInterfacePhysicsAsset::ExtractSourceComponent(FNiagaraSystemIns
 			else
 			{
 				//We have a valid, non-null UObject parameter type but it is not a type we can use to get a skeletal mesh from.
-				UE_LOG(LogPhysicsAsset, Warning, TEXT("SkeletalMesh data interface using object parameter with invalid type. Skeletal Mesh Data Interfaces can only get a valid mesh from SkeletalMeshComponents, SkeletalMeshActors or Actors."));
-				UE_LOG(LogPhysicsAsset, Warning, TEXT("Invalid Parameter : %s"), *UserParamObject->GetFullName());
-				UE_LOG(LogPhysicsAsset, Warning, TEXT("System : %s"), *GetFullNameSafe(SystemInstance->GetSystem()));
+				UE_LOGF(LogPhysicsAsset, Warning, "SkeletalMesh data interface using object parameter with invalid type. Skeletal Mesh Data Interfaces can only get a valid mesh from SkeletalMeshComponents, SkeletalMeshActors or Actors.");
+				UE_LOGF(LogPhysicsAsset, Warning, "Invalid Parameter : %ls", *UserParamObject->GetFullName());
+				UE_LOGF(LogPhysicsAsset, Warning, "System : %ls", *GetFullNameSafe(SystemInstance->GetSystem()));
 			}
 		}
 		else

@@ -48,13 +48,13 @@ bool FNetDriverAddressResolution::InitBindSockets(FCreateAndBindSocketFunc Creat
 
 		if (NewSocket.IsValid())
 		{
-			UE_LOG(LogNet, Log, TEXT("Created socket for bind address: %s"), ToCStr(BindAddr->ToString(true)));
+			UE_LOGF(LogNet, Log, "Created socket for bind address: %ls", ToCStr(BindAddr->ToString(true)));
 
 			BoundSockets.Emplace(NewSocket.Release(), FSocketDeleter(NewSocket.GetDeleter()));
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("Could not create socket for bind address %s, got error %s"), ToCStr(BindAddr->ToString(false)),
+			UE_LOGF(LogNet, Warning, "Could not create socket for bind address %ls, got error %ls", ToCStr(BindAddr->ToString(false)),
 					ToCStr(Error));
 
 			Error = TEXT("");
@@ -71,7 +71,7 @@ bool FNetDriverAddressResolution::InitBindSockets(FCreateAndBindSocketFunc Creat
 
 	if (!Error.IsEmpty() || BoundSockets.Num() == 0)
 	{
-		UE_LOG(LogNet, Warning, TEXT("Encountered an error while creating sockets for the bind addresses. %s"), *Error);
+		UE_LOGF(LogNet, Warning, "Encountered an error while creating sockets for the bind addresses. %ls", *Error);
 		
 		// Make sure to destroy all sockets that we don't end up using.
 		BoundSockets.Reset();
@@ -104,7 +104,7 @@ void FNetDriverAddressResolution::InitConnect(UNetConnection* ServerConnection, 
 			{
 				// If we got in here, we are already in some sort of exiting state typically.
 				// We shouldn't have to do any more other than not do any sort of operations on the connection
-				UE_LOG(LogNet, Warning, TEXT("GAI Resolver Lambda: The NetConnection class has become invalid after results for %s were grabbed."), *Results.QueryHostName);
+				UE_LOGF(LogNet, Warning, "GAI Resolver Lambda: The NetConnection class has become invalid after results for %ls were grabbed.", *Results.QueryHostName);
 				return;
 			}
 
@@ -129,7 +129,7 @@ void FNetDriverAddressResolution::InitConnect(UNetConnection* ServerConnection, 
 					{
 						SpecialResultAddr->SetPort(DestinationPort);
 						AddressResults.Add(SpecialResultAddr.ToSharedRef());
-						UE_LOG(LogNet, Log, TEXT("Added additional result address %s to resolver list"), *SpecialResultAddr->ToString(false));
+						UE_LOGF(LogNet, Log, "Added additional result address %ls to resolver list", *SpecialResultAddr->ToString(false));
 					}
 				}
 #endif
@@ -213,8 +213,7 @@ bool FNetConnectionAddressResolution::InitLocalConnection(ISocketSubsystem* Sock
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("IpConnection::InitConnection: Address protocols do not match and cannot be synthesized to a ")
-						TEXT("similar address, this will likely lead to issues!"));
+				UE_LOGF(LogNet, Warning, "IpConnection::InitConnection: Address protocols do not match and cannot be synthesized to a " "similar address, this will likely lead to issues!");
 			}
 		}
 		if (RemoteAddr->IsPortValid(InURL.Port))
@@ -224,7 +223,7 @@ bool FNetConnectionAddressResolution::InitLocalConnection(ISocketSubsystem* Sock
 
 		if (!bValidInit)
 		{
-			UE_LOG(LogNet, Verbose, TEXT("IpConnection::InitConnection: Unable to resolve %s"), ToCStr(InURL.Host));
+			UE_LOGF(LogNet, Verbose, "IpConnection::InitConnection: Unable to resolve %ls", ToCStr(InURL.Host));
 		}
 	}
 	else
@@ -290,7 +289,7 @@ ECheckAddressResolutionResult FNetConnectionAddressResolution::CheckAddressResol
 	{
 		if (CurrentAddressIndex >= ResolverResults.Num())
 		{
-			UE_LOG(LogNet, Warning, TEXT("Exhausted the number of resolver results, closing the connection now."));
+			UE_LOGF(LogNet, Warning, "Exhausted the number of resolver results, closing the connection now.");
 			ResolutionState = EAddressResolutionState::Error;
 			return ECheckAddressResolutionResult::None;
 		}
@@ -325,7 +324,7 @@ ECheckAddressResolutionResult FNetConnectionAddressResolution::CheckAddressResol
 		}
 		else
 		{
-			UE_LOG(LogNet, Error, TEXT("Unable to find a binding socket for the resolve address result %s"), ToCStr(RemoteAddr->ToString(true)));
+			UE_LOGF(LogNet, Error, "Unable to find a binding socket for the resolve address result %ls", ToCStr(RemoteAddr->ToString(true)));
 
 			ResolutionState = EAddressResolutionState::Error;
 			Result = ECheckAddressResolutionResult::FindSocketError;
@@ -340,7 +339,7 @@ ECheckAddressResolutionResult FNetConnectionAddressResolution::CheckAddressResol
 	}
 	else if (ResolutionState == EAddressResolutionState::Error)
 	{
-		UE_LOG(LogNet, Warning, TEXT("Encountered an error, cleaning up this connection now"));
+		UE_LOGF(LogNet, Warning, "Encountered an error, cleaning up this connection now");
 
 		ResolutionState = EAddressResolutionState::Done;
 		Result = ECheckAddressResolutionResult::Error;

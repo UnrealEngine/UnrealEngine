@@ -51,14 +51,14 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNativeElement::PerformAction(UEdGra
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
 	if (!EditorGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid EditorGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid EditorGraph");
 		return nullptr;
 	}
 
 	UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph();
 	if (!PCGGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid PCGGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid PCGGraph");
 		return nullptr;
 	}
 
@@ -76,7 +76,7 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNativeElement::PerformAction(UEdGra
 
 	if (!NewPCGNode)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Failed to add a node of type %s"), *SettingsClass->GetName());
+		UE_LOGF(LogPCGEditor, Error, "Failed to add a node of type %ls", *SettingsClass->GetName());
 		return nullptr;
 	}
 
@@ -201,21 +201,21 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewSettingsElement::PerformAction(UEdG
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
 	if (!EditorGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid EditorGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid EditorGraph");
 		return nullptr;
 	}
 
 	UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph();
 	if (!PCGGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid PCGGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid PCGGraph");
 		return nullptr;
 	}
 
 	UPCGSettings* Settings = CastChecked<UPCGSettings>(SettingsObjectPath.TryLoad());
 	if (!Settings)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid settings"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid settings");
 		return nullptr;
 	}
 
@@ -369,7 +369,7 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewSettingsElement::MakeSettingsNode(U
 
 	if (!NewPCGNode)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Unable to create node"));
+		UE_LOGF(LogPCGEditor, Error, "Unable to create node");
 		return nullptr;
 	}
 
@@ -396,20 +396,20 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewLoadAssetElement::PerformAction(UEd
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
 	if (!EditorGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid EditorGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid EditorGraph");
 		return nullptr;
 	}
 
 	UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph();
 	if (!PCGGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid PCGGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid PCGGraph");
 		return nullptr;
 	}
 
 	if(!Asset.GetSoftObjectPath().IsValid())
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid asset path."));
+		UE_LOGF(LogPCGEditor, Error, "Invalid asset path.");
 		return nullptr;
 	}
 
@@ -448,14 +448,14 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewBlueprintElement::PerformAction(UEd
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
 	if (!EditorGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid EditorGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid EditorGraph");
 		return nullptr;
 	}
 
 	UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph();
 	if (!PCGGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid PCGGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid PCGGraph");
 		return nullptr;
 	}
 
@@ -507,21 +507,21 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewSubgraphElement::PerformAction(UEdG
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
 	if (!EditorGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid EditorGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid EditorGraph");
 		return nullptr;
 	}
 
 	UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph();
 	if (!PCGGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid PCGGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid PCGGraph");
 		return nullptr;
 	}
 
 	UPCGGraphInterface* Graph = CastChecked<UPCGGraphInterface>(SubgraphObjectPath.TryLoad());
 	if (!Graph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Could not load Graph"));
+		UE_LOGF(LogPCGEditor, Error, "Could not load Graph");
 		return nullptr;
 	}
 
@@ -662,7 +662,7 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewSubgraphElement::MakeGraphNode(UPCG
 
 	if (!NewPCGNode)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Unable to create node"));
+		UE_LOGF(LogPCGEditor, Error, "Unable to create node");
 		return nullptr;
 	}
 
@@ -691,14 +691,14 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewComment::PerformAction(class UEdGra
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
 	if (!EditorGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid EditorGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid EditorGraph");
 		return nullptr;
 	}
 
 	UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph();
 	if (!PCGGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid PCGGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid PCGGraph");
 		return nullptr;
 	}
 
@@ -729,14 +729,14 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewReroute::PerformAction(class UEdGra
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
 	if (!EditorGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid EditorGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid EditorGraph");
 		return nullptr;
 	}
 
 	UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph();
 	if (!PCGGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid PCGGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid PCGGraph");
 		return nullptr;
 	}
 
@@ -777,14 +777,14 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNamedRerouteUsage::PerformAction(cl
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
 	if (!EditorGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid EditorGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid EditorGraph");
 		return nullptr;
 	}
 
 	UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph();
 	if (!PCGGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid PCGGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid PCGGraph");
 		return nullptr;
 	}
 
@@ -808,7 +808,7 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNamedRerouteUsage::PerformAction(cl
 
 	if (!NewPCGNode || !DefaultNodeSettings)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Failed creating named reroute node."));
+		UE_LOGF(LogPCGEditor, Error, "Failed creating named reroute node.");
 		return nullptr;
 	}
 
@@ -839,14 +839,14 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNamedRerouteDeclaration::PerformAct
 	UPCGEditorGraph* EditorGraph = Cast<UPCGEditorGraph>(ParentGraph);
 	if (!EditorGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid EditorGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid EditorGraph");
 		return nullptr;
 	}
 
 	UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph();
 	if (!PCGGraph)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Invalid PCGGraph"));
+		UE_LOGF(LogPCGEditor, Error, "Invalid PCGGraph");
 		return nullptr;
 	}
 
@@ -864,7 +864,7 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNamedRerouteDeclaration::PerformAct
 
 	if (!NewPCGNode || !DefaultNodeSettings)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Failed creating named reroute node."));
+		UE_LOGF(LogPCGEditor, Error, "Failed creating named reroute node.");
 		return nullptr;
 	}
 

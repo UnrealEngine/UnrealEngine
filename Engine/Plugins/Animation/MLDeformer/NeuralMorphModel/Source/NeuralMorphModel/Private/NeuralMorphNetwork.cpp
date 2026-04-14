@@ -77,7 +77,7 @@ UNeuralMorphMLPLayer* UNeuralMorphMLP::LoadNetworkLayer(FArchive& FileReader)
 	FileReader.Serialize(&LayerHeader, sizeof(FLayerHeader));
 	if (FileReader.IsError())
 	{
-		UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to load a layer header for the network!"));
+		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load a layer header for the network!");
 		Layer->ConditionalBeginDestroy();
 		return nullptr;
 	}
@@ -91,7 +91,7 @@ UNeuralMorphMLPLayer* UNeuralMorphMLP::LoadNetworkLayer(FArchive& FileReader)
 	FileReader.Serialize(Layer->Weights.GetData(), LayerHeader.NumWeights * sizeof(float));
 	if (FileReader.IsError())
 	{
-		UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to load layer weights of the network!"));
+		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load layer weights of the network!");
 		Layer->ConditionalBeginDestroy();
 		return nullptr;
 	}
@@ -100,7 +100,7 @@ UNeuralMorphMLPLayer* UNeuralMorphMLP::LoadNetworkLayer(FArchive& FileReader)
 	FileReader.Serialize(Layer->Biases.GetData(), LayerHeader.NumBiases * sizeof(float));
 	if (FileReader.IsError())
 	{
-		UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to load layer biases of the network!"));
+		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load layer biases of the network!");
 		Layer->ConditionalBeginDestroy();
 		return nullptr;
 	}
@@ -118,14 +118,14 @@ bool UNeuralMorphMLP::Load(FArchive& FileReader)
 	FileReader.Serialize(FOURCC, 4);
 	if (FileReader.IsError())
 	{
-		UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to read the FOURCC!"));
+		UE_LOGF(LogNeuralMorphModel, Error, "Failed to read the FOURCC!");
 		Empty();
 		return false;
 	}
 
 	if (FOURCC[0] != 'N' || FOURCC[1] != 'M' || FOURCC[2] != 'L' || FOURCC[3] != 'P')	// NMLP (Neural MLP)
 	{
-		UE_LOG(LogNeuralMorphModel, Error, TEXT("The file is not a valid valid neural morph MLP file type!"));
+		UE_LOGF(LogNeuralMorphModel, Error, "The file is not a valid valid neural morph MLP file type!");
 		Empty();
 		return false;
 	}
@@ -135,14 +135,14 @@ bool UNeuralMorphMLP::Load(FArchive& FileReader)
 	FileReader.Serialize(&Version, sizeof(int32));
 	if (FileReader.IsError())
 	{
-		UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to load version"));
+		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load version");
 		Empty();
 		return false;
 	}
 
 	if (Version != 1)
 	{
-		UE_LOG(LogNeuralMorphModel, Error, TEXT("The Neural Morph MLP file '%s' is of an unknown version (Version=%d)!"), *FileReader.GetArchiveName(), Version);
+		UE_LOGF(LogNeuralMorphModel, Error, "The Neural Morph MLP file '%ls' is of an unknown version (Version=%d)!", *FileReader.GetArchiveName(), Version);
 		Empty();
 		return false;
 	}
@@ -151,7 +151,7 @@ bool UNeuralMorphMLP::Load(FArchive& FileReader)
 	FileReader.Serialize(&NumLayers, sizeof(int32));
 	if (FileReader.IsError())
 	{
-		UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to load number of layers"));
+		UE_LOGF(LogNeuralMorphModel, Error, "Failed to load number of layers");
 		Empty();
 		return false;
 	}
@@ -166,10 +166,10 @@ bool UNeuralMorphMLP::Load(FArchive& FileReader)
 			return false;
 		}
 		Layers.Add(Layer);
-		UE_LOG(LogNeuralMorphModel, Verbose, TEXT("MLP Layer %d --> NumWeights=%d (%dx%dx%d)   NumBiases=%d"), LayerIndex, Layer->Weights.Num(), Layer->NumInputs, Layer->NumOutputs, Layer->Depth, Layer->Biases.Num());
+		UE_LOGF(LogNeuralMorphModel, Verbose, "MLP Layer %d --> NumWeights=%d (%dx%dx%d)   NumBiases=%d", LayerIndex, Layer->Weights.Num(), Layer->NumInputs, Layer->NumOutputs, Layer->Depth, Layer->Biases.Num());
 	}
 
-	UE_LOG(LogNeuralMorphModel, Display, TEXT("Successfully loaded neural morph MLP from file '%s'"), *FileReader.GetArchiveName());
+	UE_LOGF(LogNeuralMorphModel, Display, "Successfully loaded neural morph MLP from file '%ls'", *FileReader.GetArchiveName());
 	return true;
 }
 
@@ -438,7 +438,7 @@ bool UNeuralMorphNetwork::IsEmpty() const
 
 bool UNeuralMorphNetwork::Load(const FString& Filename)
 {
-	UE_LOG(LogNeuralMorphModel, Display, TEXT("Loading Neural Morph Network from file '%s'"), *Filename);
+	UE_LOGF(LogNeuralMorphModel, Display, "Loading Neural Morph Network from file '%ls'", *Filename);
 	
 	Empty();
 
@@ -450,7 +450,7 @@ bool UNeuralMorphNetwork::Load(const FString& Filename)
 
 		if (FileData.Num() < sizeof(uint32) * 2)
 		{
-			UE_LOG(LogNeuralMorphModel, Error, TEXT("The file is not a valid neural morph network file!"));
+			UE_LOGF(LogNeuralMorphModel, Error, "The file is not a valid neural morph network file!");
 			return false;
 		}
 
@@ -458,7 +458,7 @@ bool UNeuralMorphNetwork::Load(const FString& Filename)
 		UE::NeuralMorphModel::Private::Serialization::Load(Offset, Magic, FileData);
 		if (Magic != UE::NeuralMorphModel::Private::MagicNumber)
 		{
-			UE_LOG(LogNeuralMorphModel, Error, TEXT("The file is not a valid neural morph network file!"));
+			UE_LOGF(LogNeuralMorphModel, Error, "The file is not a valid neural morph network file!");
 			return false;
 		}
 
@@ -466,7 +466,7 @@ bool UNeuralMorphNetwork::Load(const FString& Filename)
 		UE::NeuralMorphModel::Private::Serialization::Load(Offset, Version, FileData);
 		if (Version != UE::NeuralMorphModel::Private::VersionNumber)
 		{
-			UE_LOG(LogNeuralMorphModel, Error, TEXT("The file is not a supported version of neural morph network file!"));
+			UE_LOGF(LogNeuralMorphModel, Error, "The file is not a supported version of neural morph network file!");
 			return false;
 		}
 
@@ -552,12 +552,12 @@ bool UNeuralMorphNetwork::Load(const FString& Filename)
 
 		checkf(Offset == FileData.Num(), TEXT("Did not fully parse file contents"));
 
-		UE_LOG(LogNeuralMorphModel, Display, TEXT("Successfully loaded neural morph network from file '%s'"), *Filename);
+		UE_LOGF(LogNeuralMorphModel, Display, "Successfully loaded neural morph network from file '%ls'", *Filename);
 		return true;
 	}
 	else
 	{
-		UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to read file '%s'!"), *Filename);
+		UE_LOGF(LogNeuralMorphModel, Error, "Failed to read file '%ls'!", *Filename);
 		return false;
 	}
 }

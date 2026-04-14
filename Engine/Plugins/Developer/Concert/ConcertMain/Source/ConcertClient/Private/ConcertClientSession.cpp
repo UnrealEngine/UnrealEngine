@@ -81,7 +81,7 @@ void FConcertClientSession::Startup()
 		});
 
 		FString SessionIdString = SessionInfo.SessionId.ToString();
-		UE_LOG(LogConcert, Display, TEXT("Initialized Concert session '%s' (Id: %s, Owner: %s)."), *SessionInfo.SessionName, *SessionIdString, *SessionInfo.OwnerUserName);
+		UE_LOGF(LogConcert, Display, "Initialized Concert session '%ls' (Id: %ls, Owner: %ls).", *SessionInfo.SessionName, *SessionIdString, *SessionInfo.OwnerUserName);
 		UE::ConcertClientSession::Private::SendAnalyticsSessionStarted(SessionIdString);
 	}
 }
@@ -109,7 +109,7 @@ void FConcertClientSession::Shutdown()
 
 		CommonShutdown();
 
-		UE_LOG(LogConcert, Display, TEXT("Shutdown Concert session '%s' (Id: %s, Owner: %s)."), *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+		UE_LOGF(LogConcert, Display, "Shutdown Concert session '%ls' (Id: %ls, Owner: %ls).", *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
 	}
 }
 
@@ -120,7 +120,7 @@ void FConcertClientSession::Connect()
 		// Start connection handshake with server session
 		ConnectionStatus = EConcertConnectionStatus::Connecting;
 		OnConnectionChangedDelegate.Broadcast(*this, ConnectionStatus);
-		UE_LOG(LogConcert, Display, TEXT("Connecting to Concert session '%s' (Id: %s, Owner: %s)."), *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+		UE_LOGF(LogConcert, Display, "Connecting to Concert session '%ls' (Id: %ls, Owner: %ls).", *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
 		SendConnectionRequest();
 	}
 }
@@ -139,7 +139,7 @@ void FConcertClientSession::Disconnect()
 		// Send Disconnected event
 		OnConnectionChangedDelegate.Broadcast(*this, ConnectionStatus);
 
-		UE_LOG(LogConcert, Display, TEXT("Disconnected from Concert session '%s' (Id: %s, Owner: %s)."), *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+		UE_LOGF(LogConcert, Display, "Disconnected from Concert session '%ls' (Id: %ls, Owner: %ls).", *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
 	}
 }
 
@@ -188,8 +188,8 @@ void LogSendReceiveStateChange(
 		}
 		return FString("ReceiveOnly");
 	}();
-	UE_LOG(LogConcert, Display,
-		   TEXT("%s Concert session '%s' (Id: %s, Owner: %s)."),
+	UE_LOGF(LogConcert, Display,
+		   "%ls Concert session '%ls' (Id: %ls, Owner: %ls).",
 		   *State,
 		   *SessionInfo.SessionName,
 		   *SessionInfo.SessionId.ToString(),
@@ -359,7 +359,7 @@ void FConcertClientSession::HandleJoinSessionResultEvent(const FConcertMessageCo
 		case EConcertConnectionResult::ConnectionRefused:
 			ConnectionStatus = EConcertConnectionStatus::Disconnected;
 			OnConnectionChangedDelegate.Broadcast(*this, ConnectionStatus);
-			UE_LOG(LogConcert, Display, TEXT("Disconnected from Concert session '%s' (Id: %s, Owner: %s): Connection Refused."), *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+			UE_LOGF(LogConcert, Display, "Disconnected from Concert session '%ls' (Id: %ls, Owner: %ls): Connection Refused.", *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
 			break;
 		case EConcertConnectionResult::AlreadyConnected:
 			// falls through
@@ -437,7 +437,7 @@ void FConcertClientSession::ConnectionAccepted(const TArray<FConcertSessionClien
 	// Raise connected event
 	OnConnectionChangedDelegate.Broadcast(*this, ConnectionStatus);
 
-	UE_LOG(LogConcert, Display, TEXT("Connected to Concert session '%s' (Id: %s, Owner: %s)."), *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+	UE_LOGF(LogConcert, Display, "Connected to Concert session '%ls' (Id: %ls, Owner: %ls).", *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
 
 	UpdateSessionClients(InSessionClients);
 }
@@ -462,7 +462,7 @@ void FConcertClientSession::UpdateSessionClients(const TArray<FConcertSessionCli
 			{
 				const FSessionClient& SessionClient = SessionClients.Add(SessionClientInfo.ClientEndpointId, FSessionClient{ SessionClientInfo, MakeShared<FConcertScratchpad, ESPMode::ThreadSafe>() });
 				OnSessionClientChangedDelegate.Broadcast(*this, EConcertClientStatus::Connected, SessionClientInfo);
-				UE_LOG(LogConcert, Display, TEXT("User '%s' (Endpoint: %s) joined Concert session '%s' (Id: %s, Owner: %s)."), *SessionClient.ClientInfo.ClientInfo.UserName, *SessionClient.ClientInfo.ClientEndpointId.ToString(), *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+				UE_LOGF(LogConcert, Display, "User '%ls' (Endpoint: %ls) joined Concert session '%ls' (Id: %ls, Owner: %ls).", *SessionClient.ClientInfo.ClientInfo.UserName, *SessionClient.ClientInfo.ClientEndpointId.ToString(), *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
 			}
 		}
 	}
@@ -477,7 +477,7 @@ void FConcertClientSession::UpdateSessionClients(const TArray<FConcertSessionCli
 			SessionClientIt.RemoveCurrent();
 
 			OnSessionClientChangedDelegate.Broadcast(*this, EConcertClientStatus::Disconnected, SessionClient.ClientInfo);
-			UE_LOG(LogConcert, Display, TEXT("User '%s' (Endpoint: %s) left Concert session '%s' (Id: %s, Owner: %s)."), *SessionClient.ClientInfo.ClientInfo.UserName, *SessionClient.ClientInfo.ClientEndpointId.ToString(), *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
+			UE_LOGF(LogConcert, Display, "User '%ls' (Endpoint: %ls) left Concert session '%ls' (Id: %ls, Owner: %ls).", *SessionClient.ClientInfo.ClientInfo.UserName, *SessionClient.ClientInfo.ClientEndpointId.ToString(), *SessionInfo.SessionName, *SessionInfo.SessionId.ToString(), *SessionInfo.OwnerUserName);
 		}
 	}
 }

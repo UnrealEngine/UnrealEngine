@@ -32,13 +32,13 @@ bool FDisplayClusterProjectionEasyBlendPolicyConfiguration::Initialize(const TMa
 	// Origin node (optional)
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::easyblend::Origin, OriginCompId))
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%s'"), *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::Origin, *OriginCompId);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%ls'", *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::Origin, *OriginCompId);
 	}
 	else
 	{
 		if (bEnableExtraLog)
 		{
-			UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Viewport <%s>: Projection parameter '%s' not found"), *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::Origin);
+			UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "Viewport <%ls>: Projection parameter '%ls' not found", *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::Origin);
 		}
 
 		return false;
@@ -46,7 +46,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyConfiguration::Initialize(const TMa
 
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::mpcdi::EnablePreview, bIsPreviewMeshEnabled))
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%s'"), *InViewportId, DisplayClusterProjectionStrings::cfg::mpcdi::EnablePreview, *DisplayClusterHelpers::str::BoolToStr(bIsPreviewMeshEnabled));
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%ls'", *InViewportId, DisplayClusterProjectionStrings::cfg::mpcdi::EnablePreview, *DisplayClusterHelpers::str::BoolToStr(bIsPreviewMeshEnabled));
 	}
 
 
@@ -54,14 +54,14 @@ bool FDisplayClusterProjectionEasyBlendPolicyConfiguration::Initialize(const TMa
 	FString InCalibrationFile;
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::easyblend::File, InCalibrationFile))
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%s'"), *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::File, *InCalibrationFile);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%ls'", *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::File, *InCalibrationFile);
 
 		// Calibration file must be not empty
 		if (InCalibrationFile.IsEmpty())
 		{
 			if (bEnableExtraLog)
 			{
-				UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("EasyBlend calibration file is undefined (Empty)"));
+				UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "EasyBlend calibration file is undefined (Empty)");
 			}
 
 			return false;
@@ -71,7 +71,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyConfiguration::Initialize(const TMa
 		CalibrationFile = DisplayClusterHelpers::filesystem::GetFullPathForConfigResource(InCalibrationFile);
 		if (!FPaths::FileExists(CalibrationFile))
 		{
-			UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("EasyBlend calibration file not found at path '%s'."), *InCalibrationFile);
+			UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "EasyBlend calibration file not found at path '%ls'.", *InCalibrationFile);
 
 			return false;
 		}
@@ -80,7 +80,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyConfiguration::Initialize(const TMa
 	{
 		if (bEnableExtraLog)
 		{
-			UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Viewport <%s>: Projection parameter '%s' not found"), *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::File);
+			UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "Viewport <%ls>: Projection parameter '%ls' not found", *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::File);
 		}
 		return false;
 	}
@@ -88,7 +88,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyConfiguration::Initialize(const TMa
 	// Geometry scale (optional)
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::easyblend::Scale, GeometryScale))
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - %f"), *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::Scale, GeometryScale);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Verbose, "Viewport <%ls>: Projection parameter '%ls' - %f", *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::Scale, GeometryScale);
 
 		// Geometry scale can't be less or equal to zero
 		if (GeometryScale <= 0.f)
@@ -100,20 +100,20 @@ bool FDisplayClusterProjectionEasyBlendPolicyConfiguration::Initialize(const TMa
 	{
 		if (bEnableExtraLog)
 		{
-			UE_LOG(LogDisplayClusterProjectionEasyBlend, Log, TEXT("Viewport <%s>: Projection parameter '%s' not found"), *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::Scale);
+			UE_LOGF(LogDisplayClusterProjectionEasyBlend, Log, "Viewport <%ls>: Projection parameter '%ls' not found", *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::Scale);
 		}
 	}
 
 	// Origin offset
 	if (DisplayClusterHelpers::map::template ExtractValueFromString(InParameters, DisplayClusterProjectionStrings::cfg::easyblend::OriginOffset, OriginOffset))
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - %s"), *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::OriginOffset, *OriginOffset.ToString());
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Verbose, "Viewport <%ls>: Projection parameter '%ls' - %ls", *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::OriginOffset, *OriginOffset.ToString());
 	}
 	else
 	{
 		if (bEnableExtraLog)
 		{
-			UE_LOG(LogDisplayClusterProjectionEasyBlend, Log, TEXT("Viewport <%s>: Projection parameter '%s' not found"), *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::OriginOffset);
+			UE_LOGF(LogDisplayClusterProjectionEasyBlend, Log, "Viewport <%ls>: Projection parameter '%ls' not found", *InViewportId, DisplayClusterProjectionStrings::cfg::easyblend::OriginOffset);
 		}
 	}
 

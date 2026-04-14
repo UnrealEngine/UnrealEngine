@@ -664,7 +664,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateObjectInternal(
 		
 		ForEachEnabledValidator([InObject, &InAssetData, &InContext, &Result, ValidatorStatistics](UEditorValidatorBase* Validator)
 		{
-			UE_LOG(LogContentValidation, Verbose, TEXT("Validating '%s' with '%s'..."), *InObject->GetPathName(), *Validator->GetClass()->GetName());
+			UE_LOGF(LogContentValidation, Verbose, "Validating '%ls' with '%ls'...", *InObject->GetPathName(), *Validator->GetClass()->GetName());
 			GInitRunaway(); // Reset runaway counter, as ValidateLoadedAsset may be implemented in a BP and could overflow the runaway count due to being called in a loop
 
 			EDataValidationResult NewResult = EDataValidationResult::NotValidated;
@@ -750,10 +750,10 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		SlowTask.MakeDialog();
 	}
 	
-	UE_LOG(LogContentValidation, Log, TEXT("Enabled validators:"));
+	UE_LOGF(LogContentValidation, Log, "Enabled validators:");
 	ForEachEnabledValidator([](UEditorValidatorBase* Validator)
 	{
-		UE_LOG(LogContentValidation, Log, TEXT("\t%s"), *Validator->GetClass()->GetClassPathName().ToString());
+		UE_LOGF(LogContentValidation, Log, "\t%ls", *Validator->GetClass()->GetClassPathName().ToString());
 		return true;
 	});
 	
@@ -811,7 +811,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			}
 			else
 			{
-				UE_LOG(LogContentValidation, Display, TEXT("Package %s (owner of some external objects) being skipped for validation."), 
+				UE_LOGF(LogContentValidation, Display, "Package %ls (owner of some external objects) being skipped for validation.", 
 					*WriteToString<256>(Pair.Key.PackageName));
 				It.RemoveCurrent();
 			}
@@ -825,7 +825,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 
 	OutResults.NumRequested = AssetDataList.Num();
 	
-	UE_LOG(LogContentValidation, Display, TEXT("Starting to validate %d assets (%d associated objects such as actors)"), 
+	UE_LOGF(LogContentValidation, Display, "Starting to validate %d assets (%d associated objects such as actors)", 
 		OutResults.NumRequested,
 		OutResults.NumExternalObjects);
 	
@@ -1349,7 +1349,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 
 	if (AssetRegistry.IsLoadingAssets())
 	{
-		UE_CLOG(FApp::IsUnattended(), LogContentValidation, Fatal, TEXT("Unable to perform unattended content validation while asset registry scan is in progress. Callers just wait for asset registry scan to complete."));
+		UE_CLOGF(FApp::IsUnattended(), LogContentValidation, Fatal, "Unable to perform unattended content validation while asset registry scan is in progress. Callers just wait for asset registry scan to complete.");
 		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DataValidation.UnableToValidate_PendingAssetRegistry", "Unable to validate changelist while asset registry scan is in progress. Wait until asset discovery is complete."));
 		return EDataValidationResult::NotValidated;
 	}
@@ -1424,7 +1424,7 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateChangelistsInternal(
 		{
 			if (!ShouldValidateAsset(*It, Settings, ValidationContext))
 			{
-				UE_LOG(LogContentValidation, Display, TEXT("Excluding asset %s from validation"), *It->GetSoftObjectPath().ToString());
+				UE_LOGF(LogContentValidation, Display, "Excluding asset %ls from validation", *It->GetSoftObjectPath().ToString());
 				It.RemoveCurrent();
 			}
 		}
@@ -1477,7 +1477,7 @@ void UEditorValidatorSubsystem::GatherAssetsToValidateFromChangelist(
 			{
 				bool bExisted = false;
 				OutAssets.Add(Asset, &bExisted);
-				UE_CLOG(!bExisted, LogContentValidation, Display, TEXT("Asset validator %s adding %s to be validated from changelist %s."), *Validator->GetPathName(), *Asset.GetSoftObjectPath().ToString(), *InChangelist->Description.ToString());
+				UE_CLOGF(!bExisted, LogContentValidation, Display, "Asset validator %ls adding %ls to be validated from changelist %ls.", *Validator->GetPathName(), *Asset.GetSoftObjectPath().ToString(), *InChangelist->Description.ToString());
 			}
 		}
 		const int32 NumAssetsAdded = OutAssets.Num() - OldCount;
@@ -1506,7 +1506,7 @@ void UEditorValidatorSubsystem::GatherAssetsToValidateFromChangelist(
 			}
 			for (const FName& Referencer : PackageReferencers)
 			{
-				UE_LOG(LogContentValidation, Display, TEXT("Adding %s to to validated as it is a referencer of deleted asset %s"), *Referencer.ToString(), *DeletedPackageName.ToString());
+				UE_LOGF(LogContentValidation, Display, "Adding %ls to to validated as it is a referencer of deleted asset %ls", *Referencer.ToString(), *DeletedPackageName.ToString());
 				TArray<FAssetData> NewAssets;
 				AssetRegistry.GetAssetsByPackageName(Referencer, NewAssets, true);
 				OutAssets.Append(NewAssets);
@@ -1591,8 +1591,8 @@ void UEditorValidatorSubsystem::UpdateValidators() const
 
 void UEditorValidatorSubsystem::UpdateValidators()
 {
-	UE_CLOG(!bHasRegisteredNativeValidators, LogContentValidation, Warning, TEXT("UpdateValidators request made before RegisterNativeValidators. Native validators may be missing!"));
-	UE_CLOG(!bHasRegisteredBlueprintValidators, LogContentValidation, Warning, TEXT("UpdateValidators request made before RegisterBlueprintValidators. Blueprint validators may be missing!"));
+	UE_CLOGF(!bHasRegisteredNativeValidators, LogContentValidation, Warning, "UpdateValidators request made before RegisterNativeValidators. Native validators may be missing!");
+	UE_CLOGF(!bHasRegisteredBlueprintValidators, LogContentValidation, Warning, "UpdateValidators request made before RegisterBlueprintValidators. Blueprint validators may be missing!");
 
 	// Remove any existing validators for unloaded modules
 	if (NativeModulesPendingUnload.Num() > 0)

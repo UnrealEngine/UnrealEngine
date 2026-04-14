@@ -204,7 +204,7 @@ void FMediaPlateEditorModule::RegisterPlacementModeItems()
 
 		if (!Info)
 		{
-			UE_LOG(LogMediaPlateEditor, Warning, TEXT("Could not find or create Media Place Actor Category"));
+			UE_LOGF(LogMediaPlateEditor, Warning, "Could not find or create Media Place Actor Category");
 			return;
 		}
 

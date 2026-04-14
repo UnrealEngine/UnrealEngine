@@ -388,7 +388,7 @@ RawBuffer::RawBuffer(const BufferDescriptor& InDesc) : Desc(InDesc)
 
 RawBuffer::~RawBuffer()
 {
-	UE_LOG(LogData, VeryVerbose, TEXT("RawBuffer DELETING: %llu [Name: %s, Size: %dx%d]"), HashValue->Value(), *Desc.Name, Width(), Height());
+	UE_LOGF(LogData, VeryVerbose, "RawBuffer DELETING: %llu [Name: %ls, Size: %dx%d]", HashValue->Value(), *Desc.Name, Width(), Height());
 	
 	if (!bIsMemoryAutoManaged)
 	{
@@ -453,7 +453,7 @@ AsyncRawBufferP RawBuffer::LoadRawBuffer(bool bInDoUncompress, bool bFreeMemory 
 
 		/// This shouldn't be reached
 		FString errorStr = FString::Printf(TEXT("Invalid raw buffer state or invalid flags passed. Hash: %llu"), HashValue->Value());
-		UE_LOG(LogData, Error, TEXT("%s"), *errorStr);
+		UE_LOGF(LogData, Error, "%ls", *errorStr);
 
 		return cti::make_exceptional_continuable<RawBuffer*>(std::make_exception_ptr(std::runtime_error(TCHAR_TO_UTF8(*errorStr))));
 	}
@@ -471,7 +471,7 @@ AsyncRawBufferP RawBuffer::LoadRawBuffer(bool bInDoUncompress, bool bFreeMemory 
 
 	/// This shouldn't be reached
 	FString errorStr = FString::Printf(TEXT("Invalid raw buffer state or invalid flags passed. Hash: %llu"), HashValue->Value());
-	UE_LOG(LogData, Error, TEXT("%s"), *errorStr);
+	UE_LOGF(LogData, Error, "%ls", *errorStr);
 
 	return cti::make_exceptional_continuable<RawBuffer*>(std::make_exception_ptr(std::runtime_error(TCHAR_TO_UTF8(*errorStr))));
 }
@@ -489,7 +489,7 @@ AsyncRawBufferP RawBuffer::WriteToFile(const FString& InFileName, bool bFreeMemo
 	{
 		/// This shouldn't be reached
 		FString errorStr = FString::Printf(TEXT("Invalid path specified: %s"), *InFileName);
-		UE_LOG(LogData, Error, TEXT("%s"), *errorStr);
+		UE_LOGF(LogData, Error, "%ls", *errorStr);
 
 		return cti::make_exceptional_continuable<RawBuffer*>(std::make_exception_ptr(std::runtime_error(TCHAR_TO_UTF8(*errorStr))));
 	}
@@ -512,7 +512,7 @@ AsyncRawBufferP RawBuffer::WriteToFile(const FString& InFileName, bool bFreeMemo
 						Util::OnGameThread([this, promise = std::forward<decltype(promise)>(promise)]() mutable
 						{
 							FString errorStr = FString::Printf(TEXT("Error creating writer for file: %s"), *FileName);
-							UE_LOG(LogData, Error, TEXT("%s"), *errorStr);
+							UE_LOGF(LogData, Error, "%ls", *errorStr);
 							promise.set_exception(std::make_exception_ptr(std::runtime_error(TCHAR_TO_UTF8(*errorStr))));
 						});
 						return;
@@ -548,7 +548,7 @@ AsyncRawBufferP RawBuffer::WriteToFile(const FString& InFileName, bool bFreeMemo
 					Util::OnGameThread([this, Promise = std::forward<decltype(promise)>(promise)]() mutable
 					{
 						FString errorStr = FString::Printf(TEXT("Critical error occured while writing file: %s"), *FileName);
-						UE_LOG(LogData, Error, TEXT("%s"), *errorStr);
+						UE_LOGF(LogData, Error, "%ls", *errorStr);
 						Promise.set_exception(std::make_exception_ptr(std::runtime_error(TCHAR_TO_UTF8(*errorStr))));
 					});
 				});
@@ -571,7 +571,7 @@ AsyncRawBufferP RawBuffer::ReadFromFile(bool bDoUncompress /* = false */)
 				Util::OnGameThread([this, Promise = std::forward<decltype(promise)>(promise)]() mutable
 				{
 					FString errorStr = FString::Printf(TEXT("Error creating reader for file: %s"), *FileName);
-					UE_LOG(LogData, Error, TEXT("%s"), *errorStr);
+					UE_LOGF(LogData, Error, "%ls", *errorStr);
 					Promise.set_exception(std::make_exception_ptr(std::runtime_error(TCHAR_TO_UTF8(*errorStr))));
 				});
 				return;
@@ -609,7 +609,7 @@ AsyncRawBufferP RawBuffer::ReadFromFile(bool bDoUncompress /* = false */)
 			Util::OnGameThread([this, Promise = std::forward<decltype(promise)>(promise)]() mutable
 			{
 				FString errorStr = FString::Printf(TEXT("Critical error occured while reading from file: %s"), *FileName);
-				UE_LOG(LogData, Error, TEXT("%s"), *errorStr);
+				UE_LOGF(LogData, Error, "%ls", *errorStr);
 				Promise.set_exception(std::make_exception_ptr(std::runtime_error(TCHAR_TO_UTF8(*errorStr))));
 			});
 		});

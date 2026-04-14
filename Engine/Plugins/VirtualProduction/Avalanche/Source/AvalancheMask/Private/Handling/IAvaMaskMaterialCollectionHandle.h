@@ -250,7 +250,7 @@ bool TAvaMaskMaterialCollectionHandle<HandleDataType>::ApplyOriginalState(const 
 					});
 			}
 
-			UE_LOG(LogAvaMask, Verbose, TEXT("MaterialData not found for slot %u"), InSlotIdx);
+			UE_LOGF(LogAvaMask, Verbose, "MaterialData not found for slot %u", InSlotIdx);
 
 			return false;
 		});
@@ -294,7 +294,7 @@ bool TAvaMaskMaterialCollectionHandle<HandleDataType>::ApplyModifiedState(
 					});
 			}
 
-			UE_LOG(LogAvaMask, Verbose, TEXT("MaterialData not found for slot %u"), InSlotIdx);
+			UE_LOGF(LogAvaMask, Verbose, "MaterialData not found for slot %u", InSlotIdx);
 
 			return false;
 		});

@@ -430,14 +430,14 @@ TObjectPtr<UUAFLayer> UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer(const
 	UUAFLayer* NewLayer = NewObject<UUAFLayer>(this);
 	if (!NewLayer)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer: Failed to create a new layer!"));
+		UE_LOGF(LogAnimation, Error, "UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer: Failed to create a new layer!");
 		return nullptr;
 	}
 	
 	const int32 NewLayerIndex = Layers.Add(NewLayer);
 	if (NewLayerIndex == INDEX_NONE)
 	{
-		UE_LOG(LogAnimation, Error, TEXT(" UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer: Failed to add new layer to layer array"));
+		UE_LOGF(LogAnimation, Error, " UUAFLayerStack_EditorData::AddDefaultAssetBasedLayer: Failed to add new layer to layer array");
 		return nullptr;
 	}
 	

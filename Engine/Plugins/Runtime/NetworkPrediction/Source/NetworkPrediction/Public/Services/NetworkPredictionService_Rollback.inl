@@ -97,7 +97,7 @@ public:
 
 				if (NetworkPredictionCVars::PrintReconciles())
 				{				
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Reconcile activated due to ForceReconcile (to RollbackFrame=%i, including %i extra rollback frames)"), RollbackFrame, -(RollbackFrame-LocalFrame));
+					UE_LOGF(LogNetworkPrediction, Warning, "Reconcile activated due to ForceReconcile (to RollbackFrame=%i, including %i extra rollback frames)", RollbackFrame, -(RollbackFrame-LocalFrame));
 				}
 
 				NetworkPredictionCVars::SetForceReconcile(0); // reset
@@ -109,12 +109,12 @@ public:
 				
 				if (NetworkPredictionCVars::PrintReconciles())
 				{
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Reconcile required due to Sync/Aux mismatch. LocalFrame: %d. Recv Frame: %d. Offset: %d. Idx: %d"), LocalFrame, ClientRecvData.ServerFrame, Offset, LocalFrame % Frames.Buffer.Capacity());
+					UE_LOGF(LogNetworkPrediction, Warning, "Reconcile required due to Sync/Aux mismatch. LocalFrame: %d. Recv Frame: %d. Offset: %d. Idx: %d", LocalFrame, ClientRecvData.ServerFrame, Offset, LocalFrame % Frames.Buffer.Capacity());
 
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Received:"));
+					UE_LOGF(LogNetworkPrediction, Warning, "Received:");
 					FNetworkPredictionDriver<ModelDef>::LogUserStates({ClientRecvData.InputCmd, ClientRecvData.SyncState, ClientRecvData.AuxState });
 
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Local:"));
+					UE_LOGF(LogNetworkPrediction, Warning, "Local:");
 					FNetworkPredictionDriver<ModelDef>::LogUserStates({LocalFrameData.InputCmd, LocalFrameData.SyncState, LocalFrameData.AuxState });
 				}
 			}
@@ -294,12 +294,12 @@ public:
 				UE_NP_TRACE_SHOULD_RECONCILE(ClientRecvData.TraceID);
 				if (NetworkPredictionCVars::PrintReconciles())
 				{
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("ShouldReconcile. Frame: %d."), LocalFrame);
+					UE_LOGF(LogNetworkPrediction, Warning, "ShouldReconcile. Frame: %d.", LocalFrame);
 
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Received:"));
+					UE_LOGF(LogNetworkPrediction, Warning, "Received:");
 					FNetworkPredictionDriver<ModelDef>::LogUserStates({ClientRecvData.InputCmd, ClientRecvData.SyncState, ClientRecvData.AuxState });
 
-					UE_LOG(LogNetworkPrediction, Warning, TEXT("Local:"));
+					UE_LOGF(LogNetworkPrediction, Warning, "Local:");
 					FNetworkPredictionDriver<ModelDef>::LogUserStates({LocalFrameData.InputCmd, LocalFrameData.SyncState, LocalFrameData.AuxState });
 				}
 

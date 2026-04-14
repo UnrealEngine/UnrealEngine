@@ -30,7 +30,7 @@ bool FRtspClient::Initialize(const FRtspClientConfiguration& InConfiguration)
 {
 	if (GetState() != ERtspClientState::Disconnected)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Can only initialize when disconnected"));
+		UE_LOGF(LogRtspMedia, Warning, "Can only initialize when disconnected");
 		return false;
 	}
 
@@ -38,7 +38,7 @@ bool FRtspClient::Initialize(const FRtspClientConfiguration& InConfiguration)
 	const FString Url = InConfiguration.Url;
 	if (!ParseUrl(Url, Host, Port, Path))
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Invalid RTSP URL: %s"), *Url);
+		UE_LOGF(LogRtspMedia, Error, "Invalid RTSP URL: %ls", *Url);
 		return false;
 	}
 
@@ -49,7 +49,7 @@ bool FRtspClient::Initialize(const FRtspClientConfiguration& InConfiguration)
 	FullUrl = Path.IsEmpty() ? BaseUrl : (BaseUrl / Path);
 
 	// Start network thread
-	UE_LOG(LogRtspMedia, Log, TEXT("Connecting to %s"), *FullUrl);
+	UE_LOGF(LogRtspMedia, Log, "Connecting to %ls", *FullUrl);
 	SetState(ERtspClientState::Connecting);
 
 	bStopping.store(false);
@@ -58,7 +58,7 @@ bool FRtspClient::Initialize(const FRtspClientConfiguration& InConfiguration)
 
 	if (!Thread.IsValid())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Failed to create network thread"));
+		UE_LOGF(LogRtspMedia, Error, "Failed to create network thread");
 		SetState(ERtspClientState::Error);
 		return false;
 	}
@@ -73,7 +73,7 @@ void FRtspClient::Disconnect()
 		return;
 	}
 
-	UE_LOG(LogRtspMedia, Log, TEXT("Disconnecting from %s"), *FullUrl);
+	UE_LOGF(LogRtspMedia, Log, "Disconnecting from %ls", *FullUrl);
 
 	bStopping.store(true);
 
@@ -135,7 +135,7 @@ uint32 FRtspClient::Run()
 
 	if (!Socket.IsValid())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Failed to create socket"));
+		UE_LOGF(LogRtspMedia, Error, "Failed to create socket");
 		return HandleRunError();
 	}
 
@@ -146,14 +146,14 @@ uint32 FRtspClient::Run()
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
 	if (SocketSubsystem == nullptr)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Failed to get socket subsystem"));
+		UE_LOGF(LogRtspMedia, Error, "Failed to get socket subsystem");
 		return HandleRunError();
 	}
 
 	FAddressInfoResult AddressInfoResult = SocketSubsystem->GetAddressInfo(*Host, nullptr, EAddressInfoFlags::Default, NAME_None);
 	if (AddressInfoResult.ReturnCode != SE_NO_ERROR || AddressInfoResult.Results.IsEmpty())
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Failed to resolve host: %s"), *Host);
+		UE_LOGF(LogRtspMedia, Warning, "Failed to resolve host: %ls", *Host);
 		return HandleRunError();
 	}
 	TSharedRef<FInternetAddr> ServerAddress = AddressInfoResult.Results[0].Address;
@@ -169,24 +169,24 @@ uint32 FRtspClient::Run()
 	const bool bConnected = Socket->Connect(*ServerAddress);
 	if (!bConnected)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Failed to connect socket for host: %s"), *Host);
+		UE_LOGF(LogRtspMedia, Warning, "Failed to connect socket for host: %ls", *Host);
 		return HandleRunError();
 	}
 
 	// Wait for write
 	if (!Socket->Wait(ESocketWaitConditions::WaitForWrite, FTimespan::FromSeconds(5.0)))
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Connection timed out for host: %s"), *Host);
+		UE_LOGF(LogRtspMedia, Warning, "Connection timed out for host: %ls", *Host);
 		return HandleRunError();
 	}
 
 	if (Socket->GetConnectionState() != SCS_Connected)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Connection failed for host: %s"), *Host);
+		UE_LOGF(LogRtspMedia, Warning, "Connection failed for host: %ls", *Host);
 		return HandleRunError();
 	}
 
-	UE_LOG(LogRtspMedia, Log, TEXT("Connected to host: %s"), *Host);
+	UE_LOGF(LogRtspMedia, Log, "Connected to host: %ls", *Host);
 	SetState(ERtspClientState::Connected);
 
 	ReceiveBuffer.SetNumUninitialized(4096);
@@ -234,7 +234,7 @@ uint32 FRtspClient::Run()
 			const FRtspPendingRequest& ExpiredRequest = ExpiredRequests[0];
 			const ERtspRequestMethod Method = ExpiredRequest.Request.GetRequestMethod().Get(ERtspRequestMethod::Unknown);
 			FString MethodString = FRtspMessage::RequestMethodToString(Method);
-			UE_LOG(LogRtspMedia, Error, TEXT("%s request timed out"), *MethodString);
+			UE_LOGF(LogRtspMedia, Error, "%ls request timed out", *MethodString);
 			SetState(ERtspClientState::Error);
 		}
 
@@ -260,7 +260,7 @@ uint32 FRtspClient::Run()
 
 	SetState(ERtspClientState::Disconnected);
 
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Network thread exiting"));
+	UE_LOGF(LogRtspMedia, Verbose, "Network thread exiting");
 	
 	return 0;
 }
@@ -301,7 +301,7 @@ void FRtspClient::SetState(ERtspClientState InNewState)
 		State = InNewState;
 	}
 
-	UE_LOG(LogRtspMedia, Verbose, TEXT("State changed: %s -> %s"), StateToString(OldState), StateToString(InNewState));
+	UE_LOGF(LogRtspMedia, Verbose, "State changed: %ls -> %ls", StateToString(OldState), StateToString(InNewState));
 
 	AsyncTask(ENamedThreads::GameThread, [Delegate = OnStateChanged, InNewState, OldState]()
 	{
@@ -348,7 +348,7 @@ void FRtspClient::ProcessState()
 			}
 			else 
 			{
-				UE_LOG(LogRtspMedia, Error, TEXT("No video tracks in session description"));
+				UE_LOGF(LogRtspMedia, Error, "No video tracks in session description");
 				SetState(ERtspClientState::Error);
 			}
 			break;
@@ -375,13 +375,13 @@ bool FRtspClient::ProcessIncomingData()
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Failed to receive data from socket"));
+		UE_LOGF(LogRtspMedia, Warning, "Failed to receive data from socket");
 		return false;
 	}
 
 	if (BytesRead == 0)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Connection closed by server"));
+		UE_LOGF(LogRtspMedia, Warning, "Connection closed by server");
 		return false;
 	}
 
@@ -389,7 +389,7 @@ bool FRtspClient::ProcessIncomingData()
 	constexpr int32 MaxProcessBufferSize = 64 * 1024;
 	if (ProcessBuffer.Num() + BytesRead > MaxProcessBufferSize)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Max RTSP process buffer size (%d) exceeded."), MaxProcessBufferSize);
+		UE_LOGF(LogRtspMedia, Error, "Max RTSP process buffer size (%d) exceeded.", MaxProcessBufferSize);
 		ProcessBuffer.Reset();
 		return false;
 	}
@@ -478,17 +478,17 @@ void FRtspClient::ProcessInterleavedPacket()
 			}
 			else
 			{
-				UE_LOG(LogRtspMedia, Verbose, TEXT("Jitter buffer not initialized when processing interleaved RTP packet"));
+				UE_LOGF(LogRtspMedia, Verbose, "Jitter buffer not initialized when processing interleaved RTP packet");
 			}
 		}
 		else
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Failed to parse RTP packet"));
+			UE_LOGF(LogRtspMedia, Warning, "Failed to parse RTP packet");
 		}
 	}
 	else
 	{
-		UE_LOG(LogRtspMedia, VeryVerbose, TEXT("Dropping unsupported packet on channel %d"), Channel);
+		UE_LOGF(LogRtspMedia, VeryVerbose, "Dropping unsupported packet on channel %d", Channel);
 	}
 
 	// Once enqueued and copied to the jitter buffer remove those bytes from our buffer
@@ -519,7 +519,7 @@ bool FRtspClient::ProcessRtspMessage()
 	switch (Message.GetMessageType())
 	{
 		case ERtspMessageType::Unknown:
-			UE_LOG(LogRtspMedia, Error, TEXT("Received RTSP message of an unknown type"));
+			UE_LOGF(LogRtspMedia, Error, "Received RTSP message of an unknown type");
 			return false;
 		case ERtspMessageType::Request:
 			return HandleRequest(Message);
@@ -534,24 +534,24 @@ bool FRtspClient::HandleResponse(const FRtspMessage& InResponse)
 {
 	if (InResponse.GetMessageType() != ERtspMessageType::Response)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Handle response called with non-response RTSP message"));
+		UE_LOGF(LogRtspMedia, Error, "Handle response called with non-response RTSP message");
 		return false;
 	}
 
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Received RTSP response:\n%s-----\n"), *InResponse.ToString());
+	UE_LOGF(LogRtspMedia, Verbose, "Received RTSP response:\n%ls-----\n", *InResponse.ToString());
 	
 	const TOptional<int32> ResponseCommandId = InResponse.GetCommandId();
 
 	if (!ResponseCommandId.IsSet())
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Failed to process RTSP response with missing command ID"))
+		UE_LOGF(LogRtspMedia, Warning, "Failed to process RTSP response with missing command ID")
 		return false;
 	}
 
 	FRtspPendingRequest PendingRequest;
 	if (!RequestTracker.TakePendingRequest(ResponseCommandId.GetValue(), PendingRequest))
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Received RTSP response with unknown command ID: %d"), ResponseCommandId.GetValue());
+		UE_LOGF(LogRtspMedia, Warning, "Received RTSP response with unknown command ID: %d", ResponseCommandId.GetValue());
 		// Ignore this unexpected response, don't abort processing.
 		return true;
 	}
@@ -578,14 +578,14 @@ bool FRtspClient::HandleResponse(const FRtspMessage& InResponse)
 	if (!Method.IsSet())
 	{
 		// If our pending request didn't have a method set then we can't process it.
-		UE_LOG(LogRtspMedia, Warning, TEXT("Pending request doesn't contain a METHOD"));
+		UE_LOGF(LogRtspMedia, Warning, "Pending request doesn't contain a METHOD");
 		return true;
 	}
 	
 	if (!bSuccess)
 	{
 		FString MethodString = FRtspMessage::RequestMethodToString(Method.GetValue());
-		UE_LOG(LogRtspMedia, Warning, TEXT("%s request failed: %d %s"), *MethodString, StatusCodeValue, *ReasonString);
+		UE_LOGF(LogRtspMedia, Warning, "%ls request failed: %d %ls", *MethodString, StatusCodeValue, *ReasonString);
 	}
 
 	switch (Method.GetValue())
@@ -601,7 +601,7 @@ bool FRtspClient::HandleResponse(const FRtspMessage& InResponse)
 			{
 				return false;
 			}
-			UE_LOG(LogRtspMedia, Log, TEXT("Playback started"));
+			UE_LOGF(LogRtspMedia, Log, "Playback started");
 			// Prevent unnecessary keep-alive message when playing is started
 			LastKeepAlive = FPlatformTime::Seconds();
 			SetState(ERtspClientState::Playing);
@@ -627,7 +627,7 @@ bool FRtspClient::HandleOptionsResponse(const int32 InStatusCodeValue, const boo
 
 		if (InStatusCodeValue == 454)
 		{
-			UE_LOG(LogRtspMedia, Error, TEXT("Keep-alive failed. Session not found."));
+			UE_LOGF(LogRtspMedia, Error, "Keep-alive failed. Session not found.");
 		}
 	}
 	// Otherwise we're looking at the initial OPTIONS request response when setting up a session.
@@ -666,14 +666,14 @@ bool FRtspClient::HandleDescribeResponse(const bool bInSuccess, const FRtspMessa
 	SdpSession = FSdpParser::Parse(InResponse.GetBody(), ContentBaseUrlString);
 	if (!SdpSession.IsValid())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Failed to parse SDP session"));
+		UE_LOGF(LogRtspMedia, Error, "Failed to parse SDP session");
 		return false;
 	}
 
 	const FSdpMediaTrack* VideoTrack = SdpSession->GetFirstVideoTrack();
 	if (VideoTrack == nullptr)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("No video track found within SDP session"));
+		UE_LOGF(LogRtspMedia, Error, "No video track found within SDP session");
 		return false;
 	}
 	
@@ -704,25 +704,25 @@ bool FRtspClient::HandleSetupResponse(const bool bInSuccess, const FRtspMessage&
     	TOptional<FString> ResponseSessionId = InResponse.GetSessionId();
     	if (!ResponseSessionId.IsSet())
     	{
-    		UE_LOG(LogRtspMedia, Error, TEXT("No session ID in SETUP response"));
+    		UE_LOGF(LogRtspMedia, Error, "No session ID in SETUP response");
     		return false;
     	}
 
 		SessionId = ResponseSessionId.GetValue();
-    	UE_LOG(LogRtspMedia, Verbose, TEXT("Session ID: %s"), *SessionId);
+    	UE_LOGF(LogRtspMedia, Verbose, "Session ID: %ls", *SessionId);
 
     	TOptional<int32> SessionTimeout = InResponse.GetSessionTimeout();
     	if (SessionTimeout.IsSet())
     	{
     		SessionTimeoutSeconds = SessionTimeout.GetValue();
     		KeepAliveInterval = static_cast<double>(SessionTimeoutSeconds) / 2.0;
-    		UE_LOG(LogRtspMedia, Verbose, TEXT("SETUP response provided session timeout of %d seconds"), SessionTimeoutSeconds);
+    		UE_LOGF(LogRtspMedia, Verbose, "SETUP response provided session timeout of %d seconds", SessionTimeoutSeconds);
     	}
     	else
     	{
-    		UE_LOG(LogRtspMedia, Verbose, TEXT("No timeout specified in SETUP response. Assuming %d seconds"), SessionTimeoutSeconds);
+    		UE_LOGF(LogRtspMedia, Verbose, "No timeout specified in SETUP response. Assuming %d seconds", SessionTimeoutSeconds);
     	}
-    	UE_LOG(LogRtspMedia, Verbose, TEXT("Keep-alive interval set to %.2f seconds"), KeepAliveInterval);
+    	UE_LOGF(LogRtspMedia, Verbose, "Keep-alive interval set to %.2f seconds", KeepAliveInterval);
     }
     
     SetState(ERtspClientState::Setup);
@@ -736,20 +736,20 @@ bool FRtspClient::HandleRequest(const FRtspMessage& InRequest)
 		return false;
 	}
 
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Received RTSP request:\n%s-----\n"), *InRequest.ToString());
+	UE_LOGF(LogRtspMedia, Verbose, "Received RTSP request:\n%ls-----\n", *InRequest.ToString());
 
 	const ERtspRequestMethod Method = InRequest.GetRequestMethod().Get(ERtspRequestMethod::Unknown);
 	const TOptional<int32> RequestCommandId = InRequest.GetCommandId();
 
 	if (!RequestCommandId.IsSet())
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Cannot process RTSP request with missing command ID"));
+		UE_LOGF(LogRtspMedia, Warning, "Cannot process RTSP request with missing command ID");
 		return false;
 	}
 
 	const FString RequestMethodString = FRtspMessage::RequestMethodToString(Method);
 
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Received RTSP %s request from server with command ID: %d"), *RequestMethodString, RequestCommandId.GetValue());
+	UE_LOGF(LogRtspMedia, Verbose, "Received RTSP %ls request from server with command ID: %d", *RequestMethodString, RequestCommandId.GetValue());
 
 	FRtspMessage Response;
 
@@ -778,7 +778,7 @@ bool FRtspClient::HandleRequest(const FRtspMessage& InRequest)
 		Response.SetHeader(TEXT("Public"), TEXT("GET_PARAMETER, OPTIONS"));
 		break;
 	default:
-		UE_LOG(LogRtspMedia, Verbose, TEXT("Received unsupported RTSP request from server: %s"), *RequestMethodString);
+		UE_LOGF(LogRtspMedia, Verbose, "Received unsupported RTSP request from server: %ls", *RequestMethodString);
 		Response = FRtspMessage::Response(501, TEXT("Not Implemented"), RequestCommandId.GetValue());
 	}
 
@@ -792,14 +792,14 @@ bool FRtspClient::HandleRequest(const FRtspMessage& InRequest)
 		// We don't have a session ID yet, why did the request contain one?
 		if (SessionId.IsEmpty())
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("RTSP request contains a session ID (%s), but setup is yet to occur."), *RequestSessionIdString);
+			UE_LOGF(LogRtspMedia, Warning, "RTSP request contains a session ID (%ls), but setup is yet to occur.", *RequestSessionIdString);
 			bSessionNotFound = true;
 		}
 		// Check that this matches our known SessionId
 		// If it doesn't match something has gone wrong on the server side
 		else if (RequestSessionIdString != SessionId)
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Received request for unknown session ID: %s Expected: %s"), *RequestSessionIdString, *SessionId);
+			UE_LOGF(LogRtspMedia, Warning, "Received request for unknown session ID: %ls Expected: %ls", *RequestSessionIdString, *SessionId);
 			bSessionNotFound = true;
 		}
 
@@ -819,14 +819,14 @@ bool FRtspClient::HandleRequest(const FRtspMessage& InRequest)
 
 bool FRtspClient::SendOptions()
 {
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Sending OPTIONS"));
+	UE_LOGF(LogRtspMedia, Verbose, "Sending OPTIONS");
 	const FRtspMessage Request = FRtspMessage::Request(ERtspRequestMethod::Options, FullUrl, ++CommandId);
 	return SendRequest(Request);
 }
 
 bool FRtspClient::SendDescribe()
 {
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Sending DESCRIBE"));
+	UE_LOGF(LogRtspMedia, Verbose, "Sending DESCRIBE");
 	FRtspMessage Request = FRtspMessage::Request(ERtspRequestMethod::Describe, FullUrl, ++CommandId);
 	Request.SetAccept(TEXT("application/sdp"));
 	return SendRequest(Request);
@@ -834,7 +834,7 @@ bool FRtspClient::SendDescribe()
 
 bool FRtspClient::SendSetup(const FString& InControlUrl, const int32 InTrackIndex)
 {
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Sending SETUP for track %d: %s"), InTrackIndex, *InControlUrl);
+	UE_LOGF(LogRtspMedia, Verbose, "Sending SETUP for track %d: %ls", InTrackIndex, *InControlUrl);
 
 	const FString ResolvedControlUrl = SdpSession->ResolveControlUrl(InControlUrl);
 	FRtspMessage Request = FRtspMessage::Request(ERtspRequestMethod::Setup, ResolvedControlUrl, ++CommandId);
@@ -869,7 +869,7 @@ bool FRtspClient::SendSetup(const FString& InControlUrl, const int32 InTrackInde
 
 bool FRtspClient::SendPlay()
 {
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Sending PLAY"));
+	UE_LOGF(LogRtspMedia, Verbose, "Sending PLAY");
 	FRtspMessage Request = FRtspMessage::Request(ERtspRequestMethod::Play, FullUrl, ++CommandId);
 	Request.SetSession(SessionId);
 	return SendRequest(Request);
@@ -877,7 +877,7 @@ bool FRtspClient::SendPlay()
 
 bool FRtspClient::SendTeardown()
 {
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Sending TEARDOWN"));
+	UE_LOGF(LogRtspMedia, Verbose, "Sending TEARDOWN");
 	FRtspMessage Request = FRtspMessage::Request(ERtspRequestMethod::Teardown, FullUrl, ++CommandId);
 	Request.SetSession(SessionId);
 	// Using SendMessage here to avoid adding the request to the tracker.
@@ -889,7 +889,7 @@ bool FRtspClient::SendTeardown()
 // Officially an empty GET_PARAMETER request should be used for keep-alive, but as it's an optional method it's often absent.
 bool FRtspClient::SendKeepAlive()
 {
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Sending keep-alive (OPTIONS)"));
+	UE_LOGF(LogRtspMedia, Verbose, "Sending keep-alive (OPTIONS)");
 	FRtspMessage Request = FRtspMessage::Request(ERtspRequestMethod::Options, FullUrl, ++CommandId);
 	Request.SetSession(SessionId);
 	LastKeepAlive = FPlatformTime::Seconds();
@@ -899,7 +899,7 @@ bool FRtspClient::SendKeepAlive()
 bool FRtspClient::SendMessage(const FRtspMessage& InMessage)
 {
 	const FString MessageString = InMessage.ToString();
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Sending RTSP message:\n%s-----\n"), *MessageString);
+	UE_LOGF(LogRtspMedia, Verbose, "Sending RTSP message:\n%ls-----\n", *MessageString);
 
 	const FTCHARToUTF8 Utf8MessageString(*MessageString);
 
@@ -912,7 +912,7 @@ bool FRtspClient::SendMessage(const FRtspMessage& InMessage)
 		const bool bReadyToWrite = Socket->Wait(ESocketWaitConditions::WaitForWrite, FTimespan::FromSeconds(1.0));
 		if (bReadyToWrite == false) 
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Write timeout when sending RTSP message: %s"), *MessageString);
+			UE_LOGF(LogRtspMedia, Warning, "Write timeout when sending RTSP message: %ls", *MessageString);
 			return false;
 		}
 
@@ -920,7 +920,7 @@ bool FRtspClient::SendMessage(const FRtspMessage& InMessage)
 		const bool bSuccess = Socket->Send(Data + TotalBytesSent, Length - TotalBytesSent, BytesSent);
 		if (!bSuccess || BytesSent <= 0)
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Failed to send RTSP message: %s"), *MessageString);
+			UE_LOGF(LogRtspMedia, Warning, "Failed to send RTSP message: %ls", *MessageString);
 			return false;
 		}
 

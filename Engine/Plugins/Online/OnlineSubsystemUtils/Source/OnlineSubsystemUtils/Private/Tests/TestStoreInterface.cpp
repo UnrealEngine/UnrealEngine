@@ -87,10 +87,10 @@ void FTestStoreInterface::OnQueryOnlineStoreOffersComplete(bool bWasSuccessful, 
 		OnlineSub->GetStoreV2Interface()->GetOffers(StoreOffers);
 
 		TArray<FOnlineStoreOfferRef> FoundOffers;
-		UE_LOG(LogOnline, Log, TEXT("Found %d offers in cache"), StoreOffers.Num());
+		UE_LOGF(LogOnline, Log, "Found %d offers in cache", StoreOffers.Num());
 		for (const FOnlineStoreOfferRef& OfferRef : StoreOffers)
 		{
-			UE_LOG(LogOnline, Log, TEXT("  Title=[%s] Desc=[%s] OfferId=[%s] CurrencyCode=[%s] PriceInt=[%lld] DisplayPrice=[%s]"), 
+			UE_LOGF(LogOnline, Log, "  Title=[%ls] Desc=[%ls] OfferId=[%ls] CurrencyCode=[%ls] PriceInt=[%lld] DisplayPrice=[%ls]", 
 				*OfferRef->Title.ToString(),
 				*OfferRef->Description.ToString(),
 				*OfferRef->OfferId, 
@@ -103,7 +103,7 @@ void FTestStoreInterface::OnQueryOnlineStoreOffersComplete(bool bWasSuccessful, 
 				FoundOffers.Add(OfferRef);
 			}
 		}
-		UE_LOG(LogOnline, Log, TEXT("Requested %d offers and found %d offers"), RequestOfferIds.Num(), FoundOffers.Num());
+		UE_LOGF(LogOnline, Log, "Requested %d offers and found %d offers", RequestOfferIds.Num(), FoundOffers.Num());
 	}
 
 	FinishTest();

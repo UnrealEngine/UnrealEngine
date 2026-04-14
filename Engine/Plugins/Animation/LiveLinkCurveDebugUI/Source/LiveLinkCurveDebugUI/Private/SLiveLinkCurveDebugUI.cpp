@@ -190,7 +190,7 @@ void SLiveLinkCurveDebugUI::SetLiveLinkSubjectName(FName SubjectName)
 	if (SubjectName != CachedLiveLinkSubjectName)
 	{
 		CachedLiveLinkSubjectName = SubjectName;
-		UE_LOG(LogLiveLinkCurveDebugUI, Display, TEXT("Set LiveLinkSubjectName: %s"), *CachedLiveLinkSubjectName.ToString());
+		UE_LOGF(LogLiveLinkCurveDebugUI, Display, "Set LiveLinkSubjectName: %ls", *CachedLiveLinkSubjectName.ToString());
 
 		//Update next tick
 		NextUpdateTime = FSlateApplication::Get().GetCurrentTime();

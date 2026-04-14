@@ -51,7 +51,7 @@ UObject* UNNERuntimeCoreMLModelDataFactory::FactoryCreateFile(UClass* InClass, U
 		UPackage* Pkg = CreatePackage(*NewPackageName);
 		if(!ensure(Pkg))
 		{
-			UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to create package '%s' for asset '%s'"), *NewPackageName, *AssetName);
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to create package '%ls' for asset '%ls'", *NewPackageName, *AssetName);
 			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 			return nullptr;
 		}
@@ -65,11 +65,11 @@ UObject* UNNERuntimeCoreMLModelDataFactory::FactoryCreateFile(UClass* InClass, U
 			// Overwrite existing asset if it's the same type, otherwise cancel import to avoid data loss
 			if (DoesSupportClass(ExistingObject->GetClass()))
 			{
-				UE_LOG(LogNNERuntimeCoreML, Log, TEXT("Replaced existing Core ML asset '%s' in package '%s'."), *AssetName, *NewPackageName);
+				UE_LOGF(LogNNERuntimeCoreML, Log, "Replaced existing Core ML asset '%ls' in package '%ls'.", *AssetName, *NewPackageName);
 			}
 			else
 			{
-				UE_LOG(LogNNERuntimeCoreML, Warning, TEXT("An asset named '%s' already exists in package '%s', will not import."), *AssetName, *NewPackageName);
+				UE_LOGF(LogNNERuntimeCoreML, Warning, "An asset named '%ls' already exists in package '%ls', will not import.", *AssetName, *NewPackageName);
 
 				bOutOperationCanceled = true;
 
@@ -86,7 +86,7 @@ UObject* UNNERuntimeCoreMLModelDataFactory::FactoryCreateFile(UClass* InClass, U
 	{
 		if (!FFileHelper::LoadFileToArray(Data, *Filename))
 		{
-			UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to load file '%s' to array"), *Filename);
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to load file '%ls' to array", *Filename);
 			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 			return nullptr;
 		}
@@ -95,7 +95,7 @@ UObject* UNNERuntimeCoreMLModelDataFactory::FactoryCreateFile(UClass* InClass, U
 	{
 		if (!LoadDirectoryToArray(Data, *ParentPath))
 		{
-			UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to load folder '%s' to array"), *ParentPath);
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to load folder '%ls' to array", *ParentPath);
 			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, nullptr);
 			return nullptr;
 		}

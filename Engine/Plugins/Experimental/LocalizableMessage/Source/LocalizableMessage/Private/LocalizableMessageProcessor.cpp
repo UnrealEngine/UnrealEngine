@@ -80,7 +80,7 @@ FText FLocalizableMessageProcessor::Localize(const FLocalizableMessage& Message,
 		LocalizedText = FText::Format(LocalizedTextFormat, FormatArguments);
 	}
 
-	UE_LOG(LogLocalizableMessageProcessor, VeryVerbose, TEXT("Localized Text: [%s]"), *LocalizedText.ToString());
+	UE_LOGF(LogLocalizableMessageProcessor, VeryVerbose, "Localized Text: [%ls]", *LocalizedText.ToString());
 
 	return LocalizedText;
 }

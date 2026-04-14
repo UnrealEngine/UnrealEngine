@@ -52,14 +52,14 @@ namespace NDIExportLocal
 				UNiagaraSystem* System = WeakSystem.Get();
 				if (System == nullptr)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Invalid system handle in export data interface callback, skipping"));
+					UE_LOGF(LogNiagara, Warning, "Invalid system handle in export data interface callback, skipping");
 					return;
 				}
 
 				UObject* CallbackHandler = WeakCallbackHandler.Get();
 				if (CallbackHandler == nullptr)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Invalid CallbackHandler in export data interface callback, skipping"));
+					UE_LOGF(LogNiagara, Warning, "Invalid CallbackHandler in export data interface callback, skipping");
 					return;
 				}
 
@@ -447,7 +447,7 @@ void UNiagaraDataInterfaceExport::GetVMExternalFunction(const FVMExternalFunctio
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Display, TEXT("Could not find data interface external function in %s. Expected Name: %s  Actual Name: %s"), *GetPathNameSafe(this), *NDIExportLocal::ExportDataName.ToString(), *BindingInfo.Name.ToString());
+		UE_LOGF(LogNiagara, Display, "Could not find data interface external function in %ls. Expected Name: %ls  Actual Name: %ls", *GetPathNameSafe(this), *NDIExportLocal::ExportDataName.ToString(), *BindingInfo.Name.ToString());
 	}
 }
 

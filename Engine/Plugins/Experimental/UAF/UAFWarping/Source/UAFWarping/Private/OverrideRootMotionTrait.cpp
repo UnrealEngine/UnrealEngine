@@ -80,7 +80,7 @@ void FAnimNextOverrideRootMotionTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 	if (!RootMotionProvider)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FAnimNextOverrideRootMotionTask::Execute, missing RootMotionProvider"));
+		UE_LOGF(LogAnimNextWarping, Error, "FAnimNextOverrideRootMotionTask::Execute, missing RootMotionProvider");
 		return;
 	}
 

@@ -86,7 +86,7 @@ namespace UE::Editor::DataStorage
 		{
 			if (ColumnUtils::IsDynamicTemplate(Column.Get()))
 			{
-				UE_LOG(LogTableViewer, Log, TEXT("%s Column is a dynamic template which cannot be displayed in the table viewer and has been removed!"),
+				UE_LOGF(LogTableViewer, Log, "%ls Column is a dynamic template which cannot be displayed in the table viewer and has been removed!",
 						*Column->GetName());
 				return true;
 			}

@@ -37,12 +37,12 @@ FVector3f FRelativeBodyPhysicsUtils::CalcReferenceShapeScale3D(FKShapeElem* Shap
 
 	case EAggCollisionShape::Convex:
 		{
-			// UE_LOG(LogAnimation, Warning, TEXT("Unsupported: Shape is a Convex"));
+			// UE_LOGF(LogAnimation, Warning, "Unsupported: Shape is a Convex");
 			break;
 		}
 	default:
 		{
-			// UE_LOG(LogPhysicalIKRetargeter, Warning, TEXT("Unknown or unsupported shape type"));
+			// UE_LOGF(LogPhysicalIKRetargeter, Warning, "Unknown or unsupported shape type");
 			break;
 		}
 	}

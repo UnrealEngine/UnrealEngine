@@ -269,14 +269,14 @@ void ULiveLinkPreset::ApplyToClientLatent(TFunction<void(bool)> CompletionCallba
 					WrappedCallback(Result == FApplyToClientPollingOperation::EApplyToClientUpdateResult::Success ? true : false);
 				}
 
-				UE_LOG(LogTemp, Verbose, TEXT("Clearing preset %s (%d)"), *WeakThis->GetFullName(), Count);
+				UE_LOGF(LogTemp, Verbose, "Clearing preset %ls (%d)", *WeakThis->GetFullName(), Count);
 
 				WeakThis->ClearApplyToClientTimer();
 			}
 		}
 	});
 
-	UE_LOG(LogTemp, Verbose, TEXT("Applying preset %s (%d)"), *GetFullName(), ApplyCount++);
+	UE_LOGF(LogTemp, Verbose, "Applying preset %ls (%d)", *GetFullName(), ApplyCount++);
 }
 
 void ULiveLinkPreset::CancelLatentAction()

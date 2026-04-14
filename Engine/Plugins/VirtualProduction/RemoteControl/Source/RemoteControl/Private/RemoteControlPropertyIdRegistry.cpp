@@ -31,7 +31,7 @@ namespace RCPropIdUtils
 				OutObjectRef = ObjectRef;
 				return true;
 			}
-			UE_LOG(LogRemoteControl, Warning, TEXT("Could not resolve object property \"%s\" in object \"%s\": %s"), *Field->FieldName.ToString(), *FieldBoundObject->GetPathName(), *ErrorText);
+			UE_LOGF(LogRemoteControl, Warning, "Could not resolve object property \"%ls\" in object \"%ls\": %ls", *Field->FieldName.ToString(), *FieldBoundObject->GetPathName(), *ErrorText);
 		}
 		return false;
 	}

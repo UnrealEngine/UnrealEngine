@@ -337,7 +337,7 @@ namespace Metasound
 		// Enable / disable via CVAR to avoid log spam.
 		if (MetaSoundParameterEnableWarningOnIgnoredParameterCVar)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to set parameter %s in asset %s on instance %d with value %s. No runtime modifiable input with that name exists on instance."), *InParameterName.ToString(), *DebugMetaSoundName.ToString(), InstanceID, *LexToString(InLiteral));
+			UE_LOGF(LogMetaSound, Warning, "Failed to set parameter %ls in asset %ls on instance %d with value %ls. No runtime modifiable input with that name exists on instance.", *InParameterName.ToString(), *DebugMetaSoundName.ToString(), InstanceID, *LexToString(InLiteral));
 		}
 
 		return false;

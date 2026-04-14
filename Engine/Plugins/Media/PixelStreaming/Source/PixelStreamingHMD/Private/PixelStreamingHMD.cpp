@@ -87,7 +87,7 @@ void FPixelStreamingHMD::SetEyeViews(FTransform Left, FMatrix LeftProj, FTransfo
 	{
 		int TargetHeight = InHeight;
 		int TargetWidth = InHeight * TargetAspectRatio * 2.0f;
-		UE_LOG(LogPixelStreamingHMD, Warning, TEXT("XR Pixel Streaming streaming resolution not matching remote device aspect ratio. Changing resolution to %dx%d"), TargetWidth, TargetHeight);
+		UE_LOGF(LogPixelStreamingHMD, Warning, "XR Pixel Streaming streaming resolution not matching remote device aspect ratio. Changing resolution to %dx%d", TargetWidth, TargetHeight);
 		FString ChangeResCommand = FString::Printf(TEXT("r.SetRes %dx%d"), TargetWidth, TargetHeight);
 		GEngine->Exec(GEngine->GetWorld(), *ChangeResCommand);
 	}

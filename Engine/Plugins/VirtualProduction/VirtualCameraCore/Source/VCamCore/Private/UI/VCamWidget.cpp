@@ -55,7 +55,7 @@ bool UVCamWidget::ReinitializeConnections()
 {
 	if (!IsValid(VCamComponent))
 	{
-		UE_LOG(LogVCamCore, Error, TEXT("ReinitializeConnections failed because VCamComponet is not set (for widget %s of class %s)"), *GetPathName(), *GetClass()->GetPathName());
+		UE_LOGF(LogVCamCore, Error, "ReinitializeConnections failed because VCamComponet is not set (for widget %ls of class %ls)", *GetPathName(), *GetClass()->GetPathName());
 		return false;
 	}
 	
@@ -72,7 +72,7 @@ bool UVCamWidget::ReinitializeConnections()
 
 			if (!bDidConnectSuccessfully)
 			{
-				UE_LOG(LogVCamConnection, Warning, TEXT("Widget %s: Failed to create for VCam Connection with Connection Name: %s"), *GetName(), *ConnectionName.ToString());	
+				UE_LOGF(LogVCamConnection, Warning, "Widget %ls: Failed to create for VCam Connection with Connection Name: %ls", *GetName(), *ConnectionName.ToString());	
 			}
 		}
 		else

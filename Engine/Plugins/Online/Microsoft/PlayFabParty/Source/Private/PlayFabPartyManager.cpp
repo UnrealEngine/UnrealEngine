@@ -106,7 +106,7 @@ TSharedPtr<FPlayFabPartyManager, ESPMode::ThreadSafe> FPlayFabPartyManager::Crea
 		Manager = MakeShareable(new FPlayFabPartyManager(OwningSocketSubsystem, AppId));
 		if (!Manager->BindSystemDelegates())
 		{
-			UE_LOG(LogPlayFabParty, Error, TEXT("Failed to initialize required system bindings"));
+			UE_LOGF(LogPlayFabParty, Error, "Failed to initialize required system bindings");
 			Manager.Reset();
 
 			OutError = TEXT("Failed to bind to system delegates");
@@ -247,7 +247,7 @@ TUniquePtr<Party::PartyNetworkDescriptor> FPlayFabPartyManager::CreateNetwork(co
 	// Ensure PlayFab Party is in correct state
 	if (!IsReady())
 	{
-		UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabParty networks cannot be created until we are successfully logged into PlayFabParty."));
+		UE_LOGF(LogPlayFabParty, Error, "PlayFabParty networks cannot be created until we are successfully logged into PlayFabParty.");
 		return nullptr;
 	}
 
@@ -283,7 +283,7 @@ TUniquePtr<Party::PartyNetworkDescriptor> FPlayFabPartyManager::CreateNetwork(co
 	PartyError CreateNetworkError = Party::PartyManager::GetSingleton().CreateNewNetwork(PartyLocalUser, &NetworkConfig, RegionCount, RegionList, &InitialInvitationConfig, AsyncIdentifer, Result.Get(), InitialInviteBuffer);
 	if (PARTY_FAILED(CreateNetworkError))
 	{
-		UE_LOG(LogPlayFabParty, Error, TEXT("Failed to create PlayFabParty due to error. ErrorCode=[%u] Error=[%s]"), CreateNetworkError, *GetPlayFabPartyErrorMessage(CreateNetworkError));
+		UE_LOGF(LogPlayFabParty, Error, "Failed to create PlayFabParty due to error. ErrorCode=[%u] Error=[%ls]", CreateNetworkError, *GetPlayFabPartyErrorMessage(CreateNetworkError));
 		return nullptr;
 	}
 
@@ -361,7 +361,7 @@ void FPlayFabPartyManager::UpdatePlayFabPartyStatus()
 void FPlayFabPartyManager::InitPlayFabParty()
 {
 	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) PartyManager & PartyXblManager Initialize call many functions which are not safe to call on time-sensitive threads
-	UE_LOG(LogPlayFabParty, Log, TEXT("Initializing PlayFabParty"));
+	UE_LOGF(LogPlayFabParty, Log, "Initializing PlayFabParty");
 
 	check(!bIsPlayFabPartyInit);
 	check(!bIsPlayFabPartyXboxInit);
@@ -382,14 +382,14 @@ void FPlayFabPartyManager::InitPlayFabParty()
 			if (!SharedPFPartyManagerPtr.IsValid())
 			{
 				delete WeakPFPartyManagerPtr;
-				UE_LOG(LogPlayFabParty, Error, TEXT("[InitPlayFabParty PFInitialize] PlayFabManager was destroyed before the async block was executed"));
+				UE_LOGF(LogPlayFabParty, Error, "[InitPlayFabParty PFInitialize] PlayFabManager was destroyed before the async block was executed");
 				return;
 			}
 
 			if (SharedPFPartyManagerPtr->IsInitialized())
 			{
 				delete WeakPFPartyManagerPtr;
-				UE_LOG(LogPlayFabParty, Log, TEXT("[InitPlayFabParty PFInitialize] PlayFabManager was already initialized"));
+				UE_LOGF(LogPlayFabParty, Log, "[InitPlayFabParty PFInitialize] PlayFabManager was already initialized");
 				return;
 			}
 
@@ -401,7 +401,7 @@ void FPlayFabPartyManager::InitPlayFabParty()
 			if (FAILED(PFCoreInitResult))
 			{
 				delete WeakPFPartyManagerPtr;
-				UE_LOG(LogPlayFabParty, Error, TEXT("Failed to initialize PlayFabCore. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreInitResult, *GetPlayFabPartyErrorMessage(PFCoreInitResult));
+				UE_LOGF(LogPlayFabParty, Error, "Failed to initialize PlayFabCore. ErrorCode=[%0.8x] ErrorMessage=[%ls]", PFCoreInitResult, *GetPlayFabPartyErrorMessage(PFCoreInitResult));
 				return;
 			}
 
@@ -409,7 +409,7 @@ void FPlayFabPartyManager::InitPlayFabParty()
 			HRESULT PFCoreConfigHandleResult = PFServiceConfigCreateHandle(TCHAR_TO_ANSI(*SharedPFPartyManagerPtr->PlayFabURL), ConvertedAppId.Get(), &LocalServiceConfigHandle);
 			if (FAILED(PFCoreConfigHandleResult))
 			{
-				UE_LOG(LogPlayFabParty, Error, TEXT("Failed to initialize PlayFabCore config handle. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreConfigHandleResult, *GetPlayFabPartyErrorMessage(PFCoreConfigHandleResult));
+				UE_LOGF(LogPlayFabParty, Error, "Failed to initialize PlayFabCore config handle. ErrorCode=[%0.8x] ErrorMessage=[%ls]", PFCoreConfigHandleResult, *GetPlayFabPartyErrorMessage(PFCoreConfigHandleResult));
 
 				SharedPFPartyManagerPtr->bIsPlayFabCoreInit = false;
 			}
@@ -433,7 +433,7 @@ void FPlayFabPartyManager::InitPlayFabParty()
 			
 			if (PARTY_FAILED(InitializePlayFabErrorCode))
 			{
-				UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to initialize PlayFabParty. ErrorCode=[%u] Error=[%s]"), InitializePlayFabErrorCode, *GetPlayFabPartyErrorMessage(InitializePlayFabErrorCode));
+				UE_LOGF(LogPlayFabParty, Warning, "Failed to initialize PlayFabParty. ErrorCode=[%u] Error=[%ls]", InitializePlayFabErrorCode, *GetPlayFabPartyErrorMessage(InitializePlayFabErrorCode));
 				// We don't try to try again because config is probably invalid if this fails
 				SharedPFPartyManagerPtr->bIsPlayFabPartyInit = false;
 			}
@@ -445,7 +445,7 @@ void FPlayFabPartyManager::InitPlayFabParty()
 			const PartyError InitializePlayFabXboxErrorCode = Party::PartyXblManager::GetSingleton().Initialize(ConvertedAppId.Get());
 			if (PARTY_FAILED(InitializePlayFabXboxErrorCode))
 			{
-				UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to initialize PlayFabParty Xbox. ErrorCode=[%u] Error=[%s]"), InitializePlayFabXboxErrorCode, *GetPlayFabPartyErrorMessage(InitializePlayFabXboxErrorCode));
+				UE_LOGF(LogPlayFabParty, Warning, "Failed to initialize PlayFabParty Xbox. ErrorCode=[%u] Error=[%ls]", InitializePlayFabXboxErrorCode, *GetPlayFabPartyErrorMessage(InitializePlayFabXboxErrorCode));
 				// We don't try to try again because config is probably invalid if this fails
 				SharedPFPartyManagerPtr->bIsPlayFabPartyXboxInit = false;
 			}
@@ -466,7 +466,7 @@ void FPlayFabPartyManager::InitPlayFabParty()
 						if (!SharedPFPartyManagerPtr.IsValid())
 						{
 							delete WeakPFPartyManagerPtr;
-							UE_LOG(LogPlayFabParty, Error, TEXT("[InitPlayFabParty PFInitialize 2] PlayFabManager was destroyed before the async block was executed"));
+							UE_LOGF(LogPlayFabParty, Error, "[InitPlayFabParty PFInitialize 2] PlayFabManager was destroyed before the async block was executed");
 							return;
 						}
 
@@ -492,14 +492,14 @@ void FPlayFabPartyManager::InitPlayFabParty()
 			if (!SUCCEEDED(InitPFPartySubmitTaskResult))
 			{
 				delete WeakPFPartyManagerPtr;
-				UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabParty failed to upload Init task to process queue 2. ErrorCode=[%0.8x] ErrorMessage=[%s]"), InitPFPartySubmitTaskResult, *GetPlayFabPartyErrorMessage(InitPFPartySubmitTaskResult));
+				UE_LOGF(LogPlayFabParty, Error, "PlayFabParty failed to upload Init task to process queue 2. ErrorCode=[%0.8x] ErrorMessage=[%ls]", InitPFPartySubmitTaskResult, *GetPlayFabPartyErrorMessage(InitPFPartySubmitTaskResult));
 			}
 		});
 
 	if (!SUCCEEDED(InitPFPartySubmitTaskResult))
 	{
 		delete WeakThisPtr;
-		UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabParty failed to upload Init task to process queue. ErrorCode=[%0.8x] ErrorMessage=[%s]"), InitPFPartySubmitTaskResult, *GetPlayFabPartyErrorMessage(InitPFPartySubmitTaskResult));
+		UE_LOGF(LogPlayFabParty, Error, "PlayFabParty failed to upload Init task to process queue. ErrorCode=[%0.8x] ErrorMessage=[%ls]", InitPFPartySubmitTaskResult, *GetPlayFabPartyErrorMessage(InitPFPartySubmitTaskResult));
 		
 	}
 }
@@ -522,21 +522,21 @@ void FPlayFabPartyManager::ShutdownPlayFabCore(bool bForceRunSync)
 		}
 		else
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to cleanup PlayFabCore EntityHandle, invalid handle"));
+			UE_LOGF(LogPlayFabParty, Warning, "Failed to cleanup PlayFabCore EntityHandle, invalid handle");
 		}
 	}
 	XboxUserIdToPlayFabEntityHandleMap.Empty();
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("Shutting down PlayFabCore"));
+	UE_LOGF(LogPlayFabParty, Log, "Shutting down PlayFabCore");
 	if (PFCoreServiceHandle)
 	{
 		PFServiceConfigCloseHandle(PFCoreServiceHandle);
 		PFCoreServiceHandle = nullptr;
-		UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabCore service config handle cleaned"));
+		UE_LOGF(LogPlayFabParty, Log, "PlayFabCore service config handle cleaned");
 	}
 	else
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to cleanup PlayFabCore service config, handle was null"));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to cleanup PlayFabCore service config, handle was null");
 	}
 
 	
@@ -548,18 +548,18 @@ void FPlayFabPartyManager::ShutdownPlayFabCore(bool bForceRunSync)
 		HRESULT PFCoreShutdownResult = PFUninitializeAsync(&PFCoreShutdownAsyncBlock);
 		if (!SUCCEEDED(PFCoreShutdownResult))
 		{
-			UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabCore uninitialization sync call failed. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
+			UE_LOGF(LogPlayFabParty, Error, "PlayFabCore uninitialization sync call failed. ErrorCode=[%0.8x] ErrorMessage=[%ls]", PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
 			return;
 		}
 
 		PFCoreShutdownResult = XAsyncGetStatus(&PFCoreShutdownAsyncBlock, true);
 		if (SUCCEEDED(PFCoreShutdownResult))
 		{
-			UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabCore uninitialized successfully"));
+			UE_LOGF(LogPlayFabParty, Log, "PlayFabCore uninitialized successfully");
 		}
 		else
 		{
-			UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabCore uninitialization failed. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
+			UE_LOGF(LogPlayFabParty, Error, "PlayFabCore uninitialization failed. ErrorCode=[%0.8x] ErrorMessage=[%ls]", PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
 		}
 
 		return;
@@ -573,13 +573,13 @@ void FPlayFabPartyManager::ShutdownPlayFabCore(bool bForceRunSync)
 				HRESULT PFCoreShutdownResult = PFUninitializeAsync(PFCoreShutdownAsyncBlock);
 				if (!SUCCEEDED(PFCoreShutdownResult))
 				{
-					UE_LOG(LogPlayFabParty, Warning, TEXT("[ShutdownPlayFabCore StartGDKTask] PlayFabCore uninitialization async call failed. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
+					UE_LOGF(LogPlayFabParty, Warning, "[ShutdownPlayFabCore StartGDKTask] PlayFabCore uninitialization async call failed. ErrorCode=[%0.8x] ErrorMessage=[%ls]", PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
 				}
 
 				return PFCoreShutdownResult;
 			}
 
-			UE_LOG(LogPlayFabParty, Warning, TEXT("[ShutdownPlayFabCore StartGDKTask] PlayFabManager was destroyed before the async block was executed"));
+			UE_LOGF(LogPlayFabParty, Warning, "[ShutdownPlayFabCore StartGDKTask] PlayFabManager was destroyed before the async block was executed");
 			return E_ABORT;
 		},
 		[weakThis = this->AsWeak()](XAsyncBlock* PFCoreLoginAsyncBlock)
@@ -587,17 +587,17 @@ void FPlayFabPartyManager::ShutdownPlayFabCore(bool bForceRunSync)
 			TSharedPtr<FPlayFabPartyManager> PFPartyManagerPtr = weakThis.Pin();
 			if (!PFPartyManagerPtr)
 			{
-				UE_LOG(LogPlayFabParty, Warning, TEXT("[ShutdownPlayFabCore GDKTaskCallback] PlayFabManager was destroyed before the async block was executed"));
+				UE_LOGF(LogPlayFabParty, Warning, "[ShutdownPlayFabCore GDKTaskCallback] PlayFabManager was destroyed before the async block was executed");
 				return;
 			}
 
-			UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabCore uninitialized successfully"));
+			UE_LOGF(LogPlayFabParty, Log, "PlayFabCore uninitialized successfully");
 		}
 	, FGDKAsyncTaskQueue::GetGenericSerialQueue());
 
 	if (!SUCCEEDED(PFCoreShutdownResult))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabCore uninitialization async call failed. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
+		UE_LOGF(LogPlayFabParty, Warning, "PlayFabCore uninitialization async call failed. ErrorCode=[%0.8x] ErrorMessage=[%ls]", PFCoreShutdownResult, *GetPlayFabPartyErrorMessage(PFCoreShutdownResult));
 	}
 
 }
@@ -611,11 +611,11 @@ void FPlayFabPartyManager::CleanupPlayFabPartySingleton()
 	PartyError CleanupErrorCode = Party::PartyManager::GetSingleton().Cleanup();
 	if (PARTY_FAILED(CleanupErrorCode))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to cleanup PlayFabParty. ErrorCode=[%u] Error=[%s]"), CleanupErrorCode, *GetPlayFabPartyErrorMessage(CleanupErrorCode));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to cleanup PlayFabParty. ErrorCode=[%u] Error=[%ls]", CleanupErrorCode, *GetPlayFabPartyErrorMessage(CleanupErrorCode));
 		// Still unbind and pretend we shutdown successfully if we fail
 	}
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabParty successfully cleanup."));
+	UE_LOGF(LogPlayFabParty, Log, "PlayFabParty successfully cleanup.");
 }
 
 void FPlayFabPartyManager::CleanupPlayFabPartyXboxSingleton()
@@ -626,16 +626,16 @@ void FPlayFabPartyManager::CleanupPlayFabPartyXboxSingleton()
 	const PartyError CleanupXboxErrorCode = Party::PartyXblManager::GetSingleton().Cleanup();
 	if (PARTY_FAILED(CleanupXboxErrorCode))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to cleanup PlayFabParty Xbox. ErrorCode=[%u] Error=[%s]"), CleanupXboxErrorCode, *GetPlayFabPartyErrorMessage(CleanupXboxErrorCode));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to cleanup PlayFabParty Xbox. ErrorCode=[%u] Error=[%ls]", CleanupXboxErrorCode, *GetPlayFabPartyErrorMessage(CleanupXboxErrorCode));
 		// Still unbind and pretend we shutdown successfully if we fail
 	}
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabParty Xbox successfully cleanup."));
+	UE_LOGF(LogPlayFabParty, Log, "PlayFabParty Xbox successfully cleanup.");
 }
 
 void FPlayFabPartyManager::ShutdownPlayFabParty(bool bForceRunSync)
 {
-	UE_LOG(LogPlayFabParty, Log, TEXT("Shutting down PlayFabParty"));
+	UE_LOGF(LogPlayFabParty, Log, "Shutting down PlayFabParty");
 
 	if (bForceRunSync)
 	{
@@ -689,7 +689,7 @@ void FPlayFabPartyManager::ShutdownPlayFabParty(bool bForceRunSync)
 
 			if (!SUCCEEDED(ShutdownPFPartySubmitTaskResult))
 			{
-				UE_LOG(LogPlayFabParty, Error, TEXT("PlayFabParty failed to upload Shutdown task to process queue. ErrorCode=[%0.8x] ErrorMessage=[%s]"), ShutdownPFPartySubmitTaskResult, *GetPlayFabPartyErrorMessage(ShutdownPFPartySubmitTaskResult));
+				UE_LOGF(LogPlayFabParty, Error, "PlayFabParty failed to upload Shutdown task to process queue. ErrorCode=[%0.8x] ErrorMessage=[%ls]", ShutdownPFPartySubmitTaskResult, *GetPlayFabPartyErrorMessage(ShutdownPFPartySubmitTaskResult));
 			}
 		}
 
@@ -709,7 +709,7 @@ void FPlayFabPartyManager::ShutdownPlayFabParty(bool bForceRunSync)
 
 			if (!SUCCEEDED(ShutdownPFPartyXboxSubmitTaskResult))
 			{
-				UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabPartyXbox failed to upload Shutdown task to process queue. ErrorCode=[%0.8x] ErrorMessage=[%s]"), ShutdownPFPartyXboxSubmitTaskResult, *GetPlayFabPartyErrorMessage(ShutdownPFPartyXboxSubmitTaskResult));
+				UE_LOGF(LogPlayFabParty, Warning, "PlayFabPartyXbox failed to upload Shutdown task to process queue. ErrorCode=[%0.8x] ErrorMessage=[%ls]", ShutdownPFPartyXboxSubmitTaskResult, *GetPlayFabPartyErrorMessage(ShutdownPFPartyXboxSubmitTaskResult));
 			}
 		}
 	}
@@ -785,7 +785,7 @@ void FPlayFabPartyManager::Login(const uint64 XboxUserId)
 	const PartyError CreateXboxLocalChatUserError = Party::PartyXblManager::GetSingleton().CreateLocalChatUser(XboxUserId, nullptr, &PartyXboxLocalChatUser);
 	if (PARTY_FAILED(CreateXboxLocalChatUserError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to create Xbox local chat user for PlayFabParty. ErrorCode=[%u] Error=[%s]"), CreateXboxLocalChatUserError, *GetPlayFabPartyErrorMessage(CreateXboxLocalChatUserError));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to create Xbox local chat user for PlayFabParty. ErrorCode=[%u] Error=[%ls]", CreateXboxLocalChatUserError, *GetPlayFabPartyErrorMessage(CreateXboxLocalChatUserError));
 
 		Logout();
 		return;
@@ -804,7 +804,7 @@ void FPlayFabPartyManager::RefreshLogin()
 	const PartyError LoginToPlayFabError = Party::PartyXblManager::GetSingleton().LoginToPlayFab(PartyXboxLocalChatUser, nullptr);
 	if (PARTY_FAILED(LoginToPlayFabError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to login to PlayFabParty. ErrorCode=[%u] Error=[%s]"), LoginToPlayFabError, *GetPlayFabPartyErrorMessage(LoginToPlayFabError));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to login to PlayFabParty. ErrorCode=[%u] Error=[%ls]", LoginToPlayFabError, *GetPlayFabPartyErrorMessage(LoginToPlayFabError));
 
 		Logout();
 		return;
@@ -827,7 +827,7 @@ void FPlayFabPartyManager::Logout()
 		const PartyError DestroyLocalUserError = Party::PartyManager::GetSingleton().DestroyLocalUser(PartyLocalUser, nullptr);
 		if (PARTY_FAILED(DestroyLocalUserError))
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to destroy PlayFabParty local user. ErrorCode=[%u] Error=[%s]"), DestroyLocalUserError, *GetPlayFabPartyErrorMessage(DestroyLocalUserError));
+			UE_LOGF(LogPlayFabParty, Warning, "Failed to destroy PlayFabParty local user. ErrorCode=[%u] Error=[%ls]", DestroyLocalUserError, *GetPlayFabPartyErrorMessage(DestroyLocalUserError));
 		}
 		PartyLocalUser = nullptr;
 	}
@@ -837,7 +837,7 @@ void FPlayFabPartyManager::Logout()
 		const PartyError DestroyXboxLocalChatUserError = Party::PartyXblManager::GetSingleton().DestroyChatUser(PartyXboxLocalChatUser);
 		if (PARTY_FAILED(DestroyXboxLocalChatUserError))
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to destroy PlayFabParty Xbox local chat user. ErrorCode=[%u] Error=[%s]"), DestroyXboxLocalChatUserError, *GetPlayFabPartyErrorMessage(DestroyXboxLocalChatUserError));
+			UE_LOGF(LogPlayFabParty, Warning, "Failed to destroy PlayFabParty Xbox local chat user. ErrorCode=[%u] Error=[%ls]", DestroyXboxLocalChatUserError, *GetPlayFabPartyErrorMessage(DestroyXboxLocalChatUserError));
 		}
 		PartyXboxLocalChatUser = nullptr;
 	}
@@ -883,21 +883,21 @@ void FPlayFabPartyManager::HandleQOSDataRequested(FName SessionName)
 	IOnlineSubsystem* OnlineSubsystemGDK = IOnlineSubsystem::Get(GDK_SUBSYSTEM);
 	if (!OnlineSubsystemGDK)
 	{
-		UE_LOG(LogPlayFabParty, Error, TEXT("Failed to write QOS data due to null OSS. SessionName=[%s]"), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Error, "Failed to write QOS data due to null OSS. SessionName=[%ls]", *SessionName.ToString());
 		return;
 	}
 
 	IOnlineSessionPtr OnlineSessionInterface = OnlineSubsystemGDK->GetSessionInterface();
 	if (!OnlineSessionInterface.IsValid())
 	{
-		UE_LOG(LogPlayFabParty, Error, TEXT("Failed to write QOS data due to null OSS session interface. SessionName=[%s]"), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Error, "Failed to write QOS data due to null OSS session interface. SessionName=[%ls]", *SessionName.ToString());
 		return;
 	}
 
 	FNamedOnlineSession* Session = OnlineSessionInterface->GetNamedSession(SessionName);
 	if (!Session)
 	{
-		UE_LOG(LogPlayFabParty, Error, TEXT("Failed to write QOS data due to missing named session. SessionName=[%s]"), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Error, "Failed to write QOS data due to missing named session. SessionName=[%ls]", *SessionName.ToString());
 		return;
 	}
 
@@ -906,11 +906,11 @@ void FPlayFabPartyManager::HandleQOSDataRequested(FName SessionName)
 
 	if (QOSData.IsSet())
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Wrote QOS data to session settings successfully. SessionName=[%s]"), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Verbose, "Wrote QOS data to session settings successfully. SessionName=[%ls]", *SessionName.ToString());
 	}
 	else
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Wrote Empty QOS data to session settings due to empty cached value. SessionName=[%s]"), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Warning, "Wrote Empty QOS data to session settings due to empty cached value. SessionName=[%ls]", *SessionName.ToString());
 	}
 }
 
@@ -937,7 +937,7 @@ void FPlayFabPartyManager::ProcessPlayFabPartyEvents()
 	const PartyError StartProcessingStateChangesResult = PlayFabPartyManager.StartProcessingStateChanges(&StateChangeCount, &StateChangesArray);
 	if (PARTY_FAILED(StartProcessingStateChangesResult))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start processing PlayFabParty state changes. ErrorCode=[%u] Error=[%s]"), StartProcessingStateChangesResult, *GetPlayFabPartyErrorMessage(StartProcessingStateChangesResult));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to start processing PlayFabParty state changes. ErrorCode=[%u] Error=[%ls]", StartProcessingStateChangesResult, *GetPlayFabPartyErrorMessage(StartProcessingStateChangesResult));
 		return;
 	}
 
@@ -1037,7 +1037,7 @@ void FPlayFabPartyManager::ProcessPlayFabPartyEvents()
 			case Party::PartyStateChangeType::ConfigureAudioManipulationVoiceStreamCompleted:
 			case Party::PartyStateChangeType::ConfigureAudioManipulationCaptureStreamCompleted:
 			case Party::PartyStateChangeType::ConfigureAudioManipulationRenderStreamCompleted:
-				UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFab Unhandled(%u) event"), StateChange->stateChangeType);
+				UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab Unhandled(%u) event", StateChange->stateChangeType);
 				break;
 		}
 	}
@@ -1045,17 +1045,17 @@ void FPlayFabPartyManager::ProcessPlayFabPartyEvents()
 	const PartyError StopProcessingStateChangesResult = PlayFabPartyManager.FinishProcessingStateChanges(StateChangeCount, StateChangesArray);
 	if (PARTY_FAILED(StopProcessingStateChangesResult))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to finish processing PlayFabParty state changes. ErrorCode=[%u] Error=[%s]"), StopProcessingStateChangesResult, *GetPlayFabPartyErrorMessage(StopProcessingStateChangesResult));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to finish processing PlayFabParty state changes. ErrorCode=[%u] Error=[%ls]", StopProcessingStateChangesResult, *GetPlayFabPartyErrorMessage(StopProcessingStateChangesResult));
 	}
 }
 
 void FPlayFabPartyManager::HandleRegionsChanged(const Party::PartyRegionsChangedStateChange* const StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFab RegionsChanged(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab RegionsChanged(%u) event", StateChange->stateChangeType);
 
 	if (StateChange->result != Party::PartyStateChangeResult::Succeeded)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to query region information from Azure. ErrorCode=[%u] Error=[%s]"), StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to query region information from Azure. ErrorCode=[%u] Error=[%ls]", StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
 		return;
 	}
 
@@ -1064,7 +1064,7 @@ void FPlayFabPartyManager::HandleRegionsChanged(const Party::PartyRegionsChanged
 	const PartyError GetRegionsError = Party::PartyManager::GetSingleton().GetRegions(&RegionCount, &RegionList);
 	if (PARTY_FAILED(GetRegionsError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to get region information from PlayFab. ErrorCode=[%u] Error=[%s]"), GetRegionsError, *GetPlayFabPartyErrorMessage(GetRegionsError));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to get region information from PlayFab. ErrorCode=[%u] Error=[%ls]", GetRegionsError, *GetPlayFabPartyErrorMessage(GetRegionsError));
 		return;
 	}
 
@@ -1091,18 +1091,18 @@ void FPlayFabPartyManager::HandleRegionsChanged(const Party::PartyRegionsChanged
 
 void FPlayFabPartyManager::HandleConnectToNetworkCompleted(const Party::PartyConnectToNetworkCompletedStateChange* const StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFab ConnectToNetworkCompleted(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab ConnectToNetworkCompleted(%u) event", StateChange->stateChangeType);
 
 	if (!StateChange->asyncIdentifier)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Received network connected event with invalid socket context"));
+		UE_LOGF(LogPlayFabParty, Warning, "Received network connected event with invalid socket context");
 		return;
 	}
 
 	FPlayFabPartySocket* Socket = SocketSubsystem.GetSocketFromContext(reinterpret_cast<uint64>(StateChange->asyncIdentifier));
 	if (!Socket)
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received network connected event after socket went away"));
+		UE_LOGF(LogPlayFabParty, Verbose, "Received network connected event after socket went away");
 		return;
 	}
 
@@ -1113,7 +1113,7 @@ void FPlayFabPartyManager::HandleConnectToNetworkCompleted(const Party::PartyCon
 
 	if (StateChange->result != Party::PartyStateChangeResult::Succeeded)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to connect to PlayFabParty network. Result=[%u] ErrorCode=[%u] Error=[%s]"), static_cast<uint32>(StateChange->result), StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to connect to PlayFabParty network. Result=[%u] ErrorCode=[%u] Error=[%ls]", static_cast<uint32>(StateChange->result), StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
 		Socket->Close();
 		return;
 	}
@@ -1127,24 +1127,24 @@ void FPlayFabPartyManager::HandleConnectToNetworkCompleted(const Party::PartyCon
 
 void FPlayFabPartyManager::HandleAuthenticateLocalUserCompleted(const Party::PartyAuthenticateLocalUserCompletedStateChange* const StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFab AuthenticateLocalUserCompleted(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab AuthenticateLocalUserCompleted(%u) event", StateChange->stateChangeType);
 
 	if (!StateChange->asyncIdentifier)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Received local user auth event with invalid socket context"));
+		UE_LOGF(LogPlayFabParty, Warning, "Received local user auth event with invalid socket context");
 		return;
 	}
 
 	FPlayFabPartySocket* Socket = SocketSubsystem.GetSocketFromContext(reinterpret_cast<uint64>(StateChange->asyncIdentifier));
 	if (!Socket)
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received local user auth event after socket went away"));
+		UE_LOGF(LogPlayFabParty, Verbose, "Received local user auth event after socket went away");
 		return;
 	}
 
 	if (StateChange->result != Party::PartyStateChangeResult::Succeeded)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to authenticate with PlayFabParty network. Result=[%u] ErrorCode=[%u] Error=[%s]"), static_cast<uint32>(StateChange->result), StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to authenticate with PlayFabParty network. Result=[%u] ErrorCode=[%u] Error=[%ls]", static_cast<uint32>(StateChange->result), StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
 		if (StateChange->result == Party::PartyStateChangeResult::UserNotAuthorized)
 		{
 			Socket->HandleAuthorizationFailure();
@@ -1158,24 +1158,24 @@ void FPlayFabPartyManager::HandleAuthenticateLocalUserCompleted(const Party::Par
 
 void FPlayFabPartyManager::HandleCreateEndpointCompleted(const Party::PartyCreateEndpointCompletedStateChange* const StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFab CreateEndpointCompleted(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab CreateEndpointCompleted(%u) event", StateChange->stateChangeType);
 
 	if (!StateChange->asyncIdentifier)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Received create endpoint completed event with invalid socket context"));
+		UE_LOGF(LogPlayFabParty, Warning, "Received create endpoint completed event with invalid socket context");
 		return;
 	}
 
 	FPlayFabPartySocket* Socket = SocketSubsystem.GetSocketFromContext(reinterpret_cast<uint64>(StateChange->asyncIdentifier));
 	if (!Socket)
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received create endpoint completed event after socket went away"));
+		UE_LOGF(LogPlayFabParty, Verbose, "Received create endpoint completed event after socket went away");
 		return;
 	}
 
 	if (StateChange->result != Party::PartyStateChangeResult::Succeeded)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to create local endpoint with PlayFabParty network. Result=[%u] ErrorCode=[%u] Error=[%s]"), static_cast<uint32>(StateChange->result), StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to create local endpoint with PlayFabParty network. Result=[%u] ErrorCode=[%u] Error=[%ls]", static_cast<uint32>(StateChange->result), StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
 		Socket->Close();
 		return;
 	}
@@ -1185,20 +1185,20 @@ void FPlayFabPartyManager::HandleCreateEndpointCompleted(const Party::PartyCreat
 
 void FPlayFabPartyManager::HandleEndpointDestroyed(const Party::PartyEndpointDestroyedStateChange* const StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFab EndpointDestroyed(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab EndpointDestroyed(%u) event", StateChange->stateChangeType);
 
 	uint64* SocketContextPtr = PartyToSocketContextMap.Find(StateChange->network);
 	if (!SocketContextPtr)
 	{
 		// We've already forgotten about this network (may have just left)
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received endpoint destroyed from unknown network. Address=[%s]"), *FPlayFabPartyInternetAddr(*StateChange->endpoint).ToString(true));
+		UE_LOGF(LogPlayFabParty, Verbose, "Received endpoint destroyed from unknown network. Address=[%ls]", *FPlayFabPartyInternetAddr(*StateChange->endpoint).ToString(true));
 		return;
 	}
 
 	FPlayFabPartySocket* Socket = SocketSubsystem.GetSocketFromContext(*SocketContextPtr);
 	if (!Socket)
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received endpoint destroyed event after socket went away"));
+		UE_LOGF(LogPlayFabParty, Verbose, "Received endpoint destroyed event after socket went away");
 		return;
 	}
 
@@ -1217,7 +1217,7 @@ void FPlayFabPartyManager::HandleEndpointDestroyed(const Party::PartyEndpointDes
 
 void FPlayFabPartyManager::HandleNetworkDestroyed(const Party::PartyNetworkDestroyedStateChange* const StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFab NetworkDestroyed(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab NetworkDestroyed(%u) event", StateChange->stateChangeType);
 
 	uint64 SocketContext = 0;
 	if (!PartyToSocketContextMap.RemoveAndCopyValue(StateChange->network, SocketContext))
@@ -1229,7 +1229,7 @@ void FPlayFabPartyManager::HandleNetworkDestroyed(const Party::PartyNetworkDestr
 	FPlayFabPartySocket* Socket = SocketSubsystem.GetSocketFromContext(SocketContext);
 	if (!Socket)
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received network destroyed event after socket went away"));
+		UE_LOGF(LogPlayFabParty, Verbose, "Received network destroyed event after socket went away");
 		return;
 	}
 
@@ -1246,14 +1246,14 @@ void FPlayFabPartyManager::HandleEndpointMessageReceived(const Party::PartyEndpo
 		check(StateChange->senderEndpoint != nullptr);
 
 		// We've already forgotten about this network (may have just left)
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received packet from unknown network endpoint. Address=[%s]"), *FPlayFabPartyInternetAddr(*StateChange->senderEndpoint).ToString(true));
+		UE_LOGF(LogPlayFabParty, Verbose, "Received packet from unknown network endpoint. Address=[%ls]", *FPlayFabPartyInternetAddr(*StateChange->senderEndpoint).ToString(true));
 		return;
 	}
 
 	FPlayFabPartySocket* Socket = SocketSubsystem.GetSocketFromContext(*SocketContextPtr);
 	if (!Socket)
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received endpoint message event after socket went away"));
+		UE_LOGF(LogPlayFabParty, Verbose, "Received endpoint message event after socket went away");
 		return;
 	}
 
@@ -1269,12 +1269,12 @@ void FPlayFabPartyManager::HandleEndpointMessageReceived(const Party::PartyEndpo
 
 void FPlayFabPartyManager::HandleCreateInvitationCompleted(const Party::PartyCreateInvitationCompletedStateChange* const StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFab CreateInvitationCompleted(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab CreateInvitationCompleted(%u) event", StateChange->stateChangeType);
 
 	FPlayFabPartySocket* Socket = SocketSubsystem.GetSocketFromContext(reinterpret_cast<uint64>(StateChange->asyncIdentifier));
 	if (!Socket)
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received CreateInvitationCompleted event after socket went away"));
+		UE_LOGF(LogPlayFabParty, Verbose, "Received CreateInvitationCompleted event after socket went away");
 		return;
 	}
 
@@ -1283,7 +1283,7 @@ void FPlayFabPartyManager::HandleCreateInvitationCompleted(const Party::PartyCre
 
 void FPlayFabPartyManager::HandleLeaveNetworkCompleted(const Party::PartyLeaveNetworkCompletedStateChange* StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFab PartyLeaveNetworkCompleted(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFab PartyLeaveNetworkCompleted(%u) event", StateChange->stateChangeType);
 
 	bIsNetworkConnected = false;
 }
@@ -1301,7 +1301,7 @@ void FPlayFabPartyManager::ProcessPlayFabPartyXboxEvents()
 	const PartyError StartProcessingStateChangesResult = PlayFabPartyXblManager.StartProcessingStateChanges(&StateChangeCount, &StateChangesArray);
 	if (PARTY_FAILED(StartProcessingStateChangesResult))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start processing PlayFabParty Xbox state changes. ErrorCode=[%u] Error=[%s]"), StartProcessingStateChangesResult, *GetPlayFabPartyErrorMessage(StartProcessingStateChangesResult));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to start processing PlayFabParty Xbox state changes. ErrorCode=[%u] Error=[%ls]", StartProcessingStateChangesResult, *GetPlayFabPartyErrorMessage(StartProcessingStateChangesResult));
 		return;
 	}
 
@@ -1333,7 +1333,7 @@ void FPlayFabPartyManager::ProcessPlayFabPartyXboxEvents()
 			case Party::PartyXblStateChangeType::LocalChatUserDestroyed:
 			case Party::PartyXblStateChangeType::RequiredChatPermissionInfoChanged:
 			case Party::PartyXblStateChangeType::TokenAndSignatureRequested:
-				UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFabParty Xbox Unhandled(%u) event"), StateChange->stateChangeType);
+				UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox Unhandled(%u) event", StateChange->stateChangeType);
 				break;
 		}
 	}
@@ -1342,28 +1342,28 @@ void FPlayFabPartyManager::ProcessPlayFabPartyXboxEvents()
 	const PartyError StopProcessingStateChangesResult = PlayFabPartyXblManager.FinishProcessingStateChanges(StateChangeCount, StateChangesArray);
 	if (PARTY_FAILED(StopProcessingStateChangesResult))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to finish processing PlayFabParty Xbox state changes. ErrorCode=[%u] Error=[%s]"), StopProcessingStateChangesResult, *GetPlayFabPartyErrorMessage(StopProcessingStateChangesResult));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to finish processing PlayFabParty Xbox state changes. ErrorCode=[%u] Error=[%ls]", StopProcessingStateChangesResult, *GetPlayFabPartyErrorMessage(StopProcessingStateChangesResult));
 	}
 }
 
 void FPlayFabPartyManager::HandleXboxCreateLocalChatUserCompleted(const Party::PartyXblCreateLocalChatUserCompletedStateChange* const StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFabParty Xbox XboxCreateLocalChatUserCompleted(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox XboxCreateLocalChatUserCompleted(%u) event", StateChange->stateChangeType);
 
 	if (StateChange->result != Party::PartyXblStateChangeResult::Succeeded)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabParty create local chat user failed. Result=[%u] ErrorCode=[%u] Error=[%s]"), StateChange->result, StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
+		UE_LOGF(LogPlayFabParty, Warning, "PlayFabParty create local chat user failed. Result=[%u] ErrorCode=[%u] Error=[%ls]", StateChange->result, StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
 
 		Logout();
 		return;
 	}
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("Successfully created PlayFabXbox Local Chat User"));
+	UE_LOGF(LogPlayFabParty, Log, "Successfully created PlayFabXbox Local Chat User");
 
 	const PartyError LoginToPlayFabError = Party::PartyXblManager::GetSingleton().LoginToPlayFab(PartyXboxLocalChatUser, nullptr);
 	if (PARTY_FAILED(LoginToPlayFabError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to login to PlayFabParty. ErrorCode=[%u] Error=[%s]"), LoginToPlayFabError, *GetPlayFabPartyErrorMessage(LoginToPlayFabError));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to login to PlayFabParty. ErrorCode=[%u] Error=[%ls]", LoginToPlayFabError, *GetPlayFabPartyErrorMessage(LoginToPlayFabError));
 
 		Logout();
 		return;
@@ -1379,7 +1379,7 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityToken(const Party:
 		const PartyError UpdateTokenError = PartyLocalUser->UpdateEntityToken(StateChange->titlePlayerEntityToken);
 		if (PARTY_FAILED(UpdateTokenError))
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to update our PlayFabParty local user token. ErrorCode=[%u] Error=[%s]"), UpdateTokenError, *GetPlayFabPartyErrorMessage(UpdateTokenError));
+			UE_LOGF(LogPlayFabParty, Warning, "Failed to update our PlayFabParty local user token. ErrorCode=[%u] Error=[%ls]", UpdateTokenError, *GetPlayFabPartyErrorMessage(UpdateTokenError));
 		}
 		else
 		{
@@ -1394,7 +1394,7 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityToken(const Party:
 		const PartyError CreateLocalUserError = Party::PartyManager::GetSingleton().CreateLocalUser(StateChange->entityId, StateChange->titlePlayerEntityToken, &PartyLocalUser);
 		if (PARTY_FAILED(CreateLocalUserError))
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to create our PlayFabParty local user. ErrorCode=[%u] Error=[%s]"), CreateLocalUserError, *GetPlayFabPartyErrorMessage(CreateLocalUserError));
+			UE_LOGF(LogPlayFabParty, Warning, "Failed to create our PlayFabParty local user. ErrorCode=[%u] Error=[%ls]", CreateLocalUserError, *GetPlayFabPartyErrorMessage(CreateLocalUserError));
 
 			NextLoginTimeSeconds = FPlatformTime::Seconds() + LoginFailureDelaySeconds;
 			Logout();
@@ -1429,7 +1429,7 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
 					return Result;
 				}
 
-				UE_LOG(LogPlayFabParty, Warning, TEXT("[PlayFabCoreCreateLocalUser StartGDKTask] PlayFabManager was destroyed before the async block was executed"));
+				UE_LOGF(LogPlayFabParty, Warning, "[PlayFabCoreCreateLocalUser StartGDKTask] PlayFabManager was destroyed before the async block was executed");
 				return E_ABORT;
 			},
 			[weakThis = this->AsWeak()](XAsyncBlock* PFCoreLoginAsyncBlock)
@@ -1437,13 +1437,13 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
 				TSharedPtr<FPlayFabPartyManager> PFPartyManagerPtr = weakThis.Pin();
 				if (!PFPartyManagerPtr)
 				{
-					UE_LOG(LogPlayFabParty, Warning, TEXT("[PlayFabCoreCreateLocalUser GDKTaskCallback] PlayFabManager was destroyed before the async block was executed"));
+					UE_LOGF(LogPlayFabParty, Warning, "[PlayFabCoreCreateLocalUser GDKTaskCallback] PlayFabManager was destroyed before the async block was executed");
 					return;
 				}
 
 				if (PFPartyManagerPtr->LocalUserLoginState !=  EPlayFabPartyLoginState::InProgress)
 				{
-					UE_LOG(LogPlayFabParty, Log, TEXT("[PlayFabCoreCreateLocalUser GDKTaskCallback] Current user was logged out before login operation completed"));
+					UE_LOGF(LogPlayFabParty, Log, "[PlayFabCoreCreateLocalUser GDKTaskCallback] Current user was logged out before login operation completed");
 					return;
 				}
 
@@ -1453,7 +1453,7 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
 				HRESULT PFCoreLoginResult = PFAuthenticationLoginWithXUserGetResultSize(PFCoreLoginAsyncBlock, &BufferSize);
 				if (FAILED(PFCoreLoginResult))
 				{
-					UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabCore failed to get login result size. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreLoginResult, *GetPlayFabPartyErrorMessage(PFCoreLoginResult));
+					UE_LOGF(LogPlayFabParty, Warning, "PlayFabCore failed to get login result size. ErrorCode=[%0.8x] ErrorMessage=[%ls]", PFCoreLoginResult, *GetPlayFabPartyErrorMessage(PFCoreLoginResult));
 					PFPartyManagerPtr->NextLoginTimeSeconds = FPlatformTime::Seconds() + PFPartyManagerPtr->LoginFailureDelaySeconds;
 					PFPartyManagerPtr->Logout();
 					return;
@@ -1464,7 +1464,7 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
 				PFCoreLoginResult = PFAuthenticationLoginWithXUserGetResult(PFCoreLoginAsyncBlock, &EntityHandle, LoginResultBuffer.size(), LoginResultBuffer.data(), &LoginResult, nullptr);
 				if (FAILED(PFCoreLoginResult))
 				{
-					UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabCore failed to get login result data. ErrorCode=[%0.8x] ErrorMessage=[%s]"), PFCoreLoginResult, *GetPlayFabPartyErrorMessage(PFCoreLoginResult));
+					UE_LOGF(LogPlayFabParty, Warning, "PlayFabCore failed to get login result data. ErrorCode=[%0.8x] ErrorMessage=[%ls]", PFCoreLoginResult, *GetPlayFabPartyErrorMessage(PFCoreLoginResult));
 					PFPartyManagerPtr->NextLoginTimeSeconds = FPlatformTime::Seconds() + PFPartyManagerPtr->LoginFailureDelaySeconds;
 					PFPartyManagerPtr->Logout();
 					return;
@@ -1473,13 +1473,13 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
 				const PartyError CreateLocalUserError = Party::PartyManager::GetSingleton().CreateLocalUser(EntityHandle, &PFPartyManagerPtr->PartyLocalUser);
 				if (PARTY_FAILED(CreateLocalUserError))
 				{
-					UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabCore failed to create local user. ErrorCode=[%0.8x] ErrorMessage=[%s]"), CreateLocalUserError, *GetPlayFabPartyErrorMessage(CreateLocalUserError));
+					UE_LOGF(LogPlayFabParty, Warning, "PlayFabCore failed to create local user. ErrorCode=[%0.8x] ErrorMessage=[%ls]", CreateLocalUserError, *GetPlayFabPartyErrorMessage(CreateLocalUserError));
 					PFPartyManagerPtr->NextLoginTimeSeconds = FPlatformTime::Seconds() + PFPartyManagerPtr->LoginFailureDelaySeconds;
 					PFPartyManagerPtr->Logout();
 					return;
 				}
 
-				UE_LOG(LogPlayFabParty, Log, TEXT("PlayFabCore login operation SUCCEEDED for XBOX user. PlayerID -> %s"), *FString(LoginResult->playFabId));
+				UE_LOGF(LogPlayFabParty, Log, "PlayFabCore login operation SUCCEEDED for XBOX user. PlayerID -> %ls", *FString(LoginResult->playFabId));
 
 				PFPartyManagerPtr->XboxUserIdToPlayFabEntityHandleMap.Add(PFPartyManagerPtr->LocalUserXuid, EntityHandle);
 				PFPartyManagerPtr->LocalUserLoginState = EPlayFabPartyLoginState::LoggedIn;
@@ -1488,7 +1488,7 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
 
 		if (FAILED(CreateLocalUserResult))
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabCore failed to start login process for user. ErrorCode=[%0.8x] ErrorMessage=[%s]"), CreateLocalUserResult, *GetPlayFabPartyErrorMessage(CreateLocalUserResult));
+			UE_LOGF(LogPlayFabParty, Warning, "PlayFabCore failed to start login process for user. ErrorCode=[%0.8x] ErrorMessage=[%ls]", CreateLocalUserResult, *GetPlayFabPartyErrorMessage(CreateLocalUserResult));
 			NextLoginTimeSeconds = FPlatformTime::Seconds() + LoginFailureDelaySeconds;
 			Logout();
 		}
@@ -1498,11 +1498,11 @@ void FPlayFabPartyManager::HandleLocalPlayerCreationWithEntityHandle()
 
 void FPlayFabPartyManager::HandleLoginToPlayFabCompleted(const Party::PartyXblLoginToPlayFabCompletedStateChange* const StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFabParty Xbox LoginToPlayFabCompleted(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox LoginToPlayFabCompleted(%u) event", StateChange->stateChangeType);
 
 	if (StateChange->result != Party::PartyXblStateChangeResult::Succeeded)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("PlayFabParty login failed. Result=[%u] ErrorCode=[%u] Error=[%s]"), StateChange->result, StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
+		UE_LOGF(LogPlayFabParty, Warning, "PlayFabParty login failed. Result=[%u] ErrorCode=[%u] Error=[%ls]", StateChange->result, StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
 
 		NextLoginTimeSeconds = FPlatformTime::Seconds() + LoginFailureDelaySeconds;
 		Logout();
@@ -1527,7 +1527,7 @@ void FPlayFabPartyManager::HandleLoginToPlayFabCompleted(const Party::PartyXblLo
 
 void FPlayFabPartyManager::HandleGetEntityIdsFromXboxLiveUserIdsCompleted(const Party::PartyXblGetEntityIdsFromXboxLiveUserIdsCompletedStateChange* const StateChange)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Received PlayFabParty Xbox GetEntityIdsFromXboxLiveUserIdsCompleted(%u) event"), StateChange->stateChangeType);
+	UE_LOGF(LogPlayFabParty, Verbose, "Received PlayFabParty Xbox GetEntityIdsFromXboxLiveUserIdsCompleted(%u) event", StateChange->stateChangeType);
 
 	const bool bWasSuccessful = StateChange->result == Party::PartyXblStateChangeResult::Succeeded;
 
@@ -1545,13 +1545,13 @@ void FPlayFabPartyManager::HandleGetEntityIdsFromXboxLiveUserIdsCompleted(const 
 	}
 	else
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("GetEntityIdsFromXboxLiveUserIds query failed. ErrorCode=[%u] Error=[%s]"), StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
+		UE_LOGF(LogPlayFabParty, Warning, "GetEntityIdsFromXboxLiveUserIds query failed. ErrorCode=[%u] Error=[%ls]", StateChange->errorDetail, *GetPlayFabPartyErrorMessage(StateChange->errorDetail));
 	}
 
 	FPlayFabPartySocket* Socket = SocketSubsystem.GetSocketFromContext(reinterpret_cast<uint64>(StateChange->asyncIdentifier));
 	if (!Socket)
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received GetEntityIdsFromXboxLiveUserIdsCompleted event after socket went away"));
+		UE_LOGF(LogPlayFabParty, Verbose, "Received GetEntityIdsFromXboxLiveUserIdsCompleted event after socket went away");
 		return;
 	}
 

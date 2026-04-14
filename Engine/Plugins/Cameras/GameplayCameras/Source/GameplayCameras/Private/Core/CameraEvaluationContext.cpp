@@ -182,12 +182,12 @@ void FCameraEvaluationContext::AutoCreateDirectorEvaluator()
 	{
 		if (!CameraAsset)
 		{
-			UE_LOG(LogCameraSystem, Error, TEXT("Activating an evaluation context without a camera!"));
+			UE_LOGF(LogCameraSystem, Error, "Activating an evaluation context without a camera!");
 			return;
 		}
 		if (!CameraAsset->GetCameraDirector())
 		{
-			UE_LOG(LogCameraSystem, Error, TEXT("Activating an evaluation context without a camera director!"));
+			UE_LOGF(LogCameraSystem, Error, "Activating an evaluation context without a camera director!");
 			return;
 		}
 
@@ -362,9 +362,9 @@ void FCameraEvaluationContext::ExecuteSetupAndTeardownRequests(FCameraDirectorEv
 			// which is possible but requries refactoring that away from FCameraSystemEvaluator, so leave that
 			// for later, especially since it's arguably wrong to try to activate main rigs in Activate/Deactivate.
 			UObject* RequestedCameraObject = Request.CameraRig ? (UObject*)Request.CameraRig : (UObject*)Request.CameraRigProxy;
-			UE_LOG(LogCameraSystem, Error, 
-					TEXT("Main layer camera rigs can only be activated/deactivated during the director's normal update. "
-	 					 "Ignoring request to activate/deactivate '%s'."),
+			UE_LOGF(LogCameraSystem, Error, 
+					"Main layer camera rigs can only be activated/deactivated during the director's normal update. "
+	 					 "Ignoring request to activate/deactivate '%ls'.",
 					*GetNameSafe(RequestedCameraObject));
 			continue;
 		}

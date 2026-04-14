@@ -497,7 +497,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 
 		if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: %s could not be activated due to GetUserAbilityActivationInhibited"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability));
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: %ls could not be activated due to GetUserAbilityActivationInhibited", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability));
 			UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("%s could not be activated due to GetUserAbilityActivationInhibited"), *GetNameSafe(Spec->Ability));
 		}
 		return false;
@@ -509,7 +509,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 	{
 		if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: %s could not be activated due to Cooldown (%s)"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: %ls could not be activated due to Cooldown (%ls)", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 			UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("%s could not be activated due to Cooldown (%s)"), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 		}
 		return false;
@@ -519,7 +519,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 	{
 		if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: %s could not be activated due to Cost (%s)"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: %ls could not be activated due to Cost (%ls)", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 			UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("%s could not be activated due to Cost (%s)"), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 		}
 		return false;
@@ -529,7 +529,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 	{	// If the ability's tags are blocked, or if it has a "Blocking" tag or is missing a "Required" tag, then it can't activate.
 		if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: %s could not be activated due to Blocking Tags or Missing Required Tags (%s)"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: %ls could not be activated due to Blocking Tags or Missing Required Tags (%ls)", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 			UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("%s could not be activated due to Blocking Tags or Missing Required Tags (%s)"), *GetNameSafe(Spec->Ability), OptionalRelevantTags ? *OptionalRelevantTags->ToStringSimple() : TEXT("Unknown"));
 		}
 		return false;
@@ -540,7 +540,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 	{
 		if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: %s could not be activated due to blocked input ID %d"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), Spec->InputID);
+			UE_LOGF(LogAbilitySystem, Verbose, "%ls: %ls could not be activated due to blocked input ID %d", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability), Spec->InputID);
 			UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("%s could not be activated due to blocked input ID %d"), *GetNameSafe(Spec->Ability), Spec->InputID);
 		}
 		return false;
@@ -553,7 +553,7 @@ bool UGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handl
 		{
 			if (FScopedCanActivateAbilityLogEnabler::IsLoggingEnabled())
 			{
-				UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: CanActivateAbility on %s failed, Blueprint override returned false"), *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability));
+				UE_LOGF(LogAbilitySystem, Verbose, "%ls: CanActivateAbility on %ls failed, Blueprint override returned false", *GetNameSafe(ActorInfo->OwnerActor.Get()), *GetNameSafe(Spec->Ability));
 				UE_VLOG(ActorInfo->OwnerActor.Get(), VLogAbilitySystem, Verbose, TEXT("CanActivateAbility on %s failed, Blueprint override returned false"), *GetNameSafe(Spec->Ability));
 			}
 
@@ -744,7 +744,7 @@ void UGameplayAbility::CancelAbility(const FGameplayAbilitySpecHandle Handle, co
 	{
 		if (ScopeLockCount > 0)
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("Attempting to cancel Ability %s but ScopeLockCount was greater than 0, adding cancel to the WaitingToExecute Array"), *GetName());
+			UE_LOGF(LogAbilitySystem, Verbose, "Attempting to cancel Ability %ls but ScopeLockCount was greater than 0, adding cancel to the WaitingToExecute Array", *GetName());
 			WaitingToExecute.Add(FPostLockDelegate::CreateUObject(this, &UGameplayAbility::CancelAbility, Handle, ActorInfo, ActivationInfo, bReplicateCancelAbility));
 			return;
 		}
@@ -774,7 +774,7 @@ bool UGameplayAbility::IsEndAbilityValid(const FGameplayAbilitySpecHandle Handle
 	// Ending an AbilityState may cause this to be invoked again
 	if ((bIsActive == false || bIsAbilityEnding == true) && GetInstancingPolicy() != EGameplayAbilityInstancingPolicy::NonInstanced)
 	{
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("IsEndAbilityValid returning false on Ability %s due to EndAbility being called multiple times"), *GetName());
+		UE_LOGF(LogAbilitySystem, Verbose, "IsEndAbilityValid returning false on Ability %ls due to EndAbility being called multiple times", *GetName());
 		return false;
 	}
 
@@ -782,7 +782,7 @@ bool UGameplayAbility::IsEndAbilityValid(const FGameplayAbilitySpecHandle Handle
 	UAbilitySystemComponent* AbilityComp = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
 	if (AbilityComp == nullptr)
 	{
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("IsEndAbilityValid returning false on Ability %s due to AbilitySystemComponent being invalid"), *GetName());
+		UE_LOGF(LogAbilitySystem, Verbose, "IsEndAbilityValid returning false on Ability %ls due to AbilitySystemComponent being invalid", *GetName());
 		return false;
 	}
 
@@ -792,7 +792,7 @@ bool UGameplayAbility::IsEndAbilityValid(const FGameplayAbilitySpecHandle Handle
 
 	if (!bIsSpecActive)
 	{
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("IsEndAbilityValid returning false on Ability %s due spec not being active"), *GetName());
+		UE_LOGF(LogAbilitySystem, Verbose, "IsEndAbilityValid returning false on Ability %ls due spec not being active", *GetName());
 		return false;
 	}
 
@@ -805,7 +805,7 @@ void UGameplayAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const
 	{
 		if (ScopeLockCount > 0)
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("Attempting to end Ability %s but ScopeLockCount was greater than 0, adding end to the WaitingToExecute Array"), *GetName());
+			UE_LOGF(LogAbilitySystem, Verbose, "Attempting to end Ability %ls but ScopeLockCount was greater than 0, adding end to the WaitingToExecute Array", *GetName());
 			WaitingToExecute.Add(FPostLockDelegate::CreateUObject(this, &UGameplayAbility::EndAbility, Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled));
 			return;
 		}
@@ -915,7 +915,7 @@ void UGameplayAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle, 
 	}
 	else if (bHasBlueprintActivateFromEvent)
 	{
-		UE_LOG(LogAbilitySystem, Warning, TEXT("Ability %s expects event data but none is being supplied. Use 'Activate Ability' instead of 'Activate Ability From Event' in the Blueprint."), *GetName());
+		UE_LOGF(LogAbilitySystem, Warning, "Ability %ls expects event data but none is being supplied. Use 'Activate Ability' instead of 'Activate Ability From Event' in the Blueprint.", *GetName());
 		constexpr bool bReplicateEndAbility = false;
 		constexpr bool bWasCancelled = true;
 		EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
@@ -1097,7 +1097,7 @@ bool UGameplayAbility::CheckCooldown(const FGameplayAbilitySpecHandle Handle, co
 		{
 			// Unless this function is overridden, a CooldownGameplayEffectClass that doesn't grant tags isn't effective as cooldown. 
 			// Log a runtime warning when an ability's cooldown is checked while having this misconfiguration.
-			UE_LOG(LogAbilitySystem, Warning, TEXT("CooldownGameplayEffectClass '%s' grants no tags. A GameplayEffect class must grant tags (Component: Grant Tags to Target Actor) to be used as cooldown."), *CooldownGameplayEffectClass->GetName());
+			UE_LOGF(LogAbilitySystem, Warning, "CooldownGameplayEffectClass '%ls' grants no tags. A GameplayEffect class must grant tags (Component: Grant Tags to Target Actor) to be used as cooldown.", *CooldownGameplayEffectClass->GetName());
 		}
 	}
 	return true;
@@ -1570,7 +1570,7 @@ void UGameplayAbility::OnGameplayTaskInitialized(UGameplayTask& Task)
 void UGameplayAbility::OnGameplayTaskActivated(UGameplayTask& Task)
 {
 	UE_VLOG(CastChecked<AActor>(GetOuter()), LogGameplayTasks, VeryVerbose, TEXT("GameplayAbility Task Started %s"), *Task.GetName());
-	UE_LOG(LogGameplayTasks, VeryVerbose, TEXT("GameplayAbility Task Started %s"), *Task.GetName());
+	UE_LOGF(LogGameplayTasks, VeryVerbose, "GameplayAbility Task Started %ls", *Task.GetName());
 
 	ActiveTasks.Add(&Task);
 }
@@ -1578,7 +1578,7 @@ void UGameplayAbility::OnGameplayTaskActivated(UGameplayTask& Task)
 void UGameplayAbility::OnGameplayTaskDeactivated(UGameplayTask& Task)
 {
 	UE_VLOG(CastChecked<AActor>(GetOuter()), LogGameplayTasks, VeryVerbose, TEXT("GameplayAbility Task Ended %s"), *Task.GetName());
-	UE_LOG(LogGameplayTasks, VeryVerbose, TEXT("GameplayAbility Task Ended %s"), *Task.GetName());
+	UE_LOGF(LogGameplayTasks, VeryVerbose, "GameplayAbility Task Ended %ls", *Task.GetName());
 
 	ActiveTasks.Remove(&Task);
 

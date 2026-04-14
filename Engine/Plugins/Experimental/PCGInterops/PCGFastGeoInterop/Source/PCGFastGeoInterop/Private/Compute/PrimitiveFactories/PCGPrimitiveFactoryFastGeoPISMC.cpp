@@ -149,7 +149,7 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 
 	if (!Result.Container)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to create a runtime FastGeoContainer, geometry will not be created."));
+		UE_LOGF(LogPCG, Error, "Failed to create a runtime FastGeoContainer, geometry will not be created.");
 		return true;
 	}
 

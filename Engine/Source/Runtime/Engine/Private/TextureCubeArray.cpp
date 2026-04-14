@@ -58,7 +58,7 @@ public:
 			FTexture2DMipMap& Mip = Mips[MipIndex];
 			if (Mip.BulkData.GetBulkDataSize() <= 0)
 			{
-				UE_LOG(LogTexture, Error, TEXT("Corrupt texture [%s]! Missing bulk data for MipIndex=%d"), *InOwner->GetFullName(), MipIndex);
+				UE_LOGF(LogTexture, Error, "Corrupt texture [%ls]! Missing bulk data for MipIndex=%d", *InOwner->GetFullName(), MipIndex);
 			}
 			else
 			{
@@ -340,7 +340,7 @@ UTextureCubeArray* UTextureCubeArray::CreateTransient(int32 InSizeX, int32 InSiz
 	}
 	else
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Invalid parameters specified for UTextureCubeArray::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Invalid parameters specified for UTextureCubeArray::CreateTransient()");
 	}
 	return NewTexture;
 }
@@ -393,7 +393,7 @@ const FTexturePlatformData* UTextureCubeArray::GetPlatformData() const
 	if (PrivatePlatformData && !PrivatePlatformData->IsAsyncWorkComplete())
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTextureCubeArray::GetPlatformDataStall);
-		UE_LOG(LogTexture, Log, TEXT("Call to GetPlatformData() is forcing a wait on data that is not yet ready."));
+		UE_LOGF(LogTexture, Log, "Call to GetPlatformData() is forcing a wait on data that is not yet ready.");
 
 		FText Msg = FText::Format(LOCTEXT("WaitOnTextureCompilation", "Waiting on texture compilation {0} ..."), FText::FromString(GetName()));
 		FScopedSlowTask Progress(1.f, Msg, true);
@@ -448,11 +448,11 @@ FTextureResource* UTextureCubeArray::CreateResource()
 #endif
 	else if (GetNumMips() == 0)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("%s contains no miplevels! Please delete."), *GetFullName());
+		UE_LOGF(LogTexture, Warning, "%ls contains no miplevels! Please delete.", *GetFullName());
 	}
 	else if (!FormatInfo.Supported)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("%s cannot be created, rhi does not support format %s."), *GetFullName(), FormatInfo.Name);
+		UE_LOGF(LogTexture, Warning, "%ls cannot be created, rhi does not support format %ls.", *GetFullName(), FormatInfo.Name);
 	}
 	return nullptr;
 }
@@ -644,19 +644,19 @@ ENGINE_API bool UTextureCubeArray::CheckArrayTexturesCompatibility()
 
 		if (TextureSourceCmp.GetSizeX() != SizeX || TextureSourceCmp.GetSizeY() != SizeY)
 		{
-			UE_LOG(LogTexture, Warning, TEXT("TextureCubeArray creation failed. Textures %s and %s have different sizes."), *TextureName, *TextureNameCmp);
+			UE_LOGF(LogTexture, Warning, "TextureCubeArray creation failed. Textures %ls and %ls have different sizes.", *TextureName, *TextureNameCmp);
 			bError = true;
 		}
 
 		if (TextureSourceCmp.GetNumSlices() != NumSlices)
 		{
-			UE_LOG(LogTexture, Warning, TEXT("TextureCubeArray creation failed. Textures %s and %s have different number of faces (some are long/lat, some are not)."), *TextureName, *TextureNameCmp);
+			UE_LOGF(LogTexture, Warning, "TextureCubeArray creation failed. Textures %ls and %ls have different number of faces (some are long/lat, some are not).", *TextureName, *TextureNameCmp);
 			bError = true;
 		}
 
 		if (SourceFormatCmp != SourceFormat)
 		{
-			UE_LOG(LogTexture, Warning, TEXT("TextureCubeArray creation failed. Textures %s and %s have incompatible pixel formats."), *TextureName, *TextureNameCmp);
+			UE_LOGF(LogTexture, Warning, "TextureCubeArray creation failed. Textures %ls and %ls have incompatible pixel formats.", *TextureName, *TextureNameCmp);
 			bError = true;
 		}
 	}
@@ -868,7 +868,7 @@ ENGINE_API void UTextureCubeArray::PostEditChangeProperty(FPropertyChangedEvent&
 			UTextureCube * SourceTexture = SourceTextures[i];
 			if (SourceTexture && !SourceTexture->Source.IsValid())
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Texture has no Source, cannot be used [%s]"), *SourceTexture->GetFullName());
+				UE_LOGF(LogTexture, Warning, "Texture has no Source, cannot be used [%ls]", *SourceTexture->GetFullName());
 				SourceTextures[i] = nullptr;
 			}
 		}

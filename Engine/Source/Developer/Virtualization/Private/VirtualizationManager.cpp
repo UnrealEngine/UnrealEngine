@@ -153,7 +153,7 @@ public:
 			if (Request.GetIdentifier().IsZero())
 			{
 				Request.SetError();
-				UE_LOG(LogVirtualization, Error, TEXT("Attempting to pull a virtualized payload with an invalid FIoHash"));
+				UE_LOGF(LogVirtualization, Error, "Attempting to pull a virtualized payload with an invalid FIoHash");
 			}
 			else if (!UniquePayloads.Contains(Request.GetIdentifier()))
 			{
@@ -210,7 +210,7 @@ public:
 
 				CurrentRequests.RemoveAtSwap(Index);
 
-				UE_LOG(LogVirtualization, VeryVerbose, TEXT("[%s] pulled payload '%s'"), *Backend.GetDebugName(), *LexToString(Request.GetIdentifier()));
+				UE_LOGF(LogVirtualization, VeryVerbose, "[%ls] pulled payload '%ls'", *Backend.GetDebugName(), *LexToString(Request.GetIdentifier()));
 			}
 			else
 			{
@@ -355,7 +355,7 @@ FVirtualizationManager::FRegistedFactories FindBackendFactories()
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("Duplicate IBackendFactory found! Name '%s'"), *FactoryName.ToString());
+			UE_LOGF(LogVirtualization, Error, "Duplicate IBackendFactory found! Name '%ls'", *FactoryName.ToString());
 		}
 	}
 
@@ -476,20 +476,20 @@ namespace Profiling
 	{
 		if (!HasProfilingData())
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("Skipping profile data as there was no activity to report"));
+			UE_LOGF(LogVirtualization, Display, "Skipping profile data as there was no activity to report");
 			return; // Early out if we have no data
 		}
 
-		UE_LOG(LogVirtualization, Display, TEXT(""));
-		UE_LOG(LogVirtualization, Display, TEXT("Virtualization ProfileData"));
-		UE_LOG(LogVirtualization, Display, TEXT("============================================================================================="));
+		UE_LOGF(LogVirtualization, Display, "");
+		UE_LOGF(LogVirtualization, Display, "Virtualization ProfileData");
+		UE_LOGF(LogVirtualization, Display, "=============================================================================================");
 
 		auto PrintStats = [](const TCHAR* Name, const TMap<FString, FCookStats::CallStats>& Stats)
 			{
 				if (HasProfilingData(Stats))
 				{
-					UE_LOG(LogVirtualization, Display, TEXT("%-40s|%10s|%15s|%12s|%11s|"), Name, TEXT("TotalCount"), TEXT("TotalSize (MiB)"), TEXT("TotalTime(s)"), TEXT("AvgTime(ms)"));
-					UE_LOG(LogVirtualization, Display, TEXT("----------------------------------------|----------|---------------|------------|-----------|"));
+					UE_LOGF(LogVirtualization, Display, "%-40ls|%10ls|%15ls|%12ls|%11ls|", Name, TEXT("TotalCount"), TEXT("TotalSize (MiB)"), TEXT("TotalTime(s)"), TEXT("AvgTime(ms)"));
+					UE_LOGF(LogVirtualization, Display, "----------------------------------------|----------|---------------|------------|-----------|");
 
 					for (const auto& Iterator : Stats)
 					{
@@ -498,7 +498,7 @@ namespace Profiling
 						const double DataSizeMB = (double)Iterator.Value.GetAccumulatedValueAnyThread(FCookStats::CallStats::EHitOrMiss::Hit, FCookStats::CallStats::EStatType::Bytes) / (1024.0f * 1024.0f);
 						const double AvgTime = Count > 0 ? (TotalTime * 1000.0) / static_cast<double>(Count) : 0.0;
 
-						UE_LOG(LogVirtualization, Display, TEXT("%-40.40s|%10lld|%15.1lf|%12.1lf|%11.0lf|"),
+						UE_LOGF(LogVirtualization, Display, "%-40.40ls|%10lld|%15.1lf|%12.1lf|%11.0lf|",
 							*Iterator.Key,
 							Count,
 							DataSizeMB,
@@ -506,7 +506,7 @@ namespace Profiling
 							AvgTime);
 					}
 
-					UE_LOG(LogVirtualization, Display, TEXT("============================================================================================="));
+					UE_LOGF(LogVirtualization, Display, "=============================================================================================");
 				}
 			};
 
@@ -550,7 +550,7 @@ FVirtualizationManager::~FVirtualizationManager()
 		IConsoleManager::Get().UnregisterConsoleObject(ConsoleObject);
 	}
 
-	UE_LOG(LogVirtualization, Verbose, TEXT("Destroying backends"));
+	UE_LOGF(LogVirtualization, Verbose, "Destroying backends");
 
 	CacheStorageBackends.Empty();
 	PersistentStorageBackends.Empty();
@@ -558,14 +558,14 @@ FVirtualizationManager::~FVirtualizationManager()
 
 	AllBackends.Empty(); // This will delete all backends and beyond this point all references to them are invalid
 
-	UE_LOG(LogVirtualization, Verbose, TEXT("Virtualization manager destroyed"));
+	UE_LOGF(LogVirtualization, Verbose, "Virtualization manager destroyed");
 }
 
 bool FVirtualizationManager::Initialize(const FInitParams& InitParams)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualizationManager::Initialize);
 
-	UE_LOG(LogVirtualization, Display, TEXT("Initializing the virtualization manager..."));
+	UE_LOGF(LogVirtualization, Display, "Initializing the virtualization manager...");
 
 	// TODO: Ideally we'd break this down further, or at least have a FScopedSlowTask for each
 	// backend initialization but the slow task system will only update the UI every 0.2 seconds
@@ -589,7 +589,7 @@ bool FVirtualizationManager::Initialize(const FInitParams& InitParams)
 
 	MountBackends(InitParams.ConfigFile);
 
-	UE_LOG(LogVirtualization, Display, TEXT("Virtualization manager initialization completed"));
+	UE_LOGF(LogVirtualization, Display, "Virtualization manager initialization completed");
 
 	return true;
 }
@@ -712,7 +712,7 @@ bool FVirtualizationManager::PushData(TArrayView<FPushRequest> Requests, EStorag
 
 		if (!ShouldVirtualize(Request.GetContext()))
 		{
-			UE_LOG(	LogVirtualization, Verbose, TEXT("Pushing payload (id: %s) with context ('%s') was prevented by filtering"),
+			UE_LOGF(	LogVirtualization, Verbose, "Pushing payload (id: %ls) with context ('%ls') was prevented by filtering",
 					*LexToString(Request.GetIdentifier()), 
 					*Request.GetContext());
 			
@@ -743,14 +743,14 @@ bool FVirtualizationManager::PushData(TArrayView<FPushRequest> Requests, EStorag
 	{
 		if (Backend->TryConnect(bAllowBackendReconnection) != IVirtualizationBackend::EConnectionStatus::Connected)
 		{
-			UE_LOG(LogVirtualization, Verbose, TEXT("Cannot push to backend  '%s' as it was unable to connect"), *Backend->GetDebugName());
+			UE_LOGF(LogVirtualization, Verbose, "Cannot push to backend  '%ls' as it was unable to connect", *Backend->GetDebugName());
 			continue;
 		}
 
 		const bool bResult = TryPushDataToBackend(*Backend, ValidatedRequests);
 
-		UE_CLOG(bResult == true, LogVirtualization, Verbose, TEXT("[%s] Pushed '%d' payload(s)"), *Backend->GetDebugName(), ValidatedRequests.Num());
-		UE_CLOG(bResult == false, LogVirtualization, Error, TEXT("[%s] Failed to push '%d' payload(s)"), *Backend->GetDebugName(), ValidatedRequests.Num());
+		UE_CLOGF(bResult == true, LogVirtualization, Verbose, "[%ls] Pushed '%d' payload(s)", *Backend->GetDebugName(), ValidatedRequests.Num());
+		UE_CLOGF(bResult == false, LogVirtualization, Error, "[%ls] Failed to push '%d' payload(s)", *Backend->GetDebugName(), ValidatedRequests.Num());
 
 		if (!bResult)
 		{
@@ -774,7 +774,7 @@ bool FVirtualizationManager::PushData(TArrayView<FPushRequest> Requests, EStorag
 		}
 	}
 
-	UE_CLOG(ErrorCount == Backends.Num(), LogVirtualization, Error, TEXT("Failed to push '%d' payload(s) to any backend"), ValidatedRequests.Num());
+	UE_CLOGF(ErrorCount == Backends.Num(), LogVirtualization, Error, "Failed to push '%d' payload(s) to any backend", ValidatedRequests.Num());
 
 	// Now we need to update the statuses of the original list of requests with those from our validated list
 	for (int32 Index = 0; Index < Requests.Num(); ++Index)
@@ -798,7 +798,7 @@ bool FVirtualizationManager::PullData(TArrayView<FPullRequest> Requests)
 	if (PullEnabledBackends.IsEmpty())
 	{
 		// TODO: See below, should errors here be fatal?
-		UE_LOG(LogVirtualization, Error, TEXT("Failed to pull payload(s) as there are no backends mounted!'"));
+		UE_LOGF(LogVirtualization, Error, "Failed to pull payload(s) as there are no backends mounted!'");
 		return false;
 	}
 
@@ -822,7 +822,7 @@ bool FVirtualizationManager::PullData(TArrayView<FPullRequest> Requests)
 			// code handles it properly.
 			// Could be worth extending ::PullData to return error codes instead so we can make a better distinction 
 			// between the payload not being found in any of the backends and one or more of the backends failing.
-			UE_LOG(LogVirtualization, Error, TEXT("Payload '%s' failed to be pulled from any backend"), *LexToString(Request.GetIdentifier()));
+			UE_LOGF(LogVirtualization, Error, "Payload '%ls' failed to be pulled from any backend", *LexToString(Request.GetIdentifier()));
 
 			bSuccess = false;
 		}
@@ -872,7 +872,7 @@ EQueryResult FVirtualizationManager::QueryPayloadStatuses(TArrayView<const FIoHa
 		{
 			if (Backend->TryConnect(bAllowBackendReconnection) != IVirtualizationBackend::EConnectionStatus::Connected)
 			{
-				UE_LOG(LogVirtualization, Verbose, TEXT("Cannot query backend  '%s' as it was unable to connect"), *Backend->GetDebugName());
+				UE_LOGF(LogVirtualization, Verbose, "Cannot query backend  '%ls' as it was unable to connect", *Backend->GetDebugName());
 				continue;
 			}
 
@@ -1033,7 +1033,7 @@ TArray<FBackendStats> FVirtualizationManager::GetBackendStatistics() const
 
 void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& ConfigFile)
 {
-	UE_LOG(LogVirtualization, Display, TEXT("Loading virtualization manager settings from config files..."));
+	UE_LOGF(LogVirtualization, Display, "Loading virtualization manager settings from config files...");
 
 	const TCHAR* LegacyConfigSection = TEXT("Core.ContentVirtualization");
 	const TCHAR* ConfigSection = TEXT("Core.VirtualizationModule");
@@ -1048,7 +1048,7 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 			ConfigFile.GetString(ConfigSection, TEXT("BackendGraph"), BackendGraphName);
 		}
 
-		UE_LOG(LogVirtualization, Display, TEXT("\tBackendGraphName : %s"), *BackendGraphName);
+		UE_LOGF(LogVirtualization, Display, "\tBackendGraphName : %ls", *BackendGraphName);
 	}
 
 	{
@@ -1057,18 +1057,18 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 		// This can also be cleaned up for 5.1 shipping.
 		if (ConfigFile.GetBool(LegacyConfigSection, TEXT("EnablePushToBackend"), bAllowPackageVirtualization))
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("\tFound legacy ini file setting [Core.ContentVirtualization].EnablePushToBackend, rename to [Core.VirtualizationModule].EnablePayloadVirtualization"));
+			UE_LOGF(LogVirtualization, Warning, "\tFound legacy ini file setting [Core.ContentVirtualization].EnablePushToBackend, rename to [Core.VirtualizationModule].EnablePayloadVirtualization");
 		}
 		else if (ConfigFile.GetBool(ConfigSection, TEXT("EnablePushToBackend"), bAllowPackageVirtualization))
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("\tFound legacy ini file setting [Core.VirtualizationModule].EnablePushToBackend, rename to [Core.VirtualizationModule].EnablePayloadVirtualization"));
+			UE_LOGF(LogVirtualization, Warning, "\tFound legacy ini file setting [Core.VirtualizationModule].EnablePushToBackend, rename to [Core.VirtualizationModule].EnablePayloadVirtualization");
 		}
 		else
 		{
 			ConfigFile.GetBool(ConfigSection, TEXT("EnablePayloadVirtualization"), bAllowPackageVirtualization);
 		}
 
-		UE_LOG(LogVirtualization, Display, TEXT("\tEnablePayloadVirtualization : %s"), bAllowPackageVirtualization ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogVirtualization, Display, "\tEnablePayloadVirtualization : %ls", bAllowPackageVirtualization ? TEXT("true") : TEXT("false"));
 	}
 
 	{
@@ -1076,7 +1076,7 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 		if (ConfigFile.GetBool(LegacyConfigSection, TEXT("EnableCacheAfterPull"), bCacheOnPull) ||
 			ConfigFile.GetBool(ConfigSection, TEXT("EnableCacheAfterPull"), bCacheOnPull))
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("\tEnableCacheAfterPull is deprecated, replace with 'EnableCacheOnPull=True|False'"));
+			UE_LOGF(LogVirtualization, Warning, "\tEnableCacheAfterPull is deprecated, replace with 'EnableCacheOnPull=True|False'");
 		}
 		else
 		{
@@ -1088,7 +1088,7 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 			EnumRemoveFlags(CachingPolicy, ECachingPolicy::CacheOnPull);
 		}
 
-		UE_LOG(LogVirtualization, Display, TEXT("\tEnableCacheOnPull : %s"), EnumHasAllFlags(CachingPolicy, ECachingPolicy::CacheOnPull) ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogVirtualization, Display, "\tEnableCacheOnPull : %ls", EnumHasAllFlags(CachingPolicy, ECachingPolicy::CacheOnPull) ? TEXT("true") : TEXT("false"));
 	}
 
 	{
@@ -1100,7 +1100,7 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 			EnumRemoveFlags(CachingPolicy, ECachingPolicy::CacheOnPush);
 		}
 		
-		UE_LOG(LogVirtualization, Display, TEXT("\tEnableCacheOnPush : %s"),  EnumHasAllFlags(CachingPolicy, ECachingPolicy::CacheOnPush) ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogVirtualization, Display, "\tEnableCacheOnPush : %ls",  EnumHasAllFlags(CachingPolicy, ECachingPolicy::CacheOnPush) ? TEXT("true") : TEXT("false"));
 	}
 
 	{
@@ -1114,7 +1114,7 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 
 	{
 		ConfigFile.GetString(ConfigSection, TEXT("VirtualizationProcessTag"), VirtualizationProcessTag);
-		UE_LOG(LogVirtualization, Display, TEXT("\tVirtualizationProcessTag : %s"), *VirtualizationProcessTag);
+		UE_LOGF(LogVirtualization, Display, "\tVirtualizationProcessTag : %ls", *VirtualizationProcessTag);
 	}
 
 	{
@@ -1124,16 +1124,16 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 		{
 			if (!LexTryParseString(FilteringMode, FilterModeString))
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("[Core.VirtualizationModule].FilterMode was an invalid value! Allowed: 'OptIn'|'OptOut' Found '%s'"), *FilterModeString);
+				UE_LOGF(LogVirtualization, Error, "[Core.VirtualizationModule].FilterMode was an invalid value! Allowed: 'OptIn'|'OptOut' Found '%ls'", *FilterModeString);
 			}
 		}
 
-		UE_LOG(LogVirtualization, Display, TEXT("\tFilterMode : %s"), LexToString(FilteringMode));
+		UE_LOGF(LogVirtualization, Display, "\tFilterMode : %ls", LexToString(FilteringMode));
 	}
 
 	{
 		ConfigFile.GetBool(ConfigSection, TEXT("FilterMapContent"), bFilterMapContent);
-		UE_LOG(LogVirtualization, Display, TEXT("\tFilterMapContent : %s"), bFilterMapContent ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogVirtualization, Display, "\tFilterMapContent : %ls", bFilterMapContent ? TEXT("true") : TEXT("false"));
 	}
 
 
@@ -1141,18 +1141,18 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 	if (ConfigFile.GetArray(LegacyConfigSection, TEXT("DisabledAsset"), DisabledAssetTypesFromIni) > 0 ||
 		ConfigFile.GetArray(ConfigSection, TEXT("DisabledAsset"), DisabledAssetTypesFromIni) > 0)
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("\tVirtualization is disabled for payloads of the following assets:"));
+		UE_LOGF(LogVirtualization, Display, "\tVirtualization is disabled for payloads of the following assets:");
 		DisabledAssetTypes.Reserve(DisabledAssetTypesFromIni.Num());
 		for(const FString& AssetType : DisabledAssetTypesFromIni)
 		{ 
-			UE_LOG(LogVirtualization, Display, TEXT("\t\t%s"), *AssetType);
+			UE_LOGF(LogVirtualization, Display, "\t\t%ls", *AssetType);
 			DisabledAssetTypes.Add(FName(AssetType));
 		}	
 	}
 
 	{
 		ConfigFile.GetBool(ConfigSection, TEXT("AllowSubmitIfVirtualizationFailed"), bAllowSubmitIfVirtualizationFailed);
-		UE_LOG(LogVirtualization, Display, TEXT("\tAllowSubmitIfVirtualizationFailed : %s"), bAllowSubmitIfVirtualizationFailed ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogVirtualization, Display, "\tAllowSubmitIfVirtualizationFailed : %ls", bAllowSubmitIfVirtualizationFailed ? TEXT("true") : TEXT("false"));
 	}
 
 #if UE_VIRTUALIZATION_CONNECTION_LAZY_INIT == 0
@@ -1176,15 +1176,15 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 		}
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("\tLazyInitConnections : %s"), bLazyInitConnections ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogVirtualization, Display, "\tLazyInitConnections : %ls", bLazyInitConnections ? TEXT("true") : TEXT("false"));
 #else
 	bLazyInitConnections = true;
-	UE_LOG(LogVirtualization, Display, TEXT("\tLazyInitConnections : true (set by code)"));
+	UE_LOGF(LogVirtualization, Display, "\tLazyInitConnections : true (set by code)");
 #endif //UE_VIRTUALIZATION_CONNECTION_LAZY_INIT
 
 	{
 		ConfigFile.GetBool(ConfigSection, TEXT("UseLegacyErrorHandling"), bUseLegacyErrorHandling);
-		UE_LOG(LogVirtualization, Display, TEXT("\tUseLegacyErrorHandling : %s"), bUseLegacyErrorHandling ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogVirtualization, Display, "\tUseLegacyErrorHandling : %ls", bUseLegacyErrorHandling ? TEXT("true") : TEXT("false"));
 	}
 
 	{
@@ -1199,12 +1199,12 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 
 	{
 		ConfigFile.GetBool(ConfigSection, TEXT("ForceCachingOnPull"), bForceCachingOnPull);
-		UE_LOG(LogVirtualization, Display, TEXT("\tForceCachingOnPull : %s"), bForceCachingOnPull ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogVirtualization, Display, "\tForceCachingOnPull : %ls", bForceCachingOnPull ? TEXT("true") : TEXT("false"));
 	}
 
 	{
 		ConfigFile.GetBool(ConfigSection, TEXT("AllowBackendReconnection"), bAllowBackendReconnection);
-		UE_LOG(LogVirtualization, Display, TEXT("\tAllowBackendReconnection : %s"), bAllowBackendReconnection ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogVirtualization, Display, "\tAllowBackendReconnection : %ls", bAllowBackendReconnection ? TEXT("true") : TEXT("false"));
 	}
 
 	{
@@ -1213,11 +1213,11 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 		
 		if (ShouldRetryWhenUnattended())
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("\tUnattendedRetryTimer : %d retries every %d(s)"), UnattendedRetryCount, UnattendedRetryTimer);
+			UE_LOGF(LogVirtualization, Display, "\tUnattendedRetryTimer : %d retries every %d(s)", UnattendedRetryCount, UnattendedRetryTimer);
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("\tUnattendedRetries : disabled"));
+			UE_LOGF(LogVirtualization, Display, "\tUnattendedRetries : disabled");
 		}
 	}
 
@@ -1227,13 +1227,13 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 		if (ConfigFile.GetBool(LegacyConfigSection, TEXT("FilterEngineContent"), bDummyValue) ||
 			ConfigFile.GetBool(ConfigSection, TEXT("FilterEngineContent"), bDummyValue))
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("\tFilterEngineContent is now deprecated (engine content is never virtualized) please update before compatibility is removed in UE 5.9"));
+			UE_LOGF(LogVirtualization, Error, "\tFilterEngineContent is now deprecated (engine content is never virtualized) please update before compatibility is removed in UE 5.9");
 		}
 
 		if (ConfigFile.GetBool(LegacyConfigSection, TEXT("FilterEnginePluginContent"), bDummyValue) ||
 			ConfigFile.GetBool(ConfigSection, TEXT("FilterEnginePluginContent"), bDummyValue))
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("\tFilterEnginePluginContent is now deprecated (engine content is never virtualized) please update before compatibility is removed in UE 5.9"));
+			UE_LOGF(LogVirtualization, Error, "\tFilterEnginePluginContent is now deprecated (engine content is never virtualized) please update before compatibility is removed in UE 5.9");
 		}
 	}
 
@@ -1258,10 +1258,10 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 
 		if (!LegacyEntries.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("\tFound %d legacy ini file settings under [Core.ContentVirtualization] that should be moved to [Core.VirtualizationModule], please update before compatibility is removed in UE 5.9"), LegacyEntries.Num());
+			UE_LOGF(LogVirtualization, Error, "\tFound %d legacy ini file settings under [Core.ContentVirtualization] that should be moved to [Core.VirtualizationModule], please update before compatibility is removed in UE 5.9", LegacyEntries.Num());
 			for (const FString& LegacyEntry : LegacyEntries)
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("\t\t%s"), *LegacyEntry);
+				UE_LOGF(LogVirtualization, Error, "\t\t%ls", *LegacyEntry);
 			}
 		}
 	}
@@ -1272,13 +1272,13 @@ void FVirtualizationManager::ApplySettingsFromFromCmdline()
 	if (!bLazyInitConnections && IsCmdLineParamSet(TEXT("VALazyInitConnections"), TEXT("VA-LazyInitConnections")))
 	{
 		bLazyInitConnections = true;
-		UE_LOG(LogVirtualization, Display, TEXT("Cmdline has set the virtualization system backends to lazy init their connections"));
+		UE_LOGF(LogVirtualization, Display, "Cmdline has set the virtualization system backends to lazy init their connections");
 	}
 
 	if (bAllowPackageVirtualization && IsCmdLineParamSet(TEXT("VASkipPkgVirtualization"), TEXT("VA-SkipPkgVirtualization")))
 	{
 		bAllowPackageVirtualization = false;
-		UE_LOG(LogVirtualization, Warning, TEXT("The virtualization process has been disabled via the command line"));
+		UE_LOGF(LogVirtualization, Warning, "The virtualization process has been disabled via the command line");
 	}
 }
 
@@ -1287,7 +1287,7 @@ void FVirtualizationManager::ApplySettingsFromCVar()
 	if (!bLazyInitConnections && CVarLazyInitConnections.GetValueOnAnyThread())
 	{
 		bLazyInitConnections = true;
-		UE_LOG(LogVirtualization, Display, TEXT("CVar has set the virtualization system backends to lazy init their connections"));
+		UE_LOGF(LogVirtualization, Display, "CVar has set the virtualization system backends to lazy init their connections");
 	}
 }
 
@@ -1296,19 +1296,19 @@ void FVirtualizationManager::ApplyDebugSettingsFromFromCmdline()
 	if (IsCmdLineParamSet(TEXT("VASingleThreaded"), TEXT("VA-SingleThreaded")))
 	{
 		DebugValues.bSingleThreaded = true;
-		UE_LOG(LogVirtualization, Warning, TEXT("Cmdline has set the virtualization system to run single threaded"));
+		UE_LOGF(LogVirtualization, Warning, "Cmdline has set the virtualization system to run single threaded");
 	}
 
 	if (IsCmdLineParamSet(TEXT("VAValidatePushes"), TEXT("VA-ValidatePushes")))
 	{
 		DebugValues.bValidateAfterPush = true;
-		UE_LOG(LogVirtualization, Warning, TEXT("Cmdline has set the virtualization system to pull each payload after pushing to either local or persistent storage"));
+		UE_LOGF(LogVirtualization, Warning, "Cmdline has set the virtualization system to pull each payload after pushing to either local or persistent storage");
 	}
 
 	FString CmdlineGraphName;
 	if (IsCmdLineValueSet(TEXT("-VABackendGraph="), TEXT("-VA-BackendGraph="), CmdlineGraphName))
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("Backend graph overridden from the cmdline: '%s'"), *CmdlineGraphName);
+		UE_LOGF(LogVirtualization, Display, "Backend graph overridden from the cmdline: '%ls'", *CmdlineGraphName);
 		BackendGraphName = CmdlineGraphName;
 	}
 
@@ -1317,10 +1317,10 @@ void FVirtualizationManager::ApplyDebugSettingsFromFromCmdline()
 	{
 		MissOptions.ParseIntoArray(DebugValues.MissBackends, TEXT("+"), true);
 
-		UE_LOG(LogVirtualization, Warning, TEXT("Cmdline has disabled payload pulling for the following backends:"));
+		UE_LOGF(LogVirtualization, Warning, "Cmdline has disabled payload pulling for the following backends:");
 		for (const FString& Backend : DebugValues.MissBackends)
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("\t%s"), *Backend);
+			UE_LOGF(LogVirtualization, Warning, "\t%ls", *Backend);
 		}
 	}
 
@@ -1329,7 +1329,7 @@ void FVirtualizationManager::ApplyDebugSettingsFromFromCmdline()
 	{
 		DebugValues.MissChance = FMath::Clamp(DebugValues.MissChance, 0.0f, 100.0f);
 
-		UE_LOG(LogVirtualization, Warning, TEXT("Cmdline has set a %.1f%% chance of a payload pull failing"), DebugValues.MissChance);
+		UE_LOGF(LogVirtualization, Warning, "Cmdline has set a %.1f%% chance of a payload pull failing", DebugValues.MissChance);
 	}
 }
 
@@ -1347,11 +1347,11 @@ void FVirtualizationManager::RegisterConsoleCommands()
 
 				if (this->bAllowPackageVirtualization)
 				{
-					UE_LOG(LogVirtualization, Display, TEXT("The virtualization process has been enabled via the cvar 'VA.SkipPkgVirtualization'"));
+					UE_LOGF(LogVirtualization, Display, "The virtualization process has been enabled via the cvar 'VA.SkipPkgVirtualization'");
 				}
 				else
 				{
-					UE_LOG(LogVirtualization, Display, TEXT("The virtualization process has been disabled via the cvar 'VA.SkipPkgVirtualization'"));
+					UE_LOGF(LogVirtualization, Display, "The virtualization process has been disabled via the cvar 'VA.SkipPkgVirtualization'");
 				}
 			};
 
@@ -1366,7 +1366,7 @@ void FVirtualizationManager::RegisterConsoleCommands()
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("CVar VA.AllowPkgVirtualization could not be found and will not function"));
+			UE_LOGF(LogVirtualization, Warning, "CVar VA.AllowPkgVirtualization could not be found and will not function");
 		}
 #else
 		bool bOriginalValue = bAllowPackageVirtualization;
@@ -1381,11 +1381,11 @@ void FVirtualizationManager::RegisterConsoleCommands()
 			{
 				if (CVar->GetBool())
 				{
-					UE_LOG(LogVirtualization, Display, TEXT("The virtualization process has been enabled via the cvar 'VA.SkipPkgVirtualization'"));
+					UE_LOGF(LogVirtualization, Display, "The virtualization process has been enabled via the cvar 'VA.SkipPkgVirtualization'");
 				}
 				else
 				{
-					UE_LOG(LogVirtualization, Display, TEXT("The virtualization process has been disabled via the cvar 'VA.SkipPkgVirtualization'"));
+					UE_LOGF(LogVirtualization, Display, "The virtualization process has been disabled via the cvar 'VA.SkipPkgVirtualization'");
 				}
 			};
 		
@@ -1637,16 +1637,16 @@ void FVirtualizationManager::MountBackends(const FConfigFile& ConfigFile)
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualizationManager::MountBackends);
 
 	const FRegistedFactories FactoryLookupTable = FindBackendFactories();
-	UE_LOG(LogVirtualization, Verbose, TEXT("Found %d backend factories"), FactoryLookupTable.Num());
+	UE_LOGF(LogVirtualization, Verbose, "Found %d backend factories", FactoryLookupTable.Num());
 
 	const TCHAR* GraphName = *BackendGraphName;
 
 	if(!ConfigFile.DoesSectionExist(GraphName))
 	{
-		UE_LOG(LogVirtualization, Fatal, TEXT("Unable to find the backend graph: '%s' [ini=%s]."), GraphName, *GEngineIni);
+		UE_LOGF(LogVirtualization, Fatal, "Unable to find the backend graph: '%ls' [ini=%ls].", GraphName, *GEngineIni);
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Mounting virtualization backend graph: '%s'"), GraphName);
+	UE_LOGF(LogVirtualization, Display, "Mounting virtualization backend graph: '%ls'", GraphName);
 
 	// It is important to parse the local storage hierarchy first so those backends will show up before the
 	// persistent storage backends in 'PullEnabledBackends'.
@@ -1664,7 +1664,7 @@ void FVirtualizationManager::ParseHierarchy(const FConfigFile& ConfigFile, const
 
 	if (LegacyHierarchyKey != nullptr && ConfigFile.GetValue(GraphName, LegacyHierarchyKey, HierarchyData))
 	{
-		UE_LOG(LogVirtualization, Warning, TEXT("\tFound legacy HierarchyKey '%s', rename to '%s'"), LegacyHierarchyKey, HierarchyKey);
+		UE_LOGF(LogVirtualization, Warning, "\tFound legacy HierarchyKey '%ls', rename to '%ls'", LegacyHierarchyKey, HierarchyKey);
 		bFoundHierarchy = true;
 	}
 	else if (ConfigFile.GetValue(GraphName, HierarchyKey, HierarchyData))
@@ -1676,12 +1676,12 @@ void FVirtualizationManager::ParseHierarchy(const FConfigFile& ConfigFile, const
 	{
 		if (HierarchyData.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Fatal, TEXT("\tThe '%s' entry for backend graph '%s' is empty [ini=%s]."), HierarchyKey, GraphName, *GEngineIni);
+			UE_LOGF(LogVirtualization, Fatal, "\tThe '%ls' entry for backend graph '%ls' is empty [ini=%ls].", HierarchyKey, GraphName, *GEngineIni);
 		}
 
 		const TArray<FString> Entries = ParseEntries(HierarchyData);
 
-		UE_LOG(LogVirtualization, Display, TEXT("\tThe '%s' has %d backend(s)"), HierarchyKey, Entries.Num());
+		UE_LOGF(LogVirtualization, Display, "\tThe '%ls' has %d backend(s)", HierarchyKey, Entries.Num());
 
 		for (const FString& Entry : Entries)
 		{
@@ -1690,7 +1690,7 @@ void FVirtualizationManager::ParseHierarchy(const FConfigFile& ConfigFile, const
 	}
 	else
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("\tNo entries for '%s' in the content virtualization backend graph '%s' [ini=%s]."), HierarchyKey, GraphName, *GEngineIni);
+		UE_LOGF(LogVirtualization, Display, "\tNo entries for '%ls' in the content virtualization backend graph '%ls' [ini=%ls].", HierarchyKey, GraphName, *GEngineIni);
 	}
 }
 
@@ -1698,12 +1698,12 @@ bool FVirtualizationManager::CreateBackend(const FConfigFile& ConfigFile, const 
 {
 	// All failures in this method are considered fatal, however it still returns true/false in case we decide
 	// to be more forgiving in the future.
-	UE_LOG(LogVirtualization, Display, TEXT("Mounting backend entry '%s'"), *ConfigEntryName);
+	UE_LOGF(LogVirtualization, Display, "Mounting backend entry '%ls'", *ConfigEntryName);
 
 	FString BackendData;
 	if (!ConfigFile.GetValue(GraphName, *ConfigEntryName, BackendData))
 	{
-		UE_LOG(LogVirtualization, Fatal, TEXT("Unable to find the entry '%s' in the content virtualization backend graph '%s' [ini=%s]."), *ConfigEntryName, GraphName, *GEngineIni);
+		UE_LOGF(LogVirtualization, Fatal, "Unable to find the entry '%ls' in the content virtualization backend graph '%ls' [ini=%ls].", *ConfigEntryName, GraphName, *GEngineIni);
 		return false;
 	}
 
@@ -1722,7 +1722,7 @@ bool FVirtualizationManager::CreateBackend(const FConfigFile& ConfigFile, const 
 
 			if (Backend == nullptr)
 			{
-				UE_LOG(LogVirtualization, Fatal, TEXT("IVirtualizationBackendFactory '%s' failed to create an instance!"), *Factory->GetName().ToString());
+				UE_LOGF(LogVirtualization, Fatal, "IVirtualizationBackendFactory '%ls' failed to create an instance!", *Factory->GetName().ToString());
 				return false;
 			}
 
@@ -1734,26 +1734,26 @@ bool FVirtualizationManager::CreateBackend(const FConfigFile& ConfigFile, const 
 
 				if (bReadOnly && Backend->DisableOperation(IVirtualizationBackend::EOperations::Push))
 				{
-					UE_LOG(LogVirtualization, Display, TEXT("The backend '%s' was set to readonly by the config file!"), *Backend->GetDebugName());
+					UE_LOGF(LogVirtualization, Display, "The backend '%ls' was set to readonly by the config file!", *Backend->GetDebugName());
 				}
 
 				AddBackend(MoveTemp(Backend), PushArray);
 			}
 			else
 			{
-				UE_LOG(LogVirtualization, Fatal, TEXT("Backend '%s' reported errors when initializing"), *ConfigEntryName);
+				UE_LOGF(LogVirtualization, Fatal, "Backend '%ls' reported errors when initializing", *ConfigEntryName);
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Fatal, TEXT("No backend factory found that can create the type '%s'"), *BackendType);
+			UE_LOGF(LogVirtualization, Fatal, "No backend factory found that can create the type '%ls'", *BackendType);
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogVirtualization, Fatal, TEXT("No 'Type=' entry found for '%s' in the config file"), *ConfigEntryName);
+		UE_LOGF(LogVirtualization, Fatal, "No 'Type=' entry found for '%ls' in the config file", *ConfigEntryName);
 		return false;
 	}
 
@@ -1824,7 +1824,7 @@ void FVirtualizationManager::CachePayloads(TArrayView<FPushRequest> Requests, co
 		{
 			for (const FPushRequest& Request : Requests)
 			{
-				UE_CLOG(Request.GetResult().WasError(), LogVirtualization, Warning, TEXT("Failed to cache payload '%s' to backend '%s'"),
+				UE_CLOGF(Request.GetResult().WasError(), LogVirtualization, Warning, "Failed to cache payload '%ls' to backend '%ls'",
 					*LexToString(Request.GetIdentifier()),
 					*BackendToCache->GetDebugName());
 			}
@@ -1869,7 +1869,7 @@ bool FVirtualizationManager::TryCacheDataToBackend(IVirtualizationBackend& Backe
 
 				bWasDataPushed = true;
 
-				UE_LOG(LogVirtualization, Verbose, TEXT("[%s] Cached payload '%s'"), *Backend.GetDebugName(), *LexToString(Request.GetIdentifier()));
+				UE_LOGF(LogVirtualization, Verbose, "[%ls] Cached payload '%ls'", *Backend.GetDebugName(), *LexToString(Request.GetIdentifier()));
 			}
 		}
 
@@ -1920,7 +1920,7 @@ void FVirtualizationManager::PullDataFromAllBackends(TArrayView<FPullRequest> Re
 {
 	if (ShouldDebugFailPulling())
 	{
-		UE_LOG(LogVirtualization, Verbose, TEXT("Debug miss chance (%.1f%%) invoked"), DebugValues.MissChance);
+		UE_LOGF(LogVirtualization, Verbose, "Debug miss chance (%.1f%%) invoked", DebugValues.MissChance);
 		return;
 	}
 
@@ -1936,13 +1936,13 @@ void FVirtualizationManager::PullDataFromAllBackends(TArrayView<FPullRequest> Re
 
 			if (Backend->IsOperationDebugDisabled(IVirtualizationBackend::EOperations::Pull))
 			{
-				UE_LOG(LogVirtualization, Verbose, TEXT("Pulling from backend '%s' is debug disabled"), *Backend->GetDebugName());
+				UE_LOGF(LogVirtualization, Verbose, "Pulling from backend '%ls' is debug disabled", *Backend->GetDebugName());
 				continue;
 			}
 
 			if (Backend->TryConnect(bAllowBackendReconnection) != IVirtualizationBackend::EConnectionStatus::Connected)
 			{
-				UE_LOG(LogVirtualization, Verbose, TEXT("Cannot pull from backend '%s' as it was unable to connect"), *Backend->GetDebugName());
+				UE_LOGF(LogVirtualization, Verbose, "Cannot pull from backend '%ls' as it was unable to connect", *Backend->GetDebugName());
 				continue;
 			}
 
@@ -2030,7 +2030,7 @@ FVirtualizationManager::ErrorHandlingResult FVirtualizationManager::OnPayloadPul
 
 	for (const FIoHash& FailedPayload : Requests.GetFailedPayloads())
 	{
-		UE_LOG(LogVirtualization, Warning, TEXT("Failed to pull payload '%s'"), *LexToString(FailedPayload));
+		UE_LOGF(LogVirtualization, Warning, "Failed to pull payload '%ls'", *LexToString(FailedPayload));
 	}
 
 	static FCriticalSection CriticalSection;
@@ -2077,19 +2077,19 @@ FVirtualizationManager::ErrorHandlingResult FVirtualizationManager::OnPayloadPul
 
 			if (!ShouldRetryWhenUnattended() || UnattendedFailureMsgCount >= UnattendedRetryCount)
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("%s"), *Message.ToString());
+				UE_LOGF(LogVirtualization, Error, "%ls", *Message.ToString());
 			}
 			else
 			{
 				// Only log as a warning while we are retrying so that if we do recover out logging will
 				// not cause the running process to be considered a failure due to an error.
-				UE_LOG(LogVirtualization, Warning, TEXT("Failed to pull from any backend on attempt (%d/%d)"), UnattendedFailureMsgCount.load(), UnattendedRetryCount);
+				UE_LOGF(LogVirtualization, Warning, "Failed to pull from any backend on attempt (%d/%d)", UnattendedFailureMsgCount.load(), UnattendedRetryCount);
 
 				Result = EAppReturnType::Yes; // Attempt to retry the failed pull
 
 				if (UnattendedRetryTimer > 0)
 				{
-					UE_LOG(LogVirtualization, Warning, TEXT("Waiting for %d seconds before trying to pull again..."), UnattendedRetryTimer);
+					UE_LOGF(LogVirtualization, Warning, "Waiting for %d seconds before trying to pull again...", UnattendedRetryTimer);
 					FPlatformProcess::SleepNoStats(static_cast<float>(UnattendedRetryTimer));
 				}
 
@@ -2112,7 +2112,7 @@ FVirtualizationManager::ErrorHandlingResult FVirtualizationManager::OnPayloadPul
 			// Reporting a fatal error will print the callstack and initiate the crash handling system to be treated like a bug
 			// where as this error indicates an infrastructure failure or other connection issue which needs to be solved.
 			// So we will force the process to close after logging our errors instead.
-			UE_LOG(LogVirtualization, Error, TEXT("Failed to pull payloads from persistent storage and the connection could not be re-established, exiting..."));
+			UE_LOGF(LogVirtualization, Error, "Failed to pull payloads from persistent storage and the connection could not be re-established, exiting...");
 			GIsCriticalError = 1;
 			FPlatformMisc::RequestExit(true);
 		}

@@ -8,15 +8,15 @@ void FMessageBusTesterLogger::Log(const FName& TesterName, FString&& InLogMessag
 {
 	if (Verbosity == EMessageSeverity::Info)
 	{
-		UE_LOG(LogMessageBusTester, Display, TEXT("%s"), *InLogMessage);
+		UE_LOGF(LogMessageBusTester, Display, "%ls", *InLogMessage);
 	}
 	else if (Verbosity == EMessageSeverity::Warning)
 	{
-		UE_LOG(LogMessageBusTester, Warning, TEXT("%s"), *InLogMessage);
+		UE_LOGF(LogMessageBusTester, Warning, "%ls", *InLogMessage);
 	}
 	else if (Verbosity == EMessageSeverity::Error)
 	{
-		UE_LOG(LogMessageBusTester, Error, TEXT("%s"), *InLogMessage);
+		UE_LOGF(LogMessageBusTester, Error, "%ls", *InLogMessage);
 	}
 
 	TSharedPtr<FMessageBusTesterLogEntry> NewEntry = MakeShared<FMessageBusTesterLogEntry>(TesterName, MoveTemp(InLogMessage), Verbosity);

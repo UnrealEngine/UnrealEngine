@@ -521,7 +521,7 @@ bool floatTetWild::CutMesh::checkMesh() {
 
         Scalar dist = get_to_plane_dist(mesh.tet_vertices[gv_id].pos);
         if (std::fabs(dist) < mesh.params.eps_coplanar && to_plane_dists[lv_id] != 0 && !is_snapped[lv_id]) {
-			UE_LOG(LogTemp, Warning, TEXT("Bad vertex in cut mesh"));
+			UE_LOGF(LogTemp, Warning, "Bad vertex in cut mesh");
             is_good = false;
         }
     }

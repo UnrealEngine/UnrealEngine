@@ -545,8 +545,8 @@ namespace BuildPatchServices
 			FParse::Value(FCommandLine::Get(), TEXT("MinCompressionPct="), MinCompressionPct);
 			FParse::Value(FCommandLine::Get(), TEXT("MinCompressionBytes="), MinCompressionBytes);
 
-			UE_LOG(LogChunkData, Display, TEXT("Using MinCompressionPct=%d"), MinCompressionPct);
-			UE_LOG(LogChunkData, Display, TEXT("Using MinCompressionBytes=%d"), MinCompressionBytes);
+			UE_LOGF(LogChunkData, Display, "Using MinCompressionPct=%d", MinCompressionPct);
+			UE_LOGF(LogChunkData, Display, "Using MinCompressionBytes=%d", MinCompressionBytes);
 		}
 
 		~FChunkDataSerialization()
@@ -637,7 +637,7 @@ namespace BuildPatchServices
 
 				if (EncryptionSecretKey == nullptr)
 				{
-					UE_LOG(LogChunkData, Error, TEXT("Decryption failed for chunk: %s EncryptionSecretKey is empty."), *InHeader.Guid.ToString());
+					UE_LOGF(LogChunkData, Error, "Decryption failed for chunk: %ls EncryptionSecretKey is empty.", *InHeader.Guid.ToString());
 					return false;
 				}
 
@@ -656,7 +656,7 @@ namespace BuildPatchServices
 				}
 				else
 				{
-					UE_LOG(LogChunkData, Error, TEXT("Decryption failed for chunk: %s (EncryptionSecretId=\"%s\")."), *InHeader.Guid.ToString(), *InHeader.EncryptionSecretId.ToString());
+					UE_LOGF(LogChunkData, Error, "Decryption failed for chunk: %ls (EncryptionSecretId=\"%ls\").", *InHeader.Guid.ToString(), *InHeader.EncryptionSecretId.ToString());
 					return false;
 				}
 			}
@@ -698,7 +698,7 @@ namespace BuildPatchServices
 				// Destination buffer should always be <= the chunk size.
 				if (InDestinationBuffer.GetSize() > TempDestinationBuffer.GetSize())
 				{
-					UE_LOG(LogChunkData, Error, TEXT("Invalid destination buffer size for chunk %s"), *WriteToString<64>(InHeader.Guid));
+					UE_LOGF(LogChunkData, Error, "Invalid destination buffer size for chunk %ls", *WriteToString<64>(InHeader.Guid));
 					return false;
 				}
 				// We routed through a temp buffer, copy out as necessary.
@@ -897,13 +897,13 @@ namespace BuildPatchServices
 											else
 											{
 												OutLoadResult = EChunkLoadResult::DecryptionFailure;
-												UE_LOG(LogChunkData, Error, TEXT("Decryption failed for chunk: %s (EncryptionSecretId=\"%s\")."), *Header->Guid.ToString(), *Header->EncryptionSecretId.ToString());
+												UE_LOGF(LogChunkData, Error, "Decryption failed for chunk: %ls (EncryptionSecretId=\"%ls\").", *Header->Guid.ToString(), *Header->EncryptionSecretId.ToString());
 											}
 										}
 										else
 										{
 											OutLoadResult = EChunkLoadResult::MissingSecretKey;
-											UE_LOG(LogChunkData, Verbose, TEXT("The security key is not ready for chunk: %s (EncryptionSecretId=\"%s\")."), *Header->Guid.ToString(), *Header->EncryptionSecretId.ToString());
+											UE_LOGF(LogChunkData, Verbose, "The security key is not ready for chunk: %ls (EncryptionSecretId=\"%ls\").", *Header->Guid.ToString(), *Header->EncryptionSecretId.ToString());
 										}
 									}
 									// Decompress.

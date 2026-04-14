@@ -58,7 +58,7 @@ bool UIKRigController::AddBoneSetting(const FName BoneName, int32 SolverIndex) c
 	FText ErrorMessage;
 	if (!CanAddBoneSetting(BoneName, SolverIndex, &ErrorMessage))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Bone settings refused by solver. Reason: %s"), *ErrorMessage.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Bone settings refused by solver. Reason: %ls", *ErrorMessage.ToString());
 		return false; // prerequisites not met
 	}
 	
@@ -128,13 +128,13 @@ bool UIKRigController::RemoveBoneSetting(const FName BoneName, int32 SolverIndex
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver does not exist at index: %d."), SolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Solver does not exist at index: %d.", SolverIndex);
 		return false; // solver doesn't exist
 	}
 
 	if (Asset->Skeleton.GetBoneIndexFromName(BoneName) == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Cannot remove setting on unknown bone, %s."), *BoneName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Cannot remove setting on unknown bone, %ls.", *BoneName.ToString());
 		return false; // bone doesn't exist
 	}
 
@@ -217,13 +217,13 @@ FName UIKRigController::AddRetargetChainInternal(const FBoneChain& BoneChain) co
 {
 	if (BoneChain.StartBone.BoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(BoneChain.StartBone.BoneName) == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not create retarget chain. Start Bone does not exist, %s."), *BoneChain.StartBone.BoneName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Could not create retarget chain. Start Bone does not exist, %ls.", *BoneChain.StartBone.BoneName.ToString());
 		return NAME_None; // start bone doesn't exist
 	}
 
 	if (BoneChain.EndBone.BoneName != NAME_None && Asset->Skeleton.GetBoneIndexFromName(BoneChain.EndBone.BoneName) == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not create retarget chain. End Bone does not exist, %s."), *BoneChain.EndBone.BoneName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Could not create retarget chain. End Bone does not exist, %ls.", *BoneChain.EndBone.BoneName.ToString());
 		return NAME_None; // end bone doesn't exist
 	}
 
@@ -261,7 +261,7 @@ bool UIKRigController::RemoveRetargetChain(const FName ChainName) const
 		return true;
 	}
 
-	UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget chain not found: %s."), *ChainName.ToString());
+	UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
 	return false;
 }
 
@@ -270,7 +270,7 @@ FName UIKRigController::RenameRetargetChain(const FName ChainName, const FName N
 	FBoneChain* Chain = Asset->RetargetDefinition.GetEditableBoneChainByName(ChainName);
 	if (!Chain)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget chain not found: %s."), *ChainName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
 		return ChainName; // chain doesn't exist to rename
 	}
 
@@ -290,7 +290,7 @@ bool UIKRigController::SetRetargetChainStartBone(const FName ChainName, const FN
 {
 	if (Asset->Skeleton.GetBoneIndexFromName(StartBoneName) == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Bone does not exist, %s."), *StartBoneName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Bone does not exist, %ls.", *StartBoneName.ToString());
 		return false; // bone doesn't exist
 	}
 	
@@ -303,7 +303,7 @@ bool UIKRigController::SetRetargetChainStartBone(const FName ChainName, const FN
 		return true;
 	}
 
-	UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget chain not found: %s."), *ChainName.ToString());
+	UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
 	return false; // no bone chain with that name
 }
 
@@ -311,7 +311,7 @@ bool UIKRigController::SetRetargetChainEndBone(const FName ChainName, const FNam
 {
 	if (Asset->Skeleton.GetBoneIndexFromName(EndBoneName) == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Bone does not exist, %s."), *EndBoneName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Bone does not exist, %ls.", *EndBoneName.ToString());
 		return false; // bone doesn't exist
 	}
 	
@@ -324,7 +324,7 @@ bool UIKRigController::SetRetargetChainEndBone(const FName ChainName, const FNam
 		return true;
 	}
 
-	UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget chain not found: %s."), *ChainName.ToString());
+	UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
 	return false; // no bone chain with that name
 }
 
@@ -333,7 +333,7 @@ bool UIKRigController::SetRetargetChainGoal(const FName ChainName, const FName G
 	FBoneChain* BoneChain = Asset->RetargetDefinition.GetEditableBoneChainByName(ChainName);
 	if (!BoneChain)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget chain not found: %s."), *ChainName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
 		return false; // no bone chain with that name
 	}
 	
@@ -356,7 +356,7 @@ FName UIKRigController::GetRetargetChainGoal(const FName ChainName) const
 	const FBoneChain* Chain = GetRetargetChainByName(ChainName);
 	if (!Chain)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget chain not found: %s."), *ChainName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
 		return NAME_None;
 	}
 	
@@ -369,7 +369,7 @@ FName UIKRigController::GetRetargetChainStartBone(const FName ChainName) const
 	const FBoneChain* Chain = GetRetargetChainByName(ChainName);
 	if (!Chain)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget chain not found: %s."), *ChainName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
 		return NAME_None;
 	}
 	
@@ -382,7 +382,7 @@ FName UIKRigController::GetRetargetChainEndBone(const FName ChainName) const
 	const FBoneChain* Chain = GetRetargetChainByName(ChainName);
 	if (!Chain)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget chain not found: %s."), *ChainName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
 		return NAME_None;
 	}
 	
@@ -399,7 +399,7 @@ const FBoneChain* UIKRigController::GetRetargetChainByName(const FName ChainName
 		}
 	}
 
-	UE_LOG(LogIKRigEditor, Warning, TEXT("Retarget chain not found: %s."), *ChainName.ToString());
+	UE_LOGF(LogIKRigEditor, Warning, "Retarget chain not found: %ls.", *ChainName.ToString());
 	return nullptr;
 }
 
@@ -709,7 +709,7 @@ bool UIKRigController::SetSkeletalMesh(USkeletalMesh* SkeletalMesh) const
 	// first determine runtime compatibility between the IK Rig asset and the skeleton we're trying to run it on
 	if (!IsSkeletalMeshCompatible(SkeletalMesh))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to initialize IKRig with a Skeleton that is missing required bones. See output log. %s"), *Asset->GetName());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to initialize IKRig with a Skeleton that is missing required bones. See output log. %ls", *Asset->GetName());
 		FScopedReinitializeIKRig Reinitialize(this);
 		return false;
 	}
@@ -747,7 +747,7 @@ int32 UIKRigController::AddSolver(const FString InIKRigSolverType) const
 	UScriptStruct* SolverType = FindObject<UScriptStruct>(nullptr, *InIKRigSolverType);
 	if (!SolverType)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Specified solver type was not found, %s."), *InIKRigSolverType);
+		UE_LOGF(LogIKRigEditor, Warning, "Specified solver type was not found, %ls.", *InIKRigSolverType);
 		return INDEX_NONE;
 	}
 
@@ -760,7 +760,7 @@ bool UIKRigController::SetBoneExcluded(const FName BoneName, const bool bExclude
 	const int32 BoneIndex = Asset->Skeleton.GetBoneIndexFromName(BoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to exclude non-existant bone, %s."), *BoneName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to exclude non-existant bone, %ls.", *BoneName.ToString());
 		return false;
 	}
 
@@ -795,7 +795,7 @@ FTransform UIKRigController::GetRefPoseTransformOfBone(const FName BoneName) con
 	const int32 BoneIndex = Asset->Skeleton.GetBoneIndexFromName(BoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Tried to get the ref pose of bone that is not loaded into this rig."));
+		UE_LOGF(LogIKRigEditor, Warning, "Tried to get the ref pose of bone that is not loaded into this rig.");
 		return FTransform::Identity;
 	}
 	
@@ -812,13 +812,13 @@ int32 UIKRigController::AddSolver(UScriptStruct* InIKRigSolverType) const
 
 	if (!InIKRigSolverType)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add solver to IK Rig. No solver type specified."));
+		UE_LOGF(LogIKRigEditor, Warning, "Could not add solver to IK Rig. No solver type specified.");
 		return INDEX_NONE;
 	}
 
 	if (!InIKRigSolverType->IsChildOf(FIKRigSolverBase::StaticStruct()))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not add solver to IK Rig. Invalid solver type specified. Must be child of FIKRigSolverBase."));
+		UE_LOGF(LogIKRigEditor, Warning, "Could not add solver to IK Rig. Invalid solver type specified. Must be child of FIKRigSolverBase.");
 		return INDEX_NONE;
 	}
 
@@ -835,7 +835,7 @@ bool UIKRigController::RemoveSolver(const int32 SolverIndex) const
 	
 	if (!Asset->SolverStack.IsValidIndex(SolverIndex))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver not removed. Invalid index, %d."), SolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Solver not removed. Invalid index, %d.", SolverIndex);
 		return false;
 	}
 
@@ -850,20 +850,20 @@ bool UIKRigController::MoveSolverInStack(int32 SolverToMoveIndex, int32 TargetSo
 {
 	if (!Asset->SolverStack.IsValidIndex(SolverToMoveIndex))
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver not moved. Invalid source index, %d."), SolverToMoveIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Solver not moved. Invalid source index, %d.", SolverToMoveIndex);
 		return false;
 	}
 
 	// allow a target 1 greater than the last element (for dragging below last element of list)
 	if (TargetSolverIndex > Asset->SolverStack.Num() || TargetSolverIndex < 0)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver not moved. Invalid target index, %d."), TargetSolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Solver not moved. Invalid target index, %d.", TargetSolverIndex);
 		return false;
 	}
 
 	if (SolverToMoveIndex == TargetSolverIndex)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver not moved. Source and target index cannot be the same."));
+		UE_LOGF(LogIKRigEditor, Warning, "Solver not moved. Source and target index cannot be the same.");
 		return false;
 	}
 
@@ -886,7 +886,7 @@ bool UIKRigController::SetSolverEnabled(int32 SolverIndex, bool bIsEnabled) cons
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Solver not enabled or disabled. Invalid index, %d."), SolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Solver not enabled or disabled. Invalid index, %d.", SolverIndex);
 		return false;
 	}
 	
@@ -902,7 +902,7 @@ bool UIKRigController::GetSolverEnabled(int32 SolverIndex) const
 	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Invalid solver index, %d."), SolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Invalid solver index, %d.", SolverIndex);
 		return false;
 	}
 
@@ -914,13 +914,13 @@ bool UIKRigController::SetStartBone(const FName RootBoneName, int32 SolverIndex)
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Start bone not set. Invalid solver index, %d."), SolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Start bone not set. Invalid solver index, %d.", SolverIndex);
 		return false; // solver doesn't exist
 	}
 
 	if (Asset->Skeleton.GetBoneIndexFromName(RootBoneName) == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Start bone not set. Invalid bone specified, %s."), *RootBoneName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Start bone not set. Invalid bone specified, %ls.", *RootBoneName.ToString());
 		return false; // bone doesn't exist
 	}
 
@@ -936,7 +936,7 @@ FName UIKRigController::GetStartBone(int32 SolverIndex) const
 	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Could not query root bone. Invalid solver index, %d."), SolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Could not query root bone. Invalid solver index, %d.", SolverIndex);
 		return NAME_None; // solver doesn't exist
 	}
 
@@ -948,19 +948,19 @@ bool UIKRigController::SetEndBone(const FName EndBoneName, int32 SolverIndex) co
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("End bone not set. Invalid solver index, %d."), SolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "End bone not set. Invalid solver index, %d.", SolverIndex);
 		return false; // solver doesn't exist
 	}
 
 	if (Asset->Skeleton.GetBoneIndexFromName(EndBoneName) == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("End bone not set. Invalid bone specified, %s."), *EndBoneName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "End bone not set. Invalid bone specified, %ls.", *EndBoneName.ToString());
 		return false; // bone doesn't exist
 	}
 
 	if (!Solver->UsesEndBone())
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("End bone not set. Specified solver does not support end bones."));
+		UE_LOGF(LogIKRigEditor, Warning, "End bone not set. Specified solver does not support end bones.");
 		return false; //
 	}
 
@@ -976,7 +976,7 @@ FName UIKRigController::GetEndBone(int32 SolverIndex) const
 	const FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("End bone not queried. Invalid solver index, %d."), SolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "End bone not queried. Invalid solver index, %d.", SolverIndex);
 		return NAME_None; // solver doesn't exist
 	}
 
@@ -1088,7 +1088,7 @@ FName UIKRigController::AddNewGoal(const FName GoalName, const FName BoneName) c
 	// does goal already exist?
 	if (GetGoalIndex(GoalName) != INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to create a Goal that already exists, %s."), *GoalName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to create a Goal that already exists, %ls.", *GoalName.ToString());
 		return NAME_None;
 	}
 
@@ -1096,7 +1096,7 @@ FName UIKRigController::AddNewGoal(const FName GoalName, const FName BoneName) c
 	const int32 BoneIndex = Asset->Skeleton.GetBoneIndexFromName(BoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to create Goal on unknown bone, %s."), *BoneName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to create Goal on unknown bone, %ls.", *BoneName.ToString());
 		return NAME_None;
 	}
 	
@@ -1307,7 +1307,7 @@ bool UIKRigController::ConnectGoalToSolver(const FName GoalName, int32 SolverInd
 	// can't add goal that is not present
 	if (GoalIndex == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to connect unknown Goal, %s to a solver."), *GoalName.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to connect unknown Goal, %ls to a solver.", *GoalName.ToString());
 		return false;
 	}
 	
@@ -1315,7 +1315,7 @@ bool UIKRigController::ConnectGoalToSolver(const FName GoalName, int32 SolverInd
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to connect Goal, %s to a unknown solver with index, %d."), *GoalName.ToString(), SolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to connect Goal, %ls to a unknown solver with index, %d.", *GoalName.ToString(), SolverIndex);
 		return false;
 	}
 
@@ -1331,7 +1331,7 @@ bool UIKRigController::DisconnectGoalFromSolver(const FName GoalToRemove, int32 
 	// can't remove goal that is not present in the core
 	if (GetGoalIndex(GoalToRemove) == INDEX_NONE)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to disconnect unknown Goal, %s."), *GoalToRemove.ToString());
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to disconnect unknown Goal, %ls.", *GoalToRemove.ToString());
 		return false;
 	}
 	
@@ -1339,7 +1339,7 @@ bool UIKRigController::DisconnectGoalFromSolver(const FName GoalToRemove, int32 
 	FIKRigSolverBase* Solver = GetSolverAtIndex(SolverIndex);
 	if (!Solver)
 	{
-		UE_LOG(LogIKRigEditor, Warning, TEXT("Trying to disconnect Goal, %s from an unknown solver with index, %d."), *GoalToRemove.ToString(), SolverIndex);
+		UE_LOGF(LogIKRigEditor, Warning, "Trying to disconnect Goal, %ls from an unknown solver with index, %d.", *GoalToRemove.ToString(), SolverIndex);
 		return false;
 	}
 

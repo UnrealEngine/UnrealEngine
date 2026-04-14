@@ -184,7 +184,7 @@ namespace WmfMedia
 					FAILED(MediaType->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, Format.BitsPerSample)) ||
 					FAILED(MediaType->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, NumChannels)))
 				{
-					UE_LOG(LogWmfMedia, Error, TEXT("Failed to initialize supported audio type: %s, %i bits/sample, %i channels"), *SubTypeToString(*Format.SubType), Format.BitsPerSample, NumChannels);
+					UE_LOGF(LogWmfMedia, Error, "Failed to initialize supported audio type: %ls, %i bits/sample, %i channels", *SubTypeToString(*Format.SubType), Format.BitsPerSample, NumChannels);
 				}
 
 				SupportedAudioTypes.Add(MediaType);
@@ -199,7 +199,7 @@ namespace WmfMedia
 				FAILED(MediaType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Binary)) ||
 				FAILED(MediaType->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE)))
 			{
-				UE_LOG(LogWmfMedia, Error, TEXT("Failed to initialize supported binary types"));
+				UE_LOGF(LogWmfMedia, Error, "Failed to initialize supported binary types");
 			}
 
 			SupportedBinaryTypes.Add(MediaType);
@@ -213,7 +213,7 @@ namespace WmfMedia
 				FAILED(MediaType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_SAMI)) ||
 				FAILED(MediaType->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE)))
 			{
-				UE_LOG(LogWmfMedia, Error, TEXT("Failed to initialize supported SAMI types"));
+				UE_LOGF(LogWmfMedia, Error, "Failed to initialize supported SAMI types");
 			}
 
 			SupportedSamiTypes.Add(MediaType);
@@ -230,7 +230,7 @@ namespace WmfMedia
 				FAILED(MediaType->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE)) ||
 				FAILED(MediaType->SetUINT32(MF_MT_INTERLACE_MODE, (UINT32)MFVideoInterlace_Progressive)))
 			{
-				UE_LOG(LogWmfMedia, Error, TEXT("Failed to initialize supported video type: %s"), *SubTypeToString(*Format));
+				UE_LOGF(LogWmfMedia, Error, "Failed to initialize supported video type: %ls", *SubTypeToString(*Format));
 			}
 
 			SupportedVideoTypes.Add(MediaType);
@@ -366,7 +366,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Warning, TEXT("Failed to get major type: %s"), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Warning, "Failed to get major type: %ls", *ResultToString(Result));
 				return NULL;
 			}
 		}
@@ -377,7 +377,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Warning, TEXT("Failed to get sub-type: %s"), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Warning, "Failed to get sub-type: %ls", *ResultToString(Result));
 				return NULL;
 			}
 		}
@@ -388,7 +388,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Warning, TEXT("Failed to create %s output type: %s"), *MajorTypeToString(MajorType), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Warning, "Failed to create %ls output type: %ls", *MajorTypeToString(MajorType), *ResultToString(Result));
 				return NULL;
 			}
 
@@ -396,7 +396,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Warning, TEXT("Failed to initialize %s output type: %s"), *MajorTypeToString(MajorType), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Warning, "Failed to initialize %ls output type: %ls", *MajorTypeToString(MajorType), *ResultToString(Result));
 				return NULL;
 			}
 		}
@@ -408,7 +408,7 @@ namespace WmfMedia
 			{
 				if (AllowNonStandardCodecs)
 				{
-					UE_LOG(LogWmfMedia, Verbose, TEXT("Allowing non-standard MP4 audio type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+					UE_LOGF(LogWmfMedia, Verbose, "Allowing non-standard MP4 audio type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 				}
 				else
 				{
@@ -428,7 +428,7 @@ namespace WmfMedia
 
 					if (!DocumentedFormat && !UndocumentedFormat)
 					{
-						UE_LOG(LogWmfMedia, Warning, TEXT("Skipping non-standard MP4 audio type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+						UE_LOGF(LogWmfMedia, Warning, "Skipping non-standard MP4 audio type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 						return NULL;
 					}
 				}
@@ -437,11 +437,11 @@ namespace WmfMedia
 			{
 				if (AllowNonStandardCodecs)
 				{
-					UE_LOG(LogWmfMedia, Verbose, TEXT("Allowing non-standard audio type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+					UE_LOGF(LogWmfMedia, Verbose, "Allowing non-standard audio type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 				}
 				else
 				{
-					UE_LOG(LogWmfMedia, Warning, TEXT("Skipping non-standard audio type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+					UE_LOGF(LogWmfMedia, Warning, "Skipping non-standard audio type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 					return NULL;
 				}
 			}
@@ -451,7 +451,7 @@ namespace WmfMedia
 				FAILED(OutputType->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM)) ||
 				FAILED(OutputType->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16u)))
 			{
-				UE_LOG(LogWmfMedia, Warning, TEXT("Failed to initialize audio output type"));
+				UE_LOGF(LogWmfMedia, Warning, "Failed to initialize audio output type");
 				return NULL;
 			}
 
@@ -459,7 +459,7 @@ namespace WmfMedia
 			if (FAILED(CopyAttribute(&InputType, OutputType, MF_MT_AUDIO_NUM_CHANNELS)) ||
 				FAILED(CopyAttribute(&InputType, OutputType, MF_MT_AUDIO_SAMPLES_PER_SECOND)))
 			{
-				UE_LOG(LogWmfMedia, Warning, TEXT("Failed to copy audio output type attributes"));
+				UE_LOGF(LogWmfMedia, Warning, "Failed to copy audio output type attributes");
 				return NULL;
 			}
 		}
@@ -469,7 +469,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Warning, TEXT("Failed to initialize binary output type: %s"), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Warning, "Failed to initialize binary output type: %ls", *ResultToString(Result));
 				return NULL;
 			}
 		}
@@ -480,7 +480,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Warning, TEXT("Failed to initialize caption output type: %s"), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Warning, "Failed to initialize caption output type: %ls", *ResultToString(Result));
 				return NULL;
 			}
 		}
@@ -491,11 +491,11 @@ namespace WmfMedia
 			{
 				if (AllowNonStandardCodecs)
 				{
-					UE_LOG(LogWmfMedia, Verbose, TEXT("Allowing non-standard video type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+					UE_LOGF(LogWmfMedia, Verbose, "Allowing non-standard video type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 				}
 				else
 				{
-					UE_LOG(LogWmfMedia, Warning, TEXT("Skipping non-standard video type %s (%s) \"%s\""), *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
+					UE_LOGF(LogWmfMedia, Warning, "Skipping non-standard video type %ls (%ls) \"%ls\"", *SubTypeToString(SubType), *GuidToString(SubType), *FourccToString(SubType.Data1));
 					return NULL;
 				}
 			}
@@ -504,7 +504,7 @@ namespace WmfMedia
 			{
 				if (IsVideoDevice /*&& !FPlatformMisc::VerifyWindowsVersion(6, 2)*/ /*Win8*/)
 				{
-					UE_LOG(LogWmfMedia, Warning, TEXT("H264 video type requires Windows 8 or newer (your version is %s)"), *FPlatformMisc::GetOSVersion());
+					UE_LOGF(LogWmfMedia, Warning, "H264 video type requires Windows 8 or newer (your version is %ls)", *FPlatformMisc::GetOSVersion());
 					return NULL;
 				}
 			}
@@ -515,11 +515,11 @@ namespace WmfMedia
 				{
 					if (!FPlatformMisc::VerifyWindowsVersion(6, 2) /*Win8*/)
 					{
-						UE_LOG(LogWmfMedia, Warning, TEXT("HEVC video type requires Windows 10 or newer (your version is %s)"), *FPlatformMisc::GetOSVersion());
+						UE_LOGF(LogWmfMedia, Warning, "HEVC video type requires Windows 10 or newer (your version is %ls)", *FPlatformMisc::GetOSVersion());
 						return NULL;
 					}
 
-					UE_LOG(LogWmfMedia, Warning, TEXT("HEVC video type requires Windows 10 or newer (your version is %s), and game must be manifested for Windows 10"), *FPlatformMisc::GetOSVersion());
+					UE_LOGF(LogWmfMedia, Warning, "HEVC video type requires Windows 10 or newer (your version is %ls), and game must be manifested for Windows 10", *FPlatformMisc::GetOSVersion());
 				}
 			}
 
@@ -528,11 +528,11 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Warning, TEXT("Failed to set video output type: %s"), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Warning, "Failed to set video output type: %ls", *ResultToString(Result));
 				return NULL;
 			}
 
-			UE_LOG(LogWmfMedia, Verbose, TEXT("SubType: { 0x%08X, 0x%04X, 0x%04X, { 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X } };"),
+			UE_LOGF(LogWmfMedia, Verbose, "SubType: { 0x%08X, 0x%04X, 0x%04X, { 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X, 0x%02X } };",
 				SubType.Data1,
 				SubType.Data2,
 				SubType.Data3,
@@ -574,7 +574,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Warning, TEXT("Failed to set video output sub-type: %s"), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Warning, "Failed to set video output sub-type: %ls", *ResultToString(Result));
 				return NULL;
 			}
 
@@ -588,7 +588,7 @@ namespace WmfMedia
 				if (FAILED(CopyAttribute(&InputType, OutputType, MF_MT_FRAME_RATE)) ||
 					FAILED(CopyAttribute(&InputType, OutputType, MF_MT_FRAME_SIZE)))
 				{
-					UE_LOG(LogWmfMedia, Warning, TEXT("Failed to copy video output type attributes"));
+					UE_LOGF(LogWmfMedia, Warning, "Failed to copy video output type attributes");
 					return NULL;
 				}
 			}
@@ -750,7 +750,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Error, TEXT("Failed to create capture device enumeration attributes: %s"), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Error, "Failed to create capture device enumeration attributes: %ls", *ResultToString(Result));
 				return;
 			}
 		}
@@ -761,7 +761,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Error, TEXT("Failed to set capture device enumeration type: %s"), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Error, "Failed to set capture device enumeration type: %ls", *ResultToString(Result));
 				return;
 			}
 		}
@@ -1246,7 +1246,7 @@ namespace WmfMedia
 
 					if (FAILED(Result))
 					{
-						UE_LOG(LogWmfMedia, Error, TEXT("Failed to create capture device attributes: %s"), *ResultToString(Result));
+						UE_LOGF(LogWmfMedia, Error, "Failed to create capture device attributes: %ls", *ResultToString(Result));
 						return NULL;
 					}
 
@@ -1254,7 +1254,7 @@ namespace WmfMedia
 
 					if (FAILED(Result))
 					{
-						UE_LOG(LogWmfMedia, Error, TEXT("Failed to set capture device source type attribute: %s"), *ResultToString(Result));
+						UE_LOGF(LogWmfMedia, Error, "Failed to set capture device source type attribute: %ls", *ResultToString(Result));
 						return NULL;
 					}
 
@@ -1262,7 +1262,7 @@ namespace WmfMedia
 
 					if (FAILED(Result))
 					{
-						UE_LOG(LogWmfMedia, Error, TEXT("Failed to set capture device endpoint/symlink attribute: %s"), *ResultToString(Result));
+						UE_LOGF(LogWmfMedia, Error, "Failed to set capture device endpoint/symlink attribute: %ls", *ResultToString(Result));
 						return NULL;
 					}
 				}
@@ -1273,7 +1273,7 @@ namespace WmfMedia
 
 					if (FAILED(Result))
 					{
-						UE_LOG(LogWmfMedia, Error, TEXT("Failed to create capture device media source: %s"), *ResultToString(Result));
+						UE_LOGF(LogWmfMedia, Error, "Failed to create capture device media source: %ls", *ResultToString(Result));
 						return NULL;
 					}
 				}
@@ -1306,13 +1306,13 @@ namespace WmfMedia
 
 				if (!Archive.IsValid())
 				{
-					UE_LOG(LogWmfMedia, Error, TEXT("Failed to open or read media file %s"), FilePath);
+					UE_LOGF(LogWmfMedia, Error, "Failed to open or read media file %ls", FilePath);
 					return NULL;
 				}
 
 				if (Archive->TotalSize() == 0)
 				{
-					UE_LOG(LogWmfMedia, Error, TEXT("Cannot open media from empty file %s."), FilePath);
+					UE_LOGF(LogWmfMedia, Error, "Cannot open media from empty file %ls.", FilePath);
 					return NULL;
 				}
 			}
@@ -1325,7 +1325,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Error, TEXT("Failed to create media source resolver: %s"), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Error, "Failed to create media source resolver: %ls", *ResultToString(Result));
 				return NULL;
 			}
 		}
@@ -1342,7 +1342,7 @@ namespace WmfMedia
 
 				if (FAILED(Result))
 				{
-					UE_LOG(LogWmfMedia, Error, TEXT("Failed to resolve byte stream %s: %s"), *Url, *ResultToString(Result));
+					UE_LOGF(LogWmfMedia, Error, "Failed to resolve byte stream %ls: %ls", *Url, *ResultToString(Result));
 					return NULL;
 				}
 			}
@@ -1352,7 +1352,7 @@ namespace WmfMedia
 
 				if (FAILED(Result))
 				{
-					UE_LOG(LogWmfMedia, Error, TEXT("Failed to resolve URL %s: %s"), *Url, *ResultToString(Result));
+					UE_LOGF(LogWmfMedia, Error, "Failed to resolve URL %ls: %ls", *Url, *ResultToString(Result));
 					return NULL;
 				}
 			}
@@ -1365,7 +1365,7 @@ namespace WmfMedia
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Error, TEXT("Failed to query media source interface: %s"), *ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Error, "Failed to query media source interface: %ls", *ResultToString(Result));
 				return NULL;
 			}
 		}

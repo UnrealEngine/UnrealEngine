@@ -87,20 +87,20 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterGenericBarrierService::
 	// Check the pointer
 	if (!Request.IsValid())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Invalid request data (nullptr)"), *GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - Invalid request data (nullptr)", *GetName());
 		return nullptr;
 	}
 
 	// Cache session info
 	SetSessionInfoCache(SessionInfo);
 
-	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - Processing packet: %s"), *GetName(), *Request->ToLogString());
+	UE_LOGF(LogDisplayClusterNetwork, Verbose, "%ls - Processing packet: %ls", *GetName(), *Request->ToLogString());
 
 	// Check protocol and type
 	if (!Request->GetProtocol().Equals(DisplayClusterGenericBarrierStrings::ProtocolName, ESearchCase::IgnoreCase) ||
 		!Request->GetType().Equals(DisplayClusterGenericBarrierStrings::TypeRequest, ESearchCase::IgnoreCase))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Unsupported packet type: %s"), *GetName(), *Request->ToLogString());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - Unsupported packet type: %ls", *GetName(), *Request->ToLogString());
 		return nullptr;
 	}
 
@@ -234,7 +234,7 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterGenericBarrierService::
 	}
 
 	// Being here means that we have no appropriate dispatch logic for this packet
-	UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - No dispatcher found for packet '%s'"), *GetName(), *Request->GetName());
+	UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls - No dispatcher found for packet '%ls'", *GetName(), *Request->GetName());
 
 	return nullptr;
 }
@@ -250,7 +250,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::CreateBarrier(co
 	// Validate input data
 	if (BarrierId.IsEmpty() || NodeToSyncCallers.Num() < 1 || Timeout == 0)
 	{
-		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - CreateBarrier - invalid request data"), *GetName());
+		UE_LOGF(LogDisplayClusterBarrierGP, Warning, "%ls - CreateBarrier - invalid request data", *GetName());
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 
@@ -260,7 +260,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::CreateBarrier(co
 		// Check if exists
 		if (Barriers.Contains(BarrierId))
 		{
-			UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - CreateBarrier - Barrier '%s' already exists"), *GetName(), *BarrierId);
+			UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - CreateBarrier - Barrier '%ls' already exists", *GetName(), *BarrierId);
 			Result = EBarrierControlResult::AlreadyExists;
 			return EDisplayClusterCommResult::Ok;
 		}
@@ -291,7 +291,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::CreateBarrier(co
 			(*BarrierCreatedEvent)->Trigger();
 		}
 
-		UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - CreateBarrier - Barrier '%s' created successfully"), *GetName(), *BarrierId);
+		UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - CreateBarrier - Barrier '%ls' created successfully", *GetName(), *BarrierId);
 
 		Result = EBarrierControlResult::CreatedSuccessfully;
 	}
@@ -306,7 +306,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::WaitUntilBarrier
 	// Validate input data
 	if (BarrierId.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - WaitUntilBarrierIsCreated - invalid request data"), *GetName());
+		UE_LOGF(LogDisplayClusterBarrierGP, Warning, "%ls - WaitUntilBarrierIsCreated - invalid request data", *GetName());
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 
@@ -318,14 +318,14 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::WaitUntilBarrier
 		// Check if the barrier exists already
 		if (Barriers.Contains(BarrierId))
 		{
-			UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - WaitUntilBarrierIsCreated - Barrier '%s' already exists"), *GetName(), *BarrierId);
+			UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - WaitUntilBarrierIsCreated - Barrier '%ls' already exists", *GetName(), *BarrierId);
 			Result = EBarrierControlResult::AlreadyExists;
 			return EDisplayClusterCommResult::Ok;
 		}
 		// If no, set up a notification event
 		else
 		{
-			UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - WaitUntilBarrierIsCreated - Barrier '%s' not found. Waiting until it's created."), *GetName(), *BarrierId);
+			UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - WaitUntilBarrierIsCreated - Barrier '%ls' not found. Waiting until it's created.", *GetName(), *BarrierId);
 
 			// Check if notification event has been created previously
 			BarrierAvailableEvent = BarrierCreationEvents.Find(BarrierId);
@@ -349,7 +349,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::WaitUntilBarrier
 	// Wait until created
 	(*BarrierAvailableEvent)->Wait();
 
-	UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - WaitUntilBarrierIsCreated - Barrier '%s' already exists"), *GetName(), *BarrierId);
+	UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - WaitUntilBarrierIsCreated - Barrier '%ls' already exists", *GetName(), *BarrierId);
 
 	Result = EBarrierControlResult::AlreadyExists;
 	return EDisplayClusterCommResult::Ok;
@@ -362,14 +362,14 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::IsBarrierAvailab
 	// Validate input data
 	if (BarrierId.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - IsBarrierAvailable - invalid request data"), *GetName());
+		UE_LOGF(LogDisplayClusterBarrierGP, Warning, "%ls - IsBarrierAvailable - invalid request data", *GetName());
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 
 	{
 		FScopeLock Lock(&BarriersCS);
 		Result = (Barriers.Contains(BarrierId) ? EBarrierControlResult::AlreadyExists : EBarrierControlResult::NotFound);
-		UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - IsBarrierAvailable - Barrier '%s' is %s"), *GetName(), *BarrierId, Barriers.Contains(BarrierId) ? TEXT("available") : TEXT("not available"));
+		UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - IsBarrierAvailable - Barrier '%ls' is %ls", *GetName(), *BarrierId, Barriers.Contains(BarrierId) ? TEXT("available") : TEXT("not available"));
 	}
 
 	return EDisplayClusterCommResult::Ok;
@@ -382,7 +382,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::ReleaseBarrier(c
 	// Validate input data
 	if (BarrierId.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - ReleaseBarrier - invalid request data"), *GetName());
+		UE_LOGF(LogDisplayClusterBarrierGP, Warning, "%ls - ReleaseBarrier - invalid request data", *GetName());
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 
@@ -408,14 +408,14 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::ReleaseBarrier(c
 			// Remove clients info of this barrier
 			ReleaseBarrierInfo(BarrierId);
 
-			UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - ReleaseBarrier - Barrier '%s' has been released"), *GetName(), *BarrierId);
+			UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - ReleaseBarrier - Barrier '%ls' has been released", *GetName(), *BarrierId);
 
 			Result = EBarrierControlResult::ReleasedSuccessfully;
 		}
 		else
 		{
 			// Not exists
-			UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - ReleaseBarrier - Barrier '%s' not found"), *GetName(), *BarrierId);
+			UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - ReleaseBarrier - Barrier '%ls' not found", *GetName(), *BarrierId);
 			Result = EBarrierControlResult::NotFound;
 		}
 	}
@@ -430,7 +430,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::SyncOnBarrier(co
 	// Validate input data
 	if (BarrierId.IsEmpty() || CallerId.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - SyncOnBarrier - invalid request data"), *GetName());
+		UE_LOGF(LogDisplayClusterBarrierGP, Warning, "%ls - SyncOnBarrier - invalid request data", *GetName());
 		Result = EBarrierControlResult::UnknownError;
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
@@ -459,9 +459,9 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::SyncOnBarrier(co
 	}
 
 	// Sync on the barrier
-	UE_LOG(LogDisplayClusterBarrierGP, VeryVerbose, TEXT("%s - SyncOnBarrier - Barrier '%s' wait start"), *GetName(), *BarrierId);
+	UE_LOGF(LogDisplayClusterBarrierGP, VeryVerbose, "%ls - SyncOnBarrier - Barrier '%ls' wait start", *GetName(), *BarrierId);
 	(*Barrier)->Wait(CallerId);
-	UE_LOG(LogDisplayClusterBarrierGP, VeryVerbose, TEXT("%s - SyncOnBarrier - Barrier '%s' wait end"), *GetName(), *BarrierId);
+	UE_LOGF(LogDisplayClusterBarrierGP, VeryVerbose, "%ls - SyncOnBarrier - Barrier '%ls' wait end", *GetName(), *BarrierId);
 
 	Result = EBarrierControlResult::SynchronizedSuccessfully;
 	return EDisplayClusterCommResult::Ok;
@@ -474,7 +474,7 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::SyncOnBarrierWit
 	// Validate input data
 	if (BarrierId.IsEmpty() || CallerId.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterBarrierGP, Warning, TEXT("%s - SyncOnBarrier - invalid request data"), *GetName());
+		UE_LOGF(LogDisplayClusterBarrierGP, Warning, "%ls - SyncOnBarrier - invalid request data", *GetName());
 		Result = EBarrierControlResult::UnknownError;
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
@@ -493,21 +493,21 @@ EDisplayClusterCommResult FDisplayClusterGenericBarrierService::SyncOnBarrierWit
 	if (!Barrier)
 	{
 		// Barrier not found
-		UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - SyncOnBarrierWithData - Barrier '%s' not found"), *GetName(), *BarrierId);
+		UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - SyncOnBarrierWithData - Barrier '%ls' not found", *GetName(), *BarrierId);
 		Result = EBarrierControlResult::NotFound;
 		return EDisplayClusterCommResult::WrongRequestData;
 	}
 	else if (!(*Barrier)->IsActivated())
 	{
-		UE_LOG(LogDisplayClusterBarrierGP, Verbose, TEXT("%s - SyncOnBarrierWithData - Barrier '%s' is not active"), *GetName(), *BarrierId);
+		UE_LOGF(LogDisplayClusterBarrierGP, Verbose, "%ls - SyncOnBarrierWithData - Barrier '%ls' is not active", *GetName(), *BarrierId);
 		Result = EBarrierControlResult::UnknownError;
 		return EDisplayClusterCommResult::NotAllowed;
 	}
 
 	// Sync on the barrier
-	UE_LOG(LogDisplayClusterBarrierGP, VeryVerbose, TEXT("%s - SyncOnBarrierWithData - Barrier '%s' wait start"), *GetName(), *BarrierId);
+	UE_LOGF(LogDisplayClusterBarrierGP, VeryVerbose, "%ls - SyncOnBarrierWithData - Barrier '%ls' wait start", *GetName(), *BarrierId);
 	(*Barrier)->WaitWithData(CallerId, RequestData, OutResponseData);
-	UE_LOG(LogDisplayClusterBarrierGP, VeryVerbose, TEXT("%s - SyncOnBarrierWithData - Barrier '%s' wait end"), *GetName(), *BarrierId);
+	UE_LOGF(LogDisplayClusterBarrierGP, VeryVerbose, "%ls - SyncOnBarrierWithData - Barrier '%ls' wait end", *GetName(), *BarrierId);
 
 	Result = EBarrierControlResult::SynchronizedSuccessfully;
 	return EDisplayClusterCommResult::Ok;

@@ -114,7 +114,7 @@ UDisplayClusterCameraComponent* FDisplayClusterViewport::GetViewPointCameraCompo
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::GetViewPointCameraComponent_NoRootActorFound))
 		{
-			UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Viewport '%s' has no root actor found"), *GetId());
+			UE_LOGF(LogDisplayClusterViewport, Warning, "Viewport '%ls' has no root actor found", *GetId());
 		}
 
 		return nullptr;
@@ -139,7 +139,7 @@ UDisplayClusterCameraComponent* FDisplayClusterViewport::GetViewPointCameraCompo
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::GetViewPointCameraComponent_HasAssignedViewPoint))
 		{
-			UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Viewport '%s' has assigned ViewPoint '%s'"), *GetId(), *CameraId);
+			UE_LOGF(LogDisplayClusterViewport, Verbose, "Viewport '%ls' has assigned ViewPoint '%ls'", *GetId(), *CameraId);
 		}
 	}
 	else
@@ -159,7 +159,7 @@ UDisplayClusterCameraComponent* FDisplayClusterViewport::GetViewPointCameraCompo
 
 	if (CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::GetViewPointCameraComponent_NotFound))
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("ViewPoint '%s' is not found for viewport '%s'. The default viewpoint will be used."), *CameraId, *GetId());
+		UE_LOGF(LogDisplayClusterViewport, Warning, "ViewPoint '%ls' is not found for viewport '%ls'. The default viewpoint will be used.", *CameraId, *GetId());
 	}
 
 	return CameraId.IsEmpty() ? nullptr : RootActor->GetDefaultCamera();

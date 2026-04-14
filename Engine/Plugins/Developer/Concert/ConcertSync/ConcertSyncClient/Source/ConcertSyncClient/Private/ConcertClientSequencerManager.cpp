@@ -282,7 +282,7 @@ void FConcertClientSequencerManager::OnSequencerCreated(TSharedRef<ISequencer> I
 
 	const FString SequenceObjectPath = Sequence->GetPathName();
 
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("OnSequencerCreated: %s"), *SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "OnSequencerCreated: %ls", *SequenceObjectPath);
 
 	if (!SequencerStates.Contains(*SequenceObjectPath))
 	{
@@ -340,7 +340,7 @@ void FConcertClientSequencerManager::OnSequencerCreated(TSharedRef<ISequencer> I
 					SyncObjectWriter.SetSerializeNestedObjects(true);
 					SyncObjectWriter.SerializeObject(LevelSequence);
 				}
-				UE_LOG(LogConcertSequencerSync, Verbose, TEXT("    Sending OpenEvent: %s"), *OpenEvent.SequenceObjectPath);
+				UE_LOGF(LogConcertSequencerSync, Verbose, "    Sending OpenEvent: %ls", *OpenEvent.SequenceObjectPath);
 				Session->SendCustomEvent(OpenEvent, Session->GetSessionServerEndpointId(), EConcertMessageFlags::ReliableOrdered);
 			}
 		}
@@ -582,7 +582,7 @@ void ApplyPlayRangeToPlayer(ULevelSequencePlayer* Player, const FFrameNumberRang
 
 	if (!Player->GetSequence() || !Player->GetSequence()->GetMovieScene())
 	{
-		UE_LOG(LogConcertSequencerSync, Warning, TEXT("ApplyPlayRangeToPlayer (%s): Missing sequence or scene"),
+		UE_LOGF(LogConcertSequencerSync, Warning, "ApplyPlayRangeToPlayer (%ls): Missing sequence or scene",
 			*Player->GetSequenceName());
 		return;
 	}
@@ -612,7 +612,7 @@ void ApplyPlayRangeToPlayer(ULevelSequencePlayer* Player, const FFrameNumberRang
 	const FFrameNumber CurrentStartFrame = Player->GetStartTime().Time.GetFrame();
 	if (CurrentDuration != NewDuration || CurrentStartFrame != NewStartFrame)
 	{
-		UE_LOG(LogConcertSequencerSync, Verbose, TEXT("SetFrameRange (%s): Start %d, duration %d (was %d, %d)"),
+		UE_LOGF(LogConcertSequencerSync, Verbose, "SetFrameRange (%ls): Start %d, duration %d (was %d, %d)",
 			*Player->GetSequenceName(), NewStartFrame.Value, NewDuration, CurrentStartFrame.Value, CurrentDuration);
 
 		Player->SetFrameRange(NewStartFrame.Value, NewDuration);
@@ -660,7 +660,7 @@ void FConcertClientSequencerManager::OnSequencerClosed(TSharedRef<ISequencer> In
 	const UMovieSceneSequence* Sequence = InSequencer->GetRootMovieSceneSequence();
 	const FString SequenceObjectPath = (Sequence != nullptr) ? Sequence->GetPathName() : FString();
 
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("OnSequencerClosed: %s"),
+	UE_LOGF(LogConcertSequencerSync, Verbose, "OnSequencerClosed: %ls",
 		(!SequenceObjectPath.IsEmpty()) ? *SequenceObjectPath : TEXT("<NO SEQUENCE>"));
 
 	// Find the associated open sequencer index
@@ -688,7 +688,7 @@ void FConcertClientSequencerManager::OnSequencerClosed(TSharedRef<ISequencer> In
 			// Find the associated sequence path name
 			if (CanSendSequencerEvent(SequenceObjectPath))
 			{
-				UE_LOG(LogConcertSequencerSync, Verbose, TEXT("    Sending CloseEvent: %s"), *SequenceObjectPath);
+				UE_LOGF(LogConcertSequencerSync, Verbose, "    Sending CloseEvent: %ls", *SequenceObjectPath);
 
 				FConcertSequencerCloseEvent CloseEvent;
 				CloseEvent.bControllerClose = ClosingSequencer.PlaybackMode == EPlaybackMode::Controller; // this sequencer had control over the sequence playback
@@ -699,7 +699,7 @@ void FConcertClientSequencerManager::OnSequencerClosed(TSharedRef<ISequencer> In
 		}
 		else
 		{
-			UE_LOG(LogConcertSequencerSync, VeryVerbose, TEXT("    Removing Sequencer state for sequence: %s"), *SequenceObjectPath);
+			UE_LOGF(LogConcertSequencerSync, VeryVerbose, "    Removing Sequencer state for sequence: %ls", *SequenceObjectPath);
 			SequencerStates.Remove(*SequenceObjectPath);
 		}
 	}
@@ -710,7 +710,7 @@ void FConcertClientSequencerManager::OnSequencerClosed(TSharedRef<ISequencer> In
 
 void FConcertClientSequencerManager::OnStateSyncEvent(const FConcertSessionContext& InEventContext, const FConcertSequencerStateSyncEvent& InEvent)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("Event Received - StateSync: Syncing %d Sequencer states"), InEvent.SequencerStates.Num());
+	UE_LOGF(LogConcertSequencerSync, Verbose, "Event Received - StateSync: Syncing %d Sequencer states", InEvent.SequencerStates.Num());
 
 	for (const auto& State : InEvent.SequencerStates)
 	{
@@ -724,7 +724,7 @@ void FConcertClientSequencerManager::OnStateSyncEvent(const FConcertSessionConte
 		// Sequencers.
 		bool bFoundSequencerForObject = false;
 
-		UE_LOG(LogConcertSequencerSync, VeryVerbose, TEXT("    Syncing %d Sequencers for sequence %s"), OpenSequencersForObject.Num(), *SequencerState.SequenceObjectPath);
+		UE_LOGF(LogConcertSequencerSync, VeryVerbose, "    Syncing %d Sequencers for sequence %ls", OpenSequencersForObject.Num(), *SequencerState.SequenceObjectPath);
 		for (FOpenSequencerData* OpenSequencer : OpenSequencersForObject)
 		{
 			TSharedPtr<ISequencer> Sequencer = OpenSequencer->WeakSequencer.Pin();
@@ -744,7 +744,7 @@ void FConcertClientSequencerManager::OnStateSyncEvent(const FConcertSessionConte
 
 		if (!bFoundSequencerForObject)
 		{
-			UE_LOG(LogConcertSequencerSync, VeryVerbose, TEXT("    No existing Sequencer with sequence %s open. Will open and sync a new one at end of frame."), *SequencerState.SequenceObjectPath);
+			UE_LOGF(LogConcertSequencerSync, VeryVerbose, "    No existing Sequencer with sequence %ls open. Will open and sync a new one at end of frame.", *SequencerState.SequenceObjectPath);
 			FConcertSequencerOpenEvent OpenEvent{SequencerState.SequenceObjectPath, SequencerState.TakeData};
 			PendingSequenceOpenEvents.Add(MoveTemp(OpenEvent));
 			PendingSequencerEvents.Add(SequencerState);
@@ -795,7 +795,7 @@ void FConcertClientSequencerManager::OnSequencerTimeChanged(TWeakPtr<ISequencer>
 			SequencerState = SequencerStateEvent.State;
 
 			// Send to client and server
-			UE_LOG(LogConcertSequencerSync, Verbose, TEXT("Sending StateEvent: %s, at frame: %d"),
+			UE_LOGF(LogConcertSequencerSync, Verbose, "Sending StateEvent: %ls, at frame: %d",
 				*SequencerStateEvent.State.SequenceObjectPath, SequencerStateEvent.State.Time.Time.FrameNumber.Value);
 
 			OpenSequencer->StateEventPacer->AddStateEvent(Session, SequencerStateEvent, OpenSequencer->PlaybackMode);
@@ -816,13 +816,13 @@ void FConcertClientSequencerManager::OnSequencerTimeChanged(TWeakPtr<ISequencer>
 
 void FConcertClientSequencerManager::OnCloseEvent(const FConcertSessionContext&, const FConcertSequencerCloseEvent& InEvent)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("Event Received - Close: %s. Deferring until end of frame."), *InEvent.SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "Event Received - Close: %ls. Deferring until end of frame.", *InEvent.SequenceObjectPath);
 	PendingSequenceCloseEvents.Add(InEvent);
 }
 
 void FConcertClientSequencerManager::OnOpenEvent(const FConcertSessionContext&, const FConcertSequencerOpenEvent& InEvent)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("Event Received - Open: %s. Deferring until end of frame."), *InEvent.SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "Event Received - Open: %ls. Deferring until end of frame.", *InEvent.SequenceObjectPath);
 	PendingSequenceOpenEvents.Add(InEvent);
 }
 
@@ -845,7 +845,7 @@ void FConcertClientSequencerManager::HandleAssetReload(const EPackageReloadPhase
 			if (LevelSequence && LevelSequence->GetPackage() == PackageReloaded)
 			{
 				FString AssetPathName = LevelSequence->GetPathName();
-				UE_LOG(LogConcertSequencerSync, Display, TEXT("Rebuild required for LevelSequence %s"), *Item.Key.ToString());
+				UE_LOGF(LogConcertSequencerSync, Display, "Rebuild required for LevelSequence %ls", *Item.Key.ToString());
 				TTuple<FName,FString> Pending(Item.Key,AssetPathName);
 				PendingDestroy.Emplace(MoveTemp(Pending));
 			}
@@ -855,12 +855,12 @@ void FConcertClientSequencerManager::HandleAssetReload(const EPackageReloadPhase
 
 void FConcertClientSequencerManager::ApplyCloseEventToPlayers(const FConcertSequencerCloseEvent& CloseEvent)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("    Closing sequence players: %s, is from controller: %d"), *CloseEvent.SequenceObjectPath, CloseEvent.bControllerClose);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "    Closing sequence players: %ls, is from controller: %d", *CloseEvent.SequenceObjectPath, CloseEvent.bControllerClose);
 
 	TObjectPtr<ALevelSequenceActor>* Player = SequencePlayers.Find(*CloseEvent.SequenceObjectPath);
 	if (!Player)
 	{
-		UE_LOG(LogConcertSequencerSync, Verbose, TEXT("        No open players to close for sequence %s"), *CloseEvent.SequenceObjectPath);
+		UE_LOGF(LogConcertSequencerSync, Verbose, "        No open players to close for sequence %ls", *CloseEvent.SequenceObjectPath);
 		return;
 	}
 
@@ -879,13 +879,13 @@ void FConcertClientSequencerManager::ApplyCloseEventToPlayers(const FConcertSequ
 	DestroyPlayer(LevelSequenceActor);
 
 	// Always remove the player on close event. This will allow it to be re-opened on an OpenEvent.
-	UE_LOG(LogConcertSequencerSync, VeryVerbose, TEXT("    Removing sequence player for sequence: %s"), *CloseEvent.SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, VeryVerbose, "    Removing sequence player for sequence: %ls", *CloseEvent.SequenceObjectPath);
 	SequencePlayers.Remove(*CloseEvent.SequenceObjectPath);
 }
 
 void FConcertClientSequencerManager::ApplyCloseEvent(const FConcertSequencerCloseEvent& CloseEvent)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("Handling Event - Close: %s"), *CloseEvent.SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "Handling Event - Close: %ls", *CloseEvent.SequenceObjectPath);
 
 	FConcertSequencerState* SequencerState = SequencerStates.Find(*CloseEvent.SequenceObjectPath);
 	if (SequencerState)
@@ -925,7 +925,7 @@ void FConcertClientSequencerManager::ApplyCloseEvent(const FConcertSequencerClos
 		//
 		if (CloseEvent.EditorsWithSequencerOpened == 0)
 		{
-			UE_LOG(LogConcertSequencerSync, VeryVerbose, TEXT("    Removing Sequencer state for sequence: %s"), *CloseEvent.SequenceObjectPath);
+			UE_LOGF(LogConcertSequencerSync, VeryVerbose, "    Removing Sequencer state for sequence: %ls", *CloseEvent.SequenceObjectPath);
 			SequencerStates.Remove(*CloseEvent.SequenceObjectPath);
 		}
 	}
@@ -937,7 +937,7 @@ void FConcertClientSequencerManager::ApplyOpenEvent(const FConcertSequencerOpenE
 {
 	TGuardValue<bool> ReentrancyGuard(bRespondingToTransportEvent, true);
 	FString SequenceObjectPath = InOpenEvent.SequenceObjectPath;
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("Handling Event - Open: %s"), *SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "Handling Event - Open: %ls", *SequenceObjectPath);
 
 	bool bDidOpen = false;
 #if WITH_EDITOR
@@ -968,7 +968,7 @@ void FConcertClientSequencerManager::ApplyOpenEvent(const FConcertSequencerOpenE
 			FConcertSyncEncounteredMissingObject MissingObjectDelegate;
 			MissingObjectDelegate.BindLambda([](const FStringView MissingObject)
 				{
-					UE_LOG(LogConcertSequencerSync, Display, TEXT("Missing Object %s when loading PendingTake"), *FString(MissingObject));
+					UE_LOGF(LogConcertSequencerSync, Display, "Missing Object %ls when loading PendingTake", *FString(MissingObject));
 				});
 
 			if (InOpenEvent.TakeData.Bytes.Num() > 0)
@@ -982,7 +982,7 @@ void FConcertClientSequencerManager::ApplyOpenEvent(const FConcertSequencerOpenE
 			}
 			else
 			{
-				UE_LOG(LogConcertSequencerSync, Display, TEXT("Missing take data on pending take."));
+				UE_LOGF(LogConcertSequencerSync, Display, "Missing take data on pending take.");
 			}
 
 #if WITH_EDITOR
@@ -1000,11 +1000,11 @@ void FConcertClientSequencerManager::ApplyOpenEvent(const FConcertSequencerOpenE
 
 void FConcertClientSequencerManager::CreateNewSequencePlayerIfNotExists(const FString& SequenceObjectPath)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("CreateNewSequencePlayerIfNotExists: %s"), *SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "CreateNewSequencePlayerIfNotExists: %ls", *SequenceObjectPath);
 
 	if (SequencePlayers.Contains(*SequenceObjectPath))
 	{
-		UE_LOG(LogConcertSequencerSync, Verbose, TEXT("    Sequence player already exists for sequence %s"), *SequenceObjectPath);
+		UE_LOGF(LogConcertSequencerSync, Verbose, "    Sequence player already exists for sequence %ls", *SequenceObjectPath);
 		return;
 	}
 
@@ -1019,7 +1019,7 @@ void FConcertClientSequencerManager::CreateNewSequencePlayerIfNotExists(const FS
 	ULevelSequence* Sequence = LoadObject<ULevelSequence>(nullptr, *SequenceObjectPath);
 	if (!Sequence)
 	{
-		UE_LOG(LogConcertSequencerSync, Warning, TEXT("    Failed to load level sequence while creating new sequence player: %s"), *SequenceObjectPath);
+		UE_LOGF(LogConcertSequencerSync, Warning, "    Failed to load level sequence while creating new sequence player: %ls", *SequenceObjectPath);
 		return;
 	}
 
@@ -1044,7 +1044,7 @@ void FConcertClientSequencerManager::DestroyPlayer(ALevelSequenceActor* LevelSeq
 {
 	if (LevelSequenceActor && LevelSequenceActor->GetSequencePlayer())
 	{
-		UE_LOG(LogConcertSequencerSync, VeryVerbose, TEXT("Destroying LevelSequenceActor: %s"), *LevelSequenceActor->GetPathName());
+		UE_LOGF(LogConcertSequencerSync, VeryVerbose, "Destroying LevelSequenceActor: %ls", *LevelSequenceActor->GetPathName());
 		LevelSequenceActor->GetSequencePlayer()->Stop();
 
 		LevelSequenceActor->SetSequence(nullptr);
@@ -1059,7 +1059,7 @@ void FConcertClientSequencerManager::OnTransportEvent(const FConcertSessionConte
 
 void FConcertClientSequencerManager::OnTimeAdjustmentEvent(const FConcertSessionContext&, const FConcertSequencerTimeAdjustmentEvent& InEvent)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("Event Received - TimeAdjustment: %s. Deferring until end of frame."), *InEvent.SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "Event Received - TimeAdjustment: %ls. Deferring until end of frame.", *InEvent.SequenceObjectPath);
 	PendingTimeAdjustmentEvents.Add(InEvent);
 }
 
@@ -1072,7 +1072,7 @@ void FConcertClientSequencerManager::ApplyTimeAdjustmentEvent(const FConcertSequ
 
 	TGuardValue<bool> ReentrancyGuard(bRespondingToTransportEvent, true);
 
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("Handling Event - TimeAdjustment: %s"), *TimeAdjustmentEvent.SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "Handling Event - TimeAdjustment: %ls", *TimeAdjustmentEvent.SequenceObjectPath);
 
 	if (GIsEditor)
 	{
@@ -1106,7 +1106,7 @@ bool ApplyStartFrameToMovieScene(FFrameNumber StartFrame, UMovieScene* MovieScen
 
 void FConcertClientSequencerManager::ApplyTimeAdjustmentToSequencers(const FConcertSequencerTimeAdjustmentEvent& TimeAdjustmentEvent)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("    TimeAdjustment: Updating Sequencers for sequence %s"), *TimeAdjustmentEvent.SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "    TimeAdjustment: Updating Sequencers for sequence %ls", *TimeAdjustmentEvent.SequenceObjectPath);
 
 	for (FOpenSequencerData* OpenSequencer : GatherRootSequencersByState(TimeAdjustmentEvent.SequenceObjectPath))
 	{
@@ -1137,12 +1137,12 @@ void FConcertClientSequencerManager::ApplyTimeAdjustmentToSequencers(const FConc
 
 void FConcertClientSequencerManager::ApplyTimeAdjustmentToPlayers(const FConcertSequencerTimeAdjustmentEvent& TimeAdjustmentEvent)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("    TimeAdjustment: Updating sequence players for sequence %s"), *TimeAdjustmentEvent.SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "    TimeAdjustment: Updating sequence players for sequence %ls", *TimeAdjustmentEvent.SequenceObjectPath);
 
 	TObjectPtr<ALevelSequenceActor>* SeqPlayer = SequencePlayers.Find(*TimeAdjustmentEvent.SequenceObjectPath);
 	if (!SeqPlayer)
 	{
-		UE_LOG(LogConcertSequencerSync, Verbose, TEXT("        No sequence player for sequence %s"), *TimeAdjustmentEvent.SequenceObjectPath);
+		UE_LOGF(LogConcertSequencerSync, Verbose, "        No sequence player for sequence %ls", *TimeAdjustmentEvent.SequenceObjectPath);
 		return;
 	}
 
@@ -1276,7 +1276,7 @@ void FConcertClientSequencerManager::ApplyTransportEvent(const FConcertSequencer
 
 	TGuardValue<bool> ReentrancyGuard(bRespondingToTransportEvent, true);
 
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("Handling Event - Transport: %s"), *EventState.SequenceObjectPath);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "Handling Event - Transport: %ls", *EventState.SequenceObjectPath);
 
 	// Update the sequencer pointing to the same sequence
 	FConcertSequencerState& SequencerState = SequencerStates.FindOrAdd(*EventState.SequenceObjectPath);
@@ -1296,7 +1296,7 @@ void FConcertClientSequencerManager::ApplyTransportEvent(const FConcertSequencer
 
 void FConcertClientSequencerManager::ApplyEventToSequencers(const FConcertSequencerState& EventState)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("    Transport: Update Sequencer for sequence %s, at frame: %d"), *EventState.SequenceObjectPath, EventState.Time.Time.FrameNumber.Value);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "    Transport: Update Sequencer for sequence %ls, at frame: %d", *EventState.SequenceObjectPath, EventState.Time.Time.FrameNumber.Value);
 	FConcertSequencerState& SequencerState = SequencerStates.FindOrAdd(*EventState.SequenceObjectPath);
 
 	// Record the Sequencer State
@@ -1337,11 +1337,10 @@ void FConcertClientSequencerManager::ApplyEventToSequencers(const FConcertSequen
 				FFrameTime CompensatedTime = IncomingTime + (LatencyCompensationMs / 1000.0) * SequenceRate;
 
 				// Log time metrics
-				UE_LOG(LogConcertSequencerSync, Display, TEXT(
-					"Starting multi-user playback for sequence '%s':\n"
+				UE_LOGF(LogConcertSequencerSync, Display, "Starting multi-user playback for sequence '%ls':\n"
 					"    Current Time           = %d+%fs (%f seconds)\n"
 					"    Incoming Time          = %d+%fs (%f seconds)\n"
-					"    Compensated Time       = %d+%fs (%f seconds)"),
+					"    Compensated Time       = %d+%fs (%f seconds)",
 					*EventState.SequenceObjectPath,
 					CurrentTime.FrameNumber.Value, CurrentTime.GetSubFrame(), CurrentTime / SequenceRate,
 					IncomingTime.FrameNumber.Value, IncomingTime.GetSubFrame(), IncomingTime / SequenceRate,
@@ -1358,11 +1357,10 @@ void FConcertClientSequencerManager::ApplyEventToSequencers(const FConcertSequen
 				FFrameTime Error = FMath::Abs(IncomingTime - CurrentTime);
 				Sequencer->SetPlaybackSpeed(EventState.PlaybackSpeed);
 
-				UE_LOG(LogConcertSequencerSync, Display, TEXT(
-					"Incoming update to sequence '%s':\n"
+				UE_LOGF(LogConcertSequencerSync, Display, "Incoming update to sequence '%ls':\n"
 					"    Current Time       = %d+%fs (%f seconds)\n"
 					"    Incoming Time      = %d+%fs (%f seconds)\n"
-					"    Error              = %d+%fs (%f seconds)"),
+					"    Error              = %d+%fs (%f seconds)",
 					*EventState.SequenceObjectPath,
 					CurrentTime.FrameNumber.Value, CurrentTime.GetSubFrame(), CurrentTime / SequenceRate,
 					IncomingTime.FrameNumber.Value, IncomingTime.GetSubFrame(), IncomingTime / SequenceRate,
@@ -1389,12 +1387,12 @@ void FConcertClientSequencerManager::ApplyEventToSequencers(const FConcertSequen
 
 void FConcertClientSequencerManager::ApplyEventToPlayers(const FConcertSequencerState& EventState)
 {
-	UE_LOG(LogConcertSequencerSync, Verbose, TEXT("    Transport: Update sequence player for sequence %s, at frame: %d"), *EventState.SequenceObjectPath, EventState.Time.Time.FrameNumber.Value);
+	UE_LOGF(LogConcertSequencerSync, Verbose, "    Transport: Update sequence player for sequence %ls, at frame: %d", *EventState.SequenceObjectPath, EventState.Time.Time.FrameNumber.Value);
 
 	TObjectPtr<ALevelSequenceActor>* SeqPlayer = SequencePlayers.Find(*EventState.SequenceObjectPath);
 	if (!SeqPlayer)
 	{
-		UE_LOG(LogConcertSequencerSync, Verbose, TEXT("        No sequence player for sequence %s"), *EventState.SequenceObjectPath);
+		UE_LOGF(LogConcertSequencerSync, Verbose, "        No sequence player for sequence %ls", *EventState.SequenceObjectPath);
 		return;
 	}
 
@@ -1425,11 +1423,10 @@ void FConcertClientSequencerManager::ApplyEventToPlayers(const FConcertSequencer
 				FFrameTime CompensatedTime = IncomingTime + (LatencyCompensationMs / 1000.0) * SequenceRate;
 
 				// Log time metrics
-				UE_LOG(LogConcertSequencerSync, Display, TEXT(
-					"Starting multi-user playback for sequence '%s':\n"
+				UE_LOGF(LogConcertSequencerSync, Display, "Starting multi-user playback for sequence '%ls':\n"
 					"    Current Time           = %d+%fs (%f seconds)\n"
 					"    Incoming Time          = %d+%fs (%f seconds)\n"
-					"    Compensated Time       = %d+%fs (%f seconds)"),
+					"    Compensated Time       = %d+%fs (%f seconds)",
 					*EventState.SequenceObjectPath,
 					CurrentTime.FrameNumber.Value, CurrentTime.GetSubFrame(), CurrentTime / SequenceRate,
 					IncomingTime.FrameNumber.Value, IncomingTime.GetSubFrame(), IncomingTime / SequenceRate,
@@ -1446,11 +1443,10 @@ void FConcertClientSequencerManager::ApplyEventToPlayers(const FConcertSequencer
 				FFrameTime Error = FMath::Abs(IncomingTime - CurrentTime);
 				Player->SetPlayRate(EventState.PlaybackSpeed);
 
-				UE_LOG(LogConcertSequencerSync, Display, TEXT(
-					"Incoming update to sequence '%s':\n"
+				UE_LOGF(LogConcertSequencerSync, Display, "Incoming update to sequence '%ls':\n"
 					"    Current Time       = %d+%fs (%f seconds)\n"
 					"    Incoming Time      = %d+%fs (%f seconds)\n"
-					"    Error              = %d+%fs (%f seconds)"),
+					"    Error              = %d+%fs (%f seconds)",
 					*EventState.SequenceObjectPath,
 					CurrentTime.FrameNumber.Value, CurrentTime.GetSubFrame(), CurrentTime / SequenceRate,
 					IncomingTime.FrameNumber.Value, IncomingTime.GetSubFrame(), IncomingTime / SequenceRate,
@@ -1524,7 +1520,7 @@ void FConcertClientSequencerManager::OnWorkspaceEndFrameCompleted()
 
 		// Wait for the next frame to continue. Garbage collection will not happen
 		// immediately so we need to wait for the next frame before we re-create.
-		UE_LOG(LogConcertSequencerSync, VeryVerbose, TEXT("Running garbage collection after destroying %d sequence players. Deferring remaining pending events until next frame"), PendingDestroy.Num());
+		UE_LOGF(LogConcertSequencerSync, VeryVerbose, "Running garbage collection after destroying %d sequence players. Deferring remaining pending events until next frame", PendingDestroy.Num());
 
 		PendingDestroy.Reset();
 

@@ -98,7 +98,7 @@ bool FPCGOuterIntersectionElement::ExecuteInternal(FPCGContext* Context) const
 				&& !!(InputPin->Properties.AllowedTypes & EPCGDataType::Spatial)
 				&& Context->InputData.GetSpatialInputCountByPin(InputPin->Properties.Label) == 0)
 			{
-				UE_LOG(LogPCG, Verbose, TEXT("Intersection resulted in empty output due to no spatial data on a dynamic input pin."));
+				UE_LOGF(LogPCG, Verbose, "Intersection resulted in empty output due to no spatial data on a dynamic input pin.");
 				return true;
 			}
 		}

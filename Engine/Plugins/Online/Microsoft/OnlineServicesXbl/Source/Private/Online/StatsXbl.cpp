@@ -200,7 +200,7 @@ TOnlineAsyncOpRef<FBatchQueryStats> FStatsXbl::BatchQueryStatsImpl(FBatchQuerySt
 				uint64 XUID = FOnlineAccountIdRegistryXbl::Get().Find(Target);
 				if (XUID == 0)
 				{
-					UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Failed to find XUID for user %s"), __FUNCTION__, *ToLogString(Target));
+					UE_LOGF(LogOnlineServices, Verbose, "[%s]: Failed to find XUID for user %ls", __FUNCTION__, *ToLogString(Target));
 					continue;
 				}
 				QueryUserIds.Add(XUID);
@@ -227,7 +227,7 @@ TOnlineAsyncOpRef<FBatchQueryStats> FStatsXbl::BatchQueryStatsImpl(FBatchQuerySt
 				FOnlineError Error = Errors::FromHRESULT(Result);
 				Op.SetError(MoveTemp(Error));
 				Promise->EmplaceValue();
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query stats. Error %s"), __FUNCTION__, *Error.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query stats. Error %ls", __FUNCTION__, *Error.GetLogString());
 				return Future;
 			}
 
@@ -236,7 +236,7 @@ TOnlineAsyncOpRef<FBatchQueryStats> FStatsXbl::BatchQueryStatsImpl(FBatchQuerySt
 			if (FAILED(Result))
 			{
 				FOnlineError Error = Errors::FromHRESULT(Result);
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to register for stat update events stats. Error %s"), __FUNCTION__, *Error.GetLogString())
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to register for stat update events stats. Error %ls", __FUNCTION__, *Error.GetLogString())
 			}
 			return Future;
 		})
@@ -249,7 +249,7 @@ TOnlineAsyncOpRef<FBatchQueryStats> FStatsXbl::BatchQueryStatsImpl(FBatchQuerySt
 			if (FAILED(Result))
 			{
 				FOnlineError Error = Errors::FromHRESULT(Result);
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed get statistics query result size. Error %s"), __FUNCTION__, *Error.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed get statistics query result size. Error %ls", __FUNCTION__, *Error.GetLogString());
 				Op.SetError(MoveTemp(Error));
 				return;
 			}
@@ -265,7 +265,7 @@ TOnlineAsyncOpRef<FBatchQueryStats> FStatsXbl::BatchQueryStatsImpl(FBatchQuerySt
 			if (FAILED(Result))
 			{
 				FOnlineError Error = Errors::FromHRESULT(Result);
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed get statistics query results. Error %s"), __FUNCTION__, *Error.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed get statistics query results. Error %ls", __FUNCTION__, *Error.GetLogString());
 				Op.SetError(MoveTemp(Error));
 				return;
 			}
@@ -354,7 +354,7 @@ TOnlineAsyncOpHandle<FUpdateStats> FStatsXbl::UpdateStats(FUpdateStats::Params&&
 
 	if (Config.StatMode == EXblStatMode::Mode2017)
 	{
-		UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Cannot update stats in event driven stats mode. Either reconfigure to Title managed stats or use TriggerEvent interface"), __FUNCTION__);
+		UE_LOGF(LogOnlineServices, Error, "[%s]: Cannot update stats in event driven stats mode. Either reconfigure to Title managed stats or use TriggerEvent interface", __FUNCTION__);
 		Op->SetError(Errors::InvalidState());
 	}
 	else
@@ -375,7 +375,7 @@ TOnlineAsyncOpHandle<FUpdateStats> FStatsXbl::UpdateStats(FUpdateStats::Params&&
 					uint64 XUID = FOnlineAccountIdRegistryXbl::Get().Find(UserStats.AccountId);
 					if (!GDKContext.IsValid())
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: No context for user [%d], are they local ?"), __FUNCTION__, XUID);
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: No context for user [%d], are they local ?", __FUNCTION__, XUID);
 						continue;
 					}
 					TArray<TArray<ANSICHAR>> CharBuffers;
@@ -446,7 +446,7 @@ TOnlineAsyncOpHandle<FUpdateStats> FStatsXbl::UpdateStats(FUpdateStats::Params&&
 						FOnlineError Error = Errors::FromHRESULT(Result);
 						InAsyncOp.SetError(MoveTemp(Error));
 						Promise->EmplaceValue();
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to update stats. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to update stats. Error %ls", __FUNCTION__, *Error.GetLogString());
 						return Future;
 					}
 	
@@ -470,7 +470,7 @@ TOnlineAsyncOpHandle<FUpdateStats> FStatsXbl::UpdateStats(FUpdateStats::Params&&
 				if (Successes != AsyncBlocks->Num())
 				{
 					InAsyncOp.SetError(MoveTemp(Error));
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Stat update failures [%d] of [%d], last error %s"), __FUNCTION__, Successes, AsyncBlocks->Num(), *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Stat update failures [%d] of [%d], last error %ls", __FUNCTION__, Successes, AsyncBlocks->Num(), *Error.GetLogString());
 				}
 				else
 				{

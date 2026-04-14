@@ -19,7 +19,7 @@ TValueOrError<TObjectPtr<UToolsetRegistrySubsystem>, FString> UToolsetRegistrySu
 		{
 			if (!WarningMessage.IsEmpty())
 			{
-				UE_LOG(LogToolsetRegistry, Warning, TEXT("%s: %s"), *WarningMessage, *ErrorMessage);
+				UE_LOGF(LogToolsetRegistry, Warning, "%ls: %ls", *WarningMessage, *ErrorMessage);
 			}
 			return MakeError(ErrorMessage);
 		};

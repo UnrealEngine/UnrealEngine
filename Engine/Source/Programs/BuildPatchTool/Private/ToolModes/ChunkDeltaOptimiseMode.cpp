@@ -89,7 +89,7 @@ private:
 				FString From, To;
 				if (!ManyToOneString.Split(TEXT(";"), &From, &To))
 				{
-					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a ';' separating the 'from' tags and the 'to' tag (%s)"), SwitchName, *ManyToOneString);
+					UE_LOGF(LogBuildPatchTool, Error, "%ls must contain a ';' separating the 'from' tags and the 'to' tag (%ls)", SwitchName, *ManyToOneString);
 					return false;
 				}
 
@@ -97,13 +97,13 @@ private:
 				From.ParseIntoArray(FromArray, TEXT(","));
 				if (FromArray.Num() == 0)
 				{
-					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a comma separated list of 'from' tags (%s)"), SwitchName, *ManyToOneString);
+					UE_LOGF(LogBuildPatchTool, Error, "%ls must contain a comma separated list of 'from' tags (%ls)", SwitchName, *ManyToOneString);
 					return false;
 				}
 				To.TrimStartAndEndInline();
 				if (To.Len() == 0)
 				{
-					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a 'to' tag after a ';' (%s)"), SwitchName, *ManyToOneString);
+					UE_LOGF(LogBuildPatchTool, Error, "%ls must contain a 'to' tag after a ';' (%ls)", SwitchName, *ManyToOneString);
 					return false;
 				}
 
@@ -112,7 +112,7 @@ private:
 					FString Trimmed = FromEntry.TrimStartAndEnd();
 					if (Trimmed.Len() == 0)
 					{
-						UE_LOG(LogBuildPatchTool, Error, TEXT("%s contained an empty entry in the 'from' list (%s)"), SwitchName, *ManyToOneString);
+						UE_LOGF(LogBuildPatchTool, Error, "%ls contained an empty entry in the 'from' list (%ls)", SwitchName, *ManyToOneString);
 						return false;
 					}
 					OutMap.Add(MoveTemp(Trimmed), To);
@@ -134,7 +134,7 @@ private:
 				ListString.ParseIntoArray(Entries, TEXT(","));
 				if (Entries.Num() == 0)
 				{
-					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a comma separated list tags (%s)"), SwitchName, *ListString);
+					UE_LOGF(LogBuildPatchTool, Error, "%ls must contain a comma separated list tags (%ls)", SwitchName, *ListString);
 					return false;
 				}
 
@@ -143,7 +143,7 @@ private:
 					FString Trimmed = Entry.TrimStartAndEnd();
 					if (Trimmed.Len() == 0)
 					{
-						UE_LOG(LogBuildPatchTool, Error, TEXT("%s contained an empty entry (%s)"), SwitchName, *ListString);
+						UE_LOGF(LogBuildPatchTool, Error, "%ls contained an empty entry (%ls)", SwitchName, *ListString);
 						return false;
 					}
 
@@ -200,7 +200,7 @@ private:
 
 		if (ManifestA.IsEmpty() || ManifestB.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestA/B arguments can't be empty"));
+			UE_LOGF(LogBuildPatchTool, Error, "ManifestA/B arguments can't be empty");
 			return false;
 		}
 		
@@ -236,7 +236,7 @@ private:
 		ScanWindowSize = FMath::Clamp<uint32>(ScanWindowSize, 128, 128*1024);
 		if (RequestedScanWindowSize != ScanWindowSize)
 		{
-			UE_LOG(LogBuildPatchTool, Warning, TEXT("Requested -ScanWindowSize=%u is outside of allowed range 128KiB >= n >= 128b. Please update your arg to be within range. Continuing with %u."), RequestedScanWindowSize, ScanWindowSize);
+			UE_LOGF(LogBuildPatchTool, Warning, "Requested -ScanWindowSize=%u is outside of allowed range 128KiB >= n >= 128b. Please update your arg to be within range. Continuing with %u.", RequestedScanWindowSize, ScanWindowSize);
 		}
 
 		// Clamp OutputChunkSize to sane range.
@@ -244,7 +244,7 @@ private:
 		OutputChunkSize = FMath::Clamp<uint32>(OutputChunkSize, 1000000, 10*1024*1024);
 		if (RequestedOutputChunkSize != OutputChunkSize)
 		{
-			UE_LOG(LogBuildPatchTool, Warning, TEXT("Requested -OutputChunkSize=%u is outside of allowed range 10MiB >= n >= 1MB. Please update your arg to be within range. Continuing with %u."), RequestedOutputChunkSize, OutputChunkSize);
+			UE_LOGF(LogBuildPatchTool, Warning, "Requested -OutputChunkSize=%u is outside of allowed range 10MiB >= n >= 1MB. Please update your arg to be within range. Continuing with %u.", RequestedOutputChunkSize, OutputChunkSize);
 		}
 		DiffAbortThreshold = FDiffAbortThresholdArgument::Parse(*this, Switches);
 
@@ -252,7 +252,7 @@ private:
 		FString ParseErrorMessage;
 		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage);
 			return false;
 		}
 
@@ -294,21 +294,21 @@ private:
 
 	void LogConfig() const
 	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for ChunkDeltaOptimise------"));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   DiffAbortThreshold: %s"), *LexToString(DiffAbortThreshold));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestA: %s"), *ManifestA);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestB: %s"), *ManifestB);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   CloudDir: %s"), *CloudDir);
+		UE_LOGF(LogBuildPatchTool, Log, "-----Configuration for ChunkDeltaOptimise------");
+		UE_LOGF(LogBuildPatchTool, Log, "   DiffAbortThreshold: %ls", *LexToString(DiffAbortThreshold));
+		UE_LOGF(LogBuildPatchTool, Log, "   ManifestA: %ls", *ManifestA);
+		UE_LOGF(LogBuildPatchTool, Log, "   ManifestB: %ls", *ManifestB);
+		UE_LOGF(LogBuildPatchTool, Log, "   CloudDir: %ls", *CloudDir);
 		for (const FString& DownloadCloudDirectory : DownloadCloudDirectories)
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   DownloadCloudDirectory: %s"), *DownloadCloudDirectory);
+			UE_LOGF(LogBuildPatchTool, Log, "   DownloadCloudDirectory: %ls", *DownloadCloudDirectory);
 		}
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ScanWindowSize: %u"), ScanWindowSize);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputChunkSize: %u"), OutputChunkSize);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   MaxRetryCount: %u"), MaxRetryCount);
+		UE_LOGF(LogBuildPatchTool, Log, "   ScanWindowSize: %u", ScanWindowSize);
+		UE_LOGF(LogBuildPatchTool, Log, "   OutputChunkSize: %u", OutputChunkSize);
+		UE_LOGF(LogBuildPatchTool, Log, "   MaxRetryCount: %u", MaxRetryCount);
 		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
+			UE_LOGF(LogBuildPatchTool, Log, "   AvailableSecretId: %ls", *EncryptionSecret.Key.ToString());
 		}
 		if (ManifestATagAliases.Num())
 		{
@@ -320,7 +320,7 @@ private:
 			}
 			for (const TPair<FString, TArray<FString>>& TagAlias : BackwardsMap)
 			{
-				UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestATagAliases: %s -> %s"), *FString::Join(TagAlias.Value, TEXT(",")), *TagAlias.Key);
+				UE_LOGF(LogBuildPatchTool, Log, "   ManifestATagAliases: %ls -> %ls", *FString::Join(TagAlias.Value, TEXT(",")), *TagAlias.Key);
 			}
 		}
 		if (ManifestBTagAliases.Num())
@@ -333,24 +333,24 @@ private:
 			}
 			for (const TPair<FString, TArray<FString>>& TagAlias : BackwardsMap)
 			{
-				UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestBTagAliases: %s -> %s"), *FString::Join(TagAlias.Value, TEXT(",")), *TagAlias.Key);
+				UE_LOGF(LogBuildPatchTool, Log, "   ManifestBTagAliases: %ls -> %ls", *FString::Join(TagAlias.Value, TEXT(",")), *TagAlias.Key);
 			}
 		}
 		if (DeltaFilenameTrailer.Len())
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   DeltaFilenameTrailer: %s"), *DeltaFilenameTrailer);
+			UE_LOGF(LogBuildPatchTool, Log, "   DeltaFilenameTrailer: %ls", *DeltaFilenameTrailer);
 		}
 		if (SourceDetailsLogFilename.Len())
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   SourceDetailsLogFilename: %s"), *SourceDetailsLogFilename);
+			UE_LOGF(LogBuildPatchTool, Log, "   SourceDetailsLogFilename: %ls", *SourceDetailsLogFilename);
 		}
 		if (ManifestAIgnoreTags.Num())
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestAIgnoreTags: %s"), *FString::Join(ManifestAIgnoreTags, TEXT(",")));
+			UE_LOGF(LogBuildPatchTool, Log, "   ManifestAIgnoreTags: %ls", *FString::Join(ManifestAIgnoreTags, TEXT(",")));
 		}
 		if (ManifestBIgnoreTags.Num())
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestBIgnoreTags: %s"), *FString::Join(ManifestBIgnoreTags, TEXT(",")));
+			UE_LOGF(LogBuildPatchTool, Log, "   ManifestBIgnoreTags: %ls", *FString::Join(ManifestBIgnoreTags, TEXT(",")));
 		}
 	}
 

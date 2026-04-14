@@ -91,7 +91,7 @@ public:
 	explicit FTextureStatusMessageContext(const FText& InMessage)
 		: FScopedSlowTask(0, InMessage, IsInGameThread())
 	{
-		UE_LOG(LogTexture,Display,TEXT("%s"),*InMessage.ToString());
+		UE_LOGF(LogTexture,Display,"%ls",*InMessage.ToString());
 	}
 };
 
@@ -150,7 +150,7 @@ static bool ValidateTexture2DPlatformData(const FTexturePlatformData& TextureDat
 			const int64 ExpectedMipSize = CalcTextureMipMapSize(TextureData.SizeX, TextureData.SizeY, TextureData.PixelFormat, MipIndex);
 			if (BulkDataSize != ExpectedMipSize)
 			{
-				//UE_LOG(LogTexture,Warning,TEXT("Invalid mip data. Texture will be rebuilt. MipIndex %d [%dx%d], Expected size %lld, BulkData size %lld, PixelFormat %s, LoadedFromDDC %d, Texture %s"), 
+				//UE_LOGF(LogTexture,Warning,"Invalid mip data. Texture will be rebuilt. MipIndex %d [%dx%d], Expected size %lld, BulkData size %lld, PixelFormat %ls, LoadedFromDDC %d, Texture %ls", 
 				//	MipIndex, 
 				//	MipMap.SizeX, 
 				//	MipMap.SizeY, 
@@ -208,7 +208,7 @@ void FTextureSourceData::Init(UTexture& InTexture, TextureMipGenSettings InMipGe
 	
 	if ( ! InTexture.Source.IsValid() )
 	{
-		UE_LOG(LogTexture, Warning, TEXT("FTextureSourceData::Init on Invalid texture: %s"), *InTexture.GetPathName());
+		UE_LOGF(LogTexture, Warning, "FTextureSourceData::Init on Invalid texture: %ls", *InTexture.GetPathName());
 		return;
 	}
 
@@ -216,7 +216,7 @@ void FTextureSourceData::Init(UTexture& InTexture, TextureMipGenSettings InMipGe
 	const int32 NumLayers = InTexture.Source.GetNumLayers();
 	if (NumBlocks < 1 || NumLayers < 1)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Texture has no source data: %s"), *InTexture.GetPathName());
+		UE_LOGF(LogTexture, Warning, "Texture has no source data: %ls", *InTexture.GetPathName());
 		return;
 	}
 	
@@ -283,7 +283,7 @@ void FTextureSourceData::Init(UTexture& InTexture, TextureMipGenSettings InMipGe
 
 	if ( Blocks.Num() == 0 )
 	{
-		UE_LOG(LogTexture, Error, TEXT("No valid source blocks [%s]"), *InTexture.GetPathName());
+		UE_LOGF(LogTexture, Error, "No valid source blocks [%ls]", *InTexture.GetPathName());
 		check( bValid == false );
 		return;
 	}
@@ -313,7 +313,7 @@ void FTextureSourceData::Init(UTexture& InTexture, TextureMipGenSettings InMipGe
 			{
 				// @todo Oodle: this is failing even if "pad to pow2 square" is set, can we allow it through in that case?
 				// @@!! is this fixed now?
-				UE_LOG(LogTexture, Error, TEXT("VT has blocks with mismatched aspect ratios, cannot build. [%s]"), *InTexture.GetPathName());
+				UE_LOGF(LogTexture, Error, "VT has blocks with mismatched aspect ratios, cannot build. [%ls]", *InTexture.GetPathName());
 				check( bValid == false );
 				return;
 			}
@@ -350,7 +350,7 @@ void FTextureSourceData::GetSourceMips(FTextureSource& Source, IImageWrapperModu
 
 		if (!Source.HasPayloadData())
 		{	// don't do any work we can't reload this
-			UE_LOG(LogTexture, Warning, TEXT("Unable to get texture source mips because its bulk data has no payload. This may happen if it was duplicated from cooked data. %s"), *TextureFullName);
+			UE_LOGF(LogTexture, Warning, "Unable to get texture source mips because its bulk data has no payload. This may happen if it was duplicated from cooked data. %ls", *TextureFullName);
 			ReleaseMemory();
 			bValid = false;
 			return;
@@ -360,7 +360,7 @@ void FTextureSourceData::GetSourceMips(FTextureSource& Source, IImageWrapperModu
 		FTextureSource::FMipData ScopedMipData = Source.GetMipData(InImageWrapper);
 		if (!ScopedMipData.IsValid())
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Cannot retrieve source data for mips of %s"), *TextureFullName);
+			UE_LOGF(LogTexture, Warning, "Cannot retrieve source data for mips of %ls", *TextureFullName);
 			ReleaseMemory();
 			bValid = false;
 			return;
@@ -390,7 +390,7 @@ void FTextureSourceData::GetSourceMips(FTextureSource& Source, IImageWrapperModu
 			}
 			else
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Unexpected failure in UpdateChannelMinMaxFromIncomingTextureData on %s"), *TextureFullName);
+				UE_LOGF(LogTexture, Warning, "Unexpected failure in UpdateChannelMinMaxFromIncomingTextureData on %ls", *TextureFullName);
 			}
 		}
 
@@ -492,15 +492,15 @@ static void PrintIBuildOutputMessages(const UE::DerivedData::FBuildOutput& InBui
 		case EBuildOutputMessageLevel::Error:
 			// We drop errors to warnings so that they don't stop e.g. a cook from occurring as the cook is likely still
 			// usable
-			UE_LOG(LogTexture, Warning, TEXT("[Error] %s (Build of '%s' by %s.)"),
+			UE_LOGF(LogTexture, Warning, "[Error] %ls (Build of '%ls' by %ls.)",
 				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
 			break;
 		case EBuildOutputMessageLevel::Warning:
-			UE_LOG(LogTexture, Warning, TEXT("%s (Build of '%s' by %s.)"),
+			UE_LOGF(LogTexture, Warning, "%ls (Build of '%ls' by %ls.)",
 				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
 			break;
 		case EBuildOutputMessageLevel::Display:
-			UE_LOG(LogTexture, Display, TEXT("%s (Build of '%s' by %s.)"),
+			UE_LOGF(LogTexture, Display, "%ls (Build of '%ls' by %ls.)",
 				*WriteToString<256>(Message.Message), *Name, *WriteToString<32>(Function));
 			break;
 		default:
@@ -516,12 +516,12 @@ static void PrintIBuildOutputMessages(const UE::DerivedData::FBuildOutput& InBui
 		case EBuildOutputLogLevel::Error:
 			// We drop errors to warnings so that they don't stop e.g. a cook from occurring as the cook is likely still
 			// usable
-			UE_LOG(LogTexture, Warning, TEXT("[Error] %s: %s (Build of '%s' by %s.)"),
+			UE_LOGF(LogTexture, Warning, "[Error] %ls: %ls (Build of '%ls' by %ls.)",
 				*WriteToString<64>(Log.Category), *WriteToString<256>(Log.Message),
 				*Name, *WriteToString<32>(Function));
 			break;
 		case EBuildOutputLogLevel::Warning:
-			UE_LOG(LogTexture, Warning, TEXT("%s: %s (Build of '%s' by %s.)"),
+			UE_LOGF(LogTexture, Warning, "%ls: %ls (Build of '%ls' by %ls.)",
 				*WriteToString<64>(Log.Category), *WriteToString<256>(Log.Message),
 				*Name, *WriteToString<32>(Function));
 			break;
@@ -533,7 +533,7 @@ static void PrintIBuildOutputMessages(const UE::DerivedData::FBuildOutput& InBui
 
 	if (InBuildOutput.HasError())
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Failed to build derived data for build of '%s' by %s."),
+		UE_LOGF(LogTexture, Warning, "Failed to build derived data for build of '%ls' by %ls.",
 			*Name, *WriteToString<32>(Function));
 		return;
 	}
@@ -593,7 +593,7 @@ struct FParentBuildPlumbing
 				// Find everything we want from this build and pipe them over.
 				InChildDefinition.IterateInputBuilds([&Status, &InParentBuild, &ChildInputMetadata](FUtf8StringView InOurKey, const UE::DerivedData::FBuildValueKey& InBuildValueKey)
 				{
-					//UE_LOG(LogTexture, Warning, TEXT("Input Build parent=%s key=%s"), *WriteToString<128>(InParentBuild.Definition.GetKey()), *WriteToString<128>(InOurKey));
+					//UE_LOGF(LogTexture, Warning, "Input Build parent=%ls key=%ls", *WriteToString<128>(InParentBuild.Definition.GetKey()), *WriteToString<128>(InOurKey));
 
 					// Filter to things _this_ build produces as the child could be pulling values from different parents.
 					if (InBuildValueKey.BuildKey == InParentBuild.Definition.GetKey())
@@ -601,7 +601,7 @@ struct FParentBuildPlumbing
 						const UE::DerivedData::FValueWithId& ParentBuildValue = InParentBuild.Output.Get().GetValue(InBuildValueKey.Id);
 						if (ParentBuildValue.IsNull())
 						{
-							UE_LOG(LogTexture, Warning, TEXT("Failed to resolve texture build parent input metadata for key: %s"), *WriteToString<128>(InOurKey));
+							UE_LOGF(LogTexture, Warning, "Failed to resolve texture build parent input metadata for key: %ls", *WriteToString<128>(InOurKey));
 							Status = UE::DerivedData::EStatus::Error;
 							return;
 						}
@@ -652,7 +652,7 @@ struct FParentBuildPlumbing
 			const UE::DerivedData::FValueWithId& ParentBuildValue = InParentBuild.Output.Get().GetValue(InBuildValueKey.Id);
 			if (!ParentBuildValue || !ParentBuildValue.HasData())
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Missing parent input data for key: %s / %s -- valid %d hasdata %d"), *WriteToString<128>(InOurKey), *WriteToString<128>(InBuildValueKey.Id), ParentBuildValue.IsValid(), ParentBuildValue.HasData());
+				UE_LOGF(LogTexture, Warning, "Missing parent input data for key: %ls / %ls -- valid %d hasdata %d", *WriteToString<128>(InOurKey), *WriteToString<128>(InBuildValueKey.Id), ParentBuildValue.IsValid(), ParentBuildValue.HasData());
 				Status = UE::DerivedData::EStatus::Error;
 				return;
 			}
@@ -759,7 +759,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogTexture, Warning, TEXT("Failed to resolve texture build metadata for key: %s"), *WriteToString<128>(Key));
+					UE_LOGF(LogTexture, Warning, "Failed to resolve texture build metadata for key: %ls", *WriteToString<128>(Key));
 					Status = EStatus::Error;
 				}
 			});
@@ -894,14 +894,14 @@ static bool DDC1_DecodeImageIfNeeded(FName BaseTextureFormatName, bool bSRGB, in
 		// On DX we must have at least 4 px and have the top mip be %4=0
 		if (InLODBias >= CompressedMips.Num())
 		{
-			UE_LOG(LogTexture, Error, TEXT("LODBias in DecodeImageIfNeeded exceeds mip count! %d vs %d"), InLODBias, CompressedMips.Num());
+			UE_LOGF(LogTexture, Error, "LODBias in DecodeImageIfNeeded exceeds mip count! %d vs %d", InLODBias, CompressedMips.Num());
 			return false;
 		}
 
 		if (CompressedMips[InLODBias].SizeX % 4 ||
 			CompressedMips[InLODBias].SizeY % 4)
 		{
-			UE_LOG(LogTexture, Verbose, TEXT("Texture %s needs decoding because of DX block dimension restriction: LODBias %d, Size %dx%d"), *BaseTextureFormatName.ToString(), InLODBias, CompressedMips[InLODBias].SizeX, CompressedMips[InLODBias].SizeY);
+			UE_LOGF(LogTexture, Verbose, "Texture %ls needs decoding because of DX block dimension restriction: LODBias %d, Size %dx%d", *BaseTextureFormatName.ToString(), InLODBias, CompressedMips[InLODBias].SizeX, CompressedMips[InLODBias].SizeY);
 			bNeedsDecode = true;
 		}
 	}
@@ -914,7 +914,7 @@ static bool DDC1_DecodeImageIfNeeded(FName BaseTextureFormatName, bool bSRGB, in
 	const ITextureFormat* BaseTextureFormat = GetTextureFormatManager()->FindTextureFormat(BaseTextureFormatName);
 	if (!BaseTextureFormat->CanDecodeFormat(CompressedMips[0].PixelFormat))
 	{
-		UE_LOG(LogTexture, Error, TEXT("Unable to decode texture format %s / pixel format %s for PC - texture %s"), *BaseTextureFormatName.ToString(), GetPixelFormatString(CompressedMips[0].PixelFormat), *TexturePathName);
+		UE_LOGF(LogTexture, Error, "Unable to decode texture format %ls / pixel format %ls for PC - texture %ls", *BaseTextureFormatName.ToString(), GetPixelFormatString(CompressedMips[0].PixelFormat), *TexturePathName);
 		return false;
 	}
 
@@ -924,7 +924,7 @@ static bool DDC1_DecodeImageIfNeeded(FName BaseTextureFormatName, bool bSRGB, in
 		FImage DecodedImage;
 		if (!BaseTextureFormat->DecodeImage(Mip.SizeX, Mip.SizeY, Mip.NumSlicesWithDepth, Mip.PixelFormat, bSRGB, BaseTextureFormatName, MipData, DecodedImage, TexturePathName))
 		{
-			UE_LOG(LogTexture, Error, TEXT("DecodeImage failed for format %s / pixel format %s - texture %s"), *BaseTextureFormatName.ToString(), GetPixelFormatString(CompressedMips[0].PixelFormat), *TexturePathName);
+			UE_LOGF(LogTexture, Error, "DecodeImage failed for format %ls / pixel format %ls - texture %ls", *BaseTextureFormatName.ToString(), GetPixelFormatString(CompressedMips[0].PixelFormat), *TexturePathName);
 			return false;
 		}
 
@@ -976,7 +976,7 @@ static void DDC1_BuildTexture(
 
 	if (!ensure(Compressor))
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Missing Compressor required to build texture %s"), *TexturePathName);
+		UE_LOGF(LogTexture, Warning, "Missing Compressor required to build texture %ls", *TexturePathName);
 		return;
 	}
 
@@ -1004,7 +1004,7 @@ static void DDC1_BuildTexture(
 		FVirtualTextureBuilderDerivedInfo PredictedInfo;
 		if ( ! PredictedInfo.InitializeFromBuildSettings(TextureData, InBuildSettingsPerLayer.GetData()) )
 		{
-			UE_LOG(LogTexture, Warning, TEXT("VT InitializeFromBuildSettings failed: %s"), *TexturePathName);
+			UE_LOGF(LogTexture, Warning, "VT InitializeFromBuildSettings failed: %ls", *TexturePathName);
 			delete DerivedData->VTData;
 			DerivedData->VTData = nullptr;
 			bSucceeded = false;
@@ -1023,7 +1023,7 @@ static void DDC1_BuildTexture(
 				return;
 			}
 
-			UE_LOG(LogTexture, Warning, TEXT("VT Build failed: %s"), *TexturePathName);
+			UE_LOGF(LogTexture, Warning, "VT Build failed: %ls", *TexturePathName);
 			return;		
 		}
 
@@ -1058,12 +1058,12 @@ static void DDC1_BuildTexture(
 				bSucceeded = !bInlineMips || DerivedData->TryInlineMipData(InBuildSettingsPerLayer[0].LODBiasWithCinematicMips, TexturePathName);
 				if (!bSucceeded)
 				{
-					UE_LOG(LogTexture, Display, TEXT("Failed to put and then read back mipmap data from DDC for %s"), *TexturePathName);
+					UE_LOGF(LogTexture, Display, "Failed to put and then read back mipmap data from DDC for %ls", *TexturePathName);
 				}
 			}
 			else
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Failed to build %s derived data for %s"), *InBuildSettingsPerLayer[0].TextureFormatName.GetPlainNameString(), *TexturePathName);
+				UE_LOGF(LogTexture, Warning, "Failed to build %ls derived data for %ls", *InBuildSettingsPerLayer[0].TextureFormatName.GetPlainNameString(), *TexturePathName);
 			}
 		}
 	}
@@ -1073,13 +1073,13 @@ static void DDC1_BuildTexture(
 		if (TextureData.Blocks.Num() > 1)
 		{
 			// This can happen if user attempts to import a UDIM without VT enabled
-			UE_LOG(LogTexture, Log, TEXT("Texture %s was imported as UDIM with %d blocks but VirtualTexturing is not enabled, only the first block will be available"),
+			UE_LOGF(LogTexture, Log, "Texture %ls was imported as UDIM with %d blocks but VirtualTexturing is not enabled, only the first block will be available",
 				*TexturePathName, TextureData.Blocks.Num());
 		}
 		if (TextureData.Layers.Num() > 1)
 		{
 			// This can happen if user attempts to use lightmaps or other layered VT without VT enabled
-			UE_LOG(LogTexture, Log, TEXT("Texture %s has %d layers but VirtualTexturing is not enabled, only the first layer will be available"),
+			UE_LOGF(LogTexture, Log, "Texture %ls has %d layers but VirtualTexturing is not enabled, only the first layer will be available",
 				*TexturePathName, TextureData.Layers.Num());
 		}
 
@@ -1131,7 +1131,7 @@ static void DDC1_BuildTexture(
 				// If we have shared linear on, then we handle detiling and decoding elsewhere.
 				if (!InBuildSettingsPerLayer[0].Tiler)
 				{
-					UE_LOG(LogTexture, Display, TEXT("Decoding for PC..."));
+					UE_LOGF(LogTexture, Display, "Decoding for PC...");
 
 					// The tiler knows how to detile - if there's no tiler ever, then even if it is tiled we don't
 					// know what to do about it.
@@ -1205,7 +1205,7 @@ static void DDC1_BuildTexture(
 					{
 						// This should only ever happen with DDC issues - it can technically be a transient issue if you lose connection
 						// in the middle of a build, but with a stable connection it's probably a ddc bug.
-						UE_LOG(LogTexture, Warning, TEXT("Failed to put and then read back mipmap data from DDC for %s"), *TexturePathName);
+						UE_LOGF(LogTexture, Warning, "Failed to put and then read back mipmap data from DDC for %ls", *TexturePathName);
 					}
 				}
 			}
@@ -1222,7 +1222,7 @@ static void DDC1_BuildTexture(
 				return;
 			}
 
-			UE_LOG(LogTexture, Warning, TEXT("BuildTexture failed to build %s derived data for %s"), *InBuildSettingsPerLayer[0].TextureFormatName.GetPlainNameString(), *TexturePathName);
+			UE_LOGF(LogTexture, Warning, "BuildTexture failed to build %ls derived data for %ls", *InBuildSettingsPerLayer[0].TextureFormatName.GetPlainNameString(), *TexturePathName);
 		}
 	}
 }
@@ -1335,7 +1335,7 @@ FTextureCacheDerivedDataWorker::FTextureCacheDerivedDataWorker(
 	// At this point, the texture *MUST* have a valid GUID.
 	if (!Texture.Source.GetId().IsValid())
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Building texture with an invalid GUID: %s"), *TexturePathName);
+		UE_LOGF(LogTexture, Warning, "Building texture with an invalid GUID: %ls", *TexturePathName);
 		Texture.Source.ForceGenerateGuid();
 	}
 	check(Texture.Source.GetId().IsValid());
@@ -1380,7 +1380,7 @@ FTextureCacheDerivedDataWorker::FTextureCacheDerivedDataWorker(
 		
 		if (!bMatchingBlocks)
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Issue while building %s : Composite texture UDIM Block counts do not match. Composite texture will be ignored"), *TexturePathName);
+			UE_LOGF(LogTexture, Warning, "Issue while building %ls : Composite texture UDIM Block counts do not match. Composite texture will be ignored", *TexturePathName);
 			// note: does not fail, fill not warn again
 		}
 
@@ -1646,7 +1646,7 @@ static void DDC1_FetchAndFillDerivedData(
 
 			if (!bSucceeded)
 			{
-				UE_LOG(LogTexture, Display, TEXT("Texture %s is missing mips. The texture will be rebuilt."), *TexturePathName);
+				UE_LOGF(LogTexture, Display, "Texture %ls is missing mips. The texture will be rebuilt.", *TexturePathName);
 			}
 		}
 		else if (bInlineMips)
@@ -1655,7 +1655,7 @@ static void DDC1_FetchAndFillDerivedData(
 
 			if (!bSucceeded)
 			{
-				UE_LOG(LogTexture, Display, TEXT("Texture %s is missing streaming mips when loading for an inline request. The texture will be rebuilt."), *TexturePathName);
+				UE_LOGF(LogTexture, Display, "Texture %ls is missing streaming mips when loading for an inline request. The texture will be rebuilt.", *TexturePathName);
 			}
 			else
 			{
@@ -1679,7 +1679,7 @@ static void DDC1_FetchAndFillDerivedData(
 
 				if (!bSucceeded)
 				{
-					UE_LOG(LogTexture, Display, TEXT("Texture %s is missing VT Chunks. The texture will be rebuilt."), *TexturePathName);
+					UE_LOGF(LogTexture, Display, "Texture %ls is missing VT Chunks. The texture will be rebuilt.", *TexturePathName);
 				}
 			}
 			else
@@ -1691,7 +1691,7 @@ static void DDC1_FetchAndFillDerivedData(
 				bSucceeded = TryCacheStreamingMips(TexturePathName, FirstMipToLoad, FirstMipToPrefetch, DerivedData);
 				if (!bSucceeded)
 				{
-					UE_LOG(LogTexture, Display, TEXT("Texture %s is missing derived mips. The texture will be rebuilt."), *TexturePathName);
+					UE_LOGF(LogTexture, Display, "Texture %ls is missing derived mips. The texture will be rebuilt.", *TexturePathName);
 				}
 			}
 		}
@@ -1702,7 +1702,7 @@ static void DDC1_FetchAndFillDerivedData(
 			bSucceeded = DerivedData->VTData->ValidateData(TexturePathName, false);
 			if (!bSucceeded)
 			{
-				UE_LOG(LogTexture, Display, TEXT("Texture %s has invalid cached VT data. The texture will be rebuilt."), *TexturePathName);
+				UE_LOGF(LogTexture, Display, "Texture %ls has invalid cached VT data. The texture will be rebuilt.", *TexturePathName);
 				bInvalidVirtualTextureCompression = true;
 			}
 		}
@@ -1824,7 +1824,7 @@ bool DDC1_BuildTiledClassicTexture(
 		{
 			// This can technically happen with a DDC failure and there is an expectation that we can recover and regenerate in such situations.
 			// However, it should be very rare and most likely indicated a backend bug, so we still warn.
-			UE_LOG(LogTexture, Warning, TEXT("Tiling texture build was unable to load the linear texture mips after fetching, will try to build: %s"), *TexturePathName);
+			UE_LOGF(LogTexture, Warning, "Tiling texture build was unable to load the linear texture mips after fetching, will try to build: %ls", *TexturePathName);
 			bHasLinearDerivedData = false;
 		}
 
@@ -1866,7 +1866,7 @@ bool DDC1_BuildTiledClassicTexture(
 			if (bHasLinearDerivedData && 
 				LinearDerivedData.TryLoadMipsWithSizes(0, LinearMipData, LinearMipSizes, TexturePathName) == false)
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Tiling texture build was unable to load the linear texture mips after a successful build, bad bug!: %s"), *TexturePathName);
+				UE_LOGF(LogTexture, Warning, "Tiling texture build was unable to load the linear texture mips after a successful build, bad bug!: %ls", *TexturePathName);
 				return false;
 			}
 		}
@@ -1874,7 +1874,7 @@ bool DDC1_BuildTiledClassicTexture(
 
 	if (bHasLinearDerivedData == false)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Tiling texture build was unable to fetch or build the linear texture source: %s"), *TexturePathName);
+		UE_LOGF(LogTexture, Warning, "Tiling texture build was unable to fetch or build the linear texture source: %ls", *TexturePathName);
 		return false;
 	}
 
@@ -1913,7 +1913,7 @@ bool DDC1_BuildTiledClassicTexture(
 	int32 MipTailIndex, MipsInTail;
 	TextureDescription.GetEncodedMipIterators(&TextureExtendedData, MipTailIndex, MipsInTail);
 
-	UE_LOG(LogTexture, Display, TEXT("Tiling %s"), *TexturePathName);
+	UE_LOGF(LogTexture, Display, "Tiling %ls", *TexturePathName);
 
 	// Do the actual tiling.
 	for (int32 EncodedMipIndex = 0; EncodedMipIndex < MipTailIndex + 1; EncodedMipIndex++)
@@ -1959,7 +1959,7 @@ bool DDC1_BuildTiledClassicTexture(
 
 	if (LinearSettingsPerLayerFetchOrBuild[0].bDecodeForPCUsage)
 	{
-		UE_LOG(LogTexture, Display, TEXT("Decoding for PC..."));
+		UE_LOGF(LogTexture, Display, "Decoding for PC...");
 
 		FEncodedTextureDescription::FSharedBufferMipChain TiledMipBuffers;
 		for (FCompressedImage2D& Image : TiledMips)
@@ -2009,7 +2009,7 @@ bool DDC1_BuildTiledClassicTexture(
 	{
 		if (DerivedData->TryInlineMipData(LinearSettingsPerLayerFetchOrBuild[0].LODBiasWithCinematicMips, TexturePathName) == false)
 		{
-			UE_LOG(LogTexture, Display, TEXT("Tiled texture build failed to put and then read back tiled mipmap data from DDC for %s"), *TexturePathName);
+			UE_LOGF(LogTexture, Display, "Tiled texture build failed to put and then read back tiled mipmap data from DDC for %ls", *TexturePathName);
 		}
 	}
 
@@ -2134,19 +2134,19 @@ void FTextureCacheDerivedDataWorker::DoWork()
 			bSucceeded = false;
 
 			// Excess logging to try and nail down a spurious failure.
-			UE_LOG(LogTexture, Display, TEXT("Texture was not found in DDC and couldn't build as the texture source was unable to load or validate (%s)"), *TexturePathName);
+			UE_LOGF(LogTexture, Display, "Texture was not found in DDC and couldn't build as the texture source was unable to load or validate (%ls)", *TexturePathName);
 			int32 TextureDataBlocks = TextureData.Blocks.Num();
 			int32 TextureDataBlocksLayers = TextureDataBlocks > 0 ? TextureData.Blocks[0].MipsPerLayer.Num() : -1;
 			int32 TextureDataBlocksLayerMips = TextureDataBlocksLayers > 0 ? TextureData.Blocks[0].MipsPerLayer[0].Num() : -1;
 
-			UE_LOG(LogTexture, Display, TEXT("Texture Data Blocks: %d Layers: %d Mips: %d"), TextureDataBlocks, TextureDataBlocksLayers, TextureDataBlocksLayerMips);
+			UE_LOGF(LogTexture, Display, "Texture Data Blocks: %d Layers: %d Mips: %d", TextureDataBlocks, TextureDataBlocksLayers, TextureDataBlocksLayerMips);
 			if (CompositeTextureData.IsValid()) // Says IsValid, but means whether or not we _need_ composite texture data.
 			{
 				int32 CompositeTextureDataBlocks = CompositeTextureData.Blocks.Num();
 				int32 CompositeTextureDataBlocksLayers = CompositeTextureDataBlocks > 0 ? CompositeTextureData.Blocks[0].MipsPerLayer.Num() : -1;
 				int32 CompositeTextureDataBlocksLayerMips = CompositeTextureDataBlocksLayers > 0 ? CompositeTextureData.Blocks[0].MipsPerLayer[0].Num() : -1;
 
-				UE_LOG(LogTexture, Display, TEXT("Composite Texture Data Blocks: %d Layers: %d Mips: %d"), CompositeTextureDataBlocks, CompositeTextureDataBlocksLayers, CompositeTextureDataBlocksLayerMips);
+				UE_LOGF(LogTexture, Display, "Composite Texture Data Blocks: %d Layers: %d Mips: %d", CompositeTextureDataBlocks, CompositeTextureDataBlocksLayers, CompositeTextureDataBlocksLayerMips);
 			}
 
 			// bTriedAndFailed = true; // no retry in Finalize ?  @todo ?
@@ -2199,7 +2199,7 @@ void FTextureCacheDerivedDataWorker::Finalize()
 
 	if ( bTriedAndFailed )
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Texture build failed for %s.  Will not retry in Finalize."), *TexturePathName);
+		UE_LOGF(LogTexture, Warning, "Texture build failed for %ls.  Will not retry in Finalize.", *TexturePathName);
 		return;
 	}
 
@@ -2207,7 +2207,7 @@ void FTextureCacheDerivedDataWorker::Finalize()
 	{
 		if ( !Texture.Source.HasPayloadData() )
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Unable to build texture source data, no available payload for %s. This may happen if it was duplicated from cooked data."), *TexturePathName);
+			UE_LOGF(LogTexture, Warning, "Unable to build texture source data, no available payload for %ls. This may happen if it was duplicated from cooked data.", *TexturePathName);
 			return;
 		}
 
@@ -2220,7 +2220,7 @@ void FTextureCacheDerivedDataWorker::Finalize()
 
 		if (DDC1_IsTextureDataValid(TextureData, CompositeTextureData) == false)
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Unable to get texture source data for synchronous build of %s"), *TexturePathName);
+			UE_LOGF(LogTexture, Warning, "Unable to get texture source data for synchronous build of %ls", *TexturePathName);
 		}
 		else
 		{
@@ -2287,14 +2287,14 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 			FSharedImageRef CPUCopy = new FSharedImage();
 			if (CPUCopy->ImageInfoFromCompactBinary(FCbObject(MetadataValue.GetData().Decompress())) == false)
 			{
-				UE_LOG(LogTexture, Error, TEXT("Invalid CPUCopyImageInfo in build output '%s' by %s."), *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
+				UE_LOGF(LogTexture, Error, "Invalid CPUCopyImageInfo in build output '%ls' by %ls.", *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
 				return false;
 			}
 
 			const FValueWithId& DataValue = BuildOutput.GetValue(FValueId::FromName(ANSITEXTVIEW("CPUCopyRawData")));
 			if (DataValue.IsValid() == false)
 			{
-				UE_LOG(LogTexture, Error, TEXT("Missing CPUCopyRawData in build output '%s' by %s."), *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
+				UE_LOGF(LogTexture, Error, "Missing CPUCopyRawData in build output '%ls' by %ls.", *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
 				return false;
 			}
 
@@ -2357,7 +2357,7 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 		const FValueWithId& MipTailValue = BuildOutput.GetValue(FValueId::FromName(ANSITEXTVIEW("MipTail")));
 		if (!MipTailValue)
 		{
-			UE_LOG(LogTexture, Error, TEXT("Missing texture mip tail for build of '%s' by %s."), *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
+			UE_LOGF(LogTexture, Error, "Missing texture mip tail for build of '%ls' by %ls.", *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
 			return false;
 		}
 		MipTailData = MipTailValue.GetData().Decompress();
@@ -2410,7 +2410,7 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 			const FValueWithId& MipValue = BuildOutput.GetValue(MipId);
 			if (!MipValue)
 			{
-				UE_LOG(LogTexture, Error, TEXT("Missing streaming texture mip %d for build of '%s' by %s."), MipIndex, *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
+				UE_LOGF(LogTexture, Error, "Missing streaming texture mip %d for build of '%ls' by %ls.", MipIndex, *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
 				return false;
 			}
 
@@ -2423,7 +2423,7 @@ static bool UnpackPlatformDataFromBuild(FTexturePlatformData& OutPlatformData, U
 				ON_SCOPE_EXIT{ NewMip->BulkData.Unlock(); };
 				if (!MipValue.GetData().TryDecompressTo(MakeMemoryView(MipData, MipSize)))
 				{
-					UE_LOG(LogTexture, Error, TEXT("Failed to decompress streaming texture mip %d for build of '%s' by %s."), MipIndex, *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
+					UE_LOGF(LogTexture, Error, "Failed to decompress streaming texture mip %d for build of '%ls' by %ls.", MipIndex, *BuildOutput.GetName(), *WriteToString<32>(BuildOutput.GetFunction()));
 					return false;
 				}
 			}
@@ -2957,7 +2957,7 @@ public:
 		const int32 NumLayers = Texture.Source.GetNumLayers();
 		if (NumBlocks < 1 || NumLayers < 1)
 		{
-			UE_LOG(LogTexture, Error, TEXT("Texture has no source data: %s"), *Texture.GetPathName());
+			UE_LOGF(LogTexture, Error, "Texture has no source data: %ls", *Texture.GetPathName());
 			return false;
 		}
 
@@ -2968,7 +2968,7 @@ public:
 
 			if ( RawFormat == ERawImageFormat::Invalid )
 			{
-				UE_LOG(LogTexture, Error, TEXT("Texture %s has source art in an invalid format."), *Texture.GetPathName());
+				UE_LOGF(LogTexture, Error, "Texture %ls has source art in an invalid format.", *Texture.GetPathName());
 				return false;
 			}
 
@@ -2998,7 +2998,7 @@ public:
 			const int32 MipBiasY = FMath::CeilLogTwo(BlockSizeY / BlockSizes[BlockIndex].Y);
 			if (MipBiasX != MipBiasY)
 			{
-				UE_LOG(LogTexture, Error, TEXT("Texture %s has blocks with mismatched aspect ratios"), *Texture.GetPathName());
+				UE_LOGF(LogTexture, Error, "Texture %ls has blocks with mismatched aspect ratios", *Texture.GetPathName());
 				return false;
 			}
 		}
@@ -3014,7 +3014,7 @@ public:
 		{
 			if (!bMatchingBlocks)
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Issue while building %s : Composite texture UDIM block counts do not match. Composite texture will be ignored"), *Texture.GetPathName());
+				UE_LOGF(LogTexture, Warning, "Issue while building %ls : Composite texture UDIM block counts do not match. Composite texture will be ignored", *Texture.GetPathName());
 			}
 		}
 
@@ -3028,13 +3028,13 @@ public:
 			if (NumBlocks > 1)
 			{
 				// This can happen if user attempts to import a UDIM without VT enabled
-				UE_LOG(LogTexture, Log, TEXT("Texture %s was imported as UDIM with %d blocks but VirtualTexturing is not enabled, only the first block will be available"),
+				UE_LOGF(LogTexture, Log, "Texture %ls was imported as UDIM with %d blocks but VirtualTexturing is not enabled, only the first block will be available",
 					*Texture.GetPathName(), NumBlocks);
 			}
 			if (NumLayers > 1)
 			{
 				// This can happen if user attempts to use lightmaps or other layered VT without VT enabled
-				UE_LOG(LogTexture, Log, TEXT("Texture %s has %d layers but VirtualTexturing is not enabled, only the first layer will be available"),
+				UE_LOGF(LogTexture, Log, "Texture %ls has %d layers but VirtualTexturing is not enabled, only the first layer will be available",
 					*Texture.GetPathName(), NumLayers);
 			}
 		}
@@ -3070,7 +3070,7 @@ public:
 		{
 			Key.CompositeSourceGuid = Texture.GetCompositeTexture()->Source.GetId();
 		}
-		//UE_LOG(LogTexture, Display, TEXT("GetKey[%s] -> %s / %s / %s / %s"), *Texture.GetPathName(), *LexToString(Key.BuildDefinitionKey), *LexToString(Key.TilingBuildDefinitionKey), *LexToString(Key.DeTilingBuildDefinitionKey), *LexToString(Key.DecodeBuildDefinitionKey));
+		//UE_LOGF(LogTexture, Display, "GetKey[%ls] -> %ls / %ls / %ls / %ls", *Texture.GetPathName(), *LexToString(Key.BuildDefinitionKey), *LexToString(Key.TilingBuildDefinitionKey), *LexToString(Key.DeTilingBuildDefinitionKey), *LexToString(Key.DecodeBuildDefinitionKey));
 		return Key;
 	}
 

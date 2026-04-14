@@ -94,19 +94,15 @@ int32 GetUsableMaxAssetPathLength()
 
 		if (ProjectConstraint < MinWorkable)
 		{
-			UE_LOG(LogDatasmithImport, Error,
-				TEXT("Datasmith can encounter import issues due to a Content path too long, and an OS limitation on path length.\n")
-				TEXT("Content path: '%s'\n")
-				TEXT("System max path length: %d.\n")
+			UE_LOGF(LogDatasmithImport, Error,
+				"Datasmith can encounter import issues due to a Content path too long, and an OS limitation on path length.\n" "Content path: '%ls'\n" "System max path length: %d.\n"
 				, *FullPathProjectContentDir, FPlatformMisc::GetMaxPathLength());
 		}
 
 		if (GDatasmithMaxAssetPathLength > ProjectConstraint)
 		{
-			UE_LOG(LogDatasmithImport, Warning,
-				TEXT("The Datasmith.MaxAssetPathLength value (%d) is too high for the current setup.\n")
-				TEXT("Content path: '%s'\n")
-				TEXT("System max path length: %d.\n")
+			UE_LOGF(LogDatasmithImport, Warning,
+				"The Datasmith.MaxAssetPathLength value (%d) is too high for the current setup.\n" "Content path: '%ls'\n" "System max path length: %d.\n"
 				, GDatasmithMaxAssetPathLength, *FullPathProjectContentDir, FPlatformMisc::GetMaxPathLength());
 		}
 
@@ -760,7 +756,7 @@ namespace FDatasmithImporterUtilsHelper
 		}
 		else if(LightActor->IsA<ARectLight>())
 		{
-			UE_LOG(LogDatasmithImport, Warning, TEXT("Import of RectLight is not yet supported"));
+			UE_LOGF(LogDatasmithImport, Warning, "Import of RectLight is not yet supported");
 			return TSharedPtr< IDatasmithLightActorElement >();
 		}
 		else
@@ -1467,7 +1463,7 @@ bool FDatasmithImporterUtils::CreatePlmXmlSceneFromCADFiles(FString PlmXmlFileNa
 	TSharedPtr<IDatasmithTranslator> TranslatorForCADFiles = FDatasmithTranslatorManager::Get().SelectFirstCompatible(SomeCADFileSource);
 	if (!TranslatorForCADFiles.IsValid())
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Datasmith import error: no translator found for CAD files. Abort import."));
+		UE_LOGF(LogDatasmithImport, Error, "Datasmith import error: no translator found for CAD files. Abort import.");
 		return false;
 	}
 
@@ -1488,7 +1484,7 @@ bool FDatasmithImporterUtils::CreatePlmXmlSceneFromCADFiles(FString PlmXmlFileNa
 		{
 			FilesNotProcessed.Add(FileName);
 			// XXX make warning for not processed
-			// UE_LOG(LogDatasmithImport, Warning, TEXT("Datasmith import error: '%s' is not a CAD file, skipping."), *FileName);
+			// UE_LOGF(LogDatasmithImport, Warning, "Datasmith import error: '%ls' is not a CAD file, skipping.", *FileName);
 		}
 	}
 
@@ -1569,7 +1565,7 @@ bool FDatasmithImporterUtils::CreatePlmXmlSceneFromCADFiles(FString PlmXmlFileNa
 
 	if (!FFileHelper::SaveStringToFile(Buffer, *PlmXmlFileName, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Datasmith import error: Failed to create PlmXml file '%s' for parallel loading ..."), *PlmXmlFileName);
+		UE_LOGF(LogDatasmithImport, Error, "Datasmith import error: Failed to create PlmXml file '%ls' for parallel loading ...", *PlmXmlFileName);
 		return false;
 	}
 	return true;

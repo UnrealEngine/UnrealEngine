@@ -400,7 +400,7 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 		InBuildCookRun->GetDeploymentMode() == ELauncherProfileDeploymentModes::DoNotDeploy &&
 		(InBuildCookRun->GetLaunchMode() == ELauncherProfileLaunchModes::DoNotLaunch || Adjustments.bDisableRun))
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("Skipping BuildCookRun \"%s\" because it will not do anything"), *InBuildCookRun->GetDescription());
+		UE_LOGF(LogLauncherProfile, Log, "Skipping BuildCookRun \"%ls\" because it will not do anything", *InBuildCookRun->GetDescription());
 		return FString();
 	}
 
@@ -1694,7 +1694,7 @@ ILauncherProfileUATCommandPtr FLauncherWorker::MakeTemporaryUnifiedRunCommand(co
 		else if (!bFirstItem && BuildCookRun->IsUsingPreStagedBuild() != UnifiedRunCommand->IsUsingPreStagedBuild())
 		{
 			// @todo: surface this better
-			UE_LOG(LogLauncherProfile, Warning, TEXT("Cannot create unified build cook run because not all builds agree on whether to use a pre-staged build"));
+			UE_LOGF(LogLauncherProfile, Warning, "Cannot create unified build cook run because not all builds agree on whether to use a pre-staged build");
 			return nullptr;
 		}
 

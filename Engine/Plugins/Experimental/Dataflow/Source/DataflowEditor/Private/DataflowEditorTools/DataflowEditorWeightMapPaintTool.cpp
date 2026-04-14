@@ -397,7 +397,7 @@ void UDataflowEditorWeightMapPaintTool::Setup()
 					else
 					{
 						bHaveDynamicMeshToWeightConversion = false;
-						UE_LOG(LogTemp, Warning, TEXT("Weight map misalignment."));
+						UE_LOGF(LogTemp, Warning, "Weight map misalignment.");
 						break;
 					}
 				}
@@ -1126,7 +1126,7 @@ void UDataflowEditorWeightMapPaintTool::ComputeGradient()
 {
 	if (!ensure(ActiveWeightMap))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("No active weight map"));
+		UE_LOGF(LogTemp, Warning, "No active weight map");
 		return;
 	}
 

@@ -102,22 +102,22 @@ void URejoinCheck::CheckRejoinStatus(const FOnRejoinCheckComplete& InCompletionD
 					}
 					else
 					{
-						UE_LOG(LogOnline, Warning, TEXT("Invalid local player during rejoin check"));
+						UE_LOGF(LogOnline, Warning, "Invalid local player during rejoin check");
 					}
 				}
 				else
 				{
-					UE_LOG(LogOnline, Warning, TEXT("Invalid user during rejoin check"));
+					UE_LOGF(LogOnline, Warning, "Invalid user during rejoin check");
 				}
 			}
 			else
 			{
-				UE_LOG(LogOnline, Warning, TEXT("No identity interface during rejoin check"));
+				UE_LOGF(LogOnline, Warning, "No identity interface during rejoin check");
 			}
 		}
 		else
 		{
-			UE_LOG(LogOnline, Warning, TEXT("No session interface during rejoin check"));
+			UE_LOGF(LogOnline, Warning, "No session interface during rejoin check");
 		}
 
 		if (!bSuccess)
@@ -128,7 +128,7 @@ void URejoinCheck::CheckRejoinStatus(const FOnRejoinCheckComplete& InCompletionD
 	}
 	else
 	{
-		UE_LOG(LogOnline, Log, TEXT("Rejoin check in progress, ignoring call."));
+		UE_LOGF(LogOnline, Log, "Rejoin check in progress, ignoring call.");
 		InCompletionDelegate.ExecuteIfBound(ERejoinStatus::UpdatingStatus);
 	}
 }
@@ -215,13 +215,13 @@ void URejoinCheck::RejoinLastSession(const FOnRejoinLastSessionComplete& InCompl
 		{
 			bAttemptingRejoin = true;
 
-			UE_LOG(LogOnline, Warning, TEXT("RejoinLastSession called while check in progress, will react on completion"));
+			UE_LOGF(LogOnline, Warning, "RejoinLastSession called while check in progress, will react on completion");
 			bRejoinAfterCheck = true;
 			RejoinLastSessionCompleteDelegate = InCompletionDelegate;
 		}
 		else
 		{
-			UE_LOG(LogOnline, Warning, TEXT("RejoinLastSession called already attempting a rejoin."));
+			UE_LOGF(LogOnline, Warning, "RejoinLastSession called already attempting a rejoin.");
 			InCompletionDelegate.ExecuteIfBound(ERejoinAttemptResult::RejoinInProgress);
 		}
 	}
@@ -243,13 +243,13 @@ void URejoinCheck::RejoinLastSession(const FOnRejoinLastSessionComplete& InCompl
 		}
 		else
 		{
-			UE_LOG(LogOnline, Warning, TEXT("RejoinLastSession called already attempting a rejoin."));
+			UE_LOGF(LogOnline, Warning, "RejoinLastSession called already attempting a rejoin.");
 			InCompletionDelegate.ExecuteIfBound(ERejoinAttemptResult::RejoinInProgress);
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnline, Warning, TEXT("RejoinLastSession called but no session to join"));
+		UE_LOGF(LogOnline, Warning, "RejoinLastSession called but no session to join");
 		InCompletionDelegate.ExecuteIfBound(ERejoinAttemptResult::NothingToRejoin);
 	}
 }
@@ -290,7 +290,7 @@ void URejoinCheck::ClearTimers()
 
 void URejoinCheck::OnFinalRejoinCheckComplete(ERejoinStatus Result)
 {
-	UE_LOG(LogOnline, Verbose, TEXT("OnFinalRejoinCheckComplete %s"), ToString(Result));
+	UE_LOGF(LogOnline, Verbose, "OnFinalRejoinCheckComplete %ls", ToString(Result));
 	if (Result == ERejoinStatus::RejoinAvailable)
 	{
 		// Tell the game it's expected to rejoin the discovered session
@@ -317,7 +317,7 @@ void URejoinCheck::TravelToSession()
 		bResult = GameInstance->ClientTravelToSession(LP->GetControllerId(), NAME_GameSession);
 		if (bResult)
 		{
-			UE_LOG(LogOnline, Log, TEXT("URejoinCheck::TravelToSession: Performing ClientTravelToSession"));
+			UE_LOGF(LogOnline, Log, "URejoinCheck::TravelToSession: Performing ClientTravelToSession");
 
 			// Record the result of the attempt to rejoin
 			Analytics_RecordRejoinAttempt(SearchResult, ERejoinAttemptResult::RejoinSuccess);
@@ -328,12 +328,12 @@ void URejoinCheck::TravelToSession()
 		}
 		else
 		{
-			UE_LOG(LogOnline, Log, TEXT("URejoinCheck::TravelToSession: Failed to travel to session"));
+			UE_LOGF(LogOnline, Log, "URejoinCheck::TravelToSession: Failed to travel to session");
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnline, Log, TEXT("URejoinCheck::TravelToSession: Failed to find local player"));
+		UE_LOGF(LogOnline, Log, "URejoinCheck::TravelToSession: Failed to find local player");
 	}
 	
 	if (!bResult)
@@ -344,7 +344,7 @@ void URejoinCheck::TravelToSession()
 
 void URejoinCheck::OnRejoinFailure(ERejoinAttemptResult Result)
 {
-	UE_LOG(LogOnline, Warning, TEXT("OnRejoinFailure %s"), ToString(Result));
+	UE_LOGF(LogOnline, Warning, "OnRejoinFailure %ls", ToString(Result));
 
 	// Record the result of the attempt to rejoin
 	Analytics_RecordRejoinAttempt(SearchResult, Result);

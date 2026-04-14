@@ -456,7 +456,7 @@ void FAvaRundownServer::Init(const FString& InAssignedHostName)
 		SetupBroadcastDelegates(&UAvaBroadcast::Get());
 		SetupEditorDelegates();
 
-		UE_LOG(LogAvaRundownServer, Log, TEXT("Motion Design Rundown Server \"%s\" Started."), *HostName);
+		UE_LOGF(LogAvaRundownServer, Log, "Motion Design Rundown Server \"%ls\" Started.", *HostName);
 	}
 }
 
@@ -668,7 +668,7 @@ void FAvaRundownServer::HandleRundownPing(const FAvaRundownPing& InMessage, cons
 {
 	if (!InMessage.bAuto)
 	{
-		UE_LOG(LogAvaRundownServer, Log, TEXT("Received Ping request from %s"), *InContext->GetSender().ToString());
+		UE_LOGF(LogAvaRundownServer, Log, "Received Ping request from %ls", *InContext->GetSender().ToString());
 	}
 
 	FAvaRundownPong* ReplyMessage = FMessageEndpoint::MakeMessage<FAvaRundownPong>();
@@ -2405,19 +2405,19 @@ void FAvaRundownServer::LogAndSendMessage(const FMessageAddress& InSender, int32
 	switch (InVerbosity)
 	{
 	case ELogVerbosity::Type::Log:
-		UE_LOG(LogAvaRundownServer, Log, TEXT("%s"), TempString);
+		UE_LOGF(LogAvaRundownServer, Log, "%ls", TempString);
 		break;
 	case ELogVerbosity::Type::Display:
-		UE_LOG(LogAvaRundownServer, Display, TEXT("%s"), TempString);
+		UE_LOGF(LogAvaRundownServer, Display, "%ls", TempString);
 		break;
 	case ELogVerbosity::Type::Warning:
-		UE_LOG(LogAvaRundownServer, Warning, TEXT("%s"), TempString);
+		UE_LOGF(LogAvaRundownServer, Warning, "%ls", TempString);
 		break;
 	case ELogVerbosity::Type::Error:
-		UE_LOG(LogAvaRundownServer, Error, TEXT("%s"), TempString);
+		UE_LOGF(LogAvaRundownServer, Error, "%ls", TempString);
 		break;
 	default:
-		UE_LOG(LogAvaRundownServer, Log, TEXT("%s"), TempString);
+		UE_LOGF(LogAvaRundownServer, Log, "%ls", TempString);
 		break;
 	}
 	
@@ -2463,33 +2463,33 @@ void FAvaRundownServer::RegisterConsoleCommands()
 
 void FAvaRundownServer::ShowStatusCommand(const TArray<FString>& InArgs)
 {
-	UE_LOG(LogAvaRundownServer, Display, TEXT("Rundown Server: \"%s\""), *HostName);
-	UE_LOG(LogAvaRundownServer, Display, TEXT("- Endpoint Bus Address: \"%s\""), MessageEndpoint.IsValid() ? *MessageEndpoint->GetAddress().ToString() : TEXT("Invalid"));
-	UE_LOG(LogAvaRundownServer, Display, TEXT("- Computer: \"%s\""), *HostName);
+	UE_LOGF(LogAvaRundownServer, Display, "Rundown Server: \"%ls\"", *HostName);
+	UE_LOGF(LogAvaRundownServer, Display, "- Endpoint Bus Address: \"%ls\"", MessageEndpoint.IsValid() ? *MessageEndpoint->GetAddress().ToString() : TEXT("Invalid"));
+	UE_LOGF(LogAvaRundownServer, Display, "- Computer: \"%ls\"", *HostName);
 
 	for (const TPair<FMessageAddress, TSharedPtr<FClientInfo>>& Client : Clients)
 	{
 		const FClientInfo& ClientInfo = *Client.Value;
-		UE_LOG(LogAvaRundownServer, Display, TEXT("Connected Client: \"%s\""), *ClientInfo.Address.ToString());
-		UE_LOG(LogAvaRundownServer, Display, TEXT("   - Api Version: %d"), ClientInfo.ApiVersion);
+		UE_LOGF(LogAvaRundownServer, Display, "Connected Client: \"%ls\"", *ClientInfo.Address.ToString());
+		UE_LOGF(LogAvaRundownServer, Display, "   - Api Version: %d", ClientInfo.ApiVersion);
 	}
 	
-	UE_LOG(LogAvaRundownServer, Display, TEXT("Rundown Caches:"));
-	UE_LOG(LogAvaRundownServer, Display, TEXT("- Editing Rundown: \"%s\""), *EditCommandContext.GetCurrentRundownPath().ToString());
-	UE_LOG(LogAvaRundownServer, Display, TEXT("- Editing PageId: \"%d\""), EditCommandContext.ManagedPageId);
-	UE_LOG(LogAvaRundownServer, Display, TEXT("- Playing Rundown: \"%s\""), *PlaybackCommandContext.GetCurrentRundownPath().ToString());
+	UE_LOGF(LogAvaRundownServer, Display, "Rundown Caches:");
+	UE_LOGF(LogAvaRundownServer, Display, "- Editing Rundown: \"%ls\"", *EditCommandContext.GetCurrentRundownPath().ToString());
+	UE_LOGF(LogAvaRundownServer, Display, "- Editing PageId: \"%d\"", EditCommandContext.ManagedPageId);
+	UE_LOGF(LogAvaRundownServer, Display, "- Playing Rundown: \"%ls\"", *PlaybackCommandContext.GetCurrentRundownPath().ToString());
 
 	if (const UAvaRundown* CurrentPlaybackRundown = PlaybackCommandContext.GetCurrentRundown())
 	{
 		TArray<int32> PlayingPages = CurrentPlaybackRundown->GetPlayingPageIds();
 		for (const int32 PlayingPageId : PlayingPages)
 		{
-			UE_LOG(LogAvaRundownServer, Display, TEXT("- Playing PageId: \"%d\""), PlayingPageId);
+			UE_LOGF(LogAvaRundownServer, Display, "- Playing PageId: \"%d\"", PlayingPageId);
 		}
 		TArray<int32> PreviewingPages = CurrentPlaybackRundown->GetPreviewingPageIds();
 		for (const int32 PreviewingPageId : PreviewingPages)
 		{
-			UE_LOG(LogAvaRundownServer, Display, TEXT("- Previewing PageId: \"%d\""), PreviewingPageId);
+			UE_LOGF(LogAvaRundownServer, Display, "- Previewing PageId: \"%d\"", PreviewingPageId);
 		}
 	}
 }
@@ -2786,7 +2786,7 @@ void FAvaRundownServer::OnMessageBusNotification(const FMessageBusNotification& 
 			{
 				if (Server->Clients.Contains(RegistrationAddress))
 				{
-					UE_LOG(LogAvaRundownServer, Log, TEXT("Client \"%s\" disconnected."), *RegistrationAddress.ToString());
+					UE_LOGF(LogAvaRundownServer, Log, "Client \"%ls\" disconnected.", *RegistrationAddress.ToString());
 					Server->Clients.Remove(RegistrationAddress);
 					Server->RefreshClientAddresses();
 				}

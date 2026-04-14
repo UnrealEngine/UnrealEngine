@@ -88,7 +88,7 @@ namespace UE::LevelSnapshots::Private
 		}
 	
 		FActorSnapshotData* Result = ActorData.Find(*PathToActor);
-		UE_CLOG(Result == nullptr, LogLevelSnapshots, Warning, TEXT("Path %s looks like an actor path but no data was saved for it. Maybe it was a reference to an auto-generated actor, e.g. a brush or volume present in all worlds by default?"), *OriginalObjectPath.ToString());
+		UE_CLOGF(Result == nullptr, LogLevelSnapshots, Warning, "Path %ls looks like an actor path but no data was saved for it. Maybe it was a reference to an auto-generated actor, e.g. a brush or volume present in all worlds by default?", *OriginalObjectPath.ToString());
 		return Result ? TOptional<TNonNullPtr<FActorSnapshotData>>(Result) : TOptional<TNonNullPtr<FActorSnapshotData>>();  
 	}
 	

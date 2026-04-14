@@ -48,11 +48,11 @@ namespace UE::ConcertSyncServer
 		
 		if (const TOptional<FString> ClientName = GetClientName())
 		{
-			UE_LOG(LogConcert, Log, TEXT("%s from %s\n%s"), *TMessage::StaticStruct()->GetName(), **ClientName, *JsonString);
+			UE_LOGF(LogConcert, Log, "%ls from %ls\n%ls", *TMessage::StaticStruct()->GetName(), **ClientName, *JsonString);
 		}
 		else
 		{
-			UE_LOG(LogConcert, Log, TEXT("%s\n%s"), *TMessage::StaticStruct()->GetName(), *JsonString);
+			UE_LOGF(LogConcert, Log, "%ls\n%ls", *TMessage::StaticStruct()->GetName(), *JsonString);
 		}
 	}
 	

@@ -266,7 +266,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 
 			if (GltfNode.ParentIndex != INDEX_NONE)
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Node [%s] with a skinned mesh is not root. Parent transforms will not affect a skinned mesh."), *GltfNode.Name);
+				UE_LOGF(LogInterchangeImport, Warning, "Node [%ls] with a skinned mesh is not root. Parent transforms will not affect a skinned mesh.", *GltfNode.Name);
 			}
 
 			if (!bHasVariants && GltfAsset.Variants.Num() > 0)
@@ -288,7 +288,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 				}
 				else
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("glTF Node [%s] Import Warning: The glTF node's MorphTargetNames count does not match its MorphTargetWeights count."), *GltfNode.UniqueId);
+					UE_LOGF(LogInterchangeImport, Warning, "glTF Node [%ls] Import Warning: The glTF node's MorphTargetNames count does not match its MorphTargetWeights count.", *GltfNode.UniqueId);
 				}
 			}
 
@@ -338,7 +338,7 @@ void UInterchangeGLTFTranslator::HandleGltfNode( UInterchangeBaseNodeContainer& 
 					}
 					else
 					{
-						UE_LOG(LogInterchangeImport, Warning, TEXT("glTF Node [%s] Import Warning: The glTF node's MorphTargetNames count does not match its MorphTargetWeights count."), *GltfNode.UniqueId);
+						UE_LOGF(LogInterchangeImport, Warning, "glTF Node [%ls] Import Warning: The glTF node's MorphTargetNames count does not match its MorphTargetWeights count.", *GltfNode.UniqueId);
 					}
 				}
 
@@ -481,7 +481,7 @@ TArray<FString> UInterchangeGLTFTranslator::GetSupportedFormats() const
 			{
 				if (!UE::Interchange::GLTFMaterials::AreRequiredPackagesLoaded())
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeGLTFPipeline: Some required packages are missing. Material import might be wrong."));
+					UE_LOGF(LogInterchangeImport, Warning, "UInterchangeGLTFPipeline: Some required packages are missing. Material import might be wrong.");
 					return false;
 				}
 
@@ -982,7 +982,7 @@ bool UInterchangeGLTFTranslator::Translate( UInterchangeBaseNodeContainer& NodeC
 
 	if (UnusedGltfMeshIndices.Num() != 0)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("glTF Mesh Import Warning: glTF mesh usage expectations are not met."));
+		UE_LOGF(LogInterchangeImport, Warning, "glTF Mesh Import Warning: glTF mesh usage expectations are not met.");
 	}
 
 	AddAnalytics(TranslationResult::SUCCESSFULL, AnalyticsHandler, GltfAsset);
@@ -1138,7 +1138,7 @@ void UInterchangeGLTFTranslator::SetTextureSRGB(UInterchangeBaseNodeContainer& N
 			{
 				if (bExistingSRGBSetting != bSRGB)
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeGLTFPipeline: Unexpected SRGB/Linear setting on Texture: %s."), *TextureNode->GetDisplayLabel());
+					UE_LOGF(LogInterchangeImport, Warning, "UInterchangeGLTFPipeline: Unexpected SRGB/Linear setting on Texture: %ls.", *TextureNode->GetDisplayLabel());
 				}
 			}
 			TextureNode->SetCustomSRGB(bSRGB);

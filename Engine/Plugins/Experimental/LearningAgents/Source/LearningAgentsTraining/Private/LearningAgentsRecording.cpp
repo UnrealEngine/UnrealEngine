@@ -54,7 +54,7 @@ void ULearningAgentsRecording::AppendAllRecordingsFromFolder()
 {
 	if (RecordingFolder.Path.IsEmpty())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: RecordingFolder path is empty."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: RecordingFolder path is empty.", *GetName());
 		return;
 	}
 
@@ -67,7 +67,7 @@ void ULearningAgentsRecording::AppendAllRecordingsFromFolder()
 
 	if (FileNames.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No .record files found in folder: %s"), *GetName(), *BasePathAbs);
+		UE_LOGF(LogLearning, Warning, "%ls: No .record files found in folder: %ls", *GetName(), *BasePathAbs);
 		return;
 	}
 
@@ -77,7 +77,7 @@ void ULearningAgentsRecording::AppendAllRecordingsFromFolder()
 	{
 		if (!FileManager.FileExists(*FileName))
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Skipping missing file discovered earlier: %s"), *GetName(), *FileName);
+			UE_LOGF(LogLearning, Warning, "%ls: Skipping missing file discovered earlier: %ls", *GetName(), *FileName);
 			continue;
 		}
 
@@ -132,13 +132,13 @@ void ULearningAgentsRecording::AppendSchemaFromFile(const FName& SchemaName, con
 		}
 		else
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Failed to load schema. Failed to parse JSON from: \"%s\""), *GetName(), *Schema.FilePath);
+			UE_LOGF(LogLearning, Error, "%ls: Failed to load schema. Failed to parse JSON from: \"%ls\"", *GetName(), *Schema.FilePath);
 			return;
 		}
 	}
 	else
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Failed to load schema. File not found: \"%s\""), *GetName(), *Schema.FilePath);
+		UE_LOGF(LogLearning, Error, "%ls: Failed to load schema. File not found: \"%ls\"", *GetName(), *Schema.FilePath);
 		return;
 	}
 }
@@ -151,7 +151,7 @@ void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File, cons
 	{
 		if (RecordingData.Num() < sizeof(int32) * 3)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Failed to load recording. Incorrect Format."), *GetName());
+			UE_LOGF(LogLearning, Error, "%ls: Failed to load recording. Incorrect Format.", *GetName());
 			return;
 		}
 
@@ -162,7 +162,7 @@ void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File, cons
 
 		if (MagicNumber != UE::Learning::Agents::Recording::Private::MagicNumber)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Failed to load recording. Incorrect Magic Number."), *GetName());
+			UE_LOGF(LogLearning, Error, "%ls: Failed to load recording. Incorrect Magic Number.", *GetName());
 			return;
 		}
 
@@ -171,7 +171,7 @@ void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File, cons
 
 		if (VersionNumber != UE::Learning::Agents::Recording::Private::VersionNumber)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Failed to load recording. Unsupported Version Number %i."), *GetName(), VersionNumber);
+			UE_LOGF(LogLearning, Error, "%ls: Failed to load recording. Unsupported Version Number %i.", *GetName(), VersionNumber);
 			return;
 		}
 
@@ -205,7 +205,7 @@ void ULearningAgentsRecording::LoadRecordingFromFile(const FFilePath& File, cons
 	}
 	else
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Failed to load recording. File not found: \"%s\""), *GetName(), *File.FilePath);
+		UE_LOGF(LogLearning, Error, "%ls: Failed to load recording. File not found: \"%ls\"", *GetName(), *File.FilePath);
 	}
 }
 
@@ -252,7 +252,7 @@ void ULearningAgentsRecording::SaveRecordingToFile(const FFilePath& File) const
 
 	if (!FFileHelper::SaveArrayToFile(RecordingData, *File.FilePath))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Failed to save recording to file: \"%s\""), *GetName(), *File.FilePath);
+		UE_LOGF(LogLearning, Error, "%ls: Failed to save recording to file: \"%ls\"", *GetName(), *File.FilePath);
 	}
 }
 
@@ -272,13 +272,13 @@ void ULearningAgentsRecording::LoadRecordingFromAsset(ULearningAgentsRecording* 
 {
 	if (!RecordingAsset)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Asset is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Asset is nullptr.", *GetName());
 		return;
 	}
 
 	if (RecordingAsset == this)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Asset is same as the current recording."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Asset is same as the current recording.", *GetName());
 		return;
 	}
 
@@ -290,13 +290,13 @@ void ULearningAgentsRecording::SaveRecordingToAsset(ULearningAgentsRecording* Re
 {
 	if (!RecordingAsset)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Asset is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Asset is nullptr.", *GetName());
 		return;
 	}
 
 	if (RecordingAsset == this)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Asset is same as the current recording."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Asset is same as the current recording.", *GetName());
 		return;
 	}
 
@@ -308,13 +308,13 @@ void ULearningAgentsRecording::AppendRecordingToAsset(ULearningAgentsRecording* 
 {
 	if (!RecordingAsset)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Asset is invalid."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Asset is invalid.", *GetName());
 		return;
 	}
 
 	if (RecordingAsset == this)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Asset is same as the current recording."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Asset is same as the current recording.", *GetName());
 		return;
 	}
 
@@ -331,7 +331,7 @@ int32 ULearningAgentsRecording::GetRecordStepNum(const int32 Record) const
 {
 	if (Record < 0 || Record >= Records.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Record out of range. Asked for record %i but recording only has %i records."), *GetName(), Record, Records.Num());
+		UE_LOGF(LogLearning, Error, "%ls: Record out of range. Asked for record %i but recording only has %i records.", *GetName(), Record, Records.Num());
 		return 0;
 	}
 
@@ -343,7 +343,7 @@ void ULearningAgentsRecording::GetObservationVector(TArray<float>& OutObservatio
 {
 	if (Record < 0 || Record >= Records.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Record out of range. Asked for record %i but recording only has %i records."), *GetName(), Record, Records.Num());
+		UE_LOGF(LogLearning, Error, "%ls: Record out of range. Asked for record %i but recording only has %i records.", *GetName(), Record, Records.Num());
 		OutObservationVector.Empty();
 		OutObservationCompatibilityHash = 0;
 		return;
@@ -351,7 +351,7 @@ void ULearningAgentsRecording::GetObservationVector(TArray<float>& OutObservatio
 
 	if (Step < 0 || Step >= Records[Record].StepNum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Step out of range. Asked for step %i but recording only has %i steps."), *GetName(), Step, Records[Record].StepNum);
+		UE_LOGF(LogLearning, Error, "%ls: Step out of range. Asked for step %i but recording only has %i steps.", *GetName(), Step, Records[Record].StepNum);
 		OutObservationVector.Empty();
 		OutObservationCompatibilityHash = 0;
 		return;
@@ -365,7 +365,7 @@ void ULearningAgentsRecording::GetActionVector(TArray<float>& OutActionVector, i
 {
 	if (Record < 0 || Record >= Records.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Record out of range. Asked for record %i but recording only has %i records."), *GetName(), Record, Records.Num());
+		UE_LOGF(LogLearning, Error, "%ls: Record out of range. Asked for record %i but recording only has %i records.", *GetName(), Record, Records.Num());
 		OutActionVector.Empty();
 		OutActionCompatibilityHash = 0;
 		return;
@@ -373,7 +373,7 @@ void ULearningAgentsRecording::GetActionVector(TArray<float>& OutActionVector, i
 
 	if (Step < 0 || Step >= Records[Record].StepNum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Step out of range. Asked for step %i but recording only has %i steps."), *GetName(), Step, Records[Record].StepNum);
+		UE_LOGF(LogLearning, Error, "%ls: Step out of range. Asked for step %i but recording only has %i steps.", *GetName(), Step, Records[Record].StepNum);
 		OutActionVector.Empty();
 		OutActionCompatibilityHash = 0;
 		return;
@@ -399,25 +399,25 @@ TUniquePtr<UE::Learning::FReplayBuffer> ULearningAgentsRecording::BuildReplayBuf
 	{
 		if (RecordingFilterTag.IsValid() && !Record.Tags.HasTag(RecordingFilterTag))
 		{
-			UE_LOG(LogLearning, Log, TEXT("Skipping record %s because its missing tag %s."), *Record.Name, *RecordingFilterTag.ToString());
+			UE_LOGF(LogLearning, Log, "Skipping record %ls because its missing tag %ls.", *Record.Name, *RecordingFilterTag.ToString());
 			continue;
 		}
 
 		if (!Schemas.Contains(Record.SchemaName))
 		{
-			UE_LOG(LogLearning, Error, TEXT("Schema name %s not found in schema list. Is the schema added and are the names correct?"), *Record.SchemaName.ToString());
+			UE_LOGF(LogLearning, Error, "Schema name %ls not found in schema list. Is the schema added and are the names correct?", *Record.SchemaName.ToString());
 			continue;
 		}
 
 		if (bCheckObservationSchemaCompatibility && !Trainer::IsObservationSchemaSubsetCompatible(Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement))
 		{
-			UE_LOG(LogLearning, Warning, TEXT("Record has incompatible observation schema."));
+			UE_LOGF(LogLearning, Warning, "Record has incompatible observation schema.");
 			continue;
 		}
 
 		if (bCheckActionSchemaCompatibility && !Trainer::IsActionSchemaSubsetCompatible(Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement))
 		{
-			UE_LOG(LogLearning, Warning, TEXT("Record has incompatible action schema."));
+			UE_LOGF(LogLearning, Warning, "Record has incompatible action schema.");
 			continue;
 		}
 
@@ -427,7 +427,7 @@ TUniquePtr<UE::Learning::FReplayBuffer> ULearningAgentsRecording::BuildReplayBuf
 
 	if (TotalStepNum == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("Recording contains no valid training data."));
+		UE_LOGF(LogLearning, Warning, "Recording contains no valid training data.");
 		return nullptr;
 	}
 

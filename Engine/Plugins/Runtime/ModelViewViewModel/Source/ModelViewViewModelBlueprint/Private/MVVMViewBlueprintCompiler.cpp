@@ -1965,7 +1965,7 @@ bool FMVVMViewBlueprintCompiler::Compile(UWidgetBlueprintGeneratedClass* Class, 
 			ToStringArgs.Binding.bUseDisplayName = false;
 			ToStringArgs.Evaluate.bUseDisplayName = false;
 			ToStringArgs.Event.bUseDisplayName = false;
-			UE_LOG(LogMVVM, Log, TEXT("%s"), *ViewExtension->ToString(ToStringArgs));
+			UE_LOGF(LogMVVM, Log, "%ls", *ViewExtension->ToString(ToStringArgs));
 		}
 #endif
 	}

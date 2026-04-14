@@ -77,7 +77,7 @@ namespace Metasound
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to make graph controller [ClassID:%s]. Class must be EMeatsoundFrontendClassType::Graph."), *GraphClass->ID.ToString())
+					UE_LOGF(LogMetaSound, Warning, "Failed to make graph controller [ClassID:%ls]. Class must be EMeatsoundFrontendClassType::Graph.", *GraphClass->ID.ToString())
 				}
 			}
 			return IGraphController::GetInvalidHandle();
@@ -93,7 +93,7 @@ namespace Metasound
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to make graph controller [ClassID:%s]. Class must be EMeatsoundFrontendClassType::Graph."), *GraphClass->ID.ToString())
+					UE_LOGF(LogMetaSound, Warning, "Failed to make graph controller [ClassID:%ls]. Class must be EMeatsoundFrontendClassType::Graph.", *GraphClass->ID.ToString())
 				}
 			}
 			return IGraphController::GetInvalidHandle();
@@ -511,7 +511,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Could not find registered \"set variable\" node class for data type \"%s\""), *Variable->TypeName.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Could not find registered \"set variable\" node class for data type \"%ls\"", *Variable->TypeName.ToString());
 					}
 				}
 				return SetNode;
@@ -562,7 +562,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Could not find registered \"get variable\" node class for data type \"%s\""), *Variable->TypeName.ToString());
+					UE_LOGF(LogMetaSound, Warning, "Could not find registered \"get variable\" node class for data type \"%ls\"", *Variable->TypeName.ToString());
 				}
 			}
 
@@ -611,7 +611,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Could not find registered \"get variable\" node class for data type \"%s\""), *Variable->TypeName.ToString());
+					UE_LOGF(LogMetaSound, Warning, "Could not find registered \"get variable\" node class for data type \"%ls\"", *Variable->TypeName.ToString());
 				}
 			}
 
@@ -817,7 +817,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed to find class for node [NodeID:%s, ClassID:%s]"), *Node.GetID().ToString(), *Node.ClassID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Failed to find class for node [NodeID:%ls, ClassID:%ls]", *Node.GetID().ToString(), *Node.ClassID.ToString());
 					}
 				}
 			}
@@ -842,7 +842,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed to find class for node [NodeID:%s, ClassID:%s]"), *Node.GetID().ToString(), *Node.ClassID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Failed to find class for node [NodeID:%ls, ClassID:%ls]", *Node.GetID().ToString(), *Node.ClassID.ToString());
 					}
 				}
 			}
@@ -994,7 +994,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 							else
 							{
-								UE_LOG(LogMetaSound, Error, TEXT("Input node [TypeName:%s] does not contain input vertex with type [TypeName:%s]"), *InClassInput.TypeName.ToString(), *InClassInput.TypeName.ToString());
+								UE_LOGF(LogMetaSound, Error, "Input node [TypeName:%ls] does not contain input vertex with type [TypeName:%ls]", *InClassInput.TypeName.ToString(), *InClassInput.TypeName.ToString());
 							}
 
 							if (FMetasoundFrontendVertex* OutputVertex = Node.Interface.Outputs.FindByPredicate(IsVertexWithTypeName))
@@ -1003,7 +1003,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 							else
 							{
-								UE_LOG(LogMetaSound, Error, TEXT("Input node [TypeName:%s] does not contain output vertex with type [TypeName:%s]"), *InClassInput.TypeName.ToString(), *InClassInput.TypeName.ToString());
+								UE_LOGF(LogMetaSound, Error, "Input node [TypeName:%ls] does not contain output vertex with type [TypeName:%ls]", *InClassInput.TypeName.ToString(), *InClassInput.TypeName.ToString());
 							}
 
 							// Add input to this graph class interface
@@ -1034,12 +1034,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Display, TEXT("Failed to add input. No input node registered for data type [TypeName:%s]"), *InClassInput.TypeName.ToString());
+						UE_LOGF(LogMetaSound, Display, "Failed to add input. No input node registered for data type [TypeName:%ls]", *InClassInput.TypeName.ToString());
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("Failed to add input. Input with same name \"%s\" exists in class [ClassID:%s]"), *InClassInput.Name.ToString(), *GraphClass->ID.ToString());
+					UE_LOGF(LogMetaSound, Display, "Failed to add input. Input with same name \"%ls\" exists in class [ClassID:%ls]", *InClassInput.Name.ToString(), *GraphClass->ID.ToString());
 				}
 			}
 			return INodeController::GetInvalidHandle();
@@ -1117,7 +1117,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 							else
 							{
-								UE_LOG(LogMetaSound, Error, TEXT("Output node [TypeName:%s] does not contain input vertex with type [TypeName:%s]"), *InClassOutput.TypeName.ToString(), *InClassOutput.TypeName.ToString());
+								UE_LOGF(LogMetaSound, Error, "Output node [TypeName:%ls] does not contain input vertex with type [TypeName:%ls]", *InClassOutput.TypeName.ToString(), *InClassOutput.TypeName.ToString());
 							}
 
 							if (FMetasoundFrontendVertex* OutputVertex = Node.Interface.Outputs.FindByPredicate(IsVertexWithTypeName))
@@ -1126,7 +1126,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 							else
 							{
-								UE_LOG(LogMetaSound, Error, TEXT("Output node [TypeName:%s] does not contain output vertex with type [TypeName:%s]"), *InClassOutput.TypeName.ToString(), *InClassOutput.TypeName.ToString());
+								UE_LOGF(LogMetaSound, Error, "Output node [TypeName:%ls] does not contain output vertex with type [TypeName:%ls]", *InClassOutput.TypeName.ToString(), *InClassOutput.TypeName.ToString());
 							}
 
 							// Add output to graph interface
@@ -1160,12 +1160,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else 
 					{
-						UE_LOG(LogMetaSound, Display, TEXT("Failed to add output. No output node registered for data type [TypeName:%s]"), *InClassOutput.TypeName.ToString());
+						UE_LOGF(LogMetaSound, Display, "Failed to add output. No output node registered for data type [TypeName:%ls]", *InClassOutput.TypeName.ToString());
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("Failed to add output. Output with same name \"%s\" exists in class [ClassID:%s]"), *InClassOutput.Name.ToString(), *GraphClass->ID.ToString());
+					UE_LOGF(LogMetaSound, Display, "Failed to add output. Output with same name \"%ls\" exists in class [ClassID:%ls]", *InClassOutput.Name.ToString(), *GraphClass->ID.ToString());
 				}
 			}
 
@@ -1498,7 +1498,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return AddNode(Class, InNodeGuid);
 			}
 
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find or add node class info with registry key [Key:%s]"), *InKey.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Failed to find or add node class info with registry key [Key:%ls]", *InKey.ToString());
 			return INodeController::GetInvalidHandle();
 		}
 
@@ -1532,7 +1532,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 			}
 
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to find or add node template class info with registry key [Key:%s]"), *Key.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Failed to find or add node template class info with registry key [Key:%ls]", *Key.ToString());
 			return INodeController::GetInvalidHandle();
 		}
 
@@ -1655,7 +1655,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				if (const FMetasoundFrontendClass* ExistingDependency = OwningDocument->FindClass(InMetadata).Get())
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot add new subgraph. Metasound class already exists with matching metadata Name: \"%s\", Version %d.%d"), *(ExistingDependency->Metadata.GetClassName().ToString()), ExistingDependency->Metadata.GetVersion().Major, ExistingDependency->Metadata.GetVersion().Minor);
+					UE_LOGF(LogMetaSound, Error, "Cannot add new subgraph. Metasound class already exists with matching metadata Name: \"%ls\", Version %d.%d", *(ExistingDependency->Metadata.GetClassName().ToString()), ExistingDependency->Metadata.GetVersion().Major, ExistingDependency->Metadata.GetVersion().Minor);
 				}
 				else 
 				{
@@ -1664,7 +1664,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Incompatible Metasound NodeType encountered when attempting to create an empty subgraph.  NodeType must equal EMetasoundFrontendClassType::Graph"));
+				UE_LOGF(LogMetaSound, Warning, "Incompatible Metasound NodeType encountered when attempting to create an empty subgraph.  NodeType must equal EMetasoundFrontendClassType::Graph");
 			}
 			
 			return INodeController::GetInvalidHandle();
@@ -1847,7 +1847,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed to find class for node [NodeID:%s, ClassID:%s]"), *Node.GetID().ToString(), *Node.ClassID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Failed to find class for node [NodeID:%ls, ClassID:%ls]", *Node.GetID().ToString(), *Node.ClassID.ToString());
 					}
 				}
 			}
@@ -1875,7 +1875,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed to find class for node [NodeID:%s, ClassID:%s]"), *Node.GetID().ToString(), *Node.ClassID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Failed to find class for node [NodeID:%ls, ClassID:%ls]", *Node.GetID().ToString(), *Node.ClassID.ToString());
 					}
 				}
 			}
@@ -1904,7 +1904,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed to find class for node [NodeID:%s, ClassID:%s]"), *Node.GetID().ToString(), *Node.ClassID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Failed to find class for node [NodeID:%ls, ClassID:%ls]", *Node.GetID().ToString(), *Node.ClassID.ToString());
 					}
 				}
 			}
@@ -1931,7 +1931,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed to find class for node [NodeID:%s, ClassID:%s]"), *Node.GetID().ToString(), *Node.ClassID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Failed to find class for node [NodeID:%ls, ClassID:%ls]", *Node.GetID().ToString(), *Node.ClassID.ToString());
 					}
 				}
 			}
@@ -1959,7 +1959,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed to find class for node [NodeID:%s, ClassID:%s]"), *Node.GetID().ToString(), *Node.ClassID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Failed to find class for node [NodeID:%ls, ClassID:%ls]", *Node.GetID().ToString(), *Node.ClassID.ToString());
 					}
 				}
 			}

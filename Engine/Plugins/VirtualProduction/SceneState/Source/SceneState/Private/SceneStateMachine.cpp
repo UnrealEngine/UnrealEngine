@@ -56,7 +56,7 @@ void FSceneStateMachine::Start(const FSceneStateExecutionContext& InContext) con
 	const FSceneState* ActiveState = InContext.GetActiveState(*this);
 	if (!ActiveState)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("State Machine could not run because the Active State (Index: %d) is invalid!"), Instance->ActiveIndex);
+		UE_LOGF(LogSceneState, Error, "State Machine could not run because the Active State (Index: %d) is invalid!", Instance->ActiveIndex);
 		Stop(InContext);
 		return;
 	}
@@ -89,7 +89,7 @@ void FSceneStateMachine::Tick(const FSceneStateExecutionContext& InContext, floa
 	const FSceneState* ActiveState = InContext.GetActiveState(*this);
 	if (!ActiveState)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("State Machine could not run because the Active State (Index: %d) is invalid!"), Instance->ActiveIndex);
+		UE_LOGF(LogSceneState, Error, "State Machine could not run because the Active State (Index: %d) is invalid!", Instance->ActiveIndex);
 		Stop(InContext);
 		return;
 	}
@@ -166,7 +166,7 @@ void FSceneStateMachine::EvaluateStateTransitions(const FSceneStateExecutionCont
 	const FSceneState* NewActiveState = InContext.GetActiveState(*this);
 	if (!NewActiveState)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("State Machine did not transition to a new State! Transition State (Index: %d) is not a valid index!"), TransitionTarget.Index);
+		UE_LOGF(LogSceneState, Error, "State Machine did not transition to a new State! Transition State (Index: %d) is not a valid index!", TransitionTarget.Index);
 		Stop(InContext);
 		return;
 	}

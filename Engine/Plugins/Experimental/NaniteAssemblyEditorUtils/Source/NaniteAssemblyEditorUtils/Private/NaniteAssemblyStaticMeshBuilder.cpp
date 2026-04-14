@@ -27,8 +27,8 @@ UNaniteAssemblyStaticMeshBuilder* UNaniteAssemblyStaticMeshBuilder::BeginEditSta
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[BeginEditStaticMeshAssemblyBuild] Target Static Mesh is not valid."));
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[BeginEditStaticMeshAssemblyBuild] Target Static Mesh is not valid.");
 		return nullptr;
 	}
 
@@ -73,8 +73,8 @@ bool UNaniteAssemblyStaticMeshBuilder::FinishAssemblyBuild(UStaticMesh*& OutStat
 	Params.bMarkPackageDirty = true;
 	if (!Builder.ApplyToStaticMesh(*TargetMesh, Params))
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Display,
-			TEXT("[FinishAssemblyBuild] Assembly build failed. No assembly parts were added."));
+		UE_LOGF(LogNaniteAssemblyBuilder, Display,
+			"[FinishAssemblyBuild] Assembly build failed. No assembly parts were added.");
 		return false;
 	}
 

@@ -188,7 +188,7 @@ void ANetworkPredictionExtrasCharacter::Tick( float DeltaSeconds)
 
 void ANetworkPredictionExtrasCharacter::PrintDebug()
 {
-	UE_LOG(LogNetworkPrediction, Warning, TEXT("======== ANetworkPredictionExtrasCharacter::PrintDebug ========"));
+	UE_LOGF(LogNetworkPrediction, Warning, "======== ANetworkPredictionExtrasCharacter::PrintDebug ========");
 
 	FSlowHeartBeatScope SuspendHeartBeat;
 	FDisableHitchDetectorScope SuspendGameThreadHitch;
@@ -202,7 +202,7 @@ void ANetworkPredictionExtrasCharacter::PrintDebug()
 		StackTrace[0] = 0;
 		// Walk the stack and dump it to the allocated memory.
 		FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 1);
-		UE_LOG(LogNetworkPrediction, Log, TEXT("Call Stack:\n%s"), ANSI_TO_TCHAR(StackTrace));
+		UE_LOGF(LogNetworkPrediction, Log, "Call Stack:\n%ls", ANSI_TO_TCHAR(StackTrace));
 		FMemory::SystemFree(StackTrace);
 	}
 }

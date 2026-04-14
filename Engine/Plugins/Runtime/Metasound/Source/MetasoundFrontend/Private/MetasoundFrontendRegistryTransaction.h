@@ -103,7 +103,7 @@ namespace Metasound
 						int32 Start = ReaderPositions[InReaderHandle] - NumRemovedTransactions;
 						if (Start < 0)
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Missed transactions in transaction stream. MetaSound registries may be incorrect"));
+							UE_LOGF(LogMetaSound, Warning, "Missed transactions in transaction stream. MetaSound registries may be incorrect");
 							Start = 0;
 						}
 

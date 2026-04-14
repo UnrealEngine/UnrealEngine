@@ -16,13 +16,13 @@
 
 int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& OutResult)
 {
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Running zen.exe: %s"), *Command);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Running zen.exe: %ls", *Command);
 
 	void* ReadPipe = nullptr;
 	void* WritePipe = nullptr;
 	if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to create pipe for zen.exe process (platform limitation or resource exhaustion)"));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to create pipe for zen.exe process (platform limitation or resource exhaustion)");
 		return -1;
 	}
 
@@ -41,7 +41,7 @@ int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& 
 
 	if (!ProcHandle.IsValid())
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to launch zen.exe"));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to launch zen.exe");
 		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
 		return -1;
 	}
@@ -69,9 +69,9 @@ int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& 
 		double ElapsedTime = CurrentTime - StartTime;
 		if (ElapsedTime > TimeoutSeconds)
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("zen.exe operation timed out after %.0f seconds (%.1f hours)"),
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "zen.exe operation timed out after %.0f seconds (%.1f hours)",
 				ElapsedTime, ElapsedTime / 3600.0);
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Terminating zen.exe process to prevent indefinite hang"));
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "Terminating zen.exe process to prevent indefinite hang");
 
 			// Terminate the process
 			FPlatformProcess::TerminateProc(ProcHandle, true);
@@ -94,7 +94,7 @@ int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& 
 				OutResult = OutResult.Right(MaxOutputSize);
 			}
 			// Use Display level so output is visible
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("%s"), *NewOutput.TrimStartAndEnd());
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "%ls", *NewOutput.TrimStartAndEnd());
 			LastProgressTime = CurrentTime;
 			ProgressCounter = 0;
 
@@ -131,12 +131,12 @@ int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& 
 				const TCHAR* AnimChars[] = { TEXT("|"), TEXT("/"), TEXT("-"), TEXT("\\") };
 				if (LastKnownPercentage > 0)
 				{
-					UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  %s %d%% - Still working... %02d:%02d elapsed"),
+					UE_LOGF(LogIoStoreDependencyViewer, Display, "  %ls %d%% - Still working... %02d:%02d elapsed",
 						AnimChars[ProgressCounter % 4], LastKnownPercentage, Minutes, Seconds);
 				}
 				else
 				{
-					UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  %s Still working... %02d:%02d elapsed"),
+					UE_LOGF(LogIoStoreDependencyViewer, Display, "  %ls Still working... %02d:%02d elapsed",
 						AnimChars[ProgressCounter % 4], Minutes, Seconds);
 				}
 
@@ -157,7 +157,7 @@ int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& 
 		{
 			OutResult = OutResult.Right(MaxOutputSize);
 		}
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("%s"), *FinalOutput.TrimStartAndEnd());
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "%ls", *FinalOutput.TrimStartAndEnd());
 	}
 
 	int32 ReturnCode = 0;
@@ -166,7 +166,7 @@ int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& 
 	double TotalTime = FPlatformTime::Seconds() - StartTime;
 	int32 TotalMinutes = (int32)TotalTime / 60;
 	int32 TotalSeconds = (int32)TotalTime % 60;
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("zen.exe completed in %02d:%02d (exit code: %d)"),
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "zen.exe completed in %02d:%02d (exit code: %d)",
 		TotalMinutes, TotalSeconds, ReturnCode);
 
 	FPlatformProcess::CloseProc(ProcHandle);
@@ -177,8 +177,8 @@ int32 RunZenCommand(const FString& ZenExePath, const FString& Command, FString& 
 
 void TestCloudDownload(const FString& DownloadPath)
 {
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("=== Testing Cloud Download ==="));
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Download Path: %s"), *DownloadPath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Testing Cloud Download ===");
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Download Path: %ls", *DownloadPath);
 
 	// Get zen.exe and OidcToken.exe paths
 	FString ZenExePath;
@@ -218,21 +218,21 @@ void TestCloudDownload(const FString& DownloadPath)
 		ProxyUrl = TEXT("https://jupiter.devtools.epicgames.com");
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Settings:"));
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  ZenExe: %s"), *ZenExePath);
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  OidcExe: %s"), *OidcExePath);
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  Host: %s"), *ProxyUrl);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Settings:");
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "  ZenExe: %ls", *ZenExePath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "  OidcExe: %ls", *OidcExePath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "  Host: %ls", *ProxyUrl);
 
 	// Validate zen.exe exists
 	if (!FPaths::FileExists(ZenExePath))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("zen.exe not found at: %s"), *ZenExePath);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "zen.exe not found at: %ls", *ZenExePath);
 		return;
 	}
 
 	if (!FPaths::FileExists(OidcExePath))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("OidcToken.exe not found at: %s"), *OidcExePath);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "OidcToken.exe not found at: %ls", *OidcExePath);
 		return;
 	}
 
@@ -244,7 +244,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	}
 
 	// Query namespaces from zen.exe
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Querying namespaces..."));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Querying namespaces...");
 	FString NamespacesResultPath = FPaths::CreateTempFilename(*IntermediateDir, TEXT("namespaces_"), TEXT(".json"));
 	FString NamespacesCommand = FString::Printf(
 		TEXT("builds list-namespaces --recursive --host \"%s\" --oidctoken-exe-path \"%s\" --result-path \"%s\""),
@@ -258,7 +258,7 @@ void TestCloudDownload(const FString& DownloadPath)
 
 	if (NamespacesExitCode != 0 || !FPaths::FileExists(NamespacesResultPath))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to query namespaces. Exit code: %d"), NamespacesExitCode);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to query namespaces. Exit code: %d", NamespacesExitCode);
 		IFileManager::Get().Delete(*NamespacesResultPath);
 		return;
 	}
@@ -267,7 +267,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	FString NamespacesJsonString;
 	if (!FFileHelper::LoadFileToString(NamespacesJsonString, *NamespacesResultPath))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to read namespaces result file"));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to read namespaces result file");
 		IFileManager::Get().Delete(*NamespacesResultPath);
 		return;
 	}
@@ -301,20 +301,20 @@ void TestCloudDownload(const FString& DownloadPath)
 
 	if (Namespaces.Num() == 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("No namespaces found"));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "No namespaces found");
 		return;
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d namespaces"), Namespaces.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d namespaces", Namespaces.Num());
 
 	// Use first namespace
 	FString Namespace = Namespaces[0];
 	FString BuildType = TEXT("staged-build");
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Using namespace: %s, build type: %s"), *Namespace, *BuildType);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Using namespace: %ls, build type: %ls", *Namespace, *BuildType);
 
 	// Query builds
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Querying available builds..."));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Querying available builds...");
 
 	// Create query JSON
 	FString BucketRegex = FString::Printf(TEXT("fortnitegame.%s.*"), *BuildType.ToLower());
@@ -346,7 +346,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	FString QueryPath = FPaths::CreateTempFilename(*IntermediateDir, TEXT("query_"), TEXT(".json"));
 	if (!FFileHelper::SaveStringToFile(QueryJsonString, *QueryPath))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to write query file to: %s (check permissions, disk space, or sandbox restrictions)"), *QueryPath);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to write query file to: %ls (check permissions, disk space, or sandbox restrictions)", *QueryPath);
 		return;
 	}
 
@@ -369,7 +369,7 @@ void TestCloudDownload(const FString& DownloadPath)
 
 	if (ExitCode != 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to query builds. Exit code: %d"), ExitCode);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to query builds. Exit code: %d", ExitCode);
 		IFileManager::Get().Delete(*TempResultPath);
 		return;
 	}
@@ -378,7 +378,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	FString JsonString;
 	if (!FFileHelper::LoadFileToString(JsonString, *TempResultPath))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to read build result file"));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to read build result file");
 		IFileManager::Get().Delete(*TempResultPath);
 		return;
 	}
@@ -388,7 +388,7 @@ void TestCloudDownload(const FString& DownloadPath)
 
 	if (!FJsonSerializer::Deserialize(Reader, JsonObject) || !JsonObject.IsValid())
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to parse JSON result"));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to parse JSON result");
 		IFileManager::Get().Delete(*TempResultPath);
 		return;
 	}
@@ -402,7 +402,7 @@ void TestCloudDownload(const FString& DownloadPath)
 	const TArray<TSharedPtr<FJsonValue>>* Results;
 	if (JsonObject->TryGetArrayField(TEXT("results"), Results))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d build entries"), Results->Num());
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d build entries", Results->Num());
 
 		for (const TSharedPtr<FJsonValue>& ResultValue : *Results)
 		{
@@ -441,22 +441,22 @@ void TestCloudDownload(const FString& DownloadPath)
 
 	if (LatestBuildId.IsEmpty())
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("No builds found"));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "No builds found");
 		return;
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Latest build: %s (ID: %s, Date: %s)"),
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Latest build: %ls (ID: %ls, Date: %ls)",
 		*LatestBuildName, *LatestBuildId, *LatestDate.ToString());
 
 	// Download the build
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Downloading build to: %s"), *DownloadPath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Downloading build to: %ls", *DownloadPath);
 
 	// Create download directory
 	if (!IFileManager::Get().DirectoryExists(*DownloadPath))
 	{
 		if (!IFileManager::Get().MakeDirectory(*DownloadPath, true))
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to create download directory: %s (check permissions, disk space, or path validity)"), *DownloadPath);
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to create download directory: %ls (check permissions, disk space, or path validity)", *DownloadPath);
 			return;
 		}
 	}
@@ -478,25 +478,25 @@ void TestCloudDownload(const FString& DownloadPath)
 
 	if (ExitCode != 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Download failed. Exit code: %d"), ExitCode);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Download failed. Exit code: %d", ExitCode);
 		return;
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("=== Cloud Download Test Completed Successfully ==="));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Cloud Download Test Completed Successfully ===");
 }
 
 // Test function that exercises the SAME loading code path as SIoStoreDependencyViewer
 // This uses the same APIs in the same order to catch any issues
 bool TestLoadFromDirectory(const FString& DirectoryPath)
 {
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Testing container loading from: %s"), *DirectoryPath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Testing container loading from: %ls", *DirectoryPath);
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 	// Step 1: Load .umeta files (same as SIoStoreDependencyViewer::LoadMetaData)
 	TArray<FString> MetaFiles;
 	PlatformFile.FindFilesRecursively(MetaFiles, *DirectoryPath, TEXT(".umeta"));
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d .umeta files"), MetaFiles.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d .umeta files", MetaFiles.Num());
 
 	// Step 2: Load .utoc files (same as SIoStoreDependencyViewer::LoadAllContainersWithProgress)
 	TArray<FString> TocFiles;
@@ -504,17 +504,17 @@ bool TestLoadFromDirectory(const FString& DirectoryPath)
 
 	if (TocFiles.Num() == 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("No .utoc files found"));
+		UE_LOGF(LogIoStoreDependencyViewer, Warning, "No .utoc files found");
 		return false;
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d .utoc files"), TocFiles.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d .utoc files", TocFiles.Num());
 
 	// Load each container using the SAME code path
 	int32 TotalChunks = 0;
 	for (const FString& TocFile : TocFiles)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading container: %s"), *TocFile);
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading container: %ls", *TocFile);
 
 		// SAME version validation as SIoStoreDependencyViewer (line 537)
 		FIoStoreTocResource TocResource;
@@ -522,7 +522,7 @@ bool TestLoadFromDirectory(const FString& DirectoryPath)
 
 		if (!TocStatus.IsOk())
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to read TOC header from %s: %s"),
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to read TOC header from %ls: %ls",
 				*TocFile, *TocStatus.ToString());
 			continue;
 		}
@@ -534,20 +534,20 @@ bool TestLoadFromDirectory(const FString& DirectoryPath)
 
 		if (TocVersion > LatestVersion)
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error,
-				TEXT("Incompatible IoStore version in %s: Container version %d > Latest supported %d"),
+			UE_LOGF(LogIoStoreDependencyViewer, Error,
+				"Incompatible IoStore version in %ls: Container version %d > Latest supported %d",
 				*TocFile, TocVersion, LatestVersion);
 			continue;
 		}
 		else if (TocVersion < InitialVersion)
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error,
-				TEXT("Incompatible IoStore version in %s: Container version %d < Initial supported %d"),
+			UE_LOGF(LogIoStoreDependencyViewer, Error,
+				"Incompatible IoStore version in %ls: Container version %d < Initial supported %d",
 				*TocFile, TocVersion, InitialVersion);
 			continue;
 		}
 
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  TOC Version: %d (Latest: %d)"), TocVersion, LatestVersion);
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  TOC Version: %d (Latest: %d)", TocVersion, LatestVersion);
 
 		// SAME reader initialization (line 569)
 		TUniquePtr<FIoStoreReader> Reader = MakeUnique<FIoStoreReader>();
@@ -556,36 +556,36 @@ bool TestLoadFromDirectory(const FString& DirectoryPath)
 
 		if (!Status.IsOk())
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to initialize reader for %s: %s"),
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to initialize reader for %ls: %ls",
 				*TocFile, *Status.ToString());
 			continue;
 		}
 
 		int32 ChunkCount = Reader->GetChunkCount();
 		TotalChunks += ChunkCount;
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  Container loaded successfully: %d chunks"), ChunkCount);
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  Container loaded successfully: %d chunks", ChunkCount);
 
 		// SAME container header read that was crashing (line 633)
 		FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(Reader->GetContainerId().Value(), 0, EIoChunkType::ContainerHeader);
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  Attempting to read container header..."));
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "  Attempting to read container header...");
 
 		TIoStatusOr<FIoBuffer> HeaderBuffer = Reader->Read(ContainerHeaderChunkId, FIoReadOptions());
 		if (HeaderBuffer.IsOk())
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  Container header read successfully: %llu bytes"), HeaderBuffer.ValueOrDie().GetSize());
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "  Container header read successfully: %llu bytes", HeaderBuffer.ValueOrDie().GetSize());
 		}
 		else
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("  Failed to read container header: %s"), *HeaderBuffer.Status().ToString());
+			UE_LOGF(LogIoStoreDependencyViewer, Warning, "  Failed to read container header: %ls", *HeaderBuffer.Status().ToString());
 		}
 	}
 
 	// Step 3: Load .uondemandtoc files (same as SIoStoreDependencyViewer::LoadOnDemandContainers)
 	TArray<FString> OnDemandTocFiles;
 	PlatformFile.FindFilesRecursively(OnDemandTocFiles, *DirectoryPath, TEXT(".uondemandtoc"));
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d .uondemandtoc files"), OnDemandTocFiles.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d .uondemandtoc files", OnDemandTocFiles.Num());
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Test load completed: %d total chunks from %d containers"),
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Test load completed: %d total chunks from %d containers",
 		TotalChunks, TocFiles.Num());
 
 	return TotalChunks > 0;
@@ -593,11 +593,11 @@ bool TestLoadFromDirectory(const FString& DirectoryPath)
 
 void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, const FString& BuildId, const FString& DownloadPath)
 {
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("=== Testing Cloud Download with Specific Build ==="));
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Namespace: %s"), *Namespace);
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Bucket: %s"), *Bucket);
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Build ID: %s"), *BuildId);
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Download Path: %s"), *DownloadPath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Testing Cloud Download with Specific Build ===");
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Namespace: %ls", *Namespace);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Bucket: %ls", *Bucket);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Build ID: %ls", *BuildId);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Download Path: %ls", *DownloadPath);
 
 	// Create a mock cloud build structure - same as used in SCloudDownloadDialog
 	struct FTestCloudBuild
@@ -650,19 +650,19 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 		ProxyUrl = TEXT("https://jupiter.devtools.epicgames.com");
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Settings:"));
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  ZenExe: %s"), *ZenExePath);
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  OidcExe: %s"), *OidcExePath);
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  Host: %s"), *ProxyUrl);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Settings:");
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "  ZenExe: %ls", *ZenExePath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "  OidcExe: %ls", *OidcExePath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "  Host: %ls", *ProxyUrl);
 
 	if (!FPaths::FileExists(ZenExePath))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("zen.exe not found at: %s"), *ZenExePath);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "zen.exe not found at: %ls", *ZenExePath);
 		return;
 	}
 	if (!FPaths::FileExists(OidcExePath))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("OidcToken.exe not found at: %s"), *OidcExePath);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "OidcToken.exe not found at: %ls", *OidcExePath);
 		return;
 	}
 
@@ -671,14 +671,14 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	{
 		if (!IFileManager::Get().MakeDirectory(*DownloadPath, true))
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to create download directory: %s (check permissions, disk space, or path validity)"), *DownloadPath);
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to create download directory: %ls (check permissions, disk space, or path validity)", *DownloadPath);
 			return;
 		}
 	}
 
 	// EXACT SAME download command as SCloudDownloadDialog::DownloadBuild (line 606)
 	// Added --verbose for progress visibility
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Starting download..."));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Starting download...");
 
 	// Pre-escape arguments for format string validator
 	FString EscapedNamespace = IoStoreConfig::EscapeCommandLineArgument(Build.Namespace);
@@ -703,11 +703,11 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 
 	if (ExitCode != 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Download failed. Exit code: %d"), ExitCode);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Download failed. Exit code: %d", ExitCode);
 		return;
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Download completed successfully!"));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Download completed successfully!");
 
 	// Find the actual directory containing .utoc files (may be in subdirectory)
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -727,29 +727,29 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 
 	if (TocFiles.Num() == 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("No .utoc or .uondemandtoc files found in download directory: %s"), *DownloadPath);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "No .utoc or .uondemandtoc files found in download directory: %ls", *DownloadPath);
 		return;
 	}
 
 	// Get the directory of the first TOC file found
 	FString ActualDir = FPaths::GetPath(TocFiles[0]);
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d TOC files in: %s"), TocFiles.Num(), *ActualDir);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d TOC files in: %ls", TocFiles.Num(), *ActualDir);
 
 	// Now load the directory using the SAME code path as the GUI
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading downloaded containers..."));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading downloaded containers...");
 
 	if (!TestLoadFromDirectory(ActualDir))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to load containers from downloaded directory"));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to load containers from downloaded directory");
 		return;
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("=== Test Completed Successfully ==="));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== Test Completed Successfully ===");
 }
 
 void TestTocToCSVFromCommandLine()
 {
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("=== TOC to CSV Test ==="));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "=== TOC to CSV Test ===");
 
 	// Parse command-line parameters
 	FString Namespace, Bucket, BuildId;
@@ -757,19 +757,19 @@ void TestTocToCSVFromCommandLine()
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("namespace="), Namespace))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Missing required parameter: -namespace="));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Missing required parameter: -namespace=");
 		return;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("bucket="), Bucket))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Missing required parameter: -bucket="));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Missing required parameter: -bucket=");
 		return;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("build-id="), BuildId))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Missing required parameter: -build-id="));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Missing required parameter: -build-id=");
 		return;
 	}
 
@@ -817,7 +817,7 @@ void TestTocToCSVFromCommandLine()
 		ProxyUrl = TEXT("https://jupiter.devtools.epicgames.com");
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Downloading TOC files..."));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Downloading TOC files...");
 
 	// Pre-escape arguments for format string validator
 	FString EscapedNamespace2 = IoStoreConfig::EscapeCommandLineArgument(Namespace);
@@ -837,7 +837,7 @@ void TestTocToCSVFromCommandLine()
 
 	if (ZenResult != 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Download failed"));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Download failed");
 		return;
 	}
 
@@ -845,7 +845,7 @@ void TestTocToCSVFromCommandLine()
 	TArray<FString> TocFiles;
 	IFileManager::Get().FindFilesRecursive(TocFiles, *TempDir, TEXT("*.utoc"), true, false);
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d TOC files"), TocFiles.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d TOC files", TocFiles.Num());
 
 	// Create CSV
 	FString CsvContent = TEXT("ContainerName,TocPath,TocSizeBytes,HasUcas,UcasSizeBytes\n");
@@ -881,13 +881,13 @@ void TestTocToCSVFromCommandLine()
 	FString CsvPath = FPaths::Combine(TempDir, TEXT("ContainerInfo.csv"));
 	if (FFileHelper::SaveStringToFile(CsvContent, *CsvPath))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("\nSUCCESS! CSV created: %s"), *CsvPath);
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Containers: %d"), ProcessCount);
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Total TOC: %.2f MB"), TotalTocSize / (1024.0 * 1024.0));
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Total UCAS: %.2f MB"), TotalUcasSize / (1024.0 * 1024.0));
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "\nSUCCESS! CSV created: %ls", *CsvPath);
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Containers: %d", ProcessCount);
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Total TOC: %.2f MB", TotalTocSize / (1024.0 * 1024.0));
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Total UCAS: %.2f MB", TotalUcasSize / (1024.0 * 1024.0));
 	}
 	else
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Failed to write CSV"));
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Failed to write CSV");
 	}
 }

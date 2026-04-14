@@ -30,7 +30,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogTextureGraph, Log, TEXT("FTG_AsyncTaskManager::RegisterTask: Task Already added RegisterTask function should only be called once for each task"));
+			UE_LOGF(LogTextureGraph, Log, "FTG_AsyncTaskManager::RegisterTask: Task Already added RegisterTask function should only be called once for each task");
 		}
 	}
 
@@ -42,7 +42,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogTextureGraph, Log, TEXT("FTG_AsyncTaskManager::UnRegisterTask: Task not registerd with FTG_AsyncTaskManager consider calling RegisterTask"));
+			UE_LOGF(LogTextureGraph, Log, "FTG_AsyncTaskManager::UnRegisterTask: Task not registerd with FTG_AsyncTaskManager consider calling RegisterTask");
 		}
 	}
 };

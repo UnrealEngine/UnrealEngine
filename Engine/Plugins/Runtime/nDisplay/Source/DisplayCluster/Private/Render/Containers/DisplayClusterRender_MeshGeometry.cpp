@@ -165,7 +165,7 @@ bool FDisplayCluster_MeshGeometryLoaderOBJ::CreateFromFile(const FString& FullPa
 				Line.TrimStartAndEndInline();
 				if (!ParseLine(Line))
 				{
-					UE_LOG(LogDisplayClusterRender, Error, TEXT("MeshGeometryLoaderOBJ: Invalid line %d: '%s'"), LineIdx , *Line);
+					UE_LOGF(LogDisplayClusterRender, Error, "MeshGeometryLoaderOBJ: Invalid line %d: '%ls'", LineIdx , *Line);
 					bResult = false;
 				}
 			}
@@ -177,7 +177,7 @@ bool FDisplayCluster_MeshGeometryLoaderOBJ::CreateFromFile(const FString& FullPa
 
 			if (!bResult)
 			{
-				UE_LOG(LogDisplayClusterRender, Error, TEXT("MeshGeometryLoaderOBJ: Can't load mesh geometry from file '%s'"), *FullPathFileName);
+				UE_LOGF(LogDisplayClusterRender, Error, "MeshGeometryLoaderOBJ: Can't load mesh geometry from file '%ls'", *FullPathFileName);
 			}
 
 			return bResult;
@@ -334,7 +334,7 @@ int32 FDisplayCluster_MeshGeometryLoaderOBJ::ExtractFaceVertex(const FString& Li
 		const int32 InVertexIndex = FCString::Atoi(*Data[0]) - 1;
 		if (InVertexIndex < 0 || InVertexIndex >= InVertex.Num())
 		{
-			UE_LOG(LogDisplayClusterRender, Error, TEXT("MeshGeometryLoaderOBJ: broken vertex index. Line: '%s'"), *Line);
+			UE_LOGF(LogDisplayClusterRender, Error, "MeshGeometryLoaderOBJ: broken vertex index. Line: '%ls'", *Line);
 			OutFaceIdx.VertexIdx = -1;
 		}
 		else
@@ -345,7 +345,7 @@ int32 FDisplayCluster_MeshGeometryLoaderOBJ::ExtractFaceVertex(const FString& Li
 		const int32 InUVIndex = FCString::Atoi(*Data[1]) - 1;
 		if (InUVIndex < 0 || InUVIndex >= InUV.Num())
 		{
-			UE_LOG(LogDisplayClusterRender, Error, TEXT("MeshGeometryLoaderOBJ: broken uv index. Line: '%s'"), *Line);
+			UE_LOGF(LogDisplayClusterRender, Error, "MeshGeometryLoaderOBJ: broken uv index. Line: '%ls'", *Line);
 			OutFaceIdx.UVIdx = -1;
 		}
 		else
@@ -358,7 +358,7 @@ int32 FDisplayCluster_MeshGeometryLoaderOBJ::ExtractFaceVertex(const FString& Li
 			const int32 InNormalIndex = FCString::Atoi(*Data[2]) - 1;
 			if (InNormalIndex < 0 || InNormalIndex >= InVertexNormal.Num())
 			{
-				UE_LOG(LogDisplayClusterRender, Error, TEXT("MeshGeometryLoaderOBJ: broken vertex normal  index. Line: '%s'"), *Line);
+				UE_LOGF(LogDisplayClusterRender, Error, "MeshGeometryLoaderOBJ: broken vertex normal  index. Line: '%ls'", *Line);
 				OutFaceIdx.VertexNormalIdx = -1;
 			}
 			else

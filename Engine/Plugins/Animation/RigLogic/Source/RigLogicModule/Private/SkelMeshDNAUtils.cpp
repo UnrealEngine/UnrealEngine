@@ -205,7 +205,7 @@ void USkelMeshDNAUtils::UpdateMorphTargets(USkeletalMesh* InSkelMesh, IDNAReader
 	TArray<FDNABlendShapeTarget>& MeshBlendShapeTargets = InDNAToSkelMeshMap->GetMeshBlendShapeTargets();
 	if (MeshBlendShapeTargets.Num() == 0)
 	{
-		UE_LOG(LogDNAUtils, Warning, TEXT("No morph targets updated!"));
+		UE_LOGF(LogDNAUtils, Warning, "No morph targets updated!");
 		return;
 	}
 	FSkeletalMeshModel* ImportedModel = InSkelMesh->GetImportedModel();
@@ -269,7 +269,7 @@ void USkelMeshDNAUtils::UpdateMorphTargets(USkeletalMesh* InSkelMesh, IDNAReader
 					MorphLODModel.Reset();
 				}
 #ifdef DEBUG
-				UE_LOG(LogDNAUtils, Warning, TEXT(" 0 deltas found for mesh %d and blend shape target %d"), MeshTarget.MeshIndex, MeshTarget.TargetIndex);
+				UE_LOGF(LogDNAUtils, Warning, " 0 deltas found for mesh %d and blend shape target %d", MeshTarget.MeshIndex, MeshTarget.TargetIndex);
 #endif 
 			}
 		});
@@ -309,7 +309,7 @@ void USkelMeshDNAUtils::UpdateSkinWeights(USkeletalMesh* InSkelMesh, IDNAReader*
 
 				// Update skin weights only around eyes where blue channel is not 0.
 				if (Vertex.Color.B == 0) {
-					//UE_LOG(LogDNAUtils, Log, TEXT("Skipping vertex UE: %d, DNA: %d"), VertexIndex, DNAVertexIndex );
+					//UE_LOGF(LogDNAUtils, Log, "Skipping vertex UE: %d, DNA: %d", VertexIndex, DNAVertexIndex );
 					continue;
 				}
 				

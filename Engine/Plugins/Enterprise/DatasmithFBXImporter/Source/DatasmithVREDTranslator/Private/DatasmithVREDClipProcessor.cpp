@@ -60,7 +60,7 @@ void FDatasmithVREDClipProcessor::BuildMaps()
 		AllNames.Add(Clip.Name, &bAlreadyExisted);
 		if(bAlreadyExisted)
         {
-            UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Found more than one AnimClip/AnimNode named '%s'. Imported animations may be innacurate!"), *Clip.Name);
+            UE_LOGF(LogDatasmithVREDImport, Warning, "Found more than one AnimClip/AnimNode named '%ls'. Imported animations may be innacurate!", *Clip.Name);
         }
 
         for (const FDatasmithFBXSceneAnimUsage& Usage : Clip.AnimUsages)
@@ -87,7 +87,7 @@ void FDatasmithVREDClipProcessor::BuildMaps()
 			AllNames.Add(Block.Name, &bAlreadyExisted);
 			if(bAlreadyExisted)
             {
-                UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Found more than one AnimClip/AnimNode named '%s'. Imported animations may be innacurate!"), *Block.Name);
+                UE_LOGF(LogDatasmithVREDImport, Warning, "Found more than one AnimClip/AnimNode named '%ls'. Imported animations may be innacurate!", *Block.Name);
             }
         }
     }
@@ -134,7 +134,7 @@ void FDatasmithVREDClipProcessor::RecursivelyPropagateFlippedToBlockUsages(FData
         }
         else
         {
-            UE_LOG(LogDatasmithVREDImport, Error, TEXT("Did not find target of AnimUsage '%s'!"), *Usage.AnimName);
+            UE_LOGF(LogDatasmithVREDImport, Error, "Did not find target of AnimUsage '%ls'!", *Usage.AnimName);
         }
     }
 }

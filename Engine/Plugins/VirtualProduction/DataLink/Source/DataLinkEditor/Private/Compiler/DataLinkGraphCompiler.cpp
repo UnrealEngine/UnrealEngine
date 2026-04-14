@@ -19,14 +19,14 @@ UE::DataLink::EGraphCompileStatus FDataLinkGraphCompiler::Compile()
 
 	if (!DataLinkGraph)
 	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Data Link Graph is invalid."));
+		UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. Data Link Graph is invalid.");
 		return EGraphCompileStatus::Error;
 	}
 
 	DataLinkEdGraph = Cast<UDataLinkEdGraph>(DataLinkGraph->GetEdGraph());
 	if (!DataLinkEdGraph)
 	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Data Link Ed Graph is invalid in graph '%s'"), *DataLinkGraph->GetName());
+		UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. Data Link Ed Graph is invalid in graph '%ls'", *DataLinkGraph->GetName());
 		return EGraphCompileStatus::Error;
 	}
 
@@ -55,7 +55,7 @@ bool FDataLinkGraphCompiler::CompileNodes()
 	if (DataLinkEdGraph->Nodes.IsEmpty())
 	{
 		// Nothing further to compile. Unknown Data Link Graph
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. No graph node were found! Graph: %s"), *DataLinkGraph->GetName());
+		UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. No graph node were found! Graph: %ls", *DataLinkGraph->GetName());
 		return false;
 	}
 
@@ -79,7 +79,7 @@ bool FDataLinkGraphCompiler::CreateCompiledNodes()
 	UDataLinkEdOutputNode* const OutputNode = DataLinkEdGraph->FindOutputNode();
 	if (!OutputNode)
 	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Output Node was not valid! Graph: %s")
+		UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. Output Node was not valid! Graph: %ls"
 			, *DataLinkGraph->GetName());
 		return false;
 	}
@@ -87,7 +87,7 @@ bool FDataLinkGraphCompiler::CreateCompiledNodes()
 	const UEdGraphPin* OutputResultPin = OutputNode->GetOutputResultPin();
 	if (!OutputResultPin || OutputResultPin->LinkedTo.IsEmpty() || !OutputResultPin->LinkedTo[0])
 	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. No output result pin was found or connected in graph '%s'"), *DataLinkGraph->GetName());
+		UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. No output result pin was found or connected in graph '%ls'", *DataLinkGraph->GetName());
 		return false;
 	}
 
@@ -95,7 +95,7 @@ bool FDataLinkGraphCompiler::CreateCompiledNodes()
 	const UEdGraphPin* OutputPin = OutputResultPin->LinkedTo[0];
 	if (!ensure(OutputPin))
 	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Output pin connected to the output result node was invalid in graph '%s'"), *DataLinkGraph->GetName());
+		UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. Output pin connected to the output result node was invalid in graph '%ls'", *DataLinkGraph->GetName());
 		return false;
 	}
 
@@ -104,7 +104,7 @@ bool FDataLinkGraphCompiler::CreateCompiledNodes()
 
 	if (!ensure(OutputEdNode))
 	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Output node connected to the output result node was not a data link node in graph '%s'"), *DataLinkGraph->GetName());
+		UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. Output node connected to the output result node was not a data link node in graph '%ls'", *DataLinkGraph->GetName());
 		return false;
 	}
 
@@ -139,7 +139,7 @@ bool FDataLinkGraphCompiler::CreateCompiledNodes()
 		}
 		else
 		{
-			UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. EdNode '%s' did not have a valid Template Node! Graph: %s"), *EdNode->GetName(), *DataLinkGraph->GetName());
+			UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. EdNode '%ls' did not have a valid Template Node! Graph: %ls", *EdNode->GetName(), *DataLinkGraph->GetName());
 			return false;
 		}
 
@@ -149,7 +149,7 @@ bool FDataLinkGraphCompiler::CreateCompiledNodes()
 
 	if (EdToCompiledMap.IsEmpty())
 	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. No nodes were considered for compilation in graph '%s'"), *DataLinkGraph->GetName());
+		UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. No nodes were considered for compilation in graph '%ls'", *DataLinkGraph->GetName());
 		return false;	
 	}
 
@@ -245,7 +245,7 @@ bool FDataLinkGraphCompiler::SetInputOutputNodes()
 	UDataLinkNode* OutputNode = FindCompiledNode(OutputEdNode);
 	if (!ensureAlways(OutputNode))
 	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Output Node was not found in graph '%s'")
+		UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. Output Node was not found in graph '%ls'"
 			, *DataLinkGraph->GetName());
 		return false;
 	}
@@ -258,7 +258,7 @@ bool FDataLinkGraphCompiler::SetInputOutputNodes()
 
 	if (DataLinkGraph->InputNodes.IsEmpty())
 	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("Compilation failed. Input nodes could not be determined in graph '%s'"), *DataLinkGraph->GetName())
+		UE_LOGF(LogDataLinkEditor, Error, "Compilation failed. Input nodes could not be determined in graph '%ls'", *DataLinkGraph->GetName())
 		return false;
 	}
 

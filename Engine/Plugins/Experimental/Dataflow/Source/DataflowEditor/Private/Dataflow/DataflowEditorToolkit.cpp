@@ -2417,7 +2417,7 @@ void FDataflowEditorToolkit::EvaluateTerminalNode(const FDataflowTerminalNode& T
 		return;
 	}
 
-	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowEditorToolkit::EvaluateTerminalNode(): Node [%s]"), *TerminalNode.GetName().ToString());
+	UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowEditorToolkit::EvaluateTerminalNode(): Node [%ls]", *TerminalNode.GetName().ToString());
 
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 	{
@@ -2428,7 +2428,7 @@ void FDataflowEditorToolkit::EvaluateTerminalNode(const FDataflowTerminalNode& T
 
 void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FDataflowOutput* Output, UE::Dataflow::FTimestamp& InOutTimestamp)
 {
-	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowEditorToolkit::EvaluateNode(): Node [%s], Output [%s]"), Node ? *Node->GetName().ToString() : TEXT("nullptr"), Output ? *Output->GetName().ToString() : TEXT("nullptr"));
+	UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowEditorToolkit::EvaluateNode(): Node [%ls], Output [%ls]", Node ? *Node->GetName().ToString() : TEXT("nullptr"), Output ? *Output->GetName().ToString() : TEXT("nullptr"));
 
 	if (bDataflowEnableGraphEval)
 	{

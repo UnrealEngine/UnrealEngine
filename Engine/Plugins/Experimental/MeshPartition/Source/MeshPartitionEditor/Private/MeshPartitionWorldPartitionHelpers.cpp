@@ -90,14 +90,14 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 				
 					if (CellSize > 0)
 					{
-						UE_LOG(LogMegaMeshEditor, Warning, TEXT("WP grid '%s' not found — falling back to main grid (cell size %u)."),
+						UE_LOGF(LogMegaMeshEditor, Warning, "WP grid '%ls' not found — falling back to main grid (cell size %u).",
 							   *GridName.ToString(), CellSize);
 						
 						return CellSize;
 					}
 				}
 
-				UE_LOG(LogMegaMeshEditor, Warning, TEXT("Could not resolve WP grid cell size for grid '%s' — skipping grid-aligned splitting."), *GridName.ToString());
+				UE_LOGF(LogMegaMeshEditor, Warning, "Could not resolve WP grid cell size for grid '%ls' — skipping grid-aligned splitting.", *GridName.ToString());
 				
 				return 0;
 			}
@@ -118,7 +118,7 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 		const GridHelpers::FGridDimensions Grid = GridHelpers::ComputeGridDimensions(InGroupBounds, InCellSize);
 		Cells.Reserve(Grid.TotalCells);
 
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("EstimateGridCells: Bounds [%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f] CellSize=%.1f → %dx%dx%d = %d cells"),
+		UE_LOGF(LogMegaMeshEditor, Verbose, "EstimateGridCells: Bounds [%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f] CellSize=%.1f → %dx%dx%d = %d cells",
 			   InGroupBounds.Min.X, InGroupBounds.Min.Y, InGroupBounds.Min.Z,
 			   InGroupBounds.Max.X, InGroupBounds.Max.Y, InGroupBounds.Max.Z,
 			   InCellSize, Grid.CellNumber.X, Grid.CellNumber.Y, Grid.CellNumber.Z, Grid.TotalCells);
@@ -227,7 +227,7 @@ namespace UE::MeshPartition::WorldPartitionHelpers
 					}
 					if (Modifier->IsBase())
 					{
-						UE_LOG(LogMegaMeshEditor, Warning, TEXT("Modifier %s in LevelInstanced Level %s is a BaseModifier and will be ignored.  BaseModifiers are not supported inside of LevelInstances."),
+						UE_LOGF(LogMegaMeshEditor, Warning, "Modifier %ls in LevelInstanced Level %ls is a BaseModifier and will be ignored.  BaseModifiers are not supported inside of LevelInstances.",
 							   *Modifier->GetName(),
 							   *LoadedLevel->GetName());
 						continue;

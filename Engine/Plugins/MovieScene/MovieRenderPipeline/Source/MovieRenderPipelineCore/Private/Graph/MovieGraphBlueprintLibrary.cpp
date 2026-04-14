@@ -195,7 +195,7 @@ namespace
 			// so we force them into relative mode and then warn users we did that (as their numbers will be out of sync with what they see in the level sequence now).
 			if (InFormatString.Contains(TEXT("{frame")) && InParams.bForceRelativeFrameNumbers && !InFormatString.Contains(TEXT("_rel}")))
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Time Dilation was used but output format does not use relative time, forcing relative numbers. Change {frame_number} to {frame_number_rel} (or the shot version) to remove this message."));
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Time Dilation was used but output format does not use relative time, forcing relative numbers. Change {frame_number} to {frame_number_rel} (or the shot version) to remove this message.");
 			}
 
 			// Ensure they used relative frame numbers in the output so they get the right number of output frames.

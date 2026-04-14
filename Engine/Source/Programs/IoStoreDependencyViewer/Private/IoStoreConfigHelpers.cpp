@@ -21,7 +21,7 @@ namespace IoStoreConfig
 		if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
 		{
 			OutPath = FPaths::ConvertRelativePathToFull(CustomZenPath);
-			UE_LOG(LogIoStoreConfig, Log, TEXT("Using zen.exe path from config: %s"), *OutPath);
+			UE_LOGF(LogIoStoreConfig, Log, "Using zen.exe path from config: %ls", *OutPath);
 			return true;
 		}
 
@@ -37,7 +37,7 @@ namespace IoStoreConfig
 			{
 				ProjectDir = FPaths::ConvertRelativePathToFull(ProjectDir);
 				OutPath = FPaths::Combine(ProjectDir, TEXT("Engine"), TEXT("Binaries"), TEXT("Win64"), TEXT("zen.exe"));
-				UE_LOG(LogIoStoreConfig, Log, TEXT("Checking for zen.exe using -projectdir: %s"), *OutPath);
+				UE_LOGF(LogIoStoreConfig, Log, "Checking for zen.exe using -projectdir: %ls", *OutPath);
 			}
 		}
 
@@ -51,7 +51,7 @@ namespace IoStoreConfig
 		if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("OidcTokenExePath"), CustomOidcPath, GEngineIni))
 		{
 			OutPath = FPaths::ConvertRelativePathToFull(CustomOidcPath);
-			UE_LOG(LogIoStoreConfig, Log, TEXT("Using OidcToken.exe path from config: %s"), *OutPath);
+			UE_LOGF(LogIoStoreConfig, Log, "Using OidcToken.exe path from config: %ls", *OutPath);
 			return true;
 		}
 
@@ -68,7 +68,7 @@ namespace IoStoreConfig
 			{
 				ProjectDir = FPaths::ConvertRelativePathToFull(ProjectDir);
 				OutPath = FPaths::Combine(ProjectDir, TEXT("Engine"), TEXT("Binaries"), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe"));
-				UE_LOG(LogIoStoreConfig, Log, TEXT("OidcToken.exe not found in standard location, checking -projectdir: %s"), *OutPath);
+				UE_LOGF(LogIoStoreConfig, Log, "OidcToken.exe not found in standard location, checking -projectdir: %ls", *OutPath);
 			}
 
 			if (!FPaths::FileExists(OutPath))
@@ -80,11 +80,11 @@ namespace IoStoreConfig
 					OutPath = FPaths::Combine(ZenDir, TEXT("OidcToken.exe"));
 					if (bCheckedProjectDir)
 					{
-						UE_LOG(LogIoStoreConfig, Log, TEXT("OidcToken.exe not found in project directory, checking zen.exe directory: %s"), *OutPath);
+						UE_LOGF(LogIoStoreConfig, Log, "OidcToken.exe not found in project directory, checking zen.exe directory: %ls", *OutPath);
 					}
 					else
 					{
-						UE_LOG(LogIoStoreConfig, Log, TEXT("OidcToken.exe not found in standard location, checking zen.exe directory: %s"), *OutPath);
+						UE_LOGF(LogIoStoreConfig, Log, "OidcToken.exe not found in standard location, checking zen.exe directory: %ls", *OutPath);
 					}
 				}
 			}
@@ -101,10 +101,10 @@ namespace IoStoreConfig
 		}
 
 		// zen.exe not found
-		UE_LOG(LogIoStoreConfig, Error, TEXT("zen.exe not found at: %s"), *ZenExePath);
-		UE_LOG(LogIoStoreConfig, Error, TEXT("Cannot proceed without zen.exe. Please:"));
-		UE_LOG(LogIoStoreConfig, Error, TEXT("  1. Place zen.exe in %s, or"), *FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir()));
-		UE_LOG(LogIoStoreConfig, Error, TEXT("  2. Set ZenExePath in Engine.ini [IoStoreDependencyViewer] section"));
+		UE_LOGF(LogIoStoreConfig, Error, "zen.exe not found at: %ls", *ZenExePath);
+		UE_LOGF(LogIoStoreConfig, Error, "Cannot proceed without zen.exe. Please:");
+		UE_LOGF(LogIoStoreConfig, Error, "  1. Place zen.exe in %ls, or", *FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir()));
+		UE_LOGF(LogIoStoreConfig, Error, "  2. Set ZenExePath in Engine.ini [IoStoreDependencyViewer] section");
 
 		if (bShowDialog)
 		{
@@ -127,9 +127,9 @@ namespace IoStoreConfig
 		// OidcToken.exe not found - warning only (not fatal)
 		if (bShowWarning)
 		{
-			UE_LOG(LogIoStoreConfig, Warning, TEXT("OidcToken.exe not found at: %s"), *OidcExePath);
-			UE_LOG(LogIoStoreConfig, Warning, TEXT("Cloud authentication may fail without OidcToken.exe"));
-			UE_LOG(LogIoStoreConfig, Warning, TEXT("Continuing anyway - zen.exe may handle authentication internally"));
+			UE_LOGF(LogIoStoreConfig, Warning, "OidcToken.exe not found at: %ls", *OidcExePath);
+			UE_LOGF(LogIoStoreConfig, Warning, "Cloud authentication may fail without OidcToken.exe");
+			UE_LOGF(LogIoStoreConfig, Warning, "Continuing anyway - zen.exe may handle authentication internally");
 		}
 
 		return false;
@@ -191,30 +191,30 @@ namespace IoStoreConfig
 		if (GConfig)
 		{
 			GConfig->GetArray(TEXT("IoStoreDependencyViewer"), TEXT("CryptoJsonSearchPath"), SearchPaths, GEngineIni);
-			UE_LOG(LogIoStoreConfig, Display, TEXT("GEngineIni path: %s"), *GEngineIni);
+			UE_LOGF(LogIoStoreConfig, Display, "GEngineIni path: %ls", *GEngineIni);
 		}
 
 		if (SearchPaths.Num() == 0)
 		{
-			UE_LOG(LogIoStoreConfig, Log, TEXT("No CryptoJsonSearchPath entries configured in Engine.ini"));
+			UE_LOGF(LogIoStoreConfig, Log, "No CryptoJsonSearchPath entries configured in Engine.ini");
 			return false;
 		}
 
-		UE_LOG(LogIoStoreConfig, Display, TEXT("Loaded %d CryptoJsonSearchPath entries from config"), SearchPaths.Num());
+		UE_LOGF(LogIoStoreConfig, Display, "Loaded %d CryptoJsonSearchPath entries from config", SearchPaths.Num());
 
 		// Extract platform for local directory structure (required)
 		const FString* Platform = TemplateVars.Find(TEXT("platform"));
 		if (!Platform || Platform->IsEmpty())
 		{
-			UE_LOG(LogIoStoreConfig, Warning, TEXT("Cannot load crypto.json: 'platform' variable not provided"));
+			UE_LOGF(LogIoStoreConfig, Warning, "Cannot load crypto.json: 'platform' variable not provided");
 			return false;
 		}
 
 		// Log template variables for debugging
-		UE_LOG(LogIoStoreConfig, Display, TEXT("Attempting to load crypto.json with variables:"));
+		UE_LOGF(LogIoStoreConfig, Display, "Attempting to load crypto.json with variables:");
 		for (const auto& Pair : TemplateVars)
 		{
-			UE_LOG(LogIoStoreConfig, Display, TEXT("  %s = %s"), *Pair.Key, *Pair.Value);
+			UE_LOGF(LogIoStoreConfig, Display, "  %ls = %ls", *Pair.Key, *Pair.Value);
 		}
 
 		// Try each configured search path
@@ -228,16 +228,16 @@ namespace IoStoreConfig
 				ResolvedPath.ReplaceInline(*Placeholder, *Pair.Value);
 			}
 
-			UE_LOG(LogIoStoreConfig, Display, TEXT("  Trying: %s"), *ResolvedPath);
+			UE_LOGF(LogIoStoreConfig, Display, "  Trying: %ls", *ResolvedPath);
 
 			// Check if file exists
 			if (!FPaths::FileExists(ResolvedPath))
 			{
-				UE_LOG(LogIoStoreConfig, Log, TEXT("    Not found (this is OK if build is not encrypted)"));
+				UE_LOGF(LogIoStoreConfig, Log, "    Not found (this is OK if build is not encrypted)");
 				continue;
 			}
 
-			UE_LOG(LogIoStoreConfig, Display, TEXT("    Found crypto.json!"));
+			UE_LOGF(LogIoStoreConfig, Display, "    Found crypto.json!");
 
 			// Create local metadata directory
 			FString LocalPlatformMetadataDir = FPaths::Combine(DownloadDirectory, *Platform, TEXT("Metadata"));
@@ -245,7 +245,7 @@ namespace IoStoreConfig
 			{
 				if (!IFileManager::Get().MakeDirectory(*LocalPlatformMetadataDir, true))
 				{
-					UE_LOG(LogIoStoreConfig, Warning, TEXT("    Failed to create local Metadata directory: %s"), *LocalPlatformMetadataDir);
+					UE_LOGF(LogIoStoreConfig, Warning, "    Failed to create local Metadata directory: %ls", *LocalPlatformMetadataDir);
 					continue;
 				}
 			}
@@ -255,16 +255,16 @@ namespace IoStoreConfig
 			// Copy the file
 			if (IFileManager::Get().Copy(*LocalCryptoPath, *ResolvedPath, true, true) == COPY_OK)
 			{
-				UE_LOG(LogIoStoreConfig, Display, TEXT("    Successfully copied crypto.json to: %s"), *LocalCryptoPath);
+				UE_LOGF(LogIoStoreConfig, Display, "    Successfully copied crypto.json to: %ls", *LocalCryptoPath);
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogIoStoreConfig, Warning, TEXT("    Failed to copy crypto.json from %s to %s"), *ResolvedPath, *LocalCryptoPath);
+				UE_LOGF(LogIoStoreConfig, Warning, "    Failed to copy crypto.json from %ls to %ls", *ResolvedPath, *LocalCryptoPath);
 			}
 		}
 
-		UE_LOG(LogIoStoreConfig, Log, TEXT("  crypto.json not found in any configured search paths"));
+		UE_LOGF(LogIoStoreConfig, Log, "  crypto.json not found in any configured search paths");
 		return false;
 	}
 
@@ -328,17 +328,17 @@ namespace IoStoreConfig
 
 		if (CryptoFiles.Num() == 0)
 		{
-			UE_LOG(LogIoStoreConfig, Display, TEXT("No crypto.json files found in %s"), *DirectoryPath);
+			UE_LOGF(LogIoStoreConfig, Display, "No crypto.json files found in %ls", *DirectoryPath);
 			return false;
 		}
 
-		UE_LOG(LogIoStoreConfig, Display, TEXT("Found %d crypto.json file(s), loading encryption keys..."), CryptoFiles.Num());
+		UE_LOGF(LogIoStoreConfig, Display, "Found %d crypto.json file(s), loading encryption keys...", CryptoFiles.Num());
 
 		// Load keys from each crypto.json file and merge
 		int32 TotalKeysLoaded = 0;
 		for (const FString& CryptoFile : CryptoFiles)
 		{
-			UE_LOG(LogIoStoreConfig, Display, TEXT("  Loading: %s"), *CryptoFile);
+			UE_LOGF(LogIoStoreConfig, Display, "  Loading: %ls", *CryptoFile);
 
 			// Use the refactored KeyChainUtilities::LoadKeyChainFromFileEx without signing keys
 			// (signing keys require engine crypto system which isn't initialized in standalone tools)
@@ -351,7 +351,7 @@ namespace IoStoreConfig
 
 			if (!Result.IsOk())
 			{
-				UE_LOG(LogIoStoreConfig, Warning, TEXT("    Failed to load: %s"), *Result.ErrorMessage);
+				UE_LOGF(LogIoStoreConfig, Warning, "    Failed to load: %ls", *Result.ErrorMessage);
 				continue;
 			}
 
@@ -367,19 +367,19 @@ namespace IoStoreConfig
 				{
 					if (FMemory::Memcmp(OutKeys[Guid].Key, NamedKey.Key.Key, sizeof(FAES::FAESKey::Key)) != 0)
 					{
-						UE_LOG(LogIoStoreConfig, Warning, TEXT("    Key GUID %s found in multiple crypto.json files with different values! Using first occurrence."), *Guid.ToString());
+						UE_LOGF(LogIoStoreConfig, Warning, "    Key GUID %ls found in multiple crypto.json files with different values! Using first occurrence.", *Guid.ToString());
 					}
 				}
 				else
 				{
 					OutKeys.Add(Guid, NamedKey.Key);
-					UE_LOG(LogIoStoreConfig, Display, TEXT("    Loaded key: %s (Name: %s)"), *Guid.ToString(), *NamedKey.Name);
+					UE_LOGF(LogIoStoreConfig, Display, "    Loaded key: %ls (Name: %ls)", *Guid.ToString(), *NamedKey.Name);
 					TotalKeysLoaded++;
 				}
 			}
 		}
 
-		UE_LOG(LogIoStoreConfig, Display, TEXT("Successfully loaded %d unique encryption key(s) from %d file(s)"), TotalKeysLoaded, CryptoFiles.Num());
+		UE_LOGF(LogIoStoreConfig, Display, "Successfully loaded %d unique encryption key(s) from %d file(s)", TotalKeysLoaded, CryptoFiles.Num());
 		return TotalKeysLoaded > 0;
 	}
 }

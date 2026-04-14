@@ -662,22 +662,22 @@ bool SAvaRundownInstancedPageList::HandleDropExternalFiles(const TArray<FString>
 					}
 					else
 					{
-						UE_LOG(LogAvaRundown, Error, TEXT("Failed to merge %s in current rundown."), *File);	
+						UE_LOGF(LogAvaRundown, Error, "Failed to merge %ls in current rundown.", *File);	
 					}
 				}
 				else
 				{
-					UE_LOG(LogAvaRundown, Warning, TEXT("Merging %s has no instanced pages to merge."), *File);
+					UE_LOGF(LogAvaRundown, Warning, "Merging %ls has no instanced pages to merge.", *File);
 				}
 			}
 			else
 			{
-				UE_LOG(LogAvaRundown, Error, TEXT("Failed to load rundown from file \"%s\". Reason: %s."), *File, *ErrorMessage.ToString());
+				UE_LOGF(LogAvaRundown, Error, "Failed to load rundown from file \"%ls\". Reason: %ls.", *File, *ErrorMessage.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAvaRundown, Error, TEXT("%s is not a supported file type. Only rundowns in \"json\" format are supported."), *File);
+			UE_LOGF(LogAvaRundown, Error, "%ls is not a supported file type. Only rundowns in \"json\" format are supported.", *File);
 		}
 	}
 	

@@ -691,7 +691,7 @@ protected:
 			MetaSound->UpdateAndRegisterForExecution(RegOptions);
 		}
 
-		UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSound '%s' built from '%s'"), *BuilderOptions.Name.ToString(), *GetFullName());
+		UE_LOGF(LogMetaSound, VeryVerbose, "MetaSound '%ls' built from '%ls'", *BuilderOptions.Name.ToString(), *GetFullName());
 		return *MetaSound;
 	}
 

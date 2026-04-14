@@ -40,7 +40,7 @@ void UInterchangeGroomFactory::CreatePayloadTasks(const FImportAssetObjectParams
 	const IInterchangeGroomPayloadInterface* GroomPayloadInterface = Cast<IInterchangeGroomPayloadInterface>(Arguments.Translator);
 	if (!GroomPayloadInterface)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import groom asset. The translator does not implement IInterchangeGroomPayloadInterface."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import groom asset. The translator does not implement IInterchangeGroomPayloadInterface.");
 		return;
 	}
 
@@ -58,7 +58,7 @@ void UInterchangeGroomFactory::CreatePayloadTasks(const FImportAssetObjectParams
 		TOptional<FInterchangeGroomPayloadKey> OptionalPayloadKey = GroomNode->GetPayloadKey();
 		if (!ensure(OptionalPayloadKey.IsSet()))
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Empty groom reference payload when importing Groom asset %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Warning, "Empty groom reference payload when importing Groom asset %ls.", *Arguments.AssetName);
 			return;
 		}
 

@@ -309,7 +309,7 @@ void FPlatformOpenGLDevice::Init()
 				if (AndroidEGL* EGL = AndroidEGL::GetInstance())
 				{
 					EGL->SetWaitingForWindowCreated(false);
-					UE_LOG(LogRHI, Display, TEXT("OnWindowCreatedProcessed: rendering unblocked"));
+					UE_LOGF(LogRHI, Display, "OnWindowCreatedProcessed: rendering unblocked");
 				}
 			});
 	}
@@ -346,7 +346,7 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDe
 	{
 		if (AndroidEGL::GetInstance()->IsWaitingForWindowCreated())
 		{
-			UE_LOG(LogRHI, Log, TEXT("PlatformBlitToViewport: skipping frame, waiting for WINDOW_CREATED"));
+			UE_LOGF(LogRHI, Log, "PlatformBlitToViewport: skipping frame, waiting for WINDOW_CREATED");
 			return false;
 		}
 	}
@@ -358,7 +358,7 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDe
 	// the context must be reapplied if the surface has changed
 	if (AndroidEGL::GetInstance()->SetCurrentContext(Context->eglContext, Surface) != EGL_TRUE)
 	{
-		UE_LOG(LogRHI, Error, TEXT("PlatformBlitToViewport: can't set current context"));
+		UE_LOGF(LogRHI, Error, "PlatformBlitToViewport: can't set current context");
 		return false;
 	}
 

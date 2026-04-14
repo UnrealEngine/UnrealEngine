@@ -2528,7 +2528,7 @@ namespace Electra
 			// We skip over the box itself and parse it in place. Any additional boxes we ignore.
 			if (BytesRemaining < 10)
 			{
-				UE_LOG(LogElectraMP4Parser, Error, TEXT("ERROR: ElectraPlayer/FMP4BoxTX3GSampleEntry::ReadAndParseAttributes(): Not enough data for the 'ftab' box"));
+				UE_LOGF(LogElectraMP4Parser, Error, "ERROR: ElectraPlayer/FMP4BoxTX3GSampleEntry::ReadAndParseAttributes(): Not enough data for the 'ftab' box");
 				return UEMEDIA_ERROR_FORMAT_ERROR;
 			}
 			RETURN_IF_ERROR(ParseInfo->Reader()->ReadBytes(nullptr, 8));
@@ -2549,7 +2549,7 @@ namespace Electra
 					RETURN_IF_ERROR(ParseInfo->Reader()->ReadBytes(FontName, FontNameLength));
 					if (FontNameLength >= 2 && ((FontName[0] == 0xff && FontName[1] == 0xfe) || (FontName[0] == 0xfe && FontName[1] == 0xff)))
 					{
-						UE_LOG(LogElectraMP4Parser, Error, TEXT("ERROR: ElectraPlayer/FMP4BoxTX3GSampleEntry::ReadAndParseAttributes(): Font name uses UTF16 which is not supported"));
+						UE_LOGF(LogElectraMP4Parser, Error, "ERROR: ElectraPlayer/FMP4BoxTX3GSampleEntry::ReadAndParseAttributes(): Font name uses UTF16 which is not supported");
 						return UEMEDIA_ERROR_FORMAT_ERROR;
 					}
 					FUTF8ToTCHAR cnv((const ANSICHAR*)FontName, FontNameLength);
@@ -2694,7 +2694,7 @@ namespace Electra
 			static const IParserISO14496_12::FBoxType kWebVTT_vttC = MAKE_BOX_ATOM('v', 't', 't', 'C');
 			if (!FindBox(kWebVTT_vttC, 1))
 			{
-				UE_LOG(LogElectraMP4Parser, Error, TEXT("ERROR: ElectraPlayer/FMP4BoxWVTTSampleEntry::ReadAndParseAttributes(): Required 'vttC' box not found!"));
+				UE_LOGF(LogElectraMP4Parser, Error, "ERROR: ElectraPlayer/FMP4BoxWVTTSampleEntry::ReadAndParseAttributes(): Required 'vttC' box not found!");
 				return UEMEDIA_ERROR_FORMAT_ERROR;
 			}
 			return Error;
@@ -4476,7 +4476,7 @@ namespace Electra
 							//        our SampleCompositionTimeOffsets to be an int64 table.
 							if (Value32 > 0x7fffffffU)
 							{
-								UE_LOG(LogElectraMP4Parser, Error, TEXT("WARNING: ElectraPlayer/FMP4BoxTRUN::ReadAndParseAttributes(): Version 0 time value cannot be represented as a signed value"));
+								UE_LOGF(LogElectraMP4Parser, Error, "WARNING: ElectraPlayer/FMP4BoxTRUN::ReadAndParseAttributes(): Version 0 time value cannot be represented as a signed value");
 								return UEMEDIA_ERROR_FORMAT_ERROR;
 							}
 							SampleCompositionTimeOffsets[i] = (int32)Value32;
@@ -5626,7 +5626,7 @@ namespace Electra
 #if MEDIA_DEBUG_HAS_BOX_NAMES
 				char boxName[4];
 				*((uint32*)&boxName) = MEDIA_TO_BIG_ENDIAN(BoxType);
-				//UE_LOG(LogElectraMP4Parser, Log, TEXT("Next box: '%s' %lld B @ %lld (Parent: '%s')"), *FMP4Box::GetBoxNameString(boxName), (long long int)BoxSize, (long long int)BoxStartOffset, ParentBox ? *ParentBox->GetBoxName() : TEXT("****"));
+				//UE_LOGF(LogElectraMP4Parser, Log, "Next box: '%ls' %lld B @ %lld (Parent: '%ls')", *FMP4Box::GetBoxNameString(boxName), (long long int)BoxSize, (long long int)BoxStartOffset, ParentBox ? *ParentBox->GetBoxName() : TEXT("****"));
 #endif
 
 				int64 BoxDataOffset = BoxReader->GetCurrentReadOffset();
@@ -5914,7 +5914,7 @@ namespace Electra
 
 						default:
 #if MEDIA_DEBUG_HAS_BOX_NAMES
-//							UE_LOG(LogElectraMP4Parser, Log, TEXT("Ignoring mp4 box: '%s' %lld B @ %lld"), *FMP4Box::GetBoxNameString(boxName), (long long int)BoxSize, (long long int)BoxStartOffset);
+//							UE_LOGF(LogElectraMP4Parser, Log, "Ignoring mp4 box: '%ls' %lld B @ %lld", *FMP4Box::GetBoxNameString(boxName), (long long int)BoxSize, (long long int)BoxStartOffset);
 #endif
 							NextBox = new FMP4BoxIgnored(BoxType, BoxSize, BoxStartOffset, BoxDataOffset, true);
 							break;
@@ -8223,7 +8223,7 @@ namespace Electra
 										{
 											// Emit a warning.
 											bHaveEmptyEditWarned = true;
-											UE_LOG(LogElectraMP4Parser, Warning, TEXT("Found another empty edit in 'elst' box, ignoring"));
+											UE_LOGF(LogElectraMP4Parser, Warning, "Found another empty edit in 'elst' box, ignoring");
 										}
 									}
 									else if (ee.MediaTime >= 0)
@@ -8238,7 +8238,7 @@ namespace Electra
 										else if (!bHaveOffsetEditWarned)
 										{
 											bHaveOffsetEditWarned = true;
-											UE_LOG(LogElectraMP4Parser, Warning, TEXT("Found another media edit in 'elst' box, ignoring"));
+											UE_LOGF(LogElectraMP4Parser, Warning, "Found another media edit in 'elst' box, ignoring");
 										}
 									}
 								}

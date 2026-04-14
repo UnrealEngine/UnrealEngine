@@ -326,7 +326,7 @@ namespace MP4Utilities
 			{
 				if (!kWellKnownRootBoxes.Contains(InBoxes[i]))
 				{
-					UE_LOG(LogMP4Utilities, Warning, TEXT("Box `%s` is not a well-known root box"), *GetPrintableBoxAtom(InBoxes[i]));
+					UE_LOGF(LogMP4Utilities, Warning, "Box `%ls` is not a well-known root box", *GetPrintableBoxAtom(InBoxes[i]));
 				}
 			}
 		};
@@ -369,7 +369,7 @@ namespace MP4Utilities
 	#if !UE_BUILD_SHIPPING
 			bi->Name[0] = BoxSizeAndType.As8[4]; bi->Name[1] = BoxSizeAndType.As8[5]; bi->Name[2] = BoxSizeAndType.As8[6]; bi->Name[3] = BoxSizeAndType.As8[7]; bi->Name[4] = 0;
 	#endif
-			//UE_LOG(LogMP4Utilities, Warning, TEXT("[%p]: box `%s` (%8x); %lld @ %lld"), this, *GetPrintableBoxAtom(bi->Type), bi->Type, (long long int) bi->Size, (long long int) bi->Offset);
+			//UE_LOGF(LogMP4Utilities, Warning, "[%p]: box `%ls` (%8x); %lld @ %lld", this, *GetPrintableBoxAtom(bi->Type), bi->Type, (long long int) bi->Size, (long long int) bi->Offset);
 
 			// After having read the first few bytes we should now know the overall filesize.
 			if (BoxNum == 0)
@@ -423,7 +423,7 @@ namespace MP4Utilities
 						}
 						else
 						{
-							UE_LOG(LogMP4Utilities, Warning, TEXT("Skipping over box `%s` because it is suspiciously large (%lld bytes)"), *GetPrintableBoxAtom(bi->Type), (long long int) bi->Size);
+							UE_LOGF(LogMP4Utilities, Warning, "Skipping over box `%ls` because it is suspiciously large (%lld bytes)", *GetPrintableBoxAtom(bi->Type), (long long int) bi->Size);
 							NumRead = InDataReader->ReadData(nullptr, bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
 						}
 					}
@@ -434,7 +434,7 @@ namespace MP4Utilities
 				}
 				else
 				{
-					UE_LOG(LogMP4Utilities, Verbose, TEXT("Skipping over box `%s` because it is not well known"), *GetPrintableBoxAtom(bi->Type));
+					UE_LOGF(LogMP4Utilities, Verbose, "Skipping over box `%ls` because it is not well known", *GetPrintableBoxAtom(bi->Type));
 					NumRead = InDataReader->ReadData(nullptr, bi->Size-BoxInternalOffset, CurrentOffset+BoxInternalOffset, InCheckCancellationDelegate);
 				}
 			}

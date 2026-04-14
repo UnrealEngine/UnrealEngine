@@ -19,7 +19,7 @@ namespace UE::AvaMedia::PlayableGroup::Private
 		else
 		{
 			// Note: The outer will fallback to GEngine in that case.
-			UE_LOG(LogAvaPlayable, Error, TEXT("Unable to create package \"%s\" for Motion Design Game Instance."), *InInstancePackageName);
+			UE_LOGF(LogAvaPlayable, Error, "Unable to create package \"%ls\" for Motion Design Game Instance.", *InInstancePackageName);
 		}
 		return InstancePackage;
 	}
@@ -88,7 +88,7 @@ UAvaGameInstancePlayableGroup* UAvaGameInstancePlayableGroup::Create(UObject* In
 		// We can create the package even if the name is null, it will have a generic name. But that will be considered an error.
 		if (!InPlayableGroupInfo.SourceAssetPath.IsNull())
 		{
-			UE_LOG(LogAvaPlayable, Error, TEXT("Creating game instance package for asset with unspecified name."));
+			UE_LOGF(LogAvaPlayable, Error, "Creating game instance package for asset with unspecified name.");
 		}
 		GameInstanceGroup->GameInstancePackage = MakeGameInstancePackage(InPlayableGroupInfo.SourceAssetPath, InPlayableGroupInfo.ChannelName);
 	}

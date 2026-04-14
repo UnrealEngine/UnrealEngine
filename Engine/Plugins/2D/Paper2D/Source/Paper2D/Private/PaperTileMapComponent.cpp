@@ -574,7 +574,7 @@ void UPaperTileMapComponent::SetTile(int32 X, int32 Y, int32 Layer, FPaperTileIn
 		}
 		else
 		{
-			UE_LOG(LogPaper2D, Warning, TEXT("Invalid layer index %d for %s"), Layer, *TileMap->GetPathName());
+			UE_LOGF(LogPaper2D, Warning, "Invalid layer index %d for %ls", Layer, *TileMap->GetPathName());
 		}
 	}
 }
@@ -746,7 +746,7 @@ void UPaperTileMapComponent::SetLayerCollision(int32 Layer, bool bHasCollision, 
 		}
 		else
 		{
-			UE_LOG(LogPaper2D, Warning, TEXT("Invalid layer index %d for %s"), Layer, *GetPathNameSafe(TileMap));
+			UE_LOGF(LogPaper2D, Warning, "Invalid layer index %d for %ls", Layer, *GetPathNameSafe(TileMap));
 		}
 	}
 }

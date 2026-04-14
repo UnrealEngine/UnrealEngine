@@ -228,7 +228,7 @@ namespace BuildPatchServices
 		{
 			if (!Manifest->EncryptData(ManifestEncryptionSecretId, ManifestEncryptionSecretKey))
 			{
-				UE_LOG(LogManifestBuilder, Error, TEXT("Generated manifest failed to encrypt properly."));
+				UE_LOGF(LogManifestBuilder, Error, "Generated manifest failed to encrypt properly.");
 				return false;
 			}
 		}
@@ -248,13 +248,13 @@ namespace BuildPatchServices
 			bSuccess = Manifest->SaveToFile(TmpFilename, Manifest->ManifestMeta.FeatureLevel, OutSHA1Hash, OutMD5Hash);
 			if (!bSuccess)
 			{
-				UE_LOG(LogManifestBuilder, Error, TEXT("Could not export manifest to %s."), *TmpFilename);
+				UE_LOGF(LogManifestBuilder, Error, "Could not export manifest to %ls.", *TmpFilename);
 				return bSuccess;
 			}
 			bSuccess = FileSystem->MoveFile(*Filename, *TmpFilename);
 			if (!bSuccess)
 			{
-				UE_LOG(LogManifestBuilder, Error, TEXT("Could not move manifest from %s to %s."), *TmpFilename, *Filename);
+				UE_LOGF(LogManifestBuilder, Error, "Could not move manifest from %ls to %ls.", *TmpFilename, *Filename);
 			}
 		}
 		else

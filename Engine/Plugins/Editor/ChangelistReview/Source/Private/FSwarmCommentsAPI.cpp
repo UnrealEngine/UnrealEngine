@@ -597,7 +597,7 @@ void FSwarmCommentsAPI::PostNewUserdataComment(const FReviewTopic& Topic) const
 		{
 			if (!ErrorMessage.IsEmpty())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("FSwarmCommentsAPI::PostComment Error: %s"), *ErrorMessage)
+				UE_LOGF(LogSourceControl, Error, "FSwarmCommentsAPI::PostComment Error: %ls", *ErrorMessage)
 				return;
 			}
 			if (const TSharedPtr<const FSwarmCommentsAPI> Self = WeakSelf.Pin())
@@ -611,7 +611,7 @@ void FSwarmCommentsAPI::PostNewUserdataComment(const FReviewTopic& Topic) const
 					{
 						if (!ErrorMessage.IsEmpty())
 						{
-							UE_LOG(LogSourceControl, Error, TEXT("FSwarmCommentsAPI::EditComment Error: %s"), *ErrorMessage)
+							UE_LOGF(LogSourceControl, Error, "FSwarmCommentsAPI::EditComment Error: %ls", *ErrorMessage)
 							return;
 						}
 						if (const TSharedPtr<const FSwarmCommentsAPI> Self = WeakSelf.Pin())
@@ -636,7 +636,7 @@ void FSwarmCommentsAPI::UpdateUserdata(const FReviewComment& ReviewComment) cons
 		{
 			if (!ErrorMessage.IsEmpty())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("FSwarmCommentsAPI::UpdateUserdata Error: %s"), *ErrorMessage)
+				UE_LOGF(LogSourceControl, Error, "FSwarmCommentsAPI::UpdateUserdata Error: %ls", *ErrorMessage)
 				return;
 			}
 			const TSharedPtr<const FSwarmCommentsAPI> Self = WeakSelf.Pin();
@@ -788,7 +788,7 @@ FSwarmCommentsAPI::FAuthTicket FSwarmCommentsAPI::RetrieveAuthorizationTicket()
 	{
 		if (Options.Num() > 1)
 		{
-			UE_LOG(LogSourceControl, Warning, TEXT("Multiple viable tickets found for p4 user. Selecting one arbitrarily"));
+			UE_LOGF(LogSourceControl, Warning, "Multiple viable tickets found for p4 user. Selecting one arbitrarily");
 		}
 		return {Options.Last()};
 	}
@@ -807,8 +807,8 @@ FString FSwarmCommentsAPI::RetrieveSwarmURL(const FString& Username)
 	{
 		StrBuf ErrorMsg;
 		P4Error.Fmt(&ErrorMsg);
-		UE_LOG(LogSourceControl, Error, TEXT("P4ERROR: Invalid connection to server."));
-		UE_LOG(LogSourceControl, Error, TEXT("%s"), ANSI_TO_TCHAR(ErrorMsg.Text()));
+		UE_LOGF(LogSourceControl, Error, "P4ERROR: Invalid connection to server.");
+		UE_LOGF(LogSourceControl, Error, "%ls", ANSI_TO_TCHAR(ErrorMsg.Text()));
 		return {};
 	}
 
@@ -829,7 +829,7 @@ FString FSwarmCommentsAPI::RetrieveSwarmURL(const FString& Username)
 		{
 			StrBuf ErrorMsg;
 			P4Error->Fmt(&ErrorMsg);
-			UE_LOG(LogSourceControl, Error, TEXT("P4ERROR: %s"), (ANSI_TO_TCHAR(ErrorMsg.Text())));
+			UE_LOGF(LogSourceControl, Error, "P4ERROR: %ls", (ANSI_TO_TCHAR(ErrorMsg.Text())));
 		}
 
 		FString Result;
@@ -847,8 +847,8 @@ FString FSwarmCommentsAPI::RetrieveSwarmURL(const FString& Username)
 	{
 		StrBuf ErrorMsg;
 		P4Error.Fmt(&ErrorMsg);
-		UE_LOG(LogSourceControl, Error, TEXT("P4ERROR: Failed to disconnect from Server."));
-		UE_LOG(LogSourceControl, Error, TEXT("%s"), (ANSI_TO_TCHAR(ErrorMsg.Text())));
+		UE_LOGF(LogSourceControl, Error, "P4ERROR: Failed to disconnect from Server.");
+		UE_LOGF(LogSourceControl, Error, "%ls", (ANSI_TO_TCHAR(ErrorMsg.Text())));
 		return {};
 	}
 

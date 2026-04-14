@@ -125,7 +125,7 @@ void FAvaMaskAvaShapeMaterialCollectionHandle::SetMaterial(
 
 		if (!ensure(InSlotIdx < GetNumMaterials()))
 		{
-			UE_LOG(LogAvaMask, Error, TEXT("SlotIdx (%u) was greater than the number of materials (%u)"), InSlotIdx, GetNumMaterials());
+			UE_LOGF(LogAvaMask, Error, "SlotIdx (%u) was greater than the number of materials (%u)", InSlotIdx, GetNumMaterials());
 			return;
 		}
 
@@ -318,7 +318,7 @@ void FAvaMaskAvaShapeMaterialCollectionHandle::OnMaterialAssignmentChanged(UPrim
 		{
 			if (!MaterialHandles.Contains(ChangedMaterialIdx))
 			{
-				UE_LOG(LogAvaMask, Verbose, TEXT("No MaterialHandle found slot: %i"), ChangedMaterialIdx);
+				UE_LOGF(LogAvaMask, Verbose, "No MaterialHandle found slot: %i", ChangedMaterialIdx);
 				ChangedHandles.Emplace(nullptr); // Still need something at this index
 			}
 			else
@@ -336,7 +336,7 @@ bool FAvaMaskAvaShapeMaterialCollectionHandle::RefreshMaterials()
 	UAvaObjectHandleSubsystem* HandleSubsystem = UE::Ava::Internal::GetObjectHandleSubsystem();
 	if (!HandleSubsystem)
 	{
-		UE_LOG(LogAvaMask, Error, TEXT("ObjectHandleSubsystem was invalid"));
+		UE_LOGF(LogAvaMask, Error, "ObjectHandleSubsystem was invalid");
 		return false;
 	}
 	

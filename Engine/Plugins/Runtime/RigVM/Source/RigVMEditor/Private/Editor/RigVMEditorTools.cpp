@@ -255,15 +255,15 @@ FAutoConsoleCommand RigVMCountCopyInstructions(TEXT("RigVM.CountCopyInstructions
 			const FString PathName = VM->GetPathName();
 			if(CopiesRootToRoot > 0)
 			{
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("%s: Copies from root to root: %d out of %d instructions."), *PathName, CopiesRootToRoot, Instructions.Num());
+				UE_LOGF(LogRigVMDeveloper, Display, "%ls: Copies from root to root: %d out of %d instructions.", *PathName, CopiesRootToRoot, Instructions.Num());
 			}
 			if(CopiesSubPinToRoot > 0)
 			{
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("%s: Copies from sub pin to root: %d out of %d instructions."), *PathName, CopiesSubPinToRoot, Instructions.Num());
+				UE_LOGF(LogRigVMDeveloper, Display, "%ls: Copies from sub pin to root: %d out of %d instructions.", *PathName, CopiesSubPinToRoot, Instructions.Num());
 			}
 			if(CopiesToSubPin > 0)
 			{
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("%s: Copies to sub pin (composition): %d out of %d instructions."), *PathName, CopiesToSubPin, Instructions.Num());
+				UE_LOGF(LogRigVMDeveloper, Display, "%ls: Copies to sub pin (composition): %d out of %d instructions.", *PathName, CopiesToSubPin, Instructions.Num());
 			}
 		}
 	})

@@ -41,7 +41,7 @@ bool FWindowsRWHelpers::Init()
 	if (!SUCCEEDED(Result) && Result != RPC_E_CHANGED_MODE)
 	{
 		FString Message = FormatWindowsMessage(Result);
-		UE_LOG(LogWindowsRWHelper, Error, TEXT("Failed to initialize Windows Media Foundation %s"), *Message);
+		UE_LOGF(LogWindowsRWHelper, Error, "Failed to initialize Windows Media Foundation %ls", *Message);
 
 		return false;
 	}
@@ -60,12 +60,12 @@ bool FWindowsRWHelpers::Init()
 		// is an expected condition, not an error worth reporting.
 		if (Result == E_NOTIMPL)
 		{
-			UE_LOG(LogWindowsRWHelper, Log, TEXT("Windows Media Foundation is not available on this system. Windows media readers/writers will be disabled."));
+			UE_LOGF(LogWindowsRWHelper, Log, "Windows Media Foundation is not available on this system. Windows media readers/writers will be disabled.");
 		}
 		else
 		{
 			FString Message = FormatWindowsMessage(Result);
-			UE_LOG(LogWindowsRWHelper, Error, TEXT("Failed to start Windows Media Foundation %s"), *Message);
+			UE_LOGF(LogWindowsRWHelper, Error, "Failed to start Windows Media Foundation %ls", *Message);
 		}
 
 		return false;

@@ -120,7 +120,7 @@ bool UCameraNodalOffsetAlgoCharuco::OnViewportMarqueeSelect(FVector2D StartPosit
 	
 	if (!bResult)
 	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("CameraNodalOffsetAlgoCharuco: Marquee selection failed: %s"), *ErrorMessage.ToString());
+		UE_LOGF(LogCameraCalibrationEditor, Warning, "CameraNodalOffsetAlgoCharuco: Marquee selection failed: %ls", *ErrorMessage.ToString());
 	}
 	
 	return bResult;

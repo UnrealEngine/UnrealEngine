@@ -32,7 +32,7 @@ bool FReplicationProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool&
 	}
 	else
 	{
-		UE_LOG(LogNetworkPrediction, Warning, TEXT("NetSerializeFunc not set for FReplicationProxy %d. This may occur as replication begins if using Iris, but should subside once the object's net role is established."), ReplicationTarget);
+		UE_LOGF(LogNetworkPrediction, Warning, "NetSerializeFunc not set for FReplicationProxy %d. This may occur as replication begins if using Iris, but should subside once the object's net role is established.", ReplicationTarget);
 	}
 
 	bOutSuccess = false;
@@ -66,7 +66,7 @@ bool FServerReplicationRPCParameter::NetSerialize(FArchive& Ar, class UPackageMa
 	if (NumBits > FServerReplicationRPCParameter::MaxNumBits)
 	{
 		// Protect against bad data that could cause server to allocate way too much memory.
-		UE_LOG(LogNetworkPrediction, Error, TEXT("FServerReplicationRPCParameter::NetSerialize: Dropping incoming RPC param due to NumBits (%d) exceeding allowable limit (%d)."), NumBits, FServerReplicationRPCParameter::MaxNumBits);
+		UE_LOGF(LogNetworkPrediction, Error, "FServerReplicationRPCParameter::NetSerialize: Dropping incoming RPC param due to NumBits (%d) exceeding allowable limit (%d).", NumBits, FServerReplicationRPCParameter::MaxNumBits);
 		bOutSuccess = false;
 		return true;
 	}

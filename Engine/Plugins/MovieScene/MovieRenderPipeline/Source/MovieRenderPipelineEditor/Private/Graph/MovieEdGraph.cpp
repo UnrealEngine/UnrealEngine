@@ -185,7 +185,7 @@ void UMoviePipelineEdGraph::CreateLinks(UMoviePipelineEdGraphNodeBase* InGraphNo
 			UEdGraphPin* EdPin = InGraphNode->FindPin(Pin->Properties.Label, PrimaryDirection);
 			if (!EdPin)
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Invalid Pin for %s"), *Pin->Properties.Label.ToString());
+				UE_LOGF(LogMovieRenderPipeline, Error, "Invalid Pin for %ls", *Pin->Properties.Label.ToString());
 				continue;
 			}
 
@@ -193,7 +193,7 @@ void UMoviePipelineEdGraph::CreateLinks(UMoviePipelineEdGraphNodeBase* InGraphNo
 			{
 				if (!Edge || !Edge->IsValid())
 				{
-					UE_LOG(LogMovieRenderPipeline, Error, TEXT("Invalid edge for Pin: %s"), *Pin->Properties.Label.ToString());
+					UE_LOGF(LogMovieRenderPipeline, Error, "Invalid edge for Pin: %ls", *Pin->Properties.Label.ToString());
 					continue;
 				}
 
@@ -209,7 +209,7 @@ void UMoviePipelineEdGraph::CreateLinks(UMoviePipelineEdGraphNodeBase* InGraphNo
 					}
 					else
 					{
-						UE_LOG(LogMovieRenderPipeline, Error, TEXT("Could not create link to Pin %s from Node %s"), *Pin->Properties.Label.ToString(), *OtherPin->Node->GetFName().ToString());
+						UE_LOGF(LogMovieRenderPipeline, Error, "Could not create link to Pin %ls from Node %ls", *Pin->Properties.Label.ToString(), *OtherPin->Node->GetFName().ToString());
 						continue;
 					}
 				}

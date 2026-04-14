@@ -440,7 +440,7 @@ void FObjectMixerEditorList::BuildPerformanceCache()
 	{
 		if (!FilterInstance)
 		{
-			UE_LOG(LogObjectMixerEditor, Display, TEXT("%hs: UObjectMixerObjectFilter instance not valid."), __FUNCTION__);
+			UE_LOGF(LogObjectMixerEditor, Display, "%s: UObjectMixerObjectFilter instance not valid.", __FUNCTION__);
 			continue;
 		}
 
@@ -496,7 +496,7 @@ void FObjectMixerEditorList::BuildPerformanceCache()
 	}
 	else
 	{
-		UE_LOG(LogObjectMixerEditor, Display, TEXT("%hs: No Main UObjectMixerObjectFilter instance found."), __FUNCTION__);
+		UE_LOGF(LogObjectMixerEditor, Display, "%s: No Main UObjectMixerObjectFilter instance found.", __FUNCTION__);
 	}
 }
 

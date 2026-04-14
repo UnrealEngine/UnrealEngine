@@ -340,7 +340,7 @@ void FSetFleshBonePositionTargetBindingDataflowNode_v2::Evaluate(UE::Dataflow::F
 											else if (!MissingSourceBones.Contains(SKMBoneIndex))
 											{
 												MissingSourceBones.Add(SKMBoneIndex);
-												UE_LOG(ChaosFleshSetFleshBonePositionTargetBindingNodeLog, Error, TEXT("Collection does not contain bone[%s]."), *BoneSkeletalMesh->GetRefSkeleton().GetBoneName(SKMBoneIndex).ToString());
+												UE_LOGF(ChaosFleshSetFleshBonePositionTargetBindingNodeLog, Error, "Collection does not contain bone[%ls].", *BoneSkeletalMesh->GetRefSkeleton().GetBoneName(SKMBoneIndex).ToString());
 											}
 										}
 									}

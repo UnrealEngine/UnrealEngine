@@ -92,13 +92,13 @@ bool FDatasmithDeltaGenImporter::OpenFile(const FString& FilePath)
 	ParseAuxFiles(FilePath);
 
 	FDatasmithFBXScene::FStats Stats = IntermediateScene->GetStats();
-	UE_LOG(LogDatasmithDeltaGenImport, Log, TEXT("Scene %s has %d nodes, %d geometries, %d meshes, %d materials"),
+	UE_LOGF(LogDatasmithDeltaGenImport, Log, "Scene %ls has %d nodes, %d geometries, %d meshes, %d materials",
 		*FilePath, Stats.NodeCount, Stats.GeometryCount, Stats.MeshCount, Stats.MaterialCount);
 
 	ProcessScene();
 
 	Stats = IntermediateScene->GetStats();
-	UE_LOG(LogDatasmithDeltaGenImport, Log, TEXT("Processed scene %s has %d nodes, %d geometries, %d meshes, %d materials"),
+	UE_LOGF(LogDatasmithDeltaGenImport, Log, "Processed scene %ls has %d nodes, %d geometries, %d meshes, %d materials",
 		*FilePath, Stats.NodeCount, Stats.GeometryCount, Stats.MeshCount, Stats.MaterialCount);
 
 
@@ -113,7 +113,7 @@ bool FDatasmithDeltaGenImporter::ParseFbxFile(const FString& FBXPath)
 
 	if (!FbxImporter->ImportFromFile(FBXPath, FPaths::GetExtension(FBXPath), false))
 	{
-		UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Error parsing FBX file: %s"), FbxImporter->GetErrorMessage());
+		UE_LOGF(LogDatasmithDeltaGenImport, Error, "Error parsing FBX file: %ls", FbxImporter->GetErrorMessage());
 
 		( new FAutoDeleteAsyncTask< FAsyncReleaseFbxScene >( FbxImporter ) )->StartBackgroundTask();
 		return false;
@@ -246,17 +246,17 @@ bool FDatasmithDeltaGenImporter::CheckNodeType(const TSharedPtr<FDatasmithFBXSce
 {
 	if (Node->Mesh.IsValid() && Node->Camera.IsValid())
 	{
-		UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Node '%s' can't have a mesh and a camera at the same time!"), *Node->Name);
+		UE_LOGF(LogDatasmithDeltaGenImport, Error, "Node '%ls' can't have a mesh and a camera at the same time!", *Node->Name);
 		return false;
 	}
 	else if (Node->Mesh.IsValid() && Node->Light.IsValid())
 	{
-		UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Node '%s' can't have a mesh and a light at the same time!"), *Node->Name);
+		UE_LOGF(LogDatasmithDeltaGenImport, Error, "Node '%ls' can't have a mesh and a light at the same time!", *Node->Name);
 		return false;
 	}
 	else if (Node->Light.IsValid() && Node->Camera.IsValid())
 	{
-		UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Node '%s' can't have a light and a camera at the same time!"), *Node->Name);
+		UE_LOGF(LogDatasmithDeltaGenImport, Error, "Node '%ls' can't have a light and a camera at the same time!", *Node->Name);
 		return false;
 	}
 
@@ -736,7 +736,7 @@ namespace DeltaGenImporterImpl
 				DSType = EDatasmithTransformType::Scale;
 				break;
 			case EDeltaGenTmlDataAnimationTrackType::Center:
-				UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Center animations are currently not supported!"));
+				UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Center animations are currently not supported!");
 				return;
 			default:
 				return;
@@ -831,7 +831,7 @@ namespace DeltaGenImporterImpl
 
 		if (!ValueInterpolator.IsValid() || !KeyInterpolator.IsValid())
 		{
-			UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Unsupported transform animation interpolation type for animation '%s'!"), TransformAnimation.GetLabel());
+			UE_LOGF(LogDatasmithDeltaGenImport, Error, "Unsupported transform animation interpolation type for animation '%ls'!", TransformAnimation.GetLabel());
 			return;
 		}
 
@@ -1027,7 +1027,7 @@ struct FNameDuplicateFinder
 			{
 				// Truncate the mesh name if it is too long
 				FString NewName = Mesh->Name.Left(MAX_MESH_NAME_LENGTH - 3) + TEXT("_tr");
-				UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Mesh name '%s' is too long, renaming to '%s'"), *Mesh->Name, *NewName);
+				UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Mesh name '%ls' is too long, renaming to '%ls'", *Mesh->Name, *NewName);
 				Mesh->Name = NewName;
 			}
 
@@ -1057,7 +1057,7 @@ bool FDatasmithDeltaGenImporter::SendSceneToDatasmith()
 {
 	if (!IntermediateScene->RootNode.IsValid())
 	{
-		UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("FBX Scene root is invalid!"));
+		UE_LOGF(LogDatasmithDeltaGenImport, Error, "FBX Scene root is invalid!");
 		return false;
 	}
 	// Ensure nodes, meshes and materials has unique names
@@ -1108,7 +1108,7 @@ bool FDatasmithDeltaGenImporter::SendSceneToDatasmith()
 	}
 	else
 	{
-		UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Root node '%s' failed to convert!"), *IntermediateScene->RootNode->Name);
+		UE_LOGF(LogDatasmithDeltaGenImport, Error, "Root node '%ls' failed to convert!", *IntermediateScene->RootNode->Name);
 		return false;
 	}
 	return true;

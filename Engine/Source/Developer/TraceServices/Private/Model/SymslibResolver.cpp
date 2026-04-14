@@ -277,14 +277,14 @@ namespace
 
 		if (!bFileFound)
 		{
-			UE_LOG(LogSymslib, Verbose, TEXT("Binary file '%s' not found"), *FilePath);
+			UE_LOGF(LogSymslib, Verbose, "Binary file '%ls' not found", *FilePath);
 			return false;
 		}
 
 		FAutoMappedFile& File = Files.AddDefaulted_GetRef();
 		if (!File.Load(*BinaryPath))
 		{
-			UE_LOG(LogSymslib, Warning, TEXT("Failed to load binary file '%s'"), *BinaryPath);
+			UE_LOGF(LogSymslib, Warning, "Failed to load binary file '%ls'", *BinaryPath);
 			return false;
 		}
 
@@ -292,7 +292,7 @@ namespace
 		SYMS_BinAccel* BinAccel = syms_bin_accel_from_file(Arena, File.GetData(), Accel);
 		if (!syms_accel_is_good(BinAccel))
 		{
-			UE_LOG(LogSymslib, Warning, TEXT("Cannot parse binary file '%s'"), *BinaryPath);
+			UE_LOGF(LogSymslib, Warning, "Cannot parse binary file '%ls'", *BinaryPath);
 			return false;
 		}
 
@@ -312,7 +312,7 @@ namespace
 			// binary has debug info built-in (like dwarf file)
 			Bundle.dbg = syms_dbg_accel_from_bin(Arena, Files[0].GetData(), Bundle.bin);
 			Bundle.dbg_data = Bundle.bin_data;
-			UE_LOG(LogSymslib, Verbose, TEXT("Binary file '%s' has debug info built-in"), *Files[0].FilePath);
+			UE_LOGF(LogSymslib, Verbose, "Binary file '%ls' has debug info built-in", *Files[0].FilePath);
 			return true;
 		}
 
@@ -320,7 +320,7 @@ namespace
 		SYMS_ExtFileList List = syms_ext_file_list_from_bin(Arena, Files[0].GetData(), Bundle.bin);
 		if (!List.first)
 		{
-			UE_LOG(LogSymslib, Warning, TEXT("Binary file '%s' built without debug info"), *Files[0].FilePath);
+			UE_LOGF(LogSymslib, Warning, "Binary file '%ls' built without debug info", *Files[0].FilePath);
 			return false;
 		}
 		SYMS_ExtFile ExtFile = List.first->ext_file;
@@ -362,14 +362,14 @@ namespace
 
 		if (DebugPath.IsEmpty())
 		{
-			UE_LOG(LogSymslib, Verbose, TEXT("Debug symbols file '%s' not found"), *FilePath);
+			UE_LOGF(LogSymslib, Verbose, "Debug symbols file '%ls' not found", *FilePath);
 			return false;
 		}
 
 		FAutoMappedFile& File = Files.AddDefaulted_GetRef();
 		if (!File.Load(*DebugPath))
 		{
-			UE_LOG(LogSymslib, Warning, TEXT("Failed to load debug symbols file '%s'"), *DebugPath);
+			UE_LOGF(LogSymslib, Warning, "Failed to load debug symbols file '%ls'", *DebugPath);
 			return false;
 		}
 
@@ -390,7 +390,7 @@ namespace
 
 			if (!syms_accel_is_good(DbgAccel))
 			{
-				UE_LOG(LogSymslib, Warning, TEXT("Cannot parse debug symbols file '%s'"), *DebugPath);
+				UE_LOGF(LogSymslib, Warning, "Cannot parse debug symbols file '%ls'", *DebugPath);
 				return false;
 			}
 		}
@@ -657,7 +657,7 @@ void FSymslibResolver::QueueModuleReload(FModule* Module, const TCHAR* Path, TFu
 				uint64 BytesAllocated = StringAllocator.GetAllocatedSize();
 				uint64 BytesUsed = StringAllocator.GetUsedSize();
 				uint64 BytesWasted = BytesAllocated - BytesUsed;
-				UE_LOG(LogSymslib, VeryVerbose, TEXT("String allocator: %.02f KiB used (+ %.02f KiB wasted) in %d blocks"),
+				UE_LOGF(LogSymslib, VeryVerbose, "String allocator: %.02f KiB used (+ %.02f KiB wasted) in %d blocks",
 					(double)BytesUsed / 1024.0,
 					(double)BytesWasted / 1024.0,
 					StringAllocator.GetNumAllocatedBlocks());
@@ -718,7 +718,7 @@ void FSymslibResolver::OnAnalysisComplete()
 			}
 		}
 
-		UE_LOG(LogSymslib, Display, TEXT("Allocated %.02f MiB of strings (%.02f MiB wasted)."),
+		UE_LOGF(LogSymslib, Display, "Allocated %.02f MiB of strings (%.02f MiB wasted).",
 			(double)SymbolBytesAllocated / (1024.0 * 1024.0), (double)SymbolBytesWasted / (1024.0 * 1024.0));
 	});
 }
@@ -829,7 +829,7 @@ void FSymslibResolver::ResolveSymbols(TArrayView<FQueuedAddress>& QueuedWork)
 	uint64 BytesAllocated = StringAllocator.GetAllocatedSize();
 	uint64 BytesUsed = StringAllocator.GetUsedSize();
 	uint64 BytesWasted = BytesAllocated - BytesUsed;
-	UE_LOG(LogSymslib, VeryVerbose, TEXT("String allocator: %.02f KiB used (+ %.02f KiB wasted) in %d blocks"),
+	UE_LOGF(LogSymslib, VeryVerbose, "String allocator: %.02f KiB used (+ %.02f KiB wasted) in %d blocks",
 		(double)BytesUsed / 1024.0,
 		(double)BytesWasted / 1024.0,
 		StringAllocator.GetNumAllocatedBlocks());
@@ -935,7 +935,7 @@ void FSymslibResolver::LoadModuleTracked(FModuleEntry* Entry, FStringView Overri
 		}
 		StatusMessage.Reset();
 		Status = LoadModule(Entry, SearchPath, StatusMessage);
-		UE_LOG(LogSymslib, Display, TEXT("%s"), StatusMessage.ToString());
+		UE_LOGF(LogSymslib, Display, "%ls", StatusMessage.ToString());
 		if (Status == EModuleStatus::Loaded)
 		{
 			break;
@@ -1148,7 +1148,7 @@ void FSymslibResolver::ResolveSymbolTracked(uint64 Address, FResolvedSymbol& Tar
 	FModuleEntry* Entry = GetModuleForAddress(Address);
 	if (!Entry)
 	{
-		UE_LOG(LogSymslib, Warning, TEXT("No module mapped to address 0x%llX."), Address);
+		UE_LOGF(LogSymslib, Warning, "No module mapped to address 0x%llX.", Address);
 		UpdateResolvedSymbol(Target,
 			ESymbolQueryResult::NotLoaded,
 			GUnknownModuleTextSymsLib,

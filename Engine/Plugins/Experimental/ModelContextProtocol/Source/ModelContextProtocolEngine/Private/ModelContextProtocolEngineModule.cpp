@@ -41,7 +41,7 @@ namespace UE::ModelContextProtocol::Private
 		{
 			if (Args.IsEmpty())
 			{
-				UE_LOG(LogModelContextProtocol, Warning, TEXT("Usage: ModelContextProtocol.GenerateClientConfig <ClaudeCode|Cursor|VSCode|Gemini|Codex|All>"));
+				UE_LOGF(LogModelContextProtocol, Warning, "Usage: ModelContextProtocol.GenerateClientConfig <ClaudeCode|Cursor|VSCode|Gemini|Codex|All>");
 				return;
 			}
 
@@ -51,14 +51,14 @@ namespace UE::ModelContextProtocol::Private
 			if (Args[0].Equals(TEXT("All"), ESearchCase::IgnoreCase))
 			{
 				const int32 Count = WriteAllClientConfigurations(Port, UrlPath);
-				UE_LOG(LogModelContextProtocol, Display, TEXT("Generated %d MCP client configuration file(s)"), Count);
+				UE_LOGF(LogModelContextProtocol, Display, "Generated %d MCP client configuration file(s)", Count);
 			}
 			else
 			{
 				TOptional<EModelContextProtocolClient> Client = ParseClientName(Args[0]);
 				if (!Client.IsSet())
 				{
-					UE_LOG(LogModelContextProtocol, Warning, TEXT("Unknown client \"%s\". Supported: ClaudeCode, Cursor, VSCode, Gemini, Codex, All"), *Args[0]);
+					UE_LOGF(LogModelContextProtocol, Warning, "Unknown client \"%ls\". Supported: ClaudeCode, Cursor, VSCode, Gemini, Codex, All", *Args[0]);
 					return;
 				}
 				WriteClientConfiguration(Client.GetValue(), Port, UrlPath);

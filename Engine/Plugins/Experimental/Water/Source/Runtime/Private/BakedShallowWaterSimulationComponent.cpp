@@ -119,7 +119,7 @@ void UBakedShallowWaterSimulationComponent::PostLoad()
 
 			SimulationData_DEPRECATED = FShallowWaterSimulationGrid_DEPRECATED();
 
-			UE_LOG(LogWater, Warning, TEXT("Water simulation data was stored in deprecated format.  Converted to new format.  Recommended resave."));
+			UE_LOGF(LogWater, Warning, "Water simulation data was stored in deprecated format.  Converted to new format.  Recommended resave.");
 		}
 	}
 #endif

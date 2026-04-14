@@ -58,7 +58,7 @@ void FStormSyncTransportClientModule::StartClientEndpoint(const FString& InEndpo
 		ClientEndpoint = CreateClientLocalEndpoint(InEndpointFriendlyName);
 		if (!ClientEndpoint.IsValid())
 		{
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientModule::StartClientEndpoint - Failed to create Client Local Endpoint"));
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientModule::StartClientEndpoint - Failed to create Client Local Endpoint");
 			return;
 		}
 	}
@@ -86,13 +86,13 @@ FMessageEndpointSharedPtr FStormSyncTransportClientModule::GetClientMessageEndpo
 {
 	if (!ClientEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Warning, TEXT("FStormSyncTransportClientModule::GetClientMessageEndpoint - Client endpoint not valid"));
+		UE_LOGF(LogStormSyncClient, Warning, "FStormSyncTransportClientModule::GetClientMessageEndpoint - Client endpoint not valid");
 		return nullptr;
 	}
 
 	if (!ClientEndpoint->IsRunning())
 	{
-		UE_LOG(LogStormSyncClient, Warning, TEXT("FStormSyncTransportClientModule::GetClientMessageEndpoint - Client endpoint not running"));
+		UE_LOGF(LogStormSyncClient, Warning, "FStormSyncTransportClientModule::GetClientMessageEndpoint - Client endpoint not running");
 		return nullptr;
 	}
 
@@ -112,13 +112,13 @@ void FStormSyncTransportClientModule::SynchronizePackages(const FStormSyncPackag
 		const TArray<FStormSyncFileDependency> FileDependencies = Result.Get();
 		if (FileDependencies.IsEmpty())
 		{
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientModule::SynchronizePackages - Async FileDependencies is empty, something went wrong"));
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientModule::SynchronizePackages - Async FileDependencies is empty, something went wrong");
 			return;
 		}
 
 		if (!MessageEndpoint.IsValid())
 		{
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientModule::SynchronizePackages - Unable to get client message endpoint"));
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientModule::SynchronizePackages - Unable to get client message endpoint");
 			return;
 		}
 
@@ -126,26 +126,26 @@ void FStormSyncTransportClientModule::SynchronizePackages(const FStormSyncPackag
 		TUniquePtr<FStormSyncTransportSyncRequest> SyncRequestMessage(FMessageEndpoint::MakeMessage<FStormSyncTransportSyncRequest>(PackageNames, PackageDescriptor));
 		if (!SyncRequestMessage.IsValid())
 		{
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientModule::SynchronizePackages - Push request message is invalid"));
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientModule::SynchronizePackages - Push request message is invalid");
 			return;
 		}
 
 		SyncRequestMessage->PackageDescriptor.Dependencies = FileDependencies;
 
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientModule::SynchronizePackages - FileDependencies: %d"), FileDependencies.Num());
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientModule::SynchronizePackages - Message: %s"), *SyncRequestMessage->ToString());
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientModule::SynchronizePackages - Syncing package descriptor %s"), *SyncRequestMessage->PackageDescriptor.ToString());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientModule::SynchronizePackages - FileDependencies: %d", FileDependencies.Num());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientModule::SynchronizePackages - Message: %ls", *SyncRequestMessage->ToString());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientModule::SynchronizePackages - Syncing package descriptor %ls", *SyncRequestMessage->PackageDescriptor.ToString());
 		MessageEndpoint->Publish(SyncRequestMessage.Release());
 	});
 }
 
 void FStormSyncTransportClientModule::PushPackages(const FStormSyncPackageDescriptor& InPackageDescriptor, const TArray<FName>& InPackageNames, const FMessageAddress& InMessageAddress, const FOnStormSyncPushComplete& InDoneDelegate) const
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientModule::PushPackages - PackageDescriptor: %s, InPackageNames: %d, MessageAddressId: %s"), *InPackageDescriptor.ToString(), InPackageNames.Num(), *InMessageAddress.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientModule::PushPackages - PackageDescriptor: %ls, InPackageNames: %d, MessageAddressId: %ls", *InPackageDescriptor.ToString(), InPackageNames.Num(), *InMessageAddress.ToString());
 
 	if (!ClientEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientModule::PushPackages - Unable to get client endpoint"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientModule::PushPackages - Unable to get client endpoint");
 		return;
 	}
 
@@ -154,11 +154,11 @@ void FStormSyncTransportClientModule::PushPackages(const FStormSyncPackageDescri
 
 void FStormSyncTransportClientModule::PullPackages(const FStormSyncPackageDescriptor& InPackageDescriptor, const TArray<FName>& InPackageNames, const FMessageAddress& InMessageAddress, const FOnStormSyncPullComplete& InDoneDelegate) const
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientModule::PullPackages - PackageDescriptor: %s, InPackageNames: %d, MessageAddressId: %s"), *InPackageDescriptor.ToString(), InPackageNames.Num(), *InMessageAddress.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientModule::PullPackages - PackageDescriptor: %ls, InPackageNames: %d, MessageAddressId: %ls", *InPackageDescriptor.ToString(), InPackageNames.Num(), *InMessageAddress.ToString());
 
 	if (!ClientEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientModule::PullPackages - Unable to get client endpoint"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientModule::PullPackages - Unable to get client endpoint");
 		return;
 	}
 
@@ -167,11 +167,11 @@ void FStormSyncTransportClientModule::PullPackages(const FStormSyncPackageDescri
 
 void FStormSyncTransportClientModule::RequestPackagesStatus(const FMessageAddress& InRemoteAddress, const TArray<FName>& InPackageNames, const FOnStormSyncRequestStatusComplete& InDoneDelegate) const
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientModule::RequestPackagesStatus - InRemoteAddress: %s, InPackageNames: %d"), *InRemoteAddress.ToString(), InPackageNames.Num());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientModule::RequestPackagesStatus - InRemoteAddress: %ls, InPackageNames: %d", *InRemoteAddress.ToString(), InPackageNames.Num());
 
 	if (!ClientEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientModule::RequestPackagesStatus - Unable to get client endpoint"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientModule::RequestPackagesStatus - Unable to get client endpoint");
 		return;
 	}
 
@@ -241,12 +241,12 @@ void FStormSyncTransportClientModule::PublishStatusPingMessage() const
 	const FMessageEndpointSharedPtr MessageEndpoint = GetClientMessageEndpoint();
 	if (!MessageEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientModule::PublishStatusPingMessage - Unable to send Connect Message cause Message Endpoint is invalid"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientModule::PublishStatusPingMessage - Unable to send Connect Message cause Message Endpoint is invalid");
 		return;
 	}
 
 	// We broadcast a message to notify others about this editor instance (this is required so that further "direct" send are received on the other end)
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientModule::PublishStatusPingMessage - Publish Client Connect Message ..."));
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientModule::PublishStatusPingMessage - Publish Client Connect Message ...");
 	FStormSyncTransportStatusPing* Message = FMessageEndpoint::MakeMessage<FStormSyncTransportStatusPing>();
 	MessageEndpoint->Publish(Message);
 }
@@ -256,7 +256,7 @@ void FStormSyncTransportClientModule::OnWakeup()
 	const FMessageEndpointSharedPtr MessageEndpoint = GetClientMessageEndpoint();
 	if (!MessageEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Warning, TEXT("FStormSyncTransportClientModule::OnWakeup - Unable to get client message endpoint"));
+		UE_LOGF(LogStormSyncClient, Warning, "FStormSyncTransportClientModule::OnWakeup - Unable to get client message endpoint");
 		return;
 	}
 	MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FStormSyncTransportPingMessage>());
@@ -270,12 +270,12 @@ void FStormSyncTransportClientModule::ExecuteStartClient(const TArray<FString>& 
 void FStormSyncTransportClientModule::ExecutePing(const TArray<FString>& InArgs)
 {
 	const FString Argv = FString::Join(InArgs, TEXT(""));
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientModule::ExecutePing - %s"), *Argv);
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientModule::ExecutePing - %ls", *Argv);
 
 	const FMessageEndpointSharedPtr MessageEndpoint = GetClientMessageEndpoint();
 	if (!MessageEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Warning, TEXT("FStormSyncTransportClientModule::ExecutePing - Unable to get client message endpoint"));
+		UE_LOGF(LogStormSyncClient, Warning, "FStormSyncTransportClientModule::ExecutePing - Unable to get client message endpoint");
 		return;
 	}
 
@@ -288,7 +288,7 @@ FStormSyncPackageDescriptor FStormSyncTransportClientModule::CreatePackageDescri
 	if (!FParse::Value(*InArgv, TEXT("-name="), PackageDescriptor.Name))
 	{
 		PackageDescriptor.Name = DefaultPakName;
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncEditorModule::CreatePackageDescriptorFromCommandLine - Missing -name parameter, using default \"%s\""), *PackageDescriptor.Name);
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncEditorModule::CreatePackageDescriptorFromCommandLine - Missing -name parameter, using default \"%ls\"", *PackageDescriptor.Name);
 	}
 
 	FParse::Value(*InArgv, TEXT("-version="), PackageDescriptor.Version);
@@ -301,7 +301,7 @@ FStormSyncPackageDescriptor FStormSyncTransportClientModule::CreatePackageDescri
 void FStormSyncTransportClientModule::ExecuteSyncPak(const TArray<FString>& InArgs)
 {
 	const FString Argv = FString::Join(InArgs, TEXT(" "));
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientModule::ExecuteSyncPak - Argv: %s"), *Argv);
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientModule::ExecuteSyncPak - Argv: %ls", *Argv);
 
 	// Parse command line.
 	TArray<FName> PackageNames;
@@ -309,7 +309,7 @@ void FStormSyncTransportClientModule::ExecuteSyncPak(const TArray<FString>& InAr
 
 	if (PackageNames.IsEmpty())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientModule::ExecuteSyncPak - Missing at least one package name to sync."));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientModule::ExecuteSyncPak - Missing at least one package name to sync.");
 		return;
 	}
 
@@ -323,9 +323,9 @@ void FStormSyncTransportClientModule::ExecuteSyncPak(const TArray<FString>& InAr
 void FStormSyncTransportClientModule::ExecuteDebug(const TArray<FString>& InArgs)
 {
 	const FString AddressId = GetClientEndpointMessageAddressId();
-	UE_LOG(LogStormSyncClient, Display, TEXT("StormSync.Client.Debug - EndpointId: %s"), *AddressId);
+	UE_LOGF(LogStormSyncClient, Display, "StormSync.Client.Debug - EndpointId: %ls", *AddressId);
 	const FString InstanceId = FApp::GetInstanceId().ToString();
-	UE_LOG(LogStormSyncClient, Display, TEXT("StormSync.Client.Debug - InstanceId: %s"), *InstanceId);
+	UE_LOGF(LogStormSyncClient, Display, "StormSync.Client.Debug - InstanceId: %ls", *InstanceId);
 }
 
 void FStormSyncTransportClientModule::ExecuteDebugPing(const TArray<FString>& InArgs)
@@ -333,11 +333,11 @@ void FStormSyncTransportClientModule::ExecuteDebugPing(const TArray<FString>& In
 	const FMessageEndpointSharedPtr MessageEndpoint = GetClientMessageEndpoint();
 	if (!MessageEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("StormSync.Client.Debug.Ping - Unable to send Connect Message cause Message Endpoint is invalid"));
+		UE_LOGF(LogStormSyncClient, Error, "StormSync.Client.Debug.Ping - Unable to send Connect Message cause Message Endpoint is invalid");
 		return;
 	}
 
-	UE_LOG(LogStormSyncClient, Display, TEXT("StormSync.Client.Debug.Ping - Publish Client Connect Message ..."));
+	UE_LOGF(LogStormSyncClient, Display, "StormSync.Client.Debug.Ping - Publish Client Connect Message ...");
 	FStormSyncTransportStatusPing* Message = FMessageEndpoint::MakeMessage<FStormSyncTransportStatusPing>();
 	MessageEndpoint->Publish(Message);
 }

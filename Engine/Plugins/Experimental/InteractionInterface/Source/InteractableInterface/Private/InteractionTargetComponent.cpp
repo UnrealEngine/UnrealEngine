@@ -34,7 +34,7 @@ void UInteractionTargetComponent::BeginInteraction(const FInteractionContext& Co
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInteractionTargetComponent::BeginInteraction);
 	
-	UE_LOG(LogInteractions, Log, TEXT("[%hs] Native C++ impl of begin interaction on this target %s"), __func__, *GetNameSafe(this));
+	UE_LOGF(LogInteractions, Log, "[%s] Native C++ impl of begin interaction on this target %ls", __func__, *GetNameSafe(this));
 
 	// Broadcast BP event that you can bind to
 	OnBeginInteractionCallback.Broadcast(Context);

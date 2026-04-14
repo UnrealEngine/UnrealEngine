@@ -26,13 +26,13 @@ ULearningAgentsInteractor* ULearningAgentsInteractor::MakeInteractor(
 {
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInteractor: InManager is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeInteractor: InManager is nullptr.");
 		return nullptr;
 	}
 
 	if (!Class)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInteractor: Class is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeInteractor: Class is nullptr.");
 		return nullptr;
 	}
 
@@ -50,13 +50,13 @@ void ULearningAgentsInteractor::SetupInteractor(ULearningAgentsManager*& InManag
 {
 	if (IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup already run!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup already run!", *GetName());
 		return;
 	}
 
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InManager is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InManager is nullptr.", *GetName());
 		return;
 	}
 
@@ -71,7 +71,7 @@ void ULearningAgentsInteractor::SetupInteractor(ULearningAgentsManager*& InManag
 
 	if (!ObservationSchema->ObservationSchema.IsValid(ObservationSchemaElement.SchemaElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Invalid observation provided to Interactor during SpecifyObservations."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Invalid observation provided to Interactor during SpecifyObservations.", *GetName());
 		return;
 	}
 
@@ -79,7 +79,7 @@ void ULearningAgentsInteractor::SetupInteractor(ULearningAgentsManager*& InManag
 
 	if (ObservationVectorSize == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Observation vector is zero-sized - specified observations have no size."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Observation vector is zero-sized - specified observations have no size.", *GetName());
 		return;
 	}
 
@@ -87,7 +87,7 @@ void ULearningAgentsInteractor::SetupInteractor(ULearningAgentsManager*& InManag
 
 	if (ObservationEncodedVectorSize == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Observation encoded vector is zero-sized - observations map to empty encoding."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Observation encoded vector is zero-sized - observations map to empty encoding.", *GetName());
 		return;
 	}
 
@@ -109,7 +109,7 @@ void ULearningAgentsInteractor::SetupInteractor(ULearningAgentsManager*& InManag
 
 	if (!ActionSchema->ActionSchema.IsValid(ActionSchemaElement.SchemaElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Invalid action provided to Interactor during SpecifyActions."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Invalid action provided to Interactor during SpecifyActions.", *GetName());
 		return;
 	}
 
@@ -117,7 +117,7 @@ void ULearningAgentsInteractor::SetupInteractor(ULearningAgentsManager*& InManag
 
 	if (ActionVectorSize == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Action vector is zero-sized - specified actions have no size."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Action vector is zero-sized - specified actions have no size.", *GetName());
 		return;
 	}
 
@@ -125,7 +125,7 @@ void ULearningAgentsInteractor::SetupInteractor(ULearningAgentsManager*& InManag
 
 	if (ActionEncodedVectorSize == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Action encoded vector is zero-sized - actions map to empty encoding."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Action encoded vector is zero-sized - actions map to empty encoding.", *GetName());
 		return;
 	}
 
@@ -166,7 +166,7 @@ void ULearningAgentsInteractor::OnAgentsAdded_Implementation(const TArray<int32>
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -179,7 +179,7 @@ void ULearningAgentsInteractor::OnAgentsRemoved_Implementation(const TArray<int3
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -192,7 +192,7 @@ void ULearningAgentsInteractor::OnAgentsReset_Implementation(const TArray<int32>
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -203,13 +203,13 @@ void ULearningAgentsInteractor::OnAgentsReset_Implementation(const TArray<int32>
 
 void ULearningAgentsInteractor::SpecifyAgentObservation_Implementation(FLearningAgentsObservationSchemaElement& OutObservationSchemaElement, ULearningAgentsObservationSchema* InObservationSchema)
 {
-	UE_LOG(LogLearning, Error, TEXT("%s: SpecifyAgentObservation function must be overridden!"), *GetName());
+	UE_LOGF(LogLearning, Error, "%ls: SpecifyAgentObservation function must be overridden!", *GetName());
 	OutObservationSchemaElement = FLearningAgentsObservationSchemaElement();
 }
 
 void ULearningAgentsInteractor::GatherAgentObservation_Implementation(FLearningAgentsObservationObjectElement& OutObservationObjectElement, ULearningAgentsObservationObject* InObservationObject, const int32 AgentId)
 {
-	UE_LOG(LogLearning, Error, TEXT("%s: GatherAgentObservation function must be overridden!"), *GetName());
+	UE_LOGF(LogLearning, Error, "%ls: GatherAgentObservation function must be overridden!", *GetName());
 	OutObservationObjectElement = FLearningAgentsObservationObjectElement();
 }
 
@@ -226,13 +226,13 @@ void ULearningAgentsInteractor::GatherAgentObservations_Implementation(TArray<FL
 
 void ULearningAgentsInteractor::SpecifyAgentAction_Implementation(FLearningAgentsActionSchemaElement& OutActionSchemaElement, ULearningAgentsActionSchema* InActionSchema)
 {
-	UE_LOG(LogLearning, Error, TEXT("%s: SpecifyAgentAction function must be overridden!"), *GetName());
+	UE_LOGF(LogLearning, Error, "%ls: SpecifyAgentAction function must be overridden!", *GetName());
 	OutActionSchemaElement = FLearningAgentsActionSchemaElement();
 }
 
 void ULearningAgentsInteractor::PerformAgentAction_Implementation(const ULearningAgentsActionObject* InActionObject, const FLearningAgentsActionObjectElement& InActionObjectElement, const int32 AgentId)
 {
-	UE_LOG(LogLearning, Error, TEXT("%s: PerformAgentAction function must be overridden!"), *GetName());
+	UE_LOGF(LogLearning, Error, "%ls: PerformAgentAction function must be overridden!", *GetName());
 }
 
 void ULearningAgentsInteractor::PerformAgentActions_Implementation(const ULearningAgentsActionObject* InActionObject, const TArray<FLearningAgentsActionObjectElement>& InActionObjectElements, const TArray<int32>& AgentIds)
@@ -241,7 +241,7 @@ void ULearningAgentsInteractor::PerformAgentActions_Implementation(const ULearni
 
 	if (AgentNum != InActionObjectElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: PerformAgentActions: Not enough Action Objects. Expected %i, Got %i."), *GetName(), AgentNum, InActionObjectElements.Num());
+		UE_LOGF(LogLearning, Error, "%ls: PerformAgentActions: Not enough Action Objects. Expected %i, Got %i.", *GetName(), AgentNum, InActionObjectElements.Num());
 		return;
 	}
 
@@ -272,7 +272,7 @@ void ULearningAgentsInteractor::MakeAgentActionModifiers_Implementation(
 
 	if (AgentNum != InObservationObjectElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: MakeAgentActionModifiers: Not enough Observation Objects. Expected %i, Got %i."), *GetName(), AgentNum, InObservationObjectElements.Num());
+		UE_LOGF(LogLearning, Error, "%ls: MakeAgentActionModifiers: Not enough Observation Objects. Expected %i, Got %i.", *GetName(), AgentNum, InObservationObjectElements.Num());
 		return;
 	}
 
@@ -291,7 +291,7 @@ void ULearningAgentsInteractor::GatherObservations(const UE::Learning::FIndexSet
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -309,7 +309,7 @@ void ULearningAgentsInteractor::GatherObservations(const UE::Learning::FIndexSet
 
 	if (ValidAgentIds.Num() != ObservationObjectElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Not enough Observation Objects added by GatherAgentObservations. Expected %i, Got %i."), *GetName(), ValidAgentIds.Num(), ObservationObjectElements.Num());
+		UE_LOGF(LogLearning, Error, "%ls: Not enough Observation Objects added by GatherAgentObservations. Expected %i, Got %i.", *GetName(), ValidAgentIds.Num(), ObservationObjectElements.Num());
 		return;
 	}
 
@@ -344,7 +344,7 @@ void ULearningAgentsInteractor::MakeActionModifiers(const UE::Learning::FIndexSe
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -356,7 +356,7 @@ void ULearningAgentsInteractor::MakeActionModifiers(const UE::Learning::FIndexSe
 	{
 		if (ObservationVectorIteration[AgentId] == 0)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i does not have an observation vector so action modifiers will not be created for it. Was GatherObservations run without error?"), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i does not have an observation vector so action modifiers will not be created for it. Was GatherObservations run without error?", *GetName(), AgentId);
 			continue;
 		}
 
@@ -385,7 +385,7 @@ void ULearningAgentsInteractor::MakeActionModifiers(const UE::Learning::FIndexSe
 
 	if (ValidAgentIds.Num() != ActionModifierElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Not enough Action Modifiers added by MakeAgentActionModifiers. Expected %i, Got %i."), *GetName(), ValidAgentIds.Num(), ActionModifierElements.Num());
+		UE_LOGF(LogLearning, Error, "%ls: Not enough Action Modifiers added by MakeAgentActionModifiers. Expected %i, Got %i.", *GetName(), ValidAgentIds.Num(), ActionModifierElements.Num());
 		return;
 	}
 
@@ -420,7 +420,7 @@ void ULearningAgentsInteractor::PerformActions(const UE::Learning::FIndexSet Age
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -432,7 +432,7 @@ void ULearningAgentsInteractor::PerformActions(const UE::Learning::FIndexSet Age
 	{
 		if (ActionVectorIteration[AgentId] == 0)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i does not have an action vector so actions will not be scattered for it. Was DecodeAndSampleActions run without error?"), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i does not have an action vector so actions will not be scattered for it. Was DecodeAndSampleActions run without error?", *GetName(), AgentId);
 			continue;
 		}
 
@@ -470,7 +470,7 @@ void ULearningAgentsInteractor::GatherObservations()
 {
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	GatherObservations(Manager->GetAllAgentSet());
@@ -480,7 +480,7 @@ void ULearningAgentsInteractor::MakeActionModifiers()
 {
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	MakeActionModifiers(Manager->GetAllAgentSet());
@@ -490,7 +490,7 @@ void ULearningAgentsInteractor::PerformActions()
 {
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	PerformActions(Manager->GetAllAgentSet());
@@ -501,7 +501,7 @@ void ULearningAgentsInteractor::GetObservationVector(TArray<float>& OutObservati
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		OutObservationVector.Empty();
 		OutObservationCompatibilityHash = 0;
 		return;
@@ -509,7 +509,7 @@ void ULearningAgentsInteractor::GetObservationVector(TArray<float>& OutObservati
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		OutObservationVector.Empty();
 		OutObservationCompatibilityHash = 0;
 		return;
@@ -517,7 +517,7 @@ void ULearningAgentsInteractor::GetObservationVector(TArray<float>& OutObservati
 
 	if (ObservationVectorIteration[AgentId] == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Observation vector not set for agent %i."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: Observation vector not set for agent %i.", *GetName(), AgentId);
 		OutObservationVector.Empty();
 		OutObservationCompatibilityHash = 0;
 		return;
@@ -532,7 +532,7 @@ void ULearningAgentsInteractor::GetActionModifierVector(TArray<float>& OutAction
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		OutActionModifierVector.Empty();
 		OutActionCompatibilityHash = 0;
 		return;
@@ -540,7 +540,7 @@ void ULearningAgentsInteractor::GetActionModifierVector(TArray<float>& OutAction
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		OutActionModifierVector.Empty();
 		OutActionCompatibilityHash = 0;
 		return;
@@ -548,7 +548,7 @@ void ULearningAgentsInteractor::GetActionModifierVector(TArray<float>& OutAction
 
 	if (ActionModifierVectorIteration[AgentId] == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Action Modifier vector not set for agent %i."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: Action Modifier vector not set for agent %i.", *GetName(), AgentId);
 		OutActionModifierVector.Empty();
 		OutActionCompatibilityHash = 0;
 		return;
@@ -563,7 +563,7 @@ void ULearningAgentsInteractor::GetActionVector(TArray<float>& OutActionVector, 
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		OutActionVector.Empty();
 		OutActionCompatibilityHash = 0;
 		return;
@@ -571,7 +571,7 @@ void ULearningAgentsInteractor::GetActionVector(TArray<float>& OutActionVector, 
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		OutActionVector.Empty();
 		OutActionCompatibilityHash = 0;
 		return;
@@ -579,7 +579,7 @@ void ULearningAgentsInteractor::GetActionVector(TArray<float>& OutActionVector, 
 
 	if (ActionVectorIteration[AgentId] == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Action vector not set for agent %i."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: Action vector not set for agent %i.", *GetName(), AgentId);
 		OutActionVector.Empty();
 		OutActionCompatibilityHash = 0;
 		return;
@@ -594,25 +594,25 @@ void ULearningAgentsInteractor::SetObservationVector(const TArray<float>& Observ
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return;
 	}
 
 	if (InObservationCompatibilityHash != ObservationCompatibilityHash)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Observation Compatibility hash incompatible. Got %i, expected %i."), *GetName(), InObservationCompatibilityHash, ObservationCompatibilityHash);
+		UE_LOGF(LogLearning, Error, "%ls: Observation Compatibility hash incompatible. Got %i, expected %i.", *GetName(), InObservationCompatibilityHash, ObservationCompatibilityHash);
 		return;
 	}
 
 	if (ObservationVector.Num() != GetObservationVectorSize())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Observation Vector size incompatible. Got %i, expected %i."), *GetName(), ObservationVector.Num(), GetObservationVectorSize());
+		UE_LOGF(LogLearning, Error, "%ls: Observation Vector size incompatible. Got %i, expected %i.", *GetName(), ObservationVector.Num(), GetObservationVectorSize());
 		return;
 	}
 
@@ -624,25 +624,25 @@ void ULearningAgentsInteractor::SetActionModifierVector(const TArray<float>& Act
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return;
 	}
 
 	if (InActionCompatibilityHash != ActionCompatibilityHash)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Action Compatibility hash incompatible. Got %i, expected %i."), *GetName(), InActionCompatibilityHash, ActionCompatibilityHash);
+		UE_LOGF(LogLearning, Error, "%ls: Action Compatibility hash incompatible. Got %i, expected %i.", *GetName(), InActionCompatibilityHash, ActionCompatibilityHash);
 		return;
 	}
 
 	if (ActionModifierVector.Num() != GetActionModifierVectorSize())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Action Modifier Vector size incompatible. Got %i, expected %i."), *GetName(), ActionModifierVector.Num(), GetActionModifierVectorSize());
+		UE_LOGF(LogLearning, Error, "%ls: Action Modifier Vector size incompatible. Got %i, expected %i.", *GetName(), ActionModifierVector.Num(), GetActionModifierVectorSize());
 		return;
 	}
 
@@ -654,25 +654,25 @@ void ULearningAgentsInteractor::SetActionVector(const TArray<float>& ActionVecto
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return;
 	}
 
 	if (InActionCompatibilityHash != ActionCompatibilityHash)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Action Compatibility hash incompatible. Got %i, expected %i."), *GetName(), InActionCompatibilityHash, ActionCompatibilityHash);
+		UE_LOGF(LogLearning, Error, "%ls: Action Compatibility hash incompatible. Got %i, expected %i.", *GetName(), InActionCompatibilityHash, ActionCompatibilityHash);
 		return;
 	}
 
 	if (ActionVector.Num() != GetObservationVectorSize())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Action Vector size incompatible. Got %i, expected %i."), *GetName(), ActionVector.Num(), GetActionVectorSize());
+		UE_LOGF(LogLearning, Error, "%ls: Action Vector size incompatible. Got %i, expected %i.", *GetName(), ActionVector.Num(), GetActionVectorSize());
 		return;
 	}
 
@@ -684,13 +684,13 @@ bool ULearningAgentsInteractor::HasObservationVector(const int32 AgentId) const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return false;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return false;
 	}
 
@@ -701,13 +701,13 @@ bool ULearningAgentsInteractor::HasActionModifierVector(const int32 AgentId) con
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return false;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return false;
 	}
 
@@ -718,13 +718,13 @@ bool ULearningAgentsInteractor::HasActionVector(const int32 AgentId) const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return false;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return false;
 	}
 
@@ -735,7 +735,7 @@ int32 ULearningAgentsInteractor::GetObservationVectorSize() const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0;
 	}
 
@@ -746,7 +746,7 @@ int32 ULearningAgentsInteractor::GetObservationEncodedVectorSize() const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0;
 	}
 
@@ -757,7 +757,7 @@ int32 ULearningAgentsInteractor::GetActionVectorSize() const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0;
 	}
 
@@ -768,7 +768,7 @@ int32 ULearningAgentsInteractor::GetActionDistributionVectorSize() const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0;
 	}
 
@@ -779,7 +779,7 @@ int32 ULearningAgentsInteractor::GetActionModifierVectorSize() const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0;
 	}
 
@@ -790,7 +790,7 @@ int32 ULearningAgentsInteractor::GetActionEncodedVectorSize() const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0;
 	}
 

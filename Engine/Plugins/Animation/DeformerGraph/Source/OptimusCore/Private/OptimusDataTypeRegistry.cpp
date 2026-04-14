@@ -559,13 +559,13 @@ bool FOptimusDataTypeRegistry::RegisterType(
 {
 	if (InTypeName == NAME_None)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Invalid type name."));
+		UE_LOGF(LogOptimusCore, Error, "Invalid type name.");
 		return false;
 	}
 
 	if (RegisteredTypes.Contains(InTypeName))
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Type '%s' is already registered."), *InTypeName.ToString());
+		UE_LOGF(LogOptimusCore, Error, "Type '%ls' is already registered.", *InTypeName.ToString());
 		return false;
 	}
 
@@ -1091,7 +1091,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 			{
 				if (FindType(*Property) == nullptr)
 				{
-					UE_LOG(LogOptimusCore, Error, TEXT("Found un-registered sub-element '%s' when registering '%s'"),
+					UE_LOGF(LogOptimusCore, Error, "Found un-registered sub-element '%ls' when registering '%ls'",
 						*(Property->GetClass()->GetName()), *InStructType->GetName());
 					return false;
 				}
@@ -1136,7 +1136,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 				FOptimusDataTypeHandle TypeHandle = FindType(*Property);
 				if (!TypeHandle.IsValid())
 				{
-					UE_LOG(LogOptimusCore, Error, TEXT("Found un-registered sub-element '%s' when converting '%s'"),
+					UE_LOGF(LogOptimusCore, Error, "Found un-registered sub-element '%ls' when converting '%ls'",
 						*(Property->GetClass()->GetName()), *InStructType->GetName());
 					return false;
 				}
@@ -1146,7 +1146,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 				ConversionInfo.ConversionFunc = FindPropertyValueConvertFunc(TypeHandle->TypeName);
 				if (!ConversionInfo.ConversionFunc)
 				{
-					UE_LOG(LogOptimusCore, Error, TEXT("Sub-element '%s' has no conversion when converting '%s'"),
+					UE_LOGF(LogOptimusCore, Error, "Sub-element '%ls' has no conversion when converting '%ls'",
 						*(Property->GetClass()->GetName()), *InStructType->GetName());
 					return false;
 				}
@@ -1252,7 +1252,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 			{
 				if (FindType(*Property) == nullptr)
 				{
-					UE_LOG(LogOptimusCore, Error, TEXT("Found un-registered sub-element '%s' when registering '%s'"),
+					UE_LOGF(LogOptimusCore, Error, "Found un-registered sub-element '%ls' when registering '%ls'",
 						*(Property->GetClass()->GetName()), *InStructType->GetName());
 					return false;
 				}
@@ -1412,7 +1412,7 @@ bool FOptimusDataTypeRegistry::RegisterType(
 {
 	if (EnumHasAnyFlags(InUsageFlags, EOptimusDataTypeUsageFlags::Variable))
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Can't register '%s' for use in variables when there is no associated native type."), *InTypeName.ToString());
+		UE_LOGF(LogOptimusCore, Error, "Can't register '%ls' for use in variables when there is no associated native type.", *InTypeName.ToString());
 		return false;
 	}
 
@@ -1601,7 +1601,7 @@ FOptimusDataTypeRegistry::PropertyCreateFuncT FOptimusDataTypeRegistry::FindProp
 	const FTypeInfo* InfoPtr = RegisteredTypes.Find(InTypeName);
 	if (!InfoPtr)
 	{
-		UE_LOG(LogOptimusCore, Fatal, TEXT("CreateProperty: Invalid type name."));
+		UE_LOGF(LogOptimusCore, Fatal, "CreateProperty: Invalid type name.");
 		return nullptr;
 	}
 
@@ -1686,7 +1686,7 @@ FOptimusDataTypeRegistry::PropertyValueConvertFuncT FOptimusDataTypeRegistry::Fi
 	const FTypeInfo* InfoPtr = RegisteredTypes.Find(InTypeName);
 	if (!InfoPtr)
 	{
-		UE_LOG(LogOptimusCore, Fatal, TEXT("CreateProperty: Invalid type name."));
+		UE_LOGF(LogOptimusCore, Fatal, "CreateProperty: Invalid type name.");
 		return nullptr;
 	}
 
@@ -1699,7 +1699,7 @@ TArray<FOptimusDataTypeRegistry::FArrayMetadata> FOptimusDataTypeRegistry::FindA
 	const FTypeInfo* InfoPtr = RegisteredTypes.Find(InTypeName);
 	if (!InfoPtr)
 	{
-		UE_LOG(LogOptimusCore, Fatal, TEXT("CreateProperty: Invalid type name."));
+		UE_LOGF(LogOptimusCore, Fatal, "CreateProperty: Invalid type name.");
 		return {};
 	}
 
@@ -1716,7 +1716,7 @@ UScriptStruct* FOptimusDataTypeRegistry::FindAttributeType(FName InTypeName) con
 	const FTypeInfo* InfoPtr = RegisteredTypes.Find(InTypeName);
 	if (!InfoPtr)
 	{
-		UE_LOG(LogOptimusCore, Fatal, TEXT("CreateProperty: Invalid type name."));
+		UE_LOGF(LogOptimusCore, Fatal, "CreateProperty: Invalid type name.");
 		return nullptr;
 	}
 

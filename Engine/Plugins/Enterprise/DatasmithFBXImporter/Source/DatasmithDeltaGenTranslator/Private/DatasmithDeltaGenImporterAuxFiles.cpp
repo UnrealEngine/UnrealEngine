@@ -182,7 +182,7 @@ namespace DeltaGenAuxFiles
 		TArray<FString> FileContentLines;
 		if(!FFileHelper::LoadFileToStringArray(FileContentLines, InFilePath))
 		{
-			UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Couldn't read VAR file: %s"), InFilePath);
+			UE_LOGF(LogDatasmithDeltaGenImport, Error, "Couldn't read VAR file: %ls", InFilePath);
 		}
 
 		FixDeltaGenXml(FileContentLines);
@@ -192,7 +192,7 @@ namespace DeltaGenAuxFiles
 
 		if (!VarFile.LoadFile(FileContent, EConstructMethod::ConstructFromBuffer))
 		{
-			UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Couldn't open VAR file: %s"), *VarFile.GetLastError());
+			UE_LOGF(LogDatasmithDeltaGenImport, Error, "Couldn't open VAR file: %ls", *VarFile.GetLastError());
 			return false;
 		}
 
@@ -745,14 +745,14 @@ namespace DeltaGenAuxFiles
 
 		if (!PosFile.LoadFile(InFilePath))
 		{
-			UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Couldn't open POS file: %s"), *PosFile.GetLastError());
+			UE_LOGF(LogDatasmithDeltaGenImport, Error, "Couldn't open POS file: %ls", *PosFile.GetLastError());
 			return false;
 		}
 
 		const FXmlNode* RootNode = PosFile.GetRootNode();
 		if ("stateMachine" != RootNode->GetTag())
 		{
-			UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Expected stateMachine root node."));
+			UE_LOGF(LogDatasmithDeltaGenImport, Error, "Expected stateMachine root node.");
 			return false;
 		}
 		const FXmlNode* StateMachineNode = RootNode;
@@ -814,7 +814,7 @@ namespace DeltaGenAuxFiles
 					}
 					else
 					{
-						UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Unexpected action type %s."), *ActionType);
+						UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Unexpected action type %ls.", *ActionType);
 					}
 				}
 			}
@@ -1085,7 +1085,7 @@ namespace DeltaGenAuxFiles
 		}
 		else
 		{
-			UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Unsupported DeltaGen interpolation type '%s'"), *TypeAttribute);
+			UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Unsupported DeltaGen interpolation type '%ls'", *TypeAttribute);
 			OutInterpolation = EDeltaGenAnimationInterpolation::Unsupported;
 			bSuccess = false;
 		}
@@ -1124,7 +1124,7 @@ namespace DeltaGenAuxFiles
 		TArray<FString> FileContentLines;
 		if(!FFileHelper::LoadFileToStringArray(FileContentLines, InFilePath))
 		{
-			UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Couldn't read VAR file: %s"), InFilePath);
+			UE_LOGF(LogDatasmithDeltaGenImport, Error, "Couldn't read VAR file: %ls", InFilePath);
 		}
 
 		FixDeltaGenXml(FileContentLines);
@@ -1134,7 +1134,7 @@ namespace DeltaGenAuxFiles
 
 		if (!TmlFile.LoadFile(FileContent, EConstructMethod::ConstructFromBuffer))
 		{
-			UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Couldn't open TML file: %s"), *TmlFile.GetLastError());
+			UE_LOGF(LogDatasmithDeltaGenImport, Error, "Couldn't open TML file: %ls", *TmlFile.GetLastError());
 			return false;
 		}
 
@@ -1374,7 +1374,7 @@ namespace DeltaGenAuxFiles
 
 					if (!bSuccess)
 					{
-						UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Invalid animation for node '%s' within timeline '%s'!"), *TargetName, *TimelineName);
+						UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Invalid animation for node '%ls' within timeline '%ls'!", *TargetName, *TimelineName);
 					}
 
 					// We export euler angles as is - because converting to quat loses information
@@ -1416,7 +1416,7 @@ namespace DeltaGenAuxFiles
 			{
 				if (!FMath::IsNearlyEqual(Multiplier, ConsistentMultiplier))
 				{
-					UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Inconsistent framerate for timeline '%s'"), *TimelineName);
+					UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Inconsistent framerate for timeline '%ls'", *TimelineName);
 					break;
 				}
 			}
@@ -1464,11 +1464,11 @@ FDatasmithDeltaGenImportVariantsResult FDatasmithDeltaGenAuxFiles::ParseVarFile(
 			}
 		}
 
-		UE_LOG(LogDatasmithDeltaGenImport, Verbose, TEXT("Imported %d variants/variant sets"), Result.VariantSwitches.Num());
+		UE_LOGF(LogDatasmithDeltaGenImport, Verbose, "Imported %d variants/variant sets", Result.VariantSwitches.Num());
 	}
 	else
 	{
-		UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Variants file '%s' doesn't exist or is not a .var file!"), *InFilePath);
+		UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Variants file '%ls' doesn't exist or is not a .var file!", *InFilePath);
 	}
 
 	return Result;
@@ -1504,11 +1504,11 @@ FDatasmithDeltaGenImportPosResult FDatasmithDeltaGenAuxFiles::ParsePosFile(const
 			}
 		}
 
-		UE_LOG(LogDatasmithDeltaGenImport, Verbose, TEXT("Imported %d POS states"), Result.PosStates.Num());
+		UE_LOGF(LogDatasmithDeltaGenImport, Verbose, "Imported %d POS states", Result.PosStates.Num());
 	}
 	else
 	{
-		UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("POS file '%s' doesn't exist or is not a .pos file!"), *InFilePath);
+		UE_LOGF(LogDatasmithDeltaGenImport, Warning, "POS file '%ls' doesn't exist or is not a .pos file!", *InFilePath);
 	}
 
 	return Result;
@@ -1534,11 +1534,11 @@ FDatasmithDeltaGenImportTmlResult FDatasmithDeltaGenAuxFiles::ParseTmlFile(const
 			}
 		}
 
-		UE_LOG(LogDatasmithDeltaGenImport, Verbose, TEXT("Imported animations of %d nodes"), Result.AnimatedObjects.Num());
+		UE_LOGF(LogDatasmithDeltaGenImport, Verbose, "Imported animations of %d nodes", Result.AnimatedObjects.Num());
 	}
 	else
 	{
-		UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("TML file '%s' doesn't exist or is not a .tml file!"), *InFilePath);
+		UE_LOGF(LogDatasmithDeltaGenImport, Warning, "TML file '%ls' doesn't exist or is not a .tml file!", *InFilePath);
 	}
 
 	return Result;

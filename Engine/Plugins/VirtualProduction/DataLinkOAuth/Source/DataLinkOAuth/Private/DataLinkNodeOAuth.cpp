@@ -48,7 +48,7 @@ EDataLinkExecutionReply UDataLinkNodeOAuth::OnExecute(FDataLinkExecutor& InExecu
 	UDataLinkOAuthSettings* const OAuthSettings = InputDataViewer.Get<FDataLinkOAuthSettingsWrapper>(UE::DataLinkOAuth::InputOAuth).OAuthSettings;
 	if (!OAuthSettings)
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("[%s] Data Link OAuth - Invalid OAuth settings."), InExecutor.GetContextName().GetData());
+		UE_LOGF(LogDataLinkOAuth, Error, "[%ls] Data Link OAuth - Invalid OAuth settings.", InExecutor.GetContextName().GetData());
 		return EDataLinkExecutionReply::Unhandled;
 	}
 
@@ -81,7 +81,7 @@ EDataLinkExecutionReply UDataLinkNodeOAuth::OnExecute(FDataLinkExecutor& InExecu
 
 	if (!UE::DataLinkOAuth::RequestAuthorization(AuthRequestParams))
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("[%s] Data Link OAuth - Authorization request failed."), InExecutor.GetContextName().GetData());
+		UE_LOGF(LogDataLinkOAuth, Error, "[%ls] Data Link OAuth - Authorization request failed.", InExecutor.GetContextName().GetData());
 		return EDataLinkExecutionReply::Unhandled;
 	}
 
@@ -117,7 +117,7 @@ void UDataLinkNodeOAuth::OnAuthResponse(const FHttpServerRequest& InRequest, TWe
 	FStringView AuthCodeView;
 	if (!OAuthSettings->FindAuthCode(InRequest, OAuthInstance, AuthCodeView) || AuthCodeView.IsEmpty())
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("[%s] Data Link OAuth - Invalid Authorization Code (Settings: %s)")
+		UE_LOGF(LogDataLinkOAuth, Error, "[%ls] Data Link OAuth - Invalid Authorization Code (Settings: %ls)"
 			, Executor->GetContextName().GetData()
 			, *OAuthSettings->GetName());
 
@@ -133,7 +133,7 @@ void UDataLinkNodeOAuth::OnAuthResponse(const FHttpServerRequest& InRequest, TWe
 
 	if (!UE::DataLinkOAuth::ExchangeAuthCodeForAccess(ExchangeAuthCodeParams))
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("[%s] Data Link OAuth - Failed to Exchange Auth Code For Access (Settings: %s)")
+		UE_LOGF(LogDataLinkOAuth, Error, "[%ls] Data Link OAuth - Failed to Exchange Auth Code For Access (Settings: %ls)"
 			, Executor->GetContextName().GetData()
 			, *OAuthSettings->GetName());
 
@@ -158,7 +158,7 @@ void UDataLinkNodeOAuth::OnExchangeCodeResponse(FStringView InResponse, TWeakPtr
 
 	if (InResponse.IsEmpty())
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("[%s] Data Link OAuth - Failed to get a valid response with Access Token (Settings: %s)")
+		UE_LOGF(LogDataLinkOAuth, Error, "[%ls] Data Link OAuth - Failed to get a valid response with Access Token (Settings: %ls)"
 			, Executor->GetContextName().GetData()
 			, *OAuthSettings->GetName());
 
@@ -169,7 +169,7 @@ void UDataLinkNodeOAuth::OnExchangeCodeResponse(FStringView InResponse, TWeakPtr
 	FDataLinkOAuthToken OAuthToken;
 	if (!OAuthSettings->BuildAuthToken(InResponse, OAuthToken))
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("[%s] Data Link OAuth - Failed to build OAuth Token. (Settings: %s) Exchange Code Response: %s")
+		UE_LOGF(LogDataLinkOAuth, Error, "[%ls] Data Link OAuth - Failed to build OAuth Token. (Settings: %ls) Exchange Code Response: %ls"
 			, Executor->GetContextName().GetData()
 			, *OAuthSettings->GetName()
 			, InResponse.GetData());
@@ -186,7 +186,7 @@ void UDataLinkNodeOAuth::OnExchangeCodeResponse(FStringView InResponse, TWeakPtr
 
 	if (!OAuthSettings->AuthorizeHttpRequest(OAuthToken, OutputHttpSettings))
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("[%s] Data Link OAuth - OAuth Token unexpectedly failed to authorize the Http Request. (Settings: %s) Exchange Code Response: %s")
+		UE_LOGF(LogDataLinkOAuth, Error, "[%ls] Data Link OAuth - OAuth Token unexpectedly failed to authorize the Http Request. (Settings: %ls) Exchange Code Response: %ls"
 			, Executor->GetContextName().GetData()
 			, *OAuthSettings->GetName()
 			, InResponse.GetData());

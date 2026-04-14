@@ -78,7 +78,7 @@ void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackendComponent> 
 				{
 					if (!bProjectSettingAsyncEnabled)
 					{
-						UE_LOG(LogChaosMover, Warning, TEXT("ChaosMoverSubsystem: bTickPhysicsAsync project setting is disabled. bTickPhysicsAsync is required for networked physics to replicate correctly. Enable 'Tick Physics Async' in Project Settings > Engine > Physics."));
+						UE_LOGF(LogChaosMover, Warning, "ChaosMoverSubsystem: bTickPhysicsAsync project setting is disabled. bTickPhysicsAsync is required for networked physics to replicate correctly. Enable 'Tick Physics Async' in Project Settings > Engine > Physics.");
 #if !UE_BUILD_SHIPPING
 						UE_DEBUG_BREAK();
 #endif
@@ -86,7 +86,7 @@ void UChaosMoverSubsystem::Register(TWeakObjectPtr<UChaosMoverBackendComponent> 
 
 					if (!bProjectSettingPhysicsPredictionEnabled)
 					{
-						UE_LOG(LogChaosMover, Warning, TEXT("ChaosMoverSubsystem: bEnablePhysicsPrediction project setting is disabled. Enable 'Enable Physics Prediction' in Project Settings > Engine > Physics."));
+						UE_LOGF(LogChaosMover, Warning, "ChaosMoverSubsystem: bEnablePhysicsPrediction project setting is disabled. Enable 'Enable Physics Prediction' in Project Settings > Engine > Physics.");
 #if !UE_BUILD_SHIPPING
 						UE_DEBUG_BREAK();
 #endif

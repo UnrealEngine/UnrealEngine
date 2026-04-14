@@ -76,11 +76,11 @@ void FNNERuntimeIREEShaderCompilationManager::ProcessAsyncResults()
 		CurrentJob->bSucceeded = CurrentJob->Output.bSucceeded;
 		if (CurrentJob->Output.bSucceeded)
 		{
-			UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("GPU shader compile succeeded. Id %d"), CurrentJob->Id);
+			UE_LOGF(LogNNERuntimeIREEShader, Verbose, "GPU shader compile succeeded. Id %d", CurrentJob->Id);
 		}
 		else
 		{
-			UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("GPU shader compile failed! Id %d"), CurrentJob->Id);
+			UE_LOGF(LogNNERuntimeIREEShader, Verbose, "GPU shader compile failed! Id %d", CurrentJob->Id);
 		}
 
 		FNNERuntimeIREEShaderMapCompileResults& ShaderMapResults = NNERuntimeIREEShaderMapJobs.FindChecked(CurrentJob->Id);
@@ -210,11 +210,11 @@ static void LogShaderCompilerErrors(FNNERuntimeIREEShaderCompileResults const& R
 
 		if (Message.Type == FNNERuntimeIREEShaderCompileMessage::EMessageType::Warning)
 		{
-			UE_LOG(LogNNERuntimeIREEShader, Warning, TEXT("%s"), *MessageText);
+			UE_LOGF(LogNNERuntimeIREEShader, Warning, "%ls", *MessageText);
 		}
 		else if (Message.Type == FNNERuntimeIREEShaderCompileMessage::EMessageType::Error)
 		{
-			UE_LOG(LogNNERuntimeIREEShader, Error, TEXT("%s"), *MessageText);
+			UE_LOGF(LogNNERuntimeIREEShader, Error, "%ls", *MessageText);
 		}
 	}
 }
@@ -278,12 +278,12 @@ void FNNERuntimeIREEShaderCompilationManager::ProcessCompiledNNERuntimeIREEShade
 
 					if (ProcessedCompileResults.Messages.Num())
 					{
-						UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("There were errors for job \"%s\""), *CurrentJob.Input.DebugGroupName)
+						UE_LOGF(LogNNERuntimeIREEShader, Verbose, "There were errors for job \"%ls\"", *CurrentJob.Input.DebugGroupName)
 					}
 				}
 				else
 				{
-					UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("There were NO errors for job \"%s\""), *CurrentJob.Input.DebugGroupName);
+					UE_LOGF(LogNNERuntimeIREEShader, Verbose, "There were NO errors for job \"%ls\"", *CurrentJob.Input.DebugGroupName);
 				}
 			}
 
@@ -331,7 +331,7 @@ void FNNERuntimeIREEShaderCompilationManager::ProcessCompiledNNERuntimeIREEShade
 
 							if (GShowNNERuntimeIREEShaderWarnings && ProcessedCompileResults.Messages.Num() > 0)
 							{
-								UE_LOG(LogNNERuntimeIREEShader, Warning, TEXT("Warnings while compiling NNERuntimeIREE shader %s for platform %s:"),
+								UE_LOGF(LogNNERuntimeIREEShader, Warning, "Warnings while compiling NNERuntimeIREE shader %ls for platform %ls:",
 									*Kernel->GetFriendlyName(),
 									*LegacyShaderPlatformToShaderFormat(ShaderMap->GetShaderPlatform()).ToString());
 

@@ -66,7 +66,7 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
+			UE_LOGF(LogAnimation, Warning, "FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead.");
 			return;
 		}
 
@@ -78,7 +78,7 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
+			UE_LOGF(LogAnimation, Warning, "FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead.");
 			return;
 		}
 
@@ -166,7 +166,7 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 			// We have a single input, discard it since it must be the additive pose, either way something went wrong
 			// Push the reference pose since we'll expect a non-additive pose
 			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
-			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
+			UE_LOGF(LogAnimation, Warning, "FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead.");
 			return;
 		}
 
@@ -174,7 +174,7 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 		{
 			// Additive must be additive type, push reference pose if not the case
 			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
-			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
+			UE_LOGF(LogAnimation, Warning, "FUAFApplyAdditiveKeyframePerBoneTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead.");
 			return;
 		}
 
@@ -248,7 +248,7 @@ void FUAFApplyAdditiveKeyframeWithBlendMaskTask::Execute(UE::UAF::FEvaluationVM&
 	if (!BlendMask)
 	{
 		// If we do not have a valid blend profile - fall back to a full body additive
-		UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: No valid blend profile provided. Falling back to full body additive."));
+		UE_LOGF(LogAnimation, Warning, "UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: No valid blend profile provided. Falling back to full body additive.");
 		Super::Execute(VM);
 		return;
 	}
@@ -277,7 +277,7 @@ void FUAFApplyAdditiveKeyframeWithBlendMaskTask::Execute(UE::UAF::FEvaluationVM&
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
+			UE_LOGF(LogAnimation, Warning, "UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead.");
 			return;
 		}
 
@@ -289,7 +289,7 @@ void FUAFApplyAdditiveKeyframeWithBlendMaskTask::Execute(UE::UAF::FEvaluationVM&
 			Collection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 			VM.PushValue(ATTRIBUTE_STACK_NAME, MakeUnique<FValueBundle>(MoveTemp(Collection)));
-			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
+			UE_LOGF(LogAnimation, Warning, "UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead.");
 			return;
 		}
 		
@@ -420,7 +420,7 @@ void FUAFApplyAdditiveKeyframeWithBlendMaskTask::Execute(UE::UAF::FEvaluationVM&
 			// We have a single input, discard it since it must be the additive pose, either way something went wrong
 			// Push the reference pose since we'll expect a non-additive pose
 			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
-			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead."));
+			UE_LOGF(LogAnimation, Warning, "UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - only a single input was provided. Pushing a ref pose instead.");
 			return;
 		}
 
@@ -428,7 +428,7 @@ void FUAFApplyAdditiveKeyframeWithBlendMaskTask::Execute(UE::UAF::FEvaluationVM&
 		{
 			// Additive must be additive type, push reference pose if not the case
 			VM.PushValue(KEYFRAME_STACK_NAME, MakeUnique<FKeyframeState>(VM.MakeReferenceKeyframe(false)));
-			UE_LOG(LogAnimation, Warning, TEXT("UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead."));
+			UE_LOGF(LogAnimation, Warning, "UAFApplyAdditiveKeyframeWithBlendMaskTask::Execute: Could not apply additive keyframe - The expected additive pose was not of an additive type. Pushing a ref pose instead.");
 			return;
 		}
 

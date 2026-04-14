@@ -267,19 +267,19 @@ static bool LogD3D12Message(D3D12_MESSAGE_SEVERITY Severity, D3D12_MESSAGE_ID ID
 		case D3D12_MESSAGE_SEVERITY_CORRUPTION:
 		case D3D12_MESSAGE_SEVERITY_ERROR:
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("[D3DDebug] %s"), ANSI_TO_TCHAR(pDescription));
+			UE_LOGF(LogD3D12RHI, Error, "[D3DDebug] %ls", ANSI_TO_TCHAR(pDescription));
 			bBreakOnLog = D3D12_ShouldBreakOnD3DDebugErrors();
 			break;
 		}
 		case D3D12_MESSAGE_SEVERITY_WARNING:
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("[D3DDebug] %s"), ANSI_TO_TCHAR(pDescription));
+			UE_LOGF(LogD3D12RHI, Warning, "[D3DDebug] %ls", ANSI_TO_TCHAR(pDescription));
 			bBreakOnLog = D3D12_ShouldBreakOnD3DDebugWarnings();
 			break;
 		}
 		default:
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("[D3DDebug] %s"), ANSI_TO_TCHAR(pDescription));
+			UE_LOGF(LogD3D12RHI, Log, "[D3DDebug] %ls", ANSI_TO_TCHAR(pDescription));
 			break;
 		}
 		}
@@ -488,7 +488,7 @@ FD3D12Adapter::FD3D12Adapter(FD3D12AdapterDesc& DescIn)
 	if (FParse::Param(FCommandLine::Get(), TEXT("VMGPU")))
 	{
 		GVirtualMGPU = 1;
-		UE_LOG(LogD3D12RHI, Log, TEXT("Enabling virtual multi-GPU mode"));
+		UE_LOGF(LogD3D12RHI, Log, "Enabling virtual multi-GPU mode");
 	}
 #endif
 
@@ -535,15 +535,15 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Fatal, TEXT("Failed to create D3D debug interface, error %x. The debug interface requires the D3D12 SDK Layers. Please install the Graphics Tools for Windows. See: https://docs.microsoft.com/en-us/windows/uwp/gaming/use-the-directx-runtime-and-visual-studio-graphics-diagnostic-features"), hr);
+			UE_LOGF(LogD3D12RHI, Fatal, "Failed to create D3D debug interface, error %x. The debug interface requires the D3D12 SDK Layers. Please install the Graphics Tools for Windows. See: https://docs.microsoft.com/en-us/windows/uwp/gaming/use-the-directx-runtime-and-visual-studio-graphics-diagnostic-features", hr);
 		}
 	}
 
 	FGenericCrashContext::SetEngineData(TEXT("RHI.D3DDebug"), bWithDebug ? TEXT("true") : TEXT("false"));
 #if PLATFORM_WINDOWS
-	UE_LOG(LogD3D12RHI, Log, TEXT("InitD3DDevice: -D3DDebug = %s -D3D12GPUValidation = %s"), bWithDebug ? TEXT("on") : TEXT("off"), bWithGPUValidation ? TEXT("on") : TEXT("off"));
+	UE_LOGF(LogD3D12RHI, Log, "InitD3DDevice: -D3DDebug = %ls -D3D12GPUValidation = %ls", bWithDebug ? TEXT("on") : TEXT("off"), bWithGPUValidation ? TEXT("on") : TEXT("off"));
 #else
-	UE_LOG(LogD3D12RHI, Log, TEXT("InitD3DDevice: -D3DDebug = %s -D3D12GPUValidation = off"), bWithDebug ? TEXT("on") : TEXT("off"));
+	UE_LOGF(LogD3D12RHI, Log, "InitD3DDevice: -D3DDebug = %ls -D3D12GPUValidation = off", bWithDebug ? TEXT("on") : TEXT("off"));
 #endif
 #endif
 
@@ -586,11 +586,11 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 						bDRED = true;
 						bDREDMarkersOnly = false;
 						SetEmitDrawEvents(true);
-						UE_LOG(LogD3D12RHI, Log, TEXT("[DRED] DRED enabled"));
+						UE_LOGF(LogD3D12RHI, Log, "[DRED] DRED enabled");
 					}
 					else
 					{
-						UE_LOG(LogD3D12RHI, Log, TEXT("[DRED] DRED requested but interface was not found, hresult: %x. DRED only works on Windows 10 1903+."), hr);
+						UE_LOGF(LogD3D12RHI, Log, "[DRED] DRED requested but interface was not found, hresult: %x. DRED only works on Windows 10 1903+.", hr);
 					}
 
 #ifdef __ID3D12DeviceRemovedExtendedDataSettings1_INTERFACE_DEFINED__
@@ -601,7 +601,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 					{
 						DredSettings1->SetBreadcrumbContextEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
 						bDREDContext = true;
-						UE_LOG(LogD3D12RHI, Log, TEXT("[DRED] Dred breadcrumb context enabled"));
+						UE_LOGF(LogD3D12RHI, Log, "[DRED] Dred breadcrumb context enabled");
 					}
 #endif // __ID3D12DeviceRemovedExtendedDataSettings1_INTERFACE_DEFINED__
 				}
@@ -615,7 +615,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 					{
 						DredSettings2->SetBreadcrumbContextEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
 						bDREDContext = true;
-						UE_LOG(LogD3D12RHI, Log, TEXT("[DRED] Dred breadcrumb context enabled"));
+						UE_LOGF(LogD3D12RHI, Log, "[DRED] Dred breadcrumb context enabled");
 
 						// Turn on AutoBreadcrumbs and Page Fault reporting
 						DredSettings2->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
@@ -624,14 +624,14 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 						bDREDMarkersOnly = true;
 						DredSettings2->UseMarkersOnlyAutoBreadcrumbs(true);
 						SetEmitDrawEvents(true);
-						UE_LOG(LogD3D12RHI, Log, TEXT("[DRED] Using lightweight DRED."));
+						UE_LOGF(LogD3D12RHI, Log, "[DRED] Using lightweight DRED.");
 					}
 					else
 					{
-						UE_LOG(LogD3D12RHI, Log, TEXT("[DRED] Lightweight DRED requested but interface was not found, hresult: %x. DRED only works on Windows 10 1903+."), hr);
+						UE_LOGF(LogD3D12RHI, Log, "[DRED] Lightweight DRED requested but interface was not found, hresult: %x. DRED only works on Windows 10 1903+.", hr);
 					}
 #else
-					UE_LOG(LogD3D12RHI, Log, TEXT("[DRED] Lightweight DRED unsupported."));
+					UE_LOGF(LogD3D12RHI, Log, "[DRED] Lightweight DRED unsupported.");
 #endif // __ID3D12DeviceRemovedExtendedDataSettings2_INTERFACE_DEFINED__
 				}
 			}
@@ -645,7 +645,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 #endif // PLATFORM_WINDOWS
 
 #if USE_PIX
-	UE_LOG(LogD3D12RHI, Log, TEXT("Emitting draw events for PIX profiling."));
+	UE_LOGF(LogD3D12RHI, Log, "Emitting draw events for PIX profiling.");
 	SetEmitDrawEvents(true);
 #endif
 
@@ -770,7 +770,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 #if ENABLE_RESIDENCY_MANAGEMENT
 	if (!CVarResidencyManagement.GetValueOnAnyThread())
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("D3D12 resource residency management is disabled."));
+		UE_LOGF(LogD3D12RHI, Log, "D3D12 resource residency management is disabled.");
 		GEnableResidencyManagement = false;
 	}
 #endif // ENABLE_RESIDENCY_MANAGEMENT
@@ -827,7 +827,7 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 	if (Desc.NumDeviceNodes > 1)
 	{
 		GNumExplicitGPUsForRendering = Desc.NumDeviceNodes;
-		UE_LOG(LogD3D12RHI, Log, TEXT("Enabling multi-GPU with %d nodes"), Desc.NumDeviceNodes);
+		UE_LOGF(LogD3D12RHI, Log, "Enabling multi-GPU with %d nodes", Desc.NumDeviceNodes);
 	}
 #endif
 
@@ -1003,7 +1003,7 @@ void FD3D12Adapter::CreateD3DInfoQueue()
 
 				if (GD3D12CallBackCookie == 0)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12InfoQueue1::RegisterMessageCallback failed."));
+					UE_LOGF(LogD3D12RHI, Log, "ID3D12InfoQueue1::RegisterMessageCallback failed.");
 				}
 
 				pd3dInfoQueue1->Release();
@@ -1045,63 +1045,63 @@ void FD3D12Adapter::InitializeDevices()
 		// See if we can get any newer device interfaces (to use newer D3D12 features).
 		if (D3D12RHI_ShouldForceCompatibility())
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("Forcing D3D12 compatibility."));
+			UE_LOGF(LogD3D12RHI, Log, "Forcing D3D12 compatibility.");
 		}
 		else
 		{
 #if D3D12_MAX_DEVICE_INTERFACE >= 1
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice1.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device1 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device1 is supported.");
 			}
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 2
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice2.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device2 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device2 is supported.");
 			}
 
 			if (RootDevice1 == nullptr || RootDevice2 == nullptr)
 			{
 				// Note: we require Windows 1703 in FD3D12DynamicRHIModule::IsSupported()
 				// If we still lack support, the user's drivers could be out of date.
-				UE_LOG(LogD3D12RHI, Fatal, TEXT("Missing full support for Direct3D 12. Please update to the latest drivers."));
+				UE_LOGF(LogD3D12RHI, Fatal, "Missing full support for Direct3D 12. Please update to the latest drivers.");
 			}
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 3
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice3.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device3 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device3 is supported.");
 			}
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 4
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice4.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device4 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device4 is supported.");
 			}
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 5
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice5.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device5 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device5 is supported.");
 			}
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 6
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice6.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device6 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device6 is supported.");
 			}
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 7
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice7.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device7 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device7 is supported.");
 			}
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 8
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice8.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device8 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device8 is supported.");
 
 				// D3D12_HEAP_FLAG_CREATE_NOT_ZEROED is supported
 				bHeapNotZeroedSupported = true;
@@ -1110,25 +1110,25 @@ void FD3D12Adapter::InitializeDevices()
 #if D3D12_MAX_DEVICE_INTERFACE >= 9
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice9.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device9 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device9 is supported.");
 			}
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 10
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice10.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device10 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device10 is supported.");
 			}
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 11
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice11.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device11 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device11 is supported.");
 			}
 #endif
 #if D3D12_MAX_DEVICE_INTERFACE >= 12
 			if (SUCCEEDED(RootDevice->QueryInterface(IID_PPV_ARGS(RootDevice12.GetInitReference()))))
 			{
-				UE_LOG(LogD3D12RHI, Log, TEXT("ID3D12Device12 is supported."));
+				UE_LOGF(LogD3D12RHI, Log, "ID3D12Device12 is supported.");
 			}
 #endif
 
@@ -1174,7 +1174,7 @@ void FD3D12Adapter::InitializeDevices()
 			{
 				GRHIGlobals.bSupportsBindless = (GMaxRHIFeatureLevel > ERHIFeatureLevel::SM5);
 				GRHIGlobals.bSupportsDescriptorRange = GRHIGlobals.bSupportsBindless;
-				UE_LOG(LogD3D12RHI, Log, TEXT("Bindless is supported. MaxNonSamplerDescriptors: %d, MaxSamplerDescriptors: %d"), MaxNonSamplerDescriptors, MaxSamplerDescriptors);
+				UE_LOGF(LogD3D12RHI, Log, "Bindless is supported. MaxNonSamplerDescriptors: %d, MaxSamplerDescriptors: %d", MaxNonSamplerDescriptors, MaxSamplerDescriptors);
 			}
 
 			{
@@ -1184,8 +1184,8 @@ void FD3D12Adapter::InitializeDevices()
 				GRHISupportsStencilRefFromPixelShader = (Features.PSSpecifiedStencilRefSupported != 0);
 				GRHISupportsRasterOrderViews = (Features.ROVsSupported != 0);
 
-				UE_LOG(LogD3D12RHI, Log, TEXT("Stencil ref from pixel shader is %s"), GRHISupportsStencilRefFromPixelShader ? TEXT("supported") : TEXT("not supported"));
-				UE_LOG(LogD3D12RHI, Log, TEXT("Raster order views are %s"), GRHISupportsRasterOrderViews ? TEXT("supported") : TEXT("not supported"));
+				UE_LOGF(LogD3D12RHI, Log, "Stencil ref from pixel shader is %ls", GRHISupportsStencilRefFromPixelShader ? TEXT("supported") : TEXT("not supported"));
+				UE_LOGF(LogD3D12RHI, Log, "Raster order views are %ls", GRHISupportsRasterOrderViews ? TEXT("supported") : TEXT("not supported"));
 			}
 
 			// Detect availability of shader model 6.0 wave operations
@@ -1197,7 +1197,7 @@ void FD3D12Adapter::InitializeDevices()
 				GRHIMaximumWaveSize = Features.WaveLaneCountMax;
 				if (GRHISupportsWaveOperations)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("Wave Operations are supported (wave size: min=%d max=%d)."), GRHIMinimumWaveSize, GRHIMaximumWaveSize);
+					UE_LOGF(LogD3D12RHI, Log, "Wave Operations are supported (wave size: min=%d max=%d).", GRHIMinimumWaveSize, GRHIMaximumWaveSize);
 					int32 MaximumWaveSizeLimit;
 					if (FParse::Value(FCommandLine::Get(), TEXT("-wavesizelimit="), MaximumWaveSizeLimit))
 					{
@@ -1260,19 +1260,19 @@ void FD3D12Adapter::InitializeDevices()
 				}();
 
 			const auto BoolToYesNo = [](bool bValue) { return bValue ? TEXT("Yes") : TEXT("No"); };
-			UE_LOG(LogD3D12RHI, Log, TEXT("     Legacy Barriers Present in Build: %s"), BoolToYesNo(!!D3D12RHI_SUPPORTS_LEGACY_BARRIERS));
-			UE_LOG(LogD3D12RHI, Log, TEXT("   Enhanced Barriers Present in Build: %s"), BoolToYesNo(!!D3D12RHI_SUPPORTS_ENHANCED_BARRIERS));
-			UE_LOG(LogD3D12RHI, Log, TEXT("     Enhanced Barriers Driver Support: %s"), BoolToYesNo(bEnhancedBarriersSupported));
-			UE_LOG(LogD3D12RHI, Log, TEXT("Preferred Barrier Implementation Type: %s"), GetImplementationTypeString(PreferredBarrierImplType));
+			UE_LOGF(LogD3D12RHI, Log, "     Legacy Barriers Present in Build: %ls", BoolToYesNo(!!D3D12RHI_SUPPORTS_LEGACY_BARRIERS));
+			UE_LOGF(LogD3D12RHI, Log, "   Enhanced Barriers Present in Build: %ls", BoolToYesNo(!!D3D12RHI_SUPPORTS_ENHANCED_BARRIERS));
+			UE_LOGF(LogD3D12RHI, Log, "     Enhanced Barriers Driver Support: %ls", BoolToYesNo(bEnhancedBarriersSupported));
+			UE_LOGF(LogD3D12RHI, Log, "Preferred Barrier Implementation Type: %ls", GetImplementationTypeString(PreferredBarrierImplType));
 
 			check(!Barriers);
 			Barriers = TUniquePtr<FD3D12BarriersFactory::BarriersForAdapterType>(FD3D12BarriersFactory::CreateBarriersForAdapter(PreferredBarrierImplType));
 			check(Barriers);
 			if (!Barriers)
 			{
-				UE_LOG(LogD3D12RHI, Fatal, TEXT("Unable to find a D3D12 barrier implementation!"));
+				UE_LOGF(LogD3D12RHI, Fatal, "Unable to find a D3D12 barrier implementation!");
 			}
-			UE_LOG(LogD3D12RHI, Log, TEXT("        Chosen Barrier Implementation: %s"), Barriers->GetImplementationName());
+			UE_LOGF(LogD3D12RHI, Log, "        Chosen Barrier Implementation: %ls", Barriers->GetImplementationName());
 
 			GRHITransitionPrivateData_SizeInBytes = Barriers->GetTransitionDataSizeBytes();
 			GRHITransitionPrivateData_AlignInBytes = Barriers->GetTransitionDataAlignmentBytes();
@@ -1297,7 +1297,7 @@ void FD3D12Adapter::InitializeDevices()
 					{
 						if (bRayTracingAllowedOnCurrentShaderPlatform)
 						{
-							UE_LOG(LogD3D12RHI, Log, TEXT("D3D12 ray tracing tier 1.1 and bindless resources are supported."));
+							UE_LOGF(LogD3D12RHI, Log, "D3D12 ray tracing tier 1.1 and bindless resources are supported.");
 
 							GRHISupportsRayTracing = RHISupportsRayTracing(GMaxRHIShaderPlatform);
 
@@ -1313,23 +1313,23 @@ void FD3D12Adapter::InitializeDevices()
 						}
 						else
 						{
- 							UE_LOG(LogD3D12RHI, Log, TEXT("Ray tracing is disabled because SM6 shader platform is required."));
+ 							UE_LOGF(LogD3D12RHI, Log, "Ray tracing is disabled because SM6 shader platform is required.");
 						}
 					}
 					else if (GRHIGlobals.bSupportsBindless)
 					{
-						UE_LOG(LogD3D12RHI, Log, TEXT("Ray tracing is disabled because bindless resources are not supported (Shader Model 6.6 and Resource Binding Tier 3 are required)."));
+						UE_LOGF(LogD3D12RHI, Log, "Ray tracing is disabled because bindless resources are not supported (Shader Model 6.6 and Resource Binding Tier 3 are required).");
 					}
 					else
 					{
-						UE_LOG(LogD3D12RHI, Log, TEXT("Ray tracing is disabled because D3D12 ray tracing tier 1.1 is required but only tier 1.0 is supported."));
+						UE_LOGF(LogD3D12RHI, Log, "Ray tracing is disabled because D3D12 ray tracing tier 1.1 is required but only tier 1.0 is supported.");
 					}
 				}
 				else if (D3D12Caps5.RaytracingTier == D3D12_RAYTRACING_TIER_NOT_SUPPORTED 
 					&& bRenderDocPresent
 					&& !FParse::Param(FCommandLine::Get(), TEXT("noraytracing")))
 				{
-					UE_LOG(LogD3D12RHI, Warning, TEXT("Ray Tracing is disabled because the RenderDoc plugin is currently not compatible with D3D12 ray tracing."));
+					UE_LOGF(LogD3D12RHI, Warning, "Ray Tracing is disabled because the RenderDoc plugin is currently not compatible with D3D12 ray tracing.");
 				}
 			}
 #endif // PLATFORM_WINDOWS
@@ -1374,23 +1374,23 @@ void FD3D12Adapter::InitializeDevices()
 
 				if (D3D12Caps7.MeshShaderTier >= D3D12_MESH_SHADER_TIER_1)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("Mesh shader tier 1.0 is supported"));
+					UE_LOGF(LogD3D12RHI, Log, "Mesh shader tier 1.0 is supported");
 				}
 
 				if (D3D12Caps9.AtomicInt64OnTypedResourceSupported)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("AtomicInt64OnTypedResource is supported"));
+					UE_LOGF(LogD3D12RHI, Log, "AtomicInt64OnTypedResource is supported");
 					GRHISupportsAtomicUInt64 = true;
 				}
 
 				if (D3D12Caps9.AtomicInt64OnGroupSharedSupported)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("AtomicInt64OnGroupShared is supported"));
+					UE_LOGF(LogD3D12RHI, Log, "AtomicInt64OnGroupShared is supported");
 				}
 
 				if (D3D12Caps11.AtomicInt64OnDescriptorHeapResourceSupported)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("AtomicInt64OnDescriptorHeapResource is supported"));
+					UE_LOGF(LogD3D12RHI, Log, "AtomicInt64OnDescriptorHeapResource is supported");
 				}
 
 				if (D3D12Caps9.AtomicInt64OnTypedResourceSupported && D3D12Caps11.AtomicInt64OnDescriptorHeapResourceSupported)
@@ -1400,11 +1400,11 @@ void FD3D12Adapter::InitializeDevices()
 
 				if (GRHISupportsDX12AtomicUInt64)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("Shader Model 6.6 atomic64 is supported"));
+					UE_LOGF(LogD3D12RHI, Log, "Shader Model 6.6 atomic64 is supported");
 				}
 				else
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("Shader Model 6.6 atomic64 is not supported"));
+					UE_LOGF(LogD3D12RHI, Log, "Shader Model 6.6 atomic64 is not supported");
 				}
 
 #if D3D12_MAX_FEATURE_OPTIONS >= 21
@@ -1414,14 +1414,14 @@ void FD3D12Adapter::InitializeDevices()
 #if D3D12_RHI_WORKGRAPHS
 				if (D3D12Caps21.WorkGraphsTier != D3D12_WORK_GRAPHS_TIER_NOT_SUPPORTED)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("Work Graphs are supported"));
+					UE_LOGF(LogD3D12RHI, Log, "Work Graphs are supported");
 					GRHIGlobals.SupportsShaderWorkGraphsTier1 = true;
 				}
 #endif // D3D12_RHI_WORKGRAPHS
 #if D3D12_RHI_WORKGRAPHS_GRAPHICS
 				if (D3D12Caps21.WorkGraphsTier >= D3D12_WORK_GRAPHS_TIER_1_1)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("Work Graphs Tier 1.1 is supported"));
+					UE_LOGF(LogD3D12RHI, Log, "Work Graphs Tier 1.1 is supported");
 					GRHIGlobals.SupportsShaderWorkGraphsTier1_1 = true;
 				}
 #endif // D3D12_RHI_WORKGRAPHS_GRAPHICS

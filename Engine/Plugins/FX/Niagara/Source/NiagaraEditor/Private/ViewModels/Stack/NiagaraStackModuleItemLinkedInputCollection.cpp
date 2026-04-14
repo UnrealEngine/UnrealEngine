@@ -116,7 +116,7 @@ void UNiagaraStackModuleItemLinkedInputCollection::RefreshChildrenInternal(const
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid Stack Graph - Function call node has invalid history count!"));
+			UE_LOGF(LogNiagaraEditor, Log, "Invalid Stack Graph - Function call node has invalid history count!");
 		}
 
 		auto SortNewChildrenPred = [](const UNiagaraStackEntry& EntryA, const UNiagaraStackEntry& EntryB) {

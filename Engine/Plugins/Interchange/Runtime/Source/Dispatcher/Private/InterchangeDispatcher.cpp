@@ -121,9 +121,9 @@ namespace UE
 				}
 			}
 
-			UE_CLOG(TaskState == ETaskState::ProcessOk, LogInterchangeDispatcher, Verbose, TEXT("Json processed: %s"), *JsonDescription);
-			UE_CLOG(TaskState == ETaskState::UnTreated, LogInterchangeDispatcher, Warning, TEXT("Json resubmitted: %s"), *JsonDescription);
-			UE_CLOG(TaskState == ETaskState::ProcessFailed, LogInterchangeDispatcher, Error, TEXT("Json processing failure: %s"), *JsonDescription);
+			UE_CLOGF(TaskState == ETaskState::ProcessOk, LogInterchangeDispatcher, Verbose, "Json processed: %ls", *JsonDescription);
+			UE_CLOGF(TaskState == ETaskState::UnTreated, LogInterchangeDispatcher, Warning, "Json resubmitted: %ls", *JsonDescription);
+			UE_CLOGF(TaskState == ETaskState::ProcessFailed, LogInterchangeDispatcher, Error, "Json processing failure: %ls", *JsonDescription);
 		}
 
 		void FInterchangeDispatcher::GetTaskState(int32 TaskIndex, ETaskState& TaskState, double& TaskRunningStateStartTime)
@@ -199,7 +199,7 @@ namespace UE
 		{
 			if (!IsValid())
 			{
-				UE_LOG(LogInterchangeDispatcher, Error, TEXT("Cannot execute tasks before starting the process"));
+				UE_LOGF(LogInterchangeDispatcher, Error, "Cannot execute tasks before starting the process");
 				return;
 			}
 
@@ -217,13 +217,12 @@ namespace UE
 
 			if (!IsOver())
 			{
-				UE_LOG(LogInterchangeDispatcher, Warning,
-					   TEXT("Begin local processing. (Multi Process failed to consume all the tasks)\n")
-					   TEXT("See workers logs: %sPrograms/InterchangeWorker/Saved/Logs"), *FPaths::ConvertRelativePathToFull(FPaths::EngineDir()));
+				UE_LOGF(LogInterchangeDispatcher, Warning,
+					   "Begin local processing. (Multi Process failed to consume all the tasks)\n" "See workers logs: %lsPrograms/InterchangeWorker/Saved/Logs", *FPaths::ConvertRelativePathToFull(FPaths::EngineDir()));
 			}
 			else
 			{
-				UE_LOG(LogInterchangeDispatcher, Verbose, TEXT("Multi Process ended and consumed all the tasks"));
+				UE_LOGF(LogInterchangeDispatcher, Verbose, "Multi Process ended and consumed all the tasks");
 			}
 		}
 
@@ -296,7 +295,7 @@ namespace UE
 
 						if (!FPaths::FileExists(Path))
 						{
-							UE_LOG(LogInterchangeDispatcher, Display, TEXT("InterchangeWorker executable not found. Expected location: %s"), *FPaths::ConvertRelativePathToFull(Path));
+							UE_LOGF(LogInterchangeDispatcher, Display, "InterchangeWorker executable not found. Expected location: %ls", *FPaths::ConvertRelativePathToFull(Path));
 						}
 						return Path;
 					}();

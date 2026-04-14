@@ -108,7 +108,7 @@ struct AndroidESPImpl
 
 		if (!Surface)
 		{
-			UE_LOG(LogRHI, Warning, TEXT("GetGLSurfaceFromWindowContainer: surface context not found for the given window"));
+			UE_LOGF(LogRHI, Warning, "GetGLSurfaceFromWindowContainer: surface context not found for the given window");
 		}
 		return Surface;
 	}
@@ -203,7 +203,7 @@ void AndroidEGL::ResetDisplay()
 
 		if (eglMakeCurrent(PImplData->EGLDisplay.eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_FALSE)
 		{
-			UE_LOG(LogRHI, Warning, TEXT("eglMakeCurrent failed in ResetDisplay: 0x%x"), eglGetError());
+			UE_LOGF(LogRHI, Warning, "eglMakeCurrent failed in ResetDisplay: 0x%x", eglGetError());
 		}
 	}
 }
@@ -548,7 +548,7 @@ void AndroidEGL::SetRenderContextWindowSurface(const TOptional<FAndroidWindow::F
 	FPlatformOpenGLSurfaceContext* Surface = PImplData->GetGLSurfaceFromWindowContainer(WindowContainer);
 	if (!Surface)
 	{
-		UE_LOG(LogRHI, Warning, TEXT("AndroidEGL::SetRenderContextWindowSurface: no surface context available, aborting"));
+		UE_LOGF(LogRHI, Warning, "AndroidEGL::SetRenderContextWindowSurface: no surface context available, aborting");
 		return;
 	}
 
@@ -1035,7 +1035,7 @@ void AndroidEGL::RefreshWindowSize(const TOptional<FAndroidWindow::FNativeAccess
 					FPlatformOpenGLSurfaceContext* Surface = PImplData->GetSurfaceFromAndroidWindow(AndroidWindowPtr);
 					if (!Surface)
 					{
-						UE_LOG(LogAndroid, Warning, TEXT("AndroidEGL::RefreshWindowSize surface context not found, skipping resize"));
+						UE_LOGF(LogAndroid, Warning, "AndroidEGL::RefreshWindowSize surface context not found, skipping resize");
 						return;
 					}
 					UE_LOGF(LogAndroid, Log, "AndroidEGL::RefreshWindowSize updating window size = %d, %d, cached size : %d, %d tid : %d", WindowRect.Right, WindowRect.Bottom, Surface->CachedWindowRect.Right, Surface->CachedWindowRect.Bottom, FPlatformTLS::GetCurrentThreadId());

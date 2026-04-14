@@ -33,8 +33,8 @@ void FAvaRundownPlaybackClientWatcher::TryRestorePlaySubPage(int InPageId, const
 	// Ensure the specified channel exists.
 	if (UAvaBroadcast::Get().GetChannelIndex(ChannelFName) == INDEX_NONE)
 	{
-		UE_LOG(LogAvaRundown, Error,
-			TEXT("%s Received a playback object on channel \"%s\" which doesn't exist locally. Playback Server should be reset."),
+		UE_LOGF(LogAvaRundown, Error,
+			"%ls Received a playback object on channel \"%ls\" which doesn't exist locally. Playback Server should be reset.",
 			*GetBriefFrameInfo(), *InEventArgs.ChannelName);
 		return;
 	}
@@ -47,8 +47,8 @@ void FAvaRundownPlaybackClientWatcher::TryRestorePlaySubPage(int InPageId, const
 
 	if (SubPageIndex == INDEX_NONE)
 	{
-		UE_LOG(LogAvaRundown, Error,
-			TEXT("%s Asset mismatch (expected (any of): \"%s\", received: \"%s\") for restoring page %d. Playback Server should be reset."),
+		UE_LOGF(LogAvaRundown, Error,
+			"%ls Asset mismatch (expected (any of): \"%ls\", received: \"%ls\") for restoring page %d. Playback Server should be reset.",
 			*GetBriefFrameInfo(),
 			*FString::JoinBy(PageToRestore.GetAssetPaths(Rundown), TEXT(","), [](const FSoftObjectPath& Path){ return Path.ToString();}),
 			*InEventArgs.AssetPath.ToString(), InPageId);
@@ -57,7 +57,7 @@ void FAvaRundownPlaybackClientWatcher::TryRestorePlaySubPage(int InPageId, const
 
 	if (!Rundown->RestorePlaySubPage(InPageId, SubPageIndex, InEventArgs.InstanceId, bIsPreview, ChannelFName))
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("%s Failed to restore page %d. Playback Server should be reset."), *GetBriefFrameInfo(), InPageId);
+		UE_LOGF(LogAvaRundown, Error, "%ls Failed to restore page %d. Playback Server should be reset.", *GetBriefFrameInfo(), InPageId);
 	}
 }
 
@@ -84,8 +84,8 @@ void FAvaRundownPlaybackClientWatcher::HandlePlaybackStatusChanged(IAvaPlaybackC
 	// If a playback instance is stopping, stop corresponding page (if any).
 	if (bWasRunning && !bIsRunning)
 	{
-		UE_LOG(LogAvaRundown, Verbose, 
-			TEXT("%s Playback Client Watcher: Detected asset stopping Id:%s from Server \"%s\"."),
+		UE_LOGF(LogAvaRundown, Verbose, 
+			"%ls Playback Client Watcher: Detected asset stopping Id:%ls from Server \"%ls\".",
 			*UE::AvaPlayback::Utils::GetBriefFrameInfo(), *InEventArgs.InstanceId.ToString(), *InEventArgs.ServerName);
 
 		for (UAvaRundownPagePlayer* PagePlayer : Rundown->PagePlayers)
@@ -97,12 +97,12 @@ void FAvaRundownPlaybackClientWatcher::HandlePlaybackStatusChanged(IAvaPlaybackC
 				{
 					if (InstancePlayer->SourceAssetPath != InEventArgs.AssetPath)
 					{
-						UE_LOG(LogAvaRundown, Error, TEXT("%s Playback Client Watcher: Instance Id:%s asset path mismatch in page player %d."),
+						UE_LOGF(LogAvaRundown, Error, "%ls Playback Client Watcher: Instance Id:%ls asset path mismatch in page player %d.",
 							*UE::AvaPlayback::Utils::GetBriefFrameInfo(), *InEventArgs.InstanceId.ToString(), PagePlayer->PageId);
 						continue;
 					}
 
-					UE_LOG(LogAvaRundown, Verbose, TEXT("%s Playback Client Watcher: Stopping Instance Id:%s in page player %d."),
+					UE_LOGF(LogAvaRundown, Verbose, "%ls Playback Client Watcher: Stopping Instance Id:%ls in page player %d.",
 						*UE::AvaPlayback::Utils::GetBriefFrameInfo(), *InEventArgs.InstanceId.ToString(), PagePlayer->PageId);
 					
 					InstancePlayer->Stop();
@@ -111,7 +111,7 @@ void FAvaRundownPlaybackClientWatcher::HandlePlaybackStatusChanged(IAvaPlaybackC
 				// If we stopped all the instance players, stop the page (to broadcast events).
 				if (!PagePlayer->IsPlaying())
 				{
-					UE_LOG(LogAvaRundown, Verbose, TEXT("%s Playback Client Watcher: Stopping Page player %d, no more instances playing."),
+					UE_LOGF(LogAvaRundown, Verbose, "%ls Playback Client Watcher: Stopping Page player %d, no more instances playing.",
 						*UE::AvaPlayback::Utils::GetBriefFrameInfo(), PagePlayer->PageId);
 
 					PagePlayer->Stop();	
@@ -139,8 +139,8 @@ void FAvaRundownPlaybackClientWatcher::HandlePlaybackStatusChanged(IAvaPlaybackC
 			const TSharedPtr<FAvaPlaybackInstance> LocalPlaybackInstance = IAvaMediaModule::Get().GetLocalPlaybackManager().FindPlaybackInstance(InEventArgs.InstanceId, InEventArgs.AssetPath, InEventArgs.ChannelName);
 			if (LocalPlaybackInstance && LocalPlaybackInstance->GetInstanceUserData() != *RemoteUserData)
 			{
-				UE_LOG(LogAvaRundown, Error, 
-					TEXT("%s Playback Client Watcher: Playback Instance Id:%s on server \"%s\": user data mismatch \"%s\", local user data: \"%s\"."),
+				UE_LOGF(LogAvaRundown, Error, 
+					"%ls Playback Client Watcher: Playback Instance Id:%ls on server \"%ls\": user data mismatch \"%ls\", local user data: \"%ls\".",
 					*UE::AvaPlayback::Utils::GetBriefFrameInfo(),
 					*InEventArgs.InstanceId.ToString(), *InEventArgs.ServerName, *(*RemoteUserData), *LocalPlaybackInstance->GetInstanceUserData());
 			}

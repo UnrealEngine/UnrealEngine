@@ -97,7 +97,7 @@ void UPaperTileMap::Serialize(FArchive& Ar)
 
 	if (SpriteCollisionDomain == ESpriteCollisionMode::Use2DPhysics)
 	{
-		UE_LOG(LogPaper2D, Warning, TEXT("PaperTileMap '%s' was using 2D physics which has been removed, it has been switched to 3D physics."), *GetPathName());
+		UE_LOGF(LogPaper2D, Warning, "PaperTileMap '%ls' was using 2D physics which has been removed, it has been switched to 3D physics.", *GetPathName());
 		SpriteCollisionDomain = ESpriteCollisionMode::Use3DPhysics;
 	}
 }

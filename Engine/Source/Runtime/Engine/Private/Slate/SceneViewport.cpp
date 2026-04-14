@@ -107,7 +107,7 @@ FSceneViewport::~FSceneViewport()
 #endif
 	{
 		// TEMP: Try to figure out missing SceneViewport during UGameEngine::OnGameWindowClosed
-		UE_LOG(LogViewport, Log, TEXT("FSceneViewport::~FSceneViewport call stack:"));
+		UE_LOGF(LogViewport, Log, "FSceneViewport::~FSceneViewport call stack:");
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Log);
 	}
 #endif

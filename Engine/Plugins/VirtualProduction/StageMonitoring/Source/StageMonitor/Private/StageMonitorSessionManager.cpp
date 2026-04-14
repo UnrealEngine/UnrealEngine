@@ -117,12 +117,12 @@ void FStageMonitorSessionManager::OnLoadSessionCompletedTask(const TSharedPtr<FS
 	bool bWasSuccessful = true;
 	if (InError.IsEmpty())
 	{
-		UE_LOG(LogStageMonitor, Log, TEXT("Loaded Stage Session from '%s'"), *FileName);
+		UE_LOGF(LogStageMonitor, Log, "Loaded Stage Session from '%ls'", *FileName);
 		LoadedSession = InLoadedSession;
 	}
 	else
 	{
-		UE_LOG(LogStageMonitor, Error, TEXT("Error loading file '%s': %s"), *FileName, *InError)
+		UE_LOGF(LogStageMonitor, Error, "Error loading file '%ls': %ls", *FileName, *InError)
 		bWasSuccessful = false;
 	}
 
@@ -135,11 +135,11 @@ void FStageMonitorSessionManager::OnSaveSessionCompletedTask(const FString& File
 	bool bWasSuccessful = true;
 	if (InError.IsEmpty())
 	{
-		UE_LOG(LogStageMonitor, Log, TEXT("Saving current stage session to file '%s' was successful"), *FileName);
+		UE_LOGF(LogStageMonitor, Log, "Saving current stage session to file '%ls' was successful", *FileName);
 	}
 	else
 	{
-		UE_LOG(LogStageMonitor, Error, TEXT("Saving file '%s' failed: %s"), *FileName, *InError);
+		UE_LOGF(LogStageMonitor, Error, "Saving file '%ls' failed: %ls", *FileName, *InError);
 		bWasSuccessful = false;
 	}
 
@@ -201,7 +201,7 @@ void FStageMonitorSessionManager::LoadSessionTask_AnyThread(const FString& FileN
 						}
 						else
 						{
-							UE_LOG(LogStageMonitor, Warning, TEXT("Could not convert JsonObject to Stage Session Provider structure"));
+							UE_LOGF(LogStageMonitor, Warning, "Could not convert JsonObject to Stage Session Provider structure");
 						}
 					}
 
@@ -222,12 +222,12 @@ void FStageMonitorSessionManager::LoadSessionTask_AnyThread(const FString& FileN
 								}
 								else
 								{
-									UE_LOG(LogStageMonitor, Warning, TEXT("Could not convert JsonObject to StageSessionEntry of type '%s'"), *EntryType);
+									UE_LOGF(LogStageMonitor, Warning, "Could not convert JsonObject to StageSessionEntry of type '%ls'", *EntryType);
 								}
 							}
 							else
 							{
-								UE_LOG(LogStageMonitor, Warning, TEXT("Could not find UStruct of type '%s'"), *EntryType);
+								UE_LOGF(LogStageMonitor, Warning, "Could not find UStruct of type '%ls'", *EntryType);
 							}
 						}
 					}
@@ -298,7 +298,7 @@ void FStageMonitorSessionManager::SaveSessionTask_AnyThread(const FString& FileN
 				}
 				else
 				{
-					UE_LOG(LogStageMonitor, Warning, TEXT("Failed to convert provider ('%s) struct to Json"), *Provider.Descriptor.FriendlyName.ToString());
+					UE_LOGF(LogStageMonitor, Warning, "Failed to convert provider ('%ls) struct to Json", *Provider.Descriptor.FriendlyName.ToString());
 				}
 			}
 
@@ -342,7 +342,7 @@ void FStageMonitorSessionManager::SaveSessionTask_AnyThread(const FString& FileN
 							}
 							else
 							{
-								UE_LOG(LogStageMonitor, Warning, TEXT("Failed to convert session entry of type '%s' to Json"), *EntryType.ToString());
+								UE_LOGF(LogStageMonitor, Warning, "Failed to convert session entry of type '%ls' to Json", *EntryType.ToString());
 							}
 						}
 					}
@@ -363,7 +363,7 @@ void FStageMonitorSessionManager::SaveSessionTask_AnyThread(const FString& FileN
 				}
 				else
 				{
-					UE_LOG(LogStageMonitor, Warning, TEXT("Failed to convert session entry of type '%s' to Json"), *EntryType.ToString());
+					UE_LOGF(LogStageMonitor, Warning, "Failed to convert session entry of type '%ls' to Json", *EntryType.ToString());
 				}
 			}
 

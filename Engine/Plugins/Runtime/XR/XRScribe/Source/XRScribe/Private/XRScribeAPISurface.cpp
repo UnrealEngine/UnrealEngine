@@ -705,22 +705,22 @@ EXRScribeRunMode DetermineRunMode(EXRScribeRunMode FallbackRunMode, FString& Emu
 	bEmulationCLI = FParse::Value(FCommandLine::Get(), TEXT("-xremu="), RequestedEmulationProfile);
 	if (bEmulationCLI)
 	{
-		UE_LOG(LogXRScribeAPI, Log, TEXT("xremu command-line argument detected to emulate built-in capture"));
+		UE_LOGF(LogXRScribeAPI, Log, "xremu command-line argument detected to emulate built-in capture");
 
 		FString ExtrasDir = IPluginManager::Get().FindPlugin("XRScribe")->GetBaseDir() / TEXT("Extras");
 		if (RequestedEmulationProfile == TEXT("mq2"))
 		{
 			EmulationLoadPath = ExtrasDir / TEXT("mq2.xrs");
-			UE_LOG(LogXRScribeAPI, Log, TEXT("mq2 built-in capture requested"));
+			UE_LOGF(LogXRScribeAPI, Log, "mq2 built-in capture requested");
 		}
 		else if (RequestedEmulationProfile == TEXT("vi"))
 		{
 			EmulationLoadPath = ExtrasDir / TEXT("vi.xrs");
-			UE_LOG(LogXRScribeAPI, Log, TEXT("vi built-in capture requested"));
+			UE_LOGF(LogXRScribeAPI, Log, "vi built-in capture requested");
 		}
 		else
 		{
-			UE_LOG(LogXRScribeAPI, Warning, TEXT("Unknown built-in capture, deferring to config run-mode"));
+			UE_LOGF(LogXRScribeAPI, Warning, "Unknown built-in capture, deferring to config run-mode");
 			bEmulationCLI = false;
 		}
 	}
@@ -753,7 +753,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogXRScribeAPI, Warning, TEXT("Invalid run mode override specified (%d), ignoring"), Fallback);
+			UE_LOGF(LogXRScribeAPI, Warning, "Invalid run mode override specified (%d), ignoring", Fallback);
 		}
 	}
 
@@ -766,34 +766,34 @@ public:
 
 		if (SelectedRunMode == EXRScribeRunMode::Capture)
 		{
-			UE_LOG(LogXRScribeAPI, Log, TEXT("Capture layer selected"));
+			UE_LOGF(LogXRScribeAPI, Log, "Capture layer selected");
 
 			if (InChainedGetProcAddr != nullptr)
 			{
-				UE_LOG(LogXRScribeAPI, Log, TEXT("Valid PFN_xrGetInstanceProcAddr handed off to Capture Layer"));
+				UE_LOGF(LogXRScribeAPI, Log, "Valid PFN_xrGetInstanceProcAddr handed off to Capture Layer");
 				ActiveLayer = CaptureLayer;
 				CaptureLayer->SetChainedGetProcAddr(ChainedGetProcAddr);
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogXRScribeAPI, Warning, TEXT("Invalid PFN_xrGetInstanceProcAddr, Capture Layer disabled"));
+				UE_LOGF(LogXRScribeAPI, Warning, "Invalid PFN_xrGetInstanceProcAddr, Capture Layer disabled");
 				return false;
 			}
 		}
 		else if (SelectedRunMode == EXRScribeRunMode::Emulate)
 		{
-			UE_LOG(LogXRScribeAPI, Log, TEXT("Emulation layer selected"));
+			UE_LOGF(LogXRScribeAPI, Log, "Emulation layer selected");
 			ActiveLayer = EmulationLayer;
 			const bool bEmulationLoadedCapture = reinterpret_cast<FOpenXREmulationLayer*>(EmulationLayer.Get())->LoadCaptureFromFile(EmulationLoadPath);
 
 			if (bEmulationLoadedCapture)
 			{
-				UE_LOG(LogXRScribeAPI, Log, TEXT("Emulation Layer enabled"));
+				UE_LOGF(LogXRScribeAPI, Log, "Emulation Layer enabled");
 			}
 			else
 			{
-				UE_LOG(LogXRScribeAPI, Log, TEXT("Emulation Layer disabled - unable to load the capture file."));
+				UE_LOGF(LogXRScribeAPI, Log, "Emulation Layer disabled - unable to load the capture file.");
 			}
 
 			return bEmulationLoadedCapture;

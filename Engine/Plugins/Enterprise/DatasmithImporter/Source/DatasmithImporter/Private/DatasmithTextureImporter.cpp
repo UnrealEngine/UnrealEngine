@@ -108,7 +108,7 @@ bool FDatasmithTextureImporter::ResizeTextureElement(const TSharedPtr<IDatasmith
 
 	if (Filename.IsEmpty() || !FPaths::FileExists(Filename))
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Unable to find Texture file %s"), *Filename);
+		UE_LOGF(LogDatasmithImport, Warning, "Unable to find Texture file %ls", *Filename);
 		return false;
 	}
 
@@ -335,7 +335,7 @@ UTexture* FDatasmithTextureImporter::CreateIESTexture(const TSharedPtr<IDatasmit
 	FString Filename(TextureElement->GetFile());
 	if (Filename.IsEmpty() || !FPaths::FileExists(Filename))
 	{
-		UE_LOG(LogDatasmithImport, Error, TEXT("Unable to find ies file %s"), *Filename);
+		UE_LOGF(LogDatasmithImport, Error, "Unable to find ies file %ls", *Filename);
 
 		return nullptr;
 	}
@@ -347,7 +347,7 @@ UTexture* FDatasmithTextureImporter::CreateIESTexture(const TSharedPtr<IDatasmit
 	TArray<uint8> TextureData;
 	if (!(FFileHelper::LoadFileToArray(TextureData, *Filename) && TextureData.Num() > 0))
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("Unable to find Texture file %s"), *Filename);
+		UE_LOGF(LogDatasmithImport, Warning, "Unable to find Texture file %ls", *Filename);
 		return nullptr;
 	}
 

@@ -131,7 +131,7 @@ public:
 	FORCENOINLINE static void RegisterCueType(const FString& TypeName)
 	{
 		FRegisteredCueTypeInfo& RegisteredTypes = GetRegistedTypeInfo();
-		UE_LOG(LogNetworkPredictionCues, Verbose, TEXT("RegisterCueType %s @ 0x%X. (NumPending: %d) "), *TypeName, &TCue::ID, RegisteredTypes.CueTypes.Num());
+		UE_LOGF(LogNetworkPredictionCues, Verbose, "RegisterCueType %ls @ 0x%X. (NumPending: %d) ", *TypeName, &TCue::ID, RegisteredTypes.CueTypes.Num());
 
 		RegisteredTypes.bDirty = true;
 
@@ -156,7 +156,7 @@ public:
 			return;
 		}
 
-		UE_LOG(LogNetworkPredictionCues, Verbose, TEXT("UnregisterCueType 0x%X."), &TCue::ID);
+		UE_LOGF(LogNetworkPredictionCues, Verbose, "UnregisterCueType 0x%X.", &TCue::ID);
 
 		FRegisteredCueTypeInfo& RegisteredTypes = GetRegistedTypeInfo();
 
@@ -204,7 +204,7 @@ public:
 		FRegisteredCueTypeInfo& RegisteredTypes = GetRegistedTypeInfo();
 		if (RegisteredTypes.bDirty)
 		{
-			UE_LOG(LogNetworkPredictionCues, Verbose, TEXT("FinalizeTypes: 0x%X. %d Pending Types"), &RegisteredTypes, RegisteredTypes.CueTypes.Num());
+			UE_LOGF(LogNetworkPredictionCues, Verbose, "FinalizeTypes: 0x%X. %d Pending Types", &RegisteredTypes, RegisteredTypes.CueTypes.Num());
 			RegisteredTypes.bDirty = false;
 
 			RegisteredTypes.CueTypes.Sort([](const FTypeInfo& LHS, const FTypeInfo& RHS) { return LHS.TypeName < RHS.TypeName; });
@@ -216,7 +216,7 @@ public:
 				*TypeInfo.IDPtr = ++ID;
 				TypeInfoMap.Add(*TypeInfo.IDPtr) = TypeInfo;
 
-				UE_LOG(LogNetworkPredictionCues, Verbose, TEXT("    Cue %s assigned ID: %d (0x%X)"), *TypeInfo.TypeName, *TypeInfo.IDPtr, TypeInfo.IDPtr);
+				UE_LOGF(LogNetworkPredictionCues, Verbose, "    Cue %ls assigned ID: %d (0x%X)", *TypeInfo.TypeName, *TypeInfo.IDPtr, TypeInfo.IDPtr);
 			}
 
 			RegisteredTypes.InitDispatchTablesDelegate.Broadcast();
@@ -405,10 +405,10 @@ public:
 		else
 		{
 			// Trying to dispatch a Cue to a handler who doesn't have an implementation of HandleCue for this type (or forgot to register)
-			UE_LOG(LogNetworkPredictionCues, Warning, TEXT("Could not Find NetCue %s (ID: %d) in dispatch table (%d entries)."), *FGlobalCueTypeTable::Get().GetTypeName(SavedCue.ID), SavedCue.ID, CueTypeInfoMap.Num());
+			UE_LOGF(LogNetworkPredictionCues, Warning, "Could not Find NetCue %ls (ID: %d) in dispatch table (%d entries).", *FGlobalCueTypeTable::Get().GetTypeName(SavedCue.ID), SavedCue.ID, CueTypeInfoMap.Num());
 			for (auto MapIt : CueTypeInfoMap)
 			{
-				UE_LOG(LogNetworkPredictionCues, Warning, TEXT("  Have: %d"), MapIt.Key);
+				UE_LOGF(LogNetworkPredictionCues, Warning, "  Have: %d", MapIt.Key);
 			}
 		}
 	}
@@ -508,25 +508,25 @@ struct FNetSimCueDispatcher
 						{
 							// We've matched with an already predicted cue, so suppress this invocation and don't undo the predicted cue
 							ExistingCue.bPendingResimulateRollback = false;
-							UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Resimulated Cue %s matched existing cue. Suppressing Invocation. Time: %d"), *GetDebugName(), *FGlobalCueTypeTable::Get().GetTypeName(T::ID), Context.CurrentSimTime);
+							UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Resimulated Cue %ls matched existing cue. Suppressing Invocation. Time: %d", *GetDebugName(), *FGlobalCueTypeTable::Get().GetTypeName(T::ID), Context.CurrentSimTime);
 							return;
 						}
 					}
 
 
 					auto& SavedCue = GetBuffer(bTransient).Emplace_GetRef(T::ID, Context.Frame, Context.CurrentSimTime, bAllowRollback, bNetConfirmed, bSupportsResimulate, new TNetSimCueWrapper<T>(MoveTempIfPossible(NewCue)));
-					UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Invoking Cue %s during resimulate. Context: %d. Transient: %d. bAllowRollback: %d. bNetConfirmed: %d. Time: %d"), *GetDebugName(), *SavedCue.GetDebugName(), int(Context.TickContext), bTransient, bAllowRollback, bNetConfirmed, Context.CurrentSimTime);
+					UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Invoking Cue %ls during resimulate. Context: %d. Transient: %d. bAllowRollback: %d. bNetConfirmed: %d. Time: %d", *GetDebugName(), *SavedCue.GetDebugName(), int(Context.TickContext), bTransient, bAllowRollback, bNetConfirmed, Context.CurrentSimTime);
 				}
 				else
 				{
 					// Not resimulate case is simple: construct the new cue emplace in the appropriate list
 					auto& SavedCue = GetBuffer(bTransient).Emplace_GetRef(T::ID, Context.Frame, Context.CurrentSimTime, bAllowRollback, bNetConfirmed, bSupportsResimulate, new TNetSimCueWrapper<T>(Forward<ArgsType>(Args)...));
-					UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Invoking Cue %s. Context: %d. Transient: %d. bAllowRollback: %d. bNetConfirmed: %d. Time: %d"), *GetDebugName(), *SavedCue.GetDebugName(), int(Context.TickContext), bTransient, bAllowRollback, bNetConfirmed, Context.CurrentSimTime);
+					UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Invoking Cue %ls. Context: %d. Transient: %d. bAllowRollback: %d. bNetConfirmed: %d. Time: %d", *GetDebugName(), *SavedCue.GetDebugName(), int(Context.TickContext), bTransient, bAllowRollback, bNetConfirmed, Context.CurrentSimTime);
 				}
 			}
 			else
 			{
-				UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s .Suppressing Cue Invocation %s. Mask: %d. TickContext: %d. Time: %d"), *GetDebugName(), *FGlobalCueTypeTable::Get().GetTypeName(T::ID), int(TNetSimCueTraits<T>::SimTickMask()), (int32)Context.TickContext, Context.CurrentSimTime);
+				UE_LOGF(LogNetworkPredictionCues, Log, "%ls .Suppressing Cue Invocation %ls. Mask: %d. TickContext: %d. Time: %d", *GetDebugName(), *FGlobalCueTypeTable::Get().GetTypeName(T::ID), int(TNetSimCueTraits<T>::SimTickMask()), (int32)Context.TickContext, Context.CurrentSimTime);
 			}
 		}
 	}
@@ -623,7 +623,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 			// ReplicationTarget: Cues can be set to only replicate to interpolators
 			if (EnumHasAnyFlags(SerializedCue.ReplicationTarget, RecvReplicationMask) == false)
 			{
-				UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Discarding replicated NetSimCue %s that is not intended for us. CueMask: %d. Our Mask: %d"), *GetDebugName(), *SerializedCue.GetDebugName(), int(SerializedCue.ReplicationTarget), int(RecvReplicationMask));
+				UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Discarding replicated NetSimCue %ls that is not intended for us. CueMask: %d. Our Mask: %d", *GetDebugName(), *SerializedCue.GetDebugName(), int(SerializedCue.ReplicationTarget), int(RecvReplicationMask));
 				continue;
 			}
 
@@ -633,13 +633,13 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 			{
 				if (SerializedCue.Frame <= LastRecvFrame)
 				{
-					UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Discarding replicated NetSimCue %s because it is older (%d) than confirmed frame (%d). CueMask: %d. Our Mask: %d"), *GetDebugName(), *SerializedCue.GetDebugName(), SerializedCue.Frame, LastRecvFrame, int(SerializedCue.ReplicationTarget), int(RecvReplicationMask));
+					UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Discarding replicated NetSimCue %ls because it is older (%d) than confirmed frame (%d). CueMask: %d. Our Mask: %d", *GetDebugName(), *SerializedCue.GetDebugName(), SerializedCue.Frame, LastRecvFrame, int(SerializedCue.ReplicationTarget), int(RecvReplicationMask));
 					continue;
 				}
 			}
 			else if (SerializedCue.Time <= LastRecvMS)
 			{
-				UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Discarding replicated NetSimCue %s because it is older (%d) than confirmed TimeMS (%d). CueMask: %d. Our Mask: %d"), *GetDebugName(), *SerializedCue.GetDebugName(), SerializedCue.Frame, LastRecvFrame, int(SerializedCue.ReplicationTarget), int(RecvReplicationMask));
+				UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Discarding replicated NetSimCue %ls because it is older (%d) than confirmed TimeMS (%d). CueMask: %d. Our Mask: %d", *GetDebugName(), *SerializedCue.GetDebugName(), SerializedCue.Frame, LastRecvFrame, int(SerializedCue.ReplicationTarget), int(RecvReplicationMask));
 				continue;
 			}
 
@@ -653,7 +653,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 				if (SerializedCue.NetIdentical(ExistingCue))
 				{
 					// These cues are not unique ("close enough") so we are skipping receiving this one
-					UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Discarding replicated NetSimCue %s because we've already processed it. (Matched %s)"), *GetDebugName(), *SerializedCue.GetDebugName(), *ExistingCue.GetDebugName());
+					UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Discarding replicated NetSimCue %ls because we've already processed it. (Matched %ls)", *GetDebugName(), *SerializedCue.GetDebugName(), *ExistingCue.GetDebugName());
 					bUniqueCue = false;
 					ExistingCue.bNetConfirmed = true;
 					break;
@@ -663,7 +663,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 			if (bUniqueCue)
 			{
 				auto& SavedCue = SavedCues.Emplace_GetRef(MoveTemp(SerializedCue));
-				UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Received !NetIdentical Cue: %s. (Num replicated cue sent this bunch: %d. LastRecvFrame: %d. Our Mask: %d)."), *GetDebugName(), *SerializedCue.GetDebugName(), NumCues, LastRecvFrame, int(RecvReplicationMask));
+				UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Received !NetIdentical Cue: %ls. (Num replicated cue sent this bunch: %d. LastRecvFrame: %d. Our Mask: %d).", *GetDebugName(), *SerializedCue.GetDebugName(), NumCues, LastRecvFrame, int(RecvReplicationMask));
 			}
 		}
 
@@ -697,7 +697,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 				npEnsureSlow(SavedCue.Frame != INDEX_NONE);
 				if (!SavedCue.bNetConfirmed && SavedCue.Frame <= LastRecvFrame)
 				{
-					UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Calling OnRollback for SavedCue NetSimCue %s. Cue has not been matched but it <= LastRecvFrame %d."), *GetDebugName(), *SavedCue.GetDebugName(), LastRecvFrame);
+					UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Calling OnRollback for SavedCue NetSimCue %ls. Cue has not been matched but it <= LastRecvFrame %d.", *GetDebugName(), *SavedCue.GetDebugName(), LastRecvFrame);
 					SavedCue.Callbacks.OnRollback.Broadcast();
 					SavedCues.RemoveAt(It.GetIndex(), EAllowShrinking::No);
 				}
@@ -712,7 +712,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 				if (SavedCue.bPendingResimulateRollback)
 				{
 					// Unmatched cue whose time has passed, time to rollback
-					UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Calling OnRollback for SavedCue NetSimCue %s. Cue was not matched during a resimulate."), *GetDebugName(), *SavedCue.GetDebugName());
+					UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Calling OnRollback for SavedCue NetSimCue %ls. Cue was not matched during a resimulate.", *GetDebugName(), *SavedCue.GetDebugName());
 					SavedCue.Callbacks.OnRollback.Broadcast();
 					SavedCues.RemoveAt(It.GetIndex(), EAllowShrinking::No);
 				}
@@ -763,20 +763,20 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 
 				if (bDispatchedCue)
 				{
-					UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s Dispatching NetSimCue %s {Frame: %d, Time: %d}"), *GetDebugName(), *SavedCue.GetDebugName(), SavedCue.Frame, SavedCue.Time);
+					UE_LOGF(LogNetworkPredictionCues, Log, "%ls Dispatching NetSimCue %ls {Frame: %d, Time: %d}", *GetDebugName(), *SavedCue.GetDebugName(), SavedCue.Frame, SavedCue.Time);
 					SavedCue.bDispatched = true;
 					TCueDispatchTable<T>::Get().Dispatch(SavedCue, Handler, TimeSinceInvocationMS);
 				}
 				else
 				{
-					UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s Withholding Cue %s. %d/%d > %d/%d"), *GetDebugName(), *SavedCue.GetDebugName(), SavedCue.Frame, SavedCue.Time, SimFrame, CurrentSimTime);
+					UE_LOGF(LogNetworkPredictionCues, Log, "%ls Withholding Cue %ls. %d/%d > %d/%d", *GetDebugName(), *SavedCue.GetDebugName(), SavedCue.Frame, SavedCue.Time, SimFrame, CurrentSimTime);
 				}
 			}
 		}
 
 		for (FSavedCue& TransientCue : TransientCues)
 		{
-			UE_LOG(LogNetworkPredictionCues, Log, TEXT("Dispatching transient NetSimCue %s."), *TransientCue.GetDebugName());
+			UE_LOGF(LogNetworkPredictionCues, Log, "Dispatching transient NetSimCue %ls.", *TransientCue.GetDebugName());
 			TCueDispatchTable<T>::Get().Dispatch(TransientCue, Handler, CurrentSimTime);
 		}
 		TransientCues.Reset();
@@ -791,8 +791,8 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			for (int32 i=0; i <= SavedCuePruneIdx; ++i)
 			{
-				UE_CLOG(!SavedCues[i].bDispatched, LogNetworkPredictionCues, Warning, TEXT("Non-Dispatched Cue is about to be pruned! %s. SavedCuePruneTimeMS: %d. SavedCuePruneFrame: %d"), *SavedCues[i].GetDebugName(), SavedCuePruneTimeMS, SavedCuePruneFrame);
-				UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Pruning Cue %s. Prune: (%d/%d). Invoked: (%d/%d). Current Time: %d."), *GetDebugName(), *SavedCues[i].GetDebugName(), SavedCuePruneFrame, SavedCuePruneTimeMS,  SavedCues[i].Frame, SavedCues[i].Time, CurrentSimTime);
+				UE_CLOGF(!SavedCues[i].bDispatched, LogNetworkPredictionCues, Warning, "Non-Dispatched Cue is about to be pruned! %ls. SavedCuePruneTimeMS: %d. SavedCuePruneFrame: %d", *SavedCues[i].GetDebugName(), SavedCuePruneTimeMS, SavedCuePruneFrame);
+				UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Pruning Cue %ls. Prune: (%d/%d). Invoked: (%d/%d). Current Time: %d.", *GetDebugName(), *SavedCues[i].GetDebugName(), SavedCuePruneFrame, SavedCuePruneTimeMS,  SavedCues[i].Frame, SavedCues[i].Time, CurrentSimTime);
 			}
 #endif
 
@@ -821,7 +821,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 			if (SavedCue.bResimulates && SavedCue.Frame >= InRollbackFrame)
 			{
 				SavedCue.bPendingResimulateRollback = true;
-				UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Marking %s bPendingResimulateRollback. (RollbackFrame: %d/%d)"), *GetDebugName(), *SavedCue.GetDebugName(), RollbackFrame, InRollbackFrame);
+				UE_LOGF(LogNetworkPredictionCues, Log, "%ls. Marking %ls bPendingResimulateRollback. (RollbackFrame: %d/%d)", *GetDebugName(), *SavedCue.GetDebugName(), RollbackFrame, InRollbackFrame);
 			}
 		}
 	}

@@ -34,7 +34,7 @@ bool UAxFTranslator::CanImportSourceData(const UInterchangeSourceData* InSourceD
 		}
 		else
 		{
-			UE_LOG(LogAxFTranslator, Warning, TEXT("Could not create material from %s because Substrate materials are not enabled. Enable \"Substrate materials\" in Project Settings under Engine > Rendering."), *InSourceData->GetFilename());
+			UE_LOGF(LogAxFTranslator, Warning, "Could not create material from %ls because Substrate materials are not enabled. Enable \"Substrate materials\" in Project Settings under Engine > Rendering.", *InSourceData->GetFilename());
 		}
 	}
 
@@ -79,7 +79,7 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer)
 	FString JSONString;
 	if (!FFileHelper::LoadFileToString(JSONString, *SourceData->GetFilename()))
 	{
-		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to read JSON file at %s"), *SourceData->GetFilename());
+		UE_LOGF(LogAxFTranslator, Error, "Failed to read JSON file at %ls", *SourceData->GetFilename());
 		return {};
 	}
 
@@ -87,7 +87,7 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer)
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JSONString);
 	if (!FJsonSerializer::Deserialize(Reader, JSON))
 	{
-		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to deserialize JSON read from file at %s"), *SourceData->GetFilename());
+		UE_LOGF(LogAxFTranslator, Error, "Failed to deserialize JSON read from file at %ls", *SourceData->GetFilename());
 		return {};
 	}
 
@@ -136,7 +136,7 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer)
 				TSharedPtr<FJsonValue> JsonValue = (*TopLevelArray)[Index];
 				if (JsonValue->Type != EJson::Number && JsonValue->Type != EJson::Array)
 				{
-					UE_LOG(LogAxFTranslator, Error, TEXT("Invalid value type in array found"));
+					UE_LOGF(LogAxFTranslator, Error, "Invalid value type in array found");
 					return {};
 				}
 
@@ -160,12 +160,12 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer)
 			float WidthMM{}, HeightMM{};
 			if (!ValueObject->Get()->TryGetNumberField(TEXT("widthMM"), WidthMM))
 			{
-				UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("widthMM"));
+				UE_LOGF(LogAxFTranslator, Error, "Failed to find '%ls' property in AxF2UE file.", TEXT("widthMM"));
 				return false;
 			}
 			if (!ValueObject->Get()->TryGetNumberField(TEXT("heightMM"), HeightMM))
 			{
-				UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("heightMM"));
+				UE_LOGF(LogAxFTranslator, Error, "Failed to find '%ls' property in AxF2UE file.", TEXT("heightMM"));
 				return false;
 			}
 
@@ -178,7 +178,7 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer)
 			FString TexturePath{};
 			if (!ValueObject->Get()->TryGetStringField(TEXT("path"), TexturePath))
 			{
-				UE_LOG(LogAxFTranslator, Error, TEXT("Failed to find '%s' property in AxF2UE file."), TEXT("path"));
+				UE_LOGF(LogAxFTranslator, Error, "Failed to find '%ls' property in AxF2UE file.", TEXT("path"));
 				return false;
 			}
 
@@ -278,14 +278,14 @@ UAxFTranslator::GetTexturePayloadData(const FString& PayloadKey, TOptional<FStri
 	FString BasePath, RightPart;
 	if (!PayloadKey.Split("|", &BasePath, &RightPart))
 	{
-		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to properly split Interchange payload key!"));
+		UE_LOGF(LogAxFTranslator, Error, "Failed to properly split Interchange payload key!");
 		return {};
 	}
 
 	FString JSONFileName, LocalTexturePath;
 	if (!RightPart.Split("|", &JSONFileName, &LocalTexturePath))
 	{
-		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to properly split Interchange payload key!"));
+		UE_LOGF(LogAxFTranslator, Error, "Failed to properly split Interchange payload key!");
 		return {};
 	}
 
@@ -294,12 +294,12 @@ UAxFTranslator::GetTexturePayloadData(const FString& PayloadKey, TOptional<FStri
 	FString JSONFilePath = FPaths::Combine(BasePath, JSONFileName);
 	if (!FPaths::IsUnderDirectory(JSONFilePath, BasePath))
 	{
-		UE_LOG(LogAxFTranslator, Error, TEXT("JSON file %s is not under the directory %s"), *JSONFileName, *BasePath);
+		UE_LOGF(LogAxFTranslator, Error, "JSON file %ls is not under the directory %ls", *JSONFileName, *BasePath);
 		return {};
 	}
 	if (!FFileHelper::LoadFileToString(JSONString, *JSONFilePath))
 	{
-		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to read JSON file at %s"), *JSONFilePath);
+		UE_LOGF(LogAxFTranslator, Error, "Failed to read JSON file at %ls", *JSONFilePath);
 		return {};
 	}
 
@@ -307,7 +307,7 @@ UAxFTranslator::GetTexturePayloadData(const FString& PayloadKey, TOptional<FStri
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JSONString);
 	if (!FJsonSerializer::Deserialize(Reader, JSON))
 	{
-		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to deserialize JSON read from file at %s"), *JSONFilePath);
+		UE_LOGF(LogAxFTranslator, Error, "Failed to deserialize JSON read from file at %ls", *JSONFilePath);
 		return {};
 	}
 
@@ -315,12 +315,12 @@ UAxFTranslator::GetTexturePayloadData(const FString& PayloadKey, TOptional<FStri
 	FString TexturePath = FPaths::Combine(BasePath, LocalTexturePath);
 	if (!FPaths::IsUnderDirectory(TexturePath, BasePath))
 	{
-		UE_LOG(LogAxFTranslator, Error, TEXT("Texture file file %s is not under the directory %s"), *TexturePath, *BasePath);
+		UE_LOGF(LogAxFTranslator, Error, "Texture file file %ls is not under the directory %ls", *TexturePath, *BasePath);
 		return {};
 	}
 	if (!FFileHelper::LoadFileToArray(*ByteArray, *TexturePath))
 	{
-		UE_LOG(LogAxFTranslator, Error, TEXT("Failed to load texture from file: %s"), *TexturePath);
+		UE_LOGF(LogAxFTranslator, Error, "Failed to load texture from file: %ls", *TexturePath);
 		return {};
 	}
 
@@ -349,7 +349,7 @@ UAxFTranslator::GetTexturePayloadData(const FString& PayloadKey, TOptional<FStri
 		}
 		else
 		{
-			UE_LOG(LogAxFTranslator, Warning, TEXT("Unsupported number of channels!"));
+			UE_LOGF(LogAxFTranslator, Warning, "Unsupported number of channels!");
 			return {};
 		}
 
@@ -361,7 +361,7 @@ UAxFTranslator::GetTexturePayloadData(const FString& PayloadKey, TOptional<FStri
 	}
 	else
 	{
-		UE_LOG(LogAxFTranslator, Error, TEXT("Texture asset could not be created: %s"), *TexturePath);
+		UE_LOGF(LogAxFTranslator, Error, "Texture asset could not be created: %ls", *TexturePath);
 		return {};
 	}
 }

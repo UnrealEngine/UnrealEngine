@@ -18,7 +18,7 @@ void LogGameplayTagDriftDetect(
 		return;
 	}
 
-	UE_LOG(LogMover, Log, TEXT("[GameplayTagLog][GT:DriftDetect] Actor=%s Role=%s Frame=%d TimeMs=%.3f IsResim=%d IsFirstResim=%d Tag=%s Change=%s Status=MissingEvent EventQueueSize=%d PreviousTags=[%s] NewTags=[%s]"),
+	UE_LOGF(LogMover, Log, "[GameplayTagLog][GT:DriftDetect] Actor=%ls Role=%ls Frame=%d TimeMs=%.3f IsResim=%d IsFirstResim=%d Tag=%ls Change=%ls Status=MissingEvent EventQueueSize=%d PreviousTags=[%ls] NewTags=[%ls]",
 		*ActorName, RoleStr,
 		TimeStep.ServerFrame, TimeStep.BaseSimTimeMs,
 		(int32)TimeStep.bIsResimulating, (int32)TimeStep.bIsFirstResimFrame,
@@ -36,14 +36,14 @@ void LogGameplayTagDriftDetect(
 		const FMoverGameplayTagChangeEventData* TagEvent = E->CastTo<FMoverGameplayTagChangeEventData>();
 		if (TagEvent)
 		{
-			UE_LOG(LogMover, Log, TEXT("[GameplayTagLog][GT:DriftDetect:Event] Actor=%s Role=%s Frame=%d TimeMs=%.3f IsResim=%d IsRollback=%d Tag=%s Change=%s"),
+			UE_LOGF(LogMover, Log, "[GameplayTagLog][GT:DriftDetect:Event] Actor=%ls Role=%ls Frame=%d TimeMs=%.3f IsResim=%d IsRollback=%d Tag=%ls Change=%ls",
 				*ActorName, RoleStr, E->Context.ServerFrame, E->Context.EventTimeMs,
 				(int32)E->Context.bIsDuringResimulation, (int32)E->Context.bIsCausedByRollback,
 				*TagEvent->Tag.ToString(), TagEvent->bWasAdded ? TEXT("Added") : TEXT("Removed"));
 		}
 		else
 		{
-			UE_LOG(LogMover, Log, TEXT("[GameplayTagLog][GT:DriftDetect:Event] Actor=%s Role=%s Frame=%d TimeMs=%.3f IsResim=%d IsRollback=%d"),
+			UE_LOGF(LogMover, Log, "[GameplayTagLog][GT:DriftDetect:Event] Actor=%ls Role=%ls Frame=%d TimeMs=%.3f IsResim=%d IsRollback=%d",
 				*ActorName, RoleStr, E->Context.ServerFrame, E->Context.EventTimeMs,
 				(int32)E->Context.bIsDuringResimulation, (int32)E->Context.bIsCausedByRollback);
 		}

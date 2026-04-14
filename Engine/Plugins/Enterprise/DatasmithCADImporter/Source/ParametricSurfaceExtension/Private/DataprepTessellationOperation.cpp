@@ -110,7 +110,7 @@ void UDataprepTessellationOperation::OnExecution_Implementation(const FDataprepC
 
 		int ElapsedMin = int(ElapsedSeconds / 60.0);
 		ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-		UE_LOG( LogCADLibrary, Log, TEXT("Tessellation of %d out of %d static mesh(es) in [%d min %.3f s]"), ModifiedStaticMeshes.Num(), SelectedMeshes.Num(), ElapsedMin, ElapsedSeconds );
+		UE_LOGF( LogCADLibrary, Log, "Tessellation of %d out of %d static mesh(es) in [%d min %.3f s]", ModifiedStaticMeshes.Num(), SelectedMeshes.Num(), ElapsedMin, ElapsedSeconds );
 
 		if(ModifiedStaticMeshes.Num() > 0)
 		{

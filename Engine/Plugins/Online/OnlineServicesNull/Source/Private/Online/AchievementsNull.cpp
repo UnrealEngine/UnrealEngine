@@ -218,9 +218,9 @@ TOnlineResult<FDisplayAchievementUI> FAchievementsNull::DisplayAchievementUI(FDi
 	}
 
 	const FAchievementState& AchievementState = LocalUserAchievementStates->FindChecked(Params.AchievementId);
-	UE_LOG(LogOnlineServices, Display, TEXT("AchievementsNull: DisplayAchievementUI LocalAccountId=[%s]"), *ToLogString(Params.LocalAccountId));
-	UE_LOG(LogOnlineServices, Display, TEXT("AchievementsNull: DisplayAchievementUI AchievementDefinition=[%s]"), *ToLogString(*AchievementDefinition));
-	UE_LOG(LogOnlineServices, Display, TEXT("AchievementsNull: DisplayAchievementUI AchievementState=[%s]"), *ToLogString(AchievementState));
+	UE_LOGF(LogOnlineServices, Display, "AchievementsNull: DisplayAchievementUI LocalAccountId=[%ls]", *ToLogString(Params.LocalAccountId));
+	UE_LOGF(LogOnlineServices, Display, "AchievementsNull: DisplayAchievementUI AchievementDefinition=[%ls]", *ToLogString(*AchievementDefinition));
+	UE_LOGF(LogOnlineServices, Display, "AchievementsNull: DisplayAchievementUI AchievementState=[%ls]", *ToLogString(AchievementState));
 
 	return TOnlineResult<FDisplayAchievementUI>(FDisplayAchievementUI::Result());
 }

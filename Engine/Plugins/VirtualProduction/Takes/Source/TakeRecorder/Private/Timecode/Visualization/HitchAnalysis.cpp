@@ -103,7 +103,7 @@ static FAnalyzedMarkers AnalyzeSkippedTimecodes(
 			TArray<FUnexpectedTimecodeMarker>& Markers = bIsRepeat ? Result.Repeated : Result.Skipped;
 			Markers.Add(FUnexpectedTimecodeMarker(InCurrent, InActual, *ExpectedTimecode));
 				
-			UE_CLOG(CVarLogFrameMarkers.GetValueOnAnyThread(), LogTemp, Warning, TEXT("%s timecode at %d. Actual: %s \tExpected: %s \tLast: %s"),
+			UE_CLOGF(CVarLogFrameMarkers.GetValueOnAnyThread(), LogTemp, Warning, "%ls timecode at %d. Actual: %ls \tExpected: %ls \tLast: %ls",
 				bIsRepeat ? TEXT("Repeated") : TEXT("Skipped"), InCurrent.Value, *InActual.ToString(), *ExpectedTimecode->ToString(),
 				LastTimecode ? *LastTimecode->ToString() : TEXT("unset")
 				);
@@ -131,8 +131,8 @@ static void DumpCatchupRanges(UFrameHitchSceneDecoration& InDecoration, const TA
 			return;
 		}
 		
-		UE_CLOG(CVarLogFrameCatchupRanges.GetValueOnAnyThread(), LogTemp, Warning,
-			TEXT("Catch-up range:\n\tStart at %d\tTarget TC: %s \tActual TC: %s\n\tEnd at %d   \tTarget TC: %s \tActual TC: %s"),
+		UE_CLOGF(CVarLogFrameCatchupRanges.GetValueOnAnyThread(), LogTemp, Warning,
+			"Catch-up range:\n\tStart at %d\tTarget TC: %ls \tActual TC: %ls\n\tEnd at %d   \tTarget TC: %ls \tActual TC: %ls",
 			Range.StartTime.Value, *Start_TargetFrameNumber->ToString(), *Start_ActualFrameNumber->ToString(),
 			Range.EndTime.Value, *End_TargetFrameNumber->ToString(), *End_ActualFrameNumber->ToString()
 		);

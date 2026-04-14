@@ -380,7 +380,7 @@ void SetResidence(UObject* Object, EResidence Residence, FRemoteServerId Residen
 	ObjectItem->SetFlags(SetFlags);
 	if (FRemoteObjectStub* Stub = ObjectMaps->FindOrAddStub(Object, ResidentServerId)) // FindOrAddStub always needs to be called. It's not only for debugging purposes
 	{
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("Setting residence for %s %s to %s"), *Stub->Id.ToString(), *GetPathNameSafe(Object), EnumToString(Residence));
+		UE_LOGF(LogRemoteObject, VeryVerbose, "Setting residence for %ls %ls to %ls", *Stub->Id.ToString(), *GetPathNameSafe(Object), EnumToString(Residence));
 
 		checkf(Residence != EResidence::LocalNotReady || Stub->MigratedData, TEXT("Setting residence for %s to LocalNotReady is only possible if the stub references migrated data"), 
 			*Stub->Id.ToString(ERemoteIdToStringVerbosity::PathName));

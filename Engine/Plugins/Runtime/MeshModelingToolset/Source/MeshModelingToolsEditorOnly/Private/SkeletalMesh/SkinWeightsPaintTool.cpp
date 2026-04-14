@@ -392,11 +392,11 @@ static void ShowEditorMessage(ELogVerbosity::Type InMessageType, const FText& In
 	switch(InMessageType)
 	{
 	case ELogVerbosity::Warning:
-		UE_LOG(LogMeshModelingToolsEditor, Warning, TEXT("%s"), *InMessage.ToString());
+		UE_LOGF(LogMeshModelingToolsEditor, Warning, "%ls", *InMessage.ToString());
 		break;
 	case ELogVerbosity::Error:
 		State = SNotificationItem::CS_Fail;
-		UE_LOG(LogMeshModelingToolsEditor, Error, TEXT("%s"), *InMessage.ToString());
+		UE_LOGF(LogMeshModelingToolsEditor, Error, "%ls", *InMessage.ToString());
 		break;
 	default:
 		break; // don't log anything unless a warning or error
@@ -1566,7 +1566,7 @@ void FSkinToolWeights::InitializeSkinWeights(
 				const float Weight = SingleBoneWeight.Value;
 				if (!ensure(Deformer.InvCSRefPoseTransforms.IsValidIndex(BoneIndex)))
 				{
-					UE_LOG(LogMeshModelingToolsEditor, Warning, TEXT("InitializeSkinWeights: Invalid bone index provided (%d); falling back to 0 (root) as bone index."), BoneIndex);
+					UE_LOGF(LogMeshModelingToolsEditor, Warning, "InitializeSkinWeights: Invalid bone index provided (%d); falling back to 0 (root) as bone index.", BoneIndex);
 					BoneIndex = 0;
 				}
 				const FVector& RefPoseVertexPosition = Deformer.RefPoseVertexPositions[VertexIndex];
@@ -1578,7 +1578,7 @@ void FSkinToolWeights::InitializeSkinWeights(
 	}
 	else
 	{
-		UE_LOG(LogMeshModelingToolsEditor, Warning, TEXT("FSkinToolWeights::InitializeSkinWeights : failed to find skin weights on the target mesh, all initial weights will be empty"))
+		UE_LOGF(LogMeshModelingToolsEditor, Warning, "FSkinToolWeights::InitializeSkinWeights : failed to find skin weights on the target mesh, all initial weights will be empty")
 	}
 	
 	// maintain duplicate weight map
@@ -3630,9 +3630,9 @@ void FSkinMirrorData::EnsureMirrorDataIsUpdated(
 		BoneMap.Add(BoneIndex, MirroredBoneIndex);
 		
 		// debug view bone mapping
-		//UE_LOG(LogTemp, Log, TEXT("Bone    : %s"), *BoneName.ToString());
-		//UE_LOG(LogTemp, Log, TEXT("Mirrored: %s"), *MirroredBoneName.ToString());
-		//UE_LOG(LogTemp, Log, TEXT("-------"));
+		//UE_LOGF(LogTemp, Log, "Bone    : %ls", *BoneName.ToString());
+		//UE_LOGF(LogTemp, Log, "Mirrored: %ls", *MirroredBoneName.ToString());
+		//UE_LOGF(LogTemp, Log, "-------");
 	}
 
 	// build a spatial hash grid
@@ -3845,7 +3845,7 @@ void USkinWeightsPaintTool::MirrorWeights(EAxis::Type Axis, EMirrorDirection Dir
 	// warn if some vertices were not mirrored
 	if (!MissingVertices.IsEmpty())
 	{
-		UE_LOG(LogMeshModelingToolsEditor, Log, TEXT("Mirror Skin Weights: %d vertex weights were not mirrored because a vertex was not found close enough to the mirrored location."), MissingVertices.Num());
+		UE_LOGF(LogMeshModelingToolsEditor, Log, "Mirror Skin Weights: %d vertex weights were not mirrored because a vertex was not found close enough to the mirrored location.", MissingVertices.Num());
 	}
 }
 
@@ -4356,7 +4356,7 @@ void USkinWeightsPaintTool::PasteWeights()
 			if (IndexOfBone == INDEX_NONE)
 			{
 				bFoundNonExistantBone = true;
-				UE_LOG(LogMeshModelingToolsEditor, Warning, TEXT("Pasted weights referenced a missing bone: %s"), *NameString);
+				UE_LOGF(LogMeshModelingToolsEditor, Warning, "Pasted weights referenced a missing bone: %ls", *NameString);
 				continue;
 			}
 

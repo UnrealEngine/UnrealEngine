@@ -44,7 +44,7 @@ public:
 			}
 			default:
 			{
-				UE_LOG(LogNVDECElectraDecoder, Log, TEXT("NVDEC Electra decoder requires D3D12. Plugin will not be used."));
+				UE_LOGF(LogNVDECElectraDecoder, Log, "NVDEC Electra decoder requires D3D12. Plugin will not be used.");
 				break;
 			}
 		}

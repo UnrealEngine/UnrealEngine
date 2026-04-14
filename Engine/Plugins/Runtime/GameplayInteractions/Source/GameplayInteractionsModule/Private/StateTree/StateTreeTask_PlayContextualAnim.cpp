@@ -333,7 +333,7 @@ void UStateTreeTask_PlayContextualAnim_InstanceData::OnMontageEnded(UAnimMontage
 		return;
 	}
 
-	UE_LOG(LogStateTree, Verbose, TEXT("%hs EndedMontage: %s bInterrupted: %d"), __FUNCTION__, *GetNameSafe(EndedMontage), bInterrupted);
+	UE_LOGF(LogStateTree, Verbose, "%s EndedMontage: %ls bInterrupted: %d", __FUNCTION__, *GetNameSafe(EndedMontage), bInterrupted);
 
 	if (bInterrupted)
 	{
@@ -346,7 +346,7 @@ void UStateTreeTask_PlayContextualAnim_InstanceData::OnMontageEnded(UAnimMontage
 
 void UStateTreeTask_PlayContextualAnim_InstanceData::OnNotifyBeginReceived(FName NotifyName, const FBranchingPointNotifyPayload& BranchingPointNotifyPayload)
 {
-	UE_LOG(LogStateTree, Verbose, TEXT("%hs NotifyName: %s Anim: %s"),	__FUNCTION__, *NotifyName.ToString(), *GetNameSafe(BranchingPointNotifyPayload.SequenceAsset));
+	UE_LOGF(LogStateTree, Verbose, "%s NotifyName: %ls Anim: %ls",	__FUNCTION__, *NotifyName.ToString(), *GetNameSafe(BranchingPointNotifyPayload.SequenceAsset));
 
 	// Increment the completed counter, if we are waiting for notify event to end and we receive the event with the expected notify name
 	if (bWaitForNotifyEventToEnd && NotifyEventNameToEnd == NotifyName)

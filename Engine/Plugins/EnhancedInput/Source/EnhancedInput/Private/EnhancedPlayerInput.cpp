@@ -223,7 +223,7 @@ void UEnhancedPlayerInput::ProcessActionMappingEvent(
 		// Apply modifications to the raw value
 		EInputActionValueType ValueType = ActionData.Value.GetValueType();
 		FInputActionValue ModifiedValue = ApplyModifiers(Modifiers, FInputActionValue(ValueType, RawKeyValue.Get<FVector>()), DeltaTime);
-		//UE_CLOG(RawKeyValue.GetMagnitudeSq(), LogEnhancedInput, Warning, TEXT("Modified %s -> %s"), *RawKeyValue.ToString(), *ModifiedValue.ToString());
+		//UE_CLOGF(RawKeyValue.GetMagnitudeSq(), LogEnhancedInput, Warning, "Modified %ls -> %ls", *RawKeyValue.ToString(), *ModifiedValue.ToString());
 
 		// Derive an initial trigger state for this mapping using all applicable triggers
 		ETriggerState CalcedState = TriggerStateTracker.EvaluateTriggers(this, Triggers, ModifiedValue, DeltaTime);
@@ -521,7 +521,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		}
 		
 		FVector RawKeyValue = KeyState ? KeyState->RawValue : FVector::ZeroVector;
-		//UE_CLOG(RawKeyValue.SizeSquared(), LogEnhancedInput, Warning, TEXT("Key %s - state %s"), *Mapping.Key.GetDisplayName().ToString(), *RawKeyValue.ToString());
+		//UE_CLOGF(RawKeyValue.SizeSquared(), LogEnhancedInput, Warning, "Key %ls - state %ls", *Mapping.Key.GetDisplayName().ToString(), *RawKeyValue.ToString());
 
 		// Should this key be ignored because it was down during a context switch?
 		// If so, check if it is back up, otherwise ignore it.

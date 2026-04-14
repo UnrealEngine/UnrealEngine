@@ -82,7 +82,7 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 	// Handle shot initialization
 	if (CurrentCameraCut->ShotInfo.State == EMovieRenderShotState::Uninitialized)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph Initializing Camera Cut [%d/%d] OuterName: [%s] InnerName: %s."),
+		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Initializing Camera Cut [%d/%d] OuterName: [%ls] InnerName: %ls.",
 			CurrentShotIndex + 1, ActiveShotList.Num(), *CurrentCameraCut->OuterName, *CurrentCameraCut->InnerName);
 		
 		// We need some evaluation context to be able to properly set up this shot, but we
@@ -197,7 +197,7 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 		// We intentionally fall through to the below states so that we don't have extra frames between state changes.
 		// Extra frames are problematic for things like motion blur which depend on the data from the previous engine tick.
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph Finished initializing Camera Cut [%d/%d] OuterName: [%s]  InnerName: %s."),
+		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Finished initializing Camera Cut [%d/%d] OuterName: [%ls]  InnerName: %ls.",
 			CurrentShotIndex + 1, ActiveShotList.Num(), *CurrentCameraCut->OuterName, *CurrentCameraCut->InnerName);
 	}
 
@@ -436,7 +436,7 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 	CurrentCameraCut->ShotInfo.CurrentTimeInRoot = NextRange.GetLowerBoundValue();
 
 	FFrameTime FinalEvalTime = CurrentCameraCut->ShotInfo.CurrentTimeInRoot + CurrentFrameMetrics.MotionBlurCenteringOffsetTime + CurrentFrameMetrics.ShutterOffsetFrameTime;
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("FinalEvalTime: %s (Tick: %s SOffset: %s MOffset: %s)"),
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "FinalEvalTime: %ls (Tick: %ls SOffset: %ls MOffset: %ls)",
 		*LexToString(FinalEvalTime),
 		*LexToString(CurrentCameraCut->ShotInfo.CurrentTimeInRoot), 
 		*LexToString(CurrentFrameMetrics.ShutterOffsetFrameTime),
@@ -473,7 +473,7 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 	CurrentTimeStepData.TemporalSampleIndex = CurrentFrameData.TemporalSampleIndex;
 	CurrentTimeStepData.EvaluatedConfig = TObjectPtr<UMovieGraphEvaluatedConfig>(CurrentFrameData.EvaluatedConfig.Get());
 
-	//UE_LOG(LogTemp, Warning, TEXT("F# %d bFirst: %d bLast: %d bReqAc: %d"),
+	//UE_LOGF(LogTemp, Warning, "F# %d bFirst: %d bLast: %d bReqAc: %d",
 	//	CurrentTimeStepData.OutputFrameNumber, CurrentTimeStepData.bIsFirstTemporalSampleForFrame,
 	//	CurrentTimeStepData.bIsLastTemporalSampleForFrame, CurrentTimeStepData.bRequiresAccumulator);
 
@@ -580,12 +580,12 @@ void UMovieGraphCoreTimeStep::TickProducingFrames()
 
 	if (!ensure(CurrentCameraCut->ShotInfo.CurrentTickInRoot < CurrentCameraCut->ShotInfo.TotalOutputRangeRoot.GetUpperBoundValue()))
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Shot ran past evaluation range, this shouldn't be possible."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Shot ran past evaluation range, this shouldn't be possible.");
 	}
 
 	if (!ensureMsgf(!FMath::IsNearlyZero(GetOwningGraph()->GetCustomEngineTimeStep()->TimeCache.UndilatedDeltaTime), TEXT("An incorrect or uninitialized time step was used!")))
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("An incorrect or uninitialized time step was used!"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "An incorrect or uninitialized time step was used!");
 	}
 }
 
@@ -634,7 +634,7 @@ void UMovieGraphCoreTimeStep::UpdateTemporalRanges()
 
 	//for (int32 Index = 0; Index < CurrentFrameData.TemporalRanges.Num(); Index++)
 	//{
-	//	UE_LOG(LogTemp, Warning, TEXT("Range: [%s, %s)"),
+	//	UE_LOGF(LogTemp, Warning, "Range: [%ls, %ls)",
 	//		*LexToString(CurrentFrameData.TemporalRanges[Index].GetLowerBoundValue()),
 	//		*LexToString(CurrentFrameData.TemporalRanges[Index].GetUpperBoundValue()));
 	//}
@@ -859,7 +859,7 @@ void UMovieGraphEngineTimeStep::SetCachedFrameTiming(const FTimeStepCache& InTim
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("SetCachedFrameTiming called with zero delta time, falling back to 1/24"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "SetCachedFrameTiming called with zero delta time, falling back to 1/24");
 		TimeCache = FTimeStepCache(1 / 24.0);
 	}
 }
@@ -901,7 +901,7 @@ int32 UMovieGraphCoreTimeStep::GetTemporalSampleCountFromConfig(UMovieGraphEvalu
 		InConfig->GetSettingForBranch<UMovieGraphSamplingMethodNode>(UMovieGraphNode::GlobalsPinName, bIncludeCDOs);
 	if (SamplingMethod->TemporalSampleCount <= 0)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Sampling Method > Temporal Sample Count was zero, this is not allowed. Forcing value to 1!"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Sampling Method > Temporal Sample Count was zero, this is not allowed. Forcing value to 1!");
 	}
 
 	return FMath::Max(SamplingMethod->TemporalSampleCount, 1);

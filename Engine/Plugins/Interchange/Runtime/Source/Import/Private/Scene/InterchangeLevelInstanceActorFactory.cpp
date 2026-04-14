@@ -83,28 +83,28 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 	FString ReferenceLevelFactoryNodeUid;
 	if (!FactoryNode->GetCustomLevelReference(ReferenceLevelFactoryNodeUid))
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Actor level instance do not reference any level factory node."));
+		UE_LOGF(LogInterchangeImport, Warning, "UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Actor level instance do not reference any level factory node.");
 		return nullptr;
 	}
 
 	UInterchangeLevelFactoryNode* ReferenceLevelFactoryNode = Cast<UInterchangeLevelFactoryNode>(CreateSceneObjectsParams.NodeContainer->GetFactoryNode(ReferenceLevelFactoryNodeUid));
 	if (!ReferenceLevelFactoryNode)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Reference Level factory node is invalid."));
+		UE_LOGF(LogInterchangeImport, Warning, "UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Reference Level factory node is invalid.");
 		return nullptr;
 	}
 
 	FSoftObjectPath ReferenceWorldPath;
 	if (!ReferenceLevelFactoryNode->GetCustomReferenceObject(ReferenceWorldPath))
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Reference Level factory node do not point on a valid UWorld."));
+		UE_LOGF(LogInterchangeImport, Warning, "UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Reference Level factory node do not point on a valid UWorld.");
 		return nullptr;
 	}
 
 	UWorld* ReferenceWorld = Cast<UWorld>(ReferenceWorldPath.TryLoad());
 	if (!ReferenceWorld)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot load a valid Reference UWorld."));
+		UE_LOGF(LogInterchangeImport, Warning, "UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot load a valid Reference UWorld.");
 		return nullptr;
 	}
 
@@ -170,7 +170,7 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 			{
 				if (!EditorUtilities->SaveAsset(ReferenceWorld))
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot save the packed actor's (%s) referenced world (%s)"), *FactoryNode->GetDisplayLabel(), *ReferenceWorld->GetName());
+					UE_LOGF(LogInterchangeImport, Warning, "UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot save the packed actor's (%ls) referenced world (%ls)", *FactoryNode->GetDisplayLabel(), *ReferenceWorld->GetName());
 				}
 			}
 
@@ -211,7 +211,7 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 
 		if (!LevelInstanceActor)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Failed to create packed level blueprint."));
+			UE_LOGF(LogInterchangeImport, Warning, "UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Failed to create packed level blueprint.");
 			return nullptr;
 		}
 	}
@@ -227,7 +227,7 @@ UObject* UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread(con
 
 	if (!LevelInstanceActor)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot create/Find a level instance actor in the target world."));
+		UE_LOGF(LogInterchangeImport, Warning, "UInterchangeLevelInstanceActorFactory::ImportSceneObject_GameThread: Cannot create/Find a level instance actor in the target world.");
 		return nullptr;
 	}
 

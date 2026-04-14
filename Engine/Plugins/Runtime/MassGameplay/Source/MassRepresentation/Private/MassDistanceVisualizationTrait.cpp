@@ -54,7 +54,7 @@ void UMassDistanceVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildCont
 	UMassRepresentationSubsystem* RepresentationSubsystem = Cast<UMassRepresentationSubsystem>(World.GetSubsystemBase(RepresentationSubsystemClass));
 	if (RepresentationSubsystem == nullptr && !BuildContext.IsInspectingData())
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Expecting a valid class for the representation subsystem"));
+		UE_LOGF(LogMassRepresentation, Error, "Expecting a valid class for the representation subsystem");
 		RepresentationSubsystem = UWorld::GetSubsystem<UMassRepresentationSubsystem>(&World);
 		check(RepresentationSubsystem);
 	}
@@ -66,7 +66,7 @@ void UMassDistanceVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildCont
 
 	if (!Params.RepresentationActorManagementClass && !BuildContext.IsInspectingData())
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Expecting a valid class for the representation actor management"));
+		UE_LOGF(LogMassRepresentation, Error, "Expecting a valid class for the representation actor management");
 	}
 	FConstSharedStruct ParamsFragment = EntityManager.GetOrCreateConstSharedFragment(Params);
 	ParamsFragment.Get<const FMassRepresentationParameters>().ComputeCachedValues();

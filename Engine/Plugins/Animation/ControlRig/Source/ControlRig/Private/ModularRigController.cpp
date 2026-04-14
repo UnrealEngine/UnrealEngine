@@ -33,14 +33,14 @@ FName UModularRigController::AddModule(const FName& InModuleName, TSubclassOf<UC
 {
 	if (!InClass)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid InClass"));
+		UE_LOGF(LogControlRig, Error, "Invalid InClass");
 		return NAME_None;
 	}
 
 	UControlRig* ClassDefaultObject = InClass->GetDefaultObject<UControlRig>();
 	if (!ClassDefaultObject->IsRigModule())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Class %s is not a rig module"), *InClass->GetClassPathName().ToString());
+		UE_LOGF(LogControlRig, Error, "Class %ls is not a rig module", *InClass->GetClassPathName().ToString());
 		return NAME_None;
 	}
 
@@ -72,13 +72,13 @@ FName UModularRigController::AddModuleFromAssetReference(const FName& InModuleNa
 {
 	if (!InHandle.IsValid())
     {
-    	UE_LOG(LogControlRig, Error, TEXT("Invalid InClass"));
+    	UE_LOGF(LogControlRig, Error, "Invalid InClass");
     	return NAME_None;
     }
 
     if (!InHandle.IsRigModule())
     {
-    	UE_LOG(LogControlRig, Error, TEXT("Class %s is not a rig module"), *InHandle.GetPathName());
+    	UE_LOGF(LogControlRig, Error, "Class %ls is not a rig module", *InHandle.GetPathName());
     	return NAME_None;
     }
 
@@ -140,7 +140,7 @@ TArray<FRigElementKey> UModularRigController::GetConnectorsForModule(FName InMod
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *ModuleNameString);
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *ModuleNameString);
 	}
 
 	return ConnectorsForModule;
@@ -292,7 +292,7 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 	const FRigElementKeyRedirector::FKeyArray TargetKeys(InTargetKeys);
 	if(TargetKeys.IsEmpty())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not connect %s: Target Keys array is empty."), *InConnectorKey.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not connect %ls: Target Keys array is empty.", *InConnectorKey.ToString());
 		return false;
 	}
 	
@@ -314,7 +314,7 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 	if (bCheckValidConnection && !CanConnectConnectorToElements(InConnectorKey, InTargetKeys, ErrorMessage))
 	{
 		FString TargetKeyString = GenerateTargetKeyString();
-		UE_LOG(LogControlRig, Error, TEXT("Could not connect %s to %s: %s"), *InConnectorKey.ToString(), *TargetKeyString, *ErrorMessage.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not connect %ls to %ls: %ls", *InConnectorKey.ToString(), *TargetKeyString, *ErrorMessage.ToString());
 		return false;
 	}
 	
@@ -433,7 +433,7 @@ bool UModularRigController::ConnectConnectorToElements(const FRigElementKey& InC
 	// if (DisconnectedConnectors.Contains(InConnectorKey))
 	// {
 	// 	FString TargetKeyString = GenerateTargetKeyString();
-	// 	UE_LOG(LogControlRig, Error, TEXT("Could not connect %s to %s: cycles detected"), *InConnectorKey.ToString(), *TargetKeyString);
+	// 	UE_LOGF(LogControlRig, Error, "Could not connect %ls to %ls: cycles detected", *InConnectorKey.ToString(), *TargetKeyString);
 	// 	
 	// 	Model->Connections = ConnectionsSnapshot; // reestablish the previous connections
 	// }
@@ -497,14 +497,14 @@ bool UModularRigController::DisconnectConnector_Internal(const FRigElementKey& I
 	const FRigHierarchyModulePath ConnectorModulePath(InConnectorKey.Name);
 	if (!ConnectorModulePath.IsValid())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Connector %s does not contain a namespace"), *InConnectorKey.ToString());
+		UE_LOGF(LogControlRig, Error, "Connector %ls does not contain a namespace", *InConnectorKey.ToString());
 		return false;
 	}
 	
 	FRigModuleReference* Module = FindModule(ConnectorModulePath.GetModuleFName());
 	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *ConnectorModulePath.GetModuleNameString());
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *ConnectorModulePath.GetModuleNameString());
 		return false;
 	}
 
@@ -516,7 +516,7 @@ bool UModularRigController::DisconnectConnector_Internal(const FRigElementKey& I
 		});
 	if (!ModuleConnector)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find connector %s in class %s"), *ConnectorName.ToString(), *Module->ControlRigAssetReference.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Could not find connector %ls in class %ls", *ConnectorName.ToString(), *Module->ControlRigAssetReference.GetPathName());
 		return false;
 	}
 
@@ -702,21 +702,21 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 	UObject* Blueprint = GetOuter();
 	if(Blueprint == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("ModularRigController is not nested under blueprint."));
+		UE_LOGF(LogControlRig, Error, "ModularRigController is not nested under blueprint.");
 		return false;
 	}
 
 	const UModularRig* ModularRig = GetDebuggedModularRig();
 	if (!ModularRig)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find debugged modular rig in %s"), *Blueprint->GetPathName());
+		UE_LOGF(LogControlRig, Error, "Could not find debugged modular rig in %ls", *Blueprint->GetPathName());
 		return false;
 	}
 	
 	URigHierarchy* Hierarchy = ModularRig->GetHierarchy();
 	if (!Hierarchy)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find hierarchy in %s"), *ModularRig->GetPathName());
+		UE_LOGF(LogControlRig, Error, "Could not find hierarchy in %ls", *ModularRig->GetPathName());
 		return false;
 	}
 
@@ -724,18 +724,18 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 	{
 		if(ConnectorKey.Type != ERigElementType::Connector)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Could not find debugged modular rig in %s"), *Blueprint->GetPathName());
+			UE_LOGF(LogControlRig, Error, "Could not find debugged modular rig in %ls", *Blueprint->GetPathName());
 			return false;
 		}
 		const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(ConnectorKey);
 		if(Connector == nullptr)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Cannot find connector %s in %s"), *ConnectorKey.ToString(), *Blueprint->GetPathName());
+			UE_LOGF(LogControlRig, Error, "Cannot find connector %ls in %ls", *ConnectorKey.ToString(), *Blueprint->GetPathName());
 			return false;
 		}
 		if(Connector->IsPrimary())
 		{
-			UE_LOG(LogControlRig, Warning, TEXT("Provided connector %s in %s is a primary connector. It will be skipped during auto resolval."), *ConnectorKey.ToString(), *Blueprint->GetPathName());
+			UE_LOGF(LogControlRig, Warning, "Provided connector %ls in %ls is a primary connector. It will be skipped during auto resolval.", *ConnectorKey.ToString(), *Blueprint->GetPathName());
 		}
 	}
 
@@ -753,7 +753,7 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 		const FName ModuleName = Hierarchy->GetModuleFName(ConnectorKey);
 		if(ModuleName.IsNone())
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Connector %s has no associated module"), *ConnectorKey.ToString());
+			UE_LOGF(LogControlRig, Error, "Connector %ls has no associated module", *ConnectorKey.ToString());
 			bResolvedAllConnectors = false;
 			continue;
 		}
@@ -761,7 +761,7 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 		const FRigModuleReference* Module = Model->FindModule(ModuleName);
 		if(Module == nullptr)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *ModuleName.ToString());
+			UE_LOGF(LogControlRig, Error, "Could not find module %ls", *ModuleName.ToString());
 			bResolvedAllConnectors = false;
 			continue;
 		}
@@ -769,7 +769,7 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 		const FRigConnectorElement* PrimaryConnector = Module->FindPrimaryConnector(Hierarchy);
 		if(PrimaryConnector == nullptr)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Module %s has no primary connector"), *ModuleName.ToString());
+			UE_LOGF(LogControlRig, Error, "Module %ls has no primary connector", *ModuleName.ToString());
 			bResolvedAllConnectors = false;
 			continue;
 		}
@@ -783,7 +783,7 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 		
 		if(!Model->Connections.HasConnection(PrimaryConnectorKey))
 		{
-			UE_LOG(LogControlRig, Warning, TEXT("Module %s's primary connector is not resolved"), *ModuleName.ToString());
+			UE_LOGF(LogControlRig, Warning, "Module %ls's primary connector is not resolved", *ModuleName.ToString());
 			bResolvedAllConnectors = false;
 			continue;
 		}
@@ -846,14 +846,14 @@ bool UModularRigController::AutoConnectModules(const TArray<FName>& InModuleName
 	const UModularRig* ModularRig = GetDebuggedModularRig();
 	if (!ModularRig)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find debugged modular rig in %s"), *Asset->GetPathName());
+		UE_LOGF(LogControlRig, Error, "Could not find debugged modular rig in %ls", *Asset->GetPathName());
 		return false;
 	}
 	
 	const URigHierarchy* Hierarchy = ModularRig->GetHierarchy();
 	if (!Hierarchy)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find hierarchy in %s"), *ModularRig->GetPathName());
+		UE_LOGF(LogControlRig, Error, "Could not find hierarchy in %ls", *ModularRig->GetPathName());
 		return false;
 	}
 
@@ -862,7 +862,7 @@ bool UModularRigController::AutoConnectModules(const TArray<FName>& InModuleName
 		const FRigModuleReference* Module = FindModule(ModuleName);
 		if (!Module)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *ModuleName.ToString());
+			UE_LOGF(LogControlRig, Error, "Could not find module %ls", *ModuleName.ToString());
 			return false;
 		}
 
@@ -890,13 +890,13 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *InModuleName.ToString());
 		return false;
 	}
 
 	if (!Module->ControlRigAssetReference.IsValid())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Class defined in module %s is not valid"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Class defined in module %ls is not valid", *InModuleName.ToString());
 		return false;
 	}
 
@@ -909,19 +909,19 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *InModuleName.ToString());
 		return false;
 	}
 
 	if (!Module->ControlRigAssetReference.IsValid())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Class defined in module %s is not valid"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Class defined in module %ls is not valid", *InModuleName.ToString());
 		return false;
 	}
 
 	if(!InValue.IsValid())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Provided value is not valid."));
+		UE_LOGF(LogControlRig, Error, "Provided value is not valid.");
 		return false;
 	}
 
@@ -931,19 +931,19 @@ bool UModularRigController::SetConfigValueInModule(const FName& InModuleName, co
 	// so for example you can't override Color.R if Color itself has been overridden already.
 	if(Module->ConfigOverrides.ContainsParentPathOf(InValue))
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Cannot set a config value for '%s' for the module instance class %s since there's a value on a parent already."), *Path, *Module->ControlRigAssetReference.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Cannot set a config value for '%ls' for the module instance class %ls since there's a value on a parent already.", *Path, *Module->ControlRigAssetReference.GetPathName());
 		return false;
 	}
 
 	if(InValue.GetRootProperty()->GetOwnerUObject() != Module->ControlRigAssetReference.LoadStrongReference().GetVariablesStruct())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Provided path '%s' does not belong to the module instance class %s."), *Path, *Module->ControlRigAssetReference.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *Path, *Module->ControlRigAssetReference.GetPathName());
 		return false;
 	}
 
 	if (InValue.GetRootProperty()->HasAllPropertyFlags(CPF_BlueprintReadOnly))
 	{
-		UE_LOG(LogControlRig, Error, TEXT("The target property %s in module %s is read only"), *InValue.GetRootProperty()->GetName(), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "The target property %ls in module %ls is read only", *InValue.GetRootProperty()->GetName(), *InModuleName.ToString());
 		return false;
 	}
 
@@ -989,19 +989,19 @@ bool UModularRigController::ResetConfigValueInModule(const FName& InModuleName, 
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *InModuleName.ToString());
 		return false;
 	}
 
 	if (!Module->ControlRigAssetReference.IsValid())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Class defined in module %s is not valid"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Class defined in module %ls is not valid", *InModuleName.ToString());
 		return false;
 	}
 
 	if(InPath.IsEmpty())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Provided path is not valid."));
+		UE_LOGF(LogControlRig, Error, "Provided path is not valid.");
 		return false;
 	}
 
@@ -1009,7 +1009,7 @@ bool UModularRigController::ResetConfigValueInModule(const FName& InModuleName, 
 	const FControlRigOverrideValue DefaultValue(InPath, AssetReference.GetVariablesStruct(), AssetReference.GetVariablesMemory());
 	if(!DefaultValue.IsValid())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Provided path '%s' does not belong to the module instance class %s."), *InPath, *AssetReference.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *InPath, *AssetReference.GetPathName());
 		return false;
 	}
 
@@ -1208,7 +1208,7 @@ bool UModularRigController::BindModuleVariable(const FName& InModuleName, const 
 	FText ErrorMessage;
 	if (!CanBindModuleVariable(InModuleName, InVariableName, InSourcePath, ErrorMessage))
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not bind module variable %s : %s"), *FRigHierarchyModulePath(InModuleName, InVariableName).GetPath(), *ErrorMessage.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not bind module variable %ls : %ls", *FRigHierarchyModulePath(InModuleName, InVariableName).GetPath(), *ErrorMessage.ToString());
 		return false;
 	}
 	
@@ -1246,13 +1246,13 @@ bool UModularRigController::UnBindModuleVariable(const FName& InModuleName, cons
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *InModuleName.ToString());
 		return false;
 	}
 
 	if (!Module->Bindings.Contains(InVariableName))
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Variable %s in module %s is not bound"), *InVariableName.ToString(), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Variable %ls in module %ls is not bound", *InVariableName.ToString(), *InModuleName.ToString());
 		return false;
 	}
 
@@ -1281,7 +1281,7 @@ bool UModularRigController::DeleteModule(const FName& InModuleName, bool bSetupU
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *InModuleName.ToString());
 		return false;
 	}
 
@@ -1386,7 +1386,7 @@ FName UModularRigController::RenameModule(const FName& InModuleName, const FName
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *InModuleName.ToString());
 		return NAME_None;
 	}
 
@@ -1400,7 +1400,7 @@ FName UModularRigController::RenameModule(const FName& InModuleName, const FName
 	FText ErrorMessage;
 	if (!CanRenameModule(InModuleName, InNewName, ErrorMessage))
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not rename module %s: %s"), *InModuleName.ToString(), *ErrorMessage.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not rename module %ls: %ls", *InModuleName.ToString(), *ErrorMessage.ToString());
 		return NAME_None;
 	}
 	
@@ -1538,7 +1538,7 @@ bool UModularRigController::ReparentModule(const FName& InModuleName, const FNam
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *InModuleName.ToString());
 		return false;
 	}
 
@@ -1563,7 +1563,7 @@ bool UModularRigController::ReparentModule(const FName& InModuleName, const FNam
 	{
 		if (!ReparentModule(InNewParentModuleName, Module->ParentModuleName, bSetupUndo))
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Fail to reparent %s under %s"), *InNewParentModuleName.ToString(), *Module->ParentModuleName.ToString());
+			UE_LOGF(LogControlRig, Error, "Fail to reparent %ls under %ls", *InNewParentModuleName.ToString(), *Module->ParentModuleName.ToString());
 			return false;
 		}
 	}
@@ -1590,7 +1590,7 @@ bool UModularRigController::ReorderModule(const FName& InModuleName, int32 InMod
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *InModuleName.ToString());
 		return false;
 	}
 	Model->UpdateCachedChildren();
@@ -1609,20 +1609,20 @@ bool UModularRigController::ReorderModule(const FName& InModuleName, int32 InMod
 
 	if(ChildModules.Num() == 1)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Cannot reorder sole module %s"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Cannot reorder sole module %ls", *InModuleName.ToString());
 		return false;
 	}
 
 	if(InModuleIndex < 0 || InModuleIndex >= ChildModules.Num())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Cannot reorder module %s, index is out of range (0 to %d)"), *InModuleName.ToString(), ChildModules.Num() - 1);
+		UE_LOGF(LogControlRig, Error, "Cannot reorder module %ls, index is out of range (0 to %d)", *InModuleName.ToString(), ChildModules.Num() - 1);
 		return false;
 	}
 
 	int32 CurrentIndex = ChildModules.Find(Module);
 	if(CurrentIndex == InModuleIndex)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Cannot reorder module %s, module is already at desired index"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Cannot reorder module %ls, module is already at desired index", *InModuleName.ToString());
 		return false;
 	}
 
@@ -1834,19 +1834,19 @@ bool UModularRigController::SwapModuleSource(const FName& InModuleName, FControl
 	FRigModuleReference* Module = FindModule(InModuleName);
 	if (!Module)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Could not find module %ls", *InModuleName.ToString());
 		return false;
 	}
 
 	if (!InNewSource.IsValid())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid InClass"));
+		UE_LOGF(LogControlRig, Error, "Invalid InClass");
 		return false;
 	}
 
 	if (!InNewSource.IsRigModule())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Class %s is not a rig module"), *InNewSource.GetPathName());
+		UE_LOGF(LogControlRig, Error, "Class %ls is not a rig module", *InNewSource.GetPathName());
 		return false;
 	}
 
@@ -2121,12 +2121,12 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 		FControlRigOverrideValue CorrectedOverride = Override;
 		if (CorrectedOverride.GetRootProperty() == nullptr)
 		{
-			UE_LOG(LogControlRig, Display, TEXT("Cannot determine root property '%s' in instance class %s."), *CorrectedOverride.GetPath(), *Module->ControlRigAssetReference.GetPathName());
+			UE_LOGF(LogControlRig, Display, "Cannot determine root property '%ls' in instance class %ls.", *CorrectedOverride.GetPath(), *Module->ControlRigAssetReference.GetPathName());
 			continue;
 		}
 		if (CorrectedOverride.GetLeafProperty() == nullptr)
 		{
-			UE_LOG(LogControlRig, Display, TEXT("Cannot determine leaf property '%s' in instance class %s."), *CorrectedOverride.GetPath(), *Module->ControlRigAssetReference.GetPathName());
+			UE_LOGF(LogControlRig, Display, "Cannot determine leaf property '%ls' in instance class %ls.", *CorrectedOverride.GetPath(), *Module->ControlRigAssetReference.GetPathName());
 			continue;
 		}
 		if(Override.GetRootProperty()->GetOwnerUObject() != Module->ControlRigAssetReference.Get())
@@ -2140,7 +2140,7 @@ void UModularRigController::RefreshModuleVariables(const FRigModuleReference* In
 				}
 				else
 				{
-					UE_LOG(LogControlRig, Error, TEXT("Provided path '%s' does not belong to the module instance class %s."), *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
+					UE_LOGF(LogControlRig, Error, "Provided path '%ls' does not belong to the module instance class %ls.", *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
 					continue;
 				}
 			}
@@ -2214,7 +2214,7 @@ FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModu
 			const UStruct* ControlRigClass = Module->ControlRigAssetReference.LoadStrongReference().GetVariablesStruct();
 			if(!ControlRigClass)
 			{
-				UE_LOG(LogControlRig, Error, TEXT("Module '%s' does not have a valid control rig class (%s) associated."), *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
+				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
 				return FString();
 			}
 
@@ -2255,7 +2255,7 @@ FString UModularRigController::ExportModuleSettingsToString(TArray<FName> InModu
 		}
 		else
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Module '%s' not found."), *ModuleName.ToString());
+			UE_LOGF(LogControlRig, Error, "Module '%ls' not found.", *ModuleName.ToString());
 			return FString();
 		}
 	}
@@ -2269,7 +2269,7 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 {
 	FControlRigOverrideValueErrorPipe ErrorPipe(ELogVerbosity::Warning, [this](const TCHAR* V, ELogVerbosity::Type Verbosity)
 	{
-		UE_LOG(LogControlRig, Warning, TEXT("Error during import: %s"), V);
+		UE_LOGF(LogControlRig, Warning, "Error during import: %ls", V);
 	});
 	
 	FModularRigModuleSettingsSetForClipboard Content;
@@ -2285,7 +2285,7 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 	const TArray<FName> ModuleNames = InOptionalModuleNames.IsEmpty() ? ContentModuleNames : InOptionalModuleNames;
 	if(ModuleNames.Num() != ContentModuleNames.Num())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("The number of modules selected (%d) doesn't match the number of modules on the clipboard (%d)."), ModuleNames.Num(), ContentModuleNames.Num());
+		UE_LOGF(LogControlRig, Error, "The number of modules selected (%d) doesn't match the number of modules on the clipboard (%d).", ModuleNames.Num(), ContentModuleNames.Num());
 		return false;
 	}
 	
@@ -2323,7 +2323,7 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 			
 			if(!Content.Settings.Contains(ModuleName))
 			{
-				UE_LOG(LogControlRig, Error, TEXT("There are no settings provided in the content for module '%s'."), *ModuleName.ToString());
+				UE_LOGF(LogControlRig, Error, "There are no settings provided in the content for module '%ls'.", *ModuleName.ToString());
 				continue;
 			}
 
@@ -2331,13 +2331,13 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 			const FControlRigAssetStrongReference ControlRigClass = ControlRigSoftClass.LoadStrongReference();
 			if(!ControlRigClass.IsValid())
 			{
-				UE_LOG(LogControlRig, Error, TEXT("Module '%s' does not have a valid control rig class (%s) associated."), *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
+				UE_LOGF(LogControlRig, Error, "Module '%ls' does not have a valid control rig class (%ls) associated.", *ModuleName.ToString(), *Module->ControlRigAssetReference.GetPathName());
 				return false;
 			}
 			
 			if(Module->ControlRigAssetReference.ToSoftObjectPath() != Content.Settings.FindChecked(ModuleName).ModuleClass)
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Classes for Module '%s' don't match between the current rig and the clipboard content. Still attempting to apply settings."), *ModuleName.ToString());
+				UE_LOGF(LogControlRig, Warning, "Classes for Module '%ls' don't match between the current rig and the clipboard content. Still attempting to apply settings.", *ModuleName.ToString());
 			}
 
 			// remove all overrides
@@ -2361,13 +2361,13 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 
 				const FControlRigOverrideValueErrorPipe::TReportFunction ReportFunction = [ModuleName, Pair](const TCHAR* V, ELogVerbosity::Type Verbosity)
 				{
-					UE_LOG(LogControlRig, Warning, TEXT("Problem during import of property '%s' for module '%s': %s"), *Pair.Key, *ModuleName.ToString(), V);
+					UE_LOGF(LogControlRig, Warning, "Problem during import of property '%ls' for module '%ls': %ls", *Pair.Key, *ModuleName.ToString(), V);
 				};
 
 				const FControlRigOverrideValue CopiedDefault(Pair.Key, ControlRigClass.GetVariablesStruct(), Pair.Value, Module->Name, ReportFunction);
 				if(!CopiedDefault.IsValid())
 				{
-					UE_LOG(LogControlRig, Warning, TEXT("Cannot apply top level override Module '%s' with path '%s'."), *ModuleName.ToString(), *Pair.Key);
+					UE_LOGF(LogControlRig, Warning, "Cannot apply top level override Module '%ls' with path '%ls'.", *ModuleName.ToString(), *Pair.Key);
 					continue;
 				}
 				
@@ -2414,13 +2414,13 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 			{
 				const FControlRigOverrideValueErrorPipe::TReportFunction ReportFunction = [ModuleName, Pair](const TCHAR* V, ELogVerbosity::Type Verbosity)
 				{
-					UE_LOG(LogControlRig, Warning, TEXT("Problem during import of property '%s' for module '%s': %s"), *Pair.Key, *ModuleName.ToString(), V);
+					UE_LOGF(LogControlRig, Warning, "Problem during import of property '%ls' for module '%ls': %ls", *Pair.Key, *ModuleName.ToString(), V);
 				};
 				
 				const FControlRigOverrideValue UserProvidedOverride(Pair.Key, ControlRigClass.GetVariablesStruct(), Pair.Value, Module->Name, ReportFunction);
 				if(!UserProvidedOverride.IsValid())
 				{
-					UE_LOG(LogControlRig, Warning, TEXT("Cannot apply top level override Module '%s' with path '%s'."), *ModuleName.ToString(), *Pair.Key);
+					UE_LOGF(LogControlRig, Warning, "Cannot apply top level override Module '%ls' with path '%ls'.", *ModuleName.ToString(), *Pair.Key);
 					continue;
 				}
 
@@ -2444,7 +2444,7 @@ bool UModularRigController::ImportModuleSettingsFromString(FString InContent, TA
 				RecordChange(Module->Name);
 				if(!BindModuleVariable(Module->Name, Pair.Key, Path.GetPath(), bSetupUndo))
 				{
-					UE_LOG(LogControlRig, Warning, TEXT("Cannot recreate binding for module '%s', property '%s' to '%s'."), *Module->Name.ToString(), *Pair.Key.ToString(), *Path.GetPath());
+					UE_LOGF(LogControlRig, Warning, "Cannot recreate binding for module '%ls', property '%ls' to '%ls'.", *Module->Name.ToString(), *Pair.Key.ToString(), *Path.GetPath());
 				}
 			}
 		}

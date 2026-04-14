@@ -39,14 +39,14 @@ static FAutoConsoleCommand CmdClearCache(
 		{
 			if (MeshPartition::FModifierGraphCache* Cache = UMeshPartitionEditorSubsystem::GetGraphCache())
 			{
-				UE_LOG(LogMegaMeshEditor, Log, TEXT("Freed %.3lf MB from the MegaMesh Preview build cache"), Cache->GetTotalMemoryUsageMB());
+				UE_LOGF(LogMegaMeshEditor, Log, "Freed %.3lf MB from the MegaMesh Preview build cache", Cache->GetTotalMemoryUsageMB());
 				Cache->Clear();
 				ensure(Cache->GetTotalMemoryUsageMB() == 0.);
 			}
 
 			if (MeshPartition::FMeshBuilder* Builder = UMeshPartitionEditorSubsystem::GetMeshBuilder())
 			{
-				UE_LOG(LogMegaMeshEditor, Log, TEXT("Freed %.3lf MB from the MegaMesh Builder cache"), Builder->GetCacheTotalMemoryUsageMB());
+				UE_LOGF(LogMegaMeshEditor, Log, "Freed %.3lf MB from the MegaMesh Builder cache", Builder->GetCacheTotalMemoryUsageMB());
 				Builder->ClearCache();
 				ensure(Builder->GetCacheTotalMemoryUsageMB() == 0.);
 			}
@@ -60,13 +60,13 @@ static FAutoConsoleCommand CmdCacheLogUsage(
 		{
 			if (MeshPartition::FModifierGraphCache* Cache = UMeshPartitionEditorSubsystem::GetGraphCache())
 			{
-				UE_LOG(LogMegaMeshEditor, Log, TEXT("MegaMesh Modifier View Cache contains %.3lf MB of data"), Cache->GetViewCacheMemoryUsageMB());
-				UE_LOG(LogMegaMeshEditor, Log, TEXT("MegaMesh Modifier Merged Base Cache contains %.3lf MB of data"), Cache->GetMergedBaseCacheMemoryUsageMB());
+				UE_LOGF(LogMegaMeshEditor, Log, "MegaMesh Modifier View Cache contains %.3lf MB of data", Cache->GetViewCacheMemoryUsageMB());
+				UE_LOGF(LogMegaMeshEditor, Log, "MegaMesh Modifier Merged Base Cache contains %.3lf MB of data", Cache->GetMergedBaseCacheMemoryUsageMB());
 			}
 
 			if (MeshPartition::FMeshBuilder* Builder = UMeshPartitionEditorSubsystem::GetMeshBuilder())
 			{
-				UE_LOG(LogMegaMeshEditor, Log, TEXT("MegaMesh Builder Cache contains %.3lf MB of data"), Builder->GetCacheTotalMemoryUsageMB());
+				UE_LOGF(LogMegaMeshEditor, Log, "MegaMesh Builder Cache contains %.3lf MB of data", Builder->GetCacheTotalMemoryUsageMB());
 			}
 		})
 );
@@ -271,7 +271,7 @@ void UMeshPartitionEditorSubsystem::OnPostGC()
 void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartition* WorldPartition)
 {
 	UWorld* World = WorldPartition->GetWorld();
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("OnPrepareEditorGameWorldForPIE (World: %p %s, PIE: %d)"), World, *World->GetName(), World->IsPlayInEditor());
+	UE_LOGF(LogMegaMeshEditor, Verbose, "OnPrepareEditorGameWorldForPIE (World: %p %ls, PIE: %d)", World, *World->GetName(), World->IsPlayInEditor());
 
 	// Check if we have any Mesh Partitions
 	if (CountMeshPartitions(World) > 0)
@@ -280,7 +280,7 @@ void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartiti
 		if (!ensure(!PIEWorldUpdater.IsValid()))
 		{
 			int32 RemovedCount = PIEWorldUpdater->RemovePlaceholderActors();
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT("OnPrepareEditorGameWorldForPIE -- Stale or Duplicate PIEWorldUpdater detected -- Removed %d placeholders that were not cleaned up properly"), RemovedCount);
+			UE_LOGF(LogMegaMeshEditor, Warning, "OnPrepareEditorGameWorldForPIE -- Stale or Duplicate PIEWorldUpdater detected -- Removed %d placeholders that were not cleaned up properly", RemovedCount);
 			PIEWorldUpdater.Reset();
 		}
 
@@ -296,7 +296,7 @@ void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartiti
 			{
 				FMeshPartitionWorldUpdater* PIEUpdater = PIEWorldUpdater.Get();
 				int32 CreatedCount = PIEUpdater->CreatePlaceholderActors(World);
-				UE_LOG(LogMegaMeshEditor, Verbose, TEXT("OnPrepareEditorGameWorldForPIE -- Created %d placeholders"), CreatedCount);
+				UE_LOGF(LogMegaMeshEditor, Verbose, "OnPrepareEditorGameWorldForPIE -- Created %d placeholders", CreatedCount);
 			}
 
 			// Check and warn if there are any in-memory changes to Mesh Partition components, as these will not show up in PIE
@@ -319,7 +319,7 @@ void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartiti
 				}
 				if (PotentiallyDirtyModifiersCount > 0)
 				{
-					UE_LOG(LogMegaMeshEditor, Warning, TEXT("Your editor world contains %d dirty Mesh Partition modifiers.  Any changes will not be reflected in PIE until you save them."), PotentiallyDirtyModifiersCount);
+					UE_LOGF(LogMegaMeshEditor, Warning, "Your editor world contains %d dirty Mesh Partition modifiers.  Any changes will not be reflected in PIE until you save them.", PotentiallyDirtyModifiersCount);
 				}
 			}
 		}
@@ -329,12 +329,12 @@ void UMeshPartitionEditorSubsystem::OnPrepareEditorGameWorldForPIE(UWorldPartiti
 void UMeshPartitionEditorSubsystem::OnShutdownEditorGameWorldForPIE(UWorldPartition* WorldPartition)
 {
 	UWorld* World = WorldPartition->GetWorld();
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("OnShutdownEditorGameWorldForPIE (World: %p %s, PIE: %d)"), World, *World->GetName(), World->IsPlayInEditor());
+	UE_LOGF(LogMegaMeshEditor, Verbose, "OnShutdownEditorGameWorldForPIE (World: %p %ls, PIE: %d)", World, *World->GetName(), World->IsPlayInEditor());
 
 	if (PIEWorldUpdater.IsValid())
 	{
 		int32 RemovedCount = PIEWorldUpdater->RemovePlaceholderActors();
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("OnShutdownEditorGameWorldForPIE -- Removed %d placeholders"), RemovedCount);
+		UE_LOGF(LogMegaMeshEditor, Verbose, "OnShutdownEditorGameWorldForPIE -- Removed %d placeholders", RemovedCount);
 	}
 
 	// this should be cleared already by OnPostPIEStarted, but just in case
@@ -347,7 +347,7 @@ void UMeshPartitionEditorSubsystem::OnShutdownEditorGameWorldForPIE(UWorldPartit
 void UMeshPartitionEditorSubsystem::OnStartPIE(const bool bIsSimulating)
 {
 	UWorld* EditorWorld = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>()->GetEditorWorld();
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("OnStartPIE  (%p %s, PIE: %d)"), EditorWorld, *EditorWorld->GetName(), EditorWorld->IsPlayInEditor());
+	UE_LOGF(LogMegaMeshEditor, Verbose, "OnStartPIE  (%p %ls, PIE: %d)", EditorWorld, *EditorWorld->GetName(), EditorWorld->IsPlayInEditor());
 
 	bCancelPIE = false;
 
@@ -367,7 +367,7 @@ void UMeshPartitionEditorSubsystem::OnStartPIE(const bool bIsSimulating)
 		}
 		else
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("MegaMesh requires a world-partitioned level, please convert this level to world-partition if you wish to use MegaMesh at runtime"));
+			UE_LOGF(LogMegaMeshEditor, Error, "MegaMesh requires a world-partitioned level, please convert this level to world-partition if you wish to use MegaMesh at runtime");
 
 			const static FText MessageTitle = FText::FromString("Mesh Partition requires World Partition!");
 			FString MessageString = FString::Printf(TEXT("World Partition is not enabled for the level, and Mesh Partition will not work at runtime in this level. Conversion to World Partition is available via \"Tools > Convert Level...\"."));
@@ -400,7 +400,7 @@ void UMeshPartitionEditorSubsystem::EndPIE(const bool bIsSimulating)
 	if (PIEWorldUpdater.IsValid())
 	{
 		int32 RemovedCount = PIEWorldUpdater->RemovePlaceholderActors();
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("EndPIE -- Removed %d placeholders"), RemovedCount);
+		UE_LOGF(LogMegaMeshEditor, Verbose, "EndPIE -- Removed %d placeholders", RemovedCount);
 		PIEWorldUpdater.Reset();
 		PIEPathFixer.Reset();
 	}
@@ -413,7 +413,7 @@ void UMeshPartitionEditorSubsystem::ShutdownPIE(const bool bIsSimulating)
 	if (!ensure(!PIEWorldUpdater.IsValid()))
 	{
 		int32 RemovedCount = PIEWorldUpdater->RemovePlaceholderActors();
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("ShutdownPIE -- Removed %d placeholders that were not cleaned up properly"), RemovedCount);
+		UE_LOGF(LogMegaMeshEditor, Warning, "ShutdownPIE -- Removed %d placeholders that were not cleaned up properly", RemovedCount);
 		PIEWorldUpdater.Reset();
 		PIEPathFixer.Reset();
 	}
@@ -426,7 +426,7 @@ void UMeshPartitionEditorSubsystem::CancelPIE()
 	if (!ensure(!PIEWorldUpdater.IsValid()))
 	{
 		int32 RemovedCount = PIEWorldUpdater->RemovePlaceholderActors();
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("CancelPIE -- Removed %d placeholders that were not cleaned up properly"), RemovedCount);
+		UE_LOGF(LogMegaMeshEditor, Warning, "CancelPIE -- Removed %d placeholders that were not cleaned up properly", RemovedCount);
 		PIEWorldUpdater.Reset();
 		PIEPathFixer.Reset();
 	}
@@ -443,7 +443,7 @@ TSharedPtr<FMeshPartitionWorldUpdater> UMeshPartitionEditorSubsystem::GetPIEWorl
 	}
 	else
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Failed to get PIE World Updater for PIE World '%s' when world updater was built for World '%s'"),
+		UE_LOGF(LogMegaMeshEditor, Warning, "Failed to get PIE World Updater for PIE World '%ls' when world updater was built for World '%ls'",
 			*WorldPath.ToString(), *PIEOriginalEditorWorldPath.ToString())
 		return nullptr;
 	}

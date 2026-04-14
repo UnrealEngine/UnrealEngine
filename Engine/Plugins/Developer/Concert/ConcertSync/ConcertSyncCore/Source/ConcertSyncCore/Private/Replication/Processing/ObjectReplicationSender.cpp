@@ -32,7 +32,7 @@ namespace UE::ConcertSyncCore
 		if (!EventToSend.Streams.IsEmpty())
 		{
 			const int32 NumObjects = Algo::TransformAccumulate(EventToSend.Streams, [](const FConcertReplication_StreamReplicationEvent& Event){ return Event.ReplicatedObjects.Num(); }, 0);
-			UE_CLOG(CVarLogSentObjects.GetValueOnGameThread(), LogConcert, Log, TEXT("Sending %d streams with %d objects to %s"),
+			UE_CLOGF(CVarLogSentObjects.GetValueOnGameThread(), LogConcert, Log, "Sending %d streams with %d objects to %ls",
 				EventToSend.Streams.Num(),
 				NumObjects,
 				*TargetEndpointId.ToString()

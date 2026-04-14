@@ -1260,7 +1260,7 @@ float UDaySequenceModifierComponent::UpdateInternalBlendWeight()
 			const float MaxWeight = DeltaWeightRange >= 0.f ? TimedBlendingTargetWeight : TimedBlendingStartWeight;
 			InternalBlendWeight = FMath::Clamp(TimedBlendingStartWeight + DeltaWeight, MinWeight, MaxWeight);
 			
-			UE_LOG(LogDaySequence, VeryVerbose, TEXT("[BlendWeight]: Start = %f, Target = %f, DeltaTime = %f, Weight = %f"), TimedBlendingStartWeight, TimedBlendingTargetWeight, DeltaTime, InternalBlendWeight);
+			UE_LOGF(LogDaySequence, VeryVerbose, "[BlendWeight]: Start = %f, Target = %f, DeltaTime = %f, Weight = %f", TimedBlendingStartWeight, TimedBlendingTargetWeight, DeltaTime, InternalBlendWeight);
 		}
 		else
 		{

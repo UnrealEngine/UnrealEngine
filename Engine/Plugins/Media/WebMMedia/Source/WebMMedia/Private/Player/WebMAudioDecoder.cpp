@@ -102,7 +102,7 @@ bool FWebMAudioDecoder::InitializeVorbis(const uint8* CodecPrivateData, size_t C
 {
 	if (CodecPrivateDataSize < 3 || !CodecPrivateData || CodecPrivateData[0] != 2)
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("Failed to initialize Vorbis - invalid data"));
+		UE_LOGF(LogWebMMedia, Warning, "Failed to initialize Vorbis - invalid data");
 		return false;
 	}
 
@@ -116,7 +116,7 @@ bool FWebMAudioDecoder::InitializeVorbis(const uint8* CodecPrivateData, size_t C
 		{
 			if (Offset >= CodecPrivateDataSize)
 			{
-				UE_LOG(LogWebMMedia, Warning, TEXT("Failed to initialize Vorbis - invalid offset"));
+				UE_LOGF(LogWebMMedia, Warning, "Failed to initialize Vorbis - invalid offset");
 				return false;
 			}
 			HeaderSize[i] += CodecPrivateData[Offset];
@@ -130,7 +130,7 @@ bool FWebMAudioDecoder::InitializeVorbis(const uint8* CodecPrivateData, size_t C
 
 	if (HeaderSize[0] + HeaderSize[1] + HeaderSize[2] + Offset != CodecPrivateDataSize)
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("Failed to initialize Vorbis - parameters mismatch"));
+		UE_LOGF(LogWebMMedia, Warning, "Failed to initialize Vorbis - parameters mismatch");
 		return false;
 	}
 
@@ -158,7 +158,7 @@ bool FWebMAudioDecoder::InitializeVorbis(const uint8* CodecPrivateData, size_t C
 	{
 		if (vorbis_synthesis_headerin(&VorbisDecoder->Info, &Vc, &Packet[i]))
 		{
-			UE_LOG(LogWebMMedia, Warning, TEXT("Failed to initialize Vorbis - invalid headers"));
+			UE_LOGF(LogWebMMedia, Warning, "Failed to initialize Vorbis - invalid headers");
 			vorbis_comment_clear(&Vc);
 			return false;
 		}
@@ -168,19 +168,19 @@ bool FWebMAudioDecoder::InitializeVorbis(const uint8* CodecPrivateData, size_t C
 
 	if (vorbis_synthesis_init(&VorbisDecoder->DspState, &VorbisDecoder->Info))
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("Failed to initialize Vorbis (synthesis)"));
+		UE_LOGF(LogWebMMedia, Warning, "Failed to initialize Vorbis (synthesis)");
 		return false;
 	}
 
 	if (VorbisDecoder->Info.channels != Channels || VorbisDecoder->Info.rate != SampleRate)
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("Failed to initialize Vorbis - invalid parameters"));
+		UE_LOGF(LogWebMMedia, Warning, "Failed to initialize Vorbis - invalid parameters");
 		return false;
 	}
 
 	if (vorbis_block_init(&VorbisDecoder->DspState, &VorbisDecoder->Block))
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("Failed to initialize Vorbis"));
+		UE_LOGF(LogWebMMedia, Warning, "Failed to initialize Vorbis");
 		return false;
 	}
 
@@ -220,7 +220,7 @@ void FWebMAudioDecoder::DoDecodeAudioFrames(const TArray<TSharedPtr<FWebMFrame, 
 		{
 			if (AudioFrame->CodecName.IsEmpty())
 			{
-				UE_LOG(LogWebMMedia, Display, TEXT("No codec specified to initialize the codec lazily"));
+				UE_LOGF(LogWebMMedia, Display, "No codec specified to initialize the codec lazily");
 				Samples.ReportAudioDecodingError(TEXT("No codec specified to initialize the codec lazily"));
 				return;
 			}
@@ -229,7 +229,7 @@ void FWebMAudioDecoder::DoDecodeAudioFrames(const TArray<TSharedPtr<FWebMFrame, 
 		{
 			if (!InitializeInternal(AudioFrame->CodecName, AudioFrame->SamplingRate, AudioFrame->NumChannels, AudioFrame->CodecSpecificData))
 			{
-				UE_LOG(LogWebMMedia, Display, TEXT("Failed to create codec lazily"));
+				UE_LOGF(LogWebMMedia, Display, "Failed to create codec lazily");
 				Samples.ReportAudioDecodingError(TEXT("Failed to create codec lazily"));
 				return;
 			}
@@ -272,7 +272,7 @@ int32 FWebMAudioDecoder::DecodeOpus(const TSharedPtr<FWebMFrame, ESPMode::Thread
 	int32 Result = opus_decode(OpusDecoder, AudioFrame->Data.GetData(), AudioFrame->Data.Num(), (opus_int16*) DecodeBuffer.GetData(), FrameSize, 0);
 	if (Result < 0)
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("Error decoding Opus audio frame"));
+		UE_LOGF(LogWebMMedia, Warning, "Error decoding Opus audio frame");
 	}
 
 	return Result;
@@ -295,13 +295,13 @@ int32 FWebMAudioDecoder::DecodeVorbis(const TSharedPtr<FWebMFrame, ESPMode::Thre
 
 	if (vorbis_synthesis(&VorbisDecoder->Block, &Packet))
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("Error decoding Vorbis audio frame - vorbis_synthesis failed"));
+		UE_LOGF(LogWebMMedia, Warning, "Error decoding Vorbis audio frame - vorbis_synthesis failed");
 		return -1;
 	}
 
 	if (vorbis_synthesis_blockin(&VorbisDecoder->DspState, &VorbisDecoder->Block))
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("Error decoding Vorbis audio frame - vorbis_synthesis_blockin failed"));
+		UE_LOGF(LogWebMMedia, Warning, "Error decoding Vorbis audio frame - vorbis_synthesis_blockin failed");
 		return -1;
 	}
 

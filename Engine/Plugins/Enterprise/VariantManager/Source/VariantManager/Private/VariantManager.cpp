@@ -499,7 +499,7 @@ TArray<UPropertyValue*> FVariantManager::CreatePropertyCaptures(const TArray<TSh
 			{
 				if (!bSilenceWarnings)
 				{
-					UE_LOG(LogVariantManager, Log, TEXT("Ignoring attempt to capture property '%s' as it is already captured for actor binding '%s'"), *PropAndDisplay->DisplayName, *Binding->GetObject()->GetName());
+					UE_LOGF(LogVariantManager, Log, "Ignoring attempt to capture property '%ls' as it is already captured for actor binding '%ls'", *PropAndDisplay->DisplayName, *Binding->GetObject()->GetName());
 				}
 				continue;
 			}
@@ -546,7 +546,7 @@ TArray<UPropertyValue*> FVariantManager::CreatePropertyCaptures(const TArray<TSh
 					UObject* BoundObject = Binding->GetObject();
 					FString ObjectName = BoundObject ? BoundObject->GetName() : TEXT("<invalid actor>");
 
-					UE_LOG(LogVariantManager, Error, TEXT("Failed to capture property with path '%s' for actor '%s'"), *PropAndDisplay->DisplayName, *ObjectName);
+					UE_LOGF(LogVariantManager, Error, "Failed to capture property with path '%ls' for actor '%ls'", *PropAndDisplay->DisplayName, *ObjectName);
 				}
 				break;
 			}
@@ -572,7 +572,7 @@ TArray<UPropertyValue*> FVariantManager::CreatePropertyCaptures(const TArray<TSh
 			}
 			else if (!bSilenceWarnings)
 			{
-				UE_LOG(LogVariantManager, Log, TEXT("Actor '%s' does not have a property with path '%s', so it will not be captured for this actor"), *ObjectName, *NewPropVal->GetFullDisplayString());
+				UE_LOGF(LogVariantManager, Log, "Actor '%ls' does not have a property with path '%ls', so it will not be captured for this actor", *ObjectName, *NewPropVal->GetFullDisplayString());
 			}
 		}
 
@@ -781,7 +781,7 @@ TArray<UVariantObjectBinding*> FVariantManager::CreateObjectBindings(const TArra
 				}
 				else
 				{
-					UE_LOG(LogVariantManager, Error, TEXT("When creating object bindings, variant '%s' seems to have a binding, but we can't retrieve it!"), *SelectedActor->GetName());
+					UE_LOGF(LogVariantManager, Error, "When creating object bindings, variant '%ls' seems to have a binding, but we can't retrieve it!", *SelectedActor->GetName());
 				}
 			}
 		}
@@ -851,7 +851,7 @@ TArray<UVariantObjectBinding*> FVariantManager::CreateObjectBindingsAndCaptures(
 				}
 				else
 				{
-					UE_LOG(LogVariantManager, Error, TEXT("When creating object bindings, variant '%s' seems to have a binding, but we can't retrieve it!"), *SelectedActor->GetName());
+					UE_LOGF(LogVariantManager, Error, "When creating object bindings, variant '%ls' seems to have a binding, but we can't retrieve it!", *SelectedActor->GetName());
 				}
 			}
 		}

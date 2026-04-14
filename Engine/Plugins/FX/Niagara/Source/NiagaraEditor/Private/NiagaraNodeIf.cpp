@@ -59,7 +59,7 @@ void UNiagaraNodeIf::PostLoad()
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Unable to find output pin named %s"), *Name);
+			UE_LOGF(LogNiagaraEditor, Error, "Unable to find output pin named %ls", *Name);
 		}
 	};
 

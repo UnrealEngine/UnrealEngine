@@ -17,7 +17,7 @@ FBackChannelOSCConnection::FBackChannelOSCConnection(TSharedRef<IBackChannelSock
 
 FBackChannelOSCConnection::~FBackChannelOSCConnection()
 {
-	UE_LOG(LogBackChannel, Verbose, TEXT("Destroying OSC Connection to %s"), *GetDescription());
+	UE_LOGF(LogBackChannel, Verbose, "Destroying OSC Connection to %ls", *GetDescription());
 	if (IsRunning)
 	{
 		Stop();
@@ -97,7 +97,7 @@ void FBackChannelOSCConnection::ReceiveMessages(const float MaxTime /*= 0*/)
 
 	const double StartTime = FPlatformTime::Seconds();
     
-    //UE_LOG(LogBackChannel, Log, TEXT("Starting Packet Check at %.02f"), StartTime);
+    //UE_LOGF(LogBackChannel, Log, "Starting Packet Check at %.02f", StartTime);
 
 	bool KeepReceiving = false;
 
@@ -137,8 +137,8 @@ void FBackChannelOSCConnection::ReceiveMessages(const float MaxTime /*= 0*/)
 					{
 						// if this is abnormally large it's likely a malformed packet so just reject it. We have to disconnect because we've no
                         // idea where the next valid packet in the stream is.
-						UE_LOG(LogBackChannel, Error,
-						       TEXT("Received packet of %d bytes that was out of the range [0,%d]. Assuming data is malformed and disconnecring"),
+						UE_LOGF(LogBackChannel, Error,
+						       "Received packet of %d bytes that was out of the range [0,%d]. Assuming data is malformed and disconnecring",
 						       Size, kMaxPacketSize);
 						HasErrorState = true;
 						ExpectedSizeOfNextPacket = 4;
@@ -161,7 +161,7 @@ void FBackChannelOSCConnection::ReceiveMessages(const float MaxTime /*= 0*/)
 
 							const FString NewAddress = MsgPacket->GetPath();
 
-							UE_LOG(LogBackChannel, VeryVerbose, TEXT("Received message to %s (tags:%s, size:%d)"), *NewAddress, *MsgPacket->GetTags(), ExpectedSizeOfNextPacket);
+							UE_LOGF(LogBackChannel, VeryVerbose, "Received message to %ls (tags:%ls, size:%d)", *NewAddress, *MsgPacket->GetTags(), ExpectedSizeOfNextPacket);
 
 							int32 CurrentCount = GetMessageCountForPath(*NewAddress);
 
@@ -169,18 +169,18 @@ void FBackChannelOSCConnection::ReceiveMessages(const float MaxTime /*= 0*/)
 
 							if (CurrentCount > 0)
 							{
-								UE_CLOG(GBackChannelLogPackets, LogBackChannel, Log, TEXT("%s has %d unprocessed messages"), *NewAddress, CurrentCount + 1);
+								UE_CLOGF(GBackChannelLogPackets, LogBackChannel, Log, "%ls has %d unprocessed messages", *NewAddress, CurrentCount + 1);
 
 								if (MaxMessages > 0 && CurrentCount >= MaxMessages)
 								{
-									UE_LOG(LogBackChannel, VeryVerbose, TEXT("Discarding old messages due to limit of %d"), MaxMessages);
+									UE_LOGF(LogBackChannel, VeryVerbose, "Discarding old messages due to limit of %d", MaxMessages);
 									RemoveMessagesWithPath(*NewAddress, 1);
 								}
 							}
 						}
 						else
 						{
-							UE_LOG(LogBackChannel, VeryVerbose, TEXT("Received #bundle of %d bytes"), ExpectedSizeOfNextPacket);
+							UE_LOGF(LogBackChannel, VeryVerbose, "Received #bundle of %d bytes", ExpectedSizeOfNextPacket);
 						}
 
 						ReceivedPackets.Add(Packet);
@@ -200,7 +200,7 @@ void FBackChannelOSCConnection::ReceiveMessages(const float MaxTime /*= 0*/)
 	} while (KeepReceiving);
     
     const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-    UE_LOG(LogBackChannel, VeryVerbose, TEXT("Received %d packets in %.03f secs at %.03f"), PacketsReceived, ElapsedTime, FPlatformTime::Seconds());
+    UE_LOGF(LogBackChannel, VeryVerbose, "Received %d packets in %.03f secs at %.03f", PacketsReceived, ElapsedTime, FPlatformTime::Seconds());
 }
 
 void FBackChannelOSCConnection::DispatchMessages()
@@ -213,11 +213,11 @@ void FBackChannelOSCConnection::DispatchMessages()
 		{
 			TSharedPtr<FBackChannelOSCMessage> Msg = StaticCastSharedPtr<FBackChannelOSCMessage>(Packet);
 
-			UE_LOG(LogBackChannel, VeryVerbose, TEXT("Dispatching %s to handlers"), *Msg->GetPath());
+			UE_LOGF(LogBackChannel, VeryVerbose, "Dispatching %ls to handlers", *Msg->GetPath());
 
 			if (!DispatchMap.DispatchMessage(*Msg.Get()))
 			{
-				UE_LOG(LogBackChannel, Log, TEXT("Failed to displatch message to %s. No handler?"), *Msg->GetPath());
+				UE_LOGF(LogBackChannel, Log, "Failed to displatch message to %ls. No handler?", *Msg->GetPath());
 			}
 			Msg->ResetRead();
 		}
@@ -240,7 +240,7 @@ bool FBackChannelOSCConnection::StartReceiveThread()
 		IsRunning = true;
 	}
 
-	UE_LOG(LogBackChannel, Verbose, TEXT("Started OSC Connection to %s"), *GetDescription());
+	UE_LOGF(LogBackChannel, Verbose, "Started OSC Connection to %ls", *GetDescription());
 
 	return Thread != nullptr;
 }
@@ -259,7 +259,7 @@ uint32 FBackChannelOSCConnection::Run()
 	TArray<uint8> Buffer;
 	Buffer.AddUninitialized(kDefaultBufferSize);
 
-	UE_LOG(LogBackChannel, Verbose, TEXT("OSC Connection to %s is Running"), *Connection->GetDescription());
+	UE_LOGF(LogBackChannel, Verbose, "OSC Connection to %ls is Running", *Connection->GetDescription());
 
 	while (ExitRequested == false)
 	{
@@ -268,7 +268,7 @@ uint32 FBackChannelOSCConnection::Run()
         ReceiveAndDispatchMessages(kMaxReceiveTime);        
 	}
 
-	UE_LOG(LogBackChannel, Verbose, TEXT("OSC Connection to %s is exiting."), *Connection->GetDescription());
+	UE_LOGF(LogBackChannel, Verbose, "OSC Connection to %ls is exiting.", *Connection->GetDescription());
 	IsRunning = false;
 	return 0;
 }
@@ -277,7 +277,7 @@ void FBackChannelOSCConnection::Stop()
 {
 	if (IsRunning)
 	{
-		UE_LOG(LogBackChannel, Verbose, TEXT("Requesting OSC Connection to stop.."));
+		UE_LOGF(LogBackChannel, Verbose, "Requesting OSC Connection to stop..");
 
 		ExitRequested = true;
 
@@ -287,7 +287,7 @@ void FBackChannelOSCConnection::Stop()
 		}
 	}
 
-	UE_LOG(LogBackChannel, Verbose, TEXT("OSC Connection is stopped"));
+	UE_LOGF(LogBackChannel, Verbose, "OSC Connection is stopped");
 	Connection = nullptr;
 }
 
@@ -316,7 +316,7 @@ bool FBackChannelOSCConnection::SendPacket(FBackChannelOSCPacket& Packet)
 	// Set the first 4 bytes to the buffer length
 	FMemory::Memcpy(Data.GetData(), (void*)&BufferSize, sizeof(int32));
 
-	UE_LOG(LogBackChannel, VeryVerbose, TEXT("Sent message to %s (tags:%s, size:%d)"), *MsgPacket->GetPath(), *MsgPacket->GetTags(), Data.Num());
+	UE_LOGF(LogBackChannel, VeryVerbose, "Sent message to %ls (tags:%ls, size:%d)", *MsgPacket->GetPath(), *MsgPacket->GetTags(), Data.Num());
 
 	return SendPacketData(Data.GetData(), Data.Num());
 }

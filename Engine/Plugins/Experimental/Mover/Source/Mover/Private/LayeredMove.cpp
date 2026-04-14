@@ -559,7 +559,7 @@ struct FLayeredMoveDeleter
 	uint8 NumMovesToSerialize;
 	if (Ar.IsSaving())
 	{
-		UE_CLOG(LayeredMovesArray.Num() > MaxNumLayeredMovesToSerialize, LogMover, Warning, TEXT("Too many Layered Moves (%d!) to net serialize. Clamping to %d"),
+		UE_CLOGF(LayeredMovesArray.Num() > MaxNumLayeredMovesToSerialize, LogMover, Warning, "Too many Layered Moves (%d!) to net serialize. Clamping to %d",
 			LayeredMovesArray.Num(), MaxNumLayeredMovesToSerialize);
 
 		NumMovesToSerialize = FMath::Min<int32>(LayeredMovesArray.Num(), MaxNumLayeredMovesToSerialize);

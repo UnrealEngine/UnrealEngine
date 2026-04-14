@@ -171,7 +171,7 @@ TSharedPtr<FFloatingPropertiesPropertyNode> FFloatingPropertiesPropertyNode::Get
 	// Error detection
 	if (ParentNodeIndex == MyIndex)
 	{
-		UE_LOG(LogFloatingProperties, Warning, TEXT("Invalid parent relationship detected in GetParent."));
+		UE_LOGF(LogFloatingProperties, Warning, "Invalid parent relationship detected in GetParent.");
 		return nullptr;
 	}
 
@@ -198,7 +198,7 @@ TSharedPtr<FFloatingPropertiesPropertyNode> FFloatingPropertiesPropertyNode::Get
 	// Error detection
 	if (ChildNodeIndex == MyIndex)
 	{
-		UE_LOG(LogFloatingProperties, Warning, TEXT("Invalid parent relationship detected in GetChild."));
+		UE_LOGF(LogFloatingProperties, Warning, "Invalid parent relationship detected in GetChild.");
 		return nullptr;
 	}
 

@@ -75,9 +75,9 @@ namespace FastGeo
 
 	static void LogDebugSelectionMessage(const TCHAR* Message)
 	{
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("%s"), LogSeparatorOuter);
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("FastGeo Debug Selection Mode: %s"), Message);
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("%s"), LogSeparatorOuter);
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls", LogSeparatorOuter);
+		UE_LOGF(LogFastGeoStreaming, Log, "FastGeo Debug Selection Mode: %ls", Message);
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls", LogSeparatorOuter);
 	}
 
 	static const IWorldPartitionHLODObject* GetHLODObject(const AActor* Actor)
@@ -130,10 +130,10 @@ namespace FastGeo
 				const int32 NonTransformableActorCount = FMath::Max(0, TotalActorCount - FullyTransformableActorCount - PartiallyTransformableActorCount);
 				const float NonTransformableActorPercentage = NonTransformableActorCount > 0 ? (100.f * NonTransformableActorCount) / TotalActorCount : 0.f;
 
-				UE_CLOG(FullyTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Actors (Full)    = %d (%3.1f%%)"), InPrefixString, FullyTransformableActorCount, FullyTransformedActorPercentage);
-				UE_CLOG(PartiallyTransformableActorCount,LogFastGeoStreaming, Log, TEXT("%s Transformable Actors (Partial) = %d (%3.1f%%)"), InPrefixString, PartiallyTransformableActorCount, PartiallyTransformedActorPercentage);
-				UE_CLOG(TransformedComponentCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Components       = %d (%3.1f%%)"), InPrefixString, TransformedComponentCount, TransformedComponentPercentage);
-				UE_CLOG(NonTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Non-Transformable Actors       = %d (%3.1f%%)"), InPrefixString, NonTransformableActorCount, NonTransformableActorPercentage);
+				UE_CLOGF(FullyTransformableActorCount, LogFastGeoStreaming, Log, "%ls Transformable Actors (Full)    = %d (%3.1f%%)", InPrefixString, FullyTransformableActorCount, FullyTransformedActorPercentage);
+				UE_CLOGF(PartiallyTransformableActorCount,LogFastGeoStreaming, Log, "%ls Transformable Actors (Partial) = %d (%3.1f%%)", InPrefixString, PartiallyTransformableActorCount, PartiallyTransformedActorPercentage);
+				UE_CLOGF(TransformedComponentCount, LogFastGeoStreaming, Log, "%ls Transformable Components       = %d (%3.1f%%)", InPrefixString, TransformedComponentCount, TransformedComponentPercentage);
+				UE_CLOGF(NonTransformableActorCount, LogFastGeoStreaming, Log, "%ls Non-Transformable Actors       = %d (%3.1f%%)", InPrefixString, NonTransformableActorCount, NonTransformableActorPercentage);
 			}
 		}
 	};
@@ -354,7 +354,7 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::Transform(ULevel* InLevel)
 	if (!FPhysScene::SupportsAsyncPhysicsStateCreation() ||
 		!FPhysScene::SupportsAsyncPhysicsStateDestruction())
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("FastGeoStreaming Cell Transformer requires 'p.Chaos.EnableAsyncInitBody' to be enabled."));
+		UE_LOGF(LogFastGeoStreaming, Error, "FastGeoStreaming Cell Transformer requires 'p.Chaos.EnableAsyncInitBody' to be enabled.");
 		return;
 	}
 
@@ -788,22 +788,22 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::DumpDebugReport(const TCHAR* 
 {
 	const int32 TotalSelected = IgnoredActors.Num() + Stats.TotalActorCount;
 
-	UE_LOG(LogFastGeoStreaming, Log, TEXT("%s"), FastGeo::LogSeparatorOuter);
+	UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparatorOuter);
 
 	if (IgnoredActors.Num() > 0 && Stats.TotalActorCount == 0)
 	{
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("%s: %d actors (all always ignored)"), Title, IgnoredActors.Num());
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls: %d actors (all always ignored)", Title, IgnoredActors.Num());
 	}
 	else if (IgnoredActors.Num() > 0)
 	{
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("%s: %d actors (%d always ignored)"), Title, TotalSelected, IgnoredActors.Num());
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls: %d actors (%d always ignored)", Title, TotalSelected, IgnoredActors.Num());
 	}
 	else
 	{
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("%s: %d actors"), Title, TotalSelected);
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls: %d actors", Title, TotalSelected);
 	}
 
-	UE_LOG(LogFastGeoStreaming, Log, TEXT("%s"), FastGeo::LogSeparator);
+	UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparator);
 
 	// Count entries per category
 	int32 NumRejected = 0;
@@ -822,10 +822,10 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::DumpDebugReport(const TCHAR* 
 
 	auto LogSectionHeader = [](const TCHAR* Title, int32 Count)
 	{
-		UE_LOG(LogFastGeoStreaming, Log, TEXT(""));
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("%s"), FastGeo::LogSeparator);
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("%s (%d):"), Title, Count);
-		UE_LOG(LogFastGeoStreaming, Log, TEXT("%s"), FastGeo::LogSeparator);
+		UE_LOGF(LogFastGeoStreaming, Log, "");
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparator);
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls (%d):", Title, Count);
+		UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparator);
 	};
 
 	// Ignored
@@ -834,7 +834,7 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::DumpDebugReport(const TCHAR* 
 		LogSectionHeader(TEXT("Ignored"), IgnoredActors.Num());
 		for (const AActor* Actor : IgnoredActors)
 		{
-			UE_LOG(LogFastGeoStreaming, Log, TEXT("    * '%s' (%s)"), *Actor->GetActorNameOrLabel(), *Actor->GetClass()->GetName());
+			UE_LOGF(LogFastGeoStreaming, Log, "    * '%ls' (%ls)", *Actor->GetActorNameOrLabel(), *Actor->GetClass()->GetName());
 		}
 	}
 
@@ -854,11 +854,11 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::DumpDebugReport(const TCHAR* 
 		// Allowed components first, then rejected/discarded
 		for (const FComponentReport& Comp : ComponentReports)
 		{
-			UE_CLOG(Comp.Result == EFastGeoTransform::Allow, LogFastGeoStreaming, Log, TEXT("        - Allow: '%s'"), *Comp.Component->GetName());
+			UE_CLOGF(Comp.Result == EFastGeoTransform::Allow, LogFastGeoStreaming, Log, "        - Allow: '%ls'", *Comp.Component->GetName());
 		}
 		for (const FComponentReport& Comp : ComponentReports)
 		{
-			UE_CLOG(Comp.Result != EFastGeoTransform::Allow, LogFastGeoStreaming, Log, TEXT("        - %s: '%s'%s"), GetComponentResultPrefix(Comp.Result), *Comp.Component->GetName(), *FString(Comp.Reason.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" - %s"), *Comp.Reason)));
+			UE_CLOGF(Comp.Result != EFastGeoTransform::Allow, LogFastGeoStreaming, Log, "        - %ls: '%ls'%ls", GetComponentResultPrefix(Comp.Result), *Comp.Component->GetName(), *FString(Comp.Reason.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" - %s"), *Comp.Reason)));
 		}
 	};
 
@@ -870,7 +870,7 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::DumpDebugReport(const TCHAR* 
 		{
 			if (Report.Result != EFastGeoTransform::Allow)
 			{
-				UE_LOG(LogFastGeoStreaming, Log, TEXT("    * '%s' - %s"), *Report.Actor->GetActorNameOrLabel(), *Report.Reason);
+				UE_LOGF(LogFastGeoStreaming, Log, "    * '%ls' - %ls", *Report.Actor->GetActorNameOrLabel(), *Report.Reason);
 				if (!Report.ComponentReports.IsEmpty())
 				{
 					LogComponentReports(Report.ComponentReports);
@@ -887,22 +887,22 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::DumpDebugReport(const TCHAR* 
 		{
 			if (Report.Result == EFastGeoTransform::Allow)
 			{
-				UE_LOG(LogFastGeoStreaming, Log, TEXT("    * '%s' (%d components)"), *Report.Actor->GetActorNameOrLabel(), Report.ComponentReports.Num());
+				UE_LOGF(LogFastGeoStreaming, Log, "    * '%ls' (%d components)", *Report.Actor->GetActorNameOrLabel(), Report.ComponentReports.Num());
 				LogComponentReports(Report.ComponentReports);
 			}
 		}
 	}
 
-	UE_LOG(LogFastGeoStreaming, Log, TEXT("%s"), FastGeo::LogSeparator);
+	UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparator);
 
 	Stats.DumpStats(TEXT("  -"));
 
 	if (!FPhysScene::SupportsAsyncPhysicsStateCreation() || !FPhysScene::SupportsAsyncPhysicsStateDestruction())
 	{
-		UE_LOG(LogFastGeoStreaming, Warning, TEXT("  - NOTE: FastGeoStreaming requires 'p.Chaos.EnableAsyncInitBody' to be enabled."));
+		UE_LOGF(LogFastGeoStreaming, Warning, "  - NOTE: FastGeoStreaming requires 'p.Chaos.EnableAsyncInitBody' to be enabled.");
 	}
 
-	UE_LOG(LogFastGeoStreaming, Log, TEXT("%s"), FastGeo::LogSeparatorOuter);
+	UE_LOGF(LogFastGeoStreaming, Log, "%ls", FastGeo::LogSeparatorOuter);
 }
 
 void UFastGeoWorldPartitionRuntimeCellTransformer::FTransformationStats::DumpStats(const TCHAR* InPrefixString) const
@@ -915,10 +915,10 @@ void UFastGeoWorldPartitionRuntimeCellTransformer::FTransformationStats::DumpSta
 		const int32 NonTransformableActorCount = FMath::Max(0, TotalActorCount - FullyTransformableActorCount - PartiallyTransformableActorCount);
 		const float NonTransformableActorPercentage = NonTransformableActorCount > 0 ? (100.f * NonTransformableActorCount) / TotalActorCount : 0.f;
 
-		UE_CLOG(FullyTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Actors (Full)    = %d (%3.1f%%)"), InPrefixString, FullyTransformableActorCount, FullyTransformedActorPercentage);
-		UE_CLOG(PartiallyTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Actors (Partial) = %d (%3.1f%%)"), InPrefixString, PartiallyTransformableActorCount, PartiallyTransformedActorPercentage);
-		UE_CLOG(TransformedComponentCount, LogFastGeoStreaming, Log, TEXT("%s Transformable Components       = %d (%3.1f%%)"), InPrefixString, TransformedComponentCount, TransformedComponentPercentage);
-		UE_CLOG(NonTransformableActorCount, LogFastGeoStreaming, Log, TEXT("%s Non-Transformable Actors       = %d (%3.1f%%)"), InPrefixString, NonTransformableActorCount, NonTransformableActorPercentage);
+		UE_CLOGF(FullyTransformableActorCount, LogFastGeoStreaming, Log, "%ls Transformable Actors (Full)    = %d (%3.1f%%)", InPrefixString, FullyTransformableActorCount, FullyTransformedActorPercentage);
+		UE_CLOGF(PartiallyTransformableActorCount, LogFastGeoStreaming, Log, "%ls Transformable Actors (Partial) = %d (%3.1f%%)", InPrefixString, PartiallyTransformableActorCount, PartiallyTransformedActorPercentage);
+		UE_CLOGF(TransformedComponentCount, LogFastGeoStreaming, Log, "%ls Transformable Components       = %d (%3.1f%%)", InPrefixString, TransformedComponentCount, TransformedComponentPercentage);
+		UE_CLOGF(NonTransformableActorCount, LogFastGeoStreaming, Log, "%ls Non-Transformable Actors       = %d (%3.1f%%)", InPrefixString, NonTransformableActorCount, NonTransformableActorPercentage);
 	}
 }
 

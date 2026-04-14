@@ -142,7 +142,7 @@ namespace UE::PixelStreaming2
 			bool bLaunchedSignallingServer = SignallingServer->Launch(LaunchArgs);
 			if (!bLaunchedSignallingServer)
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to relaunch signalling server."));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to relaunch signalling server.");
 			}
 		}))
 		// Wait to ensure any websocket message have correctly flowed. Time is 2 times the reconnect interval for safety

@@ -555,21 +555,21 @@ namespace UE::MetaHuman
 
 		if (InDNAMeshIndex >= InArchetypeDNAReader->GetMeshCount())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("DNA archetype does not contain mesh for index %d"), InDNAMeshIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "DNA archetype does not contain mesh for index %d", InDNAMeshIndex);
 			return false;
 		}
 
 		const uint32 NumVertices = InArchetypeDNAReader->GetVertexPositionCount(InDNAMeshIndex);
 		if (NumVertices == 0)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("DNA archetype contains no vertices for mesh index %d"), InDNAMeshIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "DNA archetype contains no vertices for mesh index %d", InDNAMeshIndex);
 			return false;
 		}
 
 		const int32 NumUVs = InArchetypeDNAReader->GetVertexTextureCoordinateCount(InDNAMeshIndex);
 		if (NumUVs == 0)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("DNA archetype contains no UVs for mesh index %d"), InDNAMeshIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "DNA archetype contains no UVs for mesh index %d", InDNAMeshIndex);
 			return false;
 		}
 
@@ -604,7 +604,7 @@ namespace UE::MetaHuman
 		// Check map has populated all vertex positions
 		if (DNAPositionToUVIndices.Num() != NumVertices)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("DNA archetype has invalid vertex layout for mesh index %d. Number of vertex positions does not match number referenced by vertex layout."), InDNAMeshIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "DNA archetype has invalid vertex layout for mesh index %d. Number of vertex positions does not match number referenced by vertex layout.", InDNAMeshIndex);
 			return false;
 		}
 
@@ -619,7 +619,7 @@ namespace UE::MetaHuman
 		}
 		if (NumSetUVs != NumUVs)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("DNA archetype has invalid vertex layout for mesh index %d. Number of texture coordinates does not match number referenced by vertex layout."), InDNAMeshIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "DNA archetype has invalid vertex layout for mesh index %d. Number of texture coordinates does not match number referenced by vertex layout.", InDNAMeshIndex);
 			return false;
 		}
 
@@ -638,7 +638,7 @@ namespace UE::MetaHuman
 			float Dist = TemplateUVIndices[DNATextureCoordIndex].Value;
 			if (Dist > UE_KINDA_SMALL_NUMBER)
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("UV mismatch. Closest vertex to DNA Position Index %d is above UV distance threshold: %f"), DNAPositionIndex, Dist);
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "UV mismatch. Closest vertex to DNA Position Index %d is above UV distance threshold: %f", DNAPositionIndex, Dist);
 				OutVertices.Empty();
 				return false;
 			}
@@ -766,7 +766,7 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVertices
 		FMeshDescription* MeshDescription = InSkeletalMesh->GetMeshDescription(LODIndex);
 		if (!MeshDescription)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("No mesh description for LOD %d"), LODIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "No mesh description for LOD %d", LODIndex);
 			return;
 		}
 		InSkeletalMesh->ModifyMeshDescription(LODIndex);
@@ -804,7 +804,7 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVertices
 
 		if (MeshDescription->Vertices().Num() != TargetVertexCount)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Mesh Description does not match Skeletal Mesh model for LOD %d"), LODIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Mesh Description does not match Skeletal Mesh model for LOD %d", LODIndex);
 			return;
 		}
 
@@ -817,7 +817,7 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVertices
 		}
 		if (NextVertexInstanceID != MeshDescription->VertexInstances().Num())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Mesh Description does not match Skeletal Mesh model for LOD %d"), LODIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Mesh Description does not match Skeletal Mesh model for LOD %d", LODIndex);
 			return;
 		}
 
@@ -873,7 +873,7 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVertices
 	{
 		if (!IsUpdated[LODIndex])
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Full mesh description update for lod %d"), LODIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Full mesh description update for lod %d", LODIndex);
 			const FSkeletalMeshLODModel& LODModel = InSkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 			FMeshDescription MeshDescription;
 			LODModel.GetMeshDescription(InSkeletalMesh, LODIndex, MeshDescription);
@@ -947,7 +947,7 @@ bool FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(
 			const bool bPositionsEqual = StatePosition.Equals(FVector3f{ UpdatedPosition }, Tolerance);
 			if (!bPositionsEqual)
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Vertex position mismatch at mesh %d (%s) and index %d, DNA: %f,%f,%f, State: %f,%f,%f"),MeshIndex, *InDNAReader->GetMeshName(MeshIndex), DNAVertexIndex,
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Vertex position mismatch at mesh %d (%ls) and index %d, DNA: %f,%f,%f, State: %f,%f,%f",MeshIndex, *InDNAReader->GetMeshName(MeshIndex), DNAVertexIndex,
 					UpdatedPosition.X, UpdatedPosition.Y, UpdatedPosition.Z, StatePosition.X, StatePosition.Y, StatePosition.Z);
 				return false;
 			}
@@ -957,7 +957,7 @@ bool FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVerticesAndNormals(
 			const bool bNormalsEqual = StateNormal.Equals(FVector3f{ UpdatedNormal }, Tolerance);
 			if (!bNormalsEqual)
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Vertex normal mismatch at mesh %d (%s) and index %d, DNA: %f,%f,%f, State: %f,%f,%f"), MeshIndex, *InDNAReader->GetMeshName(MeshIndex), DNAVertexIndex,
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Vertex normal mismatch at mesh %d (%ls) and index %d, DNA: %f,%f,%f, State: %f,%f,%f", MeshIndex, *InDNAReader->GetMeshName(MeshIndex), DNAVertexIndex,
 					UpdatedNormal.X, UpdatedNormal.Y, UpdatedNormal.Z, StateNormal.X, StateNormal.Y, StateNormal.Z);
 				return false;
 			}
@@ -984,7 +984,7 @@ bool FMetaHumanCharacterSkelMeshUtils::CompareDnaToStateVertices(
 			const bool bPositionsEqual = StatePosition.Equals(FVector3f{ UpdatedPosition }, Tolerance);
 			if (!bPositionsEqual)
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Vertex position mismatch at mesh %d (%s) and index %d, DNA: %f,%f,%f, State: %f,%f,%f"), MeshIndex, *InDNAReader->GetMeshName(MeshIndex), DNAVertexIndex,
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Vertex position mismatch at mesh %d (%ls) and index %d, DNA: %f,%f,%f, State: %f,%f,%f", MeshIndex, *InDNAReader->GetMeshName(MeshIndex), DNAVertexIndex,
 					UpdatedPosition.X, UpdatedPosition.Y, UpdatedPosition.Z, StatePosition.X, StatePosition.Y, StatePosition.Z);
 				return false;
 			}
@@ -1009,7 +1009,7 @@ bool FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(IDNAReader* InDnaRe
 		// Compare joint count
 		if (JointCountA != JointCountB)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Joint count mismatch: %d vs %d"), JointCountA, JointCountB);
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Joint count mismatch: %d vs %d", JointCountA, JointCountB);
 			return false;
 		}
 
@@ -1041,7 +1041,7 @@ bool FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(IDNAReader* InDnaRe
 
 		if (!bJointsOk)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("%s"), *ResultMsg);
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "%ls", *ResultMsg);
 			return false;
 		}
 	}
@@ -1078,7 +1078,7 @@ bool FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(IDNAReader* InDnaRe
 
 		if (!bMeshesOk)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("%s"), *ResultMsg);
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "%ls", *ResultMsg);
 			return false;
 		}
 	}
@@ -1337,7 +1337,7 @@ bool FMetaHumanCharacterSkelMeshUtils::GetStaticMeshVertices(const TNotNull<USta
 	FMeshDescription* MeshDescription = InTemplateStaticMesh->GetMeshDescription(InLodIndex);
 	if (!MeshDescription)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Template mesh does not contain mesh description for Lod %d"), InLodIndex);
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Template mesh does not contain mesh description for Lod %d", InLodIndex);
 		return false;
 	}
 	
@@ -1425,7 +1425,7 @@ bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(
 	FMeshDescription* MeshDescription = InTemplateStaticMesh->GetMeshDescription(InLodIndex);
 	if (!MeshDescription)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Template mesh does not contain mesh description for Lod %d"), InLodIndex);
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Template mesh does not contain mesh description for Lod %d", InLodIndex);
 		return false;
 	}
 
@@ -1450,7 +1450,7 @@ bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(
 	FSkeletalMeshModel* ImportedModel = InTemplateSkelMesh->GetImportedModel();	
 	if (InLodIndex > ImportedModel->LODModels.Num() - 1)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Template mesh does not contain LOD %d"), InLodIndex);
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Template mesh does not contain LOD %d", InLodIndex);
 		return false;
 	}
 

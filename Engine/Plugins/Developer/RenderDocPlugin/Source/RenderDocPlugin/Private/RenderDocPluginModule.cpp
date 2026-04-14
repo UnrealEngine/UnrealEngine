@@ -163,7 +163,7 @@ public:
 			IPlatformFile& PlatformFileSystem = IPlatformFile::GetPlatformPhysical();
 
 			FString NewestCapturePath = Plugin->GetNewestCapture();
-			UE_LOG(RenderDocPlugin, Log, TEXT("Copying: %s to %s"), *NewestCapturePath, *DestPath);
+			UE_LOGF(RenderDocPlugin, Log, "Copying: %ls to %ls", *NewestCapturePath, *DestPath);
 
 			if (PlatformFileSystem.FileExists(*DestPath))
 			{
@@ -181,7 +181,7 @@ public:
 					uint32 WriteErrorCode = FPlatformMisc::GetLastError();
 					TCHAR WriteErrorBuffer[2048];
 					FPlatformMisc::GetSystemErrorMessage(WriteErrorBuffer, 2048, WriteErrorCode);
-					UE_LOG(RenderDocPlugin, Warning, TEXT("Failed to move: %s to %s. WriteError: %u (%s)"), *NewestCapturePath, *DestPath, WriteErrorCode, WriteErrorBuffer);
+					UE_LOGF(RenderDocPlugin, Warning, "Failed to move: %ls to %ls. WriteError: %u (%ls)", *NewestCapturePath, *DestPath, WriteErrorCode, WriteErrorBuffer);
 				}
 			}
 			else
@@ -189,7 +189,7 @@ public:
 				uint32 WriteErrorCode = FPlatformMisc::GetLastError();
 				TCHAR WriteErrorBuffer[2048];
 				FPlatformMisc::GetSystemErrorMessage(WriteErrorBuffer, 2048, WriteErrorCode);
-				UE_LOG(RenderDocPlugin, Warning, TEXT("Failed to create directory tree for: %s. WriteError: %u (%s)"), *DestPath, WriteErrorCode, WriteErrorBuffer);
+				UE_LOGF(RenderDocPlugin, Warning, "Failed to create directory tree for: %ls. WriteError: %u (%ls)", *DestPath, WriteErrorCode, WriteErrorBuffer);
 			}
 		}
 
@@ -244,7 +244,7 @@ private:
 
 TSharedPtr<class IInputDevice> FRenderDocPluginModule::CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
 {
-	UE_LOG(RenderDocPlugin, Log, TEXT("Creating dummy input device (for intercepting engine ticks)"));
+	UE_LOGF(RenderDocPlugin, Log, "Creating dummy input device (for intercepting engine ticks)");
 	FRenderDocDummyInputDevice* InputDev = new FRenderDocDummyInputDevice(this);
 	return MakeShareable((IInputDevice*)InputDev);
 }
@@ -268,7 +268,7 @@ void FRenderDocPluginModule::StartupModule()
 	// the Toolbar initialization code.
 	if (GUsingNullRHI)
 	{
-		UE_LOG(RenderDocPlugin, Display, TEXT("RenderDoc Plugin will not be loaded because a Null RHI (Cook Server, perhaps) is being used."));
+		UE_LOGF(RenderDocPlugin, Display, "RenderDoc Plugin will not be loaded because a Null RHI (Cook Server, perhaps) is being used.");
 		return;
 	}
 
@@ -329,7 +329,7 @@ void FRenderDocPluginModule::StartupModule()
 
 	FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FRenderDocPluginModule::OnPostEngineInit);
 
-	UE_LOG(RenderDocPlugin, Log, TEXT("RenderDoc plugin is ready!"));
+	UE_LOGF(RenderDocPlugin, Log, "RenderDoc plugin is ready!");
 #endif // !UE_BUILD_SHIPPING
 }
 
@@ -361,7 +361,7 @@ void FRenderDocPluginModule::OnMainFrameCreationFinished(TSharedPtr<SWindow> Par
 
 void FRenderDocPluginModule::BeginFrameCapture()
 {
-	UE_LOG(RenderDocPlugin, Log, TEXT("Capture frame and launch renderdoc!"));
+	UE_LOGF(RenderDocPlugin, Log, "Capture frame and launch renderdoc!");
 	ShowNotification(LOCTEXT("RenderDocBeginCaptureNotification", "RenderDoc capture started"), true);
 
 	pRENDERDOC_SetCaptureOptionU32 SetOptions = Loader.RenderDocAPI->SetCaptureOptionU32;
@@ -446,7 +446,7 @@ void FRenderDocPluginModule::CaptureFrame(FViewport* InViewport, uint32 InFlags,
 	{
 		if (InViewport || !InDestFileName.IsEmpty() || (InFlags & ECaptureFlags_Launch))
 		{
-			UE_LOG(RenderDocPlugin, Warning, TEXT("Deferred captures only support default params. Passed in params will be ignored."));
+			UE_LOGF(RenderDocPlugin, Warning, "Deferred captures only support default params. Passed in params will be ignored.");
 		}
 
 		// store all CVars at beginning of capture in case they change while the capture is occurring : 
@@ -483,14 +483,14 @@ void FRenderDocPluginModule::CapturePIE(const TArray<FString>& Args)
 {
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Usage: renderdoc.CapturePIE NumFrames"));
+		UE_LOGF(LogTemp, Error, "Usage: renderdoc.CapturePIE NumFrames");
 		return;
 	}
 
 	int32 NumFrames = FCString::Atoi(*Args[0]);
 	if (NumFrames < 1)
 	{
-		UE_LOG(LogTemp, Error, TEXT("NumFrames must be greater than 0."));
+		UE_LOGF(LogTemp, Error, "NumFrames must be greater than 0.");
 		return;
 	}
 
@@ -636,7 +636,7 @@ void FRenderDocPluginModule::StartRenderDoc(FString LaunchPath)
 
 			if (0 == PID)
 			{
-				UE_LOG(LogTemp, Error, TEXT("Could not launch RenderDoc!!"));
+				UE_LOGF(LogTemp, Error, "Could not launch RenderDoc!!");
 				ShowNotification(LOCTEXT("RenderDocLaunchRenderDocNotificationFailure", "Failed to launch RenderDoc GUI"), true);
 			}
 		}

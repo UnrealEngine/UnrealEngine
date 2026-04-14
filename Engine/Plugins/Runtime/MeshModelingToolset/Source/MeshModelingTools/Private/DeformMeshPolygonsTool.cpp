@@ -406,7 +406,7 @@ void FConstrainedMeshDeformerTask::DoWork()
 	}
 	else
 	{
-		//UE_LOG(LogTemp, Warning, TEXT("Laplacian deformation failed"));
+		//UE_LOGF(LogTemp, Warning, "Laplacian deformation failed");
 	}
 }
 

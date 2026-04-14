@@ -208,7 +208,7 @@ void FCollectionTransformSelectionSetOperationDataflowNode::Evaluate(UE::Dataflo
 		{
 			// ERROR: INPUT TRANSFORMSELECTIONS HAVE DIFFERENT NUMBER OF ELEMENTS
 			FString ErrorStr = "Input TransformSelections have different number of elements.";
-			UE_LOG(LogTemp, Error, TEXT("[Dataflow ERROR] %s"), *ErrorStr);
+			UE_LOGF(LogTemp, Error, "[Dataflow ERROR] %ls", *ErrorStr);
 		}
 
 		SetValue(Context, MoveTemp(NewTransformSelection), &TransformSelection);
@@ -334,7 +334,7 @@ void FCollectionTransformSelectionInfoDataflowNode::Evaluate(UE::Dataflow::FCont
 			{
 				// ERROR: TransformSelection doesn't match the Collection
 				FString ErrorStr = "TransformSelection doesn't match the Collection.";
-				UE_LOG(LogTemp, Error, TEXT("[Dataflow ERROR] %s"), *ErrorStr);
+				UE_LOGF(LogTemp, Error, "[Dataflow ERROR] %ls", *ErrorStr);
 			}
 		}
 		else
@@ -1510,7 +1510,7 @@ void FCollectionVertexSelectionSetOperationDataflowNode::Evaluate(UE::Dataflow::
 		{
 			// ERROR: INPUT TRANSFORMSELECTIONS HAVE DIFFERENT NUMBER OF ELEMENTS
 			FString ErrorStr = "Input VertexSelections have different number of elements.";
-			UE_LOG(LogTemp, Error, TEXT("[Dataflow ERROR] %s"), *ErrorStr);
+			UE_LOGF(LogTemp, Error, "[Dataflow ERROR] %ls", *ErrorStr);
 		}
 
 		SetValue(Context, MoveTemp(NewVertexSelection), &VertexSelection);
@@ -1833,7 +1833,7 @@ void FGeometrySelectionToVertexSelectionDataflowNode::Evaluate(UE::Dataflow::FCo
 					{
 						// ERROR: INVALID INDEX
 						FString ErrorStr = "Invalid geometry index found.";
-						UE_LOG(LogTemp, Error, TEXT("[Dataflow ERROR] %s"), *ErrorStr);
+						UE_LOGF(LogTemp, Error, "[Dataflow ERROR] %ls", *ErrorStr);
 					}
 				}
 			}

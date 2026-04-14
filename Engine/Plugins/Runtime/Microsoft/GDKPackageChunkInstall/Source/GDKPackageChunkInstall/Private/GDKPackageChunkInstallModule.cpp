@@ -87,10 +87,10 @@ public:
 	{
 		XPackageInstallationProgress Progress;
 		XPackageGetInstallationProgress(Handle, &Progress);
-		UE_LOG(LogChunkInstaller, Log, TEXT("XPackage debug chunk installing %llu / %llu"), Progress.installedBytes, Progress.totalBytes );
+		UE_LOGF(LogChunkInstaller, Log, "XPackage debug chunk installing %llu / %llu", Progress.installedBytes, Progress.totalBytes );
 		if (Progress.completed)
 		{
-			UE_LOG(LogChunkInstaller, Log, TEXT("XPackage debug chunk installed") );
+			UE_LOGF(LogChunkInstaller, Log, "XPackage debug chunk installed" );
 			XPackageCloseInstallationMonitorHandle(Handle);
 		}
 	}
@@ -113,7 +113,7 @@ public:
 				XPackageCloseInstallationMonitorHandle(Handle);
 			}
 		}
-		UE_CLOG(FAILED(hr), LogChunkInstaller, Warning, TEXT("XPackageInstallChunks failed : 0x%X"), hr );
+		UE_CLOGF(FAILED(hr), LogChunkInstaller, Warning, "XPackageInstallChunks failed : 0x%X", hr );
 	}
 
 	void DebugUninstallXPackageChunk( XPackageChunkSelector& Selector )
@@ -121,7 +121,7 @@ public:
 		char PackageIdentifier[XPACKAGE_IDENTIFIER_MAX_LENGTH];
 		XPackageGetCurrentProcessPackageIdentifier(XPACKAGE_IDENTIFIER_MAX_LENGTH, PackageIdentifier);
 		HRESULT hr = XPackageUninstallChunks(PackageIdentifier, 1, &Selector );
-		UE_CLOG(FAILED(hr), LogChunkInstaller, Warning, TEXT("XPackageUninstallChunks failed : 0x%X"), hr );
+		UE_CLOGF(FAILED(hr), LogChunkInstaller, Warning, "XPackageUninstallChunks failed : 0x%X", hr );
 	}
 #endif //WITH_XPACKAGE_DEBUG_CMDS
 
@@ -184,44 +184,44 @@ static FAutoConsoleCommand GDKPackageDump(
 		//early out if we're not a chunk build
 		if (!XPackageIsPackagedProcess())
 		{
-			UE_LOG(LogChunkInstaller, Log, TEXT("Not a packaged build") );
+			UE_LOGF(LogChunkInstaller, Log, "Not a packaged build" );
 			return;
 		}
 
 		auto EnumPackageCallback = [](void* Context, const XPackageDetails* Details)
 		{
 			//dump package details
-			UE_LOG(LogChunkInstaller, Log, TEXT("-------------") );
-			UE_LOG(LogChunkInstaller, Log, TEXT("Found %s package:"), Details->kind == XPackageKind::Content ? TEXT("Content") : TEXT("Game"));
-			UE_LOG(LogChunkInstaller, Log, TEXT("\tIdentifier:   %s"), *BytesToHex((uint8*)Details->packageIdentifier,XPACKAGE_IDENTIFIER_MAX_LENGTH) );
-			UE_LOG(LogChunkInstaller, Log, TEXT("\tVersion:      %d.%d.%d.%d"), Details->version.major, Details->version.minor, Details->version.build, Details->version.revision );
-			UE_LOG(LogChunkInstaller, Log, TEXT("\tDisplay Name: %s"), Details->displayName ? UTF8_TO_TCHAR(Details->displayName) : TEXT("<none>") );
-			UE_LOG(LogChunkInstaller, Log, TEXT("\tDescription:  %s"), Details->description ? UTF8_TO_TCHAR(Details->description) : TEXT("<none>") );
-			UE_LOG(LogChunkInstaller, Log, TEXT("\tPublisher:    %s"), Details->publisher   ? UTF8_TO_TCHAR(Details->publisher)   : TEXT("<none>") );
-			UE_LOG(LogChunkInstaller, Log, TEXT("\tStoreId:      %s"), Details->storeId     ? UTF8_TO_TCHAR(Details->storeId)     : TEXT("<none>") );
-			UE_LOG(LogChunkInstaller, Log, TEXT("\tInstalling:   %s"), *LexToString(Details->installing) );
+			UE_LOGF(LogChunkInstaller, Log, "-------------" );
+			UE_LOGF(LogChunkInstaller, Log, "Found %ls package:", Details->kind == XPackageKind::Content ? TEXT("Content") : TEXT("Game"));
+			UE_LOGF(LogChunkInstaller, Log, "\tIdentifier:   %ls", *BytesToHex((uint8*)Details->packageIdentifier,XPACKAGE_IDENTIFIER_MAX_LENGTH) );
+			UE_LOGF(LogChunkInstaller, Log, "\tVersion:      %d.%d.%d.%d", Details->version.major, Details->version.minor, Details->version.build, Details->version.revision );
+			UE_LOGF(LogChunkInstaller, Log, "\tDisplay Name: %ls", Details->displayName ? UTF8_TO_TCHAR(Details->displayName) : TEXT("<none>") );
+			UE_LOGF(LogChunkInstaller, Log, "\tDescription:  %ls", Details->description ? UTF8_TO_TCHAR(Details->description) : TEXT("<none>") );
+			UE_LOGF(LogChunkInstaller, Log, "\tPublisher:    %ls", Details->publisher   ? UTF8_TO_TCHAR(Details->publisher)   : TEXT("<none>") );
+			UE_LOGF(LogChunkInstaller, Log, "\tStoreId:      %ls", Details->storeId     ? UTF8_TO_TCHAR(Details->storeId)     : TEXT("<none>") );
+			UE_LOGF(LogChunkInstaller, Log, "\tInstalling:   %ls", *LexToString(Details->installing) );
 
 			// dump out the status of all known chunks in the package
-			UE_LOG(LogChunkInstaller, Log, TEXT("\tChunks:") );
+			UE_LOGF(LogChunkInstaller, Log, "\tChunks:" );
 			auto EnumChunkCallback = [](void* Context, const XPackageChunkSelector* Selector, XPackageChunkAvailability Availability)
 			{
-				UE_LOG(LogChunkInstaller, Log, TEXT("\t\tChunk %-32s %s"), *LexToString(*Selector), *LexToString(Availability) );
+				UE_LOGF(LogChunkInstaller, Log, "\t\tChunk %-32ls %ls", *LexToString(*Selector), *LexToString(Availability) );
 				return true;
 			};
 			XPackageEnumerateChunkAvailability( Details->packageIdentifier, XPackageChunkSelectorType::Chunk,    Context, EnumChunkCallback );
 			XPackageEnumerateChunkAvailability( Details->packageIdentifier, XPackageChunkSelectorType::Language, Context, EnumChunkCallback );
 			XPackageEnumerateChunkAvailability( Details->packageIdentifier, XPackageChunkSelectorType::Tag,      Context, EnumChunkCallback );
 			XPackageEnumerateChunkAvailability( Details->packageIdentifier, XPackageChunkSelectorType::Feature,  Context, EnumChunkCallback );
-			UE_LOG(LogChunkInstaller, Log, TEXT("-------------") );
+			UE_LOGF(LogChunkInstaller, Log, "-------------" );
 			return true;
 		};
 
 		// dump out the status of all known packages
-		UE_LOG(LogChunkInstaller, Log, TEXT("All XPackages:") );
+		UE_LOGF(LogChunkInstaller, Log, "All XPackages:" );
 		if (XPackageEnumeratePackages( XPackageKind::Game, XPackageEnumerationScope::ThisAndRelated, nullptr, EnumPackageCallback ) == E_GAMEPACKAGE_NO_STORE_ID)
 		{
 			// this title is not configured in the store yet, so just enumerate the current package
-			UE_LOG(LogChunkInstaller, Log, TEXT("(title has no store Id - just showing this package") );
+			UE_LOGF(LogChunkInstaller, Log, "(title has no store Id - just showing this package" );
 			XPackageEnumeratePackages( XPackageKind::Game, XPackageEnumerationScope::ThisOnly, nullptr, EnumPackageCallback );
 		}
 		else

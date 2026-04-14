@@ -124,7 +124,7 @@ bool UMovieGraphAvidDNxHRNode::Initialize_EncodeThread(MovieRenderGraph::IVideoC
 	const FAvidWriter* CodecWriter = static_cast<FAvidWriter*>(InWriter);
 	if(!CodecWriter->Writer->Initialize())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Avid DNxHR writer."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to initialize Avid DNxHR writer.");
 		return false;
 	}
 	

@@ -69,7 +69,7 @@ void FCameraCalibrationCoreModule::ApplyStartupLensFile()
 
 				if (StartupLensFile)
 				{
-					UE_LOG(LogCameraCalibrationCore, Display, TEXT("Loading Lens File specified in CVar CameraCalibration.StartupLensFile: '%s'"), *LensFileName);
+					UE_LOGF(LogCameraCalibrationCore, Display, "Loading Lens File specified in CVar CameraCalibration.StartupLensFile: '%ls'", *LensFileName);
 				}
 			}
 		}
@@ -81,7 +81,7 @@ void FCameraCalibrationCoreModule::ApplyStartupLensFile()
 			StartupLensFile = GetDefault<UCameraCalibrationEditorSettings>()->GetUserLensFile();
 			if (StartupLensFile)
 			{
-				UE_LOG(LogCameraCalibrationCore, Display, TEXT("Loading Lens File specified in user settings: '%s'"), *StartupLensFile->GetName());
+				UE_LOGF(LogCameraCalibrationCore, Display, "Loading Lens File specified in user settings: '%ls'", *StartupLensFile->GetName());
 			}
 		}
 #endif
@@ -93,7 +93,7 @@ void FCameraCalibrationCoreModule::ApplyStartupLensFile()
 
 			if (StartupLensFile)
 			{
-				UE_LOG(LogCameraCalibrationCore, Display, TEXT("Loading Lens File specified in project settings: '%s'"), *StartupLensFile->GetName());
+				UE_LOGF(LogCameraCalibrationCore, Display, "Loading Lens File specified in project settings: '%ls'", *StartupLensFile->GetName());
 			}
 		}
 

@@ -16,13 +16,13 @@ UMediaPlayer* FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer(const FMediaS
 {
 	if (!InParams.MediaStream)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
 	if (!InParams.Source)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Source Object in FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Source Object in FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -30,7 +30,7 @@ UMediaPlayer* FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!MediaStream)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -38,7 +38,7 @@ UMediaPlayer* FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!MediaStreamPlayer)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream Player in FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream Player in FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -46,7 +46,7 @@ UMediaPlayer* FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!MediaPlayer)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Player FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Player FMediaStreamMediaStreamHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 

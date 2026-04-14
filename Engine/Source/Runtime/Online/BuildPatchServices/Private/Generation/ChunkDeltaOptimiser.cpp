@@ -774,7 +774,7 @@ namespace BuildPatchServices
 		StatsCollector->LogStats();
 		for (const FString& LogLine : FinalStatLogs)
 		{
-			UE_LOG(LogChunkDeltaOptimiser, Display, TEXT("%s"), *LogLine);
+			UE_LOGF(LogChunkDeltaOptimiser, Display, "%ls", *LogLine);
 		}
 
 		// Return thread success.
@@ -823,12 +823,12 @@ namespace BuildPatchServices
 		bSuccess = true;
 		if (ManifestResultA.Get<2>() != EFetchResult::Success)
 		{
-			UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("Could not download ManifestA from %s."), *Configuration.ManifestAUri);
+			UE_LOGF(LogChunkDeltaOptimiser, Error, "Could not download ManifestA from %ls.", *Configuration.ManifestAUri);
 			bSuccess = false;
 		}
 		if (ManifestResultB.Get<2>() != EFetchResult::Success)
 		{
-			UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("Could not download ManifestB from %s."), *Configuration.ManifestBUri);
+			UE_LOGF(LogChunkDeltaOptimiser, Error, "Could not download ManifestB from %ls.", *Configuration.ManifestBUri);
 			bSuccess = false;
 		}
 		const FBuildPatchAppManifestPtr& ManifestA = ManifestResultA.Get<0>();
@@ -843,17 +843,17 @@ namespace BuildPatchServices
 			TSet<FGuid> MissingSecrets = NecessaryEncryptionSecrets.Difference(AvailableSecrets);
 			if (MissingSecrets.Num() > 0)
 			{
-				UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("Cannot continue without all necessary secret keys."));
+				UE_LOGF(LogChunkDeltaOptimiser, Error, "Cannot continue without all necessary secret keys.");
 				for (const FGuid& SecretId : MissingSecrets)
 				{
-					UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("    Missing secret with ID: %s"), *SecretId.ToString());
+					UE_LOGF(LogChunkDeltaOptimiser, Error, "    Missing secret with ID: %ls", *SecretId.ToString());
 				}
 				bSuccess = false;
 			}
 		}
 		if (bSuccess)
 		{
-			UE_LOG(LogChunkDeltaOptimiser, Display, TEXT("Running optimisation for patching %s -> %s"), *ManifestA->GetVersionString(), *ManifestB->GetVersionString());
+			UE_LOGF(LogChunkDeltaOptimiser, Display, "Running optimisation for patching %ls -> %ls", *ManifestA->GetVersionString(), *ManifestB->GetVersionString());
 			FProcessTimer ProcessTimer;
 			FProcessTimer ChunkingTimer;
 			FProcessTimer ScanningTimer;
@@ -871,7 +871,7 @@ namespace BuildPatchServices
 			const bool bIsDowngrade = ManifestB->ManifestMeta.FeatureLevel < ManifestA->ManifestMeta.FeatureLevel;
 			if (bUsingDifferentChunkSubdir && bIsDowngrade)
 			{
-				UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("Destination manifest does not support source manifest's FeatureLevel (%s [%d] -> %s [%d])."), LexToString(ManifestA->ManifestMeta.FeatureLevel), (int32)ManifestA->ManifestMeta.FeatureLevel, LexToString(ManifestB->ManifestMeta.FeatureLevel), (int32)ManifestB->ManifestMeta.FeatureLevel);
+				UE_LOGF(LogChunkDeltaOptimiser, Error, "Destination manifest does not support source manifest's FeatureLevel (%ls [%d] -> %ls [%d]).", LexToString(ManifestA->ManifestMeta.FeatureLevel), (int32)ManifestA->ManifestMeta.FeatureLevel, LexToString(ManifestB->ManifestMeta.FeatureLevel), (int32)ManifestB->ManifestMeta.FeatureLevel);
 				bSuccess = false;
 			}
 
@@ -879,7 +879,7 @@ namespace BuildPatchServices
 			const uint32 OutputChunkSize = ManifestB->ManifestMeta.FeatureLevel >= EFeatureLevel::VariableSizeChunks ? Configuration.OutputChunkSize : 1024*1024;
 			if (Configuration.OutputChunkSize != OutputChunkSize)
 			{
-				UE_LOG(LogChunkDeltaOptimiser, Log, TEXT("Destination manifest does not support EFeatureLevel::VariableSizeChunks, reverting OutputChunkSize to %u."), OutputChunkSize);
+				UE_LOGF(LogChunkDeltaOptimiser, Log, "Destination manifest does not support EFeatureLevel::VariableSizeChunks, reverting OutputChunkSize to %u.", OutputChunkSize);
 			}
 
 			// Set cloud directories
@@ -899,8 +899,8 @@ namespace BuildPatchServices
 			// Check whether the delta file was retrieved and can't be serialized
 			if (OptimisedDeltaResult.HasError() && OptimisedDeltaResult.GetError() == DownloadErrorCodes::UnserialisableDeltaFile)
 			{
-				UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("Optimised delta completed previously but could not be loaded %s."), *RelativeDeltaFilename);
-				UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("This file should be deleted as it will cause patching errors."));
+				UE_LOGF(LogChunkDeltaOptimiser, Error, "Optimised delta completed previously but could not be loaded %ls.", *RelativeDeltaFilename);
+				UE_LOGF(LogChunkDeltaOptimiser, Error, "This file should be deleted as it will cause patching errors.");
 				bSuccess = false;
 			}
 
@@ -1011,7 +1011,7 @@ namespace BuildPatchServices
 				{
 					bShouldRun = false;
 					bSuccess = false;
-					UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("Failed to enumerate chunk data."));
+					UE_LOGF(LogChunkDeltaOptimiser, Error, "Failed to enumerate chunk data.");
 					return FinalStatLogs;
 				}
 
@@ -1266,7 +1266,7 @@ namespace BuildPatchServices
 				auto WhenChunkWriterFailed = [&]() {
 					bShouldRun = false;
 					bSuccess = false;
-					UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("Chunk writer aborted"));
+					UE_LOGF(LogChunkDeltaOptimiser, Error, "Chunk writer aborted");
 					return FinalStatLogs;
 				};
 
@@ -1492,7 +1492,7 @@ namespace BuildPatchServices
 										ChunkPart.Size, *SourceInfo[0].File, *FText::AsNumber(SourceInfo[0].FileOffset).ToString(), ChunkPart.Offset, *FText::AsNumber(SourceInfo[0].ReadOffset).ToString());
 									SourceDetailsOutputLines.Add(MoveTemp(LogLine));
 
-									// <good one> UE_LOG(LogTemp, Warning, TEXT("%s: [%llu size=%d] came from %s at %llu+%d, read offset %d"), *LexToString(ChunkPart.Guid), CurrentOffset, ChunkPart.Size, *SourceInfo[0].File, SourceInfo[0].FileOffset, ChunkPart.Offset, SourceInfo[0].ReadOffset);
+									// <good one> UE_LOGF(LogTemp, Warning, "%ls: [%llu size=%d] came from %ls at %llu+%d, read offset %d", *LexToString(ChunkPart.Guid), CurrentOffset, ChunkPart.Size, *SourceInfo[0].File, SourceInfo[0].FileOffset, ChunkPart.Offset, SourceInfo[0].ReadOffset);
 								}
 								else
 								{
@@ -1511,12 +1511,12 @@ namespace BuildPatchServices
 									//		// This source provides some of the data.
 									//		FBlockRange Intersection = SourceRange.FromIntersection(SourceRange, Range);
 									//
-									//		//UE_LOG(LogTemp, Warning, TEXT("%s MUL: [%llu size=%d] came from %s at %llu+%d (%llu) read offset %d"), *LexToString(ChunkPart.Guid), CurrentOffset, ChunkPart.Size, *Source.File, Source.FileOffset, Intersection.GetFirst(), Intersection.GetSize(), Source.ReadOffset);
+									//		//UE_LOGF(LogTemp, Warning, "%ls MUL: [%llu size=%d] came from %ls at %llu+%d (%llu) read offset %d", *LexToString(ChunkPart.Guid), CurrentOffset, ChunkPart.Size, *Source.File, Source.FileOffset, Intersection.GetFirst(), Intersection.GetSize(), Source.ReadOffset);
 									//	}
 									//}
 									//for (const FGuidSourceInfo& Source : SourceInfo)
 									//{
-									//	UE_LOG(LogTemp, Warning, TEXT("%s MUL: [%llu size=%d] came from %s at %llu+%d (%llu) read offset %d"), *LexToString(ChunkPart.Guid), CurrentOffset, ChunkPart.Size, *Source.File, Source.FileOffset, ChunkPart.Offset, Source.Size, Source.ReadOffset);
+									//	UE_LOGF(LogTemp, Warning, "%ls MUL: [%llu size=%d] came from %ls at %llu+%d (%llu) read offset %d", *LexToString(ChunkPart.Guid), CurrentOffset, ChunkPart.Size, *Source.File, Source.FileOffset, ChunkPart.Offset, Source.Size, Source.ReadOffset);
 									//}
 								}
 							}
@@ -1574,13 +1574,13 @@ namespace BuildPatchServices
 							// information a) won't make sense and b) will be exactly a multiple of the base chunk size.
 							SourceDetailsOutputLines.Add(FString::Printf(TEXT("        %s: %s (%.2f)"), *Sizes.Key, *FText::AsNumber(Sizes.Value).ToString(), Sizes.Value * 100.0 / CurrentFileOffset));
 							
-							//UE_LOG(LogTemp, Warning, TEXT("    %s: %llu (%.2f)"), *Sizes.Key, Sizes.Value, Sizes.Value * 100.0 / CurrentFileOffset);
+							//UE_LOGF(LogTemp, Warning, "    %ls: %llu (%.2f)", *Sizes.Key, Sizes.Value, Sizes.Value * 100.0 / CurrentFileOffset);
 						}
 						SourceDetailsOutputLines.Add(TEXT("        Guids Requires From Install Source:"));
 						for (FGuid& Guid : GuidsRequiredFromInstall)
 						{
 							SourceDetailsOutputLines.Add(FString::Printf(TEXT("        IC: %s"), *LexToString(Guid)));
-							//UE_LOG(LogTemp, Warning, TEXT("    <%s>"), *LexToString(Guid));
+							//UE_LOGF(LogTemp, Warning, "    <%ls>", *LexToString(Guid));
 						}
 					}
 				} // end each file in the new manifest
@@ -1603,7 +1603,7 @@ namespace BuildPatchServices
 				}
 				else
 				{
-					UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("Optimised delta completed successfully but could not be saved %s."), *OutputDeltaFilename);
+					UE_LOGF(LogChunkDeltaOptimiser, Error, "Optimised delta completed successfully but could not be saved %ls.", *OutputDeltaFilename);
 					bSuccess = false;
 				}
 
@@ -1664,7 +1664,7 @@ namespace BuildPatchServices
 				{
 					if (bRunProcess && !FileSystem->GetFileSize(*OutputDeltaFilename, DeltaFileSize))
 					{
-						UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("Could not save output to %s"), *OutputDeltaFilename);
+						UE_LOGF(LogChunkDeltaOptimiser, Error, "Could not save output to %ls", *OutputDeltaFilename);
 						bSuccess = false;
 						DeltaFileSize = 0;
 					}
@@ -1708,7 +1708,7 @@ namespace BuildPatchServices
 					Writer->Close();
 					if (!FFileHelper::SaveStringToFile(JsonOutput, *TempMetaFilename))
 					{
-						UE_LOG(LogChunkDeltaOptimiser, Error, TEXT("Could not save output to %s"), *TempMetaFilename);
+						UE_LOGF(LogChunkDeltaOptimiser, Error, "Could not save output to %ls", *TempMetaFilename);
 						bSuccess = false;
 					}
 				}

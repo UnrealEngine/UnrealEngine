@@ -19,7 +19,7 @@ namespace Electra
 	{
 		if (TotalDataSize >= 0 && FromOffset + NumBytes > TotalDataSize)
 		{
-			UE_LOG(LogElectraBufferReader, VeryVerbose, TEXT("CreateNewArea(): clamp request to end of file size"));
+			UE_LOGF(LogElectraBufferReader, VeryVerbose, "CreateNewArea(): clamp request to end of file size");
 			NumBytes = TotalDataSize - FromOffset;
 		}
 
@@ -31,7 +31,7 @@ namespace Electra
 			NewArea->StartOffset = FromOffset;
 			int64 TotalSize = -1;
 			int64 NumRead = DataProvider->OnReadAssetData((void*) NewArea->Data, NumBytes, FromOffset, &TotalSize);
-			UE_LOG(LogElectraBufferReader, VeryVerbose, TEXT("CreateNewArea(): read %lld bytes from offset %lld; total file size = %lld, received %lld bytes"), (long long int)NumBytes, (long long int)FromOffset, (long long int)TotalSize, (long long int)NumRead);
+			UE_LOGF(LogElectraBufferReader, VeryVerbose, "CreateNewArea(): read %lld bytes from offset %lld; total file size = %lld, received %lld bytes", (long long int)NumBytes, (long long int)FromOffset, (long long int)TotalSize, (long long int)NumRead);
 			if (TotalSize >= 0)
 			{
 				TotalDataSize = TotalSize;
@@ -80,7 +80,7 @@ namespace Electra
 		// Reading past the known end of the file?
 		if (TotalDataSize >= 0 && CurrentArea->StartOffset + CurrentArea->Size + NumBytesToAdd > TotalDataSize)
 		{
-			UE_LOG(LogElectraBufferReader, VeryVerbose, TEXT("EnlargeCurrentAreaBy(): clamp request of %lld to %lld at end of file"), (long long int)NumBytesToAdd, (long long int)(TotalDataSize - (CurrentArea->StartOffset + CurrentArea->Size)));
+			UE_LOGF(LogElectraBufferReader, VeryVerbose, "EnlargeCurrentAreaBy(): clamp request of %lld to %lld at end of file", (long long int)NumBytesToAdd, (long long int)(TotalDataSize - (CurrentArea->StartOffset + CurrentArea->Size)));
 			NumBytesToAdd = TotalDataSize - (CurrentArea->StartOffset + CurrentArea->Size);
 		}
 
@@ -96,7 +96,7 @@ namespace Electra
 		// Will we reach into the next area if we enlarge this one by the given amount?
 		if (Next && CurrentArea->StartOffset + CurrentArea->Size + NumBytesToAdd >= Next->StartOffset)
 		{
-			UE_LOG(LogElectraBufferReader, VeryVerbose, TEXT("EnlargeCurrentAreaBy(): reaching into area of offset %lld, clamping"), (long long int)Next->StartOffset);
+			UE_LOGF(LogElectraBufferReader, VeryVerbose, "EnlargeCurrentAreaBy(): reaching into area of offset %lld, clamping", (long long int)Next->StartOffset);
 
 			// Yes. Trim the amount to read to avoid overlap.
 			NumBytesToAdd = Next->StartOffset - (CurrentArea->StartOffset + CurrentArea->Size);
@@ -114,7 +114,7 @@ namespace Electra
 		{
 			int64 TotalSize = -1;
 			int64 NumRead = DataProvider->OnReadAssetData((void*)(CurrentArea->Data + CurrentArea->Size), NumBytesToAdd, CurrentArea->StartOffset + CurrentArea->Size, &TotalSize);
-			UE_LOG(LogElectraBufferReader, VeryVerbose, TEXT("CreateNewArea(): read %lld bytes from offset %lld; total file size = %lld, received %lld bytes"), (long long int)NumBytesToAdd, (long long int)(CurrentArea->StartOffset + CurrentArea->Size), (long long int)TotalSize, (long long int)NumRead);
+			UE_LOGF(LogElectraBufferReader, VeryVerbose, "CreateNewArea(): read %lld bytes from offset %lld; total file size = %lld, received %lld bytes", (long long int)NumBytesToAdd, (long long int)(CurrentArea->StartOffset + CurrentArea->Size), (long long int)TotalSize, (long long int)NumRead);
 			if (TotalSize >= 0)
 			{
 				TotalDataSize = TotalSize;
@@ -123,7 +123,7 @@ namespace Electra
 			{
 				if (NumRead < NumBytesToAdd || (TotalSize >= 0 && CurrentArea->StartOffset + CurrentArea->Size + NumRead >= TotalSize))
 				{
-					UE_LOG(LogElectraBufferReader, VeryVerbose, TEXT("EnlargeCurrentAreaBy(): reached the end of the file"));
+					UE_LOGF(LogElectraBufferReader, VeryVerbose, "EnlargeCurrentAreaBy(): reached the end of the file");
 					CurrentArea->bEOS = true;
 				}
 				CurrentArea->Size += NumRead;
@@ -131,7 +131,7 @@ namespace Electra
 				// Consolidate forward?
 				if (Next)
 				{
-					UE_LOG(LogElectraBufferReader, VeryVerbose, TEXT("EnlargeCurrentAreaBy(): merging blocks from offsets %lld and %lld into one"), (long long int)CurrentArea->StartOffset, (long long int)Next->StartOffset);
+					UE_LOGF(LogElectraBufferReader, VeryVerbose, "EnlargeCurrentAreaBy(): merging blocks from offsets %lld and %lld into one", (long long int)CurrentArea->StartOffset, (long long int)Next->StartOffset);
 					FMemory::Memcpy((void*)(CurrentArea->Data + CurrentArea->Size), Next->Data, Next->Size);
 					CurrentArea->bEOS = Next->bEOS;
 					CurrentArea->Size += Next->Size;
@@ -393,7 +393,7 @@ namespace Electra
 	{
 		if (TotalDataSize >= 0 && AbsolutePosition > TotalDataSize)
 		{
-			UE_LOG(LogElectraBufferReader, VeryVerbose, TEXT("SeekTo(): Seeking beyond the end of the file"));
+			UE_LOGF(LogElectraBufferReader, VeryVerbose, "SeekTo(): Seeking beyond the end of the file");
 			return false;
 		}
 

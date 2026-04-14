@@ -64,7 +64,7 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsIOSAdjust::CreateAnalyticsProvider(cons
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("IOSAdjust::CreateAnalyticsProvider called with an unbound delegate"));
+		UE_LOGF(LogAnalytics, Warning, "IOSAdjust::CreateAnalyticsProvider called with an unbound delegate");
 	}
 	return nullptr;
 }
@@ -147,7 +147,7 @@ FAnalyticsProviderAdjust::FAnalyticsProviderAdjust(const FString InAppToken, boo
 	[Adjust trackSubsessionStart];
 	
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 #endif
 }
 
@@ -176,16 +176,16 @@ bool FAnalyticsProviderAdjust::StartSession(const TArray<FAnalyticsEventAttribut
 
 	if (!bHasSessionStarted)
 	{
-		UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::StartSession(%d attributes)"), AttrCount);
+		UE_LOGF(LogAnalytics, Display, "IOSAdjust::StartSession(%d attributes)", AttrCount);
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::RestartSession(%d attributes)"), AttrCount);
+		UE_LOGF(LogAnalytics, Display, "IOSAdjust::RestartSession(%d attributes)", AttrCount);
 	}
 	bHasSessionStarted = true;
 	return bHasSessionStarted;
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 	return false;
 #endif
 }
@@ -195,9 +195,9 @@ void FAnalyticsProviderAdjust::EndSession()
 #if WITH_ADJUST
 	bHasSessionStarted = false;
 
-	UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::EndSession"));
+	UE_LOGF(LogAnalytics, Display, "IOSAdjust::EndSession");
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 #endif
 }
 
@@ -205,9 +205,9 @@ void FAnalyticsProviderAdjust::FlushEvents()
 {
 #if WITH_ADJUST
 	[Adjust sendFirstPackages];
-	UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::FlushEvents"));
+	UE_LOGF(LogAnalytics, Display, "IOSAdjust::FlushEvents");
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 #endif
 }
 
@@ -215,20 +215,20 @@ void FAnalyticsProviderAdjust::SetUserID(const FString& InUserID)
 {
 #if WITH_ADJUST
 	UserId = InUserID;
-	UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::SetUserID(%s)"), *UserId);
+	UE_LOGF(LogAnalytics, Display, "IOSAdjust::SetUserID(%ls)", *UserId);
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 #endif
 }
 
 FString FAnalyticsProviderAdjust::GetUserID() const
 {
 #if WITH_ADJUST
-	UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::GetUserID - returning cached id '%s'"), *UserId);
+	UE_LOGF(LogAnalytics, Display, "IOSAdjust::GetUserID - returning cached id '%ls'", *UserId);
 
 	return UserId;
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 	return FString();
 #endif
 }
@@ -238,11 +238,11 @@ FString FAnalyticsProviderAdjust::GetSessionID() const
 #if WITH_ADJUST
 	FString Id = TEXT("unavailable");
 
-	UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::GetSessionID - returning the id as '%s'"), *Id);
+	UE_LOGF(LogAnalytics, Display, "IOSAdjust::GetSessionID - returning the id as '%ls'", *Id);
 
 	return Id;
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 	return FString();
 #endif
 }
@@ -251,10 +251,10 @@ bool FAnalyticsProviderAdjust::SetSessionID(const FString& InSessionID)
 {
 #if WITH_ADJUST
 	// Ignored
-	UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::SetSessionID - ignoring call"));
+	UE_LOGF(LogAnalytics, Display, "IOSAdjust::SetSessionID - ignoring call");
 	return false;
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 	return false;
 #endif
 }
@@ -286,10 +286,10 @@ void FAnalyticsProviderAdjust::RecordEvent(const FString& EventName, const TArra
 		}
 		[Adjust trackEvent:event];
 
-		UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::RecordEvent('%s', %d attributes) Token=%s"), *EventName, AttrCount, *EventToken);
+		UE_LOGF(LogAnalytics, Display, "IOSAdjust::RecordEvent('%ls', %d attributes) Token=%ls", *EventName, AttrCount, *EventToken);
 	}
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 #endif
 }
 
@@ -313,10 +313,10 @@ void FAnalyticsProviderAdjust::RecordItemPurchase(const FString& ItemId, const F
 //		[event setTransactionId:[NSString stringWithFString : ItemId]];
 		[Adjust trackEvent:event];
 
-		UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::RecordItemPurchase('%s', '%s', %d, %d) Token=%s"), *ItemId, *Currency, PerItemCost, ItemQuantity, *EventToken);
+		UE_LOGF(LogAnalytics, Display, "IOSAdjust::RecordItemPurchase('%ls', '%ls', %d, %d) Token=%ls", *ItemId, *Currency, PerItemCost, ItemQuantity, *EventToken);
 	}
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 #endif
 }
 
@@ -339,10 +339,10 @@ void FAnalyticsProviderAdjust::RecordCurrencyPurchase(const FString& GameCurrenc
 		[event setRevenue:RealMoneyCost currency:[NSString stringWithFString : RealCurrencyType]];
 		[Adjust trackEvent:event];
 
-		UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::RecordCurrencyPurchase('%s', %d, '%s', %.02f, %s) Token=%s"), *GameCurrencyType, GameCurrencyAmount, *RealCurrencyType, RealMoneyCost, *PaymentProvider, *EventToken);
+		UE_LOGF(LogAnalytics, Display, "IOSAdjust::RecordCurrencyPurchase('%ls', %d, '%ls', %.02f, %ls) Token=%ls", *GameCurrencyType, GameCurrencyAmount, *RealCurrencyType, RealMoneyCost, *PaymentProvider, *EventToken);
 	}
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 #endif
 }
 
@@ -361,10 +361,10 @@ void FAnalyticsProviderAdjust::RecordCurrencyGiven(const FString& GameCurrencyTy
 
 		[Adjust trackEvent:event];
 
-		UE_LOG(LogAnalytics, Display, TEXT("IOSAdjust::RecordCurrencyGiven('%s', %d) Token=%s"), *GameCurrencyType, GameCurrencyAmount, *EventToken);
+		UE_LOGF(LogAnalytics, Display, "IOSAdjust::RecordCurrencyGiven('%ls', %d) Token=%ls", *GameCurrencyType, GameCurrencyAmount, *EventToken);
 	}
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 #endif
 }
 
@@ -393,10 +393,10 @@ void FAnalyticsProviderAdjust::RecordError(const FString& Error, const TArray<FA
 
 		[Adjust trackEvent:event];
 
-		UE_LOG(LogAnalytics, Display, TEXT("AndroidAdjust::RecordError('%s', %d) Token=%s"), *Error, AttrCount, *EventToken);
+		UE_LOGF(LogAnalytics, Display, "AndroidAdjust::RecordError('%ls', %d) Token=%ls", *Error, AttrCount, *EventToken);
 	}
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 #endif
 }
 
@@ -428,10 +428,10 @@ void FAnalyticsProviderAdjust::RecordProgress(const FString& ProgressType, const
 
 		[Adjust trackEvent:event];
 
-		UE_LOG(LogAnalytics, Display, TEXT("AndroidAdjust::RecordProgress('%s', '%s', %d) Token=%s"), *ProgressType, *ProgressHierarchy, AttrCount, *EventToken);
+		UE_LOGF(LogAnalytics, Display, "AndroidAdjust::RecordProgress('%ls', '%ls', %d) Token=%ls", *ProgressType, *ProgressHierarchy, AttrCount, *EventToken);
 	}
 #else
-	UE_LOG(LogAnalytics, Warning, TEXT("WITH_ADJUST=0. Are you missing the SDK?"));
+	UE_LOGF(LogAnalytics, Warning, "WITH_ADJUST=0. Are you missing the SDK?");
 #endif
 }
 

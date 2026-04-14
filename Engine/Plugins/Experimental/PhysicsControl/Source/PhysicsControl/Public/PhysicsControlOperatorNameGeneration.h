@@ -128,8 +128,8 @@ FName GetUniqueName(const FString& OriginalName, const CollectionType& ExistingN
 			return Name;
 		}
 	}
-	UE_LOG(LogPhysicsControl, Warning,
-		TEXT("Unable to find a suitable Control/Modifier name for %s - the limit of (%d) has been exceeded"),
+	UE_LOGF(LogPhysicsControl, Warning,
+		"Unable to find a suitable Control/Modifier name for %ls - the limit of (%d) has been exceeded",
 		*OriginalName, MaxNameIndex);
 
 	return NAME_None;

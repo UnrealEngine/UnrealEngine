@@ -478,7 +478,7 @@ bool FOnlineVoiceGDK::IsHeadsetPresent(uint32 ControllerIndex)
 	FGDKUserHandle GDKUser = IdentityInt->GetUserForPlatformControllerIndex(ControllerIndex);
 	if (GDKUser == nullptr)
 	{
-		UE_LOG(LogVoice, Warning, TEXT("IsHeadsetPresent: %u, unable to get unique player id"), ControllerIndex);
+		UE_LOGF(LogVoice, Warning, "IsHeadsetPresent: %u, unable to get unique player id", ControllerIndex);
 		return false;
 	}
 	*/

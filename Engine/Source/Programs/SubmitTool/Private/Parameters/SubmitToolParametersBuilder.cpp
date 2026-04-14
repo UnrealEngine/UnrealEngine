@@ -106,7 +106,7 @@ FSubmitToolParameters FSubmitToolParametersBuilder::LoadConfigFromFiles()
 
 	if (SubmitToolConfig == nullptr)
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("Failed to load config file"));
+		UE_LOGF(LogSubmitTool, Error, "Failed to load config file");
 		return Parameters;
 	}
 
@@ -206,7 +206,7 @@ FJiraParameters FSubmitToolParametersBuilder::BuildJiraParameters(const FConfigF
 
 		 if (!Errors.IsEmpty())
 		 {
-			 UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			 UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 			 FModelInterface::SetErrorState();
 		 }
 	 }

@@ -184,7 +184,7 @@ void ARoundPlanetPawn::BeginPlay()
 
 		if (!GeoReferencingSystem)
 		{
-			UE_LOG(LogGeoReferencing, Error, TEXT("Impossible to use a RoundPlanetPawn without a GeoReferencingSystem."));
+			UE_LOGF(LogGeoReferencing, Error, "Impossible to use a RoundPlanetPawn without a GeoReferencingSystem.");
 		}
 	}
 

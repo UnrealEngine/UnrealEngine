@@ -861,7 +861,7 @@ struct FS3CacheStore::FRootManifest
 		FString RootManifestText;
 		if (!FFileHelper::LoadFileToString(RootManifestText, *InRootManifestPath))
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("Unable to read manifest from %s"), *InRootManifestPath);
+			UE_LOGF(LogDerivedDataCache, Warning, "Unable to read manifest from %ls", *InRootManifestPath);
 			return false;
 		}
 
@@ -869,19 +869,19 @@ struct FS3CacheStore::FRootManifest
 		TSharedPtr<FJsonObject> RootManifestObject;
 		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(RootManifestText), RootManifestObject) || !RootManifestObject.IsValid())
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("Unable to parse manifest from %s"), *InRootManifestPath);
+			UE_LOGF(LogDerivedDataCache, Warning, "Unable to parse manifest from %ls", *InRootManifestPath);
 			return false;
 		}
 
 		// Read the access and secret keys
 		if (!RootManifestObject->TryGetStringField(TEXT("AccessKey"), AccessKey))
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("Root manifest %s does not specify AccessKey"), *InRootManifestPath);
+			UE_LOGF(LogDerivedDataCache, Warning, "Root manifest %ls does not specify AccessKey", *InRootManifestPath);
 			return false;
 		}
 		if (!RootManifestObject->TryGetStringField(TEXT("SecretKey"), SecretKey))
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("Root manifest %s does not specify SecretKey"), *InRootManifestPath);
+			UE_LOGF(LogDerivedDataCache, Warning, "Root manifest %ls does not specify SecretKey", *InRootManifestPath);
 			return false;
 		}
 
@@ -889,7 +889,7 @@ struct FS3CacheStore::FRootManifest
 		const TArray<TSharedPtr<FJsonValue>>* RootEntriesArray;
 		if (!RootManifestObject->TryGetArrayField(TEXT("Entries"), RootEntriesArray))
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("Root manifest from %s is missing entries array"), *InRootManifestPath);
+			UE_LOGF(LogDerivedDataCache, Warning, "Root manifest from %ls is missing entries array", *InRootManifestPath);
 			return false;
 		}
 		for (const TSharedPtr<FJsonValue>& Value : *RootEntriesArray)
@@ -932,7 +932,7 @@ FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPat
 		{
 			if (GIsBuildMachine)
 			{
-				UE_LOG(LogDerivedDataCache, Log, TEXT("S3DerivedDataBackend: Disabling on build machine"));
+				UE_LOGF(LogDerivedDataCache, Log, "S3DerivedDataBackend: Disabling on build machine");
 				bCanaryValid = false;
 			}
 			else if (CanaryObjectKey.Len() > 0)
@@ -942,7 +942,7 @@ FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPat
 				FStringOutputDevice DummyOutputDevice;
 				if (!IsSuccessfulHttpResponse(RequestPool->Download(*(BaseUrl / CanaryObjectKey), nullptr, Data, &DummyOutputDevice)))
 				{
-					UE_LOG(LogDerivedDataCache, Log, TEXT("S3DerivedDataBackend: Unable to download canary file. Disabling."));
+					UE_LOGF(LogDerivedDataCache, Log, "S3DerivedDataBackend: Unable to download canary file. Disabling.");
 					bCanaryValid = false;
 				}
 			}
@@ -952,14 +952,14 @@ FS3CacheStore::FS3CacheStore(const TCHAR* InName, const TCHAR* InRootManifestPat
 		bool bSetting;
 		if (GConfig->GetBool(TEXT("/Script/UnrealEd.EditorSettings"), TEXT("bEnableS3DDC"), bSetting, GEditorSettingsIni) && !bSetting)
 		{
-			UE_LOG(LogDerivedDataCache, Log, TEXT("S3DerivedDataBackend: Disabling due to config setting"));
+			UE_LOGF(LogDerivedDataCache, Log, "S3DerivedDataBackend: Disabling due to config setting");
 			bCanaryValid = false;
 		}
 
 		// Try to read the bundles
 		if (bCanaryValid)
 		{
-			UE_LOG(LogDerivedDataCache, Log, TEXT("Using %s S3 backend at %s"), *Region, *BaseUrl);
+			UE_LOGF(LogDerivedDataCache, Log, "Using %ls S3 backend at %ls", *Region, *BaseUrl);
 
 			FFeedbackContext* Context = FDesktopPlatformModule::Get()->GetNativeFeedbackContext();
 			Context->BeginSlowTask(NSLOCTEXT("S3DerivedDataBackend", "DownloadingDDCBundles", "Downloading DDC bundles..."), true, true);
@@ -1153,7 +1153,7 @@ void FS3CacheStore::ReadBundle(FBundle& Bundle)
 	TUniquePtr<FArchive> Reader(FileManager.CreateFileReader(*Bundle.LocalFile));
 	if (!Reader.IsValid() || Reader->IsError())
 	{
-		UE_LOG(LogDerivedDataCache, Warning, TEXT("Unable to open bundle %s for reading. Ignoring."), *Bundle.LocalFile);
+		UE_LOGF(LogDerivedDataCache, Warning, "Unable to open bundle %ls for reading. Ignoring.", *Bundle.LocalFile);
 		return;
 	}
 	
@@ -1170,7 +1170,7 @@ void FS3CacheStore::ReadBundle(FBundle& Bundle)
 	const uint32 BundleSignatureV1 = BundleSignature | (1U << 24);
 	if (Header.Signature != BundleSignatureV1)
 	{
-		UE_LOG(LogDerivedDataCache, Warning, TEXT("Unable to read bundle with signature %08x"), Header.Signature);
+		UE_LOGF(LogDerivedDataCache, Warning, "Unable to read bundle with signature %08x", Header.Signature);
 		return;
 	}
 
@@ -1205,8 +1205,8 @@ FOptionalCacheRecord FS3CacheStore::GetCacheRecordOnly(
 {
 	if (!IsUsable())
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Skipped get of %s from '%.*s' because this cache store is not available"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Skipped get of %ls from '%.*ls' because this cache store is not available",
 			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
@@ -1214,7 +1214,7 @@ FOptionalCacheRecord FS3CacheStore::GetCacheRecordOnly(
 	// Skip the request if querying the cache is disabled.
 	if (!EnumHasAnyFlags(Policy.GetRecordPolicy(), ECachePolicy::QueryLocal))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%.*s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%.*ls' due to cache policy",
 			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
@@ -1227,14 +1227,14 @@ FOptionalCacheRecord FS3CacheStore::GetCacheRecordOnly(
 		FCbPackage Package;
 		if (!LoadFileWithHash(Path, Name, Stats, [&Package](FArchive& Ar) { Package.TryLoad(Ar); }))
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with missing package for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with missing package for %ls from '%.*ls'",
 				*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
 
 		if (ValidateCompactBinary(Package, ECbValidateMode::Default | ECbValidateMode::Package) != ECbValidateError::None)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid package for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid package for %ls from '%.*ls'",
 				*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
@@ -1242,7 +1242,7 @@ FOptionalCacheRecord FS3CacheStore::GetCacheRecordOnly(
 		Record = FCacheRecord::Load(Package);
 		if (Record.IsNull())
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with record load failure for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with record load failure for %ls from '%.*ls'",
 				*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
@@ -1308,8 +1308,8 @@ bool FS3CacheStore::GetCacheValueOnly(
 {
 	if (!IsUsable())
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Skipped get of %s from '%.*s' because this cache store is not available"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Skipped get of %ls from '%.*ls' because this cache store is not available",
 			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -1317,7 +1317,7 @@ bool FS3CacheStore::GetCacheValueOnly(
 	// Skip the request if querying the cache is disabled.
 	if (!EnumHasAnyFlags(Policy, ECachePolicy::QueryLocal))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%.*s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%.*ls' due to cache policy",
 			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -1328,14 +1328,14 @@ bool FS3CacheStore::GetCacheValueOnly(
 	FCbPackage Package;
 	if (!LoadFileWithHash(Path, Name, Stats, [&Package](FArchive& Ar) { Package.TryLoad(Ar); }))
 	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with missing package for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with missing package for %ls from '%.*ls'",
 			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
 	if (ValidateCompactBinary(Package, ECbValidateMode::Default | ECbValidateMode::Package) != ECbValidateError::None)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid package for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid package for %ls from '%.*ls'",
 			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -1345,7 +1345,7 @@ bool FS3CacheStore::GetCacheValueOnly(
 	const uint64 RawSize = Object["RawSize"].AsUInt64(MAX_uint64);
 	if (RawHash.IsZero() || RawSize == MAX_uint64)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid value for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid value for %ls from '%.*ls'",
 			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -1355,8 +1355,8 @@ bool FS3CacheStore::GetCacheValueOnly(
 		const FCompressedBuffer& Data = Attachment->AsCompressedBinary();
 		if (Data.GetRawHash() != RawHash || Data.GetRawSize() != RawSize)
 		{
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Cache miss with invalid value attachment for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Cache miss with invalid value attachment for %ls from '%.*ls'",
 				*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return false;
 		}
@@ -1430,16 +1430,16 @@ bool FS3CacheStore::GetCacheContent(
 				OutValue = FValue(MoveTemp(CompressedBuffer));
 				return true;
 			}
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Cache miss with corrupted value %s with hash %s for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%.*ls'",
 				*GetName(), *WriteToString<16>(Id), *WriteToString<48>(RawHash),
 				*WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return false;
 		}
 	}
 
-	UE_LOG(LogDerivedDataCache, Verbose,
-		TEXT("%s: Cache miss with missing value %s with hash %s for %s from '%.*s'"),
+	UE_LOGF(LogDerivedDataCache, Verbose,
+		"%ls: Cache miss with missing value %ls with hash %ls for %ls from '%.*ls'",
 		*GetName(), *WriteToString<16>(Id), *WriteToString<48>(RawHash), *WriteToString<96>(Key),
 		Name.Len(), Name.GetData());
 	return false;
@@ -1507,16 +1507,16 @@ void FS3CacheStore::GetCacheContent(
 		if (OutArchive)
 		{
 			OutArchive.Reset(new FStatsArchive(*OutArchive.Release(), Stats));
-			UE_LOG(LogDerivedDataCache, VeryVerbose,
-				TEXT("%s: Opened %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, VeryVerbose,
+				"%ls: Opened %ls from '%.*ls'",
 				*GetName(), *Path, Name.Len(), Name.GetData());
 			Reader.SetSource(*OutArchive);
 			if (Reader.GetRawHash() == RawHash)
 			{
 				return;
 			}
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Cache miss with corrupted value %s with hash %s for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%.*ls'",
 				*GetName(), *WriteToString<16>(Id), *WriteToString<48>(RawHash),
 				*WriteToString<96>(Key), Name.Len(), Name.GetData());
 			Reader.ResetSource();
@@ -1525,8 +1525,8 @@ void FS3CacheStore::GetCacheContent(
 		}
 	}
 
-	UE_LOG(LogDerivedDataCache, Verbose,
-		TEXT("%s: Cache miss with missing value %s with hash %s for %s from '%.*s'"),
+	UE_LOGF(LogDerivedDataCache, Verbose,
+		"%ls: Cache miss with missing value %ls with hash %ls for %ls from '%.*ls'",
 		*GetName(), *WriteToString<16>(Id), *WriteToString<48>(RawHash), *WriteToString<96>(Key),
 		Name.Len(), Name.GetData());
 }
@@ -1558,8 +1558,8 @@ bool FS3CacheStore::LoadFileWithHash(
 		if (Hash != SavedHash && !Ar.IsError())
 		{
 			Ar.SetError();
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: File %s from '%.*s' is corrupted and has hash %s when %s is expected."),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: File %ls from '%.*ls' is corrupted and has hash %ls when %ls is expected.",
 				*GetName(), *Path, DebugName.Len(), DebugName.GetData(),
 				*WriteToString<80>(Hash), *WriteToString<80>(SavedHash));
 		}
@@ -1587,8 +1587,8 @@ bool FS3CacheStore::LoadFile(
 
 		if (bError)
 		{
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Failed to load file %s from '%.*s'."),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Failed to load file %ls from '%.*ls'.",
 				*GetName(), *Path, DebugName.Len(), DebugName.GetData());
 		}
 	}
@@ -1687,7 +1687,7 @@ void FS3CacheStore::Get(
 			FRequestTimer RequestTimer(RequestStats);
 			if ((Record = GetCacheRecord(Request.Name, Request.Key, Request.Policy, Status, RequestStats)))
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*GetName(), *WriteToString<96>(Request.Key), *Request.Name);
 				TRACE_COUNTER_INCREMENT(S3DDC_GetHit);
 			}
@@ -1732,7 +1732,7 @@ void FS3CacheStore::GetValue(
 			bOk = GetCacheValue(Request.Name, Request.Key, Request.Policy, Value, RequestStats);
 			if (bOk)
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*GetName(), *WriteToString<96>(Request.Key), *Request.Name);
 				TRACE_COUNTER_INCREMENT(S3DDC_GetHit);
 			}
@@ -1832,7 +1832,7 @@ void FS3CacheStore::GetChunks(
 		}
 		RequestStats.Status = Status;
 		StoreStats->AddRequest(RequestStats);
-		UE_CLOG(Status == EStatus::Ok, LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+		UE_CLOGF(Status == EStatus::Ok, LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 			*GetName(), *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 		OnComplete({Request.Name, Request.Key, Request.Id, Request.RawOffset,
 			RawSize, Value.GetRawHash(), MoveTemp(Buffer), Request.UserData, Status});
@@ -1852,21 +1852,21 @@ ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, IC
 	FString ManifestPath;
 	if (!FParse::Value(Config, TEXT("Manifest="), ManifestPath))
 	{
-		UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Missing required parameter 'Manifest'"), Name);
+		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Manifest'", Name);
 		return nullptr;
 	}
 
 	FString BaseUrl;
 	if (!FParse::Value(Config, TEXT("BaseUrl="), BaseUrl))
 	{
-		UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Missing required parameter 'BaseUrl'"), Name);
+		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'BaseUrl'", Name);
 		return nullptr;
 	}
 
 	FString Region;
 	if (!FParse::Value(Config, TEXT("Region="), Region))
 	{
-		UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Missing required parameter 'Region'"), Name);
+		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Region'", Name);
 		return nullptr;
 	}
 
@@ -1881,18 +1881,18 @@ ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, IC
 		if (FString Value = FPlatformMisc::GetEnvironmentVariable(*Key); !Value.IsEmpty())
 		{
 			CachePath = MoveTemp(Value);
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found environment variable %s=%s"), Name, *Key, *CachePath);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found environment variable %ls=%ls", Name, *Key, *CachePath);
 		}
 		if (FString Value; FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), *Key, Value) && !Value.IsEmpty())
 		{
 			CachePath = MoveTemp(Value);
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found registry key GlobalDataCachePath %s=%s"), Name, *Key, *CachePath);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found registry key GlobalDataCachePath %ls=%ls", Name, *Key, *CachePath);
 		}
 	}
 
 	if (CachePath == TEXTVIEW("None"))
 	{
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Disabled because the path is configured to 'None'"), Name);
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because the path is configured to 'None'", Name);
 		return nullptr;
 	}
 
@@ -1904,7 +1904,7 @@ ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, IC
 
 	return Store.Release();
 #else
-	UE_LOG(LogDerivedDataCache, Log, TEXT("S3 backend is not supported on the current platform."));
+	UE_LOGF(LogDerivedDataCache, Log, "S3 backend is not supported on the current platform.");
 	return nullptr;
 #endif
 }

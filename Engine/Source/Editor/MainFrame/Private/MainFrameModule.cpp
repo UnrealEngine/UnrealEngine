@@ -586,7 +586,7 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				// FMessageDialog - Notify the user that the layout version was updated and the current layout uses a deprecated one
 				const FText WarningText = FText::Format(LOCTEXT("MainFrameModuleVersionErrorBody", "The expected Unreal Editor layout version is \"{0}\", while only version \"{1}\" was found. I.e., the current layout was created with a previous version of Unreal that is deprecated and no longer compatible.\n\nUnreal will continue with the default layout for its current version, the deprecated one has been removed.\n\nYou can create and save your custom layouts with \"Window\"->\"Save Layout\"->\"Save Layout As...\"."),
 					FText::FromString(LayoutName.ToString()), FText::FromString(RemovedOlderLayoutVersions[0]));
-				UE_LOG(LogMainFrame, Warning, TEXT("%s"), *WarningText.ToString());
+				UE_LOGF(LogMainFrame, Warning, "%ls", *WarningText.ToString());
 				// If user is trying to load a specific layout with "Load", also warn them with a message dialog
 				if (bIsBeingRecreated)
 				{
@@ -682,7 +682,7 @@ void FMainFrameModule::CreateDefaultMainFrameAuxiliary(const bool bStartImmersiv
 				FSlateApplication::Get().CloseAllWindowsImmediately();
 
 				// Warn user/developer
-				UE_LOG(LogMainFrame, Warning, TEXT("UnrealEd layout could not be loaded from the config files, we will use the default provided by the code"));
+				UE_LOGF(LogMainFrame, Warning, "UnrealEd layout could not be loaded from the config files, we will use the default provided by the code");
 				// Reload default main frame
 				CreateDefaultMainFrame(bStartImmersive, bStartPIE);
 				return;
@@ -1099,7 +1099,7 @@ void FMainFrameModule::HandleLevelEditorModuleCompileFinished(const FString& Log
 	// Track stats
 	{
 		const float ModuleCompileDuration = (float)(FPlatformTime::Seconds() - ModuleCompileStartTime);
-		UE_LOG(LogMainFrame, Log, TEXT("MainFrame: Module compiling took %.3f seconds"), ModuleCompileDuration);
+		UE_LOGF(LogMainFrame, Log, "MainFrame: Module compiling took %.3f seconds", ModuleCompileDuration);
 
 		if( FEngineAnalytics::IsAvailable() )
 		{

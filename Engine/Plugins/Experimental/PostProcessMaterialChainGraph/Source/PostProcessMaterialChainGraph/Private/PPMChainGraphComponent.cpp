@@ -225,7 +225,7 @@ void UPPMChainGraphExecutorComponent::ProcessWarnings()
 	FPPMChainGraphAggregatedWarnings* AggregatedWarningsCast = static_cast<FPPMChainGraphAggregatedWarnings*>(AggregatedWarnings.Get());
 	auto ShowToastFunc = [&](const FString& InText)
 	{
-		UE_LOG(LogPPMChainGraph, Warning, TEXT("%s"), *InText);
+		UE_LOGF(LogPPMChainGraph, Warning, "%ls", *InText);
 
 #if WITH_EDITOR
 		FNotificationInfo Info(FText::FromString(InText));

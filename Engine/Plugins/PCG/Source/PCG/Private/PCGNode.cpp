@@ -138,7 +138,7 @@ void UPCGNode::ApplyDeprecation()
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Unable to apply deprecation on outbound nodes"));
+			UE_LOGF(LogPCG, Error, "Unable to apply deprecation on outbound nodes");
 		}
 	}
 	OutboundNodes_DEPRECATED.Reset();
@@ -164,14 +164,14 @@ void UPCGNode::ApplyDeprecation()
 
 		if (!OutputPin)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Unable to apply deprecation on outbound edge on node '%s' - can't find output pin '%s'"), *GetFName().ToString(), *OutboundEdge->InboundLabel_DEPRECATED.ToString());
+			UE_LOGF(LogPCG, Error, "Unable to apply deprecation on outbound edge on node '%ls' - can't find output pin '%ls'", *GetFName().ToString(), *OutboundEdge->InboundLabel_DEPRECATED.ToString());
 			continue;
 		}
 
 		UPCGNode* OtherNode = OutboundEdge->OutboundNode_DEPRECATED;
 		if (!OtherNode)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Unable to apply deprecation on outbound edge on node '%s' - can't find other node"), *GetFName().ToString());
+			UE_LOGF(LogPCG, Error, "Unable to apply deprecation on outbound edge on node '%ls' - can't find other node", *GetFName().ToString());
 			continue;
 		}
 
@@ -191,7 +191,7 @@ void UPCGNode::ApplyDeprecation()
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Unable to apply deprecation on outbound edge on node %s output pin %s - can't find node %s input pin %s"), *GetFName().ToString(), *OutboundEdge->InboundLabel_DEPRECATED.ToString(), *OtherNode->GetFName().ToString(), *OutboundEdge->OutboundLabel_DEPRECATED.ToString());
+			UE_LOGF(LogPCG, Error, "Unable to apply deprecation on outbound edge on node %ls output pin %ls - can't find node %ls input pin %ls", *GetFName().ToString(), *OutboundEdge->InboundLabel_DEPRECATED.ToString(), *OtherNode->GetFName().ToString(), *OutboundEdge->OutboundLabel_DEPRECATED.ToString());
 		}
 	}
 	OutboundEdges_DEPRECATED.Reset();
@@ -973,7 +973,7 @@ EPCGChangeType UPCGNode::UpdatePins(TFunctionRef<UPCGPin*(UPCGNode*)> PinAllocat
 			{
 				if (Properties[i].Label == Properties[j].Label)
 				{
-					UE_LOG(LogPCG, Warning, TEXT("UpdatePins: Pin properties from the settings on node '%s' in graph '%s' contained a duplicate pin '%s', removing this pin properties."),
+					UE_LOGF(LogPCG, Warning, "UpdatePins: Pin properties from the settings on node '%ls' in graph '%ls' contained a duplicate pin '%ls', removing this pin properties.",
 						*GetName(), *GraphPath, *Properties[i].Label.ToString());
 
 					// Remove but preserve order
@@ -1010,7 +1010,7 @@ EPCGChangeType UPCGNode::UpdatePins(TFunctionRef<UPCGPin*(UPCGNode*)> PinAllocat
 						bAppliedEdgeChanges = true;
 						if (!bQuiet)
 						{
-							UE_LOG(LogPCG, Warning, TEXT("[%s - %s] UpdatePins: %s"), *GraphPath, *SettingsName.ToString(), *Reason);	
+							UE_LOGF(LogPCG, Warning, "[%ls - %ls] UpdatePins: %ls", *GraphPath, *SettingsName.ToString(), *Reason);	
 						}
 					}
 
@@ -1034,7 +1034,7 @@ EPCGChangeType UPCGNode::UpdatePins(TFunctionRef<UPCGPin*(UPCGNode*)> PinAllocat
 						bAppliedEdgeChanges = true;
 						if (!bQuiet)
 						{
-							UE_LOG(LogPCG, Warning, TEXT("[%s-%s] UpdatePins: %s"), *GraphPath, *SettingsName.ToString(), *Reason);	
+							UE_LOGF(LogPCG, Warning, "[%ls-%ls] UpdatePins: %ls", *GraphPath, *SettingsName.ToString(), *Reason);	
 						}
 					}
 					
@@ -1074,7 +1074,7 @@ EPCGChangeType UPCGNode::UpdatePins(TFunctionRef<UPCGPin*(UPCGNode*)> PinAllocat
 				bAppliedEdgeChanges = true;
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Warning, TEXT("[%s-%s] UpdatePins: Pin %s was matched and renamed to %s\n%s"), *GraphPath, *SettingsName.ToString(), *PreviousName.ToString(), *NewName.ToString(), *Reason);	
+					UE_LOGF(LogPCG, Warning, "[%ls-%ls] UpdatePins: Pin %ls was matched and renamed to %ls\n%ls", *GraphPath, *SettingsName.ToString(), *PreviousName.ToString(), *NewName.ToString(), *Reason);	
 				}
 			}
 
@@ -1141,7 +1141,7 @@ EPCGChangeType UPCGNode::UpdatePins(TFunctionRef<UPCGPin*(UPCGNode*)> PinAllocat
 									WarnMessage += FString::Printf(TEXT(" - %s:%s"), *OtherSettingsName.ToString(), *OtherPinLabel.ToString());
 								}
 
-								UE_LOG(LogPCG, Warning, TEXT("%s"), WarnMessage.ToString());
+								UE_LOGF(LogPCG, Warning, "%ls", WarnMessage.ToString());
 							}
 						}
 

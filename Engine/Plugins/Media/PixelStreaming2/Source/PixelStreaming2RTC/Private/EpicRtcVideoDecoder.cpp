@@ -172,13 +172,13 @@ namespace UE::PixelStreaming2
 			}
 			else 
 			{
-				UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("TEpicRtcVideoDecoder::Decode FAILED TO RECEIVE FRAME"));				
+				UE_LOGF(LogPixelStreaming2RTC, Warning, "TEpicRtcVideoDecoder::Decode FAILED TO RECEIVE FRAME");				
 				return EpicRtcMediaResult::Error;
 			}
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("TEpicRtcVideoDecoder::Decode DECODE FAILED"));
+			UE_LOGF(LogPixelStreaming2RTC, Warning, "TEpicRtcVideoDecoder::Decode DECODE FAILED");
 			return EpicRtcMediaResult::OkRequestKeyframe;
 		}
 	}

@@ -34,7 +34,7 @@ void FRigVMBlueprintCompilerContext::MarkCompilationFailed(const FString& Messag
 	{
 		Blueprint->Status = BS_Error;
 		Blueprint->MarkPackageDirty();
-		UE_LOG(LogRigVMCompiler, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogRigVMCompiler, Error, "%ls", *Message);
 		MessageLog.Error(*Message);
 
 #if WITH_EDITOR

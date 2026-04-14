@@ -863,7 +863,7 @@ void FUMGToolSetTest_CompileErrors::Define()
 				MandatoryBindWidgetCount++;
 			}
 		}
-		UE_LOG(LogTemp, Log, TEXT("[CompileErrors] %d mandatory BindWidget properties on %s"),
+		UE_LOGF(LogTemp, Log, "[CompileErrors] %d mandatory BindWidget properties on %ls",
 			MandatoryBindWidgetCount, *TestParent->GetName());
 		TestTrue(TEXT("Parent class has mandatory BindWidget properties"), MandatoryBindWidgetCount > 0);
 	});

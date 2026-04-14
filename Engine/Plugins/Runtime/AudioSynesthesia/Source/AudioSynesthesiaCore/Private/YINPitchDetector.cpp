@@ -52,8 +52,8 @@ namespace Audio
 
 		if (WindowNumSamples > MaximumWindowSize)
 		{
-			UE_LOG(LogYINPitchDetector, Warning,
-				TEXT("YIN: Pitches at minimum frequency (%.1f Hz) may not be detected reliably due to internal window size limit (%d samples)"),
+			UE_LOGF(LogYINPitchDetector, Warning,
+				"YIN: Pitches at minimum frequency (%.1f Hz) may not be detected reliably due to internal window size limit (%d samples)",
 				Settings.MinimumFrequency, MaximumWindowSize);
 			WindowNumSamples = MaximumWindowSize;
 			Log2WindowSize   = FMath::FloorLog2(static_cast<uint32>(WindowNumSamples));
@@ -68,8 +68,8 @@ namespace Audio
 
 		if (MinLagBin >= MaxLagBin)
 		{
-			UE_LOG(LogYINPitchDetector, Warning,
-				TEXT("YIN: Frequency range [%.1f, %.1f] Hz maps to a degenerate lag range [%d, %d]. Check settings."),
+			UE_LOGF(LogYINPitchDetector, Warning,
+				"YIN: Frequency range [%.1f, %.1f] Hz maps to a degenerate lag range [%d, %d]. Check settings.",
 				Settings.MinimumFrequency, Settings.MaximumFrequency, MinLagBin, MaxLagBin);
 		}
 

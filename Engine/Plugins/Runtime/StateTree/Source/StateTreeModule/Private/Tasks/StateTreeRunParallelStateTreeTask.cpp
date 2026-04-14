@@ -41,7 +41,7 @@ EStateTreeRunStatus FStateTreeRunParallelStateTreeTask::EnterState(FStateTreeExe
 	const bool bFromParentProcessedFrame = Context.GetCurrentlyProcessedFrame() != nullptr ? Context.GetCurrentlyProcessedFrame()->StateTree == StateTreeToRun.GetStateTree() : false;
 	if (bInParentContext || bFromParentProcessedFrame)
 	{
-		UE_LOG(LogStateTree, Warning, TEXT("Trying to start a new parallel tree from the same tree '%s'"), *StateTreeToRun.GetStateTree()->GetName());
+		UE_LOGF(LogStateTree, Warning, "Trying to start a new parallel tree from the same tree '%ls'", *StateTreeToRun.GetStateTree()->GetName());
 		return EStateTreeRunStatus::Failed;
 	}
 

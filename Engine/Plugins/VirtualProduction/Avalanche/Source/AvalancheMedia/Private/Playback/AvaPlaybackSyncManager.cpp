@@ -44,7 +44,7 @@ void FAvaPlaybackSyncManager::SetEnable(bool bInEnabled)
 		PackageStatuses.Reset();
 		CompareRequests.Reset();
 	}
-	UE_LOG(LogAvaPlaybackServer, Verbose, TEXT("Server's Media Sync Manager is %s."),
+	UE_LOGF(LogAvaPlaybackServer, Verbose, "Server's Media Sync Manager is %ls.",
 		   bEnabled ? TEXT("enabled") : TEXT("disabled"));
 }
 
@@ -129,8 +129,8 @@ void FAvaPlaybackSyncManager::RequestPackageSyncStatus(const FName& InPackageNam
 	const FDateTime* PendingRequest = CompareRequests.Find(InPackageName);
 	if (PendingRequest && CurrentTime < *PendingRequest)
 	{
-		UE_LOG(LogAvaPlaybackServer, Verbose,
-			TEXT("Sync Compare of package \"%s\" with remote \"%s\" is already pending."),
+		UE_LOGF(LogAvaPlaybackServer, Verbose,
+			"Sync Compare of package \"%ls\" with remote \"%ls\" is already pending.",
 			*InPackageName.ToString(), *RemoteName);
 		return;
 	}
@@ -175,8 +175,8 @@ void FAvaPlaybackSyncManager::HandleExpiredRequest(const FName& InPackageName)
 	// An expired request means the storm sync layer didn't respond, and is unlikely to respond even
 	// if the request is made again. The best course of action is to consider it non operational and
 	// work as if the assets are up to date.
-	UE_LOG(LogAvaPlaybackServer, Warning,
-		TEXT("Sync Compare of package \"%s\" with remote \"%s\" timed out. Asset will be considered up to date until sync layer can resume operation."),
+	UE_LOGF(LogAvaPlaybackServer, Warning,
+		"Sync Compare of package \"%ls\" with remote \"%ls\" timed out. Asset will be considered up to date until sync layer can resume operation.",
 		*InPackageName.ToString(), *RemoteName);
 
 	// We want the client to receive a response.
@@ -188,8 +188,8 @@ void FAvaPlaybackSyncManager::HandleFailedRequest(const FName& InPackageName, co
 	// For a failed request, we could try again, but since it is not likely to work, the same logic
 	// will be applied as an expired request. The most likely event when an error occurs is for the
 	// request to time out anyway. Haven't encountered an actual error.
-	UE_LOG(LogAvaPlaybackServer, Error,
-		TEXT("Sync Compare of package \"%s\" with remote \"%s\" failed: %s. Asset will be considered up to date until sync layer can resume operation."),
+	UE_LOGF(LogAvaPlaybackServer, Error,
+		"Sync Compare of package \"%ls\" with remote \"%ls\" failed: %ls. Asset will be considered up to date until sync layer can resume operation.",
 		*InPackageName.ToString(), *RemoteName, *InErrorMessage);
 
 	// We want the client to receive a response.

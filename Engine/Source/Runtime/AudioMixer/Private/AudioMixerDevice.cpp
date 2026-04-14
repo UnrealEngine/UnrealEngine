@@ -1093,13 +1093,13 @@ namespace Audio
 
 		if (AudioMixerPlatform && AudioMixerPlatform->InitializeHardware())
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Initializing audio mixer using platform API: '%s'"), *AudioMixerPlatform->GetPlatformApi());
+			UE_LOGF(LogAudioMixer, Display, "Initializing audio mixer using platform API: '%ls'", *AudioMixerPlatform->GetPlatformApi());
 
 			// Issue a log if the audio engine will be muted.
 #if !UE_BUILD_SHIPPING
 			if (bMuteAudioCVar || FApp::IsAudioMuted())
 			{
-				UE_LOG(LogAudioMixer, Display, TEXT("Audio output will be muted. If this not intentional, check for au.MuteAudio cvar or -muteaudio command line."));
+				UE_LOGF(LogAudioMixer, Display, "Audio output will be muted. If this not intentional, check for au.MuteAudio cvar or -muteaudio command line.");
 			}
 #endif // !UE_BUILD_SHIPPING
 
@@ -1175,7 +1175,7 @@ namespace Audio
 			{
 				// Get the platform device info we're using
 				PlatformInfo = AudioMixerPlatform->GetPlatformDeviceInfo();
-				UE_LOG(LogAudioMixer, Display, TEXT("Using Audio Hardware Device %s"), *PlatformInfo.Name);
+				UE_LOGF(LogAudioMixer, Display, "Using Audio Hardware Device %ls", *PlatformInfo.Name);
 
 				// Initialize some data that depends on speaker configuration, etc.
 				InitializeChannelAzimuthMap(PlatformInfo.NumChannels);
@@ -1256,7 +1256,7 @@ namespace Audio
 		}
 		else if (AudioMixerPlatform)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Failed to initialize audio mixer for platform API: '%s'"), *AudioMixerPlatform->GetPlatformApi());
+			UE_LOGF(LogAudioMixer, Warning, "Failed to initialize audio mixer for platform API: '%ls'", *AudioMixerPlatform->GetPlatformApi());
 		}
 
 		return false;
@@ -1405,7 +1405,7 @@ namespace Audio
 				}
 
 				// Related to earlier mention of UE-209237
-				UE_CLOG(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, TEXT("Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state."), CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
+				UE_CLOGF(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, "Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state.", CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
 
 				// Audio rendering was suspended in CheckAudioDeviceChange if it changed.
 				AudioMixerPlatform->ResumePlaybackOnNewDevice();
@@ -1648,7 +1648,7 @@ namespace Audio
 		NotifyAudioDevicePostRender(RenderInfo);
 
 		// Related to earlier mention of UE-209237
-		UE_CLOG(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, TEXT("Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state."), CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
+		UE_CLOGF(CurrentAudioPlatformThreadId != AudioPlatformThreadId, LogAudioMixer, Error, "Platform audio thread id changed while flushing render commands. Expected %d, found %d. May result in corrupt internal audio source state.", CurrentAudioPlatformThreadId.load(), AudioPlatformThreadId.load());
 
 
 		return true;
@@ -1722,14 +1722,14 @@ namespace Audio
 
 			InObjectPath = FString::Printf(TEXT("%s/%s.%s"), *EngineSubmixDir, *InDefaultName, *InDefaultName);
 			NewSubmix = Cast<USoundSubmix>(InObjectPath.TryLoad());
-			UE_LOG(LogAudioMixer, Display, TEXT("Submix unset or invalid in 'AudioSettings': Using engine asset '%s'"),
+			UE_LOGF(LogAudioMixer, Display, "Submix unset or invalid in 'AudioSettings': Using engine asset '%ls'",
 				*InObjectPath.GetAssetPathString());
 		}
 
 		// 3. If engine version not found, dynamically spawn and post error
 		if (!NewSubmix)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Failed to load submix from engine asset path '%s'. Creating '%s' as a stub."),
+			UE_LOGF(LogAudioMixer, Error, "Failed to load submix from engine asset path '%ls'. Creating '%ls' as a stub.",
 				*InObjectPath.GetAssetPathString(),
 				*InDefaultName);
 
@@ -1747,7 +1747,7 @@ namespace Audio
 		FMixerSubmixPtr NewMixerSubmix = GetRequiredSubmixInstance(NewSubmix);
 		if (!NewMixerSubmix.IsValid())
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Creating Master Submix '%s'"), *NewSubmix->GetName());
+			UE_LOGF(LogAudioMixer, Display, "Creating Master Submix '%ls'", *NewSubmix->GetName());
 			NewMixerSubmix = MakeShared<FMixerSubmix, ESPMode::ThreadSafe>(this);
 		}
 
@@ -1755,7 +1755,7 @@ namespace Audio
 		// RequiredSubmixes array can share instances, but should not be duplicated in Submixes Map.
 		if (Submixes.Remove(NewSubmix->GetUniqueID()) > 0)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Submix '%s' has been promoted to master array."), *NewSubmix->GetName());
+			UE_LOGF(LogAudioMixer, Display, "Submix '%ls' has been promoted to master array.", *NewSubmix->GetName());
 		}
 
 		// Update/add new submix and instance to respective master arrays
@@ -1810,7 +1810,7 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Reverb plugin failed to provide valid effect submix.  Plugin audio processing disabled."));
+				UE_LOGF(LogAudioMixer, Error, "Reverb plugin failed to provide valid effect submix.  Plugin audio processing disabled.");
 			}
 		}
 	}
@@ -1826,7 +1826,7 @@ namespace Audio
 			case ERequiredSubmixes::Count: break;
 		}
 
-		UE_LOG(LogAudioMixer, Warning, TEXT("Unsupported submix name for provided ERequiredSubmix"));
+		UE_LOGF(LogAudioMixer, Warning, "Unsupported submix name for provided ERequiredSubmix");
 		return "";
 	}
 
@@ -1841,11 +1841,11 @@ namespace Audio
 
 			if (RequiredSubmixes.Num() > 0)
 			{
-				UE_LOG(LogAudioMixer, Display, TEXT("Re-initializing Sound Submixes..."));
+				UE_LOGF(LogAudioMixer, Display, "Re-initializing Sound Submixes...");
 			}
 			else
 			{
-				UE_LOG(LogAudioMixer, Display, TEXT("Initializing Sound Submixes..."));
+				UE_LOGF(LogAudioMixer, Display, "Initializing Sound Submixes...");
 			}
 
 			// 1. Load or reload all sound submixes/instances
@@ -1971,13 +1971,13 @@ namespace Audio
 			Settings = AudioMixerPlatform->GetPlatformSettings();
 
 			const int32 DefaultMaxChannels = GetDefault<UAudioSettings>()->GetHighestMaxChannels();
-			UE_LOG(LogAudioMixer, Display, TEXT("Audio Mixer Platform Settings:"));
-			UE_LOG(LogAudioMixer, Display, TEXT("	Sample Rate:						  %d"), Settings.SampleRate);
-			UE_LOG(LogAudioMixer, Display, TEXT("	Callback Buffer Frame Size Requested: %d"), Settings.CallbackBufferFrameSize);
-			UE_LOG(LogAudioMixer, Display, TEXT("	Callback Buffer Frame Size To Use:	  %d"), AudioMixerPlatform->GetNumFrames(Settings.CallbackBufferFrameSize));
-			UE_LOG(LogAudioMixer, Display, TEXT("	Number of buffers to queue:			  %d"), Settings.NumBuffers);
-			UE_LOG(LogAudioMixer, Display, TEXT("	Max Channels (voices):				  %d"), (Settings.MaxChannels > 0) ? Settings.MaxChannels : DefaultMaxChannels);
-			UE_LOG(LogAudioMixer, Display, TEXT("	Number of Async Source Workers:		  %d"), Settings.NumSourceWorkers);
+			UE_LOGF(LogAudioMixer, Display, "Audio Mixer Platform Settings:");
+			UE_LOGF(LogAudioMixer, Display, "	Sample Rate:						  %d", Settings.SampleRate);
+			UE_LOGF(LogAudioMixer, Display, "	Callback Buffer Frame Size Requested: %d", Settings.CallbackBufferFrameSize);
+			UE_LOGF(LogAudioMixer, Display, "	Callback Buffer Frame Size To Use:	  %d", AudioMixerPlatform->GetNumFrames(Settings.CallbackBufferFrameSize));
+			UE_LOGF(LogAudioMixer, Display, "	Number of buffers to queue:			  %d", Settings.NumBuffers);
+			UE_LOGF(LogAudioMixer, Display, "	Max Channels (voices):				  %d", (Settings.MaxChannels > 0) ? Settings.MaxChannels : DefaultMaxChannels);
+			UE_LOGF(LogAudioMixer, Display, "	Number of Async Source Workers:		  %d", Settings.NumSourceWorkers);
 		}
 
  		return Settings;
@@ -2077,7 +2077,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Submix instance %s not found."), *InSoundSubmix->GetName());
+			UE_LOGF(LogAudio, Warning, "Submix instance %ls not found.", *InSoundSubmix->GetName());
 		}
 		return 0;
 	}
@@ -2517,7 +2517,7 @@ namespace Audio
 	{
 		if (InSoundSubmix && bSubmixRegistrationDisabled)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Attempted register Submix %s before the submix graph was initialized."), *InSoundSubmix->GetFullName());
+			UE_LOGF(LogAudioMixer, Warning, "Attempted register Submix %ls before the submix graph was initialized.", *InSoundSubmix->GetFullName());
 			return;
 		}
 
@@ -2539,7 +2539,7 @@ namespace Audio
 			return;
 		}
 
-		UE_LOG(LogAudioMixer, Display, TEXT("Registering submix %s."), *InSoundSubmix->GetFullName());
+		UE_LOGF(LogAudioMixer, Display, "Registering submix %ls.", *InSoundSubmix->GetFullName());
 
 		const bool bIsMainSubmix = IsRequiredSubmixType(InSoundSubmix);
 
@@ -2562,7 +2562,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Submix %s was already registered as one of the master submixes."), *InSoundSubmix->GetFullName());
+			UE_LOGF(LogAudioMixer, Display, "Submix %ls was already registered as one of the master submixes.", *InSoundSubmix->GetFullName());
 		}
 
 		FMixerSubmixPtr SubmixPtr = GetSubmixInstance(InSoundSubmix).Pin();
@@ -2580,7 +2580,7 @@ namespace Audio
 		// Now that the submix is loaded, we can register the submix buffer listeners that were waiting for it
 		if (PendingSubmixBufferListeners.Contains(InSoundSubmix->GetPathName()))
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Submix %s had pending Submix Buffer Listeners, registering them now..."), *InSoundSubmix->GetName());
+			UE_LOGF(LogAudioMixer, Display, "Submix %ls had pending Submix Buffer Listeners, registering them now...", *InSoundSubmix->GetName());
 			
 			TMap<FString, TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>>& PendingListeners = PendingSubmixBufferListeners[InSoundSubmix->GetPathName()];
 
@@ -2767,7 +2767,7 @@ namespace Audio
 
 				if (!DisableSubmixEffectEQCvar && ERequiredSubmixes::EQ == SubmixType)
 				{
-					UE_LOG(LogAudioMixer, Warning, TEXT("Failed to query EQ Submix when it was expected to be loaded."));
+					UE_LOGF(LogAudioMixer, Warning, "Failed to query EQ Submix when it was expected to be loaded.");
 				}
 			}
 		}
@@ -3457,12 +3457,12 @@ namespace Audio
 					RegisterSoundSubmix(SubmixPtr.Get(), true /* bInit */);
 					FoundSubmix = GetSubmixInstance(SubmixPtr.Get()).Pin();
 					
-					UE_LOG(LogAudioMixer, Warning, TEXT("Submix '%s' force-enabled by Submix Buffer Listener '%s' due to CVar 'au.SubmixBufferListenerForceRegistration'."
-						"Please disable the CVar and manually ensure the submix is registered before registering the submix buffer listener."), *SubmixPtr->GetName(), *ListenerName);
+					UE_LOGF(LogAudioMixer, Warning, "Submix '%ls' force-enabled by Submix Buffer Listener '%ls' due to CVar 'au.SubmixBufferListenerForceRegistration'."
+						"Please disable the CVar and manually ensure the submix is registered before registering the submix buffer listener.", *SubmixPtr->GetName(), *ListenerName);
 				}
 				else
 				{
-					UE_LOG(LogAudioMixer, Display, TEXT("Submix '%s' not currently loaded, Submix buffer listener '%s' added to pending list."), *SubmixName, *ListenerName);
+					UE_LOGF(LogAudioMixer, Display, "Submix '%ls' not currently loaded, Submix buffer listener '%ls' added to pending list.", *SubmixName, *ListenerName);
 					if (!PendingSubmixBufferListeners.Contains(SubmixName))
 					{
 						PendingSubmixBufferListeners.Add(SubmixName, TMap<FString, TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>>());
@@ -3476,11 +3476,11 @@ namespace Audio
 			if (FoundSubmix.IsValid())
 			{
 				FoundSubmix->RegisterBufferListener(InSubmixBufferListener);
-				UE_LOG(LogAudioMixer, Display, TEXT("Submix buffer listener '%s' registered with submix '%s'"), *ListenerName, *FoundSubmix->SubmixName);
+				UE_LOGF(LogAudioMixer, Display, "Submix buffer listener '%ls' registered with submix '%ls'", *ListenerName, *FoundSubmix->SubmixName);
 			}
 		};
 
-		UE_LOG(LogAudioMixer, Display, TEXT("Sending SubmixBufferListener '%s' register command..."), *InSubmixBufferListener->GetListenerName());
+		UE_LOGF(LogAudioMixer, Display, "Sending SubmixBufferListener '%ls' register command...", *InSubmixBufferListener->GetListenerName());
 		FAudioThread::RunCommandOnAudioThread(MoveTemp(RegisterLambda));
 	}
 
@@ -3507,13 +3507,13 @@ namespace Audio
 			FMixerSubmixPtr FoundSubmix = GetSubmixInstance(SubmixPtr.Get()).Pin();
 			if (FoundSubmix.IsValid())
 			{
-				UE_LOG(LogAudioMixer, Display, TEXT("Unregistering submix buffer listener '%s' from submix '%s'"), *ListenerName, *FoundSubmix->SubmixName);
+				UE_LOGF(LogAudioMixer, Display, "Unregistering submix buffer listener '%ls' from submix '%ls'", *ListenerName, *FoundSubmix->SubmixName);
 				UPTRINT ListenerPtr = reinterpret_cast<UPTRINT>(&InSubmixBufferListener.Get());
 				FoundSubmix->UnregisterBufferListenerInternal(ListenerPtr);
 			}
 			else
 			{
-				UE_LOG(LogAudioMixer, Display, TEXT("Submix buffer listener '%s' not unregistered. Submix not loaded."), *ListenerName);
+				UE_LOGF(LogAudioMixer, Display, "Submix buffer listener '%ls' not unregistered. Submix not loaded.", *ListenerName);
 			}
 		};
 

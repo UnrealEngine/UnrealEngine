@@ -29,10 +29,10 @@ FStormSyncDiscoveryManager::FStormSyncDiscoveryManager(double InHeartbeatTimeout
 	bRunning = MessageEndpoint.IsValid();
 	if (bRunning)
 	{
-		UE_LOG(LogStormSyncServer, Display, TEXT("FStormSyncDiscoveryManager::FStormSyncDiscoveryManager - Subscribe to messages"));
+		UE_LOGF(LogStormSyncServer, Display, "FStormSyncDiscoveryManager::FStormSyncDiscoveryManager - Subscribe to messages");
 		MessageEndpoint->Subscribe<FStormSyncTransportConnectMessage>();
 
-		UE_LOG(LogStormSyncServer, Display, TEXT("FStormSyncDiscoveryManager::FStormSyncDiscoveryManager - Start Thread"));
+		UE_LOGF(LogStormSyncServer, Display, "FStormSyncDiscoveryManager::FStormSyncDiscoveryManager - Start Thread");
 		Thread = FRunnableThread::Create(this, TEXT("StormSyncDiscoveryManager"));
 	}
 }
@@ -109,7 +109,7 @@ uint32 FStormSyncDiscoveryManager::Run()
 			// Handle inactive addresses
 			for (FMessageAddress MessageAddress : DisconnectedAddresses)
 			{
-				UE_LOG(LogStormSyncServer, Display, TEXT("FStormSyncDiscoveryManager::Run - %s became invalid"), *MessageAddress.ToString());
+				UE_LOGF(LogStormSyncServer, Display, "FStormSyncDiscoveryManager::Run - %ls became invalid", *MessageAddress.ToString());
 
 				// Stop Heartbeat for this recipient
 				FStormSyncHeartbeatEmitter& HeartbeatEmitter = IStormSyncTransportServerModule::Get().GetHeartbeatEmitter();
@@ -151,11 +151,11 @@ void FStormSyncDiscoveryManager::PublishConnectMessage()
 {
 	if (!MessageEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncServer, Error, TEXT("FStormSyncDiscoveryManager::PublishConnectMessage - Unable to send Connect Message cause Message Endpoint is invalid"));
+		UE_LOGF(LogStormSyncServer, Error, "FStormSyncDiscoveryManager::PublishConnectMessage - Unable to send Connect Message cause Message Endpoint is invalid");
 		return;
 	}
 
-	UE_LOG(LogStormSyncServer, VeryVerbose, TEXT("FStormSyncTransportClientModule::PublishConnectMessage - Publish Connect Message ..."));
+	UE_LOGF(LogStormSyncServer, VeryVerbose, "FStormSyncTransportClientModule::PublishConnectMessage - Publish Connect Message ...");
 	TUniquePtr<FStormSyncTransportConnectMessage> Message(FMessageEndpoint::MakeMessage<FStormSyncTransportConnectMessage>());
 	if (Message.IsValid())
 	{
@@ -171,11 +171,11 @@ void FStormSyncDiscoveryManager::SendWakeUp()
 {
 	if (!MessageEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncServer, Error, TEXT("FStormSyncDiscoveryManager::SendWakeUp - Unable to send Connect Message cause Message Endpoint is invalid"));
+		UE_LOGF(LogStormSyncServer, Error, "FStormSyncDiscoveryManager::SendWakeUp - Unable to send Connect Message cause Message Endpoint is invalid");
 		return;
 	}
 
-	UE_LOG(LogStormSyncServer, VeryVerbose, TEXT("FStormSyncTransportClientModule::SendWakeUp - Sending Wakeup Request to all connections."));
+	UE_LOGF(LogStormSyncServer, VeryVerbose, "FStormSyncTransportClientModule::SendWakeUp - Sending Wakeup Request to all connections.");
 	FStormSyncTransportWakeupRequest* Message = FMessageEndpoint::MakeMessage<FStormSyncTransportWakeupRequest>();
 
 	TArray<FMessageAddress> Connections;
@@ -212,11 +212,11 @@ void FStormSyncDiscoveryManager::BroadcastCoreDelegatesFromQueue(const TArray<FS
 void FStormSyncDiscoveryManager::HandleConnectMessage(const FStormSyncTransportConnectMessage& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& MessageContext)
 {
 	const FMessageAddress SenderMessageAddress = MessageContext->GetSender();
-	UE_LOG(LogStormSyncServer, VeryVerbose, TEXT("FStormSyncDiscoveryManager::HandleConnectMessage - Received connect Message from %s: %s"), *SenderMessageAddress.ToString(), *InMessage.ToString());
+	UE_LOGF(LogStormSyncServer, VeryVerbose, "FStormSyncDiscoveryManager::HandleConnectMessage - Received connect Message from %ls: %ls", *SenderMessageAddress.ToString(), *InMessage.ToString());
 
 	const FMessageAddress MessageEndpointAddress = MessageEndpoint->GetAddress();
 
-	UE_LOG(LogStormSyncServer, VeryVerbose, TEXT("FStormSyncDiscoveryManager::HandleConnectMessage - SenderMessageAddress: %s, MessageEndpointAddress: %s (Same: %s)"), *SenderMessageAddress.ToString(), *MessageEndpointAddress.ToString(), SenderMessageAddress == MessageEndpointAddress ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogStormSyncServer, VeryVerbose, "FStormSyncDiscoveryManager::HandleConnectMessage - SenderMessageAddress: %ls, MessageEndpointAddress: %ls (Same: %ls)", *SenderMessageAddress.ToString(), *MessageEndpointAddress.ToString(), SenderMessageAddress == MessageEndpointAddress ? TEXT("true") : TEXT("false"));
 
 	if (SenderMessageAddress != MessageEndpointAddress)
 	{
@@ -279,7 +279,7 @@ void FStormSyncDiscoveryManager::RegisterConnection(const FMessageAddress& InMes
 	HeartbeatEmitter.StartHeartbeat(InMessageAddress, MessageEndpoint);
 
 	// Send back connect message so that this recipient knows about this editor instance
-	UE_LOG(LogStormSyncServer, Display, TEXT("FStormSyncDiscoveryManager::HandleConnectMessage - Send Connect Message to %s..."), *InMessageAddress.ToString());
+	UE_LOGF(LogStormSyncServer, Display, "FStormSyncDiscoveryManager::HandleConnectMessage - Send Connect Message to %ls...", *InMessageAddress.ToString());
 	TUniquePtr<FStormSyncTransportConnectMessage> Message(FMessageEndpoint::MakeMessage<FStormSyncTransportConnectMessage>());
 	if (Message.IsValid())
 	{
@@ -293,7 +293,7 @@ void FStormSyncDiscoveryManager::HandleHeartbeatMessage(const FStormSyncTranspor
 {
 	const FMessageAddress MessageAddress = MessageContext->GetSender();
 
-	UE_LOG(LogStormSyncServer, VeryVerbose, TEXT("FStormSyncDiscoveryManager::HandleHeartbeatMessage - Received Heartbeat Message from %s"), *MessageAddress.ToString());
+	UE_LOGF(LogStormSyncServer, VeryVerbose, "FStormSyncDiscoveryManager::HandleHeartbeatMessage - Received Heartbeat Message from %ls", *MessageAddress.ToString());
 	
 	// Handle revive connection in case we receive heartbeats again, most likely meaning
 	// connection was marked here as inactive due to inactive timeout and cleaned up.

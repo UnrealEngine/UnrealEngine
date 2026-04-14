@@ -1093,7 +1093,7 @@ bool FTangentSpline::SetParameters(const TArray<float>& InParameters)
 
 	if (InParameters.Num() != NumPoints)
 	{
-		UE_LOG(LogTangentSpline, Warning, TEXT("SetParameters must be provided an array equal in size to the current number of points!"))
+		UE_LOGF(LogTangentSpline, Warning, "SetParameters must be provided an array equal in size to the current number of points!")
 		return false;
 	}
 

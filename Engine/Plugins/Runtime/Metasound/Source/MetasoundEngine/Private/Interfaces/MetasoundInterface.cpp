@@ -200,7 +200,7 @@ namespace Metasound::Engine
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Parameter interface '%s' not supported by MetaSounds"), *Interface->GetName().ToString());
+				UE_LOGF(LogMetaSound, Warning, "Parameter interface '%ls' not supported by MetaSounds", *Interface->GetName().ToString());
 			}
 		};
 

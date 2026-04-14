@@ -95,11 +95,11 @@ void UMetaHumanPipelineProcess::Start(const TArray<TSharedPtr<UE::MetaHuman::Pip
 	{
 		if (GPU.GetValue().IsEmpty())
 		{
-			UE_LOG(LogMetaHumanPipeline, Display, TEXT("Pipeline using unspecified GPU"));
+			UE_LOGF(LogMetaHumanPipeline, Display, "Pipeline using unspecified GPU");
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPipeline, Display, TEXT("Pipeline using GPU '%s'"), *GPU.GetValue());
+			UE_LOGF(LogMetaHumanPipeline, Display, "Pipeline using GPU '%ls'", *GPU.GetValue());
 		}
 	}
 
@@ -410,7 +410,7 @@ void FPipelineProcess::StartNode(const TSharedPtr<FNode>& InNode)
 
 		if (!ExitPipelineData)
 		{
-			UE_LOG(LogMetaHumanPipeline, Error, TEXT("   Start error in node \"%s\" - Code %i, Message \"%s\""), *InNode->Name, PipelineData->GetErrorNodeCode(), *PipelineData->GetErrorNodeMessage());
+			UE_LOGF(LogMetaHumanPipeline, Error, "   Start error in node \"%ls\" - Code %i, Message \"%ls\"", *InNode->Name, PipelineData->GetErrorNodeCode(), *PipelineData->GetErrorNodeMessage());
 
 			PipelineData->SetExitStatus(EPipelineExitStatus::StartError);
 			PipelineData->SetErrorMessage("Node start error");
@@ -466,7 +466,7 @@ bool FPipelineProcess::ProcessNode(const TSharedPtr<FNode>& InNode)
 
 				bPipelineDataOk = PipelineRunParameters.GetEndFrame() != PipelineData->GetFrameNumber();
 
-				UE_LOG(LogMetaHumanPipeline, VeryVerbose, TEXT("   %i:%s"), PipelineData->GetFrameNumber(), *InNode->Name);
+				UE_LOGF(LogMetaHumanPipeline, VeryVerbose, "   %i:%ls", PipelineData->GetFrameNumber(), *InNode->Name);
 
 				if (PipelineRunParameters.GetCheckProcessingSpeed())
 				{
@@ -500,7 +500,7 @@ bool FPipelineProcess::ProcessNode(const TSharedPtr<FNode>& InNode)
 				PipelineData = QueuePipelineData;
 			}
 
-			UE_LOG(LogMetaHumanPipeline, VeryVerbose, TEXT("   %i:%s"), PipelineData->GetFrameNumber(), *InNode->Name);
+			UE_LOGF(LogMetaHumanPipeline, VeryVerbose, "   %i:%ls", PipelineData->GetFrameNumber(), *InNode->Name);
 
 			if (InNode == InternalSyncNode) // The internal sync node signifies the complete processing of a frame - send notification
 			{
@@ -519,7 +519,7 @@ bool FPipelineProcess::ProcessNode(const TSharedPtr<FNode>& InNode)
 				{
 					FFrameComplete NonMemberOnFrameComplete = PipelineRunParameters.GetOnFrameComplete();
 
-					UE_LOG(LogMetaHumanPipeline, Verbose, TEXT("Processed Frame %d"), PipelineData->GetFrameNumber());
+					UE_LOGF(LogMetaHumanPipeline, Verbose, "Processed Frame %d", PipelineData->GetFrameNumber());
 
 					if (CallingThread == -1)
 					{
@@ -597,11 +597,11 @@ bool FPipelineProcess::ProcessNode(const TSharedPtr<FNode>& InNode)
 				// indicates the node request the pipeline to terminate rather than a true error.
 				if (PipelineData->GetErrorNodeCode() == -1)
 				{
-					UE_LOG(LogMetaHumanPipeline, VeryVerbose, TEXT("    Terminate issued by node \"%s\" on frame %i"), *InNode->Name, PipelineData->GetFrameNumber());
+					UE_LOGF(LogMetaHumanPipeline, VeryVerbose, "    Terminate issued by node \"%ls\" on frame %i", *InNode->Name, PipelineData->GetFrameNumber());
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPipeline, Error, TEXT("    Process error in node \"%s\" on frame %i - Code %i, Message \"%s\""), *InNode->Name, PipelineData->GetFrameNumber(), PipelineData->GetErrorNodeCode(), *PipelineData->GetErrorNodeMessage());
+					UE_LOGF(LogMetaHumanPipeline, Error, "    Process error in node \"%ls\" on frame %i - Code %i, Message \"%ls\"", *InNode->Name, PipelineData->GetFrameNumber(), PipelineData->GetErrorNodeCode(), *PipelineData->GetErrorNodeMessage());
 
 					PipelineData->SetExitStatus(EPipelineExitStatus::ProcessError);
 					PipelineData->SetErrorMessage("Node process error");
@@ -632,7 +632,7 @@ void FPipelineProcess::EndNode(const TSharedPtr<FNode>& InNode)
 
 		if (!ExitPipelineData)
 		{
-			UE_LOG(LogMetaHumanPipeline, Error, TEXT("   End error in node \"%s\" - Code %i, Message \"%s\""), *InNode->Name, PipelineData->GetErrorNodeCode(), *PipelineData->GetErrorNodeMessage());
+			UE_LOGF(LogMetaHumanPipeline, Error, "   End error in node \"%ls\" - Code %i, Message \"%ls\"", *InNode->Name, PipelineData->GetErrorNodeCode(), *PipelineData->GetErrorNodeMessage());
 
 			PipelineData->SetExitStatus(EPipelineExitStatus::EndError);
 			PipelineData->SetErrorMessage("Node end error");
@@ -1033,18 +1033,18 @@ void FPipelineProcess::PushSingleThreaded()
 
 	TArray<TSharedPtr<FNode>> WorkingNodes;
 
-	UE_LOG(LogMetaHumanPipeline, Display, TEXT(""));
-	UE_LOG(LogMetaHumanPipeline, Display, TEXT("Run start, single thread"));
+	UE_LOGF(LogMetaHumanPipeline, Display, "");
+	UE_LOGF(LogMetaHumanPipeline, Display, "Run start, single thread");
 
 	// Run node "Start" functions
 	{
 		MHA_CPUPROFILER_EVENT_SCOPE_STR("Start");
 
-		UE_LOG(LogMetaHumanPipeline, VeryVerbose, TEXT(" Start"));
+		UE_LOGF(LogMetaHumanPipeline, VeryVerbose, " Start");
 
 		for (const TSharedPtr<FNode>& Node : Nodes)
 		{
-			UE_LOG(LogMetaHumanPipeline, VeryVerbose, TEXT("  %s"), *Node->Name);
+			UE_LOGF(LogMetaHumanPipeline, VeryVerbose, "  %ls", *Node->Name);
 
 			StartNode(Node);
 
@@ -1064,13 +1064,13 @@ void FPipelineProcess::PushSingleThreaded()
 	{
 		MHA_CPUPROFILER_EVENT_SCOPE_STR("Process");
 
-		UE_LOG(LogMetaHumanPipeline, VeryVerbose, TEXT(" Process"));
+		UE_LOGF(LogMetaHumanPipeline, VeryVerbose, " Process");
 
 		int32 LoopCounter = 0;
 
 		while (bIsRunning && !IsAborted())
 		{
-			UE_LOG(LogMetaHumanPipeline, VeryVerbose, TEXT("  Loop %i - Producing %s"), LoopCounter++, bIsProducing ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogMetaHumanPipeline, VeryVerbose, "  Loop %i - Producing %ls", LoopCounter++, bIsProducing ? TEXT("true") : TEXT("false"));
 
 			bool bDoneWork = false;
 
@@ -1090,17 +1090,17 @@ void FPipelineProcess::PushSingleThreaded()
 	{
 		MHA_CPUPROFILER_EVENT_SCOPE_STR("End");
 
-		UE_LOG(LogMetaHumanPipeline, VeryVerbose, TEXT(" End"));
+		UE_LOGF(LogMetaHumanPipeline, VeryVerbose, " End");
 
 		for (const TSharedPtr<FNode>& Node : WorkingNodes)
 		{
-			UE_LOG(LogMetaHumanPipeline, VeryVerbose, TEXT("  %s"), *Node->Name);
+			UE_LOGF(LogMetaHumanPipeline, VeryVerbose, "  %ls", *Node->Name);
 
 			EndNode(Node);
 		}
 	}
 
-	UE_LOG(LogMetaHumanPipeline, Display, TEXT("Run end"));
+	UE_LOGF(LogMetaHumanPipeline, Display, "Run end");
 }
 
 
@@ -1111,8 +1111,8 @@ void FPipelineProcess::PushThreadPerNode()
 {
 	MHA_CPUPROFILER_EVENT_SCOPE_STR("PushThreadPerNode");
 
-	UE_LOG(LogMetaHumanPipeline, Display, TEXT(""));
-	UE_LOG(LogMetaHumanPipeline, Display, TEXT("Run start, thread per node"));
+	UE_LOGF(LogMetaHumanPipeline, Display, "");
+	UE_LOGF(LogMetaHumanPipeline, Display, "Run start, thread per node");
 
 	// Create a task to process each node
 	// If we are a synchronous run, then ensure the InternalSyncNode is run synchronously in the calling thread (the game thread)
@@ -1158,7 +1158,7 @@ void FPipelineProcess::PushThreadPerNode()
 		delete InternalSyncNodeProcess;
 	}
 
-	UE_LOG(LogMetaHumanPipeline, Display, TEXT("Run end"));
+	UE_LOGF(LogMetaHumanPipeline, Display, "Run end");
 }
 
 

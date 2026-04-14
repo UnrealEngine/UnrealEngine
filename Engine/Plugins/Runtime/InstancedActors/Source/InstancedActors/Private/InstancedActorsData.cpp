@@ -438,7 +438,7 @@ void UInstancedActorsData::SpawnEntities()
 	SpawnData.InstanceData = this;
 
 	// Spawn entities
-	UE_LOG(LogInstancedActors, Verbose, TEXT("\t%s spawning %u entities"), *GetDebugName(/*bCompact*/ true), NumValidInstances);
+	UE_LOGF(LogInstancedActors, Verbose, "\t%ls spawning %u entities", *GetDebugName(/*bCompact*/ true), NumValidInstances);
 	FConstStructView SpawnDataView = FConstStructView::Make(SpawnData);
 	TArray<FMassEntityHandle> SpawnedEntities;
 	MassSpawnerSubsystem->SpawnEntities(EntityTemplateID, NumValidInstances, SpawnDataView, UInstancedActorsInitializerProcessor::StaticClass(), SpawnedEntities);
@@ -1117,7 +1117,7 @@ void UInstancedActorsData::ApplyInstanceDeltas()
 	const TArray<FInstancedActorsDelta>& Deltas = InstanceDeltas.GetInstanceDeltas();
 
 #if WITH_INSTANCEDACTORS_DEBUG
-	UE_LOG(LogInstancedActors, Verbose, TEXT("Applying %d instance deltas (D: %u, L: %u, LT: %u) to %s"), Deltas.Num(), InstanceDeltas.GetNumDestroyedInstanceDeltas(), InstanceDeltas.GetNumLifecyclePhaseDeltas(), InstanceDeltas.GetNumLifecyclePhaseTimeElapsedDeltas(), *GetDebugName());
+	UE_LOGF(LogInstancedActors, Verbose, "Applying %d instance deltas (D: %u, L: %u, LT: %u) to %ls", Deltas.Num(), InstanceDeltas.GetNumDestroyedInstanceDeltas(), InstanceDeltas.GetNumLifecyclePhaseDeltas(), InstanceDeltas.GetNumLifecyclePhaseTimeElapsedDeltas(), *GetDebugName());
 #endif
 
 	if (!HasSpawnedEntities())
@@ -1142,7 +1142,7 @@ void UInstancedActorsData::ApplyInstanceDeltas()
 void UInstancedActorsData::ApplyInstanceDeltas(TConstArrayView<int32> InstanceDeltaIndices)
 {
 #if WITH_INSTANCEDACTORS_DEBUG
-	UE_LOG(LogInstancedActors, Verbose, TEXT("Applying %d instance deltas to %s"), InstanceDeltaIndices.Num(), *GetDebugName());
+	UE_LOGF(LogInstancedActors, Verbose, "Applying %d instance deltas to %ls", InstanceDeltaIndices.Num(), *GetDebugName());
 #endif
 
 	if (!HasSpawnedEntities())
@@ -1175,7 +1175,7 @@ void UInstancedActorsData::ApplyInstanceDeltas(TConstArrayView<int32> InstanceDe
 void UInstancedActorsData::RollbackInstanceDeltas(TConstArrayView<int32> InstanceDeltaIndices)
 {
 #if WITH_INSTANCEDACTORS_DEBUG
-	UE_LOG(LogInstancedActors, Verbose, TEXT("Rolling back %d instance deltas on %s"), InstanceDeltaIndices.Num(), *GetDebugName());
+	UE_LOGF(LogInstancedActors, Verbose, "Rolling back %d instance deltas on %ls", InstanceDeltaIndices.Num(), *GetDebugName());
 #endif
 
 	if (!ensureMsgf(HasSpawnedEntities(), TEXT("Attempting to rollback delta changes to entities before they have spawned")))
@@ -1352,7 +1352,7 @@ void UInstancedActorsData::RuntimeRemoveAllInstances()
 
 void UInstancedActorsData::EjectInstanceActor(FInstancedActorsInstanceIndex InstanceToEject, AActor& ActorToEject)
 {
-	UE_LOG(LogInstancedActors, Verbose, TEXT("Ejecting instanced actor: %s"), *ActorToEject.GetPathName());
+	UE_LOGF(LogInstancedActors, Verbose, "Ejecting instanced actor: %ls", *ActorToEject.GetPathName());
 
 	// On both client and server: 'Unlink' ActorToEject from Mass by removing the entities reference to it so we
 	// don't destroy the actor when removing the mass entity below.

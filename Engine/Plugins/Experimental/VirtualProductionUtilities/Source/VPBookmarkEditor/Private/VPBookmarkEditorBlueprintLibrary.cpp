@@ -38,7 +38,7 @@ bool UVPBookmarkEditorBlueprintLibrary::JumpToBookmarkInLevelEditor(const UVPBoo
 	}
 	else
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkEditorLibrary::ActivateBookmarkInLevelEditor - Invalid component"));
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkEditorLibrary::ActivateBookmarkInLevelEditor - Invalid component");
 	}
 
 	return false;
@@ -50,28 +50,28 @@ bool UVPBookmarkEditorBlueprintLibrary::JumpToBookmarkInLevelEditorByIndex(const
 	FEditorViewportClient* Client = BookmarkLibrary::GetUsableViewportClient();
 	if (Client == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkEditorLibrary::ActivateBookmarkInLevelEditorByIndex - Unable to get viewport client"));
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkEditorLibrary::ActivateBookmarkInLevelEditorByIndex - Unable to get viewport client");
 		return false;
 	}
 
 	UWorld* World = Client->GetWorld();
 	if (World == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkEditorLibrary::ActivateBookmarkInLevelEditorByIndex - Unable to get world"));
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkEditorLibrary::ActivateBookmarkInLevelEditorByIndex - Unable to get world");
 		return false;
 	}
 
 	AWorldSettings* WorldSettings = World->GetWorldSettings();
 	if (WorldSettings == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkEditorLibrary::ActivateBookmarkInLevelEditorByIndex - Unable to get world settings"));
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkEditorLibrary::ActivateBookmarkInLevelEditorByIndex - Unable to get world settings");
 		return false;
 	}
 
 	const TArray<UBookmarkBase*>& Bookmarks = WorldSettings->GetBookmarks();
 	if (!Bookmarks.IsValidIndex(BookmarkIndex) || Bookmarks[BookmarkIndex] == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkEditorLibrary::ActivateBookmarkInLevelEditorByIndex - Invalid bookmark index %d"), BookmarkIndex);
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkEditorLibrary::ActivateBookmarkInLevelEditorByIndex - Invalid bookmark index %d", BookmarkIndex);
 		return false;
 	}
 
@@ -84,28 +84,28 @@ AActor* UVPBookmarkEditorBlueprintLibrary::AddBookmarkAtCurrentLevelEditorPositi
 {
 	if (ActorClass.Get() == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkEditorLibrary::AddBookmarkAtCurrentLevelEditorPosition - Invalid actor class"));
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkEditorLibrary::AddBookmarkAtCurrentLevelEditorPosition - Invalid actor class");
 		return nullptr;
 	}
 
 	FEditorViewportClient* Client = BookmarkLibrary::GetUsableViewportClient();
 	if (Client == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkEditorLibrary::AddBookmarkAtCurrentLevelEditorPosition - Unable to get viewport client"));
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkEditorLibrary::AddBookmarkAtCurrentLevelEditorPosition - Unable to get viewport client");
 		return nullptr;
 	}
 
 	UWorld* World = Client->GetWorld();
 	if (World == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkEditorLibrary::AddBookmarkAtCurrentLevelEditorPosition - Unable to get world"));
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkEditorLibrary::AddBookmarkAtCurrentLevelEditorPosition - Unable to get world");
 		return nullptr;
 	}
 
 	AWorldSettings* WorldSettings = World->GetWorldSettings();
 	if (WorldSettings == nullptr)
 	{
-		UE_LOG(LogVPBookmarkEditor, Warning, TEXT("VPBookmarkEditorLibrary::AddBookmarkAtCurrentLevelEditorPosition - Unable to get world settings"));
+		UE_LOGF(LogVPBookmarkEditor, Warning, "VPBookmarkEditorLibrary::AddBookmarkAtCurrentLevelEditorPosition - Unable to get world settings");
 		return nullptr;
 	}
 

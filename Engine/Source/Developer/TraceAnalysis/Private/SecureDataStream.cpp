@@ -43,8 +43,8 @@ struct FSecureSocketContext
 #if UE_TRACE_ANALYSIS_SSS_DEBUG_ENABLE // Enables additional SSL debug output
 		SSL_CTX_set_info_callback(SSLContext.native_handle(), [](const SSL* Ssl, int Type, int Value) {
 			{
-				UE_LOG(LogTraceData, VeryVerbose, 
-					TEXT("TLS Info [%hs]|Type [%hs]|Desc %d/[%hs]"), 
+				UE_LOGF(LogTraceData, VeryVerbose, 
+					"TLS Info [%s]|Type [%s]|Desc %d/[%s]", 
 					(Type & SSL_CB_READ) ? "Read" : "Write", 
 					SSL_alert_type_string_long(Type), 
 					Value,
@@ -54,8 +54,8 @@ struct FSecureSocketContext
 		});
 
 		SSL_CTX_set_msg_callback(SSLContext.native_handle(), [](int write_p, int version, int content_type, const void *buf, size_t len, SSL *ssl, void *arg) {
-			UE_LOG(LogTraceData, VeryVerbose, 
-				TEXT("TLS Traffic [%hs]|Type [%d]|Length [%zu]"), 
+			UE_LOGF(LogTraceData, VeryVerbose, 
+				"TLS Traffic [%s]|Type [%d]|Length [%zu]", 
 				write_p ? "In" : "Out", 
 				content_type, 
 				len
@@ -74,7 +74,7 @@ struct FSecureSocketContext
 		char SubjectName[256];
 		X509 *Certificate = X509_STORE_CTX_get_current_cert(InContext.native_handle());
 		X509_NAME_oneline(X509_get_subject_name(Certificate), SubjectName, 256);
-		UE_LOG(LogTraceData, Verbose, TEXT("Verifying certificate '%hs'"), SubjectName)
+		UE_LOGF(LogTraceData, Verbose, "Verifying certificate '%s'", SubjectName)
 		return bPreverified;
 	}
 
@@ -129,14 +129,14 @@ bool FSecureSocketStream::LoadCertificateAuthority(FStringView InCertificatePath
 {
 	SSL_CTX *NativeContextHandle = AsioContext->SSLContext.native_handle();
 	if (!NativeContextHandle) {
-		UE_LOG(LogTraceData, Error, TEXT("Failed to obtain the the native SSL context handle"));
+		UE_LOGF(LogTraceData, Error, "Failed to obtain the the native SSL context handle");
 		return false;
 	}
 
 	FAnsiString CertificatePath(InCertificatePath);
 	if (!SSL_CTX_load_verify_locations(NativeContextHandle, *CertificatePath, nullptr))
 	{
-		UE_LOG(LogTraceData, Error, TEXT("Failed to load certificate authority"));
+		UE_LOGF(LogTraceData, Error, "Failed to load certificate authority");
 		return false;
 	}
 
@@ -153,27 +153,27 @@ bool FSecureSocketStream::SetCertificateAuthority(TConstArrayView<uint8> CA)
 
 	if (!DecodedCert)
 	{
-		UE_LOG(LogTraceData, Error, TEXT("Failed to decode SSL certificate authority (size: %d)"), CA.Num());
+		UE_LOGF(LogTraceData, Error, "Failed to decode SSL certificate authority (size: %d)", CA.Num());
 		return false;
 	}
 
 	SSL_CTX *NativeContextHandle = AsioContext->SSLContext.native_handle();
 	if (!NativeContextHandle) {
-		UE_LOG(LogTraceData, Error, TEXT("Failed to obtain the the native SSL context handle"));
+		UE_LOGF(LogTraceData, Error, "Failed to obtain the the native SSL context handle");
 		return false;
 	}
 
 	X509_STORE *CertStore = SSL_CTX_get_cert_store(NativeContextHandle);
 	if (!CertStore) {
-		UE_LOG(LogTraceData, Error, TEXT("Failed to obtain the cert store "));
+		UE_LOGF(LogTraceData, Error, "Failed to obtain the cert store ");
 		return false;
 	}
 	if (!X509_STORE_add_cert(CertStore, DecodedCert)) {
-		UE_LOG(LogTraceData, Error, TEXT("Failed to add certificate authority "));
+		UE_LOGF(LogTraceData, Error, "Failed to add certificate authority ");
 		return false;
 	}
 
-	UE_LOG(LogTraceData, Log, TEXT("Succesfully applied Certificate Authority to SSL context"));
+	UE_LOGF(LogTraceData, Log, "Succesfully applied Certificate Authority to SSL context");
 	return true;
 }
 
@@ -185,18 +185,18 @@ struct FSecureStreamPSKCallback
 		FSecureSocketStream* Self = (FSecureSocketStream*) SSL_CTX_get_app_data(Context);	
 		if (!Self)
 		{
-			UE_LOG(LogTraceData, Error, TEXT("Failed to retrieve app data"));
+			UE_LOGF(LogTraceData, Error, "Failed to retrieve app data");
 			return 0;
 		}
 
 		FAnsiStringView PSKIdentity(Self->Identity);
 		const int32 IdentityCount = PSKIdentity.CopyString(Identity, MaxIdentityLength);
 		Identity[IdentityCount] = '\0';
-		UE_LOG(LogTraceData, Verbose, TEXT("Using identity '%hs' (hint: '%hs')"), Identity, Hint);
+		UE_LOGF(LogTraceData, Verbose, "Using identity '%s' (hint: '%s')", Identity, Hint);
 
 		if (MaxPSKLength < uint32(Self->AuthToken.Num()))
 		{
-			UE_LOG(LogTraceData, Error, TEXT("Target PSK buffer too small."));
+			UE_LOGF(LogTraceData, Error, "Target PSK buffer too small.");
 			return 0;
 		}
 
@@ -221,7 +221,7 @@ struct FSecureStreamPSKCallback
 
 		char Hex[256];
 		ByteToHex(PSK, SizeToCopy, Hex);
-		UE_LOG(LogTraceData, Verbose, TEXT("PSK: '%hs'"), Hex);
+		UE_LOGF(LogTraceData, Verbose, "PSK: '%s'", Hex);
 #endif // UE_TRACE_ANALYSIS_SSS_DEBUG_ENABLE
 
 		return SizeToCopy;
@@ -234,13 +234,13 @@ bool FSecureSocketStream::SetPreSharedKey()
 
 	SSL_CTX *NativeContextHandle = AsioContext->SSLContext.native_handle();
 	if (!NativeContextHandle) {
-		UE_LOG(LogTraceData, Error, TEXT("Failed to obtain the native SSL context handle"));
+		UE_LOGF(LogTraceData, Error, "Failed to obtain the native SSL context handle");
 		return false;
 	}
 
 	if (!SSL_CTX_set_app_data(NativeContextHandle, this))
 	{
-		UE_LOG(LogTraceData, Error, TEXT("Failed to set app data"));
+		UE_LOGF(LogTraceData, Error, "Failed to set app data");
 		return false;
 	}
 
@@ -250,18 +250,18 @@ bool FSecureSocketStream::SetPreSharedKey()
 	static const char* CipherList = "ECDHE-PSK-CHACHA20-POLY1305";
 	if (!SSL_CTX_set_cipher_list(NativeContextHandle, CipherList))
 	{
-		UE_LOG(LogTraceData, Error, TEXT("Failed to set cipher list"));
+		UE_LOGF(LogTraceData, Error, "Failed to set cipher list");
 		return false;
 	}
 
 	static const char* GroupLists = "P-384:P-256";
 	if (!SSL_CTX_set1_groups_list(NativeContextHandle, GroupLists))
 	{
-		UE_LOG(LogTraceData, Error, TEXT("Failed to set group list"));
+		UE_LOGF(LogTraceData, Error, "Failed to set group list");
 		return false;
 	}
 
-	UE_LOG(LogTraceData, VeryVerbose, TEXT("Cipher list: '%hs', groups list: '%hs'"), CipherList, GroupLists);
+	UE_LOGF(LogTraceData, VeryVerbose, "Cipher list: '%s', groups list: '%s'", CipherList, GroupLists);
 
 	return true;
 }
@@ -285,7 +285,7 @@ void FSecureSocketStream::SetState(EState NewState, bool bTriggerReady)
 			default: return TEXT("Unknown");
 			}
 		};
-		UE_LOG(LogTraceData, Verbose, TEXT("Secure connection state: %s -> %s"), LexStateToString(State), LexStateToString(NewState));
+		UE_LOGF(LogTraceData, Verbose, "Secure connection state: %ls -> %ls", LexStateToString(State), LexStateToString(NewState));
 #endif //UE_DEBUG
 		State = NewState;
 	}
@@ -367,8 +367,8 @@ bool FSecureSocketStream::ConnectInternal(FStringView InHost, uint16 InPort, TCo
 		[this](const std::error_code &Error, const asio::ip::tcp::endpoint& Endpoint) {
 			if (Error)
 			{
-				UE_LOG(LogTraceData, Error, 
-					TEXT("Failed to connect to tracing host '%hs' on port %u: %hs"), 
+				UE_LOGF(LogTraceData, Error, 
+					"Failed to connect to tracing host '%s' on port %u: %s", 
 					Endpoint.address().to_string().c_str(),
 					Endpoint.port(),
 					Error.message().c_str()
@@ -376,8 +376,8 @@ bool FSecureSocketStream::ConnectInternal(FStringView InHost, uint16 InPort, TCo
 				SetState(EState::Failed, true);
 				return;
 			}
-			UE_LOG(LogTraceData, Display, 
-				TEXT("Secure connection opened to '%hs' on port %u."),
+			UE_LOGF(LogTraceData, Display, 
+				"Secure connection opened to '%s' on port %u.",
 				Endpoint.address().to_string().c_str(),
 				Endpoint.port()
 			);
@@ -399,14 +399,14 @@ void FSecureSocketStream::AsyncHandshake()
 		{
 			if (Error)
 			{
-				UE_LOG(LogTraceData, Error, 
-					TEXT("Failed secure handshake: %hs"), 
+				UE_LOGF(LogTraceData, Error, 
+					"Failed secure handshake: %s", 
 					Error.message().c_str()
 				);
 				SetState(EState::Failed, true);
 				return;
 			}
-			UE_LOG(LogTraceData, Verbose, TEXT("Secure handshake succeeded"));
+			UE_LOGF(LogTraceData, Verbose, "Secure handshake succeeded");
 			AsyncAuthenticate();
 		}
 	);
@@ -421,8 +421,8 @@ void FSecureSocketStream::AsyncAuthenticate(int32 Offset)
 		{
 			if (Error)
 			{
-				UE_LOG(LogTraceData, Error, 
-					TEXT("Failed to write authorization token: %hs"), 
+				UE_LOGF(LogTraceData, Error, 
+					"Failed to write authorization token: %s", 
 					Error.message().c_str()
 				);
 				SetState(EState::Failed, true);
@@ -434,7 +434,7 @@ void FSecureSocketStream::AsyncAuthenticate(int32 Offset)
 				AsyncAuthenticate(CurrentOffset);
 				return;
 			}
-			UE_LOG(LogTraceData, Verbose, TEXT("Authentication sent"));
+			UE_LOGF(LogTraceData, Verbose, "Authentication sent");
 			SetState(EState::Open, true);
 			ReadyToReadEvent->Trigger();
 #if UE_TRACE_ANALYSIS_SSS_BUFFERED
@@ -451,16 +451,16 @@ void FSecureSocketStream::AsyncRecieveData()
 	{
 		if (Error == asio::error::eof || Error == asio::ssl::error::stream_truncated)
 		{
-			UE_LOG(LogTraceData, Log, 
-				TEXT("Connection closed by tracing peer")
+			UE_LOGF(LogTraceData, Log, 
+				"Connection closed by tracing peer"
 			);
 			State = EState::Closed;
 			return;
 		}
 		else if (Error)
 		{
-			UE_LOG(LogTraceData, Error, 
-				TEXT("Read error recieving data: %hs"),
+			UE_LOGF(LogTraceData, Error, 
+				"Read error recieving data: %s",
 				Error.message().c_str()
 			);
 			State = EState::Failed;
@@ -476,7 +476,7 @@ void FSecureSocketStream::AsyncRecieveData()
 			// or read buffer is full.
 			if (ReadQueue.IsEmpty() || BufferedBytes == ReadBuffer.Num())
 			{
-				//UE_LOG(LogTraceData, VeryVerbose, TEXT("[IO] Flushing %d bytes to queue"), BufferedBytes);
+				//UE_LOGF(LogTraceData, VeryVerbose, "[IO] Flushing %d bytes to queue", BufferedBytes);
 				ReadQueue.Enqueue(ReadBuffer.GetData(), BufferedBytes);
 				BufferedBytes = 0u;
 			}
@@ -498,9 +498,9 @@ void FSecureSocketStream::AsyncRecieveData()
 
 uint32 FSecureSocketStream::Run()
 {
-	UE_LOG(LogTraceData, Verbose, TEXT("Starting IO thread for secure connection stream"));
+	UE_LOGF(LogTraceData, Verbose, "Starting IO thread for secure connection stream");
 	AsioContext->Context.run();
-	UE_LOG(LogTraceData, Verbose, TEXT("Finishing IO thread for secure connection stream"));
+	UE_LOGF(LogTraceData, Verbose, "Finishing IO thread for secure connection stream");
 	return 0;
 }
 
@@ -561,14 +561,14 @@ int32 FSecureSocketStream::Read(void* OutData, uint32 Size)
 		Close();
 		if (Error == asio::error::eof || Error == asio::ssl::error::stream_truncated || Error == asio::error::connection_reset)
 		{
-			UE_LOG(LogTraceData, Log, 
-				TEXT("Connection closed by tracing peer")
+			UE_LOGF(LogTraceData, Log, 
+				"Connection closed by tracing peer"
 			);
 			return 0;
 		}
 
-		UE_LOG(LogTraceData, Error, 
-			TEXT("Read error recieving data (%d): %hs"),
+		UE_LOGF(LogTraceData, Error, 
+			"Read error recieving data (%d): %s",
 			Error.value(),
 			Error.message().c_str()
 		);

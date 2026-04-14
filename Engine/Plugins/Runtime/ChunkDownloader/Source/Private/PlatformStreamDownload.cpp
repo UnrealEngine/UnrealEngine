@@ -85,7 +85,7 @@ FDownloadCancel PlatformStreamDownload(const FString& Url, const FString& Target
 				FString HeaderValue = HttpResponse->GetHeader(ContentRangeHeader);
 				if (!HeaderValue.StartsWith(ExpectedHeaderPrefix))
 				{
-					UE_LOG(LogChunkDownloader, Error, TEXT("Content-Range for %s was '%s' but expected '%s' prefix"), *HttpRequest->GetURL(), *HeaderValue, *ExpectedHeaderPrefix);
+					UE_LOGF(LogChunkDownloader, Error, "Content-Range for %ls was '%ls' but expected '%ls' prefix", *HttpRequest->GetURL(), *HeaderValue, *ExpectedHeaderPrefix);
 					bHeadersOk = false;
 				}
 			}
@@ -106,7 +106,7 @@ FDownloadCancel PlatformStreamDownload(const FString& Url, const FString& Target
 					// handle failure
 					if (!bSuccess)
 					{
-						UE_LOG(LogChunkDownloader, Error, TEXT("Write error writing to %s"), *TargetFile);
+						UE_LOGF(LogChunkDownloader, Error, "Write error writing to %ls", *TargetFile);
 
 						// delete the file (space issue?)
 						IPlatformFile::GetPlatformPhysical().DeleteFile(*TargetFile);
@@ -114,7 +114,7 @@ FDownloadCancel PlatformStreamDownload(const FString& Url, const FString& Target
 				}
 				else
 				{
-					UE_LOG(LogChunkDownloader, Error, TEXT("Unable to save file to %s"), *TargetFile);
+					UE_LOGF(LogChunkDownloader, Error, "Unable to save file to %ls", *TargetFile);
 
 					// delete the file (space issue?)
 					if (SizeOnDisk > 0)
@@ -125,7 +125,7 @@ FDownloadCancel PlatformStreamDownload(const FString& Url, const FString& Target
 			}
 			else
 			{
-				UE_LOG(LogChunkDownloader, Error, TEXT("HTTP %d returned from '%s'"), HttpStatus, *HttpRequest->GetURL());
+				UE_LOGF(LogChunkDownloader, Error, "HTTP %d returned from '%ls'", HttpStatus, *HttpRequest->GetURL());
 
 				// if the server responded with anything not ok (and not a server error), then delete the file for next time
 				if (HttpStatus < 500 && SizeOnDisk > 0)
@@ -136,7 +136,7 @@ FDownloadCancel PlatformStreamDownload(const FString& Url, const FString& Target
 		}
 		else
 		{
-			UE_LOG(LogChunkDownloader, Error, TEXT("HTTP connection issue downloading '%s'"), *HttpRequest->GetURL());
+			UE_LOGF(LogChunkDownloader, Error, "HTTP connection issue downloading '%ls'", *HttpRequest->GetURL());
 		}
 
 		// invoke the callback

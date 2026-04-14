@@ -33,7 +33,7 @@ namespace UE::Learning::SharedMemoryTraining
 	{
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Sending config signal..."));
+			UE_LOGF(LogLearning, Display, "Sending config signal...");
 		}
 
 		Controls[(uint8)EControls::ConfigSignal] = true;
@@ -91,7 +91,7 @@ namespace UE::Learning::SharedMemoryTraining
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Pulling network..."));
+			UE_LOGF(LogLearning, Display, "Pulling network...");
 		}
 
 		// Read the network
@@ -103,14 +103,14 @@ namespace UE::Learning::SharedMemoryTraining
 
 			if (NetworkData.Num() != OutNetwork.GetSnapshotByteNum())
 			{
-				UE_LOG(LogLearning, Error, TEXT("Error receiving network. Incorrect buffer size. Buffer is %i bytes, expected %i."), NetworkData.Num(), OutNetwork.GetSnapshotByteNum());
+				UE_LOGF(LogLearning, Error, "Error receiving network. Incorrect buffer size. Buffer is %i bytes, expected %i.", NetworkData.Num(), OutNetwork.GetSnapshotByteNum());
 				bSuccess = false;
 			}
 			else
 			{
 				if (!OutNetwork.LoadFromSnapshot(MakeArrayView(NetworkData.GetData(), NetworkData.Num())))
 				{
-					UE_LOG(LogLearning, Error, TEXT("Error receiving network. Invalid Format."));
+					UE_LOGF(LogLearning, Error, "Error receiving network. Invalid Format.");
 					bSuccess = false;
 				}
 				else
@@ -169,7 +169,7 @@ namespace UE::Learning::SharedMemoryTraining
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Pushing network..."));
+			UE_LOGF(LogLearning, Display, "Pushing network...");
 		}
 
 		// Write the network
@@ -178,7 +178,7 @@ namespace UE::Learning::SharedMemoryTraining
 			FScopeNullableReadLock ScopeLock(NetworkLock);
 			if (NetworkData.Num() != Network.GetSnapshotByteNum())
 			{
-				UE_LOG(LogLearning, Error, TEXT("Error sending network. Incorrect buffer size. Buffer is %i bytes, expected %i."), NetworkData.Num(), Network.GetSnapshotByteNum());
+				UE_LOGF(LogLearning, Error, "Error sending network. Incorrect buffer size. Buffer is %i bytes, expected %i.", NetworkData.Num(), Network.GetSnapshotByteNum());
 				bSuccess = false;
 			}
 			else
@@ -245,7 +245,7 @@ namespace UE::Learning::SharedMemoryTraining
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Pushing Experience..."));
+			UE_LOGF(LogLearning, Display, "Pushing Experience...");
 		}
 
 		const int32 EpisodeNum = ReplayBuffer.GetEpisodeNum();

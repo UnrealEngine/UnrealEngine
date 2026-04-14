@@ -102,12 +102,10 @@ namespace UE::Interchange::USD
 			Result = Cast<T>(ExistingNode);
 			if (!Result)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Warning,
-					TEXT(
-						"Tried to retrievie a '%s' node with UID '%s', but encountered incompatible node of class '%s' with the same UID already in the node container! The node may not be translated correctly."
-					),
+					"Tried to retrievie a '%ls' node with UID '%ls', but encountered incompatible node of class '%ls' with the same UID already in the node container! The node may not be translated correctly.",
 					*T::StaticClass()->GetPathName(),
 					*NodeUid,
 					*ExistingNode->GetClass()->GetPathName()

@@ -1584,7 +1584,7 @@ bool FZoneShapeComponentVisualizer::HandleInputKey(FEditorViewportClient* Viewpo
 			}
 			else
 			{
-				UE_LOG(LogZoneShapeComponentVisualizer, Warning, TEXT("No hit found on click."));
+				UE_LOGF(LogZoneShapeComponentVisualizer, Warning, "No hit found on click.");
 			}
 			return true;
 		}

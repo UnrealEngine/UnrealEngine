@@ -125,7 +125,7 @@ static void OpticalFlow(
 
 	FOptiXDenoiseModule::OptiXImageFactory->FlushImages();
 
-	UE_LOG(LogOptiXDenoise, Log, TEXT("Estimate Optical Flow (%d x %d)"), Size.X, Size.Y);
+	UE_LOGF(LogOptiXDenoise, Log, "Estimate Optical Flow (%d x %d)", Size.X, Size.Y);
 }
 
 static void Denoise(
@@ -152,7 +152,7 @@ static void Denoise(
 			FCUDAModule::CUDA().cuCtxGetApiVersion(CudaContext, &CUDAAPIVersion);
 
 			FCUDAModule::CUDA().cuCtxPopCurrent(NULL);
-			UE_LOG(LogOptiXDenoise, Log, TEXT("CUDA API Version:%d"), CUDAAPIVersion);
+			UE_LOGF(LogOptiXDenoise, Log, "CUDA API Version:%d", CUDAAPIVersion);
 		});
 
 	// (Re)initialize the denoiser if this is the first frame (e.g., new cut) or the image size has changed
@@ -167,12 +167,12 @@ static void Denoise(
 			CVarOptixDenoiseTileWidth.GetValueOnAnyThread(),
 			CVarOptixDenoiseTileHeight.GetValueOnAnyThread());
 
-		UE_LOG(LogOptiXDenoise, Log, TEXT("Denoising Frame %d (%d x %d) Spatially"),
+		UE_LOGF(LogOptiXDenoise, Log, "Denoising Frame %d (%d x %d) Spatially",
 			DenoisingFrameId, Size.X, Size.Y);
 	}
 	else
 	{
-		UE_LOG(LogOptiXDenoise, Log, TEXT("Denoising Frame %d (%d x %d) temporally"),
+		UE_LOGF(LogOptiXDenoise, Log, "Denoising Frame %d (%d x %d) temporally",
 			DenoisingFrameId, Size.X, Size.Y);
 	}
 
@@ -314,7 +314,7 @@ private:
 void FOptiXDenoiseModule::StartupModule()
 {
 #if WITH_EDITOR
-	UE_LOG(LogOptiXDenoise, Log, TEXT("OptiXDenoise starting up"));
+	UE_LOGF(LogOptiXDenoise, Log, "OptiXDenoise starting up");
 #endif
 
 	// Ensure we have the access to CUDA
@@ -332,7 +332,7 @@ void FOptiXDenoiseModule::StartupModule()
 void FOptiXDenoiseModule::ShutdownModule()
 {
 #if WITH_EDITOR
-	UE_LOG(LogOptiXDenoise, Log, TEXT("OptiXDenoise shutting down"));
+	UE_LOGF(LogOptiXDenoise, Log, "OptiXDenoise shutting down");
 #endif
 
 	UnregisterDenoiser(TEXT("OptiX"));

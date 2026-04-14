@@ -17,7 +17,7 @@
 #if PERF_LOGGING
 #define LOG_PERF(FuncName)\
 FAutoScopedDurationTimer AutoTimer;\
-ON_SCOPE_EXIT{ UE_LOG(LogGPUTextureTransfer, Verbose, TEXT("%s duration: %d ms"), L#FuncName,	AutoTimer.GetTime()); }
+ON_SCOPE_EXIT{ UE_LOGF(LogGPUTextureTransfer, Verbose, "%ls duration: %d ms", L#FuncName,	AutoTimer.GetTime()); }
 #else
 #define LOG_PERF(...)
 #endif
@@ -28,7 +28,7 @@ ON_SCOPE_EXIT{ UE_LOG(LogGPUTextureTransfer, Verbose, TEXT("%s duration: %d ms")
 	DVPStatus _Status = (call); \
 	if (_Status != DVP_STATUS_OK)\
 	{\
-		UE_LOG(LogGPUTextureTransfer, Error, TEXT("GPUDirect call %s failed. Error:  %d"), L""#call, _Status);\
+		UE_LOGF(LogGPUTextureTransfer, Error, "GPUDirect call %ls failed. Error:  %d", L""#call, _Status);\
 	}\
 }
 
@@ -71,7 +71,7 @@ namespace UE::GPUTextureTransfer::Private
 
 		if (Init_Impl() != DVP_STATUS_OK)
 		{
-			UE_LOG(LogGPUTextureTransfer, Display, TEXT("GPU Direct failed to initialize."));
+			UE_LOGF(LogGPUTextureTransfer, Display, "GPU Direct failed to initialize.");
 			return false;
 		}
 
@@ -153,14 +153,14 @@ namespace UE::GPUTextureTransfer::Private
 					if (SyncStatus != DVP_STATUS_OK)
 					{
 						bSuccess = false;
-						UE_LOG(LogGPUTextureTransfer, Error, TEXT("GPU Direct failed to sync."));
+						UE_LOGF(LogGPUTextureTransfer, Error, "GPU Direct failed to sync.");
 					}
 				}
 			}
 			else
 			{
 				bSuccess = false;
-				UE_LOG(LogGPUTextureTransfer, Error, TEXT("Sync info was cleared prematurely while performing a GPU DMA Transfer sync"));
+				UE_LOGF(LogGPUTextureTransfer, Error, "Sync info was cleared prematurely while performing a GPU DMA Transfer sync");
 			}
 		}
 		
@@ -240,7 +240,7 @@ namespace UE::GPUTextureTransfer::Private
 
 			if (Status != DVP_STATUS_OK)
 			{
-				UE_LOG(LogGPUTextureTransfer, Error, TEXT("Error while performing a GPU transfer texture. Error: '%d'."), Status);
+				UE_LOGF(LogGPUTextureTransfer, Error, "Error while performing a GPU transfer texture. Error: '%d'.", Status);
 				return false;
 
 			}
@@ -248,7 +248,7 @@ namespace UE::GPUTextureTransfer::Private
 		}
 		else
 		{
-			UE_LOG(LogGPUTextureTransfer, Warning, TEXT("Error while performing a GPU transfer texture: A sync object was not found."));
+			UE_LOGF(LogGPUTextureTransfer, Warning, "Error while performing a GPU transfer texture: A sync object was not found.");
 		}
 
 		return false;

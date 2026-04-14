@@ -644,13 +644,13 @@ bool PLANARCUT_API UVLayout(
 	// TargetUVLayer must be valid for the collection
 	if (TargetUVLayer < 0 || TargetUVLayer >= GeometryCollectionUV::MAX_NUM_UV_CHANNELS || !Collection.FindUVLayer(TargetUVLayer))
 	{
-		UE_LOG(LogPlanarCut, Error, TEXT("UV Layout failed: Target UV Channel (%d) not found on collection"), TargetUVLayer);
+		UE_LOGF(LogPlanarCut, Error, "UV Layout failed: Target UV Channel (%d) not found on collection", TargetUVLayer);
 		return false;
 	}
 	// Face selection array size must match the collection face count
 	if (Collection.Indices.Num() != FaceSelection.Num())
 	{
-		UE_LOG(LogPlanarCut, Error, TEXT("UV Layout failed: Mismatch between collection face count (%d) and selection face count (%d)"), Collection.Indices.Num(), FaceSelection.Num());
+		UE_LOGF(LogPlanarCut, Error, "UV Layout failed: Mismatch between collection face count (%d) and selection face count (%d)", Collection.Indices.Num(), FaceSelection.Num());
 		return false;
 	}
 

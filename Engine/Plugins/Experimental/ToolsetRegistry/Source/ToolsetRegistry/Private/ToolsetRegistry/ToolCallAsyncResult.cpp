@@ -26,8 +26,8 @@ TSharedPtr<FJsonValue> UToolCallAsyncResult::GetValueAsJson() const
 	FProperty* Property = Class->FindPropertyByName(*ValuePropertyName);
 	if (!Property)
 	{
-		UE_LOG(
-			LogToolsetRegistry, Error, TEXT("Unable to get Value property from class '%s'"),
+		UE_LOGF(
+			LogToolsetRegistry, Error, "Unable to get Value property from class '%ls'",
 			*Class->GetName());
 		return TSharedPtr<FJsonValue>();
 	}
@@ -58,9 +58,9 @@ bool UToolCallAsyncResult::SetError(const FString& InError)
 {
 	if (InError.Len() == 0)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogToolsetRegistry, Error,
-			TEXT("Attempted to complete '%s' with an empty error!"),
+			"Attempted to complete '%ls' with an empty error!",
 			*GetClass()->GetName());
 		return false;
 	}
@@ -88,8 +88,8 @@ bool UToolCallAsyncResult::MaybeBroadcastCompletion(
 {
 	if (GetIsComplete())
 	{
-		UE_LOG(
-			LogToolsetRegistry, Error, TEXT("Unable to complete '%s' more than once"),
+		UE_LOGF(
+			LogToolsetRegistry, Error, "Unable to complete '%ls' more than once",
 			*GetClass()->GetName());
 		return false;
 	}

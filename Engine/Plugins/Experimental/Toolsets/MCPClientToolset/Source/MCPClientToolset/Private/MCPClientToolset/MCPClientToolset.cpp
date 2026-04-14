@@ -280,7 +280,7 @@ FString FMCPClientToolset::GetAuthHeader() const
 void FMCPClientToolset::StartSSEConnection()
 {
 	const FString SSEUrl = Config.ServerUrl + TEXT("/sse");
-	UE_LOG(LogMCPClientToolset, Log, TEXT("MCPClientToolset '%s': connecting to %s"), *Config.Name, *SSEUrl);
+	UE_LOGF(LogMCPClientToolset, Log, "MCPClientToolset '%ls': connecting to %ls", *Config.Name, *SSEUrl);
 
 	SSERequest = FHttpModule::Get().CreateRequest();
 	SSERequest->SetURL(SSEUrl);
@@ -321,8 +321,8 @@ void FMCPClientToolset::StartSSEConnection()
 			}));
 	if (!bStreamSet)
 	{
-		UE_LOG(LogMCPClientToolset, Warning,
-			TEXT("MCPClientToolset '%s': SetResponseBodyReceiveStreamDelegateV2 failed — SSE streaming unavailable"),
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset '%ls': SetResponseBodyReceiveStreamDelegateV2 failed — SSE streaming unavailable",
 			*Config.Name);
 	}
 
@@ -372,8 +372,8 @@ void FMCPClientToolset::OnSSEComplete(
 	// Stop the per-frame drain ticker — connection is done.
 	FTSTicker::GetCoreTicker().RemoveTicker(SSETickerHandle);
 
-	UE_LOG(LogMCPClientToolset, Log,
-		TEXT("MCPClientToolset '%s': SSE request ended — connected=%d HTTP=%d"),
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': SSE request ended — connected=%d HTTP=%d",
 		*Config.Name, bConnectedSuccessfully ? 1 : 0, ResponseCode);
 
 	// Drain any chunks the HTTP-thread stream callback enqueued before this completion
@@ -509,8 +509,8 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 			MessageEndpointUrl = Data;
 		}
 
-		UE_LOG(LogMCPClientToolset, Log,
-			TEXT("MCPClientToolset '%s': message endpoint = %s"), *Config.Name, *MessageEndpointUrl);
+		UE_LOGF(LogMCPClientToolset, Log,
+			"MCPClientToolset '%ls': message endpoint = %ls", *Config.Name, *MessageEndpointUrl);
 
 		// ---- Step 2: send initialize ----
 		TSharedPtr<FJsonObject> InitParams = MakeShared<FJsonObject>();
@@ -620,8 +620,8 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 						// ---- Step 5: build schema and resolve Create() ----
 						StrongThis2->CachedSchemaJson = StrongThis2->BuildSchemaFromMCPTools(Tools);
 
-						UE_LOG(LogMCPClientToolset, Log,
-							TEXT("MCPClientToolset '%s': registered %d tool(s)"),
+						UE_LOGF(LogMCPClientToolset, Log,
+							"MCPClientToolset '%ls': registered %d tool(s)",
 							*StrongThis2->Config.Name, Tools.Num());
 
 						if (StrongThis2->CreatePromise.IsValid())
@@ -640,8 +640,8 @@ void FMCPClientToolset::DispatchSSEEvent(const FString& EventType, const FString
 		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Data);
 		if (!FJsonSerializer::Deserialize(Reader, JsonResponse) || !JsonResponse.IsValid())
 		{
-			UE_LOG(LogMCPClientToolset, Warning,
-				TEXT("MCPClientToolset '%s': failed to parse SSE message JSON"), *Config.Name);
+			UE_LOGF(LogMCPClientToolset, Warning,
+				"MCPClientToolset '%ls': failed to parse SSE message JSON", *Config.Name);
 			return;
 		}
 
@@ -691,8 +691,8 @@ TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendRequest(
 
 	if (MessageEndpointUrl.IsEmpty())
 	{
-		UE_LOG(LogMCPClientToolset, Warning,
-			TEXT("MCPClientToolset '%s': SendRequest called before endpoint is known (method=%s)"),
+		UE_LOGF(LogMCPClientToolset, Warning,
+			"MCPClientToolset '%ls': SendRequest called before endpoint is known (method=%ls)",
 			*Config.Name, *Method);
 		Promise->SetValue(nullptr);
 		return Future;
@@ -892,8 +892,8 @@ void FMCPClientToolset::RejectAllPendingRequests()
 
 void FMCPClientToolset::StartStreamableHTTPHandshake()
 {
-	UE_LOG(LogMCPClientToolset, Log,
-		TEXT("MCPClientToolset '%s': starting Streamable HTTP handshake at %s"),
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': starting Streamable HTTP handshake at %ls",
 		*Config.Name, *Config.ServerUrl);
 
 	TSharedPtr<FJsonObject> InitParams = MakeShared<FJsonObject>();
@@ -1006,8 +1006,8 @@ void FMCPClientToolset::StartStreamableHTTPHandshake()
 
 					StrongThis2->CachedSchemaJson = StrongThis2->BuildSchemaFromMCPTools(Tools);
 
-					UE_LOG(LogMCPClientToolset, Log,
-						TEXT("MCPClientToolset '%s': registered %d tool(s)"),
+					UE_LOGF(LogMCPClientToolset, Log,
+						"MCPClientToolset '%ls': registered %d tool(s)",
 						*StrongThis2->Config.Name, Tools.Num());
 
 					if (StrongThis2->CreatePromise.IsValid())
@@ -1050,7 +1050,7 @@ TFuture<TSharedPtr<FJsonObject>> FMCPClientToolset::SendStreamableHTTPRequest(
 	TSharedPtr<FSSEStreamState, ESPMode::ThreadSafe> StreamState =
 		MakeShared<FSSEStreamState, ESPMode::ThreadSafe>();
 
-	UE_LOG(LogMCPClientToolset, Log, TEXT("MCPClientToolset '%s': SendStreamableHTTPRequest URL='%s' len=%d method=%s"),
+	UE_LOGF(LogMCPClientToolset, Log, "MCPClientToolset '%ls': SendStreamableHTTPRequest URL='%ls' len=%d method=%ls",
 		*Config.Name, *Config.ServerUrl, Config.ServerUrl.Len(), *Method);
 
 	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
@@ -1267,8 +1267,8 @@ void FMCPClientToolset::StartOAuthFlow()
 		}
 	}
 	const FString DiscoveryUrl = Origin + TEXT("/.well-known/oauth-authorization-server");
-	UE_LOG(LogMCPClientToolset, Log,
-		TEXT("MCPClientToolset '%s': starting OAuth 2.0 discovery at %s"),
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': starting OAuth 2.0 discovery at %ls",
 		*Config.Name, *DiscoveryUrl);
 
 	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
@@ -1319,8 +1319,8 @@ void FMCPClientToolset::OnOAuthDiscoveryComplete(
 	// If we have a non-expired access token, skip the browser entirely.
 	if (!AccessToken.IsEmpty())
 	{
-		UE_LOG(LogMCPClientToolset, Log,
-			TEXT("MCPClientToolset '%s': using cached OAuth access token"), *Config.Name);
+		UE_LOGF(LogMCPClientToolset, Log,
+			"MCPClientToolset '%ls': using cached OAuth access token", *Config.Name);
 		OAuthState = EOAuthState::Complete;
 		if (Config.bStreamableHTTP)
 			StartStreamableHTTPHandshake();
@@ -1388,8 +1388,8 @@ void FMCPClientToolset::RegisterOAuthClient()
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&RegBodyStr);
 	FJsonSerializer::Serialize(RegBody.ToSharedRef(), Writer);
 
-	UE_LOG(LogMCPClientToolset, Log,
-		TEXT("MCPClientToolset '%s': registering OAuth client at %s"),
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': registering OAuth client at %ls",
 		*Config.Name, *OAuthRegistrationEndpoint);
 
 	TSharedPtr<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
@@ -1434,8 +1434,8 @@ void FMCPClientToolset::OnOAuthClientRegistered(
 	}
 
 	Config.OAuthClientId = NewClientId;
-	UE_LOG(LogMCPClientToolset, Log,
-		TEXT("MCPClientToolset '%s': dynamic client registration succeeded (client_id=%s)"),
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': dynamic client registration succeeded (client_id=%ls)",
 		*Config.Name, *Config.OAuthClientId);
 
 	// Persist the client ID so we skip re-registration on future editor runs.
@@ -1511,8 +1511,8 @@ void FMCPClientToolset::LaunchOAuthBrowser()
 	// 8. Open the browser
 	FPlatformProcess::LaunchURL(*AuthUrl, nullptr, nullptr);
 
-	UE_LOG(LogMCPClientToolset, Log,
-		TEXT("MCPClientToolset '%s': browser opened — waiting for user authorization at http://localhost:%d/callback"),
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': browser opened — waiting for user authorization at http://localhost:%d/callback",
 		*Config.Name, OAuthLocalPort);
 
 	// 9. Schedule a 5-minute timeout
@@ -1644,8 +1644,8 @@ void FMCPClientToolset::OnOAuthTokenExchangeComplete(
 
 	SaveTokensToConfig();
 
-	UE_LOG(LogMCPClientToolset, Log,
-		TEXT("MCPClientToolset '%s': OAuth token obtained"), *Config.Name);
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': OAuth token obtained", *Config.Name);
 
 	// Proceed with the MCP handshake now that we have a valid token
 	if (Config.bStreamableHTTP)
@@ -1750,8 +1750,8 @@ void FMCPClientToolset::LoadTokensFromConfig()
 
 void FMCPClientToolset::TryRefreshToken()
 {
-	UE_LOG(LogMCPClientToolset, Log,
-		TEXT("MCPClientToolset '%s': attempting silent OAuth token refresh"), *Config.Name);
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': attempting silent OAuth token refresh", *Config.Name);
 
 	const FString Body = FString::Printf(
 		TEXT("grant_type=refresh_token&refresh_token=%s&client_id=%s"),
@@ -1807,8 +1807,8 @@ void FMCPClientToolset::OnRefreshTokenComplete(
 
 	if (!bSuccess || !Response.IsValid() || !EHttpResponseCodes::IsOk(Response->GetResponseCode()))
 	{
-		UE_LOG(LogMCPClientToolset, Log,
-			TEXT("MCPClientToolset '%s': token refresh failed (HTTP %d), falling back to browser login"),
+		UE_LOGF(LogMCPClientToolset, Log,
+			"MCPClientToolset '%ls': token refresh failed (HTTP %d), falling back to browser login",
 			*Config.Name, Response.IsValid() ? Response->GetResponseCode() : 0);
 		FallBackToBrowser();
 		return;
@@ -1818,8 +1818,8 @@ void FMCPClientToolset::OnRefreshTokenComplete(
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Response->GetContentAsString());
 	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
 	{
-		UE_LOG(LogMCPClientToolset, Log,
-			TEXT("MCPClientToolset '%s': token refresh response parse failed, falling back to browser login"),
+		UE_LOGF(LogMCPClientToolset, Log,
+			"MCPClientToolset '%ls': token refresh response parse failed, falling back to browser login",
 			*Config.Name);
 		FallBackToBrowser();
 		return;
@@ -1828,8 +1828,8 @@ void FMCPClientToolset::OnRefreshTokenComplete(
 	FString NewAccessToken;
 	if (!Json->TryGetStringField(TEXT("access_token"), NewAccessToken) || NewAccessToken.IsEmpty())
 	{
-		UE_LOG(LogMCPClientToolset, Log,
-			TEXT("MCPClientToolset '%s': token refresh response missing access_token, falling back to browser login"),
+		UE_LOGF(LogMCPClientToolset, Log,
+			"MCPClientToolset '%ls': token refresh response missing access_token, falling back to browser login",
 			*Config.Name);
 		FallBackToBrowser();
 		return;
@@ -1852,8 +1852,8 @@ void FMCPClientToolset::OnRefreshTokenComplete(
 
 	SaveTokensToConfig();
 
-	UE_LOG(LogMCPClientToolset, Log,
-		TEXT("MCPClientToolset '%s': OAuth token refreshed silently"), *Config.Name);
+	UE_LOGF(LogMCPClientToolset, Log,
+		"MCPClientToolset '%ls': OAuth token refreshed silently", *Config.Name);
 
 	if (Config.bStreamableHTTP)
 		StartStreamableHTTPHandshake();
@@ -1863,8 +1863,8 @@ void FMCPClientToolset::OnRefreshTokenComplete(
 
 void FMCPClientToolset::FailOAuth(const FString& Reason)
 {
-	UE_LOG(LogMCPClientToolset, Warning,
-		TEXT("MCPClientToolset: OAuth failed — %s"), *Reason);
+	UE_LOGF(LogMCPClientToolset, Warning,
+		"MCPClientToolset: OAuth failed — %ls", *Reason);
 
 	FTSTicker::GetCoreTicker().RemoveTicker(OAuthTimeoutHandle);
 

@@ -226,7 +226,7 @@ bool FSessionsOSSAdapterUpdateSettingsTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("[FIX] V1 NumPublicConnections after update"), (uint32)V1Session->SessionSettings.NumPublicConnections, UpdatedMaxConnections);
 			TestEqual(TEXT("[FIX] V1 NumPrivateConnections after update"), (uint32)V1Session->SessionSettings.NumPrivateConnections, UpdatedMaxConnections);
 
-			UE_LOG(LogTemp, Log, TEXT("[FORT-1059667] V1 NumPublicConnections=%d, NumPrivateConnections=%d (expected %d)"),
+			UE_LOGF(LogTemp, Log, "[FORT-1059667] V1 NumPublicConnections=%d, NumPrivateConnections=%d (expected %d)",
 				V1Session->SessionSettings.NumPublicConnections,
 				V1Session->SessionSettings.NumPrivateConnections,
 				UpdatedMaxConnections);

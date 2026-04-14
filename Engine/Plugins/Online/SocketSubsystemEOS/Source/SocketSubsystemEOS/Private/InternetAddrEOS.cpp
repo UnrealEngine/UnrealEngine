@@ -50,7 +50,7 @@ FInternetAddrEOS::FInternetAddrEOS(void* const InProductUserId)
 
 void FInternetAddrEOS::SetIp(uint32)
 {
-	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::SetIp are not valid"));
+	UE_LOGF(LogSocketSubsystemEOS, Warning, "Calls to FInternetAddrEOS::SetIp are not valid");
 }
 
 void FInternetAddrEOS::SetIp(const TCHAR* InAddr, bool& bIsValid)
@@ -89,7 +89,7 @@ void FInternetAddrEOS::GetIp(uint32& OutAddr) const
 {
 	OutAddr = 0u;
 
-	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::GetIp are not valid"));
+	UE_LOGF(LogSocketSubsystemEOS, Warning, "Calls to FInternetAddrEOS::GetIp are not valid");
 }
 
 bool FInternetAddrEOS::IsPortValid(int32 InPort) const
@@ -100,12 +100,12 @@ bool FInternetAddrEOS::IsPortValid(int32 InPort) const
 
 void FInternetAddrEOS::SetPort(int32 InPort)
 {
-	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::SetPort are not valid"));
+	UE_LOGF(LogSocketSubsystemEOS, Warning, "Calls to FInternetAddrEOS::SetPort are not valid");
 }
 
 int32 FInternetAddrEOS::GetPort() const
 {
-	UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Calls to FInternetAddrEOS::GetPort are not valid"));
+	UE_LOGF(LogSocketSubsystemEOS, Warning, "Calls to FInternetAddrEOS::GetPort are not valid");
 
 	return -1;
 }

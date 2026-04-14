@@ -128,15 +128,15 @@ void FAvaRundownManagedInstanceCache::Flush()
 	{
 		if (Instances.Num() > 0)
 		{
-			UE_LOG(LogAvaRundown, Verbose, TEXT("Managed Instance Cache: Assets remaining in cache after flush:"));
+			UE_LOGF(LogAvaRundown, Verbose, "Managed Instance Cache: Assets remaining in cache after flush:");
 			for (TPair<FSoftObjectPath, TSharedPtr<FAvaRundownManagedInstance>>& Entry : Instances)
 			{
-				UE_LOG(LogAvaRundown, Verbose, TEXT("- Asset: \"%s\" RefCount: %d"), *Entry.Key.ToString(), Entry.Value.GetSharedReferenceCount());
+				UE_LOGF(LogAvaRundown, Verbose, "- Asset: \"%ls\" RefCount: %d", *Entry.Key.ToString(), Entry.Value.GetSharedReferenceCount());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAvaRundown, Verbose, TEXT("Managed Instance Cache: No Assets remaining in cache after flush."));
+			UE_LOGF(LogAvaRundown, Verbose, "Managed Instance Cache: No Assets remaining in cache after flush.");
 		}
 	}
 }
@@ -235,8 +235,8 @@ void FAvaRundownManagedInstanceCache::OnPackageSaved(const FString& InPackageFil
 
 void FAvaRundownManagedInstanceCache::OnAvaSyncPackageModified(IAvaMediaSyncProvider* InAvaMediaSyncProvider, const FName& InPackageName)
 {
-	UE_LOG(LogAvaMedia, Verbose,
-		TEXT("A sync operation has touched the package \"%s\" on disk. Managed Motion Design Instance Cache notified."),
+	UE_LOGF(LogAvaMedia, Verbose,
+		"A sync operation has touched the package \"%ls\" on disk. Managed Motion Design Instance Cache notified.",
 		*InPackageName.ToString());
 
 	OnPackageModified(InPackageName);
@@ -255,8 +255,8 @@ void FAvaRundownManagedInstanceCache::OnPackageModified(const FName& InPackageNa
 		{
 			if (InAssetPath.GetLongPackageFName() == InPackageName)
 			{
-				UE_LOG(LogAvaMedia, Log,
-					TEXT("Managed Motion Design Instance Cache: Package \"%s\" being touched caused asset \"%s\" to be invalidated."),
+				UE_LOGF(LogAvaMedia, Log,
+					"Managed Motion Design Instance Cache: Package \"%ls\" being touched caused asset \"%ls\" to be invalidated.",
 					*InPackageName.ToString(), *InAssetPath.ToString());
 				return true;
 			}

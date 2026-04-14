@@ -240,7 +240,7 @@ bool TryCompressImpl(const UScriptStruct* InEventType, const void* InEventData, 
 		{
 			const FNumericUnit<uint64> InBytesDisplay = FUnitConversion::QuantizeUnitsToBestFit(InBytes.Num(), EUnit::Bytes);
 			const FNumericUnit<uint64> OutBytesDisplay = FUnitConversion::QuantizeUnitsToBestFit(CompressedSize, EUnit::Bytes);
-			UE_LOG(LogConcert, VeryVerbose, TEXT("Compressed payload for %s from to %lld %s to %lld %s. Compression Type: %s"), *InEventType->GetName(), InBytesDisplay.Value,
+			UE_LOGF(LogConcert, VeryVerbose, "Compressed payload for %ls from to %lld %ls to %lld %ls. Compression Type: %ls", *InEventType->GetName(), InBytesDisplay.Value,
 				   FUnitConversion::GetUnitDisplayString(InBytesDisplay.Units), OutBytesDisplay.Value, FUnitConversion::GetUnitDisplayString(OutBytesDisplay.Units),
 				   *NamedCompressionAlgo.ToString());   
 			
@@ -251,7 +251,7 @@ bool TryCompressImpl(const UScriptStruct* InEventType, const void* InEventData, 
 		}
 		else
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Unable to compress data for %s!"), *InEventType->GetName());
+			UE_LOGF(LogConcert, Warning, "Unable to compress data for %ls!", *InEventType->GetName());
 			InOutPayload.PayloadCompressionMethod = EConcertCompressionMethod::Uncompressed;
 			InOutPayload.PayloadCompressionBias = EConcertCompressionBias::None;
 		}
@@ -259,7 +259,7 @@ bool TryCompressImpl(const UScriptStruct* InEventType, const void* InEventData, 
 	else
 	{
 		const FNumericUnit<uint64> InBytesDisplay = FUnitConversion::QuantizeUnitsToBestFit(InOutPayload.PayloadBytes.Bytes.Num(), EUnit::Bytes);
-		UE_LOG(LogConcert, VeryVerbose, TEXT("Not compressing payload for %s. Size is %lld %s"),
+		UE_LOGF(LogConcert, VeryVerbose, "Not compressing payload for %ls. Size is %lld %ls",
 			   *InEventType->GetName(), InBytesDisplay.Value, FUnitConversion::GetUnitDisplayString(InBytesDisplay.Units));
 
 		InOutPayload.PayloadCompressionMethod = EConcertCompressionMethod::Uncompressed;
@@ -289,7 +289,7 @@ OptionalDecompressBytes DecompressImpl(const FConcertSessionSerializedPayload& I
 		}
 		else
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Unable to uncompress data for %s!"), *InPayload.PayloadTypeName.ToString());
+			UE_LOGF(LogConcert, Warning, "Unable to uncompress data for %ls!", *InPayload.PayloadTypeName.ToString());
 		}
 	}
 

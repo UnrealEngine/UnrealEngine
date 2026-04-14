@@ -76,13 +76,13 @@ void SAvaLevelViewport::ExecuteTogglePostProcessType(EAvaViewportPostProcessType
 
 	if (!ViewportClient.IsValid())
 	{
-		UE_LOG(AvaLevelViewportLog, Warning, TEXT("SAvaLevelViewport::ExecuteTogglePostProcessType: Invalid viewport client."));
+		UE_LOGF(AvaLevelViewportLog, Warning, "SAvaLevelViewport::ExecuteTogglePostProcessType: Invalid viewport client.");
 		return;
 	}
 
 	if (!ViewportClient->GetPostProcessManager().IsValid())
 	{
-		UE_LOG(AvaLevelViewportLog, Warning, TEXT("SAvaLevelViewport::ExecuteTogglePostProcessType: Missing post process manager."));
+		UE_LOGF(AvaLevelViewportLog, Warning, "SAvaLevelViewport::ExecuteTogglePostProcessType: Missing post process manager.");
 		return;
 	}
 

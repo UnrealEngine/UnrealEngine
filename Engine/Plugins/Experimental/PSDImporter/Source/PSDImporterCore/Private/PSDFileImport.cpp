@@ -53,14 +53,14 @@ namespace UE::PSDImporter::Private
 			Document = psd::CreateDocument(File.Get(), &Allocator);
 			if (!Document)
 			{
-				UE_LOG(LogPSDImporterCore, Error, TEXT("Cannot open the document for file '%s'"), *FileName);
+				UE_LOGF(LogPSDImporterCore, Error, "Cannot open the document for file '%ls'", *FileName);
 				Close();
 				return false;
 			}
 
 			if (Document->colorMode != psd::colorMode::RGB)
 			{
-				UE_LOG(LogPSDImporterCore, Warning, TEXT("PSD import only supports RGB as a color mode."))
+				UE_LOGF(LogPSDImporterCore, Warning, "PSD import only supports RGB as a color mode.")
 				Close();
 				return false;
 			}

@@ -188,8 +188,8 @@ uint32 FPrestonMDRMessageThread::Run()
 		}
 	}
 
-	UE_LOG(LogPrestonMDRMessageThread, Verbose, TEXT("Commands Sent   : %d"), NumCommandsSent);
-	UE_LOG(LogPrestonMDRMessageThread, Verbose, TEXT("Replies Received: %d"), NumRepliedReceived);
+	UE_LOGF(LogPrestonMDRMessageThread, Verbose, "Commands Sent   : %d", NumCommandsSent);
+	UE_LOGF(LogPrestonMDRMessageThread, Verbose, "Replies Received: %d", NumRepliedReceived);
 
 	bIsFinished = true;
 
@@ -344,7 +344,7 @@ void FPrestonMDRMessageThread::SendNextCommandToServer()
 
 	if (CommandQueue.Dequeue(NextCommand) == false)
 	{
-		UE_LOG(LogPrestonMDRMessageThread, VeryVerbose, TEXT("Could not send any new requests to the MDR because the command queue was empty."));
+		UE_LOGF(LogPrestonMDRMessageThread, VeryVerbose, "Could not send any new requests to the MDR because the command queue was empty.");
 		return;
 	}
 

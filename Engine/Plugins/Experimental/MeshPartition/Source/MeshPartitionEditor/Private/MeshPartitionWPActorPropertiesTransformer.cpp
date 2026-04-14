@@ -95,7 +95,7 @@ void FWPActorPropertiesTransformer::SetActorProperties(const MeshPartition::FTra
 		
 				if (DataLayerInstance == nullptr)
 				{
-					UE_LOG(LogMegaMeshEditor, Warning, TEXT("Cannot retrieve UDataLayerInstance from data layer asset %s."), *DataLayerAsset.ToString());
+					UE_LOGF(LogMegaMeshEditor, Warning, "Cannot retrieve UDataLayerInstance from data layer asset %ls.", *DataLayerAsset.ToString());
 					continue;
 				}
 		

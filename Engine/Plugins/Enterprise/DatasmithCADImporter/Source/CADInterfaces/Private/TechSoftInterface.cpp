@@ -77,7 +77,7 @@ bool FTechSoftInterface::InitializeKernel(const TCHAR* InEngineDir)
 		}
 	}
 #ifndef CADKERNEL_DEV
-	UE_LOG(LogCADInterfaces, Warning, TEXT("Failed to load required library in %s. Plug-in will not be functional."), *TechSoftDllPath);
+	UE_LOGF(LogCADInterfaces, Warning, "Failed to load required library in %ls. Plug-in will not be functional.", *TechSoftDllPath);
 #endif
 
 #endif
@@ -112,7 +112,7 @@ FUniqueTechSoftModelFile LoadModelFileFromFile(const A3DImport& Import, A3DStatu
 	catch (...)
 	{
 #ifndef CADKERNEL_DEV
-		UE_LOG(LogCADInterfaces, Warning, TEXT("Failed to load %hs. An exception is thrown."), Import.GetFilePath());
+		UE_LOGF(LogCADInterfaces, Warning, "Failed to load %s. An exception is thrown.", Import.GetFilePath());
 #endif
 		return FUniqueTechSoftModelFile();
 	}

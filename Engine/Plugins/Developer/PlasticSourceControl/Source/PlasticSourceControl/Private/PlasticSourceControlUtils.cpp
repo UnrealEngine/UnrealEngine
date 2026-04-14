@@ -105,12 +105,12 @@ static bool OpenDesktopApplication(const FString& InCommandLineArguments)
 {
 	const FString DesktopAppPath = FindDesktopApplicationPath();
 
-	UE_LOG(LogSourceControl, Log, TEXT("Opening the Desktop application (%s %s)"), *DesktopAppPath, *InCommandLineArguments);
+	UE_LOGF(LogSourceControl, Log, "Opening the Desktop application (%ls %ls)", *DesktopAppPath, *InCommandLineArguments);
 
 	FProcHandle Proc = FPlatformProcess::CreateProc(*DesktopAppPath, *InCommandLineArguments, true, false, false, nullptr, 0, nullptr, nullptr, nullptr);
 	if (!Proc.IsValid())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Opening the Desktop application (%s %s) failed."), *DesktopAppPath, *InCommandLineArguments);
+		UE_LOGF(LogSourceControl, Error, "Opening the Desktop application (%ls %ls) failed.", *DesktopAppPath, *InCommandLineArguments);
 		FPlatformProcess::CloseProc(Proc);
 		return false;
 	}
@@ -443,13 +443,13 @@ static bool RunStatus(const FString& InDir, TArray<FString>&& InFiles, const ESt
 		{
 			// 1) Special case for "status" of a directory: requires a specific parse logic.
 			//   (this is triggered by the "Submit to Source Control" top menu button, but also for the initial check, the global Revert etc)
-			UE_LOG(LogSourceControl, Verbose, TEXT("RunStatus(%s): 1) special case for status of a directory:"), *InDir);
+			UE_LOGF(LogSourceControl, Verbose, "RunStatus(%ls): 1) special case for status of a directory:", *InDir);
 			PlasticSourceControlParsers::ParseDirectoryStatusResult(InDir, Results, OutStates);
 		}
 		else
 		{
 			// 2) General case for one or more files in the same directory.
-			UE_LOG(LogSourceControl, Verbose, TEXT("RunStatus(%s...): 2) general case for %d file(s) in a directory (%s)"), *InFiles[0], InFiles.Num(), *InDir);
+			UE_LOGF(LogSourceControl, Verbose, "RunStatus(%ls...): 2) general case for %d file(s) in a directory (%ls)", *InFiles[0], InFiles.Num(), *InDir);
 			PlasticSourceControlParsers::ParseFileStatusResult(MoveTemp(InFiles), Results, OutStates);
 		}
 	}
@@ -671,7 +671,7 @@ static bool RunCheckMergeStatus(const TArray<FString>& InFiles, TArray<FString>&
 		FString MergeProgressContent;
 		if (FFileHelper::LoadFileToString(MergeProgressContent, *MergeProgressFilename))
 		{
-			UE_LOG(LogSourceControl, Verbose, TEXT("RunCheckMergeStatus: %s:\n%s"), *MergeProgressFilename, *MergeProgressContent);
+			UE_LOGF(LogSourceControl, Verbose, "RunCheckMergeStatus: %ls:\n%ls", *MergeProgressFilename, *MergeProgressContent);
 			// Content is in one line, looking like the following:
 			// Target: mount:56e62dd7-241f-41e9-8c6b-dd4ca4513e62#/#UEMergeTest@localhost:8087 merged from: Merge 4
 			// Target: mount:56e62dd7-241f-41e9-8c6b-dd4ca4513e62#/#UEMergeTest@localhost:8087 merged from: Cherrypicking 3
@@ -722,13 +722,13 @@ static bool RunCheckMergeStatus(const TArray<FString>& InFiles, TArray<FString>&
 					for (const FString& Result : Results)
 					{
 						PlasticSourceControlParsers::FPlasticMergeConflictParser MergeConflict(Result);
-						UE_LOG(LogSourceControl, Log, TEXT("MergeConflict.Filename: '%s'"), *MergeConflict.Filename);
+						UE_LOGF(LogSourceControl, Log, "MergeConflict.Filename: '%ls'", *MergeConflict.Filename);
 						for (FPlasticSourceControlState& State : OutStates)
 						{
-							UE_LOG(LogSourceControl, Log, TEXT("State.LocalFilename: '%s'"), *State.LocalFilename);
+							UE_LOGF(LogSourceControl, Log, "State.LocalFilename: '%ls'", *State.LocalFilename);
 							if (State.LocalFilename.EndsWith(MergeConflict.Filename, ESearchCase::CaseSensitive))
 							{
-								UE_LOG(LogSourceControl, Verbose, TEXT("MergeConflict '%s' found Base cs:%s From cs:%s"), *MergeConflict.Filename, *MergeConflict.BaseChangeset, *MergeConflict.SourceChangeset);
+								UE_LOGF(LogSourceControl, Verbose, "MergeConflict '%ls' found Base cs:%ls From cs:%ls", *MergeConflict.Filename, *MergeConflict.BaseChangeset, *MergeConflict.SourceChangeset);
 								State.WorkspaceState = EWorkspaceState::Conflicted;
 								State.PendingResolveInfo = {
 									MergeConflict.Filename,
@@ -805,7 +805,7 @@ bool RunUpdateStatus(const TArray<FString>& InFiles, const EStatusSearchType InS
 		// Discard all file/paths that are not under the workspace root (typically excluding the Engine content)
 		if (!File.StartsWith(WorkspaceRoot))
 		{
-			UE_LOG(LogSourceControl, Verbose, TEXT("%s is out of the Workspace"), *File);
+			UE_LOGF(LogSourceControl, Verbose, "%ls is out of the Workspace", *File);
 			continue;
 		}
 
@@ -856,11 +856,11 @@ bool RunUpdateStatus(const TArray<FString>& InFiles, const EStatusSearchType InS
 
 	if (InFiles.Num() > 0)
 	{
-		UE_LOG(LogSourceControl, Verbose, TEXT("RunUpdateStatus: %d file(s)/%d directory(ies) ('%s'...)"), InFiles.Num(), GroupOfFiles.Num(), *InFiles[0]);
+		UE_LOGF(LogSourceControl, Verbose, "RunUpdateStatus: %d file(s)/%d directory(ies) ('%ls'...)", InFiles.Num(), GroupOfFiles.Num(), *InFiles[0]);
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("RunUpdateStatus: NO file"));
+		UE_LOGF(LogSourceControl, Warning, "RunUpdateStatus: NO file");
 	}
 
 	// 2) then we can batch Plastic status operation by subdirectory

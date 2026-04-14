@@ -306,7 +306,7 @@ void UCEEffectorComponent::PostEditImport()
 		{
 			if (UCEClonerEffectorExtension* ClonerExtension = ClonerExtensionWeak.Get())
 			{
-				UE_LOG(LogCEEffector, Log, TEXT("Linking effector %s to cloner %s after duplication"), *Owner->GetActorNameOrLabel(), *ClonerExtension->GetClonerComponent()->GetOwner()->GetActorNameOrLabel())
+				UE_LOGF(LogCEEffector, Log, "Linking effector %ls to cloner %ls after duplication", *Owner->GetActorNameOrLabel(), *ClonerExtension->GetClonerComponent()->GetOwner()->GetActorNameOrLabel())
 
 				ClonerExtension->LinkEffector(Owner);
 			}

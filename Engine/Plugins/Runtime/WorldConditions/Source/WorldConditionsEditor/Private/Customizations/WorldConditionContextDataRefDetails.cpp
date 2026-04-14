@@ -91,7 +91,7 @@ void FWorldConditionContextDataRefDetails::CacheContextData()
 	if (BaseStructs.IsEmpty())
 	{
 		check(StructProperty.IsValid() && StructProperty->IsValidHandle())
-		UE_LOG(LogWorldCondition, Error, TEXT("%s: Could not find BaseStructs '%s' nor BaseClasses '%s' based on the property metadata, expecting full struct name separated by commas if multiple."),
+		UE_LOGF(LogWorldCondition, Error, "%ls: Could not find BaseStructs '%ls' nor BaseClasses '%ls' based on the property metadata, expecting full struct name separated by commas if multiple.",
 			*FString(StructProperty->GetPropertyPath()), *BaseStructsName, *BaseClassesName);
 	}
 

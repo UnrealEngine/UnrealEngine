@@ -113,7 +113,7 @@ protected:
 		// Validate that the new name is valid
 		if (!IsValidName(NewName))
 		{
-			UE_LOG(LogPCG, Error, TEXT("Try to create a new attribute with an invalid name: %s"), *NewName.ToString());
+			UE_LOGF(LogPCG, Error, "Try to create a new attribute with an invalid name: %ls", *NewName.ToString());
 			return nullptr;
 		}
 		
@@ -637,7 +637,7 @@ FPCGMetadataAttributeBase* FPCGMetadataAttribute<T>::CopyToAnotherType(int16 Tar
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Metadata attribute '%s' cannot change its type - delete and create instead"), *Name.ToString());
+			UE_LOGF(LogPCG, Error, "Metadata attribute '%ls' cannot change its type - delete and create instead", *Name.ToString());
 			return nullptr;
 		}
 	});

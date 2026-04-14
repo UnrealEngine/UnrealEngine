@@ -29,12 +29,12 @@ namespace UE::StylusInput::Wintab
 			}
 			else
 			{
-				UE_LOG(Private::LogStylusInput, Warning, TEXT("Wintab interface initialization failed."));
+				UE_LOGF(Private::LogStylusInput, Warning, "Wintab interface initialization failed.");
 			}
 		}
 		else
 		{
-			UE_LOG(Private::LogStylusInput, Log, TEXT("Wintab driver is not available; Wintab interface will be not be initialized."));
+			UE_LOGF(Private::LogStylusInput, Log, "Wintab driver is not available; Wintab interface will be not be initialized.");
 		}
 	}
 

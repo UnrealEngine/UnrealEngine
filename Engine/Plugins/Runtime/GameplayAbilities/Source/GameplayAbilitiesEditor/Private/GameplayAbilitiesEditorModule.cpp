@@ -240,7 +240,7 @@ void FGameplayAbilitiesEditorModule::HandleNotify_OpenAssetInEditor(FString Asse
 		LevelEditorTabManager->TryInvokeTab(FName("GameplayCueApp"));
 	}
 
-	//UE_LOG(LogTemp, Display, TEXT("HandleNotify_OpenAssetInEditor!!! %s %d"), *AssetName, AssetType);
+	//UE_LOGF(LogTemp, Display, "HandleNotify_OpenAssetInEditor!!! %ls %d", *AssetName, AssetType);
 	if (GameplayCueEditor.IsValid())
 	{
 		GameplayCueEditor.Pin()->HandleNotify_OpenAssetInEditor(AssetName, AssetType);
@@ -257,7 +257,7 @@ void FGameplayAbilitiesEditorModule::HandleNotify_FindAssetInEditor(FString Asse
 		LevelEditorTabManager->TryInvokeTab(FName("GameplayCueApp"));
 	}
 
-	//UE_LOG(LogTemp, Display, TEXT("HandleNotify_FindAssetInEditor!!! %s %d"), *AssetName, AssetType);
+	//UE_LOGF(LogTemp, Display, "HandleNotify_FindAssetInEditor!!! %ls %d", *AssetName, AssetType);
 	if (GameplayCueEditor.IsValid())
 	{
 		GameplayCueEditor.Pin()->HandleNotify_FindAssetInEditor(AssetName, AssetType);

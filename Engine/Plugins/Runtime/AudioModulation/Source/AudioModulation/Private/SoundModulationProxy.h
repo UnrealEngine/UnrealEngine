@@ -101,9 +101,9 @@ namespace AudioModulation
 			if (RefCount == 0)
 			{
 #if UE_BUILD_SHIPPING
-				UE_LOG(LogAudioModulation, Verbose, TEXT("Proxy released: Id '%u'."), Id);
+				UE_LOGF(LogAudioModulation, Verbose, "Proxy released: Id '%u'.", Id);
 #else // UE_BUILD_SHIPPING
-				UE_LOG(LogAudioModulation, Verbose, TEXT("Proxy '%s' released: Id '%u'."), *Proxy.GetName().ToString(), Id);
+				UE_LOGF(LogAudioModulation, Verbose, "Proxy '%ls' released: Id '%u'.", *Proxy.GetName().ToString(), Id);
 #endif // !UE_BUILD_SHIPPING
 				ProxyMap->Remove(Id);
 			}
@@ -133,7 +133,7 @@ namespace AudioModulation
 			TProxyHandle<IdType, ProxyType, ProxySettings> NewHandle = Get(InSettings.GetId(), OutProxyMap);
 			if (!NewHandle.IsValid())
 			{
-				UE_LOG(LogAudioModulation, Verbose, TEXT("Proxy created: Id '%u' for object '%s'."), ObjectId, *InSettings.GetName().ToString());
+				UE_LOGF(LogAudioModulation, Verbose, "Proxy created: Id '%u' for object '%ls'.", ObjectId, *InSettings.GetName().ToString());
 				OutProxyMap.Add(ObjectId, ProxyType(MoveTemp(InSettings), OutModSystem));
 				NewHandle = TProxyHandle<IdType, ProxyType, ProxySettings>(ObjectId, OutProxyMap);
 			}
@@ -147,7 +147,7 @@ namespace AudioModulation
 			TProxyHandle<IdType, ProxyType, ProxySettings> NewHandle = Get(InSettings.GetId(), OutProxyMap);
 			if (!NewHandle.IsValid())
 			{
-				UE_LOG(LogAudioModulation, Verbose, TEXT("Proxy created: Id '%u' for object '%s'."), NewHandle.Id, *InSettings.GetName());
+				UE_LOGF(LogAudioModulation, Verbose, "Proxy created: Id '%u' for object '%ls'.", NewHandle.Id, *InSettings.GetName());
 				OutProxyMap.Add(ObjectId, ProxyType(MoveTemp(InSettings), OutModSystem));
 				NewHandle = TProxyHandle<IdType, ProxyType, ProxySettings>(ObjectId, OutProxyMap);
 				OnCreateProxy(NewHandle.FindProxy());

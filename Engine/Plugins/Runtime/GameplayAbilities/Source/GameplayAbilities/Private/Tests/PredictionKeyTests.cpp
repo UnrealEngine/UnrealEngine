@@ -119,7 +119,7 @@ private:
 		if (Key.Current > 0)
 		{
 			int32 NumRemoved = FPredictionKeyDelegates::Get().DelegateMap.Remove(Key.Current);
-			UE_CLOG(bWarnIfNotTriggered && NumRemoved > 0, LogPredictionKeyTests, Warning, TEXT("%hs FPredictionKeyDelegate still had entry for %d on destruction"), __func__, Key.Current);
+			UE_CLOGF(bWarnIfNotTriggered && NumRemoved > 0, LogPredictionKeyTests, Warning, "%s FPredictionKeyDelegate still had entry for %d on destruction", __func__, Key.Current);
 		}
 	}
 

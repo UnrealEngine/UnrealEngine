@@ -153,7 +153,7 @@ FMatrix FDisplayClusterViewportPreview::GetStereoProjectionMatrix(FDisplayCluste
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportPreviewShowLogMsgOnce::StereoProjectionMatrixIsInvalid))
 		{
-			UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Got invalid projection matrix: Viewport %s, ViewIdx: %d"), *InViewport.GetId(), InContextNum);
+			UE_LOGF(LogDisplayClusterViewport, Verbose, "Got invalid projection matrix: Viewport %ls, ViewIdx: %d", *InViewport.GetId(), InContextNum);
 		}
 	}
 
@@ -188,7 +188,7 @@ bool FDisplayClusterViewportPreview::CalculateStereoViewOffset(
 	{
 		if (CanShowLogMsgOnce(EDisplayClusterViewportPreviewShowLogMsgOnce::CalculateViewIsFailed))
 		{
-			UE_LOG(LogDisplayClusterViewport, Verbose, TEXT("Couldn't compute preview parameters for Viewport %s, ViewIdx: %d"), *InViewport->GetId(), InContextNum);
+			UE_LOGF(LogDisplayClusterViewport, Verbose, "Couldn't compute preview parameters for Viewport %ls, ViewIdx: %d", *InViewport->GetId(), InContextNum);
 		}
 
 		return false;

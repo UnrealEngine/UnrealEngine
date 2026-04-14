@@ -41,7 +41,7 @@ FGDKUserManager::FGDKUserManager()
 	// resize the array of seats to accommodate all potential users
 	uint32_t MaxUsers = 0;
 	HRESULT Result = XUserGetMaxUsers(&MaxUsers);
-	UE_CLOG(FAILED(Result), LogGDKUserManager, Warning, TEXT("FGDKUserManager::Init - XUserGetMaxUsers - Error: (0x%0.8X)."), Result);
+	UE_CLOGF(FAILED(Result), LogGDKUserManager, Warning, "FGDKUserManager::Init - XUserGetMaxUsers - Error: (0x%0.8X).", Result);
 	Seats.AddDefaulted(MaxUsers + 1); //allowing one extra seat to hold all unpaired devices
 	
 	// add callbacks
@@ -89,14 +89,14 @@ void FGDKUserManager::PickUserAsync(XUserAddOptions Options, FGDKPickUserComplet
 		[Options](XAsyncBlock* Block)
 		{
 			HRESULT hResult = XUserAddAsync(Options, Block);
-			UE_CLOG(FAILED(hResult), LogGDKUserManager, Warning, TEXT("XUserAddAsync failed: 0x%0.8X"), hResult);
+			UE_CLOGF(FAILED(hResult), LogGDKUserManager, Warning, "XUserAddAsync failed: 0x%0.8X", hResult);
 			return hResult;
 		},
 		[this, Options, OnPickUserCompleteDelegate] (XAsyncBlock* Block)
 		{
 			FGDKUserHandle User;
 			HRESULT hResult = XUserAddResult(Block, User.GetInitReference());
-			UE_CLOG(FAILED(hResult) && (hResult != E_ACCESSDENIED), LogGDKUserManager, Warning, TEXT("XUserAddResult failed: 0x%0.8X"), hResult);
+			UE_CLOGF(FAILED(hResult) && (hResult != E_ACCESSDENIED), LogGDKUserManager, Warning, "XUserAddResult failed: 0x%0.8X", hResult);
 			HandleXUserAddComplete(Options, hResult, User, OnPickUserCompleteDelegate);
 		}
 	);
@@ -119,7 +119,7 @@ void FGDKUserManager::HandleXUserAddComplete(XUserAddOptions Options, HRESULT hR
 	{
 		uint64 UserId;
 		hResult = XUserGetId(User, &UserId);
-		UE_CLOG(FAILED(hResult), LogGDKUserManager, Warning, TEXT("XUserGetId failed: 0x%0.8X"), hResult);
+		UE_CLOGF(FAILED(hResult), LogGDKUserManager, Warning, "XUserGetId failed: 0x%0.8X", hResult);
 	}
 
 	if (hResult == E_GAMEUSER_RESOLVE_USER_ISSUE_REQUIRED && !FApp::IsUnattended())
@@ -137,13 +137,13 @@ void FGDKUserManager::ResolveUserIssueWithUiAsync(FGDKUserHandle User, FGDKPickU
 		[User](XAsyncBlock* Block)
 		{
 			HRESULT hResult = XUserResolveIssueWithUiAsync(User, nullptr, Block);
-			UE_CLOG(FAILED(hResult), LogGDKUserManager, Warning, TEXT("XUserResolveIssueWithUiAsync failed: 0x%0.8X"), hResult);
+			UE_CLOGF(FAILED(hResult), LogGDKUserManager, Warning, "XUserResolveIssueWithUiAsync failed: 0x%0.8X", hResult);
 			return hResult;
 		},
 		[this, OnPickUserCompleteDelegate, User] (XAsyncBlock* Block)
 		{
 			HRESULT hResult = XUserResolveIssueWithUiResult(Block);
-			UE_CLOG(FAILED(hResult) && (hResult != E_ACCESSDENIED), LogGDKUserManager, Warning, TEXT("XUserResolveIssueWithUiResult failed: 0x%0.8X"), hResult);
+			UE_CLOGF(FAILED(hResult) && (hResult != E_ACCESSDENIED), LogGDKUserManager, Warning, "XUserResolveIssueWithUiResult failed: 0x%0.8X", hResult);
 			HandleResolveUserIssueWithUiComplete(hResult, User, OnPickUserCompleteDelegate);
 		}
 	);
@@ -181,7 +181,7 @@ void FGDKUserManager::PickUserAsyncComplete(HRESULT hResult, FGDKUserHandle User
 		int32 SeatIndex = FindSeatForUser(User);
 		check(SeatIndex != INDEX_NONE);
 			
-		UE_LOG(LogGDKUserManager, Log, TEXT("New user %s[%d] signed in via callback"), *LexToString(User), SeatIndex);
+		UE_LOGF(LogGDKUserManager, Log, "New user %ls[%d] signed in via callback", *LexToString(User), SeatIndex);
 		AutoDebugDump(TEXT("After (via PickUser Callback)"), EDebugDumpType::AfterStateChange);
 	}
 
@@ -208,7 +208,7 @@ void FGDKUserManager::AddDefaultUser()
 	{
 		uint64 UserId;
 		hResult = XUserGetId(User, &UserId);
-		UE_CLOG(FAILED(hResult), LogGDKUserManager, Warning, TEXT("Failed to get xuid for default user"));
+		UE_CLOGF(FAILED(hResult), LogGDKUserManager, Warning, "Failed to get xuid for default user");
 	}
 
 	// check final result
@@ -229,10 +229,10 @@ void FGDKUserManager::AddDefaultUser()
 	else
 	{
 		//NB. if you see E_ABORT here, and the Xbox live login dialog box gave error code 0x87DD0005 it probably means this Device Family isn't enabled for Xbox Live in Partner Center -> Xbox Live -> Xbox Live Settings
-		UE_LOG(LogGDKUserManager, Warning, TEXT("Failed to add default user. Error 0x%X"), hResult);
-		UE_CLOG((hResult == E_GAMEUSER_NO_DEFAULT_USER),             LogGDKUserManager, Warning, TEXT("No default user."));
-		UE_CLOG((hResult == E_GAMEUSER_NO_PACKAGE_IDENTITY),         LogGDKUserManager, Warning, TEXT("No package identity"));
-		UE_CLOG((hResult == E_GAMEUSER_RESOLVE_USER_ISSUE_REQUIRED), LogGDKUserManager, Warning, TEXT("Not allowed to display user resolve UI.") );
+		UE_LOGF(LogGDKUserManager, Warning, "Failed to add default user. Error 0x%X", hResult);
+		UE_CLOGF((hResult == E_GAMEUSER_NO_DEFAULT_USER),             LogGDKUserManager, Warning, "No default user.");
+		UE_CLOGF((hResult == E_GAMEUSER_NO_PACKAGE_IDENTITY),         LogGDKUserManager, Warning, "No package identity");
+		UE_CLOGF((hResult == E_GAMEUSER_RESOLVE_USER_ISSUE_REQUIRED), LogGDKUserManager, Warning, "Not allowed to display user resolve UI." );
 	}
 }
 
@@ -314,7 +314,7 @@ int32 FGDKUserManager::FindSeatForUser( const FGDKUserHandle& Handle)
 		XUserLocalId UserLocalId;
 		if (SUCCEEDED(XUserGetLocalId(Handle, &UserLocalId)) && SignedOutXUserLocalIds.Contains(UserLocalId.value))
 		{
-			UE_LOG(LogGDKUserManager, Log, TEXT("Will not assign seat to signed-out user %s"), *LexToString(Handle) );
+			UE_LOGF(LogGDKUserManager, Log, "Will not assign seat to signed-out user %ls", *LexToString(Handle) );
 			return INDEX_NONE;
 		}
 
@@ -325,7 +325,7 @@ int32 FGDKUserManager::FindSeatForUser( const FGDKUserHandle& Handle)
 		check(SeatIndex != INDEX_NONE);
 		Seats[SeatIndex].PairedUserHandle = Handle;
 
-		UE_LOG(LogGDKUserManager, Log, TEXT("Assigning user %s to seat %d"), *LexToString(Handle), SeatIndex);
+		UE_LOGF(LogGDKUserManager, Log, "Assigning user %ls to seat %d", *LexToString(Handle), SeatIndex);
 		AutoDebugDump(TEXT("After AssignSeatForUser"), EDebugDumpType::AfterStateChange);
 
 		BroadcastUserAddedOnGameThread(SeatIndex);
@@ -409,7 +409,7 @@ void FGDKUserManager::OnUserChange(XUserLocalId UserLocalId, XUserChangeEvent Ev
 		int32 SeatIndex = GetCurrentSeatForUser(UserHandle);
 		if (SeatIndex != INDEX_NONE)
 		{
-			UE_LOG(LogGDKUserManager, Log, TEXT("User %s[%d] signing out via callback"), *LexToString(UserHandle), SeatIndex);
+			UE_LOGF(LogGDKUserManager, Log, "User %ls[%d] signing out via callback", *LexToString(UserHandle), SeatIndex);
 			RemoveUserOnGameThread(SeatIndex);
 		}
 	}
@@ -422,7 +422,7 @@ void FGDKUserManager::BroadcastUserAddedOnGameThread(int32 SeatIndex)
 	{
 		// we are on the gamethread - signal the delegate directly
 		FCoreDelegates::OnUserLoginChangedEvent.Broadcast(true, GetPlatformIdForSeat(SeatIndex), SeatIndex);
-		UE_CLOG( GGDKUserAutoDebugDump != 0, LogGDKUserManager, Log, TEXT("\n**** FCoreDelegates::OnUserLoginChangedEvent - User %d Login ****\n"), SeatIndex );
+		UE_CLOGF( GGDKUserAutoDebugDump != 0, LogGDKUserManager, Log, "\n**** FCoreDelegates::OnUserLoginChangedEvent - User %d Login ****\n", SeatIndex );
 	}
 	else 
 	{
@@ -441,10 +441,10 @@ void FGDKUserManager::RemoveUserOnGameThread(int32 SeatIndex)
 	{
 		// we are on the gamethread - remove the user
 		AutoDebugDump(TEXT("Before User Remove"), EDebugDumpType::BeforeStateChange);
-		UE_LOG(LogGDKUserManager, Log, TEXT("User %s (%d) signed out"), *LexToString(Seats[SeatIndex].PairedUserHandle), SeatIndex);
+		UE_LOGF(LogGDKUserManager, Log, "User %ls (%d) signed out", *LexToString(Seats[SeatIndex].PairedUserHandle), SeatIndex);
 
 		FCoreDelegates::OnUserLoginChangedEvent.Broadcast(false, GetPlatformIdForSeat(SeatIndex), SeatIndex);
-		UE_CLOG( GGDKUserAutoDebugDump != 0, LogGDKUserManager, Log, TEXT("\n**** FCoreDelegates::OnUserLoginChangedEvent - User %d Logout ****\n"), SeatIndex );
+		UE_CLOGF( GGDKUserAutoDebugDump != 0, LogGDKUserManager, Log, "\n**** FCoreDelegates::OnUserLoginChangedEvent - User %d Logout ****\n", SeatIndex );
 
 		{
 			FScopeLock Lock(&StateLock);
@@ -483,7 +483,7 @@ void FGDKUserManager::DebugDump( const TCHAR* BannerMessage, EDebugDumpType::Typ
 	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (debug only) XUserFindForDevice isn't safe to call on time-sensitive threads
 
 	// write banner
-	UE_LOG( LogGDKUserManager, Log, TEXT("*** GDK User Manager : %s ***"), BannerMessage ? BannerMessage : TEXT("") );
+	UE_LOGF( LogGDKUserManager, Log, "*** GDK User Manager : %ls ***", BannerMessage ? BannerMessage : TEXT("") );
 
 	// helper lambda to write out empty spans
 	int EmptyRangeStart = INDEX_NONE;
@@ -493,11 +493,11 @@ void FGDKUserManager::DebugDump( const TCHAR* BannerMessage, EDebugDumpType::Typ
 		{
 			if (EmptyRangeStart == SeatIndex - 1)
 			{
-				UE_LOG(LogGDKUserManager, Log, TEXT("\t\t%d - empty"), EmptyRangeStart);
+				UE_LOGF(LogGDKUserManager, Log, "\t\t%d - empty", EmptyRangeStart);
 			}
 			else
 			{
-				UE_LOG(LogGDKUserManager, Log, TEXT("\t\t%d-%d : empty"), EmptyRangeStart, SeatIndex - 1);
+				UE_LOGF(LogGDKUserManager, Log, "\t\t%d-%d : empty", EmptyRangeStart, SeatIndex - 1);
 			}
 			EmptyRangeStart = INDEX_NONE;
 		}
@@ -523,7 +523,7 @@ void FGDKUserManager::DebugDump( const TCHAR* BannerMessage, EDebugDumpType::Typ
 		}
 		if (!bIsEmpty)
 		{
-			UE_LOG(LogGDKUserManager, Log, TEXT("\t\t%d : %s"), SeatIndex, *LexToString(Seat.PairedUserHandle));
+			UE_LOGF(LogGDKUserManager, Log, "\t\t%d : %ls", SeatIndex, *LexToString(Seat.PairedUserHandle));
 		}
 	}
 	WriteEmptyItems(Seats.Num());
@@ -538,7 +538,7 @@ void FGDKUserManager::DebugDump( const TCHAR* BannerMessage, EDebugDumpType::Typ
 			HRESULT Result = XUserGetState(Seat.PairedUserHandle, &State);
 			if (SUCCEEDED(Result))
 			{
-				UE_CLOG(State != XUserState::SignedIn, LogGDKUserManager, Warning, TEXT("User in seat %d is not signed in (%d)"), SeatIndex, State);
+				UE_CLOGF(State != XUserState::SignedIn, LogGDKUserManager, Warning, "User in seat %d is not signed in (%d)", SeatIndex, State);
 			}
 			else if (Result == E_GAMERUNTIME_SUSPENDED)
 			{
@@ -546,13 +546,13 @@ void FGDKUserManager::DebugDump( const TCHAR* BannerMessage, EDebugDumpType::Typ
 			}
 			else
 			{
-				UE_LOG(LogGDKUserManager, Warning, TEXT("Failed to get user state for user in seat %d : HR=0x%X"), SeatIndex, Result );
+				UE_LOGF(LogGDKUserManager, Warning, "Failed to get user state for user in seat %d : HR=0x%X", SeatIndex, Result );
 			}
 		}
 	}
 
 	// done
-	UE_LOG( LogGDKUserManager, Log, TEXT("****************************************************\n") );
+	UE_LOGF( LogGDKUserManager, Log, "****************************************************\n" );
 
 }
 

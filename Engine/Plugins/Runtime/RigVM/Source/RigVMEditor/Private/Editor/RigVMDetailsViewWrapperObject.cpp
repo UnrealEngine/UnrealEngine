@@ -981,7 +981,7 @@ void URigVMDetailsViewWrapperObject::SetContentForPin(URigVMPin* InPin)
 
 		virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("Error Importing To Hierarchy: %s"), V);
+			UE_LOGF(LogRigVMDeveloper, Error, "Error Importing To Hierarchy: %ls", V);
 			NumErrors++;
 		}
 	};

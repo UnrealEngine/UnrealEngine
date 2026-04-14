@@ -80,7 +80,7 @@ APlayerController* UGauntletTestController::GetFirstPlayerController() const
 
 void UGauntletTestController::EndTest(int32 ExitCode /*= 0*/)
 {
-	UE_LOG(LogGauntlet, Display, TEXT("**** TEST COMPLETE. EXIT CODE: %d ****"), ExitCode);
+	UE_LOGF(LogGauntlet, Display, "**** TEST COMPLETE. EXIT CODE: %d ****", ExitCode);
 	// we flush logs because we don't (currently...) want to treat shutdown errors as failures
 	GLog->FlushThreadedLogs();
 #if WITH_EDITOR

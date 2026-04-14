@@ -864,10 +864,10 @@ bool FPerforceConnection::Login(const FPerforceConnectionInfo& InConnectionInfo)
 
 	if (ResultInfo.HasErrors())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Login failed"));
+		UE_LOGF(LogSourceControl, Error, "Login failed");
 		for (const FText& ErrorMessage : ResultInfo.ErrorMessages)
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("%s"), *ErrorMessage.ToString());
+			UE_LOGF(LogSourceControl, Error, "%ls", *ErrorMessage.ToString());
 		}
 	}
 
@@ -1083,7 +1083,7 @@ bool FPerforceConnection::GetWorkspaces(const FPerforceConnectionInfo& InConnect
 				}
 				else
 				{
-					UE_LOG(LogSourceControl, Verbose, TEXT(" %s client specs rejected due to host name mismatch (%s)"), *ClientName, *HostName);
+					UE_LOGF(LogSourceControl, Verbose, " %ls client specs rejected due to host name mismatch (%ls)", *ClientName, *HostName);
 				}
 			}
 		}
@@ -1122,7 +1122,7 @@ bool FPerforceConnection::GetProjectWorkspaces(const FPerforceConnectionInfo& In
 			}
 			else
 			{
-				UE_LOG(LogSourceControl, Verbose, TEXT(" %s client specs rejected due to root directory mismatch (%s)"), *WorkspaceInfo.Name, *WorkspaceInfo.RootDir);
+				UE_LOGF(LogSourceControl, Verbose, " %ls client specs rejected due to root directory mismatch (%ls)", *WorkspaceInfo.Name, *WorkspaceInfo.RootDir);
 			}
 		}
 
@@ -1159,8 +1159,8 @@ void FPerforceConnection::Disconnect()
 	{
 		StrBuf ErrorMessage;
 		P4Error.Fmt(&ErrorMessage);
-		UE_LOG(LogSourceControl, Error, TEXT("P4ERROR: Failed to disconnect from Server."));
-		UE_LOG(LogSourceControl, Error, TEXT("%s"), TO_TCHAR(ErrorMessage.Text(), bIsUnicode));
+		UE_LOGF(LogSourceControl, Error, "P4ERROR: Failed to disconnect from Server.");
+		UE_LOGF(LogSourceControl, Error, "%ls", TO_TCHAR(ErrorMessage.Text(), bIsUnicode));
 	}
 }
 
@@ -1210,7 +1210,7 @@ bool FPerforceConnection::RunCommand(	const FString& InCommand, const TArray<FSt
 
 	if (bLogCommandDetails)
 	{
-		UE_LOG( LogSourceControl, Log, TEXT("Attempting 'p4 %s'"), *FullCommand );
+		UE_LOGF( LogSourceControl, Log, "Attempting 'p4 %ls'", *FullCommand );
 	}
 
 	double SCCStartTime = FPlatformTime::Seconds();
@@ -1263,11 +1263,11 @@ bool FPerforceConnection::RunCommand(	const FString& InCommand, const TArray<FSt
 		const double ExecutionTime = FPlatformTime::Seconds() - SCCStartTime;
 		if (ExecutionTime >= 0.1)
 		{
-			UE_LOG(LogSourceControl, Log, TEXT("P4 execution time: %0.4f seconds. Command: %s"), ExecutionTime, *FullCommand);
+			UE_LOGF(LogSourceControl, Log, "P4 execution time: %0.4f seconds. Command: %ls", ExecutionTime, *FullCommand);
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, VeryVerbose, TEXT("P4 execution time: %0.4f seconds. Command: %s"), ExecutionTime, *FullCommand);
+			UE_LOGF(LogSourceControl, VeryVerbose, "P4 execution time: %0.4f seconds. Command: %ls", ExecutionTime, *FullCommand);
 		}
 	}
 
@@ -1376,7 +1376,7 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 	//Connection assumed successful
 	bEstablishedConnection = true;
 
-	UE_LOG(LogSourceControl, Verbose, TEXT("Attempting P4 connection: %s/%s"), *InConnectionInfo.Port, *InConnectionInfo.UserName);
+	UE_LOGF(LogSourceControl, Verbose, "Attempting P4 connection: %ls/%ls", *InConnectionInfo.Port, *InConnectionInfo.UserName);
 
 	P4Client.SetProg("UE");
 	P4Client.SetProtocol("tag", "");
@@ -1388,17 +1388,17 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 	Error P4Error;
 	if(InConnectionInfo.HostOverride.Len() > 0)
 	{
-		UE_LOG(LogSourceControl, Verbose, TEXT(" ... overriding host" ));
+		UE_LOGF(LogSourceControl, Verbose, " ... overriding host");
 		P4Client.SetHost(TCHAR_TO_ANSI(*InConnectionInfo.HostOverride));
 	}
 
-	UE_LOG(LogSourceControl, Verbose, TEXT(" ... connecting" ));
+	UE_LOGF(LogSourceControl, Verbose, " ... connecting");
 
 	//execute the connection to perforce using the above settings
 	P4Client.Init(&P4Error);
 
 	//ensure the connection is valid
-	UE_LOG(LogSourceControl, Verbose, TEXT(" ... validating connection" ));
+	UE_LOGF(LogSourceControl, Verbose, " ... validating connection");
 	if (P4Error.Test())
 	{
 		bEstablishedConnection = false;
@@ -1412,8 +1412,8 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("P4ERROR: Invalid connection to server."));
-			UE_LOG(LogSourceControl, Error, TEXT("%s"), ANSI_TO_TCHAR(ErrorMessage.Text()));
+			UE_LOGF(LogSourceControl, Error, "P4ERROR: Invalid connection to server.");
+			UE_LOGF(LogSourceControl, Error, "%ls", ANSI_TO_TCHAR(ErrorMessage.Text()));
 		}
 	}
 	else
@@ -1424,7 +1424,7 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 		bool bConnectionDropped = false;
 		const ERunCommandFlags RunFlags = ERunCommandFlags::DisableCommandLogging;
 
-		UE_LOG(LogSourceControl, Verbose, TEXT(" ... checking unicode status" ));
+		UE_LOGF(LogSourceControl, Verbose, " ... checking unicode status");
 
 		if (RunCommand(TEXT("info"), Params, Records, nullptr, DummyResultInfo, FOnIsCancelled(), bConnectionDropped, RunFlags))
 		{
@@ -1433,7 +1433,7 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 			if(bIsUnicode)
 			{
 				P4Client.SetTrans(CharSetApi::UTF_8);
-				UE_LOG(LogSourceControl, Verbose, TEXT(" server is unicode" ));
+				UE_LOGF(LogSourceControl, Verbose, " server is unicode");
 			}
 
 			// Now we know our unicode status we can gather the client root
@@ -1457,11 +1457,11 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 			P4Client.SetCwd(FROM_TCHAR(*FPaths::RootDir(), bIsUnicode));
 
 			// Gather the client root
-			UE_LOG(LogSourceControl, Verbose, TEXT(" ... getting info" ));
+			UE_LOGF(LogSourceControl, Verbose, " ... getting info");
 			bConnectionDropped = false;
 			if (RunCommand(TEXT("info"), Params, Records, nullptr, DummyResultInfo, FOnIsCancelled(), bConnectionDropped, RunFlags))
 			{
-				UE_LOG(LogSourceControl, Verbose, TEXT(" ... getting clientroot" ));
+				UE_LOGF(LogSourceControl, Verbose, " ... getting clientroot");
 				ClientRoot = Records[0](TEXT("clientRoot"));
 
 				// Make sure that workspace roots end with a seperator or are null

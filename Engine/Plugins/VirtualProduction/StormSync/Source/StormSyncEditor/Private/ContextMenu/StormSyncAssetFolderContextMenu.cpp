@@ -30,13 +30,13 @@
 
 void FStormSyncAssetFolderContextMenu::Initialize()
 {
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("FStormSyncAssetFolderContextMenu::Initialize - ..."));
+	UE_LOGF(LogStormSyncEditor, Verbose, "FStormSyncAssetFolderContextMenu::Initialize - ...");
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateSP(this, &FStormSyncAssetFolderContextMenu::RegisterMenus));
 }
 
 void FStormSyncAssetFolderContextMenu::Shutdown()
 {
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("FStormSyncAssetFolderContextMenu::Shutdown - ..."));
+	UE_LOGF(LogStormSyncEditor, Verbose, "FStormSyncAssetFolderContextMenu::Shutdown - ...");
 }
 
 void FStormSyncAssetFolderContextMenu::BuildPushAssetsMenuSection(FMenuBuilder& InMenuBuilder, const TArray<FName> InPackageNames, const bool bInIsPushing)
@@ -109,7 +109,7 @@ TArray<FAssetData> FStormSyncAssetFolderContextMenu::GetDirtyAssets(const TArray
 
 		if (!AssetRegistry.GetAssetsByPackageName(PackageName, Assets))
 		{
-			UE_LOG(LogStormSyncEditor, Warning, TEXT("FStormSyncAssetFolderContextMenu::HasDirtyAssets - GetAssetsByPackageName failed to load assets for %s"), *PackageName.ToString());
+			UE_LOGF(LogStormSyncEditor, Warning, "FStormSyncAssetFolderContextMenu::HasDirtyAssets - GetAssetsByPackageName failed to load assets for %ls", *PackageName.ToString());
 			continue;
 		}
 
@@ -158,7 +158,7 @@ TArray<FAssetData> FStormSyncAssetFolderContextMenu::GetDirtyAssets(const TArray
 
 void FStormSyncAssetFolderContextMenu::RegisterMenus()
 {
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("FStormSyncAssetFolderContextMenu::RegisterMenus"));
+	UE_LOGF(LogStormSyncEditor, Verbose, "FStormSyncAssetFolderContextMenu::RegisterMenus");
 
 	if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.FolderContextMenu"))
 	{
@@ -187,7 +187,7 @@ void FStormSyncAssetFolderContextMenu::RegisterMenus()
 
 void FStormSyncAssetFolderContextMenu::PopulateAssetFolderContextMenu(UToolMenu* InMenu) const
 {
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("FStormSyncAssetFolderContextMenu::PopulateAssetFolderContextMenu - InMenu: %s"), *GetNameSafe(InMenu));
+	UE_LOGF(LogStormSyncEditor, Verbose, "FStormSyncAssetFolderContextMenu::PopulateAssetFolderContextMenu - InMenu: %ls", *GetNameSafe(InMenu));
 	check(InMenu);
 
 	const UContentBrowserDataMenuContext_FolderMenu* ContextObject = InMenu->FindContext<UContentBrowserDataMenuContext_FolderMenu>();
@@ -198,17 +198,17 @@ void FStormSyncAssetFolderContextMenu::PopulateAssetFolderContextMenu(UToolMenu*
 	TArray<FString> SelectedAssetPackages;
 	GetSelectedFilesAndFolders(InMenu, SelectedPackagePaths, SelectedAssetPackages);
 
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("FStormSyncAssetFolderContextMenu::PopulateAssetFolderContextMenu - Result ..."));
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("\tSelectedPackagePaths: %d"), SelectedPackagePaths.Num());
+	UE_LOGF(LogStormSyncEditor, Verbose, "FStormSyncAssetFolderContextMenu::PopulateAssetFolderContextMenu - Result ...");
+	UE_LOGF(LogStormSyncEditor, Verbose, "\tSelectedPackagePaths: %d", SelectedPackagePaths.Num());
 	for (const FString& SelectedPackagePath : SelectedPackagePaths)
 	{
-		UE_LOG(LogStormSyncEditor, Verbose, TEXT("\t- %s"), *SelectedPackagePath);
+		UE_LOGF(LogStormSyncEditor, Verbose, "\t- %ls", *SelectedPackagePath);
 	}
 
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("\tSelectedAssetPackages: %d"), SelectedAssetPackages.Num());
+	UE_LOGF(LogStormSyncEditor, Verbose, "\tSelectedAssetPackages: %d", SelectedAssetPackages.Num());
 	for (const FString& SelectedAssetPackage : SelectedAssetPackages)
 	{
-		UE_LOG(LogStormSyncEditor, Verbose, TEXT("\t- %s"), *SelectedAssetPackage);
+		UE_LOGF(LogStormSyncEditor, Verbose, "\t- %ls", *SelectedAssetPackage);
 	}
 	
 	AddFolderMenuOptions(InMenu, SelectedPackagePaths, SelectedAssetPackages);
@@ -216,7 +216,7 @@ void FStormSyncAssetFolderContextMenu::PopulateAssetFolderContextMenu(UToolMenu*
 
 void FStormSyncAssetFolderContextMenu::PopulateAssetFileContextMenu(UToolMenu* InMenu)
 {
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("FStormSyncAssetFolderContextMenu::PopulateAssetFileContextMenu - InMenu: %s"), *GetNameSafe(InMenu));
+	UE_LOGF(LogStormSyncEditor, Verbose, "FStormSyncAssetFolderContextMenu::PopulateAssetFileContextMenu - InMenu: %ls", *GetNameSafe(InMenu));
 	check(InMenu);
 
 	const UContentBrowserDataMenuContext_FileMenu* ContextObject = InMenu->FindContext<UContentBrowserDataMenuContext_FileMenu>();
@@ -226,11 +226,11 @@ void FStormSyncAssetFolderContextMenu::PopulateAssetFileContextMenu(UToolMenu* I
 	TArray<FName> SelectedAssetPackages;
 	GetSelectedFiles(InMenu, SelectedAssetPackages);
 
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("FStormSyncAssetFolderContextMenu::PopulateAssetFileContextMenu - Result ..."));
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("\tSelectedAssetPackages: %d"), SelectedAssetPackages.Num());
+	UE_LOGF(LogStormSyncEditor, Verbose, "FStormSyncAssetFolderContextMenu::PopulateAssetFileContextMenu - Result ...");
+	UE_LOGF(LogStormSyncEditor, Verbose, "\tSelectedAssetPackages: %d", SelectedAssetPackages.Num());
 	for (const FName& SelectedPackageName : SelectedAssetPackages)
 	{
-		UE_LOG(LogStormSyncEditor, Verbose, TEXT("\t- %s"), *SelectedPackageName.ToString());
+		UE_LOGF(LogStormSyncEditor, Verbose, "\t- %ls", *SelectedPackageName.ToString());
 	}
 
 	AddFileMenuOptions(InMenu, SelectedAssetPackages);
@@ -441,7 +441,7 @@ void FStormSyncAssetFolderContextMenu::GetSelectedAssetsInPaths(const TArray<FSt
 
 void FStormSyncAssetFolderContextMenu::GetSelectedFilesAndFolders(const UToolMenu* InMenu, TArray<FString>& OutSelectedPackagePaths, TArray<FString>& OutSelectedAssetPackages) const
 {
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("FStormSyncAssetFolderContextMenu::GetSelectedFilesAndFolders - InMenu: %s"), *GetNameSafe(InMenu));
+	UE_LOGF(LogStormSyncEditor, Verbose, "FStormSyncAssetFolderContextMenu::GetSelectedFilesAndFolders - InMenu: %ls", *GetNameSafe(InMenu));
 	check(InMenu);
 
 	const UContentBrowserDataMenuContext_FolderMenu* ContextObject = InMenu->FindContext<UContentBrowserDataMenuContext_FolderMenu>();
@@ -480,7 +480,7 @@ void FStormSyncAssetFolderContextMenu::GetSelectedFilesAndFolders(const UToolMen
 
 void FStormSyncAssetFolderContextMenu::GetSelectedFiles(const UToolMenu* InMenu, TArray<FString>& OutSelectedAssetPackages) const
 {
-	UE_LOG(LogStormSyncEditor, Verbose, TEXT("FStormSyncAssetFolderContextMenu::GetSelectedFiles - InMenu: %s"), *GetNameSafe(InMenu));
+	UE_LOGF(LogStormSyncEditor, Verbose, "FStormSyncAssetFolderContextMenu::GetSelectedFiles - InMenu: %ls", *GetNameSafe(InMenu));
 	check(InMenu);
 
 	const UContentBrowserDataMenuContext_FileMenu* ContextObject = InMenu->FindContext<UContentBrowserDataMenuContext_FileMenu>();
@@ -558,7 +558,7 @@ void FStormSyncAssetFolderContextMenu::BuildPushAssetsMenuEntries(FMenuBuilder& 
 		FMessageAddress ClientAddress;
 		if (!FMessageAddress::Parse(ClientAddressId, ClientAddress))
 		{
-			UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::BuildPushAssetsMenuEntries - Error parsing message address for storm sync client with id \"%s\""), *ClientAddressId);
+			UE_LOGF(LogStormSyncEditor, Error, "FStormSyncAssetFolderContextMenu::BuildPushAssetsMenuEntries - Error parsing message address for storm sync client with id \"%ls\"", *ClientAddressId);
 			continue;
 		}
 
@@ -607,10 +607,10 @@ void FStormSyncAssetFolderContextMenu::BuildPushAssetsMenuEntries(FMenuBuilder& 
 
 void FStormSyncAssetFolderContextMenu::ExecuteSyncAssetsAction(TArray<FName> InPackageNames)
 {
-	UE_LOG(LogStormSyncEditor, Display, TEXT("FStormSyncAssetFolderContextMenu::ExecuteSyncAssetsAction - Package names %d"), InPackageNames.Num());
+	UE_LOGF(LogStormSyncEditor, Display, "FStormSyncAssetFolderContextMenu::ExecuteSyncAssetsAction - Package names %d", InPackageNames.Num());
 	for (FName PackageName : InPackageNames)
 	{
-		UE_LOG(LogStormSyncEditor, Display, TEXT("\t- Package name: %s"), *PackageName.ToString());
+		UE_LOGF(LogStormSyncEditor, Display, "\t- Package name: %ls", *PackageName.ToString());
 	}
 
 	// Note: We sync with a dummy package descriptor, next iterations could add in there an additional UI step.
@@ -621,12 +621,12 @@ void FStormSyncAssetFolderContextMenu::ExecuteSyncAssetsAction(TArray<FName> InP
 
 void FStormSyncAssetFolderContextMenu::ExecutePushAssetsAction(TArray<FName> InPackageNames, FString InMessageAddressId)
 {
-	UE_LOG(LogStormSyncEditor, Display, TEXT("FStormSyncAssetFolderContextMenu::ExecutePushAssetsAction to %s - Package names %d"), *InMessageAddressId, InPackageNames.Num());
+	UE_LOGF(LogStormSyncEditor, Display, "FStormSyncAssetFolderContextMenu::ExecutePushAssetsAction to %ls - Package names %d", *InMessageAddressId, InPackageNames.Num());
 
 	FMessageAddress RemoteMessageAddress;
 	if (!FMessageAddress::Parse(InMessageAddressId, RemoteMessageAddress))
 	{
-		UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::ExecutePushAssetsAction to %s - Unable to parse into a Message Address"), *InMessageAddressId);
+		UE_LOGF(LogStormSyncEditor, Error, "FStormSyncAssetFolderContextMenu::ExecutePushAssetsAction to %ls - Unable to parse into a Message Address", *InMessageAddressId);
 		return;
 	}
 
@@ -647,7 +647,7 @@ void FStormSyncAssetFolderContextMenu::ExecutePushAssetsAction(TArray<FName> InP
 	const FOnStormSyncPushComplete Delegate = FOnStormSyncPushComplete::CreateLambda([](const TSharedPtr<FStormSyncTransportPushResponse>& Response)
 	{
 		check(Response.IsValid())
-		UE_LOG(LogStormSyncEditor, Display, TEXT("FStormSyncAssetFolderContextMenu::ExecutePushAssetsAction - Got a response: %s"), *Response->ToString());
+		UE_LOGF(LogStormSyncEditor, Display, "FStormSyncAssetFolderContextMenu::ExecutePushAssetsAction - Got a response: %ls", *Response->ToString());
 		UStormSyncNotificationSubsystem::Get().HandlePushResponse(Response);
 	});
 	
@@ -657,12 +657,12 @@ void FStormSyncAssetFolderContextMenu::ExecutePushAssetsAction(TArray<FName> InP
 
 void FStormSyncAssetFolderContextMenu::ExecutePullAssetsAction(TArray<FName> InPackageNames, FString InMessageAddressId)
 {
-	UE_LOG(LogStormSyncEditor, Display, TEXT("FStormSyncAssetFolderContextMenu::ExecutePullAssetsAction to %s - Package names %d"), *InMessageAddressId, InPackageNames.Num());
+	UE_LOGF(LogStormSyncEditor, Display, "FStormSyncAssetFolderContextMenu::ExecutePullAssetsAction to %ls - Package names %d", *InMessageAddressId, InPackageNames.Num());
 
 	FMessageAddress RemoteMessageAddress;
 	if (!FMessageAddress::Parse(InMessageAddressId, RemoteMessageAddress))
 	{
-		UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::ExecutePullAssetsAction to %s - Unable to parse into a Message Address"), *InMessageAddressId);
+		UE_LOGF(LogStormSyncEditor, Error, "FStormSyncAssetFolderContextMenu::ExecutePullAssetsAction to %ls - Unable to parse into a Message Address", *InMessageAddressId);
 		return;
 	}
 
@@ -683,7 +683,7 @@ void FStormSyncAssetFolderContextMenu::ExecutePullAssetsAction(TArray<FName> InP
 	const FOnStormSyncPullComplete Delegate = FOnStormSyncPullComplete::CreateLambda([](const TSharedPtr<FStormSyncTransportPullResponse>& Response)
 	{
 		check(Response.IsValid())
-		UE_LOG(LogStormSyncEditor, Display, TEXT("FStormSyncAssetFolderContextMenu::ExecutePullAssetsAction - Got a response: %s"), *Response->ToString());
+		UE_LOGF(LogStormSyncEditor, Display, "FStormSyncAssetFolderContextMenu::ExecutePullAssetsAction - Got a response: %ls", *Response->ToString());
 		UStormSyncNotificationSubsystem::Get().HandlePullResponse(Response);
 	});
 	
@@ -693,18 +693,18 @@ void FStormSyncAssetFolderContextMenu::ExecutePullAssetsAction(TArray<FName> InP
 
 void FStormSyncAssetFolderContextMenu::ExecuteCompareWithAction(const TArray<FName> InPackageNames, const FString InMessageAddressId)
 {
-	UE_LOG(LogStormSyncEditor, Display, TEXT("FStormSyncAssetFolderContextMenu::ExecuteCompareWithAction to %s - Package names %d"), *InMessageAddressId, InPackageNames.Num());
+	UE_LOGF(LogStormSyncEditor, Display, "FStormSyncAssetFolderContextMenu::ExecuteCompareWithAction to %ls - Package names %d", *InMessageAddressId, InPackageNames.Num());
 
 	FMessageAddress RemoteAddress;
 	if (!FMessageAddress::Parse(InMessageAddressId, RemoteAddress))
 	{
-		UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::ExecuteCompareWithAction to %s - Unable to parse into a Message Address"), *InMessageAddressId);
+		UE_LOGF(LogStormSyncEditor, Error, "FStormSyncAssetFolderContextMenu::ExecuteCompareWithAction to %ls - Unable to parse into a Message Address", *InMessageAddressId);
 		return;
 	}
 
 	const FOnStormSyncRequestStatusComplete DoneDelegate = FOnStormSyncRequestStatusComplete::CreateLambda([](const TSharedPtr<FStormSyncTransportStatusResponse>& Response)
 	{
-		UE_LOG(LogStormSyncEditor, Display, TEXT("FStormSyncAssetFolderContextMenu::ExecuteCompareWithAction - Received response! %s"), *Response->ToString());
+		UE_LOGF(LogStormSyncEditor, Display, "FStormSyncAssetFolderContextMenu::ExecuteCompareWithAction - Received response! %ls", *Response->ToString());
 
 		// Prompt the user displaying all assets that are going to be migrated
 		SStormSyncStatusWidget::OpenDialog(Response.ToSharedRef());
@@ -715,7 +715,7 @@ void FStormSyncAssetFolderContextMenu::ExecuteCompareWithAction(const TArray<FNa
 
 void FStormSyncAssetFolderContextMenu::ExecuteExportAction(const TArray<FName> InPackageNames)
 {
-	UE_LOG(LogStormSyncEditor, Display, TEXT("FStormSyncAssetFolderContextMenu::ExecuteExportAction - Package names %d"), InPackageNames.Num());
+	UE_LOGF(LogStormSyncEditor, Display, "FStormSyncAssetFolderContextMenu::ExecuteExportAction - Package names %d", InPackageNames.Num());
 
 	// Form a full list of packages to move by including the dependencies of the supplied packages
 	TArray<FName> AllPackageNamesToMove;
@@ -728,7 +728,7 @@ void FStormSyncAssetFolderContextMenu::ExecuteExportAction(const TArray<FName> I
 		FText ErrorText;
 		if (!FStormSyncCoreUtils::GetDependenciesForPackages(InPackageNames, AllPackageNamesToMove, ErrorText))
 		{
-			UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::ExecuteExportAction - Failed to gather dependencies: %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncEditor, Error, "FStormSyncAssetFolderContextMenu::ExecuteExportAction - Failed to gather dependencies: %ls", *ErrorText.ToString());
 			WarnOnInvalidPackages(InPackageNames, LOCTEXT("Export_Warning_Notify_Heading", "Some files are invalid (not existing on disk)"));
 			return;
 		}
@@ -775,7 +775,7 @@ void FStormSyncAssetFolderContextMenu::OnExportWizardCompleted(const TArray<FNam
 	const FText ErrorHeadingText = LOCTEXT("Export_Error_Notify_Heading", "Error during export, some files were invalid (not existing on disk)");
 	if (!WarnOnInvalidPackages(InPackageNames, ErrorHeadingText, FAppStyle::GetBrush(TEXT("AssetEditor.CompileStatus.Overlay.Error"))))
 	{
-		UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - Some files are invalid, preventing export."));
+		UE_LOGF(LogStormSyncEditor, Error, "FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - Some files are invalid, preventing export.");
 		// Note: Opting to prevent operation by design when Settings' bFilterInvalidReferences is false (but use it to display warnings),
 		// this can arguably be changed to not prevent operations (pak buffer creation below) by filtering invalid refs no matter what (even if bFilterInvalidReferences
 		// is false)
@@ -790,7 +790,7 @@ void FStormSyncAssetFolderContextMenu::OnExportWizardCompleted(const TArray<FNam
 		TUniquePtr<FArchive> FileWriter(IFileManager::Get().CreateFileWriter(*InFilepath));
 		if (!FileWriter.IsValid())
 		{
-			UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - Error creating file writer"));
+			UE_LOGF(LogStormSyncEditor, Error, "FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - Error creating file writer");
 			return;
 		}
 		
@@ -805,13 +805,13 @@ void FStormSyncAssetFolderContextMenu::OnExportWizardCompleted(const TArray<FNam
 		{
 			FileWriter.Reset();
 			IFileManager::Get().Delete(*InFilepath);
-			UE_LOG(LogStormSyncEditor, Error, TEXT("FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - CreatePakBuffer Error: %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncEditor, Error, "FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - CreatePakBuffer Error: %ls", *ErrorText.ToString());
 			return;
 		}
 	}
 
 	// Notify user
-	UE_LOG(LogStormSyncEditor, Display, TEXT("FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - Created file %s"), *InFilepath);
+	UE_LOGF(LogStormSyncEditor, Display, "FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - Created file %ls", *InFilepath);
 
 	const FString DirectoryPath = FPaths::GetPath(InFilepath);
 	const FString BaseFilename = FPaths::GetBaseFilename(InFilepath);
@@ -828,9 +828,9 @@ void FStormSyncAssetFolderContextMenu::OnExportWizardCompleted(const TArray<FNam
 	Info.Hyperlink = FSimpleDelegate::CreateLambda([AbsolutePath]()
 	{
 		const FString HyperlinkTarget = TEXT("file://") / AbsolutePath;
-		UE_LOG(LogStormSyncEditor, 
+		UE_LOGF(LogStormSyncEditor, 
 			Verbose,
-			TEXT("FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - Clicked on \"Open Folder\" link with Directory: %s (HyperlinkTarget: %s)"),
+			"FStormSyncAssetFolderContextMenu::OnExportWizardCompleted - Clicked on \"Open Folder\" link with Directory: %ls (HyperlinkTarget: %ls)",
 			*AbsolutePath,
 			*HyperlinkTarget
 		);
@@ -866,7 +866,7 @@ bool FStormSyncAssetFolderContextMenu::WarnOnInvalidPackages(const TArray<FName>
 			FText::FromString(ErrorsFileList)
 		);
 			
-		UE_LOG(LogStormSyncEditor, Warning, TEXT("FStormSyncAssetFolderContextMenu::WarnOnInvalidPackages - %s"), *NotificationText.ToString());
+		UE_LOGF(LogStormSyncEditor, Warning, "FStormSyncAssetFolderContextMenu::WarnOnInvalidPackages - %ls", *NotificationText.ToString());
 
 		FNotificationInfo NotifyInfo(NotificationText);
 		NotifyInfo.WidthOverride = 480.f;

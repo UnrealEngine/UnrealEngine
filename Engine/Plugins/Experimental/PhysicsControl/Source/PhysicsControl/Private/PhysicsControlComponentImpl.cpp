@@ -60,7 +60,7 @@ bool UPhysicsControlComponent::GetBoneData(
 
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("Failed to find BoneIndex for %s in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning, "Failed to find BoneIndex for %ls in %ls", 
 			*InBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
@@ -76,11 +76,11 @@ bool UPhysicsControlComponent::GetBoneData(
 			OutPoseData = CachedSkeletalMeshData;
 			return true;
 		}
-		UE_LOG(LogPhysicsControl, Warning, 
-			TEXT("BoneIndex is out of range in %s"), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
+		UE_LOGF(LogPhysicsControl, Warning, 
+			"BoneIndex is out of range in %ls", GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 	}
-	UE_LOG(LogPhysicsControl, Warning, TEXT("Failed to find bone data for %s in %s"),
+	UE_LOGF(LogPhysicsControl, Warning, "Failed to find bone data for %ls in %ls",
 		*InBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	return false;
 }
@@ -100,7 +100,7 @@ bool UPhysicsControlComponent::GetModifiableBoneData(
 
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("Failed to find BoneIndex for %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "Failed to find BoneIndex for %ls in %ls",
 			*InBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
@@ -116,11 +116,11 @@ bool UPhysicsControlComponent::GetModifiableBoneData(
 			OutBoneData = &CachedSkeletalMeshData->BoneDatas[BoneIndex];
 			return true;
 		}
-		UE_LOG(LogPhysicsControl, Warning, TEXT("BoneIndex is out of range in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning, "BoneIndex is out of range in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 	}
-	UE_LOG(LogPhysicsControl, Warning, TEXT("Failed to find bone data for %s in %s"),
+	UE_LOGF(LogPhysicsControl, Warning, "Failed to find bone data for %ls in %ls",
 		*InBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	return false;
 }
@@ -377,7 +377,7 @@ bool UPhysicsControlComponent::RemoveSkeletalMeshReferenceForCaching(
 	check(InSkeletalMeshComponent);
 	if (!InSkeletalMeshComponent)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("Invalid skeletal mesh component in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning, "Invalid skeletal mesh component in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
@@ -398,7 +398,7 @@ bool UPhysicsControlComponent::RemoveSkeletalMeshReferenceForCaching(
 			return false;
 		}
 	}
-	UE_LOG(LogPhysicsControl, Warning, TEXT("Failed to remove skeletal mesh component reference for caching"));
+	UE_LOGF(LogPhysicsControl, Warning, "Failed to remove skeletal mesh component reference for caching");
 	return false;
 }
 
@@ -443,7 +443,7 @@ bool UPhysicsControlComponent::RemoveSkeletalMeshReferenceForModifier(
 	check(InSkeletalMeshComponent);
 	if (!InSkeletalMeshComponent)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("Invalid skeletal mesh component"));
+		UE_LOGF(LogPhysicsControl, Warning, "Invalid skeletal mesh component");
 		return false;
 	}
 
@@ -463,7 +463,7 @@ bool UPhysicsControlComponent::RemoveSkeletalMeshReferenceForModifier(
 			return false;
 		}
 	}
-	UE_LOG(LogPhysicsControl, Warning, TEXT("Failed to remove skeletal mesh component reference for modifier"));
+	UE_LOGF(LogPhysicsControl, Warning, "Failed to remove skeletal mesh component reference for modifier");
 	return false;
 }
 
@@ -731,7 +731,7 @@ void UPhysicsControlComponent::ApplyBodyModifier(FPhysicsBodyModifierRecord& Rec
 			// Default means do nothing, so let's do exactly that
 			break;
 		default:
-			UE_LOG(LogPhysicsControl, Warning, TEXT("Invalid movement type %d in %s"),
+			UE_LOGF(LogPhysicsControl, Warning, "Invalid movement type %d in %ls",
 				int(Record.BodyModifier.ModifierData.MovementType),
 				GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 			break;
@@ -809,7 +809,7 @@ bool UPhysicsControlComponent::DestroyControl(const FName Name, const EDestroyBe
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("DestroyControl - invalid control name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "DestroyControl - invalid control name %ls for %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;
@@ -835,7 +835,7 @@ bool UPhysicsControlComponent::DestroyBodyModifier(const FName Name, const EDest
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("DestroyBodyModifier - invalid modifier name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "DestroyBodyModifier - invalid modifier name %ls for %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;

@@ -43,11 +43,11 @@ void UAutomatedMaterialPerfTest::SetupTest()
 			SetupProfiling();
 
 			// Also load and verify the material plate mesh
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Loading material plate mesh: %s"), *Settings->MaterialPlate.ToString())
+			UE_LOGF(LogAutomatedPerfTest, Log, "Loading material plate mesh: %ls", *Settings->MaterialPlate.ToString())
 			UStaticMesh* LoadedMaterialPlateMesh = LoadObject<UStaticMesh>(NULL, *Settings->MaterialPlate.ToString(), NULL, LOAD_None, NULL);
 			if (LoadedMaterialPlateMesh == nullptr)
 			{
-				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to load the setting specified MaterialPlate '%s'. Exiting..."), 
+				UE_LOGF(LogAutomatedPerfTest, Error, "Failed to load the setting specified MaterialPlate '%ls'. Exiting...", 
 					*Settings->MaterialPlate.ToString());
 
 				EndTestFailure();
@@ -84,14 +84,14 @@ void UAutomatedMaterialPerfTest::SetupTest()
 			constexpr float MinPlateHalfExtentsCm = 1.0f;
 			if (PlateHalfWidth < MinPlateHalfExtentsCm)
 			{
-				UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Setting specified MaterialPlate '%s' extent '%f' are less than the minimum '%f'. Using '%f'."), 
+				UE_LOGF(LogAutomatedPerfTest, Warning, "Setting specified MaterialPlate '%ls' extent '%f' are less than the minimum '%f'. Using '%f'.", 
 					*Settings->MaterialPlate.ToString(), PlateHalfWidth, MinPlateHalfExtentsCm, MinPlateHalfExtentsCm);
 				PlateHalfWidth = MinPlateHalfExtentsCm;
 			}
 
 			float Scale = Settings->PlateDistanceFromCamera / PlateHalfWidth;
 
-			UE_LOG(LogAutomatedPerfTest, Verbose, TEXT("SizeY = %f, Scale = %f"), LoadedMaterialPlateMesh->GetBounds().BoxExtent.Y, Scale);
+			UE_LOGF(LogAutomatedPerfTest, Verbose, "SizeY = %f, Scale = %f", LoadedMaterialPlateMesh->GetBounds().BoxExtent.Y, Scale);
 			
 			MaterialPlate->SetActorScale3D(FVector(1.0, Scale, Scale));
 			
@@ -110,7 +110,7 @@ void UAutomatedMaterialPerfTest::SetupTest()
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Current Map Name %s is not the expected %s, loading the material performance test map"), *GetCurrentMap(), *Settings->MaterialPerformanceTestMap.GetAssetName())
+		UE_LOGF(LogAutomatedPerfTest, Log, "Current Map Name %ls is not the expected %ls, loading the material performance test map", *GetCurrentMap(), *Settings->MaterialPerformanceTestMap.GetAssetName())
 		OpenMaterialPerformanceTestMap();
 	}
 }
@@ -154,11 +154,11 @@ void UAutomatedMaterialPerfTest::SetUpNextMaterial()
 	// load the next material
 	FSoftObjectPath MaterialSoftObjectPath = Settings->MaterialsToTest[CurrentMaterialIndex];
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Loading material: %s"), *MaterialSoftObjectPath.ToString())
+	UE_LOGF(LogAutomatedPerfTest, Log, "Loading material: %ls", *MaterialSoftObjectPath.ToString())
 	CurrentMaterial = LoadObject<UMaterialInterface>(NULL, *MaterialSoftObjectPath.ToString(), NULL, LOAD_None, NULL);
 	check(CurrentMaterial);
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Applying material: %s"), *CurrentMaterial->GetName());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Applying material: %ls", *CurrentMaterial->GetName());
 	
 	MaterialPlate->GetStaticMeshComponent()->SetMaterial(0, CurrentMaterial);
 	
@@ -281,10 +281,10 @@ void UAutomatedMaterialPerfTest::OpenMaterialPerformanceTestMap() const
 	FString OptionsString;
 	if(!Settings->GameModeOverride.IsEmpty())
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Game Mode overridden to %s"), *Settings->GameModeOverride)
+		UE_LOGF(LogAutomatedPerfTest, Log, "Game Mode overridden to %ls", *Settings->GameModeOverride)
 		OptionsString += "game=" + Settings->GameModeOverride;
 	}
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Opening map %s%s"), *Settings->MaterialPerformanceTestMap.GetAssetName(), *OptionsString);
+	UE_LOGF(LogAutomatedPerfTest, Log, "Opening map %ls%ls", *Settings->MaterialPerformanceTestMap.GetAssetName(), *OptionsString);
 	UGameplayStatics::OpenLevel(AutomatedPerfTest::FindCurrentWorld(), *Settings->MaterialPerformanceTestMap.GetAssetName(), true, OptionsString);
 }

@@ -64,7 +64,7 @@ XrResult FOXRVisionOSInstance::Create(TSharedPtr<FOXRVisionOSInstance, ESPMode::
 		const char* ExtensionName = CreateInfo->enabledExtensionNames[i];
 		if (!OXRVisionOS->IsExtensionSupported(ExtensionName))
 		{
-			UE_LOG(LogOXRVisionOS, Error, TEXT("FOXRVisionOSInstance::Create required extension: %hs but it is not supported.  Instance creation failed."), ExtensionName);
+			UE_LOGF(LogOXRVisionOS, Error, "FOXRVisionOSInstance::Create required extension: %s but it is not supported.  Instance creation failed.", ExtensionName);
 			return XrResult::XR_ERROR_EXTENSION_NOT_PRESENT;
 		}
 	}
@@ -152,7 +152,7 @@ FOXRVisionOSInstance::~FOXRVisionOSInstance()
 
 	if (bCreateFailed)
 	{
-		UE_LOG(LogOXRVisionOS, Warning, TEXT("Destructing FOXRVisionOSInstance because instance create failed."));
+		UE_LOGF(LogOXRVisionOS, Warning, "Destructing FOXRVisionOSInstance because instance create failed.");
 	}
 	else
 	{
@@ -678,7 +678,7 @@ XrResult FOXRVisionOSInstance::XrSuggestInteractionProfileBindings(
 		return XrResult::XR_ERROR_VALIDATION_FAILURE;
 	}	
 
-	UE_LOG(LogHMD, Verbose, TEXT("XrSuggestInteractionProfileBindings profile: %s"), ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
+	UE_LOGF(LogHMD, Verbose, "XrSuggestInteractionProfileBindings profile: %ls", ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
 
 	CreateInteractionProfiles();
 
@@ -687,7 +687,7 @@ XrResult FOXRVisionOSInstance::XrSuggestInteractionProfileBindings(
 	if (InteractionProfilePairs == nullptr)
 	{
 		// We are successfully ignoring this interaction profile.
-		UE_LOG(LogOXRVisionOS, Verbose, TEXT("  Ignoring %s because OXRVisionOS does not support it"), ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
+		UE_LOGF(LogOXRVisionOS, Verbose, "  Ignoring %ls because OXRVisionOS does not support it", ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
 		return XrResult::XR_SUCCESS;
 	}
 
@@ -712,7 +712,7 @@ XrResult FOXRVisionOSInstance::XrSuggestInteractionProfileBindings(
 		const EOXRVisionOSControllerButton* Source = InteractionProfilePairs->Find(Binding.binding);
 		if (Source == nullptr)
 		{
-			UE_LOG(LogOXRVisionOS, Warning, TEXT("Unsupported path %s in profile %s"), ANSI_TO_TCHAR(PathToString(Binding.binding)), ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
+			UE_LOGF(LogOXRVisionOS, Warning, "Unsupported path %ls in profile %ls", ANSI_TO_TCHAR(PathToString(Binding.binding)), ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
 			return XrResult::XR_ERROR_PATH_UNSUPPORTED;
 		}
 		else
@@ -731,7 +731,7 @@ XrResult FOXRVisionOSInstance::XrSuggestInteractionProfileBindings(
 
 			if (IsFirstInputProfilePreferred(SuggestedBindings->interactionProfile, CurrentTopLevelPathInteractionProfile))
 			{
-				UE_LOG(LogOXRVisionOS, Log, TEXT("TopLevelPath %s set to InteractionProfile %s"), ANSI_TO_TCHAR(PathToString(TopLevelPath)), ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
+				UE_LOGF(LogOXRVisionOS, Log, "TopLevelPath %ls set to InteractionProfile %ls", ANSI_TO_TCHAR(PathToString(TopLevelPath)), ANSI_TO_TCHAR(PathToString(SuggestedBindings->interactionProfile)));
 				TopLevelPathInteractionProfileMap[TopLevelPath] = SuggestedBindings->interactionProfile;
 			}
 		}

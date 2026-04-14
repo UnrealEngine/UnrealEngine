@@ -1220,9 +1220,8 @@ namespace UE::Mutable::Private
 
 		SSIZE_T TotalBytes = ImageAllocBytes + MeshAllocBytes + StreamAllocBytes + InternalAllocBytes;
 
-		UE_LOG(LogMutableCore, Log, 
-			TEXT("Mem KB: ImageAlloc %7d, MeshAlloc %7d, StreamAlloc %7d, InternalAlloc %7d, AllocTotal %7d / %7d")
-			TEXT("Resources MemLoc: Cache0+1 %7d, Rom %7d, Heap %7d"),
+		UE_LOGF(LogMutableCore, Log, 
+			"Mem KB: ImageAlloc %7d, MeshAlloc %7d, StreamAlloc %7d, InternalAlloc %7d, AllocTotal %7d / %7d" "Resources MemLoc: Cache0+1 %7d, Rom %7d, Heap %7d",
 			ImageAllocBytes/1024, MeshAllocBytes/1024, StreamAllocBytes/1024, InternalAllocBytes/1024, TotalBytes/1024, BudgetBytes/1024, CacheBytes/1024, RomBytes/1024, HeapBytes/1024);
 
 		TRACE_COUNTER_SET(MutableRuntime_MemRom,      RomBytes);

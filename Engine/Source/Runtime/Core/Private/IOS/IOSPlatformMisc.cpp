@@ -133,23 +133,23 @@ void FIOSPlatformMisc::PlatformInit()
 			// happen if users are messing with the IPA.
 			_Exit(0);
 #else
-			UE_LOG(LogInit, Fatal, TEXT("App does not have required entitlement %s."), *Entitlement);
+			UE_LOGF(LogInit, Fatal, "App does not have required entitlement %ls.", *Entitlement);
 #endif
 		}
 	}
 
 	// Identity.
-	UE_LOG(LogInit, Log, TEXT("Computer: %s"), FPlatformProcess::ComputerName() );
-	UE_LOG(LogInit, Log, TEXT("User: %s"), FPlatformProcess::UserName() );
+	UE_LOGF(LogInit, Log, "Computer: %ls", FPlatformProcess::ComputerName() );
+	UE_LOGF(LogInit, Log, "User: %ls", FPlatformProcess::UserName() );
 
 	
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOG(LogInit, Log, TEXT("CPU Page size=%i, Cores=%i"), MemoryConstants.PageSize, FPlatformMisc::NumberOfCores() );
+	UE_LOGF(LogInit, Log, "CPU Page size=%i, Cores=%i", MemoryConstants.PageSize, FPlatformMisc::NumberOfCores() );
 
 	// Timer resolution.
-	UE_LOG(LogInit, Log, TEXT("High frequency timer resolution =%f MHz"), 0.000001 / FPlatformTime::GetSecondsPerCycle() );
+	UE_LOGF(LogInit, Log, "High frequency timer resolution =%f MHz", 0.000001 / FPlatformTime::GetSecondsPerCycle() );
 	GStartupFreeMemoryMB = GetFreeMemoryMB();
-	UE_LOG(LogInit, Log, TEXT("Free Memory at startup: %d MB"), GStartupFreeMemoryMB);
+	UE_LOGF(LogInit, Log, "Free Memory at startup: %d MB", GStartupFreeMemoryMB);
 
 	// create the Documents/<GameName>/Content directory so we can exclude it from iCloud backup
 	FString ResultStr = FPaths::ProjectContentDir();
@@ -925,7 +925,7 @@ FIOSPlatformMisc::EIOSDevice FIOSPlatformMisc::GetIOSDeviceType()
 	// if this is unknown at this point, we have a problem
 	if (DeviceType == IOS_Unknown)
 	{
-		UE_LOG(LogInit, Fatal, TEXT("This IOS device type is not supported by UE4 [%s]\n"), *FString(DeviceIDString));
+		UE_LOGF(LogInit, Fatal, "This IOS device type is not supported by UE4 [%ls]\n", *FString(DeviceIDString));
 	}
 
 	return DeviceType;
@@ -958,9 +958,9 @@ void FIOSPlatformMisc::HandleLowMemoryWarning()
 		LastPrintTime = CurrentTime;
 #endif
 
-	UE_LOG(LogInit, Log, TEXT("Low Memory Warning Triggered"));
-	UE_LOG(LogInit, Log, TEXT("Free Memory at Startup: %d MB"), GStartupFreeMemoryMB);
-	UE_LOG(LogInit, Log, TEXT("Free Memory Now       : %d MB"), GetFreeMemoryMB());
+	UE_LOGF(LogInit, Log, "Low Memory Warning Triggered");
+	UE_LOGF(LogInit, Log, "Free Memory at Startup: %d MB", GStartupFreeMemoryMB);
+	UE_LOGF(LogInit, Log, "Free Memory Now       : %d MB", GetFreeMemoryMB());
 
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
 	}
@@ -1060,7 +1060,7 @@ bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& O
 
 		// This should almost never happen to make sure to leave a breadcrumb if it does since
 		// callers are probably not checking results.
-		UE_LOG(LogInit, Warning, TEXT("Call to GetDiskTotalAndFreeSpace failed."));
+		UE_LOGF(LogInit, Warning, "Call to GetDiskTotalAndFreeSpace failed.");
         return false;
     }
 }
@@ -1167,7 +1167,7 @@ void FIOSPlatformMisc::PrepareMobileHaptics(EMobileHapticsType Type)
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 		if (GFeedbackGenerator != nullptr)
 		{
-            UE_LOG(LogIOS, Warning, TEXT("Multiple haptics were prepared at once! Implement a stack of haptics types, or a wrapper object that is returned, with state"));
+            UE_LOGF(LogIOS, Warning, "Multiple haptics were prepared at once! Implement a stack of haptics types, or a wrapper object that is returned, with state");
 			[GFeedbackGenerator release];
 		}
 
@@ -1369,7 +1369,7 @@ bool FIOSPlatformMisc::FileExistsInPlatformPackage(const FString& RelativePath)
 {
 	if (!FPathViews::IsRelativePath(RelativePath))
 	{
-		UE_LOG(LogIOS, Warning, TEXT("FileExistsInPlatformPackage: expected a relative path, but received %s"), *RelativePath);
+		UE_LOGF(LogIOS, Warning, "FileExistsInPlatformPackage: expected a relative path, but received %ls", *RelativePath);
 		return false;
 	}
 
@@ -1418,7 +1418,7 @@ void FIOSPlatformMisc::RegisterForRemoteNotifications()
 							  completionHandler:^(BOOL bGranted, NSError * _Nullable error) {
 								  if (error)
 								  {
-									  UE_LOG(LogIOS, Log, TEXT("Failed to register for notifications."));
+									  UE_LOGF(LogIOS, Log, "Failed to register for notifications.");
 								  }
 								  else
 								  {
@@ -2190,8 +2190,8 @@ void FIOSPlatformMisc::SetCrashHandler(void (* CrashHandler)(const FGenericCrash
         }
         else
         {
-            UE_LOG(LogIOS, Log, TEXT("Failed to enable PLCrashReporter: %s"), *FString([Error localizedDescription]));
-            UE_LOG(LogIOS, Log, TEXT("Falling back to native signal handlers"));
+            UE_LOGF(LogIOS, Log, "Failed to enable PLCrashReporter: %ls", *FString([Error localizedDescription]));
+            UE_LOGF(LogIOS, Log, "Falling back to native signal handlers");
  
             struct sigaction Action;
             FMemory::Memzero(&Action, sizeof(struct sigaction));
@@ -2246,7 +2246,7 @@ void FIOSPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, const
 	else
 	{
 		// Implementation will ignore the return code - this may be important, so warn.
-		UE_LOG(LogIOS, Warning, TEXT("FIOSPlatformMisc::RequestExitWithStatus(%i, %d, %s) - return code will be ignored by the generic implementation."),
+		UE_LOGF(LogIOS, Warning, "FIOSPlatformMisc::RequestExitWithStatus(%i, %d, %ls) - return code will be ignored by the generic implementation.",
 			Force, ReturnCode, CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 
 		// ForceExit is sort of a misnomer here.  This will exit the engine loop before calling _Exit() from the app delegate

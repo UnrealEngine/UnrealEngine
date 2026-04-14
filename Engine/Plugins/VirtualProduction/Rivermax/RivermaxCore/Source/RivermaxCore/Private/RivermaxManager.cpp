@@ -103,9 +103,9 @@ namespace UE::RivermaxCore::Private
 			rmx_status Status = GetApi()->rmx_cleanup();
 			if (Status != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to cleanup Rivermax Library. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to cleanup Rivermax Library. Status: %d", Status);
 			}
-			UE_LOG(LogRivermax, Log, TEXT("Rivermax Library has shutdown."));
+			UE_LOGF(LogRivermax, Log, "Rivermax Library has shutdown.");
 		}
 
 		if (LibraryHandle != nullptr)
@@ -166,11 +166,11 @@ namespace UE::RivermaxCore::Private
 		const bool bIsLibraryValid = LibraryHandle != nullptr;
 		if(!bIsLibraryValid)
 		{
-			UE_LOG(LogRivermax, Log, TEXT("Failed to load Rivermax library."));
+			UE_LOGF(LogRivermax, Log, "Failed to load Rivermax library.");
 		}
 		else
 		{
-			UE_LOG(LogRivermax, Display, TEXT("Successfully loaded Rivermax library from '%s'"), *LibraryPath);
+			UE_LOGF(LogRivermax, Display, "Successfully loaded Rivermax library from '%ls'", *LibraryPath);
 		}
 
 		return bIsLibraryValid;
@@ -187,7 +187,7 @@ namespace UE::RivermaxCore::Private
 				//Rivermax is usable and configured to read PTP
 				if (GetApi()->rmx_get_time(RMX_TIME_PTP, &Time) != RMX_OK)
 				{
-					UE_LOG(LogRivermax, Warning, TEXT("PTP time is the time source but was unavailable"));
+					UE_LOGF(LogRivermax, Warning, "PTP time is the time source but was unavailable");
 				}
 				break;
 			}
@@ -218,7 +218,7 @@ namespace UE::RivermaxCore::Private
 
 		if (!bIsLibraryLoaded)
 		{
-			UE_LOG(LogRivermax, Log, TEXT("Failed to load Rivermax library functions."));
+			UE_LOGF(LogRivermax, Log, "Failed to load Rivermax library functions.");
 		}
 
 		return bIsLibraryLoaded;
@@ -233,20 +233,20 @@ namespace UE::RivermaxCore::Private
 	{
 		if (CpuCore < 0)
 		{
-			UE_LOG(LogRivermax, Log, TEXT("Rivermax CPU affinity not set (CpuCore=%d)"), CpuCore);
+			UE_LOGF(LogRivermax, Log, "Rivermax CPU affinity not set (CpuCore=%d)", CpuCore);
 			return;
 		}
 
 		const int32 NumLogicalCores = FPlatformMisc::NumberOfCoresIncludingHyperthreads();
 		if (NumLogicalCores <= 0)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Rivermax CPU affinity not set: could not query core count (CpuCore=%d)"), CpuCore);
+			UE_LOGF(LogRivermax, Warning, "Rivermax CPU affinity not set: could not query core count (CpuCore=%d)", CpuCore);
 			return;
 		}
 
 		if (CpuCore >= NumLogicalCores)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Rivermax CPU affinity not set: CpuCore=%d out of range [0..%d]"), CpuCore, NumLogicalCores - 1);
+			UE_LOGF(LogRivermax, Warning, "Rivermax CPU affinity not set: CpuCore=%d out of range [0..%d]", CpuCore, NumLogicalCores - 1);
 			return;
 		}
 
@@ -265,11 +265,11 @@ namespace UE::RivermaxCore::Private
 
 		if (Status != RMX_OK)
 		{
-			UE_LOG(LogRivermax, Error, TEXT("Failed to set affinity to core %d (status=%d)"), CpuCore, (int32)Status);
+			UE_LOGF(LogRivermax, Error, "Failed to set affinity to core %d (status=%d)", CpuCore, (int32)Status);
 		}
 		else
 		{
-			UE_LOG(LogRivermax, Log, TEXT("Set CPU affinity to core %d"), CpuCore);
+			UE_LOGF(LogRivermax, Log, "Set CPU affinity to core %d", CpuCore);
 		}
 
 	}
@@ -340,42 +340,41 @@ namespace UE::RivermaxCore::Private
 						const TCHAR* GPUDirectSupport = bIsGPUDirectSupported ? TEXT("with GPUDirect support.") : TEXT("without GPUDirect support.");
 						if (RivermaxVersion[0] != CurrentVersion->major || RivermaxVersion[1] != CurrentVersion->minor || RivermaxVersion[2] != CurrentVersion->patch)
 						{
-							UE_LOG(LogRivermax, Warning, TEXT("Rivermax library version %d.%d.%d is not officially supported by this version of the engine.\n"
-															"Please install version: %d.%d.%d or set the environment variable %s to point to the lib folder of the Rivermax library."
-															),
+							UE_LOGF(LogRivermax, Warning, "Rivermax library version %d.%d.%d is not officially supported by this version of the engine.\n"
+															"Please install version: %d.%d.%d or set the environment variable %ls to point to the lib folder of the Rivermax library.",
 								CurrentVersion->major, CurrentVersion->minor, CurrentVersion->patch, 
 								RivermaxVersion[0], RivermaxVersion[1], RivermaxVersion[2], 
 								*RivermaxLibraryEnvironmentVariable);
-							UE_LOG(LogRivermax, Warning, TEXT("The engine will proceed with the current library version %s However, there might be unexpected issues."), GPUDirectSupport);
+							UE_LOGF(LogRivermax, Warning, "The engine will proceed with the current library version %ls However, there might be unexpected issues.", GPUDirectSupport);
 						}
 						else
 						{
-							UE_LOG(LogRivermax, Log, TEXT("Rivermax library version %d.%d.%d successfully initialized, %s"), CurrentVersion->major, CurrentVersion->minor, CurrentVersion->patch, GPUDirectSupport);
+							UE_LOGF(LogRivermax, Log, "Rivermax library version %d.%d.%d successfully initialized, %ls", CurrentVersion->major, CurrentVersion->minor, CurrentVersion->patch, GPUDirectSupport);
 						}
 					}
 					else
 					{
-						UE_LOG(LogRivermax, Log, TEXT("Failed to retrieve Rivermax library version. Status: %d"), Status);
+						UE_LOGF(LogRivermax, Log, "Failed to retrieve Rivermax library version. Status: %d", Status);
 					}
 				}
 			}
 			else if (Status == RMX_LICENSE_ISSUE)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Rivermax License could not be found. Have you configured RIVERMAX_LICENSE_PATH environment variable?"));
+				UE_LOGF(LogRivermax, Warning, "Rivermax License could not be found. Have you configured RIVERMAX_LICENSE_PATH environment variable?");
 			}
 			else if (Status > RMX_INVALID_PARAM_MIX && Status <= RMX_INVALID_PARAM_10)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Rivermax initialization error, installed Rivermax SDK must be version %d.%d.%d."), RMX_VERSION_MAJOR, RMX_VERSION_MINOR, RMX_VERSION_PATCH);
+				UE_LOGF(LogRivermax, Warning, "Rivermax initialization error, installed Rivermax SDK must be version %d.%d.%d.", RMX_VERSION_MAJOR, RMX_VERSION_MINOR, RMX_VERSION_PATCH);
 			}
 
 			if (bIsLibraryInitialized == false)
 			{
-				UE_LOG(LogRivermax, Error, TEXT("Rivermax library failed to initialize. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Error, "Rivermax library failed to initialize. Status: %d", Status);
 			}
 		}
 		else
 		{
-			UE_LOG(LogRivermax, Log, TEXT("Skipping Rivermax initialization. Library won't be usable."));
+			UE_LOGF(LogRivermax, Log, "Skipping Rivermax initialization. Library won't be usable.");
 		}
 
 		bIsInitialized = true;
@@ -409,7 +408,7 @@ namespace UE::RivermaxCore::Private
 		const ERHIInterfaceType RHIType = RHIGetInterfaceType();
 		if (RHIType != ERHIInterfaceType::D3D12)
 		{
-			UE_LOG(LogRivermax, Log, TEXT("GPUDirect won't be available for Rivermax as it's only available with D3D12 RHI."));
+			UE_LOGF(LogRivermax, Log, "GPUDirect won't be available for Rivermax as it's only available with D3D12 RHI.");
 			return;
 		}
 		
@@ -419,7 +418,7 @@ namespace UE::RivermaxCore::Private
 			CUcontext Context = CudaModule->GetCudaContext();
 			if (Context == nullptr)
 			{
-				UE_LOG(LogRivermax, Log, TEXT("GPUDirect won't be available for Rivermax since Cuda context can't be fetched."));
+				UE_LOGF(LogRivermax, Log, "GPUDirect won't be available for Rivermax since Cuda context can't be fetched.");
 				return;
 			}
 
@@ -429,7 +428,7 @@ namespace UE::RivermaxCore::Private
 			CUresult Result = CudaModule->DriverAPI()->cuDeviceGetCount(&DeviceCount);
 			if (DeviceCount <= 0)
 			{
-				UE_LOG(LogRivermax, Log, TEXT("No Cuda compatible device found. GPUDirect won't be available for Rivermax. Cuda status: %d"), Result);
+				UE_LOGF(LogRivermax, Log, "No Cuda compatible device found. GPUDirect won't be available for Rivermax. Cuda status: %d", Result);
 				return;
 			}
 
@@ -439,7 +438,7 @@ namespace UE::RivermaxCore::Private
 			Result = CudaModule->DriverAPI()->cuDeviceGet(&CudaDevice, GPUIndex);
 			if (Result != CUDA_SUCCESS)
 			{
-				UE_LOG(LogRivermax, Log, TEXT("Could not get a valid Cuda device. GPUDirect won't be available for Rivermax. Cuda status: %d"), Result);
+				UE_LOGF(LogRivermax, Log, "Could not get a valid Cuda device. GPUDirect won't be available for Rivermax. Cuda status: %d", Result);
 				return;
 			}
 
@@ -448,7 +447,7 @@ namespace UE::RivermaxCore::Private
 			Result  = CudaModule->DriverAPI()->cuDeviceGetAttribute(&SupportsVMM, CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED, CudaDevice);
 			if (SupportsVMM != 1)
 			{
-				UE_LOG(LogRivermax, Log, TEXT("Cuda device doesn't support virtual memory management. GPUDirect won't be available for Rivermax. Cuda status: %d"), Result);
+				UE_LOGF(LogRivermax, Log, "Cuda device doesn't support virtual memory management. GPUDirect won't be available for Rivermax. Cuda status: %d", Result);
 				return;
 			}
 
@@ -456,7 +455,7 @@ namespace UE::RivermaxCore::Private
 			Result = CudaModule->DriverAPI()->cuDeviceGetAttribute(&SupportsRDMA, CU_DEVICE_ATTRIBUTE_GPU_DIRECT_RDMA_WITH_CUDA_VMM_SUPPORTED, CudaDevice);
 			if (SupportsRDMA != 1)
 			{
-				UE_LOG(LogRivermax, Log, TEXT("Cuda device doesn't support RDMA. GPUDirect won't be available for Rivermax. Cuda status: %d"), Result);
+				UE_LOGF(LogRivermax, Log, "Cuda device doesn't support RDMA. GPUDirect won't be available for Rivermax. Cuda status: %d", Result);
 				return;
 			}
 
@@ -477,7 +476,7 @@ namespace UE::RivermaxCore::Private
 					in_addr DeviceIPAddr;
 					if (inet_pton(AF_INET, StringCast<ANSICHAR>(*PTPAddress).Get(), &DeviceIPAddr))
 					{
-						UE_LOG(LogRivermax, Display, TEXT("Configure Rivermax clock for PTP using device interface %s"), *PTPAddress);
+						UE_LOGF(LogRivermax, Display, "Configure Rivermax clock for PTP using device interface %ls", *PTPAddress);
 						rmx_device_iface DeviceInterface;
 						rmx_ip_addr RmaxDeviceAddr;
 						RmaxDeviceAddr.family = AF_INET;
@@ -495,23 +494,23 @@ namespace UE::RivermaxCore::Private
 							}
 							else if (Status == RMX_CLOCK_TYPE_NOT_SUPPORTED)
 							{
-								UE_LOG(LogRivermax, Warning, TEXT("PTP clock not supported on device interface %s. Falling back to system clock."), *PTPAddress);
+								UE_LOGF(LogRivermax, Warning, "PTP clock not supported on device interface %ls. Falling back to system clock.", *PTPAddress);
 							}
 							else
 							{
-								UE_LOG(LogRivermax, Warning, TEXT("Failed to configure PTP clock on device interface %s with error '%d'. Falling back to system clock."), *PTPAddress, Status);
+								UE_LOGF(LogRivermax, Warning, "Failed to configure PTP clock on device interface %ls with error '%d'. Falling back to system clock.", *PTPAddress, Status);
 							}
 						}
 						else
 						{
-							UE_LOG(LogRivermax, Warning, TEXT("Failed to get device with IP %s during PTP clock configuration, Status: '%d'. Falling back to system clock."), *PTPAddress, Status);
+							UE_LOGF(LogRivermax, Warning, "Failed to get device with IP %ls during PTP clock configuration, Status: '%d'. Falling back to system clock.", *PTPAddress, Status);
 						}
 
 						return false;
 					}
 				}
 
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to configure PTP clock. Device interface %s was invalid. Falling back to system clock."), *PTPAddress);
+				UE_LOGF(LogRivermax, Warning, "Failed to configure PTP clock. Device interface %ls was invalid. Falling back to system clock.", *PTPAddress);
 				return false;
 			}
 			case ERivermaxTimeSource::Engine:
@@ -520,11 +519,11 @@ namespace UE::RivermaxCore::Private
 				FuncList.rmx_init_user_clock(&UserClockParameters);
 				FuncList.rmx_set_user_clock_handler(&UserClockParameters, RivermaxTimeHandler);
 
-				UE_LOG(LogRivermax, Display, TEXT("Configure Rivermax clock for engine time"));
+				UE_LOGF(LogRivermax, Display, "Configure Rivermax clock for engine time");
 				const rmx_status Status = FuncList.rmx_use_user_clock(&UserClockParameters);
 				if (Status != RMX_OK)
 				{
-					UE_LOG(LogRivermax, Warning, TEXT("Failed to configure clock to use engine time with error '%d'."), Status);
+					UE_LOGF(LogRivermax, Warning, "Failed to configure clock to use engine time with error '%d'.", Status);
 				}
 
 				return Status == RMX_OK;
@@ -532,7 +531,7 @@ namespace UE::RivermaxCore::Private
 			case ERivermaxTimeSource::System:
 			{
 				// System clock is the default Rivermax clock if none others are used.
-				UE_LOG(LogRivermax, Display, TEXT("Configure Rivermax clock for system time"));
+				UE_LOGF(LogRivermax, Display, "Configure Rivermax clock for system time");
 				return true;
 			}
 			default:
@@ -562,7 +561,7 @@ namespace UE::RivermaxCore::Private
 				FSlateNotificationManager::Get().AddNotification(Info);
 			}
 #endif
-			UE_LOG(LogRivermax, Warning, TEXT("%s"), *ErrorText.ToString());
+			UE_LOGF(LogRivermax, Warning, "%ls", *ErrorText.ToString());
 		}
 		
 		return bIsLibraryInitialized;
@@ -600,16 +599,16 @@ namespace UE::RivermaxCore::Private
 			if (KeyValue == 1)
 			{
 				bSuccess = true;
-				UE_LOG(LogRivermax, Verbose, TEXT("Rivermax setup registry key was found and enabled."));
+				UE_LOGF(LogRivermax, Verbose, "Rivermax setup registry key was found and enabled.");
 			}
 			else
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Rivermax setup registry key was found but not enabled."));
+				UE_LOGF(LogRivermax, Warning, "Rivermax setup registry key was found but not enabled.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Could not find RivermaxSetup registry key. Verify installation and reboot your machine."));
+			UE_LOGF(LogRivermax, Warning, "Could not find RivermaxSetup registry key. Verify installation and reboot your machine.");
 		}
 
 		if (bSuccess)
@@ -619,7 +618,7 @@ namespace UE::RivermaxCore::Private
 			bSuccess = DeviceFinder->GetDevices().Num() > 0;
 			if (!bSuccess)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Could not find any compatible Rivermax network adapters."));
+				UE_LOGF(LogRivermax, Warning, "Could not find any compatible Rivermax network adapters.");
 			}
 		}
 
@@ -648,7 +647,7 @@ namespace UE::RivermaxCore::Private
 		FMemory::Memset(&RivermaxDevice, 0, sizeof(RivermaxDevice));
 		if (inet_pton(AF_INET, StringCast<ANSICHAR>(*Interface).Get(), &RivermaxDevice.sin_addr) != 1)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Failed to use inet_pton for interface '%s'"), *Interface);
+			UE_LOGF(LogRivermax, Warning, "Failed to use inet_pton for interface '%ls'", *Interface);
 			return false;
 		}
 
@@ -659,7 +658,7 @@ namespace UE::RivermaxCore::Private
 		rmx_status Status = GetApi()->rmx_retrieve_device_iface(&DeviceInterface, &RmaxDeviceAddr);
 		if (Status != RMX_OK)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Failed to get device for interface '%s'"), *Interface);
+			UE_LOGF(LogRivermax, Warning, "Failed to get device for interface '%ls'", *Interface);
 			return false;
 		}
 
@@ -669,14 +668,14 @@ namespace UE::RivermaxCore::Private
 		Status = GetApi()->rmx_enquire_device_capabilities(&DeviceInterface, &Capabilities);
 		if (Status != RMX_OK) 
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Failed to query capabilities for device IP '%s'"), *Interface);
+			UE_LOGF(LogRivermax, Warning, "Failed to query capabilities for device IP '%ls'", *Interface);
 			return false;
 		}
 
 		const bool bIsDynamicHeaderSplitSupported = rmx_is_device_capability_supported(&Capabilities, RMX_DEVICE_CAP_RTP_DYNAMIC_HDS);
 		if (!bIsDynamicHeaderSplitSupported) 
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("RTP dynamic header data split is not supported for device IP '%s'.\nMake sure firmware is updated and FLEX_PARSER is configured according to deployment guide."), *Interface)
+			UE_LOGF(LogRivermax, Warning, "RTP dynamic header data split is not supported for device IP '%ls'.\nMake sure firmware is updated and FLEX_PARSER is configured according to deployment guide.", *Interface)
 			return false;
 		}
 
@@ -688,11 +687,11 @@ namespace UE::RivermaxCore::Private
 		Status = GetApi()->rmx_apply_device_config(&DeviceInterface, &DeviceConfiguration);
 		if (Status != RMX_OK)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Could not enable dynamic header split for device IP '%s'. Error: %d"), *Interface, Status);
+			UE_LOGF(LogRivermax, Warning, "Could not enable dynamic header split for device IP '%ls'. Error: %d", *Interface, Status);
 			return false;
 		}
 
-		UE_LOG(LogRivermax, Log, TEXT("Dynamic header split for device IP '%s' has been enabled."), *Interface);
+		UE_LOGF(LogRivermax, Log, "Dynamic header split for device IP '%ls' has been enabled.", *Interface);
 		DynamicHeaderUsers.FindOrAdd(Interface, 1);
 		return true;
 	}
@@ -712,7 +711,7 @@ namespace UE::RivermaxCore::Private
 			FMemory::Memset(&DeviceToUse, 0, sizeof(DeviceToUse));
 			if (inet_pton(AF_INET, StringCast<ANSICHAR>(*Interface).Get(), &DeviceToUse.sin_addr) != 1)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to use inet_pton for interface '%s'"), *Interface);
+				UE_LOGF(LogRivermax, Warning, "Failed to use inet_pton for interface '%ls'", *Interface);
 				bCanUnsetDevice = false;
 			}
 
@@ -725,7 +724,7 @@ namespace UE::RivermaxCore::Private
 				rmx_status Status = GetApi()->rmx_retrieve_device_iface(&DeviceInterface, &RmaxDeviceAddr);
 				if (Status != RMX_OK)
 				{
-					UE_LOG(LogRivermax, Warning, TEXT("Failed to get device for interface '%s'"), *Interface);
+					UE_LOGF(LogRivermax, Warning, "Failed to get device for interface '%ls'", *Interface);
 					bCanUnsetDevice = false;
 				}
 			}
@@ -741,11 +740,11 @@ namespace UE::RivermaxCore::Private
 				const rmx_status Status = GetApi()->rmx_revert_device_config(&DeviceInterface, &DeviceConfiguration);
 				if (Status != RMX_OK)
 				{
-					UE_LOG(LogRivermax, Warning, TEXT("Could not disable dynamic header split for device IP '%s'. Error: %d"), *Interface, Status);
+					UE_LOGF(LogRivermax, Warning, "Could not disable dynamic header split for device IP '%ls'. Error: %d", *Interface, Status);
 				}
 				else
 				{
-					UE_LOG(LogRivermax, Log, TEXT("Dynamic header split for device IP '%s' has been disabled."), *Interface);
+					UE_LOGF(LogRivermax, Log, "Dynamic header split for device IP '%ls' has been disabled.", *Interface);
 				}
 			}
 

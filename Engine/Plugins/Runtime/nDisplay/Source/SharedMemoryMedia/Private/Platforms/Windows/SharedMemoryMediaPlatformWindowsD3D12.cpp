@@ -144,9 +144,8 @@ FTextureRHIRef FSharedMemoryMediaPlatformWindowsD3D12::CreateSharedTexture(EPixe
 
 	if (FAILED(HResult))
 	{
-		UE_LOG(LogSharedMemoryMedia, Error, TEXT(
-			"D3D12Device->CreateCommittedResource failed when creating a cross GPU texture:\n"
-			"0x%lX - %s. Texture was %dx%d, EPixelFormat %d and DXGI type %d. Use -d3ddebug for more information. "),
+		UE_LOGF(LogSharedMemoryMedia, Error, "D3D12Device->CreateCommittedResource failed when creating a cross GPU texture:\n"
+			"0x%lX - %ls. Texture was %dx%d, EPixelFormat %d and DXGI type %d. Use -d3ddebug for more information. ",
 			HResult, *GetD3D12ComErrorDescription(HResult), Width, Height, Format, DxgiFormat);
 
 		return nullptr;
@@ -211,7 +210,7 @@ FTextureRHIRef FSharedMemoryMediaPlatformWindowsD3D12::OpenSharedTextureByGuid(c
 
 	if (FAILED(HResult))
 	{
-		UE_LOG(LogSharedMemoryMedia, Error, TEXT("D3D12Device->OpenSharedHandleByName(%s) failed: 0x%lX - %s"),
+		UE_LOGF(LogSharedMemoryMedia, Error, "D3D12Device->OpenSharedHandleByName(%ls) failed: 0x%lX - %ls",
 			*SharedGpuTextureName, HResult, *GetD3D12ComErrorDescription(HResult));
 
 		return nullptr;
@@ -219,7 +218,7 @@ FTextureRHIRef FSharedMemoryMediaPlatformWindowsD3D12::OpenSharedTextureByGuid(c
 
 	HResult = D3D12Device->OpenSharedHandle(NamedSharedGpuTextureHandle, IID_PPV_ARGS(&SharedCrossGpuTexture));
 
-	UE_CLOG(FAILED(HResult), LogSharedMemoryMedia, Error, TEXT("D3D12Device->OpenSharedHandle(0x%p) failed: 0x%lX - %s"),
+	UE_CLOGF(FAILED(HResult), LogSharedMemoryMedia, Error, "D3D12Device->OpenSharedHandle(0x%p) failed: 0x%lX - %ls",
 		NamedSharedGpuTextureHandle, HResult, *GetD3D12ComErrorDescription(HResult));
 
 	::CloseHandle(NamedSharedGpuTextureHandle);
@@ -269,7 +268,7 @@ FTextureRHIRef FSharedMemoryMediaPlatformWindowsD3D12::OpenSharedTextureByGuid(c
 
 		if (OutTextureDescription.Format == EPixelFormat::PF_Unknown)
 		{
-			UE_LOG(LogSharedMemoryMedia, Error, TEXT("Could not find a known pixel format for SharedCrossGpuTexture DXGI_FORMAT %d."),
+			UE_LOGF(LogSharedMemoryMedia, Error, "Could not find a known pixel format for SharedCrossGpuTexture DXGI_FORMAT %d.",
 				SharedGpuTextureDesc.Format);
 
 			SharedCrossGpuTexture->Release();

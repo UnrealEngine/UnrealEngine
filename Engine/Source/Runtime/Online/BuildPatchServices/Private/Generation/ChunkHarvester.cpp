@@ -202,7 +202,7 @@ namespace BuildPatchServices
 			File->Serialize(FileData.GetData(), File->TotalSize());
 			if (File->IsError() || !Manifest->DeserializeFromData(FileData))
 			{
-				UE_LOG(LogChunkHarvester, Error, TEXT("Failed to load manifest file %s."), *Configuration.ManifestFilePath);
+				UE_LOGF(LogChunkHarvester, Error, "Failed to load manifest file %ls.", *Configuration.ManifestFilePath);
 				return false;
 			}
 			AsyncHelpers::ExecuteOnGameThread<void>([&]()
@@ -247,7 +247,7 @@ namespace BuildPatchServices
 					OnChunkFileWritten().Broadcast(FullFilePath, MD5Hash);
 				});
 
-			UE_LOG(LogChunkHarvester, Display, TEXT("Harvesting %s chunks:"), *FText::AsNumber(OrderedUseList.Num()).ToString());
+			UE_LOGF(LogChunkHarvester, Display, "Harvesting %ls chunks:", *FText::AsNumber(OrderedUseList.Num()).ToString());
 
 			// Loop through and save all chunk files.
 			bool bSuccess = true;
@@ -265,7 +265,7 @@ namespace BuildPatchServices
 					LastLog = CurrentTime;
 					int32 MiBPerSecond = (int32)((DataProcessed) / ((1024 * 1024) * (CurrentTime - StartTime)));
 					
-					UE_LOG(LogChunkHarvester, Display, TEXT("%.1f%%: DataProcessed: %s DataSkipped: %s Processing Rate: %s MiB/s"), \
+					UE_LOGF(LogChunkHarvester, Display, "%.1f%%: DataProcessed: %ls DataSkipped: %ls Processing Rate: %ls MiB/s", \
 						100.0f * ChunkIndex / (float)OrderedUseList.Num(),
 						*FText::AsNumber(DataProcessed).ToString(), 
 						*FText::AsNumber(DataSkipped).ToString(),
@@ -286,7 +286,7 @@ namespace BuildPatchServices
 							if (!ChunkReferenceTracker->PopReference(ReferencedChunk))
 							{
 								// Tracking issue is fatal, so break.
-								UE_LOG(LogChunkHarvester, Error, TEXT("There was an unexpected system error with chunk data tracking."));
+								UE_LOGF(LogChunkHarvester, Error, "There was an unexpected system error with chunk data tracking.");
 								bSuccess = false;
 								break;
 							}
@@ -320,7 +320,7 @@ namespace BuildPatchServices
 				if (!bChunkSuccess)
 				{
 					bSuccess = false;
-					UE_LOG(LogChunkHarvester, Error, TEXT("There was an error loading data."));
+					UE_LOGF(LogChunkHarvester, Error, "There was an error loading data.");
 				}
 				else
 				{
@@ -344,7 +344,7 @@ namespace BuildPatchServices
 					if (!ChunkReferenceTracker->PopReference(ReferencedChunk))
 					{
 						// Tracking issue is fatal, so break.
-						UE_LOG(LogChunkHarvester, Error, TEXT("There was an unexpected system error with chunk data tracking."));
+						UE_LOGF(LogChunkHarvester, Error, "There was an unexpected system error with chunk data tracking.");
 						bSuccess = false;
 						break;
 					}

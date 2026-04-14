@@ -52,8 +52,8 @@ namespace UE::AIAssistant
 		for (auto SearchDirectory : SearchDirectories)
 		{
 			auto FullFilename = FPaths::Combine(SearchDirectory, DefaultFilename);
-			UE_LOG(
-				LogAIAssistant, Verbose, TEXT("Searching for AI assistant config in %s"),
+			UE_LOGF(
+				LogAIAssistant, Verbose, "Searching for AI assistant config in %ls",
 				*FullFilename);
 			if (FPaths::FileExists(FullFilename))
 			{
@@ -68,15 +68,15 @@ namespace UE::AIAssistant
 		FString Json(TEXT("{}"));
 		if (!Filename.IsEmpty() && !FFileHelper::LoadFileToString(Json, *Filename))
 		{
-			UE_LOG(
-				LogAIAssistant, Error, TEXT("Failed to load AI assistant config from \"%s\"."),
+			UE_LOGF(
+				LogAIAssistant, Error, "Failed to load AI assistant config from \"%ls\".",
 				*Filename);
 		}
 		FConfig Config;
 		if (!Config.FromJson(Json))
 		{
-			UE_LOG(
-				LogAIAssistant, Error, TEXT("Failed to load AI assistant config \"%s\" from \"%s\"."),
+			UE_LOGF(
+				LogAIAssistant, Error, "Failed to load AI assistant config \"%ls\" from \"%ls\".",
 				*Json, *Filename);
 			// Use the default config.
 			(void)Config.FromJson(FString());

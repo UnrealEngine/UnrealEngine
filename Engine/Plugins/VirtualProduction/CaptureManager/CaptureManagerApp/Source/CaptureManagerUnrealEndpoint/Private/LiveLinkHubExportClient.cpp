@@ -248,7 +248,7 @@ void FLiveLinkHubExportClient::OnUploadTake(TUniquePtr<FTransferContext> InTrans
 
 		FString TakeName = TakeMetadata.Slate + TEXT("_") + FString::FromInt(TakeMetadata.TakeNumber);
 
-		UE_LOG(LogLiveLinkHubExportClient, Error, TEXT("Serialize header for take: %s %s %d"), *TakeName, *UploadError.GetText().ToString(), UploadError.GetCode());
+		UE_LOGF(LogLiveLinkHubExportClient, Error, "Serialize header for take: %ls %ls %d", *TakeName, *UploadError.GetText().ToString(), UploadError.GetCode());
 
 		AbortCurrentTakeUpload();
 		OnDataUploaded.ExecuteIfBound(TakeUploadParams.TakeUploadId, MakeError(MoveTemp(UploadError)));

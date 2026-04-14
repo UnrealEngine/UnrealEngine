@@ -120,7 +120,7 @@ void GenerateInputParameterHandlePath(UNiagaraNodeFunctionCall& ModuleNode, UNia
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid Stack Graph - Dynamic Input Function call didn't have a valid connected output."));
+			UE_LOGF(LogNiagaraEditor, Log, "Invalid Stack Graph - Dynamic Input Function call didn't have a valid connected output.");
 
 			OutHandlePath.Empty();
 			return;
@@ -172,7 +172,7 @@ void UNiagaraStackFunctionInput::Initialize(
 	}
 
 	if (!SourceScript.IsValid())
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("Coudn't find source script in affected scripts."));
+		UE_LOGF(LogNiagaraEditor, Warning, "Coudn't find source script in affected scripts.");
 
 	GraphChangedHandle = OwningFunctionCallNode->GetGraph()->AddOnGraphChangedHandler(
 		FOnGraphChanged::FDelegate::CreateUObject(this, &UNiagaraStackFunctionInput::OnGraphChanged));
@@ -1528,7 +1528,7 @@ void UNiagaraStackFunctionInput::RefreshValues()
 				}
 				else
 				{
-					UE_LOG(LogNiagaraEditor, Warning, TEXT("Type %s has no data! Cannot refresh values."), *InputType.GetName())
+					UE_LOGF(LogNiagaraEditor, Warning, "Type %ls has no data! Cannot refresh values.", *InputType.GetName())
 				}
 			}
 			
@@ -2524,7 +2524,7 @@ bool UNiagaraStackFunctionInput::RemoveRapidIterationParametersForAffectedScript
 				Script->MarkScriptAndSourceDesynchronized(TEXT("Invalidated GUIDS at request of RemoveRapidIterationParametersForAffectedScripts"), FGuid());
 			}
 
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Removed Var '%s' from Script %s"), *RapidIterationParameter.GetName().ToString(), *Script->GetFullName());
+			UE_LOGF(LogNiagaraEditor, Log, "Removed Var '%ls' from Script %ls", *RapidIterationParameter.GetName().ToString(), *Script->GetFullName());
 		}
 	}
 	return true;

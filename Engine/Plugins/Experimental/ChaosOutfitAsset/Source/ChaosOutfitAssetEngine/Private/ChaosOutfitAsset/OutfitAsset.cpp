@@ -277,7 +277,7 @@ void UChaosOutfitAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Cont
 		{
 			Package->SetDirtyFlag(true);
 		}
-		UE_LOG(LogChaosOutfitAsset, Warning, TEXT("Outfit Asset [%s] needs to be re-saved."), *GetName());
+		UE_LOGF(LogChaosOutfitAsset, Warning, "Outfit Asset [%ls] needs to be re-saved.", *GetName());
 	}
 #endif  // #if WITH_EDITOR
 }

@@ -172,7 +172,7 @@ void ULevelInstanceAdapter::OnRegister()
 	ILevelInstanceInterface* LevelInstance = GetOwningLevelInstance();
 	if (LevelInstance == nullptr)
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("MegaMeshLevelInstanceAdapter is not attached to a LevelInstance actor (%s)!"), GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
+		UE_LOGF(LogMegaMeshEditor, Warning, "MegaMeshLevelInstanceAdapter is not attached to a LevelInstance actor (%ls)!", GetOwner() ? *GetOwner()->GetActorNameOrLabel() : TEXT("null"));
 		return;
 	}
 }

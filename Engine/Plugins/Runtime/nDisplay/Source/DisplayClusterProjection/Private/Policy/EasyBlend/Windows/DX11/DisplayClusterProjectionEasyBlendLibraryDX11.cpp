@@ -20,7 +20,7 @@ TSharedRef<FDisplayClusterProjectionEasyBlendLibraryDX11, ESPMode::ThreadSafe>& 
 	EasyBlend1##DLLFunc = (EasyBlend1##DLLFunc##Proc)FPlatformProcess::GetDllExport((HMODULE)EasyBlend_DLL_Handler, TEXT("EasyBlend"#DLLFunc));\
 	if(EasyBlend1##DLLFunc==nullptr)\
 		{\
-			UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Couldn't initialize EasyBlend DX11 API func '%s'."), TEXT("EasyBlend"#DLLFunc));\
+			UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "Couldn't initialize EasyBlend DX11 API func '%ls'.", TEXT("EasyBlend"#DLLFunc));\
 			return false;\
 		}
 
@@ -83,16 +83,16 @@ FDisplayClusterProjectionEasyBlendLibraryDX11::FDisplayClusterProjectionEasyBlen
 	{
 		if (InitializeDLL())
 		{
-			UE_LOG(LogDisplayClusterProjectionEasyBlend, Log, TEXT("EasyBlend DX11 API was initialized from file '%s'."), *DllPath);
+			UE_LOGF(LogDisplayClusterProjectionEasyBlend, Log, "EasyBlend DX11 API was initialized from file '%ls'.", *DllPath);
 
 			return;
 		}
 
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("EasyBlend DX11 API could not be initialized. Maybe wrong DLL-file '%s'."), *DllPath);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "EasyBlend DX11 API could not be initialized. Maybe wrong DLL-file '%ls'.", *DllPath);
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Could not find EasyBlend DX11 API '%s' file."), *DllPath);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "Could not find EasyBlend DX11 API '%ls' file.", *DllPath);
 	}
 
 	ReleaseDLL();
@@ -100,7 +100,7 @@ FDisplayClusterProjectionEasyBlendLibraryDX11::FDisplayClusterProjectionEasyBlen
 
 FDisplayClusterProjectionEasyBlendLibraryDX11::~FDisplayClusterProjectionEasyBlendLibraryDX11()
 {
-	UE_LOG(LogDisplayClusterProjectionEasyBlend, Log, TEXT("EasyBlend DX11 API released."));
+	UE_LOGF(LogDisplayClusterProjectionEasyBlend, Log, "EasyBlend DX11 API released.");
 	ReleaseDLL();
 }
 

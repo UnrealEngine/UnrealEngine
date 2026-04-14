@@ -367,7 +367,7 @@ bool FStateTreeDebugger::TryStartNewLiveSessionAnalysis(const float RetryPolling
 	}
 
 	RetryLoadNextLiveSessionTimer = RetryPollingDuration;
-	UE_CLOG(RetryLoadNextLiveSessionTimer > 0, LogStateTree, Log, TEXT("Unable to start analysis for the most recent live session."));
+	UE_CLOGF(RetryLoadNextLiveSessionTimer > 0, LogStateTree, Log, "Unable to start analysis for the most recent live session.");
 
 	return false;
 }

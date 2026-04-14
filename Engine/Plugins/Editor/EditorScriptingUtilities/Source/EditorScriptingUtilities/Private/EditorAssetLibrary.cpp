@@ -26,7 +26,7 @@ namespace InternalEditorLevelLibrary
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 		if (AssetRegistryModule.Get().IsLoadingAssets())
 		{
-			UE_LOG(LogEditorScripting, Error, TEXT("The AssetRegistry is currently loading."));
+			UE_LOGF(LogEditorScripting, Error, "The AssetRegistry is currently loading.");
 			return false;
 		}
 		return true;
@@ -149,35 +149,35 @@ namespace InternalEditorLevelLibrary
 		OutValidatedPaths.SourceValidDirectoryPath = EditorScriptingUtils::ConvertAnyPathToLongPackagePath(SourceDirectoryPath, FailureReason);
 		if (OutValidatedPaths.SourceValidDirectoryPath.IsEmpty())
 		{
-			UE_LOG(LogEditorScripting, Error, TEXT("%s. Failed to convert the source path. %s"), CommandName, *FailureReason);
+			UE_LOGF(LogEditorScripting, Error, "%ls. Failed to convert the source path. %ls", CommandName, *FailureReason);
 			return false;
 		}
 
 		OutValidatedPaths.SourceFilePath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(OutValidatedPaths.SourceValidDirectoryPath));
 		if (OutValidatedPaths.SourceFilePath.IsEmpty())
 		{
-			UE_LOG(LogEditorScripting, Error, TEXT("%s. Failed to convert the source path '%s' to a full path. Was it rooted?"), CommandName, *OutValidatedPaths.SourceValidDirectoryPath);
+			UE_LOGF(LogEditorScripting, Error, "%ls. Failed to convert the source path '%ls' to a full path. Was it rooted?", CommandName, *OutValidatedPaths.SourceValidDirectoryPath);
 			return false;
 		}
 
 		OutValidatedPaths.DestinationValidDirectoryPath = EditorScriptingUtils::ConvertAnyPathToLongPackagePath(DestinationDirectoryPath, FailureReason);
 		if (OutValidatedPaths.DestinationValidDirectoryPath.IsEmpty())
 		{
-			UE_LOG(LogEditorScripting, Error, TEXT("%s. Failed to convert the destination path. %s"), CommandName, *FailureReason);
+			UE_LOGF(LogEditorScripting, Error, "%ls. Failed to convert the destination path. %ls", CommandName, *FailureReason);
 			return false;
 		}
 
 		OutValidatedPaths.DestinationFilePath = FPaths::ConvertRelativePathToFull(FPackageName::LongPackageNameToFilename(OutValidatedPaths.DestinationValidDirectoryPath));
 		if (OutValidatedPaths.DestinationFilePath.IsEmpty())
 		{
-			UE_LOG(LogEditorScripting, Error, TEXT("%s. Failed to convert the destination path '%s' to a full path. Was it rooted?"), CommandName, *OutValidatedPaths.DestinationFilePath);
+			UE_LOGF(LogEditorScripting, Error, "%ls. Failed to convert the destination path '%ls' to a full path. Was it rooted?", CommandName, *OutValidatedPaths.DestinationFilePath);
 			return false;
 		}
 
 		// If the directory doesn't exist on drive then can't rename/duplicate it
 		if (!IFileManager::Get().DirectoryExists(*OutValidatedPaths.SourceFilePath))
 		{
-			UE_LOG(LogEditorScripting, Error, TEXT("%s. The source directory do not exist."), CommandName);
+			UE_LOGF(LogEditorScripting, Error, "%ls. The source directory do not exist.", CommandName);
 			return false;
 		}
 
@@ -187,7 +187,7 @@ namespace InternalEditorLevelLibrary
 			const bool bTree = true;
 			if (!IFileManager::Get().MakeDirectory(*OutValidatedPaths.DestinationFilePath, bTree))
 			{
-				UE_LOG(LogEditorScripting, Error, TEXT("%s. The destination directory could not be created."), CommandName);
+				UE_LOGF(LogEditorScripting, Error, "%ls. The destination directory could not be created.", CommandName);
 				return false;
 			}
 		}
@@ -203,10 +203,10 @@ namespace InternalEditorLevelLibrary
 		}
 		if (bFailedToGetLoadedAssets)
 		{
-			UE_LOG(LogEditorScripting, Error, TEXT("%s. Failed to validate all assets."), CommandName);
+			UE_LOGF(LogEditorScripting, Error, "%ls. Failed to validate all assets.", CommandName);
 			for (const FString& Reason : FailureReasons)
 			{
-				UE_LOG(LogEditorScripting, Error, TEXT("  %s"), *Reason);
+				UE_LOGF(LogEditorScripting, Error, "  %ls", *Reason);
 			}
 			return false;
 		}
@@ -235,7 +235,7 @@ namespace InternalEditorLevelLibrary
 
 				if (!EditorScriptingUtils::IsAValidPathForCreateNewAsset(NewAssetPackageName, FailureReason))
 				{
-					UE_LOG(LogEditorScripting, Error, TEXT("%s. Failed to validate the destination for asset '%s'. %s"), CommandName, *Object->GetName(), *FailureReason);
+					UE_LOGF(LogEditorScripting, Error, "%ls. Failed to validate the destination for asset '%ls'. %ls", CommandName, *Object->GetName(), *FailureReason);
 					OutObjectInfos.Reset();
 					return false;
 				}
@@ -243,7 +243,7 @@ namespace InternalEditorLevelLibrary
 				// Rename should do it, but will suggest another location via a Modal
 				if (FPackageName::DoesPackageExist(NewAssetPackageName))
 				{
-					UE_LOG(LogEditorScripting, Error, TEXT("%s. Failed to validate the destination for asset '%s'. There's alreay an asset at the destination."), CommandName, *NewAssetPackageName);
+					UE_LOGF(LogEditorScripting, Error, "%ls. Failed to validate the destination for asset '%ls'. There's alreay an asset at the destination.", CommandName, *NewAssetPackageName);
 					OutObjectInfos.Reset();
 					return false;
 				}
@@ -579,7 +579,7 @@ void UEditorAssetLibrary::SyncBrowserToObjects(const TArray<FString>& AssetPaths
 			}
 			else
 			{
-				UE_LOG(LogEditorScripting, Warning, TEXT("SyncBrowserToObjects. Cannot sync %s : %s"), *AssetPath, *FailureReason);
+				UE_LOGF(LogEditorScripting, Warning, "SyncBrowserToObjects. Cannot sync %ls : %ls", *AssetPath, *FailureReason);
 			}
 		}
 		if (Assets.Num() > 0)

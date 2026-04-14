@@ -286,7 +286,7 @@ bool FAndroidMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Option
 			FPakEntry FileEntry;
 			if (PakPlatformFile == nullptr || !PakPlatformFile->FindFileInPakFiles(*FilePath, &PakFile, &FileEntry))
 			{
-				UE_LOG(LogAndroidMedia, Warning, TEXT("File doesn't exist %s."), *FilePath);
+				UE_LOGF(LogAndroidMedia, Warning, "File doesn't exist %ls.", *FilePath);
 				return false;
 			}
 
@@ -298,17 +298,17 @@ bool FAndroidMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Option
 				int64 OffsetInPak = FileEntry.Offset + PakHeaderSize;
 				int64 FileSize = FileEntry.Size;
 
-				//UE_LOG(LogAndroidMedia, Warning, TEXT("not compressed or encrypted PAK: Filename for PAK is: %s"), *PakFilename);
-				//UE_LOG(LogAndroidMedia, Warning, TEXT("PAK Offset: %lld,  Size: %lld (header=%lld)"), OffsetInPak, FileSize, PakHeaderSize);
+				//UE_LOGF(LogAndroidMedia, Warning, "not compressed or encrypted PAK: Filename for PAK is: %ls", *PakFilename);
+				//UE_LOGF(LogAndroidMedia, Warning, "PAK Offset: %lld,  Size: %lld (header=%lld)", OffsetInPak, FileSize, PakHeaderSize);
 
 				int64 FileOffset = PlatformFile.FileStartOffset(*PakFilename) + OffsetInPak;
 				FString FileRootPath = PlatformFile.FileRootPath(*PakFilename);
 
-				//UE_LOG(LogAndroidMedia, Warning, TEXT("Final Offset: %lld in %s"), FileOffset, *FileRootPath);
+				//UE_LOGF(LogAndroidMedia, Warning, "Final Offset: %lld in %ls", FileOffset, *FileRootPath);
 
 				if (!JavaMediaPlayer->SetDataSource(FileRootPath, FileOffset, FileSize))
 				{
-					UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to set data source for file in PAK %s"), *FilePath);
+					UE_LOGF(LogAndroidMedia, Warning, "Failed to set data source for file in PAK %ls", *FilePath);
 					return false;
 				}
 			}
@@ -317,14 +317,14 @@ bool FAndroidMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Option
 				// only support media data source on Android 6.0+
 				if (FAndroidMisc::GetAndroidBuildVersion() < 23)
 				{
-					UE_LOG(LogAndroidMedia, Warning, TEXT("File cannot be played on this version of Android due to PAK file with compression or encryption: %s."), *FilePath);
+					UE_LOGF(LogAndroidMedia, Warning, "File cannot be played on this version of Android due to PAK file with compression or encryption: %ls.", *FilePath);
 					return false;
 				}
 
 				TSharedRef<FArchive, ESPMode::ThreadSafe> Archive = MakeShareable(IFileManager::Get().CreateFileReader(*FilePath));
 				if (!JavaMediaPlayer->SetDataSource(Archive))
 				{
-					UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to set data source for archive %s"), *FilePath);
+					UE_LOGF(LogAndroidMedia, Warning, "Failed to set data source for archive %ls", *FilePath);
 					return false;
 				}
 			}
@@ -341,7 +341,7 @@ bool FAndroidMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Option
 			{
 				if (!JavaMediaPlayer->SetDataSource(PlatformFile.GetAssetManager(), FileRootPath, FileOffset, FileSize))
 				{
-					UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to set data source for asset %s"), *FilePath);
+					UE_LOGF(LogAndroidMedia, Warning, "Failed to set data source for asset %ls", *FilePath);
 					return false;
 				}
 			}
@@ -349,7 +349,7 @@ bool FAndroidMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Option
 			{
 				if (!JavaMediaPlayer->SetDataSource(FileRootPath, FileOffset, FileSize))
 				{
-					UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to set data source for file %s"), *FilePath);
+					UE_LOGF(LogAndroidMedia, Warning, "Failed to set data source for file %ls", *FilePath);
 					return false;
 				}
 			}
@@ -360,7 +360,7 @@ bool FAndroidMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Option
 		// open remote media
 		if (!JavaMediaPlayer->SetDataSource(Url))
 		{
-			UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to set data source for URL %s"), *Url);
+			UE_LOGF(LogAndroidMedia, Warning, "Failed to set data source for URL %ls", *Url);
 			return false;
 		}
 	}
@@ -371,7 +371,7 @@ bool FAndroidMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Option
 #if ANDROIDMEDIAPLAYER_USE_PREPAREASYNC
 	if (!JavaMediaPlayer->PrepareAsync())
 	{
-		UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to prepare media source %s"), *Url);
+		UE_LOGF(LogAndroidMedia, Warning, "Failed to prepare media source %ls", *Url);
 		return false;
 	}
 
@@ -380,7 +380,7 @@ bool FAndroidMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Option
 #else
 	if (!JavaMediaPlayer->Prepare())
 	{
-		UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to prepare media source %s"), *Url);
+		UE_LOGF(LogAndroidMedia, Warning, "Failed to prepare media source %ls", *Url);
 		return false;
 	}
 
@@ -402,13 +402,13 @@ bool FAndroidMediaPlayer::Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& 
 
 	if (Archive->TotalSize() == 0)
 	{
-		UE_LOG(LogAndroidMedia, Verbose, TEXT("Player %p: Cannot open media from archive (archive is empty)"), this);
+		UE_LOGF(LogAndroidMedia, Verbose, "Player %p: Cannot open media from archive (archive is empty)", this);
 		return false;
 	}
 
 	if (OriginalUrl.IsEmpty())
 	{
-		UE_LOG(LogAndroidMedia, Verbose, TEXT("Player %p: Cannot open media from archive (no original URL provided)"), this);
+		UE_LOGF(LogAndroidMedia, Verbose, "Player %p: Cannot open media from archive (no original URL provided)", this);
 		return false;
 	}
 
@@ -417,13 +417,13 @@ bool FAndroidMediaPlayer::Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& 
 	// only support media data source on Android 6.0+
 	if (FAndroidMisc::GetAndroidBuildVersion() < 23)
 	{
-		UE_LOG(LogAndroidMedia, Warning, TEXT("File cannot be played on this version of Android due to PAK file with compression or encryption: %s."), *OriginalUrl);
+		UE_LOGF(LogAndroidMedia, Warning, "File cannot be played on this version of Android due to PAK file with compression or encryption: %ls.", *OriginalUrl);
 		return false;
 	}
 
 	if (!JavaMediaPlayer->SetDataSource(Archive))
 	{
-		UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to set data source for archive %s"), *OriginalUrl);
+		UE_LOGF(LogAndroidMedia, Warning, "Failed to set data source for archive %ls", *OriginalUrl);
 		return false;
 	}
 
@@ -433,7 +433,7 @@ bool FAndroidMediaPlayer::Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& 
 #if ANDROIDMEDIAPLAYER_USE_PREPAREASYNC
 	if (!JavaMediaPlayer->PrepareAsync())
 	{
-		UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to prepare media source %s"), *OriginalUrl);
+		UE_LOGF(LogAndroidMedia, Warning, "Failed to prepare media source %ls", *OriginalUrl);
 		return false;
 	}
 
@@ -442,7 +442,7 @@ bool FAndroidMediaPlayer::Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& 
 #else
 	if (!JavaMediaPlayer->Prepare())
 	{
-		UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to prepare media source %s"), *OriginalUrl);
+		UE_LOGF(LogAndroidMedia, Warning, "Failed to prepare media source %ls", *OriginalUrl);
 		return false;
 	}
 
@@ -485,7 +485,7 @@ static void ConditionalInitializeVideoTexture_RenderThread(FRHICommandListBase& 
 
 		if (VideoTexture == nullptr)
 		{
-			UE_LOG(LogAndroidMedia, Warning, TEXT("CreateTexture failed!"));
+			UE_LOGF(LogAndroidMedia, Warning, "CreateTexture failed!");
 			return;
 		}
 
@@ -1345,11 +1345,11 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 	case EMediaTrackType::Audio:
 		if (TrackIndex != SelectedAudioTrack)
 		{
-			UE_LOG(LogAndroidMedia, Verbose, TEXT("Player %p: Selecting audio track %i instead of %i (%i tracks)"), this, TrackIndex, SelectedVideoTrack, AudioTracks.Num());
+			UE_LOGF(LogAndroidMedia, Verbose, "Player %p: Selecting audio track %i instead of %i (%i tracks)", this, TrackIndex, SelectedVideoTrack, AudioTracks.Num());
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Disabling audio"), this);
+				UE_LOGF(LogAndroidMedia, VeryVerbose, "Player %p: Disabling audio", this);
 
 				JavaMediaPlayer->SetAudioEnabled(false);
 			}
@@ -1360,7 +1360,7 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 					return false;
 				}
 
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Enabling audio"), this);
+				UE_LOGF(LogAndroidMedia, VeryVerbose, "Player %p: Enabling audio", this);
 
 				JavaMediaPlayer->SetAudioEnabled(true);
 			}
@@ -1372,11 +1372,11 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 	case EMediaTrackType::Caption:
 		if (TrackIndex != SelectedCaptionTrack)
 		{
-			UE_LOG(LogAndroidMedia, Verbose, TEXT("Player %p: Selecting caption track %i instead of %i (%i tracks)"), this, TrackIndex, SelectedCaptionTrack, CaptionTracks.Num());
+			UE_LOGF(LogAndroidMedia, Verbose, "Player %p: Selecting caption track %i instead of %i (%i tracks)", this, TrackIndex, SelectedCaptionTrack, CaptionTracks.Num());
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Disabling captions"), this);
+				UE_LOGF(LogAndroidMedia, VeryVerbose, "Player %p: Disabling captions", this);
 			}
 			else
 			{
@@ -1385,7 +1385,7 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 					return false;
 				}
 
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Enabling captions"), this);
+				UE_LOGF(LogAndroidMedia, VeryVerbose, "Player %p: Enabling captions", this);
 			}
 
 			SelectedCaptionTrack = TrackIndex;
@@ -1395,11 +1395,11 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 	case EMediaTrackType::Video:
 		if (TrackIndex != SelectedVideoTrack)
 		{
-			UE_LOG(LogAndroidMedia, Verbose, TEXT("Player %p: Selecting video track %i instead of %i (%i tracks)."), this, TrackIndex, SelectedVideoTrack, VideoTracks.Num());
+			UE_LOGF(LogAndroidMedia, Verbose, "Player %p: Selecting video track %i instead of %i (%i tracks).", this, TrackIndex, SelectedVideoTrack, VideoTracks.Num());
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Disabling video"), this);
+				UE_LOGF(LogAndroidMedia, VeryVerbose, "Player %p: Disabling video", this);
 				JavaMediaPlayer->SetVideoEnabled(false);
 			}
 			else
@@ -1409,7 +1409,7 @@ bool FAndroidMediaPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInde
 					return false;
 				}
 
-				UE_LOG(LogAndroidMedia, VeryVerbose, TEXT("Player %p: Enabling video"), this);
+				UE_LOGF(LogAndroidMedia, VeryVerbose, "Player %p: Enabling video", this);
 				JavaMediaPlayer->SetVideoEnabled(true);
 			}
 
@@ -1532,17 +1532,17 @@ bool FAndroidMediaPlayer::IsLooping() const
 
 bool FAndroidMediaPlayer::Seek(const FTimespan& Time)
 {
-	UE_LOG(LogAndroidMedia, Verbose, TEXT("Player %p: Seeking to %s"), this, *Time.ToString());
+	UE_LOGF(LogAndroidMedia, Verbose, "Player %p: Seeking to %ls", this, *Time.ToString());
 
 	if ((CurrentState == EMediaState::Closed) ||
 		(CurrentState == EMediaState::Error) ||
 		(CurrentState == EMediaState::Preparing))
 	{
-		UE_LOG(LogAndroidMedia, Warning, TEXT("Cannot seek while closed, preparing, or in error state"));
+		UE_LOGF(LogAndroidMedia, Warning, "Cannot seek while closed, preparing, or in error state");
 		return false;
 	}
 
-	UE_LOG(LogAndroidMedia, Verbose, TEXT("Player %p: Seeking to %s"), this, *Time.ToString());
+	UE_LOGF(LogAndroidMedia, Verbose, "Player %p: Seeking to %ls", this, *Time.ToString());
 
 	JavaMediaPlayer->SeekTo(static_cast<int32>(Time.GetTotalMilliseconds()));
 	EventSink.ReceiveMediaEvent(EMediaEvent::SeekCompleted);
@@ -1572,7 +1572,7 @@ bool FAndroidMediaPlayer::SetRate(float Rate)
 		(CurrentState == EMediaState::Error) ||
 		(CurrentState == EMediaState::Preparing))
 	{
-		UE_LOG(LogAndroidMedia, Warning, TEXT("Cannot set rate while closed, preparing, or in error state"));
+		UE_LOGF(LogAndroidMedia, Warning, "Cannot set rate while closed, preparing, or in error state");
 		return false;
 	}
 
@@ -1581,7 +1581,7 @@ bool FAndroidMediaPlayer::SetRate(float Rate)
 		return true; // rate already set
 	}
 
-	UE_LOG(LogAndroidMedia, Verbose, TEXT("Player %p: Setting rate from to %f to %f"), this, GetRate(), Rate);
+	UE_LOGF(LogAndroidMedia, Verbose, "Player %p: Setting rate from to %f to %f", this, GetRate(), Rate);
 
 	if (Rate == 0.0f)
 	{
@@ -1597,7 +1597,7 @@ bool FAndroidMediaPlayer::SetRate(float Rate)
 	}
 	else
 	{
-		UE_LOG(LogAndroidMedia, Warning, TEXT("The rate %f is not supported"), Rate);
+		UE_LOGF(LogAndroidMedia, Warning, "The rate %f is not supported", Rate);
 		return false;
 	}
 

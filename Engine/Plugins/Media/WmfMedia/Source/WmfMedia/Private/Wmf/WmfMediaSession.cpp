@@ -63,7 +63,7 @@ FWmfMediaSession::FWmfMediaSession()
 	, bSeekActive(false)
 	, NumSeeksInWorkQueue(0)
 {
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Created"), this);
+	UE_LOGF(LogWmfMedia, Verbose, "Session %p: Created", this);
 	MediaSessionCloseEvent = FPlatformProcess::GetSynchEventFromPool();
 	check(MediaSessionCloseEvent != nullptr);
 }
@@ -77,7 +77,7 @@ FWmfMediaSession::~FWmfMediaSession()
 	FPlatformProcess::ReturnSynchEventToPool(MediaSessionCloseEvent);
 	MediaSessionCloseEvent = nullptr;
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Destroyed"), this);
+	UE_LOGF(LogWmfMedia, Verbose, "Session %p: Destroyed", this);
 }
 
 
@@ -147,7 +147,7 @@ bool FWmfMediaSession::Initialize(bool LowLatency)
 {
 	Shutdown();
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Initializing (LowLatency: %d)"), this, LowLatency);
+	UE_LOGF(LogWmfMedia, Verbose, "Session %p: Initializing (LowLatency: %d)", this, LowLatency);
 
 	// create session attributes
 	TComPtr<IMFAttributes> Attributes;
@@ -156,7 +156,7 @@ bool FWmfMediaSession::Initialize(bool LowLatency)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to create media session attributes: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to create media session attributes: %ls", this, *WmfMedia::ResultToString(Result));
 			return false;
 		}
 	}
@@ -169,12 +169,12 @@ bool FWmfMediaSession::Initialize(bool LowLatency)
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to set low latency session attribute: %s"), this, *WmfMedia::ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to set low latency session attribute: %ls", this, *WmfMedia::ResultToString(Result));
 			}
 		}
 		else
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Low latency media processing requires Windows 8 or newer"), this);
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Low latency media processing requires Windows 8 or newer", this);
 		}
 	}
 
@@ -185,7 +185,7 @@ bool FWmfMediaSession::Initialize(bool LowLatency)
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to create media session: %s"), this, *WmfMedia::ResultToString(Result));
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to create media session: %ls", this, *WmfMedia::ResultToString(Result));
 		return false;
 	}
 
@@ -194,7 +194,7 @@ bool FWmfMediaSession::Initialize(bool LowLatency)
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to start media session event processing: %s"), this, *WmfMedia::ResultToString(Result));
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to start media session event processing: %ls", this, *WmfMedia::ResultToString(Result));
 		return false;
 	}
 
@@ -292,7 +292,7 @@ bool FWmfMediaSession::SetTopology(const TComPtr<IMFTopology>& InTopology, FTime
 
 	EnqueueWorkItem(FWorkItem([this, InTopology, InDuration](TComPtr<IMFMediaEvent> MediaEvent, MediaEventType EventType, HRESULT EventStatus, FBaseWorkItemState* BaseState) -> EWorkItemResult
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session: %p: Setting new partial topology %p (duration = %s)"), this, InTopology.Get(), *InDuration.ToString());
+			UE_LOGF(LogWmfMedia, Verbose, "Session: %p: Setting new partial topology %p (duration = %ls)", this, InTopology.Get(), *InDuration.ToString());
 
 			EWorkItemResult Res = EWorkItemResult::Done;
 
@@ -306,7 +306,7 @@ bool FWmfMediaSession::SetTopology(const TComPtr<IMFTopology>& InTopology, FTime
 
 					if (FAILED(Result))
 					{
-						UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to set partial topology %p: %s"), this, InTopology.Get(), *WmfMedia::ResultToString(Result));
+						UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to set partial topology %p: %ls", this, InTopology.Get(), *WmfMedia::ResultToString(Result));
 
 						SessionState = EMediaState::Error;
 						DeferredEvents.Enqueue(EMediaEvent::MediaOpenFailed);
@@ -350,7 +350,7 @@ void FWmfMediaSession::Shutdown()
 		return;
 	}
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session: %p: Shutting down"), this);
+	UE_LOGF(LogWmfMedia, Verbose, "Session: %p: Shutting down", this);
 
 	{
 		// Scope needed since MediaSession->Close() cannot be locked, see below.
@@ -371,11 +371,11 @@ void FWmfMediaSession::Shutdown()
 			// Wait for close event since Close is asynchronous
 			MediaSessionCloseEvent->Wait();
 
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session: %p: Close"), this);
+			UE_LOGF(LogWmfMedia, Verbose, "Session: %p: Close", this);
 		}
 		else
 		{
-			UE_LOG(LogWmfMedia, Warning, TEXT("Session: %p: Unable to close"), this);
+			UE_LOGF(LogWmfMedia, Warning, "Session: %p: Unable to close", this);
 		}
 	}
 
@@ -543,18 +543,18 @@ bool FWmfMediaSession::Seek(const FTimespan& Time, const FMediaSeekParams& InAdd
 	}
 
 	check(InAdditionalParams.NewSequenceIndex.IsSet());
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Seeking to %s with sequence index %d"), this, *Time.ToString(), InAdditionalParams.NewSequenceIndex.GetValue());
+	UE_LOGF(LogWmfMedia, Verbose, "Session %p: Seeking to %ls with sequence index %d", this, *Time.ToString(), InAdditionalParams.NewSequenceIndex.GetValue());
 
 	// validate seek
 	if (!CanControl(EMediaControl::Seek))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Media source doesn't support seeking"), this);
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Media source doesn't support seeking", this);
 		return false;
 	}
 
 	if ((Time < FTimespan::Zero()) || (Time > CurrentDuration))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Invalid seek time %s (media duration is %s)"), this, *Time.ToString(), *CurrentDuration.ToString());
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Invalid seek time %ls (media duration is %ls)", this, *Time.ToString(), *CurrentDuration.ToString());
 		return false;
 	}
 
@@ -562,7 +562,7 @@ bool FWmfMediaSession::Seek(const FTimespan& Time, const FMediaSeekParams& InAdd
 
 	if ((SessionState == EMediaState::Closed) || (SessionState == EMediaState::Error))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Cannot seek while closed or in error state"), this);
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Cannot seek while closed or in error state", this);
 		return false;
 	}
 
@@ -619,7 +619,7 @@ bool FWmfMediaSession::SetRate(float Rate)
 	// validate rate
 	if (!ThinnedRates.Contains(Rate) && !UnthinnedRates.Contains(Rate))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: The rate %f is not supported"), this, Rate);
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: The rate %f is not supported", this, Rate);
 		return false;
 	}
 
@@ -632,7 +632,7 @@ bool FWmfMediaSession::SetRate(float Rate)
 
 	EnqueueWorkItem(FWorkItem([this, Rate](TComPtr<IMFMediaEvent> MediaEvent, MediaEventType EventType, HRESULT EventStatus, FBaseWorkItemState* BaseState) -> EWorkItemResult
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Setting rate to %f"), this, Rate);
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Setting rate to %f", this, Rate);
 
 			return CommitRate(Rate, static_cast<FRateWorkItemState*>(BaseState), EventType);
 		}, MakeShared<FRateWorkItemState>()));
@@ -672,7 +672,7 @@ STDMETHODIMP FWmfMediaSession::Invoke(IMFAsyncResult* AsyncResult)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to get event: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to get event: %ls", this, *WmfMedia::ResultToString(Result));
 			return S_OK;
 		}
 	}
@@ -683,7 +683,7 @@ STDMETHODIMP FWmfMediaSession::Invoke(IMFAsyncResult* AsyncResult)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to get session event type: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to get session event type: %ls", this, *WmfMedia::ResultToString(Result));
 			return S_OK;
 		}
 	}
@@ -694,11 +694,11 @@ STDMETHODIMP FWmfMediaSession::Invoke(IMFAsyncResult* AsyncResult)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to get event status: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to get event status: %ls", this, *WmfMedia::ResultToString(Result));
 		}
 	}
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Event [%s]: %s"), this, *WmfMedia::MediaEventToString(EventType), *WmfMedia::ResultToString(EventStatus));
+	UE_LOGF(LogWmfMedia, Verbose, "Session %p: Event [%ls]: %ls", this, *WmfMedia::MediaEventToString(EventType), *WmfMedia::ResultToString(EventStatus));
 
 	// process event
 	switch (EventType)
@@ -793,7 +793,7 @@ STDMETHODIMP FWmfMediaSession::Invoke(IMFAsyncResult* AsyncResult)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to request next session event; aborting playback: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to request next session event; aborting playback: %ls", this, *WmfMedia::ResultToString(Result));
 
 			Capabilities = 0;
 			SessionState = EMediaState::Error;
@@ -807,7 +807,7 @@ STDMETHODIMP FWmfMediaSession::Invoke(IMFAsyncResult* AsyncResult)
 		TracksPinned->SetSessionState(GetState());
 	}
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Session %p: CurrentState: %s, CurrentRate: %f, CurrentTime: %s, SessionState: %s, SessionRate: %f"),
+	UE_LOGF(LogWmfMedia, VeryVerbose, "Session %p: CurrentState: %ls, CurrentRate: %f, CurrentTime: %ls, SessionState: %ls, SessionRate: %f",
 		this,
 		WmfMediaSession::StateToString(GetState()),
 		GetRate(),
@@ -816,7 +816,7 @@ STDMETHODIMP FWmfMediaSession::Invoke(IMFAsyncResult* AsyncResult)
 		SessionRate
 	);
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Session %p: WaitingForEnd:%d"),
+	UE_LOGF(LogWmfMedia, VeryVerbose, "Session %p: WaitingForEnd:%d",
 		this,
 		bIsWaitingForEnd);
 
@@ -865,7 +865,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 {
 	check(MediaSession != nullptr);
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Session %p: Committing rate %f [S=%d]"), this, Rate, int(State->State));
+	UE_LOGF(LogWmfMedia, VeryVerbose, "Session %p: Committing rate %f [S=%d]", this, Rate, int(State->State));
 
 	// Did session end and we do not just start up?
 	if (EventType == MESessionEnded && State->State != FRateWorkItemState::EState::Begin)
@@ -893,7 +893,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 
 					if (FAILED(Result))
 					{
-						UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to pause session: %s"), this, *WmfMedia::ResultToString(Result));
+						UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to pause session: %ls", this, *WmfMedia::ResultToString(Result));
 						return EWorkItemResult::Done;
 					}
 
@@ -912,7 +912,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 
 					if (FAILED(Result))
 					{
-						UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to start session: %s"), this, *WmfMedia::ResultToString(Result));
+						UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to start session: %ls", this, *WmfMedia::ResultToString(Result));
 						return EWorkItemResult::Done;
 					}
 
@@ -997,7 +997,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 				const HRESULT Result = MediaSession->Stop();
 				if (FAILED(Result))
 				{
-					UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to stop for rate change: %s"), this, *WmfMedia::ResultToString(Result));
+					UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to stop for rate change: %ls", this, *WmfMedia::ResultToString(Result));
 					return EWorkItemResult::Done;
 				}
 
@@ -1038,7 +1038,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 								const HRESULT Result = MediaSession->Pause();
 								if (FAILED(Result))
 								{
-									UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to pause for rate change: %s"), this, *WmfMedia::ResultToString(Result));
+									UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to pause for rate change: %ls", this, *WmfMedia::ResultToString(Result));
 									return EWorkItemResult::Done;
 								}
 
@@ -1061,7 +1061,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 								const HRESULT Result = MediaSession->Stop();
 								if (FAILED(Result))
 								{
-									UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to stop for rate change: %s"), this, *WmfMedia::ResultToString(Result));
+									UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to stop for rate change: %ls", this, *WmfMedia::ResultToString(Result));
 									return EWorkItemResult::Done;
 								}
 
@@ -1081,7 +1081,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 
 							if (FAILED(Result))
 							{
-								UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to start session: %s"), this, *WmfMedia::ResultToString(Result));
+								UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to start session: %ls", this, *WmfMedia::ResultToString(Result));
 								return EWorkItemResult::Done;
 							}
 
@@ -1136,7 +1136,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 						const HRESULT Result = MediaSession->Pause();
 						if (FAILED(Result))
 						{
-							UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to pause for rate change: %s"), this, *WmfMedia::ResultToString(Result));
+							UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to pause for rate change: %ls", this, *WmfMedia::ResultToString(Result));
 							return EWorkItemResult::Done;
 						}
 
@@ -1159,7 +1159,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 						const HRESULT Result = MediaSession->Stop();
 						if (FAILED(Result))
 						{
-							UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to stop for rate change: %s"), this, *WmfMedia::ResultToString(Result));
+							UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to stop for rate change: %ls", this, *WmfMedia::ResultToString(Result));
 							return EWorkItemResult::Done;
 						}
 
@@ -1217,7 +1217,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 		const HRESULT Result = MediaSession->Start(NULL, &StartPosition);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to start session: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to start session: %ls", this, *WmfMedia::ResultToString(Result));
 			return EWorkItemResult::Done;
 		}
 
@@ -1260,7 +1260,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitRate(float Rate, FRate
 		const HRESULT Result = RateControl->SetRate((Thinning == EMediaRateThinning::Thinned) ? TRUE : FALSE, Rate);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to change rate: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to change rate: %ls", this, *WmfMedia::ResultToString(Result));
 			return EWorkItemResult::Done;
 		}
 	}
@@ -1278,14 +1278,14 @@ bool FWmfMediaSession::CommitTime(FTimespan Time, bool bIsSeek)
 
 	FTimespan OriginalTime = Time;
 	const FString TimeString = (Time == WmfMediaSession::RequestedTimeCurrent) ? TEXT("<current>") : *Time.ToString();
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Committing time %s (Seek=%d)"), this, *TimeString, bIsSeek);
+	UE_LOGF(LogWmfMedia, Verbose, "Session %p: Committing time %ls (Seek=%d)", this, *TimeString, bIsSeek);
 
 	// start session at requested time
 	PROPVARIANT StartPosition;
 	const bool bCanSeek = CanControl(EMediaControl::Seek);
 	if (!bCanSeek)
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Starting from <current>, because media can't seek"), this);
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Starting from <current>, because media can't seek", this);
 		Time = WmfMediaSession::RequestedTimeCurrent;
 	}
 
@@ -1303,7 +1303,7 @@ bool FWmfMediaSession::CommitTime(FTimespan Time, bool bIsSeek)
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to start session: %s"), this, *WmfMedia::ResultToString(Result));
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to start session: %ls", this, *WmfMedia::ResultToString(Result));
 		return false;
 	}
 
@@ -1328,7 +1328,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitTopology(IMFTopology* 
 {
 	check(MediaSession != NULL);
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Committing topology %p [S=%d]"), this, Topology, int(State->State));
+	UE_LOGF(LogWmfMedia, Verbose, "Session %p: Committing topology %p [S=%d]", this, Topology, int(State->State));
 
 	// Did session end and we do not just start up?
 	if (EventType == MESessionEnded && State->State != FTopologyWorkItemState::EState::Begin)
@@ -1343,13 +1343,13 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitTopology(IMFTopology* 
 		if (SessionState != EMediaState::Stopped)
 		{
 			// No. Stop session and retry...
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Stopping session for topology change"), this);
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Stopping session for topology change", this);
 
 			// topology change requires transition to Stopped; playback is resumed afterwards
 			HRESULT Result = MediaSession->Stop();
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to stop for topology change: %s"), this, *WmfMedia::ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to stop for topology change: %ls", this, *WmfMedia::ResultToString(Result));
 				return EWorkItemResult::Done;
 			}
 
@@ -1381,7 +1381,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitTopology(IMFTopology* 
 		HRESULT Result = MediaSession->Start(NULL, &StartPosition);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to start after topology change: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to start after topology change: %ls", this, *WmfMedia::ResultToString(Result));
 			return EWorkItemResult::Done;
 		}
 
@@ -1400,7 +1400,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitTopology(IMFTopology* 
 	HRESULT Result = MediaSession->ClearTopologies();
 	if (FAILED(Result))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to clear queued topologies: %s"), this, *WmfMedia::ResultToString(Result));
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to clear queued topologies: %ls", this, *WmfMedia::ResultToString(Result));
 		return EWorkItemResult::Done;
 	}
 
@@ -1410,7 +1410,7 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitTopology(IMFTopology* 
 		Result = MediaSession->SetTopology(MFSESSION_SETTOPOLOGY_IMMEDIATE, Topology);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to set topology %p: %s"), Topology, this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to set topology %p: %ls", Topology, this, *WmfMedia::ResultToString(Result));
 			return EWorkItemResult::Done;
 		}
 	}
@@ -1419,12 +1419,12 @@ FWmfMediaSession::EWorkItemResult FWmfMediaSession::CommitTopology(IMFTopology* 
 		Result = MediaSession->SetTopology(MFSESSION_SETTOPOLOGY_CLEAR_CURRENT, Topology);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to set topology %p: %s"), Topology, this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to set topology %p: %ls", Topology, this, *WmfMedia::ResultToString(Result));
 			return EWorkItemResult::Done;
 		}
 	}
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Committed topology %p"), this, Topology);
+	UE_LOGF(LogWmfMedia, Verbose, "Session %p: Committed topology %p", this, Topology);
 
 	return EWorkItemResult::RetryLater;
 }
@@ -1454,7 +1454,7 @@ void FWmfMediaSession::UpdateCharacteristics()
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Session clock unavailable: %s"), this, *WmfMedia::ResultToString(Result));
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Session clock unavailable: %ls", this, *WmfMedia::ResultToString(Result));
 	}
 	else
 	{
@@ -1462,11 +1462,11 @@ void FWmfMediaSession::UpdateCharacteristics()
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Presentation clock unavailable: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Presentation clock unavailable: %ls", this, *WmfMedia::ResultToString(Result));
 		}
 		else
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Presentation clock ready"), this);
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Presentation clock ready", this);
 		}
 	}
 
@@ -1475,16 +1475,16 @@ void FWmfMediaSession::UpdateCharacteristics()
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Rate control service unavailable: %s"), this, *WmfMedia::ResultToString(Result));
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Rate control service unavailable: %ls", this, *WmfMedia::ResultToString(Result));
 	}
 	else
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Rate control ready"), this);
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Rate control ready", this);
 
 		float NewRate;
 		if (FAILED(RateControl->GetRate(FALSE, &NewRate)))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to initialize current rate"), this);
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to initialize current rate", this);
 			NewRate = 1.0f; // the session's initial play rate is usually 1.0
 		}
 
@@ -1495,11 +1495,11 @@ void FWmfMediaSession::UpdateCharacteristics()
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Rate support service unavailable: %s"), this, *WmfMedia::ResultToString(Result));
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Rate support service unavailable: %ls", this, *WmfMedia::ResultToString(Result));
 	}
 	else
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Rate support ready"), this);
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Rate support ready", this);
 	}
 
 	// cache rate control properties
@@ -1586,7 +1586,7 @@ void FWmfMediaSession::RequestMoreVideoData()
 
 void FWmfMediaSession::HandleError(HRESULT EventStatus)
 {
-	UE_LOG(LogWmfMedia, Error, TEXT("An error occurred in the media session: %s"), *WmfMedia::ResultToString(EventStatus));
+	UE_LOGF(LogWmfMedia, Error, "An error occurred in the media session: %ls", *WmfMedia::ResultToString(EventStatus));
 
 	SessionState = EMediaState::Error;
 	MediaSession->Close();
@@ -1603,7 +1603,7 @@ void FWmfMediaSession::HandlePresentationEnded()
 
 void FWmfMediaSession::HandleSessionEnded()
 {
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("FWmfMediaSession::HandleSessionEnded ShouldLoop:%d"), ShouldLoop);
+	UE_LOGF(LogWmfMedia, VeryVerbose, "FWmfMediaSession::HandleSessionEnded ShouldLoop:%d", ShouldLoop);
 
 	SessionState = EMediaState::Stopped;
 
@@ -1724,7 +1724,7 @@ void FWmfMediaSession::HandleSessionStarted(HRESULT EventStatus)
 			DeferredEvents.Enqueue(EMediaEvent::PlaybackSuspended);
 		}
 
-		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Session - Started: R=%f SState=%d"), SessionRate, int(SessionState));
+		UE_LOGF(LogWmfMedia, VeryVerbose, "Session - Started: R=%f SState=%d", SessionRate, int(SessionState));
 
 		if (bSeekActive && (SessionState == EMediaState::Playing || SessionState == EMediaState::Paused))
 		{
@@ -1753,16 +1753,16 @@ void FWmfMediaSession::HandleSessionTopologySet(HRESULT EventStatus, IMFMediaEve
 
 		if (SUCCEEDED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Topology %p set as current"), this, CurrentTopology.Get());
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Topology %p set as current", this, CurrentTopology.Get());
 			return;
 		}
 
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to get topology that was set: %s"), this, *WmfMedia::ResultToString(Result));
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to get topology that was set: %ls", this, *WmfMedia::ResultToString(Result));
 	}
 
 	if (SessionState == EMediaState::Preparing)
 	{
-		UE_LOG(LogWmfMedia, Error, TEXT("An error occurred in the media session: %s"), *WmfMedia::ResultToString(EventStatus));
+		UE_LOGF(LogWmfMedia, Error, "An error occurred in the media session: %ls", *WmfMedia::ResultToString(EventStatus));
 
 		// an error occurred in the topology
 		SessionState = EMediaState::Error;
@@ -1780,7 +1780,7 @@ void FWmfMediaSession::HandleSessionTopologyStatus(HRESULT EventStatus, IMFMedia
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to get topology status: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to get topology status: %ls", this, *WmfMedia::ResultToString(Result));
 			return;
 		}
 	}
@@ -1792,12 +1792,12 @@ void FWmfMediaSession::HandleSessionTopologyStatus(HRESULT EventStatus, IMFMedia
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to get topology from topology status event: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to get topology from topology status event: %ls", this, *WmfMedia::ResultToString(Result));
 			return;
 		}
 	}
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Topology %p changed status to %s"), this, Topology.Get(), *WmfMedia::TopologyStatusToString(TopologyStatus));
+	UE_LOGF(LogWmfMedia, Verbose, "Session %p: Topology %p changed status to %ls", this, Topology.Get(), *WmfMedia::TopologyStatusToString(TopologyStatus));
 
 	// Note: the ordering of topology status events is not guaranteed for two
 	// consecutive topologies. we skip events that are not the for current one.
@@ -1817,7 +1817,7 @@ void FWmfMediaSession::HandleSessionTopologyStatus(HRESULT EventStatus, IMFMedia
 	{
 		if (SessionState == EMediaState::Preparing)
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("An error occured when preparing the topology"));
+			UE_LOGF(LogWmfMedia, Error, "An error occured when preparing the topology");
 
 			// an error occurred in the topology
 			SessionState = EMediaState::Error;
@@ -1842,12 +1842,12 @@ void FWmfMediaSession::HandleSessionTopologyStatus(HRESULT EventStatus, IMFMedia
 		{
 			if (FullTopology != CurrentTopology)
 			{
-				UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Full topology %p from media session doesn't match current topology %p"), this, FullTopology.Get(), CurrentTopology.Get());
+				UE_LOGF(LogWmfMedia, Verbose, "Session %p: Full topology %p from media session doesn't match current topology %p", this, FullTopology.Get(), CurrentTopology.Get());
 			}
 		}
 		else
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Failed to get full topology from media session"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Session %p: Failed to get full topology from media session", this, *WmfMedia::ResultToString(Result));
 		}
 	}
 #endif
@@ -1858,7 +1858,7 @@ void FWmfMediaSession::HandleSessionTopologyStatus(HRESULT EventStatus, IMFMedia
 	// new media opened successfully
 	if (SessionState == EMediaState::Preparing)
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: Topology %p ready"), this, CurrentTopology.Get());
+		UE_LOGF(LogWmfMedia, Verbose, "Session %p: Topology %p ready", this, CurrentTopology.Get());
 
 		SessionState = EMediaState::Stopped;
 		DeferredEvents.Enqueue(EMediaEvent::MediaOpened);
@@ -1871,7 +1871,7 @@ void FWmfMediaSession::HandleSessionTopologyStatus(HRESULT EventStatus, IMFMedia
 			{
 				auto State = static_cast<FTimeWorkItemState*>(BaseState);
 
-				UE_LOG(LogWmfMedia, Verbose, TEXT("Session %p: 'Re-Scrubbing' after topology change [SState=%d X=%d E=%d]"), this, int(State->State), EventType == MESessionStarted, int(EventType));
+				UE_LOGF(LogWmfMedia, Verbose, "Session %p: 'Re-Scrubbing' after topology change [SState=%d X=%d E=%d]", this, int(State->State), EventType == MESessionStarted, int(EventType));
 
 				if (State->State == FTimeWorkItemState::EState::WaitDone)
 				{

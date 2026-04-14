@@ -172,7 +172,7 @@ FTransform UPhysicsControlAssetEditorSkeletalMeshComponent::GetPrimitiveTransfor
 	UPhysicsAsset* PhysicsAsset = EditorData->PhysicsControlAsset->GetPhysicsAsset();
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("GetPrimitiveTransform - no physics asset"));
+		UE_LOGF(LogPhysicsControl, Warning, "GetPrimitiveTransform - no physics asset");
 		return FTransform::Identity;
 	}
 
@@ -234,7 +234,7 @@ FColor UPhysicsControlAssetEditorSkeletalMeshComponent::GetPrimitiveColor(const 
 	UPhysicsAsset* PhysicsAsset = EditorData->PhysicsControlAsset->GetPhysicsAsset();
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("GetPrimitiveColor - no physics asset"));
+		UE_LOGF(LogPhysicsControl, Warning, "GetPrimitiveColor - no physics asset");
 		return BoneUnselectedColor;
 	}
 

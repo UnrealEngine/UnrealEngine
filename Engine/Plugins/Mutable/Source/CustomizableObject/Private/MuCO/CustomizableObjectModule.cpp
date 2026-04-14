@@ -131,9 +131,8 @@ ECustomizableObjectNumBoneInfluences FCustomizableObjectModule::GetNumBoneInflue
 				return ECustomizableObjectNumBoneInfluences::Twelve;
 			}
 
-			UE_LOG(LogMutable, Warning, TEXT("The Mutable Plugin config. variable CustomizableObjectNumBoneInfluences has the invalid value [%s]."
-				"Only 4, 8, 12, Four, Eight, Twelve are valid values."
-				), *Value);
+			UE_LOGF(LogMutable, Warning, "The Mutable Plugin config. variable CustomizableObjectNumBoneInfluences has the invalid value [%ls]."
+				"Only 4, 8, 12, Four, Eight, Twelve are valid values.", *Value);
 		}
 
 		bool bValue = false;
@@ -298,8 +297,8 @@ void FCustomizableObjectModule::RefreshExtensionData()
 				// The pin should only be in the list if its extension is valid
 				check(MatchingPin->Extension.Get());
 
-				UE_LOG(LogMutable, Error,
-					TEXT("Object node pin %s from extension %s has the same name as pin %s from extension %s. Please rename one of the two."),
+				UE_LOGF(LogMutable, Error,
+					"Object node pin %ls from extension %ls has the same name as pin %ls from extension %ls. Please rename one of the two.",
 					*Pin.PinName.ToString(),
 					*Extension->GetPathName(),
 					*MatchingPin->InputPin.PinName.ToString(),

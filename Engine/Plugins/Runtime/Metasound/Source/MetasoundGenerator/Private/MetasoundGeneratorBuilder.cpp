@@ -55,7 +55,7 @@ namespace Metasound
 		}
 		else 
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to build Metasound operator from graph in MetasoundSource [%s]"), *InitParams.AssetPath.ToString());
+			UE_LOGF(LogMetaSound, Error, "Failed to build Metasound operator from graph in MetasoundSource [%ls]", *InitParams.AssetPath.ToString());
 			// Set null generator data to inform that generator failed to build. 
 			// Otherwise, generator will continually wait for a new generator.
 			Generator->SetPendingGraphBuildFailed();
@@ -187,7 +187,7 @@ namespace Metasound
 			{
 				if (Error.IsValid())
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("MetasoundSource [%s] build error [%s] \"%s\""), *InAssetPath.ToString(), *(Error->GetErrorType().ToString()), *(Error->GetErrorDescription().ToString()));
+					UE_LOGF(LogMetaSound, Warning, "MetasoundSource [%ls] build error [%ls] \"%ls\"", *InAssetPath.ToString(), *(Error->GetErrorType().ToString()), *(Error->GetErrorDescription().ToString()));
 				}
 			}
 		}
@@ -223,7 +223,7 @@ namespace Metasound
 
 			if (!InInitParams.Graph)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Unable to build graph operator inputs for null graph in MetaSoundSource [%s]"), *InInitParams.AssetPath.ToString());
+				UE_LOGF(LogMetaSound, Error, "Unable to build graph operator inputs for null graph in MetaSoundSource [%ls]", *InInitParams.AssetPath.ToString());
 				return FInputVertexInterfaceData();
 			}
 
@@ -247,12 +247,12 @@ namespace Metasound
 					}
 					else if(MetaSoundParameterEnableWarningOnIgnoredParameterCVar)
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Failed to create initial input data reference from parameter %s of type %s on graph in MetaSoundSource [%s]"), *ParamName.ToString(), *InputVertex->DataTypeName.ToString(), *InInitParams.AssetPath.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Failed to create initial input data reference from parameter %ls of type %ls on graph in MetaSoundSource [%ls]", *ParamName.ToString(), *InputVertex->DataTypeName.ToString(), *InInitParams.AssetPath.ToString());
 					}
 				}
 				else if(MetaSoundParameterEnableWarningOnIgnoredParameterCVar)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to set initial input parameter %s on graph in MetaSoundSource [%s]"), *ParamName.ToString(), *InInitParams.AssetPath.ToString());
+					UE_LOGF(LogMetaSound, Warning, "Failed to set initial input parameter %ls on graph in MetaSoundSource [%ls]", *ParamName.ToString(), *InInitParams.AssetPath.ToString());
 				}
 			}
 
@@ -289,7 +289,7 @@ namespace Metasound
 
 			if (!InInitParams.Graph)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Unable to build graph operator for null graph in MetaSoundSource [%s]"), *InInitParams.AssetPath.ToString());
+				UE_LOGF(LogMetaSound, Error, "Unable to build graph operator for null graph in MetaSoundSource [%ls]", *InInitParams.AssetPath.ToString());
 				return OpAndInputs;
 			}
 			// Create an instance of the new graph operator

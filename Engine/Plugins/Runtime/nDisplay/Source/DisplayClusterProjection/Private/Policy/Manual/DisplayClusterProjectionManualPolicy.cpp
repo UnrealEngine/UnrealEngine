@@ -35,7 +35,7 @@ const FString& FDisplayClusterProjectionManualPolicy::GetType() const
 bool FDisplayClusterProjectionManualPolicy::HandleStartScene(IDisplayClusterViewport* InViewport)
 {
 	check(IsInGameThread());
-	UE_LOG(LogDisplayClusterProjectionManual, Verbose, TEXT("Initializing internals for the viewport '%s'"), *InViewport->GetId());
+	UE_LOGF(LogDisplayClusterProjectionManual, Verbose, "Initializing internals for the viewport '%ls'", *InViewport->GetId());
 
 	FString DataTypeInString;
 	if(DisplayClusterHelpers::map::template ExtractValueFromString(GetParameters(), FString(DisplayClusterProjectionStrings::cfg::manual::Type), DataTypeInString))
@@ -46,7 +46,7 @@ bool FDisplayClusterProjectionManualPolicy::HandleStartScene(IDisplayClusterView
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionManual, Log, TEXT("Undefined manual type '%s'"), *DataTypeInString);
+			UE_LOGF(LogDisplayClusterProjectionManual, Log, "Undefined manual type '%ls'", *DataTypeInString);
 		}
 
 		return false;
@@ -57,7 +57,7 @@ bool FDisplayClusterProjectionManualPolicy::HandleStartScene(IDisplayClusterView
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionManual, Log, TEXT("No rotation specified for projection policy of viewport '%s'"), *InViewport->GetId());
+			UE_LOGF(LogDisplayClusterProjectionManual, Log, "No rotation specified for projection policy of viewport '%ls'", *InViewport->GetId());
 		}
 	}
 
@@ -90,7 +90,7 @@ bool FDisplayClusterProjectionManualPolicy::HandleStartScene(IDisplayClusterView
 			{
 				if (!IsEditorOperationMode(InViewport))
 				{
-					UE_LOG(LogDisplayClusterProjectionManual, Log, TEXT("Couldn't extract frustum angles from value '%s'"), *AnglesLeft);
+					UE_LOGF(LogDisplayClusterProjectionManual, Log, "Couldn't extract frustum angles from value '%ls'", *AnglesLeft);
 				}
 
 				return false;
@@ -105,7 +105,7 @@ bool FDisplayClusterProjectionManualPolicy::HandleStartScene(IDisplayClusterView
 			{
 				if (!IsEditorOperationMode(InViewport))
 				{
-					UE_LOG(LogDisplayClusterProjectionManual, Log, TEXT("Couldn't extract frustum angles from value '%s'"), *AnglesLeft);
+					UE_LOGF(LogDisplayClusterProjectionManual, Log, "Couldn't extract frustum angles from value '%ls'", *AnglesLeft);
 				}
 
 				return false;
@@ -115,7 +115,7 @@ bool FDisplayClusterProjectionManualPolicy::HandleStartScene(IDisplayClusterView
 			{
 				if (!IsEditorOperationMode(InViewport))
 				{
-					UE_LOG(LogDisplayClusterProjectionManual, Log, TEXT("Couldn't extract frustum angles from value '%s'"), *AnglesRight);
+					UE_LOGF(LogDisplayClusterProjectionManual, Log, "Couldn't extract frustum angles from value '%ls'", *AnglesRight);
 				}
 
 				return false;
@@ -222,7 +222,7 @@ FDisplayClusterProjectionManualPolicy::EManualDataType FDisplayClusterProjection
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionManual, Log, TEXT("Undefined manual type '%s'. Matrix by default"), *DataTypeInString);
+			UE_LOGF(LogDisplayClusterProjectionManual, Log, "Undefined manual type '%ls'. Matrix by default", *DataTypeInString);
 		}
 	}
 

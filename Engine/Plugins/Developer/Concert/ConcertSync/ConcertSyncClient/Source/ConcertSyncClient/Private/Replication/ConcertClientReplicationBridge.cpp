@@ -26,11 +26,11 @@ namespace UE::ConcertSyncClient::Replication
 
 		OnObjectDiscoveredDelegate.AddLambda([](UObject& Object)
 		{
-			UE_LOG(LogConcert, Verbose, TEXT("Discovered object %s for replication"), *Object.GetPathName());
+			UE_LOGF(LogConcert, Verbose, "Discovered object %ls for replication", *Object.GetPathName());
 		});
 		OnObjectRemovedDelegate.AddLambda([](const FSoftObjectPath& ObjectPath)
 		{
-			UE_LOG(LogConcert, Verbose, TEXT("Removed object %s from replication"), *ObjectPath.ToString());
+			UE_LOGF(LogConcert, Verbose, "Removed object %ls from replication", *ObjectPath.ToString());
 		});
 	}
 
@@ -78,7 +78,7 @@ namespace UE::ConcertSyncClient::Replication
 			FTrackedObjectInfo* TrackedObject = TrackedObjects.Find(TrackedObjectPath);
 			if (!TrackedObject)
 			{
-				UE_LOG(LogConcert, Warning, TEXT("Object %s was requested to not be tracked but was it already wasn't."), *TrackedObjectPath.ToString());
+				UE_LOGF(LogConcert, Warning, "Object %ls was requested to not be tracked but was it already wasn't.", *TrackedObjectPath.ToString());
 				continue;
 			}
 
@@ -112,12 +112,12 @@ namespace UE::ConcertSyncClient::Replication
 			{
 				return ObjectInfo->ResolvedObject.Get();
 			}
-			UE_LOG(LogConcert, Verbose, TEXT("Replicated object %s was renamed to %s. Resolving new target object..."), *Path.ToString(), *ObjectInfo->ResolvedObject->GetPathName());
+			UE_LOGF(LogConcert, Verbose, "Replicated object %ls was renamed to %ls. Resolving new target object...", *Path.ToString(), *ObjectInfo->ResolvedObject->GetPathName());
 		}
 		
 		// This should be an object in a UWorld. This will resolve if the world is opened.
 		UObject* Object = Path.ResolveObject();
-		UE_CLOG(Object && !Object->IsInA(UWorld::StaticClass()), LogConcert, Warning, TEXT("Object %s is not in any UWorld. The replication system was designed to work with objects in UWorlds."), *Path.ToString());
+		UE_CLOGF(Object && !Object->IsInA(UWorld::StaticClass()), LogConcert, Warning, "Object %ls is not in any UWorld. The replication system was designed to work with objects in UWorlds.", *Path.ToString());
 
 		// Update the cache for faster look ups if we found anything
 		if (Object)
@@ -128,7 +128,7 @@ namespace UE::ConcertSyncClient::Replication
 		else
 		{
 			// If the object was renamed but not replaced, issue a warning.
-			UE_CLOG(bObjectWasInCache, LogConcert, Warning, TEXT("Replicated object %s was renamed to %s. The target object was not replaced by any new object so it will stop being replicated."), *Path.ToString(), *ObjectInfo->ResolvedObject.Get()->GetPathName());
+			UE_CLOGF(bObjectWasInCache, LogConcert, Warning, "Replicated object %ls was renamed to %ls. The target object was not replaced by any new object so it will stop being replicated.", *Path.ToString(), *ObjectInfo->ResolvedObject.Get()->GetPathName());
 		}
 		
 		return Object;
@@ -171,7 +171,7 @@ namespace UE::ConcertSyncClient::Replication
 
 	void FConcertClientReplicationBridge::DiscoverTrackedObjectsInWorld(UWorld& World)
 	{
-		UE_LOG(LogConcert, Verbose, TEXT("Discovering objects in world %s for replication"), *World.GetPathName());
+		UE_LOGF(LogConcert, Verbose, "Discovering objects in world %ls for replication", *World.GetPathName());
 		// Defer calling the delegate in case it causes a world unload or changes the tracking state.
 		TArray<TWeakObjectPtr<UObject>> DeferredDiscoveredObjects;
 		
@@ -198,7 +198,7 @@ namespace UE::ConcertSyncClient::Replication
 
 	void FConcertClientReplicationBridge::RemoveDiscoveredObjectsInWorld(UWorld& World)
 	{
-		UE_LOG(LogConcert, Verbose, TEXT("Removing objects from world %s for replication"), *World.GetPathName());
+		UE_LOGF(LogConcert, Verbose, "Removing objects from world %ls for replication", *World.GetPathName());
 		// Defer calling the delegate in case it causes a world load or changes the tracking state.
 		TArray<FSoftObjectPath> DeferredHiddenObjects;
 		

@@ -26,7 +26,7 @@ namespace PCGAttributeAccessorFactory
 			{
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultAccessor] Expected to select an extra property '%s' but the data doesn't support it or is only constant."), *InSelector.GetName().ToString());
+					UE_LOGF(LogPCG, Error, "[FPCGAttributeAccessorFactory::DefaultAccessor] Expected to select an extra property '%ls' but the data doesn't support it or is only constant.", *InSelector.GetName().ToString());
 				}
 				
 				return nullptr;
@@ -70,7 +70,7 @@ namespace PCGAttributeAccessorFactory
 				{
 					if (!bQuiet)
 					{
-						UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultConstAccessor] Num elements is only supported on @Data domain and for data that have elements."));
+						UE_LOGF(LogPCG, Error, "[FPCGAttributeAccessorFactory::DefaultConstAccessor] Num elements is only supported on @Data domain and for data that have elements.");
 					}
 					
 					return nullptr;
@@ -85,7 +85,7 @@ namespace PCGAttributeAccessorFactory
 			{
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultAccessor] Expected to select an extra property '%s' but the data doesn't support it."), *InSelector.GetName().ToString());
+					UE_LOGF(LogPCG, Error, "[FPCGAttributeAccessorFactory::DefaultAccessor] Expected to select an extra property '%ls' but the data doesn't support it.", *InSelector.GetName().ToString());
 				}
 				
 				return nullptr;
@@ -290,7 +290,7 @@ TUniquePtr<IPCGAttributeAccessorKeys> FPCGAttributeAccessorFactory::CreateSimple
 	{
 		if (!bQuiet)
 		{
-			UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::CreateSimpleKeys] Can't create keys with no input data."));
+			UE_LOGF(LogPCG, Error, "[FPCGAttributeAccessorFactory::CreateSimpleKeys] Can't create keys with no input data.");
 		}
 		
 		return {};
@@ -309,7 +309,7 @@ TUniquePtr<const IPCGAttributeAccessorKeys> FPCGAttributeAccessorFactory::Create
 	{
 		if (!bQuiet)
 		{
-			UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::CreateSimpleConstKeys] Can't create keys with no input data."));
+			UE_LOGF(LogPCG, Error, "[FPCGAttributeAccessorFactory::CreateSimpleConstKeys] Can't create keys with no input data.");
 		}
 		
 		return {};
@@ -337,7 +337,7 @@ void FPCGAttributeAccessorFactory::RegisterMethods(TSubclassOf<UPCGData> PCGData
 	
 	if (!ensure(!AccessorMethods.Contains(PCGDataClass)))
 	{
-		UE_LOG(LogPCG, Error, TEXT("Trying to register %s accessor methods multiple times, will be ignored."), *PCGDataClass->GetName());
+		UE_LOGF(LogPCG, Error, "Trying to register %ls accessor methods multiple times, will be ignored.", *PCGDataClass->GetName());
 		return;
 	}
 	

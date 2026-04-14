@@ -73,7 +73,7 @@ void FPVEditor::Initialize(
 
 	check(InProceduralVegetation);
 
-	UE_LOG(LogProceduralVegetationEditor, Log, TEXT("PVEditor initialized for %s"), *InProceduralVegetation->GetFName().ToString());
+	UE_LOGF(LogProceduralVegetationEditor, Log, "PVEditor initialized for %ls", *InProceduralVegetation->GetFName().ToString());
 	ProceduralVegetationBeingEdited = InProceduralVegetation;
 
 	UProceduralVegetationGraph* ProceduralVegetationGraph = Cast<UProceduralVegetationGraph>(InProceduralVegetation->GetGraph());
@@ -175,7 +175,7 @@ FLinearColor FPVEditor::GetWorldCentricTabColorScale() const
 
 void FPVEditor::OnClose()
 {
-	UE_LOG(LogProceduralVegetationEditor, Log, TEXT("PVEditor Closed"));
+	UE_LOGF(LogProceduralVegetationEditor, Log, "PVEditor Closed");
 
 	if (FEngineAnalytics::IsAvailable())
 	{
@@ -741,7 +741,7 @@ void FPVEditor::OnExport()
 		return;
 	}
 
-	UE_LOG(LogProceduralVegetationEditor, Log, TEXT("Export Started"));
+	UE_LOGF(LogProceduralVegetationEditor, Log, "Export Started");
 
 	FPVExporter Exporter(ProceduralVegetationBeingEdited, ExportEntries);
 	Exporter.Export();

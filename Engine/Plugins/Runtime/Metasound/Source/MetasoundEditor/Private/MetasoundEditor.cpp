@@ -2862,7 +2862,7 @@ namespace Metasound
 				{
 					TArray<FString> InterfaceNames;
 					Algo::Transform(MetasoundDoc.Interfaces, InterfaceNames, [] (const FMetasoundFrontendVersion& InterfaceVersion) { return InterfaceVersion.ToString(); });
-					UE_LOG(LogMetaSound, Warning, TEXT("Cannot create UObject from MetaSound document. No UClass supports interface(s) \"%s\""), *FString::Join(InterfaceNames, TEXT(",")));
+					UE_LOGF(LogMetaSound, Warning, "Cannot create UObject from MetaSound document. No UClass supports interface(s) \"%ls\"", *FString::Join(InterfaceNames, TEXT(",")));
 				}
 #if 0
 				else
@@ -2876,7 +2876,7 @@ namespace Metasound
 							// TODO: Modal dialog to give user choice of import type.
 							TArray<FString> InterfaceNames;
 							Algo::Transform(MetasoundDoc.Interfaces, InterfaceNames, [](const FMetasoundFrontendVersion& InterfaceVersion) { return InterfaceVersion.ToString(); });
-							UE_LOG(LogMetaSound, Warning, TEXT("Duplicate UClass support interface(s) \"%s\" with UClass \"%s\""), *FString::Join(InterfaceNames, TEXT(",")), *ImportClass->GetName());
+							UE_LOGF(LogMetaSound, Warning, "Duplicate UClass support interface(s) \"%ls\" with UClass \"%ls\"", *FString::Join(InterfaceNames, TEXT(",")), *ImportClass->GetName());
 						}
 					}
 
@@ -2886,7 +2886,7 @@ namespace Metasound
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Could not import MetaSound at path: %s"), *InputPath);
+				UE_LOGF(LogMetaSound, Warning, "Could not import MetaSound at path: %ls", *InputPath);
 			}
 		}
 

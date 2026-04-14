@@ -97,7 +97,7 @@ bool UAppleProResEncoderProtocol::CreateProResFile(const FString& InFilename)
 	// Manually loading the toolbox library, on demand only.
 	if (!UE::AppleProResMedia::LoadProResToolbox())
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize ProRes Encoder."));
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to initialize ProRes Encoder.");
 		return false;
 	}
 
@@ -330,7 +330,7 @@ void UAppleProResEncoderProtocol::ProcessFrame(FCapturedFrameData InFrame)
 		FTimespan CodecDeltaTime = EndTime - ConvertionTime;
 		FTimespan TotalDeltaTime = EndTime - StartTime;
 
-		UE_LOG(LogAppleProResMedia, Verbose, TEXT("Processing Frame:%dx%d Frame:%d Conversion:%fms Codec:%fms Total:%fms"),
+		UE_LOGF(LogAppleProResMedia, Verbose, "Processing Frame:%dx%d Frame:%d Conversion:%fms Codec:%fms Total:%fms",
 			InFrame.BufferSize.X, 
 			InFrame.BufferSize.Y, 
 			FrameNumber,
@@ -340,7 +340,7 @@ void UAppleProResEncoderProtocol::ProcessFrame(FCapturedFrameData InFrame)
 	}
 	else
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Unable to encode Frame:%d"), CurrentTime.value);
+		UE_LOGF(LogAppleProResMedia, Error, "Unable to encode Frame:%d", CurrentTime.value);
 	}
 }
 

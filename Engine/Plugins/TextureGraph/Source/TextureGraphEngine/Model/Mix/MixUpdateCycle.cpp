@@ -84,7 +84,7 @@ void MixUpdateCycle::End()
 
 	if (Batch)
 	{
-		UE_LOG(LogBatch, Log, TEXT("ENDING scene cycle for batch: %llu"), Batch->GetBatchId());
+		UE_LOGF(LogBatch, Log, "ENDING scene cycle for batch: %llu", Batch->GetBatchId());
 		Batch = nullptr;
 	}
 }
@@ -132,7 +132,7 @@ JobPtrW MixUpdateCycle::AddJob(int32 InTargetId, JobUPtr JobObj)
 	/// If the job is fully culled, then we don't need to do anything
 	if (JobS->CheckCulled(RunInfo))
 	{
-		UE_LOG(LogBatch, VeryVerbose, TEXT("MixUpdateCycle::AddJob  Job [%llu]: IsCulled"), Batch->GetBatchId());
+		UE_LOGF(LogBatch, VeryVerbose, "MixUpdateCycle::AddJob  Job [%llu]: IsCulled", Batch->GetBatchId());
 	}
 
 	SceneTargetUpdatePtr Target = Targets[InTargetId];

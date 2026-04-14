@@ -286,7 +286,7 @@ namespace Chaos
 					else
 					{
 						// Last time this happened it was because a particle was in multiple views that should be mutually exclusive
-						UE_LOG(LogChaos, Fatal, TEXT("Broadphase overlaps generated the same particle pair twice"));
+						UE_LOGF(LogChaos, Fatal, "Broadphase overlaps generated the same particle pair twice");
 					}
 				}
 			}

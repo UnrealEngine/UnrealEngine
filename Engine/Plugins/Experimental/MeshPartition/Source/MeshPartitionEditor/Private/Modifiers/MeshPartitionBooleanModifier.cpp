@@ -90,19 +90,19 @@ namespace MegaMeshBooleanLocals
 		{
 			if (FoundDests.Contains(Entry.ChannelName))
 			{
-				UE_LOG(LogMegaMeshEditor, Warning, TEXT("Boolean modifier ignoring duplicate Weight Channel Destination: \"%s\""), *Entry.ChannelName.GetName().ToString());
+				UE_LOGF(LogMegaMeshEditor, Warning, "Boolean modifier ignoring duplicate Weight Channel Destination: \"%ls\"", *Entry.ChannelName.GetName().ToString());
 				continue;
 			}
 			if (Entry.SourceMode == MeshPartition::EBooleanModifierChannelSourceMode::VertexColor)
 			{
 				if (!ColorOverlay)
 				{
-					UE_LOG(LogMegaMeshEditor, Warning, TEXT("Boolean modifier ignoring vertex color weight channels: source mesh does not have vertex colors"));
+					UE_LOGF(LogMegaMeshEditor, Warning, "Boolean modifier ignoring vertex color weight channels: source mesh does not have vertex colors");
 					continue;
 				}
 				if (Entry.VertexColorIndex < 0 || Entry.VertexColorIndex > 3)
 				{
-					UE_LOG(LogMegaMeshEditor, Warning, TEXT("Boolean modifier ignoring vertex color weight channels with invalid color channel index: %d"), Entry.VertexColorIndex);
+					UE_LOGF(LogMegaMeshEditor, Warning, "Boolean modifier ignoring vertex color weight channels with invalid color channel index: %d", Entry.VertexColorIndex);
 					continue;
 				}
 				FoundDests.Add(Entry.ChannelName);
@@ -117,7 +117,7 @@ namespace MegaMeshBooleanLocals
 			}
 			if (!ExistingSources.Contains(Entry.SourceWeightChannelName))
 			{
-				UE_LOG(LogMegaMeshEditor, Warning, TEXT("Boolean modifier could not find Weight Channel Source: \"%s\""), *Entry.SourceWeightChannelName.ToString());
+				UE_LOGF(LogMegaMeshEditor, Warning, "Boolean modifier could not find Weight Channel Source: \"%ls\"", *Entry.SourceWeightChannelName.ToString());
 				continue;
 			}
 			FoundDests.Add(Entry.ChannelName);
@@ -333,7 +333,7 @@ namespace MegaMeshBooleanLocals
 
 		if (!BooleanSuccess)
 		{
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT("Boolean Modifier reported errors, and may have introduced mesh artifacts (such as cracks)."));
+			UE_LOGF(LogMegaMeshEditor, Warning, "Boolean Modifier reported errors, and may have introduced mesh artifacts (such as cracks).");
 		}
 	}
 }

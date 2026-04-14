@@ -434,9 +434,9 @@ namespace UE::Mutable::Private
 #if DO_CHECK
 		if (BowtiedRingsFound > 0)
 		{
-			UE_LOG(LogMutableCore, Warning, 
-				TEXT("%d Bowtied vertex rings found in a mesh while computing smoothing operation data, this is currently not supported. " 
-					 "Smoothing for the vertices involved may not work properly."), 
+			UE_LOGF(LogMutableCore, Warning, 
+				"%d Bowtied vertex rings found in a mesh while computing smoothing operation data, this is currently not supported. " 
+					 "Smoothing for the vertices involved may not work properly.", 
 				BowtiedRingsFound);
 		}
 #endif

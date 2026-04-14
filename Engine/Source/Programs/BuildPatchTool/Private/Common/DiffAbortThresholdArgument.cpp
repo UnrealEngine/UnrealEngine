@@ -65,7 +65,7 @@ TOptional<FDiffAbortThreshold> FDiffAbortThresholdArgument::Parse(BuildPatchTool
 	const TOptional<FDiffAbortThreshold> DiffAbortThreshold = AsDiffAbortThreshold(DiffAbortThresholdRaw);
 	if (!DiffAbortThreshold)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Requested -DiffAbortThreshold=%s has invalid format."), *DiffAbortThresholdRaw);
+		UE_LOGF(LogBuildPatchTool, Error, "Requested -DiffAbortThreshold=%ls has invalid format.", *DiffAbortThresholdRaw);
 		return {};
 	}
 
@@ -80,7 +80,7 @@ FDiffAbortThreshold FDiffAbortThresholdArgument::ClampToSaneRange(const FString&
 		{
 
 			// Clamp DiffAbortThreshold to sane min.
-			UE_LOG(LogBuildPatchTool, Warning, TEXT("Requested -DiffAbortThreshold=%s is below allowed minimum n >= 1GB. Please update your arg to be above limit. Continuing with DiffAbortThreshold=%llu."), *DiffAbortThresholdRaw, DiffAbortThresholdLimits::MinAbsolute);
+			UE_LOGF(LogBuildPatchTool, Warning, "Requested -DiffAbortThreshold=%ls is below allowed minimum n >= 1GB. Please update your arg to be above limit. Continuing with DiffAbortThreshold=%llu.", *DiffAbortThresholdRaw, DiffAbortThresholdLimits::MinAbsolute);
 			return { DiffAbortThresholdLimits::MinAbsolute, EDiffAbortThresholdUnits::Absolute };
 		}
 		return DiffAbortThreshold;
@@ -89,7 +89,7 @@ FDiffAbortThreshold FDiffAbortThresholdArgument::ClampToSaneRange(const FString&
 	check(DiffAbortThreshold.Unit == EDiffAbortThresholdUnits::Percentage);
 	if (DiffAbortThreshold.Value < DiffAbortThresholdLimits::MinPercentage)
 	{
-		UE_LOG(LogBuildPatchTool, Warning, TEXT("Requested -DiffAbortThreshold=%s is below allowed minimum n >= %llu%%. Please update your arg to be above limit. Continuing with DiffAbortThreshold=%llu%%."), *DiffAbortThresholdRaw, DiffAbortThresholdLimits::MinPercentage, DiffAbortThresholdLimits::MinPercentage);
+		UE_LOGF(LogBuildPatchTool, Warning, "Requested -DiffAbortThreshold=%ls is below allowed minimum n >= %llu%%. Please update your arg to be above limit. Continuing with DiffAbortThreshold=%llu%%.", *DiffAbortThresholdRaw, DiffAbortThresholdLimits::MinPercentage, DiffAbortThresholdLimits::MinPercentage);
 		return { DiffAbortThresholdLimits::MinPercentage , EDiffAbortThresholdUnits::Percentage };
 	}
 	return DiffAbortThreshold;

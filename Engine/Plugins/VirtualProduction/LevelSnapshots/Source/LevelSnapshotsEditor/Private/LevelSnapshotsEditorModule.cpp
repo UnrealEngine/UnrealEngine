@@ -128,7 +128,7 @@ ULevelSnapshotsEditorData* FLevelSnapshotsEditorModule::AllocateTransientPreset(
 	}
 
 	// If for whatever reason we're in a transaction context, we do not want the creation of this object to be tracked. For example, multiuser should not transact this object to other clients.
-	UE_CLOG(GUndo != nullptr || (GEditor && GEditor->IsTransactionActive()), LogLevelSnapshots, Error, TEXT("We shouldn't be transacting right now. Investigate."));
+	UE_CLOGF(GUndo != nullptr || (GEditor && GEditor->IsTransactionActive()), LogLevelSnapshots, Error, "We shouldn't be transacting right now. Investigate.");
 	TGuardValue<ITransaction*> ClearUndo(GUndo, nullptr);
 	
 	UPackage* NewPackage = CreatePackage(TEXT("/Temp/LevelSnapshots/PendingSnapshots"));

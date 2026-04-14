@@ -429,7 +429,7 @@ namespace PV::Export::Internal
 				
 				if (FoliageNameToDynamicMeshResult.Contains(FoliageName))
 				{
-					UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Duplicate foliage name %s in foliage facade"), *FoliageName);
+					UE_LOGF(LogProceduralVegetationEditor, Warning, "Duplicate foliage name %ls in foliage facade", *FoliageName);
 					continue;
 				}
  
@@ -717,14 +717,14 @@ namespace PV::Export::Internal
 			const TObjectPtr<USkeletalMesh> PartSkeletalMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageInstanceObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 			if (!PartSkeletalMesh)
 			{
-				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Could not find foliage instance %s"), *FoliageInstanceObjectPath);
+				UE_LOGF(LogProceduralVegetationEditor, Warning, "Could not find foliage instance %ls", *FoliageInstanceObjectPath);
 				continue;
 			}
  
 			FDynamicMesh3 PartDynamicMesh;
 			if (!SkeletalMeshToDynamicMesh(PartSkeletalMesh, 0, PartDynamicMesh))
 			{
-				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Failed to convert foliage instance \"%s\" to dynamic mesh"), *FoliageInstancePackagePath);
+				UE_LOGF(LogProceduralVegetationEditor, Warning, "Failed to convert foliage instance \"%ls\" to dynamic mesh", *FoliageInstancePackagePath);
 				continue;
 			}
 					
@@ -842,7 +842,7 @@ namespace PV::Export::Internal
 				const TObjectPtr<UStaticMesh> PartStaticMesh = LoadObject<UStaticMesh>(nullptr, *FoliageInstanceObjectPath, {}, LOAD_NoWarn | LOAD_Quiet);
 				if (!PartStaticMesh)
 				{
-					UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Could not find foliage instance %s"), *FoliageInstanceObjectPath);
+					UE_LOGF(LogProceduralVegetationEditor, Warning, "Could not find foliage instance %ls", *FoliageInstanceObjectPath);
 					continue;
 				}
  
@@ -851,7 +851,7 @@ namespace PV::Export::Internal
 				UE::Conversion::FStaticMeshConversionOptions Options;
 				if (!StaticMeshToDynamicMesh(PartStaticMesh, PartDynamicMesh, OutErrorMessage, Options))
 				{
-					UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Failed to convert foliage instance \"%s\" to dynamic mesh"), *FoliageInstancePackagePath);
+					UE_LOGF(LogProceduralVegetationEditor, Warning, "Failed to convert foliage instance \"%ls\" to dynamic mesh", *FoliageInstancePackagePath);
 					continue;
 				}
  
@@ -1129,7 +1129,7 @@ namespace PV::Export::Internal
 			}
 			else
 			{
-				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Failed to build Nanite Assemblies, because neither Nanite Foliage nor Nanite Assemblies are enabled for the project."));
+				UE_LOGF(LogProceduralVegetationEditor, Warning, "Failed to build Nanite Assemblies, because neither Nanite Foliage nor Nanite Assemblies are enabled for the project.");
 			}
 		}
  
@@ -1241,7 +1241,7 @@ namespace PV::Export::Internal
 				else
 				{
 					VertexBoneIDs.Add(INDEX_NONE);
-					UE_LOG(LogProceduralVegetationEditor, Log, TEXT("Invalid Bone Assigned to PointID %i"), PointID);
+					UE_LOGF(LogProceduralVegetationEditor, Log, "Invalid Bone Assigned to PointID %i", PointID);
 				}
 			}
  
@@ -1399,7 +1399,7 @@ namespace PV::Export::Internal
 			}
 			else
 			{
-				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Failed to build Nanite Assemblies, because neither Nanite Foliage nor Nanite Assemblies are enabled for the project."));
+				UE_LOGF(LogProceduralVegetationEditor, Warning, "Failed to build Nanite Assemblies, because neither Nanite Foliage nor Nanite Assemblies are enabled for the project.");
 			}
 		}
  
@@ -1439,7 +1439,7 @@ namespace PV::Export::Internal
  
 			if (!DynamicWind::ImportSkeletalData(*ExportMesh, ImportData))
 			{
-				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("Failed to build wind data"));
+				UE_LOGF(LogProceduralVegetationEditor, Warning, "Failed to build wind data");
 			}
 		}
  
@@ -1524,7 +1524,7 @@ namespace PV::Export::Internal
  
 			if (!bBoneIDAssigned)
 			{
-				UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("No bone assigned for foliage Id {%i} , Branch Bone count {%i}"), Id , BoneIDs.Num());
+				UE_LOGF(LogProceduralVegetationEditor, Warning, "No bone assigned for foliage Id {%i} , Branch Bone count {%i}", Id , BoneIDs.Num());
 			}
 		}
 	}
@@ -1584,7 +1584,7 @@ namespace PV::Export::Internal
 				}
 				else
 				{
-					UE_LOG(LogProceduralVegetationEditor, Log, TEXT("Invalid bone index found while removing bones for vertex %i"), VertexIdx);
+					UE_LOGF(LogProceduralVegetationEditor, Log, "Invalid bone index found while removing bones for vertex %i", VertexIdx);
 				}
 			});
 				
@@ -1595,7 +1595,7 @@ namespace PV::Export::Internal
 	{
 		if (!PhysicsAsset)
 		{
-			UE_LOG(LogProceduralVegetationEditor, Warning, TEXT("No physics asset specified to create physics bodies"));
+			UE_LOGF(LogProceduralVegetationEditor, Warning, "No physics asset specified to create physics bodies");
 			return;
 		}
  
@@ -1616,13 +1616,13 @@ namespace PV::Export::Internal
  
 			if (!MappedBone)
 			{
-				UE_LOG(LogProceduralVegetationEditor, Log, TEXT("MappedBone not found for BodySetup"));
+				UE_LOGF(LogProceduralVegetationEditor, Log, "MappedBone not found for BodySetup");
 				continue;
 			}
  
 			if (!InBones.IsValidIndex(MappedBone->ParentBoneIndex))
 			{
-				UE_LOG(LogProceduralVegetationEditor, Log, TEXT("MapedBone not found for BodySetup"));
+				UE_LOGF(LogProceduralVegetationEditor, Log, "MapedBone not found for BodySetup");
 				continue;
 			}
  

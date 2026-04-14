@@ -232,7 +232,7 @@ void FStreamingGeometryCacheData::UpdateStreamingStatus()
 				ResidentChunk.IORequest = Chunk.BulkData.CreateStreamingRequest(AsyncIOPriority, &AsyncFileCallBack, nullptr);
 				if (!ResidentChunk.IORequest)
 				{
-					UE_LOG(LogGeoCaStreaming, Error, TEXT("Geometry cache streaming read request failed."));
+					UE_LOGF(LogGeoCaStreaming, Error, "Geometry cache streaming read request failed.");
 					return;
 				}
 
@@ -338,7 +338,7 @@ void FStreamingGeometryCacheData::ProcessCompletedChunks()
 		FResidentChunk* Chunk = Chunks.Find(CompletedChunk.LoadedChunkIndex);
 		if (!Chunk)
 		{
-			UE_LOG(LogGeoCaStreaming, Error, TEXT("Got a stray async read request"));
+			UE_LOGF(LogGeoCaStreaming, Error, "Got a stray async read request");
 			return;
 		}
 
@@ -361,7 +361,7 @@ void FStreamingGeometryCacheData::ProcessCompletedChunks()
 			}
 			else
 			{
-				UE_LOG(LogGeoCaStreaming, Error, TEXT("Async loading request failed!"));
+				UE_LOGF(LogGeoCaStreaming, Error, "Async loading request failed!");
 				ChunksRequested.Remove(CompletedChunk.LoadedChunkIndex);
 				// Fix me do we want to recover from this? Granite simply reschedules requests
 				// as it may have failed for transient reasons (buffer contention, ...)
@@ -399,16 +399,16 @@ const uint8* FStreamingGeometryCacheData::MapChunk(uint32 ChunkIndex, uint32* Ou
 		{
 			if (ChunksEvicted.Contains(ChunkIndex))
 			{
-				UE_LOG(LogGeoCaStreaming, Log, TEXT("Tried to map an evicted chunk: %i."), ChunkIndex);
+				UE_LOGF(LogGeoCaStreaming, Log, "Tried to map an evicted chunk: %i.", ChunkIndex);
 			}
 			else
 			{
-				UE_LOG(LogGeoCaStreaming, Log, TEXT("Tried to map an unavailabe non-requested chunk: %i."), ChunkIndex);
+				UE_LOGF(LogGeoCaStreaming, Log, "Tried to map an unavailabe non-requested chunk: %i.", ChunkIndex);
 			}
 		}
 		else
 		{
-			UE_LOG(LogGeoCaStreaming, Log, TEXT("Tried to map a chunk (%i) that is still being streamed in."), ChunkIndex);
+			UE_LOGF(LogGeoCaStreaming, Log, "Tried to map a chunk (%i) that is still being streamed in.", ChunkIndex);
 		}
 		return nullptr;
 	}
@@ -439,7 +439,7 @@ void FStreamingGeometryCacheData::UnmapChunk(uint32 ChunkIndex)
 	}
 	else
 	{
-		UE_LOG(LogGeoCaStreaming, Log, TEXT("Tried to unmap an unknown chunk."));
+		UE_LOGF(LogGeoCaStreaming, Log, "Tried to unmap an unknown chunk.");
 	}
 }
 

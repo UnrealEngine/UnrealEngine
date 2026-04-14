@@ -430,7 +430,7 @@ void ULiveLinkComponentController::InitializeController(ULiveLinkControllerBase*
 
 		if (ActorComponents.Num() == 0)
 		{
-			UE_LOG(LogLiveLinkComponents, Warning, TEXT("The desired component class for %s is %s, but %s does not have a component of that type."), *InController->GetName(), *InController->GetDesiredComponentClass()->GetName(), *OuterActor->GetActorLabel(false));
+			UE_LOGF(LogLiveLinkComponents, Warning, "The desired component class for %ls is %ls, but %ls does not have a component of that type.", *InController->GetName(), *InController->GetDesiredComponentClass()->GetName(), *OuterActor->GetActorLabel(false));
 		}
 
 		bool bFoundValidComponent = false;
@@ -449,7 +449,7 @@ void ULiveLinkComponentController::InitializeController(ULiveLinkControllerBase*
 
 		if (!bFoundValidComponent)
 		{
-			UE_LOG(LogLiveLinkComponents, Verbose, TEXT("%s has no editable components of type %s."), *OuterActor->GetActorLabel(false), *InController->GetDesiredComponentClass()->GetName());
+			UE_LOGF(LogLiveLinkComponents, Verbose, "%ls has no editable components of type %ls.", *OuterActor->GetActorLabel(false), *InController->GetDesiredComponentClass()->GetName());
 		}
 	}
 #endif //WITH_EDITOR

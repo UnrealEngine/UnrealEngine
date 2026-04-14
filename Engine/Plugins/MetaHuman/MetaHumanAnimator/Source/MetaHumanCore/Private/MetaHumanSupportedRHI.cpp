@@ -40,7 +40,7 @@ bool FMetaHumanSupportedRHI::IsSupported()
 		else
 		{
 			bIsSupported = true;
-			UE_LOG(LogMetaHumanCore, Display, TEXT("RHI check disabled"));
+			UE_LOGF(LogMetaHumanCore, Display, "RHI check disabled");
 		}
 	}
 

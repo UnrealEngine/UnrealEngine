@@ -45,7 +45,7 @@ void FInterchangeAxFModule::StartupModule()
 						}
 
 						bPipelinesWereAdded = true;
-						UE_LOG(LogInterchangeAxF, Log, TEXT("Interchange AxF's pipelines added to default Material pipeline stack, %s"), *DefaultMaterialsStack.ToString());
+						UE_LOGF(LogInterchangeAxF, Log, "Interchange AxF's pipelines added to default Material pipeline stack, %ls", *DefaultMaterialsStack.ToString());
 					}
 				}
 
@@ -61,7 +61,7 @@ void FInterchangeAxFModule::StartupModule()
 
 				if (!bPipelinesWereAdded)
 				{
-					UE_LOG(LogInterchangeAxF, Warning, TEXT("Cannot find Interchange default Materials' stack to add pipelines. Interchange AxF material import may not work properly."));
+					UE_LOGF(LogInterchangeAxF, Warning, "Cannot find Interchange default Materials' stack to add pipelines. Interchange AxF material import may not work properly.");
 				}
 			}
 		};

@@ -53,7 +53,7 @@ FSocketSubsystemEOS::FSocketSubsystemEOS(IEOSPlatformHandlePtr InPlatformHandle,
 		P2PHandle = EOS_Platform_GetP2PInterface(*InPlatformHandle);
 		if (P2PHandle == nullptr)
 		{
-			UE_LOG(LogSocketSubsystemEOS, Error, TEXT("FOnlineSubsystemEOS: failed to init EOS platform, couldn't get p2p handle"));
+			UE_LOGF(LogSocketSubsystemEOS, Error, "FOnlineSubsystemEOS: failed to init EOS platform, couldn't get p2p handle");
 		}
 	}
 #endif // WITH_EOS_P2P
@@ -108,7 +108,7 @@ bool FSocketSubsystemEOS::Init(FString& Error)
 			EOS_EResult Result = EOS_P2P_SetRelayControl(P2PHandle, &Options);
 			if (Result != EOS_EResult::EOS_Success && Result != EOS_EResult::EOS_NoChange)
 			{
-				UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("[FSocketSubsystemEOS::Init] EOS_P2P_SetRelayControl failed with result [%s]"), *LexToString(Result));
+				UE_LOGF(LogSocketSubsystemEOS, Warning, "[FSocketSubsystemEOS::Init] EOS_P2P_SetRelayControl failed with result [%ls]", *LexToString(Result));
 			}
 		}
 	}
@@ -262,7 +262,7 @@ TSharedRef<FInternetAddr> FSocketSubsystemEOS::GetLocalBindAddr(const UWorld* co
 	}
 	else
 	{
-		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("No local user set in LocalBindAddr"));
+		UE_LOGF(LogSocketSubsystemEOS, Error, "No local user set in LocalBindAddr");
 	}
 #endif // WITH_EOS_P2P
 

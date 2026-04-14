@@ -93,17 +93,17 @@ bool FPlayTimeLimitModule::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutp
 						}
 						else
 						{
-							UE_LOG(LogPlayTimeLimit, Warning, TEXT("SETUSERLIMITS: Could not get player id from user num=%d, ensure you are logged in first"), LocalUserNum);
+							UE_LOGF(LogPlayTimeLimit, Warning, "SETUSERLIMITS: Could not get player id from user num=%d, ensure you are logged in first", LocalUserNum);
 						}
 					}
 					else
 					{
-						UE_LOG(LogPlayTimeLimit, Warning, TEXT("SETUSERLIMITS: Missing Identity interface"));
+						UE_LOGF(LogPlayTimeLimit, Warning, "SETUSERLIMITS: Missing Identity interface");
 					}
 				}
 				else
 				{
-					UE_LOG(LogPlayTimeLimit, Warning, TEXT("SETUSERLIMITS: Missing OnlineSubsystem"));
+					UE_LOGF(LogPlayTimeLimit, Warning, "SETUSERLIMITS: Missing OnlineSubsystem");
 				}
 			}
 			else
@@ -113,7 +113,7 @@ bool FPlayTimeLimitModule::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutp
 		}
 		else
 		{
-			UE_LOG(LogPlayTimeLimit, Warning, TEXT("PlayTimeLimit is not enabled by config file"));
+			UE_LOGF(LogPlayTimeLimit, Warning, "PlayTimeLimit is not enabled by config file");
 		}
 	}
 	return bWasHandled;

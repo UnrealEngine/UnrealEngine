@@ -393,7 +393,7 @@ namespace Metasound::Editor
 					{
 						FriendlyClassName = MetaSoundClass.Metadata.GetClassName().ToString();
 					}
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to paste node with class '%s'.  Class would introduce cyclic asset dependency."), *FriendlyClassName);
+					UE_LOGF(LogMetaSound, Warning, "Failed to paste node with class '%ls'.  Class would introduce cyclic asset dependency.", *FriendlyClassName);
 					OutNotifications.bPastedNodesCreateLoop = true;
 					OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 					Graph.RemoveNode(ExternalNode);
@@ -422,7 +422,7 @@ namespace Metasound::Editor
 						{
 							OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 							Graph.RemoveNode(ExternalNode);
-							UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by name of class '%s': Class access flag '%s' not set."),
+							UE_LOGF(LogMetaSound, Warning, "Failed to add new node by name of class '%ls': Class access flag '%ls' not set.",
 								*Breadcrumb.ClassName.ToString(),
 								*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
 						}
@@ -431,7 +431,7 @@ namespace Metasound::Editor
 					{
 						OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 						Graph.RemoveNode(ExternalNode);
-						UE_LOG(LogMetaSound, Error, TEXT("Failed to add new node by class name '%s' and major version '%d': Class not found"), *Breadcrumb.ClassName.ToString(), Breadcrumb.Version.Major);
+						UE_LOGF(LogMetaSound, Error, "Failed to add new node by class name '%ls' and major version '%d': Class not found", *Breadcrumb.ClassName.ToString(), Breadcrumb.Version.Major);
 					}
 				}
 			}
@@ -475,7 +475,7 @@ namespace Metasound::Editor
 						{
 							OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 							Graph.RemoveNode(ExternalNode);
-							UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by name of class '%s': Class access flag '%s' not set."),
+							UE_LOGF(LogMetaSound, Warning, "Failed to add new node by name of class '%ls': Class access flag '%ls' not set.",
 								*Breadcrumb.ClassName.ToString(),
 								*LexToString(EMetasoundFrontendClassAccessFlags::Referenceable));
 						}
@@ -484,7 +484,7 @@ namespace Metasound::Editor
 					{
 						OutPastedNodes.RemoveAtSwap(Index, 1, EAllowShrinking::No);
 						Graph.RemoveNode(ExternalNode);
-						UE_LOG(LogMetaSound, Warning, TEXT("Cannot add pasted node with class '%s': Node class not found"), *Breadcrumb.ClassName.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Cannot add pasted node with class '%ls': Node class not found", *Breadcrumb.ClassName.ToString());
 					}
 				}
 			}

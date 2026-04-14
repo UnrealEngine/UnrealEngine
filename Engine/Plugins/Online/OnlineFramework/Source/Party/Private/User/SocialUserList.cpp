@@ -24,7 +24,7 @@ FSocialUserList::FSocialUserList(const USocialToolkit& InOwnerToolkit, const FSo
 		ListConfig.RelationshipType != ESocialRelationship::Friend &&
 		ListConfig.RelationshipType != ESocialRelationship::PartyInvite)
 	{
-		UE_LOG(LogParty, Error, TEXT("A user list with friend presence filters can only ever track friends. No users will ever appear in this list."));
+		UE_LOGF(LogParty, Error, "A user list with friend presence filters can only ever track friends. No users will ever appear in this list.");
 	}
 }
 
@@ -636,7 +636,7 @@ void FSocialUserList::UpdateListInternal()
 			{
 				SCOPED_NAMED_EVENT(STAT_SocialUserList_Sort, FColor::Orange);
 
-				UE_LOG(LogParty, VeryVerbose, TEXT("%s sorting list of [%d] users"), ANSI_TO_TCHAR(__FUNCTION__), NumUsers);
+				UE_LOGF(LogParty, VeryVerbose, "%ls sorting list of [%d] users", ANSI_TO_TCHAR(__FUNCTION__), NumUsers);
 
 				TArray<FUserSortData> SortedData;
 				SortedData.Reserve(NumUsers);

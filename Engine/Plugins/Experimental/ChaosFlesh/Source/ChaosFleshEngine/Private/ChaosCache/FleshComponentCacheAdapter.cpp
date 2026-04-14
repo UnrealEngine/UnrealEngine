@@ -108,8 +108,8 @@ namespace Chaos
 					{
 						if (!UE::ChaosCachingUSD::WritePoints(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, InTime, Particles.XArray(), Particles.GetV(), ParticleRange))
 						{
-							UE_LOG(LogChaosFleshCache, Error,
-								TEXT("Failed to write points '%s' at time %g to file: '%s'"),
+							UE_LOGF(LogChaosFleshCache, Error,
+								"Failed to write points '%ls' at time %g to file: '%ls'",
 								*PrimitiveStage.PrimPath, InTime, *PrimitiveStage.MonolithStage.GetRootLayer().GetDisplayName());
 							return;
 						}
@@ -118,8 +118,8 @@ namespace Chaos
 						const TArray<float> ParticleMuscleActivation = PhysicsThreadAccess.GetParticleMuscleActivation();
 						if (!UE::ChaosCachingUSD::WriteActivations(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, InTime, ParticleMuscleActivation, ParticleRange))
 						{
-							UE_LOG(LogChaosFleshCache, Error,
-								TEXT("Failed to write activations '%s' at time %g to file: '%s'"),
+							UE_LOGF(LogChaosFleshCache, Error,
+								"Failed to write activations '%ls' at time %g to file: '%ls'",
 								*PrimitiveStage.PrimPath, InTime, *PrimitiveStage.MonolithStage.GetRootLayer().GetDisplayName());
 							return;
 						}
@@ -129,8 +129,8 @@ namespace Chaos
 						{
 							if (!UE::ChaosCachingUSD::SaveStage(PrimitiveStage.MonolithStage, PrimitiveStage.MinTime, PrimitiveStage.MaxTime))
 							{
-								UE_LOG(LogChaosFleshCache, Error,
-									TEXT("Failed to save file: '%s'"),
+								UE_LOGF(LogChaosFleshCache, Error,
+									"Failed to save file: '%ls'",
 									*PrimitiveStage.MonolithStage.GetRootLayer().GetDisplayName());
 							}
 						}
@@ -208,8 +208,8 @@ namespace Chaos
 				Prev != PrevV ||
 				Next != NextV)
 			{
-				UE_LOG(LogChaosFleshCache, Error,
-					TEXT("Inconsistent bracketing time samples for attributes '%s' and '%s' at frame %g from file: '%s'"),
+				UE_LOGF(LogChaosFleshCache, Error,
+					"Inconsistent bracketing time samples for attributes '%ls' and '%ls' at frame %g from file: '%ls'",
 					*UE::ChaosCachingUSD::GetPointsAttrName(),
 					*UE::ChaosCachingUSD::GetVelocityAttrName(),
 					TargetTime, *PrimitiveStage.MonolithStage.GetRootLayer().GetDisplayName());
@@ -219,8 +219,8 @@ namespace Chaos
 			if (!UE::ChaosCachingUSD::ReadPoints(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, Prev, Points0, Vels0) ||
 				Points0.size() != Vels0.size())
 			{
-				UE_LOG(LogChaosFleshCache, Error,
-					TEXT("Failed to read points '%s' at time %g from file: '%s'"),
+				UE_LOGF(LogChaosFleshCache, Error,
+					"Failed to read points '%ls' at time %g from file: '%ls'",
 					*PrimitiveStage.PrimPath, Prev, *PrimitiveStage.MonolithStage.GetRootLayer().GetDisplayName());
 				return;
 			}
@@ -259,8 +259,8 @@ namespace Chaos
 				Points1.size() != Vels1.size() ||
 				Points0.size() != Points1.size())
 			{
-				UE_LOG(LogChaosFleshCache, Error,
-					TEXT("Failed to read points '%s' at time %g from file: '%s'"),
+				UE_LOGF(LogChaosFleshCache, Error,
+					"Failed to read points '%ls' at time %g from file: '%ls'",
 					*PrimitiveStage.PrimPath, Next, *PrimitiveStage.MonolithStage.GetRootLayer().GetDisplayName());
 				return;
 			}
@@ -472,7 +472,7 @@ namespace Chaos
 				}
 				else
 				{
-					UE_LOG(LogChaosFleshCache, Warning, TEXT("Read Failure: USD File Path = %s"), *PrimitiveStage.FilePath);
+					UE_LOGF(LogChaosFleshCache, Warning, "Read Failure: USD File Path = %ls", *PrimitiveStage.FilePath);
 				}
 			}
 		}
@@ -686,7 +686,7 @@ namespace Chaos
 				{
 					if (!PlatformFile.CreateDirectoryTree(*CacheDir))
 					{
-						UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to create output directory: '%s'"), *CacheDir);
+						UE_LOGF(LogChaosFleshCache, Error, "Failed to create output directory: '%ls'", *CacheDir);
 						return false;
 					}
 				}
@@ -695,7 +695,7 @@ namespace Chaos
 				TSharedPtr<const FFleshCollection> RestCollection = RestCollectionAsset ? RestCollectionAsset->GetFleshCollection() : nullptr;
 				if (!RestCollection)
 				{
-					UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to get rest collection from flesh component: '%s'"), *FleshComp->GetName());
+					UE_LOGF(LogChaosFleshCache, Error, "Failed to get rest collection from flesh component: '%ls'", *FleshComp->GetName());
 					return false;
 				}
 
@@ -724,7 +724,7 @@ namespace Chaos
 							{
 								if (!PlatformFile.CopyFile(*UniqueFilePath, *PrimitiveStage.FilePath))
 								{
-									UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to copy file from '%s' to '%s'."), *PrimitiveStage.FilePath, *UniqueFilePath);
+									UE_LOGF(LogChaosFleshCache, Error, "Failed to copy file from '%ls' to '%ls'.", *PrimitiveStage.FilePath, *UniqueFilePath);
 									return false;
 								}
 							}
@@ -732,7 +732,7 @@ namespace Chaos
 							{
 								if (!PlatformFile.MoveFile(*UniqueFilePath, *PrimitiveStage.FilePath))
 								{
-									UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to rename file from '%s' to '%s'."), *PrimitiveStage.FilePath, *UniqueFilePath);
+									UE_LOGF(LogChaosFleshCache, Error, "Failed to rename file from '%ls' to '%ls'.", *PrimitiveStage.FilePath, *UniqueFilePath);
 									return false;
 								}
 							}
@@ -742,7 +742,7 @@ namespace Chaos
 					{
 						if (!bRestartSimulation && !PlatformFile.DeleteFile(*PrimitiveStage.FilePath))
 						{
-							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to remove existing cache file: '%s'"), *PrimitiveStage.FilePath);
+							UE_LOGF(LogChaosFleshCache, Error, "Failed to remove existing cache file: '%ls'", *PrimitiveStage.FilePath);
 							return false;
 						}
 					}
@@ -755,12 +755,12 @@ namespace Chaos
 					{
 						if (!UE::ChaosCachingUSD::OpenStage(PrimitiveStage.FilePath, PrimitiveStage.MonolithStage))
 						{
-							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to read restart USD file: '%s'"), *PrimitiveStage.FilePath);
+							UE_LOGF(LogChaosFleshCache, Error, "Failed to read restart USD file: '%ls'", *PrimitiveStage.FilePath);
 							return false;
 						}
 						if (!UE::ChaosCachingUSD::DeletePointsInTimeRange(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, RestartTimeStart, RestartTimeEnd))
 						{
-							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to delete USD data in file: '%s', delete range: [%f, %f]"), *PrimitiveStage.FilePath, RestartTimeStart, RestartTimeEnd);
+							UE_LOGF(LogChaosFleshCache, Error, "Failed to delete USD data in file: '%ls', delete range: [%f, %f]", *PrimitiveStage.FilePath, RestartTimeStart, RestartTimeEnd);
 							return false;
 						}
 					}
@@ -768,12 +768,12 @@ namespace Chaos
 					{
 						if (!UE::ChaosCachingUSD::NewStage(PrimitiveStage.FilePath, PrimitiveStage.MonolithStage))
 						{
-							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to create new USD file: '%s'"), *PrimitiveStage.FilePath);
+							UE_LOGF(LogChaosFleshCache, Error, "Failed to create new USD file: '%ls'", *PrimitiveStage.FilePath);
 							return false;
 						}
 						if (!UE::ChaosCachingUSD::WriteTetMesh(PrimitiveStage.MonolithStage, PrimitiveStage.PrimPath, *RestCollection))
 						{
-							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to write tetrahedron mesh '%s' to USD file: '%s'"), *PrimitiveStage.PrimPath, *PrimitiveStage.FilePath);
+							UE_LOGF(LogChaosFleshCache, Error, "Failed to write tetrahedron mesh '%ls' to USD file: '%ls'", *PrimitiveStage.PrimPath, *PrimitiveStage.FilePath);
 							return false;
 						}
 					}
@@ -824,19 +824,19 @@ namespace Chaos
 						}
 						if (!UE::ChaosCachingUSD::OpenStage(PrimitiveStage.FilePath, PrimitiveStage.MonolithStage))
 						{
-							UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to open USD cache file: '%s'"), *PrimitiveStage.FilePath);
+							UE_LOGF(LogChaosFleshCache, Error, "Failed to open USD cache file: '%ls'", *PrimitiveStage.FilePath);
 							return false;
 						}
 					}
 					else
 					{
-						UE_LOG(LogChaosFleshCache, Error, TEXT("USD cache file not found: '%s'"), *PrimitiveStage.FilePath);
+						UE_LOGF(LogChaosFleshCache, Error, "USD cache file not found: '%ls'", *PrimitiveStage.FilePath);
 						return false;
 					}
 				}
 				if (!bUseMonolith)
 				{
-					UE_LOG(LogChaosFleshCache, Warning, TEXT("No USD file structure selected (bMonolith)."));
+					UE_LOGF(LogChaosFleshCache, Warning, "No USD file structure selected (bMonolith).");
 				}
 #endif // USE_USD_SDK && DO_USD_CACHING
 

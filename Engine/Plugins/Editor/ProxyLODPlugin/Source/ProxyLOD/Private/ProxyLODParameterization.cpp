@@ -57,7 +57,7 @@ public:
 		{
 			if (bPrintDebugMessages)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("UV Generation: generated %d charts, using max stretch  %f "), NumChartsMade, MaxStretchUsed);
+				UE_LOGF(LogTemp, Warning, "UV Generation: generated %d charts, using max stretch  %f ", NumChartsMade, MaxStretchUsed);
 			}
 
 			if (bComputeTangentSpace)

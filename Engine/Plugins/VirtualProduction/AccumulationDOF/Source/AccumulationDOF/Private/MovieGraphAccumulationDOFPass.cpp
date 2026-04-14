@@ -46,7 +46,7 @@ void FMovieGraphAccumulationDOFPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRend
 	const UWorld* World = InRenderer->GetWorld();
 	if (!World)
 	{
-		UE_LOG(LogAccumulationDOFMRG, Warning, TEXT("Invalid world found. Accumulation DOF pass will not be set up properly."));
+		UE_LOGF(LogAccumulationDOFMRG, Warning, "Invalid world found. Accumulation DOF pass will not be set up properly.");
 		return;
 	}
 
@@ -120,7 +120,7 @@ void FMovieGraphAccumulationDOFPass::UpdateCameraDependentState()
 	}
 	else if (!bCameraParamsInitialized)
 	{
-		UE_LOG(LogAccumulationDOFMRG, Warning, TEXT("No CineCameraActor found. Using default values."));
+		UE_LOGF(LogAccumulationDOFMRG, Warning, "No CineCameraActor found. Using default values.");
 		bCameraParamsInitialized = true;
 	}
 }
@@ -139,7 +139,7 @@ void FMovieGraphAccumulationDOFPass::Render(const FMovieGraphTraversalContext& I
 
 	if (!ApertureSampler || !ApertureSampler->IsInitialized())
 	{
-		UE_LOG(LogAccumulationDOFMRG, Error, TEXT("ApertureSampler not initialized"));
+		UE_LOGF(LogAccumulationDOFMRG, Error, "ApertureSampler not initialized");
 		return;
 	}
 
@@ -543,7 +543,7 @@ void FMovieGraphAccumulationDOFPass::RenderSingleApertureSample(
 
 	if (!View)
 	{
-		UE_LOG(LogAccumulationDOFMRG, Error, TEXT("Failed to create view for aperture sample %d"), SampleIndex);
+		UE_LOGF(LogAccumulationDOFMRG, Error, "Failed to create view for aperture sample %d", SampleIndex);
 		CaptureExtension.Reset();
 		return;
 	}
@@ -631,7 +631,7 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 
 	if (!NormalizedRT)
 	{
-		UE_LOG(LogAccumulationDOFMRG, Error, TEXT("No normalized render target available for injection pass"));
+		UE_LOGF(LogAccumulationDOFMRG, Error, "No normalized render target available for injection pass");
 		return;
 	}
 
@@ -704,7 +704,7 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	if (!View)
 	{
 		InjectionExtension.Reset();
-		UE_LOG(LogAccumulationDOFMRG, Error, TEXT("Failed to create view for injection pass"));
+		UE_LOGF(LogAccumulationDOFMRG, Error, "Failed to create view for injection pass");
 		return;
 	}
 
@@ -842,7 +842,7 @@ void FMovieGraphAccumulationDOFPass::InitializeSampler(UMovieGraphEvaluatedConfi
 
 	if (!ApertureSampler->Initialize(Config, CameraState))
 	{
-		UE_LOG(LogAccumulationDOFMRG, Error, TEXT("Failed to initialize ApertureSampler"));
+		UE_LOGF(LogAccumulationDOFMRG, Error, "Failed to initialize ApertureSampler");
 
 		ApertureSampler->Shutdown();
 		ApertureSampler = nullptr;
@@ -874,7 +874,7 @@ UAccumulationDOFComponent* FMovieGraphAccumulationDOFPass::FindAccumulationDOFCo
 	const ACineCameraActor* CineCameraActor = Cast<ACineCameraActor>(CameraInfo.ViewActor);
 	if (!CineCameraActor)
 	{
-		UE_LOG(LogAccumulationDOFMRG, Warning, TEXT("FindAccumulationDOFComponent: No CineCameraActor available"));
+		UE_LOGF(LogAccumulationDOFMRG, Warning, "FindAccumulationDOFComponent: No CineCameraActor available");
 		return nullptr;
 	}
 

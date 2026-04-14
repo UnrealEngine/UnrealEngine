@@ -38,14 +38,14 @@ namespace UE::TmvMedia
 		// figure out what should be the extent of the texture. (WIP)
 		if (InPlaneInfo.NumComponents == 0) 
 		{ 
-			UE_LOG(LogTmvMedia, Verbose, TEXT("GetPlaneTextureExtent: Invalid NumComponents=%d for interleaved plane."), InPlaneInfo.NumComponents); 
+			UE_LOGF(LogTmvMedia, Verbose, "GetPlaneTextureExtent: Invalid NumComponents=%d for interleaved plane.", InPlaneInfo.NumComponents); 
 			return FIntPoint::ZeroValue; 
 		} 
 
 		const int32 BytesPerComponent = InPlaneInfo.GetBytesPerComponent();
 		if (BytesPerComponent <= 0) 
 		{ 
-			UE_LOG(LogTmvMedia, Verbose, TEXT("GetPlaneTextureExtent: Invalid BytesPerComponent=%d for interleaved plane (BitDepth=%d)."), BytesPerComponent, InPlaneInfo.BitDepth); 
+			UE_LOGF(LogTmvMedia, Verbose, "GetPlaneTextureExtent: Invalid BytesPerComponent=%d for interleaved plane (BitDepth=%d).", BytesPerComponent, InPlaneInfo.BitDepth); 
 			return FIntPoint::ZeroValue; 
 		} 
 		
@@ -168,7 +168,7 @@ bool FTmvMediaFrameMipTextureBuffer::RequestAllocation(const FTmvMediaFrameMipIn
 		// @todo: support interleaved layouts.
 		if (PlaneInfo.ComponentLayout == ETmvMediaFrameComponentLayout::Interleaved)
 		{
-			UE_LOG(LogTmvMedia, Verbose, TEXT("Failed to allocate a texture for plane: interleaved layouts are not implemented yet."));
+			UE_LOGF(LogTmvMedia, Verbose, "Failed to allocate a texture for plane: interleaved layouts are not implemented yet.");
 			return false;
 		}
 		
@@ -187,8 +187,8 @@ bool FTmvMediaFrameMipTextureBuffer::RequestAllocation(const FTmvMediaFrameMipIn
 
 		if (NewPlaneTexture->PixelFormat == PF_Unknown)
 		{
-			UE_LOG(LogTmvMedia, Verbose,
-				TEXT("Failed to allocate a texture for plane: no defined pixel format can accomodate the plane layout: %s."),
+			UE_LOGF(LogTmvMedia, Verbose,
+				"Failed to allocate a texture for plane: no defined pixel format can accomodate the plane layout: %ls.",
 				*GetFormatInfoForLogs(PlaneInfo));
 			return false;
 		}
@@ -196,8 +196,8 @@ bool FTmvMediaFrameMipTextureBuffer::RequestAllocation(const FTmvMediaFrameMipIn
 		// Further validate if the platform supports the format.
 		if (!GPixelFormats[NewPlaneTexture->PixelFormat].Supported)
 		{
-			UE_LOG(LogTmvMedia, Verbose,
-				TEXT("Failed to allocate a texture for plane: requested pixel format \"%s\" is not supported on platform."),
+			UE_LOGF(LogTmvMedia, Verbose,
+				"Failed to allocate a texture for plane: requested pixel format \"%ls\" is not supported on platform.",
 				GPixelFormats[NewPlaneTexture->PixelFormat].Name);
 			return false;
 		}
@@ -207,7 +207,7 @@ bool FTmvMediaFrameMipTextureBuffer::RequestAllocation(const FTmvMediaFrameMipIn
 		{
 			// Not yet implemented, issue a diagnostic log about it.
 			// @todo change this to a warning when better log/error handling per play session is in place.
-			UE_LOG(LogTmvMedia, Verbose, TEXT("Requested pixel format for texture plane would require a component swizzle but it is not implemented in shader."));
+			UE_LOGF(LogTmvMedia, Verbose, "Requested pixel format for texture plane would require a component swizzle but it is not implemented in shader.");
 		}
 
 		NewPlaneTexture->CpuBuffer = NewPlaneBuffer;
@@ -254,7 +254,7 @@ bool FTmvMediaFrameMipTextureBuffer::RequestAllocation(const FTmvMediaFrameMipIn
 				}
 				else
 				{
-					UE_LOG(LogTmvMedia, Verbose, TEXT("Failed to allocate a texture for plane. The format is probably not supported on the platform."));
+					UE_LOGF(LogTmvMedia, Verbose, "Failed to allocate a texture for plane. The format is probably not supported on the platform.");
 				}
 			}
 	});

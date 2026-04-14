@@ -27,12 +27,12 @@ namespace Metasound::Frontend::RegistrationPrivate
 		METASOUND_LLM_SCOPE 
 
 #if WITH_EDITORONLY_DATA
-		UE_LOG(LogMetaSound, Verbose, TEXT("Running registration actions for module %s in plugin %s"), *InOwningModuleInfo.ModuleName.ToString(), *InOwningModuleInfo.PluginName.ToString());
+		UE_LOGF(LogMetaSound, Verbose, "Running registration actions for module %ls in plugin %ls", *InOwningModuleInfo.ModuleName.ToString(), *InOwningModuleInfo.PluginName.ToString());
 #endif // if WITH_EDITORONLY_DATA
 		for (FRegistrationAction* Action = Head; Action != nullptr; Action = Action->Next)
 		{
 #if WITH_EDITORONLY_DATA
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("Running Register:%s for module %s in plugin %s"), Action->Name, *InOwningModuleInfo.ModuleName.ToString(), *InOwningModuleInfo.PluginName.ToString());
+			UE_LOGF(LogMetaSound, VeryVerbose, "Running Register:%ls for module %ls in plugin %ls", Action->Name, *InOwningModuleInfo.ModuleName.ToString(), *InOwningModuleInfo.PluginName.ToString());
 #endif
 			if (Action->Register)
 			{
@@ -46,12 +46,12 @@ namespace Metasound::Frontend::RegistrationPrivate
 		METASOUND_LLM_SCOPE 
 
 #if WITH_EDITORONLY_DATA
-		UE_LOG(LogMetaSound, Verbose, TEXT("Running unregistration actions for module %s in plugin %s"), *InOwningModuleInfo.ModuleName.ToString(), *InOwningModuleInfo.PluginName.ToString());
+		UE_LOGF(LogMetaSound, Verbose, "Running unregistration actions for module %ls in plugin %ls", *InOwningModuleInfo.ModuleName.ToString(), *InOwningModuleInfo.PluginName.ToString());
 #endif // if WITH_EDITORONLY_DATA
 		for (FRegistrationAction* Action = Head; Action != nullptr; Action = Action->Next)
 		{
 #if WITH_EDITORONLY_DATA
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("Running Unregister:%s for module %s in plugin %s"), Action->Name, *InOwningModuleInfo.ModuleName.ToString(), *InOwningModuleInfo.PluginName.ToString());
+			UE_LOGF(LogMetaSound, VeryVerbose, "Running Unregister:%ls for module %ls in plugin %ls", Action->Name, *InOwningModuleInfo.ModuleName.ToString(), *InOwningModuleInfo.PluginName.ToString());
 #endif
 			if (Action->Unregister)
 			{
@@ -71,7 +71,7 @@ namespace Metasound::Frontend::RegistrationPrivate
 		METASOUND_LLM_SCOPE 
 
 #if WITH_EDITORONLY_DATA
-		UE_LOG(LogMetaSound, Verbose, TEXT("Running pending registration actions for global registration list"));
+		UE_LOGF(LogMetaSound, Verbose, "Running pending registration actions for global registration list");
 #endif // if WITH_EDITORONLY_DATA
 	  
 		// Global registration needs to handle the scenario where it is called
@@ -83,7 +83,7 @@ namespace Metasound::Frontend::RegistrationPrivate
 		for (FRegistrationAction* Action = Head; (Action != End) && (Action != nullptr); Action = Action->Next)
 		{
 #if WITH_EDITORONLY_DATA
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("Running Register:%s for global registration list"), Action->Name);
+			UE_LOGF(LogMetaSound, VeryVerbose, "Running Register:%ls for global registration list", Action->Name);
 #endif
 			if (Action->Register)
 			{

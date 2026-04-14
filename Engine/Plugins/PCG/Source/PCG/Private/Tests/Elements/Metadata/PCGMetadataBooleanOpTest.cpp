@@ -112,7 +112,7 @@ protected:
 			check(Enum);
 			const FName OpName(Enum->GetNameStringByValue(static_cast<int64>(Op)));
 			
-			UE_LOG(LogPCG, Error, TEXT("%s %s %s == %s failed"), *Attr1.ToString(), *OpName.ToString(), *Attr2.ToString(), bExpectedResult ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogPCG, Error, "%ls %ls %ls == %ls failed", *Attr1.ToString(), *OpName.ToString(), *Attr2.ToString(), bExpectedResult ? TEXT("true") : TEXT("false"));
 			return false;
 		}
 		else

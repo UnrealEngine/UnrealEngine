@@ -403,7 +403,7 @@ struct FNetPacketNotifyTestUtil : public FNetworkAutomationTestSuiteFixture
 			{
 				if (AcknowledgedPackets[I] != ExpectedPacketIds[I])
 				{
-					UE_LOG(LogNetTraffic, Error, TEXT("Ack %u != Exp %u index %u"), AcknowledgedPackets[I], ExpectedPacketIds[I], I);
+					UE_LOGF(LogNetTraffic, Error, "Ack %u != Exp %u index %u", AcknowledgedPackets[I], ExpectedPacketIds[I], I);
 					return false;
 				}
 			}

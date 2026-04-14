@@ -40,7 +40,7 @@ void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGCon
 		
 		if (!PCGComputeHelpers::IsTypeAllowedAsInput(FPCGDataTypeIdentifier{InputData.Data->GetDataTypeId()}))
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Stripped input data '%s' that is not currently supported by GPU execution."), *InputData.Data->GetName());
+			UE_LOGF(LogPCG, Warning, "Stripped input data '%ls' that is not currently supported by GPU execution.", *InputData.Data->GetName());
 			continue;
 		}
 
@@ -49,7 +49,7 @@ void UPCGDataBinding::Initialize(const UPCGComputeGraph* InComputeGraph, FPCGCon
 
 		if (!VirtualInputPinType || !InputDataType.IsChildOf(*VirtualInputPinType))
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Stripped input data '%s' that is not the correct type for pin '%s'."), *InputData.Data->GetName(), *InputData.Pin.ToString());
+			UE_LOGF(LogPCG, Warning, "Stripped input data '%ls' that is not the correct type for pin '%ls'.", *InputData.Data->GetName(), *InputData.Pin.ToString());
 			continue;
 		}
 
@@ -140,7 +140,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::ComputeKernelPinDataDe
 
 	if (GraphBindingIndex == -1)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to compute data description for kernel pin '%s'."), *InKernelPin.PinLabel.ToString());
+		UE_LOGF(LogPCG, Error, "Failed to compute data description for kernel pin '%ls'.", *InKernelPin.PinLabel.ToString());
 		return nullptr;
 	}
 
@@ -201,7 +201,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinData
 
 	if (!ensure(bIsDataDescriptionCachePrimed))
 	{
-		UE_LOG(LogPCG, Error, TEXT("Tried to get a kernel pin data description before the data description cache was primed."));
+		UE_LOGF(LogPCG, Error, "Tried to get a kernel pin data description before the data description cache was primed.");
 		return nullptr;
 	}
 
@@ -210,7 +210,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataBinding::GetCachedKernelPinData
 	if (!FoundDescription)
 	{
 		// Should not happen - all data descriptions should have been computed at this point.
-		UE_LOG(LogPCG, Error, TEXT("Cache miss while retrieving kernel pin data description for binding index (%d)."), InGraphBindingIndex);
+		UE_LOGF(LogPCG, Error, "Cache miss while retrieving kernel pin data description for binding index (%d).", InGraphBindingIndex);
 		return nullptr;
 	}
 
@@ -477,7 +477,7 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 
 					if (GraphAttributeIndex == INDEX_NONE)
 					{
-						UE_LOG(LogPCG, Error, TEXT("Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
+						UE_LOGF(LogPCG, Error, "Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present.", PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
 						break;
 					}
 
@@ -528,7 +528,7 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 					}
 					else
 					{
-						UE_LOG(LogPCG, Error, TEXT("Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
+						UE_LOGF(LogPCG, Error, "Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present.", PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
 						break;
 					}
 				}
@@ -660,16 +660,16 @@ void UPCGDataBinding::DebugLogDataDescriptions() const
 
 	if (Graph && Graph->bLogDataDescriptions)
 	{
-		UE_LOG(LogPCG, Display, TEXT("\n### METADATA ATTRIBUTE TABLE ###"));
+		UE_LOGF(LogPCG, Display, "\n### METADATA ATTRIBUTE TABLE ###");
 		AttributeTable.DebugLog();
 
-		UE_LOG(LogPCG, Display, TEXT("\n### STRING TABLE ###"));
+		UE_LOGF(LogPCG, Display, "\n### STRING TABLE ###");
 		for (int32 i = 0; i < StringTable.Num(); ++i)
 		{
-			UE_LOG(LogPCG, Display, TEXT("\t%d: %s"), i, *StringTable[i]);
+			UE_LOGF(LogPCG, Display, "\t%d: %ls", i, *StringTable[i]);
 		}
 
-		UE_LOG(LogPCG, Display, TEXT("\n### INPUT PIN DATA DESCRIPTIONS ###"));
+		UE_LOGF(LogPCG, Display, "\n### INPUT PIN DATA DESCRIPTIONS ###");
 		Graph->DebugLogDataDescriptions(this);
 	}
 #endif

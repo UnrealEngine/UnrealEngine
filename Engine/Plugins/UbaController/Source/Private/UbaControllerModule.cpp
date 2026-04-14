@@ -125,7 +125,7 @@ void FUbaControllerModule::CleanWorkingDirectory() const
 	{
 		if (!FileManager.DeleteDirectory(*RootWorkingDirectory, false, true))
 		{
-			UE_LOG(LogUbaController, Log, TEXT("%s => Failed to delete current working Directory => %s"), ANSI_TO_TCHAR(__FUNCTION__), *RootWorkingDirectory);
+			UE_LOGF(LogUbaController, Log, "%ls => Failed to delete current working Directory => %ls", ANSI_TO_TCHAR(__FUNCTION__), *RootWorkingDirectory);
 		}	
 	}
 }

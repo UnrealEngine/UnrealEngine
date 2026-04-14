@@ -106,7 +106,7 @@ void ULKFSNRT::GetChannelLoudnessAtTime(const float InSeconds, const int32 InCha
 
 		if (!LoudnessResult->ContainsChannel(InChannel))
 		{
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("LKFSNRT does not contain channel %d"), InChannel);
+			UE_LOGF(LogAudioSynesthesia, Warning, "LKFSNRT does not contain channel %d", InChannel);
 			return;
 		}
 
@@ -126,7 +126,7 @@ TArray<FLKFSNRTResults> ULKFSNRT::GetLoudnessDataForChannel(int32 InChannel) con
 
 		if (!LoudnessResult->ContainsChannel(InChannel))
 		{
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("LKFSNRT does not contain channel %d"), InChannel);
+			UE_LOGF(LogAudioSynesthesia, Warning, "LKFSNRT does not contain channel %d", InChannel);
 			return {};
 		}
 
@@ -150,7 +150,7 @@ FLKFSNRTResults ULKFSNRT::GetLoudnessDataForChannelAtTime(const float InSeconds,
 
 		if (!LoudnessResult->ContainsChannel(InChannel))
 		{
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("LKFSNRT does not contain channel %d"), InChannel);
+			UE_LOGF(LogAudioSynesthesia, Warning, "LKFSNRT does not contain channel %d", InChannel);
 			return {};
 		}
 
@@ -179,7 +179,7 @@ float ULKFSNRT::GetIntegratedLoudnessForChannel(int32 InChannel) const
 		}
 		else
 		{
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("LKFSNRT does not contain integrated loudness for channel %d"), InChannel);
+			UE_LOGF(LogAudioSynesthesia, Warning, "LKFSNRT does not contain integrated loudness for channel %d", InChannel);
 		}
 	}
 	return FLKFSNRTAggregateStats::InvalidLoudness;
@@ -201,7 +201,7 @@ float ULKFSNRT::GetGatedLoudnessForChannel(int32 InChannel) const
 		}
 		else
 		{
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("LKFSNRT does not contain gated loudness for channel %d"), InChannel);
+			UE_LOGF(LogAudioSynesthesia, Warning, "LKFSNRT does not contain gated loudness for channel %d", InChannel);
 		}
 	}
 	return FLKFSNRTAggregateStats::InvalidLoudness;

@@ -76,11 +76,11 @@ void FComputeKernelShaderCompilationManager::ProcessAsyncResults()
 		CurrentJob->bSucceeded = CurrentJob->Output.bSucceeded;
 		if (CurrentJob->Output.bSucceeded)
 		{
-			UE_LOG(LogComputeKernelShaderCompiler, Verbose, TEXT("GPU shader compile succeeded. Id %d"), CurrentJob->Id);
+			UE_LOGF(LogComputeKernelShaderCompiler, Verbose, "GPU shader compile succeeded. Id %d", CurrentJob->Id);
 		}
 		else
 		{
-			UE_LOG(LogComputeKernelShaderCompiler, Verbose, TEXT("GPU shader compile failed! Id %d"), CurrentJob->Id);
+			UE_LOGF(LogComputeKernelShaderCompiler, Verbose, "GPU shader compile failed! Id %d", CurrentJob->Id);
 		}
 
 		FComputeKernelShaderMapCompileResults& ShaderMapResults = ComputeKernelShaderMapJobs.FindChecked(CurrentJob->Id);
@@ -210,11 +210,11 @@ static void LogShaderCompilerErrors(FComputeKernelCompileResults const& Results)
 
 		if (Message.Type == FComputeKernelCompileMessage::EMessageType::Warning)
 		{
-			UE_LOG(LogComputeKernelShaderCompiler, Warning, TEXT("%s"), *MessageText);
+			UE_LOGF(LogComputeKernelShaderCompiler, Warning, "%ls", *MessageText);
 		}
 		else if (Message.Type == FComputeKernelCompileMessage::EMessageType::Error)
 		{
-			UE_LOG(LogComputeKernelShaderCompiler, Error, TEXT("%s"), *MessageText);
+			UE_LOGF(LogComputeKernelShaderCompiler, Error, "%ls", *MessageText);
 		}
 	}
 }
@@ -280,12 +280,12 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 
 					if (ProcessedCompileResults.Messages.Num())
 					{
-						UE_LOG(LogComputeKernelShaderCompiler, Verbose, TEXT("There were errors for job \"%s\""), *CurrentJob.Input.DebugGroupName)
+						UE_LOGF(LogComputeKernelShaderCompiler, Verbose, "There were errors for job \"%ls\"", *CurrentJob.Input.DebugGroupName)
 					}
 				}
 				else
 				{
-					UE_LOG(LogComputeKernelShaderCompiler, Verbose, TEXT("There were NO errors for job \"%s\""), *CurrentJob.Input.DebugGroupName);
+					UE_LOGF(LogComputeKernelShaderCompiler, Verbose, "There were NO errors for job \"%ls\"", *CurrentJob.Input.DebugGroupName);
 				}
 			}
 
@@ -333,7 +333,7 @@ void FComputeKernelShaderCompilationManager::ProcessCompiledComputeKernelShaderM
 
 							if (GShowComputeKernelShaderWarnings && ProcessedCompileResults.Messages.Num() > 0)
 							{
-								UE_LOG(LogComputeKernelShaderCompiler, Warning, TEXT("Warnings while compiling ComputeKernel %s for platform %s:"),
+								UE_LOGF(LogComputeKernelShaderCompiler, Warning, "Warnings while compiling ComputeKernel %ls for platform %ls:",
 									*Kernel->GetFriendlyName(),
 									*LegacyShaderPlatformToShaderFormat(ShaderMap->GetShaderPlatform()).ToString());
 

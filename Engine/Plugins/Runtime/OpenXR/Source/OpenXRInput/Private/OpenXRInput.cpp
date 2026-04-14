@@ -391,7 +391,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 				FOpenXRPath Path = FOpenXRPath(PathChars);
 				if (XR_NULL_PATH == Path.ToXRPath())
 				{
-					UE_LOG(LogHMD, Warning, TEXT("BuildActions tried to AddProfile: '%s' Path: '%s', but it looks like the path creation failed. Profile not added. Look above for path related error messages."), ANSI_TO_TCHAR(Profile), ANSI_TO_TCHAR(PathChars));
+					UE_LOGF(LogHMD, Warning, "BuildActions tried to AddProfile: '%ls' Path: '%ls', but it looks like the path creation failed. Profile not added. Look above for path related error messages.", ANSI_TO_TCHAR(Profile), ANSI_TO_TCHAR(PathChars));
 					return;
 				}
 				Profiles.Add(Profile, FInteractionProfile(Path, HasHaptics));
@@ -458,7 +458,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 			}
 			else
 			{
-				UE_LOG(LogHMD, Warning, TEXT("Default Mapping Contexts contains an Input Mapping Context set to \"None\", ignoring while building OpenXR actions."));
+				UE_LOGF(LogHMD, Warning, "Default Mapping Contexts contains an Input Mapping Context set to \"None\", ignoring while building OpenXR actions.");
 			}
 		}
 	}
@@ -469,7 +469,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::BuildActions(XrSession Session)
 	}
 	else
 	{
-		UE_LOG(LogHMD, Warning, TEXT("No mapping context provided in the OpenXR Input project settings, action bindings will not be visible to the OpenXR runtime. Action/Axis mappings from the Input configuration are deprecated for XR in favor of Enhanced Input."));
+		UE_LOGF(LogHMD, Warning, "No mapping context provided in the OpenXR Input project settings, action bindings will not be visible to the OpenXR runtime. Action/Axis mappings from the Input configuration are deprecated for XR in favor of Enhanced Input.");
 
 		BuildLegacyActions(Profiles);
 	}
@@ -653,7 +653,7 @@ void FOpenXRInputPlugin::FOpenXRInput::BuildEnhancedActions(TMap<FString, FInter
 			FName* ExistingMappingContextName = MappingContextDescriptionMap.Find(NewMappingContextDescription);
 			if (ExistingMappingContextName != nullptr)
 			{
-				UE_LOG(LogHMD, Warning, TEXT("Input Mapping Context %s has a Description, \"%s\", which exactly matches the Description already used by Input Mapping Context %s.  Identical localized descriptions are not allowed by OpenXR.  The FName of this mapping context %s, which is unique, will replace the duplicated localized string so the Input Mapping Context functions but it will not localize correctly.")
+				UE_LOGF(LogHMD, Warning, "Input Mapping Context %ls has a Description, \"%ls\", which exactly matches the Description already used by Input Mapping Context %ls.  Identical localized descriptions are not allowed by OpenXR.  The FName of this mapping context %ls, which is unique, will replace the duplicated localized string so the Input Mapping Context functions but it will not localize correctly."
 					, *NewMappingContextName.ToString(), *NewMappingContextDescription, *ExistingMappingContextName->ToString(), *NewMappingContextName.ToString());
 				NewMappingContextDescription = NewMappingContextName.ToString();
 			}
@@ -696,7 +696,7 @@ void FOpenXRInputPlugin::FOpenXRInput::BuildEnhancedActions(TMap<FString, FInter
 					FName* ExistingActionName = ActionDescriptionMap.Find(NewActionDescription);
 					if (ExistingActionName != nullptr)
 					{
-						UE_LOG(LogHMD, Warning, TEXT("Input Action %s has a Description, \"%s\", which exactly matches the Description already used by Action %s.  Identical localized descriptions are not allowed by OpenXR.  The FName of this action %s, which is unique, will replace the localized string so that the input Action functions but it will not localize correctly.")
+						UE_LOGF(LogHMD, Warning, "Input Action %ls has a Description, \"%ls\", which exactly matches the Description already used by Action %ls.  Identical localized descriptions are not allowed by OpenXR.  The FName of this action %ls, which is unique, will replace the localized string so that the input Action functions but it will not localize correctly."
 							, *NewActionName.ToString(), *NewActionDescription, *ExistingActionName->ToString(), *NewActionName.ToString());
 						NewActionDescription = NewActionName.ToString();
 					}
@@ -1567,7 +1567,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::SetEnhancedInputUserSettings(TObjectPtr<c
 {
 	if (bActionsAttached)
 	{
-		UE_LOG(LogHMD, Error, TEXT("Attempted to attach a set of enhanced user input settings when actions are already attached for the current session."));
+		UE_LOGF(LogHMD, Error, "Attempted to attach a set of enhanced user input settings when actions are already attached for the current session.");
 
 		return false;
 	}
@@ -1585,7 +1585,7 @@ bool FOpenXRInputPlugin::FOpenXRInput::AttachInputMappingContexts(const TSet<TOb
 {
 	if (bActionsAttached)
 	{
-		UE_LOG(LogHMD, Error, TEXT("Attempted to attach input mapping contexts when action sets are already attached for the current session."));
+		UE_LOGF(LogHMD, Error, "Attempted to attach input mapping contexts when action sets are already attached for the current session.");
 
 		return false;
 	}

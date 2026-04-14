@@ -366,7 +366,7 @@ FReply FFractureEditorModeToolkit::OnDataflowOverridesUpdateAsset()
 				DataflowEvaluator = DataflowContext->EvaluateGraph<UE::Dataflow::FDataflowTaskGraphEvaluator>(/*OnEvaluationCompleted*/{});
 				if (!DataflowEvaluator.IsValid())
 				{
-					UE_LOG(LogFractureTool, Error, TEXT("FractureMode: Failed to start evaluating Dataflow graph for geometry collection %s"), *FractureSettings->RestCollection->GetFName().ToString());
+					UE_LOGF(LogFractureTool, Error, "FractureMode: Failed to start evaluating Dataflow graph for geometry collection %ls", *FractureSettings->RestCollection->GetFName().ToString());
 				}
 			}
 		}
@@ -1267,7 +1267,7 @@ void FFractureEditorModeToolkit::BuildToolPalette(FName PaletteIndex, class FToo
 			}
 			else
 			{
-				UE_LOG(LogFractureTool, Display, TEXT("FractureMode: could not find Favorited Tool %s"), *ToolName);
+				UE_LOGF(LogFractureTool, Display, "FractureMode: could not find Favorited Tool %ls", *ToolName);
 			}
 		}
 	}
@@ -2139,7 +2139,7 @@ void FFractureEditorModeToolkit::UpdateGeometryComponentAttributes(UGeometryColl
 			if (!GeometryCollection->HasAttribute("Volume", FTransformCollection::TransformGroup))
 			{
 				// Note: SetVolumeAttributes (below) will add the attribute as needed
-				UE_LOG(LogFractureTool, Warning, TEXT("Added Volume attribute to GeometryCollection."));
+				UE_LOGF(LogFractureTool, Warning, "Added Volume attribute to GeometryCollection.");
 			}
 
 			// TODO: this should instead be called systematically in FGeometryCollectionEdit or similar

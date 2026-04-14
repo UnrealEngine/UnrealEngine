@@ -80,8 +80,8 @@ namespace Metasound::Frontend
 				const bool bContainsTemplateDependency = OriginalDocBuilder.ContainsDependencyOfType(EMetasoundFrontendClassType::Template);
 				if (bContainsTemplateDependency)
 				{
-					UE_LOG(LogMetaSound, Error,
-						TEXT("Template node processing disabled but provided asset class at '%s' to register contains template nodes. Runtime graph will fail to build."),
+					UE_LOGF(LogMetaSound, Error,
+						"Template node processing disabled but provided asset class at '%ls' to register contains template nodes. Runtime graph will fail to build.",
 						*OriginalDocBuilder.GetDebugName());
 				}
 
@@ -137,7 +137,7 @@ namespace Metasound::Frontend
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot create MetaSound node from asset %s due to prior failure to build graph"), *AssetPath.ToString());
+					UE_LOGF(LogMetaSound, Error, "Cannot create MetaSound node from asset %ls due to prior failure to build graph", *AssetPath.ToString());
 					return TUniquePtr<INode>();
 				}
 			}
@@ -211,10 +211,10 @@ namespace Metasound::Frontend
 		static bool bDidWarn = false;
 		if (!bDidWarn)
 		{
-			UE_LOG(LogMetaSound, Warning,
-				TEXT("Please implement INodeClassRegistryEntry::CreateFrontendNodeConfiguration for the registry entry class representing node %s. "
+			UE_LOGF(LogMetaSound, Warning,
+				"Please implement INodeClassRegistryEntry::CreateFrontendNodeConfiguration for the registry entry class representing node %ls. "
 					"This method will become pure virtual in future releases. Define UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION in order "
-					"to build with this method as a pure virtual on the interface."),
+					"to build with this method as a pure virtual on the interface.",
 				*GetFrontendClass().Metadata.GetClassName().ToString());
 		}
 		return TInstancedStruct<FMetaSoundFrontendNodeConfiguration>();
@@ -361,7 +361,7 @@ namespace Metasound::Frontend
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("No AssetManager registered, registering bespoke AssetClassID '%s' for asset '%s'"), *AssetClassID.ToString(), *InGraphRegistryKey.AssetPath.ToString());
+			UE_LOGF(LogMetaSound, Warning, "No AssetManager registered, registering bespoke AssetClassID '%ls' for asset '%ls'", *AssetClassID.ToString(), *InGraphRegistryKey.AssetPath.ToString());
 			AssetClassID = FGuid::NewGuid();
 		}
 
@@ -369,7 +369,7 @@ namespace Metasound::Frontend
 		TUniquePtr<FFrontendGraph> FrontendGraph = Frontend::FGraphBuilder::CreateGraph(InDocument, InProxyDataCache, InGraphRegistryKey.AssetPath, /*GraphId=*/ AssetClassID, InPageOrder);
 		if (!FrontendGraph.IsValid())
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to build MetaSound graph in asset '%s'"), *InGraphRegistryKey.AssetPath.ToString());
+			UE_LOGF(LogMetaSound, Error, "Failed to build MetaSound graph in asset '%ls'", *InGraphRegistryKey.AssetPath.ToString());
 		}
 
 		TSharedPtr<const FGraph> GraphToRegister(FrontendGraph.Release());
@@ -451,7 +451,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE::TScopeLock ScopeLock(LazyInitCommandCritSection);
 		if (LazyInitCommands.Num() >= MaxNumNodesAndDatatypesToInitialize)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Registering more that %d nodes and datatypes for metasounds! Consider increasing MetasoundFrontendRegistryContainer::MaxNumNodesAndDatatypesToInitialize."), MaxNumNodesAndDatatypesToInitialize);
+			UE_LOGF(LogMetaSound, Warning, "Registering more that %d nodes and datatypes for metasounds! Consider increasing MetasoundFrontendRegistryContainer::MaxNumNodesAndDatatypesToInitialize.", MaxNumNodesAndDatatypesToInitialize);
 		}
 
 		LazyInitCommands.Add(MoveTemp(InFunc));
@@ -477,7 +477,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// Creation of external nodes can rely on assets being unavailable due to errors in loading order, asset(s)
 			// missing, etc. 
-			UE_LOG(LogMetaSound, Error, TEXT("Could not find node [RegistryKey:%s]"), *InKey.ToString());
+			UE_LOGF(LogMetaSound, Error, "Could not find node [RegistryKey:%ls]", *InKey.ToString());
 		}
 
 		return MoveTemp(Node);
@@ -522,7 +522,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (!RegistryKey.IsValid())
 		{
 			// Do not attempt to build and register a MetaSound with an invalid registry key
-			UE_LOG(LogMetaSound, Warning, TEXT("Registry key is invalid when attempting to register graph for asset %s, key %s"), *AssetPath.ToString(), *RegistryKey.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Registry key is invalid when attempting to register graph for asset %ls, key %ls", *AssetPath.ToString(), *RegistryKey.ToString());
 			return RegistryKey;
 		}
 
@@ -555,15 +555,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			const bool bContainsMultipleGraphs = Document.RootGraph.GetConstGraphPages().Num() > 1;
 			if (bContainsMultipleGraphs || GraphPageID != Metasound::Frontend::DefaultPageID)
 			{
-				UE_LOG(LogMetaSound, Verbose, TEXT("Registered MetaSound '%s' Graph Page with PageID '%s'."),
+				UE_LOGF(LogMetaSound, Verbose, "Registered MetaSound '%ls' Graph Page with PageID '%ls'.",
 					*AssetPath.GetAssetName().ToString(),
 					*GraphPageID.ToString());
 				if (bContainsMultipleGraphs)
 				{
-					UE_LOG(LogMetaSound, Verbose, TEXT("Graphs found with following PageIDs Implemented:"));
+					UE_LOGF(LogMetaSound, Verbose, "Graphs found with following PageIDs Implemented:");
 					Document.RootGraph.IterateGraphPages([](const FMetasoundFrontendGraph& Graph)
 					{
-						UE_LOG(LogMetaSound, Verbose, TEXT("    - %s'"), *Graph.PageID.ToString());
+						UE_LOGF(LogMetaSound, Verbose, "    - %ls'", *Graph.PageID.ToString());
 					});
 				}
 			}
@@ -657,8 +657,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				*FNodeClassRegistryTransaction::LexToString(TransactionType),
 				*InKey.ToString()))
 			{
-				UE_LOG(LogMetaSound, Verbose,
-					TEXT("Failed to find active %s tasks for the graph '%s'."),
+				UE_LOGF(LogMetaSound, Verbose,
+					"Failed to find active %ls tasks for the graph '%ls'.",
 					*FNodeClassRegistryTransaction::LexToString(TransactionType),
 					*InKey.ToString());
 			}
@@ -698,7 +698,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if !NO_LOGGING
 		if (RegisteredGraphs.Contains(InKey))
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Graph is already registered with the same registry key '%s'. The existing registered graph will be replaced with the new graph."), *InKey.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Graph is already registered with the same registry key '%ls'. The existing registered graph will be replaced with the new graph.", *InKey.ToString());
 		}
 #endif // !NO_LOGGING
 
@@ -724,7 +724,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if !NO_LOGGING
 			if (GraphUnregistered)
 			{
-				UE_LOG(LogMetaSound, VeryVerbose, TEXT("Unregistered graph with key '%s'"), *InKey.ToString());
+				UE_LOGF(LogMetaSound, VeryVerbose, "Unregistered graph with key '%ls'", *InKey.ToString());
 			}
 			else
 			{
@@ -732,7 +732,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// unregistered while cooking (as its unnecessary for serialization).
 				if (bNodeUnregistered && !IsRunningCookCommandlet())
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Graph '%s' was not found, but analogous registered node class was when unregistering."), *InKey.ToString());
+					UE_LOGF(LogMetaSound, Warning, "Graph '%ls' was not found, but analogous registered node class was when unregistering.", *InKey.ToString());
 				}
 			}
 #endif // !NO_LOGGING
@@ -755,7 +755,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Do not attempt to unregister a MetaSound with an invalid registry key
 		if (!InRegistryKey.IsValid())
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Registry key is invalid when attempting to unregister graph (%s)"), *InRegistryKey.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Registry key is invalid when attempting to unregister graph (%ls)", *InRegistryKey.ToString());
 			return false;
 		}
 
@@ -817,7 +817,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!Graph)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Could not find graph with registry graph key '%s'."), *InKey.ToString());
+			UE_LOGF(LogMetaSound, Error, "Could not find graph with registry graph key '%ls'.", *InKey.ToString());
 		}
 
 		return Graph;
@@ -869,15 +869,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					TArray<FString> ExistingPaths;
 					Algo::Transform(AssetPaths, ExistingPaths, [](const FTopLevelAssetPath& AssetPath) { return AssetPath.ToString(); });
 					const FString ExistingAssetPaths = FString::Join(ExistingPaths, TEXT("\n"));
-					UE_LOG(LogMetaSound, Error,
-						TEXT("Multiple node classes with key '%s' registered. Assets currently registered with class name:\n%s\nReassign the class name of colliding assets by using the Reassign Asset Class Guid asset action in the right click -> Asset Actions menu of the MetaSound."),
+					UE_LOGF(LogMetaSound, Error,
+						"Multiple node classes with key '%ls' registered. Assets currently registered with class name:\n%ls\nReassign the class name of colliding assets by using the Reassign Asset Class Guid asset action in the right click -> Asset Actions menu of the MetaSound.",
 							*Key.ToString(),
 							*ExistingAssetPaths
 					);
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Multiple node classes with key '%s' registered."),*Key.ToString());
+					UE_LOGF(LogMetaSound, Error, "Multiple node classes with key '%ls' registered.",*Key.ToString());
 				}
 			}
 		}
@@ -934,7 +934,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeMigrationRegistration, Key, Timestamp));
 		}
 
-		UE_CLOG(!bSuccess, LogMetaSound, Error, TEXT("Invalid attempt to register node migration more than once: %s. Please ensure node migration info is unique."), *InMigrationInfo.ToString());
+		UE_CLOGF(!bSuccess, LogMetaSound, Error, "Invalid attempt to register node migration more than once: %ls. Please ensure node migration info is unique.", *InMigrationInfo.ToString());
 
 
 		return bSuccess;
@@ -972,7 +972,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TransactionBuffer->AddTransaction(FNodeClassRegistryTransaction(FNodeClassRegistryTransaction::ETransactionType::NodeMigrationUnregistration, Key, Timestamp));
 		}
 
-		UE_CLOG(!bSuccess, LogMetaSound, Error, TEXT("Invalid attempt to unregister node migration more than once: %s. Please ensure node migration info is unique."), *InMigrationInfo.ToString());
+		UE_CLOGF(!bSuccess, LogMetaSound, Error, "Invalid attempt to unregister node migration more than once: %ls. Please ensure node migration info is unique.", *InMigrationInfo.ToString());
 
 		return bSuccess;
 	}
@@ -1009,7 +1009,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			NodeUpdateTransforms.Add(InNodeClassKey, InNodeUpdateTransform);
 			return true;
 		}
-		UE_LOG(LogMetaSound, Error, TEXT("Invalid attempt to register node update transform for node key %s that is not registered."), *InNodeClassKey.ToString());
+		UE_LOGF(LogMetaSound, Error, "Invalid attempt to register node update transform for node key %ls that is not registered.", *InNodeClassKey.ToString());
 		return false;
 	}
 
@@ -1026,7 +1026,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			else
 			{
 				bSuccess = false;
-				UE_LOG(LogMetaSound, Error, TEXT("Invalid attempt to register node update transform for node key %s that is not registered."), *Key.ToString());
+				UE_LOGF(LogMetaSound, Error, "Invalid attempt to register node update transform for node key %ls that is not registered.", *Key.ToString());
 			}
 		}
 		return bSuccess;
@@ -1397,7 +1397,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FNodeClassRegistry::IterateRegistry(FIterateMetasoundFrontendClassFunction InIterFunc, EMetasoundFrontendClassType InClassType) const
 	{
-		UE_LOG(LogMetaSound, Verbose, TEXT("Calling FMetasoundRegistryContainer::IterateRegistry(...) is can be slow and prone to deadlocks because it locks the registry with a critical section. Please use Metasound::Frontend::ISearchEngine instead"));
+		UE_LOGF(LogMetaSound, Verbose, "Calling FMetasoundRegistryContainer::IterateRegistry(...) is can be slow and prone to deadlocks because it locks the registry with a critical section. Please use Metasound::Frontend::ISearchEngine instead");
 
 		UE::TScopeLock Lock(RegistryMapsCriticalSection);
 		auto WrappedFunc = [&](const TPair<FNodeClassRegistryKey, TSharedPtr<INodeClassRegistryEntry, ESPMode::ThreadSafe>>& Pair)
@@ -1438,7 +1438,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				NodeMigrations.MultiFindPointer(InKey, Migrations);
 				for (const FNodeMigrationInfo* Info : Migrations)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Node cannot be found because it has been migrated. %s. Please update your MetaSound Graph or add plugin %s as a depedency."), *Info->ToString(), *Info->ToPlugin.ToString());
+					UE_LOGF(LogMetaSound, Error, "Node cannot be found because it has been migrated. %ls. Please update your MetaSound Graph or add plugin %ls as a depedency.", *Info->ToString(), *Info->ToPlugin.ToString());
 				}
 			}
 #endif // if WITH_EDITORONLY_DATA
@@ -1494,7 +1494,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						if (TaskInfo.CancellationToken.IsValid())
 						{
 							TaskInfo.CancellationToken->Cancel();
-							UE_LOG(LogMetaSound, Display, TEXT("Async registration task for plugin '%s' asset '%s' canceled on unmount."),
+							UE_LOGF(LogMetaSound, Display, "Async registration task for plugin '%ls' asset '%ls' canceled on unmount.",
 								*Plugin.GetName(),
 								*TaskInfo.AssetPath.ToString());
 						}
@@ -1520,7 +1520,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (AsyncRegistrationPipe.IsInContext())
 		{
 			// It is not safe to wait for an async registration task from within the async registration pipe because it will result in a deadlock. 
-			UE_LOG(LogMetaSound, Verbose, TEXT("Async registration pipe is already in context for registering key %s. Task will not be waited for."), *InRegistryKey.ToString());
+			UE_LOGF(LogMetaSound, Verbose, "Async registration pipe is already in context for registering key %ls. Task will not be waited for.", *InRegistryKey.ToString());
 			return;
 		}
 

@@ -133,13 +133,13 @@ void FNNERuntimeIREEShaderType::BeginCompileShader(
 	NewJob->Input.VirtualSourceFilePath = SourceFilePath;
 	NewJob->Input.EntryPointName = InKernel->GetEntryPoint();
 	NewJob->Input.Environment.IncludeVirtualPathToContentsMap.Add(GeneratedFilePath, InKernel->GetHLSLSource());
-	UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("%s"), *InKernel->GetHLSLSource());
+	UE_LOGF(LogNNERuntimeIREEShader, Verbose, "%ls", *InKernel->GetHLSLSource());
 	
 	AddUniformBufferIncludesToEnvironment(NewJob->Input.Environment, InPlatform);
 
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 
-	UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("			%s"), GetName());
+	UE_LOGF(LogNNERuntimeIREEShader, Verbose, "			%ls", GetName());
 	COOK_STAT(NNERuntimeIREEShaderCookStats::ShadersCompiled++);
 
 	// InKernel->SetupCompileEnvironment(PermutationId, ShaderEnvironment);
@@ -225,7 +225,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		UE_LOG(LogNNERuntimeIREEShader, Fatal, TEXT("Trying to compile NNERuntimeIREE shader %s at run-time, which is not supported on consoles!"), *InKernel->GetFriendlyName() );
+		UE_LOGF(LogNNERuntimeIREEShader, Fatal, "Trying to compile NNERuntimeIREE shader %ls at run-time, which is not supported on consoles!", *InKernel->GetFriendlyName() );
 	}
 	else
 	{
@@ -245,7 +245,7 @@ void FNNERuntimeIREEShaderMap::Compile(
 		{
 			// Assign a unique identifier so that shaders from this shader map can be associated with it after a deferred compile
 			CompilingId = FShaderCommonCompileJob::GetNextJobId();
-			UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("CompilingId = %p %d"), InKernel, CompilingId);
+			UE_LOGF(LogNNERuntimeIREEShader, Verbose, "CompilingId = %p %d", InKernel, CompilingId);
 			InKernel->AddCompileId(CompilingId);
 
 			// Setup the compilation environment.
@@ -296,13 +296,13 @@ void FNNERuntimeIREEShaderMap::Compile(
 
 					FString Message = FString::Printf(TEXT("%s: Compilation not supported on %s."), *InKernel->GetFriendlyName(), *ShaderFormatName);
 					// InKernel->NotifyCompilationFinished(Message);
-					UE_LOG(LogNNERuntimeIREEShader, Fatal, TEXT("%s"), *Message);
+					UE_LOGF(LogNNERuntimeIREEShader, Fatal, "%ls", *Message);
 				}
 			}
   
 			if (!Kernel)
 			{
-				UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("		%u Shaders"), NumShaders);
+				UE_LOGF(LogNNERuntimeIREEShader, Verbose, "		%u Shaders", NumShaders);
 			}
 
 			// Register this shader map in the global NNERuntimeIREE->shadermap map
@@ -402,7 +402,7 @@ bool FNNERuntimeIREEShaderMap::IsIREEShaderComplete(const FNNERuntimeIREEResourc
 			{
 				if (!bSilent)
 				{
-					UE_LOG(LogNNERuntimeIREEShader, Warning, TEXT("Incomplete shader %s, missing FNNERuntimeIREEShader %s."), *InKernel->GetFriendlyName(), InShaderType->GetName());
+					UE_LOGF(LogNNERuntimeIREEShader, Warning, "Incomplete shader %ls, missing FNNERuntimeIREEShader %ls.", *InKernel->GetFriendlyName(), InShaderType->GetName());
 				}
 				return false;
 			}

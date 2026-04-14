@@ -244,11 +244,11 @@ namespace CreateAssetHelper
 				AssetPackage->MarkPackageDirty();
 
 				TestStats->NumCreated++;
-				UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("Created asset %s (%s)"), *AssetName, *Class->GetName());
+				UE_LOGF(LogEditorAssetAutomationTests, Display, "Created asset %ls (%ls)", *AssetName, *Class->GetName());
 			}
 			else
 			{
-				UE_LOG(LogEditorAssetAutomationTests, Error, TEXT("Unable to create asset of type %s"), *Class->GetName());
+				UE_LOGF(LogEditorAssetAutomationTests, Error, "Unable to create asset of type %ls", *Class->GetName());
 			}
 		}
 
@@ -269,11 +269,11 @@ namespace CreateAssetHelper
 					SaveArgs))
 				{
 					TestStats->NumSaved++;
-					UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("Saved asset %s (%s)"), *CreatedAsset->GetName(), *Class->GetName());
+					UE_LOGF(LogEditorAssetAutomationTests, Display, "Saved asset %ls (%ls)", *CreatedAsset->GetName(), *Class->GetName());
 				}
 				else
 				{
-					UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("Unable to save asset %s (%s)"), *CreatedAsset->GetName(), *Class->GetName());
+					UE_LOGF(LogEditorAssetAutomationTests, Display, "Unable to save asset %ls (%ls)", *CreatedAsset->GetName(), *Class->GetName());
 				}
 			}
 		}
@@ -295,11 +295,11 @@ namespace CreateAssetHelper
 					SaveArgs))
 				{
 					TestStats->NumDuplicatesSaved++;
-					UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("Saved asset %s (%s)"), *DuplicatedAsset->GetName(), *Class->GetName());
+					UE_LOGF(LogEditorAssetAutomationTests, Display, "Saved asset %ls (%ls)", *DuplicatedAsset->GetName(), *Class->GetName());
 				}
 				else
 				{
-					UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("Unable to save asset %s (%s)"), *DuplicatedAsset->GetName(), *Class->GetName());
+					UE_LOGF(LogEditorAssetAutomationTests, Display, "Unable to save asset %ls (%ls)", *DuplicatedAsset->GetName(), *Class->GetName());
 				}
 			}
 		}
@@ -329,11 +329,11 @@ namespace CreateAssetHelper
 					FAssetRegistryModule::AssetCreated(DuplicatedAsset);
 
 					TestStats->NumDuplicated++;
-					UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("Duplicated asset %s to %s (%s)"), *AssetName, *NewObjectName, *Class->GetName());
+					UE_LOGF(LogEditorAssetAutomationTests, Display, "Duplicated asset %ls to %ls (%ls)", *AssetName, *NewObjectName, *Class->GetName());
 				}
 				else
 				{
-					UE_LOG(LogEditorAssetAutomationTests, Error, TEXT("Failed to duplicate asset %s (%s)"), *AssetName, *Class->GetName());
+					UE_LOGF(LogEditorAssetAutomationTests, Error, "Failed to duplicate asset %ls (%ls)", *AssetName, *Class->GetName());
 				}
 			}
 		}
@@ -377,12 +377,12 @@ namespace CreateAssetHelper
 						IFileManager::Get().Delete(*PackageFilename);
 
 						TestStats->NumDeleted++;
-						UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("Deleted asset %s (%s)"), *AssetName, *Class->GetName());
+						UE_LOGF(LogEditorAssetAutomationTests, Display, "Deleted asset %ls (%ls)", *AssetName, *Class->GetName());
 					}
 				}
 				else
 				{
-					UE_LOG(LogEditorAssetAutomationTests, Error, TEXT("Unable to delete asset: %s (%s)"), *AssetName, *Class->GetName());
+					UE_LOGF(LogEditorAssetAutomationTests, Error, "Unable to delete asset: %ls (%ls)", *AssetName, *Class->GetName());
 				}
 			}
 		}
@@ -472,17 +472,17 @@ bool FDisableBehaviorTreeEditorCommand::Update()
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FLogAssetCreationStatsCommand, TSharedPtr<CreateAssetHelper::FCreateAssetStats>, BuildStats);
 bool FLogAssetCreationStatsCommand::Update()
 {
-	UE_LOG(LogEditorAssetAutomationTests, Display, TEXT(" "));
-	UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("Test Summary:"));
+	UE_LOGF(LogEditorAssetAutomationTests, Display, " ");
+	UE_LOGF(LogEditorAssetAutomationTests, Display, "Test Summary:");
 	if (BuildStats->NumSkippedAssets)
 	{
-		UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("Skipped %i assets"), BuildStats->NumSkippedAssets);
+		UE_LOGF(LogEditorAssetAutomationTests, Display, "Skipped %i assets", BuildStats->NumSkippedAssets);
 	}
-	UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("%i of %i assets were created successfully"),			BuildStats->NumCreated,			BuildStats->NumTotalAssets);
-	UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("%i of %i assets were saved successfully"),				BuildStats->NumSaved,			BuildStats->NumTotalAssets);
-	UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("%i of %i assets were duplicated successfully"),		BuildStats->NumDuplicated,		BuildStats->NumTotalAssets);
-	UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("%i of %i duplicated assets were saved successfully"),	BuildStats->NumDuplicatesSaved, BuildStats->NumTotalAssets);
-	UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("%i of %i assets were deleted successfully"),			BuildStats->NumDeleted,			BuildStats->NumTotalAssets);
+	UE_LOGF(LogEditorAssetAutomationTests, Display, "%i of %i assets were created successfully",			BuildStats->NumCreated,			BuildStats->NumTotalAssets);
+	UE_LOGF(LogEditorAssetAutomationTests, Display, "%i of %i assets were saved successfully",				BuildStats->NumSaved,			BuildStats->NumTotalAssets);
+	UE_LOGF(LogEditorAssetAutomationTests, Display, "%i of %i assets were duplicated successfully",		BuildStats->NumDuplicated,		BuildStats->NumTotalAssets);
+	UE_LOGF(LogEditorAssetAutomationTests, Display, "%i of %i duplicated assets were saved successfully",	BuildStats->NumDuplicatesSaved, BuildStats->NumTotalAssets);
+	UE_LOGF(LogEditorAssetAutomationTests, Display, "%i of %i assets were deleted successfully",			BuildStats->NumDeleted,			BuildStats->NumTotalAssets);
 	return true;
 }
 
@@ -517,7 +517,7 @@ void AssetTestCreate(const TCHAR* NamePrefix, const FString& CurrentTimestamp, c
 	} \
 	else \
 	{ \
-		UE_LOG(LogEditorAssetAutomationTests,Error,TEXT("Couldn't find factory class %s"),TEXT(#TFactoryClassName)); \
+		UE_LOGF(LogEditorAssetAutomationTests,Error,"Couldn't find factory class %ls",TEXT(#TFactoryClassName)); \
 	} \
 }
 
@@ -618,7 +618,7 @@ bool FAssetEditorTest::RunTest(const FString& Parameters)
 	else
 	{
 		BuildStats->NumSkippedAssets += 7;
-		UE_LOG(LogEditorAssetAutomationTests, Warning, TEXT("NO AVAILABLE SKELETON.  Skipping related assets."));
+		UE_LOGF(LogEditorAssetAutomationTests, Warning, "NO AVAILABLE SKELETON.  Skipping related assets.");
 	}
 
 	ASSET_TEST_CREATE(UTextureRenderTargetCube, UTextureRenderTargetCubeFactoryNew, CRT, )
@@ -650,7 +650,7 @@ bool FAssetEditorTest::RunTest(const FString& Parameters)
 	else
 	{
 		BuildStats->NumSkippedAssets += 1;
-		UE_LOG(LogEditorAssetAutomationTests, Warning, TEXT("COULD NOT LOAD GameplayAbilitySet.  Skipping DataAsset creation."));
+		UE_LOGF(LogEditorAssetAutomationTests, Warning, "COULD NOT LOAD GameplayAbilitySet.  Skipping DataAsset creation.");
 	}
 	
 	ASSET_TEST_CREATE(UUserDefinedEnum, UEnumFactory, Enum, )
@@ -900,7 +900,7 @@ namespace ImportExportAssetHelper
 			}
 			else
 			{
-				UE_LOG(LogEditorAssetAutomationTests, Error, TEXT("Failed to find an import factory for %s!"), *FPaths::GetBaseFilename(ImportPath));
+				UE_LOGF(LogEditorAssetAutomationTests, Error, "Failed to find an import factory for %ls!", *FPaths::GetBaseFilename(ImportPath));
 			}
 		}
 
@@ -922,7 +922,7 @@ namespace ImportExportAssetHelper
 				}
 				else
 				{
-					UE_LOG(LogEditorAssetAutomationTests, Error, TEXT("Failed to open the asset editor for %s!"), *ImportedAsset->GetName());
+					UE_LOGF(LogEditorAssetAutomationTests, Error, "Failed to open the asset editor for %ls!", *ImportedAsset->GetName());
 				}
 			}
 		}
@@ -952,7 +952,7 @@ namespace ImportExportAssetHelper
 				if (WaitingForEditorCount > MaxWaitForEditorTicks)
 				{
 
-					UE_LOG(LogEditorAssetAutomationTests, Error, TEXT("Timed out waiting for editor window: %s"), *ImportedAsset->GetName());
+					UE_LOGF(LogEditorAssetAutomationTests, Error, "Timed out waiting for editor window: %ls", *ImportedAsset->GetName());
 					State = EState::Done;
 				}
 			}
@@ -990,7 +990,7 @@ namespace ImportExportAssetHelper
 			}
 			else
 			{
-				UE_LOG(LogEditorAssetAutomationTests, Error, TEXT("No asset editor window found: %s"), *ImportedAsset->GetName());
+				UE_LOGF(LogEditorAssetAutomationTests, Error, "No asset editor window found: %ls", *ImportedAsset->GetName());
 				State = EState::Done;
 			}
 		}
@@ -1036,7 +1036,7 @@ namespace ImportExportAssetHelper
 				}
 				else
 				{
-					UE_LOG(LogEditorAssetAutomationTests, Error, TEXT("Failed to export asset: %s"), *ImportedAsset->GetName());
+					UE_LOGF(LogEditorAssetAutomationTests, Error, "Failed to export asset: %ls", *ImportedAsset->GetName());
 				}
 			}
 			else
@@ -1086,23 +1086,23 @@ bool FImportExportAssetCommand::Update()
 DEFINE_LATENT_AUTOMATION_COMMAND_ONE_PARAMETER(FLogImportExportTestResultsCommand, TSharedPtr<ImportExportAssetHelper::FAssetImportStats>, BuildStats);
 bool FLogImportExportTestResultsCommand::Update()
 {
-	UE_LOG(LogEditorAssetAutomationTests, Display, TEXT(" "));
-	UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("Test Summary:"));
+	UE_LOGF(LogEditorAssetAutomationTests, Display, " ");
+	UE_LOGF(LogEditorAssetAutomationTests, Display, "Test Summary:");
 	for (int32 i = 0; i < BuildStats->Reports.Num(); ++i)
 	{
-		UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("AssetName: %s"), *BuildStats->Reports[i].AssetName);
-		UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("  Import: %s"), BuildStats->Reports[i].bImportSuccessful ? TEXT("SUCCESS") : TEXT("FAILED"));
+		UE_LOGF(LogEditorAssetAutomationTests, Display, "AssetName: %ls", *BuildStats->Reports[i].AssetName);
+		UE_LOGF(LogEditorAssetAutomationTests, Display, "  Import: %ls", BuildStats->Reports[i].bImportSuccessful ? TEXT("SUCCESS") : TEXT("FAILED"));
 		if (BuildStats->Reports[i].bSkippedExport)
 		{
-			UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("  Export: SKIPPED"));
+			UE_LOGF(LogEditorAssetAutomationTests, Display, "  Export: SKIPPED");
 		}
 		else if (BuildStats->Reports[i].bExportSuccessful)
 		{
-			UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("  Export: SUCCESS FileSize: %i"), BuildStats->Reports[i].FileSize);
+			UE_LOGF(LogEditorAssetAutomationTests, Display, "  Export: SUCCESS FileSize: %i", BuildStats->Reports[i].FileSize);
 		}
 		else
 		{
-			UE_LOG(LogEditorAssetAutomationTests, Display, TEXT("  Export: FAILED"));
+			UE_LOGF(LogEditorAssetAutomationTests, Display, "  Export: FAILED");
 		}
 	}
 	return true;

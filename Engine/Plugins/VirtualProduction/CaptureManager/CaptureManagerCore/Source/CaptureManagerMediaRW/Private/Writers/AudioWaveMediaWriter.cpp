@@ -15,7 +15,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAudioWaveWriter, Log, All);
 	if (!(Result))                                                                    \
 	{                                                                                 \
 		FText ErrorMessage = FText::Format(FText::FromString(TEXT("{0}")), Message);  \
-		UE_LOG(LogAudioWaveWriter, Error, TEXT("%s"), *ErrorMessage.ToString()); \
+		UE_LOGF(LogAudioWaveWriter, Error, "%ls", *ErrorMessage.ToString()); \
 		return ErrorMessage;                                                          \
 	}
 

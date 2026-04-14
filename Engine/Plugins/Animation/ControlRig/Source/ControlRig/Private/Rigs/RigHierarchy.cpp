@@ -751,10 +751,10 @@ void URigHierarchy::Load(FArchive& Ar)
 				}
 				else
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogControlRig,
 						Warning,
-						TEXT("%s: Can't find an owning element for component '%s.%s' - this component will not be loaded."),
+						"%ls: Can't find an owning element for component '%ls.%ls' - this component will not be loaded.",
 						*GetPathName(),
 						*Component->GetElementKey().Name.ToString(),
 						*Component->GetKey().Name.ToString()
@@ -1197,10 +1197,10 @@ void URigHierarchy::CopyHierarchy(URigHierarchy* InHierarchy)
 			else
 			{
 				TargetComponent->IndexInElement = -1;
-				UE_LOG(
+				UE_LOGF(
 					LogControlRig,
 					Warning,
-					TEXT("%s: Can't find an owning element for component '%s.%s'."),
+					"%ls: Can't find an owning element for component '%ls.%ls'.",
 					*GetPathName(),
 					*TargetComponent->GetElementKey().Name.ToString(),
 					*TargetComponent->GetKey().Name.ToString()
@@ -1854,10 +1854,10 @@ int32 URigHierarchy::GetIndex(const FRigElementKey& InKey, bool bFollowRedirecto
 			{
 				if(!IsRunningCookCommandlet() && !IsRunningCookOnTheFly())
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogControlRig,
 						Warning,
-						TEXT("%s: Element '%s' has been accessed using a namespace based key ('%s'). Please consider updating your code."),
+						"%ls: Element '%ls' has been accessed using a namespace based key ('%ls'). Please consider updating your code.",
 						*GetPathName(),
 						*PatchedKey.ToString(),
 						*InKey.ToString()
@@ -6881,7 +6881,7 @@ void URigHierarchy::DumpTransformStackToFile(FString* OutFilePath)
 	{
 		if ( FFileHelper::SaveStringToFile(JsonText, *FullFilename) )
 		{
-			UE_LOG(LogControlRig, Display, TEXT("Saved hierarchy trace to %s"), *FullFilename);
+			UE_LOGF(LogControlRig, Display, "Saved hierarchy trace to %ls", *FullFilename);
 
 			if(OutFilePath)
 			{

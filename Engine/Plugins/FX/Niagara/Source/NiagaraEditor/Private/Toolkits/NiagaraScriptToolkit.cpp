@@ -957,7 +957,7 @@ void FNiagaraScriptToolkit::OnApply()
 	if(GetOpenMethod() == EAssetOpenMethod::Edit)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_NiagaraEditor_ScriptToolkit_OnApply);
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Applying Niagara Script %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "Applying Niagara Script %ls", *GetEditingObjects()[0]->GetName());
 		UpdateOriginalNiagaraScript();
 		FNiagaraEditorModule::Get().ScriptApplied(OriginalNiagaraScript.Script, OriginalNiagaraScript.Version);
 	}
@@ -1040,7 +1040,7 @@ void FNiagaraScriptToolkit::GetSaveableObjects(TArray<UObject*>& OutObjects) con
 
 void FNiagaraScriptToolkit::SaveAsset_Execute()
 {
-	UE_LOG(LogNiagaraEditor, Log, TEXT("Saving and Compiling NiagaraScript %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogNiagaraEditor, Log, "Saving and Compiling NiagaraScript %ls", *GetEditingObjects()[0]->GetName());
 
 	if(IsEditScriptDifferentFromOriginalScript())
 	{
@@ -1052,7 +1052,7 @@ void FNiagaraScriptToolkit::SaveAsset_Execute()
 
 void FNiagaraScriptToolkit::SaveAssetAs_Execute()
 {
-	UE_LOG(LogNiagaraEditor, Log, TEXT("Saving and Compiling NiagaraScript %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogNiagaraEditor, Log, "Saving and Compiling NiagaraScript %ls", *GetEditingObjects()[0]->GetName());
 
 	if(IsEditScriptDifferentFromOriginalScript())
 	{

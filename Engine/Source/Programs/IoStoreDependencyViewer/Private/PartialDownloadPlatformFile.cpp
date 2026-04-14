@@ -33,7 +33,7 @@ bool FIoStoreTocBlockMap::Initialize(const FString& TocFilePath)
 
 	if (!Status.IsOk())
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to read TOC file: %s"), *TocFilePath);
+		UE_LOGF(LogPartialDownload, Error, "Failed to read TOC file: %ls", *TocFilePath);
 		return false;
 	}
 
@@ -68,7 +68,7 @@ bool FIoStoreTocBlockMap::Initialize(const FString& TocFilePath)
 		Blocks.Add(Block);
 	}
 
-	UE_LOG(LogPartialDownload, Display, TEXT("Loaded TOC: %s (%d blocks, partition size: %llu)"),
+	UE_LOGF(LogPartialDownload, Display, "Loaded TOC: %ls (%d blocks, partition size: %llu)",
 		*BaseName, BlockCount, PartitionSize);
 
 	return true;
@@ -223,7 +223,7 @@ bool FPartialDownloadCoordinator::Initialize(
 
 	if (!FetchThreadHandle)
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to create partial download fetch thread"));
+		UE_LOGF(LogPartialDownload, Error, "Failed to create partial download fetch thread");
 		delete FetchRunnable;  // Clean up the runnable if thread creation failed
 		FetchRunnable = nullptr;
 		return false;
@@ -237,7 +237,7 @@ void FPartialDownloadCoordinator::RegisterBlockMap(const FString& UcasBasePath, 
 	FScopeLock Lock(&BlockMapsMutex);
 	BlockMaps.Add(UcasBasePath, BlockMap);
 
-	UE_LOG(LogPartialDownload, Display, TEXT("Registered block map for: %s"), *UcasBasePath);
+	UE_LOGF(LogPartialDownload, Display, "Registered block map for: %ls", *UcasBasePath);
 }
 
 bool FPartialDownloadCoordinator::IsBlockAvailable(const FString& UcasFilePath, int32 BlockIndex) const
@@ -251,7 +251,7 @@ bool FPartialDownloadCoordinator::FetchBlocks(const FString& UcasFilePath, const
 {
 	if (bShuttingDown)
 	{
-		UE_LOG(LogPartialDownload, Warning, TEXT("Coordinator is shutting down, cannot fetch blocks"));
+		UE_LOGF(LogPartialDownload, Warning, "Coordinator is shutting down, cannot fetch blocks");
 		return false;
 	}
 
@@ -312,7 +312,7 @@ bool FPartialDownloadCoordinator::EnsureRangeAvailable(const FString& UcasFilePa
 {
 	if (bShuttingDown)
 	{
-		UE_LOG(LogPartialDownload, Warning, TEXT("Coordinator is shutting down, cannot fetch blocks"));
+		UE_LOGF(LogPartialDownload, Warning, "Coordinator is shutting down, cannot fetch blocks");
 		return false;
 	}
 
@@ -342,7 +342,7 @@ bool FPartialDownloadCoordinator::EnsureRangeAvailable(const FString& UcasFilePa
 				// Note: _s0 is not a valid UE partition suffix (first partition has no suffix)
 				if (PartitionSuffixNum < 1)
 				{
-					UE_LOG(LogPartialDownload, Warning, TEXT("Invalid partition suffix '%s' in path: %s (expected _s1, _s2, etc.)"), *Suffix, *UcasFilePath);
+					UE_LOGF(LogPartialDownload, Warning, "Invalid partition suffix '%ls' in path: %ls (expected _s1, _s2, etc.)", *Suffix, *UcasFilePath);
 					return false;
 				}
 
@@ -361,7 +361,7 @@ bool FPartialDownloadCoordinator::EnsureRangeAvailable(const FString& UcasFilePa
 
 	if (!BlockMap.IsValid())
 	{
-		UE_LOG(LogPartialDownload, Warning, TEXT("No block map found for: %s (base: %s)"), *UcasFilePath, *BasePath);
+		UE_LOGF(LogPartialDownload, Warning, "No block map found for: %ls (base: %ls)", *UcasFilePath, *BasePath);
 		return false;
 	}
 
@@ -477,7 +477,7 @@ void FPartialDownloadCoordinator::FetchThread()
 
 		if (Batch.Num() > 0)
 		{
-			UE_LOG(LogPartialDownload, Display, TEXT("Processing batch of %d fetch requests"), Batch.Num());
+			UE_LOGF(LogPartialDownload, Display, "Processing batch of %d fetch requests", Batch.Num());
 
 			// Execute the batch
 			bool bSuccess = ExecuteFetchBatch(Batch);
@@ -510,7 +510,7 @@ bool FPartialDownloadCoordinator::ExecuteFetchBatch(const TArray<TSharedPtr<FBlo
 		TotalBlocks += Request->BlockIndices.Num();
 	}
 
-	UE_LOG(LogPartialDownload, Display, TEXT("Fetching %d blocks across %d files"), TotalBlocks, Requests.Num());
+	UE_LOGF(LogPartialDownload, Display, "Fetching %d blocks across %d files", TotalBlocks, Requests.Num());
 
 	// Generate manifest JSON
 	FString ManifestPath = FPaths::Combine(DownloadDirectory, TEXT("partial_manifest.json"));
@@ -518,20 +518,20 @@ bool FPartialDownloadCoordinator::ExecuteFetchBatch(const TArray<TSharedPtr<FBlo
 
 	if (ManifestJson.IsEmpty())
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to generate manifest - no valid blocks found"));
+		UE_LOGF(LogPartialDownload, Error, "Failed to generate manifest - no valid blocks found");
 		return false;
 	}
 
-	UE_LOG(LogPartialDownload, Verbose, TEXT("Generated manifest (%d bytes):"), ManifestJson.Len());
-	UE_LOG(LogPartialDownload, Verbose, TEXT("%s"), *ManifestJson); // Log full manifest for debugging
+	UE_LOGF(LogPartialDownload, Verbose, "Generated manifest (%d bytes):", ManifestJson.Len());
+	UE_LOGF(LogPartialDownload, Verbose, "%ls", *ManifestJson); // Log full manifest for debugging
 
 	if (!FFileHelper::SaveStringToFile(ManifestJson, *ManifestPath))
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to write manifest to: %s"), *ManifestPath);
+		UE_LOGF(LogPartialDownload, Error, "Failed to write manifest to: %ls", *ManifestPath);
 		return false;
 	}
 
-	UE_LOG(LogPartialDownload, Display, TEXT("Manifest written to: %s"), *ManifestPath);
+	UE_LOGF(LogPartialDownload, Display, "Manifest written to: %ls", *ManifestPath);
 
 	// Build zen.exe command with proper argument escaping to prevent injection
 	// Note: Removed --enable-scavenge to avoid file locking issues when zen tries to move files
@@ -553,7 +553,7 @@ bool FPartialDownloadCoordinator::ExecuteFetchBatch(const TArray<TSharedPtr<FBlo
 		Command += FString::Printf(TEXT(" --host=\"%s\""), *IoStoreConfig::EscapeCommandLineArgument(ProxyUrl));
 	}
 
-	UE_LOG(LogPartialDownload, Display, TEXT("Running zen command: %s"), *Command);
+	UE_LOGF(LogPartialDownload, Display, "Running zen command: %ls", *Command);
 
 	// Retry logic with exponential backoff
 	const int32 MaxAttempts = 3;
@@ -564,7 +564,7 @@ bool FPartialDownloadCoordinator::ExecuteFetchBatch(const TArray<TSharedPtr<FBlo
 		if (Attempt > 1)
 		{
 			float DelaySeconds = BaseDelaySeconds * FMath::Pow(2.0f, Attempt - 2);
-			UE_LOG(LogPartialDownload, Warning, TEXT("Retrying download (attempt %d/%d) after %.1f seconds..."),
+			UE_LOGF(LogPartialDownload, Warning, "Retrying download (attempt %d/%d) after %.1f seconds...",
 				Attempt, MaxAttempts, DelaySeconds);
 			FPlatformProcess::Sleep(DelaySeconds);
 		}
@@ -588,26 +588,26 @@ bool FPartialDownloadCoordinator::ExecuteFetchBatch(const TArray<TSharedPtr<FBlo
 				}
 			}
 
-			UE_LOG(LogPartialDownload, Display, TEXT("Successfully downloaded %d blocks"), TotalBlocks);
+			UE_LOGF(LogPartialDownload, Display, "Successfully downloaded %d blocks", TotalBlocks);
 			return true;
 		}
 
 		// Log the failure
-		UE_LOG(LogPartialDownload, Error, TEXT("Zen download failed with exit code %d (attempt %d/%d)"),
+		UE_LOGF(LogPartialDownload, Error, "Zen download failed with exit code %d (attempt %d/%d)",
 			ExitCode, Attempt, MaxAttempts);
 
 		// Log output if not too large
 		if (Output.Len() < 1000)
 		{
-			UE_LOG(LogPartialDownload, Error, TEXT("Zen output: %s"), *Output);
+			UE_LOGF(LogPartialDownload, Error, "Zen output: %ls", *Output);
 		}
 		else
 		{
-			UE_LOG(LogPartialDownload, Error, TEXT("Zen output (first 1000 chars): %s"), *Output.Left(1000));
+			UE_LOGF(LogPartialDownload, Error, "Zen output (first 1000 chars): %ls", *Output.Left(1000));
 		}
 	}
 
-	UE_LOG(LogPartialDownload, Error, TEXT("Failed to download blocks after %d attempts"), MaxAttempts);
+	UE_LOGF(LogPartialDownload, Error, "Failed to download blocks after %d attempts", MaxAttempts);
 	return false;
 }
 
@@ -620,7 +620,7 @@ FString FPartialDownloadCoordinator::GenerateManifest(const TArray<TSharedPtr<FB
 	{
 		if (!Request.IsValid() || Request->UcasFilePath.IsEmpty())
 		{
-			UE_LOG(LogPartialDownload, Warning, TEXT("Skipping invalid request"));
+			UE_LOGF(LogPartialDownload, Warning, "Skipping invalid request");
 			continue;
 		}
 
@@ -662,7 +662,7 @@ FString FPartialDownloadCoordinator::GenerateManifest(const TArray<TSharedPtr<FB
 
 		if (!BlockMap.IsValid())
 		{
-			UE_LOG(LogPartialDownload, Warning, TEXT("No block map found for: %s (base: %s)"), *UcasFilePath, *BasePath);
+			UE_LOGF(LogPartialDownload, Warning, "No block map found for: %ls (base: %ls)", *UcasFilePath, *BasePath);
 			continue;
 		}
 
@@ -687,14 +687,14 @@ FString FPartialDownloadCoordinator::GenerateManifest(const TArray<TSharedPtr<FB
 			const FBlockInfo* BlockInfo = BlockMap->GetBlockInfo(BlockIndex);
 			if (!BlockInfo)
 			{
-				UE_LOG(LogPartialDownload, Warning, TEXT("Invalid block index %d for file %s"), BlockIndex, *UcasFilePath);
+				UE_LOGF(LogPartialDownload, Warning, "Invalid block index %d for file %ls", BlockIndex, *UcasFilePath);
 				continue;
 			}
 
 			// Validate block info
 			if (BlockInfo->CompressedSize == 0)
 			{
-				UE_LOG(LogPartialDownload, Warning, TEXT("Block %d has zero size, skipping"), BlockIndex);
+				UE_LOGF(LogPartialDownload, Warning, "Block %d has zero size, skipping", BlockIndex);
 				continue;
 			}
 
@@ -755,12 +755,12 @@ FString FPartialDownloadCoordinator::GenerateManifest(const TArray<TSharedPtr<FB
 			ValidBlocks++;
 		}
 
-		UE_LOG(LogPartialDownload, Display, TEXT("Added %d blocks for file: %s"), ValidBlocks, *RelativePath);
+		UE_LOGF(LogPartialDownload, Display, "Added %d blocks for file: %ls", ValidBlocks, *RelativePath);
 	}
 
 	if (FilesArray.Num() == 0)
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("No valid file entries in manifest"));
+		UE_LOGF(LogPartialDownload, Error, "No valid file entries in manifest");
 		return FString();
 	}
 
@@ -773,11 +773,11 @@ FString FPartialDownloadCoordinator::GenerateManifest(const TArray<TSharedPtr<FB
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
 	if (!FJsonSerializer::Serialize(RootObject.ToSharedRef(), Writer))
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to serialize JSON manifest"));
+		UE_LOGF(LogPartialDownload, Error, "Failed to serialize JSON manifest");
 		return FString();
 	}
 
-	UE_LOG(LogPartialDownload, Display, TEXT("Generated manifest with %d file entries"), FilesArray.Num());
+	UE_LOGF(LogPartialDownload, Display, "Generated manifest with %d file entries", FilesArray.Num());
 
 	return OutputString;
 }
@@ -800,7 +800,7 @@ int32 FPartialDownloadCoordinator::RunZenCommand(const FString& Command, FString
 
 	if (!ProcHandle.IsValid())
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to launch zen.exe: %s"), *ZenExePath);
+		UE_LOGF(LogPartialDownload, Error, "Failed to launch zen.exe: %ls", *ZenExePath);
 		return -1;
 	}
 
@@ -814,7 +814,7 @@ int32 FPartialDownloadCoordinator::RunZenCommand(const FString& Command, FString
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
 		if (ElapsedTime > TimeoutSeconds)
 		{
-			UE_LOG(LogPartialDownload, Error, TEXT("zen.exe operation timed out after %.1f seconds"), ElapsedTime);
+			UE_LOGF(LogPartialDownload, Error, "zen.exe operation timed out after %.1f seconds", ElapsedTime);
 			FPlatformProcess::TerminateProc(ProcHandle, true);
 			FPlatformProcess::CloseProc(ProcHandle);
 			return -1;
@@ -901,12 +901,12 @@ bool FPartialDownloadFileHandle::Read(uint8* Destination, int64 BytesToRead)
 	// Validate parameters before casting to uint64
 	if (BytesToRead < 0)
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Invalid negative BytesToRead: %lld"), BytesToRead);
+		UE_LOGF(LogPartialDownload, Error, "Invalid negative BytesToRead: %lld", BytesToRead);
 		return false;
 	}
 	if (CurrentPosition < 0)
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Invalid negative CurrentPosition: %lld"), CurrentPosition);
+		UE_LOGF(LogPartialDownload, Error, "Invalid negative CurrentPosition: %lld", CurrentPosition);
 		return false;
 	}
 
@@ -920,7 +920,7 @@ bool FPartialDownloadFileHandle::Read(uint8* Destination, int64 BytesToRead)
 	if (!EnsureBlocksAvailable(CurrentPosition, BytesToRead))
 	{
 		FString SafeFilePath = FilePath;
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to fetch blocks for range [%lld, %lld) in file: %s"),
+		UE_LOGF(LogPartialDownload, Error, "Failed to fetch blocks for range [%lld, %lld) in file: %ls",
 			CurrentPosition, CurrentPosition + BytesToRead, *SafeFilePath);
 		return false;
 	}
@@ -952,7 +952,7 @@ bool FPartialDownloadFileHandle::Read(uint8* Destination, int64 BytesToRead)
 
 	if (PartFilePath.IsEmpty())
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("No .part file found containing range [%lld, %lld) for file: %s"),
+		UE_LOGF(LogPartialDownload, Error, "No .part file found containing range [%lld, %lld) for file: %ls",
 			ReadStart, ReadEnd, *FilePath);
 		return false;
 	}
@@ -961,14 +961,14 @@ bool FPartialDownloadFileHandle::Read(uint8* Destination, int64 BytesToRead)
 	TUniquePtr<IFileHandle> PartHandle(PlatformFile->OpenRead(*PartFilePath, false));
 	if (!PartHandle.IsValid())
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to open .part file: %s"), *PartFilePath);
+		UE_LOGF(LogPartialDownload, Error, "Failed to open .part file: %ls", *PartFilePath);
 		return false;
 	}
 
 	// Seek to the correct position within the .part file
 	if (!PartHandle->Seek(OffsetWithinPartFile))
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to seek to offset %llu in .part file: %s"),
+		UE_LOGF(LogPartialDownload, Error, "Failed to seek to offset %llu in .part file: %ls",
 			OffsetWithinPartFile, *PartFilePath);
 		return false;
 	}
@@ -990,12 +990,12 @@ bool FPartialDownloadFileHandle::ReadAt(uint8* Destination, int64 BytesToRead, i
 	// Validate parameters before casting to uint64
 	if (BytesToRead < 0)
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Invalid negative BytesToRead: %lld"), BytesToRead);
+		UE_LOGF(LogPartialDownload, Error, "Invalid negative BytesToRead: %lld", BytesToRead);
 		return false;
 	}
 	if (Offset < 0)
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Invalid negative Offset: %lld"), Offset);
+		UE_LOGF(LogPartialDownload, Error, "Invalid negative Offset: %lld", Offset);
 		return false;
 	}
 
@@ -1009,7 +1009,7 @@ bool FPartialDownloadFileHandle::ReadAt(uint8* Destination, int64 BytesToRead, i
 	if (!EnsureBlocksAvailable(Offset, BytesToRead))
 	{
 		FString SafeFilePath = FilePath;
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to fetch blocks for range [%lld, %lld) in file: %s"),
+		UE_LOGF(LogPartialDownload, Error, "Failed to fetch blocks for range [%lld, %lld) in file: %ls",
 			Offset, Offset + BytesToRead, *SafeFilePath);
 		return false;
 	}
@@ -1041,7 +1041,7 @@ bool FPartialDownloadFileHandle::ReadAt(uint8* Destination, int64 BytesToRead, i
 
 	if (PartFilePath.IsEmpty())
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("No .part file found containing range [%lld, %lld) for file: %s"),
+		UE_LOGF(LogPartialDownload, Error, "No .part file found containing range [%lld, %lld) for file: %ls",
 			ReadStart, ReadEnd, *FilePath);
 		return false;
 	}
@@ -1050,14 +1050,14 @@ bool FPartialDownloadFileHandle::ReadAt(uint8* Destination, int64 BytesToRead, i
 	TUniquePtr<IFileHandle> PartHandle(PlatformFile->OpenRead(*PartFilePath, false));
 	if (!PartHandle.IsValid())
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to open .part file: %s"), *PartFilePath);
+		UE_LOGF(LogPartialDownload, Error, "Failed to open .part file: %ls", *PartFilePath);
 		return false;
 	}
 
 	// Seek to the correct position within the .part file
 	if (!PartHandle->Seek(OffsetWithinPartFile))
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to seek to offset %llu in .part file: %s"),
+		UE_LOGF(LogPartialDownload, Error, "Failed to seek to offset %llu in .part file: %ls",
 			OffsetWithinPartFile, *PartFilePath);
 		return false;
 	}
@@ -1073,7 +1073,7 @@ bool FPartialDownloadFileHandle::Write(const uint8* Source, int64 BytesToWrite)
 	(void)BytesToWrite;
 
 	// Partial download files are read-only - write operations not supported
-	UE_LOG(LogPartialDownload, Warning, TEXT("Write operation not supported on partial download file: %s"), *FilePath);
+	UE_LOGF(LogPartialDownload, Warning, "Write operation not supported on partial download file: %ls", *FilePath);
 	return false;
 }
 
@@ -1094,7 +1094,7 @@ bool FPartialDownloadFileHandle::Truncate(int64 NewSize)
 	(void)NewSize;
 
 	// Partial download files are read-only - truncate operations not supported
-	UE_LOG(LogPartialDownload, Warning, TEXT("Truncate operation not supported on partial download file: %s"), *FilePath);
+	UE_LOGF(LogPartialDownload, Warning, "Truncate operation not supported on partial download file: %ls", *FilePath);
 	return false;
 }
 
@@ -1102,14 +1102,14 @@ bool FPartialDownloadFileHandle::EnsureBlocksAvailable(int64 Offset, int64 Lengt
 {
 	if (!Coordinator.IsValid())
 	{
-		UE_LOG(LogPartialDownload, Warning, TEXT("Coordinator is invalid, cannot fetch blocks"));
+		UE_LOGF(LogPartialDownload, Warning, "Coordinator is invalid, cannot fetch blocks");
 		return false;
 	}
 
 	// Check if coordinator is shutting down
 	if (Coordinator->IsShuttingDown())
 	{
-		UE_LOG(LogPartialDownload, Warning, TEXT("Coordinator is shutting down, cannot fetch blocks"));
+		UE_LOGF(LogPartialDownload, Warning, "Coordinator is shutting down, cannot fetch blocks");
 		return false;
 	}
 
@@ -1122,7 +1122,7 @@ bool FPartialDownloadFileHandle::EnsureBlocksAvailable(int64 Offset, int64 Lengt
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogPartialDownload, Warning, TEXT("Failed to ensure blocks available for range [%lld, %lld)"), Offset, Offset + Length);
+		UE_LOGF(LogPartialDownload, Warning, "Failed to ensure blocks available for range [%lld, %lld)", Offset, Offset + Length);
 
 		// Try to reopen the file even if fetch failed
 		ReopenFile();
@@ -1132,7 +1132,7 @@ bool FPartialDownloadFileHandle::EnsureBlocksAvailable(int64 Offset, int64 Lengt
 	// Reopen the file to see the newly downloaded data
 	if (!ReopenFile())
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to reopen file after block fetch: %s"), *FilePath);
+		UE_LOGF(LogPartialDownload, Error, "Failed to reopen file after block fetch: %ls", *FilePath);
 		return false;
 	}
 
@@ -1143,7 +1143,7 @@ bool FPartialDownloadFileHandle::ReopenFile()
 {
 	if (!PlatformFile)
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("No platform file available for reopening"));
+		UE_LOGF(LogPartialDownload, Error, "No platform file available for reopening");
 		return false;
 	}
 
@@ -1161,19 +1161,19 @@ bool FPartialDownloadFileHandle::ReopenFile()
 	IFileHandle* NewHandle = PlatformFile->OpenRead(*FilePath, false);
 	if (!NewHandle)
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to reopen file: %s"), *FilePath);
+		UE_LOGF(LogPartialDownload, Error, "Failed to reopen file: %ls", *FilePath);
 		return false;
 	}
 
 	// Restore position
 	if (!NewHandle->Seek(SavedPosition))
 	{
-		UE_LOG(LogPartialDownload, Warning, TEXT("Failed to restore file position after reopen"));
+		UE_LOGF(LogPartialDownload, Warning, "Failed to restore file position after reopen");
 	}
 
 	RealHandle.Reset(NewHandle);
 
-	UE_LOG(LogPartialDownload, Display, TEXT("Successfully reopened file after block download: %s"), *FilePath);
+	UE_LOGF(LogPartialDownload, Display, "Successfully reopened file after block download: %ls", *FilePath);
 	return true;
 }
 
@@ -1216,7 +1216,7 @@ bool FPartialDownloadPlatformFile::InitializePartialDownload(
 		InBuildId,
 		InProxyUrl))
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("Failed to initialize partial download coordinator"));
+		UE_LOGF(LogPartialDownload, Error, "Failed to initialize partial download coordinator");
 		Coordinator.Reset();
 		return false;
 	}
@@ -1235,7 +1235,7 @@ void FPartialDownloadPlatformFile::ParseTocFiles()
 	TArray<FString> TocFiles;
 	IFileManager::Get().FindFilesRecursive(TocFiles, *DownloadDirectory, TEXT("*.utoc"), true, false);
 
-	UE_LOG(LogPartialDownload, Display, TEXT("Found %d .utoc files to parse"), TocFiles.Num());
+	UE_LOGF(LogPartialDownload, Display, "Found %d .utoc files to parse", TocFiles.Num());
 
 	for (const FString& TocFile : TocFiles)
 	{
@@ -1269,7 +1269,7 @@ IFileHandle* FPartialDownloadPlatformFile::OpenRead(const TCHAR* Filename, bool 
 {
 	if (!LowerLevel)
 	{
-		UE_LOG(LogPartialDownload, Error, TEXT("No lower level platform file available"));
+		UE_LOGF(LogPartialDownload, Error, "No lower level platform file available");
 		return nullptr;
 	}
 
@@ -1277,7 +1277,7 @@ IFileHandle* FPartialDownloadPlatformFile::OpenRead(const TCHAR* Filename, bool 
 	{
 		if (!Coordinator.IsValid())
 		{
-			UE_LOG(LogPartialDownload, Warning, TEXT("Coordinator not available for partial download - falling back to normal read"));
+			UE_LOGF(LogPartialDownload, Warning, "Coordinator not available for partial download - falling back to normal read");
 			return LowerLevel->OpenRead(Filename, bAllowWrite);
 		}
 
@@ -1287,12 +1287,12 @@ IFileHandle* FPartialDownloadPlatformFile::OpenRead(const TCHAR* Filename, bool 
 		{
 			// File doesn't exist yet - we need to pre-fetch at least the first block
 			// This allows zen.exe to create the file without conflicts
-			UE_LOG(LogPartialDownload, Display, TEXT("File doesn't exist yet, pre-fetching first block: %s"), Filename);
+			UE_LOGF(LogPartialDownload, Display, "File doesn't exist yet, pre-fetching first block: %ls", Filename);
 
 			// Fetch the first 64KB (typical block size)
 			if (Coordinator->EnsureRangeAvailable(Filename, 0, 65536))
 			{
-				UE_LOG(LogPartialDownload, Display, TEXT("Successfully pre-fetched first block"));
+				UE_LOGF(LogPartialDownload, Display, "Successfully pre-fetched first block");
 
 				// Give Windows time to release file locks from zen.exe
 				// Without this, immediately trying to open the file can fail
@@ -1304,14 +1304,14 @@ IFileHandle* FPartialDownloadPlatformFile::OpenRead(const TCHAR* Filename, bool 
 					RealHandle = LowerLevel->OpenRead(Filename, bAllowWrite);
 					if (!RealHandle && RetryCount < 4)
 					{
-						UE_LOG(LogPartialDownload, Warning, TEXT("Failed to open file after pre-fetch, retrying... (attempt %d/5)"), RetryCount + 1);
+						UE_LOGF(LogPartialDownload, Warning, "Failed to open file after pre-fetch, retrying... (attempt %d/5)", RetryCount + 1);
 						FPlatformProcess::Sleep(0.1f);
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogPartialDownload, Warning, TEXT("Failed to pre-fetch first block for: %s"), Filename);
+				UE_LOGF(LogPartialDownload, Warning, "Failed to pre-fetch first block for: %ls", Filename);
 			}
 		}
 
@@ -1322,7 +1322,7 @@ IFileHandle* FPartialDownloadPlatformFile::OpenRead(const TCHAR* Filename, bool 
 		}
 		else
 		{
-			UE_LOG(LogPartialDownload, Error, TEXT("Failed to open file for partial download: %s"), Filename);
+			UE_LOGF(LogPartialDownload, Error, "Failed to open file for partial download: %ls", Filename);
 		}
 
 		return RealHandle;
@@ -1473,7 +1473,7 @@ void FPartialDownloadCoordinator::GetAvailablePartFiles(const FString& OriginalP
 					Info.Length = (uint64)FileSize;
 					OutPartFiles.Add(Info);
 
-					UE_LOG(LogPartialDownload, Verbose, TEXT("Found .part file: %s (offset=%llu, length=%llu)"),
+					UE_LOGF(LogPartialDownload, Verbose, "Found .part file: %ls (offset=%llu, length=%llu)",
 						*FileName, Offset, (uint64)FileSize);
 				}
 			}

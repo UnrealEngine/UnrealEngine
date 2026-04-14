@@ -638,7 +638,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPassesRecursive(
 				{
 					UE_CALL_ONCE([]()
 						{
-							UE_LOG(LogCompositeCore, Warning, TEXT("Compositing may be incorrectly running inside a scene capture render, and trying to use render targets which have not yet been updated. Consider disabling AllowPrimitiveAlphaHoldout on your scene capture(s)."))
+							UE_LOGF(LogCompositeCore, Warning, "Compositing may be incorrectly running inside a scene capture render, and trying to use render targets which have not yet been updated. Consider disabling AllowPrimitiveAlphaHoldout on your scene capture(s).")
 						});
 				}
 			}

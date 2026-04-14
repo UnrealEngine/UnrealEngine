@@ -32,7 +32,7 @@ static void SetChannels(IConsoleVariable* CVar)
 	FStringView Trimmed = FStringView(ChannelString).TrimStartAndEnd();
 	if (Trimmed.IsEmpty() || Trimmed.Equals(TEXT("none"), ESearchCase::IgnoreCase))
 	{
-		UE_LOG(LogRHI, Log, TEXT("Render tracing: all channels disabled."));
+		UE_LOGF(LogRHI, Log, "Render tracing: all channels disabled.");
 		return;
 	}
 
@@ -47,11 +47,11 @@ static void SetChannels(IConsoleVariable* CVar)
 		else if (Name.Equals(TEXT("All"),				ESearchCase::IgnoreCase)) { GRenderTracingChannels |= ERenderTracingChannels::All; }
 		else
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Unknown render tracing channel '%.*s', ignoring."), Name.Len(), Name.GetData());
+			UE_LOGF(LogRHI, Warning, "Unknown render tracing channel '%.*ls', ignoring.", Name.Len(), Name.GetData());
 		}
 	});
 
-	UE_LOG(LogRHI, Log, TEXT("Render tracing channels set: '%s' -> 0x%llx"), *ChannelString, static_cast<uint64>(GRenderTracingChannels));
+	UE_LOGF(LogRHI, Log, "Render tracing channels set: '%ls' -> 0x%llx", *ChannelString, static_cast<uint64>(GRenderTracingChannels));
 }
 
 // Read-only cvar which controls which channels are enabled. We add a change callback because we want to allow the value to be overridden by

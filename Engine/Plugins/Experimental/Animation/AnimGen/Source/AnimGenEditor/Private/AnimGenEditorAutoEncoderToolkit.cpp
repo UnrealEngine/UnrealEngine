@@ -108,7 +108,7 @@ EAssetCommandResult UAnimGenEditorAutoEncoderAssetDefinition::OpenAssets(const F
 		}),
 		FSimpleDelegate::CreateLambda([]()
 			{
-				UE_LOG(LogAnimGen, Warning, TEXT("AnimGen AutoEncoder toolkit may not function properly without Python enabled"));
+				UE_LOGF(LogAnimGen, Warning, "AnimGen AutoEncoder toolkit may not function properly without Python enabled");
 			}));
 
 	return EAssetCommandResult::Handled;

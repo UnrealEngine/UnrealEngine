@@ -115,7 +115,7 @@ void FDiscoveryResponder::HandleDiscoveryRequest(
 
 	Manager->SendDiscoveryResponse(Response, InContext->GetSender());
 
-	UE_LOG(LogLiveLinkHubDiscoveryEditor, Verbose, TEXT("Discovery request from %s with endpoint ID: %s"), *InRequest.HostName, *InContext->GetSender().ToString());
+	UE_LOGF(LogLiveLinkHubDiscoveryEditor, Verbose, "Discovery request from %ls with endpoint ID: %ls", *InRequest.HostName, *InContext->GetSender().ToString());
 }
 
 void FDiscoveryResponder::StartDiscoveryResponder()

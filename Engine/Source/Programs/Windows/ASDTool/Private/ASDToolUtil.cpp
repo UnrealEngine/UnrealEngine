@@ -42,7 +42,7 @@ int32 RunProcess(const FString& ExePath, const FString& Args, FString& OutOutput
 
 	if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("RunProcess: Failed to create pipe for '%s'"), *ExePath);
+		UE_LOGF(LogASDTool, Error, "RunProcess: Failed to create pipe for '%ls'", *ExePath);
 		return -1;
 	}
 
@@ -108,10 +108,10 @@ int32 RunProcess(const FString& ExePath, const FString& Args, FString& OutOutput
 						if (!LastProgressLine.IsEmpty())
 						{
 							FPlatformMisc::LocalPrint(TEXT("\r"));
-							UE_LOG(LogASDTool, Display, TEXT("    %s"), *LastProgressLine);
+							UE_LOGF(LogASDTool, Display, "    %ls", *LastProgressLine);
 							LastProgressLine.Empty();
 						}
-						UE_LOG(LogASDTool, Display, TEXT("    %s"), *Line);
+						UE_LOGF(LogASDTool, Display, "    %ls", *Line);
 					}
 				}
 			}
@@ -128,13 +128,13 @@ int32 RunProcess(const FString& ExePath, const FString& Args, FString& OutOutput
 		if (!LastProgressLine.IsEmpty())
 		{
 			FPlatformMisc::LocalPrint(TEXT("\r"));
-			UE_LOG(LogASDTool, Display, TEXT("    %s"), *LastProgressLine);
+			UE_LOGF(LogASDTool, Display, "    %ls", *LastProgressLine);
 		}
 
 		FString RemainingLine = LineBuffer.TrimEnd();
 		if (!RemainingLine.IsEmpty())
 		{
-			UE_LOG(LogASDTool, Display, TEXT("    %s"), *RemainingLine);
+			UE_LOGF(LogASDTool, Display, "    %ls", *RemainingLine);
 		}
 
 		FPlatformProcess::GetProcReturnCode(Proc, &ExitCode);
@@ -162,7 +162,7 @@ FString FindAgilitySDKFile(const FString& Filename)
 	{
 		return Path;
 	}
-	UE_LOG(LogASDTool, Warning, TEXT("AgilitySDK file not found: %s"), *Path);
+	UE_LOGF(LogASDTool, Warning, "AgilitySDK file not found: %ls", *Path);
 	return FString();
 }
 
@@ -186,7 +186,7 @@ bool CompressFile(const FString& FilePath, uint32 Magic)
 	TArray64<uint8> UncompressedData;
 	if (!FFileHelper::LoadFileToArray(UncompressedData, *FilePath))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to read file for compression: %s"), *FilePath);
+		UE_LOGF(LogASDTool, Error, "Failed to read file for compression: %ls", *FilePath);
 		return false;
 	}
 
@@ -208,7 +208,7 @@ bool CompressFile(const FString& FilePath, uint32 Magic)
 
 	if (CompressedSize <= 0)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Kraken compression failed for: %s"), *FilePath);
+		UE_LOGF(LogASDTool, Error, "Kraken compression failed for: %ls", *FilePath);
 		return false;
 	}
 
@@ -227,14 +227,14 @@ bool CompressFile(const FString& FilePath, uint32 Magic)
 
 	if (!FFileHelper::SaveArrayToFile(OutputData, *OutputPath))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to write compressed file: %s"), *OutputPath);
+		UE_LOGF(LogASDTool, Error, "Failed to write compressed file: %ls", *OutputPath);
 		return false;
 	}
 
 	double CompressSeconds = FPlatformTime::Seconds() - CompressStart;
 	double Ratio           = (double)UncompressedSize / (double)CompressedSize;
 	double EncodeMBps      = (UncompressedSize / (1024.0 * 1024.0)) / FMath::Max(CompressSeconds, 0.001);
-	UE_LOG(LogASDTool, Display, TEXT("  Compressed: %s (%.1f MB -> %.1f MB, %.1f:1, %.1fs, %.1f MB/s)"),
+	UE_LOGF(LogASDTool, Display, "  Compressed: %ls (%.1f MB -> %.1f MB, %.1f:1, %.1fs, %.1f MB/s)",
 		*FPaths::GetCleanFilename(OutputPath),
 		UncompressedSize / (1024.0 * 1024.0),
 		CompressedSize   / (1024.0 * 1024.0),
@@ -250,13 +250,13 @@ bool DecompressFile(const FString& CompressedPath, const FString& OutputPath, ui
 	TArray64<uint8> FileData;
 	if (!FFileHelper::LoadFileToArray(FileData, *CompressedPath))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to read compressed file: %s"), *CompressedPath);
+		UE_LOGF(LogASDTool, Error, "Failed to read compressed file: %ls", *CompressedPath);
 		return false;
 	}
 
 	if (FileData.Num() < (int64)sizeof(FCompressedHeader))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Compressed file too small: %s"), *CompressedPath);
+		UE_LOGF(LogASDTool, Error, "Compressed file too small: %ls", *CompressedPath);
 		return false;
 	}
 
@@ -264,13 +264,13 @@ bool DecompressFile(const FString& CompressedPath, const FString& OutputPath, ui
 
 	if (Header->Magic != Magic)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Invalid compressed file magic in: %s"), *CompressedPath);
+		UE_LOGF(LogASDTool, Error, "Invalid compressed file magic in: %ls", *CompressedPath);
 		return false;
 	}
 
 	if (Header->Version != COMPRESSED_VERSION)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Unsupported compressed file version %u (expected %u) in: %s"),
+		UE_LOGF(LogASDTool, Error, "Unsupported compressed file version %u (expected %u) in: %ls",
 			Header->Version, COMPRESSED_VERSION, *CompressedPath);
 		return false;
 	}
@@ -283,7 +283,7 @@ bool DecompressFile(const FString& CompressedPath, const FString& OutputPath, ui
 	// Written as subtraction to avoid any possibility of signed overflow in the addition.
 	if (CompressedSize <= 0 || CompressedSize > FileData.Num() - int64(sizeof(FCompressedHeader)))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Invalid compressed size in: %s"), *CompressedPath);
+		UE_LOGF(LogASDTool, Error, "Invalid compressed size in: %ls", *CompressedPath);
 		return false;
 	}
 
@@ -291,7 +291,7 @@ bool DecompressFile(const FString& CompressedPath, const FString& OutputPath, ui
 	static constexpr int64 MAX_UNCOMPRESSED_SIZE = 4LL * 1024 * 1024 * 1024;
 	if (UncompressedSize <= 0 || UncompressedSize > MAX_UNCOMPRESSED_SIZE)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Invalid uncompressed size (%lld) in: %s"), UncompressedSize, *CompressedPath);
+		UE_LOGF(LogASDTool, Error, "Invalid uncompressed size (%lld) in: %ls", UncompressedSize, *CompressedPath);
 		return false;
 	}
 
@@ -302,7 +302,7 @@ bool DecompressFile(const FString& CompressedPath, const FString& OutputPath, ui
 		UncompressedData.GetData(), UncompressedSize,
 		CompressedData, CompressedSize))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Kraken decompression failed for: %s"), *CompressedPath);
+		UE_LOGF(LogASDTool, Error, "Kraken decompression failed for: %ls", *CompressedPath);
 		return false;
 	}
 
@@ -310,11 +310,11 @@ bool DecompressFile(const FString& CompressedPath, const FString& OutputPath, ui
 
 	if (!FFileHelper::SaveArrayToFile(UncompressedData, *OutputPath))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to write decompressed file: %s"), *OutputPath);
+		UE_LOGF(LogASDTool, Error, "Failed to write decompressed file: %ls", *OutputPath);
 		return false;
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("  Decompressed: %s (%.1f MB -> %.1f MB)"),
+	UE_LOGF(LogASDTool, Display, "  Decompressed: %ls (%.1f MB -> %.1f MB)",
 		*FPaths::GetCleanFilename(OutputPath),
 		CompressedSize   / (1024.0 * 1024.0),
 		UncompressedSize / (1024.0 * 1024.0));

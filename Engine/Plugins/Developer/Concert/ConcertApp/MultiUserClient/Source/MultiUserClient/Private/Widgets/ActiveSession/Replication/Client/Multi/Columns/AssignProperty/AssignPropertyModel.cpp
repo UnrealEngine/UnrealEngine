@@ -83,7 +83,7 @@ namespace UE::MultiUserClient::Replication::MultiStreamColumns::AssignPropertyMo
 			// That would feel very unnatural / unexpected for the user. 
 			// If the user does not want the actor anymore, they should click it and delete it.
 			const UClass* ObjectClass = ClassPath.IsValid() ? ClassPath.TryLoadClass<UObject>() : nullptr;
-			UE_CLOG(ClassPath.IsValid() && !ObjectClass, LogConcert, Warning, TEXT("SAssignPropertyComboBox: Failed to resolve class %s"), *ClassPath.ToString());
+			UE_CLOGF(ClassPath.IsValid() && !ObjectClass, LogConcert, Warning, "SAssignPropertyComboBox: Failed to resolve class %ls", *ClassPath.ToString());
 			const bool bIsSubobject = ObjectClass && !ObjectClass->IsChildOf<AActor>();
 			if (bIsSubobject)
 			{

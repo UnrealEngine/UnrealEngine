@@ -550,7 +550,7 @@ void TControlRigTraitBase<TSharedData>::FInstanceData::MapUAFVariablesToControlR
 					}
 					else
 					{
-						UE_LOG(LogAnimation, Error, TEXT("Control rig property type %s does not match UAF property type %s for variable %s"), *ControlRigVar.GetProperty()->GetClass()->GetName(), *Property->GetClass()->GetName(), *ControlRigVar.GetName().ToString());
+						UE_LOGF(LogAnimation, Error, "Control rig property type %ls does not match UAF property type %ls for variable %ls", *ControlRigVar.GetProperty()->GetClass()->GetName(), *Property->GetClass()->GetName(), *ControlRigVar.GetName().ToString());
 					}
 				});
 		}

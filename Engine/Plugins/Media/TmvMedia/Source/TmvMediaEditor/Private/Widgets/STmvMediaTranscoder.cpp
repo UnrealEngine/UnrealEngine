@@ -349,7 +349,7 @@ void STmvMediaTranscoder::OnSaveJobList()
 	{
 		if (TranscodeListPath.IsEmpty())
 		{
-			UE_LOG(LogTmvMediaEditor, Error, TEXT("Transcode list path is not specified."));
+			UE_LOGF(LogTmvMediaEditor, Error, "Transcode list path is not specified.");
 			return;
 		}
 
@@ -362,12 +362,12 @@ void STmvMediaTranscoder::OnSaveJobList()
 			bSaved = SerializeTranscodeListToJson(*FileWriter, *TranscodeList.Get());
 			if (!bSaved)
 			{
-				UE_LOG(LogTmvMediaEditor, Error, TEXT("Failed to serialize to json."));	
+				UE_LOGF(LogTmvMediaEditor, Error, "Failed to serialize to json.");	
 			}
 		}
 		else
 		{
-			UE_LOG(LogTmvMediaEditor, Error, TEXT("Failed to open \"%s\" for writing."), *ResolvedTranscodeListPath);
+			UE_LOGF(LogTmvMediaEditor, Error, "Failed to open \"%ls\" for writing.", *ResolvedTranscodeListPath);
 		}
 	}
 
@@ -418,7 +418,7 @@ void STmvMediaTranscoder::OnImportJobItemFrom()
 
 	if (SelectedItem == INDEX_NONE)
 	{
-		UE_LOG(LogTmvMediaEditor, Error, TEXT("Must select a job item."));
+		UE_LOGF(LogTmvMediaEditor, Error, "Must select a job item.");
 		AddNotification(LOCTEXT("ImportErrorNotification", "Must select a job item as target for importing."), /*Success*/false);
 		return;
 	}
@@ -456,7 +456,7 @@ void STmvMediaTranscoder::OnExportJobItemAs()
 
 	if (SelectedItem == INDEX_NONE)
 	{
-		UE_LOG(LogTmvMediaEditor, Error, TEXT("Must select a job item."));
+		UE_LOGF(LogTmvMediaEditor, Error, "Must select a job item.");
 		AddNotification(LOCTEXT("ExportErrorNotification", "Must select a job item to export."), /*Success*/false);
 		return;
 	}
@@ -552,7 +552,7 @@ bool STmvMediaTranscoder::LoadJobList(const FString& InPath)
 	}
 	else
 	{
-		UE_LOG(LogTmvMediaEditor, Error, TEXT("Failed to open files \"%s\"."), *InPath);
+		UE_LOGF(LogTmvMediaEditor, Error, "Failed to open files \"%ls\".", *InPath);
 	}
 	return false;
 }
@@ -645,12 +645,12 @@ bool STmvMediaTranscoder::SaveJobItem(int32 InItemIndex, const FString& InJobIte
 			bSaved = SerializeTranscodeJobSettingsToJson(*FileWriter, &JobItem.Settings, JobItem.EncoderOptions);
 			if (!bSaved)
 			{
-				UE_LOG(LogTmvMediaEditor, Error, TEXT("Failed to serialize to json."));
+				UE_LOGF(LogTmvMediaEditor, Error, "Failed to serialize to json.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogTmvMediaEditor, Error, TEXT("Failed to open \"%s\" for writing."), *JobItemFullPath);
+			UE_LOGF(LogTmvMediaEditor, Error, "Failed to open \"%ls\" for writing.", *JobItemFullPath);
 		}
 	}
 

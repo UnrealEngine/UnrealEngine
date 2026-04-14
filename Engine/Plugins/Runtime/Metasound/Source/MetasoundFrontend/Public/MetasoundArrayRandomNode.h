@@ -50,7 +50,7 @@ namespace MetasoundArrayHashPrivate
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Array Random Get: Please implement \"uint32 GetTypeHash(const T&)\" for type %s to use Same Data for Shared State Behavior."), *Metasound::GetMetasoundDataTypeString<ElementType>());
+			UE_LOGF(LogMetaSound, Warning, "Array Random Get: Please implement \"uint32 GetTypeHash(const T&)\" for type %ls to use Same Data for Shared State Behavior.", *Metasound::GetMetasoundDataTypeString<ElementType>());
 			return FGuid();
 		}
 	}
@@ -318,7 +318,7 @@ namespace Metasound
 #if WITH_METASOUND_DEBUG_ENVIRONMENT
 				if (!bHasLoggedMissingGraphHierarchyWarning)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Array Random Get: Graph Hierarchy environment variable needed for Same Node or Same Node in Composition shared state id not found (Graph '%s')"), *GraphName);
+					UE_LOGF(LogMetaSound, Warning, "Array Random Get: Graph Hierarchy environment variable needed for Same Node or Same Node in Composition shared state id not found (Graph '%ls')", *GraphName);
 					bHasLoggedMissingGraphHierarchyWarning = true;
 				}
 #endif // WITH_METASOUND_DEBUG_ENVIRONMENT
@@ -336,7 +336,7 @@ namespace Metasound
 #if WITH_METASOUND_DEBUG_ENVIRONMENT
 				if (!bHasLoggedEmptyArrayWarning)
 				{
-					UE_LOG(LogMetaSound, Verbose, TEXT("Array Random Get: empty array input (Graph '%s')"), *GraphName);
+					UE_LOGF(LogMetaSound, Verbose, "Array Random Get: empty array input (Graph '%ls')", *GraphName);
 					bHasLoggedEmptyArrayWarning = true;
 				}
 #endif // WITH_METASOUND_DEBUG_ENVIRONMENT

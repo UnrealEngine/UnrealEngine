@@ -429,7 +429,7 @@ FMassArchetypeHandle FMassEntityManager::CreateArchetype(const FMassElementBitSe
 #endif // WITH_MASSENTITY_DEBUG
 			if (CreationParams.ChunkMemorySize > 0 && CreationParams.ChunkMemorySize != Ptr->GetChunkAllocSize())
 			{
-				UE_LOG(LogMass, Warning, TEXT("Reusing existing Archetype, but the requested ChunkMemorySize is different. Requested %d, existing: %llu")
+				UE_LOGF(LogMass, Warning, "Reusing existing Archetype, but the requested ChunkMemorySize is different. Requested %d, existing: %llu"
 					, CreationParams.ChunkMemorySize, Ptr->GetChunkAllocSize());
 			}
 			ArchetypeDataPtr = Ptr;
@@ -539,7 +539,7 @@ void FMassEntityManager::InternalAppendFragmentsAndTagsToArchetypeCompositionDes
 		}
 		else
 		{
-			UE_LOG(LogMass, Warning, TEXT("%hs: %s is not a valid fragment nor tag type. Ignoring.")
+			UE_LOGF(LogMass, Warning, "%s: %ls is not a valid fragment nor tag type. Ignoring."
 				, __FUNCTION__, *GetNameSafe(Type));
 		}
 	}
@@ -995,7 +995,7 @@ void FMassEntityManager::BatchGroupEntities(const UE::Mass::FArchetypeGroupHandl
 
 	if (GroupHandle.IsValid() == false)
 	{
-		UE_LOG(LogMass, Warning, TEXT("%hs called with an invalid GroupHandle"), __FUNCTION__);
+		UE_LOGF(LogMass, Warning, "%s called with an invalid GroupHandle", __FUNCTION__);
 		return;
 	}
 
@@ -1691,7 +1691,7 @@ bool FMassEntityManager::AddConstSharedFragmentToEntity(const FMassEntityHandle 
 			// nothing to do
 			return true;
 		}
-		UE_LOG(LogMass, Warning, TEXT("Changing shared fragment value of entities is not supported"));
+		UE_LOGF(LogMass, Warning, "Changing shared fragment value of entities is not supported");
 		return false;
 	}
 	
@@ -1798,7 +1798,7 @@ bool FMassEntityManager::AddSharedFragmentToEntity(const FMassEntityHandle Entit
 			// nothing to do
 			return true;
 		}
-		UE_LOG(LogMass, Warning, TEXT("Changing shared fragment value of entities is not supported"));
+		UE_LOGF(LogMass, Warning, "Changing shared fragment value of entities is not supported");
 		return false;
 	}
 	
@@ -2068,7 +2068,7 @@ void FMassEntityManager::BatchAddSharedFragmentsForEntities(TConstArrayView<FMas
 		check(NewArchetype);
 		if (!testableEnsureMsgf(CurrentArchetype != NewArchetype, TEXT("Setting shared fragment values without archetype change is not supported")))
 		{
-			UE_LOG(LogMass, Warning, TEXT("Trying to set shared fragment values, without adding new shared fragments, is not supported."));
+			UE_LOGF(LogMass, Warning, "Trying to set shared fragment values, without adding new shared fragments, is not supported.");
 			continue;
 		}
 

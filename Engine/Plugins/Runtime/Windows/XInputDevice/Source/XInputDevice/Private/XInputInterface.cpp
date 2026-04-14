@@ -308,7 +308,7 @@ void XInputInterface::SendControllerEvents()
 				{
 					MessageHandler->OnControllerAnalog(GamePadKey, PlatformUser, InputDevice, NewAxisValueNormalized);
 
-					UE_LOG(LogXInput, VeryVerbose, TEXT("[%hs] PlatUser: %d DeviceId %d Key: '%s'     Value: %.3f"),
+					UE_LOGF(LogXInput, VeryVerbose, "[%s] PlatUser: %d DeviceId %d Key: '%ls'     Value: %.3f",
 						__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *GamePadKey.ToString(), NewAxisValueNormalized);
 				}
 				OldAxisValue = NewAxisValue;
@@ -336,14 +336,14 @@ void XInputInterface::SendControllerEvents()
 					{
 						MessageHandler->OnControllerButtonPressed( Buttons[ButtonIndex], PlatformUser, InputDevice, false );
 						
-						UE_LOG(LogXInput, Verbose, TEXT("[%hs] OnControllerButtonPressed PlatUser: %d DeviceId %d Key: '%s' bIsRepeat: false"),
+						UE_LOGF(LogXInput, Verbose, "[%s] OnControllerButtonPressed PlatUser: %d DeviceId %d Key: '%ls' bIsRepeat: false",
 							__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *Buttons[ButtonIndex].ToString());
 					}
 					else
 					{
 						MessageHandler->OnControllerButtonReleased( Buttons[ButtonIndex], PlatformUser, InputDevice, false );
 						
-						UE_LOG(LogXInput, Verbose, TEXT("[%hs] OnControllerButtonReleased PlatUser: %d DeviceId %d Key: '%s' bIsRepeat: false"),
+						UE_LOGF(LogXInput, Verbose, "[%s] OnControllerButtonReleased PlatUser: %d DeviceId %d Key: '%ls' bIsRepeat: false",
 							__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *Buttons[ButtonIndex].ToString());
 					}
 
@@ -357,7 +357,7 @@ void XInputInterface::SendControllerEvents()
 				{
 					MessageHandler->OnControllerButtonPressed( Buttons[ButtonIndex], PlatformUser, InputDevice, true );
 					
-					UE_LOG(LogXInput, Verbose, TEXT("[%hs] OnControllerButtonPressed PlatUser: %d DeviceId %d Key: '%s' bIsRepeat: true"),
+					UE_LOGF(LogXInput, Verbose, "[%s] OnControllerButtonPressed PlatUser: %d DeviceId %d Key: '%ls' bIsRepeat: true",
 						__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *Buttons[ButtonIndex].ToString());
 
 					// set the button's NextRepeatTime to the ButtonRepeatDelay

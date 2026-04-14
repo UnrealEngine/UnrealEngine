@@ -1254,7 +1254,7 @@ bool UAbilitySystemComponent::RemoveActiveGameplayEffect(FActiveGameplayEffectHa
 		if (!IsOwnerActorAuthoritative())
 		{
 			const UGameplayEffect* GEDef = GetGameplayEffectDefForHandle(Handle);
-			UE_LOG(LogAbilitySystem, Warning, TEXT("%hs called without Authority when attempting to remove %s. Fix-up code, or temporarily patch using AbilitySystem.Fix.AllowPredictiveGEFlags"), __func__, *GetNameSafe(GEDef));
+			UE_LOGF(LogAbilitySystem, Warning, "%s called without Authority when attempting to remove %ls. Fix-up code, or temporarily patch using AbilitySystem.Fix.AllowPredictiveGEFlags", __func__, *GetNameSafe(GEDef));
 			return false;
 		}
 	}
@@ -2240,8 +2240,8 @@ float UAbilitySystemComponent::GetFilteredAttributeValue(const FGameplayAttribut
 {
 	float AttributeValue = 0.f;
 
-	UE_CLOG(!SourceTags.TagQuery.IsEmpty(), LogAbilitySystem, Error, TEXT("GetFilteredAttributeValue: SourceTags cannot contain a TagQuery (it is ignored)"));
-	UE_CLOG(!SourceTags.IgnoreTags.IsEmpty(), LogAbilitySystem, Error, TEXT("GetFilteredAttributeValue: SourceTags cannot contain IgnoreTags (they are not used)"));
+	UE_CLOGF(!SourceTags.TagQuery.IsEmpty(), LogAbilitySystem, Error, "GetFilteredAttributeValue: SourceTags cannot contain a TagQuery (it is ignored)");
+	UE_CLOGF(!SourceTags.IgnoreTags.IsEmpty(), LogAbilitySystem, Error, "GetFilteredAttributeValue: SourceTags cannot contain IgnoreTags (they are not used)");
 
 	if (SourceTags.RequireTags.Num() == 0 && SourceTags.IgnoreTags.Num() == 0 && HandlesToIgnore.Num() == 0)
 	{
@@ -2277,7 +2277,7 @@ float UAbilitySystemComponent::GetFilteredAttributeValue(const FGameplayAttribut
 
 		if (CaptureSpec.AttemptCalculateAttributeMagnitude(Params, AttributeValue) == false)
 		{
-			UE_LOG(LogAbilitySystemComponent, Warning, TEXT("Failed to calculate Attribute %s. On: %s"), *Attribute.GetName(), *GetFullName());
+			UE_LOGF(LogAbilitySystemComponent, Warning, "Failed to calculate Attribute %ls. On: %ls", *Attribute.GetName(), *GetFullName());
 		}
 	}
 

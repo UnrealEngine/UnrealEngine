@@ -14,7 +14,7 @@ IAvaSceneInterface* FindSceneInterface(const FSceneStateExecutionContext& InCont
 	UObject* ContextObject = InContext.GetContextObject();
 	if (!ContextObject)
 	{
-		UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] Scene State could not find a valid Context Object"), *InContext.GetExecutionContextName());
+		UE_LOGF(LogAvaSceneState, Warning, "[%ls] Scene State could not find a valid Context Object", *InContext.GetExecutionContextName());
 		return nullptr;
 	}
 
@@ -27,7 +27,7 @@ IAvaSceneInterface* FindSceneInterface(const FSceneStateExecutionContext& InCont
 	IAvaSceneInterface* SceneInterface = UAvaSceneSubsystem::FindSceneInterface(ContextLevel);
 	if (!SceneInterface)
 	{
-		UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] Failed to find Motion Design Scene Interface!"), *InContext.GetExecutionContextName());
+		UE_LOGF(LogAvaSceneState, Warning, "[%ls] Failed to find Motion Design Scene Interface!", *InContext.GetExecutionContextName());
 		return nullptr;
 	}
 

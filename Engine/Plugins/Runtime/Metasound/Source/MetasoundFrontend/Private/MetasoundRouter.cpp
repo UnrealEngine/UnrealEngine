@@ -205,12 +205,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (const int32 NumReceiversActive = Channel->Get().GetNumActiveReceivers())
 			{
-				UE_LOG(LogMetaSound, Verbose, TEXT("DataChannel '%s' shutting down with %d receivers active."), *InAddress.ToString(), NumReceiversActive);
+				UE_LOGF(LogMetaSound, Verbose, "DataChannel '%ls' shutting down with %d receivers active.", *InAddress.ToString(), NumReceiversActive);
 			}
 
 			if (const int32 NumSendersActive = Channel->Get().GetNumActiveSenders())
 			{
-				UE_LOG(LogMetaSound, Verbose, TEXT("DataChannel '%s' shutting down with %d senders active."), *InAddress.ToString(), NumSendersActive);
+				UE_LOGF(LogMetaSound, Verbose, "DataChannel '%ls' shutting down with %d senders active.", *InAddress.ToString(), NumSendersActive);
 			}
 		}
 

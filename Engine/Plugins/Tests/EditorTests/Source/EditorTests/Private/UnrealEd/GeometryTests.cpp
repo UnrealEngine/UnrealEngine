@@ -32,7 +32,7 @@ namespace GeometryPromotionHelpers
 {
 	void MiscPreparationsForBrushCreation(const ULevel* InCurrentLevel, int32& CurrentLevelVerts, const FString& InBrushType)
 	{
-		UE_LOG(LogGeometryTests, Log, TEXT("Adding an '%s' brush."), *InBrushType);
+		UE_LOGF(LogGeometryTests, Log, "Adding an '%ls' brush.", *InBrushType);
 		CurrentLevelVerts = InCurrentLevel->Model->Verts.Num();
 	}
 
@@ -49,33 +49,33 @@ namespace GeometryPromotionHelpers
 	{
 		if (VertsAfter > VertsBefore)
 		{
-			UE_LOG(LogEditorAutomationTests, Log, TEXT("Placed a %s in %s mode"), *BrushType, bAdditive ? TEXT("additive") : TEXT("subtractive"));
+			UE_LOGF(LogEditorAutomationTests, Log, "Placed a %ls in %ls mode", *BrushType, bAdditive ? TEXT("additive") : TEXT("subtractive"));
 		}
 		else
 		{
-			UE_LOG(LogEditorAutomationTests, Error, TEXT("Failed to place a %s in %s mode"), *BrushType, bAdditive ? TEXT("additive") : TEXT("subtractive"));
+			UE_LOGF(LogEditorAutomationTests, Error, "Failed to place a %ls in %ls mode", *BrushType, bAdditive ? TEXT("additive") : TEXT("subtractive"));
 		}
 
 		//Undo
 		GEditor->UndoTransaction();
 		if (CurrentLevel->Model->Verts.Num() == VertsBefore)
 		{
-			UE_LOG(LogEditorAutomationTests, Log, TEXT("Undo successful for %s"), *BrushType);
+			UE_LOGF(LogEditorAutomationTests, Log, "Undo successful for %ls", *BrushType);
 		}
 		else
 		{
-			UE_LOG(LogEditorAutomationTests, Error, TEXT("Undo failed for %s"), *BrushType);
+			UE_LOGF(LogEditorAutomationTests, Error, "Undo failed for %ls", *BrushType);
 		}
 
 		//Redo
 		GEditor->RedoTransaction();
 		if (CurrentLevel->Model->Verts.Num() == VertsAfter)
 		{
-			UE_LOG(LogEditorAutomationTests, Log, TEXT("Redo successful for %s"), *BrushType);
+			UE_LOGF(LogEditorAutomationTests, Log, "Redo successful for %ls", *BrushType);
 		}
 		else
 		{
-			UE_LOG(LogEditorAutomationTests, Error, TEXT("Redo failed for %s"), *BrushType);
+			UE_LOGF(LogEditorAutomationTests, Error, "Redo failed for %ls", *BrushType);
 		}
 	}
 }
@@ -113,7 +113,7 @@ bool FGeometryPromotionValidation::RunTest(const FString& Parameters)
 
 	//** TEST **//
 	//Cube Additive Brush
-	UE_LOG(LogGeometryTests, Log, TEXT("Adding an 'Additive Cube' brush."));
+	UE_LOGF(LogGeometryTests, Log, "Adding an 'Additive Cube' brush.");
 	UCubeBuilder* CubeAdditiveBrushBuilder = Cast<UCubeBuilder>(GEditor->FindBrushBuilder(UCubeBuilder::StaticClass()));
 	CubeAdditiveBrushBuilder->X = 4096.0f;
 	CubeAdditiveBrushBuilder->Y = 4096.0f;
@@ -271,7 +271,7 @@ bool FGeometryPromotionValidation::RunTest(const FString& Parameters)
 
 	// Verify there are the correct amount of BSP surfaces are visible in the level.
 	TestEqual(TEXT("Surfaces Reported"), BSPModel->Surfs.Num(), 276);
-	UE_LOG(LogGeometryTests, Log, TEXT("The number of BSP Brushes Found in the level: Additive: %i, Subtractive: %i"), AdditiveBSP.Num(), SubtractiveBSP.Num());
+	UE_LOGF(LogGeometryTests, Log, "The number of BSP Brushes Found in the level: Additive: %i, Subtractive: %i", AdditiveBSP.Num(), SubtractiveBSP.Num());
 	
 	//** TEARDOWN **//
 	AdditiveBSP.Empty();
@@ -436,6 +436,6 @@ bool FBSPCubeUndoRedoPlacement::RunTest(const FString& Parameters)
 		return true;
 	}
 
-	UE_LOG(LogGeometryTests, Error, TEXT("Unable to test Undo/Redo since the brush actor was not placed into the level."))
+	UE_LOGF(LogGeometryTests, Error, "Unable to test Undo/Redo since the brush actor was not placed into the level.")
 	return false;
 }

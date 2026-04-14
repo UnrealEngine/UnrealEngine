@@ -225,7 +225,7 @@ void UChaosClothAssetSKMClothingAsset::OnAssetChanged(const bool bReregisterComp
 						"For performance reason, prefer binding a single Clothing Data to multiple LOD sections instead."));
 					NotificationInfo.ExpireDuration = 10.f;
 					FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-					UE_LOG(LogChaosClothAsset, Warning, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+					UE_LOGF(LogChaosClothAsset, Warning, "%ls", *NotificationInfo.Text.Get().ToString());
 					break;
 				}
 			}

@@ -134,7 +134,7 @@ void UNiagaraDumpByteCodeCommandlet::ProcessBatch(TArray<FAssetData>& BatchAsset
 		}
 		else
 		{
-			UE_LOG(LogNiagaraDumpBytecodeCommandlet, Warning, TEXT("Failed to load package %s processing %s"), *PackageNameBuilder, *SystemName);
+			UE_LOGF(LogNiagaraDumpBytecodeCommandlet, Warning, "Failed to load package %ls processing %ls", *PackageNameBuilder, *SystemName);
 			continue;
 		}
 	}
@@ -216,7 +216,7 @@ void UNiagaraDumpByteCodeCommandlet::ProcessBatch(TArray<FAssetData>& BatchAsset
 					const int32 MaxEmitterNameLength = 64;
 					if (EmitterName.Len() > MaxEmitterNameLength)
 					{
-						UE_LOG(LogNiagaraDumpBytecodeCommandlet, Warning, TEXT("Emitter encountered with excessively long unique name: System: %s - Unique Emitter: %s"), *NiagaraSystem->GetFullName(), *EmitterName);
+						UE_LOGF(LogNiagaraDumpBytecodeCommandlet, Warning, "Emitter encountered with excessively long unique name: System: %ls - Unique Emitter: %ls", *NiagaraSystem->GetFullName(), *EmitterName);
 						EmitterName.MidInline(0, MaxEmitterNameLength);
 					}
 
@@ -395,7 +395,7 @@ void UNiagaraDumpByteCodeCommandlet::ProcessNiagaraScripts()
 	::CollectGarbage(RF_NoFlags);
 
 	double ProcessNiagaraSystemsTime = FPlatformTime::Seconds() - StartProcessNiagaraSystemsTime;
-	UE_LOG(LogNiagaraDumpBytecodeCommandlet, Log, TEXT("Took %5.3f seconds to process referenced Niagara systems..."), ProcessNiagaraSystemsTime);
+	UE_LOGF(LogNiagaraDumpBytecodeCommandlet, Log, "Took %5.3f seconds to process referenced Niagara systems...", ProcessNiagaraSystemsTime);
 }
 
 void UNiagaraDumpByteCodeCommandlet::DumpByteCode(const UNiagaraScript* Script, const FString& PathName, const FString& HashName, const FString& FilePath)
@@ -427,7 +427,7 @@ void UNiagaraDumpByteCodeCommandlet::DumpByteCode(const UNiagaraScript* Script, 
 		TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateDebugFileWriter(*FullFilePath));
 		if (!FileArchive)
 		{
-			UE_LOG(LogNiagaraDumpBytecodeCommandlet, Warning, TEXT("Failed to create output stream %s"), *FullFilePath);
+			UE_LOGF(LogNiagaraDumpBytecodeCommandlet, Warning, "Failed to create output stream %ls", *FullFilePath);
 		}
 
 		TUniquePtr<FOutputDeviceArchiveWrapper> OutputStream(new FOutputDeviceArchiveWrapper(FileArchive.Get()));

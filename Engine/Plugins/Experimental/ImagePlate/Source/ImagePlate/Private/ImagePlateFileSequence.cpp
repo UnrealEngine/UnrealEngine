@@ -35,7 +35,7 @@ FImagePlateAsyncCache UImagePlateFileSequence::GetAsyncCache()
 	FString Path;
 	if (!FPackageName::TryConvertLongPackageNameToFilename(SequencePath.Path, Path))
 	{
-		UE_LOG(LogImagePlateFileSequence, Warning, TEXT("Sequence path is not a long package name. This path is not portable, and may not work in a packaged build."));
+		UE_LOGF(LogImagePlateFileSequence, Warning, "Sequence path is not a long package name. This path is not portable, and may not work in a packaged build.");
 		Path = SequencePath.Path;
 	}
 
@@ -75,7 +75,7 @@ bool FImagePlateSourceFrame::EnsureTextureMetrics(UTexture* DestinationTexture) 
 {
 	if (BitDepth != 16 && BitDepth != 8)
 	{
-		UE_LOG(LogImagePlateFileSequence, Warning, TEXT("Unsupported source image bitdepth: %u. Only float 16 and fixed 8 bitdepths are supported"), BitDepth);
+		UE_LOGF(LogImagePlateFileSequence, Warning, "Unsupported source image bitdepth: %u. Only float 16 and fixed 8 bitdepths are supported", BitDepth);
 		return false;
 	}
 
@@ -145,7 +145,7 @@ bool FImagePlateSourceFrame::EnsureTextureMetrics(UTexture* DestinationTexture) 
 		FTextureRHIRef Texture2DRHI = DestinationTexture->GetResource()->TextureRHI ? DestinationTexture->GetResource()->TextureRHI->GetTexture2D() : nullptr;
 		if (!Texture2DRHI)
 		{
-			UE_LOG(LogImagePlateFileSequence, Warning, TEXT("Unsupported texture type encountered: Unable to update texture to fit source frame size or bitdepth."));
+			UE_LOGF(LogImagePlateFileSequence, Warning, "Unsupported texture type encountered: Unable to update texture to fit source frame size or bitdepth.");
 			return false;
 		}
 		else
@@ -154,7 +154,7 @@ bool FImagePlateSourceFrame::EnsureTextureMetrics(UTexture* DestinationTexture) 
 			uint32 DestBitDepth = GPixelFormats[Texture2DRHI->GetFormat()].BlockBytes * 8 / GPixelFormats[Texture2DRHI->GetFormat()].NumComponents;
 			if (DestBitDepth != BitDepth)
 			{
-				UE_LOG(LogImagePlateFileSequence, Warning, TEXT("Invalid destination texture bitdepth. Expected %u, encountered %u."), BitDepth, DestBitDepth);
+				UE_LOGF(LogImagePlateFileSequence, Warning, "Invalid destination texture bitdepth. Expected %u, encountered %u.", BitDepth, DestBitDepth);
 				return false;
 			}
 		}
@@ -207,7 +207,7 @@ TFuture<void> FImagePlateSourceFrame::CopyTo(UTexture* DestinationTexture)
 			uint8* DestinationBuffer = (uint8*)RHICmdList.LockTexture2D(Texture2DRHI, 0, RLM_WriteOnly, DestPitch, false);
 			if (!DestinationBuffer)
 			{
-				UE_LOG(LogImagePlateFileSequence, Warning, TEXT("Unable to lock texture for write"));
+				UE_LOGF(LogImagePlateFileSequence, Warning, "Unable to lock texture for write");
 				return;
 			}
 
@@ -401,11 +401,11 @@ namespace ImagePlateFrameCache
 		IFileManager::Get().FindFiles(FrameFilenames, *SequenceFolder, *InWildcard);
 		if (FrameFilenames.Num() == 0)
 		{
-			UE_LOG(LogImagePlateFileSequence, Warning, TEXT("The directory '%s' does not contain any image files that match the wildcard '%s'"), *SequenceFolder, *InWildcard);
+			UE_LOGF(LogImagePlateFileSequence, Warning, "The directory '%ls' does not contain any image files that match the wildcard '%ls'", *SequenceFolder, *InWildcard);
 		}
 		else
 		{
-			UE_LOG(LogImagePlateFileSequence, Verbose, TEXT("Found %i image files in '%s' with the wildcard '%s'"), FrameFilenames.Num(), *SequenceFolder, *InWildcard);
+			UE_LOGF(LogImagePlateFileSequence, Verbose, "Found %i image files in '%ls' with the wildcard '%ls'", FrameFilenames.Num(), *SequenceFolder, *InWildcard);
 			FrameFilenames.Sort();
 		}
 
@@ -551,7 +551,7 @@ namespace ImagePlateFrameCache
 		FImage Image;
 		if ( ! FImageUtils::LoadImage(*FilenameToLoad,Image) )
 		{
-			UE_LOG(LogImagePlateFileSequence, Warning, TEXT("Failed to load file data from '%s'"), *FilenameToLoad);
+			UE_LOGF(LogImagePlateFileSequence, Warning, "Failed to load file data from '%ls'", *FilenameToLoad);
 			return FImagePlateSourceFrame();
 		}
 		

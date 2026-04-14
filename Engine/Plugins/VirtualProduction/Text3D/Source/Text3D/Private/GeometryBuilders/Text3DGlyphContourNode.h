@@ -36,7 +36,7 @@ struct FText3DGlyphContourNode final
 	{
 		const FString Indent = FString::ChrN(InDepth * 2, TEXT(' '));
 
-		UE_LOG(LogText3D, Log, TEXT("%sContour: Vtx=%d, Area=%f, Bounds=%s, CW=%s"),
+		UE_LOGF(LogText3D, Log, "%lsContour: Vtx=%d, Area=%f, Bounds=%ls, CW=%ls",
 			*Indent,
 			Contour.IsSet() ? Contour->VertexCount() : 0,
 			Contour.IsSet() ? Contour->SignedArea() : 0,

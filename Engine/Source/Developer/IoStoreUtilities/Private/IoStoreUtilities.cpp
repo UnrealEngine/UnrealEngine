@@ -4808,7 +4808,7 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 			}
 			else
 			{
-				UE_LOG(LogIoStore, Display, TEXT("Attempted to write to optionalSegmentIoStoreWriter, but optional segment was invalid for targetfile %s"), *TargetFile.DestinationPath);
+				UE_LOGF(LogIoStore, Display, "Attempted to write to optionalSegmentIoStoreWriter, but optional segment was invalid for targetfile %ls", *TargetFile.DestinationPath);
 			}
 		}
 		else

@@ -70,7 +70,7 @@ void FJiraService::ObtainOAuth(TFunction<void(bool)> InCallback)
 				if (!Request.QueryParams.Contains(TEXT("state")) || !Request.QueryParams[TEXT("state")].Equals(UserId.ToString(EGuidFormats::Digits)))
 				{
 					bWaitingOAuth = false;
-					UE_LOG(LogSubmitTool, Error, TEXT("Failed to match user code for OAuth, please try to reauthenticate"));
+					UE_LOGF(LogSubmitTool, Error, "Failed to match user code for OAuth, please try to reauthenticate");
 					InCallback(false);
 					return false;
 				}
@@ -78,13 +78,13 @@ void FJiraService::ObtainOAuth(TFunction<void(bool)> InCallback)
 				if (Request.QueryParams.Contains(TEXT("code")))
 				{
 					AuthCode = Request.QueryParams[TEXT("code")];
-					UE_LOG(LogSubmitToolDebug, Log, TEXT("Retrieved Jira Auth Code"));
+					UE_LOGF(LogSubmitToolDebug, Log, "Retrieved Jira Auth Code");
 					ExchangeOAuthCode(InCallback);
 				}
 				else
 				{
 					bWaitingOAuth = false;
-					UE_LOG(LogSubmitTool, Error, TEXT("Could not obtain Authorization code from Atlassian."));
+					UE_LOGF(LogSubmitTool, Error, "Could not obtain Authorization code from Atlassian.");
 					InCallback(false);
 				}
 
@@ -93,7 +93,7 @@ void FJiraService::ObtainOAuth(TFunction<void(bool)> InCallback)
 
 			if(!HttpServerListener->StartListening())
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Failed to set up Jira OAuth listener."));
+				UE_LOGF(LogSubmitTool, Error, "Failed to set up Jira OAuth listener.");
 				bWaitingOAuth = false;
 				InCallback(false);
 				return;
@@ -102,7 +102,7 @@ void FJiraService::ObtainOAuth(TFunction<void(bool)> InCallback)
 
 		FString Url = FString::Format(TEXT("https://auth.atlassian.com/authorize?audience=api.atlassian.com&client_id={0}&scope=offline_access%20read%3Ajira-work%20read%3Ajira-user&redirect_uri=http%3A%2F%2F127.0.0.1%3A8451%2Fsubmittool%2Fcode&state={1}&response_type=code&prompt=consent"), { Definition.OAuthClientId, UserId.ToString(EGuidFormats::Digits) });
 		FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("Sending OAuth request for code"));
+		UE_LOGF(LogSubmitToolDebug, Log, "Sending OAuth request for code");
 	}
 }
 
@@ -154,7 +154,7 @@ void FJiraService::QueryIssues(bool bInFailSilently, bool bAllowTokenRefresh)
 	JiraRequest->SetURL(Url);
 	JiraRequest->SetVerb(TEXT("GET"));
 	bOngoingRequest = true;
-	UE_LOG(LogSubmitToolDebug, Log, TEXT("Sending Jira request for tickets"));
+	UE_LOGF(LogSubmitToolDebug, Log, "Sending Jira request for tickets");
 	JiraRequest->ProcessRequest();
 }
 
@@ -166,7 +166,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 
 	if (!bSucceeded)
 	{
-		UE_LOG(LogSubmitToolDebug, Error, TEXT("Unable to retrieve JIRA issues at the moment."));
+		UE_LOGF(LogSubmitToolDebug, Error, "Unable to retrieve JIRA issues at the moment.");
 		OnJiraIssuesRetrievedCallback.ExecuteIfBound(false);
 		return;
 	}
@@ -175,7 +175,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 	{
 		if (EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 		{
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Successfully connected to Jira"));
+			UE_LOGF(LogSubmitToolDebug, Log, "Successfully connected to Jira");
 
 			FString ResponseStr = HttpResponse->GetContentAsString();
 
@@ -188,7 +188,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 				const TArray<TSharedPtr<FJsonValue>>* Issues;
 				if (RootJsonObject->TryGetArrayField(TEXT("issues"), Issues))
 				{
-					UE_LOG(LogSubmitToolDebug, Log, TEXT("Retrieved %d issues for username %s"), Issues->Num(), *CredentialsService->GetUsername());
+					UE_LOGF(LogSubmitToolDebug, Log, "Retrieved %d issues for username %ls", Issues->Num(), *CredentialsService->GetUsername());
 
 					JiraIssues.Reset();
 
@@ -212,12 +212,12 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 								FString StringValue;
 								TSharedRef<TJsonWriter<TCHAR>> JsonWriter = TJsonWriterFactory<>::Create(&StringValue);
 								FJsonSerializer::Serialize(IssueObject->ToSharedRef(), JsonWriter);
-								UE_LOG(LogSubmitToolDebug, Log, TEXT("Failed to parse issue %s"), *StringValue);
+								UE_LOGF(LogSubmitToolDebug, Log, "Failed to parse issue %ls", *StringValue);
 							}
 						}
 						else
 						{
-							UE_LOG(LogSubmitToolDebug, Log, TEXT("Failed to parse issue object"));
+							UE_LOGF(LogSubmitToolDebug, Log, "Failed to parse issue object");
 						}
 					}
 
@@ -229,7 +229,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 		{
 			if (HttpResponse->GetResponseCode() == EHttpResponseCodes::Denied && !Definition.OAuthClientId.IsEmpty() && bAllowTokenRefresh)
 			{
-				UE_LOG(LogSubmitToolDebug, Log, TEXT("Jira access token expired (401), attempting token refresh."));
+				UE_LOGF(LogSubmitToolDebug, Log, "Jira access token expired (401), attempting token refresh.");
 				RefreshOAuthToken([this, bFailSilently](bool bRefreshSucceeded)
 				{
 					if (bRefreshSucceeded)
@@ -238,7 +238,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 					}
 					else
 					{
-						UE_LOG(LogSubmitTool, Error, TEXT("Jira token refresh failed, re-authentication required."));
+						UE_LOGF(LogSubmitTool, Error, "Jira token refresh failed, re-authentication required.");
 						ServiceProvider.Pin()->GetService<ICredentialsService>()->InvalidateCredentials();
 						OnJiraIssuesRetrievedCallback.ExecuteIfBound(false);
 					}
@@ -248,18 +248,18 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 
 			if (HttpResponse->GetResponseCode() == EHttpResponseCodes::TooManyRequests)
 			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("Jira request rate limited (429), please try again later."));
+				UE_LOGF(LogSubmitTool, Warning, "Jira request rate limited (429), please try again later.");
 				OnJiraIssuesRetrievedCallback.ExecuteIfBound(false);
 				return;
 			}
 
 			if (bFailSilently)
 			{
-				UE_LOG(LogSubmitToolDebug, Error, TEXT("Suppressed Log: Jira Request failed with error code %d, please make sure you're logging with the right credentials. if your Okta password expired recently, make sure you log into JIRA via browser at least once."), HttpResponse->GetResponseCode());
+				UE_LOGF(LogSubmitToolDebug, Error, "Suppressed Log: Jira Request failed with error code %d, please make sure you're logging with the right credentials. if your Okta password expired recently, make sure you log into JIRA via browser at least once.", HttpResponse->GetResponseCode());
 			}
 			else
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Jira Request failed with error code %d, please make sure you're logging with the right credentials. if your Okta password expired recently, make sure you log into JIRA via browser at least once."), HttpResponse->GetResponseCode());
+				UE_LOGF(LogSubmitTool, Error, "Jira Request failed with error code %d, please make sure you're logging with the right credentials. if your Okta password expired recently, make sure you log into JIRA via browser at least once.", HttpResponse->GetResponseCode());
 			}
 			CredentialsService->InvalidateCredentials();
 		}
@@ -352,7 +352,7 @@ void FJiraService::SaveJiraIssues() const
 	}
 	else
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("Could not create file '%s'."), *GetJiraIssuesFilepath());
+		UE_LOGF(LogSubmitTool, Warning, "Could not create file '%ls'.", *GetJiraIssuesFilepath());
 	}
 }
 
@@ -378,7 +378,7 @@ void FJiraService::LoadJiraIssues()
 			// Check Versions here
 			if (Version != JiraIssuesDatVersion)
 			{
-				UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unexpected Jira Issues Version, aborting issues loading."));
+				UE_LOGF(LogSubmitToolDebug, Warning, "Unexpected Jira Issues Version, aborting issues loading.");
 				File->Close();
 				delete File;
 				File = nullptr;
@@ -405,12 +405,12 @@ void FJiraService::LoadJiraIssues()
 		}
 		else
 		{
-			UE_LOG(LogSubmitTool, Warning, TEXT("Could not read file '%s'."), *GetJiraIssuesFilepath());
+			UE_LOGF(LogSubmitTool, Warning, "Could not read file '%ls'.", *GetJiraIssuesFilepath());
 		}
 	}
 	else
 	{
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("File %s does not exists, no issues loaded"), *GetJiraIssuesFilepath())
+		UE_LOGF(LogSubmitToolDebug, Log, "File %ls does not exists, no issues loaded", *GetJiraIssuesFilepath())
 	}
 }
 
@@ -444,7 +444,7 @@ void FJiraService::ExchangeOAuthCode(TFunction<void(bool)> InCallback)
 
 		if (!bSucceeded)
 		{			
-			UE_LOG(LogSubmitTool, Error, TEXT("Failed to exchange OAuth code for Token."))
+			UE_LOGF(LogSubmitTool, Error, "Failed to exchange OAuth code for Token.")
 			InCallback(false);
 			return;
 		}
@@ -458,26 +458,26 @@ void FJiraService::ExchangeOAuthCode(TFunction<void(bool)> InCallback)
 				if (FJsonObjectConverter::JsonObjectStringToUStruct<FJiraToken>(*ResponseStr, &Token))
 				{
 					ServiceProvider.Pin()->GetService<ICredentialsService>()->SetJiraToken(MoveTemp(Token));
-					UE_LOG(LogSubmitToolDebug, Log, TEXT("Obtained Jira Access Token correctly."));
+					UE_LOGF(LogSubmitToolDebug, Log, "Obtained Jira Access Token correctly.");
 					InCallback(true);
 					return;
 				}
 				else
 				{
-					UE_LOG(LogSubmitTool, Error, TEXT("Failed to parse Jira OAuth Token."))
-					UE_LOG(LogSubmitToolDebug, Error, TEXT("%s"), *HttpResponse->GetContentAsString());
+					UE_LOGF(LogSubmitTool, Error, "Failed to parse Jira OAuth Token.")
+					UE_LOGF(LogSubmitToolDebug, Error, "%ls", *HttpResponse->GetContentAsString());
 
 				}
 			}
 			else
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Received failed %d jira response."), HttpResponse->GetResponseCode())
-				UE_LOG(LogSubmitToolDebug, Error, TEXT("%s"), *HttpResponse->GetContentAsString());
+				UE_LOGF(LogSubmitTool, Error, "Received failed %d jira response.", HttpResponse->GetResponseCode())
+				UE_LOGF(LogSubmitToolDebug, Error, "%ls", *HttpResponse->GetContentAsString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Invalid jira response."));
+			UE_LOGF(LogSubmitTool, Error, "Invalid jira response.");
 		}
 
 		InCallback(false);
@@ -493,7 +493,7 @@ void FJiraService::RefreshOAuthToken(TFunction<void(bool)> InCallback)
 
 	if (!Token.IsValid() || Token->Refresh_Token.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("No Jira refresh token available, re-authentication required."));
+		UE_LOGF(LogSubmitTool, Warning, "No Jira refresh token available, re-authentication required.");
 		InCallback(false);
 		return;
 	}
@@ -521,7 +521,7 @@ void FJiraService::RefreshOAuthToken(TFunction<void(bool)> InCallback)
 		bool bSuccess = false;
 		if (!bSucceeded)
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Failed to refresh Jira OAuth token."));			
+			UE_LOGF(LogSubmitTool, Error, "Failed to refresh Jira OAuth token.");			
 		}
 		else
 		{
@@ -533,19 +533,19 @@ void FJiraService::RefreshOAuthToken(TFunction<void(bool)> InCallback)
 					if (FJsonObjectConverter::JsonObjectStringToUStruct<FJiraToken>(*HttpResponse->GetContentAsString(), &NewToken))
 					{
 						ServiceProvider.Pin()->GetService<ICredentialsService>()->SetJiraToken(MoveTemp(NewToken));
-						UE_LOG(LogSubmitTool, Log, TEXT("Jira access token refreshed successfully."));
+						UE_LOGF(LogSubmitTool, Log, "Jira access token refreshed successfully.");
 						bSuccess = true;
 					}
 					else
 					{
-						UE_LOG(LogSubmitTool, Error, TEXT("Failed to parse refreshed Jira OAuth token."));
-						UE_LOG(LogSubmitToolDebug, Error, TEXT("%s"), *HttpResponse->GetContentAsString());
+						UE_LOGF(LogSubmitTool, Error, "Failed to parse refreshed Jira OAuth token.");
+						UE_LOGF(LogSubmitToolDebug, Error, "%ls", *HttpResponse->GetContentAsString());
 					}
 				}
 				else
 				{
-					UE_LOG(LogSubmitTool, Error, TEXT("Jira token refresh failed with code %d."), HttpResponse->GetResponseCode());
-					UE_LOG(LogSubmitToolDebug, Error, TEXT("%s"), *HttpResponse->GetContentAsString());
+					UE_LOGF(LogSubmitTool, Error, "Jira token refresh failed with code %d.", HttpResponse->GetResponseCode());
+					UE_LOGF(LogSubmitToolDebug, Error, "%ls", *HttpResponse->GetContentAsString());
 				}
 			}
 		}
@@ -571,7 +571,7 @@ void FJiraService::GetIssueAndCreateServiceDeskRequest(const FString& Key, const
 		return;
 	}
 
-	UE_LOG(LogSubmitTool, Log, TEXT("Requesting Information for linked Jira issue %s"), *Key);
+	UE_LOGF(LogSubmitTool, Log, "Requesting Information for linked Jira issue %ls", *Key);
 	
 	FHttpModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
 	FHttpRequestRef HttpRequest = HttpModule.Get().CreateRequest();
@@ -606,12 +606,12 @@ void FJiraService::GetIssueAndCreateServiceDeskRequest_HttpRequestComplete(FHttp
 	{
 		if(HttpResponse.IsValid())
 		{
-			UE_LOG(LogSubmitTool, Log, TEXT("Unable to retrieve Base JIRA issue information. Summary will be created with the current CL description instead. Failed with code %d"), HttpResponse->GetResponseCode());
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Unable to retrieve JIRA issue information. Summary will be created with the current CL description instead. Failed with code %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+			UE_LOGF(LogSubmitTool, Log, "Unable to retrieve Base JIRA issue information. Summary will be created with the current CL description instead. Failed with code %d", HttpResponse->GetResponseCode());
+			UE_LOGF(LogSubmitToolDebug, Log, "Unable to retrieve JIRA issue information. Summary will be created with the current CL description instead. Failed with code %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 		}
 		else
 		{
-			UE_LOG(LogSubmitTool, Warning, TEXT("Unable to retrieve Base JIRA issue information. Unknown failure"));
+			UE_LOGF(LogSubmitTool, Warning, "Unable to retrieve Base JIRA issue information. Unknown failure");
 		}
 	}
 	else
@@ -621,15 +621,15 @@ void FJiraService::GetIssueAndCreateServiceDeskRequest_HttpRequestComplete(FHttp
 			if(EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 			{
 				FString ResponseStr = HttpResponse->GetContentAsString();
-				UE_LOG(LogSubmitToolDebug, Log, TEXT("Obtained information from Jira Issue %s"), *ResponseStr);
+				UE_LOGF(LogSubmitToolDebug, Log, "Obtained information from Jira Issue %ls", *ResponseStr);
 
 				TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseStr);
 				FJsonSerializer::Deserialize(Reader, RootJsonObject);
 			}
 			else
 			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("Unable to retrieve Base JIRA issue information."));
-				UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unable to retrieve Base JIRA issue information. Failed with code %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+				UE_LOGF(LogSubmitTool, Warning, "Unable to retrieve Base JIRA issue information.");
+				UE_LOGF(LogSubmitToolDebug, Warning, "Unable to retrieve Base JIRA issue information. Failed with code %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 			}
 		}
 	}
@@ -640,7 +640,7 @@ void FJiraService::GetIssueAndCreateServiceDeskRequest_HttpRequestComplete(FHttp
 
 void FJiraService::CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJsonObject, const FString& Description, const FString& SwarmURL, const FString& InCurrentStream, const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& InIntegrationOptions, const FOnBooleanValueChanged OnComplete)
 {
-	UE_LOG(LogSubmitTool, Log, TEXT("Requesting creation of Jira ServiceDesk ticket..."));
+	UE_LOGF(LogSubmitTool, Log, "Requesting creation of Jira ServiceDesk ticket...");
 	FHttpModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
 	ServiceDeskRequest = HttpModule.Get().CreateRequest();
 
@@ -772,7 +772,7 @@ void FJiraService::CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJs
 	TSharedRef<TJsonWriter<TCHAR>> JsonWriter = TJsonWriterFactory<>::Create(&BodyString);
 	FJsonSerializer::Serialize(RequestJson.ToSharedRef(), JsonWriter);
 
-	UE_LOG(LogSubmitToolDebug, Log, TEXT("Create Jira request body:\n%s"), *BodyString);
+	UE_LOGF(LogSubmitToolDebug, Log, "Create Jira request body:\n%ls", *BodyString);
 
 	ServiceDeskRequest->SetContentAsString(BodyString);
 
@@ -785,11 +785,11 @@ void FJiraService::CreateServiceDeskRequest_HttpRequestComplete(FHttpRequestPtr 
 	{
 		if(HttpResponse.IsValid())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Unable to create JIRA service desk. Failed with code %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+			UE_LOGF(LogSubmitTool, Error, "Unable to create JIRA service desk. Failed with code %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 		}
 		else
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Unable to create JIRA service desk. Unknown failure"));
+			UE_LOGF(LogSubmitTool, Error, "Unable to create JIRA service desk. Unknown failure");
 		}
 		OnComplete.ExecuteIfBound(false);
 		return;
@@ -803,7 +803,7 @@ void FJiraService::CreateServiceDeskRequest_HttpRequestComplete(FHttpRequestPtr 
 			TSharedPtr<FJsonObject> JsonObj;
 			if(!FJsonSerializer::Deserialize(Reader, JsonObj))
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Unable to deserialize swarm create response"));
+				UE_LOGF(LogSubmitTool, Error, "Unable to deserialize swarm create response");
 				OnComplete.ExecuteIfBound(false);
 				return;
 			}
@@ -817,14 +817,14 @@ void FJiraService::CreateServiceDeskRequest_HttpRequestComplete(FHttpRequestPtr 
 			}
 
 			// If the service desk request was created successfully
-			UE_LOG(LogSubmitTool, Log, TEXT("Jira service desk ticket creation was successful: %s %s"), *CreatedTicketId, *WebLink);
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Jira service desk ticket creation was successful\n%s"), *HttpResponse->GetContentAsString());
+			UE_LOGF(LogSubmitTool, Log, "Jira service desk ticket creation was successful: %ls %ls", *CreatedTicketId, *WebLink);
+			UE_LOGF(LogSubmitToolDebug, Log, "Jira service desk ticket creation was successful\n%ls", *HttpResponse->GetContentAsString());
 			FDialogFactory::ShowInformationDialog(FText::FromString(TEXT("Integration Request Successful")), FText::FromString(TEXT("The Integration has sucessfully been requested!")));			
 			OnComplete.ExecuteIfBound(true);
 		}
 		else
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Unable to create JIRA service desk. Failed with code %d\nResponse: %s"), HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
+			UE_LOGF(LogSubmitTool, Error, "Unable to create JIRA service desk. Failed with code %d\nResponse: %ls", HttpResponse->GetResponseCode(), *HttpResponse->GetContentAsString());
 			FDialogFactory::ShowInformationDialog(FText::FromString(TEXT("Integration Request FAILED")), FText::FromString(TEXT("Unable to create JIRA service desk ticket.\nPlease check the logs for more info.")));
 			OnComplete.ExecuteIfBound(false);
 		}

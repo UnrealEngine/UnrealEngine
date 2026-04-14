@@ -126,14 +126,14 @@ static FAutoConsoleCommand CVarGDKDumpDLC(
 		FGDKPlatformDLCModule* Module = FModuleManager::LoadModulePtr<FGDKPlatformDLCModule>("GDKPlatformDLC");
 		if (Module != nullptr && Module->DLCHandler.IsValid())
 		{
-			UE_LOG( LogPlatformDLC, Log, TEXT("%s"), *Module->DLCHandler->Debug_GetStateDescription() );
+			UE_LOGF( LogPlatformDLC, Log, "%ls", *Module->DLCHandler->Debug_GetStateDescription() );
 
 			int PackageIndex = 0;
 			FString PackageDescription;
 			FColor PackageColor;
 			while (Module->DLCHandler->Debug_GetPackageDescription(PackageIndex++, PackageDescription, PackageColor) )
 			{
-				UE_LOG( LogPlatformDLC, Log, TEXT("%s"), *PackageDescription);
+				UE_LOGF( LogPlatformDLC, Log, "%ls", *PackageDescription);
 			}
 		}
 	})

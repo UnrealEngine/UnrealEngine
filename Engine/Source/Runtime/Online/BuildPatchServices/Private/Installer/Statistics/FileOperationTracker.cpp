@@ -197,12 +197,12 @@ namespace BuildPatchServices
 
 	void FFileOperationTracker::LogOperationState(const FFileOperation* FileOperation)
 	{
-		UE_LOG(LogFileOperationTracker, Log, TEXT("LogFileOperationTracker: file %s state %s."), *FileOperation->Filename, LexToString(FileOperation->CurrentState));
+		UE_LOGF(LogFileOperationTracker, Log, "LogFileOperationTracker: file %ls state %ls.", *FileOperation->Filename, LexToString(FileOperation->CurrentState));
 	}
 
 	void FFileOperationTracker::LogOperationState(const FFileOperation* FileOperation, const FByteRange& ByteRange)
 	{
-		UE_LOG(LogFileOperationTracker, Log, TEXT("LogFileOperationTracker: file %s state %s start %llu end %llu offset + size %llu."), *FileOperation->Filename, LexToString(FileOperation->CurrentState), ByteRange.Key, ByteRange.Value, FileOperation->Offest + FileOperation->Size);
+		UE_LOGF(LogFileOperationTracker, Log, "LogFileOperationTracker: file %ls state %ls start %llu end %llu offset + size %llu.", *FileOperation->Filename, LexToString(FileOperation->CurrentState), ByteRange.Key, ByteRange.Value, FileOperation->Offest + FileOperation->Size);
 	}
 
 	void FFileOperationTracker::ProcessMessage(FOperationInitialiser& Message)
@@ -299,7 +299,7 @@ namespace BuildPatchServices
 			}
 			else
 			{
-				UE_LOG(LogFileOperationTracker, Error, TEXT("LogFileOperationTracker: Failed to get manifest for file %s"), *Filename);
+				UE_LOGF(LogFileOperationTracker, Error, "LogFileOperationTracker: Failed to get manifest for file %ls", *Filename);
 				DummyOperationStates.Emplace(Filename, FGuid(), 0, 0, EFileOperationState::Unknown);
 			}
 		}

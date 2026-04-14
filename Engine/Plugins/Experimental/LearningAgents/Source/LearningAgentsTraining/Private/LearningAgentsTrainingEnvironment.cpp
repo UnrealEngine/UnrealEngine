@@ -19,13 +19,13 @@ ULearningAgentsTrainingEnvironment* ULearningAgentsTrainingEnvironment::MakeTrai
 {
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeTrainer: InManager is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeTrainer: InManager is nullptr.");
 		return nullptr;
 	}
 
 	if (!Class)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeTrainer: Class is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeTrainer: Class is nullptr.");
 		return nullptr;
 	}
 
@@ -43,13 +43,13 @@ void ULearningAgentsTrainingEnvironment::SetupTrainingEnvironment(ULearningAgent
 {
 	if (IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup already run!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup already run!", *GetName());
 		return;
 	}
 
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InManager is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InManager is nullptr.", *GetName());
 		return;
 	}
 
@@ -86,7 +86,7 @@ void ULearningAgentsTrainingEnvironment::OnAgentsAdded_Implementation(const TArr
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -103,7 +103,7 @@ void ULearningAgentsTrainingEnvironment::OnAgentsRemoved_Implementation(const TA
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -120,7 +120,7 @@ void ULearningAgentsTrainingEnvironment::OnAgentsReset_Implementation(const TArr
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -139,7 +139,7 @@ void ULearningAgentsTrainingEnvironment::OnAgentsManagerTick_Implementation(cons
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -151,7 +151,7 @@ void ULearningAgentsTrainingEnvironment::OnAgentsManagerTick_Implementation(cons
 
 void ULearningAgentsTrainingEnvironment::GatherAgentReward_Implementation(float& OutReward, const int32 AgentId)
 {
-	UE_LOG(LogLearning, Error, TEXT("%s: GatherAgentReward function must be overridden!"), *GetName());
+	UE_LOGF(LogLearning, Error, "%ls: GatherAgentReward function must be overridden!", *GetName());
 	OutReward = 0.0f;
 }
 
@@ -169,7 +169,7 @@ void ULearningAgentsTrainingEnvironment::GatherAgentRewards_Implementation(TArra
 
 void ULearningAgentsTrainingEnvironment::GatherAgentCompletion_Implementation(ELearningAgentsCompletion& OutCompletion, const int32 AgentId)
 {
-	UE_LOG(LogLearning, Error, TEXT("%s: GatherAgentCompletion function must be overridden!"), *GetName());
+	UE_LOGF(LogLearning, Error, "%ls: GatherAgentCompletion function must be overridden!", *GetName());
 	OutCompletion = ELearningAgentsCompletion::Running;
 }
 
@@ -187,7 +187,7 @@ void ULearningAgentsTrainingEnvironment::GatherAgentCompletions_Implementation(T
 
 void ULearningAgentsTrainingEnvironment::ResetAgentEpisode_Implementation(const int32 AgentId)
 {
-	UE_LOG(LogLearning, Error, TEXT("%s: ResetAgentEpisode function must be overridden!"), *GetName());
+	UE_LOGF(LogLearning, Error, "%ls: ResetAgentEpisode function must be overridden!", *GetName());
 }
 
 void ULearningAgentsTrainingEnvironment::ResetAgentEpisodes_Implementation(const TArray<int32>& AgentIds)
@@ -204,13 +204,13 @@ void ULearningAgentsTrainingEnvironment::GatherRewards()
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	TArray<int32> ValidAgentIds = Manager->GetAllAgentIds();
@@ -221,7 +221,7 @@ void ULearningAgentsTrainingEnvironment::GatherRewards()
 
 	if (ValidAgentSet.Num() != RewardBuffer.Num())
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: Not enough rewards added by GetAgentRewards. Expected %i, Got %i."), *GetName(), ValidAgentSet.Num(), RewardBuffer.Num());
+		UE_LOGF(LogLearning, Warning, "%ls: Not enough rewards added by GetAgentRewards. Expected %i, Got %i.", *GetName(), ValidAgentSet.Num(), RewardBuffer.Num());
 		return;
 	}
 
@@ -236,7 +236,7 @@ void ULearningAgentsTrainingEnvironment::GatherRewards()
 		}
 		else
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Got invalid reward for agent %i: %f."), *GetName(), ValidAgentSet[AgentIdx], RewardValue);
+			UE_LOGF(LogLearning, Warning, "%ls: Got invalid reward for agent %i: %f.", *GetName(), ValidAgentSet[AgentIdx], RewardValue);
 			continue;
 		}
 	}
@@ -248,13 +248,13 @@ void ULearningAgentsTrainingEnvironment::GatherCompletions()
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	TArray<int32> ValidAgentIds = Manager->GetAllAgentIds();
@@ -265,7 +265,7 @@ void ULearningAgentsTrainingEnvironment::GatherCompletions()
 
 	if (ValidAgentSet.Num() != CompletionBuffer.Num())
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: Not enough completions added by GetAgentCompletions. Expected %i, Got %i."), *GetName(), ValidAgentSet.Num(), CompletionBuffer.Num());
+		UE_LOGF(LogLearning, Warning, "%ls: Not enough completions added by GetAgentCompletions. Expected %i, Got %i.", *GetName(), ValidAgentSet.Num(), CompletionBuffer.Num());
 		return;
 	}
 
@@ -280,13 +280,13 @@ bool ULearningAgentsTrainingEnvironment::HasReward(const int32 AgentId) const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return false;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return false;
 	}
 
@@ -297,13 +297,13 @@ bool ULearningAgentsTrainingEnvironment::HasCompletion(const int32 AgentId) cons
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return false;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return false;
 	}
 
@@ -314,19 +314,19 @@ float ULearningAgentsTrainingEnvironment::GetReward(const int32 AgentId) const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0.0f;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return 0.0f;
 	}
 
 	if (RewardIteration[AgentId] == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Agent with id %d has not evaluated rewards. Did you run EvaluateRewards?"), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: Agent with id %d has not evaluated rewards. Did you run EvaluateRewards?", *GetName(), AgentId);
 		return 0.0f;
 	}
 
@@ -337,19 +337,19 @@ ELearningAgentsCompletion ULearningAgentsTrainingEnvironment::GetCompletion(cons
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return ELearningAgentsCompletion::Running;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return ELearningAgentsCompletion::Running;
 	}
 
 	if (CompletionIteration[AgentId] == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Agent with id %d has not evaluated completions. Did you run EvaluateCompletions?"), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: Agent with id %d has not evaluated completions. Did you run EvaluateCompletions?", *GetName(), AgentId);
 		return ELearningAgentsCompletion::Running;
 	}
 
@@ -360,13 +360,13 @@ float ULearningAgentsTrainingEnvironment::GetEpisodeTime(const int32 AgentId) co
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0.0f;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return 0.0f;
 	}
 

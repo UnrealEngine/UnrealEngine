@@ -601,7 +601,7 @@ void UProceduralMeshComponent::CreateMeshSection(int32 SectionIndex, const TArra
 	}
 	if (NumDegenerateTriangles > 0)
 	{
-		UE_LOG(LogProceduralComponent, Warning, TEXT("Detected %d degenerate triangle%s with non-unique vertex indices for created mesh section in '%s'; degenerate triangles will be dropped."),
+		UE_LOGF(LogProceduralComponent, Warning, "Detected %d degenerate triangle%ls with non-unique vertex indices for created mesh section in '%ls'; degenerate triangles will be dropped.",
 			   NumDegenerateTriangles, NumDegenerateTriangles > 1 ? TEXT("s") : TEXT(""), *GetFullName());
 	}
 
@@ -762,7 +762,7 @@ void UProceduralMeshComponent::UpdateMeshSection(int32 SectionIndex, const TArra
 		}
 		else
 		{
-			UE_LOG(LogProceduralComponent, Error, TEXT("Trying to update a procedural mesh component section with a different number of vertices [Previous: %i, New: %i] (clear and recreate mesh section instead)"), PreviousNumVerts, NumVerts);
+			UE_LOGF(LogProceduralComponent, Error, "Trying to update a procedural mesh component section with a different number of vertices [Previous: %i, New: %i] (clear and recreate mesh section instead)", PreviousNumVerts, NumVerts);
 		}
 	}
 }

@@ -115,7 +115,7 @@ void UMoviePipelineAccumulationDOFPass::RenderSample_GameThreadImpl(const FMovie
 
 	if (!ApertureSampler || !ApertureSampler->IsInitialized())
 	{
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("ApertureSampler not initialized"));
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "ApertureSampler not initialized");
 		return;
 	}
 
@@ -324,7 +324,7 @@ void UMoviePipelineAccumulationDOFPass::RenderSingleApertureSample(
 
 	if (!ViewFamily.IsValid())
 	{
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("Failed to create view family for sample %d"), SampleIndex);
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "Failed to create view family for sample %d", SampleIndex);
 		CaptureExtension.Reset();
 		return;
 	}
@@ -333,7 +333,7 @@ void UMoviePipelineAccumulationDOFPass::RenderSingleApertureSample(
 
 	if (!ViewRenderTarget.IsValid())
 	{
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("Failed to get view render target for sample %d"), SampleIndex);
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "Failed to get view render target for sample %d", SampleIndex);
 		CaptureExtension.Reset();
 		return;
 	}
@@ -342,14 +342,14 @@ void UMoviePipelineAccumulationDOFPass::RenderSingleApertureSample(
 
 	if (!RenderTarget)
 	{
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("Failed to get render target resource for sample %d"), SampleIndex);
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "Failed to get render target resource for sample %d", SampleIndex);
 		CaptureExtension.Reset();
 		return;
 	}
 
 	if (ViewFamily->Views.Num() == 0)
 	{
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("ViewFamily has no views for sample %d"), SampleIndex);
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "ViewFamily has no views for sample %d", SampleIndex);
 		CaptureExtension.Reset();
 		return;
 	}
@@ -461,7 +461,7 @@ void UMoviePipelineAccumulationDOFPass::RenderInjectionAndSubmit(
 
 	if (!NormalizedRT)
 	{
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("No normalized render target available for injection pass"));
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "No normalized render target available for injection pass");
 		return;
 	}
 
@@ -508,7 +508,7 @@ void UMoviePipelineAccumulationDOFPass::RenderInjectionAndSubmit(
 	if (!ViewFamily.IsValid())
 	{
 		InjectionExtension.Reset();
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("Failed to create view family for injection pass"));
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "Failed to create view family for injection pass");
 		return;
 	}
 
@@ -517,7 +517,7 @@ void UMoviePipelineAccumulationDOFPass::RenderInjectionAndSubmit(
 	if (!ViewRenderTarget.IsValid())
 	{
 		InjectionExtension.Reset();
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("Failed to get view render target for injection pass"));
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "Failed to get view render target for injection pass");
 		return;
 	}
 
@@ -526,14 +526,14 @@ void UMoviePipelineAccumulationDOFPass::RenderInjectionAndSubmit(
 	if (!RenderTarget)
 	{
 		InjectionExtension.Reset();
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("Failed to get render target resource for injection pass"));
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "Failed to get render target resource for injection pass");
 		return;
 	}
 
 	if (ViewFamily->Views.Num() == 0)
 	{
 		InjectionExtension.Reset();
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("ViewFamily has no views for injection pass"));
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "ViewFamily has no views for injection pass");
 		return;
 	}
 
@@ -678,7 +678,7 @@ void UMoviePipelineAccumulationDOFPass::InitializeSampler()
 
 	if (!ApertureSampler->Initialize(Config, CameraState))
 	{
-		UE_LOG(LogAccumulationDOFMRQ, Error, TEXT("Failed to initialize ApertureSampler"));
+		UE_LOGF(LogAccumulationDOFMRQ, Error, "Failed to initialize ApertureSampler");
 
 		ApertureSampler->Shutdown();
 		ApertureSampler = nullptr;
@@ -705,7 +705,7 @@ void UMoviePipelineAccumulationDOFPass::UpdateCameraDependentState()
 	}
 	else if (!bCameraParamsInitialized)
 	{
-		UE_LOG(LogAccumulationDOFMRQ, Warning, TEXT("No CineCameraActor found. Using default values."));
+		UE_LOGF(LogAccumulationDOFMRQ, Warning, "No CineCameraActor found. Using default values.");
 		bCameraParamsInitialized = true;
 	}
 }
@@ -721,7 +721,7 @@ void UMoviePipelineAccumulationDOFPass::ValidateStateImpl()
 
 	if (bOverrideNumApertureSamples && NumApertureSamples < 1)
 	{
-		UE_LOG(LogAccumulationDOFMRQ, Warning, TEXT("NumApertureSamples must be at least 1. Using 1."));
+		UE_LOGF(LogAccumulationDOFMRQ, Warning, "NumApertureSamples must be at least 1. Using 1.");
 		NumApertureSamples = 1;
 	}
 }
@@ -998,7 +998,7 @@ void UMoviePipelineAccumulationDOFPass::SaveDebugEXR(int32 FrameNumber)
 			FString FilenamePrePP = FString::Printf(TEXT("MRQ_Frame%04d_PrePP.exr"), FrameNumber);
 			UKismetRenderingLibrary::ExportRenderTarget(this, NormalizedRT, Directory, FilenamePrePP);
 
-			UE_LOG(LogAccumulationDOFMRQ, Verbose, TEXT("Saved %s/%s"), *Directory, *FilenamePrePP);
+			UE_LOGF(LogAccumulationDOFMRQ, Verbose, "Saved %ls/%ls", *Directory, *FilenamePrePP);
 		}
 	}
 
@@ -1012,6 +1012,6 @@ void UMoviePipelineAccumulationDOFPass::SaveDebugEXR(int32 FrameNumber)
 		FString FilenamePostPP = FString::Printf(TEXT("MRQ_Frame%04d_PostPP.exr"), FrameNumber);
 		UKismetRenderingLibrary::ExportRenderTarget(this, ViewRenderTarget.Get(), Directory, FilenamePostPP);
 
-		UE_LOG(LogAccumulationDOFMRQ, Verbose, TEXT("Saved %s/%s"), *Directory, *FilenamePostPP);
+		UE_LOGF(LogAccumulationDOFMRQ, Verbose, "Saved %ls/%ls", *Directory, *FilenamePostPP);
 	}
 }

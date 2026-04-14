@@ -1123,7 +1123,7 @@ void FRHIThreadTrack::CacheSplitFromTask(const IRenderTraceProvider& Provider, u
 
 	if (PrevTaskID == INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Translate task %llx (permanent ID %x) split from %llx: could not find previous task."), Task.AppID, TaskID, FirstCmdList.TranslatePrevJobAppID);
+		UE_LOGF(LogRenderTrace, Warning, "Translate task %llx (permanent ID %x) split from %llx: could not find previous task.", Task.AppID, TaskID, FirstCmdList.TranslatePrevJobAppID);
 		Task.SplitFromTranslateTaskID = RELATED_TRANSLATE_JOB_NOT_FOUND;
 		return;
 	}
@@ -1131,7 +1131,7 @@ void FRHIThreadTrack::CacheSplitFromTask(const IRenderTraceProvider& Provider, u
 	const FRHITranslateTask& PrevTask = Provider.GetRHITranslateTask(PrevTaskID);
 	if (PrevTask.Type != ERHITranslateTaskType::Translate)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Translate task %llx (permanent ID %x) split from %llx: found previous task with permanent ID %x, but it's not a translate task."),
+		UE_LOGF(LogRenderTrace, Warning, "Translate task %llx (permanent ID %x) split from %llx: found previous task with permanent ID %x, but it's not a translate task.",
 			Task.AppID, TaskID, FirstCmdList.TranslatePrevJobAppID, PrevTaskID);
 		Task.SplitFromTranslateTaskID = RELATED_TRANSLATE_JOB_NOT_FOUND;
 		return;
@@ -1139,7 +1139,7 @@ void FRHIThreadTrack::CacheSplitFromTask(const IRenderTraceProvider& Provider, u
 
 	if (PrevTask.SplitToTranslateTaskID != INVALID_EVENT_ID && PrevTask.SplitToTranslateTaskID != TaskID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Translate task %llx (permanent ID %x) split from %llx: found previous task with permanent ID %x which already has a different split to ID: %x."),
+		UE_LOGF(LogRenderTrace, Warning, "Translate task %llx (permanent ID %x) split from %llx: found previous task with permanent ID %x which already has a different split to ID: %x.",
 			Task.AppID, TaskID, FirstCmdList.TranslatePrevJobAppID, PrevTaskID, PrevTask.SplitToTranslateTaskID);
 		Task.SplitFromTranslateTaskID = RELATED_TRANSLATE_JOB_NOT_FOUND;
 		return;

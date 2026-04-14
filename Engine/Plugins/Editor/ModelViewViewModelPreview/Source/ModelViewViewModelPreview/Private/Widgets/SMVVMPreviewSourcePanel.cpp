@@ -311,7 +311,7 @@ namespace UE::MVVM::Private
 
 		if (!Entry->Implements<UNotifyFieldValueChanged>())
 		{
-			UE_LOG(LogMVVM, Error, TEXT("Object selected for dump does not implement INotifyFieldValueChanged. [%s]"), *Entry->GetPathName());
+			UE_LOGF(LogMVVM, Error, "Object selected for dump does not implement INotifyFieldValueChanged. [%ls]", *Entry->GetPathName());
 			return;
 		}
 
@@ -319,7 +319,7 @@ namespace UE::MVVM::Private
 
 		if (!DesktopPlatform)
 		{
-			UE_LOG(LogMVVM, Error, TEXT("Unable to retrieve desktop platform instance."));
+			UE_LOGF(LogMVVM, Error, "Unable to retrieve desktop platform instance.");
 			return;
 		}
 

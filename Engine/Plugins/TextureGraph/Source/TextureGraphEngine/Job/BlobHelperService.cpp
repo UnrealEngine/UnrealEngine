@@ -43,6 +43,6 @@ void BlobHelperService::Add(BlobRef InBlobObj)
 	if (BlobObj->GetBufferRef()->Descriptor().bIsTransient) 
 		return;
 
-	//UE_LOG(LogIdle_Svc, Log, TEXT("Added for hashing: %s [Hash: %llu]"), *blob->Name(), blobHash->Value());
+	//UE_LOGF(LogIdle_Svc, Log, "Added for hashing: %ls [Hash: %llu]", *blob->Name(), blobHash->Value());
 	Blobs.push_back(BlobObj);
 }

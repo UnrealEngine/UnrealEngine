@@ -460,7 +460,7 @@ bool UInterchangeDatasmithTranslator::Translate(UInterchangeBaseNodeContainer& B
 
 	int ElapsedMin = int(ElapsedSeconds / 60.0);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-	UE_LOG(LogInterchangeDatasmith, Log, TEXT("Translation of %s in[%d min %.3f s]"), *FileName, ElapsedMin, ElapsedSeconds);
+	UE_LOGF(LogInterchangeDatasmith, Log, "Translation of %ls in[%d min %.3f s]", *FileName, ElapsedMin, ElapsedSeconds);
 
 	return true;
 }
@@ -956,7 +956,7 @@ void UInterchangeDatasmithTranslator::ImportFinish()
 	int ElapsedMin = int(ElapsedSeconds / 60.0);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
 
-	UE_LOG(LogInterchangeDatasmith, Log, TEXT("Imported %s in [%d min %.3f s]"), *FileName, ElapsedMin, ElapsedSeconds);
+	UE_LOGF(LogInterchangeDatasmith, Log, "Imported %ls in [%d min %.3f s]", *FileName, ElapsedMin, ElapsedSeconds);
 
 	// Remove dependency on created static meshes
 	StaticMeshDataNode->AdditionalDataMap.Reset();

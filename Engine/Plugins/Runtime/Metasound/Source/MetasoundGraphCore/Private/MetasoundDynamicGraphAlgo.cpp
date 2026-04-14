@@ -163,12 +163,12 @@ namespace Metasound
 						}
 						else if (InOutGraphOperatorData.VertexData.GetOutputs().IsVertexBound(VertexName))
 						{
-							UE_LOG(LogMetaSound, Error, TEXT("Output vertex (%s) lost data reference after rebinding graph"), *VertexName.ToString());
+							UE_LOGF(LogMetaSound, Error, "Output vertex (%ls) lost data reference after rebinding graph", *VertexName.ToString());
 						}
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Failed to update graph operator outputs. Could not find output operator info with ID %s for vertex %s"), *LexToString(OperatorID), *VertexName.ToString());
+						UE_LOGF(LogMetaSound, Error, "Failed to update graph operator outputs. Could not find output operator info with ID %ls for vertex %ls", *LexToString(OperatorID), *VertexName.ToString());
 					}
 				}
 			}
@@ -288,7 +288,7 @@ namespace Metasound
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to rebind graph operator state. Could not find operator info with ID %s"), *LexToString(Current.OperatorID));
+					UE_LOGF(LogMetaSound, Error, "Failed to rebind graph operator state. Could not find operator info with ID %ls", *LexToString(Current.OperatorID));
 				}
 			}
 		}
@@ -481,7 +481,7 @@ namespace Metasound
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("No input operator exists for input vertex %s"), *VertexName.ToString());
+						UE_LOGF(LogMetaSound, Error, "No input operator exists for input vertex %ls", *VertexName.ToString());
 					}
 				}
 

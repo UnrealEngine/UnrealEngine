@@ -76,7 +76,7 @@ namespace UE::StateTree::InstanceData::Private
 			NewInstance->Serialize(ReaderProxy);
 
 			const UStateTree* OuterStateTree = Instance->GetTypedOuter<UStateTree>();
-			UE_LOG(LogStateTree, Display, TEXT("FStateTreeInstanceData: Duplicating '%s' with old class '%s' as '%s', potential data loss. Please resave State Tree asset %s."),
+			UE_LOGF(LogStateTree, Display, "FStateTreeInstanceData: Duplicating '%ls' with old class '%ls' as '%ls', potential data loss. Please resave State Tree asset %ls.",
 				*GetFullNameSafe(Instance), *GetNameSafe(InstanceClass), *GetNameSafe(AuthoritativeClass), *GetFullNameSafe(OuterStateTree));
 
 			return NewInstance;
@@ -712,9 +712,9 @@ uint32 FStateTreeInstanceStorage::GenerateUniqueId()
 #if WITH_STATETREE_TRACE && DO_ENSURE
 		ensureAlwaysMsgf(false, TEXT("The unique id overflow. Id:%d Serial:%d"), ExecutionState.InstanceDebugId.Id, ExecutionState.InstanceDebugId.SerialNumber);
 #elif WITH_STATETREE_TRACE
-	UE_LOG(LogStateTree, Error, TEXT("The unique id overflow. Id:%d Serial:%d"), ExecutionState.InstanceDebugId.Id, ExecutionState.InstanceDebugId.SerialNumber);
+	UE_LOGF(LogStateTree, Error, "The unique id overflow. Id:%d Serial:%d", ExecutionState.InstanceDebugId.Id, ExecutionState.InstanceDebugId.SerialNumber);
 #else
-	UE_LOG(LogStateTree, Error, TEXT("The unique id overflow."));
+	UE_LOGF(LogStateTree, Error, "The unique id overflow.");
 #endif
 		NewId = ++UniqueIdGenerator;
 	}

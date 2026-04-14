@@ -33,7 +33,7 @@ TSharedPtr<ITmvMediaEncoder, ESPMode::ThreadSafe> FOpenExrWrapperTmvEncoderFacto
 		return MakeShared<FOpenExrWrapperTmvEncoder, ESPMode::ThreadSafe>(*EncoderOptions);
 	}
 
-	UE_LOG(LogOpenEXRWrapper, Error, TEXT("Unexpected encoder options (%s)."),
+	UE_LOGF(LogOpenEXRWrapper, Error, "Unexpected encoder options (%ls).",
 		InOptions.GetScriptStruct() ? *InOptions.GetScriptStruct()->GetName() : TEXT("<null>"));
 	return nullptr;
 }

@@ -552,7 +552,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 				"Failed to create a new asset {0}."), FText::FromName(Name)));
 			NotificationInfo.ExpireDuration = 10.f;
 			FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-			UE_LOG(LogDataflowEditor, Error, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+			UE_LOGF(LogDataflowEditor, Error, "%ls", *NotificationInfo.Text.Get().ToString());
 			return nullptr;
 		}
 		NewAsset->MarkPackageDirty();
@@ -573,7 +573,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 					"An empty Dataflow will be used to create new asset {1}."), FText::FromString(*DataflowTemplatePath), FText::FromName(Name)));
 				NotificationInfo.ExpireDuration = 10.f;
 				FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-				UE_LOG(LogDataflowEditor, Error, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+				UE_LOGF(LogDataflowEditor, Error, "%ls", *NotificationInfo.Text.Get().ToString());
 			}
 		}
 		if (!DataflowTemplate)
@@ -601,7 +601,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 					"Failed to embed a Dataflow into new asset {0}."), FText::FromName(Name)));
 				NotificationInfo.ExpireDuration = 10.f;
 				FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-				UE_LOG(LogDataflowEditor, Error, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+				UE_LOGF(LogDataflowEditor, Error, "%ls", *NotificationInfo.Text.Get().ToString());
 			}
 		}
 		else
@@ -638,7 +638,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 						"Failed to create a new Dataflow for new asset {0}."), FText::FromName(Name)));
 					NotificationInfo.ExpireDuration = 10.f;
 					FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-					UE_LOG(LogDataflowEditor, Error, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+					UE_LOGF(LogDataflowEditor, Error, "%ls", *NotificationInfo.Text.Get().ToString());
 				}
 			}
 			else
@@ -647,7 +647,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 					"Failed to create a new Dataflow package for new asset {0}."), FText::FromName(Name)));
 				NotificationInfo.ExpireDuration = 10.f;
 				FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-				UE_LOG(LogDataflowEditor, Error, TEXT("%s"), *NotificationInfo.Text.Get().ToString());
+				UE_LOGF(LogDataflowEditor, Error, "%ls", *NotificationInfo.Text.Get().ToString());
 			}
 		}
 		return NewAsset;

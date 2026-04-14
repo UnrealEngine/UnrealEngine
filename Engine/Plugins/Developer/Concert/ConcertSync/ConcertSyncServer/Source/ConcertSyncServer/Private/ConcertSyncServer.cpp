@@ -198,7 +198,7 @@ bool MigrateSessionData(const FConcertSyncSessionDatabase& InSourceDatabase, con
 							// Merge the common activity part with the package event to reconstruct and migrate a package activity.
 							if (!DestDatabase.SetPackageActivity(PackageActivityBasePart, PackageActivityEventPart, InDestSessionFilter.bMetaDataOnly))
 							{
-								UE_LOG(LogConcert, Error, TEXT("Failed to set package activity '%s' on database at '%s': %s"), *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
+								UE_LOGF(LogConcert, Error, "Failed to set package activity '%ls' on database at '%ls': %ls", *LexToString(InActivityId), *DestDatabase.GetFilename(), *DestDatabase.GetLastError());
 							}
 						});
 
@@ -627,7 +627,7 @@ void FConcertSyncServer::DestroyArchivedSession(const FGuid& InArchivedSessionId
 
 void FConcertSyncServer::LogReplicationStreams() const
 {
-	UE_LOG(LogConcert, Log, TEXT("Printing replication streams..."));
+	UE_LOGF(LogConcert, Log, "Printing replication streams...");
 	
 	TWideStringBuilder<2048> StringBuilder;
 	constexpr auto SessionIntent = TEXT("\n");
@@ -662,15 +662,15 @@ void FConcertSyncServer::LogReplicationStreams() const
 		}
 	}
 	
-	UE_LOG(LogConcert, Log, TEXT("%s"), StringBuilder.ToString());
+	UE_LOGF(LogConcert, Log, "%ls", StringBuilder.ToString());
 	// The logs before and after are to have some feedback in case nothing is printed (e.g. no live sessions).
-	UE_LOG(LogConcert, Log, TEXT("Done."));
+	UE_LOGF(LogConcert, Log, "Done.");
 }
 
 void FConcertSyncServer::LogReplicationAuthority() const
 {
 	using namespace UE::ConcertSyncServer::Replication;
-	UE_LOG(LogConcert, Log, TEXT("Printing replication authority..."));
+	UE_LOGF(LogConcert, Log, "Printing replication authority...");
 	
 	TWideStringBuilder<2048> StringBuilder;
 	constexpr auto SessionIntent = TEXT("\n");
@@ -704,9 +704,9 @@ void FConcertSyncServer::LogReplicationAuthority() const
 		}
 	}
 	
-	UE_LOG(LogConcert, Log, TEXT("%s"), StringBuilder.ToString());
+	UE_LOGF(LogConcert, Log, "%ls", StringBuilder.ToString());
 	// The logs before and after are to have some feedback in case nothing is printed (e.g. no live sessions).
-	UE_LOG(LogConcert, Log, TEXT("Done."));
+	UE_LOGF(LogConcert, Log, "Done.");
 }
 
 #undef LOCTEXT_NAMESPACE

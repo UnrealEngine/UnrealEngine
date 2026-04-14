@@ -62,7 +62,7 @@ void USteamSocketsNetConnection::InitLocalConnection(UNetDriver* InDriver, FSock
 
 	if (InDriver == nullptr || InDriver->GetSocketSubsystem() == nullptr)
 	{
-		UE_LOG(LogNet, Error, TEXT("SteamSockets: InitLocalConnection: Unable to get SocketSubsystem"));
+		UE_LOGF(LogNet, Error, "SteamSockets: InitLocalConnection: Unable to get SocketSubsystem");
 		Close();
 		return;
 	}
@@ -71,7 +71,7 @@ void USteamSocketsNetConnection::InitLocalConnection(UNetDriver* InDriver, FSock
 	RemoteAddr = InDriver->GetSocketSubsystem()->GetAddressFromString(InURL.Host);
 	if (!RemoteAddr.IsValid() || !RemoteAddr->IsValid())
 	{
-		UE_LOG(LogNet, Error, TEXT("SteamSockets: Cannot create connection address from NetConnection URL"));
+		UE_LOGF(LogNet, Error, "SteamSockets: Cannot create connection address from NetConnection URL");
 		Close();
 		return;
 	}
@@ -115,7 +115,7 @@ void USteamSocketsNetConnection::LowLevelSend(void* Data, int32 CountBits, FOutP
 		// Make sure that we're within the acceptable size range.
 		if (BytesToSend > k_cbMaxSteamNetworkingSocketsMessageSizeSend)
 		{
-			UE_LOG(LogNet, Error, TEXT("SteamSockets: LowLevelSend: Attempted to send %d bytes of data, which is over the %d maximum"), 
+			UE_LOGF(LogNet, Error, "SteamSockets: LowLevelSend: Attempted to send %d bytes of data, which is over the %d maximum", 
 				BytesToSend, k_cbMaxSteamNetworkingSocketsMessageSizeSend);
 			SocketSub->LastSocketError = SE_EMSGSIZE;
 			return;
@@ -125,13 +125,13 @@ void USteamSocketsNetConnection::LowLevelSend(void* Data, int32 CountBits, FOutP
 		{
 			if (!ConnectionSocket->Send(SendData, BytesToSend, BytesSent))
 			{
-				UE_LOG(LogNet, Warning, TEXT("SteamSockets: LowLevelSend: Could not send %d bytes of data got error %d"), BytesToSend, (int32)SocketSub->GetLastErrorCode());
+				UE_LOGF(LogNet, Warning, "SteamSockets: LowLevelSend: Could not send %d bytes of data got error %d", BytesToSend, (int32)SocketSub->GetLastErrorCode());
 			}
 		}
 	}
 	else if (SocketSub)
 	{
-		UE_LOG(LogNet, Error, TEXT("SteamSockets: LowLevelSend: Attempted to send data over a netconnection that has no socket!"));
+		UE_LOGF(LogNet, Error, "SteamSockets: LowLevelSend: Attempted to send data over a netconnection that has no socket!");
 		SocketSub->LastSocketError = SE_EPROCLIM;
 	}
 }
@@ -201,7 +201,7 @@ void USteamSocketsNetConnection::HandleRecvMessage(void* InData, int32 SizeOfDat
 					Handler->BeginHandshaking();
 				}
 
-				UE_LOG(LogNet, Log, TEXT("SteamSockets: Connectionless handshake complete"));
+				UE_LOGF(LogNet, Log, "SteamSockets: Connectionless handshake complete");
 				bInConnectionlessHandshake = false;
 
 				// Transfer net driver's stateless connection data to the net connection

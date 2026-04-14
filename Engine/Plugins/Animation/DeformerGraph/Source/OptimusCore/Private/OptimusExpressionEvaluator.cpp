@@ -196,7 +196,7 @@ void FExpressionObject::Load(FArchive& Ar)
 			}
 			break;
 		default:
-			UE_LOG(LogOptimusCore, Error, TEXT("Invalid element type found in serialized expression"));
+			UE_LOGF(LogOptimusCore, Error, "Invalid element type found in serialized expression");
 			Ar.SetError();
 			return;
 		}

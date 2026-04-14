@@ -47,13 +47,13 @@ namespace UE::TmvMedia::TranscodeSerialization
 	{
 		if (!InJobSettings)
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Serialize Transcode Job Settings: InJobSettings is null"));
+			UE_LOGF(LogTmvMedia, Error, "Serialize Transcode Job Settings: InJobSettings is null");
 			return false;
 		}
 
 		if (!InEncoderOptions.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Serialize Transcode Job Settings: Encoder options are not initialized"));
+			UE_LOGF(LogTmvMedia, Error, "Serialize Transcode Job Settings: Encoder options are not initialized");
 			return false;
 		}
 		
@@ -62,7 +62,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 		
 		if (!JsonJobSettings.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Serialize Transcode Job Settings: Failed to serialize Job Settings"));
+			UE_LOGF(LogTmvMedia, Error, "Serialize Transcode Job Settings: Failed to serialize Job Settings");
 			return false;
 		}
 
@@ -72,7 +72,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 
 		if (!JsonEncoderOptions.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Serialize Transcode Job Settings: Failed to serialize Encoder Options"));
+			UE_LOGF(LogTmvMedia, Error, "Serialize Transcode Job Settings: Failed to serialize Encoder Options");
 			return false;
 		}
 
@@ -86,7 +86,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&InArchive);
 		if (!FJsonSerializer::Serialize(JsonRoot.ToSharedRef(), Writer))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Serialize Transcode Job Settings: Failed to write json string"));
+			UE_LOGF(LogTmvMedia, Error, "Serialize Transcode Job Settings: Failed to write json string");
 			return false;
 		}
 		return true;
@@ -99,7 +99,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 	{
 		if (!OutJobSettings)
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Deserialize Transcode Job Settings: OutJobSettings is null"));
+			UE_LOGF(LogTmvMedia, Error, "Deserialize Transcode Job Settings: OutJobSettings is null");
 			return false;
 		}
 
@@ -109,14 +109,14 @@ namespace UE::TmvMedia::TranscodeSerialization
 		const TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(&InArchive);
 		if (!FJsonSerializer::Deserialize(JsonReader, JsonRoot) || !JsonRoot.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Couldn't parse json data."));
+			UE_LOGF(LogTmvMedia, Error, "Couldn't parse json data.");
 			return false;
 		}
 		
 		const TSharedPtr<FJsonObject> JobSettings = SafeGetObjectField(*JsonRoot, TEXT("JobSettings"));
 		if (!JobSettings.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Couldn't find \"JobSettings\" in json."));
+			UE_LOGF(LogTmvMedia, Error, "Couldn't find \"JobSettings\" in json.");
 			return false;
 		}
 
@@ -124,7 +124,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 
 		if (!DeserializeFromJson(JobSettings.ToSharedRef(), FTmvMediaTranscodeJobSettings::StaticStruct(), OutJobSettings, ErrorMessage))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Couldn't load job settings from json: %s."), *ErrorMessage.ToString());
+			UE_LOGF(LogTmvMedia, Error, "Couldn't load job settings from json: %ls.", *ErrorMessage.ToString());
 			return false;
 		}
 
@@ -139,37 +139,37 @@ namespace UE::TmvMedia::TranscodeSerialization
 		const UScriptStruct* EncoderOptionsStruct = Cast<UScriptStruct>(EncoderOptionsStructObj);
 		if (!EncoderOptionsStruct)
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Json Parsing FInstancedStruct Property: Unknown Script Type: \"%s\""), *EncoderOptionsStructPath.ToString());
+			UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Unknown Script Type: \"%ls\"", *EncoderOptionsStructPath.ToString());
 			return false;
 		}
 
 		if (!EncoderOptionsStruct->IsChildOf(FTmvMediaEncoderOptions::StaticStruct()))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("EncoderOptionsStruct is not derived from FTmvMediaEncoderOptions: \"%s\""), *EncoderOptionsStruct->GetPathName());
+			UE_LOGF(LogTmvMedia, Error, "EncoderOptionsStruct is not derived from FTmvMediaEncoderOptions: \"%ls\"", *EncoderOptionsStruct->GetPathName());
 			return false;
 		}
 
 		OutEncoderOptions.InitializeAsScriptStruct(EncoderOptionsStruct);
 		if (!OutEncoderOptions.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("FInstancedStruct: Failed to create script type: \"%s\""), *EncoderOptionsStructPath.ToString());
+			UE_LOGF(LogTmvMedia, Error, "FInstancedStruct: Failed to create script type: \"%ls\"", *EncoderOptionsStructPath.ToString());
 			return false;
 		}
 		
 		const TSharedPtr<FJsonObject> EncoderOptions = SafeGetObjectField(*JsonRoot, TEXT("EncoderOptions"));
 		if (!EncoderOptions.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Couldn't find \"EncoderOptions\" in json."));
+			UE_LOGF(LogTmvMedia, Error, "Couldn't find \"EncoderOptions\" in json.");
 			return false;
 		}
 
 		if (!DeserializeFromJson(EncoderOptions.ToSharedRef(), EncoderOptionsStruct, OutEncoderOptions.GetMutablePtr(), ErrorMessage))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Couldn't load \"EncoderOptions\" from json: %s."), *ErrorMessage.ToString());
+			UE_LOGF(LogTmvMedia, Error, "Couldn't load \"EncoderOptions\" from json: %ls.", *ErrorMessage.ToString());
 			return false;
 		}
 
-		UE_LOG(LogTmvMedia, Verbose, TEXT("EncoderOptions and JobSettings successfully loaded from json."));
+		UE_LOGF(LogTmvMedia, Verbose, "EncoderOptions and JobSettings successfully loaded from json.");
 		return true;
 	}
 	
@@ -182,7 +182,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 		
 		if (!TranscodeListJson.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Failed to serialize Transcode List to json"));
+			UE_LOGF(LogTmvMedia, Error, "Failed to serialize Transcode List to json");
 			return false;
 		}
 
@@ -194,7 +194,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&InArchive);
 		if (!FJsonSerializer::Serialize(JsonRoot.ToSharedRef(), Writer))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Serialize Transcode List: Failed to write json string"));
+			UE_LOGF(LogTmvMedia, Error, "Serialize Transcode List: Failed to write json string");
 			return false;
 		}
 		return true;
@@ -210,14 +210,14 @@ namespace UE::TmvMedia::TranscodeSerialization
 		const TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(&InArchive);
 		if (!FJsonSerializer::Deserialize(JsonReader, JsonRoot) || !JsonRoot.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Couldn't parse json data."));
+			UE_LOGF(LogTmvMedia, Error, "Couldn't parse json data.");
 			return false;
 		}
 		
 		const TSharedPtr<FJsonObject> TranscodeListJson = SafeGetObjectField(*JsonRoot, TEXT("TranscodeList"));
 		if (!TranscodeListJson.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Couldn't find \"TranscodeList\" field in json."));
+			UE_LOGF(LogTmvMedia, Error, "Couldn't find \"TranscodeList\" field in json.");
 			return false;
 		}
 
@@ -225,13 +225,13 @@ namespace UE::TmvMedia::TranscodeSerialization
 
 		if (!DeserializeFromJson(TranscodeListJson.ToSharedRef(), UTmvMediaTranscodeList::StaticClass(), &OutTranscodeList, ErrorMessage))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Couldn't load transcode list from json: %s."), *ErrorMessage.ToString());
+			UE_LOGF(LogTmvMedia, Error, "Couldn't load transcode list from json: %ls.", *ErrorMessage.ToString());
 			return false;
 		}
 
 		OutTranscodeList.PostLoad();
 		
-		UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode list successfully loaded from json."));
+		UE_LOGF(LogTmvMedia, Verbose, "Transcode list successfully loaded from json.");
 		return true;
 	}
 
@@ -253,7 +253,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 			}
 			else
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("Failed to serialize Transcode Item to json"));
+				UE_LOGF(LogTmvMedia, Error, "Failed to serialize Transcode Item to json");
 				bSerializeError = true;
 			}
 		}
@@ -264,7 +264,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&InArchive);
 		if (!FJsonSerializer::Serialize(TranscodeListItemsJson, Writer))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Serialize Transcode Items: Failed to write json string"));
+			UE_LOGF(LogTmvMedia, Error, "Serialize Transcode Items: Failed to write json string");
 			bSerializeError = true;
 		}
 		return !bSerializeError;
@@ -280,14 +280,14 @@ namespace UE::TmvMedia::TranscodeSerialization
 		const TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(&InArchive);
 		if (!FJsonSerializer::Deserialize(JsonReader, JsonRoot) || !JsonRoot.IsValid())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Couldn't parse json data."));
+			UE_LOGF(LogTmvMedia, Error, "Couldn't parse json data.");
 			return false;
 		}
 
 		const TArray<TSharedPtr<FJsonValue>>* ItemEntries;
 		if (!JsonRoot->TryGetArrayField(TEXT("Items"), ItemEntries))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Missing \"Items\" entry field in pasted text"));
+			UE_LOGF(LogTmvMedia, Error, "Missing \"Items\" entry field in pasted text");
 			return false;
 		}
 
@@ -298,7 +298,7 @@ namespace UE::TmvMedia::TranscodeSerialization
 		{
 			if (!ItemEntry.IsValid() || ItemEntry->Type != EJson::Object)
 			{
-				UE_LOG(LogTmvMedia, Warning, TEXT("Invalid item entry. Not an object"));
+				UE_LOGF(LogTmvMedia, Warning, "Invalid item entry. Not an object");
 				continue;
 			}
 
@@ -313,16 +313,16 @@ namespace UE::TmvMedia::TranscodeSerialization
 				}
 				else
 				{
-					UE_LOG(LogTmvMedia, Warning, TEXT("Unable to convert Item Entry Json Object to Transcode List Item Struct."));
+					UE_LOGF(LogTmvMedia, Warning, "Unable to convert Item Entry Json Object to Transcode List Item Struct.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogTmvMedia, Warning, TEXT("Item Entry is not a Json Object."));
+				UE_LOGF(LogTmvMedia, Warning, "Item Entry is not a Json Object.");
 			}
 		}
 
-		UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode list successfully loaded from json."));
+		UE_LOGF(LogTmvMedia, Verbose, "Transcode list successfully loaded from json.");
 		return true;
 	}
 }

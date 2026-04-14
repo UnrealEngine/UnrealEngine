@@ -3196,7 +3196,7 @@ FDetailWidgetRow& FRigTransformElementDetails::CreateEulerTransformValueWidgetRo
 
 					virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 					{
-						UE_LOG(LogControlRig, Error, TEXT("Error Pasting to Widget: %s"), V);
+						UE_LOGF(LogControlRig, Error, "Error Pasting to Widget: %ls", V);
 						NumErrors++;
 					}
 				};
@@ -5328,7 +5328,7 @@ void FRigControlElementDetails::CustomizeShape(IDetailLayoutBuilder& DetailBuild
 
 					virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 					{
-						UE_LOG(LogControlRig, Error, TEXT("Error Pasting to Widget: %s"), V);
+						UE_LOGF(LogControlRig, Error, "Error Pasting to Widget: %ls", V);
 						NumErrors++;
 					}
 				};

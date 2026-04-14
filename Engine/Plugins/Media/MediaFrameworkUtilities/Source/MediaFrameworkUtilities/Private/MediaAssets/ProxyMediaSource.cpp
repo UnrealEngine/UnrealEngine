@@ -25,7 +25,7 @@ FString UProxyMediaSource::GetUrl() const
 	// Guard against reentrant calls.
 	if (bUrlGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetUrl - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetUrl - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return FString();
 	}
 	TGuardValue<bool> GettingUrlGuard(bUrlGuard, true);
@@ -40,7 +40,7 @@ bool UProxyMediaSource::Validate() const
 	// Guard against reentrant calls.
 	if (bValidateGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::Validate - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::Validate - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return false;
 	}
 	TGuardValue<bool> ValidatingGuard(bValidateGuard, true);
@@ -55,7 +55,7 @@ FString UProxyMediaSource::GetDescriptionString() const
 	// Guard against reentrant calls.
 	if (bConfigurationTextGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetConfigurationDisplayText - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetConfigurationDisplayText - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return FString();
 	}
 	TGuardValue<bool> Guard(bConfigurationTextGuard, true);
@@ -69,7 +69,7 @@ void UProxyMediaSource::GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInf
 	// Guard against reentrant calls.
 	if (bGetInfoElementsGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetDetailsPanelInfoElements - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetDetailsPanelInfoElements - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return;
 	}
 	TGuardValue<bool> Guard(bGetInfoElementsGuard, true);
@@ -96,7 +96,7 @@ UMediaSource* UProxyMediaSource::GetLeafMediaSource() const
 	// Guard against reentrant calls.
 	if (bLeafMediaSource)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetLeafMediaSource - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetLeafMediaSource - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return nullptr;
 	}
 	TGuardValue<bool> ValidatingGuard(bLeafMediaSource, true);
@@ -138,7 +138,7 @@ bool UProxyMediaSource::GetMediaOption(const FName& Key, bool DefaultValue) cons
 	// Guard against reentrant calls.
 	if (bMediaOptionGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bMediaOptionGuard, true);
@@ -158,7 +158,7 @@ double UProxyMediaSource::GetMediaOption(const FName& Key, double DefaultValue) 
 	// Guard against reentrant calls.
 	if (bMediaOptionGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bMediaOptionGuard, true);
@@ -178,7 +178,7 @@ int64 UProxyMediaSource::GetMediaOption(const FName& Key, int64 DefaultValue) co
 	// Guard against reentrant calls.
 	if (bMediaOptionGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bMediaOptionGuard, true);
@@ -198,7 +198,7 @@ FString UProxyMediaSource::GetMediaOption(const FName& Key, const FString& Defau
 	// Guard against reentrant calls.
 	if (bMediaOptionGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bMediaOptionGuard, true);
@@ -218,7 +218,7 @@ FText UProxyMediaSource::GetMediaOption(const FName& Key, const FText& DefaultVa
 	// Guard against reentrant calls.
 	if (bMediaOptionGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bMediaOptionGuard, true);
@@ -237,7 +237,7 @@ TSharedPtr<IMediaOptions::FDataContainer, ESPMode::ThreadSafe> UProxyMediaSource
 	// Guard against reentrant calls.
 	if (bMediaOptionGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bMediaOptionGuard, true);
@@ -257,7 +257,7 @@ bool UProxyMediaSource::HasMediaOption(const FName& Key) const
 	// Guard against reentrant calls.
 	if (bMediaOptionGuard)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("UMediaSourceProxy::HasMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "UMediaSourceProxy::HasMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return false;
 	}
 	TGuardValue<bool> HasOptionGuard(bMediaOptionGuard, true);

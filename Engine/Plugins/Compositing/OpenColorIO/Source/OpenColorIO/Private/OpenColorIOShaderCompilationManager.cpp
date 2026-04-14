@@ -106,11 +106,11 @@ void FOpenColorIOShaderCompilationManager::ProcessAsyncResults()
 		CurrentJob->bSucceeded = CurrentJob->Output.bSucceeded;
 		if (CurrentJob->Output.bSucceeded)
 		{
-			UE_LOG(LogShaders, Verbose, TEXT("GPU shader compile succeeded. Id %d"), CurrentJob->Id);
+			UE_LOGF(LogShaders, Verbose, "GPU shader compile succeeded. Id %d", CurrentJob->Id);
 		}
 		else
 		{
-			UE_LOG(LogShaders, Warning, TEXT("GPU shader compile failed! Id: %d Name: %s"), CurrentJob->Id, *CurrentJob->Input.DebugGroupName);
+			UE_LOGF(LogShaders, Warning, "GPU shader compile failed! Id: %d Name: %ls", CurrentJob->Id, *CurrentJob->Input.DebugGroupName);
 		}
 
 		FOpenColorIOShaderMapCompileResults& ShaderMapResults = OpenColorIOShaderMapJobs.FindChecked(CurrentJob->Id);
@@ -192,16 +192,16 @@ void FOpenColorIOShaderCompilationManager::ProcessCompiledOpenColorIOShaderMaps(
 
 					if (CurrentJob->Output.Errors.Num())
 					{
-						UE_LOG(LogShaders, Log, TEXT("There were errors for job \"%s\""), *CurrentJob->Input.DebugGroupName)
+						UE_LOGF(LogShaders, Log, "There were errors for job \"%ls\"", *CurrentJob->Input.DebugGroupName)
 						for (const FShaderCompilerError& Error : CurrentJob->Output.Errors)
 						{
-							UE_LOG(LogShaders, Log, TEXT("Error: %s"), *Error.GetErrorString())
+							UE_LOGF(LogShaders, Log, "Error: %ls", *Error.GetErrorString())
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogShaders, Log, TEXT("There were NO errors for job \"%s\""), *CurrentJob->Input.DebugGroupName);
+					UE_LOGF(LogShaders, Log, "There were NO errors for job \"%ls\"", *CurrentJob->Input.DebugGroupName);
 				}
 			}
 
@@ -235,15 +235,15 @@ void FOpenColorIOShaderCompilationManager::ProcessCompiledOpenColorIOShaderMaps(
 						{
 							FString SourceCode;
 							ColorTransform->GetColorTransformHLSLSource(SourceCode);
-							UE_LOG(LogOpenColorIOShaderCompiler, Log, TEXT("Compile output as text:"));
-							UE_LOG(LogOpenColorIOShaderCompiler, Log, TEXT("==================================================================================="));
+							UE_LOGF(LogOpenColorIOShaderCompiler, Log, "Compile output as text:");
+							UE_LOGF(LogOpenColorIOShaderCompiler, Log, "===================================================================================");
 							TArray<FString> OutputByLines;
 							SourceCode.ParseIntoArrayLines(OutputByLines, false);
 							for (int32 i = 0; i < OutputByLines.Num(); i++)
 							{
-								UE_LOG(LogOpenColorIOShaderCompiler, Log, TEXT("/*%04d*/\t\t%s"), i + 1, *OutputByLines[i]);
+								UE_LOGF(LogOpenColorIOShaderCompiler, Log, "/*%04d*/\t\t%ls", i + 1, *OutputByLines[i]);
 							}
-							UE_LOG(LogOpenColorIOShaderCompiler, Log, TEXT("==================================================================================="));
+							UE_LOGF(LogOpenColorIOShaderCompiler, Log, "===================================================================================");
 						}
 
 						if (!bSuccess)
@@ -257,7 +257,7 @@ void FOpenColorIOShaderCompilationManager::ProcessCompiledOpenColorIOShaderMaps(
 								FString ErrorMessage = Errors[ErrorIndex];
 								// Work around build machine string matching heuristics that will cause a cook to fail
 								ErrorMessage.ReplaceInline(TEXT("error "), TEXT("err0r "), ESearchCase::CaseSensitive);
-								UE_LOG(LogOpenColorIOShaderCompiler, Warning, TEXT("	%s"), *ErrorMessage);
+								UE_LOGF(LogOpenColorIOShaderCompiler, Warning, "	%ls", *ErrorMessage);
 							}
 						}
 						else
@@ -272,12 +272,12 @@ void FOpenColorIOShaderCompilationManager::ProcessCompiledOpenColorIOShaderMaps(
 
 							if (GShowOpenColorIOShaderWarnings && Errors.Num() > 0)
 							{
-								UE_LOG(LogOpenColorIOShaderCompiler, Warning, TEXT("Warnings while compiling OpenColorIO ColorTransform %s for platform %s:"),
+								UE_LOGF(LogOpenColorIOShaderCompiler, Warning, "Warnings while compiling OpenColorIO ColorTransform %ls for platform %ls:",
 									*ColorTransform->GetFriendlyName(),
 									*LegacyShaderPlatformToShaderFormat(ShaderMap->GetShaderPlatform()).ToString());
 								for (int32 ErrorIndex = 0; ErrorIndex < Errors.Num(); ErrorIndex++)
 								{
-									UE_LOG(LogOpenColorIOShaderCompiler, Warning, TEXT("	%s"), *Errors[ErrorIndex]);
+									UE_LOGF(LogOpenColorIOShaderCompiler, Warning, "	%ls", *Errors[ErrorIndex]);
 								}
 							}
 						}

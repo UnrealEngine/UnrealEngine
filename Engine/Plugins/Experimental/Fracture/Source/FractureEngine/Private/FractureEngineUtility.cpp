@@ -372,7 +372,7 @@ void FFractureEngineUtility::ValidateGeometryCollection(FManagedArrayCollection&
 				if (GeometryCollection->IsClustered(Idx) && TransformToGeometry[Idx] != INDEX_NONE)
 				{
 					TransformToGeometry[Idx] = INDEX_NONE;
-					UE_LOG(LogFractureEngineUtility, Verbose, TEXT("Removed geometry index from cluster %d."), Idx);
+					UE_LOGF(LogFractureEngineUtility, Verbose, "Removed geometry index from cluster %d.", Idx);
 					bDirty = true;
 				}
 			}
@@ -392,7 +392,7 @@ void FFractureEngineUtility::ValidateGeometryCollection(FManagedArrayCollection&
 				if ((TransformIndex[Idx] == INDEX_NONE) || (TransformToGeometry[TransformIndex[Idx]] != Idx))
 				{
 					RemoveGeometry.Add(Idx);
-					UE_LOG(LogFractureEngineUtility, Verbose, TEXT("Removed dangling geometry at index %d."), Idx);
+					UE_LOGF(LogFractureEngineUtility, Verbose, "Removed dangling geometry at index %d.", Idx);
 					bDirty = true;
 				}
 			}
@@ -409,7 +409,7 @@ void FFractureEngineUtility::ValidateGeometryCollection(FManagedArrayCollection&
 		{
 			if (FGeometryCollectionClusteringUtility::RemoveClustersOfOnlyOneChild(GeometryCollection.Get()))
 			{
-				UE_LOG(LogFractureEngineUtility, Verbose, TEXT("Removed one or more clusters of only one child."));
+				UE_LOGF(LogFractureEngineUtility, Verbose, "Removed one or more clusters of only one child.");
 				bDirty = true;
 			}
 		}
@@ -418,7 +418,7 @@ void FFractureEngineUtility::ValidateGeometryCollection(FManagedArrayCollection&
 		{
 			if (FGeometryCollectionClusteringUtility::RemoveDanglingClusters(GeometryCollection.Get()))
 			{
-				UE_LOG(LogFractureEngineUtility, Verbose, TEXT("Removed one or more dangling clusters."));
+				UE_LOGF(LogFractureEngineUtility, Verbose, "Removed one or more dangling clusters.");
 				bDirty = true;
 			}
 		}

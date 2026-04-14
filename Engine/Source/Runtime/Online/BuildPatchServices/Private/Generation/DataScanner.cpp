@@ -277,14 +277,14 @@ namespace BuildPatchServices
 			}
 			else
 			{
-				UE_LOG(LogDataScanner, VeryVerbose, TEXT("@%llu: Collision at %d with chunkhash %X SHA %s"), DataOffset, DataStart, RollingHash.GetWindowHash(), *OutChunkSha.ToString());
+				UE_LOGF(LogDataScanner, VeryVerbose, "@%llu: Collision at %d with chunkhash %X SHA %ls", DataOffset, DataStart, RollingHash.GetWindowHash(), *OutChunkSha.ToString());
 				++CollisionCount;
 				FStatsCollector::Accumulate(StatHashCollisions, 1);
 				// Check for aborting based on high collisions. This is an emergency feature for rare problems
 				// with unusually high processing times.
 				if (CollisionCount > CollisionCountLimit)
 				{
-					UE_LOG(LogDataScanner, Log, TEXT("@%llu: Aborting scanner with %d collisions!"), DataOffset, CollisionCount);
+					UE_LOGF(LogDataScanner, Log, "@%llu: Aborting scanner with %d collisions!", DataOffset, CollisionCount);
 					bShouldAbort = true;
 				}
 			}
@@ -426,7 +426,7 @@ namespace BuildPatchServices
 		// Count running scanners.
 		NumRunningScanners.Decrement();
 
-		UE_LOG(LogDataScanner, Log, TEXT("@%llu: Scanner completed in %s with %d collisions."), DataOffset, *FPlatformTime::PrettyTime(ScanTimer.GetSeconds()), CollisionCount);
+		UE_LOGF(LogDataScanner, Log, "@%llu: Scanner completed in %ls with %d collisions.", DataOffset, *FPlatformTime::PrettyTime(ScanTimer.GetSeconds()), CollisionCount);
 
 		bIsComplete = true;
 		return DataScanResult;

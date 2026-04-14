@@ -74,7 +74,7 @@ void UComposurePostProcessingPassProxy::Execute(UTexture* PrePassInput, UComposu
 			if (OverrideMat->MaterialDomain != MD_PostProcess || OverrideMat->BlendableLocation != BL_ReplacingTonemapper)
 			{
 				bUseTonemapperOverride = false;
-				UE_CLOG(OverrideMat != nullptr, Composure, Warning, TEXT("Invalid tonemapper override supplied from: '%s'"), *PostProcessPass->GetClass()->GetName());
+				UE_CLOGF(OverrideMat != nullptr, Composure, Warning, "Invalid tonemapper override supplied from: '%ls'", *PostProcessPass->GetClass()->GetName());
 			}
 		}
 		TGuardValue<decltype(TonemapperReplacement)> TonemapperReplacementGuard(TonemapperReplacement, bUseTonemapperOverride ? TonemapperOverride : nullptr);

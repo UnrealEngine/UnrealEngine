@@ -142,7 +142,7 @@ FString URCWebInterfaceBlueprintLibrary::GetOwnerActorLabel(const FString& Prese
 
 	if (Actors.Num() > 1)
 	{
-		UE_LOG(LogRemoteControlWebInterface, Warning, TEXT("Propreties have different owners"));
+		UE_LOGF(LogRemoteControlWebInterface, Warning, "Propreties have different owners");
 	}
 
 	return FString();

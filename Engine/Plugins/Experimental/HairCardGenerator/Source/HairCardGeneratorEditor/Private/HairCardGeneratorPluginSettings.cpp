@@ -45,14 +45,14 @@ TSharedPtr<FJsonObject> FJsonHelper::ReadJsonSettings(const FString& SettingsFil
 	FString JsonText;
 	if ( !FFileHelper::LoadFileToString(JsonText, *SettingsFilename) )
 	{
-		// UE_LOG(LogHairCardGenerator, Warning, TEXT("Unable to open json settings file: %s"), *SettingsFilename);
+		// UE_LOGF(LogHairCardGenerator, Warning, "Unable to open json settings file: %ls", *SettingsFilename);
 		return nullptr;
 	}
 
 	TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(JsonText);
 	if ( !FJsonSerializer::Deserialize(JsonReader.Get(), JsonSettingsObject) )
 	{
-		// UE_LOG(LogHairCardGenerator, Warning, TEXT("Unable to parse json settings file: %s"), *SettingsFilename);
+		// UE_LOGF(LogHairCardGenerator, Warning, "Unable to parse json settings file: %ls", *SettingsFilename);
 		return nullptr;
 	}
 
@@ -180,7 +180,7 @@ void HairCardSettings_Helpers::ResetSettingsFromTemplate(TObjectPtr<UObject> Set
 {
 	if ( !TemplateObject->IsA(SettingsObject->GetClass()) )
 	{
-		UE_LOG(LogHairCardGenerator, Warning, TEXT("Invalid template object for copying settings (%s)"), *SettingsObject->GetName());
+		UE_LOGF(LogHairCardGenerator, Warning, "Invalid template object for copying settings (%ls)", *SettingsObject->GetName());
 		return;
 	}
 
@@ -200,7 +200,7 @@ uint8 HairCardSettings_Helpers::PipelineSettingsDiff(TObjectPtr<const UObject> S
 {
 	if ( !DiffObject->IsA(SettingsObject->GetClass()) )
 	{
-		UE_LOG(LogHairCardGenerator, Warning, TEXT("Comparing settings objects of incompatible types (%s,%s)"), *SettingsObject->GetClass()->GetName(), *DiffObject->GetClass()->GetName());
+		UE_LOGF(LogHairCardGenerator, Warning, "Comparing settings objects of incompatible types (%ls,%ls)", *SettingsObject->GetClass()->GetName(), *DiffObject->GetClass()->GetName());
 		return (uint8)(EHairCardGenerationSettingsCategories::All);
 	}
 
@@ -214,7 +214,7 @@ uint8 HairCardSettings_Helpers::PipelineSettingsDiff(TObjectPtr<const UObject> S
 
 		if ( !PropertyIt->HasMetaData(TEXT("Category")) )
 		{
-			UE_LOG(LogHairCardGenerator, Warning, TEXT("Hair Card Settings field: %s has no category metadata (required for change detection)!"), *PropertyIt->GetName());
+			UE_LOGF(LogHairCardGenerator, Warning, "Hair Card Settings field: %ls has no category metadata (required for change detection)!", *PropertyIt->GetName());
 			continue;
 		}
 
@@ -229,7 +229,7 @@ uint8 HairCardSettings_Helpers::PipelineSettingsDiff(TObjectPtr<const UObject> S
 		int64 CategoryPipelineDiff = HairCardSettingsCategoriesEnum->GetValueByNameString(BaseCategoryName);
 		if ( CategoryPipelineDiff == INDEX_NONE )
 		{
-			UE_LOG(LogHairCardGenerator, Warning, TEXT("Hair Card Settings field: %s has unexpected category \"%s\" (cannot detect pipeline change effects)!"), *PropertyIt->GetName(), *BaseCategoryName);
+			UE_LOGF(LogHairCardGenerator, Warning, "Hair Card Settings field: %ls has unexpected category \"%ls\" (cannot detect pipeline change effects)!", *PropertyIt->GetName(), *BaseCategoryName);
 			continue;
 		}
 
@@ -283,7 +283,7 @@ void HairCardSettings_Helpers::GetStrandCardGroupInfo(TObjectPtr<const UGroomAss
 	if ( IdNames.Contains(NAME_None) )
 	{
 		IdNames.Remove(NAME_None);
-		UE_LOG(LogHairCardGenerator, Warning, TEXT("Groom has groom_group_cards_id attribute, but some strands are empty (will be ignored)"));
+		UE_LOGF(LogHairCardGenerator, Warning, "Groom has groom_group_cards_id attribute, but some strands are empty (will be ignored)");
 	}
 
 	IdNames.GenerateKeyArray(OutGrpIds);
@@ -309,7 +309,7 @@ bool HairCardSettings_Converter::ResetSettingsFromJson(UObject* SettingsObject, 
 		TSharedPtr<FJsonValue> PropValue = JsonObject->TryGetField(PropertyIt->GetName());
 		if ( !PropValue )
 		{
-			UE_LOG(LogHairCardGenerator, Warning, TEXT("Json Field Not Found: %s"), *PropertyIt->GetName());
+			UE_LOGF(LogHairCardGenerator, Warning, "Json Field Not Found: %ls", *PropertyIt->GetName());
 			continue;
 		}
 
@@ -862,7 +862,7 @@ void UHairCardGeneratorPluginSettings::ResetFromJson()
 	// Load each group settings from json subobjects array
 	if ( !JsonSettingsObject->HasTypedField<EJson::Array>(GroupsArrayFieldName) )
 	{
-		UE_LOG(LogHairCardGenerator, Warning, TEXT("No haircard group settings found in file: %s"), *SettingsFile);
+		UE_LOGF(LogHairCardGenerator, Warning, "No haircard group settings found in file: %ls", *SettingsFile);
 		return;
 	}
 
@@ -871,7 +871,7 @@ void UHairCardGeneratorPluginSettings::ResetFromJson()
 	{
 		if ( JsonGroups[Index]->Type != EJson::Object )
 		{
-			UE_LOG(LogHairCardGenerator, Warning, TEXT("Invalid settings at index %d: %s"), Index, *SettingsFile);
+			UE_LOGF(LogHairCardGenerator, Warning, "Invalid settings at index %d: %ls", Index, *SettingsFile);
 			continue;
 		}
 
@@ -909,13 +909,13 @@ void UHairCardGeneratorPluginSettings::WriteToJson()
 	TSharedRef<TJsonWriter<TCHAR>> JsonWriter = TJsonWriterFactory<TCHAR>::Create(&JsonText);
 	if ( !FJsonSerializer::Serialize(JsonSettingsRoot, JsonWriter, true) )
 	{
-		UE_LOG(LogHairCardGenerator, Warning, TEXT("Unable to write json settings string for object"));
+		UE_LOGF(LogHairCardGenerator, Warning, "Unable to write json settings string for object");
 		return;
 	}
 
 	if ( !FFileHelper::SaveStringToFile(JsonText, *SettingsFile) )
 	{
-		UE_LOG(LogHairCardGenerator, Warning, TEXT("Unable to write json settings file: %s"), *SettingsFile);
+		UE_LOGF(LogHairCardGenerator, Warning, "Unable to write json settings file: %ls", *SettingsFile);
 		return;
 	}
 }

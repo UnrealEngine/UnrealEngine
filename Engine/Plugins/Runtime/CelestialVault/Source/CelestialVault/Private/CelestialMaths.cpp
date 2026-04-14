@@ -1114,7 +1114,7 @@ void UCelestialMaths::XYZToRADEC_RH(FVector XYZ, double& RADegrees, double& DECD
 {
 	if (XYZ.IsNearlyZero())
 	{
-		UE_LOG(LogCelestialVault, Error, TEXT("Zero-length XYZ vector in XYZToRADEC_RH - Check your inputs"));
+		UE_LOGF(LogCelestialVault, Error, "Zero-length XYZ vector in XYZToRADEC_RH - Check your inputs");
 		RADegrees = 0.0;
 		DECDegrees = 0.0;
 		Radius = 0.0;

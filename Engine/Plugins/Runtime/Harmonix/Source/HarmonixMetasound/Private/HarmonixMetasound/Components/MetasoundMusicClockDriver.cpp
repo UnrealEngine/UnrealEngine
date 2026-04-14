@@ -137,7 +137,7 @@ FMidiSongPos FMetasoundMusicClockDriver::CalculateSongPosAtMsForLoopingOrMonoton
 			LoopDetected = (PositionTick - WrappedTick) > (float)(CurrentMapChain->LoopLengthTicks - 240);
 			if (LoopDetected)
 			{
-				UE_LOG(LogMetasoundMusicClockDriver, VeryVerbose, TEXT("Detected loop when calculating song pos (%f -> %f -> %f -> %d )"), PositionTick, WrappedTick, PositionTick - WrappedTick, CurrentMapChain->LoopLengthTicks);
+				UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected loop when calculating song pos (%f -> %f -> %f -> %d )", PositionTick, WrappedTick, PositionTick - WrappedTick, CurrentMapChain->LoopLengthTicks);
 			}
 			OutSongPos.SetByTick(WrappedTick, *CurrentMapChain->SongMaps);
 			OutSongPos.Tempo = CurrentMapChain->SongMaps->GetTempoAtTick(FMath::FloorToInt32(DrivingTick));
@@ -147,7 +147,7 @@ FMidiSongPos FMetasoundMusicClockDriver::CalculateSongPosAtMsForLoopingOrMonoton
 				SeekDetected = CheckForSeek(PositionTick, WrappedTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 				if (SeekDetected)
 				{
-					UE_LOG(LogMetasoundMusicClockDriver, VeryVerbose, TEXT("Detected seek when calculating song pos (%f -> %f)"), PositionTick, WrappedTick);
+					UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected seek when calculating song pos (%f -> %f)", PositionTick, WrappedTick);
 				}
 			}
 
@@ -165,7 +165,7 @@ FMidiSongPos FMetasoundMusicClockDriver::CalculateSongPosAtMsForLoopingOrMonoton
 	SeekDetected = CheckForSeek(PositionTick, NewPositionTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 	if (SeekDetected)
 	{
-		UE_LOG(LogMetasoundMusicClockDriver, VeryVerbose, TEXT("Detected seek when calculating song pos (%f -> %f)"), PositionTick, NewPositionTick);
+		UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected seek when calculating song pos (%f -> %f)", PositionTick, NewPositionTick);
 	}
 	PositionTick = NewPositionTick;
 	return OutSongPos;
@@ -197,7 +197,7 @@ FMidiSongPos FMetasoundMusicClockDriver::CalculateSongPosAtMsForOffsetClock(floa
 	SeekDetected = CheckForSeek(PositionTick, NewPositionTick, OutSongPos.Tempo, CurrentMapChain->SongMaps->GetTicksPerQuarterNote());
 	if (SeekDetected)
 	{
-		UE_LOG(LogMetasoundMusicClockDriver, VeryVerbose, TEXT("Detected seek when calculating song pos (%f -> %f)"), PositionTick, NewPositionTick);
+		UE_LOGF(LogMetasoundMusicClockDriver, VeryVerbose, "Detected seek when calculating song pos (%f -> %f)", PositionTick, NewPositionTick);
 	}
 
 	PositionTick = NewPositionTick;
@@ -586,7 +586,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 
 		if (FMath::Abs(ErrorTracker.Min()) > MetasoundMusicClockDriver::MaxErrorSecondsBeforeJump)
 		{
-			UE_LOG(LogMetasoundMusicClockDriver, Verbose, TEXT("======== MASSIVE ERROR (%f) - SEEKING ==========="), (float)Error);
+			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "======== MASSIVE ERROR (%f) - SEEKING ===========", (float)Error);
 			RenderStartSampleCount = LastRenderPosSampleCount;
 			RenderStartWallClockTimeSeconds = GetWallClockTime() - (double)RenderStartSampleCount / (double)ClockHistory->SampleRate;
 			ExpectedRenderedSeconds = RenderedSeconds;
@@ -604,7 +604,7 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 		SyncSpeed = FMath::Clamp(SyncSpeed, MetasoundMusicClockDriver::SlowestCorrectionSpeed, MetasoundMusicClockDriver::FastestCorrectionSpeed);
 	}
 
-	//UE_LOG(LogMetasoundMusicClockDriver, Log, TEXT("Local Minimum Error: %f Average: %f Speed: %f"), (float)ErrorTracker.Min(), (float)ErrorTracker.Average(), (float)SyncSpeed);
+	//UE_LOGF(LogMetasoundMusicClockDriver, Log, "Local Minimum Error: %f Average: %f Speed: %f", (float)ErrorTracker.Min(), (float)ErrorTracker.Average(), (float)SyncSpeed);
 
 	Metasound::FSampleCount ExpectedRenderPosSampleCount = (Metasound::FSampleCount)(ExpectedRenderedSeconds * (double)ClockHistory->SampleRate);
 
@@ -623,16 +623,16 @@ void FMetasoundMusicClockDriver::RefreshCurrentSongPosFromHistory()
 			if (RenderSmoothingLagSeconds < 0.250f)
 			{
 				RenderSmoothingLagSeconds += 0.005f;
-				UE_LOG(LogMetasoundMusicClockDriver, Verbose, TEXT("(%d) Smoothed Render Time too close to actual render time. Bumping up smoothing lag! (%f)"), LastRenderPosSampleCount, RenderSmoothingLagSeconds);
+				UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%d) Smoothed Render Time too close to actual render time. Bumping up smoothing lag! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
 			}
 			else
 			{
-				UE_LOG(LogMetasoundMusicClockDriver, Verbose, TEXT("(%d) Smoothed Render Time too close to actual render time. ALREADY MAX SMOOTHING LAG! (%f)"), LastRenderPosSampleCount, RenderSmoothingLagSeconds);
+				UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%d) Smoothed Render Time too close to actual render time. ALREADY MAX SMOOTHING LAG! (%f)", LastRenderPosSampleCount, RenderSmoothingLagSeconds);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetasoundMusicClockDriver, Verbose, TEXT("(%d) Smoothed Render Time too close to actual render time. WAITING!"), LastRenderPosSampleCount);
+			UE_LOGF(LogMetasoundMusicClockDriver, Verbose, "(%d) Smoothed Render Time too close to actual render time. WAITING!", LastRenderPosSampleCount);
 		}
 		return;
 	}

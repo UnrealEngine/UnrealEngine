@@ -1959,7 +1959,7 @@ bool UNiagaraDataInterfaceGrid2DCollection::InitPerInstanceData(void* PerInstanc
 	// give an error if there are any unnamed attributes
 	if (NumAttributes > 0 && NumNamedAttribChannelsFound > 0) //-V1051
 	{
-		UE_LOG(LogNiagara, Log, TEXT("%s: Unnamed attributes should not be used with named.  This is a deprecated workflow"), *Proxy->GetSourceDIName().ToString());
+		UE_LOGF(LogNiagara, Log, "%ls: Unnamed attributes should not be used with named.  This is a deprecated workflow", *Proxy->GetSourceDIName().ToString());
 	}
 
 	InstanceData->WorldBBoxSize = WorldBBoxSize;
@@ -2038,7 +2038,7 @@ bool UNiagaraDataInterfaceGrid2DCollection::InitPerInstanceData(void* PerInstanc
 
 		if (InstanceData->PreviewAttribute == FIntVector4(INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE))
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to map PreviewAttribute %s to a grid index"), *PreviewAttribute.ToString());
+			UE_LOGF(LogNiagara, Warning, "Failed to map PreviewAttribute %ls to a grid index", *PreviewAttribute.ToString());
 		}
 	}
 #endif
@@ -2624,7 +2624,7 @@ bool FGrid2DCollectionRWInstanceData_GameThread::UpdateTargetTexture(ENiagaraGpu
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Error, TEXT("RenderTarget UserParam is a '%s' but is expected to be a UTextureRenderTarget2DArray or UTextureRenderTarget2D"), *GetNameSafe(UserParamObject->GetClass()));
+			UE_LOGF(LogNiagara, Error, "RenderTarget UserParam is a '%ls' but is expected to be a UTextureRenderTarget2DArray or UTextureRenderTarget2D", *GetNameSafe(UserParamObject->GetClass()));
 		}
 	}
 

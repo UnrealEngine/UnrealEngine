@@ -51,7 +51,7 @@ class FGoogleTestRunnerPrinter
 		}
 		else
 		{
-			UE_LOG(LogAutomationMode, Warning, TEXT("GoogleTest expectation or assert called when no automation test was actively running!"));
+			UE_LOGF(LogAutomationMode, Warning, "GoogleTest expectation or assert called when no automation test was actively running!");
 		}
 	}
 };
@@ -154,7 +154,7 @@ private:
 				FString ReportName = (ParentTestName + Report->GetDisplayName());
 				if (Report->HasErrors())
 				{
-					UE_LOG(LogBuildPatchTool, Error, TEXT("%s: Failed"), *ReportName);
+					UE_LOGF(LogBuildPatchTool, Error, "%ls: Failed", *ReportName);
 					bSuccess = false;
 				}
 				bSuccess = RecursiveCheckReports(Report->GetChildReports(), ReportName + TEXT(" ")) & bSuccess;

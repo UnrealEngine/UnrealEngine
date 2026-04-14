@@ -42,7 +42,7 @@ public:
 	{
 		if (Index > 0)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Trying to use the Array Wrapper Accessor with an index greater than 0, unsupported."));
+			UE_LOGF(LogPCG, Error, "Trying to use the Array Wrapper Accessor with an index greater than 0, unsupported.");
 			return false;
 		}
 		

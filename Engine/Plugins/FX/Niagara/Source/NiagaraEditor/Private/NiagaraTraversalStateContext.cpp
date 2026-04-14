@@ -104,7 +104,7 @@ void FNiagaraTraversalStateContext::PushGraphInternal(const FNiagaraCompilationN
 					("InnerFunctionNodeScriptName", InnerFunctionNode->FunctionScriptName)
 				);
 
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("FNiagaraTraversalStateContext - Stack"));
+				UE_LOGF(LogNiagaraEditor, Warning, "FNiagaraTraversalStateContext - Stack");
 				for (int32 StackIt = TraversalStack.Num() - 1; StackIt >= 0; --StackIt)
 				{
 					FString StackMessage = FString::Printf(TEXT("[%d] - %s, %s"),
@@ -116,7 +116,7 @@ void FNiagaraTraversalStateContext::PushGraphInternal(const FNiagaraCompilationN
 					StackMessage.Append(TEXT(", "));
 					StackMessage.Append(TraversalStack[StackIt].FriendlyName);
 #endif
-					UE_LOG(LogNiagaraEditor, Warning, TEXT("%s"), *StackMessage);
+					UE_LOGF(LogNiagaraEditor, Warning, "%ls", *StackMessage);
 				}
 			}
 
@@ -165,7 +165,7 @@ void FNiagaraTraversalStateContext::PushGraphInternal(const FNiagaraCompilationN
 									("FunctionScriptName", InnerFunctionNode->FunctionScriptName)
 									);
 								
-								UE_LOG(LogNiagaraEditor, Warning, TEXT("FNiagaraTraversalStateContext - Stack"));
+								UE_LOGF(LogNiagaraEditor, Warning, "FNiagaraTraversalStateContext - Stack");
 								for (int32 StackIt = TraversalStack.Num() - 1; StackIt >= 0; --StackIt)
 								{
 									FString StackMessage = FString::Printf(TEXT("[%d] - %s, %s"),
@@ -177,7 +177,7 @@ void FNiagaraTraversalStateContext::PushGraphInternal(const FNiagaraCompilationN
 									StackMessage.Append(TEXT(", "));
 									StackMessage.Append(TraversalStack[StackIt].FriendlyName);
 #endif
-									UE_LOG(LogNiagaraEditor, Warning, TEXT("%s"),  *StackMessage);
+									UE_LOGF(LogNiagaraEditor, Warning, "%ls",  *StackMessage);
 								}
 							}
 						}

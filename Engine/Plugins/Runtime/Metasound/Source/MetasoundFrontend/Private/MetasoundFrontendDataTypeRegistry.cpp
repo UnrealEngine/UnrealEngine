@@ -726,7 +726,7 @@ namespace Metasound
 					}
 
 
-					UE_LOG(LogMetaSound, Verbose, TEXT("Registered Metasound Datatype [Name:%s]."), *Name.ToString());
+					UE_LOGF(LogMetaSound, Verbose, "Registered Metasound Datatype [Name:%ls].", *Name.ToString());
 					return true;
 				}
 
@@ -777,8 +777,8 @@ namespace Metasound
 
 				}
 
-				UE_CLOG(bSuccess, LogMetaSound, Verbose, TEXT("Unregistered Metasound Datatype [Name:%s]."), *InDataTypeName.ToString());
-				UE_CLOG(!bSuccess, LogMetaSound, Error, TEXT("Failed to unregistered Metasound Datatype [Name:%s]."), *InDataTypeName.ToString());
+				UE_CLOGF(bSuccess, LogMetaSound, Verbose, "Unregistered Metasound Datatype [Name:%ls].", *InDataTypeName.ToString());
+				UE_CLOGF(!bSuccess, LogMetaSound, Error, "Failed to unregistered Metasound Datatype [Name:%ls].", *InDataTypeName.ToString());
 
 				return bSuccess;
 			}
@@ -1042,13 +1042,13 @@ namespace Metasound
 					ProxyPtr = Entry->CreateProxy(InObject);
 					if (ProxyPtr)
 					{
-						UE_LOG(LogMetaSound, VeryVerbose, TEXT("Created UObject proxy for '%s'."), *InObject->GetName());
+						UE_LOGF(LogMetaSound, VeryVerbose, "Created UObject proxy for '%ls'.", *InObject->GetName());
 					}
 					else
 					{
 						if (InObject && FApp::CanEverRenderAudio())
 						{
-							UE_LOG(LogMetaSound, Error, TEXT("Failed to create a valid proxy from UObject '%s'."), *InObject->GetName());
+							UE_LOGF(LogMetaSound, Error, "Failed to create a valid proxy from UObject '%ls'.", *InObject->GetName());
 						}
 					}
 				}
@@ -1123,7 +1123,7 @@ namespace Metasound
 				const IDataTypeRegistryEntry* DataTypeEntry = FindDataTypeEntry(InDataType);
 				if (!DataTypeEntry)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to create a valid proxy from Array DataType '%s': Type is not registered."), *InDataType.ToString());
+					UE_LOGF(LogMetaSound, Error, "Failed to create a valid proxy from Array DataType '%ls': Type is not registered.", *InDataType.ToString());
 					return Metasound::FLiteral(MoveTemp(ProxyArray));
 				}
 
@@ -1133,7 +1133,7 @@ namespace Metasound
 
 				if (!bIsProxyArrayParseable)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to create a valid proxy from DataType '%s': Type is not proxy parseable."), *InDataType.ToString());
+					UE_LOGF(LogMetaSound, Error, "Failed to create a valid proxy from DataType '%ls': Type is not proxy parseable.", *InDataType.ToString());
 					return Metasound::FLiteral(MoveTemp(ProxyArray));
 				}
 
@@ -1141,7 +1141,7 @@ namespace Metasound
 				const IDataTypeRegistryEntry* ElementEntry = FindDataTypeEntry(ElementDataType);
 				if (!ElementEntry)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to create a valid proxy from DataType '%s': ElementType '%s' is not registered."), *InDataType.ToString(), *ElementDataType.ToString());
+					UE_LOGF(LogMetaSound, Error, "Failed to create a valid proxy from DataType '%ls': ElementType '%ls' is not registered.", *InDataType.ToString(), *ElementDataType.ToString());
 					return Metasound::FLiteral(MoveTemp(ProxyArray));
 				}
 
@@ -1151,7 +1151,7 @@ namespace Metasound
 					ProxyPtr = ElementEntry->CreateProxy(InObject);
 					if (!ProxyPtr && InObject && FApp::CanEverRenderAudio())
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Failed to create a valid proxy from UObject '%s'."), *InObject->GetName());
+						UE_LOGF(LogMetaSound, Error, "Failed to create a valid proxy from UObject '%ls'.", *InObject->GetName());
 					}
 
 					ProxyArray.Emplace(MoveTemp(ProxyPtr));
@@ -1469,7 +1469,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Data type is not registered [Name:%s]"), *InDataTypeName.ToString());
+						UE_LOGF(LogMetaSound, Error, "Data type is not registered [Name:%ls]", *InDataTypeName.ToString());
 					}
 				}
 
@@ -1488,7 +1488,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					ParentDataType = Entry->GetPolymorphicInterface();
 					PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS					
 				}
-				UE_CLOG(!ParentDataType.IsValid(), LogMetaSound, Warning, TEXT("Failed to resolve Polymorphic Type '%s' Parent Type '%s'"),
+				UE_CLOGF(!ParentDataType.IsValid(), LogMetaSound, Warning, "Failed to resolve Polymorphic Type '%ls' Parent Type '%ls'",
 					*DataTypeName.ToString(), *ParentTypeName.ToString());
 			}
 		}
@@ -1496,7 +1496,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FPolymorphicDataTypeBase::FPolymorphicDataTypeBase(const FName InDataTypeName, const FName InParentName, const bool InbIsAbstract)
 			: DataTypeName(InDataTypeName), ParentTypeName(InParentName), bIsAbstract(InbIsAbstract)
 		{
-			UE_LOG(LogMetaSound, Verbose, TEXT("PolymorphicInterface Type=%s, Base=%s, bIsAbstract=%d"),
+			UE_LOGF(LogMetaSound, Verbose, "PolymorphicInterface Type=%ls, Base=%ls, bIsAbstract=%d",
 				*InDataTypeName.ToString(), *ParentTypeName.ToString(), (int32)bIsAbstract);
 			
 			// Register with Core Registry.
@@ -1584,13 +1584,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						if (DataTypeInfo.bIsParsable)
 						{
 							// All parsable inputs should have creatable defaults.
-							UE_LOG(LogMetaSound, Warning, TEXT("Failed to create default data reference for vertex %s of data type %s using constructor argument %s"), *InputVertex.VertexName.ToString(), *InputVertex.DataTypeName.ToString(), *::LexToString(InputVertex.GetDefaultLiteral()));
+							UE_LOGF(LogMetaSound, Warning, "Failed to create default data reference for vertex %ls of data type %ls using constructor argument %ls", *InputVertex.VertexName.ToString(), *InputVertex.DataTypeName.ToString(), *::LexToString(InputVertex.GetDefaultLiteral()));
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to create default data reference for vertex %s of data type %s because data type is not registered. Please ensure that the plugin which registers the data type is loaded."), *InputVertex.VertexName.ToString(), *InputVertex.DataTypeName.ToString());
+					UE_LOGF(LogMetaSound, Warning, "Failed to create default data reference for vertex %ls of data type %ls because data type is not registered. Please ensure that the plugin which registers the data type is loaded.", *InputVertex.VertexName.ToString(), *InputVertex.DataTypeName.ToString());
 				}
 			}
 		}

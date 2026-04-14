@@ -34,7 +34,7 @@ void FReplicationActionDispatcher::OnReplicateProperty(const FProperty& InProper
 		if (bContainsProperty)
 		{
 			ActionsToTrigger[Index] = true;
-			UE_CLOG(bDebugActions, LogConcert, Log, TEXT("Property %s executes action %s"),
+			UE_CLOGF(bDebugActions, LogConcert, Log, "Property %ls executes action %ls",
 				*Properties[PropertyIndex].ToString(),
 				*Entry.Action.GetScriptStruct()->GetName()
 				);

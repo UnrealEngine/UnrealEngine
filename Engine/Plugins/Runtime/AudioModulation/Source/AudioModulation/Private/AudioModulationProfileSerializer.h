@@ -75,15 +75,15 @@ namespace AudioModulation
 
 			if (!GConfig)
 			{
-				UE_LOG(LogAudioModulation, Error,
-					TEXT("Failed to find mix profile '%s' config file. Config cache not initialized."),
+				UE_LOGF(LogAudioModulation, Error,
+					"Failed to find mix profile '%ls' config file. Config cache not initialized.",
 					*Path);
 				return false;
 			}
 
 			if (!GetConfigDirectory(ConfigDir, bInCreateDirIfMissing))
 			{
-				UE_LOG(LogAudioModulation, Error, TEXT("Failed to %s mix profile '%s' config directory."),
+				UE_LOGF(LogAudioModulation, Error, "Failed to %ls mix profile '%ls' config directory.",
 					bInCreateDirIfMissing ? TEXT("create") : TEXT("find"),
 					*Path);
 				return false;
@@ -128,7 +128,7 @@ namespace AudioModulation
 			}
 			ConfigFile->Dirty = true;
 
-			UE_LOG(LogAudioModulation, Display, TEXT("Serialized mix to '%s'"), *Path);
+			UE_LOGF(LogAudioModulation, Display, "Serialized mix to '%ls'", *Path);
 			GConfig->Flush(false, ConfigPath);
 
 			return true;
@@ -150,7 +150,7 @@ namespace AudioModulation
 			FConfigFile* ConfigFile = GConfig->Find(ConfigPath);
 			if (!ConfigFile)
 			{
-				UE_LOG(LogAudioModulation, Warning, TEXT("Config '%s' not found. Mix '%s' not loaded from config profile."), *ConfigPath , *Name);
+				UE_LOGF(LogAudioModulation, Warning, "Config '%ls' not found. Mix '%ls' not loaded from config profile.", *ConfigPath , *Name);
 				return false;
 			}
 
@@ -218,8 +218,8 @@ namespace AudioModulation
 					}
 					else
 					{
-						UE_LOG(LogAudioModulation, Warning,
-							TEXT("Bus missing or invalid type at '%s'. Profile '%s' stage not added/updated for mix '%s'"),
+						UE_LOGF(LogAudioModulation, Warning,
+							"Bus missing or invalid type at '%ls'. Profile '%ls' stage not added/updated for mix '%ls'",
 							*SectionName,
 							*ConfigPath,
 							*Path);
@@ -232,7 +232,7 @@ namespace AudioModulation
 				InOutBusMix.MarkPackageDirty();
 			}
 
-			UE_LOG(LogAudioModulation, Display, TEXT("Deserialized mix from '%s'"), *ConfigPath);
+			UE_LOGF(LogAudioModulation, Display, "Deserialized mix from '%ls'", *ConfigPath);
 			return true;
 		}
 	};

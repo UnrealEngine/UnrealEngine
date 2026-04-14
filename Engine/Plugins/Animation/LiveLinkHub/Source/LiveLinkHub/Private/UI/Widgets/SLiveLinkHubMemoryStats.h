@@ -223,11 +223,11 @@ private:
 
 		if (!UE::Trace::WriteSnapshotTo(*LastTracePath))
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Failed writing trace snapshot file."));
+			UE_LOGF(LogLiveLinkHub, Warning, "Failed writing trace snapshot file.");
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Display, TEXT("Wrote trace snapshot file to %s"), *LastTracePath);
+			UE_LOGF(LogLiveLinkHub, Display, "Wrote trace snapshot file to %ls", *LastTracePath);
 		}
 
 

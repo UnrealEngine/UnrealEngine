@@ -376,12 +376,12 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Unsupported ControlRig class"));
+						UE_LOGF(LogMetaHumanPerformance, Warning, "Unsupported ControlRig class");
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Invalid ControlRig asset"));
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Invalid ControlRig asset");
 				}
 			})
 			.OnShouldFilterAsset(this, &FMetaHumanPerformanceCustomization::ShouldFilterControlRigAsset)

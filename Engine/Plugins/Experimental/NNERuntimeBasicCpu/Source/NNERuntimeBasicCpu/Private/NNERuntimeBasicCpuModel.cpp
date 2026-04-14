@@ -5763,7 +5763,7 @@ namespace UE::NNE::RuntimeBasic
 		Private::Serialization::Load(InOutOffset, Magic, Data);
 		if (Magic != ModelMagicNumber)
 		{
-			UE_LOG(LogNNERuntimeBasicCPU, Error, TEXT("Invalid Magic Number %i"), Magic);
+			UE_LOGF(LogNNERuntimeBasicCPU, Error, "Invalid Magic Number %i", Magic);
 			return false;
 		}
 
@@ -5771,7 +5771,7 @@ namespace UE::NNE::RuntimeBasic
 		Private::Serialization::Load(InOutOffset, Version, Data);
 		if (Version != ModelVersionNumber)
 		{
-			UE_LOG(LogNNERuntimeBasicCPU, Error, TEXT("Unsupported Version Number %i"), Version);
+			UE_LOGF(LogNNERuntimeBasicCPU, Error, "Unsupported Version Number %i", Version);
 			return false;
 		}
 

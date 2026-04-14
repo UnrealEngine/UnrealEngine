@@ -783,7 +783,7 @@ void STutorialsBrowser::RebuildTutorials(TSharedPtr<FTutorialListEntry_Category>
 						if (DeletedTabs.Contains(TutorialWidgetContent.WidgetAnchor.TabToFocusOrOpen))
 						{
 							bUsesDeletedTab = true;
-							UE_LOG(LogTutorials, Warning, TEXT("Tutorial uses deleted tab: %s, tutorial: %s"), *TutorialWidgetContent.WidgetAnchor.TabToFocusOrOpen, *Blueprint->GetFullName());
+							UE_LOGF(LogTutorials, Warning, "Tutorial uses deleted tab: %ls, tutorial: %ls", *TutorialWidgetContent.WidgetAnchor.TabToFocusOrOpen, *Blueprint->GetFullName());
 							break;
 						}
 					}

@@ -435,13 +435,13 @@ void FCustomizableObjectPopulationEditor::TestPopulation()
 	{
 		if (!Population->IsValidPopulation())
 		{
-			UE_LOG(LogMutable, Warning, TEXT("There are one or more unassigned Population Classes. Please review your %s Population."), *(Population->Name));
+			UE_LOGF(LogMutable, Warning, "There are one or more unassigned Population Classes. Please review your %ls Population.", *(Population->Name));
 			return;
 		}
 
 		if (!Population->HasGenerator())
 		{
-			UE_LOG(LogMutable, Warning, TEXT("Save the population before testing it."));
+			UE_LOGF(LogMutable, Warning, "Save the population before testing it.");
 			return;
 		}
 		
@@ -582,13 +582,13 @@ void FCustomizableObjectPopulationEditor::GeneratePopulationInstances()
 {
 	if (!Population || !Population->IsValidPopulation())
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Unable to create customizable object instance assets from invalid population"));
+		UE_LOGF(LogMutable, Warning, "Unable to create customizable object instance assets from invalid population");
 		return;
 	}
 
 	if (!Population->HasGenerator())
 	{
-		UE_LOG(LogMutable, Warning, TEXT("Save the population before generating instances"));
+		UE_LOGF(LogMutable, Warning, "Save the population before generating instances");
 		return;
 	}
 	

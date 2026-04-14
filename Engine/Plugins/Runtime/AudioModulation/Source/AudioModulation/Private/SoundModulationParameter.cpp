@@ -417,8 +417,8 @@ namespace AudioModulation
 					Breadcrumb.Append(*InClassName).Append(" '").Append(*InName).Append("'");
 				}
 
-				UE_LOG(LogAudioModulation, Display,
-					TEXT("Parameter '%s' not registered.  Registration forced via '%s'."),
+				UE_LOGF(LogAudioModulation, Display,
+					"Parameter '%ls' not registered.  Registration forced via '%ls'.",
 					*ParamName.ToString(),
 					*Breadcrumb);
 

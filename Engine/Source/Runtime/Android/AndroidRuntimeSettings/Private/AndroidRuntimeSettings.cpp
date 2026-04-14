@@ -96,36 +96,36 @@ void UAndroidRuntimeSettings::HandleXRSupport()
 		{
 			bBuildForX8664 = false;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForX8664)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support x86_64 has been changed to false.\n"));
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support x86_64 has been changed to false.\n");
 
 		}
 		if (!bBuildForArm64)
 		{
 			bBuildForArm64 = true;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForArm64)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support arm64 has been changed to true.\n"));
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support arm64 has been changed to true.\n");
 		}
 		if (bSupportsVulkanSM5)
 		{
 			bSupportsVulkanSM5 = false;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bSupportsVulkanSM5)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support Vulkan Desktop has been changed to false.\n"));
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support Vulkan Desktop has been changed to false.\n");
 			EnsureValidGPUArch();
 		}
 		if (bBuildForES31)
 		{
 			bBuildForES31 = false;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForES31)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support OpenGL ES3.2 has been changed to false.\n"));
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support OpenGL ES3.2 has been changed to false.\n");
 			EnsureValidGPUArch();
 		}
 
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Enabled Package for Meta Quest devices.\nThe following settings have been applied:\n"));
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support arm64: %d.\n"), bBuildForArm64);
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support Vulkan: %d.\n"), bSupportsVulkan);
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support x86_64: %d.\n"), bBuildForX8664);
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support Vulkan Desktop: %d.\n"), bSupportsVulkanSM5);
-		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support OpenGL ES3.2: %d."), bBuildForES31);
+		UE_LOGF(LogAndroidRuntimeSettings, Display, "Enabled Package for Meta Quest devices.\nThe following settings have been applied:\n");
+		UE_LOGF(LogAndroidRuntimeSettings, Display, "Support arm64: %d.\n", bBuildForArm64);
+		UE_LOGF(LogAndroidRuntimeSettings, Display, "Support Vulkan: %d.\n", bSupportsVulkan);
+		UE_LOGF(LogAndroidRuntimeSettings, Display, "Support x86_64: %d.\n", bBuildForX8664);
+		UE_LOGF(LogAndroidRuntimeSettings, Display, "Support Vulkan Desktop: %d.\n", bSupportsVulkanSM5);
+		UE_LOGF(LogAndroidRuntimeSettings, Display, "Support OpenGL ES3.2: %d.", bBuildForES31);
 	}
 
 	if (bPackageForMetaQuest)
@@ -162,7 +162,7 @@ void UAndroidRuntimeSettings::RemoveExtraApplicationTag(FString TagToRemove)
 		int32 EndIndex = ExtraApplicationSettings.Find(">", ESearchCase::IgnoreCase, ESearchDir::FromStart, StartIndex);
 		if (EndIndex == INDEX_NONE)
 		{
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("RemoveExtraApplicationTag found what looks like corrupt xml, cannot remove tag.\n"));
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "RemoveExtraApplicationTag found what looks like corrupt xml, cannot remove tag.\n");
 		}
 		else
 		{
@@ -270,19 +270,19 @@ void UAndroidRuntimeSettings::EnsureValidGPUArch()
 	// Ensure that at least one GPU architecture is supported
 	if (!bSupportsVulkan && !bBuildForES31 && !bSupportsVulkanSM5)
 	{
-		UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("No GPU architecture is selected.\n"));
+		UE_LOGF(LogAndroidRuntimeSettings, Warning, "No GPU architecture is selected.\n");
 		// Default to Vulkan for XR devices
 		if (bPackageForMetaQuest || bPackageForOpenXRImmersive)
 		{
 			bSupportsVulkan = true;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bSupportsVulkan)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support Vulkan has been changed to true.\n"));
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support Vulkan has been changed to true.\n");
 		}
 		else
 		{
 			bBuildForES31 = true;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bBuildForES31)), GetDefaultConfigFilename());
-			UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("Support OpenGL ES3.2 has been changed to true.\n"));
+			UE_LOGF(LogAndroidRuntimeSettings, Warning, "Support OpenGL ES3.2 has been changed to true.\n");
 		}
 
 		// Supported shader formats changed so invalidate cache

@@ -69,7 +69,7 @@ public:
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, VeryVerbose, TEXT("Failed to get contiguous buffer from audio sample (%s)"), *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, VeryVerbose, "Failed to get contiguous buffer from audio sample (%ls)", *MfMedia::ResultToString(Result));
 				return false;
 			}
 		}
@@ -81,7 +81,7 @@ public:
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogMfMedia, VeryVerbose, TEXT("Failed to lock contiguous buffer from audio sample (%s)"), *MfMedia::ResultToString(Result));
+				UE_LOGF(LogMfMedia, VeryVerbose, "Failed to lock contiguous buffer from audio sample (%ls)", *MfMedia::ResultToString(Result));
 				return false;
 			}
 		}

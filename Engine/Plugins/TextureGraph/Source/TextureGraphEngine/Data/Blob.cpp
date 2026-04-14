@@ -255,7 +255,7 @@ AsyncRawBufferPtr Blob::Raw()
 		else
 		{
 			HashType PrevHashValue = PrevHash ? PrevHash->Value() : DataUtil::GNullHash;
-			UE_LOG(LogDevice, VeryVerbose, TEXT("DeviceBuffer has a new Hash without owning reference. Unless this is manually cached by the device, this buffer will be deleted which is undesirable. Name: %s, Hash: %llu [Prev Hash: %llu, Size: %dx%d]"),
+			UE_LOGF(LogDevice, VeryVerbose, "DeviceBuffer has a new Hash without owning reference. Unless this is manually cached by the device, this buffer will be deleted which is undesirable. Name: %ls, Hash: %llu [Prev Hash: %llu, Size: %dx%d]",
 				*BufferDesc.Name, PrevHashValue, Hash->Value(), BufferDesc.Width, BufferDesc.Height);
 		}
 
@@ -326,7 +326,7 @@ void Blob::ResetBuffer()
 		Buffer->ReleaseNative();
 
 		Buffer = Device_Null::Get()->Create(Buffer->Descriptor(), nullptr);
-		UE_LOG(LogData, Log, TEXT("Resetting buffer: %s"), *DisplayName());
+		UE_LOGF(LogData, Log, "Resetting buffer: %ls", *DisplayName());
 	}
 	else
 		Buffer = Device_Null::Get()->Create(BufferDescriptor(), nullptr);

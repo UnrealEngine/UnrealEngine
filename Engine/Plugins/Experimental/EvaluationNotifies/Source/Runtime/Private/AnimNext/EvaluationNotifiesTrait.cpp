@@ -115,7 +115,7 @@ namespace UE::UAF
 			TTraitBinding<IAttributeProvider> AttributeTrait;
 			if (!Binding.GetStackInterface(AttributeTrait))
 			{
-				// UE_LOG(LogAnimNextWarping, Error, TEXT("FSteeringTrait::PostEvaluate, missing IAttributeProvider"));
+				// UE_LOGF(LogAnimNextWarping, Error, "FSteeringTrait::PostEvaluate, missing IAttributeProvider");
 				return;
 			}
 

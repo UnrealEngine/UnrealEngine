@@ -20,14 +20,14 @@ static void Sanitize(FString& OutPath, const FString& InInvalidChars, const FStr
 	{
 		return;
 	}
-	UE_LOG(LogCaptureUtilsAssetValidation, Display, TEXT("%s"), *OutError.ToString());
+	UE_LOGF(LogCaptureUtilsAssetValidation, Display, "%ls", *OutError.ToString());
 
 	for (const FString::ElementType& InvalidChar : InInvalidChars)
 	{
 		OutPath.ReplaceCharInline(InvalidChar, InReplaceWith, ESearchCase::CaseSensitive);
 	}
 
-	UE_LOG(LogCaptureUtilsAssetValidation, Display, TEXT("Sanitized path: %s"), *OutPath);
+	UE_LOGF(LogCaptureUtilsAssetValidation, Display, "Sanitized path: %ls", *OutPath);
 }
 
 }

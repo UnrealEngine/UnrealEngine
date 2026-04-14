@@ -1953,7 +1953,7 @@ bool BuildComputeShaderRootSignature(const TConstArrayView<uint8>& ShaderCode, D
 	const FShaderCodePackedResourceCounts* PackedResourceCounts = CodeReader.FindOptionalData<FShaderCodePackedResourceCounts>();
 	if (!PackedResourceCounts)
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("BuildComputeShaderRootSignature: No resource counts found in shader blob"));
+		UE_LOGF(LogD3D12RHI, Warning, "BuildComputeShaderRootSignature: No resource counts found in shader blob");
 		return false;
 	}
 
@@ -2002,7 +2002,7 @@ bool BuildComputeShaderRootSignature(const TConstArrayView<uint8>& ShaderCode, D
 
 	if (FAILED(hr))
 	{
-		UE_LOG(LogD3D12RHI, Error, TEXT("BuildComputeShaderRootSignature: Failed to serialize root signature: 0x%08X %s"),
+		UE_LOGF(LogD3D12RHI, Error, "BuildComputeShaderRootSignature: Failed to serialize root signature: 0x%08X %ls",
 			hr, ErrorBlob ? ANSI_TO_TCHAR((const char*)ErrorBlob->GetBufferPointer()) : TEXT(""));
 		return false;
 	}
@@ -2056,7 +2056,7 @@ bool BuildGraphicsShaderRootSignature(const TConstArrayView<TConstArrayView<uint
 
 	if (!bFoundAny)
 	{
-		UE_LOG(LogD3D12RHI, Warning, TEXT("BuildGraphicsShaderRootSignature: No resource counts found in any shader stage."));
+		UE_LOGF(LogD3D12RHI, Warning, "BuildGraphicsShaderRootSignature: No resource counts found in any shader stage.");
 		return false;
 	}
 
@@ -2085,7 +2085,7 @@ bool BuildGraphicsShaderRootSignature(const TConstArrayView<TConstArrayView<uint
 
 	if (FAILED(hr))
 	{
-		UE_LOG(LogD3D12RHI, Error, TEXT("BuildGraphicsShaderRootSignature: Failed to serialize root signature: 0x%08X %s"),
+		UE_LOGF(LogD3D12RHI, Error, "BuildGraphicsShaderRootSignature: Failed to serialize root signature: 0x%08X %ls",
 			hr, ErrorBlob ? ANSI_TO_TCHAR((const char*)ErrorBlob->GetBufferPointer()) : TEXT(""));
 		return false;
 	}

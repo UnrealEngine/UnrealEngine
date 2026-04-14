@@ -99,6 +99,6 @@ void FPCGExportToRayTracingDataProviderProxy::PostSubmit(FComputeContext& Contex
 	RayTraceParams.PackedDataUAV = DataUAV;
 	PCGRayTrace::RenderPCGRayTraceInline(Context.GraphBuilder, RayTraceParams);
 #else
-	UE_LOG(LogPCG, Error, TEXT("Failed to submit inline raytrace shader. Requires RHI ray tracing support."));
+	UE_LOGF(LogPCG, Error, "Failed to submit inline raytrace shader. Requires RHI ray tracing support.");
 #endif
 }

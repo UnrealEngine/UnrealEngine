@@ -606,7 +606,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 		TUniquePtr<FArchive> TagsetAr(IFileManager::Get().CreateFileReader(*UploadParams.TagSetFile));
 		if (!TagsetAr || TagsetAr->IsError())
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open settings file '%s'"), *UploadParams.TagSetFile);
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open settings file '%ls'", *UploadParams.TagSetFile);
 			return FIoStatus(EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to open settings file '%s'"), *UploadParams.TagSetFile));
 		}
 
@@ -615,14 +615,14 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 		TSharedPtr<FJsonValue> JsonSettings;
 		if (!FJsonSerializer::Deserialize(*JsonReader, JsonSettings))
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to read settings file '%s'"), *UploadParams.TagSetFile);
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read settings file '%ls'", *UploadParams.TagSetFile);
 			return FIoStatus(EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to read settings file '%s'"), *UploadParams.TagSetFile));
 		}
 
 		TSharedPtr<FJsonObject> PackageSetsObject = JsonSettings->AsObject();
 		if (!PackageSetsObject)
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Bad settings file '%s'"), *UploadParams.TagSetFile);
+			UE_LOGF(LogIoStoreOnDemand, Error, "Bad settings file '%ls'", *UploadParams.TagSetFile);
 			return FIoStatus(EIoErrorCode::ReadError, FString::Printf(TEXT("Bad settings file '%s'"), *UploadParams.TagSetFile));
 		}
 
@@ -633,14 +633,14 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 			TArray<FString> Packages;
 			if (!PackageSetsObject->TryGetStringArrayField(*Pair.Key, Packages))
 			{
-				UE_LOG(LogIas, Error, TEXT("Bad settings file '%s'"), *UploadParams.TagSetFile);
+				UE_LOGF(LogIas, Error, "Bad settings file '%ls'", *UploadParams.TagSetFile);
 				return FIoStatus(EIoErrorCode::ReadError, FString::Printf(TEXT("Bad settings file '%s'"), *UploadParams.TagSetFile));
 			}
 
-			UE_LOG(LogIas, Display, TEXT("Found Package Set '%s' count %d"), *Pair.Key, Packages.Num());
+			UE_LOGF(LogIas, Display, "Found Package Set '%ls' count %d", *Pair.Key, Packages.Num());
 			/*for (const FString& Package : Packages)
 			{
-				UE_LOG(LogIas, Display, TEXT("-> \t'%s'"), *Package);
+				UE_LOGF(LogIas, Display, "-> \t'%ls'", *Package);
 			}*/
 
 			PackageSets.Add(FString(Pair.Key), MoveTemp(Packages));
@@ -711,11 +711,11 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 			{
 				if (Status.Status().GetErrorCode() == EIoErrorCode::NotFound)
 				{
-					UE_LOG(LogIas, Display, TEXT("No header chunk for container '%s'"), *Path);
+					UE_LOGF(LogIas, Display, "No header chunk for container '%ls'", *Path);
 				}
 				else
 				{
-					UE_LOG(LogIas, Error, TEXT("Failed to read header chunk for container '%s'"), *Path);
+					UE_LOGF(LogIas, Error, "Failed to read header chunk for container '%ls'", *Path);
 					return FIoStatus(EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to read header chunk for container '%s'"), *Path));
 				}
 			}
@@ -727,7 +727,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 				Ar.Close();
 				if (Ar.IsError() || Ar.IsCriticalError())
 				{
-					UE_LOG(LogIas, Error, TEXT("Failed to deserialize header chunk for container '%s'"), *Path);
+					UE_LOGF(LogIas, Error, "Failed to deserialize header chunk for container '%ls'", *Path);
 					return FIoStatus(EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to deserialize header chunk for container '%s'"), *Path));
 				}
 
@@ -760,7 +760,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 							bFoundPackageIndicies = true;
 						}
 					}
-					UE_LOG(LogIas, Display, TEXT("Found packages %d for tag %s in container %s"), TagSetPackageList.PackageIndicies.Num(), *Tag, *Path);
+					UE_LOGF(LogIas, Display, "Found packages %d for tag %ls in container %ls", TagSetPackageList.PackageIndicies.Num(), *Tag, *Path);
 
 					if (bFoundPackageIndicies)
 					{
@@ -768,7 +768,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 					}
 				}
 
-				UE_LOG(LogIas, Display, TEXT("Found tags for %d packages in container %s"), FoundPackageTagsetsCounter, *Path);
+				UE_LOGF(LogIas, Display, "Found tags for %d packages in container %ls", FoundPackageTagsetsCounter, *Path);
 			}
 		}
 

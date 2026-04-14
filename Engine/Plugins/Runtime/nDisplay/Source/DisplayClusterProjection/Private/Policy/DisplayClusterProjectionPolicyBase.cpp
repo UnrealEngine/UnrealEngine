@@ -21,7 +21,7 @@ namespace UE::DisplayCluster::Projection::PolicyBaseHelpers
 			// Try to get a node specified in the config file
 			if (!OriginCompId.IsEmpty())
 			{
-				UE_LOG(LogDisplayClusterProjection, Verbose, TEXT("Looking for an origin component '%s'..."), *OriginCompId);
+				UE_LOGF(LogDisplayClusterProjection, Verbose, "Looking for an origin component '%ls'...", *OriginCompId);
 				if (USceneComponent* PolicyOriginComp = InRootActor->GetComponentByName<USceneComponent>(OriginCompId))
 				{
 					return PolicyOriginComp;
@@ -29,7 +29,7 @@ namespace UE::DisplayCluster::Projection::PolicyBaseHelpers
 
 				if (bAllowExtraLog)
 				{
-					UE_LOG(LogDisplayClusterProjection, Error, TEXT("No custom origin set or component '%s' not found for policy '%s'. VR root will be used."), *OriginCompId, *PolicyId);
+					UE_LOGF(LogDisplayClusterProjection, Error, "No custom origin set or component '%ls' not found for policy '%ls'. VR root will be used.", *OriginCompId, *PolicyId);
 				}
 			}
 

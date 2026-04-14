@@ -181,7 +181,7 @@ void AWorldDataLayers::InitializeDataLayerRuntimeStates()
 		AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepEffectiveActiveDataLayerNames, EffectiveStates.GetReplicatedEffectiveActiveDataLayerNames().Array());
 		AWORLDDATALAYERS_UPDATE_REPLICATED_DATALAYERS(RepEffectiveLoadedDataLayerNames, EffectiveStates.GetReplicatedEffectiveLoadedDataLayerNames().Array());
 
-		UE_CLOG(RepEffectiveActiveDataLayerNames.Num() || RepEffectiveLoadedDataLayerNames.Num(), LogWorldPartition, Log, TEXT("Initial Data Layer Effective States Activated(%s) Loaded(%s)"), *JoinDataLayerShortNamesFromInstanceNames(this, RepEffectiveActiveDataLayerNames), *JoinDataLayerShortNamesFromInstanceNames(this, RepEffectiveLoadedDataLayerNames));
+		UE_CLOGF(RepEffectiveActiveDataLayerNames.Num() || RepEffectiveLoadedDataLayerNames.Num(), LogWorldPartition, Log, "Initial Data Layer Effective States Activated(%ls) Loaded(%ls)", *JoinDataLayerShortNamesFromInstanceNames(this, RepEffectiveActiveDataLayerNames), *JoinDataLayerShortNamesFromInstanceNames(this, RepEffectiveLoadedDataLayerNames));
 	}
 }
 
@@ -220,23 +220,23 @@ bool AWorldDataLayers::SetDataLayerRuntimeState(const UDataLayerInstance* InData
 		switch (Reason)
 		{
 		case ESetDataLayerRuntimeStateError::NotRuntime:
-			UE_LOG(LogWorldPartition, Verbose, TEXT("Non-Runtime Data Layer '%s' state change was ignored"),
+			UE_LOGF(LogWorldPartition, Verbose, "Non-Runtime Data Layer '%ls' state change was ignored",
 				*InDataLayerInstance->GetDataLayerShortName());
 			break;
 		case ESetDataLayerRuntimeStateError::ClientOnlyFromServer:
-			UE_LOG(LogWorldPartition, Verbose, TEXT("Client Only Data Layer '%s' state change was ignored: %s -> %s"),
+			UE_LOGF(LogWorldPartition, Verbose, "Client Only Data Layer '%ls' state change was ignored: %ls -> %ls",
 				*InDataLayerInstance->GetDataLayerShortName(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)CurrentState).ToString(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InState).ToString());
 			break;
 		case ESetDataLayerRuntimeStateError::ServerOnlyFromClient:
-			UE_LOG(LogWorldPartition, Verbose, TEXT("Server Only Data Layer '%s' state change was ignored: %s -> %s"),
+			UE_LOGF(LogWorldPartition, Verbose, "Server Only Data Layer '%ls' state change was ignored: %ls -> %ls",
 				*InDataLayerInstance->GetDataLayerShortName(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)CurrentState).ToString(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InState).ToString());
 			break;
 		case ESetDataLayerRuntimeStateError::AuthoritativeFromClient:
-				UE_LOG(LogWorldPartition, Verbose, TEXT("Data Layer '%s' state change was ignored on client: %s -> %s"),
+				UE_LOGF(LogWorldPartition, Verbose, "Data Layer '%ls' state change was ignored on client: %ls -> %ls",
 					*InDataLayerInstance->GetDataLayerShortName(),
 					*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)CurrentState).ToString(),
 					*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InState).ToString());
@@ -277,7 +277,7 @@ bool AWorldDataLayers::SetDataLayerRuntimeState(const UDataLayerInstance* InData
 		++DataLayersStateEpoch;
 
 #if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
-		UE_LOG(LogWorldPartition, Log, TEXT("Data Layer Instance '%s' state changed: %s -> %s"),
+		UE_LOGF(LogWorldPartition, Log, "Data Layer Instance '%ls' state changed: %ls -> %ls",
 			*InDataLayerInstance->GetDataLayerShortName(),
 			*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)CurrentState).ToString(),
 			*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)InState).ToString());
@@ -419,7 +419,7 @@ void AWorldDataLayers::ResolveEffectiveRuntimeState(const UDataLayerInstance* In
 
 		if (bInNotifyChange)
 		{
-			UE_LOG(LogWorldPartition, Log, TEXT("Data Layer Instance '%s' effective state changed: %s -> %s"),
+			UE_LOGF(LogWorldPartition, Log, "Data Layer Instance '%ls' effective state changed: %ls -> %ls",
 				*InDataLayerInstance->GetDataLayerShortName(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)OldEffectiveRuntimeState).ToString(),
 				*StaticEnum<EDataLayerRuntimeState>()->GetDisplayNameTextByValue((int64)NewEffectiveRuntimeState).ToString());
@@ -632,7 +632,7 @@ AWorldDataLayers* AWorldDataLayers::Create(const FActorSpawnParameters& SpawnPar
 	}
 	else
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("Failed to create WorldDataLayers Actor. There is already a WorldDataLayer Actor named \"%s\" "), *SpawnParameters.Name.ToString())
+		UE_LOGF(LogWorldPartition, Error, "Failed to create WorldDataLayers Actor. There is already a WorldDataLayer Actor named \"%ls\" ", *SpawnParameters.Name.ToString())
 	}
 
 	check(WorldDataLayers);
@@ -1147,9 +1147,9 @@ void AWorldDataLayers::OnDataLayerManagerInitialized()
 	if (IsRunningCookCommandlet())
 	{
 		// Embed external DataLayerInstances when cooking
-		UE_CLOG(IsUsingExternalPackageDataLayerInstances(), LogWorldPartition, Display, TEXT("Internalizing DataLayerInstances in %s in package (%s)"), *GetPathName(), *GetPackage()->GetName());
+		UE_CLOGF(IsUsingExternalPackageDataLayerInstances(), LogWorldPartition, Display, "Internalizing DataLayerInstances in %ls in package (%ls)", *GetPathName(), *GetPackage()->GetName());
 		SetUseExternalPackageDataLayerInstances(false);
-		UE_CLOG(IsUsingExternalPackageDataLayerInstances(), LogWorldPartition, Error, TEXT("Error while internalizing DataLayerInstances."));
+		UE_CLOGF(IsUsingExternalPackageDataLayerInstances(), LogWorldPartition, Error, "Error while internalizing DataLayerInstances.");
 	}
 
 	if (RootExternalDataLayerInstance)
@@ -1407,7 +1407,7 @@ bool AWorldDataLayers::SetUseExternalPackageDataLayerInstances(bool bInNewValue,
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("UseExternalPackageDataLayerInstancesSaveActor", "You need to save the WorldDataLayers actor before changing the `Use External Package Data Layer Instances` option."));
 		}
-		UE_LOG(LogWorldPartition, Warning, TEXT("You need to save the WorldDataLayers actor before changing the `Use External Package Data Layer Instances` option."));
+		UE_LOGF(LogWorldPartition, Warning, "You need to save the WorldDataLayers actor before changing the `Use External Package Data Layer Instances` option.");
 		return false;
 	}
 
@@ -1429,7 +1429,7 @@ bool AWorldDataLayers::SetUseExternalPackageDataLayerInstances(bool bInNewValue,
 		check(DataLayerInstance->GetDirectOuterWorldDataLayers() == this);
 		UPackage* PreviousPackage = DataLayerInstance->GetPackage();
 		FExternalPackageHelper::SetPackagingMode(DataLayerInstance, this, bInNewValue);
-		UE_LOG(LogWorldPartition, Display, TEXT("DataLayerInstance %s changed package from %s to %s"),
+		UE_LOGF(LogWorldPartition, Display, "DataLayerInstance %ls changed package from %ls to %ls",
 			*DataLayerInstance->GetPathName(),
 			*PreviousPackage->GetName(),
 			*DataLayerInstance->GetPackage()->GetName());

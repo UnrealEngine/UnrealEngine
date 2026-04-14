@@ -57,8 +57,8 @@ FSoundWaveProxyDecodeCache::FSoundWaveProxyDecodeCache()
 		// Since there could be rounding issues with fitting the desired budget to frames per chunk, our actual budget may differ slightly
 		float ActualMaxMemoryMB = FUnitConversion::Convert((float)MaxMemoryBytes, EUnit::Bytes, EUnit::Megabytes);
 
-		UE_LOG(LogAudio, Display,
-			TEXT("Initializing decode cache to %.2f Megabytes (Desired: %.2f), MaxChunkCount: %d. AutoDurationThreshold: %.2f, Enabled: %s"),
+		UE_LOGF(LogAudio, Display,
+			"Initializing decode cache to %.2f Megabytes (Desired: %.2f), MaxChunkCount: %d. AutoDurationThreshold: %.2f, Enabled: %ls",
 			ActualMaxMemoryMB, DesiredCacheSizeMB, MaxChunkCount, AutoDurationThreshold, SoundWaveProxyDecodeCache::IsEnabled() ? TEXT("Yes") : TEXT("No"));
 
 		// Note that we are tracking the LRU overhead here since the LRU cache is pre-allocated when initializing.
@@ -74,8 +74,8 @@ FSoundWaveProxyDecodeCache::FSoundWaveProxyDecodeCache()
 	{
 		bHasFailure = true;
 
-		UE_LOG(LogAudio, Warning, 
-			TEXT("Failed to initialize the decode cache due to settings (MaxDecodeCacheSizeMB: %.2f, FramesPerChunk: %d) which result in extremely small decode chunk count: %d (Min Chunk Count: %d)."), 
+		UE_LOGF(LogAudio, Warning, 
+			"Failed to initialize the decode cache due to settings (MaxDecodeCacheSizeMB: %.2f, FramesPerChunk: %d) which result in extremely small decode chunk count: %d (Min Chunk Count: %d).", 
 			DecodeCacheSettings.MaxDecodeCacheSizeMB, DecodeCacheSettings.FramesPerChunk, MaxChunkCount, MinChunkCount);
 	}
 }
@@ -191,8 +191,8 @@ void FSoundWaveProxyDecodeCache::CacheDecodedChunk(const FDecodedSoundWaveChunkK
 	}
 	else
 	{
-		UE_LOG(LogAudio, Verbose, 
-			TEXT("FSoundWaveProxyDecodeCache::CacheDecodedChunk, Failed to cache decoded audio chunk: cache is full and all chunks are referenced. NumChunksUsed: %d"), NumChunksUsed);
+		UE_LOGF(LogAudio, Verbose, 
+			"FSoundWaveProxyDecodeCache::CacheDecodedChunk, Failed to cache decoded audio chunk: cache is full and all chunks are referenced. NumChunksUsed: %d", NumChunksUsed);
 	}
 }
 

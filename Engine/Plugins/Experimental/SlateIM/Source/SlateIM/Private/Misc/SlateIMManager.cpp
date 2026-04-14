@@ -28,7 +28,7 @@ namespace SlateIM
 
 	void FRootNode::SetDataHash(FXxHash64 InDataHash)
 	{
-		UE_LOG(LogSlateIM, Verbose, TEXT("SetDataHash - CurrentWidgetIndex [%d] | WidgetTreeDataHash.Num() [%d]"), CurrentWidgetIndex, WidgetTreeDataHash.Num());
+		UE_LOGF(LogSlateIM, Verbose, "SetDataHash - CurrentWidgetIndex [%d] | WidgetTreeDataHash.Num() [%d]", CurrentWidgetIndex, WidgetTreeDataHash.Num());
 		if (WidgetTreeDataHash.Num() <= CurrentWidgetIndex)
 		{
 			WidgetTreeDataHash.Emplace(FXxHash64(), InDataHash);
@@ -42,7 +42,7 @@ namespace SlateIM
 
 	void FRootNode::SetAlignmentHash(FXxHash64 AlignmentHash)
 	{
-		UE_LOG(LogSlateIM, Verbose, TEXT("SetAlignmentHash - CurrentWidgetIndex [%d] | WidgetTreeDataHash.Num() [%d]"), CurrentWidgetIndex, WidgetTreeDataHash.Num());
+		UE_LOGF(LogSlateIM, Verbose, "SetAlignmentHash - CurrentWidgetIndex [%d] | WidgetTreeDataHash.Num() [%d]", CurrentWidgetIndex, WidgetTreeDataHash.Num());
 		if (WidgetTreeDataHash.Num() <= CurrentWidgetIndex)
 		{
 			WidgetTreeDataHash.Emplace(AlignmentHash, FXxHash64());
@@ -261,7 +261,7 @@ namespace SlateIM
 		// Add new vertical box (the default layout) as a container inside the current root. The current root always has one child
 		if (CurrentRoot->CurrentContainerStack.Num() == 0 && !CurrentRoot->RootContainer.IsValid())
 		{
-			UE_LOG(LogSlateIM, Log, TEXT("Adding default root container"));
+			UE_LOGF(LogSlateIM, Log, "Adding default root container");
 			TSharedRef<SImStackBox> VerticalBox = SNew(SImStackBox).Orientation(Orient_Vertical);
 
 			const FSlateIMSlotData AlignmentData(FMargin(0), HAlign_Fill, VAlign_Fill, false, 0, 0, 0, 0);
@@ -319,7 +319,7 @@ namespace SlateIM
 		CurrentRoot->SetAlignmentHash(AlignmentData.Hash);
 
 		check(CurrentContainer.Widget);
-		UE_LOG(LogSlateIM, Verbose, TEXT("Updating Container: [%s] Child: [%d]"), *CurrentContainer.Widget->GetDebugName(), CurrentContainer.LastUsedChildIndex);
+		UE_LOGF(LogSlateIM, Verbose, "Updating Container: [%ls] Child: [%d]", *CurrentContainer.Widget->GetDebugName(), CurrentContainer.LastUsedChildIndex);
 		CurrentContainer.Widget->UpdateChild(Child, CurrentContainer.LastUsedChildIndex, AlignmentData);
 	}
 
@@ -338,7 +338,7 @@ namespace SlateIM
 			if (!bBuildingImmediateModeWidgets)
 			{
 				FWidgetActivation WidgetActivation = FWidgetActivation{ ActivationData->RootName, ActivationData->ContainerIndex, ActivationData->WidgetIndex };
-				UE_LOG(LogSlateIM, Verbose, TEXT("ActivateWidget | Root: [%s] | Container [%d] | Widget [%d]"), *WidgetActivation.RootName.ToString(), WidgetActivation.ContainerIndex, WidgetActivation.WidgetIndex);
+				UE_LOGF(LogSlateIM, Verbose, "ActivateWidget | Root: [%ls] | Container [%d] | Widget [%d]", *WidgetActivation.RootName.ToString(), WidgetActivation.ContainerIndex, WidgetActivation.WidgetIndex);
 				ActivatedWidgets.Add(MoveTemp(WidgetActivation));
 			}
 		}

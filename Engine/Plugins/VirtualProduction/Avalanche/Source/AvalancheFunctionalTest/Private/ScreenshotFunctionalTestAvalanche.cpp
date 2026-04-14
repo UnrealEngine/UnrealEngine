@@ -144,8 +144,8 @@ bool AScreenshotFunctionalTestAvalanche::IsReady_Implementation()
 
 	if (ElapsedWaitTime > MaxActorWaitTime)
 	{
-		UE_LOG(LogScreenshotAvalanche, Warning,
-			TEXT("Screenshot test '%s' timed out waiting for actor to be ready after %.2f seconds. Proceeding with screenshot anyway."),
+		UE_LOGF(LogScreenshotAvalanche, Warning,
+			"Screenshot test '%ls' timed out waiting for actor to be ready after %.2f seconds. Proceeding with screenshot anyway.",
 			*GetName(), ElapsedWaitTime);
 		return true; // Proceed anyway to avoid hanging
 	}
@@ -160,8 +160,8 @@ bool AScreenshotFunctionalTestAvalanche::IsReady_Implementation()
 
 	if (!Actor)
 	{
-		UE_LOG(LogScreenshotAvalanche, Warning,
-			TEXT("Screenshot test '%s' has bWaitForActorReady enabled but ActorToWaitFor is not set or couldn't be resolved. Proceeding with screenshot."),
+		UE_LOGF(LogScreenshotAvalanche, Warning,
+			"Screenshot test '%ls' has bWaitForActorReady enabled but ActorToWaitFor is not set or couldn't be resolved. Proceeding with screenshot.",
 			*GetName());
 		return true; // Proceed if actor is not set
 	}
@@ -169,14 +169,14 @@ bool AScreenshotFunctionalTestAvalanche::IsReady_Implementation()
 	// Check if the actor is fully initialized
 	if (!IsActorFullyInitialized(Actor))
 	{
-		UE_LOG(LogScreenshotAvalanche, Verbose,
-			TEXT("Screenshot test '%s' waiting for actor '%s' to be fully initialized (elapsed: %.2f / %.2f seconds)"),
+		UE_LOGF(LogScreenshotAvalanche, Verbose,
+			"Screenshot test '%ls' waiting for actor '%ls' to be fully initialized (elapsed: %.2f / %.2f seconds)",
 			*GetName(), *Actor->GetName(), ElapsedWaitTime, MaxActorWaitTime);
 		return false;
 	}
 
-	UE_LOG(LogScreenshotAvalanche, Log,
-		TEXT("Screenshot test '%s' confirmed actor '%s' is ready after %.2f seconds"),
+	UE_LOGF(LogScreenshotAvalanche, Log,
+		"Screenshot test '%ls' confirmed actor '%ls' is ready after %.2f seconds",
 		*GetName(), *Actor->GetName(), ElapsedWaitTime);
 
 	return true;
@@ -192,8 +192,8 @@ bool AScreenshotFunctionalTestAvalanche::IsActorFullyInitialized(AActor* Actor) 
 	// Check if actor has completed BeginPlay
 	if (!Actor->HasActorBegunPlay())
 	{
-		UE_LOG(LogScreenshotAvalanche, VeryVerbose,
-			TEXT("Actor '%s' has not completed BeginPlay yet"), *Actor->GetName());
+		UE_LOGF(LogScreenshotAvalanche, VeryVerbose,
+			"Actor '%ls' has not completed BeginPlay yet", *Actor->GetName());
 		return false;
 	}
 
@@ -211,8 +211,8 @@ bool AScreenshotFunctionalTestAvalanche::IsActorFullyInitialized(AActor* Actor) 
 		// Check if Niagara system is active
 		if (!NiagaraComp->IsActive())
 		{
-			UE_LOG(LogScreenshotAvalanche, VeryVerbose,
-				TEXT("Actor '%s': Niagara component '%s' is not active yet"),
+			UE_LOGF(LogScreenshotAvalanche, VeryVerbose,
+				"Actor '%ls': Niagara component '%ls' is not active yet",
 				*Actor->GetName(), *NiagaraComp->GetName());
 			return false;
 		}
@@ -221,8 +221,8 @@ bool AScreenshotFunctionalTestAvalanche::IsActorFullyInitialized(AActor* Actor) 
 		FNiagaraSystemInstanceControllerConstPtr SystemInstanceController = NiagaraComp->GetSystemInstanceController();
 		if (!SystemInstanceController.IsValid())
 		{
-			UE_LOG(LogScreenshotAvalanche, VeryVerbose,
-				TEXT("Actor '%s': Niagara component '%s' does not have a valid system instance controller yet"),
+			UE_LOGF(LogScreenshotAvalanche, VeryVerbose,
+				"Actor '%ls': Niagara component '%ls' does not have a valid system instance controller yet",
 				*Actor->GetName(), *NiagaraComp->GetName());
 			return false;
 		}
@@ -232,8 +232,8 @@ bool AScreenshotFunctionalTestAvalanche::IsActorFullyInitialized(AActor* Actor) 
 		const float SystemAge = SystemInstanceController->GetAge();
 		if (SystemAge < 0.1f)
 		{
-			UE_LOG(LogScreenshotAvalanche, VeryVerbose,
-				TEXT("Actor '%s': Niagara component '%s' system is too young (age: %.3f, waiting for at least 0.1s)"),
+			UE_LOGF(LogScreenshotAvalanche, VeryVerbose,
+				"Actor '%ls': Niagara component '%ls' system is too young (age: %.3f, waiting for at least 0.1s)",
 				*Actor->GetName(), *NiagaraComp->GetName(), SystemAge);
 			return false;
 		}
@@ -247,8 +247,8 @@ bool AScreenshotFunctionalTestAvalanche::IsActorFullyInitialized(AActor* Actor) 
 	{
 		if (IsValid(PrimComp) && !PrimComp->IsRegistered())
 		{
-			UE_LOG(LogScreenshotAvalanche, VeryVerbose,
-				TEXT("Actor '%s': Primitive component '%s' is not registered yet"),
+			UE_LOGF(LogScreenshotAvalanche, VeryVerbose,
+				"Actor '%ls': Primitive component '%ls' is not registered yet",
 				*Actor->GetName(), *PrimComp->GetName());
 			return false;
 		}
@@ -291,15 +291,15 @@ void AScreenshotFunctionalTestAvalanche::FinishTest(EFunctionalTestResult TestRe
 				{
 					NiagaraSystem->AddToRoot();
 					RootedNiagaraSystems.Add(NiagaraSystem);
-					UE_LOG(LogScreenshotAvalanche, Log,
-						TEXT("FinishTest '%s': Rooted NiagaraSystem '%s' to outlive async compilation tasks"),
+					UE_LOGF(LogScreenshotAvalanche, Log,
+						"FinishTest '%ls': Rooted NiagaraSystem '%ls' to outlive async compilation tasks",
 						*GetName(), *NiagaraSystem->GetName());
 				}
 			}
 		}
 
-		UE_LOG(LogScreenshotAvalanche, Log,
-			TEXT("FinishTest '%s': Rooted %d NiagaraSystem(s) to survive async compilation during teardown (result=%d)"),
+		UE_LOGF(LogScreenshotAvalanche, Log,
+			"FinishTest '%ls': Rooted %d NiagaraSystem(s) to survive async compilation during teardown (result=%d)",
 			*GetName(), RootedNiagaraSystems.Num(), (int32)TestResult);
 	}
 
@@ -318,8 +318,8 @@ void AScreenshotFunctionalTestAvalanche::BeginDestroy()
 		if (IsValid(NiagaraSystem) && NiagaraSystem->IsRooted())
 		{
 			NiagaraSystem->RemoveFromRoot();
-			UE_LOG(LogScreenshotAvalanche, Log,
-				TEXT("BeginDestroy '%s': Unrooted NiagaraSystem '%s'"),
+			UE_LOGF(LogScreenshotAvalanche, Log,
+				"BeginDestroy '%ls': Unrooted NiagaraSystem '%ls'",
 				*GetName(), *NiagaraSystem->GetName());
 		}
 	}

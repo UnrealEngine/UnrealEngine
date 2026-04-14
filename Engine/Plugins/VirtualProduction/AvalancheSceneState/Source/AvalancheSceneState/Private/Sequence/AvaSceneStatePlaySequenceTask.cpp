@@ -30,7 +30,7 @@ void FAvaSceneStatePlaySequenceTask::OnStart(const FSceneStateExecutionContext& 
 	IAvaSequencePlaybackObject* const PlaybackObject = SceneInterface->GetPlaybackObject();
 	if (!PlaybackObject)
 	{
-		UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] Failed to find Playback Object in Scene Interface!"), *InContext.GetExecutionContextName());
+		UE_LOGF(LogAvaSceneState, Warning, "[%ls] Failed to find Playback Object in Scene Interface!", *InContext.GetExecutionContextName());
 		Finish(InContext, InTaskInstance);
 		return;
 	}

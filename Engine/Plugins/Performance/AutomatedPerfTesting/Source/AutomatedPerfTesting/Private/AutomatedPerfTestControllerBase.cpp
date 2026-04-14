@@ -48,7 +48,7 @@ void UAutomatedPerfTestControllerBase::OnPreWorldInitializeInternal(UWorld* Worl
 		{
 			if (CVarTestScreenPercentage->GetFloat() != GAPTDynamicResLockedScreenPercentage)
 			{
-				UE_LOG(LogAutomatedPerfTest, Display, TEXT("Locking screen percentage to %.2f"), GAPTDynamicResLockedScreenPercentage);
+				UE_LOGF(LogAutomatedPerfTest, Display, "Locking screen percentage to %.2f", GAPTDynamicResLockedScreenPercentage);
 				CVarTestScreenPercentage->Set(GAPTDynamicResLockedScreenPercentage);
 			}
 		}
@@ -146,7 +146,7 @@ bool UAutomatedPerfTestControllerBase::RequestsLockedDynRes() const
 bool UAutomatedPerfTestControllerBase::TryStartInsightsTrace()
 {
 	const FString TraceFileName = GetTestID() + ".utrace";
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Attempting to start insights trace to file %s with channels %s"), *TraceFileName, *GetTraceChannels());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Attempting to start insights trace to file %ls with channels %ls", *TraceFileName, *GetTraceChannels());
 	return FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *TraceFileName, *GetTraceChannels());
 }
 
@@ -177,7 +177,7 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, 
 			CSVFileName += TEXT(".csv");
 		}
 
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Attempting to start CSV Profile to file %s"), *CSVFileName);
+		UE_LOGF(LogAutomatedPerfTest, Log, "Attempting to start CSV Profile to file %ls", *CSVFileName);
 
 		TArray<TPair<FString, FString>> Metadata;
 		GatherTestMetadata(Metadata);
@@ -201,7 +201,7 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, 
 			CSVDestinationFolder = "";
 		}
 
-		UE_LOG(LogGauntlet, Log, TEXT("CSV Profiler Destination Filename: %s, Destination Folder: %s"), 
+		UE_LOGF(LogGauntlet, Log, "CSV Profiler Destination Filename: %ls, Destination Folder: %ls", 
 				*CSVFileName, CSVDestinationFolder.IsEmpty()? TEXT("<Default>") : *CSVDestinationFolder);
 		
 		CsvProfiler->BeginCapture(Frames, CSVDestinationFolder, CSVFileName);
@@ -269,10 +269,10 @@ bool UAutomatedPerfTestControllerBase::TryStartVideoCapture()
 			{
 				if (VideoRecordingSystem->GetRecordingState() == EVideoRecordingState::Starting || VideoRecordingSystem->GetRecordingState() == EVideoRecordingState::Recording)
 				{
-					UE_LOG(LogAutomatedPerfTest, Log, TEXT("Starting video recording %s..."), *GetTestID());
+					UE_LOGF(LogAutomatedPerfTest, Log, "Starting video recording %ls...", *GetTestID());
 					return true;
 				}
-				UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Failed to start video recording %s. Current state is %i"), *GetTestID(), VideoRecordingSystem->GetRecordingState());
+				UE_LOGF(LogAutomatedPerfTest, Warning, "Failed to start video recording %ls. Current state is %i", *GetTestID(), VideoRecordingSystem->GetRecordingState());
 			}
 			else
 			{
@@ -308,12 +308,12 @@ bool UAutomatedPerfTestControllerBase::TryFinalizingVideoCapture(const bool bSto
 			}
 			else
 			{
-				UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Attempted to finalize video recording, but current state %i is not %i"), VideoRecordingSystem->GetRecordingState(), EVideoRecordingState::Finalizing)
+				UE_LOGF(LogAutomatedPerfTest, Warning, "Attempted to finalize video recording, but current state %i is not %i", VideoRecordingSystem->GetRecordingState(), EVideoRecordingState::Finalizing)
 			}
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Attempted to finalize video recording, but state is %i"), VideoRecordingSystem->GetRecordingState())
+			UE_LOGF(LogAutomatedPerfTest, Warning, "Attempted to finalize video recording, but state is %i", VideoRecordingSystem->GetRecordingState())
 		}
 	}
 	else
@@ -331,7 +331,7 @@ void UAutomatedPerfTestControllerBase::SetupTest()
 	SetupGameModeInstance();
 
 	// Subclasses should implement their own transitions from SetupTest to RunTest depending on their needs
-	UE_LOG(LogGauntlet, Log, TEXT("Setup Test: %s"), *GetTestID());
+	UE_LOGF(LogGauntlet, Log, "Setup Test: %ls", *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::RunTest()
@@ -343,7 +343,7 @@ void UAutomatedPerfTestControllerBase::RunTest()
 		IAutomatedPerfTestInterface::Execute_RunTest(GameMode);
 	}
 
-	UE_LOG(LogGauntlet, Log, TEXT("Running Test: %s"), *GetTestID());
+	UE_LOGF(LogGauntlet, Log, "Running Test: %ls", *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::TeardownTest(bool bExitAfterTeardown)
@@ -360,7 +360,7 @@ void UAutomatedPerfTestControllerBase::TeardownTest(bool bExitAfterTeardown)
 		TriggerExitAfterDelay();
 	}
 
-	UE_LOG(LogGauntlet, Log, TEXT("Teardown Test: %s"), *GetTestID());
+	UE_LOGF(LogGauntlet, Log, "Teardown Test: %ls", *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::TriggerExitAfterDelay()
@@ -569,7 +569,7 @@ void UAutomatedPerfTestControllerBase::OnInit()
 	}
 	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.ArtifactOutputPath="), ArtifactOutputPath))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Artifact Output Path: %s"), *ArtifactOutputPath)
+		UE_LOGF(LogAutomatedPerfTest, Log, "Artifact Output Path: %ls", *ArtifactOutputPath)
 	}
 
 #if CSV_PROFILER
@@ -598,7 +598,7 @@ void UAutomatedPerfTestControllerBase::OnInit()
 
 	InitializeInsights();
 
-	UE_LOG(LogGauntlet, Log, TEXT("Initializing Test: %s"), *GetTestID());
+	UE_LOGF(LogGauntlet, Log, "Initializing Test: %ls", *GetTestID());
 }
 
 void UAutomatedPerfTestControllerBase::OnTick(float TimeDelta)
@@ -630,7 +630,7 @@ void UAutomatedPerfTestControllerBase::EndAutomatedPerfTest(const int32 ExitCode
 	UnbindAllDelegates();
 	ShutdownInsights();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Test ID %s completed, requesting exit..."), *GetTestID());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Test ID %ls completed, requesting exit...", *GetTestID());
 	
 	EndTest(ExitCode);
 }
@@ -652,7 +652,7 @@ void UAutomatedPerfTestControllerBase::OnVideoRecordingFinalized(bool Succeeded,
 	const FString DestinationDir = FPaths::Combine(FPaths::ProjectSavedDir(), "Videos");
 	const FString DestinationFilePath = FPaths::Combine(DestinationDir, DestFileName);
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Copying video file %s to Saved: %s"), *FilePath, *DestinationFilePath);
+	UE_LOGF(LogAutomatedPerfTest, Log, "Copying video file %ls to Saved: %ls", *FilePath, *DestinationFilePath);
 	
 	if(IFileManager::Get().Copy(*DestinationFilePath, *FilePath, 1, 1) != COPY_OK)
 	{
@@ -692,5 +692,5 @@ void UAutomatedPerfTestControllerBase::ConsoleCommand(const TCHAR* Cmd)
 		Controller->ConsoleCommand(Cmd);
 	}
 
-	UE_LOG(LogAutomatedPerfTest, Display, TEXT("Issued ConsoleCommand '%s'"), Cmd);
+	UE_LOGF(LogAutomatedPerfTest, Display, "Issued ConsoleCommand '%ls'", Cmd);
 }

@@ -64,7 +64,7 @@ bool FDisplayClusterViewportPostProcessOutputRemap::UpdateConfiguration_External
 
 	if (!FPaths::FileExists(FullPathFileName))
 	{
-		UE_LOG(LogDisplayClusterViewport, Error, TEXT("OutputRemap - Failed to find file '%s'"), *FullPathFileName);
+		UE_LOGF(LogDisplayClusterViewport, Error, "OutputRemap - Failed to find file '%ls'", *FullPathFileName);
 		UpdateConfiguration_Disabled();
 
 		// Store input filename for next update
@@ -77,7 +77,7 @@ bool FDisplayClusterViewportPostProcessOutputRemap::UpdateConfiguration_External
 	FDisplayClusterRender_MeshGeometry MeshGeometry;
 	if (!MeshGeometry.LoadFromFile(FullPathFileName))
 	{
-		UE_LOG(LogDisplayClusterViewport, Error, TEXT("OutputRemap - Failed to load ext mesh from file '%s'"), *FullPathFileName);
+		UE_LOGF(LogDisplayClusterViewport, Error, "OutputRemap - Failed to load ext mesh from file '%ls'", *FullPathFileName);
 		UpdateConfiguration_Disabled();
 
 		// Store input filename for next update

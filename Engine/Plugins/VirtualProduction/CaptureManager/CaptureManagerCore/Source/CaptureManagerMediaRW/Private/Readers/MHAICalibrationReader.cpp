@@ -16,7 +16,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMHAICalibrationReader, Log, All);
 	if (!(Result))                                                                     \
 	{                                                                                  \
 		FText ErrorMessage = FText::Format(FText::FromString(TEXT("{0}")), Message);   \
-		UE_LOG(LogMHAICalibrationReader, Error, TEXT("%s"), *ErrorMessage.ToString()); \
+		UE_LOGF(LogMHAICalibrationReader, Error, "%ls", *ErrorMessage.ToString()); \
 		return ErrorMessage;                                                           \
 	}
 
@@ -24,7 +24,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMHAICalibrationReader, Log, All);
 	if (!(Result))                                                                     \
 	{                                                                                  \
 		FText ErrorMessage = FText::Format(FText::FromString(TEXT("{0}")), Message);   \
-		UE_LOG(LogMHAICalibrationReader, Error, TEXT("%s"), *ErrorMessage.ToString()); \
+		UE_LOGF(LogMHAICalibrationReader, Error, "%ls", *ErrorMessage.ToString()); \
 		return MakeError(MoveTemp(ErrorMessage));                                      \
 	}
 

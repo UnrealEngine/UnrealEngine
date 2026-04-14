@@ -41,11 +41,11 @@ UPackage* UPCGAssetExporter::Update(const FAssetData& PCGAsset)
 	}
 	else
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Updating the '%s' PCG asset failed."), *PCGAsset.AssetName.ToString())
+		UE_LOGF(LogPCG, Warning, "Updating the '%ls' PCG asset failed.", *PCGAsset.AssetName.ToString())
 		return nullptr;
 	}
 #else
-	UE_LOG(LogPCG, Error, TEXT("PCG Asset update is not supported in non-editor builds."));
+	UE_LOGF(LogPCG, Error, "PCG Asset update is not supported in non-editor builds.");
 	return nullptr;
 #endif
 }
@@ -88,7 +88,7 @@ bool UPCGAssetExporter::Export(const FString& PackageName, UPCGDataAsset* Asset)
 		return false;
 	}
 #else
-	UE_LOG(LogPCG, Error, TEXT("PCG Asset export should not be used in non-editor builds."));
+	UE_LOGF(LogPCG, Error, "PCG Asset export should not be used in non-editor builds.");
 	return false;
 #endif
 }

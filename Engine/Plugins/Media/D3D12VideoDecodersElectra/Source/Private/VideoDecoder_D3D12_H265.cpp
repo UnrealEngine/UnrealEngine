@@ -391,7 +391,7 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::DecodeSlicesH265(const F
 	// as a reference frame for this call and that frame thus needs to have finished.
 	if (!VideoDecoderSync->AwaitCompletion(500))
 	{
-		UE_LOG(LogD3D12VideoDecodersElectra, Warning, TEXT("DecodeSlicesH265() waited too long for the previous operation to complete. Trying again later."));
+		UE_LOGF(LogD3D12VideoDecodersElectra, Warning, "DecodeSlicesH265() waited too long for the previous operation to complete. Trying again later.");
 		return IElectraDecoder::EDecoderError::NoBuffer;
 	}
 
@@ -862,7 +862,7 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::HandleOutputListH265(con
 			continue;
 		}
 
-		//UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("Output frame %d, %lld"), InOutputFrameInfos[i].UserFrameInfo.IndexInBuffer, (long long int)InOutputFrameInfos[i].UserFrameInfo.PTS.GetTicks());
+		//UE_LOGF(LogD3D12VideoDecodersElectra, Log, "Output frame %d, %lld", InOutputFrameInfos[i].UserFrameInfo.IndexInBuffer, (long long int)InOutputFrameInfos[i].UserFrameInfo.PTS.GetTicks());
 		TSharedPtr<FDecodedFrame, ESPMode::ThreadSafe> Frame = DPB->GetFrameAtIndex(InOutputFrameInfos[i].UserFrameInfo.IndexInBuffer);
 		check(Frame.IsValid());
 		if (!Frame.IsValid())

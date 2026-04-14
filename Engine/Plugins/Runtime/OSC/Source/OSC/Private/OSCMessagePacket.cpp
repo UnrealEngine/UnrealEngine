@@ -67,7 +67,7 @@ namespace UE::OSC
 	{
 		if (!Address.IsValidPath())
 		{
-			UE_LOG(LogOSC, Warning, TEXT("Failed to write OSCMessagePacket. Invalid OSCAddress '%s'"), *Address.GetFullPath());
+			UE_LOGF(LogOSC, Warning, "Failed to write OSCMessagePacket. Invalid OSCAddress '%ls'", *Address.GetFullPath());
 			return;
 		}
 
@@ -146,7 +146,7 @@ namespace UE::OSC
 		const TArray<TCHAR, FString::AllocatorType>& TagTypes = StreamString.GetCharArray();
 		if(TagTypes.Num() == 0)
 		{
-			UE_LOG(LogOSC, Error, TEXT("Failed to read message packet with address '%s' from stream: Invalid (Empty) Type Tag"), *Address.GetFullPath());
+			UE_LOGF(LogOSC, Error, "Failed to read message packet with address '%ls' from stream: Invalid (Empty) Type Tag", *Address.GetFullPath());
 			return;
 		}
 

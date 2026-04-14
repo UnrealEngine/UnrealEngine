@@ -303,7 +303,7 @@ bool FPropertyCaptureHelper::CanCaptureProperty(const UStruct* ContainerClass, c
 
 						if (!bParamCanBeHandled)
 						{
-							//UE_LOG(LogVariantManager, Warning, TEXT("For property '%s', can't handle function setter '%s' param '%s'"), *Property->GetName(), *Function->GetName(), *PropertyParam->GetName());
+							//UE_LOGF(LogVariantManager, Warning, "For property '%ls', can't handle function setter '%ls' param '%ls'", *Property->GetName(), *Function->GetName(), *PropertyParam->GetName());
 							bFoundValidFunction = false;
 							break;
 						}

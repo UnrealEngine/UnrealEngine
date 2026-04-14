@@ -39,7 +39,7 @@ FDisplayClusterMediaModule::FDisplayClusterMediaModule()
 
 void FDisplayClusterMediaModule::StartupModule()
 {
-	UE_LOG(LogDisplayClusterMedia, Log, TEXT("Starting module 'DisplayClusterMedia'..."));
+	UE_LOGF(LogDisplayClusterMedia, Log, "Starting module 'DisplayClusterMedia'...");
 
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPreSubmitViewFamilies().AddRaw(this, &FDisplayClusterMediaModule::OnPreSubmitViewFamilies);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FDisplayClusterMediaModule::OnEnginePreExit);
@@ -47,7 +47,7 @@ void FDisplayClusterMediaModule::StartupModule()
 
 void FDisplayClusterMediaModule::ShutdownModule()
 {
-	UE_LOG(LogDisplayClusterMedia, Log, TEXT("Shutting down module 'DisplayClusterMedia'..."));
+	UE_LOGF(LogDisplayClusterMedia, Log, "Shutting down module 'DisplayClusterMedia'...");
 
 	// We should already be unsubscribed from it but do it in case the callback has never been called.
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPreSubmitViewFamilies().RemoveAll(this);
@@ -76,14 +76,14 @@ void FDisplayClusterMediaModule::InitializeMedia()
 	// Runtime only for now
 	if (IDisplayCluster::Get().GetOperationMode() != EDisplayClusterOperationMode::Cluster)
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("DisplayClusterMedia is available in 'cluster' operation mode only"));
+		UE_LOGF(LogDisplayClusterMedia, Warning, "DisplayClusterMedia is available in 'cluster' operation mode only");
 		return;
 	}
 
 	// Check if media enabled
 	if (!CVarMediaEnabled.GetValueOnGameThread())
 	{
-		UE_LOG(LogDisplayClusterMedia, Log, TEXT("nDisplay media subsytem is disabled by a cvar"));
+		UE_LOGF(LogDisplayClusterMedia, Log, "nDisplay media subsytem is disabled by a cvar");
 		return;
 	}
 
@@ -204,7 +204,7 @@ void FDisplayClusterMediaModule::InitializeBackbufferFullFrameOutput(const UDisp
 						DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::Backbuffer,
 						ClusterNodeId, RootActorName, FString(), CaptureIdx);
 
-					UE_LOG(LogDisplayClusterMedia, Log, TEXT("Initializing backbuffer media capture [%u]: '%s'"), CaptureIdx, *MediaCaptureId);
+					UE_LOGF(LogDisplayClusterMedia, Log, "Initializing backbuffer media capture [%u]: '%ls'", CaptureIdx, *MediaCaptureId);
 
 					TSharedPtr<FDisplayClusterMediaCaptureNodeFull> NewNodeCapture = MakeShared<FDisplayClusterMediaCaptureNodeFull>(
 						MediaCaptureId,
@@ -237,7 +237,7 @@ void FDisplayClusterMediaModule::InitializeBackbufferUniformTilesOutput(const UD
 			{
 				if (MediaSettings.TiledMediaOutputs.Num() > 0)
 				{
-					UE_LOG(LogDisplayClusterMedia, Warning, TEXT("Invalid layout [%dx%d] was requested for backbuffer capture. Max layout is [%dx%d]."),
+					UE_LOGF(LogDisplayClusterMedia, Warning, "Invalid layout [%dx%d] was requested for backbuffer capture. Max layout is [%dx%d].",
 						MediaSettings.TiledSplitLayout.X, MediaSettings.TiledSplitLayout.Y, MaxLayout.X, MaxLayout.Y);
 				}
 
@@ -255,7 +255,7 @@ void FDisplayClusterMediaModule::InitializeBackbufferUniformTilesOutput(const UD
 						ClusterNodeId, RootActorName, FString(),
 						CaptureIdx, &MediaOutputTile.Position);
 
-					UE_LOG(LogDisplayClusterMedia, Log, TEXT("Initializing backbuffer media capture tile [%u]:'%d,%d': '%s'"),
+					UE_LOGF(LogDisplayClusterMedia, Log, "Initializing backbuffer media capture tile [%u]:'%d,%d': '%ls'",
 						CaptureIdx, MediaOutputTile.Position.X, MediaOutputTile.Position.Y, *MediaCaptureId);
 
 					TSharedPtr<FDisplayClusterMediaCaptureNodeTile> NewNodeCapture = MakeShared<FDisplayClusterMediaCaptureNodeTile>(
@@ -289,7 +289,7 @@ void FDisplayClusterMediaModule::InitializeViewportInput(const UDisplayClusterCo
 					DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::Viewport,
 					ClusterNodeId, RootActorName, ViewportId, 0);
 
-				UE_LOG(LogDisplayClusterMedia, Log, TEXT("Initializing viewport media input '%s' for viewport '%s'"), *MediaInputId, *ViewportId);
+				UE_LOGF(LogDisplayClusterMedia, Log, "Initializing viewport media input '%ls' for viewport '%ls'", *MediaInputId, *ViewportId);
 
 				TSharedPtr<FDisplayClusterMediaInputViewportFull> NewViewportInput = MakeShared<FDisplayClusterMediaInputViewportFull>(
 					MediaInputId,
@@ -322,7 +322,7 @@ void FDisplayClusterMediaModule::InitializeViewportOutput(const UDisplayClusterC
 						DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::Viewport,
 						ClusterNodeId, RootActorName, ViewportId, CaptureIdx);
 
-					UE_LOG(LogDisplayClusterMedia, Log, TEXT("Initializing viewport capture [%u]: '%s' for viewport '%s'"), CaptureIdx, *MediaCaptureId, *ViewportId);
+					UE_LOGF(LogDisplayClusterMedia, Log, "Initializing viewport capture [%u]: '%ls' for viewport '%ls'", CaptureIdx, *MediaCaptureId, *ViewportId);
 
 					TSharedPtr<FDisplayClusterMediaCaptureViewportFull> NewViewportCapture = MakeShared<FDisplayClusterMediaCaptureViewportFull>(
 						MediaCaptureId,
@@ -357,7 +357,7 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraFullFrameInput(const UDisp
 					DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::ICVFXCamera,
 					ClusterNodeId, RootActorName, ICVFXCameraName, 0);
 
-				UE_LOG(LogDisplayClusterMedia, Log, TEXT("Initializing ICVFX media input '%s' for camera '%s'"), *MediaInputId, *ICVFXCameraName);
+				UE_LOGF(LogDisplayClusterMedia, Log, "Initializing ICVFX media input '%ls' for camera '%ls'", *MediaInputId, *ICVFXCameraName);
 
 				TSharedPtr<FDisplayClusterMediaInputCameraFull> NewICVFXInput = MakeShared<FDisplayClusterMediaInputCameraFull>(
 					MediaInputId,
@@ -393,7 +393,7 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraFullFrameOutput(const UDis
 						DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::ICVFXCamera,
 						ClusterNodeId, RootActorName, ICVFXCameraName, CaptureIdx);
 
-					UE_LOG(LogDisplayClusterMedia, Log, TEXT("Initializing ICVFX capture [%u]: '%s' for camera '%s'"), CaptureIdx, *MediaCaptureId, *ICVFXCameraName);
+					UE_LOGF(LogDisplayClusterMedia, Log, "Initializing ICVFX capture [%u]: '%ls' for camera '%ls'", CaptureIdx, *MediaCaptureId, *ICVFXCameraName);
 
 					TSharedPtr<FDisplayClusterMediaCaptureCameraFull> NewICVFXCapture = MakeShared<FDisplayClusterMediaCaptureCameraFull>(
 						MediaCaptureId,
@@ -438,7 +438,7 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraUniformTilesInput(const UD
 							ClusterNodeId, RootActorName, ICVFXCameraName,
 							static_cast<uint8>(Index), &MediaInputTile.Position);
 
-						UE_LOG(LogDisplayClusterMedia, Log, TEXT("Initializing ICVFX media input '%s' for camera '%s' tile '%d,%d'"),
+						UE_LOGF(LogDisplayClusterMedia, Log, "Initializing ICVFX media input '%ls' for camera '%ls' tile '%d,%d'",
 							*MediaInputId, *ICVFXCameraName, MediaInputTile.Position.X, MediaInputTile.Position.Y);
 
 						TSharedPtr<FDisplayClusterMediaInputCameraTile> NewICVFXTileInput = MakeShared<FDisplayClusterMediaInputCameraTile>(
@@ -485,7 +485,7 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraUniformTilesOutput(const U
 							ClusterNodeId, RootActorName, ICVFXCameraName,
 							static_cast<uint8>(Index), &MediaOutputTile.Position);
 
-						UE_LOG(LogDisplayClusterMedia, Log, TEXT("Initializing ICVFX media output '%s' for camera '%s' tile '%d,%d'"),
+						UE_LOGF(LogDisplayClusterMedia, Log, "Initializing ICVFX media output '%ls' for camera '%ls' tile '%d,%d'",
 							*MediaOutputId, *ICVFXCameraName, MediaOutputTile.Position.X, MediaOutputTile.Position.Y);
 
 						TSharedPtr<FDisplayClusterMediaCaptureCameraTile> NewICVFXTileOutput = MakeShared<FDisplayClusterMediaCaptureCameraTile>(

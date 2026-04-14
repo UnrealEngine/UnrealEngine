@@ -871,12 +871,12 @@ bool FTakeMetadataPathUtils::ValidatePathType(const FString& InPath, FTakeMetada
 	IFileManager& FileManager = IFileManager::Get();
 	if (FileManager.FileExists(*InPath) && !bSpecifiedTypeIsFile)
 	{
-		UE_LOG(LogTakeMetadataPathUtils, Warning, TEXT("Specified PathType \"Folder\" does not match detected type \"File\" for %s"), *InPath);
+		UE_LOGF(LogTakeMetadataPathUtils, Warning, "Specified PathType \"Folder\" does not match detected type \"File\" for %ls", *InPath);
 		return false;
 	}
 	else if (FileManager.DirectoryExists(*InPath) && bSpecifiedTypeIsFile)
 	{
-		UE_LOG(LogTakeMetadataPathUtils, Warning, TEXT("Specified PathType \"File\" does not match detected type \"Folder\" for %s"), *InPath);
+		UE_LOGF(LogTakeMetadataPathUtils, Warning, "Specified PathType \"File\" does not match detected type \"Folder\" for %ls", *InPath);
 		return false;
 	}
 	return true;

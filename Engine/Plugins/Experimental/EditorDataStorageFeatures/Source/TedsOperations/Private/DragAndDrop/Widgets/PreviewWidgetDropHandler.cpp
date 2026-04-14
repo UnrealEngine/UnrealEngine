@@ -244,7 +244,7 @@ void FPreviewWidgetDropHandler::RemovePreviews(DataStorage::ICoreProvider& Stora
 
 	if (!bAllDeleted)
 	{
-		UE_LOG(LogPreviewWidgetDropHandler, Error, TEXT("Deletion of previews failed!"));
+		UE_LOGF(LogPreviewWidgetDropHandler, Error, "Deletion of previews failed!");
 	}
 
 	// Free our preview input rows.

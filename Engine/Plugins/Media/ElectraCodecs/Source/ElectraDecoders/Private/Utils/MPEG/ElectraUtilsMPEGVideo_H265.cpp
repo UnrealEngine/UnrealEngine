@@ -134,7 +134,7 @@ namespace ElectraDecodersUtil
 				}
 				else if (InBitstreamLength < 3)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Bitstream too short to parse for NALUs"));
+					UE_LOGF(LogElectraDecoders, Error, "Bitstream too short to parse for NALUs");
 					return false;
 				}
 				// Skip over stream in intervals of 3 until InBitstream[i + 2] is either 0 or 1
@@ -164,7 +164,7 @@ namespace ElectraDecodersUtil
 							uint32 nut = ((uint32)InBitstream[NalInfo.Offset + NalInfo.UnitLength] << 8) + InBitstream[NalInfo.Offset + NalInfo.UnitLength + 1];
 							if ((nut & 0x8000U) != 0)
 							{
-								UE_LOG(LogElectraDecoders, Error, TEXT("Forbidden zero bit in NAL header is not zero!"));
+								UE_LOGF(LogElectraDecoders, Error, "Forbidden zero bit in NAL header is not zero!");
 								return false;
 							}
 							NalInfo.Type = nut >> 9;
@@ -180,7 +180,7 @@ namespace ElectraDecodersUtil
 				}
 				if (OutNALUs.IsEmpty())
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("No NALUs found in bitstream!"));
+					UE_LOGF(LogElectraDecoders, Error, "No NALUs found in bitstream!");
 					return false;
 				}
 				OutNALUs.Last().Size = InBitstreamLength - (OutNALUs.Last().Offset + OutNALUs.Last().UnitLength);
@@ -348,7 +348,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)															\
 					if (!(expr))																				\
 					{																							\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in hrd_parameters"), elem);\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in hrd_parameters", elem);\
 						return false;																			\
 					}
 				if (commonInfPresentFlag)
@@ -436,7 +436,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)																\
 					if (!(expr))																					\
 					{																								\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in vui_parameters"), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in vui_parameters", elem);	\
 						return false;																				\
 					}
 
@@ -646,7 +646,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)																\
 					if (!(expr))																					\
 					{																								\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in ProfileTierLevel"), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in ProfileTierLevel", elem);	\
 						return false;																				\
 					}
 				if (profilePresentFlag)
@@ -832,7 +832,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)																\
 					if (!(expr))																					\
 					{																								\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in st_ref_pic_set"), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in st_ref_pic_set", elem);	\
 						return false;																				\
 					}
 				inter_ref_pic_set_prediction_flag = stRpsIdx == 0 ? 0 : br.GetBits(1);
@@ -940,7 +940,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)													\
 					if (!(expr))																		\
 					{																					\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in VPS"), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in VPS", elem);	\
 						return false;																	\
 					}
 				TUniquePtr<FRBSP> RBSP(MakeRBSP(InBitstream, InBitstreamLenInBytes));
@@ -949,12 +949,12 @@ namespace ElectraDecodersUtil
 				// Verify that this is in fact a VPS NALU.
 				if ((br.GetBits(16) >> 9) != 32)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Not a VPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Not a VPS NALU!");
 					return false;
 				}
 				if (br.GetRemainingByteLength() < 4)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Insufficient bytes in bitstream to be a VPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Insufficient bytes in bitstream to be a VPS NALU!");
 					return false;
 				}
 
@@ -977,7 +977,7 @@ namespace ElectraDecodersUtil
 				vps.vps_base_layer_available_flag = br.GetBits(1);
 				if (!vps.vps_base_layer_internal_flag && vps.vps_base_layer_available_flag)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("vps_base_layer_internal_flag==0 && vps_base_layer_available_flag==1 is not supported!"));
+					UE_LOGF(LogElectraDecoders, Error, "vps_base_layer_internal_flag==0 && vps_base_layer_available_flag==1 is not supported!");
 					return false;
 				}
 				vps.vps_max_layers_minus1 = br.GetBits(6);
@@ -1055,7 +1055,7 @@ namespace ElectraDecodersUtil
 
 				if (!br.rbsp_trailing_bits())
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Bad rbsp_trailing_bits in VPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Bad rbsp_trailing_bits in VPS NALU!");
 				}
 				return true;
 				#undef RANGE_CHECK_FAILURE
@@ -1088,7 +1088,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)													\
 					if (!(expr))																		\
 					{																					\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in SPS"), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in SPS", elem);	\
 						return false;																	\
 					}
 
@@ -1098,12 +1098,12 @@ namespace ElectraDecodersUtil
 				// Verify that this is in fact an SPS NALU.
 				if ((br.GetBits(16) >> 9) != 33)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Not an SPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Not an SPS NALU!");
 					return false;
 				}
 				if (br.GetRemainingByteLength() < 4)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Insufficient bytes in bitstream to be an SPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Insufficient bytes in bitstream to be an SPS NALU!");
 					return false;
 				}
 
@@ -1270,25 +1270,25 @@ namespace ElectraDecodersUtil
 
 				if (sps.sps_range_extension_flag)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Range extensions are not supported"));
+					UE_LOGF(LogElectraDecoders, Error, "Range extensions are not supported");
 					return false;
 				}
 
 				if (sps.sps_multilayer_extension_flag)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Multilayer extensions are not supported"));
+					UE_LOGF(LogElectraDecoders, Error, "Multilayer extensions are not supported");
 					return false;
 				}
 
 				if (sps.sps_3d_extension_flag)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("3D extensions are not supported"));
+					UE_LOGF(LogElectraDecoders, Error, "3D extensions are not supported");
 					return false;
 				}
 
 				if (sps.sps_scc_extension_flag)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Screen content coding extensions are not supported"));
+					UE_LOGF(LogElectraDecoders, Error, "Screen content coding extensions are not supported");
 					return false;
 				}
 
@@ -1302,7 +1302,7 @@ namespace ElectraDecodersUtil
 
 				if (!br.rbsp_trailing_bits())
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Bad rbsp_trailing_bits in SPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Bad rbsp_trailing_bits in SPS NALU!");
 					return false;
 				}
 
@@ -1335,7 +1335,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)													\
 					if (!(expr))																		\
 					{																					\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in PPS"), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in PPS", elem);	\
 						return false;																	\
 					}
 
@@ -1345,12 +1345,12 @@ namespace ElectraDecodersUtil
 				// Verify that this is in fact an PPS NALU.
 				if ((br.GetBits(16) >> 9) != 34)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Not a PPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Not a PPS NALU!");
 					return false;
 				}
 				if (br.GetRemainingByteLength() < 4)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Insufficient bytes in bitstream to be a PPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Insufficient bytes in bitstream to be a PPS NALU!");
 					return false;
 				}
 
@@ -1495,7 +1495,7 @@ namespace ElectraDecodersUtil
 				}
 				if (!br.rbsp_trailing_bits())
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Bad rbsp_trailing_bits in PPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Bad rbsp_trailing_bits in PPS NALU!");
 					return false;
 				}
 				return true;
@@ -1504,19 +1504,19 @@ namespace ElectraDecodersUtil
 
 			bool FPictureParameterSet::FPPSRangeExtension::Parse(FBitstreamReaderH265& br)
 			{
-				UE_LOG(LogElectraDecoders, Error, TEXT("Range extension is not supported"));
+				UE_LOGF(LogElectraDecoders, Error, "Range extension is not supported");
 				return false;
 			}
 
 			bool FPictureParameterSet::FPPSMultilayerExtension::Parse(FBitstreamReaderH265& br)
 			{
-				UE_LOG(LogElectraDecoders, Error, TEXT("Multilayer extension is not supported"));
+				UE_LOGF(LogElectraDecoders, Error, "Multilayer extension is not supported");
 				return false;
 				/*
 				#define RANGE_CHECK_FAILURE(expr, elem)																		\
 					if (!(expr))																							\
 					{																										\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in pps_multilayer_extension("), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in pps_multilayer_extension(", elem);	\
 						return false;																						\
 					}
 
@@ -1581,13 +1581,13 @@ namespace ElectraDecodersUtil
 
 			bool FPictureParameterSet::FPPS3DExtension::Parse(FBitstreamReaderH265& br)
 			{
-				UE_LOG(LogElectraDecoders, Error, TEXT("3D extension is not supported"));
+				UE_LOGF(LogElectraDecoders, Error, "3D extension is not supported");
 				return false;
 			}
 
 			bool FPictureParameterSet::FPPSSCCExtension::Parse(FBitstreamReaderH265& br)
 			{
-				UE_LOG(LogElectraDecoders, Error, TEXT("SCC extension is not supported"));
+				UE_LOGF(LogElectraDecoders, Error, "SCC extension is not supported");
 				return false;
 			}
 
@@ -1596,7 +1596,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)																	\
 					if (!(expr))																						\
 					{																									\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in slice_segment_header"), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in slice_segment_header", elem);	\
 						return false;																					\
 					}
 
@@ -1615,7 +1615,7 @@ namespace ElectraDecodersUtil
 				// Verify that this is in fact a slice.
 				if (!((nal_unit_type >= 0 && nal_unit_type <= 9) || (nal_unit_type >= 16 && nal_unit_type <= 21)))
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Not a supported slice type (%d)!"), nal_unit_type);
+					UE_LOGF(LogElectraDecoders, Error, "Not a supported slice type (%d)!", nal_unit_type);
 					return false;
 				}
 				// Sub-layer-non-reference (SLNR)?
@@ -1638,7 +1638,7 @@ namespace ElectraDecodersUtil
 				const FPictureParameterSet* ppsPtr = InPictureParameterSets.Find(OutSlice.slice_pic_parameter_set_id);
 				if (!ppsPtr)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Reference picture parameter set not found!"));
+					UE_LOGF(LogElectraDecoders, Error, "Reference picture parameter set not found!");
 					return false;
 				}
 				const FPictureParameterSet& pps = *ppsPtr;
@@ -1646,7 +1646,7 @@ namespace ElectraDecodersUtil
 				const FSequenceParameterSet* spsPtr = InSequenceParameterSets.Find(pps.pps_seq_parameter_set_id);
 				if (!spsPtr)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Reference sequence parameter set not found!"));
+					UE_LOGF(LogElectraDecoders, Error, "Reference sequence parameter set not found!");
 					return false;
 				}
 				const FSequenceParameterSet& sps = *spsPtr;
@@ -2018,7 +2018,7 @@ namespace ElectraDecodersUtil
 
 				if (!br.byte_alignment())
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Bad byte_alignment in slice_segment_header!"));
+					UE_LOGF(LogElectraDecoders, Error, "Bad byte_alignment in slice_segment_header!");
 					return false;
 				}
 				return true;
@@ -2419,7 +2419,7 @@ namespace ElectraDecodersUtil
 							OutFrame.bDoNotDisplay = !DPBEntries[i].bNeededForOutput;
 							OutFrame.UserFrameInfo = DPBEntries[i].UserFrameInfo;
 #if LOG_DPB_FRAME_OUTPUT
-							UE_LOG(LogElectraDecoders, Log, TEXT("--- OUTPUT: POC %d `flush to empty`"), DPBEntries[i].POC);
+							UE_LOGF(LogElectraDecoders, Log, "--- OUTPUT: POC %d `flush to empty`", DPBEntries[i].POC);
 #endif
 						}
 					}
@@ -2519,15 +2519,15 @@ namespace ElectraDecodersUtil
 #if LOG_DPB_FRAME_OUTPUT
 						if (NumNeededForOutput > sps_max_num_reorder_pics)
 						{
-							UE_LOG(LogElectraDecoders, Log, TEXT("--- OUTPUT %d: POC %d `sps_max_num_reorder_pics`"), bAdditionalBumping, DPBEntries[IndexOfSmallestPOC].POC);
+							UE_LOGF(LogElectraDecoders, Log, "--- OUTPUT %d: POC %d `sps_max_num_reorder_pics`", bAdditionalBumping, DPBEntries[IndexOfSmallestPOC].POC);
 						}
 						if (sps_max_latency_increase_plus1 !=0 && NumLatencyCount > 0)
 						{
-							UE_LOG(LogElectraDecoders, Log, TEXT("--- OUTPUT %d: POC %d `sps_max_latency_increase_plus1`"), bAdditionalBumping, DPBEntries[IndexOfSmallestPOC].POC);
+							UE_LOGF(LogElectraDecoders, Log, "--- OUTPUT %d: POC %d `sps_max_latency_increase_plus1`", bAdditionalBumping, DPBEntries[IndexOfSmallestPOC].POC);
 						}
 						if (!bAdditionalBumping && NumInDPB >= sps_max_dec_pic_buffering)
 						{
-							UE_LOG(LogElectraDecoders, Log, TEXT("--- OUTPUT %d: POC %d `sps_max_dec_pic_buffering`"), bAdditionalBumping, DPBEntries[IndexOfSmallestPOC].POC);
+							UE_LOGF(LogElectraDecoders, Log, "--- OUTPUT %d: POC %d `sps_max_dec_pic_buffering`", bAdditionalBumping, DPBEntries[IndexOfSmallestPOC].POC);
 						}
 #endif
 
@@ -2573,7 +2573,7 @@ namespace ElectraDecodersUtil
 			bool FDecodedPictureBuffer::SetLastError(const FString& InLastErrorMsg)
 			{
 				LastErrorMsg = InLastErrorMsg;
-				UE_LOG(LogElectraDecoders, Error, TEXT("%s"), *InLastErrorMsg);
+				UE_LOGF(LogElectraDecoders, Error, "%ls", *InLastErrorMsg);
 				return false;
 			}
 

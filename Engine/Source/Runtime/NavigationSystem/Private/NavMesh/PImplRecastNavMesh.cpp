@@ -364,7 +364,7 @@ void FRecastQueryFilter::SetAllAreaCosts(const float* CostArray, const int32 Cou
 	// need to consider if it's wort a try (not sure there'll be any perf gain)
 	if (Count > RECAST_MAX_AREAS)
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("FRecastQueryFilter: Trying to set cost to more areas than allowed! Discarding redundant values."));
+		UE_LOGF(LogNavigation, Warning, "FRecastQueryFilter: Trying to set cost to more areas than allowed! Discarding redundant values.");
 	}
 
 	const int32 ElementsCount = FPlatformMath::Min(Count, RECAST_MAX_AREAS);
@@ -523,7 +523,7 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 		{
 			// Ignore (leave TilesToSave empty so no tiles are saved).
 			// Navmesh data are stored in ANavigationDataChunkActor.
-			UE_LOG(LogNavigation, VeryVerbose, TEXT("%s Ar.IsSaving() no tiles are being saved because bIsWorldPartitioned=true in %s."), ANSI_TO_TCHAR(__FUNCTION__), *NavMeshOwner->GetFullName());
+			UE_LOGF(LogNavigation, VeryVerbose, "%ls Ar.IsSaving() no tiles are being saved because bIsWorldPartitioned=true in %ls.", ANSI_TO_TCHAR(__FUNCTION__), *NavMeshOwner->GetFullName());
 		}
 		else
 		{
@@ -553,7 +553,7 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 		}
 		
 		NumTiles = TilesToSave.Num();
-		UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs Ar.IsSaving() %i tiles in %s."), __FUNCTION__, NumTiles, *NavMeshOwner->GetFullName());
+		UE_LOGF(LogNavigation, VeryVerbose, "%s Ar.IsSaving() %i tiles in %ls.", __FUNCTION__, NumTiles, *NavMeshOwner->GetFullName());
 	}
 
 	Ar << NumTiles;
@@ -563,7 +563,7 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 	Ar << Params.tileWidth;				///< The width of each tile. (Along the x-axis.)
 	Ar << Params.tileHeight;			///< The height of each tile. (Along the z-axis.)
 	Ar << Params.maxTiles;				///< The maximum number of tiles the navigation mesh can contain.
-	UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs maxTiles: %i"), __FUNCTION__, Params.maxTiles);
+	UE_LOGF(LogNavigation, VeryVerbose, "%s maxTiles: %i", __FUNCTION__, Params.maxTiles);
 	Ar << Params.maxPolys;
 
 	if (NavMeshOwner->NavMeshVersion >= NAVMESHVER_TILE_RESOLUTIONS)
@@ -618,9 +618,9 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 				const double expectedQuantFactor =  (NavMeshOwner->NavMeshResolutionParams[Index].CellSize != 0.f) ? (1.f / NavMeshOwner->NavMeshResolutionParams[Index].CellSize) : 0.f;
 				if (!FMath::IsNearlyEqual(Params.resolutionParams[(uint8)Index].bvQuantFactor, expectedQuantFactor))
 				{
-					UE_LOG(LogNavigation, Warning, TEXT("%hs Navmesh %s will be loaded empty because it has been built with different navmesh settings than the current settings. "
+					UE_LOGF(LogNavigation, Warning, "%s Navmesh %ls will be loaded empty because it has been built with different navmesh settings than the current settings. "
 						"If possible, this will trigger a navmesh rebuild. "
-						"The mismatch was detected on stored quantization factor %f (expected: %f) for CellSize %f (resolution: %i)."),
+						"The mismatch was detected on stored quantization factor %f (expected: %f) for CellSize %f (resolution: %i).",
 						__FUNCTION__,
 						*NavMeshOwner->GetName(),
 						Params.resolutionParams[(uint8)Index].bvQuantFactor,
@@ -850,7 +850,7 @@ void FPImplRecastNavMesh::SerializeRecastMeshTile(FArchive& Ar, int32 NavMeshVer
 		TileData = (unsigned char*)dtAlloc(sizeof(unsigned char)*TileDataSize, DT_ALLOC_PERM_TILE_DATA);
 		if (!TileData)
 		{
-			UE_LOG(LogNavigation, Error, TEXT("Failed to alloc navmesh tile"));
+			UE_LOGF(LogNavigation, Error, "Failed to alloc navmesh tile");
 		}
 		else
 		{
@@ -1184,7 +1184,7 @@ void FPImplRecastNavMesh::SerializeCompressedTileCacheData(FArchive& Ar, int32 N
 		CompressedData = (unsigned char*)dtAlloc(sizeof(unsigned char)*CompressedDataSize, DT_ALLOC_PERM_TILE_DATA);
 		if (!CompressedData)
 		{
-			UE_LOG(LogNavigation, Error, TEXT("Failed to alloc tile compressed data"));
+			UE_LOGF(LogNavigation, Error, "Failed to alloc tile compressed data");
 		}
 		else
 		{
@@ -3213,7 +3213,7 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 		if (bIsBeingBuilt)
 		{
 			const dtTileRef TileRef = DetourNavMesh->getTileRef(&Tile);
-			UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs TileId: %d Salt: %d TileRef: 0x%llx bIsBeingBuilt"),
+			UE_LOGF(LogNavigation, VeryVerbose, "%s TileId: %d Salt: %d TileRef: 0x%llx bIsBeingBuilt",
 				__FUNCTION__, DetourNavMesh->decodePolyIdTile(TileRef), DetourNavMesh->decodePolyIdSalt(TileRef), TileRef);	
 		}
 	});

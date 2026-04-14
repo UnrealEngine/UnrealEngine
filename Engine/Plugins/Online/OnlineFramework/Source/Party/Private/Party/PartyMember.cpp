@@ -197,13 +197,13 @@ void UPartyMember::InitializePartyMember(const FOnlinePartyMemberConstRef& InOss
 		GetParty().GetSocialManager().OnSocialToolkitCreated().AddUObject(this, &UPartyMember::OnSocialToolkitCreated);
 		GetParty().GetSocialManager().OnSocialToolkitDestroyed().AddUObject(this, &UPartyMember::OnSocialToolkitDestroyed);
 
-		UE_LOG(LogParty, Verbose, TEXT("Created new party member [%s]"), *ToDebugString());
+		UE_LOGF(LogParty, Verbose, "Created new party member [%ls]", *ToDebugString());
 	}
 }
 
 void UPartyMember::InitializeLocalMemberRepData()
 {
-	UE_LOG(LogParty, Verbose, TEXT("Initializing rep data for local member [%s]"), *ToDebugString());
+	UE_LOGF(LogParty, Verbose, "Initializing rep data for local member [%ls]", *ToDebugString());
 
 	MemberDataReplicator->SetPlatformDataPlatform(IOnlineSubsystem::GetLocalPlatformName());
 	MemberDataReplicator->SetPlatformDataUniqueId(DefaultSocialUser->GetUserId(ESocialSubsystem::Platform));
@@ -214,7 +214,7 @@ void UPartyMember::InitializeLocalMemberRepData()
 	if (const USocialManager::FJoinPartyAttempt* JoinAttempt = CurrentParty.GetSocialManager().GetJoinAttemptInProgress(CurrentParty.GetPartyTypeId()))
 	{
 		JoinMethod = JoinAttempt->JoinMethod.ToString();
-		UE_LOG(LogParty, Verbose, TEXT("Join method from join attempt for local member is %s."), *JoinMethod);
+		UE_LOGF(LogParty, Verbose, "Join method from join attempt for local member is %ls.", *JoinMethod);
 	}
 	else
 	{
@@ -227,7 +227,7 @@ void UPartyMember::InitializeLocalMemberRepData()
 			if (PartyMemberData->GetAttribute(TEXT("JoinMethod"), AttrValue))
 			{
 				JoinMethod = AttrValue.ToString();
-				UE_LOG(LogParty, Verbose, TEXT("Join method recovered from the Party member data is %s."), *JoinMethod);
+				UE_LOGF(LogParty, Verbose, "Join method recovered from the Party member data is %ls.", *JoinMethod);
 			}
 		}
 	}
@@ -330,7 +330,7 @@ bool UPartyMember::IsLocalPlayer() const
 
 void UPartyMember::NotifyMemberDataReceived(const FOnlinePartyData& MemberData)
 {
-	UE_LOG(LogParty, VeryVerbose, TEXT("Received updated rep data for member [%s]"), *ToDebugString());
+	UE_LOGF(LogParty, VeryVerbose, "Received updated rep data for member [%ls]", *ToDebugString());
 
 	check(MemberDataReplicator.IsValid());
 	MemberDataReplicator.ProcessReceivedData(this, MemberData/*, bHasReceivedInitialData*/);
@@ -351,19 +351,19 @@ void UPartyMember::NotifyMemberDataReceived(const FOnlinePartyData& MemberData)
 
 void UPartyMember::NotifyMemberPromoted()
 {
-	UE_LOG(LogParty, Log, TEXT("Member [%s] promoted to party leader."), *ToDebugString());
+	UE_LOGF(LogParty, Log, "Member [%ls] promoted to party leader.", *ToDebugString());
 	OnMemberPromotedInternal();
 }
 
 void UPartyMember::NotifyMemberDemoted()
 {
-	UE_LOG(LogParty, Log, TEXT("Member [%s] is no longer party leader."), *ToDebugString());
+	UE_LOGF(LogParty, Log, "Member [%ls] is no longer party leader.", *ToDebugString());
 	OnMemberDemotedInternal();
 }
 
 void UPartyMember::NotifyRemovedFromParty(EMemberExitedReason ExitReason)
 {
-	UE_LOG(LogParty, Log, TEXT("Member [%s] is no longer in the party. Reason = [%s]"), *ToDebugString(), ToString(ExitReason));
+	UE_LOGF(LogParty, Log, "Member [%ls] is no longer in the party. Reason = [%ls]", *ToDebugString(), ToString(ExitReason));
 	OnRemovedFromPartyInternal(ExitReason);
 }
 
@@ -379,7 +379,7 @@ void UPartyMember::FinishInitializing()
 		InitializeLocalMemberRepData();
 	}
 
-	UE_LOG(LogParty, Verbose, TEXT("PartyMember [%s] is now fully initialized."), *ToDebugString());
+	UE_LOGF(LogParty, Verbose, "PartyMember [%ls] is now fully initialized.", *ToDebugString());
 	OnInitializationComplete().Broadcast();
 	OnInitializationComplete().Clear();
 }
@@ -411,13 +411,13 @@ void UPartyMember::InitializeSocialUserForToolkit(USocialToolkit& Toolkit)
 	check(ToolkitUser);
 
 	FUniqueNetIdRepl LocalUserId = Toolkit.GetLocalUserNetId(ESocialSubsystem::Primary);
-	UE_LOG(LogParty, Verbose, TEXT("%hs - QUDA returned SocialUser [%s (%p)] for %s"), __FUNCTION__,
+	UE_LOGF(LogParty, Verbose, "%s - QUDA returned SocialUser [%ls (%p)] for %ls", __FUNCTION__,
 		*GetFullNameSafe(ToolkitUser), ToolkitUser, *LocalUserId.ToDebugString());
 
 	// Only wait for it to complete if we're still initializing
 	if (EnumHasAnyFlags(InitializingFlags, EInitializingFlags::SocialUsers))
 	{
-		UE_LOG(LogParty, Log, TEXT("%hs - Registering Init Complete Handler for [%s (%p)]"), __FUNCTION__,
+		UE_LOGF(LogParty, Log, "%s - Registering Init Complete Handler for [%ls (%p)]", __FUNCTION__,
 			*GetFullNameSafe(ToolkitUser), ToolkitUser);
 		if (DebugInitializer)
 		{
@@ -430,7 +430,7 @@ void UPartyMember::InitializeSocialUserForToolkit(USocialToolkit& Toolkit)
 void UPartyMember::HandleSocialUserInitialized(USocialUser& InitializedUser)
 {
 	FUniqueNetIdRepl LocalUserId = InitializedUser.GetOwningToolkit().GetLocalUserNetId(ESocialSubsystem::Primary);
-	UE_LOG(LogParty, VeryVerbose, TEXT("PartyMember [%s]'s underlying SocialUser has been initialized for local user [%s]"),
+	UE_LOGF(LogParty, VeryVerbose, "PartyMember [%ls]'s underlying SocialUser has been initialized for local user [%ls]",
 	       *ToDebugString(), *LocalUserId.ToDebugString());
 	if (EnumHasAnyFlags(InitializingFlags, EInitializingFlags::SocialUsers))
 	{
@@ -527,23 +527,23 @@ UPartyMember::FDebugInitializer::~FDebugInitializer()
 	ClearWarningTimers();
 	if (Parent.InitializingFlags == UPartyMember::EInitializingFlags::Done)
 	{
-		UE_LOG(LogParty, VeryVerbose, TEXT("%s [%0.2f] Complete"), *ParentDebugString, FPlatformTime::Seconds() - StartTime);
+		UE_LOGF(LogParty, VeryVerbose, "%ls [%0.2f] Complete", *ParentDebugString, FPlatformTime::Seconds() - StartTime);
 	}
 	else
 	{
-		UE_LOG(LogParty, Verbose, TEXT("%s [%0.2f] destroyed before initializing completed"), *ParentDebugString, FPlatformTime::Seconds() - StartTime);
+		UE_LOGF(LogParty, Verbose, "%ls [%0.2f] destroyed before initializing completed", *ParentDebugString, FPlatformTime::Seconds() - StartTime);
 	}
 }
 
 void UPartyMember::FDebugInitializer::AddPendingAction(FString&& InAction)
 {
-	UE_LOG(LogParty, VeryVerbose, TEXT("%s Waiting for [%s]"), *ParentDebugString, *InAction);
+	UE_LOGF(LogParty, VeryVerbose, "%ls Waiting for [%ls]", *ParentDebugString, *InAction);
 	PendingActions.AddUnique(MoveTemp(InAction));
 }
 
 void UPartyMember::FDebugInitializer::RemovePendingAction(FString&& InAction)
 {
-	UE_LOG(LogParty, VeryVerbose, TEXT("%s No longer waiting for [%s]. Time elapsed %0.2f"), *ParentDebugString, *InAction, FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogParty, VeryVerbose, "%ls No longer waiting for [%ls]. Time elapsed %0.2f", *ParentDebugString, *InAction, FPlatformTime::Seconds() - StartTime);
 	PendingActions.Remove(MoveTemp(InAction));
 }
 
@@ -555,14 +555,14 @@ void UPartyMember::FDebugInitializer::SetupWarningTimers()
 	{
 		TickHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("UPartyMember::FDebugInitializer"), WarningTimeSeconds, [this, WarningTimeSeconds](float)->bool
 		{
-			UE_LOG(LogParty, Warning, TEXT("%s [%0.2f] Initialization not complete. Waiting for: %s"), *ParentDebugString, FPlatformTime::Seconds() - StartTime, *GetWaitingForString());
+			UE_LOGF(LogParty, Warning, "%ls [%0.2f] Initialization not complete. Waiting for: %ls", *ParentDebugString, FPlatformTime::Seconds() - StartTime, *GetWaitingForString());
 			double ErrorTimeSeconds = 30.0;
 			GConfig->GetDouble(TEXT("/Script/Party.PartyMember"), TEXT("DebugInitializer.ErrorSeconds"), ErrorTimeSeconds, GGameIni);
 			if ((ErrorTimeSeconds - WarningTimeSeconds) > 0.0)
 			{
 				TickHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("UPartyMember::FDebugInitializer"), (ErrorTimeSeconds - WarningTimeSeconds), [this](float)->bool
 				{
-					UE_LOG(LogParty, Error, TEXT("%s [%0.2f] Initialization not complete. Waiting for: %s"), *ParentDebugString, FPlatformTime::Seconds() - StartTime, *GetWaitingForString());
+					UE_LOGF(LogParty, Error, "%ls [%0.2f] Initialization not complete. Waiting for: %ls", *ParentDebugString, FPlatformTime::Seconds() - StartTime, *GetWaitingForString());
 					TickHandle.Reset();
 					return false;
 				});

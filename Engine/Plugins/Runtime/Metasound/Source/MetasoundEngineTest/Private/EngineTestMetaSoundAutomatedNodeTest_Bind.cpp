@@ -26,7 +26,7 @@ void FMetasoundAutomatedNodeTest_Bind::GetTests(TArray<FString>& OutBeautifiedNa
 	constexpr bool bIncludeDeprecatedNodes = false;
 	GetAllRegisteredNativeNodes(OutBeautifiedNames, OutTestCommands, bIncludeDeprecatedNodes);
 
-	UE_LOG(LogMetaSound, Verbose, TEXT("Found %d metasound nodes to test"), OutTestCommands.Num());
+	UE_LOGF(LogMetaSound, Verbose, "Found %d metasound nodes to test", OutTestCommands.Num());
 }
 
 bool FMetasoundAutomatedNodeTest_Bind::RunTest(const FString& InRegistryKeyString)

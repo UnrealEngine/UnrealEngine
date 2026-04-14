@@ -11,7 +11,7 @@ void UTG_Expression_InputParam::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	// if Graph changes catch it first
 	if (PropertyChangedEvent.GetPropertyName() == FName(TEXT("IsConstant")))
 	{
-		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("InputParam  Expression Parameter/Constant PostEditChangeProperty."));
+		UE_LOGF(LogTextureGraph, VeryVerbose, "InputParam  Expression Parameter/Constant PostEditChangeProperty.");
 		NotifySignatureChanged();
 	}
 

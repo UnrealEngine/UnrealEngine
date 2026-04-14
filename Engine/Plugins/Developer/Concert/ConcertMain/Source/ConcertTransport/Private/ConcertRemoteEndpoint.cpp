@@ -217,7 +217,7 @@ void FConcertRemoteEndpoint::HandleAcknowledgement(const FConcertMessageContext&
 			break;
 		}
 	}
-	UE_CLOG(!bFoundMessageToAck, LogConcert, Warning, TEXT("%s: Failed to find message '%s' to acknowledge."), *EndpointContext.ToString(), *Message->SourceMessageId.ToString());
+	UE_CLOGF(!bFoundMessageToAck, LogConcert, Warning, "%ls: Failed to find message '%ls' to acknowledge.", *EndpointContext.ToString(), *Message->SourceMessageId.ToString());
 }
 
 void FConcertRemoteEndpoint::HandleResponse(const FConcertMessageContext& Context)

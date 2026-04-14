@@ -72,13 +72,13 @@ void UMoviePipelineImageSequenceOutputBase::OnShotFinishedImpl(const UMoviePipel
 {
 	if (bFlushToDisk)
 	{
-		UE_LOG(LogMovieRenderPipelineIO, Log, TEXT("ImageSequenceOutputBase flushing %d tasks to disk, inserting a fence in the queue and then waiting..."), ImageWriteQueue->GetNumPendingTasks());
+		UE_LOGF(LogMovieRenderPipelineIO, Log, "ImageSequenceOutputBase flushing %d tasks to disk, inserting a fence in the queue and then waiting...", ImageWriteQueue->GetNumPendingTasks());
 		const double FlushBeginTime = FPlatformTime::Seconds();
 
 		TFuture<void> Fence = ImageWriteQueue->CreateFence();
 		Fence.Wait();
 		const float ElapsedS = float((FPlatformTime::Seconds() - FlushBeginTime));
-		UE_LOG(LogMovieRenderPipelineIO, Log, TEXT("Finished flushing tasks to disk after %2.2fs!"), ElapsedS);
+		UE_LOGF(LogMovieRenderPipelineIO, Log, "Finished flushing tasks to disk after %2.2fs!", ElapsedS);
 	}
 }
 
@@ -287,7 +287,7 @@ void UMoviePipelineImageSequenceOutputBase::OnReceiveImageDataImpl(FMoviePipelin
 				const FIntPoint CameraOutputResolution = Payload->SampleState.CropRectangle.Size();
 				if (CompositeResolution != CameraOutputResolution)
 				{
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Composite resolution %dx%d does not match output resolution %dx%d, skipping composite for %s on camera %s"),
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Composite resolution %dx%d does not match output resolution %dx%d, skipping composite for %ls on camera %ls",
 						CompositeResolution.X, CompositeResolution.Y,
 						CameraOutputResolution.X, CameraOutputResolution.Y,
 						*CompositePass.PassIdentifier.Name,

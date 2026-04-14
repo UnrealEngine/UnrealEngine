@@ -92,7 +92,7 @@ FAvaRundownManagedInstanceLevel::FAvaRundownManagedInstanceLevel(FAvaRundownMana
 	ManagedLevelPackage = FAvaRundownManagedInstanceUtils::MakeManagedInstancePackage(InAssetPath);
 	if (!ManagedLevelPackage)
 	{
-		UE_LOG(LogAvaMedia, Error, TEXT("Unable to create a Managed Motion Design Level Package for %s"), *InAssetPath.ToString());
+		UE_LOGF(LogAvaMedia, Error, "Unable to create a Managed Motion Design Level Package for %ls", *InAssetPath.ToString());
 		return;
 	}
 
@@ -101,7 +101,7 @@ FAvaRundownManagedInstanceLevel::FAvaRundownManagedInstanceLevel(FAvaRundownMana
 	
 	if (!ManagedLevel)
 	{
-		UE_LOG(LogAvaMedia, Error, TEXT("Unable to duplicate Source Motion Design Level: %s"), *InAssetPath.ToString());
+		UE_LOGF(LogAvaMedia, Error, "Unable to duplicate Source Motion Design Level: %ls", *InAssetPath.ToString());
 		return;
 	}
 

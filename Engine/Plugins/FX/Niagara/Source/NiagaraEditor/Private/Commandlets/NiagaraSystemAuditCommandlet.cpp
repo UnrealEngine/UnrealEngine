@@ -104,7 +104,7 @@ int32 UNiagaraSystemAuditCommandlet::Main(const FString& Params)
 				}
 				else
 				{
-					UE_LOG(LogNiagaraSystemAuditCommandlet, Warning, TEXT("DataInterace %s was not found so will not be searched"), *DIName);
+					UE_LOGF(LogNiagaraSystemAuditCommandlet, Warning, "DataInterace %ls was not found so will not be searched", *DIName);
 				}
 			}
 		}
@@ -276,7 +276,7 @@ bool UNiagaraSystemAuditCommandlet::ProcessNiagaraSystems()
 			}
 			else
 			{
-				UE_LOG(LogNiagaraSystemAuditCommandlet, Warning, TEXT("Failed to load package %s processing %s"), *PackageName, *SystemName);
+				UE_LOGF(LogNiagaraSystemAuditCommandlet, Warning, "Failed to load package %ls processing %ls", *PackageName, *SystemName);
 				CurrentPackage = nullptr;
 			}
 		}
@@ -285,7 +285,7 @@ bool UNiagaraSystemAuditCommandlet::ProcessNiagaraSystems()
 		UNiagaraSystem* NiagaraSystem = FindObject<UNiagaraSystem>(CurrentPackage, *ShorterSystemName);
 		if (NiagaraSystem == nullptr)
 		{
-			UE_LOG(LogNiagaraSystemAuditCommandlet, Warning, TEXT("Failed to load Niagara system %s"), *SystemName);
+			UE_LOGF(LogNiagaraSystemAuditCommandlet, Warning, "Failed to load Niagara system %ls", *SystemName);
 			continue;
 		}
 
@@ -363,7 +363,7 @@ bool UNiagaraSystemAuditCommandlet::ProcessNiagaraSystems()
 						PackagesToSave.AddUnique(CurrentPackage);
 						CurrentPackage->SetDirtyFlag(true);
 
-						UE_LOG(LogNiagaraSystemAuditCommandlet, Log, TEXT("Disabling Emitter %s for System %s Device Quality Level Mask 0x%08x"), *EmitterHandle.GetUniqueInstanceName(), *GetNameSafe(NiagaraSystem), DeviceQualityLevelMask);
+						UE_LOGF(LogNiagaraSystemAuditCommandlet, Log, "Disabling Emitter %ls for System %ls Device Quality Level Mask 0x%08x", *EmitterHandle.GetUniqueInstanceName(), *GetNameSafe(NiagaraSystem), DeviceQualityLevelMask);
 					}
 				}
 
@@ -568,7 +568,7 @@ bool UNiagaraSystemAuditCommandlet::ProcessNiagaraSystems()
 	::CollectGarbage(RF_NoFlags);
 
 	double ProcessNiagaraSystemsTime = FPlatformTime::Seconds() - StartProcessNiagaraSystemsTime;
-	UE_LOG(LogNiagaraSystemAuditCommandlet, Log, TEXT("Took %5.3f seconds to process referenced Niagara systems..."), ProcessNiagaraSystemsTime);
+	UE_LOGF(LogNiagaraSystemAuditCommandlet, Log, "Took %5.3f seconds to process referenced Niagara systems...", ProcessNiagaraSystemsTime);
 
 	return true;
 }
@@ -638,7 +638,7 @@ bool UNiagaraSystemAuditCommandlet::DumpSimpleSet(TSet<FString>& InSet, const TC
 		FArchive* OutputStream = GetOutputFile(InShortFilename);
 		if (OutputStream != NULL)
 		{
-			UE_LOG(LogNiagaraSystemAuditCommandlet, Log, TEXT("Dumping '%s' results..."), InShortFilename);
+			UE_LOGF(LogNiagaraSystemAuditCommandlet, Log, "Dumping '%ls' results...", InShortFilename);
 			if (OptionalHeader != nullptr)
 			{
 				OutputStream->Logf(TEXT("%s"), OptionalHeader);
@@ -667,7 +667,7 @@ FArchive* UNiagaraSystemAuditCommandlet::GetOutputFile(const TCHAR* InShortFilen
 	FArchive* OutputStream = IFileManager::Get().CreateDebugFileWriter(*Filename, FILEWRITE_AllowRead);
 	if (OutputStream == NULL)
 	{
-		UE_LOG(LogNiagaraSystemAuditCommandlet, Warning, TEXT("Failed to create output stream %s"), *Filename);
+		UE_LOGF(LogNiagaraSystemAuditCommandlet, Warning, "Failed to create output stream %ls", *Filename);
 	}
 	return OutputStream;
 }

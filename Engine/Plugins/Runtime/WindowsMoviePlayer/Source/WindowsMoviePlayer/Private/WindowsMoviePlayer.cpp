@@ -66,11 +66,11 @@ class FWindowsMoviePlayerModule : public IModuleInterface
 			uint32 ErrorCode = GetLastError();
 			if (ErrorCode == ERROR_MOD_NOT_FOUND)
 			{
-				UE_LOG(LogWindowsMoviePlayer, Log, TEXT("Could not load %s. Library not found."), *Library);
+				UE_LOGF(LogWindowsMoviePlayer, Log, "Could not load %ls. Library not found.", *Library);
 			}
 			else
 			{
-				UE_LOG(LogWindowsMoviePlayer, Warning, TEXT("Could not load %s. Error=%d"), *Library, ErrorCode);
+				UE_LOGF(LogWindowsMoviePlayer, Warning, "Could not load %ls. Error=%d", *Library, ErrorCode);
 			}
 			
 			return false;

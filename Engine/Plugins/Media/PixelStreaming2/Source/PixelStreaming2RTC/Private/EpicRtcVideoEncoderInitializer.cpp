@@ -137,7 +137,7 @@ namespace UE::PixelStreaming2
 				// Also update our local SelectedCodec to reflect what the state will be
 				GSelectedCodec = TEXT("VP8");
 				SelectedCodec = EVideoCodec::VP8;
-				UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("No more HW encoders available. Falling back to software encoding"));
+				UE_LOGF(LogPixelStreaming2RTC, Warning, "No more HW encoders available. Falling back to software encoding");
 				DenyListedCodecs.Add(EVideoCodec::H264);
 				DenyListedCodecs.Add(EVideoCodec::AV1);
 			}
@@ -149,7 +149,7 @@ namespace UE::PixelStreaming2
 		{
 			if (DenyListedCodecs.Contains(SelectedCodec))
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Selected codec was denied - most like due to lack of hw encoder sessions."));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Selected codec was denied - most like due to lack of hw encoder sessions.");
 			}
 			else if (SupportedCodecMap.Contains(SelectedCodec))
 			{
@@ -157,7 +157,7 @@ namespace UE::PixelStreaming2
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Selected codec was not a supported codec."));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Selected codec was not a supported codec.");
 			}
 		}
 		else
@@ -167,7 +167,7 @@ namespace UE::PixelStreaming2
 				// Only H264 and VP8 support simulcast in the way we do it
 				DenyListedCodecs.Add(EVideoCodec::VP9);
 				DenyListedCodecs.Add(EVideoCodec::AV1);
-				UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("Removing VP9 and AV1 from negotiable codecs due to simulcast being enabled"));
+				UE_LOGF(LogPixelStreaming2RTC, Warning, "Removing VP9 and AV1 from negotiable codecs due to simulcast being enabled");
 			}
 
 			for (auto& Codec : UPixelStreaming2PluginSettings::GetCodecPreferences())

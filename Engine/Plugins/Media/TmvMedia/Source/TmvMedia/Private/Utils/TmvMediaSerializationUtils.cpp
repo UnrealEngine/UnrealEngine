@@ -74,7 +74,7 @@ namespace UE::TmvMedia::SerializationUtils
 
 				if (InJsonValue->Type !=  EJson::Object)
 				{
-					UE_LOG(LogTmvMedia, Error, TEXT("Json Parsing FInstancedStruct Property: Json value should be of type Object, is of type: %s"), GetJsonTypeName(InJsonValue->Type));
+					UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Json value should be of type Object, is of type: %ls", GetJsonTypeName(InJsonValue->Type));
 					return bHandledButError;
 				}
 				
@@ -84,20 +84,20 @@ namespace UE::TmvMedia::SerializationUtils
 				{
 					if ((*InstancedStructObject)->Values.IsEmpty())
 					{
-						UE_LOG(LogTmvMedia, Error, TEXT("Json Parsing FInstancedStruct Property: Json Object should have at least 1 field (has %d)"), (*InstancedStructObject)->Values.Num());
+						UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Json Object should have at least 1 field (has %d)", (*InstancedStructObject)->Values.Num());
 						return bHandledButError;
 					}
 
 					if ((*InstancedStructObject)->Values.Num() > 1)
 					{
-						UE_LOG(LogTmvMedia, Warning, TEXT("Json Parsing FInstancedStruct Property: Json Object should have only 1 field (has %d)"), (*InstancedStructObject)->Values.Num());
+						UE_LOGF(LogTmvMedia, Warning, "Json Parsing FInstancedStruct Property: Json Object should have only 1 field (has %d)", (*InstancedStructObject)->Values.Num());
 					}
 						
 					for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Value : (*InstancedStructObject)->Values)
 					{
 						if (!Value.Value.IsValid())
 						{
-							UE_LOG(LogTmvMedia, Error, TEXT("Json Parsing FInstancedStruct Property: Json value is invalid"));
+							UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Json value is invalid");
 							continue;
 						}
 
@@ -106,7 +106,7 @@ namespace UE::TmvMedia::SerializationUtils
 						{
 							if (Value.Value->Type !=  EJson::Object)
 							{
-								UE_LOG(LogTmvMedia, Error, TEXT("Json Parsing FInstancedStruct Property: Json value should be of type Object, is of type: %s"), GetJsonTypeName(Value.Value->Type));
+								UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Json value should be of type Object, is of type: %ls", GetJsonTypeName(Value.Value->Type));
 							}
 							
 							const TSharedPtr<FJsonObject>* StructObject;
@@ -120,12 +120,12 @@ namespace UE::TmvMedia::SerializationUtils
 									return bHandledSuccess;
 								}
 								
-								UE_LOG(LogTmvMedia, Error, TEXT("Json Parsing FInstancedStruct Property: Failed to deserialize: \"%s\""), *DeserializationError.ToString());
+								UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Failed to deserialize: \"%ls\"", *DeserializationError.ToString());
 							}
 						}
 						else
 						{
-							UE_LOG(LogTmvMedia, Error, TEXT("Json Parsing FInstancedStruct Property: Unknown Script Type: \"%s\""), *Value.Key);
+							UE_LOGF(LogTmvMedia, Error, "Json Parsing FInstancedStruct Property: Unknown Script Type: \"%ls\"", *Value.Key);
 						}
 					}
 				}

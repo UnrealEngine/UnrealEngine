@@ -248,7 +248,7 @@ namespace PCGComputeHelpers
 
 		if (bBufferTooLarge && bInLogError)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Attempted to allocate a GPU buffer of size %llu bytes which is larger than the safety threshold (%llu bytes). Compute graph execution aborted."),
+			UE_LOGF(LogPCG, Error, "Attempted to allocate a GPU buffer of size %llu bytes which is larger than the safety threshold (%llu bytes). Compute graph execution aborted.",
 				InBufferSizeBytes,
 				BudgetBytes);
 		}
@@ -372,7 +372,7 @@ namespace PCGComputeHelpers
 		case EPCGRenderTargetFormat::RGBA32f: return PF_A32B32G32R32F;
 		}
 
-		UE_LOG(LogPCG, Verbose, TEXT("No mapping from EPCGRenderTargetFormat to EPixelFormat is possible for entry %u, falling back to EPixelFormat::FloatRGBA."), (uint32)InRenderTargetFormat);
+		UE_LOGF(LogPCG, Verbose, "No mapping from EPCGRenderTargetFormat to EPixelFormat is possible for entry %u, falling back to EPixelFormat::FloatRGBA.", (uint32)InRenderTargetFormat);
 
 		// Default to FloatRGBA as it is a safe value that won't crash the renderer.
 		return PF_FloatRGBA;
@@ -427,7 +427,7 @@ namespace PCGComputeHelpers
 			}
 		}
 
-		UE_LOG(LogPCG, Verbose, TEXT("No mapping from EPixelFormat to EPCGRenderTargetFormat is possible for %s, falling back to EPCGRenderTargetFormat::RGBA16f."), *UEnum::GetValueAsString<EPixelFormat>(InPixelFormat));
+		UE_LOGF(LogPCG, Verbose, "No mapping from EPixelFormat to EPCGRenderTargetFormat is possible for %ls, falling back to EPCGRenderTargetFormat::RGBA16f.", *UEnum::GetValueAsString<EPixelFormat>(InPixelFormat));
 
 		return EPCGRenderTargetFormat::RGBA16f;
 	}
@@ -508,7 +508,7 @@ namespace PCGComputeHelpers
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Unsupported connected upstream pin '%s' on node '%s' with type %s. Consider adding a conversion to a supported type such as Point."),
+			UE_LOGF(LogPCG, Error, "Unsupported connected upstream pin '%ls' on node '%ls' with type %ls. Consider adding a conversion to a supported type such as Point.",
 				*PinProperties.Label.ToString(),
 				InParams.NodeForDebug ? *InParams.NodeForDebug->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("MISSING"),
 				*PinProperties.AllowedTypes.ToString()

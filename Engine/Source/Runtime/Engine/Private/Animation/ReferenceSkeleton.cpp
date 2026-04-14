@@ -102,7 +102,7 @@ void FReferenceSkeleton::Remove(const FName InBoneName, const bool bRemoveChildr
 	const int32 RawBoneIndex = FindRawBoneIndex(InBoneName);
 	if (RawBoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Remove: '%s' not found."), *InBoneName.ToString());
+		UE_LOGF(LogAnimation, Error, "Remove: '%ls' not found.", *InBoneName.ToString());
 		return;
 	}
 
@@ -116,7 +116,7 @@ void FReferenceSkeleton::Remove(const FName InBoneName, const bool bRemoveChildr
 		const int32 NumRoots = Algo::CountIf(RawRefBoneInfo, [](const FMeshBoneInfo& BoneInfo) { return BoneInfo.ParentIndex == INDEX_NONE; });
 		if (NumRoots == 1)
 		{
-			UE_LOG(LogAnimation, Error, TEXT("Remove: cannot remove root bone as it's the only one in the hierarchy."));
+			UE_LOGF(LogAnimation, Error, "Remove: cannot remove root bone as it's the only one in the hierarchy.");
 			return;
 		}
 	}
@@ -370,14 +370,14 @@ int32 FReferenceSkeleton::SetParent(const FName InBoneName, const FName InParent
 	const int32 BoneIndex = FindRawBoneIndex(InBoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("SetParent: bone '%s' not found."), *InBoneName.ToString());
+		UE_LOGF(LogAnimation, Error, "SetParent: bone '%ls' not found.", *InBoneName.ToString());
 		return INDEX_NONE;
 	}
 	
 	const int32 NewParentIndex = FindRawBoneIndex(InParentName);
 	if (NewParentIndex == INDEX_NONE && InParentName != NAME_None)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("SetParent: parent bone '%s' not found."), *InParentName.ToString());
+		UE_LOGF(LogAnimation, Error, "SetParent: parent bone '%ls' not found.", *InParentName.ToString());
 		return INDEX_NONE;
 	}
 
@@ -396,7 +396,7 @@ int32 FReferenceSkeleton::SetParent(const FName InBoneName, const FName InParent
 	{
 		if (ParentParentIndex == BoneIndex)
 		{ // we do not allow to reparent to one of bone's children
-			UE_LOG(LogAnimation, Error, TEXT("SetParent: cannot parent '%s' to one of its children."), *InBoneName.ToString());
+			UE_LOGF(LogAnimation, Error, "SetParent: cannot parent '%ls' to one of its children.", *InBoneName.ToString());
 			return INDEX_NONE;
 		}
 		ParentParentIndex = GetParentIndex(ParentParentIndex);
@@ -567,7 +567,7 @@ void FReferenceSkeleton::RemoveDuplicateBones(const UObject* Requester, TArray<F
 			const int32 DuplicateBoneIndex = *FoundBoneIndexPtr;
 			DuplicateBones.Add(DuplicateBoneIndex);
 
-			UE_LOG(LogAnimation, Warning, TEXT("RemoveDuplicateBones: duplicate bone name (%s) detected for (%s)! Indices: %d and %d. Removing the latter."),
+			UE_LOGF(LogAnimation, Warning, "RemoveDuplicateBones: duplicate bone name (%ls) detected for (%ls)! Indices: %d and %d. Removing the latter.",
 				*BoneName.ToString(), *GetNameSafe(Requester), DuplicateBoneIndex, BoneIndex);
 
 			// Remove duplicate bone index, which was added later as a mistake.
@@ -604,7 +604,7 @@ void FReferenceSkeleton::RemoveDuplicateBones(const UObject* Requester, TArray<F
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("RemoveDuplicateBones: Object supplied as requester (%s) needs to be either Skeleton or SkeletalMesh"), *GetFullNameSafe(Requester));
+				UE_LOGF(LogAnimation, Warning, "RemoveDuplicateBones: Object supplied as requester (%ls) needs to be either Skeleton or SkeletalMesh", *GetFullNameSafe(Requester));
 			}
 		}
 
@@ -638,7 +638,7 @@ void FReferenceSkeleton::RebuildNameToIndexMap()
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("RebuildNameToIndexMap: Bone with no name detected for index: %d"), BoneIndex);
+			UE_LOGF(LogAnimation, Warning, "RebuildNameToIndexMap: Bone with no name detected for index: %d", BoneIndex);
 		}
 	}
 

@@ -216,7 +216,7 @@ namespace UE::Learning
 		}
 		else if (!bUseExternalTrainingProcess)
 		{
-			UE_LOG(LogLearning, Error, TEXT("ExternalTrainerProcess was null, but attach to existing trainer process was false. Either pass in external trainer process or set bUseExternalTrainingProcess to true in the settings (along with associated settings)."))
+			UE_LOGF(LogLearning, Error, "ExternalTrainerProcess was null, but attach to existing trainer process was false. Either pass in external trainer process or set bUseExternalTrainingProcess to true in the settings (along with associated settings).")
 			return;
 		}
 		else
@@ -384,7 +384,7 @@ namespace UE::Learning
 		FJsonSerializer::Serialize(TrainerConfigObject, TrainerJsonWriter, true);
 		FFileHelper::SaveStringToFile(TrainerConfigString, *(ConfigPath / "trainer-config.json"));
 
-		UE_LOG(LogLearning, Display, TEXT("Wrote Config Files to %s. Sending Config Signal..."), *ConfigPath);
+		UE_LOGF(LogLearning, Display, "Wrote Config Files to %ls. Sending Config Signal...", *ConfigPath);
 
 		return SharedMemoryTraining::SendConfigSignal(Controls.View, LogSettings);
 	}
@@ -740,7 +740,7 @@ namespace UE::Learning
 
 				if (WaitTime > Timeout)
 				{
-					UE_LOG(LogLearning, Warning, TEXT("Timed-out waiting for DNS..."));
+					UE_LOGF(LogLearning, Warning, "Timed-out waiting for DNS...");
 					break;
 				}
 			}
@@ -754,7 +754,7 @@ namespace UE::Learning
 			}
 			else
 			{
-				UE_LOG(LogLearning, Error, TEXT("Unable to resolve hostname %s. Error code %d..."), IpAddressOrHostname, ResolveInfo->GetErrorCode());
+				UE_LOGF(LogLearning, Error, "Unable to resolve hostname %ls. Error code %d...", IpAddressOrHostname, ResolveInfo->GetErrorCode());
 				OutResponse = ETrainerResponse::Unexpected;
 				return;
 			}
@@ -766,7 +766,7 @@ namespace UE::Learning
 
 			if (!bIsValid)
 			{
-				UE_LOG(LogLearning, Error, TEXT("Invalid Ip Address \"%s\"..."), IpAddressOrHostname);
+				UE_LOGF(LogLearning, Error, "Invalid Ip Address \"%ls\"...", IpAddressOrHostname);
 				OutResponse = ETrainerResponse::Unexpected;
 				return;
 			}
@@ -813,7 +813,7 @@ namespace UE::Learning
 	{
 		if (!Socket)
 		{
-			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
+			UE_LOGF(LogLearning, Error, "Training socket is nullptr");
 			return ETrainerResponse::Unexpected;
 		}
 
@@ -829,7 +829,7 @@ namespace UE::Learning
 
 		if (!Socket)
 		{
-			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
+			UE_LOGF(LogLearning, Error, "Training socket is nullptr");
 			return ETrainerResponse::Unexpected;
 		}
 
@@ -874,7 +874,7 @@ namespace UE::Learning
 
 		if (!Socket)
 		{
-			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
+			UE_LOGF(LogLearning, Error, "Training socket is nullptr");
 			return Responses;
 		}
 
@@ -924,11 +924,11 @@ namespace UE::Learning
 
 		if (!Socket)
 		{
-			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
+			UE_LOGF(LogLearning, Error, "Training socket is nullptr");
 			return Responses;
 		}
 		
-		UE_LOG(LogLearning, Display, TEXT("Checking if there is any newer networks... Current version: %d"), NetworksVersion);
+		UE_LOGF(LogLearning, Display, "Checking if there is any newer networks... Current version: %d", NetworksVersion);
 
 		for (int32 i = 0; i < NetworkIds.Num(); i++)
 		{
@@ -955,7 +955,7 @@ namespace UE::Learning
 			// If it's the first network and we received a NetworkSignalTimeout, networks queue is consumed and can end recursion
 			if (i == 0 && Response == ETrainerResponse::NetworkSignalTimeout)
 			{
-				UE_LOG(LogLearning, Display, TEXT("Using the most updated networks version: %d"), NetworksVersion);
+				UE_LOGF(LogLearning, Display, "Using the most updated networks version: %d", NetworksVersion);
 				Responses.Init(ETrainerResponse::Success, NetworkIds.Num());
 				return Responses;
 			}
@@ -986,7 +986,7 @@ namespace UE::Learning
 	{
 		if (!Socket)
 		{
-			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
+			UE_LOGF(LogLearning, Error, "Training socket is nullptr");
 			return ETrainerResponse::Unexpected;
 		}
 
@@ -1015,7 +1015,7 @@ namespace UE::Learning
 	{
 		if (!Socket)
 		{
-			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
+			UE_LOGF(LogLearning, Error, "Training socket is nullptr");
 			return ETrainerResponse::Unexpected;
 		}
 
@@ -1045,7 +1045,7 @@ namespace UE::Learning
 	{
 		if (!Socket)
 		{
-			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
+			UE_LOGF(LogLearning, Error, "Training socket is nullptr");
 			return ETrainerResponse::Unexpected;
 		}
 
@@ -1114,7 +1114,7 @@ namespace UE::Learning
 			FFileHelper::SaveStringToFile(TrainerConfigString, *(FileSaveDirectory / "trainer-config.json"));
 		}
 
-		UE_LOG(LogLearning, Display, TEXT("FileTrainer: wrote config files to %s."), *IntermediatePath);
+		UE_LOGF(LogLearning, Display, "FileTrainer: wrote config files to %ls.", *IntermediatePath);
 
 		return ETrainerResponse::Success;
 	}
@@ -1174,7 +1174,7 @@ namespace UE::Learning
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("FileTrainer: saved network %d snapshot to %s"), NetworkId, *BinPath);
+			UE_LOGF(LogLearning, Display, "FileTrainer: saved network %d snapshot to %ls", NetworkId, *BinPath);
 		}
 
 		return ETrainerResponse::Success;
@@ -1241,7 +1241,7 @@ namespace UE::Learning
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("FileTrainer: wrote replay buffer (%d eps, %d steps) to %s"), ReplayBuffer.GetEpisodeNum(), ReplayBuffer.GetStepNum(), *BinPath);
+			UE_LOGF(LogLearning, Display, "FileTrainer: wrote replay buffer (%d eps, %d steps) to %ls", ReplayBuffer.GetEpisodeNum(), ReplayBuffer.GetStepNum(), *BinPath);
 		}
 
 		return ETrainerResponse::Success;

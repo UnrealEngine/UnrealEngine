@@ -53,7 +53,7 @@ void UCommonActivatableWidget::NativeConstruct()
 
 	if (bAutoActivate)
 	{
-		UE_LOG(LogCommonUI, Verbose, TEXT("[%s] auto-activated"), *GetName());
+		UE_LOGF(LogCommonUI, Verbose, "[%ls] auto-activated", *GetName());
 		ActivateWidget();
 	}
 }
@@ -133,7 +133,7 @@ void UCommonActivatableWidget::ActivateWidget()
 
 void UCommonActivatableWidget::InternalProcessActivation()
 {
-	UE_LOG(LogCommonUI, Verbose, TEXT("[%s] -> Activated"), *GetName());
+	UE_LOGF(LogCommonUI, Verbose, "[%ls] -> Activated", *GetName());
 
 	bIsActive = true;
 	NativeOnActivated();
@@ -168,7 +168,7 @@ void UCommonActivatableWidget::BindVisibilityToActivation(UCommonActivatableWidg
 
 void UCommonActivatableWidget::InternalProcessDeactivation()
 {
-	UE_LOG(LogCommonUI, Verbose, TEXT("[%s] -> Deactivated"), *GetName());
+	UE_LOGF(LogCommonUI, Verbose, "[%ls] -> Deactivated", *GetName());
 
 	bIsActive = false;
 	NativeOnDeactivated();
@@ -285,7 +285,7 @@ void UCommonActivatableWidget::NativeOnActivated()
 		if (bSetVisibilityOnActivated)
 		{
 			SetVisibility(ActivatedVisibility);
-			UE_LOG(LogCommonUI, Verbose, TEXT("[%s] set visibility to [%s] on activation"), *GetName(), *StaticEnum<ESlateVisibility>()->GetDisplayValueAsText(ActivatedVisibility).ToString());
+			UE_LOGF(LogCommonUI, Verbose, "[%ls] set visibility to [%ls] on activation", *GetName(), *StaticEnum<ESlateVisibility>()->GetDisplayValueAsText(ActivatedVisibility).ToString());
 		}
 
 		ActivateMappingContext();
@@ -302,7 +302,7 @@ void UCommonActivatableWidget::NativeOnDeactivated()
 		if (bSetVisibilityOnDeactivated)
 		{
 			SetVisibility(DeactivatedVisibility);
-			UE_LOG(LogCommonUI, Verbose, TEXT("[%s] set visibility to [%s] on deactivation"), *GetName(), *StaticEnum<ESlateVisibility>()->GetDisplayValueAsText(DeactivatedVisibility).ToString());
+			UE_LOGF(LogCommonUI, Verbose, "[%ls] set visibility to [%ls] on deactivation", *GetName(), *StaticEnum<ESlateVisibility>()->GetDisplayValueAsText(DeactivatedVisibility).ToString());
 		}
 
 		DeactivateMappingContext();
@@ -351,7 +351,7 @@ bool UCommonActivatableWidget::NativeOnHandleBackAction()
 		if (!BP_OnHandleBackAction())
 		{
 			// Default behavior is unconditional deactivation
-			UE_LOG(LogCommonUI, Verbose, TEXT("[%s] handled back with default implementation. Deactivating immediately."), *GetName());
+			UE_LOGF(LogCommonUI, Verbose, "[%ls] handled back with default implementation. Deactivating immediately.", *GetName());
 			DeactivateWidget();
 		}
 		return true;

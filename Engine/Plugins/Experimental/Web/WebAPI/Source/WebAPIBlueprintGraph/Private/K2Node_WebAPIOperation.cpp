@@ -759,7 +759,7 @@ UFunction* UK2Node_WebAPIOperation::GetFactoryFunction() const
 {
 	if (OperationClass == nullptr)
 	{
-		UE_LOG(LogWebAPIBlueprintGraph, Error, TEXT("OperationClass null in %s. Was a class deleted or saved on a non promoted build?"), *GetFullName());
+		UE_LOGF(LogWebAPIBlueprintGraph, Error, "OperationClass null in %ls. Was a class deleted or saved on a non promoted build?", *GetFullName());
 		return nullptr;
 	}
 
@@ -776,7 +776,7 @@ UFunction* UK2Node_WebAPIOperation::GetFactoryFunction() const
 	if (FactoryFunction == nullptr)
 	{
 		FactoryFunction = OperationClass->FindFunctionByName(ProxyFunctionName);
-		UE_CLOG(FactoryFunction == nullptr, LogWebAPIBlueprintGraph, Error, TEXT("FactoryFunction %s null in %s. Was a class deleted or saved on a non promoted build?"), *ProxyFunctionName.ToString(), *GetFullName());
+		UE_CLOGF(FactoryFunction == nullptr, LogWebAPIBlueprintGraph, Error, "FactoryFunction %ls null in %ls. Was a class deleted or saved on a non promoted build?", *ProxyFunctionName.ToString(), *GetFullName());
 	}
 
 	return FactoryFunction;

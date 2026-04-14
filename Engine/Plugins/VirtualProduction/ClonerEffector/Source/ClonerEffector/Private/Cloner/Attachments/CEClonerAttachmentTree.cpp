@@ -95,7 +95,7 @@ bool FCEClonerAttachmentTree::UpdateAttachments(bool bInReset)
 		return false;
 	}
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : updating attachment tree"), *AttachmentRoot->GetActorNameOrLabel())
+	UE_LOGF(LogCECloner, Verbose, "%ls : updating attachment tree", *AttachmentRoot->GetActorNameOrLabel())
 
 	Status = ECEClonerAttachmentStatus::Updating;
 	const bool bResult = UpdateAttachmentsInternal();

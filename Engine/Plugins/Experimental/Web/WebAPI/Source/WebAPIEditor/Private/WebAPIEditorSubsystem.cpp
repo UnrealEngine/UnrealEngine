@@ -65,5 +65,5 @@ void UWebAPIEditorSubsystem::HandleDefinitionPostImport(bool bInImportSuccessful
 		return;
 	}
 
-	UE_LOG(LogWebAPIEditor, Error, TEXT("UWebAPIEditorSubsystem::HandleDefinitionPostImport(): Provider \"%s\" wasn't found!"), *InFactoryName.ToString());
+	UE_LOGF(LogWebAPIEditor, Error, "UWebAPIEditorSubsystem::HandleDefinitionPostImport(): Provider \"%ls\" wasn't found!", *InFactoryName.ToString());
 }

@@ -372,7 +372,7 @@ void FInsightsManager::UpdateSessionDuration()
 			AnalysisSpeedFactor = SessionDuration / AnalysisDuration;
 			if (bIsAnalysisComplete)
 			{
-				UE_LOG(TraceInsights, Warning, TEXT("The session duration was updated (%s) after the analysis has been completed."),
+				UE_LOGF(TraceInsights, Warning, "The session duration was updated (%ls) after the analysis has been completed.",
 					*FormatTimeAuto(GetSessionDuration(), 2));
 			}
 		}
@@ -385,7 +385,7 @@ void FInsightsManager::UpdateSessionDuration()
 			AnalysisSpeedFactor = SessionDuration / AnalysisDuration;
 			SessionAnalysisCompletedEvent.Broadcast();
 
-			UE_LOG(TraceInsights, Log, TEXT("Analysis has completed in %s (%.1fX speed; session duration: %s)."),
+			UE_LOGF(TraceInsights, Log, "Analysis has completed in %ls (%.1fX speed; session duration: %ls).",
 				*FormatTimeAuto(AnalysisDuration, 2),
 				AnalysisSpeedFactor,
 				*FormatTimeAuto(SessionDuration, 2));
@@ -889,7 +889,7 @@ void FInsightsManager::ConnectToSecureTrace(FStringView Host, uint16 Port, TCons
 	}
 	else
 	{
-		UE_LOG(LogCore, Error, TEXT("Failed to connect to secure trace session."));
+		UE_LOGF(LogCore, Error, "Failed to connect to secure trace session.");
 	}
 
 	if (!bSuccess && bAutoQuit)

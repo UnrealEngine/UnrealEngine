@@ -406,7 +406,7 @@ namespace {
 			}
 			else
 			{
-				UE_LOG(LogImgMedia, Error, TEXT("FPlaneImgMediaMipMapObjectInfo is missing its plane mesh component."));
+				UE_LOGF(LogImgMedia, Error, "FPlaneImgMediaMipMapObjectInfo is missing its plane mesh component.");
 			}
 		}
 
@@ -948,7 +948,7 @@ void FImgMediaMipMapInfo::AddObject(AActor* InActor, TWeakPtr<FMediaTextureTrack
 				break;
 			}
 
-			UE_LOG(LogImgMedia, Verbose, TEXT("Added tracked %s for %s"), *MeshComponent->GetName(), *InActor->GetName());
+			UE_LOGF(LogImgMedia, Verbose, "Added tracked %ls for %ls", *MeshComponent->GetName(), *InActor->GetName());
 		}
 
 		if (!bTickEnabled)
@@ -975,7 +975,7 @@ void FImgMediaMipMapInfo::RemoveObject(AActor* InActor)
 			{
 				if (InActor == MeshComponent->GetOuter())
 				{
-					UE_LOG(LogImgMedia, Verbose, TEXT("Removed tracked %s for %s"), *MeshComponent->GetName(), *InActor->GetName());
+					UE_LOGF(LogImgMedia, Verbose, "Removed tracked %ls for %ls", *MeshComponent->GetName(), *InActor->GetName());
 
 					Objects.RemoveAtSwap(Index);
 					delete Info;

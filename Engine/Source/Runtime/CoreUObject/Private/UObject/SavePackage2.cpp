@@ -149,7 +149,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 			// Don't save packages marked as editor-only.
 			if (SaveContext.GetPackage()->HasAnyPackageFlags(PKG_EditorOnly))
 			{
-				UE_CLOG(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, TEXT("Package marked as editor-only: %s. Package will not be saved."), *SaveContext.GetPackage()->GetName());
+				UE_CLOGF(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, "Package marked as editor-only: %ls. Package will not be saved.", *SaveContext.GetPackage()->GetName());
 				return ESavePackageResult::ContainsEditorOnlyData;
 			}
 		}
@@ -179,7 +179,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 		{
 			if (SaveContext.IsFixupStandaloneFlags() && !Asset->GetExternalPackage() && EnumHasAnyFlags(TopLevelFlags, RF_Standalone))
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("The Asset %s being saved is missing the RF_Standalone flag; adding it."), *Asset->GetPathName());
+				UE_LOGF(LogSavePackage, Warning, "The Asset %ls being saved is missing the RF_Standalone flag; adding it.", *Asset->GetPathName());
 				Asset->SetFlags(RF_Standalone);
 				check(Asset->HasAnyFlags(TopLevelFlags));
 			}
@@ -206,7 +206,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 				}
 				else
 				{
-					UE_LOG(LogSavePackage, Warning, TEXT("%s"), *ErrorText.ToString());
+					UE_LOGF(LogSavePackage, Warning, "%ls", *ErrorText.ToString());
 				}
 
 				return ESavePackageResult::Error;
@@ -274,7 +274,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 			}
 			else
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("%s"), *FString::Printf(TEXT("Filename is too long (%d characters); this may interfere with cooking for consoles. Unreal filenames should be no longer than %d characters. Filename value: %s"), BaseFilename.Len(), MaxFilenameLength, *BaseFilename));
+				UE_LOGF(LogSavePackage, Warning, "%ls", *FString::Printf(TEXT("Filename is too long (%d characters); this may interfere with cooking for consoles. Unreal filenames should be no longer than %d characters. Filename value: %s"), BaseFilename.Len(), MaxFilenameLength, *BaseFilename));
 			}
 		}
 	}
@@ -643,7 +643,7 @@ ESavePackageResult ValidateRealms(FSaveContext& SaveContext)
 			}
 			else
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogSavePackage, Error, "%ls", *ErrorMessage);
 			}
 
 		}
@@ -671,7 +671,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 	// Check if we gathered any exports
 	if (SaveContext.GetExports().Num() == 0 && SaveContext.GetCellExports().Num() == 0)
 	{
-		UE_CLOG(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, TEXT("No exports found (or all exports are editor-only) for %s. Package will not be saved."), SaveContext.GetFilename());
+		UE_CLOGF(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, "No exports found (or all exports are editor-only) for %ls. Package will not be saved.", SaveContext.GetFilename());
 		return SaveContext.IsCooking() ? ESavePackageResult::ContainsEditorOnlyData : ESavePackageResult::Error;
 	}
 
@@ -691,7 +691,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 			}
 			else
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogSavePackage, Error, "%ls", *ErrorMessage);
 			}
 			return ESavePackageResult::Error;
 		}
@@ -718,7 +718,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 		if (!bContainsMap)
 		{
 			ensureMsgf(false, TEXT("Attempting to save a map package '%s' that does not contain a map object."), *SaveContext.GetPackage()->GetName());
-			UE_LOG(LogSavePackage, Error, TEXT("Attempting to save a map package '%s' that does not contain a map object."), *SaveContext.GetPackage()->GetName());
+			UE_LOGF(LogSavePackage, Error, "Attempting to save a map package '%ls' that does not contain a map object.", *SaveContext.GetPackage()->GetName());
 
 			if (SaveContext.IsGenerateSaveError())
 			{
@@ -769,7 +769,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 					}
 					else
 					{
-						UE_LOG(LogSavePackage, Error, TEXT("%s"), *ErrorMessage);
+						UE_LOGF(LogSavePackage, Error, "%ls", *ErrorMessage);
 					}
 				}
 
@@ -814,7 +814,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 				if (NameInUse.GetComparisonIndex() == UniqueObjectNameForCookingComparisonId)
 				{
 					UObject* Outer = Export.Obj->GetOuter();
-					UE_LOG(LogSavePackage, Warning, TEXT("Saving object into cooked package %s which was created at cook time, Object Name %s, Full Path %s, Class %s, Outer %s, Outer class %s"), SaveContext.GetFilename(), *NameInUse.ToString(), *Export.Obj->GetFullName(), *Export.Obj->GetClass()->GetName(), Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"));
+					UE_LOGF(LogSavePackage, Warning, "Saving object into cooked package %ls which was created at cook time, Object Name %ls, Full Path %ls, Class %ls, Outer %ls, Outer class %ls", SaveContext.GetFilename(), *NameInUse.ToString(), *Export.Obj->GetFullName(), *Export.Obj->GetClass()->GetName(), Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"));
 				}
 			}
 		}
@@ -885,14 +885,14 @@ ESavePackageResult ValidateIllegalReferences(FSaveContext& SaveContext, TArray<U
 
 		FString ErrorMessage = FString::Printf(TEXT("%s%s%s"), *ErrorPrologue, *ReferenceDescription, *ErrorEpilogue);
 
-		UE_LOG(LogSavePackage, Warning, TEXT("%s"), *CulpritDiagnostics);
+		UE_LOGF(LogSavePackage, Warning, "%ls", *CulpritDiagnostics);
 		if (SaveContext.IsGenerateSaveError())
 		{
 			SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
 		}
 		else
 		{
-			UE_LOG(LogSavePackage, Error, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogSavePackage, Error, "%ls", *ErrorMessage);
 		}
 		return ESavePackageResult::Error;
 	}
@@ -1020,7 +1020,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 		{
 			ensureAlwaysMsgf(Import == ImportPackage, TEXT("Found an import refrence %s in a prestream package %s while saving package %s"), *Import.GetName(), *ImportPackage.GetName(), *PackageName);
 			// These are not errors
-			UE_LOG(LogSavePackage, Display, TEXT("Prestreaming package %s "), *ImportPackage.GetPathName());
+			UE_LOGF(LogSavePackage, Display, "Prestreaming package %ls ", *ImportPackage.GetPathName());
 			continue;
 		}
 
@@ -1034,7 +1034,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 		{
 			if (!SaveContext.IsTransient(Import) || !Import->IsNative())
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("Bad Object=%s"), *Import->GetFullName());
+				UE_LOGF(LogSavePackage, Warning, "Bad Object=%ls", *Import->GetFullName());
 			}
 			else
 			{
@@ -1175,7 +1175,7 @@ ESavePackageResult CreateLinker(FSaveContext& SaveContext)
 				FText ErrorText = FText::Format(
 					NSLOCTEXT("SavePackage", "CouldNotCreateSaveFile", "Could not create temporary save filename {Name}."),
 					Arguments);
-				UE_LOG(LogSavePackage, Error, TEXT("%s"), *ErrorText.ToString());
+				UE_LOGF(LogSavePackage, Error, "%ls", *ErrorText.ToString());
 				if (SaveContext.IsGenerateSaveError())
 				{
 					SaveContext.GetError()->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorText.ToString());
@@ -1187,7 +1187,7 @@ ESavePackageResult CreateLinker(FSaveContext& SaveContext)
 		else // IsTextFormat
 		{
 #if !WITH_TEXT_ARCHIVE_SUPPORT
-			UE_LOG(LogSavePackage, Error, TEXT("Could not save package to text format. Text Archive Support is not compiled into this version of the editor executable."));
+			UE_LOGF(LogSavePackage, Error, "Could not save package to text format. Text Archive Support is not compiled into this version of the editor executable.");
 			return ESavePackageResult::Error;
 #else
 			// TODO: Remove the use of the file FArchive in LinkerSave in the text format case; it is unused because
@@ -1197,7 +1197,7 @@ ESavePackageResult CreateLinker(FSaveContext& SaveContext)
 			SaveContext.SetTempFilename(TempFilename);
 			if (!LinkerSave->TryAssignFileSaver(TempFilename, bByteSwapping, bSaveUnversioned))
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Could not create temporary save filename %s."), *TempFilename);
+				UE_LOGF(LogSavePackage, Error, "Could not create temporary save filename %ls.", *TempFilename);
 				return ESavePackageResult::Error;
 			}
 
@@ -1635,7 +1635,7 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 				check(Archetype);
 				check(Archetype->IsA(Export.Object->HasAnyFlags(RF_ClassDefaultObject) ? ObjClass->GetSuperClass() : ObjClass));
 				Export.TemplateIndex = Linker->MapObject(Archetype);
-				UE_CLOG(Export.TemplateIndex.IsNull(), LogSavePackage, Fatal, TEXT("%s was an archetype of %s but returned a null index mapping the object."), *Archetype->GetFullName(), *Export.Object->GetFullName());
+				UE_CLOGF(Export.TemplateIndex.IsNull(), LogSavePackage, Fatal, "%ls was an archetype of %ls but returned a null index mapping the object.", *Archetype->GetFullName(), *Export.Object->GetFullName());
 				check(!Export.TemplateIndex.IsNull());
 			}
 
@@ -1846,16 +1846,16 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 			}
 			if (!Index.IsNull() && (SaveContext.IsTransient(ToTest) && !ToTest->IsNative()))
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("A dependency '%s' of '%s' is in the linker table, but is transient. We will keep the dependency anyway (%d)."), *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
+				UE_LOGF(LogSavePackage, Warning, "A dependency '%ls' of '%ls' is in the linker table, but is transient. We will keep the dependency anyway (%d).", *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
 			}
 			if (!Index.IsNull() && !IsValid(ToTest))
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("A dependency '%s' of '%s' is in the linker table, but is pending kill or garbage. We will keep the dependency anyway (%d)."), *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
+				UE_LOGF(LogSavePackage, Warning, "A dependency '%ls' of '%ls' is in the linker table, but is pending kill or garbage. We will keep the dependency anyway (%d).", *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
 			}
 			bool bIncludedInHarvest = SaveContext.IsIncluded(ToTest);
 			if (bMandatory && !bIncludedInHarvest)
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("A dependency '%s' of '%s' was filtered, but is mandatory. This indicates a problem with editor only stripping. We will keep the dependency anyway (%d)."), *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
+				UE_LOGF(LogSavePackage, Warning, "A dependency '%ls' of '%ls' was filtered, but is mandatory. This indicates a problem with editor only stripping. We will keep the dependency anyway (%d).", *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
 				bIncludedInHarvest = true;
 			}
 			if (bIncludedInHarvest)
@@ -1867,8 +1867,8 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 				}
 				else if (!SaveContext.IsUnsaveable(ToTest, SaveContext.GetCachedObjectStatus(ToTest)))
 				{
-					UE_CLOG(Outermost->HasAnyPackageFlags(PKG_CompiledIn), LogSavePackage, Verbose, TEXT("A compiled in dependency '%s' of '%s' was not actually in the linker tables and so will be ignored (%d)."), *ToTest->GetFullName(), *ForObj->GetFullName(), CallSite);
-					UE_CLOG(!Outermost->HasAnyPackageFlags(PKG_CompiledIn), LogSavePackage, Fatal, TEXT("A dependency '%s' of '%s' was not actually in the linker tables and so will be ignored (%d)."), *ToTest->GetFullName(), *ForObj->GetFullName(), CallSite);
+					UE_CLOGF(Outermost->HasAnyPackageFlags(PKG_CompiledIn), LogSavePackage, Verbose, "A compiled in dependency '%ls' of '%ls' was not actually in the linker tables and so will be ignored (%d).", *ToTest->GetFullName(), *ForObj->GetFullName(), CallSite);
+					UE_CLOGF(!Outermost->HasAnyPackageFlags(PKG_CompiledIn), LogSavePackage, Fatal, "A dependency '%ls' of '%ls' was not actually in the linker tables and so will be ignored (%d).", *ToTest->GetFullName(), *ForObj->GetFullName(), CallSite);
 				}
 			}
 			check(!bMandatory);
@@ -2192,7 +2192,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 				AddArcForDepChecking(false, Index, false);
 			}
 		}
-		UE_LOG(LogSavePackage, VeryVerbose, TEXT("Saved %d dependencies for %d exports."), Linker->Summary.PreloadDependencyCount, Linker->ExportMap.Num());
+		UE_LOGF(LogSavePackage, VeryVerbose, "Saved %d dependencies for %d exports.", Linker->Summary.PreloadDependencyCount, Linker->ExportMap.Num());
 
 		for (int32 CellExportIndex = 0; CellExportIndex < Linker->CellExportMap.Num(); ++CellExportIndex)
 		{
@@ -2929,7 +2929,7 @@ ESavePackageResult WriteExports(FStructuredArchive::FRecord& StructuredArchiveRo
 		{
 			if (Linker.bUpdatingLoadedPath)
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Save bulk data '%s' FAILED, reason '%s'"),
+				UE_LOGF(LogSavePackage, Error, "Save bulk data '%ls' FAILED, reason '%ls'",
 					SaveContext.GetFilename(), TEXT("SAVE_BulkDataByReference is incompatible with bUpdatingLoadedPath"));
 				return ESavePackageResult::Error;
 			}
@@ -3080,7 +3080,7 @@ ESavePackageResult WriteAdditionalExportFiles(FSaveContext& SaveContext)
 			FileInfo.PackageName = SaveContext.GetPackage()->GetFName();
 			FileInfo.Filename = *Writer.GetArchiveName();
 
-			UE_LOG(LogSavePackage, Verbose, TEXT("SavePackage writing additional file '%s' due to package '%s'."), *FileInfo.Filename, *FileInfo.PackageName.ToString());
+			UE_LOGF(LogSavePackage, Verbose, "SavePackage writing additional file '%ls' due to package '%ls'.", *FileInfo.Filename, *FileInfo.PackageName.ToString());
 
 			FIoBuffer FileData(FIoBuffer::AssumeOwnership, Writer.ReleaseOwnership(), Size);
 
@@ -3203,8 +3203,8 @@ ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredAr
 			{
 				if (Linker->Summary.GetCustomVersionContainer().GetVersion(LinkerCustomVer.Key) == nullptr)
 				{
-					UE_LOG(LogSavePackage, Error,
-						TEXT("Unexpected custom version \"%s\" found when saving %s. This usually happens when export tagging and final serialization paths differ. Package will not be saved."),
+					UE_LOGF(LogSavePackage, Error,
+						"Unexpected custom version \"%ls\" found when saving %ls. This usually happens when export tagging and final serialization paths differ. Package will not be saved.",
 						*LinkerCustomVer.GetFriendlyName().ToString(), *Linker->LinkerRoot->GetName());
 					bNewCustomVersionsUsed = true;
 				}
@@ -3305,8 +3305,8 @@ static bool TryCalculateSavedHashAndWriteItBackToFile(const FString& Filename,
 	int64 HashEnd = Summary.PayloadTocOffset > 0 ? Summary.PayloadTocOffset : -1;
 	if (!UE::SavePackageUtilities::TryHashFile(Filename, OutSavedHash, 0 /* RangeStart */, HashEnd))
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("Error writing PackageSaveHash for '%.*s': Could not hash file %s."),
+		UE_LOGF(LogSavePackage, Error,
+			"Error writing PackageSaveHash for '%.*ls': Could not hash file %ls.",
 			PackageDebugName.Len(), PackageDebugName.GetData(), *Filename);
 		return false;
 	}
@@ -3315,8 +3315,8 @@ static bool TryCalculateSavedHashAndWriteItBackToFile(const FString& Filename,
 	TUniquePtr<FArchive> ReopenedFile(IFileManager::Get().CreateFileWriter(*Filename, FILEWRITE_Append));
 	if (!ReopenedFile)
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("Error writing PackageSaveHash for '%.*s': Could not open for writing file %s."),
+		UE_LOGF(LogSavePackage, Error,
+			"Error writing PackageSaveHash for '%.*ls': Could not open for writing file %ls.",
 			PackageDebugName.Len(), PackageDebugName.GetData(), *Filename);
 		return false;
 	}
@@ -3337,8 +3337,8 @@ static bool TryCalculateSavedHashAndWriteItBackToFile(const FString& Filename,
 
 	if (ReopenedFile->IsError())
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("Error writing PackageSaveHash for '%.*s': Write failed to file %s."),
+		UE_LOGF(LogSavePackage, Error,
+			"Error writing PackageSaveHash for '%.*ls': Write failed to file %ls.",
 			PackageDebugName.Len(), PackageDebugName.GetData(), *Filename);
 		return false;
 	}
@@ -3426,7 +3426,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 			// Destroy archives used for saving, closing file handle.
 			if (SaveContext.CloseLinkerArchives() == false)
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Error writing temp file '%s' for '%s'"),
+				UE_LOGF(LogSavePackage, Error, "Error writing temp file '%ls' for '%ls'",
 					**TempFilename, SaveContext.GetFilename());
 				return ESavePackageResult::Error;
 			}
@@ -3453,7 +3453,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 			{
 				if (SaveContext.IsGenerateSaveError())
 				{
-					UE_LOG(LogSavePackage, Error, TEXT("%s"),
+					UE_LOGF(LogSavePackage, Error, "%ls",
 						*FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
 					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"),
 						*FText::Format(NSLOCTEXT("Core", "SaveWarning", "Error saving '{0}'"),
@@ -3461,7 +3461,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 				}
 				else
 				{
-					UE_LOG(LogSavePackage, Warning, TEXT("Error saving '%s'"), SaveContext.GetFilename());
+					UE_LOGF(LogSavePackage, Warning, "Error saving '%ls'", SaveContext.GetFilename());
 				}
 				return FinalizeResult;
 			}
@@ -3471,7 +3471,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 			// Destroy archives used for saving, closing file handle.
 			if (SaveContext.CloseLinkerArchives() == false)
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Error writing temp file '%s' for '%s'"),
+				UE_LOGF(LogSavePackage, Error, "Error writing temp file '%ls' for '%ls'",
 					SaveContext.GetTempFilename().IsSet() ? *SaveContext.GetTempFilename().GetValue() : TEXT("UNKNOWN"), SaveContext.GetFilename());
 				return ESavePackageResult::Error;
 			}
@@ -3499,12 +3499,12 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 			{
 				if (SaveContext.IsGenerateSaveError())
 				{
-					UE_LOG(LogSavePackage, Error, TEXT("%s"), *FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
+					UE_LOGF(LogSavePackage, Error, "%ls", *FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
 					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *FText::Format(NSLOCTEXT("Core", "SaveWarning", "Error saving '{0}'"), FText::FromString(FString(SaveContext.GetFilename()))).ToString());
 				}
 				else
 				{
-					UE_LOG(LogSavePackage, Warning, TEXT("%s"), *FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
+					UE_LOGF(LogSavePackage, Warning, "%ls", *FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
 				}
 				return FinalizeResult;
 			}

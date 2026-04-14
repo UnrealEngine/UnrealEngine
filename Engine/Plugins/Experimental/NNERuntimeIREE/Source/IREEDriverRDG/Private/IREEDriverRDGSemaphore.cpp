@@ -54,7 +54,7 @@ private:
 	static void Destroy(iree_hal_semaphore_t* BaseSemaphore)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		FSemaphore* Semaphore = Cast(BaseSemaphore);
 		iree_hal_semaphore_deinitialize(&Semaphore->Base);
@@ -64,7 +64,7 @@ private:
 	static iree_status_t Query(iree_hal_semaphore_t* BaseSemaphore, uint64_t* OutValue)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		// return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 		return iree_ok_status();
@@ -73,7 +73,7 @@ private:
 	static iree_status_t Signal(iree_hal_semaphore_t* BaseSemaphore, uint64_t NewValue)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		// return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 		return iree_ok_status();
@@ -82,14 +82,14 @@ private:
 	static void Fail(iree_hal_semaphore_t* BaseSemaphore, iree_status_t Status)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 	}
 
 	static iree_status_t Wait(iree_hal_semaphore_t* BaseSemaphore, uint64_t Value, iree_timeout_t Timeout, iree_hal_wait_flags_t /*Flags*/)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		//return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 		return iree_ok_status();

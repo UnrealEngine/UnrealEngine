@@ -301,7 +301,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Log deprecation warning once
 		if (!bLoggedWorldPartitionGenSourceWarning && InPCGWorldActor->GetWorld()->IsGameWorld())
 		{
-			UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] APCGWorldActor::bEnableWorldPartitionGenerationSources is deprecated and will be removed. You can disable this property to remove the warning. By default, player controllers act as generation sources and you can use UPCGGenSourceComponent to provide custom generation sources."));
+			UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] APCGWorldActor::bEnableWorldPartitionGenerationSources is deprecated and will be removed. You can disable this property to remove the warning. By default, player controllers act as generation sources and you can use UPCGGenSourceComponent to provide custom generation sources.");
 			bLoggedWorldPartitionGenSourceWarning = true;
 		}
 

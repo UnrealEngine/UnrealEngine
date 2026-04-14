@@ -628,9 +628,9 @@ void UGizmoElementRotateAxis::UpdateElements()
 
 void UGizmoElementRotateAxis::BeginDelta(const FDeltaParameters& InParameters)
 {
-	UE_CLOG(
+	UE_CLOGF(
 		UE::Editor::InteractiveToolsFramework::Private::GizmoElementRotateAxisLocals::bLog,
-		LogGizmoElementRotateAxis, Verbose, TEXT("BeginDelta: Angle: %.1f"), FMath::RadiansToDegrees(InParameters.Angle));
+		LogGizmoElementRotateAxis, Verbose, "BeginDelta: Angle: %.1f", FMath::RadiansToDegrees(InParameters.Angle));
 
 	bIsShowingDelta = true;
 	StartState.Initialize(InParameters, AxisIndex);
@@ -696,7 +696,7 @@ void UGizmoElementRotateAxis::UpdateDelta(const FDeltaParameters& InParameters)
 		// Clamp End such that it's no more than 360 degrees relative to Start
 		ArcEndAngle = FMath::Min(ArcEndAngle, ArcStartAngle + UE_TWO_PI);
 
-		UE_CLOG(bLog, LogGizmoElementRotateAxis, Verbose, TEXT("[%lli] Start Angle: %.1f | Current Angle: %.1f"),
+		UE_CLOGF(bLog, LogGizmoElementRotateAxis, Verbose, "[%lli] Start Angle: %.1f | Current Angle: %.1f",
 			GFrameCounter,
 			FMath::RadiansToDegrees(StartAngle),
 			FMath::RadiansToDegrees(CurrentAngle));

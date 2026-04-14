@@ -50,7 +50,7 @@ namespace Metasound::Frontend
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to find graph to cook for target page %s on MetaSound %s"), *TargetPage.ToString(), *InBuilder.GetDebugName());
+				UE_LOGF(LogMetaSound, Error, "Failed to find graph to cook for target page %ls on MetaSound %ls", *TargetPage.ToString(), *InBuilder.GetDebugName());
 			}
 		}
 
@@ -62,7 +62,7 @@ namespace Metasound::Frontend
 			bool bDidRemove = InBuilder.RemoveGraphPage(PageIDToRemove);
 			if (bDidRemove)
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("%s: Removed Graph w/PageID '%s'"),
+				UE_LOGF(LogMetaSound, Display, "%ls: Removed Graph w/PageID '%ls'",
 					*InBuilder.GetDebugName(),
 					*PageIDToRemove.ToString());
 				bModified = true;
@@ -80,7 +80,7 @@ namespace Metasound::Frontend
 
 		if (NumInitGraphs > NumRemainingGraphs)
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("Cook removed %i graph page(s) from '%s'"), NumInitGraphs - NumRemainingGraphs, *InBuilder.GetDebugName());
+			UE_LOGF(LogMetaSound, Display, "Cook removed %i graph page(s) from '%ls'", NumInitGraphs - NumRemainingGraphs, *InBuilder.GetDebugName());
 		}
 
 		return bModified;
@@ -109,7 +109,7 @@ namespace Metasound::Frontend
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to find class input default to cook for target page %s on MetaSound %s class input %s"), *TargetPage.ToString(), *InBuilder.GetDebugName(), *GraphInput.Name.ToString());
+					UE_LOGF(LogMetaSound, Error, "Failed to find class input default to cook for target page %ls on MetaSound %ls class input %ls", *TargetPage.ToString(), *InBuilder.GetDebugName(), *GraphInput.Name.ToString());
 				}
 			}
 
@@ -121,7 +121,7 @@ namespace Metasound::Frontend
 				const bool bDidRemove = InBuilder.RemoveGraphInputDefault(GraphInput.Name, PageIDToRemove);
 				if (bDidRemove)
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("%s: Removed Graph Input %s w/PageID '%s'"),
+					UE_LOGF(LogMetaSound, Display, "%ls: Removed Graph Input %ls w/PageID '%ls'",
 						*InBuilder.GetDebugName(),
 						*GraphInput.Name.ToString(),
 						*PageIDToRemove.ToString());
@@ -141,7 +141,7 @@ namespace Metasound::Frontend
 
 			if (NumInitDefaults > NumRemainingDefaults)
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("Cook removed %i input default page(s) from input %s on '%s'"), NumInitDefaults - NumRemainingDefaults, *GraphInput.Name.ToString(), *InBuilder.GetDebugName());
+				UE_LOGF(LogMetaSound, Display, "Cook removed %i input default page(s) from input %ls on '%ls'", NumInitDefaults - NumRemainingDefaults, *GraphInput.Name.ToString(), *InBuilder.GetDebugName());
 			}
 
 		}
@@ -162,7 +162,7 @@ namespace Metasound::Frontend
 
 		if (InTargetPages.Num() < 1)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Must have at least one target page to strip unused pages in asset %s"), *InBuilder.GetDebugName());
+			UE_LOGF(LogMetaSound, Error, "Must have at least one target page to strip unused pages in asset %ls", *InBuilder.GetDebugName());
 			return false; // Not modified
 		}
 

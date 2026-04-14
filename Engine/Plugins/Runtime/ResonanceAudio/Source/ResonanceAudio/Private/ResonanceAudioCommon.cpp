@@ -24,7 +24,7 @@ namespace ResonanceAudio
 			FString DynamicLibraryToLoad = FPaths::EngineDir() / TEXT("Source/ThirdParty/ResonanceAudioApi/lib") / FilePath;
 			void* DynamicLibraryHandle = nullptr;
 
-			UE_LOG(LogResonanceAudio, Log, TEXT("Attempting to load %s"), *DynamicLibraryToLoad);
+			UE_LOGF(LogResonanceAudio, Log, "Attempting to load %ls", *DynamicLibraryToLoad);
 
 			if (FPaths::FileExists(DynamicLibraryToLoad))
 			{
@@ -32,16 +32,16 @@ namespace ResonanceAudio
 			}
 			else
 			{
-				UE_LOG(LogResonanceAudio, Log, TEXT("File does not exist. %s"), *DynamicLibraryToLoad);
+				UE_LOGF(LogResonanceAudio, Log, "File does not exist. %ls", *DynamicLibraryToLoad);
 			}
 	
 			if (!DynamicLibraryHandle)
 			{
-				UE_LOG(LogResonanceAudio, Log, TEXT("Unable to load %s."), *FPaths::ConvertRelativePathToFull(DynamicLibraryToLoad));
+				UE_LOGF(LogResonanceAudio, Log, "Unable to load %ls.", *FPaths::ConvertRelativePathToFull(DynamicLibraryToLoad));
 			}
 			else
 			{
-				UE_LOG(LogResonanceAudio, Log, TEXT("Loaded %s."), *DynamicLibraryToLoad);
+				UE_LOGF(LogResonanceAudio, Log, "Loaded %ls.", *DynamicLibraryToLoad);
 			}
 	
 			return DynamicLibraryHandle;
@@ -57,7 +57,7 @@ namespace ResonanceAudio
 #elif PLATFORM_LINUX
 		return LoadLibrary(TEXT("linux/libvraudio.so"));
 #else
-		UE_LOG(LogResonanceAudio, Error, TEXT("Unsupported Platform. Supported platforms are ANDROID, IOS, LINUX, MAC and WINDOWS"));
+		UE_LOGF(LogResonanceAudio, Error, "Unsupported Platform. Supported platforms are ANDROID, IOS, LINUX, MAC and WINDOWS");
 		return nullptr;
 #endif  // PLATFORM_WINDOWS
 	}
@@ -123,7 +123,7 @@ namespace ResonanceAudio
 		case ERaMaterialName::UNIFORM:
 			return vraudio::MaterialName::kUniform;
 		default:
-			UE_LOG(LogResonanceAudio, Error, TEXT("Acoustic Material does not exist. Returning Transparent Material."))
+			UE_LOGF(LogResonanceAudio, Error, "Acoustic Material does not exist. Returning Transparent Material.")
 			return vraudio::MaterialName::kTransparent;
 		}
 	}

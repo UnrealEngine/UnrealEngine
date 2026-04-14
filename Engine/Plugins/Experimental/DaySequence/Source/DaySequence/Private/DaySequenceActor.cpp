@@ -916,12 +916,12 @@ UMovieSceneSubSection* ADaySequenceActor::InitializeDaySequence(const FDaySequen
 		}
 		else
 		{
-			UE_LOG(LogDaySequence, Warning, TEXT("Failed to create UMovieSceneSubSection in ADaySequenceActor::InitializeDaySequence"));
+			UE_LOGF(LogDaySequence, Warning, "Failed to create UMovieSceneSubSection in ADaySequenceActor::InitializeDaySequence");
 		}
 	}
 	else
 	{
-		UE_LOG(LogDaySequence, Warning, TEXT("Failed to create UDaySequenceTrack in ADaySequenceActor::InitializeDaySequence"));
+		UE_LOGF(LogDaySequence, Warning, "Failed to create UDaySequenceTrack in ADaySequenceActor::InitializeDaySequence");
 	}
 
 #if DAY_SEQUENCE_ENABLE_DRAW_DEBUG
@@ -1437,7 +1437,7 @@ void ADaySequenceActor::Play()
 {
 	if (!bRunDayCycle)
 	{
-		UE_LOG(LogDaySequence, Warning, TEXT("Cannot begin/resume playback while bRunDayCycle is false."));
+		UE_LOGF(LogDaySequence, Warning, "Cannot begin/resume playback while bRunDayCycle is false.");
 		return;
 	}
 

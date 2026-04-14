@@ -2109,7 +2109,7 @@ void UMovieSceneControlRigParameterSection::HACK_FixMultipleParamsWithSameName()
 
 			if (bRemovedSomething)
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("There were duplicated curves found possibly by 40400084, resave to remove duplicates and keep first one"));
+				UE_LOGF(LogControlRig, Warning, "There were duplicated curves found possibly by 40400084, resave to remove duplicates and keep first one");
 				Modify(); //we removed something so mark as dirty so animators can resave
 			}
 		}

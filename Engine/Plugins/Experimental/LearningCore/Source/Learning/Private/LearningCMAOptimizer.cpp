@@ -177,7 +177,7 @@ namespace UE::Learning
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("CMA Iteration %6i | Avg Loss: %5.3f | Best Loss: %5.3f | Sigma: %5.3f"),
+			UE_LOGF(LogLearning, Display, "CMA Iteration %6i | Avg Loss: %5.3f | Best Loss: %5.3f | Sigma: %5.3f",
 				Iterations, AvgLoss, (float)Losses[LossRanking[0]], Sigma);
 		}
 

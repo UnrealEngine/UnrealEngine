@@ -29,7 +29,7 @@ FPCGTextureBindingInfo::FPCGTextureBindingInfo(const UPCGTexture2DSingleBaseData
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCGTextureDataInterface: Texture data '%s' has an invalid texture."), InTextureData ? *InTextureData->GetName() : TEXT("NULL"));
+		UE_LOGF(LogPCG, Error, "PCGTextureDataInterface: Texture data '%ls' has an invalid texture.", InTextureData ? *InTextureData->GetName() : TEXT("NULL"));
 	}
 }
 
@@ -54,7 +54,7 @@ FPCGTextureBindingInfo::FPCGTextureBindingInfo(const UPCGTexture2DArrayData* InT
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCGTexture2DArrayDataInterface: Texture2DArray data '%s' has an invalid texture."), InTextureData ? *InTextureData->GetName() : TEXT("NULL"));
+		UE_LOGF(LogPCG, Error, "PCGTexture2DArrayDataInterface: Texture2DArray data '%ls' has an invalid texture.", InTextureData ? *InTextureData->GetName() : TEXT("NULL"));
 	}
 }
 

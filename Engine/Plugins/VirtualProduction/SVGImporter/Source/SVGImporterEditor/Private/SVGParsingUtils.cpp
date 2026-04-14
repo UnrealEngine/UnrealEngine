@@ -73,7 +73,7 @@ void FSVGParsingUtils::PointsFromString(FString InPointsString, TArray<FVector2D
 
 	if (Points.Num() % 2 != 0)
 	{
-		UE_LOG(SVGImporterEditorLog, Warning, TEXT("Trying to parse SVG attribute as point list, but number of resulting members is not even %i. Returned points list will be empty. %s"), Points.Num(), *InPointsString);
+		UE_LOGF(SVGImporterEditorLog, Warning, "Trying to parse SVG attribute as point list, but number of resulting members is not even %i. Returned points list will be empty. %ls", Points.Num(), *InPointsString);
 		return;
 	}
 
@@ -300,7 +300,7 @@ TArray<TArray<FSVGPathCommand>> FSVGParsingUtils::ParseStringAsPathCommands(cons
 
 	if (!(InString.StartsWith("m") || InString.StartsWith("M")))
 	{
-		UE_LOG(SVGImporterEditorLog, Warning, TEXT("Trying to parse SVG attribute as path, but first instruction is not a moveto! Returned path commands list will be empty."));
+		UE_LOGF(SVGImporterEditorLog, Warning, "Trying to parse SVG attribute as path, but first instruction is not a moveto! Returned path commands list will be empty.");
 		return SubPaths;
 	}
 
@@ -547,7 +547,7 @@ TArray<TArray<FSVGPathCommand>> FSVGParsingUtils::ParseStringAsPathCommands(cons
 
 		if (bInvalidCommand)
 		{
-			UE_LOG(SVGImporterEditorLog, Warning, TEXT("Invalid svg command detected during parsing (%s), skipping entire svg subpath (%s)"), *CommandStringElem, *InString);
+			UE_LOGF(SVGImporterEditorLog, Warning, "Invalid svg command detected during parsing (%ls), skipping entire svg subpath (%ls)", *CommandStringElem, *InString);
 			SubPaths.Empty();
 			break;
 		}

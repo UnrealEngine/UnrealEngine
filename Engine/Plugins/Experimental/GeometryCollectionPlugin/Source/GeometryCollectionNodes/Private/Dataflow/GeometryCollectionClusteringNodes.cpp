@@ -144,7 +144,7 @@ void FAutoClusterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 			}
 			else
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Dataflow: AutoCluster Node input selection size does not match the collection size, skipping clustering"));
+				UE_LOGF(LogChaos, Warning, "Dataflow: AutoCluster Node input selection size does not match the collection size, skipping clustering");
 			}
 			SetValue<const FManagedArrayCollection&>(Context, *GeomCollection, &Collection);
 		}

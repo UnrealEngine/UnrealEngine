@@ -774,9 +774,9 @@ void USkeletalMesh::RecacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
 		USkeletalMesh* Ref = (USkeletalMesh*)StaticLoadAsset(USkeletalMesh::StaticClass(), PartData.MeshObjectPath.GetAssetPath());
 		if (Ref == nullptr)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogSkeletalMesh, Warning,
-				TEXT("Failed to load skeletal mesh %s when precaching Nanite Assembly references for %s."),
+				"Failed to load skeletal mesh %ls when precaching Nanite Assembly references for %ls.",
 				*PartData.MeshObjectPath.GetAssetPathString(), *GetPathName()
 			);
 		}
@@ -2572,7 +2572,7 @@ void USkeletalMesh::CalculateInvRefMatrices()
 				ZAxis.IsNearlyZero(UE_SMALL_NUMBER))
 			{
 				// this is not allowed, warn them 
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Reference Pose for asset %s for joint (%s) includes NIL matrix. Zero scale isn't allowed on ref pose. "), *GetPathName(), *GetRefSkeleton().GetBoneName(b).ToString());
+				UE_LOGF(LogSkeletalMesh, Warning, "Reference Pose for asset %ls for joint (%ls) includes NIL matrix. Zero scale isn't allowed on ref pose. ", *GetPathName(), *GetRefSkeleton().GetBoneName(b).ToString());
 			}
 
 			// Precompute inverse so we can use from-refpose-skin vertices.
@@ -2963,7 +2963,7 @@ bool USkeletalMesh::CommitMeshDescription(
 						}
 						else
 						{
-							UE_LOG(LogSkeletalMesh, Error, TEXT("Skeletal Mesh (%s) : Commit mesh description, cannot create a morph target name %s because a subobject of class %s already exist"), *GetPathName(), *(MorphTargetName.ToString()), *(Obj->GetClass()->GetName()));
+							UE_LOGF(LogSkeletalMesh, Error, "Skeletal Mesh (%ls) : Commit mesh description, cannot create a morph target name %ls because a subobject of class %ls already exist", *GetPathName(), *(MorphTargetName.ToString()), *(Obj->GetClass()->GetName()));
 						}
 					}
 					else
@@ -4729,14 +4729,14 @@ void USkeletalMesh::DebugVerifySkeletalMeshLOD()
 			if (DefaultScreenSize <= 0.1f)
 			{
 				// too small
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("SkelMeshLOD (%s) : ScreenSize for LOD %d may be too small (%0.5f)"), *GetPathName(), LODIndex, DefaultScreenSize);
+				UE_LOGF(LogSkeletalMesh, Warning, "SkelMeshLOD (%ls) : ScreenSize for LOD %d may be too small (%0.5f)", *GetPathName(), LODIndex, DefaultScreenSize);
 			}
 		}
 	}
 	else
 	{
 		// no LODInfo
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("SkelMeshLOD (%s) : LOD does not exist"), *GetPathName());
+		UE_LOGF(LogSkeletalMesh, Warning, "SkelMeshLOD (%ls) : LOD does not exist", *GetPathName());
 	}
 }
 
@@ -4785,7 +4785,7 @@ bool USkeletalMesh::RegisterMorphTarget(UMorphTarget* MorphTarget, bool bInvalid
 		{
 			if (RegisteredMorphTargets[Index]->GetFName() == MorphTargetName )
 			{
-				UE_LOG( LogSkeletalMesh, Verbose, TEXT("RegisterMorphTarget: %s already exists, replacing"), *MorphTarget->GetName() );
+				UE_LOGF( LogSkeletalMesh, Verbose, "RegisterMorphTarget: %ls already exists, replacing", *MorphTarget->GetName() );
 				RegisteredMorphTargets[Index] = MorphTarget;
 				bRegistered = true;
 				break;
@@ -4833,7 +4833,7 @@ void USkeletalMesh::UnregisterMorphTarget(UMorphTarget* MorphTarget, bool bInval
 				return;
 			}
 		}
-		UE_LOG( LogSkeletalMesh, Log, TEXT("UnregisterMorphTarget: %s not found."), *MorphTarget->GetName() );
+		UE_LOGF( LogSkeletalMesh, Log, "UnregisterMorphTarget: %ls not found.", *MorphTarget->GetName() );
 	}
 }
 
@@ -5071,7 +5071,7 @@ void USkeletalMesh::AddSocket(USkeletalMeshSocket* InSocket, bool bAddToSkeleton
 	// The socket needs to be owned already by this skeletal mesh.
 	if (InSocket->GetOuter() != this)
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to add socket as the socket its outer should be %s but is %s."), *GetFullName(), *InSocket->GetOuter()->GetFullName());
+		UE_LOGF(LogSkeletalMesh, Error, "Failed to add socket as the socket its outer should be %ls but is %ls.", *GetFullName(), *InSocket->GetOuter()->GetFullName());
 		return;
 	}
 
@@ -5099,7 +5099,7 @@ void USkeletalMesh::AddSocket(USkeletalMeshSocket* InSocket, bool bAddToSkeleton
 		}))
 		{
 			// Socket already exists
-			UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to add socket as a socket with name %s already exist."), *InSocket->BoneName.ToString());
+			UE_LOGF(LogSkeletalMesh, Error, "Failed to add socket as a socket with name %ls already exist.", *InSocket->BoneName.ToString());
 			return;
 		}
 	}
@@ -5114,7 +5114,7 @@ void USkeletalMesh::AddSocket(USkeletalMeshSocket* InSocket, bool bAddToSkeleton
 	}
 	else if (ReferenceSkeleton.FindBoneIndex(InSocket->BoneName) == INDEX_NONE)
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to add socket as the provided bone name %s does not exist."), *InSocket->BoneName.ToString());
+		UE_LOGF(LogSkeletalMesh, Error, "Failed to add socket as the provided bone name %ls does not exist.", *InSocket->BoneName.ToString());
 		return;
 	}
 
@@ -5725,7 +5725,7 @@ void USkeletalMesh::ValidateBoneWeights(const ITargetPlatform* TargetPlatform)
 			int32 MaxBoneInfluences = ImportLODModel.GetMaxBoneInfluences();
 			if (MaxBoneInfluences > 12 )
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Mesh: %s has more than 12 max bone influences, it has: %d"), *GetFullName(), MaxBoneInfluences);
+				UE_LOGF(LogSkeletalMesh, Warning, "Mesh: %ls has more than 12 max bone influences, it has: %d", *GetFullName(), MaxBoneInfluences);
 			}
 		}
 	}
@@ -6051,14 +6051,14 @@ void USkeletalMesh::RemoveMeshSection(int32 InLodIndex, int32 InSectionIndex)
 	// Need a mesh resource
 	if (GetImportedModel() == nullptr)
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to remove skeletal mesh section, ImportedResource is invalid."));
+		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, ImportedResource is invalid.");
 		return;
 	}
 
 	// Need a valid LOD
 	if (!GetImportedModel()->LODModels.IsValidIndex(InLodIndex))
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to remove skeletal mesh section, LOD%d does not exist in the mesh"), InLodIndex);
+		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, LOD%d does not exist in the mesh", InLodIndex);
 		return;
 	}
 
@@ -6067,7 +6067,7 @@ void USkeletalMesh::RemoveMeshSection(int32 InLodIndex, int32 InSectionIndex)
 	// Need a valid section
 	if (!LodModel.Sections.IsValidIndex(InSectionIndex))
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to remove skeletal mesh section, Section %d does not exist in LOD%d."), InSectionIndex, InLodIndex);
+		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, Section %d does not exist in LOD%d.", InSectionIndex, InLodIndex);
 		return;
 	}
 
@@ -6079,7 +6079,7 @@ void USkeletalMesh::RemoveMeshSection(int32 InLodIndex, int32 InSectionIndex)
 	if(UserSectionToDisableData.HasClothingData())
 	{
 		// Can't remove this, clothing currently relies on it
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to remove skeletal mesh section, clothing is currently bound to Lod%d Section %d, unbind clothing before removal."), InLodIndex, InSectionIndex);
+		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, clothing is currently bound to Lod%d Section %d, unbind clothing before removal.", InLodIndex, InSectionIndex);
 		return;
 	}
 
@@ -7082,7 +7082,7 @@ void USkeletalMeshSocket::SetSocketParent(USkeletalMesh* InSkeletalMesh, FName I
 {
 	if (!InSkeletalMesh)
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: No skeletal mesh asset given."));
+		UE_LOGF(LogSkeletalMesh, Error, "SetSocketParent: No skeletal mesh asset given.");
 		return;
 	}
 
@@ -7099,7 +7099,7 @@ void USkeletalMeshSocket::SetSocketParent(USkeletalMesh* InSkeletalMesh, FName I
 	{
 		if (InSkeletalMesh->GetRefSkeleton().FindBoneIndex(InBoneName) == INDEX_NONE)
 		{
-			UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: The owning skeletal asset (%s) does not contain any bone named '%s'."),
+			UE_LOGF(LogSkeletalMesh, Error, "SetSocketParent: The owning skeletal asset (%ls) does not contain any bone named '%ls'.",
 				*InSkeletalMesh->GetName(), *BoneName.ToString());
 			return;
 		}
@@ -7109,14 +7109,14 @@ void USkeletalMeshSocket::SetSocketParent(USkeletalMesh* InSkeletalMesh, FName I
 		const USkeleton* Skeleton = InSkeletalMesh->GetSkeleton();
 		if (Skeleton->GetReferenceSkeleton().FindBoneIndex(InBoneName) == INDEX_NONE)
 		{
-			UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: The owning skeleton (%s) does not contain any bone named '%s'."),
+			UE_LOGF(LogSkeletalMesh, Error, "SetSocketParent: The owning skeleton (%ls) does not contain any bone named '%ls'.",
 				*InSkeletalMesh->GetName(), *BoneName.ToString());
 			return;
 		}
 	}
 	else
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: Neither the skeletal asset (%s) nor its skeleton are the owners of this socket (%s)."),
+		UE_LOGF(LogSkeletalMesh, Error, "SetSocketParent: Neither the skeletal asset (%ls) nor its skeleton are the owners of this socket (%ls).",
 			*InSkeletalMesh->GetName(), *SocketName.ToString());
 	}
 	

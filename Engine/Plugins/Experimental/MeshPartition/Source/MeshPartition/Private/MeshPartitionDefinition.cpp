@@ -191,7 +191,7 @@ const MeshPartition::FCompiledSectionBuildVariant& UMeshPartitionDefinition::Get
 		}
 	}
 
-	UE_LOG(LogMegaMesh, Warning, TEXT("MegaMeshDefinition '%s' could not find Build Variant named '%s' -- using first BuildVariant '%s' instead"),
+	UE_LOGF(LogMegaMesh, Warning, "MegaMeshDefinition '%ls' could not find Build Variant named '%ls' -- using first BuildVariant '%ls' instead",
 		*this->GetName(),
 		*BuildVariantName.ToString(),
 		*BuildVariantArray[0].Name.ToString());
@@ -214,7 +214,7 @@ TArray<FName> UMeshPartitionDefinition::GetCompiledSectionBuildVariantNamesForCu
 	{
 		TArray<FName> BuildVariantNames = GetCompiledSectionBuildVariantNamesForPlatform(PreviewPlatform);
 
-		UE_LOG(LogMegaMesh, Verbose, TEXT(" - mapped PreviewPlatform %s to platform [%s,%s] (BuildVariants: %s)"), *InPreviewPlatformName.ToString(), *PreviewPlatform->PlatformName(), *PreviewPlatform->IniPlatformName(), *GetAggregatedBuildVariantNames(BuildVariantNames));
+		UE_LOGF(LogMegaMesh, Verbose, " - mapped PreviewPlatform %ls to platform [%ls,%ls] (BuildVariants: %ls)", *InPreviewPlatformName.ToString(), *PreviewPlatform->PlatformName(), *PreviewPlatform->IniPlatformName(), *GetAggregatedBuildVariantNames(BuildVariantNames));
 		return MoveTemp(BuildVariantNames);
 	}
 
@@ -223,7 +223,7 @@ TArray<FName> UMeshPartitionDefinition::GetCompiledSectionBuildVariantNamesForCu
 	FName IniPlatformName = FPlatformProperties::IniPlatformName();		// i.e. "Windows"
 	TArray<FName> BuildVariantNames = GetCompiledSectionBuildVariantNamesForPlatform(TargetPlatformName, IniPlatformName);
 
-	UE_LOG(LogMegaMesh, Verbose, TEXT(" - no preview platform active, using current platform: %s (BuildVariants: %s)"), *TargetPlatformName.ToString(), *GetAggregatedBuildVariantNames(BuildVariantNames));
+	UE_LOGF(LogMegaMesh, Verbose, " - no preview platform active, using current platform: %ls (BuildVariants: %ls)", *TargetPlatformName.ToString(), *GetAggregatedBuildVariantNames(BuildVariantNames));
 	return MoveTemp(BuildVariantNames);
 }
 
@@ -274,7 +274,7 @@ TArray<FName> UMeshPartitionDefinition::GetCompiledSectionBuildVariantNamesForPl
 
 	if (Result.IsEmpty())
 	{
-		UE_LOG(LogMegaMesh, Verbose, TEXT("Could not determine the Build Variants from MegaMeshDefinition '%s' for platform [%s, %s] -- will fallback to use the first build variant instead (%s)"),
+		UE_LOGF(LogMegaMesh, Verbose, "Could not determine the Build Variants from MegaMeshDefinition '%ls' for platform [%ls, %ls] -- will fallback to use the first build variant instead (%ls)",
 			*this->GetName(),
 			*InPlatformName.ToString(),
 			*InIniPlatformName.ToString(),

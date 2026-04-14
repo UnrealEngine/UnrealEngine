@@ -1679,7 +1679,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 			if (!UploadTilePoolGPU.IsValid() || UploadTilePoolGPU->SizeInTiles.X < NewSize)
 			{
 				UploadTilePoolGPU = MakeUnique<FLightmapTilePoolGPU>(GraphBuilder.RHICmdList, 4, FIntPoint(NewSize, NewSize), FIntPoint(GPreviewLightmapPhysicalTileSize, GPreviewLightmapPhysicalTileSize));
-				UE_LOG(LogGPULightmass, Log, TEXT("Resizing GPULightmass upload tile pool to (%d, %d) %dx%d"), NewSize, NewSize, NewSize * GPreviewLightmapPhysicalTileSize, NewSize * GPreviewLightmapPhysicalTileSize);
+				UE_LOGF(LogGPULightmass, Log, "Resizing GPULightmass upload tile pool to (%d, %d) %dx%d", NewSize, NewSize, NewSize * GPreviewLightmapPhysicalTileSize, NewSize * GPreviewLightmapPhysicalTileSize);
 			}
 
 			{
@@ -2061,7 +2061,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 
 					int32 NewSize = FMath::Min(FMath::CeilToInt(FMath::Sqrt(static_cast<float>(TilesToQuery.Num()))), 64);
 					ScratchTilePoolGPU = MakeUnique<FLightmapTilePoolGPU>(GraphBuilder.RHICmdList, 3, FIntPoint(NewSize, NewSize), FIntPoint(GPreviewLightmapPhysicalTileSize, GPreviewLightmapPhysicalTileSize));
-					UE_LOG(LogGPULightmass, Log, TEXT("Resizing GPULightmass scratch tile pool to (%d, %d) %dx%d"), NewSize, NewSize, NewSize * GPreviewLightmapPhysicalTileSize, NewSize * GPreviewLightmapPhysicalTileSize);
+					UE_LOGF(LogGPULightmass, Log, "Resizing GPULightmass scratch tile pool to (%d, %d) %dx%d", NewSize, NewSize, NewSize * GPreviewLightmapPhysicalTileSize, NewSize * GPreviewLightmapPhysicalTileSize);
 				}
 			}
 		}
@@ -3694,13 +3694,13 @@ void FLightmapRenderer::BackgroundTick(FRHICommandListImmediate& RHICmdList)
 	if (bIsViewportNonRealtime && !bWasRunningAtFullSpeed)
 	{
 		bWasRunningAtFullSpeed = true;
-		UE_LOG(LogGPULightmass, Log, TEXT("GPULightmass is now running at full speed"));
+		UE_LOGF(LogGPULightmass, Log, "GPULightmass is now running at full speed");
 	}
 
 	if (!bIsViewportNonRealtime && bWasRunningAtFullSpeed)
 	{
 		bWasRunningAtFullSpeed = false;
-		UE_LOG(LogGPULightmass, Log, TEXT("GPULightmass is now throttled for realtime preview"));
+		UE_LOGF(LogGPULightmass, Log, "GPULightmass is now throttled for realtime preview");
 	}
 
 	if (!bOnlyBakeWhatYouSee)
@@ -3797,7 +3797,7 @@ void FLightmapRenderer::BackgroundTick(FRHICommandListImmediate& RHICmdList)
 				{
 					AllNames += Name.RightChop(FString(TEXT("Lightmap_")).Len()) + TEXT(" ");
 				}
-				UE_LOG(LogGPULightmass, Log, TEXT("Working on: %s"), *AllNames);
+				UE_LOGF(LogGPULightmass, Log, "Working on: %ls", *AllNames);
 			}
 		}
 
@@ -3960,7 +3960,7 @@ void FLightmapRenderer::DeduplicateRecordedTileRequests()
 		}
 	}
 
-	UE_LOG(LogGPULightmass, Log, TEXT("Tile deduplication removed %d tiles"), OldNum - RecordedTileRequests.Num());
+	UE_LOGF(LogGPULightmass, Log, "Tile deduplication removed %d tiles", OldNum - RecordedTileRequests.Num());
 }
 
 void FLightmapRenderer::RenderIrradianceCacheVisualization(FPostOpaqueRenderParameters& Parameters)

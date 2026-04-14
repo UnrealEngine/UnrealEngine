@@ -33,7 +33,7 @@ namespace UE::RivermaxCore::Private
 #if DO_CHECK
 				if (!bPushed)
 				{
-					UE_LOG(LogRivermax, Warning, TEXT("cuCtxPushCurrent failed (err=%d)"), (int32)Res);
+					UE_LOGF(LogRivermax, Warning, "cuCtxPushCurrent failed (err=%d)", (int32)Res);
 				}
 #endif
 			}
@@ -48,11 +48,11 @@ namespace UE::RivermaxCore::Private
 #if DO_CHECK
 				if (Res != CUDA_SUCCESS)
 				{
-					UE_LOG(LogRivermax, Warning, TEXT("cuCtxPopCurrent failed (err=%d)"), (int32)Res);
+					UE_LOGF(LogRivermax, Warning, "cuCtxPopCurrent failed (err=%d)", (int32)Res);
 				}
 				else if (Popped != Ctx)
 				{
-					UE_LOG(LogRivermax, Warning, TEXT("cuCtxPopCurrent popped unexpected context"));
+					UE_LOGF(LogRivermax, Warning, "cuCtxPopCurrent popped unexpected context");
 				}
 #endif
 			}
@@ -136,7 +136,7 @@ namespace UE::RivermaxCore::Private
 			else if(!bHasLoggedSamplingWarning)
 			{
 				bHasLoggedSamplingWarning = true;
-				UE_LOG(LogRivermax, Warning, TEXT("Detected incoming signal with unexpected sampling type."));
+				UE_LOGF(LogRivermax, Warning, "Detected incoming signal with unexpected sampling type.");
 			}
 		}
 	}
@@ -184,7 +184,7 @@ namespace UE::RivermaxCore::Private
 		IRivermaxCoreModule& RivermaxModule = FModuleManager::LoadModuleChecked<IRivermaxCoreModule>(TEXT("RivermaxCore"));
 		if (RivermaxModule.GetRivermaxManager()->ValidateLibraryIsLoaded() == false)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't create Rivermax Input Stream. Library isn't initialized."));
+			UE_LOGF(LogRivermax, Warning, "Can't create Rivermax Input Stream. Library isn't initialized.");
 			return false;
 		}
 
@@ -237,7 +237,7 @@ namespace UE::RivermaxCore::Private
 				bIsActive = true;
 				RivermaxThread = FRunnableThread::Create(this, TEXT("Rivermax InputStream Thread"), 128 * 1024, TPri_AboveNormal, FPlatformAffinity::GetPoolThreadMask());
 
-				UE_LOG(LogRivermax, Display, TEXT("Input stream started listening to stream %s:%d on interface %s%s")
+				UE_LOGF(LogRivermax, Display, "Input stream started listening to stream %ls:%d on interface %ls%ls"
 					, *Options.StreamAddress
 					, Options.Port
 					, *Options.InterfaceAddress
@@ -245,7 +245,7 @@ namespace UE::RivermaxCore::Private
 			}
 			else
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogRivermax, Warning, "%ls", *ErrorMessage);
 			}
 			
 			FRivermaxInputInitializationResult Result;
@@ -275,7 +275,7 @@ namespace UE::RivermaxCore::Private
 			CUresult Status = CudaModule.DriverAPI()->cuStreamSynchronize(reinterpret_cast<CUstream>(GPUStream));
 			if (Status != CUDA_SUCCESS)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("CUDA Failed to synchronize stream. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "CUDA Failed to synchronize stream. Status: %d", Status);
 			}
 		}
 
@@ -285,7 +285,7 @@ namespace UE::RivermaxCore::Private
 			RivermaxThread->Kill(true);
 			delete RivermaxThread;
 			RivermaxThread = nullptr;
-			UE_LOG(LogRivermax, Log, TEXT("Rivermax Input stream has shutdown"));
+			UE_LOGF(LogRivermax, Log, "Rivermax Input stream has shutdown");
 		}
 
 		if (bIsDynamicHeaderEnabled)
@@ -320,7 +320,7 @@ namespace UE::RivermaxCore::Private
 		}
 		else
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Rivermax Input stream failed to get next chunk. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Rivermax Input stream failed to get next chunk. Status: %d", Status);
 		}
 
 		FPlatformProcess::SleepNoStats(UE::RivermaxCore::Private::Utils::SleepTimeSeconds);
@@ -345,14 +345,14 @@ namespace UE::RivermaxCore::Private
 			rmx_status Status = CachedAPI->rmx_input_detach_flow(StreamId, &FlowAttribute);
 			if (Status != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to detach rivermax flow %d from input stream %d. Status: %d"), FlowTag, StreamId, Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to detach rivermax flow %d from input stream %d. Status: %d", FlowTag, StreamId, Status);
 			}
 
 			Status = CachedAPI->rmx_input_destroy_stream(StreamId);
 
 			if (Status != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to destroy input stream %d correctly. Status: %d"), StreamId, Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d correctly. Status: %d", StreamId, Status);
 			}
 		}
 
@@ -394,7 +394,7 @@ namespace UE::RivermaxCore::Private
 					const uint32 PacketTag = rmx_input_get_packet_flow_tag(PacketInfo);
 					if (PacketTag != FlowTag)
 					{
-						UE_LOG(LogRivermax, Error, TEXT("Received data from unexpected FlowTag '%d'. Expected '%d'."), PacketTag, FlowTag);
+						UE_LOGF(LogRivermax, Error, "Received data from unexpected FlowTag '%d'. Expected '%d'.", PacketTag, FlowTag);
 						Listener->OnStreamError();
 						bIsShuttingDown = true;
 						return;
@@ -445,7 +445,7 @@ namespace UE::RivermaxCore::Private
 								if (IntervalMicroSec > (uint32)GLargeFirstPacketIntervalThresholdMicroSec)
 								{
 
-									UE_LOG(LogRivermax, Warning, TEXT("Large First packet interval: %llu. Min: %llu. Max: %llu. Avg: %llu.")
+									UE_LOGF(LogRivermax, Warning, "Large First packet interval: %llu. Min: %llu. Max: %llu. Avg: %llu."
 									, FirstPacketInterval
 									, StreamStats.MinFirstPacketIntervalNS
 									, StreamStats.MaxFirstPacketIntervalNS
@@ -539,7 +539,7 @@ namespace UE::RivermaxCore::Private
 		if (StreamData.CurrentFrameVideoBuffer == nullptr)
 		{
 			// If we failed getting one, reset the valid first frame received and wait for the next one
-			UE_LOG(LogRivermax, Verbose, TEXT("Could not get a new frame for incoming frame with timestamp %u and frame number %u"), RTPHeader.Timestamp, Descriptor.FrameNumber);
+			UE_LOGF(LogRivermax, Verbose, "Could not get a new frame for incoming frame with timestamp %u and frame number %u", RTPHeader.Timestamp, Descriptor.FrameNumber);
 			Listener->OnVideoFrameReceptionError(OutSample);
 			State = EReceptionState::FrameError;
 			FrameErrorState(RTPHeader);
@@ -567,7 +567,7 @@ namespace UE::RivermaxCore::Private
 		if (CurrentTime - LastLoggingTimestamp >= LoggingInterval)
 		{
 			LastLoggingTimestamp = CurrentTime;
-			UE_LOG(LogRivermax, Verbose, TEXT("Stream %d (%s:%u) stats: FrameCount: %llu, EndOfFrame: %llu, Chunks: %llu, Bytes: %llu, PacketLossInFrame: %llu, TotalPacketLoss: %llu, BiggerFrames: %llu, InvalidFrames: %llu, InvalidHeader: %llu, EmptyCompletion: %llu")
+			UE_LOGF(LogRivermax, Verbose, "Stream %d (%ls:%u) stats: FrameCount: %llu, EndOfFrame: %llu, Chunks: %llu, Bytes: %llu, PacketLossInFrame: %llu, TotalPacketLoss: %llu, BiggerFrames: %llu, InvalidFrames: %llu, InvalidHeader: %llu, EmptyCompletion: %llu"
 			, StreamId
 			, *Options.StreamAddress
 			, Options.Port
@@ -583,7 +583,7 @@ namespace UE::RivermaxCore::Private
 			, StreamStats.EmptyCompletionCount
 			);
 
-			UE_LOG(LogRivermax, Verbose, TEXT("Stream %d (%s:%u) first packet interval: - Min: %llu. Max: %llu. Avg: %llu.")
+			UE_LOGF(LogRivermax, Verbose, "Stream %d (%ls:%u) first packet interval: - Min: %llu. Max: %llu. Avg: %llu."
 				, StreamId
 				, *Options.StreamAddress
 				, Options.Port
@@ -624,7 +624,7 @@ namespace UE::RivermaxCore::Private
 		const ERHIInterfaceType RHIType = RHIGetInterfaceType();
 		if (RHIType != ERHIInterfaceType::D3D12)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize input to use GPUDirect. RHI is %d but only Dx12 is supported at the moment."), int(RHIType));
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. RHI is %d but only Dx12 is supported at the moment.", int(RHIType));
 			return false;
 		}
 
@@ -636,7 +636,7 @@ namespace UE::RivermaxCore::Private
 		CUresult Status = CudaModule.DriverAPI()->cuDeviceGet(&CudaDevice, GPUDeviceIndex);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize input to use GPUDirect. Failed to get a Cuda device for GPU %d. Status: %d"), GPUDeviceIndex, Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to get a Cuda device for GPU %d. Status: %d", GPUDeviceIndex, Status);
 			return false;
 		}
 
@@ -652,7 +652,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemGetAllocationGranularity(&Granularity, &AllocationProperties, CU_MEM_ALLOC_GRANULARITY_RECOMMENDED);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize input to use GPUDirect. Failed to get allocation granularity. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to get allocation granularity. Status: %d", Status);
 			return false;
 		}
 
@@ -665,7 +665,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemAddressReserve(&CudaBaseAddress, CudaAlignedAllocation, Granularity, InitialAddress, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize input to use GPUDirect. Failed to reserve memory for %d bytes. Status: %d"), CudaAlignedAllocation, Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to reserve memory for %d bytes. Status: %d", CudaAlignedAllocation, Status);
 			return false;
 		}
 
@@ -674,17 +674,17 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemCreate(&Handle, CudaAlignedAllocation, &AllocationProperties, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize input to use GPUDirect. Failed to create memory on device. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to create memory on device. Status: %d", Status);
 			return false;
 		}
-		UE_LOG(LogRivermax, Verbose, TEXT("Allocated %d cuda memory"), CudaAlignedAllocation);
+		UE_LOGF(LogRivermax, Verbose, "Allocated %d cuda memory", CudaAlignedAllocation);
 
 		bool bExit = false;
 		constexpr int32 Offset = 0;
 		Status = CudaModule.DriverAPI()->cuMemMap(CudaBaseAddress, CudaAlignedAllocation, Offset, Handle, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize input to use GPUDirect. Failed to map memory. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to map memory. Status: %d", Status);
 			// Need to release handle no matter what
 			bExit = true;
 		}
@@ -695,7 +695,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemRelease(Handle);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize input to use GPUDirect. Failed to release handle. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to release handle. Status: %d", Status);
 			return false;
 		}
 
@@ -713,7 +713,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemSetAccess(CudaBaseAddress, CudaAlignedAllocation, &MemoryAccessDescription, Count);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize input to use GPUDirect. Failed to configure memory access. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to configure memory access. Status: %d", Status);
 			return false;
 		}
 
@@ -721,7 +721,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuStreamCreate(&CudaStream, CU_STREAM_NON_BLOCKING);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize input to use GPUDirect. Failed to create its stream. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to create its stream. Status: %d", Status);
 			return false;
 		}
 
@@ -730,7 +730,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuCtxSynchronize();
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize input to use GPUDirect. Failed to synchronize context. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize input to use GPUDirect. Failed to synchronize context. Status: %d", Status);
 			return false;
 		}
 
@@ -753,15 +753,15 @@ namespace UE::RivermaxCore::Private
 			CUresult Status = CudaModule.DriverAPI()->cuMemUnmap(BaseAddress, GPUAllocatedMemorySize);
 			if (Status != CUDA_SUCCESS)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to unmap cuda memory used for input stream. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to unmap cuda memory used for input stream. Status: %d", Status);
 			}
 
 			Status = CudaModule.DriverAPI()->cuMemAddressFree(BaseAddress, GPUAllocatedMemorySize);
 			if (Status != CUDA_SUCCESS)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to free cuda memory used for input stream. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to free cuda memory used for input stream. Status: %d", Status);
 			}
-			UE_LOG(LogRivermax, Verbose, TEXT("Deallocated %d cuda memory at address %d"), GPUAllocatedMemorySize, GPUAllocatedMemoryBaseAddress);
+			UE_LOGF(LogRivermax, Verbose, "Deallocated %d cuda memory at address %d", GPUAllocatedMemorySize, GPUAllocatedMemoryBaseAddress);
 
 			GPUAllocatedMemorySize = 0;
 			GPUAllocatedMemoryBaseAddress = 0;
@@ -775,7 +775,7 @@ namespace UE::RivermaxCore::Private
 					Status = CudaModule.DriverAPI()->cuDestroyExternalMemory(reinterpret_cast<CUexternalMemory>(Entry.Value.ExternalMemory));
 					if (Status != CUDA_SUCCESS)
 					{
-						UE_LOG(LogRivermax, Error, TEXT("CUDA: Error cleaning up external memory mapping. Error: %d"), Status);
+						UE_LOGF(LogRivermax, Error, "CUDA: Error cleaning up external memory mapping. Error: %d", Status);
 					}
 				}
 			}
@@ -784,7 +784,7 @@ namespace UE::RivermaxCore::Private
 			Status = CudaModule.DriverAPI()->cuStreamDestroy(reinterpret_cast<CUstream>(GPUStream));
 			if (Status != CUDA_SUCCESS)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to destroy cuda stream. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to destroy cuda stream. Status: %d", Status);
 			}
 			GPUStream = nullptr;
 		}
@@ -815,13 +815,13 @@ namespace UE::RivermaxCore::Private
 				HRESULT QueryResult;
 				if ((QueryResult = NativeD3D12Resource->GetDevice(IID_PPV_ARGS(OwnerDevice.GetInitReference()))) != S_OK)
 				{
-					UE_LOG(LogRivermax, Error, TEXT("Failed to get D3D12 device for captured buffer ressource: %d)"), QueryResult);
+					UE_LOGF(LogRivermax, Error, "Failed to get D3D12 device for captured buffer ressource: %d)", QueryResult);
 					return nullptr;
 				}
 
 				if ((QueryResult = OwnerDevice->CreateSharedHandle(NativeD3D12Resource, NULL, GENERIC_ALL, NULL, &D3D12BufferHandle)) != S_OK)
 				{
-					UE_LOG(LogRivermax, Error, TEXT("Failed to create shared handle for captured buffer ressource: %d"), QueryResult);
+					UE_LOGF(LogRivermax, Error, "Failed to create shared handle for captured buffer ressource: %d", QueryResult);
 					return nullptr;
 				}
 
@@ -849,7 +849,7 @@ namespace UE::RivermaxCore::Private
 
 				if (Result != CUDA_SUCCESS)
 				{
-					UE_LOG(LogRivermax, Error, TEXT("Failed to import shared buffer. Error: %d"), Result);
+					UE_LOGF(LogRivermax, Error, "Failed to import shared buffer. Error: %d", Result);
 					return nullptr;
 				}
 			}
@@ -864,7 +864,7 @@ namespace UE::RivermaxCore::Private
 				const CUresult Result = FCUDAModule::CUDA().cuExternalMemoryGetMappedBuffer(&NewMemory, MappedExternalMemory, &BufferDescription);
 				if (Result != CUDA_SUCCESS || NewMemory == 0)
 				{
-					UE_LOG(LogRivermax, Error, TEXT("Failed to get shared buffer mapped memory. Error: %d"), Result);
+					UE_LOGF(LogRivermax, Error, "Failed to get shared buffer mapped memory. Error: %d", Result);
 					FCUDAModule::CUDA().cuDestroyExternalMemory(MappedExternalMemory);
 					return nullptr;
 				}
@@ -953,7 +953,7 @@ namespace UE::RivermaxCore::Private
 				// For gpudirect, we need all payload sizes to be equal with the exception of the last one.
 				if (FrameDescriptionTracking.CommonPayloadSize <= 0)
 				{
-					UE_LOG(LogRivermax, Warning, TEXT("Unsupported variable SRD length detected while GPUDirect is used. Disable GPUDirect and reopen the stream."));
+					UE_LOGF(LogRivermax, Warning, "Unsupported variable SRD length detected while GPUDirect is used. Disable GPUDirect and reopen the stream.");
 					Listener->OnStreamError();
 					bIsShuttingDown.store(true, std::memory_order_release);
 
@@ -1020,7 +1020,7 @@ namespace UE::RivermaxCore::Private
 						}
 						else
 						{
-							UE_LOG(LogRivermax, Warning, TEXT("Unexpected tail copy size: left=%u lastPacket=%u"), SizeLeftToCopy, LastPacketBytes);
+							UE_LOGF(LogRivermax, Warning, "Unexpected tail copy size: left=%u lastPacket=%u", SizeLeftToCopy, LastPacketBytes);
 							Listener->OnVideoFrameReceptionError(StaticCastSharedPtr<IRivermaxVideoSample>(InSample));
 							State = EReceptionState::FrameError;
 							FrameErrorState(RTPHeader);
@@ -1031,7 +1031,7 @@ namespace UE::RivermaxCore::Private
 
 				if (Result != CUDA_SUCCESS)
 				{
-					UE_LOG(LogRivermax, Warning, TEXT("Failed to copy received buffer to shared memory. Error: %d"), Result);
+					UE_LOGF(LogRivermax, Warning, "Failed to copy received buffer to shared memory. Error: %d", Result);
 					Listener->OnVideoFrameReceptionError(StaticCastSharedPtr<IRivermaxVideoSample>(InSample));
 					State = EReceptionState::FrameError;
 					FrameErrorState(RTPHeader);
@@ -1060,7 +1060,7 @@ namespace UE::RivermaxCore::Private
 				{
 					delete WeakPayloadPtr;
 
-					UE_LOG(LogRivermax, Error, TEXT("Failed to process the last packet. cuLaunchHostFunc failed. Error: %d"), Result);
+					UE_LOGF(LogRivermax, Error, "Failed to process the last packet. cuLaunchHostFunc failed. Error: %d", Result);
 					Listener->OnVideoFrameReceptionError(StaticCastSharedPtr<IRivermaxVideoSample>(InSample));
 					State = EReceptionState::FrameError;
 					FrameErrorState(RTPHeader);
@@ -1078,7 +1078,7 @@ namespace UE::RivermaxCore::Private
 						FPlatformProcess::SleepNoStats(UE::RivermaxCore::Private::Utils::SleepTimeSeconds);
 						if (FPlatformTime::Seconds() - CallbackTimestamp > CVarWaitForCompletionTimeout.GetValueOnAnyThread())
 						{
-							UE_LOG(LogRivermax, Error, TEXT("Waiting for gpu copy of sample timed out."));
+							UE_LOGF(LogRivermax, Error, "Waiting for gpu copy of sample timed out.");
 							Listener->OnStreamError();
 							CallbackPayload->bIsWaitingForPendingCopy.store(false, std::memory_order_release);
 							break;
@@ -1104,7 +1104,7 @@ namespace UE::RivermaxCore::Private
 		}
 		else
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("End of frame received but not enough data was received (missing %d). Expected %d but received (%d)"), StreamData.ExpectedSize - StreamData.ReceivedSize, StreamData.ExpectedSize, StreamData.ReceivedSize);
+			UE_LOGF(LogRivermax, Warning, "End of frame received but not enough data was received (missing %d). Expected %d but received (%d)", StreamData.ExpectedSize - StreamData.ReceivedSize, StreamData.ExpectedSize, StreamData.ReceivedSize);
 			
 			Listener->OnVideoFrameReceptionError(StaticCastSharedPtr<IRivermaxVideoSample>(InSample));
 			State = EReceptionState::FrameError;
@@ -1121,7 +1121,7 @@ namespace UE::RivermaxCore::Private
 		const uint64 LostPackets = ((uint64)RTPHeader.SequenceNumber + 0x100000000 - LastSequenceNumberIncremented) & 0xFFFFFFFF;
 		if (LostPackets > 0)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Lost %llu packets during reception of chunk"), LostPackets);
+			UE_LOGF(LogRivermax, Warning, "Lost %llu packets during reception of chunk", LostPackets);
 			
 			StreamData.WritingOffset = 0;
 			StreamData.ReceivedSize = 0;
@@ -1141,7 +1141,7 @@ namespace UE::RivermaxCore::Private
 
 		if (StreamData.ReceivedSize > StreamData.ExpectedSize)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Received too much data (%d). Expected %d but received (%d)"), StreamData.ReceivedSize - StreamData.ExpectedSize, StreamData.ExpectedSize, StreamData.ReceivedSize);
+			UE_LOGF(LogRivermax, Warning, "Received too much data (%d). Expected %d but received (%d)", StreamData.ReceivedSize - StreamData.ExpectedSize, StreamData.ExpectedSize, StreamData.ReceivedSize);
 			StreamData.WritingOffset = 0;
 			StreamData.ReceivedSize = 0;
 			++StreamStats.BiggerFramesCount;
@@ -1336,7 +1336,7 @@ namespace UE::RivermaxCore::Private
 
 			if (Status != RMX_OK)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to destroy input stream %d correctly. Status: %d"), StreamId, Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to destroy input stream %d correctly. Status: %d", StreamId, Status);
 			}
 
 			return false;

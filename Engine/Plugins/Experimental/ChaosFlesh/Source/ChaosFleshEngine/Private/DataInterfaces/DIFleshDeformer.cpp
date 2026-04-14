@@ -192,9 +192,9 @@ UDIFleshDeformer::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInp
 							// The typical case is probably that we only have 1 skeletal mesh and 1 flesh
 							// component.  So, in an effort to keep the easy case easy, if the TargetSkeletalMesh
 							// isn't set, just do the obvious thing and use it.
-							UE_LOG(LogFleshDeformer, Display,
-								TEXT("FleshAsset '%s.%s.RestCollection' has no value for 'TargetDeformationSkeleton', "
-									"using it for skeletal mesh '%s' anyway as it's the only UFleshComponent available."),
+							UE_LOGF(LogFleshDeformer, Display,
+								"FleshAsset '%ls.%ls.RestCollection' has no value for 'TargetDeformationSkeleton', "
+									"using it for skeletal mesh '%ls' anyway as it's the only UFleshComponent available.",
 								*Actor->GetName(),
 								*FleshAsset->GetName(),
 								*Provider->SkinnedMesh->GetName());
@@ -204,9 +204,9 @@ UDIFleshDeformer::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInp
 						}
 						else if (!FleshAsset->TargetDeformationSkeleton)
 						{
-							UE_LOG(LogFleshDeformer, Warning,
-								TEXT("FleshAsset '%s.%s.RestCollection' has no value for 'TargetDeformationSkeleton'; "
-									"not using it for skeletal mesh '%s' as there are %d UFleshComponent candidates."),
+							UE_LOGF(LogFleshDeformer, Warning,
+								"FleshAsset '%ls.%ls.RestCollection' has no value for 'TargetDeformationSkeleton'; "
+									"not using it for skeletal mesh '%ls' as there are %d UFleshComponent candidates.",
 								*Actor->GetName(),
 								*FleshAsset->GetName(),
 								*Provider->SkinnedMesh->GetName(),
@@ -221,18 +221,18 @@ UDIFleshDeformer::CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInp
 		{
 			if (NumFleshComponents)
 			{
-				UE_LOG(LogFleshDeformer, Error,
-					TEXT("Found %d UFleshComponents under actor '%s', none of which were associated with skeletal mesh '%s'. "
+				UE_LOGF(LogFleshDeformer, Error,
+					"Found %d UFleshComponents under actor '%ls', none of which were associated with skeletal mesh '%ls'. "
 						"Disambiguate the association by setting 'FleshAsset.RestCollection.TargetDeformationSkeleton' to the "
-						"skeletal mesh it should deform."),
+						"skeletal mesh it should deform.",
 					NumFleshComponents,
 					*Actor->GetName(),
 					*Provider->SkinnedMesh->GetName());
 			}
 			else
 			{
-				UE_LOG(LogFleshDeformer, Error,
-					TEXT("No UFleshComponent found under actor '%s' for skeletal mesh '%s'."),
+				UE_LOGF(LogFleshDeformer, Error,
+					"No UFleshComponent found under actor '%ls' for skeletal mesh '%ls'.",
 					*Actor->GetName(),
 					*Provider->SkinnedMesh->GetName());
 			}

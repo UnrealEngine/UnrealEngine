@@ -185,7 +185,7 @@ namespace UE::RivermaxCore::Private
 									NewDevice.Description = Description;
 									NewDevice.InterfaceAddress = StringCast<TCHAR>(IPString).Get();
 
-									UE_LOG(LogRivermax, Log, TEXT("Found adapter: Name: '%s', IP: '%s'"), *NewDevice.Description, *NewDevice.InterfaceAddress);
+									UE_LOGF(LogRivermax, Log, "Found adapter: Name: '%ls', IP: '%ls'", *NewDevice.Description, *NewDevice.InterfaceAddress);
 									Devices.Add(MoveTemp(NewDevice));
 								}
 							}

@@ -736,13 +736,13 @@ FArchive& operator<<(FArchive& Ar, FRemoteControlFunction& RCFunction)
 				&& NumSerializedBytesFromArchive != 0
 				&& (Ar.Tell() - ArgsBegin) != NumSerializedBytesFromArchive)
 			{
-				UE_LOG(LogRemoteControl, Warning, TEXT("Arguments size mismatch from size serialized in asset. Expected %d, Actual: %d"), NumSerializedBytesFromArchive, Ar.Tell() - ArgsBegin);
+				UE_LOGF(LogRemoteControl, Warning, "Arguments size mismatch from size serialized in asset. Expected %d, Actual: %d", NumSerializedBytesFromArchive, Ar.Tell() - ArgsBegin);
 				Ar.SetError();
 			}
 		}
 		else
 		{
-			UE_LOG(LogRemoteControl, Warning, TEXT("%s could not be loaded while deserialzing a Remote Control Function."), *RCFunction.FunctionPath.ToString());
+			UE_LOGF(LogRemoteControl, Warning, "%ls could not be loaded while deserialzing a Remote Control Function.", *RCFunction.FunctionPath.ToString());
 			if (NumSerializedBytesFromArchive > 0)
 			{
 				// Skip over chunk of data if we were unable to resolve the class.

@@ -107,7 +107,7 @@ namespace UE::LevelSnapshots::Private
 			UClass* ComponentClass = ClassPath.TryLoadClass<UActorComponent>();
 			if (!ComponentClass)
 			{
-				UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to load class %s"), *ClassPath.ToString())
+				UE_LOGF(LogLevelSnapshots, Error, "Failed to load class %ls", *ClassPath.ToString())
 				return nullptr;
 			}
 			
@@ -172,7 +172,7 @@ namespace UE::LevelSnapshots::Private
 				}
 			}
 
-			UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to find outer for component %s"), *ComponentOuterPath.ToString());
+			UE_LOGF(LogLevelSnapshots, Error, "Failed to find outer for component %ls", *ComponentOuterPath.ToString());
 			return nullptr;
 		}
 		

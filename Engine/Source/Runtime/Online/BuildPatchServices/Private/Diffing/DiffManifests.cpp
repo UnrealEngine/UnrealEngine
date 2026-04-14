@@ -425,7 +425,7 @@ namespace BuildPatchServices
 		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*FileName, 0));
 		if (!Ar)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Unable to open output file: %s"), *FileName);
+			UE_LOGF(LogTemp, Warning, "Unable to open output file: %ls", *FileName);
 		}
 		else
 		{
@@ -439,7 +439,7 @@ namespace BuildPatchServices
 
 	void FDiffManifests::ExportPatchDescriptorFiles(const TSet<FString>& InstallTags, const FBuildPatchAppManifestPtr &OldManifest, const FBuildPatchAppManifestPtr &NewManifest)
 	{
-		UE_LOG(LogDiffManifests, Display, TEXT("Generating PatchDescription Files for %d tags and writing to %s"), InstallTags.Num(), *Configuration.OutputPatchDescriptorPath);
+		UE_LOGF(LogDiffManifests, Display, "Generating PatchDescription Files for %d tags and writing to %ls", InstallTags.Num(), *Configuration.OutputPatchDescriptorPath);
 
 		// We want a separate report for each tag, since tags can't assume files from other tags are installed and it's easy to 
 		// accumulate after if we care.
@@ -448,7 +448,7 @@ namespace BuildPatchServices
 		// means we can't get an accurate representation of what files we can use to patch off of. 
 		for (const FString& InstallTag : InstallTags)
 		{
-			UE_LOG(LogDiffManifests, Display, TEXT("%s:"), *InstallTag);
+			UE_LOGF(LogDiffManifests, Display, "%ls:", *InstallTag);
 			TSet<FString> CurrentInstallTag;
 			CurrentInstallTag.Add(InstallTag);
 
@@ -477,7 +477,7 @@ namespace BuildPatchServices
 
 				if (!bNewHashExists || !bOldHashExists)
 				{
-					UE_LOG(LogDiffManifests, Error, TEXT("Hash missing for file! %s Old: %d New: %d"), *NewFile, bOldHashExists, bNewHashExists);
+					UE_LOGF(LogDiffManifests, Error, "Hash missing for file! %ls Old: %d New: %d", *NewFile, bOldHashExists, bNewHashExists);
 					continue;
 				}
 
@@ -510,7 +510,7 @@ namespace BuildPatchServices
 
 			// These numbers are different than the actual patch sizes since we might not be using the entire
 			// chunk, and we might be using parts more than once.
-			UE_LOG(LogDiffManifests, Display, TEXT("    Chunk uncompressed / download sizes: %s, %s"), 
+			UE_LOGF(LogDiffManifests, Display, "    Chunk uncompressed / download sizes: %ls, %ls", 
 				*FText::AsNumber(TotalNewChunkBytes).ToString(),
 				*FText::AsNumber(TotalNewChunkDownloadBytes).ToString()
 			);
@@ -586,7 +586,7 @@ namespace BuildPatchServices
 
 			// This can be more than the uncompressed download size if chunks are reused, or smaller if we didn't need
 			// an entire chunk.
-			UE_LOG(LogDiffManifests, Display, TEXT("    Tag patches %d files, with %s new uncompressed bytes out of %s total bytes (%.1f %%)."), 
+			UE_LOGF(LogDiffManifests, Display, "    Tag patches %d files, with %ls new uncompressed bytes out of %ls total bytes (%.1f %%).", 
 				FilesToPatch.Num(), 
 				*FText::AsNumber(TotalNewBytes).ToString(),
 				*FText::AsNumber(TotalBytesWritten).ToString(),
@@ -602,12 +602,12 @@ namespace BuildPatchServices
 		bool bSuccess = true;
 		if (ManifestA.IsValid() == false)
 		{
-			UE_LOG(LogDiffManifests, Error, TEXT("Could not download ManifestA from %s."), *Configuration.ManifestAUri);
+			UE_LOGF(LogDiffManifests, Error, "Could not download ManifestA from %ls.", *Configuration.ManifestAUri);
 			bSuccess = false;
 		}
 		if (OriginalManifestB.IsValid() == false)
 		{
-			UE_LOG(LogDiffManifests, Error, TEXT("Could not download ManifestB from %s."), *Configuration.ManifestBUri);
+			UE_LOGF(LogDiffManifests, Error, "Could not download ManifestB from %ls.", *Configuration.ManifestBUri);
 			bSuccess = false;
 		}
 		if (bSuccess)
@@ -629,7 +629,7 @@ namespace BuildPatchServices
 			TSharedRef<IOptimisedDelta> OptimisedDelta(FOptimisedDeltaFactory::Create(OptimisedDeltaConfiguration, MoveTemp(OptimisedDeltaDependencies)));
 			if (OptimisedDelta->GetResult().HasError())
 			{
-				UE_LOG(LogDiffManifests, Error, TEXT("Optimized delta not found and RequireOptimizedDelta was passed - failing"));
+				UE_LOGF(LogDiffManifests, Error, "Optimized delta not found and RequireOptimizedDelta was passed - failing");
 				bShouldRun = false;
 				return false;
 			}
@@ -680,12 +680,12 @@ namespace BuildPatchServices
 					int32 ChunkFileSize = OptimisedDeltaManifestB->GetDataSize(ChunkB);
 					TotalChunkSize += ChunkFileSize;
 					NewChunkPaths.Add(FBuildPatchUtils::GetDataFilename(OptimisedDeltaManifestB.ToSharedRef(), ChunkB));
-					UE_LOG(LogDiffManifests, Verbose, TEXT("New chunk discovered: Size: %10lld, Path: %s"), ChunkFileSize, *NewChunkPaths.Last());
+					UE_LOGF(LogDiffManifests, Verbose, "New chunk discovered: Size: %10lld, Path: %ls", ChunkFileSize, *NewChunkPaths.Last());
 				}
 			}
 
-			UE_LOG(LogDiffManifests, Log, TEXT("New chunks:  %lld"), NewChunksCount);
-			UE_LOG(LogDiffManifests, Log, TEXT("Total bytes: %lld"), TotalChunkSize);
+			UE_LOGF(LogDiffManifests, Log, "New chunks:  %lld", NewChunksCount);
+			UE_LOGF(LogDiffManifests, Log, "Total bytes: %lld", TotalChunkSize);
 
 			TSet<FString> NewFilePaths = TaggedFileSetB.Difference(TaggedFileSetA);
 			TSet<FString> RemovedFilePaths = TaggedFileSetA.Difference(TaggedFileSetB);
@@ -800,34 +800,34 @@ namespace BuildPatchServices
 			}
 
 			// Log the information.
-			UE_LOG(LogDiffManifests, Display, TEXT("%s %s:"), *ManifestA->GetAppName(), *ManifestA->GetVersionString());
-			UE_LOG(LogDiffManifests, Display, TEXT("    Download Size:   %20s bytes (%10s, %11s)"), *FText::AsNumber(DownloadSizeA).ToString(), *FText::AsMemory(DownloadSizeA, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(DownloadSizeA, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-			UE_LOG(LogDiffManifests, Display, TEXT("    Build Size:      %20s bytes (%10s, %11s)"), *FText::AsNumber(BuildSizeA).ToString(), *FText::AsMemory(BuildSizeA, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildSizeA, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-			UE_LOG(LogDiffManifests, Display, TEXT("%s %s:"), *OriginalManifestB->GetAppName(), *OriginalManifestB->GetVersionString());
-			UE_LOG(LogDiffManifests, Display, TEXT("    Download Size:   %20s bytes (%10s, %11s)"), *FText::AsNumber(DownloadSizeB).ToString(), *FText::AsMemory(DownloadSizeB, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(DownloadSizeB, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-			UE_LOG(LogDiffManifests, Display, TEXT("    Build Size:      %20s bytes (%10s, %11s)"), *FText::AsNumber(BuildSizeB).ToString(), *FText::AsMemory(BuildSizeB, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildSizeB, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-			UE_LOG(LogDiffManifests, Display, TEXT("%s %s -> %s %s:"), *ManifestA->GetAppName(), *ManifestA->GetVersionString(), *OptimisedDeltaManifestB->GetAppName(), *OptimisedDeltaManifestB->GetVersionString());
-			UE_LOG(LogDiffManifests, Display, TEXT("    Delta Size:      %20s bytes (%10s, %11s)"), *FText::AsNumber(DeltaDownloadSize).ToString(), *FText::AsMemory(DeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(DeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-			UE_LOG(LogDiffManifests, Display, TEXT("    Temp Disk Space: %20s bytes (%10s, %11s)"), *FText::AsNumber(TempDiskSpaceReq).ToString(), *FText::AsMemory(TempDiskSpaceReq, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(TempDiskSpaceReq, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-			UE_LOG(LogDiffManifests, Display, TEXT(""));
+			UE_LOGF(LogDiffManifests, Display, "%ls %ls:", *ManifestA->GetAppName(), *ManifestA->GetVersionString());
+			UE_LOGF(LogDiffManifests, Display, "    Download Size:   %20ls bytes (%10ls, %11ls)", *FText::AsNumber(DownloadSizeA).ToString(), *FText::AsMemory(DownloadSizeA, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(DownloadSizeA, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+			UE_LOGF(LogDiffManifests, Display, "    Build Size:      %20ls bytes (%10ls, %11ls)", *FText::AsNumber(BuildSizeA).ToString(), *FText::AsMemory(BuildSizeA, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildSizeA, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+			UE_LOGF(LogDiffManifests, Display, "%ls %ls:", *OriginalManifestB->GetAppName(), *OriginalManifestB->GetVersionString());
+			UE_LOGF(LogDiffManifests, Display, "    Download Size:   %20ls bytes (%10ls, %11ls)", *FText::AsNumber(DownloadSizeB).ToString(), *FText::AsMemory(DownloadSizeB, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(DownloadSizeB, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+			UE_LOGF(LogDiffManifests, Display, "    Build Size:      %20ls bytes (%10ls, %11ls)", *FText::AsNumber(BuildSizeB).ToString(), *FText::AsMemory(BuildSizeB, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildSizeB, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+			UE_LOGF(LogDiffManifests, Display, "%ls %ls -> %ls %ls:", *ManifestA->GetAppName(), *ManifestA->GetVersionString(), *OptimisedDeltaManifestB->GetAppName(), *OptimisedDeltaManifestB->GetVersionString());
+			UE_LOGF(LogDiffManifests, Display, "    Delta Size:      %20ls bytes (%10ls, %11ls)", *FText::AsNumber(DeltaDownloadSize).ToString(), *FText::AsMemory(DeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(DeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+			UE_LOGF(LogDiffManifests, Display, "    Temp Disk Space: %20ls bytes (%10ls, %11ls)", *FText::AsNumber(TempDiskSpaceReq).ToString(), *FText::AsMemory(TempDiskSpaceReq, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(TempDiskSpaceReq, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+			UE_LOGF(LogDiffManifests, Display, "");
 
 			const FString UntaggedLog(TEXT("(untagged)"));
 			for (const FString& Tag : TagsB)
 			{
-				UE_LOG(LogDiffManifests, Display, TEXT("%s Impact:"), *(Tag.IsEmpty() ? UntaggedLog : Tag));
-				UE_LOG(LogDiffManifests, Display, TEXT("    Individual Download Size:  %20s bytes (%10s, %11s)"), *FText::AsNumber(TagDownloadImpactB[Tag]).ToString(), *FText::AsMemory(TagDownloadImpactB[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(TagDownloadImpactB[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-				UE_LOG(LogDiffManifests, Display, TEXT("    Individual Build Size:     %20s bytes (%10s, %11s)"), *FText::AsNumber(TagBuildImpactB[Tag]).ToString(), *FText::AsMemory(TagBuildImpactB[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(TagBuildImpactB[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-				UE_LOG(LogDiffManifests, Display, TEXT("    Individual Delta Size:     %20s bytes (%10s, %11s)"), *FText::AsNumber(TagDeltaImpact[Tag]).ToString(), *FText::AsMemory(TagDeltaImpact[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(TagDeltaImpact[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+				UE_LOGF(LogDiffManifests, Display, "%ls Impact:", *(Tag.IsEmpty() ? UntaggedLog : Tag));
+				UE_LOGF(LogDiffManifests, Display, "    Individual Download Size:  %20ls bytes (%10ls, %11ls)", *FText::AsNumber(TagDownloadImpactB[Tag]).ToString(), *FText::AsMemory(TagDownloadImpactB[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(TagDownloadImpactB[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+				UE_LOGF(LogDiffManifests, Display, "    Individual Build Size:     %20ls bytes (%10ls, %11ls)", *FText::AsNumber(TagBuildImpactB[Tag]).ToString(), *FText::AsMemory(TagBuildImpactB[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(TagBuildImpactB[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+				UE_LOGF(LogDiffManifests, Display, "    Individual Delta Size:     %20ls bytes (%10ls, %11ls)", *FText::AsNumber(TagDeltaImpact[Tag]).ToString(), *FText::AsMemory(TagDeltaImpact[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(TagDeltaImpact[Tag], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
 			}
 
 			for (const FString& TagSet : CompareTagSetKeys)
 			{
 				const FString& TagSetDisplay = TagSet.IsEmpty() || TagSet.StartsWith(TEXT(",")) ? UntaggedLog + TagSet : TagSet;
-				UE_LOG(LogDiffManifests, Display, TEXT("Impact of TagSet: %s"), *TagSetDisplay);
-				UE_LOG(LogDiffManifests, Display, TEXT("    Download Size:    %20s bytes (%10s, %11s)"), *FText::AsNumber(CompareTagSetDownloadSizeB[TagSet]).ToString(), *FText::AsMemory(CompareTagSetDownloadSizeB[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(CompareTagSetDownloadSizeB[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-				UE_LOG(LogDiffManifests, Display, TEXT("    Build Size:       %20s bytes (%10s, %11s)"), *FText::AsNumber(CompareTagSetBuildImpactB[TagSet]).ToString(), *FText::AsMemory(CompareTagSetBuildImpactB[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(CompareTagSetBuildImpactB[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-				UE_LOG(LogDiffManifests, Display, TEXT("    Delta Size:       %20s bytes (%10s, %11s)"), *FText::AsNumber(CompareTagSetDeltaImpact[TagSet]).ToString(), *FText::AsMemory(CompareTagSetDeltaImpact[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(CompareTagSetDeltaImpact[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-				UE_LOG(LogDiffManifests, Display, TEXT("    Temp Disk Space:  %20s bytes (%10s, %11s)"), *FText::AsNumber(CompareTagSetTempDiskSpaceReqs[TagSet]).ToString(), *FText::AsMemory(CompareTagSetTempDiskSpaceReqs[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(CompareTagSetTempDiskSpaceReqs[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+				UE_LOGF(LogDiffManifests, Display, "Impact of TagSet: %ls", *TagSetDisplay);
+				UE_LOGF(LogDiffManifests, Display, "    Download Size:    %20ls bytes (%10ls, %11ls)", *FText::AsNumber(CompareTagSetDownloadSizeB[TagSet]).ToString(), *FText::AsMemory(CompareTagSetDownloadSizeB[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(CompareTagSetDownloadSizeB[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+				UE_LOGF(LogDiffManifests, Display, "    Build Size:       %20ls bytes (%10ls, %11ls)", *FText::AsNumber(CompareTagSetBuildImpactB[TagSet]).ToString(), *FText::AsMemory(CompareTagSetBuildImpactB[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(CompareTagSetBuildImpactB[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+				UE_LOGF(LogDiffManifests, Display, "    Delta Size:       %20ls bytes (%10ls, %11ls)", *FText::AsNumber(CompareTagSetDeltaImpact[TagSet]).ToString(), *FText::AsMemory(CompareTagSetDeltaImpact[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(CompareTagSetDeltaImpact[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+				UE_LOGF(LogDiffManifests, Display, "    Temp Disk Space:  %20ls bytes (%10ls, %11ls)", *FText::AsNumber(CompareTagSetTempDiskSpaceReqs[TagSet]).ToString(), *FText::AsMemory(CompareTagSetTempDiskSpaceReqs[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(CompareTagSetTempDiskSpaceReqs[TagSet], &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
 			}
 
 			TArray<double> InstallTimeCoefficients;
@@ -863,38 +863,38 @@ namespace BuildPatchServices
 				// Run the calculations and log.
 				InstallTimeCoefficients = DiffHelpers::CalculateInstallTimeCoefficient(ManifestA.ToSharedRef(), TagsA, OptimisedDeltaManifestB.ToSharedRef(), TagsB, SimConfigs);
 				checkf(6 == InstallTimeCoefficients.Num() && 6 == SimConfigs.Num(), TEXT("Unexpected result size from CalculateInstallTimeCoefficient."));
-				UE_LOG(LogDiffManifests, Display, TEXT(""));
-				UE_LOG(LogDiffManifests, Display, TEXT("Install time coefficients are not accurate timing representations, but are comparable from patch to patch."));
-				UE_LOG(LogDiffManifests, Display, TEXT("They can be used to spot out of the ordinary time requirements for installing an update."));
-				UE_LOG(LogDiffManifests, Display, TEXT("Install Time Coefficients:"));
-				UE_LOG(LogDiffManifests, Display, TEXT("    Low-Spec  DestructiveInstall:    %s"), *FPlatformTime::PrettyTime(InstallTimeCoefficients[0]));
-				UE_LOG(LogDiffManifests, Display, TEXT("    Low-Spec  NonDestructiveInstall: %s"), *FPlatformTime::PrettyTime(InstallTimeCoefficients[1]));
-				UE_LOG(LogDiffManifests, Display, TEXT("    Mid-Spec  DestructiveInstall:    %s"), *FPlatformTime::PrettyTime(InstallTimeCoefficients[2]));
-				UE_LOG(LogDiffManifests, Display, TEXT("    Mid-Spec  NonDestructiveInstall: %s"), *FPlatformTime::PrettyTime(InstallTimeCoefficients[3]));
-				UE_LOG(LogDiffManifests, Display, TEXT("    High-Spec DestructiveInstall:    %s"), *FPlatformTime::PrettyTime(InstallTimeCoefficients[4]));
-				UE_LOG(LogDiffManifests, Display, TEXT("    High-Spec NonDestructiveInstall: %s"), *FPlatformTime::PrettyTime(InstallTimeCoefficients[5]));
+				UE_LOGF(LogDiffManifests, Display, "");
+				UE_LOGF(LogDiffManifests, Display, "Install time coefficients are not accurate timing representations, but are comparable from patch to patch.");
+				UE_LOGF(LogDiffManifests, Display, "They can be used to spot out of the ordinary time requirements for installing an update.");
+				UE_LOGF(LogDiffManifests, Display, "Install Time Coefficients:");
+				UE_LOGF(LogDiffManifests, Display, "    Low-Spec  DestructiveInstall:    %ls", *FPlatformTime::PrettyTime(InstallTimeCoefficients[0]));
+				UE_LOGF(LogDiffManifests, Display, "    Low-Spec  NonDestructiveInstall: %ls", *FPlatformTime::PrettyTime(InstallTimeCoefficients[1]));
+				UE_LOGF(LogDiffManifests, Display, "    Mid-Spec  DestructiveInstall:    %ls", *FPlatformTime::PrettyTime(InstallTimeCoefficients[2]));
+				UE_LOGF(LogDiffManifests, Display, "    Mid-Spec  NonDestructiveInstall: %ls", *FPlatformTime::PrettyTime(InstallTimeCoefficients[3]));
+				UE_LOGF(LogDiffManifests, Display, "    High-Spec DestructiveInstall:    %ls", *FPlatformTime::PrettyTime(InstallTimeCoefficients[4]));
+				UE_LOGF(LogDiffManifests, Display, "    High-Spec NonDestructiveInstall: %ls", *FPlatformTime::PrettyTime(InstallTimeCoefficients[5]));
 			}
 
 			// Output if an optimization was ran, what the overall improvement was.
-			UE_LOG(LogDiffManifests, Display, TEXT(""));
+			UE_LOGF(LogDiffManifests, Display, "");
 			if (MetaDownloadBytes > 0)
 			{
 				const int64 OriginalDeltaDownloadSize = OriginalManifestB->GetDeltaDownloadSize({}, ManifestA.ToSharedRef());
 				const int64 OptimisedDeltaDownloadSize = OptimisedDeltaManifestB->GetDeltaDownloadSize({}, ManifestA.ToSharedRef()) + MetaDownloadBytes;
 				if (OptimisedDeltaDownloadSize < OriginalDeltaDownloadSize)
 				{
-					UE_LOG(LogDiffManifests, Display, TEXT("Delta optimisation achieved a download size improvement of %s."), *FText::AsPercent(1.0 - ((double)OptimisedDeltaDownloadSize / (double)OriginalDeltaDownloadSize), &PercentFormat).ToString());
-					UE_LOG(LogDiffManifests, Display, TEXT("    Original:  %20s bytes (%10s, %11s)."), *FText::AsNumber(OriginalDeltaDownloadSize).ToString(), *FText::AsMemory(OriginalDeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(OriginalDeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
-					UE_LOG(LogDiffManifests, Display, TEXT("    Optimised: %20s bytes (%10s, %11s)."), *FText::AsNumber(OptimisedDeltaDownloadSize).ToString(), *FText::AsMemory(OptimisedDeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(OptimisedDeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+					UE_LOGF(LogDiffManifests, Display, "Delta optimisation achieved a download size improvement of %ls.", *FText::AsPercent(1.0 - ((double)OptimisedDeltaDownloadSize / (double)OriginalDeltaDownloadSize), &PercentFormat).ToString());
+					UE_LOGF(LogDiffManifests, Display, "    Original:  %20ls bytes (%10ls, %11ls).", *FText::AsNumber(OriginalDeltaDownloadSize).ToString(), *FText::AsMemory(OriginalDeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(OriginalDeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+					UE_LOGF(LogDiffManifests, Display, "    Optimised: %20ls bytes (%10ls, %11ls).", *FText::AsNumber(OptimisedDeltaDownloadSize).ToString(), *FText::AsMemory(OptimisedDeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(OptimisedDeltaDownloadSize, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
 				}
 				else
 				{
-					UE_LOG(LogDiffManifests, Display, TEXT("Delta optimisation was completed but did not find an improvement."));
+					UE_LOGF(LogDiffManifests, Display, "Delta optimisation was completed but did not find an improvement.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogDiffManifests, Display, TEXT("Delta optimisation has not been completed for patching %s %s to %s %s."), *ManifestA->GetAppName(), *ManifestA->GetVersionString(), *OriginalManifestB->GetAppName(), *OriginalManifestB->GetVersionString());
+				UE_LOGF(LogDiffManifests, Display, "Delta optimisation has not been completed for patching %ls %ls to %ls %ls.", *ManifestA->GetAppName(), *ManifestA->GetVersionString(), *OriginalManifestB->GetAppName(), *OriginalManifestB->GetVersionString());
 			}
 
 			// Save the output.
@@ -1040,7 +1040,7 @@ namespace BuildPatchServices
 				bSuccess = FFileHelper::SaveStringToFile(JsonOutput, *Configuration.OutputFilePath);
 				if (!bSuccess)
 				{
-					UE_LOG(LogDiffManifests, Error, TEXT("Could not save output to %s"), *Configuration.OutputFilePath);
+					UE_LOGF(LogDiffManifests, Error, "Could not save output to %ls", *Configuration.OutputFilePath);
 				}
 			}
 		}
@@ -1072,7 +1072,7 @@ namespace BuildPatchServices
 		}
 		else
 		{
-			UE_LOG(LogDiffManifests, Error, TEXT("HandleDownloadComplete RequestId %d not tracked."), RequestId);
+			UE_LOGF(LogDiffManifests, Error, "HandleDownloadComplete RequestId %d not tracked.", RequestId);
 		}
 	}
 

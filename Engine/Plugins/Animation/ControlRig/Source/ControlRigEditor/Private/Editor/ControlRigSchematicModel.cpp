@@ -148,7 +148,7 @@ void FControlRigSchematicModel::Tick(float InDeltaTime)
 
 	if(ControlRigBlueprint.IsValid())
 	{
-		//UE_LOG(LogControlRig, Display, TEXT("Selected nodes %d"), GetSelectedNodes().Num());
+		//UE_LOGF(LogControlRig, Display, "Selected nodes %d", GetSelectedNodes().Num());
 		if (UControlRig* DebuggedRig = ControlRigBlueprint->GetDebuggedControlRig())
 		{
 			const URigHierarchy* Hierarchy = DebuggedRig->GetHierarchy();

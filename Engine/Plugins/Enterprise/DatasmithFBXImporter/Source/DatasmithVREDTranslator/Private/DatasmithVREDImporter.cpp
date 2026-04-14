@@ -163,13 +163,13 @@ bool FDatasmithVREDImporter::OpenFile(const FString& FilePath)
 	}
 
 	FDatasmithFBXScene::FStats Stats = IntermediateScene->GetStats();
-	UE_LOG(LogDatasmithVREDImport, Log, TEXT("Scene %s has %d nodes, %d geometries, %d meshes, %d materials"),
+	UE_LOGF(LogDatasmithVREDImport, Log, "Scene %ls has %d nodes, %d geometries, %d meshes, %d materials",
 		*FilePath, Stats.NodeCount, Stats.GeometryCount, Stats.MeshCount, Stats.MaterialCount);
 
 	ProcessScene();
 
 	Stats = IntermediateScene->GetStats();
-	UE_LOG(LogDatasmithVREDImport, Log, TEXT("Processed scene %s has %d nodes, %d geometries, %d meshes, %d materials"),
+	UE_LOGF(LogDatasmithVREDImport, Log, "Processed scene %ls has %d nodes, %d geometries, %d meshes, %d materials",
 		*FilePath, Stats.NodeCount, Stats.GeometryCount, Stats.MeshCount, Stats.MaterialCount);
 
 	return true;
@@ -241,11 +241,11 @@ bool inline CheckFbxScene(fbxsdk::FbxScene* Scene)
 		return false;
 	}
 
-	UE_LOG(LogDatasmithVREDImport, Log, TEXT("Scene was exported from VRED version '%s', with DatasmithExporter plugin version '%s'"), *VREDVersion, *ExporterVersion);
+	UE_LOGF(LogDatasmithVREDImport, Log, "Scene was exported from VRED version '%ls', with DatasmithExporter plugin version '%ls'", *VREDVersion, *ExporterVersion);
 
 	if(ExporterVersion != MATCHING_EXPORTER_VERSION)
 	{
-		UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Imported data may be innacurate! For the best results, please re-export the scene from VRED with version '%s' of the DatasmithExporter plugin!"), MATCHING_EXPORTER_VERSION);
+		UE_LOGF(LogDatasmithVREDImport, Warning, "Imported data may be innacurate! For the best results, please re-export the scene from VRED with version '%ls' of the DatasmithExporter plugin!", MATCHING_EXPORTER_VERSION);
 	}
 
 	return true;
@@ -267,7 +267,7 @@ void CleanImportedVariants(TArray<FVREDCppVariant>& VariantSwitches, const FData
 		MaterialNames.Add(Mat->Name);
 	}
 
-	UE_LOG(LogDatasmithVREDImport, Log, TEXT("Attempting to remove invalid or empty variants, variant sets and variant set references. This step can be disabled on the import options menu."));
+	UE_LOGF(LogDatasmithVREDImport, Log, "Attempting to remove invalid or empty variants, variant sets and variant set references. This step can be disabled on the import options menu.");
 
 	// Cleanup variants
 	for (int32 VarIndex = VariantSwitches.Num() - 1; VarIndex >= 0; VarIndex--)
@@ -279,7 +279,7 @@ void CleanImportedVariants(TArray<FVREDCppVariant>& VariantSwitches, const FData
 		{
 		case EVREDCppVariantType::Camera:
 		{
-			UE_LOG(LogDatasmithVREDImport, Log, TEXT("Removed camera variant %s"), *Var.Name);
+			UE_LOGF(LogDatasmithVREDImport, Log, "Removed camera variant %ls", *Var.Name);
 			VariantSwitches.RemoveAt(VarIndex);
 			break;
 		}
@@ -303,7 +303,7 @@ void CleanImportedVariants(TArray<FVREDCppVariant>& VariantSwitches, const FData
 
 				if (Option.HiddenMeshes.Num() + Option.VisibleMeshes.Num() == 0)
 				{
-					UE_LOG(LogDatasmithVREDImport, Log, TEXT("Removed option %s from geometry variant %s"), *Option.Name, *VarName);
+					UE_LOGF(LogDatasmithVREDImport, Log, "Removed option %ls from geometry variant %ls", *Option.Name, *VarName);
 					Geom.Options.RemoveAt(OptionIndex);
 				}
 			}
@@ -317,7 +317,7 @@ void CleanImportedVariants(TArray<FVREDCppVariant>& VariantSwitches, const FData
 			// Clean ourselves
 			if (Geom.TargetNodes.Num() + Geom.Options.Num() == 0)
 			{
-				UE_LOG(LogDatasmithVREDImport, Log, TEXT("Removed geometry variant %s"), *VarName);
+				UE_LOGF(LogDatasmithVREDImport, Log, "Removed geometry variant %ls", *VarName);
 				VariantSwitches.RemoveAt(VarIndex);
 			}
 			break;
@@ -332,7 +332,7 @@ void CleanImportedVariants(TArray<FVREDCppVariant>& VariantSwitches, const FData
 
 			if (Light.TargetNodes.Num() == 0)
 			{
-				UE_LOG(LogDatasmithVREDImport, Log, TEXT("Removed light variant %s"), *VarName);
+				UE_LOGF(LogDatasmithVREDImport, Log, "Removed light variant %ls", *VarName);
 				VariantSwitches.RemoveAt(VarIndex);
 			}
 			break;
@@ -344,7 +344,7 @@ void CleanImportedVariants(TArray<FVREDCppVariant>& VariantSwitches, const FData
 			{
 				if (!MaterialNames.Contains(Option.Name))
 				{
-					UE_LOG(LogDatasmithVREDImport, Log, TEXT("Removed option %s from material variant %s"), *Option.Name, *VarName);
+					UE_LOGF(LogDatasmithVREDImport, Log, "Removed option %ls from material variant %ls", *Option.Name, *VarName);
 					return true;
 				}
 				return false;
@@ -357,7 +357,7 @@ void CleanImportedVariants(TArray<FVREDCppVariant>& VariantSwitches, const FData
 
 			if (Mat.Options.Num() == 0 || Mat.TargetNodes.Num() == 0)
 			{
-				UE_LOG(LogDatasmithVREDImport, Log, TEXT("Removed material variant %s"), *VarName);
+				UE_LOGF(LogDatasmithVREDImport, Log, "Removed material variant %ls", *VarName);
 				VariantSwitches.RemoveAt(VarIndex);
 			}
 			break;
@@ -372,7 +372,7 @@ void CleanImportedVariants(TArray<FVREDCppVariant>& VariantSwitches, const FData
 
 			if (Trans.Options.Num() == 0 || Trans.TargetNodes.Num() == 0)
 			{
-				UE_LOG(LogDatasmithVREDImport, Log, TEXT("Removed transform variant %s"), *VarName);
+				UE_LOGF(LogDatasmithVREDImport, Log, "Removed transform variant %ls", *VarName);
 				VariantSwitches.RemoveAt(VarIndex);
 			}
 			break;
@@ -462,7 +462,7 @@ void CleanImportedVariants(TArray<FVREDCppVariant>& VariantSwitches, const FData
 
 			if (!bValidOption)
 			{
-				UE_LOG(LogDatasmithVREDImport, Log, TEXT("Removed reference to variant %s with chosen option %s from variant set %s"), *TargetVariantName, *ChosenOptionName, *Var.Name);
+				UE_LOGF(LogDatasmithVREDImport, Log, "Removed reference to variant %ls with chosen option %ls from variant set %ls", *TargetVariantName, *ChosenOptionName, *Var.Name);
 				VarSet.TargetVariantNames.RemoveAt(OptionIndex);
 				VarSet.ChosenOptions.RemoveAt(OptionIndex);
 			}
@@ -483,7 +483,7 @@ bool FDatasmithVREDImporter::ParseFbxFile(const FString& FBXPath)
 
 	if (!FbxImporter->ImportFromFile(FBXPath, FPaths::GetExtension(FBXPath), false))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Error parsing FBX file: %s"), FbxImporter->GetErrorMessage());
+		UE_LOGF(LogDatasmithVREDImport, Error, "Error parsing FBX file: %ls", FbxImporter->GetErrorMessage());
 
 		( new FAutoDeleteAsyncTask< FAsyncReleaseFbxScene >( FbxImporter ) )->StartBackgroundTask();
 		return false;
@@ -542,7 +542,7 @@ void MoveCurvesByDSID(TArray<FDatasmithFBXSceneAnimNode>& Dst, TArray<FDatasmith
 			{
 				if (CurveData.Contains(Curve.DSID))
 				{
-					UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Warning: More than one curve with DSID %d"), Curve.DSID);
+					UE_LOGF(LogDatasmithVREDImport, Warning, "Warning: More than one curve with DSID %d", Curve.DSID);
 				}
 
 				CurveData.Add(Curve.DSID, &Curve);
@@ -565,7 +565,7 @@ void MoveCurvesByDSID(TArray<FDatasmithFBXSceneAnimNode>& Dst, TArray<FDatasmith
 				else
 				{
 					// This is OK, as a bunch of curves won't make it to the FBX file for being unused/empty
-					//UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Warning: Clips file had no description of curve with DSID %d"), Curve.DSID);
+					//UE_LOGF(LogDatasmithVREDImport, Warning, "Warning: Clips file had no description of curve with DSID %d", Curve.DSID);
 				}
 			}
 		}
@@ -726,17 +726,17 @@ bool FDatasmithVREDImporter::CheckNodeType(const TSharedPtr<FDatasmithFBXSceneNo
 {
 	if (Node->Mesh.IsValid() && Node->Camera.IsValid())
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Node '%s' can't have a mesh and a camera at the same time!"), *Node->Name);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Node '%ls' can't have a mesh and a camera at the same time!", *Node->Name);
 		return false;
 	}
 	else if (Node->Mesh.IsValid() && Node->Light.IsValid())
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Node '%s' can't have a mesh and a light at the same time!"), *Node->Name);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Node '%ls' can't have a mesh and a light at the same time!", *Node->Name);
 		return false;
 	}
 	else if (Node->Light.IsValid() && Node->Camera.IsValid())
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Node '%s' can't have a light and a camera at the same time!"), *Node->Name);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Node '%ls' can't have a light and a camera at the same time!", *Node->Name);
 		return false;
 	}
 
@@ -985,7 +985,7 @@ void AddColorProperty(IDatasmithMaterialInstanceElement* Element, const FString&
 {
 	if (Value.ContainsNaN())
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Ignored vector parameter '%s' of material '%s' for being a NaN/infinite"), *PropertyName, Element->GetName());
+		UE_LOGF(LogDatasmithVREDImport, Error, "Ignored vector parameter '%ls' of material '%ls' for being a NaN/infinite", *PropertyName, Element->GetName());
 		return;
 	}
 
@@ -1000,7 +1000,7 @@ void AddFloatProperty(IDatasmithMaterialInstanceElement* Element, const FString&
 {
 	if (!FMath::IsFinite(Value))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Ignored vector parameter '%s' of material '%s' for being a NaN/infinite"), *PropertyName, Element->GetName());
+		UE_LOGF(LogDatasmithVREDImport, Error, "Ignored vector parameter '%ls' of material '%ls' for being a NaN/infinite", *PropertyName, Element->GetName());
 		return;
 	}
 
@@ -1042,7 +1042,7 @@ void AddTextureMappingProperties(IDatasmithMaterialInstanceElement* Element, con
 	ETextureMapType MappingType = Tex.ProjectionType;
 	if (TexHandle == TEXT("TexDisplacement") && MappingType != ETextureMapType::UV)
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Displacement textures are only supported with UV mapping. Texture '%s' will use UV mapping instead"), *Tex.Path);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Displacement textures are only supported with UV mapping. Texture '%ls' will use UV mapping instead", *Tex.Path);
 		MappingType = ETextureMapType::UV;
 	}
 
@@ -1506,7 +1506,7 @@ void PopulateTransformAnimation(IDatasmithTransformAnimationElement& TransformAn
 		FDatasmithTransformFrameInfo FrameInfo = FDatasmithTransformFrameInfo(Frame, Val);
 		TransformAnimation.AddFrame(AnimationType, FrameInfo);
 
-		//UE_LOG(LogTemp, Warning, TEXT("Adding frame %d of type %u at %f, vec: (%f, %f, %f)"), Frame, (uint8)AnimationType, TimeSeconds, Val.X, Val.Y, Val.Z);
+		//UE_LOGF(LogTemp, Warning, "Adding frame %d of type %u at %f, vec: (%f, %f, %f)", Frame, (uint8)AnimationType, TimeSeconds, Val.X, Val.Y, Val.Z);
 	}
 }
 
@@ -1687,7 +1687,7 @@ TSharedPtr<IDatasmithLevelSequenceElement> FDatasmithVREDImporter::ConvertAnimBl
 			TArray<const FDatasmithFBXSceneAnimCurve*>& Curves = CurvesPerType[EDatasmithFBXSceneAnimationCurveType::Visible];
 			if (Curves.Num() > 1)
 			{
-				UE_LOG(LogDatasmithVREDImport, Error, TEXT("AnimBlock for node '%s' has more than one Visibility curve. The first one will be used."), *NodeName);
+				UE_LOGF(LogDatasmithVREDImport, Error, "AnimBlock for node '%ls' has more than one Visibility curve. The first one will be used.", *NodeName);
 			}
 
 			if (Curves.Num() > 0 && Curves[0] != nullptr && Curves[0]->Points.Num() > 0)
@@ -1746,21 +1746,21 @@ void ConvertAnimClips(TArray<FDatasmithFBXSceneAnimClip>& AnimClips, TMap<FStrin
 			}
 			if (!bCanParse)
 			{
-				UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Postponed parsing AnimClip '%s'. It still needs these usages:"), *Clip.Name);
+				UE_LOGF(LogDatasmithVREDImport, Verbose, "Postponed parsing AnimClip '%ls'. It still needs these usages:", *Clip.Name);
 				for (const FString& Usage : MissingParsedUsages)
 				{
-					UE_LOG(LogDatasmithVREDImport, VeryVerbose, TEXT("\t%s"), *Usage);
+					UE_LOGF(LogDatasmithVREDImport, VeryVerbose, "\t%ls", *Usage);
 				}
 
-				UE_LOG(LogDatasmithVREDImport, VeryVerbose, TEXT("This is what has been imported so far:"));
+				UE_LOGF(LogDatasmithVREDImport, VeryVerbose, "This is what has been imported so far:");
 				for (const auto& Pair : ImportedAnims)
 				{
-					UE_LOG(LogDatasmithVREDImport, VeryVerbose, TEXT("\t%s"), *Pair.Key);
+					UE_LOGF(LogDatasmithVREDImport, VeryVerbose, "\t%ls", *Pair.Key);
 				}
 				continue;
 			}
 
-			UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Parsing AnimClip '%s'"), *Clip.Name);
+			UE_LOGF(LogDatasmithVREDImport, Verbose, "Parsing AnimClip '%ls'", *Clip.Name);
 
 			// Create a IDatasmithLevelSequenceElement and populate it with pointers to the target subsequence elements
 			TSharedPtr<IDatasmithLevelSequenceElement> SequenceElement = FDatasmithSceneFactory::CreateLevelSequence(*Clip.Name);
@@ -1802,15 +1802,15 @@ void ConvertAnimClips(TArray<FDatasmithFBXSceneAnimClip>& AnimClips, TMap<FStrin
 					SubsequenceAnimation->SetTimeScale(TimeScale);
 					SubsequenceAnimation->SetCompletionMode(EDatasmithCompletionMode::KeepState);
 
-					UE_LOG(LogDatasmithVREDImport, VeryVerbose, TEXT("\tParsed subsequence animation. TargetClip: '%s', StartTime: %d, TimeScale: %f, OrigStart: %f, OrigEnd: %f, UsageStart: %f, UsageEnd: %f"), *Usage.AnimName, StartFrame.Value, TimeScale, FoundAnim->OriginalStartSeconds, FoundAnim->OriginalEndSeconds, Usage.StartTime, Usage.EndTime);
+					UE_LOGF(LogDatasmithVREDImport, VeryVerbose, "\tParsed subsequence animation. TargetClip: '%ls', StartTime: %d, TimeScale: %f, OrigStart: %f, OrigEnd: %f, UsageStart: %f, UsageEnd: %f", *Usage.AnimName, StartFrame.Value, TimeScale, FoundAnim->OriginalStartSeconds, FoundAnim->OriginalEndSeconds, Usage.StartTime, Usage.EndTime);
 					SequenceElement->AddAnimation(SubsequenceAnimation.ToSharedRef());
 				}
 			}
 
-			UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Parsed AnimClip '%s', which depends on the following clips:"), *Clip.Name);
+			UE_LOGF(LogDatasmithVREDImport, Verbose, "Parsed AnimClip '%ls', which depends on the following clips:", *Clip.Name);
 			for (FDatasmithFBXSceneAnimUsage& Usage : Clip.AnimUsages)
 			{
-				UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("\t%s"), *Usage.AnimName);
+				UE_LOGF(LogDatasmithVREDImport, Verbose, "\t%ls", *Usage.AnimName);
 			}
 
 			// Add our created IDatasmithLevelSequenceElement to our output and our dict, so that it can
@@ -1840,7 +1840,7 @@ void ConvertAnimClips(TArray<FDatasmithFBXSceneAnimClip>& AnimClips, TMap<FStrin
 				ErrorMessage += FString(TEXT("\t")) + Clip.Name + TEXT("\n");
 			}
 			ErrorMessage.RemoveFromEnd(TEXT("\n"));
-			UE_LOG(LogDatasmithVREDImport, Error, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogDatasmithVREDImport, Error, "%ls", *ErrorMessage);
 			break;
 		}
 	}
@@ -1895,7 +1895,7 @@ struct FNameDuplicateFinder
 			{
 				// Truncate the mesh name if it is too long
 				FString NewName = Mesh->Name.Left(MAX_MESH_NAME_LENGTH - 3) + TEXT("_tr");
-				UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Mesh name '%s' is too long, renaming to '%s'"), *Mesh->Name, *NewName);
+				UE_LOGF(LogDatasmithVREDImport, Warning, "Mesh name '%ls' is too long, renaming to '%ls'", *Mesh->Name, *NewName);
 				Mesh->Name = NewName;
 			}
 
@@ -1965,7 +1965,7 @@ bool FDatasmithVREDImporter::SendSceneToDatasmith()
 {
 	if (!IntermediateScene->RootNode.IsValid())
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("FBX Scene root is invalid!"));
+		UE_LOGF(LogDatasmithVREDImport, Error, "FBX Scene root is invalid!");
 		return false;
 	}
 	// Ensure nodes, meshes and materials have unique names
@@ -2020,7 +2020,7 @@ bool FDatasmithVREDImporter::SendSceneToDatasmith()
 		{
 			if (CreatedClip.IsValid())
 			{
-				UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Added clip level sequence '%s' to the scene"), CreatedClip->GetName());
+				UE_LOGF(LogDatasmithVREDImport, Verbose, "Added clip level sequence '%ls' to the scene", CreatedClip->GetName());
 				DatasmithScene->AddLevelSequence(CreatedClip.ToSharedRef());
 			}
 		}
@@ -2040,7 +2040,7 @@ bool FDatasmithVREDImporter::SendSceneToDatasmith()
 	}
 	else
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Root node '%s' failed to convert!"), *IntermediateScene->RootNode->Name);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Root node '%ls' failed to convert!", *IntermediateScene->RootNode->Name);
 		return false;
 	}
 	return true;

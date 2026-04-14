@@ -102,7 +102,7 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 			}
 			else
 			{
-				UE_LOG(LogEditorDataStorage, Verbose, TEXT("Invalid column provided to the table viewer"));
+				UE_LOGF(LogEditorDataStorage, Verbose, "Invalid column provided to the table viewer");
 			}
 		}
 		return VerifiedColumnTypes;

@@ -142,7 +142,7 @@ namespace NDISkelMeshLocal
 			case ENDISkelMesh_GpuUniformSamplingFormat::Limited_23_9:
 				return TriangleCount * 1;
 			default:
-				UE_LOG(LogNiagara, Fatal, TEXT("GpuUniformSamplingFormat %d is invalid"), Format);
+				UE_LOGF(LogNiagara, Fatal, "GpuUniformSamplingFormat %d is invalid", Format);
 				return 0;
 		}
 	}
@@ -202,7 +202,7 @@ namespace NDISkelMeshLocal
 				break;
 			}
 			default:
-				UE_LOG(LogNiagara, Fatal, TEXT("GpuUniformSamplingFormat %d is invalid"), Format);
+				UE_LOGF(LogNiagara, Fatal, "GpuUniformSamplingFormat %d is invalid", Format);
 				break;
 		}
 	}
@@ -908,11 +908,11 @@ void FSkeletalMeshGpuSpawnStaticBuffers::Initialise(FNDISkeletalMesh_InstanceDat
 		// TODO: Bring these back when we can know if they are for sure sampling from them. Disabled for now to suppress log spam
 		//if (TriangleCount == 0)
 		//{
-		//	UE_LOG(LogNiagara, Warning, TEXT("FSkeletalMeshGpuSpawnStaticBuffers> TriangleCount(0) is invalid for SkelMesh(%s) System(%s)"), *GetFullNameSafe(InstData->SkeletalMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
+		//	UE_LOGF(LogNiagara, Warning, "FSkeletalMeshGpuSpawnStaticBuffers> TriangleCount(0) is invalid for SkelMesh(%ls) System(%ls)", *GetFullNameSafe(InstData->SkeletalMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
 		//}
 		//if (VertexCount == 0)
 		//{
-		//	UE_LOG(LogNiagara, Warning, TEXT("FSkeletalMeshGpuSpawnStaticBuffers> VertexCount(0) is invalid for SkelMesh(%s) System(%s)"), *GetFullNameSafe(InstData->SkeletalMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
+		//	UE_LOGF(LogNiagara, Warning, "FSkeletalMeshGpuSpawnStaticBuffers> VertexCount(0) is invalid for SkelMesh(%ls) System(%ls)", *GetFullNameSafe(InstData->SkeletalMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
 		//}
 
 		if (bUseGpuUniformlyDistributedSampling)
@@ -921,7 +921,7 @@ void FSkeletalMeshGpuSpawnStaticBuffers::Initialise(FNDISkeletalMesh_InstanceDat
 			const int32 NumAreaSamples = SkeletalMeshSamplingLODBuiltData->AreaWeightedTriangleSampler.GetNumEntries();
 			if (NumAreaSamples != TriangleCount)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("FSkeletalMeshGpuSpawnStaticBuffers> AreaWeighted Triangle Sampling Count (%d) does not match triangle count (%d), disabling uniform sampling for SkelMesh(%s) System(%s)"), NumAreaSamples, TriangleCount, *GetFullNameSafe(InstData->WeakSkinnedMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
+				UE_LOGF(LogNiagara, Warning, "FSkeletalMeshGpuSpawnStaticBuffers> AreaWeighted Triangle Sampling Count (%d) does not match triangle count (%d), disabling uniform sampling for SkelMesh(%ls) System(%ls)", NumAreaSamples, TriangleCount, *GetFullNameSafe(InstData->WeakSkinnedMesh.Get()), *GetFullNameSafe(SystemInstance->GetSystem()));
 				bUseGpuUniformlyDistributedSampling = false;
 			}
 		}
@@ -1699,10 +1699,10 @@ USkinnedAsset* UNiagaraDataInterfaceSkeletalMesh::GetSkinnedMesh(FNiagaraSystemI
 			else
 			{
 				//We have a valid, non-null UObject parameter type but it is not a type we can use to get a skeletal mesh from.
-				UE_LOG(LogNiagara, Warning, TEXT("SkeletalMesh data interface using object parameter with invalid type. Skeletal Mesh Data Interfaces can only get a valid mesh from SkeletalMeshComponents, SkeletalMeshActors or Actors."));
-				UE_LOG(LogNiagara, Warning, TEXT("Invalid Parameter : %s"), *UserParamObject->GetFullName());
-				UE_LOG(LogNiagara, Warning, TEXT("Niagara Component : %s"), *GetFullNameSafe(Cast<UNiagaraComponent>(AttachComponent)));
-				UE_LOG(LogNiagara, Warning, TEXT("System : %s"), *GetFullNameSafe(SystemInstance->GetSystem()));
+				UE_LOGF(LogNiagara, Warning, "SkeletalMesh data interface using object parameter with invalid type. Skeletal Mesh Data Interfaces can only get a valid mesh from SkeletalMeshComponents, SkeletalMeshActors or Actors.");
+				UE_LOGF(LogNiagara, Warning, "Invalid Parameter : %ls", *UserParamObject->GetFullName());
+				UE_LOGF(LogNiagara, Warning, "Niagara Component : %ls", *GetFullNameSafe(Cast<UNiagaraComponent>(AttachComponent)));
+				UE_LOGF(LogNiagara, Warning, "System : %ls", *GetFullNameSafe(SystemInstance->GetSystem()));
 			}
 		}
 		else
@@ -1887,14 +1887,14 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 					{
 						// NOTE: Assumption here is that the LOD render data is cacheable from GameThread as long as it's considered resident by
 						// the StreamableRenderResourceState on GameThread. If this warning gets hit, that assumption has become incorrect.
-						UE_LOG(LogNiagara, Log, TEXT("SkeletalMesh data interface failed to cache LOD %d. Sampling will fail. %s"), CachedLODIdx, *Interface->GetFullName());
+						UE_LOGF(LogNiagara, Log, "SkeletalMesh data interface failed to cache LOD %d. Sampling will fail. %ls", CachedLODIdx, *Interface->GetFullName());
 						SkinnedMesh = nullptr;
 					}
 				}
 				else
 				{
 					// Warn and continue as if the component has no mesh
-					UE_LOG(LogNiagara, Log, TEXT("SkeletalMesh data interface with no Render data. Sampling will fail. %s"), *Interface->GetFullName());
+					UE_LOGF(LogNiagara, Log, "SkeletalMesh data interface with no Render data. Sampling will fail. %ls", *Interface->GetFullName());
 					SkinnedMesh = nullptr;
 				}
 			}
@@ -1906,7 +1906,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		else
 		{
 			// Warn and continue as if the component has no mesh
-			UE_LOG(LogNiagara, Log, TEXT("SkeletalMesh data interface with no resident LODs. Sampling will fail. %s"), *Interface->GetFullName());
+			UE_LOGF(LogNiagara, Log, "SkeletalMesh data interface with no resident LODs. Sampling will fail. %ls", *Interface->GetFullName());
 			SkinnedMesh = nullptr;
 		}
 
@@ -2067,7 +2067,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 			ExcludedBoneIndex = RefSkel.FindBoneIndex(Interface->ExcludeBoneName);
 			if (ExcludedBoneIndex == INDEX_NONE)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface '%s' is missing bone '%s' this is ok but may not exclude what you want Mesh '%s' Component '%s'"), *Interface->GetFullName(), *Interface->ExcludeBoneName.ToString(), *SkinnedMesh->GetFullName(), *GetFullNameSafe(WeakSceneComponent.Get()));
+				UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface '%ls' is missing bone '%ls' this is ok but may not exclude what you want Mesh '%ls' Component '%ls'", *Interface->GetFullName(), *Interface->ExcludeBoneName.ToString(), *SkinnedMesh->GetFullName(), *GetFullNameSafe(WeakSceneComponent.Get()));
 			}
 		}
 
@@ -2076,7 +2076,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 		{
 			if (RefSkel.GetNum() > TNumericLimits<uint16>::Max())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface '%s' requires more bones '%d' than we currently support '%d' Mesh '%s' Component '%s'"), *Interface->GetFullName(), RefSkel.GetNum(), TNumericLimits<uint16>::Max(), *SkinnedMesh->GetFullName(), *GetFullNameSafe(WeakSceneComponent.Get()));
+				UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface '%ls' requires more bones '%d' than we currently support '%d' Mesh '%ls' Component '%ls'", *Interface->GetFullName(), RefSkel.GetNum(), TNumericLimits<uint16>::Max(), *SkinnedMesh->GetFullName(), *GetFullNameSafe(WeakSceneComponent.Get()));
 				return false;
 			}
 
@@ -2135,7 +2135,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 			if (MissingFilteredBones.Len() > 0)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface is trying to sample from filtered bones that don't exist in it's skeleton. Mesh(%s) Bones(%s) System(%s)"), *GetFullNameSafe(SkinnedMesh), MissingFilteredBones.ToString(), *GetFullNameSafe(SystemInstance->GetSystem()));
+				UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface is trying to sample from filtered bones that don't exist in it's skeleton. Mesh(%ls) Bones(%ls) System(%ls)", *GetFullNameSafe(SkinnedMesh), MissingFilteredBones.ToString(), *GetFullNameSafe(SystemInstance->GetSystem()));
 			}
 		}
 		else
@@ -2197,7 +2197,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 				if (MissingSockets.Len() > 0)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface is trying to sample from filtered sockets that don't exist in it's skeleton. Mesh(%s) Sockets(%s) System(%s)"), *GetFullNameSafe(SkinnedMesh), MissingSockets.ToString(), *GetFullNameSafe(SystemInstance->GetSystem()));
+					UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface is trying to sample from filtered sockets that don't exist in it's skeleton. Mesh(%ls) Sockets(%ls) System(%ls)", *GetFullNameSafe(SkinnedMesh), MissingSockets.ToString(), *GetFullNameSafe(SystemInstance->GetSystem()));
 				}
 			}
 		}
@@ -2234,7 +2234,7 @@ bool FNDISkeletalMesh_InstanceData::Init(UNiagaraDataInterfaceSkeletalMesh* Inte
 
 			if (MaxInfluenceCount > 0 && (static_cast<uint32>(MaxInfluenceCount) < CachedLODData->GetVertexBufferMaxBoneInfluences()))
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh %s has bones extra influence: spawning from it might not work properly."), *SkinnedMesh->GetName());
+				UE_LOGF(LogNiagara, Warning, "Skeletal Mesh %ls has bones extra influence: spawning from it might not work properly.", *SkinnedMesh->GetName());
 			}
 
 			const FSkeletalMeshSamplingLODBuiltData* MeshSamplingBuiltData = nullptr;
@@ -2655,7 +2655,7 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVMExternalFunction(const FVMExternalF
 		// Only warn about failed access if we are bound to a skeletal mesh, there are cases where the user chooses to have no SKM so this warning is invalid
 		if (!InstData->bAllowCPUMeshDataAccess && InstData->WeakSkinnedMesh.IsValid())
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Skeletal Mesh Data Interface is trying to use triangle sampling function '%s', but either no CPU access is set on the mesh or the data is invalid. Interface: %s"),
+			UE_LOGF(LogNiagara, Log, "Skeletal Mesh Data Interface is trying to use triangle sampling function '%ls', but either no CPU access is set on the mesh or the data is invalid. Interface: %ls",
 				*BindingInfo.Name.ToString(), *GetFullName());
 		}
 		return;
@@ -2668,7 +2668,7 @@ void UNiagaraDataInterfaceSkeletalMesh::GetVMExternalFunction(const FVMExternalF
 		// Only warn about failed access if we are bound to a skeletal mesh, there are cases where the user chooses to have no SKM so this warning is invalid
 		if (!InstData->bAllowCPUMeshDataAccess && InstData->WeakSkinnedMesh.IsValid())
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Skeletal Mesh Data Interface is trying to use vertex sampling function '%s' but either no CPU access is set on the mesh, or the data is invalid. Interface: %s"),
+			UE_LOGF(LogNiagara, Log, "Skeletal Mesh Data Interface is trying to use vertex sampling function '%ls' but either no CPU access is set on the mesh, or the data is invalid. Interface: %ls",
 				*BindingInfo.Name.ToString(), *GetFullName());
 		}
 		return;
@@ -3809,8 +3809,8 @@ void UNiagaraDataInterfaceSkeletalMesh::BindSourceDelegates()
 	}
 	else if (SourceComponent)
 	{
-		UE_CLOG(!UObjectBaseUtility::IsGarbageEliminationEnabled(), 
-			LogNiagara, Warning, TEXT("%s: Unable to bind OnEndPlay for actor-less source component %s, this may extend the lifetime of the component"), 
+		UE_CLOGF(!UObjectBaseUtility::IsGarbageEliminationEnabled(), 
+			LogNiagara, Warning, "%ls: Unable to bind OnEndPlay for actor-less source component %ls, this may extend the lifetime of the component", 
 			*GetFullName(), *SourceComponent->GetPathName());
 	}
 }
@@ -3911,7 +3911,7 @@ int32 UNiagaraDataInterfaceSkeletalMesh::CalculateLODIndexAndSamplingRegions(USk
 					}
 					else if (RegionLODIndex != LastRegionLODIndex)
 					{
-						UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface is trying to use regions on LODs levels that are either streamed or cooked out. This is currently unsupported. Interface(%s) Mesh(%s) Region(%s)"),
+						UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface is trying to use regions on LODs levels that are either streamed or cooked out. This is currently unsupported. Interface(%ls) Mesh(%ls) Region(%ls)",
 							*GetFullName(),
 							*SkinnedMesh->GetFullName(),
 							*RegionName.ToString());
@@ -3925,7 +3925,7 @@ int32 UNiagaraDataInterfaceSkeletalMesh::CalculateLODIndexAndSamplingRegions(USk
 					}
 					else
 					{
-						UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface is trying to use a region with no associated triangles. LOD(%d) Interface(%s) Mesh(%s) Region(%s)"),
+						UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface is trying to use a region with no associated triangles. LOD(%d) Interface(%ls) Mesh(%ls) Region(%ls)",
 							 RegionLODIndex,
 							*GetFullName(),
 							*SkinnedMesh->GetFullName(),
@@ -3936,7 +3936,7 @@ int32 UNiagaraDataInterfaceSkeletalMesh::CalculateLODIndexAndSamplingRegions(USk
 				}
 				else
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Skeletal Mesh Data Interface is trying to use a region on a mesh that does not provide this region. Interface(%s) Mesh(%s) Region(%s)"),
+					UE_LOGF(LogNiagara, Warning, "Skeletal Mesh Data Interface is trying to use a region on a mesh that does not provide this region. Interface(%ls) Mesh(%ls) Region(%ls)",
 						*GetFullName(),
 						*SkinnedMesh->GetFullName(),
 						*RegionName.ToString());

@@ -299,7 +299,7 @@ void UText3DComponent::Serialize(FArchive& InArchive)
 
 	if (Version < FText3DComponentVersion::LatestVersion)
 	{
-		UE_LOG(LogText3D, Log, TEXT("Text3D : Migrating from %i to %i version"), Version, FText3DComponentVersion::LatestVersion)
+		UE_LOGF(LogText3D, Log, "Text3D : Migrating from %i to %i version", Version, FText3DComponentVersion::LatestVersion)
 
 		if (Version < FText3DComponentVersion::Extensions)
 		{
@@ -1046,7 +1046,7 @@ void UText3DComponent::OnTextRendererClassChanged()
 	}
 
 	const AActor* ContextActor = GetOwner();
-	UE_LOG(LogText3D, Log, TEXT("%s : Text3D renderer changed : old %s - new %s"), !!ContextActor ? *ContextActor->GetActorNameOrLabel() : TEXT("Invalid owner"), *OldRendererName.ToString(), *TextRenderer->GetFriendlyName().ToString());
+	UE_LOGF(LogText3D, Log, "%ls : Text3D renderer changed : old %ls - new %ls", !!ContextActor ? *ContextActor->GetActorNameOrLabel() : TEXT("Invalid owner"), *OldRendererName.ToString(), *TextRenderer->GetFriendlyName().ToString());
 
 	if (!bIsUpdatingText)
 	{
@@ -1104,43 +1104,43 @@ bool UText3DComponent::GatherExtensions(TAdderReserverRef<UText3DExtensionBase*>
 	// Let's make sure text extension subobjects are valid and usable !
 	if (!TokenExtension)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Token extension, cannot proceed !"))
+		UE_LOGF(LogText3D, Warning, "Invalid Text3D Token extension, cannot proceed !")
 		return false;
 	}
 
 	if (!StyleExtension)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Style extension, cannot proceed !"))
+		UE_LOGF(LogText3D, Warning, "Invalid Text3D Style extension, cannot proceed !")
 		return false;
 	}
 
 	if (!CharacterExtension)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Character extension, cannot proceed !"))
+		UE_LOGF(LogText3D, Warning, "Invalid Text3D Character extension, cannot proceed !")
 		return false;
 	}
 
 	if (!GeometryExtension)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Geometry extension, cannot proceed !"))
+		UE_LOGF(LogText3D, Warning, "Invalid Text3D Geometry extension, cannot proceed !")
 		return false;
 	}
 
 	if (!LayoutExtension)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Layout extension, cannot proceed !"))
+		UE_LOGF(LogText3D, Warning, "Invalid Text3D Layout extension, cannot proceed !")
 		return false;
 	}
 
 	if (!MaterialExtension)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Material extension, cannot proceed !"))
+		UE_LOGF(LogText3D, Warning, "Invalid Text3D Material extension, cannot proceed !")
 		return false;
 	}
 
 	if (!RenderingExtension)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("Invalid Text3D Rendering extension, cannot proceed !"))
+		UE_LOGF(LogText3D, Warning, "Invalid Text3D Rendering extension, cannot proceed !")
 		return false;
 	}
 
@@ -1182,7 +1182,7 @@ bool UText3DComponent::BeginBuild(TNotNull<EText3DRendererFlags*> InOutFlags)
 		OnTextRendererClassChanged();
 		if (!TextRenderer)
 		{
-			UE_LOG(LogText3D, Warning, TEXT("Text3D renderer is not valid, cannot proceed"));
+			UE_LOGF(LogText3D, Warning, "Text3D renderer is not valid, cannot proceed");
 			return false;
 		}
 	}
@@ -1196,7 +1196,7 @@ bool UText3DComponent::BeginBuild(TNotNull<EText3DRendererFlags*> InOutFlags)
 
 		if (!Font)
 		{
-			UE_LOG(LogText3D, Warning, TEXT("Font object is not valid, Fallback font is not defined in project settings, cannot proceed"));
+			UE_LOGF(LogText3D, Warning, "Font object is not valid, Fallback font is not defined in project settings, cannot proceed");
 			return false;
 		}
 	}

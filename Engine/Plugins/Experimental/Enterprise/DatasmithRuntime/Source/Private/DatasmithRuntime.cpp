@@ -61,7 +61,7 @@ void ADatasmithRuntimeActor::Tick(float DeltaTime)
 {
 	if (SceneElement.IsValid() && bReceivingStarted && bReceivingEnded)
 	{
-		UE_LOG(LogDatasmithRuntime, Log, TEXT("ADatasmithRuntimeActor::Tick - Process scene's changes"));
+		UE_LOGF(LogDatasmithRuntime, Log, "ADatasmithRuntimeActor::Tick - Process scene's changes");
 
 		// Prevent any other DatasmithRuntime actors to import concurrently
 		if (!bImportingScene.exchange(true))
@@ -134,7 +134,7 @@ void ADatasmithRuntimeActor::OnOpenDelta(/*int32 ElementsCount*/)
 		}
 	}
 
-	UE_LOG(LogDatasmithRuntime, Log, TEXT("ADatasmithRuntimeActor::OnOpenDelta"));
+	UE_LOGF(LogDatasmithRuntime, Log, "ADatasmithRuntimeActor::OnOpenDelta");
 	bNewScene = false;
 	bReceivingStarted = Translator.IsValid() || DirectLinkHelper.IsValid();
 	if (DirectLinkHelper.IsValid())
@@ -147,7 +147,7 @@ void ADatasmithRuntimeActor::OnOpenDelta(/*int32 ElementsCount*/)
 
 void ADatasmithRuntimeActor::OnNewScene(const DirectLink::FSceneIdentifier& SceneId)
 {
-	UE_LOG(LogDatasmithRuntime, Log, TEXT("ADatasmithRuntimeActor::OnNewScene"));
+	UE_LOGF(LogDatasmithRuntime, Log, "ADatasmithRuntimeActor::OnNewScene");
 	bNewScene = true;
 }
 
@@ -250,7 +250,7 @@ void ADatasmithRuntimeActor::ApplyNewScene()
 {
 	TRACE_BOOKMARK(TEXT("Load started - %s"), SceneElement->GetName());
 
-	UE_LOG(LogDatasmithRuntime, Log, TEXT("ADatasmithRuntimeActor::ApplyNewScene"));
+	UE_LOGF(LogDatasmithRuntime, Log, "ADatasmithRuntimeActor::ApplyNewScene");
 
 	SceneImporter->Reset(true);
 
@@ -318,7 +318,7 @@ bool ADatasmithRuntimeActor::LoadFile(const FString& FilePath)
 		Extension.Equals(TEXT("glb"), ESearchCase::IgnoreCase)
 		))
 	{
-		UE_LOG(LogDatasmithRuntime, Log, TEXT("Extension %s is not supported."), *Extension);
+		UE_LOGF(LogDatasmithRuntime, Log, "Extension %ls is not supported.", *Extension);
 		return false;
 	}
 

@@ -110,7 +110,7 @@ void UDMMaterialStageSource::GeneratePreviewMaterial(UMaterial* InPreviewMateria
 		return;
 	}
 
-	UE_LOG(LogDynamicMaterialEditor, Display, TEXT("Building Material Designer Source Preview (%s)..."), *GetName());
+	UE_LOGF(LogDynamicMaterialEditor, Display, "Building Material Designer Source Preview (%ls)...", *GetName());
 
 	UDMMaterialStage* Stage = GetStage();
 	check(Stage);

@@ -69,13 +69,13 @@ private:
 		   && PARSE_SWITCH(ManifestC)
 		   && PARSE_SWITCH(BuildVersion)))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestA, ManifestB, ManifestC, and BuildVersion are required parameters"));
+			UE_LOGF(LogBuildPatchTool, Error, "ManifestA, ManifestB, ManifestC, and BuildVersion are required parameters");
 			return false;
 		}
 
 		if (ManifestA.IsEmpty() || ManifestB.IsEmpty() || ManifestC.IsEmpty() || BuildVersion.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestA/B/C and BuildVersion arguments can't be empty"));
+			UE_LOGF(LogBuildPatchTool, Error, "ManifestA/B/C and BuildVersion arguments can't be empty");
 			return false;
 		}
 
@@ -85,7 +85,7 @@ private:
 
 		if (ManifestC == ManifestA || ManifestC == ManifestB)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestC parameter can't point to the same file as ManifestA or ManifestB"));
+			UE_LOGF(LogBuildPatchTool, Error, "ManifestC parameter can't point to the same file as ManifestA or ManifestB");
 			return false;
 		}
 
@@ -97,7 +97,7 @@ private:
 		FString ParseErrorMessage;
 		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage);
 			return false;
 		}
 
@@ -107,15 +107,15 @@ private:
 
 	void LogConfig() const
 	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for MergeManifestMode------"));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestA: %s"), *ManifestA);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestB: %s"), *ManifestB);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestC: %s"), *ManifestC);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   BuildVersion: %s"), *BuildVersion);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   MergeFileList: %s"), *MergeFileList);
+		UE_LOGF(LogBuildPatchTool, Log, "-----Configuration for MergeManifestMode------");
+		UE_LOGF(LogBuildPatchTool, Log, "   ManifestA: %ls", *ManifestA);
+		UE_LOGF(LogBuildPatchTool, Log, "   ManifestB: %ls", *ManifestB);
+		UE_LOGF(LogBuildPatchTool, Log, "   ManifestC: %ls", *ManifestC);
+		UE_LOGF(LogBuildPatchTool, Log, "   BuildVersion: %ls", *BuildVersion);
+		UE_LOGF(LogBuildPatchTool, Log, "   MergeFileList: %ls", *MergeFileList);
 		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
+			UE_LOGF(LogBuildPatchTool, Log, "   AvailableSecretId: %ls", *EncryptionSecret.Key.ToString());
 		}
 	}
 

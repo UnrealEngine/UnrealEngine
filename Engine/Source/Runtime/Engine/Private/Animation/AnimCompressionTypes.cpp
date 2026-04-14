@@ -1407,12 +1407,12 @@ void FCompressedAnimSequence::SerializeCompressedData(FArchive& Ar, bool bDDCDat
 
 		if (!BoneCompressionCodec && BoneCodecDDCHandle.Len() > 0)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("%s: Failed to find bone compression codec for DDC handle '%s'. Compressed bone data will not be available."), *DataOwner->GetPathName(), *BoneCodecDDCHandle);
+			UE_LOGF(LogAnimation, Warning, "%ls: Failed to find bone compression codec for DDC handle '%ls'. Compressed bone data will not be available.", *DataOwner->GetPathName(), *BoneCodecDDCHandle);
 		}
 
 		if (!CurveCompressionCodec && CurveCodecPath.Len() > 0)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("%s: Failed to find curve compression codec for codec path '%s'. Compressed curve data will not be available."), *DataOwner->GetPathName(), *CurveCodecPath);
+			UE_LOGF(LogAnimation, Warning, "%ls: Failed to find curve compression codec for codec path '%ls'. Compressed curve data will not be available.", *DataOwner->GetPathName(), *CurveCodecPath);
 		}
 
 		if (BoneCompressionCodec != nullptr)

@@ -40,14 +40,14 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			{
 				if (ScaleOrBias.Rank() > (Input.Rank() - Axis))
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("LayerNormalization: Scale/bias tensor rank is invalid: %d"), ScaleOrBias.Rank());
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "LayerNormalization: Scale/bias tensor rank is invalid: %d", ScaleOrBias.Rank());
 					return -1;
 				}
 				for(int DimIdx = 0; DimIdx < ScaleOrBias.Rank(); ++DimIdx)
 				{
 					if(Input.GetData()[DimIdx + Axis] != ScaleOrBias.GetData()[DimIdx] && ScaleOrBias.GetData()[DimIdx] != 1)
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("LayerNormalization: Scale/bias tensor shape not equal nor broadcastable to input's"));
+						UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "LayerNormalization: Scale/bias tensor shape not equal nor broadcastable to input's");
 						return -1;
 					}
 				}
@@ -115,7 +115,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (InputRank != OutputTensorDescs[0].GetShape().Rank())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("LayerNormalization: Output should have the same rank as the input."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "LayerNormalization: Output should have the same rank as the input.");
 				return false;
 			}
 

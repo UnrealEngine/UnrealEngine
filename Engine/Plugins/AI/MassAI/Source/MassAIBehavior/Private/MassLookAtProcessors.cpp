@@ -298,7 +298,7 @@ void UMassLookAtProcessor::FindNewGazeTarget(const UMassNavigationSubsystem& Mas
 				// This can happen if we remove entities in the system.
 				if (!EntityManager.IsEntityValid(CandidateEntity))
 				{
-					UE_LOG(LogMassBehavior, VeryVerbose, TEXT("Nearby entity is invalid, skipped."));
+					UE_LOGF(LogMassBehavior, VeryVerbose, "Nearby entity is invalid, skipped.");
 					continue;
 				}
 

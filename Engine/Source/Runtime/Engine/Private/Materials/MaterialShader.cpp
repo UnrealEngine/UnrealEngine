@@ -1885,7 +1885,7 @@ static void PrepareMaterialShaderCompileJob(EShaderPlatform Platform,
 	NewJob->Input.SharedEnvironment = MaterialEnvironment;
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 
-	UE_LOG(LogShaders, Verbose, TEXT("			%s"), ShaderType->GetName());
+	UE_LOGF(LogShaders, Verbose, "			%ls", ShaderType->GetName());
 
 	//update material shader stats
 	UpdateMaterialShaderCompilingStats(Material);
@@ -1954,7 +1954,7 @@ void FMaterialShaderType::BeginCompileShaderPipeline(
 	const TCHAR* DebugExtension)
 {
 	check(ShaderPipeline);
-	UE_LOG(LogShaders, Verbose, TEXT("	Pipeline: %s"), ShaderPipeline->GetName());
+	UE_LOGF(LogShaders, Verbose, "	Pipeline: %ls", ShaderPipeline->GetName());
 
 	// Add all the jobs as individual first, then add the dependencies into a pipeline job
 	auto* NewPipelineJob = GShaderCompilingManager->PreparePipelineCompileJob(ShaderMapJobId, FShaderPipelineCompileJobKey(ShaderPipeline, Platform, nullptr, kUniqueShaderPermutationId), Priority);
@@ -2105,9 +2105,9 @@ struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoa
 
 			if (InDataKey != DataKey)
 			{
-				UE_LOG(LogMaterial, Warning, TEXT("Shader map key recomputed from DDC data: %s"), *InDataKey);
-				UE_LOG(LogMaterial, Warning, TEXT("Shader map key from request: %s"), *DataKey);
-				UE_LOG(LogMaterial, Warning, TEXT("Cached data size %llu"), BytesReceived);
+				UE_LOGF(LogMaterial, Warning, "Shader map key recomputed from DDC data: %ls", *InDataKey);
+				UE_LOGF(LogMaterial, Warning, "Shader map key from request: %ls", *DataKey);
+				UE_LOGF(LogMaterial, Warning, "Cached data size %llu", BytesReceived);
 				checkf(false, TEXT("DDC key constructed from deserialized shadermap does not match request key!"));
 			}
 
@@ -2117,7 +2117,7 @@ struct FMaterialShaderMapAsyncLoadContext : public FMaterialShaderMap::FAsyncLoa
 			GShaderCompilerStats->AddDDCHit(1);
 
 			UE::DerivedData::FCacheKey DdcKey = GetMaterialShaderMapKey(DataKey);
-			UE_LOG(LogMaterial, Verbose, TEXT("Loaded shaders for %s from DDC (key hash: %s)"), *Material->GetAssetName(), *LexToString(DdcKey.Hash));
+			UE_LOGF(LogMaterial, Verbose, "Loaded shaders for %ls from DDC (key hash: %ls)", *Material->GetAssetName(), *LexToString(DdcKey.Hash));
 		}
 		else
 		{
@@ -2231,8 +2231,8 @@ void FMaterialShaderMap::SaveToDerivedDataCache(const FConservativeShaderParamet
 	FCacheKey Key = GetMaterialShaderMapKey(DataKey);
 
 	UE::FSharedString RequestName = GetMaterialShaderMapName(GetMaterialPath(), ShaderMapId, GetShaderPlatform());
-	UE_LOG(LogMaterial, Verbose, TEXT("Saved shaders for %s to DDC (key hash: %s)"), *RequestName, *LexToString(Key.Hash));
-	UE_LOG(LogMaterial, VeryVerbose, TEXT("Full DDC data key for %s: %s"), *RequestName, *DataKey);
+	UE_LOGF(LogMaterial, Verbose, "Saved shaders for %ls to DDC (key hash: %ls)", *RequestName, *LexToString(Key.Hash));
+	UE_LOGF(LogMaterial, VeryVerbose, "Full DDC data key for %ls: %ls", *RequestName, *DataKey);
 
 	if (!CVarMaterialShaderMapDump->GetString().IsEmpty() && CVarMaterialShaderMapDump->GetString() == GetMaterialPath())
 	{
@@ -2645,7 +2645,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 		NumShaders += NumShadersPerVF;
 		if (NumShadersPerVF > 0)
 		{
-			UE_LOG(LogShaders, Verbose, TEXT("			%s - %u shaders"), MeshLayout.VertexFactoryType->GetName(), NumShadersPerVF);
+			UE_LOGF(LogShaders, Verbose, "			%ls - %u shaders", MeshLayout.VertexFactoryType->GetName(), NumShadersPerVF);
 			NumVertexFactories++;
 		}
 	}
@@ -2737,7 +2737,7 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 		}
 	}
 
-	UE_LOG(LogShaders, Verbose, TEXT("		%u Shaders among %u VertexFactories"), NumShaders, NumVertexFactories);
+	UE_LOGF(LogShaders, Verbose, "		%u Shaders among %u VertexFactories", NumShaders, NumVertexFactories);
 
 #if ALLOW_SHADERMAP_DEBUG_DATA
 	if (IsRunningCookCommandlet())
@@ -2772,7 +2772,7 @@ void FMaterialShaderMap::Compile(
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		UE_LOG(LogMaterial, Fatal, TEXT("Trying to compile %s at run-time, which is not supported on consoles!"), *Material->GetFriendlyName());
+		UE_LOGF(LogMaterial, Fatal, "Trying to compile %ls at run-time, which is not supported on consoles!", *Material->GetFriendlyName());
 		return;
 	}
 
@@ -2874,7 +2874,7 @@ void FMaterialShaderMap::Compile(
 	// If we aren't actually compiling shaders don't print the debug message that we are compiling shaders.
 	if (PrecompileMode != EMaterialShaderPrecompileMode::None)
 	{
-		UE_LOG(LogShaders, Verbose, TEXT("	%s"), *WorkingDebugDescription);
+		UE_LOGF(LogShaders, Verbose, "	%ls", *WorkingDebugDescription);
 	}
 	NewContent->DebugDescription = *WorkingDebugDescription;
 #else
@@ -3373,7 +3373,7 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 				{
 					if (!bSilent)
 					{
-						UE_LOG(LogMaterial, Warning, TEXT("Incomplete material %s, missing FMaterialShader (%s, %d)."), *Material->GetFriendlyName(), Shader.ShaderType->GetName(), Shader.PermutationId);
+						UE_LOGF(LogMaterial, Warning, "Incomplete material %ls, missing FMaterialShader (%ls, %d).", *Material->GetFriendlyName(), Shader.ShaderType->GetName(), Shader.PermutationId);
 					}
 					return false;
 				}
@@ -3389,7 +3389,7 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 			{
 				if (!bSilent)
 				{
-					UE_LOG(LogMaterial, Warning, TEXT("Incomplete material %s, missing pipeline %s."), *Material->GetFriendlyName(), Pipeline->GetName());
+					UE_LOGF(LogMaterial, Warning, "Incomplete material %ls, missing pipeline %ls.", *Material->GetFriendlyName(), Pipeline->GetName());
 				}
 				return false;
 			}
@@ -3411,11 +3411,11 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 					{
 						if (!MeshShaderMap)
 						{
-							UE_LOG(LogMaterial, Warning, TEXT("Incomplete material %s, missing Vertex Factory %s."), *Material->GetFriendlyName(), MeshLayout.VertexFactoryType->GetName());
+							UE_LOGF(LogMaterial, Warning, "Incomplete material %ls, missing Vertex Factory %ls.", *Material->GetFriendlyName(), MeshLayout.VertexFactoryType->GetName());
 						}
 						else
 						{
-							UE_LOG(LogMaterial, Warning, TEXT("Incomplete material %s, missing (%s, %d) from %s."), *Material->GetFriendlyName(), Shader.ShaderType->GetName(), Shader.PermutationId, MeshLayout.VertexFactoryType->GetName());
+							UE_LOGF(LogMaterial, Warning, "Incomplete material %ls, missing (%ls, %d) from %ls.", *Material->GetFriendlyName(), Shader.ShaderType->GetName(), Shader.PermutationId, MeshLayout.VertexFactoryType->GetName());
 						}
 					}
 					return false;
@@ -3433,11 +3433,11 @@ bool FMaterialShaderMap::IsComplete(const FMaterial* Material, bool bSilent)
 					{
 						if (!MeshShaderMap)
 						{
-							UE_LOG(LogMaterial, Warning, TEXT("Incomplete material %s, missing Vertex Factory %s."), *Material->GetFriendlyName(), MeshLayout.VertexFactoryType->GetName());
+							UE_LOGF(LogMaterial, Warning, "Incomplete material %ls, missing Vertex Factory %ls.", *Material->GetFriendlyName(), MeshLayout.VertexFactoryType->GetName());
 						}
 						else
 						{
-							UE_LOG(LogMaterial, Warning, TEXT("Incomplete material %s, missing pipeline %s from %s."), *Material->GetFriendlyName(), Pipeline->GetName(), MeshLayout.VertexFactoryType->GetName());
+							UE_LOGF(LogMaterial, Warning, "Incomplete material %ls, missing pipeline %ls from %ls.", *Material->GetFriendlyName(), Pipeline->GetName(), MeshLayout.VertexFactoryType->GetName());
 						}
 					}
 					return false;

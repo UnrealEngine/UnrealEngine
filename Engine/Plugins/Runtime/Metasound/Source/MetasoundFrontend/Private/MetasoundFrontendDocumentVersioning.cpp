@@ -1285,7 +1285,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return;
 			}
 
-			UE_LOG(LogMetaSound, Verbose, TEXT("Beginning async versioning for %s"), *AssetPath.ToString());
+			UE_LOGF(LogMetaSound, Verbose, "Beginning async versioning for %ls", *AssetPath.ToString());
 			InMetaSound.SetInternalFlags(EInternalObjectFlags::Async);
 			FTaskData NewTaskData
 			{

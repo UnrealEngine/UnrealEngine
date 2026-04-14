@@ -33,7 +33,7 @@ void FAESHandlerComponent::SetEncryptionData(const FEncryptionData& EncryptionDa
 {
 	if (EncryptionData.Key.Num() != KeySizeInBytes)
 	{
-		UE_LOG(PacketHandlerLog, Log, TEXT("FAESHandlerComponent::SetEncryptionKey. NewKey is not %d bytes long, ignoring."), KeySizeInBytes);
+		UE_LOGF(PacketHandlerLog, Log, "FAESHandlerComponent::SetEncryptionKey. NewKey is not %d bytes long, ignoring.", KeySizeInBytes);
 		return;
 	}
 
@@ -81,7 +81,7 @@ void FAESHandlerComponent::Incoming(FBitReader& Packet)
 			// If the key hasn't been set yet, we can't decrypt, so ignore this packet. We don't set an error in this case because it may just be an out-of-order packet.
 			if (Key.Num() == 0)
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESHandlerComponent::Incoming: received encrypted packet before key was set, ignoring."));
+				UE_LOGF(PacketHandlerLog, Log, "FAESHandlerComponent::Incoming: received encrypted packet before key was set, ignoring.");
 				Packet.SetData(nullptr, 0);
 				return;
 			}
@@ -95,21 +95,21 @@ void FAESHandlerComponent::Incoming(FBitReader& Packet)
 			}
 			else
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESHandlerComponent::Incoming: missing ciphertext"));
+				UE_LOGF(PacketHandlerLog, Log, "FAESHandlerComponent::Incoming: missing ciphertext");
 				Packet.SetError();
 				return;
 			}
 
 			Packet.SerializeBits(Ciphertext.GetData(), Packet.GetBitsLeft());
 
-			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("AES packet handler received %ld bytes before decryption."), Ciphertext.Num());
+			UE_LOGF(PacketHandlerLog, VeryVerbose, "AES packet handler received %ld bytes before decryption.", Ciphertext.Num());
 
 			EPlatformCryptoResult DecryptResult = EPlatformCryptoResult::Failure;
 			TArray<uint8> Plaintext = EncryptionContext->Decrypt_AES_256_ECB(Ciphertext, Key, DecryptResult);
 
 			if (DecryptResult == EPlatformCryptoResult::Failure)
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESHandlerComponent::Incoming: failed to decrypt packet."));
+				UE_LOGF(PacketHandlerLog, Log, "FAESHandlerComponent::Incoming: failed to decrypt packet.");
 				Packet.SetError();
 				return;
 			}
@@ -134,13 +134,13 @@ void FAESHandlerComponent::Incoming(FBitReader& Packet)
 					BitSize--;
 				}
 
-				UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("  Have %d bits after decryption."), BitSize);
+				UE_LOGF(PacketHandlerLog, VeryVerbose, "  Have %d bits after decryption.", BitSize);
 
 				Packet.SetData(MoveTemp(Plaintext), BitSize);
 			}
 			else
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESHandlerComponent::Incoming: malformed packet, last byte was 0."));
+				UE_LOGF(PacketHandlerLog, Log, "FAESHandlerComponent::Incoming: malformed packet, last byte was 0.");
 				Packet.SetError();
 			}
 		}
@@ -160,14 +160,14 @@ void FAESHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits
 
 		if (NewPacket.IsError())
 		{
-			UE_LOG(PacketHandlerLog, Log, TEXT("FAESHandlerComponent::Outgoing: failed to write encryption bit."));
+			UE_LOGF(PacketHandlerLog, Log, "FAESHandlerComponent::Outgoing: failed to write encryption bit.");
 			Packet.SetError();
 			return;
 		}
 
 		if (bEncryptionEnabled)
 		{
-			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("AES packet handler sending %ld bits before encryption."), Packet.GetNumBits());
+			UE_LOGF(PacketHandlerLog, VeryVerbose, "AES packet handler sending %ld bits before encryption.", Packet.GetNumBits());
 
 			// Write a termination bit so that the receiving side can calculate the exact number of bits sent.
 			// Same technique used in UNetConnection.
@@ -175,7 +175,7 @@ void FAESHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits
 
 			if (Packet.IsError())
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESHandlerComponent::Outgoing: failed to write termination bit."));
+				UE_LOGF(PacketHandlerLog, Log, "FAESHandlerComponent::Outgoing: failed to write termination bit.");
 				return;
 			}
 
@@ -184,7 +184,7 @@ void FAESHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits
 
 			if (EncryptResult == EPlatformCryptoResult::Failure)
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESHandlerComponent::Outgoing: failed to encrypt packet."));
+				UE_LOGF(PacketHandlerLog, Log, "FAESHandlerComponent::Outgoing: failed to encrypt packet.");
 				Packet.SetError();
 				return;
 			}
@@ -194,12 +194,12 @@ void FAESHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Traits
 
 				if (NewPacket.IsError())
 				{
-					UE_LOG(PacketHandlerLog, Log, TEXT("FAESHandlerComponent::Outgoing: failed to write ciphertext to packet."));
+					UE_LOGF(PacketHandlerLog, Log, "FAESHandlerComponent::Outgoing: failed to write ciphertext to packet.");
 					Packet.SetError();
 					return;
 				}
 
-				UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("  AES packet handler sending %d bytes after encryption."), NewPacket.GetNumBytes());
+				UE_LOGF(PacketHandlerLog, VeryVerbose, "  AES packet handler sending %d bytes after encryption.", NewPacket.GetNumBytes());
 			}
 		}
 		else

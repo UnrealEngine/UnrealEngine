@@ -19,8 +19,8 @@ FSharedStruct USceneStateEventSchemaObject::CreateEvent(FInstancedStruct&& InEve
 	}
 	else
 	{
-		UE_CLOG(InEventData.IsValid(), LogSceneStateEvent, Error, TEXT("Event Data '%s' does not match Schema struct '%s'. "
-			"Event will be initialized with Schema default values.")
+		UE_CLOGF(InEventData.IsValid(), LogSceneStateEvent, Error, "Event Data '%ls' does not match Schema struct '%ls'. "
+			"Event will be initialized with Schema default values."
 			, *GetNameSafe(InEventData.GetScriptStruct())
 			, *Name.ToString());
 
@@ -28,7 +28,7 @@ FSharedStruct USceneStateEventSchemaObject::CreateEvent(FInstancedStruct&& InEve
 		Event.Data.InitializeAs(Struct);
 	}
 
-	UE_LOG(LogSceneStateEvent, Verbose, TEXT("Event '%s' has been created"), *Name.ToString());
+	UE_LOGF(LogSceneStateEvent, Verbose, "Event '%ls' has been created", *Name.ToString());
 	return EventStruct;
 }
 

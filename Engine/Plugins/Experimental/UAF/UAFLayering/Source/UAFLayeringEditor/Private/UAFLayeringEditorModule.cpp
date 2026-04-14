@@ -89,7 +89,7 @@ void FUAFLayeringEditorModule::GetBreadcrumbTrail(const UE::Workspace::FWorkspac
 	UUAFLayerStack* LayerStack = InContext.Document.GetTypedObject<UUAFLayerStack>();
 	if (!LayerStack)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Tried to get breadcrumb trail for LayerStack asset but object was not a LayerStack"));
+		UE_LOGF(LogAnimation, Error, "Tried to get breadcrumb trail for LayerStack asset but object was not a LayerStack");
 		return;
 	}
 

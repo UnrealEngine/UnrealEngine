@@ -34,7 +34,7 @@ namespace UE::DataLinkOAuth::Private
 		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 		if (!SocketSubsystem)
 		{
-			UE_LOG(LogDataLinkOAuth, Error, TEXT("Find Unused Port failed. Invalid Socket Subsystem"));
+			UE_LOGF(LogDataLinkOAuth, Error, "Find Unused Port failed. Invalid Socket Subsystem");
 			return false;
 		}
 
@@ -47,7 +47,7 @@ namespace UE::DataLinkOAuth::Private
 		FSocket* Socket = SocketSubsystem->CreateSocket(NAME_Stream, SocketDescription, InternetAddress->GetProtocolType());
 		if (!Socket)
 		{
-			UE_LOG(LogDataLinkOAuth, Error, TEXT("Find Unused Port failed. Could not create Socket [%s, %s]")
+			UE_LOGF(LogDataLinkOAuth, Error, "Find Unused Port failed. Could not create Socket [%ls, %ls]"
 				, SocketDescription
 				, *InternetAddress->ToString(/*bAppendPort*/false));
 			return false;
@@ -55,7 +55,7 @@ namespace UE::DataLinkOAuth::Private
 
 		if (!Socket->Bind(*InternetAddress))
 		{
-			UE_LOG(LogDataLinkOAuth, Error, TEXT("Find Unused Port failed. Failed to Bind Socket [%s, %s]")
+			UE_LOGF(LogDataLinkOAuth, Error, "Find Unused Port failed. Failed to Bind Socket [%ls, %ls]"
 				, SocketDescription
 				, *InternetAddress->ToString(/*bAppendPort*/false));
 			return false;
@@ -73,7 +73,7 @@ namespace UE::DataLinkOAuth::Private
 		const TSharedPtr<IHttpRouter> Router = FHttpServerModule::Get().GetHttpRouter(InListenPort, /*bFailOnBindFailure*/true);
 		if (!Router.IsValid())
 		{
-			UE_LOG(LogDataLinkOAuth, Error, TEXT("Start Listening failed. Could not get HTTP Router for port %d."), InListenPort);
+			UE_LOGF(LogDataLinkOAuth, Error, "Start Listening failed. Could not get HTTP Router for port %d.", InListenPort);
 			return FDataLinkOAuthHandle();
 		}
 
@@ -96,14 +96,14 @@ bool UE::DataLinkOAuth::RequestAuthorization(const FAuthRequestParams& InParams)
 	UDataLinkOAuthSubsystem* OAuthSubsystem = UDataLinkOAuthSubsystem::Get();
 	if (!OAuthSubsystem)
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("Start Listening failed. Invalid OAuth Subsystem."));
+		UE_LOGF(LogDataLinkOAuth, Error, "Start Listening failed. Invalid OAuth Subsystem.");
 		return false;
 	}
 
 	int32 ListenPort;
 	if (! Private::FindUnusedPort(ListenPort))
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("Start Listening failed. Could not find unused port."));
+		UE_LOGF(LogDataLinkOAuth, Error, "Start Listening failed. Could not find unused port.");
 		return false;
 	}
 

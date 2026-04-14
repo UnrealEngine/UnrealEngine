@@ -142,7 +142,7 @@ void FGeometryMaskEditorModule::ExecuteFlush(const TArray<FString>& InArgs)
 				{
 					ActiveCanvasNum += GeometryMaskSubsystem->GetCanvasNames(Level).Num();
 				}
-				UE_LOG(LogGeometryMaskEditor, Display, TEXT("%u canvas's removed because they had no writers - %u canvas's remaining."), RemovedCanvasNum, ActiveCanvasNum);
+				UE_LOGF(LogGeometryMaskEditor, Display, "%u canvas's removed because they had no writers - %u canvas's remaining.", RemovedCanvasNum, ActiveCanvasNum);
 			}
 		}
 	}

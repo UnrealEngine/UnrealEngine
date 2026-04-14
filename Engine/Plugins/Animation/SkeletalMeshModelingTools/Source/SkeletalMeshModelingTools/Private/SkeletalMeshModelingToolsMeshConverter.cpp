@@ -31,11 +31,11 @@ static void ShowEditorMessage(ELogVerbosity::Type InMessageType, const FText& In
 	switch(InMessageType)
 	{
 	case ELogVerbosity::Warning:
-		UE_LOG(LogSkeletalMeshModelingToolsMeshConverter, Warning, TEXT("%s"), InLogMessage ? *InLogMessage->ToString() : *InMessage.ToString());
+		UE_LOGF(LogSkeletalMeshModelingToolsMeshConverter, Warning, "%ls", InLogMessage ? *InLogMessage->ToString() : *InMessage.ToString());
 		break;
 	case ELogVerbosity::Error:
 		State = SNotificationItem::CS_Fail;
-		UE_LOG(LogSkeletalMeshModelingToolsMeshConverter, Error, TEXT("%s"), InLogMessage ? *InLogMessage->ToString() : *InMessage.ToString());
+		UE_LOGF(LogSkeletalMeshModelingToolsMeshConverter, Error, "%ls", InLogMessage ? *InLogMessage->ToString() : *InMessage.ToString());
 		break;
 	default:
 		checkNoEntry();
@@ -272,7 +272,7 @@ static bool ConvertSingleMeshToSkeletalMesh(
 			Skeleton = Cast<USkeleton>(InOptions->Skeleton.ResolveObject());
 			if (!Skeleton)
 			{
-				UE_LOG(LogSkeletalMeshModelingToolsMeshConverter, Error, TEXT("No valid skeleton given as a reference. Aborting conversion."));
+				UE_LOGF(LogSkeletalMeshModelingToolsMeshConverter, Error, "No valid skeleton given as a reference. Aborting conversion.");
 				return false;
 			}
 			ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
@@ -284,7 +284,7 @@ static bool ConvertSingleMeshToSkeletalMesh(
 			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InOptions->SkeletalMesh.ResolveObject());
 			if (!SkeletalMesh)
 			{
-				UE_LOG(LogSkeletalMeshModelingToolsMeshConverter, Error, TEXT("No valid skeletal mesh given as reference. Aborting conversion."));
+				UE_LOGF(LogSkeletalMeshModelingToolsMeshConverter, Error, "No valid skeletal mesh given as reference. Aborting conversion.");
 				return false;
 			}
 			Skeleton = SkeletalMesh->GetSkeleton();

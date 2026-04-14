@@ -25,20 +25,20 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVChessboardDetectCorners(const UText
 #if WITH_OPENCV
 	if (InRenderTarget == nullptr)
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVChessboardDetectCorners: Invalid InRenderTarget"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVChessboardDetectCorners: Invalid InRenderTarget");
 		return 0;
 	}
 
 	if (InRenderTarget->RenderTargetFormat != ETextureRenderTargetFormat::RTF_RGBA8)
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVChessboardDetectCorners: Invalid InRenderTarget texture format - only RGBA8 is currently supported"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVChessboardDetectCorners: Invalid InRenderTarget texture format - only RGBA8 is currently supported");
 		return 0;
 	}
 
 	FRenderTarget* RenderTarget = ((UTextureRenderTarget2D*)InRenderTarget)->GameThread_GetRenderTargetResource();
 	if (RenderTarget == nullptr)
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVChessboardDetectCorners: Can't get render target resource from InRenderTarget"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVChessboardDetectCorners: Can't get render target resource from InRenderTarget");
 		return 0;
 	}
 
@@ -46,7 +46,7 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVChessboardDetectCorners(const UText
 	TArray<FColor> Pixels;
 	if (!RenderTarget->ReadPixels(Pixels))
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVChessboardDetectCorners: Failed to read pixels from RenderTarget"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVChessboardDetectCorners: Failed to read pixels from RenderTarget");
 		return 0;
 	}
 
@@ -54,7 +54,7 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVChessboardDetectCorners(const UText
 	const FIntPoint Size = RenderTarget->GetSizeXY();
 	if ((Size.X <= 0) || (Size.Y <= 0) || (Pixels.Num() != (Size.X * Size.Y)))
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVChessboardDetectCorners: Invalid number of pixels read from RenderTarget"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVChessboardDetectCorners: Invalid number of pixels read from RenderTarget");
 		return 0;
 	}
 
@@ -104,7 +104,7 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVChessboardDetectCorners(const UText
 	return NumCornersFound;
 #else
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVChessboardDetectCorners: Requires OpenCV"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVChessboardDetectCorners: Requires OpenCV");
 		return 0;
 	}
 #endif	// WITH_OPENCV
@@ -115,7 +115,7 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVArucoDetectMarkers(const UTextureRe
 #if WITH_OPENCV
 	if (InRenderTarget == nullptr)
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVArucoDetectMarkers: Invalid InRenderTarget"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVArucoDetectMarkers: Invalid InRenderTarget");
 		return 0;
 	}
 
@@ -123,21 +123,21 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVArucoDetectMarkers(const UTextureRe
 	{
 		if (InMarkerLengthInMeters <= 0.0)
 		{
-			UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVArucoDetectMarkers: bEstimatePose specified, but InMarkerLengthInMeters is <= 0"));
+			UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVArucoDetectMarkers: bEstimatePose specified, but InMarkerLengthInMeters is <= 0");
 			return 0;
 		}
 	}
 
 	if (InRenderTarget->RenderTargetFormat != ETextureRenderTargetFormat::RTF_RGBA8)
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVArucoDetectMarkers: Invalid InRenderTarget texture format - only RGBA8 is currently supported"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVArucoDetectMarkers: Invalid InRenderTarget texture format - only RGBA8 is currently supported");
 		return 0;
 	}
 
 	FRenderTarget* RenderTarget = ((UTextureRenderTarget2D*)InRenderTarget)->GameThread_GetRenderTargetResource();
 	if (RenderTarget == nullptr)
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVArucoDetectMarkers: Can't get render target resource from InRenderTarget"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVArucoDetectMarkers: Can't get render target resource from InRenderTarget");
 		return 0;
 	}
 
@@ -145,7 +145,7 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVArucoDetectMarkers(const UTextureRe
 	TArray<FColor> Pixels;
 	if (!RenderTarget->ReadPixels(Pixels))
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVArucoDetectMarkers: Failed to read pixels from RenderTarget"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVArucoDetectMarkers: Failed to read pixels from RenderTarget");
 		return 0;
 	}
 
@@ -153,7 +153,7 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVArucoDetectMarkers(const UTextureRe
 	const FIntPoint Size = RenderTarget->GetSizeXY();
 	if ((Size.X <= 0) || (Size.Y <= 0) || (Pixels.Num() != (Size.X * Size.Y)))
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVArucoDetectMarkers: Invalid number of pixels read from RenderTarget"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVArucoDetectMarkers: Invalid number of pixels read from RenderTarget");
 		return 0;
 	}
 
@@ -215,7 +215,7 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVArucoDetectMarkers(const UTextureRe
 		// Validate all return data
 		if (NumMarkersFound != MarkerCorners.size())
 		{
-			UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVArucoDetectMarkers: Number of detected MarkerIds and MarkerCorners don't match"));
+			UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVArucoDetectMarkers: Number of detected MarkerIds and MarkerCorners don't match");
 			return 0;
 		}
 
@@ -223,7 +223,7 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVArucoDetectMarkers(const UTextureRe
 		{
 			if (Corner.size() != kMaxCorners)
 			{
-				UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVArucoDetectMarkers: Number of detected corners per marker must be exactly %d"), kMaxCorners);
+				UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVArucoDetectMarkers: Number of detected corners per marker must be exactly %d", kMaxCorners);
 				return 0;
 			}
 		}
@@ -308,7 +308,7 @@ int32 UOpenCVBlueprintFunctionLibrary::OpenCVArucoDetectMarkers(const UTextureRe
 	return NumMarkersFound;
 #else
 	{
-		UE_LOG(LogOpenCVBlueprintFunctionLibrary, Error, TEXT("OpenCVArucoDetectMarkers: Requires OpenCV"));
+		UE_LOGF(LogOpenCVBlueprintFunctionLibrary, Error, "OpenCVArucoDetectMarkers: Requires OpenCV");
 		return 0;
 	}
 #endif	// WITH_OPENCV

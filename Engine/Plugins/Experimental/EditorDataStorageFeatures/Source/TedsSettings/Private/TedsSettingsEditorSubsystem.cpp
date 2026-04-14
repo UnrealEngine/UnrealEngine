@@ -62,7 +62,7 @@ void UTedsSettingsEditorSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 {
 	Super::Initialize(Collection);
 
-	UE_LOG(LogTedsSettings, Log, TEXT("UTedsSettingsEditorSubsystem::Initialize"));
+	UE_LOGF(LogTedsSettings, Log, "UTedsSettingsEditorSubsystem::Initialize");
 
 	UE::Editor::Settings::Private::CVarTedsSettingsEnable->SetOnChangedCallback(
 		FConsoleVariableDelegate::CreateLambda([this](IConsoleVariable* Variable)
@@ -89,7 +89,7 @@ void UTedsSettingsEditorSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 
 void UTedsSettingsEditorSubsystem::Deinitialize()
 {
-	UE_LOG(LogTedsSettings, Log, TEXT("UTedsSettingsEditorSubsystem::Deinitialize"));
+	UE_LOGF(LogTedsSettings, Log, "UTedsSettingsEditorSubsystem::Deinitialize");
 
 	if (UE::Editor::Settings::Private::CVarTedsSettingsEnable.GetValueOnGameThread())
 	{

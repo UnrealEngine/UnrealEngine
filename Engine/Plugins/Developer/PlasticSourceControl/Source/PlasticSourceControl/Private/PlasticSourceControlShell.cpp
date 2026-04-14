@@ -96,13 +96,13 @@ static bool _StartBackgroundPlasticShell(const FString& InPathToPlasticBinary, c
 
 	if (!ShellProcessHandle.IsValid())
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("Failed to launch 'cm shell'")); // not a bug, just no Unity Version Control cli found
+		UE_LOGF(LogSourceControl, Warning, "Failed to launch 'cm shell'"); // not a bug, just no Unity Version Control cli found
 		_CleanupBackgroundCommandLineShell();
 	}
 	else
 	{
 		const double ElapsedTime = (FPlatformTime::Seconds() - StartTimestamp);
-		UE_LOG(LogSourceControl, Verbose, TEXT("_StartBackgroundPlasticShell: '%s %s' ok (in %.3lfs, handle %d)"), *InPathToPlasticBinary, *FullCommand, ElapsedTime, ShellProcessHandle.Get());
+		UE_LOGF(LogSourceControl, Verbose, "_StartBackgroundPlasticShell: '%ls %ls' ok (in %.3lfs, handle %d)", *InPathToPlasticBinary, *FullCommand, ElapsedTime, ShellProcessHandle.Get());
 		ShellCommandCounter = 0;
 		ShellCumulatedTime = ElapsedTime;
 	}
@@ -122,13 +122,13 @@ static void _ExitBackgroundCommandLineShell(const bool bInForceExit = false)
 		{
 			if (bInForceExit)
 			{
-				UE_LOG(LogSourceControl, Verbose, TEXT("_ExitBackgroundCommandLineShell: TerminateProc"));
+				UE_LOGF(LogSourceControl, Verbose, "_ExitBackgroundCommandLineShell: TerminateProc");
 				FPlatformProcess::TerminateProc(ShellProcessHandle);
 			}
 			else
 			{
 				// Tell the 'cm shell' to exit
-				UE_LOG(LogSourceControl, Verbose, TEXT("_ExitBackgroundCommandLineShell: exit..."));
+				UE_LOGF(LogSourceControl, Verbose, "_ExitBackgroundCommandLineShell: exit...");
 				FPlatformProcess::WritePipe(ShellInputPipeWrite, TEXT("exit"));
 				// And wait up to one second for its termination
 				const double Timeout = 1.0;
@@ -137,7 +137,7 @@ static void _ExitBackgroundCommandLineShell(const bool bInForceExit = false)
 				{
 					if ((FPlatformTime::Seconds() - StartTimestamp) > Timeout)
 					{
-						UE_LOG(LogSourceControl, Warning, TEXT("_ExitBackgroundCommandLineShell: cm shell didn't stop gracefully in %lfs."), Timeout);
+						UE_LOGF(LogSourceControl, Warning, "_ExitBackgroundCommandLineShell: cm shell didn't stop gracefully in %lfs.", Timeout);
 						FPlatformProcess::TerminateProc(ShellProcessHandle);
 						break;
 					}
@@ -147,7 +147,7 @@ static void _ExitBackgroundCommandLineShell(const bool bInForceExit = false)
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Verbose, TEXT("_ExitBackgroundCommandLineShell: 'cm shell' already stopped"));
+			UE_LOGF(LogSourceControl, Verbose, "_ExitBackgroundCommandLineShell: 'cm shell' already stopped");
 		}
 		FPlatformProcess::CloseProc(ShellProcessHandle);
 		_CleanupBackgroundCommandLineShell();
@@ -178,7 +178,7 @@ static bool _RunCommandInternal(const FString& InCommand, const TArray<FString>&
 	// Detect previous crash of cm.exe and restart 'cm shell'
 	if (!FPlatformProcess::IsProcRunning(ShellProcessHandle))
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("RunCommand: 'cm shell' has stopped. Restarting!"));
+		UE_LOGF(LogSourceControl, Warning, "RunCommand: 'cm shell' has stopped. Restarting!");
 		_RestartBackgroundCommandLineShell();
 	}
 
@@ -197,7 +197,7 @@ static bool _RunCommandInternal(const FString& InCommand, const TArray<FString>&
 		FullCommand += TEXT("\"");
 	}
 	const FString LoggableCommand = FullCommand.Left(256); // Limit command log size to 256 characters
-	UE_LOG(LogSourceControl, Verbose, TEXT("RunCommand: '%s' (%d chars, %d files)"), *LoggableCommand, FullCommand.Len()+1, InFiles.Num());
+	UE_LOGF(LogSourceControl, Verbose, "RunCommand: '%ls' (%d chars, %d files)", *LoggableCommand, FullCommand.Len()+1, InFiles.Num());
 	FullCommand += TEXT('\n'); // Finalize the command line
 
 	// Send command to 'cm shell' process in UTF-8
@@ -253,14 +253,14 @@ static bool _RunCommandInternal(const FString& InCommand, const TArray<FString>&
 		else if ((FPlatformTime::Seconds() - LastLog > LogInterval) && (PreviousLogLen < OutResults.Len()))
 		{
 			// In case of long running operation, start to print intermediate output from cm shell (like percentage of progress)
-			UE_LOG(LogSourceControl, Log, TEXT("RunCommand: '%s' in progress for %.3lfs... (%d chars):\n%s"), *InCommand, (FPlatformTime::Seconds() - StartTimestamp), OutResults.Len() - PreviousLogLen, *OutResults.Mid(PreviousLogLen));
+			UE_LOGF(LogSourceControl, Log, "RunCommand: '%ls' in progress for %.3lfs... (%d chars):\n%ls", *InCommand, (FPlatformTime::Seconds() - StartTimestamp), OutResults.Len() - PreviousLogLen, *OutResults.Mid(PreviousLogLen));
 			PreviousLogLen = OutResults.Len();
 			LastLog = FPlatformTime::Seconds(); // freshen the timestamp of last log
 		}
 		else if (FPlatformTime::Seconds() - LastActivity > Timeout)
 		{
 			// In case of timeout, ask the blocking 'cm shell' process to exit, detach from it and restart it immediately
-			UE_LOG(LogSourceControl, Error, TEXT("RunCommand: '%s' TIMEOUT after %.3lfs output (%d chars):\n%s"), *InCommand, (FPlatformTime::Seconds() - StartTimestamp), OutResults.Len(), *OutResults.Mid(PreviousLogLen));
+			UE_LOGF(LogSourceControl, Error, "RunCommand: '%ls' TIMEOUT after %.3lfs output (%d chars):\n%ls", *InCommand, (FPlatformTime::Seconds() - StartTimestamp), OutResults.Len(), *OutResults.Mid(PreviousLogLen));
 			_RestartBackgroundCommandLineShell(true);
 			// Return output results as error so they get propagated to the Message Log window
 			OutErrors = MoveTemp(OutResults);
@@ -268,7 +268,7 @@ static bool _RunCommandInternal(const FString& InCommand, const TArray<FString>&
 		}
 		else if (IsEngineExitRequested())
 		{
-			UE_LOG(LogSourceControl, Warning, TEXT("RunCommand: '%s' Engine Exit was requested after %.3lfs output (%d chars):\n%s"), *InCommand, (FPlatformTime::Seconds() - StartTimestamp), OutResults.Len() - PreviousLogLen, *OutResults.Mid(PreviousLogLen));
+			UE_LOGF(LogSourceControl, Warning, "RunCommand: '%ls' Engine Exit was requested after %.3lfs output (%d chars):\n%ls", *InCommand, (FPlatformTime::Seconds() - StartTimestamp), OutResults.Len() - PreviousLogLen, *OutResults.Mid(PreviousLogLen));
 			_ExitBackgroundCommandLineShell();
 		}
 
@@ -282,28 +282,28 @@ static bool _RunCommandInternal(const FString& InCommand, const TArray<FString>&
 		if (!FPlatformProcess::IsProcRunning(ShellProcessHandle))
 		{
 			// 'cm shell' normally only terminates in case of 'exit' command. Will restart on next command.
-			UE_LOG(LogSourceControl, Error, TEXT("RunCommand: '%s' 'cm shell' stopped after %.3lfs output (%d chars):\n%s"), *LoggableCommand, ElapsedTime, OutResults.Len(), *OutResults.Left(4096)); // Limit result size to 4096 characters
+			UE_LOGF(LogSourceControl, Error, "RunCommand: '%ls' 'cm shell' stopped after %.3lfs output (%d chars):\n%ls", *LoggableCommand, ElapsedTime, OutResults.Len(), *OutResults.Left(4096)); // Limit result size to 4096 characters
 		}
 		else if (!bResult)
 		{
-			UE_LOG(LogSourceControl, Warning, TEXT("RunCommand: '%s' (in %.3lfs) output (%d chars):\n%s"), *LoggableCommand, ElapsedTime, OutResults.Len(), *OutResults.Left(4096)); // Limit result size to 4096 characters
+			UE_LOGF(LogSourceControl, Warning, "RunCommand: '%ls' (in %.3lfs) output (%d chars):\n%ls", *LoggableCommand, ElapsedTime, OutResults.Len(), *OutResults.Left(4096)); // Limit result size to 4096 characters
 		}
 		else
 		{
 			if (PreviousLogLen > 0)
 			{
-				UE_LOG(LogSourceControl, Log, TEXT("RunCommand: '%s' (in %.3lfs) output (%d chars):\n%s"), *LoggableCommand, ElapsedTime, OutResults.Len(), *OutResults.Mid(PreviousLogLen).Left(4096)); // Limit result size to 4096 characters
+				UE_LOGF(LogSourceControl, Log, "RunCommand: '%ls' (in %.3lfs) output (%d chars):\n%ls", *LoggableCommand, ElapsedTime, OutResults.Len(), *OutResults.Mid(PreviousLogLen).Left(4096)); // Limit result size to 4096 characters
 			}
 			else
 			{
 				if (OutResults.Len() <= 200) // Limit result size to 200 characters
 				{
-					UE_LOG(LogSourceControl, Log, TEXT("RunCommand: '%s' (in %.3lfs) output (%d chars):\n%s"), *LoggableCommand, ElapsedTime, OutResults.Len(), *OutResults);
+					UE_LOGF(LogSourceControl, Log, "RunCommand: '%ls' (in %.3lfs) output (%d chars):\n%ls", *LoggableCommand, ElapsedTime, OutResults.Len(), *OutResults);
 				}
 				else
 				{
-					UE_LOG(LogSourceControl, Log, TEXT("RunCommand: '%s' (in %.3lfs) (output %d chars not displayed)"), *LoggableCommand, ElapsedTime, OutResults.Len());
-					UE_LOG(LogSourceControl, Verbose, TEXT("\n%s"), *OutResults.Left(4096));; // Limit result size to 4096 characters
+					UE_LOGF(LogSourceControl, Log, "RunCommand: '%ls' (in %.3lfs) (output %d chars not displayed)", *LoggableCommand, ElapsedTime, OutResults.Len());
+					UE_LOGF(LogSourceControl, Verbose, "\n%ls", *OutResults.Left(4096));; // Limit result size to 4096 characters
 				}
 			}
 		}
@@ -315,7 +315,7 @@ static bool _RunCommandInternal(const FString& InCommand, const TArray<FString>&
 	}
 
 	ShellCumulatedTime += ElapsedTime;
-	UE_LOG(LogSourceControl, Verbose, TEXT("RunCommand: cumulated time spent in shell: %.3lfs (count %d)"), ShellCumulatedTime, ShellCommandCounter);
+	UE_LOGF(LogSourceControl, Verbose, "RunCommand: cumulated time spent in shell: %.3lfs (count %d)", ShellCumulatedTime, ShellCommandCounter);
 
 	return bResult;
 }

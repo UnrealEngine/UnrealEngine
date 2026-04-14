@@ -42,8 +42,8 @@ namespace UE::TmvMediaEditor::TranscodeTask
 
 			if (FoundFiles.IsEmpty())
 			{
-				UE_LOG(LogTmvMediaEditor, Warning,
-					TEXT("MakeOrUpdateMediaSourceAsset: No output files found in '%s'; skipping media source creation."),
+				UE_LOGF(LogTmvMediaEditor, Warning,
+					"MakeOrUpdateMediaSourceAsset: No output files found in '%ls'; skipping media source creation.",
 					*InMediaPath);
 				return nullptr;
 			}
@@ -54,8 +54,8 @@ namespace UE::TmvMediaEditor::TranscodeTask
 		// Make sure the resolved file path exists
 		if (!FPaths::FileExists(ResolvedFilePath))
 		{
-			UE_LOG(LogTmvMediaEditor, Warning,
-				TEXT("MakeOrUpdateMediaSourceAsset: '%s' does not exist; skipping media source creation."),
+			UE_LOGF(LogTmvMediaEditor, Warning,
+				"MakeOrUpdateMediaSourceAsset: '%ls' does not exist; skipping media source creation.",
 				*ResolvedFilePath);
 			return nullptr;
 		}
@@ -63,8 +63,8 @@ namespace UE::TmvMediaEditor::TranscodeTask
 		UMediaSource* MediaSource = UMediaSource::SpawnMediaSourceForString(ResolvedFilePath, InPackage);
 		if (!MediaSource)
 		{
-			UE_LOG(LogTmvMediaEditor, Warning,
-				TEXT("MakeOrUpdateMediaSourceAsset: SpawnMediaSourceForString returned null for '%s'."),
+			UE_LOGF(LogTmvMediaEditor, Warning,
+				"MakeOrUpdateMediaSourceAsset: SpawnMediaSourceForString returned null for '%ls'.",
 				*ResolvedFilePath);
 			return nullptr;
 		}
@@ -135,8 +135,8 @@ namespace UE::TmvMediaEditor::TranscodeTask
 
 		if (!bFoundPath)
 		{
-			UE_LOG(LogTmvMediaEditor, Warning,
-				TEXT("SetMediaSourceSequencePath: \"%s\" signature has changed; \"Path\" param not found on \"%s\"."),
+			UE_LOGF(LogTmvMediaEditor, Warning,
+				"SetMediaSourceSequencePath: \"%ls\" signature has changed; \"Path\" param not found on \"%ls\".",
 				*Func->GetName(), *InMediaSource->GetClass()->GetName());
 		}
 		else
@@ -242,7 +242,7 @@ namespace UE::TmvMediaEditor::TranscodeTask
 
 			if (!MediaSourcePackage)
 			{
-				UE_LOG(LogTmvMediaEditor, Error, TEXT("Unable to create media source \"%s\" ... "), *FullMediaSourcePath);
+				UE_LOGF(LogTmvMediaEditor, Error, "Unable to create media source \"%ls\" ... ", *FullMediaSourcePath);
 				return;
 			}
 			
@@ -308,7 +308,7 @@ namespace UE::TmvMediaEditor::TranscodeTask
 				// Consolidate in memory objects to update references, etc.
 				if (!DiscardedMediaSourcesToConsolidate.IsEmpty())
 				{
-					UE_LOG(LogTmvMediaEditor, Log, TEXT("Consolidating references to new media source \"%s\" ... "), *FullMediaSourcePath);
+					UE_LOGF(LogTmvMediaEditor, Log, "Consolidating references to new media source \"%ls\" ... ", *FullMediaSourcePath);
 					ObjectTools::ConsolidateObjects(MediaSource, DiscardedMediaSourcesToConsolidate, /*bShowDeleteConfirmation*/ false);
 				}
 			}
@@ -325,7 +325,7 @@ namespace UE::TmvMediaEditor::TranscodeTask
 				{
 					if (!SaveMediaSourceAsset(MediaSourcePackage, MediaSource, FullMediaSourcePath))
 					{
-						UE_LOG(LogTmvMediaEditor, Error, TEXT("Failed to save media source \"%s\""), *FullMediaSourcePath);
+						UE_LOGF(LogTmvMediaEditor, Error, "Failed to save media source \"%ls\"", *FullMediaSourcePath);
 					}
 				}
 			}

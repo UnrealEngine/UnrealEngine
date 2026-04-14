@@ -359,7 +359,7 @@ void UDataRegistrySubsystem::LoadAllRegistries()
 	if (bExpandedVirtual)
 	{
 		// Handling this case properly would require some with modular feature code
-		UE_LOG(LogDataRegistry, Error, TEXT("DataRegistries do not refresh in virtual asset search roots, use LoadRegistryPath instead"));
+		UE_LOGF(LogDataRegistry, Error, "DataRegistries do not refresh in virtual asset search roots, use LoadRegistryPath instead");
 	}
 
 	TArray<FAssetData> AssetDataList;
@@ -410,7 +410,7 @@ bool UDataRegistrySubsystem::IsConfigEnabled(bool bWarnIfNotEnabled /*= false*/)
 	{
 		if (bWarnIfNotEnabled)
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("DataRegistry functions are not enabled, to fix set scan options in the DataRegistry settings."));
+			UE_LOGF(LogDataRegistry, Warning, "DataRegistry functions are not enabled, to fix set scan options in the DataRegistry settings.");
 		}
 		return false;
 	}
@@ -769,11 +769,11 @@ void UDataRegistrySubsystem::ApplyPreregisterMap(UDataRegistry* Registry)
 			if (RegisterAssetResult == EDataRegistryRegisterAssetResult::NotRegistered)
 			{
 				// If specific type is mentioned, it is expected to always succeed unless it was already registered
-				UE_LOG(LogDataRegistry, Warning, TEXT("ApplyPreregisterMap failed to register %s with %s, there needs to be a meta source that handles registered assets with matching data"), *AssetPath.ToString(), *Registry->GetRegistryType().ToString());
+				UE_LOGF(LogDataRegistry, Warning, "ApplyPreregisterMap failed to register %ls with %ls, there needs to be a meta source that handles registered assets with matching data", *AssetPath.ToString(), *Registry->GetRegistryType().ToString());
 			}
 			else if (RegisterAssetResult == EDataRegistryRegisterAssetResult::AssetAlreadyRegistered)
 			{
-				UE_LOG(LogDataRegistry, Verbose, TEXT("ApplyPreregisterMap did not register %s with %s, this asset was already registered with the data registry."), *AssetPath.ToString(), *Registry->GetRegistryType().ToString());
+				UE_LOGF(LogDataRegistry, Verbose, "ApplyPreregisterMap did not register %ls with %ls, this asset was already registered with the data registry.", *AssetPath.ToString(), *Registry->GetRegistryType().ToString());
 			}
 		}
 	}
@@ -794,7 +794,7 @@ void UDataRegistrySubsystem::ApplyPreregisterMap(UDataRegistry* Registry)
 			else if (Settings->CanIgnoreMissingAssetData())
 			{
 				// This is not safe without a specified type as it can't know which registry is the proper destination
-				UE_LOG(LogDataRegistry, Warning, TEXT("ApplyPreregisterMap failed to register %s, Type must be specified if asset data is missing"), *AssetPath.ToString());
+				UE_LOGF(LogDataRegistry, Warning, "ApplyPreregisterMap failed to register %ls, Type must be specified if asset data is missing", *AssetPath.ToString());
 			}
 		}
 	}
@@ -1084,7 +1084,7 @@ void UDataRegistrySubsystem::FlushDeferredRegistryLoad(bool bExpected) const
 		UDataRegistrySubsystem* MutableThis = const_cast<UDataRegistrySubsystem*>(this);
 		if (!bExpected)
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("Accessed data registry map before PIE. Loading on demand."));
+			UE_LOGF(LogDataRegistry, Warning, "Accessed data registry map before PIE. Loading on demand.");
 		}
 		
 		MutableThis->bReadyForInitialization = true;
@@ -1107,7 +1107,7 @@ void UDataRegistrySubsystem::DumpRegistryTypeSummary()
 
 	if (Subsystem)
 	{
-		UE_LOG(LogDataRegistry, Log, TEXT("=========== DataRegistry Type Summary ==========="));
+		UE_LOGF(LogDataRegistry, Log, "=========== DataRegistry Type Summary ===========");
 		
 		TArray<UDataRegistry*> AllRegistries;
 
@@ -1115,7 +1115,7 @@ void UDataRegistrySubsystem::DumpRegistryTypeSummary()
 
 		for (UDataRegistry* TypeInfo : AllRegistries)
 		{
-			UE_LOG(LogDataRegistry, Log, TEXT("  %s Struct: %s"), *TypeInfo->GetRegistryDescription().ToString(), *GetNameSafe(TypeInfo->GetItemStruct()));
+			UE_LOGF(LogDataRegistry, Log, "  %ls Struct: %ls", *TypeInfo->GetRegistryDescription().ToString(), *GetNameSafe(TypeInfo->GetItemStruct()));
 		}
 	}
 }
@@ -1134,7 +1134,7 @@ void UDataRegistrySubsystem::DumpCachedItems(const TArray<FString>& Args)
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("Too few arguments for DumpCachedItems. Include the registry type"));
+			UE_LOGF(LogDataRegistry, Warning, "Too few arguments for DumpCachedItems. Include the registry type");
 			return;
 		}
 
@@ -1148,7 +1148,7 @@ void UDataRegistrySubsystem::DumpCachedItems(const TArray<FString>& Args)
 		UDataRegistry* FoundRegistry = Subsystem->GetRegistryForType(FName(*RegistryTypeString));
 		if (!FoundRegistry)
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("Invalid registry type %s"), *RegistryTypeString);
+			UE_LOGF(LogDataRegistry, Warning, "Invalid registry type %ls", *RegistryTypeString);
 			return;
 		}
 
@@ -1158,7 +1158,7 @@ void UDataRegistrySubsystem::DumpCachedItems(const TArray<FString>& Args)
 
 		if (Result.GetItemStatus() != EDataRegistryCacheGetStatus::NotFound)
 		{
-			UE_LOG(LogDataRegistry, Log, TEXT("=========== DataRegistry %s Cached Items ==========="), *RegistryTypeString);
+			UE_LOGF(LogDataRegistry, Log, "=========== DataRegistry %ls Cached Items ===========", *RegistryTypeString);
 
 			for (const TPair<FDataRegistryId, const uint8*>& Pair : CachedItems)
 			{
@@ -1168,12 +1168,12 @@ void UDataRegistrySubsystem::DumpCachedItems(const TArray<FString>& Args)
 					OutStruct->ExportText(ValueString, Pair.Value, nullptr, nullptr, PPF_None, nullptr);
 				}
 
-				UE_LOG(LogDataRegistry, Warning, TEXT(" %s: %s"), *Pair.Key.ToString(), *ValueString);
+				UE_LOGF(LogDataRegistry, Warning, " %ls: %ls", *Pair.Key.ToString(), *ValueString);
 			}
 		}
 		else
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("No cached items found for %s"), *RegistryTypeString);
+			UE_LOGF(LogDataRegistry, Warning, "No cached items found for %ls", *RegistryTypeString);
 		}
 	}
 }
@@ -1199,23 +1199,23 @@ bool ADataRegistryTestActor::TestSyncRead(FDataRegistryId RegistryId)
 				FString ValueString;
 				ItemStruct->ExportText(ValueString, ItemMemory, nullptr, nullptr, 0, nullptr);
 				
-				UE_LOG(LogDataRegistry, Display, TEXT("DataRegistryTestActor::TestSyncRead succeeded on %s with %s"), *RegistryId.ToString(), *ValueString);
+				UE_LOGF(LogDataRegistry, Display, "DataRegistryTestActor::TestSyncRead succeeded on %ls with %ls", *RegistryId.ToString(), *ValueString);
 				
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogDataRegistry, Error, TEXT("DataRegistryTestActor::TestSyncRead can't find item for %s!"), *RegistryId.ToString());
+				UE_LOGF(LogDataRegistry, Error, "DataRegistryTestActor::TestSyncRead can't find item for %ls!", *RegistryId.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogDataRegistry, Error, TEXT("DataRegistryTestActor::TestSyncRead can't find registry for type %s!"), *RegistryId.RegistryType.ToString());
+			UE_LOGF(LogDataRegistry, Error, "DataRegistryTestActor::TestSyncRead can't find registry for type %ls!", *RegistryId.RegistryType.ToString());
 		}
 
 	}
 
-	UE_LOG(LogDataRegistry, Error, TEXT("DataRegistryTestActor::TestSyncRead failed!"));
+	UE_LOGF(LogDataRegistry, Error, "DataRegistryTestActor::TestSyncRead failed!");
 	return false;
 }
 
@@ -1231,7 +1231,7 @@ bool ADataRegistryTestActor::TestAsyncRead(FDataRegistryId RegistryId)
 		}
 	}
 
-	UE_LOG(LogDataRegistry, Error, TEXT("DataRegistryTestActor::TestAsyncRead failed!"));
+	UE_LOGF(LogDataRegistry, Error, "DataRegistryTestActor::TestAsyncRead failed!");
 
 	return false;
 }
@@ -1243,11 +1243,11 @@ void ADataRegistryTestActor::AsyncReadComplete(const FDataRegistryAcquireResult&
 		FString ValueString;
 		Result.ItemStruct->ExportText(ValueString, Result.ItemMemory, nullptr, nullptr, 0, nullptr);
 
-		UE_LOG(LogDataRegistry, Display, TEXT("DataRegistryTestActor::AsyncReadComplete succeeded on %s with %s"), *Result.ItemId.ToString(), *ValueString);
+		UE_LOGF(LogDataRegistry, Display, "DataRegistryTestActor::AsyncReadComplete succeeded on %ls with %ls", *Result.ItemId.ToString(), *ValueString);
 	}
 	else
 	{
-		UE_LOG(LogDataRegistry, Error, TEXT("DataRegistryTestActor::AsyncReadComplete can't find item for %s!"), *Result.ItemId.ToString());
+		UE_LOGF(LogDataRegistry, Error, "DataRegistryTestActor::AsyncReadComplete can't find item for %ls!", *Result.ItemId.ToString());
 	}
 }
 */

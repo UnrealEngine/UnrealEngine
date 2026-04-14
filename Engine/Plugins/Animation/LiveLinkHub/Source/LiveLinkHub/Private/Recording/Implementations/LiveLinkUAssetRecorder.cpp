@@ -209,7 +209,7 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const F
 	{
 		if (!PlatformFile.CreateDirectoryTree(*AbsoluteFolderPath))
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Failed to create directory %s."), *AbsoluteFolderPath);
+			UE_LOGF(LogLiveLinkHub, Error, "Failed to create directory %ls.", *AbsoluteFolderPath);
 			return false;
 		}
 
@@ -420,7 +420,7 @@ void FLiveLinkUAssetRecorder::OnRecordingDataSaved_GameThread(FLiveLinkSaveRecor
 		const FString PackageFileName = FPackageName::LongPackageNameToFilename(Recording->GetPackage()->GetName(), FPackageName::GetAssetPackageExtension());
 		if (!UPackage::SavePackage(Recording->GetPackage(), Recording.Get(), *PackageFileName, MoveTemp(SavePackageArgs)))
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Package '%s' was not saved"), *PackageFileName);
+			UE_LOGF(LogLiveLinkHub, Error, "Package '%ls' was not saved", *PackageFileName);
 		}
 	}
 
@@ -444,7 +444,7 @@ void FLiveLinkUAssetRecorder::OnRecordingSaveThreadFinished_GameThread(FLiveLink
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Could not find save task for recording: '%s'"), *Recording->GetName());
+			UE_LOGF(LogLiveLinkHub, Error, "Could not find save task for recording: '%ls'", *Recording->GetName());
 		}
 	
 		const FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
@@ -480,7 +480,7 @@ void FLiveLinkUAssetRecorder::FLiveLinkSaveRecordingAsyncTask::DoWork()
 	constexpr uint32 TimeoutMillis = 5000;
 	if (!PackageSaveStartedEvent->Wait(TimeoutMillis))
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("Timed out waiting for package save."));
+		UE_LOGF(LogLiveLinkHub, Error, "Timed out waiting for package save.");
 	}
 
 	// Block the async thread until the package saves. We wait because the engine doesn't provide any proper callback

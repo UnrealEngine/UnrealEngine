@@ -574,7 +574,7 @@ const UPCGBasePointData* UPCGSplineData::CreateBasePointData(FPCGContext* Contex
 	SamplerParams.Mode = EPCGSplineSamplingMode::Distance;
 
 	PCGSplineSamplerHelpers::SampleLineData(Context, this, /*InBoundingShape=*/nullptr, /*InProjectionTarget=*/nullptr, /*InProjectionParams=*/{}, SamplerParams, Data);
-	UE_LOG(LogPCG, Verbose, TEXT("Spline generated %d points"), Data->GetNumPoints());
+	UE_LOGF(LogPCG, Verbose, "Spline generated %d points", Data->GetNumPoints());
 
 	return Data;
 }

@@ -267,7 +267,7 @@ bool FOpenXRHMDModule::EnumerateExtensions()
 	if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr, 0, &ExtensionsCount, nullptr)))
 	{
 		// If it fails this early that means there's no runtime installed
-		UE_LOG(LogHMD, Log, TEXT("xrEnumerateInstanceExtensionProperties failed, suggests no runtime is installed."));
+		UE_LOGF(LogHMD, Log, "xrEnumerateInstanceExtensionProperties failed, suggests no runtime is installed.");
 		return false;
 	}
 
@@ -280,11 +280,11 @@ bool FOpenXRHMDModule::EnumerateExtensions()
 
 	if (XR_ENSURE(xrEnumerateInstanceExtensionProperties(nullptr, ExtensionsCount, &ExtensionsCount, Properties.GetData())))
 	{
-		UE_LOG(LogHMD, Log, TEXT("OpenXR runtime supported extensions:"));
+		UE_LOGF(LogHMD, Log, "OpenXR runtime supported extensions:");
 		for (const XrExtensionProperties& Prop : Properties)
 		{
 			AvailableExtensions.Add(Prop.extensionName);
-			UE_LOG(LogHMD, Log, TEXT("\t%S"), (Prop.extensionName));
+			UE_LOGF(LogHMD, Log, "\t%s", (Prop.extensionName));
 		}
 		return true;
 	}
@@ -431,7 +431,7 @@ bool FOpenXRHMDModule::InitRenderBridge()
 #endif
 	{
 		FString RHIString = FApp::GetGraphicsRHI();
-		UE_LOG(LogHMD, Warning, TEXT("%s is not currently supported by the OpenXR runtime"), *RHIString);
+		UE_LOGF(LogHMD, Warning, "%ls is not currently supported by the OpenXR runtime", *RHIString);
 		return false;
 	}
 }
@@ -468,7 +468,7 @@ PFN_xrGetInstanceProcAddr FOpenXRHMDModule::GetDefaultLoader()
 
 	if (!LoaderHandle)
 	{
-		UE_LOG(LogHMD, Log, TEXT("Failed to find OpenXR runtime loader."));
+		UE_LOGF(LogHMD, Log, "Failed to find OpenXR runtime loader.");
 		return nullptr;
 	}
 
@@ -609,17 +609,17 @@ namespace OpenXRHMDModule
 			{
 				if (FullyBlockedExtensionsSet.Contains(Ext))
 				{
-					UE_LOG(LogHMD, Warning, TEXT("Required extension %S is blocked by FullyBlockedExtensionsSet"), Ext);
+					UE_LOGF(LogHMD, Warning, "Required extension %s is blocked by FullyBlockedExtensionsSet", Ext);
 					ExtensionMissing = true;
 				}
 				else
 				{
-					UE_LOG(LogHMD, Verbose, TEXT("Required extension %S enabled"), Ext);
+					UE_LOGF(LogHMD, Verbose, "Required extension %s enabled", Ext);
 				}
 			}
 			else
 			{
-				UE_LOG(LogHMD, Warning, TEXT("Required extension %S is not available"), Ext);
+				UE_LOGF(LogHMD, Warning, "Required extension %s is not available", Ext);
 				ExtensionMissing = true;
 			}
 		}
@@ -640,21 +640,21 @@ namespace OpenXRHMDModule
 			{
 				if (FullyBlockedExtensionsSet.Contains(Ext))
 				{
-					UE_LOG(LogHMD, Log, TEXT("Optional extension %S is blocked by FullyBlockedExtensionsSet"), Ext);
+					UE_LOGF(LogHMD, Log, "Optional extension %s is blocked by FullyBlockedExtensionsSet", Ext);
 				}
 				else if (BlockedOptionalExtensionSet.Contains(Ext))
 				{
-					UE_LOG(LogHMD, Log, TEXT("Optional extension %S is blocked by BlockedOptionalExtensionSet"), Ext);
+					UE_LOGF(LogHMD, Log, "Optional extension %s is blocked by BlockedOptionalExtensionSet", Ext);
 				}
 				else
 				{
-					UE_LOG(LogHMD, Verbose, TEXT("Optional extension %S enabled"), Ext);
+					UE_LOGF(LogHMD, Verbose, "Optional extension %s enabled", Ext);
 					OutExtensions.Add(Ext);
 				}
 			}
 			else
 			{
-				UE_LOG(LogHMD, Log, TEXT("Optional extension %S is not available"), Ext);
+				UE_LOGF(LogHMD, Log, "Optional extension %s is not available", Ext);
 			}
 		}
 
@@ -665,10 +665,10 @@ namespace OpenXRHMDModule
 	{
 		if (DoLog)
 		{
-			UE_LOG(LogHMD, Log, TEXT("%s"), Preface);
+			UE_LOGF(LogHMD, Log, "%ls", Preface);
 			for (const ANSICHAR* Extension : Extensions)
 			{
-				UE_LOG(LogHMD, Log, TEXT("      %hs"), Extension);
+				UE_LOGF(LogHMD, Log, "      %s", Extension);
 			}
 		}
 	}
@@ -676,10 +676,10 @@ namespace OpenXRHMDModule
 	{
 		if (DoLog)
 		{
-			UE_LOG(LogHMD, Verbose, TEXT("%s"), Preface);
+			UE_LOGF(LogHMD, Verbose, "%ls", Preface);
 			for (const ANSICHAR* Extension : Extensions)
 			{
-				UE_LOG(LogHMD, Verbose, TEXT("      %hs"), Extension);
+				UE_LOGF(LogHMD, Verbose, "      %s", Extension);
 			}
 		}
 	}
@@ -699,11 +699,11 @@ bool FOpenXRHMDModule::InitInstance()
 	}
 	else if (AndroidThunkCpp_IsXRImmersiveHMDApplication())
 	{
-		UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule: App is packaged for Android OpenXR ImmersiveHMD"));
+		UE_LOGF(LogHMD, Log, "OpenXRHMDModule: App is packaged for Android OpenXR ImmersiveHMD");
 	}
 	else
 	{
-		UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule: OpenXR disabled because this app is not packaged for OpenXR (see android settings: bPackageForMetaQuest, bPackageForOpenXRImmersive, etc"));
+		UE_LOGF(LogHMD, Log, "OpenXRHMDModule: OpenXR disabled because this app is not packaged for OpenXR (see android settings: bPackageForMetaQuest, bPackageForOpenXRImmersive, etc");
 		return false;
 	}
 #endif
@@ -719,7 +719,7 @@ bool FOpenXRHMDModule::InitInstance()
 		if (Plugin->GetCustomLoader(&GetProcAddr))
 		{
 			// We pick the first loader we can find
-			UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule::InitInstance found and will use CustomLoader from plugin %s"), *Plugin->GetDisplayName());
+			UE_LOGF(LogHMD, Log, "OpenXRHMDModule::InitInstance found and will use CustomLoader from plugin %ls", *Plugin->GetDisplayName());
 			break;
 		}
 
@@ -729,7 +729,7 @@ bool FOpenXRHMDModule::InitInstance()
 
 	if (!GetProcAddr)
 	{
-		UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule::InitInstance using DefaultLoader."));
+		UE_LOGF(LogHMD, Log, "OpenXRHMDModule::InitInstance using DefaultLoader.");
 		GetProcAddr = GetDefaultLoader();
 	}
 
@@ -737,25 +737,25 @@ bool FOpenXRHMDModule::InitInstance()
 	{
 		if (Plugin->InsertOpenXRAPILayer(GetProcAddr))
 		{
-			UE_LOG(LogHMD, Log, TEXT("IOpenXRExtensionPlugin API layer enabled: %s"), *Plugin->GetDisplayName());
+			UE_LOGF(LogHMD, Log, "IOpenXRExtensionPlugin API layer enabled: %ls", *Plugin->GetDisplayName());
 		}
 	}
 
 	if (!PreInitOpenXRCore(GetProcAddr))
 	{
-		UE_LOG(LogHMD, Log, TEXT("Failed to initialize core functions. Please check that you have a valid OpenXR runtime installed."));
+		UE_LOGF(LogHMD, Log, "Failed to initialize core functions. Please check that you have a valid OpenXR runtime installed.");
 		return false;
 	}
 
 	if (!EnumerateExtensions())
 	{
-		UE_LOG(LogHMD, Log, TEXT("Failed to enumerate extensions. Please check that you have a valid OpenXR runtime installed."));
+		UE_LOGF(LogHMD, Log, "Failed to enumerate extensions. Please check that you have a valid OpenXR runtime installed.");
 		return false;
 	}
 
 	if (!EnumerateLayers())
 	{
-		UE_LOG(LogHMD, Log, TEXT("Failed to enumerate API layers. Please check that you have a valid OpenXR runtime installed."));
+		UE_LOGF(LogHMD, Log, "Failed to enumerate API layers. Please check that you have a valid OpenXR runtime installed.");
 		return false;
 	}
 
@@ -770,10 +770,10 @@ bool FOpenXRHMDModule::InitInstance()
 	}
 	if (!FullyBlockedExtensionsSet.IsEmpty())
 	{
-		UE_LOG(LogHMD, Log, TEXT("FullyBlockedExtensionsSet:"));
+		UE_LOGF(LogHMD, Log, "FullyBlockedExtensionsSet:");
 		for (const FString& BlockedExtension : FullyBlockedExtensionsSet)
 		{
-			UE_LOG(LogHMD, Log, TEXT("  %s"), *BlockedExtension);
+			UE_LOGF(LogHMD, Log, "  %ls", *BlockedExtension);
 		}
 	}
 
@@ -797,13 +797,13 @@ bool FOpenXRHMDModule::InitInstance()
 		// Logging to show which extension plugins are blocking what optional extensions.
 		if (!BlockedOptionalExtensionMap.IsEmpty())
 		{
-			UE_LOG(LogHMD, Log, TEXT("BlockedOptionalExtensionSet:"));
+			UE_LOGF(LogHMD, Log, "BlockedOptionalExtensionSet:");
 			for (TPair< IOpenXRExtensionPlugin*, TArray<const ANSICHAR*> > Pair : BlockedOptionalExtensionMap)
 			{
-				UE_LOG(LogHMD, Log, TEXT("  %s is blocking:"), *(Pair.Key->GetDisplayName()));
+				UE_LOGF(LogHMD, Log, "  %ls is blocking:", *(Pair.Key->GetDisplayName()));
 				for (const ANSICHAR* Extension : Pair.Value)
 				{
-					UE_LOG(LogHMD, Log, TEXT("    %hs"), Extension);
+					UE_LOGF(LogHMD, Log, "    %s", Extension);
 				}
 			}
 		}
@@ -811,14 +811,14 @@ bool FOpenXRHMDModule::InitInstance()
 
 	// Enable any required and optional extensions that are not plugin specific (usually platform support extensions)
 	{
-		UE_LOG(LogHMD, Log, TEXT("Building UE core extension lists:"));
+		UE_LOGF(LogHMD, Log, "Building UE core extension lists:");
 
 		TArray<const ANSICHAR*> RequiredExtensions, OptionalExtensions, Extensions;
 		// Query required extensions
 		RequiredExtensions.Empty();
 		if (!GetRequiredExtensions(RequiredExtensions))
 		{
-			UE_LOG(LogHMD, Error, TEXT("Could not get required OpenXR extensions."));
+			UE_LOGF(LogHMD, Error, "Could not get required OpenXR extensions.");
 			return false;
 		}
 		OpenXRHMDModule::LogExtensionsVerbose(true, TEXT("  RequiredExtensions"), RequiredExtensions);
@@ -827,24 +827,24 @@ bool FOpenXRHMDModule::InitInstance()
 		OptionalExtensions.Empty();
 		if (!GetOptionalExtensions(OptionalExtensions))
 		{
-			UE_LOG(LogHMD, Error, TEXT("Could not get optional OpenXR extensions."));
+			UE_LOGF(LogHMD, Error, "Could not get optional OpenXR extensions.");
 			return false;
 		}
 		OpenXRHMDModule::LogExtensionsVerbose(true, TEXT("  OptionalExtensions"), OptionalExtensions);
 
 		if (!OpenXRHMDModule::EnableExtensions(AvailableExtensions, RequiredExtensions, OptionalExtensions, Extensions, FullyBlockedExtensionsSet, BlockedOptionalExtensionSet))
 		{
-			UE_LOG(LogHMD, Error, TEXT("Could not enable all required OpenXR extensions."));
+			UE_LOGF(LogHMD, Error, "Could not enable all required OpenXR extensions.");
 			return false;
 		}
 		ExtensionSet.Append(Extensions);
 	}
 
-	UE_LOG(LogHMD, Log, TEXT("Extensions for IOpenXRExtensionPlugins:"));
+	UE_LOGF(LogHMD, Log, "Extensions for IOpenXRExtensionPlugins:");
 	ExtensionPlugins.Reset();
 	for (IOpenXRExtensionPlugin* Plugin : ExtModules)
 	{
-		UE_LOG(LogHMD, Log, TEXT("  %s:"), *Plugin->GetDisplayName());
+		UE_LOGF(LogHMD, Log, "  %ls:", *Plugin->GetDisplayName());
 		TArray<const ANSICHAR*> RequiredExtensions, OptionalExtensions, Extensions;
 
 		// Query required extensions
@@ -869,7 +869,7 @@ bool FOpenXRHMDModule::InitInstance()
 		{
 			// Ignore the plugin if the required extension could not be enabled
 			FString ModuleName = Plugin->GetDisplayName();
-			UE_LOG(LogHMD, Log, TEXT("Could not enable all required OpenXR extensions for %s on current system. This plugin will be loaded but ignored, but will be enabled on a target platform that supports the required extension."), *ModuleName);
+			UE_LOGF(LogHMD, Log, "Could not enable all required OpenXR extensions for %ls on current system. This plugin will be loaded but ignored, but will be enabled on a target platform that supports the required extension.", *ModuleName);
 			continue;
 		}
 		ExtensionSet.Append(Extensions);
@@ -907,12 +907,12 @@ bool FOpenXRHMDModule::InitInstance()
 	{
 		if (AvailableLayers.Contains("XR_APILAYER_LUNARG_core_validation"))
 		{
-			UE_LOG(LogHMD, Display, TEXT("Running with OpenXR validation layers, performance might be degraded."));
+			UE_LOGF(LogHMD, Display, "Running with OpenXR validation layers, performance might be degraded.");
 			Layers.Add("XR_APILAYER_LUNARG_core_validation");
 		}
 		else
 		{
-			UE_LOG(LogHMD, Error, TEXT("OpenXR validation was requested, but the validation layer isn't available. Request ignored."));
+			UE_LOGF(LogHMD, Error, "OpenXR validation was requested, but the validation layer isn't available. Request ignored.");
 		}
 	}
 
@@ -958,14 +958,14 @@ bool FOpenXRHMDModule::InitInstance()
 
 	if (!InitOpenXRCore(Instance))
 	{
-		UE_LOG(LogHMD, Log, TEXT("Failed to initialize core functions. Please check that you have a valid OpenXR runtime installed."));
+		UE_LOGF(LogHMD, Log, "Failed to initialize core functions. Please check that you have a valid OpenXR runtime installed.");
 		return false;
 	}
 
 	XrInstanceProperties InstanceProps = { XR_TYPE_INSTANCE_PROPERTIES, nullptr };
 	XR_ENSURE(xrGetInstanceProperties(Instance, &InstanceProps));
 	InstanceProps.runtimeName[XR_MAX_RUNTIME_NAME_SIZE - 1] = 0; // Ensure the name is null terminated.
-	UE_LOG(LogHMD, Log, TEXT("Initialized OpenXR on %S runtime version %d.%d.%d"), InstanceProps.runtimeName, XR_VERSION_MAJOR(InstanceProps.runtimeVersion), XR_VERSION_MINOR(InstanceProps.runtimeVersion), XR_VERSION_PATCH(InstanceProps.runtimeVersion));
+	UE_LOGF(LogHMD, Log, "Initialized OpenXR on %s runtime version %d.%d.%d", InstanceProps.runtimeName, XR_VERSION_MAJOR(InstanceProps.runtimeVersion), XR_VERSION_MINOR(InstanceProps.runtimeVersion), XR_VERSION_PATCH(InstanceProps.runtimeVersion));
 
 	FGenericCrashContext::SetEngineData(TEXT("XR"), FString::Printf(TEXT("XR OpenXRHMD %hs %d.%d.%d"), InstanceProps.runtimeName, XR_VERSION_MAJOR(InstanceProps.runtimeVersion), XR_VERSION_MINOR(InstanceProps.runtimeVersion), XR_VERSION_PATCH(InstanceProps.runtimeVersion)));
 
@@ -980,7 +980,7 @@ bool FOpenXRHMDModule::InitInstance()
 
 		if (StringToPathTest != XR_SUCCESS)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("Instance does not support expected usage of xrStringToPath. Instance is not viable."));
+			UE_LOGF(LogHMD, Warning, "Instance does not support expected usage of xrStringToPath. Instance is not viable.");
 			return false;
 		}
 	}
@@ -1044,7 +1044,7 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 		Result = xrCreateInstance(&Info, &Instance);
 		if (XR_SUCCEEDED(Result))
 		{
-			UE_LOG(LogHMD, Log, TEXT("xrCreateInstance succeeded with XR_API_VERSION_1_1"));
+			UE_LOGF(LogHMD, Log, "xrCreateInstance succeeded with XR_API_VERSION_1_1");
 			InstanceOpenXRAPIVersion = EOpenXRAPIVersion::V_1_1;
 		}
 	}
@@ -1055,7 +1055,7 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 		Result = xrCreateInstance(&Info, &Instance);
 		if (XR_SUCCEEDED(Result))
 		{
-			UE_LOG(LogHMD, Log, TEXT("xrCreateInstance succeeded with XR_API_VERSION_1_0"));
+			UE_LOGF(LogHMD, Log, "xrCreateInstance succeeded with XR_API_VERSION_1_0");
 			InstanceOpenXRAPIVersion = EOpenXRAPIVersion::V_1_0;
 		}
 	}
@@ -1112,16 +1112,16 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 
 			if (ActiveProblematicLayerInfos.Num() > 0)
 			{
-				UE_LOG(LogHMD, Log, TEXT("Failed to create an OpenXR instance with all of the extensions that are enabled.  The OpenXR runtime says it does not support all of those. "
+				UE_LOGF(LogHMD, Log, "Failed to create an OpenXR instance with all of the extensions that are enabled.  The OpenXR runtime says it does not support all of those. "
 					"We have a list of Problematic OpenXR ApiLayers that may be adding extensions that are not supported by the runtime. "  
 					"We can try disabling those extensions to see if we can find a set that the runtime will create an instance for. "
-					"Sadly this is a combinatorial process."));
+					"Sadly this is a combinatorial process.");
 				if (UE_LOG_ACTIVE(LogHMD, Log))
 				{
-					UE_LOG(LogHMD, Log, TEXT("Problematic Layer Extension Information for currently active OpenXRApiLayers:"));
+					UE_LOGF(LogHMD, Log, "Problematic Layer Extension Information for currently active OpenXRApiLayers:");
 					for (const FProblematicOpenXRApiLayerInfo* LayerInfo : ActiveProblematicLayerInfos)
 					{
-						UE_LOG(LogHMD, Log, TEXT("  Layer: %s  Version: %i-%i  Extension: %s"), *LayerInfo->Name, LayerInfo->MinVersion, LayerInfo->MaxVersion, *LayerInfo->ExtensionAddedToFallbackWithout);
+						UE_LOGF(LogHMD, Log, "  Layer: %ls  Version: %i-%i  Extension: %ls", *LayerInfo->Name, LayerInfo->MinVersion, LayerInfo->MaxVersion, *LayerInfo->ExtensionAddedToFallbackWithout);
 					}
 				}
 
@@ -1201,7 +1201,7 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 						TArray<const ANSICHAR*> RequiredExtensions;
 						if (!ExtensionPlugin->GetRequiredExtensions(RequiredExtensions))
 						{
-							UE_LOG(LogHMD, Error, TEXT("Could not get required OpenXR extensions."));
+							UE_LOGF(LogHMD, Error, "Could not get required OpenXR extensions.");
 							return false;
 						}
 						bool bAllRequiredAreEnabled = true;
@@ -1223,23 +1223,23 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 					// Log what we are trying now.
 					if (UE_LOG_ACTIVE(LogHMD, Log))
 					{
-						UE_LOG(LogHMD, Log, TEXT("Attempting to create OpenXR instance with some extensions disabled. The following extensions were enabled:"));
+						UE_LOGF(LogHMD, Log, "Attempting to create OpenXR instance with some extensions disabled. The following extensions were enabled:");
 						for (const char* Extension : EnabledExtensions)
 						{
-							UE_LOG(LogHMD, Log, TEXT("- %S"), Extension);
+							UE_LOGF(LogHMD, Log, "- %s", Extension);
 						}
-						UE_LOG(LogHMD, Log, TEXT("The following Extensions were disabled because of the ProblematicOpenXRApiLayerInfos:"));
+						UE_LOGF(LogHMD, Log, "The following Extensions were disabled because of the ProblematicOpenXRApiLayerInfos:");
 						for (int i = 0; i < NumProblematicExtensions; ++i)
 						{
 							if (((Bitfield >> i) & 1) == 0)
 							{
-								UE_LOG(LogHMD, Log, TEXT("- %hs"), ProblematicExtensionList[i]);
+								UE_LOGF(LogHMD, Log, "- %s", ProblematicExtensionList[i]);
 							}
 						}
-						UE_LOG(LogHMD, Log, TEXT("The following OpenXRExtensionPlugins were disabled because we disabled some or all of their required extensions:"));
+						UE_LOGF(LogHMD, Log, "The following OpenXRExtensionPlugins were disabled because we disabled some or all of their required extensions:");
 						for (IOpenXRExtensionPlugin* DisabledPlugin : LocallyDisabledExtensionPlugins)
 						{
-							UE_LOG(LogHMD, Log, TEXT("- %s"), *DisabledPlugin->GetDisplayName());
+							UE_LOGF(LogHMD, Log, "- %ls", *DisabledPlugin->GetDisplayName());
 						}
 					}
 
@@ -1253,12 +1253,12 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 					{
 						if (UE_LOG_ACTIVE(LogHMD, Log))
 						{
-							UE_LOG(LogHMD, Log, TEXT("Successfully created OpenXR Instance with the following Extensions disabled because of the ProblematicOpenXRApiLayerInfos:"));
+							UE_LOGF(LogHMD, Log, "Successfully created OpenXR Instance with the following Extensions disabled because of the ProblematicOpenXRApiLayerInfos:");
 							for (int i = 0; i < NumProblematicExtensions; ++i)
 							{
 								if (((Bitfield >> i) & 1) == 0)
 								{
-									UE_LOG(LogHMD, Log, TEXT("- %s"), StringCast<TCHAR>(ProblematicExtensionList[i]).Get());
+									UE_LOGF(LogHMD, Log, "- %ls", StringCast<TCHAR>(ProblematicExtensionList[i]).Get());
 								}
 							}
 						}
@@ -1271,44 +1271,44 @@ bool FOpenXRHMDModule::TryCreateInstance(XrInstanceCreateInfo& Info)
 					}
 					else
 					{
-						UE_LOG(LogHMD, Log, TEXT("Failed to create an OpenXR instance with some extensions disabled. Result is %s."), OpenXRResultToString(Result));
+						UE_LOGF(LogHMD, Log, "Failed to create an OpenXR instance with some extensions disabled. Result is %ls.", OpenXRResultToString(Result));
 					}
 				} while (Bitfield > 0);					
 					
-				UE_LOG(LogHMD, Log, TEXT("We did not find a combination of extensions that works using the ProblematicOpenXRApiLayerInfos.  Instance creation always failed."));
+				UE_LOGF(LogHMD, Log, "We did not find a combination of extensions that works using the ProblematicOpenXRApiLayerInfos.  Instance creation always failed.");
 			}
 		}
 	}
 
 	if (XR_FAILED(Result))
 	{
-		UE_LOG(LogHMD, Warning, TEXT("Failed to create an OpenXR instance, result is %s. Please check if you have an OpenXR runtime installed."), OpenXRResultToString(Result));
-		UE_LOG(LogHMD, Warning, TEXT("The following OpenXR API versions were enabled (see project settings:plugins:OpenXR):"));
+		UE_LOGF(LogHMD, Warning, "Failed to create an OpenXR instance, result is %ls. Please check if you have an OpenXR runtime installed.", OpenXRResultToString(Result));
+		UE_LOGF(LogHMD, Warning, "The following OpenXR API versions were enabled (see project settings:plugins:OpenXR):");
 		if (bIsOpenXR1_1Enabled)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("- 1.1"));
+			UE_LOGF(LogHMD, Warning, "- 1.1");
 		}
 		if (bIsOpenXR1_0Enabled)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("- 1.0"));
+			UE_LOGF(LogHMD, Warning, "- 1.0");
 		}
-		UE_LOG(LogHMD, Warning, TEXT("The following extensions were enabled:"));
+		UE_LOGF(LogHMD, Warning, "The following extensions were enabled:");
 		for (const char* Extension : EnabledExtensions)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("- %S"), Extension);
+			UE_LOGF(LogHMD, Warning, "- %s", Extension);
 		}
-		UE_LOG(LogHMD, Warning, TEXT("The following layers were enumerated:"));
+		UE_LOGF(LogHMD, Warning, "The following layers were enumerated:");
 		TArray<XrApiLayerProperties> EnumeratedLayers;
 		EnumerateOpenXRApiLayers(EnumeratedLayers);
 		for (XrApiLayerProperties& Layer : EnumeratedLayers)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("- %S"), Layer.layerName);
+			UE_LOGF(LogHMD, Warning, "- %s", Layer.layerName);
 		}
 
 		return false;
 	}
 
-	UE_LOG(LogHMD, Log, TEXT("xrCreateInstance created: %llu"), Instance);
+	UE_LOGF(LogHMD, Log, "xrCreateInstance created: %llu", Instance);
 
 	return true;
 }
@@ -1329,7 +1329,7 @@ XrSystemId FOpenXRHMDModule::GetSystemId() const
 	XrResult Result = xrGetSystem(Instance, &SystemInfo, &System);
 	if (XR_FAILED(Result))
 	{
-		UE_LOG(LogHMD, VeryVerbose, TEXT("Failed to get an OpenXR system, result is %s"), OpenXRResultToString(Result));
+		UE_LOGF(LogHMD, VeryVerbose, "Failed to get an OpenXR system, result is %ls", OpenXRResultToString(Result));
 		return XR_NULL_SYSTEM_ID;
 	}
 

@@ -129,7 +129,7 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 	if (!FPaths::DirectoryExists(SequencePath))
 	{
 		const FText Message = FText::Format(LOCTEXT("DirectoryNotFound", "Directory \"{0}\" does not exist"), FText::FromString(SequencePath));
-		UE_LOG(LogTmvMedia, Error, TEXT("FileSequenceFrameProducer: %s."), *Message.ToString());
+		UE_LOGF(LogTmvMedia, Error, "FileSequenceFrameProducer: %ls.", *Message.ToString());
 		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return;
 	}
@@ -144,12 +144,12 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 	{
 		const FText Message = FText::Format(LOCTEXT("NoFiles", "No files to import in directory \"{0}\" (Extension: {1})"),
 			FText::FromString(SequencePath), FText::FromString(FileExtension));
-		UE_LOG(LogTmvMedia, Error, TEXT("FileSequenceFrameProducer: %s."), *Message.ToString());
+		UE_LOGF(LogTmvMedia, Error, "FileSequenceFrameProducer: %ls.", *Message.ToString());
 		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return;
 	}
 
-	UE_LOG(LogTmvMedia, Log, TEXT("Found %i image files in %s to import."), FoundFiles.Num(), *SequencePath);
+	UE_LOGF(LogTmvMedia, Log, "Found %i image files in %ls to import.", FoundFiles.Num(), *SequencePath);
 
 	// Create image wrapper
 	FString Ext = FPaths::GetExtension(FoundFiles[0]);
@@ -158,7 +158,7 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 	if (ImageFormat == EImageFormat::Invalid)
 	{
 		const FText Message = FText::Format(LOCTEXT("InvalidFileFormat", "Invalid file format \"{0}\""), FText::FromString(Ext));
-		UE_LOG(LogTmvMedia, Error, TEXT("FileSequenceFrameProducer: %s."), *Message.ToString());
+		UE_LOGF(LogTmvMedia, Error, "FileSequenceFrameProducer: %ls.", *Message.ToString());
 		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return;
 	}
@@ -251,7 +251,7 @@ bool UTmvMediaFileSequenceFrameProducer::ProcessImage(UTmvMediaTranscodeJob* InP
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTmvMediaFileSequenceFrameProducer::ProcessImageCustom:LoadImage);
 		if (!FImageUtils::LoadImage(*InImagePath, *Image))
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Failed to load %s"), *InImagePath);
+			UE_LOGF(LogTmvMedia, Error, "Failed to load %ls", *InImagePath);
 			return false;
 		}
 	}

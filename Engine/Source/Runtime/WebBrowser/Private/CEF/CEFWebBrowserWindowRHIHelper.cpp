@@ -37,12 +37,12 @@ static TComPtr<IDXGIAdapter> GetDXGIAdapterFromRHI()
 		TComPtr<IDXGIDevice> DXGIDevice;
 		if (HRESULT Hr = GetID3D11DynamicRHI()->RHIGetDevice()->QueryInterface(IID_PPV_ARGS(&DXGIDevice)); FAILED(Hr))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("GetDXGIAdapter() - - ID3D11Device::QueryInterface 0x%x"), Hr);
+			UE_LOGF(LogWebBrowser, Error, "GetDXGIAdapter() - - ID3D11Device::QueryInterface 0x%x", Hr);
 			return DXGIAdapter;
 		}
 		if (HRESULT Hr = DXGIDevice->GetAdapter(&DXGIAdapter); FAILED(Hr))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("GetDXGIAdapter() - - IDXGIDevice::GetAdapter 0x%x"), Hr);
+			UE_LOGF(LogWebBrowser, Error, "GetDXGIAdapter() - - IDXGIDevice::GetAdapter 0x%x", Hr);
 			return DXGIAdapter;
 		}
 	}
@@ -53,12 +53,12 @@ static TComPtr<IDXGIAdapter> GetDXGIAdapterFromRHI()
 		TComPtr<IDXGIFactory4> DXGIFactory;
 		if (HRESULT Hr = CreateDXGIFactory1(IID_PPV_ARGS(&DXGIFactory)); FAILED(Hr))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("GetDXGIAdapter() - - CreateDXGIFactory1 0x%x"), Hr);
+			UE_LOGF(LogWebBrowser, Error, "GetDXGIAdapter() - - CreateDXGIFactory1 0x%x", Hr);
 			return DXGIAdapter;
 		}
 		if (HRESULT Hr = DXGIFactory->EnumAdapterByLuid(Luid, IID_PPV_ARGS(&DXGIAdapter)); FAILED(Hr))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("GetDXGIAdapter() - - IDXGIFactory4::EnumAdapterByLuid 0x%x"), Hr);
+			UE_LOGF(LogWebBrowser, Error, "GetDXGIAdapter() - - IDXGIFactory4::EnumAdapterByLuid 0x%x", Hr);
 			return DXGIAdapter;
 		}
 	}
@@ -85,7 +85,7 @@ FCEFWebBrowserWindowRHIHelper::FCEFWebBrowserWindowRHIHelper()
 	if (HRESULT Hr = D3D11CreateDevice(DXGIAdapter.Get(), DXGIAdapter.Get() ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, FeatureLevels, UE_ARRAY_COUNT(FeatureLevels), D3D11_SDK_VERSION,
 		&D3D11Device, nullptr, &D3D11DeviceContext); FAILED(Hr))
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::FCEFWebBrowserWindowRHIHelper() - - D3D11CreateDevice 0x%x"), Hr);
+		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::FCEFWebBrowserWindowRHIHelper() - - D3D11CreateDevice 0x%x", Hr);
 		return;
 	}
 #endif // PLATFORM_WINDOWS
@@ -173,19 +173,19 @@ FSlateUpdatableTexture* FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTextu
 #if PLATFORM_WINDOWS
 	if (!SlateTexture)
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - invalid SlateTexture!"));
+		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - invalid SlateTexture!");
 		return nullptr;
 	}
 
 	if (TextureSize.X <= 0 || TextureSize.Y <= 0)
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - invalid SlateTexture!"));
+		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - invalid SlateTexture!");
 		return nullptr;
 	}
 
 	if (!EnsureShareable(SlateTexture))
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - SlateTexture not shareable!"));
+		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - SlateTexture not shareable!");
 		ReleaseSlateUpdatableTexture(SlateTexture);
 		return nullptr;
 	}
@@ -208,7 +208,7 @@ FSlateUpdatableTexture* FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTextu
 	
 	if (!CopySharedTextureSync(NewSlateTexture, (HANDLE)SlateTextureHandles.FindRef(SlateTexture).Get(), DirtyRect))
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - Failed to copy SlateTexture into NewSlateTexture!"));
+		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::ResizeSlateUpdatableTexture() - Failed to copy SlateTexture into NewSlateTexture!");
 	}
 
 	ReleaseSlateUpdatableTexture(SlateTexture);
@@ -227,7 +227,7 @@ bool FCEFWebBrowserWindowRHIHelper::EnsureShareable(FSlateUpdatableTexture* Slat
 #if WITH_ENGINE
 	if (!SlateTexture)
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::EnsureShareable() - Invalid SlateTexture"));
+		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::EnsureShareable() - Invalid SlateTexture");
 		return false;
 	}
 
@@ -242,7 +242,7 @@ bool FCEFWebBrowserWindowRHIHelper::EnsureShareable(FSlateUpdatableTexture* Slat
 	if (!Slate2DRef.IsValid() || !Slate2DRef->GetNativeResource())
 	{
 		// If this happens frequently then we need to make the resource creation sync in CreateSlateUpdatableTexture
-		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::EnsureShareable() - SlateTexture is not ready!"));
+		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::EnsureShareable() - SlateTexture is not ready!");
 		return false;
 	}
 
@@ -255,11 +255,11 @@ bool FCEFWebBrowserWindowRHIHelper::EnsureShareable(FSlateUpdatableTexture* Slat
 		TComPtr<IDXGIResource> DXGIResource;
 		if (HRESULT Hr = static_cast<ID3D11Texture2D*>(Slate2DRef->GetNativeResource())->QueryInterface(IID_PPV_ARGS(&DXGIResource)); FAILED(Hr))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::EnsureShareable() - - ID3D11Texture2D::QueryInterface 0x%x"), Hr);
+			UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::EnsureShareable() - - ID3D11Texture2D::QueryInterface 0x%x", Hr);
 		}
 		else if (Hr = DXGIResource->GetSharedHandle(&SharedHandle); FAILED(Hr))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::EnsureShareable() - - IDXGIResource::GetSharedHandle 0x%x"), Hr);
+			UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::EnsureShareable() - - IDXGIResource::GetSharedHandle 0x%x", Hr);
 		}
 
 		// GetSharedHandle returns a legacy non-NT handle, which must NOT be closed when we're done with it
@@ -269,7 +269,7 @@ bool FCEFWebBrowserWindowRHIHelper::EnsureShareable(FSlateUpdatableTexture* Slat
 	{
 		if (HRESULT Hr = GetID3D12DynamicRHI()->RHIGetDevice_NoMGPU()->CreateSharedHandle(static_cast<ID3D12Resource*>(Slate2DRef->GetNativeResource()), NULL, GENERIC_ALL, NULL, &SharedHandle); FAILED(Hr))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::EnsureShareable() - - ID3D12Device::CreateSharedHandle 0x%x"), Hr);
+			UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::EnsureShareable() - - ID3D12Device::CreateSharedHandle 0x%x", Hr);
 		}
 
 		// CreateSharedHandle returns a NT handle,. which must be closed when we're done with it
@@ -309,7 +309,7 @@ bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture
 	TComPtr<ID3D11Device1> D3D11Device1;
 	if (HRESULT Hr = D3D11Device->QueryInterface(IID_PPV_ARGS(&D3D11Device1)); FAILED(Hr))
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - - ID3D11Device::QueryInterface 0x%x"), Hr);
+		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - - ID3D11Device::QueryInterface 0x%x", Hr);
 		return false;
 	}
 
@@ -319,7 +319,7 @@ bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture
 		// Try to open as a D3D11 shared handle instead
 		if (HRESULT Hr2 = D3D11Device1->OpenSharedResource((HANDLE)SharedHandle, IID_PPV_ARGS(&SourceTexture)); FAILED(Hr2))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - - ID3D11Device1::OpenSharedResource[1] 0x%x [0x%x]"), Hr2, Hr);
+			UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - - ID3D11Device1::OpenSharedResource[1] 0x%x [0x%x]", Hr2, Hr);
 			return false;
 		}
 	}
@@ -330,7 +330,7 @@ bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture
 	{
 		if (HRESULT Hr = D3D11Device->OpenSharedResource((HANDLE)SlateTextureHandles.FindRef(SlateTexture).Get(), IID_PPV_ARGS(&DestTexture)); FAILED(Hr))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - - ID3D11Device::OpenSharedResource 0x%x"), Hr);
+			UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - - ID3D11Device::OpenSharedResource 0x%x", Hr);
 			return false;
 		}
 	}
@@ -338,7 +338,7 @@ bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture
 	{
 		if (HRESULT Hr = D3D11Device1->OpenSharedResource1((HANDLE)SlateTextureHandles.FindRef(SlateTexture).Get(), IID_PPV_ARGS(&DestTexture)); FAILED(Hr))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - - ID3D11Device1::OpenSharedResource1 0x%x"), Hr);
+			UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - - ID3D11Device1::OpenSharedResource1 0x%x", Hr);
 			return false;
 		}
 	}
@@ -378,7 +378,7 @@ bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture
 	TComPtr<ID3D11Query> Query;
 	if (HRESULT Hr = D3D11Device1->CreateQuery(&QueryDesc, &Query); FAILED(Hr))
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - ID3D11Device1::CreateQuery 0x%x"), Hr);
+		UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - ID3D11Device1::CreateQuery 0x%x", Hr);
 		return false;
 	}
 	D3D11DeviceContext->End(Query.Get());
@@ -389,7 +389,7 @@ bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture
 		Hr = D3D11DeviceContext->GetData(Query.Get(), &bIsDone, sizeof(bIsDone), 0);
 		if (FAILED(Hr))
 		{
-			UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - ID3D11DeviceContext::GetData  0x%x"), Hr);
+			UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - ID3D11DeviceContext::GetData  0x%x", Hr);
 			return false;
 		}
 
@@ -408,11 +408,11 @@ bool FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync(FSlateUpdatableTexture
 
 	return true;
 #else
-	UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - missing implementation"));
+	UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - missing implementation");
 	return false;
 #endif // PLATFORM_WINDOWS
 #else
-	UE_LOG(LogWebBrowser, Error, TEXT("FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - unsupported usage, RHI renderer but missing engine"));
+	UE_LOGF(LogWebBrowser, Error, "FCEFWebBrowserWindowRHIHelper::CopySharedTextureSync() - unsupported usage, RHI renderer but missing engine");
 	return false;
 #endif // WITH_ENGINE
 }

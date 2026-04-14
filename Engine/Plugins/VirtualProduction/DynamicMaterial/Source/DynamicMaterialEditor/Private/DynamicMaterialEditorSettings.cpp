@@ -569,7 +569,7 @@ void UDynamicMaterialEditorSettings::EnsureUniqueChannelPresetNames()
 				continue;
 			}
 
-			UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("Duplicate channel list preset name detected."));
+			UE_LOGF(LogDynamicMaterialEditor, Warning, "Duplicate channel list preset name detected.");
 
 			FString BaseName;
 			int32 NumberSuffix;

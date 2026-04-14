@@ -41,12 +41,12 @@ bool FindCollectionByName(ICollectionContainer& CollectionContainer, const FName
 	
 	if (CollectionNamesAndTypes.Num() == 0)
 	{
-		UE_LOG(LogAssetTags, Warning, TEXT("No collection found called '%s'"), *Name.ToString());
+		UE_LOGF(LogAssetTags, Warning, "No collection found called '%ls'", *Name.ToString());
 		return false;
 	}
 	else if (CollectionNamesAndTypes.Num() > 1)
 	{
-		UE_LOG(LogAssetTags, Warning, TEXT("%d collections found called '%s'; ambiguous result"), CollectionNamesAndTypes.Num(), *Name.ToString());
+		UE_LOGF(LogAssetTags, Warning, "%d collections found called '%ls'; ambiguous result", CollectionNamesAndTypes.Num(), *Name.ToString());
 		return false;
 	}
 

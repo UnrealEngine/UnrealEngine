@@ -1229,14 +1229,14 @@ bool UControlRig::Execute(const FName& InEventName)
 	// guard against recursion
 	if(IsExecuting())
 	{
-		UE_LOG(LogControlRig, Warning, TEXT("%s: Execute is being called recursively."), *GetPathName());
+		UE_LOGF(LogControlRig, Warning, "%ls: Execute is being called recursively.", *GetPathName());
 		return false;
 	}
 	if(bIsConstructionEvent || bIsPostConstructionEvent)
 	{
 		if(IsRunningPreConstruction() || IsRunningPostConstruction())
 		{
-			UE_LOG(LogControlRig, Warning, TEXT("%s: Construction is being called recursively."), *GetPathName());
+			UE_LOGF(LogControlRig, Warning, "%ls: Construction is being called recursively.", *GetPathName());
 			return false;
 		}
 	}
@@ -1834,7 +1834,7 @@ bool UControlRig::Execute_Internal(const FName& InEventName)
 		if(ProfilingRunsLeft == 0)
 		{
 			const double Milliseconds = FPlatformTime::ToMilliseconds64(AccumulatedCycles);
-			UE_LOG(LogControlRig, Display, TEXT("%s: %d runs took %.03lfms."), *GetClass()->GetName(), UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM, Milliseconds);
+			UE_LOGF(LogControlRig, Display, "%ls: %d runs took %.03lfms.", *GetClass()->GetName(), UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM, Milliseconds);
 		}
 #endif
 
@@ -4121,10 +4121,10 @@ UTransformableControlHandle* UControlRig::CreateTransformableControlHandle(
 		const FRigElementKey ControlKey(InControlName, ERigElementType::Control);
 		if (DynamicHierarchy->ReceivedNameSpaceBasedKeys.Contains(ControlKey))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogControlRig,
 				Warning,
-				TEXT("%s: control '%s' has been accessed using a namespace based key ('%s') when creating the control handle. Please consider updating your code."),
+				"%ls: control '%ls' has been accessed using a namespace based key ('%ls') when creating the control handle. Please consider updating your code.",
 				*GetName(),
 				*ControlElement->GetName(),
 				*InControlName.ToString()

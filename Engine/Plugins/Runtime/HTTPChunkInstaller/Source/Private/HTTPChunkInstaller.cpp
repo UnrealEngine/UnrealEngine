@@ -99,7 +99,7 @@ public:
 		// verify hash of file if it exists
 		if (bLoadedFile)
 		{
-			UE_LOG(LogHTTPChunkInstaller, Verbose, TEXT("ReadFile request. Local file read from cache =%s"), *FileName);
+			UE_LOGF(LogHTTPChunkInstaller, Verbose, "ReadFile request. Local file read from cache =%ls", *FileName);
 			if (HashType == NAME_SHA1)
 			{
 				bHashesMatched = IsValidSHA1(ExpectedHash, FileData);
@@ -111,7 +111,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogHTTPChunkInstaller, Verbose, TEXT("Local file (%s) not cached locally"), *FileName);
+			UE_LOGF(LogHTTPChunkInstaller, Verbose, "Local file (%ls) not cached locally", *FileName);
 		}
 		if (!bHashesMatched)
 		{
@@ -211,7 +211,7 @@ public:
 		{
 			if (Files[Idx].AsyncState == ECloudAsyncTaskState::InProgress)
 			{
-				UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("Cant clear files. Pending file op for %s"), *Files[Idx].FileName);
+				UE_LOGF(LogHTTPChunkInstaller, Warning, "Cant clear files. Pending file op for %ls", *Files[Idx].FileName);
 				return false;
 			}
 		}
@@ -235,7 +235,7 @@ public:
 			{
 				if (Files[Idx].AsyncState == ECloudAsyncTaskState::InProgress)
 				{
-					UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("Cant clear file. Pending file op for %s"), *Files[Idx].FileName);
+					UE_LOGF(LogHTTPChunkInstaller, Warning, "Cant clear file. Pending file op for %ls", *Files[Idx].FileName);
 					return false;
 				}
 				else
@@ -296,7 +296,7 @@ public:
 		}
 		if (!bStarted)
 		{
-			UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("EnumerateFiles request failed. %s"), *ErrorStr);
+			UE_LOGF(LogHTTPChunkInstaller, Warning, "EnumerateFiles request failed. %ls", *ErrorStr);
 			TriggerOnEnumerateFilesCompleteDelegates(false);
 		}
 		return bStarted;
@@ -337,7 +337,7 @@ public:
 		// Make sure valid filename was specified3
 		if (FileName.IsEmpty() || FileName.Contains(TEXT(" ")))
 		{
-			UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("Invalid filename filename=%s"), *FileName);
+			UE_LOGF(LogHTTPChunkInstaller, Warning, "Invalid filename filename=%ls", *FileName);
 			TriggerOnReadFileCompleteDelegates(false, FileName);
 			return false;
 		}
@@ -347,7 +347,7 @@ public:
 		{
 			if (Pair.Value == FPendingFileRequest(FileName))
 			{
-				UE_LOG(LogHTTPChunkInstaller, Verbose, TEXT("ReadFileRemote is already in progress for (%s)"), *FileName);
+				UE_LOGF(LogHTTPChunkInstaller, Verbose, "ReadFileRemote is already in progress for (%ls)", *FileName);
 				return true;
 			}
 		}
@@ -355,7 +355,7 @@ public:
 		FCloudEntry* CloudFile = GetCloudFile(FileName, true);
 		if (CloudFile->AsyncState == ECloudAsyncTaskState::InProgress)
 		{
-			UE_LOG(LogHTTPChunkInstaller, Verbose, TEXT("ReadFile is already in progress for (%s)"), *FileName);
+			UE_LOGF(LogHTTPChunkInstaller, Verbose, "ReadFile is already in progress for (%ls)", *FileName);
 			return true;
 		}
 
@@ -372,7 +372,7 @@ public:
 
 		if (!bStarted || CloudFile->AsyncState == ECloudAsyncTaskState::Failed)
 		{
-			UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("ReadFile request failed for file (%s)"), *FileName);
+			UE_LOGF(LogHTTPChunkInstaller, Warning, "ReadFile request failed for file (%ls)", *FileName);
 			TriggerOnReadFileCompleteDelegates(false, FileName);
 		}
 		else if (CloudFile->AsyncState == ECloudAsyncTaskState::Done)
@@ -398,7 +398,7 @@ public:
 			{
 				FinishReadFileLocal(Task.AsyncTask->GetTask());
 				ItemsToRemove.Add(TaskIdx);
-				UE_LOG(LogHTTPChunkInstaller, VeryVerbose, TEXT("Title Task Complete: %s"), *Task.Filename);
+				UE_LOGF(LogHTTPChunkInstaller, VeryVerbose, "Title Task Complete: %ls", *Task.Filename);
 			}
 			else
 			{
@@ -416,7 +416,7 @@ public:
 		{
 			const int32 TaskIdx = ItemsToRemove[ItemIdx];
 			FTitleAsyncReadData& TaskToDelete = AsyncLocalReads[TaskIdx];
-			UE_LOG(LogHTTPChunkInstaller, VeryVerbose, TEXT("Title Task Removal: %s read: %d"), *TaskToDelete.Filename, TaskToDelete.BytesRead.GetValue());
+			UE_LOGF(LogHTTPChunkInstaller, VeryVerbose, "Title Task Removal: %ls read: %d", *TaskToDelete.Filename, TaskToDelete.BytesRead.GetValue());
 			delete TaskToDelete.AsyncTask;
 			AsyncLocalReads.RemoveAtSwap(TaskIdx);
 		}
@@ -432,7 +432,7 @@ private:
 	/** Reads the file from the local cache if it can. This is async */
 	bool StartReadFileLocal(const FString& FileName)
 	{
-		UE_LOG(LogHTTPChunkInstaller, VeryVerbose, TEXT("StartReadFile %s"), *FileName);
+		UE_LOGF(LogHTTPChunkInstaller, VeryVerbose, "StartReadFile %ls", *FileName);
 		bool bStarted = false;
 		FCloudHeader* CloudFileHeader = GetCloudFileHeader(FileName);
 		if (CloudFileHeader != nullptr)
@@ -442,7 +442,7 @@ private:
 			CloudFile->AsyncState = ECloudAsyncTaskState::InProgress;
 			if (CloudFileHeader->Hash.IsEmpty())
 			{
-				UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("Requested file (%s) is missing a hash, so can't be verified"), *FileName);
+				UE_LOGF(LogHTTPChunkInstaller, Warning, "Requested file (%ls) is missing a hash, so can't be verified", *FileName);
 			}
 			FTitleAsyncReadData* NewItem = new FTitleAsyncReadData();
 			NewItem->Filename = FileName;
@@ -460,7 +460,7 @@ private:
 	/** Completes the async operation of the local file read */
 	void FinishReadFileLocal(FTitleFileHttpAsyncLoadAndVerify& AsyncLoad)
 	{
-		UE_LOG(LogHTTPChunkInstaller, VeryVerbose, TEXT("FinishReadFileLocal %s"), *AsyncLoad.OriginalFileName);
+		UE_LOGF(LogHTTPChunkInstaller, VeryVerbose, "FinishReadFileLocal %ls", *AsyncLoad.OriginalFileName);
 		FCloudHeader* CloudFileHeader = GetCloudFileHeader(AsyncLoad.OriginalFileName);
 		FCloudEntry* CloudFile = GetCloudFile(AsyncLoad.OriginalFileName, true);
 		if (CloudFileHeader != nullptr && CloudFile != nullptr)
@@ -468,7 +468,7 @@ private:
 			// if hash matches then just use the local file
 			if (AsyncLoad.bHashesMatched)
 			{
-				UE_LOG(LogHTTPChunkInstaller, Verbose, TEXT("Local file hash matches cloud header. No need to download for filename=%s"), *AsyncLoad.OriginalFileName);
+				UE_LOGF(LogHTTPChunkInstaller, Verbose, "Local file hash matches cloud header. No need to download for filename=%ls", *AsyncLoad.OriginalFileName);
 				CloudFile->Data = AsyncLoad.FileData;
 				CloudFile->AsyncState = ECloudAsyncTaskState::Done;
 				TriggerOnReadFileProgressDelegates(AsyncLoad.OriginalFileName, static_cast<uint64>(AsyncLoad.BytesRead->GetValue()));
@@ -482,14 +482,14 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("ReadFile request failed for file (%s)"), *AsyncLoad.OriginalFileName);
+			UE_LOGF(LogHTTPChunkInstaller, Warning, "ReadFile request failed for file (%ls)", *AsyncLoad.OriginalFileName);
 			TriggerOnReadFileCompleteDelegates(false, AsyncLoad.OriginalFileName);
 		}
 	}
 	/** Requests the file from MCP. This is async */
 	bool ReadFileRemote(const FString& FileName)
 	{
-		UE_LOG(LogHTTPChunkInstaller, VeryVerbose, TEXT("ReadFileRemote %s"), *FileName);
+		UE_LOGF(LogHTTPChunkInstaller, VeryVerbose, "ReadFileRemote %ls", *FileName);
 
 		bool bStarted = false;
 		FCloudHeader* CloudFileHeader = GetCloudFileHeader(FileName);
@@ -522,12 +522,12 @@ private:
 
 			if (!bStarted)
 			{
-				UE_LOG(LogHTTPChunkInstaller, Error, TEXT("Unable to start the HTTP request to fetch file (%s)"), *FileName);
+				UE_LOGF(LogHTTPChunkInstaller, Error, "Unable to start the HTTP request to fetch file (%ls)", *FileName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogHTTPChunkInstaller, Error, TEXT("No cloud file header entry for filename=%s."), *FileName);
+			UE_LOGF(LogHTTPChunkInstaller, Error, "No cloud file header entry for filename=%ls.", *FileName);
 		}
 		return bStarted;
 	}
@@ -546,7 +546,7 @@ private:
 		if (HttpResponse.IsValid() && EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 		{
 			ResponseStr = HttpResponse->GetContentAsString();
-			UE_LOG(LogHTTPChunkInstaller, Verbose, TEXT("EnumerateFiles request complete. url=%s code=%d response=%s"),
+			UE_LOGF(LogHTTPChunkInstaller, Verbose, "EnumerateFiles request complete. url=%ls code=%d response=%ls",
 				*HttpRequest->GetURL(), HttpResponse->GetResponseCode(), *ResponseStr);
 
 			if (PendingOp.Start == 0)
@@ -638,7 +638,7 @@ private:
 								(FileHeader.DLName.IsEmpty() && FileHeader.URL.IsEmpty()) ||
 								FileHeader.HashType == NAME_None)
 							{
-								UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("Invalid file entry hash=%s hashType=%s dlname=%s filename=%s URL=%s"),
+								UE_LOGF(LogHTTPChunkInstaller, Warning, "Invalid file entry hash=%ls hashType=%ls dlname=%ls filename=%ls URL=%ls",
 									*FileHeader.Hash,
 									*FileHeader.HashType.ToString(),
 									*FileHeader.DLName,
@@ -688,7 +688,7 @@ private:
 
 		if (!ErrorStr.IsEmpty())
 		{
-			UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("EnumerateFiles request failed. %s"), *ErrorStr);
+			UE_LOGF(LogHTTPChunkInstaller, Warning, "EnumerateFiles request failed. %ls", *ErrorStr);
 		}
 		else
 		{
@@ -721,7 +721,7 @@ private:
 
 		if (HttpResponse.IsValid() && EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 		{
-			UE_LOG(LogHTTPChunkInstaller, Verbose, TEXT("ReadFile request complete. url=%s code=%d"),
+			UE_LOGF(LogHTTPChunkInstaller, Verbose, "ReadFile request complete. url=%ls code=%d",
 				*HttpRequest->GetURL(), HttpResponse->GetResponseCode());
 
 			// update the memory copy of the file with data that was just downloaded
@@ -752,7 +752,7 @@ private:
 
 		if (!ErrorStr.IsEmpty())
 		{
-			UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("EnumerateFiles request failed. %s"), *ErrorStr);
+			UE_LOGF(LogHTTPChunkInstaller, Warning, "EnumerateFiles request failed. %ls", *ErrorStr);
 		}
 		TriggerOnReadFileCompleteDelegates(bResult, PendingRequest.FileName);
 	}
@@ -849,12 +849,12 @@ private:
 		bool bSavedLocal = FFileHelper::SaveArrayToFile(Data, *LocalFilePath);
 		if (bSavedLocal)
 		{
-			UE_LOG(LogHTTPChunkInstaller, Verbose, TEXT("WriteUserFile request complete. Local file cache updated =%s"),
+			UE_LOGF(LogHTTPChunkInstaller, Verbose, "WriteUserFile request complete. Local file cache updated =%ls",
 				*LocalFilePath);
 		}
 		else
 		{
-			UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("WriteUserFile request complete. Local file cache failed to update =%s"),
+			UE_LOGF(LogHTTPChunkInstaller, Warning, "WriteUserFile request complete. Local file cache failed to update =%ls",
 				*LocalFilePath);
 		}
 	}
@@ -1010,12 +1010,12 @@ bool FHTTPChunkInstall::Tick(float DeltaSeconds)
 				ChunkSetupTaskThread.Reset();
 				for (auto It = ChunkSetupTask.InstalledChunks.CreateConstIterator(); It; ++It)
 				{
-					UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Adding Chunk %d to installed manifests"), It.Key());
+					UE_LOGF(LogHTTPChunkInstaller, Log, "Adding Chunk %d to installed manifests", It.Key());
 					InstalledManifests.Add(It.Key(), It.Value());
 				}
 				for (auto It = ChunkSetupTask.HoldingChunks.CreateConstIterator(); It; ++It)
 				{
-					UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Adding Chunk %d to holding manifests"), It.Key());
+					UE_LOGF(LogHTTPChunkInstaller, Log, "Adding Chunk %d to holding manifests", It.Key());
 					PrevInstallManifests.Add(It.Key(), It.Value());
 				}
 				MountedPaks.Append(ChunkSetupTask.MountedPaks);
@@ -1028,7 +1028,7 @@ bool FHTTPChunkInstall::Tick(float DeltaSeconds)
 			check(OnlineTitleFile.IsValid());
 			OnlineTitleFile->ClearFiles();
 			InstallerState = ChunkInstallState::RequestingTitleFiles;
-			UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Enumerating manifest files"));
+			UE_LOGF(LogHTTPChunkInstaller, Log, "Enumerating manifest files");
 			OnlineTitleFile->EnumerateFiles();
 		} break;
 	case ChunkInstallState::SearchTitleFiles:
@@ -1043,7 +1043,7 @@ bool FHTTPChunkInstall::Tick(float DeltaSeconds)
 			{
 				if (FileList[FileIndex].FileName.MatchesWildcard(TEXT("*.manifest")))
 				{
-					UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Found manifest %s"), *FileList[FileIndex].FileName);
+					UE_LOGF(LogHTTPChunkInstaller, Log, "Found manifest %ls", *FileList[FileIndex].FileName);
 					TitleFilesToRead.Add(FileList[FileIndex]);
 				}
 			}
@@ -1055,7 +1055,7 @@ bool FHTTPChunkInstall::Tick(float DeltaSeconds)
 			{
 				if (!IsDataInFileCache(TitleFilesToRead[0].Hash))
 				{
-					UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Reading manifest %s from remote source"), *TitleFilesToRead[0].FileName);
+					UE_LOGF(LogHTTPChunkInstaller, Log, "Reading manifest %ls from remote source", *TitleFilesToRead[0].FileName);
 					InstallerState = ChunkInstallState::WaitingOnRead;
 					OnlineTitleFile->ReadFile(TitleFilesToRead[0].DLName);
 				}
@@ -1132,7 +1132,7 @@ bool FHTTPChunkInstall::Tick(float DeltaSeconds)
 					ChunkMountTaskThread->WaitForCompletion();
 					ChunkMountTaskThread.Reset();
 					MountedPaks.Append(ChunkMountTask.MountedPaks);
-					UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Completed First Run"));
+					UE_LOGF(LogHTTPChunkInstaller, Log, "Completed First Run");
 					bFirstRun = false;
 					if (PriorityQueue.Num() == 0)
 					{
@@ -1162,9 +1162,9 @@ bool FHTTPChunkInstall::Tick(float DeltaSeconds)
 			}
 			ChunkCopyInstallThread.Reset();
 			check(RemoteManifests.Find(InstallingChunkID));
-			UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Adding Chunk %d to installed manifests"), InstallingChunkID);
+			UE_LOGF(LogHTTPChunkInstaller, Log, "Adding Chunk %d to installed manifests", InstallingChunkID);
 			InstalledManifests.Add(InstallingChunkID, InstallingChunkManifest);
-			UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Removing Chunk %d from remote manifests"), InstallingChunkID);
+			UE_LOGF(LogHTTPChunkInstaller, Log, "Removing Chunk %d from remote manifests", InstallingChunkID);
 			RemoteManifests.Remove(InstallingChunkID, InstallingChunkManifest);
 			MountedPaks.Append(ChunkCopyInstall.MountedPaks);
 			if (!RemoteManifests.Contains(InstallingChunkID))
@@ -1359,7 +1359,7 @@ void FHTTPChunkInstall::OSSInstallComplete(const IBuildInstallerRef& Installer)
 			EndInstall();
 			return;
 		}
-		UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Chunk %d install complete, preparing to copy to content directory"), ChunkID);
+		UE_LOGF(LogHTTPChunkInstaller, Log, "Chunk %d install complete, preparing to copy to content directory", ChunkID);
 		FString ManifestPath = FPaths::Combine(*InstallDir, *ChunkFdrName, *ManifestName);
 		FString HoldingManifestPath = FPaths::Combine(*HoldingDir, *ChunkFdrName, *ManifestName);
 		FString SrcDir = FPaths::Combine(*InstallDir, *ChunkFdrName);
@@ -1377,7 +1377,7 @@ void FHTTPChunkInstall::OSSInstallComplete(const IBuildInstallerRef& Installer)
 			}
 		}
 		ChunkCopyInstall.SetupWork(ManifestPath, HoldingManifestPath, SrcDir, DestDir, BPSModule, BuildManifest, MountedPaks, bCopyDir);
-		UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Copying Chunk %d to content directory"), ChunkID);
+		UE_LOGF(LogHTTPChunkInstaller, Log, "Copying Chunk %d to content directory", ChunkID);
 		ChunkCopyInstallThread.Reset(FRunnableThread::Create(&ChunkCopyInstall, TEXT("Chunk Install Copy Thread")));
 		InstallerState = ChunkInstallState::CopyToContent;
 	}
@@ -1400,13 +1400,13 @@ void FHTTPChunkInstall::ParseTitleFileManifest(const FString& ManifestFileHash)
 	auto RemoteManifest = BPSModule->MakeManifestFromData(FileContentBuffer);
 	if (!RemoteManifest.IsValid())
 	{
-		UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("Manifest was invalid"));
+		UE_LOGF(LogHTTPChunkInstaller, Warning, "Manifest was invalid");
 		return;
 	}
 	auto RemoteChunkIDField = RemoteManifest->GetCustomField(TEXT("ChunkID"));
 	if (!RemoteChunkIDField.IsValid())
 	{
-		UE_LOG(LogHTTPChunkInstaller, Warning, TEXT("Manifest ChunkID was invalid or missing"));
+		UE_LOGF(LogHTTPChunkInstaller, Warning, "Manifest ChunkID was invalid or missing");
 		return;
 	}
 	//Compare to installed manifests and add to the remote if it needs to be installed.
@@ -1428,7 +1428,7 @@ void FHTTPChunkInstall::ParseTitleFileManifest(const FString& ManifestFileHash)
 			bool bInstallIsPatch = InstallPatchManifest.IsValid() ? InstallPatchManifest->AsString() == TEXT("true") : false;
 			if (InstalledVersion != RemoteVersion && bInstallIsPatch == bRemoteIsPatch)
 			{
-				UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Adding Chunk %d to remote manifests"), ChunkID);
+				UE_LOGF(LogHTTPChunkInstaller, Log, "Adding Chunk %d to remote manifests", ChunkID);
 				RemoteManifests.Add(ChunkID, RemoteManifest);
 				if(!ManifestFileHash.IsEmpty())
 				{
@@ -1449,9 +1449,9 @@ void FHTTPChunkInstall::ParseTitleFileManifest(const FString& ManifestFileHash)
 						PlatformFile.CreateDirectoryTree(*FPaths::Combine(*HoldingDir, *ChunkFdrName));
 						PlatformFile.MoveFile(*HoldingPath, *ManifestPath);
 					}
-					UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Adding Chunk %d to previous installed manifests"), ChunkID);
+					UE_LOGF(LogHTTPChunkInstaller, Log, "Adding Chunk %d to previous installed manifests", ChunkID);
 					PrevInstallManifests.Add(ChunkID, InstalledManifest);
-					UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Removing Chunk %d from installed manifests"), ChunkID);
+					UE_LOGF(LogHTTPChunkInstaller, Log, "Removing Chunk %d from installed manifests", ChunkID);
 					InstalledManifests.Remove(ChunkID, InstalledManifest);
 				}
 			}
@@ -1459,7 +1459,7 @@ void FHTTPChunkInstall::ParseTitleFileManifest(const FString& ManifestFileHash)
 	}
 	else
 	{
-		UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Adding Chunk %d to remote manifests"), ChunkID);
+		UE_LOGF(LogHTTPChunkInstaller, Log, "Adding Chunk %d to remote manifests", ChunkID);
 		RemoteManifests.Add(ChunkID, RemoteManifest);
 		if (!ManifestFileHash.IsEmpty())
 		{
@@ -1535,7 +1535,7 @@ void FHTTPChunkInstall::BeginChunkInstall(uint32 ChunkID,IBuildManifestPtr Chunk
 	Configuration.CloudDirectories = { CloudDir + TEXT("/") + CloudDirectory };
 	Configuration.InstallDirectory = ChunkInstallDir;
 
-	UE_LOG(LogHTTPChunkInstaller,Log,TEXT("Starting Chunk %d install"),InstallingChunkID);
+	UE_LOGF(LogHTTPChunkInstaller,Log,"Starting Chunk %d install",InstallingChunkID);
 	InstallService = BPSModule->CreateBuildInstaller(Configuration, FBuildPatchInstallerDelegate::CreateRaw(this, &FHTTPChunkInstall::OSSInstallComplete));
 	InstallService->StartInstallation();
 	if(InstallSpeed == EChunkInstallSpeed::Paused && !InstallService->IsPaused())
@@ -1554,7 +1554,7 @@ bool FHTTPChunkInstall::AddDataToFileCache(const FString& ManifestHash,const TAr
 	{
 		return false;
 	}
-	UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Adding data hash %s to file cache"), *ManifestHash);
+	UE_LOGF(LogHTTPChunkInstaller, Log, "Adding data hash %ls to file cache", *ManifestHash);
 	return FFileHelper::SaveArrayToFile(Data, *FPaths::Combine(*CacheDir, *ManifestHash));
 }
 
@@ -1574,7 +1574,7 @@ bool FHTTPChunkInstall::GetDataFromFileCache(const FString& ManifestHash, TArray
 	{
 		return false;
 	}
-	UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Reading data hash %s from file cache"), *ManifestHash);
+	UE_LOGF(LogHTTPChunkInstaller, Log, "Reading data hash %ls from file cache", *ManifestHash);
 	return FFileHelper::LoadFileToArray(Data, *FPaths::Combine(*CacheDir, *ManifestHash));
 }
 
@@ -1584,7 +1584,7 @@ bool FHTTPChunkInstall::RemoveDataFromFileCache(const FString& ManifestHash)
 	{
 		return false;
 	}
-	UE_LOG(LogHTTPChunkInstaller, Log, TEXT("Removing data hash %s from file cache"), *ManifestHash);
+	UE_LOGF(LogHTTPChunkInstaller, Log, "Removing data hash %ls from file cache", *ManifestHash);
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	auto ManifestPath = FPaths::Combine(*CacheDir, *ManifestHash);
 	if (PlatformFile.FileExists(*ManifestPath))

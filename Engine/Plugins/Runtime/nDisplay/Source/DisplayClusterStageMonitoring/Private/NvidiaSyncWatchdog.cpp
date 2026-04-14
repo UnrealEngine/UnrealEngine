@@ -58,7 +58,7 @@ void FNvidiaSyncWatchdog::OnCustomPresentCreated()
 
 	if (D3DDevice)
 	{
-		UE_LOG(LogDisplayClusterStageMonitoring, VeryVerbose, TEXT("Nvidia Sync watchdog active"));
+		UE_LOGF(LogDisplayClusterStageMonitoring, VeryVerbose, "Nvidia Sync watchdog active");
 		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPresentationPreSynchronization_RHIThread().AddRaw(this, &FNvidiaSyncWatchdog::OnPresentationPreSynchronization_RHIThread);
 		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPresentationPostSynchronization_RHIThread().AddRaw(this, &FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread);
 	}
@@ -87,7 +87,7 @@ void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread(FRHIViewpo
 			const FQueryFrameCounterResult FutureResult = AsyncFrameCountFuture.Get();
 			if (FutureResult.QueryResult != NVAPI_OK)
 			{
-				UE_LOG(LogDisplayClusterStageMonitoring, Verbose, TEXT("Couldn't query frame count from nvapi, error code 0x%x"), FutureResult.QueryResult);
+				UE_LOGF(LogDisplayClusterStageMonitoring, Verbose, "Couldn't query frame count from nvapi, error code 0x%x", FutureResult.QueryResult);
 				PreviousFrameCount.Reset();
 			}
 			else
@@ -106,7 +106,7 @@ void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread(FRHIViewpo
 						const float SynchronizationTimeMS = FPlatformTime::ToMilliseconds64(PostSyncCycles - LastPreSyncCycles);
 						const int32 MissedFrames = DeltaFrame - 1;
 
-						UE_LOG(LogDisplayClusterStageMonitoring, Verbose, TEXT("Missed '%d' frames. Last frame took '%0.5f' ms and waited '%0.5f' for the hardware sync"), MissedFrames, LastFrameTimeMS, SynchronizationTimeMS);
+						UE_LOGF(LogDisplayClusterStageMonitoring, Verbose, "Missed '%d' frames. Last frame took '%0.5f' ms and waited '%0.5f' for the hardware sync", MissedFrames, LastFrameTimeMS, SynchronizationTimeMS);
 						AsyncTask(ENamedThreads::GameThread, [MissedFrames, LastFrameTimeMS, SynchronizationTimeMS]()
 						{
 							IStageDataProvider::SendMessage<FNvidiaSyncEvent>(EStageMessageFlags::Reliable, MissedFrames, LastFrameTimeMS, SynchronizationTimeMS);
@@ -119,7 +119,7 @@ void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread(FRHIViewpo
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterStageMonitoring, Warning, TEXT("Could not completed query of NvAPI frame counter inside a frame"));
+			UE_LOGF(LogDisplayClusterStageMonitoring, Warning, "Could not completed query of NvAPI frame counter inside a frame");
 		}
 	}
 
@@ -133,7 +133,7 @@ void FNvidiaSyncWatchdog::OnPresentationPostSynchronization_RHIThread(FRHIViewpo
 		const float KickTaskToCompletionMilliseconds = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - PreAsyncTaskCycles);
 		if (Result.QueryResult == NVAPI_OK)
 		{
-			UE_LOG(LogDisplayClusterStageMonitoring, VeryVerbose, TEXT("New NvAPI FrameCount = '%d'. Took %0.6fms to complete"), Result.FrameCount, KickTaskToCompletionMilliseconds);
+			UE_LOGF(LogDisplayClusterStageMonitoring, VeryVerbose, "New NvAPI FrameCount = '%d'. Took %0.6fms to complete", Result.FrameCount, KickTaskToCompletionMilliseconds);
 		}
 
 		return Result;

@@ -23,7 +23,7 @@ FScopedTempFile::FScopedTempFile(const FString& InText) :
 {
 	if (!FFileHelper::SaveStringToFile(InText, *Filename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Failed to write to temp file: %s"), *Filename);
+		UE_LOGF(LogSourceControl, Error, "Failed to write to temp file: %ls", *Filename);
 	}
 }
 
@@ -38,7 +38,7 @@ FScopedTempFile::~FScopedTempFile()
 	{
 		if (!FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*Filename))
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Failed to delete temp file: %s"), *Filename);
+			UE_LOGF(LogSourceControl, Error, "Failed to delete temp file: %ls", *Filename);
 		}
 	}
 }

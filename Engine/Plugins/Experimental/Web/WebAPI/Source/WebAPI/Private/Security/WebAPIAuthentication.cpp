@@ -117,7 +117,7 @@ bool FWebAPIOAuthSchemeHandler::HandleHttpResponse(EHttpResponseCodes::Type InRe
 				{
 					const int32 UnixTimeExpire = JsonObject->GetNumberField(TEXT("expires_on"));
 
-					UE_LOG(LogWebAPI, Display, TEXT("Generate token Response success"));
+					UE_LOGF(LogWebAPI, Display, "Generate token Response success");
 					AuthSettings->TokenType = JsonObject->GetStringField(TEXT("token_type"));
 					AuthSettings->AccessToken = JsonObject->GetStringField(TEXT("access_token"));
 					AuthSettings->ExpiresOn =  FDateTime::FromUnixTimestamp(UnixTimeExpire);
@@ -126,20 +126,20 @@ bool FWebAPIOAuthSchemeHandler::HandleHttpResponse(EHttpResponseCodes::Type InRe
 				}
 				else
 				{
-					UE_LOG(LogWebAPI, Warning, TEXT("Deserialize JSON failed"));
-					UE_LOG(LogWebAPI, Error, TEXT("Authentication failed: Deserialize JSON Response token failed"));
+					UE_LOGF(LogWebAPI, Warning, "Deserialize JSON failed");
+					UE_LOGF(LogWebAPI, Error, "Authentication failed: Deserialize JSON Response token failed");
 					Message = "Deserialize JSON Response token failed:" + Message;
 				}
 			}
 			else
 			{
-				UE_LOG(LogWebAPI, Error, TEXT("Authentication failed: Response not valid"));
+				UE_LOGF(LogWebAPI, Error, "Authentication failed: Response not valid");
 				Message = "Response code not valid:" + Message;
 			}
 		}
 		else
 		{
-			UE_LOG(LogWebAPI, Error, TEXT("Authentication failed: Generate token Response not valid"));
+			UE_LOGF(LogWebAPI, Error, "Authentication failed: Generate token Response not valid");
 			Message = "Response is null";
 		}
 

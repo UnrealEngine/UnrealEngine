@@ -459,7 +459,7 @@ TSharedPtr<FGenericWindow> FMacApplication::GetWindowUnderCursor()
 
 void FMacApplication::SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow)
 {
-	UE_LOG(LogAppleController, Verbose, TEXT("[%hs] HighPrecisionMouseMode %s"), __func__, Enable ? TEXT("Enabled") : TEXT("Disabled"));
+	UE_LOGF(LogAppleController, Verbose, "[%s] HighPrecisionMouseMode %ls", __func__, Enable ? TEXT("Enabled") : TEXT("Disabled"));
 
 	bUsingHighPrecisionMouseInput = Enable;
 	((FMacCursor*)Cursor.Get())->SetHighPrecisionMouseMode(Enable);

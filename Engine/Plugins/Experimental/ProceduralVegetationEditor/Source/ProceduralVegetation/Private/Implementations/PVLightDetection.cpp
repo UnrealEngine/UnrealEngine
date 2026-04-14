@@ -239,7 +239,7 @@ void FPVLightDetection::PrintLightDetectionData(TArray<FPVLightDetectionData> Li
 {
 	for (auto Data : LightDetectionData)
 	{
-		UE_LOG(LogTemp, Log, TEXT("LightDetectionData PointNumber %i RayNumber %i Hits %i Direction %s FaliureType %i Light Value %f"), Data.PointNumber, Data.RayNumber, Data.Hits, *Data.Direction.ToString(), Data.FaliureType, Data.LightValue);
+		UE_LOGF(LogTemp, Log, "LightDetectionData PointNumber %i RayNumber %i Hits %i Direction %ls FaliureType %i Light Value %f", Data.PointNumber, Data.RayNumber, Data.Hits, *Data.Direction.ToString(), Data.FaliureType, Data.LightValue);
 	}
 }
 
@@ -247,6 +247,6 @@ void FPVLightDetection::PrintPointLightVectorData(TArray<FPVPointLightVectorData
 {
 	for (auto Data : PointLightVectorData)
 	{
-		UE_LOG(LogTemp, Log, TEXT("PointLightVectorData PointNumber %i LightAvailable %f OptimalDirection %s SubOptimalDirection %s"), Data.PointNumber, Data.LightAvailable, *Data.LightOptimalDirection.ToString(), *Data.LightSubOptimalDirection.ToString());
+		UE_LOGF(LogTemp, Log, "PointLightVectorData PointNumber %i LightAvailable %f OptimalDirection %ls SubOptimalDirection %ls", Data.PointNumber, Data.LightAvailable, *Data.LightOptimalDirection.ToString(), *Data.LightSubOptimalDirection.ToString());
 	}
 }

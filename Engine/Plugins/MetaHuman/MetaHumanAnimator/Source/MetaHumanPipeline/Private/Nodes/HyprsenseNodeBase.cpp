@@ -134,7 +134,7 @@ namespace UE::MetaHuman::Pipeline
 							ErrorMessage = TrackerName + TEXT(" tracker expects a non-square input image which is not allowed.");
 							return false;
 						}
-						UE_LOG(LogHyprsenseNodeBase, Warning, TEXT("%s"), *FString::Printf(TEXT("Using custom tracker model of input resolution %d x %d for part: %s"), ShapeData[2], ShapeData[3], *TrackerName));
+						UE_LOGF(LogHyprsenseNodeBase, Warning, "%ls", *FString::Printf(TEXT("Using custom tracker model of input resolution %d x %d for part: %s"), ShapeData[2], ShapeData[3], *TrackerName));
 					}
 
 					FTensorShape NewTensorShape = FTensorShape::Make({ (unsigned int)ShapeData[0],(unsigned int)ShapeData[1], (unsigned int)ShapeData[2], (unsigned int)ShapeData[3] });
@@ -871,7 +871,7 @@ namespace UE::MetaHuman::Pipeline
 				return ConsoleVariable->GetString();
 			}
 
-			UE_LOG(LogHyprsenseNodeBase, Warning, TEXT("Failed to find mh.FaceTracker.Backend console variable"));
+			UE_LOGF(LogHyprsenseNodeBase, Warning, "Failed to find mh.FaceTracker.Backend console variable");
 			return "";
 		}
 		else

@@ -103,7 +103,7 @@ namespace PCGEditorMode
 		{
 			if(Args.IsEmpty())
 			{
-				UE_LOG(LogPCGEditor, Error, TEXT("Invalid arguments to the pcg.tool.Isolate command."));
+				UE_LOGF(LogPCGEditor, Error, "Invalid arguments to the pcg.tool.Isolate command.");
 				return;
 			}
 
@@ -115,7 +115,7 @@ namespace PCGEditorMode
 
 			if (!Actor)
 			{
-				UE_LOG(LogPCGEditor, Error, TEXT("Unable to retrieve the actor '%s' in the pcg.tool.Isolate command."), *Args[0]);
+				UE_LOGF(LogPCGEditor, Error, "Unable to retrieve the actor '%ls' in the pcg.tool.Isolate command.", *Args[0]);
 				return;
 			}
 

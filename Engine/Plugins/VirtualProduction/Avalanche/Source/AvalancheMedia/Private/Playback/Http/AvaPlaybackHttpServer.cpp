@@ -97,10 +97,10 @@ void FAvaPlaybackHttpServer::RegisterNewRoute(FAvaPlaybackHttpRouteInfo InRouteI
 		{
 			if (!bOverrideIfBound)
 			{
-				UE_LOG(LogAvaPlaybackHttpServer, Error, TEXT("Failed to bind route with friendly key %s - a route at location %s already exists."), *InRouteInfo.RouteName.ToString(), *InRouteInfo.RoutePath.GetPath());
+				UE_LOGF(LogAvaPlaybackHttpServer, Error, "Failed to bind route with friendly key %ls - a route at location %ls already exists.", *InRouteInfo.RouteName.ToString(), *InRouteInfo.RoutePath.GetPath());
 				return;
 			}
-			UE_LOG(LogAvaPlaybackHttpServer, Log, TEXT("Overwriting route at friendly key %s - from %s to %s "), *InRouteInfo.RouteName.ToString(), *RegisteredRoutes[InRouteInfo.RouteName].Handle->Path, *InRouteInfo.RoutePath.GetPath());
+			UE_LOGF(LogAvaPlaybackHttpServer, Log, "Overwriting route at friendly key %ls - from %ls to %ls ", *InRouteInfo.RouteName.ToString(), *RegisteredRoutes[InRouteInfo.RouteName].Handle->Path, *InRouteInfo.RoutePath.GetPath());
 			HttpRouter->UnbindRoute(RegisteredRoutes[InRouteInfo.RouteName].Handle);
 		}
 		FAvaPlaybackHttpRouteDesc RouteDesc;
@@ -119,11 +119,11 @@ void FAvaPlaybackHttpServer::CleanUpRoute(FName RouteName, bool bFailIfUnbound /
 		{
 			HttpRouter->UnbindRoute(RegisteredRoutes[RouteName].Handle);
 			RegisteredRoutes.Remove(RouteName);
-			UE_LOG(LogAvaPlaybackHttpServer, Log, TEXT("Route name %s was unbound!"), *RouteName.ToString());
+			UE_LOGF(LogAvaPlaybackHttpServer, Log, "Route name %ls was unbound!", *RouteName.ToString());
 		}
 		else
 		{
-			UE_LOG(LogAvaPlaybackHttpServer, Warning, TEXT("Route name %s does not exist, could not unbind."), *RouteName.ToString());
+			UE_LOGF(LogAvaPlaybackHttpServer, Warning, "Route name %ls does not exist, could not unbind.", *RouteName.ToString());
 			check(!bFailIfUnbound);
 		}
 	}

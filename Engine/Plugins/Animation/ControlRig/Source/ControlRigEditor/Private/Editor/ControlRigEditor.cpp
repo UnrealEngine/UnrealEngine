@@ -3269,7 +3269,7 @@ void FControlRigBaseEditor::HandlePreviewSceneCreated(const TSharedRef<IPersonaP
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Control Rig editor ground asset not found :%s"), GroundAssetPath);
+		UE_LOGF(LogControlRig, Error, "Control Rig editor ground asset not found :%ls", GroundAssetPath);
 	}
 
 	// leave some metadata on the world used for debug object labeling

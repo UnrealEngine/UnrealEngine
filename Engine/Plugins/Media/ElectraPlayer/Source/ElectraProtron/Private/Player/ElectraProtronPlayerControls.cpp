@@ -106,7 +106,7 @@ void FElectraProtronPlayer::FImpl::HandleActiveTrackChanges()
 			}
 			if (!bReversePossible)
 			{
-				UE_LOG(LogElectraProtron, Warning, TEXT("New track selection disallows reverse playback. Switching to pause."));
+				UE_LOGF(LogElectraProtron, Warning, "New track selection disallows reverse playback. Switching to pause.");
 				// Pause.
 				IntendedRate = 0.0f;
 				HandleRateChanges();

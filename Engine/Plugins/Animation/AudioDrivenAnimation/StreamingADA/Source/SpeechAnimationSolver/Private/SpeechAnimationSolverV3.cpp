@@ -109,7 +109,7 @@ bool FSpeechAnimationSolverV3::Initialize()
 
 	if (!ModelData)
 	{
-		UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Failed to load streaming speech to animation model"));
+		UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Failed to load streaming speech to animation model");
 		return false;
 	}
 
@@ -118,14 +118,14 @@ bool FSpeechAnimationSolverV3::Initialize()
 		TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>(NNEBackend);
 		if (!Runtime.IsValid())
 		{
-			UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Failed to get %s runtime"), *NNEBackend);
+			UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Failed to get %ls runtime", *NNEBackend);
 			return false;
 		}
 
 		TSharedPtr<IModelGPU> GPUModel = Runtime->CreateModelGPU(ModelData);
 		if (!GPUModel)
 		{
-			UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Failed to create GPU model"));
+			UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Failed to create GPU model");
 			return false;
 		}
 
@@ -136,14 +136,14 @@ bool FSpeechAnimationSolverV3::Initialize()
 		TWeakInterfacePtr<INNERuntimeCPU> Runtime = GetRuntime<INNERuntimeCPU>(NNEBackend);
 		if (!Runtime.IsValid())
 		{
-			UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Failed to get %s runtime"), *NNEBackend);
+			UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Failed to get %ls runtime", *NNEBackend);
 			return false;
 		}
 
 		TSharedPtr<IModelCPU> CPUModel = Runtime->CreateModelCPU(ModelData);
 		if (!CPUModel)
 		{
-			UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Failed to create CPU model"));
+			UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Failed to create CPU model");
 			return false;
 		}
 
@@ -152,7 +152,7 @@ bool FSpeechAnimationSolverV3::Initialize()
 
 	if (!Model)
 	{
-		UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Failed to create streaming speech to animation model"));
+		UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Failed to create streaming speech to animation model");
 		return false;
 	}
 
@@ -166,7 +166,7 @@ bool FSpeechAnimationSolverV3::Initialize()
 
 	if (Model->SetInputTensorShapes({ TensorShape1, TensorShape2, TensorShape3, TensorShape4, TensorShape5 }) != UE::NNE::EResultStatus::Ok)
 	{
-		UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Failed to set model input"));
+		UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Failed to set model input");
 		Model.Reset();
 		return false;
 	}
@@ -236,7 +236,7 @@ bool FSpeechAnimationSolverV3::SolveAudioFrame(const FSpeechAnimationAudioFrame&
 
 			if (Model->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
 			{
-				UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Failed to run"));
+				UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Failed to run");
 				return false;
 			}
 
@@ -303,7 +303,7 @@ bool FSpeechAnimationSolverV3::ReformatAudio(const FSpeechAnimationAudioFrame& I
 		}
 		else
 		{
-			UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Unsupported channel mix - have %i want %i"), AudioFrameReformatted.NumChannels, NumChannels);
+			UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Unsupported channel mix - have %i want %i", AudioFrameReformatted.NumChannels, NumChannels);
 			return false;
 		}
 	}
@@ -312,7 +312,7 @@ bool FSpeechAnimationSolverV3::ReformatAudio(const FSpeechAnimationAudioFrame& I
 	{
 		if (AudioFrameReformatted.SampleRate <= 0)
 		{
-			UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Sample rate too low"));
+			UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Sample rate too low");
 			return false;
 		}
 
@@ -335,7 +335,7 @@ bool FSpeechAnimationSolverV3::ReformatAudio(const FSpeechAnimationAudioFrame& I
 		}
 		else
 		{
-			UE_LOG(LogSpeechAnimationSolverV3, Warning, TEXT("Resampling failed"));
+			UE_LOGF(LogSpeechAnimationSolverV3, Warning, "Resampling failed");
 			return false;
 		}
 	}

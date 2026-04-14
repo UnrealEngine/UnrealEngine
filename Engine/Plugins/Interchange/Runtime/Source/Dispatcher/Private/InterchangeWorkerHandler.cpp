@@ -65,7 +65,7 @@ namespace UE
 				CommandToProcess += TEXT(" -ServerPort ") + FString::FromInt(ListenPort);
 				CommandToProcess += TEXT(" -InterchangeDispatcherVersion \"") + DispatcherCommandVersion::ToString() + TEXT('"');
 				CommandToProcess += TEXT(" -ResultFolder \"") + ResultFolder + TEXT("\"");
-				UE_LOG(LogInterchangeDispatcher, Verbose, TEXT("CommandToProcess: %s"), *CommandToProcess);
+				UE_LOGF(LogInterchangeDispatcher, Verbose, "CommandToProcess: %ls", *CommandToProcess);
 				WorkerHandle = FPlatformProcess::CreateProc(*ProcessorPath, *CommandToProcess, true, false, false, &WorkerProcessId, 0, nullptr, nullptr);
 			}
 
@@ -80,13 +80,13 @@ namespace UE
 		{
 			if (!NetworkInterface.IsValid())
 			{
-				UE_LOG(LogInterchangeDispatcher, Display, TEXT("NetworkInterface lost"));
+				UE_LOGF(LogInterchangeDispatcher, Display, "NetworkInterface lost");
 				WorkerState = EWorkerState::Closing;
 				ErrorState = EWorkerErrorState::ConnectionLost;
 			}
 			else if (WorkerHandle.IsValid() && !FPlatformProcess::IsProcRunning(WorkerHandle))
 			{
-				UE_LOG(LogInterchangeDispatcher, Display, TEXT("Worker lost"));
+				UE_LOGF(LogInterchangeDispatcher, Display, "Worker lost");
 				WorkerState = EWorkerState::Closing;
 				ErrorState = EWorkerErrorState::WorkerProcess_Lost;
 			}
@@ -121,7 +121,7 @@ namespace UE
 
 				if (CommandIO.SendCommand(QueryProgressCommand, Config::SendCommandTimeout_s))
 				{
-					UE_LOG(LogInterchangeDispatcher, Verbose, TEXT("Query progress command sent"));
+					UE_LOGF(LogInterchangeDispatcher, Verbose, "Query progress command sent");
 				}
 				else
 				{
@@ -137,7 +137,7 @@ namespace UE
 			WorkerState = EWorkerState::Uninitialized;
 			RunInternal();
 			WorkerState = EWorkerState::Terminated;
-			UE_CLOG(ErrorState != EWorkerErrorState::Ok, LogInterchangeDispatcher, Display, TEXT("Handler ended with fault: %s"), EWorkerErrorStateAsString(ErrorState));
+			UE_CLOGF(ErrorState != EWorkerErrorState::Ok, LogInterchangeDispatcher, Display, "Handler ended with fault: %ls", EWorkerErrorStateAsString(ErrorState));
 		}
 
 		void FInterchangeWorkerHandler::KillAllCurrentTasks()
@@ -169,7 +169,7 @@ namespace UE
 
 					if (CommandIO.SendCommand(NewTask, Config::SendCommandTimeout_s))
 					{
-						UE_LOG(LogInterchangeDispatcher, Verbose, TEXT("New task command sent"));
+						UE_LOGF(LogInterchangeDispatcher, Verbose, "New task command sent");
 						bSucceed = true;
 					}
 					else
@@ -248,7 +248,7 @@ namespace UE
 							//Need to terminate?
 							if (bShouldTerminate)
 							{
-								UE_LOG(LogInterchangeDispatcher, Verbose, TEXT("Exit loop gracefully"));
+								UE_LOGF(LogInterchangeDispatcher, Verbose, "Exit loop gracefully");
 								WorkerState = EWorkerState::Closing;
 							}
 							// No task to execute, wait a little
@@ -278,7 +278,7 @@ namespace UE
 							//Need to terminate?
 							if (bShouldTerminate)
 							{
-								UE_LOG(LogInterchangeDispatcher, Verbose, TEXT("Exit loop gracefully"));
+								UE_LOGF(LogInterchangeDispatcher, Verbose, "Exit loop gracefully");
 								WorkerState = EWorkerState::Closing;
 							}
 							// Task is being executed, sleep before rechecking
@@ -395,7 +395,7 @@ namespace UE
 
 		void FInterchangeWorkerHandler::ProcessCommand(FErrorCommand& ErrorCommand)
 		{
-			UE_LOG(LogInterchangeDispatcher, Display, TEXT("%s"), *ErrorCommand.ErrorMessage);
+			UE_LOGF(LogInterchangeDispatcher, Display, "%ls", *ErrorCommand.ErrorMessage);
 			this->Dispatcher.SetInterchangeWorkerFatalError(ErrorCommand.ErrorMessage);
 			FTerminateCommand Terminate;
 			CommandIO.SendCommand(Terminate, 0);

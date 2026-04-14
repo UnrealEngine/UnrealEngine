@@ -102,7 +102,7 @@ bool UPCGMetaDataPartitionDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 
 		if (AnalysisDataIndices.IsEmpty())
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("UPCGMetaDataPartitionDataProvider: No analysis data found from count kernel."));
+			UE_LOGF(LogPCG, Verbose, "UPCGMetaDataPartitionDataProvider: No analysis data found from count kernel.");
 			return true;
 		}
 
@@ -134,20 +134,20 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 	if (AnalysisDataIndices.IsEmpty())
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("UPCGMetaDataPartitionDataProvider: No analysis data found from count kernel."));
+		UE_LOGF(LogPCG, Verbose, "UPCGMetaDataPartitionDataProvider: No analysis data found from count kernel.");
 		return true;
 	}
 
 	const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 	if (!InputDesc)
 	{
-		UE_LOG(LogPCG, Error, TEXT("UPCGMetaDataPartitionDataProvider: Could not retrieve input data description."));
+		UE_LOGF(LogPCG, Error, "UPCGMetaDataPartitionDataProvider: Could not retrieve input data description.");
 		return true;
 	}
 
 	if (AnalysisDataIndices.Num() != InputDesc->GetDataDescriptions().Num())
 	{
-		UE_LOG(LogPCG, Error, TEXT("UPCGMetaDataPartitionDataProvider: Number of received analysis data items (%d) does not match input data count (%d)."),
+		UE_LOGF(LogPCG, Error, "UPCGMetaDataPartitionDataProvider: Number of received analysis data items (%d) does not match input data count (%d).",
 			AnalysisDataIndices.Num(), InputDesc->GetDataDescriptions().Num());
 		return true;
 	}
@@ -194,11 +194,11 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		{
 			if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 			{
-				UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+				UE_LOGF(LogPCG, Error, "Data was not read back.");
 			}
 			else
 			{
-				UE_LOG(LogPCG, Error, TEXT("Analysis results attributes missing from read back data."));
+				UE_LOGF(LogPCG, Error, "Analysis results attributes missing from read back data.");
 			}
 
 			return true;
@@ -266,20 +266,20 @@ bool FPCGMetaDataPartitionProviderProxy::IsValid(FValidationData const& InValida
 	{
 		if (UniqueStringKeyValues.IsEmpty())
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Metadata Partition will not execute, proxy invalid due to missing UniqueStringKeyValues."));
+			UE_LOGF(LogPCG, Warning, "Metadata Partition will not execute, proxy invalid due to missing UniqueStringKeyValues.");
 			return false;
 		}
 	}
 
 	if (NumPartitions <= 0)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Metadata Partition will not execute, no partitions to generate."));
+		UE_LOGF(LogPCG, Warning, "Metadata Partition will not execute, no partitions to generate.");
 		return false;
 	}
 
 	if (PartitionAttributeId < 0)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Metadata Partition will not execute, partition attribute ID not set."));
+		UE_LOGF(LogPCG, Warning, "Metadata Partition will not execute, partition attribute ID not set.");
 		return false;
 	}
 

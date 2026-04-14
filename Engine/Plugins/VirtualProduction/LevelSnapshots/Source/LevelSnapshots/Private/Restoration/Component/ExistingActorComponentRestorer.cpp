@@ -100,7 +100,7 @@ namespace UE::LevelSnapshots::Private::Internal
 		}
 		else
 		{
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Failed to find snapshot counterpart for %s"), *RecreatedComponentPath.ToString());
+			UE_LOGF(LogLevelSnapshots, Warning, "Failed to find snapshot counterpart for %ls", *RecreatedComponentPath.ToString());
 			CompsWithMissingSnapshotCounterpart.Add(RecreatedComponent);
 		}
 	}
@@ -190,7 +190,7 @@ namespace UE::LevelSnapshots::Private::Internal
 			}
 		}
 
-		UE_LOG(LogLevelSnapshots, Warning, TEXT("Failed to component data for %s (Components: [%s])"), *ComponentName, *ComponentListToString(GetSnapshotData(), GetWorldData()));
+		UE_LOGF(LogLevelSnapshots, Warning, "Failed to component data for %ls (Components: [%ls])", *ComponentName, *ComponentListToString(GetSnapshotData(), GetWorldData()));
 		return TPair<int32, const FComponentSnapshotData*>(INDEX_NONE, nullptr);
 	}
 }

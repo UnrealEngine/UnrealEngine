@@ -203,8 +203,8 @@ void FAIAssistantModule::OnSlateQuery()
 		// (e.g. the UEFN widget editor). Guard against proceeding with a null browser widget.
 		if (!GetAIAssistantWebBrowserWidget().IsValid())
 		{
-			UE_LOG(
-				LogAIAssistant, Warning, TEXT("Cannot query UI: AI Assistant tab failed to open."));
+			UE_LOGF(
+				LogAIAssistant, Warning, "Cannot query UI: AI Assistant tab failed to open.");
 			return;
 		}
 		UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidget(WidgetPath);

@@ -1777,7 +1777,7 @@ void FLandscapeComponentGrassData::FixupFallbackGrassNames(const TMap<FName, TOb
 			}
 			else
 			{
-				UE_LOG(LogLandscape, Log, TEXT("Couldn't fixup grass name %s : this grass type will be unavailable for spawning grass until generating new grass data"), *GrassNameToFixup.ToString());
+				UE_LOGF(LogLandscape, Log, "Couldn't fixup grass name %ls : this grass type will be unavailable for spawning grass until generating new grass data", *GrassNameToFixup.ToString());
 			}
 		}
 	}

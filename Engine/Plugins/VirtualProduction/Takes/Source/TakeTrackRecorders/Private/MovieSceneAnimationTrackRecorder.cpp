@@ -172,8 +172,8 @@ void UMovieSceneAnimationTrackRecorder::CreateTrackImpl()
 
 			if (!AnimationSerializer.OpenForWrite(FileName, Header, Error))
 			{
-				//UE_LOG(LogFrameTransport, Error, TEXT("Cannot open frame debugger cache %s. Failed to create archive."), *InFilename);
-				UE_LOG(AnimationSerialization, Warning, TEXT("Error Opening Animation Sequencer File: Object '%s' Error '%s'"), *(Name), *(Error.ToString()));
+				//UE_LOGF(LogFrameTransport, Error, "Cannot open frame debugger cache %ls. Failed to create archive.", *InFilename);
+				UE_LOGF(AnimationSerialization, Warning, "Error Opening Animation Sequencer File: Object '%ls' Error '%ls'", *(Name), *(Error.ToString()));
 			}
 			bAnimationRecorderCreated = false;
 

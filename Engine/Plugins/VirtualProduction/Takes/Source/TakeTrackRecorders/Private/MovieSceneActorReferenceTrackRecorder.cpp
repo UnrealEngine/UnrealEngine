@@ -238,7 +238,7 @@ void UMovieSceneActorReferenceTrackRecorder::RemoveRedundantTracks()
 		{
 			UMovieSceneTrack* MovieSceneTrack = CastChecked<UMovieSceneTrack>(MovieSceneSection->GetOuter());
 
-			UE_LOG(LogTakesCore, Log, TEXT("Removed unused track (%s) for (%s)"), *MovieSceneTrack->GetTrackName().ToString(), *ObjectToRecord->GetName());
+			UE_LOGF(LogTakesCore, Log, "Removed unused track (%ls) for (%ls)", *MovieSceneTrack->GetTrackName().ToString(), *ObjectToRecord->GetName());
 
 			MovieSceneTrack->RemoveSection(*MovieSceneSection);
 			MovieScene->RemoveTrack(*MovieSceneTrack);

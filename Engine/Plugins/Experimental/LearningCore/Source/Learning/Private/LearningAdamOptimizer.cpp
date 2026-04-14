@@ -169,7 +169,7 @@ namespace UE::Learning
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Adam Iteration %6i | Loss: %5.3f"), (int32)Iterations[0], (float)Losses[0]);
+			UE_LOGF(LogLearning, Display, "Adam Iteration %6i | Loss: %5.3f", (int32)Iterations[0], (float)Losses[0]);
 		}
 
 		Sample(InOutSamples);

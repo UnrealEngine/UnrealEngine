@@ -72,12 +72,12 @@ void FGitSourceControlProvider::CheckRepositoryStatus(const FString& InPathToGit
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("'%s' is not a valid Git repository"), *PathToRepositoryRoot);
+			UE_LOGF(LogSourceControl, Error, "'%ls' is not a valid Git repository", *PathToRepositoryRoot);
 		}
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("'%s' is not part of a Git repository"), *FPaths::ProjectDir());
+		UE_LOGF(LogSourceControl, Warning, "'%ls' is not part of a Git repository", *FPaths::ProjectDir());
 	}
 
 	// Get user name & email (of the repository, else from the global Git config)

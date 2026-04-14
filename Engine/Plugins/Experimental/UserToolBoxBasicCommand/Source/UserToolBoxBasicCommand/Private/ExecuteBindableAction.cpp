@@ -22,19 +22,19 @@ void UExecuteBindableAction::Execute()
 		FInputBindingManager::Get().GetKnownInputContexts(Contexts);
 		for (TSharedPtr<FBindingContext> CurContext:Contexts)
 		{
-			UE_LOG(LogUserToolBoxBasicCommand,Display,TEXT("%s"),*CurContext->GetContextName().ToString());
+			UE_LOGF(LogUserToolBoxBasicCommand,Display,"%ls",*CurContext->GetContextName().ToString());
 		}
 		return;
 	}
 	TSharedPtr<FUICommandInfo> Command=FInputBindingManager::Get().FindCommandInContext(FName(CommandInfo.Context),FName(CommandInfo.CommandName));
 	if (!Command.IsValid())
 	{
-		UE_LOG(LogUserToolBoxBasicCommand,Warning,TEXT("%s is not available, try these ones:"),*CommandInfo.CommandName);
+		UE_LOGF(LogUserToolBoxBasicCommand,Warning,"%ls is not available, try these ones:",*CommandInfo.CommandName);
 		TArray<TSharedPtr<FUICommandInfo>> CommandInfos;
 		FInputBindingManager::Get().GetCommandInfosFromContext(FName(CommandInfo.Context),CommandInfos);
 		for (TSharedPtr<FUICommandInfo> CurrentCommandInfo:CommandInfos)
 		{
-			UE_LOG(LogUserToolBoxBasicCommand,Display,TEXT("%s"),*CurrentCommandInfo->GetCommandName().ToString());
+			UE_LOGF(LogUserToolBoxBasicCommand,Display,"%ls",*CurrentCommandInfo->GetCommandName().ToString());
 		}
 	}
 	else

@@ -75,7 +75,7 @@ void FNCPool::Cleanup()
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Free element in the NiagaraComponentPool was null. Someone must be keeping a reference to a NC that has been freed to the pool and then are manually destroying it."));
+			UE_LOGF(LogNiagara, Error, "Free element in the NiagaraComponentPool was null. Someone must be keeping a reference to a NC that has been freed to the pool and then are manually destroying it.");
 		}
 	}
 	FreeElements.Empty();
@@ -93,7 +93,7 @@ UNiagaraComponent* FNCPool::Acquire(UWorld* World, UNiagaraSystem* Template, ENC
 		if (!RetElem.Component || !IsValidChecked(RetElem.Component.Get()))
 		{			
 			// Possible someone still has a reference to our NC and destroyed it while it was sat in the pool. Or possibly a teardown edgecase path that is GCing components from the pool be
-			UE_LOG(LogNiagara, Warning, TEXT("Pooled NC has been destroyed or is pending kill! Possibly via a DestroyComponent() call. You should not destroy pooled components manually. \nJust deactivate them and allow them to destroy themselves or be reclaimed by the pool. | NC: %p |\t System: %s"), RetElem.Component.Get(), *Template->GetFullName());
+			UE_LOGF(LogNiagara, Warning, "Pooled NC has been destroyed or is pending kill! Possibly via a DestroyComponent() call. You should not destroy pooled components manually. \nJust deactivate them and allow them to destroy themselves or be reclaimed by the pool. | NC: %p |\t System: %ls", RetElem.Component.Get(), *Template->GetFullName());
 			RetElem = FNCPoolElement();
 		}
 		else
@@ -154,7 +154,7 @@ void FNCPool::Reclaim(UNiagaraComponent* Component, const double CurrentTimeSeco
 
 		if (!IsValidChecked(Component) || Component->IsUnreachable())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Component is pending kill or unreachable when reclaimed Component(%p %s)"), Component, *Component->GetFullName());
+			UE_LOGF(LogNiagara, Warning, "Component is pending kill or unreachable when reclaimed Component(%p %ls)", Component, *Component->GetFullName());
 			return;
 		}
 
@@ -273,7 +273,7 @@ void UNiagaraComponentPool::PrimePool(UNiagaraSystem* Template, UWorld* World)
 
 	if (!Template)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Attempted UNiagaraComponentPool::PrimePool() with a NULL Template!"));
+		UE_LOGF(LogNiagara, Warning, "Attempted UNiagaraComponentPool::PrimePool() with a NULL Template!");
 		return;
 	}
 
@@ -290,27 +290,27 @@ void UNiagaraComponentPool::PrimePool(UNiagaraSystem* Template, UWorld* World)
 
 	if (World->bIsTearingDown)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Failed to prime particle pool as we are tearing the world down."));
+		UE_LOGF(LogNiagara, Warning, "Failed to prime particle pool as we are tearing the world down.");
 		return;
 	}
 
 	if (World->Scene == nullptr)
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Failed to prime particle pool as the world does not have a scene."));
+		UE_LOGF(LogNiagara, Verbose, "Failed to prime particle pool as the world does not have a scene.");
 		return;
 	}	
 
 #if WITH_EDITORONLY_DATA
 	if (Template->NeedsRequestCompile())
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Failed to prime particle pool as the Niagara System needs to compile."));
+		UE_LOGF(LogNiagara, Verbose, "Failed to prime particle pool as the Niagara System needs to compile.");
 		return;
 	}
 #endif
 
 	if (Template->IsReadyToRun() == false)
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Failed to prime particle pool as the Niagara System is not ready to run."));
+		UE_LOGF(LogNiagara, Verbose, "Failed to prime particle pool as the Niagara System is not ready to run.");
 		return;
 	}
 
@@ -319,13 +319,13 @@ void UNiagaraComponentPool::PrimePool(UNiagaraSystem* Template, UWorld* World)
 	{
 		if (FNiagaraGpuComputeDispatchInterface::Get(FXSystemInterface) == nullptr)
 		{
-			UE_LOG(LogNiagara, Verbose, TEXT("Failed to prime particle pool as the world does not have a FNiagaraGpuComputeDispatchInterface."));
+			UE_LOGF(LogNiagara, Verbose, "Failed to prime particle pool as the world does not have a FNiagaraGpuComputeDispatchInterface.");
 			return;
 		}
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Failed to prime particle pool as the world does not have an FFXSystem."));
+		UE_LOGF(LogNiagara, Verbose, "Failed to prime particle pool as the world does not have an FFXSystem.");
 		return;
 	}
 
@@ -372,13 +372,13 @@ UNiagaraComponent* UNiagaraComponentPool::CreateWorldParticleSystem(UNiagaraSyst
 	check(World);
 	if (!Template)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Attempted CreateWorldParticleSystem() with a NULL Template!"));
+		UE_LOGF(LogNiagara, Warning, "Attempted CreateWorldParticleSystem() with a NULL Template!");
 		return nullptr;
 	}
 
 	if (World->bIsTearingDown)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Failed to create pooled particle system as we are tearing the world down."));
+		UE_LOGF(LogNiagara, Warning, "Failed to create pooled particle system as we are tearing the world down.");
 		return nullptr;
 	}
 
@@ -440,7 +440,7 @@ void UNiagaraComponentPool::ReclaimWorldParticleSystem(UNiagaraComponent* Compon
 	//If this component has been already destroyed we don't add it back to the pool. Just warn so users can fix it.
 	if (!IsValid(Component))
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Pooled NC has been destroyed! Possibly via a DestroyComponent() call. You should not destroy components set to auto destroy manually. \nJust deactivate them and allow them to destroy themselves or be reclaimed by the pool if pooling is enabled. | NC: %p |\t System: %s"), Component, Asset ? *Asset->GetFullName() : TEXT("(nullptr)"));
+		UE_LOGF(LogNiagara, Log, "Pooled NC has been destroyed! Possibly via a DestroyComponent() call. You should not destroy components set to auto destroy manually. \nJust deactivate them and allow them to destroy themselves or be reclaimed by the pool if pooling is enabled. | NC: %p |\t System: %ls", Component, Asset ? *Asset->GetFullName() : TEXT("(nullptr)"));
 		return;
 	}
 
@@ -473,7 +473,7 @@ void UNiagaraComponentPool::ReclaimWorldParticleSystem(UNiagaraComponent* Compon
 
 		if (!bWasInList)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("World Niagara System Pool is reclaiming a component that is not in it's InUse list!"));
+			UE_LOGF(LogNiagara, Error, "World Niagara System Pool is reclaiming a component that is not in it's InUse list!");
 		}
 #else
 		constexpr bool bWasInList = false;
@@ -486,7 +486,7 @@ void UNiagaraComponentPool::ReclaimWorldParticleSystem(UNiagaraComponent* Compon
 			// When in the editor update context's can clear out the existing pools so this will fire incorrectly.
 			if (!bWasInList)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("WorldNC Pool trying to reclaim a system for which it doesn't have a pool! Likely because SetAsset() has been called on this NC. | World: %p | NC: %p | Sys: %s"), Component->GetWorld(), Component, *Component->GetAsset()->GetFullName());
+				UE_LOGF(LogNiagara, Warning, "WorldNC Pool trying to reclaim a system for which it doesn't have a pool! Likely because SetAsset() has been called on this NC. | World: %p | NC: %p | Sys: %ls", Component->GetWorld(), Component, *Component->GetAsset()->GetFullName());
 			}
 
 			//Just add the new pool and reclaim to that one.
@@ -525,7 +525,7 @@ void UNiagaraComponentPool::PooledComponentDestroyed(UNiagaraComponent* Componen
 					{
 						// Suppress excessive logging when not debugging the component pool - no easy way to tell if this is actually a problem
 #if ENABLE_NC_POOL_DEBUGGING
-						UE_LOG(LogNiagara, Warning, TEXT("UNiagaraComponentPool::PooledComponentDestroyed: Component is marked as FreeInPool but does not exist"));
+						UE_LOGF(LogNiagara, Warning, "UNiagaraComponentPool::PooledComponentDestroyed: Component is marked as FreeInPool but does not exist");
 #endif
 					}
 				}
@@ -542,7 +542,7 @@ void UNiagaraComponentPool::PooledComponentDestroyed(UNiagaraComponent* Componen
 
 		// We should never get here
 		default:
-			UE_LOG(LogNiagara, Warning, TEXT("UNiagaraComponentPool::PooledComponentDestroyed: Invalid pooling mode?"));
+			UE_LOGF(LogNiagara, Warning, "UNiagaraComponentPool::PooledComponentDestroyed: Invalid pooling mode?");
 			break;
 	}
 
@@ -553,7 +553,7 @@ void UNiagaraComponentPool::PooledComponentDestroyed(UNiagaraComponent* Componen
 		{
 			if (it.Value().RemoveComponent(Component))
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("UNiagaraComponentPool::PooledComponentDestroyed: Component existed in a pool that it should not be in?"));
+				UE_LOGF(LogNiagara, Warning, "UNiagaraComponentPool::PooledComponentDestroyed: Component existed in a pool that it should not be in?");
 			}
 		}
 	}
@@ -616,11 +616,11 @@ void UNiagaraComponentPool::Dump()
 		DumpStr += FString::Printf(TEXT("Free: %d (%uB) \t|\t Used(Auto - Manual): %d - %d (%uB) \t|\t System: %s\n"), Pool.FreeElements.Num(), FreeMemUsage, NumInUseAutoComponents, NumInUseManualComponents, InUseMemUsage, *System->GetFullName());
 	}
 
-	UE_LOG(LogNiagara, Log, TEXT("***************************************"));
-	UE_LOG(LogNiagara, Log, TEXT("*Particle System Pool Info - Total Mem = %.2fMB*"), TotalMemUsage / 1024.0f / 1024.0f);
-	UE_LOG(LogNiagara, Log, TEXT("***************************************"));
-	UE_LOG(LogNiagara, Log, TEXT("%s"), *DumpStr);
-	UE_LOG(LogNiagara, Log, TEXT("***************************************"));
+	UE_LOGF(LogNiagara, Log, "***************************************");
+	UE_LOGF(LogNiagara, Log, "*Particle System Pool Info - Total Mem = %.2fMB*", TotalMemUsage / 1024.0f / 1024.0f);
+	UE_LOGF(LogNiagara, Log, "***************************************");
+	UE_LOGF(LogNiagara, Log, "%ls", *DumpStr);
+	UE_LOGF(LogNiagara, Log, "***************************************");
 
 #endif
 }

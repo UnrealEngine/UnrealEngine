@@ -88,13 +88,13 @@ public:
 
 		if (Idx < 0 || Idx >= Format.Tensors.Num())
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to add input tensor, invalid tensor index"));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Failed to add input tensor, invalid tensor index");
 			return false;
 		}
 
 		if (Format.Tensors[Idx].Type != ENNERuntimeRDGDataTensorType::None)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to add input tensor, tensor usage already set up"));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Failed to add input tensor, tensor usage already set up");
 			return false;
 		}
 
@@ -109,13 +109,13 @@ public:
 
 		if (Idx < 0 || Idx >= Format.Tensors.Num())
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to add output tensor, invalid tensor index"));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Failed to add output tensor, invalid tensor index");
 			return false;
 		}
 
 		if (Format.Tensors[Idx].Type != ENNERuntimeRDGDataTensorType::None)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to add output tensor, tensor usage already set up"));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Failed to add output tensor, tensor usage already set up");
 			return false;
 		}
 
@@ -145,7 +145,7 @@ public:
 
 		if (TensorIdx < 0 || TensorIdx >= Format.Tensors.Num())
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to add operator input tensor, invalid tensor index"));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Failed to add operator input tensor, invalid tensor index");
 			return false;
 		}
 
@@ -161,13 +161,13 @@ public:
 
 		if (TensorIdx < 0 || TensorIdx >= Format.Tensors.Num())
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to add operator output tensor, invalid tensor index"));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Failed to add operator output tensor, invalid tensor index");
 			return false;
 		}
 
 		if (Format.Tensors[TensorIdx].Type == ENNERuntimeRDGDataTensorType::Input)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to add output tensor, tensor usage already set up to input"));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Failed to add output tensor, tensor usage already set up to input");
 			return false;
 		}
 

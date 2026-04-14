@@ -83,7 +83,7 @@ void FTextBuilder::BlockingBuild()
 	TRACE_CPUPROFILER_EVENT_SCOPE(Text3D::BlockingBuild);
 
 	FScopedLog ScopedLog;
-	UE_LOG(LogText3D, VeryVerbose, TEXT("%sPerforming BLOCKING build for '%s'..."), ScopedLog.GetLogPrefix(), *GetDebugName());
+	UE_LOGF(LogText3D, VeryVerbose, "%lsPerforming BLOCKING build for '%ls'...", ScopedLog.GetLogPrefix(), *GetDebugName());
 
 	StarvedFrames = 0;
 	BudgetEnd.Reset();
@@ -121,19 +121,19 @@ void FTextBuilder::IncrementalBuild(const FIncrementalBuildParams& InParams)
 			return;
 		}
 
-		UE_LOG(LogText3D, VeryVerbose, TEXT("%sIncremental build is out of budget but has starved for more than %d frames. Forcing build...")
+		UE_LOGF(LogText3D, VeryVerbose, "%lsIncremental build is out of budget but has starved for more than %d frames. Forcing build..."
 			, FScopedLog().GetLogPrefix()
 			, InParams.MaxStarvedFrames);
 	}
 
 	FScopedLog ScopedLog;
-	UE_LOG(LogText3D, VeryVerbose, TEXT("%sPerforming incremental build for '%s'..."), ScopedLog.GetLogPrefix(), *GetDebugName());
+	UE_LOGF(LogText3D, VeryVerbose, "%lsPerforming incremental build for '%ls'...", ScopedLog.GetLogPrefix(), *GetDebugName());
 	StarvedFrames = 0;
 
 	const EBuildResult Result = BuildInternal();
 	if (Result == EBuildResult::OutOfBudget)
 	{
-		UE_LOG(LogText3D, VeryVerbose, TEXT("%sBuild ran out of budget. Continuing next frame"), FScopedLog().GetLogPrefix());
+		UE_LOGF(LogText3D, VeryVerbose, "%lsBuild ran out of budget. Continuing next frame", FScopedLog().GetLogPrefix());
 		InParams.bBuildTimeExceeded = true;
 	}
 }
@@ -181,7 +181,7 @@ bool FTextBuilder::IsInRenderingPhases() const
 
 EBuildResult FTextBuilder::BuildInternal()
 {
-	UE_LOG(LogText3D, VeryVerbose, TEXT("%sPerforming Build. Current Status: %s"), FScopedLog().GetLogPrefix(), *GetDebugStatus());	
+	UE_LOGF(LogText3D, VeryVerbose, "%lsPerforming Build. Current Status: %ls", FScopedLog().GetLogPrefix(), *GetDebugStatus());	
 
 	EBuildResult Result;
 
@@ -446,7 +446,7 @@ void FTextBuilder::Finish()
 	ExtensionIndex = INDEX_NONE;
 	Phase = EBuildPhase::Succeeded;
 
-	UE_LOG(LogText3D, VeryVerbose, TEXT("%sText3D Builder Finished."), FScopedLog().GetLogPrefix());
+	UE_LOGF(LogText3D, VeryVerbose, "%lsText3D Builder Finished.", FScopedLog().GetLogPrefix());
 }
 
 } // UE::Text3D

@@ -168,14 +168,14 @@ FScreenPassTexture FAccumulationDOFSceneViewExtension::ProcessAtMotionBlurPass_R
 	UTextureRenderTarget2D* RenderTargetObj = RenderTarget.Get();
 	if (!RenderTargetObj)
 	{
-		UE_LOG(LogAccumulationDOF, Warning, TEXT("AccumulationDOFSVE: No render target available"));
+		UE_LOGF(LogAccumulationDOF, Warning, "AccumulationDOFSVE: No render target available");
 		return InOutInputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
 	}
 
 	FTextureRenderTargetResource* TextureResource = RenderTargetObj->GetRenderTargetResource();
 	if (!TextureResource)
 	{
-		UE_LOG(LogAccumulationDOF, Warning, TEXT("AccumulationDOFSVE: No texture resource available"));
+		UE_LOGF(LogAccumulationDOF, Warning, "AccumulationDOFSVE: No texture resource available");
 		return InOutInputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
 	}
 
@@ -186,14 +186,14 @@ FScreenPassTexture FAccumulationDOFSceneViewExtension::ProcessAtMotionBlurPass_R
 
 	if (!SceneColor.IsValid())
 	{
-		UE_LOG(LogAccumulationDOF, Warning, TEXT("AccumulationDOFSVE: Invalid scene color input"));
+		UE_LOGF(LogAccumulationDOF, Warning, "AccumulationDOFSVE: Invalid scene color input");
 		return InOutInputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
 	}
 
 	FRHITexture* RHITexture = TextureResource->GetRenderTargetTexture();
 	if (!RHITexture)
 	{
-		UE_LOG(LogAccumulationDOF, Warning, TEXT("AccumulationDOFSVE: Failed to get RHI texture from resource"));
+		UE_LOGF(LogAccumulationDOF, Warning, "AccumulationDOFSVE: Failed to get RHI texture from resource");
 		return InOutInputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
 	}
 

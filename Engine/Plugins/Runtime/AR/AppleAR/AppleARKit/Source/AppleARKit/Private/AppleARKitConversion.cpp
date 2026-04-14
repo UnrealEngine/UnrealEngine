@@ -102,7 +102,7 @@ ARVideoFormat* FAppleARKitConversion::ToARVideoFormat(const FARVideoFormat& Desi
 			
 			if (BestFormat)
 			{
-				UE_LOG(LogAppleARKit, Log, TEXT("Selected optimal video format (%.0f x %.0f) to match screen size (%.0f x %.0f)"),
+				UE_LOGF(LogAppleARKit, Log, "Selected optimal video format (%.0f x %.0f) to match screen size (%.0f x %.0f)",
 					   BestFormat.imageResolution.width, BestFormat.imageResolution.height, Frame.size.width, Frame.size.height);
 				return BestFormat;
 			}
@@ -155,7 +155,7 @@ NSSet* FAppleARKitConversion::InitImageDetection(UARSessionConfig* SessionConfig
 			// Don't crash if the physical size is invalid
 			if (Candidate->GetPhysicalWidth() <= 0.f || Candidate->GetPhysicalHeight() <= 0.f)
 			{
-				UE_LOG(LogAppleARKit, Error, TEXT("Unable to process candidate image (%s - %s) due to an invalid physical size (%f,%f)"),
+				UE_LOGF(LogAppleARKit, Error, "Unable to process candidate image (%ls - %ls) due to an invalid physical size (%f,%f)",
 				   *Candidate->GetFriendlyName(), *Candidate->GetName(), Candidate->GetPhysicalWidth(), Candidate->GetPhysicalHeight());
 				continue;
 			}
@@ -220,7 +220,7 @@ ARWorldMap* FAppleARKitConversion::ToARWorldMap(const TArray<uint8>& WorldMapDat
 	// Check for our format and reject if invalid
 	if (InHeader.Magic != AR_SAVE_WORLD_KEY || InHeader.Version > (uint8)EARSaveWorldVersions::Latest)
 	{
-		UE_LOG(LogAppleARKit, Log, TEXT("Failed to load the world map data from the session object due to incompatible versions: magic (0x%x), ver(%d)"), InHeader.Magic, (uint32)InHeader.Version);
+		UE_LOGF(LogAppleARKit, Log, "Failed to load the world map data from the session object due to incompatible versions: magic (0x%x), ver(%d)", InHeader.Magic, (uint32)InHeader.Version);
 		return nullptr;
 	}
 	
@@ -245,7 +245,7 @@ ARWorldMap* FAppleARKitConversion::ToARWorldMap(const TArray<uint8>& WorldMapDat
 	UncompressedData.AddUninitialized(UncompressedSize);
 	if (!FCompression::UncompressMemory(NAME_Zlib, UncompressedData.GetData(), UncompressedSize, CompressedData, CompressedSize))
 	{
-		UE_LOG(LogAppleARKit, Log, TEXT("Failed to load the world map data from the session object due to a decompression error"));
+		UE_LOGF(LogAppleARKit, Log, "Failed to load the world map data from the session object due to a decompression error");
 		return nullptr;
 	}
 	
@@ -256,7 +256,7 @@ ARWorldMap* FAppleARKitConversion::ToARWorldMap(const TArray<uint8>& WorldMapDat
 	if (ErrorObj != nullptr)
 	{
 		FString Error = [ErrorObj localizedDescription];
-		UE_LOG(LogAppleARKit, Log, TEXT("Failed to load the world map data from the session object with error string (%s)"), *Error);
+		UE_LOGF(LogAppleARKit, Log, "Failed to load the world map data from the session object with error string (%ls)", *Error);
 	}
 	InAlignmentTransform = AlignmentTransform;
 	return WorldMap;
@@ -289,12 +289,12 @@ NSSet* FAppleARKitConversion::ToARReferenceObjectSet(const TArray<UARCandidateOb
 			}
 			else
 			{
-				UE_LOG(LogAppleARKit, Log, TEXT("Failed to convert to ARReferenceObject (%s)"), *Candidate->GetFriendlyName());
+				UE_LOGF(LogAppleARKit, Log, "Failed to convert to ARReferenceObject (%ls)", *Candidate->GetFriendlyName());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAppleARKit, Log, TEXT("Missing candidate object data for ARCandidateObject (%s)"), Candidate != nullptr ? *Candidate->GetFriendlyName() : TEXT("null"));
+			UE_LOGF(LogAppleARKit, Log, "Missing candidate object data for ARCandidateObject (%ls)", Candidate != nullptr ? *Candidate->GetFriendlyName() : TEXT("null"));
 		}
 	}
 	return ConvertedObjectSet;
@@ -626,7 +626,7 @@ void FAppleARKitConversion::ConfigureSessionTrackingFeatures(UARSessionConfig* S
 				}
 				else
 				{
-					UE_LOG(LogAppleARKit, Error, TEXT("Session type [%s] doesn't support the required session feature: [%s]!"),
+					UE_LOGF(LogAppleARKit, Error, "Session type [%ls] doesn't support the required session feature: [%ls]!",
 						   *GetEnumValueAsString<>(TEXT("/Script/AugmentedReality.EARSessionType"), SessionType),
 						   *GetEnumValueAsString<>(TEXT("/Script/AugmentedReality.EARSessionTrackingFeature"), SessionTrackingFeature));
 				}

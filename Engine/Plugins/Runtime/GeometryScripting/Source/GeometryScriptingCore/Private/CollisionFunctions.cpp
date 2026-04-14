@@ -468,7 +468,7 @@ bool UGeometryScriptLibrary_CollisionFunctions::StaticMeshHasCustomizedCollision
 #if WITH_EDITORONLY_DATA
 	if (!StaticMeshAsset)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("StaticMeshHasCustomizedCollision: StaticMeshAsset is Null"));
+		UE_LOGF(LogGeometry, Warning, "StaticMeshHasCustomizedCollision: StaticMeshAsset is Null");
 		return false;
 	}
 	return StaticMeshAsset->GetCustomizedCollision();

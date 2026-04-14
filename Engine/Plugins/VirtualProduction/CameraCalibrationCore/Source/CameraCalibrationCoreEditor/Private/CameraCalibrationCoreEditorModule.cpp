@@ -106,7 +106,7 @@ void FCameraCalibrationCoreEditorModule::RegisterPlacementModeItems()
 
 		if (!Info)
 		{
-			UE_LOG(LogCameraCalibrationCoreEditor, Warning, TEXT("Could not find or create VirtualProduction Place Actor Category"));
+			UE_LOGF(LogCameraCalibrationCoreEditor, Warning, "Could not find or create VirtualProduction Place Actor Category");
 			return;
 		}
 

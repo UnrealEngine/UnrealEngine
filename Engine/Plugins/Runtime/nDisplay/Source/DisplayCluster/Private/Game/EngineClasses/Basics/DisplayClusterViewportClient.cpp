@@ -444,7 +444,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 						if (GetBufferVisualizationData().GetMaterial(ModeName) == NULL)
 						{
 							// Mode is out of range, so display a message to the user, and reset the mode back to the previous valid one
-							UE_LOG(LogConsoleResponse, Warning, TEXT("Buffer visualization mode '%s' does not exist"), *ModeNameString);
+							UE_LOGF(LogConsoleResponse, Warning, "Buffer visualization mode '%ls' does not exist", *ModeNameString);
 							NewBufferVisualizationMode = GetCurrentBufferVisualizationMode();
 							// todo: cvars are user settings, here the cvar state is used to avoid log spam and to auto correct for the user (likely not what the user wants)
 							ICVar->Set(*NewBufferVisualizationMode.GetPlainNameString(), ECVF_SetByCode);

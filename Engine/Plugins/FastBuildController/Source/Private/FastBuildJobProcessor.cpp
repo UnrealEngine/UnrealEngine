@@ -118,7 +118,7 @@ void FFastBuildJobProcessor::MonitorFastBuildProcess()
 			STDOutput.ParseIntoArrayLines(Lines);
 			for (const FString& Line : Lines)
 			{
-				UE_LOG(LogFastBuildJobProcessor, Verbose, TEXT("%s"), *Line);
+				UE_LOGF(LogFastBuildJobProcessor, Verbose, "%ls", *Line);
 			}
 		}
 
@@ -153,7 +153,7 @@ void FFastBuildJobProcessor::MonitorFastBuildProcess()
 				break;
 
 			case FBUILD_ERROR_LOADING_BFF:
-				UE_LOG(LogFastBuildJobProcessor, Fatal, TEXT("There was an error parsing FASTBuild script. This might be due to platform dependencies having files with the same names (Code %d)."), ReturnCode);
+				UE_LOGF(LogFastBuildJobProcessor, Fatal, "There was an error parsing FASTBuild script. This might be due to platform dependencies having files with the same names (Code %d).", ReturnCode);
 				break;
 			case FBUILD_BUILD_FAILED:
 	        case FBUILD_BAD_ARGS:
@@ -161,13 +161,13 @@ void FFastBuildJobProcessor::MonitorFastBuildProcess()
 	        case FBUILD_FAILED_TO_SPAWN_WRAPPER_FINAL:
 	        case FBUILD_WRAPPER_CRASHED:
 	            // One or more of the shader compile worker processes crashed.
-	            UE_LOG(LogFastBuildJobProcessor, Fatal, TEXT("An error occurred during an FASTBuild shader compilation job. One or more of the shader compile worker processes exited unexpectedly (Code %d)."), ReturnCode);
+	            UE_LOGF(LogFastBuildJobProcessor, Fatal, "An error occurred during an FASTBuild shader compilation job. One or more of the shader compile worker processes exited unexpectedly (Code %d).", ReturnCode);
 				break;
 			default:
-				UE_LOG(LogFastBuildJobProcessor, Display, TEXT("An unknown error occurred during an FASTBuild shader compilation job (Code %d). Incomplete shader jobs will be redispatched in another FASTBuild build."), ReturnCode);
+				UE_LOGF(LogFastBuildJobProcessor, Display, "An unknown error occurred during an FASTBuild shader compilation job (Code %d). Incomplete shader jobs will be redispatched in another FASTBuild build.", ReturnCode);
 				break;
 			case FBUILD_ALREADY_RUNNING:
-				UE_LOG(LogFastBuildJobProcessor, Display, TEXT("FASTBuild is already running. Incomplete shader jobs will be redispatched in another FASTBuild build."));
+				UE_LOGF(LogFastBuildJobProcessor, Display, "FASTBuild is already running. Incomplete shader jobs will be redispatched in another FASTBuild build.");
 				break;
 		}
 
@@ -270,7 +270,7 @@ void FFastBuildJobProcessor::SubmitPendingJobs()
 	BuildProcessHandle = FPlatformProcess::CreateProc(*FastBuildUtilities::GetFastBuildExecutablePath(), *FASTBuildConsoleArgs, false, false, true, &BuildProcessID, 0, nullptr, PipeWrite);
 	if (!BuildProcessHandle.IsValid())
 	{
-		UE_LOG(LogFastBuildJobProcessor, Fatal, TEXT("Failed to launch %s during shader compilation."), *FastBuildUtilities::GetFastBuildExecutablePath());
+		UE_LOGF(LogFastBuildJobProcessor, Fatal, "Failed to launch %ls during shader compilation.", *FastBuildUtilities::GetFastBuildExecutablePath());
 	}
 
 	// If the engine crashes, we don't get a chance to kill the build process.

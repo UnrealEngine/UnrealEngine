@@ -128,7 +128,7 @@ bool FWaveformEditorInstantiator::CanSoundWaveBeOpenedInEditor(const USoundWave*
 
 void FWaveformEditorInstantiator::DisplayErrorDialog(const FText& ErrorMessage) const
 {
-	UE_LOG(LogWaveformEditor, Warning, TEXT("%s"), *ErrorMessage.ToString())
+	UE_LOGF(LogWaveformEditor, Warning, "%ls", *ErrorMessage.ToString())
 
 	TSharedPtr<SWindow> OpeningErrorWindow = SNew(SWindow)
 		.Title(LOCTEXT("WaveEditorErrorWindowTitle", "Waveform Editor"))
@@ -161,7 +161,7 @@ void FWaveformEditorInstantiator::CreateWaveformEditor(TArray<USoundWave*> Sound
 
 			if (WaveformEditor == nullptr || !WaveformEditor->Init(EToolkitMode::Standalone, nullptr, SoundWavePtr))
 			{
-				UE_LOG(LogWaveformEditor, Warning, TEXT("Could not open waveform editor for soundwave %s, initialization failed"), *(SoundWavePtr->GetName()));
+				UE_LOGF(LogWaveformEditor, Warning, "Could not open waveform editor for soundwave %ls, initialization failed", *(SoundWavePtr->GetName()));
 				
 				if (WaveformEditor)
 				{

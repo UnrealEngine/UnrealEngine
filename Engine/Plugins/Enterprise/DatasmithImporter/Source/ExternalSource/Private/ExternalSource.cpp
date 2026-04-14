@@ -154,7 +154,7 @@ namespace UE::DatasmithImporter
 
 			if (!StartAsyncLoad())
 			{
-				UE_LOG(LogExternalSource, Error, TEXT("The Datasmith scene from source \"%s\" could not be loaded."), *GetSourceName());
+				UE_LOGF(LogExternalSource, Error, "The Datasmith scene from source \"%ls\" could not be loaded.", *GetSourceName());
 
 				// Mark task as failed.
 				// We must set AsyncTaskNotification before calling StartAsyncLoadImpl() to avoid getting in a state
@@ -253,7 +253,7 @@ namespace UE::DatasmithImporter
 					? FString::Printf(TEXT("For best results, install Unreal Engine version %s or later."), *EngineVersion)
 					: TEXT("For best results, update your Datasmith exporter plugin if possible.");
 
-				UE_LOG(LogExternalSource, Warning, TEXT("The imported Datasmith scene was created with a version of a Datasmith exporter (%s) that doesn't match your Unreal Engine version (%s). %s"),
+				UE_LOGF(LogExternalSource, Warning, "The imported Datasmith scene was created with a version of a Datasmith exporter (%ls) that doesn't match your Unreal Engine version (%ls). %ls",
 					*ExporterSDKVersion,
 					*EngineVersion,
 					*UpdateText);

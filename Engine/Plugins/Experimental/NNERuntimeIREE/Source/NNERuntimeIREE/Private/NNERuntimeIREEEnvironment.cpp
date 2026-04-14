@@ -88,7 +88,7 @@ void PrintIREEError(const FString& InMessage, iree_status_t InStatus)
 	void* ErrorString = FMemory::Malloc(TrueLength + 1);
 	((char*)ErrorString)[TrueLength] = (char)0;
 	iree_status_format(InStatus, TrueLength, (char*)ErrorString, &TrueLength);
-	UE_LOG(LogNNERuntimeIREE, Error, TEXT("%s: %s"), *InMessage, *FString(StringCast<TCHAR>(static_cast<const ANSICHAR*>(ErrorString)).Get()));
+	UE_LOGF(LogNNERuntimeIREE, Error, "%ls: %ls", *InMessage, *FString(StringCast<TCHAR>(static_cast<const ANSICHAR*>(ErrorString)).Get()));
 	FMemory::Free(ErrorString);
 }
 
@@ -99,7 +99,7 @@ bool CreateTaskTopology(const TArray<FNNERuntimeIREEThreadingAffinity>& TaskTopo
 {
 	if (TaskTopologyGroups.IsEmpty())
 	{
-		UE_LOG(LogNNERuntimeIREE, Log, TEXT("Using default task topology..."));
+		UE_LOGF(LogNNERuntimeIREE, Log, "Using default task topology...");
 
 		const iree_host_size_t MaxCoreCount = 64;
 		iree_task_topology_t TaskTopology;
@@ -131,13 +131,13 @@ bool CreateTaskTopology(const TArray<FNNERuntimeIREEThreadingAffinity>& TaskTopo
 		// To keep implementation simple, we are quite restrictive for now (similar to IREE)
 		if (!Algo::AllOf(TaskTopologyGroups, [Type](FNNERuntimeIREEThreadingAffinity Group) { return Group.GroupSpecifierType == Type; }))
 		{
-			UE_LOG(LogNNERuntimeIREE, Warning, TEXT("All task topology groups require the same specifier type"));
+			UE_LOGF(LogNNERuntimeIREE, Warning, "All task topology groups require the same specifier type");
 			return false;
 		}
 		if (Type == ENNERuntimeIREEThreadingAffinityGroupSpecifierType::Index &&
 			!Algo::AllOf(TaskTopologyGroups, [GroupIndex](FNNERuntimeIREEThreadingAffinity Group) { return Group.GroupIndex == GroupIndex; }))
 		{
-			UE_LOG(LogNNERuntimeIREE, Warning, TEXT("All task topology groups require the same NUMA node index"));
+			UE_LOGF(LogNNERuntimeIREE, Warning, "All task topology groups require the same NUMA node index");
 			return false;
 		}
 
@@ -212,7 +212,7 @@ bool CreateTaskTopology(const TArray<FNNERuntimeIREEThreadingAffinity>& TaskTopo
 	}
 	else
 	{
-		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("Inhomogeneous core assignment not supported yet"));
+		UE_LOGF(LogNNERuntimeIREE, Warning, "Inhomogeneous core assignment not supported yet");
 	}
 
 	if (!bSuccess)
@@ -237,35 +237,35 @@ bool CreateTaskTopology(const TArray<FNNERuntimeIREEThreadingAffinity>& TaskTopo
 // Ported 'iree_task_flags_print_action_flag()' from runtime\src\iree\task\api.c to use logging in Unreal Engine
 static void DumpTaskTopology(iree_host_size_t TopologyId, const iree_task_topology_t* Topology)
 {
-	UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("# ===--------------------------------------------------------------==="));
-	UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("# topology[%llu]: %llu worker groups"), static_cast<uint64>(TopologyId), static_cast<uint64>(Topology->group_count));
-	UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("# ===--------------------------------------------------------------===\n#"));
+	UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "# ===--------------------------------------------------------------===");
+	UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "# topology[%llu]: %llu worker groups", static_cast<uint64>(TopologyId), static_cast<uint64>(Topology->group_count));
+	UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "# ===--------------------------------------------------------------===\n#");
 
 	for (iree_host_size_t j = 0; j < Topology->group_count; ++j)
 	{
 		const iree_task_topology_group_t* Group = &Topology->groups[j];
 
-		UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("# group[%d]: '%s'"), Group->group_index, UTF8_TO_TCHAR(Group->name));
-		UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#      processor: %u"), Group->processor_index);
+		UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "# group[%d]: '%ls'", Group->group_index, UTF8_TO_TCHAR(Group->name));
+		UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "#      processor: %u", Group->processor_index);
 
 		if (Group->ideal_thread_affinity.id_assigned)
 		{
-			UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#       affinity: group=%u, id=%u, smt=%u"), Group->ideal_thread_affinity.group, Group->ideal_thread_affinity.id, Group->ideal_thread_affinity.smt);
+			UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "#       affinity: group=%u, id=%u, smt=%u", Group->ideal_thread_affinity.group, Group->ideal_thread_affinity.id, Group->ideal_thread_affinity.smt);
 		}
 		else
 		{
-			UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#       affinity: (unassigned)"));
+			UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "#       affinity: (unassigned)");
 		}
 
-		UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#  caches: l1d=%u, l2d=%u"), Group->caches.l1_data, Group->caches.l2_data);
+		UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "#  caches: l1d=%u, l2d=%u", Group->caches.l1_data, Group->caches.l2_data);
 
 		if (Group->constructive_sharing_mask == 0)
 		{
-			UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#  last level cache sharing: (none)"));
+			UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "#  last level cache sharing: (none)");
 		}
 		else if (Group->constructive_sharing_mask == IREE_TASK_TOPOLOGY_GROUP_MASK_ALL)
 		{
-			UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#  last level cache sharing: (all/undefined)"));
+			UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "#  last level cache sharing: (all/undefined)");
 		}
 		else
 		{
@@ -285,10 +285,10 @@ static void DumpTaskTopology(iree_host_size_t TopologyId, const iree_task_topolo
 				}
 			}
 
-			UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#  last level cache sharing: %u group(s): %s"), ShareCount, *MaskString);
+			UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "#  last level cache sharing: %u group(s): %ls", ShareCount, *MaskString);
 		}
 
-		UE_LOG(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, TEXT("#"));
+		UE_LOGF(LogNNERuntimeIREE, DUMP_TASK_TOPOLOGY_LOG_CATEGORY, "#");
 	}
 }
 

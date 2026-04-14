@@ -545,7 +545,7 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateChromakeyViewportS
 		{
 			if (DstViewport.CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::ChromakeyViewportHasZeroSize))
 			{
-				UE_LOG(LogDisplayClusterViewport, Error, TEXT("ICVFX Chromakey Viewport '%s': Has zero size. (ChromakeySizeMult=%.2f)"), *DstViewport.GetId(), InChromakeyRenderSettings->ChromakeySizeMult);
+				UE_LOGF(LogDisplayClusterViewport, Error, "ICVFX Chromakey Viewport '%ls': Has zero size. (ChromakeySizeMult=%.2f)", *DstViewport.GetId(), InChromakeyRenderSettings->ChromakeySizeMult);
 			}
 			else
 			{

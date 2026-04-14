@@ -38,43 +38,43 @@ namespace Harmonix::Dsp::AudioAnalysis
 		
 		if (!Wave1.Load(Wave1Archive))
 		{
-			UE_LOG(LogWaveFileComparison, Log, TEXT("Failed to load Wave 1."));
+			UE_LOGF(LogWaveFileComparison, Log, "Failed to load Wave 1.");
 			return false;
 		}
 		
 		if (!Wave2.Load(Wave2Archive))
 		{
-			UE_LOG(LogWaveFileComparison, Log, TEXT("Failed to load Wave 2."));
+			UE_LOGF(LogWaveFileComparison, Log, "Failed to load Wave 2.");
 			return false;
 		}
 
 		if (*Wave1.Info.pChannels != *Wave2.Info.pChannels)
 		{
-			UE_LOG(LogWaveFileComparison, Log, TEXT("Can't compare... different channel counts."));
+			UE_LOGF(LogWaveFileComparison, Log, "Can't compare... different channel counts.");
 			return false;
 		}
 
 		if (*Wave1.Info.pFormatTag != *Wave2.Info.pFormatTag)
 		{
-			UE_LOG(LogWaveFileComparison, Log, TEXT("Can't compare... different sample formats."));
+			UE_LOGF(LogWaveFileComparison, Log, "Can't compare... different sample formats.");
 			return false;
 		}
 
 		if (*Wave1.Info.pBitsPerSample!= *Wave2.Info.pBitsPerSample)
 		{
-			UE_LOG(LogWaveFileComparison, Log, TEXT("Can't compare... different bits per sample."));
+			UE_LOGF(LogWaveFileComparison, Log, "Can't compare... different bits per sample.");
 			return false;
 		}
 
 		if (*Wave1.Info.pFormatTag != FWaveModInfo::WAVE_INFO_FORMAT_PCM && *Wave1.Info.pFormatTag != FWaveModInfo::WAVE_INFO_FORMAT_IEEE_FLOAT)
 		{
-			UE_LOG(LogWaveFileComparison, Log, TEXT("Can't compare... samples are not shorts or floats."));
+			UE_LOGF(LogWaveFileComparison, Log, "Can't compare... samples are not shorts or floats.");
 			return false;
 		}
 
 		if (*Wave1.Info.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_PCM && *Wave1.Info.pBitsPerSample != 16)
 		{
-			UE_LOG(LogWaveFileComparison, Log, TEXT("Can't compare... pcm samples are not shorts."));
+			UE_LOGF(LogWaveFileComparison, Log, "Can't compare... pcm samples are not shorts.");
 			return false;
 		}
 

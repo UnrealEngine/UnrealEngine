@@ -303,12 +303,12 @@ FExternPrinterHLSL& FExternPrinterHLSL::operator<<(const TCHAR* String)
 			}
 			if (!bHasDigits)
 			{
-				UE_LOG(LogMaterial, Error, TEXT("Dangling $ argument found in HLSL template string of MIR extern instruction during translation. Parsed string: %s"), String);
+				UE_LOGF(LogMaterial, Error, "Dangling $ argument found in HLSL template string of MIR extern instruction during translation. Parsed string: %ls", String);
 				return *this;
 			}
 			if (!Arguments.IsValidIndex(ArgIndex))
 			{
-				UE_LOG(LogMaterial, Error, TEXT("Argument index %d out of bounds argument found in HLSL template string of MIR extern instruction during translation. Parsed string: %s"), ArgIndex, String);
+				UE_LOGF(LogMaterial, Error, "Argument index %d out of bounds argument found in HLSL template string of MIR extern instruction during translation. Parsed string: %ls", ArgIndex, String);
 				return *this;
 			}
 			*this << Arguments[ArgIndex];

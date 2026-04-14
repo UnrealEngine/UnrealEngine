@@ -248,7 +248,7 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 					// Prune any extra stale values. This happens if templates are changed.
 					if (ActivePage->PruneRemoteControlValues(MergedDefaultRCValues) != EAvaPlayableRemoteControlChanges::None)
 					{
-						UE_LOG(LogAvaPlayableRemoteControl, Log, TEXT("Page %d had stale values that where pruned."), ActivePage->GetPageId());
+						UE_LOGF(LogAvaPlayableRemoteControl, Log, "Page %d had stale values that where pruned.", ActivePage->GetPageId());
 						RundownEditor->MarkAsModified();
 					}
 
@@ -326,12 +326,12 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 							// Check if the property is correctly bound, that would explain why the value is missing.
 							if (!UE::AvaPlayableRemoteControl::HasReadAccess(FieldEntity, AccessError))
 							{
-								UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Entity \"%s\" (id:%s) doesn't have a template default value. Reason: %s."),
+								UE_LOGF(LogAvaPlayableRemoteControl, Error, "Entity \"%ls\" (id:%ls) doesn't have a template default value. Reason: %ls.",
 									*FieldEntity->GetLabel().ToString(), *FieldEntity->GetId().ToString(), *AccessError);
 							}
 							else
 							{
-								UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Entity \"%s\" (id:%s) doesn't have a template default value."),
+								UE_LOGF(LogAvaPlayableRemoteControl, Error, "Entity \"%ls\" (id:%ls) doesn't have a template default value.",
 									*FieldEntity->GetLabel().ToString(), *FieldEntity->GetId().ToString());
 							}
 							// TODO: UX improvement: instead of skipping, could add empty element, with error mark (and error message in tooltip).
@@ -345,7 +345,7 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 						// Capture the default value (flagged as default) in the current page to ensure all values will be applied to runtime RCP.
 						if (!SetSelectedPageEntityValue(FieldEntity, *DefaultEntityValue))
 						{
-							UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Entity \"%s\" (id:%s): failed to set value in currently selected page."),
+							UE_LOGF(LogAvaPlayableRemoteControl, Error, "Entity \"%ls\" (id:%ls): failed to set value in currently selected page.",
 								*FieldEntity->GetLabel().ToString(), *FieldEntity->GetId().ToString());
 						}
 
@@ -356,7 +356,7 @@ void SAvaRundownPageRemoteControlProps::Refresh(const TArray<int32>& InSelectedP
 					using namespace UE::AvaPlayableRemoteControl;
 					if (const EAvaPlayableRemoteControlResult Result = SetValueOfEntity(FieldEntity, EntityValue->Value); Failed(Result))
 					{
-						UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Entity \"%s\" (id:%s): failed to set entity value: %s."),
+						UE_LOGF(LogAvaPlayableRemoteControl, Error, "Entity \"%ls\" (id:%ls): failed to set entity value: %ls.",
 							*FieldEntity->GetLabel().ToString(), *FieldEntity->GetId().ToString(), *EnumToString(Result));
 						// TODO: UX improvement: instead of skipping, could add empty element, with error mark (and error message in tooltip).
 						continue;
@@ -667,7 +667,7 @@ bool SAvaRundownPageRemoteControlProps::SaveRemoteControlEntitiesToPage(const UR
 			
 			if (const EAvaPlayableRemoteControlResult Result = GetValueOfEntity(Entity, EntityValue.Value); Failed(Result))
 			{
-				UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Unable to get value of entity \"%s\": %s"),
+				UE_LOGF(LogAvaPlayableRemoteControl, Error, "Unable to get value of entity \"%ls\": %ls",
 					*Entity->GetLabel().ToString(), *EnumToString(Result));
 				continue;
 			}
@@ -681,7 +681,7 @@ bool SAvaRundownPageRemoteControlProps::SaveRemoteControlEntitiesToPage(const UR
 			
 			if (!InRundown->SetRemoteControlEntityValue(InPageId, Entity->GetId(), EntityValue))
 			{
-				UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Unable to set page entity value for: \"%s\""), *Entity->GetLabel().ToString());
+				UE_LOGF(LogAvaPlayableRemoteControl, Error, "Unable to set page entity value for: \"%ls\"", *Entity->GetLabel().ToString());
 				continue;
 			}
 

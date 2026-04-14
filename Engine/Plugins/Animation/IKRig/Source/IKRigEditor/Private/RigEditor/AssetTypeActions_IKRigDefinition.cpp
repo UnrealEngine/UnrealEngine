@@ -76,7 +76,7 @@ void FAssetTypeActions_IKRigDefinition::CreateNewIKRigFromSkeletalMesh(UObject* 
 	USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InSelectedObject);
 	if(!SkeletalMesh)
 	{
-		UE_LOG(LogTemp, Error, TEXT("CreateNewIKRigFromSkeletalMesh: Provided object has to be a SkeletalMesh."));
+		UE_LOGF(LogTemp, Error, "CreateNewIKRigFromSkeletalMesh: Provided object has to be a SkeletalMesh.");
 		return;
 	}
 

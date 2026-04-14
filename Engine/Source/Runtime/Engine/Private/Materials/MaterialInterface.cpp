@@ -140,7 +140,7 @@ static bool SafeRenameEditorOnlyData(UMaterialInterface* MaterialInterface, cons
 	{
 		if (EditorOnlyWithIncorrectName->IsRooted())
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("MaterialInterface '%s' editor only data ('%s') could not be marked for garbage bacause it was rooted. Please resave this material."), *MaterialInterface->GetName(), *EditorOnlyWithIncorrectName->GetName());
+			UE_LOGF(LogMaterial, Warning, "MaterialInterface '%ls' editor only data ('%ls') could not be marked for garbage bacause it was rooted. Please resave this material.", *MaterialInterface->GetName(), *EditorOnlyWithIncorrectName->GetName());
 			return false;
 		}
 		FName UniqueDummyName = MakeUniqueObjectName(GetTransientPackage(), UMaterialInterfaceEditorOnlyData::StaticClass());
@@ -152,7 +152,7 @@ static bool SafeRenameEditorOnlyData(UMaterialInterface* MaterialInterface, cons
 	{
 		if (bLogMessageIfRenamed)
 		{
-			UE_LOG(LogMaterial, Display, TEXT("MaterialInterface %s has a incorrectly name EditorOnlyData '%s'. This may cause issues when running the editor on cooked data. Trying to rename it to the correct name '%s'."), *MaterialInterface->GetName(), *EditorOnlyCurrent->GetName(), *EditorOnlyDataName);
+			UE_LOGF(LogMaterial, Display, "MaterialInterface %ls has a incorrectly name EditorOnlyData '%ls'. This may cause issues when running the editor on cooked data. Trying to rename it to the correct name '%ls'.", *MaterialInterface->GetName(), *EditorOnlyCurrent->GetName(), *EditorOnlyDataName);
 		}
 
 		return EditorOnlyCurrent->Rename(*EditorOnlyDataName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors);
@@ -230,7 +230,7 @@ void UMaterialInterface::Serialize(FArchive& Ar)
 		const UMaterial* Material = GetMaterial_Concurrent();
 		if (Material && Material->IsUsingNewHLSLGenerator())
 		{
-			UE_LOG(LogMaterial, Display, TEXT("Material '%s' is marked to use the new material translator. Please refrain from submitting materials using the new translator as it is still experimental."), *GetName());
+			UE_LOGF(LogMaterial, Display, "Material '%ls' is marked to use the new material translator. Please refrain from submitting materials using the new translator as it is still experimental.", *GetName());
 		}
 	}
 #endif
@@ -2193,7 +2193,7 @@ void UMaterialInterface::StripUnusedDefaultTextures(const bool bInKeepProjectPri
 		static bool bWarnedOnce = false;
 		if (!bWarnedOnce)
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("Calling StripUnusedDefaultTextures even though ShouldStripUnusedDefaultTextures returns false."));
+			UE_LOGF(LogMaterial, Warning, "Calling StripUnusedDefaultTextures even though ShouldStripUnusedDefaultTextures returns false.");
 			bWarnedOnce = true;
 		}
 
@@ -2795,7 +2795,7 @@ FString UMaterialInterface::GetUsageName(EMaterialUsage Usage)
 	case MATUSAGE_NeuralNetworks: UsageName = TEXT("NeuralNetworks"); break;
 	case MATUSAGE_MeshDeformer: UsageName = TEXT("MeshDeformer"); break;
 	case MATUSAGE_InstancedSkinnedMesh: UsageName = TEXT("InstancedSkinnedMesh"); break;
-	default: UE_LOG(LogMaterial, Fatal, TEXT("Unknown material usage: %u"), (int32)Usage);
+	default: UE_LOGF(LogMaterial, Fatal, "Unknown material usage: %u", (int32)Usage);
 	};
 	return UsageName;
 }
@@ -2838,7 +2838,7 @@ bool UMaterialInterface::CheckMaterialUsage_Concurrent(EMaterialUsage Usage) con
 						Material->CheckMaterialUsage(Usage);
 					}
 				};
-				UE_LOG(LogMaterial, Log, TEXT("Had to pass SMU back to game thread. Please fix material usage flag %s on %s"), *GetUsageName(Usage), *GetPathNameSafe(this));
+				UE_LOGF(LogMaterial, Log, "Had to pass SMU back to game thread. Please fix material usage flag %ls on %ls", *GetUsageName(Usage), *GetPathNameSafe(this));
 
 				TSharedRef<FCallSMU, ESPMode::ThreadSafe> CallSMU = MakeShareable(new FCallSMU(const_cast<UMaterialInterface*>(this), Usage));
 

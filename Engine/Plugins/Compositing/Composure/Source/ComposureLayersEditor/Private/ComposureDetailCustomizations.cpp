@@ -968,7 +968,7 @@ TOptional<float> FCompositingMaterialPassCustomization::GetScalarParameterSlider
 
 void FCompositingMaterialPassCustomization::OnScalarParameterSlideBegin(FMaterialParameterInfo ScalarParam)
 {
-	UE_LOG(LogTemp, Warning, TEXT("Begin slide"));
+	UE_LOGF(LogTemp, Warning, "Begin slide");
 
 	GEditor->BeginTransaction(LOCTEXT("ChangeScalarParam", "Change Scalar Param"));
 

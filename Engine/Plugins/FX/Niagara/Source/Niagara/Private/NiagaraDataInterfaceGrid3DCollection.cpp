@@ -2691,7 +2691,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::GetFunctionHLSL(const FNiagaraDataIn
 		if (AttributeWriter.UseRGBAGrid())
 		{
 			//#todo(dmp): maybe fix this at some point or deprecate?
-			UE_LOG(LogNiagara, Error, TEXT("RGBA grids are not supported for this function"));
+			UE_LOGF(LogNiagara, Error, "RGBA grids are not supported for this function");
 			return false;
 		}
 		else
@@ -2719,7 +2719,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::GetFunctionHLSL(const FNiagaraDataIn
 		if (AttributeWriter.UseRGBAGrid())
 		{
 			//#todo(dmp): maybe fix this at some point or deprecate?
-			UE_LOG(LogNiagara, Error, TEXT("RGBA grids are not supported for this function"));
+			UE_LOGF(LogNiagara, Error, "RGBA grids are not supported for this function");
 			return false;
 		}
 		else
@@ -2740,7 +2740,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::GetFunctionHLSL(const FNiagaraDataIn
 		if (AttributeWriter.UseRGBAGrid())
 		{
 			//#todo(dmp): maybe fix this at some point or deprecate?
-			UE_LOG(LogNiagara, Error, TEXT("RGBA grids are not supported for this function"));
+			UE_LOGF(LogNiagara, Error, "RGBA grids are not supported for this function");
 			return false;
 		}
 		else
@@ -3340,7 +3340,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 	// give an error if there are any unnamed attributes
 	if (NumAttributes > 0 && NumNamedAttribChannelsFound > 0)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("%s: Unnamed attributes should not be used with named.  This is a deprecated workflow"), *Proxy->GetSourceDIName().ToString());
+		UE_LOGF(LogNiagara, Warning, "%ls: Unnamed attributes should not be used with named.  This is a deprecated workflow", *Proxy->GetSourceDIName().ToString());
 	}
 
 	if (SetResolutionMethod == ESetResolutionMethod::Independent)
@@ -3413,7 +3413,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 		InstanceData->NumCells.Y <= 0 ||
 		InstanceData->NumCells.Z <= 0)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Zero grid resolution defined on %s"), *Proxy->GetSourceDIName().ToString());
+		UE_LOGF(LogNiagara, Error, "Zero grid resolution defined on %ls", *Proxy->GetSourceDIName().ToString());
 		return false;
 	}
 
@@ -3428,7 +3428,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 	{
 		if (!Proxy->GetSourceDIName().IsNone())
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Zero attributes defined on %s"), *Proxy->GetSourceDIName().ToString());
+			UE_LOGF(LogNiagara, Log, "Zero attributes defined on %ls", *Proxy->GetSourceDIName().ToString());
 		}
 
 		// Push Updates to Proxy.
@@ -3459,7 +3459,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 
 		if (NumAttribChannelsFound - NumNamedAttribChannelsFound > 0)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("%s: Unnamed attributes do not work with rgba textures"), *Proxy->GetSourceDIName().ToString());
+			UE_LOGF(LogNiagara, Error, "%ls: Unnamed attributes do not work with rgba textures", *Proxy->GetSourceDIName().ToString());
 			return false;
 		}
 
@@ -3484,13 +3484,13 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 
 		if (InstanceData->NumCells.X > MaxDim || InstanceData->NumCells.Y > MaxDim || InstanceData->NumCells.Z > MaxDim)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Resolution is too high on %s... max is 2048, defined as %d, %d %d"), *Proxy->GetSourceDIName().ToString(), InstanceData->NumCells.X, InstanceData->NumCells.Y, InstanceData->NumCells.Z);
+			UE_LOGF(LogNiagara, Error, "Resolution is too high on %ls... max is 2048, defined as %d, %d %d", *Proxy->GetSourceDIName().ToString(), InstanceData->NumCells.X, InstanceData->NumCells.Y, InstanceData->NumCells.Z);
 			return false;
 		}
 
 		if (NumAttribChannelsFound > MaxAttributes && MaxAttributes > 0)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Invalid number of attributes defined on %s... max is %d, num defined is %d"), *Proxy->GetSourceDIName().ToString(), MaxAttributes, NumAttribChannelsFound);
+			UE_LOGF(LogNiagara, Error, "Invalid number of attributes defined on %ls... max is %d, num defined is %d", *Proxy->GetSourceDIName().ToString(), MaxAttributes, NumAttribChannelsFound);
 			return false;
 		}
 
@@ -3545,7 +3545,7 @@ bool UNiagaraDataInterfaceGrid3DCollection::InitPerInstanceData(void* PerInstanc
 
 		if (InstanceData->PreviewAttribute == FIntVector4(INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE))
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to map PreviewAttribute %s to a grid index"), *PreviewAttribute.ToString());
+			UE_LOGF(LogNiagara, Warning, "Failed to map PreviewAttribute %ls to a grid index", *PreviewAttribute.ToString());
 		}
 	}
 #endif
@@ -3971,19 +3971,19 @@ bool UNiagaraDataInterfaceGrid3DCollection::PerInstanceTickPostSimulate(void* Pe
 
 			if (InstanceData->NumCells.X > MaxDim || InstanceData->NumCells.Y > MaxDim || InstanceData->NumCells.Z > MaxDim)
 			{
-				UE_LOG(LogNiagara, Error, TEXT("Resolution is too high on %s... max is 2048, defined as %d, %d %d"), *Proxy->GetSourceDIName().ToString(), InstanceData->NumCells.X, InstanceData->NumCells.Y, InstanceData->NumCells.Z);
+				UE_LOGF(LogNiagara, Error, "Resolution is too high on %ls... max is 2048, defined as %d, %d %d", *Proxy->GetSourceDIName().ToString(), InstanceData->NumCells.X, InstanceData->NumCells.Y, InstanceData->NumCells.Z);
 				return false;
 			}
 
 			if ((InstanceData->TotalNumAttributes > MaxAttributes && MaxAttributes > 0))
 			{
-				UE_LOG(LogNiagara, Error, TEXT("Invalid number of attributes defined on %s... max is %d, num defined is %d"), *Proxy->GetSourceDIName().ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
+				UE_LOGF(LogNiagara, Error, "Invalid number of attributes defined on %ls... max is %d, num defined is %d", *Proxy->GetSourceDIName().ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
 				return false;
 			}
 
 			if (InstanceData->TotalNumAttributes <= 0)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Invalid number of attributes defined on %s... max is %d, num defined is %d"), *Proxy->GetSourceDIName().ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
+				UE_LOGF(LogNiagara, Warning, "Invalid number of attributes defined on %ls... max is %d, num defined is %d", *Proxy->GetSourceDIName().ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
 				return false;
 			}
 
@@ -4088,7 +4088,7 @@ bool FGrid3DCollectionRWInstanceData_GameThread::UpdateTargetTexture(ENiagaraGpu
 
 		if (TargetTexture == nullptr)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("RenderTarget UserParam is a '%s' but is expected to be a UTextureRenderTargetVolume"), *GetNameSafe(UserParamObject->GetClass()));
+			UE_LOGF(LogNiagara, Error, "RenderTarget UserParam is a '%ls' but is expected to be a UTextureRenderTargetVolume", *GetNameSafe(UserParamObject->GetClass()));
 		}
 	}
 
@@ -4189,8 +4189,8 @@ void FNiagaraDataInterfaceProxyGrid3DCollectionProxy::PreStage(const FNDIGpuComp
 				if (!bWarnedSingleBufferClear)
 				{
 					bWarnedSingleBufferClear = true;
-					UE_LOG(LogNiagara, Warning, TEXT("Grid3DCollection: ClearBeforeNonIterationStage skipped in single-buffer mode. "
-						"Clearing the destination buffer would destroy in-place data. Disable ClearBeforeNonIterationStage on the DI to suppress this warning."));
+					UE_LOGF(LogNiagara, Warning, "Grid3DCollection: ClearBeforeNonIterationStage skipped in single-buffer mode. "
+						"Clearing the destination buffer would destroy in-place data. Disable ClearBeforeNonIterationStage on the DI to suppress this warning.");
 				}
 			}
 			else

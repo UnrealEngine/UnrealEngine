@@ -76,7 +76,7 @@ TSharedPtr<IAvaMediaSynchronizedEventDispatcher> FAvaDisplayClusterSynchronizedE
 	const TWeakPtr<FAvaDisplayClusterSynchronizedEventDispatcher>* FoundDispatcherWeak = DispatchersWeak.Find(InSignature);
 	if (FoundDispatcherWeak && FoundDispatcherWeak->IsValid())
 	{
-		UE_LOG(LogAvaDisplayClusterSyncEvents, Error, TEXT("Dispatcher \"%s\" already exist. Previous dispatcher will no longuer received events."), *InSignature);
+		UE_LOGF(LogAvaDisplayClusterSyncEvents, Error, "Dispatcher \"%ls\" already exist. Previous dispatcher will no longuer received events.", *InSignature);
 	}
 	
 	// Keep track of our dispatchers for event routing.
@@ -103,7 +103,7 @@ void FAvaDisplayClusterSynchronizedEventsFeature::OnDisplayClusterStartSession()
 	IDisplayClusterClusterManager* ClusterManager = IDisplayCluster::Get().GetClusterMgr();
 	if (!ClusterManager)
 	{
-		UE_LOG(LogAvaDisplayClusterSyncEvents, Error, TEXT("Display Cluster Manager is not available. Synchronized events will be disabled."));
+		UE_LOGF(LogAvaDisplayClusterSyncEvents, Error, "Display Cluster Manager is not available. Synchronized events will be disabled.");
 		return;
 	}
 	
@@ -155,7 +155,7 @@ void FAvaDisplayClusterSynchronizedEventsFeature::OnBinaryClusterEventReceived(c
 		}
 		else
 		{
-			UE_LOG(LogAvaDisplayClusterSyncEvents, Warning, TEXT("Stale Tracking Dispatcher Found."));
+			UE_LOGF(LogAvaDisplayClusterSyncEvents, Warning, "Stale Tracking Dispatcher Found.");
 			TrackingDispatchers.Remove(Payload.Dispatcher);	// Remove stale map entries.
 		}
 	}
@@ -163,7 +163,7 @@ void FAvaDisplayClusterSynchronizedEventsFeature::OnBinaryClusterEventReceived(c
 	const TSharedPtr<FAvaDisplayClusterSynchronizedEventDispatcher> TrackingDispatcher = MakeShared<FAvaDisplayClusterSynchronizedEventDispatcher>(Payload.Signature);
 	TrackingDispatchers.Add(Payload.Signature, TrackingDispatcher);
 
-	UE_LOG(LogAvaDisplayClusterSyncEvents, Verbose, TEXT("%s Tracking Dispatcher \"%s\" created on \"%s\"."),
+	UE_LOGF(LogAvaDisplayClusterSyncEvents, Verbose, "%ls Tracking Dispatcher \"%ls\" created on \"%ls\".",
 		*UE::AvaPlayback::Utils::GetBriefFrameInfo(),  *TrackingDispatcher->Signature, *TrackingDispatcher->NodeId);
 	
 	TrackingDispatcher->OnClusterEventReceived(Payload);

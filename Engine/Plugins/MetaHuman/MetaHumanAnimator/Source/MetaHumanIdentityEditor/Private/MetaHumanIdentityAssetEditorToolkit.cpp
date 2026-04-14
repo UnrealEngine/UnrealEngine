@@ -917,13 +917,13 @@ void FMetaHumanIdentityAssetEditorToolkit::LoadGenericFaceContourTracker()
 			{
 				if (!bTrackersLoaded)
 				{
-					UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to load trackers"));
+					UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to load trackers");
 				}
 			});
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to load face tracker asset"));
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to load face tracker asset");
 		}
 		
 	}
@@ -1303,7 +1303,7 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleConform()
 		{
 			if (!WarnUnknownDeviceModelDialog())
 			{
-				UE_LOG(LogMetaHumanIdentity, Display, TEXT("Conforming cancelled by user"));
+				UE_LOGF(LogMetaHumanIdentity, Display, "Conforming cancelled by user");
 				return;
 			}
 		}
@@ -1401,7 +1401,7 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleSubmitToAutoRigging()
 {
 	if (Identity->IsAutoRiggingInProgress())
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Autorigging service is already running for this MetaHuman Identity"));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Autorigging service is already running for this MetaHuman Identity");
 		return;
 	}
 
@@ -1605,7 +1605,7 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleFitTeeth()
 		{
 			if (!WarnUnknownDeviceModelDialog())
 			{
-				UE_LOG(LogMetaHumanIdentity, Display, TEXT("Teeth fitting cancelled by user"));
+				UE_LOGF(LogMetaHumanIdentity, Display, "Teeth fitting cancelled by user");
 				return;
 			}
 		}
@@ -2036,7 +2036,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::CaptureSceneForPromotedFrame(class UM
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to read image for tracking from Promoted Frame '%s'"), *InPromotedFrame->GetName());
+			UE_LOGF(LogMetaHumanIdentity, Error, "Failed to read image for tracking from Promoted Frame '%ls'", *InPromotedFrame->GetName());
 		}
 	}
 	else if (UMetaHumanIdentityFootageFrame* FootageFrame = Cast<UMetaHumanIdentityFootageFrame>(InPromotedFrame))
@@ -2058,7 +2058,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::CaptureSceneForPromotedFrame(class UM
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanIdentity, Error, TEXT("Footage Capture Data asset doesn't contain valid data: '%s'"), *Result.StealError());
+				UE_LOGF(LogMetaHumanIdentity, Error, "Footage Capture Data asset doesn't contain valid data: '%ls'", *Result.StealError());
 			}
 		}
 	}
@@ -2078,12 +2078,12 @@ bool FMetaHumanIdentityAssetEditorToolkit::UpdatePromotedFrameTexture(const FFra
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to load the depth texture: '%s'"), *FilePath);
+			UE_LOGF(LogMetaHumanIdentity, Error, "Failed to load the depth texture: '%ls'", *FilePath);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to load the image texture: '%s'"), *FilePath);
+		UE_LOGF(LogMetaHumanIdentity, Error, "Failed to load the image texture: '%ls'", *FilePath);
 	}
 
 	return bSuccess;
@@ -2112,7 +2112,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::PopulateImageTextureFromDisk(const FF
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Footage Capture Data asset doesn't contain valid data: '%s'"), *Result.StealError());
+			UE_LOGF(LogMetaHumanIdentity, Error, "Footage Capture Data asset doesn't contain valid data: '%ls'", *Result.StealError());
 		}
 	}
 
@@ -2142,7 +2142,7 @@ bool FMetaHumanIdentityAssetEditorToolkit::PopulateDepthTextureFromDisk(const FF
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Footage Capture Data asset doesn't contain valid data: '%s'"), *Result.StealError());
+			UE_LOGF(LogMetaHumanIdentity, Error, "Footage Capture Data asset doesn't contain valid data: '%ls'", *Result.StealError());
 		}
 	}
 
@@ -2780,7 +2780,7 @@ void FMetaHumanIdentityAssetEditorToolkit::UpdateTimelineForFootage(UFootageCapt
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Footage Capture Data asset doesn't contain valid data: '%s'"), Result.HasError() ? *Result.StealError() : TEXT("Bad camera"));
+			UE_LOGF(LogMetaHumanIdentity, Error, "Footage Capture Data asset doesn't contain valid data: '%ls'", Result.HasError() ? *Result.StealError() : TEXT("Bad camera"));
 		}
 	}
 }
@@ -2876,7 +2876,7 @@ void FMetaHumanIdentityAssetEditorToolkit::UpdatedViewportForCaptureData(UCaptur
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanIdentity, Error, TEXT("Footage Capture Data asset doesn't contain valid data: '%s'"), *Result.StealError());
+				UE_LOGF(LogMetaHumanIdentity, Error, "Footage Capture Data asset doesn't contain valid data: '%ls'", *Result.StealError());
 			}
 
 			UpdateTimelineForFootage(FootageCaptureData, InTimecodeAlignment, InCamera);

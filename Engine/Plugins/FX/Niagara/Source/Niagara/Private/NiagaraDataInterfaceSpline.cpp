@@ -679,10 +679,10 @@ USplineComponent* UNiagaraDataInterfaceSpline::ResolveSplineComponent(FNiagaraSy
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Spline data interface has an invalid object parameter type. Only USplineComponent or AActor are supported."));
-			UE_LOG(LogNiagara, Warning, TEXT("Invalid Parameter : %s"), *ParameterBindingValue->GetFullName());
-			UE_LOG(LogNiagara, Warning, TEXT("Niagara Component : %s"), *GetFullNameSafe(SystemInstance ? Cast<UNiagaraComponent>(SystemInstance->GetAttachComponent()) : nullptr));
-			UE_LOG(LogNiagara, Warning, TEXT("System : %s"), *GetFullNameSafe(SystemInstance ? SystemInstance->GetSystem() : nullptr));
+			UE_LOGF(LogNiagara, Warning, "Spline data interface has an invalid object parameter type. Only USplineComponent or AActor are supported.");
+			UE_LOGF(LogNiagara, Warning, "Invalid Parameter : %ls", *ParameterBindingValue->GetFullName());
+			UE_LOGF(LogNiagara, Warning, "Niagara Component : %ls", *GetFullNameSafe(SystemInstance ? Cast<UNiagaraComponent>(SystemInstance->GetAttachComponent()) : nullptr));
+			UE_LOGF(LogNiagara, Warning, "System : %ls", *GetFullNameSafe(SystemInstance ? SystemInstance->GetSystem() : nullptr));
 		}
 	}
 

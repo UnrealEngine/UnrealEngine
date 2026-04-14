@@ -163,7 +163,7 @@ TUniquePtr<FGenericDenoiser> CreateNNEDenoiser(
 	TUniquePtr<IModelInstance> ModelInstance;
 	for (const auto& Pair : RuntimePriorityQueue)
 	{
-		UE_LOG(LogNNEDenoiser, Log, TEXT("Try create model instance with runtime %s on %s..."), *Pair.Value, *UEnum::GetValueAsString(Pair.Key));
+		UE_LOGF(LogNNEDenoiser, Log, "Try create model instance with runtime %ls on %ls...", *Pair.Value, *UEnum::GetValueAsString(Pair.Key));
 
 		if (Pair.Key == EDenoiserRuntimeType::CPU)
 		{
@@ -180,14 +180,14 @@ TUniquePtr<FGenericDenoiser> CreateNNEDenoiser(
 
 		if (ModelInstance.IsValid())
 		{
-			UE_LOG(LogNNEDenoiser, Display, TEXT("Created model instance with runtime %s on %s"), *Pair.Value, *UEnum::GetValueAsString(Pair.Key));
+			UE_LOGF(LogNNEDenoiser, Display, "Created model instance with runtime %ls on %ls", *Pair.Value, *UEnum::GetValueAsString(Pair.Key));
 			break;
 		}
 	}
 
 	if (!ModelInstance.IsValid())
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Could not create denoiser!"));
+		UE_LOGF(LogNNEDenoiser, Error, "Could not create denoiser!");
 		return {};
 	}
 
@@ -215,37 +215,37 @@ FParameters GetParametersValidated(const AssetType& DenoiserAsset)
 
 	if (Parameters.TilingConfig.Alignment < 1)
 	{
-		UE_LOG(LogNNEDenoiser, Warning, TEXT("Tiling alignment should be at least 1!"));
+		UE_LOGF(LogNNEDenoiser, Warning, "Tiling alignment should be at least 1!");
 		Parameters.TilingConfig.Alignment = 1;
 	}
 
 	if (Parameters.TilingConfig.Overlap % Parameters.TilingConfig.Alignment != 0)
 	{
-		UE_LOG(LogNNEDenoiser, Warning, TEXT("Tiling overlap should be aligned by %d!"), Parameters.TilingConfig.Alignment);
+		UE_LOGF(LogNNEDenoiser, Warning, "Tiling overlap should be aligned by %d!", Parameters.TilingConfig.Alignment);
 		Parameters.TilingConfig.Overlap = RoundUp(Parameters.TilingConfig.Overlap, Parameters.TilingConfig.Alignment);
 	}
 
 	if (Parameters.TilingConfig.MinSize < Parameters.TilingConfig.Overlap + Parameters.TilingConfig.Alignment)
 	{
-		UE_LOG(LogNNEDenoiser, Warning, TEXT("Minimum tile size should be at least overlap + alignment = %d!"), Parameters.TilingConfig.Overlap + Parameters.TilingConfig.Alignment);
+		UE_LOGF(LogNNEDenoiser, Warning, "Minimum tile size should be at least overlap + alignment = %d!", Parameters.TilingConfig.Overlap + Parameters.TilingConfig.Alignment);
 		Parameters.TilingConfig.MinSize = Parameters.TilingConfig.Overlap + Parameters.TilingConfig.Alignment;
 	}
 
 	if (Parameters.TilingConfig.MinSize % Parameters.TilingConfig.Alignment != 0)
 	{
-		UE_LOG(LogNNEDenoiser, Warning, TEXT("Minimum tile size should be aligned by %d!"), Parameters.TilingConfig.Alignment);
+		UE_LOGF(LogNNEDenoiser, Warning, "Minimum tile size should be aligned by %d!", Parameters.TilingConfig.Alignment);
 		Parameters.TilingConfig.MinSize = RoundUp(Parameters.TilingConfig.MinSize, Parameters.TilingConfig.Alignment);
 	}
 
 	if (Parameters.TilingConfig.MaxSize > 0 && Parameters.TilingConfig.MaxSize < Parameters.TilingConfig.MinSize)
 	{
-		UE_LOG(LogNNEDenoiser, Warning, TEXT("Maximum tile size should be at least minimum tile size!"));
+		UE_LOGF(LogNNEDenoiser, Warning, "Maximum tile size should be at least minimum tile size!");
 		Parameters.TilingConfig.MaxSize = Parameters.TilingConfig.MinSize;
 	}
 
 	if (Parameters.TilingConfig.MaxSize % Parameters.TilingConfig.Alignment != 0)
 	{
-		UE_LOG(LogNNEDenoiser, Warning, TEXT("Maximum tile size should be aligned by %d!"), Parameters.TilingConfig.Alignment);
+		UE_LOGF(LogNNEDenoiser, Warning, "Maximum tile size should be aligned by %d!", Parameters.TilingConfig.Alignment);
 		Parameters.TilingConfig.MaxSize = RoundUp(Parameters.TilingConfig.MaxSize, Parameters.TilingConfig.Alignment);
 	}
 
@@ -257,32 +257,32 @@ TUniquePtr<FGenericDenoiser> CreateNNEDenoiserFromAsset(const FString& AssetName
 {
 	if (AssetName.IsEmpty())
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Asset name not set!"));
+		UE_LOGF(LogNNEDenoiser, Error, "Asset name not set!");
 		return {};
 	}
 
 	AssetType *DenoiserAsset = LoadObject<AssetType>(nullptr, *AssetName);
 	if (!DenoiserAsset)
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Could not load denoiser model data asset!"));
+		UE_LOGF(LogNNEDenoiser, Error, "Could not load denoiser model data asset!");
 		return {};
 	}
 
 	UNNEModelData* ModelData = DenoiserAsset->ModelData.LoadSynchronous();
 	if (!ModelData)
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Asset does not contain model data!"));
+		UE_LOGF(LogNNEDenoiser, Error, "Asset does not contain model data!");
 		return {};
 	}
 	UDataTable* InputMappingTable = DenoiserAsset->InputMapping.LoadSynchronous();
 	if (InputMappingTable)
 	{
-		UE_LOG(LogNNEDenoiser, Log, TEXT("Loaded input mapping from %s"), *DenoiserAsset->InputMapping.GetAssetName());
+		UE_LOGF(LogNNEDenoiser, Log, "Loaded input mapping from %ls", *DenoiserAsset->InputMapping.GetAssetName());
 	}
 	UDataTable* OutputMappingTable = DenoiserAsset->OutputMapping.LoadSynchronous();
 	if (OutputMappingTable)
 	{
-		UE_LOG(LogNNEDenoiser, Log, TEXT("Loaded output mapping from %s"), *DenoiserAsset->OutputMapping.GetAssetName());
+		UE_LOGF(LogNNEDenoiser, Log, "Loaded output mapping from %ls", *DenoiserAsset->OutputMapping.GetAssetName());
 	}
 
 	FResourceMappingList InputLayout;
@@ -316,13 +316,13 @@ TUniquePtr<FGenericDenoiser> CreateNNEDenoiserFromAsset(const FString& AssetName
 		{
 			if (MaximumTileSizeOverride < Parameters.TilingConfig.MinSize)
 			{
-				UE_LOG(LogNNEDenoiser, Display, TEXT("Maximum tile size override %d smaller than minimum tile size %d supported by asset!"), MaximumTileSizeOverride, Parameters.TilingConfig.MinSize);
+				UE_LOGF(LogNNEDenoiser, Display, "Maximum tile size override %d smaller than minimum tile size %d supported by asset!", MaximumTileSizeOverride, Parameters.TilingConfig.MinSize);
 			}
 
 			int32 NewMaxSize = FMath::Clamp(MaximumTileSizeOverride, Parameters.TilingConfig.MinSize, Parameters.TilingConfig.MaxSize);
 			if (NewMaxSize < Parameters.TilingConfig.MaxSize)
 			{
-				UE_LOG(LogNNEDenoiser, Log, TEXT("Applied maximum tile size override %d to assets maximum tile size %d."), NewMaxSize, Parameters.TilingConfig.MaxSize);
+				UE_LOGF(LogNNEDenoiser, Log, "Applied maximum tile size override %d to assets maximum tile size %d.", NewMaxSize, Parameters.TilingConfig.MaxSize);
 
 				Parameters.TilingConfig.MaxSize = NewMaxSize;
 			}
@@ -367,11 +367,11 @@ void FViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	{
 		if (bIsActive)
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Activating..."));
+			UE_LOGF(LogNNEDenoiser, Log, "Activating...");
 		}
 		else
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Deactivating and free all resources..."));
+			UE_LOGF(LogNNEDenoiser, Log, "Deactivating and free all resources...");
 		}
 	}
 
@@ -403,25 +403,25 @@ void FViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	TUniquePtr<FGenericDenoiser> Denoiser = CreateNNEDenoiserFromAsset<UNNEDenoiserAsset, FNNEDenoiserInputMappingData, FNNEDenoiserOutputMappingData>(AssetName, RuntimeType, RuntimeName, MaximumTileSizeOverride);
 	if (Denoiser.IsValid())
 	{
-		UE_LOG(LogNNEDenoiser, Log, TEXT("Create denoiser from asset %s..."), *AssetName);
+		UE_LOGF(LogNNEDenoiser, Log, "Create denoiser from asset %ls...", *AssetName);
 
 		DenoiserToSwap = MakeUnique<FPathTracingDenoiser>(MoveTemp(Denoiser));
 	}
 	else
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Could not create denoiser from asset %s!"), *AssetName);
+		UE_LOGF(LogNNEDenoiser, Error, "Could not create denoiser from asset %ls!", *AssetName);
 	}
 
 	TUniquePtr<FGenericDenoiser> TemporalDenoiser = CreateNNEDenoiserFromAsset<UNNEDenoiserTemporalAsset, FNNEDenoiserTemporalInputMappingData, FNNEDenoiserTemporalOutputMappingData>(TemporalAssetName, RuntimeType, RuntimeName, MaximumTileSizeOverride);
 	if (TemporalDenoiser.IsValid())
 	{
-		UE_LOG(LogNNEDenoiser, Log, TEXT("Create temporal denoiser from asset %s..."), *TemporalAssetName);
+		UE_LOGF(LogNNEDenoiser, Log, "Create temporal denoiser from asset %ls...", *TemporalAssetName);
 
 		SpatialTemporalDenoiserToSwap = MakeUnique<FPathTracingSpatialTemporalDenoiser>(MoveTemp(TemporalDenoiser));
 	}
 	else
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Could not create temporal denoiser from asset %s!"), *TemporalAssetName);
+		UE_LOGF(LogNNEDenoiser, Error, "Could not create temporal denoiser from asset %ls!", *TemporalAssetName);
 	}
 }
 

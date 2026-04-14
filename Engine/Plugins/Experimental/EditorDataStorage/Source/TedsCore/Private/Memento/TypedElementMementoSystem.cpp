@@ -74,8 +74,8 @@ namespace UE::Editor::DataStorage
 						ColumnType.CopyScriptStruct(Destination, Source);
 					});
 
-				UE_LOG(LogEditorDataStorage, VeryVerbose,
-					TEXT("Column->Memento: %llu -> %llu"), SourceRow, MementoRow);
+				UE_LOGF(LogEditorDataStorage, VeryVerbose,
+					"Column->Memento: %llu -> %llu", SourceRow, MementoRow);
 			}
 		}
 	}
@@ -106,8 +106,8 @@ namespace UE::Editor::DataStorage
 					DataStorage.AddColumn(TargetRow, Tag);
 				}
 
-				UE_LOG(LogEditorDataStorage, VeryVerbose, 
-					TEXT("Memento->Column: %llu -> %llu"), MementoRow, TargetRow);
+				UE_LOGF(LogEditorDataStorage, VeryVerbose, 
+					"Memento->Column: %llu -> %llu", MementoRow, TargetRow);
 			}
 		}
 	}

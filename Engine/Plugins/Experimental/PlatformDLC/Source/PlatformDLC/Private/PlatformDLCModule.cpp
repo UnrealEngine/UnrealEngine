@@ -145,7 +145,7 @@ static FAutoConsoleCommand CVarPlatformDLCMount(
 		if( PlatformDLC.IsValid() && Args.Num() > 0)
 		{
 			bool bResult = PlatformDLC->Mount(FName(Args[0]));
-			UE_LOG(LogPlatformDLC, Log, TEXT("DLC Mount(%s) returned %s"), *Args[0], *LexToString(bResult) ); 
+			UE_LOGF(LogPlatformDLC, Log, "DLC Mount(%ls) returned %ls", *Args[0], *LexToString(bResult) ); 
 		}
 	})
 );
@@ -159,7 +159,7 @@ static FAutoConsoleCommand CVarPlatformDLCUnmount(
 		if( PlatformDLC.IsValid() && Args.Num() > 0)
 		{
 			bool bResult = PlatformDLC->Unmount(FName(Args[0]));
-			UE_LOG(LogPlatformDLC, Log, TEXT("DLC Unmount(%s) returned %s"), *Args[0], *LexToString(bResult) ); 
+			UE_LOGF(LogPlatformDLC, Log, "DLC Unmount(%ls) returned %ls", *Args[0], *LexToString(bResult) ); 
 		}
 	})
 );
@@ -173,7 +173,7 @@ static FAutoConsoleCommand CVarPlatformDLCDownload(
 		if( PlatformDLC.IsValid() && Args.Num() > 0)
 		{
 			bool bResult = PlatformDLC->Download(FName(Args[0]));
-			UE_LOG(LogPlatformDLC, Log, TEXT("DLC Download(%s) returned %s"), *Args[0], *LexToString(bResult) );
+			UE_LOGF(LogPlatformDLC, Log, "DLC Download(%ls) returned %ls", *Args[0], *LexToString(bResult) );
 		}
 	})
 );
@@ -187,7 +187,7 @@ static FAutoConsoleCommand CVarPlatformDLCUninstall(
 		if( PlatformDLC.IsValid() && Args.Num() > 0)
 		{
 			bool bResult = PlatformDLC->Uninstall(FName(Args[0]));
-			UE_LOG(LogPlatformDLC, Log, TEXT("Uninstal(%s) returned %s"), *Args[0], *LexToString(bResult) );
+			UE_LOGF(LogPlatformDLC, Log, "Uninstal(%ls) returned %ls", *Args[0], *LexToString(bResult) );
 		}
 	})
 );
@@ -206,14 +206,14 @@ static FAutoConsoleCommand CVarPlatformDLCDir(
 				FString MountPath = PlatformDLC->GetRootDirectory(DLCName);
 				if (!MountPath.IsEmpty())
 				{
-					UE_LOG(LogPlatformDLC, Log, TEXT("All Files For DLC '%s' in Mount Point '%s'"), *Args[0], *MountPath);
+					UE_LOGF(LogPlatformDLC, Log, "All Files For DLC '%ls' in Mount Point '%ls'", *Args[0], *MountPath);
 	
 					class FDumpFileVistor : public IPlatformFile::FDirectoryVisitor
 					{
 					public:
 						virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 						{
-							UE_CLOG(!bIsDirectory, LogPlatformDLC, Log, TEXT("%s"), FilenameOrDirectory);
+							UE_CLOGF(!bIsDirectory, LogPlatformDLC, Log, "%ls", FilenameOrDirectory);
 							return true;
 						}
 					};
@@ -222,12 +222,12 @@ static FAutoConsoleCommand CVarPlatformDLCDir(
 				}
 				else
 				{
-					UE_LOG(LogPlatformDLC, Error, TEXT("DLC '%s' has no file system mount point"), *Args[0]);
+					UE_LOGF(LogPlatformDLC, Error, "DLC '%ls' has no file system mount point", *Args[0]);
 				}
 			}
 			else
 			{
-				UE_LOG(LogPlatformDLC, Error, TEXT("DLC '%s' is not mounted"), *Args[0]);
+				UE_LOGF(LogPlatformDLC, Error, "DLC '%ls' is not mounted", *Args[0]);
 			}
 		}
 	})
@@ -243,10 +243,10 @@ static FAutoConsoleCommand CVarPlatformDLCList(
 		if( PlatformDLC.IsValid())
 		{
 			TArray<FName> DLCNames = PlatformDLC->GetAllDLCNames();
-			UE_LOG(LogPlatformDLC, Log, TEXT("%d DLCs"), DLCNames.Num() );
+			UE_LOGF(LogPlatformDLC, Log, "%d DLCs", DLCNames.Num() );
 			for (const FName& DLCName : DLCNames)
 			{
-				UE_LOG(LogPlatformDLC, Log, TEXT("    %-32s Downloaded: %-5s Mounted:%-5s Entitled:%-5s StoreId:%s"), *DLCName.ToString(), *LexToString(PlatformDLC->IsDownloaded(DLCName)), *LexToString(PlatformDLC->IsMounted(DLCName)), *LexToString(PlatformDLC->HasEntitlement(DLCName)), *PlatformDLC->GetStoreId(DLCName) );
+				UE_LOGF(LogPlatformDLC, Log, "    %-32ls Downloaded: %-5ls Mounted:%-5ls Entitled:%-5ls StoreId:%ls", *DLCName.ToString(), *LexToString(PlatformDLC->IsDownloaded(DLCName)), *LexToString(PlatformDLC->IsMounted(DLCName)), *LexToString(PlatformDLC->HasEntitlement(DLCName)), *PlatformDLC->GetStoreId(DLCName) );
 			}
 		}
 	})

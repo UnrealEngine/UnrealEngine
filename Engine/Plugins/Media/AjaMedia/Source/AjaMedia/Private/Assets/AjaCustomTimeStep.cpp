@@ -23,7 +23,7 @@ struct UAjaCustomTimeStep::FAJACallback : public AJA::IAJASyncChannelCallbackInt
 		Owner->State = bSucceed ? ECustomTimeStepSynchronizationState::Synchronizing : ECustomTimeStepSynchronizationState::Error;
 		if (!bSucceed)
 		{
-			UE_LOG(LogAjaMedia, Error, TEXT("The initialization of '%s' failed. The CustomTimeStep won't be synchronized."), *Owner->GetName());
+			UE_LOGF(LogAjaMedia, Error, "The initialization of '%ls' failed. The CustomTimeStep won't be synchronized.", *Owner->GetName());
 		}
 	}
 };
@@ -68,25 +68,25 @@ bool UAjaCustomTimeStep::Initialize(UEngine* InEngine)
 	if (!FAja::IsInitialized())
 	{
 		State = ECustomTimeStepSynchronizationState::Error;
-		UE_LOG(LogAjaMedia, Error, TEXT("The CustomTimeStep '%s' can't be initialized. AJA is not initialized on your machine."), *GetName());
+		UE_LOGF(LogAjaMedia, Error, "The CustomTimeStep '%ls' can't be initialized. AJA is not initialized on your machine.", *GetName());
 		return false;
 	}
 
 	if (!FAja::CanUseAJACard())
 	{
 		State = ECustomTimeStepSynchronizationState::Error;
-		UE_LOG(LogAjaMedia, Warning, TEXT("The CustomTimeStep '%s' can't be initialized because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage"), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "The CustomTimeStep '%ls' can't be initialized because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage", *GetName());
 		return false;
 	}
 
 	if (bUseReferenceIn && bWaitForFrameToBeReady)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The CustomTimeStep '%s' use both the reference and wait for the frame to be ready. These options are not compatible."), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "The CustomTimeStep '%ls' use both the reference and wait for the frame to be ready. These options are not compatible.", *GetName());
 	}
 
 	if (bWaitForFrameToBeReady && MediaConfiguration.MediaMode.Standard == EMediaIOStandardType::Interlaced)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The CustomTimeStep '%s' is waiting for the frame to be ready and interlaced picture is not supported."), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "The CustomTimeStep '%ls' is waiting for the frame to be ready and interlaced picture is not supported.", *GetName());
 	}
 
 	if (bAutoDetectFormat && !bUseReferenceIn)
@@ -101,7 +101,7 @@ bool UAjaCustomTimeStep::Initialize(UEngine* InEngine)
         if (!MediaConfiguration.IsValid())
         {
         	State = ECustomTimeStepSynchronizationState::Error;
-        	UE_LOG(LogAjaMedia, Error, TEXT("The CustomTimeStep '%s' configuration is invalid."), *GetName());
+        	UE_LOGF(LogAjaMedia, Error, "The CustomTimeStep '%ls' configuration is invalid.", *GetName());
         	return false;
         }
 	}
@@ -154,11 +154,11 @@ bool UAjaCustomTimeStep::VerifyGenlockSignal()
 					FString VideoFormatString(UTF8_TO_TCHAR(VideoFormatStdString));
 					FString ExpectedVideoFormatString(UTF8_TO_TCHAR(ExpectedVideoFormatStdString));
 
-					UE_LOG(LogAjaMedia, Warning, TEXT("Detected Genlock signal '%s' differs from expected '%s'"), *VideoFormatString, *ExpectedVideoFormatString);
+					UE_LOGF(LogAjaMedia, Warning, "Detected Genlock signal '%ls' differs from expected '%ls'", *VideoFormatString, *ExpectedVideoFormatString);
 				}
 				else
 				{
-					UE_LOG(LogAjaMedia, Warning, TEXT("Detected Genlock signal '%d' differs from expected '%d'"), 
+					UE_LOGF(LogAjaMedia, Warning, "Detected Genlock signal '%d' differs from expected '%d'", 
 						VideoFormat, MediaConfiguration.MediaMode.DeviceModeIdentifier
 					);
 				}
@@ -171,7 +171,7 @@ bool UAjaCustomTimeStep::VerifyGenlockSignal()
 
 		if (bShouldLogError)
 		{
-			UE_LOG(LogAjaMedia, Warning, TEXT("Genlock signal not detected"));
+			UE_LOGF(LogAjaMedia, Warning, "Genlock signal not detected");
 		}
 	}
 
@@ -271,7 +271,7 @@ void UAjaCustomTimeStep::OnConfigurationAutoDetected(TArray<FAjaDeviceProvider::
 	}
 	if (!bConfigurationFound)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("No configuration was detected for Custom Time Step '%s'"), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "No configuration was detected for Custom Time Step '%ls'", *GetName());
 		ReleaseResources();
 		return;
 	}
@@ -320,7 +320,7 @@ bool UAjaCustomTimeStep::UpdateTimeStep(UEngine* InEngine)
 			bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
 			if (bLockToVsync)
 			{
-				UE_LOG(LogAjaMedia, Warning, TEXT("The Engine is using VSync and may break the 'genlock'"));
+				UE_LOGF(LogAjaMedia, Warning, "The Engine is using VSync and may break the 'genlock'");
 				bWarnedAboutVSync = true;
 			}
 		}
@@ -449,7 +449,7 @@ bool UAjaCustomTimeStep::WaitForSync()
 #if WITH_EDITORONLY_DATA
 		if (bAutoDetectFormat && InitializedEngine)
 		{
-			UE_LOG(LogAjaMedia, Display, TEXT("Custom time step sync format changed, restarting time step..."));
+			UE_LOGF(LogAjaMedia, Display, "Custom time step sync format changed, restarting time step...");
 			bIgnoreWarningForOneFrame = true;
 			UEngine* Engine = InitializedEngine;
 			Shutdown(Engine);
@@ -462,7 +462,7 @@ bool UAjaCustomTimeStep::WaitForSync()
 		bIsPreviousSyncCountValid = false;
 		if (!bIgnoreWarningForOneFrame)
 		{
-			UE_LOG(LogAjaMedia, Error, TEXT("The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. The wait timed out."));
+			UE_LOGF(LogAjaMedia, Error, "The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. The wait timed out.");
 		}
 
 		return false;
@@ -492,15 +492,15 @@ bool UAjaCustomTimeStep::WaitForSync()
 				}
 				else
 				{
-					UE_LOG(LogAjaMedia, Error, TEXT("The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. The wait timed out."));
+					UE_LOGF(LogAjaMedia, Error, "The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. The wait timed out.");
 				}
 			}
 		}
 
 		if (bEnableOverrunDetection)
 		{
-			UE_LOG(LogAjaMedia, Warning, 
-				TEXT("The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. '%d' frame(s) dropped."), 
+			UE_LOGF(LogAjaMedia, Warning, 
+				"The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. '%d' frame(s) dropped.", 
 				NewSyncCount - PreviousSyncCount - ExpectedSyncCountsPerWait);
 		}
 	}

@@ -332,10 +332,10 @@ namespace Mdl
 #if MDL_DEBUG_PRINT_MATERIAL != 0
 			Mdl::FMaterialPrinter Printer;
 #if MDL_DEBUG_PRINT_MATERIAL & 1
-			UE_LOG(LogMDLImporter, Log, TEXT("Compiled:\n%s"), *Printer.Print(*CompiledMaterial, Transaction));
+			UE_LOGF(LogMDLImporter, Log, "Compiled:\n%ls", *Printer.Print(*CompiledMaterial, Transaction));
 #endif
 #if MDL_DEBUG_PRINT_MATERIAL & 2
-			UE_LOG(LogMDLImporter, Log, TEXT("Distilled:\n%s"), *Printer.Print(*DistilledMaterial, Transaction));
+			UE_LOGF(LogMDLImporter, Log, "Distilled:\n%ls", *Printer.Print(*DistilledMaterial, Transaction));
 #endif
 #endif
 		}
@@ -487,7 +487,7 @@ namespace Mdl
 		const EParameterType MapType = static_cast<EParameterType>(MapTypeInt);
 		if (!MapBakeParam.HasBakedData())
 		{
-			UE_LOG(LogMDLImporter, Log, TEXT("Bake value was null for: %s"), Mdl::ToString(MapType));
+			UE_LOGF(LogMDLImporter, Log, "Bake value was null for: %ls", Mdl::ToString(MapType));
 			return;
 		}
 
@@ -515,7 +515,7 @@ namespace Mdl
 			}
 			default:
 			{
-				UE_LOG(LogMDLImporter, Log, TEXT("Ignoring unsupported value type : %d"), (int)MapBakeParam.ValueType);
+				UE_LOGF(LogMDLImporter, Log, "Ignoring unsupported value type : %d", (int)MapBakeParam.ValueType);
 				return;
 			}
 		}
@@ -531,14 +531,14 @@ namespace Mdl
 				{
 					float Value;
 					make_handle(ValueData->get_interface<mi::IFloat32>())->get_value(Value);
-					UE_LOG(LogMDLImporter, Log, TEXT("Baked value: %f for: %s from: %s"), Value, Mdl::ToString(MapType), *MapBakeParam.InputBakePath);
+					UE_LOGF(LogMDLImporter, Log, "Baked value: %f for: %ls from: %ls", Value, Mdl::ToString(MapType), *MapBakeParam.InputBakePath);
 					break;
 				}
 				case Mdl::EValueType::Float3:
 				{
 					mi::Float32_3 Value;
 					make_handle(ValueData->get_interface<mi::IFloat32_3>())->get_value(Value);
-					UE_LOG(LogMDLImporter, Log, TEXT("Baked float3: %f %f %f for: %s from: %s"), Value.x, Value.y, Value.z, Mdl::ToString(MapType),
+					UE_LOGF(LogMDLImporter, Log, "Baked float3: %f %f %f for: %ls from: %ls", Value.x, Value.y, Value.z, Mdl::ToString(MapType),
 					       *MapBakeParam.InputBakePath);
 					break;
 				}
@@ -546,7 +546,7 @@ namespace Mdl
 				{
 					mi::Color Value;
 					make_handle(ValueData->get_interface<mi::IColor>())->get_value(Value);
-					UE_LOG(LogMDLImporter, Log, TEXT("Baked color: %f %f %f %f for: %s from: %s"), Value.r, Value.g, Value.b, Value.a,
+					UE_LOGF(LogMDLImporter, Log, "Baked color: %f %f %f %f for: %ls from: %ls", Value.r, Value.g, Value.b, Value.a,
 					       Mdl::ToString(MapType), *MapBakeParam.InputBakePath);
 					break;
 				}
@@ -601,14 +601,14 @@ namespace Mdl
 	{
 		if (!MapBakeParam.HasBakedTextureData())
 		{
-			UE_LOG(LogMDLImporter, Log, TEXT("Bake texture path is null : %d"), MapTypeInt);
+			UE_LOGF(LogMDLImporter, Log, "Bake texture path is null : %d", MapTypeInt);
 			return;
 		}
 
 		// Pre-bake check, there's no easy way to find out if a texture is defined or not, e.g. there may be expressions with empty texture parameters
 		if (IsEmptyTexture(Baker, MapBakeParam.ValueType))
 		{
-			UE_LOG(LogMDLImporter, Log, TEXT("Bake texture was empty: %d"), MapTypeInt);
+			UE_LOGF(LogMDLImporter, Log, "Bake texture was empty: %d", MapTypeInt);
 			return;
 		}
 
@@ -626,12 +626,12 @@ namespace Mdl
 		const FString        TextureName = MaterialName + TEXT("_") + Mdl::ToString(MapType);
 		if (MapBakeParam.SetBakedTexture(TextureName, *Canvas))
 		{
-			UE_LOG(LogMDLImporter, Log, TEXT("Baked texture %s for: %s from: %s with gamma: %f"), *FPaths::GetBaseFilename(TextureName),
+			UE_LOGF(LogMDLImporter, Log, "Baked texture %ls for: %ls from: %ls with gamma: %f", *FPaths::GetBaseFilename(TextureName),
 			       Mdl::ToString(MapType), *MapBakeParam.InputBakePath, Canvas->get_gamma());
 		}
 		else
 		{
-			UE_LOG(LogMDLImporter, Warning, TEXT("Failed to bake texture %s for: %s from: %s"), *FPaths::GetBaseFilename(TextureName),
+			UE_LOGF(LogMDLImporter, Warning, "Failed to bake texture %ls for: %ls from: %ls", *FPaths::GetBaseFilename(TextureName),
 			       Mdl::ToString(MapType), *MapBakeParam.InputBakePath);
 		}
 	}

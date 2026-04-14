@@ -95,7 +95,7 @@ void FDisplayClusterTcpListener::StopListening(bool bWaitForCompletion)
 		WaitForCompletion();
 	}
 
-	UE_LOG(LogDisplayClusterNetwork, Log, TEXT("TCP listener %s: stopped listening to %s:%d..."), *Name, *ListeningAddr, ListeningPort);
+	UE_LOGF(LogDisplayClusterNetwork, Log, "TCP listener %ls: stopped listening to %ls:%d...", *Name, *ListeningAddr, ListeningPort);
 }
 
 void FDisplayClusterTcpListener::WaitForCompletion()
@@ -206,11 +206,11 @@ uint32 FDisplayClusterTcpListener::Run()
 		uint16 ListeningPort = 0;
 		GetListeningParams(ListeningAddr, ListeningPort);
 
-		UE_LOG(LogDisplayClusterNetwork, Log, TEXT("TCP listener %s: started listening to %s:%d..."), *Name, *ListeningAddr, ListeningPort);
+		UE_LOGF(LogDisplayClusterNetwork, Log, "TCP listener %ls: started listening to %ls:%d...", *Name, *ListeningAddr, ListeningPort);
 
 		while (FSocket* NewSock = SocketObj->Accept(*RemoteAddress, TEXT("DisplayCluster session")))
 		{
-			UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("TCP listener %s: New incoming connection: %s"), *Name, *RemoteAddress->ToString(true));
+			UE_LOGF(LogDisplayClusterNetwork, Verbose, "TCP listener %ls: New incoming connection: %ls", *Name, *RemoteAddress->ToString(true));
 
 			if (NewSock)
 			{
@@ -222,11 +222,11 @@ uint32 FDisplayClusterTcpListener::Run()
 				// Notify corresponding server about new incoming connection
 				if (ConnectionAcceptedDelegate.IsBound() && ConnectionAcceptedDelegate.Execute(SessionInfo))
 				{
-					UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("TCP listener %s: New incoming connection accepted: %s"), *Name, *RemoteAddress->ToString(true));
+					UE_LOGF(LogDisplayClusterNetwork, Verbose, "TCP listener %ls: New incoming connection accepted: %ls", *Name, *RemoteAddress->ToString(true));
 				}
 				else
 				{
-					UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("TCP listener %s: New incoming connection declined or handler is not bound: %s"), *Name, *RemoteAddress->ToString(true));
+					UE_LOGF(LogDisplayClusterNetwork, Verbose, "TCP listener %ls: New incoming connection declined or handler is not bound: %ls", *Name, *RemoteAddress->ToString(true));
 					NewSock->Close();
 					ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->DestroySocket(NewSock);
 				}
@@ -235,7 +235,7 @@ uint32 FDisplayClusterTcpListener::Run()
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Socket %s is not initialized"), *Name);
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Socket %ls is not initialized", *Name);
 	}
 
 	return 0;
@@ -288,7 +288,7 @@ bool FDisplayClusterTcpListener::ProcessIncomingConnection(FDisplayClusterSessio
 	TSharedPtr<FDisplayClusterPacketInternal> HelloPacket = SocketOpsHelper->ReceivePacket();
 	if (!HelloPacket)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - Couldn't receive 'hello' packet"), *SocketOps->GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls - Couldn't receive 'hello' packet", *SocketOps->GetConnectionName());
 		return false;
 	}
 
@@ -305,7 +305,7 @@ bool FDisplayClusterTcpListener::ProcessIncomingConnection(FDisplayClusterSessio
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't parse the 'hello' message: %s"), *HelloPacket->ToLogString());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Couldn't parse the 'hello' message: %ls", *HelloPacket->ToLogString());
 		return false;
 	}
 
@@ -313,7 +313,7 @@ bool FDisplayClusterTcpListener::ProcessIncomingConnection(FDisplayClusterSessio
 	FConnectionAcceptedDelegate* const Handler = ProtocolDispatchingMap.Find(SessionInfo.Protocol);
 	if (!Handler)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("No responsible service found for protocol: %s"), *SessionInfo.Protocol);
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "No responsible service found for protocol: %ls", *SessionInfo.Protocol);
 		return false;
 	}
 
@@ -321,7 +321,7 @@ bool FDisplayClusterTcpListener::ProcessIncomingConnection(FDisplayClusterSessio
 	// note: false will also be returned if the delegate is not bound
 	if (!Handler->Execute(SessionInfo))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't transfer session ownership to a responsible server: %s"), *SessionInfo.ToString());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Couldn't transfer session ownership to a responsible server: %ls", *SessionInfo.ToString());
 		return false;
 	}
 

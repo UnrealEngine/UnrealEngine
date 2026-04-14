@@ -793,7 +793,7 @@ namespace VulkanRHI
 		{
 			if (HeapInfos[Index].Allocations.Num())
 			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Found %d unfreed allocations!"), HeapInfos[Index].Allocations.Num());
+				UE_LOGF(LogVulkanRHI, Warning, "Found %d unfreed allocations!", HeapInfos[Index].Allocations.Num());
 				DumpMemory();
 			}
 		}
@@ -962,7 +962,7 @@ namespace VulkanRHI
 		{
 			if (bCanFail)
 			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Failed to allocate Device Memory, Requested=%.2fKb MemTypeIndex=%d"), (float)Info.allocationSize / 1024.0f, Info.memoryTypeIndex);
+				UE_LOGF(LogVulkanRHI, Warning, "Failed to allocate Device Memory, Requested=%.2fKb MemTypeIndex=%d", (float)Info.allocationSize / 1024.0f, Info.memoryTypeIndex);
 				return nullptr;
 			}
 			const TCHAR* MemoryType = TEXT("?");
@@ -975,7 +975,7 @@ namespace VulkanRHI
 			Device->GetMemoryManager().DumpMemory();
 			GLog->Panic();
 
-			UE_LOG(LogVulkanRHI, Fatal, TEXT("Out of %s Memory, Requested%.2fKB MemTypeIndex=%d\n"), MemoryType, AllocationSize / 1024.f, MemoryTypeIndex);
+			UE_LOGF(LogVulkanRHI, Fatal, "Out of %ls Memory, Requested%.2fKB MemTypeIndex=%d\n", MemoryType, AllocationSize / 1024.f, MemoryTypeIndex);
 		}
 		else
 		{
@@ -1001,7 +1001,7 @@ namespace VulkanRHI
 
 		if (NumAllocations == Device->GetLimits().maxMemoryAllocationCount && !GVulkanSingleAllocationPerResource)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("Hit Maximum # of allocations (%d) reported by device!"), NumAllocations);
+			UE_LOGF(LogVulkanRHI, Warning, "Hit Maximum # of allocations (%d) reported by device!", NumAllocations);
 		}
 
 		uint32 HeapIndex = MemoryProperties.memoryTypes[MemoryTypeIndex].heapIndex;
@@ -2048,7 +2048,7 @@ namespace VulkanRHI
 		}
 		if (!DeviceMemoryAllocation)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("Out of memory on Vulkan; MemoryTypeIndex=%d, AllocSize=%0.3fMB"), MemoryTypeIndex, (float)AllocationSize / 1048576.0f);
+			UE_LOGF(LogVulkanRHI, Warning, "Out of memory on Vulkan; MemoryTypeIndex=%d, AllocSize=%0.3fMB", MemoryTypeIndex, (float)AllocationSize / 1048576.0f);
 			return false;
 		}
 		if (bMapAllocation)
@@ -2174,7 +2174,7 @@ namespace VulkanRHI
 				else
 				{
 					// Redundant as it would have asserted above...
-					UE_LOG(LogVulkanRHI, Fatal, TEXT("No Memory Type found supporting VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT!"));
+					UE_LOGF(LogVulkanRHI, Fatal, "No Memory Type found supporting VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT!");
 				}
 			}
 			uint64 HeapSize = MemoryProperties.memoryHeaps[MemoryProperties.memoryTypes[TypeIndex].heapIndex].size;
@@ -2259,7 +2259,7 @@ namespace VulkanRHI
 				FVulkanSubresourceAllocator* BufferAllocation = UsedAllocations[Index];
 				if (!BufferAllocation->JoinFreeBlocks())
 				{
-					UE_LOG(LogVulkanRHI, Warning, TEXT("Suballocation(s) for Buffer %p were not released.%s"), (void*)BufferAllocation->Buffer, *VULKAN_TRACK_STRING(BufferAllocation->Track));
+					UE_LOGF(LogVulkanRHI, Warning, "Suballocation(s) for Buffer %p were not released.%ls", (void*)BufferAllocation->Buffer, *VULKAN_TRACK_STRING(BufferAllocation->Track));
 				}
 
 				BufferAllocation->Destroy(&Device);
@@ -2639,13 +2639,13 @@ namespace VulkanRHI
 	{
 		if (!JoinFreeBlocks())
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("FVulkanSubresourceAllocator %p has unfreed %s resources %s"), (void*)this, VulkanAllocationTypeToString(Type), *VULKAN_TRACK_STRING(Track));
+			UE_LOGF(LogVulkanRHI, Warning, "FVulkanSubresourceAllocator %p has unfreed %ls resources %ls", (void*)this, VulkanAllocationTypeToString(Type), *VULKAN_TRACK_STRING(Track));
 			uint32 LeakCount = 0;
 			for (FVulkanAllocationInternal& Data : InternalData)
 			{
 				if (Data.State == FVulkanAllocationInternal::EALLOCATED)
 				{
-					UE_LOG(LogVulkanRHI, Warning, TEXT(" ** LEAK %03d [%08x-%08x] %u  %s \n%s"), LeakCount++, Data.AllocationOffset, Data.AllocationSize,  Data.Size, VulkanAllocationMetaTypeToString(Data.MetaType), *VULKAN_TRACK_STRING(Data.Track));
+					UE_LOGF(LogVulkanRHI, Warning, " ** LEAK %03d [%08x-%08x] %u  %ls \n%ls", LeakCount++, Data.AllocationOffset, Data.AllocationSize,  Data.Size, VulkanAllocationMetaTypeToString(Data.MetaType), *VULKAN_TRACK_STRING(Data.Track));
 				}
 			}
 		}
@@ -2987,12 +2987,12 @@ namespace VulkanRHI
 			}
 			else
 			{
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Cannot find memory type for MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"), (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
+				UE_LOGF(LogVulkanRHI, Fatal, "Cannot find memory type for MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
 		}
 		if (!ResourceTypeHeaps[TypeIndex])
 		{
-			UE_LOG(LogVulkanRHI, Fatal, TEXT("Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"), TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
+			UE_LOGF(LogVulkanRHI, Fatal, "Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 		}
 
 		check(MemoryReqs.size <= (uint64)MAX_uint32);
@@ -3011,7 +3011,7 @@ namespace VulkanRHI
 			{
 				DumpMemory();
 				FPlatformMemory::bIsOOM = true;
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Out Of Memory, trying to allocate %d bytes\n"), MemoryReqs.size);
+				UE_LOGF(LogVulkanRHI, Fatal, "Out Of Memory, trying to allocate %d bytes\n", MemoryReqs.size);
 				return false;
 			}
 		}
@@ -3049,13 +3049,13 @@ namespace VulkanRHI
 			uint32 OriginalTypeIndex = TypeIndex;
 			if (DeviceMemoryManager->GetMemoryTypeFromPropertiesExcluding(MemoryReqs.memoryTypeBits, MemoryPropertyFlags, (Result == VK_SUCCESS) ? TypeIndex : (uint32)-1, &TypeIndex) != VK_SUCCESS)
 			{
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Unable to find alternate type for index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"),
+				UE_LOGF(LogVulkanRHI, Fatal, "Unable to find alternate type for index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)",
 					OriginalTypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
 			if (!ResourceTypeHeaps[TypeIndex])
 			{
 				DumpMemory();
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Missing memory type index %d (originally requested %d), MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"), TypeIndex, OriginalTypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
+				UE_LOGF(LogVulkanRHI, Fatal, "Missing memory type index %d (originally requested %d), MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", TypeIndex, OriginalTypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
 		}
 
@@ -3073,13 +3073,13 @@ namespace VulkanRHI
 			bMapped = (MemoryPropertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 			if (!ResourceTypeHeaps[TypeIndex])
 			{
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"), TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
+				UE_LOGF(LogVulkanRHI, Fatal, "Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
 			if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, AllocationOwner, EType::Buffer, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
 			{
 				DumpMemory();
 				FPlatformMemory::bIsOOM = true;
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Out Of Memory, trying to allocate %d bytes\n"), MemoryReqs.size);
+				UE_LOGF(LogVulkanRHI, Fatal, "Out Of Memory, trying to allocate %d bytes\n", MemoryReqs.size);
 				return false;
 			}
 		}
@@ -3173,7 +3173,7 @@ namespace VulkanRHI
 			check(MemoryReqs.size <= (uint64)MAX_uint32);
 			if (!ResourceTypeHeaps[TypeIndex])
 			{
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"), TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
+				UE_LOGF(LogVulkanRHI, Fatal, "Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
 			if (!ResourceTypeHeaps[TypeIndex]->AllocateDedicatedImage(OutAllocation, AllocationOwner, Image, MemoryReqs.size, MemoryReqs.alignment, MetaType, bExternal, File, Line))
 			{
@@ -3697,7 +3697,7 @@ namespace VulkanRHI
 			GLog->Flush();
 
 			FPlatformMemory::bIsOOM = true;
-			UE_LOG(LogVulkanRHI, Fatal, TEXT("Out of %s Memory, Requested%.2fKB MemTypeIndex=%d\n"), MemoryType, float(AllocationSize), MemoryTypeIndex);
+			UE_LOGF(LogVulkanRHI, Fatal, "Out of %ls Memory, Requested%.2fKB MemTypeIndex=%d\n", MemoryType, float(AllocationSize), MemoryTypeIndex);
 		}
 	}
 
@@ -4380,8 +4380,8 @@ namespace VulkanRHI
 
 		if ((UsedStagingBuffers.Num() != 0) || (PendingFreeStagingBuffers.Num() != 0) || (FreeStagingBuffers.Num() != 0))
 		{
-			UE_LOG(LogVulkanRHI, Warning,
-				TEXT("Some resources in the FStagingManager were not freed!  (UsedBuffer=%d, PendingFree=%d, FreeBuffer=%d)"),
+			UE_LOGF(LogVulkanRHI, Warning,
+				"Some resources in the FStagingManager were not freed!  (UsedBuffer=%d, PendingFree=%d, FreeBuffer=%d)",
 				UsedStagingBuffers.Num(), PendingFreeStagingBuffers.Num(), FreeStagingBuffers.Num());
 		}
 	}

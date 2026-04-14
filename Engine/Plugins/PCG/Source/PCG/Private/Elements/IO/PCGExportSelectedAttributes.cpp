@@ -425,7 +425,7 @@ bool FPCGExportSelectedAttributesElement::ExecuteInternal(FPCGContext* Context) 
 	}
 
 #else  // Not Windows, Linux, or Mac
-	UE_LOG(LogPCG, Verbose, TEXT("Running 'Export Selected Attributes' node, which has been disabled on this platform."));
+	UE_LOGF(LogPCG, Verbose, "Running 'Export Selected Attributes' node, which has been disabled on this platform.");
 #endif // PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
 
 	return true;

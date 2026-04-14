@@ -1249,8 +1249,8 @@ bool UBodySetup::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetP
 	}
 	if (CookResult.CookResult == EBodySetupCookResult::DataFormatProviderUnavailable)
 	{
-		UE_LOG(LogPhysics, Error,
-			TEXT("This BodySetup is on a skeletal component, and is supposed to copy its FormatContainer from the body setup of its SkeletalMesh asset. But that Body setup is no longer available. %s"),
+		UE_LOGF(LogPhysics, Error,
+			"This BodySetup is on a skeletal component, and is supposed to copy its FormatContainer from the body setup of its SkeletalMesh asset. But that Body setup is no longer available. %ls",
 			*GetPathName());
 		// We cannot recover from this, so report that we are done trying to load, to avoid softlocking the cook.
 		return true;

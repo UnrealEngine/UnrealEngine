@@ -139,7 +139,7 @@ int32 UPCGCountUniqueAttributeValuesKernel::ComputeNumCountersRequired(UPCGDataB
 	{
 		if (MaxIntValue < 0)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("PCGCountUniqueAttributeValuesKernel: number of unique values (%d) not set."), MaxIntValue);
+			UE_LOGF(LogPCG, Warning, "PCGCountUniqueAttributeValuesKernel: number of unique values (%d) not set.", MaxIntValue);
 			return 0;
 		}
 
@@ -158,7 +158,7 @@ int32 UPCGCountUniqueAttributeValuesKernel::ComputeNumCountersRequired(UPCGDataB
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCGCountUniqueAttributeValuesKernel: MaxNumUniqueValuesSource (%d) is not valid."), MaxNumUniqueValuesSource);
+		UE_LOGF(LogPCG, Error, "PCGCountUniqueAttributeValuesKernel: MaxNumUniqueValuesSource (%d) is not valid.", MaxNumUniqueValuesSource);
 		return 0;
 	}
 

@@ -331,7 +331,7 @@ void UNiagaraDataInterfaceVolumeCache::SetFrame(FVectorVMExternalFunctionContext
 	// cannot read from cache...spew errors or let it go?
 	if (VolumeCache == nullptr || !VolumeCache->LoadFile(InstData->CurrFrame))
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Cache Read failed: %s"), *GetName());
+		UE_LOGF(LogNiagara, Warning, "Cache Read failed: %ls", *GetName());
 	}
 
 	*OutSuccess.GetDestAndAdvance() = true;

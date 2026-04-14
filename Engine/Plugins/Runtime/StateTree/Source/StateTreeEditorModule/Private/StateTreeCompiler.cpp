@@ -664,7 +664,7 @@ bool FStateTreeCompiler::CompileInternalImpl()
 
 	if (UE::StateTree::Compiler::bLogResultOnCompilationCompleted)
 	{
-		UE_LOG(LogStateTreeEditor, Log, TEXT("%s"), *StateTree->DebugInternalLayoutAsString());
+		UE_LOGF(LogStateTreeEditor, Log, "%ls", *StateTree->DebugInternalLayoutAsString());
 	}
 
 	return true;

@@ -114,7 +114,7 @@ bool FPlayFabPartySocket::CloseImpl()
 	bExpectingLeaveNetworkComplete = false;
 	bExpectingNewInvitationData = false;
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("Leaving PlayFabParty Network"));
+	UE_LOGF(LogPlayFabParty, Log, "Leaving PlayFabParty Network");
 	PartyNetwork->LeaveNetwork(nullptr);
 	PartyNetwork = nullptr;
 	bIsNetworkConnected = false;
@@ -133,7 +133,7 @@ bool FPlayFabPartySocket::Bind(const FInternetAddr& Addr)
 		}
 		else
 		{
-			UE_LOG(LogPlayFabParty, Error, TEXT("Attempted to bind to already bound socket, ignoring. SessionName=[%s] CurrentAddress=[%s] NewAddress=[%s]"), *BoundSessionName.ToString(), *NetworkAddress->ToString(false), *Addr.ToString(false));
+			UE_LOGF(LogPlayFabParty, Error, "Attempted to bind to already bound socket, ignoring. SessionName=[%ls] CurrentAddress=[%ls] NewAddress=[%ls]", *BoundSessionName.ToString(), *NetworkAddress->ToString(false), *Addr.ToString(false));
 			SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
 			return false;
 		}
@@ -148,19 +148,19 @@ bool FPlayFabPartySocket::Connect(const FInternetAddr& Addr)
 
 	if (!Addr.IsValid())
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Cannot connect to network, network address is invalid. SessionName=[%s] Address=[%s]"), *BoundSessionName.ToString(), *Addr.ToString(true));
+		UE_LOGF(LogPlayFabParty, Warning, "Cannot connect to network, network address is invalid. SessionName=[%ls] Address=[%ls]", *BoundSessionName.ToString(), *Addr.ToString(true));
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EFAULT);
 		return false;
 	}
 
 	if (!SetNetworkAddress(Addr))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Cannot connect to network, failed to apply network address. SessionName=[%s] Address=[%s]"), *BoundSessionName.ToString(), *Addr.ToString(true));
+		UE_LOGF(LogPlayFabParty, Warning, "Cannot connect to network, failed to apply network address. SessionName=[%ls] Address=[%ls]", *BoundSessionName.ToString(), *Addr.ToString(true));
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EFAULT);
 		return false;
 	}
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("Starting connection to PlayFabParty Network as a client. SessionName=[%s] Address=[%s]"), *BoundSessionName.ToString(), *Addr.ToString(true));
+	UE_LOGF(LogPlayFabParty, Log, "Starting connection to PlayFabParty Network as a client. SessionName=[%ls] Address=[%ls]", *BoundSessionName.ToString(), *Addr.ToString(true));
 
 	TSharedPtr<FPlayFabPartyManager, ESPMode::ThreadSafe> PartyManager = SocketSubsystem.GetPlayFabPartyManager();
 	if (PartyManager.IsValid() && PartyManager->IsNetworkConnected())
@@ -180,19 +180,19 @@ bool FPlayFabPartySocket::Listen(int32 MaxBacklog)
 
 	if (!NetworkAddress.IsValid())
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Cannot start listen server, network address has not been set. SessionName=[%s]"), *BoundSessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Warning, "Cannot start listen server, network address has not been set. SessionName=[%ls]", *BoundSessionName.ToString());
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EFAULT);
 		return false;
 	}
 
 	if (!NetworkAddress->IsValid())
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Cannot start listen server, network descriptor is invalid. SessionName=[%s] Address=[%s]"), *BoundSessionName.ToString(), *NetworkAddress->ToString(true));
+		UE_LOGF(LogPlayFabParty, Warning, "Cannot start listen server, network descriptor is invalid. SessionName=[%ls] Address=[%ls]", *BoundSessionName.ToString(), *NetworkAddress->ToString(true));
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EFAULT);
 		return false;
 	}
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("Starting connection to PlayFabParty Network as a listen server. SessionName=[%s] Address=[%s]"), *BoundSessionName.ToString(), *NetworkAddress->ToString(true));
+	UE_LOGF(LogPlayFabParty, Log, "Starting connection to PlayFabParty Network as a listen server. SessionName=[%ls] Address=[%ls]", *BoundSessionName.ToString(), *NetworkAddress->ToString(true));
 
 	if (PartyNetwork)
 	{
@@ -250,7 +250,7 @@ bool FPlayFabPartySocket::SendTo(const uint8* Data, int32 Count, int32& BytesSen
 	const uint16 UniqueId = Destination.GetPort();
 	if (UniqueId == 0)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Attempted to send packet to unknown endpoint"));
+		UE_LOGF(LogPlayFabParty, Warning, "Attempted to send packet to unknown endpoint");
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
 		return false;
@@ -258,7 +258,7 @@ bool FPlayFabPartySocket::SendTo(const uint8* Data, int32 Count, int32& BytesSen
 
 	if (GetConnectionState() != ESocketConnectionState::SCS_Connected)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Attempted to send packet before connection completed"));
+		UE_LOGF(LogPlayFabParty, Warning, "Attempted to send packet before connection completed");
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_ENOTCONN);
 		return false;
@@ -269,7 +269,7 @@ bool FPlayFabPartySocket::SendTo(const uint8* Data, int32 Count, int32& BytesSen
 	const PartyError FindEndpointError = PartyNetwork->FindEndpointByUniqueIdentifier(UniqueId, &PartyEndpoint);
 	if (PARTY_FAILED(FindEndpointError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Unable to find endpoint for unique id. UniqueId=[%u]"), static_cast<uint32>(UniqueId));
+		UE_LOGF(LogPlayFabParty, Warning, "Unable to find endpoint for unique id. UniqueId=[%u]", static_cast<uint32>(UniqueId));
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EHOSTUNREACH);
 		return false;
@@ -294,7 +294,7 @@ bool FPlayFabPartySocket::SendTo(const uint8* Data, int32 Count, int32& BytesSen
 	);
 	if (PARTY_FAILED(SendMessageError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to send data to network. ErrorCode=[%u] Error=[%s]"), SendMessageError, *GetPlayFabPartyErrorMessage(SendMessageError));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to send data to network. ErrorCode=[%u] Error=[%ls]", SendMessageError, *GetPlayFabPartyErrorMessage(SendMessageError));
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
 		return false;
@@ -552,7 +552,7 @@ void FPlayFabPartySocket::TickDispatch(float DeltaTime)
 		{
 			bExpectingLeaveNetworkComplete = false;
 
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Time out to waiting for leave network complete event."));
+			UE_LOGF(LogPlayFabParty, Warning, "Time out to waiting for leave network complete event.");
 			SocketConnectError = ESocketErrors::SE_ETIMEDOUT;
 
 			return;
@@ -564,7 +564,7 @@ void FPlayFabPartySocket::TickDispatch(float DeltaTime)
 		TimeToWaitForNewInvitationData -= DeltaTime;
 		if (TimeToWaitForNewInvitationData <= 0.0f)
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("No new invitation data received after waiting, closing socket."));
+			UE_LOGF(LogPlayFabParty, Warning, "No new invitation data received after waiting, closing socket.");
 			SocketConnectError = ESocketErrors::SE_ETIMEDOUT;
 
 			bExpectingNewInvitationData = false;
@@ -600,21 +600,21 @@ bool FPlayFabPartySocket::IsEndpointConnected() const
 
 bool FPlayFabPartySocket::AuthenticateWithNetwork(const FString& NetworkInvitation)
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("AuthenticateWithNetwork "));
+	UE_LOGF(LogPlayFabParty, Verbose, "AuthenticateWithNetwork ");
 
 	PendingNetworkInvitation = NetworkInvitation;
 
 	// If we're not connected to the network, wait to apply this invitation until we are
 	if (!IsNetworkConnected())
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Waiting to authenticate with the network until we are connected to it. SessionName=[%s] NetworkInvitation=[%s]"), *BoundSessionName.ToString(), *NetworkInvitation);
+		UE_LOGF(LogPlayFabParty, Verbose, "Waiting to authenticate with the network until we are connected to it. SessionName=[%ls] NetworkInvitation=[%ls]", *BoundSessionName.ToString(), *NetworkInvitation);
 		return true;
 	}
 
 	Party::PartyLocalUser* LocalUser = GetLocalUser();
 	if (!LocalUser)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start authenticating local user with network as the local user has gone away. SessionName=[%s] NetworkInvitation=[%s]"), *BoundSessionName.ToString(), *NetworkInvitation);
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to start authenticating local user with network as the local user has gone away. SessionName=[%ls] NetworkInvitation=[%ls]", *BoundSessionName.ToString(), *NetworkInvitation);
 		return false;
 	}
 
@@ -622,11 +622,11 @@ bool FPlayFabPartySocket::AuthenticateWithNetwork(const FString& NetworkInvitati
 	const PartyError AuthenticateUserError = PartyNetwork->AuthenticateLocalUser(LocalUser, TCHAR_TO_ANSI(*NetworkInvitation), SocketContextPtr);
 	if (PARTY_FAILED(AuthenticateUserError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start authenticating local user with PlayFabParty. ErrorCode=[%u] Error=[%s] SessionName=[%s] NetworkInvitation=[%s]"), AuthenticateUserError, *GetPlayFabPartyErrorMessage(AuthenticateUserError), *BoundSessionName.ToString(), *NetworkInvitation);
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to start authenticating local user with PlayFabParty. ErrorCode=[%u] Error=[%ls] SessionName=[%ls] NetworkInvitation=[%ls]", AuthenticateUserError, *GetPlayFabPartyErrorMessage(AuthenticateUserError), *BoundSessionName.ToString(), *NetworkInvitation);
 		return false;
 	}
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("Attempting to authenticate with network. SessionName=[%s] NetworkInvitation=[%s]"), *BoundSessionName.ToString(), *NetworkInvitation);
+	UE_LOGF(LogPlayFabParty, Log, "Attempting to authenticate with network. SessionName=[%ls] NetworkInvitation=[%ls]", *BoundSessionName.ToString(), *NetworkInvitation);
 	return true;
 }
 
@@ -634,14 +634,14 @@ bool FPlayFabPartySocket::CreateLocalEndPoint()
 {
 	if (!bIsNetworkConnected)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start creating local endpoint as we are not connected to a network"));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to start creating local endpoint as we are not connected to a network");
 		return false;
 	}
 	check(PartyNetwork);
 
 	if (!bIsLocalUserAuthenticated)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start creating local endpoint as we are not authenticated with the network"));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to start creating local endpoint as we are not authenticated with the network");
 		return false;
 	}
 
@@ -654,21 +654,21 @@ bool FPlayFabPartySocket::CreateLocalEndPoint()
 	PartyError CreateEndpointError = PartyNetwork->CreateEndpoint(LocalUser, PropertyCount, PropertyNameList, PropertyKeyList, SocketContextPtr, &PartyLocalEndpoint);
 	if (PARTY_FAILED(CreateEndpointError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start creating local endpoint. ErrorCode=[%u] Error=[%s]"), CreateEndpointError, *GetPlayFabPartyErrorMessage(CreateEndpointError));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to start creating local endpoint. ErrorCode=[%u] Error=[%ls]", CreateEndpointError, *GetPlayFabPartyErrorMessage(CreateEndpointError));
 		return false;
 	}
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("Creating Local Endpoint. SessionName=[%s]"), *BoundSessionName.ToString());
+	UE_LOGF(LogPlayFabParty, Log, "Creating Local Endpoint. SessionName=[%ls]", *BoundSessionName.ToString());
 	return true;
 }
 
 bool FPlayFabPartySocket::CreateInvitation()
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Creating party invitation"));
+	UE_LOGF(LogPlayFabParty, Verbose, "Creating party invitation");
 	Party::PartyLocalUser* LocalUser = GetLocalUser();
 	if (!LocalUser)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start creating party invitation, local user is invalid"));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to start creating party invitation, local user is invalid");
 
 		return false;
 	}
@@ -676,7 +676,7 @@ bool FPlayFabPartySocket::CreateInvitation()
 	TSharedPtr<FPlayFabPartyManager, ESPMode::ThreadSafe> PartyManager = SocketSubsystem.GetPlayFabPartyManager();
 	if (!PartyManager.IsValid())
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start creating party invitation, party manager is invalid"));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to start creating party invitation, party manager is invalid");
 
 		return false;
 	}
@@ -697,7 +697,7 @@ bool FPlayFabPartySocket::CreateInvitation()
 		const Party::PartyXblLocalChatUser* XboxChatUser = PartyManager->GetPartyXboxLocalChatUser();
 		if (!XboxChatUser)
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start creating party invitation, local xbox chat user invalid"));
+			UE_LOGF(LogPlayFabParty, Warning, "Failed to start creating party invitation, local xbox chat user invalid");
 
 			Close();
 			return false;
@@ -710,7 +710,7 @@ bool FPlayFabPartySocket::CreateInvitation()
 		const PartyError GetEntityIdsError = Party::PartyXblManager::GetSingleton().GetEntityIdsFromXboxLiveUserIds(MembersNum, Members, XboxChatUser, SocketContextPtr);
 		if (PARTY_FAILED(GetEntityIdsError))
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start querying EntityIds. ErrorCode=[%u] Error=[%s]"), GetEntityIdsError, *GetPlayFabPartyErrorMessage(GetEntityIdsError));
+			UE_LOGF(LogPlayFabParty, Warning, "Failed to start querying EntityIds. ErrorCode=[%u] Error=[%ls]", GetEntityIdsError, *GetPlayFabPartyErrorMessage(GetEntityIdsError));
 			return false;
 		}
 
@@ -748,19 +748,19 @@ bool FPlayFabPartySocket::CreateInvitation()
 	const PartyError CreateInvitationError = PartyNetwork->CreateInvitation(LocalUser, &InvitationConfiguration, SocketContextPtr, &NewInvite);
 	if (PARTY_FAILED(CreateInvitationError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to start creating party invitation. ErrorCode=[%u] Error=[%s]"), CreateInvitationError, *GetPlayFabPartyErrorMessage(CreateInvitationError));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to start creating party invitation. ErrorCode=[%u] Error=[%ls]", CreateInvitationError, *GetPlayFabPartyErrorMessage(CreateInvitationError));
 		return false;
 	}
 
 	PartyInvitation = NewInvite;
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("Started creating new party invitation for session. SessionName=[%s]"), *BoundSessionName.ToString());
+	UE_LOGF(LogPlayFabParty, Log, "Started creating new party invitation for session. SessionName=[%ls]", *BoundSessionName.ToString());
 	return true;
 }
 
 void FPlayFabPartySocket::HandleConnectToNetworkComplete()
 {
-	UE_LOG(LogPlayFabParty, Log, TEXT("Successfully connected to network"));
+	UE_LOGF(LogPlayFabParty, Log, "Successfully connected to network");
 
 	bIsNetworkConnected = true;
 
@@ -778,14 +778,14 @@ void FPlayFabPartySocket::HandleConnectToNetworkComplete()
 		IOnlineSessionPtr SessionInterface = WeakSessionInterface.Pin();
 		if (!SessionInterface.IsValid())
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Session Interface went away! Session=[%s]"), *BoundSessionName.ToString());
+			UE_LOGF(LogPlayFabParty, Warning, "Session Interface went away! Session=[%ls]", *BoundSessionName.ToString());
 			return;
 		}
 
 		FOnlineSessionSettings* SessionSettings = SessionInterface->GetSessionSettings(BoundSessionName);
 		if (!SessionSettings)
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Could not retrieve session settings! Session=[%s]"), *BoundSessionName.ToString());
+			UE_LOGF(LogPlayFabParty, Warning, "Could not retrieve session settings! Session=[%ls]", *BoundSessionName.ToString());
 			return;
 		}
 
@@ -793,7 +793,7 @@ void FPlayFabPartySocket::HandleConnectToNetworkComplete()
 		FString InvitationKey;
 		if (!SessionSettings->Get(SETTING_CUSTOM_JOIN_INFO, InvitationKey))
 		{
-			UE_LOG(LogPlayFabParty, Verbose, TEXT("No invitation set yet, waiting for a SessionCustomDataChanged event instead. Session=[%s]"), *BoundSessionName.ToString());
+			UE_LOGF(LogPlayFabParty, Verbose, "No invitation set yet, waiting for a SessionCustomDataChanged event instead. Session=[%ls]", *BoundSessionName.ToString());
 			return;
 		}
 		SessionSettings->Get(SETTING_CUSTOM_JOIN_INFO, InvitationKey);
@@ -808,7 +808,7 @@ void FPlayFabPartySocket::HandleConnectToNetworkComplete()
 		// Ensure our key is valid-ish
 		if (InvitationKey.IsEmpty())
 		{
-			UE_LOG(LogPlayFabParty, Verbose, TEXT("Empty invitation string set, waiting for a SessionCustomDataChanged event instead. Session=[%s]"), *BoundSessionName.ToString());
+			UE_LOGF(LogPlayFabParty, Verbose, "Empty invitation string set, waiting for a SessionCustomDataChanged event instead. Session=[%ls]", *BoundSessionName.ToString());
 			return;
 		}
 
@@ -818,7 +818,7 @@ void FPlayFabPartySocket::HandleConnectToNetworkComplete()
 
 void FPlayFabPartySocket::HandleLocalUserAuthenticationComplete()
 {
-	UE_LOG(LogPlayFabParty, Log, TEXT("Successfully authenticated with network"));
+	UE_LOGF(LogPlayFabParty, Log, "Successfully authenticated with network");
 
 	bIsLocalUserAuthenticated = true;
 
@@ -827,13 +827,13 @@ void FPlayFabPartySocket::HandleLocalUserAuthenticationComplete()
 
 void FPlayFabPartySocket::HandleCreateLocalEndpointComplete()
 {
-	UE_LOG(LogPlayFabParty, Log, TEXT("Successfully created local endpoint"));
+	UE_LOGF(LogPlayFabParty, Log, "Successfully created local endpoint");
 
 	bIsEndpointConnected = true;
 
 	if (!PartyLocalEndpoint)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Ignoring new local endpoint as we have closed our socket since we started creating it. SessionName=[%s]"), *BoundSessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Warning, "Ignoring new local endpoint as we have closed our socket since we started creating it. SessionName=[%ls]", *BoundSessionName.ToString());
 
 		Close();
 		return;
@@ -843,13 +843,13 @@ void FPlayFabPartySocket::HandleCreateLocalEndpointComplete()
 	const PartyError GetUniqueIdError = PartyLocalEndpoint->GetUniqueIdentifier(&LocalUniqueId);
 	if (PARTY_FAILED(GetUniqueIdError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to get local network endpoint unique id. ErrorCode=[%u] Error=[%s]"), GetUniqueIdError, *GetPlayFabPartyErrorMessage(GetUniqueIdError));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to get local network endpoint unique id. ErrorCode=[%u] Error=[%ls]", GetUniqueIdError, *GetPlayFabPartyErrorMessage(GetUniqueIdError));
 
 		Close();
 		return;
 	}
 
-	UE_LOG(LogPlayFabParty, Log, TEXT("Local endpoint unique id is %u"), static_cast<uint32>(LocalUniqueId));
+	UE_LOGF(LogPlayFabParty, Log, "Local endpoint unique id is %u", static_cast<uint32>(LocalUniqueId));
 
 	if (bIsServer)
 	{
@@ -857,7 +857,7 @@ void FPlayFabPartySocket::HandleCreateLocalEndpointComplete()
 		IOnlineSessionPtr SessionInterface = WeakSessionInterface.Pin();
 		if (!SessionInterface.IsValid())
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Could not update session with network information, our session interface went away! Session=[%s]"), *BoundSessionName.ToString());
+			UE_LOGF(LogPlayFabParty, Warning, "Could not update session with network information, our session interface went away! Session=[%ls]", *BoundSessionName.ToString());
 			return;
 		}
 
@@ -878,13 +878,13 @@ void FPlayFabPartySocket::HandleCreateInvitationCompleted(Party::PartyInvitation
 	// We have a newer invitation in process, ignore this one
 	if (Invitation != PartyInvitation)
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Non-latest party invitation finished creating, ignoring"));
+		UE_LOGF(LogPlayFabParty, Verbose, "Non-latest party invitation finished creating, ignoring");
 		return;
 	}
 
 	if (!bWasSuccessful)
 	{
-		UE_LOG(LogPlayFabParty, Error, TEXT("Failed to create PlayFabParty invitation"));
+		UE_LOGF(LogPlayFabParty, Error, "Failed to create PlayFabParty invitation");
 
 		PartyInvitation = nullptr;
 		return;
@@ -895,7 +895,7 @@ void FPlayFabPartySocket::HandleCreateInvitationCompleted(Party::PartyInvitation
 	const PartyError GetInvitationConfigError = Invitation->GetInvitationConfiguration(&PartyInvitationConfig);
 	if (PARTY_FAILED(GetInvitationConfigError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to get newly created party invitation's config. ErrorCode=[%u] Error=[%s]"), GetInvitationConfigError, *GetPlayFabPartyErrorMessage(GetInvitationConfigError));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to get newly created party invitation's config. ErrorCode=[%u] Error=[%ls]", GetInvitationConfigError, *GetPlayFabPartyErrorMessage(GetInvitationConfigError));
 		return;
 	}
 	check(PartyInvitationConfig);
@@ -903,7 +903,7 @@ void FPlayFabPartySocket::HandleCreateInvitationCompleted(Party::PartyInvitation
 	IOnlineSessionPtr SessionInterface = WeakSessionInterface.Pin();
 	if (!SessionInterface.IsValid())
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Could not update session with network invitation, our session interface went away! Session=[%s]"), *BoundSessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Warning, "Could not update session with network invitation, our session interface went away! Session=[%ls]", *BoundSessionName.ToString());
 
 		Close();
 		return;
@@ -912,7 +912,7 @@ void FPlayFabPartySocket::HandleCreateInvitationCompleted(Party::PartyInvitation
 	FOnlineSessionSettings* SessionSettings = SessionInterface->GetSessionSettings(BoundSessionName);
 	if (!SessionSettings)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Could not retrieve session settings, abandoning session! Session=[%s]"), *BoundSessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Warning, "Could not retrieve session settings, abandoning session! Session=[%ls]", *BoundSessionName.ToString());
 
 		Close();
 		return;
@@ -921,18 +921,18 @@ void FPlayFabPartySocket::HandleCreateInvitationCompleted(Party::PartyInvitation
 	FString InviteValue(ANSI_TO_TCHAR(PartyInvitationConfig->identifier));
 
 	SessionSettings->Set(SETTING_PLAYFABPARTY_INVITATION, MoveTemp(InviteValue), EOnlineDataAdvertisementType::ViaOnlineService);
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("updating session with new PlayFabParty invitation string"));
+	UE_LOGF(LogPlayFabParty, Verbose, "updating session with new PlayFabParty invitation string");
 
 	if (!SessionInterface->UpdateSession(BoundSessionName, *SessionSettings, true))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to update session with new PlayFabParty invitation string"));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to update session with new PlayFabParty invitation string");
 		return;
 	}
 }
 
 void FPlayFabPartySocket::HandleGetEntityIdsFromXboxLiveUserIdsCompleted(const bool bWasSuccessful)
 {
-	UE_LOG(LogPlayFabParty, Log, TEXT("Finished querying EntityIDs for session members. bWasSuccessful=[%d]"), bWasSuccessful);
+	UE_LOGF(LogPlayFabParty, Log, "Finished querying EntityIDs for session members. bWasSuccessful=[%d]", bWasSuccessful);
 
 	CreateInvitation();
 }
@@ -943,7 +943,7 @@ Party::PartyLocalUser* FPlayFabPartySocket::GetLocalUser()
 	if (!ensure(PlayFabManager.IsValid()))
 	{
 		// This shouldn't happen, so logging it in case it does
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to get local user as our manager has shutdown"));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to get local user as our manager has shutdown");
 		return nullptr;
 	}
 
@@ -976,7 +976,7 @@ bool FPlayFabPartySocket::Connect_Internal()
     const PartyError ConnectError = PlayFabParty.ConnectToNetwork(NetworkAddress->GetNetworkDescriptor(), SocketContextPtr, &PartyNetwork);
 	if (PARTY_FAILED(ConnectError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to connect to network due to error. ErrorCode=[%u] Error=[%s]"), ConnectError, *GetPlayFabPartyErrorMessage(ConnectError));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to connect to network due to error. ErrorCode=[%u] Error=[%ls]", ConnectError, *GetPlayFabPartyErrorMessage(ConnectError));
 
 		return false;
 	}
@@ -986,40 +986,40 @@ bool FPlayFabPartySocket::Connect_Internal()
 
 void FPlayFabPartySocket::HandleCreateSessionComplete(FName SessionName, bool bWasSuccessful)
 {
-	UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Received CreateSessionComplete event. NewSession=[%s] bWasSuccessful=[%d]"), *SessionName.ToString(), bWasSuccessful);
+	UE_LOGF(LogPlayFabParty, VeryVerbose, "Received CreateSessionComplete event. NewSession=[%ls] bWasSuccessful=[%d]", *SessionName.ToString(), bWasSuccessful);
 
 	// We don't need to do anything if we're not the server
 	if (!bIsServer)
 	{
-		UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Session create completed, but ignoring this event as we are a client. Session=[%s]"), *BoundSessionName.ToString());
+		UE_LOGF(LogPlayFabParty, VeryVerbose, "Session create completed, but ignoring this event as we are a client. Session=[%ls]", *BoundSessionName.ToString());
 		return;
 	}
 
 	// Not for this session
 	if (BoundSessionName != SessionName)
 	{
-		UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Ignoring Session create for different session. BoundSession=[%s] CreatedSession=[%s]"), *BoundSessionName.ToString(), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, VeryVerbose, "Ignoring Session create for different session. BoundSession=[%ls] CreatedSession=[%ls]", *BoundSessionName.ToString(), *SessionName.ToString());
 		return;
 	}
 
 	// Not successful
 	if (!bWasSuccessful)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Create Session event completed, but failed. Waiting on success before we may advertise session. Session=[%s]"), *BoundSessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Warning, "Create Session event completed, but failed. Waiting on success before we may advertise session. Session=[%ls]", *BoundSessionName.ToString());
 		return;
 	}
 
 	// We're not fully connected yet, so we don't want to advertise our network before we can potentially talk to others
 	if (!bIsEndpointConnected || !PartyLocalEndpoint)
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Session create completed, but our endpoint isn't ready yet. Waiting for local endpoint before we may advertise session. Session=[%s]"), *BoundSessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Verbose, "Session create completed, but our endpoint isn't ready yet. Waiting for local endpoint before we may advertise session. Session=[%ls]", *BoundSessionName.ToString());
 		return;
 	}
 
 	IOnlineSessionPtr SessionInterface = WeakSessionInterface.Pin();
 	if (!SessionInterface.IsValid())
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Could not update session with network invitation, our session interface went away! Session=[%s]"), *BoundSessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Warning, "Could not update session with network invitation, our session interface went away! Session=[%ls]", *BoundSessionName.ToString());
 
 		Close();
 		return;
@@ -1028,7 +1028,7 @@ void FPlayFabPartySocket::HandleCreateSessionComplete(FName SessionName, bool bW
 	FOnlineSessionSettings* SessionSettings = SessionInterface->GetSessionSettings(BoundSessionName);
 	if (!SessionSettings)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Could not retrieve session settings, abandoning session! Session=[%s]"), *BoundSessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Warning, "Could not retrieve session settings, abandoning session! Session=[%ls]", *BoundSessionName.ToString());
 
 		Close();
 		return;
@@ -1042,10 +1042,10 @@ void FPlayFabPartySocket::HandleCreateSessionComplete(FName SessionName, bool bW
 		SessionKey += MoveTemp(PendingNetworkInvitation.GetValue());
 		SessionSettings->Set(SETTING_CUSTOM_JOIN_INFO, MoveTemp(SessionKey), EOnlineDataAdvertisementType::ViaOnlineService);
 
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("update session with playfab session key string"));
+		UE_LOGF(LogPlayFabParty, Verbose, "update session with playfab session key string");
 		if (!SessionInterface->UpdateSession(BoundSessionName, *SessionSettings, true))
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to update session with playfab session key string"));
+			UE_LOGF(LogPlayFabParty, Warning, "Failed to update session with playfab session key string");
 
 			Close();
 		}
@@ -1054,26 +1054,26 @@ void FPlayFabPartySocket::HandleCreateSessionComplete(FName SessionName, bool bW
 
 void FPlayFabPartySocket::HandleSessionCustomDataChanged(FName SessionName, const FOnlineSessionSettings& SessionSettings)
 {
-	UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Received SessionCustomDataChanged event. ChangedSession=[%s]"), *SessionName.ToString());
+	UE_LOGF(LogPlayFabParty, VeryVerbose, "Received SessionCustomDataChanged event. ChangedSession=[%ls]", *SessionName.ToString());
 
 	// Host doesn't care about setting changes
 	if (bIsServer)
 	{
-		UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Ignoring SessionCustomDataChanged event as we are the server. ChangedSession=[%s]"), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, VeryVerbose, "Ignoring SessionCustomDataChanged event as we are the server. ChangedSession=[%ls]", *SessionName.ToString());
 		return;
 	}
 
 	// Not for this session
 	if (BoundSessionName != SessionName)
 	{
-		UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Ignoring SessionCustomDataChanged event for wrong session. BoundSessionName=[%s] ChangedSession=[%s]"), *BoundSessionName.ToString(), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, VeryVerbose, "Ignoring SessionCustomDataChanged event for wrong session. BoundSessionName=[%ls] ChangedSession=[%ls]", *BoundSessionName.ToString(), *SessionName.ToString());
 		return;
 	}
 
 	// We don't care about invites if we're already authenticated with this network
 	if (bIsLocalUserAuthenticated)
 	{
-		UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Ignoring SessionCustomDataChanged event as we are already authenticated. BoundSessionName=[%s] ChangedSession=[%s]"), *BoundSessionName.ToString(), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, VeryVerbose, "Ignoring SessionCustomDataChanged event as we are already authenticated. BoundSessionName=[%ls] ChangedSession=[%ls]", *BoundSessionName.ToString(), *SessionName.ToString());
 		return;
 	}
 
@@ -1081,21 +1081,21 @@ void FPlayFabPartySocket::HandleSessionCustomDataChanged(FName SessionName, cons
 	FString InvitationKey;
 	if (!SessionSettings.Get(SETTING_PLAYFABPARTY_INVITATION, InvitationKey))
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received SessionCustomDataChanged event, but could not find a set invitation. ChangedSession=[%s]"), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Verbose, "Received SessionCustomDataChanged event, but could not find a set invitation. ChangedSession=[%ls]", *SessionName.ToString());
 		return;
 	}
 
 	// Ensure our key is valid-ish
 	if (InvitationKey.IsEmpty())
 	{
-		UE_LOG(LogPlayFabParty, Verbose, TEXT("Received SessionCustomDataChanged event, but the invitation was empty. ChangedSession=[%s]"), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, Verbose, "Received SessionCustomDataChanged event, but the invitation was empty. ChangedSession=[%ls]", *SessionName.ToString());
 		return;
 	}
 
 	// Ensure we either haven't tried any invitation or it's different from the last one we tried (we don't want to retry the same key, as this event fires for any custom data changed, not just invitations)
 	if (!PendingNetworkInvitation.IsSet() || PendingNetworkInvitation.GetValue() != InvitationKey)
 	{
-		UE_LOG(LogPlayFabParty, Log, TEXT("Received SessionCustomDataChanged event with new network invitation, attempting to authenticate with the network. ChangedSession=[%s] Invitation=[%s]"), *SessionName.ToString(), *InvitationKey);
+		UE_LOGF(LogPlayFabParty, Log, "Received SessionCustomDataChanged event with new network invitation, attempting to authenticate with the network. ChangedSession=[%ls] Invitation=[%ls]", *SessionName.ToString(), *InvitationKey);
 
 		bExpectingNewInvitationData = false;
 		AuthenticateWithNetwork(InvitationKey);
@@ -1104,26 +1104,26 @@ void FPlayFabPartySocket::HandleSessionCustomDataChanged(FName SessionName, cons
 
 void FPlayFabPartySocket::HandleSessionParticipantJoined(FName SessionName, const FUniqueNetId& UniqueId)
 {
-	UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Received SessionParticipantJoined event. ChangedSession=[%s] UniqueId=[%s]"), *SessionName.ToString(), *UniqueId.ToDebugString());
+	UE_LOGF(LogPlayFabParty, VeryVerbose, "Received SessionParticipantJoined event. ChangedSession=[%ls] UniqueId=[%ls]", *SessionName.ToString(), *UniqueId.ToDebugString());
 
 	// Not for this session
 	if (BoundSessionName != SessionName)
 	{
-		UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Ignoring SessionParticipantJoined event for wrong session. BoundSessionName=[%s] ChangedSession=[%s]"), *BoundSessionName.ToString(), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, VeryVerbose, "Ignoring SessionParticipantJoined event for wrong session. BoundSessionName=[%ls] ChangedSession=[%ls]", *BoundSessionName.ToString(), *SessionName.ToString());
 		return;
 	}
 
 	// Only the host cares if players join/leave
 	if (!bIsServer)
 	{
-		UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Ignoring SessionParticipantJoined event because we are a client. SessionName=[%s]"), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, VeryVerbose, "Ignoring SessionParticipantJoined event because we are a client. SessionName=[%ls]", *SessionName.ToString());
 		return;
 	}
 
 	const uint64 Xuid = FCString::Strtoui64(*UniqueId.ToString(), nullptr, 10);
 	if (Xuid == 0)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Received SessionParticipantJoined event for invalid participant. SessionName=[%s] UniqueId=[%s]"), *SessionName.ToString(), *UniqueId.ToDebugString());
+		UE_LOGF(LogPlayFabParty, Warning, "Received SessionParticipantJoined event for invalid participant. SessionName=[%ls] UniqueId=[%ls]", *SessionName.ToString(), *UniqueId.ToDebugString());
 		return;
 	}
 
@@ -1131,56 +1131,56 @@ void FPlayFabPartySocket::HandleSessionParticipantJoined(FName SessionName, cons
 	{
 		SessionMembers.Add(Xuid);
 
-		UE_LOG(LogPlayFabParty, Log, TEXT("Creating new session invitation as a new player has joined. SessionName=[%s] NewUniqueId=[%s]"), *SessionName.ToString(), *UniqueId.ToDebugString());
+		UE_LOGF(LogPlayFabParty, Log, "Creating new session invitation as a new player has joined. SessionName=[%ls] NewUniqueId=[%ls]", *SessionName.ToString(), *UniqueId.ToDebugString());
 
 		CreateInvitation();
 	}
 	else
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Received SessionParticipantJoined event for participant who is already registered in session. SessionName=[%s] UniqueId=[%s]"), *SessionName.ToString(), *UniqueId.ToDebugString());
+		UE_LOGF(LogPlayFabParty, Warning, "Received SessionParticipantJoined event for participant who is already registered in session. SessionName=[%ls] UniqueId=[%ls]", *SessionName.ToString(), *UniqueId.ToDebugString());
 	}
 }
 
 void FPlayFabPartySocket::HandleSessionParticipantLeft(FName SessionName, const FUniqueNetId& UniqueId, EOnSessionParticipantLeftReason LeaveReason)
 {
-	UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Received SessionParticipantLeft event. ChangedSession=[%s] UniqueId=[%s] Motive=[%s]"), *SessionName.ToString(), *UniqueId.ToDebugString(), ToLogString(LeaveReason));
+	UE_LOGF(LogPlayFabParty, VeryVerbose, "Received SessionParticipantLeft event. ChangedSession=[%ls] UniqueId=[%ls] Motive=[%ls]", *SessionName.ToString(), *UniqueId.ToDebugString(), ToLogString(LeaveReason));
 
 	// Not for this session
 	if (BoundSessionName != SessionName)
 	{
-		UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Ignoring SessionParticipantLeft event for wrong session. BoundSessionName=[%s] ChangedSession=[%s]"), *BoundSessionName.ToString(), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, VeryVerbose, "Ignoring SessionParticipantLeft event for wrong session. BoundSessionName=[%ls] ChangedSession=[%ls]", *BoundSessionName.ToString(), *SessionName.ToString());
 		return;
 	}
 
 	// Only the host cares if players join/leave
 	if (!bIsServer)
 	{
-		UE_LOG(LogPlayFabParty, VeryVerbose, TEXT("Ignoring SessionParticipantLeft event because we are a client. SessionName=[%s]"), *SessionName.ToString());
+		UE_LOGF(LogPlayFabParty, VeryVerbose, "Ignoring SessionParticipantLeft event because we are a client. SessionName=[%ls]", *SessionName.ToString());
 		return;
 	}
 
 	const uint64 Xuid = FCString::Strtoui64(*UniqueId.ToString(), nullptr, 10);
 	if (Xuid == 0)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Received SessionParticipantLeft event for invalid participant. SessionName=[%s] UniqueId=[%s]"), *SessionName.ToString(), *UniqueId.ToDebugString());
+		UE_LOGF(LogPlayFabParty, Warning, "Received SessionParticipantLeft event for invalid participant. SessionName=[%ls] UniqueId=[%ls]", *SessionName.ToString(), *UniqueId.ToDebugString());
 		return;
 	}
 
 	if (SessionMembers.Remove(Xuid) > 0)
 	{
-		UE_LOG(LogPlayFabParty, Log, TEXT("Creating new session invitation as an existing player has left. SessionName=[%s] NewUniqueId=[%s]"), *SessionName.ToString(), *UniqueId.ToDebugString());
+		UE_LOGF(LogPlayFabParty, Log, "Creating new session invitation as an existing player has left. SessionName=[%ls] NewUniqueId=[%ls]", *SessionName.ToString(), *UniqueId.ToDebugString());
 
 		CreateInvitation();
 	}
 	else
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Received SessionParticipantLeft event for participant who was not registered in session. SessionName=[%s] UniqueId=[%s]"), *SessionName.ToString(), *UniqueId.ToDebugString());
+		UE_LOGF(LogPlayFabParty, Warning, "Received SessionParticipantLeft event for participant who was not registered in session. SessionName=[%ls] UniqueId=[%ls]", *SessionName.ToString(), *UniqueId.ToDebugString());
 	}
 }
 
 void FPlayFabPartySocket::HandleAuthorizationFailure()
 {
-	UE_LOG(LogPlayFabParty, Warning, TEXT("Attempt to authorization failed, it could be old invite. Will try to wait for new invitation data then retry."));
+	UE_LOGF(LogPlayFabParty, Warning, "Attempt to authorization failed, it could be old invite. Will try to wait for new invitation data then retry.");
 	bExpectingNewInvitationData = true;
 	TimeToWaitForNewInvitationData = CVarPlayFabTimeToWaitForEvent.GetValueOnGameThread();
 }

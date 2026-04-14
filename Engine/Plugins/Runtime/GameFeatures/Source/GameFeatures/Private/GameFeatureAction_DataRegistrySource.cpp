@@ -37,13 +37,13 @@ void UGameFeatureAction_DataRegistrySource::OnGameFeatureRegistering()
 
 				if (!RegistrySource.DataTableToAdd.IsNull())
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureRegistering %s: Preloading DataRegistrySource %s for editor preview"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
+					UE_LOGF(LogGameFeatures, Log, "OnGameFeatureRegistering %ls: Preloading DataRegistrySource %ls for editor preview", *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
 						AssetList.Add(RegistrySource.DataTableToAdd.ToSoftObjectPath());
 				}
 
 				if (!RegistrySource.CurveTableToAdd.IsNull())
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("OnGameFeatureRegistering %s: Preloading DataRegistrySource %s for editor preview"), *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
+					UE_LOGF(LogGameFeatures, Log, "OnGameFeatureRegistering %ls: Preloading DataRegistrySource %ls for editor preview", *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
 						AssetList.Add(RegistrySource.CurveTableToAdd.ToSoftObjectPath());
 				}
 
@@ -93,12 +93,12 @@ void UGameFeatureAction_DataRegistrySource::RegisterRuntimeSources()
 				{
 					if (!RegistrySource.DataTableToAdd.IsNull() && !RegistrySource.DataTableToAdd.IsValid())
 					{
-						UE_LOG(LogGameFeatures, Log, TEXT("RegisterRuntimeSources %s: DataRegistry source asset %s was not loaded before activation, this may cause a long hitch"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
+						UE_LOGF(LogGameFeatures, Log, "RegisterRuntimeSources %ls: DataRegistry source asset %ls was not loaded before activation, this may cause a long hitch", *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
 					}
 
 					if (!RegistrySource.CurveTableToAdd.IsNull() && !RegistrySource.CurveTableToAdd.IsValid())
 					{
-						UE_LOG(LogGameFeatures, Log, TEXT("RegisterRuntimeSources %s: DataRegistry source asset %s was not loaded before activation, this may cause a long hitch"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
+						UE_LOGF(LogGameFeatures, Log, "RegisterRuntimeSources %ls: DataRegistry source asset %ls was not loaded before activation, this may cause a long hitch", *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
 					}
 				}
 #endif
@@ -128,11 +128,11 @@ void UGameFeatureAction_DataRegistrySource::UnregisterSources()
 			{
 				if (!DataRegistrySubsystem->UnregisterSpecificAsset(RegistrySource.RegistryToAddTo, RegistrySource.DataTableToAdd.ToSoftObjectPath()))
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("UnregisterSources %s: DataRegistry data table %s failed to unregister"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
+					UE_LOGF(LogGameFeatures, Log, "UnregisterSources %ls: DataRegistry data table %ls failed to unregister", *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
 				}
 				else
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("UnregisterSources %s: Temporarily disabling data table %s"), *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
+					UE_LOGF(LogGameFeatures, Log, "UnregisterSources %ls: Temporarily disabling data table %ls", *GetPathName(), *RegistrySource.DataTableToAdd.ToString())
 				}
 			}
 
@@ -140,11 +140,11 @@ void UGameFeatureAction_DataRegistrySource::UnregisterSources()
 			{
 				if (!DataRegistrySubsystem->UnregisterSpecificAsset(RegistrySource.RegistryToAddTo, RegistrySource.CurveTableToAdd.ToSoftObjectPath()))
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("UnregisterSources %s: DataRegistry curve table %s failed to unregister"), *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
+					UE_LOGF(LogGameFeatures, Log, "UnregisterSources %ls: DataRegistry curve table %ls failed to unregister", *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
 				}
 				else
 				{
-					UE_LOG(LogGameFeatures, Log, TEXT("UnregisterSources %s: Temporarily disabling curve table %s"), *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
+					UE_LOGF(LogGameFeatures, Log, "UnregisterSources %ls: Temporarily disabling curve table %ls", *GetPathName(), *RegistrySource.CurveTableToAdd.ToString())
 				}
 			}
 		}

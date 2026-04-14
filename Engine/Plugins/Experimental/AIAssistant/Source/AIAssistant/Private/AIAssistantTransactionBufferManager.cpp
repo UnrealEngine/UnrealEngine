@@ -99,9 +99,9 @@ bool FTransactionBufferManager::DestroyTransactionBuffer(const FString& BufferNa
 	// Cannot destroy a buffer that is currently the active override
 	if (GEditor->Trans == Buffer)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning,
-			TEXT("Cannot destroy transaction buffer '%s' while it is active as override"),
+			"Cannot destroy transaction buffer '%ls' while it is active as override",
 			*BufferName);
 		return false;
 	}
@@ -109,9 +109,9 @@ bool FTransactionBufferManager::DestroyTransactionBuffer(const FString& BufferNa
 	// Cannot destroy the saved global buffer while an override is active
 	if (TransactionBufferManagerState.SavedGlobalBuffer == Buffer)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning,
-			TEXT("Cannot destroy transaction buffer '%s' while it is saved as the global buffer"),
+			"Cannot destroy transaction buffer '%ls' while it is saved as the global buffer",
 			*BufferName);
 		return false;
 	}
@@ -154,18 +154,18 @@ bool FTransactionBufferManager::SetOverrideBuffer(UTransactor* InOverrideBuffer)
 
 	if (!InOverrideBuffer)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning,
-			TEXT("SetOverrideBuffer: OverrideBuffer is null, use RestoreGlobalBuffer() to restore"));
+			"SetOverrideBuffer: OverrideBuffer is null, use RestoreGlobalBuffer() to restore");
 		return false;
 	}
 
 	if (TransactionBufferManagerState.bIsOverrideActive)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning,
-			TEXT("SetOverrideBuffer: Cannot set override while another override is active. "
-				 "Call RestoreGlobalBuffer() first."));
+			"SetOverrideBuffer: Cannot set override while another override is active. "
+				 "Call RestoreGlobalBuffer() first.");
 		return false;
 	}
 
@@ -182,18 +182,18 @@ void FTransactionBufferManager::RestoreGlobalBuffer()
 
 	if (!TransactionBufferManagerState.bIsOverrideActive)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning,
-			TEXT("RestoreGlobalBuffer: No override active (global buffer was never saved)"));
+			"RestoreGlobalBuffer: No override active (global buffer was never saved)");
 		return;
 	}
 
 	if (TransactionBufferManagerState.SavedGlobalBuffer
 		&& !IsValid(TransactionBufferManagerState.SavedGlobalBuffer))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning,
-			TEXT("RestoreGlobalBuffer: Saved global buffer was invalid, keeping current buffer"));
+			"RestoreGlobalBuffer: Saved global buffer was invalid, keeping current buffer");
 		TransactionBufferManagerState.SavedGlobalBuffer = nullptr;
 		TransactionBufferManagerState.bIsOverrideActive = false;
 		return;
@@ -257,28 +257,28 @@ void SetTransactionBufferOverrideCommand(const TArray<FString>& Args)
 
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogAIAssistant, Warning, TEXT("Usage: TransactionBuffer.SetOverride <BufferName>"));
+		UE_LOGF(LogAIAssistant, Warning, "Usage: TransactionBuffer.SetOverride <BufferName>");
 		return;
 	}
 	const FString& BufferName = Args[0];
 	UTransBuffer* Buffer = FTransactionBufferManager::GetOrCreateTransactionBuffer(BufferName);
 	if (Buffer && FTransactionBufferManager::SetOverrideBuffer(Buffer))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Log,
-			TEXT("Set transaction buffer override to '%s'"), *BufferName);
+			"Set transaction buffer override to '%ls'", *BufferName);
 	}
 	else
 	{
-		UE_LOG(LogAIAssistant, Error,
-			TEXT("Failed to set transaction buffer override to '%s'"), *BufferName);
+		UE_LOGF(LogAIAssistant, Error,
+			"Failed to set transaction buffer override to '%ls'", *BufferName);
 	}
 }
 
 void RestoreTransactionBufferCommand()
 {
 	UE::AIAssistant::FTransactionBufferManager::RestoreGlobalBuffer();
-	UE_LOG(LogAIAssistant, Log, TEXT("Restored global transaction buffer"));
+	UE_LOGF(LogAIAssistant, Log, "Restored global transaction buffer");
 }
 
 void DestroyTransactionBufferCommand(const TArray<FString>& Args)
@@ -287,22 +287,22 @@ void DestroyTransactionBufferCommand(const TArray<FString>& Args)
 
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogAIAssistant, Warning, TEXT("Usage: TransactionBuffer.Destroy <BufferName>"));
+		UE_LOGF(LogAIAssistant, Warning, "Usage: TransactionBuffer.Destroy <BufferName>");
 		return;
 	}
 
 	FString BufferName(Args[0]);
 	if (FTransactionBufferManager::DestroyTransactionBuffer(BufferName))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Log,
-			TEXT("Destroyed transaction buffer '%s'"), *BufferName);
+			"Destroyed transaction buffer '%ls'", *BufferName);
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Error,
-			TEXT("Failed to destroy transaction buffer '%s'"), *BufferName);
+			"Failed to destroy transaction buffer '%ls'", *BufferName);
 	}
 }
 

@@ -114,7 +114,7 @@ void UPCapPropDataAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	{
 		FString PrintMe = PropStaticMesh.ToString();
 		bool ValidThing = PropStaticMesh.IsNull();
-		UE_LOG(LogPCap, Display, TEXT("Static Mesh is %s"), ( ValidThing ? TEXT("true") : TEXT("false") ));
+		UE_LOGF(LogPCap, Display, "Static Mesh is %ls", ( ValidThing ? TEXT("true") : TEXT("false") ));
 		
 		if(!PropStaticMesh.IsNull())
 		{

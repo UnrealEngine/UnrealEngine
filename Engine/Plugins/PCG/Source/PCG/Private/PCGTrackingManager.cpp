@@ -259,7 +259,7 @@ bool FPCGTrackingManager::RegisterOrUpdateExecutionSource(IPCGGraphExecutionSour
 	// Check also that the bounds are valid. If not early out.
 	if (!InExecutionSource->GetExecutionState().GetBounds().IsValid)
 	{
-		UE_LOG(LogPCG, Error, TEXT("[RegisterOrUpdateExecutionSource] Component has invalid bounds, not registered nor updated."));
+		UE_LOGF(LogPCG, Error, "[RegisterOrUpdateExecutionSource] Component has invalid bounds, not registered nor updated.");
 		return false;
 	}
 
@@ -596,13 +596,13 @@ void FPCGTrackingManager::RegisterPartitionActor(APCGPartitionActor* InActor)
 	if (InvalidPartitionActors.Contains(InActor->GetActorGuid()))
 	{
 		InActor->SetInvalidForPCG();
-		UE_LOG(LogPCG, Warning, TEXT("[RegisterPartitionActor] Invalid PCG Partiton Actor '%s' (%s). Please delete actor to remove warning."), *InActor->GetName(), *InActor->GetPackage()->GetName());
+		UE_LOGF(LogPCG, Warning, "[RegisterPartitionActor] Invalid PCG Partiton Actor '%ls' (%ls). Please delete actor to remove warning.", *InActor->GetName(), *InActor->GetPackage()->GetName());
 		return;
 	} // Invalidate actor if there is a duplicate for the same grid information
 	else if (FGuid* FoundGuid = PartitionActorRecords.Find({ PartitionActorDescriptor, InActor->GetGridCoord()}); FoundGuid && *FoundGuid != InActor->GetActorGuid())
 	{
 		InActor->SetInvalidForPCG();
-		UE_LOG(LogPCG, Warning, TEXT("[RegisterPartitionActor] Duplicate PCG Partition Actor '%s' (%s). Please delete actor to remove warning."), *InActor->GetName(), *InActor->GetPackage()->GetName());
+		UE_LOGF(LogPCG, Warning, "[RegisterPartitionActor] Duplicate PCG Partition Actor '%ls' (%ls). Please delete actor to remove warning.", *InActor->GetName(), *InActor->GetPackage()->GetName());
 		return;
 	}
 #endif

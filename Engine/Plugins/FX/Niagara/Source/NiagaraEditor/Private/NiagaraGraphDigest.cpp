@@ -1043,7 +1043,7 @@ void FNiagaraCompilationGraphInstanced::ValidateRefinement() const
 				
 				if (!bSetByCompiler)
 				{
-					UE_LOG(LogNiagaraEditor, Warning, TEXT("Encountered StaticSwitch that should have been resolved.  Graph will likely fail to compile.  Task: %s Node %s"),
+					UE_LOGF(LogNiagaraEditor, Warning, "Encountered StaticSwitch that should have been resolved.  Graph will likely fail to compile.  Task: %ls Node %ls",
 						*SourceScriptFullName, *Node->NodeName);
 				}
 			}
@@ -1724,7 +1724,7 @@ FNiagaraCompilationNode::FNiagaraCompilationNode(ENodeType InNodeType, const UEd
 			if (Pin->bOrphanedPin)
 			{
 				// todo error reporting
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Node pin is no longer valid.  This pin must be disconnected or reset to default so it can be removed."));
+				UE_LOGF(LogNiagaraEditor, Warning, "Node pin is no longer valid.  This pin must be disconnected or reset to default so it can be removed.");
 				continue;
 			}
 
@@ -3488,12 +3488,12 @@ void FNiagaraCompilationNodeOp::BuildParameterMapHistory(FParameterMapHistoryBui
 
 				if (UNiagaraScript::LogCompileStaticVars > 0)
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Inputs Static Node Op: %s"), *FullTitle);
+					UE_LOGF(LogNiagaraEditor, Log, "Inputs Static Node Op: %ls", *FullTitle);
 					for (int32 i = 0; i < Vars.Num(); i++)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("[%d] %d"), i, Vars[i]);
+						UE_LOGF(LogNiagaraEditor, Log, "[%d] %d", i, Vars[i]);
 					}
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Result: %d"), Result);
+					UE_LOGF(LogNiagaraEditor, Log, "Result: %d", Result);
 				}
 
 				Builder.RegisterConstantPin(ConstantIdx, OutputPin);
@@ -3601,7 +3601,7 @@ void FNiagaraCompilationNodeOutput::BuildParameterMapHistory(FParameterMapHistor
 				int32 ParamMapIdx = Builder.TraceParameterMapOutputPin(InputPin.LinkedTo);
 				if (UNiagaraScript::LogCompileStaticVars > 0)
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Build Parameter Map History: NiagaraCompilationNodeOutput %s PMapIdx: %d"), *FullTitle, ParamMapIdx);
+					UE_LOGF(LogNiagaraEditor, Log, "Build Parameter Map History: NiagaraCompilationNodeOutput %ls PMapIdx: %d", *FullTitle, ParamMapIdx);
 				}
 				Builder.RegisterParameterMapPin(ParamMapIdx, &InputPin);
 			}
@@ -4228,7 +4228,7 @@ void FNiagaraCompilationNodeStaticSwitch::BuildParameterMapHistory(FParameterMap
 
 		if (UNiagaraScript::LogCompileStaticVars != 0)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Static Switch Value: %d  Name: \"%s\"  SwitchInputParameterName:\"%s\""), SelectorValue, *FullTitle, *InputParameterName.ToString());
+			UE_LOGF(LogNiagaraEditor, Log, "Static Switch Value: %d  Name: \"%ls\"  SwitchInputParameterName:\"%ls\"", SelectorValue, *FullTitle, *InputParameterName.ToString());
 		}
 	}
 

@@ -1137,7 +1137,7 @@ namespace Metasound::Frontend
 #if !NO_LOGGING
 			if (IDToIndex.Contains(Class.ID))
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("MetaSound document with class name %s found containing multiple dependencies with the same ID while initializing builder cache. Document may be currently versioning or require versioning past version 1.15"), *InDocument.RootGraph.Metadata.GetClassName().ToString());
+				UE_LOGF(LogMetaSound, Display, "MetaSound document with class name %ls found containing multiple dependencies with the same ID while initializing builder cache. Document may be currently versioning or require versioning past version 1.15", *InDocument.RootGraph.Metadata.GetClassName().ToString());
 			}
 #endif // !NO_LOGGING
 			IDToIndex.Add(Class.ID, Index);

@@ -24,8 +24,8 @@ namespace UE::Chaos::OutfitAsset
 
 			if (ExistingBoneIndex != INDEX_NONE)  // This root bone has already been merged
 			{
-				UE_CLOG(ExistingRootBoneName != BoneName,  // Warn if this bone is not the root in the existing hierarchy
-					LogChaos, Warning, TEXT("Root bone [%s] is no longer root bone in the merged hierarchy."), *BoneName.ToString());
+				UE_CLOGF(ExistingRootBoneName != BoneName,  // Warn if this bone is not the root in the existing hierarchy
+					LogChaos, Warning, "Root bone [%ls] is no longer root bone in the merged hierarchy.", *BoneName.ToString());
 
 				return ExistingBoneIndex;
 			}
@@ -34,7 +34,7 @@ namespace UE::Chaos::OutfitAsset
 				FReferenceSkeletonModifier ReferenceSkeletonModifier(InOutSkeleton, nullptr);
 				ReferenceSkeletonModifier.Rename(ExistingRootBoneName, BoneName);
 
-				UE_LOG(LogChaos, Display, TEXT("Root bone name updated from [%s] to [%s]."), *ExistingRootBoneName.ToString(), *BoneName.ToString());
+				UE_LOGF(LogChaos, Display, "Root bone name updated from [%ls] to [%ls].", *ExistingRootBoneName.ToString(), *BoneName.ToString());
 
 				return RootBoneIndex;
 			}
@@ -101,7 +101,7 @@ namespace UE::Chaos::OutfitAsset
 		{
 			const FString IndentedName = IndentString + MeshBoneInfos[ChildIndex].Name.ToString();
 
-			UE_LOG(LogChaos, VeryVerbose, TEXT("%d - %s"), ChildIndex, *IndentedName);
+			UE_LOGF(LogChaos, VeryVerbose, "%d - %ls", ChildIndex, *IndentedName);
 
 			LogHierarchy(MeshBoneInfos, ChildIndex, Indent + 1);
 		}
@@ -140,14 +140,14 @@ namespace UE::Chaos::OutfitAsset
 			BonesToProcess[BoneIndex] = false;
 		}
 
-		UE_LOG(LogChaos, VeryVerbose, TEXT("-------- Outfit Reference Skeleton Merging --------"));
+		UE_LOGF(LogChaos, VeryVerbose, "-------- Outfit Reference Skeleton Merging --------");
 		LogHierarchy(InOutSkeleton.GetRefBoneInfo());
-		UE_LOG(LogChaos, VeryVerbose, TEXT("---------------------------------------------------"));
+		UE_LOGF(LogChaos, VeryVerbose, "---------------------------------------------------");
 		for (int32 Index = 0; Index < OutBoneMap.Num(); ++Index)
 		{
-			UE_LOG(LogChaos, VeryVerbose, TEXT("%d -> %d"), Index, OutBoneMap[Index]);
+			UE_LOGF(LogChaos, VeryVerbose, "%d -> %d", Index, OutBoneMap[Index]);
 		}
-		UE_LOG(LogChaos, VeryVerbose, TEXT("---------------------------------------------------"));
+		UE_LOGF(LogChaos, VeryVerbose, "---------------------------------------------------");
 	}
 
 	TArray<uint32> GetIndices(const FMultiSizeIndexContainer& MultiSizeIndexContainer, int32 VertexOffset)

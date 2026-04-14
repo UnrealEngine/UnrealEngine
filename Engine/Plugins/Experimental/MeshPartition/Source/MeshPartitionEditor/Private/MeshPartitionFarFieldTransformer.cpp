@@ -127,7 +127,7 @@ void FFarFieldTransformer::BuildStaticMesh(MeshPartition::FTransformerContext& I
 
 	if (!ensure(TransformerUnit.MeshData != nullptr))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot get PreviewMesh."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot get PreviewMesh.");
 		return;
 	}
 			
@@ -137,7 +137,7 @@ void FFarFieldTransformer::BuildStaticMesh(MeshPartition::FTransformerContext& I
 
 	if (!ensure(IsValid(StaticMesh)))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot get StaticMesh."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot get StaticMesh.");
 		return;
 	}
 		 	

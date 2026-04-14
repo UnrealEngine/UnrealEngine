@@ -438,7 +438,7 @@ void FCineAssemblyToolsEditorModule::OpenAssemblyForEdit(UCineAssembly* Assembly
 	FTabId NewTabId;
 	if (!TryGetNextTab(ManagedAssemblyTabs, NewTabId))
 	{
-		UE_LOG(LogCineAssemblyToolsEditorModule, Warning, TEXT("The Cine Assembly tab could not be opened because the maximum number of Assembly tabs are already open."));
+		UE_LOGF(LogCineAssemblyToolsEditorModule, Warning, "The Cine Assembly tab could not be opened because the maximum number of Assembly tabs are already open.");
 		return;
 	}
 
@@ -467,7 +467,7 @@ void FCineAssemblyToolsEditorModule::OpenSchemaForEdit(UCineAssemblySchema* Sche
 	FTabId NewTabId;
 	if (!TryGetNextTab(ManagedSchemaTabs, NewTabId))
 	{
-		UE_LOG(LogCineAssemblyToolsEditorModule, Warning, TEXT("The Cine Assembly Schema tab could not be opened because the maximum number of Schema tabs are already open."));
+		UE_LOGF(LogCineAssemblyToolsEditorModule, Warning, "The Cine Assembly Schema tab could not be opened because the maximum number of Schema tabs are already open.");
 		return;
 	}
 

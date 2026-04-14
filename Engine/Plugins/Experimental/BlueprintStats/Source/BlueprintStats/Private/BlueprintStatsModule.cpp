@@ -80,34 +80,34 @@ void FBlueprintStatsModule::DumpBlueprintStats()
 	Aggregate.RemoteMacroCount.ValueSort(TGreater<int32>());
 
 	// Print out the merged record
-	UE_LOG(LogBlueprintStats, Log, TEXT("Blueprint stats for %d blueprints in %s"), Records.Num(), FApp::GetProjectName());
-	UE_LOG(LogBlueprintStats, Log, TEXT("%s"), *Aggregate.ToString(true));
-	UE_LOG(LogBlueprintStats, Log, TEXT("%s"), *Aggregate.ToString(false));
-	UE_LOG(LogBlueprintStats, Log, TEXT("\n"));
+	UE_LOGF(LogBlueprintStats, Log, "Blueprint stats for %d blueprints in %ls", Records.Num(), FApp::GetProjectName());
+	UE_LOGF(LogBlueprintStats, Log, "%ls", *Aggregate.ToString(true));
+	UE_LOGF(LogBlueprintStats, Log, "%ls", *Aggregate.ToString(false));
+	UE_LOGF(LogBlueprintStats, Log, "\n");
 
 	// Print out the node list
-	UE_LOG(LogBlueprintStats, Log, TEXT("NodeClass,NumInstances"));
+	UE_LOGF(LogBlueprintStats, Log, "NodeClass,NumInstances");
 	for (const auto& NodePair : Aggregate.NodeCount)
 	{
-		UE_LOG(LogBlueprintStats, Log, TEXT("%s,%d"), *(NodePair.Key->GetName()), NodePair.Value);
+		UE_LOGF(LogBlueprintStats, Log, "%ls,%d", *(NodePair.Key->GetName()), NodePair.Value);
 	}
-	UE_LOG(LogBlueprintStats, Log, TEXT("\n"));
+	UE_LOGF(LogBlueprintStats, Log, "\n");
 
 	// Print out the function list
-	UE_LOG(LogBlueprintStats, Log, TEXT("FunctionPath,ClassName,FunctionName,NumInstances"));
+	UE_LOGF(LogBlueprintStats, Log, "FunctionPath,ClassName,FunctionName,NumInstances");
 	for (const auto& FunctionPair : Aggregate.FunctionCount)
 	{
 		UFunction* Function = FunctionPair.Key;
-		UE_LOG(LogBlueprintStats, Log, TEXT("%s,%s,%s,%d"), *(Function->GetPathName()), *(Function->GetOuterUClass()->GetName()), *(Function->GetName()), FunctionPair.Value);
+		UE_LOGF(LogBlueprintStats, Log, "%ls,%ls,%ls,%d", *(Function->GetPathName()), *(Function->GetOuterUClass()->GetName()), *(Function->GetName()), FunctionPair.Value);
 	}
-	UE_LOG(LogBlueprintStats, Log, TEXT("\n"));
+	UE_LOGF(LogBlueprintStats, Log, "\n");
 
 	// Print out the macro list
-	UE_LOG(LogBlueprintStats, Log, TEXT("MacroPath,MacroName,NumInstances"));
+	UE_LOGF(LogBlueprintStats, Log, "MacroPath,MacroName,NumInstances");
 	for (const auto& MacroPair : Aggregate.RemoteMacroCount)
 	{
 		UEdGraph* MacroGraph = MacroPair.Key;
-		UE_LOG(LogBlueprintStats, Log, TEXT("%s,%s,%d"), *(MacroGraph->GetPathName()), *(MacroGraph->GetName()), MacroPair.Value);
+		UE_LOGF(LogBlueprintStats, Log, "%ls,%ls,%d", *(MacroGraph->GetPathName()), *(MacroGraph->GetName()), MacroPair.Value);
 	}
-	UE_LOG(LogBlueprintStats, Log, TEXT("\n"));
+	UE_LOGF(LogBlueprintStats, Log, "\n");
 }

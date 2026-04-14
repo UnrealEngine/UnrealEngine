@@ -80,12 +80,12 @@ static void PrintAvailableCodecs()
 
 				FString CombinedDesc = Description.ToString();
 				FString CodecType = LineContents[0].StartsWith(TEXT("V")) ? TEXT("Video") : TEXT("Audio");
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("%s CodecName: %-20s Codec Description: %s"), *CodecType, *LineContents[1], *CombinedDesc);
+				UE_LOGF(LogMovieRenderPipeline, Log, "%ls CodecName: %-20ls Codec Description: %ls", *CodecType, *LineContents[1], *CombinedDesc);
 				NumCodecsDumped++;
 			}
 		}
 
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Finished dumping audio and video codecs. Please select a video and audio codec from the list above for the settings."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "Finished dumping audio and video codecs. Please select a video and audio codec from the list above for the settings.");
 		FPlatformProcess::CloseProc(ProcessHandle);
 	}
 	else

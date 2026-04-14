@@ -57,7 +57,7 @@ bool URenderTargetMediaCapture::PostInitializeCaptureViewport(TSharedPtr<FSceneV
 
 	if (!BackBuffer.IsValid())
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("RenderTargetMediaCapture: Scene viewport had no backbuffer."));
+		UE_LOGF(LogMediaIOCore, Error, "RenderTargetMediaCapture: Scene viewport had no backbuffer.");
 		return false;
 	}
 
@@ -106,12 +106,12 @@ bool URenderTargetMediaCapture::StartNewCapture(const FIntPoint& InSourceTargetS
 			}
 			else
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("RenderTargetMediaCapture: Missing render target object: '%s'."), *RenderTargetMediaOutput->RenderTarget.ToString());
+				UE_LOGF(LogMediaIOCore, Error, "RenderTargetMediaCapture: Missing render target object: '%ls'.", *RenderTargetMediaOutput->RenderTarget.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("RenderTargetMediaCapture: Media Output not found or of unexpected type."));
+			UE_LOGF(LogMediaIOCore, Error, "RenderTargetMediaCapture: Media Output not found or of unexpected type.");
 		}
 	}
 

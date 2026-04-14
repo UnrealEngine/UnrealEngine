@@ -20,7 +20,7 @@ FString TerminalUtilities::ResolveSystemFontPath(const FString& FontFamily)
 		|| FontFamily.Contains(TEXT(".."))
 		|| FontFamily.Contains(TEXT(":")))
 	{
-		UE_LOG(LogTerminal, Warning, TEXT("Rejecting font family name with invalid characters: '%s'"), *FontFamily);
+		UE_LOGF(LogTerminal, Warning, "Rejecting font family name with invalid characters: '%ls'", *FontFamily);
 		return FString();
 	}
 

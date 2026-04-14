@@ -37,7 +37,7 @@ static FString ConstructCurveName(const FString& NameToSplit, const FString& For
 	if (!NameToSplit.Split(".", &ObjectName, &AttributeName))
 	{
 
-		UE_LOG(LogRigLogicUnit, Error, TEXT("RigUnit_R: Missing '.' in '%s'"),
+		UE_LOGF(LogRigLogicUnit, Error, "RigUnit_R: Missing '.' in '%ls'",
 			*NameToSplit);
 		return TEXT("");
 	}
@@ -94,7 +94,7 @@ void FRigUnit_RigLogic_Data::InitializeRigLogic(const URigHierarchy* InHierarchy
 
 	if (!NewContext.IsValid())
 	{
-		UE_LOG(LogRigLogicUnit, Warning, TEXT("No valid DNA file found, abort initialization."));
+		UE_LOGF(LogRigLogicUnit, Warning, "No valid DNA file found, abort initialization.");
 		return;
 	}
 
@@ -466,7 +466,7 @@ void FRigUnit_RigLogic_Data::UpdateBlendShapeCurves(URigHierarchy* InHierarchy, 
 	}
 	else
 	{
-		UE_LOG(LogRigLogicUnit, Warning, TEXT("Invalid LOD Index for the BlendShapes. Ensure your curve is set up correctly!"));
+		UE_LOGF(LogRigLogicUnit, Warning, "Invalid LOD Index for the BlendShapes. Ensure your curve is set up correctly!");
 	}
 }
 
@@ -494,7 +494,7 @@ void FRigUnit_RigLogic_Data::UpdateAnimMapCurves(URigHierarchy* InHierarchy, TAr
 	}
 	else
 	{
-		UE_LOG(LogRigLogicUnit, Warning, TEXT("Invalid LOD Index for the AnimationMaps. Ensure your curve is set up correctly!"));
+		UE_LOGF(LogRigLogicUnit, Warning, "Invalid LOD Index for the AnimationMaps. Ensure your curve is set up correctly!");
 	}	
 }
 
@@ -552,7 +552,7 @@ FRigUnit_RigLogic_Execute()
 			Data.InitializeRigLogic(Hierarchy, RigRuntimeContext);
 			bIsInitialized = true;
 			//const double delta = FPlatformTime::Seconds() - startTime;
-			//UE_LOG(LogRigLogicUnit, Warning, TEXT("RigLogic::Init execution time: %f"), delta);
+			//UE_LOGF(LogRigLogicUnit, Warning, "RigLogic::Init execution time: %f", delta);
 		}
 		
 
@@ -589,7 +589,7 @@ FRigUnit_RigLogic_Execute()
 		}
 
 		//const double delta = FPlatformTime::Seconds() - startTime;
-		//UE_LOG(LogRigLogicUnit, Warning, TEXT("RigLogic::Update execution time: %f"), delta);
+		//UE_LOGF(LogRigLogicUnit, Warning, "RigLogic::Update execution time: %f", delta);
 	}
 }
 

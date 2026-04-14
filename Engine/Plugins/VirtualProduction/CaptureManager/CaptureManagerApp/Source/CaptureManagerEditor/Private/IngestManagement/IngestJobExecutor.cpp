@@ -203,10 +203,10 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 	if (!GEditor)
 	{
 		FText Message = LOCTEXT("IngestProcessStateMessage_GeditorUnavailable", "Ingest failed, GEditor unavailble");
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerIngestJobExecutor,
 			Error,
-			TEXT("[%s] %s"), *ExecutorName, *Message.ToString()
+			"[%ls] %ls", *ExecutorName, *Message.ToString()
 		);
 
 		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
@@ -223,10 +223,10 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 	if (!DevicePtr)
 	{
 		FText Message = LOCTEXT("IngestProcessStateMessage_DeviceDoesNotExist", "Ingest failed, Capture Device does not exist");
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerIngestJobExecutor,
 			Error,
-			TEXT("[%s] %s"), *ExecutorName, *Message.ToString()
+			"[%ls] %ls", *ExecutorName, *Message.ToString()
 		);
 
 		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
@@ -296,10 +296,10 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 	if (!Device->Implements<ULiveLinkDeviceCapability_Ingest>())
 	{
 		FText Message = FText::Format(LOCTEXT("IngestProcessStateMessage_DeviceDoesNotSupportIngestCapability", "Ingest failed, Capture Device {0} does not support the ingest capability"), FText::FromString(Device->GetName()));
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerIngestJobExecutor,
 			Error,
-			TEXT("[%s] %s"), *ExecutorName, *Message.ToString()
+			"[%ls] %ls", *ExecutorName, *Message.ToString()
 		);
 
 		// Set the processing state to anything other than Pending, to prevent other executors picking up the same bad job.
@@ -320,7 +320,7 @@ TUniquePtr<FIngestJobExecutor::FRunIngestContext> FIngestJobExecutor::RunIngest(
 			{
 				ProcessingState = FIngestJob::EProcessingState::Aborted;
 				Message = FText::Format(LOCTEXT("IngestProcessStateMessage_Aborted", "Ingest failed : {0} (Error code : {1})"), FText::FromString(IngestError.GetError().GetMessage()), FText::AsNumber(IngestError.GetError().GetCode()));
-				UE_LOG(LogCaptureManagerIngestJobExecutor, Error, TEXT("[%s] %s"), *This->ExecutorName, *Message.ToString());
+				UE_LOGF(LogCaptureManagerIngestJobExecutor, Error, "[%ls] %ls", *This->ExecutorName, *Message.ToString());
 				bIsDone = true;
 			}
 			else if (bIsDone)

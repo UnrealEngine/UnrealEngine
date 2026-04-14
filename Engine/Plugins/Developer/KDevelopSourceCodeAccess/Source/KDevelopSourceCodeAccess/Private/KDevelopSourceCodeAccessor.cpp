@@ -47,7 +47,7 @@ bool FKDevelopSourceCodeAccessor::OpenSolutionAtPath(const FString& InSolutionPa
 	FString IDEPath;
 	if (!CanRunKDevelop(IDEPath))
 	{
-		UE_LOG(LogKDevelopAccessor, Warning, TEXT("FKDevelopSourceCodeAccessor::OpenSourceFiles: cannot find kdevelop binary"));
+		UE_LOGF(LogKDevelopAccessor, Warning, "FKDevelopSourceCodeAccessor::OpenSourceFiles: cannot find kdevelop binary");
 		return false;
 	}
 	
@@ -63,7 +63,7 @@ bool FKDevelopSourceCodeAccessor::OpenSolutionAtPath(const FString& InSolutionPa
 bool FKDevelopSourceCodeAccessor::DoesSolutionExist() const
 {
 	FString SolutionPath = GetSolutionPath();
-	UE_LOG(LogKDevelopAccessor, Display, TEXT("SolutionPath: %s"), *SolutionPath);
+	UE_LOGF(LogKDevelopAccessor, Display, "SolutionPath: %ls", *SolutionPath);
 	return FPaths::FileExists(SolutionPath);
 }
 

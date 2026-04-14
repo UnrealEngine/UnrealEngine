@@ -41,13 +41,13 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 
 	if (TransitionToFallingMode.IsNone())
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No TransitionToFallingMode set on UChaosCharacterFallingCheck."));
+		UE_LOGF(LogChaosMover, Warning, "No TransitionToFallingMode set on UChaosCharacterFallingCheck.");
 		return EvalResult;
 	}
 	
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterFallingCheck. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterFallingCheck. Check you have a Chaos Backend");
 		return EvalResult;
 	}
 
@@ -74,7 +74,7 @@ FTransitionEvalResult UChaosCharacterFallingCheck::Evaluate_Implementation(const
 		TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
 		if (!SharedSettingsStrongPtr)
 		{
-			UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterFallingCheck unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+			UE_LOGF(LogChaosMover, Warning, "UChaosCharacterFallingCheck unable to read from shared settings (USharedChaosCharacterMovementSettings)");
 			return EvalResult;
 		}
 		const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();

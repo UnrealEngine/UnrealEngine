@@ -30,32 +30,32 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 
 	if (!IsValid(InCaptureData))
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Capture Data asset provided"));
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Invalid Capture Data asset provided");
 		return TArray<int32>();
 	}
 
 	if (!IsValid(InConfig))
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Config object provided"));
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Invalid Config object provided");
 		return TArray<int32>();
 	}
 
 	TValueOrError<void, FString> ConfigValid = InConfig->CheckConfigValidity();
 	if (ConfigValid.HasError())
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Config doesn't pass validity check: %s"), *ConfigValid.GetError());
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Config doesn't pass validity check: %ls", *ConfigValid.GetError());
 		return TArray<int32>();
 	}
 
 	if (!IsValid(InOptions))
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Options object provided"));
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Invalid Options object provided");
 		return TArray<int32>();
 	}
 
 	if (InCaptureData->ImageSequences.Num() < 2)
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Stereo calibration process expects 2 cameras, but found %d"), InCaptureData->ImageSequences.Num());
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Stereo calibration process expects 2 cameras, but found %d", InCaptureData->ImageSequences.Num());
 		return TArray<int32>();
 	}
 
@@ -70,7 +70,7 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 	{
 		if (!IsValid(ImageSource))
 		{
-			UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Invalid Image Media Source asset provided"));
+			UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Invalid Image Media Source asset provided");
 			return TArray<int32>();
 		}
 
@@ -98,7 +98,7 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 	TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(InCaptureData);
 	if (!ResolverOpt.IsSet())
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Frame Resolver is NOT valid."));
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "Frame Resolver is NOT valid.");
 		return TArray<int32>();
 	}
 
@@ -106,7 +106,7 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 
 	if (!Resolver.HasFrames())
 	{
-		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("No matching frames found."));
+		UE_LOGF(LogMetaHumanCalibrationAutoFrameSelector, Error, "No matching frames found.");
 		return TArray<int32>();
 	}
 

@@ -35,11 +35,11 @@ FDMXProtocolSACNSender::FDMXProtocolSACNSender(const TSharedPtr<FDMXProtocolSACN
 
 	if (bIsMulticast)
 	{
-		UE_LOG(LogDMXProtocol, VeryVerbose, TEXT("Created sACN Multicast Sender at %s"), *NetworkInterfaceInternetAddr->ToString(false));
+		UE_LOGF(LogDMXProtocol, VeryVerbose, "Created sACN Multicast Sender at %ls", *NetworkInterfaceInternetAddr->ToString(false));
 	}
 	else
 	{
-		UE_LOG(LogDMXProtocol, VeryVerbose, TEXT("Created sACN Sender at %s sending to %s"), *NetworkInterfaceInternetAddr->ToString(false), *DestinationInternetAddr->ToString(false));
+		UE_LOGF(LogDMXProtocol, VeryVerbose, "Created sACN Sender at %ls sending to %ls", *NetworkInterfaceInternetAddr->ToString(false), *DestinationInternetAddr->ToString(false));
 	}
 }
 
@@ -51,7 +51,7 @@ FDMXProtocolSACNSender::~FDMXProtocolSACNSender()
 		SocketSubsystem->DestroySocket(Socket);
 	}
 
-	UE_LOG(LogDMXProtocol, VeryVerbose, TEXT("Destroyed sACN Sender at %s sending to %s"), *NetworkInterfaceInternetAddr->ToString(false), *DestinationInternetAddr->ToString(false));
+	UE_LOGF(LogDMXProtocol, VeryVerbose, "Destroyed sACN Sender at %ls sending to %ls", *NetworkInterfaceInternetAddr->ToString(false), *DestinationInternetAddr->ToString(false));
 }
 
 TSharedPtr<FDMXProtocolSACNSender> FDMXProtocolSACNSender::TryCreateUnicastSender(
@@ -64,7 +64,7 @@ TSharedPtr<FDMXProtocolSACNSender> FDMXProtocolSACNSender::TryCreateUnicastSende
 	TSharedPtr<FInternetAddr> NewNetworkInterfaceInternetAddr = FDMXProtocolUtils::CreateInternetAddr(InNetworkInterfaceIP, ACN_PORT);
 	if (!NewNetworkInterfaceInternetAddr.IsValid())
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create sACN sender: Invalid IP address: %s"), *InNetworkInterfaceIP);
+		UE_LOGF(LogDMXProtocol, Warning, "Cannot create sACN sender: Invalid IP address: %ls", *InNetworkInterfaceIP);
 		return nullptr;
 	}
 
@@ -78,7 +78,7 @@ TSharedPtr<FDMXProtocolSACNSender> FDMXProtocolSACNSender::TryCreateUnicastSende
 
 	if(!NewSocket)
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Invalid Network Interface IP %s for DMX Port. Please update your Output Port in Project Settings -> Plugins -> DMX Plugin"), *InNetworkInterfaceIP);
+		UE_LOGF(LogDMXProtocol, Warning, "Invalid Network Interface IP %ls for DMX Port. Please update your Output Port in Project Settings -> Plugins -> DMX Plugin", *InNetworkInterfaceIP);
 		return nullptr;
 	}
 
@@ -86,7 +86,7 @@ TSharedPtr<FDMXProtocolSACNSender> FDMXProtocolSACNSender::TryCreateUnicastSende
 	TSharedPtr<FInternetAddr> NewUnicastInternetAddr = FDMXProtocolUtils::CreateInternetAddr(InUnicastIP, ACN_PORT);
 	if (!NewUnicastInternetAddr.IsValid())
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Invalid Unicast IP %s for DMX Port. Please update your Output Port in Project Settings -> Plugins -> DMX Plugin"), *InUnicastIP);
+		UE_LOGF(LogDMXProtocol, Warning, "Invalid Unicast IP %ls for DMX Port. Please update your Output Port in Project Settings -> Plugins -> DMX Plugin", *InUnicastIP);
 		return nullptr;
 	}
 
@@ -103,14 +103,14 @@ TSharedPtr<FDMXProtocolSACNSender> FDMXProtocolSACNSender::TryCreateMulticastSen
 {
 	// Try to create a socket
 #if !PLATFORM_SUPPORTS_UDP_MULTICAST_GROUP
-	UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create a multicast sACN sender. Platform doesn't support UDP multicast groups."));
+	UE_LOGF(LogDMXProtocol, Warning, "Cannot create a multicast sACN sender. Platform doesn't support UDP multicast groups.");
 	return nullptr;
 #else 
 
 	const TSharedPtr<FInternetAddr> NewNetworkInterfaceInternetAddr = FDMXProtocolUtils::CreateInternetAddr(InNetworkInterfaceIP, ACN_PORT);
 	if (!NewNetworkInterfaceInternetAddr.IsValid())
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create sACN sender: Invalid IP address: %s"), *InNetworkInterfaceIP);
+		UE_LOGF(LogDMXProtocol, Warning, "Cannot create sACN sender: Invalid IP address: %ls", *InNetworkInterfaceIP);
 		return nullptr;
 	}
 	FIPv4Endpoint NewNetworkInterfaceEndpoint = FIPv4Endpoint(NewNetworkInterfaceInternetAddr);
@@ -128,7 +128,7 @@ TSharedPtr<FDMXProtocolSACNSender> FDMXProtocolSACNSender::TryCreateMulticastSen
 	
 	if(!NewSocket)
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Invalid Network Interface IP %s for DMX Port. Please update your Output Ports in Project Settings -> Plugins -> DMX Plugin"), *InNetworkInterfaceIP);
+		UE_LOGF(LogDMXProtocol, Warning, "Invalid Network Interface IP %ls for DMX Port. Please update your Output Ports in Project Settings -> Plugins -> DMX Plugin", *InNetworkInterfaceIP);
 		return nullptr;
 	}
 
@@ -228,7 +228,7 @@ void FDMXProtocolSACNSender::SendDMXSignal(const FDMXSignalSharedRef& DMXSignal)
 			ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 			TEnumAsByte<ESocketErrors> RecvFromError = SocketSubsystem->GetLastErrorCode();
 
-			UE_LOG(LogDMXProtocol, Error, TEXT("Socket subsystem failed sending DMX to %s with Error Code %d"), *DestinationInternetAddr->ToString(false), RecvFromError.GetValue());
+			UE_LOGF(LogDMXProtocol, Error, "Socket subsystem failed sending DMX to %ls with Error Code %d", *DestinationInternetAddr->ToString(false), RecvFromError.GetValue());
 
 			bErrorEverLogged = true;
 		}
@@ -236,7 +236,7 @@ void FDMXProtocolSACNSender::SendDMXSignal(const FDMXSignalSharedRef& DMXSignal)
 
 	if (BytesSent != SendDataSize && !bErrorEverLogged)
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Incomplete DMX Packet sent to %s"), *DestinationInternetAddr->ToString(false));
+		UE_LOGF(LogDMXProtocol, Warning, "Incomplete DMX Packet sent to %ls", *DestinationInternetAddr->ToString(false));
 		bErrorEverLogged = true;
 	}
 }

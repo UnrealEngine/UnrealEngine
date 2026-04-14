@@ -33,8 +33,8 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 			FTetrahedralCollection::TetrahedronAttribute, FTetrahedralCollection::TetrahedralGroup);
 		if (!Elements)
 		{
-			UE_LOG(LogChaosFlesh, Warning,
-				TEXT("ComputeFiberFieldNode: Failed to find geometry collection attr '%s' in group '%s'"),
+			UE_LOGF(LogChaosFlesh, Warning,
+				"ComputeFiberFieldNode: Failed to find geometry collection attr '%ls' in group '%ls'",
 				*FTetrahedralCollection::TetrahedronAttribute.ToString(), *FTetrahedralCollection::TetrahedralGroup.ToString());
 			Out->SetValue(MoveTemp(InCollection), Context);
 			return;
@@ -44,8 +44,8 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 		TManagedArray<FVector3f>* Vertex = InCollection.FindAttribute<FVector3f>("Vertex", "Vertices");
 		if (!Vertex)
 		{
-			UE_LOG(LogChaosFlesh, Warning,
-				TEXT("ComputeFiberFieldNode: Failed to find geometry collection attr 'Vertex' in group 'Vertices'"));
+			UE_LOGF(LogChaosFlesh, Warning,
+				"ComputeFiberFieldNode: Failed to find geometry collection attr 'Vertex' in group 'Vertices'");
 			Out->SetValue(MoveTemp(InCollection), Context);
 			return;
 		}
@@ -55,8 +55,8 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 			FTetrahedralCollection::IncidentElementsAttribute, FGeometryCollection::VerticesGroup);
 		if (!IncidentElements)
 		{
-			UE_LOG(LogChaosFlesh, Warning,
-				TEXT("ComputeFiberFieldNode: Failed to find geometry collection attr '%s' in group '%s'"),
+			UE_LOGF(LogChaosFlesh, Warning,
+				"ComputeFiberFieldNode: Failed to find geometry collection attr '%ls' in group '%ls'",
 				*FTetrahedralCollection::IncidentElementsAttribute.ToString(), *FGeometryCollection::VerticesGroup.ToString());
 			Out->SetValue(MoveTemp(InCollection), Context);
 			return;
@@ -65,8 +65,8 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 			FTetrahedralCollection::IncidentElementsLocalIndexAttribute, FGeometryCollection::VerticesGroup);
 		if (!IncidentElementsLocalIndex)
 		{
-			UE_LOG(LogChaosFlesh, Warning,
-				TEXT("ComputeFiberFieldNode: Failed to find geometry collection attr '%s' in group '%s'"),
+			UE_LOGF(LogChaosFlesh, Warning,
+				"ComputeFiberFieldNode: Failed to find geometry collection attr '%ls' in group '%ls'",
 				*FTetrahedralCollection::IncidentElementsLocalIndexAttribute.ToString(), *FGeometryCollection::VerticesGroup.ToString());
 			Out->SetValue(MoveTemp(InCollection), Context);
 			return;
@@ -85,7 +85,7 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 			// Origin & Insertion group
 			if (OriginInsertionGroupName.IsEmpty())
 			{
-				UE_LOG(LogChaosFlesh, Warning, TEXT("ComputeFiberFieldNode: Attr 'OriginInsertionGroupName' cannot be empty."));
+				UE_LOGF(LogChaosFlesh, Warning, "ComputeFiberFieldNode: Attr 'OriginInsertionGroupName' cannot be empty.");
 				Out->SetValue(MoveTemp(InCollection), Context);
 				return;
 			}
@@ -95,15 +95,15 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 			{
 				if (OriginVertexFieldName.IsEmpty())
 				{
-					UE_LOG(LogChaosFlesh, Warning, TEXT("ComputeFiberFieldNode: Attr 'OriginVertexFieldName' cannot be empty."));
+					UE_LOGF(LogChaosFlesh, Warning, "ComputeFiberFieldNode: Attr 'OriginVertexFieldName' cannot be empty.");
 					Out->SetValue(MoveTemp(InCollection), Context);
 					return;
 				}
 				Origin = InCollection.FindAttribute<int32>(FName(OriginVertexFieldName), FName(OriginInsertionGroupName));
 				if (!Origin)
 				{
-					UE_LOG(LogChaosFlesh, Warning,
-						TEXT("ComputeFiberFieldNode: Failed to find geometry collection attr '%s' in group '%s'"),
+					UE_LOGF(LogChaosFlesh, Warning,
+						"ComputeFiberFieldNode: Failed to find geometry collection attr '%ls' in group '%ls'",
 						*OriginVertexFieldName, *OriginInsertionGroupName);
 					Out->SetValue(MoveTemp(InCollection), Context);
 					return;
@@ -119,15 +119,15 @@ void FComputeFiberFieldNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 			{
 				if (InsertionVertexFieldName.IsEmpty())
 				{
-					UE_LOG(LogChaosFlesh, Warning, TEXT("ComputeFiberFieldNode: Attr 'InsertionVertexFieldName' cannot be empty."));
+					UE_LOGF(LogChaosFlesh, Warning, "ComputeFiberFieldNode: Attr 'InsertionVertexFieldName' cannot be empty.");
 					Out->SetValue(MoveTemp(InCollection), Context);
 					return;
 				}
 				Insertion = InCollection.FindAttribute<int32>(FName(InsertionVertexFieldName), FName(OriginInsertionGroupName));
 				if (!Insertion)
 				{
-					UE_LOG(LogChaosFlesh, Warning,
-						TEXT("ComputeFiberFieldNode: Failed to find geometry collection attr '%s' in group '%s'"),
+					UE_LOGF(LogChaosFlesh, Warning,
+						"ComputeFiberFieldNode: Failed to find geometry collection attr '%ls' in group '%ls'",
 						*InsertionVertexFieldName, *OriginInsertionGroupName);
 					Out->SetValue(MoveTemp(InCollection), Context);
 					return;
@@ -293,7 +293,7 @@ void FComputeFiberStreamlineNode::Evaluate(UE::Dataflow::FContext& Context, cons
 		// Origin & Insertion group
 		if (OriginInsertionGroupName.IsEmpty())
 		{
-			UE_LOG(LogChaosFlesh, Warning, TEXT("ComputeFiberFieldNode: Attr 'OriginInsertionGroupName' cannot be empty."));
+			UE_LOGF(LogChaosFlesh, Warning, "ComputeFiberFieldNode: Attr 'OriginInsertionGroupName' cannot be empty.");
 			Out->SetValue(MoveTemp(InCollection), Context);
 			return;
 		}
@@ -303,15 +303,15 @@ void FComputeFiberStreamlineNode::Evaluate(UE::Dataflow::FContext& Context, cons
 		{
 			if (OriginVertexFieldName.IsEmpty())
 			{
-				UE_LOG(LogChaosFlesh, Warning, TEXT("ComputeFiberFieldNode: Attr 'OriginVertexFieldName' cannot be empty."));
+				UE_LOGF(LogChaosFlesh, Warning, "ComputeFiberFieldNode: Attr 'OriginVertexFieldName' cannot be empty.");
 				Out->SetValue(MoveTemp(InCollection), Context);
 				return;
 			}
 			Origin = InCollection.FindAttribute<int32>(FName(OriginVertexFieldName), FName(OriginInsertionGroupName));
 			if (!Origin)
 			{
-				UE_LOG(LogChaosFlesh, Warning,
-					TEXT("ComputeFiberFieldNode: Failed to find geometry collection attr '%s' in group '%s'"),
+				UE_LOGF(LogChaosFlesh, Warning,
+					"ComputeFiberFieldNode: Failed to find geometry collection attr '%ls' in group '%ls'",
 					*OriginVertexFieldName, *OriginInsertionGroupName);
 				Out->SetValue(MoveTemp(InCollection), Context);
 				return;
@@ -323,15 +323,15 @@ void FComputeFiberStreamlineNode::Evaluate(UE::Dataflow::FContext& Context, cons
 		{
 			if (InsertionVertexFieldName.IsEmpty())
 			{
-				UE_LOG(LogChaosFlesh, Warning, TEXT("ComputeFiberFieldNode: Attr 'InsertionVertexFieldName' cannot be empty."));
+				UE_LOGF(LogChaosFlesh, Warning, "ComputeFiberFieldNode: Attr 'InsertionVertexFieldName' cannot be empty.");
 				Out->SetValue(MoveTemp(InCollection), Context);
 				return;
 			}
 			Insertion = InCollection.FindAttribute<int32>(FName(InsertionVertexFieldName), FName(OriginInsertionGroupName));
 			if (!Insertion)
 			{
-				UE_LOG(LogChaosFlesh, Warning,
-					TEXT("ComputeFiberFieldNode: Failed to find geometry collection attr '%s' in group '%s'"),
+				UE_LOGF(LogChaosFlesh, Warning,
+					"ComputeFiberFieldNode: Failed to find geometry collection attr '%ls' in group '%ls'",
 					*InsertionVertexFieldName, *OriginInsertionGroupName);
 				Out->SetValue(MoveTemp(InCollection), Context);
 				return;

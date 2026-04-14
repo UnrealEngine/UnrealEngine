@@ -530,7 +530,7 @@ TArray<PCGMetadataEntryKey> ComputeEntryKeysByNearestSegmentSampling(const UPCGS
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Unsupported type in PCGPolygon2DProcessingHelpers::ComputeEntryKeysByNearestSegmentSampling"));
+		UE_LOGF(LogPCG, Error, "Unsupported type in PCGPolygon2DProcessingHelpers::ComputeEntryKeysByNearestSegmentSampling");
 	}
 
 	return EntryKeys;

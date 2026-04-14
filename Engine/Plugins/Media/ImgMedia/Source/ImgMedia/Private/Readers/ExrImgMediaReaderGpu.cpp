@@ -209,7 +209,7 @@ FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 	}
 	else
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("Could not load %s"), *ImagePath);
+		UE_LOGF(LogImgMedia, Error, "Could not load %ls", *ImagePath);
 		return Fail;
 	}
 
@@ -322,8 +322,8 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 					{
 						if (Info.CompressionName != "Uncompressed")
 						{
-							UE_LOG(LogImgMedia, Error, TEXT("GPU Reader cannot read compressed file %s."), *ImagePath);
-							UE_LOG(LogImgMedia, Error, TEXT("Compressed and uncompressed files should not be mixed in a single sequence."));
+							UE_LOGF(LogImgMedia, Error, "GPU Reader cannot read compressed file %ls.", *ImagePath);
+							UE_LOGF(LogImgMedia, Error, "Compressed and uncompressed files should not be mixed in a single sequence.");
 						}
 					}
 
@@ -389,7 +389,7 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 	
 	CreateSampleConverterCallback(SampleConverterPtr);
 
-	UE_LOG(LogImgMedia, Verbose, TEXT("Reader %p: Read Pixels Complete. %i"), this, FrameId);
+	UE_LOGF(LogImgMedia, Verbose, "Reader %p: Read Pixels Complete. %i", this, FrameId);
 	return true;
 }
 
@@ -439,7 +439,7 @@ FExrImgMediaReaderGpu::EReadResult FExrImgMediaReaderGpu::ReadInChunks(uint16* B
 			FScopeLock RegionScopeLock(&CanceledFramesCriticalSection);
 			if (CanceledFrames.Remove(FrameId) > 0)
 			{
-				UE_LOG(LogImgMedia, Verbose, TEXT("Reader %p: Canceling Frame %i At chunk # %i"), this, FrameId, Row);
+				UE_LOGF(LogImgMedia, Verbose, "Reader %p: Canceling Frame %i At chunk # %i", this, FrameId, Row);
 				bResult = Cancelled;
 				break;
 			}
@@ -610,7 +610,7 @@ void FExrImgMediaReaderGpu::CreateSampleConverterCallback(TSharedPtr<FExrMediaTe
 				// Sanity check.
 				if (!MipBuffers.Contains(MipToUpscale))
 				{
-					UE_LOG(LogImgMedia, Warning, TEXT("Requested mip could not be found %d"), MipToUpscale);
+					UE_LOGF(LogImgMedia, Warning, "Requested mip could not be found %d", MipToUpscale);
 				}
 
 				FStructuredBufferPoolItemSharedPtr BufferDataToUpscale = MipBuffers[MipToUpscale];

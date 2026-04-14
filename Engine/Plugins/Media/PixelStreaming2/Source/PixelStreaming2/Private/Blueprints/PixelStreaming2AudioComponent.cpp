@@ -66,7 +66,7 @@ bool UPixelStreaming2AudioComponent::StreamerListenTo(FString StreamerId, FStrin
 {
 	if (!IPixelStreaming2Module::IsAvailable())
 	{
-		UE_LOG(LogPixelStreaming2, Verbose, TEXT("Pixel Streaming audio component could not listen to anything because Pixel Streaming module is not loaded. This is expected on dedicated servers."));
+		UE_LOGF(LogPixelStreaming2, Verbose, "Pixel Streaming audio component could not listen to anything because Pixel Streaming module is not loaded. This is expected on dedicated servers.");
 		return false;
 	}
 
@@ -195,6 +195,6 @@ void UPixelStreaming2AudioComponent::TickComponent(float DeltaTime, ELevelTick T
 
 	if (StreamerListenTo(StreamerToHear, PlayerToHear))
 	{
-		UE_LOG(LogPixelStreaming2, Log, TEXT("PixelStreaming2 audio component found a WebRTC peer to listen to."));
+		UE_LOGF(LogPixelStreaming2, Log, "PixelStreaming2 audio component found a WebRTC peer to listen to.");
 	}
 }

@@ -23,7 +23,7 @@ namespace UE::Dataflow
 		const FName NewExtensionName = Extension->GetName();
 		if (ExtensionMap.Contains(NewExtensionName))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Dataflow node detail extension registration conflicts with existing extension: %s"), *NewExtensionName.ToString());
+			UE_LOGF(LogChaos, Warning, "Dataflow node detail extension registration conflicts with existing extension: %ls", *NewExtensionName.ToString());
 		}
 		else
 		{
@@ -35,7 +35,7 @@ namespace UE::Dataflow
 	{
 		if (!ExtensionMap.Contains(ExtensionName))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Dataflow node detail extension deregistration -- extension not registered : %s"), *ExtensionName.ToString());
+			UE_LOGF(LogChaos, Warning, "Dataflow node detail extension deregistration -- extension not registered : %ls", *ExtensionName.ToString());
 		}
 		else
 		{

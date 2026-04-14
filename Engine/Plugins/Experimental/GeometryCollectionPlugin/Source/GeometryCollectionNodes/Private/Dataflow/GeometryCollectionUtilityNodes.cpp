@@ -563,7 +563,7 @@ void FGenerateClusterConvexHullsFromLeafHullsDataflowNode::Evaluate(UE::Dataflow
 		}
 		else
 		{
-			UE_LOG(LogChaos, Error, TEXT("Error: Input collection could not be converted to a valid Geometry Collection"));
+			UE_LOGF(LogChaos, Error, "Error: Input collection could not be converted to a valid Geometry Collection");
 			SetValue(Context, InCollection, &Collection);
 		}
 
@@ -801,7 +801,7 @@ void FGenerateClusterConvexHullsFromChildrenHullsDataflowNode::Evaluate(UE::Data
 		}
 		else
 		{
-			UE_LOG(LogChaos, Error, TEXT("Error: Input collection could not be converted to a valid Geometry Collection"));
+			UE_LOGF(LogChaos, Error, "Error: Input collection could not be converted to a valid Geometry Collection");
 			SetValue(Context, InCollection, &Collection);
 		}
 		
@@ -932,7 +932,7 @@ void FCopyConvexHullsFromRootDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 				const TArray<int32> FromRoots = FromTransformSelectionFacade.SelectRootBones();
 				if (ToRoots.Num() != FromRoots.Num())
 				{
-					UE_LOG(LogChaosDataflow, Warning, TEXT("Failed to copy root collision across collections with different number of root nodes (%d vs %d)"), ToRoots.Num(), FromRoots.Num());
+					UE_LOGF(LogChaosDataflow, Warning, "Failed to copy root collision across collections with different number of root nodes (%d vs %d)", ToRoots.Num(), FromRoots.Num());
 				}
 				else
 				{

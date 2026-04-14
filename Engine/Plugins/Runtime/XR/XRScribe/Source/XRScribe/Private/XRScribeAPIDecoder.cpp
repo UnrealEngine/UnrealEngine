@@ -105,13 +105,13 @@ bool FOpenXRCaptureDecoder::DecodeDataFromMemory()
 
 		if (NextPacket->Padding0 != FOpenXRAPIPacketBase::MagicPacketByte)
 		{
-			UE_LOG(LogXRScribeEmulate, Error, TEXT("Encountered invalid magic byte in packet %d while decoding capture"), CurPacketIndex);
+			UE_LOGF(LogXRScribeEmulate, Error, "Encountered invalid magic byte in packet %d while decoding capture", CurPacketIndex);
 			return false;
 		}
 
 		if (NextPacket->ApiId < EOpenXRAPIPacketId::EnumerateApiLayerProperties || NextPacket->ApiId > EOpenXRAPIPacketId::NumValidAPIPacketIds)
 		{
-			UE_LOG(LogXRScribeEmulate, Error, TEXT("Encountered invalid API ID in packet %d while decoding capture"), CurPacketIndex);
+			UE_LOGF(LogXRScribeEmulate, Error, "Encountered invalid API ID in packet %d while decoding capture", CurPacketIndex);
 			return false;
 		}
 
@@ -121,7 +121,7 @@ bool FOpenXRCaptureDecoder::DecodeDataFromMemory()
 		const bool bValid = (this->*DecodeFnTable[(uint32)NextPacket->ApiId])(*NextPacket);
 		if (!bValid)
 		{
-			UE_LOG(LogXRScribeEmulate, Error, TEXT("Encountered invalid XrResult in packet %d while decoding capture"), CurPacketIndex);
+			UE_LOGF(LogXRScribeEmulate, Error, "Encountered invalid XrResult in packet %d while decoding capture", CurPacketIndex);
 			return false;
 		}
 

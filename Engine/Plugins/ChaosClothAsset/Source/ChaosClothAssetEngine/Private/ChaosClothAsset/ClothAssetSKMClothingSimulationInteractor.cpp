@@ -84,12 +84,12 @@ void UChaosClothAssetSKMClothingSimulationInteractor::SetAnimDriveSpringStiffnes
 
 void UChaosClothAssetSKMClothingSimulationInteractor::EnableGravityOverride(const FVector& Gravity)
 {
-	UE_LOG(LogChaosClothAsset, Warning, TEXT("EnableGravityOverride is not implemented for the Cloth Asset Clothing Simulation Interactor."));
+	UE_LOGF(LogChaosClothAsset, Warning, "EnableGravityOverride is not implemented for the Cloth Asset Clothing Simulation Interactor.");
 }
 
 void UChaosClothAssetSKMClothingSimulationInteractor::DisableGravityOverride()
 {
-	UE_LOG(LogChaosClothAsset, Warning, TEXT("DisableGravityOverride is not implemented for the Cloth Asset Clothing Simulation Interactor."));
+	UE_LOGF(LogChaosClothAsset, Warning, "DisableGravityOverride is not implemented for the Cloth Asset Clothing Simulation Interactor.");
 }
 
 void UChaosClothAssetSKMClothingSimulationInteractor::SetNumIterations(int32 NumIterations)

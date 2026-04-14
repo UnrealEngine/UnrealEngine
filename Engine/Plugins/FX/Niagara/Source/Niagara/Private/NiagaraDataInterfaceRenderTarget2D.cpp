@@ -501,7 +501,7 @@ bool UNiagaraDataInterfaceRenderTarget2D::InitPerInstanceData(void* PerInstanceD
 	{
 		if (bValidGpuDataInterface)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NDIRT2D failed to find a render target format that supports UAV store"));
+			UE_LOGF(LogNiagara, Warning, "NDIRT2D failed to find a render target format that supports UAV store");
 			return false;
 		}
 		return true;
@@ -846,7 +846,7 @@ void UNiagaraDataInterfaceRenderTarget2D::VMSetFormat(FVectorVMExternalFunctionC
 
 			if (bInheritUserParameterSettings && InstData->RTUserParamBinding.GetValue<UTextureRenderTarget2D>())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Overriding inherited volume render target format"));
+				UE_LOGF(LogNiagara, Warning, "Overriding inherited volume render target format");
 			}
 		}
 	}
@@ -890,7 +890,7 @@ bool UNiagaraDataInterfaceRenderTarget2D::PerInstanceTick(void* PerInstanceData,
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Error, TEXT("RenderTarget UserParam is required but invalid."));
+				UE_LOGF(LogNiagara, Error, "RenderTarget UserParam is required but invalid.");
 			}
 		}
 	}

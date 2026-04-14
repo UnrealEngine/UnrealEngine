@@ -220,7 +220,7 @@ bool FBinkMovieStreamer::OpenNextMovie()
 
 	if (!bink_textures)
 	{
-		UE_LOG(LogBinkMoviePlayer, Error, TEXT("FBinkMovieStreamer::OpenNextMovie: Failed to create CPU decode buffers."));
+		UE_LOGF(LogBinkMoviePlayer, Error, "FBinkMovieStreamer::OpenNextMovie: Failed to create CPU decode buffers.");
 		BinkCloseOnRenderThread(bnk, bink_textures);
 		return false;
 	}

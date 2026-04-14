@@ -42,7 +42,7 @@ namespace NiagaraMemReportInternal
 					}
 				}
 				
-				UE_LOG(LogNiagara, Log, TEXT("============ Niagara MemReport"));
+				UE_LOGF(LogNiagara, Log, "============ Niagara MemReport");
 				for (TObjectIterator<UNiagaraSystem> SystemIt; SystemIt; ++SystemIt)
 				{
 					UNiagaraSystem* NiagaraSystem = *SystemIt;
@@ -64,9 +64,9 @@ namespace NiagaraMemReportInternal
 					MemReport.GenerateReport(ReportType, NiagaraSystem);
 					for ( const FNiagaraSystemMemReport::FNode& Node : MemReport.GetNodes() )
 					{
-						UE_LOG(LogNiagara, Log, TEXT("%*s = %s %s (%u, %u)"), Node.Depth, TEXT(""), *Node.ObjectClass.ToString(), *Node.ObjectName.ToString(), uint32(Node.ExclusiveSizeBytes), uint32(Node.InclusiveSizeBytes));
+						UE_LOGF(LogNiagara, Log, "%*ls = %ls %ls (%u, %u)", Node.Depth, TEXT(""), *Node.ObjectClass.ToString(), *Node.ObjectName.ToString(), uint32(Node.ExclusiveSizeBytes), uint32(Node.InclusiveSizeBytes));
 					}
-					UE_LOG(LogNiagara, Log, TEXT(""));
+					UE_LOGF(LogNiagara, Log, "");
 				}
 			}
 		)

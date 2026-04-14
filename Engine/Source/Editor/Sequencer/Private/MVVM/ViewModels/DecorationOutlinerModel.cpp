@@ -147,7 +147,7 @@ void FDecorationOutlinerModel::OnConstruct()
 		ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass());
 		if (!DecorationEditor)
 		{
-			UE_LOG(LogSequencer, Warning, TEXT("No decoration editor registered for decoration class %s. Sections will not be displayed."), *Decoration->GetClass()->GetName());
+			UE_LOGF(LogSequencer, Warning, "No decoration editor registered for decoration class %ls. Sections will not be displayed.", *Decoration->GetClass()->GetName());
 			return;
 		}
 

@@ -68,7 +68,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (Perm.Num() != InputTensorDescs[0].GetShape().Rank())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Transpose: 'perm' attribute should contain the same amount of element as the rank of the input tensor."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Transpose: 'perm' attribute should contain the same amount of element as the rank of the input tensor.");
 				return false;
 			}
 

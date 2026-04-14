@@ -91,7 +91,7 @@ namespace UE::NNERuntimeIREE
 						{
 							if (BuildConfig.BuildTargets.IsEmpty())
 							{
-								UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not find targets in %s"), *BuildConfigFilePath);
+								UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not find targets in %ls", *BuildConfigFilePath);
 								continue;
 							}
 
@@ -110,12 +110,12 @@ namespace UE::NNERuntimeIREE
 								}
 								else
 								{
-									UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *BuildConfig.ImporterCommand[i]);
+									UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not replace environment variables in %ls", *BuildConfig.ImporterCommand[i]);
 								}
 							}
 							if (TmpImporterCommand.IsEmpty())
 							{
-								UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not find the importer executable in %s"), *BuildConfigFilePath);
+								UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not find the importer executable in %ls", *BuildConfigFilePath);
 								continue;
 							}
 
@@ -134,12 +134,12 @@ namespace UE::NNERuntimeIREE
 								}
 								else
 								{
-									UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *BuildConfig.CompilerCommand[i]);
+									UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not replace environment variables in %ls", *BuildConfig.CompilerCommand[i]);
 								}
 							}
 							if (TmpCompilerCommand.IsEmpty())
 							{
-								UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not find the compiler executable in %s"), *BuildConfigFilePath);
+								UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not find the compiler executable in %ls", *BuildConfigFilePath);
 								continue;
 							}
 
@@ -158,12 +158,12 @@ namespace UE::NNERuntimeIREE
 								}
 								else
 								{
-									UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *BuildConfig.LinkerCommand[i]);
+									UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not replace environment variables in %ls", *BuildConfig.LinkerCommand[i]);
 								}
 							}
 							if (TmpLinkerCommand.IsEmpty())
 							{
-								UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not find the linker executable in %s"), *BuildConfigFilePath);
+								UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not find the linker executable in %ls", *BuildConfigFilePath);
 								continue;
 							}
 
@@ -186,7 +186,7 @@ namespace UE::NNERuntimeIREE
 									Target.CompilerArguments.AppendChar(' ');
 									Target.CompilerArguments.Append(FlagSettings.Flags);
 
-									UE_LOG(LogNNERuntimeIREE, Verbose, TEXT("Updated IREE compiler flags for %s on %s: %s"), *Target.Name, *InTargetPlatformName, *Target.CompilerArguments);
+									UE_LOGF(LogNNERuntimeIREE, Verbose, "Updated IREE compiler flags for %ls on %ls: %ls", *Target.Name, *InTargetPlatformName, *Target.CompilerArguments);
 
 									SettingsToHash.Append(FlagSettings.Platform)
 										.AppendChar('|')
@@ -217,18 +217,18 @@ namespace UE::NNERuntimeIREE
 							Hash.Set(HashBuilder);
 							if (!bHashSuccess)
 							{
-								UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to create a valid compiler hash, while loading %s"), *BuildConfigFilePath);
+								UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu failed to create a valid compiler hash, while loading %ls", *BuildConfigFilePath);
 							}
 							break;
 						}
 						else
 						{
-							UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not parse build config file %s"), *BuildConfigFilePath);
+							UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not parse build config file %ls", *BuildConfigFilePath);
 						}
 					}
 					else
 					{
-						UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not read build config file %s"), *BuildConfigFilePath);
+						UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not read build config file %ls", *BuildConfigFilePath);
 					}
 				}
 			}
@@ -294,13 +294,13 @@ namespace UE::NNERuntimeIREE
 				FString CompilerArguments = BuildTargets[i].CompilerArguments;
 				if (!IREEUtils::ResolveEnvironmentVariables(CompilerArguments))
 				{
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *BuildTargets[i].CompilerArguments);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not replace environment variables in %ls", *BuildTargets[i].CompilerArguments);
 					bResult = false;
 					break;
 				}
 				if (!IREEUtils::ResolveSdkPaths(CompilerArguments))
 				{
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace SDK paths in %s"), *BuildTargets[i].CompilerArguments);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not replace SDK paths in %ls", *BuildTargets[i].CompilerArguments);
 					bResult = false;
 					break;
 				}
@@ -318,8 +318,8 @@ namespace UE::NNERuntimeIREE
 
 				if (!PlatformFile.FileExists(*ObjectFilePath) || !PlatformFile.FileExists(*VmfbFilePath))
 				{
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to compile the model \"%s\" using the command:"), *InputFilePath);
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("\"%s\" %s"), *CompilerCommand, *CompilerArguments);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu failed to compile the model \"%ls\" using the command:", *InputFilePath);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "\"%ls\" %ls", *CompilerCommand, *CompilerArguments);
 					bResult = false;
 					break;
 				}
@@ -327,13 +327,13 @@ namespace UE::NNERuntimeIREE
 				FString LinkerArguments = BuildTargets[i].LinkerArguments;
 				if (!IREEUtils::ResolveEnvironmentVariables(LinkerArguments))
 				{
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace environment variables in %s"), *BuildTargets[i].LinkerArguments);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not replace environment variables in %ls", *BuildTargets[i].LinkerArguments);
 					bResult = false;
 					break;
 				}
 				if (!IREEUtils::ResolveSdkPaths(LinkerArguments))
 				{
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not replace SDK paths in %s"), *BuildTargets[i].LinkerArguments);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not replace SDK paths in %ls", *BuildTargets[i].LinkerArguments);
 					bResult = false;
 					break;
 				}
@@ -350,8 +350,8 @@ namespace UE::NNERuntimeIREE
 
 				if (!PlatformFile.FileExists(*SharedLibFilePath))
 				{
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu failed to link the model \"%s\" using the command:"), *InputFilePath);
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("\"%s\" %s"), *LinkerCommand, *LinkerArguments);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu failed to link the model \"%ls\" using the command:", *InputFilePath);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "\"%ls\" %ls", *LinkerCommand, *LinkerArguments);
 					bResult = false;
 					break;
 				}
@@ -360,21 +360,21 @@ namespace UE::NNERuntimeIREE
 				FString HeaderPath = IntermediateFilePathNoExt + ".h";
 				if (!PlatformFile.FileExists(*HeaderPath))
 				{
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not find the model header \"%s\""), *HeaderPath);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not find the model header \"%ls\"", *HeaderPath);
 					bResult = false;
 					break;
 				}
 				FString HeaderString;
 				if (!FFileHelper::LoadFileToString(HeaderString, *HeaderPath) || HeaderString.IsEmpty())
 				{
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not read the model header \"%s\""), *HeaderPath);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not read the model header \"%ls\"", *HeaderPath);
 					bResult = false;
 					break;
 				}
 				SharedLibraryEntryPointName = GetSharedLibraryEntryPointName(HeaderString);
 				if (SharedLibraryEntryPointName.IsEmpty())
 				{
-					UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREECpu could not find the entry point in model header \"%s\""), *HeaderPath);
+					UE_LOGF(LogNNERuntimeIREE, Warning, "UNNERuntimeIREECpu could not find the entry point in model header \"%ls\"", *HeaderPath);
 					bResult = false;
 					break;
 				}

@@ -85,7 +85,7 @@ FPCGLandscapeResource::FPCGLandscapeResource(const FResourceKey& InKey)
 	const ULandscapeInfo* LandscapeInfo = ResourceKey.Source->GetLandscapeInfo();
 	if (!LandscapeInfo)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("FPCGLandscapeResource: Could not retrieve landscape info to setup landscape height data."));
+		UE_LOGF(LogPCG, Warning, "FPCGLandscapeResource: Could not retrieve landscape info to setup landscape height data.");
 		return;
 	}
 
@@ -368,7 +368,7 @@ void UPCGLandscapeDataProvider::InitFromLandscape(UPCGDataBinding* InBinding, AL
 	// If the height can't be accessed via RVT, build a physics based height texture instead.
 	if (!HeightVirtualTexture)
 	{
-		UE_CLOG(bAllowSampleVirtualTexture, LogPCG, Verbose, TEXT("UPCGLandscapeDataProvider: No runtime virtual texture found to use for landscape heights, falling back to uploading data from landscape collision components."));
+		UE_CLOGF(bAllowSampleVirtualTexture, LogPCG, Verbose, "UPCGLandscapeDataProvider: No runtime virtual texture found to use for landscape heights, falling back to uploading data from landscape collision components.");
 
 		InitializeFromLandscapeCollision(InBinding, InLandscape, Bounds);
 	}
@@ -713,7 +713,7 @@ void FPCGLandscapeDataProviderProxy::SetShaderParameters(FParameters& OutShaderP
 	if (!bSetHeightVT && !bSetCollisionHeightTexture)
 	{
 		// Can be hit frequently in editor in unloaded areas for spatially loaded landscapes.
-		UE_LOG(LogPCG, Verbose, TEXT("PCGLandscapeDataInterface: No height texture initialized. If you are trying to use a virtual texture, make sure the RVT volumes are created. This may also occur when generating in areas where the landscape is not loaded."));
+		UE_LOGF(LogPCG, Verbose, "PCGLandscapeDataInterface: No height texture initialized. If you are trying to use a virtual texture, make sure the RVT volumes are created. This may also occur when generating in areas where the landscape is not loaded.");
 	}
 
 	OutShaderParameters.LandscapeGridSize = (FVector2f)LandscapeGridSize;

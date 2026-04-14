@@ -241,7 +241,7 @@ void FSceneCapturePhotoSet::Compute()
 			{
 				if (Progress.ShouldCancel())
 				{
-					UE_LOG(LogGeometry, Display, TEXT("FSceneCapturePhotoSet: The pending '%s' step was cancelled"), *TaskMessage.ToString());
+					UE_LOGF(LogGeometry, Display, "FSceneCapturePhotoSet: The pending '%ls' step was cancelled", *TaskMessage.ToString());
 					bWasCancelled = true;
 					return;
 				}

@@ -100,7 +100,7 @@ void FContextualAnimSceneSection::GenerateAlignmentTracks(UContextualAnimSceneAs
 		// Generate alignment tracks relative to warp points
 		for (FContextualAnimTrack& AnimTrack : AnimSet.Tracks)
 		{
-			UE_LOG(LogContextualAnim, Log, TEXT("Generating AlignmentTracks Tracks. Animation: %s"), *GetNameSafe(AnimTrack.Animation));
+			UE_LOGF(LogContextualAnim, Log, "Generating AlignmentTracks Tracks. Animation: %ls", *GetNameSafe(AnimTrack.Animation));
 
 			const FTransform MeshToComponentInverse = FTransform(SceneAsset.GetMeshToComponentForRole(AnimTrack.Role).GetRotation()).Inverse();
 			const float SampleInterval = 1.f / SceneAsset.GetSampleRate();
@@ -179,7 +179,7 @@ void FContextualAnimSceneSection::GenerateIKTargetTracks(UContextualAnimSceneAss
 
 			if (UAnimSequenceBase* Animation = AnimTrack.Animation)
 			{
-				UE_LOG(LogContextualAnim, Log, TEXT("Generating IK Target Tracks. Animation: %s"), *GetNameSafe(Animation));
+				UE_LOGF(LogContextualAnim, Log, "Generating IK Target Tracks. Animation: %ls", *GetNameSafe(Animation));
 
 				const float SampleInterval = 1.f / SceneAsset.GetSampleRate();
 
@@ -207,7 +207,7 @@ void FContextualAnimSceneSection::GenerateIKTargetTracks(UContextualAnimSceneAss
 							const FContextualAnimTrack* TargetAnimTrackPtr = GetAnimTrack(AnimTrack.AnimSetIdx, TargetRole);
 							if (TargetAnimTrackPtr == nullptr)
 							{
-								UE_LOG(LogContextualAnim, Warning, TEXT("\t Can't find AnimTrack for TargetRole '%s'"), *TargetRole.ToString());
+								UE_LOGF(LogContextualAnim, Warning, "\t Can't find AnimTrack for TargetRole '%ls'", *TargetRole.ToString());
 								continue;
 							}
 
@@ -219,7 +219,7 @@ void FContextualAnimSceneSection::GenerateIKTargetTracks(UContextualAnimSceneAss
 						const int32 BoneIndex = Animation->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(BoneName);
 						if (BoneIndex == INDEX_NONE)
 						{
-							UE_LOG(LogContextualAnim, Warning, TEXT("\t Can't find BoneIndex. BoneName: %s Animation: %s Skel: %s"),
+							UE_LOGF(LogContextualAnim, Warning, "\t Can't find BoneIndex. BoneName: %ls Animation: %ls Skel: %ls",
 								*BoneName.ToString(), *GetNameSafe(Animation), *GetNameSafe(Animation->GetSkeleton()));
 
 							continue;
@@ -232,7 +232,7 @@ void FContextualAnimSceneSection::GenerateIKTargetTracks(UContextualAnimSceneAss
 						const int32 TargetBoneIndex = TargetAnimation ? TargetAnimation->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(TargetBoneName) : INDEX_NONE;
 						if (TargetBoneIndex == INDEX_NONE)
 						{
-							UE_LOG(LogContextualAnim, Log, TEXT("\t Can't find TargetBoneIndex. BoneName: %s Animation: %s Skel: %s. Track for this bone will be relative to the origin of the target role."),
+							UE_LOGF(LogContextualAnim, Log, "\t Can't find TargetBoneIndex. BoneName: %ls Animation: %ls Skel: %ls. Track for this bone will be relative to the origin of the target role.",
 								*TargetBoneName.ToString(), *GetNameSafe(TargetAnimation), TargetAnimation ? *GetNameSafe(TargetAnimation->GetSkeleton()) : nullptr);
 
 							TargetBoneName = NAME_None;
@@ -243,7 +243,7 @@ void FContextualAnimSceneSection::GenerateIKTargetTracks(UContextualAnimSceneAss
 						DataPtr->BonesData.Add(MakeTuple(IKTargetDef.GoalName, BoneName, BoneIndex, TargetBoneName, TargetBoneIndex));
 						TotalTracks++;
 
-						UE_LOG(LogContextualAnim, Log, TEXT("\t Bone added for extraction. GoalName: %s BoneName: %s (%d) TargetRole: %s TargetAnimation: %s TargetBone: %s (%d)"),
+						UE_LOGF(LogContextualAnim, Log, "\t Bone added for extraction. GoalName: %ls BoneName: %ls (%d) TargetRole: %ls TargetAnimation: %ls TargetBone: %ls (%d)",
 							*IKTargetDef.GoalName.ToString(), *BoneName.ToString(), BoneIndex, *TargetRole.ToString(), *GetNameSafe(TargetAnimation), *TargetBoneName.ToString(), TargetBoneIndex);
 					}
 				}
@@ -330,7 +330,7 @@ void FContextualAnimSceneSection::GenerateIKTargetTracks(UContextualAnimSceneAss
 								NewTrack.PosKeys.Add(FVector3f(BoneRelativeToOther.GetLocation()));
 								NewTrack.RotKeys.Add(FQuat4f(BoneRelativeToOther.GetRotation()));
 
-								UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t Animation: %s Time: %f BoneName: %s (T: %s) Target Animation: %s TargetBoneName: %s (T: %s)"),
+								UE_LOGF(LogContextualAnim, Verbose, "\t\t Animation: %ls Time: %f BoneName: %ls (T: %ls) Target Animation: %ls TargetBoneName: %ls (T: %ls)",
 									*GetNameSafe(Animation), Time, *BoneName.ToString(), *BoneTransform.GetLocation().ToString(),
 									*GetNameSafe(OtherAnimation), *TargetBoneName.ToString(), *OtherBoneTransform.GetLocation().ToString());
 							}
@@ -426,7 +426,7 @@ void UContextualAnimSceneAsset::PostLoad()
 
 		if (CollisionBehavior_DEPRECATED != EContextualAnimCollisionBehavior::None)
 		{
-			UE_LOG(LogContextualAnim, Log, TEXT("UContextualAnimSceneAsset::PostLoad - Collision Behavior Deprecation, Adding Entry For %s (%s)"), *GetNameSafe(this), *UEnum::GetValueAsString(CollisionBehavior_DEPRECATED));
+			UE_LOGF(LogContextualAnim, Log, "UContextualAnimSceneAsset::PostLoad - Collision Behavior Deprecation, Adding Entry For %ls (%ls)", *GetNameSafe(this), *UEnum::GetValueAsString(CollisionBehavior_DEPRECATED));
 
 			FContextualAnimCollisionBehaviorParams BehaviourParams;
 			BehaviourParams.CollisionBehavior = CollisionBehavior_DEPRECATED;
@@ -725,7 +725,7 @@ FTransform UContextualAnimSceneAsset::GetAlignmentTransform(const FContextualAni
 	const FContextualAnimSceneSection* Section = GetSection(AnimTrack.SectionIdx);
 	if(Section == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSceneSection. Asset: %s Section Idx: %d"), *GetNameSafe(this), AnimTrack.SectionIdx);
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSceneSection. Asset: %ls Section Idx: %d", *GetNameSafe(this), AnimTrack.SectionIdx);
 		return FTransform::Identity;
 	}
 
@@ -734,7 +734,7 @@ FTransform UContextualAnimSceneAsset::GetAlignmentTransform(const FContextualAni
 		const FContextualAnimSet* AnimSet = GetAnimSet(AnimTrack.SectionIdx, AnimTrack.AnimSetIdx);
 		if (AnimSet == nullptr)
 		{
-			UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSet. Asset: %s Section Idx: %d Anim Set Idx: %d"), *GetNameSafe(this), AnimTrack.SectionIdx, AnimTrack.AnimSetIdx);
+			UE_LOGF(LogContextualAnim, Warning, "UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSet. Asset: %ls Section Idx: %d Anim Set Idx: %d", *GetNameSafe(this), AnimTrack.SectionIdx, AnimTrack.AnimSetIdx);
 			return FTransform::Identity;
 		}
 
@@ -764,7 +764,7 @@ FTransform UContextualAnimSceneAsset::GetAlignmentTransform(const FContextualAni
 	const FContextualAnimSceneSection* Section = GetSection(AnimTrack.SectionIdx);
 	if (Section == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSceneSection. Asset: %s Section Idx: %d"), *GetNameSafe(this), AnimTrack.SectionIdx);
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSceneSection. Asset: %ls Section Idx: %d", *GetNameSafe(this), AnimTrack.SectionIdx);
 		return FTransform::Identity;
 	}
 
@@ -804,14 +804,14 @@ FTransform UContextualAnimSceneAsset::GetAlignmentTransform(const FContextualAni
 	const FContextualAnimSceneSection* Section = GetSection(InBinding.GetSectionIdx());
 	if (Section == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSceneSection. Asset: %s Section Idx: %d"), *GetNameSafe(this), InBinding.GetSectionIdx());
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSceneSection. Asset: %ls Section Idx: %d", *GetNameSafe(this), InBinding.GetSectionIdx());
 		return FTransform::Identity;
 	}
 
 	const FContextualAnimSet* AnimSet = GetAnimSet(InBinding.GetSectionIdx(), InBinding.GetAnimSetIdx());
 	if (AnimSet == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSet. Asset: %s Section Idx: %d Anim Set Idx: %d"), *GetNameSafe(this), InBinding.GetSectionIdx(), InBinding.GetAnimSetIdx());
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimSceneAsset::GetAlignmentTransform Failed. Reason: Can't get AnimSet. Asset: %ls Section Idx: %d Anim Set Idx: %d", *GetNameSafe(this), InBinding.GetSectionIdx(), InBinding.GetAnimSetIdx());
 		return FTransform::Identity;
 	}
 

@@ -29,21 +29,21 @@ void FUAFWarpToTargetPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalua
 	const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
 	if (!NamedSet)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FUAFWarpToTargetPostAnimOp::EvaluateValues, NamedSet not found"));
+		UE_LOGF(LogAnimNextWarping, Error, "FUAFWarpToTargetPostAnimOp::EvaluateValues, NamedSet not found");
 		return;
 	}
 
 	const FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>();
 	if (!AttributeTypedSet)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FUAFWarpToTargetPostAnimOp::EvaluateValues, AttributeTypedSet not found"));
+		UE_LOGF(LogAnimNextWarping, Error, "FUAFWarpToTargetPostAnimOp::EvaluateValues, AttributeTypedSet not found");
 		return;
 	}
 
 	const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);
 	if (!SetIndex)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FUAFWarpToTargetPostAnimOp::EvaluateValues, SetIndex for IAnimRootMotionProvider not found"));
+		UE_LOGF(LogAnimNextWarping, Error, "FUAFWarpToTargetPostAnimOp::EvaluateValues, SetIndex for IAnimRootMotionProvider not found");
 		return;
 	}
 
@@ -53,7 +53,7 @@ void FUAFWarpToTargetPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalua
 
 	if (!Map)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FUAFWarpToTargetPostAnimOp::EvaluateValues, This attribute exists within our named set but isn't present in the output value bundle"));
+		UE_LOGF(LogAnimNextWarping, Error, "FUAFWarpToTargetPostAnimOp::EvaluateValues, This attribute exists within our named set but isn't present in the output value bundle");
 		return;
 	}
 

@@ -150,13 +150,13 @@ void FStaticMeshTransformer::BuildStaticMesh(MeshPartition::FTransformerContext&
 
 	if (!ensure(TransformerUnit.MeshData != nullptr))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot build static mesh for nullptr MeshData."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot build static mesh for nullptr MeshData.");
 		return;
 	}
 			
 	if (!ensure(IsValid(StaticMesh)))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot get StaticMesh."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot get StaticMesh.");
 		return;
 	}
 	

@@ -49,15 +49,15 @@ public:
 			if (FParse::Value(CommandLine, TEXT("-CONCERTVERSION="), VersionString))
 			{
 				FEngineVersion EngineVersion;
-				UE_LOG(LogConcert, Warning, TEXT("CONCERTVERSION command line flag is deprecated and will be removed in a future version."));
+				UE_LOGF(LogConcert, Warning, "CONCERTVERSION command line flag is deprecated and will be removed in a future version.");
 				if (FEngineVersion::Parse(VersionString, EngineVersion))
 				{
 					ServerConfig->DefaultVersionInfo.EngineVersion.Initialize(EngineVersion);
-					UE_LOG(LogConcert, Display, TEXT("Override for engine version set to '%s'."), *VersionString);
+					UE_LOGF(LogConcert, Display, "Override for engine version set to '%ls'.", *VersionString);
 				}
 				else
 				{
-					UE_LOG(LogConcert, Warning, TEXT("Failed to parse version string '%s'."),*VersionString);
+					UE_LOGF(LogConcert, Warning, "Failed to parse version string '%ls'.",*VersionString);
 				}
 			}
 
@@ -88,18 +88,18 @@ public:
 					}
 					else
 					{
-						UE_LOG(LogConcert, Warning, TEXT("The file sharing path specified was not a valid writable directory. File sharing cannot be enabled for %s."), *FullPath);
+						UE_LOGF(LogConcert, Warning, "The file sharing path specified was not a valid writable directory. File sharing cannot be enabled for %ls.", *FullPath);
 					}
 				}
 
 				ServerConfig->bEnableFileSharing = bShouldEnableFileSharing;
 				if (bShouldEnableFileSharing)
 				{
-					UE_LOG(LogConcert, Display, TEXT("File sharing folder %s has been specified and will be used for sessions."), *ServerConfig->RootFileSharingPath.Path);
+					UE_LOGF(LogConcert, Display, "File sharing folder %ls has been specified and will be used for sessions.", *ServerConfig->RootFileSharingPath.Path);
 				}
 				else
 				{
-					UE_LOG(LogConcert, Warning, TEXT("The server was launched with file sharing enabled but we were unable to validate file share path (%s)."), *ServerConfig->RootFileSharingPath.Path);
+					UE_LOGF(LogConcert, Warning, "The server was launched with file sharing enabled but we were unable to validate file share path (%ls).", *ServerConfig->RootFileSharingPath.Path);
 				}
 			}
 		}

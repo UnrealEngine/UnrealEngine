@@ -189,7 +189,7 @@ void UE::MeshTerrain::SSectionedDetailsViewWidget::SetActiveTool(UInteractiveToo
 		}
 		if (SectionMap.Num() == 0)
 		{
-			UE_LOG(LogMeshTerrain, Warning, TEXT("Property Set '%s' was not found in Section mappings."), *PropSetName.ToString());
+			UE_LOGF(LogMeshTerrain, Warning, "Property Set '%ls' was not found in Section mappings.", *PropSetName.ToString());
 		}
 	}
 

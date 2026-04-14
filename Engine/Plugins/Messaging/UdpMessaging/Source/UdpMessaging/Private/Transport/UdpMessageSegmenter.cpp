@@ -167,7 +167,7 @@ void FUdpMessageSegmenter::MarkAsSent(uint32 SegmentId)
 	{
 		--PendingSendSegmentsCount;
 		PendingSendSegments[SegmentId] = false;
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("Marking segment %d of %d as sent (%d outstanding)"), SegmentId+1, PendingSendSegments.Num(), PendingSendSegmentsCount);
+		UE_LOGF(LogUdpMessaging, Verbose, "Marking segment %d of %d as sent (%d outstanding)", SegmentId+1, PendingSendSegments.Num(), PendingSendSegmentsCount);
 	}
 }
 
@@ -187,7 +187,7 @@ void FUdpMessageSegmenter::MarkAsAcknowledged(uint32 Segment)
 	{
 		++AcknowledgeSegmentsCount;
 		AcknowledgeSegments[Segment] = true;
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("Marked segment %d of %d as acknowledged (%d outstanding)"), Segment + 1, AcknowledgeSegments.Num(), AcknowledgeSegments.Num() - AcknowledgeSegmentsCount);
+		UE_LOGF(LogUdpMessaging, Verbose, "Marked segment %d of %d as acknowledged (%d outstanding)", Segment + 1, AcknowledgeSegments.Num(), AcknowledgeSegments.Num() - AcknowledgeSegmentsCount);
 
 		if (Segment == EarliestUnackedSegmentId)
 		{
@@ -201,7 +201,7 @@ void FUdpMessageSegmenter::MarkAsAcknowledged(uint32 Segment)
 	{
 		--PendingSendSegmentsCount;
 		PendingSendSegments[Segment] = false;
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("Received acknowledgment for segment %d that was queued or requeued for transmission. Will skip send"), Segment + 1);
+		UE_LOGF(LogUdpMessaging, Verbose, "Received acknowledgment for segment %d that was queued or requeued for transmission. Will skip send", Segment + 1);
 	}
 }
 
@@ -220,7 +220,7 @@ void FUdpMessageSegmenter::MarkForRetransmission(uint32 SegmentId)
 {
 	if (SegmentId < (uint32)PendingSendSegments.Num() && !PendingSendSegments[SegmentId])
 	{
-		UE_LOG(LogUdpMessaging, Verbose, TEXT("Marking segment %d of %d for retransmission"), SegmentId+1, PendingSendSegments.Num());
+		UE_LOGF(LogUdpMessaging, Verbose, "Marking segment %d of %d for retransmission", SegmentId+1, PendingSendSegments.Num());
 
 		++PendingSendSegmentsCount;
 		PendingSendSegments[SegmentId] = true;
@@ -246,7 +246,7 @@ void FUdpMessageSegmenter::MarkForRetransmission(const TArray<uint16>& Segments)
  */
 void FUdpMessageSegmenter::MarkForRetransmission()
 {
-	UE_LOG(LogUdpMessaging, Verbose, TEXT("Marking all %d segments for retransmission"), PendingSendSegments.Num());
+	UE_LOGF(LogUdpMessaging, Verbose, "Marking all %d segments for retransmission", PendingSendSegments.Num());
 
 	for (TBitArray<>::FConstIterator BIt(AcknowledgeSegments, EarliestUnackedSegmentId); BIt; ++BIt)
 	{

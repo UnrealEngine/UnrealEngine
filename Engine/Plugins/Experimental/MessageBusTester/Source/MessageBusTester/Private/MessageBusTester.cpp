@@ -134,7 +134,7 @@ EMessageBusTesterState FMessageBusTester::GetState() const
 
 void FMessageBusTester::AddTestPlanItem(FTestPlanItem NewItem)
 {
-	UE_LOG(LogMessageBusTester, Display, TEXT("Adding test plan size %d with interval %f."), NewItem.NumBytes, NewItem.IntervalSeconds);
+	UE_LOGF(LogMessageBusTester, Display, "Adding test plan size %d with interval %f.", NewItem.NumBytes, NewItem.IntervalSeconds);
 	TestPlan.TestPlanItems.Emplace(MoveTemp(NewItem));
 	OnTestPlanChanged().Broadcast();
 }
@@ -223,17 +223,17 @@ void FMessageBusTester::Initialize()
 				}
 				else
 				{
-					UE_LOG(LogMessageBusTester, Error, TEXT("With command line flag -MESSAGE_BUS_TESTER_PLANS, invalid interval specified -> %s"), *Tokens[1]);
+					UE_LOGF(LogMessageBusTester, Error, "With command line flag -MESSAGE_BUS_TESTER_PLANS, invalid interval specified -> %ls", *Tokens[1]);
 				}
 			}
 			else
 			{
-				UE_LOG(LogMessageBusTester, Error, TEXT("With command line flag -MESSAGE_BUS_TESTER_PLANS, invalid plan size specified -> %s"), *Tokens[0]);
+				UE_LOGF(LogMessageBusTester, Error, "With command line flag -MESSAGE_BUS_TESTER_PLANS, invalid plan size specified -> %ls", *Tokens[0]);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMessageBusTester, Error, TEXT("With command line flag -MESSAGE_BUS_TESTER_PLANS, invalid plan specified. Expected <size>:<interval> -> %s"), *Plan);
+			UE_LOGF(LogMessageBusTester, Error, "With command line flag -MESSAGE_BUS_TESTER_PLANS, invalid plan specified. Expected <size>:<interval> -> %ls", *Plan);
 		}
 	}
 
@@ -244,7 +244,7 @@ void FMessageBusTester::Initialize()
 		if (InDuration > 0)
 		{
 			TestDuration = InDuration;
-			UE_LOG(LogMessageBusTester, Display, TEXT("Setting run duration to '%f'"), TestDuration);
+			UE_LOGF(LogMessageBusTester, Display, "Setting run duration to '%f'", TestDuration);
 		}
 	}
 
@@ -300,7 +300,7 @@ void FMessageBusTester::HandleMessage<FTestPayloadMessage>(const FTestPayloadMes
 
 void FMessageBusTester::Start()
 {
-	UE_LOG(LogMessageBusTester, Log, TEXT("Starting MessageBusTester '%s'"), *CachedDiscoveryMessage.Descriptor.FriendlyName.ToString());
+	UE_LOGF(LogMessageBusTester, Log, "Starting MessageBusTester '%ls'", *CachedDiscoveryMessage.Descriptor.FriendlyName.ToString());
 
 	auto Handler = [this](const auto& T, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 	{
@@ -409,14 +409,14 @@ void FMessageBusTester::ExportResultsToCSV()
 	FString FullPath = FPaths::ConvertRelativePathToFull(ResultsToCSV);
 	if (FPaths::DirectoryExists(FullPath))
 	{
-		UE_LOG(LogMessageBusTester, Warning, TEXT("Invalid CSV filename ('%s') provided. Skipping export of CSV data."), *FullPath);
+		UE_LOGF(LogMessageBusTester, Warning, "Invalid CSV filename ('%ls') provided. Skipping export of CSV data.", *FullPath);
 		return;
 	}
 
 	FString FullPathDir = FPaths::GetPath(FullPath);
 	if (!IFileManager::Get().MakeDirectory(*FullPathDir, true))
 	{
-		UE_LOG(LogMessageBusTester, Error, TEXT("Error creating folders to host CSV ('%s')."), *FullPath);
+		UE_LOGF(LogMessageBusTester, Error, "Error creating folders to host CSV ('%ls').", *FullPath);
 		return;
 	}
 
@@ -517,7 +517,7 @@ bool FMessageBusTester::Tick(float DeltaTime)
 		{
 			if (FPlatformTime::Seconds() > (StartTime + TestDuration))
 			{
-				UE_LOG(LogMessageBusTester, Display, TEXT("Automatically stopping test because we have exceeded our test duration."));
+				UE_LOGF(LogMessageBusTester, Display, "Automatically stopping test because we have exceeded our test duration.");
 				StopTest(true);
 			}
 		}
@@ -611,7 +611,7 @@ void FMessageBusTester::UpdateTestSequence()
 						//Mark all pending reception to false
 						Test.SentPayloadIds.FindOrAdd(Tester->Identifier) = PayloadId;
 
-						UE_LOG(LogMessageBusTester, Log, TEXT("Sending testplan item %d (payload %d of size %d)"), Index, PayloadId, Test.ItemDescription.NumBytes);
+						UE_LOGF(LogMessageBusTester, Log, "Sending testplan item %d (payload %d of size %d)", Index, PayloadId, Test.ItemDescription.NumBytes);
 					}
 				}
 			}
@@ -688,7 +688,7 @@ void FMessageBusTester::HandleDiscoveredTester(const FGuid& InIdentifier, const 
 				OnDiscoveredTesterListChanged().Broadcast();
 			}
 
-			UE_LOG(LogMessageBusTester, Log, TEXT("Old tester recovered, %s - (%s (%d)) on sessionId %d")
+			UE_LOGF(LogMessageBusTester, Log, "Old tester recovered, %ls - (%ls (%d)) on sessionId %d"
 				, *Descriptor.FriendlyName.ToString()
 				, *Descriptor.MachineName
 				, Descriptor.ProcessId
@@ -710,7 +710,7 @@ bool FMessageBusTester::AddTester(const FGuid& InIdentifier, const FTesterInstan
 		return false;
 	}
 
-	UE_LOG(LogMessageBusTester, Log, TEXT("Adding tester %s - (%s (%d)) on sessionId %d")
+	UE_LOGF(LogMessageBusTester, Log, "Adding tester %ls - (%ls (%d)) on sessionId %d"
 		, *Descriptor.FriendlyName.ToString()
 		, *Descriptor.MachineName
 		, Descriptor.ProcessId
@@ -754,7 +754,7 @@ void FMessageBusTester::ProcessOnGameThread(const FTesterDiscoveryMessage& Messa
 		{
 			InvalidTesters.Add(Message.Identifier);
 
-			UE_LOG(LogMessageBusTester, Warning, TEXT("Received discovery response from Tester '%s' with unsupported version '%d'. Supported version is '%d'")
+			UE_LOGF(LogMessageBusTester, Warning, "Received discovery response from Tester '%ls' with unsupported version '%d'. Supported version is '%d'"
 				, *Message.Descriptor.FriendlyName.ToString()
 				, Message.Descriptor.MessageVersion
 				, MessageBusTesterUtils::SupportedMessageBusTesterVersion);
@@ -773,7 +773,7 @@ void FMessageBusTester::ProcessOnGameThread(const FTesterDiscoveryMessage& Messa
 		//Keep track of invalid providers to avoid log spamming
 		InvalidTesters.Add(Message.Identifier);
 
-		UE_LOG(LogMessageBusTester, Warning, TEXT("Received discovery response from Tester '%s' with SessionId '%d' but expected '%d'")
+		UE_LOGF(LogMessageBusTester, Warning, "Received discovery response from Tester '%ls' with SessionId '%d' but expected '%d'"
 			, *Message.Descriptor.FriendlyName.ToString()
 			, Message.Descriptor.SessionId
 			, Settings->GetSessionId());
@@ -791,7 +791,7 @@ void FMessageBusTester::ProcessOnGameThread(const FTesterStopTestMessage& Messag
 {
 	if (Message.bEngineShouldExit)
 	{
-		UE_LOG(LogMessageBusTester, Display, TEXT("Remote connection requested shutdown."));
+		UE_LOGF(LogMessageBusTester, Display, "Remote connection requested shutdown.");
 
 		TriggerAppExit();
 	}

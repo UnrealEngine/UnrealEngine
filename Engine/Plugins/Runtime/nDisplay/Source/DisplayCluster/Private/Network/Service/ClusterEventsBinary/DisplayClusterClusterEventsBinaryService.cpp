@@ -72,7 +72,7 @@ typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketBinary, false>
 	// Check the pointer
 	if (!Request.IsValid())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Invalid request data (nullptr)"), *GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - Invalid request data (nullptr)", *GetName());
 		return IDisplayClusterSessionPacketHandler<FDisplayClusterPacketBinary, false>::ReturnType();
 	}
 
@@ -80,12 +80,12 @@ typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketBinary, false>
 	FDisplayClusterClusterEventBinary ClusterEvent;
 	if (!UE::nDisplay::DisplayClusterNetworkDataConversion::BinaryPacketToBinaryEvent(Request, ClusterEvent))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - couldn't translate net packet data to binary event"), *GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - couldn't translate net packet data to binary event", *GetName());
 		return typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketBinary, false>::ReturnType();
 	}
 
 	// Emit the event
-	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - re-emitting cluster event for internal replication..."), *GetName());
+	UE_LOGF(LogDisplayClusterNetwork, Verbose, "%ls - re-emitting cluster event for internal replication...", *GetName());
 	EmitClusterEventBinary(ClusterEvent);
 
 	return typename IDisplayClusterSessionPacketHandler<FDisplayClusterPacketBinary, false>::ReturnType();

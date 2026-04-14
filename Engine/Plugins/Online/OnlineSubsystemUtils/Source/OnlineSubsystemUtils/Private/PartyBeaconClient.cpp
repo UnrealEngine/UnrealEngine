@@ -85,7 +85,7 @@ void APartyBeaconClient::ClearTimers(bool bCallFailSafeIfNeeded)
 	if (bCallFailSafeIfNeeded &&
 		CancelRPCFailsafe.IsValid())
 	{
-		UE_LOG(LogBeacon, Verbose, TEXT("Clearing timers with cancel reservation in flight.  Calling Failsafe."));
+		UE_LOGF(LogBeacon, Verbose, "Clearing timers with cancel reservation in flight.  Calling Failsafe.");
 
 		UWorld* World = GetWorld();
 		if (World)
@@ -101,27 +101,27 @@ void APartyBeaconClient::ClearTimers(bool bCallFailSafeIfNeeded)
 	{
 		if (PendingResponseTimerHandle.IsValid())
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("ClearTimers: Pending reservation response cleared."));
+			UE_LOGF(LogPartyBeacon, Verbose, "ClearTimers: Pending reservation response cleared.");
 		}
 
 		if (PendingCancelResponseTimerHandle.IsValid())
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("ClearTimers: Pending cancel response cleared."));
+			UE_LOGF(LogPartyBeacon, Verbose, "ClearTimers: Pending cancel response cleared.");
 		}
 
 		if (PendingReservationUpdateTimerHandle.IsValid())
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("ClearTimers: Pending reservation update cleared."));
+			UE_LOGF(LogPartyBeacon, Verbose, "ClearTimers: Pending reservation update cleared.");
 		}
 
 		if (PendingReservationFullTimerHandle.IsValid())
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("ClearTimers: Pending reservation full cleared."));
+			UE_LOGF(LogPartyBeacon, Verbose, "ClearTimers: Pending reservation full cleared.");
 		}
 
 		if (CancelRPCFailsafe.IsValid())
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("ClearTimers: Cancel failsafe cleared."));
+			UE_LOGF(LogPartyBeacon, Verbose, "ClearTimers: Cancel failsafe cleared.");
 		}
 
 		FTimerManager& TM = World->GetTimerManager();
@@ -157,7 +157,7 @@ bool APartyBeaconClient::RequestReservation(const FString& ConnectInfoStr, const
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning, TEXT("RequestReservation: Failure to init client beacon with %s."), *ConnectURL.ToString());
+		UE_LOGF(LogPartyBeacon, Warning, "RequestReservation: Failure to init client beacon with %ls.", *ConnectURL.ToString());
 		RequestType = EClientRequestType::NonePending;
 	}
 
@@ -245,7 +245,7 @@ bool APartyBeaconClient::RequestReservationUpdate(const FString& ConnectInfoStr,
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning, TEXT("APartyBeaconClient::RequestReservationUpdate: Missing ConnectInfoStr ('%s') or SessionId ('%s')."), *ConnectInfoStr, *InSessionId);
+		UE_LOGF(LogPartyBeacon, Warning, "APartyBeaconClient::RequestReservationUpdate: Missing ConnectInfoStr ('%ls') or SessionId ('%ls').", *ConnectInfoStr, *InSessionId);
 	}
 
 	return bWasStarted;
@@ -292,7 +292,7 @@ bool APartyBeaconClient::RequestAddOrUpdateReservation(const FString& ConnectInf
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Warning, TEXT("%s - Failure to init client beacon with %s."), ANSI_TO_TCHAR(__FUNCTION__ ), *ConnectURL.ToString());
+		UE_LOGF(LogPartyBeacon, Warning, "%ls - Failure to init client beacon with %ls.", ANSI_TO_TCHAR(__FUNCTION__ ), *ConnectURL.ToString());
 		RequestType = EClientRequestType::NonePending;
 	}
 
@@ -315,7 +315,7 @@ void APartyBeaconClient::CancelReservation()
 
 		if (bPendingReservationSent)
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("Sending cancel reservation request."));
+			UE_LOGF(LogPartyBeacon, Verbose, "Sending cancel reservation request.");
 			ServerCancelReservationRequest(PendingReservation.PartyLeader);
 
 			// In case the server is loading or unresponsive (ie no host beacon)
@@ -328,13 +328,13 @@ void APartyBeaconClient::CancelReservation()
 		}
 		else
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("Reservation request never sent, no need to send cancelation request."));
+			UE_LOGF(LogPartyBeacon, Verbose, "Reservation request never sent, no need to send cancelation request.");
 			OnCancelledComplete();
 		}
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("Unable to cancel reservation request with invalid party leader."));
+		UE_LOGF(LogPartyBeacon, Verbose, "Unable to cancel reservation request with invalid party leader.");
 		OnCancelledComplete();
 	}
 }
@@ -345,37 +345,37 @@ void APartyBeaconClient::OnConnected()
 	{
 		if (RequestType == EClientRequestType::AddOrUpdateReservation)
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("%s - Party beacon connection established, sending add or update reservation request."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogPartyBeacon, Verbose, "%ls - Party beacon connection established, sending add or update reservation request.", ANSI_TO_TCHAR(__FUNCTION__));
 			ServerAddOrUpdateReservationRequest(DestSessionId, PendingReservation);
 			bPendingReservationSent = true;
 		}
 		else if (RequestType == EClientRequestType::ExistingSessionReservation)
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon connection established, sending join reservation request."));
+			UE_LOGF(LogPartyBeacon, Verbose, "Party beacon connection established, sending join reservation request.");
 			ServerReservationRequest(DestSessionId, PendingReservation);
 			bPendingReservationSent = true;
 		}
 		else if (RequestType == EClientRequestType::ReservationUpdate)
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon connection established, sending reservation update request."));
+			UE_LOGF(LogPartyBeacon, Verbose, "Party beacon connection established, sending reservation update request.");
 			ServerUpdateReservationRequest(DestSessionId, PendingReservation);
 			bPendingReservationSent = true;
 		}
 		else if (RequestType == EClientRequestType::ReservationRemoveMembers)
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon connection established, sending reservation update request to remove player."));
+			UE_LOGF(LogPartyBeacon, Verbose, "Party beacon connection established, sending reservation update request to remove player.");
 			ServerRemoveMemberFromReservationRequest(DestSessionId, PendingReservation);
 			bPendingReservationSent = true;
 		}
 		else
 		{
-			UE_LOG(LogPartyBeacon, Warning, TEXT("Failed to handle reservation request type %s"), ToString(RequestType));
+			UE_LOGF(LogPartyBeacon, Warning, "Failed to handle reservation request type %ls", ToString(RequestType));
 			AOnlineBeacon::OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_party_reservation_failure"));
 		}
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("Reservation request previously canceled, nothing sent."));
+		UE_LOGF(LogPartyBeacon, Verbose, "Reservation request previously canceled, nothing sent.");
 		OnCancelledComplete();
 	}
 }
@@ -500,7 +500,7 @@ void APartyBeaconClient::ClientReservationResponse_Implementation(EPartyReservat
 #endif
 		if (Rate > 0.0f)
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon response received %s, waiting %fs to notify"), EPartyReservationResult::ToString(ReservationResponse), Rate);
+			UE_LOGF(LogPartyBeacon, Verbose, "Party beacon response received %ls, waiting %fs to notify", EPartyReservationResult::ToString(ReservationResponse), Rate);
 
 			FTimerDelegate TimerDelegate;
 			TimerDelegate.BindLambda([this, ReservationResponse]()
@@ -517,7 +517,7 @@ void APartyBeaconClient::ClientReservationResponse_Implementation(EPartyReservat
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon response received %s, ignored due to cancel in progress"), EPartyReservationResult::ToString(ReservationResponse));
+		UE_LOGF(LogPartyBeacon, Verbose, "Party beacon response received %ls, ignored due to cancel in progress", EPartyReservationResult::ToString(ReservationResponse));
 		// Cancel RPC or failsafe timer will trigger the cancel
 	}
 }
@@ -528,13 +528,13 @@ void APartyBeaconClient::ProcessReservationResponse(EPartyReservationResult::Typ
 {
 	if (!bCancelReservation)
 	{
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon response received %s"), EPartyReservationResult::ToString(ReservationResponse));
+		UE_LOGF(LogPartyBeacon, Verbose, "Party beacon response received %ls", EPartyReservationResult::ToString(ReservationResponse));
 		ReservationRequestComplete.ExecuteIfBound(ReservationResponse);
 		RequestType = EClientRequestType::NonePending;
 	}
 	else
 	{
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon response received %s, ignored due to cancel in progress"), EPartyReservationResult::ToString(ReservationResponse));
+		UE_LOGF(LogPartyBeacon, Verbose, "Party beacon response received %ls, ignored due to cancel in progress", EPartyReservationResult::ToString(ReservationResponse));
 		// Cancel RPC or failsafe timer will trigger the cancel
 	}
 }
@@ -554,7 +554,7 @@ void APartyBeaconClient::ClientCancelReservationResponse_Implementation(EPartyRe
 #endif
 	if (Rate > 0.0f)
 	{
-		UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon cancellation response received %s, waiting %fs to notify"), EPartyReservationResult::ToString(ReservationResponse), Rate);
+		UE_LOGF(LogPartyBeacon, Verbose, "Party beacon cancellation response received %ls, waiting %fs to notify", EPartyReservationResult::ToString(ReservationResponse), Rate);
 
 		FTimerDelegate TimerDelegate;
 		TimerDelegate.BindLambda([this, ReservationResponse]()
@@ -593,7 +593,7 @@ void APartyBeaconClient::ClientSendReservationUpdates_Implementation(int32 NumRe
 #endif
 		if (Rate > 0.0f)
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon reservations remaining %d, waiting %fs to notify"), NumRemainingReservations, Rate);
+			UE_LOGF(LogPartyBeacon, Verbose, "Party beacon reservations remaining %d, waiting %fs to notify", NumRemainingReservations, Rate);
 
 			FTimerDelegate TimerDelegate;
 			TimerDelegate.BindLambda([this, NumRemainingReservations]()
@@ -614,7 +614,7 @@ void APartyBeaconClient::ClientSendReservationUpdates_Implementation(int32 NumRe
 
 void APartyBeaconClient::ProcessReservationUpdate(int32 NumRemainingReservations)
 {
-	UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon reservations remaining %d"), NumRemainingReservations);
+	UE_LOGF(LogPartyBeacon, Verbose, "Party beacon reservations remaining %d", NumRemainingReservations);
 	ReservationCountUpdate.ExecuteIfBound(NumRemainingReservations);
 }
 
@@ -631,7 +631,7 @@ void APartyBeaconClient::ClientSendReservationFull_Implementation()
 #endif
 		if (Rate > 0.0f)
 		{
-			UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon reservations full, waiting %fs to notify"), Rate);
+			UE_LOGF(LogPartyBeacon, Verbose, "Party beacon reservations full, waiting %fs to notify", Rate);
 
 			FTimerDelegate TimerDelegate;
 			TimerDelegate.BindLambda([this]()
@@ -652,7 +652,7 @@ void APartyBeaconClient::ClientSendReservationFull_Implementation()
 
 void APartyBeaconClient::ProcessReservationFull()
 {
-	UE_LOG(LogPartyBeacon, Verbose, TEXT("Party beacon reservations full"));
+	UE_LOGF(LogPartyBeacon, Verbose, "Party beacon reservations full");
 	ReservationFull.ExecuteIfBound();
 }
 

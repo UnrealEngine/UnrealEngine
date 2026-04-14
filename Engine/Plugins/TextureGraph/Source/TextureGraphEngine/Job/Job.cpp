@@ -133,7 +133,7 @@ AsyncInt Job::Bind_Or_Unbind_All_Generic(JobRunInfo InRunInfo, Bind_Unbind_Func 
 				/// Treat as a universal reference and change to l-value so that we can call .then(...) function
 				(std::forward<decltype(FinalPromise)>(FinalPromise)).then([this, Count, FWD_PROMISE(promise), This](std::vector<JobArgResultPtr> results) mutable
 				{
-					UE_LOG(LogJob, VeryVerbose, TEXT("Returning bind/unbind promise (multiple): %llu.%s"), This->RunInfo.Batch->BatchId, *This->Transform->GetName());
+					UE_LOGF(LogJob, VeryVerbose, "Returning bind/unbind promise (multiple): %llu.%ls", This->RunInfo.Batch->BatchId, *This->Transform->GetName());
 					promise.set_value((int32)Count);
 				});
 			});
@@ -145,13 +145,13 @@ AsyncInt Job::Bind_Or_Unbind_All_Generic(JobRunInfo InRunInfo, Bind_Unbind_Func 
 		{
 			BFunc(RunInfo, Transform, -1, -1).then([this, FWD_PROMISE(promise), This](JobArgResultPtr) mutable
 			{
-				UE_LOG(LogJob, VeryVerbose, TEXT("Returning bind/unbind promise (single): %llu.%s"), This->RunInfo.Batch->BatchId, *This->Transform->GetName());
+				UE_LOGF(LogJob, VeryVerbose, "Returning bind/unbind promise (single): %llu.%ls", This->RunInfo.Batch->BatchId, *This->Transform->GetName());
 				promise.set_value(1);
 			});
 		});
 	}
 
-	UE_LOG(LogJob, VeryVerbose, TEXT("Returning bind/unbind promise (none): %llu.%s"), InRunInfo.Batch->BatchId, *Transform->GetName());
+	UE_LOGF(LogJob, VeryVerbose, "Returning bind/unbind promise (none): %llu.%ls", InRunInfo.Batch->BatchId, *Transform->GetName());
 
 	return cti::make_ready_continuable(0);
 }
@@ -592,7 +592,7 @@ AsyncJobResultPtr Job::FinaliseTiles(JobRunInfo InRunInfo)
 
 					if (BlobObj)
 					{
-						UE_LOG(LogJob, VeryVerbose, TEXT("FINISHED: %llu => %s"), JobResult->HashValue->Value(), *BlobObj->Name());
+						UE_LOGF(LogJob, VeryVerbose, "FINISHED: %llu => %ls", JobResult->HashValue->Value(), *BlobObj->Name());
 						result->SetTile(RowId, ColId, BlobObj);
 					}
 				}
@@ -664,7 +664,7 @@ bool Job::CheckCulled(JobRunInfo InRunInfo)
 			if (!TileBlob->IsFinalised())
 				Promises.emplace_back(TileBlob->OnFinalise());
 
-			UE_LOG(LogJob, VeryVerbose, TEXT("[Job - %s] matched tile: %d, %d"), *GetName(), (int32)RowId, (int32)ColId);
+			UE_LOGF(LogJob, VeryVerbose, "[Job - %ls] matched tile: %d, %d", *GetName(), (int32)RowId, (int32)ColId);
 
 			Tiles[RowId][ColId] = TileBlob;
 		}
@@ -689,7 +689,7 @@ bool Job::CheckCulled(JobRunInfo InRunInfo)
 			Result->Finalise(true, 0);
 	}
 
-	UE_LOG(LogJob, Verbose, TEXT("[Job - %s] All tiles found. Marking as culled!"), *GetName());
+	UE_LOGF(LogJob, Verbose, "[Job - %ls] All tiles found. Marking as culled!", *GetName());
 
 	bIsCulled = true;
 
@@ -834,7 +834,7 @@ AsyncPrepareResult Job::PrepareTargets(JobBatch* Batch)
 			}
 			else
 			{
-				UE_LOG(LogJob, VeryVerbose, TEXT("Transform: %s (Tile: %d, %d) => %s"), *Transform->GetName(), (int32)RowId, (int32)ColId, *TileBlob->Name());
+				UE_LOGF(LogJob, VeryVerbose, "Transform: %ls (Tile: %d, %d) => %ls", *Transform->GetName(), (int32)RowId, (int32)ColId, *TileBlob->Name());
 				TileInvalidationMatrix[RowId][ColId] = false;
 			}
 
@@ -889,7 +889,7 @@ AsyncPrepareResult Job::PrepareResources(JobBatch* Batch)
 	check(IsInGameThread());
 
 	SCOPE_CYCLE_COUNTER(STAT_Job_PrepareResources)
-	UE_LOG(LogJob, VeryVerbose, TEXT("Preparing resources for job: %s"), *Transform->GetName());
+	UE_LOGF(LogJob, VeryVerbose, "Preparing resources for job: %ls", *Transform->GetName());
 
 	/// Also allow the Transform to prepare itself from the game thread
 	TransformArgs TransArgs;
@@ -899,7 +899,7 @@ AsyncPrepareResult Job::PrepareResources(JobBatch* Batch)
 	TransArgs.Cycle = Batch->GetCycle();
 	
 
-	UE_LOG(LogJob, VeryVerbose, TEXT("Preparing resources for Transform: %s"), *Transform->GetName());
+	UE_LOGF(LogJob, VeryVerbose, "Preparing resources for Transform: %ls", *Transform->GetName());
 	return Transform->PrepareResources(TransArgs)
 		.then([this, Batch](int32)
 		{
@@ -926,7 +926,7 @@ AsyncJobResultPtr Job::RunTile(JobRunInfo InRunInfo, int32 RowId, int32 ColId)
 
 	check(ResultTransform);
 
-	UE_LOG(LogJob, VeryVerbose, TEXT("No cached results for hash: %llu [Recalculating ...]"), JobHash->Value());
+	UE_LOGF(LogJob, VeryVerbose, "No cached results for hash: %llu [Recalculating ...]", JobHash->Value());
 
 	/// wait for the Transform to finish
 	ExecTransform(InRunInfo, ResultTransform, RowId, ColId, JobHash).apply(cti::transforms::wait());
@@ -1005,7 +1005,7 @@ AsyncJobResultPtr Job::Run(JobRunInfo InRunInfo)
 	/// Must have a valid result already setup if the Transform needs to generate data
 	check(ResultBlob || !Transform->GeneratesData());
 
-	UE_LOG(LogJob, VeryVerbose, TEXT("Starting job: %llu.%d.%llu [Transform: %s]"), RunInfo.Batch->GetBatchId(), QueueId, Id, *Transform->GetName());
+	UE_LOGF(LogJob, VeryVerbose, "Starting job: %llu.%d.%llu [Transform: %ls]", RunInfo.Batch->GetBatchId(), QueueId, Id, *Transform->GetName());
 
 	Stats.BeginRunTime = Util::Time();
 
@@ -1078,7 +1078,7 @@ AsyncInt Job::BeginNative(JobRunInfo InRunInfo)
 {
 	RunInfo = InRunInfo;
 
-	UE_LOG(LogJob, VeryVerbose, TEXT("Job::BeginNative: %llu.%llu.%s"), RunInfo.Batch->GetBatchId(), Id, *Transform->GetName());
+	UE_LOGF(LogJob, VeryVerbose, "Job::BeginNative: %llu.%llu.%ls", RunInfo.Batch->GetBatchId(), Id, *Transform->GetName());
 
 	Stats.BeginNativeTime = Util::Time();
 
@@ -1101,7 +1101,7 @@ void Job::MarkJobDone()
 	{
 		RunInfo.Batch->OnJobDone(this, GetJobId());
 		
-		UE_LOG(LogJob, VeryVerbose, TEXT("Job::Done: %llu.%d.%s"), RunInfo.Batch->GetBatchId(), GetJobId(), *Transform->GetName());
+		UE_LOGF(LogJob, VeryVerbose, "Job::Done: %llu.%d.%ls", RunInfo.Batch->GetBatchId(), GetJobId(), *Transform->GetName());
 	}
 
 	DeviceNativeTask::bIsDone = true;
@@ -1172,7 +1172,7 @@ Device* Job::GetTargetDevice() const
 
 AsyncInt Job::PreExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type ReturnThread)
 {
-	UE_LOG(LogJob, VeryVerbose, TEXT("PreExec::%s"), *Transform->GetName());
+	UE_LOGF(LogJob, VeryVerbose, "PreExec::%ls", *Transform->GetName());
 	//DeviceNativeTask::PreExec();
 	return cti::make_ready_continuable(0);
 }
@@ -1229,7 +1229,7 @@ FString Job::GetRunTimings(double BatchStartTime) const
 
 int32 Job::Exec()
 {
-	UE_LOG(LogJob, VeryVerbose, TEXT("Exec::%s"), *Transform->GetName());
+	UE_LOGF(LogJob, VeryVerbose, "Exec::%ls", *Transform->GetName());
 
 	Stats.BeginNativeTime = Util::Time();
 	Run(RunInfo).apply(cti::transforms::wait());
@@ -1327,7 +1327,7 @@ void Job::GetDependencies(JobPtrVec& Prior, JobPtrVec& After, JobRunInfo InRunIn
 
 void Job::PostExec()
 {
-	UE_LOG(LogJob, VeryVerbose, TEXT("PostExec::%s"), *Transform->GetName());
+	UE_LOGF(LogJob, VeryVerbose, "PostExec::%ls", *Transform->GetName());
 	DeviceNativeTask::PostExec();
 }
 

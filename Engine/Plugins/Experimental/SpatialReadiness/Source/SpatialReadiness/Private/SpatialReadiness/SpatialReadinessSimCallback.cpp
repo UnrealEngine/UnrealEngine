@@ -226,7 +226,7 @@ int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, cons
 	SimInput.UnreadyVolumesToRemove.Remove(ParticleProxy);
 
 	// Log the event
-	UE_LOG(LogSpatialReadiness, Verbose, TEXT("Unready volume created.with index [%d]: %s"), VolumeIndex, *Description);
+	UE_LOGF(LogSpatialReadiness, Verbose, "Unready volume created.with index [%d]: %ls", VolumeIndex, *Description);
 
 #if WITH_SPATIAL_READINESS_CVD
 	{
@@ -278,7 +278,7 @@ void FSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeInd
 	}
 	else
 	{
-		UE_LOG(LogSpatialReadiness, Warning, TEXT("Attempted to remove unready volume with index %d, but it wasn't found!"), UnreadyVolumeIndex);
+		UE_LOGF(LogSpatialReadiness, Warning, "Attempted to remove unready volume with index %d, but it wasn't found!", UnreadyVolumeIndex);
 	}
 
 	// Tell the PT to remove it's tracking of this proxy as well
@@ -293,7 +293,7 @@ void FSpatialReadinessSimCallback::RemoveUnreadyVolume_GT(int32 UnreadyVolumeInd
 	FChaosEngineInterface::ReleaseActor(ParticleProxy, &PhysicsScene);
 
 	// Log the event
-	UE_LOG(LogSpatialReadiness, Verbose, TEXT("Unready volume removed with index [%d]"), UnreadyVolumeIndex);
+	UE_LOGF(LogSpatialReadiness, Verbose, "Unready volume removed with index [%d]", UnreadyVolumeIndex);
 }
 
 bool FSpatialReadinessSimCallback::QueryReadiness_GT(const FBox& Bounds, TArray<int32>& OutVolumeIndices, bool bAllUnreadyVolumes) const

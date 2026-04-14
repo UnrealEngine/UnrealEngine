@@ -49,7 +49,7 @@ namespace UE::Chaos::RigidAsset
 		case EAggCollisionShape::Convex:
 			return InCallable(InElem->GetShapeCheck<FKConvexElem>());
 		default:
-			UE_LOG(LogTemp, Warning, TEXT("Unsupported rigid shape type"));
+			UE_LOGF(LogTemp, Warning, "Unsupported rigid shape type");
 		}
 
 		return InCallable(static_cast<FKShapeElem*>(nullptr));

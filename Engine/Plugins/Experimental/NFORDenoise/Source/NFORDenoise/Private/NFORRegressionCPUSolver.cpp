@@ -122,9 +122,9 @@ namespace NFORRegressionSolverCPU
 	void PrintEigenMatrix(const MatrixType& matrix) {
 		for (int i = 0; i < matrix.rows(); ++i) {
 			for (int j = 0; j < matrix.cols(); ++j) {
-				UE_LOG(LogTemp, Log, TEXT("%.5f "), static_cast<float>(matrix(i, j)));
+				UE_LOGF(LogTemp, Log, "%.5f ", static_cast<float>(matrix(i, j)));
 			}
-			UE_LOG(LogTemp, Log, TEXT("\n"));
+			UE_LOGF(LogTemp, Log, "\n");
 		}
 	}
 

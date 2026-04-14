@@ -45,7 +45,7 @@ bool URivermaxTimecodeProvider::Initialize(class UEngine* InEngine)
 	IRivermaxCoreModule* RivermaxModule = FModuleManager::GetModulePtr<IRivermaxCoreModule>("RivermaxCore");
 	if(RivermaxModule == nullptr || RivermaxModule->IsAvailable() == false)
 	{
-		UE_LOG(LogRivermaxMedia, Warning, TEXT("Can't initialize Rivermax TimecodeProvider, Rivermax Core Module isn't available."));
+		UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax TimecodeProvider, Rivermax Core Module isn't available.");
 		State = ETimecodeProviderSynchronizationState::Error;
 		return false;
 	}
@@ -53,14 +53,14 @@ bool URivermaxTimecodeProvider::Initialize(class UEngine* InEngine)
 	TSharedPtr<UE::RivermaxCore::IRivermaxManager> Manager = RivermaxModule->GetRivermaxManager();
 	if(!Manager->ValidateLibraryIsLoaded())
 	{
-		UE_LOG(LogRivermaxMedia, Warning, TEXT("Can't initialize Rivermax TimecodeProvider, library isn't initialized."));
+		UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax TimecodeProvider, library isn't initialized.");
 		State = ETimecodeProviderSynchronizationState::Error;
 		return false;
 	}
 
 	if(RivermaxModule->GetRivermaxManager()->GetDevices().Num() <= 0)
 	{
-		UE_LOG(LogRivermaxMedia, Warning, TEXT("Can't initialize Rivermax TimecodeProvider, no compatible devices were found."));
+		UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax TimecodeProvider, no compatible devices were found.");
 		State = ETimecodeProviderSynchronizationState::Error;
 		return false;
 	}
@@ -68,14 +68,14 @@ bool URivermaxTimecodeProvider::Initialize(class UEngine* InEngine)
 	const ERivermaxTimeSource TimeSource = RivermaxModule->GetRivermaxManager()->GetTimeSource();
 	if ((TimeSource != ERivermaxTimeSource::PTP) && (TimeSource != ERivermaxTimeSource::System))
 	{
-		UE_LOG(LogRivermaxMedia, Warning, TEXT("Can't initialize Rivermax TimecodeProvider, Rivermax clock type isn't supported."));
+		UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax TimecodeProvider, Rivermax clock type isn't supported.");
 		State = ETimecodeProviderSynchronizationState::Error;
 		return false;
 	}
 
 	if (TimeSource == ERivermaxTimeSource::System)
 	{
-		UE_LOG(LogRivermaxMedia, Warning, TEXT("Rivermax clock is using system time. Make sure it's synchronized to PTP to get expected results."));
+		UE_LOGF(LogRivermaxMedia, Warning, "Rivermax clock is using system time. Make sure it's synchronized to PTP to get expected results.");
 	}
 
 	State = ETimecodeProviderSynchronizationState::Synchronized;

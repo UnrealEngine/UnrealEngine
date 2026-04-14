@@ -95,7 +95,7 @@ namespace UE::RivermaxMedia
 			}
 			else
 			{
-				UE_CALL_ONCE([&] { UE_LOG(LogRivermaxMedia, Warning, TEXT("Rivermax Timecode provider is required for accurate playback.")); });
+				UE_CALL_ONCE([&] { UE_LOGF(LogRivermaxMedia, Warning, "Rivermax Timecode provider is required for accurate playback."); });
 			}
 
 			// Rollover 24 hours.
@@ -166,7 +166,7 @@ namespace UE::RivermaxMedia
 
 		if (InputStream == nullptr || !InputStream->Initialize(StreamOptions, *this))
 		{
-			UE_LOG(LogRivermaxMedia, Warning, TEXT("Failed to initialize Rivermax input stream."));
+			UE_LOGF(LogRivermaxMedia, Warning, "Failed to initialize Rivermax input stream.");
 			RivermaxThreadNewState = EMediaState::Error;
 			InputStream.Reset();
 			return false;
@@ -270,7 +270,7 @@ namespace UE::RivermaxMedia
 			// (More of a sanity check. Shouldn't be in this state.).
 			if (!Sample.IsValid())
 			{
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("Failed to provide a frame for incoming frame %u with timestamp %u"), FrameInfo.FrameNumber, FrameInfo.Timestamp);
+				UE_LOGF(LogRivermaxMedia, Warning, "Failed to provide a frame for incoming frame %u with timestamp %u", FrameInfo.FrameNumber, FrameInfo.Timestamp);
 				return nullptr;
 			}
 
@@ -279,17 +279,17 @@ namespace UE::RivermaxMedia
 			if (Sample->GetReceptionState() != IRivermaxVideoSample::ESampleState::Idle)
 			{
 				const TCHAR*& SampleStateString = FRivermaxMediaTextureSample::SampleStateToStringRef(Sample->GetReceptionState());
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("The sample hasn't completed it's cycle. The frame number of the incomplete Sample: %u Frame Number of the sample about to be received: %u, State: %s"), Sample->GetFrameNumber(), FrameInfo.FrameNumber, SampleStateString);
+				UE_LOGF(LogRivermaxMedia, Warning, "The sample hasn't completed it's cycle. The frame number of the incomplete Sample: %u Frame Number of the sample about to be received: %u, State: %ls", Sample->GetFrameNumber(), FrameInfo.FrameNumber, SampleStateString);
 			}
 
 			// With Unreal as the sender the receiver shouldn't be in situations where it receives the same number twice in a row. However it might be different with other devices.
 			// in case such situation is encountered it is good to have something logged.
 			if (LastFrameToAttemptReception == FrameInfo.FrameNumber) 
 			{
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("The same frame number has been received twice in a row. Frame Number: %u, Timestamp: %u"), FrameInfo.FrameNumber, FrameInfo.Timestamp);
+				UE_LOGF(LogRivermaxMedia, Warning, "The same frame number has been received twice in a row. Frame Number: %u, Timestamp: %u", FrameInfo.FrameNumber, FrameInfo.Timestamp);
 			}
 
-			UE_LOG(LogRivermaxMedia, Verbose, TEXT("Starting to receive frame '%u' with timestamp %u"), FrameInfo.FrameNumber, FrameInfo.Timestamp);
+			UE_LOGF(LogRivermaxMedia, Verbose, "Starting to receive frame '%u' with timestamp %u", FrameInfo.FrameNumber, FrameInfo.Timestamp);
 
 			// Until PTP Timecode is available sample records frame reception start time for sample picking.
 			Sample->FrameReceptionStart = GetCurrentPTPTimeOfDay();
@@ -370,7 +370,7 @@ namespace UE::RivermaxMedia
 
 		if (VideoTrackFormat.Dim != CachedStreamResolution)
 		{
-			UE_LOG(LogRivermaxMedia, Log, TEXT("Player needs to apply newly detected stream resolution : %dx%d"), CachedStreamResolution.X, CachedStreamResolution.Y);
+			UE_LOGF(LogRivermaxMedia, Log, "Player needs to apply newly detected stream resolution : %dx%d", CachedStreamResolution.X, CachedStreamResolution.Y);
 
 			{
 				WaitForPendingTasks();
@@ -444,7 +444,7 @@ namespace UE::RivermaxMedia
 		const bool bFoundDevice = Module->GetRivermaxManager()->GetMatchingDevice(DesiredInterface, StreamOptions.InterfaceAddress);
 		if (bFoundDevice == false)
 		{
-			UE_LOG(LogRivermaxMedia, Error, TEXT("Could not find a matching interface for IP '%s'"), *DesiredInterface);
+			UE_LOGF(LogRivermaxMedia, Error, "Could not find a matching interface for IP '%ls'", *DesiredInterface);
 			return false;
 		}
 
@@ -519,7 +519,7 @@ namespace UE::RivermaxMedia
 	void FRivermaxMediaPlayer::OnStreamError()
 	{
 		// If the stream ends up in error, stop the player
-		UE_LOG(LogRivermaxMedia, Error, TEXT("Stream caught an error. Player will stop."));
+		UE_LOGF(LogRivermaxMedia, Error, "Stream caught an error. Player will stop.");
 		RivermaxThreadNewState = EMediaState::Error;
 	}
 
@@ -571,13 +571,13 @@ namespace UE::RivermaxMedia
 		TSharedPtr<FRivermaxMediaTextureSample> SamplePtr = StaticCastSharedPtr<FRivermaxMediaTextureSample>(PickSampleToRender_RenderThread(FrameInformation));
 		if (!SamplePtr.IsValid())
 		{
-			UE_LOG(LogRivermaxMedia, Verbose, TEXT("Couldn't find a sample to render for frame %u."), FrameInformation.FrameNumber);
+			UE_LOGF(LogRivermaxMedia, Verbose, "Couldn't find a sample to render for frame %u.", FrameInformation.FrameNumber);
 			return false;
 		}
 
 		if (!InDestinationTexture.IsValid())
 		{
-			UE_LOG(LogRivermaxMedia, Warning, TEXT("Couldn't find texture to render into for sample %u."), SamplePtr->GetFrameNumber());
+			UE_LOGF(LogRivermaxMedia, Warning, "Couldn't find texture to render into for sample %u.", SamplePtr->GetFrameNumber());
 			return false;
 		}
 
@@ -586,12 +586,12 @@ namespace UE::RivermaxMedia
 		{
 			if (IS_FRAMELOCKED())
 			{
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("Framelocked sample %u was still rendering when we expected to reuse its location."), SamplePtr->GetFrameNumber());
+				UE_LOGF(LogRivermaxMedia, Warning, "Framelocked sample %u was still rendering when we expected to reuse its location.", SamplePtr->GetFrameNumber());
 				return false;
 			}
 			else
 			{
-				UE_LOG(LogRivermaxMedia, Verbose, TEXT("Sample %u was either already rendered or is already being rendered."), SamplePtr->GetFrameNumber());
+				UE_LOGF(LogRivermaxMedia, Verbose, "Sample %u was either already rendered or is already being rendered.", SamplePtr->GetFrameNumber());
 				return false;
 			}
 		}
@@ -899,7 +899,7 @@ namespace UE::RivermaxMedia
 			return;
 		}
 
-		UE_LOG(LogRivermaxMedia, Warning, TEXT("Issue receiving frame number %u."), Sample->GetFrameNumber());
+		UE_LOGF(LogRivermaxMedia, Warning, "Issue receiving frame number %u.", Sample->GetFrameNumber());
 		if (Sample->IsBeingRendered())
 		{
 			Sample->SetReceptionState(IRivermaxSample::ESampleState::ReceptionError);
@@ -918,7 +918,7 @@ namespace UE::RivermaxMedia
 		bool bNeedReinitializing = (NewFormatInfo.PixelFormat != StreamOptions.PixelFormat);
 		bNeedReinitializing |= (NewFormatInfo.Width != VideoTrackFormat.Dim.X || NewFormatInfo.Height != VideoTrackFormat.Dim.Y);
 
-		UE_LOG(LogRivermaxMedia, Log, TEXT("New video format detected: %dx%d with pixel format '%s'"), NewResolution.X, NewResolution.Y, *UEnum::GetValueAsString(NewFormat));
+		UE_LOGF(LogRivermaxMedia, Log, "New video format detected: %dx%d with pixel format '%ls'", NewResolution.X, NewResolution.Y, *UEnum::GetValueAsString(NewFormat));
 
 		if (bNeedReinitializing && bFollowsStreamResolution)
 		{
@@ -951,7 +951,7 @@ namespace UE::RivermaxMedia
 			FPlatformProcess::SleepNoStats(SleepTimeSeconds);
 			if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 			{
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("Timed out waiting for pendings tasks to finish."));
+				UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for pendings tasks to finish.");
 				break;
 			}
 		}
@@ -974,7 +974,7 @@ namespace UE::RivermaxMedia
 			{
 				if (((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds))
 				{
-					UE_LOG(LogRivermaxMedia, Error, TEXT("Timed out waiting for frame %u."), AwaitingFrameNumber);
+					UE_LOGF(LogRivermaxMedia, Error, "Timed out waiting for frame %u.", AwaitingFrameNumber);
 					return false;
 				}
 			}
@@ -1041,7 +1041,7 @@ namespace UE::RivermaxMedia
 								{
 									if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 									{
-										UE_LOG(LogRivermaxMedia, Warning, TEXT("Timed out waiting for frame #%u to start being received."), NextFrameExpectations);
+										UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for frame #%u to start being received.", NextFrameExpectations);
 										bStreamReceptionStarted = false;
 										break;
 									}
@@ -1054,7 +1054,7 @@ namespace UE::RivermaxMedia
 
 							if (SamplePtr->GetFrameNumber() != NextFrameExpectations)
 							{
-								UE_LOG(LogRivermaxMedia, Warning, TEXT("Rendering unexpected frame %u, when frame %u was expected."), SamplePtr->GetFrameNumber(), NextFrameExpectations);
+								UE_LOGF(LogRivermaxMedia, Warning, "Rendering unexpected frame %u, when frame %u was expected.", SamplePtr->GetFrameNumber(), NextFrameExpectations);
 							}
 
 							// In case reception failed mid way.
@@ -1065,7 +1065,7 @@ namespace UE::RivermaxMedia
 							}
 							else
 							{
-								UE_LOG(LogRivermaxMedia, Warning, TEXT("Incomplete or failed pixels will be rendered for frame %u"), NextFrameExpectations);
+								UE_LOGF(LogRivermaxMedia, Warning, "Incomplete or failed pixels will be rendered for frame %u", NextFrameExpectations);
 							}
 
 							// Set this for debugging purposes to know exactly when this sample is shifted to rendering state.
@@ -1109,7 +1109,7 @@ namespace UE::RivermaxMedia
 								{
 									if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 									{
-										UE_LOG(LogRivermaxMedia, Warning, TEXT("Timed out waiting for frame #%u to start being received."), NextFrameExpectations);
+										UE_LOGF(LogRivermaxMedia, Warning, "Timed out waiting for frame #%u to start being received.", NextFrameExpectations);
 										break;
 									}
 
@@ -1124,13 +1124,13 @@ namespace UE::RivermaxMedia
 								double Elapsed = FPlatformTime::Seconds() - StartTime;
 								const TCHAR*& SampleStateString = FRivermaxMediaTextureSample::SampleStateToStringRef(SamplePtr->GetReceptionState());
 
-								UE_LOG(LogRivermaxMedia, Warning, TEXT("1. Rendering unexpected frame %u, when frame %u was expected. Elapsed wait time %f. State: %s"), SamplePtr->GetFrameNumber(), NextFrameExpectations, Elapsed, SampleStateString);
+								UE_LOGF(LogRivermaxMedia, Warning, "1. Rendering unexpected frame %u, when frame %u was expected. Elapsed wait time %f. State: %ls", SamplePtr->GetFrameNumber(), NextFrameExpectations, Elapsed, SampleStateString);
 							}
 
 							// In case reception failed mid way.
 							if (SamplePtr->GetReceptionState() == IRivermaxSample::ESampleState::ReceptionError)
 							{
-								UE_LOG(LogRivermaxMedia, Warning, TEXT("Incomplete or failed pixels will be rendered for frame %u"), NextFrameExpectations);
+								UE_LOGF(LogRivermaxMedia, Warning, "Incomplete or failed pixels will be rendered for frame %u", NextFrameExpectations);
 							}
 
 							// Set this for debugging purposes to know exactly when this sample is shifted to rendering state.
@@ -1167,7 +1167,7 @@ namespace UE::RivermaxMedia
 
 						if (SamplePtr->GetFrameNumber() != NextFrameExpectations)
 						{
-							UE_LOG(LogRivermaxMedia, Warning, TEXT("2. Rendering unexpected frame %u, when frame %u was expected."), SamplePtr->GetFrameNumber(), NextFrameExpectations);
+							UE_LOGF(LogRivermaxMedia, Warning, "2. Rendering unexpected frame %u, when frame %u was expected.", SamplePtr->GetFrameNumber(), NextFrameExpectations);
 						}
 
 					}

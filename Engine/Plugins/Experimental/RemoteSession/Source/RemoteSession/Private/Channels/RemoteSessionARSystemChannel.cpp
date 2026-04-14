@@ -229,7 +229,7 @@ void FRemoteSessionARSystemChannel::ReceiveARInit(IBackChannelPacket& Message)
 	FMemoryReader Ar(MsgData);
 	TwoParamMsg<FString, TArray<FARVideoFormat>> MsgParam(Ar);
 
-	UE_LOG(LogRemoteSession, Log, TEXT("Received AR session config (%s)"), *MsgParam.Param1);
+	UE_LOGF(LogRemoteSession, Log, "Received AR session config (%ls)", *MsgParam.Param1);
 
 	// Since we are dealing with creating new UObjects, this needs to happen on the game thread
 	auto ARConfigTask = FSimpleDelegateGraphTask::FDelegate::CreateRaw(this, &FRemoteSessionARSystemChannel::ReceiveARInit_GameThread, MsgParam.Param1, MsgParam.Param2);
@@ -290,11 +290,11 @@ void FRemoteSessionARSystemChannel::ReceiveAddTrackable_GameThread(FString Class
 
 		FARSystemProxy::Get()->AddTrackable(TrackedGeometry);
 
-		UE_LOG(LogRemoteSession, Log, TEXT("Added new trackable (%s) with class (%s)"), *TrackedGeometry->GetName(), *ClassPathName);
+		UE_LOGF(LogRemoteSession, Log, "Added new trackable (%ls) with class (%ls)", *TrackedGeometry->GetName(), *ClassPathName);
 	}
 	else
 	{
-		UE_LOG(LogRemoteSession, Warning, TEXT("Couldn't find class (%s) for added trackable"), *ClassPathName);
+		UE_LOGF(LogRemoteSession, Warning, "Couldn't find class (%ls) for added trackable", *ClassPathName);
 	}
 }
 
@@ -327,11 +327,11 @@ void FRemoteSessionARSystemChannel::ReceiveUpdateTrackable_GameThread(FGuid Uniq
 
 		FARSystemProxy::Get()->NotifyUpdated(Updated);
 
-		UE_LOG(LogRemoteSession, Log, TEXT("Updated trackable (%s) with UniqueId (%s)"), *Updated->GetName(), *UniqueId.ToString());
+		UE_LOGF(LogRemoteSession, Log, "Updated trackable (%ls) with UniqueId (%ls)", *Updated->GetName(), *UniqueId.ToString());
 	}
 	else
 	{
-		UE_LOG(LogRemoteSession, Warning, TEXT("Couldn't find trackable with UniqueId (%s)"), *UniqueId.ToString());
+		UE_LOGF(LogRemoteSession, Warning, "Couldn't find trackable with UniqueId (%ls)", *UniqueId.ToString());
 	}
 }
 
@@ -353,7 +353,7 @@ void FRemoteSessionARSystemChannel::ReceiveRemoveTrackable_GameThread(FGuid Uniq
 
 	FARSystemProxy::Get()->RemoveTrackable(UniqueId);
 
-	UE_LOG(LogRemoteSession, Log, TEXT("Removed trackable with UniqueId (%s)"), *UniqueId.ToString());
+	UE_LOGF(LogRemoteSession, Log, "Removed trackable with UniqueId (%ls)", *UniqueId.ToString());
 }
 
 void FRemoteSessionARSystemChannel::SendARInitMessage()
@@ -372,7 +372,7 @@ void FRemoteSessionARSystemChannel::SendARInitMessage()
 
 			Connection->SendPacket(Msg);
 
-			UE_LOG(LogRemoteSession, Log, TEXT("Sent AR init message with session config (%s)"), *PathName);
+			UE_LOGF(LogRemoteSession, Log, "Sent AR init message with session config (%ls)", *PathName);
 		}
 	}
 }
@@ -393,7 +393,7 @@ void FRemoteSessionARSystemChannel::SendAddedMessage(UARTrackedGeometry* Added)
 	Msg->Write(TEXT("Data"), SerializeBuffer);
 	Connection->SendPacket(Msg);
 
-	UE_LOG(LogRemoteSession, Log, TEXT("Sent trackable added (%s)"), *Added->GetName());
+	UE_LOGF(LogRemoteSession, Log, "Sent trackable added (%ls)", *Added->GetName());
 }
 
 void FRemoteSessionARSystemChannel::SendUpdatedMessage(UARTrackedGeometry* Updated)
@@ -412,7 +412,7 @@ void FRemoteSessionARSystemChannel::SendUpdatedMessage(UARTrackedGeometry* Updat
 	Msg->Write(TEXT("Data"), SerializeBuffer);
 	Connection->SendPacket(Msg);
 
-	UE_LOG(LogRemoteSession, Log, TEXT("Sent trackable updated (%s)"), *Updated->GetName());
+	UE_LOGF(LogRemoteSession, Log, "Sent trackable updated (%ls)", *Updated->GetName());
 }
 
 void FRemoteSessionARSystemChannel::SendRemovedMessage(UARTrackedGeometry* Removed)
@@ -424,7 +424,7 @@ void FRemoteSessionARSystemChannel::SendRemovedMessage(UARTrackedGeometry* Remov
 	Msg->Write(TEXT("GUID"), TrackableGuid);
 	Connection->SendPacket(Msg);
 
-	UE_LOG(LogRemoteSession, Log, TEXT("Sent trackable removed (%s)"), *Removed->GetName());
+	UE_LOGF(LogRemoteSession, Log, "Sent trackable removed (%ls)", *Removed->GetName());
 }
 
 TSharedPtr<IRemoteSessionChannel> FRemoteSessionARSystemChannelFactoryWorker::Construct(ERemoteSessionChannelMode InMode, TSharedPtr<IBackChannelConnection, ESPMode::ThreadSafe> InConnection) const
@@ -436,7 +436,7 @@ TSharedPtr<IRemoteSessionChannel> FRemoteSessionARSystemChannelFactoryWorker::Co
 	}
 	else
 	{
-		UE_LOG(LogRemoteSession, Warning, TEXT("FRemoteSessionARSystemChannel does not support sending on this platform/device"));
+		UE_LOGF(LogRemoteSession, Warning, "FRemoteSessionARSystemChannel does not support sending on this platform/device");
 	}
 	return TSharedPtr<IRemoteSessionChannel>();
 }

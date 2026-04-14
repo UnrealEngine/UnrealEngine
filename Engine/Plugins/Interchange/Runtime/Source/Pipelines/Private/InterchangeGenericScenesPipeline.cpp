@@ -204,7 +204,7 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 {
 	if (!InBaseNodeContainer)
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericLevelPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null"));
+		UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericLevelPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null");
 		return;
 	}
 
@@ -1495,7 +1495,7 @@ void UInterchangeGenericLevelPipeline::ExecutePostBroadcastPipeline(const UInter
 				{
 					if (!EditorUtilities->SaveAsset(WorldAsset))
 					{
-						UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericLevelPipeline: Cannot save the level instance actor (%s) referenced world (%s)"), *LevelInstanceActor->GetName(), *WorldAsset->GetName());
+						UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericLevelPipeline: Cannot save the level instance actor (%ls) referenced world (%ls)", *LevelInstanceActor->GetName(), *WorldAsset->GetName());
 					}
 				}
 			}
@@ -1554,7 +1554,7 @@ void UInterchangeGenericLevelPipeline::FPostPipelineImportData::AddLevelInstance
 		{
 			if (!EditorUtilities->SaveAsset(ReferencedWorld))
 			{
-				UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericScenesPipeline: Cannot save the level instance actor (%s) referenced world (%s)"), *LevelInstanceActor->GetName(), *ReferencedWorld->GetName());
+				UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericScenesPipeline: Cannot save the level instance actor (%ls) referenced world (%ls)", *LevelInstanceActor->GetName(), *ReferencedWorld->GetName());
 			}
 		}
 

@@ -162,7 +162,7 @@ bool UNiagaraDataInterfaceCamera::PerInstanceTick(void* PerInstanceData, FNiagar
 					else
 					{
 						// if the requested local player doesn't have a player camera manager, then just break out of our search and provide defaults
-						UE_LOG(LogNiagara, Warning, TEXT("%s failed to find PlayerCameraManager for LocalPlayer %d"), *GetPathNameSafe(this), PlayerControllerIndex);
+						UE_LOGF(LogNiagara, Warning, "%ls failed to find PlayerCameraManager for LocalPlayer %d", *GetPathNameSafe(this), PlayerControllerIndex);
 						break;
 					}
 				}
@@ -475,7 +475,7 @@ void UNiagaraDataInterfaceCamera::GetVMExternalFunction(const FVMExternalFunctio
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Display, TEXT("Could not find data interface external function in %s. Received Name: %s"), *GetPathNameSafe(this), *BindingInfo.Name.ToString());
+		UE_LOGF(LogNiagara, Display, "Could not find data interface external function in %ls. Received Name: %ls", *GetPathNameSafe(this), *BindingInfo.Name.ToString());
 	}
 }
 

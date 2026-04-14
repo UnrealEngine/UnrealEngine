@@ -25,7 +25,7 @@ namespace UE::XRScribe
 
 XrResult UnsupportedFuncPlaceholder(EOpenXRAPIPacketId ApiId = EOpenXRAPIPacketId::NumValidAPIPacketIds)
 {
-	UE_LOG(LogXRScribeEmulate, Error, TEXT("Unimplemented OpenXR API: %d"), (uint32)ApiId);
+	UE_LOGF(LogXRScribeEmulate, Error, "Unimplemented OpenXR API: %d", (uint32)ApiId);
 	return XR_ERROR_FUNCTION_UNSUPPORTED;
 }
 
@@ -248,7 +248,7 @@ FOpenXREmulationLayer::FOpenXREmulationLayer()
 	StartTimeTicks = FDateTime::Now().GetTicks() - 1e7;
 
 #if defined(XR_USE_GRAPHICS_API_D3D12)
-	UE_LOG(LogXRScribeEmulate, Log, TEXT("XRScribe emulation supports D3D12"));
+	UE_LOGF(LogXRScribeEmulate, Log, "XRScribe emulation supports D3D12");
 #endif
 }
 FOpenXREmulationLayer::~FOpenXREmulationLayer() = default;
@@ -266,7 +266,7 @@ bool FOpenXREmulationLayer::LoadCaptureFromFile(const FString& EmulationLoadPath
 {
 	if (FFileHelper::LoadFileToArray(CaptureDecoder.GetEncodedData(), *EmulationLoadPath, EFileRead::FILEREAD_Silent))
 	{
-		UE_LOG(LogXRScribeEmulate, Log, TEXT("Capture successfully loaded: %s"), *EmulationLoadPath);
+		UE_LOGF(LogXRScribeEmulate, Log, "Capture successfully loaded: %ls", *EmulationLoadPath);
 		if (CaptureDecoder.DecodeDataFromMemory())
 		{
 			PostLoadActions();
@@ -274,7 +274,7 @@ bool FOpenXREmulationLayer::LoadCaptureFromFile(const FString& EmulationLoadPath
 		}
 		else
 		{
-			UE_LOG(LogXRScribeEmulate, Error, TEXT("Failed to decode capture"));
+			UE_LOGF(LogXRScribeEmulate, Error, "Failed to decode capture");
 
 			// On Windows, a workaround in FOpenXRHMDModule::PreInit means we may end up initializing XRScribe twice
 			// For now we'll always load the same file, if it's invalid we should only display an error message once
@@ -293,7 +293,7 @@ bool FOpenXREmulationLayer::LoadCaptureFromFile(const FString& EmulationLoadPath
 	}
 	else
 	{
-		UE_LOG(LogXRScribeEmulate, Log, TEXT("Capture '%s' failed to load."), *EmulationLoadPath);
+		UE_LOGF(LogXRScribeEmulate, Log, "Capture '%ls' failed to load.", *EmulationLoadPath);
 		return false;
 	}
 }
@@ -427,7 +427,7 @@ bool FOpenXREmulationLayer::SessionHandleCheck(XrSession InputSession)
 	if ((InputSession == XR_NULL_HANDLE) ||
 		(InputSession != reinterpret_cast<XrSession>(CurrentSession.Get())))
 	{
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("Session handle invalid: %x"), reinterpret_cast<intptr_t>(InputSession));
+		UE_LOGF(LogXRScribeEmulate, Error, "Session handle invalid: %x", reinterpret_cast<intptr_t>(InputSession));
 		return false;
 	}
 
@@ -586,7 +586,7 @@ XrResult FOpenXREmulationLayer::SetupGraphicsBinding(const XrSystemId SystemId, 
 
 	if (RequestedType == XR_TYPE_GRAPHICS_BINDING_D3D12_KHR)
 	{
-		UE_LOG(LogXRScribeEmulate, Log, TEXT("Session requesting D3D12 graphics binding"));
+		UE_LOGF(LogXRScribeEmulate, Log, "Session requesting D3D12 graphics binding");
 	}
 	else
 #endif
@@ -601,7 +601,7 @@ XrResult FOpenXREmulationLayer::SetupGraphicsBinding(const XrSystemId SystemId, 
 		if ((!CurrentInstance->ValidGraphicsBindingTypes.Contains(RequestedType)) ||
 			(CurrentInstance->ValidGraphicsBindingTypes[RequestedType] != SystemId))
 		{
-			UE_LOG(LogXRScribeEmulate, Error, TEXT("GraphicsRequirement call missing"));
+			UE_LOGF(LogXRScribeEmulate, Error, "GraphicsRequirement call missing");
 			return XR_ERROR_GRAPHICS_REQUIREMENTS_CALL_MISSING;
 		}
 	}
@@ -651,11 +651,11 @@ EPixelFormat FOpenXREmulationLayer::ConvertPlatformFormat(int64 PlatformFormat)
 		if (DX12PlatformToEngineFormat.Contains(DxgiFormat))
 		{
 			SelectedFormat = DX12PlatformToEngineFormat[DxgiFormat];
-			UE_LOG(LogXRScribeEmulate, Log, TEXT("DXGI_FORMAT %d selects EPixelFormat for swapchain: %d"), DxgiFormat, SelectedFormat);
+			UE_LOGF(LogXRScribeEmulate, Log, "DXGI_FORMAT %d selects EPixelFormat for swapchain: %d", DxgiFormat, SelectedFormat);
 		}
 		else
 		{
-			UE_LOG(LogXRScribeEmulate, Error, TEXT("Unknown DXGI_FORMAT requested for swapchain: %d"), DxgiFormat);
+			UE_LOGF(LogXRScribeEmulate, Error, "Unknown DXGI_FORMAT requested for swapchain: %d", DxgiFormat);
 		}
 	}
 #endif
@@ -1085,19 +1085,19 @@ XrResult FOpenXREmulationLayer::XrLayerCreateReferenceSpace(XrSession session, c
 
 	if ((createInfo == nullptr) || (space == nullptr))
 	{
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("CreateReferenceSpace: nullptr arguments"));
+		UE_LOGF(LogXRScribeEmulate, Error, "CreateReferenceSpace: nullptr arguments");
 		return XR_ERROR_VALIDATION_FAILURE;
 	}
 
 	if (createInfo->type != XR_TYPE_REFERENCE_SPACE_CREATE_INFO)
 	{
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("CreateReferenceSpace: invalid XrStructureType for XrReferenceSpaceCreateInfo"));
+		UE_LOGF(LogXRScribeEmulate, Error, "CreateReferenceSpace: invalid XrStructureType for XrReferenceSpaceCreateInfo");
 		return XR_ERROR_VALIDATION_FAILURE;
 	}
 
 	if (!CaptureDecoder.GetReferenceSpaceTypes().Contains(createInfo->referenceSpaceType))
 	{
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("CreateReferenceSpace: unsupported XrReferenceSpaceType"));
+		UE_LOGF(LogXRScribeEmulate, Error, "CreateReferenceSpace: unsupported XrReferenceSpaceType");
 		return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
 	}
 
@@ -1105,7 +1105,7 @@ XrResult FOpenXREmulationLayer::XrLayerCreateReferenceSpace(XrSession session, c
 		const FQuat QuatCheck = ToFQuat(createInfo->poseInReferenceSpace.orientation);
 		if (!QuatCheck.IsNormalized())
 		{
-			UE_LOG(LogXRScribeEmulate, Error, TEXT("CreateReferenceSpace: invalid reference pose"));
+			UE_LOGF(LogXRScribeEmulate, Error, "CreateReferenceSpace: invalid reference pose");
 			return XR_ERROR_POSE_INVALID;
 		}
 	}
@@ -1135,13 +1135,13 @@ XrResult FOpenXREmulationLayer::XrLayerGetReferenceSpaceBoundsRect(XrSession ses
 
 	if (bounds == nullptr)
 	{
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("GetReferenceSpaceBoundsRect: nullptr bounds"));
+		UE_LOGF(LogXRScribeEmulate, Error, "GetReferenceSpaceBoundsRect: nullptr bounds");
 		return XR_ERROR_VALIDATION_FAILURE;
 	}
 
 	if (!CaptureDecoder.GetReferenceSpaceTypes().Contains(referenceSpaceType))
 	{
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("GetReferenceSpaceBoundsRect: unsupported XrReferenceSpaceType"));
+		UE_LOGF(LogXRScribeEmulate, Error, "GetReferenceSpaceBoundsRect: unsupported XrReferenceSpaceType");
 		return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
 	}
 
@@ -1149,7 +1149,7 @@ XrResult FOpenXREmulationLayer::XrLayerGetReferenceSpaceBoundsRect(XrSession ses
 	if (!BoundsMap.Contains(referenceSpaceType))
 	{
 		// TODO: maybe we return dummy bounds instead? Could even be configurable!
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("GetReferenceSpaceBoundsRect: unknown bounds for supported reference space"));
+		UE_LOGF(LogXRScribeEmulate, Error, "GetReferenceSpaceBoundsRect: unknown bounds for supported reference space");
 		return XR_ERROR_RUNTIME_FAILURE;
 	}
 
@@ -1167,19 +1167,19 @@ XrResult FOpenXREmulationLayer::XrLayerCreateActionSpace(XrSession session, cons
 
 	if ((createInfo == nullptr) || (space == nullptr))
 	{
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("CreateActionSpace: nullptr arguments"));
+		UE_LOGF(LogXRScribeEmulate, Error, "CreateActionSpace: nullptr arguments");
 		return XR_ERROR_VALIDATION_FAILURE;
 	}
 
 	if (createInfo->type != XR_TYPE_ACTION_SPACE_CREATE_INFO)
 	{
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("CreateActionSpace: invalid XrStructureType for XrActionSpaceCreateInfo"));
+		UE_LOGF(LogXRScribeEmulate, Error, "CreateActionSpace: invalid XrStructureType for XrActionSpaceCreateInfo");
 		return XR_ERROR_VALIDATION_FAILURE;
 	}
 
 	if (!ActionHandleCheck(createInfo->action))
 	{
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("CreateActionSpace: unknown action"));
+		UE_LOGF(LogXRScribeEmulate, Error, "CreateActionSpace: unknown action");
 		return XR_ERROR_VALIDATION_FAILURE;
 	}
 
@@ -1190,7 +1190,7 @@ XrResult FOpenXREmulationLayer::XrLayerCreateActionSpace(XrSession session, cons
 		const FQuat QuatCheck = ToFQuat(createInfo->poseInActionSpace.orientation);
 		if (!QuatCheck.IsNormalized())
 		{
-			UE_LOG(LogXRScribeEmulate, Error, TEXT("CreateActionSpace: invalid pose"));
+			UE_LOGF(LogXRScribeEmulate, Error, "CreateActionSpace: invalid pose");
 			return XR_ERROR_POSE_INVALID;
 		}
 	}
@@ -1937,7 +1937,7 @@ XrResult FOpenXREmulationLayer::XrLayerEndFrame(XrSession session, const XrFrame
 
 	//if (frameEndInfo->layerCount > 0)
 	//{
-	//	UE_LOG(LogXRScribeEmulate, Error, TEXT("EndFrame: unsupported layer count"));
+	//	UE_LOGF(LogXRScribeEmulate, Error, "EndFrame: unsupported layer count");
 	//	return XR_ERROR_LAYER_LIMIT_EXCEEDED;
 	//}
 
@@ -2513,7 +2513,7 @@ XrResult FOpenXREmulationLayer::XrLayerGetActionStatePose(XrSession session, con
 
 	if (!ActionHandleCheck(getInfo->action))
 	{
-		UE_LOG(LogXRScribeEmulate, Error, TEXT("GetActionStatePose: unknown action"));
+		UE_LOGF(LogXRScribeEmulate, Error, "GetActionStatePose: unknown action");
 		return XR_ERROR_VALIDATION_FAILURE;
 	}
 

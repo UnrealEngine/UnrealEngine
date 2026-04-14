@@ -156,7 +156,7 @@ void SChaosVDMainTab::Construct(const FArguments& InArgs, TSharedPtr<FChaosVDEng
 			.Text(LOCTEXT("MainTabStatusBarError", " There was an issue trying to get the status bar ready. The status bar will not be available"))
 		];
 
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed to obtain the status bar subsystem - The status bar will not be available"), ANSI_TO_TCHAR(__FUNCTION__));		
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed to obtain the status bar subsystem - The status bar will not be available", ANSI_TO_TCHAR(__FUNCTION__));		
 	}
 
 	GenerateMainWindowMenu();
@@ -751,7 +751,7 @@ FReply SChaosVDMainTab::BrowseAndOpenChaosVDRecording()
 				const FString TraceStorePath = FChaosVDModule::Get().GetTraceSessionsManager()->GetLocalTraceStoreDirPath();
 				if (TraceStorePath.IsEmpty())
 				{
-					UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to access Trace Store..."), __func__);
+					UE_LOGF(LogChaosVDEditor, Error, "[%s] Failed to access Trace Store...", __func__);
 					FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("OpenTraceStoreFailedMessage", "Failed to access the Trace Store, The default profiling folder will be open. \n Please see the logs for mor details... "));
 				}
 
@@ -824,7 +824,7 @@ void SChaosVDMainTab::LoadCVDFile(const FString& InFilename, EChaosVDLoadRecorde
 	}
 	else
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Invalid file extension | Only UTrace files are supported | Filename [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *InFilename)			
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Invalid file extension | Only UTrace files are supported | Filename [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *InFilename)			
 	}
 }
 
@@ -838,7 +838,7 @@ void SChaosVDMainTab::LoadCVDFiles(TConstArrayView<FString> InFilenames, EChaosV
 		GetChaosVDEngineInstance()->CloseActiveTraceSessions();
 		LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource;
 	
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Single source mode was selected with multiple files. Overriding mode to Multi Source..."), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Single source mode was selected with multiple files. Overriding mode to Multi Source...", ANSI_TO_TCHAR(__FUNCTION__));
 	}
 
 	for (const FString& Filename : InFilenames)
@@ -996,7 +996,7 @@ bool SChaosVDMainTab::ConnectToLiveSession(int32 SessionID, const FString& InSes
 
 bool SChaosVDMainTab::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode) const
 {
-	UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This method is no longer supported. Please use the overload that takes a Remote Session ID."), __func__);
+	UE_LOGF(LogChaosVDEditor, Error, "[%s] This method is no longer supported. Please use the overload that takes a Remote Session ID.", __func__);
 	return false;
 }
 

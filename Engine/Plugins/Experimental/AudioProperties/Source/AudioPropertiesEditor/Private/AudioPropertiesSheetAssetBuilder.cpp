@@ -86,7 +86,7 @@ void FAudioPropertiesSheetAssetBuilder::BuildPropertySheetFromPropertyDataArray(
 		
 		if (!CreatedPropertyDesc)
 		{
-			UE_LOG(LogInit, Warning, TEXT("Failed to create property %s from request"), *PropertyName.ToString());
+			UE_LOGF(LogInit, Warning, "Failed to create property %ls from request", *PropertyName.ToString());
 			continue;
 		}
 

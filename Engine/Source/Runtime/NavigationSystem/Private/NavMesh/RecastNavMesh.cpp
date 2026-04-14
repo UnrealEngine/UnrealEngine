@@ -657,7 +657,7 @@ void ARecastNavMesh::CleanUp()
 
 void ARecastNavMesh::PostLoad()
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs %s"), __FUNCTION__, *GetFullNameSafe(this));
+	UE_LOGF(LogNavigation, Verbose, "%s %ls", __FUNCTION__, *GetFullNameSafe(this));
 	
 	Super::PostLoad();
 	
@@ -763,7 +763,7 @@ void ARecastNavMesh::CheckToDiscardSubLevelNavData(const UNavigationSystemBase& 
 			// They will be handled at load-time when running.
 			&& (IsRunningCommandlet() == false))
 		{
-			UE_LOG(LogNavigation, Verbose, TEXT("%s Discarding %s due to it not being part of PersistentLevel."), ANSI_TO_TCHAR(__FUNCTION__), *GetFullNameSafe(this));
+			UE_LOGF(LogNavigation, Verbose, "%ls Discarding %ls due to it not being part of PersistentLevel.", ANSI_TO_TCHAR(__FUNCTION__), *GetFullNameSafe(this));
 
 			// Marking self for deletion 
 			CleanUpAndMarkPendingKill();
@@ -785,7 +785,7 @@ void ARecastNavMesh::RegisterGeneratedLinksProxy(FNavLinkGenerationJumpConfig& I
 			UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 			if (NavSys)
 			{
-				UE_LOG(LogNavLink, Log, TEXT("RegisterLinkProxy id: %llu ptr: 0x%p"), InOutNavLinkJumpConfig.LinkProxyId.GetId(), InOutNavLinkJumpConfig.LinkProxy.Get());
+				UE_LOGF(LogNavLink, Log, "RegisterLinkProxy id: %llu ptr: 0x%p", InOutNavLinkJumpConfig.LinkProxyId.GetId(), InOutNavLinkJumpConfig.LinkProxy.Get());
 
 				NavSys->RegisterCustomLink(*InOutNavLinkJumpConfig.LinkProxy);
 				InOutNavLinkJumpConfig.bLinkProxyRegistered = true;
@@ -803,7 +803,7 @@ void ARecastNavMesh::UnregisterGeneratedLinksProxy(FNavLinkGenerationJumpConfig&
 			UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 			if (NavSys)
 			{
-				UE_LOG(LogNavLink, Log, TEXT("UnregisterLinkProxy id: %llu ptr: 0x%p"), InOutNavLinkJumpConfig.LinkProxyId.GetId(), InOutNavLinkJumpConfig.LinkProxy.Get());
+				UE_LOGF(LogNavLink, Log, "UnregisterLinkProxy id: %llu ptr: 0x%p", InOutNavLinkJumpConfig.LinkProxyId.GetId(), InOutNavLinkJumpConfig.LinkProxy.Get());
 
 				NavSys->UnregisterCustomLink(*InOutNavLinkJumpConfig.LinkProxy);
 				InOutNavLinkJumpConfig.bLinkProxyRegistered = false;
@@ -824,7 +824,7 @@ void ARecastNavMesh::RegisterGeneratedLinksProxy()
 			UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 			if (NavSys)
 			{
-				UE_LOG(LogNavLink, Log, TEXT("RegisterLinkProxy id: %llu ptr: 0x%p"), NavLinkJumpDownConfig.LinkProxyId.GetId(), NavLinkJumpDownConfig.LinkProxy.Get());
+				UE_LOGF(LogNavLink, Log, "RegisterLinkProxy id: %llu ptr: 0x%p", NavLinkJumpDownConfig.LinkProxyId.GetId(), NavLinkJumpDownConfig.LinkProxy.Get());
 
 				NavSys->RegisterCustomLink(*NavLinkJumpDownConfig.LinkProxy);
 				NavLinkJumpDownConfig.bLinkProxyRegistered = true;
@@ -845,7 +845,7 @@ void ARecastNavMesh::UnregisterGeneratedLinksProxy()
 			UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 			if (NavSys)
 			{
-				UE_LOG(LogNavLink, Log, TEXT("UnregisterLinkProxy id: %llu ptr: 0x%p"), NavLinkJumpDownConfig.LinkProxyId.GetId(), NavLinkJumpDownConfig.LinkProxy.Get());
+				UE_LOGF(LogNavLink, Log, "UnregisterLinkProxy id: %llu ptr: 0x%p", NavLinkJumpDownConfig.LinkProxyId.GetId(), NavLinkJumpDownConfig.LinkProxy.Get());
 
 				NavSys->UnregisterCustomLink(*NavLinkJumpDownConfig.LinkProxy);
 				NavLinkJumpDownConfig.bLinkProxyRegistered = false;
@@ -966,7 +966,7 @@ void ARecastNavMesh::PostInitProperties()
 
 		if (TileSizeUU != DefOb->TileSizeUU)
 		{
-			UE_LOG(LogNavigation, Warning, TEXT("%s param: TileSizeUU(%f) differs from config settings, forcing value %f so it can be used with voxel cache!"),
+			UE_LOGF(LogNavigation, Warning, "%ls param: TileSizeUU(%f) differs from config settings, forcing value %f so it can be used with voxel cache!",
 				*GetNameSafe(this), TileSizeUU, DefOb->TileSizeUU);
 			
 			TileSizeUU = DefOb->TileSizeUU;
@@ -978,7 +978,7 @@ void ARecastNavMesh::PostInitProperties()
 			const float DefaultObjectCellSize = DefOb->NavMeshResolutionParams[i].CellSize;
 			if (CurrentCellSize != DefaultObjectCellSize)
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("%s param: CellSize(%f) differs from config settings, forcing value %f so it can be used with voxel cache!"),
+				UE_LOGF(LogNavigation, Warning, "%ls param: CellSize(%f) differs from config settings, forcing value %f so it can be used with voxel cache!",
 					*GetNameSafe(this), CurrentCellSize, DefaultObjectCellSize);
 
 				NavMeshResolutionParams[i].CellSize = DefaultObjectCellSize;
@@ -988,7 +988,7 @@ void ARecastNavMesh::PostInitProperties()
 			const float DefaultObjectCellHeight = DefOb->NavMeshResolutionParams[i].CellHeight;
 			if (CurrentCellHeight != DefaultObjectCellHeight)
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("%s param: CellHeight(%f) differs from config settings, forcing value %f so it can be used with voxel cache!"),
+				UE_LOGF(LogNavigation, Warning, "%ls param: CellHeight(%f) differs from config settings, forcing value %f so it can be used with voxel cache!",
 					*GetNameSafe(this), CurrentCellHeight, DefaultObjectCellHeight);
 
 				NavMeshResolutionParams[i].CellHeight = DefaultObjectCellHeight;
@@ -998,7 +998,7 @@ void ARecastNavMesh::PostInitProperties()
 			const float DefaultObjectAgentMaxStepHeight = DefOb->NavMeshResolutionParams[i].AgentMaxStepHeight;
 			if (CurrentAgentMaxStepHeight != DefaultObjectAgentMaxStepHeight)
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("%s param: AgentMaxStepHeight(%f) differs from config settings, forcing value %f so it can be used with voxel cache!"),
+				UE_LOGF(LogNavigation, Warning, "%ls param: AgentMaxStepHeight(%f) differs from config settings, forcing value %f so it can be used with voxel cache!",
 					*GetNameSafe(this), CurrentAgentMaxStepHeight, DefaultObjectAgentMaxStepHeight);
 
 				NavMeshResolutionParams[i].AgentMaxStepHeight = DefaultObjectAgentMaxStepHeight;
@@ -1007,7 +1007,7 @@ void ARecastNavMesh::PostInitProperties()
 
 		if (AgentMaxSlope != DefOb->AgentMaxSlope)
 		{
-			UE_LOG(LogNavigation, Warning, TEXT("%s param: AgentMaxSlope(%f) differs from config settings, forcing value %f so it can be used with voxel cache!"),
+			UE_LOGF(LogNavigation, Warning, "%ls param: AgentMaxSlope(%f) differs from config settings, forcing value %f so it can be used with voxel cache!",
 				*GetNameSafe(this), AgentMaxSlope, DefOb->AgentMaxSlope);
 
 			AgentMaxSlope = DefOb->AgentMaxSlope;
@@ -1215,7 +1215,7 @@ TSet<FIntPoint>& ARecastNavMesh::GetActiveTileSet()
 
 void ARecastNavMesh::LogRecastTile(const TCHAR* Caller, const FName& Prefix, const FName& OperationName, const dtNavMesh& DetourMesh, const int32 TileX, const int32 TileY, const int32 LayerIndex, const dtTileRef TileRef) const
 {
-	UE_LOG(LogNavigation, VeryVerbose, TEXT("%s> %s Tile (%d,%d:%d), %s TileId: %d, Salt: %d, TileRef: 0x%llx (%s)"),
+	UE_LOGF(LogNavigation, VeryVerbose, "%ls> %ls Tile (%d,%d:%d), %ls TileId: %d, Salt: %d, TileRef: 0x%llx (%ls)",
 		   *GetName(), *Prefix.ToString(),
 		   TileX, TileY, LayerIndex, *OperationName.ToString(),
 		   DetourMesh.decodePolyIdTile(TileRef), DetourMesh.decodePolyIdSalt(TileRef), TileRef, 
@@ -1296,7 +1296,7 @@ void ARecastNavMesh::SerializeRecastNavMesh(FArchive& Ar, FPImplRecastNavMesh*& 
 
 void ARecastNavMesh::Serialize( FArchive& Ar )
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs %s %s, '%s'"), __FUNCTION__,
+	UE_LOGF(LogNavigation, Verbose, "%s %ls %ls, '%ls'", __FUNCTION__,
 		Ar.IsLoading() ? TEXT("'loading'") :
 			(Ar.IsSaving() ? TEXT("'saving'") :
 				(Ar.IsTransacting() ? TEXT("'transacting'") : TEXT("'unknown'"))),
@@ -1329,17 +1329,17 @@ void ARecastNavMesh::Serialize( FArchive& Ar )
 
 		if (NavMeshVersion >= NAVMESHVER_MIN_COMPATIBLE && NavMeshVersion < NAVMESHVER_LATEST)
 		{
-			UE_LOG(LogNavigation, Display, TEXT("%s: ARecastNavMesh: Navmesh version %d is compatible but not at latest (%d). Rebuild navmesh to use the latest features. \n"), *GetFullName(), NavMeshVersion, NAVMESHVER_LATEST);
+			UE_LOGF(LogNavigation, Display, "%ls: ARecastNavMesh: Navmesh version %d is compatible but not at latest (%d). Rebuild navmesh to use the latest features. \n", *GetFullName(), NavMeshVersion, NAVMESHVER_LATEST);
 		}
 
 		if (NavMeshVersion < NAVMESHVER_MIN_COMPATIBLE)
 		{
-			UE_LOG(LogNavigation, Warning, TEXT("%s: ARecastNavMesh: Navmesh version %d < Min compatible %d. Navmesh needs to be rebuilt. \n"), *GetFullName(), NavMeshVersion, NAVMESHVER_MIN_COMPATIBLE);
+			UE_LOGF(LogNavigation, Warning, "%ls: ARecastNavMesh: Navmesh version %d < Min compatible %d. Navmesh needs to be rebuilt. \n", *GetFullName(), NavMeshVersion, NAVMESHVER_MIN_COMPATIBLE);
 			CleanUpBadVersion();
 		}
 		else if (NavMeshVersion > NAVMESHVER_LATEST)
 		{
-			UE_LOG(LogNavigation, Warning, TEXT("%s: ARecastNavMesh: Navmesh version %d > NAVMESHVER_LATEST %d. Newer navmesh should not be loaded by older code. At a minimum the nav mesh needs to be rebuilt. \n"), *GetFullName(), NavMeshVersion, NAVMESHVER_LATEST);
+			UE_LOGF(LogNavigation, Warning, "%ls: ARecastNavMesh: Navmesh version %d > NAVMESHVER_LATEST %d. Newer navmesh should not be loaded by older code. At a minimum the nav mesh needs to be rebuilt. \n", *GetFullName(), NavMeshVersion, NAVMESHVER_LATEST);
 			CleanUpBadVersion();
 		}
 		else if (RecastNavMeshSizeBytes > 4)
@@ -3039,13 +3039,13 @@ void ARecastNavMesh::CreateSegmentLinkConnections(TSet<FNavTileRef>& TilesPendin
 
 		// Process the tile and store the neighbor tiles that were skipped. They will need to be processed if they haven't been already.
 		uint32 NumSkippedNeighborTiles = 0;
-		UE_LOG(LogSegmentLink, Log, TEXT("1) %hs and store skipped tiles"), __FUNCTION__);
+		UE_LOGF(LogSegmentLink, Log, "1) %s and store skipped tiles", __FUNCTION__);
 		RecastNavMeshImpl->ProcessSegmentLinksForTile(TileRef, MaxSkippedNeighborTiles, SkippedNeighborTiles.GetData(), NumSkippedNeighborTiles);
 		ProcessedTiles.Add(TileRef);
 
 		if (NumSkippedNeighborTiles > MaxSkippedNeighborTiles)
 		{
-			UE_LOG(LogNavigation, Warning, TEXT("The number of neighbor tiles skipped (%d) while connecting segment links exceeds the max allowed (%d). Consider increasing ExpectedMaxLayersPerTile in the NavMesh settings."), NumSkippedNeighborTiles, MaxSkippedNeighborTiles);
+			UE_LOGF(LogNavigation, Warning, "The number of neighbor tiles skipped (%d) while connecting segment links exceeds the max allowed (%d). Consider increasing ExpectedMaxLayersPerTile in the NavMesh settings.", NumSkippedNeighborTiles, MaxSkippedNeighborTiles);
 
 			NumSkippedNeighborTiles = MaxSkippedNeighborTiles;
 		}
@@ -3058,7 +3058,7 @@ void ARecastNavMesh::CreateSegmentLinkConnections(TSet<FNavTileRef>& TilesPendin
 			{
 				// No need to worry about skipped neighbors here. This tile was not in the original update
 				// list and only needs to be processed to connect the links in the previously processed tile.
-				UE_LOG(LogSegmentLink, Log, TEXT("2) %hs process skipped tileRef %llu"), __FUNCTION__, uint64(NeighborTileRef));
+				UE_LOGF(LogSegmentLink, Log, "2) %s process skipped tileRef %llu", __FUNCTION__, uint64(NeighborTileRef));
 				RecastNavMeshImpl->ProcessSegmentLinksForTile(NeighborTileRef);
 
 				ProcessedTiles.Add(NeighborTileRef);
@@ -3266,7 +3266,7 @@ uint32 ARecastNavMesh::LogMemUsed() const
 		}
 	}
 
-	UE_LOG(LogNavigation, Warning, TEXT("%s: ARecastNavMesh: %u\n    self: %d"), *GetName(), MemUsed, sizeof(ARecastNavMesh));	
+	UE_LOGF(LogNavigation, Warning, "%ls: ARecastNavMesh: %u\n    self: %d", *GetName(), MemUsed, sizeof(ARecastNavMesh));	
 
 	return MemUsed + SuperMemUsed;
 }
@@ -3664,7 +3664,7 @@ void ARecastNavMesh::FillNavigationDataChunkActor(const FBox& QueryBounds, ANavi
 		return;
 	}
 
-	UE_LOG(LogNavigation, Verbose, TEXT("%s Bounds pos: (%s)  size: (%s)."), ANSI_TO_TCHAR(__FUNCTION__), *QueryBounds.GetCenter().ToString(), *QueryBounds.GetSize().ToString());
+	UE_LOGF(LogNavigation, Verbose, "%ls Bounds pos: (%ls)  size: (%ls).", ANSI_TO_TCHAR(__FUNCTION__), *QueryBounds.GetCenter().ToString(), *QueryBounds.GetSize().ToString());
 
 	const TArray<FBox> Boxes({ QueryBounds });
 	TArray<FNavTileRef> TileRefs;
@@ -3957,13 +3957,13 @@ bool ARecastNavMesh::TestHierarchicalPath(const FNavAgentProperties& AgentProper
 					bUseFallbackSearch = true;
 				}
 #else
-				UE_LOG(LogNavigation, Error, TEXT("Navmesh requires generation of clusters for hierarchical path. Set WITH_NAVMESH_CLUSTER_LINKS to 1 to generate them."));
+				UE_LOGF(LogNavigation, Error, "Navmesh requires generation of clusters for hierarchical path. Set WITH_NAVMESH_CLUSTER_LINKS to 1 to generate them.");
 				bPathExists = false;
 #endif // WITH_NAVMESH_CLUSTER_LINKS
 			}
 			else
 			{
-				UE_LOG(LogNavigation, Log, TEXT("Hierarchical path finding test failed: filter doesn't match!"));
+				UE_LOGF(LogNavigation, Log, "Hierarchical path finding test failed: filter doesn't match!");
 				bUseFallbackSearch = true;
 			}
 
@@ -4243,7 +4243,7 @@ void ARecastNavMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 				// a navmesh will get discarded during navmesh registration with
 				// the navigation system. 
 				// @todo consider hiding it (we might already have a ticket for that).
-				UE_LOG(LogNavigation, Warning, TEXT("Changing AgentRadius directly on RecastNavMesh instance is unsupported. Please use Project Settings > NavigationSystem > SupportedAgents to change AgentRadius"));
+				UE_LOGF(LogNavigation, Warning, "Changing AgentRadius directly on RecastNavMesh instance is unsupported. Please use Project Settings > NavigationSystem > SupportedAgents to change AgentRadius");
 			}
 			else if (PropName == GET_MEMBER_NAME_CHECKED(ARecastNavMesh, TileSizeUU))
 			{
@@ -4844,7 +4844,7 @@ void ARecastNavMesh::DirtyTilesInBounds(const FBox& Bounds)
 		const float TileSizeInWorldUnits = GetTileSizeUU();
 		const FRcTileBox TileBox(OverlappingBounds, RcNavMeshOrigin, TileSizeInWorldUnits);
 
-		UE_LOG(LogNavigation, VeryVerbose, TEXT("RebuildTilesFromBounds %i tiles: (%i,%i) to (%i,%i)"), (TileBox.XMax-TileBox.XMin)*(TileBox.YMax-TileBox.YMin), TileBox.XMin, TileBox.YMin, TileBox.XMax, TileBox.YMax);
+		UE_LOGF(LogNavigation, VeryVerbose, "RebuildTilesFromBounds %i tiles: (%i,%i) to (%i,%i)", (TileBox.XMax-TileBox.XMin)*(TileBox.YMax-TileBox.YMin), TileBox.XMin, TileBox.YMin, TileBox.XMax, TileBox.YMax);
 
 		for (int32 TileY = TileBox.YMin; TileY <= TileBox.YMax; ++TileY)
 		{

@@ -235,7 +235,7 @@ void FMovieGraphDeferredPass::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> I
 	// The user may request that the beauty pass isn't written to disk (sometimes used if only PPM passes are desired).
 	bWriteBeautyPassToDisk = ParentNode->GetWriteBeautyPassToDisk();
 
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Initialized Renderer: %s Layer: %s TileCount[%d, %d]/[%d, %d] AutoExposurePass: %d HighRes: %d PageToSystem: %d TotalSceneViewStateReferences: %d"),
+	UE_LOGF(LogMovieRenderPipeline, Log, "Initialized Renderer: %ls Layer: %ls TileCount[%d, %d]/[%d, %d] AutoExposurePass: %d HighRes: %d PageToSystem: %d TotalSceneViewStateReferences: %d",
 		*RenderDataIdentifier.RendererName, *RenderDataIdentifier.LayerName, ParentNode->GetTileCount().X, ParentNode->GetTileCount().Y, TileCountWithHistory.X, TileCountWithHistory.Y,
 		bHasAutoExposurePass, ParentNode->GetEnableHighResolutionTiling(), ParentNode->GetEnablePageToSystemMemory(), NumSceneViewStateReferencesAllocated);
 }
@@ -452,7 +452,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 	const FIntPoint BackbufferResolution = ResolutionAndCameraInfo.BackbufferResolution;
 	if (HasRenderResourceParametersChanged(AccumulatorResolution, BackbufferResolution))
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Set-up Renderer: %s Layer: %s AccumulatorResolution: [%d, %d] BackbufferResolution: [%d, %d]"),
+		UE_LOGF(LogMovieRenderPipeline, Log, "Set-up Renderer: %ls Layer: %ls AccumulatorResolution: [%d, %d] BackbufferResolution: [%d, %d]",
 			*RenderDataIdentifier.RendererName, *RenderDataIdentifier.LayerName, AccumulatorResolution.X, AccumulatorResolution.Y, BackbufferResolution.X, BackbufferResolution.Y);
 
 		PrevAccumulatorResolution = AccumulatorResolution;
@@ -760,7 +760,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 					}
 					else
 					{
-						UE_LOG(LogMovieRenderPipeline, Error, TEXT("De-queue post-submission parameters failed. Attempted to send a frame to post-render submission, but no frames were available in the FIFO queue."));
+						UE_LOGF(LogMovieRenderPipeline, Error, "De-queue post-submission parameters failed. Attempted to send a frame to post-render submission, but no frames were available in the FIFO queue.");
 					}
 				}
 				else

@@ -50,10 +50,10 @@ namespace Chaos
 			if(NewClass == Adapter->GetDesiredClass() && NewSupportType == Adapter->SupportsComponentClass(NewClass)
 			   && NewPriority == Adapter->GetPriority())
 			{
-				UE_LOG(LogCacheAdapter,
+				UE_LOGF(LogCacheAdapter,
 					   Error,
-					   TEXT("Attempted to register a cache adapter with GUID %s however the desired class %s is "
-							"already registered at the requested priority (%u) by a cache adapter with GUID %s"),
+					   "Attempted to register a cache adapter with GUID %ls however the desired class %ls is "
+							"already registered at the requested priority (%u) by a cache adapter with GUID %ls",
 					   *InAdapter->GetGuid().ToString(),
 					   *NewClass->GetName(),
 					   NewPriority,

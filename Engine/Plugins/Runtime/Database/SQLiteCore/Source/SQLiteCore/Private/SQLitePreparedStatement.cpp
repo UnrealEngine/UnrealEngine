@@ -82,7 +82,7 @@ bool FSQLitePreparedStatement::Create(FSQLiteDatabase& InDatabase, const TCHAR* 
 
 	if (sqlite3_prepare_v3(InDatabase.Database, TCHAR_TO_UTF8(InStatement), -1, PrepFlags, &Statement, nullptr) != SQLITE_OK)
 	{
-		UE_LOG(LogSQLitePreparedStatement, Warning, TEXT("Failed to create prepared statement from '%s': %s"), InStatement, *InDatabase.GetLastError());
+		UE_LOGF(LogSQLitePreparedStatement, Warning, "Failed to create prepared statement from '%ls': %ls", InStatement, *InDatabase.GetLastError());
 		return false;
 	}
 

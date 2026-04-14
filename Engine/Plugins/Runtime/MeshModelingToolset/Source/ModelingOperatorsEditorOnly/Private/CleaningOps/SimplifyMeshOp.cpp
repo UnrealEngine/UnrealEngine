@@ -158,8 +158,8 @@ bool FSimplifyMeshOp::ComputeStandardSimplifier(IMeshReduction* MeshReduction, c
 		const FStaticMeshConstAttributes SrcAttrs(SrcMeshDescription);
 		if (!SrcAttrs.GetVertexInstanceUVs().IsValid())
 		{
-			UE_LOG(LogGeometry, Error,
-				TEXT("FSimplifyMeshOp::ComputeStandardSimplifier -- mesh description is missing standard static mesh attributes expected by the simplifier"));
+			UE_LOGF(LogGeometry, Error,
+				"FSimplifyMeshOp::ComputeStandardSimplifier -- mesh description is missing standard static mesh attributes expected by the simplifier");
 			return false;
 		}
 	}

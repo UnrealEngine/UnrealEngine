@@ -65,7 +65,7 @@ FDisplayClusterClusterSyncService::FDisplayClusterClusterSyncService(const FName
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - Couldn't obtain cluster configuration. Using default barrier timeouts."), *GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls - Couldn't obtain cluster configuration. Using default barrier timeouts.", *GetName());
 
 		FDisplayClusterConfigurationNetworkSettings DefaultNetworkSettings;
 		BarrierGameStart.Reset( FDisplayClusterBarrierFactory::CreateBarrier(TEXT("GameStart_barrier"),  NodeIds, DefaultNetworkSettings.GameStartBarrierTimeout));
@@ -369,20 +369,20 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterClusterSyncService::Pro
 	// Check the pointer
 	if (!Request.IsValid())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Invalid request data (nullptr)"), *GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - Invalid request data (nullptr)", *GetName());
 		return nullptr;
 	}
 
 	// Cache session info
 	SetSessionInfoCache(SessionInfo);
 
-	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - Processing packet: %s"), *GetName(), *Request->ToLogString());
+	UE_LOGF(LogDisplayClusterNetwork, Verbose, "%ls - Processing packet: %ls", *GetName(), *Request->ToLogString());
 
 	// Check protocol and type
 	if (!Request->GetProtocol().Equals(DisplayClusterClusterSyncStrings::ProtocolName, ESearchCase::IgnoreCase) ||
 		!Request->GetType().Equals(DisplayClusterClusterSyncStrings::TypeRequest, ESearchCase::IgnoreCase))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Unsupported packet type: %s"), *GetName(), *Request->ToLogString());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - Unsupported packet type: %ls", *GetName(), *Request->ToLogString());
 		return nullptr;
 	}
 
@@ -499,7 +499,7 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterClusterSyncService::Pro
 	}
 
 	// Being here means that we have no appropriate dispatch logic for this packet
-	UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - No dispatcher found for packet '%s'"), *GetName(), *Request->GetName());
+	UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls - No dispatcher found for packet '%ls'", *GetName(), *Request->GetName());
 
 	return nullptr;
 }

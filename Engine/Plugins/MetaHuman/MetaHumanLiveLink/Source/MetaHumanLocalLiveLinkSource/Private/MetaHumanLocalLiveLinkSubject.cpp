@@ -40,7 +40,7 @@ void FMetaHumanLocalLiveLinkSubject::Start()
 
 uint32 FMetaHumanLocalLiveLinkSubject::Run()
 {
-	UE_LOG(LogMetaHumanLocalLiveLinkSubject, Display, TEXT("Started"));
+	UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Display, "Started");
 
 	UE::MetaHuman::Pipeline::FFrameComplete OnFrameComplete;
 	OnFrameComplete.AddRaw(this, &FMetaHumanLocalLiveLinkSubject::FrameComplete);
@@ -73,7 +73,7 @@ uint32 FMetaHumanLocalLiveLinkSubject::Run()
 	FEngineAnalytics::OnShutdownEngineAnalytics.Remove(AnalyticsShutdownHandler);
 #endif
 
-	UE_LOG(LogMetaHumanLocalLiveLinkSubject, Display, TEXT("Finished"));
+	UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Display, "Finished");
 
 	return 0;
 }
@@ -217,7 +217,7 @@ bool FMetaHumanLocalLiveLinkSubject::PushStaticData()
 		LiveLinkClient->PushSubjectStaticData_AnyThread({ SourceGuid, SubjectName }, ULiveLinkBasicRole::StaticClass(), MoveTemp(StaticDataStruct));
 	}
 
-	UE_LOG(LogMetaHumanLocalLiveLinkSubject, Display, TEXT("New static data for subject \"%s\""), *SubjectName.ToString());
+	UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Display, "New static data for subject \"%ls\"", *SubjectName.ToString());
 
 	return true;
 }
@@ -265,7 +265,7 @@ bool FMetaHumanLocalLiveLinkSubject::PushFrameData()
 		LiveLinkClient->PushSubjectFrameData_AnyThread({ SourceGuid, SubjectName }, MoveTemp(FrameDataStruct));
 	}
 
-	UE_LOG(LogMetaHumanLocalLiveLinkSubject, Verbose, TEXT("New frame"));
+	UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Verbose, "New frame");
 
 	return true;
 }
@@ -324,7 +324,7 @@ void FMetaHumanLocalLiveLinkSubject::SendAnalytics()
 #if 0
 		for (const FAnalyticsEventAttribute& Attr : AnalyticsEvents)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("[%s] [%s]"), *Attr.GetName(), *Attr.GetValue());
+			UE_LOGF(LogTemp, Warning, "[%ls] [%ls]", *Attr.GetName(), *Attr.GetValue());
 		}
 #else
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.MetaHumanLiveLinkPlugin.ProcessInfo"), AnalyticsEvents);

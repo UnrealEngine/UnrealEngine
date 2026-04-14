@@ -225,7 +225,7 @@ void FChaosVDSceneParticle::PreUpdateFromRecordedParticleData(const TSharedPtr<F
 				if (!ensure(CurrentRootGeometry))
 				{
 					// We intentionally let the code continue, as passing down a null geometry  will take care of removing any existing mesh representation for this particle
-					UE_LOG(LogChaosVDEditor, Warning, TEXT("Failed to find Geometry for Particle ID [%d] | Geometry Hash [%u] | Debug Name [%s]"), ParticleDataPtr->ParticleIndex, GeometryHash, *ParticleDataPtr->GetDebugName());
+					UE_LOGF(LogChaosVDEditor, Warning, "Failed to find Geometry for Particle ID [%d] | Geometry Hash [%u] | Debug Name [%ls]", ParticleDataPtr->ParticleIndex, GeometryHash, *ParticleDataPtr->GetDebugName());
 				}
 			}
 			else
@@ -276,13 +276,13 @@ void FChaosVDSceneParticle::ProcessPendingParticleDataUpdates()
 
 	if (!ensure(IsInGameThread()))
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("Attempted to update for particle [%s] outside of the game thread!. This is not supported!"), *GetDisplayName())
+		UE_LOGF(LogChaosVDEditor, Error, "Attempted to update for particle [%ls] outside of the game thread!. This is not supported!", *GetDisplayName())
 		return;
 	}
 
 	if (!ensure(EnumHasAnyFlags(DirtyFlags, EChaosVDSceneParticleDirtyFlags::PreUpdatePass)))
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("Attempted to process update for particle [%s] without doing a pre pass first!. Current particle data is out of date!"), *GetDisplayName())
+		UE_LOGF(LogChaosVDEditor, Error, "Attempted to process update for particle [%ls] without doing a pre pass first!. Current particle data is out of date!", *GetDisplayName())
 		return;
 	}
 
@@ -484,7 +484,7 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 	// This should not happen in theory, but there might be some valid situations where it does. Adding an ensure to catch them and then evaluate if it is really an issue (if it is not I will remove the ensure later on). 
 	if (!ensure(ObjectsToGenerateNum == OutExtractedGeometryDataHandles.Num()))
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Geometry objects being generated doesn't match the number of objects in the implicit object | Expected [%d] | Being generated [%d] | Particle Actor [%s]"), ANSI_TO_TCHAR(__FUNCTION__), ObjectsToGenerateNum, OutExtractedGeometryDataHandles.Num(), *GetDisplayName());
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Geometry objects being generated doesn't match the number of objects in the implicit object | Expected [%d] | Being generated [%d] | Particle Actor [%ls]", ANSI_TO_TCHAR(__FUNCTION__), ObjectsToGenerateNum, OutExtractedGeometryDataHandles.Num(), *GetDisplayName());
 	}
 
 	// Figure out what geometry was removed, and destroy their components as needed. Also, if a geometry is already generated an active, remove it from the geometry to generate list
@@ -500,7 +500,7 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 
 			if (!ExtractedGeometryDataHandle)
 			{
-				UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Create mesh data instance for [%s] | Invalid Source geometry"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+				UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed To Create mesh data instance for [%ls] | Invalid Source geometry", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
 				continue;
 			}
 
@@ -515,14 +515,14 @@ void FChaosVDSceneParticle::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 
 			if (!MeshDataInstance)
 			{
-				UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Create mesh data instance for [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+				UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed To Create mesh data instance for [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
 				continue;
 			}
 
 			IChaosVDGeometryComponent* CreatedMeshComponent = Cast<IChaosVDGeometryComponent>(MeshDataInstance->GetMeshComponent());
 			if (!CreatedMeshComponent)
 			{
-				UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed To Create mesh component for [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+				UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed To Create mesh component for [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
 				continue;
 			}
 

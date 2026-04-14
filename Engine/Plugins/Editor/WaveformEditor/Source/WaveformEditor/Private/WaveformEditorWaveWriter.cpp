@@ -42,19 +42,19 @@ void FWaveformEditorWaveWriter::ExportTransformedWaveform(bool bIsAsync)
 	Audio::TSampleBuffer<> BufferToWrite = GenerateSampleBuffer();
 
 	TFunction<void(const USoundWave*)> OnSoundWaveWritten = [AssetName, AssetPath](const USoundWave* ResultingWave) {
-		UE_LOG(LogWaveformEditor, Log, TEXT("Finished Exporting edited soundwave %s/%s"), *AssetPath, *AssetName);
+		UE_LOGF(LogWaveformEditor, Log, "Finished Exporting edited soundwave %ls/%ls", *AssetPath, *AssetName);
 		TArray<UPackage*> PackagesToSave;
 
 		if (ResultingWave == nullptr)
 		{
-			UE_LOG(LogWaveformEditor, Warning, TEXT("Resulting Exported soundwave is null: %s/%s"), *AssetPath, *AssetName);
+			UE_LOGF(LogWaveformEditor, Warning, "Resulting Exported soundwave is null: %ls/%ls", *AssetPath, *AssetName);
 
 			return;
 		}
 
 		if (!ResultingWave->IsValidLowLevel())
 		{
-			UE_LOG(LogWaveformEditor, Warning, TEXT("Resulting Exported soundwave is invalid: %s/%s"), *AssetPath, *AssetName);
+			UE_LOGF(LogWaveformEditor, Warning, "Resulting Exported soundwave is invalid: %ls/%ls", *AssetPath, *AssetName);
 
 			return;
 		}
@@ -69,11 +69,11 @@ void FWaveformEditorWaveWriter::ExportTransformedWaveform(bool bIsAsync)
 
 			if (bSuccess)
 			{
-				UE_LOG(LogWaveformEditor, Log, TEXT("Exported soundwave saving succeeded: % s / % s"), *AssetPath, *AssetName);
+				UE_LOGF(LogWaveformEditor, Log, "Exported soundwave saving succeeded: % ls / % ls", *AssetPath, *AssetName);
 			}
 			else
 			{
-				UE_LOG(LogWaveformEditor, Warning, TEXT("Exported soundwave saving failed: %s/%s"), *AssetPath, *AssetName);
+				UE_LOGF(LogWaveformEditor, Warning, "Exported soundwave saving failed: %ls/%ls", *AssetPath, *AssetName);
 			}
 		}
 	};
@@ -82,14 +82,14 @@ void FWaveformEditorWaveWriter::ExportTransformedWaveform(bool bIsAsync)
 	{
 		if (!WaveWriter->BeginWriteToSoundWave(AssetName, BufferToWrite, AssetPath, OnSoundWaveWritten, SourceSoundWave))
 		{
-			UE_LOG(LogWaveformEditor, Log, TEXT("Exporting async edited soundwave to %s/%s failed"), *AssetPath, *AssetName);
+			UE_LOGF(LogWaveformEditor, Log, "Exporting async edited soundwave to %ls/%ls failed", *AssetPath, *AssetName);
 		}
 	}
 	else
 	{
 		if (!WaveWriter->SynchronouslyWriteSoundWave(BufferToWrite, &AssetName, &AssetPath, SourceSoundWave))
 		{
-			UE_LOG(LogWaveformEditor, Log, TEXT("Exporting edited soundwave to %s/%s failed"), *AssetPath, *AssetName);
+			UE_LOGF(LogWaveformEditor, Log, "Exporting edited soundwave to %ls/%ls failed", *AssetPath, *AssetName);
 		}
 	}
 }
@@ -131,7 +131,7 @@ Audio::TSampleBuffer<int16> FWaveformEditorWaveWriter::GenerateSampleBuffer() co
 
 	if (!SourceSoundWave->GetImportedSoundWaveData(RawPCMData, SampleRate, NumChannels))
 	{
-		UE_LOG(LogInit, Warning, TEXT("Failed to get imported soundwave data for file: %s. Edited waveform will not be rendered."), *SourceSoundWave->GetPathName());
+		UE_LOGF(LogInit, Warning, "Failed to get imported soundwave data for file: %ls. Edited waveform will not be rendered.", *SourceSoundWave->GetPathName());
 		return Audio::TSampleBuffer<>();
 	}
 

@@ -42,7 +42,7 @@ void FPixWinPluginEditorExtension::Initialize(FPixWinPluginModule* ThePlugin)
 {
 	if (GUsingNullRHI)
 	{
-		UE_LOG(PixWinPlugin, Display, TEXT("PixWin Plugin will not be loaded because a Null RHI (Cook Server, perhaps) is being used."));
+		UE_LOGF(PixWinPlugin, Display, "PixWin Plugin will not be loaded because a Null RHI (Cook Server, perhaps) is being used.");
 		return;
 	}
 

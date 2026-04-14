@@ -41,7 +41,7 @@ TSharedPtr<IVectorIndex> DeserializeVectorIndex(ESemanticSearchIndexType Type, T
 		return TSharedPtr<IVectorIndex>(FFlatVectorIndex::Deserialize(Data, Dimension).Release());
 
 	default:
-		UE_LOG(LogSemanticSearch, Warning, TEXT("DeserializeVectorIndex: unsupported index type %d"), static_cast<uint8>(Type));
+		UE_LOGF(LogSemanticSearch, Warning, "DeserializeVectorIndex: unsupported index type %d", static_cast<uint8>(Type));
 		return nullptr;
 	}
 }
@@ -57,7 +57,7 @@ TSharedPtr<IVectorIndex> DeserializeCodebook(ESemanticSearchIndexType Type, TCon
 		return nullptr;
 
 	default:
-		UE_LOG(LogSemanticSearch, Warning, TEXT("DeserializeCodebook: unsupported index type %d"), static_cast<uint8>(Type));
+		UE_LOGF(LogSemanticSearch, Warning, "DeserializeCodebook: unsupported index type %d", static_cast<uint8>(Type));
 		return nullptr;
 	}
 }

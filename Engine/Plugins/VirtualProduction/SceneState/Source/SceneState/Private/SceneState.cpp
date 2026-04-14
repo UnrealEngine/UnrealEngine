@@ -31,7 +31,7 @@ void FSceneState::Enter(const FSceneStateExecutionContext& InContext) const
 		return;
 	}
 
-	UE_LOG(LogSceneState, Verbose, TEXT("State (%s) receiving enter"), GetStateName(InContext).GetData());
+	UE_LOGF(LogSceneState, Verbose, "State (%ls) receiving enter", GetStateName(InContext).GetData());
 
 	Instance.Setup(*this);
 	InContext.SetStateStatus(*this, Instance, EExecutionStatus::Running);
@@ -85,7 +85,7 @@ void FSceneState::Tick(const FSceneStateExecutionContext& InContext, float InDel
 		return;
 	}
 
-	UE_LOG(LogSceneState, VeryVerbose, TEXT("State (%s) receiving tick"), GetStateName(InContext).GetData());
+	UE_LOGF(LogSceneState, VeryVerbose, "State (%ls) receiving tick", GetStateName(InContext).GetData());
 
 	UpdateActiveTasks(InContext, *Instance);
 
@@ -119,7 +119,7 @@ void FSceneState::Exit(const FSceneStateExecutionContext& InContext) const
 		return;
 	}
 
-	UE_LOG(LogSceneState, Verbose, TEXT("State (%s) receiving exit"), GetStateName(InContext).GetData());
+	UE_LOGF(LogSceneState, Verbose, "State (%ls) receiving exit", GetStateName(InContext).GetData());
 
 	// Stop State Machines that are still running
 	for (const FSceneStateMachine& StateMachine : InContext.GetStateMachines(*this))
@@ -305,7 +305,7 @@ void FSceneState::InstanceTaskObjects(UObject* InOuter, TConstArrayView<FStructV
 
 					InstanceObject = InDuplicationFunc(Parameters);
 
-					UE_LOG(LogSceneState, Verbose, TEXT("Instantiated object '%s' (Outer: '%s') from template '%s' (Outer: '%s')")
+					UE_LOGF(LogSceneState, Verbose, "Instantiated object '%ls' (Outer: '%ls') from template '%ls' (Outer: '%ls')"
 						, *GetNameSafe(InstanceObject)
 						, *InOuter->GetName()
 						, *TemplateObject->GetName()

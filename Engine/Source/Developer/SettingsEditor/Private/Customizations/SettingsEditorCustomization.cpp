@@ -444,7 +444,7 @@ void FSettingsEditorCustomization::CacheResetDefaultPropertyValues(const IDetail
 		// Look into the default object defined previously...
 		if (!bFound && !GetValueFromObject(PropertyHandle, DefaultObject, DefaultValue))
 		{
-			UE_LOG(LogSettingsEditor, Warning, TEXT("Could not retrieve default value for property %s in %s"), *PropertyHandle->GetPropertyDisplayName().ToString(), *DefaultObject->GetName())
+			UE_LOGF(LogSettingsEditor, Warning, "Could not retrieve default value for property %ls in %ls", *PropertyHandle->GetPropertyDisplayName().ToString(), *DefaultObject->GetName())
 			continue;
 		}
 

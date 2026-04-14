@@ -34,7 +34,7 @@ bool FNiagaraSimStageExecutionData::Build(TConstArrayView<FSimulationStageMetaDa
 		const int32 IndexEnd = SimStageMetaData.IndexOfByPredicate([EndName=EditorLoopData.StageNameEnd](const FSimulationStageMetaData& Data) { return Data.SimulationStageName == EndName; });
 		if ( IndexStart == INDEX_NONE || IndexEnd == INDEX_NONE || IndexEnd < IndexStart )
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Sim Stage Loop has invalid start / end name, all loops will be ignored"));
+			UE_LOGF(LogNiagara, Error, "Sim Stage Loop has invalid start / end name, all loops will be ignored");
 			bLoopsValid = false;
 			break;
 		}
@@ -43,7 +43,7 @@ bool FNiagaraSimStageExecutionData::Build(TConstArrayView<FSimulationStageMetaDa
 		{
 			if (PerStageLoopIndex[i].IsSet() )
 			{
-				UE_LOG(LogNiagara, Error, TEXT("Sim Stage Loop has overlap, all loops will be ignored"));
+				UE_LOGF(LogNiagara, Error, "Sim Stage Loop has overlap, all loops will be ignored");
 				bLoopsValid = false;
 			}
 			PerStageLoopIndex[i] = LoopIndex;

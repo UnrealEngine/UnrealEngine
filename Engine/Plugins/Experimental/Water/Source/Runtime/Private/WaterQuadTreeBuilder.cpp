@@ -77,7 +77,7 @@ bool FWaterQuadTreeBuilder::BuildWaterQuadTree(FWaterQuadTree& WaterQuadTree, co
 
 		if (SortedPriorities.Num() > GPUQuadTreeMaxNumPriorities)
 		{
-			UE_LOG(LogWater, Warning, TEXT("WaterZone has more unique water body priorities (%i) than can be supported with GPU driven water quadtree rendering (%i)!"), SortedPriorities.Num(), GPUQuadTreeMaxNumPriorities);
+			UE_LOGF(LogWater, Warning, "WaterZone has more unique water body priorities (%i) than can be supported with GPU driven water quadtree rendering (%i)!", SortedPriorities.Num(), GPUQuadTreeMaxNumPriorities);
 		}
 	}
 

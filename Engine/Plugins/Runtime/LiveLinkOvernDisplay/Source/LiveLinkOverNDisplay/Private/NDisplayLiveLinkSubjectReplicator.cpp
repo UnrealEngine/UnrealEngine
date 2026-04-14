@@ -87,12 +87,12 @@ void FNDisplayLiveLinkSubjectReplicator::Initialize()
 		}
 		else
 		{
-			UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Error, TEXT("Can't initialize LiveLink Subject Replicator for nDisplay because nDisplay is not available."));
+			UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Error, "Can't initialize LiveLink Subject Replicator for nDisplay because nDisplay is not available.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Error, TEXT("Can't initialize LiveLink Subject Replicator for nDisplay because LiveLink is not available."));
+		UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Error, "Can't initialize LiveLink Subject Replicator for nDisplay because LiveLink is not available.");
 	}
 }
 
@@ -118,7 +118,7 @@ void FNDisplayLiveLinkSubjectReplicator::Release()
 
 void FNDisplayLiveLinkSubjectReplicator::Activate()
 {
-	UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Log, TEXT("Registering sync object."));
+	UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Log, "Registering sync object.");
 
 	//Register SyncObject on PreTick to have this behavior
 
@@ -133,13 +133,13 @@ void FNDisplayLiveLinkSubjectReplicator::Activate()
 	}
 	else
 	{
-		UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Warning, TEXT("Can't activate LiveLink Subject Replicator for nDisplay because nDisplay is not available."));
+		UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Warning, "Can't activate LiveLink Subject Replicator for nDisplay because nDisplay is not available.");
 	}
 }
 
 void FNDisplayLiveLinkSubjectReplicator::Deactivate()
 {
-	UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Log, TEXT("Unregistering sync object."));
+	UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Log, "Unregistering sync object.");
 	
 	if (IDisplayCluster::IsAvailable())
 	{
@@ -235,7 +235,7 @@ void FNDisplayLiveLinkSubjectReplicator::OnDataSynchronization(FArchive& Ar)
 
 					if (!bIsSourceValid)
 					{
-						UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Verbose, TEXT("Controller could not evaluate Subject '%s'. Its source is marked as pending kill."), *SubjectName.ToString());
+						UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Verbose, "Controller could not evaluate Subject '%ls'. Its source is marked as pending kill.", *SubjectName.ToString());
 						continue;
 					}
 
@@ -271,7 +271,7 @@ void FNDisplayLiveLinkSubjectReplicator::OnDataSynchronization(FArchive& Ar)
 					}
 					else
 					{
-						UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Verbose, TEXT("Controller could not evaluate Subject '%s'. It could have starved."), *SubjectName.ToString());
+						UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Verbose, "Controller could not evaluate Subject '%ls'. It could have starved.", *SubjectName.ToString());
 					}
 				}
 			}
@@ -323,7 +323,7 @@ void FNDisplayLiveLinkSubjectReplicator::OnDataSynchronization(FArchive& Ar)
 	{
 		for (const FLiveLinkSubjectKey& ItemSubjectKey : LastFrameSubjectKeys)
 		{
-			UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Verbose, TEXT("Subject '%s' was not processed. Removing it from our list."), *ItemSubjectKey.SubjectName.ToString());
+			UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Verbose, "Subject '%ls' was not processed. Removing it from our list.", *ItemSubjectKey.SubjectName.ToString());
 
 			if (!bIsSaving)
 			{
@@ -359,7 +359,7 @@ void FNDisplayLiveLinkSubjectReplicator::HandleFrame(FArchive& Ar, EFrameType& F
 	//End archive with Frame data
 	Ar << SubjectFrame.FrameData;
 	
-	UE_LOG(LogNDisplayLiveLinkSubjectReplicator, VeryVerbose, TEXT("HandleFrame SubjectName=%s FrameType=%d"), *SubjectKey.SubjectName.ToString(), static_cast<uint8>(FrameType));
+	UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, VeryVerbose, "HandleFrame SubjectName=%ls FrameType=%d", *SubjectKey.SubjectName.ToString(), static_cast<uint8>(FrameType));
 }
 
 void FNDisplayLiveLinkSubjectReplicator::HandleNewSubject(FArchive& Ar, FLiveLinkSubjectKey& SubjectKey, TSubclassOf<ULiveLinkRole>& SubjectRole, FLiveLinkSubjectFrameData& SubjectFrame)
@@ -367,7 +367,7 @@ void FNDisplayLiveLinkSubjectReplicator::HandleNewSubject(FArchive& Ar, FLiveLin
 	//New or updated subjects will have static data 
 	Ar << SubjectFrame.StaticData;
 
-	UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Verbose, TEXT("HandleNewSubject SubjectName=%s"), *SubjectKey.SubjectName.ToString());
+	UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Verbose, "HandleNewSubject SubjectName=%ls", *SubjectKey.SubjectName.ToString());
 
 	//Verify if we're already tracking that subject
 	UNDisplayAgentVirtualSubject* TrackedSubject = nullptr;
@@ -375,7 +375,7 @@ void FNDisplayLiveLinkSubjectReplicator::HandleNewSubject(FArchive& Ar, FLiveLin
 		[SubjectKey](const UNDisplayAgentVirtualSubject* Other) { return Other->GetAssociatedSubjectKey().SubjectName == SubjectKey.SubjectName; }))
 	{
 		TrackedSubject = *FoundSujectDataPtr;
-		UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Verbose, TEXT("HandleNewSubject SubjectName=%s but was already tracked. Updating its info."), *SubjectKey.SubjectName.ToString());
+		UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Verbose, "HandleNewSubject SubjectName=%ls but was already tracked. Updating its info.", *SubjectKey.SubjectName.ToString());
 	}
 
 	if (Ar.IsSaving())
@@ -433,7 +433,7 @@ void FNDisplayLiveLinkSubjectReplicator::HandleNewSubject(FArchive& Ar, FLiveLin
 			}
 			else
 			{
-				UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Warning, TEXT("Could not create new subject '%s'. It won't be tracked correctly on this node."), *SubjectKey.SubjectName.ToString());
+				UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Warning, "Could not create new subject '%ls'. It won't be tracked correctly on this node.", *SubjectKey.SubjectName.ToString());
 			}
 		}
 
@@ -453,7 +453,7 @@ void FNDisplayLiveLinkSubjectReplicator::HandleNewSubject(FArchive& Ar, FLiveLin
 				}
 				else
 				{
-					UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Warning, TEXT("Replicating subject '%s' but could not find its settings. Translators won't work."), *SubjectKey.SubjectName.ToString());
+					UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Warning, "Replicating subject '%ls' but could not find its settings. Translators won't work.", *SubjectKey.SubjectName.ToString());
 				}
 			}
 
@@ -473,7 +473,7 @@ void FNDisplayLiveLinkSubjectReplicator::ProcessLiveLinkData_Agent(EFrameType Fr
 	
 	FrameData.GetBaseData()->WorldTime = FPlatformTime::Seconds();
 	
-	UE_LOG(LogNDisplayLiveLinkSubjectReplicator, VeryVerbose, TEXT("ProcessLiveLinkData SubjectUpdated=%s UpdateType=%d Timecode=%s")
+	UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, VeryVerbose, "ProcessLiveLinkData SubjectUpdated=%ls UpdateType=%d Timecode=%ls"
 		, *(SubjectKey.SubjectName.ToString()), static_cast<uint8>(FrameType)
 		, *(FTimecode::FromFrameNumber(FrameData.GetBaseData()->MetaData.SceneTime.Time.FrameNumber, FrameData.GetBaseData()->MetaData.SceneTime.Rate, false).ToString()));
 	
@@ -495,7 +495,7 @@ void FNDisplayLiveLinkSubjectReplicator::ReInitializeVirtualSource()
 	LiveLinkSourceGuid = LiveLinkClient->AddVirtualSubjectSource(TEXT("nDisplaySubjectReplicator"));
 	if (!LiveLinkSourceGuid.IsValid())
 	{
-		UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Error, TEXT("Could not add VirtualSubject Source for nDisplay replication."));
+		UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Error, "Could not add VirtualSubject Source for nDisplay replication.");
 	}
 }
 
@@ -503,7 +503,7 @@ void FNDisplayLiveLinkSubjectReplicator::OnLiveLinkSourceRemoved(FGuid SourceGui
 {
 	if (LiveLinkSourceGuid.IsValid() && LiveLinkSourceGuid == SourceGuid)
 	{
-		UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Verbose, TEXT("nDisplay LiveLink Source was removed. Reinitializing ourself."));
+		UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Verbose, "nDisplay LiveLink Source was removed. Reinitializing ourself.");
 		ReInitializeVirtualSource();
 	}
 }
@@ -514,7 +514,7 @@ void FNDisplayLiveLinkSubjectReplicator::OnModularFeatureRemoved(const FName& Ty
 	//To support hot reload, we would need to register for the feature to be loaded again
 	if (Type == ILiveLinkClient::ModularFeatureName)
 	{
-		UE_LOG(LogNDisplayLiveLinkSubjectReplicator, Verbose, TEXT("LiveLink feature was removed."));
+		UE_LOGF(LogNDisplayLiveLinkSubjectReplicator, Verbose, "LiveLink feature was removed.");
 		LiveLinkClient = nullptr;
 	}
 }

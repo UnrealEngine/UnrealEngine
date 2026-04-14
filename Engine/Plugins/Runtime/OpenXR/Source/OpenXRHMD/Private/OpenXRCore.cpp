@@ -69,7 +69,7 @@ ENUM_XR_ENTRYPOINTS(DEFINE_XR_ENTRYPOINTS);
 DEFINE_XR_ENTRYPOINTS(PFN_xrGetInstanceProcAddr,xrGetInstanceProcAddr);
 
 #define GET_XR_ENTRYPOINTS(Type,Func) if (!XR_ENSURE(xrGetInstanceProcAddr(Instance, #Func, (PFN_xrVoidFunction*)&Func))) \
-		{ UE_LOG(LogHMD, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); return false; }
+		{ UE_LOGF(LogHMD, Warning, "Failed to find entry point for %ls", TEXT(#Func)); return false; }
 
 bool PreInitOpenXRCore(PFN_xrGetInstanceProcAddr InGetProcAddr)
 {

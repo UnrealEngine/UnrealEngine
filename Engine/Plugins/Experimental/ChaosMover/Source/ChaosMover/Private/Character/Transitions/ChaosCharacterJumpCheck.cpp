@@ -53,7 +53,7 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterJumpCheck. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterJumpCheck. Check you have a Chaos Backend");
 		return;
 	}
 
@@ -117,6 +117,6 @@ void UChaosCharacterJumpCheck::Trigger_Implementation(const FSimulationTickParam
 	}
 	else
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterJumpCheck requires FChaosMoverSimulationDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterJumpCheck requires FChaosMoverSimulationDefaultInputs");
 	}
 }

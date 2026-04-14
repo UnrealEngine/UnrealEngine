@@ -69,7 +69,7 @@ TSharedRef<FExtender> FLightWeightInstancesEditorModule::CreateLevelViewportCont
 	{
 		if (Actor->GetClass() != InActors[0]->GetClass())
 		{
-			UE_LOG(LogLWIEditor, Warning, TEXT("Unable to convert actors of multiple types to light weight instances"));
+			UE_LOGF(LogLWIEditor, Warning, "Unable to convert actors of multiple types to light weight instances");
 			return Extender;
 		}
 	}
@@ -105,7 +105,7 @@ void FLightWeightInstancesEditorModule::ConvertActorsToLWIsUIAction(const TArray
 {
 	if (InActors.IsEmpty() || InActors[0] == nullptr)
 	{
-		UE_LOG(LogLWIEditor, Log, TEXT("Unable to convert unspecified actors to light weight instances"));
+		UE_LOGF(LogLWIEditor, Log, "Unable to convert unspecified actors to light weight instances");
 		return;
 	}
 	

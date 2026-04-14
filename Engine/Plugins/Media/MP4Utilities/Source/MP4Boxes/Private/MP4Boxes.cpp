@@ -479,14 +479,14 @@ namespace MP4Boxes
 		auto MDIABox = FindParentBox<FMP4BoxMDIA>(MP4Utilities::MakeBoxAtom('m','d','i','a'));
 		if (!MDIABox.IsValid())
 		{
-			UE_LOG(LogMP4Boxes, Error, TEXT("Could not find the parent `mdia` box to parse this `stsd` box!"));
+			UE_LOGF(LogMP4Boxes, Error, "Could not find the parent `mdia` box to parse this `stsd` box!");
 			return;
 		}
 		auto HDLRBox = MDIABox->FindBoxRecursive<FMP4BoxHDLR>(MP4Utilities::MakeBoxAtom('h','d','l','r'), 1);
 		if (!HDLRBox.IsValid())
 		{
 			// If a handler is missing for whatever reason we could look for a `vmhd`, `smhd`, etc. box under the `minf` box.
-			UE_LOG(LogMP4Boxes, Error, TEXT("Could not find the corresponding `hdlr` box required to parse this `stsd` box!"));
+			UE_LOGF(LogMP4Boxes, Error, "Could not find the corresponding `hdlr` box required to parse this `stsd` box!");
 			return;
 		}
 		switch(HDLRBox->GetHandlerType())
@@ -540,7 +540,7 @@ namespace MP4Boxes
 			MP4Utilities::FMP4BoxInfo bi;
 			if (!ar.ParseIntoBoxInfo(bi, BoxInfo.Offset + BoxInfo.DataOffset + ar.GetCurrentOffset()))
 			{
-				UE_LOG(LogMP4Boxes, Error, TEXT("Failed to parse `stsd` box!"));
+				UE_LOGF(LogMP4Boxes, Error, "Failed to parse `stsd` box!");
 				return;
 			}
 			TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> SampleEntry;
@@ -792,7 +792,7 @@ namespace MP4Boxes
 				auto STSDBox = FindParentBox<FMP4BoxSTSD>(MP4Utilities::MakeBoxAtom('s','t','s','d'));
 				if (!STSDBox.IsValid())
 				{
-					UE_LOG(LogMP4Boxes, Error, TEXT("Could not find the parent `stsd` box to parse this AudioSampleEntry!"));
+					UE_LOGF(LogMP4Boxes, Error, "Could not find the parent `stsd` box to parse this AudioSampleEntry!");
 					return;
 				}
 				if (STSDBox->GetBoxVersion() == 0)
@@ -2031,7 +2031,7 @@ namespace MP4Boxes
 		ar.ReadVersionAndFlags(Parsed->Version, Parsed->Flags);
 		if (Parsed->Version == 0)
 		{
-			UE_LOG(LogMP4Boxes, Warning, TEXT("Version 0 of the `sgpd` box is deprecated. Box will be ignored."));
+			UE_LOGF(LogMP4Boxes, Warning, "Version 0 of the `sgpd` box is deprecated. Box will be ignored.");
 			return;
 		}
 		ar.Read(Parsed->GroupingType);
@@ -2170,7 +2170,7 @@ namespace MP4Boxes
 			if (Parsed->FragmentDuration > 0x7fffffffffffffffULL)
 			{
 				Parsed->FragmentDuration = 0x7fffffffffffffffULL;
-				UE_LOG(LogMP4Boxes, Warning, TEXT("`mehd` version 1 fragment duration cannot be represented as a signed value. Why is it so large?"));
+				UE_LOGF(LogMP4Boxes, Warning, "`mehd` version 1 fragment duration cannot be represented as a signed value. Why is it so large?");
 			}
 		}
 		else
@@ -2507,7 +2507,7 @@ namespace MP4Boxes
 
 						if (Value32 > 0x7fffffffU)
 						{
-							UE_LOG(LogMP4Boxes, Warning, TEXT("`trun` version 0 time value cannot be represented as a signed value. Why is it so large?"));
+							UE_LOGF(LogMP4Boxes, Warning, "`trun` version 0 time value cannot be represented as a signed value. Why is it so large?");
 							Value32 = 0x7fffffffU;
 						}
 						Parsed->SampleCompositionTimeOffsets[i] = (int32)Value32;
@@ -2816,7 +2816,7 @@ namespace MP4Boxes
 			// Check that we do not try to handle a pre-PIFF 1.3 box which has a different layout.
 			if ((Parsed->Flags & 1) != 0)
 			{
-				UE_LOG(LogMP4Boxes, Error, TEXT("The `senc` box is too old a version that is not supported"));
+				UE_LOGF(LogMP4Boxes, Error, "The `senc` box is too old a version that is not supported");
 				return;
 			}
 
@@ -2830,7 +2830,7 @@ namespace MP4Boxes
 			*/
 			if (Parsed->Version != 0)
 			{
-				UE_LOG(LogMP4Boxes, Error, TEXT("At the moment only version 0 of the `senc` box is supported"));
+				UE_LOGF(LogMP4Boxes, Error, "At the moment only version 0 of the `senc` box is supported");
 				return;
 			}
 
@@ -2884,7 +2884,7 @@ namespace MP4Boxes
 		}
 		else
 		{
-			UE_LOG(LogMP4Boxes, Error, TEXT("Cannot access a `senc` that has not been prepared with the corresponding `tenc`box"));
+			UE_LOGF(LogMP4Boxes, Error, "Cannot access a `senc` that has not been prepared with the corresponding `tenc`box");
 		}
 	}
 
@@ -3019,7 +3019,7 @@ namespace MP4Boxes
 			MP4Utilities::FMP4BoxInfo bi;
 			if (!ar.ParseIntoBoxInfo(bi, BoxInfo.Offset + BoxInfo.DataOffset + ar.GetCurrentOffset()))
 			{
-				UE_LOG(LogMP4Boxes, Error, TEXT("Failed to parse `meta` box!"));
+				UE_LOGF(LogMP4Boxes, Error, "Failed to parse `meta` box!");
 				return;
 			}
 			TSharedPtr<FMP4BoxBase, ESPMode::ThreadSafe> ChildBox = FMP4BoxFactory::Get().Create(AsWeak(), bi);
@@ -3344,7 +3344,7 @@ namespace MP4Boxes
 			if (FMemory::Memcmp(InBoxInfo.UUID+4, UUID_atom+4, 12) == 0)
 			{
 				// This is not handled.
-				UE_LOG(LogMP4Boxes, Error, TEXT("A `uuid` box that uses the long form of a well known atom is not supported"));
+				UE_LOGF(LogMP4Boxes, Error, "A `uuid` box that uses the long form of a well known atom is not supported");
 			}
 			// Compare the UUID with known boxes.
 			else if (FMemory::Memcmp(InBoxInfo.UUID, UUID_pssh, 16) == 0)
@@ -3372,7 +3372,7 @@ namespace MP4Boxes
 			}
 		}
 
-		//UE_LOG(LogTemp, Log, TEXT("unhandled box \"%s\""), *FString::ConstructFromPtrSize((const ANSICHAR*)InBoxInfo.Name, 4));
+		//UE_LOGF(LogTemp, Log, "unhandled box \"%ls\"", *FString::ConstructFromPtrSize((const ANSICHAR*)InBoxInfo.Name, 4));
 
 		return FMP4BoxBase::Create(InParent, InBoxInfo);
 	}

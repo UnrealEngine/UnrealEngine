@@ -56,7 +56,7 @@ void UE::LevelSnapshots::Foliage::Private::FFoliageInfoData::FillDataMembersAndW
 	
 	const bool bIsComponentValid = DataToReadFrom.GetComponent() != nullptr; 
 	ComponentName = bIsComponentValid ? DataToReadFrom.GetComponent()->GetFName() : FName(NAME_None);
-	UE_CLOG(!bIsComponentValid, LogLevelSnapshots, Warning, TEXT("Could not save component for ImplType %s"), *AsName(ImplType));
+	UE_CLOGF(!bIsComponentValid, LogLevelSnapshots, Warning, "Could not save component for ImplType %ls", *AsName(ImplType));
 
 	int64 ArchivePos = Archive.Tell();
 	Archive << DataToReadFrom;

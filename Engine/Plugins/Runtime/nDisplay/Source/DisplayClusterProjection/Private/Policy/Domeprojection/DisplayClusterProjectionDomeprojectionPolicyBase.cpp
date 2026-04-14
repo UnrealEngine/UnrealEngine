@@ -49,7 +49,7 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::HandleStartScene(IDispla
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("Couldn't read Domeprojection configuration from the config file"));
+			UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "Couldn't read Domeprojection configuration from the config file");
 		}
 
 		return false;
@@ -59,7 +59,7 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::HandleStartScene(IDispla
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("Domeprojection configuration file is empty"));
+			UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "Domeprojection configuration file is empty");
 		}
 
 		return false;
@@ -71,7 +71,7 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::HandleStartScene(IDispla
 	const FString FullFilePath = DisplayClusterHelpers::filesystem::GetFullPathForConfigResource(File);
 	if (!FPaths::FileExists(FullFilePath))
 	{
-		UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("Couldn't read Domeprojection configuration file: %s"), *FullFilePath);
+		UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "Couldn't read Domeprojection configuration file: %ls", *FullFilePath);
 		return false;
 	}
 
@@ -83,12 +83,12 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::HandleStartScene(IDispla
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("An error occurred during Domeprojection viewport adapter initialization"));
+			UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "An error occurred during Domeprojection viewport adapter initialization");
 		}
 		return false;
 	}
 
-	UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("A Domeprojection viewport adapter has been initialized"));
+	UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "A Domeprojection viewport adapter has been initialized");
 
 	return true;
 }
@@ -127,7 +127,7 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::CalculateView(IDisplayCl
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionDomeprojection, Warning, TEXT("Couldn't compute view info for <%s> viewport"), *InViewport->GetId());
+			UE_LOGF(LogDisplayClusterProjectionDomeprojection, Warning, "Couldn't compute view info for <%ls> viewport", *InViewport->GetId());
 		}
 
 		return false;
@@ -181,13 +181,13 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::ReadConfigData(IDisplayC
 	// Domeprojection file (mandatory)
 	if (DisplayClusterHelpers::map::ExtractValue(GetParameters(), DisplayClusterProjectionStrings::cfg::domeprojection::File, OutFile))
 	{
-		UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%s'"), *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::File, *OutFile);
+		UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%ls'", *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::File, *OutFile);
 	}
 	else
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("Viewport <%s>: Projection parameter '%s' not found"), *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::File);
+			UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "Viewport <%ls>: Projection parameter '%ls' not found", *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::File);
 		}
 
 		return false;
@@ -196,13 +196,13 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::ReadConfigData(IDisplayC
 	// Channel (mandatory)
 	if(DisplayClusterHelpers::map::ExtractValueFromString(GetParameters(), DisplayClusterProjectionStrings::cfg::domeprojection::Channel, OutChannel))
 	{
-		UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%d'"), *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::Channel, OutChannel);
+		UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%d'", *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::Channel, OutChannel);
 	}
 	else
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionDomeprojection, Error, TEXT("Viewport <%s>: Parameter <%s> not found in the config file"), *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::Channel);
+			UE_LOGF(LogDisplayClusterProjectionDomeprojection, Error, "Viewport <%ls>: Parameter <%ls> not found in the config file", *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::Channel);
 		}
 
 		return false;
@@ -211,20 +211,20 @@ bool FDisplayClusterProjectionDomeprojectionPolicyBase::ReadConfigData(IDisplayC
 	// Origin node (optional)
 	if (DisplayClusterHelpers::map::ExtractValue(GetParameters(), DisplayClusterProjectionStrings::cfg::domeprojection::Origin, OutOrigin))
 	{
-		UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%s'"), *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::Origin, *OutOrigin);
+		UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%ls'", *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::Origin, *OutOrigin);
 	}
 	else
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionDomeprojection, Log, TEXT("Viewport <%s>: No <%s> parameter found for projection %s"), *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::Origin, *OutOrigin);
+			UE_LOGF(LogDisplayClusterProjectionDomeprojection, Log, "Viewport <%ls>: No <%ls> parameter found for projection %ls", *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::Origin, *OutOrigin);
 		}
 	}
 
 	// UnitsToMeter (optional)
 	if(DisplayClusterHelpers::map::ExtractValueFromString(GetParameters(), DisplayClusterProjectionStrings::cfg::domeprojection::UnitsToMeter, OutGeometryScale))
 	{
-		UE_LOG(LogDisplayClusterProjectionDomeprojection, Verbose, TEXT("Viewport <%s>: Projection parameter '%s' - '%f'"), *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::UnitsToMeter, OutGeometryScale);
+		UE_LOGF(LogDisplayClusterProjectionDomeprojection, Verbose, "Viewport <%ls>: Projection parameter '%ls' - '%f'", *InViewportId, DisplayClusterProjectionStrings::cfg::domeprojection::UnitsToMeter, OutGeometryScale);
 	}
 	else
 	{

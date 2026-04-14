@@ -39,7 +39,7 @@ FGDKAsyncBlock::~FGDKAsyncBlock()
 {
 	if (XAsyncGetStatus(&AsyncBlock, false) == E_PENDING)
 	{
-		UE_LOG(LogGDK, Warning, TEXT("[FGDKAsyncBlock::~FGDKAsyncBlock] AsyncBlock still pending for task. Cancelling and firing callback."));
+		UE_LOGF(LogGDK, Warning, "[FGDKAsyncBlock::~FGDKAsyncBlock] AsyncBlock still pending for task. Cancelling and firing callback.");
 		XAsyncCancel(&AsyncBlock);
 	}
 }

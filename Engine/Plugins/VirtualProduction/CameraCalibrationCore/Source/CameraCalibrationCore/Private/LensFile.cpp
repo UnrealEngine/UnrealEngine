@@ -322,32 +322,32 @@ bool ULensFile::EvaluateDistortionData(float InFocus, float InZoom, FVector2D In
 
 	if (InLensHandler == nullptr)
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, TEXT("Can't evaluate LensFile '%s' - Invalid Lens Handler"), *GetName());
+		UE_LOGF(LogCameraCalibrationCore, Warning, "Can't evaluate LensFile '%ls' - Invalid Lens Handler", *GetName());
 		return false;
 	}
 	
 	if (InLensHandler->GetUndistortionDisplacementMap() == nullptr)
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, TEXT("Can't evaluate LensFile '%s' - Invalid undistortion displacement map in LensHandler '%s'"), *GetName(), *InLensHandler->GetName());
+		UE_LOGF(LogCameraCalibrationCore, Warning, "Can't evaluate LensFile '%ls' - Invalid undistortion displacement map in LensHandler '%ls'", *GetName(), *InLensHandler->GetName());
 		return false;
 	}
 
 	if (InLensHandler->GetDistortionDisplacementMap() == nullptr)
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, TEXT("Can't evaluate LensFile '%s' - Invalid distortion displacement map in LensHandler '%s'"), *GetName(), *InLensHandler->GetName());
+		UE_LOGF(LogCameraCalibrationCore, Warning, "Can't evaluate LensFile '%ls' - Invalid distortion displacement map in LensHandler '%ls'", *GetName(), *InLensHandler->GetName());
 		return false;
 	}
 
 	if (LensInfo.LensModel == nullptr)
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, TEXT("Can't evaluate LensFile '%s' - Invalid Lens Model"), *GetName());
+		UE_LOGF(LogCameraCalibrationCore, Warning, "Can't evaluate LensFile '%ls' - Invalid Lens Model", *GetName());
 		SetupNoDistortionOutput(InLensHandler);
 		return false;
 	}
 
 	if (InLensHandler->IsModelSupported(LensInfo.LensModel) == false)
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, TEXT("Can't evaluate LensFile '%s' - LensHandler '%s' doesn't support lens model '%s'"), *GetName(), *InLensHandler->GetName(), *LensInfo.LensModel.GetDefaultObject()->GetModelName().ToString());
+		UE_LOGF(LogCameraCalibrationCore, Warning, "Can't evaluate LensFile '%ls' - LensHandler '%ls' doesn't support lens model '%ls'", *GetName(), *InLensHandler->GetName(), *LensInfo.LensModel.GetDefaultObject()->GetModelName().ToString());
 		SetupNoDistortionOutput(InLensHandler);
 		return false;
 	}
@@ -529,7 +529,7 @@ bool ULensFile::EvaluateDistortionForSTMaps(float InFocus, float InZoom, FVector
 	
 	if(DerivedDataInFlightCount > 0)
 	{
-		UE_LOG(LogCameraCalibrationCore, Verbose, TEXT("Can't evaluate LensFile '%s' - %d data points still being computed. Clearing render target for no distortion"), *GetName(), DerivedDataInFlightCount);
+		UE_LOGF(LogCameraCalibrationCore, Verbose, "Can't evaluate LensFile '%ls' - %d data points still being computed. Clearing render target for no distortion", *GetName(), DerivedDataInFlightCount);
 		SetupNoDistortionOutput(InLensHandler);
 		return true;
 	}
@@ -576,7 +576,7 @@ bool ULensFile::EvaluateDistortionForSTMaps(float InFocus, float InZoom, FVector
 	FBlendResults Results = LensInterpolationUtils::DistortionMapBlend(STMapTable, InFocus, InZoom, Params);
 	if (!Results.bValid || !Results.UndistortedMaps.IsSet() || !Results.DistortedMaps.IsSet())
 	{
-		UE_LOG(LogCameraCalibrationCore, Verbose, TEXT("Can't evaluate LensFile '%s' - No calibrated maps"), *GetName());
+		UE_LOGF(LogCameraCalibrationCore, Verbose, "Can't evaluate LensFile '%ls' - No calibrated maps", *GetName());
 		SetupNoDistortionOutput(InLensHandler);
 		return true;
 	}
@@ -672,7 +672,7 @@ void ULensFile::OnDistortionDerivedDataJobCompleted(const FDerivedDistortionData
 			}
 			else
 			{
-				UE_LOG(LogCameraCalibrationCore, Warning, TEXT("Could not derive distortion data for calibrated map point with Focus = '%0.2f' and Zoom = '%0.2f' on LensFile '%s'"), FocusPoint->Focus, ZoomPoint->Zoom, *GetName());
+				UE_LOGF(LogCameraCalibrationCore, Warning, "Could not derive distortion data for calibrated map point with Focus = '%0.2f' and Zoom = '%0.2f' on LensFile '%ls'", FocusPoint->Focus, ZoomPoint->Zoom, *GetName());
 			}
 		}
 	}

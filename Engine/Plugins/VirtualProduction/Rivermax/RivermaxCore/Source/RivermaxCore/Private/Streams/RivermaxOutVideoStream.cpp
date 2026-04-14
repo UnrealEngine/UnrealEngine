@@ -564,7 +564,7 @@ namespace UE::RivermaxCore::Private
 		// Verify resolution for sampling type
 		if (StreamOptions->AlignedResolution.X % FormatInfo.PixelGroupCoverage != 0)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't create Rivermax Output Stream. Aligned horizontal resolution of %d doesn't align with pixel group coverage of %d."), StreamOptions->AlignedResolution.X, FormatInfo.PixelGroupCoverage);
+			UE_LOGF(LogRivermax, Warning, "Can't create Rivermax Output Stream. Aligned horizontal resolution of %d doesn't align with pixel group coverage of %d.", StreamOptions->AlignedResolution.X, FormatInfo.PixelGroupCoverage);
 			return false;
 		}
 
@@ -573,7 +573,7 @@ namespace UE::RivermaxCore::Private
 
 		if (FrameSize == 0)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't create Rivermax Output Stream. Frame size of 0 is invalid. Verify resolution."));
+			UE_LOGF(LogRivermax, Warning, "Can't create Rivermax Output Stream. Frame size of 0 is invalid. Verify resolution.");
 			return false;
 		}
 		
@@ -586,7 +586,7 @@ namespace UE::RivermaxCore::Private
 			// Find out payload we want to use. Either we go the 'potential' multi SRD route or we restrict the stream based on supported resolutions.
 			if (CVarRivermaxOutputEnableMultiSRD.GetValueOnAnyThread() >= 1)
 			{
-				UE_LOG(LogRivermax, Log, TEXT("Due to resolution %dx%d, row data will be sent over multiple packets with varied sizes."), StreamOptions->AlignedResolution.X, StreamOptions->AlignedResolution.Y);
+				UE_LOGF(LogRivermax, Log, "Due to resolution %dx%d, row data will be sent over multiple packets with varied sizes.", StreamOptions->AlignedResolution.X, StreamOptions->AlignedResolution.Y);
 				if (CVarRivermaxOutputMaximizePacketSize.GetValueOnAnyThread() >= 1)
 				{
 					StreamMemory.PayloadSize = GetMaximizedPayloadSize(FormatInfo.Sampling);
@@ -598,8 +598,8 @@ namespace UE::RivermaxCore::Private
 			}
 			else
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Could not find payload size for desired resolution %dx%d for desired pixel format."
-					"If the intention is to use non standard resolutions, users might want to enable multi-srd support via Rivermax.Output.EnableMultiSRD."), StreamOptions->AlignedResolution.X, StreamOptions->AlignedResolution.Y);
+				UE_LOGF(LogRivermax, Warning, "Could not find payload size for desired resolution %dx%d for desired pixel format."
+					"If the intention is to use non standard resolutions, users might want to enable multi-srd support via Rivermax.Output.EnableMultiSRD.", StreamOptions->AlignedResolution.X, StreamOptions->AlignedResolution.Y);
 				return false;
 			}
 		}
@@ -681,7 +681,7 @@ namespace UE::RivermaxCore::Private
 			DataMemory = CachedAPI->rmx_output_media_get_dup_sub_block(&Block, StreamMemory.DataBlockID);
 			if (DataMemory == nullptr)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Faild to get payload memory block. Output stream won't be created."));
+				UE_LOGF(LogRivermax, Warning, "Faild to get payload memory block. Output stream won't be created.");
 				return false;
 			}
 
@@ -708,7 +708,7 @@ namespace UE::RivermaxCore::Private
 			HeaderMemory = CachedAPI->rmx_output_media_get_dup_sub_block(&Block, StreamMemory.HeaderBlockID);
 			if (HeaderMemory == nullptr)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to get header memory block. Output stream won't be created."));
+				UE_LOGF(LogRivermax, Warning, "Failed to get header memory block. Output stream won't be created.");
 				return false;
 			}
 			StreamMemory.RTPHeaders[BlockIndex] = MakeShareable(
@@ -774,8 +774,8 @@ namespace UE::RivermaxCore::Private
 					// Would require more than two SRDs, which is unsupported
 					if (LineSize > BytesPerRowU32)
 					{
-						UE_LOG(LogRivermax, Warning,
-							TEXT("Unsupported resolution/payload: packet crosses more than 2 lines (needs >2 SRD). Res=%dx%d Spill=%u BytesPerRow=%u Payload=%u"),
+						UE_LOGF(LogRivermax, Warning,
+							"Unsupported resolution/payload: packet crosses more than 2 lines (needs >2 SRD). Res=%dx%d Spill=%u BytesPerRow=%u Payload=%u",
 							StreamOptions->AlignedResolution.X, StreamOptions->AlignedResolution.Y, LineSize, BytesPerRowU32, ThisPayloadSize);
 						return false;
 					}
@@ -862,7 +862,7 @@ namespace UE::RivermaxCore::Private
 		}
 		else
 		{
-			UE_LOG(LogRivermax, Error, TEXT("Invalid frame size detected while stream was active. Shutting down."));
+			UE_LOGF(LogRivermax, Error, "Invalid frame size detected while stream was active. Shutting down.");
 			Listener->OnStreamError();
 			Stop();
 		}
@@ -884,7 +884,7 @@ namespace UE::RivermaxCore::Private
 			const ERHIInterfaceType RHIType = RHIGetInterfaceType();
 			if (RHIType != ERHIInterfaceType::D3D12)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Can't initialize output to use GPUDirect. RHI is %d but only Dx12 is supported at the moment."), RHIType);
+				UE_LOGF(LogRivermax, Warning, "Can't initialize output to use GPUDirect. RHI is %d but only Dx12 is supported at the moment.", RHIType);
 				bTryGPUDirect = false;
 			}
 		}
@@ -1039,7 +1039,7 @@ namespace UE::RivermaxCore::Private
 			++CurrentFrame->PacketCounter;
 		}
 
-		//UE_LOG(LogRivermax, Log, TEXT("Packets Processed: %d, Packets per chunk: %d, ChunkNum: %d"), PacketIndex, StreamMemory.PacketsPerChunk, CurrentFrame->ChunkNumber);
+		//UE_LOGF(LogRivermax, Log, "Packets Processed: %d, Packets per chunk: %d, ChunkNum: %d", PacketIndex, StreamMemory.PacketsPerChunk, CurrentFrame->ChunkNumber);
 
 	}
 
@@ -1061,7 +1061,7 @@ namespace UE::RivermaxCore::Private
 		StreamDescription.Appendf(TEXT("Alignment = %s, "), LexToString(Options.AlignmentMode));
 		StreamDescription.Appendf(TEXT("Framelocking = %s."), LexToString(Options.FrameLockingMode));
 
-		UE_LOG(LogRivermax, Display, TEXT("%s"), *FString(StreamDescription));
+		UE_LOGF(LogRivermax, Display, "%ls", *FString(StreamDescription));
 	}
 
 	bool FRivermaxOutputStreamVideo::ReserveFrame(uint64 FrameCounter) const

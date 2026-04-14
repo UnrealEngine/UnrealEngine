@@ -70,7 +70,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogElectraPlayerPlugin, Log, TEXT("Dummy Dynamic RHI detected. Electra Player plugin is not initialized."));
+					UE_LOGF(LogElectraPlayerPlugin, Log, "Dummy Dynamic RHI detected. Electra Player plugin is not initialized.");
 				}
 			}
 		}

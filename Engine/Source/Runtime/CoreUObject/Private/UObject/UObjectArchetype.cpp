@@ -253,7 +253,7 @@ UObject* GetArchetypeImpl(const UObject* InObject, const FObjectArchetypeHelper:
 		UObject* ExpectedArchetype = FindArchetypeFromRequiredInfoImpl(InObject->GetClass(), InObject->GetOuter(), InObject->GetFName(), InObject->GetFlags(), bUseUpToDateClass, Policy);
 		if (ExpectedArchetype != Archetype)
 		{
-			UE_LOG(LogClass, Fatal, TEXT("Cached archetype mismatch, expected: %s, cached: %s"), *GetFullNameSafe(ExpectedArchetype), *GetFullNameSafe(Archetype));
+			UE_LOGF(LogClass, Fatal, "Cached archetype mismatch, expected: %ls, cached: %ls", *GetFullNameSafe(ExpectedArchetype), *GetFullNameSafe(Archetype));
 		}
 #endif // UE_VERIFY_CACHED_ARCHETYPE
 	}

@@ -57,7 +57,7 @@ bool FNetworkServiceDiscoveryWindows::LoadDnsApi()
 	HMODULE hDnsApi = LoadLibraryW(L"dnsapi.dll");
 	if (!hDnsApi)
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("Windows: Failed to load dnsapi.dll — DNS-SD will not be available"));
+		UE_LOGF(LogNetworkServiceDiscovery, Warning, "Windows: Failed to load dnsapi.dll — DNS-SD will not be available");
 		return false;
 	}
 
@@ -66,7 +66,7 @@ bool FNetworkServiceDiscoveryWindows::LoadDnsApi()
 		p##Name = reinterpret_cast<Fn##Name>(GetProcAddress(hDnsApi, #Name)); \
 		if (!p##Name) \
 		{ \
-			UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("Windows: dnsapi.dll missing export '%s' — DNS-SD will not be available"), TEXT(#Name)); \
+			UE_LOGF(LogNetworkServiceDiscovery, Warning, "Windows: dnsapi.dll missing export '%ls' — DNS-SD will not be available", TEXT(#Name)); \
 			FreeLibrary(hDnsApi); \
 			return false; \
 		}
@@ -87,7 +87,7 @@ bool FNetworkServiceDiscoveryWindows::LoadDnsApi()
 	// Intentionally never FreeLibrary — the DLL must stay loaded for the
 	// lifetime of the process since async callbacks reference its code.
 	bDnsApiLoaded = true;
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Windows: dnsapi.dll loaded successfully"));
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: dnsapi.dll loaded successfully");
 	return true;
 }
 
@@ -182,7 +182,7 @@ static void WINAPI NSD_RegisterCallback(DWORD Status, PVOID Context, PDNS_SERVIC
 		}
 		Info.bIsResolved = true;
 
-		UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Windows: Service registered '%s'"), *Info.ServiceName);
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Service registered '%ls'", *Info.ServiceName);
 
 		// Store the callback's DNS_SERVICE_INSTANCE as ActualInstance — it has the real
 		// registered name (which may differ from what we requested due to mDNS conflict
@@ -225,7 +225,7 @@ static void WINAPI NSD_RegisterCallback(DWORD Status, PVOID Context, PDNS_SERVIC
 	else
 	{
 		FString ErrorMsg = FString::Printf(TEXT("Windows: Registration failed with error %u"), Status);
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("%s"), *ErrorMsg);
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "%ls", *ErrorMsg);
 
 		AsyncTask(ENamedThreads::GameThread, [Self, AliveFlag, ErrorMsg]()
 		{
@@ -251,7 +251,7 @@ static void WINAPI NSD_BrowseCallback(DWORD Status, PVOID Context, PDNS_RECORD p
 		if (Status != ERROR_SUCCESS && Status != ERROR_CANCELLED)
 		{
 			FString ErrorMsg = FString::Printf(TEXT("Windows: Browse callback error %u"), Status);
-			UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogNetworkServiceDiscovery, Warning, "%ls", *ErrorMsg);
 
 			AsyncTask(ENamedThreads::GameThread, [Self, AliveFlag, ErrorMsg]()
 			{
@@ -271,7 +271,7 @@ static void WINAPI NSD_BrowseCallback(DWORD Status, PVOID Context, PDNS_RECORD p
 			Info.ServiceName = FString(pRecord->Data.PTR.pNameHost);
 			FoundServices.Add(Info);
 
-			UE_LOG(LogNetworkServiceDiscovery, Verbose, TEXT("Windows: Browse found '%s'"), *Info.ServiceName);
+			UE_LOGF(LogNetworkServiceDiscovery, Verbose, "Windows: Browse found '%ls'", *Info.ServiceName);
 		}
 	}
 
@@ -340,7 +340,7 @@ static void WINAPI NSD_ResolveCallback(DWORD Status, PVOID Context, PDNS_SERVICE
 		if (Status != ERROR_SUCCESS && Status != ERROR_CANCELLED)
 		{
 			FString ErrorMsg = FString::Printf(TEXT("Windows: Resolve failed with error %u"), Status);
-			UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogNetworkServiceDiscovery, Warning, "%ls", *ErrorMsg);
 
 			AsyncTask(ENamedThreads::GameThread, [Self, AliveFlag, ErrorMsg]()
 			{
@@ -381,7 +381,7 @@ static void WINAPI NSD_ResolveCallback(DWORD Status, PVOID Context, PDNS_SERVICE
 		}
 	}
 
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Windows: Resolved '%s' -> %s:%d"), *Info.ServiceName, *Info.Address, Info.Port);
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Resolved '%ls' -> %ls:%d", *Info.ServiceName, *Info.Address, Info.Port);
 
 	AsyncTask(ENamedThreads::GameThread, [Self, AliveFlag, Info]()
 	{
@@ -471,7 +471,7 @@ bool FNetworkServiceDiscoveryWindows::RegisterService(const FString& ServiceName
 
 	if (!pInstance)
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("Windows: DnsServiceConstructInstance failed"));
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "Windows: DnsServiceConstructInstance failed");
 		return false;
 	}
 
@@ -499,7 +499,7 @@ bool FNetworkServiceDiscoveryWindows::RegisterService(const FString& ServiceName
 
 	if (Result != DNS_REQUEST_PENDING && Result != ERROR_SUCCESS)
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("Windows: DnsServiceRegister failed with error %u"), Result);
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "Windows: DnsServiceRegister failed with error %u", Result);
 		pDnsServiceFreeInstance(pInstance);
 		delete pCancel;
 		delete RegCtx;
@@ -514,7 +514,7 @@ bool FNetworkServiceDiscoveryWindows::RegisterService(const FString& ServiceName
 	Reg.Generation = RegistrationGeneration;
 	Registrations.Add(ServiceName, Reg);
 
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Windows: Registering service '%s' on port %d"), *InstanceName, Port);
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Registering service '%ls' on port %d", *InstanceName, Port);
 	return true;
 }
 
@@ -630,7 +630,7 @@ bool FNetworkServiceDiscoveryWindows::StartDiscovery(const FString& ServiceType)
 
 	if (Result != DNS_REQUEST_PENDING && Result != ERROR_SUCCESS)
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("Windows: DnsServiceBrowse failed with error %u"), Result);
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "Windows: DnsServiceBrowse failed with error %u", Result);
 		delete pCancel;
 		delete static_cast<TSharedPtr<FBrowseContext>*>(Request.pQueryContext);
 		return false;
@@ -647,7 +647,7 @@ bool FNetworkServiceDiscoveryWindows::StartDiscovery(const FString& ServiceType)
 		ReBrowseIntervalSeconds,
 		[this](float DeltaTime) { return OnReBrowseTick(DeltaTime); });
 
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Windows: Started browsing for '%s'"), *BrowseQueryName);
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Started browsing for '%ls'", *BrowseQueryName);
 	return true;
 }
 
@@ -713,7 +713,7 @@ bool FNetworkServiceDiscoveryWindows::OnReBrowseTick(float DeltaTime)
 
 		for (const FNetworkServiceInfo& Lost : LostServices)
 		{
-			UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Windows: Service lost '%s' (not seen in re-browse)"), *Lost.ServiceName);
+			UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: Service lost '%ls' (not seen in re-browse)", *Lost.ServiceName);
 			OnServiceLostDelegate.Broadcast(Lost);
 		}
 	}
@@ -798,7 +798,7 @@ void FNetworkServiceDiscoveryWindows::ResolveService(const FNetworkServiceInfo& 
 
 	if (Result != DNS_REQUEST_PENDING && Result != ERROR_SUCCESS)
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("Windows: DnsServiceResolve failed with error %u"), Result);
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "Windows: DnsServiceResolve failed with error %u", Result);
 
 		FScopeLock Lock(&ResolveLock);
 		PendingResolveCancels.Remove(pCancel);

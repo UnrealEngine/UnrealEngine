@@ -36,7 +36,7 @@ void UInstancedActorsRuntimeRemovalProcessor::ConfigureQueries(const TSharedRef<
 		}
 		else
 		{
-			UE_LOG(LogInstancedActors, Error, TEXT("Misconfigured UInstancedActorsSubsystem subclass"));
+			UE_LOGF(LogInstancedActors, Error, "Misconfigured UInstancedActorsSubsystem subclass");
 		}
 	}
 }

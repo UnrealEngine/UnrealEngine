@@ -25,7 +25,7 @@ TSharedPtr<SWidget> FVariantManagerStringPropertyNode::GetPropertyValueWidget()
 {
 	if (PropertyValues.Num() < 1)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("PropertyNode has no UPropertyValues!"));
+		UE_LOGF(LogVariantManager, Error, "PropertyNode has no UPropertyValues!");
 		return SNew(SBox);
 	}
 
@@ -36,13 +36,13 @@ TSharedPtr<SWidget> FVariantManagerStringPropertyNode::GetPropertyValueWidget()
 	{
 		if (!PropertyValue.IsValid())
 		{
-			UE_LOG(LogVariantManager, Error, TEXT("PropertyValue was invalid!"));
+			UE_LOGF(LogVariantManager, Error, "PropertyValue was invalid!");
 			return SNew(SBox);
 		}
 
 		if (PropertyValue.Get()->GetPropertyPathHash() != FirstPropHash)
 		{
-			UE_LOG(LogVariantManager, Error, TEXT("A PropertyNode's PropertyValue array describes properties with different paths!"));
+			UE_LOGF(LogVariantManager, Error, "A PropertyNode's PropertyValue array describes properties with different paths!");
 			return SNew(SBox);
 		}
 	}

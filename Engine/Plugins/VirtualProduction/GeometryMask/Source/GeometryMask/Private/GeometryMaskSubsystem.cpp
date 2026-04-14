@@ -41,7 +41,7 @@ void UGeometryMaskSubsystem::Update(UWorld* InWorld, FSceneViewFamily& InViewFam
 		return;
 	}
 
-	UE_LOG(LogGeometryMask, VeryVerbose, TEXT("UGeometryMaskSubsystem::Update World: %s, Num. Views: %u"), *InWorld->GetName(), InViewFamily.Views.Num());
+	UE_LOGF(LogGeometryMask, VeryVerbose, "UGeometryMaskSubsystem::Update World: %ls, Num. Views: %u", *InWorld->GetName(), InViewFamily.Views.Num());
 
 	if (UGeometryMaskWorldSubsystem* Subsystem = InWorld->GetSubsystem<UGeometryMaskWorldSubsystem>())
 	{

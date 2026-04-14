@@ -391,7 +391,7 @@ void SSourceControlReview::PostComment(FReviewComment& Comment)
 		{
 			if (!ErrorMessage.IsEmpty())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("IReviewCommentsAPI::PostComment Error: %s"), *ErrorMessage)
+				UE_LOGF(LogSourceControl, Error, "IReviewCommentsAPI::PostComment Error: %ls", *ErrorMessage)
 				return;
 			}
 			// notify listeners that the comment successfully posted
@@ -424,7 +424,7 @@ void SSourceControlReview::EditComment(FReviewComment& Comment)
 		{
 			if (!ErrorMessage.IsEmpty())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("IReviewCommentsAPI::EditComment Error: %s"), *ErrorMessage)
+				UE_LOGF(LogSourceControl, Error, "IReviewCommentsAPI::EditComment Error: %ls", *ErrorMessage)
 			}
 		}));
 }
@@ -684,7 +684,7 @@ void SSourceControlReview::OnGetReviewTopic(const FReviewTopic& Topic, const FSt
 		// if a review wasn't found, we'll display a button to create a review
 		if (ErrorMessage != TEXT("Review Not Found"))
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("IReviewCommentsAPI::GetReviewTopicForCL Error: %s"), *ErrorMessage);
+			UE_LOGF(LogSourceControl, Error, "IReviewCommentsAPI::GetReviewTopicForCL Error: %ls", *ErrorMessage);
 		}
 		
 		// skip loading comments
@@ -716,7 +716,7 @@ void SSourceControlReview::OnGetReviewComments(const TArray<FReviewComment>& Com
 	bReviewCommentsDirty = false;
 	if (!ErrorMessage.IsEmpty())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("IReviewCommentsAPI::GetComments Error: %s"), *ErrorMessage)
+		UE_LOGF(LogSourceControl, Error, "IReviewCommentsAPI::GetComments Error: %ls", *ErrorMessage)
 		return;
 	}
 
@@ -1019,7 +1019,7 @@ void SSourceControlReview::SetFileSourceControlAction(TSharedPtr<FChangelistFile
 {
 	if (!ChangelistFileData.IsValid())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Unable to set revision control action information. No changelist file data"));
+		UE_LOGF(LogSourceControl, Error, "Unable to set revision control action information. No changelist file data");
 		return;
 	}
 
@@ -1053,7 +1053,7 @@ void SSourceControlReview::SetFileSourceControlAction(TSharedPtr<FChangelistFile
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Unable to parse revision control action information. '%s' diff will not be shown"), *ChangelistFileData->AssetName);
+		UE_LOGF(LogSourceControl, Error, "Unable to parse revision control action information. '%ls' diff will not be shown", *ChangelistFileData->AssetName);
 		ChangelistFileData->FileSourceControlAction = ESourceControlAction::Unset;
 	}
 }

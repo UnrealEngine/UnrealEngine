@@ -327,7 +327,7 @@ struct FHairGeometryCache
 			static bool bWarningIssued = false;
 			if (!bWarningIssued)
 			{
-				UE_LOG(LogHairStrands, Warning, TEXT("GetOrAllocateCachedGeometry: RootResource LOD %d has no UniqueSectionIndices. Skipping."), InLODIndex);
+				UE_LOGF(LogHairStrands, Warning, "GetOrAllocateCachedGeometry: RootResource LOD %d has no UniqueSectionIndices. Skipping.", InLODIndex);
 				bWarningIssued = true;
 			}
 			return;
@@ -414,8 +414,8 @@ struct FHairGeometryCache
 				}
 				check(UpdateSection.BoneBuffer);
 
-				UE_CLOG(!UpdateSection.BoneBuffer, LogHairStrands, Error,
-					TEXT("Failed to get bone buffer from mesh object for hair skin cache. MeshObject: %s, LOD: %d, Section: %d, IsGPUSkinMesh %d, IsSectionValid %d"),
+				UE_CLOGF(!UpdateSection.BoneBuffer, LogHairStrands, Error,
+					"Failed to get bone buffer from mesh object for hair skin cache. MeshObject: %ls, LOD: %d, Section: %d, IsGPUSkinMesh %d, IsSectionValid %d",
 					*InMeshObject->GetDebugName().ToString(), InLODIndex, SectionIndex, InMeshObject->IsGPUSkinMesh() ? 1 : 0, Section.IsValid() ? 1 : 0);
 			}
 		}

@@ -25,7 +25,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogSyncServer, Log, All);
 
 void ShutdownConcertSyncServer(const FString& ServiceFriendlyName)
 {
-	UE_LOG(LogSyncServer, Display, TEXT("%s Shutdown"), *ServiceFriendlyName);
+	UE_LOGF(LogSyncServer, Display, "%ls Shutdown", *ServiceFriendlyName);
 
 	// Allow the game thread to finish processing any latent tasks.
 	// They will be relying on what we are going to shutdown...
@@ -59,7 +59,7 @@ int32 ConcertSyncServerLoop(const TCHAR* CommandLine, const FConcertSyncServerLo
 
 	if (Result < 0)
 	{
-		UE_LOG(LogSyncServer, Error, TEXT("EngineLoop PreInit failed!"));
+		UE_LOGF(LogSyncServer, Error, "EngineLoop PreInit failed!");
 
 		ShutdownConcertSyncServer(InitArgs.ServiceFriendlyName);
 
@@ -69,7 +69,7 @@ int32 ConcertSyncServerLoop(const TCHAR* CommandLine, const FConcertSyncServerLo
 	if (InitArgs.bShowConsole)
 	{
 		GLogConsole->Show(true);
-		UE_LOG(LogSyncServer, Display, TEXT( "Launch : %s" ), CommandLine);
+		UE_LOGF(LogSyncServer, Display, "Launch : %ls", CommandLine);
 	}
 
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
@@ -90,7 +90,7 @@ int32 ConcertSyncServerLoop(const TCHAR* CommandLine, const FConcertSyncServerLo
 
 	if (!IConcertSyncServerModule::IsAvailable())
 	{
-		UE_LOG(LogSyncServer, Error, TEXT("ConcertSyncServer Module is needed for proper execution. Initialization failed!"));
+		UE_LOGF(LogSyncServer, Error, "ConcertSyncServer Module is needed for proper execution. Initialization failed!");
 
 		ShutdownConcertSyncServer(InitArgs.ServiceFriendlyName);
 
@@ -111,7 +111,7 @@ int32 ConcertSyncServerLoop(const TCHAR* CommandLine, const FConcertSyncServerLo
 
 	if (!ServerConfig)
 	{
-		UE_LOG(LogSyncServer, Error, TEXT("%s Configuration Failed!"), *InitArgs.ServiceFriendlyName);
+		UE_LOGF(LogSyncServer, Error, "%ls Configuration Failed!", *InitArgs.ServiceFriendlyName);
 		
 		ShutdownConcertSyncServer(InitArgs.ServiceFriendlyName);
 
@@ -132,8 +132,8 @@ int32 ConcertSyncServerLoop(const TCHAR* CommandLine, const FConcertSyncServerLo
 
 	if (!bUdpEnabled && !bQuicEnabled)
 	{
-		UE_LOG(LogSyncServer, Error, TEXT("The 'UDP Messaging' and 'QUIC Messaging' plugins are disabled. "
-			"The Concert server only supports UDP/QUIC protocol."));
+		UE_LOGF(LogSyncServer, Error, "The 'UDP Messaging' and 'QUIC Messaging' plugins are disabled. "
+			"The Concert server only supports UDP/QUIC protocol.");
 
 		ShutdownConcertSyncServer(InitArgs.ServiceFriendlyName);
 
@@ -166,12 +166,12 @@ int32 ConcertSyncServerLoop(const TCHAR* CommandLine, const FConcertSyncServerLo
 					bSuccess = ConcertServer->RestoreSession(ArchivedSessionId, SessionInfo, FConcertSessionFilter(), FailureReason).IsValid();
 					if (!bSuccess)
 					{
-						UE_LOG(LogSyncServer, Error, TEXT("%s failed to restore archived session '%s' due to '%s'. Creating new session instead..."), *InitArgs.ServiceFriendlyName, *ServerConfig->DefaultSessionToRestore, *FailureReason.ToString());
+						UE_LOGF(LogSyncServer, Error, "%ls failed to restore archived session '%ls' due to '%ls'. Creating new session instead...", *InitArgs.ServiceFriendlyName, *ServerConfig->DefaultSessionToRestore, *FailureReason.ToString());
 					}
 				}
 				else
 				{
-					UE_LOG(LogSyncServer, Error, TEXT("%s could not find archived session '%s' to restore. Creating new session instead..."), *InitArgs.ServiceFriendlyName, *ServerConfig->DefaultSessionToRestore);
+					UE_LOGF(LogSyncServer, Error, "%ls could not find archived session '%ls' to restore. Creating new session instead...", *InitArgs.ServiceFriendlyName, *ServerConfig->DefaultSessionToRestore);
 				}
 			}
 
@@ -181,13 +181,13 @@ int32 ConcertSyncServerLoop(const TCHAR* CommandLine, const FConcertSyncServerLo
 				bSuccess = ConcertServer->CreateSession(SessionInfo, FailureReason).IsValid();
 				if (!bSuccess)
 				{
-					UE_LOG(LogSyncServer, Error, TEXT("%s failed to create session '%s' due to '%s'."), *InitArgs.ServiceFriendlyName, *ServerConfig->DefaultSessionName, *FailureReason.ToString());
+					UE_LOGF(LogSyncServer, Error, "%ls failed to create session '%ls' due to '%ls'.", *InitArgs.ServiceFriendlyName, *ServerConfig->DefaultSessionName, *FailureReason.ToString());
 				}
 			}
 		}
 	}
 
-	UE_LOG(LogSyncServer, Display, TEXT("%s Initialized (Name: %s, Version: %d.%d, Role: %s)"), *InitArgs.ServiceFriendlyName, *ConcertSyncServer->GetConcertServer()->GetServerInfo().ServerName, ENGINE_MAJOR_VERSION, ENGINE_MINOR_VERSION, *ConcertSyncServer->GetConcertServer()->GetRole());
+	UE_LOGF(LogSyncServer, Display, "%ls Initialized (Name: %ls, Version: %d.%d, Role: %ls)", *InitArgs.ServiceFriendlyName, *ConcertSyncServer->GetConcertServer()->GetServerInfo().ServerName, ENGINE_MAJOR_VERSION, ENGINE_MINOR_VERSION, *ConcertSyncServer->GetConcertServer()->GetRole());
 	InitArgs.PostInitServerLoop.Broadcast(ConcertSyncServer.ToSharedRef());
 
 	double LastTime = FPlatformTime::Seconds();

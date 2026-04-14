@@ -49,7 +49,7 @@ void FEOSAudioDevicePool::RefreshAudioDevices(const FOnAudioDevicePoolRefreshAud
 	{
 		if (!InResult.IsSuccess())
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("RefreshAudioInputDevicesCompletionDelegate failed, Result=[%s]"), *LexToString(InResult));
+			UE_LOGF(LogEOSVoiceChat, Warning, "RefreshAudioInputDevicesCompletionDelegate failed, Result=[%ls]", *LexToString(InResult));
 
 			RefreshAudioDevicesState->Result = InResult;
 		}
@@ -58,7 +58,7 @@ void FEOSAudioDevicePool::RefreshAudioDevices(const FOnAudioDevicePoolRefreshAud
 	{
 		if (!InResult.IsSuccess())
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("RefreshAudioOutputDevicesCompletionDelegate failed, Result=[%s]"), *LexToString(InResult));
+			UE_LOGF(LogEOSVoiceChat, Warning, "RefreshAudioOutputDevicesCompletionDelegate failed, Result=[%ls]", *LexToString(InResult));
 
 			RefreshAudioDevicesState->Result = InResult;
 		}
@@ -69,7 +69,7 @@ void FEOSAudioDevicePool::RefreshAudioInputDevices(const FOnAudioDevicePoolRefre
 {
 	CachedInputDeviceInfos = GetRtcInputDeviceInfos(DefaultInputDeviceInfoIdx);
 
-	UE_LOG(LogEOSVoiceChat, Verbose, TEXT("RefreshAudioInputDevices InputDeviceInfos=[%s] DefaultInputDeviceInfoIdx=[%d]"), *FString::JoinBy(CachedInputDeviceInfos, TEXT(", "), &FVoiceChatDeviceInfo::ToDebugString), DefaultInputDeviceInfoIdx);
+	UE_LOGF(LogEOSVoiceChat, Verbose, "RefreshAudioInputDevices InputDeviceInfos=[%ls] DefaultInputDeviceInfoIdx=[%d]", *FString::JoinBy(CachedInputDeviceInfos, TEXT(", "), &FVoiceChatDeviceInfo::ToDebugString), DefaultInputDeviceInfoIdx);
 
 	Delegate.ExecuteIfBound(FVoiceChatResult::CreateSuccess());
 }
@@ -78,7 +78,7 @@ void FEOSAudioDevicePool::RefreshAudioOutputDevices(const FOnAudioDevicePoolRefr
 {
 	CachedOutputDeviceInfos = GetRtcOutputDeviceInfos(DefaultOutputDeviceInfoIdx);
 
-	UE_LOG(LogEOSVoiceChat, Verbose, TEXT("RefreshAudioOutputDevices OutputDeviceInfos=[%s] DefaultOutputDeviceInfoIdx=[%d]"), *FString::JoinBy(CachedOutputDeviceInfos, TEXT(", "), &FVoiceChatDeviceInfo::ToDebugString), DefaultOutputDeviceInfoIdx);
+	UE_LOGF(LogEOSVoiceChat, Verbose, "RefreshAudioOutputDevices OutputDeviceInfos=[%ls] DefaultOutputDeviceInfoIdx=[%d]", *FString::JoinBy(CachedOutputDeviceInfos, TEXT(", "), &FVoiceChatDeviceInfo::ToDebugString), DefaultOutputDeviceInfoIdx);
 
 	Delegate.ExecuteIfBound(FVoiceChatResult::CreateSuccess());
 }
@@ -116,13 +116,13 @@ TArray<FVoiceChatDeviceInfo> FEOSAudioDevicePool::GetRtcInputDeviceInfos(int32& 
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("EOS_RTCAudio_GetAudioInputDeviceByIndex failed: DevicesInfo=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "EOS_RTCAudio_GetAudioInputDeviceByIndex failed: DevicesInfo=nullptr");
 		}
 	}
 
 	if (Count == 0)
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("EOS_RTCAudio_GetAudioInputDevicesCount failed: DevicesCount=0"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "EOS_RTCAudio_GetAudioInputDevicesCount failed: DevicesCount=0");
 	}
 
 	return InputDeviceInfos;
@@ -162,13 +162,13 @@ TArray<FVoiceChatDeviceInfo> FEOSAudioDevicePool::GetRtcOutputDeviceInfos(int32&
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("EOS_RTCAudio_GetAudioOutputDeviceByIndex failed: DevicesInfo=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "EOS_RTCAudio_GetAudioOutputDeviceByIndex failed: DevicesInfo=nullptr");
 		}
 	}
 
 	if (Count == 0)
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("EOS_RTCAudio_GetAudioOutputDevicesCount failed: DevicesCount=0"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "EOS_RTCAudio_GetAudioOutputDevicesCount failed: DevicesCount=0");
 	}
 
 	return OutputDeviceInfos;

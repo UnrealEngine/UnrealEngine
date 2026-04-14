@@ -54,7 +54,7 @@ UE::FStateGraphPtr FStateGraphManagerTracked::Create(const FString& ContextName)
 {
 	if (StateGraphs.Find(ContextName))
 	{
-		UE_LOG(LogStateGraph, Warning, TEXT("Failed to add duplicate state graph for context: %s"), *ContextName);
+		UE_LOGF(LogStateGraph, Warning, "Failed to add duplicate state graph for context: %ls", *ContextName);
 		return nullptr;
 	}
 
@@ -76,7 +76,7 @@ void FStateGraphManagerTracked::Remove(const FString& ContextName)
 {
 	if (StateGraphs.Remove(ContextName) == 0)
 	{
-		UE_LOG(LogStateGraph, Warning, TEXT("Failed to remove state graph for context: %s"), *ContextName);
+		UE_LOGF(LogStateGraph, Warning, "Failed to remove state graph for context: %ls", *ContextName);
 	}
 }
 

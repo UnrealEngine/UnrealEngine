@@ -107,7 +107,7 @@ void UNetActorFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjec
 	AActor* Actor = Cast<AActor>(Context.Object);
 	if (!Actor)
 	{
-		UE_LOG(LogIris, Error, TEXT("UNetActorFactory only supports AActor derived classes. Got %s"), ToCStr(GetNameSafe(Context.Object ? Context.Object->GetClass() : nullptr)));
+		UE_LOGF(LogIris, Error, "UNetActorFactory only supports AActor derived classes. Got %ls", ToCStr(GetNameSafe(Context.Object ? Context.Object->GetClass() : nullptr)));
 		ensureMsgf(false, TEXT("UNetActorFactory only supports AActor derived classes. Got %s"), ToCStr(GetNameSafe(Context.Object ? Context.Object->GetClass() : nullptr)));
 		return;
 	}

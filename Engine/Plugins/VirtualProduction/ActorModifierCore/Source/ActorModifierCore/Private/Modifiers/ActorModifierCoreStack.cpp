@@ -88,7 +88,7 @@ void UActorModifierCoreStack::SetModifierProfiling(bool bInProfiling)
 {
 	bModifierProfiling = bInProfiling;
 
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Profiling %s")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Profiling %ls"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString()
@@ -666,7 +666,7 @@ UActorModifierCoreBase* UActorModifierCoreStack::CloneModifier(FActorModifierCor
 		}
 	}
 
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Clone modifier %s")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Clone modifier %ls"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString()
@@ -849,7 +849,7 @@ UActorModifierCoreBase* UActorModifierCoreStack::InsertModifier(FActorModifierCo
 		}
 	}
 
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Insert modifier %s")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Insert modifier %ls"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString()
@@ -1112,7 +1112,7 @@ bool UActorModifierCoreStack::MoveModifier(FActorModifierCoreStackMoveOp& InMove
 
 	Modifiers.Insert(InMoveOp.MoveModifier, MoveIdx);
 
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Move modifier %s")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Move modifier %ls"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString()
@@ -1230,7 +1230,7 @@ bool UActorModifierCoreStack::RemoveModifier(FActorModifierCoreStackRemoveOp& In
 		}
 	}
 
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Remove modifier %s")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Remove modifier %ls"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString()
@@ -1540,7 +1540,7 @@ void UActorModifierCoreStack::CheckModifierOptimization(bool bInInvalidateAll)
 					// Only log when we invalidate all and recheck optimization
 					if (bInInvalidateAll)
 					{
-						UE_LOG(LogActorModifierCore, Log, TEXT("[%s][%s][%s] Optimization possible for modifier %s : %s")
+						UE_LOGF(LogActorModifierCore, Log, "[%ls][%ls][%ls] Optimization possible for modifier %ls : %ls"
 							, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 							, *GetNameSafe(GetClass())
 							, *GetModifierName().ToString()
@@ -1575,7 +1575,7 @@ void UActorModifierCoreStack::CheckModifierOptimization(bool bInInvalidateAll)
 					// Only log when we invalidate all and recheck optimization
 					if (bInInvalidateAll)
 					{
-						UE_LOG(LogActorModifierCore, Log, TEXT("[%s][%s][%s] Optimization possible for modifier %s : %s")
+						UE_LOGF(LogActorModifierCore, Log, "[%ls][%ls][%ls] Optimization possible for modifier %ls : %ls"
 							, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 							, *GetNameSafe(GetClass())
 							, *GetModifierName().ToString()
@@ -1737,7 +1737,7 @@ void UActorModifierCoreStack::OnModifierDirty(UActorModifierCoreBase* DirtyModif
 		return;
 	}
 
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Modifier %s marked dirty")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Modifier %ls marked dirty"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString()
@@ -1754,7 +1754,7 @@ void UActorModifierCoreStack::OnModifierDirty(UActorModifierCoreBase* DirtyModif
 		return;
 	}
 
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Executing modifier root stack")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Executing modifier root stack"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString());

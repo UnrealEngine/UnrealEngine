@@ -27,13 +27,13 @@ int32 UResaveSoundWaveLoudnessCommandlet::Main(const FString& Params)
 	const int32 Result = Super::Main(Params);
 
 	// Report migration summary.
-	UE_LOG(LogWaveformEditor, Display, TEXT(""));
-	UE_LOG(LogWaveformEditor, Display, TEXT("=== SoundWave Loudness Migration Summary ==="));
-	UE_LOG(LogWaveformEditor, Display, TEXT("  Migrated : %d (loudness computed and package resaved)"), NumMigrated);
-	UE_LOG(LogWaveformEditor, Display, TEXT("  Skipped  : %d (already had loudness data)"), NumSkipped);
-	UE_LOG(LogWaveformEditor, Display, TEXT("  Failed   : %d (could not read raw PCM data)"), NumFailed);
-	UE_LOG(LogWaveformEditor, Display, TEXT("  Total    : %d"), NumMigrated + NumSkipped + NumFailed);
-	UE_LOG(LogWaveformEditor, Display, TEXT("============================================="));
+	UE_LOGF(LogWaveformEditor, Display, "");
+	UE_LOGF(LogWaveformEditor, Display, "=== SoundWave Loudness Migration Summary ===");
+	UE_LOGF(LogWaveformEditor, Display, "  Migrated : %d (loudness computed and package resaved)", NumMigrated);
+	UE_LOGF(LogWaveformEditor, Display, "  Skipped  : %d (already had loudness data)", NumSkipped);
+	UE_LOGF(LogWaveformEditor, Display, "  Failed   : %d (could not read raw PCM data)", NumFailed);
+	UE_LOGF(LogWaveformEditor, Display, "  Total    : %d", NumMigrated + NumSkipped + NumFailed);
+	UE_LOGF(LogWaveformEditor, Display, "=============================================");
 
 	return Result;
 }
@@ -93,13 +93,13 @@ void UResaveSoundWaveLoudnessCommandlet::PerformAdditionalOperations(UObject* Ob
 	// Compute and apply loudness values using the shared analysis function.
 	if (!WaveformAnalysis::AnalyzeSoundWaveLoudness(SoundWave))
 	{
-		UE_LOG(LogWaveformEditor, Warning, TEXT("  FAILED: '%s' - could not analyze raw PCM data"), *SoundWave->GetPathName());
+		UE_LOGF(LogWaveformEditor, Warning, "  FAILED: '%ls' - could not analyze raw PCM data", *SoundWave->GetPathName());
 		NumFailed++;
 		return;
 	}
 
 	bSavePackage = true;
 
-	UE_LOG(LogWaveformEditor, Display, TEXT("  Migrated: '%s' (LUFS=%.1f, PeakDB=%.1f)"), *SoundWave->GetPathName(), SoundWave->LUFS, SoundWave->SamplePeakDB);
+	UE_LOGF(LogWaveformEditor, Display, "  Migrated: '%ls' (LUFS=%.1f, PeakDB=%.1f)", *SoundWave->GetPathName(), SoundWave->LUFS, SoundWave->SamplePeakDB);
 	NumMigrated++;
 }

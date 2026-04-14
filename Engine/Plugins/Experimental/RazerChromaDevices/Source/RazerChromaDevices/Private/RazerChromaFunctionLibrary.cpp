@@ -40,7 +40,7 @@ bool URazerChromaFunctionLibrary::PlayChromaAnimation(const URazerChromaAnimatio
 
 	if (!AnimToPlay)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Invalid AnimToPlay!"), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s] Invalid AnimToPlay!", __func__);
 		return false;
 	}
 
@@ -53,14 +53,14 @@ bool URazerChromaFunctionLibrary::PlayChromaAnimation(const URazerChromaAnimatio
 	const int32 LoadedAnimId = Module->FindOrLoadAnimationData(AnimToPlay);
 	if (LoadedAnimId == INDEX_NONE)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to load Chroma Animation %s"), __func__, *GetNameSafe(AnimToPlay));
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to load Chroma Animation %ls", __func__, *GetNameSafe(AnimToPlay));
 		return false;
 	}
 
 	const int32 ActiveAnimId = FRazerChromaEditorDynamicAPI::PlayAnimationWithId(LoadedAnimId, bLooping);
 
-	UE_CLOG(ActiveAnimId == INDEX_NONE, LogRazerChroma, Error, TEXT("[%hs] Failed to play animation!"), __func__);
-	UE_CLOG(ActiveAnimId != INDEX_NONE, LogRazerChroma, Verbose, TEXT("[%hs] Playing Razer Chroma Animation %s (%d)"), __func__, *GetNameSafe(AnimToPlay), ActiveAnimId);
+	UE_CLOGF(ActiveAnimId == INDEX_NONE, LogRazerChroma, Error, "[%s] Failed to play animation!", __func__);
+	UE_CLOGF(ActiveAnimId != INDEX_NONE, LogRazerChroma, Verbose, "[%s] Playing Razer Chroma Animation %ls (%d)", __func__, *GetNameSafe(AnimToPlay), ActiveAnimId);
 	
 	return (ActiveAnimId != INDEX_NONE);
 #else
@@ -78,7 +78,7 @@ bool URazerChromaFunctionLibrary::IsAnimationPlaying(const URazerChromaAnimation
 
 	if (!Anim)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Invalid AnimToStop!"), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s] Invalid AnimToStop!", __func__);
 		return false;
 	}
 
@@ -91,7 +91,7 @@ bool URazerChromaFunctionLibrary::IsAnimationPlaying(const URazerChromaAnimation
 	const int32 LoadedAnimId = Module->FindOrLoadAnimationData(Anim);
 	if (LoadedAnimId == INDEX_NONE)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to load Chroma Animation %s"), __func__, *GetNameSafe(Anim));
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to load Chroma Animation %ls", __func__, *GetNameSafe(Anim));
 		return false;
 	}
 
@@ -111,7 +111,7 @@ void URazerChromaFunctionLibrary::StopChromaAnimation(const URazerChromaAnimatio
 
 	if (!AnimToStop)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Invalid AnimToStop!"), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s] Invalid AnimToStop!", __func__);
 		return;
 	}
 
@@ -124,13 +124,13 @@ void URazerChromaFunctionLibrary::StopChromaAnimation(const URazerChromaAnimatio
 	const int32 LoadedAnimId = Module->FindOrLoadAnimationData(AnimToStop);
 	if (LoadedAnimId == INDEX_NONE)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to load Chroma Animation %s"), __func__, *GetNameSafe(AnimToStop));
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to load Chroma Animation %ls", __func__, *GetNameSafe(AnimToStop));
 		return;
 	}
 
 	FRazerChromaEditorDynamicAPI::StopAnimation(LoadedAnimId);
 
-	UE_LOG(LogRazerChroma, Verbose, TEXT("[%hs] Stopping Razer Chroma Animation %s (%d)"), __func__, *GetNameSafe(AnimToStop), LoadedAnimId);
+	UE_LOGF(LogRazerChroma, Verbose, "[%s] Stopping Razer Chroma Animation %ls (%d)", __func__, *GetNameSafe(AnimToStop), LoadedAnimId);
 #endif	// #if RAZER_CHROMA_SUPPORT
 }
 
@@ -144,7 +144,7 @@ void URazerChromaFunctionLibrary::PauseChromaAnimation(const URazerChromaAnimati
 
 	if (!AnimToPause)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Invalid AnimToPause!"), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s] Invalid AnimToPause!", __func__);
 		return;
 	}
 
@@ -157,12 +157,12 @@ void URazerChromaFunctionLibrary::PauseChromaAnimation(const URazerChromaAnimati
 	const int32 LoadedAnimId = Module->FindOrLoadAnimationData(AnimToPause);
 	if (LoadedAnimId == INDEX_NONE)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to load Chroma Animation %s"), __func__, *GetNameSafe(AnimToPause));
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to load Chroma Animation %ls", __func__, *GetNameSafe(AnimToPause));
 		return;
 	}
 
 	FRazerChromaEditorDynamicAPI::PauseAnimation(LoadedAnimId);
-	UE_LOG(LogRazerChroma, Verbose, TEXT("[%hs] Pausing Razer Chroma Animation %s (%d)"), __func__, *GetNameSafe(AnimToPause), LoadedAnimId);
+	UE_LOGF(LogRazerChroma, Verbose, "[%s] Pausing Razer Chroma Animation %ls (%d)", __func__, *GetNameSafe(AnimToPause), LoadedAnimId);
 #endif	// #if RAZER_CHROMA_SUPPORT
 }
 
@@ -176,7 +176,7 @@ bool URazerChromaFunctionLibrary::IsChromaAnimationPaused(const URazerChromaAnim
 
 	if (!Anim)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Invalid Anim!"), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s] Invalid Anim!", __func__);
 		return false;
 	}
 
@@ -189,7 +189,7 @@ bool URazerChromaFunctionLibrary::IsChromaAnimationPaused(const URazerChromaAnim
 	const int32 LoadedAnimId = Module->FindOrLoadAnimationData(Anim);
 	if (LoadedAnimId == INDEX_NONE)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to load Chroma Animation %s"), __func__, *GetNameSafe(Anim));
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to load Chroma Animation %ls", __func__, *GetNameSafe(Anim));
 		return false;
 	}
 	
@@ -209,7 +209,7 @@ void URazerChromaFunctionLibrary::ResumeChromaAnimation(const URazerChromaAnimat
 
 	if (!AnimToResume)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Invalid AnimToResume!"), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s] Invalid AnimToResume!", __func__);
 		return;
 	}
 	
@@ -222,7 +222,7 @@ void URazerChromaFunctionLibrary::ResumeChromaAnimation(const URazerChromaAnimat
 	const int32 LoadedAnimId = Module->FindOrLoadAnimationData(AnimToResume);
 	if (LoadedAnimId == INDEX_NONE)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to load Chroma Animation %s"), __func__, *GetNameSafe(AnimToResume));
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to load Chroma Animation %ls", __func__, *GetNameSafe(AnimToResume));
 		return;
 	}
 
@@ -252,7 +252,7 @@ void URazerChromaFunctionLibrary::SetIdleAnimation(const URazerChromaAnimationAs
 
 	if (!NewIdleAnimation)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Invalid NewIdleAnimation!"), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s] Invalid NewIdleAnimation!", __func__);
 		return;
 	}
 
@@ -267,7 +267,7 @@ void URazerChromaFunctionLibrary::SetIdleAnimation(const URazerChromaAnimationAs
 
 	if (LoadedAnimId == INDEX_NONE)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to load Idle Animation!"), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to load Idle Animation!", __func__);
 		return;
 	}
 
@@ -297,7 +297,7 @@ float URazerChromaFunctionLibrary::GetTotalDuration(const URazerChromaAnimationA
 
 	if (!Anim)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Invalid Anim!"), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s] Invalid Anim!", __func__);
 		return 0;
 	}
 
@@ -310,7 +310,7 @@ float URazerChromaFunctionLibrary::GetTotalDuration(const URazerChromaAnimationA
 	const int32 LoadedAnimId = Module->FindOrLoadAnimationData(Anim);
 	if (LoadedAnimId == INDEX_NONE)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to load Chroma Animation %s"), __func__, *GetNameSafe(Anim));
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to load Chroma Animation %ls", __func__, *GetNameSafe(Anim));
 		return 0;
 	}
 
@@ -379,7 +379,7 @@ void URazerChromaFunctionLibrary::SetAllDevicesStaticColor(const FColor& ColorTo
 		FRazerChromaEditorDynamicAPI::SetEffect(ChromaLinkId);	
 	}
 
-	UE_LOG(LogRazerChroma, Verbose, TEXT("[%hs] Set static light color to %s on device types %s"),
+	UE_LOGF(LogRazerChroma, Verbose, "[%s] Set static light color to %ls on device types %ls",
 		__func__,
 		*ColorToSet.ToString(),
 		*LexToString(DeviceTypes));

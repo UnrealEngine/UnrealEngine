@@ -255,7 +255,7 @@ bool FStateTreeModule::StartTraces(int32& OutTraceId)
 
 	if (UE::StateTree::Delegates::OnTracingStateChanged.IsBound())
 	{
-		UE_LOG(LogStateTree, Log, TEXT("StateTree traces enabled"));
+		UE_LOGF(LogStateTree, Log, "StateTree traces enabled");
 		UE::StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::TracesStarted);
 	}
 
@@ -299,7 +299,7 @@ void FStateTreeModule::StopTraces()
 
 	if (UE::StateTree::Delegates::OnTracingStateChanged.IsBound())
 	{
-		UE_LOG(LogStateTree, Log, TEXT("Stopping StateTree traces..."));
+		UE_LOGF(LogStateTree, Log, "Stopping StateTree traces...");
 		UE::StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::StoppingTrace);
 	}
 
@@ -323,7 +323,7 @@ void FStateTreeModule::StopTraces()
 
 	if (UE::StateTree::Delegates::OnTracingStateChanged.IsBound())
 	{
-		UE_LOG(LogStateTree, Log, TEXT("StateTree traces stopped"));
+		UE_LOGF(LogStateTree, Log, "StateTree traces stopped");
 		UE::StateTree::Delegates::OnTracingStateChanged.Broadcast(EStateTreeTraceStatus::TracesStopped);
 	}
 #endif // WITH_STATETREE_TRACE

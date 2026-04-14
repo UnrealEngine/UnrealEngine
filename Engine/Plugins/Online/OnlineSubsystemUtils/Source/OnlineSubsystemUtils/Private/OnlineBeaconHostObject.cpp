@@ -29,7 +29,7 @@ AOnlineBeaconClient* AOnlineBeaconHostObject::SpawnBeaconActor(UNetConnection* C
 		return BeaconActor;
 	}
 	
-	UE_LOG(LogBeacon, Warning, TEXT("Invalid client beacon actor class of type %s"), *GetBeaconType());
+	UE_LOGF(LogBeacon, Warning, "Invalid client beacon actor class of type %ls", *GetBeaconType());
 	return nullptr;
 }
 
@@ -41,7 +41,7 @@ void AOnlineBeaconHostObject::OnClientConnected(AOnlineBeaconClient* NewClientAc
 	}
 
 	UNetConnection* ActorConnection = NewClientActor->GetNetConnection();
-	UE_LOG(LogBeacon, Verbose, TEXT("OnClientConnected %s from (%s)"),
+	UE_LOGF(LogBeacon, Verbose, "OnClientConnected %ls from (%ls)",
 		*NewClientActor->GetName(),
 		ActorConnection ? *ActorConnection->LowLevelDescribe() : TEXT("NULL"));
 
@@ -59,7 +59,7 @@ void AOnlineBeaconHostObject::DisconnectClient(AOnlineBeaconClient* ClientActor)
 
 void AOnlineBeaconHostObject::NotifyClientDisconnected(AOnlineBeaconClient* LeavingClientActor)
 {
-	UE_LOG(LogBeacon, Verbose, TEXT("NotifyClientDisconnected %s"),
+	UE_LOGF(LogBeacon, Verbose, "NotifyClientDisconnected %ls",
 		LeavingClientActor ? *LeavingClientActor->GetName() : TEXT("NULL"));
 
 	// Remove from local list of clients

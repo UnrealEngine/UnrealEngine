@@ -108,12 +108,12 @@ void UBlendStackAnimNodeLibrary::BlendTo(const FAnimUpdateContext& Context,
 			}
 			else
 			{
-				UE_LOG(LogBlendStack, Warning, TEXT("UBlendStackAnimNodeLibrary::BlendTo called with an invalid context."));
+				UE_LOGF(LogBlendStack, Warning, "UBlendStackAnimNodeLibrary::BlendTo called with an invalid context.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogBlendStack, Warning, TEXT("UBlendStackAnimNodeLibrary::BlendTo called with an invalid type."));
+			UE_LOGF(LogBlendStack, Warning, "UBlendStackAnimNodeLibrary::BlendTo called with an invalid type.");
 		}
 	}
 }
@@ -157,12 +157,12 @@ void UBlendStackAnimNodeLibrary::BlendToWithSettings(const FAnimUpdateContext& C
 			}
 			else
 			{
-				UE_LOG(LogBlendStack, Warning, TEXT("UBlendStackAnimNodeLibrary::BlendToWithSettings called with an invalid context."));
+				UE_LOGF(LogBlendStack, Warning, "UBlendStackAnimNodeLibrary::BlendToWithSettings called with an invalid context.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogBlendStack, Warning, TEXT("UBlendStackAnimNodeLibrary::BlendToWithSettings called with an invalid type."));
+			UE_LOGF(LogBlendStack, Warning, "UBlendStackAnimNodeLibrary::BlendToWithSettings called with an invalid type.");
 		}
 	}
 }
@@ -174,7 +174,7 @@ UAnimationAsset* UBlendStackAnimNodeLibrary::GetCurrentAsset(const FBlendStackAn
 		return BlendStackNodePtr->GetAnimAsset();
 	}
 
-	UE_LOG(LogBlendStack, Warning, TEXT("UBlendStackAnimNodeLibrary::GetCurrentAsset called with an invalid type."));
+	UE_LOGF(LogBlendStack, Warning, "UBlendStackAnimNodeLibrary::GetCurrentAsset called with an invalid type.");
 	return nullptr;
 }
 
@@ -185,7 +185,7 @@ float UBlendStackAnimNodeLibrary::GetCurrentAssetTime(const FBlendStackAnimNodeR
 		return BlendStackNodePtr->GetCurrentAssetTime();
 	}
 
-	UE_LOG(LogBlendStack, Warning, TEXT("UBlendStackAnimNodeLibrary::GetCurrentAssetTime called with an invalid type."));
+	UE_LOGF(LogBlendStack, Warning, "UBlendStackAnimNodeLibrary::GetCurrentAssetTime called with an invalid type.");
 	return 0.0f;
 }
 
@@ -196,7 +196,7 @@ float UBlendStackAnimNodeLibrary::GetCurrentAssetTimeRemaining(const FBlendStack
 		return BlendStackNodePtr->GetCurrentAssetLength() - BlendStackNodePtr->GetCurrentAssetTimePlayRateAdjusted();
 	}
 
-	UE_LOG(LogBlendStack, Warning, TEXT("UBlendStackAnimNodeLibrary::GetCurrentAssetTimeRemaining called with an invalid type."));
+	UE_LOGF(LogBlendStack, Warning, "UBlendStackAnimNodeLibrary::GetCurrentAssetTimeRemaining called with an invalid type.");
 	return 0.0f;
 }
 
@@ -207,7 +207,7 @@ bool UBlendStackAnimNodeLibrary::IsCurrentAssetLooping(const FBlendStackAnimNode
 		return BlendStackNodePtr->IsLooping();
 	}
 
-	UE_LOG(LogBlendStack, Warning, TEXT("UBlendStackAnimNodeLibrary::IsCurrentAssetLooping called with an invalid type."));
+	UE_LOGF(LogBlendStack, Warning, "UBlendStackAnimNodeLibrary::IsCurrentAssetLooping called with an invalid type.");
 	return false;
 }
 
@@ -219,6 +219,6 @@ void UBlendStackAnimNodeLibrary::ForceBlendNextUpdate(const FBlendStackAnimNodeR
 	}
 	else
 	{
-		UE_LOG(LogBlendStack, Warning, TEXT("UBlendStackAnimNodeLibrary::ForceBlendNextUpdate called with an invalid type."));
+		UE_LOGF(LogBlendStack, Warning, "UBlendStackAnimNodeLibrary::ForceBlendNextUpdate called with an invalid type.");
 	}
 }

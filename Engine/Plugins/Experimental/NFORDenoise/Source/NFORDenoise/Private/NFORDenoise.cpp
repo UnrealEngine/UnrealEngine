@@ -282,7 +282,7 @@ public:
 				Features, 
 				Inputs.OutputTex);
 
-		UE_LOG(LogNFORDenoise, Log, TEXT("Frame %d: %s NumOfHistory = %d"), Inputs.DenoisingFrameId, bDenoised ? TEXT("Denoised") : TEXT("Accumulating history"), CurHistory ? CurHistory->Num() : 0);
+		UE_LOGF(LogNFORDenoise, Log, "Frame %d: %ls NumOfHistory = %d", Inputs.DenoisingFrameId, bDenoised ? TEXT("Denoised") : TEXT("Accumulating history"), CurHistory ? CurHistory->Num() : 0);
 
 		int32 NumberOfHistory = CurHistory->Num();
 
@@ -317,7 +317,7 @@ private:
 
 void FNFORDenoiseModule::StartupModule()
 {
-	UE_LOG(LogNFORDenoise, Log, TEXT("NFORDenoise function starting up"));
+	UE_LOGF(LogNFORDenoise, Log, "NFORDenoise function starting up");
 
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("NFORDenoise"));
 	if (Plugin.IsValid())
@@ -329,13 +329,13 @@ void FNFORDenoiseModule::StartupModule()
 	}
 	else
 	{
-		UE_LOG(LogNFORDenoise, Error, TEXT("Shaders directory not added. Failed to find NFORDenoise plugin"));
+		UE_LOGF(LogNFORDenoise, Error, "Shaders directory not added. Failed to find NFORDenoise plugin");
 	}
 }
 
 void FNFORDenoiseModule::ShutdownModule()
 {
-	UE_LOG(LogNFORDenoise, Log, TEXT("NFORDenoise function shutting down"));
+	UE_LOGF(LogNFORDenoise, Log, "NFORDenoise function shutting down");
 	UnregisterDenoiser(TEXT("NFOR"));
 }
 

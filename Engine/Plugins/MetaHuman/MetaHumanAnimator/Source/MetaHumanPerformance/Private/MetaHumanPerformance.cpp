@@ -201,7 +201,7 @@ bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
 	
 	if (FMath::IsNearlyZero(FootageCaptureData->Metadata.FrameRate))
 	{
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Capture data frame rate is zero. Please set a valid value before using this capture data."));
+		UE_LOGF(LogMetaHumanPerformance, Warning, "Capture data frame rate is zero. Please set a valid value before using this capture data.");
 		bNumeratorIsZero = true;
 	}
 
@@ -210,7 +210,7 @@ bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
 		const TObjectPtr<UImgMediaSource>& ImageSequence = FootageCaptureData->ImageSequences[Index];
 		if (IsValid(ImageSequence) && ImageSequence->FrameRateOverride.Numerator == 0)
 		{	
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Image sequence with index=%d has frame rate numerator equal zero. Please set a valid value before using this sequence."), Index);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Image sequence with index=%d has frame rate numerator equal zero. Please set a valid value before using this sequence.", Index);
 			bNumeratorIsZero |= true;
 		}
 	}
@@ -220,7 +220,7 @@ bool UMetaHumanPerformance::HasFrameRateNominatorEqualZero()
 		const TObjectPtr<UImgMediaSource>& DepthSequence = FootageCaptureData->DepthSequences[Index];
 		if (IsValid(DepthSequence) && DepthSequence->FrameRateOverride.Numerator == 0)
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Depth sequence with index=%d has frame rate numerator equal zero. Please set a valid value before using this sequence."), Index);
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Depth sequence with index=%d has frame rate numerator equal zero. Please set a valid value before using this sequence.", Index);
 			bNumeratorIsZero |= true;
 		}
 	}
@@ -272,7 +272,7 @@ void UMetaHumanPerformance::SetFootageCaptureData(UFootageCaptureData* InFootage
 
 	if (HasFrameRateNominatorEqualZero())
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("SetFootageCaptureData: footage capture data has invalid frame rate; assignment rejected."));
+		UE_LOGF(LogMetaHumanPerformance, Error, "SetFootageCaptureData: footage capture data has invalid frame rate; assignment rejected.");
 		FootageCaptureData = nullptr;
 		Camera.Reset();
 		CameraNames.Reset();
@@ -311,7 +311,7 @@ void UMetaHumanPerformance::SetInputType(EDataInputType InInputType)
 	{
 		if (HasFrameRateNominatorEqualZero())
 		{
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("SetInputType: footage capture data has invalid frame rate; resetting footage."));
+			UE_LOGF(LogMetaHumanPerformance, Error, "SetInputType: footage capture data has invalid frame rate; resetting footage.");
 			if (FootageCaptureData)
 			{
 				FootageCaptureData->OnCaptureDataInternalsChanged().RemoveAll(this);
@@ -933,13 +933,11 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 
 				RateMatchingExcludedFrames = PackIntoFrameRanges(RateMatchingDropFrames);
 
-				UE_LOG(
+				UE_LOGF(
 					LogMetaHumanPerformance,
 					Warning,
-					TEXT(
-						"Detected mismatch in image media frame rates. We need to exclude some frames from processing to make sure everything "
-						"is paired up correctly (%s)"
-					),
+					"Detected mismatch in image media frame rates. We need to exclude some frames from processing to make sure everything "
+						"is paired up correctly (%ls)",
 					*GetPathName()
 				);
 			}
@@ -1016,7 +1014,7 @@ EStartPipelineErrorType UMetaHumanPerformance::StartPipeline(bool bInIsScriptedP
 
 	if (PipelineFrameRanges.IsEmpty())
 	{
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("No frame to process!"));
+		UE_LOGF(LogMetaHumanPerformance, Warning, "No frame to process!");
 		return EStartPipelineErrorType::NoFrames;
 	}
 
@@ -1377,7 +1375,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// a standard pipeline 'Failed to start' error will be triggered but we display this information in the log 
 			// so that the user can act (for example if a custom tracker asset has not been set up correctly)
-			UE_LOG(LogMetaHumanPerformance, Error, TEXT("%s"), *OfflineTracker->GetErrorMessage());
+			UE_LOGF(LogMetaHumanPerformance, Error, "%ls", *OfflineTracker->GetErrorMessage());
 		}
 
 		Pipeline.MakeConnection(Color, GenericTracker);
@@ -1563,7 +1561,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if ((!Face->HasPredictiveSolvers() && !Solver->bSkipPredictiveSolver) || !Face->HasPredictiveWithoutTeethSolver())
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Predictive solvers are not trained"));
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Predictive solvers are not trained");
 
 					// Ensure registered listeners (toolkit) is notified and gracefully handles any cancellation by the solver dialog
 					TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
@@ -1596,7 +1594,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				bool bCreatedFolder = PlatformFile.CreateDirectory(*Solver->DebuggingFolder);
 				if (!bCreatedFolder)
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to create folder to save debugging data during tracking"));
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to create folder to save debugging data during tracking");
 				}
 			}
 
@@ -1706,7 +1704,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		default:
 		{
-			UE_LOG(LogMetaHumanPipeline, Error, TEXT("Unhandled Solver value"));
+			UE_LOGF(LogMetaHumanPipeline, Error, "Unhandled Solver value");
 			break;
 		}
 		}
@@ -1723,7 +1721,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				bool bCreatedFolder = PlatformFile.CreateDirectory(*PostProcessing->DebuggingFolder);
 				if (!bCreatedFolder)
 				{
-					UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Failed to create folder to save debugging data during tracking"));
+					UE_LOGF(LogMetaHumanPerformance, Warning, "Failed to create folder to save debugging data during tracking");
 				}
 			}
 		}
@@ -1823,7 +1821,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		default:
 		{
-			UE_LOG(LogMetaHumanPipeline, Error, TEXT("Unhandled Solver value"));
+			UE_LOGF(LogMetaHumanPipeline, Error, "Unhandled Solver value");
 			break;
 		}
 		}
@@ -2651,7 +2649,7 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 
 	const int32 FrameNumber = InPipelineData->GetFrameNumber();
 
-	UE_LOG(LogMetaHumanPerformance, Verbose, TEXT("Processed Frame %d (Frame range %i, Stage %i)"), FrameNumber, PipelineFrameRangesIndex + 1, PipelineStage + 1);
+	UE_LOGF(LogMetaHumanPerformance, Verbose, "Processed Frame %d (Frame range %i, Stage %i)", FrameNumber, PipelineFrameRangesIndex + 1, PipelineStage + 1);
 
 	const int32 AnimationFrameNumber = FrameNumber - ProcessingLimitFrameRange.GetLowerBoundValue().Value;
 	check(AnimationFrameNumber >= 0 && AnimationFrameNumber < ContourTrackingResults.Num());
@@ -2733,7 +2731,7 @@ void UMetaHumanPerformance::FrameComplete(TSharedPtr<UE::MetaHuman::Pipeline::FP
 void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> InPipelineData)
 {
 	const double PipelineStageElapsedTime = FPlatformTime::Seconds() - PipelineStageStartTime;
-	UE_LOG(LogMetaHumanPerformance, Display, TEXT("Finished Pipeline (Frame range %i, Stage %i) in %f seconds"), PipelineFrameRangesIndex + 1, PipelineStage + 1, PipelineStageElapsedTime);
+	UE_LOGF(LogMetaHumanPerformance, Display, "Finished Pipeline (Frame range %i, Stage %i) in %f seconds", PipelineFrameRangesIndex + 1, PipelineStage + 1, PipelineStageElapsedTime);
 	PipelineStageStartTime = 0.0;
 
 	int32 CompletedPipeline = Pipelines.Num() - 1;
@@ -2832,7 +2830,7 @@ void UMetaHumanPerformance::ResetOutput(bool bInWholeSequence)
 	if (!bInWholeSequence && (AnimationData.Num() != NumFrames || DepthMapDiagnosticResults.Num() != NumFrames))
 	{
 		bInWholeSequence = true;
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Frame Range mismatch! Resetting animation data"));
+		UE_LOGF(LogMetaHumanPerformance, Warning, "Frame Range mismatch! Resetting animation data");
 	}
 
 	if (bInWholeSequence)
@@ -3065,7 +3063,7 @@ FTransform UMetaHumanPerformance::CalculateReferenceFramePose()
 		// first processed frame is above this
 		if (HeadMovementReferenceFrame == 0 && HeadMovementReferenceFrame < uint32(GetProcessingLimitFrameRange().GetLowerBoundValue().Value) )
 		{
-			UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Initializing new property HeadMovementReferenceFrame to the first valid frame number"));
+			UE_LOGF(LogMetaHumanPerformance, Warning, "Initializing new property HeadMovementReferenceFrame to the first valid frame number");
 			HeadMovementReferenceFrame = GetProcessingLimitFrameRange().GetLowerBoundValue().Value;
 		}
 
@@ -3155,7 +3153,7 @@ void UMetaHumanPerformance::LoadDefaultControlRig()
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Loaded object is not a UControlRigBlueprint: %s"), *GetNameSafe(ControlRigClass));
+				UE_LOGF(LogMetaHumanPerformance, Warning, "Loaded object is not a UControlRigBlueprint: %ls", *GetNameSafe(ControlRigClass));
 			}
 		}
 	}
@@ -3431,7 +3429,7 @@ bool UMetaHumanPerformance::EstimateFocalLength(FString &OutErrorMessage)
 
 	if (!bEstimateFocalLengthOK)
 	{
-		UE_LOG(LogMetaHumanPerformance, Warning, TEXT("Can not estimate focal length - %s"), *EstimateFocalLengthErrorMessage);
+		UE_LOGF(LogMetaHumanPerformance, Warning, "Can not estimate focal length - %ls", *EstimateFocalLengthErrorMessage);
 	}
 
 	OutErrorMessage = EstimateFocalLengthErrorMessage;
@@ -3497,10 +3495,10 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 
 		const FString ProcessingMode = InputTypeEnum->GetNameStringByValue(static_cast<int64>(InputType));
 
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanPerformance,
 			Error,
-			TEXT("Footage capture data is invalid (nullptr). We were expecting it to be valid for the %s processing mode"),
+			"Footage capture data is invalid (nullptr). We were expecting it to be valid for the %ls processing mode",
 			*ProcessingMode
 		);
 		return false;
@@ -3511,13 +3509,11 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 	// Check the view is valid for the image sequence
 	if (!FootageCaptureData->ImageSequences.IsValidIndex(ViewIndex))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanPerformance,
 			Error,
-			TEXT(
-				"Failed to find an image sequence for camera \"%s\", please check that the camera names being used "
-				"for the processing match those found in the footage capture data calibration"
-			),
+			"Failed to find an image sequence for camera \"%ls\", please check that the camera names being used "
+				"for the processing match those found in the footage capture data calibration",
 			*Camera
 		);
 		return false;
@@ -3525,10 +3521,10 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 
 	if (!IsValid(FootageCaptureData->ImageSequences[ViewIndex]))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogMetaHumanPerformance,
 			Error,
-			TEXT("Found an image sequence for camera \"%s\", but it was invalid (nullptr)"),
+			"Found an image sequence for camera \"%ls\", but it was invalid (nullptr)",
 			*Camera
 		);
 		return false;
@@ -3539,13 +3535,11 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 		// Check the view is valid for the depth sequence
 		if (!FootageCaptureData->DepthSequences.IsValidIndex(ViewIndex))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogMetaHumanPerformance,
 				Warning,
-				TEXT(
-					"Failed to find a depth sequence for camera \"%s\", please check that the camera names being used "
-					"for the processing match those found in the footage capture data calibration"
-				),
+				"Failed to find a depth sequence for camera \"%ls\", please check that the camera names being used "
+					"for the processing match those found in the footage capture data calibration",
 				*Camera
 			);
 			return true;
@@ -3553,10 +3547,10 @@ bool UMetaHumanPerformance::FootageCaptureDataViewLookupsAreValid() const
 
 		if (!IsValid(FootageCaptureData->DepthSequences[ViewIndex]))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogMetaHumanPerformance,
 				Error,
-				TEXT("Found a depth sequence for camera \"%s\", but it was invalid (nullptr)"),
+				"Found a depth sequence for camera \"%ls\", but it was invalid (nullptr)",
 				*Camera
 			);
 			return false;

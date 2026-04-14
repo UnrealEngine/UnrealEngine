@@ -13,7 +13,7 @@ bool FRtpParser::Parse(const TArrayView<const uint8> InData, FRtpHeader& OutHead
 	// 12 Bytes is the minimum header size
 	if (DataSize < MinimumHeaderSize)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("RTP packet size is below the minimum header size: %d"), MinimumHeaderSize);
+		UE_LOGF(LogRtspMedia, Error, "RTP packet size is below the minimum header size: %d", MinimumHeaderSize);
 		return false;
 	}
 
@@ -30,7 +30,7 @@ bool FRtpParser::Parse(const TArrayView<const uint8> InData, FRtpHeader& OutHead
 
 	if (Header.Version != 2)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("RTP packet version must be '2' instead we received '%d'"), Header.Version);
+		UE_LOGF(LogRtspMedia, Error, "RTP packet version must be '2' instead we received '%d'", Header.Version);
 		return false;
 	}
 
@@ -77,7 +77,7 @@ bool FRtpParser::Parse(const TArrayView<const uint8> InData, FRtpHeader& OutHead
 		if (DataSize < MinimumSizeWithExtensionHeader)
 		{
 			// If not this is a malformed packet
-			UE_LOG(LogRtspMedia, Warning, TEXT("RTP packet (size: %d) containing extension header below minimum size: %d"), DataSize, MinimumSizeWithExtensionHeader);
+			UE_LOGF(LogRtspMedia, Warning, "RTP packet (size: %d) containing extension header below minimum size: %d", DataSize, MinimumSizeWithExtensionHeader);
 			return false; 
 		}
 
@@ -96,7 +96,7 @@ bool FRtpParser::Parse(const TArrayView<const uint8> InData, FRtpHeader& OutHead
 	if (DataSize < HeaderSize)
 	{
 		// Malformed packet
-		UE_LOG(LogRtspMedia, Warning, TEXT("RTP packet (size: %d) is below expected header size: %d"), DataSize, HeaderSize);
+		UE_LOGF(LogRtspMedia, Warning, "RTP packet (size: %d) is below expected header size: %d", DataSize, HeaderSize);
 		return false;
 	}
 
@@ -107,7 +107,7 @@ bool FRtpParser::Parse(const TArrayView<const uint8> InData, FRtpHeader& OutHead
 	{
 		if (OutPayload.IsEmpty())
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("RTP packet padding bit is set but the payload is empty. Packet is malformed"));
+			UE_LOGF(LogRtspMedia, Warning, "RTP packet padding bit is set but the payload is empty. Packet is malformed");
 			return false;
 		}
 
@@ -119,7 +119,7 @@ bool FRtpParser::Parse(const TArrayView<const uint8> InData, FRtpHeader& OutHead
 		}
 		else 
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Padding count invalid within RTP packet: %d. Payload size is: %d"), PaddingCount, PayloadSize);
+			UE_LOGF(LogRtspMedia, Warning, "Padding count invalid within RTP packet: %d. Payload size is: %d", PaddingCount, PayloadSize);
 			return false;
 		}
 	}

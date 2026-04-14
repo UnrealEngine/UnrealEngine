@@ -136,7 +136,7 @@ namespace UE::Audio::Insights
 				else
 				{
 #if WITH_EDITOR
-					UE_LOG(LogAudioInsights, Warning, TEXT("Duplicate entry processed inside FAudioEventLogTraceProvider - each entry should be unique"));
+					UE_LOGF(LogAudioInsights, Warning, "Duplicate entry processed inside FAudioEventLogTraceProvider - each entry should be unique");
 #endif // WITH_EDITOR
 					Entry->Timestamp = Msg.Timestamp;
 				}

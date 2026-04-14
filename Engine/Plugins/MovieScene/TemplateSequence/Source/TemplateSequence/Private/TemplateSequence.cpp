@@ -150,7 +150,7 @@ FGuid UTemplateSequence::FindOrAddBinding(UObject* InObject)
 
 	if (ParentObject && !ParentGuid.IsValid())
 	{
-		UE_LOG(LogTemplateSequence, Error, TEXT("Unable to possess object '%s' because it's parent could not be bound."), *InObject->GetName());
+		UE_LOGF(LogTemplateSequence, Error, "Unable to possess object '%ls' because it's parent could not be bound.", *InObject->GetName());
 		return FGuid();
 	}
 

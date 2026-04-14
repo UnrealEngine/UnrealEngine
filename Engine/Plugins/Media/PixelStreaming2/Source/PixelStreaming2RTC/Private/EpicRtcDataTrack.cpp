@@ -28,13 +28,13 @@ namespace UE::PixelStreaming2
 	{
 		if (!Track)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Cannot send message when datatrack is null."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Cannot send message when datatrack is null.");
 			return false;
 		}
 
 		if (Track->GetState() != EpicRtcTrackState::Active)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Cannot send message when datatrack is not active."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Cannot send message when datatrack is not active.");
 			return false;
 		}
 
@@ -47,14 +47,14 @@ namespace UE::PixelStreaming2
 
 		if (!DataProtocol)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Cannot send message, data protocol was null."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Cannot send message, data protocol was null.");
 			return false;
 		}
 
 		TSharedPtr<IPixelStreaming2InputMessage> Message = DataProtocol->Find(MessageType);
 		if (!Message)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Cannot send message called '%s' as it is not in the data protocol. Try GetTo/FromStreamerProtocol()->Add()"), *MessageType);
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Cannot send message called '%ls' as it is not in the data protocol. Try GetTo/FromStreamerProtocol()->Add()", *MessageType);
 			return false;
 		}
 
@@ -76,7 +76,7 @@ namespace UE::PixelStreaming2
 		EpicRtcBool SendResult = OutgoingTrack->PushFrame(DataFrame);
 		if (!SendResult)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("DataTrack PushFrame return false"));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "DataTrack PushFrame return false");
 		}
 
 		return static_cast<bool>(SendResult);

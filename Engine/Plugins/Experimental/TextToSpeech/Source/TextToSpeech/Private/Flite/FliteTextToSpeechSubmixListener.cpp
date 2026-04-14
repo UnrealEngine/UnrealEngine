@@ -74,7 +74,7 @@ void FFliteTextToSpeechSubmixListener::OnNewSubmixBuffer(const USoundSubmix* Own
 	}
 	if (bPlayedLastChunk)
 	{
-		UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Finishing playing last chunk of audio."));
+		UE_LOGF(LogTextToSpeech, VeryVerbose, "Finishing playing last chunk of audio.");
 		TextToSpeechId IdCopy = OwningTTSId;
 		const TMap<TextToSpeechId, TWeakPtr<FTextToSpeechBase>>& ActiveTextToSpeechMapRef = ActiveTextToSpeechMap;
 		FFunctionGraphTask::CreateAndDispatchWhenReady([IdCopy, ActiveTextToSpeechMapRef]()
@@ -110,7 +110,7 @@ void FFliteTextToSpeechSubmixListener::QueueSynthesizedSpeechChunk_AnyThread(FFl
 			const int32 SampleRate = AudioDeviceHandle->GetSampleRate();
 			// We first upsample the speech data to meet the audio engine sample rate
 			float SampleRateConversionRatio = static_cast<float>(SampleRate) / static_cast<float>(InSynthesizedSpeechChunk.SampleRate);
-			UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Sample rate conversion ratio is : %f."), SampleRateConversionRatio);
+			UE_LOGF(LogTextToSpeech, VeryVerbose, "Sample rate conversion ratio is : %f.", SampleRateConversionRatio);
 			AudioResampler.SetSampleRateRatio(SampleRateConversionRatio);
 			// Prepare SRC buffer to be of the appropriate size given the SRC factor
 			// If pitching down, this buffer will be larger than input buffer
@@ -124,11 +124,11 @@ void FFliteTextToSpeechSubmixListener::QueueSynthesizedSpeechChunk_AnyThread(FFl
 			ensure(OutputSamples <= NumConvertedSamples);
 			if (ErrorCode != 0)
 			{
-				UE_LOG(LogTextToSpeech, Warning, TEXT("Problem occured resampling Flite speech data."));
+				UE_LOGF(LogTextToSpeech, Warning, "Problem occured resampling Flite speech data.");
 				ensure(false);
 			}
 			// due to resampler implementation details, it's possible to have the number of output samples not match up to the number of requested samples. We shrink the SRC buffer in that case
-			UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Calculated SRC buffer size: %i. Actual output samples: %i."), NumConvertedSamples, OutputSamples);
+			UE_LOGF(LogTextToSpeech, VeryVerbose, "Calculated SRC buffer size: %i. Actual output samples: %i.", NumConvertedSamples, OutputSamples);
 			SampleRateConversionBuffer.SetNum(OutputSamples);
 			// @TODOAccessibility: Refactor. Terrible to just overwrite the data and break encapsulation
 			InSynthesizedSpeechChunk.SpeechBuffer = MoveTemp(SampleRateConversionBuffer);
@@ -152,7 +152,7 @@ void FFliteTextToSpeechSubmixListener::StopPlayback_GameThread()
 		FScopeLock Lock(&SynthesizedSpeechBufferCS);
 		SynthesizedSpeechBuffer.Reset_GameThread();
 	}
-	UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Emptied speech buffer."));
+	UE_LOGF(LogTextToSpeech, VeryVerbose, "Emptied speech buffer.");
 }
 
 bool FFliteTextToSpeechSubmixListener::IsPlaybackActive() const
@@ -210,7 +210,7 @@ void FFliteTextToSpeechSubmixListener::FSynthesizedSpeechBuffer::PushData(FFlite
 	if (IsFull())
 	{
 		// We ran out of space
-		UE_LOG(LogTextToSpeech, Verbose, TEXT("Flite audio buffer ran out of space. "));
+		UE_LOGF(LogTextToSpeech, Verbose, "Flite audio buffer ran out of space. ");
 		ensure(false);
 	}
 	SynthesizedSpeechChunks[WriteIndex] = MoveTemp(InSpeechData);
@@ -219,11 +219,11 @@ void FFliteTextToSpeechSubmixListener::FSynthesizedSpeechBuffer::PushData(FFlite
 
 int32 FFliteTextToSpeechSubmixListener::FSynthesizedSpeechBuffer::PopData_AudioRenderThread(TArray<float>& OutBuffer, int32 NumRequestedSamples, bool& bOutPoppingLastChunk)
 {
-	UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Popping speech data. %i samples requested."), NumRequestedSamples);
+	UE_LOGF(LogTextToSpeech, VeryVerbose, "Popping speech data. %i samples requested.", NumRequestedSamples);
 	bOutPoppingLastChunk = false;
 	if (IsEmpty() || (NumRequestedSamples < 1))
 	{
-		UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("SPeech buffer is empty. No data popped."));
+		UE_LOGF(LogTextToSpeech, VeryVerbose, "SPeech buffer is empty. No data popped.");
 		return NumRequestedSamples;
 	}
 	int32 NumPoppedSamples = 0;
@@ -282,7 +282,7 @@ int32 FFliteTextToSpeechSubmixListener::FSynthesizedSpeechBuffer::PopData_AudioR
 			break;
 		}
 	}
-	UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Number of samples popped: %i"), NumPoppedSamples);
+	UE_LOGF(LogTextToSpeech, VeryVerbose, "Number of samples popped: %i", NumPoppedSamples);
 	ensure(NumPoppedSamples <= NumRequestedSamples && NumPoppedSamples > 0);
 	return NumPoppedSamples;
 }

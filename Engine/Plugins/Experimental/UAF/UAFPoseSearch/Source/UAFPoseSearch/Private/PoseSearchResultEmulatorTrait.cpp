@@ -36,14 +36,14 @@ namespace UE::UAF
 		TTraitBinding<IBlendStack> BlendStackBinding;
 		if (!Binding.GetStackInterface(BlendStackBinding))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FPoseSearchResultEmulatorTrait::PreUpdate, missing IBlendStack"));
+			UE_LOGF(LogPoseSearch, Error, "FPoseSearchResultEmulatorTrait::PreUpdate, missing IBlendStack");
 			return;
 		}
 
 		TTraitBinding<ITimeline> TimelineTrait;
 		if (!Binding.GetStackInterface(TimelineTrait))
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FPoseSearchResultEmulatorTrait::PreUpdate, missing ITimeline"));
+			UE_LOGF(LogPoseSearch, Error, "FPoseSearchResultEmulatorTrait::PreUpdate, missing ITimeline");
 			return;
 		}
 
@@ -223,7 +223,7 @@ void FAnimNextPoseSearchResultEmulatorTask::Execute(UE::UAF::FEvaluationVM& VM) 
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 	if (!RootMotionProvider)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNextPoseSearchResultEmulatorTask::Execute, missing RootMotionProvider"));
+		UE_LOGF(LogPoseSearch, Error, "FAnimNextPoseSearchResultEmulatorTask::Execute, missing RootMotionProvider");
 		return;
 	}
 

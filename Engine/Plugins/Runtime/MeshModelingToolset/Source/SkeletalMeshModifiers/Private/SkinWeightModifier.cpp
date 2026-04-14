@@ -21,14 +21,14 @@ bool USkinWeightModifier::SetSkeletalMesh(USkeletalMesh* InMesh)
 	// validate supplied skeletal mesh exists
 	if (!InMesh)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skin Weight Modifier: No skeletal mesh supplied to load."));
+		UE_LOGF(LogAnimation, Error, "Skin Weight Modifier: No skeletal mesh supplied to load.");
 		return false;
 	}
 
 	// verify user is not trying to modify one of the core engine assets
 	if (InMesh->GetPathName().StartsWith(TEXT("/Engine/")))
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skin Weight Modifier: Cannot modify built-in engine asset."));
+		UE_LOGF(LogAnimation, Error, "Skin Weight Modifier: Cannot modify built-in engine asset.");
 		return false;
 	}
 
@@ -40,7 +40,7 @@ bool USkinWeightModifier::SetSkeletalMesh(USkeletalMesh* InMesh)
 	InMesh->CloneMeshDescription(LODIndex, *MeshDescription);
 	if (MeshDescription->IsEmpty())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skin Weight Modifier: mesh description is empty."));
+		UE_LOGF(LogAnimation, Error, "Skin Weight Modifier: mesh description is empty.");
 		return false;
 	}
 
@@ -65,7 +65,7 @@ bool USkinWeightModifier::SetSkeletalMesh(USkeletalMesh* InMesh)
 
 		if (InfluenceIndex > MAX_TOTAL_INFLUENCES)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: Supplied skeletal mesh has a vertex with too many influences."));
+			UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: Supplied skeletal mesh has a vertex with too many influences.");
 		}
 	}
 	return true;
@@ -80,7 +80,7 @@ bool USkinWeightModifier::CommitWeightsToSkeletalMesh()
 {
 	if (!Mesh)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: No mesh loaded. Cannot apply weights to skeletal mesh."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: No mesh loaded. Cannot apply weights to skeletal mesh.");
 		return false;
 	}
 
@@ -151,7 +151,7 @@ TMap<FName, float> USkinWeightModifier::GetVertexWeights(int32 VertexID)
 {
 	if (!Weights.IsValidIndex(VertexID))
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: Supplied vertex index is not valid for this mesh."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: Supplied vertex index is not valid for this mesh.");
 		return TMap<FName, float>();
 	}
 
@@ -165,13 +165,13 @@ bool USkinWeightModifier::SetVertexWeights(
 {
 	if (!Mesh)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: No mesh loaded. Cannot set weights."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: No mesh loaded. Cannot set weights.");
 		return false;
 	}
 
 	if (!Weights.IsValidIndex(VertexID))
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: Supplied vertex index is not valid on this mesh. Cannot set weights."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: Supplied vertex index is not valid on this mesh. Cannot set weights.");
 		return false;
 	}
 
@@ -197,13 +197,13 @@ bool USkinWeightModifier::NormalizeVertexWeights(const int32 VertexID)
 {
 	if (!Mesh)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: No mesh loaded. Cannot normalize weights."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: No mesh loaded. Cannot normalize weights.");
 		return false;
 	}
 
 	if (!Weights.IsValidIndex(VertexID))
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: Supplied vertex ID was invalid. Cannot normalize vertex weights."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: Supplied vertex ID was invalid. Cannot normalize vertex weights.");
 		return false;
 	}
 
@@ -214,7 +214,7 @@ bool USkinWeightModifier::NormalizeAllWeights()
 {
 	if (!(Mesh && MeshDescription))
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: No mesh loaded. Cannot normalize weights."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: No mesh loaded. Cannot normalize weights.");
 		return false;
 	}
 	
@@ -231,7 +231,7 @@ bool USkinWeightModifier::EnforceMaxInfluences(const int32 MaxInfluences)
 {
 	if (!MeshDescription)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: No mesh loaded. Cannot enforce max influences."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: No mesh loaded. Cannot enforce max influences.");
 		return false;
 	}
 	
@@ -254,13 +254,13 @@ bool USkinWeightModifier::PruneVertexWeights(const int32 VertexID, const float W
 {
 	if (!Mesh)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: No mesh loaded. Cannot prune weights."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: No mesh loaded. Cannot prune weights.");
 		return false;
 	}
 
 	if (!Weights.IsValidIndex(VertexID))
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: Supplied vertex ID was invalid. Cannot prune weights."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: Supplied vertex ID was invalid. Cannot prune weights.");
 		return false;
 	}
 
@@ -273,7 +273,7 @@ bool USkinWeightModifier::PruneAllWeights(const float WeightThreshold)
 {
 	if (!Mesh)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: No mesh loaded. Cannot prune weights."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: No mesh loaded. Cannot prune weights.");
 		return false;
 	}
 
@@ -290,7 +290,7 @@ int32 USkinWeightModifier::GetNumVertices()
 {
 	if (!MeshDescription)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: No mesh loaded. Cannot get vertex count."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: No mesh loaded. Cannot get vertex count.");
 		return INDEX_NONE;
 	}
 
@@ -301,7 +301,7 @@ TArray<FName> USkinWeightModifier::GetAllBoneNames()
 {
 	if (!Mesh)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: No mesh loaded. Cannot get bones."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: No mesh loaded. Cannot get bones.");
 		return TArray<FName>();
 	}
 
@@ -323,7 +323,7 @@ bool USkinWeightModifier::NormalizeVertexInternal(const int32 VertexID)
 	{
 		const FName RootBone = Mesh->GetRefSkeleton().GetBoneName(0);
 		VertexWeights.Add(RootBone, 1.f);
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: Supplied vertex did not have any bone influences. Applied all weight to root bone."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: Supplied vertex did not have any bone influences. Applied all weight to root bone.");
 		return true;
 	}
 
@@ -343,7 +343,7 @@ bool USkinWeightModifier::NormalizeVertexInternal(const int32 VertexID)
 		{
 			Weight.Value = SplitWeight;
 		}
-		UE_LOG(LogAnimation, Warning, TEXT("Skin Weight Modifier: Supplied vertex had near zero total weight."));
+		UE_LOGF(LogAnimation, Warning, "Skin Weight Modifier: Supplied vertex had near zero total weight.");
 		return true;
 	}
 

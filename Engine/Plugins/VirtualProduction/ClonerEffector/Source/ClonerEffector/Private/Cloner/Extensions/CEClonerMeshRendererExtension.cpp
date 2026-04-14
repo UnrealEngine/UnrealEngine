@@ -203,7 +203,7 @@ void UCEClonerMeshRendererExtension::OnOverrideMaterialOptionsChanged()
 
 	if (IsValid(OverrideMaterial) && !IsMaterialUsageFlagSet(OverrideMaterial))
 	{
-		UE_LOG(LogCECloner, Warning, TEXT("%s : The override material (%s) you wish to use does not have the required usage flag (bUsedWithNiagaraMeshParticles) to work with the cloner, enable the flag on the material and save the asset"), *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *OverrideMaterial->GetMaterial()->GetPathName());
+		UE_LOGF(LogCECloner, Warning, "%ls : The override material (%ls) you wish to use does not have the required usage flag (bUsedWithNiagaraMeshParticles) to work with the cloner, enable the flag on the material and save the asset", *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *OverrideMaterial->GetMaterial()->GetPathName());
 
 #if WITH_EDITOR
 		ShowWarning(FText::Format(GetMaterialWarningText(), 1));

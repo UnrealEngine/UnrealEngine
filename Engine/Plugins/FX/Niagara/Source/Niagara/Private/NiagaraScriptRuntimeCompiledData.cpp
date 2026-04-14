@@ -12,16 +12,16 @@ bool FNiagaraScriptRuntimeCompiledData::ValidateWithScript(UNiagaraScript& InScr
 	const FNiagaraVMExecutableData& CachedScriptVM = InScript.GetVMExecutableData();
 	if (CachedScriptVM.DataInterfaceInfo.Num() != ResolvedDataInterfaces.Num())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Data interface count mismatch during script presave. Invaliding compile results (see full log for details).  Script: %s"), *InScript.GetPathName());
-		UE_LOG(LogNiagara, Log, TEXT("Compiled DataInterfaceInfos:"));
+		UE_LOGF(LogNiagara, Warning, "Data interface count mismatch during script presave. Invaliding compile results (see full log for details).  Script: %ls", *InScript.GetPathName());
+		UE_LOGF(LogNiagara, Log, "Compiled DataInterfaceInfos:");
 		for (const FNiagaraScriptDataInterfaceCompileInfo& DataInterfaceCompileInfo : CachedScriptVM.DataInterfaceInfo)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s"), *DataInterfaceCompileInfo.Name.ToString(), *DataInterfaceCompileInfo.Type.GetName());
+			UE_LOGF(LogNiagara, Log, "Name:%ls, Type: %ls", *DataInterfaceCompileInfo.Name.ToString(), *DataInterfaceCompileInfo.Type.GetName());
 		}
-		UE_LOG(LogNiagara, Log, TEXT("Resolved DataInterfaceInfos:"));
+		UE_LOGF(LogNiagara, Log, "Resolved DataInterfaceInfos:");
 		for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData : ResolvedDataInterfaces)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s, Path:%s"),
+			UE_LOGF(LogNiagara, Log, "Name:%ls, Type: %ls, Path:%ls",
 				*ResolvedDataInterfaceData.CompileName.ToString(), *ResolvedDataInterfaceData.ParameterStoreVariable.GetType().GetName(),
 				ResolvedDataInterfaceData.ResolvedDataInterface != nullptr
 				? *ResolvedDataInterfaceData.ResolvedDataInterface->GetPathName()
@@ -33,16 +33,16 @@ bool FNiagaraScriptRuntimeCompiledData::ValidateWithScript(UNiagaraScript& InScr
 	if (CachedScriptVM.UObjectInfos.Num() > ResolvedUObjects.Num())
 	{
 		// Resolved UObjects can be written to more than one parameter so there's only an issue if there are more object infos than there are resolved objects.
-		UE_LOG(LogNiagara, Warning, TEXT("UObject count mismatch during script presave. Invaliding compile results (see full log for details).  Script: %s"), *InScript.GetPathName());
-		UE_LOG(LogNiagara, Log, TEXT("Compiled UObjects:"));
+		UE_LOGF(LogNiagara, Warning, "UObject count mismatch during script presave. Invaliding compile results (see full log for details).  Script: %ls", *InScript.GetPathName());
+		UE_LOGF(LogNiagara, Log, "Compiled UObjects:");
 		for (const FNiagaraScriptUObjectCompileInfo& Info : CachedScriptVM.UObjectInfos)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s"), *Info.Variable.GetName().ToString(), *Info.Variable.GetType().GetName());
+			UE_LOGF(LogNiagara, Log, "Name:%ls, Type: %ls", *Info.Variable.GetName().ToString(), *Info.Variable.GetType().GetName());
 		}
-		UE_LOG(LogNiagara, Log, TEXT("Cached UObjects:"));
+		UE_LOGF(LogNiagara, Log, "Cached UObjects:");
 		for (const FNiagaraResolvedUObjectInfo& ResolvedUObject : ResolvedUObjects)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Name:%s, Type: %s"), *ResolvedUObject.ResolvedVariable.GetName().ToString(), *ResolvedUObject.ResolvedVariable.GetType().GetName());
+			UE_LOGF(LogNiagara, Log, "Name:%ls, Type: %ls", *ResolvedUObject.ResolvedVariable.GetName().ToString(), *ResolvedUObject.ResolvedVariable.GetType().GetName());
 		}
 		return false;
 	}

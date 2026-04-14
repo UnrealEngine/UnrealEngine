@@ -182,14 +182,14 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 	// The factories enforce this limit, to simplify the logic here.
 	if (!ensure(PrimitiveFactory->GetNumPrimitives() <= PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER))
 	{
-		UE_LOG(LogPCG, Error, TEXT("FPCGInstanceDataProvider: %d primitives provided which is more than the maximum limit (%d), instances will not be created."),
+		UE_LOGF(LogPCG, Error, "FPCGInstanceDataProvider: %d primitives provided which is more than the maximum limit (%d), instances will not be created.",
 			PrimitiveFactory->GetNumPrimitives(), PCGComputeConstants::MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER);
 		return true;
 	}
 
 	if (!PrimitiveFactory->IsRenderStateCreated())
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("FPCGInstanceDataProvider: One or more scene proxies were not ready. Will try again on the next tick."));
+		UE_LOGF(LogPCG, Verbose, "FPCGInstanceDataProvider: One or more scene proxies were not ready. Will try again on the next tick.");
 		return false;
 	}
 
@@ -271,7 +271,7 @@ FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(const FParams& InPa
 	}
 	else
 	{
-		UE_LOG(LogPCG, Warning, TEXT("FPCGInstanceDataProviderProxy: Data provider missing, proxy is invalid, compute graph will not execute."));
+		UE_LOGF(LogPCG, Warning, "FPCGInstanceDataProviderProxy: Data provider missing, proxy is invalid, compute graph will not execute.");
 		bIsValid = false;
 	}
 
@@ -281,7 +281,7 @@ FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(const FParams& InPa
 		{
 			if (!PrimitiveFactory->GetSceneProxy(Index))
 			{
-				UE_LOG(LogPCG, Warning, TEXT("FPCGInstanceDataProviderProxy: One or more component proxies were invalid, compute graph will not execute."));
+				UE_LOGF(LogPCG, Warning, "FPCGInstanceDataProviderProxy: One or more component proxies were invalid, compute graph will not execute.");
 				bIsValid = false;
 				break;
 			}
@@ -379,7 +379,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 		UPCGInstanceDataProvider* DataProviderInner = DataProviderWeak.Get();
 		if (!DataProviderInner || DataProviderInner->GetGenerationCounter() != DataProviderGeneration)
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("Data provider object lost, GPU instancing will fail."));
+			UE_LOGF(LogPCG, Verbose, "Data provider object lost, GPU instancing will fail.");
 			return false;
 		}
 
@@ -401,7 +401,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 
 		if (!Scene)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Missing scene encountered during instancing, should not happen."));
+			UE_LOGF(LogPCG, Error, "Missing scene encountered during instancing, should not happen.");
 			return false;
 		}
 
@@ -413,7 +413,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 
 			if (PrimitiveNumInstances <= 0)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Primitive with 0 instances encountered during instancing, should not happen."));
+				UE_LOGF(LogPCG, Warning, "Primitive with 0 instances encountered during instancing, should not happen.");
 				continue;
 			}
 
@@ -422,18 +422,18 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 			{
 				if (!Factory->IsPrimitiveValid(PrimitiveIndex))
 				{
-					UE_LOG(LogPCG, Verbose, TEXT("Primitive component was destroyed, aborting instance write."));
+					UE_LOGF(LogPCG, Verbose, "Primitive component was destroyed, aborting instance write.");
 					return false;
 				}
 
-				UE_LOG(LogPCG, Verbose, TEXT("Scene proxy not ready, retrying next frame."));
+				UE_LOGF(LogPCG, Verbose, "Scene proxy not ready, retrying next frame.");
 				return true;
 			}
 
 			// todo_pcg: This is technically a race with the RT and we should try remove these conditions and get to the bottom of why it was needed.
 			if (!ensure(SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() >= 0))
 			{
-				UE_LOG(LogPCG, Verbose, TEXT("Primitive instances not allocated in GPU scene, retrying next frame."));
+				UE_LOGF(LogPCG, Verbose, "Primitive instances not allocated in GPU scene, retrying next frame.");
 				return true;
 			}
 
@@ -478,7 +478,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 				Parameters->InNumCullingCellsTotal = NumCullingCellsTotal;
 
 #if PCG_INSTANCE_DATA_LOGGING
-				UE_LOG(LogPCG, Log, TEXT("\tScene writer delegate [%d]:\tPrimitive ID %u,\tsource instance offset %u,\tInstanceSceneDataOffset %u, num instances %u"),
+				UE_LOGF(LogPCG, Log, "\tScene writer delegate [%d]:\tPrimitive ID %u,\tsource instance offset %u,\tInstanceSceneDataOffset %u, num instances %u",
 					Parameters->InPrimitiveIndex,
 					Parameters->InPrimitiveId,
 					Parameters->InInstanceOffset,

@@ -461,7 +461,7 @@ public:
 
 			bool bAttemptToCompareShot = FAutomationTestFramework::Get().OnScreenshotCaptured().ExecuteIfBound(InImageData, Data);
 
-			UE_LOG(AutomationFunctionLibrary, Log, TEXT("Screenshot captured as %s"), *Data.ScreenshotPath);
+			UE_LOGF(AutomationFunctionLibrary, Log, "Screenshot captured as %ls", *Data.ScreenshotPath);
 
 			if (GIsAutomationTesting)
 			{
@@ -476,7 +476,7 @@ public:
 
 	void OnScreenshotProcessed()
 	{
-		UE_LOG(AutomationFunctionLibrary, Log, TEXT("Screenshot processed, but not compared."));
+		UE_LOGF(AutomationFunctionLibrary, Log, "Screenshot processed, but not compared.");
 
 		DeleteSelfNextFrame();
 	}
@@ -569,7 +569,7 @@ public:
 
 		bool bAttemptToCompareShot = FAutomationTestFramework::Get().OnScreenshotCaptured().ExecuteIfBound(InImageData, Data);
 
-		UE_LOG(AutomationFunctionLibrary, Log, TEXT("Screenshot captured as %s"), *Data.ScreenshotPath);
+		UE_LOGF(AutomationFunctionLibrary, Log, "Screenshot captured as %ls", *Data.ScreenshotPath);
 
 		FAutomationTestFramework::Get().OnScreenshotCompared.AddRaw(this, &FAutomationHighResScreenshotGrabber::OnComparisonComplete);
 	}
@@ -670,7 +670,7 @@ public:
 					}
 					else
 					{
-						UE_LOG(AutomationFunctionLibrary, Verbose, TEXT("Expected to be able to toggle off the Game View mode after the screenshot was taken, but the Viewport was already no longer in that mode or it is not a Perspective."));
+						UE_LOGF(AutomationFunctionLibrary, Verbose, "Expected to be able to toggle off the Game View mode after the screenshot was taken, but the Viewport was already no longer in that mode or it is not a Perspective.");
 					}
 				}
 				if (NeedCameraChange)
@@ -814,7 +814,7 @@ void UAutomationBlueprintFunctionLibrary::TakeAutomationScreenshot(UObject* Worl
 		if ( ScreenShotName.IsEmpty() )
 		{
 			ScreenShotName = TEXT("Undefined");
-			UE_LOG(AutomationFunctionLibrary, Warning, TEXT("Screenshot name is empty. Default name will be used."));
+			UE_LOGF(AutomationFunctionLibrary, Warning, "Screenshot name is empty. Default name will be used.");
 		}
 		if ( UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull) )
 		{
@@ -827,7 +827,7 @@ void UAutomationBlueprintFunctionLibrary::TakeAutomationScreenshot(UObject* Worl
 	}
 	else
 	{
-		UE_LOG(AutomationFunctionLibrary, Log, TEXT("Screenshot not captured - screenshots are only taken during automation tests"));
+		UE_LOGF(AutomationFunctionLibrary, Log, "Screenshot not captured - screenshots are only taken during automation tests");
 	}
 }
 
@@ -1009,7 +1009,7 @@ float HelperGetStat(FName StatName)
 #if WITH_EDITOR
 	FText WarningOut = FText::Format(LOCTEXT("StatNotFound", "Could not find stat data for {0}, did you call ToggleStatGroup with enough time to capture data?"), FText::FromName(StatName));
 	FMessageLog("PIE").Warning(WarningOut);
-	UE_LOG(AutomationFunctionLibrary, Warning, TEXT("%s"), *WarningOut.ToString());
+	UE_LOGF(AutomationFunctionLibrary, Warning, "%ls", *WarningOut.ToString());
 #endif
 
 	return 0.f;
@@ -1283,7 +1283,7 @@ UAutomationEditorTask* UAutomationBlueprintFunctionLibrary::TakeHighResScreensho
 			return Task;
 		}
 
-		UE_LOG(AutomationFunctionLibrary, Error, TEXT("Screenshot size exceeds the maximum allowed texture size (%d x %d)"), GetMax2DTextureDimension(), GetMax2DTextureDimension());
+		UE_LOGF(AutomationFunctionLibrary, Error, "Screenshot size exceeds the maximum allowed texture size (%d x %d)", GetMax2DTextureDimension(), GetMax2DTextureDimension());
 	}
 #endif
 	return Task;
@@ -1301,7 +1301,7 @@ bool UAutomationBlueprintFunctionLibrary::CompareImageAgainstReference(FString I
 		TSharedPtr<IImageWrapper> ImageReader = ImageWrapperModule.CreateImageWrapper(ImageFormat);
 		if (!ImageReader.IsValid())
 		{
-			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to locate image processor for %s file format"), *ImageExtension);
+			UE_LOGF(AutomationFunctionLibrary, Error, "Unable to locate image processor for %ls file format", *ImageExtension);
 			return false;
 		}
 
@@ -1310,19 +1310,19 @@ bool UAutomationBlueprintFunctionLibrary::CompareImageAgainstReference(FString I
 
 		if (!OpenSuccess)
 		{
-			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to read image %s"), *InImagePath);
+			UE_LOGF(AutomationFunctionLibrary, Error, "Unable to read image %ls", *InImagePath);
 			return false;
 		}
 
 		if (!ImageReader->SetCompressed(ImageData.GetData(), ImageData.Num()))
 		{
-			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to parse image %s"), *InImagePath);
+			UE_LOGF(AutomationFunctionLibrary, Error, "Unable to parse image %ls", *InImagePath);
 			return false;
 		}
 
 		if (ImageReader->GetBitDepth() != 8)
 		{
-			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Automation can only compare 8bit depth channel. %s has %dbit per channel."), *InImagePath, ImageReader->GetBitDepth());
+			UE_LOGF(AutomationFunctionLibrary, Error, "Automation can only compare 8bit depth channel. %ls has %dbit per channel.", *InImagePath, ImageReader->GetBitDepth());
 			return false;
 		}
 
@@ -1333,7 +1333,7 @@ bool UAutomationBlueprintFunctionLibrary::CompareImageAgainstReference(FString I
 
 		if (!ImageReader->GetRaw(ERGBFormat::BGRA, 8, TArrayView64<uint8>((uint8*)ImageDataDecompressed.GetData(), ImageDataDecompressed.Num() * 4)))
 		{
-			UE_LOG(AutomationFunctionLibrary, Error, TEXT("Unable to decompress image %s"), *InImagePath);
+			UE_LOGF(AutomationFunctionLibrary, Error, "Unable to decompress image %ls", *InImagePath);
 			return false;
 		}
 
@@ -1357,7 +1357,7 @@ bool UAutomationBlueprintFunctionLibrary::CompareImageAgainstReference(FString I
 		return true;
 	}
 #endif
-	UE_LOG(AutomationFunctionLibrary, Warning, TEXT("Can compare image only during test automation."));
+	UE_LOGF(AutomationFunctionLibrary, Warning, "Can compare image only during test automation.");
 	return false;
 }
 

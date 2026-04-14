@@ -523,7 +523,7 @@ IElectraDecoder::ECSDCompatibility FElectraVideoDecoderH265_Apple::IsCompatibleW
 	CMFormatDescriptionRef NewFormatDescr = nullptr;
 	if (!CreateFormatDescriptionFromOptions(NewFormatDescr, CSDAndAdditionalOptions))
 	{
-		UE_LOG(LogElectraDecoders, Warning, TEXT("No CSD provided to IsCompatibleWith(), returning to drain and reset."));
+		UE_LOGF(LogElectraDecoders, Warning, "No CSD provided to IsCompatibleWith(), returning to drain and reset.");
 		return IElectraDecoder::ECSDCompatibility::DrainAndReset;
 	}
 

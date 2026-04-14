@@ -361,14 +361,14 @@ bool SCloudDownloadDialog::LoadCloudSettings()
 	// Validate paths
 	if (!FPaths::FileExists(ZenExePath))
 	{
-		UE_LOG(LogTemp, Error, TEXT("zen.exe not found at: %s"), *ZenExePath);
-		UE_LOG(LogTemp, Error, TEXT("Searched locations:"));
-		UE_LOG(LogTemp, Error, TEXT("  1. Config: [IoStoreDependencyViewer] ZenExePath"));
-		UE_LOG(LogTemp, Error, TEXT("  2. Executable directory: %s"), *FPaths::Combine(FPlatformProcess::BaseDir(), TEXT("zen.exe")));
+		UE_LOGF(LogTemp, Error, "zen.exe not found at: %ls", *ZenExePath);
+		UE_LOGF(LogTemp, Error, "Searched locations:");
+		UE_LOGF(LogTemp, Error, "  1. Config: [IoStoreDependencyViewer] ZenExePath");
+		UE_LOGF(LogTemp, Error, "  2. Executable directory: %ls", *FPaths::Combine(FPlatformProcess::BaseDir(), TEXT("zen.exe")));
 		FString ProjectDir;
 		if (FParse::Value(FCommandLine::Get(), TEXT("projectdir="), ProjectDir))
 		{
-			UE_LOG(LogTemp, Error, TEXT("  3. Project directory: %s"), *FPaths::Combine(ProjectDir, TEXT("Engine\\Binaries\\Win64\\zen.exe")));
+			UE_LOGF(LogTemp, Error, "  3. Project directory: %ls", *FPaths::Combine(ProjectDir, TEXT("Engine\\Binaries\\Win64\\zen.exe")));
 		}
 
 		if (StatusTextBlock.IsValid())
@@ -381,8 +381,8 @@ bool SCloudDownloadDialog::LoadCloudSettings()
 
 	if (!FPaths::FileExists(OidcExePath))
 	{
-		UE_LOG(LogTemp, Error, TEXT("OidcToken.exe not found at: %s"), *OidcExePath);
-		UE_LOG(LogTemp, Error, TEXT("Note: OidcToken.exe is required for authentication. Set OidcTokenExePath in Engine.ini if using a custom location."));
+		UE_LOGF(LogTemp, Error, "OidcToken.exe not found at: %ls", *OidcExePath);
+		UE_LOGF(LogTemp, Error, "Note: OidcToken.exe is required for authentication. Set OidcTokenExePath in Engine.ini if using a custom location.");
 
 		if (StatusTextBlock.IsValid())
 		{
@@ -396,7 +396,7 @@ bool SCloudDownloadDialog::LoadCloudSettings()
 	// TODO: Read from Engine.ini if there's a specific config location for this
 	ProxyUrl = TEXT("https://jupiter.devtools.epicgames.com");
 
-	UE_LOG(LogTemp, Log, TEXT("Cloud settings loaded: ZenExe=%s, OidcExe=%s, Host=%s"), *ZenExePath, *OidcExePath, *ProxyUrl);
+	UE_LOGF(LogTemp, Log, "Cloud settings loaded: ZenExe=%ls, OidcExe=%ls, Host=%ls", *ZenExePath, *OidcExePath, *ProxyUrl);
 
 	return true;
 }
@@ -429,7 +429,7 @@ bool SCloudDownloadDialog::QueryNamespaces()
 
 	if (ExitCode != 0 || !FPaths::FileExists(TempResultPath))
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to query namespaces. Exit code: %d"), ExitCode);
+		UE_LOGF(LogTemp, Error, "Failed to query namespaces. Exit code: %d", ExitCode);
 		if (StatusTextBlock.IsValid())
 		{
 			StatusTextBlock->SetText(FText::FromString(TEXT("Error: Failed to query namespaces")));
@@ -443,7 +443,7 @@ bool SCloudDownloadDialog::QueryNamespaces()
 	FString JsonString;
 	if (!FFileHelper::LoadFileToString(JsonString, *TempResultPath))
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to read namespace result file"));
+		UE_LOGF(LogTemp, Error, "Failed to read namespace result file");
 		if (StatusTextBlock.IsValid())
 		{
 			StatusTextBlock->SetText(FText::FromString(TEXT("Error: Failed to read namespace result")));
@@ -493,7 +493,7 @@ bool SCloudDownloadDialog::QueryNamespaces()
 						}
 
 						NamespaceBuckets.Add(NamespaceName, Buckets);
-						UE_LOG(LogTemp, Log, TEXT("Namespace %s has %d buckets"), *NamespaceName, Buckets.Num());
+						UE_LOGF(LogTemp, Log, "Namespace %ls has %d buckets", *NamespaceName, Buckets.Num());
 					}
 				}
 			}
@@ -519,7 +519,7 @@ bool SCloudDownloadDialog::QueryNamespaces()
 		else
 		{
 			// JSON parsed successfully but no namespaces found
-			UE_LOG(LogTemp, Error, TEXT("JSON parsed successfully but no namespaces found in response"));
+			UE_LOGF(LogTemp, Error, "JSON parsed successfully but no namespaces found in response");
 			if (StatusTextBlock.IsValid())
 			{
 				StatusTextBlock->SetText(FText::FromString(TEXT("Error: No namespaces found in response")));
@@ -532,7 +532,7 @@ bool SCloudDownloadDialog::QueryNamespaces()
 	else
 	{
 		// JSON deserialization failed
-		UE_LOG(LogTemp, Error, TEXT("Failed to deserialize namespace JSON response"));
+		UE_LOGF(LogTemp, Error, "Failed to deserialize namespace JSON response");
 		if (StatusTextBlock.IsValid())
 		{
 			StatusTextBlock->SetText(FText::FromString(TEXT("Error: Failed to parse namespace response")));
@@ -565,7 +565,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 	TArray<FString> MatchingBuckets = GetMatchingBuckets();
 	if (MatchingBuckets.Num() == 0)
 	{
-		UE_LOG(LogTemp, Error, TEXT("No matching buckets found for selected criteria"));
+		UE_LOGF(LogTemp, Error, "No matching buckets found for selected criteria");
 		if (StatusTextBlock.IsValid())
 		{
 			StatusTextBlock->SetText(FText::FromString(TEXT("Error: No matching buckets found")));
@@ -574,7 +574,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 		return false;
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("Querying %d matching buckets in namespace: %s"), MatchingBuckets.Num(), *Namespace);
+	UE_LOGF(LogTemp, Log, "Querying %d matching buckets in namespace: %ls", MatchingBuckets.Num(), *Namespace);
 
 	BuildList.Empty();
 	// Use composite key (BuildGroup + BuildId + Bucket) to avoid merging distinct builds
@@ -591,7 +591,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 	for (const FString& Bucket : MatchingBuckets)
 	{
 
-		UE_LOG(LogTemp, Log, TEXT("Querying bucket: %s"), *Bucket);
+		UE_LOGF(LogTemp, Log, "Querying bucket: %ls", *Bucket);
 
 		// Run zen.exe builds list --bucket <bucket>
 		FString TempResultPath = FPaths::CreateTempFilename(*IntermediateDir, TEXT("builds_"), TEXT(".json"));
@@ -609,7 +609,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 
 		if (ExitCode != 0 || !FPaths::FileExists(TempResultPath))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Failed to query bucket %s. Exit code: %d"), *Bucket, ExitCode);
+			UE_LOGF(LogTemp, Warning, "Failed to query bucket %ls. Exit code: %d", *Bucket, ExitCode);
 			IFileManager::Get().Delete(*TempResultPath);
 			continue; // Try next bucket
 		}
@@ -618,7 +618,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 		FString JsonString;
 		if (!FFileHelper::LoadFileToString(JsonString, *TempResultPath))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Failed to read result file for bucket %s"), *Bucket);
+			UE_LOGF(LogTemp, Warning, "Failed to read result file for bucket %ls", *Bucket);
 			IFileManager::Get().Delete(*TempResultPath);
 			continue;
 		}
@@ -631,7 +631,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 			const TArray<TSharedPtr<FJsonValue>>* Results;
 			if (JsonObject->TryGetArrayField(TEXT("results"), Results))
 			{
-				UE_LOG(LogTemp, Log, TEXT("  Bucket %s returned %d builds"), *Bucket, Results->Num());
+				UE_LOGF(LogTemp, Log, "  Bucket %ls returned %d builds", *Bucket, Results->Num());
 
 				for (const TSharedPtr<FJsonValue>& ResultValue : *Results)
 			{
@@ -698,7 +698,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 	for (auto& Pair : BuildGroups)
 	{
 		BuildList.Add(Pair.Value);
-		UE_LOG(LogTemp, Log, TEXT("  Build: %s, Platforms: %d"), *Pair.Value->BuildName, Pair.Value->Platforms.Num());
+		UE_LOGF(LogTemp, Log, "  Build: %ls, Platforms: %d", *Pair.Value->BuildName, Pair.Value->Platforms.Num());
 	}
 
 	BuildList.Sort([](const TSharedPtr<FCloudBuild>& A, const TSharedPtr<FCloudBuild>& B)
@@ -725,7 +725,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 			StatusTextBlock->SetText(FText::FromString(FString::Printf(TEXT("Found %d builds"), BuildList.Num())));
 			StatusTextBlock->SetColorAndOpacity(FLinearColor::Green);
 		}
-		UE_LOG(LogTemp, Log, TEXT("Successfully found %d build groups"), BuildList.Num());
+		UE_LOGF(LogTemp, Log, "Successfully found %d build groups", BuildList.Num());
 	}
 	else
 	{
@@ -734,7 +734,7 @@ bool SCloudDownloadDialog::QueryBuilds(const FString& Namespace, const FString& 
 			StatusTextBlock->SetText(FText::FromString(TEXT("No builds found - check logs")));
 			StatusTextBlock->SetColorAndOpacity(FLinearColor::Yellow);
 		}
-		UE_LOG(LogTemp, Warning, TEXT("No build groups created from results"));
+		UE_LOGF(LogTemp, Warning, "No build groups created from results");
 	}
 
 	return true;
@@ -757,7 +757,7 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 		if (!IFileManager::Get().MakeDirectory(*DownloadDirectory, true))
 		{
 			FString ErrorMsg = FString::Printf(TEXT("Failed to create download directory: %s"), *DownloadDirectory);
-			UE_LOG(LogTemp, Error, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogTemp, Error, "%ls", *ErrorMsg);
 			if (StatusTextBlock.IsValid())
 			{
 				StatusTextBlock->SetText(FText::FromString(ErrorMsg));
@@ -779,7 +779,7 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 		// Scope wildcard to IoStore file types to prevent --clean from deleting non-IoStore files
 		Wildcard = TEXT("*.utoc;*.uondemandtoc;*.umeta");
 		ExcludeWildcard = TEXT("");
-		UE_LOG(LogTemp, Log, TEXT("Using partial downloads - downloading metadata only"));
+		UE_LOGF(LogTemp, Log, "Using partial downloads - downloading metadata only");
 	}
 	else
 	{
@@ -822,25 +822,25 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 		);
 	}
 
-	UE_LOG(LogTemp, Display, TEXT("Executing zen.exe download:"));
-	UE_LOG(LogTemp, Display, TEXT("  Wildcard: %s"), *Wildcard);
-	UE_LOG(LogTemp, Display, TEXT("  Exclude wildcard: %s"), ExcludeWildcard.IsEmpty() ? TEXT("<none>") : *ExcludeWildcard);
-	UE_LOG(LogTemp, Display, TEXT("  Partial downloads enabled: %s"), bUsePartialDownloads ? TEXT("YES") : TEXT("NO"));
-	UE_LOG(LogTemp, Display, TEXT("  Download directory: %s"), *DownloadDirectory);
-	UE_LOG(LogTemp, Display, TEXT("  Full command: %s %s"), *ZenExePath, *Command);
+	UE_LOGF(LogTemp, Display, "Executing zen.exe download:");
+	UE_LOGF(LogTemp, Display, "  Wildcard: %ls", *Wildcard);
+	UE_LOGF(LogTemp, Display, "  Exclude wildcard: %ls", ExcludeWildcard.IsEmpty() ? TEXT("<none>") : *ExcludeWildcard);
+	UE_LOGF(LogTemp, Display, "  Partial downloads enabled: %ls", bUsePartialDownloads ? TEXT("YES") : TEXT("NO"));
+	UE_LOGF(LogTemp, Display, "  Download directory: %ls", *DownloadDirectory);
+	UE_LOGF(LogTemp, Display, "  Full command: %ls %ls", *ZenExePath, *Command);
 
 	FString Result;
 	int32 ExitCode = RunZenCommand(Command, Result);
 
-	UE_LOG(LogTemp, Display, TEXT("zen.exe download completed with exit code: %d"), ExitCode);
+	UE_LOGF(LogTemp, Display, "zen.exe download completed with exit code: %d", ExitCode);
 
 	if (ExitCode != 0)
 	{
 		// Don't log error or overwrite status if this was a user cancellation
 		if (!bCancelRequested)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Download failed. Exit code: %d"), ExitCode);
-			UE_LOG(LogTemp, Error, TEXT("zen.exe output (last 1000 chars): %s"), *Result.Right(1000));
+			UE_LOGF(LogTemp, Error, "Download failed. Exit code: %d", ExitCode);
+			UE_LOGF(LogTemp, Error, "zen.exe output (last 1000 chars): %ls", *Result.Right(1000));
 			if (StatusTextBlock.IsValid())
 			{
 				StatusTextBlock->SetText(FText::FromString(TEXT("Error: Download failed")));
@@ -853,13 +853,13 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 	// Verify files were actually downloaded
 	TArray<FString> DownloadedUtocFiles;
 	IFileManager::Get().FindFilesRecursive(DownloadedUtocFiles, *DownloadDirectory, TEXT("*.utoc"), true, false);
-	UE_LOG(LogTemp, Display, TEXT("Found %d .utoc files after download"), DownloadedUtocFiles.Num());
+	UE_LOGF(LogTemp, Display, "Found %d .utoc files after download", DownloadedUtocFiles.Num());
 	if (DownloadedUtocFiles.Num() == 0)
 	{
-		UE_LOG(LogTemp, Error, TEXT("No .utoc files found after download - command may have failed silently"));
-		UE_LOG(LogTemp, Error, TEXT("Download directory: %s"), *DownloadDirectory);
-		UE_LOG(LogTemp, Error, TEXT("Wildcard used: %s"), *Wildcard);
-		UE_LOG(LogTemp, Error, TEXT("Exclude wildcard: %s"), ExcludeWildcard.IsEmpty() ? TEXT("<none>") : *ExcludeWildcard);
+		UE_LOGF(LogTemp, Error, "No .utoc files found after download - command may have failed silently");
+		UE_LOGF(LogTemp, Error, "Download directory: %ls", *DownloadDirectory);
+		UE_LOGF(LogTemp, Error, "Wildcard used: %ls", *Wildcard);
+		UE_LOGF(LogTemp, Error, "Exclude wildcard: %ls", ExcludeWildcard.IsEmpty() ? TEXT("<none>") : *ExcludeWildcard);
 
 		if (StatusTextBlock.IsValid())
 		{
@@ -908,11 +908,11 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 
 	if (!DownloadConfig.Write(DownloadIniPath))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Failed to write download.ini to: %s"), *DownloadIniPath);
+		UE_LOGF(LogTemp, Warning, "Failed to write download.ini to: %ls", *DownloadIniPath);
 	}
 	else
 	{
-		UE_LOG(LogTemp, Display, TEXT("Saved download information to: %s"), *DownloadIniPath);
+		UE_LOGF(LogTemp, Display, "Saved download information to: %ls", *DownloadIniPath);
 	}
 
 	// Try to load crypto.json from configured search paths
@@ -935,13 +935,13 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 {
 	FString FullCommand = FString::Printf(TEXT("\"%s\" %s"), *ZenExePath, *Command);
 
-	UE_LOG(LogTemp, Display, TEXT("Running: %s"), *FullCommand);
+	UE_LOGF(LogTemp, Display, "Running: %ls", *FullCommand);
 
 	void* ReadPipe = nullptr;
 	void* WritePipe = nullptr;
 	if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to create pipe for zen.exe process (platform limitation or resource exhaustion)"));
+		UE_LOGF(LogTemp, Error, "Failed to create pipe for zen.exe process (platform limitation or resource exhaustion)");
 		return -1;
 	}
 
@@ -960,7 +960,7 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 
 	if (!ProcHandle.IsValid())
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to launch zen.exe"));
+		UE_LOGF(LogTemp, Error, "Failed to launch zen.exe");
 		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
 		return -1;
 	}
@@ -988,7 +988,7 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 		double ElapsedTime = CurrentTime - StartTime;
 		if (ElapsedTime > TimeoutSeconds)
 		{
-			UE_LOG(LogTemp, Error, TEXT("zen.exe operation timed out after %.1f hours"), ElapsedTime / 3600.0);
+			UE_LOGF(LogTemp, Error, "zen.exe operation timed out after %.1f hours", ElapsedTime / 3600.0);
 			if (StatusTextBlock.IsValid())
 			{
 				StatusTextBlock->SetText(FText::FromString(TEXT("Error: Operation timed out")));
@@ -1015,7 +1015,7 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 				OutResult = OutResult.Right(MaxOutputSize);
 			}
 			// Use Display level so output is visible in logs
-			UE_LOG(LogTemp, Display, TEXT("%s"), *NewOutput.TrimStartAndEnd());
+			UE_LOGF(LogTemp, Display, "%ls", *NewOutput.TrimStartAndEnd());
 			LastProgressTime = FPlatformTime::Seconds();
 			ProgressCounter = 0;
 
@@ -1093,7 +1093,7 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 		// Check if user requested cancellation
 		if (bCancelRequested)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("User cancelled download - terminating zen.exe"));
+			UE_LOGF(LogTemp, Warning, "User cancelled download - terminating zen.exe");
 			FPlatformProcess::TerminateProc(ProcHandle, true);
 			FPlatformProcess::ClosePipe(ReadPipe, 0);  // WritePipe already closed
 			FPlatformProcess::CloseProc(ProcHandle);
@@ -1116,7 +1116,7 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 		if (!WeakThis.IsValid())
 		{
 			// Dialog was destroyed - clean up process and exit
-			UE_LOG(LogTemp, Warning, TEXT("Cloud download dialog was closed during zen.exe operation - terminating process"));
+			UE_LOGF(LogTemp, Warning, "Cloud download dialog was closed during zen.exe operation - terminating process");
 			FPlatformProcess::TerminateProc(ProcHandle, true);
 			FPlatformProcess::ClosePipe(ReadPipe, 0);  // WritePipe already closed
 			FPlatformProcess::CloseProc(ProcHandle);
@@ -1135,7 +1135,7 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 		{
 			OutResult = OutResult.Right(MaxOutputSize);
 		}
-		UE_LOG(LogTemp, Display, TEXT("%s"), *FinalOutput.TrimStartAndEnd());
+		UE_LOGF(LogTemp, Display, "%ls", *FinalOutput.TrimStartAndEnd());
 	}
 
 	int32 ReturnCode = 0;
@@ -1144,7 +1144,7 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 	double TotalTime = FPlatformTime::Seconds() - StartTime;
 	int32 TotalMinutes = (int32)TotalTime / 60;
 	int32 TotalSeconds = (int32)TotalTime % 60;
-	UE_LOG(LogTemp, Display, TEXT("zen.exe completed in %02d:%02d (exit code: %d)"),
+	UE_LOGF(LogTemp, Display, "zen.exe completed in %02d:%02d (exit code: %d)",
 		TotalMinutes, TotalSeconds, ReturnCode);
 
 	FPlatformProcess::CloseProc(ProcHandle);
@@ -1154,7 +1154,7 @@ int32 SCloudDownloadDialog::RunZenCommand(const FString& Command, FString& OutRe
 	// This prevents file sharing violations when scanning for .utoc files immediately after download
 	if (ReturnCode == 0)
 	{
-		UE_LOG(LogTemp, Display, TEXT("Waiting for zen.exe background operations to complete..."));
+		UE_LOGF(LogTemp, Display, "Waiting for zen.exe background operations to complete...");
 		FPlatformProcess::Sleep(2.0f);
 	}
 
@@ -1424,7 +1424,7 @@ void SCloudDownloadDialog::UpdateAvailableStreams()
 		StreamComboBox->RefreshOptions();
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("Found %d streams for buildtype %s"), StreamList.Num(), **SelectedBuildType);
+	UE_LOGF(LogTemp, Log, "Found %d streams for buildtype %ls", StreamList.Num(), **SelectedBuildType);
 	UpdateAvailablePlatforms(PreviousPlatform);
 }
 
@@ -1498,7 +1498,7 @@ void SCloudDownloadDialog::UpdateAvailablePlatforms(const FString& PreviousPlatf
 		PlatformComboBox->RefreshOptions();
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("Found %d platforms for buildtype %s, stream %s"), PlatformList.Num(), **SelectedBuildType, **SelectedStream);
+	UE_LOGF(LogTemp, Log, "Found %d platforms for buildtype %ls, stream %ls", PlatformList.Num(), **SelectedBuildType, **SelectedStream);
 }
 
 TArray<FString> SCloudDownloadDialog::GetMatchingBuckets() const

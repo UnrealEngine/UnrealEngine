@@ -48,7 +48,7 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 			{
 				if (DataDesc.Requirement == EStateTreeExternalDataRequirement::Required)
 				{
-					UE_LOG(LogMass, Error, TEXT("Missing Fragment: %s"), *GetNameSafe(ScriptStruct));
+					UE_LOGF(LogMass, Error, "Missing Fragment: %ls", *GetNameSafe(ScriptStruct));
 
 					// Note: Not breaking here, so that we can validate all missing ones in one go.
 					bFoundAll = false;
@@ -67,7 +67,7 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 			{
 				if (DataDesc.Requirement == EStateTreeExternalDataRequirement::Required)
 				{
-					UE_LOG(LogMass, Error, TEXT("Missing Shared Fragment: %s"), *GetNameSafe(ScriptStruct));
+					UE_LOGF(LogMass, Error, "Missing Shared Fragment: %ls", *GetNameSafe(ScriptStruct));
 
 					// Note: Not breaking here, so that we can validate all missing ones in one go.
 					bFoundAll = false;
@@ -86,7 +86,7 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 			{
 				if (DataDesc.Requirement == EStateTreeExternalDataRequirement::Required)
 				{
-					UE_LOG(LogMass, Error, TEXT("Missing Const Shared Fragment: %s"), *GetNameSafe(ScriptStruct));
+					UE_LOGF(LogMass, Error, "Missing Const Shared Fragment: %ls", *GetNameSafe(ScriptStruct));
 
 					// Note: Not breaking here, so that we can validate all missing ones in one go.
 					bFoundAll = false;
@@ -105,7 +105,7 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 			{
 				if (DataDesc.Requirement == EStateTreeExternalDataRequirement::Required)
 				{
-					UE_LOG(LogMass, Error, TEXT("Missing Subsystem: %s"), *GetNameSafe(SubClass));
+					UE_LOGF(LogMass, Error, "Missing Subsystem: %ls", *GetNameSafe(SubClass));
 
 					// Note: Not breaking here, so that we can validate all missing ones in one go.
 					bFoundAll = false;

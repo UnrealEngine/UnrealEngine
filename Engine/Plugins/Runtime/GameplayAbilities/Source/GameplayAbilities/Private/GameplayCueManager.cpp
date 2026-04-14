@@ -441,7 +441,7 @@ AGameplayCueNotify_Actor* UGameplayCueManager::FindExistingCueOnActor(const AAct
 			// Somehow the LifeSpan can end up being zero, meaning we're about to be destroyed (so don't reuse)
 			if (ChildNotify->GameplayCuePendingRemove())
 			{
-				UE_LOG(LogAbilitySystem, Verbose, TEXT("FindExistingCueActor considered %s, but it was pending remove"), *GetNameSafe(ChildNotify));
+				UE_LOGF(LogAbilitySystem, Verbose, "FindExistingCueActor considered %ls, but it was pending remove", *GetNameSafe(ChildNotify));
 				continue;
 			}
 
@@ -464,13 +464,13 @@ AGameplayCueNotify_Actor* UGameplayCueManager::GetInstancedCueActor(AActor* Targ
 	const TSubclassOf<AGameplayCueNotify_Actor> CueClass = GameplayCueNotifyActorClass;
 	if (!ensure(TargetActor) || !ensure(CueClass))
 	{
-		UE_LOG(LogAbilitySystem, Error, TEXT("GetInstancedCueActor called with invalid parameters (TargetActor = %s, CueClass = %s)"), *GetNameSafe(TargetActor), *GetNameSafe(GameplayCueNotifyActorClass));
+		UE_LOGF(LogAbilitySystem, Error, "GetInstancedCueActor called with invalid parameters (TargetActor = %ls, CueClass = %ls)", *GetNameSafe(TargetActor), *GetNameSafe(GameplayCueNotifyActorClass));
 		return nullptr;
 	}
 
 	if (TargetActor && TargetActor->GetActorTransform().ContainsNaN())
 	{
-		UE_LOG(LogAbilitySystem, Error, TEXT("GetInstancedCueActor called with invalid target actor transform (TargetActor = %s)"), *GetNameSafe(TargetActor));
+		UE_LOGF(LogAbilitySystem, Error, "GetInstancedCueActor called with invalid target actor transform (TargetActor = %ls)", *GetNameSafe(TargetActor));
 		return nullptr;
 	}
 
@@ -478,15 +478,15 @@ AGameplayCueNotify_Actor* UGameplayCueManager::GetInstancedCueActor(AActor* Targ
 	// Let's log it in case a user comes across this issue.
 	//	Animtion preview hack. If we are trying to play the GC on a CDO, then don't use actor recycling and don't set the owner (to the CDO, which would cause problems)
 	//	And we'll try to manually find (and reuse) the existing instance on the TargetActor.
-	UE_CLOG(WITH_EDITOR && TargetActor->HasAnyFlags(RF_ClassDefaultObject), LogAbilitySystem, Warning, TEXT("Adding %s to CDO %s. This used to be explicitly disallowed."), *GetNameSafe(CueClass), *GetNameSafe(TargetActor));
+	UE_CLOGF(WITH_EDITOR && TargetActor->HasAnyFlags(RF_ClassDefaultObject), LogAbilitySystem, Warning, "Adding %ls to CDO %ls. This used to be explicitly disallowed.", *GetNameSafe(CueClass), *GetNameSafe(TargetActor));
 
 	UWorld* World = TargetActor->GetWorld();
 	if (!World)
 	{
-		UE_LOG(LogAbilitySystem, Warning, TEXT("GetInstancedCueActor called on TargetActor %s which did not belong to a world (is it a CDO or being destroyed?)"), *GetNameSafe(TargetActor));
+		UE_LOGF(LogAbilitySystem, Warning, "GetInstancedCueActor called on TargetActor %ls which did not belong to a world (is it a CDO or being destroyed?)", *GetNameSafe(TargetActor));
 		return nullptr;
 	}
-	UE_CLOG(CurrentWorld != World, LogAbilitySystem, Error, TEXT("GetInstancedCueActor had CurrentWorld set to %s but TargetActor is in World %s"), *GetNameSafe(CurrentWorld), *GetNameSafe(World));
+	UE_CLOGF(CurrentWorld != World, LogAbilitySystem, Error, "GetInstancedCueActor had CurrentWorld set to %ls but TargetActor is in World %ls", *GetNameSafe(CurrentWorld), *GetNameSafe(World));
 
 	// We found the exact Cue we're looking for already on the TargetActor.  Use that.
 	AGameplayCueNotify_Actor* ExistingCueOnActor = FindExistingCueOnActor(*TargetActor, CueClass, Parameters);
@@ -509,7 +509,7 @@ AGameplayCueNotify_Actor* UGameplayCueManager::GetInstancedCueActor(AActor* Targ
 			RecycledCue->CueInstigator = Parameters.GetInstigator();
 			RecycledCue->CueSourceObject = Parameters.GetSourceObject();
 
-			UE_CLOG((GameplayCueActorRecycleDebug > 0), LogAbilitySystem, Display, TEXT("GetInstancedCueActor reusing Recycled CueActor: %s"), *GetNameSafe(RecycledCue));
+			UE_CLOGF((GameplayCueActorRecycleDebug > 0), LogAbilitySystem, Display, "GetInstancedCueActor reusing Recycled CueActor: %ls", *GetNameSafe(RecycledCue));
 
 #if WITH_EDITOR
 			// let things know that we 'spawned'
@@ -532,7 +532,7 @@ AGameplayCueNotify_Actor* UGameplayCueManager::GetInstancedCueActor(AActor* Targ
 		SpawnedCue->CueSourceObject = Parameters.GetSourceObject();
 	}
 
-	UE_CLOG(LogGameplayCueActorSpawning > 0, LogAbilitySystem, Warning, TEXT("Spawned Gameplay Cue Notify Actor: %s (instance %s)"), *CueClass->GetName(), *GetNameSafe(SpawnedCue));
+	UE_CLOGF(LogGameplayCueActorSpawning > 0, LogAbilitySystem, Warning, "Spawned Gameplay Cue Notify Actor: %ls (instance %ls)", *CueClass->GetName(), *GetNameSafe(SpawnedCue));
 	return SpawnedCue;
 }
 
@@ -590,7 +590,7 @@ void UGameplayCueManager::NotifyGameplayCueActorFinished(AGameplayCueNotify_Acto
 			return;
 		}
 
-		UE_CLOG((GameplayCueActorRecycleDebug > 0), LogAbilitySystem, Warning, TEXT("Recycling CueActor %s"), *GetNameSafe(Actor));
+		UE_CLOGF((GameplayCueActorRecycleDebug > 0), LogAbilitySystem, Warning, "Recycling CueActor %ls", *GetNameSafe(Actor));
 		
 		if (Actor->Recycle())
 		{
@@ -614,7 +614,7 @@ void UGameplayCueManager::NotifyGameplayCueActorFinished(AGameplayCueNotify_Acto
 			return;
 		}
 
-		UE_CLOG((GameplayCueActorRecycleDebug > 0), LogAbilitySystem, Error, TEXT("Could not Recycle CueActor %s, Destroying"), *GetNameSafe(Actor));
+		UE_CLOGF((GameplayCueActorRecycleDebug > 0), LogAbilitySystem, Error, "Could not Recycle CueActor %ls, Destroying", *GetNameSafe(Actor));
 	}	
 
 	// We didn't recycle, so just destroy
@@ -1767,7 +1767,7 @@ void UGameplayCueManager::DumpPreallocationStats(const FPreallocationInfo& Preal
 					}
 
 					// NotifyGameplayCueActorFinished should have been called on all of these Actors by the time we're done tearing down the world.
-					UE_CLOG(StillActive > 0, LogAbilitySystem, Error, TEXT("  GameplayCueNotify Class '%s' had %d instances still active.  This shouldn't happen."), *ThisClass->GetName(), StillActive);
+					UE_CLOGF(StillActive > 0, LogAbilitySystem, Error, "  GameplayCueNotify Class '%ls' had %d instances still active.  This shouldn't happen.", *ThisClass->GetName(), StillActive);
 				}
 			}
 		}

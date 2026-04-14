@@ -48,11 +48,11 @@ void STerminal::Construct(const FArguments& InArgs)
 	
 	if (FontFilePath.IsEmpty())
 	{
-		UE_LOG(LogTerminal, Warning, TEXT("No system monospace font found. Falling back to engine default."));
+		UE_LOGF(LogTerminal, Warning, "No system monospace font found. Falling back to engine default.");
 		FontFilePath = TerminalUtilities::GetEngineFallbackFontPath();
 	}
 	
-	UE_LOG(LogTerminal, Display, TEXT("Using terminal font: %s"), *FontFilePath);
+	UE_LOGF(LogTerminal, Display, "Using terminal font: %ls", *FontFilePath);
 
 	TerminalFont = MakeShared<FStandaloneCompositeFont>(NAME_None, FontFilePath, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
 
@@ -101,7 +101,7 @@ void STerminal::Construct(const FArguments& InArgs)
 		ScrollBar->SetState(0.0f, 1.0f);
 	}
 
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("STerminal::Construct complete. CellSize=%.1fx%.1f"), CellWidth, CellHeight);
+	UE_LOGF(LogTerminal, VeryVerbose, "STerminal::Construct complete. CellSize=%.1fx%.1f", CellWidth, CellHeight);
 
 	// Register tick for consuming ConPTY output.
 	RegisterActiveTimer(0.016f, FWidgetActiveTimerDelegate::CreateSP(this, &STerminal::OnTick));
@@ -128,7 +128,7 @@ bool STerminal::IsSessionRunning() const
 
 STerminal::~STerminal()
 {
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("~STerminal: total bytes consumed by parser: %lld. Cursor at (%d,%d). Initialized: %d."), TotalBytesConsumed, Buffer.Cursor.Column, Buffer.Cursor.Row, bInitialized ? 1 : 0);
+	UE_LOGF(LogTerminal, VeryVerbose, "~STerminal: total bytes consumed by parser: %lld. Cursor at (%d,%d). Initialized: %d.", TotalBytesConsumed, Buffer.Cursor.Column, Buffer.Cursor.Row, bInitialized ? 1 : 0);
 
 	if (Session.IsValid())
 	{
@@ -543,7 +543,7 @@ FReply STerminal::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& 
 
 	// Encode as UTF-8 and write to the session.
 	const FUtf8String CharUtf8(FString(1, &Character));
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("OnKeyChar: U+%04X (%d bytes UTF-8)."), static_cast<uint32>(Character), CharUtf8.Len());
+	UE_LOGF(LogTerminal, VeryVerbose, "OnKeyChar: U+%04X (%d bytes UTF-8).", static_cast<uint32>(Character), CharUtf8.Len());
 	Session->WriteInput(MakeArrayView(reinterpret_cast<const uint8*>(*CharUtf8), CharUtf8.Len()));
 
 	// Reset scroll to bottom on input.
@@ -787,7 +787,7 @@ FReply STerminal::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 
 	if (SequenceData.Num() > 0)
 	{
-		UE_LOG(LogTerminal, VeryVerbose, TEXT("OnKeyDown: %s (%d bytes)."), *Key.ToString(), SequenceData.Num());
+		UE_LOGF(LogTerminal, VeryVerbose, "OnKeyDown: %ls (%d bytes).", *Key.ToString(), SequenceData.Num());
 		Session->WriteInput(SequenceData);
 		ScrollOffset = 0;
 		UpdateScrollBar();
@@ -1124,14 +1124,14 @@ EActiveTimerReturnType STerminal::OnTick(double InCurrentTime, float InDeltaTime
 		if (!bReceivedFirstOutput)
 		{
 			bReceivedFirstOutput = true;
-			UE_LOG(LogTerminal, VeryVerbose, TEXT("OnTick: first output consumed (%d bytes). Cursor at (%d,%d)."), Output.Num(), Buffer.Cursor.Column, Buffer.Cursor.Row);
+			UE_LOGF(LogTerminal, VeryVerbose, "OnTick: first output consumed (%d bytes). Cursor at (%d,%d).", Output.Num(), Buffer.Cursor.Column, Buffer.Cursor.Row);
 		}
 
 		const int32 BytesToParse = FMath::Min(Output.Num(), ParseBudgetPerTick);
 		Parser.Parse(Output.GetData(), BytesToParse);
 		TotalBytesConsumed += BytesToParse;
 
-		UE_LOG(LogTerminal, VeryVerbose, TEXT("OnTick: parsed %d bytes (total consumed: %lld). Cursor at (%d,%d). Parser state: %s."), BytesToParse, TotalBytesConsumed, Buffer.Cursor.Column, Buffer.Cursor.Row, *Parser.GetDebugStateName());
+		UE_LOGF(LogTerminal, VeryVerbose, "OnTick: parsed %d bytes (total consumed: %lld). Cursor at (%d,%d). Parser state: %ls.", BytesToParse, TotalBytesConsumed, Buffer.Cursor.Column, Buffer.Cursor.Row, *Parser.GetDebugStateName());
 
 		// Hex dump early output to diagnose startup issues.
 		if (TotalBytesConsumed <= 4096)
@@ -1142,7 +1142,7 @@ EActiveTimerReturnType STerminal::OnTick(double InCurrentTime, float InDeltaTime
 			{
 				HexDump += FString::Printf(TEXT("%02X "), Output[i]);
 			}
-			UE_LOG(LogTerminal, VeryVerbose, TEXT("OnTick: raw hex [%d bytes]: %s"), BytesToParse, *HexDump);
+			UE_LOGF(LogTerminal, VeryVerbose, "OnTick: raw hex [%d bytes]: %ls", BytesToParse, *HexDump);
 		}
 
 		// Defer remainder if we exceeded the budget.
@@ -1170,7 +1170,7 @@ EActiveTimerReturnType STerminal::OnTick(double InCurrentTime, float InDeltaTime
 	{
 		LastHeartbeatLogTime = InCurrentTime;
 		const double SilenceDuration = InCurrentTime - LastOutputTime;
-		UE_LOG(LogTerminal, VeryVerbose, TEXT("OnTick: no output for %.1fs. Process running: %d. Total bytes consumed: %lld. HasFocus: %d."), SilenceDuration, Session->IsRunning() ? 1 : 0, TotalBytesConsumed, bHasFocus ? 1 : 0);
+		UE_LOGF(LogTerminal, VeryVerbose, "OnTick: no output for %.1fs. Process running: %d. Total bytes consumed: %lld. HasFocus: %d.", SilenceDuration, Session->IsRunning() ? 1 : 0, TotalBytesConsumed, bHasFocus ? 1 : 0);
 	}
 
 	return EActiveTimerReturnType::Continue;
@@ -1207,7 +1207,7 @@ void STerminal::InitializeTerminal()
 	const UTerminalSettings* Settings = GetDefault<UTerminalSettings>();
 	const int32 ScrollbackLimit = Settings ? Settings->ScrollbackLimit : 131072;
 
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("InitializeTerminal: %dx%d, scrollback=%d."), ViewportColumns, ViewportRows, ScrollbackLimit);
+	UE_LOGF(LogTerminal, VeryVerbose, "InitializeTerminal: %dx%d, scrollback=%d.", ViewportColumns, ViewportRows, ScrollbackLimit);
 
 	Buffer.Initialize(ViewportColumns, ViewportRows, ScrollbackLimit);
 	Parser.SetBuffer(&Buffer);
@@ -1230,7 +1230,7 @@ void STerminal::InitializeTerminal()
 
 	if (!Session.IsValid() && !SessionError.IsEmpty())
 	{
-		UE_LOG(LogTerminal, Error, TEXT("%s"), *SessionError);
+		UE_LOGF(LogTerminal, Error, "%ls", *SessionError);
 
 		const FUtf8String DisplayErrorUtf8(FString::Printf(TEXT("\r\nError: %s\r\n"), *SessionError));
 		Parser.Parse(reinterpret_cast<const uint8*>(*DisplayErrorUtf8), DisplayErrorUtf8.Len());
@@ -1243,7 +1243,7 @@ void STerminal::InitializeTerminal()
 		Session->OnProcessExited.BindSP(this, &STerminal::HandleProcessExited);
 		if (!Session->Create(ShellPath, WorkingDirectory, ViewportColumns, ViewportRows))
 		{
-			UE_LOG(LogTerminal, Error, TEXT("Failed to create terminal session."));
+			UE_LOGF(LogTerminal, Error, "Failed to create terminal session.");
 			Session.Reset();
 
 			const FUtf8String ErrorUtf8(TEXT("\r\nError: Failed to create terminal session. Check the output log for details.\r\n"));
@@ -1284,11 +1284,11 @@ void STerminal::UpdateViewportDimensions(const FGeometry& AllottedGeometry)
 		static constexpr int32 MinimumRows = 1;
 		if (NewColumns < MinimumColumns || NewRows < MinimumRows)
 		{
-			UE_LOG(LogTerminal, VeryVerbose, TEXT("Deferring initialization: geometry %dx%d below minimum %dx%d."), NewColumns, NewRows, MinimumColumns, MinimumRows);
+			UE_LOGF(LogTerminal, VeryVerbose, "Deferring initialization: geometry %dx%d below minimum %dx%d.", NewColumns, NewRows, MinimumColumns, MinimumRows);
 			return;
 		}
 
-		UE_LOG(LogTerminal, VeryVerbose, TEXT("First valid geometry received: %dx%d. Initializing terminal."), NewColumns, NewRows);
+		UE_LOGF(LogTerminal, VeryVerbose, "First valid geometry received: %dx%d. Initializing terminal.", NewColumns, NewRows);
 		ViewportColumns = NewColumns;
 		ViewportRows = NewRows;
 		InitializeTerminal();
@@ -1297,7 +1297,7 @@ void STerminal::UpdateViewportDimensions(const FGeometry& AllottedGeometry)
 
 	if (NewColumns != ViewportColumns || NewRows != ViewportRows)
 	{
-		UE_LOG(LogTerminal, VeryVerbose, TEXT("Viewport resized: %dx%d -> %dx%d."), ViewportColumns, ViewportRows, NewColumns, NewRows);
+		UE_LOGF(LogTerminal, VeryVerbose, "Viewport resized: %dx%d -> %dx%d.", ViewportColumns, ViewportRows, NewColumns, NewRows);
 
 		ViewportColumns = NewColumns;
 		ViewportRows = NewRows;
@@ -1497,7 +1497,7 @@ void STerminal::SendMouseEvent(int32 Button, int32 Column, int32 Row, bool bRele
 
 void STerminal::HandleProcessExited(int32 ExitCode)
 {
-	UE_LOG(LogTerminal, Display, TEXT("Shell process exited with code %d."), ExitCode);
+	UE_LOGF(LogTerminal, Display, "Shell process exited with code %d.", ExitCode);
 
 	// Drain any remaining output the reader thread accumulated before the process exited.
 	// Without this, the shell's final output (error messages, etc.) would be lost when

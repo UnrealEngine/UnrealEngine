@@ -1779,7 +1779,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FGuid& NodeID = EditorNode->GetNodeID();
 				if (EditorNodesByFrontendID.Contains(NodeID))
 				{
-					UE_LOG(LogMetasoundEditor, Error, TEXT("Multiple editor nodes associated with FrontendDocument node with ID '%s'"), *NodeID.ToString());
+					UE_LOGF(LogMetasoundEditor, Error, "Multiple editor nodes associated with FrontendDocument node with ID '%ls'", *NodeID.ToString());
 				}
 				else
 				{
@@ -1835,7 +1835,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							{
 								UEdGraphPin* OutputPin = OutputEditorNode->FindPinChecked(Output->Name, EEdGraphPinDirection::EGPD_Output);
 
-								UE_LOG(LogMetasoundEditor, Verbose, TEXT("Synchronizing Node '%s' Connection: Linking Pin '%s' to '%s'"), *OwningNodeName.ToString(), *MatchingPin->GetName(), *OutputPin->GetName());
+								UE_LOGF(LogMetasoundEditor, Verbose, "Synchronizing Node '%ls' Connection: Linking Pin '%ls' to '%ls'", *OwningNodeName.ToString(), *MatchingPin->GetName(), *OutputPin->GetName());
 
 								constexpr bool bAlwaysMarkDirty = false;
 								MatchingPin->MakeLinkTo(OutputPin, bAlwaysMarkDirty);
@@ -1843,7 +1843,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 							else
 							{
-								UE_LOG(LogMetasoundEditor, Warning, TEXT("Failed to synchronize Frontend Node '%s' Connection: Pin '%s'"), *OwningNodeName.ToString(), *MatchingPin->GetName());
+								UE_LOGF(LogMetasoundEditor, Warning, "Failed to synchronize Frontend Node '%ls' Connection: Pin '%ls'", *OwningNodeName.ToString(), *MatchingPin->GetName());
 							}
 						}
 					}
@@ -2008,7 +2008,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							if (NodeHandle->GetID() != Output->NodeID)
 							{
 								Node->SetNodeID(Output->NodeID);
-								UE_LOG(LogMetasoundEditor, Verbose, TEXT("Editor Output Node '%s' interface versioned"), *Node->GetDisplayName().ToString());
+								UE_LOGF(LogMetasoundEditor, Verbose, "Editor Output Node '%ls' interface versioned", *Node->GetDisplayName().ToString());
 
 								bEditorGraphModified = true;
 							}

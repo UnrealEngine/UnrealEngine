@@ -91,13 +91,13 @@ namespace UE::Learning::Agents::Observation::Private
 
 		if (!Schema.IsValid(SchemaElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Invalid Observation Schema Element."));
+			UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Invalid Observation Schema Element.");
 			return false;
 		}
 
 		if (!Object.IsValid(ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Invalid Observation Object Element."));
+			UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Invalid Observation Object Element.");
 			return false;
 		}
 
@@ -108,7 +108,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 		if (ObservationSchemaElementTag != ObservationObjectElementTag)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("ValidateObservationObjectMatchesSchema: Observation tag does not match Schema. Expected '%s', got '%s'."),
+			UE_LOGF(LogLearning, Warning, "ValidateObservationObjectMatchesSchema: Observation tag does not match Schema. Expected '%ls', got '%ls'.",
 				*ObservationSchemaElementTag.ToString(), *ObservationObjectElementTag.ToString());
 		}
 
@@ -119,7 +119,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 		if (ObservationSchemaElementType != ObservationObjectElementType)
 		{
-			UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' type does not match Schema. Expected type '%s', got type '%s'."),
+			UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' type does not match Schema. Expected type '%ls', got type '%ls'.",
 				*ObservationSchemaElementTag.ToString(),
 				GetObservationTypeString(ObservationSchemaElementType),
 				GetObservationTypeString(ObservationObjectElementType));
@@ -139,7 +139,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 			if (SchemaElementSize != ObjectElementSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' size does not match Schema. Expected '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' size does not match Schema. Expected '%i', got '%i'.",
 					*ObservationSchemaElementTag.ToString(),
 					SchemaElementSize,
 					ObjectElementSize);
@@ -156,7 +156,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 			if (ObjectElementIndex < 0 || ObjectElementIndex >= SchemaElementSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' index out of range for Schema. Expected '<%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' index out of range for Schema. Expected '<%i', got '%i'.",
 					*ObservationSchemaElementTag.ToString(),
 					SchemaElementSize,
 					ObjectElementIndex);
@@ -173,7 +173,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 			if (ObjectElementIndices.Num() > SchemaElementSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' too many indices provided. Expected at most '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' too many indices provided. Expected at most '%i', got '%i'.",
 					*ObservationSchemaElementTag.ToString(),
 					SchemaElementSize,
 					ObjectElementIndices.Num());
@@ -184,7 +184,7 @@ namespace UE::Learning::Agents::Observation::Private
 			{
 				if (ObjectElementIndices[SubElementIdx] < 0 || ObjectElementIndices[SubElementIdx] >= SchemaElementSize)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' index out of range for Schema. Expected '<%i', got '%i'."),
+					UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' index out of range for Schema. Expected '<%i', got '%i'.",
 						*ObservationSchemaElementTag.ToString(),
 						SchemaElementSize,
 						ObjectElementIndices[SubElementIdx]);
@@ -205,7 +205,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 			if (SchemaSubElementIdx == INDEX_NONE)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' Schema does not include '%s' observation."),
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' Schema does not include '%ls' observation.",
 					*ObservationSchemaElementTag.ToString(),
 					*ObjectParameters.ElementName.ToString());
 				return false;
@@ -221,7 +221,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 			if (ObjectParameters.ElementNames.Num() > SchemaParameters.ElementNames.Num())
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' too many sub-observations provided. Expected at most '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' too many sub-observations provided. Expected at most '%i', got '%i'.",
 					*ObservationSchemaElementTag.ToString(),
 					SchemaParameters.ElementNames.Num(),
 					ObjectParameters.ElementNames.Num());
@@ -234,7 +234,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 				if (SchemaSubElementIdx == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' Schema does not include '%s' observation."),
+					UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' Schema does not include '%ls' observation.",
 						*ObservationSchemaElementTag.ToString(),
 						*ObjectParameters.ElementNames[ObjectSubElementIdx].ToString());
 					return false;
@@ -253,7 +253,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 			if (SchemaParameters.Elements.Num() != ObjectParameters.Elements.Num())
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' number of sub-elements does not match Schema. Expected '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' number of sub-elements does not match Schema. Expected '%i', got '%i'.",
 					*ObservationSchemaElementTag.ToString(),
 					SchemaParameters.Elements.Num(),
 					ObjectParameters.Elements.Num());
@@ -266,7 +266,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 				if (ObjectElementIdx == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' does not include '%s' observation required by Schema."),
+					UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' does not include '%ls' observation required by Schema.",
 						*ObservationSchemaElementTag.ToString(),
 						*SchemaParameters.ElementNames[SchemaElementIdx].ToString());
 					return false;
@@ -295,7 +295,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 			if (SchemaSubElementIdx == INDEX_NONE)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' Schema does not include '%s' observation."),
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' Schema does not include '%ls' observation.",
 					*ObservationSchemaElementTag.ToString(),
 					*ObjectParameters.ElementName.ToString());
 				return false;
@@ -315,7 +315,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 			if (ObjectParameters.Elements.Num() > SchemaParameters.Elements.Num())
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' too many sub-observations provided. Expected at most '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' too many sub-observations provided. Expected at most '%i', got '%i'.",
 					*ObservationSchemaElementTag.ToString(),
 					SchemaParameters.Elements.Num(),
 					ObjectParameters.Elements.Num());
@@ -328,7 +328,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 				if (SchemaSubElementIdx == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' Schema does not include '%s' observation."),
+					UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' Schema does not include '%ls' observation.",
 						*ObservationSchemaElementTag.ToString(),
 						*ObjectParameters.ElementNames[ObjectSubElementIdx].ToString());
 					return false;
@@ -354,7 +354,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 			if (ObjectParameters.Elements.Num() != SchemaParameters.Num)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' array incorrect size. Expected '%i' elements, got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' array incorrect size. Expected '%i' elements, got '%i'.",
 					*ObservationSchemaElementTag.ToString(),
 					SchemaParameters.Num,
 					ObjectParameters.Elements.Num());
@@ -383,7 +383,7 @@ namespace UE::Learning::Agents::Observation::Private
 
 			if (ObjectParameters.Elements.Num() > SchemaParameters.MaxNum)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Observation '%s' set too large. Expected at most '%i' elements, got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Observation '%ls' set too large. Expected at most '%i' elements, got '%i'.",
 					*ObservationSchemaElementTag.ToString(),
 					SchemaParameters.MaxNum,
 					ObjectParameters.Elements.Num());
@@ -457,7 +457,7 @@ namespace UE::Learning::Agents::Observation::Private
 	{
 		if (!Object.IsValid(ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("LogObservation: Invalid Observation Object Element."));
+			UE_LOGF(LogLearning, Error, "LogObservation: Invalid Observation Object Element.");
 			return;
 		}
 
@@ -468,7 +468,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 		case UE::Learning::Observation::EType::Null:
 		{
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
 			return;
 		}
 
@@ -476,7 +476,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectContinuousParameters Parameters = Object.GetContinuous(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *UE::Learning::Array::FormatFloat(Parameters.Values));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls) %ls", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *UE::Learning::Array::FormatFloat(Parameters.Values));
 			return;
 		}
 
@@ -484,7 +484,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectDiscreteExclusiveParameters Parameters = Object.GetDiscreteExclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %i"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), Parameters.DiscreteIndex);
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls) %i", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), Parameters.DiscreteIndex);
 			return;
 		}
 
@@ -492,7 +492,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectDiscreteInclusiveParameters Parameters = Object.GetDiscreteInclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *UE::Learning::Array::FormatInt32(Parameters.DiscreteIndices));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls) %ls", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *UE::Learning::Array::FormatInt32(Parameters.DiscreteIndices));
 			return;
 		}
 
@@ -500,7 +500,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectNamedDiscreteExclusiveParameters Parameters = Object.GetNamedDiscreteExclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *Parameters.ElementName.ToString());
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls) %ls", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *Parameters.ElementName.ToString());
 			return;
 		}
 
@@ -508,7 +508,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectNamedDiscreteInclusiveParameters Parameters = Object.GetNamedDiscreteInclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *UE::Learning::Agents::Observation::Private::FormatNames(Parameters.ElementNames));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls) %ls", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type), *UE::Learning::Agents::Observation::Private::FormatNames(Parameters.ElementNames));
 			return;
 		}
 
@@ -516,7 +516,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectAndParameters Parameters = Object.GetAnd(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
 			{
 				LogObservation(Object, Parameters.Elements[SubElementIdx], *(Indentation + TEXT("    ")), FString::Printf(TEXT("| \"%s\": "), *Parameters.ElementNames[SubElementIdx].ToString()));
@@ -529,7 +529,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectOrExclusiveParameters Parameters = Object.GetOrExclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
 			LogObservation(Object, Parameters.Element, *(Indentation + TEXT("    ")), FString::Printf(TEXT("| \"%s\": "), *Parameters.ElementName.ToString()));
 
 			return;
@@ -539,7 +539,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectOrInclusiveParameters Parameters = Object.GetOrInclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
 			{
 				LogObservation(Object, Parameters.Elements[SubElementIdx], *(Indentation + TEXT("    ")), FString::Printf(TEXT("| \"%s\": "), *Parameters.ElementNames[SubElementIdx].ToString()));
@@ -552,7 +552,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectArrayParameters Parameters = Object.GetArray(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
 			{
 				LogObservation(Object, Parameters.Elements[SubElementIdx], *(Indentation + TEXT("    ")), FString::Printf(TEXT("| %3i:"), SubElementIdx));
@@ -565,7 +565,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectSetParameters Parameters = Object.GetSet(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
 			{
 				LogObservation(Object, Parameters.Elements[SubElementIdx], *(Indentation + TEXT("    ")), FString::Printf(TEXT("| %3i:"), SubElementIdx));
@@ -578,7 +578,7 @@ namespace UE::Learning::Agents::Observation::Private
 		{
 			const UE::Learning::Observation::FObjectEncodingParameters Parameters = Object.GetEncoding(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetObservationTypeString(Type));
 			LogObservation(Object, Parameters.Element, *(Indentation + TEXT("    ")), TEXT("|"));
 
 			return;
@@ -658,13 +658,13 @@ bool ULearningAgentsObservations::ValidateObservationObjectMatchesSchema(
 {
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Schema is nullptr.");
 		return false;
 	}
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("ValidateObservationObjectMatchesSchema: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "ValidateObservationObjectMatchesSchema: Object is nullptr.");
 		return false;
 	}
 
@@ -679,7 +679,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyNull
 {
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNullObservation: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyNullObservation: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -695,19 +695,19 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyCont
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyContinuousObservation: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyContinuousObservation: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Size < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyContinuousObservation: Invalid Continuous Observation Size '%i'."), Size);
+		UE_LOGF(LogLearning, Error, "SpecifyContinuousObservation: Invalid Continuous Observation Size '%i'.", Size);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Size == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyContinuousObservation: Specifying zero-sized Continuous Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifyContinuousObservation: Specifying zero-sized Continuous Observation.");
 	}
 
 	return { Schema->ObservationSchema.CreateContinuous({ Size, NormalizationSettings.Scales, NormalizationSettings.Offsets, UE::Learning::Agents::Observation::Private::GetNormalizationOption(NormalizationSettings.NormalizationOption)}, Tag) };
@@ -722,13 +722,13 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyExcl
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveDiscreteObservation: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveDiscreteObservation: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Size < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveDiscreteObservation: Invalid Exclusive Discrete Observation Size '%i'."), Size);
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveDiscreteObservation: Invalid Exclusive Discrete Observation Size '%i'.", Size);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -744,19 +744,19 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyIncl
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveDiscreteObservation: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveDiscreteObservation: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Size < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveDiscreteObservation: Invalid Inclusive Discrete Observation Size '%i'."), Size);
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveDiscreteObservation: Invalid Inclusive Discrete Observation Size '%i'.", Size);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Size == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyInclusiveDiscreteObservation: Specifying zero-sized Inclusive Discrete Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifyInclusiveDiscreteObservation: Specifying zero-sized Inclusive Discrete Observation.");
 	}
 
 	return { Schema->ObservationSchema.CreateDiscreteInclusive({ Size }, Tag) };
@@ -781,19 +781,19 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyName
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteObservationFromArrayView: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyNamedExclusiveDiscreteObservationFromArrayView: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (ElementNames.Num() < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteObservationFromArrayView: Invalid Named Exclusive Discrete Observation Size '%i'."), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyNamedExclusiveDiscreteObservationFromArrayView: Invalid Named Exclusive Discrete Observation Size '%i'.", ElementNames.Num());
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteObservationFromArrayView: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "SpecifyNamedExclusiveDiscreteObservationFromArrayView: Element Names contain duplicates.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -819,18 +819,18 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyName
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedInclusiveDiscreteObservationFromArrayView: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyNamedInclusiveDiscreteObservationFromArrayView: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (ElementNames.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyNamedInclusiveDiscreteObservationFromArrayView: Specifying zero-sized Named Inclusive Discrete Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifyNamedInclusiveDiscreteObservationFromArrayView: Specifying zero-sized Named Inclusive Discrete Observation.");
 	}
 
 	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedInclusiveDiscreteObservationFromArrayView: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "SpecifyNamedInclusiveDiscreteObservationFromArrayView: Element Names contain duplicates.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -856,7 +856,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyStru
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyStructObservation: Specifying zero-sized Struct Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifyStructObservation: Specifying zero-sized Struct Observation.");
 	}
 
 	const int32 SubElementNum = Elements.Num();
@@ -916,24 +916,24 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyStru
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStructObservationFromArrayViews: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyStructObservationFromArrayViews: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyStructObservationFromArrayViews: Specifying zero-sized Struct Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifyStructObservationFromArrayViews: Specifying zero-sized Struct Observation.");
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStructObservationFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyStructObservationFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStructObservationFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "SpecifyStructObservationFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -944,7 +944,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyStru
 	{
 		if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("SpecifyStructObservationFromArrayViews: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "SpecifyStructObservationFromArrayViews: Invalid Observation Object.");
 			return FLearningAgentsObservationSchemaElement();
 		}
 
@@ -963,13 +963,13 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyExcl
 
 	if (EncodingSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionObservation: Invalid Observation EncodingSize '%i' - must be greater than zero."), EncodingSize);
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionObservation: Invalid Observation EncodingSize '%i' - must be greater than zero.", EncodingSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyExclusiveUnionObservation: Specifying zero-sized Exclusive Union Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifyExclusiveUnionObservation: Specifying zero-sized Exclusive Union Observation.");
 	}
 
 	const int32 SubElementNum = Elements.Num();
@@ -1029,30 +1029,30 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyExcl
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionObservationFromArrayViews: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionObservationFromArrayViews: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (EncodingSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionObservationFromArrayViews: Invalid Observation EncodingSize '%i' - must be greater than zero."), EncodingSize);
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionObservationFromArrayViews: Invalid Observation EncodingSize '%i' - must be greater than zero.", EncodingSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyExclusiveUnionObservationFromArrayViews: Specifying zero-sized Exclusive Union Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifyExclusiveUnionObservationFromArrayViews: Specifying zero-sized Exclusive Union Observation.");
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionObservationFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionObservationFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionObservationFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionObservationFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -1063,7 +1063,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyExcl
 	{
 		if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionObservationFromArrayViews: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionObservationFromArrayViews: Invalid Observation Object.");
 			return FLearningAgentsObservationSchemaElement();
 		}
 
@@ -1082,13 +1082,13 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyIncl
 
 	if (AttentionEncodingSize < 1 || AttentionHeadNum < 1 || ValueEncodingSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionObservation: Invalid Observation Parameters: AttentionEncodingSize: %i, AttentionHeadNum: %i, ValueEncodingSize: %i - must be greater than zero."), AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize);
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionObservation: Invalid Observation Parameters: AttentionEncodingSize: %i, AttentionHeadNum: %i, ValueEncodingSize: %i - must be greater than zero.", AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyInclusiveUnionObservation: Specifying zero-sized Inclusive Union Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifyInclusiveUnionObservation: Specifying zero-sized Inclusive Union Observation.");
 	}
 
 	const int32 SubElementNum = Elements.Num();
@@ -1148,30 +1148,30 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyIncl
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionObservationFromArrayViews: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionObservationFromArrayViews: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (AttentionEncodingSize < 1 || AttentionHeadNum < 1 || ValueEncodingSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionObservationFromArrayViews: Invalid Observation Parameters: AttentionEncodingSize: %i, AttentionHeadNum: %i, ValueEncodingSize: %i - must be greater than zero."), AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize);
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionObservationFromArrayViews: Invalid Observation Parameters: AttentionEncodingSize: %i, AttentionHeadNum: %i, ValueEncodingSize: %i - must be greater than zero.", AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyInclusiveUnionObservationFromArrayViews: Specifying zero-sized Inclusive Union Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifyInclusiveUnionObservationFromArrayViews: Specifying zero-sized Inclusive Union Observation.");
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionObservationFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionObservationFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionObservationFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionObservationFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -1182,7 +1182,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyIncl
 	{
 		if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionObservationFromArrayViews: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionObservationFromArrayViews: Invalid Observation Object.");
 			return FLearningAgentsObservationSchemaElement();
 		}
 
@@ -1201,24 +1201,24 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyStat
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStaticArrayObservation: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyStaticArrayObservation: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Num < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStaticArrayObservation: Invalid Observation Array Num %i."), Num);
+		UE_LOGF(LogLearning, Error, "SpecifyStaticArrayObservation: Invalid Observation Array Num %i.", Num);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Num == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyStaticArrayObservation: Specifying zero-sized Static Array Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifyStaticArrayObservation: Specifying zero-sized Static Array Observation.");
 	}
 
 	if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStaticArrayObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "SpecifyStaticArrayObservation: Invalid Observation Object.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -1234,30 +1234,30 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifySetO
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifySetObservation: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifySetObservation: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (MaxNum < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifySetObservation: Invalid Observation Set MaxNum %i - must be greater than or equal to zero."), MaxNum);
+		UE_LOGF(LogLearning, Error, "SpecifySetObservation: Invalid Observation Set MaxNum %i - must be greater than or equal to zero.", MaxNum);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (MaxNum == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifySetObservation: Specifying zero-sized Set Observation."));
+		UE_LOGF(LogLearning, Warning, "SpecifySetObservation: Specifying zero-sized Set Observation.");
 	}
 
 	if (AttentionEncodingSize < 1 || AttentionHeadNum < 1 || ValueEncodingSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifySetObservation: Invalid Observation Parameters: AttentionEncodingSize: %i, AttentionHeadNum: %i, ValueEncodingSize: %i - must be greater than zero."), AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize);
+		UE_LOGF(LogLearning, Error, "SpecifySetObservation: Invalid Observation Parameters: AttentionEncodingSize: %i, AttentionHeadNum: %i, ValueEncodingSize: %i - must be greater than zero.", AttentionEncodingSize, AttentionHeadNum, ValueEncodingSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifySetObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "SpecifySetObservation: Invalid Observation Object.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -1303,7 +1303,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyEnum
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEnumObservation: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyEnumObservation: Enum is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -1319,13 +1319,13 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyBitm
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyBitmaskObservation: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyBitmaskObservation: Enum is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (Enum->NumEnums() - 1 > 32)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyBitmaskObservation: Too many values in Enum to use as Bitmask (%i)."), Enum->NumEnums() - 1);
+		UE_LOGF(LogLearning, Error, "SpecifyBitmaskObservation: Too many values in Enum to use as Bitmask (%i).", Enum->NumEnums() - 1);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -1361,25 +1361,25 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyEnco
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEncodingObservation: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyEncodingObservation: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (EncodingSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEncodingObservation: Invalid Observation EncodingSize '%i' - must be greater than zero."), EncodingSize);
+		UE_LOGF(LogLearning, Error, "SpecifyEncodingObservation: Invalid Observation EncodingSize '%i' - must be greater than zero.", EncodingSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (HiddenLayerNum < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEncodingObservation: Invalid Observation HiddenLayerNum '%i' - must be greater than zero."), HiddenLayerNum);
+		UE_LOGF(LogLearning, Error, "SpecifyEncodingObservation: Invalid Observation HiddenLayerNum '%i' - must be greater than zero.", HiddenLayerNum);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
 	if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEncodingObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "SpecifyEncodingObservation: Invalid Observation Object.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -1405,42 +1405,42 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyConv1dObservation: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "SpecifyConv1dObservation: Invalid Observation Object.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv1dParams.InputLength < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation InputLength '%i' - must be greater than zero."), Conv1dParams.InputLength);
+		UE_LOGF(LogLearning, Error, "SpecifyConv1dObservation: Invalid Observation InputLength '%i' - must be greater than zero.", Conv1dParams.InputLength);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv1dParams.InChannels < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation InChannels '%i' - must be greater than zero."), Conv1dParams.InChannels);
+		UE_LOGF(LogLearning, Error, "SpecifyConv1dObservation: Invalid Observation InChannels '%i' - must be greater than zero.", Conv1dParams.InChannels);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv1dParams.OutChannels < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation OutChannels '%i' - must be greater than zero."), Conv1dParams.OutChannels);
+		UE_LOGF(LogLearning, Error, "SpecifyConv1dObservation: Invalid Observation OutChannels '%i' - must be greater than zero.", Conv1dParams.OutChannels);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv1dParams.KernelSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation KernelSize '%i' - must be greater than zero."), Conv1dParams.KernelSize);
+		UE_LOGF(LogLearning, Error, "SpecifyConv1dObservation: Invalid Observation KernelSize '%i' - must be greater than zero.", Conv1dParams.KernelSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv1dParams.Padding < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid Observation Padding '%i' - must be greater than zero."), Conv1dParams.Padding);
+		UE_LOGF(LogLearning, Error, "SpecifyConv1dObservation: Invalid Observation Padding '%i' - must be greater than zero.", Conv1dParams.Padding);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv1dParams.KernelSize > Conv1dParams.InputLength + 2 * Conv1dParams.Padding)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv1dObservation: Invalid KernelSize '%i' - Kernel size is too large."), Conv1dParams.KernelSize);
+		UE_LOGF(LogLearning, Error, "SpecifyConv1dObservation: Invalid KernelSize '%i' - Kernel size is too large.", Conv1dParams.KernelSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -1467,47 +1467,47 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyConv
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyConv2dObservation: Schema is nullptr.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (!Schema->ObservationSchema.IsValid(Element.SchemaElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "SpecifyConv2dObservation: Invalid Observation Object.");
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv2dParams.InputHeight < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InputHeight '%i' - must be greater than zero."), Conv2dParams.InputHeight);
+		UE_LOGF(LogLearning, Error, "SpecifyConv2dObservation: Invalid Observation InputHeight '%i' - must be greater than zero.", Conv2dParams.InputHeight);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv2dParams.InputWidth < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InputWidth '%i' - must be greater than zero."), Conv2dParams.InputWidth);
+		UE_LOGF(LogLearning, Error, "SpecifyConv2dObservation: Invalid Observation InputWidth '%i' - must be greater than zero.", Conv2dParams.InputWidth);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv2dParams.InChannels < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation InChannels '%i' - must be greater than zero."), Conv2dParams.InChannels);
+		UE_LOGF(LogLearning, Error, "SpecifyConv2dObservation: Invalid Observation InChannels '%i' - must be greater than zero.", Conv2dParams.InChannels);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv2dParams.OutChannels < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation OutChannels '%i' - must be greater than zero."), Conv2dParams.OutChannels);
+		UE_LOGF(LogLearning, Error, "SpecifyConv2dObservation: Invalid Observation OutChannels '%i' - must be greater than zero.", Conv2dParams.OutChannels);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv2dParams.KernelSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation KernelSize '%i' - must be greater than zero."), Conv2dParams.KernelSize);
+		UE_LOGF(LogLearning, Error, "SpecifyConv2dObservation: Invalid Observation KernelSize '%i' - must be greater than zero.", Conv2dParams.KernelSize);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv2dParams.Stride < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Stride '%i' - must be greater than zero."), Conv2dParams.Stride);
+		UE_LOGF(LogLearning, Error, "SpecifyConv2dObservation: Invalid Observation Stride '%i' - must be greater than zero.", Conv2dParams.Stride);
 		return FLearningAgentsObservationSchemaElement();
 	}
 	if (Conv2dParams.Padding < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyConv2dObservation: Invalid Observation Padding '%i' - must be greater than zero."), Conv2dParams.Padding);
+		UE_LOGF(LogLearning, Error, "SpecifyConv2dObservation: Invalid Observation Padding '%i' - must be greater than zero.", Conv2dParams.Padding);
 		return FLearningAgentsObservationSchemaElement();
 	}
 
@@ -1697,7 +1697,7 @@ void ULearningAgentsObservations::LogObservation(const ULearningAgentsObservatio
 {
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("LogObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "LogObservation: Object is nullptr.");
 		return;
 	}
 
@@ -1708,7 +1708,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeNullObs
 {
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNullObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeNullObservation: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -1744,13 +1744,13 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeContinu
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeContinuousObservationFromArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeContinuousObservationFromArrayView: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (Values.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeContinuousObservationFromArrayView: Creating zero-sized Continuous Observation."));
+		UE_LOGF(LogLearning, Warning, "MakeContinuousObservationFromArrayView: Creating zero-sized Continuous Observation.");
 	}
 
 #if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
@@ -1785,7 +1785,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeExclusi
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveDiscreteObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveDiscreteObservation: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -1836,13 +1836,13 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusi
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveDiscreteObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveDiscreteObservation: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(DiscreteIndices))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveDiscreteObservationFromArrayView: Indices contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeInclusiveDiscreteObservationFromArrayView: Indices contain duplicates.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -1878,7 +1878,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeNamedEx
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeNamedExclusiveDiscreteObservation: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -1929,13 +1929,13 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeNamedIn
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedInclusiveDiscreteObservationFromArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeNamedInclusiveDiscreteObservationFromArrayView: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedInclusiveDiscreteObservationFromArrayView: Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeNamedInclusiveDiscreteObservationFromArrayView: Names contain duplicates.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -1972,7 +1972,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeCountOb
 
 	if (MaxNum == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeCountObservation: MaxNum must not be zero for Count Observation."));
+		UE_LOGF(LogLearning, Error, "MakeCountObservation: MaxNum must not be zero for Count Observation.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2007,7 +2007,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeStructO
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeStructObservation: Creating zero-sized Struct Observation."));
+		UE_LOGF(LogLearning, Warning, "MakeStructObservation: Creating zero-sized Struct Observation.");
 	}
 
 	const int32 SubElementNum = Elements.Num();
@@ -2045,24 +2045,24 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeStructO
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStructObservationFromArrayViews: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeStructObservationFromArrayViews: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeStructObservationFromArrayViews: Creating zero-sized Struct Observation."));
+		UE_LOGF(LogLearning, Warning, "MakeStructObservationFromArrayViews: Creating zero-sized Struct Observation.");
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStructObservationFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "MakeStructObservationFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStructObservationFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeStructObservationFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2073,7 +2073,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeStructO
 	{
 		if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeStructObservationFromArrayViews: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "MakeStructObservationFromArrayViews: Invalid Observation Object.");
 			return FLearningAgentsObservationObjectElement();
 		}
 
@@ -2092,13 +2092,13 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeExclusi
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveUnionObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveUnionObservation: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveUnionObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveUnionObservation: Invalid Observation Object.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2147,19 +2147,19 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusi
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionObservationFromArrayViews: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeInclusiveUnionObservationFromArrayViews: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionObservationFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "MakeInclusiveUnionObservationFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (UE::Learning::Agents::Observation::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionObservationFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeInclusiveUnionObservationFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2170,7 +2170,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeInclusi
 	{
 		if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionObservationFromArrayViews: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "MakeInclusiveUnionObservationFromArrayViews: Invalid Observation Object.");
 			return FLearningAgentsObservationObjectElement();
 		}
 
@@ -2199,13 +2199,13 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeStaticA
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStaticArrayObservationFromArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeStaticArrayObservationFromArrayView: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeStaticArrayObservationFromArrayView: Creating zero-sized Static Array Observation."));
+		UE_LOGF(LogLearning, Warning, "MakeStaticArrayObservationFromArrayView: Creating zero-sized Static Array Observation.");
 	}
 
 	TArray<UE::Learning::Observation::FObjectElement, TInlineAllocator<16>> SubElements;
@@ -2215,7 +2215,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeStaticA
 	{
 		if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeStaticArrayObservationFromArrayView: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "MakeStaticArrayObservationFromArrayView: Invalid Observation Object.");
 			return FLearningAgentsObservationObjectElement();
 		}
 
@@ -2234,7 +2234,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObse
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeSetObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeSetObservation: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2245,7 +2245,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObse
 	{
 		if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeSetObservation: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "MakeSetObservation: Invalid Observation Object.");
 			return FLearningAgentsObservationObjectElement();
 		}
 
@@ -2274,7 +2274,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObse
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeSetObservationFromArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeSetObservationFromArrayView: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2285,7 +2285,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeSetObse
 	{
 		if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeSetObservationFromArrayView: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "MakeSetObservationFromArrayView: Invalid Observation Object.");
 			return FLearningAgentsObservationObjectElement();
 		}
 
@@ -2324,7 +2324,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeArrayOb
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeArrayObservationFromArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeArrayObservationFromArrayView: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2337,7 +2337,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeArrayOb
 
 		if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeArrayObservationFromArrayView: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "MakeArrayObservationFromArrayView: Invalid Observation Object.");
 			return FLearningAgentsObservationObjectElement();
 		}
 
@@ -2356,7 +2356,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObse
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeMapObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeMapObservation: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2367,7 +2367,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObse
 	{
 		if (!Object->ObservationObject.IsValid(Item.Key.ObjectElement) || !Object->ObservationObject.IsValid(Item.Value.ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeMapObservation: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "MakeMapObservation: Invalid Observation Object.");
 			return FLearningAgentsObservationObjectElement();
 		}
 
@@ -2396,13 +2396,13 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObse
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeMapObservationFromArrayViews: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeMapObservationFromArrayViews: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (Keys.Num() != Values.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeMapObservationFromArrayViews: Number of keys (%i) must match number of values (%i)."), Keys.Num(), Values.Num());
+		UE_LOGF(LogLearning, Error, "MakeMapObservationFromArrayViews: Number of keys (%i) must match number of values (%i).", Keys.Num(), Values.Num());
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2414,7 +2414,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeMapObse
 		if (!Object->ObservationObject.IsValid(Keys[ElementIdx].ObjectElement) || 
 			!Object->ObservationObject.IsValid(Values[ElementIdx].ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeMapObservationFromArrayViews: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "MakeMapObservationFromArrayViews: Invalid Observation Object.");
 			return FLearningAgentsObservationObjectElement();
 		}
 
@@ -2439,7 +2439,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeEnumObs
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEnumObservation: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeEnumObservation: Enum is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2447,7 +2447,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeEnumObs
 
 	if (EnumValueIndex == INDEX_NONE || EnumValueIndex < 0 || EnumValueIndex >= Enum->NumEnums() - 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEnumObservation: EnumValue %i not valid for Enum '%s'."), EnumValue , *Enum->GetName());
+		UE_LOGF(LogLearning, Error, "MakeEnumObservation: EnumValue %i not valid for Enum '%ls'.", EnumValue , *Enum->GetName());
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2492,13 +2492,13 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeBitmask
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeBitmaskObservation: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeBitmaskObservation: Enum is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (Enum->NumEnums() - 1 > 32)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeBitmaskObservation: Too many values in Enum to use as Bitmask (%i)."), Enum->NumEnums() - 1);
+		UE_LOGF(LogLearning, Error, "MakeBitmaskObservation: Too many values in Enum to use as Bitmask (%i).", Enum->NumEnums() - 1);
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2623,13 +2623,13 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeEncodin
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEncodingObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeEncodingObservation: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEncodingObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "MakeEncodingObservation: Invalid Observation Object.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2678,13 +2678,13 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeConv1dO
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeConv1dObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeConv1dObservation: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeConv1dObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "MakeConv1dObservation: Invalid Observation Object.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -2700,13 +2700,13 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeConv2dO
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeConv2dObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeConv2dObservation: Object is nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeConv2dObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "MakeConv2dObservation: Invalid Observation Object.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -3154,7 +3154,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeLocatio
 
 	if (!SplineComponent)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeLocationAlongSplineObservation: SplineComponent was nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeLocationAlongSplineObservation: SplineComponent was nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -3185,7 +3185,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeProport
 
 	if (!SplineComponent)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeProportionAlongSplineObservation: SplineComponent was nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeProportionAlongSplineObservation: SplineComponent was nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -3233,7 +3233,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeDirecti
 
 	if (!SplineComponent)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeDirectionAlongSplineObservation: SplineComponent was nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeDirectionAlongSplineObservation: SplineComponent was nullptr.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -3351,7 +3351,7 @@ FLearningAgentsObservationObjectElement ULearningAgentsObservations::MakeLidarOb
 
 	if (RayRange <= 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeLiDARObservation: Ray range cannot be 0."));
+		UE_LOGF(LogLearning, Error, "MakeLiDARObservation: Ray range cannot be 0.");
 		return FLearningAgentsObservationObjectElement();
 	}
 
@@ -3415,24 +3415,24 @@ bool ULearningAgentsObservations::GetNullObservation(const ULearningAgentsObserv
 {
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNullObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetNullObservation: Object is nullptr.");
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNullObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetNullObservation: Invalid Observation Object.");
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetNullObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetNullObservation: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Null)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNullObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetNullObservation: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Null));
@@ -3451,26 +3451,26 @@ bool ULearningAgentsObservations::GetContinuousObservationNum(int32& OutNum, con
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousObservationNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetContinuousObservationNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousObservationNum: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetContinuousObservationNum: Invalid Observation Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetContinuousObservationNum: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetContinuousObservationNum: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Continuous)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousObservationNum: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetContinuousObservationNum: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Continuous));
@@ -3516,26 +3516,26 @@ bool ULearningAgentsObservations::GetContinuousObservationToArrayView(TArrayView
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousObservationToArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetContinuousObservationToArrayView: Object is nullptr.");
 		UE::Learning::Array::Zero<1, float>(OutValues);
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousObservationToArrayView: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetContinuousObservationToArrayView: Invalid Observation Object.");
 		UE::Learning::Array::Zero<1, float>(OutValues);
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetContinuousObservationToArrayView: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetContinuousObservationToArrayView: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Continuous)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousObservationToArrayView: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetContinuousObservationToArrayView: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Continuous));
@@ -3547,7 +3547,7 @@ bool ULearningAgentsObservations::GetContinuousObservationToArrayView(TArrayView
 
 	if (Values.Num() != OutValues.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousObservationToArrayView: Observation '%s' size does not match. Observation is '%i' values but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetContinuousObservationToArrayView: Observation '%ls' size does not match. Observation is '%i' values but asked for '%i'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			Values.Num(), OutValues.Num());
 		UE::Learning::Array::Zero<1, float>(OutValues);
@@ -3567,26 +3567,26 @@ bool ULearningAgentsObservations::GetExclusiveDiscreteObservation(int32& OutInde
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetExclusiveDiscreteObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetExclusiveDiscreteObservation: Object is nullptr.");
 		OutIndex = 0;
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetExclusiveDiscreteObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetExclusiveDiscreteObservation: Invalid Observation Object.");
 		OutIndex = 0;
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetExclusiveDiscreteObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetExclusiveDiscreteObservation: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::DiscreteExclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetExclusiveDiscreteObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetExclusiveDiscreteObservation: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::DiscreteExclusive));
@@ -3607,26 +3607,26 @@ bool ULearningAgentsObservations::GetInclusiveDiscreteObservationNum(int32& OutN
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteObservationNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationNum: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteObservationNum: Invalid Observation Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetInclusiveDiscreteObservationNum: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetInclusiveDiscreteObservationNum: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::DiscreteInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationNum: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteObservationNum: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::DiscreteInclusive));
@@ -3665,26 +3665,26 @@ bool ULearningAgentsObservations::GetInclusiveDiscreteObservationToArrayView(TAr
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationToArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteObservationToArrayView: Object is nullptr.");
 		UE::Learning::Array::Zero<1, int32>(OutIndices);
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationToArrayView: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteObservationToArrayView: Invalid Observation Object.");
 		UE::Learning::Array::Zero<1, int32>(OutIndices);
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetInclusiveDiscreteObservationToArrayView: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetInclusiveDiscreteObservationToArrayView: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::DiscreteInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationToArrayView: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteObservationToArrayView: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::DiscreteInclusive));
@@ -3696,7 +3696,7 @@ bool ULearningAgentsObservations::GetInclusiveDiscreteObservationToArrayView(TAr
 
 	if (Indices.Num() != OutIndices.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteObservationToArrayView: Observation '%s' size does not match. Observation is '%i' values but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteObservationToArrayView: Observation '%ls' size does not match. Observation is '%i' values but asked for '%i'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			Indices.Num(), OutIndices.Num());
 		UE::Learning::Array::Zero<1, int32>(OutIndices);
@@ -3716,26 +3716,26 @@ bool ULearningAgentsObservations::GetNamedExclusiveDiscreteObservation(FName& Ou
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetNamedExclusiveDiscreteObservation: Object is nullptr.");
 		OutName = NAME_None;
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetNamedExclusiveDiscreteObservation: Invalid Observation Object.");
 		OutName = NAME_None;
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetNamedExclusiveDiscreteObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetNamedExclusiveDiscreteObservation: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::NamedDiscreteExclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetNamedExclusiveDiscreteObservation: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::NamedDiscreteExclusive));
@@ -3756,26 +3756,26 @@ bool ULearningAgentsObservations::GetNamedInclusiveDiscreteObservationNum(int32&
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteObservationNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationNum: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteObservationNum: Invalid Observation Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetNamedInclusiveDiscreteObservationNum: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetNamedInclusiveDiscreteObservationNum: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::NamedDiscreteInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationNum: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteObservationNum: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::NamedDiscreteInclusive));
@@ -3814,26 +3814,26 @@ bool ULearningAgentsObservations::GetNamedInclusiveDiscreteObservationToArrayVie
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationToArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteObservationToArrayView: Object is nullptr.");
 		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationToArrayView: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteObservationToArrayView: Invalid Observation Object.");
 		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetNamedInclusiveDiscreteObservationToArrayView: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetNamedInclusiveDiscreteObservationToArrayView: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::NamedDiscreteInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationToArrayView: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteObservationToArrayView: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::NamedDiscreteInclusive));
@@ -3845,7 +3845,7 @@ bool ULearningAgentsObservations::GetNamedInclusiveDiscreteObservationToArrayVie
 
 	if (Names.Num() != OutNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteObservationToArrayView: Observation '%s' size does not match. Observation is '%i' values but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteObservationToArrayView: Observation '%ls' size does not match. Observation is '%i' values but asked for '%i'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			Names.Num(), OutNames.Num());
 		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
@@ -3883,26 +3883,26 @@ bool ULearningAgentsObservations::GetStructObservationNum(int32& OutNum, const U
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStructObservationNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationNum: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetStructObservationNum: Invalid Observation Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStructObservationNum: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStructObservationNum: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::And)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationNum: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStructObservationNum: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::And));
@@ -3959,26 +3959,26 @@ bool ULearningAgentsObservations::GetStructObservationElement(FLearningAgentsObs
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationElement: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStructObservationElement: Object is nullptr.");
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationElement: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetStructObservationElement: Invalid Observation Object.");
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStructObservationElement: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStructObservationElement: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::And)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationElement: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStructObservationElement: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::And));
@@ -3992,7 +3992,7 @@ bool ULearningAgentsObservations::GetStructObservationElement(FLearningAgentsObs
 
 	if (ElementIdx == INDEX_NONE)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionElement: Element '%s' not found."), *ElementName.ToString());
+		UE_LOGF(LogLearning, Error, "GetStructActionElement: Element '%ls' not found.", *ElementName.ToString());
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
 	}
@@ -4038,7 +4038,7 @@ bool ULearningAgentsObservations::GetStructObservationToArrayViews(TArrayView<FN
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationToArrayViews: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStructObservationToArrayViews: Object is nullptr.");
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 		UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 		return false;
@@ -4046,7 +4046,7 @@ bool ULearningAgentsObservations::GetStructObservationToArrayViews(TArrayView<FN
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationToArrayViews: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetStructObservationToArrayViews: Invalid Observation Object.");
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 		UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 		return false;
@@ -4054,12 +4054,12 @@ bool ULearningAgentsObservations::GetStructObservationToArrayViews(TArrayView<FN
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStructObservationToArrayViews: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStructObservationToArrayViews: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::And)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationToArrayViews: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStructObservationToArrayViews: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::And));
@@ -4072,12 +4072,12 @@ bool ULearningAgentsObservations::GetStructObservationToArrayViews(TArrayView<FN
 
 	if (Parameters.Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStructObservationToArrayViews: Getting zero-sized And Observation."));
+		UE_LOGF(LogLearning, Warning, "GetStructObservationToArrayViews: Getting zero-sized And Observation.");
 	}
 
 	if (Parameters.Elements.Num() != OutElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationToArrayViews: Observation '%s' size does not match. Observation is '%i' elements but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetStructObservationToArrayViews: Observation '%ls' size does not match. Observation is '%i' elements but asked for '%i'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			Parameters.Elements.Num(), OutElements.Num());
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
@@ -4089,7 +4089,7 @@ bool ULearningAgentsObservations::GetStructObservationToArrayViews(TArrayView<FN
 	{
 		if (!Object->ObservationObject.IsValid(Parameters.Elements[ElementIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("GetStructObservationToArrayViews: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "GetStructObservationToArrayViews: Invalid Observation Object.");
 			UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 			UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 			return false;
@@ -4111,7 +4111,7 @@ bool ULearningAgentsObservations::GetExclusiveUnionObservation(FName& OutElement
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationToArrayViews: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStructObservationToArrayViews: Object is nullptr.");
 		OutElementName = NAME_None;
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
@@ -4119,7 +4119,7 @@ bool ULearningAgentsObservations::GetExclusiveUnionObservation(FName& OutElement
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationToArrayViews: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetStructObservationToArrayViews: Invalid Observation Object.");
 		OutElementName = NAME_None;
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
@@ -4127,12 +4127,12 @@ bool ULearningAgentsObservations::GetExclusiveUnionObservation(FName& OutElement
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStructObservationToArrayViews: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStructObservationToArrayViews: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::OrExclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructObservationToArrayViews: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStructObservationToArrayViews: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::OrExclusive));
@@ -4156,26 +4156,26 @@ bool ULearningAgentsObservations::GetInclusiveUnionObservationNum(int32& OutNum,
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionObservationNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionObservationNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionObservationNum: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionObservationNum: Invalid Observation Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetInclusiveUnionObservationNum: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetInclusiveUnionObservationNum: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::OrInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionObservationNum: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionObservationNum: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::OrInclusive));
@@ -4260,7 +4260,7 @@ bool ULearningAgentsObservations::GetInclusiveUnionObservationToArrayViews(TArra
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionObservationToArrayViews: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionObservationToArrayViews: Object is nullptr.");
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 		UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 		return false;
@@ -4268,7 +4268,7 @@ bool ULearningAgentsObservations::GetInclusiveUnionObservationToArrayViews(TArra
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionObservationToArrayViews: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionObservationToArrayViews: Invalid Observation Object.");
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 		UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 		return false;
@@ -4276,12 +4276,12 @@ bool ULearningAgentsObservations::GetInclusiveUnionObservationToArrayViews(TArra
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetInclusiveUnionObservationToArrayViews: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetInclusiveUnionObservationToArrayViews: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::OrInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionObservationToArrayViews: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionObservationToArrayViews: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::OrInclusive));
@@ -4294,7 +4294,7 @@ bool ULearningAgentsObservations::GetInclusiveUnionObservationToArrayViews(TArra
 
 	if (Parameters.Elements.Num() != OutElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionObservationToArrayViews: Observation '%s' size does not match. Observation is '%i' elements but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionObservationToArrayViews: Observation '%ls' size does not match. Observation is '%i' elements but asked for '%i'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			Parameters.Elements.Num(), OutElements.Num());
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
@@ -4306,7 +4306,7 @@ bool ULearningAgentsObservations::GetInclusiveUnionObservationToArrayViews(TArra
 	{
 		if (!Object->ObservationObject.IsValid(Parameters.Elements[ElementIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionObservationToArrayViews: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "GetInclusiveUnionObservationToArrayViews: Invalid Observation Object.");
 			UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 			UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 			return false;
@@ -4328,26 +4328,26 @@ bool ULearningAgentsObservations::GetStaticArrayObservationNum(int32& OutNum, co
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayObservationNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStaticArrayObservationNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayObservationNum: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetStaticArrayObservationNum: Invalid Observation Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStaticArrayObservationNum: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStaticArrayObservationNum: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Array)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayObservationNum: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStaticArrayObservationNum: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Array));
@@ -4393,26 +4393,26 @@ bool ULearningAgentsObservations::GetStaticArrayObservationToArrayView(TArrayVie
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayObservationNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStaticArrayObservationNum: Object is nullptr.");
 		UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayObservationToArrayView: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetStaticArrayObservationToArrayView: Invalid Observation Object.");
 		UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStaticArrayObservationToArrayView: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStaticArrayObservationToArrayView: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Array)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayObservationToArrayView: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStaticArrayObservationToArrayView: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Array));
@@ -4424,12 +4424,12 @@ bool ULearningAgentsObservations::GetStaticArrayObservationToArrayView(TArrayVie
 
 	if (Parameters.Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStaticArrayObservationToArrayView: Getting zero-sized Static Array Observation."));
+		UE_LOGF(LogLearning, Warning, "GetStaticArrayObservationToArrayView: Getting zero-sized Static Array Observation.");
 	}
 
 	if (Parameters.Elements.Num() != OutElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayObservationToArrayView: Observation '%s' size does not match. Observation is '%i' elements but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetStaticArrayObservationToArrayView: Observation '%ls' size does not match. Observation is '%i' elements but asked for '%i'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			Parameters.Elements.Num(), OutElements.Num());
 		UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
@@ -4440,7 +4440,7 @@ bool ULearningAgentsObservations::GetStaticArrayObservationToArrayView(TArrayVie
 	{
 		if (!Object->ObservationObject.IsValid(Parameters.Elements[ElementIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("GetStaticArrayObservationToArrayView: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "GetStaticArrayObservationToArrayView: Invalid Observation Object.");
 			UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 			return false;
 		}
@@ -4460,26 +4460,26 @@ bool ULearningAgentsObservations::GetSetObservationNum(int32& OutNum, const ULea
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetSetObservationNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetSetObservationNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetSetObservationNum: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetSetObservationNum: Invalid Observation Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetSetObservationNum: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetSetObservationNum: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Set)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetSetObservationNum: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetSetObservationNum: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Set));
@@ -4507,26 +4507,26 @@ bool ULearningAgentsObservations::GetSetObservation(TSet<FLearningAgentsObservat
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetSetObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetSetObservation: Object is nullptr.");
 		OutElements.Empty();
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetSetObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetSetObservation: Invalid Observation Object.");
 		OutElements.Empty();
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetSetObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetSetObservation: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Set)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetSetObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetSetObservation: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Set));
@@ -4541,7 +4541,7 @@ bool ULearningAgentsObservations::GetSetObservation(TSet<FLearningAgentsObservat
 	{
 		if (!Object->ObservationObject.IsValid(Parameters.Elements[ElementIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("GetSetObservation: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "GetSetObservation: Invalid Observation Object.");
 			OutElements.Empty();
 			return false;
 		}
@@ -4586,26 +4586,26 @@ bool ULearningAgentsObservations::GetSetObservationToArrayView(TArrayView<FLearn
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetSetObservationToArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetSetObservationToArrayView: Object is nullptr.");
 		UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetSetObservationToArrayView: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetSetObservationToArrayView: Invalid Observation Object.");
 		UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetSetObservationToArrayView: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetSetObservationToArrayView: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Set)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetSetObservationToArrayView: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetSetObservationToArrayView: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Set));
@@ -4617,7 +4617,7 @@ bool ULearningAgentsObservations::GetSetObservationToArrayView(TArrayView<FLearn
 
 	if (Parameters.Elements.Num() != OutElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetSetObservationToArrayView: Observation '%s' size does not match. Observation is '%i' elements but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetSetObservationToArrayView: Observation '%ls' size does not match. Observation is '%i' elements but asked for '%i'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			Parameters.Elements.Num(), OutElements.Num());
 		UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
@@ -4628,7 +4628,7 @@ bool ULearningAgentsObservations::GetSetObservationToArrayView(TArrayView<FLearn
 	{
 		if (!Object->ObservationObject.IsValid(Parameters.Elements[ElementIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("GetSetObservationToArrayView: Invalid Observation Object."));
+			UE_LOGF(LogLearning, Error, "GetSetObservationToArrayView: Invalid Observation Object.");
 			UE::Learning::Array::Set<1, FLearningAgentsObservationObjectElement>(OutElements, FLearningAgentsObservationObjectElement());
 			return false;
 		}
@@ -4850,7 +4850,7 @@ bool ULearningAgentsObservations::GetEnumObservation(uint8& OutEnumValue, const 
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEnumObservation: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetEnumObservation: Enum is nullptr.");
 		OutEnumValue = 0;
 		return false;
 	}
@@ -4864,7 +4864,7 @@ bool ULearningAgentsObservations::GetEnumObservation(uint8& OutEnumValue, const 
 	
 	if (EnumValueNum != Enum->NumEnums() - 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEnumObservation: Too many values for Enum '%s'. Expected %i, got %i."), *Enum->GetName(), Enum->NumEnums() - 1, EnumValueNum);
+		UE_LOGF(LogLearning, Error, "GetEnumObservation: Too many values for Enum '%ls'. Expected %i, got %i.", *Enum->GetName(), Enum->NumEnums() - 1, EnumValueNum);
 		OutEnumValue = 0;
 		return false;
 	}
@@ -4889,7 +4889,7 @@ bool ULearningAgentsObservations::GetEnumObservation(uint8& OutEnumValue, const 
 
 	if (EnumValueIndex == INDEX_NONE)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEnumObservation: Index not found."));
+		UE_LOGF(LogLearning, Error, "GetEnumObservation: Index not found.");
 		OutEnumValue = 0;
 		return false;
 	}
@@ -4898,7 +4898,7 @@ bool ULearningAgentsObservations::GetEnumObservation(uint8& OutEnumValue, const 
 
 	if (EnumValue == INDEX_NONE)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEnumObservation: Enum Value not found for index %i."), EnumValueIndex);
+		UE_LOGF(LogLearning, Error, "GetEnumObservation: Enum Value not found for index %i.", EnumValueIndex);
 		OutEnumValue = 0;
 		return false;
 	}
@@ -4916,14 +4916,14 @@ bool ULearningAgentsObservations::GetBitmaskObservation(int32& OutBitmaskValue, 
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetBitmaskObservation: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetBitmaskObservation: Enum is nullptr.");
 		OutBitmaskValue = 0;
 		return false;
 	}
 
 	if (Enum->NumEnums() - 1 > 32)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetBitmaskObservation: Too many values in Enum to use as Bitmask (%i)."), Enum->NumEnums() - 1);
+		UE_LOGF(LogLearning, Error, "GetBitmaskObservation: Too many values in Enum to use as Bitmask (%i).", Enum->NumEnums() - 1);
 		OutBitmaskValue = 0;
 		return false;
 	}
@@ -4937,7 +4937,7 @@ bool ULearningAgentsObservations::GetBitmaskObservation(int32& OutBitmaskValue, 
 
 	if (EnumValueNum != Enum->NumEnums() - 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetBitmaskObservation: Too many values for Enum '%s'. Expected %i, got %i."), *Enum->GetName(), Enum->NumEnums() - 1, EnumValueNum);
+		UE_LOGF(LogLearning, Error, "GetBitmaskObservation: Too many values for Enum '%ls'. Expected %i, got %i.", *Enum->GetName(), Enum->NumEnums() - 1, EnumValueNum);
 		OutBitmaskValue = 0;
 		return false;
 	}
@@ -5007,26 +5007,26 @@ bool ULearningAgentsObservations::GetEncodingObservation(FLearningAgentsObservat
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEncodingObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetEncodingObservation: Object is nullptr.");
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEncodingObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetEncodingObservation: Invalid Observation Object.");
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetEncodingObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetEncodingObservation: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Encoding)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEncodingObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetEncodingObservation: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Encoding));
@@ -5347,26 +5347,26 @@ bool ULearningAgentsObservations::GetConv1dObservation(FLearningAgentsObservatio
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetConv1dObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetConv1dObservation: Object is nullptr.");
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetConv1dObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetConv1dObservation: Invalid Observation Object.");
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetConv1dObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetConv1dObservation: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Conv1d)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetConv1dObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetConv1dObservation: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Conv1d));
@@ -5388,26 +5388,26 @@ bool ULearningAgentsObservations::GetConv2dObservation(FLearningAgentsObservatio
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetConv2dObservation: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetConv2dObservation: Object is nullptr.");
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
 	}
 
 	if (!Object->ObservationObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetConv2dObservation: Invalid Observation Object."));
+		UE_LOGF(LogLearning, Error, "GetConv2dObservation: Invalid Observation Object.");
 		OutElement = FLearningAgentsObservationObjectElement();
 		return false;
 	}
 
 	if (Object->ObservationObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetConv2dObservation: Observation tag does not match. Observation is '%s' but asked for '%s'."), *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetConv2dObservation: Observation tag does not match. Observation is '%ls' but asked for '%ls'.", *Object->ObservationObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ObservationObject.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Conv2d)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetConv2dObservation: Observation '%s' type does not match. Observation is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetConv2dObservation: Observation '%ls' type does not match. Observation is '%ls' but asked for '%ls'.",
 			*Object->ObservationObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(Object->ObservationObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Observation::Private::GetObservationTypeString(UE::Learning::Observation::EType::Conv2d));

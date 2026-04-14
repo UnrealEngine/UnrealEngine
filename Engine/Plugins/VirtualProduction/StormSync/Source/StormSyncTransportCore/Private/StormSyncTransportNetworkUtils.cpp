@@ -35,7 +35,7 @@ FString FStormSyncTransportNetworkUtils::GetTcpEndpointAddress()
 	FIPv4Endpoint Endpoint;
 	if (!FIPv4Endpoint::Parse(ServerEndpoint, Endpoint))
 	{
-		UE_LOG(LogStormSyncTransportCore, Error, TEXT("UStormSyncTransportServerUtils::GetTcpEndpointAddress - Failed to parse endpoint '%s'"), *ServerEndpoint);
+		UE_LOGF(LogStormSyncTransportCore, Error, "UStormSyncTransportServerUtils::GetTcpEndpointAddress - Failed to parse endpoint '%ls'", *ServerEndpoint);
 		return TEXT("");
 	}
 
@@ -63,7 +63,7 @@ TArray<FString> FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses()
 	FIPv4Endpoint Endpoint;
 	if (!FIPv4Endpoint::Parse(ServerEndpoint, Endpoint))
 	{
-		UE_LOG(LogStormSyncTransportCore, Error, TEXT("UStormSyncTransportServerUtils::GetLocalAdapterAddresses - Failed to parse endpoint '%s'"), *ServerEndpoint);
+		UE_LOGF(LogStormSyncTransportCore, Error, "UStormSyncTransportServerUtils::GetLocalAdapterAddresses - Failed to parse endpoint '%ls'", *ServerEndpoint);
 		return AdapterAddresses;
 	}
 	

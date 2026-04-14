@@ -523,7 +523,7 @@ bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorde
 	if (Parameters.Project.RecordingClockSource == EUpdateClockSource::Timecode)
 	{
 		Parameters.Project.bStartAtCurrentTimecode = true;
-		UE_LOG(LogTakesCore, Warning, TEXT("Overriding Start at Current Timecode to True since the clock source is synced to Timecode."));
+		UE_LOGF(LogTakesCore, Warning, "Overriding Start at Current Timecode to True since the clock source is synced to Timecode.");
 	}
 
 	// Perform any other parameter-configurable initialization. Must have a valid world at this point.
@@ -922,7 +922,7 @@ void UTakeRecorder::PreRecord()
 
 			if (!ManifestSerializer.OpenForWrite(FileName, Header, Error))
 			{
-				UE_LOG(ManifestSerialization, Warning, TEXT("Error Opening Sequence Sequencer File: Subject '%s' Error '%s'"), *(Name), *(Error.ToString()));
+				UE_LOGF(ManifestSerialization, Warning, "Error Opening Sequence Sequencer File: Subject '%ls' Error '%ls'", *(Name), *(Error.ToString()));
 			}
 		}
 	}
@@ -982,7 +982,7 @@ void UTakeRecorder::PreRecord()
 
 		if (bInvalidTimeDilation)
 		{
-			UE_LOG(LogTakesCore, Warning, TEXT("Time dilation cannot be 0. Ignoring time dilation for this recording."));
+			UE_LOGF(LogTakesCore, Warning, "Time dilation cannot be 0. Ignoring time dilation for this recording.");
 		}
 
 		if (Parameters.User.EngineTimeDilation != ExistingCinematicTimeDilation && !bInvalidTimeDilation)
@@ -1086,7 +1086,7 @@ void UTakeRecorder::Start()
 	if (!ShouldShowNotifications())
 	{
 		// Log in lieu of the notification widget
-		UE_LOG(LogTakesCore, Log, TEXT("Started recording"));
+		UE_LOGF(LogTakesCore, Log, "Started recording");
 	}
 
 	OnRecordingStartedEvent.Broadcast(this);
@@ -1168,11 +1168,11 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 			// Log in lieu of the notification widget
 			if (bRecordingFinished)
 			{
-				UE_LOG(LogTakesCore, Log, TEXT("Stopped recording"));
+				UE_LOGF(LogTakesCore, Log, "Stopped recording");
 			}
 			else
 			{
-				UE_LOG(LogTakesCore, Log, TEXT("Recording cancelled"));
+				UE_LOGF(LogTakesCore, Log, "Recording cancelled");
 			}
 		}
 
@@ -1348,7 +1348,7 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 		FString const PackageName = Package->GetName();
 
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogTakesCore, Log, TEXT("Finished processing %s in %0.2f seconds"), *PackageName, ElapsedTime);
+		UE_LOGF(LogTakesCore, Log, "Finished processing %ls in %0.2f seconds", *PackageName, ElapsedTime);
 	}
 
 	RemoveFromRoot();

@@ -163,10 +163,10 @@ bool FIngestJobQueue::JobCanBeAdded(const FIngestJob& JobToCheck) const
 
 	if (bAlreadyExists)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureIngestJobQueue,
 			Warning,
-			TEXT("Job could not be added to the queue, it already exists: %s #%d"),
+			"Job could not be added to the queue, it already exists: %ls #%d",
 			*JobToCheck.GetTakeMetadata().Slate,
 			JobToCheck.GetTakeMetadata().TakeNumber
 		);

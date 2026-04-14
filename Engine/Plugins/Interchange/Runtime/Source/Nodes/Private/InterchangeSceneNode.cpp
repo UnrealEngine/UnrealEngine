@@ -517,7 +517,7 @@ bool UInterchangeSceneNode::GetCustomGlobalTransform(const UInterchangeBaseNodeC
 // Deprecated
 bool UInterchangeSceneNode::GetCustomBindPoseLocalTransform(FTransform& AttributeValue) const
 {
-	UE_LOG(LogTemp, Error, TEXT("GetCustomBindPoseLocalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetBindPoseLocalTransform instead."));
+	UE_LOGF(LogTemp, Error, "GetCustomBindPoseLocalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetBindPoseLocalTransform instead.");
 
 	AttributeValue = FTransform::Identity;
 	return false;
@@ -526,14 +526,14 @@ bool UInterchangeSceneNode::GetCustomBindPoseLocalTransform(FTransform& Attribut
 // Deprecated
 bool UInterchangeSceneNode::SetCustomBindPoseLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache)
 {
-	UE_LOG(LogTemp, Error, TEXT("SetCustomBindPoseLocalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::SetBindPoseLocalTransform instead."));
+	UE_LOGF(LogTemp, Error, "SetCustomBindPoseLocalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::SetBindPoseLocalTransform instead.");
 	return false;
 }
 
 // Deprecated
 bool UInterchangeSceneNode::GetCustomBindPoseGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache) const
 {
-	UE_LOG(LogTemp, Error, TEXT("GetCustomBindPoseGlobalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetBindPoseGlobalTransform instead."));
+	UE_LOGF(LogTemp, Error, "GetCustomBindPoseGlobalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetBindPoseGlobalTransform instead.");
 	AttributeValue = FTransform::Identity;
 	return false;
 }
@@ -541,7 +541,7 @@ bool UInterchangeSceneNode::GetCustomBindPoseGlobalTransform(const UInterchangeB
 // Deprecated
 bool UInterchangeSceneNode::GetCustomTimeZeroLocalTransform(FTransform& AttributeValue) const
 {
-	UE_LOG(LogTemp, Error, TEXT("GetCustomTimeZeroLocalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetTimeZeroLocalTransform instead."));
+	UE_LOGF(LogTemp, Error, "GetCustomTimeZeroLocalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetTimeZeroLocalTransform instead.");
 	AttributeValue = FTransform::Identity;
 	return false;
 }
@@ -549,14 +549,14 @@ bool UInterchangeSceneNode::GetCustomTimeZeroLocalTransform(FTransform& Attribut
 // Deprecated
 bool UInterchangeSceneNode::SetCustomTimeZeroLocalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& AttributeValue, bool bResetCache)
 {
-	UE_LOG(LogTemp, Error, TEXT("SetCustomTimeZeroLocalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::SetTimeZeroLocalTransform instead."));
+	UE_LOGF(LogTemp, Error, "SetCustomTimeZeroLocalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::SetTimeZeroLocalTransform instead.");
 	return false;
 }
 
 // Deprecated
 bool UInterchangeSceneNode::GetCustomTimeZeroGlobalTransform(const UInterchangeBaseNodeContainer* BaseNodeContainer, const FTransform& GlobalOffsetTransform, FTransform& AttributeValue, bool bForceRecache) const
 {
-	UE_LOG(LogTemp, Error, TEXT("GetCustomTimeZeroGlobalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetTimeZeroGlobalTransform instead."));
+	UE_LOGF(LogTemp, Error, "GetCustomTimeZeroGlobalTransform() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetTimeZeroGlobalTransform instead.");
 	AttributeValue = FTransform::Identity;
 	return false;
 }
@@ -564,7 +564,7 @@ bool UInterchangeSceneNode::GetCustomTimeZeroGlobalTransform(const UInterchangeB
 // Deprecated
 bool UInterchangeSceneNode::GetGlobalBindPoseReferenceForMeshUID(const FString& MeshUID, FMatrix& GlobalBindPoseReference) const
 {
-	UE_LOG(LogInterchangeNode, Error, TEXT("GetGlobalBindPoseReferenceForMeshUID() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode instead."));
+	UE_LOGF(LogInterchangeNode, Error, "GetGlobalBindPoseReferenceForMeshUID() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode instead.");
 	GlobalBindPoseReference = FMatrix::Identity;
 	return false;
 }
@@ -572,20 +572,20 @@ bool UInterchangeSceneNode::GetGlobalBindPoseReferenceForMeshUID(const FString& 
 // Deprecated
 void UInterchangeSceneNode::SetGlobalBindPoseReferenceForMeshUIDs(const TMap<FString, FMatrix>& GlobalBindPoseReferenceForMeshUIDs)
 {
-	UE_LOG(LogInterchangeNode, Error, TEXT("SetGlobalBindPoseReferenceForMeshUIDs() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode instead."));
+	UE_LOGF(LogInterchangeNode, Error, "SetGlobalBindPoseReferenceForMeshUIDs() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode instead.");
 }
 
 // Deprecated
 bool UInterchangeSceneNode::SetCustomHasBindPose(const bool& AttributeValue)
 {
-	UE_LOG(LogInterchangeNode, Error, TEXT("SetCustomHasBindPose() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::SetHasBindPose instead."));
+	UE_LOGF(LogInterchangeNode, Error, "SetCustomHasBindPose() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::SetHasBindPose instead.");
 	return false;
 }
 
 // Deprecated
 bool UInterchangeSceneNode::GetCustomHasBindPose(bool& AttributeValue) const
 {
-	UE_LOG(LogInterchangeNode, Error, TEXT("GetCustomHasBindPose() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetHasBindPose instead."));
+	UE_LOGF(LogInterchangeNode, Error, "GetCustomHasBindPose() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetHasBindPose instead.");
 	AttributeValue = false;
 	return false;
 }
@@ -593,14 +593,14 @@ bool UInterchangeSceneNode::GetCustomHasBindPose(bool& AttributeValue) const
 // Deprecated
 bool UInterchangeSceneNode::SetCustomGlobalMatrixForT0Rebinding(const FMatrix& AttributeValue)
 {
-	UE_LOG(LogInterchangeNode, Error, TEXT("SetCustomGlobalMatrixForT0Rebinding() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::SetGlobalMatrixForT0Rebinding instead."));
+	UE_LOGF(LogInterchangeNode, Error, "SetCustomGlobalMatrixForT0Rebinding() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::SetGlobalMatrixForT0Rebinding instead.");
 	return false;
 }
 
 // Deprecated
 bool UInterchangeSceneNode::GetCustomGlobalMatrixForT0Rebinding(FMatrix& AttributeValue) const
 {
-	UE_LOG(LogInterchangeNode, Error, TEXT("GetCustomGlobalMatrixForT0Rebinding() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetGlobalMatrixForT0Rebinding instead."));
+	UE_LOGF(LogInterchangeNode, Error, "GetCustomGlobalMatrixForT0Rebinding() is deprecated on UInterchangeSceneNode. Use UInterchangeJointNode::GetGlobalMatrixForT0Rebinding instead.");
 	AttributeValue = FMatrix::Identity;
 	return false;
 }

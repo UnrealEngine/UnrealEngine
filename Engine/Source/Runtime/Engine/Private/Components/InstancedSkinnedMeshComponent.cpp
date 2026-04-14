@@ -537,7 +537,7 @@ bool UInstancedSkinnedMeshComponent::ResolveBoneAttachmentSocket(FBoneAttachment
 	const USkinnedAsset* ParentAsset = Parent->GetSkinnedAsset();
 	if (!ParentAsset)
 	{
-		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("ResolveBoneAttachmentSocket: Parent '%s' has no skinned asset."), *Parent->GetPathName());
+		UE_LOGF(LogInstancedSkinnedMesh, Warning, "ResolveBoneAttachmentSocket: Parent '%ls' has no skinned asset.", *Parent->GetPathName());
 		return false;
 	}
 
@@ -549,7 +549,7 @@ bool UInstancedSkinnedMeshComponent::ResolveBoneAttachmentSocket(FBoneAttachment
 
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("ResolveBoneAttachmentSocket: Socket/bone '%s' not found on parent '%s'"),
+		UE_LOGF(LogInstancedSkinnedMesh, Warning, "ResolveBoneAttachmentSocket: Socket/bone '%ls' not found on parent '%ls'",
 			*Socket.SocketName.ToString(), *ParentAsset->GetPathName());
 		return false;
 	}
@@ -612,7 +612,7 @@ void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanc
 
 	if (!InstanceDataManager.IsValidId(InstanceId))
 	{
-		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("SetInstanceBoneAttachment: Invalid InstanceId."));
+		UE_LOGF(LogInstancedSkinnedMesh, Warning, "SetInstanceBoneAttachment: Invalid InstanceId.");
 		return;
 	}
 
@@ -620,13 +620,13 @@ void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanc
 
 	if (!BoneAttachmentBindings.IsValidIndex(ChildIndex))
 	{
-		UE_LOG(LogInstancedSkinnedMesh, Error, TEXT("SetInstanceBoneAttachment: Instance index %d out of range."), ChildIndex);
+		UE_LOGF(LogInstancedSkinnedMesh, Error, "SetInstanceBoneAttachment: Instance index %d out of range.", ChildIndex);
 		return;
 	}
 
 	if (!ParentInstanceId.IsValid())
 	{
-		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("SetInstanceBoneAttachment: Invalid ParentInstanceId."));
+		UE_LOGF(LogInstancedSkinnedMesh, Warning, "SetInstanceBoneAttachment: Invalid ParentInstanceId.");
 		return;
 	}
 
@@ -649,7 +649,7 @@ void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanc
 
 	if (SocketIndex >= 255)
 	{
-		UE_LOG(LogInstancedSkinnedMesh, Error, TEXT("SetInstanceBoneAttachment: Socket index %d exceeds maximum (254). Too many unique parent+socket combinations."), SocketIndex);
+		UE_LOGF(LogInstancedSkinnedMesh, Error, "SetInstanceBoneAttachment: Socket index %d exceeds maximum (254). Too many unique parent+socket combinations.", SocketIndex);
 		ReleaseBoneAttachmentSocket(SocketIndex);
 		BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding();
 		MarkBoneAttachmentBindingDirty(ChildIndex);
@@ -973,7 +973,7 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogInstancedSkinnedMesh, Verbose, TEXT("Skipping CreateSceneProxy for UInstancedSkinnedMeshComponent %s (UInstancedSkinnedMeshComponent PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogInstancedSkinnedMesh, Verbose, "Skipping CreateSceneProxy for UInstancedSkinnedMeshComponent %ls (UInstancedSkinnedMeshComponent PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 
@@ -1258,7 +1258,7 @@ void UInstancedSkinnedMeshComponent::SetNumGPUInstances(int32 InCount)
 {
 	if (!bIsInstanceDataGPUOnly)
 	{
-		UE_LOG(LogInstancedSkinnedMesh, Error, TEXT("SetNumGPUInstances: Component '%s' is not in GPU-only mode. Call SetInstanceDataGPUOnly(true) first."), *GetPathName());
+		UE_LOGF(LogInstancedSkinnedMesh, Error, "SetNumGPUInstances: Component '%ls' is not in GPU-only mode. Call SetInstanceDataGPUOnly(true) first.", *GetPathName());
 		return;
 	}
 
@@ -1884,7 +1884,7 @@ void UInstancedSkinnedMeshComponent::CreateAllInstanceBodies()
 	const int32 NumInstances = InstanceData.Num();
 	if (GetBodySetup() == nullptr)
 	{
-		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("Instance Skinned Mesh Component unable to create InstanceBodies!"));
+		UE_LOGF(LogInstancedSkinnedMesh, Warning, "Instance Skinned Mesh Component unable to create InstanceBodies!");
 		return;
 	}
 	
@@ -2001,7 +2001,7 @@ bool UInstancedSkinnedMeshComponent::ComponentOverlapComponentImpl(UPrimitiveCom
 {
 	if (PrimComp->IsA<UInstancedSkinnedMeshComponent>())
 	{
-		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapComponent : (%s) Does not support InstancedSkinnedMesh vs InstancedSkinnedMesh overlap"), *PrimComp->GetPathName());
+		UE_LOGF(LogCollision, Warning, "ComponentOverlapComponent : (%ls) Does not support InstancedSkinnedMesh vs InstancedSkinnedMesh overlap", *PrimComp->GetPathName());
 		return false;
 	}
 

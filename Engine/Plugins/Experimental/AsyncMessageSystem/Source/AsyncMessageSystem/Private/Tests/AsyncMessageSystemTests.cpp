@@ -655,11 +655,11 @@ namespace UE::AsyncMessageSystem
 			const FTest_Payload_A* Data = Message.GetPayloadData<const FTest_Payload_A>();
 			if (Data)
 			{
-				UE_LOG(LogTemp, Log, TEXT("DataVal : %d"), Data->IncrementAmount);
+				UE_LOGF(LogTemp, Log, "DataVal : %d", Data->IncrementAmount);
 			}
 			else
 			{
-				UE_LOG(LogTemp, Error, TEXT("Failed to find the payload data, it has expired"));
+				UE_LOGF(LogTemp, Error, "Failed to find the payload data, it has expired");
 			}
 		});
 		

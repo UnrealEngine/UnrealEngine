@@ -195,7 +195,7 @@ void UFastGeoContainer::ApplyRegistrationTargetState()
 			{
 				StartRegisterTransition();
 			}
-			UE_CLOG(bIsBeingAsyncDestroyed, LogFastGeoStreaming, Warning, TEXT("Can't start registering FastGeoContainer because it's being destroyed."));
+			UE_CLOGF(bIsBeingAsyncDestroyed, LogFastGeoStreaming, Warning, "Can't start registering FastGeoContainer because it's being destroyed.");
 		}
 		break;
 
@@ -223,13 +223,13 @@ void UFastGeoContainer::Register()
 
 	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
 	{
-		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::Register() ignored because FastGeo is disabled."));
+		UE_LOGF(LogFastGeoStreaming, Warning, "UFastGeoContainer::Register() ignored because FastGeo is disabled.");
 		return;
 	}
 
 	if (bIsBeingAsyncDestroyed)
 	{
-		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::Register() ignored because FastGeoContainer is being destroyed."));
+		UE_LOGF(LogFastGeoStreaming, Warning, "UFastGeoContainer::Register() ignored because FastGeoContainer is being destroyed.");
 		return;
 	}
 
@@ -404,13 +404,13 @@ FFastGeoCreateRuntimeResult UFastGeoContainer::CreateRuntime(UWorld* InWorld, FN
 
 	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
 	{
-		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::CreateRuntime() ignored because FastGeo is disabled."));
+		UE_LOGF(LogFastGeoStreaming, Warning, "UFastGeoContainer::CreateRuntime() ignored because FastGeo is disabled.");
 		return Result;
 	}
 
 	if (!IsValid(InWorld))
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::CreateRuntime() called with an invalid world."));
+		UE_LOGF(LogFastGeoStreaming, Error, "UFastGeoContainer::CreateRuntime() called with an invalid world.");
 		return Result;
 	}
 
@@ -450,31 +450,31 @@ void UFastGeoContainer::DestroyRuntime(UFastGeoContainer* InFastGeo)
 
 	if (!IsValid(InFastGeo))
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyRuntime() called on an invalid container."));
+		UE_LOGF(LogFastGeoStreaming, Error, "UFastGeoContainer::DestroyRuntime() called on an invalid container.");
 		return;
 	}
 
 	if (!InFastGeo->GetWorld())
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyRuntime() called on a container with an invalid world."));
+		UE_LOGF(LogFastGeoStreaming, Error, "UFastGeoContainer::DestroyRuntime() called on a container with an invalid world.");
 		return;
 	}
 
 	if (!InFastGeo->IsRuntime())
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyRuntime() is meant to be called on a runtime container."));
+		UE_LOGF(LogFastGeoStreaming, Error, "UFastGeoContainer::DestroyRuntime() is meant to be called on a runtime container.");
 		return;
 	}
 
 	if (!InFastGeo->GetLevel()->IsPersistentLevel())
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyRuntime() expects the runtime container to be outered to the persistent level."));
+		UE_LOGF(LogFastGeoStreaming, Error, "UFastGeoContainer::DestroyRuntime() expects the runtime container to be outered to the persistent level.");
 		return;
 	}
 
 	if (InFastGeo->bIsBeingAsyncDestroyed)
 	{
-		UE_LOG(LogFastGeoStreaming, Error, TEXT("UFastGeoContainer::DestroyRuntime() called on a container that is already being destroyed."));
+		UE_LOGF(LogFastGeoStreaming, Error, "UFastGeoContainer::DestroyRuntime() called on a container that is already being destroyed.");
 		return;
 	}
 
@@ -496,7 +496,7 @@ void UFastGeoContainer::Unregister()
 
 	if (!FFastGeoStreamingModule::IsFastGeoEnabled())
 	{
-		UE_LOG(LogFastGeoStreaming, Warning, TEXT("UFastGeoContainer::Unregister() ignored because FastGeo is disabled."));
+		UE_LOGF(LogFastGeoStreaming, Warning, "UFastGeoContainer::Unregister() ignored because FastGeo is disabled.");
 		return;
 	}
 
@@ -1521,7 +1521,7 @@ void UFastGeoContainer::ConditionalStripRenderOnlyComponentsAndAssets()
 		TotalStripped += ComponentCluster.StripRenderOnlyComponents();
 	});
 
-	UE_CLOG(TotalStripped > 0, LogFastGeoStreaming, Verbose, TEXT("FastGeo: Stripped %d render-only components in '%s'"), TotalStripped, *GetName());
+	UE_CLOGF(TotalStripped > 0, LogFastGeoStreaming, Verbose, "FastGeo: Stripped %d render-only components in '%ls'", TotalStripped, *GetName());
 }
 #endif
 

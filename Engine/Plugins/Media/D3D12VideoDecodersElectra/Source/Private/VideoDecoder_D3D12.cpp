@@ -78,19 +78,19 @@ int32 FCodecFormatHelper::FindSupportedFormats(ID3D12Device* InD3D12Device)
 	TRefCountPtr<ID3D12VideoDevice> VideoDevice;
 	if ((Result = DxDevice->QueryInterface(__uuidof(ID3D12VideoDevice), (void**)VideoDevice.GetInitReference())) != S_OK)
 	{
-		UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("The current RHI device is not a video decoding capable device."));
+		UE_LOGF(LogD3D12VideoDecodersElectra, Log, "The current RHI device is not a video decoding capable device.");
 		return 0;
 	}
 
 	UINT NumNodes = DxDevice->GetNodeCount();
 	if (NumNodes == 0)
 	{
-		UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("The current RHI device reports zero nodes and cannot be used."));
+		UE_LOGF(LogD3D12VideoDecodersElectra, Log, "The current RHI device reports zero nodes and cannot be used.");
 		return 0;
 	}
 	else if (NumNodes > 1)
 	{
-		UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("The current RHI device reports %u nodes. Using node index 0"), NumNodes);
+		UE_LOGF(LogD3D12VideoDecodersElectra, Log, "The current RHI device reports %u nodes. Using node index 0", NumNodes);
 	}
 	UINT NodeIndex = 0;
 
@@ -98,7 +98,7 @@ int32 FCodecFormatHelper::FindSupportedFormats(ID3D12Device* InD3D12Device)
 	ProfileCount.NodeIndex = NodeIndex;
 	if ((Result = VideoDevice->CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_PROFILE_COUNT, &ProfileCount, sizeof(ProfileCount))) != S_OK)
 	{
-		UE_LOG(LogD3D12VideoDecodersElectra, Error, TEXT("CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_PROFILE_COUNT) failed with 0x%08x"), Result);
+		UE_LOGF(LogD3D12VideoDecodersElectra, Error, "CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_PROFILE_COUNT) failed with 0x%08x", Result);
 		return 0;
 	}
 
@@ -111,7 +111,7 @@ int32 FCodecFormatHelper::FindSupportedFormats(ID3D12Device* InD3D12Device)
 	Profiles.pProfiles = ProfileGUIDs.GetData();
 	if ((Result = VideoDevice->CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_PROFILES, &Profiles, sizeof(Profiles))) != S_OK)
 	{
-		UE_LOG(LogD3D12VideoDecodersElectra, Error, TEXT("CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_PROFILES) failed with 0x%08x"), Result);
+		UE_LOGF(LogD3D12VideoDecodersElectra, Error, "CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_PROFILES) failed with 0x%08x", Result);
 		return 0;
 	}
 
@@ -168,7 +168,7 @@ int32 FCodecFormatHelper::FindSupportedFormats(ID3D12Device* InD3D12Device)
 		FormatCount.Configuration = DecodeConfiguration;
 		if ((Result = VideoDevice->CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_FORMAT_COUNT, &FormatCount, sizeof(FormatCount))) != S_OK)
 		{
-			UE_LOG(LogD3D12VideoDecodersElectra, Error, TEXT("CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_FORMAT_COUNT) failed with 0x%08x"), Result);
+			UE_LOGF(LogD3D12VideoDecodersElectra, Error, "CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_FORMAT_COUNT) failed with 0x%08x", Result);
 			return 0;
 		}
 		// Get supported pixel formats
@@ -181,7 +181,7 @@ int32 FCodecFormatHelper::FindSupportedFormats(ID3D12Device* InD3D12Device)
 		Formats.pOutputFormats = PixFmts.GetData();
 		if ((Result = VideoDevice->CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_FORMATS, &Formats, sizeof(Formats))) != S_OK)
 		{
-			UE_LOG(LogD3D12VideoDecodersElectra, Error, TEXT("CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_FORMATS) failed with 0x%08x"), Result);
+			UE_LOGF(LogD3D12VideoDecodersElectra, Error, "CheckFeatureSupport(D3D12_FEATURE_VIDEO_DECODE_FORMATS) failed with 0x%08x", Result);
 			return 0;
 		}
 		// Only use common pixel formats, nothing obscure please.
@@ -414,27 +414,27 @@ public:
 				// For simplicity we require decode tier 2
 				if (OutSupport.DecodeTier != D3D12_VIDEO_DECODE_TIER_2)
 				{
-					UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("Decode tier 2 is needed, but tier %d was returned."), (int)OutSupport.DecodeTier);
+					UE_LOGF(LogD3D12VideoDecodersElectra, Log, "Decode tier 2 is needed, but tier %d was returned.", (int)OutSupport.DecodeTier);
 					Codec = nullptr;
 				}
 
 				// We don't support reference only allocations yet
 				if ((OutSupport.ConfigurationFlags & D3D12_VIDEO_DECODE_CONFIGURATION_FLAG_REFERENCE_ONLY_ALLOCATIONS_REQUIRED) != 0)
 				{
-					UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("Decode reference only allocations are not supported, but configuration flags 0x%08x were returned."), (int)OutSupport.ConfigurationFlags);
+					UE_LOGF(LogD3D12VideoDecodersElectra, Log, "Decode reference only allocations are not supported, but configuration flags 0x%08x were returned.", (int)OutSupport.ConfigurationFlags);
 					Codec = nullptr;
 				}
 
 				// Do a custom platform capability check.
 				if (!FD3D12VideoDecoder::CheckPlatformDecodeCapabilities(OutSupport, ci, InOptions))
 				{
-					UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("Platform rejected decoding of %d*%d @ %d/%d fps"), (int)Width, (int)Height, (int)fps_n, (int)fps_d);
+					UE_LOGF(LogD3D12VideoDecodersElectra, Log, "Platform rejected decoding of %d*%d @ %d/%d fps", (int)Width, (int)Height, (int)fps_n, (int)fps_d);
 					Codec = nullptr;
 				}
 			}
 			else
 			{
-				UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("Decoding of %d*%d @ %d/%d fps is not supported"), (int)Width, (int)Height, (int)fps_n, (int)fps_d);
+				UE_LOGF(LogD3D12VideoDecodersElectra, Log, "Decoding of %d*%d @ %d/%d fps is not supported", (int)Width, (int)Height, (int)fps_n, (int)fps_d);
 				Codec = nullptr;
 			}
 		}
@@ -495,13 +495,13 @@ public:
 		int32 D3DDeviceVersion = 0;
 		if (!FElectraDecodersPlatformResources::GetD3DDeviceAndVersion((void**)D3DDevice.GetInitReference(), &D3DDeviceVersion))
 		{
-			UE_LOG(LogD3D12VideoDecodersElectra, Error, TEXT("Could not obtain the current RHI D3D device."));
+			UE_LOGF(LogD3D12VideoDecodersElectra, Error, "Could not obtain the current RHI D3D device.");
 			return nullptr;
 		}
 		// Must be a D3D12 device.
 		if (D3DDeviceVersion != 12000)
 		{
-			UE_LOG(LogD3D12VideoDecodersElectra, Warning, TEXT("Current RHI D3D device is not a D3D12 device."));
+			UE_LOGF(LogD3D12VideoDecodersElectra, Warning, "Current RHI D3D device is not a D3D12 device.");
 			return nullptr;
 		}
 
@@ -511,7 +511,7 @@ public:
 			TRefCountPtr<ID3D12VideoDevice> VideoDevice;
 			if ((Result = D3DDevice->QueryInterface(__uuidof(ID3D12VideoDevice), (void**)VideoDevice.GetInitReference())) != S_OK)
 			{
-				UE_LOG(LogD3D12VideoDecodersElectra, Warning, TEXT("The current RHI device is not a video decoding capable device."));
+				UE_LOGF(LogD3D12VideoDecodersElectra, Warning, "The current RHI device is not a video decoding capable device.");
 				return nullptr;
 			}
 			// Not the same video device any more?
@@ -539,7 +539,7 @@ public:
 		check(Codec);
 		if (!Codec)
 		{
-			UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("The current RHI device does not support decoding this format."));
+			UE_LOGF(LogD3D12VideoDecodersElectra, Log, "The current RHI device does not support decoding this format.");
 			return nullptr;
 		}
 		TSharedPtr<FD3D12VideoDecoder, ESPMode::ThreadSafe> New;
@@ -558,7 +558,7 @@ public:
 		}
 		if (New.IsValid())
 		{
-			UE_LOG(LogD3D12VideoDecodersElectra, Verbose, TEXT("Created a D3D12 video decoder."));
+			UE_LOGF(LogD3D12VideoDecodersElectra, Verbose, "Created a D3D12 video decoder.");
 		}
 		return New;
 	}
@@ -710,7 +710,7 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder::ExecuteCommonDecode(const D3D
 			// Do this with a timeout in case the outside code that works with these frames is stuck.
 			if (!Frame->Sync.AwaitCompletion(100))
 			{
-				UE_LOG(LogD3D12VideoDecodersElectra, Warning, TEXT("ExecuteCommonDecode() waited too long for a reference frame fence to be signaled. Trying again later."));
+				UE_LOGF(LogD3D12VideoDecodersElectra, Warning, "ExecuteCommonDecode() waited too long for a reference frame fence to be signaled. Trying again later.");
 				return IElectraDecoder::EDecoderError::NoBuffer;
 			}
 		}
@@ -1077,12 +1077,12 @@ void FD3D12VideoDecoder::Startup()
 		}
 		else
 		{
-			UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("D3D12 video decoding will not be used since no supported format was found."));
+			UE_LOGF(LogD3D12VideoDecodersElectra, Log, "D3D12 video decoding will not be used since no supported format was found.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogD3D12VideoDecodersElectra, Log, TEXT("D3D12 video decoding will not be used since it is disabled."));
+		UE_LOGF(LogD3D12VideoDecodersElectra, Log, "D3D12 video decoding will not be used since it is disabled.");
 	}
 }
 

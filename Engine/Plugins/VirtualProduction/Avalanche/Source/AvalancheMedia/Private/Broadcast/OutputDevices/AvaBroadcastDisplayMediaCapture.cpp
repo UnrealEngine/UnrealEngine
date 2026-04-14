@@ -145,7 +145,7 @@ bool UAvaBroadcastDisplayMediaCapture::PostInitializeCaptureViewport(TSharedPtr<
 	}
 	else
 	{
-		UE_LOG(LogAvaBroadcastDisplayMedia, Error, TEXT("Can't start capture of a scene viewport with no back buffer."));
+		UE_LOGF(LogAvaBroadcastDisplayMedia, Error, "Can't start capture of a scene viewport with no back buffer.");
 	}
 	return bSuccess;
 }
@@ -201,7 +201,7 @@ bool UAvaBroadcastDisplayMediaCapture::StartNewCapture(const FIntPoint& InSource
 		}
 		else
 		{
-			UE_LOG(LogAvaBroadcastDisplayMedia, Error, TEXT("Internal Error: Media Capture's associated Media Output is not of type \"UAvaBroadcastDisplayMediaOutput\"."));
+			UE_LOGF(LogAvaBroadcastDisplayMedia, Error, "Internal Error: Media Capture's associated Media Output is not of type \"UAvaBroadcastDisplayMediaOutput\".");
 		}
 	}
 

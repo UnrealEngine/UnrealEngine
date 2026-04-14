@@ -245,12 +245,12 @@ void UMovieSceneNiagaraTrackRecorder::OnRecordFrame(float DeltaSeconds)
 
 		for (const FString& Warning : FeedbackContext.Warnings)
 		{
-			UE_LOG(LogNiagaraSimCachingEditor, Warning, TEXT("Recording sim cache for frame %i: %s"), RecordingFrameNumber.Value, *Warning);
+			UE_LOGF(LogNiagaraSimCachingEditor, Warning, "Recording sim cache for frame %i: %ls", RecordingFrameNumber.Value, *Warning);
 		}
 
 		for (const FString& Error : FeedbackContext.Errors)
 		{
-			UE_LOG(LogNiagaraSimCachingEditor, Warning, TEXT("Unable to record sim cache for frame %i: %s"), RecordingFrameNumber.Value, *Error);
+			UE_LOGF(LogNiagaraSimCachingEditor, Warning, "Unable to record sim cache for frame %i: %ls", RecordingFrameNumber.Value, *Error);
 		}
 	}
 

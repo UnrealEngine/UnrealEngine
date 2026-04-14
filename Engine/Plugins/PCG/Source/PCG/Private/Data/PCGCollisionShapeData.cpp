@@ -117,7 +117,7 @@ const UPCGBasePointData* UPCGCollisionShapeData::CreateBasePointData(FPCGContext
 
 	if (Data)
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Shape extracted %d points"), Data->GetNumPoints());
+		UE_LOGF(LogPCG, Verbose, "Shape extracted %d points", Data->GetNumPoints());
 	}
 
 	return Data;

@@ -23,12 +23,12 @@ namespace UE::ADM::Spatialization
 			}
 			else
 			{
-				UE_LOG(LogADMSpatialization, Display, TEXT("Failed to parse specified default ADM Spatialization client endpoint in developer settings. Default IP not set for ADM Spatialization."));
+				UE_LOGF(LogADMSpatialization, Display, "Failed to parse specified default ADM Spatialization client endpoint in developer settings. Default IP not set for ADM Spatialization.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogADMSpatialization, Error, TEXT("Failed to find ADM Spatialization Developer Settings. Default IP not set for ADM Spatialization."));
+			UE_LOGF(LogADMSpatialization, Error, "Failed to find ADM Spatialization Developer Settings. Default IP not set for ADM Spatialization.");
 		}
 
 		// Enable aggregate devices so we can support large channel counts

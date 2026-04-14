@@ -61,7 +61,7 @@ bool FPlasticSourceControlRevision::Get(FString& InOutFilename, EConcurrency::Ty
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Unknown revision for %s!"), *Filename);
+			UE_LOGF(LogSourceControl, Error, "Unknown revision for %ls!", *Filename);
 		}
 
 		if (!RevisionSpecification.IsEmpty())

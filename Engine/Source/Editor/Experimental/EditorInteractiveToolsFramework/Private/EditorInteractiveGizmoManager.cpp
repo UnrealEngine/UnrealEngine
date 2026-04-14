@@ -81,7 +81,7 @@ void UEditorInteractiveGizmoManager::SetTransformGizmoVersion(const int32 InVers
 
 	if (!FMath::IsWithinInclusive(InVersion, 0, 2))
 	{
-		UE_LOG(LogEditorInteractiveGizmoManager, Error, TEXT("Invalid GizmoVersion %d, expected value between 0 and 2 inclusive. No changes applied."), InVersion);
+		UE_LOGF(LogEditorInteractiveGizmoManager, Error, "Invalid GizmoVersion %d, expected value between 0 and 2 inclusive. No changes applied.", InVersion);
 		return;
 	}
 

@@ -125,7 +125,7 @@ TSharedPtr<FPixelCaptureCapturer> FPixelStreamingVideoInputMediaCapture::CreateC
 			}
 		}
 		default:
-			// UE_LOG(LogPixelStreaming, Error, TEXT("Unsupported final format %d"), FinalFormat);
+			// UE_LOGF(LogPixelStreaming, Error, "Unsupported final format %d", FinalFormat);
 			return nullptr;
 	}
 }
@@ -140,22 +140,22 @@ void FPixelStreamingVideoInputMediaCapture::OnCaptureActiveViewportStateChanged(
 	switch (MediaCapture->GetState())
 	{
 		case EMediaCaptureState::Capturing:
-			UE_LOG(LogPixelStreaming, Log, TEXT("Starting media capture for Pixel Streaming."));
+			UE_LOGF(LogPixelStreaming, Log, "Starting media capture for Pixel Streaming.");
 			break;
 		case EMediaCaptureState::Stopped:
 			if (MediaCapture->WasViewportResized())
 			{
-				UE_LOG(LogPixelStreaming, Log, TEXT("Pixel Streaming capture was stopped due to resize, going to restart capture."));
+				UE_LOGF(LogPixelStreaming, Log, "Pixel Streaming capture was stopped due to resize, going to restart capture.");
 				// If it was stopped and viewport resized we assume resize caused the stop, so try a restart of capture here.
 				StartActiveViewportCapture();
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming, Log, TEXT("Stopping media capture for Pixel Streaming."));
+				UE_LOGF(LogPixelStreaming, Log, "Stopping media capture for Pixel Streaming.");
 			}
 			break;
 		case EMediaCaptureState::Error:
-			UE_LOG(LogPixelStreaming, Log, TEXT("Pixel Streaming capture hit an error, capturing will stop."));
+			UE_LOGF(LogPixelStreaming, Log, "Pixel Streaming capture hit an error, capturing will stop.");
 			break;
 		default:
 			break;

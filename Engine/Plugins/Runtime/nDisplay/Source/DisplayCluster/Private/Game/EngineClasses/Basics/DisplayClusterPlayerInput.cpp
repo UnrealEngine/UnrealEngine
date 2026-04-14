@@ -34,7 +34,7 @@ UDisplayClusterPlayerInput::UDisplayClusterPlayerInput()
 			if (const UDisplayClusterConfigurationData* ConfigData = ConfigMgr->GetConfig())
 			{
 				const FString& SyncPolicyType = ConfigData->Cluster->Sync.InputSyncPolicy.Type;
-				UE_LOG(LogDisplayClusterGame, Log, TEXT("Native input sync policy: %s"), *SyncPolicyType);
+				UE_LOGF(LogDisplayClusterGame, Log, "Native input sync policy: %ls", *SyncPolicyType);
 
 				// Optionally activate native input synchronization
 				if (SyncPolicyType.Equals(DisplayClusterConfigurationStrings::config::cluster::input_sync::InputSyncPolicyReplicatePrimary, ESearchCase::IgnoreCase))
@@ -97,7 +97,7 @@ bool UDisplayClusterPlayerInput::SerializeKeyStateMap(TMap<FString, TArray<uint8
 		}
 
 		FString KeyName = It.Key.ToString();
-		UE_LOG(LogDisplayClusterGame, VeryVerbose, TEXT("Input data serialized: %s @ %d bytes"), *KeyName, KeyStateBuffer.Num());
+		UE_LOGF(LogDisplayClusterGame, VeryVerbose, "Input data serialized: %ls @ %d bytes", *KeyName, KeyStateBuffer.Num());
 		OutKeyStateMap.Emplace(MoveTemp(KeyName), MoveTemp(KeyStateBuffer));
 	}
 
@@ -114,7 +114,7 @@ bool UDisplayClusterPlayerInput::DeserializeKeyStateMap(const TMap<FString, TArr
 	// Deserialize each key state individually
 	for (const TPair<FString, TArray<uint8>>& It : InKeyStateMap)
 	{
-		UE_LOG(LogDisplayClusterGame, VeryVerbose, TEXT("Deserializing input data: %s @ %d bytes"), *It.Key, It.Value.Num());
+		UE_LOGF(LogDisplayClusterGame, VeryVerbose, "Deserializing input data: %ls @ %d bytes", *It.Key, It.Value.Num());
 
 		// Deserialized data
 		FKey Key(*It.Key);
@@ -159,7 +159,7 @@ bool UDisplayClusterPlayerInput::DeserializeKeyStateMap(const TMap<FString, TArr
 
 void UDisplayClusterPlayerInput::ProcessPolicy_ReplicatePrimary(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused)
 {
-	UE_LOG(LogDisplayClusterGame, Verbose, TEXT("Processing input stack..."));
+	UE_LOGF(LogDisplayClusterGame, Verbose, "Processing input stack...");
 
 	if (IPDisplayClusterClusterManager* const ClusterMgr = GDisplayCluster->GetPrivateClusterMgr())
 	{

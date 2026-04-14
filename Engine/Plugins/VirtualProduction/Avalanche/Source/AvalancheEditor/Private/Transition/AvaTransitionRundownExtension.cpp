@@ -83,21 +83,21 @@ void FAvaTransitionRundownExtension::OpenTransitionTree(TWeakPtr<FAvaRundownEdit
 	TSharedPtr<FAvaRundownEditor> PlaylistEditor = InPlaylistEditorWeak.Pin();
 	if (!PlaylistEditor.IsValid())
 	{
-		UE_LOG(LogAvaTransition, Warning, TEXT("Unable to open Transition Logic. Rundown Editor is invalid"));
+		UE_LOGF(LogAvaTransition, Warning, "Unable to open Transition Logic. Rundown Editor is invalid");
 		return;
 	}
 
 	UAvaRundown* Playlist = PlaylistEditor->GetRundown();
 	if (!Playlist)
 	{
-		UE_LOG(LogAvaTransition, Warning, TEXT("Unable to open Transition Logic. Rundown is invalid"));
+		UE_LOGF(LogAvaTransition, Warning, "Unable to open Transition Logic. Rundown is invalid");
 		return;
 	}
 
 	TConstArrayView<int32> SelectedPageIds = PlaylistEditor->GetSelectedPagesOnFocusedWidget();
 	if (SelectedPageIds.IsEmpty())
 	{
-		UE_LOG(LogAvaTransition, Log, TEXT("Rundown '%s' did not have selected pages on focused widget."), *Playlist->GetName());
+		UE_LOGF(LogAvaTransition, Log, "Rundown '%ls' did not have selected pages on focused widget.", *Playlist->GetName());
 		return;
 	}
 
@@ -123,8 +123,8 @@ void FAvaTransitionRundownExtension::OpenTransitionTree(const FSoftObjectPath& I
 {
 	if (!FAvaPlaybackUtils::IsMapAsset(InPageAssetPath.GetLongPackageName()))
 	{
-		UE_LOG(LogAvaTransition, Warning
-			, TEXT("Page asset path '%s' (Page Id: '%d', Rundown '%s) is not a map asset and will not be processed")
+		UE_LOGF(LogAvaTransition, Warning
+			, "Page asset path '%ls' (Page Id: '%d', Rundown '%ls) is not a map asset and will not be processed"
 			, *InPageAssetPath.ToString()
 			, InPageId
 			, InPlaylistName);
@@ -134,8 +134,8 @@ void FAvaTransitionRundownExtension::OpenTransitionTree(const FSoftObjectPath& I
 	UWorld* const World = Cast<UWorld>(InPageAssetPath.TryLoad());
 	if (!World)
 	{
-		UE_LOG(LogAvaTransition, Warning
-			, TEXT("World path '%s' (Page Id: '%d', Rundown '%s) did not load a valid world and will not be processed")
+		UE_LOGF(LogAvaTransition, Warning
+			, "World path '%ls' (Page Id: '%d', Rundown '%ls) did not load a valid world and will not be processed"
 			, *InPageAssetPath.ToString()
 			, InPageId
 			, InPlaylistName);
@@ -145,8 +145,8 @@ void FAvaTransitionRundownExtension::OpenTransitionTree(const FSoftObjectPath& I
 	IAvaTransitionBehavior* TransitionBehavior = UAvaTransitionSubsystem::FindTransitionBehavior(World->PersistentLevel);
 	if (!TransitionBehavior)
 	{
-		UE_LOG(LogAvaTransition, Warning
-			, TEXT("World '%s' (Page Id: '%d', Rundown '%s) does not have a valid Transition Behavior")
+		UE_LOGF(LogAvaTransition, Warning
+			, "World '%ls' (Page Id: '%d', Rundown '%ls) does not have a valid Transition Behavior"
 			, *InPageAssetPath.ToString()
 			, InPageId
 			, InPlaylistName);
@@ -156,8 +156,8 @@ void FAvaTransitionRundownExtension::OpenTransitionTree(const FSoftObjectPath& I
 	UAvaTransitionTree* TransitionTree = TransitionBehavior->GetTransitionTree();
 	if (!TransitionTree)
 	{
-		UE_LOG(LogAvaTransition, Warning
-			, TEXT("Transition Behavior of World '%s' (Page Id: '%d', Rundown '%s) did not have a valid Transition Tree")
+		UE_LOGF(LogAvaTransition, Warning
+			, "Transition Behavior of World '%ls' (Page Id: '%d', Rundown '%ls) did not have a valid Transition Tree"
 			, *InPageAssetPath.ToString()
 			, InPageId
 			, InPlaylistName);

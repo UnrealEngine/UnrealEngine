@@ -358,7 +358,7 @@ void ULiveLinkTimecodeProvider::OnLiveLinkSubjectAdded(FLiveLinkSubjectKey InSub
 				TmpExternal,
 				ExternalSubjectFrameDataReceivedHandle);
 
-			UE_LOG(LogLiveLink, Log, TEXT("LiveLinkTimecodeProvider: Registered to both sequencer and external subject for timecode"));
+			UE_LOGF(LogLiveLink, Log, "LiveLinkTimecodeProvider: Registered to both sequencer and external subject for timecode");
 		}
 	}
 	else

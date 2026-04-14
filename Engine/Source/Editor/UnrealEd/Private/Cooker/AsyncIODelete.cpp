@@ -232,7 +232,7 @@ bool FAsyncIODelete::Delete(const FStringView& PathToDelete, EPathType ExpectedT
 		if (!IFileManager::Get().Move(*TempPath, *PathToDeleteStr, bReplace, bEvenIfReadOnly, bMoveAttributes, bDoNotRetryOnError)) // IFileManager::Move works on either files or directories
 		{
 			// The move failed; try a synchronous delete as backup
-			UE_LOG(LogCook, Warning, TEXT("Failed to move path '%.*s' for async delete (LastError == %i); falling back to synchronous delete."), PathToDelete.Len(), PathToDelete.GetData(), FPlatformMisc::GetLastError());
+			UE_LOGF(LogCook, Warning, "Failed to move path '%.*ls' for async delete (LastError == %i); falling back to synchronous delete.", PathToDelete.Len(), PathToDelete.GetData(), FPlatformMisc::GetLastError());
 			return SynchronousDelete(*PathToDeleteStr, ExpectedType);
 		}
 
@@ -294,7 +294,7 @@ bool FAsyncIODelete::SynchronousDelete(const TCHAR* InDeletePath, EPathType Path
 
 	if (!Result)
 	{
-		UE_LOG(LogCook, Warning, TEXT("Failed to asyncdelete %s '%s'. LastError == %i."), PathType == EPathType::Directory ? TEXT("directory") : TEXT("file"), InDeletePath, FPlatformMisc::GetLastError());
+		UE_LOGF(LogCook, Warning, "Failed to asyncdelete %ls '%ls'. LastError == %i.", PathType == EPathType::Directory ? TEXT("directory") : TEXT("file"), InDeletePath, FPlatformMisc::GetLastError());
 	}
 	return Result;
 }
@@ -333,7 +333,7 @@ bool FAsyncIODelete::TryPurgeOldAndCreateRoot(bool bCreateRoot, TArray<FDeleteRe
 		{
 			if (!FileManager.MakeDirectory(*ParentDir, true /* Tree */) && !FileManager.DirectoryExists(*ParentDir))
 			{
-				UE_LOG(LogCook, Error, TEXT("Could not create AsyncIoDelete parent directory %s. LastError: %d. Falling back to synchronous delete."),
+				UE_LOGF(LogCook, Error, "Could not create AsyncIoDelete parent directory %ls. LastError: %d. Falling back to synchronous delete.",
 					*ParentDir, FPlatformMisc::GetLastError());
 				return false;
 			}
@@ -352,7 +352,7 @@ bool FAsyncIODelete::TryPurgeOldAndCreateRoot(bool bCreateRoot, TArray<FDeleteRe
 		if (!FileManager.DeleteDirectory(*TempRoot, false /* bRequireExists */, true /* Tree */) &&
 			FileManager.DirectoryExists(*TempRoot))
 		{
-			UE_LOG(LogCook, Display, TEXT("AsyncIoDelete could not clean up its root %s. LastError: %d."),
+			UE_LOGF(LogCook, Display, "AsyncIoDelete could not clean up its root %ls. LastError: %d.",
 				*TempRoot, FPlatformMisc::GetLastError());
 			bDirectoryEmpty = false;
 		}
@@ -372,12 +372,12 @@ bool FAsyncIODelete::TryPurgeOldAndCreateRoot(bool bCreateRoot, TArray<FDeleteRe
 			{
 				if (bCreateRoot)
 				{
-					UE_LOG(LogCook, Error, TEXT("AsyncIoDelete could not create LockFile %s. Falling back to synchronous delete."),
+					UE_LOGF(LogCook, Error, "AsyncIoDelete could not create LockFile %ls. Falling back to synchronous delete.",
 						*SharedTempRootLockFileName);
 				}
 				else
 				{
-					UE_LOG(LogCook, Display, TEXT("AsyncIoDelete could not clean up its root %s, because another process has LockFile %s locked. LastError: %d."),
+					UE_LOGF(LogCook, Display, "AsyncIoDelete could not clean up its root %ls, because another process has LockFile %ls locked. LastError: %d.",
 						*TempRoot, *SharedTempRootLockFileName, FPlatformMisc::GetLastError());
 					TempRootLockFile.Reset(); // Drop our lock that prevents the lockfile from being deleted, so the next AsyncIODelete can clean up after us.
 				}
@@ -401,7 +401,7 @@ bool FAsyncIODelete::TryPurgeOldAndCreateRoot(bool bCreateRoot, TArray<FDeleteRe
 		TempRootLockFileName = TempRoot + LockSuffix;
 		if (!FileManager.Delete(*TempRootLockFileName, false /* bRequireExists */, true /* bEvenIfReadOnly */, true /* Quiet */))
 		{
-			UE_LOG(LogCook, Display, TEXT("AsyncIoDelete could not clean up its lock file %s. LastError: %d."),
+			UE_LOGF(LogCook, Display, "AsyncIoDelete could not clean up its lock file %ls. LastError: %d.",
 				*TempRootLockFileName, FPlatformMisc::GetLastError());
 			bDirectoryEmpty = false;
 		}
@@ -436,7 +436,7 @@ bool FAsyncIODelete::TryPurgeOldAndCreateRoot(bool bCreateRoot, TArray<FDeleteRe
 				}
 				else
 				{
-					UE_LOG(LogCook, Warning, TEXT("AsyncIoDelete found unexpected file '%s' in its SharedTempRoot. This file will block cleanup of the SharedTempRoot, please delete it manually."),
+					UE_LOGF(LogCook, Warning, "AsyncIoDelete found unexpected file '%ls' in its SharedTempRoot. This file will block cleanup of the SharedTempRoot, please delete it manually.",
 						FilenameOrDirectory);
 					bHasUnexpectedFiles = true;
 				}
@@ -452,7 +452,7 @@ bool FAsyncIODelete::TryPurgeOldAndCreateRoot(bool bCreateRoot, TArray<FDeleteRe
 	{
 		if (!ExistingLockFileLeafs.Contains(ExistingDirLeaf + LockSuffix))
 		{
-			UE_LOG(LogCook, Warning, TEXT("AsyncIoDelete found unexpected directory '%s' in its SharedTempRoot. This directory will block cleanup of the SharedTempRoot, please delete it manually."),
+			UE_LOGF(LogCook, Warning, "AsyncIoDelete found unexpected directory '%ls' in its SharedTempRoot. This directory will block cleanup of the SharedTempRoot, please delete it manually.",
 				*FPaths::Combine(SharedTempRoot, ExistingDirLeaf));
 			bHasUnexpectedFiles = true;
 		}
@@ -464,14 +464,14 @@ bool FAsyncIODelete::TryPurgeOldAndCreateRoot(bool bCreateRoot, TArray<FDeleteRe
 		TempRootLockFileName = TempRootDirName + LockSuffix;
 		if (!FileManager.MakeDirectory(*TempRootDirName, true /* Tree */))
 		{
-			UE_LOG(LogCook, Error, TEXT("AsyncIoDelete could not create its root %s. LastError: %d. Falling back to synchronous delete."),
+			UE_LOGF(LogCook, Error, "AsyncIoDelete could not create its root %ls. LastError: %d. Falling back to synchronous delete.",
 				*TempRootDirName, FPlatformMisc::GetLastError());
 			return false;
 		}
 		TempRootLockFile.Reset(FileManager.CreateFileWriter(*TempRootLockFileName));
 		if (!TempRootLockFile)
 		{
-			UE_LOG(LogCook, Error, TEXT("AsyncIoDelete could not create LockFile %s. LastError: %d. Falling back to synchronous delete."),
+			UE_LOGF(LogCook, Error, "AsyncIoDelete could not create LockFile %ls. LastError: %d. Falling back to synchronous delete.",
 				*TempRootLockFileName, FPlatformMisc::GetLastError());
 			FileManager.DeleteDirectory(*TempRootDirName, false /* bRequireExists */, true /* Tree */);
 			return false;

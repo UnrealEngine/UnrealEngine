@@ -35,12 +35,12 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 
 		if (!Result)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed (buffer index %d) \"%s\""), Index, TestName);
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed (buffer index %d) \"%ls\"", Index, TestName);
 			return false;
 		}
 	}
 
-	UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+	UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 	return true;
 }
 
@@ -88,11 +88,11 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 			FString ExpectedStr = HexDump(ExpectedData.GetData(), NumBytes);
 			FString ActualStr = HexDump(static_cast<uint8*>(Memory), NumBytes);
 
-			UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"%s\"\n\nExpected Data:\n%s\n\nActual Data:\n%s\n\n"), TestName, *ExpectedStr, *ActualStr);
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"%ls\"\n\nExpected Data:\n%ls\n\nActual Data:\n%ls\n\n", TestName, *ExpectedStr, *ActualStr);
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 		}
 
 		RHICmdList.UnlockStagingBuffer(StagingBuffer);

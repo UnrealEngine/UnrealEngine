@@ -394,7 +394,7 @@ bool FChaosVDEngine::ConnectToLiveSession(uint32 SessionID, const FString& InSes
 
 bool FChaosVDEngine::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode)
 {
-	UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This method is no longer supported. Please use the overload that takes a Remote Session ID."), __func__);
+	UE_LOGF(LogChaosVDEditor, Error, "[%s] This method is no longer supported. Please use the overload that takes a Remote Session ID.", __func__);
 	return false;
 }
 
@@ -503,14 +503,14 @@ bool FChaosVDEngine::SaveOpenSessionToCombinedFile(const FString& InTargetFilePa
 	{
 		if (SessionDescriptor.SessionName.EndsWith(TEXT("cvdmulti")))
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("Failed to combine files, because one of the files is a multi cvd file and that is not supported yet | [%s]"), *SessionDescriptor.SessionName)
+			UE_LOGF(LogChaosVDEditor, Error, "Failed to combine files, because one of the files is a multi cvd file and that is not supported yet | [%ls]", *SessionDescriptor.SessionName)
 			return false;
 		}
 	
 		IFileHandle* ContainerFileHandle = FileSystem.OpenRead(*SessionDescriptor.SessionName);
 		if (!ContainerFileHandle)
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("Failed to combine files, because one fo the files cannot be open | [%s]"), *SessionDescriptor.SessionName)
+			UE_LOGF(LogChaosVDEditor, Error, "Failed to combine files, because one fo the files cannot be open | [%ls]", *SessionDescriptor.SessionName)
 			return false;
 		}
 

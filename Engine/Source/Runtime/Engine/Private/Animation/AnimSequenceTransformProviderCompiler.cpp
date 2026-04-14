@@ -87,7 +87,7 @@ void FAnimSequenceTransformProviderCompilingManager::OnPostReachabilityAnalysis(
 			UAnimSequenceTransformProviderData* Provider = Iterator->GetEvenIfUnreachable();
 			if (Provider && Provider->IsUnreachable())
 			{
-				UE_LOG(LogAnimation, Verbose, TEXT("Cancelling transform provider %s compilation because it's being garbage collected"), *Provider->GetName());
+				UE_LOGF(LogAnimation, Verbose, "Cancelling transform provider %ls compilation because it's being garbage collected", *Provider->GetName());
 
 				if (Provider->TryCancelAsyncTasks())
 				{

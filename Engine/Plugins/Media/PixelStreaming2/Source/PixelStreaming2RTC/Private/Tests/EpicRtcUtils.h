@@ -316,7 +316,7 @@ namespace UE::PixelStreaming2
 	public:
 		~FMockWebSocketFactory()
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FMockWebSocketFactory"));
+			UE_LOGF(LogPixelStreaming2RTC, Log, "FMockWebSocketFactory");
 		}
 
 		virtual EpicRtcErrorCode CreateWebsocket(EpicRtcWebsocketInterface** outWebsocket) override
@@ -378,13 +378,13 @@ namespace UE::PixelStreaming2
 	{
 		if (Class.GetReference() == nullptr)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to validate %s. GetReference() = nullptr"), *Name);
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to validate %ls. GetReference() = nullptr", *Name);
 			return false;
 		}
 
 		if (Class->Count() != ExpectedCount)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to validate %s. Has invalid reference count. Expected (%d), Actual (%d)"), *Name, ExpectedCount, Class->Count());
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to validate %ls. Has invalid reference count. Expected (%d), Actual (%d)", *Name, ExpectedCount, Class->Count());
 			return false;
 		}
 
@@ -396,7 +396,7 @@ namespace UE::PixelStreaming2
 	{
 		if (!ExpectedResult.Contains(Result))
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to validate %s. Unexpected result. Expected one of ([%s]), Actual (%s)"), *Name, *ToString(ExpectedResult), *ToString(Result));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to validate %ls. Unexpected result. Expected one of ([%ls]), Actual (%ls)", *Name, *ToString(ExpectedResult), *ToString(Result));
 			return false;
 		}
 
@@ -409,20 +409,20 @@ namespace UE::PixelStreaming2
 		// NOTE: Because platforms can return either Ok or FoundExistingPlatform (both success cases), we need to check if the result is one of them
 		if (!ExpectedResult.Contains(Result))
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to validate platform. Unexpected result. Expected one of ([%s]), Actual (%s)"), *ToString(ExpectedResult), *ToString(Result));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to validate platform. Unexpected result. Expected one of ([%ls]), Actual (%ls)", *ToString(ExpectedResult), *ToString(Result));
 			return false;
 		}
 
 		if (Platform.GetReference() == nullptr)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to validate platform. Platform.GetReference() = nullptr"));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to validate platform. Platform.GetReference() = nullptr");
 			return false;
 		}
 
 		// NOTE: Because the platform is shared between PS, EOSSDK and these tests, we can't do a != comparison because we don't know what else could have created a platform
 		if (Platform->Count() < ExpectedCount)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to validate platform. Platform has invalid reference count. Expected (%d), Actual (%d)"), ExpectedCount, Platform->Count());
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to validate platform. Platform has invalid reference count. Expected (%d), Actual (%d)", ExpectedCount, Platform->Count());
 			return false;
 		}
 

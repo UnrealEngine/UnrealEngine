@@ -27,7 +27,7 @@ FXRSwapChainPtr CreateSwapchain_OXRVisionOS(XrSession InSession, uint8 Format, u
 {
 	if (Dimension != ETextureDimension::Texture2D)
 	{
-		UE_LOG(LogHMD, Error, TEXT("Unsupported texture dimension for VisionOS"));
+		UE_LOGF(LogHMD, Error, "Unsupported texture dimension for VisionOS");
 		ensure(false);
 		return nullptr;
 	}

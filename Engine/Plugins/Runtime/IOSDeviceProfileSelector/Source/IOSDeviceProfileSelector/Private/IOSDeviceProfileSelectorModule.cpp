@@ -24,7 +24,7 @@ FString const FIOSDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 	{
 		ProfileName = FPlatformProperties::PlatformName();
 	}
-	UE_LOG(LogIOS, Log, TEXT("Selected Device Profile: [%s]"), *ProfileName);
+	UE_LOGF(LogIOS, Log, "Selected Device Profile: [%ls]", *ProfileName);
 
 	// If no type was obtained, just select IOS as default
 	return ProfileName;

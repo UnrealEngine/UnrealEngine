@@ -2695,7 +2695,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMater
 	}
 	else if (!ensure(NumActiveShadingModels > 0))
 	{
-		UE_LOG(LogMaterial, Warning, TEXT("Unknown material shading model(s). Setting to MSM_DefaultLit"));
+		UE_LOGF(LogMaterial, Warning, "Unknown material shading model(s). Setting to MSM_DefaultLit");
 		OutEnvironment.SetDefine(GetShadingModelParameterName(MSM_DefaultLit), true);
 	}
 
@@ -2711,7 +2711,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMater
 		{
 			if (VolumetricAdvancedExpressions.Num() > 1)
 			{
-				UE_LOG(LogMaterial, Fatal, TEXT("Only a single UMaterialExpressionVolumetricAdvancedMaterialOutput node is supported."));
+				UE_LOGF(LogMaterial, Fatal, "Only a single UMaterialExpressionVolumetricAdvancedMaterialOutput node is supported.");
 			}
 
 			const UMaterialExpressionVolumetricAdvancedMaterialOutput* VolumetricAdvancedNode = VolumetricAdvancedExpressions[0];
@@ -2761,7 +2761,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMater
 		UMaterialParameterCollection* ParameterCollection = ParameterCollections[CollectionIndex];
 		if (!ParameterCollection)
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("Null parameter collection found in environment defines while translating material."));
+			UE_LOGF(LogMaterial, Warning, "Null parameter collection found in environment defines while translating material.");
 			continue;
 		}
 
@@ -2771,7 +2771,7 @@ static void GetShaderCompilerEnvironment(const FMaterial* Material, const FMater
 		// Check that the parameter collection uniform buffer structure is valid
 		if (!ParameterCollection->HasValidUniformBufferStruct())
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("Invalid parameter collection uniform buffer struct found in environment defines while translating material."));
+			UE_LOGF(LogMaterial, Warning, "Invalid parameter collection uniform buffer struct found in environment defines while translating material.");
 			continue;
 		}
 

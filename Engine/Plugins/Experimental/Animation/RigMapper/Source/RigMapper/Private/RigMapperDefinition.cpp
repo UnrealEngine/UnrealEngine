@@ -21,7 +21,7 @@ bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn) c
 	
 	if (Name.IsEmpty())
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Invalid (empty) feature name"))
+		UE_LOGF(LogRigMapper, Warning, "Invalid (empty) feature name")
 		bValid = false;
 	}
 
@@ -32,13 +32,13 @@ bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn) c
 
 		if (FeatureInputs.Contains(Name))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Feature %s is referencing itself"), *Name)
+			UE_LOGF(LogRigMapper, Warning, "Feature %ls is referencing itself", *Name)
 				bValid = false;
 		}
 
 		if (FeatureInputs.IsEmpty())
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Feature %s does not reference any input"), *Name)
+			UE_LOGF(LogRigMapper, Warning, "Feature %ls does not reference any input", *Name)
 				bValid = false;
 		}
 
@@ -46,7 +46,7 @@ bool FRigMapperFeature::IsValid(const TArray<FString>& InputNames, bool bWarn) c
 		{
 			if (!InputNames.Contains(Input))
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("Undefined input or feature %s referenced in feature %s"), *Input, *Name)
+				UE_LOGF(LogRigMapper, Warning, "Undefined input or feature %ls referenced in feature %ls", *Input, *Name)
 					bValid = false;
 			}
 		}
@@ -60,14 +60,14 @@ bool FRigMapperFeature::GetJsonArray(TSharedPtr<FJsonObject> JsonObject, TArray<
 	{
 		if (!JsonObject->HasTypedField<EJson::Object>(*OwnerIdentifier))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Missing '%s' field for feature %s"), *OwnerIdentifier, *Name)
+			UE_LOGF(LogRigMapper, Warning, "Missing '%ls' field for feature %ls", *OwnerIdentifier, *Name)
 			return false;
 		}
 		JsonObject = JsonObject->GetObjectField(OwnerIdentifier);
 	}
 	if (!JsonObject->HasTypedField<EJson::Array>(*Identifier))
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Missing '%s' field for feature %s"), *Identifier, *Name)
+		UE_LOGF(LogRigMapper, Warning, "Missing '%ls' field for feature %ls", *Identifier, *Name)
 		return false;
 	}
 	OutArray = JsonObject->GetArrayField(*Identifier);
@@ -84,7 +84,7 @@ bool FRigMapperMultiplyFeature::LoadFromJsonObject(const TSharedPtr<FJsonObject>
 	}
 	if (InputFeatures.Num() < 2)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Feature %s does not reference enough input"), *Name)
+		UE_LOGF(LogRigMapper, Warning, "Feature %ls does not reference enough input", *Name)
 		return false;
 	}
 	for (const auto& InputFeature : InputFeatures)
@@ -101,7 +101,7 @@ bool FRigMapperMultiplyFeature::IsValid(const TArray<FString>& InputNames, bool 
 	
 	if (bValid && Inputs.Num() < 2)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Feature %s does not reference enough input"), *Name)
+		UE_LOGF(LogRigMapper, Warning, "Feature %ls does not reference enough input", *Name)
 		return false;
 	}
 	
@@ -123,7 +123,7 @@ bool FRigMapperWsFeature::LoadFromJsonObject(const TSharedPtr<FJsonObject>& Json
 	}
 	if (JsonWeights.Num() != JsonInputs.Num())
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Number of inputs does not match number of weights for feature %s"), *Name)
+		UE_LOGF(LogRigMapper, Warning, "Number of inputs does not match number of weights for feature %ls", *Name)
 		return false;
 	}
 	for (int32 InputIndex = 0; InputIndex < JsonInputs.Num(); InputIndex++)
@@ -143,7 +143,7 @@ bool FRigMapperWsFeature::LoadFromJsonObject(const TSharedPtr<FJsonObject>& Json
 	}
 	if (Range.bHasLowerBound && Range.bHasUpperBound && Range.LowerBound > Range.UpperBound)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Invalid range for feature %s"), *Name)
+		UE_LOGF(LogRigMapper, Warning, "Invalid range for feature %ls", *Name)
 		return false;
 	}
 	return true;
@@ -160,19 +160,19 @@ bool FRigMapperWsFeature::IsValid(const TArray<FString>& InputNames, bool bWarn)
 	}
 	if (bWarn && TotalWeight == 0)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Total Weights for feature %s add up to 0"), *Name)
+		UE_LOGF(LogRigMapper, Warning, "Total Weights for feature %ls add up to 0", *Name)
 	}
 	if (bWarn && !Range.bHasLowerBound && TotalWeight < -1.000001f)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Total Weights for feature %s are quite low (%f) even though a lower range bound was not set"), *Name, TotalWeight)
+		UE_LOGF(LogRigMapper, Warning, "Total Weights for feature %ls are quite low (%f) even though a lower range bound was not set", *Name, TotalWeight)
 	}
 	if (bWarn && !Range.bHasUpperBound && TotalWeight > 1.000001f)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Total Weights for feature %s are quite high (%f) even though an upper range bound was not set"), *Name, TotalWeight)
+		UE_LOGF(LogRigMapper, Warning, "Total Weights for feature %ls are quite high (%f) even though an upper range bound was not set", *Name, TotalWeight)
 	}
 	if (Range.bHasLowerBound && Range.bHasUpperBound && Range.LowerBound > Range.UpperBound)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Range of [%f-%f] for feature %s is invalid"), Range.LowerBound, Range.UpperBound, *Name)
+		UE_LOGF(LogRigMapper, Warning, "Range of [%f-%f] for feature %ls is invalid", Range.LowerBound, Range.UpperBound, *Name)
 		bValid = false;
 	}
 	
@@ -193,7 +193,7 @@ bool FRigMapperSdkFeature::LoadFromJsonObject(const TSharedPtr<FJsonObject>& Jso
 	}
 	if (JsonInputs.Num() != 1)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Sdk feature %s should have a single element in the 'input_features' array field"), *Name)
+		UE_LOGF(LogRigMapper, Warning, "Sdk feature %ls should have a single element in the 'input_features' array field", *Name)
 		return false;
 	}
 	Input = JsonInputs[0]->AsString();
@@ -212,11 +212,11 @@ bool FRigMapperSdkFeature::LoadFromJsonObject(const TSharedPtr<FJsonObject>& Jso
 
 	if (InValues.Num() < 2)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Not enough keys for SDK feature %s (expected minimum 2, got %d)"), *Name, InValues.Num())
+		UE_LOGF(LogRigMapper, Warning, "Not enough keys for SDK feature %ls (expected minimum 2, got %d)", *Name, InValues.Num())
 	}
 	if (InValues.Num() != OutValues.Num())
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Number of input values does not match number of output values for feature %s"), *Name)
+		UE_LOGF(LogRigMapper, Warning, "Number of input values does not match number of output values for feature %ls", *Name)
 		return false;
 	}
 	for (int32 ValueIndex = 0 ; ValueIndex < InValues.Num(); ValueIndex++)
@@ -234,7 +234,7 @@ bool FRigMapperSdkFeature::IsValid(const TArray<FString>& InputNames, bool bWarn
 
 	if (Keys.Num() < 2)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Not enough keys for SDK feature %s (expected minimum 2, got %d)"), *Name, Keys.Num())
+		UE_LOGF(LogRigMapper, Warning, "Not enough keys for SDK feature %ls (expected minimum 2, got %d)", *Name, Keys.Num())
 		bValid = false;
 	}
 	
@@ -245,7 +245,7 @@ bool FRigMapperFeatureDefinitions::AddFromJsonObject(const FString& FeatureName,
 {
 	if (!JsonObject->HasTypedField<EJson::String>(TEXT("type")))
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Missing 'type' field for feature %s"), *FeatureName)
+		UE_LOGF(LogRigMapper, Warning, "Missing 'type' field for feature %ls", *FeatureName)
 		return false;
 	}
 	const FString FeatureType = JsonObject->GetStringField(TEXT("type"));
@@ -269,7 +269,7 @@ bool FRigMapperFeatureDefinitions::AddFromJsonObject(const FString& FeatureName,
 	}
 	else
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Invalid type for feature %s (%s)"), *FeatureName, *FeatureType)
+		UE_LOGF(LogRigMapper, Warning, "Invalid type for feature %ls (%ls)", *FeatureName, *FeatureType)
 		return bValidFeature;
 	}
 	return bValidFeature;
@@ -309,14 +309,14 @@ bool FRigMapperFeatureDefinitions::IsValid(const TArray<FString>& InputNames, bo
 	{
 		if (InputNames.Contains(FeatureName))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Conflicting input and feature name: %s"), *FeatureName)
+			UE_LOGF(LogRigMapper, Warning, "Conflicting input and feature name: %ls", *FeatureName)
 			bValid = false;
 		}
 		if (bDuplicateFeatureName)
 		{
 			if (CheckFeatureNames.Contains(FeatureName))
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("Duplicate feature name: %s"), *FeatureName)
+				UE_LOGF(LogRigMapper, Warning, "Duplicate feature name: %ls", *FeatureName)
 				bValid = false;
 			}
 			else
@@ -381,7 +381,7 @@ bool URigMapperDefinition::LoadFromJsonFile(const FFilePath& JsonFilePath)
 		
 	if (!FFileHelper::LoadFileToString(JsonAsString, *JsonFilePath.FilePath))
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Could not open json file"))
+		UE_LOGF(LogRigMapper, Warning, "Could not open json file")
 		return false;
 	}
 
@@ -404,7 +404,7 @@ bool URigMapperDefinition::LoadFromJsonString(const FString& JsonString)
 	
 	if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid())
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Could not deserialize json data to load definition"))
+		UE_LOGF(LogRigMapper, Warning, "Could not deserialize json data to load definition")
 		return false;
 	}
 
@@ -443,7 +443,7 @@ bool URigMapperDefinition::LoadInputsFromJsonObject(const TSharedPtr<FJsonObject
 {
 	if (!JsonObject->HasTypedField(TEXT("inputs"), EJson::Array))
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Missing inputs field"))
+		UE_LOGF(LogRigMapper, Warning, "Missing inputs field")
 		SetDefinitionValid(false);
 		return false;
 	}
@@ -452,7 +452,7 @@ bool URigMapperDefinition::LoadInputsFromJsonObject(const TSharedPtr<FJsonObject
 		const FString InputString = InputAttr->AsString();
 		if (Inputs.Contains(InputString))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Duplicate input was found: %s"), *InputString)
+			UE_LOGF(LogRigMapper, Warning, "Duplicate input was found: %ls", *InputString)
 		}
 		else
 		{
@@ -461,7 +461,7 @@ bool URigMapperDefinition::LoadInputsFromJsonObject(const TSharedPtr<FJsonObject
 	}
 	if (Inputs.IsEmpty())
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Not enough inputs"))
+		UE_LOGF(LogRigMapper, Warning, "Not enough inputs")
 		SetDefinitionValid(false);
 	}
 	return bValidated;
@@ -476,13 +476,13 @@ bool URigMapperDefinition::LoadNullOutputsFromJsonObject(const TSharedPtr<FJsonO
 			const FString NullOutputString = NullOutputAttr->AsString();
 			if (NullOutputs.Contains(NullOutputString))
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("Duplicate null output was found: %s"), *NullOutputString)
+				UE_LOGF(LogRigMapper, Warning, "Duplicate null output was found: %ls", *NullOutputString)
 			}
 			else
 			{
 				if (Outputs.Contains(NullOutputString))
 				{
-					UE_LOG(LogRigMapper, Warning, TEXT("Null output conflicts with existing output: %s"), *NullOutputString)
+					UE_LOGF(LogRigMapper, Warning, "Null output conflicts with existing output: %ls", *NullOutputString)
 					SetDefinitionValid(false);
 				}
 				else
@@ -501,7 +501,7 @@ void URigMapperDefinition::SetDefinitionValid(bool bValid)
 	{
 		Modify();
 		bValidated = bValid;
-		UE_LOG(LogRigMapper, Log, TEXT("Definition %s is now %s"), *GetName(), WasDefinitionValidated() ? TEXT("valid") : TEXT("invalid"))
+		UE_LOGF(LogRigMapper, Log, "Definition %ls is now %ls", *GetName(), WasDefinitionValidated() ? TEXT("valid") : TEXT("invalid"))
 	}
 }
 
@@ -509,7 +509,7 @@ bool URigMapperDefinition::LoadFeaturesFromJsonObject(const TSharedPtr<FJsonObje
 {
 	if (!JsonObject->HasTypedField(TEXT("features"), EJson::Object))
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Missing features field"))
+		UE_LOGF(LogRigMapper, Warning, "Missing features field")
 		SetDefinitionValid(false);
 		return false;
 	}
@@ -517,7 +517,7 @@ bool URigMapperDefinition::LoadFeaturesFromJsonObject(const TSharedPtr<FJsonObje
 	{
 		if (Inputs.Contains(FeatureInfo.Key.ToView()))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Feature conflicting with input of similar name: %s"), *FeatureInfo.Key)
+			UE_LOGF(LogRigMapper, Warning, "Feature conflicting with input of similar name: %ls", *FeatureInfo.Key)
 			SetDefinitionValid(false);
 			continue;
 		}
@@ -537,7 +537,7 @@ bool URigMapperDefinition::LoadOutputsFromJsonObject(const TSharedPtr<FJsonObjec
 {
 	if (!JsonObject->HasTypedField(TEXT("outputs"), EJson::Object))
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Missing outputs field"))
+		UE_LOGF(LogRigMapper, Warning, "Missing outputs field")
 		SetDefinitionValid(false);
 		return false;
 	}
@@ -545,13 +545,13 @@ bool URigMapperDefinition::LoadOutputsFromJsonObject(const TSharedPtr<FJsonObjec
 	{
 		if (OutputAttr.Key.IsEmpty())
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Invalid output with empty name"))
+			UE_LOGF(LogRigMapper, Warning, "Invalid output with empty name")
 			continue;
 		}
 		FString OutputValue;
 		if (!OutputAttr.Value.IsValid() || OutputAttr.Value->IsNull() || OutputAttr.Value->AsString().IsEmpty())
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Invalid value for output %s"), *OutputAttr.Key)
+			UE_LOGF(LogRigMapper, Warning, "Invalid value for output %ls", *OutputAttr.Key)
 			SetDefinitionValid(false);
 		}
 		else
@@ -559,7 +559,7 @@ bool URigMapperDefinition::LoadOutputsFromJsonObject(const TSharedPtr<FJsonObjec
 			OutputValue = OutputAttr.Value->AsString();
 			if (!Inputs.Contains(OutputValue) && !FeatureNames.Contains(OutputValue))
 			{
-				UE_LOG(LogRigMapper, Warning, TEXT("Could not find corresponding input/feature for output %s (%s)"), *OutputAttr.Key, *OutputValue)
+				UE_LOGF(LogRigMapper, Warning, "Could not find corresponding input/feature for output %ls (%ls)", *OutputAttr.Key, *OutputValue)
 				SetDefinitionValid(false);
 			}
 		}
@@ -567,7 +567,7 @@ bool URigMapperDefinition::LoadOutputsFromJsonObject(const TSharedPtr<FJsonObjec
 	}
 	if (Outputs.IsEmpty())
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Not enough outputs"))
+		UE_LOGF(LogRigMapper, Warning, "Not enough outputs")
 		SetDefinitionValid(false);
 	}
 	return WasDefinitionValidated();
@@ -817,12 +817,12 @@ bool URigMapperDefinition::IsDefinitionValid(bool bWarn, bool bForce) const
 
 	if (Inputs.IsEmpty())
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Not enough inputs"))
+		UE_LOGF(LogRigMapper, Warning, "Not enough inputs")
 		bValid = false;
 	}
 	if (Outputs.IsEmpty())
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Not enough outputs"))
+		UE_LOGF(LogRigMapper, Warning, "Not enough outputs")
 		bValid = false;
 	}
 
@@ -833,7 +833,7 @@ bool URigMapperDefinition::IsDefinitionValid(bool bWarn, bool bForce) const
 		// todo: check with skeleton and or control rig ?
 		if (CheckInputs.Contains(Input))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Duplicate input %s"), *Input)
+			UE_LOGF(LogRigMapper, Warning, "Duplicate input %ls", *Input)
 			bValid = false;
 		}
 		else
@@ -848,7 +848,7 @@ bool URigMapperDefinition::IsDefinitionValid(bool bWarn, bool bForce) const
 		// todo: check with skeleton and or control rig ?
 		if (!Inputs.Contains(Output.Value) && !FeatureNames.Contains(Output.Value))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Output %s does not link to any existing input or feature"), *Output.Key)
+			UE_LOGF(LogRigMapper, Warning, "Output %ls does not link to any existing input or feature", *Output.Key)
 			bValid = false;
 		}
 	}
@@ -863,12 +863,12 @@ bool URigMapperDefinition::IsDefinitionValid(bool bWarn, bool bForce) const
 	{
 		if (Outputs.Contains(NullOutput))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Output is also defined as a NullOutput %s"), *NullOutput)
+			UE_LOGF(LogRigMapper, Warning, "Output is also defined as a NullOutput %ls", *NullOutput)
 			bValid = false;
 		}
 		if (CheckNullOutputs.Contains(NullOutput))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Duplicate NullOutput %s"), *NullOutput)
+			UE_LOGF(LogRigMapper, Warning, "Duplicate NullOutput %ls", *NullOutput)
 			bValid = false;
 		}
 		else
@@ -882,7 +882,7 @@ bool URigMapperDefinition::IsDefinitionValid(bool bWarn, bool bForce) const
 
 bool URigMapperDefinition::Validate()
 {
-	UE_LOG(LogRigMapper, Log, TEXT("Validating definition %s"), *GetName())
+	UE_LOGF(LogRigMapper, Log, "Validating definition %ls", *GetName())
 
 	const bool bPrev = WasDefinitionValidated();
 	
@@ -890,7 +890,7 @@ bool URigMapperDefinition::Validate()
 
 	if (WasDefinitionValidated() == bPrev)
 	{
-		UE_LOG(LogRigMapper, Log, TEXT("Definition %s is still %s"), *GetName(), WasDefinitionValidated() ? TEXT("valid") : TEXT("invalid"))
+		UE_LOGF(LogRigMapper, Log, "Definition %ls is still %ls", *GetName(), WasDefinitionValidated() ? TEXT("valid") : TEXT("invalid"))
 	}
 	
 	return WasDefinitionValidated();
@@ -937,7 +937,7 @@ bool URigMapperLinkedDefinitions::GetBakedInputRec(const FString& InputName, con
 			{
 				if (!SourceDefinitions[DefinitionIndex - 1]->NullOutputs.Contains(InputName))
 				{
-					UE_LOG(LogRigMapper, Warning, TEXT("Input %s on definition %s (layer %d) does not match any output from definition %s (layer %d)"), *InputName, *SourceDefinitions[DefinitionIndex]->GetName(), DefinitionIndex, *SourceDefinitions[DefinitionIndex - 1]->GetName(), DefinitionIndex - 1)
+					UE_LOGF(LogRigMapper, Warning, "Input %ls on definition %ls (layer %d) does not match any output from definition %ls (layer %d)", *InputName, *SourceDefinitions[DefinitionIndex]->GetName(), DefinitionIndex, *SourceDefinitions[DefinitionIndex - 1]->GetName(), DefinitionIndex - 1)
 					bOutMissingIsNotNullOutput = true;
 				}
 				return false;
@@ -955,7 +955,7 @@ bool URigMapperLinkedDefinitions::GetBakedInputRec(const FString& InputName, con
 	{
 		return Feature->BakeInput(this, DefinitionIndex, OutBakedInput);
 	}
-	UE_LOG(LogRigMapper, Warning, TEXT("Could not bake input %s"), *InputName)
+	UE_LOGF(LogRigMapper, Warning, "Could not bake input %ls", *InputName)
 	return false;
 }
 
@@ -1249,7 +1249,7 @@ bool URigMapperLinkedDefinitions::AddBakedInputFeature(const TSharedPtr<FRigMapp
 	{
 		if (!SourceDefinitions[0]->Inputs.Contains(Feature->Name))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Baked input could not be found within the lower level inputs"))
+			UE_LOGF(LogRigMapper, Warning, "Baked input could not be found within the lower level inputs")
 			return false;
 		}
 		BakedDefinition->Inputs.AddUnique(Feature->Name);
@@ -1306,7 +1306,7 @@ TArray<FRigMapperFeature::FBakedInput> URigMapperLinkedDefinitions::GetBakedInpu
 		}
 		else
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Could not bake input %s associated to output %s"), *Out.Value, *Out.Key)
+			UE_LOGF(LogRigMapper, Warning, "Could not bake input %ls associated to output %ls", *Out.Value, *Out.Key)
 		}
 	}
 
@@ -1317,23 +1317,23 @@ TArray<FRigMapperFeature::FBakedInput> URigMapperLinkedDefinitions::GetBakedInpu
 
 bool URigMapperLinkedDefinitions::BakeDefinitions()
 {
-	UE_LOG(LogRigMapper, Log, TEXT("Baking linked definition %s"), *GetName())
+	UE_LOGF(LogRigMapper, Log, "Baking linked definition %ls", *GetName())
 	
 	if (!BakedDefinition)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Baked definition is unset"))
+		UE_LOGF(LogRigMapper, Warning, "Baked definition is unset")
 		return false;
 	}
 	if (SourceDefinitions.Num() < 2 || !SourceDefinitions[0] || !SourceDefinitions.Last())
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Baking requires a minimum of 2 source definitions"))
+		UE_LOGF(LogRigMapper, Warning, "Baking requires a minimum of 2 source definitions")
 		return false;
 	}
 	for (int32 DefIndex = 0; DefIndex < SourceDefinitions.Num(); DefIndex++)
 	{
 		if (!SourceDefinitions[DefIndex]|| !SourceDefinitions[DefIndex]->IsDefinitionValid(true))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Invalid source definition at index %d. Make sure to revalidate the asset if necessary"), DefIndex)
+			UE_LOGF(LogRigMapper, Warning, "Invalid source definition at index %d. Make sure to revalidate the asset if necessary", DefIndex)
 			return false;
 		}
 	}
@@ -1342,12 +1342,12 @@ bool URigMapperLinkedDefinitions::BakeDefinitions()
 	const TArray<FRigMapperFeature::FBakedInput> BakedInputs = GetBakedInputs(PairedOutputs);
 	if (BakedInputs.Num() != PairedOutputs.Num())
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("The number of baked inputs do not match the expected number of outputs"))
+		UE_LOGF(LogRigMapper, Warning, "The number of baked inputs do not match the expected number of outputs")
 		return false;
 	}
 	AddBakedInputs(BakedInputs, PairedOutputs);
 
-	UE_LOG(LogRigMapper, Log, TEXT("Finished baking linked definition %s"), *GetName())
+	UE_LOGF(LogRigMapper, Log, "Finished baking linked definition %ls", *GetName())
 	
 	return BakedDefinition->Validate();
 }
@@ -1376,20 +1376,20 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid() const
 	
 	if (!bOk)
 	{
-		UE_LOG(LogRigMapper, Warning, TEXT("Failed to validate the baked definition"))
+		UE_LOGF(LogRigMapper, Warning, "Failed to validate the baked definition")
 	}
 
 	for (int32 DefinitionIndex = 0; DefinitionIndex < SourceDefinitions.Num(); DefinitionIndex++)
 	{
 		if (!SourceDefinitions[DefinitionIndex])
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Source definition %d is unset"), DefinitionIndex)
+			UE_LOGF(LogRigMapper, Warning, "Source definition %d is unset", DefinitionIndex)
 			bOk = false;
 			continue;
 		}
 		if (!SourceDefinitions[DefinitionIndex]->IsDefinitionValid())
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("Source definition %d is invalid"), DefinitionIndex)
+			UE_LOGF(LogRigMapper, Warning, "Source definition %d is invalid", DefinitionIndex)
 			bOk = false;
 		}
 		if (DefinitionIndex > 0)
@@ -1398,7 +1398,7 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid() const
 			{
 				if (!SourceDefinitions[DefinitionIndex - 1]->Outputs.Contains(Input) && !SourceDefinitions[DefinitionIndex - 1]->NullOutputs.Contains(Input))
 				{
-					UE_LOG(LogRigMapper, Warning, TEXT("Could not find matching output in definition %d for input %s in definition %d"), DefinitionIndex - 1, *Input, DefinitionIndex)
+					UE_LOGF(LogRigMapper, Warning, "Could not find matching output in definition %d for input %ls in definition %d", DefinitionIndex - 1, *Input, DefinitionIndex)
 					bOk = false;
 				}
 			}
@@ -1406,7 +1406,7 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid() const
 			{
 				if (!SourceDefinitions[DefinitionIndex]->Inputs.Contains(Output.Key))
 				{
-					UE_LOG(LogRigMapper, Warning, TEXT("Could not find matching input in definition %d for output %s in definition %d"), DefinitionIndex, *Output.Key, DefinitionIndex - 1)
+					UE_LOGF(LogRigMapper, Warning, "Could not find matching input in definition %d for output %ls in definition %d", DefinitionIndex, *Output.Key, DefinitionIndex - 1)
 					bOk = false;
 				}
 			}

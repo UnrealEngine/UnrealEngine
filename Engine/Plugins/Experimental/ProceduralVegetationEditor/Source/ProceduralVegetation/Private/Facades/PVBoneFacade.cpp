@@ -296,7 +296,7 @@ namespace PV::Facades
 			TArray<int32> SortedBranchIndices = PlantFacade.GetBranchIndicesSortedByHierarchyNumber(PlantNumber);
 			if (SortedBranchIndices.Num() == 0)
 			{
-				UE_LOG(LogProceduralVegetation, Log, TEXT("Cannot create bones, no branches found for Plant Number {%i}"), PlantNumber);
+				UE_LOGF(LogProceduralVegetation, Log, "Cannot create bones, no branches found for Plant Number {%i}", PlantNumber);
 				continue;
 			}
 			for (int32 i = 0; i < SortedBranchIndices.Num(); ++i)
@@ -317,12 +317,12 @@ namespace PV::Facades
 
 				if (FoundBoneNode == nullptr && i != 0)
 				{
-					UE_LOG(LogProceduralVegetation, Log, TEXT("Parent bone not found for branch (%i) ParentIndex {%i}"), BranchIndex, ParentIndex);
+					UE_LOGF(LogProceduralVegetation, Log, "Parent bone not found for branch (%i) ParentIndex {%i}", BranchIndex, ParentIndex);
 				}
 
 				if (!Message.IsEmpty())
 				{
-					UE_LOG(LogProceduralVegetation, Log, TEXT("%s Branch (%i) ParentIndex {%i}"), *Message, BranchIndex, ParentIndex);
+					UE_LOGF(LogProceduralVegetation, Log, "%ls Branch (%i) ParentIndex {%i}", *Message, BranchIndex, ParentIndex);
 				}
 			
 				ParentBoneIndex = FoundBoneNode ? FoundBoneNode->BoneIndex : ParentBoneIndex;
@@ -367,13 +367,13 @@ namespace PV::Facades
 						}
 						else
 						{
-							UE_LOG(LogProceduralVegetation, Warning, TEXT("Child branch number {%i} not found in facade, for branch {%i}"), ChildBranch, BranchFacade.GetBranchNumber(BranchIndex));
+							UE_LOGF(LogProceduralVegetation, Warning, "Child branch number {%i} not found in facade, for branch {%i}", ChildBranch, BranchFacade.GetBranchNumber(BranchIndex));
 						}
 					}
 
 					bool IsLastPoint = Idx == BranchPoints.Num() - 1;
 				
-					//UE_LOG(LogProceduralVegetation, Warning, TEXT("Iterating Branch Points NjordPixelId, Id{%f} PointIndex{%i} PointFacade.GetBudNumber(BranchPoints[PointIndex]){%i} BranchID{%i} ParentBoneIndex{%i} bFound{%i} FMath::Frac(NjordPixelID){%f}"),
+					//UE_LOGF(LogProceduralVegetation, Warning, "Iterating Branch Points NjordPixelId, Id{%f} PointIndex{%i} PointFacade.GetBudNumber(BranchPoints[PointIndex]){%i} BranchID{%i} ParentBoneIndex{%i} bFound{%i} FMath::Frac(NjordPixelID){%f}",
 					//	NjordPixelID, PointIdx, PointFacade.GetBudNumber(PointIdx), BranchIndex, ParentBoneIndex, FoundBoneNode ? 1 : 0 , FMath::Frac(NjordPixelID));
 				
 					if ((FMath::Frac(NjordPixelID) <= 0.0001f || IsConnectingPoint || IsLastPoint))
@@ -399,7 +399,7 @@ namespace PV::Facades
 							int AddedIndex = ConnectingSegments.Add(MoveTemp(ConnectingSegment));
 							ConnectingSegment = FConnectingSegment();
 						}
-						//UE_LOG(LogProceduralVegetation, Warning, TEXT("Creating Bone NjordPixelId, Id{%f} BoneId{%i} PointIndex{%i} ParentBoneIndex{%i} BranchID{%i}"),
+						//UE_LOGF(LogProceduralVegetation, Warning, "Creating Bone NjordPixelId, Id{%f} BoneId{%i} PointIndex{%i} ParentBoneIndex{%i} BranchID{%i}",
 						//	BoneNode.NjordPixelID, BoneNode.BoneIndex, BoneNode.PointIndex,BoneNode.ParentBoneIndex,BoneNode.BranchIndex);
 					}
 				}
@@ -433,7 +433,7 @@ namespace PV::Facades
 
 		if (BranchIndex == -1)
 		{
-			UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to find the branch for point index %i"), PointID);
+			UE_LOGF(LogProceduralVegetation, Warning, "Unable to find the branch for point index %i", PointID);
 			return nullptr;
 		}
 		
@@ -458,7 +458,7 @@ namespace PV::Facades
 		
 		if (!IsValid())
 		{
-			UE_LOG(LogProceduralVegetation, Warning, TEXT("Trying to get bones with invalid BoneFacade."));
+			UE_LOGF(LogProceduralVegetation, Warning, "Trying to get bones with invalid BoneFacade.");
 			return Bones;
 		}
 
@@ -485,7 +485,7 @@ namespace PV::Facades
 	{
 		if (!IsValid())
 		{
-			UE_LOG(LogProceduralVegetation, Warning, TEXT("Cannot Set Bones, FBoneFacade is not valid, Schema not defined."));
+			UE_LOGF(LogProceduralVegetation, Warning, "Cannot Set Bones, FBoneFacade is not valid, Schema not defined.");
 			return;
 		}
 		

@@ -231,7 +231,7 @@ void FGroomCacheStreamingData::UpdateStreamingStatus(bool bAsyncDeletionAllowed)
 				ResidentChunk.IORequest = Chunk.BulkData.CreateStreamingRequest(AsyncIOPriority, &AsyncFileCallBack, nullptr);
 				if (!ResidentChunk.IORequest)
 				{
-					UE_LOG(LogGroomCacheStreaming, Error, TEXT("Groom cache streaming read request couldn't be created."));
+					UE_LOGF(LogGroomCacheStreaming, Error, "Groom cache streaming read request couldn't be created.");
 					return;
 				}
 
@@ -376,7 +376,7 @@ void FGroomCacheStreamingData::ProcessCompletedChunks()
 				}
 				else
 				{
-					UE_LOG(LogGroomCacheStreaming, Log, TEXT("Async loading request failed!"));
+					UE_LOGF(LogGroomCacheStreaming, Log, "Async loading request failed!");
 				}
 
 				Chunk->IORequest = nullptr;
@@ -414,16 +414,16 @@ const FGroomCacheAnimationData* FGroomCacheStreamingData::MapAnimationData(uint3
 		{
 			if (ChunksEvicted.Contains(ChunkIndex))
 			{
-				UE_LOG(LogGroomCacheStreaming, Log, TEXT("Tried to map an evicted chunk: %i."), ChunkIndex);
+				UE_LOGF(LogGroomCacheStreaming, Log, "Tried to map an evicted chunk: %i.", ChunkIndex);
 			}
 			else
 			{
-				UE_LOG(LogGroomCacheStreaming, Log, TEXT("Tried to map an unavailabe non-requested chunk: %i."), ChunkIndex);
+				UE_LOGF(LogGroomCacheStreaming, Log, "Tried to map an unavailabe non-requested chunk: %i.", ChunkIndex);
 			}
 		}
 		else
 		{
-			UE_LOG(LogGroomCacheStreaming, Log, TEXT("Tried to map a chunk (%i) that is still being streamed in."), ChunkIndex);
+			UE_LOGF(LogGroomCacheStreaming, Log, "Tried to map a chunk (%i) that is still being streamed in.", ChunkIndex);
 		}
 		return nullptr;
 	}
@@ -438,7 +438,7 @@ const FGroomCacheAnimationData* FGroomCacheStreamingData::MapAnimationData(uint3
 			++ResidentChunk->Refcount;
 			return ResidentChunk->AnimDataPtr;
 		}
-		UE_LOG(LogGroomCacheStreaming, Log, TEXT("Tried to map a chunk (%i) that is not resident in-memory."), ChunkIndex);
+		UE_LOGF(LogGroomCacheStreaming, Log, "Tried to map a chunk (%i) that is not resident in-memory.", ChunkIndex);
 		return nullptr;
 	}
 }

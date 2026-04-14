@@ -24,7 +24,7 @@ namespace PV::Analytics
 			AttributesData += FString::Printf(TEXT("(%s,%s),"), *InAttributes[i].GetName(), *InAttributes[i].GetValue());
 		}
 			
-		UE_LOG(LogProceduralVegetation, Display, TEXT("Event: %s : Attributes: {%s}"), *InEventName, *AttributesData);
+		UE_LOGF(LogProceduralVegetation, Display, "Event: %ls : Attributes: {%ls}", *InEventName, *AttributesData);
 	}
 	
 	void SendEvent(const FString& InEventName, const TArray<FAnalyticsEventAttribute>& InAttributes = TArray<FAnalyticsEventAttribute>())

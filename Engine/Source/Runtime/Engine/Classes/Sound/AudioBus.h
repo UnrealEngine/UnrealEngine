@@ -40,7 +40,7 @@ namespace AudioBusUtils
 			if (!bLoggedOnce)
 			{
 				bLoggedOnce = true;
-				UE_LOG(LogCore, Warning, TEXT("AudioBus channel count %d is not a supported configuration (1, 2, 4, 6, 8). Clamping to nearest supported format for visualization."), InValue);
+				UE_LOGF(LogCore, Warning, "AudioBus channel count %d is not a supported configuration (1, 2, 4, 6, 8). Clamping to nearest supported format for visualization.", InValue);
 			}
 			if (InValue <= 1)      return EAudioBusChannels::Mono;
 			else if (InValue <= 2) return EAudioBusChannels::Stereo;

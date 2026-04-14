@@ -105,7 +105,7 @@ const FString FWindowsDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 	if (ConfigProfile != nullptr)
 	{
 		ProfileName = *ConfigProfile;
-		UE_LOG(LogWindows, Log, TEXT("Using ConfigRules Profile: [%s]"), *ProfileName);
+		UE_LOGF(LogWindows, Log, "Using ConfigRules Profile: [%ls]", *ProfileName);
 	}
 
 	return ProfileName;

@@ -439,7 +439,7 @@ bool FFaceTrackerIPhoneNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			if (!bEstimatedScale)
 			{
 				// we don't want the pipeline to fail because of a diagnostics error, so just log this as a warning
-				UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to calculate head scale diagnostics"));
+				UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to calculate head scale diagnostics");
 			}
 			InPipelineData->SetData<float>(Pins[6], Scale);
 		}
@@ -777,11 +777,11 @@ bool FFlowNode::Start(const TSharedPtr<FPipelineData>& InPipelineData)
 
 		if (bFoundGPU)
 		{
-			UE_LOG(LogMetaHumanPipeline, Display, TEXT("Flow node is using GPU '%s'"), *UseGPU);
+			UE_LOGF(LogMetaHumanPipeline, Display, "Flow node is using GPU '%ls'", *UseGPU);
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to find GPU not used by UE, falling back to default behavior (GPU='%s')"), *UseGPU);
+			UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to find GPU not used by UE, falling back to default behavior (GPU='%ls')", *UseGPU);
 		}
 	}
 

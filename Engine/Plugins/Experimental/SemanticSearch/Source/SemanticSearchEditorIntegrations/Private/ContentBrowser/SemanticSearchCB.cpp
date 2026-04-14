@@ -135,7 +135,7 @@ namespace Private
 			TSharedPtr<IEmbeddingProvider> Provider = ISemanticSearchModule::Get().GetEmbeddingProvider();
 			if (!Provider)
 			{
-				UE_LOG(LogSemanticSearchCB, Warning, TEXT("No embedding provider registered."));
+				UE_LOGF(LogSemanticSearchCB, Warning, "No embedding provider registered.");
 				return;
 			}
 
@@ -161,7 +161,7 @@ namespace Private
 					}
 					else
 					{
-						UE_LOG(LogSemanticSearchCB, Warning, TEXT("Query embedding failed: %s"), *Response.ErrorMessage);
+						UE_LOGF(LogSemanticSearchCB, Warning, "Query embedding failed: %ls", *Response.ErrorMessage);
 						Self->bHasInFlightRequest = false;
 					}
 				});

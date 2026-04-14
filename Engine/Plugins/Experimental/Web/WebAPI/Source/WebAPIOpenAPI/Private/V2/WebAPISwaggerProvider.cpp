@@ -20,7 +20,7 @@ TFuture<EWebAPIConversionResult> FWebAPISwaggerProvider::ConvertToWebAPISchema(c
 	
 	if(!InDefinition.IsValid())
 	{
-		UE_LOG(LogWebAPIOpenAPI, Error, TEXT("The WebAPI Definition was invalid."));
+		UE_LOGF(LogWebAPIOpenAPI, Error, "The WebAPI Definition was invalid.");
 		return FailedWithErrorsResult;
 	}
 

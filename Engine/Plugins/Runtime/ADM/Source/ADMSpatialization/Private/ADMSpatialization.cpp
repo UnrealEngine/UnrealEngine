@@ -27,7 +27,7 @@ void UADMEngineSubsystem::SetSendIPAddress(const FString& InIPAddress, int32 Por
 	}
 	else
 	{
-		UE_LOG(LogADMSpatialization, Error, TEXT("Failed to parse specified ADM Spatialization client endpoint '%s'. Client IP not updated for ADM Spatialization."), *EndpointStr);
+		UE_LOGF(LogADMSpatialization, Error, "Failed to parse specified ADM Spatialization client endpoint '%ls'. Client IP not updated for ADM Spatialization.", *EndpointStr);
 	}
 }
 
@@ -119,7 +119,7 @@ namespace UE::ADM::Spatialization
 			FOSCMessage Msg(MoveTemp(OSCAddress), { FOSCData((int32)(bCartesian)) });
 			ClientProxy->SendMessage(Msg);
 
-			UE_LOG(LogADMSpatialization, Verbose, TEXT("InitObjectIndex: %d"), InObjIndex + GetObjectIndexOffset());
+			UE_LOGF(LogADMSpatialization, Verbose, "InitObjectIndex: %d", InObjIndex + GetObjectIndexOffset());
 		}
 	}
 
@@ -257,11 +257,11 @@ namespace UE::ADM::Spatialization
 				// the ADM OSC spec
 				Client.InitObjectIndex(ChannelIndex);
 
-				UE_LOG(LogADMSpatialization, Verbose, TEXT("OnInitSource: %d [%d]"), SourceId, ChannelIndex);
+				UE_LOGF(LogADMSpatialization, Verbose, "OnInitSource: %d [%d]", SourceId, ChannelIndex);
 			}
 			else
 			{
-				UE_LOG(LogADMSpatialization, Warning, TEXT("Failed to find available direct out channel for SourceId: %d"), SourceId);
+				UE_LOGF(LogADMSpatialization, Warning, "Failed to find available direct out channel for SourceId: %d", SourceId);
 			}
 		}
 	}

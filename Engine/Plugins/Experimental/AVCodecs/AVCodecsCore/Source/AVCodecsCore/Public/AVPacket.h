@@ -43,7 +43,7 @@ struct FAVPacket
 	inline void WriteToFile(TCHAR* FileName) const {
 		FString SaveName = FString::Printf(TEXT("%s%s"), *FPaths::ProjectSavedDir(), FileName);
 
-		UE_LOG(LogTemp, Display, TEXT("Saving Packet to %s"), *SaveName);
+		UE_LOGF(LogTemp, Display, "Saving Packet to %ls", *SaveName);
 		FFileHelper::SaveArrayToFile(TArrayView64<uint8>(DataPtr.Get(), DataSize), *SaveName, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 	}
 

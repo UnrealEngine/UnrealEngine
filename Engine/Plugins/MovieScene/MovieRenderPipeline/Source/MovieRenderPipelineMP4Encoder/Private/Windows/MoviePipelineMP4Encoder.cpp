@@ -82,7 +82,7 @@ bool FMoviePipelineMP4Encoder::Initialize()
 	// Initialize us for single-threaded communication with the library.
 	if (!FWindowsPlatformMisc::CoInitialize())
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to initialize COM library."));
+		UE_LOGF(LogTemp, Error, "Failed to initialize COM library.");
 		return false;
 	}
 
@@ -90,14 +90,14 @@ bool FMoviePipelineMP4Encoder::Initialize()
 	HRESULT Result = MFStartup(MF_VERSION);
 	if (!SUCCEEDED(Result))
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to initialize Microsoft Media Foundation."));
+		UE_LOGF(LogTemp, Error, "Failed to initialize Microsoft Media Foundation.");
 		return false;
 	}
 
 	bool bResult = InitializeEncoder();
 	if (!bResult)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to initialize Sink Writer."));
+		UE_LOGF(LogTemp, Error, "Failed to initialize Sink Writer.");
 		return false;
 	}
 
@@ -117,7 +117,7 @@ void FMoviePipelineMP4Encoder::Finalize()
 		HRESULT Result = SinkWriter->Finalize();
 		if (!SUCCEEDED(Result))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to finalize Sink Writer."));
+			UE_LOGF(LogTemp, Error, "Failed to finalize Sink Writer.");
 		}
 
 		SinkWriter->Release();
@@ -127,7 +127,7 @@ void FMoviePipelineMP4Encoder::Finalize()
 	HRESULT Result = MFShutdown();
 	if (!SUCCEEDED(Result))
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to shut down Microsoft Media Foundation."));
+		UE_LOGF(LogTemp, Error, "Failed to shut down Microsoft Media Foundation.");
 	}
 
 	// Release the COM library
@@ -156,7 +156,7 @@ bool FMoviePipelineMP4Encoder::WriteFrame(const uint8* InFrameData)
 
 		if (!SUCCEEDED(Result))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to allocate Media Foundation Buffer to write frame. Width: %d Height: %d Size: %d"), Options.Width, Options.Height, BufferSize);
+			UE_LOGF(LogTemp, Error, "Failed to allocate Media Foundation Buffer to write frame. Width: %d Height: %d Size: %d", Options.Width, Options.Height, BufferSize);
 			return false;
 		}
 	}
@@ -272,7 +272,7 @@ bool FMoviePipelineMP4Encoder::WriteAudioSample(const TArrayView<int16>& InAudio
 
 		if (!SUCCEEDED(Result))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to allocate Media Foundation Buffer to write audio sample. Buffer Size: %d"), BufferSize);
+			UE_LOGF(LogTemp, Error, "Failed to allocate Media Foundation Buffer to write audio sample. Buffer Size: %d", BufferSize);
 			return false;
 		}
 
@@ -881,7 +881,7 @@ bool FMoviePipelineMP4Encoder::InitializeEncoder()
 		// The best we can do is provide the DLL path. Ideally we could use IMFSinkWriterEx to get the friendly name attribute for the active
 		// encoder, but IMFSinkWriterEx is not available with the currently defined WINVER (needs to be >= 0x0602).
 		const FString CodecApiDllPath = GetCodecApiDllPath(CodecApi);
-		UE_LOG(LogMovieRenderPipeline, Display, TEXT("Using the following encoder for the MP4 encode: %s"), *CodecApiDllPath);
+		UE_LOGF(LogMovieRenderPipeline, Display, "Using the following encoder for the MP4 encode: %ls", *CodecApiDllPath);
 	}
 
 	// The sink writer can now accept data.

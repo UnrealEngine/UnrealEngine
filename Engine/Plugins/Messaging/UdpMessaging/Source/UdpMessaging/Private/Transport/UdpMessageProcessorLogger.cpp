@@ -164,7 +164,7 @@ struct FUdpMessageProcessorLoggerTyped
 
 		if (!IFileManager::Get().MakeDirectory(*DestDir, true))
 		{
-			UE_LOG(LogUdpMessaging, Warning, TEXT("Error creating log directory: %s"), *DestDir);
+			UE_LOGF(LogUdpMessaging, Warning, "Error creating log directory: %ls", *DestDir);
 		}
 
 		CSVArchive = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*FullPath, EFileWrite::FILEWRITE_AllowRead));
@@ -483,7 +483,7 @@ namespace UE::UdpMessaging::Private
 	{
 		for (TMap<FIPv4Endpoint, FUdpMessageProcessorLogger*>::TIterator It(Loggers); It; ++It)
 		{
-			UE_LOG(LogUdpMessaging, Display, TEXT("Starting logging for %s."), *(It->Key.ToString()));
+			UE_LOGF(LogUdpMessaging, Display, "Starting logging for %ls.", *(It->Key.ToString()));
 			It->Value->StartLogging();
 		}
 	}		
@@ -492,7 +492,7 @@ namespace UE::UdpMessaging::Private
 	{
 		for (TMap<FIPv4Endpoint, FUdpMessageProcessorLogger*>::TIterator It(Loggers); It; ++It)
 		{
-			UE_LOG(LogUdpMessaging, Display, TEXT("Stopping logging for %s."), *(It->Key.ToString()));
+			UE_LOGF(LogUdpMessaging, Display, "Stopping logging for %ls.", *(It->Key.ToString()));
 			It->Value->StopLogging();
 		}		
 	}
@@ -501,7 +501,7 @@ namespace UE::UdpMessaging::Private
 	{
 		for (TMap<FIPv4Endpoint, FUdpMessageProcessorLogger*>::TIterator It(Loggers); It; ++It)
 		{
-			UE_LOG(LogUdpMessaging, Display, TEXT("Dumping known nodes for %s."), *(It->Key.ToString()));
+			UE_LOGF(LogUdpMessaging, Display, "Dumping known nodes for %ls.", *(It->Key.ToString()));
 			It->Value->DumpKnownNodeInfo();
 		}
 	}

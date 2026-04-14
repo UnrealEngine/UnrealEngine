@@ -1783,7 +1783,7 @@ void FModelingToolsEditorModeToolkit::GetToolPaletteNames(TArray<FName>& Palette
 			FName SectionIndex(SectionName.ToString());
 			if (ExistingNames.Contains(SectionIndex))
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Modeling Mode Extension [%s] uses existing Section Name [%s] - buttons may not be visible"), *ExtensionName.ToString(), *SectionName.ToString());
+				UE_LOGF(LogTemp, Warning, "Modeling Mode Extension [%ls] uses existing Section Name [%ls] - buttons may not be visible", *ExtensionName.ToString(), *SectionName.ToString());
 			}
 			else
 			{
@@ -2626,7 +2626,7 @@ bool FModelingToolsEditorModeToolkit::RequestAcceptCancelButtonOverride(IToolHos
 {
 	if (!Params.OnAcceptCancelTriggered || !Params.CanAccept || Params.Label.IsEmpty())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("FModelingToolsEditorModeToolkit::RequestAcceptCancelButtonOverride received request with insufficient parameters."));
+		UE_LOGF(LogGeometry, Warning, "FModelingToolsEditorModeToolkit::RequestAcceptCancelButtonOverride received request with insufficient parameters.");
 		return false;
 	}
 
@@ -2644,7 +2644,7 @@ bool FModelingToolsEditorModeToolkit::RequestCompleteButtonOverride(IToolHostCus
 {
 	if (!Params.OnCompleteTriggered || Params.Label.IsEmpty())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("FModelingToolsEditorModeToolkit::RequestCompleteButtonOverride received request with insufficient parameters."));
+		UE_LOGF(LogGeometry, Warning, "FModelingToolsEditorModeToolkit::RequestCompleteButtonOverride received request with insufficient parameters.");
 		return false;
 	}
 

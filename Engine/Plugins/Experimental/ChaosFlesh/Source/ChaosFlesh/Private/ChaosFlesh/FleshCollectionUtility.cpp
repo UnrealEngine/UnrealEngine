@@ -93,7 +93,7 @@ namespace ChaosFlesh
 					Tet[1] != Tet[3] &&
 					Tet[2] != Tet[3]))
 				{
-					UE_LOG(LogChaosFlesh, Display, TEXT("Skipping degenerate tet %d of %d."), Idx, Tets.Num());
+					UE_LOGF(LogChaosFlesh, Display, "Skipping degenerate tet %d of %d.", Idx, Tets.Num());
 					continue;
 				}
 
@@ -142,14 +142,14 @@ namespace ChaosFlesh
 						}
 						else if (FaceCount > 2)
 						{
-							//UE_LOG(LogChaosFlesh, Display, TEXT("WARNING: Non-manifold tetrahedral mesh detected (face [%d, %d, %d] use count %d)."), zcIt->second.second[0], zcIt->second.second[1], zcIt->second.second[2], FaceCount);
+							//UE_LOGF(LogChaosFlesh, Display, "WARNING: Non-manifold tetrahedral mesh detected (face [%d, %d, %d] use count %d).", zcIt->second.second[0], zcIt->second.second[1], zcIt->second.second[2], FaceCount);
 							nonManifold++;
 						}
 					}
 				}
 			}
 			if(nonManifold)
-				UE_LOG(LogChaosFlesh, Display, TEXT("WARNING: Encountered %d non-manifold tetrahedral mesh faces."), nonManifold);
+				UE_LOGF(LogChaosFlesh, Display, "WARNING: Encountered %d non-manifold tetrahedral mesh faces.", nonManifold);
 		}
 	}
 

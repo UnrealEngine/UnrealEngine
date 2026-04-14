@@ -55,7 +55,7 @@ void FStormSyncPullMessageService::RequestPullPackages(const FMessageAddress& In
 		if (FileDependencies.IsEmpty())
 		{
 			const FText ErrorText = LOCTEXT("FileDependencies_Error", "Error before pulling: File dependencies array is empty, something went wrong");
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncPullMessageService::RequestPullPackages - %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncPullMessageService::RequestPullPackages - %ls", *ErrorText.ToString());
 			
 			FStormSyncTransportPullResponse Payload = LocalThis->CreatePullResponsePayload(PackageNames, PackageDescriptor);
 			Payload.Status = EStormSyncResponseResult::Error;
@@ -68,7 +68,7 @@ void FStormSyncPullMessageService::RequestPullPackages(const FMessageAddress& In
 		if (!MessageEndpoint.IsValid())
 		{
 			const FText ErrorText = LOCTEXT("InvalidMessageEndpoint_Error", "Error before pulling: Unable to get message endpoint");
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncPullMessageService::RequestPullPackages - %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncPullMessageService::RequestPullPackages - %ls", *ErrorText.ToString());
 
 			FStormSyncTransportPullResponse Payload = LocalThis->CreatePullResponsePayload(PackageNames, PackageDescriptor);
 			Payload.Status = EStormSyncResponseResult::Error;
@@ -82,7 +82,7 @@ void FStormSyncPullMessageService::RequestPullPackages(const FMessageAddress& In
 		if (!PullRequestMessage.IsValid())
 		{
 			const FText ErrorText = LOCTEXT("InvalidPullRequestMessage_Error", "Error before pulling: Pull request message is invalid");
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncPullMessageService::RequestPullPackages - %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncPullMessageService::RequestPullPackages - %ls", *ErrorText.ToString());
 
 			FStormSyncTransportPullResponse Payload = LocalThis->CreatePullResponsePayload(PackageNames, PackageDescriptor);
 			Payload.Status = EStormSyncResponseResult::Error;
@@ -102,9 +102,9 @@ void FStormSyncPullMessageService::RequestPullPackages(const FMessageAddress& In
 		PullRequestMessage->HostAddress = FStormSyncTransportNetworkUtils::GetCurrentTcpServerEndpointAddress();
 		PullRequestMessage->HostAdapterAddresses = FStormSyncTransportNetworkUtils::GetLocalAdapterAddresses();
 
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPullMessageService::RequestPullPackages - FileDependencies: %d"), FileDependencies.Num());
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPullMessageService::RequestPullPackages - Message: %s"), *PullRequestMessage->ToString());
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPullMessageService::RequestPullPackages - Syncing package descriptor %s"), *PullRequestMessage->PackageDescriptor.ToString());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncPullMessageService::RequestPullPackages - FileDependencies: %d", FileDependencies.Num());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncPullMessageService::RequestPullPackages - Message: %ls", *PullRequestMessage->ToString());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncPullMessageService::RequestPullPackages - Syncing package descriptor %ls", *PullRequestMessage->PackageDescriptor.ToString());
 
 		MessageEndpoint->Send(PullRequestMessage.Release(), Recipient);
 	});
@@ -124,7 +124,7 @@ void FStormSyncPullMessageService::AddResponseHandler(const FGuid& InId, const F
 
 void FStormSyncPullMessageService::HandlePullRequestMessage(const FStormSyncTransportPullRequest& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InMessageContext)
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPullMessageService::HandlePullRequestMessage - Received pull request Message from %s (%s)"), *InMessageContext->GetSender().ToString(), *InMessage.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncPullMessageService::HandlePullRequestMessage - Received pull request Message from %ls (%ls)", *InMessageContext->GetSender().ToString(), *InMessage.ToString());
 
 	// We received a pull request message from a remote, which contains the full list of "file dependencies" with file state (hash, timestamp), the remote has and wants an update
 	// We have to compare this list with the state of these files locally, and send back a buffer with just the files in a mismatched state
@@ -157,16 +157,16 @@ void FStormSyncPullMessageService::HandlePullRequestMessage(const FStormSyncTran
 		const TSharedPtr<FStormSyncTransportClientEndpoint> LocalEndpoint = LocalThis->GetLocalEndpoint();
 		if (!LocalEndpoint.IsValid())
 		{
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncPullMessageService::HandlePullRequestMessage - Invalid local endpoint."));
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncPullMessageService::HandlePullRequestMessage - Invalid local endpoint.");
 			return;
 		}
 
 		// Prepare response message payload
 		FStormSyncTransportPullResponse Response = LocalThis->CreatePullResponsePayload(IncomingMessage, true);
 
-		UE_LOG(LogStormSyncClient, 
+		UE_LOGF(LogStormSyncClient, 
 			Display,
-			TEXT("FStormSyncPullMessageService::HandlePullRequestMessage - Initializing tcp connection for %s and message: %s"),
+			"FStormSyncPullMessageService::HandlePullRequestMessage - Initializing tcp connection for %ls and message: %ls",
 			*RemoteAddress.ToString(),
 			*Response.ToString()
 		);
@@ -175,7 +175,7 @@ void FStormSyncPullMessageService::HandlePullRequestMessage(const FStormSyncTran
 		if (Response.Modifiers.IsEmpty())
 		{
 			const FText ErrorText = LOCTEXT("State_In_Sync", "Detected empty list of modifiers, meaning assets are in the same state.");
-			UE_LOG(LogStormSyncClient, Display, TEXT("\t FStormSyncPullMessageService::HandlePullRequestMessage - %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncClient, Display, "\t FStormSyncPullMessageService::HandlePullRequestMessage - %ls", *ErrorText.ToString());
 
 			// No modifiers found, meaning both ends are in sync
 			Response.Status = EStormSyncResponseResult::Success;
@@ -196,7 +196,7 @@ void FStormSyncPullMessageService::HandlePullRequestMessage(const FStormSyncTran
 			// If text is non empty, indicates an error happened
 			if (!Payload->bSuccess)
 			{
-				UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncPullMessageService::HandlePullRequestMessage - %s"), *Payload->ErrorText.ToString());
+				UE_LOGF(LogStormSyncClient, Error, "FStormSyncPullMessageService::HandlePullRequestMessage - %ls", *Payload->ErrorText.ToString());
 
 				// Got an error, send it back to remote requester
 				FStormSyncTransportPullResponse ErrorResponse = LocalThis->CreatePullResponsePayload(IncomingMessage);
@@ -210,7 +210,7 @@ void FStormSyncPullMessageService::HandlePullRequestMessage(const FStormSyncTran
 		if (!Connection.IsValid())
 		{
 			const FText ErrorText = LOCTEXT("Error_Active_Connection", "Returned active connection is invalid from endpoint StartSendingBuffer()");
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncPullMessageService::HandlePullRequestMessage - %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncPullMessageService::HandlePullRequestMessage - %ls", *ErrorText.ToString());
 
 			// Something went wrong with the tcp connection, send it back as an error to remote requester
 			FStormSyncTransportPullResponse ErrorResponse = LocalThis->CreatePullResponsePayload(IncomingMessage);
@@ -227,7 +227,7 @@ void FStormSyncPullMessageService::HandlePullRequestMessage(const FStormSyncTran
 
 void FStormSyncPullMessageService::HandlePullResponseMessage(const FStormSyncTransportPullResponse& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InMessageContext)
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPullMessageService::HandlePullResponseMessage - Sender: %s, Message: %s"), *InMessageContext->GetSender().ToString(), *InMessage.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncPullMessageService::HandlePullResponseMessage - Sender: %ls, Message: %ls", *InMessageContext->GetSender().ToString(), *InMessage.ToString());
 
 	FScopeLock ScopeLock(&HandlersCriticalSection);
 	const FOnStormSyncPullComplete* ResponseHandler = PendingResponseHandlers.Find(InMessage.MessageId);
@@ -244,24 +244,24 @@ void FStormSyncPullMessageService::HandleTransferComplete(const FStormSyncTransp
 	Response.Status = EStormSyncResponseResult::Success;
 	Response.StatusText = FText::Format(LOCTEXT("Pull_Success_TransferComplete", "Successfully pulled {0} package names"), FText::AsNumber(InResponseMessage.PackageNames.Num()));
 	
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPullMessageService::HandleTransferComplete - TCP transfer done for message with ID: %s (Remote: %s)"), *Response.MessageId.ToString(), *InRemoteAddress.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncPullMessageService::HandleTransferComplete - TCP transfer done for message with ID: %ls (Remote: %ls)", *Response.MessageId.ToString(), *InRemoteAddress.ToString());
 	SendPullResponse(Response, InRemoteAddress);
 }
 
 void FStormSyncPullMessageService::SendPullResponse(const FStormSyncTransportPullResponse& InResponsePayload, const FMessageAddress& InRemoteAddress) const
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPullMessageService::SendPullResponse - Sending to remote %s payload: %s"), *InRemoteAddress.ToString(), *InResponsePayload.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncPullMessageService::SendPullResponse - Sending to remote %ls payload: %ls", *InRemoteAddress.ToString(), *InResponsePayload.ToString());
 
 	const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> MessageEndpoint = GetMessageEndpoint();
 	if (!MessageEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncPullMessageService::SendPullResponse - Unable to get client message endpoint (trying sending to remote: %s)"), *InRemoteAddress.ToString());
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncPullMessageService::SendPullResponse - Unable to get client message endpoint (trying sending to remote: %ls)", *InRemoteAddress.ToString());
 		return;
 	}
 
-	UE_LOG(LogStormSyncClient, 
+	UE_LOGF(LogStormSyncClient, 
 		Display,
-		TEXT("FStormSyncPullMessageService::SendPullResponse - Sending Pull Response with ID: %s (Remote: %s) - Message: %s"),
+		"FStormSyncPullMessageService::SendPullResponse - Sending Pull Response with ID: %ls (Remote: %ls) - Message: %ls",
 		*InResponsePayload.MessageId.ToString(),
 		*InRemoteAddress.ToString(),
 		*InResponsePayload.ToString()
@@ -270,7 +270,7 @@ void FStormSyncPullMessageService::SendPullResponse(const FStormSyncTransportPul
 	TUniquePtr<FStormSyncTransportPullResponse> Message(FMessageEndpoint::MakeMessage<FStormSyncTransportPullResponse>(InResponsePayload));
 	if (!Message.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncPullMessageService::SendPullResponse - Pull response message is invalid"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncPullMessageService::SendPullResponse - Pull response message is invalid");
 		return;
 	}
 
@@ -279,9 +279,9 @@ void FStormSyncPullMessageService::SendPullResponse(const FStormSyncTransportPul
 
 bool FStormSyncPullMessageService::ValidateIncomingPullMessage(const FStormSyncTransportPullRequest& InMessage, FText& OutErrorText) const
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPullMessageService::ValidateIncomingPullMessage - Validate incoming pull message: %s"), *InMessage.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncPullMessageService::ValidateIncomingPullMessage - Validate incoming pull message: %ls", *InMessage.ToString());
 	
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncPullMessageService::ValidateIncomingPullMessage - Checking for missing package names on disk ... (%s)"), *InMessage.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncPullMessageService::ValidateIncomingPullMessage - Checking for missing package names on disk ... (%ls)", *InMessage.ToString());
 
 	TArray<FName> PackageNames = InMessage.PackageNames;
 	TArray<FString> MissingPackageNames;

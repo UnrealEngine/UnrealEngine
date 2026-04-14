@@ -178,7 +178,7 @@ FAvaViewportPostProcessInfo* FAvaViewportPostProcessVisualizer::GetPostProcessIn
 
 	if (!AvaViewportClient.IsValid())
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessVisualizer::GetPostProcessInfo: Invalid viewport."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessVisualizer::GetPostProcessInfo: Invalid viewport.");
 		return nullptr;
 	}
 
@@ -186,7 +186,7 @@ FAvaViewportPostProcessInfo* FAvaViewportPostProcessVisualizer::GetPostProcessIn
 
 	if (!DataSubsystem)
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessVisualizer::GetPostProcessInfo: Missing data subsystem."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessVisualizer::GetPostProcessInfo: Missing data subsystem.");
 		return nullptr;
 	}
 
@@ -195,7 +195,7 @@ FAvaViewportPostProcessInfo* FAvaViewportPostProcessVisualizer::GetPostProcessIn
 		return &Data->PostProcessInfo;
 	}
 
-	UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessVisualizer::GetPostProcessInfo: Missing viewport data."));
+	UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessVisualizer::GetPostProcessInfo: Missing viewport data.");
 	return nullptr;
 }
 
@@ -214,7 +214,7 @@ void FAvaViewportPostProcessVisualizer::UpdatePostProcessInfo()
 
 	if (!AvaViewportClient.IsValid())
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessVisualizer::UpdatePostProcessInfoL Invalid viewport."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessVisualizer::UpdatePostProcessInfoL Invalid viewport.");
 		return;
 	}
 
@@ -222,7 +222,7 @@ void FAvaViewportPostProcessVisualizer::UpdatePostProcessInfo()
 
 	if (!DataSubsystem)
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessVisualizer::UpdatePostProcessInfo: Missing data subsystem."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessVisualizer::UpdatePostProcessInfo: Missing data subsystem.");
 		return;
 	}
 
@@ -232,14 +232,14 @@ void FAvaViewportPostProcessVisualizer::UpdatePostProcessInfo()
 		return UpdatePostProcessInfo(Data->PostProcessInfo);
 	}
 
-	UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessVisualizer::UpdatePostProcessInfo: Missing viewport data."));
+	UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessVisualizer::UpdatePostProcessInfo: Missing viewport data.");
 }
 
 void FAvaViewportPostProcessVisualizer::UpdatePostProcessMaterial()
 {
 	if (!PostProcessMaterial)
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessVisualizer::UpdatePostProcessMaterial: Missing post process material."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessVisualizer::UpdatePostProcessMaterial: Missing post process material.");
 		return;
 	}
 

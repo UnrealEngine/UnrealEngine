@@ -28,7 +28,7 @@ private:
 			}
 		}
 #else
-		UE_LOG(LogUsdMdl, Log, TEXT("Not registering the MDL schema translator as the MDL SDK is not available"));
+		UE_LOGF(LogUsdMdl, Log, "Not registering the MDL schema translator as the MDL SDK is not available");
 #endif	  // USE_MDL_SDK
 #endif	  // WITH_EDITOR
 	}

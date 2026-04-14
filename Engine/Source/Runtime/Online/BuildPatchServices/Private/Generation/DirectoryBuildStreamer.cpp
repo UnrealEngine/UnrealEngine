@@ -517,7 +517,7 @@ namespace BuildPatchServices
 			// Not being able to load a required file from the build is a hard error.
 			if (SymlinkTarget.IsEmpty() && !FileReader.IsValid())
 			{
-				UE_LOG(LogBuildStreamer, Error, TEXT("Failed to open file reader for %s (%u)"), *SourceFile, LastError);
+				UE_LOGF(LogBuildStreamer, Error, "Failed to open file reader for %ls (%u)", *SourceFile, LastError);
 				bShouldAbort = true;
 				break;
 			}

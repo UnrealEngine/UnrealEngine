@@ -244,28 +244,28 @@ struct FMockAbilityBlinkCue
 {
 	FMockAbilityBlinkCue()
 	{ 
-		UE_CLOG(LOG_BLINK_CUE, LogNetworkPrediction, Warning, TEXT("  Default Constructor 0x%X"), this);
+		UE_CLOGF(LOG_BLINK_CUE, LogNetworkPrediction, Warning, "  Default Constructor 0x%X", this);
 	}
 
 	FMockAbilityBlinkCue(const FVector& Start, const FVector& Stop) : StartLocation(Start), StopLocation(Stop)
 	{ 
-		UE_CLOG(LOG_BLINK_CUE, LogNetworkPrediction, Warning, TEXT("  Custom Constructor 0x%X"), this);
+		UE_CLOGF(LOG_BLINK_CUE, LogNetworkPrediction, Warning, "  Custom Constructor 0x%X", this);
 	}
 
 	~FMockAbilityBlinkCue()
 	{ 
-		UE_CLOG(LOG_BLINK_CUE, LogNetworkPrediction, Warning, TEXT("  Destructor 0x%X"), this);
+		UE_CLOGF(LOG_BLINK_CUE, LogNetworkPrediction, Warning, "  Destructor 0x%X", this);
 	}
 	
 	FMockAbilityBlinkCue(FMockAbilityBlinkCue&& Other)
 		: StartLocation(MoveTemp(Other.StartLocation)), StopLocation(Other.StopLocation)
 	{
-		UE_CLOG(LOG_BLINK_CUE, LogNetworkPrediction, Warning, TEXT("  Move Constructor 0x%X (Other: 0x%X)"), this, &Other);
+		UE_CLOGF(LOG_BLINK_CUE, LogNetworkPrediction, Warning, "  Move Constructor 0x%X (Other: 0x%X)", this, &Other);
 	}
 	
 	FMockAbilityBlinkCue& operator=(FMockAbilityBlinkCue&& Other)
 	{
-		UE_CLOG(LOG_BLINK_CUE, LogNetworkPrediction, Warning, TEXT("  Move assignment 0x%X (Other: 0x%X)"), this, &Other);
+		UE_CLOGF(LOG_BLINK_CUE, LogNetworkPrediction, Warning, "  Move assignment 0x%X (Other: 0x%X)", this, &Other);
 		StartLocation = MoveTemp(Other.StartLocation);
 		StopLocation = MoveTemp(Other.StopLocation);
 		return *this;

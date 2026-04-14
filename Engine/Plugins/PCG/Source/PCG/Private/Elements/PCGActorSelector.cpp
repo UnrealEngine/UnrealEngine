@@ -107,7 +107,7 @@ namespace PCGActorSelector
 			};
 
 		case EPCGActorSelection::ByName:
-			UE_LOG(LogPCG, Error, TEXT("PCGActorSelector::GetFilteringFunction: Unsupported value for EPCGActorSelection - selection by name is no longer supported."));
+			UE_LOGF(LogPCG, Error, "PCGActorSelector::GetFilteringFunction: Unsupported value for EPCGActorSelection - selection by name is no longer supported.");
 			break;
 
 		default:

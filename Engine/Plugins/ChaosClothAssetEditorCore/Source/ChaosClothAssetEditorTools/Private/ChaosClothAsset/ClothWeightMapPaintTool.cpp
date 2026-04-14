@@ -1475,7 +1475,7 @@ void UClothEditorWeightMapPaintTool::ComputeGradient()
 {
 	if (!ensure(ActiveWeightMap))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("No active weight map"));
+		UE_LOGF(LogTemp, Warning, "No active weight map");
 		return;
 	}
 

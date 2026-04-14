@@ -159,7 +159,7 @@ namespace UE::Learning
 				AvgLoss += Losses[LossIdx] / SampleNum;
 			}
 
-			UE_LOG(LogLearning, Display, TEXT("PSO Iteration %6i | Mean Loss: %5.3f | Best Loss: %5.3f"),
+			UE_LOGF(LogLearning, Display, "PSO Iteration %6i | Mean Loss: %5.3f | Best Loss: %5.3f",
 				Iterations, AvgLoss, GlobalBestLoss);
 		}
 	}

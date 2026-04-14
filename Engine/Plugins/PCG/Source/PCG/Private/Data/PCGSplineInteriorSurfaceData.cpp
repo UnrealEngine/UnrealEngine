@@ -126,7 +126,7 @@ const UPCGBasePointData* UPCGSplineInteriorSurfaceData::CreateBasePointData(FPCG
 
 	// TODO: Ideally SampleInteriorData could just consume a UPCGSplineInteriorSurfaceData or FPCGSplineStruct, to avoid the extra copy on the spline struct.
 	PCGSplineSamplerHelpers::SampleInteriorData(Context, SplineData, /*InBoundingShape=*/nullptr, /*InProjectionTarget=*/nullptr, /*InProjectionParams=*/{}, SamplerParams, Data);
-	UE_LOG(LogPCG, Verbose, TEXT("SplineInteriorSurface generated %d points."), Data->GetNumPoints());
+	UE_LOGF(LogPCG, Verbose, "SplineInteriorSurface generated %d points.", Data->GetNumPoints());
 
 	return Data;
 }

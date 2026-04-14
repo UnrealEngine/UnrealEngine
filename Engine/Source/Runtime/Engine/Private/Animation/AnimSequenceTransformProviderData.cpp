@@ -461,13 +461,13 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 {
 	if (!SkinnedAsset || !ExtensionProxy->GetSkinnedAsset())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: null skinned asset for provider '%s'"), *GetPathName());
+		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: null skinned asset for provider '%ls'", *GetPathName());
 		return false;
 	}
 
 	if (SkinnedAsset != ExtensionProxy->GetSkinnedAsset())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: SkinnedAsset '%s' in provider '%s' doesn't match SkinnedAsset on InstancedSkinnedMesh: '%s'"),
+		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: SkinnedAsset '%ls' in provider '%ls' doesn't match SkinnedAsset on InstancedSkinnedMesh: '%ls'",
 			*SkinnedAsset->GetPathName(), *GetPathName(), *ExtensionProxy->GetSkinnedAsset()->GetPathName());
 		return false;
 	}
@@ -475,7 +475,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 	const FSkeletalMeshRenderData* RenderData = SkinnedAsset->GetResourceForRendering();
 	if (!RenderData || !RenderData->HasUnifiedBoneMap())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: SkinnedAsset '%s' in provider '%s' requires 'Optimize for Instancing' enabled on the skeletal mesh in the build settings."),
+		UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: SkinnedAsset '%ls' in provider '%ls' requires 'Optimize for Instancing' enabled on the skeletal mesh in the build settings.",
 			*SkinnedAsset->GetPathName(), *GetPathName());
 		return false;
 	}
@@ -487,7 +487,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 	{
 		if (RenderData->LODRenderData[LODIndex].RequiredBones.Num() > MaxBonesPerGroup)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: SkinnedAsset '%s' in provider '%s' LOD %d has %d bones which exceeds the maximum of %d%s."),
+			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: SkinnedAsset '%ls' in provider '%ls' LOD %d has %d bones which exceeds the maximum of %d%ls.",
 				*SkinnedAsset->GetPathName(), *GetPathName(), LODIndex, RenderData->LODRenderData[LODIndex].RequiredBones.Num(), MaxBonesPerGroup,
 				bHasMeshSpaceLayer ? TEXT(" (reduced due to mesh-space rotation layer)") : TEXT(""));
 			return false;
@@ -498,7 +498,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 	{
 		if (Sequence.Sequence == nullptr)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Invalid null sequence in provider '%s' for skinned asset '%s'"),
+			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Invalid null sequence in provider '%ls' for skinned asset '%ls'",
 				*GetPathName(),
 				*SkinnedAsset->GetPathName());
 			return false;
@@ -509,7 +509,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 
 		if (SourceSkeleton == nullptr)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Sequence '%s' has no skeleton, cannot use with skinned asset '%s'"),
+			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Sequence '%ls' has no skeleton, cannot use with skinned asset '%ls'",
 				*Sequence.Sequence->GetPathName(),
 				*SkinnedAsset->GetPathName());
 			return false;
@@ -517,7 +517,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 
 		if (TargetSkeleton == nullptr)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Skinned asset '%s' has no skeleton, cannot use with sequence '%s'"),
+			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Skinned asset '%ls' has no skeleton, cannot use with sequence '%ls'",
 				*SkinnedAsset->GetPathName(),
 				*Sequence.Sequence->GetPathName());
 			return false;
@@ -529,7 +529,7 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 
 			if (!SkeletonRemapping.IsValid())
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Incompatible skeletons: sequence '%s' uses skeleton '%s', but skinned asset '%s' uses skeleton '%s' with no valid remapping"),
+				UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Incompatible skeletons: sequence '%ls' uses skeleton '%ls', but skinned asset '%ls' uses skeleton '%ls' with no valid remapping",
 					*Sequence.Sequence->GetPathName(),
 					*SourceSkeleton->GetPathName(),
 					*SkinnedAsset->GetPathName(),
@@ -544,14 +544,14 @@ bool UAnimSequenceTransformProviderData::IsValidFor(FInstancedSkinningSceneExten
 		const UBlendSpace* BlendSpace = BlendSpaces[BlendSpaceIndex].BlendSpace;
 		if (!BlendSpace)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Null blend space at index %d in provider '%s'"),
+			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Null blend space at index %d in provider '%ls'",
 				BlendSpaceIndex, *GetPathName());
 			return false;
 		}
 
 		if (BlendSpace->GetBlendSamples().IsEmpty())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("AnimSequenceTransformProvider: Blend space '%s' at index %d in provider '%s' has no samples."),
+			UE_LOGF(LogAnimation, Warning, "AnimSequenceTransformProvider: Blend space '%ls' at index %d in provider '%ls' has no samples.",
 				*BlendSpace->GetPathName(), BlendSpaceIndex, *GetPathName());
 			return false;
 		}
@@ -824,7 +824,7 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 
 	if (StaticFindObject(UAnimSequenceTransformProviderData::StaticClass(), nullptr, *NewAssetPath))
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("CreateFromAnimBankData: Asset already exists at %s"), *NewAssetPath);
+		UE_LOGF(LogAnimation, Warning, "CreateFromAnimBankData: Asset already exists at %ls", *NewAssetPath);
 		return nullptr;
 	}
 
@@ -882,7 +882,7 @@ UAnimSequenceTransformProviderData* UAnimSequenceTransformProviderData::CreateFr
 
 	if (StaticFindObject(UAnimSequenceTransformProviderData::StaticClass(), nullptr, *NewAssetPath))
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("CreateFromAnimBankData: Asset already exists at %s"), *NewAssetPath);
+		UE_LOGF(LogAnimation, Warning, "CreateFromAnimBankData: Asset already exists at %ls", *NewAssetPath);
 		return nullptr;
 	}
 

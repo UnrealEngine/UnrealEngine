@@ -186,7 +186,7 @@ bool UAjaMediaSource::Validate() const
 	{
 		if (!MediaConfiguration.MediaConnection.IsValid())
 		{
-			UE_LOG(LogAjaMedia, Warning, TEXT("The MediaConfiguration '%s' is invalid."), *GetName());
+			UE_LOGF(LogAjaMedia, Warning, "The MediaConfiguration '%ls' is invalid.", *GetName());
 			return false;
 		}
 	}
@@ -194,7 +194,7 @@ bool UAjaMediaSource::Validate() const
 	{
 		if (!MediaConfiguration.IsValid())
 		{
-			UE_LOG(LogAjaMedia, Warning, TEXT("The MediaConfiguration '%s' is invalid."), *GetName());
+			UE_LOGF(LogAjaMedia, Warning, "The MediaConfiguration '%ls' is invalid.", *GetName());
 			return false;
 		}
 	}
@@ -202,13 +202,13 @@ bool UAjaMediaSource::Validate() const
 
 	if (!FAja::IsInitialized())
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("Can't validate MediaSource '%s'. the Aja library was not initialized."), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "Can't validate MediaSource '%ls'. the Aja library was not initialized.", *GetName());
 		return false;
 	}
 
 	if (!FAja::CanUseAJACard())
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("Can't validate MediaSource '%s' because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage"), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "Can't validate MediaSource '%ls' because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage", *GetName());
 		return false;
 	}
 
@@ -218,31 +218,31 @@ bool UAjaMediaSource::Validate() const
 
 	if (!Scanner->GetDeviceInfo(Device.DeviceIdentifier, DeviceInfo))
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' use the device '%s' that doesn't exist on this machine."), *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
+		UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' use the device '%ls' that doesn't exist on this machine.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 		return false;
 	}
 
 	if (!DeviceInfo.bIsSupported)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' use the device '%s' that is not supported by the AJA SDK."), *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
+		UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' use the device '%ls' that is not supported by the AJA SDK.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 		return false;
 	}
 
 	if (DeviceInfo.NumSdiInput == 0 && DeviceInfo.NumHdmiInput == 0)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' use the device '%s' that can't capture."), *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
+		UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' use the device '%ls' that can't capture.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 		return false;
 	}
 
 	if (bCaptureAncillary && !DeviceInfo.bCanDoCustomAnc)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' use the device '%s' that can't capture Ancillary data."), *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
+		UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' use the device '%ls' that can't capture Ancillary data.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 		return false;
 	}
 
 	if (bUseTimeSynchronization && AutoDetectableTimecodeFormat == EMediaIOAutoDetectableTimecodeFormat::None)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' uses time synchronization but hasn't enabled the timecode."), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' uses time synchronization but hasn't enabled the timecode.", *GetName());
 		return false;
 	}
 
@@ -250,37 +250,37 @@ bool UAjaMediaSource::Validate() const
 	{
 		if (ColorFormat == EAjaMediaSourceColorFormat::YUV2_8bit && !DeviceInfo.bSupportPixelFormat8bitYCBCR)
 		{
-			UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' use the device '%s' that doesn't support the 8bit YUV pixel format."), *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
+			UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' use the device '%ls' that doesn't support the 8bit YUV pixel format.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 			return false;
 		}
 		if (ColorFormat == EAjaMediaSourceColorFormat::YUV_10bit && !DeviceInfo.bSupportPixelFormat10bitYCBCR)
 		{
-			UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' use the device '%s' that doesn't support the 10bit YUV pixel format."), *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
+			UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' use the device '%ls' that doesn't support the 10bit YUV pixel format.", *GetName(), *MediaConfiguration.MediaConnection.Device.DeviceName.ToString());
 			return false;
 		}
 	}
 
 	if (EvaluationType == EMediaIOSampleEvaluationType::Timecode && (!bUseTimeSynchronization || AutoDetectableTimecodeFormat == EMediaIOAutoDetectableTimecodeFormat::None))
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' uses 'Timecode' evaluation type which requires time synchronization and timecode enabled."), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' uses 'Timecode' evaluation type which requires time synchronization and timecode enabled.", *GetName());
 		return false;
 	}
 
 	if (bFramelock && (!bRenderJIT || !bUseTimeSynchronization || AutoDetectableTimecodeFormat == EMediaIOAutoDetectableTimecodeFormat::None))
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' uses 'Framelock' which requires JIT rendering, time synchronization and timecode enabled."), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' uses 'Framelock' which requires JIT rendering, time synchronization and timecode enabled.", *GetName());
 		return false;
 	}
 
 	if (!bRenderJIT && EvaluationType == EMediaIOSampleEvaluationType::Latest)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' uses 'Latest' evaluation type which requires JIT rendering."), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' uses 'Latest' evaluation type which requires JIT rendering.", *GetName());
 		return false;
 	}
 
 	if (bFramelock)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The MediaSource '%s' uses 'Framelock' which has not been implemented yet. This option will be ignored."), *GetName());
+		UE_LOGF(LogAjaMedia, Warning, "The MediaSource '%ls' uses 'Framelock' which has not been implemented yet. This option will be ignored.", *GetName());
 	}
 
 	return true;

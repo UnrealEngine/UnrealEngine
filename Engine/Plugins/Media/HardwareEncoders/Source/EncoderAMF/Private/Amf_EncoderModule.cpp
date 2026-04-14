@@ -32,7 +32,7 @@ public:
 				if(FString("VulkanRHI") == FString(DynamicRHIModuleName))
 				{
 #if PLATFORM_WINDOWS || PLATFORM_LINUX
-					UE_LOG(LogEncoderAMF, Error, TEXT("Vulkan AMF is currently unsuported and has been disabled."));
+					UE_LOGF(LogEncoderAMF, Error, "Vulkan AMF is currently unsuported and has been disabled.");
 					return;
 #else
 					AMF.InitializeContext(ERHIInterfaceType::Vulkan, "Vulkan", NULL);

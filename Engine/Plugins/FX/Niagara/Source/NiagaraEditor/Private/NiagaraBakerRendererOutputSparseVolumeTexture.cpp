@@ -170,7 +170,7 @@ bool FNiagaraBakerRendererOutputSparseVolumeTexture::BeginBake(FNiagaraBakerFeed
 	
 	if (!SVTAsset->BeginInitialize(1))
 	{
-		UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot initialize SVT for baking"));
+		UE_LOGF(LogNiagaraBaker, Error, "Cannot initialize SVT for baking");
 		return false;
 	}
 
@@ -200,13 +200,13 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::BakeFrame(FNiagaraBakerFeed
 	{
 		if (!DataInterface.Grid3DInstanceData_GameThread->UseRGBATexture)
 		{
-			UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot bake SVTs from non RGBA Grid3D Collections"));
+			UE_LOGF(LogNiagaraBaker, Error, "Cannot bake SVTs from non RGBA Grid3D Collections");
 		}		
 		RT_Proxy_Grid3D = DataInterface.Grid3DProxy;	
 	}
 	else
 	{
-		UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot bake from data interface"));
+		UE_LOGF(LogNiagaraBaker, Error, "Cannot bake from data interface");
 	}
 					
 	//-OPT: Currently we are flushing rendering commands.  Do not remove this until making access to the frame data safe across threads.
@@ -233,7 +233,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::BakeFrame(FNiagaraBakerFeed
 					}
 					else
 					{
-						UE_LOG(LogNiagaraBaker, Error, TEXT("No valid volume RT DI to do readback from"));
+						UE_LOGF(LogNiagaraBaker, Error, "No valid volume RT DI to do readback from");
 						return;
 					}
 				}
@@ -250,19 +250,19 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::BakeFrame(FNiagaraBakerFeed
 						}
 						else
 						{
-							UE_LOG(LogNiagaraBaker, Error, TEXT("No valid grid DI to do readback from"));
+							UE_LOGF(LogNiagaraBaker, Error, "No valid grid DI to do readback from");
 							return;
 						}
 					}
 					else
 					{
-						UE_LOG(LogNiagaraBaker, Error, TEXT("No valid grid DI to do readback from"));
+						UE_LOGF(LogNiagaraBaker, Error, "No valid grid DI to do readback from");
 						return;
 					}
 				}
 				else
 				{
-					UE_LOG(LogNiagaraBaker, Error, TEXT("No valid grid DI to do readback from"));
+					UE_LOGF(LogNiagaraBaker, Error, "No valid grid DI to do readback from");
 					return;
 				}
 
@@ -316,7 +316,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::BakeFrame(FNiagaraBakerFeed
 
 		if (!Success)
 		{
-			UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot create SVT for data interface"));
+			UE_LOGF(LogNiagaraBaker, Error, "Cannot create SVT for data interface");
 
 			return;
 		}
@@ -345,7 +345,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::BakeFrame(FNiagaraBakerFeed
 
 		if (!SVTAsset->AppendFrame(SparseTextureData, TransformToUse))
 		{
-			UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot append frame to SVT"));
+			UE_LOGF(LogNiagaraBaker, Error, "Cannot append frame to SVT");
 		}
 #endif			
 	}
@@ -360,7 +360,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 		
 	if (!SVTAsset->EndInitialize())
 	{
-		UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot EndInitialize on creating SVT"));
+		UE_LOGF(LogNiagaraBaker, Error, "Cannot EndInitialize on creating SVT");
 	}
 
 	SVTAsset->ConditionalPostLoad();
@@ -399,7 +399,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 
 		if (!LoopedSVTAsset->BeginInitialize(1))
 		{
-			UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot initialize looped SVT for baking"));
+			UE_LOGF(LogNiagaraBaker, Error, "Cannot initialize looped SVT for baking");
 			return;
 		}
 
@@ -413,25 +413,25 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 
 		if (TotalNumFrames <= 0)
 		{
-			UE_LOG(LogNiagaraBaker, Error, TEXT("SVT sequence to loop must have > 0 frames"));
+			UE_LOGF(LogNiagaraBaker, Error, "SVT sequence to loop must have > 0 frames");
 			return;
 		}
 
 		if (StartFrame < 0)
 		{
-			UE_LOG(LogNiagaraBaker, Error, TEXT("Start frame must be greater than or equal to 0"));
+			UE_LOGF(LogNiagaraBaker, Error, "Start frame must be greater than or equal to 0");
 			return;
 		}
 
 		if (BlendFrames <= 0)
 		{
-			UE_LOG(LogNiagaraBaker, Error, TEXT("Blend amount must be greater than 0"));
+			UE_LOGF(LogNiagaraBaker, Error, "Blend amount must be greater than 0");
 			return;
 		}
 
 		if (LoopedFrames <= 0)
 		{
-			UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot loop SVT due to insufficient frames.  Please reduce blend amount and start time or bake more frames."));
+			UE_LOGF(LogNiagaraBaker, Error, "Cannot loop SVT due to insufficient frames.  Please reduce blend amount and start time or bake more frames.");
 			return;
 		}
 
@@ -463,13 +463,13 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 
 			if (SparseVolumeTextureFrameA == nullptr)
 			{
-				UE_LOG(LogNiagaraBaker, Error, TEXT("Invalid frame from baked SVT for looping"));
+				UE_LOGF(LogNiagaraBaker, Error, "Invalid frame from baked SVT for looping");
 				return;
 			}
 
 			if (SparseVolumeTextureFrameB == nullptr)
 			{
-				UE_LOG(LogNiagaraBaker, Error, TEXT("Invalid frame from baked SVT for looping"));
+				UE_LOGF(LogNiagaraBaker, Error, "Invalid frame from baked SVT for looping");
 				return;
 			}
 
@@ -489,13 +489,13 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 					{
 						if (RT_SVTRenderResources_A == nullptr)
 						{
-							UE_LOG(LogNiagaraBaker, Error, TEXT("Null svt resource"));
+							UE_LOGF(LogNiagaraBaker, Error, "Null svt resource");
 							return;
 						}
 
 						if (RT_SVTRenderResources_B == nullptr)
 						{
-							UE_LOG(LogNiagaraBaker, Error, TEXT("Null svt resource"));
+							UE_LOGF(LogNiagaraBaker, Error, "Null svt resource");
 							return;
 						}
 
@@ -520,7 +520,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 						FRHITexture* TextureA_A = RT_SVTRenderResources_A->GetPhysicalTileDataATexture();
 						if (PageTableTexture_A == nullptr || TextureA_A == nullptr)
 						{
-							UE_LOG(LogNiagaraBaker, Error, TEXT("Null svt texture"));
+							UE_LOGF(LogNiagaraBaker, Error, "Null svt texture");
 							return;
 						}
 
@@ -595,13 +595,13 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 
 						if (LockedData == nullptr)
 						{
-							UE_LOG(LogNiagaraBaker, Error, TEXT("Readback failed and returned null locked data"));
+							UE_LOGF(LogNiagaraBaker, Error, "Readback failed and returned null locked data");
 							return;
 						}
 
 						if (RowPitchInPixels == 0 || BufferHeight == 0)
 						{
-							UE_LOG(LogNiagaraBaker, Error, TEXT("Readback failed and returned data with zero pitch/buffer height"));
+							UE_LOGF(LogNiagaraBaker, Error, "Readback failed and returned data with zero pitch/buffer height");
 							return;
 						}
 						
@@ -611,7 +611,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 
 						if (RT_TextureData->Num() == 0)
 						{
-							UE_LOG(LogNiagaraBaker, Error, TEXT("Output looped texture data has no elements"));
+							UE_LOGF(LogNiagaraBaker, Error, "Output looped texture data has no elements");
 							return;
 						}
 						
@@ -639,7 +639,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 
 			if (TextureData.Num() == 0)
 			{
-				UE_LOG(LogNiagaraBaker, Error, TEXT("Readback failed when trying to add looped render target to SVT"));
+				UE_LOGF(LogNiagaraBaker, Error, "Readback failed when trying to add looped render target to SVT");
 				return;
 			}
 
@@ -660,7 +660,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 
 			if (!Success)
 			{
-				UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot create looped SVT output"));
+				UE_LOGF(LogNiagaraBaker, Error, "Cannot create looped SVT output");
 				return;
 			}
 
@@ -668,7 +668,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 
 			if (!LoopedSVTAsset->AppendFrame(SparseTextureData, TransformToUse))
 			{
-				UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot append frame to looped SVT"));
+				UE_LOGF(LogNiagaraBaker, Error, "Cannot append frame to looped SVT");
 				return;
 			}
 #endif
@@ -676,7 +676,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 
 		if (!LoopedSVTAsset->EndInitialize())
 		{
-			UE_LOG(LogNiagaraBaker, Error, TEXT("Cannot EndInitialize on creating looped SVT"));
+			UE_LOGF(LogNiagaraBaker, Error, "Cannot EndInitialize on creating looped SVT");
 		}
 
 		LoopedSVTAsset->ConditionalPostLoad();

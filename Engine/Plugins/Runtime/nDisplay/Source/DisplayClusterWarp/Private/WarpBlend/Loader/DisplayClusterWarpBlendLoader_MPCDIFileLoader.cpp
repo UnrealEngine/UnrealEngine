@@ -57,18 +57,18 @@ FDisplayClusterWarpBlendMPCDIFileLoader::FDisplayClusterWarpBlendMPCDIFileLoader
 		// Read profile data from mpcdi file using mpcdi lib:
 		if (mpcdi::Reader* NewReader = mpcdi::Reader::CreateReader())
 		{
-			UE_LOG(LogDisplayClusterWarpBlend, Log, TEXT("Loading MPCDI file %s."), *InFilePath);
+			UE_LOGF(LogDisplayClusterWarpBlend, Log, "Loading MPCDI file %ls.", *InFilePath);
 
 			std::string version = NewReader->GetSupportedVersions();
 			FString Version = version.c_str();
-			UE_LOG(LogDisplayClusterWarpBlend, Verbose, TEXT("MPCDI library version: %s"), *Version);
+			UE_LOGF(LogDisplayClusterWarpBlend, Verbose, "MPCDI library version: %ls", *Version);
 
 			mpcdi::MPCDI_Error mpcdi_err = NewReader->Read(TCHAR_TO_ANSI(*InFilePath), Profile);
 			delete NewReader;
 
 			if (MPCDI_FAILED(mpcdi_err))
 			{
-				UE_LOG(LogDisplayClusterWarpBlend, Error, TEXT("Error %d reading MPCDI file"), int32(mpcdi_err));
+				UE_LOGF(LogDisplayClusterWarpBlend, Error, "Error %d reading MPCDI file", int32(mpcdi_err));
 				Release();
 			}
 		}
@@ -224,7 +224,7 @@ FString FDisplayClusterWarpBlendMPCDIFileLoader::GetFullPathToFile(const FString
 
 	if (!FPaths::FileExists(OutFileName))
 	{
-		UE_LOG(LogDisplayClusterWarpBlend, Error, TEXT("file '%s' not found"), *OutFileName);
+		UE_LOGF(LogDisplayClusterWarpBlend, Error, "file '%ls' not found", *OutFileName);
 
 		OutFileName.Empty();
 	}

@@ -146,7 +146,7 @@ void PCGRayTracingUVCache::RequestEnable_GameThread(FSceneInterface* SceneInterf
 
 		Ext->SetEnabled(true);
 
-		UE_LOG(LogPCGCompute, Verbose, TEXT("PCGRayTracingUVCache: Initialized with %d entries from %d scene primitives"),
+		UE_LOGF(LogPCGCompute, Verbose, "PCGRayTracingUVCache: Initialized with %d entries from %d scene primitives",
 			Ext->Cache.Num(), RenderScene->Primitives.Num());
 	});
 #endif

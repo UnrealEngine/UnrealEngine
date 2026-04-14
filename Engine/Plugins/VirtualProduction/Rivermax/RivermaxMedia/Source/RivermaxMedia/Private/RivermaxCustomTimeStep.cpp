@@ -128,7 +128,7 @@ bool URivermaxCustomTimeStep::WaitForSync()
 		bIsPreviousFrameNumberValid = false;
 		if (!bIgnoreWarningForOneFrame)
 		{
-			UE_LOG(LogRivermaxMedia, Error, TEXT("Rivermax CustomTimeStep wait for sync timed out."));
+			UE_LOGF(LogRivermaxMedia, Error, "Rivermax CustomTimeStep wait for sync timed out.");
 		}
 
 		return false;
@@ -143,8 +143,8 @@ bool URivermaxCustomTimeStep::WaitForSync()
 		&& bIsPreviousFrameNumberValid
 		&& (NewFrameNumber != (PreviousFrameNumber + ExpectedFramesPerWait)))
 	{
-		UE_LOG(LogRivermaxMedia, Warning,
-			TEXT("The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. '%d' frame(s) dropped."),
+		UE_LOGF(LogRivermaxMedia, Warning,
+			"The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. '%d' frame(s) dropped.",
 			NewFrameNumber - PreviousFrameNumber - ExpectedFramesPerWait);
 	}
 
@@ -224,7 +224,7 @@ void URivermaxCustomTimeStep::OnRivermaxManagerInitialized()
 
 		if (RivermaxModule.GetRivermaxManager()->ValidateLibraryIsLoaded() == false)
 		{
-			UE_LOG(LogRivermaxMedia, Warning, TEXT("Can't initialize Rivermax custom timestep. Library isn't available."));
+			UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax custom timestep. Library isn't available.");
 			
 			State = ECustomTimeStepSynchronizationState::Error;
 			return;
@@ -232,7 +232,7 @@ void URivermaxCustomTimeStep::OnRivermaxManagerInitialized()
 
 		if (RivermaxModule.GetRivermaxManager()->GetDevices().Num() <= 0)
 		{
-			UE_LOG(LogRivermaxMedia, Warning, TEXT("Can't initialize Rivermax custom timestep. No devices were found."))
+			UE_LOGF(LogRivermaxMedia, Warning, "Can't initialize Rivermax custom timestep. No devices were found.")
 			State = ECustomTimeStepSynchronizationState::Error;
 			return;
 		}

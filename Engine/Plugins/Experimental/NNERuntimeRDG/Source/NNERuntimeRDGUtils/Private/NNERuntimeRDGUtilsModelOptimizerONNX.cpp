@@ -36,7 +36,7 @@ public:
 		const bool result = ModelProto.ParseFromArray(ModelData.GetData(), ModelData.Num());
 		if (!result)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s could not parse the input model as a ModelProto."), *(GetName()));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "%ls could not parse the input model as a ModelProto.", *(GetName()));
 			return false;
 		}
 
@@ -145,7 +145,7 @@ public:
 		const bool result = ModelProto.ParseFromArray(ModelData.GetData(), ModelData.Num());
 		if (!result)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s could not parse the input model as a ModelProto."), *(GetName()));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "%ls could not parse the input model as a ModelProto.", *(GetName()));
 			return false;
 		}
 
@@ -197,12 +197,12 @@ public:
 		const bool result = ModelProto.ParseFromArray(ModelData.GetData(), ModelData.Num());
 		if (!result)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("%s could not parse the input model as a ModelProto."), *(GetName()));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "%ls could not parse the input model as a ModelProto.", *(GetName()));
 			return false;
 		}
 
 #ifdef ONNX_NO_EXCEPTIONS
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("ONNX Shape inference can't be run as exception are disabled."));
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "ONNX Shape inference can't be run as exception are disabled.");
 		return true;
 #else
 
@@ -214,7 +214,7 @@ public:
 		}
 		catch (onnx::InferenceError& e)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Shape inference failed with : %s."), ANSI_TO_TCHAR(e.what()));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Shape inference failed with : %ls.", ANSI_TO_TCHAR(e.what()));
 		}
 #endif
 		

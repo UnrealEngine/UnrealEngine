@@ -63,12 +63,12 @@ FNiagaraSimCacheFeedbackContext::~FNiagaraSimCacheFeedbackContext()
 	{
 		for (const FString& Warning : Warnings)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("SimCache Warning: %s"), *Warning);
+			UE_LOGF(LogNiagara, Warning, "SimCache Warning: %ls", *Warning);
 		}
 
 		for (const FString& Error : Errors)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("SimCache Error: %s"), *Error);
+			UE_LOGF(LogNiagara, Warning, "SimCache Error: %ls", *Error);
 		}
 	}
 }
@@ -263,7 +263,7 @@ void UNiagaraSimCache::Serialize(FArchive& Ar)
 	const int32 NiagaraVersion = Ar.CustomVer(FNiagaraCustomVersion::GUID);
 	if (NiagaraVersion < FNiagaraCustomVersion::SimCache_BulkDataVersion1)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("SimCache needs to be regenerated as this version is no longer supported. %s (system %s)"), *GetPathName(), *GetPathNameSafe(SoftNiagaraSystem.Get()));
+		UE_LOGF(LogNiagara, Warning, "SimCache needs to be regenerated as this version is no longer supported. %ls (system %ls)", *GetPathName(), *GetPathNameSafe(SoftNiagaraSystem.Get()));
 		SoftNiagaraSystem.Reset();
 		return;
 	}
@@ -296,7 +296,7 @@ void UNiagaraSimCache::Serialize(FArchive& Ar)
 
 	if (!bIsCacheValid)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("SimCache buffer serialization failed, likely due to bulk data not being supported, cache is invalid. %s"), *GetPathName());
+		UE_LOGF(LogNiagara, Warning, "SimCache buffer serialization failed, likely due to bulk data not being supported, cache is invalid. %ls", *GetPathName());
 		SoftNiagaraSystem.Reset();
 	}
 }

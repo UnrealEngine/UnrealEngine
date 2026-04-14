@@ -311,7 +311,7 @@ namespace UE::MoviePipeline
 		const double JsonEndTime = FPlatformTime::Seconds();
 		const float ElapsedJsonMs = static_cast<float>((JsonEndTime - JsonBeginTime) * 1000.0f);
 
-		UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("Cache Size: %d NumCacheHits: %d NumCacheMisses: %d NumCacheUpdates: %d CacheDuration: %8.2fms JsonDuration: %8.2fms"), InAccelData.Cache->Num(), NumCacheHits.load(), NumCacheMisses.load(), NumCacheUpdates.load(), ElapsedMs, ElapsedJsonMs);
+		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "Cache Size: %d NumCacheHits: %d NumCacheMisses: %d NumCacheUpdates: %d CacheDuration: %8.2fms JsonDuration: %8.2fms", InAccelData.Cache->Num(), NumCacheHits.load(), NumCacheMisses.load(), NumCacheUpdates.load(), ElapsedMs, ElapsedJsonMs);
 	}
 
 	static void RemapHitProxyIdToCryptomatteHash(const FIntPoint& InImageSize, const FColor* InHitProxyBuffer, const TSharedPtr<TMap<int32, FMoviePipelineHitProxyCacheValue>> InHitProxyCache, TArray64<float>& OutCryptomatteBuffer)
@@ -337,7 +337,7 @@ namespace UE::MoviePipeline
 				}
 				else
 				{
-					UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("Failed to find cache data for Hitproxy! Id: %d"), HitProxyIndex);
+					UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "Failed to find cache data for Hitproxy! Id: %d", HitProxyIndex);
 				}
 
 				OutCryptomatteBuffer[DstIndex] = Hash;

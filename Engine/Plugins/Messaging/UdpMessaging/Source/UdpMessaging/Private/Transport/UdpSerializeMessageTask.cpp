@@ -233,7 +233,7 @@ void FUdpSerializeMessageTask::DoTask(ENamedThreads::Type CurrentThread, const F
 		// if the message wasn't serialized, flag it invalid
 		if (!Serialized)
 		{
-			UE_LOG(LogUdpMessaging, Error, TEXT("Unsupported Protocol Version message tasked for serialization, discarding..."));
+			UE_LOGF(LogUdpMessaging, Error, "Unsupported Protocol Version message tasked for serialization, discarding...");
 			SerializedMessage->UpdateState(EUdpSerializedMessageState::Invalid);
 		}
 		// Once serialized if the size of the message is bigger than the maximum allow mark it as invalid and log an error

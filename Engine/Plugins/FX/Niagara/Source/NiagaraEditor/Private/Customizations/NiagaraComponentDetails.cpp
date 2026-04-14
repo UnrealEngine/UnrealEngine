@@ -91,12 +91,12 @@ FNiagaraComponentDetails::~FNiagaraComponentDetails()
 
 void FNiagaraComponentDetails::OnPiEEnd()
 {
-	UE_LOG(LogNiagaraEditor, Log, TEXT("onPieEnd"));
+	UE_LOGF(LogNiagaraEditor, Log, "onPieEnd");
 	if (Component.IsValid())
 	{
 		if (Component->GetOutermost()->HasAnyPackageFlags(PKG_PlayInEditor))
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("onPieEnd - has package flags"));
+			UE_LOGF(LogNiagaraEditor, Log, "onPieEnd - has package flags");
 			UWorld* TheWorld = UWorld::FindWorldInPackage(Component->GetOutermost());
 			if (TheWorld)
 			{
@@ -114,7 +114,7 @@ void FNiagaraComponentDetails::OnWorldDestroyed(class UWorld* InWorld)
 	{
 		if (Component->GetWorld() == InWorld)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("OnWorldDestroyed - matched up"));
+			UE_LOGF(LogNiagaraEditor, Log, "OnWorldDestroyed - matched up");
 			Builder = nullptr;
 		}
 	}

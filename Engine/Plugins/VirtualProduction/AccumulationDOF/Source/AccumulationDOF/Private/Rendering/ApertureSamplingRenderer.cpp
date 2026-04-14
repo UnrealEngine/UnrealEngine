@@ -54,7 +54,7 @@ void UApertureSamplingRenderer::SetupRenderTargets(const FApertureSamplingConfig
 
 	if (Config.Resolution.X < 1 || Config.Resolution.Y < 1)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("SetupRenderTargets: Invalid resolution %dx%d"), Config.Resolution.X, Config.Resolution.Y);
+		UE_LOGF(LogAccumulationDOF, Error, "SetupRenderTargets: Invalid resolution %dx%d", Config.Resolution.X, Config.Resolution.Y);
 		return;
 	}
 
@@ -98,13 +98,13 @@ bool UApertureSamplingRenderer::RenderSample(
 {
 	if (!IsInitialized())
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApertureSamplingRenderer::RenderSample: Renderer not initialized"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApertureSamplingRenderer::RenderSample: Renderer not initialized");
 		return false;
 	}
 
 	if (!OutputRT)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApertureSamplingRenderer::RenderSample: OutputRT is null"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApertureSamplingRenderer::RenderSample: OutputRT is null");
 		return false;
 	}
 
@@ -112,7 +112,7 @@ bool UApertureSamplingRenderer::RenderSample(
 	FRenderTarget* RenderTargetResource = InternalRT->GameThread_GetRenderTargetResource();
 	if (!RenderTargetResource)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApertureSamplingRenderer::RenderSample: Failed to get internal RT resource"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApertureSamplingRenderer::RenderSample: Failed to get internal RT resource");
 		return false;
 	}
 
@@ -128,7 +128,7 @@ bool UApertureSamplingRenderer::RenderSample(
 
 	if (!View)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApertureSamplingRenderer::RenderSample: Failed to create scene view"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApertureSamplingRenderer::RenderSample: Failed to create scene view");
 		return false;
 	}
 
@@ -192,13 +192,13 @@ bool UApertureSamplingRenderer::RenderWithInjection(
 {
 	if (!IsInitialized())
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApertureSamplingRenderer::RenderWithInjection: Renderer not initialized"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApertureSamplingRenderer::RenderWithInjection: Renderer not initialized");
 		return false;
 	}
 
 	if (!AccumulatedRT || !OutputRT || !CineCamera)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApertureSamplingRenderer::RenderWithInjection: Invalid parameters (AccumulatedRT=%p, OutputRT=%p, CineCamera=%p)"),
+		UE_LOGF(LogAccumulationDOF, Error, "ApertureSamplingRenderer::RenderWithInjection: Invalid parameters (AccumulatedRT=%p, OutputRT=%p, CineCamera=%p)",
 			AccumulatedRT, OutputRT, CineCamera);
 		return false;
 	}
@@ -213,7 +213,7 @@ bool UApertureSamplingRenderer::RenderWithInjection(
 	FRenderTarget* OutputRTResource = OutputRT->GameThread_GetRenderTargetResource();
 	if (!OutputRTResource)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("ApertureSamplingRenderer::RenderWithInjection: Failed to get output RT resource"));
+		UE_LOGF(LogAccumulationDOF, Error, "ApertureSamplingRenderer::RenderWithInjection: Failed to get output RT resource");
 		return false;
 	}
 
@@ -265,7 +265,7 @@ bool UApertureSamplingRenderer::RenderWithInjection(
 	const FIntPoint RenderResolution = OutputRTResource->GetSizeXY();
 	if (RenderResolution.X < 1 || RenderResolution.Y < 1)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("RenderWithInjection: Invalid resolution %dx%d"), RenderResolution.X, RenderResolution.Y);
+		UE_LOGF(LogAccumulationDOF, Error, "RenderWithInjection: Invalid resolution %dx%d", RenderResolution.X, RenderResolution.Y);
 		return false;
 	}
 

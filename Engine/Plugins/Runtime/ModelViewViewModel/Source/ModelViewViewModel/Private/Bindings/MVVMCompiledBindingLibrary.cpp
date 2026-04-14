@@ -340,7 +340,7 @@ bool FMVVMCompiledBindingLibrary::CanAccessLoadedProperiesAtIndex(int16 index) c
 	}
 	FString DebugLoadedProperties = FString::Format(TEXT("{0} on {1}. LoadedProperties : {2}"), { index, LoadedProperties.Num(), LoadedPropertiesString });
 	//checkf(false, TEXT("LoadedProperties.IsValidIndex(PathIndex.Index) failed. '%s'"), *DebugLoadedProperties);
-	UE_LOG(LogMVVM, Error, TEXT("LoadedProperties.IsValidIndex(PathIndex.Index) failed. '%s'"), *DebugLoadedProperties);
+	UE_LOGF(LogMVVM, Error, "LoadedProperties.IsValidIndex(PathIndex.Index) failed. '%ls'", *DebugLoadedProperties);
 	return false;
 }
 

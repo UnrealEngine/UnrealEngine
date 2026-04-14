@@ -378,21 +378,21 @@ void FElectraMediaAvidDNxHDDecoder::Startup()
 	FElectraMediaAvidDNxHDDecoder_Windows::LibHandleDNx = FPlatformProcess::GetDllHandle(TEXT("DNxHR.dll"));
 	if (!FElectraMediaAvidDNxHDDecoder_Windows::LibHandleDNx)
 	{
-		UE_LOG(LogAvidDNxHDElectraDecoder, Error, TEXT("Failed to load required library. Plug-in will not be functional."));
+		UE_LOGF(LogAvidDNxHDElectraDecoder, Error, "Failed to load required library. Plug-in will not be functional.");
 		return;
 	}
 /*
 	FElectraMediaAvidDNxHDDecoder_Windows::LibHandleDNxUncompressed = FPlatformProcess::GetDllHandle(TEXT("DNxUncompressedSDK.dll"));
 	if (!FElectraMediaAvidDNxHDDecoder_Windows::LibHandleDNxUncompressed)
 	{
-		UE_LOG(LogAvidDNxHDElectraDecoder, Error, TEXT("Failed to load required library. Plug-in will not be functional."));
+		UE_LOGF(LogAvidDNxHDElectraDecoder, Error, "Failed to load required library. Plug-in will not be functional.");
 		return;
 	}
 */
 	int Result = DNX_Initialize();
 	if (Result != DNX_NO_ERROR)
 	{
-		UE_LOG(LogAvidDNxHDElectraDecoder, Error, TEXT("DNX_Initialize() returned error %d. Plug-in will not be functional."), Result);
+		UE_LOGF(LogAvidDNxHDElectraDecoder, Error, "DNX_Initialize() returned error %d. Plug-in will not be functional.", Result);
 		return;
 	}
 
@@ -878,7 +878,7 @@ int32 FVideoDecoderAvidDNxHDElectra::FDecoderHandle::PrepareForDecoding(const vo
 	int Result = DNX_GetInfoFromCompressedFrame(InInput, InInputSize, &CompressedParams, &SignalStandard);
 	if (Result != DNX_NO_ERROR)
 	{
-		UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("DNX_GetInfoFromCompressedFrame() failed with %d"), Result);
+		UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "DNX_GetInfoFromCompressedFrame() failed with %d", Result);
 		return Result;
 	}
 	// If we have a decoder see if the format changed and reconfigure the decoder if so.
@@ -930,7 +930,7 @@ int32 FVideoDecoderAvidDNxHDElectra::FDecoderHandle::PrepareForDecoding(const vo
 		Result = DNX_CreateDecoder(&CurrentCompressedParams, &CurrentUncompressedParams, &DecodeOperationParams, &Handle);
 		if (Result != DNX_NO_ERROR)
 		{
-			UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("DNX_CreateDecoder() failed with %d"), Result);
+			UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "DNX_CreateDecoder() failed with %d", Result);
 			return Result;
 		}
 
@@ -959,7 +959,7 @@ bool FVideoDecoderAvidDNxHDElectra::FDecoderHandle::SetupDecompressStruct()
 				// FIXME: What output format would the alpha channel require us to use?
 				if (DecodeOperationParams.decodeAlpha)
 				{
-					UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed alpha with YCbYCr is not currently handled"));
+					UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "Compressed alpha with YCbYCr is not currently handled");
 					return false;
 				}
 				CurrentUncompressedParams.compOrder = DecodeOperationParams.decodeAlpha ? DNX_ColorComponentOrder_t::DNX_CCO_CbYCrY_A : DNX_ColorComponentOrder_t::DNX_CCO_YCbYCr_NoA;
@@ -971,7 +971,7 @@ bool FVideoDecoderAvidDNxHDElectra::FDecoderHandle::SetupDecompressStruct()
 				// FIXME: What output format would the alpha channel require us to use?
 				if (DecodeOperationParams.decodeAlpha)
 				{
-					UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed alpha with YCbYCr is not currently handled"));
+					UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "Compressed alpha with YCbYCr is not currently handled");
 					return false;
 				}
 				CurrentUncompressedParams.compOrder = DecodeOperationParams.decodeAlpha ? DNX_ColorComponentOrder_t::DNX_CCO_CbYCrY_A : DNX_ColorComponentOrder_t::DNX_CCO_YCbYCr_NoA;
@@ -979,14 +979,14 @@ bool FVideoDecoderAvidDNxHDElectra::FDecoderHandle::SetupDecompressStruct()
 			}
 			default:
 			{
-				UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed %d bit depth is not currently handled"), CurrentCompressedParams.depth);
+				UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "Compressed %d bit depth is not currently handled", CurrentCompressedParams.depth);
 				return false;
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogAvidDNxHDElectraDecoder, Log, TEXT("Compressed RGB format is not currently handled"));
+		UE_LOGF(LogAvidDNxHDElectraDecoder, Log, "Compressed RGB format is not currently handled");
 		return false;
 	}
 

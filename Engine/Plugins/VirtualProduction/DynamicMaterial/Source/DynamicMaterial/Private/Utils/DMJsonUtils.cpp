@@ -65,7 +65,7 @@ TSharedPtr<FJsonValue> FDMJsonUtils::Serialize(const UScriptStruct* InScriptStru
 
 	if (!IsValid(InScriptStruct))
 	{
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Invalid script struct."));
+		UE_LOGF(LogDynamicMaterial, Error, "Invalid script struct.");
 		return MakeShared<FJsonValueNull>();
 	}
 
@@ -76,7 +76,7 @@ TSharedPtr<FJsonValue> FDMJsonUtils::Serialize(const UScriptStruct* InScriptStru
 		return MakeShared<FJsonValueObject>(JsonStruct);
 	}
 
-	UE_LOG(LogDynamicMaterial, Error,TEXT("Failed to convert struct to json. [%s]"), *InScriptStruct->GetName());
+	UE_LOGF(LogDynamicMaterial, Error,"Failed to convert struct to json. [%ls]", *InScriptStruct->GetName());
 	return MakeShared<FJsonValueNull>();
 }
 
@@ -119,7 +119,7 @@ TSharedPtr<FJsonValue> FDMJsonUtils::Serialize(const UObject* InObject)
 		}
 	}
 
-	UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to convert object to json. [%s] [%s]"), 
+	UE_LOGF(LogDynamicMaterial, Error, "Failed to convert object to json. [%ls] [%ls]", 
 		*InObject->GetClass()->GetName(), *InObject->GetPathName());
 
 	return MakeShared<FJsonValueNull>();
@@ -145,7 +145,7 @@ bool FDMJsonUtils::DeserializeNumber(const TSharedPtr<FJsonValue>& InJsonValue, 
 		return true;
 	}
 
-	UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read number from json."));
+	UE_LOGF(LogDynamicMaterial, Error, "Failed to read number from json.");
 	return false;
 }
 
@@ -156,7 +156,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, bool& 
 		return true;
 	}
 
-	UE_LOG(LogDynamicMaterial, Error,TEXT("Failed to read bool from json."));
+	UE_LOGF(LogDynamicMaterial, Error,"Failed to read bool from json.");
 	return false;
 }
 
@@ -167,7 +167,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, FStrin
 		return true;
 	}
 
-	UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read string from json."));
+	UE_LOGF(LogDynamicMaterial, Error, "Failed to read string from json.");
 	return false;
 }
 
@@ -181,7 +181,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, FText&
 		return true;
 	}
 
-	UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read text from json."));
+	UE_LOGF(LogDynamicMaterial, Error, "Failed to read text from json.");
 	return false;
 }
 
@@ -195,7 +195,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, FName&
 		return true;
 	}
 
-	UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read name from json."));
+	UE_LOGF(LogDynamicMaterial, Error, "Failed to read name from json.");
 	return false;
 }
 
@@ -211,11 +211,11 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UClass
 			return true;
 		}
 
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to find class. [%s]"), *ClassString);
+		UE_LOGF(LogDynamicMaterial, Error, "Failed to find class. [%ls]", *ClassString);
 	}
 	else
 	{
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read class path."));
+		UE_LOGF(LogDynamicMaterial, Error, "Failed to read class path.");
 	}
 
 	return false;
@@ -237,11 +237,11 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, const 
 			return true;
 		}
 
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to find deserialize struct. [%s]"), *InScriptStruct->GetName());
+		UE_LOGF(LogDynamicMaterial, Error, "Failed to find deserialize struct. [%ls]", *InScriptStruct->GetName());
 	}
 	else
 	{
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read struct data. [%s]"), *InScriptStruct->GetName());
+		UE_LOGF(LogDynamicMaterial, Error, "Failed to read struct data. [%ls]", *InScriptStruct->GetName());
 	}
 
 	return false;
@@ -264,7 +264,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, const 
 {
 	if (!InEnum)
 	{
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Invalid enum."));
+		UE_LOGF(LogDynamicMaterial, Error, "Invalid enum.");
 		return false;
 	}
 
@@ -278,11 +278,11 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, const 
 			return true;
 		}
 
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Invalid enum value. [%s] [%lli]"), *InEnum->GetName(), Value);
+		UE_LOGF(LogDynamicMaterial, Error, "Invalid enum value. [%ls] [%lli]", *InEnum->GetName(), Value);
 	}
 	else
 	{
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read data from json."));
+		UE_LOGF(LogDynamicMaterial, Error, "Failed to read data from json.");
 	}
 
 	return false;
@@ -307,7 +307,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UObjec
 			return true;
 		}
 
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Missing object. [%s]"), *ObjectPath);
+		UE_LOGF(LogDynamicMaterial, Error, "Missing object. [%ls]", *ObjectPath);
 		return false;
 	}
 
@@ -319,13 +319,13 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UObjec
 
 		if (!Deserialize(InJsonValue, Data))
 		{
-			UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read data from json."));
+			UE_LOGF(LogDynamicMaterial, Error, "Failed to read data from json.");
 			break;
 		}
 
 		if (!Data.Contains(JsonKey_Class) || !Data.Contains(JsonKey_Data))
 		{
-			UE_LOG(LogDynamicMaterial, Error, TEXT("Missing data in json."));
+			UE_LOGF(LogDynamicMaterial, Error, "Missing data in json.");
 			break;
 		}
 
@@ -333,7 +333,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UObjec
 
 		if (!Deserialize(Data[JsonKey_Class], Class))
 		{
-			UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read class from json."));
+			UE_LOGF(LogDynamicMaterial, Error, "Failed to read class from json.");
 			break;
 		}
 
@@ -341,7 +341,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UObjec
 
 		if (!Data[JsonKey_Data]->TryGetObject(ObjectData))
 		{
-			UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read object data from json."));
+			UE_LOGF(LogDynamicMaterial, Error, "Failed to read object data from json.");
 			break;
 		}
 
@@ -349,7 +349,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UObjec
 
 		if (!Object)
 		{
-			UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to find instantiate class. [%s]"), *Class->GetName());
+			UE_LOGF(LogDynamicMaterial, Error, "Failed to find instantiate class. [%ls]", *Class->GetName());
 			break;
 		}
 
@@ -357,7 +357,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UObjec
 		{
 			if (!Cast<IDMJsonSerializable>(Object)->JsonDeserialize(Data[JsonKey_Data]))
 			{
-				UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to find deserialize object."));
+				UE_LOGF(LogDynamicMaterial, Error, "Failed to find deserialize object.");
 				break;
 			}
 		}
@@ -365,7 +365,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, UObjec
 		{
 			if (!FJsonObjectConverter::JsonObjectToUStruct(ObjectData->ToSharedRef(), Class, Object))
 			{
-				UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to find deserialize object."));
+				UE_LOGF(LogDynamicMaterial, Error, "Failed to find deserialize object.");
 				break;
 			}
 		}
@@ -392,7 +392,7 @@ bool FDMJsonUtils::Deserialize(const TSharedPtr<FJsonValue>& InJsonValue, TMap<U
 		return true;
 	}
 
-	UE_LOG(LogDynamicMaterial, Error, TEXT("Failed to read object from json."));		
+	UE_LOGF(LogDynamicMaterial, Error, "Failed to read object from json.");		
 	return false;
 }
 

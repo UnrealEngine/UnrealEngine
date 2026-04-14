@@ -61,7 +61,7 @@ bool USubmitToolRPCLibrary::HandleRunValidatorRoute(const FHttpServerRequest& Re
 		status = GetStringField(RootObject, TEXT("ValidatorName"), ValidatorName, JsonWriter);
 		if (status)
 		{
-			UE_LOG(LogSubmitToolRPCLibrary, Log, TEXT("Running validator: %s"), *ValidatorName);
+			UE_LOGF(LogSubmitToolRPCLibrary, Log, "Running validator: %ls", *ValidatorName);
 
 			OnSingleValidatorFinishedHandle = ModelInterface->AddSingleValidatorFinishedCallback(FOnSingleTaskFinished::FDelegate::CreateLambda([this](const FValidatorBase& InValidator) { OnSingleValidatorFinished(InValidator); }));
 			ModelInterface->ValidateSingle(FName(ValidatorName), true);
@@ -81,7 +81,7 @@ bool USubmitToolRPCLibrary::HandleRunValidatorRoute(const FHttpServerRequest& Re
 
 void USubmitToolRPCLibrary::OnSingleValidatorFinished(const FValidatorBase& InValidator)
 {
-	UE_LOG(LogSubmitToolRPCLibrary, Display, TEXT("Validator %s finished."), *InValidator.GetValidatorNameId().ToString());
+	UE_LOGF(LogSubmitToolRPCLibrary, Display, "Validator %ls finished.", *InValidator.GetValidatorNameId().ToString());
 	ValidatorStates.Emplace(InValidator.GetValidatorNameId().ToString(), InValidator.GetState());
 }
 
@@ -104,7 +104,7 @@ bool USubmitToolRPCLibrary::HandleGetValidatorStateRoute(const FHttpServerReques
 		status = GetStringField(RootObject, TEXT("ValidatorName"), ValidatorName, JsonWriter);
 		if (status)
 		{
-			UE_LOG(LogSubmitToolRPCLibrary, Log, TEXT("Running validator: %s"), *ValidatorName);
+			UE_LOGF(LogSubmitToolRPCLibrary, Log, "Running validator: %ls", *ValidatorName);
 			TArray<TWeakPtr<const FValidatorBase>> ValidatorsArray = ModelInterface->GetValidators();
 
 			EValidationStates ValidatorState = EValidationStates::Not_Applicable;
@@ -155,7 +155,7 @@ bool USubmitToolRPCLibrary::HandleSetChangelistDescriptionRoute(const FHttpServe
 		status = GetStringField(RootObject, TEXT("Description"), Description, JsonWriter);
 		if (status)
 		{
-			UE_LOG(LogSubmitToolRPCLibrary, Log, TEXT("Setting CL description to: %s"), *Description);
+			UE_LOGF(LogSubmitToolRPCLibrary, Log, "Setting CL description to: %ls", *Description);
 			ModelInterface->SetCLDescription(FText::FromString(Description));
 		}
 	}

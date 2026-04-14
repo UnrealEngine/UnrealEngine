@@ -19,7 +19,7 @@ TSharedPtr<IPixelStreaming2Streamer> GetStreamer(FString StreamerId)
 	}
 	else
 	{
-		UE_LOG(LogPixelStreaming2, Error, TEXT("Unable to get streamer with id %s"), *StreamerId);
+		UE_LOGF(LogPixelStreaming2, Error, "Unable to get streamer with id %ls", *StreamerId);
 		return nullptr;
 	}
 }
@@ -69,7 +69,7 @@ void UPixelStreaming2Blueprints::StreamerSendFile(FString StreamerId, FString Fi
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2, Error, TEXT("FileHelper failed to load file data"));
+			UE_LOGF(LogPixelStreaming2, Error, "FileHelper failed to load file data");
 		}
 	}
 }
@@ -139,7 +139,7 @@ TArray<FString> UPixelStreaming2Blueprints::StreamerGetConnectedPlayers(FString 
 	}
 	else
 	{
-		UE_LOG(LogPixelStreaming2, Error, TEXT("No streamer found with specified id - %s. Returning no connected players."), *StreamerId);
+		UE_LOGF(LogPixelStreaming2, Error, "No streamer found with specified id - %ls. Returning no connected players.", *StreamerId);
 		return {};
 	}
 }

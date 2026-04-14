@@ -57,7 +57,7 @@ ACameraCalibrationCharucoBoard::ACameraCalibrationCharucoBoard()
 	{
 		// Unexpected fallback
 
-		UE_LOG(LogCameraCalibrationCore, Error, TEXT("Failed to load M_CharucoBoard"));
+		UE_LOGF(LogCameraCalibrationCore, Error, "Failed to load M_CharucoBoard");
 
 		static ConstructorHelpers::FObjectFinder<UMaterialInterface> FallbackFinder(TEXT("/Engine/BasicShapes/BasicShapeMaterial"));
 		if (FallbackFinder.Succeeded())
@@ -188,13 +188,13 @@ void ACameraCalibrationCharucoBoard::GenerateCharucoTexture()
 	}
 	else
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, TEXT("CameraCalibrationSubsystem not available"));
+		UE_LOGF(LogCameraCalibrationCore, Warning, "CameraCalibrationSubsystem not available");
 		CharucoBoardTexture = nullptr;
 	}
 	
 	if (!CharucoBoardTexture)
 	{
-		UE_LOG(LogCameraCalibrationCore, Error, TEXT("Failed to create Charuco texture"));
+		UE_LOGF(LogCameraCalibrationCore, Error, "Failed to create Charuco texture");
 		return;
 	}
 
@@ -205,7 +205,7 @@ void ACameraCalibrationCharucoBoard::GenerateCharucoTexture()
 	}
 	else
 	{
-		UE_LOG(LogCameraCalibrationCore, Error, TEXT("Cannot apply texture - CharucoBoardTexture: %s, DynamicBoardMaterial: %s"),
+		UE_LOGF(LogCameraCalibrationCore, Error, "Cannot apply texture - CharucoBoardTexture: %ls, DynamicBoardMaterial: %ls",
 			CharucoBoardTexture ? TEXT("Valid") : TEXT("NULL"),
 			DynamicBoardMaterial ? TEXT("Valid") : TEXT("NULL"));
 	}

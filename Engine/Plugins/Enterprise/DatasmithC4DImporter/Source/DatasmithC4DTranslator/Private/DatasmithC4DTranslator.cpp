@@ -143,7 +143,7 @@ void NotifyImprovedImporter()
 		return;
 	}
 
-	UE_LOG(DatasmithC4DTranslatorLog, Warning, TEXT("Old DatasmithC4DTranslator loaded"));
+	UE_LOGF(DatasmithC4DTranslatorLog, Warning, "Old DatasmithC4DTranslator loaded");
 
 	const FText Msg = FText::Format(LOCTEXT("DatasmithC4DImporterLoaded",
 		"Improved Cineware Import available at {0}"), FText::FromString(IMPROVED_IMPORTER_URL));

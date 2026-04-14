@@ -15,7 +15,7 @@ void UProceduralVegetationGrowthDataAsset::UpdateDataAsset()
 	
 	if (JsonDirectoryPath.Path.IsEmpty())
 	{
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("Please specify a JSON path"));
+		UE_LOGF(LogProceduralVegetation, Warning, "Please specify a JSON path");
 		return;
 	}
 	

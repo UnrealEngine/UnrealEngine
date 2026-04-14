@@ -14,7 +14,7 @@ FMediaStreamSource FMediaStreamManagedSchemeHandler::CreateSource(UObject* InOut
 
 	if (!IsValid(InOuter))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamManagedSchemeHandler::CreateSource"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamManagedSchemeHandler::CreateSource");
 		return Source;
 	}
 
@@ -23,7 +23,7 @@ FMediaStreamSource FMediaStreamManagedSchemeHandler::CreateSource(UObject* InOut
 	// TODO: Check valid media source manager stream
 	if (false)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Managed Stream in FMediaStreamManagedSchemeHandler::CreateSource [%s]"), *InPath);
+		UE_LOGF(LogMediaStream, Error, "Invalid Managed Stream in FMediaStreamManagedSchemeHandler::CreateSource [%ls]", *InPath);
 		return Source;
 	}
 

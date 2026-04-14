@@ -51,8 +51,8 @@ void UMCPClientToolsetSubsystem::Initialize(FSubsystemCollectionBase& Collection
 
 				if (Result.HasError())
 				{
-					UE_LOG(LogMCPClientToolset, Warning,
-						TEXT("MCPClientToolset: failed to connect — %s"), *Result.GetError());
+					UE_LOGF(LogMCPClientToolset, Warning,
+						"MCPClientToolset: failed to connect — %ls", *Result.GetError());
 					return;
 				}
 
@@ -61,16 +61,16 @@ void UMCPClientToolsetSubsystem::Initialize(FSubsystemCollectionBase& Collection
 				auto RegistryResult = UToolsetRegistrySubsystem::Get();
 				if (RegistryResult.HasError())
 				{
-					UE_LOG(LogMCPClientToolset, Warning,
-						TEXT("MCPClientToolset: could not register '%s' — %s"),
+					UE_LOGF(LogMCPClientToolset, Warning,
+						"MCPClientToolset: could not register '%ls' — %ls",
 						*Toolset->GetToolsetName(), *RegistryResult.GetError());
 					return;
 				}
 
 				StrongThis->Toolsets.Add(Toolset);
 				RegistryResult.GetValue()->ToolsetRegistry.RegisterToolset(Toolset);
-				UE_LOG(LogMCPClientToolset, Log,
-					TEXT("MCPClientToolset: registered '%s'"), *Toolset->GetToolsetName());
+				UE_LOGF(LogMCPClientToolset, Log,
+					"MCPClientToolset: registered '%ls'", *Toolset->GetToolsetName());
 			});
 	}
 }

@@ -226,19 +226,19 @@ namespace EditorBuildPromotionTestUtils
 		FKismetEditorUtilities::CompileBlueprint(InBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
 		if (InBlueprint->Status == EBlueprintStatus::BS_UpToDate)
 		{
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Blueprint compiled successfully (%s)"), *InBlueprint->GetName());
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Blueprint compiled successfully (%ls)", *InBlueprint->GetName());
 		}
 		else if (InBlueprint->Status == EBlueprintStatus::BS_UpToDateWithWarnings)
 		{
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Blueprint compiled successfully with warnings(%s)"), *InBlueprint->GetName());
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Blueprint compiled successfully with warnings(%ls)", *InBlueprint->GetName());
 		}
 		else if (InBlueprint->Status == EBlueprintStatus::BS_Error)
 		{
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Blueprint failed to compile (%s)"), *InBlueprint->GetName());
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Blueprint failed to compile (%ls)", *InBlueprint->GetName());
 		}
 		else
 		{
-			UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Blueprint is in an unexpected state after compiling (%s)"), *InBlueprint->GetName());
+			UE_LOGF(LogEditorBuildPromotionTests, Error, "Blueprint is in an unexpected state after compiling (%ls)", *InBlueprint->GetName());
 		}
 	}
 
@@ -345,7 +345,7 @@ namespace EditorBuildPromotionTestUtils
 		//If we are running with -NullRHI then we have to skip this step.
 		if (GUsingNullRHI)
 		{
-			UE_LOG(LogEditorBuildPromotionTests, Log, TEXT("SKIPPED Build Lighting Step.  You're currently running with -NullRHI."));
+			UE_LOGF(LogEditorBuildPromotionTests, Log, "SKIPPED Build Lighting Step.  You're currently running with -NullRHI.");
 			return;
 		}
 
@@ -431,12 +431,12 @@ namespace EditorBuildPromotionTestUtils
 			}
 			else
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("DefaultStaticMeshAsset is invalid."));
+				UE_LOGF(LogEditorBuildPromotionTests, Error, "DefaultStaticMeshAsset is invalid.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Can't add Static Mesh to level because no DefaultMeshAsset is defined."));
+			UE_LOGF(LogEditorBuildPromotionTests, Warning, "Can't add Static Mesh to level because no DefaultMeshAsset is defined.");
 		}
 
 		return NULL;
@@ -457,7 +457,7 @@ namespace EditorBuildPromotionTestUtils
 		}
 		else
 		{
-			UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Failed to apply material to static mesh because mesh does not exist"));
+			UE_LOGF(LogEditorBuildPromotionTests, Warning, "Failed to apply material to static mesh because mesh does not exist");
 			return false;
 		}
 	}
@@ -507,11 +507,11 @@ namespace EditorBuildPromotionTestUtils
 			{
 				PlacedActor->SetActorLocation(PlaceLocation);
 				PlaceLocation.Y += 100;
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Placed %s in the level"), *InObject->GetName());
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Placed %ls in the level", *InObject->GetName());
 			}
 			else
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Failed to place %s in the level"), *InObject->GetName());
+				UE_LOGF(LogEditorBuildPromotionTests, Error, "Failed to place %ls in the level", *InObject->GetName());
 			}
 		}
 	}
@@ -617,7 +617,7 @@ namespace EditorBuildPromotionTestUtils
 		// Clear and try to delete all assets
 		for (int32 AssetIdx = 0; AssetIdx < AssetList.Num(); ++AssetIdx)
 		{
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Removing asset: %s"), *AssetList[AssetIdx].AssetName.ToString());
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Removing asset: %ls", *AssetList[AssetIdx].AssetName.ToString());
 			if (AssetList[AssetIdx].IsAssetLoaded())
 			{
 				UObject* LoadedAsset = AssetList[AssetIdx].GetAsset();
@@ -636,7 +636,7 @@ namespace EditorBuildPromotionTestUtils
 			}
 		}
 
-		UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Clearing Path: %s"), *FEditorPromotionTestUtilities::GetGamePath());
+		UE_LOGF(LogEditorBuildPromotionTests, Display, "Clearing Path: %ls", *FEditorPromotionTestUtilities::GetGamePath());
 		AssetRegistry.RemovePath(FEditorPromotionTestUtilities::GetGamePath());
 
 		//Remove the directory
@@ -644,12 +644,12 @@ namespace EditorBuildPromotionTestUtils
 		bool bDeleteEntireTree = true;
 		FString PackageDirectory = FPaths::ProjectContentDir() / TEXT("BuildPromotionTest");
 		IFileManager::Get().DeleteDirectory(*PackageDirectory, bEnsureExists, bDeleteEntireTree);
-		UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Deleting Folder: %s"), *PackageDirectory);
+		UE_LOGF(LogEditorBuildPromotionTests, Display, "Deleting Folder: %ls", *PackageDirectory);
 
 		//Remove the map
 		FString MapFilePath = FPaths::ProjectContentDir() / TEXT("Maps/EditorBuildPromotionTest.umap");
 		IFileManager::Get().Delete(*MapFilePath, false, true, true);
-		UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Deleting Map: %s"), *MapFilePath);
+		UE_LOGF(LogEditorBuildPromotionTests, Display, "Deleting Map: %ls", *MapFilePath);
 	}
 
 	/**
@@ -770,7 +770,7 @@ namespace BuildPromotionTestHelper
 			}
 			else
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Failed to open the asset editor!"));
+				UE_LOGF(LogEditorBuildPromotionTests, Error, "Failed to open the asset editor!");
 
 				//Move on to the next asset
 				NextAsset();
@@ -795,7 +795,7 @@ namespace BuildPromotionTestHelper
 					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(CurrentAsset, true);
 				}
 
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Opened asset (%s)"), *CurrentAsset->GetClass()->GetName());
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Opened asset (%ls)", *CurrentAsset->GetClass()->GetName());
 
 				CurrentStage = EState::ChangeProperty;
 			}
@@ -805,7 +805,7 @@ namespace BuildPromotionTestHelper
 				if (WaitingForEditorCount > MaxWaitForEditorTicks)
 				{
 
-					UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Timed out waiting for editor window"));
+					UE_LOGF(LogEditorBuildPromotionTests, Error, "Timed out waiting for editor window");
 
 					//Move on the next asset
 					NextAsset();
@@ -824,7 +824,7 @@ namespace BuildPromotionTestHelper
 
 			FString OldPropertyValue = FEditorPromotionTestUtilities::GetPropertyByName(CurrentAsset, PropertyName);
 			FEditorPromotionTestUtilities::SetPropertyByName(CurrentAsset, PropertyName, NewPropertyValue);
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Modified asset.  %s = %s"), *PropertyName, *NewPropertyValue);
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Modified asset.  %ls = %ls", *PropertyName, *NewPropertyValue);
 
 			//Get the property again and use that to compare the redo action.  Parsing the new value may change the formatting a bit. ie) 100 becomes 100.0000
 			FString ParsedNewValue = FEditorPromotionTestUtilities::GetPropertyByName(CurrentAsset, PropertyName);
@@ -833,22 +833,22 @@ namespace BuildPromotionTestHelper
 			FString CurrentValue = FEditorPromotionTestUtilities::GetPropertyByName(CurrentAsset, PropertyName);
 			if (CurrentValue == OldPropertyValue)
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Undo %s change successful"), *PropertyName);
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Undo %ls change successful", *PropertyName);
 			}
 			else
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Undo didn't change property back to original value"));
+				UE_LOGF(LogEditorBuildPromotionTests, Error, "Undo didn't change property back to original value");
 			}
 
 			GEditor->RedoTransaction();
 			CurrentValue = FEditorPromotionTestUtilities::GetPropertyByName(CurrentAsset, PropertyName);
 			if (CurrentValue == ParsedNewValue)
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Redo %s change successful"), *PropertyName);
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Redo %ls change successful", *PropertyName);
 			}
 			else
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Redo didnt' change property back to the modified value"));
+				UE_LOGF(LogEditorBuildPromotionTests, Error, "Redo didnt' change property back to the modified value");
 			}
 
 			//Apply if this is a material.  (Editor won't close unless we do)
@@ -875,11 +875,11 @@ namespace BuildPromotionTestHelper
 					SaveArgs.SaveFlags = SAVE_NoError;
 					if (UPackage::SavePackage(AssetPackage, NULL, *PackageFileName, SaveArgs))
 					{
-						UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Saved asset"));
+						UE_LOGF(LogEditorBuildPromotionTests, Display, "Saved asset");
 					}
 					else
 					{
-						UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Unable to save asset"));
+						UE_LOGF(LogEditorBuildPromotionTests, Display, "Unable to save asset");
 					}
 				}
 			}
@@ -908,12 +908,12 @@ namespace BuildPromotionTestHelper
 				AActor* PlacedActor = FActorFactoryAssetProxy::AddActorForAsset(CurrentAsset);
 				if (PlacedActor)
 				{
-					UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Placed %s in the level"), *GetNameSafe(CurrentAsset));
+					UE_LOGF(LogEditorBuildPromotionTests, Display, "Placed %ls in the level", *GetNameSafe(CurrentAsset));
 					PlacedActor->SetActorLocation(PlaceLocation);
 				}
 				else
 				{
-					UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Unable to place asset"));
+					UE_LOGF(LogEditorBuildPromotionTests, Warning, "Unable to place asset");
 				}
 			}
 
@@ -1133,24 +1133,24 @@ namespace BuildPromotionTestHelper
 			//Log out the summary lines
 			if (SummaryLines.Num() > 0)
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("\nSummary:"));
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "\nSummary:");
 				for (int32 i = 0; i < SummaryLines.Num(); ++i)
 				{
-					UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("    %s"), *SummaryLines[i]);
+					UE_LOGF(LogEditorBuildPromotionTests, Display, "    %ls", *SummaryLines[i]);
 				}
 			}
 			
 			//Log out skipped tests
 			if (SkippedTests.Num() > 0)
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("\nSkipped the following tests:"));
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "\nSkipped the following tests:");
 				for (int32 i = 0; i < SkippedTests.Num(); ++i)
 				{
-					UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("    %s"), *SkippedTests[i]);
+					UE_LOGF(LogEditorBuildPromotionTests, Display, "    %ls", *SkippedTests[i]);
 				}
 			}
 
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("\nPlease restart the editor and continue to Step 2"));
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "\nPlease restart the editor and continue to Step 2");
 			return true;
 		}
 
@@ -1162,7 +1162,7 @@ namespace BuildPromotionTestHelper
 		{
 			//Create a new level
 			CurrentWorld = FAutomationEditorCommonUtils::CreateNewMap();
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Created an empty level"));
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Created an empty level");
 
 			//Add a directional light
 			const FTransform Transform(FRotator(-45.f,5.f,0),FVector(0.0f, 0.0f, 400.0f));
@@ -1170,11 +1170,11 @@ namespace BuildPromotionTestHelper
 
 			if (DirectionalLight)
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Placed a directional light"));
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Placed a directional light");
 			}
 			else
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Failed to place directional light"));
+				UE_LOGF(LogEditorBuildPromotionTests, Error, "Failed to place directional light");
 			}
 
 			return true;
@@ -1189,7 +1189,7 @@ namespace BuildPromotionTestHelper
 		{
 			//Set production quality
 			GConfig->SetInt(TEXT("LightingBuildOptions"), TEXT("QualityLevel"), (int32)ELightingBuildQuality::Quality_Production, GEditorPerProjectIni);
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Set the lighting quality to Production"));
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Set the lighting quality to Production");
 
 			//Force AutoApplyLighting on
 			ULevelEditorMiscSettings* LevelEdSettings = GetMutableDefault<ULevelEditorMiscSettings>();
@@ -1215,7 +1215,7 @@ namespace BuildPromotionTestHelper
 					ULevelEditorMiscSettings* LevelEdSettings = GetMutableDefault<ULevelEditorMiscSettings>();
 					LevelEdSettings->bAutoApplyLightingEnable = false;
 				}
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Built Lighting"));
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Built Lighting");
 				return true;
 			}
 			return false;
@@ -1236,7 +1236,7 @@ namespace BuildPromotionTestHelper
 	else \
 	{ \
 		SkippedTests.Add(FString::Printf(TEXT("Importing Workflow: Importing %s. (No file path)"),TEXT(#ImportSetting))); \
-		UE_LOG(LogEditorBuildPromotionTests, Log, TEXT("No asset import path set for %s"), TEXT(#ImportSetting)); \
+		UE_LOGF(LogEditorBuildPromotionTests, Log, "No asset import path set for %ls", TEXT(#ImportSetting)); \
 	} \
 }
 
@@ -1317,7 +1317,7 @@ namespace BuildPromotionTestHelper
 				}
 				else
 				{
-					UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Failed to create surround sound asset at (%s)"), *SurroundFilePath);
+					UE_LOGF(LogEditorBuildPromotionTests, Error, "Failed to create surround sound asset at (%ls)", *SurroundFilePath);
 				}
 			}
 			else
@@ -1348,17 +1348,17 @@ namespace BuildPromotionTestHelper
 						}
 						else
 						{
-							UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Failed to create asset (%s) with factory (%s)"), *FilePath, *FactoryClass->GetName());
+							UE_LOGF(LogEditorBuildPromotionTests, Warning, "Failed to create asset (%ls) with factory (%ls)", *FilePath, *FactoryClass->GetName());
 						}
 					}
 					else
 					{
-						UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Couldn't find import factory to use on assset (%s)"), *FilePath);
+						UE_LOGF(LogEditorBuildPromotionTests, Warning, "Couldn't find import factory to use on assset (%ls)", *FilePath);
 					}
 				} 
 				else
 				{
-					UE_LOG(LogEditorBuildPromotionTests, Log, TEXT("No asset import path set for OtherAssetsToImport.  Index: %i"), i);
+					UE_LOGF(LogEditorBuildPromotionTests, Log, "No asset import path set for OtherAssetsToImport.  Index: %i", i);
 				}
 			}
 
@@ -1393,7 +1393,7 @@ namespace BuildPromotionTestHelper
 				{
 					//Open the asset editor
 					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SCTestMat);
-					UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Opened the material editor for: %s"), *SCTestMat->GetName());
+					UE_LOGF(LogEditorBuildPromotionTests, Display, "Opened the material editor for: %ls", *SCTestMat->GetName());
 
 					FString PackageFileName = FPackageName::LongPackageNameToFilename(MaterialData.PackageName.ToString(), FPackageName::GetAssetPackageExtension());
 					FString MaterialFilePath = FPaths::ConvertRelativePathToFull(PackageFileName);
@@ -1401,7 +1401,7 @@ namespace BuildPromotionTestHelper
 				}
 				else
 				{
-					UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Failed to find material to modify for Content Browser tests."));
+					UE_LOGF(LogEditorBuildPromotionTests, Error, "Failed to find material to modify for Content Browser tests.");
 				}
 			}
 			else
@@ -1429,7 +1429,7 @@ namespace BuildPromotionTestHelper
 						FSourceControlOperationComplete::CreateRaw(&AsyncHelper, &SourceControlAutomationCommon::FAsyncCommandHelper::SourceControlOperationComplete)
 						) != ECommandResult::Succeeded)
 					{
-						UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Failed to check out '%s'"), *AsyncHelper.GetParameter());
+						UE_LOGF(LogEditorBuildPromotionTests, Warning, "Failed to check out '%ls'", *AsyncHelper.GetParameter());
 						return true;
 					}
 
@@ -1442,17 +1442,17 @@ namespace BuildPromotionTestHelper
 					TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> SourceControlState = ISourceControlModule::Get().GetProvider().GetState(SourceControlHelpers::PackageFilename(AsyncHelper.GetParameter()), EStateCacheUsage::Use);
 					if (!SourceControlState.IsValid())
 					{
-						UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Could not retrieve state for file '%s'"), *AsyncHelper.GetParameter());
+						UE_LOGF(LogEditorBuildPromotionTests, Error, "Could not retrieve state for file '%ls'", *AsyncHelper.GetParameter());
 					}
 					else
 					{
 						if (!SourceControlState->IsCheckedOut())
 						{
-							UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Unexpected state following Check Out operation for file '%s'"), *AsyncHelper.GetParameter());
+							UE_LOGF(LogEditorBuildPromotionTests, Error, "Unexpected state following Check Out operation for file '%ls'", *AsyncHelper.GetParameter());
 						}
 						else
 						{
-							UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Checked out the revision control material"));
+							UE_LOGF(LogEditorBuildPromotionTests, Display, "Checked out the revision control material");
 						}
 					}
 				}
@@ -1491,7 +1491,7 @@ namespace BuildPromotionTestHelper
 				ChosenMaterialColor = AvailableColors[ChosenIndex * 2];
 				const FString ColorValue = AvailableColors[(ChosenIndex * 2)+1];
 
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Changing revision control test to %s"), *ChosenMaterialColor);
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Changing revision control test to %ls", *ChosenMaterialColor);
 
 				//Get the editor material
 				UMaterial* EditorMaterial = Cast<UMaterial>(MaterialEditor->GetMaterialInterface());
@@ -1537,7 +1537,7 @@ namespace BuildPromotionTestHelper
 						FSourceControlOperationComplete::CreateRaw(&AsyncHelper, &SourceControlAutomationCommon::FAsyncCommandHelper::SourceControlOperationComplete)
 						) != ECommandResult::Succeeded)
 					{
-						UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Failed to check in '%s'"), *AsyncHelper.GetParameter());
+						UE_LOGF(LogEditorBuildPromotionTests, Warning, "Failed to check in '%ls'", *AsyncHelper.GetParameter());
 						return true;
 					}
 
@@ -1550,17 +1550,17 @@ namespace BuildPromotionTestHelper
 					TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> SourceControlState = ISourceControlModule::Get().GetProvider().GetState(SourceControlHelpers::PackageFilename(AsyncHelper.GetParameter()), EStateCacheUsage::Use);
 					if (!SourceControlState.IsValid())
 					{
-						UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Could not retrieve state for file '%s'"), *AsyncHelper.GetParameter());
+						UE_LOGF(LogEditorBuildPromotionTests, Error, "Could not retrieve state for file '%ls'", *AsyncHelper.GetParameter());
 					}
 					else
 					{
 						if (!SourceControlState->IsSourceControlled() || !SourceControlState->CanCheckout())
 						{
-							UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Unexpected state following Check In operation for file '%s'"), *AsyncHelper.GetParameter());
+							UE_LOGF(LogEditorBuildPromotionTests, Error, "Unexpected state following Check In operation for file '%ls'", *AsyncHelper.GetParameter());
 						}
 						else
 						{
-							UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Checked in the revision control material"));
+							UE_LOGF(LogEditorBuildPromotionTests, Display, "Checked in the revision control material");
 						}
 					}
 					return true;
@@ -1576,7 +1576,7 @@ namespace BuildPromotionTestHelper
 		*/
 		bool ContentBrowser_SourceControl_Part5()
 		{
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Closed the material editor"));
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Closed the material editor");
 			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllAssetEditors();
 			return true;
 		}
@@ -1608,13 +1608,13 @@ namespace BuildPromotionTestHelper
 				else
 				{
 					SkippedTests.Add(TEXT("ContentBrowser: Open Blueprint. (Asset not found)"));
-					UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: BlueprintAsset not found"));
+					UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: BlueprintAsset not found");
 				}
 			}
 			else
 			{
 				SkippedTests.Add(TEXT("ContentBrowser: Open Blueprint. (No file path)"));
-				UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: BlueprintAsset setting is empty"));
+				UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: BlueprintAsset setting is empty");
 			}
 			
 			// Material
@@ -1630,13 +1630,13 @@ namespace BuildPromotionTestHelper
 				else
 				{
 					SkippedTests.Add(TEXT("ContentBrowser: Open Material. (Asset not found)"));
-					UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: MaterialAsset not found"));
+					UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: MaterialAsset not found");
 				}
 			}
 			else
 			{
 				SkippedTests.Add(TEXT("ContentBrowser: Open Material. (No file path)"));
-				UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: MaterialAsset setting is empty"));
+				UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: MaterialAsset setting is empty");
 			}
 			
 			// Particle System
@@ -1652,13 +1652,13 @@ namespace BuildPromotionTestHelper
 				else
 				{
 					SkippedTests.Add(TEXT("ContentBrowser: Open ParticleSystem. (Asset not found)"));
-					UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: ParticleSystemAsset not found"));
+					UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: ParticleSystemAsset not found");
 				}
 			}
 			else
 			{
 				SkippedTests.Add(TEXT("ContentBrowser: Open ParticleSystem. (No file path)"));
-				UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: ParticleSystemAsset setting is empty"));
+				UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: ParticleSystemAsset setting is empty");
 			}
 
 			// Skeletal Mesh
@@ -1674,13 +1674,13 @@ namespace BuildPromotionTestHelper
 				else
 				{
 					SkippedTests.Add(TEXT("ContentBrowser: Open SkeletalMesh. (Asset not found)"));
-					UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: SkeletalMeshAsset not found"));
+					UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: SkeletalMeshAsset not found");
 				}
 			}
 			else
 			{
 				SkippedTests.Add(TEXT("ContentBrowser: Open SkeletalMesh. (No file path)"));
-				UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: SkeletalMeshAsset setting is empty"));
+				UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: SkeletalMeshAsset setting is empty");
 			}
 			
 			// Static Mesh
@@ -1696,13 +1696,13 @@ namespace BuildPromotionTestHelper
 				else
 				{
 					SkippedTests.Add(TEXT("ContentBrowser: Open StaticMesh. (Asset not found)"));
-					UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: StaticMeshAsset not found"));
+					UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: StaticMeshAsset not found");
 				}
 			}
 			else
 			{
 				SkippedTests.Add(TEXT("ContentBrowser: Open StaticMesh. (No file path)"));
-				UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: StaticMeshAsset setting is empty"));
+				UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: StaticMeshAsset setting is empty");
 			}
 			
 			// Texture
@@ -1718,13 +1718,13 @@ namespace BuildPromotionTestHelper
 				else
 				{
 					SkippedTests.Add(TEXT("ContentBrowser: Open Texture. (Asset not found)"));
-					UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: TextureAsset not found"));
+					UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: TextureAsset not found");
 				}
 			}
 			else
 			{
 				SkippedTests.Add(TEXT("ContentBrowser: Open Texture. (No file path)"));
-				UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping Asset: TextureAsset setting is empty"));
+				UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping Asset: TextureAsset setting is empty");
 			}
 			
 			OpenAssetHelper = new FOpenAssetHelper(OpenInfo, TestExecutionInfo);
@@ -1764,11 +1764,11 @@ namespace BuildPromotionTestHelper
 			{
 				if (FReimportManager::Instance()->Reimport(ReimportMesh, /*bAskForNewFileIfMissing=*/false))
 				{
-					UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Reimported asset %s"), *ReimportMesh->GetName());
+					UE_LOGF(LogEditorBuildPromotionTests, Display, "Reimported asset %ls", *ReimportMesh->GetName());
 				}
 				else
 				{
-					UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Failed to reimport asset %s"), *ReimportMesh->GetName());
+					UE_LOGF(LogEditorBuildPromotionTests, Error, "Failed to reimport asset %ls", *ReimportMesh->GetName());
 				}
 			}
 			else
@@ -1794,7 +1794,7 @@ namespace BuildPromotionTestHelper
 			FString MaterialPackagePath = AutomationTestSettings->MaterialEditorPromotionTest.DefaultMaterialAsset.FilePath;
 			if (!(MaterialPackagePath.Len() > 0))
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Warning, TEXT("Skipping material assignment test: no default material defined."));
+				UE_LOGF(LogEditorBuildPromotionTests, Warning, "Skipping material assignment test: no default material defined.");
 				return true;
 			}
 
@@ -1802,7 +1802,7 @@ namespace BuildPromotionTestHelper
 			UMaterial* DefaultMaterial = Cast<UMaterial>(MaterialAssetData.GetAsset());
 			if (!DefaultMaterial)
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Failed to load default material asset."));
+				UE_LOGF(LogEditorBuildPromotionTests, Error, "Failed to load default material asset.");
 				return false;
 			}
 
@@ -1814,7 +1814,7 @@ namespace BuildPromotionTestHelper
 			// @TODO: Put in a check to verify that the mesh's Material[0] == DefaultMaterial
 			if (EditorBuildPromotionTestUtils::ApplyMaterialToStaticMesh(PlacedStaticMesh, DefaultMaterial))
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Successfully assigned material to static mesh."));
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Successfully assigned material to static mesh.");
 			}  // No need to error on false, since ApplyMaterialToStaticMesh triggers its own error if it fails
 
 			// @TODO: TEARDOWN
@@ -2195,7 +2195,7 @@ namespace BuildPromotionTestHelper
 			{
 				Test->AddInfo(TEXT("Closing the blueprint editor"));
 				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->CloseAllAssetEditors();
-				//UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Saving the blueprint"));
+				//UE_LOGF(LogEditorBuildPromotionTests, Display, "Saving the blueprint");
 				//SaveBlueprint();
 			}
 			return true;
@@ -2213,7 +2213,7 @@ namespace BuildPromotionTestHelper
 			//Save all the new assets
 			EditorBuildPromotionTestUtils::SaveAllAssetsInFolder(FEditorPromotionTestUtilities::GetGamePath());
 
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Turning level visibility off"));
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Turning level visibility off");
 			bool bShouldBeVisible = false;
 			EditorLevelUtils::SetLevelVisibility(Level, bShouldBeVisible, false);
 			GEditor->RedrawAllViewports(true);
@@ -2230,10 +2230,10 @@ namespace BuildPromotionTestHelper
 			UWorld* World = GEditor->GetEditorWorldContext().World();
 			ULevel* Level = World->GetCurrentLevel();
 
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Taking a screenshot"));
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Taking a screenshot");
 			FEditorPromotionTestUtilities::TakeScreenshot(TEXT("VisibilityOff"), FAutomationScreenshotOptions(EComparisonTolerance::Low));
 
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Turning level visibility on"));
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Turning level visibility on");
 			bool bShouldBeVisible = true;
 			EditorLevelUtils::SetLevelVisibility(Level, bShouldBeVisible, false);
 
@@ -2249,18 +2249,18 @@ namespace BuildPromotionTestHelper
 			UWorld* World = GEditor->GetEditorWorldContext().World();
 			ULevel* Level = World->GetCurrentLevel();
 
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Taking a screenshot"));
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Taking a screenshot");
 			FEditorPromotionTestUtilities::TakeScreenshot(TEXT("VisibilityOn"), FAutomationScreenshotOptions(EComparisonTolerance::Low));
 
 			FEditorFileUtils::SaveLevel(Level, TEXT("/Game/Maps/EditorBuildPromotionTest"));
 			GUnrealEd->Exec(World, TEXT("MAP REBUILD ALLVISIBLE"));
-			UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Rebuilt the map"));
+			UE_LOGF(LogEditorBuildPromotionTests, Display, "Rebuilt the map");
 
 			if (World->GetNavigationSystem())
 			{
 				// Invoke navmesh generator
 				FNavigationSystem::Build(*World);
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Built navigation"));
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Built navigation");
 			}
 
 			//Force AutoApplyLighting on
@@ -2282,7 +2282,7 @@ namespace BuildPromotionTestHelper
 		{
 			if (!GUnrealEd->IsLightingBuildCurrentlyRunning())
 			{
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Built Lighting"));
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Built Lighting");
 
 				if (bDisableAutoApplyLighting)
 				{
@@ -2290,7 +2290,7 @@ namespace BuildPromotionTestHelper
 					LevelEdSettings->bAutoApplyLightingEnable = false;
 				}
 
-				UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Saved the Level (EditorBuildPromotionTest)"));
+				UE_LOGF(LogEditorBuildPromotionTests, Display, "Saved the Level (EditorBuildPromotionTest)");
 
 				UWorld* World = GEditor->GetEditorWorldContext().World();
 				ULevel* Level = World->GetCurrentLevel();
@@ -2342,7 +2342,7 @@ bool FEditorPromotionTest::RunTest(const FString& Parameters)
 DEFINE_LATENT_AUTOMATION_COMMAND(FEndPIECommand);
 bool FEndPIECommand::Update()
 {
-	UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Ending PIE"));
+	UE_LOGF(LogEditorBuildPromotionTests, Display, "Ending PIE");
 	FEditorPromotionTestUtilities::EndPIE();
 	return true;
 }
@@ -2359,7 +2359,7 @@ bool FPIEExecCommand::Update()
 	}
 	else
 	{
-		UE_LOG(LogEditorBuildPromotionTests, Error, TEXT("Tried to execute a PIE command but PIE is not running. (%s)"), *ExecCommand);
+		UE_LOGF(LogEditorBuildPromotionTests, Error, "Tried to execute a PIE command but PIE is not running. (%ls)", *ExecCommand);
 	}
 	return true;
 }
@@ -2376,18 +2376,18 @@ bool FBuildPromotionPIETest::RunTest(const FString& Parameters)
 	bool bShowProgress = false;
 	const FString MapName = FPaths::ProjectContentDir() + TEXT("Maps/EditorBuildPromotionTest.umap");
 	FEditorFileUtils::LoadMap(MapName, bLoadAsTemplate, bShowProgress);
-	UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Loading Map: %s"), *MapName);
+	UE_LOGF(LogEditorBuildPromotionTests, Display, "Loading Map: %ls", *MapName);
 
 	EditorBuildPromotionTestUtils::StartPIE(false);
-	UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Starting PIE"));
+	UE_LOGF(LogEditorBuildPromotionTests, Display, "Starting PIE");
 
 	//Find the main editor window
 	TArray<TSharedRef<SWindow> > AllWindows;
 	FSlateApplication::Get().GetAllVisibleWindowsOrdered(AllWindows);
 	if (AllWindows.Num() == 0)
 	{
-		UE_LOG(LogEditorAutomationTests, Error, TEXT("ERROR: Could not find the main editor window."));
-		UE_LOG(LogEditorAutomationTests, Display, TEXT("Test FAILED"));
+		UE_LOGF(LogEditorAutomationTests, Error, "ERROR: Could not find the main editor window.");
+		UE_LOGF(LogEditorAutomationTests, Display, "Test FAILED");
 		return true;
 	}
 
@@ -2398,7 +2398,7 @@ bool FBuildPromotionPIETest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(1.f));
 
 	//Toggle a stat and take a screenshot
-	UE_LOG(LogEditorBuildPromotionTests, Display, TEXT("Toggling \"Stat Memory\" and taking a screenshot"));
+	UE_LOGF(LogEditorBuildPromotionTests, Display, "Toggling \"Stat Memory\" and taking a screenshot");
 	ADD_LATENT_AUTOMATION_COMMAND(FPIEExecCommand(TEXT("STAT Memory")));
 	//Stat memory doesn't update right away so wait another second.
 	ADD_LATENT_AUTOMATION_COMMAND(FPIEExecCommand(TEXT("STAT None")));

@@ -82,7 +82,7 @@ namespace UE::LevelSnapshots::Private::Internal
 		UActorComponent* MatchedComponent = FindMatchingComponent(ActorToSearchOn, CounterpartComponentToMatch);
 		if (MatchedComponent && MatchedComponent->GetClass() != CounterpartComponentToMatch->GetClass())
 		{
-			UE_LOG(LogLevelSnapshots, Error, TEXT("Components named %s were matched to each other but had differing classes (%s and %s)."),
+			UE_LOGF(LogLevelSnapshots, Error, "Components named %ls were matched to each other but had differing classes (%ls and %ls).",
 				*CounterpartComponentToMatch->GetName(),
 				*MatchedComponent->GetClass()->GetName(),
 				*CounterpartComponentToMatch->GetClass()->GetName()

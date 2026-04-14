@@ -152,18 +152,18 @@ namespace CloudPartialDownloadTest
 	bool DownloadMetadataOnly(const FString& Host, const FString& Namespace, const FString& Bucket, const FString& BuildId,
 		const FString& LocalPath)
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Downloading metadata files from cloud using zen.exe..."));
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Host: %s"), *Host);
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Namespace: %s"), *Namespace);
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Bucket: %s"), *Bucket);
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  BuildId: %s"), *BuildId);
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  LocalPath: %s"), *LocalPath);
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "Downloading metadata files from cloud using zen.exe...");
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "  Host: %ls", *Host);
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "  Namespace: %ls", *Namespace);
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "  Bucket: %ls", *Bucket);
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "  BuildId: %ls", *BuildId);
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "  LocalPath: %ls", *LocalPath);
 
 		// Create local directory
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 		if (!PlatformFile.CreateDirectoryTree(*LocalPath))
 		{
-			UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to create directory: %s"), *LocalPath);
+			UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to create directory: %ls", *LocalPath);
 			return false;
 		}
 
@@ -173,8 +173,8 @@ namespace CloudPartialDownloadTest
 
 		if (!FPaths::FileExists(OidcExePath))
 		{
-			UE_LOG(LogCloudPartialDownloadTest, Warning, TEXT("OidcToken.exe not found at: %s"), *OidcExePath);
-			UE_LOG(LogCloudPartialDownloadTest, Warning, TEXT("Authentication may fail. Continuing anyway..."));
+			UE_LOGF(LogCloudPartialDownloadTest, Warning, "OidcToken.exe not found at: %ls", *OidcExePath);
+			UE_LOGF(LogCloudPartialDownloadTest, Warning, "Authentication may fail. Continuing anyway...");
 		}
 
 		// Find zen.exe
@@ -192,21 +192,21 @@ namespace CloudPartialDownloadTest
 			*EscapeCommandLineArgument(Host), *EscapeCommandLineArgument(Namespace), *EscapeCommandLineArgument(Bucket),
 			*EscapeCommandLineArgument(BuildId), *EscapeCommandLineArgument(LocalPath), *EscapeCommandLineArgument(OidcExePath));
 
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Executing: %s %s"), *ZenExePath, *Arguments);
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Downloading metadata only (.utoc, .uondemandtoc, .umeta) - skipping .ucas files"));
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "Executing: %ls %ls", *ZenExePath, *Arguments);
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "Downloading metadata only (.utoc, .uondemandtoc, .umeta) - skipping .ucas files");
 
 		void* ReadPipe = nullptr;
 		void* WritePipe = nullptr;
 		if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 		{
-			UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to create pipe for zen.exe process"));
+			UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to create pipe for zen.exe process");
 			return false;
 		}
 
 		FProcHandle ProcHandle = FPlatformProcess::CreateProc(*ZenExePath, *Arguments, false, false, false, nullptr, 0, nullptr, WritePipe);
 		if (!ProcHandle.IsValid())
 		{
-			UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to start zen.exe process"));
+			UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to start zen.exe process");
 			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
 			return false;
 		}
@@ -222,7 +222,7 @@ namespace CloudPartialDownloadTest
 			double CurrentTime = FPlatformTime::Seconds();
 			if (CurrentTime - StartTime > TimeoutSeconds)
 			{
-				UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("zen.exe operation timed out"));
+				UE_LOGF(LogCloudPartialDownloadTest, Error, "zen.exe operation timed out");
 				FPlatformProcess::TerminateProc(ProcHandle, true);
 				FPlatformProcess::ClosePipe(ReadPipe, 0);
 				FPlatformProcess::CloseProc(ProcHandle);
@@ -240,7 +240,7 @@ namespace CloudPartialDownloadTest
 				{
 					StdOut = StdOut.Right(MaxOutputSize);
 				}
-				UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("%s"), *NewOutput.TrimStartAndEnd());
+				UE_LOGF(LogCloudPartialDownloadTest, Display, "%ls", *NewOutput.TrimStartAndEnd());
 			}
 		}
 
@@ -248,7 +248,7 @@ namespace CloudPartialDownloadTest
 		if (!RemainingOutput.IsEmpty())
 		{
 			StdOut += RemainingOutput;
-			UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("%s"), *RemainingOutput.TrimStartAndEnd());
+			UE_LOGF(LogCloudPartialDownloadTest, Display, "%ls", *RemainingOutput.TrimStartAndEnd());
 		}
 
 		int32 ReturnCode = 0;
@@ -258,22 +258,22 @@ namespace CloudPartialDownloadTest
 
 		if (ReturnCode != 0)
 		{
-			UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("zen.exe failed with code %d"), ReturnCode);
+			UE_LOGF(LogCloudPartialDownloadTest, Error, "zen.exe failed with code %d", ReturnCode);
 			return false;
 		}
 
 		// Verify .utoc files were downloaded
 		TArray<FString> DownloadedUtocFiles;
 		PlatformFile.FindFilesRecursively(DownloadedUtocFiles, *LocalPath, TEXT(".utoc"));
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Found %d .utoc files after download"), DownloadedUtocFiles.Num());
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "Found %d .utoc files after download", DownloadedUtocFiles.Num());
 
 		if (DownloadedUtocFiles.Num() == 0)
 		{
-			UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("No .utoc files downloaded - metadata download failed"));
+			UE_LOGF(LogCloudPartialDownloadTest, Error, "No .utoc files downloaded - metadata download failed");
 			return false;
 		}
 
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Metadata download complete"));
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "Metadata download complete");
 		return true;
 	}
 
@@ -281,8 +281,8 @@ namespace CloudPartialDownloadTest
 	bool ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName,
 		TMap<FIoChunkId, FAssetInfo>& Assets)
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Processing container header for %s"), *ContainerName);
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Packages: %d"), Header.PackageIds.Num());
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "Processing container header for %ls", *ContainerName);
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "  Packages: %d", Header.PackageIds.Num());
 
 		for (int32 PackageIndex = 0; PackageIndex < Header.PackageIds.Num(); ++PackageIndex)
 		{
@@ -303,8 +303,8 @@ namespace CloudPartialDownloadTest
 
 					if (!IsAligned(EntryPtr, alignof(FFilePackageStoreEntry)))
 					{
-						UE_LOG(LogCloudPartialDownloadTest, Warning,
-							TEXT("Skipping misaligned FFilePackageStoreEntry for package index %d"), PackageIndex);
+						UE_LOGF(LogCloudPartialDownloadTest, Warning,
+							"Skipping misaligned FFilePackageStoreEntry for package index %d", PackageIndex);
 						continue;
 					}
 
@@ -321,7 +321,7 @@ namespace CloudPartialDownloadTest
 		// Extract soft dependencies
 		if (Header.SoftPackageReferences.bContainsSoftPackageReferences && Header.SoftPackageReferences.PackageIds.Num() > 0)
 		{
-			UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Soft package references: %d"), Header.SoftPackageReferences.PackageIds.Num());
+			UE_LOGF(LogCloudPartialDownloadTest, Display, "  Soft package references: %d", Header.SoftPackageReferences.PackageIds.Num());
 
 			const uint8* IndicesData = Header.SoftPackageReferences.PackageIndices.GetData();
 			int32 CurrentOffset = 0;
@@ -370,12 +370,12 @@ namespace CloudPartialDownloadTest
 	/** Export assets to CSV */
 	bool ExportToCSV(const TArray<FAssetInfo>& Assets, const FString& OutputPath)
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Exporting %d assets to: %s"), Assets.Num(), *OutputPath);
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "Exporting %d assets to: %ls", Assets.Num(), *OutputPath);
 
 		TUniquePtr<IFileHandle> FileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*OutputPath));
 		if (!FileHandle)
 		{
-			UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to open CSV file for writing: %s"), *OutputPath);
+			UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to open CSV file for writing: %ls", *OutputPath);
 			return false;
 		}
 
@@ -383,7 +383,7 @@ namespace CloudPartialDownloadTest
 		FTCHARToUTF8 HeaderUTF8(*Header);
 		if (!FileHandle->Write((const uint8*)HeaderUTF8.Get(), HeaderUTF8.Length()))
 		{
-			UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to write CSV header"));
+			UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to write CSV header");
 			return false;
 		}
 
@@ -409,7 +409,7 @@ namespace CloudPartialDownloadTest
 			FTCHARToUTF8 RowUTF8(*Row);
 			if (!FileHandle->Write((const uint8*)RowUTF8.Get(), RowUTF8.Length()))
 			{
-				UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to write CSV row"));
+				UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to write CSV row");
 				return false;
 			}
 		}
@@ -417,7 +417,7 @@ namespace CloudPartialDownloadTest
 		FileHandle->Flush();
 		FileHandle.Reset();
 
-		UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("CSV export complete"));
+		UE_LOGF(LogCloudPartialDownloadTest, Display, "CSV export complete");
 		return true;
 	}
 
@@ -427,9 +427,9 @@ bool RunTestCloudPartialDownloadUCas()
 {
 	using namespace CloudPartialDownloadTest;
 
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("========================================"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Cloud Partial Download UCAS Test"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("========================================"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "========================================");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Cloud Partial Download UCAS Test");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "========================================");
 
 	// Parse command line
 	FString Host;
@@ -447,25 +447,25 @@ bool RunTestCloudPartialDownloadUCas()
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("namespace="), Namespace))
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Missing required parameter: -namespace="));
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Missing required parameter: -namespace=");
 		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("bucket="), Bucket))
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Missing required parameter: -bucket="));
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Missing required parameter: -bucket=");
 		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("build-id="), BuildId))
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Missing required parameter: -build-id="));
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Missing required parameter: -build-id=");
 		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("file="), FileName))
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Missing required parameter: -file="));
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Missing required parameter: -file=");
 		return false;
 	}
 
@@ -489,27 +489,27 @@ bool RunTestCloudPartialDownloadUCas()
 		PlatformFile.CreateDirectoryTree(*OutputDir);
 	}
 
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Test Configuration:"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Host: %s"), *Host);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Namespace: %s"), *Namespace);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Bucket: %s"), *Bucket);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  BuildId: %s"), *BuildId);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  File: %s"), *FileName);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  LocalPath: %s"), *LocalPath);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Output: %s"), *OutputPath);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Test Configuration:");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Host: %ls", *Host);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Namespace: %ls", *Namespace);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Bucket: %ls", *Bucket);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  BuildId: %ls", *BuildId);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  File: %ls", *FileName);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  LocalPath: %ls", *LocalPath);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Output: %ls", *OutputPath);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Step 1: Download metadata only (no .ucas files)
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Step 1: Download metadata files only"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Step 1: Download metadata files only");
 	if (!DownloadMetadataOnly(Host, Namespace, Bucket, BuildId, LocalPath))
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to download metadata"));
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to download metadata");
 		return false;
 	}
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Step 2: Find the .utoc file
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Step 2: Locating .utoc file"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Step 2: Locating .utoc file");
 	FString TocFileName = FileName;
 	FString TocFilePath;
 
@@ -523,16 +523,16 @@ bool RunTestCloudPartialDownloadUCas()
 
 	if (!MatchingFile)
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Could not find %s in downloaded files"), *TocFileName);
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Could not find %ls in downloaded files", *TocFileName);
 		return false;
 	}
 
 	TocFilePath = *MatchingFile;
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  TOC file: %s"), *TocFilePath);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  TOC file: %ls", *TocFilePath);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Step 3: Setup partial download platform file (like GUI does)
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Step 3: Installing partial download platform file wrapper"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Step 3: Installing partial download platform file wrapper");
 
 	// Find zen.exe and OidcToken.exe
 	FString ZenExePath;
@@ -555,7 +555,7 @@ bool RunTestCloudPartialDownloadUCas()
 		BuildId,
 		Host))
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to initialize partial download system"));
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to initialize partial download system");
 		return false;
 	}
 
@@ -578,29 +578,29 @@ bool RunTestCloudPartialDownloadUCas()
 		}
 	} PlatformFileGuard(PhysicalPlatform);
 
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Partial download platform file installed"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  All .ucas file access will trigger on-demand block fetching"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Partial download platform file installed");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  All .ucas file access will trigger on-demand block fetching");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Step 4: Parse TOC file (reads metadata only)
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Step 4: Parsing TOC file"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Step 4: Parsing TOC file");
 
 	FIoStoreTocResource TocResource;
 	FIoStatus TocStatus = FIoStoreTocResource::Read(*TocFilePath, EIoStoreTocReadOptions::Default, TocResource);
 
 	if (!TocStatus.IsOk())
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to read TOC file: %s"), *TocStatus.ToString());
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to read TOC file: %ls", *TocStatus.ToString());
 		return false;
 	}
 
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  TOC parsed successfully"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Version: %d"), TocResource.Header.Version);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  ChunkIds: %d"), TocResource.ChunkIds.Num());
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  TOC parsed successfully");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Version: %d", TocResource.Header.Version);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  ChunkIds: %d", TocResource.ChunkIds.Num());
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Step 5: Create FIoStoreReader (uses IPlatformFile to open .ucas)
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Step 5: Creating IoStoreReader"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Step 5: Creating IoStoreReader");
 
 	TUniquePtr<FIoStoreReader> Reader = MakeUnique<FIoStoreReader>();
 	FString ContainerPath = FPaths::ChangeExtension(TocFilePath, TEXT(""));
@@ -608,17 +608,17 @@ bool RunTestCloudPartialDownloadUCas()
 
 	if (!Status.IsOk())
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to initialize IoStoreReader: %s"), *Status.ToString());
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to initialize IoStoreReader: %ls", *Status.ToString());
 		return false;
 	}
 
 	FString ContainerName = FPaths::GetBaseFilename(TocFilePath);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  IoStoreReader initialized"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Container: %s"), *ContainerName);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  IoStoreReader initialized");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Container: %ls", *ContainerName);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Step 6: Enumerate all chunks
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Step 6: Enumerating chunks"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Step 6: Enumerating chunks");
 
 	TMap<FIoChunkId, FAssetInfo> AssetMap;
 	AssetMap.Reserve(Reader->GetChunkCount());
@@ -644,28 +644,28 @@ bool RunTestCloudPartialDownloadUCas()
 		return true;
 	});
 
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Enumerated %d chunks"), AssetMap.Num());
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Enumerated %d chunks", AssetMap.Num());
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Step 7: Read container header chunk (THIS WILL TRIGGER PARTIAL DOWNLOAD!)
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Step 7: Reading container header (will trigger on-demand fetch)"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Step 7: Reading container header (will trigger on-demand fetch)");
 
 	FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(Reader->GetContainerId().Value(), 0, EIoChunkType::ContainerHeader);
 	TIoStatusOr<FIoBuffer> HeaderBuffer = Reader->Read(ContainerHeaderChunkId, FIoReadOptions());
 
 	if (!HeaderBuffer.IsOk())
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to read container header: %s"), *HeaderBuffer.Status().ToString());
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("This likely means the partial download system failed"));
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to read container header: %ls", *HeaderBuffer.Status().ToString());
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "This likely means the partial download system failed");
 		return false;
 	}
 
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Container header read successfully via partial download!"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Size: %llu bytes"), HeaderBuffer.ValueOrDie().GetSize());
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Container header read successfully via partial download!");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Size: %llu bytes", HeaderBuffer.ValueOrDie().GetSize());
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Step 8: Deserialize container header
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Step 8: Deserializing container header"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Step 8: Deserializing container header");
 
 	FIoContainerHeader Header;
 	FMemoryReaderView HeaderReader(HeaderBuffer.ValueOrDie().GetView());
@@ -683,7 +683,7 @@ bool RunTestCloudPartialDownloadUCas()
 
 			if (!HeaderReader.IsError())
 			{
-				UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Loaded soft package references: %d packages"),
+				UE_LOGF(LogCloudPartialDownloadTest, Display, "  Loaded soft package references: %d packages",
 					Header.SoftPackageReferences.PackageIds.Num());
 			}
 		}
@@ -691,21 +691,21 @@ bool RunTestCloudPartialDownloadUCas()
 
 	if (HeaderReader.IsError() || HeaderReader.IsCriticalError())
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to deserialize container header"));
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to deserialize container header");
 		return false;
 	}
 
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  Container header deserialized successfully"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  Container header deserialized successfully");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Step 9: Process container header to extract dependencies
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Step 9: Extracting package dependencies"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Step 9: Extracting package dependencies");
 	if (!ProcessContainerHeader(Header, ContainerName, AssetMap))
 	{
-		UE_LOG(LogCloudPartialDownloadTest, Error, TEXT("Failed to process container header"));
+		UE_LOGF(LogCloudPartialDownloadTest, Error, "Failed to process container header");
 		return false;
 	}
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Step 10: Convert map to array and sort
 	TArray<FAssetInfo> Assets;
@@ -721,23 +721,23 @@ bool RunTestCloudPartialDownloadUCas()
 	});
 
 	// Step 11: Export to CSV
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Step 11: Exporting to CSV"));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Step 11: Exporting to CSV");
 	if (!ExportToCSV(Assets, OutputPath))
 	{
 		return false;
 	}
 
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("========================================"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("CLOUD PARTIAL DOWNLOAD TEST COMPLETE"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("========================================"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Assets exported: %d"), Assets.Num());
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Output file: %s"), *OutputPath);
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("Compare this CSV with the baseline to verify partial downloads work correctly:"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("  diff baseline_assets.csv partial_download_assets.csv"));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT("The files should be identical if partial downloads are working properly."));
-	UE_LOG(LogCloudPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "========================================");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "CLOUD PARTIAL DOWNLOAD TEST COMPLETE");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "========================================");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Assets exported: %d", Assets.Num());
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Output file: %ls", *OutputPath);
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "Compare this CSV with the baseline to verify partial downloads work correctly:");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "  diff baseline_assets.csv partial_download_assets.csv");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "The files should be identical if partial downloads are working properly.");
+	UE_LOGF(LogCloudPartialDownloadTest, Display, "");
 
 	// Cleanup: Platform file will be automatically restored by PlatformFileGuard destructor
 

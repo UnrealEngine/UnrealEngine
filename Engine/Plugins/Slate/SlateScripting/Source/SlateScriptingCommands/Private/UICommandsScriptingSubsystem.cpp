@@ -24,17 +24,17 @@ TSharedPtr<FUICommandInfo> FScriptingCommand::MakeUICommandInfo() const
 
 	if (!Context.IsValid())
 	{
-		UE_LOG(LogCommandsScripting, Error, TEXT("Context is not registered in the Input Binding Manager: %s"), *CommandInfo.ContextName.ToString())
+		UE_LOGF(LogCommandsScripting, Error, "Context is not registered in the Input Binding Manager: %ls", *CommandInfo.ContextName.ToString())
 		return nullptr;
 	}
 	if (BindingManager.FindCommandInContext(CommandInfo.ContextName, CommandName))
 	{
-		UE_LOG(LogCommandsScripting, Error, TEXT("%s: Command already registered in context %s"), *CommandName.ToString(), *CommandInfo.ContextName.ToString())
+		UE_LOGF(LogCommandsScripting, Error, "%ls: Command already registered in context %ls", *CommandName.ToString(), *CommandInfo.ContextName.ToString())
 		return nullptr;
 	}
 	if (BindingManager.FindCommandInContext(CommandInfo.ContextName, CommandInfo.InputChord, false))
 	{
-		UE_LOG(LogCommandsScripting, Error, TEXT("Input Chord already mapped in context: %s"), *CommandInfo.ContextName.ToString())
+		UE_LOGF(LogCommandsScripting, Error, "Input Chord already mapped in context: %ls", *CommandInfo.ContextName.ToString())
 		return nullptr;
 	}
 
@@ -88,7 +88,7 @@ bool FScriptingCommandsContext::MapCommand(const TSharedRef<FScriptingCommand> S
 		return true;
 	}
 	
-	UE_LOG(LogCommandsScripting, Error, TEXT("Could not map command: %s. The command could not be found in the Input Binding Manager"), *ScriptingCommand->GetFullName().ToString())
+	UE_LOGF(LogCommandsScripting, Error, "Could not map command: %ls. The command could not be found in the Input Binding Manager", *ScriptingCommand->GetFullName().ToString())
 	return false;
 }
 
@@ -110,7 +110,7 @@ bool FScriptingCommandsContext::UnmapCommand(const TSharedRef<FScriptingCommand>
 		return true;
 	}
 	
-	UE_LOG(LogCommandsScripting, Error, TEXT("Could not unmap command: %s. The command could not be found in the Input Binding Manager"), *ScriptingCommand->GetFullName().ToString())
+	UE_LOGF(LogCommandsScripting, Error, "Could not unmap command: %ls. The command could not be found in the Input Binding Manager", *ScriptingCommand->GetFullName().ToString())
 	return false;
 }
 
@@ -125,7 +125,7 @@ bool FScriptingCommandsContext::RegisterCommandList(const TSharedRef<FUICommandL
 		return true;
 	}
 	
-	UE_LOG(LogCommandsScripting, Warning, TEXT("Trying to register an already registered command list"))
+	UE_LOGF(LogCommandsScripting, Warning, "Trying to register an already registered command list")
 	return false;
 }
 
@@ -139,7 +139,7 @@ bool FScriptingCommandsContext::UnregisterCommandList(const TSharedRef<FUIComman
 		return true;
 	}
 	
-	UE_LOG(LogCommandsScripting, Warning, TEXT("Trying to unregister a non registered command list"))
+	UE_LOGF(LogCommandsScripting, Warning, "Trying to unregister a non registered command list")
 	return false;
 }
 
@@ -224,7 +224,7 @@ bool UUICommandsScriptingSubsystem::UnregisterContext(const FName ContextName)
 		return true;
 	}
 	
-	UE_LOG(LogCommandsScripting, Warning, TEXT("Trying to unregister a non registered context"))
+	UE_LOGF(LogCommandsScripting, Warning, "Trying to unregister a non registered context")
 	return false;
 }
 
@@ -266,11 +266,11 @@ bool UUICommandsScriptingSubsystem::UnregisterCommand(FScriptingCommandInfo Comm
 			return true;
 		}
 		
-		UE_LOG(LogCommandsScripting, Error, TEXT("Command not registered: %s"), *CommandInfo.GetFullName().ToString())
+		UE_LOGF(LogCommandsScripting, Error, "Command not registered: %ls", *CommandInfo.GetFullName().ToString())
 		return false;
 	}
 	
-	UE_LOG(LogCommandsScripting, Error, TEXT("Command Set not registered: %s"), *CommandInfo.Set.ToString())
+	UE_LOGF(LogCommandsScripting, Error, "Command Set not registered: %ls", *CommandInfo.Set.ToString())
 	return false;
 }
 
@@ -289,7 +289,7 @@ bool UUICommandsScriptingSubsystem::UnregisterCommandSet(const FName SetName)
 		return true;
 	}
 	
-	UE_LOG(LogCommandsScripting, Error, TEXT("Command Set not registered: %s"), *SetName.ToString())
+	UE_LOGF(LogCommandsScripting, Error, "Command Set not registered: %ls", *SetName.ToString())
 	return false;
 }
 
@@ -329,7 +329,7 @@ int UUICommandsScriptingSubsystem::GetBindingCountForContext(const FName Context
 		return CommandsInContext[ContextName].CommandLists.Num();
 	}
 	
-	UE_LOG(LogCommandsScripting, Error, TEXT("Context not registered: %s"), *ContextName.ToString())
+	UE_LOGF(LogCommandsScripting, Error, "Context not registered: %ls", *ContextName.ToString())
 	return 0;
 }
 
@@ -369,7 +369,7 @@ auto UUICommandsScriptingSubsystem::IsInputChordMapped(const FName ContextName, 
 {
 	if (!IsContextRegistered(ContextName))
 	{
-		UE_LOG(LogCommandsScripting, Error, TEXT("Context not registered: %s"), *ContextName.ToString())
+		UE_LOGF(LogCommandsScripting, Error, "Context not registered: %ls", *ContextName.ToString())
 		return false;
 	}
 	
@@ -385,7 +385,7 @@ void UUICommandsScriptingSubsystem::SetCanSetExecuteCommands(const FName SetName
 	}
 	else
 	{
-		UE_LOG(LogCommandsScripting, Error, TEXT("Command Set not registered: %s"), *SetName.ToString())
+		UE_LOGF(LogCommandsScripting, Error, "Command Set not registered: %ls", *SetName.ToString())
 	}
 }
 
@@ -396,7 +396,7 @@ bool UUICommandsScriptingSubsystem::CanSetExecuteCommands(const FName SetName) c
 		return bCanExecuteCommands && CommandSet->bCanExecuteCommands;
 	}
 	
-	UE_LOG(LogCommandsScripting, Error, TEXT("Command Set not registered: %s"), *SetName.ToString())
+	UE_LOGF(LogCommandsScripting, Error, "Command Set not registered: %ls", *SetName.ToString())
 	return false;
 }
 
@@ -414,7 +414,7 @@ bool UUICommandsScriptingSubsystem::RegisterCommandSet(const FName SetName)
 {
 	if (IsCommandSetRegistered(SetName))
 	{
-		UE_LOG(LogCommandsScripting, Warning, TEXT("Command Set already registered: %s"), *SetName.ToString())
+		UE_LOGF(LogCommandsScripting, Warning, "Command Set already registered: %ls", *SetName.ToString())
 		return false;
 	}
 
@@ -436,7 +436,7 @@ bool UUICommandsScriptingSubsystem::RegisterNewScriptingCommand(const FScripting
 {
 	if (!IsCommandSetRegistered(CommandInfo.Set))
 	{
-		UE_LOG(LogCommandsScripting, Error, TEXT("Trying to register a command in a non registered Command Set: %s"), *CommandInfo.Set.ToString())
+		UE_LOGF(LogCommandsScripting, Error, "Trying to register a command in a non registered Command Set: %ls", *CommandInfo.Set.ToString())
 		return false;
 	}
 	
@@ -452,12 +452,12 @@ bool UUICommandsScriptingSubsystem::RegisterNewScriptingCommand(const FScripting
 	{
 		if (!bOverrideExisting)
 		{
-			UE_LOG(LogCommandsScripting, Warning, TEXT("Previously registered command %s won't be overriden"), *CommandInfo.GetFullName().ToString())
+			UE_LOGF(LogCommandsScripting, Warning, "Previously registered command %ls won't be overriden", *CommandInfo.GetFullName().ToString())
 			return false;
 		}
 		if (!UnregisterCommand(CommandInfo))
 		{
-			UE_LOG(LogCommandsScripting, Error, TEXT("Could not override command: %s"), *CommandInfo.GetFullName().ToString())
+			UE_LOGF(LogCommandsScripting, Error, "Could not override command: %ls", *CommandInfo.GetFullName().ToString())
 			return false;
 		}
 	}
@@ -481,7 +481,7 @@ bool UUICommandsScriptingSubsystem::RegisterScriptingCommand(const TSharedRef<FS
 		return ScriptingCommand->MakeUICommandInfo() && CommandsContext->MapCommand(ScriptingCommand);
 	}
 
-	UE_LOG(LogCommandsScripting, Error, TEXT("Context not registered: %s"), *ScriptingCommand->CommandInfo.ContextName.ToString())
+	UE_LOGF(LogCommandsScripting, Error, "Context not registered: %ls", *ScriptingCommand->CommandInfo.ContextName.ToString())
 	return false;
 }
 
@@ -494,7 +494,7 @@ bool UUICommandsScriptingSubsystem::UnregisterScriptingCommand(const TSharedRef<
 		return CommandsContext->UnmapCommand(ScriptingCommand) && ScriptingCommand->UnregisterUICommandInfo();
 	}
 
-	UE_LOG(LogCommandsScripting, Error, TEXT("Context not registered: %s"), *ScriptingCommand->CommandInfo.ContextName.ToString())
+	UE_LOGF(LogCommandsScripting, Error, "Context not registered: %ls", *ScriptingCommand->CommandInfo.ContextName.ToString())
 	return false;
 }
 

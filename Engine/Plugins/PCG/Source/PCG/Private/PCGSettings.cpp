@@ -549,8 +549,8 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 		if (*PinType != EPCGDataType::Param)
 		{
 			const FString ParamsName = PCGPinConstants::DefaultParamsLabel.ToString();
-			UE_LOG(LogPCG, Error, TEXT("[%s-%s] While adding pin '%s', another pin '%s' was found with invalid type (type must be Attribute Set). "
-				"Rename or remove this pin to allow an override pin to be added automatically."),
+			UE_LOGF(LogPCG, Error, "[%ls-%ls] While adding pin '%ls', another pin '%ls' was found with invalid type (type must be Attribute Set). "
+				"Rename or remove this pin to allow an override pin to be added automatically.",
 				*GraphName, *NodeName, *ParamsName, *ParamsName);
 		}
 	}
@@ -574,8 +574,8 @@ void UPCGSettings::FillOverridableParamsPins(TArray<FPCGPinProperties>& OutPins)
 			if (PCGSettings::CVarWarnOverridePinsCollideWithInputPins.GetValueOnAnyThread())
 			{
 				const FString ParamsName = OverridableParam.Label.ToString();
-				UE_LOG(LogPCG, Warning, TEXT("[%s-%s] While automatically adding override pins, an existing pin was found with conflicting name '%s'. "
-					"Rename or remove this pin to allow the automatic override pin to be added. Automatic override pin '%s' skipped."),
+				UE_LOGF(LogPCG, Warning, "[%ls-%ls] While automatically adding override pins, an existing pin was found with conflicting name '%ls'. "
+					"Rename or remove this pin to allow the automatic override pin to be added. Automatic override pin '%ls' skipped.",
 					*GraphName, *NodeName, *ParamsName, *ParamsName);
 			}
 			continue;
@@ -942,7 +942,7 @@ void UPCGSettings::ApplyStructuralDeprecation(UPCGNode* InOutNode)
 
 		if (bAddedAddTagNodes)
 		{
-			UE_LOG(LogPCG, Log, TEXT("Tags applied to output detected. One or more 'Add Tags' node was created automatically to repliecate the previous behavior."));
+			UE_LOGF(LogPCG, Log, "Tags applied to output detected. One or more 'Add Tags' node was created automatically to repliecate the previous behavior.");
 		}
 	}
 }
@@ -1050,7 +1050,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const EPCGDataType LegacyResult = GetCurrentPinTypes(InPin);
 	if (LegacyResult != EPCGDataType::DeprecationSentinel)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Class '%s' implements `GetCurrentPinTypes` and not `GetCurrentPinTypesID`. Needs to be updated."), *GetClass()->GetName());
+		UE_LOGF(LogPCG, Warning, "Class '%ls' implements `GetCurrentPinTypes` and not `GetCurrentPinTypesID`. Needs to be updated.", *GetClass()->GetName());
 		return LegacyResult;
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1207,7 +1207,7 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 
 		if (Param.PropertiesNames.IsEmpty())
 		{
-			UE_LOG(LogPCG, Error, TEXT("[InitializeCachedOverridableParams] %s one param is missing its property names, we cannot use this one as overridable param"), *GetName());
+			UE_LOGF(LogPCG, Error, "[InitializeCachedOverridableParams] %ls one param is missing its property names, we cannot use this one as overridable param", *GetName());
 			CachedOverridableParams.RemoveAt(i--);
 			continue;
 		}
@@ -1219,7 +1219,7 @@ void UPCGSettings::InitializeCachedOverridableParams(bool bReset)
 			
 			if (!Param.PropertyClass)
 			{
-				UE_LOG(LogPCG, Error, TEXT("[InitializeCachedOverridableParams] %s one param is missing its property class, we cannot use this one as overridable param"), *GetName());
+				UE_LOGF(LogPCG, Error, "[InitializeCachedOverridableParams] %ls one param is missing its property class, we cannot use this one as overridable param", *GetName());
 				CachedOverridableParams.RemoveAt(i--);
 				continue;
 			}

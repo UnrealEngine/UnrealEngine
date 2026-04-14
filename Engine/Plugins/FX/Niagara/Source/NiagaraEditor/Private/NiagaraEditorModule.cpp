@@ -255,7 +255,7 @@ static FAutoConsoleCommand LogFolderPermissionsCommand = FAutoConsoleCommand(
 				
 			if(CurrentPath.HasInternalPath())
 			{
-				UE_LOG(LogNiagaraEditor, Display, TEXT("Trying to find tagged Niagara assets under path %s"), *CurrentPath.GetInternalPathString());
+				UE_LOGF(LogNiagaraEditor, Display, "Trying to find tagged Niagara assets under path %ls", *CurrentPath.GetInternalPathString());
 				
 				FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 				
@@ -292,12 +292,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				}
 				else
 				{
-					UE_LOG(LogNiagaraEditor, Warning, TEXT("Didn't find any assets to resave under %s"), *CurrentPath.GetInternalPathString());
+					UE_LOGF(LogNiagaraEditor, Warning, "Didn't find any assets to resave under %ls", *CurrentPath.GetInternalPathString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("No valid path found"));	
+				UE_LOGF(LogNiagaraEditor, Warning, "No valid path found");	
 			}
 		}));
 // this is required for gpu script compilation ticks
@@ -511,7 +511,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogNiagaraEditor, Warning, TEXT("Pin type is invalid! Pin Name '%s' Owning Node '%s'. Turning into standard int definition!"), *InPin->PinName.ToString(),
+					UE_LOGF(LogNiagaraEditor, Warning, "Pin type is invalid! Pin Name '%ls' Owning Node '%ls'. Turning into standard int definition!", *InPin->PinName.ToString(),
 						*InPin->GetOwningNode()->GetFullName());
 					InPin->PinType.PinSubCategoryObject = MakeWeakObjectPtr(const_cast<UScriptStruct*>(FNiagaraTypeDefinition::GetIntStruct()));
 					InPin->DefaultValue.Empty();
@@ -523,7 +523,7 @@ public:
 				const UEnum* Enum = Cast<const UEnum>(InPin->PinType.PinSubCategoryObject.Get());
 				if (Enum == nullptr)
 				{
-					UE_LOG(LogNiagaraEditor, Warning, TEXT("Pin states that it is of Enum type, but is missing its Enum! Pin Name '%s' Owning Node '%s'. Turning into standard int definition!"), *InPin->PinName.ToString(),
+					UE_LOGF(LogNiagaraEditor, Warning, "Pin states that it is of Enum type, but is missing its Enum! Pin Name '%ls' Owning Node '%ls'. Turning into standard int definition!", *InPin->PinName.ToString(),
 						*InPin->GetOwningNode()->GetFullName());
 					InPin->PinType.PinCategory = UEdGraphSchema_Niagara::PinCategoryType;
 					InPin->PinType.PinSubCategoryObject = MakeWeakObjectPtr(const_cast<UScriptStruct*>(FNiagaraTypeDefinition::GetIntStruct()));
@@ -601,7 +601,7 @@ void DumpParameterStore(const FNiagaraParameterStore& ParameterStore)
 		{
 			Value = "(unsupported)";
 		}
-		UE_LOG(LogNiagaraEditor, Log, TEXT("%s\t%s\t%s"), *Name, *Type, *Value);
+		UE_LOGF(LogNiagaraEditor, Log, "%ls\t%ls\t%ls", *Name, *Type, *Value);
 	}
 }
 
@@ -609,7 +609,7 @@ void DumpRapidIterationParametersForScript(UNiagaraScript* Script, const FString
 {
 	UEnum* NiagaraScriptUsageEnum = FindObjectChecked<UEnum>(nullptr, TEXT("/Script/Niagara.ENiagaraScriptUsage"), EFindObjectFlags::ExactClass);
 	FString UsageName = NiagaraScriptUsageEnum->GetNameByValue((int64)Script->GetUsage()).ToString();
-	UE_LOG(LogNiagaraEditor, Log, TEXT("%s - %s - %s"), *Script->GetPathName(), *HeaderName, *UsageName);
+	UE_LOGF(LogNiagaraEditor, Log, "%ls - %ls - %ls", *Script->GetPathName(), *HeaderName, *UsageName);
 	DumpParameterStore(Script->RapidIterationParameters);
 }
 
@@ -654,18 +654,18 @@ void DumpRapidIterationParamersForAsset(const TArray<FString>& Arguments)
 				}
 				else
 				{
-					UE_LOG(LogNiagaraEditor, Warning, TEXT("DumpRapidIterationParameters - Only niagara system and niagara emitter assets are supported"));
+					UE_LOGF(LogNiagaraEditor, Warning, "DumpRapidIterationParameters - Only niagara system and niagara emitter assets are supported");
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("DumpRapidIterationParameters - Asset not found"));
+			UE_LOGF(LogNiagaraEditor, Warning, "DumpRapidIterationParameters - Asset not found");
 		}
 	}
 	else
 	{
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("DumpRapidIterationParameters - Must supply an asset path to dump"));
+		UE_LOGF(LogNiagaraEditor, Warning, "DumpRapidIterationParameters - Must supply an asset path to dump");
 	}
 }
 
@@ -911,21 +911,21 @@ void DumpCompileIdDataForAsset(const TArray<FString>& Arguments)
 			{
 				FString Dump;
 				DumpCompileIdDataForSystem(System, Dump);
-				UE_LOG(LogNiagaraEditor, Log, TEXT("%s"), *Dump);
+				UE_LOGF(LogNiagaraEditor, Log, "%ls", *Dump);
 			}
 			else
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Could not load system asset for argument: %s"), *Arguments[0]);
+				UE_LOGF(LogNiagaraEditor, Warning, "Could not load system asset for argument: %ls", *Arguments[0]);
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Could not find asset for argument: %s"), *Arguments[0]);
+			UE_LOGF(LogNiagaraEditor, Warning, "Could not find asset for argument: %ls", *Arguments[0]);
 		}
 	}
 	else
 	{
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("Command required an asset reference to be passed in."));
+		UE_LOGF(LogNiagaraEditor, Warning, "Command required an asset reference to be passed in.");
 	}
 }
 
@@ -1029,7 +1029,7 @@ void ExecuteInvalidateNiagaraCachedScripts(const TArray< FString >& Args)
 	if (Args.Num() == 0)
 	{
 		// todo: log error, at least one command is needed
-		UE_LOG(LogConsoleResponse, Display, TEXT("fx.InvalidateCachedScripts failed\nAs this command should not be executed accidentally it requires you to specify an extra parameter."));
+		UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts failed\nAs this command should not be executed accidentally it requires you to specify an extra parameter.");
 		return;
 	}
 
@@ -1047,22 +1047,22 @@ void ExecuteInvalidateNiagaraCachedScripts(const TArray< FString >& Args)
 		{
 			if (SourceControlProvider.Execute(ISourceControlOperation::Create<FCheckOut>(), FileName) == ECommandResult::Failed)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("fx.InvalidateCachedScripts failed\nCouldn't check out \"NiagaraShaderVersion.ush\""));
+				UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts failed\nCouldn't check out \"NiagaraShaderVersion.ush\"");
 				return;
 			}
 		}
 		else if (!SourceControlState->IsSourceControlled())
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("fx.InvalidateCachedScripts failed\n\"NiagaraShaderVersion.ush\" is not under revision control."));
+			UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts failed\n\"NiagaraShaderVersion.ush\" is not under revision control.");
 		}
 		else if (SourceControlState->IsCheckedOutOther())
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("fx.InvalidateCachedScripts failed\n\"NiagaraShaderVersion.ush\" is already checked out by someone else\n(Unreal revision control needs to be fixed to allow multiple checkout.)"));
+			UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts failed\n\"NiagaraShaderVersion.ush\" is already checked out by someone else\n(Unreal revision control needs to be fixed to allow multiple checkout.)");
 			return;
 		}
 		else if (SourceControlState->IsDeleted())
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("fx.InvalidateCachedScripts failed\n\"NiagaraShaderVersion.ush\" is marked for delete"));
+			UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts failed\n\"NiagaraShaderVersion.ush\" is marked for delete");
 			return;
 		}
 	}
@@ -1084,11 +1084,11 @@ void ExecuteInvalidateNiagaraCachedScripts(const TArray< FString >& Args)
 		FileHandle->Write((const uint8*)TCHAR_TO_ANSI(*Guid), Guid.Len());
 		delete FileHandle;
 
-		UE_LOG(LogConsoleResponse, Display, TEXT("fx.InvalidateCachedScripts succeeded\n\"NiagaraShaderVersion.ush\" was updated.\n"));
+		UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts succeeded\n\"NiagaraShaderVersion.ush\" was updated.\n");
 	}
 	else
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("fx.InvalidateCachedScripts failed\nCouldn't open \"NiagaraShaderVersion.ush\".\n"));
+		UE_LOGF(LogConsoleResponse, Display, "fx.InvalidateCachedScripts failed\nCouldn't open \"NiagaraShaderVersion.ush\".\n");
 	}
 }
 
@@ -1102,7 +1102,7 @@ FAutoConsoleCommand InvalidateCachedNiagaraScripts(
 
 void ExecuteRebuildNiagaraCachedScripts(const TArray< FString >& Args)
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("fx.RebuildDirtyScripts started.\n"));
+	UE_LOGF(LogConsoleResponse, Display, "fx.RebuildDirtyScripts started.\n");
 
 	// Need to flush the cache to make sure that we have the latest files.
 	FlushShaderFileCache();
@@ -1917,7 +1917,7 @@ void FNiagaraEditorModule::OnPostEngineInit()
 	}
 	else
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("GEditor isn't valid! Particle reset commands will not work for Niagara components!"));
+		UE_LOGF(LogNiagaraEditor, Log, "GEditor isn't valid! Particle reset commands will not work for Niagara components!");
 	}
 
 	// ensure that all cached asset types are fully loaded.
@@ -2899,7 +2899,7 @@ void FNiagaraEditorModule::RegisterMenuExtension_MigrateToUserAssetTags()
 									}
 									else
 									{
-										UE_LOG(LogNiagaraEditor, Warning, TEXT("Didn't find any assets to resave"));
+										UE_LOGF(LogNiagaraEditor, Warning, "Didn't find any assets to resave");
 									}
 								}));
 					}
@@ -3038,7 +3038,7 @@ void FNiagaraEditorModule::GeneratePerfBaselines(TArray<UNiagaraEffectType*>& Ba
 				FNiagaraPerfBaselineStats Stats;
 				EffectType->UpdatePerfBaselineStats(Stats);
 
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Failed to add baseline! %s"), *EffectType->GetName());
+				UE_LOGF(LogNiagaraEditor, Warning, "Failed to add baseline! %ls", *EffectType->GetName());
 			}
 		}
 	}

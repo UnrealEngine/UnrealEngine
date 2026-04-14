@@ -23,8 +23,8 @@ namespace UE::OSC
 		}
 		else
 		{
-			UE_LOG(LogOSC, Warning, TEXT("Failed to parse lead character of OSC packet. "
-				"Lead identifier of '%c' not valid bundle tag ('%s') or message ('%s') identifier."), PacketIdentifier[0], *OSC::BundleTag, *OSC::PathSeparator);
+			UE_LOGF(LogOSC, Warning, "Failed to parse lead character of OSC packet. "
+				"Lead identifier of '%c' not valid bundle tag ('%ls') or message ('%ls') identifier.", PacketIdentifier[0], *OSC::BundleTag, *OSC::PathSeparator);
 			return nullptr;
 		}
 

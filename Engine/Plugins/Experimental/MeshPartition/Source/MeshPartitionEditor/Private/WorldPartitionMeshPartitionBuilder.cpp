@@ -86,7 +86,7 @@ namespace WorldPartitionMeshPartitionBuilderLocals
 
 	void LogBuildProgress(const int32 InTotalSectionNumber, const int32 InTotalNumberOfSectionsToBuild)
 	{
-		UE_LOG(LogMegaMeshEditor, Display, TEXT("[%i / %i] Building compiled sections..."), InTotalSectionNumber, InTotalNumberOfSectionsToBuild);
+		UE_LOGF(LogMegaMeshEditor, Display, "[%i / %i] Building compiled sections...", InTotalSectionNumber, InTotalNumberOfSectionsToBuild);
 	}
 }
 
@@ -109,14 +109,14 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 	WorldPartition = InWorld->GetWorldPartition();
 	if (WorldPartition == nullptr)
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Failed to retrieve WorldPartition, cannot run Mesh Partition Build for World %s."), *InWorld->GetName());
+		UE_LOGF(LogMegaMeshEditor, Error, "Failed to retrieve WorldPartition, cannot run Mesh Partition Build for World %ls.", *InWorld->GetName());
 		return false;
 	}
 
 	MeshPartition::FModifierDescriptorCache* DescriptorCache = UMeshPartitionEditorSubsystem::GetDescriptorCache();
 	if (DescriptorCache == nullptr)
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot access Mesh Partition DescriptorCache, cannot run Mesh Partition Build for World %s."), *InWorld->GetName());
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot access Mesh Partition DescriptorCache, cannot run Mesh Partition Build for World %ls.", *InWorld->GetName());
 		return false;
 	}
 
@@ -126,7 +126,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 	// The BuildKey is a unique identifier to tag all compiled sections built by this build execution (allowing us to remove old ones).
 	const FGuid BuildKey = FGuid::NewGuid();
 
-	UE_LOG(LogMegaMeshEditor, Display, TEXT("Build for World %s (%d Mesh Partitions, BuildKey %.8s)"), *InWorld->GetName(), AllMeshPartitionGuidsInWorld.Num(), *BuildKey.ToString());
+	UE_LOGF(LogMegaMeshEditor, Display, "Build for World %ls (%d Mesh Partitions, BuildKey %.8ls)", *InWorld->GetName(), AllMeshPartitionGuidsInWorld.Num(), *BuildKey.ToString());
 
 	CompiledSectionActorDescGuidsToKeep.Empty();
 	TotalBuiltCompiledSections = 0;
@@ -134,7 +134,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 	TotalReusedCompiledSections = 0;
 	TotalNumberOfSectionsToBuild = WorldPartitionMeshPartitionBuilderLocals::GetTotalNumberOfSectionsToBuild(DescriptorCache);
 
-	UE_LOG(LogMegaMeshEditor, Display, TEXT("[%i / %i] Initializing compiled sections build..."), 0, TotalNumberOfSectionsToBuild);
+	UE_LOGF(LogMegaMeshEditor, Display, "[%i / %i] Initializing compiled sections build...", 0, TotalNumberOfSectionsToBuild);
 	
 	int32 TotalFailedMeshPartitions = 0;
 
@@ -148,13 +148,13 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 		// Note: Not every MeshPartition GUID references a valid mesh partition actor -- for example, there may be stale compiled sections that reference the GUID of old mesh partitions that have since been deleted
 		if ((MeshPartition != nullptr) && !BuildMeshPartition(MeshPartition, BuildKey, *DescriptorCache, InPackageHelper))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("BuildMeshPartition failed for '%s' (%.6s)"), *MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
+			UE_LOGF(LogMegaMeshEditor, Error, "BuildMeshPartition failed for '%ls' (%.6ls)", *MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
 			TotalFailedMeshPartitions++;
 		}
 	}
 
 	// Remove any out-of-date CompiledSections
-	UE_LOG(LogMegaMeshEditor, Display, TEXT("Removing out-of-date compiled sections from World %s"), *InWorld->GetName());
+	UE_LOGF(LogMegaMeshEditor, Display, "Removing out-of-date compiled sections from World %ls", *InWorld->GetName());
 
 	TArray<UPackage*> PackagesToCleanup;
 	int32 TotalRemovedCompiledSections = 0;
@@ -190,7 +190,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 				if (CompiledSection != nullptr)					
 				{
 					const MeshPartition::FCompiledSectionBuildInfo& BuildInfo = CompiledSection->GetBuildInfo();
-					UE_LOG(LogMegaMeshEditor, Display, TEXT("  Deleting compiled section %.6s (BuildKey %.8s, %d Modifiers, Hash %.8s, BuildVariant %s %.8s"),
+					UE_LOGF(LogMegaMeshEditor, Display, "  Deleting compiled section %.6ls (BuildKey %.8ls, %d Modifiers, Hash %.8ls, BuildVariant %ls %.8ls",
 						*ActorDescGuid.ToString(),
 						*BuildInfo.BuildKey.ToString(),
 						BuildInfo.BaseModifierPaths.Num(),
@@ -216,8 +216,8 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 								if (SCCState->IsCheckedOutOther())
 								{
 									// don't attempt to delete if it is exclusively checked out by someone else
-									UE_LOG(LogMegaMeshEditor, Display,
-										TEXT("  Skipping deletion of compiled section %.6s: package '%s' is exclusively checked out by another user (%s)."),
+									UE_LOGF(LogMegaMeshEditor, Display,
+										"  Skipping deletion of compiled section %.6ls: package '%ls' is exclusively checked out by another user (%ls).",
 										*ActorDescGuid.ToString(), *PackageFilename, *SCCState->GetDisplayName().ToString());
 									TotalFailedToRemoveCompiledSections++;
 									return true;
@@ -271,7 +271,7 @@ bool UWorldPartitionMeshPartitionBuilder::RunInternal(UWorld* InWorld, const FCe
 		}
 	}
 
-	UE_LOG(LogMegaMeshEditor, Display, TEXT("Finished Build for World %s (Built %d, Reused %d, Failed %d, Removed %d, Could Not Remove %d Compiled Sections, %d Failed Mesh Partitions)"), *InWorld->GetName(),
+	UE_LOGF(LogMegaMeshEditor, Display, "Finished Build for World %ls (Built %d, Reused %d, Failed %d, Removed %d, Could Not Remove %d Compiled Sections, %d Failed Mesh Partitions)", *InWorld->GetName(),
 		TotalBuiltCompiledSections,
 		TotalReusedCompiledSections,
 		TotalFailedCompiledSections,
@@ -304,7 +304,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 	TSharedPtr<const MeshPartition::FCachedDescriptors> Descriptors = DescriptorCache.GetCachedDescriptors(InMeshPartition);
 	if (!Descriptors.IsValid())
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Could not gather descriptors for the Mesh Partition '%s'"), *InMeshPartition->GetActorNameOrLabel());
+		UE_LOGF(LogMegaMeshEditor, Warning, "Could not gather descriptors for the Mesh Partition '%ls'", *InMeshPartition->GetActorNameOrLabel());
 		return false;
 	}
 	TArrayView<const FCompiledSectionDescriptor> OldCompiledSections = Descriptors->GetCompiledSections();
@@ -316,7 +316,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 	const UMeshPartitionDefinition* MeshPartitionDefinition = InMeshPartition->GetMeshPartitionDefinition();
 	if (MeshPartitionDefinition == nullptr)
 	{
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("No Mesh Partition Definition provided for %s (%.6s), using default settings."), *InMeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
+		UE_LOGF(LogMegaMeshEditor, Verbose, "No Mesh Partition Definition provided for %ls (%.6ls), using default settings.", *InMeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
 		MeshPartitionDefinition = UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
 	}
 	BuildInfo.SetMegaMeshDefinition(MeshPartitionDefinition);
@@ -331,7 +331,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 
 	const FTransform& Transform = InMeshPartition->GetTransform();
 
-	UE_LOG(LogMegaMeshEditor, Display, TEXT("-- %.6s Build Mesh Partition %s (%d Variants, %d Existing Compiled Sections"),
+	UE_LOGF(LogMegaMeshEditor, Display, "-- %.6ls Build Mesh Partition %ls (%d Variants, %d Existing Compiled Sections",
 		*MeshPartitionGUID.ToString(), *InMeshPartition->GetActorNameOrLabel(),
 		BuildVariants.Num(), OldCompiledSections.Num());
 
@@ -373,7 +373,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 
 		BuildInfo.BuildVariantHash = DependencyHash.GetDependentDataHash();
 
-		UE_LOG(LogMegaMeshEditor, Display, TEXT("-- %.6s -- %s Build Variant"), *MeshPartitionGUID.ToString(), *BuildVariant.Name.ToString());
+		UE_LOGF(LogMegaMeshEditor, Display, "-- %.6ls -- %ls Build Variant", *MeshPartitionGUID.ToString(), *BuildVariant.Name.ToString());
 
 		TArrayView<const MeshPartition::FModifierGroup> ModifierGroups = Descriptors->GetModifierGroups(BuildVariant);
 
@@ -436,7 +436,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 		ModifierGroupTasks.Empty();
 		MeshPartitionEditorComponent->ResetGroupRegistry();
 
-		UE_LOG(LogMegaMeshEditor, Display, TEXT("-- %.6s -- %s Finish Variant (Built %d, Reused %d, Failed %d Compiled Sections)"),
+		UE_LOGF(LogMegaMeshEditor, Display, "-- %.6ls -- %ls Finish Variant (Built %d, Reused %d, Failed %d Compiled Sections)",
 			   *MeshPartitionGUID.ToString(), *BuildVariant.Name.ToString(),
 			   BuiltCompiledSections, ReusedCompiledSections, FailedCompiledSections);
 
@@ -450,7 +450,7 @@ bool UWorldPartitionMeshPartitionBuilder::BuildMeshPartition(const AMeshPartitio
 		FWorldPartitionHelpers::DoCollectGarbage();
 	}
 
-	UE_LOG(LogMegaMeshEditor, Display, TEXT("-- %.6s -- Finished Mesh Partition Build (%s)"), *MeshPartitionGUID.ToString(), *InMeshPartition->GetActorNameOrLabel());
+	UE_LOGF(LogMegaMeshEditor, Display, "-- %.6ls -- Finished Mesh Partition Build (%ls)", *MeshPartitionGUID.ToString(), *InMeshPartition->GetActorNameOrLabel());
 	return true;
 }
 
@@ -741,7 +741,7 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 							
 							if (Task.ReuseCompiledSectionActorDescGuids.Num() < TotalStructuralMatches)
 							{
-								UE_LOG(LogMegaMeshEditor, Warning, TEXT("Grid-split reuse: only %d of %d cells have up-to-date hashes, forcing rebuild"),
+								UE_LOGF(LogMegaMeshEditor, Warning, "Grid-split reuse: only %d of %d cells have up-to-date hashes, forcing rebuild",
 									Task.ReuseCompiledSectionActorDescGuids.Num(), TotalStructuralMatches);
 								Task.ReuseCompiledSectionActorDescGuids.Empty();
 							}
@@ -819,7 +819,7 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 
 						if (Task.CompiledSections.IsEmpty())
 						{
-							UE_LOG(LogMegaMeshEditor, Error, TEXT("PrepareCompiledSections produced no sections for modifier group. Skipping."));
+							UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSections produced no sections for modifier group. Skipping.");
 							Task.Result = ETaskResult::BuildFail;
 							Task.State = ETaskState::Completed;
 							NumTasksInFlight--;
@@ -900,7 +900,7 @@ void UWorldPartitionMeshPartitionBuilder::ExecuteModifierGroupTasks(TIndirectArr
 		if (bUpdateLog)
 		{
 			bUpdateLog = false;
-			UE_LOG(LogMegaMeshEditor, Log, TEXT("Sections: %d built, %d reused out of %d total"), SectionsBuilt, SectionsReused, ModifierGroupTasks.Num());
+			UE_LOGF(LogMegaMeshEditor, Log, "Sections: %d built, %d reused out of %d total", SectionsBuilt, SectionsReused, ModifierGroupTasks.Num());
 		}
 		
 		// Tick the engine while we still have remaining tasks to progress engine systems such as PCG and Rendering, allowing them to do work on the GameThread if needed.
@@ -966,7 +966,7 @@ bool UWorldPartitionMeshPartitionBuilder::SavePackages(const TArray<UPackage*>& 
 	if (!InPackageHelper.GetDesiredStatesForModification(PackageNames, PackageNamesToCheckout, PackageNamesToAdd))
 	{
 		const FString FailedPackages = FString::Join(PackageNames, TEXT(", "));
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot save packages because files are exclusively checked out or not at head revision: %s."), *FailedPackages);
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot save packages because files are exclusively checked out or not at head revision: %ls.", *FailedPackages);
 		return false;
 	}
 
@@ -974,7 +974,7 @@ bool UWorldPartitionMeshPartitionBuilder::SavePackages(const TArray<UPackage*>& 
 	if (!InPackageHelper.Checkout(PackageNamesToCheckout))
 	{
 		const FString FailedPackages = FString::Join(PackageNamesToCheckout, TEXT(", "));
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Error checking out packages: %s."), *FailedPackages);
+		UE_LOGF(LogMegaMeshEditor, Error, "Error checking out packages: %ls.", *FailedPackages);
 		return false;
 	}
 
@@ -989,7 +989,7 @@ bool UWorldPartitionMeshPartitionBuilder::SavePackages(const TArray<UPackage*>& 
 
 		if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("Error saving package %s."), *Package->GetName());
+			UE_LOGF(LogMegaMeshEditor, Error, "Error saving package %ls.", *Package->GetName());
 			FailedToSaveNames.Add(Package->GetName());
 			bResult = false;
 		}
@@ -1007,7 +1007,7 @@ bool UWorldPartitionMeshPartitionBuilder::SavePackages(const TArray<UPackage*>& 
 		if (!InPackageHelper.AddToSourceControl(FilteredPackageNamesToAdd))
 		{
 			const FString FailedPackages = FString::Join(FilteredPackageNamesToAdd, TEXT(", "));
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("Error adding packages to source control: %s."), *FailedPackages);
+			UE_LOGF(LogMegaMeshEditor, Error, "Error adding packages to source control: %ls.", *FailedPackages);
 			bResult = false;
 		}
 	}

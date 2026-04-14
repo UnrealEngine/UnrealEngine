@@ -244,7 +244,7 @@ namespace Electra
 						}
 						else
 						{
-							UE_LOG(LogElectraHTTPManager, Error, TEXT("Unknown document size in sub ranged download"));
+							UE_LOGF(LogElectraHTTPManager, Error, "Unknown document size in sub ranged download");
 						}
 					}
 					return 0;
@@ -687,7 +687,7 @@ namespace Electra
 		}
 		else
 		{
-			UE_LOG(LogElectraHTTPManager, Error, TEXT("FElectraHttpManager is not available, cannot create request."));
+			UE_LOGF(LogElectraHTTPManager, Error, "FElectraHttpManager is not available, cannot create request.");
 			return false;
 		}
 	}
@@ -967,7 +967,7 @@ namespace Electra
 		}
 		else
 		{
-			UE_LOG(LogElectraHTTPManager, Error, TEXT("Failed to create an FElectraHttpManager instance."));
+			UE_LOGF(LogElectraHTTPManager, Error, "Failed to create an FElectraHttpManager instance.");
 			return false;
 		}
 	}

@@ -259,7 +259,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogNiagara, Log, TEXT("Failed to generate consistent results for System spawn and update scripts for system %s."), *Options.System->GetFullName());
+					UE_LOGF(LogNiagara, Log, "Failed to generate consistent results for System spawn and update scripts for system %ls.", *Options.System->GetFullName());
 				}
 
 				return false;
@@ -388,7 +388,7 @@ public:
 	{
 		const float ElapsedWallTime = (float)(FPlatformTime::Seconds() - TaskStartTime);
 
-		UE_LOG(LogNiagara, Log, TEXT("Compiling System %s took %f sec (time since issued)."),
+		UE_LOGF(LogNiagara, Log, "Compiling System %ls took %f sec (time since issued).",
 			*Options.System->GetFullName(), ElapsedWallTime);
 
 		if (Options.bGenerateTimingsFile)
@@ -561,7 +561,7 @@ private:
 		switch ((ENiagaraCompilationValidateMode)GNiagaraCompileValidateMode)
 		{
 			case ENiagaraCompilationValidateMode::Warn:
-				UE_LOG(LogNiagara, Warning, TEXT("%s - Failed NiagaraCompile validation %s"), *GetSystemScriptName(Options.System, Script), TestDescription);
+				UE_LOGF(LogNiagara, Warning, "%ls - Failed NiagaraCompile validation %ls", *GetSystemScriptName(Options.System, Script), TestDescription);
 				break;
 
 			case ENiagaraCompilationValidateMode::Ensure:

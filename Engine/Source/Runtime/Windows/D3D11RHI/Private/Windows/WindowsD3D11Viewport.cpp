@@ -62,7 +62,7 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 		static bool bCustomSwapchainLogged = false;
 		if (!bCustomSwapchainLogged)
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("Found a custom swapchain provider: '%s'."), DXGISwapchainProvider->GetProviderName());
+			UE_LOGF(LogD3D11RHI, Log, "Found a custom swapchain provider: '%ls'.", DXGISwapchainProvider->GetProviderName());
 			bCustomSwapchainLogged = true;
 		}
 	}
@@ -106,7 +106,7 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 
 		if (S_OK != DXGIAdapter->EnumOutputs(DisplayIndex, ForcedFullscreenOutput.GetInitReference()))
 		{
-			UE_LOG(LogD3D11RHI, Log, TEXT("Failed to find requested output display (%i)."), DisplayIndex);
+			UE_LOGF(LogD3D11RHI, Log, "Failed to find requested output display (%i).", DisplayIndex);
 			ForcedFullscreenOutput = nullptr;
 			bForcedFullscreenDisplay = false;
 		}
@@ -158,7 +158,7 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 			}
 			else
 			{
-				UE_LOG(LogD3D11RHI, Log, TEXT("FD3D11Viewport::FD3D11Viewport was not able to create stereo SwapChain; Please enable stereo in driver settings."));
+				UE_LOGF(LogD3D11RHI, Log, "FD3D11Viewport::FD3D11Viewport was not able to create stereo SwapChain; Please enable stereo in driver settings.");
 				InD3DRHI->DisableQuadBufferStereo();
 			}
 		}
@@ -217,7 +217,7 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 			}
 			else
 			{
-				UE_LOG(LogD3D11RHI, Log, TEXT("CreateSwapChainForHwnd failed with result '%s' (0x%08X), falling back to legacy CreateSwapChain."),
+				UE_LOGF(LogD3D11RHI, Log, "CreateSwapChainForHwnd failed with result '%ls' (0x%08X), falling back to legacy CreateSwapChain.",
 					*GetD3D11ErrorString(CreateSwapChainForHwndResult, D3DRHI->GetDevice()),
 					CreateSwapChainForHwndResult);
 			}
@@ -251,10 +251,8 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 			{
 				const TCHAR* D3DFormatString = UE::DXGIUtilities::GetFormatString(SwapChainDesc.BufferDesc.Format);
 
-				UE_LOG(LogD3D11RHI, Error,
-					TEXT("CreateSwapChain failed with E_INVALIDARG: \n")
-					TEXT(" Size:%ix%i Format:%s(0x%08X) \n")
-					TEXT(" Windowed:%i SwapEffect:%i Flags: 0x%08X"),
+				UE_LOGF(LogD3D11RHI, Error,
+					"CreateSwapChain failed with E_INVALIDARG: \n" " Size:%ix%i Format:%ls(0x%08X) \n" " Windowed:%i SwapEffect:%i Flags: 0x%08X",
 					SwapChainDesc.BufferDesc.Width, SwapChainDesc.BufferDesc.Height, D3DFormatString, SwapChainDesc.BufferDesc.Format,
 					SwapChainDesc.Windowed, SwapChainDesc.SwapEffect, SwapChainDesc.Flags);
 
@@ -263,11 +261,11 @@ FD3D11Viewport::FD3D11Viewport(FD3D11DynamicRHI* InD3DRHI, HWND InWindowHandle, 
 					HRESULT FormatSupportResult = D3DRHI->GetDevice()->CheckFormatSupport(SwapChainDesc.BufferDesc.Format, &FormatSupport);
 					if (SUCCEEDED(FormatSupportResult))
 					{
-						UE_LOG(LogD3D11RHI, Error, TEXT("CheckFormatSupport(%s): 0x%08x"), D3DFormatString, FormatSupport);
+						UE_LOGF(LogD3D11RHI, Error, "CheckFormatSupport(%ls): 0x%08x", D3DFormatString, FormatSupport);
 					}
 					else
 					{
-						UE_LOG(LogD3D11RHI, Error, TEXT("CheckFormatSupport(%s) failed: 0x%08x"), D3DFormatString, FormatSupportResult);
+						UE_LOGF(LogD3D11RHI, Error, "CheckFormatSupport(%ls) failed: 0x%08x", D3DFormatString, FormatSupportResult);
 					}
 				}
 			}
@@ -324,11 +322,11 @@ inline void EnsureColorSpace(IDXGISwapChain* SwapChain, DXGI_COLOR_SPACE_TYPE Ne
 		if (SUCCEEDED(hr) && (ColorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT))
 		{
 			swapChain3->SetColorSpace1(NewColorSpace);
-			UE_LOG(LogD3D11RHI, Verbose, TEXT("Setting color space on swap chain: %s"), *ColorSpaceName);
+			UE_LOGF(LogD3D11RHI, Verbose, "Setting color space on swap chain: %ls", *ColorSpaceName);
 		}
 		else
 		{
-			UE_LOG(LogD3D11RHI, Error, TEXT("Warning: unable to set color space %s to the swapchain: verify EDisplayOutputFormat / swapchain format"), *ColorSpaceName);
+			UE_LOGF(LogD3D11RHI, Error, "Warning: unable to set color space %ls to the swapchain: verify EDisplayOutputFormat / swapchain format", *ColorSpaceName);
 		}
 	}
 }
@@ -438,7 +436,7 @@ void FD3D11Viewport::ResetSwapChainInternal(bool bIgnoreFocus)
 			}
 			else if (Result != DXGI_ERROR_NOT_CURRENTLY_AVAILABLE && Result != DXGI_STATUS_MODE_CHANGE_IN_PROGRESS)
 			{
-				UE_LOG(LogD3D11RHI, Error, TEXT("IDXGISwapChain::SetFullscreenState returned %08x, unknown error status."), Result);
+				UE_LOGF(LogD3D11RHI, Error, "IDXGISwapChain::SetFullscreenState returned %08x, unknown error status.", Result);
 			}
 		}
 	}

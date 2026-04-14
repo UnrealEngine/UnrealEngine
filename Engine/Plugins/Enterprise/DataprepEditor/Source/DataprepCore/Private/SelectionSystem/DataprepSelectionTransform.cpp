@@ -13,7 +13,7 @@ void UDataprepSelectionTransform::Execute(const TArray<UObject*>& InObjects, TAr
 
 void UDataprepSelectionTransform::OnExecution_Implementation(const TArray<UObject*>& InObjects, TArray<UObject*>& OutObjects)
 {
-	UE_LOG(LogDataprepCore, Error, TEXT("Please override UDataprepSelectionTransform::OnExecution_Implementation."));
+	UE_LOGF(LogDataprepCore, Error, "Please override UDataprepSelectionTransform::OnExecution_Implementation.");
 }
 
 FText UDataprepSelectionTransform::GetDisplayTransformName_Implementation() const
@@ -38,7 +38,7 @@ FText UDataprepSelectionTransform::GetAdditionalKeyword_Implementation() const
 
 void UDataprepRecursiveSelectionTransform::ApplySelectionTransform(const TArray<UObject*>& InObjects, TArray<UObject*>& OutObjects)
 {
-	UE_LOG(LogDataprepCore, Error, TEXT("Please override UDataprepRecursiveSelectionTransform::ApplySelectionTransform."));
+	UE_LOGF(LogDataprepCore, Error, "Please override UDataprepRecursiveSelectionTransform::ApplySelectionTransform.");
 }
 
 void UDataprepRecursiveSelectionTransform::OnExecution_Implementation(const TArray<UObject*>& InObjects, TArray<UObject*>& OutObjects)

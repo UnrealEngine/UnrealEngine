@@ -189,13 +189,13 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 			}
 			else
 			{
-				UE_LOG(LogProceduralVegetation, Warning, TEXT("Invalid Bud found for branch number %i"), Branch->BranchNumber);
+				UE_LOGF(LogProceduralVegetation, Warning, "Invalid Bud found for branch number %i", Branch->BranchNumber);
 			}
 		}
 
 		if (BranchPoints.Num() < 2)
 		{
-			UE_LOG(LogProceduralVegetation, Warning, TEXT("Bud count for Branch number %i is < 2, excluding the branch from collection"), Branch->BranchNumber);
+			UE_LOGF(LogProceduralVegetation, Warning, "Bud count for Branch number %i is < 2, excluding the branch from collection", Branch->BranchNumber);
 			continue;
 		}
 		AllPoints.Add(BranchPoints);
@@ -400,7 +400,7 @@ void FPVGrower::FillBranchesFromCollection(const FManagedArrayCollection& Collec
 			}
 			else
 			{
-				UE_LOG(LogProceduralVegetation, Warning, TEXT("Point Not found for index %i"), BranchPoints[j]);
+				UE_LOGF(LogProceduralVegetation, Warning, "Point Not found for index %i", BranchPoints[j]);
 			}
 		}
 
@@ -494,7 +494,7 @@ void FPVGrower::PrintPoints( UPVGrowerData* Skeleton)
 {
 	for (auto Point : Skeleton->Points)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Position %s"), *Point->Position.ToString());
+		UE_LOGF(LogTemp, Log, "Position %ls", *Point->Position.ToString());
 	}
 }
 
@@ -682,7 +682,7 @@ void FPVGrower::ProcessPointLightData(UPVGrowerData* Skeleton, const TArray<FPVP
 	        	}
 	        	else
 	        	{
-	        		UE_LOG(LogProceduralVegetation, Log, TEXT("Child Light not found for Child Branch %i"), Child);
+	        		UE_LOGF(LogProceduralVegetation, Log, "Child Light not found for Child Branch %i", Child);
 	        	}
 	        }
 	        
@@ -739,14 +739,14 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSproutCandidates(UPVGrowerData* Skeleton)
 		const FPVBudStatus& Status = Point->Bud.Status;
 		/*Point->Bud.Development.BudAge = Point->Bud.Development.BudAge + 1;
 		Point->Bud.Development.BranchAge = Point->Bud.Development.BranchAge + 1;*/
-		/*UE_LOG(LogTemp, Log, TEXT("SproutCandidates:: Point Position %s , Dormant %i Triggered %i Inactive %i"),
+		/*UE_LOGF(LogTemp, Log, "SproutCandidates:: Point Position %ls , Dormant %i Triggered %i Inactive %i",
 			*Point->Position.ToString(), Status.Dormant, Status.Inactive, Status.Triggered);*/
 		if (Status.Dormant == 1  && Status.Triggered == 0 && Status.Inactive == 0)
 		{
 			if (Point->VisAgeSenescen == 0)
 			{
 				SproutCandidates.Add(Point);
-				/*UE_LOG(LogTemp, Log, TEXT("SproutCandidate Position %s"), *Point->Position.ToString());*/
+				/*UE_LOGF(LogTemp, Log, "SproutCandidate Position %ls", *Point->Position.ToString());*/
 			}
 		}
 	}
@@ -874,7 +874,7 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSprouts(const FPVGrowerParams& InGrowerPa
 				}
 			}
 
-			/*UE_LOG(LogTemp, Log, TEXT("ApicalPriorityRandom %f ApicalPriorityMultiplier %f ApicalPriority %f ApicalPriorityGradient %f Point %s bSprout %i BudNumber %i RelativeLFR %f"),
+			/*UE_LOGF(LogTemp, Log, "ApicalPriorityRandom %f ApicalPriorityMultiplier %f ApicalPriority %f ApicalPriorityGradient %f Point %ls bSprout %i BudNumber %i RelativeLFR %f",
 				ApicalPriorityRandom, ApicalPriorityMultiplier, ApicalPriority, ApicalPriorityGradient, *Point->Position.ToString(), (int)bIsSprout, Point->Bud.BudNumber, RelativeLFR);*/
 
 			float CodominantRandom = RandomStream.FRand();
@@ -931,7 +931,7 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSprouts(const FPVGrowerParams& InGrowerPa
 				bIsSprout = false;
 			}
 
-			/*UE_LOG(LogTemp, Log, TEXT("AxillaryRandom %f AxillaryPriorityMultiplier %f AxillaryPriority %f AxillaryPriorityGradient %f Point %s bSprout %i BudNumber %i RelativeLFR %f"),
+			/*UE_LOGF(LogTemp, Log, "AxillaryRandom %f AxillaryPriorityMultiplier %f AxillaryPriority %f AxillaryPriorityGradient %f Point %ls bSprout %i BudNumber %i RelativeLFR %f",
 				AxillaryRandom, AxillaryPriorityMultiplier, AxillaryPriority, AxillaryPriorityGradient, *Point->Position.ToString(), (int)bIsSprout, Point->Bud.BudNumber, RelativeLFR);
 				*/
 
@@ -940,7 +940,7 @@ TArray<UPVGrowerPoint*> FPVGrower::FindSprouts(const FPVGrowerParams& InGrowerPa
 		if (bIsSprout)
 		{
 			Sprouts.Add(Point);
-			//UE_LOG(LogTemp, Log, TEXT("Sprout Position %s"), *Point->Position.ToString());
+			//UE_LOGF(LogTemp, Log, "Sprout Position %ls", *Point->Position.ToString());
 		}
 	}
 
@@ -1097,13 +1097,13 @@ void FPVGrower::ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<
 			{
 				float AxilDegree = PhyllotaxyLocal.AxilAngle;
 				FVector CrossVec = FVector::CrossProduct(NextApicalDirection,NextAxillaryDirection);
-				//UE_LOG(LogProceduralVegetation, Log, TEXT("CrossVec : %s" ), *CrossVec.ToString());
+				//UE_LOGF(LogProceduralVegetation, Log, "CrossVec : %ls", *CrossVec.ToString());
 				//CrossVec = !bInvert ? CrossVec :-CrossVec;
 				float StaggerAmount = FMath::DegreesToRadians((90.0 - AxilDegree) * PhyllotaxyLocal.Stagger);
 				FQuat Rotation = FQuat(CrossVec,StaggerAmount);
 				NextApicalDirection = Rotation.RotateVector(NextApicalDirection);
-				//UE_LOG(LogProceduralVegetation, Log, TEXT("Stagger Amount : %f , NextApicalDirection : %s , Sprout->Bud.Direction.Axillary : %s , NextAxillaryDirection : %s") , StaggerAmount, *NextApicalDirection.ToString(), *Sprout->Bud.Direction.Axillary.ToString(), *NextAxillaryDirection.ToString());
-				//UE_LOG(LogProceduralVegetation, Log, TEXT("Stagger Amount : %f , NextApicalDirection : %s , Sprout->Bud.Direction.Apical : %s , NextAxillaryDirection : %s") , StaggerAmount, *NextApicalDirection.ToString(), *Sprout->Bud.Direction.Apical.ToString(), *NextAxillaryDirection.ToString());
+				//UE_LOGF(LogProceduralVegetation, Log, "Stagger Amount : %f , NextApicalDirection : %ls , Sprout->Bud.Direction.Axillary : %ls , NextAxillaryDirection : %ls" , StaggerAmount, *NextApicalDirection.ToString(), *Sprout->Bud.Direction.Axillary.ToString(), *NextAxillaryDirection.ToString());
+				//UE_LOGF(LogProceduralVegetation, Log, "Stagger Amount : %f , NextApicalDirection : %ls , Sprout->Bud.Direction.Apical : %ls , NextAxillaryDirection : %ls" , StaggerAmount, *NextApicalDirection.ToString(), *Sprout->Bud.Direction.Apical.ToString(), *NextAxillaryDirection.ToString());
 			}
 
 			//Apical Randomness
@@ -1146,9 +1146,9 @@ void FPVGrower::ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<
 			
 			Sprout->NextUpVector = NextUpVector;
 
-			//UE_LOG(LogProceduralVegetation, Log, TEXT("NextAxillaryDirection Before : %s" ), *NextAxillaryDirection.ToString());
+			//UE_LOGF(LogProceduralVegetation, Log, "NextAxillaryDirection Before : %ls", *NextAxillaryDirection.ToString());
 			NextAxillaryDirection = RotationDihedral.RotateVector(NextAxillaryDirection);
-			//UE_LOG(LogProceduralVegetation, Log, TEXT("NextAxillaryDirection After : %s" ), *NextAxillaryDirection.ToString());
+			//UE_LOGF(LogProceduralVegetation, Log, "NextAxillaryDirection After : %ls", *NextAxillaryDirection.ToString());
 			
 			Sprout->NextAxillaryDirection = NextAxillaryDirection;
 
@@ -1194,7 +1194,7 @@ void FPVGrower::ApicalGrowthCycle(const FPVGrowerParams& InGrowerParams, TArray<
 			NewPoint->Neighbors.Add(Sprout);
 			Skeleton->AddPoint(NewPoint, Sprout->Primitive);
 
-			//UE_LOG(LogTemp, Log, TEXT("NewPoint Position %s"), *NewPoint->Position.ToString());
+			//UE_LOGF(LogTemp, Log, "NewPoint Position %ls", *NewPoint->Position.ToString());
 		}
 	}
 }
@@ -1399,7 +1399,7 @@ void FPVGrower::AxillaryGrowthCycle(const FPVGrowerParams& InGrowerParams, TArra
 				Primitive->BranchParentNumber = BranchNumber;
 				Primitive->BranchSourceBudNumber = Bud.BudNumber;
 
-				//UE_LOG(LogProceduralVegetation, Log, TEXT("Source Bud Number : %i Apical : %s NewBud Number : %i Apical : %s"), Bud.BudNumber, *Bud.Direction.Apical.ToString(), NewPoint->Bud.BudNumber, *NewPoint->Bud.Direction.Apical.ToString());
+				//UE_LOGF(LogProceduralVegetation, Log, "Source Bud Number : %i Apical : %ls NewBud Number : %i Apical : %ls", Bud.BudNumber, *Bud.Direction.Apical.ToString(), NewPoint->Bud.BudNumber, *NewPoint->Bud.Direction.Apical.ToString());
 				Primitive->PlantNumber = Sprout->Primitive->BranchNumber;
 				Primitive->Parents = Parents;
 				Primitive->PlantNumber=  Sprout->Primitive->PlantNumber;
@@ -1615,7 +1615,7 @@ void FPVGrower::PostGrowth(const FPVGrowerParams& InGrowerParams, UPVGrowerData*
 
 	/*for (auto Bud : NewBuds)
 	{
-		UE_LOG(LogProceduralVegetation, Log, TEXT("New Bud : %i"), Bud->Bud.BudNumber);
+		UE_LOGF(LogProceduralVegetation, Log, "New Bud : %i", Bud->Bud.BudNumber);
 	}*/
 
 	/*for (auto Point : Skeleton->Points)
@@ -1623,14 +1623,14 @@ void FPVGrower::PostGrowth(const FPVGrowerParams& InGrowerParams, UPVGrowerData*
 		Point->Neighbors.Sort();
 		for(auto N : Point->Neighbors)
 		{
-			UE_LOG(LogProceduralVegetation, Log, TEXT("Bud : %i : AssignedNeighbor : %i"), Point->Bud.BudNumber, N->Bud.BudNumber);
+			UE_LOGF(LogProceduralVegetation, Log, "Bud : %i : AssignedNeighbor : %i", Point->Bud.BudNumber, N->Bud.BudNumber);
 		}
 
 		TArray<UPlantSkeletonPoint*> Negibhours = FindNegibhours(Point, Skeleton);
 		Negibhours.Sort();
 		for(auto N : Negibhours)
 		{
-			UE_LOG(LogProceduralVegetation, Log, TEXT("Bud : %i : FoundNeighbor : %i"), Point->Bud.BudNumber, N->Bud.BudNumber);
+			UE_LOGF(LogProceduralVegetation, Log, "Bud : %i : FoundNeighbor : %i", Point->Bud.BudNumber, N->Bud.BudNumber);
 		}
 	}*/
 	//
@@ -1845,7 +1845,7 @@ void FPVGrower::ApplyGravityWeight(UPVGrowerData* Skeleton, const FPVGrowerGravi
 		PointGravityAttribute.Generation = Bud.Development.Generation;
 		PointGravityAttribute.BudAge = Bud.Development.BudAge;
 		PointGravityAttribute.LeafWeight = Bud.HormoneLevels.Ethylene < InLeafGrowth.EthyleneThreshold ? (InGravityParams.LeafWeight * 0.1) : 0;
-		//UE_LOG(LogProceduralVegetation, Log, TEXT("LeafWeight %f for BudNumber %i  Bud.HormoneLevels.Ethylene %f Leaf Growth Ethylene %f Param LeafWeight %f"), PointGravityAttribute.LeafWeight,Bud.BudNumber, Bud.HormoneLevels.Ethylene, LeafGrowth.Ethylene, GravityParams.LeafWeight);
+		//UE_LOGF(LogProceduralVegetation, Log, "LeafWeight %f for BudNumber %i  Bud.HormoneLevels.Ethylene %f Leaf Growth Ethylene %f Param LeafWeight %f", PointGravityAttribute.LeafWeight,Bud.BudNumber, Bud.HormoneLevels.Ethylene, LeafGrowth.Ethylene, GravityParams.LeafWeight);
 		PointGravityAttribute.Position = Point->Position;
 		PointGravityAttribute.Direction = Bud.Direction.Apical;
 		PointGravityAttribute.Up = Bud.Direction.UpVector;
@@ -1902,7 +1902,7 @@ void FPVGrower::ComputeGravity(UPVGrowerData* Skeleton, TArray<FPVPointGravityAt
 			bool bValidNextIndex = NextPointIndex != INDEX_NONE && GravityAttributes.IsValidIndex(NextPointIndex);
 			bool bValidPreviousIndex = PrevPointIndex != INDEX_NONE && GravityAttributes.IsValidIndex(PrevPointIndex);
 			
-			//UE_LOG(LogProceduralVegetation, Log, TEXT("BudNumber : %i") , PointIndex + 1);
+			//UE_LOGF(LogProceduralVegetation, Log, "BudNumber : %i" , PointIndex + 1);
 			if (!GravityAttributes.IsValidIndex(PointIndex))
 			{
 				continue;
@@ -1952,27 +1952,27 @@ FQuat FPVGrower::CreateGravityMatrix(const FPVPointGravityAttribute& Attribute, 
 	const float AdjustedLength = ClampedLength * GravityDot;
     
 	const float RelativeAge = FMath::GetMappedRangeValueClamped(FVector2f(0,InGravityParams.CellDevelopmentTime), FVector2f(0,1) ,Attribute.BudAge);
-	//UE_LOG(LogProceduralVegetation, Log, TEXT("RelativeAge %f BudAge %i CellDevTime %f") , RelativeAge, Attribute.BudAge, GravityParams.CellDevelopmentTime);
+	//UE_LOGF(LogProceduralVegetation, Log, "RelativeAge %f BudAge %i CellDevTime %f" , RelativeAge, Attribute.BudAge, GravityParams.CellDevelopmentTime);
 	const float ModulusOfElasticity = FMath::GetMappedRangeValueClamped(FVector2f(0,1),FVector2f(InGravityParams.CellDensity.GetLowerBoundValue(),InGravityParams.CellDensity.GetUpperBoundValue()) , RelativeAge);
 	const float PointLoad = ((Attribute.Weight * InGravityParams.CellWeight) + Attribute.LeafWeight) * (InGravityParams.GravitationalForce * Attribute.GravityOverride);
-	//UE_LOG(LogProceduralVegetation, Log, TEXT("PointLoad %f") , PointLoad);
+	//UE_LOGF(LogProceduralVegetation, Log, "PointLoad %f" , PointLoad);
 	
-	//UE_LOG(LogProceduralVegetation, Log, TEXT("Weight %f Cell Weight %f LeafWeight %f GForce %f GOverride %f") , Attribute.Weight, GravityParams.CellWeight, Attribute.LeafWeight, GravityParams.GravitationalForce, Attribute.GravityOverride);
+	//UE_LOGF(LogProceduralVegetation, Log, "Weight %f Cell Weight %f LeafWeight %f GForce %f GOverride %f" , Attribute.Weight, GravityParams.CellWeight, Attribute.LeafWeight, GravityParams.GravitationalForce, Attribute.GravityOverride);
 	const float MomentOfInertia = FMath::Pow(0.5 * PI * Attribute.Radius,4);
-	//UE_LOG(LogProceduralVegetation, Log, TEXT("Radius %f"), Attribute.Radius);
+	//UE_LOGF(LogProceduralVegetation, Log, "Radius %f", Attribute.Radius);
     
 	const float Force = FMath::Pow((PointLoad * AdjustedLength), 3);
 	const float Resistance = 3 * (ModulusOfElasticity * MomentOfInertia);
 	const float Displacement = Force / Resistance;
 
-	//UE_LOG(LogProceduralVegetation, Log, TEXT("Force %f Resistance %f ModulusOfElasticity %f MomentOfInertia %f PointLoad %f AdjustedLength %f"), Force, Resistance,ModulusOfElasticity, MomentOfInertia, PointLoad, AdjustedLength);
-	//UE_LOG(LogProceduralVegetation, Log, TEXT("Displacement %f Segment Length : %f Displacement / Seg length : %f Asin %f"), Displacement, Attribute.Length , Displacement / Attribute.Length , FMath::Asin(Displacement / Attribute.Length));
+	//UE_LOGF(LogProceduralVegetation, Log, "Force %f Resistance %f ModulusOfElasticity %f MomentOfInertia %f PointLoad %f AdjustedLength %f", Force, Resistance,ModulusOfElasticity, MomentOfInertia, PointLoad, AdjustedLength);
+	//UE_LOGF(LogProceduralVegetation, Log, "Displacement %f Segment Length : %f Displacement / Seg length : %f Asin %f", Displacement, Attribute.Length , Displacement / Attribute.Length , FMath::Asin(Displacement / Attribute.Length));
 	
 	FVector RotationAxis = FVector::CrossProduct(Attribute.Direction,FVector(0, 0,-1));
 	RotationAxis.Normalize();
 	
 	float RotationAngle = FMath::Clamp(FMath::Asin(Displacement/ClampedLength),0,0.5);
-	//UE_LOG(LogProceduralVegetation, Log, TEXT("Gravity:: Dir %s RotationAxis : %s RotationAngle : %f"), *Attribute.Direction.ToString(), *RotationAxis.ToString() , RotationAngle);
+	//UE_LOGF(LogProceduralVegetation, Log, "Gravity:: Dir %ls RotationAxis : %ls RotationAngle : %f", *Attribute.Direction.ToString(), *RotationAxis.ToString() , RotationAngle);
 	return FQuat(RotationAxis, RotationAngle);
 }
 
@@ -1983,7 +1983,7 @@ void FPVGrower::RotateChildPoints(UPVGrowerData* Skeleton, TArray<FPVPointGravit
 	for (int i=ChildPoints.Num() -2 ; i >= 0; i--)
 	{
 		const int Point = Skeleton->GetPointIndex(ChildPoints[i]);
-		//UE_LOG(LogProceduralVegetation, Log, TEXT("Gravity::RotateChildPoints Child BudNumber %i Quat %s"), Point + 1 , *Quat.ToString());
+		//UE_LOGF(LogProceduralVegetation, Log, "Gravity::RotateChildPoints Child BudNumber %i Quat %ls", Point + 1 , *Quat.ToString());
 		if (GravityAttributes.IsValidIndex(Point))
 		{
 			FPVPointGravityAttribute& ChildAttribute = GravityAttributes[Point];
@@ -2062,7 +2062,7 @@ void FPVGrower::AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGr
 			{
 				NextPointIndex = Skeleton->GetPointIndex(Points[J + 1]);
 			}
-			//UE_LOG(LogProceduralVegetation, Log, TEXT("AttributeAccumulation Point %i"), BranchPoint);
+			//UE_LOGF(LogProceduralVegetation, Log, "AttributeAccumulation Point %i", BranchPoint);
 			if (Skeleton->Points.IsValidIndex(PointIndex) && GravityAttributes.IsValidIndex(PointIndex))
 			{
 				UPVGrowerPoint* Point = Skeleton->Points[PointIndex];
@@ -2106,7 +2106,7 @@ void FPVGrower::AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGr
 				if (!bHitGround)
 				{
 					AccumulatedWeight = GravityAttributes[PointIndex].Weight + PrevWeight;
-					//UE_LOG(LogProceduralVegetation, Log, TEXT("AccumulatedWeight %f Weight %f PrevWeight %f"), AccumulatedWeight, GravityAttributes[PointIndex].Weight, PrevWeight);
+					//UE_LOGF(LogProceduralVegetation, Log, "AccumulatedWeight %f Weight %f PrevWeight %f", AccumulatedWeight, GravityAttributes[PointIndex].Weight, PrevWeight);
 					AccumulatedLeafWeight = GravityAttributes[PointIndex].LeafWeight + (PrevLeafWeight/ (J+1*2));
 				}
             
@@ -2121,7 +2121,7 @@ void FPVGrower::AttributeAccumulation(UPVGrowerData* Skeleton, TArray<FPVPointGr
 				{
 					ChildStr = FString::Format(TEXT("{0} {1}"), {ChildStr, Child});
 				}
-				//UE_LOG(LogProceduralVegetation, Log , TEXT("ChildPoints[%i] %s"), PointIndex, *ChildStr)
+				//UE_LOGF(LogProceduralVegetation, Log , "ChildPoints[%i] %ls", PointIndex, *ChildStr)
 				J++;
 			}
 		}
@@ -2195,7 +2195,7 @@ void FPVGrower::GravityBreakRoot(UPVGrowerData* Skeleton, TArray<int32>& BrokenP
 			float GravitationalPressure = FirstBud.LateralMeristem.ParentDot - GravityParentChildDot;
 			GravitationalPressure += (FirstBud.LateralMeristem.Degredation * 1);
 
-			//UE_LOG(LogProceduralVegetation, Log, TEXT("BudNumber %i GravitationalPressure %f , ParentDot %f GravityParentChildDot %f FirstBud.Direction.Apical %s RootBud.Direction.Apical %s (1 - GravityParams.BranchWeightBreakThreshold) %f"),RootPoint->Bud.BudNumber, GravitationalPressure, FirstBud.LateralMeristem.ParentDot, GravityParentChildDot, *FirstBud.Direction.Apical.ToString(), *RootBud.Direction.Apical.ToString(), (1.0 - GravityParams.BranchWeightBreakThreshold));
+			//UE_LOGF(LogProceduralVegetation, Log, "BudNumber %i GravitationalPressure %f , ParentDot %f GravityParentChildDot %f FirstBud.Direction.Apical %ls RootBud.Direction.Apical %ls (1 - GravityParams.BranchWeightBreakThreshold) %f",RootPoint->Bud.BudNumber, GravitationalPressure, FirstBud.LateralMeristem.ParentDot, GravityParentChildDot, *FirstBud.Direction.Apical.ToString(), *RootBud.Direction.Apical.ToString(), (1.0 - GravityParams.BranchWeightBreakThreshold));
 			if (GravitationalPressure >= (1.0 - InGravityParams.BranchWeightBreakThreshold))
 			{
 				BrokenPrimitives.Add(Primitive->BranchNumber);
@@ -2498,7 +2498,7 @@ void FPVGrower::AdoptOrphanPoints(UPVGrowerData* Skeleton, UPVGrowerPrimitive* A
 	UPVGrowerPoint* LastPoint = Skeleton->GetPoint(LastBudNumber);
 	if(!LastPoint)
 	{
-		//UE_LOG(LogProceduralVegetation, Log, TEXT("Can not find Point for bud number %i in Grower Adopt Orphan Points."), LastBudNumber);
+		//UE_LOGF(LogProceduralVegetation, Log, "Can not find Point for bud number %i in Grower Adopt Orphan Points.", LastBudNumber);
 		return;
 	}
 
@@ -2679,13 +2679,13 @@ TArray<UPVGrowerPrimitive*> FPVGrower::GetGenerationalSortedPrimitives(UPVGrower
 	
 	GenerationalPrimitives.GetKeys(Primitives);
 
-	//UE_LOG(LogProceduralVegetation, Log, TEXT(" Generational Sorting Started"));
+	//UE_LOGF(LogProceduralVegetation, Log, " Generational Sorting Started");
 	for (auto Primitive : Primitives)
 	{
 		UPVGrowerPoint* Point = Skeleton->GetPoint(Primitive->BranchBuds[1]);
-		//UE_LOG(LogProceduralVegetation, Log, TEXT(" Generational Sorting: Branch Number %i, Generation Number %i"),Primitive->BranchNumber, Point->Bud.Development.Generation );
+		//UE_LOGF(LogProceduralVegetation, Log, " Generational Sorting: Branch Number %i, Generation Number %i",Primitive->BranchNumber, Point->Bud.Development.Generation );
 	}
-	//UE_LOG(LogProceduralVegetation, Log, TEXT(" Generational Sorting Ended"));
+	//UE_LOGF(LogProceduralVegetation, Log, " Generational Sorting Ended");
 	return Primitives;
 }
 

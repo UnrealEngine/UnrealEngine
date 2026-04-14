@@ -102,7 +102,7 @@ void FDisplayClusterLaunchEditorModule::EnsureMultiUserDiscovery()
 			bDidStartDiscovery = true;
 		}
 	}
-	UE_CLOG(!bDidStartDiscovery, LogDisplayClusterLaunchEditor, Error, TEXT("Unable to start Multi-user discovery process."));
+	UE_CLOGF(!bDidStartDiscovery, LogDisplayClusterLaunchEditor, Error, "Unable to start Multi-user discovery process.");
 }
 
 void FDisplayClusterLaunchEditorModule::StopMultiUserDiscovery()
@@ -214,7 +214,7 @@ void FDisplayClusterLaunchEditorModule::FindOrLaunchConcertServer()
 	const TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
 	if (!ConcertSyncClient)
 	{
-		UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: The ConcertSyncClient could not be found. Please check the output log for errors and try again."), __FUNCTION__);
+		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: The ConcertSyncClient could not be found. Please check the output log for errors and try again.", __FUNCTION__);
 		return;
 	}
 
@@ -286,7 +286,7 @@ void FDisplayClusterLaunchEditorModule::OnServersAssumedReady()
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterLaunchEditor, Warning, TEXT("%hs: OnServersAssumedReady was called when ConcertServerRequestStatus was None."), __FUNCTION__);
+		UE_LOGF(LogDisplayClusterLaunchEditor, Warning, "%s: OnServersAssumedReady was called when ConcertServerRequestStatus was None.", __FUNCTION__);
 	}
 }
 
@@ -296,7 +296,7 @@ void FDisplayClusterLaunchEditorModule::FindAppropriateServer()
 	const TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
 	if (!ConcertSyncClient)
 	{
-		UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: The ConcertSyncClient could not be found. Please check the output log for errors and try again."), __FUNCTION__);
+		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: The ConcertSyncClient could not be found. Please check the output log for errors and try again.", __FUNCTION__);
 	}
 
 
@@ -314,7 +314,7 @@ void FDisplayClusterLaunchEditorModule::FindAppropriateServer()
 		// The list of known servers must contain the connected session.
 		if (!Server)
 		{
-			UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: The list of known servers does not contain the connected session. Please check the output log for errors and try again."), __FUNCTION__);
+			UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: The list of known servers does not contain the connected session. Please check the output log for errors and try again.", __FUNCTION__);
 			return;
 		}
 		CachedConcertSessionName = ConcertClientSession->GetName();
@@ -341,7 +341,7 @@ void FDisplayClusterLaunchEditorModule::FindAppropriateServer()
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: Servers exist but a matching server was not found. Try connecting to a server and session manually."), __FUNCTION__);
+		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: Servers exist but a matching server was not found. Try connecting to a server and session manually.", __FUNCTION__);
 	}
 }
 
@@ -370,7 +370,7 @@ void FDisplayClusterLaunchEditorModule::ConnectToSession()
 		ConcertClient->Configure(AutoConnectConfig);
 		if (!ConcertClient->IsConfigured())
 		{
-			UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: The ConcertSyncClient is not configured. Please check the output log for errors and try again."), __FUNCTION__);
+			UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: The ConcertSyncClient is not configured. Please check the output log for errors and try again.", __FUNCTION__);
 			return;
 		}
 		
@@ -383,7 +383,7 @@ void FDisplayClusterLaunchEditorModule::ConnectToSession()
 		else
 		{
 			ConcertClient->Configure(CurrentConfig);
-			UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("Unable to start Multi-user auto connect routines."));
+			UE_LOGF(LogDisplayClusterLaunchEditor, Error, "Unable to start Multi-user auto connect routines.");
 		}
 	}
 }
@@ -401,7 +401,7 @@ void FDisplayClusterLaunchEditorModule::TryLaunchDisplayClusterProcess()
 
 	if (!DoesCurrentWorldHaveDisplayClusterConfig())
 	{
-		UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: Unable to launch nDisplay because there are no valid nDisplay configurations in the world."), __FUNCTION__);
+		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: Unable to launch nDisplay because there are no valid nDisplay configurations in the world.", __FUNCTION__);
 		return;
 	}
 	
@@ -420,7 +420,7 @@ void FDisplayClusterLaunchEditorModule::TryLaunchDisplayClusterProcess()
 
 void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 {		
-	UE_LOG(LogDisplayClusterLaunchEditor, Log, TEXT("%hs: Launching nDisplay processes..."), __FUNCTION__);
+	UE_LOGF(LogDisplayClusterLaunchEditor, Log, "%s: Launching nDisplay processes...", __FUNCTION__);
 
 	// Open a modal to prompt for save, if dirty. Yes = Save & Continue. No = Continue Without Saving. Cancel = Stop Opening Assets.
 
@@ -477,7 +477,7 @@ void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 		const FString FilePath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT(""), TEXT(".ndisplay"));
 		if (!ensureAlways(IDisplayClusterConfiguration::Get().SaveConfig(ConfigDataToUse, FilePath)))
 		{
-			UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: Unable to launch nDisplay because the selected nDisplay Configuration could not be saved to a .ndisplay file. See the log for more information."), __FUNCTION__);
+			UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: Unable to launch nDisplay because the selected nDisplay Configuration could not be saved to a .ndisplay file. See the log for more information.", __FUNCTION__);
 			return;
 		}
 	
@@ -485,7 +485,7 @@ void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: Unable to launch nDisplay because the selected nDisplay Config Actor could not be resolved or does not exist in the current level."), __FUNCTION__);
+		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: Unable to launch nDisplay because the selected nDisplay Config Actor could not be resolved or does not exist in the current level.", __FUNCTION__);
 		return;
 	}
 
@@ -582,7 +582,7 @@ void FDisplayClusterLaunchEditorModule::LaunchDisplayClusterProcess()
 				*Project, *Map, *LogFileName, *ConcatenatedCommandLineArguments,
 				*ConcatenatedConsoleCommands, *FString::Join(DPCvars, TEXT(",")), *ConcatenatedLogCommands
 		);
-		UE_LOG(LogDisplayClusterLaunchEditor, Log, TEXT("Full Command: %s %s"), *EditorBinary, *Params);
+		UE_LOGF(LogDisplayClusterLaunchEditor, Log, "Full Command: %ls %ls", *EditorBinary, *Params);
 		void* WritePipe = nullptr;
 		ActiveDisplayClusterProcesses.Add(
 			FPlatformProcess::CreateProc(
@@ -837,7 +837,7 @@ void FDisplayClusterLaunchEditorModule::GetProjectSettingsArguments(
 			}
 			else
 			{
-				UE_LOG(LogDisplayClusterLaunchEditor, Warning, TEXT("%hs: The specified Console Variables Asset was not valid: %s."), __FUNCTION__, *InAssetSoftPath.GetAssetName());
+				UE_LOGF(LogDisplayClusterLaunchEditor, Warning, "%s: The specified Console Variables Asset was not valid: %ls.", __FUNCTION__, *InAssetSoftPath.GetAssetName());
 			}
 		}
 	};
@@ -1021,7 +1021,7 @@ void FDisplayClusterLaunchEditorModule::SelectFirstNode(ADisplayClusterRootActor
 	InConfig->GetConfigData()->Cluster->Nodes.GenerateKeyArray(NodeNames);
 	if (NodeNames.Num() == 0)
 	{
-		UE_LOG(LogDisplayClusterLaunchEditor, Error, TEXT("%hs: Unable to launch nDisplay because there are no nDisplay nodes in the selected nDisplay Config named '%s'."), __FUNCTION__, *InConfig->GetActorNameOrLabel());
+		UE_LOGF(LogDisplayClusterLaunchEditor, Error, "%s: Unable to launch nDisplay because there are no nDisplay nodes in the selected nDisplay Config named '%ls'.", __FUNCTION__, *InConfig->GetActorNameOrLabel());
 		return;
 	}
 		
@@ -1038,9 +1038,9 @@ void FDisplayClusterLaunchEditorModule::SelectFirstNode(ADisplayClusterRootActor
 	if (SelectedDisplayClusterConfigActorNodes.Num() == 0)
 	{
 		const FString& NodeName = NodeNames[0];
-		UE_LOG(LogDisplayClusterLaunchEditor, Verbose, TEXT("%hs: Selected nDisplay nodes were not found on the selected DisplayClusterRootActor. We will select the first valid node."), __FUNCTION__);
+		UE_LOGF(LogDisplayClusterLaunchEditor, Verbose, "%s: Selected nDisplay nodes were not found on the selected DisplayClusterRootActor. We will select the first valid node.", __FUNCTION__);
 		SelectedDisplayClusterConfigActorNodes.Add(NodeName);
-		UE_LOG(LogDisplayClusterLaunchEditor, Verbose, TEXT("%hs: Adding first valid node named '%s' to selected nodes."), __FUNCTION__, *NodeName);
+		UE_LOGF(LogDisplayClusterLaunchEditor, Verbose, "%s: Adding first valid node named '%ls' to selected nodes.", __FUNCTION__, *NodeName);
 	}
 
 	// Set the primary node to be the first in the list

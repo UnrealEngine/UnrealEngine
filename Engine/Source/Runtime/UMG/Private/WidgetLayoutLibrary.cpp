@@ -390,7 +390,7 @@ FWidgetDesignTimeInfo UWidgetLayoutLibrary::GetDesignTimeInfo(const UWidget* Wid
 	// Validate that the caller is in a design-time preview context.
 	if (!Widget || !Widget->IsDesignTime())
 	{
-		UE_LOG(LogUMG, Error, TEXT("GetDesignTimeInfo() called outside of a design-time preview. This function should only be called from PreConstruct in the UMG Designer."));
+		UE_LOGF(LogUMG, Error, "GetDesignTimeInfo() called outside of a design-time preview. This function should only be called from PreConstruct in the UMG Designer.");
 		return Info;
 	}
 

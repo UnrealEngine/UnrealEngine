@@ -226,7 +226,7 @@ void UMixSettings::SetMeshInternal(RenderMeshPtr mesh, int meshType, FVector sca
 
 		for (auto pair : materialsForTextureSets)
 		{
-			UE_LOG(LogMesh, Log, TEXT("Mesh Key : %d : Count : %d"), pair.Key, pair.Value.Num());
+			UE_LOGF(LogMesh, Log, "Mesh Key : %d : Count : %d", pair.Key, pair.Value.Num());
 		}
 
 		TArray<int> textureSets;

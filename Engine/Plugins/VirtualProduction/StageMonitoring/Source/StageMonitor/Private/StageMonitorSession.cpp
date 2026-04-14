@@ -27,7 +27,7 @@ void FStageMonitorSession::HandleDiscoveredProvider(const FGuid& Identifier, con
 		//Look for a matching lost/disconnected provider from the same machine + same stage
 		if (Other.Descriptor.MachineName == Descriptor.MachineName && Other.Descriptor.FriendlyName == Descriptor.FriendlyName && Other.Descriptor.RolesStringified == Descriptor.RolesStringified)
 		{
-			UE_LOG(LogStageMonitor, VeryVerbose, TEXT("Old provider recovered, %s - (%s (%d)) with roles '%s' on sessionId %d")
+			UE_LOGF(LogStageMonitor, VeryVerbose, "Old provider recovered, %ls - (%ls (%d)) with roles '%ls' on sessionId %d"
 				, *Descriptor.FriendlyName.ToString()
 				, *Descriptor.MachineName
 				, Descriptor.ProcessId
@@ -88,7 +88,7 @@ bool FStageMonitorSession::AddProvider(const FGuid& Identifier, const FStageInst
 		return false;
 	}
 
-	UE_LOG(LogStageMonitor, VeryVerbose, TEXT("Adding provider  %s - (%s (%d)) with roles '%s' on sessionId %d")
+	UE_LOGF(LogStageMonitor, VeryVerbose, "Adding provider  %ls - (%ls (%d)) with roles '%ls' on sessionId %d"
 		, *Descriptor.FriendlyName.ToString()
 		, *Descriptor.MachineName
 		, Descriptor.ProcessId

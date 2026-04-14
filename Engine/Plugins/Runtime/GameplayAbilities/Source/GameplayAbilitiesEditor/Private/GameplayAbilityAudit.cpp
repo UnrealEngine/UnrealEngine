@@ -210,7 +210,7 @@ namespace MenuExtension_GameplayAbilityBlueprintAudit
 		UDataTable* NewTable = Cast<UDataTable>(IAssetTools::Get().CreateAsset(Name, PackagePath, UDataTable::StaticClass(), nullptr));
 		if (!NewTable)
 		{
-			UE_LOG(LogGameplayAbilityAudit, Error, TEXT("Could not create %s/%s"), *PackageName, *Name);
+			UE_LOGF(LogGameplayAbilityAudit, Error, "Could not create %ls/%ls", *PackageName, *Name);
 		}
 
 		return NewTable;
@@ -237,7 +237,7 @@ namespace MenuExtension_GameplayAbilityBlueprintAudit
 		{
 			if (!LoadedInstance)
 			{
-				UE_LOG(LogGameplayAbilityAudit, Error, TEXT("LoadSelectedObject failed on a Selected UBlueprint Instance.  This should not be possible."));
+				UE_LOGF(LogGameplayAbilityAudit, Error, "LoadSelectedObject failed on a Selected UBlueprint Instance.  This should not be possible.");
 				UE_DEBUG_BREAK();
 				continue;
 			}
@@ -308,7 +308,7 @@ namespace MenuExtension_GameplayAbilityBlueprintAudit
 			BestAuditRowStruct = FGameplayAbilityAuditRow::StaticStruct();
 		}
 
-		UE_LOG(LogGameplayAbilityAudit, Log, TEXT("Selected %s as the best Gameplay Ability Audit Functionality"), *GetNameSafe(BestAuditRowStruct));
+		UE_LOGF(LogGameplayAbilityAudit, Log, "Selected %ls as the best Gameplay Ability Audit Functionality", *GetNameSafe(BestAuditRowStruct));
 		return *BestAuditRowStruct;
 	}
 

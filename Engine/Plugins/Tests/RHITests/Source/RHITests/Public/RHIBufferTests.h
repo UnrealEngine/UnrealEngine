@@ -164,7 +164,7 @@ private:
 
 		if (!bStructured && !GPixelFormats[Format].Supported)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test skipped. \"%s\". Unsupported format."), *TestName);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test skipped. \"%ls\". Unsupported format.", *TestName);
 			return true;
 		}
 

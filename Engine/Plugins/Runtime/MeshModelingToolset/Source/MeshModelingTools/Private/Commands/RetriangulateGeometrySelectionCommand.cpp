@@ -42,7 +42,7 @@ void URetriangulateGeometrySelectionCommand::ExecuteCommandForSelection(UGeometr
 	IGeometrySelector* BaseSelector = SelectionArgs->SelectionHandle.Selector;
 	if (!ensure(BaseSelector != nullptr))
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("URetriangulateGeometrySelectionCommand: Retriangulate Selection requires Selector be provided in Selection Arguments"));
+		UE_LOGF(LogGeometry, Warning, "URetriangulateGeometrySelectionCommand: Retriangulate Selection requires Selector be provided in Selection Arguments");
 		return;
 	}
 

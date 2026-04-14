@@ -158,7 +158,7 @@ static const int32 Str##PrefixLen = FCStringAnsi::Strlen(Str##Prefix)
 		
 		if (SideTable < 0)
 		{
-			UE_LOG(LogMetalShaderCompiler, Fatal, TEXT("Couldn't parse the SideTable buffer index for bounds checking"));
+			UE_LOGF(LogMetalShaderCompiler, Fatal, "Couldn't parse the SideTable buffer index for bounds checking");
 			return false;
 		}
 	}
@@ -282,7 +282,7 @@ void BuildMetalShaderOutput(
 	FHlslccMetalHeader CCHeader(Version);
 	if (!CCHeader.Read(USFSource, SourceLen))
 	{
-		UE_LOG(LogMetalShaderCompiler, Fatal, TEXT("Bad hlslcc header found"));
+		UE_LOGF(LogMetalShaderCompiler, Fatal, "Bad hlslcc header found");
 	}
 	
 	const EShaderFrequency Frequency = ShaderOutput.Target.GetFrequency();
@@ -529,7 +529,7 @@ void BuildMetalShaderOutput(
 		// Xcode 16 is the minimum supported version for MSC
 		if(FPlatformMisc::XCodeVersionCompare(16, 0, 0) < 0)
 		{
-			UE_LOG(LogMetalShaderCompiler, Fatal, TEXT("Compiling shaders for Metal SM6 requires XCode 16.0 or above"));
+			UE_LOGF(LogMetalShaderCompiler, Fatal, "Compiling shaders for Metal SM6 requires XCode 16.0 or above");
 		}
 		
 	#endif
@@ -579,7 +579,7 @@ void BuildMetalShaderOutput(
             }
         }
 #else
-		UE_LOG(LogMetalShaderCompiler, Fatal, TEXT("Attempting to build using MSC on unsupported platform"));
+		UE_LOGF(LogMetalShaderCompiler, Fatal, "Attempting to build using MSC on unsupported platform");
 #endif
     }
 
@@ -772,12 +772,12 @@ void BuildMetalShaderOutput(
 				bool bSuccess = FFileHelper::SaveStringToFile(MetalCode, *SaveFile);
 				if (!bSuccess)
 				{
-					UE_LOG(LogMetalShaderCompiler, Fatal, TEXT("Failed to write Metal shader out to %s\nShaderText:\n%s"), *SaveFile, *MetalCode);
+					UE_LOGF(LogMetalShaderCompiler, Fatal, "Failed to write Metal shader out to %ls\nShaderText:\n%ls", *SaveFile, *MetalCode);
 				}
 				bSuccess = IFileManager::Get().Move(*MetalFileName, *SaveFile, false, false, true, true);
 				if (!bSuccess && !FPaths::FileExists(MetalFileName))
 				{
-					UE_LOG(LogMetalShaderCompiler, Fatal, TEXT("Failed to move %s to %s"), *SaveFile, *MetalFileName);
+					UE_LOGF(LogMetalShaderCompiler, Fatal, "Failed to move %ls to %ls", *SaveFile, *MetalFileName);
 				}
 
 				if (FPaths::FileExists(SaveFile))
@@ -1182,7 +1182,7 @@ bool StripShader_Metal(TArray<uint8>& Code, class FString const& DebugPath, bool
 					}
 					else
 					{
-						UE_LOG(LogShaders, Error, TEXT("Shader stripping failed: shader %s (Len: %0.8x, CRC: %0.8x) failed to create file %s!"), *ShaderName, Header.SourceLen, Header.SourceCRC, *TempPath);
+						UE_LOGF(LogShaders, Error, "Shader stripping failed: shader %ls (Len: %0.8x, CRC: %0.8x) failed to create file %ls!", *ShaderName, Header.SourceLen, Header.SourceCRC, *TempPath);
 					}
 				}
 			}
@@ -1237,12 +1237,12 @@ bool StripShader_Metal(TArray<uint8>& Code, class FString const& DebugPath, bool
 		}
 		else
 		{
-			UE_LOG(LogShaders, Error, TEXT("Shader stripping failed: shader %s (Len: %0.8x, CRC: %0.8x) was not compiled for archiving into a native library (Native: %s, Compile Flags: %0.8x)!"), *ShaderName, Header.SourceLen, Header.SourceCRC, bNative ? TEXT("true") : TEXT("false"), (uint32)Header.CompileFlags);
+			UE_LOGF(LogShaders, Error, "Shader stripping failed: shader %ls (Len: %0.8x, CRC: %0.8x) was not compiled for archiving into a native library (Native: %ls, Compile Flags: %0.8x)!", *ShaderName, Header.SourceLen, Header.SourceCRC, bNative ? TEXT("true") : TEXT("false"), (uint32)Header.CompileFlags);
 		}
 	}
 	else
 	{
-		UE_LOG(LogShaders, Error, TEXT("Shader stripping failed: shader %s (Native: %s, Offline Compiled: %d) was not compiled to bytecode for native archiving!"), *DebugPath, bNative ? TEXT("true") : TEXT("false"), OfflineCompiledFlag);
+		UE_LOGF(LogShaders, Error, "Shader stripping failed: shader %ls (Native: %ls, Offline Compiled: %d) was not compiled to bytecode for native archiving!", *DebugPath, bNative ? TEXT("true") : TEXT("false"), OfflineCompiledFlag);
 	}
 	
 	return bSuccess;
@@ -1349,7 +1349,7 @@ uint64 AppendShader_Metal(FString const& WorkingDir, const FShaderHash& Hash, TA
 						// handle compile error
 						if (!bSuccess || ReturnCode != 0)
 						{
-							UE_LOG(LogShaders, Error, TEXT("Archiving failed: air-pack failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+							UE_LOGF(LogShaders, Error, "Archiving failed: air-pack failed with code %d: %ls %ls", ReturnCode, *Results, *Errors);
 
 							// Make sure we propagate failure to the caller.
 							bHasObjectFile = false;
@@ -1379,31 +1379,31 @@ uint64 AppendShader_Metal(FString const& WorkingDir, const FShaderHash& Hash, TA
 						
 						InShaderCode = NewCode.GetReadView();
 						
-						UE_LOG(LogShaders, Verbose, TEXT("Archiving succeeded: shader %s (Len: %0.8x, CRC: %0.8x, SHA: %s)"), *ShaderName, Header.SourceLen, Header.SourceCRC, *Hash.ToString());
+						UE_LOGF(LogShaders, Verbose, "Archiving succeeded: shader %ls (Len: %0.8x, CRC: %0.8x, SHA: %ls)", *ShaderName, Header.SourceLen, Header.SourceCRC, *Hash.ToString());
 					}
 					else
 					{
-						UE_LOG(LogShaders, Error, TEXT("Archiving failed: failed to write temporary file %s for shader %s (Len: %0.8x, CRC: %0.8x, SHA: %s)"), *ObjFilename, *ShaderName, Header.SourceLen, Header.SourceCRC, *Hash.ToString());
+						UE_LOGF(LogShaders, Error, "Archiving failed: failed to write temporary file %ls for shader %ls (Len: %0.8x, CRC: %0.8x, SHA: %ls)", *ObjFilename, *ShaderName, Header.SourceLen, Header.SourceCRC, *Hash.ToString());
 					}
 				}
 				else
 				{
-					UE_LOG(LogShaders, Error, TEXT("Archiving failed: shader %s (Len: %0.8x, CRC: %0.8x, SHA: %s) has no object data"), *ShaderName, Header.SourceLen, Header.SourceCRC, *Hash.ToString());
+					UE_LOGF(LogShaders, Error, "Archiving failed: shader %ls (Len: %0.8x, CRC: %0.8x, SHA: %ls) has no object data", *ShaderName, Header.SourceLen, Header.SourceCRC, *Hash.ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogShaders, Error, TEXT("Archiving failed: shader %s (Len: %0.8x, CRC: %0.8x, SHA: %s) was not compiled for archiving (Compile Flags: %0.8x)!"), *ShaderName, Header.SourceLen, Header.SourceCRC, *Hash.ToString(), (uint32)Header.CompileFlags);
+				UE_LOGF(LogShaders, Error, "Archiving failed: shader %ls (Len: %0.8x, CRC: %0.8x, SHA: %ls) was not compiled for archiving (Compile Flags: %0.8x)!", *ShaderName, Header.SourceLen, Header.SourceCRC, *Hash.ToString(), (uint32)Header.CompileFlags);
 			}
 		}
 		else
 		{
-			UE_LOG(LogShaders, Error, TEXT("Archiving failed: shader SHA: %s was not compiled to bytecode (%d)!"), *Hash.ToString(), OfflineCompiledFlag);
+			UE_LOGF(LogShaders, Error, "Archiving failed: shader SHA: %ls was not compiled to bytecode (%d)!", *Hash.ToString(), OfflineCompiledFlag);
 		}
 	}
 	else
 	{
-		UE_LOG(LogShaders, Error, TEXT("Archiving failed: no Xcode install on the local machine or a remote Mac."));
+		UE_LOGF(LogShaders, Error, "Archiving failed: no Xcode install on the local machine or a remote Mac.");
 	}
 	return Id;
 }
@@ -1433,7 +1433,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 		IFileManager::Get().Delete(*LocalArchivePath);
 		IFileManager::Get().Delete(*LibraryPath);
 
-		UE_LOG(LogMetalShaderCompiler, Display, TEXT("Creating Native Library %s"), *LibraryPath);
+		UE_LOGF(LogMetalShaderCompiler, Display, "Creating Native Library %ls", *LibraryPath);
         
 		bool bArchiveFileValid = false;
 
@@ -1456,7 +1456,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 
                 FString FileName = FString::Printf(TEXT("Main_%0.8x_%0.8x.o"), Len, CRC);
 
-                UE_LOG(LogMetalShaderCompiler, Verbose, TEXT("[%d/%d] %s %s"), ++Index, Shaders.Num(), *Format.GetPlainNameString(), *FileName);
+                UE_LOGF(LogMetalShaderCompiler, Verbose, "[%d/%d] %ls %ls", ++Index, Shaders.Num(), *Format.GetPlainNameString(), *FileName);
 
                 FString SourceFilePath = FString::Printf(TEXT("\"%s/%s\""), *FullyQualifiedWorkingDir, *FileName);
 
@@ -1482,7 +1482,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
                 // handle compile error
                 if (ReturnCode != 0 || !bArchiveFileValid)
 				{
-					UE_LOG(LogShaders, Error, TEXT("Archiving failed: no valid input for metal-pack."));
+					UE_LOGF(LogShaders, Error, "Archiving failed: no valid input for metal-pack.");
 					return false;
 				}
 				
@@ -1495,7 +1495,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 
 					BatchMergeArgs += FString::Printf(TEXT("\"%s\" "), *BatchOutputPath);
 
-                    UE_LOG(LogMetalShaderCompiler, Display, TEXT("[%d/%d] %s"), (BatchIdx + 1), MetalPackArgsBatches.Num(), *BatchOutputPath);
+                    UE_LOGF(LogMetalShaderCompiler, Display, "[%d/%d] %ls", (BatchIdx + 1), MetalPackArgsBatches.Num(), *BatchOutputPath);
 
 					FString MetalPackParams = FString::Printf(TEXT("-pack-metallibs internal -pack-descriptors internal -pack-reflections internal %s -o \"%s\""), *MetalPackArgsBatches[BatchIdx], *BatchOutputPath);
 					ReturnCode = 0;
@@ -1507,7 +1507,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 					// handle compile error
 					if (!bSuccess || ReturnCode != 0)
 					{
-						UE_LOG(LogShaders, Error, TEXT("Archiving failed: metal-pack failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+						UE_LOGF(LogShaders, Error, "Archiving failed: metal-pack failed with code %d: %ls %ls", ReturnCode, *Results, *Errors);
 					}
 					
 					if (bStripLibs)
@@ -1517,13 +1517,13 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 				}
 
 				// Final pass: merge all batches into a single lib.
-				UE_LOG(LogMetalShaderCompiler, Display, TEXT("Post-processing archive for shader platform: %s"), *Format.GetPlainNameString());
+				UE_LOGF(LogMetalShaderCompiler, Display, "Post-processing archive for shader platform: %ls", *Format.GetPlainNameString());
 
 				FString LocalMetalLibPath = LibraryPath;
 
 				if (FPaths::FileExists(LocalMetalLibPath))
 				{
-					UE_LOG(LogMetalShaderCompiler, Warning, TEXT("Archiving warning: target metallib already exists and will be overwritten: %s"), *LocalMetalLibPath);
+					UE_LOGF(LogMetalShaderCompiler, Warning, "Archiving warning: target metallib already exists and will be overwritten: %ls", *LocalMetalLibPath);
 				}
 
 				FString MetalPackParams = FString::Printf(TEXT("-pack-metallibs internal -pack-descriptors internal -pack-reflections internal %s -o \"%s\""), *BatchMergeArgs, *LocalMetalLibPath);
@@ -1542,13 +1542,13 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 					
 					if (!bOK)
 					{
-						UE_LOG(LogShaders, Error, TEXT("Archiving failed: failed to copy to local destination: %s"), *LibraryPath);
+						UE_LOGF(LogShaders, Error, "Archiving failed: failed to copy to local destination: %ls", *LibraryPath);
 						return bOK;
 					}
 				}
 				else
 				{
-					UE_LOG(LogShaders, Error, TEXT("Archiving failed: metal-pack failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+					UE_LOGF(LogShaders, Error, "Archiving failed: metal-pack failed with code %d: %ls %ls", ReturnCode, *Results, *Errors);
 					return bOK;
 				}
             }
@@ -1556,7 +1556,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
         else
 		{
 			// Archive build phase - like unix ar, build metal archive from all the object files
-			UE_LOG(LogMetalShaderCompiler, Display, TEXT("Archiving %d shaders for shader platform: %s"), Shaders.Num(), *Format.GetPlainNameString());
+			UE_LOGF(LogMetalShaderCompiler, Display, "Archiving %d shaders for shader platform: %ls", Shaders.Num(), *Format.GetPlainNameString());
 
 			/*
 				AR type utils can use 'M' scripts
@@ -1577,7 +1577,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 
 				FString FileName = FString::Printf(TEXT("Main_%0.8x_%0.8x.o"), Len, CRC);
 
-				UE_LOG(LogMetalShaderCompiler, Verbose, TEXT("[%d/%d] %s %s"), ++Index, Shaders.Num(), *Format.GetPlainNameString(), *FileName);
+				UE_LOGF(LogMetalShaderCompiler, Verbose, "[%d/%d] %ls %ls", ++Index, Shaders.Num(), *Format.GetPlainNameString(), *FileName);
 				FString SourceFilePath = FString::Printf(TEXT("\"%s/%s\""), *FullyQualifiedWorkingDir, *FileName);
 
 				M_Script += FString::Printf(TEXT("ADDMOD %s\n"), *SourceFilePath);
@@ -1592,7 +1592,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 
 			if (!FPaths::FileExists(LocalScriptFilePath))
 			{
-				UE_LOG(LogMetalShaderCompiler, Error, TEXT("Failed to create metal-ar .M script at %s"), *LocalScriptFilePath);
+				UE_LOGF(LogMetalShaderCompiler, Error, "Failed to create metal-ar .M script at %ls", *LocalScriptFilePath);
 				return false;
 			}
 
@@ -1602,7 +1602,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 					
 			if (ReturnCode != 0 || !bArchiveFileValid)
 			{
-				UE_LOG(LogMetalShaderCompiler, Error, TEXT("Archiving failed: metal-ar failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+				UE_LOGF(LogMetalShaderCompiler, Error, "Archiving failed: metal-ar failed with code %d: %ls %ls", ReturnCode, *Results, *Errors);
 				return false;
 			}
 		}
@@ -1613,17 +1613,17 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 			// handle compile error
 			if (ReturnCode != 0 || !bArchiveFileValid)
 			{
-				UE_LOG(LogShaders, Error, TEXT("Archiving failed: no valid input for metallib."));
+				UE_LOGF(LogShaders, Error, "Archiving failed: no valid input for metallib.");
 				return false;
 			}
 			
-			UE_LOG(LogMetalShaderCompiler, Display, TEXT("Post-processing archive for shader platform: %s"), *Format.GetPlainNameString());
+			UE_LOGF(LogMetalShaderCompiler, Display, "Post-processing archive for shader platform: %ls", *Format.GetPlainNameString());
 
 			FString LocalMetalLibPath = LibraryPath;
 
 			if (FPaths::FileExists(LocalMetalLibPath))
 			{
-				UE_LOG(LogMetalShaderCompiler, Warning, TEXT("Archiving warning: target metallib already exists and will be overwritten: %s"), *LocalMetalLibPath);
+				UE_LOGF(LogMetalShaderCompiler, Warning, "Archiving warning: target metallib already exists and will be overwritten: %ls", *LocalMetalLibPath);
 			}
 		
 			FString MetallibParams = FString::Printf(TEXT("-o \"%s\" \"%s\""), *LocalMetalLibPath, *LocalArchivePath);
@@ -1636,7 +1636,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 			// handle compile error
 			if (!bSuccess || ReturnCode != 0)
 			{
-				UE_LOG(LogShaders, Error, TEXT("Archiving failed: metallib failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+				UE_LOGF(LogShaders, Error, "Archiving failed: metallib failed with code %d: %ls %ls", ReturnCode, *Results, *Errors);
 				return false;
 			}
 			
@@ -1646,7 +1646,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 
 			if (!bOK)
 			{
-				UE_LOG(LogShaders, Error, TEXT("Archiving failed: failed to copy to local destination: %s"), *LibraryPath);
+				UE_LOGF(LogShaders, Error, "Archiving failed: failed to copy to local destination: %ls", *LibraryPath);
 				return false;
 			}
 			
@@ -1658,7 +1658,7 @@ bool FinalizeLibrary_Metal(FName const& Format, FString const& WorkingDir, FStri
 	}
 	else
 	{
-		UE_LOG(LogShaders, Error, TEXT("Archiving failed: no Xcode install."));
+		UE_LOGF(LogShaders, Error, "Archiving failed: no Xcode install.");
 	}
 	
 	return bOK;

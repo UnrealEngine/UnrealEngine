@@ -473,7 +473,7 @@ namespace PVScenarioTests
 				TWeakObjectPtr<UPVTestScenario> TestScenario = TestScenarios[i];
 				if (!TestScenario.IsValid())
 				{
-					UE_LOG(LogPVTest, Warning, TEXT("Test scenario for graph unloaded during re-generation"));
+					UE_LOGF(LogPVTest, Warning, "Test scenario for graph unloaded during re-generation");
 					continue;
 				}
 				

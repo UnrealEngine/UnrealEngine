@@ -192,7 +192,7 @@ void ULiveLinkFaceDevice::RunConvertAndUploadTake(const UIngestCapability_Proces
 
 			if (!This.IsValid())
 			{
-				UE_LOG(LogLiveLinkFaceDevice, Warning, TEXT("Failed to ingest take, the device has been destroyed"));
+				UE_LOGF(LogLiveLinkFaceDevice, Warning, "Failed to ingest take, the device has been destroyed");
 				return;
 			}
 
@@ -284,7 +284,7 @@ bool ULiveLinkFaceDevice::Disconnect_Implementation()
 
 			if (!This.IsValid())
 			{
-				UE_LOG(LogLiveLinkFaceDevice, Warning, TEXT("Failed to disconnect, the device has been destroyed"));
+				UE_LOGF(LogLiveLinkFaceDevice, Warning, "Failed to disconnect, the device has been destroyed");
 				return;
 			}
 

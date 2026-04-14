@@ -125,7 +125,7 @@ void UStereoVideoIngestDevice::RunConvertAndUploadTake(const UIngestCapability_P
 
 			if (!This.IsValid())
 			{
-				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to ingest take, the device has been destroyed"));
+				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to ingest take, the device has been destroyed");
 				return;
 			}
 
@@ -192,7 +192,7 @@ void UStereoVideoIngestDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeLis
 
 		if (!TakeAsExpected)
 		{
-			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Invalid take at '%s'. Take should have exactly two video files or two image sequences. Optionally, one audio file."), *TakeWithComponents.TakePath);
+			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Invalid take at '%ls'. Take should have exactly two video files or two image sequences. Optionally, one audio file.", *TakeWithComponents.TakePath);
 			continue;
 		}
 
@@ -613,12 +613,12 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 
 			if (!Video.TimecodeStart.IsSet())
 			{
-				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the timecode for the video file %s."), *VideoComponent.Path);
+				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine the timecode for the video file %ls.", *VideoComponent.Path);
 			}
 
 			if (FMath::IsNearlyZero(Video.FrameRate))
 			{
-				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine frame rate for video file: %s"), *VideoComponent.Path);
+				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine frame rate for video file: %ls", *VideoComponent.Path);
 			}
 		}
 		else // ETakeComponentType::IMAGE_SEQUENCE
@@ -701,7 +701,7 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 		// This is why we need to iterate over the video and audio components independently
 		if (!bVideoFrameRateSet)
 		{
-			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Target frame rate from the input video(s) not found. This is used to set the timecode rate for the audio. Audio timecode may be set incorrectly as a result."));
+			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Target frame rate from the input video(s) not found. This is used to set the timecode rate for the audio. Audio timecode may be set incorrectly as a result.");
 		}
 
 		FCaptureExtractAudioTimecode::FTimecodeInfoResult TimecodeInfoResult = Extractor->Extract(VideoFrameRate);

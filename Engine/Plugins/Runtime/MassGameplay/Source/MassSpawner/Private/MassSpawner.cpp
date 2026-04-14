@@ -561,7 +561,7 @@ void AMassSpawner::DoDespawning()
 	UMassSpawnerSubsystem* SpawnerSystem = UWorld::GetSubsystem<UMassSpawnerSubsystem>(GetWorld());
 	if (SpawnerSystem == nullptr)
 	{
-		UE_LOG(LogMassSpawner, Error, TEXT("UMassSpawnerSubsystem missing while trying to despawn entities"));
+		UE_LOGF(LogMassSpawner, Error, "UMassSpawnerSubsystem missing while trying to despawn entities");
 		return;
 	}
 
@@ -609,7 +609,7 @@ bool AMassSpawner::DespawnEntity(const FMassEntityHandle Entity)
 	UMassSpawnerSubsystem* SpawnerSystem = UWorld::GetSubsystem<UMassSpawnerSubsystem>(GetWorld());
 	if (SpawnerSystem == nullptr)
 	{
-		UE_LOG(LogMassSpawner, Error, TEXT("UMassSpawnerSubsystem missing while trying to despawn a single entity"));
+		UE_LOGF(LogMassSpawner, Error, "UMassSpawnerSubsystem missing while trying to despawn a single entity");
 		return false;
 	}
 

@@ -397,11 +397,11 @@ void ACelestialVaultDaySequenceActor::Tick(float DeltaTime)
 
 						double CameraLatitude, CameraLongitude, CameraAltitudeMeters;
 						UCelestialMaths::ECEFXYZAUToGeodeticLatLon(CameraECEFLocationAU, CameraLatitude, CameraLongitude, CameraAltitudeMeters);
-						//UE_LOG(LogCelestialVault, Verbose, TEXT("Current Camera Location: Latitude=%f, Longitude=%f, Altitude=%f m"), CameraLatitude, CameraLongitude, CameraAltitudeMeters);
+						//UE_LOGF(LogCelestialVault, Verbose, "Current Camera Location: Latitude=%f, Longitude=%f, Altitude=%f m", CameraLatitude, CameraLongitude, CameraAltitudeMeters);
 
 						double WG84SRadiusMeters = UCelestialMaths::WGS84GeocentricRadius(CameraLatitude);
 						double AdjustedRadiusKm = FMath::GetMappedRangeValueClamped(FVector2D(AdjustSkyAtmosphereFadeMinAltitude * 1000.0, AdjustSkyAtmosphereFadeMaxAltitude * 1000.0), FVector2D(WG84SRadiusMeters, UCelestialMaths::WGS84::SemiMajorAxis), CameraAltitudeMeters) / 1000.0;
-						//UE_LOG(LogCelestialVault, Verbose, TEXT("WG84 Radius: %f km - Retained = %f km"), WG84SRadiusMeters / 1000.0, AdjustedRadiusKm);
+						//UE_LOGF(LogCelestialVault, Verbose, "WG84 Radius: %f km - Retained = %f km", WG84SRadiusMeters / 1000.0, AdjustedRadiusKm);
 						SkyAtmosphereComponent->SetBottomRadius(AdjustedRadiusKm);
 					}
 				}
@@ -419,7 +419,7 @@ void ACelestialVaultDaySequenceActor::SequencePlayerUpdated(float CurrentTime, f
 		if (Player->GetCurrentNumLoops() != SequenceLoopCount)
 		{
 			SequenceLoopCount = Player->GetCurrentNumLoops(); 
-			UE_LOG(LogCelestialVault, Verbose, TEXT("Day Sequence Loop: We are now on Day %d"), SequenceLoopCount);
+			UE_LOGF(LogCelestialVault, Verbose, "Day Sequence Loop: We are now on Day %d", SequenceLoopCount);
 
 			// New day, refresh the Body Motion Cache.  
 			ResetBodyMotionCache();
@@ -530,7 +530,7 @@ FDateTime ACelestialVaultDaySequenceActor::GetDate() const
 	if ( Day > FDateTime::DaysInMonth(Year, ClampedMonth))
 	{
 		int32 ClampedDay = FDateTime::DaysInMonth(Year, ClampedMonth);
-		UE_LOG(LogCelestialVault, Warning, TEXT("Day value (%d) over the number of days in month - Using %d instead"), Day, ClampedDay);
+		UE_LOGF(LogCelestialVault, Warning, "Day value (%d) over the number of days in month - Using %d instead", Day, ClampedDay);
 		return FDateTime(Year, ClampedMonth, ClampedDay, 0,0,0);
 	}
 		
@@ -948,7 +948,7 @@ void ACelestialVaultDaySequenceActor::InitStarsComponent()
 		// Check for the Catalog
 		if (!CelestialStarCatalog && !FictionalStarCatalog)
 		{
-			UE_LOG(LogCelestialVault, Warning, TEXT("Please define at least a Celestial or Fictional StarCatalog"));
+			UE_LOGF(LogCelestialVault, Warning, "Please define at least a Celestial or Fictional StarCatalog");
 			return;
 		}
 
@@ -958,7 +958,7 @@ void ACelestialVaultDaySequenceActor::InitStarsComponent()
 			const UScriptStruct* CelestialStarCatalogRowStruct = CelestialStarCatalog->GetRowStruct();
 			if (CelestialStarCatalogRowStruct != FCelestialStarInputData::StaticStruct())
 			{
-				UE_LOG(LogCelestialVault, Warning, TEXT("Invalid DataTable row structure for CelestialStarCatalog! It should be of type %s"), *FCelestialStarInputData::StaticStruct()->GetName());
+				UE_LOGF(LogCelestialVault, Warning, "Invalid DataTable row structure for CelestialStarCatalog! It should be of type %ls", *FCelestialStarInputData::StaticStruct()->GetName());
 			}
 			else
 			{
@@ -1041,7 +1041,7 @@ void ACelestialVaultDaySequenceActor::InitStarsComponent()
 			const UScriptStruct* FictionalStarCatalogRowStruct = FictionalStarCatalog->GetRowStruct();
 			if (FictionalStarCatalogRowStruct != FStarInputData::StaticStruct())
 			{
-				UE_LOG(LogCelestialVault, Warning, TEXT("Invalid DataTable row structure for FictionalStarCatalog! It should be of type %s"), *FStarInputData::StaticStruct()->GetName() );
+				UE_LOGF(LogCelestialVault, Warning, "Invalid DataTable row structure for FictionalStarCatalog! It should be of type %ls", *FStarInputData::StaticStruct()->GetName() );
 			}
 			else
 			{
@@ -1085,7 +1085,7 @@ void ACelestialVaultDaySequenceActor::InitStarsComponent()
 			}
 		}
 		
-		UE_LOG(LogCelestialVault, Verbose, TEXT("%d Stars added "), StarsComponent->GetInstanceCount());
+		UE_LOGF(LogCelestialVault, Verbose, "%d Stars added ", StarsComponent->GetInstanceCount());
 		StarsComponent->MarkRenderInstancesDirty();
 	}		
 }
@@ -1109,14 +1109,14 @@ void ACelestialVaultDaySequenceActor::InitPlanetsComponent()
 		// Safety check on Catalog Data
 		if (!PlanetsCatalog)
 		{
-			UE_LOG(LogCelestialVault, Warning, TEXT("PlanetaryBodiesCatalog is null!"));
+			UE_LOGF(LogCelestialVault, Warning, "PlanetaryBodiesCatalog is null!");
 			return;
 		}
 
 		const UScriptStruct* RowStruct = PlanetsCatalog->GetRowStruct();
 		if (RowStruct != FPlanetaryBodyInputData::StaticStruct() )
 		{
-			UE_LOG(LogCelestialVault, Warning, TEXT("Invalid DataTable row structure for the Planetary Bodies Catalog! It should be of type %s"), *FPlanetaryBodyInputData::StaticStruct()->GetName() );
+			UE_LOGF(LogCelestialVault, Warning, "Invalid DataTable row structure for the Planetary Bodies Catalog! It should be of type %ls", *FPlanetaryBodyInputData::StaticStruct()->GetName() );
 			return;
 		}
 
@@ -1261,7 +1261,7 @@ void ACelestialVaultDaySequenceActor::UpdateBodiesMotion()
 void ACelestialVaultDaySequenceActor::ResetBodyMotionCache()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BuildCurvesCache);
-	UE_LOG(LogCelestialVault, Verbose, TEXT("Reset Body Motion Cache for Day %d"), SequenceLoopCount);
+	UE_LOGF(LogCelestialVault, Verbose, "Reset Body Motion Cache for Day %d", SequenceLoopCount);
 
 	MoonAgeCurve.Reset();
 	MoonDiscLocationCurve.Reset();
@@ -1307,7 +1307,7 @@ void ACelestialVaultDaySequenceActor::EnsureKeysAroundTimeOfDay(double TimeOfDay
 void ACelestialVaultDaySequenceActor::AddBodyMotionCacheKey(double TimeOfDay)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AddBodyMotionCacheKey);
-	UE_LOG(LogCelestialVault, Verbose, TEXT("Adding new Keyframe in the BodyMotion Cache, for TOD = %f"), TimeOfDay);
+	UE_LOGF(LogCelestialVault, Verbose, "Adding new Keyframe in the BodyMotion Cache, for TOD = %f", TimeOfDay);
 	
 	// We need the Julian Date for the celestial computation. For this, we need to consider the initial day, the number of times the sequence has looped, and the current time of day.
 	// Compute the Local time

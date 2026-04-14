@@ -984,8 +984,8 @@ void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstE
 		}
 		else
 		{
-			UE_LOG(LogMass, Warning
-				, TEXT("Attempting to set value of fragment of type %s, while it's not part of the archetype's composition")
+			UE_LOGF(LogMass, Warning
+				, "Attempting to set value of fragment of type %ls, while it's not part of the archetype's composition"
 				, *FragmentType->GetName());
 		}
 	}

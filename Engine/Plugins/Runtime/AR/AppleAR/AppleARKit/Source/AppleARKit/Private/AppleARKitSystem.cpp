@@ -828,7 +828,7 @@ TArray<FARTraceResult> FAppleARKitSystem::OnLineTraceTrackedObjects( const FVect
 
 TArray<FARTraceResult> FAppleARKitSystem::OnLineTraceTrackedObjects(const FVector Start, const FVector End, EARLineTraceChannels TraceChannels)
 {
-	UE_LOG(LogAppleARKit, Warning, TEXT("FAppleARKitSystem::OnLineTraceTrackedObjects(Start, End, TraceChannels) is currently unsupported.  No results will be returned."))
+	UE_LOGF(LogAppleARKit, Warning, "FAppleARKitSystem::OnLineTraceTrackedObjects(Start, End, TraceChannels) is currently unsupported.  No results will be returned.")
 	TArray<FARTraceResult> EmptyResults;
 	return EmptyResults;
 }
@@ -895,7 +895,7 @@ UARPin* FAppleARKitSystem::OnPinComponent( USceneComponent* ComponentToPin, cons
 	{
 		if (UARPin* FindResult = ARKitUtil::PinFromComponent(ComponentToPin, ObjectPtrDecay(Pins)))
 		{
-			UE_LOG(LogAppleARKit, Warning, TEXT("Component %s is already pinned. Unpin it first."), *ComponentToPin->GetReadableName());
+			UE_LOGF(LogAppleARKit, Warning, "Component %ls is already pinned. Unpin it first.", *ComponentToPin->GetReadableName());
 			OnRemovePin(FindResult);
 		}
 
@@ -1595,7 +1595,7 @@ void FAppleARKitSystem::OnSpawnARActor(AARActor* NewARActor, UARComponent* NewAR
 	}
 	else
 	{
-		UE_LOG(LogAppleARKit, Warning, TEXT("AR NativeID not found.  Make sure to set this on the ARComponent!"));
+		UE_LOGF(LogAppleARKit, Warning, "AR NativeID not found.  Make sure to set this on the ARComponent!");
 	}
 }
 
@@ -1641,7 +1641,7 @@ bool FAppleARKitSystem::Run(UARSessionConfig* SessionConfig)
 		// Not all session types are supported by all devices
 		if (Configuration == nullptr)
 		{
-			UE_LOG(LogAppleARKit, Error, TEXT("The requested session type is not supported by this device"));
+			UE_LOGF(LogAppleARKit, Error, "The requested session type is not supported by this device");
 			return false;
 		}
 		
@@ -1703,7 +1703,7 @@ bool FAppleARKitSystem::Run(UARSessionConfig* SessionConfig)
 				Camera->AdjustThreadPriority(RenderOverride);
 			}
 			
-			UE_LOG(LogAppleARKit, Log, TEXT("Overriding thread priorities: Game Thread (%d), Render Thread (%d)"), GameOverride, RenderOverride);
+			UE_LOGF(LogAppleARKit, Log, "Overriding thread priorities: Game Thread (%d), Render Thread (%d)", GameOverride, RenderOverride);
 		}
 #endif
 		
@@ -1738,7 +1738,7 @@ bool FAppleARKitSystem::Run(UARSessionConfig* SessionConfig)
 		}
 #endif
 
-		UE_LOG(LogAppleARKit, Log, TEXT("Starting session: %p with options %d"), this, options);
+		UE_LOGF(LogAppleARKit, Log, "Starting session: %p with options %d", this, options);
 
 		// Start the session with the configuration
 		[Session runWithConfiguration : Configuration options : options];
@@ -1791,7 +1791,7 @@ bool FAppleARKitSystem::Pause()
 		return true;
 	}
 	
-	UE_LOG(LogAppleARKit, Log, TEXT("Stopping session: %p"), this);
+	UE_LOGF(LogAppleARKit, Log, "Stopping session: %p", this);
 
 #if SUPPORTS_ARKIT_1_0
 	if (FAppleARKitAvailability::SupportsARKit10())
@@ -1827,7 +1827,7 @@ bool FAppleARKitSystem::Pause()
 			Camera->AdjustThreadPriority(RENDER_THREAD_PRIORITY);
 		}
 		
-		UE_LOG(LogAppleARKit, Log, TEXT("Restoring thread priorities: Game Thread (%d), Render Thread (%d)"), GAME_THREAD_PRIORITY, RENDER_THREAD_PRIORITY);
+		UE_LOGF(LogAppleARKit, Log, "Restoring thread priorities: Game Thread (%d), Render Thread (%d)", GAME_THREAD_PRIORITY, RENDER_THREAD_PRIORITY);
 }
 #endif
 	
@@ -1879,7 +1879,7 @@ void FAppleARKitSystem::SessionDidUpdateFrame_DelegateThread(TSharedPtr< FAppleA
 			
 void FAppleARKitSystem::SessionDidFailWithError_DelegateThread(const FString& Error)
 {
-	UE_LOG(LogAppleARKit, Warning, TEXT("Session failed with error: %s"), *Error);
+	UE_LOGF(LogAppleARKit, Warning, "Session failed with error: %ls", *Error);
 }
 
 #if SUPPORTS_ARKIT_1_0
@@ -2212,7 +2212,7 @@ bool FAppleARKitSystem::OnTryGetOrCreatePinForNativeResource(void* InNativeResou
     OutAnchor = NewPin;
     return true;
 #else
-    UE_LOG(LogAppleARKit, Error, TEXT("Failed to create or get ARPin for native resource, ARKit is not supported on the current device platform."));
+    UE_LOGF(LogAppleARKit, Error, "Failed to create or get ARPin for native resource, ARKit is not supported on the current device platform.");
     return false;
 #endif
 }
@@ -2620,7 +2620,7 @@ void FAppleARKitSystem::UpdateARKitPerfStats()
 			int32 ScaledPercent = FMath::RoundToInt((float)BasicInfo->cpu_usage / (float)TH_USAGE_SCALE * 100.f);
 			ARKitThreadTimes.NewTotal += ScaledPercent;
 		}
-//		UE_LOG(LogAppleARKit, Log, TEXT("Thread %s used cpu (%d), seconds (%d), microseconds (%d)"), *ThreadName, BasicInfo->cpu_usage, BasicInfo->user_time.seconds + BasicInfo->system_time.seconds, BasicInfo->user_time.microseconds + BasicInfo->system_time.microseconds);
+//		UE_LOGF(LogAppleARKit, Log, "Thread %ls used cpu (%d), seconds (%d), microseconds (%d)", *ThreadName, BasicInfo->cpu_usage, BasicInfo->user_time.seconds + BasicInfo->system_time.seconds, BasicInfo->user_time.microseconds + BasicInfo->system_time.microseconds);
 	}
 	vm_deallocate(mach_task_self(), (vm_offset_t)ThreadArray, ThreadCount * sizeof(thread_t));
 	SET_DWORD_STAT(STAT_ARKitThreads, ARKitThreadTimes.NewTotal);
@@ -2651,7 +2651,7 @@ void FAppleARKitSystem::WriteCameraImageToDisk(CVPixelBufferRef PixelBuffer)
 		// Write the jpeg to disk
 		if (!FFileHelper::SaveArrayToFile(JpegBytes, *FileName))
 		{
-			UE_LOG(LogAppleARKit, Error, TEXT("Failed to save JPEG to file name '%s'"), *FileName);
+			UE_LOGF(LogAppleARKit, Error, "Failed to save JPEG to file name '%ls'", *FileName);
 		}
 		CFRelease(PixelBuffer);
 	});

@@ -52,7 +52,7 @@ void ALobbyBeaconClient::EndPlay(EEndPlayReason::Type Reason)
 
 void ALobbyBeaconClient::OnConnected()
 {
-	UE_LOG(LogLobbyBeacon, Verbose, TEXT("Lobby beacon connection established."));
+	UE_LOGF(LogLobbyBeacon, Verbose, "Lobby beacon connection established.");
 
 	OnLobbyConnectionEstablished().ExecuteIfBound();
 	LoginLocalPlayers();
@@ -79,7 +79,7 @@ void ALobbyBeaconClient::ConnectToLobby(const FOnlineSessionSearchResult& Desire
 				}
 				else
 				{
-					UE_LOG(LogLobbyBeacon, Warning, TEXT("ConnectToLobby: Failure to init client beacon with %s."), *ConnectURL.ToString());
+					UE_LOGF(LogLobbyBeacon, Warning, "ConnectToLobby: Failure to init client beacon with %ls.", *ConnectURL.ToString());
 				}
 			}
 		}
@@ -93,7 +93,7 @@ void ALobbyBeaconClient::ConnectToLobby(const FOnlineSessionSearchResult& Desire
 
 void ALobbyBeaconClient::ClientJoinGame_Implementation()
 {
-	UE_LOG(LogLobbyBeacon, Log, TEXT("ClientJoinGame signal %d"), bLoggedIn);
+	UE_LOGF(LogLobbyBeacon, Log, "ClientJoinGame signal %d", bLoggedIn);
 	if (bLoggedIn)
 	{
 		OnJoiningGame().ExecuteIfBound();
@@ -124,7 +124,7 @@ void ALobbyBeaconClient::SetPartyOwnerId(const FUniqueNetIdRepl& InUniqueId, con
 	}
 	else
 	{
-		UE_LOG(LogLobbyBeacon, Warning, TEXT("Not logged in when calling SetPartyOwnerId"));
+		UE_LOGF(LogLobbyBeacon, Warning, "Not logged in when calling SetPartyOwnerId");
 	}
 }
 
@@ -132,13 +132,13 @@ void ALobbyBeaconClient::DisconnectFromLobby()
 {
 	if (bLoggedIn)
 	{
-		UE_LOG(LogLobbyBeacon, Log, TEXT("DisconnectFromLobby %s Id: %s"), *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"));
+		UE_LOGF(LogLobbyBeacon, Log, "DisconnectFromLobby %ls Id: %ls", *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"));
 		ServerDisconnectFromLobby();
 		bLoggedIn = false;
 	}
 	else
 	{
-		UE_LOG(LogLobbyBeacon, Verbose, TEXT("Not logged in when calling DisconnectFromLobby"));
+		UE_LOGF(LogLobbyBeacon, Verbose, "Not logged in when calling DisconnectFromLobby");
 	}
 }
 
@@ -148,18 +148,18 @@ void ALobbyBeaconClient::JoiningServer()
 	{
 		if (LobbyJoinServerState == ELobbyBeaconJoinState::None)
 		{
-			UE_LOG(LogLobbyBeacon, Log, TEXT("JoiningServer %s Id: %s"), *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"));
+			UE_LOGF(LogLobbyBeacon, Log, "JoiningServer %ls Id: %ls", *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"));
 			LobbyJoinServerState = ELobbyBeaconJoinState::SentJoinRequest;
 			ServerNotifyJoiningServer();
 		}
 		else
 		{
-			UE_LOG(LogLobbyBeacon, Warning, TEXT("Already joining server, skipping %d"), static_cast<int32>(LobbyJoinServerState));
+			UE_LOGF(LogLobbyBeacon, Warning, "Already joining server, skipping %d", static_cast<int32>(LobbyJoinServerState));
 		}
 	}
 	else
 	{
-		UE_LOG(LogLobbyBeacon, Warning, TEXT("Not logged in when calling JoiningServer"));
+		UE_LOGF(LogLobbyBeacon, Warning, "Not logged in when calling JoiningServer");
 	}
 }
 
@@ -171,7 +171,7 @@ void ALobbyBeaconClient::KickPlayer(const FUniqueNetIdRepl& PlayerToKick, const 
 	}
 	else
 	{
-		UE_LOG(LogLobbyBeacon, Warning, TEXT("Not logged in when calling KickPlayer"));
+		UE_LOGF(LogLobbyBeacon, Warning, "Not logged in when calling KickPlayer");
 	}
 }
 
@@ -232,7 +232,7 @@ bool ALobbyBeaconClient::ServerLoginPlayer_Validate(const FString& InSessionId, 
 
 void ALobbyBeaconClient::ServerLoginPlayer_Implementation(const FString& InSessionId, const FUniqueNetIdRepl& InUniqueId, const FString& UrlString)
 {
-	UE_LOG(LogLobbyBeacon, Log, TEXT("ServerLoginPlayer %s %s."), *InUniqueId.ToString(), *UrlString);
+	UE_LOGF(LogLobbyBeacon, Log, "ServerLoginPlayer %ls %ls.", *InUniqueId.ToString(), *UrlString);
 	ALobbyBeaconHost* BeaconHost = Cast<ALobbyBeaconHost>(GetBeaconOwner());
 	if (BeaconHost)
 	{
@@ -242,7 +242,7 @@ void ALobbyBeaconClient::ServerLoginPlayer_Implementation(const FString& InSessi
 
 void ALobbyBeaconClient::ClientLoginComplete_Implementation(const FUniqueNetIdRepl& InUniqueId, bool bWasSuccessful)
 {
-	UE_LOG(LogLobbyBeacon, Log, TEXT("ClientLoginComplete %s %s."), *InUniqueId.ToString(), bWasSuccessful ? TEXT("Success") : TEXT("Failure"));
+	UE_LOGF(LogLobbyBeacon, Log, "ClientLoginComplete %ls %ls.", *InUniqueId.ToString(), bWasSuccessful ? TEXT("Success") : TEXT("Failure"));
 
 	bLoggedIn = bWasSuccessful;
 	OnLoginComplete().ExecuteIfBound(bLoggedIn);
@@ -259,7 +259,7 @@ bool ALobbyBeaconClient::ServerDisconnectFromLobby_Validate()
 
 void ALobbyBeaconClient::ServerDisconnectFromLobby_Implementation()
 {
-	UE_LOG(LogLobbyBeacon, Log, TEXT("ServerDisconnectFromLobby %s Id: %s"), *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"));
+	UE_LOGF(LogLobbyBeacon, Log, "ServerDisconnectFromLobby %ls Id: %ls", *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"));
 
 	ALobbyBeaconHost* BeaconHost = Cast<ALobbyBeaconHost>(GetBeaconOwner());
 	if (BeaconHost)
@@ -275,7 +275,7 @@ bool ALobbyBeaconClient::ServerNotifyJoiningServer_Validate()
 
 void ALobbyBeaconClient::ServerNotifyJoiningServer_Implementation()
 {
-	UE_LOG(LogLobbyBeacon, Log, TEXT("ServerNotifyJoiningGame %s Id: %s"), *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"));
+	UE_LOGF(LogLobbyBeacon, Log, "ServerNotifyJoiningGame %ls Id: %ls", *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"));
 	ALobbyBeaconHost* BeaconHost = Cast<ALobbyBeaconHost>(GetBeaconOwner());
 	if (BeaconHost)
 	{
@@ -287,7 +287,7 @@ void ALobbyBeaconClient::AckJoiningServer()
 {
 	if (GetNetMode() < NM_Client)
 	{
-		UE_LOG(LogLobbyBeacon, Log, TEXT("AckJoiningServer %s Id: %s"), *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"));
+		UE_LOGF(LogLobbyBeacon, Log, "AckJoiningServer %ls Id: %ls", *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"));
 		LobbyJoinServerState = ELobbyBeaconJoinState::JoinRequestAcknowledged;
 		ClientAckJoiningServer();
 	}
@@ -295,7 +295,7 @@ void ALobbyBeaconClient::AckJoiningServer()
 
 void ALobbyBeaconClient::ClientAckJoiningServer_Implementation()
 {
-	UE_LOG(LogLobbyBeacon, Log, TEXT("ClientAckJoiningServer %s Id: %s LoggedIn: %d"), *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"), bLoggedIn);
+	UE_LOGF(LogLobbyBeacon, Log, "ClientAckJoiningServer %ls Id: %ls LoggedIn: %d", *GetName(), PlayerState ? *PlayerState->UniqueId->ToString() : TEXT("Unknown"), bLoggedIn);
 	LobbyJoinServerState = ELobbyBeaconJoinState::JoinRequestAcknowledged;
 	OnJoiningGameAck().ExecuteIfBound();
 }
@@ -307,7 +307,7 @@ bool ALobbyBeaconClient::ServerKickPlayer_Validate(const FUniqueNetIdRepl& Playe
 
 void ALobbyBeaconClient::ServerKickPlayer_Implementation(const FUniqueNetIdRepl& PlayerToKick, const FText& Reason)
 {
-	UE_LOG(LogLobbyBeacon, Log, TEXT("ServerKickPlayer %s -> %s"), (PlayerState != nullptr ? *PlayerState->UniqueId.ToString() : TEXT("")),
+	UE_LOGF(LogLobbyBeacon, Log, "ServerKickPlayer %ls -> %ls", (PlayerState != nullptr ? *PlayerState->UniqueId.ToString() : TEXT("")),
 			*PlayerToKick.ToString());
 
 	ALobbyBeaconHost* BeaconHost = Cast<ALobbyBeaconHost>(GetBeaconOwner());
@@ -328,7 +328,7 @@ void ALobbyBeaconClient::ServerSetPartyOwner_Implementation(const FUniqueNetIdRe
 
 void ALobbyBeaconClient::ClientPlayerJoined_Implementation(const FText& NewPlayerName, const FUniqueNetIdRepl& InUniqueId)
 {
-	UE_LOG(LogLobbyBeacon, Log, TEXT("ClientPlayerJoined %s %s."), *NewPlayerName.ToString(), *InUniqueId.ToDebugString());
+	UE_LOGF(LogLobbyBeacon, Log, "ClientPlayerJoined %ls %ls.", *NewPlayerName.ToString(), *InUniqueId.ToDebugString());
 
 	if (GetNetMode() != NM_Standalone)
 	{
@@ -345,7 +345,7 @@ void ALobbyBeaconClient::ClientPlayerJoined_Implementation(const FText& NewPlaye
 
 void ALobbyBeaconClient::ClientPlayerLeft_Implementation(const FUniqueNetIdRepl& InUniqueId)
 {
-	UE_LOG(LogLobbyBeacon, Log, TEXT("ClientPlayerLeft %s"), *InUniqueId.ToDebugString());
+	UE_LOGF(LogLobbyBeacon, Log, "ClientPlayerLeft %ls", *InUniqueId.ToDebugString());
 
 	if (GetNetMode() != NM_Standalone)
 	{

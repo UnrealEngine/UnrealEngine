@@ -612,7 +612,7 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 		Result = Utils->CreateReflection(&ReflBuffer, IID_PPV_ARGS(LibraryReflection.GetInitReference()));
 		if (!SUCCEEDED(Result))
 		{
-			UE_LOG(LogShaders, Error, TEXT("Failed to create library reflection (CreateReflection returned 0x%x)"), Result);
+			UE_LOGF(LogShaders, Error, "Failed to create library reflection (CreateReflection returned 0x%x)", Result);
 			return false;
 		}
 		
@@ -649,7 +649,7 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 			Result = FunctionReflection->GetDesc(&FunctionDesc);
 			if (!SUCCEEDED(Result))
 			{
-				UE_LOG(LogShaders, Error, TEXT("Failed to get function reflection (ID3D12FunctionReflection::GetDesc returned 0x%x)"), Result);
+				UE_LOGF(LogShaders, Error, "Failed to get function reflection (ID3D12FunctionReflection::GetDesc returned 0x%x)", Result);
 				return false;
 			}
 			
@@ -675,7 +675,7 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 
 		if (NumFoundEntryPoints != MangledEntryPoints.Num())
 		{
-			UE_LOG(LogShaders, Error, TEXT("Failed to find required points in the shader library."));
+			UE_LOGF(LogShaders, Error, "Failed to find required points in the shader library.");
 			return false;
 		}
 	}

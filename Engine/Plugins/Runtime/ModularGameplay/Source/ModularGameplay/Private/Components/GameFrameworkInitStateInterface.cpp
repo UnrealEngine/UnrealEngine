@@ -83,12 +83,12 @@ bool IGameFrameworkInitStateInterface::TryToChangeInitState(FGameplayTag Desired
 
 	if (!CanChangeInitState(Manager, CurrentState, DesiredState))
 	{
-		UE_LOG(LogModularGameplay, Verbose, TEXT("TryToChangeInitState: Cannot transition %s:%s (role %d) from %s to %s"),
+		UE_LOGF(LogModularGameplay, Verbose, "TryToChangeInitState: Cannot transition %ls:%ls (role %d) from %ls to %ls",
 			*MyActor->GetName(), *MyFeatureName.ToString(), MyActor->GetLocalRole(), *CurrentState.ToString(), *DesiredState.ToString());
 		return false;
 	}
 
-	UE_LOG(LogModularGameplay, Verbose, TEXT("TryToChangeInitState: Transitioning %s:%s (role %d) from %s to %s"),
+	UE_LOGF(LogModularGameplay, Verbose, "TryToChangeInitState: Transitioning %ls:%ls (role %d) from %ls to %ls",
 		*MyActor->GetName(), *MyFeatureName.ToString(), MyActor->GetLocalRole(), *CurrentState.ToString(), *DesiredState.ToString());
 
 	// Perform the local change
@@ -121,7 +121,7 @@ FGameplayTag IGameFrameworkInitStateInterface::ContinueInitStateChain(const TArr
 			FGameplayTag DesiredState = InitStateChain[ChainIndex + 1];
 			if (CanChangeInitState(Manager, CurrentState, DesiredState))
 			{
-				UE_LOG(LogModularGameplay, Verbose, TEXT("ContinueInitStateChain: Transitioning %s:%s (role %d) from %s to %s"),
+				UE_LOGF(LogModularGameplay, Verbose, "ContinueInitStateChain: Transitioning %ls:%ls (role %d) from %ls to %ls",
 					*MyActor->GetName(), *MyFeatureName.ToString(), MyActor->GetLocalRole(), *CurrentState.ToString(), *DesiredState.ToString());
 
 				// Perform the local change
@@ -135,7 +135,7 @@ FGameplayTag IGameFrameworkInitStateInterface::ContinueInitStateChain(const TArr
 			}
 			else
 			{
-				UE_LOG(LogModularGameplay, Verbose, TEXT("ContinueInitStateChain: Cannot transition %s:%s (role %d) from %s to %s"),
+				UE_LOGF(LogModularGameplay, Verbose, "ContinueInitStateChain: Cannot transition %ls:%ls (role %d) from %ls to %ls",
 					*MyActor->GetName(), *MyFeatureName.ToString(), MyActor->GetLocalRole(), *CurrentState.ToString(), *DesiredState.ToString());
 			}
 		}

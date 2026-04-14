@@ -86,7 +86,7 @@ namespace UE::ModelContextProtocol::Private
 			}
 		}
 
-		UE_LOG(LogModelContextProtocol, Warning, TEXT("Rejected request with disallowed Origin: %s"), *Origin);
+		UE_LOGF(LogModelContextProtocol, Warning, "Rejected request with disallowed Origin: %ls", *Origin);
 		CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Forbidden);
 		return false;
 	}
@@ -176,7 +176,7 @@ namespace UE::ModelContextProtocol::Private
 
 	void CompleteWithError(const FHttpResultCallback& OnComplete, const TSharedPtr<FJsonValue>& RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode ErrorCode, const FString& ErrorMessage, EHttpServerResponseCodes ResponseCode = EHttpServerResponseCodes::BadRequest)
 	{
-		UE_LOG(LogModelContextProtocol, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogModelContextProtocol, Error, "%ls", *ErrorMessage);
 		OnComplete(CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(ErrorCode), ErrorMessage, ResponseCode));
 	}
 
@@ -388,7 +388,7 @@ void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPat
 {
 	if (HttpRouter.IsValid())
 	{
-		UE_LOG(LogModelContextProtocol, Warning, TEXT("MCP server is already running on port %u, stopping first."), ActiveServerPort);
+		UE_LOGF(LogModelContextProtocol, Warning, "MCP server is already running on port %u, stopping first.", ActiveServerPort);
 		StopServer();
 	}
 
@@ -480,7 +480,7 @@ void FModelContextProtocolServer::BroadcastToolsListChanged()
 		}
 	}
 
-	UE_LOG(LogModelContextProtocol, Log, TEXT("Broadcast notifications/tools/list_changed to active sessions"));
+	UE_LOGF(LogModelContextProtocol, Log, "Broadcast notifications/tools/list_changed to active sessions");
 }
 
 bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
@@ -602,7 +602,7 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 bool FModelContextProtocolServer::ProcessPingJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FHttpResultCallback& OnComplete)
 {
 	// Reply with an empty result per spec for ping.
-	UE_LOG(LogModelContextProtocol, Log, TEXT("Replying to Ping"));
+	UE_LOGF(LogModelContextProtocol, Log, "Replying to Ping");
 	FModelContextProtocolPingResult Result;
 	UE::ModelContextProtocol::Private::CompleteWithResult(OnComplete, RequestId, Result);
 	return true;
@@ -621,7 +621,7 @@ bool FModelContextProtocolServer::ProcessInitializeJsonRpcCall(const FHttpServer
 	// If the server supports the client's version, respond with that version.
 	// Otherwise, respond with the server's latest supported version.
 	const FString NegotiatedVersion = UE::ModelContextProtocol::NegotiateProtocolVersion(InitializeParams.ProtocolVersion);
-	UE_LOG(LogModelContextProtocol, Display, TEXT("Client requested protocol version '%s', negotiated '%s'"), *InitializeParams.ProtocolVersion, *NegotiatedVersion);
+	UE_LOGF(LogModelContextProtocol, Display, "Client requested protocol version '%ls', negotiated '%ls'", *InitializeParams.ProtocolVersion, *NegotiatedVersion);
 
 	// Create a new session for this client
 	TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>();
@@ -631,7 +631,7 @@ bool FModelContextProtocolServer::ProcessInitializeJsonRpcCall(const FHttpServer
 	Session->ClientAddress = Request.PeerAddress;
 	Session->ClientCapabilities = InitializeParams.Capabilities;
 	Sessions.Add(Session);
-	UE_LOG(LogModelContextProtocol, Log, TEXT("Initializing new session: %s"), *Session->ID);
+	UE_LOGF(LogModelContextProtocol, Log, "Initializing new session: %ls", *Session->ID);
 
 	// Reply with server capabilities
 	FModelContextProtocolInitializeResult InitializeResult;
@@ -661,7 +661,7 @@ bool FModelContextProtocolServer::ProcessInitializedNotificationJsonRpcCall(cons
 	}
 
 	Session->Status = EModelContextProtocolSessionStatus::Initialized;
-	UE_LOG(LogModelContextProtocol, Log, TEXT("Session initialized: %s"), *Session->ID);
+	UE_LOGF(LogModelContextProtocol, Log, "Session initialized: %ls", *Session->ID);
 
 	// Accept notification
 	UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
@@ -740,7 +740,7 @@ bool FModelContextProtocolServer::ProcessListToolsJsonRpcCall(const FHttpServerR
 		ToolsArray.Add(ToolObject);
 	}
 
-	UE_LOG(LogModelContextProtocol, Log, TEXT("Listing tools (%d)"), ToolsArray.Num());
+	UE_LOGF(LogModelContextProtocol, Log, "Listing tools (%d)", ToolsArray.Num());
 
 	TSharedRef<FJsonValueArray> AllToolsJsonValue = ToolsArray.AsJsonValue();
 	const TArray<TSharedPtr<FJsonValue>>& AllTools = AllToolsJsonValue->AsArray();
@@ -797,11 +797,11 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		return true;
 	}
 
-	UE_LOG(LogModelContextProtocol, Log, TEXT("Running tool: '%s'"), *ToolName);
+	UE_LOGF(LogModelContextProtocol, Log, "Running tool: '%ls'", *ToolName);
 	FString PrettyJson;
 	if (UE_LOG_ACTIVE(LogModelContextProtocol, VeryVerbose) && ToolArguments.IsValid() && FJsonSerializer::Serialize(ToolArguments.ToSharedRef(), TJsonWriterFactory<>::Create(&PrettyJson)))
 	{
-		UE_LOG(LogModelContextProtocol, VeryVerbose, TEXT("'%s' parameters:\n%s"),  *ToolName, *PrettyJson);
+		UE_LOGF(LogModelContextProtocol, VeryVerbose, "'%ls' parameters:\n%ls",  *ToolName, *PrettyJson);
 	}
 
 	FModelContextProtocolToolRequestId ToolRequestId(RequestId.ToSharedRef());
@@ -903,7 +903,7 @@ bool FModelContextProtocolServer::ProcessListResourcesJsonRpcCall(const FHttpSer
 		ResourceProvider->ListResources(LastResourceDescriptorList);
 	}
 
-	UE_LOG(LogModelContextProtocol, Log, TEXT("Listing resources (%d)"), LastResourceDescriptorList.Num());
+	UE_LOGF(LogModelContextProtocol, Log, "Listing resources (%d)", LastResourceDescriptorList.Num());
 
 	TSharedRef<FJsonValueArray> AllResourcesJsonValue = LastResourceDescriptorList.GetJsonArray();
 	const TArray<TSharedPtr<FJsonValue>>& AllResources = AllResourcesJsonValue->AsArray();

@@ -138,7 +138,7 @@ int FAndroidPlatformBackgroundHttpRequest::GetPriorityAsAndroidPriority() const
 
 void FAndroidPlatformBackgroundHttpRequest::UpdateDownloadProgress(int64_t TotalDownloaded, int64_t DownloadedSinceLastUpdate)
 {
-	UE_LOG(LogBackgroundHttpRequest, VeryVerbose, TEXT("Request Update Progress -- RequestDebugID:%s | OldProgress:%lld | NewProgress:%lld | ProgressSinceLastUpdate:%lld"), *GetRequestID(), DownloadProgress, TotalDownloaded, DownloadedSinceLastUpdate);
+	UE_LOGF(LogBackgroundHttpRequest, VeryVerbose, "Request Update Progress -- RequestDebugID:%ls | OldProgress:%lld | NewProgress:%lld | ProgressSinceLastUpdate:%lld", *GetRequestID(), DownloadProgress, TotalDownloaded, DownloadedSinceLastUpdate);
 
 	FPlatformAtomics::AtomicStore(&DownloadProgress, TotalDownloaded);
 	FPlatformAtomics::InterlockedAdd(&DownloadProgressSinceLastUpdateSent, DownloadedSinceLastUpdate);

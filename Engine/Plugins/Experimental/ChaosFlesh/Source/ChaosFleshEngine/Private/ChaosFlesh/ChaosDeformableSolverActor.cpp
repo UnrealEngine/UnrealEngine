@@ -11,7 +11,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogChaosDeformableSolverActor, Log, All);
 ADeformableSolverActor::ADeformableSolverActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	//UE_LOG(ADeformableSolverActor, Verbose, TEXT("ADeformableSolverActor::ADeformableSolverActor()"));
+	//UE_LOGF(ADeformableSolverActor, Verbose, "ADeformableSolverActor::ADeformableSolverActor()");
 	SolverComponent = CreateDefaultSubobject<UDeformableSolverComponent>(TEXT("DeformableSolverComponent0"));
 	RootComponent = SolverComponent;
 	RootComponent->Mobility = EComponentMobility::Static;

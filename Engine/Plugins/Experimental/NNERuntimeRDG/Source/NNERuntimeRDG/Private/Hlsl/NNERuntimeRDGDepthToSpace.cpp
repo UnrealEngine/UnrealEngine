@@ -61,7 +61,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if(InputShape.Num() != 4)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("DepthToSpace: input tensor (name: %s) doesn't have [N,C,H,W] format."), *X.GetName());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "DepthToSpace: input tensor (name: %ls) doesn't have [N,C,H,W] format.", *X.GetName());
 				return false;
 			}
 
@@ -100,7 +100,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			const FNNERuntimeRDGDataAttributeValue* BlockSizeAttr = Attributes.GetAttributeValue(TEXT("blocksize"));
 			if(BlockSizeAttr == nullptr)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("DepthToSpace: blocksize attribute is required."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "DepthToSpace: blocksize attribute is required.");
 				return false;
 			}
 
@@ -108,7 +108,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			Mode = ModeFromString(*Attributes.GetValueOrDefault<FString>(TEXT("mode"), TEXT("DCR")));
 			if(Mode == EMode::MAX)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("DepthToSpace: invalid mode."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "DepthToSpace: invalid mode.");
 				return false;
 			}
 

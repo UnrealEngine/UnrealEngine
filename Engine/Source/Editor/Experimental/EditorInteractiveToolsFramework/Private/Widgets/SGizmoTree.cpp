@@ -328,7 +328,7 @@ const bool FGizmoTreeElementViewModel::IsSelected() const
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("GetSelectedFunc not bound!"));
+			UE_LOGF(LogTemp, Warning, "GetSelectedFunc not bound!");
 		}
 	}
 
@@ -1641,7 +1641,7 @@ bool SGizmoTree::UpdateTreeItems(const UGizmoElementGroupBase* InGroupElement, c
 					}
 					else
 					{
-						UE_LOG(LogTemp, Warning, TEXT("WeakTransformGizmo invalid!"));
+						UE_LOGF(LogTemp, Warning, "WeakTransformGizmo invalid!");
 					}
 
 					return false;

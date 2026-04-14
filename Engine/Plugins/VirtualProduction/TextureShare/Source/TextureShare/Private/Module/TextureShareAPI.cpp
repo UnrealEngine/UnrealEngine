@@ -48,7 +48,7 @@ using namespace UE::TextureShare::APIHelpers;
 //////////////////////////////////////////////////////////////////////////////////////////////
 FTextureShareAPI::FTextureShareAPI()
 {
-	UE_LOG(LogTextureShare, Log, TEXT("TextureShare API has been instantiated"));
+	UE_LOGF(LogTextureShare, Log, "TextureShare API has been instantiated");
 }
 
 FTextureShareAPI::~FTextureShareAPI()
@@ -58,7 +58,7 @@ FTextureShareAPI::~FTextureShareAPI()
 	RemoveTextureShareObjectInstances();
 	UnregisterRendererModuleCallbacks();
 
-	UE_LOG(LogTextureShare, Log, TEXT("TextureShare API has been destroyed"));
+	UE_LOGF(LogTextureShare, Log, "TextureShare API has been destroyed");
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
@@ -98,7 +98,7 @@ TSharedPtr<ITextureShareObject, ESPMode::ThreadSafe> FTextureShareAPI::GetOrCrea
 			// Register UE callbacks to access to scene textures and final backbuffer
 			RegisterRendererModuleCallbacks();
 
-			UE_LOG(LogTextureShare, Log, TEXT("Created new TextureShare object '%s'"), *ShareName);
+			UE_LOGF(LogTextureShare, Log, "Created new TextureShare object '%ls'", *ShareName);
 
 			return NewObject;
 		}
@@ -108,7 +108,7 @@ TSharedPtr<ITextureShareObject, ESPMode::ThreadSafe> FTextureShareAPI::GetOrCrea
 		TextureShareCoreAPI().RemoveCoreObject(ShareName);
 	}
 
-	UE_LOG(LogTextureShare, Error, TEXT("CreateTextureShareObject '%s' failed"), *ShareName);
+	UE_LOGF(LogTextureShare, Error, "CreateTextureShareObject '%ls' failed", *ShareName);
 
 	return nullptr;
 }
@@ -121,7 +121,7 @@ bool FTextureShareAPI::RemoveObject(const FString& ShareName)
 	const FString& ShareNameLwr = ShareName.ToLower();
 	if (!Objects.Contains(ShareNameLwr))
 	{
-		UE_LOG(LogTextureShare, Error, TEXT("Can't remove TextureShare '%s' - not exist"), *ShareName);
+		UE_LOGF(LogTextureShare, Error, "Can't remove TextureShare '%ls' - not exist", *ShareName);
 		return false;
 	}
 
@@ -134,7 +134,7 @@ bool FTextureShareAPI::RemoveObject(const FString& ShareName)
 		TextureShareAPI->ObjectProxies.Remove(ShareNameLwr);
 	});
 
-	UE_LOG(LogTextureShare, Log, TEXT("Removed TextureShare object '%s'"), *ShareName);
+	UE_LOGF(LogTextureShare, Log, "Removed TextureShare object '%ls'", *ShareName);
 
 	return true;
 }
@@ -346,7 +346,7 @@ void FTextureShareAPI::RegisterRendererModuleCallbacks()
 	{
 		if (IRendererModule* RendererModule = FModuleManager::GetModulePtr<IRendererModule>(RendererModuleName))
 		{
-			UE_LOG(LogTextureShare, Verbose, TEXT("Add Renderer module callbacks"));
+			UE_LOGF(LogTextureShare, Verbose, "Add Renderer module callbacks");
 			ResolvedSceneColorCallbackHandle = RendererModule->GetResolvedSceneColorCallbacks().AddRaw(this, &FTextureShareAPI::OnResolvedSceneColor_RenderThread);
 		}
 	}
@@ -384,7 +384,7 @@ void FTextureShareAPI::UnregisterRendererModuleCallbacks()
 	{
 		if (IRendererModule* RendererModule = FModuleManager::GetModulePtr<IRendererModule>(RendererModuleName))
 		{
-			UE_LOG(LogTextureShare, Verbose, TEXT("Remove Renderer module callbacks"));
+			UE_LOGF(LogTextureShare, Verbose, "Remove Renderer module callbacks");
 			RendererModule->GetResolvedSceneColorCallbacks().Remove(ResolvedSceneColorCallbackHandle);
 		}
 

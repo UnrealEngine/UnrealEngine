@@ -34,7 +34,7 @@
  * 	In another function in the same callstack, debug info can be accessed.
  *
  * 	{ 
- * 		UE_LOG(LogMetaSound, Error, TEXT("Error with node %s"), METASOUND_DEBUG_ACTIVE_NODE_NAME);
+ * 		UE_LOGF(LogMetaSound, Error, "Error with node %ls", METASOUND_DEBUG_ACTIVE_NODE_NAME);
  * 	}
  */
 

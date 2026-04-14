@@ -274,7 +274,7 @@ void UModularVehicleBaseComponent::CacheRootPhysicsObject(IPhysicsProxyBase* Pro
 
 		default:
 		{
-			UE_LOG(LogModularBase, Error, TEXT("Unsupported Particle type"));
+			UE_LOGF(LogModularBase, Error, "Unsupported Particle type");
 		}
 		break;
 	}
@@ -288,7 +288,7 @@ void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent
 		return;
 	}
 
-	UE_LOG(LogModularBase, Log, TEXT("CreateAssociatedSimComponents Attaching %s, TransformIndex %d"), *AttachedComponent->GetName(), InTransformIndex);
+	UE_LOGF(LogModularBase, Log, "CreateAssociatedSimComponents Attaching %ls, TransformIndex %d", *AttachedComponent->GetName(), InTransformIndex);
 
 	TArray<Chaos::FClusterUnionChildData> ChildParticles = ClusterUnionComponent->GetPhysicsProxy()->GetSyncedData_External().ChildParticles;
 
@@ -360,7 +360,7 @@ void UModularVehicleBaseComponent::CreateAssociatedSimComponents(USceneComponent
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			FString DebugString;
 			NewModule->GetDebugString(DebugString);
-			UE_LOG(LogModularBase, Log, TEXT("CreateAssociatedSimComponents Found Sim Component %s (%s)"), *NewModule->GetDebugName(), *DebugString);
+			UE_LOGF(LogModularBase, Log, "CreateAssociatedSimComponents Found Sim Component %ls (%ls)", *NewModule->GetDebugName(), *DebugString);
 	#endif
 
 			FVector LocalOffset(0, 0, 0);
@@ -514,7 +514,7 @@ void UModularVehicleBaseComponent::CreateIndependentSimComponents(USceneComponen
 		CacheRootPhysicsObject(GetPhysicsProxy());
 	}
 
-	UE_LOG(LogModularBase, Log, TEXT("CreateIndependentSimComponents Attaching %s, TransformIndex %d"), *AttachedComponent->GetName(), TransformIndex);
+	UE_LOGF(LogModularBase, Log, "CreateIndependentSimComponents Attaching %ls, TransformIndex %d", *AttachedComponent->GetName(), TransformIndex);
 
 	if (IVehicleSimBaseComponentInterface* ComponentInterface = Cast<IVehicleSimBaseComponentInterface>(AttachedComponent))
 	{
@@ -555,7 +555,7 @@ void UModularVehicleBaseComponent::CreateIndependentSimComponents(USceneComponen
 										BodyInstance->bSimulatePhysics = false;
 										RootSKMComponent->bBlendPhysics = false;
 
-										UE_LOG(LogModularBase, Log, TEXT("  -> Found bone '%s' in ROOT skeletal mesh '%s'"), *BoneName.ToString(), *RootSKMComponent->GetName());
+										UE_LOGF(LogModularBase, Log, "  -> Found bone '%ls' in ROOT skeletal mesh '%ls'", *BoneName.ToString(), *RootSKMComponent->GetName());
 										break;
 									}
 								}
@@ -571,7 +571,7 @@ void UModularVehicleBaseComponent::CreateIndependentSimComponents(USceneComponen
 	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			FString DebugString;
 			NewModule->GetDebugString(DebugString);
-			UE_LOG(LogModularBase, Log, TEXT("CreateIndependentSimComponents Found Sim Component %s (%s)"), *NewModule->GetDebugName(), *DebugString);
+			UE_LOGF(LogModularBase, Log, "CreateIndependentSimComponents Found Sim Component %ls (%ls)", *NewModule->GetDebugName(), *DebugString);
 	#endif
 
 			FVector LocalOffset(0, 0, 0);
@@ -902,7 +902,7 @@ int32 UModularVehicleBaseComponent::FindComponentAddOrder(USceneComponent* InCom
 
 		if (ComponentAddOrder == INDEX_NONE)
 		{
-			UE_LOG(LogModularBase, Warning, TEXT("FindComponentAddOrder failed to find component %s"), *InComponent->GetName());
+			UE_LOGF(LogModularBase, Warning, "FindComponentAddOrder failed to find component %ls", *InComponent->GetName());
 		}
 	}
 
@@ -927,7 +927,7 @@ bool UModularVehicleBaseComponent::FindAndRemoveNextPendingUpdate(int32 NextInde
 
 	if (!bFound)
 	{
-		UE_LOG(LogModularBase, Warning, TEXT("FindAndRemoveNextPendingUpdate failed to find data for index %d"), NextIndex);
+		UE_LOGF(LogModularBase, Warning, "FindAndRemoveNextPendingUpdate failed to find data for index %d", NextIndex);
 	}
 
 	return bFound;
@@ -1433,7 +1433,7 @@ void UModularVehicleBaseComponent::AddComponentToSimulationImpl(UPrimitiveCompon
 	int32 ComponentAddOrder = INDEX_NONE;
 	if (InComponent && bIsNew)
 	{
-		UE_LOG(LogModularBase, Log, TEXT("AddComponentToSimulation %s, NetMode %d"), *InComponent->GetName(), InComponent->GetNetMode());
+		UE_LOGF(LogModularBase, Log, "AddComponentToSimulation %ls, NetMode %d", *InComponent->GetName(), InComponent->GetNetMode());
 		
 		if (ClusterUnionComponent->IsAuthority())
 		{
@@ -1484,7 +1484,7 @@ void UModularVehicleBaseComponent::RemoveComponentFromSimulationImpl(UPrimitiveC
 {
 	if (InComponent && VehicleSimulationPT)
 	{
-		UE_LOG(LogModularBase, Log, TEXT("UModularVehicleBaseComponent::RemoveComponentFromSimulation: %s, NetMode %d"), *InComponent->GetFullName(), InComponent->GetNetMode());
+		UE_LOGF(LogModularBase, Log, "UModularVehicleBaseComponent::RemoveComponentFromSimulation: %ls, NetMode %d", *InComponent->GetFullName(), InComponent->GetNetMode());
 
 		Chaos::FSimTreeUpdates LatestTreeUpdates;
 
@@ -1602,7 +1602,7 @@ void UModularVehicleBaseComponent::CreateVehicleSim()
 	{
 		if (World->IsGameWorld())
 		{
-			UE_LOG(LogModularBase, Log, TEXT("UModularVehicleBaseComponent::CreateVehicleSim"));
+			UE_LOGF(LogModularBase, Log, "UModularVehicleBaseComponent::CreateVehicleSim");
 
 			// create the simulation class
 			VehicleSimulationPT = MakeUnique<FModularVehicleSimulation>(bUsingNetworkPhysicsPrediction, (int8)World->GetNetMode());
@@ -1630,7 +1630,7 @@ void UModularVehicleBaseComponent::DestroyVehicleSim()
 	{
 		if (World->IsGameWorld())
 		{
-			UE_LOG(LogModularBase, Log, TEXT("UModularVehicleBaseComponent::DestroyVehicleSim"));
+			UE_LOGF(LogModularBase, Log, "UModularVehicleBaseComponent::DestroyVehicleSim");
 
 			FPhysScene* PhysScene = World->GetPhysicsScene();
 			check(PhysScene);
@@ -1675,7 +1675,7 @@ void UModularVehicleBaseComponent::AddComponentToCluster(USceneComponent* Compon
 	{
 		BoneIds.Add(0);
 
-		UE_LOG(LogModularBase, Log, TEXT("AddComponentToCluster: Geometry Collection"));
+		UE_LOGF(LogModularBase, Log, "AddComponentToCluster: Geometry Collection");
 		ClusterUnionComponent->AddComponentToCluster(GCComponent, BoneIds);
 	}
 
@@ -1685,7 +1685,7 @@ void UModularVehicleBaseComponent::AddComponentToCluster(USceneComponent* Compon
 		{
 			BoneIds.Add(0);
 
-			UE_LOG(LogModularBase, Log, TEXT("AddComponentToCluster: Static Mesh"));
+			UE_LOGF(LogModularBase, Log, "AddComponentToCluster: Static Mesh");
 			ClusterUnionComponent->AddComponentToCluster(SMComponent, BoneIds);
 		}
 	}
@@ -1698,7 +1698,7 @@ void UModularVehicleBaseComponent::AddComponentToCluster(USceneComponent* Compon
 		}
 		if (BoneIds.Num() > 0)
 		{
-			UE_LOG(LogModularBase, Log, TEXT("AddComponentToCluster: Skeletal Mesh"));
+			UE_LOGF(LogModularBase, Log, "AddComponentToCluster: Skeletal Mesh");
 			ClusterUnionComponent->AddComponentToCluster(SKMComponent, BoneIds);
 		}
 	}
@@ -1996,7 +1996,7 @@ void UModularVehicleBaseComponent::LogInputSetup()
 
 	for (auto& NamePair : NameMap)
 	{ 
-		UE_LOG(LogModularBase, Log, TEXT("Input: %s %d"), *NamePair.Key.ToString(), NamePair.Value);
+		UE_LOGF(LogModularBase, Log, "Input: %ls %d", *NamePair.Key.ToString(), NamePair.Value);
 	}
 #endif //!(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 }

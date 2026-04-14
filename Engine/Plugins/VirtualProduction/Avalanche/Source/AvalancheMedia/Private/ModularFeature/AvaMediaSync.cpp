@@ -27,7 +27,7 @@ void FAvaMediaSync::SetFeatureEnabled(bool bInIsFeatureEnabled)
 {
 	bIsFeatureEnabled = bInIsFeatureEnabled;
 	
-	UE_LOG(LogAvaMedia, Log, TEXT("Modular Feature %s is %s."),
+	UE_LOGF(LogAvaMedia, Log, "Modular Feature %ls is %ls.",
 		*IAvaMediaSyncProvider::GetModularFeatureName().ToString(),
 		bInIsFeatureEnabled ? TEXT("enabled") : TEXT("disabled"));
 }
@@ -69,7 +69,7 @@ void FAvaMediaSync::UseProvider(IAvaMediaSyncProvider* InSyncProvider)
 		
 		if (CurrentProvider)
 		{
-			UE_LOG(LogAvaMedia, Display, TEXT("Using Modular Feature %s Implementation: \"%s\"."),
+			UE_LOGF(LogAvaMedia, Display, "Using Modular Feature %ls Implementation: \"%ls\".",
 				*IAvaMediaSyncProvider::GetModularFeatureName().ToString(), *CurrentProvider->GetName().ToString());
 		}
 	}
@@ -80,7 +80,7 @@ void FAvaMediaSync::RefreshFeatureAvailability()
 	bIsFeatureAvailable = GetModularFeatureImplementationCount() > 0 ? true : false;
 	if (!bIsFeatureAvailable)
 	{
-		UE_LOG(LogAvaMedia, Display, TEXT("No %s Implementations available. Feature Disabled."),
+		UE_LOGF(LogAvaMedia, Display, "No %ls Implementations available. Feature Disabled.",
 			*IAvaMediaSyncProvider::GetModularFeatureName().ToString());
 	}
 }

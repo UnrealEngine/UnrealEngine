@@ -146,7 +146,7 @@ void FRegionQosInstance::GetSubregionPreferences(TArray<FString>& OutSubregions)
 	{
 		// Subregion specified on command line
 		OutSubregions.Add(OverrideSubregion);
-		UE_LOG(LogQos, Verbose, TEXT("[FRegionQosInstance::GetSubregionPreferences] overriding subregion to %s"), *OverrideSubregion);
+		UE_LOGF(LogQos, Verbose, "[FRegionQosInstance::GetSubregionPreferences] overriding subregion to %ls", *OverrideSubregion);
 		return;
 	}
 #endif
@@ -160,7 +160,7 @@ void FRegionQosInstance::GetSubregionPreferences(TArray<FString>& OutSubregions)
 
 void FRegionQosInstance::SortDatacenterOptionsByAvgPingAsc()
 {
-	UE_LOG(LogQos, VeryVerbose, TEXT("[FRegionQosInstance::SortDatacenterOptionsByAvgPingAsc] sorting datacenter results for region %s"), *GetRegionId());
+	UE_LOGF(LogQos, VeryVerbose, "[FRegionQosInstance::SortDatacenterOptionsByAvgPingAsc] sorting datacenter results for region %ls", *GetRegionId());
 
 	// Sort ping best to worst (ascending ping ms)
 	DatacenterOptions.Sort(
@@ -172,7 +172,7 @@ void FRegionQosInstance::SortDatacenterOptionsByAvgPingAsc()
 
 void FRegionQosInstance::SortDatacenterSubspacesByRecommended(const FQosSubspaceComparisonParams& ComparisonParams, const TCHAR* const SubspaceDelimiter)
 {
-	UE_LOG(LogQos, VeryVerbose, TEXT("[FRegionQosInstance::SortDatacenterSubspacesByRecommended] sorting datacenter results for region %s"), *GetRegionId());
+	UE_LOGF(LogQos, VeryVerbose, "[FRegionQosInstance::SortDatacenterSubspacesByRecommended] sorting datacenter results for region %ls", *GetRegionId());
 
 	// Sort by subspace recommendation rules
 	DatacenterOptions.Sort(
@@ -184,11 +184,11 @@ void FRegionQosInstance::SortDatacenterSubspacesByRecommended(const FQosSubspace
 
 void FRegionQosInstance::LogDatacenterResults() const
 {
-	UE_LOG(LogQos, VeryVerbose, TEXT("Region %s:"), *GetRegionId());
+	UE_LOGF(LogQos, VeryVerbose, "Region %ls:", *GetRegionId());
 
 	for (const FDatacenterQosInstance& Datacenter : DatacenterOptions)
 	{
-		UE_LOG(LogQos, VeryVerbose, TEXT("  %s  avg ping: %dms, num responses: %d"), *Datacenter.Definition.Id, Datacenter.AvgPingMs, Datacenter.NumResponses);
+		UE_LOGF(LogQos, VeryVerbose, "  %ls  avg ping: %dms, num responses: %d", *Datacenter.Definition.Id, Datacenter.AvgPingMs, Datacenter.NumResponses);
 	}
 }
 
@@ -220,7 +220,7 @@ UQosRegionManager::UQosRegionManager(const FObjectInitializer& ObjectInitializer
 
 void UQosRegionManager::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 {
-	UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::PostReloadConfig] begin"));
+	UE_LOGF(LogQos, Log, "[UQosRegionManager::PostReloadConfig] begin");
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		for (int32 RegionIdx = RegionOptions.Num() - 1; RegionIdx >= 0; RegionIdx--)
@@ -236,7 +236,7 @@ void UQosRegionManager::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 				}
 			}
 
-			UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::PostReloadConfig] RegionId '%s' found in RegionDefinitions? %d"), *RegionOption.Definition.RegionId, bFound);
+			UE_LOGF(LogQos, Log, "[UQosRegionManager::PostReloadConfig] RegionId '%ls' found in RegionDefinitions? %d", *RegionOption.Definition.RegionId, bFound);
 			if (!bFound)
 			{
 				// Old value needs to be removed, preserve order
@@ -259,7 +259,7 @@ void UQosRegionManager::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 				}
 			}
 
-			UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::PostReloadConfig] RegionId '%s' found in RegionOptions? %d"), *RegionDef.RegionId, bFound);
+			UE_LOGF(LogQos, Log, "[UQosRegionManager::PostReloadConfig] RegionId '%ls' found in RegionOptions? %d", *RegionDef.RegionId, bFound);
 
 			if (!bFound)
 			{
@@ -269,7 +269,7 @@ void UQosRegionManager::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 			}
 		}
 
-		UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::PostReloadConfig] firing OnQoSSettingsChanged delegate"));
+		UE_LOGF(LogQos, Log, "[UQosRegionManager::PostReloadConfig] firing OnQoSSettingsChanged delegate");
 		OnQoSSettingsChangedDelegate.ExecuteIfBound();
 
 		// Validate the current region selection (skipped if a selection has never been attempted)
@@ -299,11 +299,11 @@ bool UQosRegionManager::IsSubspaceBiasOrderEnabled() const
 	bool bEnabledCommandLine = false;
 	if (FParse::Bool(FCommandLine::Get(), TEXT("qossubspacebias="), bEnabledCommandLine))
 	{
-		UE_LOG(LogQos, VeryVerbose, TEXT("[UQosRegionManager::IsSubspaceBiasOrderEnabled] overridden by command-line to: %s"), *LexToString(bEnabledCommandLine));
+		UE_LOGF(LogQos, VeryVerbose, "[UQosRegionManager::IsSubspaceBiasOrderEnabled] overridden by command-line to: %ls", *LexToString(bEnabledCommandLine));
 		return bEnabledCommandLine;
 	}
 
-	UE_LOG(LogQos, VeryVerbose, TEXT("[UQosRegionManager::IsSubspaceBiasOrderEnabled] set in ini or defaulted to: %s"), *LexToString(bEnableSubspaceBiasOrder));
+	UE_LOGF(LogQos, VeryVerbose, "[UQosRegionManager::IsSubspaceBiasOrderEnabled] set in ini or defaulted to: %ls", *LexToString(bEnableSubspaceBiasOrder));
 
 	// Use config value (or internal code default)
 	return bEnableSubspaceBiasOrder;
@@ -341,7 +341,7 @@ void UQosRegionManager::RefreshUsableSubregions()
 			return Datacenter->Definition.Id;
 		});
 
-	UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::RefreshUsableSubregions] Refreshed subreion list. [%s]"), *FString::Join(UsableSubregions, TEXT(",")));
+	UE_LOGF(LogQos, Log, "[UQosRegionManager::RefreshUsableSubregions] Refreshed subreion list. [%ls]", *FString::Join(UsableSubregions, TEXT(",")));
 }
 
 // static
@@ -417,13 +417,13 @@ void UQosRegionManager::BeginQosEvaluation(UWorld* World, const TSharedPtr<IAnal
 {
 	check(World);
 
-	UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::BeginQosEvaluation] starting!"));
+	UE_LOGF(LogQos, Log, "[UQosRegionManager::BeginQosEvaluation] starting!");
 	// There are valid cached results, use them
 	if ((RegionOptions.Num() > 0) &&
 		(QosEvalResult == EQosCompletionResult::Success) &&
 		(FDateTime::UtcNow() - LastCheckTimestamp).GetTotalSeconds() <= LAST_REGION_EVALUATION)
 	{
-		UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::BeginQosEvaluation] cached results are valid (from %.2f sec ago), using those"), (FDateTime::UtcNow() - LastCheckTimestamp).GetTotalSeconds());
+		UE_LOGF(LogQos, Log, "[UQosRegionManager::BeginQosEvaluation] cached results are valid (from %.2f sec ago), using those", (FDateTime::UtcNow() - LastCheckTimestamp).GetTotalSeconds());
 		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateLambda([OnComplete]()
 		{
 			OnComplete.ExecuteIfBound();
@@ -437,7 +437,7 @@ void UQosRegionManager::BeginQosEvaluation(UWorld* World, const TSharedPtr<IAnal
 	// if we're already evaluating, simply return
 	if (Evaluator == nullptr)
 	{
-		UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::BeginQosEvaluation] no eval in progress, creating new evaluator"));
+		UE_LOGF(LogQos, Log, "[UQosRegionManager::BeginQosEvaluation] no eval in progress, creating new evaluator");
 		// create a new evaluator and start the process of running
 		Evaluator = NewObject<UQosEvaluator>();
 		Evaluator->AddToRoot();
@@ -477,7 +477,7 @@ void UQosRegionManager::OnQosEvaluationComplete(EQosCompletionResult Result, con
 	const bool bSubspaceBiasEnabled = IsSubspaceBiasOrderEnabled();
 	const TCHAR* const Delim = GetSubspaceDelimiter();
 
-	UE_LOG(LogQos, Verbose, TEXT("[UQosRegionManager::OnQosEvaluationComplete] bSubspaceBiasEnabled=%s"), *LexToString(bSubspaceBiasEnabled));
+	UE_LOGF(LogQos, Verbose, "[UQosRegionManager::OnQosEvaluationComplete] bSubspaceBiasEnabled=%ls", *LexToString(bSubspaceBiasEnabled));
 
 #if DEBUG_SUBCOMPARE_BY_SUBSPACE
 	// Test example regions (indepedent of real obtained QoS data)
@@ -502,7 +502,7 @@ void UQosRegionManager::OnQosEvaluationComplete(EQosCompletionResult Result, con
 
 				const bool bSubspaceBias = bSubspaceBiasEnabled && RegionInfo.bAllowSubspaceBias;
 
-				UE_LOG(LogQos, VeryVerbose, TEXT("[UQosRegionManager::OnQosEvaluationComplete] pre-sort results for region=%s, bias=%s"),
+				UE_LOGF(LogQos, VeryVerbose, "[UQosRegionManager::OnQosEvaluationComplete] pre-sort results for region=%ls, bias=%ls",
 					*RegionInfo.RegionId, *LexToString(bSubspaceBias));
 				NewRegion->LogDatacenterResults();
 
@@ -519,13 +519,13 @@ void UQosRegionManager::OnQosEvaluationComplete(EQosCompletionResult Result, con
 					NewRegion->SortDatacenterOptionsByAvgPingAsc();
 				}
 
-				UE_LOG(LogQos, VeryVerbose, TEXT("[UQosRegionManager::OnQosEvaluationComplete] post-sort results for region=%s, bias=%s"),
+				UE_LOGF(LogQos, VeryVerbose, "[UQosRegionManager::OnQosEvaluationComplete] post-sort results for region=%ls, bias=%ls",
 					*RegionInfo.RegionId, *LexToString(bSubspaceBias));
 				NewRegion->LogDatacenterResults();
 			}
 			else
 			{
-				UE_LOG(LogQos, Warning, TEXT("No datacenters for region %s"), *RegionInfo.RegionId);
+				UE_LOGF(LogQos, Warning, "No datacenters for region %ls", *RegionInfo.RegionId);
 			}
 		}
 	}
@@ -557,7 +557,7 @@ void UQosRegionManager::OnQosEvaluationComplete(EQosCompletionResult Result, con
 	FString BestRegion = GetBestRegion();
 	TArray<FString> BestRegionSubregions;
 	GetSubregionPreferences(BestRegion, BestRegionSubregions);
-	UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::OnQosEvaluationComplete] ping eval has completed.  Best region is '%s', recommended subregion is '%s'"),
+	UE_LOGF(LogQos, Log, "[UQosRegionManager::OnQosEvaluationComplete] ping eval has completed.  Best region is '%ls', recommended subregion is '%ls'",
 		*BestRegion, BestRegionSubregions.Num() ? *BestRegionSubregions[0] : TEXT("NONE"));
 
 	if (OutSelectedRegion)
@@ -582,7 +582,7 @@ FString UQosRegionManager::GetRegionId() const
 {
 	if (!ForceRegionId.IsEmpty())
 	{
-		//UE_LOG(LogQos, VeryVerbose, TEXT("[UQosRegionManager::GetRegionId] Force region: \"%s\""), *ForceRegionId);
+		//UE_LOGF(LogQos, VeryVerbose, "[UQosRegionManager::GetRegionId] Force region: \"%ls\"", *ForceRegionId);
 
 		// we may have updated INI to bypass this process
 		return ForceRegionId;
@@ -590,7 +590,7 @@ FString UQosRegionManager::GetRegionId() const
 
 	if (QosEvalResult == EQosCompletionResult::Invalid)
 	{
-		UE_LOG(LogQos, VeryVerbose, TEXT("[UQosRegionManager::GetRegionId] No QoS result: \"%s\""), NO_REGION);
+		UE_LOGF(LogQos, VeryVerbose, "[UQosRegionManager::GetRegionId] No QoS result: \"%ls\"", NO_REGION);
 
 		// if we haven't run the evaluator just use the region from settings
 		// development dedicated server will come here, live services should use -mcpregion
@@ -600,11 +600,11 @@ FString UQosRegionManager::GetRegionId() const
 	if (SelectedRegionId.IsEmpty())
 	{
 		// Always set some kind of region, empty implies "wildcard" to the matchmaking code
-		UE_LOG(LogQos, Verbose, TEXT("No region currently set."));
+		UE_LOGF(LogQos, Verbose, "No region currently set.");
 		return NO_REGION;
 	}
 
-	UE_LOG(LogQos, VeryVerbose, TEXT("[UQosRegionManager::GetRegionId] Selected region: \"%s\""), *SelectedRegionId);
+	UE_LOGF(LogQos, VeryVerbose, "[UQosRegionManager::GetRegionId] Selected region: \"%ls\"", *SelectedRegionId);
 	return SelectedRegionId;
 }
 
@@ -647,7 +647,7 @@ FString UQosRegionManager::GetBestRegion() const
 {
 	if (!ForceRegionId.IsEmpty())
 	{
-		UE_LOG(LogQos, Verbose, TEXT("[UQosRegionManager::GetBestRegion] Force region: %s"), *ForceRegionId);
+		UE_LOGF(LogQos, Verbose, "[UQosRegionManager::GetBestRegion] Force region: %ls", *ForceRegionId);
 
 		return ForceRegionId;
 	}
@@ -656,7 +656,7 @@ FString UQosRegionManager::GetBestRegion() const
 	const FRegionQosInstance* BestRegion = FindBestQosRegion(LocalRegionOptions);
 	const FString BestRegionId = BestRegion ? BestRegion->Definition.RegionId : FString();
 
-	UE_LOG(LogQos, Verbose, TEXT("[UQosRegionManager::GetBestRegion] Best region: \"%s\"  (Current selected: \"%s\")"),
+	UE_LOGF(LogQos, Verbose, "[UQosRegionManager::GetBestRegion] Best region: \"%ls\"  (Current selected: \"%ls\")",
 		*BestRegionId, *SelectedRegionId);
 
 	return BestRegionId;
@@ -736,18 +736,18 @@ void UQosRegionManager::ForceSelectRegion(const FString& InRegionId)
 		QosEvalResult = EQosCompletionResult::Success;
 		ForceRegionId = InRegionId.ToUpper();
 
-		UE_LOG(LogQos, Verbose, TEXT("[UQosRegionManager::ForceSelectRegion] Force region: \"%s\""), *ForceRegionId);
+		UE_LOGF(LogQos, Verbose, "[UQosRegionManager::ForceSelectRegion] Force region: \"%ls\"", *ForceRegionId);
 
 		// make sure we can select this region
 		if (!SetSelectedRegion(ForceRegionId, true))
 		{
-			UE_LOG(LogQos, Log, TEXT("Failed to force set region id %s"), *ForceRegionId);
+			UE_LOGF(LogQos, Log, "Failed to force set region id %ls", *ForceRegionId);
 			ForceRegionId.Empty();
 		}
 	}
 	else
 	{
-		UE_LOG(LogQos, Log, TEXT("Forcing region %s skipped because commandline override used %s"), *InRegionId, *ForceRegionId);
+		UE_LOGF(LogQos, Log, "Forcing region %ls skipped because commandline override used %ls", *InRegionId, *ForceRegionId);
 	}
 }
 
@@ -756,17 +756,17 @@ void UQosRegionManager::TrySetDefaultRegion()
 	if (!IsRunningDedicatedServer())
 	{
 		const FString& RegionId = GetRegionId();
-		UE_LOG(LogQos, Verbose, TEXT("[UQosRegionManager::TrySetDefaultRegion] setting default from GetRegionId() (%s)"), *RegionId);
+		UE_LOGF(LogQos, Verbose, "[UQosRegionManager::TrySetDefaultRegion] setting default from GetRegionId() (%ls)", *RegionId);
 
 		// Try to set a default region if one hasn't already been selected
 		if (!SetSelectedRegion(RegionId))
 		{
 			FString BestRegionId = GetBestRegion();
-			UE_LOG(LogQos, Verbose, TEXT("[UQosRegionManager::TrySetDefaultRegion] setting default from best (%s)"), *BestRegionId);
+			UE_LOGF(LogQos, Verbose, "[UQosRegionManager::TrySetDefaultRegion] setting default from best (%ls)", *BestRegionId);
 
 			if (!SetSelectedRegion(BestRegionId))
 			{
-				UE_LOG(LogQos, Warning, TEXT("Unable to set a good region!  Wanted to set '%s'; fall back to '%s' failed; current selected: '%s'"),
+				UE_LOGF(LogQos, Warning, "Unable to set a good region!  Wanted to set '%ls'; fall back to '%ls' failed; current selected: '%ls'",
 					*GetRegionId(), *BestRegionId, *SelectedRegionId);
 				DumpRegionStats();
 			}
@@ -785,7 +785,7 @@ bool UQosRegionManager::IsUsableRegion(const FString& InRegionId) const
 		}
 	}
 
-	UE_LOG(LogQos, Log, TEXT("IsUsableRegion: failed to find region id %s"), *InRegionId);
+	UE_LOGF(LogQos, Log, "IsUsableRegion: failed to find region id %ls", *InRegionId);
 	return false;
 }
 
@@ -807,7 +807,7 @@ bool UQosRegionManager::SetSelectedRegion(const FString& InRegionId, bool bForce
 					FString OldRegionId(SelectedRegionId);
 					SelectedRegionId = MoveTemp(RegionId);
 
-					UE_LOG(LogQos, Verbose, TEXT("[UQosRegionManager::SetSelectedRegion] Old: \"%s\"  New: \"%s\"  (force? %s)"),
+					UE_LOGF(LogQos, Verbose, "[UQosRegionManager::SetSelectedRegion] Old: \"%ls\"  New: \"%ls\"  (force? %ls)",
 						*OldRegionId, *SelectedRegionId, *LexToString(bForce));
 
 					OnQosRegionIdChanged().Broadcast(OldRegionId, SelectedRegionId);
@@ -824,14 +824,14 @@ bool UQosRegionManager::SetSelectedRegion(const FString& InRegionId, bool bForce
 	// can't select a region not in the options list (NONE is special, it means pick best)
 	if (!InRegionId.IsEmpty() && (InRegionId != NO_REGION))
 	{
-		UE_LOG(LogQos, Log, TEXT("SetSelectedRegion: failed to find region id %s"), *InRegionId);
+		UE_LOGF(LogQos, Log, "SetSelectedRegion: failed to find region id %ls", *InRegionId);
 	}
 	return false;
 }
 
 void UQosRegionManager::ClearSelectedRegion()
 {
-	UE_LOG(LogQos, Verbose, TEXT("[UQosRegionManager::ClearSelectedRegion] Selected region: \"%s\"  Forced region: \"%s\"  bRegionForcedViaCommandline=%s"),
+	UE_LOGF(LogQos, Verbose, "[UQosRegionManager::ClearSelectedRegion] Selected region: \"%ls\"  Forced region: \"%ls\"  bRegionForcedViaCommandline=%ls",
 		*SelectedRegionId, *ForceRegionId, *LexToString(bRegionForcedViaCommandline));
 
 	// Do not default to NO_REGION
@@ -871,13 +871,13 @@ void UQosRegionManager::SanityCheckDefinitions() const
 	// Check data syntax
 	for (const FQosRegionInfo& Region : RegionDefinitions)
 	{
-		UE_CLOG(!Region.IsValid(), LogQos, Warning, TEXT("Invalid QOS region entry!"));
+		UE_CLOGF(!Region.IsValid(), LogQos, Warning, "Invalid QOS region entry!");
 	}
 
 	// Check data syntax
 	for (const FQosDatacenterInfo& Datacenter : DatacenterDefinitions)
 	{
-		UE_CLOG(!Datacenter.IsValid(), LogQos, Warning, TEXT("Invalid QOS datacenter entry!"));
+		UE_CLOGF(!Datacenter.IsValid(), LogQos, Warning, "Invalid QOS datacenter entry!");
 	}
 
 	// Every datacenter maps to a parent region
@@ -895,7 +895,7 @@ void UQosRegionManager::SanityCheckDefinitions() const
 
 		if (!bFoundParentRegion)
 		{
-			UE_LOG(LogQos, Warning, TEXT("Datacenter %s has undefined parent region %s"), *Datacenter.Id, *Datacenter.RegionId);
+			UE_LOGF(LogQos, Warning, "Datacenter %ls has undefined parent region %ls", *Datacenter.Id, *Datacenter.RegionId);
 		}
 	}
 
@@ -918,12 +918,12 @@ void UQosRegionManager::SanityCheckDefinitions() const
 
 		if (NumDatacenters == 0)
 		{
-			UE_LOG(LogQos, Warning, TEXT("Region %s has no datacenters"), *Region.RegionId);
+			UE_LOGF(LogQos, Warning, "Region %ls has no datacenters", *Region.RegionId);
 		}
 
 		if (NumDatacenters > 0 && NumPingableDatacenters == 0)
 		{
-			UE_LOG(LogQos, Warning, TEXT("Region %s has %d datacenters, all disabled"), *Region.RegionId, NumDatacenters);
+			UE_LOGF(LogQos, Warning, "Region %ls has %d datacenters, all disabled", *Region.RegionId, NumDatacenters);
 		}
 	}
 
@@ -950,24 +950,24 @@ void UQosRegionManager::SanityCheckDefinitions() const
 				NumAutoAssignableRegions++;
 			}
 
-			UE_LOG(LogQos, Display, TEXT("AutoRegion %s: %d datacenters available"), *Region.RegionId, NumPingableDatacenters);
+			UE_LOGF(LogQos, Display, "AutoRegion %ls: %d datacenters available", *Region.RegionId, NumPingableDatacenters);
 		}
 	}
 
 	// At least one region is auto assignable
 	if (NumAutoAssignableRegions == 0)
 	{
-		UE_LOG(LogQos, Warning, TEXT("No auto assignable regions available!"));
+		UE_LOGF(LogQos, Warning, "No auto assignable regions available!");
 	}
 }
 
 void UQosRegionManager::DumpRegionStats() const
 {
-	UE_LOG(LogQos, Display, TEXT("Region Info:"));
-	UE_LOG(LogQos, Display, TEXT("Current: %s "), *SelectedRegionId);
+	UE_LOGF(LogQos, Display, "Region Info:");
+	UE_LOGF(LogQos, Display, "Current: %ls ", *SelectedRegionId);
 	if (!ForceRegionId.IsEmpty())
 	{
-		UE_LOG(LogQos, Display, TEXT("Forced: %s "), *ForceRegionId);
+		UE_LOGF(LogQos, Display, "Forced: %ls ", *ForceRegionId);
 	}
 
 	TMultiMap<FString, const FQosDatacenterInfo*> DatacentersByRegion;
@@ -983,7 +983,7 @@ void UQosRegionManager::DumpRegionStats() const
 	}
 
 	// Look at real region options here
-	UE_LOG(LogQos, Display, TEXT("Definitions:"));
+	UE_LOGF(LogQos, Display, "Definitions:");
 	for (const FQosRegionInfo& RegionDef : RegionDefinitions)
 	{
 		const FRegionQosInstance* const* RegionInst = RegionInstanceByRegion.Find(RegionDef.RegionId);
@@ -991,8 +991,8 @@ void UQosRegionManager::DumpRegionStats() const
 		TArray<const FQosDatacenterInfo*> OutValues;
 		DatacentersByRegion.MultiFind(RegionDef.RegionId, OutValues);
 
-		UE_LOG(LogQos, Display, TEXT("\tRegion: %s [%s] (%d datacenters)"), *RegionDef.DisplayName.ToString(), *RegionDef.RegionId, OutValues.Num());
-		UE_LOG(LogQos, Display, TEXT("\t Enabled: %d Visible: %d Beta: %d"), RegionDef.bEnabled, RegionDef.bVisible, RegionDef.bAutoAssignable);
+		UE_LOGF(LogQos, Display, "\tRegion: %ls [%ls] (%d datacenters)", *RegionDef.DisplayName.ToString(), *RegionDef.RegionId, OutValues.Num());
+		UE_LOGF(LogQos, Display, "\t Enabled: %d Visible: %d Beta: %d", RegionDef.bEnabled, RegionDef.bVisible, RegionDef.bAutoAssignable);
 
 		TSet<FString> FoundSubregions;
 		if (RegionInst)
@@ -1005,7 +1005,7 @@ void UQosRegionManager::DumpRegionStats() const
 					{
 						FoundSubregions.Add(DatacenterDef->Id);
 						float ResponsePercent = (static_cast<float>(Datacenter.NumResponses) / static_cast<float>(NumTestsPerRegion)) * 100.0f;
-						UE_LOG(LogQos, Display, TEXT("\t  Datacenter: %s%s %dms (%0.2f%%) %s"), 
+						UE_LOGF(LogQos, Display, "\t  Datacenter: %ls%ls %dms (%0.2f%%) %ls", 
 							*DatacenterDef->Id, !DatacenterDef->bEnabled ? TEXT(" Disabled") : TEXT(""),
 							Datacenter.AvgPingMs, ResponsePercent, ToString(Datacenter.Result)
 						);
@@ -1017,23 +1017,23 @@ void UQosRegionManager::DumpRegionStats() const
 
 		for (const FQosDatacenterInfo* DatacenterDef : OutValues)
 		{
-			UE_CLOG(!FoundSubregions.Contains(DatacenterDef->Id), LogQos, Display, TEXT("\t  Datacenter: %s%s"), *DatacenterDef->Id, !DatacenterDef->bEnabled ? TEXT(" Disabled") : TEXT(""));
+			UE_CLOGF(!FoundSubregions.Contains(DatacenterDef->Id), LogQos, Display, "\t  Datacenter: %ls%ls", *DatacenterDef->Id, !DatacenterDef->bEnabled ? TEXT(" Disabled") : TEXT(""));
 		}
 
 		if (!RegionInst)
 		{
-			UE_LOG(LogQos, Display, TEXT("No instances for region"));
+			UE_LOGF(LogQos, Display, "No instances for region");
 		}
 	}
 
-	UE_LOG(LogQos, Display, TEXT("Results: %s"), ToString(QosEvalResult));
+	UE_LOGF(LogQos, Display, "Results: %ls", ToString(QosEvalResult));
 
 	SanityCheckDefinitions();
 }
 
 void UQosRegionManager::RegisterQoSSettingsChangedDelegate(const FSimpleDelegate& OnQoSSettingsChanged)
 {
-	UE_LOG(LogQos, Log, TEXT("[UQosRegionManager::RegisterQoSSettingsChangedDelegate] delegate was replaced"));
+	UE_LOGF(LogQos, Log, "[UQosRegionManager::RegisterQoSSettingsChangedDelegate] delegate was replaced");
 	// add to the completion delegate
 	OnQoSSettingsChangedDelegate = OnQoSSettingsChanged;
 }

@@ -561,7 +561,7 @@ void UProductionSettings::AddProduction(const FCinematicProduction& ProductionTo
 {
 	if (!IsValidProductionName(ProductionToAdd.ProductionName))
 	{
-		UE_LOG(LogProductionSettings, Error, TEXT("Failed to add Production named %s because the name is too long. The maximum production name length is %d"), *ProductionToAdd.ProductionName, ProductionNameMaxLength);
+		UE_LOGF(LogProductionSettings, Error, "Failed to add Production named %ls because the name is too long. The maximum production name length is %d", *ProductionToAdd.ProductionName, ProductionNameMaxLength);
 		return;
 	}
 
@@ -591,7 +591,7 @@ void UProductionSettings::DuplicateProduction(FGuid ProductionID)
 
 		if (!IsValidProductionName(DuplicateProduction.ProductionName))
 		{
-			UE_LOG(LogProductionSettings, Error, TEXT("Failed to duplicate Production named %s because the name is too long. The maximum production name length is %d"), *ProductionToCopy->ProductionName, ProductionNameMaxLength);
+			UE_LOGF(LogProductionSettings, Error, "Failed to duplicate Production named %ls because the name is too long. The maximum production name length is %d", *ProductionToCopy->ProductionName, ProductionNameMaxLength);
 			return;
 		}
 
@@ -725,7 +725,7 @@ void UProductionSettings::RenameProduction(FGuid ProductionID, FString NewName)
 {
 	if (!IsValidProductionName(NewName))
 	{
-		UE_LOG(LogProductionSettings, Error, TEXT("Failed to rename Production to %s because the name is too long. The maximum production name length is %d"), *NewName, ProductionNameMaxLength);
+		UE_LOGF(LogProductionSettings, Error, "Failed to rename Production to %ls because the name is too long. The maximum production name length is %d", *NewName, ProductionNameMaxLength);
 		return;
 	}
 

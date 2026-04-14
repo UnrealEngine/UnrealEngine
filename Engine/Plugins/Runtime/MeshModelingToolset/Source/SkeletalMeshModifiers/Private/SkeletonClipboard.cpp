@@ -119,7 +119,7 @@ public:
     {
     	if (bNotify)
     	{
-    		UE_LOG(LogTemp, Error, TEXT("Error Importing Bones: %s"), V);
+    		UE_LOGF(LogTemp, Error, "Error Importing Bones: %ls", V);
     	}
     	NumErrors++;
     }

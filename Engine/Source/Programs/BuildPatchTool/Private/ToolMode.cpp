@@ -28,8 +28,8 @@ namespace BuildPatchTool
 			// Output generic help info
 			if (!bRequestedHelp)
 			{
-				UE_LOG(LogBuildPatchTool, Error, TEXT("ERROR: No mode was detected on the commandline, please check the provided args. You can use -help for information on available modes."));
-				UE_LOG(LogBuildPatchTool, Display, TEXT(""));
+				UE_LOGF(LogBuildPatchTool, Error, "ERROR: No mode was detected on the commandline, please check the provided args. You can use -help for information on available modes.");
+				UE_LOGF(LogBuildPatchTool, Display, "");
 			}
 			PrintHelp<FBptBaseToolModeHelp>();
 

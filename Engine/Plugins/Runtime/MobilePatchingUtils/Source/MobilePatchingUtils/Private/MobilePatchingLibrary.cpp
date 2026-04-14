@@ -149,12 +149,12 @@ bool UMobileInstalledContent::Mount(int32 InPakOrder, const FString& InMountPoin
 				FString PakFullName = InstallDir / FileName;
 				if (PakFileMgr->Mount(*PakFullName, PakOrder, MountPount))
 				{
-					UE_LOG(LogMobilePatchingUtils, Log, TEXT("Mounted = %s, Order = %d, MountPoint = %s"), *PakFullName, PakOrder, !MountPount ? TEXT("(null)") : MountPount);
+					UE_LOGF(LogMobilePatchingUtils, Log, "Mounted = %ls, Order = %d, MountPoint = %ls", *PakFullName, PakOrder, !MountPount ? TEXT("(null)") : MountPount);
 					bMounted = true;
 				}
 				else
 				{
-					UE_LOG(LogMobilePatchingUtils, Error, TEXT("Failed to mount pak = %s"), *PakFullName);
+					UE_LOGF(LogMobilePatchingUtils, Error, "Failed to mount pak = %ls", *PakFullName);
 					bMounted = false;
 					break;
 				}
@@ -163,7 +163,7 @@ bool UMobileInstalledContent::Mount(int32 InPakOrder, const FString& InMountPoin
 	}
 	else
 	{
-		UE_LOG(LogMobilePatchingUtils, Log, TEXT("No installed manifest, failed to mount"));
+		UE_LOGF(LogMobilePatchingUtils, Log, "No installed manifest, failed to mount");
 	}
 
 	return bMounted;
@@ -249,7 +249,7 @@ static void OnInstallComplete(const IBuildInstallerRef& Installer, UMobilePendin
 	if (MobilePendingContent == nullptr)
 	{
 		// Don't do anything if owner is gone
-		UE_LOG(LogMobilePatchingUtils, Error, TEXT("Installation Failed. MobilePendingContent is null"));
+		UE_LOGF(LogMobilePatchingUtils, Error, "Installation Failed. MobilePendingContent is null");
 		return;
 	}
 	
@@ -261,7 +261,7 @@ static void OnInstallComplete(const IBuildInstallerRef& Installer, UMobilePendin
 		
 		if (!BuildPatchServices->SaveManifestToFile(ManifestFullFilename, MobilePendingContent->RemoteManifest.ToSharedRef()))
 		{
-			UE_LOG(LogMobilePatchingUtils, Error, TEXT("Failed to save manifest to disk. %s"), *ManifestFullFilename);
+			UE_LOGF(LogMobilePatchingUtils, Error, "Failed to save manifest to disk. %ls", *ManifestFullFilename);
 		}
 
 		// Installed content updated
@@ -279,7 +279,7 @@ static void OnInstallComplete(const IBuildInstallerRef& Installer, UMobilePendin
 			ErrorCode = MobilePendingContent->Installer->GetErrorType();
 		}
 		
-		UE_LOG(LogMobilePatchingUtils, Error, TEXT("Installation Failed. Code %d Msg: %s"), (int32)ErrorCode, *ErrorText.ToString());
+		UE_LOGF(LogMobilePatchingUtils, Error, "Installation Failed. Code %d Msg: %ls", (int32)ErrorCode, *ErrorText.ToString());
 		OnFailed.ExecuteIfBound(ErrorText, (int32)ErrorCode);
 	}
 
@@ -295,9 +295,9 @@ void UMobilePendingContent::StartInstall(FOnContentInstallSucceeded OnSucceeded,
 	float DownloadSize = GetDownloadSize();
 	float RequiredDiskSpace = GetRequiredDiskSpace();
 	float DiskFreeSpace = GetDiskFreeSpace();
-	UE_LOG(LogMobilePatchingUtils, Log, TEXT("Download size = %.2f MB"), DownloadSize);
-	UE_LOG(LogMobilePatchingUtils, Log, TEXT("Required disk space = %.2f MB"), RequiredDiskSpace);
-	UE_LOG(LogMobilePatchingUtils, Log, TEXT("Disk free space = %.2f MB"), DiskFreeSpace);
+	UE_LOGF(LogMobilePatchingUtils, Log, "Download size = %.2f MB", DownloadSize);
+	UE_LOGF(LogMobilePatchingUtils, Log, "Required disk space = %.2f MB", RequiredDiskSpace);
+	UE_LOGF(LogMobilePatchingUtils, Log, "Disk free space = %.2f MB", DiskFreeSpace);
 
 	TArray<BuildPatchServices::FInstallerAction> InstallerActions;
 	InstallerActions.Add(BuildPatchServices::FInstallerAction::MakeInstallOrUpdate(InstalledManifest, RemoteManifest.ToSharedRef(), TSet<FString>()));
@@ -330,7 +330,7 @@ static void OnRemoteManifestReady(FHttpRequestPtr Request, FHttpResponsePtr Resp
 		if (ErrorCode != ERequestContentError::NoError)
 		{
 			FText ErrorText = GetRequestContentErrorText(ErrorCode);
-			UE_LOG(LogMobilePatchingUtils, Error, TEXT("ErrorText: %s. Code %d"), *ErrorText.ToString(), (int32)ErrorCode);
+			UE_LOGF(LogMobilePatchingUtils, Error, "ErrorText: %ls. Code %d", *ErrorText.ToString(), (int32)ErrorCode);
 			OnFailed.ExecuteIfBound(ErrorText, (int32)ErrorCode);
 		}
 	};
@@ -351,7 +351,7 @@ static void OnRemoteManifestReady(FHttpRequestPtr Request, FHttpResponsePtr Resp
 	int32 ResponseCode = Response->GetResponseCode();
 	if (!EHttpResponseCodes::IsOk(ResponseCode))
 	{
-		UE_LOG(LogMobilePatchingUtils, Error, TEXT("Failed to download manifest. ResponseCode = %d, ResponseMsg = %s"), ResponseCode, *Response->GetContentAsString());
+		UE_LOGF(LogMobilePatchingUtils, Error, "Failed to download manifest. ResponseCode = %d, ResponseMsg = %ls", ResponseCode, *Response->GetContentAsString());
 		ErrorCode = ERequestContentError::FailedToDownloadManifest;
 		return;
 	}
@@ -412,7 +412,7 @@ void UMobilePatchingLibrary::RequestContent(const FString& RemoteManifestURL, co
 		if (ErrorCode != ERequestContentError::NoError)
 		{
 			FText ErrorText = GetRequestContentErrorText(ErrorCode);
-			UE_LOG(LogMobilePatchingUtils, Error, TEXT("ErrorText: %s. Code %d"), *ErrorText.ToString(), (int32)ErrorCode);
+			UE_LOGF(LogMobilePatchingUtils, Error, "ErrorText: %ls. Code %d", *ErrorText.ToString(), (int32)ErrorCode);
 			OnFailed.ExecuteIfBound(ErrorText, (int32)ErrorCode);
 		}
 	};

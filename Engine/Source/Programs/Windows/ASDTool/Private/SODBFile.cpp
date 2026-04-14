@@ -258,21 +258,21 @@ bool FSODBFactory::Initialize()
 	const FString D3D12CorePath = FindAgilitySDKFile(TEXT("D3D12Core.dll"));
 	if (D3D12CorePath.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("D3D12Core.dll not found in AgilitySDK directories. Ensure Agility SDK 1.618+ is available."));
+		UE_LOGF(LogASDTool, Error, "D3D12Core.dll not found in AgilitySDK directories. Ensure Agility SDK 1.618+ is available.");
 		return false;
 	}
 
 	D3D12Module = LoadLibrary(*D3D12CorePath);
 	if (!D3D12Module)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to load D3D12Core.dll from: %s"), *D3D12CorePath);
+		UE_LOGF(LogASDTool, Error, "Failed to load D3D12Core.dll from: %ls", *D3D12CorePath);
 		return false;
 	}
 
 	auto GetInterfaceFunc = reinterpret_cast<PFN_D3D12_GET_INTERFACE>(reinterpret_cast<void*>(GetProcAddress(D3D12Module, "D3D12GetInterface")));
 	if (!GetInterfaceFunc)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("D3D12GetInterface not found in D3D12Core.dll"));
+		UE_LOGF(LogASDTool, Error, "D3D12GetInterface not found in D3D12Core.dll");
 		FreeLibrary(D3D12Module);
 		D3D12Module = nullptr;
 		return false;
@@ -283,7 +283,7 @@ bool FSODBFactory::Initialize()
 	HRESULT hr = GetInterfaceFunc(CLSID_D3D12StateObjectFactory, IID_PPV_ARGS(&Factory));
 	if (FAILED(hr) || !Factory)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to create ID3D12StateObjectDatabaseFactory: 0x%08X"), hr);
+		UE_LOGF(LogASDTool, Error, "Failed to create ID3D12StateObjectDatabaseFactory: 0x%08X", hr);
 		FreeLibrary(D3D12Module);
 		D3D12Module = nullptr;
 		return false;
@@ -302,7 +302,7 @@ ID3D12StateObjectDatabase* FSODBFactory::CreateDatabase(const FString& OutputPat
 
 	if (FAILED(hr) || !Database)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to create SODB file '%s': 0x%08X"), *OutputPath, hr);
+		UE_LOGF(LogASDTool, Error, "Failed to create SODB file '%ls': 0x%08X", *OutputPath, hr);
 		return nullptr;
 	}
 
@@ -324,7 +324,7 @@ bool FD3D12SODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 
 	if (!Factory)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("FD3D12SODBFile::Open  -- no factory set. Call SetFactory() before Open()."));
+		UE_LOGF(LogASDTool, Error, "FD3D12SODBFile::Open  -- no factory set. Call SetFactory() before Open().");
 		return false;
 	}
 
@@ -390,7 +390,7 @@ bool FD3D12SODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 
 		if (!FFileHelper::SaveArrayToFile(ManifestData, *KeysPath))
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("Failed to write key manifest: %s (SODB read will fall back to SQLite)"), *KeysPath);
+			UE_LOGF(LogASDTool, Warning, "Failed to write key manifest: %ls (SODB read will fall back to SQLite)", *KeysPath);
 		}
 	}
 
@@ -477,12 +477,12 @@ bool FD3D12SODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 				&Entry);
 		}
 
-		UE_LOG(LogASDTool, Display, TEXT("  Read %d PSO entries from SODB (via manifest): %s"), OutEntries.Num(), *FPaths::GetCleanFilename(FilePath));
+		UE_LOGF(LogASDTool, Display, "  Read %d PSO entries from SODB (via manifest): %ls", OutEntries.Num(), *FPaths::GetCleanFilename(FilePath));
 		return true;
 	}
 
 	// No manifest file  -- treat SODB as empty
-	UE_LOG(LogASDTool, Warning, TEXT("No key manifest found for SODB: %s (no .keys file)"), *FPaths::GetCleanFilename(FilePath));
+	UE_LOGF(LogASDTool, Warning, "No key manifest found for SODB: %ls (no .keys file)", *FPaths::GetCleanFilename(FilePath));
 	return true;
 }
 
@@ -518,7 +518,7 @@ void FDirectSODBFile::ExecSQL(const char* SQL)
 	int32 Result = sqlite3_exec(DB, SQL, nullptr, nullptr, &ErrMsg);
 	if (Result != SQLITE_OK)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("SQLite error: %s (SQL: %s)"), UTF8_TO_TCHAR(ErrMsg), UTF8_TO_TCHAR(SQL));
+		UE_LOGF(LogASDTool, Error, "SQLite error: %ls (SQL: %ls)", UTF8_TO_TCHAR(ErrMsg), UTF8_TO_TCHAR(SQL));
 		sqlite3_free(ErrMsg);
 	}
 }
@@ -528,7 +528,7 @@ void FDirectSODBFile::PrepareSQLite(const char* SQL, sqlite3_stmt * * OutStmt)
 	int32 Result = sqlite3_prepare_v2(DB, SQL, -1, OutStmt, nullptr);
 	if (Result != SQLITE_OK)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to prepare SQL: %s (%s)"), UTF8_TO_TCHAR(SQL), UTF8_TO_TCHAR(sqlite3_errmsg(DB)));
+		UE_LOGF(LogASDTool, Error, "Failed to prepare SQL: %ls (%ls)", UTF8_TO_TCHAR(SQL), UTF8_TO_TCHAR(sqlite3_errmsg(DB)));
 		*OutStmt = nullptr;
 	}
 }
@@ -631,7 +631,7 @@ bool FDirectSODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 		int32 Result = sqlite3_open(TCHAR_TO_UTF8(*Path), &DB);
 		if (Result != SQLITE_OK || !DB)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to open SQLite database '%s': %s"), *Path, UTF8_TO_TCHAR(sqlite3_errmsg(DB)));
+			UE_LOGF(LogASDTool, Error, "Failed to open SQLite database '%ls': %ls", *Path, UTF8_TO_TCHAR(sqlite3_errmsg(DB)));
 			if (DB)
 			{
 				sqlite3_close(DB);
@@ -665,7 +665,7 @@ bool FDirectSODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 
 		if (!StmtRootSig || !StmtBytecode || !StmtPSO || !StmtPSO_Graphics || !StmtGroup)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to prepare one or more SQLite statements"));
+			UE_LOGF(LogASDTool, Error, "Failed to prepare one or more SQLite statements");
 			Close();
 			return false;
 		}
@@ -675,7 +675,7 @@ bool FDirectSODBFile::Open(const FString& Path, ESODBOpenMode Mode)
 		int32 Result = sqlite3_open_v2(TCHAR_TO_UTF8(*Path), &DB, SQLITE_OPEN_READONLY, nullptr);
 		if (Result != SQLITE_OK || !DB)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to open SQLite database '%s' for reading: %s"), *Path, UTF8_TO_TCHAR(sqlite3_errmsg(DB)));
+			UE_LOGF(LogASDTool, Error, "Failed to open SQLite database '%ls' for reading: %ls", *Path, UTF8_TO_TCHAR(sqlite3_errmsg(DB)));
 			if (DB)
 			{
 				sqlite3_close(DB);
@@ -713,7 +713,7 @@ static bool InsertShaderBytecode(sqlite3_stmt* Stmt, const TArray<uint8>& DXBCDa
 	// INSERT OR IGNORE -- SQLITE_DONE = inserted, SQLITE_CONSTRAINT = duplicate (both are fine)
 	if (StepResult != SQLITE_DONE && StepResult != SQLITE_CONSTRAINT)
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("InsertShaderBytecode: unexpected sqlite3_step result %d for type %s"), StepResult, UTF8_TO_TCHAR(TypeStr));
+		UE_LOGF(LogASDTool, Warning, "InsertShaderBytecode: unexpected sqlite3_step result %d for type %ls", StepResult, UTF8_TO_TCHAR(TypeStr));
 	}
 	return true;
 }
@@ -736,7 +736,7 @@ bool FDirectSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 			// INSERT OR IGNORE -- SQLITE_DONE = inserted, SQLITE_CONSTRAINT = duplicate (both fine)
 			if (RootSigResult != SQLITE_DONE && RootSigResult != SQLITE_CONSTRAINT)
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to insert root signature (sqlite3_step: %d)"), RootSigResult);
+				UE_LOGF(LogASDTool, Warning, "Failed to insert root signature (sqlite3_step: %d)", RootSigResult);
 			}
 		}
 
@@ -785,7 +785,7 @@ bool FDirectSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 			sqlite3_reset(StmtBytecode);
 			if (BytecodeResult != SQLITE_DONE)
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to insert shader bytecode"));
+				UE_LOGF(LogASDTool, Warning, "Failed to insert shader bytecode");
 			}
 			sqlite3_bind_blob(StmtPSO, 1, FinalPSOKey, 16, SQLITE_STATIC);
 			sqlite3_bind_blob(StmtPSO, 2, RootSigKeyPtr, RootSigKeySize, SQLITE_STATIC);
@@ -796,7 +796,7 @@ bool FDirectSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 
 		if (StepResult != SQLITE_DONE)
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("Failed to insert pipeline state"));
+			UE_LOGF(LogASDTool, Warning, "Failed to insert pipeline state");
 		}
 
 		// Insert group entry -- Key is 8-byte FXxHash64 (routing), PSOKey FK is 16-byte
@@ -806,7 +806,7 @@ bool FDirectSODBFile::WriteEntries(const TArray<FSODBEntry>& Entries)
 		sqlite3_reset(StmtGroup);
 		if (StepResult != SQLITE_DONE)
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("Failed to insert group entry"));
+			UE_LOGF(LogASDTool, Warning, "Failed to insert group entry");
 		}
 	}
 
@@ -872,7 +872,7 @@ bool FDirectSODBFile::ReadEntries(TArray<FSODBEntry>& OutEntries)
 
 	sqlite3_finalize(Stmt);
 
-	UE_LOG(LogASDTool, Display, TEXT("  Read %d PSO entries from SODB (SQLite): %s"), OutEntries.Num(), *FPaths::GetCleanFilename(FilePath));
+	UE_LOGF(LogASDTool, Display, "  Read %d PSO entries from SODB (SQLite): %ls", OutEntries.Num(), *FPaths::GetCleanFilename(FilePath));
 	return true;
 }
 
@@ -912,7 +912,7 @@ void FDirectSODBFile::Close()
 			const int32 AppIdResult = sqlite3_step(AppStmt);
 			if (AppIdResult != SQLITE_DONE)
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to insert app_id (sqlite3_step: %d)"), AppIdResult);
+				UE_LOGF(LogASDTool, Warning, "Failed to insert app_id (sqlite3_step: %d)", AppIdResult);
 			}
 			sqlite3_finalize(AppStmt);
 		}
@@ -956,7 +956,7 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 				double StartTime = FPlatformTime::Seconds();
 				if (SODBFile.ReadEntries(OutEntries))
 				{
-					UE_LOG(LogASDTool, Display, TEXT("  Read %d entries via D3D12 API in %.3fs: %s"),
+					UE_LOGF(LogASDTool, Display, "  Read %d entries via D3D12 API in %.3fs: %ls",
 						OutEntries.Num(), FPlatformTime::Seconds() - StartTime, *Filename);
 					SODBFile.Close();
 					return true;
@@ -964,26 +964,26 @@ bool ReadSODBEntries(const FString& SODBPath, TArray<FSODBEntry>& OutEntries)
 				SODBFile.Close();
 			}
 		}
-		UE_LOG(LogASDTool, Warning, TEXT("D3D12 API read failed for '%s', falling back to direct SQLite."), *Filename);
+		UE_LOGF(LogASDTool, Warning, "D3D12 API read failed for '%ls', falling back to direct SQLite.", *Filename);
 		OutEntries.Empty();
 	}
 
 	FDirectSODBFile DirectFile;
 	if (!DirectFile.Open(SODBPath, ESODBOpenMode::Read))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to open SODB '%s' for reading."), *SODBPath);
+		UE_LOGF(LogASDTool, Error, "Failed to open SODB '%ls' for reading.", *SODBPath);
 		return false;
 	}
 
 	double StartTime = FPlatformTime::Seconds();
 	if (!DirectFile.ReadEntries(OutEntries))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to read entries from SODB '%s'."), *SODBPath);
+		UE_LOGF(LogASDTool, Error, "Failed to read entries from SODB '%ls'.", *SODBPath);
 		DirectFile.Close();
 		return false;
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("  Read %d entries via direct SQLite in %.3fs: %s"),
+	UE_LOGF(LogASDTool, Display, "  Read %d entries via direct SQLite in %.3fs: %ls",
 		OutEntries.Num(), FPlatformTime::Seconds() - StartTime, *Filename);
 	DirectFile.Close();
 	return true;
@@ -1033,7 +1033,7 @@ static bool ValidatePSDBSchemas(const TArray<FString>& SourcePaths)
 	FString RefDDL = GetPSDBSchemaDDL(SourcePaths[0]);
 	if (RefDDL.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Schema validation: failed to read schema from '%s'"), *FPaths::GetCleanFilename(SourcePaths[0]));
+		UE_LOGF(LogASDTool, Error, "Schema validation: failed to read schema from '%ls'", *FPaths::GetCleanFilename(SourcePaths[0]));
 		return false;
 	}
 
@@ -1043,7 +1043,7 @@ static bool ValidatePSDBSchemas(const TArray<FString>& SourcePaths)
 		FString DDL = GetPSDBSchemaDDL(SourcePaths[i]);
 		if (DDL.IsEmpty() || DDL != RefDDL)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Schema mismatch in PSDB '%s'"), *FPaths::GetCleanFilename(SourcePaths[i]));
+			UE_LOGF(LogASDTool, Error, "Schema mismatch in PSDB '%ls'", *FPaths::GetCleanFilename(SourcePaths[i]));
 			bAllMatch = false;
 		}
 	}
@@ -1056,7 +1056,7 @@ bool MergePSDBs(const TArray<FString>& SourcePaths, const FString& DestPath, dou
 
 	if (SourcePaths.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("MergePSDBs: no source PSDBs to merge."));
+		UE_LOGF(LogASDTool, Error, "MergePSDBs: no source PSDBs to merge.");
 		return false;
 	}
 
@@ -1068,7 +1068,7 @@ bool MergePSDBs(const TArray<FString>& SourcePaths, const FString& DestPath, dou
 	sqlite3* DestDB = nullptr;
 	if (sqlite3_open(TCHAR_TO_UTF8(*DestPath), &DestDB) != SQLITE_OK || !DestDB)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("MergePSDBs: failed to create dest DB '%s'"), *DestPath);
+		UE_LOGF(LogASDTool, Error, "MergePSDBs: failed to create dest DB '%ls'", *DestPath);
 		return false;
 	}
 
@@ -1078,7 +1078,7 @@ bool MergePSDBs(const TArray<FString>& SourcePaths, const FString& DestPath, dou
 		int32 Rc = sqlite3_exec(DestDB, SQL, nullptr, nullptr, &ErrMsg);
 		if (Rc != SQLITE_OK)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("MergePSDBs SQL error (rc=%d): %s | SQL: %s"),
+			UE_LOGF(LogASDTool, Error, "MergePSDBs SQL error (rc=%d): %ls | SQL: %ls",
 				Rc, UTF8_TO_TCHAR(ErrMsg ? ErrMsg : "(null)"), UTF8_TO_TCHAR(SQL));
 			sqlite3_free(ErrMsg);
 			return false;
@@ -1197,7 +1197,7 @@ bool MergePSDBs(const TArray<FString>& SourcePaths, const FString& DestPath, dou
 			return Val;
 		};
 		OutMergeSeconds = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogASDTool, Display, TEXT("  Merged %d PSDBs -> %d compiled shaders, %d PSO groups in %.2fs: %s"),
+		UE_LOGF(LogASDTool, Display, "  Merged %d PSDBs -> %d compiled shaders, %d PSO groups in %.2fs: %ls",
 			SourcePaths.Num(),
 			QueryInt("SELECT COUNT(*) FROM keys"),
 			QueryInt("SELECT COUNT(*) FROM groups"),
@@ -1205,7 +1205,7 @@ bool MergePSDBs(const TArray<FString>& SourcePaths, const FString& DestPath, dou
 	}
 	else
 	{
-		UE_LOG(LogASDTool, Error, TEXT("MergePSDBs failed -- partial data may exist in dest."));
+		UE_LOGF(LogASDTool, Error, "MergePSDBs failed -- partial data may exist in dest.");
 	}
 
 	sqlite3_close(DestDB);

@@ -36,9 +36,9 @@ void UCinePrestreamingData::PostLoad()
 	if (bReportDeprecatedData)
 	{
 #if WITH_EDITOR
-		UE_LOG(LogCinePrestreaming, Log, TEXT("CinePrestreamingData '%s' data is being updated on PostLoad. Re-record to fix."), *GetName());
+		UE_LOGF(LogCinePrestreaming, Log, "CinePrestreamingData '%ls' data is being updated on PostLoad. Re-record to fix.", *GetName());
 #else
-		UE_LOG(LogCinePrestreaming, Log, TEXT("CinePrestreamingData '%s' data is not available in cooked build. Re-record to fix."), *GetName());
+		UE_LOGF(LogCinePrestreaming, Log, "CinePrestreamingData '%ls' data is not available in cooked build. Re-record to fix.", *GetName());
 #endif
 	}
 }

@@ -77,12 +77,12 @@ void SObjectPropertiesView::BuildContextMenu(FMenuBuilder& MenuBuilder)
 			{
 				if (!PropertyWatchManager->WatchProperty(ObjectId, SelectedPropertyId))
 				{
-					UE_LOG(LogRewindDebugger, Warning, TEXT("Failed to watch property with id {%d}"), SelectedPropertyId);
+					UE_LOGF(LogRewindDebugger, Warning, "Failed to watch property with id {%d}", SelectedPropertyId);
 				}
 			}
 			else
 			{
-				UE_LOG(LogRewindDebugger, Warning, TEXT("No property was selected or an invalid property was used while attempting to add a property watch track."))
+				UE_LOGF(LogRewindDebugger, Warning, "No property was selected or an invalid property was used while attempting to add a property watch track.")
 			}
 		}));
 	MenuBuilder.EndSection();

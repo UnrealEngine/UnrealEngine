@@ -1093,7 +1093,7 @@ void UBakeMeshAttributeVertexTool::RecordAnalytics(const FBakeAnalytics& Data, c
 	{
 		for (const FAnalyticsEventAttribute& Attr : Attributes)
 		{
-			UE_LOG(LogGeometry, Log, TEXT("[%s] %s = %s"), *EventName, *Attr.GetName(), *Attr.GetValue());
+			UE_LOGF(LogGeometry, Log, "[%ls] %ls = %ls", *EventName, *Attr.GetName(), *Attr.GetValue());
 		}
 	}
 }

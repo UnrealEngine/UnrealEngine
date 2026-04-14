@@ -215,12 +215,12 @@ FPakFileCacheStore::FPakFileCacheStore(const TCHAR* InName, const TCHAR* const I
 		FileHandle.Reset(PlatformFile.OpenWrite(*CachePath, /*bAppend*/ false, /*bAllowRead*/ true));
 		if (!FileHandle)
 		{
-			UE_LOG(LogDerivedDataCache, Fatal, TEXT("%s: Failed to open pak cache for writing."), *CachePath);
+			UE_LOGF(LogDerivedDataCache, Fatal, "%ls: Failed to open pak cache for writing.", *CachePath);
 			bClosed = true;
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Opened pak cache for writing."), *CachePath);
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Opened pak cache for writing.", *CachePath);
 		}
 	}
 	else
@@ -228,7 +228,7 @@ FPakFileCacheStore::FPakFileCacheStore(const TCHAR* InName, const TCHAR* const I
 		FileHandle.Reset(PlatformFile.OpenRead(*CachePath));
 		if (!FileHandle)
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Failed to open pak cache for reading."), *CachePath);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to open pak cache for reading.", *CachePath);
 		}
 		else if (!LoadCache(*CachePath))
 		{
@@ -319,11 +319,11 @@ bool FPakFileCacheStore::GetCachedData(const TCHAR* CacheKey, TArray<uint8>& Out
 		};
 		if (Item->Size >= MAX_int32)
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Pak file, %s exceeds 2 GiB limit."), *CachePath, CacheKey);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Pak file, %ls exceeds 2 GiB limit.", *CachePath, CacheKey);
 		}
 		else if (!FileHandle->Seek(Item->Offset))
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Pak file, bad seek."), *CachePath);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Pak file, bad seek.", *CachePath);
 		}
 		else
 		{
@@ -332,15 +332,15 @@ bool FPakFileCacheStore::GetCachedData(const TCHAR* CacheKey, TArray<uint8>& Out
 			OutData.AddUninitialized(int32(Item->Size));
 			if (!FileHandle->Read(OutData.GetData(), int64(Item->Size)))
 			{
-				UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Pak file, bad read."), *CachePath);
+				UE_LOGF(LogDerivedDataCache, Warning, "%ls: Pak file, bad read.", *CachePath);
 			}
 			else if (uint32 TestCrc = FCrc::MemCrc_DEPRECATED(OutData.GetData(), int32(Item->Size)); TestCrc != Item->Crc)
 			{
-				UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Pak file, bad crc."), *CachePath);
+				UE_LOGF(LogDerivedDataCache, Warning, "%ls: Pak file, bad crc.", *CachePath);
 			}
 			else
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit on %s"), *CachePath, CacheKey);
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit on %ls", *CachePath, CacheKey);
 				check(OutData.Num());
 				COOK_STAT(Timer.AddHit(OutData.Num()));
 				return true;
@@ -349,7 +349,7 @@ bool FPakFileCacheStore::GetCachedData(const TCHAR* CacheKey, TArray<uint8>& Out
 	}
 	else
 	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss on %s"), *CachePath, CacheKey);
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss on %ls", *CachePath, CacheKey);
 	}
 	OutData.Empty();
 	return false;
@@ -403,7 +403,7 @@ void FPakFileCacheStore::PutCachedData(const TCHAR* CacheKey, TArrayView<const u
 		{
 			CacheItems.Empty();
 			FileHandle.Reset();
-			UE_LOG(LogDerivedDataCache, Fatal, TEXT("%s: Could not write pak file... out of disk space?"), *CachePath);
+			UE_LOGF(LogDerivedDataCache, Fatal, "%ls: Could not write pak file... out of disk space?", *CachePath);
 		}
 		else
 		{
@@ -413,7 +413,7 @@ void FPakFileCacheStore::PutCachedData(const TCHAR* CacheKey, TArrayView<const u
 				Crc = FCrc::MemCrc_DEPRECATED(InData.GetData(), InData.Num());
 			}
 			FileHandle->Write(InData.GetData(), InData.Num());
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Put %s"), *CachePath, CacheKey);
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Put %ls", *CachePath, CacheKey);
 			CacheItems.Add(Key, FCacheValue(Offset, InData.Num(), Crc.GetValue()));
 		}
 	}
@@ -472,7 +472,7 @@ bool FPakFileCacheStore::LoadCache(const TCHAR* InFilename)
 	check(FileSize >= 0);
 	if (FileSize < sizeof(int64) + sizeof(uint32) * 5)
 	{
-		UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Pak cache was corrupted (short)."), InFilename);
+		UE_LOGF(LogDerivedDataCache, Error, "%ls: Pak cache was corrupted (short).", InFilename);
 		return false;
 	}
 	int64 IndexOffset = -1;
@@ -484,7 +484,7 @@ bool FPakFileCacheStore::LoadCache(const TCHAR* InFilename)
 		Trailer = FileHandle->Tell();
 		if (Trailer != SeekPos)
 		{
-			UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Pak cache was corrupted (bad seek)."), InFilename);
+			UE_LOGF(LogDerivedDataCache, Error, "%ls: Pak cache was corrupted (bad seek).", InFilename);
 			return false;
 		}
 		check(Trailer >= 0 && Trailer < FileSize);
@@ -496,7 +496,7 @@ bool FPakFileCacheStore::LoadCache(const TCHAR* InFilename)
 		Loader << IndexOffset;
 		if (Magic != PakCache_Magic || IndexOffset < 0 || IndexOffset + int64(sizeof(uint32) * 4) > Trailer)
 		{
-			UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Pak cache was corrupted (bad footer)."), InFilename);
+			UE_LOGF(LogDerivedDataCache, Error, "%ls: Pak cache was corrupted (bad footer).", InFilename);
 			return false;
 		}
 	}
@@ -508,7 +508,7 @@ bool FPakFileCacheStore::LoadCache(const TCHAR* InFilename)
 		FileHandle->Seek(IndexOffset);
 		if (FileHandle->Tell() != IndexOffset)
 		{
-			UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Pak cache was corrupted (bad seek index)."), InFilename);
+			UE_LOGF(LogDerivedDataCache, Error, "%ls: Pak cache was corrupted (bad seek index).", InFilename);
 			return false;
 		}
 		Buffer.AddUninitialized(sizeof(uint32) * 4);
@@ -521,12 +521,12 @@ bool FPakFileCacheStore::LoadCache(const TCHAR* InFilename)
 		Loader << SizeIndex;
 		if (Magic != PakCache_Magic || (SizeIndex != 0 && NumIndex == 0) || (SizeIndex == 0 && NumIndex != 0)) 
 		{
-			UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Pak cache was corrupted (bad index header)."), InFilename);
+			UE_LOGF(LogDerivedDataCache, Error, "%ls: Pak cache was corrupted (bad index header).", InFilename);
 			return false;
 		}
 		if (IndexOffset + sizeof(uint32) * 4 + SizeIndex != Trailer) 
 		{
-			UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Pak cache was corrupted (bad index size)."), InFilename);
+			UE_LOGF(LogDerivedDataCache, Error, "%ls: Pak cache was corrupted (bad index size).", InFilename);
 			return false;
 		}
 	}
@@ -547,14 +547,14 @@ bool FPakFileCacheStore::LoadCache(const TCHAR* InFilename)
 			Loader << Crc;
 			if (!Key.Len() || Offset < 0 || Offset >= IndexOffset || !Size)
 			{
-				UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Pak cache was corrupted (bad index entry)."), InFilename);
+				UE_LOGF(LogDerivedDataCache, Error, "%ls: Pak cache was corrupted (bad index entry).", InFilename);
 				return false;
 			}
 			CacheItems.Add(Key, FCacheValue(Offset, Size, Crc));
 		}
 		if (CacheItems.Num() != NumIndex)
 		{
-			UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Pak cache was corrupted (bad index count)."), InFilename);
+			UE_LOGF(LogDerivedDataCache, Error, "%ls: Pak cache was corrupted (bad index count).", InFilename);
 			return false;
 		}
 	}
@@ -578,7 +578,7 @@ void FPakFileCacheStore::MergeCache(IPakFileCacheStore* OtherPakInterface)
 			CopyKeyNames.Add(KeyName);
 		}
 	}
-	UE_LOG(LogDerivedDataCache, Display, TEXT("Merging %d entries (%d skipped)."), CopyKeyNames.Num(), KeyNames.Num() - CopyKeyNames.Num());
+	UE_LOGF(LogDerivedDataCache, Display, "Merging %d entries (%d skipped).", CopyKeyNames.Num(), KeyNames.Num() - CopyKeyNames.Num());
 
 	// Copy them all to the new cache. Don't use the overloaded get/put methods (which may compress/decompress); copy the raw data directly.
 	TArray<uint8> Buffer;
@@ -656,7 +656,7 @@ void FPakFileCacheStore::Put(
 			bOk = PutCacheRecord(Request.Name, Record, Request.Policy, RequestStats);
 			if (bOk)
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put complete for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Record.GetKey()), *Request.Name);
 			}
 		}
@@ -688,7 +688,7 @@ void FPakFileCacheStore::Get(
 			FRequestTimer RequestTimer(RequestStats);
 			if ((Record = GetCacheRecord(Request.Name, Request.Key, Request.Policy, Status, RequestStats)))
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
 			}
 			else
@@ -725,7 +725,7 @@ void FPakFileCacheStore::PutValue(
 			bOk = PutCacheValue(Request.Name, Request.Key, Request.Value, Request.Policy, RequestStats);
 			if (bOk)
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put complete for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
 			}
 		}
@@ -758,7 +758,7 @@ void FPakFileCacheStore::GetValue(
 			bOk = GetCacheValue(Request.Name, Request.Key, Request.Policy, Value, RequestStats);
 			if (bOk)
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Request.Key), *Request.Name);
 			}
 		}
@@ -844,7 +844,7 @@ void FPakFileCacheStore::GetChunks(
 			{
 				const uint64 RawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
 				RawSize = FMath::Min(Value.GetRawSize() - RawOffset, Request.RawSize);
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*CachePath, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 				if (!bExistsOnly)
 				{
@@ -885,7 +885,7 @@ bool FPakFileCacheStore::PutCacheRecord(
 	// Skip the request if storing to the cache is disabled.
 	if (!EnumHasAnyFlags(Policy.GetRecordPolicy(), ECachePolicy::StoreLocal))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped put of %s from '%.*s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped put of %ls from '%.*ls' due to cache policy",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -943,8 +943,8 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 {
 	if (bClosed)
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Skipped get of %s from '%.*s' because this cache store is not available"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Skipped get of %ls from '%.*ls' because this cache store is not available",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
@@ -952,7 +952,7 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 	// Skip the request if querying the cache is disabled.
 	if (!EnumHasAnyFlags(Policy.GetRecordPolicy(), ECachePolicy::QueryLocal))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%.*s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%.*ls' due to cache policy",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
@@ -964,7 +964,7 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 	FSharedBuffer Buffer = LoadFile(Path, Name, Stats);
 	if (Buffer.IsNull())
 	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with missing record for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with missing record for %ls from '%.*ls'",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
@@ -972,7 +972,7 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 	// Validate that the record can be read as a compact binary package without crashing.
 	if (ValidateCompactBinaryPackage(Buffer, ECbValidateMode::Default | ECbValidateMode::Package) != ECbValidateError::None)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid package for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid package for %ls from '%.*ls'",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return FOptionalCacheRecord();
 	}
@@ -983,14 +983,14 @@ FOptionalCacheRecord FPakFileCacheStore::GetCacheRecordOnly(
 		FCbPackage Package;
 		if (FCbFieldIterator It = FCbFieldIterator::MakeRange(Buffer); !Package.TryLoad(It))
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with package load failure for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with package load failure for %ls from '%.*ls'",
 				*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
 		Record = FCacheRecord::Load(Package);
 		if (Record.IsNull())
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with record load failure for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with record load failure for %ls from '%.*ls'",
 				*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return Record;
 		}
@@ -1062,7 +1062,7 @@ bool FPakFileCacheStore::PutCacheValue(
 	// Skip the request if storing to the cache is disabled.
 	if (!EnumHasAnyFlags(Policy, ECachePolicy::StoreLocal))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped put of %s from '%.*s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped put of %ls from '%.*ls' due to cache policy",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -1092,7 +1092,7 @@ bool FPakFileCacheStore::PutCacheValue(
 			// Verify that the content exists in storage.
 			if (!GetCacheContentExists(Key, Value.GetRawHash(), Stats))
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Failed due to missing data for put of %s from '%.*s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Failed due to missing data for put of %ls from '%.*ls'",
 					*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 				return false;
 			}
@@ -1126,8 +1126,8 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 {
 	if (bClosed)
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Skipped get of %s from '%.*s' because this cache store is not available"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Skipped get of %ls from '%.*ls' because this cache store is not available",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -1135,7 +1135,7 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 	// Skip the request if querying the cache is disabled.
 	if (!EnumHasAnyFlags(Policy, ECachePolicy::QueryLocal))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%.*s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%.*ls' due to cache policy",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -1147,14 +1147,14 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 	FSharedBuffer Buffer = LoadFile(Path, Name, Stats);
 	if (Buffer.IsNull())
 	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with missing value for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with missing value for %ls from '%.*ls'",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
 
 	if (ValidateCompactBinary(Buffer, ECbValidateMode::Default | ECbValidateMode::Package) != ECbValidateError::None)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid package for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid package for %ls from '%.*ls'",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -1162,7 +1162,7 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 	FCbPackage Package;
 	if (FCbFieldIterator It = FCbFieldIterator::MakeRange(Buffer); !Package.TryLoad(It))
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with package load failure for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with package load failure for %ls from '%.*ls'",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -1172,7 +1172,7 @@ bool FPakFileCacheStore::GetCacheValueOnly(
 	const uint64 RawSize = Object["RawSize"].AsUInt64(MAX_uint64);
 	if (RawHash.IsZero() || RawSize == MAX_uint64)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid value for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid value for %ls from '%.*ls'",
 			*CachePath, *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		return false;
 	}
@@ -1258,16 +1258,16 @@ bool FPakFileCacheStore::GetCacheContent(
 				OutValue = FValue(MoveTemp(CompressedBuffer));
 				return true;
 			}
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Cache miss with corrupted value %s with hash %s for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%.*ls'",
 				*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash),
 				*WriteToString<96>(Key), Name.Len(), Name.GetData());
 			return false;
 		}
 	}
 
-	UE_LOG(LogDerivedDataCache, Verbose,
-		TEXT("%s: Cache miss with missing value %s with hash %s for %s from '%.*s'"),
+	UE_LOGF(LogDerivedDataCache, Verbose,
+		"%ls: Cache miss with missing value %ls with hash %ls for %ls from '%.*ls'",
 		*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash), *WriteToString<96>(Key),
 		Name.Len(), Name.GetData());
 	return false;
@@ -1340,8 +1340,8 @@ void FPakFileCacheStore::GetCacheContent(
 			{
 				return;
 			}
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Cache miss with corrupted value %s with hash %s for %s from '%.*s'"),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%.*ls'",
 				*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash),
 				*WriteToString<96>(Key), Name.Len(), Name.GetData());
 			Reader.ResetSource();
@@ -1350,8 +1350,8 @@ void FPakFileCacheStore::GetCacheContent(
 		}
 	}
 
-	UE_LOG(LogDerivedDataCache, Verbose,
-		TEXT("%s: Cache miss with missing value %s with hash %s for %s from '%.*s'"),
+	UE_LOGF(LogDerivedDataCache, Verbose,
+		"%ls: Cache miss with missing value %ls with hash %ls for %ls from '%.*ls'",
 		*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash), *WriteToString<96>(Key),
 		Name.Len(), Name.GetData());
 }
@@ -1494,8 +1494,8 @@ FSharedBuffer FPakFileCacheStore::LoadFile(const FStringView Path, const FString
 			}
 			else if (const uint32 TestCrc = HashAr.GetHash(); TestCrc != Item->Crc)
 			{
-				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("%s: File %.*s from '%.*s' is corrupted and has CRC 0x%08x when 0x%08x is expected."),
+				UE_LOGF(LogDerivedDataCache, Display,
+					"%ls: File %.*ls from '%.*ls' is corrupted and has CRC 0x%08x when 0x%08x is expected.",
 					*CachePath, Path.Len(), Path.GetData(), DebugName.Len(), DebugName.GetData(), TestCrc, Item->Crc);
 			}
 			else

@@ -387,7 +387,7 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset
 
 	if (!Controller)
 	{
-		UE_LOG(LogTakesView, Error, TEXT("Failed to add takes to the ingest queue, controller is not available"));
+		UE_LOGF(LogTakesView, Error, "Failed to add takes to the ingest queue, controller is not available");
 		return;
 	}
 
@@ -430,7 +430,7 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset
 
 	if (NumAdded != ExpectedNumAdded)
 	{
-		UE_LOG(LogTakesView, Error, TEXT("Some ingest jobs were not added to the queue (%d out of %d added)"), NumAdded, ExpectedNumAdded);
+		UE_LOGF(LogTakesView, Error, "Some ingest jobs were not added to the queue (%d out of %d added)", NumAdded, ExpectedNumAdded);
 	}
 }
 
@@ -820,7 +820,7 @@ void FTakesView::CaptureDeviceRemoved(ULiveLinkDevice* InDevice)
 			int32 NumJobsRemoved = IngestJobProcessor->RemoveJobsForDevice(Device->GetDeviceId());
 			if (NumJobsRemoved > 0)
 			{
-				UE_LOG(LogTakesView, Display, TEXT("Device '%s' removed. Removed %d corresponding ingest jobs from the queue."), *Device->GetDisplayName().ToString(), NumJobsRemoved);
+				UE_LOGF(LogTakesView, Display, "Device '%ls' removed. Removed %d corresponding ingest jobs from the queue.", *Device->GetDisplayName().ToString(), NumJobsRemoved);
 			}
 			
 			CaptureDeviceTakesMap.Remove(Device->GetDeviceId());

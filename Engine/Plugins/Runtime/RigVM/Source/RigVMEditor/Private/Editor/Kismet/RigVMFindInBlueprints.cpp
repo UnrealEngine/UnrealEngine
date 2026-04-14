@@ -1313,7 +1313,7 @@ void SRigVMFindInBlueprints::MakeSearchQuery(FString InSearchString, bool bInIsF
 
 			TreeView->RequestTreeRefresh();
 
-			UE_LOG(LogRigVMFindInBlueprint, Log, TEXT("Search completed in %0.2f seconds."), FPlatformTime::Seconds() - StartTime);
+			UE_LOGF(LogRigVMFindInBlueprint, Log, "Search completed in %0.2f seconds.", FPlatformTime::Seconds() - StartTime);
 		}
 		else
 		{

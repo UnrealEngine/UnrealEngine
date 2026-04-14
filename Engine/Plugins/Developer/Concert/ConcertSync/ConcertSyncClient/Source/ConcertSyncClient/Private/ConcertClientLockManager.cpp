@@ -116,7 +116,7 @@ void FConcertClientLockManager::CanDeleteAssets(const TArray<UObject*>& InAssets
 		FGuid LockOwner = LockedResources.FindRef(Obj->GetOutermost()->GetFName());
 		if (LockOwner.IsValid() && LockOwner != GetWorkspaceLockId())
 		{
-			UE_LOG(LogConcert, Warning, TEXT("Asset %s can't be deleted because it is currently locked by another user."), *Obj->GetPathName());
+			UE_LOGF(LogConcert, Warning, "Asset %ls can't be deleted because it is currently locked by another user.", *Obj->GetPathName());
 			CanDeleteResult.Set(false);
 		}
 	}

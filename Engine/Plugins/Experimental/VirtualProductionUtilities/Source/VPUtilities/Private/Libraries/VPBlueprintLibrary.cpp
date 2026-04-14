@@ -54,7 +54,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			}
 		}
 
-		UE_LOG(LogVPUtilities, Warning, TEXT("UVPBlueprintLibrary::GetViewportWorldInteraction - Failed to get VPI. %s"), *FailMessage);
+		UE_LOGF(LogVPUtilities, Warning, "UVPBlueprintLibrary::GetViewportWorldInteraction - Failed to get VPI. %ls", *FailMessage);
 		return nullptr;
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -75,14 +75,14 @@ AVPViewportTickableActorBase* UVPBlueprintLibrary::SpawnVPTickableActor(UObject*
 {
 	if (ActorClass.Get() == nullptr)
 	{
-		UE_LOG(LogVPUtilities, Warning, TEXT("UVPBlueprintLibrary::SpawnVPTickableActor - The ActorClass is invalid"));
+		UE_LOGF(LogVPUtilities, Warning, "UVPBlueprintLibrary::SpawnVPTickableActor - The ActorClass is invalid");
 		return nullptr;
 	}
 
 	UWorld* World = ContextObject ? ContextObject->GetWorld() : nullptr;
 	if (World == nullptr)
 	{
-		UE_LOG(LogVPUtilities, Warning, TEXT("UVPBlueprintLibrary::SpawnVPTickableActor - The ContextObject is invalid."));
+		UE_LOGF(LogVPUtilities, Warning, "UVPBlueprintLibrary::SpawnVPTickableActor - The ContextObject is invalid.");
 		return nullptr;
 	}
 
@@ -214,7 +214,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (EdInteractor->GetControllerType() == EControllerType::Laser)
 				{
 					//FVector Temp = EdInteractor->GetHoverLocation();
-					//UE_LOG(LogVPUtilities, Warning, TEXT("%s"), *Temp.ToString());
+					//UE_LOGF(LogVPUtilities, Warning, "%ls", *Temp.ToString());
 
 					return EdInteractor->GetInteractorData().LastHoverLocationOverUI;
 				}
@@ -243,7 +243,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (EdInteractor->GetControllerType() == EControllerType::Laser)
 				{
 					const FVector InteractorLocation = EdInteractor->GetInteractorData().Transform.GetLocation();
-					UE_LOG(LogVPUtilities, Verbose , TEXT("%s"), *InteractorLocation.ToString());
+					UE_LOGF(LogVPUtilities, Verbose , "%ls", *InteractorLocation.ToString());
 
 					return InteractorLocation;
 				}

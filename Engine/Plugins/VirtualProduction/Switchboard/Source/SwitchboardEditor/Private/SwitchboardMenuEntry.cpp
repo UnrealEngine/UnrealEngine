@@ -195,7 +195,7 @@ struct FSwitchboardMenuEntryImpl
 
 		if (FSwitchboardEditorModule::Get().LaunchListener())
 		{
-			UE_LOG(LogSwitchboardPlugin, Display, TEXT("Successfully started SwitchboardListener"));
+			UE_LOGF(LogSwitchboardPlugin, Display, "Successfully started SwitchboardListener");
 		}
 		else
 		{
@@ -236,7 +236,7 @@ struct FSwitchboardMenuEntryImpl
 
 		if (FSwitchboardEditorModule::Get().LaunchSwitchboard())
 		{
-			UE_LOG(LogSwitchboardPlugin, Display, TEXT("Successfully started Switchboard"));
+			UE_LOGF(LogSwitchboardPlugin, Display, "Successfully started Switchboard");
 		}
 		else
 		{

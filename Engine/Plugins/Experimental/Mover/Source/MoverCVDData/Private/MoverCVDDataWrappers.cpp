@@ -37,7 +37,7 @@ bool FMoverCVDSimDataWrapper::Serialize(FArchive& Ar)
 		constexpr int32 MaxExpectedSections = 256;
 		if (NumSections < 0 || NumSections > MaxExpectedSections)
 		{
-			UE_LOG(LogMoverCVDData, Warning, TEXT("FMoverCVDSimDataWrapper::Serialize - Invalid NumSections (%d), expected 0..%d. Data may be corrupt."), NumSections, MaxExpectedSections);
+			UE_LOGF(LogMoverCVDData, Warning, "FMoverCVDSimDataWrapper::Serialize - Invalid NumSections (%d), expected 0..%d. Data may be corrupt.", NumSections, MaxExpectedSections);
 			Ar.SetError();
 			return false;
 		}

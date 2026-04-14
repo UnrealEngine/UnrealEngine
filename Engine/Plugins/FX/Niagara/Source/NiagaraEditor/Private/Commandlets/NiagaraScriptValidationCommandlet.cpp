@@ -130,7 +130,7 @@ void UNiagaraScriptValidationCommandlet::ProcessNiagaraScripts()
 			}
 			else
 			{
-				UE_LOG(LogNiagaraScriptValidation, Warning, TEXT("Failed to load package %s processing %s"), *PackageName, *SystemName);
+				UE_LOGF(LogNiagaraScriptValidation, Warning, "Failed to load package %ls processing %ls", *PackageName, *SystemName);
 				CurrentPackage = nullptr;
 			}
 		}
@@ -139,7 +139,7 @@ void UNiagaraScriptValidationCommandlet::ProcessNiagaraScripts()
 		UNiagaraScript* NiagaraScript = FindObject<UNiagaraScript>(CurrentPackage, *ShorterScriptName);
 		if (NiagaraScript == nullptr)
 		{
-			UE_LOG(LogNiagaraScriptValidation, Warning, TEXT("Failed to load Niagara script %s"), *SystemName);
+			UE_LOGF(LogNiagaraScriptValidation, Warning, "Failed to load Niagara script %ls", *SystemName);
 			continue;
 		}
 		
@@ -240,5 +240,5 @@ void UNiagaraScriptValidationCommandlet::ProcessNiagaraScripts()
 	::CollectGarbage(RF_NoFlags);
 
 	double ProcessNiagaraSystemsTime = FPlatformTime::Seconds() - StartProcessNiagaraSystemsTime;
-	UE_LOG(LogNiagaraScriptValidation, Log, TEXT("Took %5.3f seconds to process referenced Niagara scripts..."), ProcessNiagaraSystemsTime);
+	UE_LOGF(LogNiagaraScriptValidation, Log, "Took %5.3f seconds to process referenced Niagara scripts...", ProcessNiagaraSystemsTime);
 }

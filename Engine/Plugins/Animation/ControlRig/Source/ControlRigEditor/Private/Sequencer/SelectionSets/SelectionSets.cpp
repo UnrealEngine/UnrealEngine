@@ -659,7 +659,7 @@ FGuid UAIESelectionSets::CreateSetItemFromSelection()
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
 	}
 	return FGuid();
 }
@@ -788,7 +788,7 @@ FGuid UAIESelectionSets::CreateMirror(const FGuid& InGuid)
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
 	}
 	return FGuid();
 }
@@ -872,7 +872,7 @@ bool UAIESelectionSets::AddSelectionToSetItem(const FGuid& InGuid)
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
 	}
 	return false;
 }
@@ -952,7 +952,7 @@ bool UAIESelectionSets::RemoveSelectionFromSetItem(const FGuid& InGuid)
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
 	}
 	return false;
 }
@@ -1060,7 +1060,7 @@ bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid)
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
 	}
 	return false;
 }
@@ -1688,7 +1688,7 @@ bool UAIESelectionSets::KeyAll(const FGuid& InGuid) const
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
 	}
 	return false;
 }
@@ -1861,7 +1861,7 @@ bool UAIESelectionSets::LoadFromJsonFile(const FFilePath& JsonFilePath)
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
 	}
 	return false;
 }
@@ -1872,7 +1872,7 @@ bool UAIESelectionSets::LoadFromJsonFile(TSharedPtr<ISequencer>& InSequencer, co
 
 	if (!FFileHelper::LoadFileToString(JsonAsString, *JsonFilePath.FilePath))
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Could not load from file"));
+		UE_LOGF(LogControlRig, Error, "Selection Sets: Could not load from file");
 		return false;
 	}
 
@@ -1898,7 +1898,7 @@ bool UAIESelectionSets::LoadFromJsonString(const FString& JsonString)
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Need open Sequencer"));
+		UE_LOGF(LogControlRig, Error, "Selection Sets: Need open Sequencer");
 	}
 	return false;
 }
@@ -1910,13 +1910,13 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 
 	if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid() == false)
 	{
-		UE_LOG(LogControlRig, Warning, TEXT("Could not deserialize json data for selection sets"))
+		UE_LOGF(LogControlRig, Warning, "Could not deserialize json data for selection sets")
 		return false;
 	}
 
 	if (!JsonObject->HasTypedField(TEXT("sets"), EJson::Array))
 	{
-		UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: Missing sets field"));
+		UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: Missing sets field");
 		return false;
 	}
 	FString ItemName, Guid, Parent, Name, MirrorName, OwnerActorName;
@@ -1939,7 +1939,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 			}
 			else
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No item_name"));
+				UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No item_name");
 				return false;
 			}
 			if (SetObject->TryGetStringField(TEXT("guid"), Guid))
@@ -1948,7 +1948,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 			}
 			else
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No guid"));
+				UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No guid");
 				return false;
 			}
 			if (SetObject->TryGetStringField(TEXT("parent"), Parent))
@@ -1957,7 +1957,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 			}
 			else
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No parent"));
+				UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No parent");
 				return false;
 			}
 			if (SetObject->TryGetNumberField(TEXT("row"), Row))
@@ -1982,7 +1982,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 			}
 			else
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No red"));
+				UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No red");
 				return false;
 			}
 			if (SetObject->TryGetNumberField(TEXT("green"), Green))
@@ -1991,7 +1991,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 			}
 			else
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No green"));
+				UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No green");
 				return false;
 			}
 			if (SetObject->TryGetNumberField(TEXT("blue"), Blue))
@@ -2000,7 +2000,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 			}
 			else
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No blue"));
+				UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No blue");
 				return false;
 			}
 			if (SetObject->TryGetNumberField(TEXT("alpha"), Alpha))
@@ -2009,7 +2009,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 			}
 			else
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No alpha"));
+				UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No alpha");
 				return false;
 			}
 			if (SetObject->TryGetArrayField(TEXT("names"), NamesArray))
@@ -2027,7 +2027,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 						}
 						else
 						{
-							UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No name"));
+							UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No name");
 							return false;
 						}
 						if (NamesObject->TryGetStringField(TEXT("owner_actor_name"), OwnerActorName))
@@ -2045,7 +2045,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 						}
 						else
 						{
-							UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No mirror name"));
+							UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No mirror name");
 							return false;
 						}
 
@@ -2055,7 +2055,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 						}
 						else
 						{
-							UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No type"));
+							UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No type");
 							return false;
 						}
 						if (NamesObject->TryGetNumberField(TEXT("duplicates"), Duplicates))
@@ -2064,7 +2064,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 						}
 						else
 						{
-							UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No type"));
+							UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No type");
 							return false;
 						}
 
@@ -2073,7 +2073,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 					}
 					else
 					{
-						UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No names Object"));
+						UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No names Object");
 						return false;
 					}
 				}
@@ -2081,7 +2081,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 			}
 			else
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No names Array"));
+				UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No names Array");
 				return false;
 			}
 			SelectionSets.Add(SetItem.Guid, SetItem);
@@ -2089,7 +2089,7 @@ bool UAIESelectionSets::LoadFromJsonString(TSharedPtr<ISequencer>& InSequencer, 
 		}
 		else
 		{
-			UE_LOG(LogControlRig, Warning, TEXT("Selection Sets JSON: No set Object"));
+			UE_LOGF(LogControlRig, Warning, "Selection Sets JSON: No set Object");
 			return false;
 		}
 

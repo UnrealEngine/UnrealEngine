@@ -74,7 +74,7 @@ static TAutoConsoleVariable<int32> CVarClearTextureEnabled(
 FDisplayClusterDeviceBase::FDisplayClusterDeviceBase(EDisplayClusterRenderFrameMode InRenderFrameMode)
 	: RenderFrameMode(InRenderFrameMode)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Created DCRenderDevice"));
+	UE_LOGF(LogDisplayClusterRender, Log, "Created DCRenderDevice");
 
 	FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddRaw(this, &FDisplayClusterDeviceBase::OnBackBufferReadyToPresent);
 }
@@ -218,7 +218,7 @@ void FDisplayClusterDeviceBase::AdjustViewRect(int32 StereoViewIndex, int32& X, 
 	IDisplayClusterViewport* ViewportPtr = ViewportManager->FindViewport(StereoViewIndex, &ViewportContextNum);
 	if (ViewportPtr == nullptr)
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Viewport StereoViewIndex='%i' not found"), StereoViewIndex);
+		UE_LOGF(LogDisplayClusterRender, Warning, "Viewport StereoViewIndex='%i' not found", StereoViewIndex);
 		return;
 	}
 
@@ -230,7 +230,7 @@ void FDisplayClusterDeviceBase::AdjustViewRect(int32 StereoViewIndex, int32& X, 
 	SizeX = ViewRect.Width();
 	SizeY = ViewRect.Height();
 
-	UE_LOG(LogDisplayClusterRender, Verbose, TEXT("Adjusted view rect: Viewport='%s', ViewIndex=%d, [%d,%d - %d,%d]"), *ViewportPtr->GetId(), ViewportContextNum, ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
+	UE_LOGF(LogDisplayClusterRender, Verbose, "Adjusted view rect: Viewport='%ls', ViewIndex=%d, [%d,%d - %d,%d]", *ViewportPtr->GetId(), ViewportContextNum, ViewRect.Min.X, ViewRect.Min.Y, ViewRect.Max.X, ViewRect.Max.Y);
 }
 
 void FDisplayClusterDeviceBase::CalculateStereoViewOffset(const int32 StereoViewIndex, FRotator& ViewRotation, const float WorldToMeters, FVector& ViewLocation)
@@ -263,11 +263,11 @@ void FDisplayClusterDeviceBase::CalculateStereoViewOffset(const int32 StereoView
 		if (!bIsEditorOperationMode)
 #endif
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("Couldn't compute view parameters for Viewport %s, ViewIdx: %d"), *ViewportPtr->GetId(), ViewportContextNum);
+			UE_LOGF(LogDisplayClusterRender, Warning, "Couldn't compute view parameters for Viewport %ls, ViewIdx: %d", *ViewportPtr->GetId(), ViewportContextNum);
 		}
 	}
 
-	UE_LOG(LogDisplayClusterRender, VeryVerbose, TEXT("ViewLoc: %s, ViewRot: %s"), *ViewLocation.ToString(), *ViewRotation.ToString());
+	UE_LOGF(LogDisplayClusterRender, VeryVerbose, "ViewLoc: %ls, ViewRot: %ls", *ViewLocation.ToString(), *ViewRotation.ToString());
 }
 
 FMatrix FDisplayClusterDeviceBase::GetStereoProjectionMatrix(const int32 StereoViewIndex) const
@@ -287,12 +287,12 @@ FMatrix FDisplayClusterDeviceBase::GetStereoProjectionMatrix(const int32 StereoV
 		IDisplayClusterViewport* ViewportPtr = ViewportManager->FindViewport(StereoViewIndex, &ViewportContextNum);
 		if (ViewportPtr == nullptr)
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("Viewport StereoViewIndex='%i' not found"), StereoViewIndex);
+			UE_LOGF(LogDisplayClusterRender, Warning, "Viewport StereoViewIndex='%i' not found", StereoViewIndex);
 		}
 		else
 		if (ViewportPtr->GetProjectionMatrix(ViewportContextNum, PrjMatrix) == false)
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("Got invalid projection matrix: Viewport %s, ViewIdx: %d"), *ViewportPtr->GetId(), ViewportContextNum);
+			UE_LOGF(LogDisplayClusterRender, Warning, "Got invalid projection matrix: Viewport %ls, ViewIdx: %d", *ViewportPtr->GetId(), ViewportContextNum);
 		}
 	}
 	
@@ -322,7 +322,7 @@ FSceneViewStateInterface* FDisplayClusterDeviceBase::GetExternalViewState(const 
 			return ViewState.IsValid() ? ViewState->GetReference() : nullptr;
 		}
 
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Viewport StereoViewIndex='%i' not found"), StereoViewIndex);
+		UE_LOGF(LogDisplayClusterRender, Warning, "Viewport StereoViewIndex='%i' not found", StereoViewIndex);
 	}
 
 	return nullptr;
@@ -460,11 +460,11 @@ bool FDisplayClusterDeviceBase::NeedReAllocateViewportRenderTarget(const class F
 	// Here we conclude if need to re-allocate
 	const bool Result = (newSizeX != rtSize.X || newSizeY != rtSize.Y);
 
-	UE_LOG(LogDisplayClusterRender, Verbose, TEXT("Is reallocate viewport render target needed: %d"), Result ? 1 : 0);
+	UE_LOGF(LogDisplayClusterRender, Verbose, "Is reallocate viewport render target needed: %d", Result ? 1 : 0);
 
 	if (Result)
 	{
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("Need to re-allocate render target: cur %d:%d, new %d:%d"), rtSize.X, rtSize.Y, newSizeX, newSizeY);
+		UE_LOGF(LogDisplayClusterRender, Log, "Need to re-allocate render target: cur %d:%d, new %d:%d", rtSize.X, rtSize.Y, newSizeX, newSizeY);
 	}
 
 	return Result;

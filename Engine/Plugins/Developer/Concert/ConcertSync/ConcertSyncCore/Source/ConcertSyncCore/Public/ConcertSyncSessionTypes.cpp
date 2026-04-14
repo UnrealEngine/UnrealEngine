@@ -31,44 +31,44 @@ FText ToRichTextBold(const FName& InArgs, bool bToRichText)
 
 void DebugPrintExportedObject(const FConcertExportedObject& Object)
 {
-	UE_LOG(LogConcert, Display, TEXT("==============================OBJECT==============================="));
-	UE_LOG(LogConcert, Display, TEXT("Object ClassPath: %s"), *Object.ObjectId.ObjectClassPathName.ToString());
-	UE_LOG(LogConcert, Display, TEXT("Object Name: %s"), *Object.ObjectId.ObjectName.ToString());
-	UE_LOG(LogConcert, Display, TEXT("Object OuterPathName: %s"), *Object.ObjectId.ObjectOuterPathName.ToString());
-	UE_LOG(LogConcert, Display, TEXT("Object OwnerName: %s"), *FPackageName::ObjectPathToObjectName(Object.ObjectId.ObjectOuterPathName.ToString()));
-	UE_LOG(LogConcert, Display, TEXT("Package: %s"), *FPackageName::ObjectPathToPackageName(Object.ObjectId.ObjectOuterPathName.ToString()));
+	UE_LOGF(LogConcert, Display, "==============================OBJECT===============================");
+	UE_LOGF(LogConcert, Display, "Object ClassPath: %ls", *Object.ObjectId.ObjectClassPathName.ToString());
+	UE_LOGF(LogConcert, Display, "Object Name: %ls", *Object.ObjectId.ObjectName.ToString());
+	UE_LOGF(LogConcert, Display, "Object OuterPathName: %ls", *Object.ObjectId.ObjectOuterPathName.ToString());
+	UE_LOGF(LogConcert, Display, "Object OwnerName: %ls", *FPackageName::ObjectPathToObjectName(Object.ObjectId.ObjectOuterPathName.ToString()));
+	UE_LOGF(LogConcert, Display, "Package: %ls", *FPackageName::ObjectPathToPackageName(Object.ObjectId.ObjectOuterPathName.ToString()));
 
 	if (Object.ObjectData.bAllowCreate)
 	{
-		UE_LOG(LogConcert, Display, TEXT("AllowCreate: Yes"));
+		UE_LOGF(LogConcert, Display, "AllowCreate: Yes");
 	}
 	if (Object.ObjectData.bIsPendingKill)
 	{
-		UE_LOG(LogConcert, Display, TEXT("PendingKill: Yes"));
+		UE_LOGF(LogConcert, Display, "PendingKill: Yes");
 	}
 	if (!Object.ObjectData.NewPackageName.IsNone())
 	{
-		UE_LOG(LogConcert, Display, TEXT("NewName: %s"), *Object.ObjectData.NewPackageName.ToString());
+		UE_LOGF(LogConcert, Display, "NewName: %ls", *Object.ObjectData.NewPackageName.ToString());
 	}
 	if (!Object.ObjectData.NewName.IsNone())
 	{
-		UE_LOG(LogConcert, Display, TEXT("NewName: %s"), *Object.ObjectData.NewName.ToString());
+		UE_LOGF(LogConcert, Display, "NewName: %ls", *Object.ObjectData.NewName.ToString());
 	}
 	if (!Object.ObjectData.NewOuterPathName.IsNone())
 	{
-		UE_LOG(LogConcert, Display, TEXT("NewOuterPathName: %s"), *Object.ObjectData.NewOuterPathName.ToString());
+		UE_LOGF(LogConcert, Display, "NewOuterPathName: %ls", *Object.ObjectData.NewOuterPathName.ToString());
 	}
 	if (!Object.ObjectData.NewExternalPackageName.IsNone())
 	{
-		UE_LOG(LogConcert, Display, TEXT("NewPackageName: %s"), *Object.ObjectData.NewExternalPackageName.ToString());
+		UE_LOGF(LogConcert, Display, "NewPackageName: %ls", *Object.ObjectData.NewExternalPackageName.ToString());
 	}
 	if (Object.SerializedAnnotationData.Num())
 	{
-		UE_LOG(LogConcert, Display, TEXT("Has Annotation"));
+		UE_LOGF(LogConcert, Display, "Has Annotation");
 	}
 	for (const FConcertSerializedPropertyData& Prop : Object.PropertyDatas)
 	{
-		UE_LOG(LogConcert, Display, TEXT("Property: %s"), *Prop.PropertyName.ToString());
+		UE_LOGF(LogConcert, Display, "Property: %ls", *Prop.PropertyName.ToString());
 	}
 }
 
@@ -76,15 +76,15 @@ void DebugPrintExportedObject(const FString& Pathname, const FConcertExportedObj
 {
 	if (Objects->ObjectData.bAllowCreate)
 	{
-		UE_LOG(LogConcert, Display, TEXT("ObjectPathname: %s, AllowCreate: Yes"), *Pathname);
+		UE_LOGF(LogConcert, Display, "ObjectPathname: %ls, AllowCreate: Yes", *Pathname);
 	}
 	else if (Objects->ObjectData.bIsPendingKill)
 	{
-		UE_LOG(LogConcert, Display, TEXT("ObjectPathname: %s, PendingKill: Yes"), *Pathname);
+		UE_LOGF(LogConcert, Display, "ObjectPathname: %ls, PendingKill: Yes", *Pathname);
 	}
 	else
 	{
-		UE_LOG(LogConcert, Display, TEXT("ObjectPathname: %s"), *Pathname);
+		UE_LOGF(LogConcert, Display, "ObjectPathname: %ls", *Pathname);
 	}
 }
 
@@ -92,7 +92,7 @@ void DebugPrintExportedObjects(const FString::ElementType* Title, const TArray<T
 {
 	if (Objects.Num())
 	{
-		UE_LOG(LogConcert, Display, TEXT("========================== %s =========================="), Title);
+		UE_LOGF(LogConcert, Display, "========================== %ls ==========================", Title);
 		for (const TPair<const FString*, const FConcertExportedObject*>& Pair : Objects)
 		{
 			DebugPrintExportedObject(*Pair.Key, Pair.Value);
@@ -104,7 +104,7 @@ void DebugPrintExportedObjects(const FString::ElementType* Title, const TArray<T
 {
 	if (Objects.Num())
 	{
-		UE_LOG(LogConcert, Display, TEXT("========================== %s =========================="), Title);
+		UE_LOGF(LogConcert, Display, "========================== %ls ==========================", Title);
 		for (const TPair<FString, const FConcertExportedObject*>& Pair : Objects)
 		{
 			DebugPrintExportedObject(Pair.Key, Pair.Value);
@@ -351,7 +351,7 @@ FConcertSyncTransactionActivitySummary FConcertSyncTransactionActivitySummary::C
 		static const FName PersistentLevelFName(*PersistentLevel);
 
 		// DEBUG: Uncomment to delimit the logs for this execution of the function.
-		//UE_LOG(LogConcert, Display, TEXT("==============================BEGIN TRANSACTION==============================="));
+		//UE_LOGF(LogConcert, Display, "==============================BEGIN TRANSACTION===============================");
 
 		// Keeps objects of interest.
 		TArray<TPair<FString, const FConcertExportedObject*>> PotentialObjects;
@@ -625,7 +625,7 @@ FConcertSyncTransactionActivitySummary FConcertSyncTransactionActivitySummary::C
 		}
 
 		// DEBUG: Uncomment to delimit the logs for this execution of the function.
-		//UE_LOG(LogConcert, Display, TEXT("===============================END TRANSACTION================================"));
+		//UE_LOGF(LogConcert, Display, "===============================END TRANSACTION================================");
 	};
 
 	FConcertSyncTransactionActivitySummary ActivitySummary;

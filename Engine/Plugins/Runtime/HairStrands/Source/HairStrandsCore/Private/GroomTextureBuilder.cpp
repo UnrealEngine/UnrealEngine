@@ -401,7 +401,7 @@ void FGroomTextureBuilder::BuildFollicleTexture(const TArray<FFollicleInfo>& InC
 {
 	if (!OutTexture || InCPUInfos.Num() == 0)
 	{
-		UE_LOG(LogGroomTextureBuilder, Warning, TEXT("[Groom] Error - Follicle texture can't be created/rebuilt."));
+		UE_LOGF(LogGroomTextureBuilder, Warning, "[Groom] Error - Follicle texture can't be created/rebuilt.");
 		return;
 	}
 
@@ -417,7 +417,7 @@ void FGroomTextureBuilder::BuildFollicleTexture(const TArray<FFollicleInfo>& InC
 			{
 				if (!CPUInfo.GroomAsset || CPUInfo.GroomAsset->GetNumHairGroups() == 0)
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] Error - Groom follicle texture can be entirely created/rebuilt as some groom assets seems invalid."));
+					UE_LOGF(LogHairStrands, Warning, "[Groom] Error - Groom follicle texture can be entirely created/rebuilt as some groom assets seems invalid.");
 					continue;
 				}
 

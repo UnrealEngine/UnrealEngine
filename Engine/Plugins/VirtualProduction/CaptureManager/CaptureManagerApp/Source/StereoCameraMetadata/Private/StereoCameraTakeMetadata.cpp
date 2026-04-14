@@ -47,7 +47,7 @@ template<typename FTakeInfoType>
 static void ReportIssue(FText InMessage, const FTakeInfoType& InTakeInfo, TArray<FText>& OutIssues)
 {
 	// Log and register as an issue, it's important to do both so the user has a reference log that can be sent, rather than just screenshots.
-	UE_LOG(LogStereoCameraMetadata, Warning, TEXT("%s"), *WrapLogMessage(InMessage.ToString(), InTakeInfo));
+	UE_LOGF(LogStereoCameraMetadata, Warning, "%ls", *WrapLogMessage(InMessage.ToString(), InTakeInfo));
 	OutIssues.Emplace(MoveTemp(InMessage));
 }
 
@@ -106,7 +106,7 @@ static void ReportResolutionAddError(
 
 		case FResolutionResolver::EAddError::InvalidImageWrapper:
 			// Log detailed message but don't display that to the user (they don't know what the image wrapper is)
-			UE_LOG(LogStereoCameraMetadata, Warning, TEXT("%s"),
+			UE_LOGF(LogStereoCameraMetadata, Warning, "%ls",
 				   *WrapLogMessage(FString::Format(TEXT("Image wrapper is in an invalid state for camera: {0}"), { CameraId, }), InStereoCameraTakeInfo)
 			);
 			Message = FailedToDetermineCameraResolution;
@@ -167,13 +167,13 @@ static TSharedPtr<FJsonObject> ParseJsonObjectFromFile(const FString& InFilePath
 
 	if (!IFileManager::Get().FileExists(*InFilePath))
 	{
-		UE_LOG(LogStereoCameraMetadata, Error, TEXT("File not found: %s"), *InFilePath);
+		UE_LOGF(LogStereoCameraMetadata, Error, "File not found: %ls", *InFilePath);
 		return nullptr;
 	}
 
 	if (!FFileHelper::LoadFileToString(JsonStringBuffer, *InFilePath))
 	{
-		UE_LOG(LogStereoCameraMetadata, Error, TEXT("Failed to load file (check permissions): %s"), *InFilePath);
+		UE_LOGF(LogStereoCameraMetadata, Error, "Failed to load file (check permissions): %ls", *InFilePath);
 		return nullptr;
 	}
 
@@ -181,7 +181,7 @@ static TSharedPtr<FJsonObject> ParseJsonObjectFromFile(const FString& InFilePath
 
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonStringBuffer), Result))
 	{
-		UE_LOG(LogStereoCameraMetadata, Error, TEXT("Failed to load json file (check for syntax errors): %s"), *InFilePath);
+		UE_LOGF(LogStereoCameraMetadata, Error, "Failed to load json file (check for syntax errors): %ls", *InFilePath);
 		return nullptr;
 	}
 
@@ -229,7 +229,7 @@ static bool ParseCalibrationFile(const FString& InFileName, TMap<FString, FStere
 
 	if (CalibrationJson.IsEmpty())
 	{
-		UE_LOG(LogStereoCameraMetadata, Warning, TEXT("Calibration file is empty: %s"), *InFileName);
+		UE_LOGF(LogStereoCameraMetadata, Warning, "Calibration file is empty: %ls", *InFileName);
 		return false;
 	}
 
@@ -403,7 +403,7 @@ static void CheckForNonANSICharacters(const FStereoCameraTakeInfo& InStereoCamer
 	{
 		const FText Message = FText::Format(LOCTEXT("UnsupportedCharactersWithinTakeInfo", "Take '{0}' contains unsupported text characters"), FText::FromString(NonANSIContainingProperty));
 		OutIssues.Add(Message);
-		UE_LOG(LogStereoCameraMetadata, Warning, TEXT("InStereoCameraTakeInfo property '%s' contains unsupported non-ansi text characters."), *NonANSIContainingProperty);
+		UE_LOGF(LogStereoCameraMetadata, Warning, "InStereoCameraTakeInfo property '%ls' contains unsupported non-ansi text characters.", *NonANSIContainingProperty);
 	}
 }
 
@@ -442,7 +442,7 @@ TOptional<FStereoCameraTakeInfo> FStereoCameraSystemTakeParser::ParseTakeMetadat
 
 			if (!FDateTime::ParseIso8601(*Date, CubicTakeInfo.Date))
 			{
-				UE_LOG(LogStereoCameraMetadata, Warning, TEXT("Failed to parse date string '%s' as an ISO8601 date"), *Date);
+				UE_LOGF(LogStereoCameraMetadata, Warning, "Failed to parse date string '%ls' as an ISO8601 date", *Date);
 			}
 
 			FString CalibrationFilePath;
@@ -664,7 +664,7 @@ TOptional<FText> CheckResolutions(const FTakeMetadata::FVideo& InCameraTakeInfo,
 	}
 	else
 	{
-		UE_LOG(LogStereoCameraMetadata, Warning, TEXT("Could not check resolutions as FrameWidth and FrameHeight have not been set for %s at %s"), *InCameraTakeInfo.Name, *InCameraTakeInfo.Path);
+		UE_LOGF(LogStereoCameraMetadata, Warning, "Could not check resolutions as FrameWidth and FrameHeight have not been set for %ls at %ls", *InCameraTakeInfo.Name, *InCameraTakeInfo.Path);
 	}
 
 	return {};

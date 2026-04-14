@@ -47,7 +47,7 @@ static FAutoConsoleVariableSink CVarInterchangeMinTextureCubeMapDetectionSink
 	 if (MinValue < 8)
 	 {
 		 CVarInterchangeMinTextureCubeMapDetection->Set(8, ECVF_SetByConsole);
-		 UE_LOG(LogInterchangePipeline, Warning, TEXT("Interchange.Textures.MinCubeMapDetection cannot be less than 8. Reset to 8."));
+		 UE_LOGF(LogInterchangePipeline, Warning, "Interchange.Textures.MinCubeMapDetection cannot be less than 8. Reset to 8.");
 	 }
  }
 ));
@@ -101,7 +101,7 @@ namespace UE::Interchange::Private
 		{
 			if (UE::NormalMapIdentification::HandleAssetPostImport(Texture, MipToAnalyze))
 			{
-				UE_LOG(LogInterchangePipeline, Display, TEXT("Auto-detected normal map"));
+				UE_LOGF(LogInterchangePipeline, Display, "Auto-detected normal map");
 
 				if (bFlipNormalMapGreenChannel)
 				{
@@ -444,7 +444,7 @@ void UInterchangeGenericTexturePipeline::ExecutePipeline(UInterchangeBaseNodeCon
 {
 	if (!InBaseNodeContainer)
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericTexturePipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null"));
+		UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericTexturePipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null");
 		return;
 	}
 
@@ -715,7 +715,7 @@ void UInterchangeGenericTexturePipeline::PostImportTextureAssetImport(UObject* C
 	FTextureSource::FMipLock LockedMip0(FTextureSource::ELockState::ReadOnly, &Texture->Source, 0);
 	if (!LockedMip0.IsValid())
 	{
-		UE_LOG(LogInterchangePipeline, Error, TEXT("PostImport Texture failed to lock mip data, actions (like normal map detection) not performed on %s"), *Texture->GetPathName());
+		UE_LOGF(LogInterchangePipeline, Error, "PostImport Texture failed to lock mip data, actions (like normal map detection) not performed on %ls", *Texture->GetPathName());
 		return;
 	}
 

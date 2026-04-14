@@ -1042,7 +1042,7 @@ bool FContextualAnimViewModel::TryBuildMultiSectionPreviewTimelineData()
 		const int32 SectionIdx = SceneAsset->GetSectionIndex(Entry.SectionName);
 		if (SectionIdx == INDEX_NONE)
 		{
-			UE_LOG(LogContextualAnim, Warning, TEXT("TryBuildMultiSectionPreviewTimelineData: Section '%s' not found in asset, skipping."), *Entry.SectionName.ToString());
+			UE_LOGF(LogContextualAnim, Warning, "TryBuildMultiSectionPreviewTimelineData: Section '%ls' not found in asset, skipping.", *Entry.SectionName.ToString());
 			continue;
 		}
 
@@ -1060,7 +1060,7 @@ bool FContextualAnimViewModel::TryBuildMultiSectionPreviewTimelineData()
 
 		if (!Section->GetAnimSet(ResolvedAnimSetIdx))
 		{
-			UE_LOG(LogContextualAnim, Warning, TEXT("TryBuildMultiSectionPreviewTimelineData: AnimSet %d not valid for section '%s', skipping."), ResolvedAnimSetIdx, *Entry.SectionName.ToString());
+			UE_LOGF(LogContextualAnim, Warning, "TryBuildMultiSectionPreviewTimelineData: AnimSet %d not valid for section '%ls', skipping.", ResolvedAnimSetIdx, *Entry.SectionName.ToString());
 			continue;
 		}
 
@@ -1306,7 +1306,7 @@ void FContextualAnimViewModel::SequencerTimeChanged()
 
 void FContextualAnimViewModel::SequencerDataChanged(EMovieSceneDataChangeType DataChangeType)
 {
-	UE_LOG(LogContextualAnim, Log, TEXT("FContextualAnimViewModel::OnMovieSceneDataChanged DataChangeType: %d"), (int32)DataChangeType);
+	UE_LOGF(LogContextualAnim, Log, "FContextualAnimViewModel::OnMovieSceneDataChanged DataChangeType: %d", (int32)DataChangeType);
 
 	// Stop simulate mode if the user clicks the Unlock button on the Sequencer Panel while Simulate mode is active
 	// This is a temp solution, in the future we will hide that button along with the other Sequencer related buttons
@@ -1355,7 +1355,7 @@ void FContextualAnimViewModel::OnAnimNotifyChanged(UAnimSequenceBase* Animation)
 		return;
 	}
 
-	UE_LOG(LogContextualAnim, Log, TEXT("FContextualAnimViewModel::OnAnimNotifyChanged Anim: %s. Refreshing Sequencer Tracks"), *GetNameSafe(Animation));
+	UE_LOGF(LogContextualAnim, Log, "FContextualAnimViewModel::OnAnimNotifyChanged Anim: %ls. Refreshing Sequencer Tracks", *GetNameSafe(Animation));
 
 	// Refresh notifies view if active
 	if(TimelineMode == ETimelineMode::Notifies && EditingAnimation.Get() == Animation)
@@ -1383,7 +1383,7 @@ void FContextualAnimViewModel::RefreshDetailsView()
 
 void FContextualAnimViewModel::OnSequencerSelectionChangedSections(TArray<UMovieSceneSection*> Sections)
 {
-	UE_LOG(LogContextualAnim, Log, TEXT("OnSequencerSelectionChangedSections Sections.Num: %d"), Sections.Num());
+	UE_LOGF(LogContextualAnim, Log, "OnSequencerSelectionChangedSections Sections.Num: %d", Sections.Num());
 
 	if (Sections.Num() > 0)
 	{
@@ -1800,7 +1800,7 @@ void FContextualAnimViewModel::OnFinishedChangingProperties(const FPropertyChang
 	const FName PropertyName = (PropertyChangedEvent.Property != nullptr) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 	const FName MemberPropertyName = (PropertyChangedEvent.MemberProperty != nullptr) ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
 
-	UE_LOG(LogContextualAnim, Verbose, TEXT("FContextualAnimViewModel::OnFinishedChangingProperties MemberPropertyName: %s PropertyName: %s"), *MemberPropertyName.ToString(), *PropertyName.ToString());
+	UE_LOGF(LogContextualAnim, Verbose, "FContextualAnimViewModel::OnFinishedChangingProperties MemberPropertyName: %ls PropertyName: %ls", *MemberPropertyName.ToString(), *PropertyName.ToString());
 
 	// Validate PreviewActorClass has the required UContextualAnimSceneActorComponent
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UContextualAnimSceneAsset, OverridePreviewData) &&

@@ -61,14 +61,14 @@ bool FindLowestMuscleLengthRatio(const FManagedArrayCollection& InCollection, co
 	const TManagedArray<FVector3f>* Vertex = InCollection.FindAttributeTyped<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
 	if (!Vertex)
 	{
-		UE_LOG(LogChaosFlesh, Error, TEXT("FindLowestMuscleLengthRatio: No Vertex attribute in the Collection."));
+		UE_LOGF(LogChaosFlesh, Error, "FindLowestMuscleLengthRatio: No Vertex attribute in the Collection.");
 		return false;
 	}
 	// Match transform source skeleton with SkeletalMesh
 	FTransformSource TransformSource(InCollection);
 	if (!TransformSource.IsValid())
 	{
-		UE_LOG(LogChaosFlesh, Error, TEXT("FindLowestMuscleLengthRatio: TransformSource group in the Collection is not valid."));
+		UE_LOGF(LogChaosFlesh, Error, "FindLowestMuscleLengthRatio: TransformSource group in the Collection is not valid.");
 		return false;
 	}
 	TSet<int32> Roots;
@@ -79,7 +79,7 @@ bool FindLowestMuscleLengthRatio(const FManagedArrayCollection& InCollection, co
 		Roots = TransformSource.GetTransformSource(Skeleton->GetName(), Skeleton->GetGuid().ToString(), InSkeletalMesh.GetName());
 		if (Roots.IsEmpty())
 		{
-			UE_LOG(LogChaosFlesh, Error, TEXT("FindLowestMuscleLengthRatio: The root in the TransformSource group is incompatible with the SkeletalMesh."));
+			UE_LOGF(LogChaosFlesh, Error, "FindLowestMuscleLengthRatio: The root in the TransformSource group is incompatible with the SkeletalMesh.");
 			return false;
 		}
 		else
@@ -89,7 +89,7 @@ bool FindLowestMuscleLengthRatio(const FManagedArrayCollection& InCollection, co
 	}
 	else
 	{
-		UE_LOG(LogChaosFlesh, Error, TEXT("FindLowestMuscleLengthRatio: There's no skeleton in the SkeletalMesh."));
+		UE_LOGF(LogChaosFlesh, Error, "FindLowestMuscleLengthRatio: There's no skeleton in the SkeletalMesh.");
 		return false;
 	}
 	const int32 RootTransformOffset = Roots.Array()[0];
@@ -126,13 +126,13 @@ bool FindLowestMuscleLengthRatio(const FManagedArrayCollection& InCollection, co
 	FVertexBoneWeightsFacade WeightsFacade(InCollection);
 	if (!WeightsFacade.IsValid())
 	{
-		UE_LOG(LogChaosFlesh, Error, TEXT("FindLowestMuscleLengthRatio: No kinematics information in the Collection."));
+		UE_LOGF(LogChaosFlesh, Error, "FindLowestMuscleLengthRatio: No kinematics information in the Collection.");
 		return false;
 	}
 	const FMuscleActivationFacade MuscleActivation(InCollection);
 	if (!MuscleActivation.IsValid())
 	{
-		UE_LOG(LogChaosFlesh, Error, TEXT("FindLowestMuscleLengthRatio: No muscle activation information in the Collection."));
+		UE_LOGF(LogChaosFlesh, Error, "FindLowestMuscleLengthRatio: No muscle activation information in the Collection.");
 		return false;
 	}
 	const int32 NumMuscles = MuscleActivation.NumMuscles();
@@ -252,22 +252,22 @@ FSetMuscleActivationParameterNode::FSetMuscleActivationParameterNode(const UE::D
 								{
 									if (MinLengthRatio[MuscleIndex] > 0 && MinLengthRatio[MuscleIndex] < 1)
 									{
-										UE_LOG(LogChaosFlesh, Error,
-											TEXT("SetMuscleActivationParameter::ImportLowestMuscleLengthRatio: Muscle [%s] index [%d] has minimum origin-insertion length ratio %.2f (scaled to %.2f) across the whole animation."),
+										UE_LOGF(LogChaosFlesh, Error,
+											"SetMuscleActivationParameter::ImportLowestMuscleLengthRatio: Muscle [%ls] index [%d] has minimum origin-insertion length ratio %.2f (scaled to %.2f) across the whole animation.",
 											*MuscleName, MuscleIndex, MinLengthRatio[MuscleIndex], ScaledRatio);
 									}
 									else
 									{
-										UE_LOG(LogChaosFlesh, Warning,
-											TEXT("SetMuscleActivationParameter::ImportLowestMuscleLengthRatio: Muscle [%s] index [%d] has minimum origin-insertion length ratio %.2f across the whole animation."),
+										UE_LOGF(LogChaosFlesh, Warning,
+											"SetMuscleActivationParameter::ImportLowestMuscleLengthRatio: Muscle [%ls] index [%d] has minimum origin-insertion length ratio %.2f across the whole animation.",
 											*MuscleName, MuscleIndex, MinLengthRatio[MuscleIndex]);
 									}
 								}
 							}
 							else
 							{
-								UE_LOG(LogChaosFlesh, Error,
-									TEXT("SetMuscleActivationParameter::ImportLowestMuscleLengthRatio: Geometry [%s] is not a valid muscle."),
+								UE_LOGF(LogChaosFlesh, Error,
+									"SetMuscleActivationParameter::ImportLowestMuscleLengthRatio: Geometry [%ls] is not a valid muscle.",
 									*MuscleName);
 								Context.Error(FString::Printf(
 									TEXT("ImportLowestMuscleLengthRatio: Geometry [%s] is not a valid muscle."),
@@ -462,8 +462,8 @@ void FReadSkeletalMeshCurvesDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 				}
 				else
 				{
-					UE_LOG(LogChaosFlesh, Error,
-						TEXT("ReadSkeletalMeshCurves: Geometry %s (connecting to curve %s) is not an active muscle."),
+					UE_LOGF(LogChaosFlesh, Error,
+						"ReadSkeletalMeshCurves: Geometry %ls (connecting to curve %ls) is not an active muscle.",
 						*CurveMuscleName.MuscleName, *CurveMuscleName.CurveName);
 				}
 			}

@@ -189,7 +189,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("LiveLinkProvider was already destroyed when RemoveAllClients was called"));
+			UE_LOGF(LogLiveLinkHub, Warning, "LiveLinkProvider was already destroyed when RemoveAllClients was called");
 		}
 
 		{

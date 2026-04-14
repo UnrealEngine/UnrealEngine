@@ -383,7 +383,7 @@ namespace FacialRigMapping
 
 		if (!Evaluate_Static(InputValue, Keys, OutValue))
 		{
-			UE_LOG(LogRigMapper, Warning, TEXT("PiecewiseLinear could not calculate the output value"))
+			UE_LOGF(LogRigMapper, Warning, "PiecewiseLinear could not calculate the output value")
 				return false;
 		}
 

@@ -48,7 +48,7 @@ namespace UE::DatasmithImporter
 		TSharedRef<IDatasmithScene> LoadedScene = FDatasmithSceneFactory::CreateScene(*GetSceneName());
 		if (!TranslatorLoadScene(LoadedScene))
 		{
-			UE_LOG(LogDatasmithFileExternalSource, Warning, TEXT("Datasmith import error: Scene translation failure. Abort import."));
+			UE_LOGF(LogDatasmithFileExternalSource, Warning, "Datasmith import error: Scene translation failure. Abort import.");
 			return nullptr;
 		}
 

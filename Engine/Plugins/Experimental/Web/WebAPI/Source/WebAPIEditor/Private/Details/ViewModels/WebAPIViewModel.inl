@@ -68,7 +68,7 @@ namespace UE::WebAPI::Details
 		}
 		else
 		{
-			UE_LOG(LogWebAPIEditor, Error, TEXT("Unsupported Type"));
+			UE_LOGF(LogWebAPIEditor, Error, "Unsupported Type");
 			return nullptr;
 		}
 	}

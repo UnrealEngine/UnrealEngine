@@ -555,7 +555,7 @@ void SCaptureManagerWidget::HandleStartStopCaptureToggle()
 	FFootageCaptureSource* CurrentCaptureSource = CaptureSourcesWidget->GetCurrentCaptureSource();
 	if (!CurrentCaptureSource)
 	{
-		UE_LOG(LogCaptureManager, Error, TEXT("Failed to start/stop capture: current capture source is invalid"));
+		UE_LOGF(LogCaptureManager, Error, "Failed to start/stop capture: current capture source is invalid");
 		return;
 	}
 
@@ -584,7 +584,7 @@ void SCaptureManagerWidget::HandleStartStopCaptureToggle()
 		bool Result = CurrentCaptureSource->GetIngester().ExecuteCommand(MoveTemp(Command));
 		if (!Result)
 		{
-			UE_LOG(LogCaptureManager, Error, TEXT("Failed to start capture"));
+			UE_LOGF(LogCaptureManager, Error, "Failed to start capture");
 			return;
 		}
 		CurrentCaptureSource->bIsRecording = true;
@@ -596,7 +596,7 @@ void SCaptureManagerWidget::HandleStartStopCaptureToggle()
 		bool Result = CurrentCaptureSource->GetIngester().ExecuteCommand(MoveTemp(Command));
 		if (!Result)
 		{
-			UE_LOG(LogCaptureManager, Error, TEXT("Failed to stop capture"));
+			UE_LOGF(LogCaptureManager, Error, "Failed to stop capture");
 			return;
 		}
 
@@ -1534,13 +1534,13 @@ void SCaptureManagerWidget::StartCaptureConsoleHandler(const TArray<FString>& In
 {
 	if (InArguments.Num() < 2)
 	{
-		UE_LOG(LogCaptureManager, Error, TEXT("Failed to start capture: Invalid number of arguments"));
+		UE_LOGF(LogCaptureManager, Error, "Failed to start capture: Invalid number of arguments");
 		return;
 	}
 
 	if (!InArguments[1].IsNumeric())
 	{
-		UE_LOG(LogCaptureManager, Error, TEXT("Failed to start capture: TakeNumber argument must a number"));
+		UE_LOGF(LogCaptureManager, Error, "Failed to start capture: TakeNumber argument must a number");
 		return;
 	}
 
@@ -1558,12 +1558,12 @@ void SCaptureManagerWidget::StartCaptureConsoleHandler(const TArray<FString>& In
 		bool Result = CurrentCaptureSource->GetIngester().ExecuteCommand(MoveTemp(Command));
 		if (!Result)
 		{
-			UE_LOG(LogCaptureManager, Error, TEXT("Failed to start capture"));
+			UE_LOGF(LogCaptureManager, Error, "Failed to start capture");
 		}
 	}
 	else
 	{
-		UE_LOG(LogCaptureManager, Error, TEXT("Failed to start capture: Capture Source is not selected"));
+		UE_LOGF(LogCaptureManager, Error, "Failed to start capture: Capture Source is not selected");
 	}
 }
 
@@ -1583,12 +1583,12 @@ void SCaptureManagerWidget::StopCaptureHandler(FFootageCaptureSource* InSource, 
 		bool Result = InSource->GetIngester().ExecuteCommand(MoveTemp(Command));
 		if (!Result)
 		{
-			UE_LOG(LogCaptureManager, Error, TEXT("Failed to stop capture"));
+			UE_LOGF(LogCaptureManager, Error, "Failed to stop capture");
 		}
 	}
 	else
 	{
-		UE_LOG(LogCaptureManager, Error, TEXT("Failed to stop capture: Capture Source doesn't exist"));
+		UE_LOGF(LogCaptureManager, Error, "Failed to stop capture: Capture Source doesn't exist");
 	}
 }
 

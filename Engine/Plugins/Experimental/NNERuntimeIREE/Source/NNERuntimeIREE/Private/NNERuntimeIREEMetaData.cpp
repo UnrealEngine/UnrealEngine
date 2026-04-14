@@ -12,7 +12,7 @@
 #ifdef NNEMLIR_NO_EXCEPTIONS
 #define NNEMLIR_CXX_API_THROW(Message) \
 	do { \
-		UE_LOG(LogNNERuntimeIREE, Fatal, TEXT("%hs"), Message.c_str()); \
+		UE_LOGF(LogNNERuntimeIREE, Fatal, "%s", Message.c_str()); \
 		abort(); \
 	} while (false)
 #endif
@@ -197,7 +197,7 @@ namespace UE::NNERuntimeIREE
 				}
 				break;
 			default:
-				UE_LOG(LogNNERuntimeIREE, Error, TEXT("UNNERuntimeIREEModuleMetaData: Unknown asset version %d: Deserialisation failed, please reimport the original model."), Ar.CustomVer(UE::NNERuntimeIREE::ModuleMetaData::Private::GUID));
+				UE_LOGF(LogNNERuntimeIREE, Error, "UNNERuntimeIREEModuleMetaData: Unknown asset version %d: Deserialisation failed, please reimport the original model.", Ar.CustomVer(UE::NNERuntimeIREE::ModuleMetaData::Private::GUID));
 				break;
 			}
 		}
@@ -294,12 +294,12 @@ namespace UE::NNERuntimeIREE
 #if WITH_EDITOR
 		catch (const std::exception& Exception)
 		{
-			UE_LOG(LogNNERuntimeIREE, Error, TEXT("Parse MLIR exception: %hs"), Exception.what());
+			UE_LOGF(LogNNERuntimeIREE, Error, "Parse MLIR exception: %s", Exception.what());
 			return false;
 		}
 		catch (...)
 		{
-			UE_LOG(LogNNERuntimeIREE, Error, TEXT("Parse MLIR unknown exception."));
+			UE_LOGF(LogNNERuntimeIREE, Error, "Parse MLIR unknown exception.");
 			return false;
 		}
 #endif // WITH_EDITOR

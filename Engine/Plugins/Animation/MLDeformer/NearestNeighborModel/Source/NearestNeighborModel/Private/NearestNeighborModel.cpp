@@ -79,7 +79,7 @@ namespace UE::NearestNeighborModel
 		
 			if (!FRegexMatcher(AllowedCharsPattern, String).FindNext())
 			{
-			    UE_LOG(LogNearestNeighborModel, Error, TEXT("Input contains invalid characters."));
+			    UE_LOGF(LogNearestNeighborModel, Error, "Input contains invalid characters.");
 			    return None;
 			}
 		
@@ -118,7 +118,7 @@ namespace UE::NearestNeighborModel
 		    	
 		    	if (!bSegmentValid)
 		    	{
-		    	    UE_LOG(LogNearestNeighborModel, Error, TEXT("Invalid format in segment: %s"), *Segment);
+		    	    UE_LOGF(LogNearestNeighborModel, Error, "Invalid format in segment: %ls", *Segment);
 					return None;
 		    	}
 		    }
@@ -281,7 +281,7 @@ namespace UE::NearestNeighborModel
 					}
 					else
 					{
-						UE_LOG(LogNearestNeighborModel, Error, TEXT("Invalid value in file: %s"), *Line);
+						UE_LOGF(LogNearestNeighborModel, Error, "Invalid value in file: %ls", *Line);
 						return Empty;
 					}
 				}
@@ -289,7 +289,7 @@ namespace UE::NearestNeighborModel
 			}
 			else
 			{
-				UE_LOG(LogNearestNeighborModel, Error, TEXT("Failed to read file: %s"), *FilePath);
+				UE_LOGF(LogNearestNeighborModel, Error, "Failed to read file: %ls", *FilePath);
 				return Empty;
 			}
 		}
@@ -530,7 +530,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateForTrainin
 	}
 	if (!GetModel())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("The parent is not a NearestNeighborModel."));
+		UE_LOGF(LogNearestNeighborModel, Error, "The parent is not a NearestNeighborModel.");
 		return EOpFlag::Error;
 	}
 
@@ -563,18 +563,18 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateForInferen
 
 	if (!IsBasisValid())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("Basis is invalid. Please re-train your model"));
+		UE_LOGF(LogNearestNeighborModel, Error, "Basis is invalid. Please re-train your model");
 		ResetBasisData();
 		return EOpFlag::Error;
 	}
 	if (!UpdateRuntimeNeighbors())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("Failed to update runtime neighbors."));
+		UE_LOGF(LogNearestNeighborModel, Error, "Failed to update runtime neighbors.");
 		return EOpFlag::Error;
 	}
 	if (!IsNearestNeighborValid())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("Nearest neighbor data is invalid. Please re-train your model to update basis data or re-update your model to update nearest neighbor data."));
+		UE_LOGF(LogNearestNeighborModel, Error, "Nearest neighbor data is invalid. Please re-train your model to update basis data or re-update your model to update nearest neighbor data.");
 		ResetNearestNeighborData();
 		return EOpFlag::Error;
 	}
@@ -789,7 +789,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	}
 	else
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("Invalid WeightMapCreationMethod."));
+		UE_LOGF(LogNearestNeighborModel, Error, "Invalid WeightMapCreationMethod.");
 	}
 	using namespace UE::NearestNeighborModel;
 	if (OpFlag::HasError(Result))
@@ -806,7 +806,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	{
 		if (NumVertices <= GetNumBasis())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("NumVertices %d needs to be larger than NumBasis %d."), NumVertices, GetNumBasis());
+			UE_LOGF(LogNearestNeighborModel, Error, "NumVertices %d needs to be larger than NumBasis %d.", NumVertices, GetNumBasis());
 			Result |= EOpFlag::Error;
 		}
 	}
@@ -818,7 +818,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	using namespace UE::NearestNeighborModel;
 	if (!GetModel())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("NearestNeighborModel is invalid."));
+		UE_LOGF(LogNearestNeighborModel, Error, "NearestNeighborModel is invalid.");
 		return EOpFlag::Error;
 	}
 	const USkeletalMesh* const SkeletalMesh = GetModel()->GetSkeletalMesh();
@@ -828,13 +828,13 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	}
 	if (!SkeletalMesh->GetImportedModel())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("SkeletalMesh has no imported model."));
+		UE_LOGF(LogNearestNeighborModel, Error, "SkeletalMesh has no imported model.");
 		return EOpFlag::Error;
 	}
 	constexpr int32 LODIndex = 0;
 	if (!SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("SkeletalMesh has no LODModel."));
+		UE_LOGF(LogNearestNeighborModel, Error, "SkeletalMesh has no LODModel.");
 		return EOpFlag::Error;
 	}
 	const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
@@ -847,7 +847,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 		// TODO: check uniqueness
 		if (const int32 MaxIndex = FMath::Max(VertexMap); MaxIndex >= SkeletalMesh->GetNumImportedVertices())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("MaxIndex %d is invalid, SkeletalMesh has %d vertices."), MaxIndex, SkeletalMesh->GetNumImportedVertices());
+			UE_LOGF(LogNearestNeighborModel, Error, "MaxIndex %d is invalid, SkeletalMesh has %d vertices.", MaxIndex, SkeletalMesh->GetNumImportedVertices());
 			VertexMap.Reset();
 			return EOpFlag::Error;
 		}
@@ -855,7 +855,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	}
 	else
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("VertexMapString is invalid."));
+		UE_LOGF(LogNearestNeighborModel, Error, "VertexMapString is invalid.");
 		return EOpFlag::Error;
 	}
 
@@ -867,7 +867,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	using namespace UE::NearestNeighborModel;
 	if (!GetModel())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("NearestNeighborModel is invalid."));
+		UE_LOGF(LogNearestNeighborModel, Error, "NearestNeighborModel is invalid.");
 		return EOpFlag::Error;
 	}
 	const USkeletalMesh* const SkeletalMesh = GetModel()->GetSkeletalMesh();
@@ -877,13 +877,13 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	}
 	if (!SkeletalMesh->GetImportedModel())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("SkeletalMesh has no imported model."));
+		UE_LOGF(LogNearestNeighborModel, Error, "SkeletalMesh has no imported model.");
 		return EOpFlag::Error;
 	}
 	constexpr int32 LODIndex = 0;
 	if (!SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("SkeletalMesh has no LODModel."));
+		UE_LOGF(LogNearestNeighborModel, Error, "SkeletalMesh has no LODModel.");
 		return EOpFlag::Error;
 	}
 	const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
@@ -894,7 +894,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 		const int32 BoneIndex = SkeletalMesh->GetRefSkeleton().FindBoneIndex(BoneName);
 		if (BoneIndex == INDEX_NONE)
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Bone %s does not exist in SkeletalMesh."), *BoneName.ToString());
+			UE_LOGF(LogNearestNeighborModel, Error, "Bone %ls does not exist in SkeletalMesh.", *BoneName.ToString());
 			return EOpFlag::Error;
 		}
 		BoneIndices.Add(BoneIndex);
@@ -907,7 +907,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	{
 		if (Section.SoftVertices.Num() != Section.NumVertices)
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Section %d has invalid soft vertices."), Section.MaterialIndex);
+			UE_LOGF(LogNearestNeighborModel, Error, "Section %d has invalid soft vertices.", Section.MaterialIndex);
 			return EOpFlag::Error;
 		}
 		for (int32 VertexIndex = 0; VertexIndex < Section.NumVertices; ++VertexIndex)
@@ -954,7 +954,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	using namespace UE::NearestNeighborModel;
 	if (!GetModel())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("NearestNeighborModel is invalid."));
+		UE_LOGF(LogNearestNeighborModel, Error, "NearestNeighborModel is invalid.");
 		return EOpFlag::Error;
 	}
 	const USkeletalMesh* const SkeletalMesh = GetModel()->GetSkeletalMesh();
@@ -965,18 +965,18 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 
 	if (!SkeletalMesh->GetImportedModel())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("SkeletalMesh has no imported model."));
+		UE_LOGF(LogNearestNeighborModel, Error, "SkeletalMesh has no imported model.");
 		return EOpFlag::Error;
 	}
 	constexpr int32 LODIndex = 0;
 	if (!SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("SkeletalMesh has no LODModel at LOD 0."));
+		UE_LOGF(LogNearestNeighborModel, Error, "SkeletalMesh has no LODModel at LOD 0.");
 		return EOpFlag::Error;
 	}
 	if (!SkeletalMesh->HasMeshDescription(LODIndex))
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("SkeletalMesh has no Mesh Description at LOD 0."));
+		UE_LOGF(LogNearestNeighborModel, Error, "SkeletalMesh has no Mesh Description at LOD 0.");
 		return EOpFlag::Error;
 	}
 	const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
@@ -985,7 +985,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	const TAttributesSet<FVertexID> AttributesSet = MeshDescription->VertexAttributes();
 	if (!AttributesSet.HasAttributeOfType<float>(AttributeName))
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("There is no float attribute %s in SkeletalMesh."), *AttributeName.ToString());
+		UE_LOGF(LogNearestNeighborModel, Error, "There is no float attribute %ls in SkeletalMesh.", *AttributeName.ToString());
 		return EOpFlag::Error;
 	}
 	TVertexAttributesConstRef<float> AttributesRef = AttributesSet.GetAttributesRef<float>(AttributeName);
@@ -1014,7 +1014,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	using namespace UE::NearestNeighborModel;
 	if (!GetModel())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("NearestNeighborModel is invalid."));
+		UE_LOGF(LogNearestNeighborModel, Error, "NearestNeighborModel is invalid.");
 		return EOpFlag::Error;
 	}
 	const USkeletalMesh* const SkeletalMesh = GetModel()->GetSkeletalMesh();
@@ -1024,14 +1024,14 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	}
 	if (!GetModel())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("NearestNeighborModel is invalid."));
+		UE_LOGF(LogNearestNeighborModel, Error, "NearestNeighborModel is invalid.");
 		return EOpFlag::Error;
 	}
 
 	const int32 NumBaseMeshVerts = Model->GetNumBaseMeshVerts();
 	if (NumBaseMeshVerts <= 0)
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("SkeletalMesh has no vertices."));
+		UE_LOGF(LogNearestNeighborModel, Error, "SkeletalMesh has no vertices.");
 		return EOpFlag::Error;
 	}
 
@@ -1044,7 +1044,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::UpdateVertexWeig
 	const TArray<float>& Weights = WeightsOpt.GetValue();
 	if (Weights.Num() != NumBaseMeshVerts)
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("Number of weights %d does not match number of vertices %d."), Weights.Num(), NumBaseMeshVerts);
+		UE_LOGF(LogNearestNeighborModel, Error, "Number of weights %d does not match number of vertices %d.", Weights.Num(), NumBaseMeshVerts);
 		return EOpFlag::Error;
 	}
 	VertexMap.Reset();
@@ -1064,13 +1064,13 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModelSection::NormalizeVertexW
 {
 	if (!Model)
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("NearestNeighborModel in Section is invalid"));
+		UE_LOGF(LogNearestNeighborModel, Error, "NearestNeighborModel in Section is invalid");
 		return EOpFlag::Error;
 	}
 	const TArray<float>& WeightSum = Model->GetVertexWeightSum();
 	if (WeightSum.Num() != Model->GetNumBaseMeshVerts())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("VertexWeightSum is not initialized. Call UNearestNeighborModel::UpdateForTraining() instead."));
+		UE_LOGF(LogNearestNeighborModel, Error, "VertexWeightSum is not initialized. Call UNearestNeighborModel::UpdateForTraining() instead.");
 		return EOpFlag::Error;
 	}
 	for (int32 Index = 0; Index < VertexWeights.Num(); ++Index)
@@ -1686,14 +1686,14 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModel::CheckHiddenLayerDims()
 	if (HiddenLayerDims.IsEmpty())
 	{
 		HiddenLayerDims = UE::NearestNeighborModel::Private::GetDefaultHiddenLayerDims(InputDim, OutputDim);
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("HiddenLayerDims is empty, which will lead to bad results. Default hidden layer dims are added for you. Please double check and train model again."));
+		UE_LOGF(LogNearestNeighborModel, Error, "HiddenLayerDims is empty, which will lead to bad results. Default hidden layer dims are added for you. Please double check and train model again.");
 		return EOpFlag::Error;
 	}
 	for (int32 Index = 0; Index < HiddenLayerDims.Num(); ++Index)
 	{
 		if (HiddenLayerDims[Index] <= 0)
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("HiddenLayerDims[%d] is %d. Non-positive numbers will lead to bad results"), Index, HiddenLayerDims[Index]);
+			UE_LOGF(LogNearestNeighborModel, Error, "HiddenLayerDims[%d] is %d. Non-positive numbers will lead to bad results", Index, HiddenLayerDims[Index]);
 			return EOpFlag::Error;
 		}
 	}
@@ -1823,13 +1823,13 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModel::UpdateForTraining()
 	UpdateNetworkInputDim();
 	if (InputDim == 0)
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("InputDim is 0. Please add bones to the include list."));
+		UE_LOGF(LogNearestNeighborModel, Error, "InputDim is 0. Please add bones to the include list.");
 		return EOpFlag::Error;
 	}
 	UpdateNetworkOutputDim();
 	if (OutputDim == 0)
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("OutputDim is 0. Please create at least one section."));
+		UE_LOGF(LogNearestNeighborModel, Error, "OutputDim is 0. Please create at least one section.");
 		return EOpFlag::Error;
 	}
 	Result |= CheckHiddenLayerDims();
@@ -1840,7 +1840,7 @@ UE::NearestNeighborModel::EOpFlag UNearestNeighborModel::UpdateForTraining()
 
 	if (GetNumSections() == 0)
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("At least one section is required. Please create a section using the '+' button."));
+		UE_LOGF(LogNearestNeighborModel, Error, "At least one section is required. Please create a section using the '+' button.");
 		return EOpFlag::Error;
 	}
 	for (FSection* Section : Sections)
@@ -1950,7 +1950,7 @@ bool UNearestNeighborModel::LoadOptimizedNetworkFromFile(const FString& Filename
 	const FString FullPath = FPaths::ConvertRelativePathToFull(Filename);
 	if (FPaths::FileExists(FullPath))
 	{
-		UE_LOG(LogNearestNeighborModel, Display, TEXT("Loading Network file '%s'..."), *FullPath);
+		UE_LOGF(LogNearestNeighborModel, Display, "Loading Network file '%ls'...", *FullPath);
 
 		// When we create a new UNearestNeighborOptimizedNetwork object we need to set the input
 		// and output sizes as it cannot get them from the model on load.
@@ -1972,13 +1972,13 @@ bool UNearestNeighborModel::LoadOptimizedNetworkFromFile(const FString& Filename
 		}
 		else
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Failed to load Network file '%s'!"), *FullPath);
+			UE_LOGF(LogNearestNeighborModel, Error, "Failed to load Network file '%ls'!", *FullPath);
 			Result->ConditionalBeginDestroy();
 		}
 	}
 	else
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("Network file '%s' does not exist!"), *FullPath);
+		UE_LOGF(LogNearestNeighborModel, Error, "Network file '%ls' does not exist!", *FullPath);
 	}
 	return false;
 }

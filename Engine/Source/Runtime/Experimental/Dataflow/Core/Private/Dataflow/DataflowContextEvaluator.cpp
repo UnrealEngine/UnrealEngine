@@ -303,7 +303,7 @@ namespace UE::Dataflow
 		bIsCanceled = false;
 		bIsRunning = true;
 
-		UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FDataflowDirectEvaluator::Tick -- START"));
+		UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowDirectEvaluator::Tick -- START");
 
 		int32 LastNodeIndex = INDEX_NONE;
 		FGuid NodeId;
@@ -329,7 +329,7 @@ namespace UE::Dataflow
 
 					const double EndEvalTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
 
-					UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FDataflowDirectEvaluator::Tick --     Node [%s] : [%.3f ms]"), *Node->GetName().ToString(), (float)(EndEvalTimeMs - StartEvalTimeMs));
+					UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowDirectEvaluator::Tick --     Node [%ls] : [%.3f ms]", *Node->GetName().ToString(), (float)(EndEvalTimeMs - StartEvalTimeMs));
 				}
 			}
 		} while (NodeId.IsValid() && !bIsCanceled);
@@ -342,7 +342,7 @@ namespace UE::Dataflow
 			InParams.OnPostEvaluation(OwningContext);
 		}
 
-		UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FDataflowDirectEvaluator::Tick -- END"));
+		UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowDirectEvaluator::Tick -- END");
 	}
 
 	void FDataflowDirectEvaluator::Cancel()
@@ -557,7 +557,7 @@ namespace UE::Dataflow
 				[NodeWeakPtrs = MoveTemp(NodeWeakPtrs), CancellationToken = CancellationToken, 
 				PerTaskProgress, ProgressTracker = ProgressTracker, &OwningContext = OwningContext, OnTerminalNodeEvaluated = InParams.OnTerminalNodeEvaluated]()
 				{
-					UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::Task -- START"));
+					UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::Task -- START");
 
 					const int32 NumNodes = NodeWeakPtrs.Num();
 					const float PerNodeProgress = (NumNodes > 0) ? (PerTaskProgress / (float)NumNodes): 0;
@@ -565,7 +565,7 @@ namespace UE::Dataflow
 					{
 						if (TSharedPtr<const FDataflowNode> NodePtr = NodeWeakPtr.Pin())
 						{
-							UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::Task -- EVALNODE [%s]"), *NodePtr->GetName().ToString());
+							UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::Task -- EVALNODE [%ls]", *NodePtr->GetName().ToString());
 							ProgressTracker->AddProgress(PerNodeProgress, NodePtr->GetName());
 							
 							if (NodePtr->EvaluateNode(OwningContext))
@@ -579,24 +579,24 @@ namespace UE::Dataflow
 						}
 						if (CancellationToken->IsCanceled())
 						{
-							UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::Task -- CANCELLED"));
+							UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::Task -- CANCELLED");
 							break;
 						}
 					}
-					UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::Task -- END"));
+					UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::Task -- END");
 				};
 			AllTasks[TaskIndex] = Dataflow::FSystem::Get().TaskGraph.LaunchGameThreadTask(TEXT("DataflowEvaluationTask"), MoveTemp(TaskBody), PreRequisites, CancellationToken);
 		}
 
 		auto CompletionTaskBody = [OnPostEvaluation = InParams.OnPostEvaluation, &OwningContext = OwningContext]()
 			{
-				UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::PostEvalTask -- START"));
+				UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::PostEvalTask -- START");
 				if (OnPostEvaluation.IsSet())
 				{
-					UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::PostEvalTask -- CALL"));
+					UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::PostEvalTask -- CALL");
 					OnPostEvaluation(OwningContext);
 				}
-				UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::PostEvalTask -- END"));
+				UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::PostEvalTask -- END");
 			};
 		CompletionTask = MakeShared<FTask>(Dataflow::FSystem::Get().TaskGraph.LaunchGameThreadTask(TEXT("DataflowCompletionTask"), MoveTemp(CompletionTaskBody), AllTasks));
 	}

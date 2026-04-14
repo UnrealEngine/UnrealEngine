@@ -81,7 +81,7 @@ namespace UE::RemoteControl::DMX
 
 				for (const UDMXEntityFixturePatch* FixturePatch : FixturePatchesThatExceedUniverseSize)
 				{
-					UE_LOG(LogRemoteControlDMXEditor, Warning, TEXT("Remote control generated patch '%s' exceeds 512 channels. Only the first 512 channels will be available."), *FixturePatch->Name);
+					UE_LOGF(LogRemoteControlDMXEditor, Warning, "Remote control generated patch '%ls' exceeds 512 channels. Only the first 512 channels will be available.", *FixturePatch->Name);
 				}
 			}
 		}

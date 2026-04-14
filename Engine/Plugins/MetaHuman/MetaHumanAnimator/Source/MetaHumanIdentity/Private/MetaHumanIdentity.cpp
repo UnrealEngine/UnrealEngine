@@ -168,7 +168,7 @@ EIdentityErrorCode UMetaHumanIdentity::ImportDNA(TSharedPtr<IDNAReader> InDNARea
 		FString CompatibilityMsg;
 		if (!Face->CheckDNACompatible(InDNAReader.Get(), CompatibilityMsg))
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Provided DNA is incompatible with the Face archetype:\n%s"), *CompatibilityMsg);
+			UE_LOGF(LogMetaHumanIdentity, Error, "Provided DNA is incompatible with the Face archetype:\n%ls", *CompatibilityMsg);
 
 			return EIdentityErrorCode::InCompatibleDNA;
 		}
@@ -200,7 +200,7 @@ EIdentityErrorCode UMetaHumanIdentity::ImportDNAFile(const FString& InDNAFilePat
 
 		if (FFileHelper::LoadFileToArray(BrowsFileContents, *InBrowsFilePath))
 		{
-			UE_LOG(LogMetaHumanIdentity, Display, TEXT("Applying DNA from files '%s' '%s'"), *InDNAFilePath, *InBrowsFilePath);
+			UE_LOGF(LogMetaHumanIdentity, Display, "Applying DNA from files '%ls' '%ls'", *InDNAFilePath, *InBrowsFilePath);
 			return ImportDNA(DNAReader, BrowsFileContents);
 		}
 	}
@@ -302,7 +302,7 @@ void UMetaHumanIdentity::StartFrameTrackingPipeline(const TArray<FColor>& InImag
 
 		if (!bTrackersLoaded)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to load trackers"));
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to load trackers");
 		}
 
 		StartPipeline(InImageData, InWidth, InHeight, InDepthFramePath, Calibrations, FullCameraName, InPromotedFrame, bInShowProgress, bSkipDiagnostics);
@@ -313,7 +313,7 @@ void UMetaHumanIdentity::StartFrameTrackingPipeline(const TArray<FColor>& InImag
 		{
 			if (!bTrackersLoaded)
 			{
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to load trackers"));
+				UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to load trackers");
 			}
 
 			StartPipeline(InImageData, InWidth, InHeight, InDepthFramePath, Calibrations, FullCameraName, InPromotedFrame, bInShowProgress, bSkipDiagnostics);
@@ -368,7 +368,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// a standard pipeline 'Failed to start' error will be triggered but we display this information in the log 
 		// so that the user can act (for example if a custom tracker asset has not been set up correctly)
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("%s"), *GenericTracker->GetErrorMessage());
+		UE_LOGF(LogMetaHumanIdentity, Error, "%ls", *GenericTracker->GetErrorMessage());
 	}
 
 	const FString TrackingResultsPinName = GenericTracker->Name + ".Contours Out";
@@ -412,7 +412,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (InPipelineData->GetExitStatus() != UE::MetaHuman::Pipeline::EPipelineExitStatus::Ok)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Tracking process failed"));
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Tracking process failed");
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("PromotedFrameProcessingFailed", "The promoted frame processing failed."), LOCTEXT("PromotedFrameProcessingFailedTitle", "Promoted frame processing failed"));
 		}
 		else if (!bInSkipDiagnostics && !InDepthFramePath.IsEmpty()) 
@@ -422,7 +422,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (InPromotedFrame->DiagnosticsIndicatesProcessingIssue(Face->MinimumDepthMapFaceCoverage, Face->MinimumDepthMapFaceWidth,  DiagnosticsWarningMessage))
 			{
 				FMessageDialog::Open(EAppMsgType::Ok, DiagnosticsWarningMessage, LOCTEXT("IdentityContourTrackingDiagnosticsWarningTitle", "Frame Contour Tracking Diagnostics Warning"));
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("The frame contour tracking diagnostics check found a potential issue with the data: %s"), *DiagnosticsWarningMessage.ToString());
+				UE_LOGF(LogMetaHumanIdentity, Warning, "The frame contour tracking diagnostics check found a potential issue with the data: %ls", *DiagnosticsWarningMessage.ToString());
 			}
 		}
 
@@ -530,7 +530,7 @@ void UMetaHumanIdentity::CreateDNAForIdentity(bool bInLogOnly)
 				return;
 			}
 
-			UE_LOG(LogMetaHumanIdentity, Display, TEXT("Autorigging service executed"));
+			UE_LOGF(LogMetaHumanIdentity, Display, "Autorigging service executed");
 
 			// The DNA cannot be applied after we get the result from the AR service on non-editor builds because 
 			// it depends on USkelMeshDNAUtils which are only available in the editor
@@ -601,7 +601,7 @@ void UMetaHumanIdentity::AutoRigSolveFinished(bool bSuccess, bool bInLogOnly)
 		bDiagnosticsWarning = DiagnosticsIndicatesProcessingIssue(DiagnosticsWarningMessage);
 		if (bDiagnosticsWarning)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("The Identity creation diagnostics check found a potential issue with the data: %s"), *DiagnosticsWarningMessage.ToString());
+			UE_LOGF(LogMetaHumanIdentity, Warning, "The Identity creation diagnostics check found a potential issue with the data: %ls", *DiagnosticsWarningMessage.ToString());
 		}
 	}
 
@@ -619,7 +619,7 @@ void UMetaHumanIdentity::AutoRigSolveFinished(bool bSuccess, bool bInLogOnly)
 	else if (!bSuccess)
 	{
 		FText ErrorText = LOCTEXT("ARSInvalidInputData", "Error while trying to process data obtained from MetaHuman service");
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Autorigging service parse bytes error: '%s'"), *ErrorText.ToString());
+		UE_LOGF(LogMetaHumanIdentity, Error, "Autorigging service parse bytes error: '%ls'", *ErrorText.ToString());
 
 		if (bInLogOnly)
 		{
@@ -794,7 +794,7 @@ bool UMetaHumanIdentity::HandleError(EIdentityErrorCode InErrorCode, bool bInLog
 
 	if (InErrorCode != EIdentityErrorCode::None)
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogMetaHumanIdentity, Error, "%ls", *Message.ToString());
 
 		if (!bInLogOnly)
 		{
@@ -859,7 +859,7 @@ void UMetaHumanIdentity::HandleIdentityForAutoRigValidation(EAutoRigIdentityVali
 
 	if (InErrorCode != EAutoRigIdentityValidationError::None)
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogMetaHumanIdentity, Error, "%ls", *Message.ToString());
 
 		if (!bInLogOnly)
 		{
@@ -902,7 +902,7 @@ void UMetaHumanIdentity::HandleAutoRigServiceError(EMetaHumanServiceRequestResul
 			ErrorText = LOCTEXT("ARSUnknownError", "Unknown error while interacting with the MetaHuman Service");
 			break;
 	}
-	UE_LOG(LogMetaHumanIdentity, Error, TEXT("Autorigging service returned an error: '%s'"), *ErrorText.ToString());
+	UE_LOGF(LogMetaHumanIdentity, Error, "Autorigging service returned an error: '%ls'", *ErrorText.ToString());
 	if (!bInLogOnly)
 	{
 		FMessageDialog::Open(EAppMsgType::Ok, ErrorText, UMetaHumanIdentity::AutoRigServiceTitleError);

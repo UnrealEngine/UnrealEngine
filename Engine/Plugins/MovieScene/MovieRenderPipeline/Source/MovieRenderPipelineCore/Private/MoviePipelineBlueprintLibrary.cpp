@@ -582,7 +582,7 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 									if (MuteSoloDecoration->IsMuted())
 									{
 										bAddCamera = false;
-										UE_LOG(LogMovieRenderPipeline, Log, TEXT("Skipping muted camera: %s"), *Possessable.GetName());
+										UE_LOGF(LogMovieRenderPipeline, Log, "Skipping muted camera: %ls", *Possessable.GetName());
 										break;
 									}
 								}
@@ -608,7 +608,7 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 											if (Track->IsEvalDisabled())
 											{
 												bAddCamera = false;
-												UE_LOG(LogMovieRenderPipeline, Log, TEXT("Skipping disabled camera: %s"), *ParentAsPossessable->GetName());
+												UE_LOGF(LogMovieRenderPipeline, Log, "Skipping disabled camera: %ls", *ParentAsPossessable->GetName());
 												continue;
 											}
 
@@ -629,7 +629,7 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 							else
 							{
 								// If the content is set up wrong and doesn't have a valid parent, we need to break out of the loop
-								UE_LOG(LogMovieRenderPipeline, Error, TEXT("A camera binding was found while calculating multi-camera support, but the binding had an invalid parent (ParentGuid %s), skipping..."), *ParentGuid.ToString());
+								UE_LOGF(LogMovieRenderPipeline, Error, "A camera binding was found while calculating multi-camera support, but the binding had an invalid parent (ParentGuid %ls), skipping...", *ParentGuid.ToString());
 								break;
 							}
 						}
@@ -790,7 +790,7 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 			{
 				if (!Shot)
 				{
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Null ShotInfo in job, ignoring..."));
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Null ShotInfo in job, ignoring...");
 					continue;
 				}
 
@@ -810,11 +810,11 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 				NewShot = NewObject<UMoviePipelineExecutorShot>(InJob);
 				NewShot->SetFlags(RF_Transactional);
 				
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Generated new ShotInfo for Inner: %s Outer: %s (No existing shot found in the job)."), *Entity.Name.Get<0>(), *Entity.Name.Get<1>());
+				UE_LOGF(LogMovieRenderPipeline, Log, "Generated new ShotInfo for Inner: %ls Outer: %ls (No existing shot found in the job).", *Entity.Name.Get<0>(), *Entity.Name.Get<1>());
 			}
 			else
 			{
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Reusing existing ShotInfo for Inner: %s Outer: %s."), *Entity.Name.Get<0>(), *Entity.Name.Get<1>());
+				UE_LOGF(LogMovieRenderPipeline, Log, "Reusing existing ShotInfo for Inner: %ls Outer: %ls.", *Entity.Name.Get<0>(), *Entity.Name.Get<1>());
 
 			}
 			NewShots.Add(NewShot);
@@ -828,7 +828,7 @@ void UMoviePipelineBlueprintLibrary::UpdateJobShotListFromSequence(ULevelSequenc
 			NewShot->ShotInfo.WarmupRangeRoot = Entity.CameraCutWarmUpRange;
 			NewShot->ShotInfo.OuterToInnerTransform = Entity.RootToInnerTransform;
 			NewShot->SidecarCameras = Entity.SidecarCameras;
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Registering range: %s (InnerName: %s OuterName: %s)"), *LexToString(NewShot->ShotInfo.TotalOutputRangeRoot), *NewShot->InnerName, *NewShot->OuterName);
+			UE_LOGF(LogMovieRenderPipeline, Log, "Registering range: %ls (InnerName: %ls OuterName: %ls)", *LexToString(NewShot->ShotInfo.TotalOutputRangeRoot), *NewShot->InnerName, *NewShot->OuterName);
 		}
 
 		// Now that we've read the job's shot mask we will clear it and replace it with only things still valid.
@@ -1127,7 +1127,7 @@ void UMoviePipelineBlueprintLibrary::ResolveFilenameFormatArguments(const FStrin
 		{
 			if (!Setting)
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Null setting found in config: %s - Did you disable a plugin that contained this setting?"), *GetNameSafe(ShotConfig));
+				UE_LOGF(LogMovieRenderPipeline, Error, "Null setting found in config: %ls - Did you disable a plugin that contained this setting?", *GetNameSafe(ShotConfig));
 				continue;
 			}
 

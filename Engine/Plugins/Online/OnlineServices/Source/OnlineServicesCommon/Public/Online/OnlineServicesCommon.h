@@ -380,7 +380,7 @@ protected:
 	template <typename OpType>
 	void LogErrorIfOnlineServicesHasShutdown()
 	{
-		UE_CLOG(bPreShutdownComplete, LogOnlineServices, Error, TEXT("Can't add op %s anymore after shutdown in %p %s online services!"), OpType::Name, this, LexToString(GetServicesProvider()));
+		UE_CLOGF(bPreShutdownComplete, LogOnlineServices, Error, "Can't add op %ls anymore after shutdown in %p %ls online services!", OpType::Name, this, LexToString(GetServicesProvider()));
 	}
 
 	UE_API void Flush(EAsyncOpFlushReason FlushReason);

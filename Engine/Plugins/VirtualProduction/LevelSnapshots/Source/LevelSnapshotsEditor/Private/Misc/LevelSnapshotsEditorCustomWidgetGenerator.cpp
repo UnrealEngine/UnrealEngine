@@ -70,7 +70,7 @@ void LevelSnapshotsEditorCustomWidgetGenerator::CreateRowsForPropertiesNotHandle
 	}
 	else
 	{
-		UE_LOG(LogLevelSnapshots, Warning, TEXT("%hs: Unsupported Property found named '%s' with FieldPath: %s"), __FUNCTION__, *InFieldPath->GetAuthoredName(), *InFieldPath.ToString());
+		UE_LOGF(LogLevelSnapshots, Warning, "%s: Unsupported Property found named '%ls' with FieldPath: %ls", __FUNCTION__, *InFieldPath->GetAuthoredName(), *InFieldPath.ToString());
 		
 		CustomSnapshotWidget = DeterminePropertyTypeAndReturnWidget(Property, SnapshotPropertyValue, InSnapshotObject);
 		CustomWorldWidget = DeterminePropertyTypeAndReturnWidget(Property, WorldPropertyValue, InWorldObject);
@@ -116,7 +116,7 @@ void* LevelSnapshotsEditorCustomWidgetGenerator::GetPropertyValueFromProperty(co
 					continue;
 				}
 			
-				UE_LOG(LogLevelSnapshots, Error, TEXT("%hs: Property named %s: PropertyChain with length of %i returned but FProperty at index %i from root is null."),
+				UE_LOGF(LogLevelSnapshots, Error, "%s: Property named %ls: PropertyChain with length of %i returned but FProperty at index %i from root is null.",
 					__FUNCTION__, *InProperty->GetName(), OutChain->GetNumProperties(), ChainItr);
 				PropertyValue = nullptr;
 			}
@@ -129,8 +129,8 @@ void* LevelSnapshotsEditorCustomWidgetGenerator::GetPropertyValueFromProperty(co
 		{
 			const TObjectPtr<UObject> Owner = InProperty->GetOwner<UObject>();
 			const FString OwnerName = Owner ? Owner->GetName() : "None";
-			UE_LOG(LogLevelSnapshots, Warning,
-				TEXT("%hs: Property named %s with owner named '%s' does not have an owning FProperty or an owning UClass."),
+			UE_LOGF(LogLevelSnapshots, Warning,
+				"%s: Property named %ls with owner named '%ls' does not have an owning FProperty or an owning UClass.",
 				__FUNCTION__, *InProperty->GetName(), *OwnerName);
 		}
 	}

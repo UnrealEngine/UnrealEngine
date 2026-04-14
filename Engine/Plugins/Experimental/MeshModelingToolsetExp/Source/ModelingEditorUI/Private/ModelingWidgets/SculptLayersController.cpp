@@ -95,7 +95,7 @@ double FSculptLayersController::GetLayerWeight(const int32 InLayerIndex) const
 	// ensure the provided index is valid
 	if (!Properties->LayerWeights.IsValidIndex(InLayerIndex))
 	{
-		UE_LOG(LogMeshLayers, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InLayerIndex);
+		UE_LOGF(LogMeshLayers, Warning, "Sculpt Layer not found. Invalid index: %d.", InLayerIndex);
 		return INDEX_NONE;
 	}
 	

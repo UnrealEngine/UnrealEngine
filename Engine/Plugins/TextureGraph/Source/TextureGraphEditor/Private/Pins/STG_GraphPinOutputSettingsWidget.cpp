@@ -368,7 +368,7 @@ void STG_GraphPinOutputSettingsWidget::GenerateStringsFromEnum(TArray<FString>& 
 			{
 				FString DisplayName = EnumPtr->GetDisplayNameTextByIndex(i).ToString();
 				uint8 EnumValue = EnumPtr->GetValueByIndex(i);
-				UE_LOG(LogTemp, Warning, TEXT("Enum Value: %d, Display Name: %s"), EnumValue, *DisplayName);
+				UE_LOGF(LogTemp, Warning, "Enum Value: %d, Display Name: %ls", EnumValue, *DisplayName);
 				OutEnumNames.Add(DisplayName);
 			}
 		}
@@ -387,7 +387,7 @@ void STG_GraphPinOutputSettingsWidget::GenerateValuesFromEnum(TArray<T>& OutEnum
 			{
 				FString DisplayName = EnumPtr->GetDisplayNameTextByIndex(i).ToString();
 				T EnumValue = EnumPtr->GetValueByIndex(i);
-				UE_LOG(LogTemp, Warning, TEXT("Enum Value: %d, Display Name: %s"), EnumValue, *DisplayName);
+				UE_LOGF(LogTemp, Warning, "Enum Value: %d, Display Name: %ls", EnumValue, *DisplayName);
 				OutEnumValues.Add(EnumValue);
 			}
 		}

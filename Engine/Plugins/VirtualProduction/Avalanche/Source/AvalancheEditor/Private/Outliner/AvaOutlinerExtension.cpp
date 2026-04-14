@@ -46,7 +46,7 @@ void FAvaOutlinerExtension::StaticStartup()
 {
 	if (!IAvaOutlinerModule::IsLoaded())
 	{
-		UE_LOG(AvaLog, Error, TEXT("Outliner module not loaded"));
+		UE_LOGF(AvaLog, Error, "Outliner module not loaded");
 		return;
 	}
 
@@ -87,7 +87,7 @@ void FAvaOutlinerExtension::Activate()
 		}
 		else
 		{
-			UE_LOG(AvaLog, Warning, TEXT("Missing outliner world subsystem on extension activation."));
+			UE_LOGF(AvaLog, Warning, "Missing outliner world subsystem on extension activation.");
 		}
 	}
 }

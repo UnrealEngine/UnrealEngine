@@ -302,7 +302,7 @@ void TNiagaraParameterMapHistory<GraphBridge>::RegisterConstantPin(const FGraphT
 
 		if (UNiagaraScript::LogCompileStaticVars > 0 || NiagaraDebugShouldLogEntriesByNameSubstring(Handle.ToString(true)))
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("RegisterConstantPin \"%s\" Pin: \"%s\""), *InValue, *Handle.ToString(true));
+			UE_LOGF(LogNiagaraEditor, Log, "RegisterConstantPin \"%ls\" Pin: \"%ls\"", *InValue, *Handle.ToString(true));
 		}
 	}
 }
@@ -320,7 +320,7 @@ void TNiagaraParameterMapHistory<GraphBridge>::RegisterConstantVariableWrite(con
 
 		if (UNiagaraScript::LogCompileStaticVars > 0 || NiagaraDebugShouldLogEntriesByNameSubstring(Variables[VarIdx].GetName().ToString()))
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("RegisterConstantVariableWrite Value \"%s\" Var: \"%s\""), *InValue, *Variables[VarIdx].GetName().ToString());
+			UE_LOGF(LogNiagaraEditor, Log, "RegisterConstantVariableWrite Value \"%ls\" Var: \"%ls\"", *InValue, *Variables[VarIdx].GetName().ToString());
 		}
 	}
 	else if (bIsSettingDefault == true && PerVariableConstantDefaultValue.Num() > VarIdx && VarIdx >= 0)
@@ -329,7 +329,7 @@ void TNiagaraParameterMapHistory<GraphBridge>::RegisterConstantVariableWrite(con
 
 		if (UNiagaraScript::LogCompileStaticVars > 0 || NiagaraDebugShouldLogEntriesByNameSubstring(Variables[VarIdx].GetName().ToString()))
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("RegisterConstantVariableWrite Default \"%s\" Var: \"%s\""), *InValue, *Variables[VarIdx].GetName().ToString());
+			UE_LOGF(LogNiagaraEditor, Log, "RegisterConstantVariableWrite Default \"%ls\" Var: \"%ls\"", *InValue, *Variables[VarIdx].GetName().ToString());
 		}
 	}
 
@@ -969,7 +969,7 @@ void TNiagaraParameterMapHistoryBuilder<GraphBridge>::BuildParameterMaps(const F
 
 	if (UNiagaraScript::LogCompileStaticVars > 0)
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("************** BuildParameterMaps %d  **************"), int(NodeUsage));
+		UE_LOGF(LogNiagaraEditor, Log, "************** BuildParameterMaps %d  **************", int(NodeUsage));
 	}
 	TOptional<FName> StackContextAlias = GraphBridge::GetOutputNodeStackContextOverride(OutputNode);
 	BeginUsage(NodeUsage, StackContextAlias.Get(ScriptUsageContextNameStack.Num() > 0 ? ScriptUsageContextNameStack.Top() : NAME_None));
@@ -1077,7 +1077,7 @@ int32 TNiagaraParameterMapHistoryBuilder<GraphBridge>::RegisterParameterMapPin(i
 {
 	if (Pin && UNiagaraScript::LogCompileStaticVars > 0)
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("FNiagaraParameterMapHistoryBuilder::RegisterParameterMapPin %d > %s .... %p"), WhichParameterMap, *GraphBridge::GetNodeTitle(GraphBridge::GetOwningNode(Pin)), Pin);
+		UE_LOGF(LogNiagaraEditor, Log, "FNiagaraParameterMapHistoryBuilder::RegisterParameterMapPin %d > %ls .... %p", WhichParameterMap, *GraphBridge::GetNodeTitle(GraphBridge::GetOwningNode(Pin)), Pin);
 	}
 	if (Pin && WhichParameterMap != INDEX_NONE)
 	{
@@ -1086,12 +1086,12 @@ int32 TNiagaraParameterMapHistoryBuilder<GraphBridge>::RegisterParameterMapPin(i
 			PinToParameterMapIndices.Last().Add(Pin, WhichParameterMap);
 			if (UNiagaraScript::LogCompileStaticVars > 0)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("FNiagaraParameterMapHistoryBuilder::RegisterParameterMapPin Added %d"), WhichParameterMap);
+				UE_LOGF(LogNiagaraEditor, Log, "FNiagaraParameterMapHistoryBuilder::RegisterParameterMapPin Added %d", WhichParameterMap);
 			}
 		}
 		else if (UNiagaraScript::LogCompileStaticVars > 0)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("FNiagaraParameterMapHistoryBuilder::RegisterParameterMapPin Not Output %p"), Pin);
+			UE_LOGF(LogNiagaraEditor, Log, "FNiagaraParameterMapHistoryBuilder::RegisterParameterMapPin Not Output %p", Pin);
 		}
 
 		return Histories[WhichParameterMap].RegisterParameterMapPin(Pin);
@@ -1236,7 +1236,7 @@ int32 TNiagaraParameterMapHistoryBuilder<GraphBridge>::RegisterConstantFromInput
 	{
 		FGraphTraversalHandle TestPath = ActivePath;
 		TestPath.PushPin(InputPin);
-		UE_LOG(LogNiagaraEditor, Log, TEXT("RegisterConstantFromInputPin Value \"%s\" Var: \"%s\""), ConstantIdx != INDEX_NONE ? *Constants[ConstantIdx] : TEXT("INDEX_NONE"), *TestPath.ToString());
+		UE_LOGF(LogNiagaraEditor, Log, "RegisterConstantFromInputPin Value \"%ls\" Var: \"%ls\"", ConstantIdx != INDEX_NONE ? *Constants[ConstantIdx] : TEXT("INDEX_NONE"), *TestPath.ToString());
 	}
 
 	return ConstantIdx;
@@ -1256,7 +1256,7 @@ int32 TNiagaraParameterMapHistoryBuilder<GraphBridge>::GetConstantFromInputPin(c
 				{
 					FGraphTraversalHandle TestPath = ActivePath;
 					TestPath.PushPin(InputPin);
-					UE_LOG(LogNiagaraEditor, Log, TEXT("GetConstantFromInputPin Value \"%s\" Var: \"%s\""), *Constants[*IdxPtr], *TestPath.ToString());
+					UE_LOGF(LogNiagaraEditor, Log, "GetConstantFromInputPin Value \"%ls\" Var: \"%ls\"", *Constants[*IdxPtr], *TestPath.ToString());
 				}
 				return *IdxPtr;
 			}
@@ -1279,7 +1279,7 @@ int32 TNiagaraParameterMapHistoryBuilder<GraphBridge>::GetConstantFromOutputPin(
 				{
 					FGraphTraversalHandle TestPath = ActivePath;
 					TestPath.PushPin(OutputPin);
-					UE_LOG(LogNiagaraEditor, Log, TEXT("GetConstantFromOutputPin Value \"%s\" Var: \"%s\""), *Constants[*IdxPtr], *TestPath.ToString());
+					UE_LOGF(LogNiagaraEditor, Log, "GetConstantFromOutputPin Value \"%ls\" Var: \"%ls\"", *Constants[*IdxPtr], *TestPath.ToString());
 				}
 				return *IdxPtr;
 			}
@@ -1300,7 +1300,7 @@ int32 TNiagaraParameterMapHistoryBuilder<GraphBridge>::GetConstantFromVariableRe
 			{
 				if (UNiagaraScript::LogCompileStaticVars > 0 || NiagaraDebugShouldLogEntriesByNameSubstring(ActivePath.ToString()))
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("GetConstantFromVariableRead Value \"%s\" Var: \"%s\" Path: \"%s\""), *Constants[*IdxPtr], *InVar.GetName().ToString(),  *ActivePath.ToString());
+					UE_LOGF(LogNiagaraEditor, Log, "GetConstantFromVariableRead Value \"%ls\" Var: \"%ls\" Path: \"%ls\"", *Constants[*IdxPtr], *InVar.GetName().ToString(),  *ActivePath.ToString());
 				}
 				return *IdxPtr;
 			}
@@ -1676,7 +1676,7 @@ void TNiagaraParameterMapHistoryBuilder<GraphBridge>::VisitInputPin(const FInput
 			{
 				if (UNiagaraScript::LogCompileStaticVars > 0)
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Build Parameter Map History: %s %s"), *GraphBridge::GetNodeClassName(Node), *GraphBridge::GetNodeTitle(Node));
+					UE_LOGF(LogNiagaraEditor, Log, "Build Parameter Map History: %ls %ls", *GraphBridge::GetNodeClassName(Node), *GraphBridge::GetNodeTitle(Node));
 				}
 				Node->BuildParameterMapHistory(*this, true, bFilterForCompilation);
 				RegisterNodeVisitation(Node);
@@ -1690,10 +1690,10 @@ void TNiagaraParameterMapHistoryBuilder<GraphBridge>::VisitInputPin(const FInput
 				{
 					if (ParamMapIdx == INDEX_NONE)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Found bad pin!"));
+						UE_LOGF(LogNiagaraEditor, Log, "Found bad pin!");
 					}
 
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Build Parameter Map History: %s %s PMapIdx: %d"), *GraphBridge::GetNodeClassName(Node), *GraphBridge::GetNodeTitle(Node), ParamMapIdx);
+					UE_LOGF(LogNiagaraEditor, Log, "Build Parameter Map History: %ls %ls PMapIdx: %d", *GraphBridge::GetNodeClassName(Node), *GraphBridge::GetNodeTitle(Node), ParamMapIdx);
 				}
 
 				RegisterParameterMapPin(ParamMapIdx, Pin);
@@ -1941,7 +1941,7 @@ int32 TNiagaraParameterMapHistoryBuilder<GraphBridge>::HandleVariableRead(int32 
 			{
 				FGraphTraversalHandle TestPath = ActivePath;
 				TestPath.PushPin(InPin);
-				UE_LOG(LogNiagaraEditor, Log, TEXT("HandleVariableRead RapidIt Value \"%s\" Var: \"%s\" Path: \"%s\""), *DefaultValue, *VarRapid.GetName().ToString(),  *TestPath.ToString());
+				UE_LOGF(LogNiagaraEditor, Log, "HandleVariableRead RapidIt Value \"%ls\" Var: \"%ls\" Path: \"%ls\"", *DefaultValue, *VarRapid.GetName().ToString(),  *TestPath.ToString());
 			}
 			
 
@@ -1972,7 +1972,7 @@ int32 TNiagaraParameterMapHistoryBuilder<GraphBridge>::HandleVariableRead(int32 
 			{
 				FGraphTraversalHandle TestPath = ActivePath;
 				TestPath.PushPin(InPin);
-				UE_LOG(LogNiagaraEditor, Log, TEXT("HandleVariableRead Ext Value \"%s\" Var: \"%s\" Path: \"%s\""), *DefaultValue, *VarRapid.GetName().ToString(),  *TestPath.ToString());
+				UE_LOGF(LogNiagaraEditor, Log, "HandleVariableRead Ext Value \"%ls\" Var: \"%ls\" Path: \"%ls\"", *DefaultValue, *VarRapid.GetName().ToString(),  *TestPath.ToString());
 			}
 		}
 
@@ -2013,12 +2013,12 @@ void TNiagaraParameterMapHistoryBuilder<GraphBridge>::RegisterExternalStaticVari
 
 	if (UNiagaraScript::LogCompileStaticVars > 0)
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("FNiagaraParameterMapHistoryBuilder::RegisterExternalStaticVariables ==================================="));
+		UE_LOGF(LogNiagaraEditor, Log, "FNiagaraParameterMapHistoryBuilder::RegisterExternalStaticVariables ===================================");
 		for (int32 i = 0; i < StaticVariables.Num(); i++)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("[%d] %s"), i, *StaticVariables[i].ToString());
+			UE_LOGF(LogNiagaraEditor, Log, "[%d] %ls", i, *StaticVariables[i].ToString());
 		}
-		UE_LOG(LogNiagaraEditor, Log, TEXT("  ==================================="));
+		UE_LOGF(LogNiagaraEditor, Log, "  ===================================");
 	}
 }
 
@@ -2117,7 +2117,7 @@ int32 TNiagaraParameterMapHistoryBuilder<GraphBridge>::HandleExternalVariableRea
 		else
 		{
 			// This is overly spammy and doesn't provide useful info. Disabling for now.
-			//UE_LOG(LogNiagaraEditor, Log, TEXT("Could not resolve variable: %s"), *Name.ToString());
+			//UE_LOGF(LogNiagaraEditor, Log, "Could not resolve variable: %ls", *Name.ToString());
 		}
 		
 	}

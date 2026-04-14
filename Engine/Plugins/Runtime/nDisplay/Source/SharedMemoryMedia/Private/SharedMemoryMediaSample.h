@@ -57,8 +57,8 @@ public:
 		// This will get called if there wasn't a gpu texture available. 
 		// If we return null, FMediaTextureResource::ConvertSample will crash, so we log the error but return something valid.
 
-		UE_LOG(LogSharedMemoryMedia, Warning, 
-			TEXT("FSharedMemoryMediaSample::GetBuffer was called, so it must not have had a valid texture, which is unexpected"));
+		UE_LOGF(LogSharedMemoryMedia, Warning, 
+			"FSharedMemoryMediaSample::GetBuffer was called, so it must not have had a valid texture, which is unexpected");
 
 		const int32 NumBytes = GetStride() * GetDim().Y;
 

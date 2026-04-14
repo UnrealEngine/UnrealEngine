@@ -189,7 +189,7 @@ void UConvertMeshesTool::Shutdown(EToolShutdownType ShutdownType)
 			bool bSuccess = UE::Conversion::SceneComponentToDynamicMesh(InputComponent, Options, false, SourceMesh, SourceTransform, ErrorMessage, &ComponentMaterials, &AssetMaterials);
 			if (!bSuccess)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("Convert Tool failed to convert %s: %s"), *InputComponent->GetName(), *ErrorMessage.ToString());
+				UE_LOGF(LogGeometry, Warning, "Convert Tool failed to convert %ls: %ls", *InputComponent->GetName(), *ErrorMessage.ToString());
 				continue;
 			}
 

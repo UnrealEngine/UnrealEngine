@@ -399,7 +399,7 @@ void FImageTileAccumulator::AccumulatePixelData(const FImagePixelData& InPixelDa
 		const double AccumulateEndTime = FPlatformTime::Seconds();
 		{
 			const float ElapsedMs = float((AccumulateEndTime - AccumulateBeginTime)*1000.0f);
-			//UE_LOG(LogTemp, Log, TEXT("    [%8.2f] Unpack time."), ElapsedMs);
+			//UE_LOGF(LogTemp, Log, "    [%8.2f] Unpack time.", ElapsedMs);
 		}
 	
 		if (AccumulationGamma != 1.0f)
@@ -421,7 +421,7 @@ void FImageTileAccumulator::AccumulatePixelData(const FImagePixelData& InPixelDa
 		const double GammaEndTime = FPlatformTime::Seconds();
 		{
 			const float ElapsedMs = float((GammaEndTime - AccumulateEndTime)*1000.0f);
-			//UE_LOG(LogTemp, Log, TEXT("        [%8.2f] Gamma time."), ElapsedMs);
+			//UE_LOGF(LogTemp, Log, "        [%8.2f] Gamma time.", ElapsedMs);
 		}
 
 		for (int32 ChanIter = 0; ChanIter < NumChannels; ChanIter++)

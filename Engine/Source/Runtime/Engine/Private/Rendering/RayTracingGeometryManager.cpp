@@ -1642,7 +1642,7 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 			}
 			else if (!PendingRequest.Request.IsOk())
 			{
-				UE_LOG(LogRayTracingGeometryManager, Warning, TEXT("Ray Tracing Geometry IO Request failed (%s)"), *RegisteredGeometry.Geometry->GetInitializer().DebugName.ToString());
+				UE_LOGF(LogRayTracingGeometryManager, Warning, "Ray Tracing Geometry IO Request failed (%ls)", *RegisteredGeometry.Geometry->GetInitializer().DebugName.ToString());
 
 				// Manager will retry again if still necessary on the next frame
 			}
@@ -1893,7 +1893,7 @@ void FRayTracingGeometryManager::SetupBuildParams(const FBuildRequest& InBuildRe
 
 	if (RequiredScratchBufferSize > MaxScratchBufferSize)
 	{
-		UE_LOG(LogRayTracingGeometryManager, Warning, TEXT("Ray Tracing Geometry (%s) with %d primitives requires too large scratch buffer (%llu) - skipping the build."),
+		UE_LOGF(LogRayTracingGeometryManager, Warning, "Ray Tracing Geometry (%ls) with %d primitives requires too large scratch buffer (%llu) - skipping the build.",
 			*GeometryInitializer.DebugName.ToString(),
 			GeometryInitializer.TotalPrimitiveCount, RequiredScratchBufferSize);
 		return;

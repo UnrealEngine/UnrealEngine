@@ -41,7 +41,7 @@ namespace MergeHelpers
 			const BuildPatchServices::FFileManifest* FileManifest = Source->GetFileManifest(Filename);
 			if (FileManifest == nullptr)
 			{
-				UE_LOG(LogMergeManifests, Error, TEXT("Could not find file in %s %s: %s"), *Source->GetAppName(), *Source->GetVersionString(), *Filename);
+				UE_LOGF(LogMergeManifests, Error, "Could not find file in %ls %ls: %ls", *Source->GetAppName(), *Source->GetVersionString(), *Filename);
 				bSuccess = false;
 			}
 			else
@@ -73,7 +73,7 @@ namespace MergeHelpers
 					}
 					if (ChunkInfo == nullptr)
 					{
-						UE_LOG(LogMergeManifests, Error, TEXT("Failed to copy chunk meta for %s used by %s. Possible damaged manifest file as input."), *FileChunkPart.Guid.ToString(), *FileManifest.Filename);
+						UE_LOGF(LogMergeManifests, Error, "Failed to copy chunk meta for %ls used by %ls. Possible damaged manifest file as input.", *FileChunkPart.Guid.ToString(), *FileManifest.Filename);
 						return false;
 					}
 					else
@@ -134,14 +134,14 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 					}
 					else
 					{
-						UE_LOG(LogMergeManifests, Error, TEXT("Could not parse line %d from %s"), LineIdx + 1, *SelectionDetailFilePath);
+						UE_LOGF(LogMergeManifests, Error, "Could not parse line %d from %ls", LineIdx + 1, *SelectionDetailFilePath);
 						bSelectionDetailSuccess = false;
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogMergeManifests, Error, TEXT("Could not load selection detail file %s"), *SelectionDetailFilePath);
+				UE_LOGF(LogMergeManifests, Error, "Could not load selection detail file %ls", *SelectionDetailFilePath);
 			}
 		}
 		return MoveTemp(StringSetPair);
@@ -161,12 +161,12 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 	// We must have loaded our manifests
 	if (ManifestA.IsValid() == false)
 	{
-		UE_LOG(LogMergeManifests, Error, TEXT("Could not load manifest %s"), *ManifestFilePathA);
+		UE_LOGF(LogMergeManifests, Error, "Could not load manifest %ls", *ManifestFilePathA);
 		return false;
 	}
 	if (ManifestB.IsValid() == false)
 	{
-		UE_LOG(LogMergeManifests, Error, TEXT("Could not load manifest %s"), *ManifestFilePathB);
+		UE_LOGF(LogMergeManifests, Error, "Could not load manifest %ls", *ManifestFilePathB);
 		return false;
 	}
 
@@ -179,10 +179,10 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 	TSet<FGuid> MissingSecrets = NecessaryEncryptionSecrets.Difference(AvailableSecrets);
 	if (MissingSecrets.Num() > 0)
 	{
-		UE_LOG(LogMergeManifests, Error, TEXT("Cannot continue without all necessary secret keys."));
+		UE_LOGF(LogMergeManifests, Error, "Cannot continue without all necessary secret keys.");
 		for (const FGuid& SecretId : MissingSecrets)
 		{
-			UE_LOG(LogMergeManifests, Error, TEXT("    Missing secret with ID: %s"), *SecretId.ToString());
+			UE_LOGF(LogMergeManifests, Error, "    Missing secret with ID: %ls", *SecretId.ToString());
 		}
 		return false;
 	}
@@ -220,16 +220,16 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 			const TArray<uint8>* EncryptionSecretKey = AvailableEncryptionSecrets.Find(EncryptionSecretId);
 			if (EncryptionSecretKey != nullptr)
 			{
-				UE_LOG(LogMergeManifests, Log, TEXT("Encrypting output manifest with secret %s."), *EncryptionSecretId.ToString());
+				UE_LOGF(LogMergeManifests, Log, "Encrypting output manifest with secret %ls.", *EncryptionSecretId.ToString());
 				bEncryptionSuccess = ResultRef->EncryptData(EncryptionSecretId, *EncryptionSecretKey);
 				if (!bEncryptionSuccess)
 				{
-					UE_LOG(LogMergeManifests, Error, TEXT("Systematic failure to encrypt new manifest"));
+					UE_LOGF(LogMergeManifests, Error, "Systematic failure to encrypt new manifest");
 				}
 			}
 			else
 			{
-				UE_LOG(LogMergeManifests, Error, TEXT("Failed to encrypt new manifest, missing encryption key for %s"), *EncryptionSecretId.ToString());
+				UE_LOGF(LogMergeManifests, Error, "Failed to encrypt new manifest, missing encryption key for %ls", *EncryptionSecretId.ToString());
 				bEncryptionSuccess = false;
 			}
 		}
@@ -239,7 +239,7 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 			const FString TmpManifestFilePathC = ManifestFilePathC + TEXT("tmp");
 			if (!ResultRef->SaveToFile(TmpManifestFilePathC, ResultRef->ManifestMeta.FeatureLevel) || !FileSystem->MoveFile(*ManifestFilePathC, *TmpManifestFilePathC))
 			{
-				UE_LOG(LogMergeManifests, Error, TEXT("Failed to save new manifest %s"), *ManifestFilePathC);
+				UE_LOGF(LogMergeManifests, Error, "Failed to save new manifest %ls", *ManifestFilePathC);
 				Result.Reset();
 			}
 		}
@@ -250,7 +250,7 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 	}
 	else
 	{
-		UE_LOG(LogMergeManifests, Error, TEXT("Not saving new manifest due to previous errors."));
+		UE_LOGF(LogMergeManifests, Error, "Not saving new manifest due to previous errors.");
 	}
 
 	return Result.IsValid();
@@ -266,7 +266,7 @@ IBuildManifestPtr FBuildMergeManifests::MergeManifests(const IBuildManifestRef& 
 	// We can't do this if the manifests are currently encrypted.
 	if (ManifestA->IsManifestEncrypted() || ManifestB->IsManifestEncrypted())
 	{
-		UE_LOG(LogMergeManifests, Error, TEXT("Cannot merge encrypted manifests, make sure the secrets were provided."));
+		UE_LOGF(LogMergeManifests, Error, "Cannot merge encrypted manifests, make sure the secrets were provided.");
 		return nullptr;
 	}
 

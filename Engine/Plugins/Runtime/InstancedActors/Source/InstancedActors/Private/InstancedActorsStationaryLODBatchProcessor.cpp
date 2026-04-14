@@ -85,7 +85,7 @@ namespace UE::InstancedActors
 				}
 				else
 				{
-					UE_LOG(LogInstancedActors, Error, TEXT("Failed to call CreatePhysicsState() on component '%s', because component is not registered."), *GetFullNameSafe(ISMComponent));
+					UE_LOGF(LogInstancedActors, Error, "Failed to call CreatePhysicsState() on component '%ls', because component is not registered.", *GetFullNameSafe(ISMComponent));
 				}
 			}
 		}
@@ -433,8 +433,8 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 			{
 				// Note that it's possible for DirtyRepresentationInstances to contain indices to entities that just have 
 				// been destroyed (however, we only expect it to happen only on clients, of if we're somewhere in the process of destroying the world). 
-				UE_CLOG(!(DirtyRepresentationInstance.IsValid() || bInvalidInstancedAllowed), LogInstancedActors, Warning
-					, TEXT("We only expect invalid instance handles on Client or when the InstancedActorSubsystem no longer has a valid outer UWorld."));
+				UE_CLOGF(!(DirtyRepresentationInstance.IsValid() || bInvalidInstancedAllowed), LogInstancedActors, Warning
+					, "We only expect invalid instance handles on Client or when the InstancedActorSubsystem no longer has a valid outer UWorld.");
 
 				if (DirtyRepresentationInstance.IsValid() 
 					// only the entities that are not "Detailed" require update, so we're filtering out accordingly

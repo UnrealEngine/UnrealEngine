@@ -54,26 +54,26 @@ namespace UE::MassLOD
 		{
 			if (!World)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: invalid world"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: invalid world");
 				return false;
 			}
 
 			OutMassLODSubsystem = World->GetSubsystem<UMassLODSubsystem>();
 			if (OutMassLODSubsystem == nullptr)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: Unable to fetch MassLODSubsystem instance"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: Unable to fetch MassLODSubsystem instance");
 				return false;
 			}
 
 			if (Args.Num() < 1)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: Expecting 1 parameter"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: Expecting 1 parameter");
 				return false;
 			}
 
 			if (!LexTryParseString<bool>(bOutBool, *Args[0]))
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: parameter must be an integer or a boolean"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: parameter must be an integer or a boolean");
 				return false;
 			}
 

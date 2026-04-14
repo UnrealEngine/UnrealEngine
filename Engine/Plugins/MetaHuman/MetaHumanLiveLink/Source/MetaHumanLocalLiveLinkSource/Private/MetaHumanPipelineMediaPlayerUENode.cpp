@@ -327,13 +327,13 @@ bool FMediaPlayerUENode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 					ConvertAudioSamples<int8>(RawBuffer, NumDataItems, AudioBuffer);
 					break;
 				default:
-					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Error, TEXT("Unsupported audio sample format: %d"), static_cast<int32>(AudioSample->GetFormat()));
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Error, "Unsupported audio sample format: %d", static_cast<int32>(AudioSample->GetFormat()));
 					break;
 				}
 
 				if (AudioSample->GetTimecode().IsSet())
 				{
-					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Ignoring audio sample timecode"));
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Ignoring audio sample timecode");
 				}
 			}
 
@@ -476,7 +476,7 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("WmfMedia not found"));
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "WmfMedia not found");
 					return false;
 				}
 			}
@@ -490,7 +490,7 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 
 			if (!CurrentMediaProfile)
 			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media profile found"));
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No media profile found");
 				return false;
 			}
 
@@ -518,13 +518,13 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to open media source '%s'"), *VideoMediaSource->GetPathName());
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Failed to open media source '%ls'", *VideoMediaSource->GetPathName());
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No matching media source found in media profile"));
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No matching media source found in media profile");
 				return false;
 			}
 		}
@@ -552,7 +552,7 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 			VideoMediaSource = LoadObject<UMediaSource>(GetTransientPackage(), *VideoURL.Mid(MediaSourceURL.Len()));
 			if (!VideoMediaSource)
 			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No matching media source found in media profile"));
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No matching media source found in media profile");
 				return false;
 			}
 
@@ -597,7 +597,7 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 			UMediaProfile* CurrentMediaProfile = MediaProfileManager.GetCurrentMediaProfile();
 			if (!CurrentMediaProfile)
 			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media profile found"));
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No media profile found");
 				return false;
 			}
 
@@ -625,13 +625,13 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to open media source '%s'"), *AudioMediaSource->GetPathName());
+					UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Failed to open media source '%ls'", *AudioMediaSource->GetPathName());
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No matching media source found in media profile"));
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No matching media source found in media profile");
 				return false;
 			}
 		}
@@ -659,7 +659,7 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 			AudioMediaSource = LoadObject<UMediaSource>(GetTransientPackage(), *AudioURL.Mid(MediaSourceURL.Len()));
 			if (!AudioMediaSource)
 			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No matching media source found in media profile"));
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "No matching media source found in media profile");
 				return false;
 			}
 

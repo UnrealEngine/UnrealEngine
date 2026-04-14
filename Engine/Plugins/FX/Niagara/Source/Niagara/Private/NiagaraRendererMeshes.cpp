@@ -1173,7 +1173,7 @@ void FNiagaraRendererMeshes::SetupElementForGPUScene(
 				//-TEMP: We have a nullptr for the view in a very low repro situation this is to trap the system name to hopefully give some clues.
 				if (Params.View == nullptr)
 				{
-					UE_LOG(LogUObjectGlobals, Fatal, TEXT("Null view pointer in GPU scene update - %s"), *ResouceName.ToString());
+					UE_LOGF(LogUObjectGlobals, Fatal, "Null view pointer in GPU scene update - %ls", *ResouceName.ToString());
 				}
 			#endif
 

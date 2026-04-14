@@ -240,7 +240,7 @@ void FNormalCoderSmithTest::Test()
 			MaximumDifferenceSpherical.X = FMath::Max(MaximumDifferenceSpherical.X, FMath::Abs(SphericalDifference.X));
 			MaximumDifferenceSpherical.Y = FMath::Max(MaximumDifferenceSpherical.Y, FMath::Abs(SphericalDifference.Y));
 
-			UE_LOG(LogGeoCaStreamingNormalCompression, Log, TEXT("Input: (%i, %i, %i), Encoded: (%i, %i), Decoded: (%i, %i, %i), Difference: (%i, %i, %i)\n"),
+			UE_LOGF(LogGeoCaStreamingNormalCompression, Log, "Input: (%i, %i, %i), Encoded: (%i, %i), Decoded: (%i, %i, %i), Difference: (%i, %i, %i)\n",
 				Denormalize(static_cast<float>(Input.X)),
 				Denormalize(static_cast<float>(Input.Y)),
 				Denormalize(static_cast<float>(Input.Z)),
@@ -253,6 +253,6 @@ void FNormalCoderSmithTest::Test()
 		}
 	}
 
-	UE_LOG(LogGeoCaStreamingNormalCompression, Log, TEXT("Maximum difference: (%i, %i, %i)\n"), MaximumDifference.X, MaximumDifference.Y, MaximumDifference.Z);
-	UE_LOG(LogGeoCaStreamingNormalCompression, Log, TEXT("Maximum difference spherical (theta, phi): (%.2f, %.2f)\n"), MaximumDifferenceSpherical.X, MaximumDifferenceSpherical.Y);
+	UE_LOGF(LogGeoCaStreamingNormalCompression, Log, "Maximum difference: (%i, %i, %i)\n", MaximumDifference.X, MaximumDifference.Y, MaximumDifference.Z);
+	UE_LOGF(LogGeoCaStreamingNormalCompression, Log, "Maximum difference spherical (theta, phi): (%.2f, %.2f)\n", MaximumDifferenceSpherical.X, MaximumDifferenceSpherical.Y);
 }

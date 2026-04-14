@@ -112,14 +112,14 @@ void FPropertyBindingPath::UpdateSegmentsFromIndirections(const TConstArrayView<
 
 		if (Indirection.InstanceStruct != nullptr)
 		{
-			UE_CLOG(Indirection.InstanceStruct != Segment.GetInstanceStruct(), LogPropertyBindingUtils, Verbose
-				, TEXT("Updating instanced struct for segment '%s' in path '%s' from '%s' to '%s'")
+			UE_CLOGF(Indirection.InstanceStruct != Segment.GetInstanceStruct(), LogPropertyBindingUtils, Verbose
+				, "Updating instanced struct for segment '%ls' in path '%ls' from '%ls' to '%ls'"
 				, *Segment.GetName().ToString(), *ToString(), *GetNameSafe(Segment.GetInstanceStruct()), *GetNameSafe(Indirection.InstanceStruct));
 			Segment.SetInstanceStruct(Indirection.InstanceStruct, Indirection.GetAccessType());
 		}
 		else
 		{
-			UE_CLOG(Segment.GetInstanceStruct(), LogPropertyBindingUtils, Verbose, TEXT("Clearing instanced struct for segment '%s' in path '%s'")
+			UE_CLOGF(Segment.GetInstanceStruct(), LogPropertyBindingUtils, Verbose, "Clearing instanced struct for segment '%ls' in path '%ls'"
 				, *Segment.GetName().ToString(), *ToString());
 			Segment.SetInstanceStruct(nullptr, EPropertyBindingPropertyAccessType::Unset);
 		}

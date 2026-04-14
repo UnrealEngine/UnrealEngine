@@ -75,7 +75,7 @@ void UPCGData::MarkUsage(EPCGDataUsage InUsage) const
 {
 #ifdef PCG_DATA_USAGE_LOGGING
 	const UEnum* PCGDataUsageEnum = StaticEnum<EPCGDataUsage>();
-	UE_LOG(LogPCG, Warning, TEXT("%s: Marked usage flag %s, flags %d -> %d"),
+	UE_LOGF(LogPCG, Warning, "%ls: Marked usage flag %ls, flags %d -> %d",
 		*GetName(),
 		*PCGDataUsageEnum->GetNameStringByValue(static_cast<__underlying_type(EPCGDataUsage)>(InUsage)),
 		Usage.load(),
@@ -89,7 +89,7 @@ void UPCGData::ClearUsage(EPCGDataUsage InUsage) const
 {
 #ifdef PCG_DATA_USAGE_LOGGING
 	const UEnum* PCGDataUsageEnum = StaticEnum<EPCGDataUsage>();
-	UE_LOG(LogPCG, Warning, TEXT("%s: Unmarked usage flag %s, flags %d -> %d"),
+	UE_LOGF(LogPCG, Warning, "%ls: Unmarked usage flag %ls, flags %d -> %d",
 		*GetName(),
 		*PCGDataUsageEnum->GetNameStringByValue(static_cast<__underlying_type(EPCGDataUsage)>(InUsage)),
 		Usage.load(),
@@ -101,7 +101,7 @@ void UPCGData::ClearUsage(EPCGDataUsage InUsage) const
 	if (Usage == static_cast<__underlying_type(EPCGDataUsage)>(EPCGDataUsage::None) && CollectionRefCount == 0)
 	{
 #ifdef PCG_DATA_USAGE_LOGGING
-		UE_LOG(LogPCG, Warning, TEXT("%s: !! ReleaseTransientResources after usage unmarked !!"), *GetName());
+		UE_LOGF(LogPCG, Warning, "%ls: !! ReleaseTransientResources after usage unmarked !!", *GetName());
 #endif
 
 		VisitDataNetwork([](const UPCGData* InData)
@@ -133,7 +133,7 @@ void UPCGData::DecCollectionRefCount() const
 	if (Usage == static_cast<__underlying_type(EPCGDataUsage)>(EPCGDataUsage::None) && CollectionRefCount == 0)
 	{
 #ifdef PCG_DATA_USAGE_LOGGING
-		UE_LOG(LogPCG, Warning, TEXT("%s: !! ReleaseTransientResources after usage unmarked !!"), *GetName());
+		UE_LOGF(LogPCG, Warning, "%ls: !! ReleaseTransientResources after usage unmarked !!", *GetName());
 #endif
 
 		VisitDataNetwork([](const UPCGData* InData)
@@ -465,7 +465,7 @@ UPCGParamData* FPCGDataCollection::GetParamsWithDeprecation(const UPCGNode* Node
 			{
 				if (const UPCGParamData* Params = Cast<UPCGParamData>(TaggedDatum.Data))
 				{
-					UE_LOG(LogPCG, Warning, TEXT("[%s] Found an Attribute Set data on an input pin that should not accept attributes. Make sure to re-wire it to the Overrides pin if it is used for overrides."), *Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString());
+					UE_LOGF(LogPCG, Warning, "[%ls] Found an Attribute Set data on an input pin that should not accept attributes. Make sure to re-wire it to the Overrides pin if it is used for overrides.", *Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString());
 					return const_cast<UPCGParamData*>(Params);
 				}
 			}

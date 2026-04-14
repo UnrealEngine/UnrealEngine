@@ -48,19 +48,19 @@ bool FDisplayClusterSocketOperations::RecvChunk(FSocket* const InSocket, TArray<
 		BytesRecvLeft = ChunkSize - BytesRecvTotal;
 		if (!InSocket->Recv(ChunkBuffer.GetData() + BytesRecvTotal, BytesRecvLeft, BytesRecvPass))
 		{
-			UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s - %s recv failed. It seems the client has disconnected."), *InSocket->GetDescription(), *ChunkName);
+			UE_LOGF(LogDisplayClusterNetwork, Log, "%ls - %ls recv failed. It seems the client has disconnected.", *InSocket->GetDescription(), *ChunkName);
 			return false;
 		}
 
 		// Check amount of read data
 		if (BytesRecvPass <= 0 || static_cast<uint32>(BytesRecvPass) > BytesRecvLeft)
 		{
-			UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - %s recv failed - read wrong amount of bytes: %d"), *InSocket->GetDescription(), *ChunkName, BytesRecvPass);
+			UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - %ls recv failed - read wrong amount of bytes: %d", *InSocket->GetDescription(), *ChunkName, BytesRecvPass);
 			return false;
 		}
 
 		BytesRecvTotal += BytesRecvPass;
-		UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - %s received %d bytes, left %u bytes"), *InSocket->GetDescription(), *ChunkName, BytesRecvPass, ChunkSize - BytesRecvTotal);
+		UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - %ls received %d bytes, left %u bytes", *InSocket->GetDescription(), *ChunkName, BytesRecvPass, ChunkSize - BytesRecvTotal);
 	}
 
 	// Operation succeeded
@@ -83,22 +83,22 @@ bool FDisplayClusterSocketOperations::SendChunk(FSocket* const InSocket, const T
 		// Send data
 		if (!InSocket->Send(ChunkBuffer.GetData() + BytesSentTotal, BytesSendLeft, BytesSentNow))
 		{
-			UE_LOG(LogDisplayClusterNetwork, Log, TEXT("%s - %s send failed (length=%d)"), *InSocket->GetDescription(), *ChunkName, ChunkSize);
+			UE_LOGF(LogDisplayClusterNetwork, Log, "%ls - %ls send failed (length=%d)", *InSocket->GetDescription(), *ChunkName, ChunkSize);
 			return false;
 		}
 
 		// Check amount of bytes sent
 		if (BytesSentNow <= 0 || static_cast<uint32>(BytesSentNow) > BytesSendLeft)
 		{
-			UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - %s send failed: %d of %u left"), *InSocket->GetDescription(), *ChunkName, BytesSentNow, BytesSendLeft);
+			UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - %ls send failed: %d of %u left", *InSocket->GetDescription(), *ChunkName, BytesSentNow, BytesSendLeft);
 			return false;
 		}
 
 		BytesSentTotal += BytesSentNow;
-		UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - %s sent %d bytes, %u bytes left"), *InSocket->GetDescription(), *ChunkName, BytesSentNow, ChunkSize - BytesSentTotal);
+		UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - %ls sent %d bytes, %u bytes left", *InSocket->GetDescription(), *ChunkName, BytesSentNow, ChunkSize - BytesSentTotal);
 	}
 
-	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - %s was sent"), *InSocket->GetDescription(), *ChunkName);
+	UE_LOGF(LogDisplayClusterNetwork, Verbose, "%ls - %ls was sent", *InSocket->GetDescription(), *ChunkName);
 
 	return true;
 }

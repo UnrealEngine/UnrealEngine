@@ -40,11 +40,11 @@ void FWindowsPlatformSecuritySandbox::PlatformRestrictSelf()
 		if (ensure(!FCoreDelegates::LaunchCustomHandlerForURL.IsBound()))
 		{
 			FCoreDelegates::LaunchCustomHandlerForURL.BindThreadSafeSP(SharedThis(this), &FWindowsPlatformSecuritySandbox::CustomHandlerForURL);
-			UE_LOG(LogSecuritySandbox, Verbose, TEXT("Registered FCoreDelegates::LaunchCustomHandlerForURL"));
+			UE_LOGF(LogSecuritySandbox, Verbose, "Registered FCoreDelegates::LaunchCustomHandlerForURL");
 		}
 		else
 		{
-			UE_LOG(LogSecuritySandbox, Warning, TEXT("FCoreDelegates::LaunchCustomHandlerForURL is already bound. Skipping."));
+			UE_LOGF(LogSecuritySandbox, Warning, "FCoreDelegates::LaunchCustomHandlerForURL is already bound. Skipping.");
 		}
 	}
 }
@@ -75,7 +75,7 @@ void FWindowsPlatformSecuritySandbox::SetLowIntegrityLevel()
 						LowIntegrity.Label.Sid = Sid.Sid;
 						if (SetTokenInformation(hProcessToken, TokenIntegrityLevel, &LowIntegrity, sizeof(LowIntegrity)))
 						{
-							UE_LOG(LogSecuritySandbox, Log, TEXT("Set low integrity level"));
+							UE_LOGF(LogSecuritySandbox, Log, "Set low integrity level");
 
 							// Opening URLs via ShellExecute or CreateProcess fails at low integrity level so we need a custom handler.
 							bNeedsCustomHandlerForURL = true;
@@ -100,21 +100,21 @@ void FWindowsPlatformSecuritySandbox::SetLowIntegrityLevel()
 			{
 				// Windows low integrity denies write access to almost all locations except for <User>\AppData\LocalLow, so we can only do it when configured to write to the user directory.
 #if UE_BUILD_SHIPPING
-				UE_LOG(LogSecuritySandbox, Error, TEXT("Low integrity level is configured but ShouldSaveToUserDir returned false. Low integrity level will not be set."));
+				UE_LOGF(LogSecuritySandbox, Error, "Low integrity level is configured but ShouldSaveToUserDir returned false. Low integrity level will not be set.");
 #else
-				UE_LOG(LogSecuritySandbox, Log, TEXT("Low integrity level is configured but ShouldSaveToUserDir returned false. Low integrity level will not be set. "
-					"This is normal for Development and Test builds. If you want to test with low integrity, pass -SaveToUserDir on the command line."));
+				UE_LOGF(LogSecuritySandbox, Log, "Low integrity level is configured but ShouldSaveToUserDir returned false. Low integrity level will not be set. "
+					"This is normal for Development and Test builds. If you want to test with low integrity, pass -SaveToUserDir on the command line.");
 #endif
 			}
 		}
 		else
 		{
-			UE_LOG(LogSecuritySandbox, Log, TEXT("Low integrity level disabled by config, skipping"));
+			UE_LOGF(LogSecuritySandbox, Log, "Low integrity level disabled by config, skipping");
 		}
 	}
 	else 
 	{
-		UE_LOG(LogSecuritySandbox, Warning, TEXT("Config is not available, skipping integrity level change"));
+		UE_LOGF(LogSecuritySandbox, Warning, "Config is not available, skipping integrity level change");
 	}
 }
 
@@ -147,7 +147,7 @@ void FWindowsPlatformSecuritySandbox::SetProcessMitigations()
 							ImageLoadPolicy.NoLowMandatoryLabelImages = 1;
 							if (fnSetProcessMitigationPolicy(ProcessImageLoadPolicy, &ImageLoadPolicy, sizeof(ImageLoadPolicy)))
 							{
-								UE_LOG(LogSecuritySandbox, Log, TEXT("Set process mitigations"));
+								UE_LOGF(LogSecuritySandbox, Log, "Set process mitigations");
 							}
 							else
 							{
@@ -156,7 +156,7 @@ void FWindowsPlatformSecuritySandbox::SetProcessMitigations()
 						}
 						else
 						{
-							UE_LOG(LogSecuritySandbox, Verbose, TEXT("NoLowMandatoryLabelImages already set, skipping"));
+							UE_LOGF(LogSecuritySandbox, Verbose, "NoLowMandatoryLabelImages already set, skipping");
 						}
 					}
 					else
@@ -166,23 +166,23 @@ void FWindowsPlatformSecuritySandbox::SetProcessMitigations()
 				}
 				else
 				{
-					UE_LOG(LogSecuritySandbox, Error, TEXT("Failed to resolve process mitigation exports"));
+					UE_LOGF(LogSecuritySandbox, Error, "Failed to resolve process mitigation exports");
 				}
 				FreeLibrary(hKernel32);
 			}
 			else
 			{
-				UE_LOG(LogSecuritySandbox, Error, TEXT("Failed to find kernel32.dll"));
+				UE_LOGF(LogSecuritySandbox, Error, "Failed to find kernel32.dll");
 			}
 		}
 		else
 		{
-			UE_LOG(LogSecuritySandbox, Verbose, TEXT("Process mitigations disabled by config, skipping"));
+			UE_LOGF(LogSecuritySandbox, Verbose, "Process mitigations disabled by config, skipping");
 		}
 	}
 	else
 	{
-		UE_LOG(LogSecuritySandbox, Warning, TEXT("Config is not available, skipping process mitigations"));
+		UE_LOGF(LogSecuritySandbox, Warning, "Config is not available, skipping process mitigations");
 	}
 }
 
@@ -204,7 +204,7 @@ void FWindowsPlatformSecuritySandbox::ApplyJobRestrictions()
 					BasicInfo.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
 					if (SetInformationJobObject(hJob, JobObjectBasicLimitInformation, &BasicInfo, sizeof(BasicInfo)))
 					{
-						UE_LOG(LogSecuritySandbox, Log, TEXT("Set job basic limits: 0x%X"), BasicInfo.LimitFlags);
+						UE_LOGF(LogSecuritySandbox, Log, "Set job basic limits: 0x%X", BasicInfo.LimitFlags);
 
 						// UE tries to CreateProcess by default when launching a URL to e.g. open the browser, which will fail if we block child processes.
 						bNeedsCustomHandlerForURL = true;
@@ -222,7 +222,7 @@ void FWindowsPlatformSecuritySandbox::ApplyJobRestrictions()
 					BasicUi.UIRestrictionsClass = JOB_OBJECT_UILIMIT_EXITWINDOWS | JOB_OBJECT_UILIMIT_GLOBALATOMS | JOB_OBJECT_UILIMIT_HANDLES | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS;
 					if (SetInformationJobObject(hJob, JobObjectBasicUIRestrictions, &BasicUi, sizeof(BasicUi)))
 					{
-						UE_LOG(LogSecuritySandbox, Log, TEXT("Set job UI limits: 0x%X"), BasicUi.UIRestrictionsClass);
+						UE_LOGF(LogSecuritySandbox, Log, "Set job UI limits: 0x%X", BasicUi.UIRestrictionsClass);
 					}
 					else
 					{
@@ -244,12 +244,12 @@ void FWindowsPlatformSecuritySandbox::ApplyJobRestrictions()
 		}
 		else
 		{
-			UE_LOG(LogSecuritySandbox, Verbose, TEXT("Job restrictions disabled by config, skipping"));
+			UE_LOGF(LogSecuritySandbox, Verbose, "Job restrictions disabled by config, skipping");
 		}
 	}
 	else
 	{
-		UE_LOG(LogSecuritySandbox, Warning, TEXT("Config is not available, skipping job restrictions"));
+		UE_LOGF(LogSecuritySandbox, Warning, "Config is not available, skipping job restrictions");
 	}
 }
 
@@ -260,7 +260,7 @@ void FWindowsPlatformSecuritySandbox::CustomHandlerForURL(const FString& URL, FS
 	using namespace ABI::Windows::System;
 	using namespace ABI::Windows::Foundation;
 
-	UE_LOG(LogSecuritySandbox, Log, TEXT("CustomHandlerForURL %s"), *URL);
+	UE_LOGF(LogSecuritySandbox, Log, "CustomHandlerForURL %ls", *URL);
 
 	FString LocalError;
 	if (FWindowsPlatformMisc::CoInitialize())
@@ -313,7 +313,7 @@ void FWindowsPlatformSecuritySandbox::CustomHandlerForURL(const FString& URL, FS
 
 	if (!LocalError.IsEmpty())
 	{
-		UE_LOG(LogSecuritySandbox, Warning, TEXT("CustomHandlerForURL failed: %s"), *LocalError);
+		UE_LOGF(LogSecuritySandbox, Warning, "CustomHandlerForURL failed: %ls", *LocalError);
 	}
 	if (ErrorMsg) { *ErrorMsg = LocalError; }
 }

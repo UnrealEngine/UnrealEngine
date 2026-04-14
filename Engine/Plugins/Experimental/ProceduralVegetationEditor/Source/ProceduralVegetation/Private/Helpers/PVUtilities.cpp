@@ -109,10 +109,10 @@ namespace PV::Utilities
 						SkeletalFoliageMesh->NaniteSettings.bEnabled = true;
 						SkeletalFoliageMesh->Build();
 						SkeletalFoliageMesh->MarkPackageDirty();
-						UE_LOG(LogProceduralVegetation, Warning, TEXT("Enabling Nanite for the Skeletal Mesh {%s}, its required for InstancedSkinnedMeshComponent"), *FoliageName);
+						UE_LOGF(LogProceduralVegetation, Warning, "Enabling Nanite for the Skeletal Mesh {%ls}, its required for InstancedSkinnedMeshComponent", *FoliageName);
 					}
 #else
-					UE_LOG(LogProceduralVegetation, Warning, TEXT("Instanced Skinned Mesh component only works with nanite meshes make sure nanite is enabled for mesh {%s}"), *FoliageName);
+					UE_LOGF(LogProceduralVegetation, Warning, "Instanced Skinned Mesh component only works with nanite meshes make sure nanite is enabled for mesh {%ls}", *FoliageName);
 #endif
 					
 					UInstancedSkinnedMeshComponent* InstancedComponent = NewObject<UInstancedSkinnedMeshComponent>(InParent != nullptr ? InParent->GetPackage() : GetTransientPackage(), SkeletalFoliageMesh->GetFName());

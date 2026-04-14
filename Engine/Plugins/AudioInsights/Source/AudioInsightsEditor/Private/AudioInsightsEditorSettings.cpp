@@ -273,7 +273,7 @@ bool UAudioInsightsEditorSettings::VerifyCustomEventNameEdit(const FPropertyChan
 	FAudioEventLogCustomEvents* Events = EventLogSettings.CustomCategoriesToEvents.Find(*EditedCategoryName);
 	if (Events == nullptr)
 	{
-		UE_LOG(LogAudioInsights, Warning, TEXT("Could not find category with name %s in EventLogSettings.CustomCategoriesToEvents"), **EditedCategoryName);
+		UE_LOGF(LogAudioInsights, Warning, "Could not find category with name %ls in EventLogSettings.CustomCategoriesToEvents", **EditedCategoryName);
 		return false;
 	}
 
@@ -331,7 +331,7 @@ FString* UAudioInsightsEditorSettings::GetEditedCategoryKey(const FPropertyChang
 
 	if (!MapHelper.IsValidIndex(MapIndex))
 	{
-		UE_LOG(LogAudioInsights, Warning, TEXT("Detected invalid index in CustomCategoriesToEvents TMap when trying to validate custom event log edit"));
+		UE_LOGF(LogAudioInsights, Warning, "Detected invalid index in CustomCategoriesToEvents TMap when trying to validate custom event log edit");
 		return nullptr;
 	}
 
@@ -365,7 +365,7 @@ UAudioInsightsEditorSettings::EditedEvent UAudioInsightsEditorSettings::GetEdite
 			}
 		}
 
-		UE_LOG(LogAudioInsights, Warning, TEXT("Could not locate newly added event name element in EventNames set"));
+		UE_LOGF(LogAudioInsights, Warning, "Could not locate newly added event name element in EventNames set");
 		return { nullptr };
 	}
 	else
@@ -374,7 +374,7 @@ UAudioInsightsEditorSettings::EditedEvent UAudioInsightsEditorSettings::GetEdite
 		const int32 SetIndex = SetHelper.FindInternalIndex(EditedEventIndex);
 		if (!SetHelper.IsValidIndex(SetIndex))
 		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("Detected invalid index in EventNames TSet when trying to validate custom event log edit"));
+			UE_LOGF(LogAudioInsights, Warning, "Detected invalid index in EventNames TSet when trying to validate custom event log edit");
 			return { nullptr };
 		}
 

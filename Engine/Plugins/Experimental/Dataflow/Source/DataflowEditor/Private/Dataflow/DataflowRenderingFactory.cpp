@@ -19,8 +19,8 @@ namespace UE::Dataflow
 		}
 		else
 		{
-			UE_LOG(LogChaos, Warning,
-				TEXT("Warning : Dataflow missing output renderer <%s,%s> for node %s"), 
+			UE_LOGF(LogChaos, Warning,
+				"Warning : Dataflow missing output renderer <%ls,%ls> for node %ls", 
 				*State.GetRenderKey().Get<0>(),
 				*State.GetRenderKey().Get<1>().ToString(),
 				*State.GetNodeName().ToString());
@@ -51,8 +51,8 @@ namespace UE::Dataflow
 		const FRenderKey Key = InCallbacks->GetRenderKey();
 		if (CallbackMap.Contains(Key))
 		{
-			UE_LOG(LogChaos, Warning,
-				TEXT("Warning : Dataflow output rendering callback registration conflicts with existing rendering callback (<%s,%s>)"),
+			UE_LOGF(LogChaos, Warning,
+				"Warning : Dataflow output rendering callback registration conflicts with existing rendering callback (<%ls,%ls>)",
 				*Key.Get<0>(),
 				*Key.Get<1>().ToString());
 		}
@@ -66,8 +66,8 @@ namespace UE::Dataflow
 	{
 		if (!CallbackMap.Contains(Key))
 		{
-			UE_LOG(LogChaos, Warning,
-				TEXT("Warning : Dataflow output rendering callback deregistration. Rendering callback not registered: (<%s,%s>)"),
+			UE_LOGF(LogChaos, Warning,
+				"Warning : Dataflow output rendering callback deregistration. Rendering callback not registered: (<%ls,%ls>)",
 				*Key.Get<0>(),
 				*Key.Get<1>().ToString());
 		}

@@ -47,7 +47,7 @@ EAssetCommandResult UAssetDefinition_Workspace::OpenAssets(const FAssetOpenArgs&
 			ErrorNotification.ExpireDuration = 3.0f;
 			
             FSlateNotificationManager::Get().AddNotification(ErrorNotification)->SetCompletionState(SNotificationItem::CS_Fail);
-			UE_LOG(LogAnimation, Error, TEXT("Workspace assets of this schema can no longer be saved as assets. Please delete this asset."));
+			UE_LOGF(LogAnimation, Error, "Workspace assets of this schema can no longer be saved as assets. Please delete this asset.");
 			
 			return EAssetCommandResult::Handled;
 		}

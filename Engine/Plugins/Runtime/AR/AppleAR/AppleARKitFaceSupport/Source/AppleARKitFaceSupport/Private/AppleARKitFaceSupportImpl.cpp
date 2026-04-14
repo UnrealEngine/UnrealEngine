@@ -192,7 +192,7 @@ ARConfiguration* FAppleARKitFaceSupport::ToARConfiguration(UARSessionConfig* Ses
 		const int32 SupportedFaces = [ARFaceTrackingConfiguration supportedNumberOfTrackedFaces];
 		if (RequestedFaces > SupportedFaces)
 		{
-			UE_LOG(LogAppleARKitFace, Warning, TEXT("Request to support %d tracked faces but the device only supports %d!"), RequestedFaces, SupportedFaces);
+			UE_LOGF(LogAppleARKitFace, Warning, "Request to support %d tracked faces but the device only supports %d!", RequestedFaces, SupportedFaces);
 		}
 		SessionConfiguration.maximumNumberOfTrackedFaces = FMath::Min(RequestedFaces, SupportedFaces);
 	}

@@ -118,11 +118,11 @@ namespace BuildPatchServices
 			{
 				if (FileSystem->DeleteFile(*ChunkDbFileName))
 				{
-					UE_LOG(LogChunkDbChunkSource, Display, TEXT("Chunkdb deleted upon retirement: %s"), *FPaths::GetCleanFilename(ChunkDbFileName));
+					UE_LOGF(LogChunkDbChunkSource, Display, "Chunkdb deleted upon retirement: %ls", *FPaths::GetCleanFilename(ChunkDbFileName));
 				}
 				else
 				{
-					UE_LOG(LogChunkDbChunkSource, Error, TEXT("Failed to delete chunkdb upon retirement: %s"), *ChunkDbFileName);
+					UE_LOGF(LogChunkDbChunkSource, Error, "Failed to delete chunkdb upon retirement: %ls", *ChunkDbFileName);
 				}
 			}
 		}
@@ -198,11 +198,11 @@ namespace BuildPatchServices
 				{
 					const FChunkLocation& LastChunkLocation = ChunkDbDataAccess.Header.Contents[LastChunkPartRequired];
 					RequiredChunkDbFileSize = LastChunkLocation.ByteStart + LastChunkLocation.ByteSize;
-					UE_LOG(LogChunkDbChunkSource, Log, TEXT("Truncating file %s up to chunk part %d (tracker index: %d), file size: %lld. Remaining chunk parts in tracker: %d"), *ChunkDbDataAccess.ChunkDbFileName, LastChunkPartRequired, ChunkDbDataAccess.ChunkRetiresAt[LastChunkPartRequired], RequiredChunkDbFileSize, RemainingChunkCount);
+					UE_LOGF(LogChunkDbChunkSource, Log, "Truncating file %ls up to chunk part %d (tracker index: %d), file size: %lld. Remaining chunk parts in tracker: %d", *ChunkDbDataAccess.ChunkDbFileName, LastChunkPartRequired, ChunkDbDataAccess.ChunkRetiresAt[LastChunkPartRequired], RequiredChunkDbFileSize, RemainingChunkCount);
 				}
 				else
 				{
-					UE_LOG(LogChunkDbChunkSource, Log, TEXT("Truncating file %s up to chunk part %d (tracker index: <unknown>), file size: %lld. Remaining chunk parts in tracker: %d"), *ChunkDbDataAccess.ChunkDbFileName, LastChunkPartRequired, RequiredChunkDbFileSize, RemainingChunkCount);
+					UE_LOGF(LogChunkDbChunkSource, Log, "Truncating file %ls up to chunk part %d (tracker index: <unknown>), file size: %lld. Remaining chunk parts in tracker: %d", *ChunkDbDataAccess.ChunkDbFileName, LastChunkPartRequired, RequiredChunkDbFileSize, RemainingChunkCount);
 				}
 				ChunkDbDataAccess.TruncateIfNecessary(FileSystem, RequiredChunkDbFileSize);
 			}

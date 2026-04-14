@@ -87,14 +87,14 @@ void FOnlineServicesXbl::PostInitialize()
 			const char* HttpRequestBody = nullptr;
 			HCHttpCallRequestGetRequestBodyString(args.call, &HttpRequestBody);
 
-			UE_LOG(LogOnlineServices, Verbose, TEXT("[URL]: %s %s"), UTF8_TO_TCHAR(HttpMethod), UTF8_TO_TCHAR(HttpUrl));
+			UE_LOGF(LogOnlineServices, Verbose, "[URL]: %ls %ls", UTF8_TO_TCHAR(HttpMethod), UTF8_TO_TCHAR(HttpUrl));
 			if (HttpRequestBody)
 			{
-				UE_LOG(LogOnlineServices, Verbose, TEXT("[RequestBody]: %s"), UTF8_TO_TCHAR(HttpRequestBody));
+				UE_LOGF(LogOnlineServices, Verbose, "[RequestBody]: %ls", UTF8_TO_TCHAR(HttpRequestBody));
 			}
-			UE_LOG(LogOnlineServices, Verbose, TEXT(""));
-			UE_LOG(LogOnlineServices, Verbose, TEXT("[Response]: %s"), UTF8_TO_TCHAR(args.fullResponseFormatted));
-			UE_LOG(LogOnlineServices, Verbose, TEXT(""));
+			UE_LOGF(LogOnlineServices, Verbose, "");
+			UE_LOGF(LogOnlineServices, Verbose, "[Response]: %ls", UTF8_TO_TCHAR(args.fullResponseFormatted));
+			UE_LOGF(LogOnlineServices, Verbose, "");
 		}
 	, nullptr);
 }

@@ -236,7 +236,7 @@ void UUIFrameworkWidget::LocalCreateUMGWidget(IUIFrameworkWidgetTreeOwner* InOwn
 
 		if (LocalUMGWidget)
 		{
-			UE_LOG(LogUIFramework, VeryVerbose, TEXT("UMG Widget object %s created on the client."), *LocalUMGWidget->GetName());
+			UE_LOGF(LogUIFramework, VeryVerbose, "UMG Widget object %ls created on the client.", *LocalUMGWidget->GetName());
 
 		}
 		else

@@ -92,7 +92,7 @@ namespace BuildPatchTool
 		{
 			for (int32 i = 0; i < T::NumLines; i++)
 			{
-				UE_LOG(LogBuildPatchTool, Display, TEXT("%s"), T::Text[i]);
+				UE_LOGF(LogBuildPatchTool, Display, "%ls", T::Text[i]);
 			}
 		}
 

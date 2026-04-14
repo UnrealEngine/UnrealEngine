@@ -165,7 +165,7 @@ void UDMXPixelMappingDMXLibraryViewModel::AddFixturePatchesEnsured(const TArray<
 		const FString FixturePatchOfOtherLibraryName = (*FixturePatchOfDifferentLibraryPtr) ? (*FixturePatchOfDifferentLibraryPtr)->GetName() : TEXT("Invalid Fixture Patch");
 		const FString OtherLibraryName = (*FixturePatchOfDifferentLibraryPtr) && (*FixturePatchOfDifferentLibraryPtr)->GetParentLibrary() ? (*FixturePatchOfDifferentLibraryPtr)->GetParentLibrary()->GetName() : TEXT("Invalid DMX Library");
 
-		UE_LOG(LogDMXPixelMappingEditor, Warning, TEXT("Expected DMX Library '%s', but Fixture Patch '%s' uses DMX Library '%s'"), *PreviousDMXLibraryName, *FixturePatchOfOtherLibraryName, *OtherLibraryName);
+		UE_LOGF(LogDMXPixelMappingEditor, Warning, "Expected DMX Library '%ls', but Fixture Patch '%ls' uses DMX Library '%ls'", *PreviousDMXLibraryName, *FixturePatchOfOtherLibraryName, *OtherLibraryName);
 		return;
 	}
 

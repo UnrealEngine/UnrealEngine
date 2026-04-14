@@ -394,7 +394,7 @@ UTakePreset* FTakeRecorderModule::GetPendingTake() const
 {
 	if (UE::IsSavingPackage(nullptr) || IsGarbageCollectingAndLockingUObjectHashTables())
 	{
-		UE_LOG(LogTakesCore, Verbose, TEXT("Cannot call FTakeRecorderModule::GetPendingTake while saving a package or garbage collecting."));
+		UE_LOGF(LogTakesCore, Verbose, "Cannot call FTakeRecorderModule::GetPendingTake while saving a package or garbage collecting.");
 		return nullptr;
 	}
 	return FindObject<UTakePreset>(nullptr, TEXT("/Temp/TakeRecorder/PendingTake.PendingTake"));

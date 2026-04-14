@@ -147,6 +147,6 @@ void UBinkMediaTexture::HandleMediaPlayerMediaChanged()
 
 FTextureResource* UBinkMediaTexture::CreateResource() 
 { 
-	//UE_LOG(LogBink, Log, TEXT("Create resource %s"), *this->GetName());
+	//UE_LOGF(LogBink, Log, "Create resource %ls", *this->GetName());
 	return new FBinkMediaTextureResource(this, PixelFormat); 
 }

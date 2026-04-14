@@ -110,7 +110,7 @@ FTidPacketTransport::EReadPacketResult FTidPacketTransport::ReadPacket()
 		DataSize -= sizeof(DecodedSize);
 
 		// for debugging purposes only
-		//UE_LOG(LogCore, Log, TEXT("Decompress packet (tid=%u): %u --> %u bytes"), ThreadId, DataSize, uint32(DecodedSize));
+		//UE_LOGF(LogCore, Log, "Decompress packet (tid=%u): %u --> %u bytes", ThreadId, DataSize, uint32(DecodedSize));
 
 		if (DataSize != 0)
 		{
@@ -118,7 +118,7 @@ FTidPacketTransport::EReadPacketResult FTidPacketTransport::ReadPacket()
 			int32 ResultSize = UE::Trace::Private::Decode(Packet->Data, DataSize, Dest, DecodedSize);
 			if (int32(DecodedSize) != ResultSize)
 			{
-				UE_LOG(LogCore, Error, TEXT("Unable to decompress packet; tid=%u, expected %u bytes, but decoded %d bytes!"), ThreadId, uint32(DecodedSize), ResultSize);
+				UE_LOGF(LogCore, Error, "Unable to decompress packet; tid=%u, expected %u bytes, but decoded %d bytes!", ThreadId, uint32(DecodedSize), ResultSize);
 				return EReadPacketResult::ReadError;
 			}
 
@@ -140,7 +140,7 @@ FTidPacketTransport::EReadPacketResult FTidPacketTransport::ReadPacket()
 		}
 		else // DataSize == 0
 		{
-			UE_LOG(LogCore, Warning, TEXT("Unable to decompress packet; tid=%u, expected to decompress %u bytes, but the packet is empty!"), ThreadId, uint32(DecodedSize));
+			UE_LOGF(LogCore, Warning, "Unable to decompress packet; tid=%u, expected to decompress %u bytes, but the packet is empty!", ThreadId, uint32(DecodedSize));
 		}
 	}
 	else // not encoded
@@ -158,7 +158,7 @@ FTidPacketTransport::EReadPacketResult FTidPacketTransport::ReadPacket()
 #endif // UE_TRACE_ANALYSIS_DEBUG
 
 		// for debugging purposes only
-		//UE_LOG(LogCore, Log, TEXT("Uncompressed packet (tid=%u): %u bytes"), ThreadId, DataSize);
+		//UE_LOGF(LogCore, Log, "Uncompressed packet (tid=%u): %u bytes", ThreadId, DataSize);
 
 		Thread->Buffer.Append((uint8*)(PacketBase + 1), DataSize);
 
@@ -185,7 +185,7 @@ FTidPacketTransport::EReadPacketResult FTidPacketTransport::ReadPacket()
 		uint64 PacketSerial = *GetPointer<uint64>();
 		if ((LastPacketSerial + 1) != PacketSerial)
 		{
-			UE_LOG(LogCore, Error, TEXT("Found packet with index '%llu' when '%llu' was expected."), PacketSerial, LastPacketSerial);
+			UE_LOGF(LogCore, Error, "Found packet with index '%llu' when '%llu' was expected.", PacketSerial, LastPacketSerial);
 			return EReadPacketResult::ReadError;
 		}
 		LastPacketSerial = PacketSerial;

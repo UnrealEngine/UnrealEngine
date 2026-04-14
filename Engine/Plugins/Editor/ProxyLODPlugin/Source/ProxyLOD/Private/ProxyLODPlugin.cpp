@@ -467,7 +467,7 @@ FVoxelizeMeshMerging::ComputeResolution(const FMeshProxySettings& InProxySetting
 		VoxelSize = InProxySettings.VoxelSize;
 	}
 
-	UE_LOG(LogProxyLODMeshReduction, Log, TEXT("Spatial Sampling Distance Scale used %f, and the major axis for the object bbox was %f"), VoxelSize, ObjectSize);
+	UE_LOGF(LogProxyLODMeshReduction, Log, "Spatial Sampling Distance Scale used %f, and the major axis for the object bbox was %f", VoxelSize, ObjectSize);
 	
 	return  OpenVDBTransform::createLinearTransform(VoxelSize);
 }
@@ -640,7 +640,7 @@ void FVoxelizeMeshMerging::ProxyLOD(FMeshDescriptionArrayAdapter& InSrcGeometryA
 
 	if (InSrcGeometryAdapter.polygonCount() == 0)
 	{
-		UE_LOG(LogProxyLODMeshReduction, Warning, TEXT("No static meshes input, no output mesh will be generated."));
+		UE_LOGF(LogProxyLODMeshReduction, Warning, "No static meshes input, no output mesh will be generated.");
 
 		FailedDelegate.ExecuteIfBound(InJobGUID, TEXT("ProxyLOD no input geometry"));
 
@@ -677,7 +677,7 @@ void FVoxelizeMeshMerging::ProxyLOD(FMeshDescriptionArrayAdapter& InSrcGeometryA
 
 			if (!BBox.hasVolume())
 			{
-				UE_LOG(LogProxyLODMeshReduction, Log, TEXT("Empty bounding box for all static meshes input, no output mesh will be generated."));
+				UE_LOGF(LogProxyLODMeshReduction, Log, "Empty bounding box for all static meshes input, no output mesh will be generated.");
 
 				FailedDelegate.ExecuteIfBound(InJobGUID, TEXT("ProxyLOD invalid input geometry"));
 
@@ -780,7 +780,7 @@ void FVoxelizeMeshMerging::ProxyLOD(FMeshDescriptionArrayAdapter& InSrcGeometryA
 					if (HoleRadius > .5 * BBoxMinorAxis )
 					{
 						HoleRadius = .5 * BBoxMinorAxis;
-						UE_LOG(LogProxyLODMeshReduction, Display, TEXT("Merge distance %f too large, clamped to %f."), InProxySettings.MergeDistance, float(2. * HoleRadius));
+						UE_LOGF(LogProxyLODMeshReduction, Display, "Merge distance %f too large, clamped to %f.", InProxySettings.MergeDistance, float(2. * HoleRadius));
 					}
 
 					if (HoleRadius > 0.25 * VoxelSize && MaxDilationSteps > 0)
@@ -796,7 +796,7 @@ void FVoxelizeMeshMerging::ProxyLOD(FMeshDescriptionArrayAdapter& InSrcGeometryA
 				}
 				else
 				{
-					UE_LOG(LogProxyLODMeshReduction, Warning, TEXT("Allocation Error: The objects were too large for the selected Spatial Sampling Distance"));
+					UE_LOGF(LogProxyLODMeshReduction, Warning, "Allocation Error: The objects were too large for the selected Spatial Sampling Distance");
 
 					// Make a simple cube for output.
 
@@ -1056,7 +1056,7 @@ void FVoxelizeMeshMerging::ProxyLOD(FMeshDescriptionArrayAdapter& InSrcGeometryA
 				const double BBoxMajorAxisLength = InSrcGeometryAdapter.GetBBox().extents()[InSrcGeometryAdapter.GetBBox().maxExtent()];
 				const double MaxRayLength = FMath::Max(VoxelSize, FMath::Min(RequestedMaxRay, BBoxMajorAxisLength));
 
-				UE_LOG(LogProxyLODMeshReduction, Log, TEXT("Material Distance %f used to discover textures."), float(MaxRayLength));
+				UE_LOGF(LogProxyLODMeshReduction, Log, "Material Distance %f used to discover textures.", float(MaxRayLength));
 
 				// Fire rays from the simplified mesh to the original collection of meshes 
 				// to determine a correspondence between the SrcMesh and the Simplified mesh.
@@ -1095,7 +1095,7 @@ void FVoxelizeMeshMerging::ProxyLOD(FMeshDescriptionArrayAdapter& InSrcGeometryA
 		{
 			bProxyGenerationSuccess = false;
 
-			UE_LOG(LogProxyLODMeshReduction, Warning, TEXT("UV Generation failed."));
+			UE_LOGF(LogProxyLODMeshReduction, Warning, "UV Generation failed.");
 
 			// --- Add default UVs and tangents to the mesh and add a Red Diffuse material ---
 

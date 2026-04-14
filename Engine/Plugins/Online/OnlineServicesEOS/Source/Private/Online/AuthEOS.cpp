@@ -129,7 +129,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOS::Login(FAuthLogin::Params&& Params)
 
 				if (LoginResult.IsError())
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOS::Login] Failure: LoginEASImpl %s"), *LoginResult.GetErrorValue().GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::Login] Failure: LoginEASImpl %ls", *LoginResult.GetErrorValue().GetLogString());
 					Op->SetError(MoveTemp(LoginResult.GetErrorValue()));
 				}
 				else
@@ -156,7 +156,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOS::Login(FAuthLogin::Params&& Params)
 		TDefaultErrorResult<FAuthGetExternalAuthTokenImpl> AuthTokenResult = GetExternalAuthTokenImpl(FAuthGetExternalAuthTokenImpl::Params{AccountInfoEOS->EpicAccountId});
 		if (AuthTokenResult.IsError())
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOS::Login] Failure: GetExternalAuthTokenImpl %s"), *AuthTokenResult.GetErrorValue().GetLogString());
+			UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::Login] Failure: GetExternalAuthTokenImpl %ls", *AuthTokenResult.GetErrorValue().GetLogString());
 
 			// Failed to acquire token - logout EAS.
 			LogoutEASImpl(FAuthLogoutEASImpl::Params{ AccountInfoEOS->EpicAccountId })
@@ -188,7 +188,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOS::Login(FAuthLogin::Params&& Params)
 			{
 				if (LoginResult.IsError())
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOS::Login] Failure: LoginConnectImpl %s"), *LoginResult.GetErrorValue().GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::Login] Failure: LoginConnectImpl %ls", *LoginResult.GetErrorValue().GetLogString());
 
 					LogoutEASImpl(FAuthLogoutEASImpl::Params{ AccountInfoEOS->EpicAccountId })
 					.Next([AsyncOp, Error = MoveTemp(LoginResult.GetErrorValue()), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLogoutEASImpl>&&) mutable -> void
@@ -247,7 +247,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOS::Login(FAuthLogin::Params&& Params)
 		else
 		{
 			FOnlineError CopyUserInfoError(Errors::FromEOSResult(CopyBestDisplayNameResult));
-			UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOS::Login] Failure: EOS_UserInfo_CopyBestDisplayName %s"), *CopyUserInfoError.GetLogString());
+			UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::Login] Failure: EOS_UserInfo_CopyBestDisplayName %ls", *CopyUserInfoError.GetLogString());
 
 			TPromise<void> Promise;
 			TFuture<void> Future = Promise.GetFuture();
@@ -282,7 +282,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthEOS::Login(FAuthLogin::Params&& Params)
 		AccountInfoEOS->AccountId = CreateAccountId(AccountInfoEOS->EpicAccountId, AccountInfoEOS->ProductUserId);
 		AccountInfoRegistryEOS.Register(AccountInfoEOS);
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[FAuthEOS::Login] Successfully logged in as [%s]"), *ToLogString(AccountInfoEOS->AccountId));
+		UE_LOGF(LogOnlineServices, Log, "[FAuthEOS::Login] Successfully logged in as [%ls]", *ToLogString(AccountInfoEOS->AccountId));
 		OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
 		InAsyncOp.SetResult(FAuthLogin::Result{AccountInfoEOS});
 	})
@@ -343,7 +343,7 @@ TOnlineAsyncOpHandle<FAuthLinkAccount> FAuthEOS::LinkAccount(FAuthLinkAccount::P
 	// Step 3: Handle link account result.
 	.Then([this](TOnlineAsyncOp<FAuthLinkAccount>& InAsyncOp, const EOS_Auth_LinkAccountCallbackInfo* Data)
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("[FAuthEOS::LinkAccount] EOS_Auth_LinkAccount Result: [%s]"), *LexToString(Data->ResultCode));
+		UE_LOGF(LogOnlineServices, Verbose, "[FAuthEOS::LinkAccount] EOS_Auth_LinkAccount Result: [%ls]", *LexToString(Data->ResultCode));
 
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
@@ -409,7 +409,7 @@ TOnlineAsyncOpHandle<FAuthLinkAccount> FAuthEOS::LinkAccount(FAuthLinkAccount::P
 			TDefaultErrorResult<FAuthGetExternalAuthTokenImpl> AuthTokenResult = GetExternalAuthTokenImpl(FAuthGetExternalAuthTokenImpl::Params{AccountInfoEOS->EpicAccountId});
 			if (AuthTokenResult.IsError())
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOS::LinkAccount] Failure: GetExternalAuthTokenImpl %s"), *AuthTokenResult.GetErrorValue().GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::LinkAccount] Failure: GetExternalAuthTokenImpl %ls", *AuthTokenResult.GetErrorValue().GetLogString());
 
 				// Failed to acquire token - logout EAS.
 				LogoutEASImpl(FAuthLogoutEASImpl::Params{ AccountInfoEOS->EpicAccountId })
@@ -449,7 +449,7 @@ TOnlineAsyncOpHandle<FAuthLinkAccount> FAuthEOS::LinkAccount(FAuthLinkAccount::P
 				{
 					if (LoginResult.IsError())
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOS::LinkAccount] Failure: LoginConnectImpl %s"), *LoginResult.GetErrorValue().GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::LinkAccount] Failure: LoginConnectImpl %ls", *LoginResult.GetErrorValue().GetLogString());
 
 						LogoutEASImpl(FAuthLogoutEASImpl::Params{ AccountInfoEOS->EpicAccountId })
 						.Next([AsyncOp, Error = MoveTemp(LoginResult.GetErrorValue()), Promise = MoveTemp(Promise)](TDefaultErrorResult<FAuthLogoutEASImpl>&&) mutable -> void
@@ -516,7 +516,7 @@ TOnlineAsyncOpHandle<FAuthLinkAccount> FAuthEOS::LinkAccount(FAuthLinkAccount::P
 			else
 			{
 				FOnlineError CopyUserInfoError(Errors::FromEOSResult(CopyBestDisplayNameResult));
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOS::LinkAccount] Failure: EOS_UserInfo_CopyBestDisplayName %s"), *CopyUserInfoError.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::LinkAccount] Failure: EOS_UserInfo_CopyBestDisplayName %ls", *CopyUserInfoError.GetLogString());
 
 				TPromise<void> Promise;
 				TFuture<void> Future = Promise.GetFuture();
@@ -552,14 +552,14 @@ TOnlineAsyncOpHandle<FAuthLinkAccount> FAuthEOS::LinkAccount(FAuthLinkAccount::P
 
 		if (bUserWasLoggedIn)
 		{
-			UE_LOG(LogOnlineServices, Log, TEXT("[FAuthEOS::LinkAccount] Successfully linked account. AccountId: %s"), *ToLogString(AccountInfoEOS->AccountId));
+			UE_LOGF(LogOnlineServices, Log, "[FAuthEOS::LinkAccount] Successfully linked account. AccountId: %ls", *ToLogString(AccountInfoEOS->AccountId));
 		}
 		else
 		{
 			AccountInfoEOS->LoginStatus = ELoginStatus::LoggedIn;
 			AccountInfoEOS->AccountId = CreateAccountId(AccountInfoEOS->EpicAccountId, AccountInfoEOS->ProductUserId);
 			AccountInfoRegistryEOS.Register(AccountInfoEOS);
-			UE_LOG(LogOnlineServices, Log, TEXT("[FAuthEOS::LinkAccount] Successfully logged in. AccountId: %s"), *ToLogString(AccountInfoEOS->AccountId));
+			UE_LOGF(LogOnlineServices, Log, "[FAuthEOS::LinkAccount] Successfully logged in. AccountId: %ls", *ToLogString(AccountInfoEOS->AccountId));
 			OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoEOS, AccountInfoEOS->LoginStatus });
 		}
 
@@ -635,7 +635,7 @@ TOnlineAsyncOpHandle<FAuthQueryExternalAuthToken> FAuthEOS::QueryExternalAuthTok
 				TDefaultErrorResult<FAuthGetExternalAuthTokenImpl> AuthTokenResult = GetExternalAuthTokenImpl(FAuthGetExternalAuthTokenImpl::Params{ AccountInfoEOS->EpicAccountId });
 				if (AuthTokenResult.IsError())
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthEOS::QueryExternalAuthToken] Failure: GetExternalAuthTokenImpl %s"), *AuthTokenResult.GetErrorValue().GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[FAuthEOS::QueryExternalAuthToken] Failure: GetExternalAuthTokenImpl %ls", *AuthTokenResult.GetErrorValue().GetLogString());
 					InAsyncOp.SetError(MoveTemp(AuthTokenResult.GetErrorValue()));
 					return;
 				}
@@ -690,17 +690,17 @@ TOnlineResult<FAuthGetLinkAccountContinuationId> FAuthEOS::GetLinkAccountContinu
 	const FUserScopedData* UserData = GetUserScopedData(Params.PlatformUserId);
 	if (UserData == nullptr)
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Failed to find user scoped data. PlatformUserId: %s."), __FUNCTION__, *ToLogString(Params.PlatformUserId));
+		UE_LOGF(LogOnlineServices, Verbose, "[%s]: Failed to find user scoped data. PlatformUserId: %ls.", __FUNCTION__, *ToLogString(Params.PlatformUserId));
 		return TOnlineResult<FAuthGetLinkAccountContinuationId>(Errors::NotFound());
 	}
 
 	if (!UserData->LastLoginContinuationId.IsValid())
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Failed to find valid login continuation. PlatformUserId: %s."), __FUNCTION__, *ToLogString(Params.PlatformUserId));
+		UE_LOGF(LogOnlineServices, Verbose, "[%s]: Failed to find valid login continuation. PlatformUserId: %ls.", __FUNCTION__, *ToLogString(Params.PlatformUserId));
 		return TOnlineResult<FAuthGetLinkAccountContinuationId>(Errors::NotFound());
 	}
 
-	UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Found continuation id. PlatformUserId: %s, ContinuationId: %s."), __FUNCTION__, *ToLogString(Params.PlatformUserId), *ToLogString(UserData->LastLoginContinuationId));
+	UE_LOGF(LogOnlineServices, Verbose, "[%s]: Found continuation id. PlatformUserId: %ls, ContinuationId: %ls.", __FUNCTION__, *ToLogString(Params.PlatformUserId), *ToLogString(UserData->LastLoginContinuationId));
 	return TOnlineResult<FAuthGetLinkAccountContinuationId>(FAuthGetLinkAccountContinuationId::Result{UserData->LastLoginContinuationId});
 }
 
@@ -803,7 +803,7 @@ TFuture<TArray<FAccountId>> FAuthEOS::ResolveAccountIds(const FAccountId& LocalA
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("ResolveAccountId failed to query external mapping Result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "ResolveAccountId failed to query external mapping Result=[%ls]", *LexToString(Data->ResultCode));
 			}
 		}
 		Promise.SetValue(MoveTemp(AccountIds));
@@ -894,7 +894,7 @@ TFuture<TArray<FAccountId>> FAuthEOS::ResolveAccountIds(const FAccountId& LocalA
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("ResolveAccountId failed to query external mapping Result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "ResolveAccountId failed to query external mapping Result=[%ls]", *LexToString(Data->ResultCode));
 			}
 		}
 

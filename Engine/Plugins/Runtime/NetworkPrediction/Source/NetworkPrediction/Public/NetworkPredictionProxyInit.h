@@ -27,7 +27,7 @@ void FNetworkPredictionProxy::Init(const FInitParams<ModelDef>& Params)
 		// Brand new registration. Initialize the default Archetype for this ModelDef
 		if (!FNetworkPredictionDriver<ModelDef>::GetDefaultArchetype(CachedArchetype, WorldManager->PreferredDefaultTickingPolicy()))
 		{
-			UE_LOG(LogNetworkPrediction, Error, TEXT("Unable to initialize DefaultArchetype. Skipping registration with NetworkPrediction"));
+			UE_LOGF(LogNetworkPrediction, Error, "Unable to initialize DefaultArchetype. Skipping registration with NetworkPrediction");
 			return;
 		}
 

@@ -13,7 +13,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogWindowsJpegDecoder, Log, All);
 	if (FAILED(Result))                                                              \
 	{                                                                                \
 		FText ErrorMessage = FWindowsRWHelpers::CreateErrorMessage(Result, Message); \
-		UE_LOG(LogWindowsJpegDecoder, Error, TEXT("%s"), *ErrorMessage.ToString());  \
+		UE_LOGF(LogWindowsJpegDecoder, Error, "%ls", *ErrorMessage.ToString());  \
 		return ErrorMessage;														 \
 	}
 

@@ -165,7 +165,7 @@ void UPVGrowerData::RemovePoint(TObjectPtr<UPVGrowerPrimitive> Primitive, int32 
 	}
 	else
 	{
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("Cannot find Point with BudNumber %i while removing the point"), BudNumber);
+		UE_LOGF(LogProceduralVegetation, Warning, "Cannot find Point with BudNumber %i while removing the point", BudNumber);
 	}
 }
 

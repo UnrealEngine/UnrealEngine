@@ -158,7 +158,7 @@ namespace UE::MediaIOAudioDebug
 					SecondsToDumpFor = FCString::Atoi(*Args[0]);
 				}
 
-				UE_LOG(LogMediaIOAudioDebug, Display, TEXT("Starting to dump audio for %d seconds"), SecondsToDumpFor);
+				UE_LOGF(LogMediaIOAudioDebug, Display, "Starting to dump audio for %d seconds", SecondsToDumpFor);
 
 				bProcessAudio = true;
 			}),
@@ -203,7 +203,7 @@ namespace UE::MediaIOAudioDebug
 				}
 				else
 				{
-					UE_LOG(LogMediaIOAudioDebug, Error, TEXT("Could not write wav file!"));
+					UE_LOGF(LogMediaIOAudioDebug, Error, "Could not write wav file!");
 				}
 			}
 		}
@@ -231,7 +231,7 @@ namespace UE::MediaIOAudioDebug
 				}
 				else
 				{
-					UE_LOG(LogMediaIOAudioDebug, Error, TEXT("Could not write wav file!"));
+					UE_LOGF(LogMediaIOAudioDebug, Error, "Could not write wav file!");
 				}
 			}
 		}
@@ -356,7 +356,7 @@ namespace UE::MediaIOAudioDebug
 
 				if (!DebugDump->bStarted)
 				{
-					UE_LOG(LogMediaIOAudioDebug, Display, TEXT("Finished audio dump for %s"), *DebugDump->BaseFileName);
+					UE_LOGF(LogMediaIOAudioDebug, Display, "Finished audio dump for %ls", *DebugDump->BaseFileName);
 					DebugInfoMap.Remove(BaseFileName);
 				}
 			}
@@ -376,7 +376,7 @@ namespace UE::MediaIOAudioDebug
 
 				if (!DebugDump->bStarted)
 				{
-					UE_LOG(LogMediaIOAudioDebug, Display, TEXT("Finished audio dump for %s"), *DebugDump->BaseFileName);
+					UE_LOGF(LogMediaIOAudioDebug, Display, "Finished audio dump for %ls", *DebugDump->BaseFileName);
 					DebugInfoMap.Remove(BaseFileName);
 				}
 			}

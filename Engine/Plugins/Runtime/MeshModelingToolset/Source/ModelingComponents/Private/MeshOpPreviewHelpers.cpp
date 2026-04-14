@@ -23,7 +23,7 @@ namespace UE::Private::MeshOpPreviewLocal
 		FSlateNotificationManager::Get().AddNotification(Info);
 #endif
 
-		UE_LOG(LogGeometry, Warning, TEXT("%s"), *InMessage.ToString());
+		UE_LOGF(LogGeometry, Warning, "%ls", *InMessage.ToString());
 	}
 
 	static TAutoConsoleVariable<int32> CVarOverrideMaxBackgroundTasks(

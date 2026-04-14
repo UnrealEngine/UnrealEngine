@@ -99,7 +99,7 @@ bool UTargetTagRequirementsGameplayEffectComponent::OnActiveGameplayEffectAdded(
 	}
 	else
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("UTargetTagRequirementsGameplayEffectComponent::OnGameplayEffectAdded called with ActiveGE: %s which had an invalid FActiveGameplayEffectHandle."), *ActiveGE.GetDebugString());
+		UE_LOGF(LogGameplayEffects, Error, "UTargetTagRequirementsGameplayEffectComponent::OnGameplayEffectAdded called with ActiveGE: %ls which had an invalid FActiveGameplayEffectHandle.", *ActiveGE.GetDebugString());
 	}
 
 	FGameplayTagContainer TagContainer;
@@ -113,7 +113,7 @@ void UTargetTagRequirementsGameplayEffectComponent::OnGameplayEffectRemoved(cons
 	for (TTuple<FGameplayTag, FDelegateHandle>& Pair : AllBoundEvents)
 	{
 		const bool bSuccess = ASC->UnregisterGameplayTagEvent(Pair.Value, Pair.Key, EGameplayTagEventType::NewOrRemoved);
-		UE_CLOG(!bSuccess, LogGameplayEffects, Error, TEXT("%s tried to unregister GameplayTagEvent '%s' on GameplayEffect '%s' but failed."), *GetName(), *Pair.Key.ToString(), *GetNameSafe(GetOwner()));
+		UE_CLOGF(!bSuccess, LogGameplayEffects, Error, "%ls tried to unregister GameplayTagEvent '%ls' on GameplayEffect '%ls' but failed.", *GetName(), *Pair.Key.ToString(), *GetNameSafe(GetOwner()));
 	}
 }
 

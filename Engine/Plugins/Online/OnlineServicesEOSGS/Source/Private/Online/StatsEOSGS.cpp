@@ -123,7 +123,7 @@ TOnlineAsyncOpHandle<FUpdateStats> FStatsEOSGS::UpdateStats(FUpdateStats::Params
 		{
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Stats_IngestStat failed with result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "EOS_Stats_IngestStat failed with result=[%ls]", *LexToString(Data->ResultCode));
 				InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 				return;
 			}
@@ -217,7 +217,7 @@ void FStatsEOSGS::ReadStatsFromEOSResult(const EOS_Stats_OnQueryStatsCompleteCal
 		else
 		{
 			// Put an empty stat in
-			UE_LOG(LogOnlineServices, VeryVerbose, TEXT("Value not found for stat %s, adding empty value"), *StatName);
+			UE_LOGF(LogOnlineServices, VeryVerbose, "Value not found for stat %ls, adding empty value", *StatName);
 		}
 		OutStats.Add(StatName, MoveTemp(StatValue));
 	}
@@ -245,7 +245,7 @@ TOnlineAsyncOpHandle<FQueryStats> FStatsEOSGS::QueryStats(FQueryStats::Params&& 
 		{
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Stats_QueryStats failed with result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "EOS_Stats_QueryStats failed with result=[%ls]", *LexToString(Data->ResultCode));
 				InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 				return;
 			}
@@ -295,7 +295,7 @@ TOnlineAsyncOpHandle<FBatchQueryStats> FStatsEOSGS::BatchQueryStats(FBatchQueryS
 			{
 				if (Data->ResultCode != EOS_EResult::EOS_Success)
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Stats_QueryStats failed with result=[%s]"), *LexToString(Data->ResultCode));
+					UE_LOGF(LogOnlineServices, Warning, "EOS_Stats_QueryStats failed with result=[%ls]", *LexToString(Data->ResultCode));
 					BatchQueriedUsersStats.Reset();
 					InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 					return;

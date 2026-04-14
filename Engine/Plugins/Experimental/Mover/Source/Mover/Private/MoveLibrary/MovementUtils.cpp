@@ -104,7 +104,7 @@ FVector UMovementUtils::ComputeVelocity(const FComputeVelocityParams& InParams)
 	}
 	else
 	{
-		UE_CLOG((InParams.MoveInputType == EMoveInputType::Invalid), LogMover, Warning, TEXT("Mover Compute Velocity has received an invalid input type and no velocity will be generated!"));
+		UE_CLOGF((InParams.MoveInputType == EMoveInputType::Invalid), LogMover, Warning, "Mover Compute Velocity has received an invalid input type and no velocity will be generated!");
 		return FVector::ZeroVector;
 	}
 

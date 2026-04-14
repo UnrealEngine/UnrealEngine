@@ -27,11 +27,11 @@ void UMeshPartitionEditorWorldSubsystem::ReportSectionStatus()
 	}
 	if (EditorWorld == nullptr)
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Dumping Compiled Section Status -- No Editor World Found"));
+		UE_LOGF(LogMegaMeshEditor, Warning, "Dumping Compiled Section Status -- No Editor World Found");
 		return;
 	}
 
-	UE_LOG(LogMegaMeshEditor, Warning, TEXT("Dumping Compiled Section Status for World: %s (%s)"), *EditorWorld->GetName(), *EditorWorld->GetPathName());
+	UE_LOGF(LogMegaMeshEditor, Warning, "Dumping Compiled Section Status for World: %ls (%ls)", *EditorWorld->GetName(), *EditorWorld->GetPathName());
 	FMeshPartitionWorldUpdater MeshPartitionWorldUpdater(EditorWorld, FMeshPartitionWorldUpdater::EUpdateMode::ForCompile);
 	MeshPartitionWorldUpdater.ReportSectionStatus(EditorWorld);
 }

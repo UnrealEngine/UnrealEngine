@@ -116,7 +116,7 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDesc
 			{
 				if (bLogError)
 				{
-					UE_LOG(LogMegaMeshEditor, Error, TEXT("Failed to build modifier descriptor for actor '%s' modifier '%s' : could not find property `%s`.  You may need to resave the modifier to update the properties."),
+					UE_LOGF(LogMegaMeshEditor, Error, "Failed to build modifier descriptor for actor '%ls' modifier '%ls' : could not find property `%ls`.  You may need to resave the modifier to update the properties.",
 						*InActorDescInstance.GetActorName().ToString(),
 						*ModifierIndexString,
 						*ModifierPropertyKey.ToString());
@@ -136,7 +136,7 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDesc
 	FName ModifierPathName;
 	if (!GetModifierProperty(MegaMeshModifierProperties::MegaMeshModifierPath, &ModifierPathName))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Failed to build modifier descriptor, Modifier %s has no ModifierPath in the actor descriptor."), *InActorDescInstance.GetActorName().ToString());
+		UE_LOGF(LogMegaMeshEditor, Error, "Failed to build modifier descriptor, Modifier %ls has no ModifierPath in the actor descriptor.", *InActorDescInstance.GetActorName().ToString());
 		*this = MeshPartition::FModifierDesc();
 		return;
 	}
@@ -155,7 +155,7 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDesc
 
 	if (!GetModifierProperty(MegaMeshModifierProperties::Type, &this->Type))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Failed to build modifier descriptor (no Type property)."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Failed to build modifier descriptor (no Type property).");
 		*this = MeshPartition::FModifierDesc();
 		return;
 	}
@@ -163,7 +163,7 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDesc
 	FName PriorityName;
 	if (!GetModifierProperty(MegaMeshModifierProperties::Priority, &PriorityName, false))
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Modifier %s has no Priority property, and needs to be resaved.  Until it is resaved, compiled sections will assume it has a default priority of 0.0, which may not render properly."), *InActorDescInstance.GetActorName().ToString());
+		UE_LOGF(LogMegaMeshEditor, Warning, "Modifier %ls has no Priority property, and needs to be resaved.  Until it is resaved, compiled sections will assume it has a default priority of 0.0, which may not render properly.", *InActorDescInstance.GetActorName().ToString());
 		this->Priority = 0.0;
 	}
 	else
@@ -175,7 +175,7 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDesc
 	if (!GetModifierProperty(MegaMeshModifierProperties::Class, &ModifierClassName, false))
 	{
 		// we assume modifier class version is zero if it's old enough that it hasn't recorded its class name.
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Modifier %s has no Class property, and needs to be resaved.  Until it is resaved we won't be able to detect class implementation changes (version bumps)."), *InActorDescInstance.GetActorName().ToString());
+		UE_LOGF(LogMegaMeshEditor, Warning, "Modifier %ls has no Class property, and needs to be resaved.  Until it is resaved we won't be able to detect class implementation changes (version bumps).", *InActorDescInstance.GetActorName().ToString());
 	}
 	else
 	{
@@ -185,7 +185,7 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDesc
 	this->OwnerGuid = InActorDescInstance.GetGuid();
 	if (!this->OwnerGuid.IsValid())
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Failed to build modifier descriptor (invalid OwnerGuid)."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Failed to build modifier descriptor (invalid OwnerGuid).");
 		*this = MeshPartition::FModifierDesc();
 		return;
 	}
@@ -193,7 +193,7 @@ FModifierDesc::FModifierDesc(const FWorldPartitionActorDescInstance& InActorDesc
 	this->Bounds = InActorDescInstance.GetEditorBounds();
 	if (!this->Bounds.IsValid)
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Failed to build modifier descriptor (invalid Bounds)."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Failed to build modifier descriptor (invalid Bounds).");
 		*this = MeshPartition::FModifierDesc();
 		return;
 	}
@@ -737,7 +737,7 @@ void FModifierGroup::ResolveModifierPtrs()
 		else
 		{
 			// This can be caused by the WP ActorDesc being out of sync with the files on disk, or if some change has caused actor references to fail (i.e. redirects)
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT("Could not resolve Mesh Partition modifier '%s', results will not be correct."), *ModifierDesc.ModifierPath.ToString()); 
+			UE_LOGF(LogMegaMeshEditor, Warning, "Could not resolve Mesh Partition modifier '%ls', results will not be correct.", *ModifierDesc.ModifierPath.ToString()); 
 
 			// strip the failed modifier from the group
 			ModifierDescriptors.RemoveAt(ModifierIndex);	// keep order on this list (we're currently iterating in order)
@@ -890,11 +890,11 @@ FGuid FModifierGroup::UpdateAndComputeModifierGroupHash()
 		const FGuid ModifierCacheKey = GetModifierPtr(ModifierIndex)->UpdateCacheKey();
 		ModifierCacheKeys[ModifierIndex] = ModifierCacheKey;
 
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("------ Modifier %s -- CacheKey %s"), *GetModifierPtr(ModifierIndex)->GetName(), *ModifierCacheKey.ToString());
+		UE_LOGF(LogMegaMeshEditor, Verbose, "------ Modifier %ls -- CacheKey %ls", *GetModifierPtr(ModifierIndex)->GetName(), *ModifierCacheKey.ToString());
 		ModifiersHash = FGuid::Combine(ModifiersHash, ModifierCacheKey);
 	}
 
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("---- ModifiersHash %s"), *ModifiersHash.ToString());
+	UE_LOGF(LogMegaMeshEditor, Verbose, "---- ModifiersHash %ls", *ModifiersHash.ToString());
 
 	return ModifiersHash;
 }

@@ -26,17 +26,17 @@ namespace UE::StylusInput::DebugWidget
 
 	inline void LogError(const FString& Message)
 	{
-		UE_LOG(LogStylusInputDebugWidget, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogStylusInputDebugWidget, Error, "%ls", *Message);
 	}
 
 	inline void LogWarning(const FString& Message)
 	{
-		UE_LOG(LogStylusInputDebugWidget, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogStylusInputDebugWidget, Warning, "%ls", *Message);
 	}
 
 	inline void LogVerbose(const FString& Message)
 	{
-		UE_LOG(LogStylusInputDebugWidget, Verbose, TEXT("%s"), *Message);
+		UE_LOGF(LogStylusInputDebugWidget, Verbose, "%ls", *Message);
 	}
 
 	void SStylusInputDebugWidget::Construct(const FArguments&)

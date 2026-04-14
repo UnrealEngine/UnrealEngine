@@ -40,17 +40,17 @@ namespace DisplayClusterTestUtils
 				}
 				else
 				{
-					UE_LOG(LogDisplayClusterTests, Error, TEXT("Failed to create asset"));
+					UE_LOGF(LogDisplayClusterTests, Error, "Failed to create asset");
 				}
 			}
 			else
 			{
-				UE_LOG(LogDisplayClusterTests, Error, TEXT("Failed to create package"));
+				UE_LOGF(LogDisplayClusterTests, Error, "Failed to create package");
 			}
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterTests, Error, TEXT("Failed to create factory"));
+			UE_LOGF(LogDisplayClusterTests, Error, "Failed to create factory");
 		}
 
 		UDisplayClusterBlueprint* DisplayClusterBlueprint = Cast<UDisplayClusterBlueprint>(Asset);

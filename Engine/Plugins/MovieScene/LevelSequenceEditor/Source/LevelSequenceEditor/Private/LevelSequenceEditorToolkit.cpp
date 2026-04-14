@@ -885,7 +885,7 @@ void FLevelSequenceEditorToolkit::HandleLevelSequenceWithShotsCreated(UObject* L
 	{
 		ShotDuration = ((TickResolution.MaxSeconds() / NumShots) * TickResolution).RoundToFrame().Value;
 
-		UE_LOG(LogLevelSequenceEditor, Warning, TEXT("Default shot duration: %f is too large for creating %d shots. Clamping shot duration to: %f"), ProjectSettings->DefaultDuration, NumShots, TickResolution.MaxSeconds() / NumShots);
+		UE_LOGF(LogLevelSequenceEditor, Warning, "Default shot duration: %f is too large for creating %d shots. Clamping shot duration to: %f", ProjectSettings->DefaultDuration, NumShots, TickResolution.MaxSeconds() / NumShots);
 	}
 	
 	FString FirstShotName; 

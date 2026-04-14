@@ -128,7 +128,7 @@ namespace UE::UAF
 
 		if (!ChildTraitHandle.IsValid())
 		{
-			UE_LOG(LogAnimation, Log, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The provided trait handle is not valid."));
+			UE_LOGF(LogAnimation, Log, "FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The provided trait handle is not valid.");
 			return FTraitPtr();	// Attempting to allocate a node using an invalid trait handle
 		}
 
@@ -154,7 +154,7 @@ namespace UE::UAF
 		}
 		else if (ChildTraitIndex >= NodeTemplate->GetNumTraits())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The requested trait index doesn't exist on that node descriptor."));
+			UE_LOGF(LogAnimation, Warning, "FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The requested trait index doesn't exist on that node descriptor.");
 			return FTraitPtr();	// The requested trait index doesn't exist on that node descriptor
 		}
 
@@ -212,7 +212,7 @@ namespace UE::UAF
 		
 		if (!ChildTraitHandle.IsValid())
 		{
-			UE_LOG(LogAnimation, Log, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The provided trait handle is not valid."));
+			UE_LOGF(LogAnimation, Log, "FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The provided trait handle is not valid.");
 			return FTraitPtr();	// Attempting to allocate a node using an invalid trait handle
 		}
 
@@ -241,7 +241,7 @@ namespace UE::UAF
 		}
 		else if (ChildTraitIndex >= NodeTemplate->GetNumTraits())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The requested trait index doesn't exist on that node descriptor."));
+			UE_LOGF(LogAnimation, Warning, "FExecutionContext::AllocateNodeInstance: Could not allocate node instance - The requested trait index doesn't exist on that node descriptor.");
 			return FTraitPtr();	// The requested trait index doesn't exist on that node descriptor
 		}
 
@@ -383,7 +383,7 @@ namespace UE::UAF
 		if (!TraitPtr.IsValid())
 		{
 			OutStackBinding.Reset();
-			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::GetStack: Provided trait pointer was not valid."));
+			UE_LOGF(LogAnimation, Warning, "FExecutionContext::GetStack: Provided trait pointer was not valid.");
 			return false;
 		}
 
@@ -401,7 +401,7 @@ namespace UE::UAF
 	{
 		if (!Binding.IsValid())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::PushScopedInterfaceImpl: Cannot push scoped interface - Provided trait binding is not valid."));
+			UE_LOGF(LogAnimation, Warning, "FExecutionContext::PushScopedInterfaceImpl: Cannot push scoped interface - Provided trait binding is not valid.");
 			return;	// Don't queue invalid pointers
 		}
 
@@ -441,7 +441,7 @@ namespace UE::UAF
 	{
 		if (!Binding.IsValid())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::PopScopedInterfaceImpl: Cannot pop scoped interface - Provided trait binding is not valid."));
+			UE_LOGF(LogAnimation, Warning, "FExecutionContext::PopScopedInterfaceImpl: Cannot pop scoped interface - Provided trait binding is not valid.");
 			return false;
 		}
 
@@ -471,7 +471,7 @@ namespace UE::UAF
 	{
 		if (!StackBinding.IsValid())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("FExecutionContext::PopStackScopedInterfaces: Cannot pop scoped interfaces - Provided stack binding is not valid."));
+			UE_LOGF(LogAnimation, Warning, "FExecutionContext::PopStackScopedInterfaces: Cannot pop scoped interfaces - Provided stack binding is not valid.");
 			return false;
 		}
 

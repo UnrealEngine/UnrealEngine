@@ -183,7 +183,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Invalid point index : %d"), InPointIndex);
+			UE_LOGF(LogPCG, Error, "Invalid point index : %d", InPointIndex);
 			static typename TPCGPointNativeProperty<Property>::Type Invalid;
 			return Invalid;
 		}

@@ -115,7 +115,7 @@ namespace Metasound::Engine
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to load referenced asset %s from asset %s"), *AssetRef.Path.ToString(), *InMetaSound.GetPathName());
+					UE_LOGF(LogMetaSound, Error, "Failed to load referenced asset %ls from asset %ls", *AssetRef.Path.ToString(), *InMetaSound.GetPathName());
 				}
 			}
 		}
@@ -264,7 +264,7 @@ namespace Metasound::Engine
 						continue;
 					}
 
-					UE_LOG(LogMetaSound, Error, TEXT("Referenced asset \"%s\", referenced from \"%s\", is not convertible to FMetasoundAssetBase"), *Object->GetPathName(), *InMetaSound.GetPathName());
+					UE_LOGF(LogMetaSound, Error, "Referenced asset \"%ls\", referenced from \"%ls\", is not convertible to FMetasoundAssetBase", *Object->GetPathName(), *InMetaSound.GetPathName());
 				}
 			}
 
@@ -323,7 +323,7 @@ namespace Metasound::Engine
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("PreSaveAsset for MetaSound: (%s) is doing nothing because InSaveContext.IsCooking, IsRunningCommandlet, and FApp::CanEverRenderAudio were all false")
+				UE_LOGF(LogMetaSound, Warning, "PreSaveAsset for MetaSound: (%ls) is doing nothing because InSaveContext.IsCooking, IsRunningCommandlet, and FApp::CanEverRenderAudio were all false"
 					, *InMetaSound.GetOwningAssetName());
 			}
 #endif // WITH_EDITORONLY_DATA
@@ -356,7 +356,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				{
 					// Versioning asset is applied after async load of soft object
 					// references to ensure document properties are ready for versioning.
-					UE_LOG(LogMetaSound, Display, TEXT("Delaying asset versioning due to need to async load soft references for MetaSound %s"), *InMetaSound.GetOwningAssetName());
+					UE_LOGF(LogMetaSound, Display, "Delaying asset versioning due to need to async load soft references for MetaSound %ls", *InMetaSound.GetOwningAssetName());
 					IMetaSoundAssetManager::GetChecked().RequestAsyncLoadReferencedAssets(InMetaSound, &ReferenceAssetClassCache); 
 				}
 

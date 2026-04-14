@@ -1342,7 +1342,7 @@ bool FMetalCompilerToolchain::CompileMetalShader(FMetalShaderBytecodeJob& Job, F
 
 bool FMetalCompilerToolchain::StripMetalLib(EAppleSDKType SDK, const FString& InMetalLibFilePath, const FString& OutMetalLibFilePath, const bool bStripTypes) const
 {
-	UE_LOG(LogMetalShaderCompiler, Display, TEXT("Stripping lib %s Size: %lld"), *InMetalLibFilePath, IFileManager::Get().FileSize(*InMetalLibFilePath));
+	UE_LOGF(LogMetalShaderCompiler, Display, "Stripping lib %ls Size: %lld", *InMetalLibFilePath, IFileManager::Get().FileSize(*InMetalLibFilePath));
 	
 	FString StripTypesArg = bStripTypes ? FString(TEXT("-T")) : FString(); 
 	
@@ -1356,16 +1356,16 @@ bool FMetalCompilerToolchain::StripMetalLib(EAppleSDKType SDK, const FString& In
 	
 	if (!bSuccess || ReturnCode != 0)
 	{
-		UE_LOG(LogShaders, Error, TEXT("Stripping failed: metallib failed with code %d: %s %s"), ReturnCode, *Results, *Errors);
+		UE_LOGF(LogShaders, Error, "Stripping failed: metallib failed with code %d: %ls %ls", ReturnCode, *Results, *Errors);
 		return false;
 	}
 	
 	int64 FileSize = IFileManager::Get().FileSize(*OutMetalLibFilePath);
 	if (FileSize <= 0)
 	{
-		UE_LOG(LogShaders, Error, TEXT("Stripping failed: metallib size == %lld: %s"), FileSize, *OutMetalLibFilePath);
+		UE_LOGF(LogShaders, Error, "Stripping failed: metallib size == %lld: %ls", FileSize, *OutMetalLibFilePath);
 		return false;
 	}
-	UE_LOG(LogMetalShaderCompiler, Display, TEXT("Stripped size of %s Size: %lld"), *OutMetalLibFilePath, FileSize);
+	UE_LOGF(LogMetalShaderCompiler, Display, "Stripped size of %ls Size: %lld", *OutMetalLibFilePath, FileSize);
 	return true;
 }

@@ -32,7 +32,7 @@ namespace UE::LevelSnapshots::Foliage::Private
 			UFoliageType* FoliageType = AssetIt->Key.LoadSynchronous();
 			if (!FoliageType)
 			{
-				UE_LOG(LogLevelSnapshots, Warning, TEXT("Foliage type %s is missing. Component %s will not be restored."), *AssetIt->Key.ToString(), *FoliageInfoData.GetComponentName().Get(NAME_None).ToString());
+				UE_LOGF(LogLevelSnapshots, Warning, "Foliage type %ls is missing. Component %ls will not be restored.", *AssetIt->Key.ToString(), *FoliageInfoData.GetComponentName().Get(NAME_None).ToString());
 				continue;
 			}
 
@@ -86,7 +86,7 @@ namespace UE::LevelSnapshots::Foliage::Private
 			UFoliageType* FoliageType = InstanceData.FindOrRecreateSubobject(FoliageActor);
 			if (!FoliageType)
 			{
-				UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to recreate foliage type. Skipping..."));
+				UE_LOGF(LogLevelSnapshots, Error, "Failed to recreate foliage type. Skipping...");
 				continue;
 			}
 
@@ -110,7 +110,7 @@ namespace UE::LevelSnapshots::Foliage::Private
 			bWasPartiallyRestored = true;
 			if (!InstanceData.ApplyToFoliageType(Archive, FoliageType))
 			{
-				UE_LOG(LogLevelSnapshots, Warning, TEXT("Skipping restoration of foliage item due to errors."));
+				UE_LOGF(LogLevelSnapshots, Warning, "Skipping restoration of foliage item due to errors.");
 				continue;
 			}
 				
@@ -157,7 +157,7 @@ namespace UE::LevelSnapshots::Foliage::Private
 		const bool bIsSafeData = Archive.CustomVer(FSnapshotCustomVersion::GUID) < FSnapshotCustomVersion::CustomSubobjectSoftObjectPathRefactor;
 		if (bIsSafeData || ensureMsgf(CVarAllowFoliageDataPre5dot1.GetValueOnGameThread(), TEXT("This check was already supposed to have happened in FFoliageSupport's IActorSnapshotFilter implementation")))
 		{
-			UE_CLOG(!bIsSafeData, LogLevelSnapshots, Warning, TEXT("Data saved before 5.1 may crash the editor (unlikely)."));
+			UE_CLOGF(!bIsSafeData, LogLevelSnapshots, Warning, "Data saved before 5.1 may crash the editor (unlikely).");
 			
 			const FFoliageRestorationInfo RestorationInfo = FFoliageRestorationInfo::From(FoliageActor, SelectedProperties, bWasRecreated);
 			const TMap<FName, UFoliageType*> PreexistingComponentToFoliageType = BuildComponentToFoliageType(FoliageActor);
@@ -166,7 +166,7 @@ namespace UE::LevelSnapshots::Foliage::Private
 		}
 		else
 		{
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Use \"LevelSnapshots.DangerousAllowFoliageDataPre5dot1 true\" to enable restoring foliage data from before 5.2 (may crash)."));
+			UE_LOGF(LogLevelSnapshots, Warning, "Use \"LevelSnapshots.DangerousAllowFoliageDataPre5dot1 true\" to enable restoring foliage data from before 5.2 (may crash).");
 		}
 	}
 }

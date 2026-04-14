@@ -1712,7 +1712,7 @@ bool SNiagaraBaselineViewport::AddBaseline(UNiagaraEffectType* EffectType)
 		{
 			if (System->bFixedBounds == false)
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Niagara System shouldn't be used as a perf baseline as it does not have fixed bounds. %s"), *System->GetName());
+				UE_LOGF(LogNiagaraEditor, Warning, "Niagara System shouldn't be used as a perf baseline as it does not have fixed bounds. %ls", *System->GetName());
 			}
 
 			//Also generate the baseline actor in the preview world.
@@ -1725,7 +1725,7 @@ bool SNiagaraBaselineViewport::AddBaseline(UNiagaraEffectType* EffectType)
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Baseline Niagara System missing!. Effect Type: %s"), *EffectType->GetName());
+			UE_LOGF(LogNiagaraEditor, Warning, "Baseline Niagara System missing!. Effect Type: %ls", *EffectType->GetName());
 			return false;
 		}
 	}

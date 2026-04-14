@@ -43,7 +43,7 @@ namespace ElectraHTTPStreamGeneric
 {
 	void LogError(const FString& Message)
 	{
-		UE_LOG(LogElectraHTTPStream, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogElectraHTTPStream, Error, "%ls", *Message);
 	}
 }
 
@@ -653,7 +653,7 @@ bool FElectraHTTPStreamGeneric::Initialize(const Electra::FParamDict& InOptions)
 	Thread = FRunnableThread::Create(this, TEXT("ElectraHTTPStream"), 128 * 1024, TPri_Normal);
 	if (!Thread)
 	{
-		UE_LOG(LogElectraHTTPStream, Error, TEXT("Failed to create the ElectraHTTPStream worker thread"));
+		UE_LOGF(LogElectraHTTPStream, Error, "Failed to create the ElectraHTTPStream worker thread");
 		return false;
 	}
 	return true;

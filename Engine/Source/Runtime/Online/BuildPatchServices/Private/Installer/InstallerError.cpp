@@ -158,11 +158,11 @@ namespace BuildPatchServices
 			RegisteredDelegates.GenerateValueArray(DelegatesToCall);
 			if (IsCancelled())
 			{
-				UE_LOG(LogBuildPatchServices, Log, TEXT("EBuildPatchInstallError::%s %s"), LexToString(ErrorType), *ErrorCode);
+				UE_LOGF(LogBuildPatchServices, Log, "EBuildPatchInstallError::%ls %ls", LexToString(ErrorType), *ErrorCode);
 			}
 			else
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("EBuildPatchInstallError::%s %s"), LexToString(ErrorType), *ErrorCode);
+				UE_LOGF(LogBuildPatchServices, Error, "EBuildPatchInstallError::%ls %ls", LexToString(ErrorType), *ErrorCode);
 			}
 		}
 		ThreadLockCs.Unlock();

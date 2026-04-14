@@ -264,7 +264,7 @@ bool FGameplayCueNotify_PlacementInfo::FindSpawnTransform(const FGameplayCueNoti
 		// This can happen if the target actor if destroyed out from under us.  We could alternatively pass the actor down, from ::GameplayCueFinishedCallback.
 		// Right now it seems to make more sense to skip spawning more stuff in this case.  As the OnRemove effects will spawn if the GC OnRemove is actually broadcasted "naturally".
 		// The actor dieing and forcing the OnRemove event is more of a "please cleanup everything" event. This could be changed in the future.
-		UE_LOG(LogGameplayCueNotify, Log, TEXT("GameplayCueNotify: Failed to find spawn transform for gameplay cue notify [%s]."), *CueParameters.MatchedTagName.ToString());
+		UE_LOGF(LogGameplayCueNotify, Log, "GameplayCueNotify: Failed to find spawn transform for gameplay cue notify [%ls].", *CueParameters.MatchedTagName.ToString());
 	}
 
 	return bSetTransform;
@@ -1021,7 +1021,7 @@ void FGameplayCueNotify_BurstEffects::ExecuteEffects(const FGameplayCueNotify_Sp
 {
 	if (!SpawnContext.World)
 	{
-		UE_LOG(LogGameplayCueNotify, Error, TEXT("GameplayCueNotify: Trying to execute Burst effects with a NULL world."));
+		UE_LOGF(LogGameplayCueNotify, Error, "GameplayCueNotify: Trying to execute Burst effects with a NULL world.");
 		return;
 	}
 
@@ -1072,7 +1072,7 @@ void FGameplayCueNotify_LoopingEffects::StartEffects(const FGameplayCueNotify_Sp
 {
 	if (!SpawnContext.World)
 	{
-		UE_LOG(LogGameplayCueNotify, Error, TEXT("GameplayCueNotify: Trying to start Looping effects with a NULL world."));
+		UE_LOGF(LogGameplayCueNotify, Error, "GameplayCueNotify: Trying to start Looping effects with a NULL world.");
 		return;
 	}
 

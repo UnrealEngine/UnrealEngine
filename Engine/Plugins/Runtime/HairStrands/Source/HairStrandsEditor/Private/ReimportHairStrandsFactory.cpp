@@ -161,7 +161,7 @@ namespace ReimportGroomAssetHelpers
 			}
 			else
 			{
-				UE_LOG(LogReimportHairStrandsFactory, Error, TEXT("Failed to reimport groom asset."));
+				UE_LOGF(LogReimportHairStrandsFactory, Error, "Failed to reimport groom asset.");
 			}
 
 			return ReimportedHair;
@@ -278,14 +278,14 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 		SourceGroomCache = Cast<UGroomCache>(Obj);
 		if (!SourceGroomCache)
 		{
-			UE_LOG(LogReimportHairStrandsFactory, Error, TEXT(" Not the correct asset type to reimport."));
+			UE_LOGF(LogReimportHairStrandsFactory, Error, " Not the correct asset type to reimport.");
 			return EReimportResult::Failed;
 		}
 
 		UGroomCacheImportData* GroomCacheImportData = Cast<UGroomCacheImportData>(SourceGroomCache->AssetImportData);
 		if (!GroomCacheImportData)
 		{
-			UE_LOG(LogReimportHairStrandsFactory, Error, TEXT("Asset import data missing."));
+			UE_LOGF(LogReimportHairStrandsFactory, Error, "Asset import data missing.");
 			return EReimportResult::Failed;
 		}
 
@@ -298,13 +298,13 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 		if (!HairAsset)
 		{
 			// In case where the associated GroomAsset is not found
-			UE_LOG(LogReimportHairStrandsFactory, Error, TEXT("Associated groom asset missing."));
+			UE_LOGF(LogReimportHairStrandsFactory, Error, "Associated groom asset missing.");
 			return EReimportResult::Failed;
 		}
 	}
 	else if (!HairAsset->AssetImportData)
 	{
-		UE_LOG(LogReimportHairStrandsFactory, Error, TEXT("Asset import data missing."));
+		UE_LOGF(LogReimportHairStrandsFactory, Error, "Asset import data missing.");
 		return EReimportResult::Failed;
 	}
 	else
@@ -339,7 +339,7 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 	TSharedPtr<IGroomTranslator> SelectedTranslator = GetTranslator(CurrentFilename);
 	if (!SelectedTranslator.IsValid())
 	{
-		UE_LOG(LogReimportHairStrandsFactory, Error, TEXT("File format not supported."));
+		UE_LOGF(LogReimportHairStrandsFactory, Error, "File format not supported.");
 		return EReimportResult::Failed;
 	}
 
@@ -356,7 +356,7 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 		FHairDescription HairDescription;
 		if (!SelectedTranslator->Translate(CurrentFilename, HairDescription, GroomReimportOptions->ConversionSettings, &AnimInfo))
 		{
-			UE_LOG(LogReimportHairStrandsFactory, Error, TEXT("Error translating file %s."), *CurrentFilename);
+			UE_LOGF(LogReimportHairStrandsFactory, Error, "Error translating file %ls.", *CurrentFilename);
 			return EReimportResult::Failed;
 		}
 
@@ -423,12 +423,12 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 			// Display Warning and error in log to not break automatic import flow
 			if (EnumHasAnyFlags(ImportStatus.Status, EHairDescriptionStatus::Error))
 			{
-				UE_LOG(LogReimportHairStrandsFactory, Error, TEXT("Error during groom reimport (file %s) : %s"), *CurrentFilename, *GetGroomImportStatusText(ImportStatus, false /*bAddPrefix*/).ToString());
+				UE_LOGF(LogReimportHairStrandsFactory, Error, "Error during groom reimport (file %ls) : %ls", *CurrentFilename, *GetGroomImportStatusText(ImportStatus, false /*bAddPrefix*/).ToString());
 				return EReimportResult::Failed;
 			}
 			else if (EnumHasAnyFlags(ImportStatus.Status, EHairDescriptionStatus::Warning))
 			{
-				UE_LOG(LogReimportHairStrandsFactory, Warning, TEXT("Warning during groom reimport (file %s) : %s"), *CurrentFilename, *GetGroomImportStatusText(ImportStatus, false /*bAddPrefix*/).ToString());
+				UE_LOGF(LogReimportHairStrandsFactory, Warning, "Warning during groom reimport (file %ls) : %ls", *CurrentFilename, *GetGroomImportStatusText(ImportStatus, false /*bAddPrefix*/).ToString());
 			}
 		}
 	}
@@ -438,7 +438,7 @@ EReimportResult::Type UReimportHairStrandsFactory::Reimport(UObject* Obj)
 	FHairDescription HairDescription;
 	if (!SelectedTranslator->Translate(CurrentFilename, HairDescription, GroomReimportOptions->ConversionSettings))
 	{
-		UE_LOG(LogReimportHairStrandsFactory, Error, TEXT("Error translating file %s."), *CurrentFilename);
+		UE_LOGF(LogReimportHairStrandsFactory, Error, "Error translating file %ls.", *CurrentFilename);
 		return EReimportResult::Failed;
 	}
 

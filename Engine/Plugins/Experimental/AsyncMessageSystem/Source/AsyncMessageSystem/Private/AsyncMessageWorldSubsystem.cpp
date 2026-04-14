@@ -68,7 +68,7 @@ void UAsyncMessageWorldSubsystem::InitMessageSystem()
 {
 	check(!MessageSystem.IsValid());
 	
-	UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] Init world message system for world '%s'"), __func__, *GetNameSafe(GetWorld()));
+	UE_LOGF(LogAsyncMessageSystem, Verbose, "[%s] Init world message system for world '%ls'", __func__, *GetNameSafe(GetWorld()));
 
 	MessageSystem = FAsyncMessageSystemBase::CreateMessageSystem<FAsyncGameplayMessageSystem>(GetWorld());
 }
@@ -77,7 +77,7 @@ void UAsyncMessageWorldSubsystem::ShutdownMessageSystem()
 {
 	if (ensure(MessageSystem.IsValid()))
 	{
-		UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] Shutdown world message system for world '%s'"), __func__, *GetNameSafe(GetWorld()));
+		UE_LOGF(LogAsyncMessageSystem, Verbose, "[%s] Shutdown world message system for world '%ls'", __func__, *GetNameSafe(GetWorld()));
 		
 		MessageSystem->Shutdown();
 		

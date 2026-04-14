@@ -109,7 +109,7 @@ bool FDMXProtocolSACN::RegisterInputPort(const TSharedRef<FDMXInputPort, ESPMode
 
 	if (!Receiver.IsValid())
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Could not create sACN receiver for input port %s"), *InputPort->GetPortName());
+		UE_LOGF(LogDMXProtocol, Warning, "Could not create sACN receiver for input port %ls", *InputPort->GetPortName());
 
 		return false;
 	}
@@ -171,7 +171,7 @@ TArray<TSharedPtr<IDMXSender>> FDMXProtocolSACN::RegisterOutputPort(const TShare
 	{
 		if (OutputPort->GetDestinationAddresses().Num() == 0)
 		{
-			UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create DMX Protocol sACN Sender for Output Port '%s'. Port is set to Unicast, but does not specify any Destination Addresses."), *OutputPort->GetPortName());
+			UE_LOGF(LogDMXProtocol, Warning, "Cannot create DMX Protocol sACN Sender for Output Port '%ls'. Port is set to Unicast, but does not specify any Destination Addresses.", *OutputPort->GetPortName());
 		}
 
 		for (const FString& UnicastAddress : OutputPort->GetDestinationAddresses())
@@ -193,7 +193,7 @@ TArray<TSharedPtr<IDMXSender>> FDMXProtocolSACN::RegisterOutputPort(const TShare
 	else
 	{
 		// Invalid Communication Type
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create DMX Protocol sACN Sender. The communication type specified is not supported."));
+		UE_LOGF(LogDMXProtocol, Warning, "Cannot create DMX Protocol sACN Sender. The communication type specified is not supported.");
 	}
 
 	if (NewSenders.Num() > 0)
@@ -202,7 +202,7 @@ TArray<TSharedPtr<IDMXSender>> FDMXProtocolSACN::RegisterOutputPort(const TShare
 	}
 	else
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Could not create sACN sender for Output Port '%s'"), *OutputPort->GetPortName());
+		UE_LOGF(LogDMXProtocol, Warning, "Could not create sACN sender for Output Port '%ls'", *OutputPort->GetPortName());
 	}
 
 	return NewSenders;

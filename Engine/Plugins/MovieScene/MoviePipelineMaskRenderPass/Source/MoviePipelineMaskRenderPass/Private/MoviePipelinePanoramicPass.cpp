@@ -592,7 +592,7 @@ void UMoviePipelinePanoramicPass::RenderSample_GameThreadImpl(const FMoviePipeli
 					if (!bHasWarnedSettings)
 					{
 						bHasWarnedSettings = true;
-						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Panoramic Renders do not support TAA/TSR without enabling bAllocateHistoryPerPane! Forcing AntiAliasing off."));
+						UE_LOGF(LogMovieRenderPipeline, Warning, "Panoramic Renders do not support TAA/TSR without enabling bAllocateHistoryPerPane! Forcing AntiAliasing off.");
 					}
 					
 					InOutSampleState.AntiAliasingMethod = EAntiAliasingMethod::AAM_None;

@@ -481,7 +481,7 @@ TSharedPtr<const UE::Dataflow::FCompiledGraph> UDataflow::CompileGraphIfNeeded()
 		if (UE::Dataflow::FCompiler::Compile(Params, Results))
 		{
 			CompiledGraphs = Results.GetCompiledGraphs();
-			UE_LOG(LogTemp, Warning, TEXT("Dataflow Compiled : time = %.3f ms (%d compiled graphs)"), (float)Results.GetCompilationTimeMs(), CompiledGraphs.Num());
+			UE_LOGF(LogTemp, Warning, "Dataflow Compiled : time = %.3f ms (%d compiled graphs)", (float)Results.GetCompilationTimeMs(), CompiledGraphs.Num());
 		}
 		else
 		{

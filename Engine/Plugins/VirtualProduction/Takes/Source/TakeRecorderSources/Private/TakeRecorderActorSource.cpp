@@ -268,7 +268,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 		if (!CVarTakeRecorderAllowPossessablePIEObjects->GetBool() &&
 			Target->GetWorld()->WorldType != EWorldType::Editor && GEditor && !GEditor->ObjectsThatExistInEditorWorld.Get(Target.Get()))
 		{
-			UE_LOG(LogTakesCore, Warning, TEXT("Attempted to record an actor that does not exist in the editor world to a possessable. Forcing recording of %s as a Spawnable so that the resulting binding is not broken!"), *Target->GetName());
+			UE_LOGF(LogTakesCore, Warning, "Attempted to record an actor that does not exist in the editor world to a possessable. Forcing recording of %ls as a Spawnable so that the resulting binding is not broken!", *Target->GetName());
 			RecordType = ETakeRecorderActorRecordType::Spawnable;
 		}
 		else
@@ -326,8 +326,8 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PreRecording(ULevelSequen
 
 		if (!ActorSerializer.OpenForWrite(FileName, Header, Error))
 		{
-			//UE_LOG(LogFrameTransport, Error, TEXT("Cannot open frame debugger cache %s. Failed to create archive."), *InFilename);
-			UE_LOG(ActorSerialization, Warning, TEXT("Error Opening Actor Sequencer File: Subject '%s' Error '%s'"), *ObjectBindingName, *Error.ToString());
+			//UE_LOGF(LogFrameTransport, Error, "Cannot open frame debugger cache %ls. Failed to create archive.", *InFilename);
+			UE_LOGF(ActorSerialization, Warning, "Error Opening Actor Sequencer File: Subject '%ls' Error '%ls'", *ObjectBindingName, *Error.ToString());
 		}
 
 	}
@@ -396,7 +396,7 @@ void UTakeRecorderActorSource::StartRecording(const FTimecode& InSectionStartTim
 	{
 		if (!Recorder)
 		{
-			UE_LOG(LogTakesCore, Error, TEXT("Start Recording: Actor source %s has an invalid recorder."), *Target.GetAssetName());
+			UE_LOGF(LogTakesCore, Error, "Start Recording: Actor source %ls has an invalid recorder.", *Target.GetAssetName());
 			continue;
 		}
 		// The Frame Number is the sequence time we should record into, but we want to get
@@ -601,7 +601,7 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 			}
 			else 
 			{
-				UE_LOG(LogTakesCore, Warning, TEXT("Unable to find property %s. Cannot record."), *ObjectToRecord->GetName()); 
+				UE_LOGF(LogTakesCore, Warning, "Unable to find property %ls. Cannot record.", *ObjectToRecord->GetName()); 
 			}
 		}
 	}
@@ -616,7 +616,7 @@ void UTakeRecorderActorSource::CreateSectionRecordersRecursive(UObject* ObjectTo
 		}
 		else
 		{
-			UE_LOG(LogTakesCore, Warning, TEXT("Attempted to resolve soft object path %s but failed, skipping entire child hierarchy for recording. This is likely because the object only exists at edit time. Ideally we would filter out these and not create entries in the Property Map, but they may want to record editor-only objects at edit time."), 
+			UE_LOGF(LogTakesCore, Warning, "Attempted to resolve soft object path %ls but failed, skipping entire child hierarchy for recording. This is likely because the object only exists at edit time. Ideally we would filter out these and not create entries in the Property Map, but they may want to record editor-only objects at edit time.", 
 				*Child->RecordedObject.ToString());
 		}
 	}
@@ -656,7 +656,7 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 	{
 		if (Target.IsValid() && AddedComponent.IsValid())
 		{
-			UE_LOG(LogTakesCore, Log, TEXT("Detected newly added component %s on Actor %s, beginning to record component's properties now."), *AddedComponent->GetReadableName(), *Target->GetName());
+			UE_LOGF(LogTakesCore, Log, "Detected newly added component %ls on Actor %ls, beginning to record component's properties now.", *AddedComponent->GetReadableName(), *Target->GetName());
 			TSet<UMovieSceneTrackRecorder*> PreviousTrackRecorders = TSet<UMovieSceneTrackRecorder*>(TrackRecorders);
 
 			// We should create a new property map attached to the right parent, and then initialize it using existing flow. This works for Possessables too as it will throw a warning that
@@ -672,7 +672,7 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 			}
 			else
 			{
-				UE_LOG(LogTakesCore, Log, TEXT("A component %s was added to actor %s at runtime but we couldn't find the property map for the parent. Is the parent no longer valid?"), *AddedComponent->GetName(), *Target->GetName());
+				UE_LOGF(LogTakesCore, Log, "A component %ls was added to actor %ls at runtime but we couldn't find the property map for the parent. Is the parent no longer valid?", *AddedComponent->GetName(), *Target->GetName());
 			}
 
 			// Create the Property Map
@@ -707,7 +707,7 @@ void UTakeRecorderActorSource::TickRecording(const FQualifiedFrameTime& CurrentS
 	{
 		if (Target.IsValid() && RemovedComponent.IsValid())
 		{
-			UE_LOG(LogTakesCore, Log, TEXT("Detected removed component %s on Actor %s, stopping recording of component's properties now."), *RemovedComponent->GetReadableName(), *Target->GetName());
+			UE_LOGF(LogTakesCore, Log, "Detected removed component %ls on Actor %ls, stopping recording of component's properties now.", *RemovedComponent->GetReadableName(), *Target->GetName());
 			// sequencer-todo: notify the spawn track that no more data is needed for this without actually removing the object from the template/cdo
 		}
 	}
@@ -731,7 +731,7 @@ void UTakeRecorderActorSource::StopRecording(ULevelSequence* InSequence)
 	{
 		if (!TrackRecorder)
 		{
-			UE_LOG(LogTakesCore, Error, TEXT("Stop Recording: Actor source %s has an invalid recorder."), *Target.GetAssetName());
+			UE_LOGF(LogTakesCore, Error, "Stop Recording: Actor source %ls has an invalid recorder.", *Target.GetAssetName());
 			continue;
 		}
 		TrackRecorder->StopRecording();
@@ -855,7 +855,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderActorSource::PostRecording(ULevelSeque
 	{
 		if (!SectionRecorder)
 		{
-			UE_LOG(LogTakesCore, Error, TEXT("Post Recording: Actor source %s has an invalid section recorder."), *Target.GetAssetName());
+			UE_LOGF(LogTakesCore, Error, "Post Recording: Actor source %ls has an invalid section recorder.", *Target.GetAssetName());
 			continue;
 		}
 		
@@ -976,7 +976,7 @@ void UTakeRecorderActorSource::PostProcessTrackRecorders(ULevelSequence* InSeque
 	{
 		if (!TrackRecorder)
 		{
-			UE_LOG(LogTakesCore, Error, TEXT("Post Process Track Recorders: Actor source %s has an invalid recorder."), *Target.GetAssetName());
+			UE_LOGF(LogTakesCore, Error, "Post Process Track Recorders: Actor source %ls has an invalid recorder.", *Target.GetAssetName());
 			continue;
 		}
 		AActor* SourceActor = Cast<AActor>(TrackRecorder->GetSourceObject());
@@ -1010,7 +1010,7 @@ void UTakeRecorderActorSource::PostProcessTrackRecorders(ULevelSequence* InSeque
 	{
 		if (!TrackRecorder)
 		{
-			UE_LOG(LogTakesCore, Error, TEXT("Post Process Track Recorders: Actor source %s has an invalid recorder."), *Target.GetAssetName());
+			UE_LOGF(LogTakesCore, Error, "Post Process Track Recorders: Actor source %ls has an invalid recorder.", *Target.GetAssetName());
 			continue;
 		}
 		
@@ -1110,7 +1110,7 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 	// Possessables can't have objects dynamically added so if this is a new object and they don't have them, warn the user.
 	if (GetRecordToPossessable())
 	{
-		UE_LOG(LogTakesCore, Warning, TEXT("Actor %s had dynamically added component at runtime (%s) but this cannot be saved because we are recording to a possessable, component binding will be broken!"),
+		UE_LOGF(LogTakesCore, Warning, "Actor %ls had dynamically added component at runtime (%ls) but this cannot be saved because we are recording to a possessable, component binding will be broken!",
 			*Target->GetName(), *InComponent->GetName());
 		return false;
 	}
@@ -1150,7 +1150,7 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 
 			if (!AttachToComponent)
 			{
-				UE_LOG(LogTakesCore, Warning, TEXT("Dynamically added component %s failed to find attach parent %s in Object Template, attaching to root as fallback!"),
+				UE_LOGF(LogTakesCore, Warning, "Dynamically added component %ls failed to find attach parent %ls in Object Template, attaching to root as fallback!",
 					*InComponent->GetName(), *AttachParent->GetName());
 				
 				AttachToComponent = CachedObjectTemplate->GetRootComponent();
@@ -1172,7 +1172,7 @@ bool UTakeRecorderActorSource::EnsureObjectTemplateHasComponent(UActorComponent*
 	}
 
 	// Update our Object Template with a reference to our component
-	UE_LOG(LogTakesCore, Log, TEXT("Duplicating Component '%s' to '%s' and adding to Spawnable Object Template."), *InComponent->GetPathName(), *OutComponent->GetPathName());
+	UE_LOGF(LogTakesCore, Log, "Duplicating Component '%ls' to '%ls' and adding to Spawnable Object Template.", *InComponent->GetPathName(), *OutComponent->GetPathName());
 	CachedObjectTemplate->AddInstanceComponent(OutComponent);
 
 	return true;
@@ -1387,7 +1387,7 @@ void UTakeRecorderActorSource::RebuildRecordedPropertyMapRecursive(const FFieldV
 			continue;
 		}
 
-		UE_LOG(LogTakesCore, Log, TEXT("Component: %s EditorOnly: %d Transient: %d"), *Component->GetFName().ToString(), Component->IsEditorOnly(), Component->HasAnyFlags(RF_Transient));
+		UE_LOGF(LogTakesCore, Log, "Component: %ls EditorOnly: %d Transient: %d", *Component->GetFName().ToString(), Component->IsEditorOnly(), Component->HasAnyFlags(RF_Transient));
 		// takerecorder-todo: When merged with Dev Framework, CL 4279185, switch this to checking against
 		// IsVisualizationComponent() so that we can exclude things like default component billboards.
 		// We also need a deny list of classes, such as those that derive from the input framework that are
@@ -1566,7 +1566,7 @@ void UTakeRecorderActorSource::GetSceneComponents(USceneComponent* OnSceneCompon
 	// so that each child gets added to the out array and their children recursively.
 	if (OnSceneComponent->ComponentHasTag(DoNotRecordTag))
 	{
-		UE_LOG(LogTakesCore, Verbose, TEXT("Skipping record component: %s with do not record tag"), *OnSceneComponent->GetName());
+		UE_LOGF(LogTakesCore, Verbose, "Skipping record component: %ls with do not record tag", *OnSceneComponent->GetName());
 		return;
 	}
 
@@ -1622,7 +1622,7 @@ void UTakeRecorderActorSource::GetChildSceneComponents(USceneComponent* OnSceneC
 					if (bUpdateReferencedActorList)
 					{
 						// Only log if they care about the referenced actors
-						UE_LOG(LogTakesCore, Log, TEXT("Detected Runtime-Spawned Actor %s that is attached to current hierarchy. Adding Actor to list to be recorded so we can re-create this hierarchy through Attach Tracks!"),
+						UE_LOGF(LogTakesCore, Log, "Detected Runtime-Spawned Actor %ls that is attached to current hierarchy. Adding Actor to list to be recorded so we can re-create this hierarchy through Attach Tracks!",
 							*SceneComponent->GetName());
 						NewReferencedActors.Add(SceneComponent->GetOwner());
 					}
@@ -1634,7 +1634,7 @@ void UTakeRecorderActorSource::GetChildSceneComponents(USceneComponent* OnSceneC
 					if (bUpdateReferencedActorList)
 					{
 						// Only log if they care about the referenced actors.
-						UE_LOG(LogTakesCore, Warning, TEXT("Detected Root Component %s on Actor %s attached to current hierarchy. Skipping the automatic addition of this actor to the Recording to avoid recording hierarchies created in the World Outliner!"),
+						UE_LOGF(LogTakesCore, Warning, "Detected Root Component %ls on Actor %ls attached to current hierarchy. Skipping the automatic addition of this actor to the Recording to avoid recording hierarchies created in the World Outliner!",
 							*SceneComponent->GetName(), *SceneComponent->GetOwner()->GetName());
 					}
 					continue;
@@ -1644,7 +1644,7 @@ void UTakeRecorderActorSource::GetChildSceneComponents(USceneComponent* OnSceneC
 					if (bUpdateReferencedActorList)
 					{
 						// Only log if they care about the referenced actors
-						UE_LOG(LogTakesCore, Log, TEXT("Detected Component %s from Actor %s that is attached to current hierarchy. Adding Actor to list to be recorded so we can re-create this hierarchy through Attach Tracks!"),
+						UE_LOGF(LogTakesCore, Log, "Detected Component %ls from Actor %ls that is attached to current hierarchy. Adding Actor to list to be recorded so we can re-create this hierarchy through Attach Tracks!",
 							*SceneComponent->GetName(), *SceneComponent->GetOwner()->GetName());
 						NewReferencedActors.Add(SceneComponent->GetOwner());
 					}
@@ -1654,13 +1654,13 @@ void UTakeRecorderActorSource::GetChildSceneComponents(USceneComponent* OnSceneC
 
 			if (SceneComponent->ComponentHasTag(DoNotRecordTag))
 			{
-				UE_LOG(LogTakesCore, Warning, TEXT("Skipping record component: %s with do not record tag"), *SceneComponent->GetName());
+				UE_LOGF(LogTakesCore, Warning, "Skipping record component: %ls with do not record tag", *SceneComponent->GetName());
 				continue;
 			}
 
 			if (!Module.CanRecord(FCanRecordArgs(SceneComponent)))
 			{
-				UE_LOG(LogTakesCore, Warning, TEXT("Skipping record component: %s because an external module skipped it"), *SceneComponent->GetName());
+				UE_LOGF(LogTakesCore, Warning, "Skipping record component: %ls because an external module skipped it", *SceneComponent->GetName());
 				continue;
 			}
 
@@ -1692,20 +1692,20 @@ void UTakeRecorderActorSource::GetActorComponents(AActor* OnActor, TSet<TWeakObj
 			{
 				if (ActorComponent->GetOwner() != Target.Get())
 				{
-					UE_LOG(LogTakesCore, Warning, TEXT("Unsupported Functionality: Actor Component: %s is owned by another Actor: %s, skipping record!"),
+					UE_LOGF(LogTakesCore, Warning, "Unsupported Functionality: Actor Component: %ls is owned by another Actor: %ls, skipping record!",
 						*ActorComponent->GetName(), *ActorComponent->GetOwner()->GetName());
 					continue;
 				}
 
 				if (ActorComponent->ComponentHasTag(DoNotRecordTag))
 				{
-					UE_LOG(LogTakesCore, Warning, TEXT("Skipping record component: %s with do not record tag"), *ActorComponent->GetName());
+					UE_LOGF(LogTakesCore, Warning, "Skipping record component: %ls with do not record tag", *ActorComponent->GetName());
 					continue;
 				}
 
 				if (!Module.CanRecord(FCanRecordArgs(ActorComponent)))
 				{
-					UE_LOG(LogTakesCore, Warning, TEXT("Skipping record component: %s because an external module skipped it"), *ActorComponent->GetName());
+					UE_LOGF(LogTakesCore, Warning, "Skipping record component: %ls because an external module skipped it", *ActorComponent->GetName());
 					continue;
 				}
 
@@ -1753,7 +1753,7 @@ void UTakeRecorderActorSource::CreateNewActorSourceForReferencedActors()
 		// Also, don't create a recording if the actor has a disabled source
 		if (ActorsWithDisabledSources.Contains(Actor))
 		{
-			UE_LOG(LogTakesCore, Warning, TEXT("Disregarding automatically adding %s as a recording source because it has been explicitly disabled."), *Actor->GetName());
+			UE_LOGF(LogTakesCore, Warning, "Disregarding automatically adding %ls as a recording source because it has been explicitly disabled.", *Actor->GetName());
 			continue;
 		}
 

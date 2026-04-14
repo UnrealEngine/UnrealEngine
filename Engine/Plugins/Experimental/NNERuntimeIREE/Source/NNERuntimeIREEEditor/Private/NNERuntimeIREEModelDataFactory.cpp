@@ -161,12 +161,12 @@ UObject* UNNERuntimeIREEModelDataFactory::FactoryCreateBinary(UClass* Class, UOb
 	UE::NNERuntimeIREE::FModuleMetaData ModuleMetaData{};
 	if (!ModuleMetaData.ParseFromBuffer(BufferView))
 	{
-		UE_LOG(LogNNERuntimeIREE, Error, TEXT("UNNERuntimeIREEModelDataFactory failed to parse the models meta data"));
+		UE_LOGF(LogNNERuntimeIREE, Error, "UNNERuntimeIREEModelDataFactory failed to parse the models meta data");
 		return nullptr;
 	}
 	if (ModuleMetaData.FunctionMetaData.IsEmpty())
 	{
-		UE_LOG(LogNNERuntimeIREE, Error, TEXT("UNNERuntimeIREEModelDataFactory no public functions found in models meta data"));
+		UE_LOGF(LogNNERuntimeIREE, Error, "UNNERuntimeIREEModelDataFactory no public functions found in models meta data");
 		return nullptr;
 	}
 
@@ -196,7 +196,7 @@ UObject* UNNERuntimeIREEModelDataFactory::FactoryCreateBinary(UClass* Class, UOb
 
 		if (!ImportWindow->ImportButtonClicked())
 		{
-			UE_LOG(LogNNERuntimeIREE, Error, TEXT("UNNERuntimeIREEModelDataFactory could not import the model! Please select the neural network main function in the import dialog!"));
+			UE_LOGF(LogNNERuntimeIREE, Error, "UNNERuntimeIREEModelDataFactory could not import the model! Please select the neural network main function in the import dialog!");
 			return nullptr;
 		}
 

@@ -39,7 +39,7 @@ bool FViewportScreenshotCommand::Update()
     const bool bShowUI = false;
     const bool bAddFilenameSuffix = false;
     FScreenshotRequest::RequestScreenshot( ScreenshotFileName, bShowUI, bAddFilenameSuffix );
-    UE_LOG(ShaderComparisonTests, Log, TEXT("Taking Screenshot %s."), *ScreenshotFileName);
+    UE_LOGF(ShaderComparisonTests, Log, "Taking Screenshot %ls.", *ScreenshotFileName);
     return true;
 }
 
@@ -71,11 +71,11 @@ bool FSetCamera::Update()
     APlayerController* PlayerController = UGameplayStatics::GetPlayerController(WorldContext.World(), 0);
     if (!PlayerController)
     {
-        UE_LOG(ShaderComparisonTests, Error, TEXT("Unable to get PlayerController"));
+        UE_LOGF(ShaderComparisonTests, Error, "Unable to get PlayerController");
         return true;
     }
     PlayerController->SetViewTarget(Camera, FViewTargetTransitionParams());
-    UE_LOG(ShaderComparisonTests, Log, TEXT("Modifying camera."));
+    UE_LOGF(ShaderComparisonTests, Log, "Modifying camera.");
     return true;
 }
 
@@ -198,7 +198,7 @@ bool FCompareBasepassShaders::RunTest(const FString& Parameters)
             FFileHelper::LoadFileToString((*FileStrings)[i], *ShaderNames[i]);
             str = DefineStr + (*FileStrings)[i];
             FFileHelper::SaveStringToFile(str, *ShaderNames[i]);
-            UE_LOG(ShaderComparisonTests, Log, TEXT("Modifying shader %s."), *ShaderNames[i]);
+            UE_LOGF(ShaderComparisonTests, Log, "Modifying shader %ls.", *ShaderNames[i]);
         }
     }));
     
@@ -243,26 +243,26 @@ bool FCompareBasepassShaders::RunTest(const FString& Parameters)
             PathName = PathName + TEXT("_") + AutomationCommon::GetRenderDetailsString();
             FPaths::MakePathRelativeTo(PathName, *FPaths::RootDir());
             PathName = "../../../" + PathName;
-            UE_LOG(ShaderComparisonTests, Log, TEXT("Screenshots are at %s and %s."), *RealScreenshotFileName[i], *RealFP16ScreenshotFileName[i]);
-            UE_LOG(ShaderComparisonTests, Log, TEXT("Difference is stored in %s"), *PathName);
+            UE_LOGF(ShaderComparisonTests, Log, "Screenshots are at %ls and %ls.", *RealScreenshotFileName[i], *RealFP16ScreenshotFileName[i]);
+            UE_LOGF(ShaderComparisonTests, Log, "Difference is stored in %ls", *PathName);
 #if WITH_EDITOR
             auto single_similarity = FImageComparer().CompareStructuralSimilarity(RealScreenshotFileName[i], RealFP16ScreenshotFileName[i], FImageComparer::EStructuralSimilarityComponent::Luminance, "");
             similarity = single_similarity < similarity ? single_similarity : similarity;
-            UE_LOG(ShaderComparisonTests, Log, TEXT("Similarity is %f after %d."), similarity, i);
+            UE_LOGF(ShaderComparisonTests, Log, "Similarity is %f after %d.", similarity, i);
 #endif 
         }
     
-        UE_LOG(ShaderComparisonTests, Log, TEXT("FP16 ran in %f, with FP32 in %f."), (*FP16AverageTimes)[2], (*AverageTimes)[2]);
+        UE_LOGF(ShaderComparisonTests, Log, "FP16 ran in %f, with FP32 in %f.", (*FP16AverageTimes)[2], (*AverageTimes)[2]);
         if ((*FP16AverageTimes)[2] > (*AverageTimes)[2] + 0.2)
         {
-            UE_LOG(ShaderComparisonTests, Error, TEXT("FP16 is slower than FP32!"));
+            UE_LOGF(ShaderComparisonTests, Error, "FP16 is slower than FP32!");
         }
         float PerfDelta = ((*AverageTimes)[2] - (*FP16AverageTimes)[2])/10 + 1;
         float ImageDelta = (1 - similarity) / 2.f;
-        UE_LOG(ShaderComparisonTests, Log, TEXT("Perf delta is %f and Image delta is %f."), PerfDelta, ImageDelta);
+        UE_LOGF(ShaderComparisonTests, Log, "Perf delta is %f and Image delta is %f.", PerfDelta, ImageDelta);
         if (ImageDelta / PerfDelta > 0.04)
         {
-            UE_LOG(ShaderComparisonTests, Error, TEXT("The quality detriment doesn't outweigh the performance."));
+            UE_LOGF(ShaderComparisonTests, Error, "The quality detriment doesn't outweigh the performance.");
         }
     }));
 

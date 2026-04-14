@@ -48,7 +48,7 @@ int32 UCryptoKeysCommandlet::Main(const FString& InParams)
 		static const int32 NumLoops = INT32_MAX;
 		for (int32 LoopCount = 0; LoopCount < NumLoops; ++LoopCount)
 		{
-			UE_LOG(LogCryptoKeysCommandlet, Display, TEXT("Key generation test [%i/%i]"), LoopCount + 1, NumLoops);
+			UE_LOGF(LogCryptoKeysCommandlet, Display, "Key generation test [%i/%i]", LoopCount + 1, NumLoops);
 			FString PublicExponent, PrivateExponent, Modulus;
 			bool bResult = CryptoKeysHelpers::GenerateSigningKey(PublicExponent, PrivateExponent, Modulus);
 			check(bResult);

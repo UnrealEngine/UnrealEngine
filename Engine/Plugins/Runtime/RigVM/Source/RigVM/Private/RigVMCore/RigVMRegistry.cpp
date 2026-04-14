@@ -645,7 +645,7 @@ void FRigVMRegistry_NoLock::Serialize_NoLock(FArchive& Ar, const UObject* Owner)
 				}
 				else
 				{
-					UE_LOG(LogRigVM, Error, TEXT("Failed to register dispatch factory struct '%s' when loading '%s'"), *FactoryScriptStruct->GetName(), *Ar.GetArchiveState().GetArchiveName());
+					UE_LOGF(LogRigVM, Error, "Failed to register dispatch factory struct '%ls' when loading '%ls'", *FactoryScriptStruct->GetName(), *Ar.GetArchiveState().GetArchiveName());
 				}
 			}
 		}
@@ -2313,7 +2313,7 @@ void FRigVMRegistry_NoLock::Register_NoLock(const TCHAR* InName, FRigVMFunctionP
 	FString StructureError;
 	if (!FRigVMStruct::ValidateStruct(InStruct, &StructureError))
 	{
-		UE_LOG(LogRigVM, Error, TEXT("Failed to validate struct '%s': %s"), *InStruct->GetName(), *StructureError);
+		UE_LOGF(LogRigVM, Error, "Failed to validate struct '%ls': %ls", *InStruct->GetName(), *StructureError);
 		return;
 	}
 #endif
@@ -2876,7 +2876,7 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::AddTemplateFromArguments_NoLock(con
 		{
 			if(NumIndices != NumPermutations)
 			{
-				UE_LOG(LogRigVM, Error, TEXT("Failed to add template '%s' since the arguments' types counts don't match."), *InName.ToString());
+				UE_LOGF(LogRigVM, Error, "Failed to add template '%ls' since the arguments' types counts don't match.", *InName.ToString());
 				return nullptr;
 			}
 		}

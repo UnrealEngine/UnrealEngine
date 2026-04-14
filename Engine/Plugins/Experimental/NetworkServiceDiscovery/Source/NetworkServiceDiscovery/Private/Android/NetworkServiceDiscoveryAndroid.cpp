@@ -52,7 +52,7 @@ bool FNetworkServiceDiscoveryAndroid::InitJNI()
 	JNIEnv* Env = FAndroidApplication::GetJavaEnv();
 	if (!Env)
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("Android: Failed to get JNI environment"));
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "Android: Failed to get JNI environment");
 		return false;
 	}
 
@@ -60,7 +60,7 @@ bool FNetworkServiceDiscoveryAndroid::InitJNI()
 	jclass LocalClass = FAndroidApplication::FindJavaClass("com/epicgames/unreal/NetworkServiceDiscoveryHelper");
 	if (!LocalClass)
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("Android: Failed to find NetworkServiceDiscoveryHelper class"));
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "Android: Failed to find NetworkServiceDiscoveryHelper class");
 		Env->ExceptionClear();
 		return false;
 	}
@@ -93,7 +93,7 @@ bool FNetworkServiceDiscoveryAndroid::InitJNI()
 
 	if (!HelperInstance)
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("Android: Failed to get helper instance"));
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "Android: Failed to get helper instance");
 		// Clean up HelperClass global ref since we're failing
 		Env->DeleteGlobalRef(HelperClass);
 		HelperClass = nullptr;
@@ -121,7 +121,7 @@ bool FNetworkServiceDiscoveryAndroid::InitJNI()
 	if (!RegisterServiceMethod || !UnregisterServiceMethod || !StartDiscoveryMethod ||
 		!StopDiscoveryMethod || !ResolveServiceMethod || !IsServiceRegisteredMethod || !IsDiscoveringMethod)
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("Android: Failed to resolve one or more JNI method IDs. Check ProGuard rules and Java method signatures."));
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "Android: Failed to resolve one or more JNI method IDs. Check ProGuard rules and Java method signatures.");
 		// Clean up global refs since we're failing
 		Env->DeleteGlobalRef(HelperInstance);
 		HelperInstance = nullptr;
@@ -131,7 +131,7 @@ bool FNetworkServiceDiscoveryAndroid::InitJNI()
 	}
 
 	bJNIInitialized = true;
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Android: JNI initialized successfully"));
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Android: JNI initialized successfully");
 	return true;
 }
 
@@ -188,7 +188,7 @@ bool FNetworkServiceDiscoveryAndroid::RegisterService(const FString& ServiceName
 	if (Env->ExceptionCheck())
 	{
 		Env->ExceptionClear();
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("Android: Exception in RegisterService"));
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "Android: Exception in RegisterService");
 		Result = JNI_FALSE;
 	}
 
@@ -215,7 +215,7 @@ void FNetworkServiceDiscoveryAndroid::UnregisterService(const FString& ServiceNa
 		if (Env->ExceptionCheck())
 		{
 			Env->ExceptionClear();
-			UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("Android: Exception in UnregisterService"));
+			UE_LOGF(LogNetworkServiceDiscovery, Warning, "Android: Exception in UnregisterService");
 		}
 		Env->DeleteLocalRef(JName);
 	}
@@ -260,7 +260,7 @@ bool FNetworkServiceDiscoveryAndroid::StartDiscovery(const FString& ServiceType)
 	if (Env->ExceptionCheck())
 	{
 		Env->ExceptionClear();
-		UE_LOG(LogNetworkServiceDiscovery, Error, TEXT("Android: Exception in StartDiscovery"));
+		UE_LOGF(LogNetworkServiceDiscovery, Error, "Android: Exception in StartDiscovery");
 		Result = JNI_FALSE;
 	}
 	Env->DeleteLocalRef(JType);
@@ -282,7 +282,7 @@ void FNetworkServiceDiscoveryAndroid::StopDiscovery()
 		if (Env->ExceptionCheck())
 		{
 			Env->ExceptionClear();
-			UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("Android: Exception in StopDiscovery"));
+			UE_LOGF(LogNetworkServiceDiscovery, Warning, "Android: Exception in StopDiscovery");
 		}
 	}
 
@@ -324,7 +324,7 @@ void FNetworkServiceDiscoveryAndroid::ResolveService(const FNetworkServiceInfo& 
 	if (Env->ExceptionCheck())
 	{
 		Env->ExceptionClear();
-		UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("Android: Exception in ResolveService"));
+		UE_LOGF(LogNetworkServiceDiscovery, Warning, "Android: Exception in ResolveService");
 	}
 	Env->DeleteLocalRef(JName);
 	Env->DeleteLocalRef(JType);

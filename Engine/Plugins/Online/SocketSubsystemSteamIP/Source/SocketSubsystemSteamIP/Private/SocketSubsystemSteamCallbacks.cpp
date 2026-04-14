@@ -22,7 +22,7 @@ void FSocketSubsystemSteam::OnP2PSessionRequest(P2PSessionRequest_t* CallbackDat
 {
 	if (!AcceptP2PConnection(SteamNetworking(), CallbackData->m_steamIDRemote))
 	{
-		UE_LOG(LogSockets, Log, TEXT("Rejected P2P connection request from remote host"));
+		UE_LOGF(LogSockets, Log, "Rejected P2P connection request from remote host");
 	}
 }
 
@@ -46,7 +46,7 @@ void FSocketSubsystemSteam::OnP2PSessionRequestGS(P2PSessionRequest_t* CallbackD
 {
 	if (!AcceptP2PConnection(SteamNetworking(), CallbackData->m_steamIDRemote))
 	{
-		UE_LOG(LogSockets, Log, TEXT("Rejected P2P connection request from remote host"));
+		UE_LOGF(LogSockets, Log, "Rejected P2P connection request from remote host");
 	}
 }
 

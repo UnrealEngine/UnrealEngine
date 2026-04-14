@@ -64,7 +64,7 @@ TSharedPtr<FAccountInfoXbl> FAccountInfoRegistryXbl::FindOrCreate(FPlatformUserI
 		if( !UserHandle.IsValid())
 		{
 			// This can happen when launching with no accounts on the console. Which should only be possible using the dev tools.
-			UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] No user for platform ID %d"), __FUNCTION__, PlatformUserId.GetInternalId());
+			UE_LOGF(LogOnlineServices, Warning, "[%s] No user for platform ID %d", __FUNCTION__, PlatformUserId.GetInternalId());
 			return nullptr;
 		}
 		verify(SUCCEEDED(XUserGetId(UserHandle, &XUID)));
@@ -105,7 +105,7 @@ void FAccountInfoRegistryXbl::Unregister(FAccountId AccountId)
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] Failed to find account [%s]."), __FUNCTION__, *ToLogString(AccountId));
+		UE_LOGF(LogOnlineServices, Warning, "[%s] Failed to find account [%ls].", __FUNCTION__, *ToLogString(AccountId));
 	}
 }
 
@@ -193,13 +193,13 @@ TOnlineAsyncOpHandle<FAuthQueryExternalAuthToken> FAuthXbl::QueryExternalAuthTok
 			FAuthXblRelyingPartyDefinition* RelyingPartyDefinition = Algo::FindByPredicate(QueryExternalAuthTokenConfig.RelyingPartyDefinitions, [&Params](const FAuthXblRelyingPartyDefinition& Definition)->bool { return Definition.RelyingParty == Params.RelyingParty; });
 			if (RelyingPartyDefinition == nullptr)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to find config for relying party %s"), __FUNCTION__, *Params.RelyingParty);
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to find config for relying party %ls", __FUNCTION__, *Params.RelyingParty);
 				InAsyncOp.SetError(Errors::NotConfigured());
 				Promise->EmplaceValue();
 				return Future;
 			}
 
-			UE_LOG(LogOnlineServices, VeryVerbose, TEXT("[%hs]: Using relying party %s"), __FUNCTION__, *Params.RelyingParty);
+			UE_LOGF(LogOnlineServices, VeryVerbose, "[%s]: Using relying party %ls", __FUNCTION__, *Params.RelyingParty);
 
 			HRESULT Result = XUserGetTokenAndSignatureUtf16Async(
 				AccountInfo->UserHandle,
@@ -214,7 +214,7 @@ TOnlineAsyncOpHandle<FAuthQueryExternalAuthToken> FAuthXbl::QueryExternalAuthTok
 			if (Result != S_OK)
 			{
 				FOnlineError Error = Errors::FromHRESULT(Result);
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to get token: %s"), __FUNCTION__, *Error.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to get token: %ls", __FUNCTION__, *Error.GetLogString());
 				InAsyncOp.SetError(MoveTemp(Error));
 				Promise->EmplaceValue();
 				return Future;
@@ -231,7 +231,7 @@ TOnlineAsyncOpHandle<FAuthQueryExternalAuthToken> FAuthXbl::QueryExternalAuthTok
 			if (Result != S_OK)
 			{
 				FOnlineError Error = Errors::FromHRESULT(Result);
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: GetTokenAndSignatureResultSize failed: %s"), __FUNCTION__, *Error.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: GetTokenAndSignatureResultSize failed: %ls", __FUNCTION__, *Error.GetLogString());
 				InAsyncOp.SetError(MoveTemp(Error));
 				return;
 			}
@@ -249,7 +249,7 @@ TOnlineAsyncOpHandle<FAuthQueryExternalAuthToken> FAuthXbl::QueryExternalAuthTok
 			if (Result != S_OK)
 			{
 				FOnlineError Error = Errors::FromHRESULT(Result);
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: GetTokenAndSignatureResult failed: %s"), __FUNCTION__, *Error.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: GetTokenAndSignatureResult failed: %ls", __FUNCTION__, *Error.GetLogString());
 				InAsyncOp.SetError(MoveTemp(Error));
 				return;
 			}

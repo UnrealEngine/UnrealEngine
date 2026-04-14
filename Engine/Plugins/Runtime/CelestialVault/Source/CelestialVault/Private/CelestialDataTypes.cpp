@@ -30,7 +30,7 @@ void FCelestialBody::ComputeUELocalTransform(double ExtraScale, double UEDistanc
 {
 	if (DistanceInAU <= 0)
 	{
-		UE_LOG(LogCelestialVault, Error, TEXT("Invalid DistanceInAU (%f <= 0) for Celestial Body %s - Check your inputs"), DistanceInAU, *Name);
+		UE_LOGF(LogCelestialVault, Error, "Invalid DistanceInAU (%f <= 0) for Celestial Body %ls - Check your inputs", DistanceInAU, *Name);
 		UELocalTransform = FTransform::Identity;
 		DirectionTowardEarth = -FVector::XAxisVector;
 		return; 

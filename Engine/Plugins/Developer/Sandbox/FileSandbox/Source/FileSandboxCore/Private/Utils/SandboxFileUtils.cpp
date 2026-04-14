@@ -22,7 +22,7 @@ bool SaveManifest(const FFileSandboxCore_ManifestData& InData, const FString& In
 	FJsonObjectConverter::UStructToJsonObjectString(InData, JSONPayload, 0, 0);
 	const FString AbsFileName = InRootDirectory / GetManifestFileName();
 	const bool bSuccess = FFileHelper::SaveStringToFile(JSONPayload, *AbsFileName);
-	UE_CLOG(!bSuccess, LogFileSandbox, Error, TEXT("Failed to write sandbox manifest file %s"), *InRootDirectory);
+	UE_CLOGF(!bSuccess, LogFileSandbox, Error, "Failed to write sandbox manifest file %ls", *InRootDirectory);
 	return bSuccess;
 }
 
@@ -35,11 +35,11 @@ TOptional<FFileSandboxCore_ManifestData> LoadManifest(const FString& InRootDirec
 	if (FFileHelper::LoadFileToString(JSONPayload, *AbsFileName))
 	{
 		const TOptional<FFileSandboxCore_ManifestData> Result = LoadManifestFromContent(JSONPayload);
-		UE_CLOG(!Result.IsSet(), LogFileSandbox, Error, TEXT("Failed to parse sandbox manifest file %s"), *InRootDirectory);
+		UE_CLOGF(!Result.IsSet(), LogFileSandbox, Error, "Failed to parse sandbox manifest file %ls", *InRootDirectory);
 		return Result;
 	}
 	
-	UE_CLOG(bLogErrorIfNotExist, LogFileSandbox, Error, TEXT("Failed to load sandbox manifest file %s"), *InRootDirectory);
+	UE_CLOGF(bLogErrorIfNotExist, LogFileSandbox, Error, "Failed to load sandbox manifest file %ls", *InRootDirectory);
 	return {};
 }
 

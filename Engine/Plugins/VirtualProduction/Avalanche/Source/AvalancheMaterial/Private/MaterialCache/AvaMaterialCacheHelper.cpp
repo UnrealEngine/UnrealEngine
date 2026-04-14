@@ -72,14 +72,14 @@ const FResolvedShaderProfile* FindShaderProfile(FName InShaderProfile)
 	{
 		return MaterialCacheSettings->FindResolvedShaderProfile(InShaderProfile);
 	}
-	UE_LOG(LogAvaMaterialCache, Verbose, TEXT("Shader Profile '%s' not found in Material Cache Settings"), *InShaderProfile.ToString());
+	UE_LOGF(LogAvaMaterialCache, Verbose, "Shader Profile '%ls' not found in Material Cache Settings", *InShaderProfile.ToString());
 	return nullptr;
 }
 
 /** Performs shader caching of the given material with the given shader profile */
 void CacheMaterial(TNotNull<UMaterialInterface*> InMaterial, TNotNull<const FResolvedShaderProfile*> InShaderProfile)
 {
-	UE_LOG(LogAvaMaterialCache, VeryVerbose, TEXT("Caching Material '%s'"), *InMaterial->GetFullName());
+	UE_LOGF(LogAvaMaterialCache, VeryVerbose, "Caching Material '%ls'", *InMaterial->GetFullName());
 
 #if WITH_EDITOR
 	if (InShaderProfile->ProfileType == EAvaShaderProfileType::Specific)
@@ -178,7 +178,7 @@ void FMaterialCacheHelper::Tick()
 			++FramesStarved;
 			return;
 		}
-		UE_LOG(LogAvaMaterialCache, Verbose, TEXT("FMaterialCacheHelper::Tick was starved for %d frames. Forcing tick..."), FramesStarved);
+		UE_LOGF(LogAvaMaterialCache, Verbose, "FMaterialCacheHelper::Tick was starved for %d frames. Forcing tick...", FramesStarved);
 	}
 
 	FramesStarved = 0;
@@ -247,15 +247,15 @@ void FMaterialCacheHelper::DumpMaterials()
 	auto PrintLog = [](const TPair<FMaterialKey, FMaterialData>& InPair)
 		{
 			const FMaterialData& MaterialData = InPair.Value;
-			UE_LOG(LogAvaMaterialCache, Log, TEXT("\t%s"), MaterialData.Material ? *MaterialData.Material->GetFullName() : TEXT("(invalid)"));
+			UE_LOGF(LogAvaMaterialCache, Log, "\t%ls", MaterialData.Material ? *MaterialData.Material->GetFullName() : TEXT("(invalid)"));
 		};
 
-	UE_LOG(LogAvaMaterialCache, Log, TEXT("--- Materials Pending Cache ------------------------------------"));
+	UE_LOGF(LogAvaMaterialCache, Log, "--- Materials Pending Cache ------------------------------------");
 	for (const TPair<FMaterialKey, FMaterialData>& Pair : MaterialsPendingCache)
 	{
 		PrintLog(Pair);
 	}
-	UE_LOG(LogAvaMaterialCache, Log, TEXT("--- Materials Caching ------------------------------------------"));
+	UE_LOGF(LogAvaMaterialCache, Log, "--- Materials Caching ------------------------------------------");
 	for (const TPair<FMaterialKey, FMaterialData>& Pair : MaterialsCaching)
 	{
 		PrintLog(Pair);
@@ -370,7 +370,7 @@ void FMaterialCacheHelper::ProcessPendingObjects()
 			bTimeBudgetExceeded = Private::GetCurrentTime() >= EndBudgetTime;
 			if (bTimeBudgetExceeded)
 			{
-				UE_LOG(LogAvaMaterialCache, Verbose, TEXT("FMaterialCacheHelper::Tick ran out of budget in ProcessPendingObjects. Time Budget: %f"), RemainingTimeBudget);
+				UE_LOGF(LogAvaMaterialCache, Verbose, "FMaterialCacheHelper::Tick ran out of budget in ProcessPendingObjects. Time Budget: %f", RemainingTimeBudget);
 				break;
 			}
 		}
@@ -433,7 +433,7 @@ void FMaterialCacheHelper::ProcessMaterialsPendingCache()
 		// This is only checked for materials waiting, since the other operations are fast.
 		if (Private::GetCurrentTime() >= EndBudgetTime)
 		{
-			UE_LOG(LogAvaMaterialCache, Verbose, TEXT("FMaterialCacheHelper::Tick ran out of budget in ProcessMaterials. Time Budget: %f"), RemainingTimeBudget);
+			UE_LOGF(LogAvaMaterialCache, Verbose, "FMaterialCacheHelper::Tick ran out of budget in ProcessMaterials. Time Budget: %f", RemainingTimeBudget);
 			break;
 		}
 	}
@@ -532,7 +532,7 @@ bool FMaterialCacheHelper::GatherMaterialData(const UObject* InObject, FObjectDa
 	const FMaterialBridge* MaterialBridge = FMaterialBridgeRegistry::Get().GetMaterialBridge(FConstDataView(InObject));
 	if (!MaterialBridge)
 	{
-		UE_LOG(LogAvaMaterialCache, VeryVerbose, TEXT("Object '%s' (Class: %s) does not have a valid bridge to cache materials!")
+		UE_LOGF(LogAvaMaterialCache, VeryVerbose, "Object '%ls' (Class: %ls) does not have a valid bridge to cache materials!"
 			, *InObject->GetName()
 			, *GetNameSafe(InObject->GetClass()));
 		return false;

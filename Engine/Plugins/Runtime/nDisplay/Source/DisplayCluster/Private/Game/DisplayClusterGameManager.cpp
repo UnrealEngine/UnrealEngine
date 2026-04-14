@@ -89,7 +89,7 @@ bool FDisplayClusterGameManager::StartScene(UWorld* InWorld)
 		// If a corresponding DCRA instance was found, overwrite its settings
 		if (RootActor)
 		{
-			UE_LOG(LogDisplayClusterGame, Log, TEXT("Chose DCRA '%s' corresponding to asset '%s'"), 
+			UE_LOGF(LogDisplayClusterGame, Log, "Chose DCRA '%ls' corresponding to asset '%ls'", 
 				*RootActor->GetName(),
 				*ConfigData->Info.AssetPath
 			);
@@ -130,7 +130,7 @@ bool FDisplayClusterGameManager::StartScene(UWorld* InWorld)
 
 					if (RootActor)
 					{
-						UE_LOG(LogDisplayClusterGame, Log, TEXT("Instantiated DCRA from asset '%s'"), *ConfigData->Info.AssetPath);
+						UE_LOGF(LogDisplayClusterGame, Log, "Instantiated DCRA from asset '%ls'", *ConfigData->Info.AssetPath);
 
 						// Override actor settings in case the config file contains some updates
 						RootActor->OverrideFromConfig(ConfigData);
@@ -141,7 +141,7 @@ bool FDisplayClusterGameManager::StartScene(UWorld* InWorld)
 			// 3. Still no root actor exists? Spawn the DCRA and initialize it with the config data
 			if (!RootActor)
 			{
-				UE_LOG(LogDisplayClusterGame, Warning, TEXT("Couldn't find a configuration asset '%s'. Initializing default DCRA..."), *ConfigData->Info.AssetPath);
+				UE_LOGF(LogDisplayClusterGame, Warning, "Couldn't find a configuration asset '%ls'. Initializing default DCRA...", *ConfigData->Info.AssetPath);
 
 				RootActor = CurrentWorld->SpawnActor<ADisplayClusterRootActor>(ADisplayClusterRootActor::StaticClass(), StartLocation, StartRotation, FActorSpawnParameters());
 				if (RootActor)
@@ -178,7 +178,7 @@ void FDisplayClusterGameManager::PreTick(float DeltaSeconds)
 			{
 				if (ULevelStreaming* const StreamingLevel = FLevelUtils::FindStreamingLevel(Level))
 				{
-					UE_LOG(LogDisplayClusterGame, Warning, TEXT("A streaming level containing the active DCRA instance is currently invisible. Forcing level visibility on."));
+					UE_LOGF(LogDisplayClusterGame, Warning, "A streaming level containing the active DCRA instance is currently invisible. Forcing level visibility on.");
 					StreamingLevel->SetShouldBeVisible(true);
 				}
 			}
@@ -266,7 +266,7 @@ ADisplayClusterRootActor* FDisplayClusterGameManager::FindRootActor(UWorld* InWo
 				}
 			}
 
-			UE_LOG(LogDisplayClusterGame, Warning, TEXT("Multiple PIE Preview Nodes selected at DisplayClusterRootActors - %s. Active : %s"), *PreviewActorsNames , *ActiveRootActor->GetName());
+			UE_LOGF(LogDisplayClusterGame, Warning, "Multiple PIE Preview Nodes selected at DisplayClusterRootActors - %ls. Active : %ls", *PreviewActorsNames , *ActiveRootActor->GetName());
 		}
 
 		return ActiveRootActor;
@@ -298,7 +298,7 @@ void FDisplayClusterGameManager::FindRootActorsInWorld(UWorld* InWorld, TArray<A
 				ADisplayClusterRootActor* RootActor = Cast<ADisplayClusterRootActor>(*It);
 				if (RootActor != nullptr && !RootActor->IsTemplate())
 				{
-					UE_LOG(LogDisplayClusterGame, VeryVerbose, TEXT("Found root actor - %s"), *RootActor->GetName());
+					UE_LOGF(LogDisplayClusterGame, VeryVerbose, "Found root actor - %ls", *RootActor->GetName());
 					OutActors.Add(RootActor);
 				}
 			}

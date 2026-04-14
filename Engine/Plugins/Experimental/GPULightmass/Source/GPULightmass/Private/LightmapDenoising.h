@@ -58,7 +58,7 @@ struct FDenoiserContext
 
 	~FDenoiserContext()
 	{
-		UE_LOG(LogTemp, Log, TEXT("Denoising: %.2lfs initializing filters (%d), %.2lfs executing filters (%d)"), FilterInitTime, NumFilterInit, FilterExecutionTime, NumFilterExecution);
+		UE_LOGF(LogTemp, Log, "Denoising: %.2lfs initializing filters (%d), %.2lfs executing filters (%d)", FilterInitTime, NumFilterInit, FilterExecutionTime, NumFilterExecution);
 	}
 
 	FDenoiserFilterSet& GetFilterForSize(FIntPoint Size, bool bSHDenoiser = false)

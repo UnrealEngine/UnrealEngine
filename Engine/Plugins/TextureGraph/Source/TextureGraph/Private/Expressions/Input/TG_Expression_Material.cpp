@@ -13,14 +13,14 @@ void UTG_Expression_Material::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, InputMaterial)
 		|| PropertyChangedEvent.GetPropertyName() == TEXT("AssetPath"))
 	{
-		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("Material Expression PostEditChangeProperty."));
+		UE_LOGF(LogTextureGraph, VeryVerbose, "Material Expression PostEditChangeProperty.");
 		SetMaterialInternal(InputMaterial.GetMaterial());
 		FeedbackPinValue(GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, RenderedAttribute), RenderedAttribute);
 	}
 	// Second catch if AttributeName changes
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, RenderedAttribute))
 	{
-		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("Material Expression PostEditChangeProperty."));
+		UE_LOGF(LogTextureGraph, VeryVerbose, "Material Expression PostEditChangeProperty.");
 		SetRenderedAttribute(RenderedAttribute);
 	}
 

@@ -173,7 +173,7 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 		}
 
 #if !UE_BUILD_SHIPPING
-		UE_CLOG(CVarLogRootMotionAttrSteps->GetBool(), LogMover, Log, TEXT("RootMotionAttr. SimF %i (dt %.3f) => LocalT: %s (WST: %s)  XY Speed: %.6f Z: %.6f   AngV: %s"),
+		UE_CLOGF(CVarLogRootMotionAttrSteps->GetBool(), LogMover, Log, "RootMotionAttr. SimF %i (dt %.3f) => LocalT: %ls (WST: %ls)  XY Speed: %.6f Z: %.6f   AngV: %ls",
 			TimeStep.ServerFrame, DeltaSeconds,
 			*LocalRootMotion.GetTranslation().ToString(), *WorldSpaceRootMotion.GetTranslation().ToString(),
 			OutProposedMove.LinearVelocity.Size2D(), OutProposedMove.LinearVelocity.Z, *OutProposedMove.AngularVelocityDegrees.ToCompactString());

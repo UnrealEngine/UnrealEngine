@@ -174,7 +174,7 @@ namespace UE::PixelStreaming
 	{
 		if (CurrentSignallingServerURL.IsEmpty())
 		{
-			UE_LOG(LogPixelStreaming, Log, TEXT("Attempted to start streamer (%s) but no signalling server URL has been set. Use Streamer->SetSignallingServerURL(URL) or -PixelStreamingURL="), *StreamerId);
+			UE_LOGF(LogPixelStreaming, Log, "Attempted to start streamer (%ls) but no signalling server URL has been set. Use Streamer->SetSignallingServerURL(URL) or -PixelStreamingURL=", *StreamerId);
 			return;
 		}
 
@@ -294,7 +294,7 @@ namespace UE::PixelStreaming
 				// Send the contents of the file. Note to callers: consider running this on its own thread, it can take a while if the file is big.
 				if (!PlayerContext.DataChannel->SendArbitraryData(FPixelStreamingInputProtocol::FromStreamerProtocol.Find("FileContents")->GetID(), ByteData))
 				{
-					UE_LOG(LogPixelStreaming, Error, TEXT("Unable to send file data over the data channel for player %s."), *PlayerId);
+					UE_LOGF(LogPixelStreaming, Error, "Unable to send file data over the data channel for player %ls.", *PlayerId);
 				}
 			}
 		});
@@ -418,7 +418,7 @@ namespace UE::PixelStreaming
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming, Warning, TEXT("Unable to set bitrates from player %s since they are not the Quality Controller."), *PlayerId);
+			UE_LOGF(LogPixelStreaming, Warning, "Unable to set bitrates from player %ls since they are not the Quality Controller.", *PlayerId);
 		}
 	}
 
@@ -443,7 +443,7 @@ namespace UE::PixelStreaming
 		{
 			if (PlayerContext->Config.IsSFU && SFUPlayerId != INVALID_PLAYER_ID)
 			{
-				UE_LOG(LogPixelStreaming, Error, TEXT("SFU is connecting but we already have an SFU"));
+				UE_LOGF(LogPixelStreaming, Error, "SFU is connecting but we already have an SFU");
 			}
 			else
 			{
@@ -605,7 +605,7 @@ namespace UE::PixelStreaming
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming, Error, TEXT("Failed to find player id %s for incoming answer."), *PlayerId);
+			UE_LOGF(LogPixelStreaming, Error, "Failed to find player id %ls for incoming answer.", *PlayerId);
 		}
 	}
 
@@ -871,7 +871,7 @@ namespace UE::PixelStreaming
 			{
 				if (!PlayerContext->DataChannel->SendMessage(FPixelStreamingInputProtocol::FromStreamerProtocol.Find("InitialSettings")->GetID(), FullPayload))
 				{
-					UE_LOG(LogPixelStreaming, Log, TEXT("Failed to send initial Pixel Streaming settings to player %s."), *PlayerId);
+					UE_LOGF(LogPixelStreaming, Log, "Failed to send initial Pixel Streaming settings to player %ls.", *PlayerId);
 				}
 			}
 		}
@@ -887,7 +887,7 @@ namespace UE::PixelStreaming
 			TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&body);
 			if (!ensure(FJsonSerializer::Serialize(ProtocolJson.ToSharedRef(), JsonWriter)))
 			{
-				UE_LOG(LogPixelStreaming, Warning, TEXT("Cannot serialize protocol json object"));
+				UE_LOGF(LogPixelStreaming, Warning, "Cannot serialize protocol json object");
 				return;
 			}
 
@@ -898,7 +898,7 @@ namespace UE::PixelStreaming
 					// Log a warning if we are unable to send our updated protocol
 					if (!PlayerContext->DataChannel->SendMessage(FPixelStreamingInputProtocol::FromStreamerProtocol.Find("Protocol")->GetID(), body))
 					{
-						UE_LOG(LogPixelStreaming, Warning, TEXT("Failed to send Pixel Streaming protocol to player %s. This player will use the default protocol specified in the front end"), *PlayerId);
+						UE_LOGF(LogPixelStreaming, Warning, "Failed to send Pixel Streaming protocol to player %ls. This player will use the default protocol specified in the front end", *PlayerId);
 					}
 				}
 			}
@@ -980,7 +980,7 @@ namespace UE::PixelStreaming
 			// In any case, we should fall back to our default setting.
 			if (Codec == EPixelStreamingCodec::Invalid)
 			{
-				UE_LOG(LogPixelStreaming, Log, TEXT("Was unable to extract a negotiated video codec from the SDP falling back to -PixelStreamingEncoderCodec"));
+				UE_LOGF(LogPixelStreaming, Log, "Was unable to extract a negotiated video codec from the SDP falling back to -PixelStreamingEncoderCodec");
 				Codec = Settings::GetSelectedCodec();
 			}
 
@@ -1012,7 +1012,7 @@ namespace UE::PixelStreaming
 		const Settings::EQualityControllerMode QualityControlMode = static_cast<Settings::EQualityControllerMode>(
 			Settings::CVarPixelStreamingQualityControllerMode.GetValueOnAnyThread()
 			);
-		UE_LOG(LogPixelStreaming, Verbose, TEXT("Player %s has requested quality control through the data channel."), *PlayerId);
+		UE_LOGF(LogPixelStreaming, Verbose, "Player %ls has requested quality control through the data channel.", *PlayerId);
 		
 		switch (QualityControlMode)
 		{
@@ -1024,7 +1024,7 @@ namespace UE::PixelStreaming
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming, Verbose, TEXT("Dropped quality control request from player %s."), *PlayerId);
+				UE_LOGF(LogPixelStreaming, Verbose, "Dropped quality control request from player %ls.", *PlayerId);
 			}
 			break;
 		}

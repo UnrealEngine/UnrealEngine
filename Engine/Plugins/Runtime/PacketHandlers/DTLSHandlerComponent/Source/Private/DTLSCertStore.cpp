@@ -32,7 +32,7 @@ TSharedPtr<FDTLSCertificate> FDTLSCertStore::CreateCert(const FTimespan& Lifetim
 		return Cert;
 	}
 
-	UE_LOG(LogDTLSHandler, Error, TEXT("CreateCert: Failed to create certificate"));
+	UE_LOGF(LogDTLSHandler, Error, "CreateCert: Failed to create certificate");
 	return nullptr;
 }
 
@@ -70,7 +70,7 @@ TSharedPtr<FDTLSCertificate> FDTLSCertStore::ImportCert(const FString& CertPath)
 		return Cert;
 	}
 
-	UE_LOG(LogDTLSHandler, Error, TEXT("ImportCert: Failed to import certificate"));
+	UE_LOGF(LogDTLSHandler, Error, "ImportCert: Failed to import certificate");
 	return nullptr;
 }
 
@@ -84,7 +84,7 @@ TSharedPtr<FDTLSCertificate> FDTLSCertStore::ImportCert(const FString& CertPath,
 		return Cert;
 	}
 
-	UE_LOG(LogDTLSHandler, Error, TEXT("ImportCert: Failed to import certificate"));
+	UE_LOGF(LogDTLSHandler, Error, "ImportCert: Failed to import certificate");
 	return nullptr;
 }
 

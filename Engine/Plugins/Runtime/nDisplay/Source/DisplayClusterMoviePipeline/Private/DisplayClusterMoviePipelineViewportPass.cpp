@@ -300,7 +300,7 @@ FSceneView* UDisplayClusterMoviePipelineViewportPassBase::GetSceneViewForSampleS
 		{
 			// WarpBlend isn't supported when using tiled rendering
 			bFrameWarpBlend = false;
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("DCRA WarpBlend isn't supported when using tiling! (Viewport '%s')"), *ViewportId);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "DCRA WarpBlend isn't supported when using tiling! (Viewport '%ls')", *ViewportId);
 		}
 
 		FIntPoint OffsetMin = FIntPoint::ZeroValue;
@@ -325,12 +325,12 @@ FSceneView* UDisplayClusterMoviePipelineViewportPassBase::GetSceneViewForSampleS
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("DCRA render failed for viewport '%s')"), *ViewportId);
+			UE_LOGF(LogMovieRenderPipeline, Error, "DCRA render failed for viewport '%ls')", *ViewportId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("DCRA render failed: undefined viewport index, skipped"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "DCRA render failed: undefined viewport index, skipped");
 	}
 
 	FSceneView* SceneView = Super::GetSceneViewForSampleState(ViewFamily, InOutSampleState, OptPayload);
@@ -463,7 +463,7 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 	UWorld* CurrentWorld = GetWorld();
 	if (CurrentWorld == nullptr)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to find current world for nDisplay render"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find current world for nDisplay render");
 
 		return false;
 	}
@@ -475,14 +475,14 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 			ADisplayClusterRootActor* DCRootActor = DCMoviePipelineSettings->GetRootActor(CurrentWorld);
 			if (DCRootActor == nullptr)
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to find nDisplay RootActor"));
+				UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find nDisplay RootActor");
 
 				return false;
 			}
 
 			if (!DCMoviePipelineSettings->GetViewports(CurrentWorld, DisplayClusterViewports, DisplayClusterViewportSizes))
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to find nDisplay viewports"));
+				UE_LOGF(LogMovieRenderPipeline, Error, "Failed to find nDisplay viewports");
 
 				return false;
 			}
@@ -507,7 +507,7 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 		}
 	}
 
-	UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize nDisplay render"));
+	UE_LOGF(LogMovieRenderPipeline, Error, "Failed to initialize nDisplay render");
 	ReleaseDisplayCluster();
 
 	return false;
@@ -635,7 +635,7 @@ void UDisplayClusterMoviePipelineViewportPass_PathTracer::SetupImpl(const MovieP
 {
 	if (!CheckIfPathTracerIsSupported())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Cannot render a nDisplay Path Tracer pass, Path Tracer is not enabled by this project."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Cannot render a nDisplay Path Tracer pass, Path Tracer is not enabled by this project.");
 		GetPipeline()->Shutdown(true);
 		return;
 	}

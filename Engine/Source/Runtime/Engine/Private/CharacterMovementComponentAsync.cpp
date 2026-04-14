@@ -299,7 +299,7 @@ void FCharacterMovementComponentAsyncInput::PerformMovement(float DeltaSeconds, 
 					Output.Velocity = ConstrainAnimRootMotionVelocity(Output.AnimRootMotionVelocity, Output.Velocity, Output);
 				}
 
-				/*UE_LOG(LogRootMotion, Log, TEXT("PerformMovement WorldSpaceRootMotion Translation: %s, Rotation: %s, Actor Facing: %s, Velocity: %s")
+				/*UE_LOGF(LogRootMotion, Log, "PerformMovement WorldSpaceRootMotion Translation: %ls, Rotation: %ls, Actor Facing: %ls, Velocity: %ls"
 					, *RootMotionParams.GetRootMotionTransform().GetTranslation().ToCompactString()
 					, *RootMotionParams.GetRootMotionTransform().GetRotation().Rotator().ToCompactString()
 					, *CharacterOwner->GetActorForwardVector().ToCompactString()
@@ -376,12 +376,12 @@ void FCharacterMovementComponentAsyncInput::PerformMovement(float DeltaSeconds, 
 				DrawDebugLine(MyWorld, OldLocation, ResultingLocation, FColor::Red, false, 10.f);
 
 				// Log details.
-				UE_LOG(LogRootMotion, Warning, TEXT("PerformMovement Resulting DeltaMove Translation: %s, Rotation: %s, MovementBase: %s"),
+				UE_LOGF(LogRootMotion, Warning, "PerformMovement Resulting DeltaMove Translation: %ls, Rotation: %ls, MovementBase: %ls",
 					*(ResultingLocation - OldLocation).ToCompactString(), *(ResultingRotation - OldActorRotation).GetNormalized().ToCompactString(), *GetNameSafe(CharacterOwner->GetMovementBase()));
 
 				const FVector RMTranslation = RootMotionParams.GetRootMotionTransform().GetTranslation();
 				const FRotator RMRotation = RootMotionParams.GetRootMotionTransform().GetRotation().Rotator();
-				UE_LOG(LogRootMotion, Warning, TEXT("PerformMovement Resulting DeltaError Translation: %s, Rotation: %s"),
+				UE_LOGF(LogRootMotion, Warning, "PerformMovement Resulting DeltaError Translation: %ls, Rotation: %ls",
 					*(ResultingLocation - OldLocation - RMTranslation).ToCompactString(), *(ResultingRotation - OldActorRotation - RMRotation).GetNormalized().ToCompactString());
 			}
 #endif // !(UE_BUILD_SHIPPING)*/
@@ -676,7 +676,7 @@ void FCharacterMovementComponentAsyncInput::StartNewPhysics(float deltaTime, int
 
 	if (UpdatedComponentInput->bIsSimulatingPhysics)
 	{
-		//UE_LOG(LogCharacterMovement, Log, TEXT("UCharacterMovementComponent::StartNewPhysics: UpdateComponent (%s) is simulating physics - aborting."), UpdatedComponent->GetPathName());
+		//UE_LOGF(LogCharacterMovement, Log, "UCharacterMovementComponent::StartNewPhysics: UpdateComponent (%ls) is simulating physics - aborting.", UpdatedComponent->GetPathName());
 		return;
 	}
 
@@ -710,7 +710,7 @@ void FCharacterMovementComponentAsyncInput::StartNewPhysics(float deltaTime, int
 		break;
 		*/
 	default:
-		//UE_LOG(LogCharacterMovement, Warning, TEXT("Async Character Movement called with unsupported movement mode %d"), int32(Output.MovementMode));
+		//UE_LOGF(LogCharacterMovement, Warning, "Async Character Movement called with unsupported movement mode %d", int32(Output.MovementMode));
 		SetMovementMode(MOVE_None, Output);
 		break;
 	}
@@ -1067,7 +1067,7 @@ void FCharacterMovementComponentAsyncInput::PhysFalling(float deltaTime, int32 I
 		}
 
 		// TODO Rootmotion
-		//UE_LOG(LogCharacterMovement, Log, TEXT("dt=(%.6f) OldLocation=(%s) OldVelocity=(%s) NewVelocity=(%s)"), timeTick, *(UpdatedComponent->GetComponentLocation()).ToString(), *OldVelocity.ToString(), *Velocity.ToString());
+		//UE_LOGF(LogCharacterMovement, Log, "dt=(%.6f) OldLocation=(%ls) OldVelocity=(%ls) NewVelocity=(%ls)", timeTick, *(UpdatedComponent->GetComponentLocation()).ToString(), *OldVelocity.ToString(), *Velocity.ToString());
 		//ApplyRootMotionToVelocity(timeTick);
 
 		// TODO NotifyJumpApex
@@ -1406,13 +1406,13 @@ void FCharacterMovementComponentAsyncInput::MoveAlongFloor(const FVector& InVelo
 				const FVector GravDir(0.f, 0.f, -1.f);
 				if (!StepUp(GravDir, Delta * (1.f - PercentTimeApplied), Hit, Output, OutStepDownResult))
 				{
-					//UE_LOG(LogCharacterMovement, Verbose, TEXT("- StepUp (ImpactNormal %s, Normal %s"), *Hit.ImpactNormal.ToString(), *Hit.Normal.ToString());
+					//UE_LOGF(LogCharacterMovement, Verbose, "- StepUp (ImpactNormal %ls, Normal %ls", *Hit.ImpactNormal.ToString(), *Hit.Normal.ToString());
 					HandleImpact(Hit, Output, LastMoveTimeSlice, RampVector);
 					SlideAlongSurface(Delta, 1.f - PercentTimeApplied, Hit.Normal, Hit, true, Output);
 				}
 				else
 				{
-					//UE_LOG(LogCharacterMovement, Verbose, TEXT("+ StepUp (ImpactNormal %s, Normal %s"), *Hit.ImpactNormal.ToString(), *Hit.Normal.ToString());
+					//UE_LOGF(LogCharacterMovement, Verbose, "+ StepUp (ImpactNormal %ls, Normal %ls", *Hit.ImpactNormal.ToString(), *Hit.Normal.ToString());
 					if (!bMaintainHorizontalGroundVelocity)
 					{
 						// Don't recalculate velocity based on this height adjustment, if considering vertical adjustments. Only consider horizontal movement.
@@ -1762,7 +1762,7 @@ void FCharacterMovementComponentAsyncInput::FindFloor(const FVector& CapsuleLoca
 		return;
 	}
 
-//	UE_LOG(LogCharacterMovement, VeryVerbose, TEXT("[Role:%d] FindFloor: %s at location %s"), (int32)CharacterOwner->GetLocalRole(), *GetNameSafe(CharacterOwner), *CapsuleLocation.ToString());
+//	UE_LOGF(LogCharacterMovement, VeryVerbose, "[Role:%d] FindFloor: %ls at location %ls", (int32)CharacterOwner->GetLocalRole(), *GetNameSafe(CharacterOwner), *CapsuleLocation.ToString());
 	//check(CharacterOwner->GetCapsuleComponent());
 
 
@@ -1809,7 +1809,7 @@ void FCharacterMovementComponentAsyncInput::FindFloor(const FVector& CapsuleLoca
 
 			#if (0)//!bForceNextFloorCheck && !IsActorBasePendingKill && MovementBase)
 			{
-				//UE_LOG(LogCharacterMovement, Log, TEXT("%s SKIP check for floor"), *CharacterOwner->GetName());
+				//UE_LOGF(LogCharacterMovement, Log, "%ls SKIP check for floor", *CharacterOwner->GetName());
 				OutFloorResult = Output.CurrentFloor;
 				bNeedToValidateFloor = false;
 			}
@@ -1865,7 +1865,7 @@ void FCharacterMovementComponentAsyncInput::FindFloor(const FVector& CapsuleLoca
 
 void FCharacterMovementComponentAsyncInput::ComputeFloorDist(const FVector& CapsuleLocation, float LineDistance, float SweepDistance, FFindFloorResult& OutFloorResult, float SweepRadius, FCharacterMovementComponentAsyncOutput& Output, const FHitResult* DownwardSweepResult) const
 {
-	//UE_LOG(LogCharacterMovement, VeryVerbose, TEXT("[Role:%d] ComputeFloorDist: %s at location %s"), (int32)CharacterOwner->GetLocalRole(), *GetNameSafe(CharacterOwner), *CapsuleLocation.ToString());
+	//UE_LOGF(LogCharacterMovement, VeryVerbose, "[Role:%d] ComputeFloorDist: %ls at location %ls", (int32)CharacterOwner->GetLocalRole(), *GetNameSafe(CharacterOwner), *CapsuleLocation.ToString());
 	OutFloorResult.Clear();
 
 	float PawnRadius = Output.ScaledCapsuleRadius;
@@ -2110,7 +2110,7 @@ float FCharacterMovementComponentAsyncInput::GetSimulationTimeStep(float Remaini
 /*#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if ((s_WarningCount++ < 100) || (GFrameCounter & 15) == 0)
 			{
-				UE_LOG(LogCharacterMovement, Warning, TEXT("GetSimulationTimeStep() - Max iterations %d hit while remaining time %.6f > MaxSimulationTimeStep (%.3f) for '%s', movement '%s'"), MaxSimulationIterations, RemainingTime, MaxSimulationTimeStep, *GetNameSafe(CharacterOwner), *GetMovementName());
+				UE_LOGF(LogCharacterMovement, Warning, "GetSimulationTimeStep() - Max iterations %d hit while remaining time %.6f > MaxSimulationTimeStep (%.3f) for '%ls', movement '%ls'", MaxSimulationIterations, RemainingTime, MaxSimulationTimeStep, *GetNameSafe(CharacterOwner), *GetMovementName());
 			}
 #endif*/
 		}
@@ -2401,7 +2401,7 @@ bool FCharacterMovementComponentAsyncInput::ResolvePenetration(const FVector& Pr
 			return false;
 		}*/
 
-		/*UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration: %s.%s at location %s inside %s.%s at location %s by %.3f (netmode: %d)"),
+		/*UE_LOGF(LogMovement, Verbose, "ResolvePenetration: %ls.%ls at location %ls inside %ls.%ls at location %ls by %.3f (netmode: %d)",
 			*ActorOwner->GetName(),
 			*UpdatedComponent->GetName(),
 			*UpdatedComponent->GetComponentLocation().ToString(),
@@ -2424,7 +2424,7 @@ bool FCharacterMovementComponentAsyncInput::ResolvePenetration(const FVector& Pr
 		{
 			// Move without sweeping.
 			MoveUpdatedComponent(Adjustment, NewRotation, false, Output, nullptr, ETeleportType::TeleportPhysics);
-			//UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration:   teleport by %s"), *Adjustment.ToString());
+			//UE_LOGF(LogMovement, Verbose, "ResolvePenetration:   teleport by %ls", *Adjustment.ToString());
 			
 			
 			// This line is from UCharacterMovementComponent::ResolvePenetrationImpl
@@ -2440,7 +2440,7 @@ bool FCharacterMovementComponentAsyncInput::ResolvePenetration(const FVector& Pr
 			// Try sweeping as far as possible...
 			FHitResult SweepOutHit(1.f);
 			bool bMoved = MoveUpdatedComponent(Adjustment, NewRotation, true, Output, &SweepOutHit, ETeleportType::TeleportPhysics);
-			//UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (success = %d)"), *Adjustment.ToString(), bMoved);
+			//UE_LOGF(LogMovement, Verbose, "ResolvePenetration:   sweep by %ls (success = %d)", *Adjustment.ToString(), bMoved);
 
 			// Still stuck?
 			if (!bMoved && SweepOutHit.bStartPenetrating)
@@ -2451,7 +2451,7 @@ bool FCharacterMovementComponentAsyncInput::ResolvePenetration(const FVector& Pr
 				if (SecondMTD != Adjustment && !CombinedMTD.IsZero())
 				{
 					bMoved = MoveUpdatedComponent(CombinedMTD, NewRotation, true, Output, nullptr, ETeleportType::TeleportPhysics);
-					//UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (MTD combo success = %d)"), *CombinedMTD.ToString(), bMoved);
+					//UE_LOGF(LogMovement, Verbose, "ResolvePenetration:   sweep by %ls (MTD combo success = %d)", *CombinedMTD.ToString(), bMoved);
 				}
 			}
 
@@ -2463,7 +2463,7 @@ bool FCharacterMovementComponentAsyncInput::ResolvePenetration(const FVector& Pr
 				if (!MoveDelta.IsZero())
 				{
 					bMoved = MoveUpdatedComponent(Adjustment + MoveDelta, NewRotation, true, Output, nullptr, ETeleportType::TeleportPhysics);
-					//UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (adjusted attempt success = %d)"), *(Adjustment + MoveDelta).ToString(), bMoved);
+					//UE_LOGF(LogMovement, Verbose, "ResolvePenetration:   sweep by %ls (adjusted attempt success = %d)", *(Adjustment + MoveDelta).ToString(), bMoved);
 
 					// Finally, try the original move without MTD adjustments, but allowing depenetration along the MTD normal.
 					// This was blocked because MOVECOMP_NeverIgnoreBlockingOverlaps was true for the original move to try a better depenetration normal, but we might be running in to other geometry in the attempt.
@@ -2471,7 +2471,7 @@ bool FCharacterMovementComponentAsyncInput::ResolvePenetration(const FVector& Pr
 					if (!bMoved && FVector::DotProduct(MoveDelta, Adjustment) > 0.f)
 					{
 						bMoved = MoveUpdatedComponent(MoveDelta, NewRotation, true, Output, nullptr, ETeleportType::TeleportPhysics);
-						//UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (Original move, attempt success = %d)"), *(MoveDelta).ToString(), bMoved);
+						//UE_LOGF(LogMovement, Verbose, "ResolvePenetration:   sweep by %ls (Original move, attempt success = %d)", *(MoveDelta).ToString(), bMoved);
 					}
 				}
 			}
@@ -2876,11 +2876,11 @@ bool FUpdatedComponentAsyncInput::MoveComponent(const FVector& Delta, const FQua
 	{
 		if (GetOwner())
 		{
-			UE_LOG(LogPrimitiveComponent, Log, TEXT("%10f executing MoveComponent for %s owned by %s"), MSec, *GetName(), *GetOwner()->GetFullName());
+			UE_LOGF(LogPrimitiveComponent, Log, "%10f executing MoveComponent for %ls owned by %ls", MSec, *GetName(), *GetOwner()->GetFullName());
 		}
 		else
 		{
-			UE_LOG(LogPrimitiveComponent, Log, TEXT("%10f executing MoveComponent for %s"), MSec, *GetFullName());
+			UE_LOGF(LogPrimitiveComponent, Log, "%10f executing MoveComponent for %ls", MSec, *GetFullName());
 		}
 	}
 #endif*/
@@ -2968,7 +2968,7 @@ bool FUpdatedComponentAsyncInput::ShouldIgnoreHitResult(const UWorld* InWorld, F
 						{
 							if (CVarShowInitialOverlaps != 0)
 							{
-								UE_LOG(LogTemp, Log, TEXT("Overlapping %s Dir %s Dot %f Normal %s Depth %f"), *GetNameSafe(TestHit.Component.Get()), *MovementDir.ToString(), MoveDot, *TestHit.ImpactNormal.ToString(), TestHit.PenetrationDepth);
+								UE_LOGF(LogTemp, Log, "Overlapping %ls Dir %ls Dot %f Normal %ls Depth %f", *GetNameSafe(TestHit.Component.Get()), *MovementDir.ToString(), MoveDot, *TestHit.ImpactNormal.ToString(), TestHit.PenetrationDepth);
 								DrawDebugDirectionalArrow(InWorld, TestHit.TraceStart, TestHit.TraceStart + 30.f * TestHit.ImpactNormal, 5.f, bMovingOut ? FColor(64, 128, 255) : FColor(255, 64, 64), false, 4.f);
 								if (TestHit.PenetrationDepth > KINDA_SMALL_NUMBER)
 								{
@@ -3222,11 +3222,11 @@ void FCharacterMovementComponentAsyncInput::OnCharacterStuckInGeometry(const FHi
 			LastStuckWarningTime = RealTimeSeconds;
 			if (Hit == nullptr)
 			{
-				UE_LOG(LogCharacterMovement, Log, TEXT("%s is stuck and failed to move! (%d other events since notify)"), *CharacterOwner->GetName(), StuckWarningCountSinceNotify);
+				UE_LOGF(LogCharacterMovement, Log, "%ls is stuck and failed to move! (%d other events since notify)", *CharacterOwner->GetName(), StuckWarningCountSinceNotify);
 			}
 			else
 			{
-				UE_LOG(LogCharacterMovement, Log, TEXT("%s is stuck and failed to move! Velocity: X=%3.2f Y=%3.2f Z=%3.2f Location: X=%3.2f Y=%3.2f Z=%3.2f Normal: X=%3.2f Y=%3.2f Z=%3.2f PenetrationDepth:%.3f Actor:%s Component:%s BoneName:%s (%d other events since notify)"),
+				UE_LOGF(LogCharacterMovement, Log, "%ls is stuck and failed to move! Velocity: X=%3.2f Y=%3.2f Z=%3.2f Location: X=%3.2f Y=%3.2f Z=%3.2f Normal: X=%3.2f Y=%3.2f Z=%3.2f PenetrationDepth:%.3f Actor:%ls Component:%ls BoneName:%ls (%d other events since notify)",
 					*GetNameSafe(CharacterOwner),
 					Velocity.X, Velocity.Y, Velocity.Z,
 					Hit->Location.X, Hit->Location.Y, Hit->Location.Z,
@@ -3435,7 +3435,7 @@ bool FCharacterMovementComponentAsyncInput::StepUp(const FVector& GravDir, const
 		const float DeltaZ = Hit.ImpactPoint.Z - PawnFloorPointZ;
 		if (DeltaZ > MaxStepHeight)
 		{
-			//UE_LOG(LogCharacterMovement, VeryVerbose, TEXT("- Reject StepUp (too high Height %.3f) up from floor base %f to %f"), DeltaZ, PawnInitialFloorBaseZ, NewLocation.Z);
+			//UE_LOGF(LogCharacterMovement, VeryVerbose, "- Reject StepUp (too high Height %.3f) up from floor base %f to %f", DeltaZ, PawnInitialFloorBaseZ, NewLocation.Z);
 			//ScopedStepUpMovement.RevertMove();
 			ensure(false);
 			return false;
@@ -3448,7 +3448,7 @@ bool FCharacterMovementComponentAsyncInput::StepUp(const FVector& GravDir, const
 			const bool bNormalTowardsMe = (Delta | Hit.ImpactNormal) < 0.f;
 			if (bNormalTowardsMe)
 			{
-				//UE_LOG(LogCharacterMovement, VeryVerbose, TEXT("- Reject StepUp (unwalkable normal %s opposed to movement)"), *Hit.ImpactNormal.ToString());
+				//UE_LOGF(LogCharacterMovement, VeryVerbose, "- Reject StepUp (unwalkable normal %ls opposed to movement)", *Hit.ImpactNormal.ToString());
 				//ScopedStepUpMovement.RevertMove();
 				ensure(false);
 				return false;
@@ -3458,7 +3458,7 @@ bool FCharacterMovementComponentAsyncInput::StepUp(const FVector& GravDir, const
 			// It's fine to step down onto an unwalkable normal below us, we will just slide off. Rejecting those moves would prevent us from being able to walk off the edge.
 			if (Hit.Location.Z > OldLocation.Z)
 			{
-				//UE_LOG(LogCharacterMovement, VeryVerbose, TEXT("- Reject StepUp (unwalkable normal %s above old position)"), *Hit.ImpactNormal.ToString());
+				//UE_LOGF(LogCharacterMovement, VeryVerbose, "- Reject StepUp (unwalkable normal %ls above old position)", *Hit.ImpactNormal.ToString());
 				//ScopedStepUpMovement.RevertMove();
 				ensure(false);
 				return false;
@@ -3468,7 +3468,7 @@ bool FCharacterMovementComponentAsyncInput::StepUp(const FVector& GravDir, const
 		// Reject moves where the downward sweep hit something very close to the edge of the capsule. This maintains consistency with FindFloor as well.
 		if (!IsWithinEdgeTolerance(Hit.Location, Hit.ImpactPoint, PawnRadius))
 		{
-			//UE_LOG(LogCharacterMovement, VeryVerbose, TEXT("- Reject StepUp (outside edge tolerance)"));
+			//UE_LOGF(LogCharacterMovement, VeryVerbose, "- Reject StepUp (outside edge tolerance)");
 			//ScopedStepUpMovement.RevertMove();
 			ensure(false);
 			return false;
@@ -3477,7 +3477,7 @@ bool FCharacterMovementComponentAsyncInput::StepUp(const FVector& GravDir, const
 		// Don't step up onto invalid surfaces if traveling higher.
 		if (DeltaZ > 0.f && !CanStepUp(Hit, Output))
 		{
-			//UE_LOG(LogCharacterMovement, VeryVerbose, TEXT("- Reject StepUp (up onto surface with !CanStepUp())"));
+			//UE_LOGF(LogCharacterMovement, VeryVerbose, "- Reject StepUp (up onto surface with !CanStepUp())");
 			//ScopedStepUpMovement.RevertMove();
 			ensure(false);
 			return false;
@@ -3609,7 +3609,7 @@ FVector FCharacterMovementComponentAsyncInput::GetPawnCapsuleExtent(const EShrin
 
 	default:
 		ensure(false);
-		//UE_LOG(LogCharacterMovement, Warning, TEXT("Unknown EShrinkCapsuleExtent in UCharacterMovementComponent::GetCapsuleExtent"));
+		//UE_LOGF(LogCharacterMovement, Warning, "Unknown EShrinkCapsuleExtent in UCharacterMovementComponent::GetCapsuleExtent");
 		break;
 	}
 
@@ -3665,14 +3665,14 @@ void FCharacterMovementComponentAsyncInput::TwoWallAdjust(FVector& OutDelta, con
 
 void FCharacterMovementComponentAsyncInput::RevertMove(const FVector& OldLocation, UPrimitiveComponent* OldBase, const FVector& PreviousBaseLocation, const FFindFloorResult& OldFloor, bool bFailMove, FCharacterMovementComponentAsyncOutput& Output) const
 {
-	//UE_LOG(LogCharacterMovement, Log, TEXT("RevertMove from %f %f %f to %f %f %f"), CharacterOwner->Location.X, CharacterOwner->Location.Y, CharacterOwner->Location.Z, OldLocation.X, OldLocation.Y, OldLocation.Z);
+	//UE_LOGF(LogCharacterMovement, Log, "RevertMove from %f %f %f to %f %f %f", CharacterOwner->Location.X, CharacterOwner->Location.Y, CharacterOwner->Location.Z, OldLocation.X, OldLocation.Y, OldLocation.Z);
 
 	ETeleportType TeleportType = GetTeleportType(Output);
 	ensure(TeleportType == ETeleportType::TeleportPhysics); // We don't currently compute velocity, and only teleport. If non-teleport if this is needed, should implement.
 	UpdatedComponentInput->SetPosition(OldLocation);
 	//UpdatedComponent->SetWorldLocation(OldLocation, false, nullptr, TeleportType);
 
-	//UE_LOG(LogCharacterMovement, Log, TEXT("Now at %f %f %f"), CharacterOwner->Location.X, CharacterOwner->Location.Y, CharacterOwner->Location.Z);
+	//UE_LOGF(LogCharacterMovement, Log, "Now at %f %f %f", CharacterOwner->Location.X, CharacterOwner->Location.Y, CharacterOwner->Location.Z);
 	Output.bJustTeleported = false;
 
 
@@ -3706,7 +3706,7 @@ void FCharacterMovementComponentAsyncInput::RevertMove(const FVector& OldLocatio
 		// end movement now
 		Velocity = FVector::ZeroVector;
 		Acceleration = FVector::ZeroVector;
-		//UE_LOG(LogCharacterMovement, Log, TEXT("%s FAILMOVE RevertMove"), *CharacterOwner->GetName());
+		//UE_LOGF(LogCharacterMovement, Log, "%ls FAILMOVE RevertMove", *CharacterOwner->GetName());
 	}*/
 }
 
@@ -3790,7 +3790,7 @@ void FCharacterMovementComponentAsyncInput::AdjustFloorHeight(FCharacterMovement
 		if (OldFloorDist < UCharacterMovementComponent::MIN_FLOOR_DIST && CurrentFloor.LineDist >= UCharacterMovementComponent::MIN_FLOOR_DIST)
 		{
 			// This would cause us to scale unwalkable walls
-			//UE_LOG(LogCharacterMovement, VeryVerbose, TEXT("Adjust floor height aborting due to line trace with small floor distance (line: %.2f, sweep: %.2f)"), CurrentFloor.LineDist, CurrentFloor.FloorDist);
+			//UE_LOGF(LogCharacterMovement, VeryVerbose, "Adjust floor height aborting due to line trace with small floor distance (line: %.2f, sweep: %.2f)", CurrentFloor.LineDist, CurrentFloor.FloorDist);
 			return;
 		}
 		else
@@ -3808,7 +3808,7 @@ void FCharacterMovementComponentAsyncInput::AdjustFloorHeight(FCharacterMovement
 		const float AvgFloorDist = (UCharacterMovementComponent::MIN_FLOOR_DIST + UCharacterMovementComponent::MAX_FLOOR_DIST) * 0.5f;
 		const float MoveDist = AvgFloorDist - OldFloorDist;
 		SafeMoveUpdatedComponent(FVector(0.f, 0.f, MoveDist), UpdatedComponentInput->GetRotation(), true, AdjustHit, Output);
-		//UE_LOG(LogCharacterMovement, VeryVerbose, TEXT("Adjust floor height %.3f (Hit = %d)"), MoveDist, AdjustHit.bBlockingHit);
+		//UE_LOGF(LogCharacterMovement, VeryVerbose, "Adjust floor height %.3f (Hit = %d)", MoveDist, AdjustHit.bBlockingHit);
 
 		if (!AdjustHit.IsValidBlockingHit())
 		{
@@ -4095,7 +4095,7 @@ void FCharacterMovementComponentAsyncInput::ProcessLanded(const FHitResult& Hit,
 			if (!bHasNavigationData || NavLocation.NodeRef == INVALID_NAVNODEREF)
 			{
 				GroundMovementMode = MOVE_Walking;
-				UE_LOG(LogNavMeshMovement, Verbose, TEXT("ProcessLanded(): %s tried to go to NavWalking but couldn't find NavMesh! Using Walking instead."), *GetNameSafe(CharacterOwner));
+				UE_LOGF(LogNavMeshMovement, Verbose, "ProcessLanded(): %ls tried to go to NavWalking but couldn't find NavMesh! Using Walking instead.", *GetNameSafe(CharacterOwner));
 			}
 		}*/
 

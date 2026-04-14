@@ -49,7 +49,7 @@ bool FMetaHumanMinSpec::IsSupported()
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanPlatform, Display, TEXT("Min spec check disabled"));
+			UE_LOGF(LogMetaHumanPlatform, Display, "Min spec check disabled");
 		}
 	}
 	}

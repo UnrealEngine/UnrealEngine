@@ -17,13 +17,13 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 {
 	if (!InParams.MediaStream)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
 	if (!InParams.Source)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Source Object in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Source Object in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -31,7 +31,7 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!MediaStreamPlayer)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream Player in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream Player in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -39,7 +39,7 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!MediaSource)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -57,7 +57,7 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!InParams.bCanOpenSource)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Cannot create new player at the moment in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Cannot create new player at the moment in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -68,7 +68,7 @@ UMediaPlayer* FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer(const FMediaS
 	{
 		if (!MediaPlayer->OpenSourceWithOptions(MediaSource, Options))
 		{
-			UE_LOG(LogMediaStream, Error, TEXT("Unable to create player for Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+			UE_LOGF(LogMediaStream, Error, "Unable to create player for Media Source in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 			return nullptr;
 		}
 	}

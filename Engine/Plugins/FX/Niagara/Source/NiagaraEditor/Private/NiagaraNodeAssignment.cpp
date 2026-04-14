@@ -105,7 +105,7 @@ void UNiagaraNodeAssignment::PostLoad()
 		FunctionDisplayName.Empty();
 		RefreshFromExternalChanges();
 
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Found old Assignment Node, converting variable \"%s\" in \"%s\""), *AssignmentTarget_DEPRECATED.GetName().ToString(), *GetFullName());
+		UE_LOGF(LogNiagaraEditor, Log, "Found old Assignment Node, converting variable \"%ls\" in \"%ls\"", *AssignmentTarget_DEPRECATED.GetName().ToString(), *GetFullName());
 
 		MarkNodeRequiresSynchronization(__FUNCTION__, true);
 		
@@ -142,7 +142,7 @@ void UNiagaraNodeAssignment::PostLoad()
 						if (NewVar != Var)
 						{
 							SetNode->SetPinName(InputPin, NewVar.GetName());
-							UE_LOG(LogNiagaraEditor, Log, TEXT("Converted Set pin variable \"%s\" to \"%s\" in \"%s\""), *Var.GetName().ToString(), *NewVar.GetName().ToString(), *GetFullName());
+							UE_LOGF(LogNiagaraEditor, Log, "Converted Set pin variable \"%ls\" to \"%ls\" in \"%ls\"", *Var.GetName().ToString(), *NewVar.GetName().ToString(), *GetFullName());
 							bConvertedAnything = true;
 						}
 					}
@@ -151,7 +151,7 @@ void UNiagaraNodeAssignment::PostLoad()
 			else if (Pin->LinkedTo[0]->GetOwningNode())
 			{
 				// Sometimes we don't automatically have set nodes between modules in the stack... just skip over these.
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Found node \"%s\" attached to assignment \"%s\" variable %s"), *Pin->LinkedTo[0]->GetOwningNode()->GetFullName(), *GetFullName(), *NewVar.GetName().ToString());
+				UE_LOGF(LogNiagaraEditor, Log, "Found node \"%ls\" attached to assignment \"%ls\" variable %ls", *Pin->LinkedTo[0]->GetOwningNode()->GetFullName(), *GetFullName(), *NewVar.GetName().ToString());
 			}
 		}
 
@@ -214,7 +214,7 @@ void UNiagaraNodeAssignment::PostLoad()
 
 		if (!bConvertedAnything)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Found old Assignment Node, nothing was attached???? variable \"%s\" in \"%s\""), *AssignmentTarget_DEPRECATED.GetName().ToString(), *GetFullName());
+			UE_LOGF(LogNiagaraEditor, Log, "Found old Assignment Node, nothing was attached???? variable \"%ls\" in \"%ls\"", *AssignmentTarget_DEPRECATED.GetName().ToString(), *GetFullName());
 		}
 	}
 	else

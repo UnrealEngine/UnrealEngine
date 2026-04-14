@@ -16,7 +16,7 @@ bool FTmvMediaFrameMipMemoryBuffer::RequestAllocation(const FTmvMediaFrameMipInf
 		// @todo: support interleaved layouts.
 		if (PlaneInfo.ComponentLayout == ETmvMediaFrameComponentLayout::Interleaved)
 		{
-			UE_LOG(LogTmvMedia, Verbose, TEXT("Failed to allocate a buffer for plane: interleaved layouts are not implemented yet."));
+			UE_LOGF(LogTmvMedia, Verbose, "Failed to allocate a buffer for plane: interleaved layouts are not implemented yet.");
 			return false;
 		}
 

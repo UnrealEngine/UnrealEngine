@@ -161,7 +161,7 @@ bool FPCGPatchInstanceSpawnerElement::PrepareDataInternal(FPCGContext* InContext
 bool FPCGPatchInstanceSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOG(LogPCGMegaMeshInterop, Error, TEXT("PCG Patch Spawning is not supported at runtime."));
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Patch Spawning is not supported at runtime.");
 	return true;
 #else
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGPatchInstanceSpawnerElement::ExecuteInternal);

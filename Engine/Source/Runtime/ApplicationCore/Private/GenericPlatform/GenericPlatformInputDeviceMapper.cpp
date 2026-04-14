@@ -373,7 +373,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		{
 			if (const FInputDeviceScope* Scope = FInputDeviceScope::GetCurrent())
 			{
-				UE_LOG(LogInputDeviceMapper, Log, TEXT("Registering device based on the FInputDeviceScope %d"), DeviceId.GetId());
+				UE_LOGF(LogInputDeviceMapper, Log, "Registering device based on the FInputDeviceScope %d", DeviceId.GetId());
 			
 				FInputDeviceRegistry::RegisterDevice(
 					FInputDeviceDescriptor

@@ -130,7 +130,7 @@ void UChaosClothComponent::ResetConfigProperties()
 	}
 	else
 	{
-		UE_LOG(LogChaosClothAsset, Warning, TEXT("Chaos Cloth Component [%s]: Trying to reset runtime config properties without being registered."), *GetName());
+		UE_LOGF(LogChaosClothAsset, Warning, "Chaos Cloth Component [%ls]: Trying to reset runtime config properties without being registered.", *GetName());
 	}
 }
 
@@ -180,7 +180,7 @@ void UChaosClothComponent::RecreateClothSimulationProxy()
 	}
 	else
 	{
-		UE_LOG(LogChaosClothAsset, Warning, TEXT("Chaos Cloth Component [%s]: Trying to recreate the simulation proxy without being registered."), *GetName());
+		UE_LOGF(LogChaosClothAsset, Warning, "Chaos Cloth Component [%ls]: Trying to recreate the simulation proxy without being registered.", *GetName());
 	}
 }
 

@@ -112,7 +112,7 @@ void FChaosVDQueryVisitDataCustomization::ReplaceParticleIndexWithParticleName(I
 
 	if (!ensure(StructsCustomized.Num() == 1))
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Multiple struct selection is not supported yet. The first one will be customized"), __func__);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Multiple struct selection is not supported yet. The first one will be customized", __func__);
 		return;
 	}
 		
@@ -120,7 +120,7 @@ void FChaosVDQueryVisitDataCustomization::ReplaceParticleIndexWithParticleName(I
 
 	if (!StructScope || StructScope->GetStruct() != FChaosVDQueryVisitStep::StaticStruct())
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] attempted to customize an invalid struct "), __func__);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] attempted to customize an invalid struct ", __func__);
 	}
 		
 	const FChaosVDQueryVisitStep* SQVisitData = reinterpret_cast<const FChaosVDQueryVisitStep*>(StructScope->GetStructMemory());

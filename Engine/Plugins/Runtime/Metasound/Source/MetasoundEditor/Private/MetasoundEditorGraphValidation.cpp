@@ -77,7 +77,7 @@ namespace Metasound
 
 			if (InSeverity == EMessageSeverity::Error)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("%s"), *InMessage);
+				UE_LOGF(LogMetaSound, Error, "%ls", *InMessage);
 			}
 		}
 

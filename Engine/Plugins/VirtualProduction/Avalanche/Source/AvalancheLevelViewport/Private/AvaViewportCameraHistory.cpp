@@ -154,7 +154,7 @@ void FAvaViewportCameraHistory::OnEndCameraTransform(UObject& InCameraObject)
 		CameraTransformHistoryIndex = CameraTransformIndexToAdd;
 		CameraTransformHistoryHeadIndex = UE::AvaEditor::Private::WrapIndex(CameraTransformHistoryIndex + 1, CameraTransformHistory.Max());
 
-		UE_LOG(LogAva, Verbose, TEXT("Saved camera transform at %i, head %i, %s"), CameraTransformHistoryIndex, CameraTransformHistoryHeadIndex, *CameraActor->GetActorTransform().Rotator().ToString());
+		UE_LOGF(LogAva, Verbose, "Saved camera transform at %i, head %i, %ls", CameraTransformHistoryIndex, CameraTransformHistoryHeadIndex, *CameraActor->GetActorTransform().Rotator().ToString());
 	}
 }
 
@@ -173,7 +173,7 @@ void FAvaViewportCameraHistory::ExecuteCameraTransformUndo()
 		CameraActor->SetActorTransform(UndoPair.Value);
 		NotifyUndo();
 
-		UE_LOG(LogAva, Verbose, TEXT("Undo camera transform at %i, %s"), CameraTransformIndexToRestore, *CameraActor->GetActorTransform().Rotator().ToString());
+		UE_LOGF(LogAva, Verbose, "Undo camera transform at %i, %ls", CameraTransformIndexToRestore, *CameraActor->GetActorTransform().Rotator().ToString());
 	}
 }
 
@@ -192,7 +192,7 @@ void FAvaViewportCameraHistory::ExecuteCameraTransformRedo()
 		CameraActor->SetActorTransform(RedoPair.Value);
 		NotifyRedo();
 
-		UE_LOG(LogAva, Verbose, TEXT("Redo camera transform at %i, %s"), CameraTransformIndexToRestore, *CameraActor->GetActorTransform().Rotator().ToString());
+		UE_LOGF(LogAva, Verbose, "Redo camera transform at %i, %ls", CameraTransformIndexToRestore, *CameraActor->GetActorTransform().Rotator().ToString());
 	}
 }
 

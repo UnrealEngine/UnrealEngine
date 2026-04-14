@@ -23,31 +23,31 @@ namespace UE::NNEDenoiser::Private
 		TWeakInterfacePtr<INNERuntimeRDG> Runtime = UE::NNE::GetRuntime<INNERuntimeRDG>(RuntimeName);
 		if (!Runtime.IsValid())
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Could not create model instance. No RDG runtime '%s' found. Valid RDG runtimes are: "), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "Could not create model instance. No RDG runtime '%ls' found. Valid RDG runtimes are: ", *RuntimeName);
 			for (const FString& Name : UE::NNE::GetAllRuntimeNames<INNERuntimeRDG>())
 			{
-				UE_LOG(LogNNEDenoiser, Log, TEXT("- %s"), *Name);
+				UE_LOGF(LogNNEDenoiser, Log, "- %ls", *Name);
 			}
 			return {};
 		}
 
 		if (Runtime->CanCreateModelRDG(&ModelData) != INNERuntimeRDG::ECanCreateModelRDGStatus::Ok)
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("%s on RDG can not create model"), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "%ls on RDG can not create model", *RuntimeName);
 			return {};
 		}
 
 		TSharedPtr<UE::NNE::IModelRDG> Model = Runtime->CreateModelRDG(&ModelData);
 		if (!Model.IsValid())
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Could not create model using %s on RDG"), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "Could not create model using %ls on RDG", *RuntimeName);
 			return {};
 		}
 
 		TSharedPtr<UE::NNE::IModelInstanceRDG> ModelInstance = Model->CreateModelInstanceRDG();
 		if (!ModelInstance.IsValid())
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Could not create model instance using %s on RDG"), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "Could not create model instance using %ls on RDG", *RuntimeName);
 			return {};
 		}
 

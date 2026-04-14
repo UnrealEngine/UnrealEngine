@@ -461,7 +461,7 @@ UGeometryCache* FAbcImporter::ImportAsGeometryCache(UObject* InParent, EObjectFl
 
 				if (!AbcFile->ProcessFrames(Callback, EFrameReadFlags::ApplyMatrix, &SlowTask))
 				{
-					UE_LOG(LogAbcImporter, Warning, TEXT("Alembic geometry cache import was interrupted"));
+					UE_LOGF(LogAbcImporter, Warning, "Alembic geometry cache import was interrupted");
 				}
 
 				// Now add materials for all the unique face set names
@@ -549,7 +549,7 @@ UGeometryCache* FAbcImporter::ImportAsGeometryCache(UObject* InParent, EObjectFl
 
 				if (!AbcFile->ProcessFrames(Callback, EFrameReadFlags::ApplyMatrix, &SlowTask))
 				{
-					UE_LOG(LogAbcImporter, Warning, TEXT("Alembic geometry cache import was interrupted"));
+					UE_LOGF(LogAbcImporter, Warning, "Alembic geometry cache import was interrupted");
 				}
 			}
 
@@ -1048,7 +1048,7 @@ const bool FAbcImporter::CompressAnimationDataUsingPCA(const FAbcCompressionSett
 
 				if (bTriggerWarning)
 				{
-					UE_LOG(LogAbcImporter, Warning, TEXT("Vertex matrix has %llu elements because the mesh has %d vertices and the animation has %d frames. This can cause the import to take a long time and use a lot of memory."),
+					UE_LOGF(LogAbcImporter, Warning, "Vertex matrix has %llu elements because the mesh has %d vertices and the animation has %d frames. This can cause the import to take a long time and use a lot of memory.",
 						NumMatrixElementsWarning, NumElementsWarning, NumFrames);
 
 					const FText Title = LOCTEXT("AbcSkelMeshImportWarningTitle", "Proceed with import?");
@@ -1074,7 +1074,7 @@ const bool FAbcImporter::CompressAnimationDataUsingPCA(const FAbcCompressionSett
 
 			if (!AbcFile->ProcessFrames(MergedMeshesFunc, Flags, SlowTask.Get()))
 			{
-				UE_LOG(LogAbcImporter, Warning, TEXT("Alembic skeletal mesh import was interrupted"));
+				UE_LOGF(LogAbcImporter, Warning, "Alembic skeletal mesh import was interrupted");
 				return false;
 			}
 			SlowTask.Reset();
@@ -1175,7 +1175,7 @@ const bool FAbcImporter::CompressAnimationDataUsingPCA(const FAbcCompressionSett
 
 			if (!AbcFile->ProcessFrames(GenerateMatrixFunc, Flags, SlowTask.Get()))
 			{
-				UE_LOG(LogAbcImporter, Warning, TEXT("Alembic skeletal mesh import was interrupted"));
+				UE_LOGF(LogAbcImporter, Warning, "Alembic skeletal mesh import was interrupted");
 				return false;
 			}
 			SlowTask.Reset();
@@ -1346,7 +1346,7 @@ const bool FAbcImporter::CompressAnimationDataUsingPCA(const FAbcCompressionSett
 
 				if (bTriggerWarning)
 				{
-					UE_LOG(LogAbcImporter, Warning, TEXT("Vertex matrix has %llu elements because the mesh has %d vertices and the animation has %d frames. This can cause the import to take a long time and use a lot of memory."),
+					UE_LOGF(LogAbcImporter, Warning, "Vertex matrix has %llu elements because the mesh has %d vertices and the animation has %d frames. This can cause the import to take a long time and use a lot of memory.",
 						NumMatrixElementsWarning, NumElementsWarning, NumFrames);
 
 					const FText Title = LOCTEXT("AbcSkelMeshImportWarningTitle", "Proceed with import?");
@@ -1375,7 +1375,7 @@ const bool FAbcImporter::CompressAnimationDataUsingPCA(const FAbcCompressionSett
 
 			if (!AbcFile->ProcessFrames(IndividualMeshesFunc, Flags, SlowTask.Get()))
 			{
-				UE_LOG(LogAbcImporter, Warning, TEXT("Alembic skeletal mesh import was interrupted"));
+				UE_LOGF(LogAbcImporter, Warning, "Alembic skeletal mesh import was interrupted");
 				return false;
 			}
 			SlowTask.Reset();
@@ -1475,7 +1475,7 @@ const bool FAbcImporter::CompressAnimationDataUsingPCA(const FAbcCompressionSett
 
 			if (!AbcFile->ProcessFrames(GenerateMatrixFunc, Flags, SlowTask.Get()))
 			{
-				UE_LOG(LogAbcImporter, Warning, TEXT("Alembic skeletal mesh import was interrupted"));
+				UE_LOGF(LogAbcImporter, Warning, "Alembic skeletal mesh import was interrupted");
 				return false;
 			}
 			SlowTask.Reset();
@@ -1654,7 +1654,7 @@ const int32 FAbcImporter::PerformSVDCompression(const TArray64<float>& OriginalM
 	EigenHelpers::ConvertEigenMatrixToArray(NormalsUMatrix, OutNormalsU, OutNumColumns, OutNumRows);
 	SlowTask.EnterProgressFrame(1.0f);
 
-	UE_LOG(LogAbcImporter, Log, TEXT("Decomposed animation and reconstructed with %i number of bases (full %i, percentage %f, calculated %i)"), NumUsedSingularValues, OutS.Num(), PercentageBasesUsed * 100.0f, NumUsedSingularValues);	
+	UE_LOGF(LogAbcImporter, Log, "Decomposed animation and reconstructed with %i number of bases (full %i, percentage %f, calculated %i)", NumUsedSingularValues, OutS.Num(), PercentageBasesUsed * 100.0f, NumUsedSingularValues);	
 	
 	return NumUsedSingularValues;
 }

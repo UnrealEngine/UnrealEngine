@@ -215,7 +215,7 @@ namespace BuildPatchServices
 		int32 NumParallelManifestLoads = 10;
 		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("CloudParallelManifestLoads"), NumParallelManifestLoads, GEngineIni);
 		NumParallelManifestLoads = FMath::Clamp(NumParallelManifestLoads, 1, 100);
-		UE_LOG(LogCloudEnumeration, Log, TEXT("Loading manifests %d at a time"), NumParallelManifestLoads);
+		UE_LOGF(LogCloudEnumeration, Log, "Loading manifests %d at a time", NumParallelManifestLoads);
 
 		uint64 EnumerationTimer;
 		IFileManager& FileManager = IFileManager::Get();
@@ -279,7 +279,7 @@ namespace BuildPatchServices
 			const uint64 TimeStampStart = FStatsCollector::GetCycles();
 			const FDateTime TimeStamp = IFileManager::Get().GetTimeStamp(*ManifestFilename);
 			const uint64 TimeStampEnd = FStatsCollector::GetCycles();
-			UE_LOG(LogCloudEnumeration, Log, TEXT("Timestamp %s for manifest %s (in %.2f sec)"), *TimeStamp.ToString(), *ManifestFilename, FStatsCollector::CyclesToSeconds(TimeStampEnd - TimeStampStart));
+			UE_LOGF(LogCloudEnumeration, Log, "Timestamp %ls for manifest %ls (in %.2f sec)", *TimeStamp.ToString(), *ManifestFilename, FStatsCollector::CyclesToSeconds(TimeStampEnd - TimeStampStart));
 			if (TimeStamp < ManifestAgeThreshold)
 			{
 				FStatsCollector::Accumulate(StatManifestsRejected, 1);
@@ -289,19 +289,19 @@ namespace BuildPatchServices
 			const uint64 LoadStart = FStatsCollector::GetCycles();
 			const bool bLoadSuccess = FFileHelper::LoadFileToArray(FileData, *ManifestFilename);
 			const uint64 LoadEnd = FStatsCollector::GetCycles();
-			UE_LOG(LogCloudEnumeration, Log, TEXT("Loaded manifest %s (%s in %.2f sec)"), *ManifestFilename, *FText::AsMemory(FileData.Num(), EMemoryUnitStandard::SI).ToString(), FStatsCollector::CyclesToSeconds(LoadEnd - LoadStart));
+			UE_LOGF(LogCloudEnumeration, Log, "Loaded manifest %ls (%ls in %.2f sec)", *ManifestFilename, *FText::AsMemory(FileData.Num(), EMemoryUnitStandard::SI).ToString(), FStatsCollector::CyclesToSeconds(LoadEnd - LoadStart));
 			FBuildPatchAppManifestRef BuildManifest = MakeShareable(new FBuildPatchAppManifest());
 			const uint64 DeserializeStart = FStatsCollector::GetCycles();
 			if (bLoadSuccess && BuildManifest->DeserializeFromData(FileData))
 			{
 				const uint64 DeserializeEnd = FStatsCollector::GetCycles();
-				UE_LOG(LogCloudEnumeration, Log, TEXT("Deserialized manifest %s (%s in %.2f sec)"), *ManifestFilename, *FText::AsMemory(FileData.Num(), EMemoryUnitStandard::SI).ToString(), FStatsCollector::CyclesToSeconds(DeserializeEnd - DeserializeStart));
-				UE_LOG(LogCloudEnumeration, Log, TEXT("Manifest %s details: BuildVersion: %s, FeatureLevel: %s"), *ManifestFilename, *BuildManifest->GetVersionString(), LexToString(BuildManifest->GetFeatureLevel()));
+				UE_LOGF(LogCloudEnumeration, Log, "Deserialized manifest %ls (%ls in %.2f sec)", *ManifestFilename, *FText::AsMemory(FileData.Num(), EMemoryUnitStandard::SI).ToString(), FStatsCollector::CyclesToSeconds(DeserializeEnd - DeserializeStart));
+				UE_LOGF(LogCloudEnumeration, Log, "Manifest %ls details: BuildVersion: %ls, FeatureLevel: %ls", *ManifestFilename, *BuildManifest->GetVersionString(), LexToString(BuildManifest->GetFeatureLevel()));
 				// if predicate specified and returns false
 				if (Predicate && !Predicate(*BuildManifest))
 				{
 					FStatsCollector::Accumulate(StatManifestsRejected, 1);
-					UE_LOG(LogCloudEnumeration, Warning, TEXT("Manifest '%s' rejected by custom predicate."), *ManifestFilename);
+					UE_LOGF(LogCloudEnumeration, Warning, "Manifest '%ls' rejected by custom predicate.", *ManifestFilename);
 					return nullptr;
 				}
 

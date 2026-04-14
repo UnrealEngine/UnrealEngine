@@ -60,7 +60,7 @@ namespace UE::ApvMedia
 		int32 NumThreads = InNumThreads > 0 ? InNumThreads : FMath::Min(FPlatformMisc::NumberOfCores(), OAPV_MAX_THREADS);
 		if (NumThreads > OAPV_MAX_THREADS)
 		{
-			UE_LOG(LogApvMedia, Warning, TEXT("Explicitly requested number of threads (%d) exceeds maximum OpenAPV threads (%d)."), NumThreads, OAPV_MAX_THREADS);
+			UE_LOGF(LogApvMedia, Warning, "Explicitly requested number of threads (%d) exceeds maximum OpenAPV threads (%d).", NumThreads, OAPV_MAX_THREADS);
 		}
 		return FMath::Clamp(NumThreads, 1, OAPV_MAX_THREADS);
 	}
@@ -133,8 +133,8 @@ namespace UE::ApvMedia
 			}
 			else
 			{
-				UE_LOG(LogApvMedia, Warning,
-					TEXT("Encoder: Requested transfer function \"%s\" doesn't exist in Apv, will remain \"unspecified\"."),
+				UE_LOGF(LogApvMedia, Warning,
+					"Encoder: Requested transfer function \"%ls\" doesn't exist in Apv, will remain \"unspecified\".",
 					*GetEnumNameStringByValue<ETextureSourceEncoding>(ToUnderlyingType(InMipInfo.ColorInfo.Encoding)));
 			}
 
@@ -145,8 +145,8 @@ namespace UE::ApvMedia
 			}
 			else
 			{
-				UE_LOG(LogApvMedia, Warning,
-					TEXT("Encoder: Requested color space \"%s\" doesn't exist in Apv, will remain \"unspecified\"."),
+				UE_LOGF(LogApvMedia, Warning,
+					"Encoder: Requested color space \"%ls\" doesn't exist in Apv, will remain \"unspecified\".",
 					*GetEnumNameStringByValue<ETextureColorSpace>(ToUnderlyingType(InMipInfo.ColorInfo.ColorSpace)));
 			}
 
@@ -169,13 +169,13 @@ namespace UE::ApvMedia
 
 				if (GetSubWidthC(ChromaFormat) == 2 && MipWidth & 0x1)
 				{
-					UE_LOG(LogApvMedia, Warning, TEXT("Can't generate mip of width %d. Not a multiple of two (YUC 422/420 constraint)"), MipWidth);
+					UE_LOGF(LogApvMedia, Warning, "Can't generate mip of width %d. Not a multiple of two (YUC 422/420 constraint)", MipWidth);
 					break;
 				}
 
 				if (GetSubHeightC(ChromaFormat) == 2 && MipHeight & 0x1)
 				{
-					UE_LOG(LogApvMedia, Warning, TEXT("Can't generate mip of height %d. Not a multiple of two (YUC 420 constraint)"), MipHeight);
+					UE_LOGF(LogApvMedia, Warning, "Can't generate mip of height %d. Not a multiple of two (YUC 420 constraint)", MipHeight);
 					break;
 				}
 
@@ -183,7 +183,7 @@ namespace UE::ApvMedia
 
 				if (FrameIndex >= OAPV_MAX_NUM_FRAMES)
 				{
-					UE_LOG(LogApvMedia, Warning, TEXT("Reached OpenApv encoder maximum number of frames (%d); stopping mip generation."), OAPV_MAX_NUM_FRAMES); 
+					UE_LOGF(LogApvMedia, Warning, "Reached OpenApv encoder maximum number of frames (%d); stopping mip generation.", OAPV_MAX_NUM_FRAMES); 
 					break;
 				}
 
@@ -217,8 +217,8 @@ namespace UE::ApvMedia
 		}
 		else
 		{
-			UE_LOG(LogApvMedia, Log,
-				TEXT("ApvEncoderContext: created OpenApv encoder (v%s) with %d worker threads"),
+			UE_LOGF(LogApvMedia, Log,
+				"ApvEncoderContext: created OpenApv encoder (v%ls) with %d worker threads",
 				StringCast<TCHAR>(oapv_version(nullptr)).Get(), EncoderDescriptor.threads);
 		}
 

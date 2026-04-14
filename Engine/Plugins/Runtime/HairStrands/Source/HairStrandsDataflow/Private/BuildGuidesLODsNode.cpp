@@ -81,7 +81,7 @@ namespace UE::Groom::Private
 					CurveLodIndices[GuideIndex] = GuideLod;
 				}
 
-				//UE_LOG(LogTemp, Log, TEXT("Guide Index = %d, Num Guides = %d, Num LODs = %d, Guide LOD = %d, LOD Offset = %d, Parent Index = %d"),
+				//UE_LOGF(LogTemp, Log, "Guide Index = %d, Num Guides = %d, Num LODs = %d, Guide LOD = %d, LOD Offset = %d, Parent Index = %d",
 				//	CurveIndex, GuidesLengths.Num(), NumObjectLODs, GuideLod, LodOffset, MinParent);
 			}, EParallelForFlags::None);
 

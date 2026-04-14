@@ -37,7 +37,7 @@ static FAutoConsoleCommand MediaProfileSetCmd(
 			if (IMediaFrameworkUtilitiesModule* Module = FModuleManager::GetModulePtr<IMediaFrameworkUtilitiesModule>("MediaFrameworkUtilities"))
 			{
 				Module->GetProfileManager().SetCurrentMediaProfile(nullptr);
-				UE_LOG(LogMediaFrameworkUtilities, Display, TEXT("Cleared Media Profile"));
+				UE_LOGF(LogMediaFrameworkUtilities, Display, "Cleared Media Profile");
 			}
 			return;
 		}
@@ -51,17 +51,17 @@ static FAutoConsoleCommand MediaProfileSetCmd(
 				if (IMediaFrameworkUtilitiesModule* Module = FModuleManager::GetModulePtr<IMediaFrameworkUtilitiesModule>("MediaFrameworkUtilities"))
 				{
 					Module->GetProfileManager().SetCurrentMediaProfile(MediaProfile);
-					UE_LOG(LogMediaFrameworkUtilities, Display, TEXT("Applied Media Profile: %s"), *ProfilePath);
+					UE_LOGF(LogMediaFrameworkUtilities, Display, "Applied Media Profile: %ls", *ProfilePath);
 				}
 			}
 			else
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("Object at path '%s' is not a Media Profile"), *ProfilePath);
+				UE_LOGF(LogMediaFrameworkUtilities, Error, "Object at path '%ls' is not a Media Profile", *ProfilePath);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("Failed to load Media Profile from path: %s"), *ProfilePath);
+			UE_LOGF(LogMediaFrameworkUtilities, Error, "Failed to load Media Profile from path: %ls", *ProfilePath);
 		}
 	})
 );
@@ -74,7 +74,7 @@ static FAutoConsoleCommand MediaProfileClearCmd(
 		if (IMediaFrameworkUtilitiesModule* Module = FModuleManager::GetModulePtr<IMediaFrameworkUtilitiesModule>("MediaFrameworkUtilities"))
 		{
 			Module->GetProfileManager().SetCurrentMediaProfile(nullptr);
-			UE_LOG(LogMediaFrameworkUtilities, Display, TEXT("Cleared Media Profile"));
+			UE_LOGF(LogMediaFrameworkUtilities, Display, "Cleared Media Profile");
 		}
 	})
 );
@@ -164,8 +164,8 @@ class FMediaFrameworkUtilitiesModule : public IMediaFrameworkUtilitiesModule
 
 					if (MediaProfile)
 					{
-						UE_LOG(LogMediaFrameworkUtilities, Display,
-							TEXT("Loading Media Profile specified in CVar MediaUtils.StartupProfile: '%s'"), *MediaProfileName);
+						UE_LOGF(LogMediaFrameworkUtilities, Display,
+							"Loading Media Profile specified in CVar MediaUtils.StartupProfile: '%ls'", *MediaProfileName);
 					}
 				}
 			}

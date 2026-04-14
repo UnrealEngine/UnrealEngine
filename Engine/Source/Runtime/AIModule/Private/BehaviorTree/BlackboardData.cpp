@@ -126,7 +126,7 @@ bool UBlackboardData::IsValid() const
 			const FBlackboard::FKey KeyID = Parent->InternalGetKeyID(Keys[KeyIndex].EntryName, CheckParentKeys);
 			if (KeyID != FBlackboard::InvalidKey)
 			{
-				UE_LOG(LogBehaviorTree, Error, TEXT("Blackboard asset (%s) has duplicated key (%s) in parent chain!"),
+				UE_LOGF(LogBehaviorTree, Error, "Blackboard asset (%ls) has duplicated key (%ls) in parent chain!",
 					*GetName(), *Keys[KeyIndex].EntryName.ToString());
 
 				return false;
@@ -189,7 +189,7 @@ void UBlackboardData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 			// look for cycles
 			if (Parent && Parent->IsChildOf(*this))
 			{
-				UE_LOG(LogBehaviorTree, Warning, TEXT("Blackboard asset (%s) has (%s) in parent chain! Clearing value to avoid cycle."),
+				UE_LOGF(LogBehaviorTree, Warning, "Blackboard asset (%ls) has (%ls) in parent chain! Clearing value to avoid cycle.",
 					*GetNameSafe(Parent), *GetNameSafe(this));
 
 				Parent = NULL;

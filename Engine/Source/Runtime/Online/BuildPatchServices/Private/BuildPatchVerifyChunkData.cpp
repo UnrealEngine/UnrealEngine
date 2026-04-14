@@ -137,7 +137,7 @@ bool FBuildVerifyChunkData::VerifyChunkData(const FString& SearchPath, const FSt
 		}
 		else if (Result.Get<1>() == EChunkLoadResult::MissingSecretKey)
 		{
-			UE_LOG(LogVerifyChunkData, Display, TEXT("[%d/%d]: Chunk file cannot be verified without secret key: %s"), ChunkCount++, ChunkNum, *Result.Get<0>());
+			UE_LOGF(LogVerifyChunkData, Display, "[%d/%d]: Chunk file cannot be verified without secret key: %ls", ChunkCount++, ChunkNum, *Result.Get<0>());
 			SkippedChunkData.Add(Result.Get<2>());
 		}
 		else
@@ -224,7 +224,7 @@ bool FBuildVerifyChunkData::VerifyChunkData(const FString& SearchPath, const FSt
 				TSet<FGuid> ReferencedMissingData = ReferencedData.Difference(BadChunkData).Difference(GoodChunkData);
 				if (ReferencedSkippedChunkData.Num() > 0)
 				{
-					UE_LOG(LogVerifyChunkData, Warning, TEXT("[%d/%d]: Skipped data referenced by %s file: %s"), ManifestCount, ManifestNum, *FPaths::GetExtension(ManifestFile.Get<1>()), *ManifestFile.Get<1>());
+					UE_LOGF(LogVerifyChunkData, Warning, "[%d/%d]: Skipped data referenced by %ls file: %ls", ManifestCount, ManifestNum, *FPaths::GetExtension(ManifestFile.Get<1>()), *ManifestFile.Get<1>());
 				}
 				if (ReferencedBadData.Num() > 0)
 				{

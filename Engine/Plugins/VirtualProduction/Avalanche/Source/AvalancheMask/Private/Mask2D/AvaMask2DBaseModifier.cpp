@@ -460,7 +460,7 @@ UActorComponent* UAvaMask2DBaseModifier::FindOrAddMaskComponent(TSubclassOf<UAct
 	{
 		if (InActor->FindComponentByInterface(UGeometryMaskWriteInterface::StaticClass()))
 		{
-			UE_LOG(LogAvaMask, Verbose, TEXT("Attempting to add a Mask Read component to an Actor that has a Mask Write component: '%s'"), *InActor->GetName());
+			UE_LOGF(LogAvaMask, Verbose, "Attempting to add a Mask Read component to an Actor that has a Mask Write component: '%ls'", *InActor->GetName());
 			return nullptr;
 		}
 	}

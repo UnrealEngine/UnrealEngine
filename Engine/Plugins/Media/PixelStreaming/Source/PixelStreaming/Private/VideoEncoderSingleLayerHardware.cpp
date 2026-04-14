@@ -203,15 +203,15 @@ namespace UE::PixelStreaming
 			{
 				if (CurrentFrameId < LastEncodedFrameId)
 				{
-					UE_LOG(LogPixelStreaming, Verbose, TEXT("Out of order frame entered hardware encoder."))
+					UE_LOGF(LogPixelStreaming, Verbose, "Out of order frame entered hardware encoder.")
 				}
 				else if (CurrentFrameId == LastEncodedFrameId)
 				{
-					UE_LOG(LogPixelStreaming, Verbose, TEXT("Encoding the same frame."))
+					UE_LOGF(LogPixelStreaming, Verbose, "Encoding the same frame.")
 				}
 				else if (CurrentFrameId - LastEncodedFrameId > 1)
 				{
-					UE_LOG(LogPixelStreaming, Verbose, TEXT("Missed encoding %d frames"), CurrentFrameId - LastEncodedFrameId - 1);
+					UE_LOGF(LogPixelStreaming, Verbose, "Missed encoding %d frames", CurrentFrameId - LastEncodedFrameId - 1);
 				}
 			}
 			LastEncodedFrameId = CurrentFrameId;

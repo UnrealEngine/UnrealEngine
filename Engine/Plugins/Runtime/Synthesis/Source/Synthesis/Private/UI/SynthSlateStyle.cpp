@@ -62,7 +62,7 @@ int32 ISynthSlateResources::GetNumberForImageName(const FString& ImageName)
 		return FCString::Atoi(*Number);
 	}
 
-	UE_LOG(LogSynthesis, Error, TEXT("Invalid image name for knob png: '%s'"), *ImageName);
+	UE_LOGF(LogSynthesis, Error, "Invalid image name for knob png: '%ls'", *ImageName);
 
 	return INDEX_NONE;
 }

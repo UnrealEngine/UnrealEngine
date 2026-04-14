@@ -57,7 +57,7 @@ void TexArray::InitRTArray(bool ForceFloat /*= false*/)
 	RTArray->SizeY = Desc.Height / YTiles;
 	RTArray->Slices = XTiles * YTiles;
 
-	UE_LOG(LogTexture, Log, TEXT("Init RT Array : %s , 0x%x"), *Desc.Name, RTArray.Get());
+	UE_LOGF(LogTexture, Log, "Init RT Array : %ls , 0x%x", *Desc.Name, RTArray.Get());
 }
 
 UTexture* TexArray::GetTexture() const

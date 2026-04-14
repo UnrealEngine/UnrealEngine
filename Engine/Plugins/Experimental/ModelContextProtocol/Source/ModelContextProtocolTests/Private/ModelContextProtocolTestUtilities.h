@@ -81,7 +81,7 @@ namespace UE::ModelContextProtocol::Tests
 		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JsonStr);
 		if (!FJsonSerializer::Deserialize(Reader, JsonObject) || !JsonObject.IsValid())
 		{
-			UE_LOG(LogModelContextProtocol, Warning, TEXT("ParseSseJsonResponse: Failed to parse JSON from SSE data line: %s"), *JsonStr);
+			UE_LOGF(LogModelContextProtocol, Warning, "ParseSseJsonResponse: Failed to parse JSON from SSE data line: %ls", *JsonStr);
 			return nullptr;
 		}
 		return JsonObject;

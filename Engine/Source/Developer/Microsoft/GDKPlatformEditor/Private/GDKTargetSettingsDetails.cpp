@@ -667,7 +667,7 @@ void FGDKCultureResourceDetails::OnClickConfigureImages(TSharedRef<IPropertyHand
 		// If a DLC name isn't set or the plugin isn't known, we can't display images
 		if (!DLCPlugin.IsValid())
 		{
-			UE_LOG(LogTemp, Error, TEXT("Plugin not found or not specified. %s"), *DLCName);
+			UE_LOGF(LogTemp, Error, "Plugin not found or not specified. %ls", *DLCName);
 			return;
 		}
 	}

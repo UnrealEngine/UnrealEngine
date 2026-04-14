@@ -127,8 +127,8 @@ bool UAvaBroadcast::ConditionalStartBroadcastChannel(const FName& InChannelName)
 	FAvaBroadcastOutputChannel& Channel = GetCurrentProfile().GetChannelMutable(InChannelName);
 	if (!Channel.IsValidChannel())
 	{
-		UE_LOG(LogAvaBroadcast, Error,
-			TEXT("Start Broadcast failed: Channel \"%s\" of Profile \"%s\" is not valid."),
+		UE_LOGF(LogAvaBroadcast, Error,
+			"Start Broadcast failed: Channel \"%ls\" of Profile \"%ls\" is not valid.",
 			*InChannelName.ToString(), *GetCurrentProfileName().ToString());
 		return false;
 	}
@@ -393,7 +393,7 @@ void UAvaBroadcast::SaveBroadcast()
 	}
 	else
 	{
-		UE_LOG(LogAvaBroadcast, Error, TEXT("Failed to save broadcast configuration.")); 
+		UE_LOGF(LogAvaBroadcast, Error, "Failed to save broadcast configuration."); 
 	}
 }
 

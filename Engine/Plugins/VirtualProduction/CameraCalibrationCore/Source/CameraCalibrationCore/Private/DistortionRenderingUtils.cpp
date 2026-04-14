@@ -129,7 +129,7 @@ namespace DistortionRenderingUtils
 				}
 				else
 				{
-					UE_LOG(LogCameraCalibrationCore, Warning, TEXT("DistortionRenderingUtils::UndistortImagePoints: Failed to read undistorted points from GPU, so filling with zeroes."));
+					UE_LOGF(LogCameraCalibrationCore, Warning, "DistortionRenderingUtils::UndistortImagePoints: Failed to read undistorted points from GPU, so filling with zeroes.");
 
 					for (int32 Index = 0; Index < NumPoints; ++Index)
 					{

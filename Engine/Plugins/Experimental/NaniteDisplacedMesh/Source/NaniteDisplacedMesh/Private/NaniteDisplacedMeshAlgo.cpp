@@ -365,14 +365,14 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 				else
 				{
 					// Virtualization can fail to fetch the bulk data. (Avoid crashing or polluting a ddc key)
-					UE_LOG( LogStaticMesh, Error, TEXT("Adaptive tessellate failed because it couldn't read the displacement texture source data"));
+					UE_LOGF( LogStaticMesh, Error, "Adaptive tessellate failed because it couldn't read the displacement texture source data");
 					return false;
 				}
 			}
 			else
 			{
 				// If the raw pointer is not null, but for some reason it is not valid bail out of the build to not pollute a ddc key
-				UE_LOG( LogStaticMesh, Error, TEXT("Adaptive tessellate failed because it couldn't use the displacement texture"));
+				UE_LOGF( LogStaticMesh, Error, "Adaptive tessellate failed because it couldn't use the displacement texture");
 				return false;
 			}
 		}
@@ -497,7 +497,7 @@ bool UE::NaniteDisplacedMesh::DisplaceNaniteMesh(
 	}
 
 	uint32 Time1 = FPlatformTime::Cycles();
-	UE_LOG( LogStaticMesh, Log, TEXT("Adaptive tessellate [%.2fs], tris: %i"), FPlatformTime::ToMilliseconds( Time1 - Time0 ) / 1000.0f, Indexes.Num() / 3 );
+	UE_LOGF( LogStaticMesh, Log, "Adaptive tessellate [%.2fs], tris: %i", FPlatformTime::ToMilliseconds( Time1 - Time0 ) / 1000.0f, Indexes.Num() / 3 );
 
 	return true;
 }

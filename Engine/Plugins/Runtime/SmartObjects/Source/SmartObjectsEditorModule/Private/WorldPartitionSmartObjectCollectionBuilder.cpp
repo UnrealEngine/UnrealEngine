@@ -34,7 +34,7 @@ bool UWorldPartitionSmartObjectCollectionBuilder::PreRun(UWorld* World, FPackage
 	USmartObjectSubsystem* SmartObjectSubsystem = UWorld::GetSubsystem<USmartObjectSubsystem>(World);
 	if (SmartObjectSubsystem == nullptr)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("SmartObjectSubsystem not found."));
+		UE_LOGF(LogSmartObject, Error, "SmartObjectSubsystem not found.");
 		return false;
 	}
 	
@@ -69,7 +69,7 @@ bool UWorldPartitionSmartObjectCollectionBuilder::PreRun(UWorld* World, FPackage
 	UWorldPartition* WorldPartition = World->GetWorldPartition();
 	if (!WorldPartition)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("Failed to retrieve WorldPartition."));
+		UE_LOGF(LogSmartObject, Error, "Failed to retrieve WorldPartition.");
 		return false;
 	}
 
@@ -167,10 +167,10 @@ bool UWorldPartitionSmartObjectCollectionBuilder::PostRun(UWorld* World, FPackag
 
 		if (bDeletePackage)
 		{
-			UE_LOG(LogSmartObject, Log, TEXT("Deleting package %s."), *Package->GetName());
+			UE_LOGF(LogSmartObject, Log, "Deleting package %ls.", *Package->GetName());
 			if (!PackageHelper.Delete(Package))
 			{
-				UE_LOG(LogSmartObject, Error, TEXT("Error deleting package."));
+				UE_LOGF(LogSmartObject, Error, "Error deleting package.");
 				bErrorsEncountered = true;
 			}
 		}
@@ -191,7 +191,7 @@ bool UWorldPartitionSmartObjectCollectionBuilder::PostRun(UWorld* World, FPackag
 					{
 						if (!IPlatformFile::GetPlatformPhysical().SetReadOnly(*PackageFilename, /*bNewReadOnlyValue*/false))
 						{
-							UE_LOG(LogSmartObject, Error, TEXT("Error setting %s writable"), *PackageFilename);
+							UE_LOGF(LogSmartObject, Error, "Error setting %ls writable", *PackageFilename);
 							bErrorsEncountered = true;
 							continue;
 						}
@@ -202,14 +202,14 @@ bool UWorldPartitionSmartObjectCollectionBuilder::PostRun(UWorld* World, FPackag
 			{
 				// Save packages
 				TRACE_CPUPROFILER_EVENT_SCOPE(SavingPackage);
-				UE_LOG(LogSmartObject, Log, TEXT("   Saving package  %s."), *Package->GetName());
+				UE_LOGF(LogSmartObject, Log, "   Saving package  %ls.", *Package->GetName());
 				const FString PackageFileName = SourceControlHelpers::PackageFilename(Package);
 				FSavePackageArgs SaveArgs;
 				SaveArgs.TopLevelFlags = RF_Standalone;
 				SaveArgs.SaveFlags = SAVE_None;
 				if (!UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs))
 				{
-					UE_LOG(LogSmartObject, Error, TEXT("Error saving package %s."), *Package->GetName());
+					UE_LOGF(LogSmartObject, Error, "Error saving package %ls.", *Package->GetName());
 					bErrorsEncountered = true;
 					continue;
 				}
@@ -218,11 +218,11 @@ bool UWorldPartitionSmartObjectCollectionBuilder::PostRun(UWorld* World, FPackag
 			{
 				// Add new packages to source control
 				TRACE_CPUPROFILER_EVENT_SCOPE(AddingToSourceControl);
-				UE_LOG(LogSmartObject, Log, TEXT("Adding package to source control."));
+				UE_LOGF(LogSmartObject, Log, "Adding package to source control.");
 
 				if (!PackageHelper.AddToSourceControl(Package))
 				{
-					UE_LOG(LogSmartObject, Error, TEXT("Error adding package %s to source control."), *Package->GetName());
+					UE_LOGF(LogSmartObject, Error, "Error adding package %ls to source control.", *Package->GetName());
 					bErrorsEncountered = true;
 					continue;
 				}

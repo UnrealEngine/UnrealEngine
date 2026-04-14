@@ -83,7 +83,7 @@ bool FBaseMovementSimulation::ResolvePenetration(const FVector& ProposedAdjustme
 			return false;
 		}
 
-		UE_LOG(LogBaseMovement, Verbose, TEXT("ResolvePenetration: %s.%s at location %s inside %s.%s at location %s by %.3f (netmode: %d)"),
+		UE_LOGF(LogBaseMovement, Verbose, "ResolvePenetration: %ls.%ls at location %ls inside %ls.%ls at location %ls by %.3f (netmode: %d)",
 			*ActorOwner->GetName(),
 			*UpdatedComponent->GetName(),
 			*UpdatedComponent->GetComponentLocation().ToString(),
@@ -101,7 +101,7 @@ bool FBaseMovementSimulation::ResolvePenetration(const FVector& ProposedAdjustme
 		{
 			// Move without sweeping.
 			MoveUpdatedComponent(Adjustment, NewRotationQuat, false, nullptr, ETeleportType::TeleportPhysics);
-			UE_LOG(LogBaseMovement, Verbose, TEXT("ResolvePenetration:   teleport by %s"), *Adjustment.ToString());
+			UE_LOGF(LogBaseMovement, Verbose, "ResolvePenetration:   teleport by %ls", *Adjustment.ToString());
 			return true;
 		}
 		else
@@ -112,7 +112,7 @@ bool FBaseMovementSimulation::ResolvePenetration(const FVector& ProposedAdjustme
 			// Try sweeping as far as possible...
 			FHitResult SweepOutHit(1.f);
 			bool bMoved = MoveUpdatedComponent(Adjustment, NewRotationQuat, true, &SweepOutHit, ETeleportType::TeleportPhysics);
-			UE_LOG(LogBaseMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (success = %d)"), *Adjustment.ToString(), bMoved);
+			UE_LOGF(LogBaseMovement, Verbose, "ResolvePenetration:   sweep by %ls (success = %d)", *Adjustment.ToString(), bMoved);
 
 			// Still stuck?
 			if (!bMoved && SweepOutHit.bStartPenetrating)
@@ -123,7 +123,7 @@ bool FBaseMovementSimulation::ResolvePenetration(const FVector& ProposedAdjustme
 				if (SecondMTD != Adjustment && !CombinedMTD.IsZero())
 				{
 					bMoved = MoveUpdatedComponent(CombinedMTD, NewRotationQuat, true, nullptr, ETeleportType::TeleportPhysics);
-					UE_LOG(LogBaseMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (MTD combo success = %d)"), *CombinedMTD.ToString(), bMoved);
+					UE_LOGF(LogBaseMovement, Verbose, "ResolvePenetration:   sweep by %ls (MTD combo success = %d)", *CombinedMTD.ToString(), bMoved);
 				}
 			}
 
@@ -135,7 +135,7 @@ bool FBaseMovementSimulation::ResolvePenetration(const FVector& ProposedAdjustme
 				if (!MoveDelta.IsZero())
 				{
 					bMoved = MoveUpdatedComponent(Adjustment + MoveDelta, NewRotationQuat, true, nullptr, ETeleportType::TeleportPhysics);
-					UE_LOG(LogBaseMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (adjusted attempt success = %d)"), *(Adjustment + MoveDelta).ToString(), bMoved);
+					UE_LOGF(LogBaseMovement, Verbose, "ResolvePenetration:   sweep by %ls (adjusted attempt success = %d)", *(Adjustment + MoveDelta).ToString(), bMoved);
 				}
 			}	
 

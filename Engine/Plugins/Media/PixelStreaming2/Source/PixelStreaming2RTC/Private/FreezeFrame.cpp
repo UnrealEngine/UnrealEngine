@@ -118,7 +118,7 @@ namespace UE::PixelStreaming2
 				FTextureRHIRef TextureRHI = Texture->GetResource() ? Texture->GetResource()->TextureRHI : nullptr;
 				if (!TextureRHI)
 				{
-					UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Attempting freeze frame with texture %s with no texture RHI"), *Texture->GetName());
+					UE_LOGF(LogPixelStreaming2RTC, Error, "Attempting freeze frame with texture %ls with no texture RHI", *Texture->GetName());
 					return;
 				}
 				uint32 Width = TextureRHI->GetDesc().Extent.X;
@@ -233,7 +233,7 @@ namespace UE::PixelStreaming2
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("JPEG image wrapper failed to accept frame data"));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "JPEG image wrapper failed to accept frame data");
 		}
 	}
 
