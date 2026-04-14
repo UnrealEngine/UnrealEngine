@@ -556,7 +556,7 @@ void FSimpleStreamableAssetManager::AddRenderAssetElements(const TArrayView<FReg
 		}
 		else if (!AssetIndexToSharedIndex[AssetIndex])
 		{
-			// Re-populate after a previous zombie cleanup reclaimed this slot
+			// Re-populate after a previous slot reclamation freed this index
 			AssetIndexToSharedIndex[AssetIndex] = RegisteredAsset.SimpleStreamableAssetManagerIndex;
 		}
 		
@@ -596,7 +596,12 @@ void FSimpleStreamableAssetManager::RemoveRenderAssetElements(int32 ObjectRegist
 		// When all objects referencing an asset are removed, fully
 		// reclaim the asset slot to prevent unbounded memory growth when
 		// assets outlive the objects that reference them.
-		if (AssetIndexToBounds4Index[AssetIndex].Num() == 0)
+		// The AssetUsedIndices guard is required: if an asset was already
+		// removed via Pending_RemovedAssetRecords in an earlier batch, the
+		// sparse array is already Empty (Num()==0) and the slot freed. A
+		// stale FAssetRecord from a later object unregister would otherwise
+		// double-decrement UsedAssetIndices.
+		if (AssetIndexToBounds4Index[AssetIndex].Num() == 0 && AssetUsedIndices[AssetIndex])
 		{
 			AssetIndexToBounds4Index[AssetIndex].Empty();
 			AssetUsedIndices[AssetIndex] = false;
