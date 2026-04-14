@@ -5,11 +5,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassMovementTypes)
 
-namespace UE::Mass::ProcessorGroupNames
-{
-	const FName SpringMovement = TEXT("SpringMovement");
-}
-
 namespace UE::MassMovement
 {
 	int32 bFreezeMovement = 0;
