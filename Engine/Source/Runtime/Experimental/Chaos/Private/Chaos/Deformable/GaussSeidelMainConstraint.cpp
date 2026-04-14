@@ -569,6 +569,7 @@ namespace Chaos::Softs
 		Resize((int32)ParticlesRange.Size());
 
 		PERF_SCOPE(STAT_ChaosGSMainConstraint_Init);
+		ResetTransientConstraints();
 		if (!bDoQuasistatics)
 		{
 			for (int32 ParticleIdx = 0; ParticleIdx < xtilde.Num(); ParticleIdx++)
