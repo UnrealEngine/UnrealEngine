@@ -6,7 +6,7 @@
 #include "IMovieSceneSectionRecorder.h"
 #include "IMovieSceneSectionRecorderFactory.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/LazyObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
 #include "UObject/Object.h"
 
 class FProperty;
@@ -45,7 +45,7 @@ public:
 
 private:
 	/** Object to record from */
-	TLazyObjectPtr<class UObject> ObjectToRecord;
+	TWeakObjectPtr<class UObject> ObjectToRecord;
 
 	/** All of our property recorders */
 	TArray<TSharedPtr<class IMovieScenePropertyRecorder>> PropertyRecorders;

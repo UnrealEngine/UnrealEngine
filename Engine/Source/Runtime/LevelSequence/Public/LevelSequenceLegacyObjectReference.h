@@ -6,7 +6,6 @@
 #include "UObject/ObjectMacros.h"
 #include "Misc/Guid.h"
 #include "UObject/Class.h"
-#include "UObject/LazyObjectPtr.h"
 #include "LevelSequenceLegacyObjectReference.generated.h"
 
 /**
@@ -34,7 +33,7 @@ struct FLevelSequenceLegacyObjectReference
 		return Ar;
 	}
 
-	/** Primary method of resolution - object ID, stored as an annotation on the object in the world, resolvable through TLazyObjectPtr */
+	/** Primary method of resolution - object ID, stored as an annotation on the object in the world */
 	FUniqueObjectGuid ObjectId;
 
 	/** Secondary method of resolution - path to the object within the context */

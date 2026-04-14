@@ -102,7 +102,7 @@ public:
 
 	/** Sequence With Shots level sequence to duplicate when creating shots. */
 	UPROPERTY(Transient, DisplayName="Sequence to Duplicate", EditAnywhere, Category=SequenceWithShots)
-	TLazyObjectPtr<class ULevelSequence> SequenceToDuplicate;
+	TSoftObjectPtr<class ULevelSequence> SequenceToDuplicate;
 
 	/** Array of sub sequence names, each will result in a level sequence asset in the shot. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= SequenceWithShots)

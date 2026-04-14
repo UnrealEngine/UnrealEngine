@@ -70,7 +70,7 @@ public:
 
 private:
 	/** Object to record from */
-	TLazyObjectPtr<class UParticleSystemComponent> SystemToRecord;
+	TWeakObjectPtr<class UParticleSystemComponent> SystemToRecord;
 
 	/** Section to record to */
 	TWeakObjectPtr<class UMovieSceneParticleSection> MovieSceneSection;

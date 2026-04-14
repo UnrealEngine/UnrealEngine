@@ -50,7 +50,7 @@ private:
 	TWeakObjectPtr<class UMovieScene3DAttachTrack> AttachTrack;
 
 	/** Track the actor we are attached to */
-	TLazyObjectPtr<class AActor> ActorAttachedTo;
+	TWeakObjectPtr<class AActor> ActorAttachedTo;
 };
 
 #undef UE_API

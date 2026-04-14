@@ -60,7 +60,7 @@ public:
 
 private:
 	/** Object to record from */
-	TLazyObjectPtr<UObject> ObjectToRecord;
+	TWeakObjectPtr<UObject> ObjectToRecord;
 
 	/** Section to record to */
 	TWeakObjectPtr<class UMovieSceneSkeletalAnimationSection> MovieSceneSection;

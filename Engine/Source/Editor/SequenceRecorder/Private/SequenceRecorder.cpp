@@ -682,7 +682,7 @@ bool FSequenceRecorder::StartRecordingInternal(UWorld* World)
 	}
 
 	// kick off level sequence actors we are syncing to
-	for(TLazyObjectPtr<ALevelSequenceActor> LevelSequenceActor : Settings->LevelSequenceActorsToTrigger)
+	for(TWeakObjectPtr<ALevelSequenceActor> LevelSequenceActor : Settings->LevelSequenceActorsToTrigger)
 	{
 		if(LevelSequenceActor.IsValid())
 		{
