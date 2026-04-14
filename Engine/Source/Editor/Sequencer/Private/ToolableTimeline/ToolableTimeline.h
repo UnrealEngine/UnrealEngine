@@ -315,6 +315,9 @@ protected:
 	/** Event that broadcasts when channel models have changed */
 	FOnChannelModelsChanged ChannelModelsChangedEvent;
 
+	/** Selected keys in the timeline */
+	FToolableTimelineKeySelection KeySelection;
+
 private:
 	friend class FToolableTimeSliderController;
 
@@ -328,9 +331,6 @@ private:
 
 	/** Main widget for this timeline */
 	TSharedPtr<SToolableTimeline> TimelineWidget;
-
-	/**  */
-	FToolableTimelineKeySelection KeySelection;
 };
 
 } // namespace UE::Sequencer::ToolableTimeline

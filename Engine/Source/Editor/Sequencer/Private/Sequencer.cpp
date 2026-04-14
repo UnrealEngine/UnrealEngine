@@ -200,6 +200,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Widgets/SSequencerWrapper.h"
+#include "Misc/KeyHelperUtils.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
 
@@ -2393,197 +2394,33 @@ void FSequencer::TransformSelection(FFrameTime InDeltaTime, float InScale)
 {
 	using namespace UE::Sequencer;
 
-	FScopedTransaction TransformSelectionTransaction(NSLOCTEXT("Sequencer", "TransformSelection_Transaction", "Transform Selection"));
-	bool bAnythingChanged = false;
-
-	TSet<UMovieSceneSection*> SelectedSections = ViewModel->GetSelection()->GetSelectedSections();
-
-	const FFrameTime OriginTime = GetLocalTime().Time;
-
-	FSelectedKeysByChannel KeysByChannel(ViewModel->GetSelection()->KeySelection);
-	TMap<UMovieSceneSection*, TRange<FFrameNumber>> SectionToNewBounds;
-
-	if (InScale != 0.f)
+	if (!ViewModel.IsValid())
 	{
-		TMap<FMovieSceneChannel*, TPair<TArray<FFrameNumber>, TArray<FKeyHandle>>> ChannelsAndKeyTimes;
-		// Dilate the keys
-		for (const FSelectedChannelInfo& ChannelInfo : KeysByChannel.SelectedChannels)
-		{
-			FMovieSceneChannel* Channel = ChannelInfo.Channel.Get();
-			if (Channel)
-			{
-				// Skip any channels whose section is already selected because they'll be handled below (moving the section and the keys together)
-				if (SelectedSections.Contains(ChannelInfo.OwningSection))
-				{
-					continue;
-				}
-
-				// Skip any locked sections
-				if (ChannelInfo.OwningSection->IsLocked())
-				{
-					continue;
-				}
-
-				TPair<TArray<FFrameNumber>, TArray<FKeyHandle>>& KeyTimesScratch = ChannelsAndKeyTimes.FindOrAdd(Channel);
-				const int32 NumKeys = ChannelInfo.KeyHandles.Num();
-				KeyTimesScratch.Key.Reset(NumKeys);
-				KeyTimesScratch.Key.SetNum(NumKeys);
-				// Populate the key times scratch buffer with the times for these handles
-				KeyTimesScratch.Value = ChannelInfo.KeyHandles;
-				Channel->GetKeyTimes(ChannelInfo.KeyHandles, KeyTimesScratch.Key);
-
-				// We have to find the lowest key time and the highest key time. They're added based on selection order so we can't rely on their order in the array.
-				FFrameTime LowestFrameTime = KeyTimesScratch.Key[0];
-				FFrameTime HighestFrameTime = KeyTimesScratch.Key[0];
-
-				// Perform the transformation
-				for (FFrameNumber& Time : KeyTimesScratch.Key)
-				{
-					FFrameTime KeyTime = Time;
-					Time = (OriginTime + InDeltaTime + (KeyTime - OriginTime) * InScale).FloorToFrame();
-
-					if (Time < LowestFrameTime)
-					{
-						LowestFrameTime = Time;
-					}
-
-					if (Time > HighestFrameTime)
-					{
-						HighestFrameTime = Time;
-					}
-				}
-
-				TRange<FFrameNumber>* NewSectionBounds = SectionToNewBounds.Find(ChannelInfo.OwningSection);
-				if (!NewSectionBounds)
-				{
-					// Call Modify on the owning section before we call SetKeyTimes so that our section bounds/key times stay in sync.
-					ChannelInfo.OwningSection->Modify();
-					NewSectionBounds = &SectionToNewBounds.Add(ChannelInfo.OwningSection, ChannelInfo.OwningSection->GetRange());
-				}
-
-
-				// Expand the range by ensuring the new range contains the range our keys are in. We add one because the highest time is exclusive
-				// for sections, but HighestFrameTime is measuring only the key's time.
-				*NewSectionBounds = TRange<FFrameNumber>::Hull(*NewSectionBounds, TRange<FFrameNumber>(LowestFrameTime.GetFrame(), HighestFrameTime.GetFrame() + 1));
-
-				
-				bAnythingChanged = true;
-			}
-		}
-		// set key times AFTER getting where we want all of them where we want to go, this way we avoid double transforms
-		// on things like smart keys for spaces and constraints.
-		for (TPair<FMovieSceneChannel*, TPair<TArray<FFrameNumber>, TArray<FKeyHandle>>>& ChannelAndKeys : ChannelsAndKeyTimes)
-		{
-			// Apply the new, transformed key times
-			// Channel->SetKeyTimes(KeyHandles,KeyTimes) -->
-			ChannelAndKeys.Key->SetKeyTimes(ChannelAndKeys.Value.Value, ChannelAndKeys.Value.Key);
-		}
-		// Dilate the sections
-		for (UMovieSceneSection* Section : SelectedSections)
-		{
-			// Skip any locked sections
-			if (Section->IsLocked())
-			{
-				continue;
-			}
-
-			TRangeBound<FFrameNumber> LowerBound = Section->GetRange().GetLowerBound();
-			TRangeBound<FFrameNumber> UpperBound = Section->GetRange().GetUpperBound();
-
-			if (Section->HasStartFrame())
-			{
-				FFrameTime StartTime = Section->GetInclusiveStartFrame();
-				FFrameNumber StartFrame = (OriginTime + InDeltaTime + (StartTime - OriginTime) * InScale).FloorToFrame();
-				LowerBound = TRangeBound<FFrameNumber>::Inclusive(StartFrame);
-			}
-
-			if (Section->HasEndFrame())
-			{
-				FFrameTime EndTime = Section->GetExclusiveEndFrame();
-				FFrameNumber EndFrame = (OriginTime + InDeltaTime + (EndTime - OriginTime) * InScale).FloorToFrame();
-				UpperBound = TRangeBound<FFrameNumber>::Exclusive(EndFrame);
-			}
-
-			TRange<FFrameNumber>* NewSectionBounds = SectionToNewBounds.Find(Section);
-			if (!NewSectionBounds)
-			{
-				// Call Modify on the owning section before we call SetKeyTimes so that our section bounds/key times stay in sync.
-				Section->Modify();
-				NewSectionBounds = &SectionToNewBounds.Add( Section, TRange<FFrameNumber>(LowerBound, UpperBound) );
-			}
-
-			// If keys have already modified the section, we're applying the same modification to the section so we can
-			// overwrite the (possibly) existing bound, so it's okay to just overwrite the range without a TRange::Hull.
-			*NewSectionBounds = TRange<FFrameNumber>(LowerBound, UpperBound);
-			bAnythingChanged = true;
-
-			// Modify all of the keys of this section
-			for (const FMovieSceneChannelEntry& Entry : Section->GetChannelProxy().GetAllEntries())
-			{
-				for (FMovieSceneChannel* Channel : Entry.GetChannels())
-				{
-					TArray<FFrameNumber> KeyTimes;
-					TArray<FKeyHandle> KeyHandles;
-					TArray<FFrameNumber> NewKeyTimes;
-					Channel->GetKeys(TRange<FFrameNumber>::All(), &KeyTimes, &KeyHandles);
-
-					for (FFrameNumber KeyTime : KeyTimes)
-					{
-						FFrameNumber NewKeyTime = (OriginTime + InDeltaTime + (KeyTime - OriginTime) * InScale).FloorToFrame();
-						NewKeyTimes.Add(NewKeyTime);
-					}
-
-					Channel->SetKeyTimes(KeyHandles, NewKeyTimes);
-				}
-			}
-
-			Section->BroadcastChanged();
-		}
-
-		// Marked frames
-		const FMarkedFrameSelection& SelectedMarkedFrames = ViewModel->GetSelection()->MarkedFrames;
-		if (SelectedMarkedFrames.Num() > 0)
-		{
-			bAnythingChanged = true;
-
-			UMovieScene* FocusedMovieScene = GetFocusedMovieSceneSequence()->GetMovieScene();
-			FocusedMovieScene->Modify();
-			
-			for (const int32 MarkIndex : SelectedMarkedFrames)
-			{
-				FFrameNumber FrameNumber = FocusedMovieScene->GetMarkedFrames()[MarkIndex].FrameNumber;
-				FrameNumber = (OriginTime + InDeltaTime + (FrameNumber - OriginTime) * InScale).FloorToFrame();
-				FocusedMovieScene->SetMarkedFrame(MarkIndex, FrameNumber);
-			}
-
-			if (!bDraggingMarks)
-			{
-				FocusedMovieScene->SortMarkedFrames();
-			}
-		}
-	}
-	
-	// Remove any null sections so we don't need a null check inside the loop.
-	SectionToNewBounds.Remove(nullptr);
-	for (TTuple<UMovieSceneSection*, TRange<FFrameNumber>>& Pair : SectionToNewBounds)
-	{
-		// Set the range of each section that has been modified to their new bounds.
-		Pair.Key->SetRange(Pair.Value);
+		return;
 	}
 
-	// Notify tracks that sections moved so they can update dependent state
-	for (TTuple<UMovieSceneSection*, TRange<FFrameNumber>>& Pair : SectionToNewBounds)
+	const TViewModelPtr<FSequenceModel> RootSequenceModel = ViewModel->GetRootSequenceModel();
+	if (!RootSequenceModel.IsValid())
 	{
-		if (UMovieSceneTrack* Track = Pair.Key->GetTypedOuter<UMovieSceneTrack>())
+		return;
+	}
+
+	TSet<FSequencerSelectedKey> SelectedKeys;
+	FSequencerSelectedKey::AppendKeySelection(SelectedKeys, GetSelection().KeySelection);
+
+	TSet<TSharedPtr<FChannelModel>> AllChannels;
+	SequencerHelpers::GetAllChannels(RootSequenceModel, AllChannels);
+
+	TSet<TWeakViewModelPtr<FChannelModel>> WeakChannels;
+	for (const TSharedPtr<FChannelModel>& Channel : AllChannels)
+	{
+		if (Channel.IsValid())
 		{
-			Track->OnSectionMoved(*Pair.Key, FMovieSceneSectionMovedParams(EPropertyChangeType::ValueSet));
+			WeakChannels.Add(TWeakViewModelPtr<FChannelModel>(Channel));
 		}
 	}
 
-	if (bAnythingChanged)
-	{
-		NotifyMovieSceneDataChanged( EMovieSceneDataChangeType::TrackValueChanged );
-	}
+	KeyHelperUtils::TransformSelectedOrRelativeKeys(*this, WeakChannels, SelectedKeys, InDeltaTime, InScale);
 }
 
 void FSequencer::TranslateSelection(bool bTranslateLeft)
