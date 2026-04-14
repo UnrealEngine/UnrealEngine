@@ -478,7 +478,9 @@ void UPCGTextureData::InitializeInternal(UTexture* InTexture, uint32 InTextureIn
 	Width = 0;
 	Height = 0;
 	bSkipReadbackToCPU = bInSkipReadbackToCPU;
-	Format = GetTextureRHI() ? GetTextureRHI()->GetDesc().Format : PF_Unknown;
+	const FTextureRHIRef InitRHI = GetTextureRHI();
+	Format = InitRHI ? InitRHI->GetDesc().Format : PF_Unknown;
+	NumMips = InitRHI ? InitRHI->GetDesc().NumMips : 0;
 
 	Bounds = FBox(EForceInit::ForceInit);
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
