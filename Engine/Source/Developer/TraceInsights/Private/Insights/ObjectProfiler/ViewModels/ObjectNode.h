@@ -198,8 +198,8 @@ public:
 	virtual int32 GetStructureSize() const override { return StructureSize; }
 
 private:
-	uint32 SuperId = uint32(-1);
-	uint32 InheritanceSuperId = uint32(-1);
+	uint32 SuperId = InvalidObjectId;
+	uint32 InheritanceSuperId = InvalidObjectId;
 	int32 StructureSize = 0;
 };
 

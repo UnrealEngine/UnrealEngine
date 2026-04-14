@@ -283,7 +283,7 @@ TSharedRef<SWidget> SObjectProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 	IUnrealInsightsModule& InsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(ObjectProfilerTabId);
 
-#if 1 // debug code
+#if 0 // debug code
 	auto Segment1 = MakeShared<FCustomBarGraphSegment>();
 	Segment1->Size = 50.0;
 	Segment1->Text = LOCTEXT("Segment1", "Textures");

@@ -85,6 +85,10 @@ public:
 
 	void ShowHideSegmentedBarGraph(bool bOnOff) { /* TODO */ }
 
+	TArray<TSharedPtr<IBarGraphSegment>>& GetSegments() { return Segments; }
+	const TArray<TSharedPtr<IBarGraphSegment>>& GetSegments() const { return Segments; }
+	TSharedPtr<SSegmentedBarGraph> GetSegmentedBarGraph() const { return SegmentedBarGraph; }
+
 	const FName& GetLogListingName() const { return LogListingName; }
 
 	virtual TSharedRef<SWidget> GetWidget() override { return SharedThis(this); }
