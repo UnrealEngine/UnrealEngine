@@ -310,6 +310,17 @@ namespace UE
 #endif	  // #if USE_USD_SDK
 	}
 
+	FSdfPath FSdfPath::ReplacePrefix(const UE::FSdfPath& OldPrefix,
+								     const UE::FSdfPath& NewPrefix,
+			                         bool FixTargetPaths) const
+	{
+#if USE_USD_SDK
+		return FSdfPath(Impl->PxrSdfPath.Get().ReplacePrefix(OldPrefix, NewPrefix, FixTargetPaths));
+#else
+		return FSdfPath();
+#endif	  // #if USE_USD_SDK
+	}
+
 	FSdfPath FSdfPath::GetParentPath() const
 	{
 #if USE_USD_SDK
@@ -388,6 +399,17 @@ namespace UE
 		}
 #endif	  // #if USE_USD_SDK
 		return Result;
+	}
+
+	int32 FSdfPath::GetPathElementCount() const
+	{
+#if USE_USD_SDK
+		FScopedUsdAllocs Allocs;
+
+		return static_cast<int32>(Impl->PxrSdfPath.Get().GetPathElementCount());
+
+#endif	  // #if USE_USD_SDK
+		return -1;
 	}
 
 	bool FSdfPath::HasPrefix(const UE::FSdfPath& Prefix) const
