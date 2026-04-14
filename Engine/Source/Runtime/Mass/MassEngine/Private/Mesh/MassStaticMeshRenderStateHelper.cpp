@@ -54,9 +54,9 @@ UMaterialInterface* FMassBaseStaticMeshRenderStateHelper::GetMaterial(int32 Mate
 
 const FCollisionResponseContainer& FMassBaseStaticMeshRenderStateHelper::GetCollisionResponseToChannels() const
 {
-	if (FMassColliderFragment* ColliderFragment = GetEntityManager().GetConstSharedFragmentDataPtr<FMassColliderFragment>(EntityHandle))
+	if (FMassPhysicsCollisionSettingsFragment* CollisionSettingsFragment = GetEntityManager().GetConstSharedFragmentDataPtr<FMassPhysicsCollisionSettingsFragment>(EntityHandle))
 	{
-		return ColliderFragment->CollisionResponse;
+		return CollisionSettingsFragment->CollisionResponse;
 	}
 
 	return FCollisionResponseContainer::GetDefaultResponseContainer();
