@@ -887,6 +887,39 @@ namespace UnrealBuildTool
 				$"--lic-name \"{ApplicationSettings?.UserName}\" --lic-key \"{ApplicationSettings?.SerialNumber}\"",
 			];
 
+			// PVS-Studio loads global configuration files prior to the ones specified by the user.
+			DirectoryReference? applicationData = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ApplicationData);
+			if (applicationData != null && DirectoryReference.Exists(applicationData))
+			{
+				DirectoryReference globalPVSConfigsDir = DirectoryReference.Combine(applicationData, "PVS-Studio");
+
+				if (DirectoryReference.Exists(globalPVSConfigsDir))
+				{
+					foreach (FileReference configPath in DirectoryReference.EnumerateFiles(globalPVSConfigsDir, "*.pvsconfig", SearchOption.TopDirectoryOnly))
+					{
+						arguments.Add($"--rules-config=\"{configPath.FullName}\"");
+						analyzeAction.PrerequisiteItems.Add(FileItem.GetItemByFileReference(configPath));
+					}
+				}
+			}
+
+			foreach (string configPath in Target.StaticAnalyzerPVSConfigs.Where(path => path.EndsWith(".pvsconfig", StringComparison.InvariantCultureIgnoreCase)))
+			{
+				string fullPVSConfigPath = configPath;
+
+				if (!Path.IsPathRooted(fullPVSConfigPath) && Target.ProjectFile != null)
+				{
+					string projectDir = Path.GetDirectoryName(Target.ProjectFile.FullName)!;
+					fullPVSConfigPath = Path.Combine(projectDir, fullPVSConfigPath);
+				}
+
+				if (Path.Exists(fullPVSConfigPath))
+				{
+					arguments.Add($"--rules-config=\"{fullPVSConfigPath}\"");
+					analyzeAction.PrerequisiteItems.Add(FileItem.GetItemByPath(fullPVSConfigPath));
+				}
+			}
+
 			analyzeAction.CommandArguments = String.Join(' ', arguments);
 
 			analyzeAction.PrerequisiteItems.UnionWith(preprocessAction.AdditionalPrerequisiteItems);

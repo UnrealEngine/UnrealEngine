@@ -2251,6 +2251,12 @@ namespace UnrealBuildTool
 		public int StaticAnalyzerPVSPrintLevel { get; set; } = 1;
 
 		/// <summary>
+		/// Paths to PVS-Studio .pvsconfig configuration files
+		/// </summary>
+		[CommandLine("-StaticAnalyzerPVSConfigs=", ListSeparator = ';')]
+		public List<string> StaticAnalyzerPVSConfigs = [];
+
+		/// <summary>
 		/// Only run static analysis against project modules, skipping engine modules
 		/// </summary>
 		/// <remarks>PVS-Studio: warnings that are disabled via Engine/Source/Runtime/Core/Public/Microsoft/MicrosoftPlatformCodeAnalysis.h will be reenabled</remarks>
