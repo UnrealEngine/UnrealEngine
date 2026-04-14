@@ -500,7 +500,6 @@ protected:
 
 	// UObject interface
 	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent);
-	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName);
 	/** Called during cooking. Must return all objects that will be Preload()ed when this is serialized at load time. */
 	UE_API virtual void GetPreloadDependencies(TArray<UObject*>& OutDeps);
 
@@ -838,6 +837,7 @@ class URigVMEditorAsset : public UObject, public IRigVMEditorAssetInterface, pub
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	UE_API virtual void PreDuplicate(FObjectDuplicationParameters& DupParams) override;
 	UE_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	UE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITORONLY_DATA
