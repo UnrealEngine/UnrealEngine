@@ -15,7 +15,7 @@
 
 #define UE_API SLATERHIRENDERER_API
 
-class USlateRHIPostBufferProcessor;
+class USlatePostBufferProcessor;
 class UTextureRenderTarget2D;
 
 /**
@@ -58,7 +58,7 @@ public:
 
 	/** Copy of actually loaded post processor class */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BufferSettings, Meta = (AllowAbstract = false))
-	TSubclassOf<USlateRHIPostBufferProcessor> PostProcessorClass;
+	TSubclassOf<USlatePostBufferProcessor> PostProcessorClass;
 
 private:
 
