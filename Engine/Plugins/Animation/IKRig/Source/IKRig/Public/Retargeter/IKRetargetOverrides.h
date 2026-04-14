@@ -237,6 +237,10 @@ struct FRetargetOverrideSet
 	UPROPERTY(EditAnywhere, Category=Override)
 	bool bActiveByDefault = false;
 
+	/** Display order for sorting among sibling override sets in the editor tree view */
+	UPROPERTY()
+	int32 DisplayOrder = 0;
+
 	/** get an op override by the op name */
 	UE_API FRetargetOpOverrides* FindOpOverrideByOpName(const FName InOpName);
 };

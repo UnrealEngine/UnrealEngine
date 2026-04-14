@@ -1512,6 +1512,90 @@ FName UIKRetargeterController::AddNewRetargetOverrideSet(FName InOverrideSetName
     return UniqueName;
 }
 
+FName UIKRetargeterController::DuplicateRetargetOverrideSet(FName InOverrideSetName)
+{
+	const FRetargetOverrideSet* SourceSet = FindOverrideSet(InOverrideSetName);
+	if (!SourceSet)
+	{
+		return NAME_None;
+	}
+
+	// copy source data before Add() which may rehash the TMap and invalidate SourceSet
+	const FName SourceParentName = SourceSet->ParentName;
+	const bool bSourceActiveByDefault = SourceSet->bActiveByDefault;
+	const TArray<FRetargetOpOverrides> SourceOpOverrides = SourceSet->OpOverrides;
+
+	constexpr bool bShouldTransact = true;
+	FScopedTransaction Transaction(LOCTEXT("DuplicateRetargetOverrideSet", "Duplicate Retarget Override Set"), bShouldTransact);
+	Asset->Modify();
+
+	const FName UniqueName = GetUniqueOverrideSetName(InOverrideSetName);
+	FRetargetOverrideSet& NewSet = Asset->OverrideSets.Add(UniqueName);
+	NewSet.Name = UniqueName;
+	NewSet.ParentName = SourceParentName;
+	NewSet.bActiveByDefault = bSourceActiveByDefault;
+	NewSet.OpOverrides = SourceOpOverrides;
+
+	PostEditOverrideSets();
+
+	return UniqueName;
+}
+
+void UIKRetargeterController::ReorderOverrideSet(FName InSetToMove, FName InTargetSet, bool bInsertAfter)
+{
+	if (InSetToMove == InTargetSet)
+	{
+		return;
+	}
+
+	FRetargetOverrideSet* SetToMove = FindOverrideSet(InSetToMove);
+	FRetargetOverrideSet* TargetSet = FindOverrideSet(InTargetSet);
+	if (!SetToMove || !TargetSet)
+	{
+		return;
+	}
+
+	constexpr bool bShouldTransact = true;
+	FScopedTransaction Transaction(LOCTEXT("ReorderOverrideSet", "Reorder Override Set"), bShouldTransact);
+	Asset->Modify();
+
+	// make the moved set a sibling of the target (same parent)
+	const FName TargetParent = TargetSet->ParentName;
+	SetToMove->ParentName = TargetParent;
+
+	// collect all siblings (same parent) sorted by current DisplayOrder, excluding the moved set
+	TArray<FName> SiblingOrder;
+	for (const TTuple<FName, FRetargetOverrideSet>& Entry : Asset->GetOverrideSets())
+	{
+		if (Entry.Value.ParentName == TargetParent && Entry.Key != InSetToMove)
+		{
+			SiblingOrder.Add(Entry.Key);
+		}
+	}
+	SiblingOrder.Sort([this](const FName& A, const FName& B)
+	{
+		const FRetargetOverrideSet* SetA = FindOverrideSet(A);
+		const FRetargetOverrideSet* SetB = FindOverrideSet(B);
+		return SetA && SetB && SetA->DisplayOrder < SetB->DisplayOrder;
+	});
+
+	// find the target's position in the sorted list and insert the moved set before or after
+	const int32 TargetIdx = SiblingOrder.IndexOfByKey(InTargetSet);
+	const int32 InsertIdx = bInsertAfter ? TargetIdx + 1 : TargetIdx;
+	SiblingOrder.Insert(InSetToMove, FMath::Clamp(InsertIdx, 0, SiblingOrder.Num()));
+
+	// reassign sequential display orders
+	for (int32 Index = 0; Index < SiblingOrder.Num(); ++Index)
+	{
+		if (FRetargetOverrideSet* Set = FindOverrideSet(SiblingOrder[Index]))
+		{
+			Set->DisplayOrder = Index;
+		}
+	}
+
+	PostEditOverrideSets();
+}
+
 bool UIKRetargeterController::RemoveRetargetOverrideSet(FName InOverrideSetName)
 {
     if (!Asset->OverrideSets.Contains(InOverrideSetName))
