@@ -11,11 +11,8 @@ struct FPCGDataTypeInfoRawBuffer : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
 
-	PCG_DECLARE_TYPE_INFO()
+	PCG_DECLARE_TYPE_INFO(PCG_API)
 
-#if WITH_EDITOR
-	virtual bool Hidden() const override { return true; }
-#endif // WITH_EDITOR
 };
 
 /** A proxy for data residing on the GPU with functionality to read the data back to the CPU. */

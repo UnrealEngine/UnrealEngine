@@ -30,7 +30,7 @@ void PCGPreRayTraceCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInde
 	// If the point is culled, the ray should also be culled.
 	if (In_IsPointRemoved(In_DataIndex, In_ElementIndex))
 	{
-		Out_Store4(Out_DataIndex, PackedPositionIndex, (uint4)PCG_RAY_CULLED);
+		Out_Store4(PackedPositionIndex, (uint4)PCG_RAY_CULLED);
 		return;
 	}
 
@@ -105,7 +105,7 @@ void PCGPreRayTraceCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInde
 	// Normalize ray direction.
 	RayDirection = dot(RayDirection, RayDirection) != 0.0f ? normalize(RayDirection) : (float3)0.0f;
 
-	Out_Store4(Out_DataIndex, PackedPositionIndex, uint4(asuint(RayOrigin), 0u));
-	Out_Store4(Out_DataIndex, PackedDirectionIndex, uint4(asuint(RayDirection), asuint(RayLength)));
-	Out_Store4(Out_DataIndex, PackedNormalsIndex, (uint4)0u); // Initialize buffer for normal values that will be written later.
+	Out_Store4(PackedPositionIndex, uint4(asuint(RayOrigin), 0u));
+	Out_Store4(PackedDirectionIndex, uint4(asuint(RayDirection), asuint(RayLength)));
+	Out_Store4(PackedNormalsIndex, (uint4)0u); // Initialize buffer for normal values that will be written later.
 }

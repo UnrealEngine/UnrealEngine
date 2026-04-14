@@ -8,6 +8,7 @@
 #include "PCGPointPropertiesTraits.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/Data/PCGRawBufferData.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
 #include "Compute/DataInterfaces/Elements/PCGCustomHLSLDataInterface.h"
 #include "Data/PCGTexture2DArrayData.h"
@@ -36,6 +37,7 @@ namespace PCGCustomHLSLKernel
 	constexpr TCHAR CopyElementFunctionKeyword[] = { TEXT("CopyElementFrom") };
 	constexpr TCHAR InitializeFunctionKeyword[] = { TEXT("InitializePoint") };
 	constexpr TCHAR StoreFunctionKeyword[] = { TEXT("Store") };
+	constexpr TCHAR Store4FunctionKeyword[] = { TEXT("Store4") };
 	constexpr TCHAR SetPositionKeyword[] = { TEXT("SetPosition") };
 	constexpr TCHAR SetRotationKeyword[] = { TEXT("SetRotation") };
 	constexpr TCHAR SetScaleKeyword[] = { TEXT("SetScale") };
@@ -935,6 +937,11 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 		else if (!!(PinProps.AllowedTypes & EPCGDataType::BaseTexture) || PinProps.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
 		{
 			InitializeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::StoreFunctionKeyword);
+		}
+		else if (PinProps.AllowedTypes.IsChildOf(FPCGDataTypeInfoRawBuffer::AsId()))
+		{
+			InitializeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::StoreFunctionKeyword);
+			InitializeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::Store4FunctionKeyword);
 		}
 
 		if (!!(PinProps.AllowedTypes & EPCGDataType::Point))
