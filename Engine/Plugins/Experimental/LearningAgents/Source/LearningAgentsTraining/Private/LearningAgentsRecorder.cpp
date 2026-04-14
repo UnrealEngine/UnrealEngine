@@ -426,7 +426,7 @@ ULearningAgentsInteractor* ULearningAgentsRecorder::GetInteractor() const
 	return Interactor;
 }
 
-void ULearningAgentsRecorder::SaveSchemaConfig()
+void ULearningAgentsRecorder::SaveSchemaConfig(const FString& FileName)
 {
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
 	ConfigObject->SetObjectField(TEXT("ObservationSchema"),
@@ -437,5 +437,6 @@ void ULearningAgentsRecorder::SaveSchemaConfig()
 	FString ConfigString;
 	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&ConfigString, 0);
 	FJsonSerializer::Serialize(ConfigObject, JsonWriter, true);
-	FFileHelper::SaveStringToFile(ConfigString, *(RecordingDirectory / "schema-config.json"));
+
+	FFileHelper::SaveStringToFile(ConfigString, *(RecordingDirectory / FileName));
 }
