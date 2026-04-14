@@ -21,7 +21,7 @@ namespace UE::Groom::Private
 		
 		const TStrandAttributesConstRef<FName> CardGroupsAttribute = HairDescription.StrandAttributes().GetAttributesRef<FName>(HairAttribute::Strand::GroupCardsName);
 		
-		if (AttributesFacade.IsValid() && GeometryFacade.IsValid() && CardGroupsAttribute.IsValid())
+		if (AttributesFacade.IsValid() && GeometryFacade.IsValid())
 		{
 			FHairDescriptionGroups HairDescriptionGroups;
 			FGroomBuilder::BuildHairDescriptionGroups(HairDescription, HairDescriptionGroups, false);
@@ -40,9 +40,13 @@ namespace UE::Groom::Private
 					HairDescriptionGroups.HairGroups[GroupIndex].Strands.StrandsCurves.CurvesMapping.IsValidIndex(SourceCurve))
 				{
 					const int32 StrandID = HairDescriptionGroups.HairGroups[GroupIndex].Strands.StrandsCurves.CurvesMapping[SourceCurve];
-					if ((StrandID < CardGroupsAttribute.GetNumElements()) && (StrandID >= 0))
+					if (CardGroupsAttribute.IsValid() && (StrandID < CardGroupsAttribute.GetNumElements()) && (StrandID >= 0))
 					{
 						CardGroups[CurveIndex] = CardGroupsAttribute[FStrandID(StrandID)];
+					}
+					else
+					{
+						CardGroups[CurveIndex] = FName("Default");
 					}
 				}
 			}
