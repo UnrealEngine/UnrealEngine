@@ -225,12 +225,6 @@ private:
 
 	/**
 	 * @return true if the path exists in a directory that should always use the local filesystem
-	 * This version does not worry about initialization or thread safety, do not call directly
-	 */
-	NETWORKFILE_API bool IsInLocalDirectoryUnGuarded(const FString& Filename);
-
-	/**
-	 * @return true if the path exists in a directory that should always use the local filesystem
 	 */
 	NETWORKFILE_API bool IsInLocalDirectory(const FString& Filename);
 
@@ -249,9 +243,6 @@ protected:
 	NETWORKFILE_API void MakeStandardNetworkFilename(FString& Filename);
 
 protected:
-
-	/** This is true after the DDC directories have been loaded from the DDC system */
-	bool				bHasLoadedDDCDirectories;
 
 	/** The file interface to read/write local files with */
 	IPlatformFile*		InnerPlatformFile;
@@ -278,7 +269,6 @@ protected:
 	TArray<FString> LocalDirectories;
 
 	FCriticalSection	SynchronizationObject;
-	FCriticalSection	LocalDirectoriesCriticalSection;
 	bool				bIsUsable;
 	int32				FileServerPort;
 
