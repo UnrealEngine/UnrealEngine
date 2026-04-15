@@ -33,11 +33,11 @@ namespace UE::MovieScene
 {
 	MOVIESCENETRACKS_API extern bool (*ShouldUseLegacyControlRigTemplate)();
 
-	bool GUseLegacyControlRigTemplate = false;
+	bool GUseLegacyControlRigTemplate = true;
 	FAutoConsoleVariableRef CVarUseLegacyControlRigTemplate(
 		TEXT("ControlRig.UseLegacySequencerTemplate"),
 		GUseLegacyControlRigTemplate,
-		TEXT("(Default: false) Specifies whether to use legacy template evaluation for control rig tracks in Sequencer."),
+		TEXT("(Default: true) Specifies whether to use legacy template evaluation for control rig tracks in Sequencer."),
 		ECVF_Default
 	);
 
