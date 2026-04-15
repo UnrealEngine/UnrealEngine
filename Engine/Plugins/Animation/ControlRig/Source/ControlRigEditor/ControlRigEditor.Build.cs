@@ -88,8 +88,9 @@ namespace UnrealBuildTool.Rules
 					"DeveloperSettings",
 					"TweeningUtils",
 					"Blutility",
-					"UMGEditor"
-				}
+					"UMGEditor",
+					"TypedElementFramework"
+                }
             );
 
             bool bAddBlueprintEditorDependency = true;

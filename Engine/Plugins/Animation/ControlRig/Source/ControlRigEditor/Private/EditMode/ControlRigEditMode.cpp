@@ -554,6 +554,7 @@ void FControlRigEditMode::Enter()
 	}
 
 	RegisterPendingFocusMode();
+	BindDirectControl();
 
 	// initialize the gizmo context
 	WeakGizmoContext = GetModeManager()->GetGizmoContext();
@@ -616,6 +617,7 @@ void FControlRigEditMode::Exit()
 	}
 
 	UnregisterPendingFocusMode();
+	DirectControl.UnBind();
 	
 	ClearOutAnyActiveTools();
 	OnControlRigAddedOrRemovedDelegate.Clear();
@@ -2487,6 +2489,8 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 		TickManipulatableObjects(RigsToTick);
 	}
 
+	DirectControl.bHasTransformChanged = bOtherSelectedObjects || bManipulatorMadeChange; 
+	
 	// do not stop if there are other selected objects that are not related to the control rig mode
 	return bOtherSelectedObjects ? false : bManipulatorMadeChange;
 }
@@ -3062,7 +3066,7 @@ void FControlRigEditMode::UpdatePivotTransforms()
 	//If in level editor and the transforms changed we need to force hit proxy invalidate so widget hit testing 
 	//doesn't work off of it's last transform.  Similar to what sequencer does on re-evaluation but do to how edit modes and widget ticks happen
 	//it doesn't work for control rig gizmo's
-	if (IsInLevelEditor())
+	if (IsInLevelEditor() && InteractionScopes.IsEmpty() && !bSequencerPlaying)
 	{
 		if (HasPivotTransformsChanged())
 		{
@@ -3166,16 +3170,15 @@ void FControlRigEditMode::UpdatePivotTransformsIfNeeded(UControlRig* InControlRi
 
 void FControlRigEditMode::HandleSelectionChanged()
 {
+	constexpr bool bFromChildActors = true;
 	for (const auto& ShapeActors : ControlRigShapeActors)
 	{
 		for (const TObjectPtr<AControlRigShapeActor>& ShapeActor : ShapeActors.Value)
 		{
-			TInlineComponentArray<UPrimitiveComponent*> PrimitiveComponents;
-			ShapeActor->GetComponents(PrimitiveComponents, true);
-			for (UPrimitiveComponent* PrimitiveComponent : PrimitiveComponents)
+			ShapeActor->ForEachComponent<UPrimitiveComponent>(bFromChildActors, [](UPrimitiveComponent* PrimitiveComponent) 
 			{
 				PrimitiveComponent->PushSelectionToProxy();
-			}
+			});
 		}
 	}
 
@@ -5273,6 +5276,12 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 							}
 						}
 					}
+						
+					if (!bSelectionChanged)
+					{
+						DirectControl.Reset();
+					}
+						
 					bSelectionChanged = true;
 		
 					break;
@@ -6362,6 +6371,11 @@ void FControlRigEditMode::TickManipulatableObjects(const TArray<TWeakObjectPtr<U
 							if (ThisActor == ChildMeshComponent->GetOwner())
 							{
 								SkeletalMeshesToUpdate.Add(ChildMeshComponent);
+							}
+							else
+							{
+								ChildMeshComponent->MarkRenderTransformDirty();
+								ChildMeshComponent->MarkRenderDynamicDataDirty();
 							}
 						}
 					}
@@ -7577,6 +7591,58 @@ void FControlRigEditMode::CacheNonInteractingRigsToUpdate()
 			}
 		}
 	}
+}
+
+void FControlRigEditMode::BindDirectControl()
+{
+	DirectControl.Bind(Owner);
+	
+	auto GetSequencer = [this]()
+	{
+		return WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
+	};
+	
+	auto ShouldSelectControlsOnly = [this]()
+	{
+		return GetOnlySelectRigControls();
+	};
+	
+	DirectControl.HitProxyFilterFunction = [GetSequencer, ShouldSelectControlsOnly](HHitProxy* HitProxy)
+	{
+		if (HitProxy)
+		{
+			const HActor* ActorHitProxy = HitProxyCast<HActor>(HitProxy);
+			if (!ActorHitProxy || !IsValid(ActorHitProxy->Actor))
+			{
+				return false;
+			}
+				
+			if (ShouldSelectControlsOnly() && !ActorHitProxy->Actor->IsA<AControlRigShapeActor>())
+			{
+				return false;
+			}
+			
+			if (TSharedPtr<ISequencer> Sequencer = GetSequencer())
+			{
+				using SequencerSelectionGuard = TGuardValue_Bitfield_Cleanup<TFunction<void()>>;
+				const SequencerSelectionGuard NotificationGuard([Sequencer, bSelectability = Sequencer->IsViewportSelectionLimited()]()
+				{
+					Sequencer->SetViewportSelectionLimited(bSelectability);
+				});
+				Sequencer->SetViewportSelectionLimited(true);
+				return Sequencer->IsObjectSelectableInViewport(ActorHitProxy->Actor);
+			}
+				
+			return true;
+		}
+
+		return false;
+	};
+	
+	DirectControl.SequencerFunction = [this]()
+	{
+		return WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
+	};
 }
 
 #undef LOCTEXT_NAMESPACE
