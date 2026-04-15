@@ -527,8 +527,6 @@ void FMeshTerrainModeStyle::Initialize()
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginAddBooleanModifierTool.Small",			new IMAGE_BRUSH_SVG("Icons/ModifierBoolean_16", Icon20x20));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginAddLatticeModifierTool",				new IMAGE_BRUSH_SVG("Icons/ModifierLattice_16", Icon40x40));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginAddLatticeModifierTool.Small",			new IMAGE_BRUSH_SVG("Icons/ModifierLattice_16", Icon20x20));
-		StyleSet->Set("MeshTerrainModeManagerCommands.BeginAddTessellateModifierTool",				new IMAGE_BRUSH_SVG("Icons/ModifierTessellation_16", Icon40x40));
-		StyleSet->Set("MeshTerrainModeManagerCommands.BeginAddTessellateModifierTool.Small",		new IMAGE_BRUSH_SVG("Icons/ModifierTessellation_16", Icon20x20));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginAddSplineRemeshModifierTool",			new IMAGE_BRUSH_SVG("Icons/ModifierPath_16", Icon40x40));
 		StyleSet->Set("MeshTerrainModeManagerCommands.BeginAddSplineRemeshModifierTool.Small",		new IMAGE_BRUSH_SVG("Icons/ModifierPath_16", Icon20x20));
 
