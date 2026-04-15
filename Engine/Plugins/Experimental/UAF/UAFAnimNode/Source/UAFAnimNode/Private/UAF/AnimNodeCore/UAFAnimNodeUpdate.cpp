@@ -364,7 +364,46 @@ namespace UE::UAF
 		// Attach to root for now for backwards compatibility
 		const FCompactPoseBoneIndex RootCompactPoseBoneIndex(0);
 
-		// Bound value maps
+		// 1. Unbound value maps
+		// Processed before bound maps so that bound values take priority on name collision.
+		for (auto It = BundleToConvert->GetUnboundValueMaps().CreateConstIterator(); It; ++It)
+		{
+			const FUnboundValueMap* Map = It.GetMap();
+			const UScriptStruct* ValueType = Map->GetValueType();
+			const int32 NumValues = Map->Num();
+
+			if (const TUnboundValueMap<FFloatAnimationAttribute>* UnboundFloats = Cast<FFloatAnimationAttribute>(Map))
+			{
+				// Unbound floats (e.g. facial curves not in the skeleton set binding) must be converted to animation curves.
+				const auto GetNameFromIndex = [UnboundFloats](int32 CurveIndex)
+					{
+						return UnboundFloats->GetName(CurveIndex);
+					};
+
+				const auto GetValueFromIndex = [UnboundFloats](int32 CurveIndex)
+					{
+						return UnboundFloats->GetValue(CurveIndex).Value;
+					};
+
+				UE::Anim::FCurveUtils::BuildSorted(OutputValues.Curves, NumValues, GetNameFromIndex, GetValueFromIndex);
+			}
+			else
+			{
+				for (int32 ValueIndex = 0; ValueIndex < NumValues; ++ValueIndex)
+				{
+					const UE::Anim::FAttributeId AttributeId(Map->GetName(ValueIndex), RootCompactPoseBoneIndex);
+
+					uint8* AttributePtr = OutputValues.Attributes.FindOrAdd(ValueType, AttributeId);
+
+					Map->GetValueWithGetter(ValueIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
+						{
+							ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
+						});
+				}
+			}
+		}
+
+		// 2. Bound value maps (overwrites unbound on name collision)
 		for (auto It = BundleToConvert->GetBoundValueMaps().CreateConstIterator(); It; ++It)
 		{
 			const FBoundValueMap* Map = It.GetMap();
@@ -404,12 +443,15 @@ namespace UE::UAF
 						return (*Floats)[FAttributeSetIndex(CurveIndex)].Value;
 					};
 
-				// Convert float set attributes into curves
-				UE::Anim::FCurveUtils::BuildSorted(OutputValues.Curves, Floats->Num(), GetNameFromIndex, GetValueFromIndex);
+				// Build bound floats into a temp and Combine into OutputValues.Curves
+				// Bound values override unbound on name collision, unbound-only curves are preserved
+				FBlendedHeapCurve TempCurves;
+				UE::Anim::FCurveUtils::BuildSorted(TempCurves, Floats->Num(), GetNameFromIndex, GetValueFromIndex);
+				OutputValues.Curves.Combine(TempCurves);
 			}
 			else
 			{
-				// Everything else
+				// Everything else, bound overwrites any unbound value with the same AttributeId.
 				const UScriptStruct* ValueType = Map->GetValueType();
 				const int32 NumAttributes = Map->Num();
 
@@ -424,26 +466,6 @@ namespace UE::UAF
 							ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
 						});
 				}
-			}
-		}
-
-		// Unbound value maps
-		for (auto It = BundleToConvert->GetUnboundValueMaps().CreateConstIterator(); It; ++It)
-		{
-			const FUnboundValueMap* Map = It.GetMap();
-			const UScriptStruct* ValueType = Map->GetValueType();
-			const int32 NumValues = Map->Num();
-
-			for (int32 ValueIndex = 0; ValueIndex < NumValues; ++ValueIndex)
-			{
-				const UE::Anim::FAttributeId AttributeId(Map->GetName(ValueIndex), RootCompactPoseBoneIndex);
-
-				uint8* AttributePtr = OutputValues.Attributes.FindOrAdd(ValueType, AttributeId);
-
-				Map->GetValueWithGetter(ValueIndex, [AttributePtr](UScriptStruct* ValueType_, const uint8* ValuePtr)
-					{
-						ValueType_->CopyScriptStruct(AttributePtr, ValuePtr);
-					});
 			}
 		}
 	}
