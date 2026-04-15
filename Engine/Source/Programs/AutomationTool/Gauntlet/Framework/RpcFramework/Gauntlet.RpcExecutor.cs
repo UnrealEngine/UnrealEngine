@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -162,14 +163,28 @@ namespace Gauntlet
 		public static string GetListenAddressAndPort()
 		{
 			string LocalIP = "127.0.0.1";
-			IPHostEntry HostEntry = Dns.GetHostEntry(Dns.GetHostName());
-			foreach (var TargetIp in HostEntry.AddressList)
+			try
 			{
-				if (TargetIp.AddressFamily == AddressFamily.InterNetwork)
+				IEnumerable<NetworkInterface> NetworkInterfaces = NetworkInterface.GetAllNetworkInterfaces()
+					.Where(ni => ni.OperationalStatus == OperationalStatus.Up &&
+								ni.NetworkInterfaceType != NetworkInterfaceType.Loopback);
+
+				foreach (var ni in NetworkInterfaces)
 				{
-					LocalIP = TargetIp.ToString();
-					break;
+					IPInterfaceProperties IpProperties = ni.GetIPProperties();
+					UnicastIPAddressInformation Ipv4Address = IpProperties.UnicastAddresses
+						.FirstOrDefault(ip => ip.Address.AddressFamily == AddressFamily.InterNetwork);
+
+					if (Ipv4Address != null)
+					{
+						LocalIP = Ipv4Address.Address.ToString();
+						break;
+					}
 				}
+			}
+			catch (Exception ex)
+			{
+				Log.Verbose($"Failed to get network IP, using loopback: {ex.Message}");
 			}
 			return String.Format("{0}:{1}", LocalIP, GauntletRPCListenPort);
 		}
