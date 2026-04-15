@@ -28,6 +28,7 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 		[
 			SAssignNew(DraggableBox, SDraggableBox, SharedThis(this))
 			.IsDraggable(InArgs._IsDraggable)
+			.DragOverridesCenterAlignment(InArgs._DragOverridesCenterAlignment)
 			.OnUserDraggedToNewPosition(InArgs._OnUserDraggedToNewPosition)
 			[
 				InArgs._Content.Widget
