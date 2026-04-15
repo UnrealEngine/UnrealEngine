@@ -2848,10 +2848,10 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, u
 	}
 
 	FXRSwapChainPtr& Swapchain = PipelinedLayerStateRendering.ColorSwapchain;
-	if (!Swapchain.IsValid())
+	/*if (!Swapchain.IsValid())
 	{
 		return false;
-	}
+	}*/
 
 	uint8 ActualFormat = Format;
 	ensureMsgf(NumSamples == 1, TEXT("OpenXR supports MSAA swapchains, but engine logic expects the swapchain target to be 1x."));
