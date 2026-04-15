@@ -90,7 +90,7 @@ private:
 	
 	TArray<FColor> DebugDrawColors;
 	FDelegateHandle DebugDrawDelegateHandle;
-	UWorld* WorldToVisualize = nullptr;
+	TWeakObjectPtr<UWorld> WorldToVisualize;
 	TSharedPtr<SWindow> BakeOutWindow;
 	
 	void ShowBakeOutTrajectoryWindow();
