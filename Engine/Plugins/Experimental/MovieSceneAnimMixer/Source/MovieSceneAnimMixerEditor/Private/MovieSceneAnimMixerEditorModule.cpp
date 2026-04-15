@@ -8,7 +8,11 @@
 #include "LayerWeightDecorationMenuProvider.h"
 #include "IMovieSceneRootMotionOffsetProvider.h"
 #include "AnimMixerTargetMenuProviders.h"
+#include "AnimBusTargetMenuProvider.h"
+#include "AnimBusSectionMenuProvider.h"
+#include "AnimBusSectionInterface.h"
 #include "AnimTransitionSectionInterface.h"
+#include "MovieSceneAnimBusSection.h"
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
 #include "IMovieSceneAnimMixerTargetMenuProvider.h"
 #include "ISequencerDecorationEditor.h"
@@ -223,7 +227,7 @@ namespace UE::MovieScene
 		SequencerModule.RegisterChannelInterface<FMovieSceneByteChannelDefaultOnly>();
 		SequencerModule.RegisterChannelInterface<FMovieSceneBoneMatchChannel>();
 
-		// Register custom section interface for transition sections
+		// Register custom section interfaces for transition sections
 		UE::Sequencer::FAnimationMixerTrackEditor::RegisterCustomMixerAnimSection(
 			UMovieSceneAnimCrossfadeTransitionSection::StaticClass(),
 			FOnMakeSectionInterfaceDelegate::CreateLambda([](UMovieSceneSection& Section, UMovieSceneTrack& Track, FGuid ObjectBinding) -> TSharedRef<ISequencerSection>
@@ -248,6 +252,13 @@ namespace UE::MovieScene
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimInstanceTargetMenuProvider.Get());
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimBlueprintTargetMenuProvider.Get());
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimNextInjectionTargetMenuProvider.Get());
+
+		BusTargetMenuProvider = MakeUnique<FAnimBusTargetMenuProvider>();
+		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), BusTargetMenuProvider.Get());
+
+		// Register bus section menu provider
+		BusSectionMenuProvider = MakeUnique<FAnimBusSectionMenuProvider>();
+		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), BusSectionMenuProvider.Get());
 
 		// Register decoration editors
 		RootMotionTargetDecorationEditor = MakeUnique<UE::Sequencer::FRootMotionTargetDecorationEditor>();
@@ -320,6 +331,16 @@ namespace UE::MovieScene
 		if (AnimNextInjectionTargetMenuProvider)
 		{
 			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), AnimNextInjectionTargetMenuProvider.Get());
+		}
+		if (BusTargetMenuProvider)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerTargetMenuProvider::GetModularFeatureName(), BusTargetMenuProvider.Get());
+		}
+
+		// Unregister bus section menu provider
+		if (BusSectionMenuProvider)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), BusSectionMenuProvider.Get());
 		}
 
 		// Unregister custom section interface for transition sections
