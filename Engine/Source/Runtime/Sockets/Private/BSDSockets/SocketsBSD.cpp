@@ -4,10 +4,6 @@
 
 #if PLATFORM_HAS_BSD_SOCKETS || PLATFORM_HAS_BSD_IPV6_SOCKETS
 
-#ifndef USE_SOCKET_FEATURE_POLL
-	#define USE_SOCKET_FEATURE_POLL 1
-#endif
-
 #include "BSDSockets/IPAddressBSD.h"
 #include "BSDSockets/SocketSubsystemBSD.h"
 //#include "Net/NetworkProfiler.h"

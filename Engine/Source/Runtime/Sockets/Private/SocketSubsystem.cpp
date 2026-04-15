@@ -460,6 +460,19 @@ bool ISocketSubsystem::IsRecvFromWithPktInfoSupported() const
 	return false;
 }
 
+void ISocketSubsystem::QuerySocketStateMany(TArrayView<FSocket*> Sockets, TArray<ESocketStateFlags>& InOutSocketStates, FTimespan WaitTime) const
+{
+	check(!IsSocketWaitSupported());
+	
+	InOutSocketStates.SetNum(Sockets.Num());
+
+	// clear the returned states
+	for (int i = 0; i < InOutSocketStates.Num(); i++)
+	{
+		InOutSocketStates[i] = (ESocketStateFlags)0;
+	}
+}
+
 //////////////////////////////////
 // SocketSubsystem Testing
 /////////////////////////////////
