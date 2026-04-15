@@ -23,17 +23,21 @@ class SDraggableBox : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SDraggableBox)
 		: _IsDraggable(true)
+		, _DragOverridesCenterAlignment(false)
 	{}
 	SLATE_DEFAULT_SLOT(FArguments, Content)
 
 	/** Whether this widget should be allowed to be dragged. */
 	SLATE_ATTRIBUTE(bool, IsDraggable)
+
+	/** Whether this widget can override center alignment when dragged. */
+	SLATE_ATTRIBUTE(bool, DragOverridesCenterAlignment)
 	
 	/** Invoked when the user has finished dragging the widget to a new position. */
 	SLATE_EVENT(FSimpleDelegate, OnUserDraggedToNewPosition)
-SLATE_END_ARGS()
+	SLATE_END_ARGS()
 
-void Construct(const FArguments& InArgs, const TSharedRef<SDraggableBoxOverlay>& InDraggableOverlay);
+	void Construct(const FArguments& InArgs, const TSharedRef<SDraggableBoxOverlay>& InDraggableOverlay);
 
 	struct FDragInfo
 	{
@@ -59,8 +63,13 @@ private:
 
 	/** Whether this widget should be allowed to be dragged. */
 	TAttribute<bool> IsDraggableAttr;
+	
+	/** Whether this widget can override center alignment when dragged. */
+	TAttribute<bool> DragOverridesCenterAlignmentAttr;
 
 	/** The content you want to be able to drag around in the parent widget. */
 	FSimpleDelegate OnUserDraggedToNewPositionDelegate;
+	
+	FVector2f GetCenterBoxAlignmentOffset() const;
 };
 }

@@ -42,6 +42,8 @@ public:
 	SLATE_ARGUMENT(FVector2f, InitialAlignmentOffset)
 	/** Whether this widget should be allowed to be dragged. */
 	SLATE_ATTRIBUTE(bool, IsDraggable)
+	/** Whether this widget can override center alignment when dragged. */
+	SLATE_ATTRIBUTE(bool, DragOverridesCenterAlignment)
 
 	/**
 	 * Invoked when the user has finished dragging the widget to a new position.
@@ -51,9 +53,9 @@ public:
 	
 	/** The content you want to be able to drag around in the parent widget. */
 	SLATE_DEFAULT_SLOT(FArguments, Content)
-SLATE_END_ARGS()
+	SLATE_END_ARGS()
 
-UE_API void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	/** @return The current position of the box on the viewport relative to HAlign and VAlign. */
 	UE_API FVector2f GetBoxAlignmentOffset() const;
