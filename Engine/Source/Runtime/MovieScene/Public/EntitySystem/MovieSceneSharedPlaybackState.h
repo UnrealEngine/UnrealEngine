@@ -23,6 +23,17 @@ namespace UE::MovieScene
 {
 
 /**
+* Playback capability for recording audio from sequences.
+*/
+struct FMovieSceneAudioRecordingCapability
+{
+	UE_DECLARE_MOVIESCENE_PLAYBACK_CAPABILITY_API(MOVIESCENE_API, FMovieSceneAudioRecordingCapability)
+
+	// True when recording audio from scene, e.g. via MRQ.
+	bool bIsRecordingAudio = false;
+};
+
+/**
  * Parameter structure for initializing a new shared playback state.
  */
 struct FSharedPlaybackStateCreateParams

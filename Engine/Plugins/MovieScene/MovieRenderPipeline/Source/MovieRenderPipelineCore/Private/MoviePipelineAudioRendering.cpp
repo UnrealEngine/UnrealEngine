@@ -8,6 +8,8 @@
 #include "Engine/Engine.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "LevelSequence.h"
+#include "LevelSequencePlayer.h"
+#include "LevelSequenceActor.h"
 #include "AudioDevice.h"
 #include "AudioMixerDevice.h"
 #include "MoviePipelinePrimaryConfig.h"
@@ -69,6 +71,15 @@ void UMoviePipeline::SetupAudioRendering()
 
 void UMoviePipeline::TeardownAudioRendering()
 {
+	if (LevelSequenceActor && LevelSequenceActor->GetSequencePlayer())
+	{
+		TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = LevelSequenceActor->GetSequencePlayer()->GetSharedPlaybackState();
+		if (UE::MovieScene::FMovieSceneAudioRecordingCapability* AudioRecordingCapability = SharedPlaybackState->FindCapability<UE::MovieScene::FMovieSceneAudioRecordingCapability>())
+		{
+			AudioRecordingCapability->bIsRecordingAudio = false; // flag to notify MovieScene::FEvaluateAudio::Evaluate that MRQ is NOT active.
+		}
+	}
+
 	// Restore previous unfocused audio multiplier, to no longer force audio when unfocused
 	FApp::SetUnfocusedVolumeMultiplier(AudioState.PrevUnfocusedAudioMultiplier);
 
@@ -172,16 +183,17 @@ void UMoviePipeline::ProcessAudioTick()
 	if (CurrentShot->ShotInfo.State == EMovieRenderShotState::Rendering && !AudioState.bIsRecordingAudio)
 	{
 		// There can be time in the Unreal world that passes when MRQ is not yet active. When MRQ isn't active,
-		// then the NRT audio platform doesn't process anything and it builds up for when we do start to actually
-		// process it for a shot. This causes our actual audio to become offset from the sequence once lined up
-		// afterwards. So for now we'll just flush out anything that needed to be processed before we start capturing
-			
-		MixerDevice->Update(true);
-		
-		// We don't have a great way of determining how much outstanding audio there is, so we're just going to 
-		// process an arbitrary amount of time.
-		NRTPlatform->RenderAudio(30.f);
-		
+		// then the NRT audio platform doesn't process anything as all the AudioComponents that would have been playing are paused.
+		// On capturing the next camera, The AudioComponents resume playback, ensuring sample-accurate continuity across camera cuts.
+		if (LevelSequenceActor && LevelSequenceActor->GetSequencePlayer())
+		{
+			TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState = LevelSequenceActor->GetSequencePlayer()->GetSharedPlaybackState();
+			if (UE::MovieScene::FMovieSceneAudioRecordingCapability* AudioRecordingCapability = SharedPlaybackState->FindCapability<UE::MovieScene::FMovieSceneAudioRecordingCapability>())
+			{
+				AudioRecordingCapability->bIsRecordingAudio = true; // flag to notify MovieScene::FEvaluateAudio::Evaluate that MRQ is active.
+			}
+		}
+
 		StartAudioRecording();
 	}
 
