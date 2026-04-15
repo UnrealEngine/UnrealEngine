@@ -14,7 +14,7 @@
 #include "UObject/UObjectAnnotation.h"
 #endif // WITH_EDITOR
 
-UE_TRACE_MINIMAL_CHANNEL(ObjectChannel)
+UE_TRACE_MINIMAL_CHANNEL(ObjectChannel, "UObject and UWorld lifecycle (creation, destruction), type hierarchy, transforms, events, controller-pawn possession, and per-frame recording info. Required by Animation, ObjectProperties, and VisualLogger channels.")
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Object, Type)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint64, Id)

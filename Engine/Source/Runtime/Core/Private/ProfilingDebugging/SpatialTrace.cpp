@@ -11,7 +11,7 @@
 #define UE_TRACE_SPATIAL_COMPONENT_DELTAS 0
 #endif // UE_TRACE_SPATIAL_COMPONENT_DELTAS
 
-UE_TRACE_MINIMAL_CHANNEL_DEFINE(SpatialChannel);
+UE_TRACE_MINIMAL_CHANNEL_DEFINE(SpatialChannel, "Named spatial point data (position, velocity, direction) sampled over time. Allows tracking the spatial state of arbitrary points for debugging movement or physics.");
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(Spatial, PointSpec, NoSync | Important)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)

@@ -10,7 +10,7 @@
 #include "Misc/CString.h"
 #include "HAL/PlatformTime.h"
 
-UE_TRACE_CHANNEL(ChaosLocksChannel)
+UE_TRACE_CHANNEL(ChaosLocksChannel, "Chaos physics read/write lock acquisition events (begin, acquired, end) with cycle timestamps. Useful for diagnosing lock contention in the physics solver.")
 
 UE_TRACE_EVENT_BEGIN(Chaos, LockAcquireBegin)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)

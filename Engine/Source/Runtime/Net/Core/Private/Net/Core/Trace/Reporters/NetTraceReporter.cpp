@@ -14,7 +14,7 @@
 uint32 FNetTraceReporter::NetTraceReporterVersion = 1;
 
 NETCORE_API UE_TRACE_CHANNEL_EXTERN(NetChannel)
-UE_TRACE_CHANNEL_DEFINE(NetChannel)
+UE_TRACE_CHANNEL_DEFINE(NetChannel, "Network connections, packets (sent/received/dropped), packet content, replicated object lifecycle, and per-connection stats. Viewable in the Network Insights profiler.")
 
 // We always output this event first to make sure we have a version number for backwards compatibility
 UE_TRACE_EVENT_BEGIN(NetTrace, InitEvent)

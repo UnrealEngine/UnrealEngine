@@ -9,7 +9,7 @@
 #include "Trace/Trace.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-UE_TRACE_CHANNEL_DEFINE(HttpChannel)
+UE_TRACE_CHANNEL_DEFINE(HttpChannel, "HTTP dispatcher and request lifecycle events: dispatcher/category creation, request start (URL, priority), chunk range additions, and request completion (status code, content length).")
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 UE_TRACE_EVENT_BEGIN(Http, DispatcherCreated, NoSync)

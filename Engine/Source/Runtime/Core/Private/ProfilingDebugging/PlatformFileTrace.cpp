@@ -16,7 +16,7 @@
 
 #define PLATFORMFILETRACE_DEBUG_ENABLED 0
 
-UE_TRACE_CHANNEL(FileChannel)
+UE_TRACE_CHANNEL(FileChannel, "Platform file I/O operations: open, close, read, and write events with file handle, offset, size, and cycle timestamps.")
 
 UE_TRACE_EVENT_BEGIN(PlatformFile, BeginOpen)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)

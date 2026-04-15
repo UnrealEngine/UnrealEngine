@@ -11,7 +11,7 @@
 
 #if STATSTRACE_ENABLED
 
-UE_TRACE_CHANNEL(StatsChannel)
+UE_TRACE_CHANNEL(StatsChannel, "Named stat declarations and batched stat operations (increment, decrement, add, set) for integer and float stats declared with DECLARE_STATS_GROUP. Viewable in Unreal Insights alongside the Counters channel.")
 
 UE_TRACE_EVENT_BEGIN(Stats, Spec, NoSync|Important)
 	UE_TRACE_EVENT_FIELD(uint32, Id)
