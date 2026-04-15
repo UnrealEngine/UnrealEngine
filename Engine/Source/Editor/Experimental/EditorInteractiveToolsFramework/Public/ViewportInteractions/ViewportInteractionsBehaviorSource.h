@@ -259,7 +259,7 @@ public:
 		return bIsRightMouseButtonDown;
 	}
 
-	bool IsMouseLooking() const;
+	UE_API bool IsMouseLooking() const;
 
 	UE_API void SetIsMouseLooking(bool bInIsLooking);
 

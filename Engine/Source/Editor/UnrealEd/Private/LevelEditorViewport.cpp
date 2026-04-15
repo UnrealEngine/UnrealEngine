@@ -2654,9 +2654,32 @@ void FLevelEditorViewportClient::BeginCameraMovement(bool bHasMovement)
 			bIsCameraMoving = true;
 		}
 	}
-	else if (bIsUsingLegacyMovementNotify || !bIsTracking)
+	else
 	{
-		bIsCameraMoving = false;
+		const bool bDisableCameraMovement = [&]
+		{
+			if (bIsUsingLegacyMovementNotify)
+			{
+				return true;
+			}
+			if (ModeTools->UsesViewportITF())
+			{
+				if (UModeManagerInteractiveToolsContext* Context = ModeTools->GetInteractiveToolsContext())
+				{
+					if (const UViewportInteractionsBehaviorSource* Source = Context->GetViewportInteractionsBehaviorSource())
+					{
+						return !Source->IsMouseLooking();
+					}
+				}
+				return true;
+			}
+			return !bIsTracking;
+		}();
+	
+		if (bDisableCameraMovement)
+		{
+			bIsCameraMoving = false;
+		}
 	}
 }
 
