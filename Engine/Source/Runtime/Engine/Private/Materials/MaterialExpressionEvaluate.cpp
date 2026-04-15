@@ -615,6 +615,10 @@ private:
 				case ELhsKind::Out:
 					LhsValue = &Outputs[Lhs.LhsIndex];
 					break;
+
+				default:
+					checkNoEntry();
+					return;
 			}
 
 			// If a swizzle mask is present, rebuild Rhs into the complete target vector.
