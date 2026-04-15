@@ -38,10 +38,10 @@ namespace JobDriver.Tests
 			return _func(step, logger, cancellationToken);
 		}
 
-		public override Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
+		public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 		{
 			logger.LogDebug("SimpleTestExecutor.FinalizeAsync()");
-			return Task.CompletedTask;
+			await base.FinalizeAsync(logger, cancellationToken);
 		}
 
 		protected override Task<bool> SetupAsync(JobStepInfo step, ILogger logger, CancellationToken cancellationToken)

@@ -332,6 +332,12 @@ namespace JobDriver.Execution
 		readonly PosixSignalRegistration? _sigTermHandler;
 
 		/// <summary>
+		/// Set of files extracted from input artifacts during the batch execution.
+		/// These will be cleaned up during finalization.
+		/// </summary>
+		internal HashSet<FileReference> _extractedInputArtifactFiles = new HashSet<FileReference>();
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		protected JobExecutor(JobExecutorOptions options, Tracer tracer, ILogger logger)
@@ -910,6 +916,36 @@ namespace JobDriver.Execution
 		public virtual Task FinalizeAsync(ILogger jobLogger, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = Tracer.StartActiveSpan($"{nameof(JobExecutor)}.{nameof(FinalizeAsync)}");
+
+			// Clean up input artifact files that were extracted during batch execution
+			if (_extractedInputArtifactFiles.Count > 0)
+			{
+				jobLogger.LogInformation("Cleaning up {Count} input artifact files extracted during batch execution", _extractedInputArtifactFiles.Count);
+
+				int deletedCount = 0;
+				int failedCount = 0;
+
+				foreach (FileReference fileRef in _extractedInputArtifactFiles)
+				{
+					try
+					{
+						if (FileReference.Exists(fileRef))
+						{
+							FileUtils.ForceDeleteFile(fileRef);
+							deletedCount++;
+						}
+					}
+					catch (Exception ex)
+					{
+						jobLogger.LogWarning(ex, "Failed to delete input artifact file: {File}", fileRef.FullName);
+						failedCount++;
+					}
+				}
+
+				jobLogger.LogInformation("Input artifact cleanup complete: {DeletedCount} deleted, {FailedCount} failed", deletedCount, failedCount);
+				_extractedInputArtifactFiles.Clear();
+			}
+
 			return Task.CompletedTask;
 		}
 
@@ -1500,6 +1536,12 @@ namespace JobDriver.Execution
 				{
 					TempStorageBlockManifest manifest = await TempStorage.RetrieveBlockAsync(HordeClient, JobId, step.StepId, inputStorageBlock.NodeName, inputStorageBlock.OutputName, workspaceDir, manifestDir, logger, cancellationToken);
 					inputManifests[inputStorageBlock] = manifest;
+
+					// Track files for cleanup during finalization
+					foreach (TempStorageFile inputFile in manifest.Files)
+					{
+						_extractedInputArtifactFiles.Add(inputFile.ToFileReference(workspaceDir));
+					}
 				}
 				span.SetAttribute(Prefix + "size", inputManifests.Sum(x => x.Value.GetTotalSize()));
 				logger.LogInformation("Download took {Time:n1}s", timer.Elapsed.TotalSeconds);
