@@ -3118,6 +3118,16 @@ FPCGTaskId FPCGGraphExecutor::ScheduleDebugWithTaskCallback(UPCGComponent* InCom
 		// Schedule the output capture hooks
 		FPCGTaskId CaptureTaskId = ScheduleGeneric([this, TaskCompleteCallback, CompiledTask]
 		{
+			// If the task was dynamically culled it produced no output — skip the callback.
+			{
+				PCG::TSharedScopeLock ReadLock(TaskOutputsLock);
+				const FOutputDataInfo* OutputDataInfo = TaskOutputs.Find(CompiledTask.NodeId);
+				if (OutputDataInfo && OutputDataInfo->bCulled)
+				{
+					return true;
+				}
+			}
+
 			FPCGDataCollection TaskOutputData;
 			if (CompiledTask.Node && GetOutputData(CompiledTask.NodeId, TaskOutputData))
 			{

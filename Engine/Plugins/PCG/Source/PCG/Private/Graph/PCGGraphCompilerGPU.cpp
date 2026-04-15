@@ -522,8 +522,7 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 						FPCGGraphTaskInput& NewTaskInput = NewKernelTask.Inputs.Add_GetRef(*OriginalTaskInput);
 
 						// Resolve dynamic pin type here to simplify later logic.
-						// todo_pcg: Possibly the graph compiler should resolve dynamic pins during compilation. In a quick test this broke dynamic culling logic
-						// due to mismatching pin properties.
+						// todo_pcg: Possibly the graph compiler should resolve dynamic pins during compilation.
 						if (NewTaskInput.UpstreamPin)
 						{
 							const UPCGSettings* ProducerSettings = InOutCompiledTasks[NewTaskInput.TaskId].Node ? InOutCompiledTasks[NewTaskInput.TaskId].Node->GetSettings() : nullptr;
@@ -540,6 +539,16 @@ void FPCGGraphCompilerGPU::ExpandGPUNodeKernelsToTasks(
 						// Update the pin properties with those specified by the kernel.
 						NewTaskInput.DownstreamPin = KernelInputProps;
 					}
+				}
+			}
+
+			// Preserve dependency-only inputs (e.g. execution dependency pins) from the original task. These are PCG control-flow inputs
+			// (bProvideData=false) that have no kernel equivalent but are required for dynamic culling to work correctly at execution time.
+			for (const FPCGGraphTaskInput& OriginalInput : InOutCompiledTasks[TaskId].Inputs)
+			{
+				if (!OriginalInput.bProvideData && OriginalInput.DownstreamPin.IsSet())
+				{
+					NewKernelTask.Inputs.Add(OriginalInput);
 				}
 			}
 

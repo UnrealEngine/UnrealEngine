@@ -1135,17 +1135,31 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 
 	for (const FPCGGraphTaskInput& Input : InOutCompiledTasks[InTaskId].Inputs)
 	{
-		if (!Node || !Input.DownstreamPin.IsSet())
+		if (!Input.DownstreamPin.IsSet())
 		{
 			continue;
 		}
 
-		const UPCGPin* InputPin = Node->GetInputPin(Input.DownstreamPin.GetValue().Label);
-
-		// Consider only primary input pins in this pass.
-		if (!InputPin || !Node->IsInputPinRequiredByExecution(InputPin))
+		if (Node)
 		{
-			continue;
+			const UPCGPin* InputPin = Node->GetInputPin(Input.DownstreamPin.GetValue().Label);
+
+			// Consider only primary input pins in this pass.
+			if (!InputPin || !Node->IsInputPinRequiredByExecution(InputPin))
+			{
+				continue;
+			}
+		}
+		else
+		{
+			// For ComputeGraph tasks (Node=nullptr), the node's settings are unavailable so we cannot call
+			// IsInputPinRequiredByExecution. Fall back to the downstream pin's own PinStatus: pins explicitly
+			// marked Required (e.g. exec dep pins with bExecutionDependencyRequired=true) are treated as
+			// required by execution. Normal/Advanced pins fall through to the disjunction pass below.
+			if (!Input.DownstreamPin.GetValue().IsRequiredPin())
+			{
+				continue;
+			}
 		}
 
 		const UPCGNode* UpstreamNode = InOutCompiledTasks[Input.TaskId].Node;
@@ -1209,25 +1223,30 @@ void FPCGGraphCompiler::CalculateDynamicActivePinDependencies(FPCGTaskId InTaskI
 				const UPCGNode* UpstreamNode = InOutCompiledTasks[Input.TaskId].Node;
 				if (!UpstreamNode)
 				{
-					continue;
+					// Upstream is a ComputeGraph task (Node=nullptr). We cannot resolve a pin index from its virtual output pins, so fall back
+					// to a pin-less dependency. This ensures that if the ComputeGraph task is dynamically culled, the culling propagates to
+					// this task as well (CullInactiveDownstreamNodes adds NodeIdToPinId for culled tasks).
+					PinDependency.AddPinDependency(PCGPinIdHelpers::NodeIdToPinId(Input.TaskId));
 				}
-
-				if (UpstreamNode->GetOutputPins().Num() > PCGPinIdHelpers::MaxOutputPins)
+				else
 				{
-					LogTooManyOutputPinsWarning(UpstreamNode);
-					continue;
-				}
+					if (UpstreamNode->GetOutputPins().Num() > PCGPinIdHelpers::MaxOutputPins)
+					{
+						LogTooManyOutputPinsWarning(UpstreamNode);
+						continue;
+					}
 
-				const int PinIndex = UpstreamNode->GetOutputPins().IndexOfByPredicate([&Input](const UPCGPin* InPin)
-				{
-					return InPin->Properties == Input.UpstreamPin.GetValue();
-				});
+					const int PinIndex = UpstreamNode->GetOutputPins().IndexOfByPredicate([&Input](const UPCGPin* InPin)
+					{
+						return InPin->Properties.Label == Input.UpstreamPin.GetValue().Label;
+					});
 
-				if (PinIndex != INDEX_NONE)
-				{
-					check(PinIndex < PCGPinIdHelpers::MaxOutputPins);
+					if (PinIndex != INDEX_NONE)
+					{
+						check(PinIndex < PCGPinIdHelpers::MaxOutputPins);
 
-					PinDependency.AddPinDependency(PCGPinIdHelpers::NodeIdAndPinIndexToPinId(Input.TaskId, PinIndex));
+						PinDependency.AddPinDependency(PCGPinIdHelpers::NodeIdAndPinIndexToPinId(Input.TaskId, PinIndex));
+					}
 				}
 			}
 			else
