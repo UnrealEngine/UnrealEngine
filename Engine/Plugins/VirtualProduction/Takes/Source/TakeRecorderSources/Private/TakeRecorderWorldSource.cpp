@@ -10,6 +10,7 @@
 #include "GameFramework/WorldSettings.h"
 
 #include "ITakeRecorderSourcesManager.h"
+#include "Engine/Level.h"
 
 #if WITH_EDITOR
 #include "ISequencer.h"
