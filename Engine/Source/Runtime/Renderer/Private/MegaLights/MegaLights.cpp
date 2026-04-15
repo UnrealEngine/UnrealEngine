@@ -2109,6 +2109,21 @@ bool FMegaLightsViewContext::HasFrontLayerTranslucencyData() const
 	return FrontLayerTranslucencyData != nullptr && FrontLayerTranslucencyData->IsValid();
 }
 
+void FMegaLightsViewContext::UpdateHZB()
+{
+	MegaLightsParameters.HZBParameters.HZBTexture = View.HZB;
+	MegaLightsParameters.HZBParameters.ClosestHZBTexture = View.ClosestHZB;
+	MegaLightsParameters.HZBParameters.FurthestHZBTexture = View.HZB;
+}
+
+void FMegaLightsFrameTemporaries::UpdateHZB()
+{
+	for (FMegaLightsViewContext& Context : ViewContexts)
+	{
+		Context.UpdateHZB();
+	}
+}
+
 void FMegaLightsViewState::FResources::SafeRelease()
 {
 	DiffuseLightingHistory.SafeRelease();
