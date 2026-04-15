@@ -10,7 +10,7 @@
 
 UPCGGraphInterface* UPVSubgraphSettings::GetSubgraphInterface() const
 {
-	return SubgraphInstance->GetGraph();
+	return SubgraphInstance ? SubgraphInstance->GetGraph() : nullptr;
 }
 
 void FPVSubgraphElement::PostExecuteInternal(FPCGContext* InContext) const
