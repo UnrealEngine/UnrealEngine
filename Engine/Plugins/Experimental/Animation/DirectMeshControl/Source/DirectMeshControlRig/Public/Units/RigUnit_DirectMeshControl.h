@@ -8,8 +8,10 @@
 
 
 /**
-* DMC FRigUnit_SetupShapeLibraryFromLayer
-*/
+ * FRigUnit_SetupShapeLibraryFromLayer reads a polygroup triangle label layer from the source skeletal mesh, generates per-polygroup sub-meshes
+ * and registers a UControlRigShapeLibrary out of it.
+ */
+
 USTRUCT(meta=(DisplayName="Set Shape Library from Layer", Keywords="Direct Mesh Control, Surface Selection", Varying))
 struct FRigUnit_SetupShapeLibraryFromLayer : public FRigUnit_DynamicHierarchyBaseMutable
 {
@@ -23,15 +25,11 @@ struct FRigUnit_SetupShapeLibraryFromLayer : public FRigUnit_DynamicHierarchyBas
 	RIGVM_METHOD()
 	virtual void Execute() override;
 
-	/*
-	 * The layer to extract
-	 */
+	/* The layer to extract */
 	UPROPERTY(meta = (Input))
 	FName LayerName;
 	
-	/*
-	 * The extracted groups
-	 */
+	/* The extracted groups */
 	UPROPERTY(meta = (Output))
 	TArray<FName> GroupNames;
 };
