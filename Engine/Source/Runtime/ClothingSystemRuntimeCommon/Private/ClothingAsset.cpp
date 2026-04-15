@@ -655,12 +655,14 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 
 	// We have to copy the bone map to verify we don't exceed the maximum while adding the clothing bones
 	TArray<FBoneIndexType> TempBoneMap = OriginalSection.BoneMap;
+	TArray<FBoneIndexType> NewlyAddedBones;
 	for(FName& BoneName : UsedBoneNames)
 	{
 		const int32 BoneIndex = InSkelMesh->GetRefSkeleton().FindBoneIndex(BoneName);
 		if(BoneIndex != INDEX_NONE)
 		{
 			TempBoneMap.AddUnique(BoneIndex);
+			NewlyAddedBones.AddUnique(BoneIndex);
 		}
 	}
 	
@@ -700,6 +702,11 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 				SkelLod.RequiredBones.Add(BoneIndex);
 				SkelLod.ActiveBoneIndices.AddUnique(BoneIndex);
 			}
+		}
+		else if (NewlyAddedBones.Contains(BoneIndex) && !SkelLod.ActiveBoneIndices.Contains(BoneIndex))
+		{
+			bRequireBoneChange = true;
+			SkelLod.ActiveBoneIndices.AddUnique(BoneIndex);
 		}
 	}
 	if(bRequireBoneChange)
