@@ -4,7 +4,6 @@
 #include "Containers/Map.h"
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphNode.h"
-#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundEditorModule.h"
 
 namespace Metasound::Editor
@@ -34,7 +33,7 @@ namespace Metasound::Editor
 		{
 			UEdGraphPin* const* FoundNamedInputPin = MetaSoundNode.Pins.FindByPredicate([&PinName](const UEdGraphPin* InPin)
 				{
-					return (InPin->Direction == EGPD_Input && InPin->PinType.PinCategory != FMetaSoundGraphPanelPinFactory::PinCategoryAudio && InPin->PinName == PinName);
+					return (InPin->Direction == EGPD_Input && InPin->PinType.PinCategory != FGraphBuilder::PinCategoryAudio && InPin->PinName == PinName);
 				});
 
 			if (!FoundNamedInputPin)

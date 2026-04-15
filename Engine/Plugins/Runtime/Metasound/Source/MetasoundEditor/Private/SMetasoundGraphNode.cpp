@@ -21,7 +21,6 @@
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundEditorGraph.h"
 #include "MetasoundEditorGraphBuilder.h"
-#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundEditorGraphInputNode.h"
 #include "MetasoundEditorGraphMemberDefaults.h"
 #include "MetasoundEditorGraphNode.h"
@@ -289,6 +288,8 @@ namespace Metasound
 
 		TSharedPtr<SGraphPin> SMetaSoundGraphNode::CreatePinWidget(UEdGraphPin* InPin) const
 		{
+			using namespace Frontend;
+
 			TSharedPtr<SGraphPin> PinWidget;
 
 			if (const UMetasoundEditorGraphSchema* GraphSchema = Cast<const UMetasoundEditorGraphSchema>(InPin->GetSchema()))
@@ -298,9 +299,52 @@ namespace Metasound
 				{
 					PinWidget = SNew(SMetasoundGraphPin, InPin);
 				}
-				else
+
+				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryAudio)
 				{
-					PinWidget = FMetaSoundGraphPanelPinFactory::GetChecked()->CreatePin(InPin);
+					PinWidget = SNew(SMetasoundGraphPin, InPin);
+				}
+
+				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryBoolean)
+				{
+					PinWidget = SNew(SMetasoundGraphPinBool, InPin);
+				}
+				
+				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryFloat
+					|| InPin->PinType.PinCategory == FGraphBuilder::PinCategoryTime)
+				{
+					PinWidget = SNew(SMetasoundGraphPinFloat, InPin);
+				}
+
+				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryInt32)
+				{
+					if (SMetasoundGraphEnumPin::FindEnumInterfaceFromPin(InPin))
+					{
+						PinWidget = SNew(SMetasoundGraphEnumPin, InPin);
+					}
+					else
+					{
+						PinWidget = SNew(SMetasoundGraphPinInteger, InPin);
+					}
+				}
+
+				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryObject)
+				{
+					PinWidget = SNew(SMetasoundGraphPinObject, InPin);
+				}
+
+				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryString)
+				{
+					PinWidget = SNew(SMetasoundGraphPinString, InPin);
+				}
+
+				else if (InPin->PinType.PinCategory == FGraphBuilder::PinCategoryTrigger)
+				{
+					PinWidget = SNew(SMetasoundGraphPin, InPin);
+
+					const FSlateBrush& PinConnectedBrush = Editor::Style::GetSlateBrushSafe("MetasoundEditor.Graph.TriggerPin.Connected");
+					const FSlateBrush& PinDisconnectedBrush = Editor::Style::GetSlateBrushSafe("MetasoundEditor.Graph.TriggerPin.Disconnected");
+					PinWidget->SetCustomPinIcon(&PinConnectedBrush, &PinDisconnectedBrush);
 				}
 			}
 
@@ -309,9 +353,10 @@ namespace Metasound
 				PinWidget = SNew(SMetasoundGraphPin, InPin);
 			}
 
+			IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 			const FSlateBrush* PinConnectedIcon = nullptr;
 			const FSlateBrush* PinDisconnectedIcon = nullptr;
-			if (FMetaSoundGraphPanelPinFactory::GetChecked()->GetCustomPinIcons(InPin, PinConnectedIcon, PinDisconnectedIcon))
+			if (EditorModule.GetCustomPinIcons(InPin, PinConnectedIcon, PinDisconnectedIcon))
 			{
 				PinWidget->SetCustomPinIcon(PinConnectedIcon, PinDisconnectedIcon);
 			}
