@@ -7,8 +7,24 @@
 #include "Util/IndexUtil.h"
 #include "Async/ParallelFor.h"
 #include "Templates/UnrealTypeTraits.h"
+#include "MeshQueries.h"
+#include "MeshSimplificationQuadrics.h"
+#include "VectorUtil.h"
 
 using namespace UE::Geometry;
+
+template <typename QuadricErrorType>
+inline bool CanAddVertexQuadric()
+{
+	return true;
+}
+
+template <>
+inline bool CanAddVertexQuadric<FAttrBasedQuadricErrorV2d>()
+{
+	// to support wedges, we need more information of the topology when combining vertex quadrics into an edge quadric
+	return false;
+}
 
 template <typename QuadricErrorType>
 QuadricErrorType TMeshSimplification<QuadricErrorType>::ComputeFaceQuadric(const int tid, FVector3d& nface, FVector3d& c, double& Area) const
@@ -59,6 +75,152 @@ FAttrBasedQuadricErrord TMeshSimplification<FAttrBasedQuadricErrord>::ComputeFac
 
 	double attrweight = 16.;
 	return FQuadricErrorType(p0, p1, p2, n0d, n1d, n2d, nface, c, attrweight);
+}
+
+template<>
+FAttrBasedQuadricErrorV2d TMeshSimplification<FAttrBasedQuadricErrorV2d>::ComputeFaceQuadric(const int TID, FVector3d& Nface, FVector3d& C, double& Area) const
+{
+	// compute the new quadric for this tri.
+	Mesh->GetTriInfo(TID, Nface, Area, C);
+
+	FVector3d P0, P1, P2;
+	Mesh->GetTriVertices(TID, P0, P1, P2);
+
+	FAttrBasedQuadricErrorV2d Q(P0, P1, P2, QuadricOptions);
+
+	FAttrBasedQuadricErrorV2d::FScopedAttributeDataBuilder ScopedAttributeDataBuilder(Q, P0, P1, P2, Nface);
+
+	FDynamicMeshAttributeSet* Attributes = Mesh->Attributes();
+
+	if (QuadricOptions.NormalAttributeWeight > 0.)
+	{
+		// collect normals
+		FIndex3i Tri { FDynamicMesh3::InvalidID, FDynamicMesh3::InvalidID, FDynamicMesh3::InvalidID };
+
+		FVector3f N0, N1, N2;
+		if (NormalOverlay != nullptr)
+		{
+			Tri = NormalOverlay->GetTriangle(TID);
+			if (NormalOverlay->IsSetTriangle(TID))
+			{
+				N0 = NormalOverlay->GetElement(Tri[0]);
+				N1 = NormalOverlay->GetElement(Tri[1]);
+				N2 = NormalOverlay->GetElement(Tri[2]);
+			}
+			else
+			{
+				FVector3f FaceNormal = (FVector3f)Mesh->GetTriNormal(TID);
+				N0 = N1 = N2 = FaceNormal;
+			}
+		}
+		else
+		{
+			Tri = Mesh->GetTriangle(TID);
+			N0 = Mesh->GetVertexNormal(Tri[0]);
+			N1 = Mesh->GetVertexNormal(Tri[1]);
+			N2 = Mesh->GetVertexNormal(Tri[2]);
+		}
+		
+		N0.Normalize();
+		N1.Normalize();
+		N2.Normalize();
+
+		ScopedAttributeDataBuilder.AddWedgeAttribute( Tri, N0, N1, N2, QuadricOptions.NormalAttributeWeight );
+	}
+	
+	FDynamicMeshNormalOverlay* TangentOverlay = Attributes ? Attributes->PrimaryTangents() : nullptr;
+	if (TangentOverlay && QuadricOptions.TangentAttributeWeight > 0.)
+	{
+		if (TangentOverlay->IsSetTriangle(TID))
+		{
+			FIndex3i TangentTri = TangentOverlay->GetTriangle(TID);
+		
+			FVector3f t0 = TangentOverlay->GetElement(TangentTri[0]);
+			FVector3f t1 = TangentOverlay->GetElement(TangentTri[1]);
+			FVector3f t2 = TangentOverlay->GetElement(TangentTri[2]);
+
+			ScopedAttributeDataBuilder.AddWedgeAttribute( TangentTri, t0, t1, t2, QuadricOptions.TangentAttributeWeight );
+		}
+		else
+		{
+			ScopedAttributeDataBuilder.AddMissingWedgeAttribute();
+		}
+	}
+
+	FDynamicMeshNormalOverlay* BiTangentOverlay = Attributes ? Attributes->PrimaryBiTangents() : nullptr;
+	if (BiTangentOverlay && QuadricOptions.TangentAttributeWeight > 0.)
+	{
+		if (BiTangentOverlay->IsSetTriangle(TID))
+		{
+			FIndex3i BiTangentTri = BiTangentOverlay->GetTriangle(TID);
+			FVector3f b0 = BiTangentOverlay->GetElement(BiTangentTri[0]);
+			FVector3f b1 = BiTangentOverlay->GetElement(BiTangentTri[1]);
+			FVector3f b2 = BiTangentOverlay->GetElement(BiTangentTri[2]);
+
+			ScopedAttributeDataBuilder.AddWedgeAttribute( BiTangentTri, b0, b1, b2, QuadricOptions.TangentAttributeWeight );
+		}
+		else
+		{
+			ScopedAttributeDataBuilder.AddMissingWedgeAttribute();
+		}
+	}
+
+	FDynamicMeshColorOverlay* ColorOverlay = Attributes ? Attributes->PrimaryColors() : nullptr;
+	if (ColorOverlay && QuadricOptions.ColorAttributeWeight > 0.)
+	{
+		if (ColorOverlay->IsSetTriangle(TID))
+		{
+			FIndex3i ColorTri = ColorOverlay->GetTriangle(TID);
+			FVector4f c0 = ColorOverlay->GetElement(ColorTri[0]);
+			FVector4f c1 = ColorOverlay->GetElement(ColorTri[1]);
+			FVector4f c2 = ColorOverlay->GetElement(ColorTri[2]);
+			
+			ScopedAttributeDataBuilder.AddWedgeAttribute( ColorTri, FVector3f(c0.X, c0.Y, c0.Z), FVector3f(c1.X, c1.Y, c1.Z), FVector3f(c2.X, c2.Y, c2.Z), QuadricOptions.ColorAttributeWeight );
+		}
+		else
+		{
+			ScopedAttributeDataBuilder.AddMissingWedgeAttribute();
+		}
+	}
+
+	const int NumWeightLayers = Attributes ? Attributes->NumWeightLayers() : 0;
+	if (NumWeightLayers > 0 && QuadricOptions.WeightLayerWeight > 0.)
+	{
+		const FIndex3i VIDs = Mesh->GetTriangle(TID);
+		FVector3f WeightChannels[3] = { FVector3f(0.f), FVector3f(0.f), FVector3f(0.f) }; 
+		for (int WeightLayerIndex = 0; WeightLayerIndex < FMath::Min(NumWeightLayers, 3); ++WeightLayerIndex)
+		{
+			const FDynamicMeshWeightAttribute* WeightAttribute = Attributes->GetWeightLayer(WeightLayerIndex);
+			WeightAttribute->GetValue<float*const>(VIDs[0], &WeightChannels[0][WeightLayerIndex]);
+			WeightAttribute->GetValue<float*const>(VIDs[1], &WeightChannels[1][WeightLayerIndex]);
+			WeightAttribute->GetValue<float*const>(VIDs[2], &WeightChannels[2][WeightLayerIndex]);
+		}
+		ScopedAttributeDataBuilder.AddWedgeAttribute( VIDs, WeightChannels[0], WeightChannels[1], WeightChannels[2], QuadricOptions.WeightLayerWeight );
+	}
+
+	const int NumUVOverlays = Attributes ? Attributes->NumUVLayers() : 0;
+	for (int UVLayerIndex = 0; UVLayerIndex < NumUVOverlays; ++UVLayerIndex)
+	{
+		FDynamicMeshUVOverlay* UVOverlay = Attributes->GetUVLayer(UVLayerIndex);
+		if (UVOverlay && QuadricOptions.TexCoordAttributeWeight > 0.)
+		{
+			if (UVOverlay->IsSetTriangle(TID))
+			{
+				// Collect UVs
+				FIndex3i UVTri = UVOverlay->GetTriangle(TID);
+				FVector2f uv0 = UVOverlay->GetElement(UVTri[0]);
+				FVector2f uv1 = UVOverlay->GetElement(UVTri[1]);
+				FVector2f uv2 = UVOverlay->GetElement(UVTri[2]);
+				ScopedAttributeDataBuilder.AddWedgeAttribute( UVTri, FVector3f(uv0.X, uv0.Y, 0.f), FVector3f(uv1.X, uv1.Y, 0.f), FVector3f(uv2.X, uv2.Y, 0.f), QuadricOptions.TexCoordAttributeWeight  );
+			}
+			else
+			{
+				ScopedAttributeDataBuilder.AddMissingWedgeAttribute();
+			}
+		}
+	}
+
+	return Q;
 }
 
 template <typename QuadricErrorType>
@@ -174,10 +336,10 @@ void TMeshSimplification<QuadricErrorType>::InitializeVertexQuadrics()
 	{
 		FQuadricErrorType Q = FQuadricErrorType::Zero();
 		
-		
 		double AreaSum = 0;
 		FVector3d Normal(0);
 		bool bNeedsNormals = RegularizeUsesNormals();
+
 		for (int tid : Mesh->VtxTrianglesItr(vid))
 		{
 			AreaSum += triAreas[tid];
@@ -185,11 +347,10 @@ void TMeshSimplification<QuadricErrorType>::InitializeVertexQuadrics()
 			{
 				Normal += triAreas[tid] * triNormals[tid];
 			}
-			Q.Add(triAreas[tid], triQuadrics[tid]);
+			Q.AccumulateFaceQuadric(IndexUtil::FindTriIndex(vid, Mesh->GetTriangle(tid)), triAreas[tid], 1., triQuadrics[tid]);
 		}
-
 		ApplyScalingAndRegularizationToVertexQuadric(Q, vid, AreaSum, Normal);
-
+		
 		vertQuadrics[vid] = Q;
 	}
 }
@@ -233,10 +394,15 @@ template <typename QuadricErrorType>
 QuadricErrorType TMeshSimplification<QuadricErrorType>::AssembleEdgeQuadric(const FDynamicMesh3::FEdge& edge) const
 {
 	//  form standard edge quadric as sum of the vertex quadrics for the edge endpoints
-	QuadricErrorType EdgeQuadric(vertQuadrics[edge.Vert.A], vertQuadrics[edge.Vert.B]);
+	QuadricErrorType EdgeQuadric = MergeVertexQuadricsToEdgeQuadric(edge);
 	
-	if (!bRetainQuadricMemory)
-	{ 
+	if (!EdgeQuadric.CanCollapse())
+	{
+		return EdgeQuadric;
+	}
+
+	if (!bRetainQuadricMemory || !CanAddVertexQuadric<QuadricErrorType>())
+	{
 		// the edge.Tri faces are double counted. Remove one.
 		// if using scaled vertex quadrics, removed the smaller of the two
 		double RemoveScale = 1.;
@@ -247,14 +413,17 @@ QuadricErrorType TMeshSimplification<QuadricErrorType>::AssembleEdgeQuadric(cons
 		const FIndex2i& Tris = edge.Tri;
 		if (Tris.A != FDynamicMesh3::InvalidID)
 		{
-			EdgeQuadric.Add(-triAreas[Tris.A] * RemoveScale, triQuadrics[Tris.A]);
+			const int CornerIdx = IndexUtil::FindEdgeIndexInTri(edge.Vert.A, edge.Vert.B, Mesh->GetTriangle(Tris.A));
+			EdgeQuadric.RemoveFaceQuadric(CornerIdx, triAreas[Tris.A], RemoveScale, triQuadrics[Tris.A]);
 		}
 
 		if (Tris.B != FDynamicMesh3::InvalidID)
 		{
-			EdgeQuadric.Add(-triAreas[Tris.B] * RemoveScale, triQuadrics[Tris.B]);
+			const int CornerIdx = IndexUtil::FindEdgeIndexInTri(edge.Vert.A, edge.Vert.B, Mesh->GetTriangle(Tris.B));
+			EdgeQuadric.RemoveFaceQuadric(CornerIdx, triAreas[Tris.B], RemoveScale, triQuadrics[Tris.B]);
 		}
 	}
+	
 	if (bAllowSeamCollapse)
 	{ 
 		// lambda that adds any adjacent seam quadrics to the edge quadric
@@ -279,6 +448,130 @@ QuadricErrorType TMeshSimplification<QuadricErrorType>::AssembleEdgeQuadric(cons
 
 
 template <typename QuadricErrorType>
+QuadricErrorType TMeshSimplification<QuadricErrorType>::MergeVertexQuadricsToEdgeQuadric(const FDynamicMesh3::FEdge& edge) const
+{
+	// form standard edge quadric as sum of the vertex quadrics for the edge endpoints
+	QuadricErrorType EdgeQuadric(vertQuadrics[edge.Vert.A], vertQuadrics[edge.Vert.B]);
+	
+	return EdgeQuadric;
+}
+
+template <>
+FAttrBasedQuadricErrorV2d TMeshSimplification<FAttrBasedQuadricErrorV2d>::MergeVertexQuadricsToEdgeQuadric(
+	const FDynamicMesh3::FEdge& edge) const
+{
+	
+	// the edge.Tri faces are double counted. Remove one.
+	// if using scaled vertex quadrics, remove the smaller of the two
+	double RemoveScale = 1.;
+	if (!AppliedVertexQuadricScales.IsEmpty())
+	{
+		RemoveScale = FMath::Min(AppliedVertexQuadricScales[edge.Vert.A], AppliedVertexQuadricScales[edge.Vert.B]);
+	}
+
+	const FAttrBasedQuadricErrorV2d* TriangleQuadricA = nullptr;
+	const FAttrBasedQuadricErrorV2d* TriangleQuadricB = nullptr;
+	int LocalEdgeIndexA = IndexConstants::InvalidID;
+	int LocalEdgeIndexB = IndexConstants::InvalidID;
+
+	const FIndex2i Tris = edge.Tri;
+
+	if (Tris.A != FDynamicMesh3::InvalidID)
+	{
+		LocalEdgeIndexA = IndexUtil::FindEdgeIndexInTri(edge.Vert.A, edge.Vert.B, Mesh->GetTriangle(Tris.A));
+		check(LocalEdgeIndexA != IndexConstants::InvalidID);
+		TriangleQuadricA = &triQuadrics[Tris.A];
+	}
+	if (Tris.B != FDynamicMesh3::InvalidID)
+	{
+		LocalEdgeIndexB = IndexUtil::FindEdgeIndexInTri(edge.Vert.A, edge.Vert.B, Mesh->GetTriangle(Tris.B));
+		check(LocalEdgeIndexB != IndexConstants::InvalidID);
+		TriangleQuadricB = &triQuadrics[Tris.B];
+	}
+
+	if (LocalEdgeIndexA != IndexConstants::InvalidID && LocalEdgeIndexB != IndexConstants::InvalidID)
+	{
+		const FIndex3i TriA = Mesh->GetTriangle(Tris.A);
+		const FIndex3i TriB = Mesh->GetTriangle(Tris.B);
+
+		if ( (TriA[LocalEdgeIndexA] != TriB[(LocalEdgeIndexB+1)%3]) || 
+		     (TriB[LocalEdgeIndexB] != TriA[(LocalEdgeIndexA+1)%3]) )
+		{
+			// bowtie
+			return FAttrBasedQuadricErrorV2d(); // not collapsable
+		}
+	}
+	
+	auto CheckOverlayCanCollapse = [&]<typename OverlayType>(const OverlayType& Overlay) -> bool
+	{
+		if (Overlay.IsSetTriangle(Tris.A) && Overlay.IsSetTriangle(Tris.B))
+		{
+			const FIndex3i& OverlayTriA = Overlay.GetTriangle(Tris.A);
+			const FIndex3i& OverlayTriB = Overlay.GetTriangle(Tris.B);
+
+			const bool MatchV0 = OverlayTriA[LocalEdgeIndexA] == OverlayTriB[(LocalEdgeIndexB+1)%3];
+			const bool MatchV1 = OverlayTriB[LocalEdgeIndexB] == OverlayTriA[(LocalEdgeIndexA+1)%3];
+		
+			return MatchV0 == MatchV1; // either match EIDs at both vertices (no seam, or non of them matches, but not just one)
+
+			// TODO check the link condition, to ensure there are no duplicate EIDs in the two sets of attribute one-rings.
+		}
+		return true;
+	};
+
+	if (Tris.B != IndexConstants::InvalidID)
+	{
+		// check for valid seams on each attribute
+
+		if (NormalOverlay != nullptr && !CheckOverlayCanCollapse(*NormalOverlay))
+		{
+			return FAttrBasedQuadricErrorV2d(); // not collapsable
+		}
+
+		FDynamicMeshAttributeSet* Attributes = Mesh->Attributes();
+		if (Attributes)
+		{
+			FDynamicMeshNormalOverlay* TangentOverlay = Attributes->PrimaryTangents();
+			if (TangentOverlay && !CheckOverlayCanCollapse(*TangentOverlay))
+			{
+				return FAttrBasedQuadricErrorV2d();
+			}
+
+			FDynamicMeshNormalOverlay* BiTangentOverlay = Attributes->PrimaryBiTangents();
+			if (BiTangentOverlay && !CheckOverlayCanCollapse(*BiTangentOverlay))
+			{
+				return FAttrBasedQuadricErrorV2d();
+			}
+
+			FDynamicMeshColorOverlay* ColorOverlay = Attributes->PrimaryColors();
+			if (ColorOverlay && !CheckOverlayCanCollapse(*ColorOverlay))
+			{
+				return FAttrBasedQuadricErrorV2d();
+			}
+
+			const int NumUVOverlays = Attributes->NumUVLayers();
+			for (int UVLayerIndex = 0; UVLayerIndex < NumUVOverlays; ++UVLayerIndex)
+			{
+				FDynamicMeshUVOverlay* UVOverlay = Attributes->GetUVLayer(UVLayerIndex);
+				if (UVOverlay && !CheckOverlayCanCollapse(*UVOverlay))
+				{
+					return FAttrBasedQuadricErrorV2d();
+				}
+			}
+		}
+	}
+
+	return FAttrBasedQuadricErrorV2d(vertQuadrics[edge.Vert.A], 
+		                            vertQuadrics[edge.Vert.B],
+									TriangleQuadricA,
+									TriangleQuadricB,
+									LocalEdgeIndexA,
+									LocalEdgeIndexB,
+									RemoveScale);
+	
+}
+
+template <typename QuadricErrorType>
 void TMeshSimplification<QuadricErrorType>::InitializeQueue()
 {
 	int NE = Mesh->EdgeCount();
@@ -295,10 +588,14 @@ void TMeshSimplification<QuadricErrorType>::InitializeQueue()
 	for (int eid : Mesh->EdgeIndicesItr())
 	{
 		FDynamicMesh3::FEdge edge = Mesh->GetEdge(eid);
+
 		FQuadricErrorType Q = AssembleEdgeQuadric(edge);
-		FVector3d opt = OptimalPoint(eid, Q, edge.Vert.A, edge.Vert.B);
-		EdgeErrors[eid] = { (float)Q.Evaluate(opt), eid };
-		EdgeQuadrics[eid] = QEdge(eid, Q, opt);
+		if (Q.CanCollapse()) 
+		{
+			FVector3d opt = OptimalPoint(eid, Q, edge.Vert.A, edge.Vert.B);
+			EdgeErrors[eid] = { (float)Q.Evaluate(opt), eid };
+			EdgeQuadrics[eid] = QEdge(eid, Q, opt);
+		}
 	}
 
 	// sorted pq insert is faster, so sort edge errors array and index map
@@ -467,7 +764,6 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 	// --- Update the seam quadrics
 	if (bAllowSeamCollapse)
 	{
-		
 		FIndex2i removedEdges = collapseInfo.RemovedEdges;
 		FIndex2i keptEdges = collapseInfo.KeptEdges;
 
@@ -554,7 +850,7 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 	}
 
 	// --- Update the vertex quadrics
-	if (bRetainQuadricMemory)
+	if (bRetainQuadricMemory && CanAddVertexQuadric<QuadricErrorType>())
 	{ 
 		// Quadric "memory"  the retained vertex quadric is the sum of the two vert quadrics
 		vertQuadrics[kvid] = QuadricErrorType(vertQuadrics[kvid], vertQuadrics[rvid]);
@@ -562,24 +858,22 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 	else
 	{
 		// compute the change in affected face quadrics, and then propagate 
-			// that change to the face adjacent verts.
+		// that change to the face adjacent verts.
 		FVector3d n, c;
-		double NewtriArea;
+		double NewTriArea;
 
 		// Update the triangle areas and quadrics that will have changed
 		for (int tid : Mesh->VtxTrianglesItr(kvid))
 		{
-
-			const double OldtriArea = triAreas[tid];
-			const FQuadricErrorType OldtriQuadric = triQuadrics[tid];
-
+			const double OldTriArea = triAreas[tid];
+			const FQuadricErrorType OldTriQuadric = triQuadrics[tid];
 
 			// compute the new quadric for this tri.
-			FQuadricErrorType NewtriQuadric = ComputeFaceQuadric(tid, n, c, NewtriArea);
+			FQuadricErrorType NewTriQuadric = ComputeFaceQuadric(tid, n, c, NewTriArea);
 
 			// update the arrays that hold the current face area & quadric
-			triAreas[tid] = NewtriArea;
-			triQuadrics[tid] = NewtriQuadric;
+			triAreas[tid] = NewTriArea;
+			triQuadrics[tid] = NewTriQuadric;
 			if (!triNormals.IsEmpty())
 			{
 				triNormals[tid] = n;
@@ -594,8 +888,9 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 
 				// correct the adjacent vertQuadrics
 				double VertexScale = AppliedVertexQuadricScales.IsEmpty() ? 1. : AppliedVertexQuadricScales[tri_vids[i]];
-				vertQuadrics[tri_vids[i]].Add(-OldtriArea * VertexScale, OldtriQuadric); // subtract old quadric
-				vertQuadrics[tri_vids[i]].Add(NewtriArea * VertexScale, NewtriQuadric); // add new quadric
+
+				vertQuadrics[tri_vids[i]].RemoveFaceQuadric(i, OldTriArea, VertexScale, OldTriQuadric); // subtract old quadric
+				vertQuadrics[tri_vids[i]].AccumulateFaceQuadric(i, NewTriArea, VertexScale, NewTriQuadric); // subtract old quadric
 			}
 		}
 
@@ -606,11 +901,13 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 				if (removedTris[i] != FDynamicMesh3::InvalidID)
 				{
 					const double   oldArea = triAreas[removedTris[i]];
-					FQuadricErrorType oldQuadric = triQuadrics[removedTris[i]];
+					const FQuadricErrorType& oldQuadric = triQuadrics[removedTris[i]];
+
+					const int CornerIndex = IndexUtil::FindTriIndex(opposingVerts[i], Mesh->GetTriangle(removedTris[i]));
 
 					// subtract the quadric from the opposing vert
 					double VertexScale = AppliedVertexQuadricScales.IsEmpty() ? 1. : AppliedVertexQuadricScales[opposingVerts[i]];
-					vertQuadrics[opposingVerts[i]].Add(-oldArea * VertexScale, oldQuadric);
+					vertQuadrics[opposingVerts[i]].RemoveFaceQuadric(CornerIndex, oldArea, VertexScale, oldQuadric);
 
 					// zero out the quadric & area for the removed tris.
 					triQuadrics[removedTris[i]] = FQuadricErrorType::Zero();
@@ -618,6 +915,7 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 				}
 			}
 		}
+
 		// Rebuild the quadric for the vert that was retained during the collapse.
 		// NB: in the version with memory this quadric took the value of the edge quadric that collapsed.
 		{
@@ -625,14 +923,16 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 			double AreaSum = 0;
 			FVector3d Normal(0);
 			bool bNeedsNormals = RegularizeUsesNormals();
+
 			for (int tid : Mesh->VtxTrianglesItr(kvid))
 			{
 				AreaSum += triAreas[tid];
+				
 				if (bNeedsNormals)
 				{
 					Normal += triAreas[tid] * triNormals[tid];
 				}
-				vertQuadric.Add(triAreas[tid], triQuadrics[tid]);
+				vertQuadric.AccumulateFaceQuadric(IndexUtil::FindTriIndex(kvid, Mesh->GetTriangle(tid)), triAreas[tid], 1., triQuadrics[tid]);
 			}
 			ApplyScalingAndRegularizationToVertexQuadric(vertQuadric, kvid, AreaSum, Normal);
 			vertQuadrics[kvid] = vertQuadric;
@@ -643,23 +943,32 @@ void TMeshSimplification<QuadricErrorType>::UpdateNeighborhood(const FDynamicMes
 	// NB: this has to follow updating all potential seam quadrics adjacent to kvid 
 	// because an edge quadric gathers seam quadrics adjacent the ends 
 
-	if (bRetainQuadricMemory)
+	if (bRetainQuadricMemory && CanAddVertexQuadric<QuadricErrorType>())
 	{ 
 		for (int eid : Mesh->VtxEdgesItr(kvid))
 		{
 			FDynamicMesh3::FEdge ne = Mesh->GetEdge(eid);
 
 			QuadricErrorType Q = AssembleEdgeQuadric(ne);
-			FVector3d opt = OptimalPoint(eid, Q, ne.Vert.A, ne.Vert.B);
-			float err = (float)Q.Evaluate(opt);
-			EdgeQuadrics[eid] = QEdge(eid, Q, opt);
-			if (EdgeQueue.Contains(eid))
+
+			if (Q.CanCollapse())
 			{
-				EdgeQueue.Update(eid, err);
+				FVector3d opt = OptimalPoint(eid, Q, ne.Vert.A, ne.Vert.B);
+				float err = (float)Q.Evaluate(opt);
+				EdgeQuadrics[eid] = QEdge(eid, Q, opt);
+
+				if (EdgeQueue.Contains(eid))
+				{
+					EdgeQueue.Update(eid, err);
+				}
+				else
+				{
+					EdgeQueue.Insert(eid, err);
+				}
 			}
 			else
 			{
-				EdgeQueue.Insert(eid, err);
+				EdgeQueue.Update(eid, MAX_FLT);
 			}
 		}
 	}
@@ -766,6 +1075,7 @@ void TMeshSimplification<QuadricErrorType>::DoSimplify()
 	{
 		return;
 	}
+
 	InitializeQueue();
 	if (Cancelled())
 	{
@@ -774,8 +1084,8 @@ void TMeshSimplification<QuadricErrorType>::DoSimplify()
 	ProfileEndSetup();
 
 	ProfileBeginOps();
-
 	ProfileBeginCollapse();
+
 	while (EdgeQueue.GetCount() > 0)
 	{
 		// termination criteria
@@ -813,9 +1123,18 @@ void TMeshSimplification<QuadricErrorType>::DoSimplify()
 			return;
 		}
 
-
 		FDynamicMesh3::FEdgeCollapseInfo collapseInfo;
+
+		// CollapseEdge checks whether the edge can be collapsed later, but some conditions need to be met
+		// already during edge quadric construction time.
+		// 
+		if (!EdgeQuadrics[eid].q.CanCollapse())
+		{
+			continue;
+		}
+
 		ESimplificationResult result = CollapseEdge(eid, EdgeQuadrics[eid].collapse_pt, collapseInfo);
+
 		if (result == ESimplificationResult::Ok_Collapsed)
 		{
 			// update the quadrics
@@ -1495,7 +1814,6 @@ ESimplificationResult TMeshSimplification<QuadricErrorType>::CollapseEdge(int ed
 		return ESimplificationResult::Ignored_EdgeIsFullyConstrained;
 	}
 
-
 	// look up verts and tris for this edge
 	if (Mesh->IsEdge(edgeID) == false)
 	{
@@ -1749,6 +2067,7 @@ ESimplificationResult TMeshSimplification<QuadricErrorType>::CollapseEdge(int ed
 			Constraints->ClearVertexConstraint(iCollapse);
 		}
 		OnEdgeCollapse(edgeID, iKeep, iCollapse, collapseInfo);
+		UpdateVertexAttributes(edgeID, iKeep, iCollapse);
 		DoDebugChecks();
 
 		retVal = ESimplificationResult::Ok_Collapsed;
@@ -1926,6 +2245,8 @@ bool TMeshSimplification<QuadricErrorType>::RemoveIsolatedTriangle(int tID)
 
 }
 
+
+
 template <typename QuadricErrorType>
 void TMeshSimplification<QuadricErrorType>::OnEdgeCollapse(int edgeID, int va, int vb, const FDynamicMesh3::FEdgeCollapseInfo& collapseInfo)
 {
@@ -1936,6 +2257,11 @@ template <typename QuadricErrorType>
 void TMeshSimplification<QuadricErrorType>::OnRemoveIsolatedTriangle(int tId)
 {
 	// this is for subclasses
+}
+
+template <>
+void TMeshSimplification<FAttrBasedQuadricErrorV2d>::OnRemoveIsolatedTriangle(int tId)
+{
 }
 
 // Project vertices onto projection target. 
@@ -2007,12 +2333,15 @@ FVector3d TMeshSimplification<QuadricErrorType>::GetProjectedCollapsePosition(in
 	return vNewPos;
 }
 
+template<typename QuadricErrorType>
+void TMeshSimplification<QuadricErrorType>::UpdateVertexAttributes(int edgeID, int va, int vb)
+{
+}
 
 // Custom behavior for FAttrBasedQuadric simplifier.
 template<>
-void TMeshSimplification<FAttrBasedQuadricErrord>::OnEdgeCollapse(int edgeID, int va, int vb, const FDynamicMesh3::FEdgeCollapseInfo& collapseInfo)
+void TMeshSimplification<FAttrBasedQuadricErrord>::UpdateVertexAttributes(int edgeID, int va, int vb)
 {
-
 	// Update the normal
 	FAttrBasedQuadricErrord& Quadric = EdgeQuadrics[edgeID].q;
 	FVector3d collapse_pt = EdgeQuadrics[edgeID].collapse_pt;
@@ -2046,7 +2375,216 @@ void TMeshSimplification<FAttrBasedQuadricErrord>::OnEdgeCollapse(int edgeID, in
 	{
 		Mesh->SetVertexNormal(va, UpdatedNormal);
 	}
+}
 
+// Custom behavior for FAttrBasedQuadric simplifier.
+template<>
+void TMeshSimplification<FAttrBasedQuadricErrorV2d>::UpdateVertexAttributes(int edgeID, int va, int vb)
+{
+	// Update the normal
+	const FAttrBasedQuadricErrorV2d& Q = EdgeQuadrics[edgeID].q;
+	FVector3d collapse_pt = EdgeQuadrics[edgeID].collapse_pt;
+
+	const FAttrBasedQuadricErrorV2d::FAttrArray WedgeAttributes = Q.ComputeAttributes(collapse_pt);
+	const int AttributeCount = Q.GetAttributeCount();
+
+	TArray<int> ElementIdArray;
+	
+	auto UpdateAttribute = [&ElementIdArray, &va, &Q, &WedgeAttributes, this]<typename OverlayT, typename TransformT>(
+		const int WedgeBegin, const int WedgeCount, OverlayT* Overlay, TransformT Transform)
+	{
+		Overlay->GetVertexElements(va, ElementIdArray);
+
+		// walk over wedges
+		for (int j=0; j<WedgeCount; ++j)
+		{
+			if (!Q.IsWedgeActive(WedgeBegin + j))
+			{
+				continue;
+			}
+
+			const FIndex3i& AttrTri = Q.GetWedgeAttributeIndex(WedgeBegin + j);
+			int EID = IndexConstants::InvalidID;
+
+			if (ElementIdArray.Find(AttrTri.B) != INDEX_NONE)
+			{
+				EID = AttrTri.B;
+			}
+			else if (ElementIdArray.Find(AttrTri.A) != INDEX_NONE)
+			{
+				EID = AttrTri.A;
+			}
+
+			if (EID != IndexConstants::InvalidID) 
+			{
+			 	const auto Attribute = Transform(WedgeAttributes[WedgeBegin + j], EID);
+				if (VectorUtil::IsFinite(Attribute))
+				{
+					Overlay->SetElement(EID, Attribute);
+				}
+			}
+		}
+	};
+
+	int WedgeBegin = 0;
+
+	int AttributeIndex = 0;
+
+	if (QuadricOptions.NormalAttributeWeight > 0.)
+	{
+		if (!ensure(AttributeIndex < AttributeCount))
+		{
+			return;
+		}
+
+		const int N = Q.GetWedgeCount(AttributeIndex);
+
+		if (NormalOverlay != nullptr)
+		{
+			UpdateAttribute(WedgeBegin, N, NormalOverlay, [&Q](const FVector3d& Normal, const int EID) -> FVector3f
+			{
+				FVector3f UpdatedNormal(Normal);
+				return UpdatedNormal;
+			} );
+		}
+		else
+		{
+			FVector3f UpdatedNormal(WedgeAttributes[WedgeBegin]);
+			Normalize(UpdatedNormal);
+			Mesh->SetVertexNormal(va, UpdatedNormal);
+		}
+		WedgeBegin += N;
+		AttributeIndex++;
+	}
+
+	FDynamicMeshAttributeSet* Attributes = Mesh->Attributes();
+
+	FDynamicMeshNormalOverlay* TangentOverlay = Attributes ? Attributes->PrimaryTangents() : nullptr;
+	if (TangentOverlay && QuadricOptions.TangentAttributeWeight > 0.)
+	{
+		if (!ensure(AttributeIndex < AttributeCount))
+		{
+			return;
+		}
+
+		// is it normal, that tangents are normal? 
+		const int N = Q.GetWedgeCount(AttributeIndex);
+		
+		if (TangentOverlay)
+		{
+			UpdateAttribute(WedgeBegin, N, TangentOverlay, [](const FVector3d& Tangent, const int EID) -> FVector3f 
+			{
+				FVector3f UpdatedTangent(Tangent);
+				Normalize(UpdatedTangent);
+				return UpdatedTangent;
+			} );
+		}
+
+		WedgeBegin += N;
+		AttributeIndex++;
+	}
+
+	FDynamicMeshNormalOverlay* BiTangentOverlay = Attributes ? Attributes->PrimaryBiTangents() : nullptr;
+	if (BiTangentOverlay && QuadricOptions.TangentAttributeWeight > 0.)
+	{
+		if (!ensure(AttributeIndex < AttributeCount))
+		{
+			return;
+		}
+
+		const int N = Q.GetWedgeCount(AttributeIndex);
+
+		if (BiTangentOverlay)
+		{
+			UpdateAttribute(WedgeBegin, N, BiTangentOverlay, [](const FVector3d& BiTangent, const int EID) -> FVector3f 
+			{
+				FVector3f UpdatedBiTangent(BiTangent);
+				Normalize(UpdatedBiTangent);
+				return UpdatedBiTangent;
+			} );
+		}
+
+		WedgeBegin += N;
+		AttributeIndex++;
+	}
+
+	FDynamicMeshColorOverlay* ColorOverlay = Attributes ? Attributes->PrimaryColors() : nullptr;
+	if (ColorOverlay && QuadricOptions.ColorAttributeWeight > 0.)
+	{
+		if (!ensure(AttributeIndex < AttributeCount))
+		{
+			return;
+		}
+
+		const int N = Q.GetWedgeCount(AttributeIndex);
+
+		if (ColorOverlay)
+		{
+			UpdateAttribute(WedgeBegin, N, ColorOverlay, [&ColorOverlay](const FVector3d& Color, const int EID) -> FVector4f 
+			{
+				FVector4f UpdatedColor(ColorOverlay->GetElement(EID));
+				UpdatedColor.X = static_cast<float>(Color.X);
+				UpdatedColor.Y = static_cast<float>(Color.Y);
+				UpdatedColor.Z = static_cast<float>(Color.Z);
+				return UpdatedColor;
+			} );
+		}
+		WedgeBegin += N;
+		AttributeIndex++;
+	}
+
+	const int NumWeightLayers = Attributes ? Attributes->NumWeightLayers() : 0;
+	if (NumWeightLayers > 0 && QuadricOptions.WeightLayerWeight > 0.)
+	{
+		if (!ensure(AttributeIndex < AttributeCount))
+		{
+			return;
+		}
+
+		const int N = Q.GetWedgeCount(AttributeIndex);
+		ensure(N == 1);
+
+		// walk over wedges
+		for (int j=0; j<N; ++j)
+		{
+			if (!Q.IsWedgeActive(WedgeBegin + j))
+			{
+				continue;
+			}
+
+			FVector3f WeightChannels(WedgeAttributes[WedgeBegin + j]);
+
+			for (int WeightLayerIndex = 0; WeightLayerIndex < FMath::Min(NumWeightLayers, 3); ++WeightLayerIndex)
+			{
+				FDynamicMeshWeightAttribute* WeightAttribute = Attributes->GetWeightLayer(WeightLayerIndex);
+				WeightAttribute->SetValue(va, &WeightChannels[WeightLayerIndex]);
+			}
+		}
+
+		WedgeBegin += N;
+		AttributeIndex++;
+	}
+
+	int NumUVOverlays = Attributes ? Attributes->NumUVLayers() : 0;
+	for (int UVLayerIndex = 0; UVLayerIndex < NumUVOverlays; ++UVLayerIndex)
+	{
+		FDynamicMeshUVOverlay* UVOverlay = Attributes->GetUVLayer(UVLayerIndex);
+		if (UVOverlay && QuadricOptions.TexCoordAttributeWeight > 0.)
+		{
+			if (!ensure(AttributeIndex < AttributeCount))
+			{
+				return;
+			}
+			const int N = Q.GetWedgeCount(AttributeIndex);
+
+			UpdateAttribute(WedgeBegin, N, UVOverlay, [](const FVector3d& UV, const int EID) -> FVector2f 
+			{
+				return FVector2f(static_cast<float>(UV[0]), static_cast<float>(UV[1]));
+			} );
+			WedgeBegin += N;
+			AttributeIndex++;
+		}
+	}
 }
 
 namespace UE
@@ -2059,13 +2597,16 @@ namespace Geometry
 // This is necessary because we have placed most of the templated functions in this .cpp file, instead of the header.
 #if PLATFORM_COMPILER_CLANG && !PLATFORM_MICROSOFT
 template class DYNAMICMESH_API TMeshSimplification< FAttrBasedQuadricErrord >;
+template class DYNAMICMESH_API TMeshSimplification< FAttrBasedQuadricErrorV2d >;
 template class DYNAMICMESH_API TMeshSimplification< FVolPresQuadricErrord >;
 template class DYNAMICMESH_API TMeshSimplification< FQuadricErrord >;
 #else
 template class TMeshSimplification< FAttrBasedQuadricErrord >;
+template class TMeshSimplification< FAttrBasedQuadricErrorV2d >;
 template class TMeshSimplification< FVolPresQuadricErrord >;
 template class TMeshSimplification< FQuadricErrord >;
 #endif
 
 } // end namespace UE::Geometry
 } // end namespace UE
+

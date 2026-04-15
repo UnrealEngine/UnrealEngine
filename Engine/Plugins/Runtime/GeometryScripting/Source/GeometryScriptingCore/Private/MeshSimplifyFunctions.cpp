@@ -14,6 +14,7 @@
 #include "Operations/PolygroupRemesh.h"
 #include "Operations/MeshClusterSimplifier.h"
 #include "ConstrainedDelaunay2.h"
+#include "MeshSimplificationQuadrics.h"
 
 #if WITH_EDITOR
 // for UE Standard simplifier (editor only)
@@ -31,7 +32,6 @@
 using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "UGeometryScriptLibrary_MeshSimplifyFunctions"
-
 
 UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplySimplifyToPlanar(
 	UDynamicMesh* TargetMesh,
@@ -152,6 +152,30 @@ namespace UE::PrivateSimplifyHelper
 		EdgeLength
 	};
 
+	template <typename SimplificationType>
+	static void InitQuadricOptions(const FGeometryScriptSimplifyMeshOptions& Options, 
+		typename SimplificationType::FQuadricOptions& QuadricOptions)
+	{
+	}
+
+	template <>
+	void InitQuadricOptions<TMeshSimplification<FAttrBasedQuadricErrorV2d>>(const FGeometryScriptSimplifyMeshOptions& Options, 
+		typename TMeshSimplification<FAttrBasedQuadricErrorV2d>::FQuadricOptions& QuadricOptions )
+	{
+		if (Options.QuadricVariant == EGeometryScriptMeshSimplificationQuadricVariant::PlaneQuadric)
+		{
+			QuadricOptions.QuadricVariant = FAttrBasedQuadricErrorV2d::EQuadricVariant::PlaneQuadric;
+		}
+		else
+		{
+			QuadricOptions.QuadricVariant = FAttrBasedQuadricErrorV2d::EQuadricVariant::TriangleQuadric;
+		}
+		QuadricOptions.NormalAttributeWeight   = Options.NormalAttributeWeight;
+		QuadricOptions.TangentAttributeWeight  = Options.TangentAttributeWeight;
+		QuadricOptions.ColorAttributeWeight    = Options.ColorAttributeWeight;
+		QuadricOptions.TexCoordAttributeWeight = Options.TexCoordAttributeWeight;
+	}
+	
 	template<typename SimplificationType>
 	static void DoSimplifyMesh(
 		FDynamicMesh3& EditMesh,
@@ -165,12 +189,14 @@ namespace UE::PrivateSimplifyHelper
 	{
 		SimplificationType Simplifier(&EditMesh);
 
+		InitQuadricOptions<SimplificationType>(Options, Simplifier.QuadricOptions);
+
 		Simplifier.ProjectionMode = SimplificationType::ETargetProjectionMode::NoProjection;
 		if (ProjectionTarget != nullptr)
 		{
 			Simplifier.SetProjectionTarget(ProjectionTarget);
 		}
-
+		
 		Simplifier.DEBUG_CHECK_LEVEL = 0;
 		Simplifier.bRetainQuadricMemory = Options.bRetainQuadricMemory;
 		Simplifier.bAllowSeamCollapse = Options.bAllowSeamCollapse;
@@ -294,6 +320,10 @@ namespace UE::PrivateSimplifyHelper
 		{
 			DoSimplifyMesh<FVolPresMeshSimplification>(EditMesh, Options, SimplifyTargetMode, TargetCount, TargetMinEdgeLength, ProjectionTarget, GeometricTolerance);
 		}
+		else if (Options.Method == EGeometryScriptRemoveMeshSimplificationType::AttributeAwareV2)
+		{
+			DoSimplifyMesh<TMeshSimplification<FAttrBasedQuadricErrorV2d>>(EditMesh, Options, SimplifyTargetMode, TargetCount, TargetMinEdgeLength, ProjectionTarget, GeometricTolerance);
+		}
 		else // EGeometryScriptRemoveMeshSimplificationType::StandardQEM
 		{
 			DoSimplifyMesh<FQEMSimplification>(EditMesh, Options, SimplifyTargetMode, TargetCount, TargetMinEdgeLength, ProjectionTarget, GeometricTolerance);
@@ -365,9 +395,6 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplySimplifyToTrian
 
 	return TargetMesh;
 }
-
-
-
 
 UDynamicMesh* UGeometryScriptLibrary_MeshSimplifyFunctions::ApplySimplifyToVertexCount(
 	UDynamicMesh* TargetMesh,

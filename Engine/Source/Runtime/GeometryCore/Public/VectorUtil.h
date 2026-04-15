@@ -55,6 +55,16 @@ namespace VectorUtil
 
 
 	/**
+	 * @return true if all components of V are finite
+	 */
+	template <typename RealType>
+	inline bool IsFinite(const TVector4<RealType>& V)
+	{
+		return TMathUtil<RealType>::IsFinite(V.X) && TMathUtil<RealType>::IsFinite(V.Y) && 
+			TMathUtil<RealType>::IsFinite(V.Z) && TMathUtil<RealType>::IsFinite(V.W);
+	}
+
+	/**
 	 * @return input Value clamped to range [MinValue, MaxValue]
 	 */
 	template <typename RealType>
