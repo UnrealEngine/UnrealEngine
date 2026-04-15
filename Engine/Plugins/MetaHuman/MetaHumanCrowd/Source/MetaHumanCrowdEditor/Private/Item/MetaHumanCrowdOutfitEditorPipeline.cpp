@@ -23,6 +23,7 @@
 #include "IO/IoHash.h"
 #include "MeshDescription.h"
 #include "StaticToSkeletalMeshConverter.h"
+#include "Rendering/SkeletalMeshModel.h"
 
 namespace UE::MetaHuman::Private
 {
@@ -30,7 +31,7 @@ namespace UE::MetaHuman::Private
 	static const FName OutfitResize_ResizableOutfitPropertyName("ResizableOutfit");
 
 	// Bump this GUID whenever the outfit fitting logic changes in a way that invalidates cached results.
-	static const FGuid OutfitFittingDDCVersion(0x8A3F7B12, 0x4C5E9D01, 0x6B2A8F34, 0x1D7E0C56);
+	static const FGuid OutfitFittingDDCVersion(0x8A3F7B12, 0x4C5E9D01, 0x6B2A8F34, 0x2E9C4A17);
 
 	static UE::DerivedData::FCacheKey MakeOutfitFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,
@@ -317,6 +318,40 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 			UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(OutfitMesh);
 		}
 
+		// Populate LODMaterialMap to redirect duplicate-name slots to the first occurrence.
+		// The outfit Dataflow concatenates material slots per-LOD, leaving multiple slots
+		// with the same name. After LOD stripping, the surviving section's MaterialIndex
+		// may point at a duplicate (e.g. index 2 instead of 0). Populating LODMaterialMap
+		// tells the renderer to use slot 0 (where the material pipeline applies overrides)
+		// regardless of which duplicate Section.MaterialIndex happens to reference.
+		{
+			const TArray<FSkeletalMaterial>& Materials = OutfitMesh->GetMaterials();
+			TMap<FName, int32> FirstSlotForName;
+			for (int32 SlotIndex = 0; SlotIndex < Materials.Num(); ++SlotIndex)
+			{
+				FirstSlotForName.FindOrAdd(Materials[SlotIndex].MaterialSlotName, SlotIndex);
+			}
+
+			const int32 NumLODs = OutfitMesh->GetLODNum();
+			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+			{
+				FSkeletalMeshLODInfo* LODInfo = OutfitMesh->GetLODInfo(LODIndex);
+				if (LODInfo->LODMaterialMap.IsEmpty())
+				{
+					const FSkeletalMeshLODModel& LODModel = OutfitMesh->GetImportedModel()->LODModels[LODIndex];
+					LODInfo->LODMaterialMap.SetNum(LODModel.Sections.Num());
+					for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+					{
+						const int32 OriginalMaterialIndex = LODModel.Sections[SectionIndex].MaterialIndex;
+						const FName SlotName = Materials.IsValidIndex(OriginalMaterialIndex)
+							? Materials[OriginalMaterialIndex].MaterialSlotName
+							: NAME_None;
+						const int32* CanonicalIndex = FirstSlotForName.Find(SlotName);
+						LODInfo->LODMaterialMap[SectionIndex] = CanonicalIndex ? *CanonicalIndex : OriginalMaterialIndex;
+					}
+				}
+			}
+		}
 		OutfitBuildOutput.BodyToOutfitMeshMap.Add(Pair.Key, OutfitMesh);
 		// Try to keep the asset name short by leaving the outfit name out of it, since the 
 		// outfit name is already part of the folder path.
