@@ -223,11 +223,11 @@ bool FBlendWeightTrack::UpdateInternal()
 				bChanged = true;
 				bool bIsBlendSpace = false;
 
-				if (const UClass* FoundClass = GameplayProvider->FindClass(ObjectInfo->ClassId))
+				if (const UStruct* FoundType = GameplayProvider->FindType(ObjectInfo->ClassId))
 				{
-					Icon = FSlateIconFinder::FindIconForClass(FoundClass);
+					Icon = FSlateIconFinder::FindIconForClass(FoundType);
 #if WITH_EDITOR
-					if (FoundClass->IsChildOf(UBlendSpace::StaticClass()))
+					if (FoundType->IsChildOf(UBlendSpace::StaticClass()))
 					{
 						bIsBlendSpace = true;	
 					}

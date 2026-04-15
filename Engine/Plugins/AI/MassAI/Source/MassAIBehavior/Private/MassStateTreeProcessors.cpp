@@ -52,7 +52,7 @@ void ForEachEntityInChunk(
 		{
 			const UObject* TraceOwner = Context.GetEntityManagerChecked().GetOwner();
 			TRACE_OBJECT(TraceOwner);
-			TRACE_INSTANCE(TraceOwner, Entity.AsNumber(), FObjectTrace::GetObjectId(TraceOwner), FMassEntityHandle::StaticStruct(), LexToString(Entity));
+			TRACE_INSTANCE(TraceOwner, Entity.AsNumber(), FObjectTrace::GetObjectId(TraceOwner), FMassEntityHandle::StaticStruct(), FString::Printf(TEXT("Entity[%d:%d]"), Entity.Index, Entity.SerialNumber));
 
 			FMassStateTreeExecutionContext StateTreeContext(MassStateTreeSubsystem, *StateTree, *InstanceData, Context);
 			StateTreeContext.SetEntity(Entity);

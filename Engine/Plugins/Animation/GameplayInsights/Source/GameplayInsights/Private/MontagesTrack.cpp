@@ -192,9 +192,9 @@ bool FMontageTrack::UpdateInternal()
 				CurveName = FText::FromString(ObjectInfo->Name);
 				bChanged = true;
 
-				if (const UClass* FoundClass = GameplayProvider->FindClass(ObjectInfo->ClassId))
+				if (const UStruct* FoundType = GameplayProvider->FindType(ObjectInfo->ClassId))
 				{
-					Icon = FSlateIconFinder::FindIconForClass(FoundClass);
+					Icon = FSlateIconFinder::FindIconForClass(FoundType);
 				}
 
 				if (Children.Num() == 0)

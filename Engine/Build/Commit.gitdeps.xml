@@ -40038,6 +40038,7 @@
     <File Name="Engine/Content/Editor/Slate/Icons/AssetIcons/LightmassCharacterIndirectDetailVolume_64x.png" Hash="75e1eff57b35acf20f31817624bd9cb0e916234f" />
     <File Name="Engine/Content/Editor/Slate/Icons/AssetIcons/LightmassImportanceVolume_16x.png" Hash="25af28113520dd4f8b95ecb63a039bc8249d2499" />
     <File Name="Engine/Content/Editor/Slate/Icons/AssetIcons/LightmassImportanceVolume_64x.png" Hash="f8adbfa6738027d6024199040ecd387f85a6c7d5" />
+    <File Name="Engine/Content/Editor/Slate/Icons/AssetIcons/MassEntityHandle_16.svg" Hash="53188a319fa876c87fc80a53a62ffac3df8479bf" />
     <File Name="Engine/Content/Editor/Slate/Icons/AssetIcons/MassiveLODOverrideVolume_16x.png" Hash="0087db5df840dabf77bb4206aa8433f88fe8058b" />
     <File Name="Engine/Content/Editor/Slate/Icons/AssetIcons/MassiveLODOverrideVolume_64x.png" Hash="adeca6375921c4093b90857b0f0651cd9451e334" />
     <File Name="Engine/Content/Editor/Slate/Icons/AssetIcons/MaterialFunction_16x.png" Hash="597d914b59d942fa459a4b1e8e329df88b00b1cd" />

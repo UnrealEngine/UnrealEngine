@@ -15,6 +15,16 @@ enum class EStateTreeSaveOnCompile : uint8
 	Always UMETA(DisplayName = "Always"),
 };
 
+UENUM()
+enum class EStateTreeDebuggerTrackNameVerbosity : uint8
+{
+	/** Display only the StateTree asset name (e.g. "MyStateTree"). */
+	Compact UMETA(DisplayName = "Compact"),
+
+	/** Display the instance name and asset name (e.g. "MyInstance StateTree (MyStateTree)"). */
+	Verbose UMETA(DisplayName = "Verbose"),
+};
+
 UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
 class UStateTreeEditorSettings : public UDeveloperSettings
 {
@@ -28,6 +38,10 @@ class UStateTreeEditorSettings : public UDeveloperSettings
 	/** Determines when to save StateTrees post-compile */
 	UPROPERTY(EditAnywhere, config, Category = "Compiler")
 	EStateTreeSaveOnCompile SaveOnCompile = EStateTreeSaveOnCompile::Never;
+
+	/** Controls how StateTree tracks are labeled in the Rewind Debugger. Compact shows only the asset name; Verbose also includes the instance name. */
+	UPROPERTY(EditAnywhere, config, Category = "Debugger")
+	EStateTreeDebuggerTrackNameVerbosity DebuggerTrackNameVerbosity = EStateTreeDebuggerTrackNameVerbosity::Compact;
 
 	/**
 	 * If enabled, debugger window in the StateTree Asset Editor will display all widgets

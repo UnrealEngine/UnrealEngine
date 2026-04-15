@@ -202,7 +202,12 @@ public:
 	virtual void EnumerateSubobjects(const RewindDebugger::FObjectId& InObjectId, TFunctionRef<void(const RewindDebugger::FObjectId& SubObjectId)> Callback) const = 0;
 	virtual const FObjectPropertyValue * FindPropertyValueFromStorageIndex(uint64 InObjectId, int64 InStorageIndex) const = 0;
 	virtual const FClassInfo* FindClassInfo(uint64 InClassId) const = 0;
-	virtual const UClass* FindClass(uint64 InClassId, bool bSearchBlueprints) const = 0;
+	virtual const UStruct* FindType(uint64 InTypeId, bool bSearchBlueprints) const = 0;
+	UE_DEPRECATED(5.8, "Use FindType returning a UStruct instead.")
+	virtual const UClass* FindClass(const uint64 InClassId, const bool bSearchBlueprints) const final
+	{
+		return Cast<UClass>(FindType(InClassId, bSearchBlueprints));
+	}
 	virtual const FClassInfo* FindClassInfo(const TCHAR* InClassPath) const = 0;
 	virtual bool IsSubClassOf(uint64 InSubClassId, uint64 InParentClassId) const = 0;
 	virtual const FObjectInfo* FindObjectInfo(const uint64 InObjectId) const = 0;
