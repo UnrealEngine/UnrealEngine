@@ -1309,37 +1309,9 @@ FHierarchyElementViewModel::FResultWithUserFeedback FNiagaraHierarchySimStagePro
 
 TSharedRef<SWidget> FNiagaraHierarchyInputParameterHierarchyDragDropOp::CreateCustomDecorator() const
 {
-	TArray<FDraggedElementEntry> TopLevelEntries = GetDragContext().GetTopLevelEntries();
-
-	if(TopLevelEntries.Num() == 1 && TopLevelEntries[0].Element.IsValid())
-	{
-		TSharedPtr<FNiagaraModuleInputViewModel> InputViewModel = StaticCastSharedPtr<FNiagaraModuleInputViewModel>(TopLevelEntries[0].Element.Pin());
-		if(TOptional<FInputData> InputData = InputViewModel->GetInputData())
-		{
-			return FNiagaraParameterUtilities::GetParameterWidget(FNiagaraVariable(InputData->Type, InputData->InputName), false, false);
-		}
-		return SNullWidget::NullWidget;
-	}
-
-	TSharedRef<SVerticalBox> MultiDecorator = SNew(SVerticalBox);
-	for(const FDraggedElementEntry& Entry : TopLevelEntries)
-	{
-		if(Entry.Element.IsValid())
-		{
-			TSharedPtr<FNiagaraModuleInputViewModel> InputViewModel = StaticCastSharedPtr<FNiagaraModuleInputViewModel>(Entry.Element.Pin());
-			if(TOptional<FInputData> InputData = InputViewModel->GetInputData())
-			{
-				MultiDecorator->AddSlot()
-				.AutoHeight()
-				.Padding(1.f)
-				[
-					FNiagaraParameterUtilities::GetParameterWidget(FNiagaraVariable(InputData->Type, InputData->InputName), false, false)
-				];
-			}
-		}
-	}
-
-	return MultiDecorator;
+	TSharedPtr<FNiagaraModuleInputViewModel> InputViewModel = StaticCastSharedPtr<FNiagaraModuleInputViewModel>(DraggedElement.Pin());
+	TOptional<FInputData> InputData = InputViewModel->GetInputData();
+	return FNiagaraParameterUtilities::GetParameterWidget(FNiagaraVariable(InputData->Type, InputData->InputName), false, false);
 }
 
 FString FNiagaraHierarchyPropertyViewModel::ToString() const
@@ -1646,29 +1618,30 @@ void UNiagaraSummaryViewViewModel::SetupCommands()
 	// no custom commands yet
 }
 
-TSharedRef<FHierarchyDragDropOp> UNiagaraSummaryViewViewModel::CreateDragDropOp(const FDataHierarchyDragDropContext& DragContext)
+TSharedRef<FHierarchyDragDropOp> UNiagaraSummaryViewViewModel::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
 {
-	// Only use the specialized op when all top-level entries are module inputs
-	bool bAllModuleInputs = !DragContext.IsEmpty();
-	for(const FDraggedElementEntry& Entry : DragContext.GetTopLevelEntries())
+	if(UHierarchyCategory* HierarchyCategory = Cast<UHierarchyCategory>(Item->GetDataMutable()))
 	{
-		if(!Entry.Element.IsValid() || !Entry.Element.Pin()->GetData()->IsA<UNiagaraHierarchyModuleInput>())
-		{
-			bAllModuleInputs = false;
-			break;
-		}
+		TSharedRef<FHierarchyDragDropOp> CategoryDragDropOp = MakeShared<FHierarchyDragDropOp>(Item);
+		CategoryDragDropOp->Construct();
+		return CategoryDragDropOp;
+	}
+	else if(UNiagaraHierarchyModuleInput* ModuleInput = Cast<UNiagaraHierarchyModuleInput>(Item->GetDataMutable()))
+	{
+		TSharedPtr<FNiagaraModuleInputViewModel> ModuleInputViewModel = StaticCastSharedRef<FNiagaraModuleInputViewModel>(Item);
+		TSharedRef<FHierarchyDragDropOp> ModuleInputDragDropOp = MakeShared<FNiagaraHierarchyInputParameterHierarchyDragDropOp>(ModuleInputViewModel);
+		ModuleInputDragDropOp->Construct();
+		return ModuleInputDragDropOp;
+	}
+	else if(UHierarchyItem* ItemData = Cast<UHierarchyItem>(Item->GetDataMutable()))
+	{
+		TSharedRef<FHierarchyDragDropOp> ObjectPropertyDragDropOp = MakeShared<FHierarchyDragDropOp>(Item);
+		ObjectPropertyDragDropOp->Construct();
+		return ObjectPropertyDragDropOp;
 	}
 
-	if(bAllModuleInputs)
-	{
-		TSharedRef<FNiagaraHierarchyInputParameterHierarchyDragDropOp> DragDropOp = MakeShared<FNiagaraHierarchyInputParameterHierarchyDragDropOp>(DragContext);
-		DragDropOp->Construct();
-		return DragDropOp;
-	}
-
-	TSharedRef<FHierarchyDragDropOp> DragDropOp = MakeShared<FHierarchyDragDropOp>(DragContext);
-	DragDropOp->Construct();
-	return DragDropOp;
+	check(false);
+	return MakeShared<FHierarchyDragDropOp>(nullptr);
 }
 
 TArray<TTuple<UClass*, FOnGetDetailCustomizationInstance>> UNiagaraSummaryViewViewModel::GetInstanceCustomizations()

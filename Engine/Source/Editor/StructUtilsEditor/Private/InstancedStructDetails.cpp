@@ -303,44 +303,18 @@ FInstancedStructDataWithHeaderDetails::FInstancedStructDataWithHeaderDetails(TSh
 void FInstancedStructDataWithHeaderDetails::GenerateHeaderRowContent(FDetailWidgetRow& NodeRow)
 {
 	FInstancedStructDataDetails::GenerateHeaderRowContent(NodeRow);
-
-	// Use EnumerateConstRawData instead of GetValueData to support multi-object editing.
-	// GetValueData requires byte-identical data across all objects, but we only need the struct type for the display name.
-	const UScriptStruct* CommonStructType = nullptr;
-	bool bAllSameType = true;
-	StructProperty->EnumerateConstRawData([&CommonStructType, &bAllSameType](const void* RawData, const int32 /*DataIndex*/, const int32 /*NumDatas*/)
+	
+	void* Ptr;
+	if (StructProperty->GetValueData(Ptr) == FPropertyAccess::Success)
 	{
-		if (const FInstancedStruct* StructData = static_cast<const FInstancedStruct*>(RawData))
-		{
-			if (const UScriptStruct* StructType = StructData->GetScriptStruct())
-			{
-				if (CommonStructType == nullptr)
-				{
-					CommonStructType = StructType;
-				}
-				else if (CommonStructType != StructType)
-				{
-					bAllSameType = false;
-					return false;
-				}
-			}
-			else
-			{
-				return false;
-			}
-		}
-			
-		return true;
-	});
-
-	if (CommonStructType && bAllSameType)
-	{
+		FInstancedStruct* StructData = static_cast<FInstancedStruct*>(Ptr);
+		
 		NodeRow.WholeRowWidget.Widget = SNew(SBox)
 		.Padding(4.f, 0.f, 0.f, 0.f)
 		.VAlign(VAlign_Center)
 		[
 			SNew(STextBlock)
-			.Text(CommonStructType->GetDisplayNameText())
+			.Text(StructData->GetScriptStruct()->GetDisplayNameText())
 			.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
 			.Font(FAppStyle::Get().GetFontStyle("DetailsView.CategoryFontStyle"))
 		];

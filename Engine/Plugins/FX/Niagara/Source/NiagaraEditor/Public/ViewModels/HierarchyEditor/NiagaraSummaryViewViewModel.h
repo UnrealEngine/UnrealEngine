@@ -155,10 +155,9 @@ public:
 	NIAGARAEDITOR_API virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel>) override;
 	NIAGARAEDITOR_API virtual void SetupCommands() override;
 	
-	NIAGARAEDITOR_API virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(const FDataHierarchyDragDropContext& DragContext) override;
+	NIAGARAEDITOR_API virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item) override;
 	
 	virtual bool SupportsDetailsPanel() override { return true; }
-	virtual bool SupportsMultiEditInDetailsPanel() override { return false; }
 	NIAGARAEDITOR_API virtual TArray<TTuple<UClass*, FOnGetDetailCustomizationInstance>> GetInstanceCustomizations() override;
 
 	NIAGARAEDITOR_API TMap<FGuid, UObject*> GetObjectsForProperties();
@@ -477,8 +476,8 @@ class FNiagaraHierarchyInputParameterHierarchyDragDropOp : public FHierarchyDrag
 public:
 	DRAG_DROP_OPERATOR_TYPE(FNiagaraInputParameterHierarchyDragDropOp, FHierarchyDragDropOp)
 
-	explicit FNiagaraHierarchyInputParameterHierarchyDragDropOp(const FDataHierarchyDragDropContext& InDragContext) : FHierarchyDragDropOp(InDragContext) {}
-
+	FNiagaraHierarchyInputParameterHierarchyDragDropOp(TSharedPtr<FNiagaraModuleInputViewModel> InputViewModel) : FHierarchyDragDropOp(InputViewModel) {}
+	
 	virtual TSharedRef<SWidget> CreateCustomDecorator() const override;
 };
 

@@ -933,7 +933,8 @@ public:
 			return nullptr;
 		}
 
-		TSharedPtr<FHierarchyDragDropOp> DragOp = MakeShared<FHierarchyDragDropOp>(FDataHierarchyDragDropContext({FDraggedElementEntry{PinnedVM}}));
+		TSharedPtr<FHierarchyDragDropOp> DragOp = MakeShared<FHierarchyDragDropOp>(PinnedVM);
+		DragOp->SetLabel(PinnedVM->ToStringAsText());
 		DragOp->Construct();
 		return DragOp;
 	}
