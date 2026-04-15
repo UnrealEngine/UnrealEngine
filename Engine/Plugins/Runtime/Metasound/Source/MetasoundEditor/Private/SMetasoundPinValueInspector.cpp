@@ -9,7 +9,6 @@
 #include "MetasoundEditorGraphInputNode.h"
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorSettings.h"
-#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundFrontendDocument.h"
 #include "SPinValueInspector.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -675,7 +674,7 @@ namespace Metasound
 			TSharedPtr<FMetasoundNumericDebugLineItem> NewLine;
 
 			static const FString UnsetValueString = TEXT("Unset");
-			if (GraphPinObj->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryFloat)
+			if (GraphPinObj->PinType.PinCategory == FGraphBuilder::PinCategoryFloat)
 			{
 				NewLine = MakeShared<FMetasoundNumericDebugLineItem>(GraphPinObj, [&](const FGraphConnectionManager& ConnectionManager, const FGuid& NodeID, const FName OutputName)
 				{
@@ -687,7 +686,7 @@ namespace Metasound
 					return UnsetValueString;
 				});
 			}
-			else if (GraphPinObj->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryInt32)
+			else if (GraphPinObj->PinType.PinCategory == FGraphBuilder::PinCategoryInt32)
 			{
 				NewLine = MakeShared<FMetasoundNumericDebugLineItem>(GraphPinObj, [&](const FGraphConnectionManager& ConnectionManager, const FGuid& NodeID, const FName OutputName)
 				{
@@ -699,7 +698,7 @@ namespace Metasound
 					return UnsetValueString;
 				});
 			}
-			else if (GraphPinObj->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryString)
+			else if (GraphPinObj->PinType.PinCategory == FGraphBuilder::PinCategoryString)
 			{
 				NewLine = MakeShared<FMetasoundNumericDebugLineItem>(GraphPinObj, [&](const FGraphConnectionManager& ConnectionManager, const FGuid& NodeID, const FName OutputName)
 				{
@@ -708,7 +707,7 @@ namespace Metasound
 					return Value;
 				});
 			}
-			else if (GraphPinObj->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryBoolean)
+			else if (GraphPinObj->PinType.PinCategory == FGraphBuilder::PinCategoryBoolean)
 			{
 				NewLine = MakeShared<FMetasoundNumericDebugLineItem>(GraphPinObj, [&](const FGraphConnectionManager& ConnectionManager, const FGuid& NodeID, const FName OutputName)
 				{

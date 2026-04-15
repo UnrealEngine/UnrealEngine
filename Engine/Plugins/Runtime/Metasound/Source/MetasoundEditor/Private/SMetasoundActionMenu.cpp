@@ -10,7 +10,6 @@
 #include "MetasoundEditorGraphSchema.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundEditorSettings.h"
-#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundFrontendDocument.h"
 #include "SGraphActionMenu.h"
 #include "SMetasoundPalette.h"
@@ -196,13 +195,13 @@ namespace Metasound
 						IDataTypeRegistry::Get().GetDataTypeInfo(OutputHandle->GetDataType(), RegistryInfo);
 					}
 
-					TypeColor = FMetaSoundGraphPanelPinFactory::GetChecked()->GetPinColor(Pin->PinType);
+					TypeColor = FGraphBuilder::GetPinCategoryColor(Pin->PinType);
 
 					if (RegistryInfo.bIsArrayType)
 					{
 						PinBrush = FAppStyle::GetBrush("Graph.ArrayPin.Connected");
 					}
-					else if (Pin->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryTrigger)
+					else if (Pin->PinType.PinCategory == FGraphBuilder::PinCategoryTrigger)
 					{
 						if (const ISlateStyle* MetasoundStyle = FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle"))
 						{
