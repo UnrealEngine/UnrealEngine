@@ -1639,6 +1639,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 
 	TMap<ULocalPlayer*,FSceneView*> PlayerViewMap;
 	TArray<FSceneView*> Views;
+	bool bAnyPlayerCameraCut = false;
 
 	for (FLocalPlayerIterator Iterator(GEngine, MyWorld); Iterator; ++Iterator)
 	{
@@ -1784,20 +1785,24 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 						}
 					}
 
-					// Add view information for resource streaming. Allow up to 5X boost for small FOV.
-					const float StreamingScale = 1.f / FMath::Clamp<float>(View->LODDistanceFactor, .2f, 1.f);
-					IStreamingManager::Get().AddViewInformation(View->ViewMatrices.GetViewOrigin(), View->UnscaledViewRect.Width(), View->UnscaledViewRect.Width() * View->ViewMatrices.GetViewToClip().M[0][0], StreamingScale, false, 0, nullptr, World);
-					MyWorld->ViewLocationsRenderedLastFrame.Add(View->ViewMatrices.GetViewOrigin());
-					FWorldCachedViewInfo& WorldViewInfo = World->CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
-					WorldViewInfo.ViewMatrix = View->ViewMatrices.GetWorldToView();
-					WorldViewInfo.ProjectionMatrix = View->ViewMatrices.GetViewToClip();
-					WorldViewInfo.ViewProjectionMatrix = View->ViewMatrices.GetWorldToClip();
-					WorldViewInfo.ViewToWorld = View->ViewMatrices.GetViewToWorld();
+					AddStreamingViewInfo(*World, *View);
 					World->LastRenderTime = World->GetTimeSeconds();
+				}
+			}
+
+			if (PlayerController)
+			{
+				if (APlayerCameraManager* const CameraManager = PlayerController->PlayerCameraManager)
+				{
+					bAnyPlayerCameraCut = bAnyPlayerCameraCut || CameraManager->bGameCameraCutThisFrame;
+					// Assumes any other systems that call ULocalPlayer::CalcSceneView(...) and care about camera cuts will do so before this happens.
+					CameraManager->bGameCameraCutThisFrame = false;
 				}
 			}
 		}
 	}
+
+	InViewport->SetCameraCut(bAnyPlayerCameraCut);
 
 #if CSV_PROFILER_STATS
 	UpdateCsvCameraStats(PlayerViewMap);
@@ -1813,12 +1818,6 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 #endif
 
 	FinalizeViews(&ViewFamily, PlayerViewMap);
-
-	if (!GUseUnifiedTimeBudgetForStreaming)
-	{
-		// Update level streaming.
-		MyWorld->UpdateLevelStreaming();
-	}
 
 	// Find largest rectangle bounded by all rendered views.
 	uint32 MinX=InViewport->GetSizeXY().X, MinY=InViewport->GetSizeXY().Y, MaxX=0, MaxY=0;
