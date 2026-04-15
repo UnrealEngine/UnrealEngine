@@ -25,8 +25,11 @@ public class ChaosVDBuiltInExtensions : ModuleRules
                 "ToolMenus",
                 "UnrealEd",
                 "EditorWidgets",
-                "TraceServices"
-            }
+                "TraceServices",
+				"InputCore",
+				"TypedElementFramework",
+				"AppFramework",
+	}
         );
         
         SetupModulePhysicsSupport(Target);

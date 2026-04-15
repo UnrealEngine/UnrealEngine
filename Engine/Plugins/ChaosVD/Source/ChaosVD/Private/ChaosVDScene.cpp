@@ -399,6 +399,16 @@ Chaos::FConstImplicitObjectPtr FChaosVDScene::GetUpdatedGeometry(int32 GeometryI
 	return nullptr;
 }
 
+const Chaos::FImplicitObject* FChaosVDScene::UnpackGeometry(const Chaos::FImplicitObject* InImplicitObject, Chaos::FRigidTransform3& InOutTransform) const
+{
+	return GeometryGenerator->UnpackImplicitObject(InImplicitObject, InOutTransform);
+}
+
+bool FChaosVDScene::DoesGeometryNeedUnpacking(const Chaos::FImplicitObject* InImplicitObject) const
+{
+	return GeometryGenerator->ImplicitObjectNeedsUnpacking(InImplicitObject);
+}
+
 TSharedPtr<FChaosVDSceneParticle> FChaosVDScene::GetParticleInstance(int32 SolverID, int32 ParticleID)
 {
 	if (AChaosVDSolverInfoActor** SolverDataInfo = SolverDataContainerBySolverID.Find(SolverID))
