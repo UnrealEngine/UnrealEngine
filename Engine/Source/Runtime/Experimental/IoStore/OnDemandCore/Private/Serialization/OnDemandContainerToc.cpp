@@ -20,20 +20,16 @@
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 
-#ifndef WITH_IOSTORE_ONDEMAND_TESTS
-#define WITH_IOSTORE_ONDEMAND_TESTS 0
-#endif
-
-#if WITH_IOSTORE_ONDEMAND_TESTS
-#include "TestHarness.h"
-#include "TestMacros/Assertions.h"
-#include <catch2/generators/catch_generators.hpp>
-#include "IO/IoChunkId.h"
-#include "IO/PackageId.h"
-#endif
-
 namespace UE::IoStore::Serialization
 {
+
+////////////////////////////////////////////////////////////////////////////////
+template <typename T>
+FArchive& SerializeArrayData(FArchive& Ar, const TArray<T>& Array)
+{
+	Ar.Serialize((void*)Array.GetData(), Array.GetTypeSize() * Array.Num());
+	return Ar;
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 FOnDemandTocStorage::FOnDemandTocStorage()
@@ -109,129 +105,275 @@ FOnDemandTocStorageType FOnDemandTocStorage::StorageType() const
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandTocWriter::FImpl
 {
-	using FOnDemandStringEntry = V1::FOnDemandStringEntry;
+	using FOnDemandStringEntry		= V1::FOnDemandStringEntry;
+	using FOnDemandChunkEntry		= V2::FOnDemandChunkEntry;
+	using FOnDemandPartitionEntry	= V2::FOnDemandPartitionEntry;
+	using FOnDemandTagSetEntry		= V1::FOnDemandTagSetEntry;
+
+	struct FContainer
+	{
+		FIoHash								UTocHash;
+		FGuid								EncryptionKeyGuid;
+		TUniquePtr<FLargeMemoryWriter>		PartitionAr;
+		TArray<FOnDemandPartitionEntry>		Partitions;
+		TArray<FIoChunkId>					ChunkIds;
+		TArray<FOnDemandChunkEntry>			ChunkEntries;
+		TArray<uint32>						BlockSizes;
+		TArray<FIoBlockHash>				BlockHashes;
+		TArray<FOnDemandTagSetEntry>		TagSets;
+		TArray<uint32>						TagSetIndices;
+		FIoBuffer							Header;
+		FString								Name;
+		FIoContainerId						Id;
+		uint32								CompressionBlockSize;
+		int32								CurrentPartition = INDEX_NONE;
+		FName								CompressionFormat = NAME_None;
+		uint32								FileContainerFlags = 0;
+		EOnDemandContainerEntryFlags		ContainerFlags = EOnDemandContainerEntryFlags::None;
+	};
+
+	struct FMetadata
+	{
+		FString BuildVersion;
+		FString TargetPlatform;
+		FString HostGroupName;
+		FString ChunksDirectory;
+	};
 
 public:
-	TIoStatusOr<uint64> Write(const UE::IoStore::FOnDemandToc& Toc, FArchive& Ar)
+	bool IsEmpty() const
 	{
-		using namespace UE::IoStore::Serialization::V1;
+		return Containers.IsEmpty();
+	}
 
+	void SetMetadata(const FString& BuildVersion, const FString& TargetPlatform)
+	{
+		Metadata.BuildVersion	= BuildVersion;
+		Metadata.TargetPlatform = TargetPlatform;
+	}
+
+	void SetHostGroup(const FString& HostGroupName)
+	{
+		Metadata.HostGroupName = HostGroupName;
+	}
+
+	void SetChunksDirectory(const FString& ChunksDirectory)
+	{
+		Metadata.ChunksDirectory = ChunksDirectory;
+	}
+
+	void BeginContainer(
+		const FString& ContainerName,
+		const FIoContainerId& ContainerId,
+		const FIoHash& UTocHash,
+		const FGuid& EncryptionKeyGuid,
+		uint32 CompressionBlockSize,
+		uint32 FileContainerFlags,
+		EOnDemandContainerEntryFlags ContainerFlags,
+		FIoBuffer ContainerHeader)
+	{
+		check(CurrentContainer == nullptr);
+		const int32 Idx				= Containers.Add();
+		CurrentContainer			= &Containers[Idx];
+
+		CurrentContainer->UTocHash				= UTocHash;
+		CurrentContainer->EncryptionKeyGuid		= EncryptionKeyGuid;
+		CurrentContainer->Header				= ContainerHeader;
+		CurrentContainer->Name					= ContainerName;
+		CurrentContainer->Id					= ContainerId;
+		CurrentContainer->CompressionBlockSize	= CompressionBlockSize;
+		CurrentContainer->FileContainerFlags	= FileContainerFlags;
+		CurrentContainer->ContainerFlags		= ContainerFlags;
+	}
+
+	int32 BeginPartition()
+	{
+		check(CurrentContainer != nullptr);
+		check(CurrentContainer->PartitionAr.IsValid() == false);
+		check(CurrentContainer->CurrentPartition == INDEX_NONE);
+		CurrentContainer->CurrentPartition = CurrentContainer->Partitions.Num();
+		CurrentContainer->Partitions.AddDefaulted();
+		CurrentContainer->PartitionAr = MakeUnique<FLargeMemoryWriter>();
+
+		return CurrentContainer->CurrentPartition;
+	}
+
+	uint64 AddChunk(
+		int32 Partition,
+		const FIoChunkId& ChunkId,
+		FIoBuffer EncodedChunk,
+		TConstArrayView<uint32> BlockSizes,
+		TConstArrayView<FIoBlockHash> BlockHashes,
+		uint64 RawChunkSize)
+	{
+		using namespace V2;
+		check(CurrentContainer != nullptr);
+		check(CurrentContainer->PartitionAr.IsValid());
+		check(BlockSizes.Num() == BlockHashes.Num());
+		check(ChunkId.IsValid());
+
+		FArchive& Ar = *CurrentContainer->PartitionAr;
+
+		CurrentContainer->ChunkIds.Add(ChunkId);
+
+		FOnDemandChunkEntry& ChunkEntry = CurrentContainer->ChunkEntries.AddDefaulted_GetRef();
+		ChunkEntry.Hash					= FOnDemandChunkHash::HashBuffer(EncodedChunk.GetView());
+		ChunkEntry.PartitionIndex		= uint32(CurrentContainer->CurrentPartition);
+		ChunkEntry.PartitionOffset		= uint32(Ar.Tell());
+		ChunkEntry.RawSize				= uint32(RawChunkSize);
+		ChunkEntry.EncodedSize			= uint32(EncodedChunk.GetSize());
+
+		// If the chunk only has a single compression block, the size and block hash are encoded into the chunk entry
+		const int32 BlockCount = BlockSizes.Num();
+		if (BlockCount == 1)
+		{
+			ChunkEntry.BlockInfo = FOnDemandChunkBlockInfo::FromSizeAndHash(BlockSizes[0], BlockHashes[0]);
+		}
+		else
+		{
+			const int32 BlocksOffset = CurrentContainer->BlockSizes.Num();
+			ChunkEntry.BlockInfo = FOnDemandChunkBlockInfo::FromOffsetAndCount(BlocksOffset, BlockCount);
+			CurrentContainer->BlockSizes.Append(BlockSizes);
+			CurrentContainer->BlockHashes.Append(BlockHashes);
+		}
+
+		Ar.Serialize(EncodedChunk.GetData(), EncodedChunk.GetSize());
+		return uint64(Ar.TotalSize());
+	}
+
+	void AddTagSet(FStringView Tag, TConstArrayView<uint32> PackageIndices)
+	{
+		check(CurrentContainer != nullptr);
+		check(!Tag.IsEmpty());
+		check(!PackageIndices.IsEmpty());
+
+		FOnDemandTagSetEntry& Entry = CurrentContainer->TagSets.AddDefaulted_GetRef();
+		Entry.Tag					= WriteString(Tag);
+		Entry.Count					= uint32(PackageIndices.Num());
+		Entry.Offset				= uint32(CurrentContainer->TagSetIndices.Num());
+
+		CurrentContainer->TagSetIndices.Append(PackageIndices);
+	}
+
+	FIoBuffer EndPartition(int32 Partition, FIoHash& OutHash)
+	{
+		check(CurrentContainer != nullptr);
+		check(CurrentContainer->PartitionAr.IsValid());
+
+		FLargeMemoryWriter& Ar		= *CurrentContainer->PartitionAr;
+		const uint64 PartitionSize	= Ar.TotalSize();
+
+		FOnDemandPartitionEntry& PartitionEntry = CurrentContainer->Partitions[Partition];
+		FIoBuffer OutPartition(FIoBuffer::AssumeOwnership, Ar.ReleaseOwnership(), PartitionSize);
+
+		PartitionEntry.Hash	= FIoHash::HashBuffer(OutPartition.GetView());
+		PartitionEntry.Size	= uint32(OutPartition.GetSize());
+		OutHash				= PartitionEntry.Hash;
+
+		CurrentContainer->PartitionAr.Reset();
+		CurrentContainer->CurrentPartition = INDEX_NONE;
+
+		return OutPartition;
+	}
+
+	void EndContainer(FName CompressionFormat)
+	{
+		check(CurrentContainer != nullptr);
+		CurrentContainer->CompressionFormat = CompressionFormat;
+		CurrentContainer = nullptr;
+	}
+
+	TIoStatusOr<uint64> Write(FArchive& Ar)
+	{
+		using namespace UE::IoStore::Serialization::V2;
+
+		if (Containers.IsEmpty())
+		{
+			return FIoStatusBuilder(EIoErrorCode::FileOpenFailed)
+				<< TEXT("No container(s) to serialize");
+		}
+
+		FName							CompressionFormat = NAME_None;
 		TArray<FOnDemandContainerEntry> ContainerEntries;
 		FLargeMemoryWriter				ContainerDataAr;
 		const int64						ArStart = Ar.Tell();
 
-		for (int32 ContainerIndex = 0; const UE::IoStore::FOnDemandTocContainerEntry& LegacyContainer : Toc.Containers)
+		for (int32 ContainerIndex = 0; const FContainer& Container : Containers)
 		{
-			TConstArrayView<uint32>			LegacyContainerBlockSizes = LegacyContainer.BlockSizes;
-			TConstArrayView<FIoBlockHash>	LegacyContainerBlockHashes = LegacyContainer.BlockHashes;
-			TArray<FIoChunkId>				ChunkIds;
-			TArray<FOnDemandChunkEntry>		ChunkEntries;
-			TArray<uint32>					BlockSizes;
-			TArray<FIoBlockHash>			BlockHashes;
-			TArray<FOnDemandTagSetEntry>	TagSets;
-			TArray<uint32>					TagSetIndices;
+			check(Container.ChunkIds.Num() == Container.ChunkEntries.Num());
 
 			TArray<int32> EntryIndices;
-			EntryIndices.Reserve(LegacyContainer.Entries.Num());
-			for (int32 Idx = 0; Idx < LegacyContainer.Entries.Num(); ++Idx)
+			EntryIndices.Reserve(Container.ChunkIds.Num());
+			for (int32 Idx = 0; Idx < Container.ChunkIds.Num(); ++Idx)
 			{
 				EntryIndices.Add(Idx);
 			}
 
-			EntryIndices.Sort([&LegacyContainer](int32 LHS, int32 RHS)
+			EntryIndices.Sort([&Container](int32 LHS, int32 RHS)
 			{
-				return LegacyContainer.Entries[LHS].ChunkId < LegacyContainer.Entries[RHS].ChunkId;
+				return Container.ChunkIds[LHS] < Container.ChunkIds[RHS];
 			});
 
-			for (int32 EntryIndex : EntryIndices)
+			TArray<FIoChunkId>			SortedChunkIds;
+			TArray<FOnDemandChunkEntry>	SortedChunkEntries;
+			const TArray<uint32>&		BlockSizes = Container.BlockSizes;
+			const TArray<FIoBlockHash>&	BlockHashes = Container.BlockHashes;
+
+			SortedChunkIds.Reserve(Container.ChunkIds.Num());
+			SortedChunkEntries.Reserve(Container.ChunkIds.Num());
+			for (int32 Idx : EntryIndices)
 			{
-				const FOnDemandTocEntry&		LegacyEntry = LegacyContainer.Entries[EntryIndex];
-				TConstArrayView<uint32>			LegacyBlockSizes = LegacyContainerBlockSizes.Mid(LegacyEntry.BlockOffset, LegacyEntry.BlockCount);
-				TConstArrayView<FIoBlockHash>	LegacyBlockHashes = LegacyContainerBlockHashes.Mid(LegacyEntry.BlockOffset, LegacyEntry.BlockCount);
-
-				ChunkIds.Add(LegacyEntry.ChunkId);
-
-				FOnDemandChunkBlockInfo ChunkBlockInfo =
-					FOnDemandChunkBlockInfo::FromOffsetAndCount(uint32(BlockSizes.Num()), LegacyEntry.BlockCount);
-
-				// If the chunk only has a single compression block, the size and block hash are encoded into the chunk entry
-				if (LegacyBlockSizes.Num() > 1)
-				{
-					BlockSizes.Append(LegacyBlockSizes);
-					BlockHashes.Append(LegacyBlockHashes);
-				}
-				else
-				{
-					check(!LegacyBlockSizes.IsEmpty() && !LegacyBlockHashes.IsEmpty());
-					ChunkBlockInfo = FOnDemandChunkBlockInfo::FromSizeAndHash(LegacyBlockSizes[0], LegacyBlockHashes[0]);
-				}
-
-				ChunkEntries.Add(FOnDemandChunkEntry
-				{
-					.Hash			= LegacyEntry.Hash,
-					.RawSize		= IntCastChecked<uint32>(LegacyEntry.RawSize),
-					.EncodedSize	= IntCastChecked<uint32>(LegacyEntry.EncodedSize),
-					.BlockInfo		= ChunkBlockInfo
-				});
-			}
-
-			for (const FOnDemandTocTagSet& LegacyTagSet : Toc.TagSets)
-			{
-				for (const FOnDemandTocTagSetPackageList& PkgList : LegacyTagSet.Packages)
-				{
-					if (PkgList.ContainerIndex == ContainerIndex)
-					{
-						FOnDemandTagSetEntry& TagSetEntry	= TagSets.AddDefaulted_GetRef();
-						TagSetEntry.Tag						= WriteString(LegacyTagSet.Tag);
-						TagSetEntry.Offset					= TagSetIndices.Num();
-						TagSetEntry.Count					= PkgList.PackageIndicies.Num();
-
-						TagSetIndices.Append(PkgList.PackageIndicies);
-					}
-				}
+				check(Container.ChunkIds[Idx].IsValid());
+				SortedChunkIds.Add(Container.ChunkIds[Idx]);
+				SortedChunkEntries.Add(Container.ChunkEntries[Idx]);
 			}
 
 			FOnDemandContainerEntry& ContainerEntry = ContainerEntries.AddDefaulted_GetRef();
-			ContainerEntry.ContainerId			= LegacyContainer.ContainerId;
-			ContainerEntry.ContainerName		= WriteString(LegacyContainer.ContainerName);
-			ContainerEntry.ContainerHeaderSize	= LegacyContainer.Header.Num();
-			ContainerEntry.ChunkCount			= LegacyContainer.Entries.Num();
-			ContainerEntry.BlockCount			= BlockSizes.Num();
-			ContainerEntry.BlockSize			= Toc.Header.BlockSize;
-			ContainerEntry.TagSetCount			= TagSets.Num();
-			ContainerEntry.TagSetIndicesCount	= TagSetIndices.Num();
-			ContainerEntry.UTocHash				= LegacyContainer.UTocHash;
-			ContainerEntry.ContainerFlags		= Toc.Header.Flags;
-			ContainerEntry.FileContainerFlags 	= LegacyContainer.ContainerFlags;
-
-			if (LegacyContainer.EncryptionKeyGuid.IsEmpty() == false)
-			{
-				ensure(FGuid::Parse(LegacyContainer.EncryptionKeyGuid, ContainerEntry.EncryptionKeyGuid));
-			}
+			ContainerEntry.ContainerId			= Container.Id;
+			ContainerEntry.ContainerName		= WriteString(Container.Name);
+			ContainerEntry.ContainerHeaderSize	= uint32(Container.Header.GetSize());
+			ContainerEntry.EncryptionKeyGuid	= Container.EncryptionKeyGuid;
+			ContainerEntry.ChunkCount			= Container.ChunkIds.Num();
+			ContainerEntry.BlockCount			= Container.BlockSizes.Num();
+			ContainerEntry.BlockSize			= Container.CompressionBlockSize; 
+			ContainerEntry.TagSetCount			= Container.TagSets.Num();
+			ContainerEntry.TagSetIndicesCount	= Container.TagSetIndices.Num();
+			ContainerEntry.UTocHash				= Container.UTocHash;
+			ContainerEntry.ContainerFlags		= uint32(Container.ContainerFlags);
+			ContainerEntry.FileContainerFlags 	= Container.FileContainerFlags;
+			ContainerEntry.PartitionCount		= uint32(Container.Partitions.Num());
 
 			ContainerEntry.DataOffset = IntCastChecked<uint32>(ContainerDataAr.Tell());
 			{
-				ContainerDataAr.Serialize(ChunkIds.GetData(), ChunkIds.GetTypeSize() * ChunkIds.Num());
-				ContainerDataAr.Serialize(ChunkEntries.GetData(), ChunkEntries.GetTypeSize() * ChunkEntries.Num());
-				ContainerDataAr.Serialize((void*)BlockSizes.GetData(), BlockSizes.GetTypeSize() * BlockSizes.Num());
-				ContainerDataAr.Serialize((void*)BlockHashes.GetData(), BlockHashes.GetTypeSize() * BlockHashes.Num());
-				ContainerDataAr.Serialize(TagSets.GetData(), TagSets.GetTypeSize() * TagSets.Num());
-				ContainerDataAr.Serialize(TagSetIndices.GetData(), TagSetIndices.GetTypeSize() * TagSetIndices.Num());
-				ContainerDataAr.Serialize((void*)LegacyContainer.Header.GetData(), LegacyContainer.Header.Num());
+				SerializeArrayData(ContainerDataAr, Container.Partitions);
+				SerializeArrayData(ContainerDataAr, SortedChunkIds);
+				SerializeArrayData(ContainerDataAr, SortedChunkEntries);
+				SerializeArrayData(ContainerDataAr, BlockSizes);
+				SerializeArrayData(ContainerDataAr, BlockHashes);
+				SerializeArrayData(ContainerDataAr, Container.TagSets);
+				SerializeArrayData(ContainerDataAr, Container.TagSetIndices);
+				ContainerDataAr.Serialize((void*)Container.Header.GetData(), Container.Header.GetSize());
 			}
 			ContainerEntry.DataSize = IntCastChecked<uint32>(ContainerDataAr.Tell()) - ContainerEntry.DataOffset;
 
-			ContainerIndex++;
+			if (Container.CompressionFormat != NAME_None)
+			{
+				check(CompressionFormat == NAME_None || CompressionFormat == Container.CompressionFormat);
+				if (CompressionFormat == NAME_None)
+				{
+					CompressionFormat = Container.CompressionFormat;
+				}
+			}
 		}
 
-		V1::FOnDemandTocHeader Header;
+		V2::FOnDemandTocHeader Header;
 		Header.EpochTimestamp		= FDateTime::Now().ToUnixTimestamp();
-		Header.BuildVersion			= WriteString(Toc.Meta.BuildVersion);
-		Header.TargetPlatform		= WriteString(Toc.Meta.TargetPlatform);
-		Header.ChunksDirectory		= WriteString(Toc.Header.ChunksDirectory);
-		Header.HostGroupName		= WriteString(Toc.Header.HostGroupName);
-		Header.CompressionFormat	= WriteString(Toc.Header.CompressionFormat);
-		Header.ContainerCount		= Toc.Containers.Num();
+		Header.BuildVersion			= WriteString(Metadata.BuildVersion);
+		Header.TargetPlatform		= WriteString(Metadata.TargetPlatform);
+		Header.ChunksDirectory		= WriteString(Metadata.ChunksDirectory);
+		Header.HostGroupName		= WriteString(Metadata.HostGroupName);
+		Header.CompressionFormat	= WriteString(CompressionFormat.ToString());
+		Header.ContainerCount		= Containers.Num();
 		Header.StringTableLen		= StringTableLen;
 
 		Ar.Serialize(&Header, sizeof(FOnDemandTocHeader));
@@ -288,9 +430,12 @@ private:
 
 	using FLookup = TMap<FUtf8StringView, FOnDemandStringEntry>;
 
-	FLookup						StringToEntry;
-	TChunkedArray<FUtf8String>	StringTable;
-	int32						StringTableLen = 0;
+	FLookup								StringToEntry;
+	TChunkedArray<FUtf8String>			StringTable;
+	TChunkedArray<FContainer>			Containers;
+	FMetadata							Metadata;
+	FContainer*							CurrentContainer = nullptr;
+	int32								StringTableLen = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -314,12 +459,95 @@ FOnDemandTocWriter& FOnDemandTocWriter::operator=(FOnDemandTocWriter&& Other)
 	return *this;
 }
 
-TIoStatusOr<uint64> FOnDemandTocWriter::Write(const UE::IoStore::FOnDemandToc& Toc, FArchive& Ar)
+bool FOnDemandTocWriter::IsEmpty() const
 {
-	return Impl->Write(Toc, Ar);
+	return !Impl.IsValid() || Impl->IsEmpty();
 }
 
-TIoStatusOr<uint64> FOnDemandTocWriter::Write(const UE::IoStore::FOnDemandToc& Toc, const FString& Filename)
+void FOnDemandTocWriter::SetMetadata(const FString& BuildVersion, const FString& TargetPlatform)
+{
+	check(Impl.IsValid());
+	Impl->SetMetadata(BuildVersion, TargetPlatform);
+}
+
+void FOnDemandTocWriter::SetHostGroup(const FString& HostGroupName)
+{
+	check(Impl.IsValid());
+	Impl->SetHostGroup(HostGroupName);
+}
+
+void FOnDemandTocWriter::SetChunksDirectory(const FString& ChunksDirectory)
+{
+	check(Impl.IsValid());
+	Impl->SetChunksDirectory(ChunksDirectory);
+}
+
+void FOnDemandTocWriter::BeginContainer(
+	const FString& ContainerName,
+	const FIoContainerId& ContainerId,
+	const FIoHash& UTocHash,
+	const FGuid& EncryptionKeyGuid,
+	uint32 CompressionBlockSize,
+	uint32 FileContainerFlags,
+	EOnDemandContainerEntryFlags ContainerFlags,
+	FIoBuffer ContainerHeader)
+{
+	check(Impl.IsValid());
+	Impl->BeginContainer(
+		ContainerName,
+		ContainerId,
+		UTocHash,
+		EncryptionKeyGuid,
+		CompressionBlockSize,
+		FileContainerFlags,
+		ContainerFlags,
+		ContainerHeader);
+}
+
+int32 FOnDemandTocWriter::BeginPartition()
+{
+	check(Impl.IsValid());
+	return Impl->BeginPartition();
+}
+
+uint64 FOnDemandTocWriter::AddChunk(
+	int32 Partition,
+	const FIoChunkId& ChunkId,
+	FIoBuffer EncodedChunk,
+	TConstArrayView<uint32> BlockSizes,
+	TConstArrayView<FIoBlockHash> BlockHashes,
+	uint64 RawChunkSize)
+{
+	check(Partition >= 0);
+	check(Impl.IsValid());
+	return Impl->AddChunk(Partition, ChunkId, EncodedChunk, BlockSizes, BlockHashes, RawChunkSize);
+}
+
+void FOnDemandTocWriter::AddTagSet(FStringView Tag, TConstArrayView<uint32> PackageIndices)
+{
+	check(Impl.IsValid());
+	Impl->AddTagSet(Tag, PackageIndices);
+}
+
+FIoBuffer FOnDemandTocWriter::EndPartition(int32 Partition, FIoHash& OutHash)
+{
+	check(Partition >= 0);
+	check(Impl.IsValid());
+	return Impl->EndPartition(Partition, OutHash);
+}
+
+void FOnDemandTocWriter::EndContainer(FName CompressionFormat)
+{
+	check(Impl.IsValid());
+	Impl->EndContainer(CompressionFormat);
+}
+
+TIoStatusOr<uint64> FOnDemandTocWriter::Write(FArchive& Ar)
+{
+	return Impl->Write(Ar);
+}
+
+TIoStatusOr<uint64> FOnDemandTocWriter::Write(const FString& Filename)
 {
 	TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(*Filename));
 	if (Ar.IsValid() == false)
@@ -328,7 +556,7 @@ TIoStatusOr<uint64> FOnDemandTocWriter::Write(const UE::IoStore::FOnDemandToc& T
 			<< TEXT("Failed to open '") << Filename << TEXT("'");
 	}
 
-	return Impl->Write(Toc, *Ar);
+	return Impl->Write(*Ar);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -564,198 +792,281 @@ TIoStatusOr<FOnDemandTocReader> FOnDemandTocReader::Read(const FString& Filename
 
 } // V1 
 
-///////////////////////////////////////////////////////////////////////////////
-#if WITH_IOSTORE_ONDEMAND_TESTS
-
-class FTmpDirectoryScope
+////////////////////////////////////////////////////////////////////////////////
+namespace V2
 {
-public:
-	explicit FTmpDirectoryScope(const FString& InDir)
-		: Ifm(IFileManager::Get())
-		, Dir(InDir)
-	{
-		const bool bTree			= true;
-		const bool bRequireExists	= false;
-		Ifm.DeleteDirectory(*Dir, bRequireExists, bTree);
-		Ifm.MakeDirectory(*Dir, bTree);
-	}
 
-	~FTmpDirectoryScope()
-	{
-		const bool bTree			= true;
-		const bool bRequireExists	= false;
-		Ifm.DeleteDirectory(*Dir, bRequireExists, bTree);
-	}
-private:
-	IFileManager& Ifm;
-	FString Dir;
-};
-
-TEST_CASE("IoStore::OnDemand::Serialization::TOC::V1", "[IoStoreOnDemand][Serialization]")
+FOnDemandTocReader::FOnDemandTocReader(const FString& InFilename, FIoBuffer InBuffer)
+	: Filename(InFilename)
+	, Buffer(InBuffer)
 {
-	using namespace UE::IoStore::Serialization;
-	using namespace UE::IoStore::Serialization::V1;
-
-	const FString TestBaseDir = "TocTestTmpDir";
-
-	SECTION("SetBlockInfoFromOffsetAndCount")
-	{
-		const FOnDemandChunkBlockInfo Nfo = FOnDemandChunkBlockInfo::FromOffsetAndCount(46, 2);
-		CHECK(Nfo.Size() == 0);
-		CHECK(Nfo.Hash() == 0);
-		CHECK(Nfo.Offset() == 46);
-		CHECK(Nfo.Count() == 2);
-	}
-
-	SECTION("SetBlockInfoFromSizeAndHash")
-	{
-		const FOnDemandChunkBlockInfo Nfo = FOnDemandChunkBlockInfo::FromSizeAndHash(46, 2);
-		CHECK(Nfo.Size() == 46);
-		CHECK(Nfo.Hash() == 2);
-		CHECK(Nfo.Offset() == ~uint32(0));
-		CHECK(Nfo.Count() == 1);
-	}
-
-	SECTION("ConvertFromLegacyToc")
-	{
-		const FString TocFilePath = TestBaseDir / TEXT("test.uondemandtoc");
-		FTmpDirectoryScope _(TestBaseDir);
-		UE::IoStore::FOnDemandToc LegacyToc;
-
-		// Create a legacy TOC
-		{
-			auto AddEntry = [](FOnDemandTocContainerEntry& Container, FOnDemandTocEntry Entry)
-			{
-				check(Entry.BlockCount > 0);
-				Entry.BlockOffset = Container.BlockSizes.Num();
-				for (uint32 Idx = 0; Idx < Entry.BlockCount; ++Idx)
-				{
-					Container.BlockSizes.Add(Idx + 1);
-					Container.BlockHashes.Add(Idx + 1);
-				}
-				Container.Entries.Add(Entry);
-			};
-
-			LegacyToc.Header.BlockSize = 64 << 10;
-			LegacyToc.Header.CompressionFormat = TEXT("Oodle");
-			LegacyToc.Header.ChunksDirectory = TEXT("iostore/test");
-			LegacyToc.Header.HostGroupName = TEXT("myhost");
-
-			FOnDemandTocContainerEntry& Container = LegacyToc.Containers.AddDefaulted_GetRef();
-			Container.ContainerName = TEXT("test");
-			Container.ContainerId = FIoContainerId::FromName(FName(*Container.ContainerName));
-
-			AddEntry(Container, FOnDemandTocEntry
-			{
-				.ChunkId	= CreatePackageDataChunkId(FPackageId::FromName(FName(TEXT("MyAssetA")))),
-				.RawSize	= 42,
-				.BlockCount = 1
-			});
-			AddEntry(Container, FOnDemandTocEntry
-			{
-				.ChunkId	= CreatePackageDataChunkId(FPackageId::FromName(FName(TEXT("MyAssetB")))),
-				.RawSize	= 42,
-				.BlockCount = 2
-			});
-			AddEntry(Container, FOnDemandTocEntry
-			{
-				.ChunkId	= CreatePackageDataChunkId(FPackageId::FromName(FName(TEXT("MyAssetC")))),
-				.RawSize	= 42,
-				.BlockCount = 3
-			});
-
-			FOnDemandTocTagSet& TagSet = LegacyToc.TagSets.AddDefaulted_GetRef();
-			TagSet.Tag = TEXT("TheTag");
-			FOnDemandTocTagSetPackageList& List = TagSet.Packages.AddDefaulted_GetRef();
-			List.ContainerIndex = 0;
-			List.PackageIndicies.Add(1);
-		}
-
-		// Serialize the legacy TOC to the latest format
-		{
-
-			FOnDemandTocWriter Writer;
-			TIoStatusOr<uint64> Status = Writer.Write(LegacyToc, TocFilePath);
-			CHECK(Status.IsOk());
-		}
-
-		// Assert
-		FOnDemandTocReader Reader = FOnDemandTocReader::Read(TocFilePath).ConsumeValueOrDie();
-		CHECK(FString(Reader.ChunksDirectory()) == LegacyToc.Header.ChunksDirectory);
-		CHECK(FString(Reader.CompressionFormat()) == LegacyToc.Header.CompressionFormat);
-		CHECK(FString(Reader.HostGroupName()) == LegacyToc.Header.HostGroupName);
-
-		for (int32 ContainerIndex = 0; const FOnDemandTocContainerEntry& LegacyContainer : LegacyToc.Containers)
-		{
-			TConstArrayView<uint32>			LegacyContainerBlockSizes = LegacyContainer.BlockSizes;
-			TConstArrayView<FIoBlockHash>	LegacyContainerBlockHashes = LegacyContainer.BlockHashes;
-
-			const FOnDemandContainerEntry& ContainerEntry = Reader.Containers()[ContainerIndex];
-
-			FOnDemandTocStorage Storage;
-			FOnDemandContainerTocView Container =
-				Reader.ReadContainer(ContainerEntry, Storage, EOnDemandTocReaderOptions::None)
-					.ConsumeValueOrDie();
-
-			// Check header
-			CHECK(FString(Container.Header.ContainerName()) == LegacyContainer.ContainerName);
-			CHECK(Container.Header.ContainerId() == LegacyContainer.ContainerId);
-			CHECK(Container.Header.BlockSize() == LegacyToc.Header.BlockSize);
-
-			// Check entries
-			for (const FOnDemandTocEntry& LegacyEntry : LegacyContainer.Entries)
-			{
-				const int32 EntryIndex = Algo::LowerBound(Container.ChunkIds, LegacyEntry.ChunkId);
-				CHECK(EntryIndex != INDEX_NONE);
-				CHECK(EntryIndex < Container.ChunkIds.Num());
-
-				const FOnDemandChunkEntry& Entry = Container.ChunkEntries[EntryIndex];
-				CHECK(Entry.RawSize == LegacyEntry.RawSize);
-				CHECK(Entry.BlockInfo.Count() == LegacyEntry.BlockCount);
-
-				// Check compression block size and hash
-				TConstArrayView<uint32> LegacyBlockSizes = LegacyContainerBlockSizes.Mid(LegacyEntry.BlockOffset, LegacyEntry.BlockCount);
-				TConstArrayView<uint32> BlockSizes = Entry.BlockInfo.Count() > 1
-					? Container.BlockSizes.Mid(Entry.BlockInfo.Offset(), Entry.BlockInfo.Count())
-					: TConstArrayView<uint32>(Entry.BlockInfo.Data(), 1);
-				
-				for (int32 Idx = 0; Idx < BlockSizes.Num(); ++Idx)
-				{
-					CHECK(BlockSizes[Idx] == LegacyBlockSizes[Idx]);
-				}
-
-				TConstArrayView<uint32> LegacyBlockHashes = LegacyContainerBlockHashes.Mid(LegacyEntry.BlockOffset, LegacyEntry.BlockCount);
-				TConstArrayView<uint32> BlockHashes = Entry.BlockInfo.Count() > 1
-					? Container.BlockHashes.Mid(Entry.BlockInfo.Offset(), Entry.BlockInfo.Count())
-					: TConstArrayView<uint32>(Entry.BlockInfo.Data() + 1, 1);
-				
-				for (int32 Idx = 0; Idx < BlockSizes.Num(); ++Idx)
-				{
-					CHECK(BlockHashes[Idx] == LegacyBlockHashes[Idx]);
-				}
-
-				// Check tags
-				for (const FOnDemandTagSetEntry& TagEntry : Container.TagSets)
-				{
-					FString TagName = FString(Container.Header.GetString(TagEntry.Tag));
-					const FOnDemandTocTagSet* LegacyTagSet = Algo::FindBy(LegacyToc.TagSets, TagName, &FOnDemandTocTagSet::Tag);
-					CHECK(LegacyTagSet != nullptr);
-					const FOnDemandTocTagSetPackageList* List = Algo::FindBy(LegacyTagSet->Packages, ContainerIndex, &FOnDemandTocTagSetPackageList::ContainerIndex);
-					CHECK(List != nullptr);
-
-					TConstArrayView<uint32> Indices = Container.TagSetIndices.Mid(TagEntry.Offset, TagEntry.Count);
-					for (int32 Idx = 0; Idx < Indices.Num(); ++Idx)
-					{
-						CHECK(Indices[Idx] == List->PackageIndicies[Idx]);
-					}
-				}
-			}
-
-			ContainerIndex++;
-		}
-	}
+	Header = reinterpret_cast<const FOnDemandTocHeader*>(Buffer.GetData());
+	StringTable = reinterpret_cast<const UTF8CHAR*>(Header + 1);
+	ContainerEntries = MakeArrayView(
+		reinterpret_cast<const FOnDemandContainerEntry*>(StringTable + Header->StringTableLen), Header->ContainerCount);
 }
 
-#endif // WITH_IOSTORE_ONDEMAND_TESTS
+FUtf8StringView FOnDemandTocReader::GetString(FOnDemandStringEntry StringEntry) const
+{
+	return FUtf8StringView(StringTable + StringEntry.Offset, StringEntry.Len);
+}
+
+TIoStatusOr<FOnDemandContainerTocView> FOnDemandTocReader::ReadContainer(
+	const FOnDemandContainerEntry& Container,
+	FOnDemandTocStorage& Storage,
+	EOnDemandTocReaderOptions Options) const
+{
+	const FOnDemandContainerEntry* Existing = Algo::FindByPredicate(
+		ContainerEntries, [&Container](const FOnDemandContainerEntry& Entry) { return &Entry == &Container; });
+
+	if (Existing == nullptr)
+	{
+		return FIoStatus(EIoErrorCode::NotFound);
+	}
+
+	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+
+	const int64 ContainerDataOffset = sizeof(FOnDemandTocHeader)
+		+ (Header->StringTableLen * sizeof(UTF8CHAR))
+		+ (Header->ContainerCount * sizeof(FOnDemandContainerEntry))
+		+ Container.DataOffset;
+
+	const int64 ContainerDataSize = int64(Container.DataSize) - int64(Container.ContainerHeaderSize);
+	if (ContainerDataSize <= 0)
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+			<< TEXT("Unexpected container data size in '")
+			<< Filename << TEXT("'");
+	}
+
+	const bool bMemoryMap = FPlatformProperties::SupportsMemoryMappedFiles()
+		&& EnumHasAnyFlags(Options, EOnDemandTocReaderOptions::MemoryMap);
+
+	if (bMemoryMap)
+	{
+		FOpenMappedResult OpenResult = Ipf.OpenMappedEx(*Filename);
+		if (OpenResult.HasError() == false)
+		{
+			TUniquePtr<IMappedFileHandle> MappedFile = OpenResult.StealValue();
+			TUniquePtr<IMappedFileRegion> Region(MappedFile->MapRegion(ContainerDataOffset, ContainerDataSize));
+
+			if (Region.IsValid())
+			{
+				Storage = FOnDemandTocStorage(Buffer, MoveTemp(MappedFile), MoveTemp(Region));
+			}
+		}
+	}
+
+	FFileOpenResult OpenResult = Ipf.OpenRead(*Filename, IPlatformFile::EOpenReadFlags::None);
+	if (OpenResult.HasError())
+	{
+		FFileSystemError& Error = OpenResult.GetError();
+		return FIoStatusBuilder(EIoErrorCode::FileOpenFailed)
+			<< TEXT("Failed to open '") << Filename << TEXT("' reason: ")
+			<< Error.GetMessage();
+	}
+
+	TUniquePtr<IFileHandle> FileHandle = OpenResult.StealValue();
+	if (Storage.IsEmpty())
+	{
+		if (FileHandle->Seek(ContainerDataOffset) == false)
+		{
+			return FIoStatusBuilder(EIoErrorCode::FileSeekFailed)
+				<< TEXT("Failed to seek to container data in '") << Filename << TEXT("'");
+		}
+
+		FIoBuffer ContainerData(ContainerDataSize);
+		if (FileHandle->Read(ContainerData.GetData(), ContainerData.GetSize()) == false)
+		{
+			return FIoStatusBuilder(EIoErrorCode::ReadError)
+				<< TEXT("Failed to read container data in '") << Filename << TEXT("'");
+		}
+
+		Storage = FOnDemandTocStorage(Buffer, ContainerData);
+	}
+
+	const int64 ContainerHeaderOffset = ContainerDataOffset + ContainerDataSize;
+	if (FileHandle->Seek(ContainerHeaderOffset) == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::FileSeekFailed)
+			<< TEXT("Failed to seek to container header in '") << Filename << TEXT("'");
+	}
+
+	// The container header is currently copied into a separate buffer
+	FIoBuffer ContainerHeaderChunk(Container.ContainerHeaderSize);
+	if (FileHandle->Read(ContainerHeaderChunk.GetData(), ContainerHeaderChunk.GetSize()) == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::ReadError)
+			<< TEXT("Failed to read container header in '") << Filename << TEXT("'");
+	}
+
+	FMemoryView ContainerData = Storage.GetView();
+	FOnDemandContainerTocView View;
+	View.Header = FOnDemandContainerTocHeaderView(Header, StringTable, &Container);
+
+	View.PartitionEntries = MakeArrayView(reinterpret_cast<const FOnDemandPartitionEntry*>(ContainerData.GetData()), Container.PartitionCount);
+	ContainerData += View.PartitionEntries.NumBytes();
+
+	View.ChunkIds = MakeArrayView(reinterpret_cast<const FIoChunkId*>(ContainerData.GetData()), Container.ChunkCount);
+	ContainerData += View.ChunkIds.NumBytes();
+
+	View.ChunkEntries = MakeArrayView(reinterpret_cast<const FOnDemandChunkEntry*>(ContainerData.GetData()), Container.ChunkCount);
+	ContainerData += View.ChunkEntries.NumBytes();
+
+	View.BlockSizes = MakeArrayView(reinterpret_cast<const uint32*>(ContainerData.GetData()), Container.BlockCount);
+	ContainerData += View.BlockSizes.NumBytes();
+
+	View.BlockHashes = MakeArrayView(reinterpret_cast<const FIoBlockHash*>(ContainerData.GetData()), Container.BlockCount);
+	ContainerData += View.BlockHashes.NumBytes();
+
+	View.TagSets = MakeArrayView(reinterpret_cast<const FOnDemandTagSetEntry*>(ContainerData.GetData()), Container.TagSetCount);
+	ContainerData += View.TagSets.NumBytes();
+
+	View.TagSetIndices = MakeArrayView(reinterpret_cast<const uint32*>(ContainerData.GetData()), Container.TagSetIndicesCount);
+	ContainerData += View.TagSetIndices.NumBytes();
+
+	if (ContainerData.IsEmpty() == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+			<< TEXT("Unexpected container data size in '") << Filename << TEXT("'");
+	}
+
+	View.ContainerHeaderChunk = MoveTemp(ContainerHeaderChunk);
+
+	return View;
+}
+
+TIoStatusOr<FOnDemandTocReader> FOnDemandTocReader::Read(const FString& Filename)
+{
+	IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
+
+	FFileOpenResult OpenResult = Ipf.OpenRead(*Filename, IPlatformFile::EOpenReadFlags::None);
+	if (OpenResult.HasError())
+	{
+		FFileSystemError& Error = OpenResult.GetError();
+		return FIoStatusBuilder(EIoErrorCode::FileOpenFailed)
+			<< TEXT("Failed to open '") << Filename << TEXT("' reason: ")
+			<< Error.GetMessage();
+	}
+
+	TUniquePtr<IFileHandle> FileHandle = OpenResult.StealValue();
+
+	FOnDemandTocHeader Header;
+	if (FileHandle->Read(reinterpret_cast<uint8*>(&Header), sizeof(FOnDemandTocHeader)) == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::ReadError)
+			<< TEXT("Failed to read container TOC header from '") << Filename << TEXT("'");
+	}
+
+	if (Header.Signature.IsValid() == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+			<< TEXT("Invalid TOC signature found in '") << Filename << TEXT("'");
+	}
+
+	if (Header.Version.IsValid() == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+			<< TEXT("Invalid TOC version found in '") << Filename << TEXT("'");
+	}
+
+	if (Header.Version.Major != uint16(EOnDemandTocMajorVersion::Latest) || Header.Version.Minor != uint16(EOnDemandTocMinorVersion::Latest))
+	{
+		return FIoStatusBuilder(EIoErrorCode::InvalidParameter)
+			<< TEXT("Unsupported TOC version found in '") << Filename << TEXT("'");
+	}
+
+	const int64 TotalHeaderSize =
+		int64(sizeof(FOnDemandTocHeader)) +
+		int64((sizeof(UTF8CHAR) * Header.StringTableLen)) +
+		int64((sizeof(FOnDemandContainerEntry) * Header.ContainerCount));
+
+	if ((TotalHeaderSize < int64(sizeof(FOnDemandTocHeader))) || (TotalHeaderSize >= FileHandle->Size()))
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+			<< TEXT("TOC header size greater than file size in '") << Filename << TEXT("'");
+	}
+
+	FIoBuffer Buffer(TotalHeaderSize);
+	FMutableMemoryView BufferView = Buffer.GetMutableView();
+	FMemory::Memcpy(BufferView.GetData(), &Header, sizeof(FOnDemandTocHeader));
+	BufferView += sizeof(FOnDemandTocHeader);
+
+	if (FileHandle->Read(reinterpret_cast<uint8*>(BufferView.GetData()), BufferView.GetSize()) == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::ReadError)
+			<< TEXT("Failed to read container TOC header from '") << Filename << TEXT("'");
+	}
+
+	if (FileHandle->Seek(FileHandle->Size() - int64(sizeof(FOnDemandTocFooter))) == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::FileSeekFailed)
+			<< TEXT("Failed to seek to container TOC footer in '") << Filename << TEXT("'");
+	}
+
+	FOnDemandTocFooter Footer;
+	if (FileHandle->Read(reinterpret_cast<uint8*>(&Footer), sizeof(FOnDemandTocFooter)) == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::ReadError)
+			<< TEXT("Failed to read container TOC footer from '") << Filename << TEXT("'");
+	}
+
+	if (Footer.Signature.IsValid() == false)
+	{
+		return FIoStatusBuilder(EIoErrorCode::CorruptToc)
+			<< TEXT("Invalid TOC footer signature found in '") << Filename << TEXT("'");
+	}
+
+	return FOnDemandTocReader(Filename, Buffer);
+}
+
+} // V2
 
 } // UE::IoStore::Serialization
+
+////////////////////////////////////////////////////////////////////////////////
+FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::Serialization::EOnDemandContainerEntryFlags Flags)
+{
+	using namespace UE::IoStore::Serialization;
+
+	static const TCHAR* FlagText[]
+	{
+		TEXT("None"),
+		TEXT("InstallOnDemand"),
+		TEXT("StreamOnDemand"),
+	};
+
+	if (Flags == EOnDemandContainerEntryFlags::None)
+	{
+		Sb << FlagText[0];
+		return Sb;
+	}
+
+	constexpr uint32 BitCount = 1 + FMath::CountTrailingZeros(
+		static_cast<std::underlying_type_t<EOnDemandContainerEntryFlags>>(EOnDemandContainerEntryFlags::Last));
+	static_assert(UE_ARRAY_COUNT(FlagText) == BitCount + 1, "Please update flag text list");
+
+	for (int32 Idx = 0; Idx < BitCount; ++Idx)
+	{
+		const EOnDemandContainerEntryFlags FlagToTest = static_cast<EOnDemandContainerEntryFlags>(1 << Idx);
+		if (EnumHasAnyFlags(Flags, FlagToTest))
+		{
+			if (Sb.Len())
+			{
+				Sb << TEXT("|");
+			}
+			Sb << FlagText[Idx + 1];
+		}
+	}
+
+	return Sb;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FString LexToString(UE::IoStore::Serialization::EOnDemandContainerEntryFlags Flags)
+{
+	TStringBuilder<128> Sb;
+	Sb << Flags;
+	return FString::ConstructFromPtrSize(Sb.ToString(), Sb.Len());
+}
+

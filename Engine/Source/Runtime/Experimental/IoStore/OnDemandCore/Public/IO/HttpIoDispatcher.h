@@ -67,10 +67,10 @@ struct FIoHttpRange
 	[[nodiscard]] inline FIoOffsetAndLength ToOffsetAndLength() const;
 	static inline FIoHttpRange			FromOffsetAndLength(const FIoOffsetAndLength& OffsetAndLength);
 
-	[[nodiscard]] bool					operator==(const FIoHttpRange& Other)	{ return Min == Other.Min && Max == Other.Max; }
-	[[nodiscard]] bool					operator!=(const FIoHttpRange& Other)	{ return Min != Other.Min || Max != Other.Max; }
-	[[nodiscard]] FIoHttpRange			operator+(const FIoHttpRange& Other)	{ return Expand(Other); }
-	FIoHttpRange&						operator+=(const FIoHttpRange& Other)	{ return ExpandInline(Other); }
+	[[nodiscard]] bool					operator==(const FIoHttpRange& Other)	const	{ return Min == Other.Min && Max == Other.Max; }
+	[[nodiscard]] bool					operator!=(const FIoHttpRange& Other)	const	{ return Min != Other.Min || Max != Other.Max; }
+	[[nodiscard]] FIoHttpRange			operator+(const FIoHttpRange& Other)	const	{ return Expand(Other); }
+	FIoHttpRange&						operator+=(const FIoHttpRange& Other)			{ return ExpandInline(Other); }
 
 private:
 	uint32 Min = MAX_uint32;

@@ -194,8 +194,8 @@ struct FChunkMissingErrorContext
 struct FChunkHashMismatchErrorContext
 {
 	FIoChunkId	ChunkId;
-	FIoHash		ExpectedHash;
-	FIoHash		ActualHash;
+	FString		ExpectedHash;
+	FString		ActualHash;
 	UE::IoStore::EOnDemandInstallCasType CasType = UE::IoStore::EOnDemandInstallCasType::None;
 };
 
@@ -243,7 +243,6 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 	Writer.EndObject();
 }
 
-
 UE_API void SerializeForLog(FCbWriter& Writer, const FIoChunkId& ChunkId);
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -258,8 +257,8 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 	Writer.AddString(UTF8TEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkHashMismatchErrorContext>::GetErrorContextTypeNameAsString());
 	Writer.AddString(UTF8TEXTVIEW("$format"), TEXT("({CasType} CAS - ChunkId: {ChunkId}, ExpectedHash: {ExpectedHash}, ActualHash: {ActualHash})"));
 	Writer.AddString(UTF8TEXTVIEW("ChunkId"), LexToString(Ctx.ChunkId));
-	Writer.AddString(UTF8TEXTVIEW("ExpectedHash"), LexToString(Ctx.ExpectedHash));
-	Writer.AddString(UTF8TEXTVIEW("ActualHash"), LexToString(Ctx.ActualHash));
+	Writer.AddString(UTF8TEXTVIEW("ExpectedHash"), Ctx.ExpectedHash);
+	Writer.AddString(UTF8TEXTVIEW("ActualHash"), Ctx.ActualHash);
 	Writer.AddString(UTF8TEXTVIEW("CasType"), LexToString(Ctx.CasType));
 	Writer.EndObject();
 }

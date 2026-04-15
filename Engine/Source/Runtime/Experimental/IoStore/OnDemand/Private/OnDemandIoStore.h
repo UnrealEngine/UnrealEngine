@@ -58,10 +58,13 @@ enum class EOnDemandContainerFlags : uint8
 ENUM_CLASS_FLAGS(EOnDemandContainerFlags);
 
 ///////////////////////////////////////////////////////////////////////////////
-using FOnDemandChunkEntry				= UE::IoStore::Serialization::V1::FOnDemandChunkEntry;
-using FOnDemandTagSet					= UE::IoStore::Serialization::V1::FOnDemandTagSetEntry;
+using FOnDemandPartitionEntry			= UE::IoStore::Serialization::V2::FOnDemandPartitionEntry;
+using FOnDemandChunkEntry				= UE::IoStore::Serialization::V2::FOnDemandChunkEntry;
+using FOnDemandTagSet					= UE::IoStore::Serialization::V2::FOnDemandTagSetEntry;
 using FOnDemandTocStorage				= UE::IoStore::Serialization::FOnDemandTocStorage;
-using FOnDemandContainerTocHeaderView	= UE::IoStore::Serialization::V1::FOnDemandContainerTocHeaderView;
+using FOnDemandContainerTocHeaderView	= UE::IoStore::Serialization::V2::FOnDemandContainerTocHeaderView;
+using FOnDemandPartitionHash			= UE::IoStore::Serialization::V2::FOnDemandPartitionHash;
+using FOnDemandChunkHash				= UE::IoStore::Serialization::V2::FOnDemandChunkHash;
 
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandChunkEntryReferences
@@ -105,6 +108,7 @@ struct FOnDemandContainer
 	FSharedContainerHeader					Header;
 	FIASHostGroup							HostGroup;
 	FString									MountId;
+	TConstArrayView<FOnDemandPartitionEntry> PartitionEntries;
 	TConstArrayView<FIoChunkId>				ChunkIds;
 	TConstArrayView<FOnDemandChunkEntry> 	ChunkEntries;
 	TConstArrayView<uint32>					BlockSizes;
@@ -209,12 +213,13 @@ FAnsiString FOnDemandContainer::GetTestUrl()
 	}
 
 	TAnsiStringBuilder<41> HashString;
-	HashString << ChunkEntries[0].Hash;
+	HashString << PartitionEntries[ChunkEntries[0].PartitionIndex].Hash;
 
 	TAnsiStringBuilder<256> Url;
-	Url << "/" << RelativeUrl.GetView()
+	Url << RelativeUrl.GetView()
 		<< "/" << HashString.ToView().Left(2)
-		<< "/" << HashString << ANSITEXTVIEW(".iochunk");
+		<< "/" << HashString
+		<< UE::IoStore::Serialization::FOnDemandFileExt::Partition;
 
 	return Url.ToString();
 }
@@ -230,7 +235,9 @@ struct FOnDemandChunkInfo
 												: SharedContainer(MoveTemp(Other.SharedContainer))
 												, Entry(Other.Entry) { }
 
-	const									FIoHash& Hash() const { return Entry.Hash; }
+	const FOnDemandChunkHash&				Hash() const { return Entry.Hash; }
+	const FIoHash&							PartitionHash() const { return SharedContainer->PartitionEntries[Entry.PartitionIndex].Hash; }
+	uint32									PartitionOffset() const { return Entry.PartitionOffset; }
 	uint32									RawSize() const { return Entry.RawSize; }
 	uint32									EncodedSize() const { return Entry.EncodedSize; }
 	uint32									DiskSize() const { return Entry.GetDiskSize(); }
@@ -279,7 +286,7 @@ TConstArrayView<FIoBlockHash> FOnDemandChunkInfo::BlockHashes() const
 		? TConstArrayView<FIoBlockHash>()
 		: Entry.BlockInfo.Count() > 1
 			? TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + Entry.BlockInfo.Offset(), Entry.BlockInfo.Count())
-			: TConstArrayView<uint32>(Entry.BlockInfo.Data() + 1, 1);
+			: TConstArrayView<FIoBlockHash>(Entry.BlockInfo.Data() + 1, 1);
 }
 
 const FIASHostGroup& FOnDemandChunkInfo::HostGroup() const
