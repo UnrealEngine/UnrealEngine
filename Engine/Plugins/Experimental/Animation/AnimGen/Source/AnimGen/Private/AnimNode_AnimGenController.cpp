@@ -58,7 +58,16 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 	// Controller has changed so reset internal state
 
-	if (Controller != ActiveController || !PoseState.IsValid())
+	if (Controller != ActiveController || 
+		!PoseState.IsValid() || 
+		PoseVectorSize != ActiveController->AutoEncoder->GetPoseVectorSize() ||
+		EncodedPoseVectorSize != ActiveController->AutoEncoder->GetEncodingSize() ||
+		ControlSchemaHash != UE::Learning::Observation::GetSchemaObjectsCompatibilityHash(
+			ActiveController->ControlSchema.ObservationSchema->Schema, 
+			ActiveController->ControlSchemaElement.SchemaElement) ||
+		ControlVectorSize != ActiveController->ControlSchema.ObservationSchema->Schema.GetObservationVectorSize(ActiveController->ControlSchemaElement.SchemaElement) ||
+		EncodedControlVectorSize != ActiveController->ControlSchema.ObservationSchema->Schema.GetEncodedVectorSize(ActiveController->ControlSchemaElement.SchemaElement) ||
+		ControlDistributionVectorSize != ActiveController->ControlSchema.ObservationSchema->Schema.GetObservationDistributionVectorSize(ActiveController->ControlSchemaElement.SchemaElement))
 	{
 		// Update Active Controller
 
@@ -70,6 +79,7 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		const FAnimGenControlSchemaElement& ControlSchemaElement = ActiveController->ControlSchemaElement;
 		check(ControlSchema.ObservationSchema.IsValid() && ControlSchema.ObservationSchema->Schema.IsValid(ControlSchemaElement.SchemaElement));
 
+		ControlSchemaHash = UE::Learning::Observation::GetSchemaObjectsCompatibilityHash(ControlSchema.ObservationSchema->Schema, ControlSchemaElement.SchemaElement);
 		ControlVectorSize = ControlSchema.ObservationSchema->Schema.GetObservationVectorSize(ControlSchemaElement.SchemaElement);
 		EncodedControlVectorSize = ControlSchema.ObservationSchema->Schema.GetEncodedVectorSize(ControlSchemaElement.SchemaElement);
 		ControlDistributionVectorSize = ControlSchema.ObservationSchema->Schema.GetObservationDistributionVectorSize(ControlSchemaElement.SchemaElement);
