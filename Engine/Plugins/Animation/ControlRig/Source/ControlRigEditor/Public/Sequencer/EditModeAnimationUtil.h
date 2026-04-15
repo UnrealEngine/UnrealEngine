@@ -4,17 +4,25 @@
 
 #include "Containers/Map.h"
 #include "Containers/Set.h"
+#include "Elements/Framework/TypedElementLimits.h"
 #include "Math/Transform.h"
 #include "Misc/EnumClassFlags.h"
 #include "MovieSceneSequence.h"
 
 #define UE_API CONTROLRIGEDITOR_API
 
+struct FGizmoInteractionDescription;
+class UTransformGizmo;
+enum EInputEvent : int;
+struct FInputDeviceRay;
+struct FKey;
+class FEditorViewportClient;
+class FEditorModeTools;
 class FControlRigInteractionScope;
 class ISequencer;
 class UAnimationAuthoringSettings;
 class UControlRig;
-
+class HHitProxy;
 struct FRigControlElement;
 struct FControlRigInteractionTransformContext;
 
@@ -162,6 +170,98 @@ private:
 	TransformConstraintUtil::FConstraintsInteractionCache& ConstraintsCache;
 };
 
+	
+/**
+ * FDirectControl manages direct viewport click-and-drag control interactions by attaching to the default transform
+ * gizmo's pre and post-interaction delegates.
+ * It supports the three EClickAndDragBehavior modes:
+ *	- Disabled (no action)
+ *	- TransientSelection (auto-unselects on release)
+ *	- and PersistentSelection (replaces the current selection on drag)
+ */
+	
+struct FDirectControl
+{
+	~FDirectControl();
+	
+	// Binds to the given editor mode tools (stores a weak reference and attaches to gizmo's interaction delegates).
+	void Bind(FEditorModeTools* InModeTools);
+	
+	// Removes all delegates and resets all states.
+	void UnBind();
+	
+	// Optional extra filter (return false to reject a hit proxy from triggering selection).
+	TFunction<bool (HHitProxy*)> HitProxyFilterFunction;
+	
+	// Set externally to indicate the transform was modified during the current interaction.
+	bool bHasTransformChanged = false;
+	
+	// Optional function returning the active sequencer (if any).
+	TFunction<TSharedPtr<ISequencer>()> SequencerFunction;
+
+	// Clears transient interaction state flags (bAlsoResetHit is true (default), also clears CachedId).
+	void Reset(const bool bAlsoResetHit = true);
+	
+private:
+	
+	// Deselects all actors.
+	void UnselectAll();
+	
+	// Returns true if any actor is currently selected.
+	bool IsAnythingSelected() const;
+	
+	// Queries and returns the hit proxy at the given screen-space ray position from the focused viewport.
+	HHitProxy* RequestNewHitProxy(const FInputDeviceRay& InRay) const;
+	
+	// Forwards a click event to the viewport client at the given ray's screen position.
+	void ProcessClick(const FKey& InKey, const EInputEvent& InEvent, const FInputDeviceRay& InRay, HHitProxy* InHitProxy) const;
+	
+	// Tracks whether a selection was made by the direct control system.
+	bool bHasSelected = false;
+	
+	// Indicates that the direct control system is actively processing a gizmo interaction.
+	bool bProcessing = false;
+	
+	// Caches the element handle ID of the last selected hit proxy to avoid redundant selection changes across interaction callbacks.
+	FTypedHandleCombinedId CachedId = 0;
+	
+	// Finds and returns the default transform gizmo from the mode tools' interactive tools context, or nullptr if not found.
+	UTransformGizmo* FindGizmo() const;
+	
+	// Registers pre and post-interaction delegates.
+	void BindGizmo(UTransformGizmo* InGizmo);
+	
+	// Returns the editor mode tools pointer (or nullptr if no longer valid).
+	FEditorModeTools* GetModeTools() const;
+	
+	// Returns the focused viewport client from the editor mode tools (or nullptr if unavailable).
+	FEditorViewportClient* GetViewportClient() const;
+	
+	// Returns true if the hit proxy represents a selectable element.
+	bool IsHitProxyValidForSelection(HHitProxy* InHitProxy) const;
+	
+	// Weak pointer to the editor mode tools this struct is currently bound to.
+	TWeakPtr<FEditorModeTools> WeakModeTools = nullptr;
+	
+	// Delegate handle for the transform gizmo's OnPreCanInteract event, used to trigger selection before the gizmo begins interacting.
+	FDelegateHandle PreInteractionHandle;
+	
+	// Function bound to the transform gizmo's OnPreCanInteract event, used to trigger selection before the gizmo begins interacting.
+	void OnPreCanGizmoInteract(const FGizmoInteractionDescription& InDesc);
+	
+	// Delegate handle for the transform gizmo's OnPostInteraction event, used to clean up selection state after the gizmo finishes interacting.
+	FDelegateHandle PostInteractionHandle;
+	
+	// Function bound to the transform gizmo's OnPostInteraction event, used to clean up selection state after the gizmo finishes interacting.
+	void OnGizmoPostInteract(const FGizmoInteractionDescription& InDesc);
+	
+	// Delegate handle to listen to TRS gizmo activation / deactivation.
+	FDelegateHandle GizmoChangeHandle;
+	
+	// Delegate handle to listen to TRS gizmo creation
+	FDelegateHandle GizmoCreatedHandle;
+};
+	
 }
 
 #undef UE_API
