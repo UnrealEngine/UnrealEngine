@@ -2288,17 +2288,25 @@ namespace UE::Geometry::MedialAxis
 		TArray<bool> Visited;
 		Visited.SetNumZeroed(NumClusters);
 
+		// World position of the virtual/custom root bone, if needed
+		bool bHasCustomRoot = Options.CustomRootPosition.IsSet();
+		FVector3d VirtualRootPosition = bHasCustomRoot ? *Options.CustomRootPosition : FVector3d::ZeroVector;
+
 		TArray<FIndex2i> MedialQueue;
 
-		if (MedialForest.GetSize(RootIdx) != NumClusters)
+		const bool bStillDisconnected = (MedialForest.GetSize(RootIdx) != NumClusters);
+
+		if (bStillDisconnected || bHasCustomRoot)
 		{
-			ensure(Options.MergeDisconnectedMethod == EMergeDisconnectedMethod::AddTopLevelRoot); // should only reach here w/ this merge method; otherwise, expect we have already merged to a single root
+			ensure(bHasCustomRoot || Options.MergeDisconnectedMethod == EMergeDisconnectedMethod::AddTopLevelRoot);
 
-			// add the virtual root at origin
+			// add the virtual root
 			OutParent.Add(INDEX_NONE);
-			OutTransform.Add(FTransform::Identity);
+			OutTransform.Add(FTransform(VirtualRootPosition));
 			UseIndexToMedial->Add(INDEX_NONE); // virtual root doesn't correspond to a medial skeleton cluster
-
+		}
+		if (bStillDisconnected)
+		{
 			TSet<int32> SeenTrees;
 			for (int32 Idx = 0; Idx < NumClusters; ++Idx)
 			{
@@ -2315,7 +2323,7 @@ namespace UE::Geometry::MedialAxis
 		// If above multi-root handling hasn't already added to the queue, add the root
 		if (MedialQueue.IsEmpty())
 		{
-			MedialQueue.Emplace(RootIdx, INDEX_NONE);
+			MedialQueue.Emplace(RootIdx, bHasCustomRoot ? 0 : INDEX_NONE);
 		}
 
 		while (!MedialQueue.IsEmpty())
@@ -2329,7 +2337,7 @@ namespace UE::Geometry::MedialAxis
 			Visited[SrcIdxOutParent.A] = true;
 			int32 OutIdx = UseIndexToMedial->Add(SrcIdxOutParent.A);
 			OutParent.Add(SrcIdxOutParent.B);
-			FVector3d ParentPos(0.);
+			FVector3d ParentPos = VirtualRootPosition;
 			if (SrcIdxOutParent.B != INDEX_NONE && (*UseIndexToMedial)[SrcIdxOutParent.B] != INDEX_NONE)
 			{
 				ParentPos = InMedialSkeleton.Spheres[(*UseIndexToMedial)[SrcIdxOutParent.B]].Center;
