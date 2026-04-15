@@ -96,6 +96,9 @@ namespace UE::Audio::Insights
 		TArray<FSignalFlowEntryKey> FilteredLinkedSoundSources;
 		TOptional<FSignalFlowEntryKey> FilteredLinkedSourceBus;
 
+		TArray<FSignalFlowEntryKey> FilteredLinkedBusPatchInputs;   // Entries that send bus patch connections to this node
+		TArray<FSignalFlowEntryKey> FilteredLinkedBusPatchOutputs;  // Entries that this node sends bus patch connections to
+
 		float XPos = 0.0f;
 
 	private:
