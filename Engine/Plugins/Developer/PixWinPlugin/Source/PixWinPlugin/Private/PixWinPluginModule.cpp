@@ -222,7 +222,7 @@ void FPixWinPluginModule::BeginCapture(FRHICommandListImmediate* InRHICommandLis
 #if PIX_PLUGIN_ENABLED
 	CurrentCaptureDestFileName = MakeWinPixCaptureFilePath(InDestFileName);
 	CurrentCaptureFlags = InFlags;
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
 	InRHICommandList->EnqueueLambda([Pix = PixGraphicsAnalysisInterface, DestFileName = CurrentCaptureDestFileName](FRHICommandListImmediate& RHICommandList)
 	{
 		Pix->BeginCapture(nullptr, DestFileName);
@@ -233,7 +233,7 @@ void FPixWinPluginModule::BeginCapture(FRHICommandListImmediate* InRHICommandLis
 void FPixWinPluginModule::EndCapture(FRHICommandListImmediate* InRHICommandList)
 {
 #if PIX_PLUGIN_ENABLED
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
 	InRHICommandList->EnqueueLambda(
 		[Pix = PixGraphicsAnalysisInterface, 
 		Flags = CurrentCaptureFlags, 
@@ -369,7 +369,7 @@ void FPixWinPluginModule::EndFrameCapture(uint32 InFlags, const FString& DestFil
 		{
 			if (Pix && Pix->IsValid())
 			{
-				RHICommandList.SubmitCommandsAndFlushGPU();
+				RHICommandList.SubmitAndBlockUntilGPUIdle();
 				Pix->EndCapture();
 
 				// If we're already attached, don't open a new PIX instance

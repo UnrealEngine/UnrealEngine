@@ -365,7 +365,7 @@ void FModelInstance::PrepareWeights()
 				if (CopyDataFlag == ERDGInitialDataFlags::NoCopy)
 				{
 					//To prevent any problem if model is released before upload is done to the GPU. To be improved.
-					RHICmdList.BlockUntilGPUIdle();
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
 				}
 
 

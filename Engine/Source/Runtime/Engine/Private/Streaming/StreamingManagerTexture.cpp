@@ -433,7 +433,6 @@ bool FRenderAssetStreamingManager::StreamOutRenderAssetData( int64 RequiredMemor
 					[](FRHICommandListImmediate& RHICmdList)
 					{				
 						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-						RHICmdList.FlushResources();
 					});
 				FlushRenderingCommands();
 				TempMemoryUsed = 0;

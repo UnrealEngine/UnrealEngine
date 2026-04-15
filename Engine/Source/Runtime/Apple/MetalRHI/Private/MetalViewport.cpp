@@ -291,7 +291,7 @@ void FMetalViewport::DeleteNativeLayer(int32 OldNativeLayer)
 	ENQUEUE_RENDER_COMMAND(FlushPendingRHICommands)(
 		[Viewport = this, OldNativeLayer](FRHICommandListImmediate& RHICmdList)
 		{
-			GRHICommandList.GetImmediateCommandList().BlockUntilGPUIdle();
+			GRHICommandList.GetImmediateCommandList().SubmitAndBlockUntilGPUIdle();
 			dispatch_sync(dispatch_get_main_queue(), ^
 		    {
 				FScopeLock Lock(&Viewport->Mutex);
@@ -517,7 +517,7 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
     ENQUEUE_RENDER_COMMAND(FlushPendingRHICommands)(
         [Viewport = this](FRHICommandListImmediate& RHICmdList)
         {
-            GRHICommandList.GetImmediateCommandList().BlockUntilGPUIdle();
+            GRHICommandList.GetImmediateCommandList().SubmitAndBlockUntilGPUIdle();
         });
 	
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT

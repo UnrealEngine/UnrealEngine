@@ -1553,8 +1553,7 @@ void FNiagaraDataBuffer::TransferGPUToCPUImmediate(FRHICommandListImmediate& RHI
 	}
 
 	// Ensure all readbacks are submitted and complete
-	RHICmdList.SubmitCommandsAndFlushGPU();
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	// Read the count and allocato space for results
 	uint32 GPUNumInstances = 0;

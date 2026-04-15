@@ -675,10 +675,6 @@ public:
 	virtual void RHIAcquireThreadOwnership() {}
 	virtual void RHIReleaseThreadOwnership() {}
 
-	// Flush driver resources. Typically called when switching contexts/threads
-	// FlushType: Flush RHI Thread
-	virtual void RHIFlushResources() = 0;
-
 	//  must be called from the main thread.
 	// FlushType: Thread safe
 	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) = 0;

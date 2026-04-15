@@ -47,8 +47,9 @@ bool FRHITextureTests::VerifyTextureContents(const TCHAR* TestName, FRHICommandL
 					FGPUFenceRHIRef GPUFence = RHICreateGPUFence(TEXT("ReadbackFence"));
 					RHICmdList.WriteGPUFence(GPUFence);
 
-					RHICmdList.SubmitCommandsAndFlushGPU(); // @todo - refactor RHI readback API. This shouldn't be necessary
-					RHICmdList.FlushResources();
+					// @todo - refactor RHI readback API. This shouldn't be necessary
+					constexpr bool bFlushResources = true;
+					RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 					int32 Width, Height;
 					void* Ptr;

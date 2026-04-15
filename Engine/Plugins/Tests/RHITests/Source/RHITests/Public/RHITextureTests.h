@@ -1141,7 +1141,7 @@ public:
 				FResolveRect SourceRect = FResolveRect(PatternOffset.X, PatternOffset.Y, PatternOffset.X + PatternSize.X, PatternOffset.Y + PatternSize.Y);
 
 				Readback.EnqueueCopy(RHICmdList, SourceTexture, SourceRect);
-				RHICmdList.SubmitCommandsAndFlushGPU();
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 				int32 Pitch;
 				void* ReadbackData = Readback.Lock(Pitch);
@@ -1440,7 +1440,7 @@ public:
 				}
 				RHICmdList.UnlockTexture2D(SourceTexture, 0, false);
 
-				RHICmdList.SubmitCommandsAndFlushGPU();
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 				TArray<FColor> OutData;
 				FReadSurfaceDataFlags Flags;
@@ -1613,8 +1613,8 @@ public:
 			FGPUFenceRHIRef GPUFence = RHICreateGPUFence(TEXT("ReadbackFence"));
 			RHICmdList.WriteGPUFence(GPUFence);
 
-			RHICmdList.SubmitCommandsAndFlushGPU();
-			RHICmdList.FlushResources();
+			constexpr bool bFlushResources = true;
+			RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 			int32 SingleLockStagingSurfaceWidth, SingleLockStagingSurfaceHeight;
 			void* SingleLockData;

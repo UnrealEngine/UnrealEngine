@@ -170,8 +170,7 @@ static bool ReadbackAndVerifyColors(
 	FRHIGPUBufferReadback OutputBufferReadback(TEXT("OutputUAVReadback"));
 	OutputBufferReadback.EnqueueCopy(RHICmdList, OutputBuffer, OutputBufferSize);
 
-	RHICmdList.BlockUntilGPUIdle();
-	RHICmdList.FlushResources();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	bool bExpectedResult = true;
 
@@ -456,8 +455,7 @@ bool RHIBindlessTests::Test_DescriptorRange_UAV(FRHICommandListImmediate& RHICmd
 		}
 	}
 
-	RHICmdList.BlockUntilGPUIdle();
-	RHICmdList.FlushResources();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	// Readback each output buffer and verify.
 	bool bExpectedResult = true;
@@ -466,8 +464,7 @@ bool RHIBindlessTests::Test_DescriptorRange_UAV(FRHICommandListImmediate& RHICmd
 	{
 		FRHIGPUBufferReadback Readback(TEXT("UAVRangeReadback"));
 		Readback.EnqueueCopy(RHICmdList, OutputBuffers[Index], sizeof(FLinearColor));
-		RHICmdList.BlockUntilGPUIdle();
-		RHICmdList.FlushResources();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		const FLinearColor* OutputData = reinterpret_cast<const FLinearColor*>(Readback.Lock(sizeof(FLinearColor)));
 		const FLinearColor& ExpectedColor = InputValues[Index];

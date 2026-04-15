@@ -849,8 +849,8 @@ void FSceneViewState::SystemMemoryMirrorBackup(FSceneViewStateSystemMemoryMirror
 			SystemMemoryForEachTexture(RHICmdList, *SystemMemoryMirror, *this, SystemMemoryBackupTextureBegin);
 		}
 
-		RHICmdList.BlockUntilGPUIdle();
-		RHICmdList.FlushResources();
+		constexpr bool bFlushResources = true;
+		RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 		// Clear out any temporary textures used to copy depth
 		SystemMemoryMirror->TemporaryTextures.Reset();

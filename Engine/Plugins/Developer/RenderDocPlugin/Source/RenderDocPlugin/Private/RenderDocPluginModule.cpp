@@ -132,7 +132,7 @@ public:
 
 	static uint32 EndFrameCapture(FRHICommandListImmediate& RHICmdList, HWND WindowHandle, FRenderDocPluginLoader::RENDERDOC_API_CONTEXT* RenderDocAPI)
 	{
-		RHICmdList.SubmitCommandsAndFlushGPU();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		uint32 Result = RenderDocAPI->EndFrameCapture(GetRenderdocDevicePointer(), WindowHandle);
 		SetEmitDrawEvents(UE_GEmitDrawEvents_BeforeCapture);
@@ -701,7 +701,7 @@ void FRenderDocPluginModule::EndCapture(FRHICommandListImmediate* InRHICommandLi
 void FRenderDocPluginModule::BeginCapture_RenderThread(FRHICommandListImmediate* InRHICommandList)
 {
 	RENDERDOC_DevicePointer Device = FRenderDocFrameCapturer::GetRenderdocDevicePointer();
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
 	InRHICommandList->EnqueueLambda([this, Device](FRHICommandListImmediate& RHICommandList)
 	{
 		RenderDocAPI->StartFrameCapture(Device, MainWindowHandle);
@@ -711,7 +711,7 @@ void FRenderDocPluginModule::BeginCapture_RenderThread(FRHICommandListImmediate*
 void FRenderDocPluginModule::EndCapture_RenderThread(FRHICommandListImmediate* InRHICommandList, uint32 InFlags, FString const& InDestFileName)
 {
 	RENDERDOC_DevicePointer Device = FRenderDocFrameCapturer::GetRenderdocDevicePointer();
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
 	InRHICommandList->EnqueueLambda([this, Device, InFlags, DestFileName = InDestFileName](FRHICommandListImmediate& RHICommandList)
 	{
 		uint32 Result = RenderDocAPI->EndFrameCapture(Device, MainWindowHandle);

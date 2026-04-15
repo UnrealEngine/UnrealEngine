@@ -61,8 +61,7 @@ void FNiagaraGpuReadbackManager::WaitCompletion(FRHICommandListImmediate& RHICmd
 {
 	// Ensure all GPU commands have been executed as we will ignore the fence
 	// This is because the fence may be implemented as a simple counter rather than a real fence
-	RHICmdList.SubmitCommandsAndFlushGPU();
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	// Perform a tick which will flush everything
 	TickInternal(RHICmdList, true);

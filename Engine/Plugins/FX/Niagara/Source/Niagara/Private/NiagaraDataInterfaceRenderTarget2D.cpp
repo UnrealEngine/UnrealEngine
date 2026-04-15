@@ -637,8 +637,8 @@ NIAGARA_API bool UNiagaraDataInterfaceRenderTarget2D::SimCacheWriteFrame(UObject
 					RenderTargetReadback.EnqueueCopy(RHICmdList, InstanceData_RT->TextureRHI, FIntVector(0, 0, 0), 0, FIntVector(RT_VolumeResolution.X, RT_VolumeResolution.Y, 1));
 
 					// Sync the GPU. Unfortunately we can't use the fences because not all RHIs implement them yet.
-					RHICmdList.BlockUntilGPUIdle();
-					RHICmdList.FlushResources();
+					constexpr bool bFlushResources = true;
+					RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 					//Lock the readback staging texture
 					int32 RowPitchInPixels;

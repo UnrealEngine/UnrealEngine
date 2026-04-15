@@ -315,7 +315,7 @@ void FVulkanDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFen
 		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 
-		// SubmitCommandsAndFlushGPU might update fence state if it was tied to a previously submitted command buffer.
+		// SubmitAndBlockUntilGPUIdle might update fence state if it was tied to a previously submitted command buffer.
 		// Its state will have been updated from Submitted to NeedReset, and would assert in WaitForCmdBuffer (which is not needed in such a case)
 		FenceRHI->Wait(RHICmdList, FRHIGPUMask::All());
 	}

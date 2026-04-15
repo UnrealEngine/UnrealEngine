@@ -1159,7 +1159,7 @@ void FVulkanDynamicRHI::RHIEndFrame_RenderThread(FRHICommandListImmediate& RHICm
 
 		check(Context.IsImmediate());
 
-		bool bTrimMemory = false;
+		bool bTrimMemory = true;
 		Context.FreeUnusedCmdBuffers(bTrimMemory);
 
 		Context.Device.GetStagingManager().ProcessPendingFree(false, true);
@@ -1401,12 +1401,6 @@ void FVulkanDynamicRHI::RHIGetSupportedResolution( uint32 &Width, uint32 &Height
 bool FVulkanDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolutions, bool bIgnoreRefreshRate)
 {
 	return false;
-}
-
-void FVulkanDynamicRHI::RHIFlushResources()
-{
-	bool bTrimMemory = true;
-	GetDevice()->GetImmediateContext().FreeUnusedCmdBuffers(bTrimMemory);
 }
 
 // IVulkanDynamicRHI interface

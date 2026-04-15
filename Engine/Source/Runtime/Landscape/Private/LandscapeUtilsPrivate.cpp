@@ -193,16 +193,15 @@ void SubmitGPUCommands(bool bBlockUntilRTComplete, bool bBlockRTUntilGPUComplete
 	ENQUEUE_RENDER_COMMAND(FFlushResourcesCommand)(
 		[ResultsReadyEvent, bBlockRTUntilGPUComplete](FRHICommandListImmediate& RHICmdList)
 		{
-			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-			RHICmdList.FlushResources();
-			RHICmdList.SubmitCommandsAndFlushGPU();
+			constexpr bool bFlushResources = true;
+			RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 			if (ResultsReadyEvent)
 			{
 				if (bBlockRTUntilGPUComplete)
 				{
 					// Block render thread waiting for GPU to complete.  Note this can be very expensive on some platforms.
-					RHICmdList.BlockUntilGPUIdle();
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
 				}
 
 				ResultsReadyEvent->Trigger();
