@@ -303,6 +303,14 @@ void SCompositeActorPickerSceneOutliner::OnActorSelected(AActor* InActor, bool b
 		ChangeType = EPropertyChangeType::ArrayRemove;
 	}
 
+	if (bIsAdding)
+	{
+		TArray<TSoftObjectPtr<AActor>> AddedActors;
+		AddedActors.Add(InActor);
+
+		ActorListRef.OnActorsAdded.ExecuteIfBound(AddedActors);
+	}
+
 	ActorListRef.NotifyPostEditChangeList(ChangeType, LastModifiedIndex);
 	OnActorListChanged.ExecuteIfBound();
 }
@@ -325,6 +333,7 @@ void SCompositeActorPickerSceneOutliner::OnAllActorsSelected(const TArray<AActor
 
 	bool bModified = false;
 
+	TArray<TSoftObjectPtr<AActor>> AddedActors;
 	for (AActor* Actor : InActors)
 	{
 		if (!Actor)
@@ -337,6 +346,7 @@ void SCompositeActorPickerSceneOutliner::OnAllActorsSelected(const TArray<AActor
 		if (bIsSelected && !bIsInList)
 		{
 			ActorListRef.ActorList->Add(Actor);
+			AddedActors.Add(Actor);
 			bModified = true;
 		}
 		else if (!bIsSelected && bIsInList)
@@ -348,6 +358,11 @@ void SCompositeActorPickerSceneOutliner::OnAllActorsSelected(const TArray<AActor
 
 	if (bModified)
 	{
+		if (!AddedActors.IsEmpty())
+		{
+			ActorListRef.OnActorsAdded.ExecuteIfBound(AddedActors);
+		}
+
 		ActorListRef.NotifyPostEditChangeList(bIsSelected ? EPropertyChangeType::ArrayAdd : EPropertyChangeType::ArrayRemove);
 		OnActorListChanged.ExecuteIfBound();
 	}

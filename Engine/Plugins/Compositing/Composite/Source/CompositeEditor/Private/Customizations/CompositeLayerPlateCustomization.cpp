@@ -4,13 +4,16 @@
 
 #include "CompositeActor.h"
 #include "CompositeCoreSettings.h"
+#include "CompositeDepthMeshActor.h"
 #include "CompositeEditorStyle.h"
 #include "CompositeSkySphereActor.h"
 #include "CompositeMeshActor.h"
+#include "ContentBrowserModule.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Editor.h"
+#include "IContentBrowserSingleton.h"
 #include "Engine/Texture2D.h"
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
@@ -26,6 +29,7 @@
 #include "EngineUtils.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Layers/CompositeLayerPlate.h"
+#include "Materials/MaterialInstance.h"
 #include "Styling/SlateIconFinder.h"
 #include "UI/CompositePlatePassListOwner.h"
 #include "UI/SCompositeActorPickerTable.h"
@@ -42,6 +46,7 @@ namespace CompositeLayerPlateCustomization
 	DECLARE_DELEGATE_TwoParams(FOnCustomizePropertyRow, const TSharedPtr<IPropertyHandle>&, IDetailPropertyRow&);
 	
 	static FName CompositeMeshListColumn_Components = "Components";
+	static FName CompositeMeshListColumn_Material = "Material";
 }
 
 TSharedRef<IDetailCustomization> FCompositeLayerPlateCustomization::MakeInstance()
@@ -103,7 +108,14 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 
 		IDetailGroup& ActorListGroup = PlateCategory.AddGroup("CompositeMeshContent", LOCTEXT("CompositeMeshGroupName", "Composite Mesh Content"), false, true);
 		FCompositeActorPickerListRef ActorListRef(Plate, GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, CompositeMeshes), &Plate->CompositeMeshes);
-		
+		ActorListRef.OnActorsAdded.BindSP(this, &FCompositeLayerPlateCustomization::OnCompositeMeshActorsAdded);
+
+		TArray<FName> HiddenColumns;
+		if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+		{
+			HiddenColumns = Settings->CompositeMeshTableHiddenColumns;
+		}
+	
 		ActorListGroup.SetToolTip(ActorListRef.GetToolTipText());
 		ActorListGroup.AddWidgetRow()
 		.WholeRowContent()
@@ -114,12 +126,34 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 				constexpr bool bExcludeCompositeMeshActors = false;
 				return SCompositeActorPickerTable::MakeDefaultSceneOutlinerFilters(bExcludeCompositeMeshActors);
 			})
+			.HiddenColumnsList(HiddenColumns)
+			.OnHiddenColumnsListChanged(this, &FCompositeLayerPlateCustomization::OnHiddenColumnsListChanged)
 			.OnGenerateHeaderColumns_Lambda([](TSharedRef<SHeaderRow> InHeaderRow)
 			{
-				InHeaderRow->AddColumn(
-				SHeaderRow::Column(CompositeLayerPlateCustomization::CompositeMeshListColumn_Components)
-				.DefaultLabel(LOCTEXT("ComponentsColumnLabel", "Components"))
-				.FillWidth(0.4));
+				TArray<FName> HiddenColumns;
+				if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+				{
+					HiddenColumns = Settings->CompositeMeshTableHiddenColumns;
+				}
+				
+				// .HiddenColumnsList workaround:
+				// simulate what SHeaderRow::AddColumn( const FColumn::FArguments& NewColumnArgs ) does but allowing us to modify the bIsVisible property
+				// Memory handling (delete) is done by TIndirectArray<FColumn> Columns; defined in SHeaderRow
+				{
+					SHeaderRow::FColumn* NewColumn = new SHeaderRow::FColumn(SHeaderRow::Column(CompositeLayerPlateCustomization::CompositeMeshListColumn_Material)
+						.DefaultLabel(LOCTEXT("MaterialColumnLabel", "Material"))
+						.FillWidth(0.4));
+					NewColumn->bIsVisible = !HiddenColumns.Contains(CompositeLayerPlateCustomization::CompositeMeshListColumn_Material);
+					InHeaderRow->AddColumn(*NewColumn);
+				}
+				
+				{
+					SHeaderRow::FColumn* NewColumn = new SHeaderRow::FColumn(SHeaderRow::Column(CompositeLayerPlateCustomization::CompositeMeshListColumn_Components)
+						.DefaultLabel(LOCTEXT("ComponentsColumnLabel", "Components"))
+						.FillWidth(0.4));
+					NewColumn->bIsVisible = !HiddenColumns.Contains(CompositeLayerPlateCustomization::CompositeMeshListColumn_Components);
+					InHeaderRow->AddColumn(*NewColumn);
+				}
 			})
 			.OnGenerateColumnWidget(this, &FCompositeLayerPlateCustomization::GetCompositeMeshColumnWidget)
 			.OnExtendAddMenu(this, &FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu)
@@ -222,14 +256,89 @@ void FCompositeLayerPlateCustomization::CustomizeTexturePropertyRow(const TShare
 	];
 }
 
+void FCompositeLayerPlateCustomization::OnHiddenColumnsListChanged()
+{
+	TSharedPtr<SCompositeActorPickerTable> PinnedCompositeMeshPicker = CompositeMeshPicker.Pin();
+	if (!PinnedCompositeMeshPicker.IsValid())
+	{
+		return;
+	}
+
+	if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
+	{
+		Settings->CompositeMeshTableHiddenColumns = PinnedCompositeMeshPicker->GetHiddenColumnsList();
+		Settings->SaveConfig();
+	}
+}
+
 TSharedRef<SWidget> FCompositeLayerPlateCustomization::GetCompositeMeshColumnWidget(const TSoftObjectPtr<AActor>& InActor, const FName& InColumnName)
 {
+	if (InColumnName == CompositeLayerPlateCustomization::CompositeMeshListColumn_Material)
+	{
+		return SNew(STextBlock).Text(this, &FCompositeLayerPlateCustomization::GetCompositeMeshMaterialLabel, InActor);	
+	}
+	
 	if (InColumnName == CompositeLayerPlateCustomization::CompositeMeshListColumn_Components)
 	{
 		return SNew(STextBlock).Text(this, &FCompositeLayerPlateCustomization::GetCompositeMeshComponentsLabel, InActor);
 	}
 	
 	return SNullWidget::NullWidget;
+}
+
+FText FCompositeLayerPlateCustomization::GetCompositeMeshMaterialLabel(TSoftObjectPtr<AActor> InActor) const
+{
+	if (!InActor.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin();
+	if (!DetailBuilder.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Plates = DetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Plates.Num() != 1 || !Plates[0].IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
+	UCompositeLayerPlate* Plate = Plates[0].Get();
+	TArray<UPrimitiveComponent*> CompositeMeshPrimitives = Plate->GetPrimitivesForActor(InActor);
+
+	TSet<FString> MaterialNames;
+	for (const UPrimitiveComponent* Primitive : CompositeMeshPrimitives)
+	{
+		if (UMaterialInterface* Material = Primitive->GetMaterial(0))
+		{
+			MaterialNames.Add(Material->GetName());
+		}
+	}
+
+	if (MaterialNames.Num() > 1)
+	{
+		return FText::Format(LOCTEXT("MultipleMaterialsLabelFormat", "{0} Materials"), MaterialNames.Num());
+	}
+	if (MaterialNames.Num() == 1)
+	{
+		const FString MaterialName = MaterialNames.Array()[0];
+		
+		// For the default lit and unlit materials, output friendly names
+		if (MaterialName.Contains("CompositeMesh_Lit_Masked"))
+		{
+			return LOCTEXT("LitMaskedMaterialFriendlyName", "Lit Masked");
+		}
+		if (MaterialName.Contains("CompositeMesh_Unlit_AlphaComposite"))
+		{
+			return LOCTEXT("UnlitAlphaMaterialFriendlyName", "Unlit Alpha");
+		}
+		
+		return FText::FromString(MaterialName);
+	}
+
+	return LOCTEXT("NoMaterialsLabel", "No Materials");
 }
 
 FText FCompositeLayerPlateCustomization::GetCompositeMeshComponentsLabel(TSoftObjectPtr<AActor> InActor) const
@@ -276,6 +385,216 @@ void FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu(FMenuBuilde
 			FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::CreateCompositeMeshActor),
 			FCanExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::CanCreateCompositeMeshActor))
 	);
+	
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("PlaceCompositeDepthMeshActorEntryLabel", "Place Composite Depth Mesh Actor"),
+		LOCTEXT("PlaceCompositeDepthMeshActorEntryToolTip", "Place a composite depth mesh actor at the appropriate position in the level"),
+		FSlateIcon(FCompositeEditorStyle::Get().GetStyleSetName(), "CompositeEditor.Composure"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::CreateCompositeDepthMeshActor),
+			FCanExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::CanCreateCompositeMeshActor))
+	);
+	
+	MenuBuilder.EndSection();
+	MenuBuilder.BeginSection("ApplyMaterial", LOCTEXT("ApplyMaterialAddMenuSectionLabel", "Apply Material"));
+	
+	FMenuEntryParams AutoApplyMaterialEntry;
+	AutoApplyMaterialEntry.LabelOverride = LOCTEXT("AutoApplyMaterialLabel", "Automatically Apply Material");
+	AutoApplyMaterialEntry.ToolTipOverride = LOCTEXT("AutoApplyMaterialToolTip", "Automatically applies the configured material to any actors added to this list");
+	AutoApplyMaterialEntry.UserInterfaceActionType = EUserInterfaceActionType::RadioButton;
+	AutoApplyMaterialEntry.bShouldCloseWindowAfterMenuSelection = false;
+	AutoApplyMaterialEntry.DirectActions = FUIAction(
+		FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::SetAutoApplyMaterial, true),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FCompositeLayerPlateCustomization::IsAutoApplyMaterialChecked, true));
+	MenuBuilder.AddMenuEntry(AutoApplyMaterialEntry);
+	
+	FMenuEntryParams NoModifyMaterialEntry;
+	NoModifyMaterialEntry.LabelOverride = LOCTEXT("NoModifyMaterialLabel", "Do Not Modify Actor's Material");
+	NoModifyMaterialEntry.ToolTipOverride = LOCTEXT("NoModifyMaterialToolTip", "The actor's materials are not modified when the actor is added to this list");
+	NoModifyMaterialEntry.UserInterfaceActionType = EUserInterfaceActionType::RadioButton;
+	NoModifyMaterialEntry.bShouldCloseWindowAfterMenuSelection = false;
+	NoModifyMaterialEntry.DirectActions = FUIAction(
+		FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::SetAutoApplyMaterial, false),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &FCompositeLayerPlateCustomization::IsAutoApplyMaterialChecked, false));
+	MenuBuilder.AddMenuEntry(NoModifyMaterialEntry);
+	
+	MenuBuilder.AddSeparator();
+	
+	MenuBuilder.AddSubMenu(
+		TAttribute<FText>::CreateSP(this, &FCompositeLayerPlateCustomization::GetMaterialSubMenuLabel),
+		FText::GetEmpty(),
+		FNewMenuDelegate::CreateSP(this, &FCompositeLayerPlateCustomization::CreateMaterialSubMenu),
+		false,
+		FSlateIcon(),
+		false
+	);
+}
+
+void FCompositeLayerPlateCustomization::SetAutoApplyMaterial(bool bInAutoApplyMaterial)
+{
+	if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
+	{
+		Settings->bAutoApplyCompositeMeshMaterial = bInAutoApplyMaterial;
+		Settings->SaveConfig();
+	}
+}
+
+bool FCompositeLayerPlateCustomization::IsAutoApplyMaterialChecked(bool bInAutoApplyMaterial) const
+{
+	if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+	{
+		return Settings->bAutoApplyCompositeMeshMaterial == bInAutoApplyMaterial;
+	}
+	
+	return false;
+}
+
+FText FCompositeLayerPlateCustomization::GetMaterialSubMenuLabel() const
+{
+	FText MaterialName = FText::GetEmpty();
+	
+	if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+	{
+		switch (Settings->CompositeMeshMaterialType)
+		{
+		case ECompositeMeshAppliedMaterialType::LitMaskedMaterial:
+			MaterialName = LOCTEXT("LitMaskedMaterialName", "Lit Masked");
+			break;
+		
+		case ECompositeMeshAppliedMaterialType::UnlitAlphaMaterial:
+			MaterialName = LOCTEXT("UnlitAlphaMaterialName", "Unlit Alpha");
+			break;
+		
+		case ECompositeMeshAppliedMaterialType::CustomMaterial:
+			if (CustomMaterialAsset.IsValid())
+			{
+				MaterialName = FText::FromName(CustomMaterialAsset.AssetName);
+			}
+			break;
+		}
+	}
+	
+	return FText::Format(LOCTEXT("AutoApplyMaterialSubMenuLabelFormat", "Material ({0})"), MaterialName);
+}
+
+void FCompositeLayerPlateCustomization::CreateMaterialSubMenu(FMenuBuilder& InMenuBuilder)
+{
+	InMenuBuilder.BeginSection("Material", LOCTEXT("MaterialSectionLabel", "Material"));
+	{
+		InMenuBuilder.AddMenuEntry(
+			LOCTEXT("ApplyLitMaskedMaterial", "Apply Lit Masked Material"),
+			LOCTEXT("ApplyLitMaskedMaterialToolTip", "Apply the plugin default lit masked material to selected actors: best for catching shadows and reflections."),
+			FSlateIcon(FCompositeEditorStyle::Get().GetStyleSetName(), "CompositeEditor.LitMaterial"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::SetAutoAppliedMaterialType, ECompositeMeshAppliedMaterialType::LitMaskedMaterial),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &FCompositeLayerPlateCustomization::IsAutoAppliedMaterialTypeChecked, ECompositeMeshAppliedMaterialType::LitMaskedMaterial)
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+
+		InMenuBuilder.AddMenuEntry(
+			LOCTEXT("ApplyUnlitAlphaMaterial", "Apply Unlit Alpha Material"),
+			LOCTEXT("ApplyUnlitAlphaMaterialToolTip", "Apply the plugin default unlit alpha material to selected actors: best for keying media."),
+			FSlateIcon(FCompositeEditorStyle::Get().GetStyleSetName(), "CompositeEditor.UnlitMaterial"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::SetAutoAppliedMaterialType, ECompositeMeshAppliedMaterialType::UnlitAlphaMaterial),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateSP(this, &FCompositeLayerPlateCustomization::IsAutoAppliedMaterialTypeChecked, ECompositeMeshAppliedMaterialType::UnlitAlphaMaterial)
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+		
+		InMenuBuilder.AddMenuEntry(
+			LOCTEXT("ApplyCustomMaterial", "Apply Custom Material"),
+			LOCTEXT("ApplyCustomMaterialToolTip", "Apply a selected custom material"),
+			FSlateIcon(FCompositeEditorStyle::Get().GetStyleSetName(), "CompositeEditor.CustomMaterial"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::SetAutoAppliedMaterialType, ECompositeMeshAppliedMaterialType::CustomMaterial),
+				FCanExecuteAction::CreateSP(this, &FCompositeLayerPlateCustomization::CanApplyCustomMaterial),
+				FIsActionChecked::CreateSP(this, &FCompositeLayerPlateCustomization::IsAutoAppliedMaterialTypeChecked, ECompositeMeshAppliedMaterialType::CustomMaterial)
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+		
+		InMenuBuilder.AddSeparator();
+		InMenuBuilder.AddMenuEntry(
+			TAttribute<FText>::CreateSP(this, &FCompositeLayerPlateCustomization::GetCustomMaterialEntryLabel),
+			FText::GetEmpty(),
+			FSlateIcon(FCompositeEditorStyle::Get().GetStyleSetName(), "CompositeEditor.CustomMaterial"),
+			FUIAction(FExecuteAction(), FCanExecuteAction::CreateLambda([] { return false; })));
+	}
+	InMenuBuilder.EndSection();
+
+	InMenuBuilder.BeginSection("MaterialBrowser", LOCTEXT("MaterialBrowserSectionLabel", "Browse"));
+	{
+		FAssetPickerConfig AssetPickerConfig;
+		AssetPickerConfig.Filter.ClassPaths.Add(UMaterial::StaticClass()->GetClassPathName());
+		AssetPickerConfig.Filter.ClassPaths.Add(UMaterialInstance::StaticClass()->GetClassPathName());
+		AssetPickerConfig.Filter.bRecursiveClasses = true;
+		AssetPickerConfig.bAllowNullSelection = false;
+		AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateSP(this, &FCompositeLayerPlateCustomization::OnCustomMaterialSelected);
+		AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
+		AssetPickerConfig.InitialAssetSelection = CustomMaterialAsset;
+
+		FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+
+		InMenuBuilder.AddWidget(
+			SNew(SBox)
+			.MaxDesiredHeight(600.0f)
+			.WidthOverride(256.0f)
+			[
+				ContentBrowserModule.Get().CreateAssetPicker(AssetPickerConfig)
+			], 
+			FText(),
+			true
+		);
+	}
+	InMenuBuilder.EndSection();
+}
+
+void FCompositeLayerPlateCustomization::SetAutoAppliedMaterialType(ECompositeMeshAppliedMaterialType InMaterialType)
+{
+	if (UCompositeEditorPanelSettings* Settings = GetMutableDefault<UCompositeEditorPanelSettings>())
+	{
+		Settings->CompositeMeshMaterialType = InMaterialType;
+		Settings->SaveConfig();
+	}
+}
+
+bool FCompositeLayerPlateCustomization::IsAutoAppliedMaterialTypeChecked(ECompositeMeshAppliedMaterialType InMaterialType) const
+{
+	if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+	{
+		return Settings->CompositeMeshMaterialType == InMaterialType;
+	}
+	
+	return false;
+}
+
+FText FCompositeLayerPlateCustomization::GetCustomMaterialEntryLabel() const
+{
+	if (CustomMaterialAsset.IsValid() && CustomMaterialAsset.IsInstanceOf(UMaterialInterface::StaticClass()))
+	{
+		return FText::FromName(CustomMaterialAsset.AssetName);
+	}
+	
+	return LOCTEXT("SelectCustomMaterial", "Select a Custom Material");
+}
+
+bool FCompositeLayerPlateCustomization::CanApplyCustomMaterial() const
+{
+	return CustomMaterialAsset.IsValid() && CustomMaterialAsset.IsInstanceOf(UMaterialInterface::StaticClass());
+}
+
+void FCompositeLayerPlateCustomization::OnCustomMaterialSelected(const FAssetData& AssetData)
+{
+	CustomMaterialAsset = AssetData;
 }
 
 void FCompositeLayerPlateCustomization::OnExtendCompositeMeshContextMenu(FMenuBuilder& MenuBuilder, TArray<TSoftObjectPtr<AActor>>& SelectedActors)
@@ -468,7 +787,51 @@ bool FCompositeLayerPlateCustomization::IsCompositeMeshPrimitiveChecked(TSoftObj
 	return CompositeMeshPrimitives.Contains(InPrimitive);
 }
 
-void FCompositeLayerPlateCustomization::ApplyMaterialToActor(TSoftObjectPtr<AActor>& InActor, UMaterial* InMaterial)
+void FCompositeLayerPlateCustomization::OnCompositeMeshActorsAdded(TArray<TSoftObjectPtr<AActor>>& InActors)
+{
+	if (const UCompositeEditorPanelSettings* Settings = GetDefault<UCompositeEditorPanelSettings>())
+	{
+		if (Settings->bAutoApplyCompositeMeshMaterial)
+		{
+			UMaterialInterface* Material = nullptr;
+			switch (Settings->CompositeMeshMaterialType)
+			{
+			case ECompositeMeshAppliedMaterialType::LitMaskedMaterial:
+				Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Composite/Materials/M_CompositeMesh_Lit_Masked.M_CompositeMesh_Lit_Masked"));
+				break;
+			
+			case ECompositeMeshAppliedMaterialType::UnlitAlphaMaterial:
+				Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Composite/Materials/M_CompositeMesh_Unlit_AlphaComposite.M_CompositeMesh_Unlit_AlphaComposite"));
+				break;
+			
+			case ECompositeMeshAppliedMaterialType::CustomMaterial:
+				if (CustomMaterialAsset.IsValid() && CustomMaterialAsset.IsInstanceOf(UMaterialInterface::StaticClass()))
+				{
+					Material = Cast<UMaterialInterface>(CustomMaterialAsset.GetAsset());
+				}
+				break;
+			}
+
+			if (Material == nullptr)
+			{
+				return;
+			}
+
+			for (TSoftObjectPtr<AActor>& Actor : InActors)
+			{
+				// Skip depth mesh actors, as they have a special material
+				if (Actor->IsA<ACompositeDepthMeshActor>())
+				{
+					continue;
+				}
+				
+				ApplyMaterialToActor(Actor, Material);
+			}
+		}
+	}
+}
+
+void FCompositeLayerPlateCustomization::ApplyMaterialToActor(TSoftObjectPtr<AActor>& InActor, UMaterialInterface* InMaterial)
 {
 	if (!InActor.IsValid())
 	{
@@ -570,6 +933,11 @@ void FCompositeLayerPlateCustomization::CreateCompositeMeshActor()
 		Plate->PreEditChange(CompositeMeshesProperty);
 
 		Plate->CompositeMeshes.Add(AddedMeshActor);
+		
+		TArray<TSoftObjectPtr<AActor>> AddedActors;
+		AddedActors.Add(AddedMeshActor);
+
+		OnCompositeMeshActorsAdded(AddedActors);
 
 		FPropertyChangedEvent ChangedEvent(CompositeMeshesProperty, EPropertyChangeType::ArrayAdd);
 		Plate->PostEditChangeProperty(ChangedEvent);
@@ -592,6 +960,50 @@ void FCompositeLayerPlateCustomization::CreateCompositeMeshActor()
 				GUnrealEd->Exec(CompositeActor->GetWorld(), TEXT("CAMERA ALIGN ACTIVEVIEWPORTONLY"));
 			}
 		}
+	}
+}
+
+void FCompositeLayerPlateCustomization::CreateCompositeDepthMeshActor()
+{
+	TSharedPtr<IDetailLayoutBuilder> PinnedDetailBuilder = CachedDetailBuilder.Pin();
+	if (!PinnedDetailBuilder.IsValid())
+	{
+		return;
+	}
+	
+	TArray<TWeakObjectPtr<UCompositeLayerPlate>> Objects = PinnedDetailBuilder->GetObjectsOfTypeBeingCustomized<UCompositeLayerPlate>();
+	if (Objects.Num() != 1)
+	{
+		return;
+	}
+
+	TStrongObjectPtr<UCompositeLayerPlate> Plate = Objects[0].Pin();
+	if (!Plate.IsValid())
+	{
+		return;
+	}
+
+	ACompositeActor* CompositeActor = Plate->GetTypedOuter<ACompositeActor>();
+	if (!CompositeActor)
+	{
+		return;
+	}
+
+	FTransform SpawnTransform = FTransform::Identity;
+
+	FScopedTransaction AddCompositeDepthMeshTransaction(LOCTEXT("AddCompositeDepthMeshTransaction", "Add Composite Depth Mesh"));
+	ACompositeDepthMeshActor* AddedDepthMeshActor = Cast<ACompositeDepthMeshActor>(CompositeActor->GetWorld()->SpawnActor(ACompositeDepthMeshActor::StaticClass(), &SpawnTransform));
+	if (AddedDepthMeshActor)
+	{
+		Plate->Modify();
+
+		FProperty* CompositeMeshesProperty = FindFProperty<FProperty>(UCompositeLayerPlate::StaticClass(), GET_MEMBER_NAME_CHECKED(UCompositeLayerPlate, CompositeMeshes));
+		Plate->PreEditChange(CompositeMeshesProperty);
+
+		Plate->CompositeMeshes.Add(AddedDepthMeshActor);
+
+		FPropertyChangedEvent ChangedEvent(CompositeMeshesProperty, EPropertyChangeType::ArrayAdd);
+		Plate->PostEditChangeProperty(ChangedEvent);
 	}
 }
 
