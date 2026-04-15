@@ -12,6 +12,7 @@
 class IClusterMonitorController;
 class IClusterObservable;
 class IClusterResidence;
+class SClusterTreeToolbar;
 
 
 /**

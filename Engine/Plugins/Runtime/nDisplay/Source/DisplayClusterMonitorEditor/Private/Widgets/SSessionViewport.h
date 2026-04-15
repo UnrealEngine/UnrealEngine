@@ -11,6 +11,7 @@ class IClusterObservable;
 class SClusterSessionsView;
 class SObservableMediaImage;
 class SSessionViewport;
+class SWidget;
 struct FToolMenuEntry;
 
 
