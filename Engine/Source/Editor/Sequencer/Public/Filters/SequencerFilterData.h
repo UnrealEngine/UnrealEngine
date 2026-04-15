@@ -78,7 +78,7 @@ struct FSequencerFilterData
 	UE_API bool ContainsFilterInNodes(const FSequencerFilterData& InOtherData) const;
 
 	UE_API bool IsFilteredOut(const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InNode) const;
-
+	
 	UE_API UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::ITrackExtension> ResolveTrack(FSequencerTrackFilterType InNode);
 	UE_API UMovieSceneTrack* ResolveMovieSceneTrackObject(FSequencerTrackFilterType InNode);
 	UE_API UObject* ResolveTrackBoundObject(ISequencer& InSequencer, FSequencerTrackFilterType InNode);
@@ -97,6 +97,11 @@ protected:
 
 	/** Nodes to be displayed in the UI */
 	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> FilterInNodes;
+	/**
+	 * Nodes that have been processed, i.e. either filtered in or out. 
+	 * This is used to detect when new IOutlinerExtensions are created after filters have run.
+	 */
+	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> ProcessedNodes;
 	
 	/** Broadcasts when the filter state of IOutlinerExtension is changed. */
 	UE::Sequencer::FChangeOutlinerExtensionFilterState ChangeFilterStateEvent;
