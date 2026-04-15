@@ -540,6 +540,17 @@ void UMeshTargetContourMechanic::ProjectTo3DPoints()
 	}
 }
 
+void UMeshTargetContourMechanic::DeleteFaceCurves()
+{
+	Clear();
+
+	if (MetaHumanCharacter)
+	{
+		FMetaHumanCharacterTargetTrackingResults EmptyTrackingResults;
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitTargetMeshTrackingResults(MetaHumanCharacter, TargetMeshKey, EmptyTrackingResults);
+	}
+}
+
 void UMeshTargetContourMechanic::Clear()
 {
 	RestoredTrackerImage = nullptr;

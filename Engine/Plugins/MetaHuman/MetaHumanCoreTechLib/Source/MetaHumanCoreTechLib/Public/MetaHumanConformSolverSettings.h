@@ -93,9 +93,6 @@ struct FBodyConformSolveSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
 	int CurveResampling = 5;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Body Solve")
-	float AnchorUnmasked = 0.0f;
-
 	// Face Solve parameters
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
 	int FaceIterations = 3;
@@ -120,12 +117,6 @@ struct FBodyConformSolveSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
 	FWeightSchedule PatchSmoothness = { 1.0f, 1.0f, EWeightScheduleCurve::Static };
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	float SeamLaplacian = 0.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
-	float NeckSeam = 10.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
 	float LandmarkDamping = 0.01f;
@@ -166,5 +157,6 @@ struct FRefinementSettings
 	float VertexRegularization = 1e-4f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Refinement")
-	float AnchorUnmasked = 0.0f;
+	float DistanceTolerance = 2.0f;
+
 };

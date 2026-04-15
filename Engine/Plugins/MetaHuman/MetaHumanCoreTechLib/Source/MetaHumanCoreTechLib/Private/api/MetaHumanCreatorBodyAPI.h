@@ -216,6 +216,13 @@ public:
        const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {}, 
        const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {},
        IterationFunc iterationFunc = {}) const;
+
+    TITAN_API bool AlignToTargetMesh(State& state,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences = {},
+       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {},
+       const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {}) const;
     
     TITAN_API bool FitFaceToArbitraryTarget(State& state,
       const ArbitraryFitSolveOptions& options,

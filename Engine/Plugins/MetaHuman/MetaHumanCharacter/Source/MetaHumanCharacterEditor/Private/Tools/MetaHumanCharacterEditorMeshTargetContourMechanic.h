@@ -31,6 +31,7 @@ public:
 
 	bool HasTrackingResults() const;
 
+	void DeleteFaceCurves();
 	void Clear();
 	
 	void UpdateComponentTransform();

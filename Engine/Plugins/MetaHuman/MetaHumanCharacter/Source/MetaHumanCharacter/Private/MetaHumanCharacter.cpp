@@ -241,6 +241,44 @@ void UMetaHumanCharacter::Serialize(FArchive& InAr)
 			BulkData->Serialize(InAr, this);
 		}
 	}
+
+	if (InAr.IsSaving())
+	{
+		TArray<FMetaHumanCharacterTargetMeshKey> TargetMeshKeys;
+		FaceModelCoefficientsAtTargetPoseMap.GetKeys(TargetMeshKeys);
+		TargetMeshKeys.Sort();
+
+		int32 NumKeys = TargetMeshKeys.Num();
+		InAr << NumKeys;
+
+		for (FMetaHumanCharacterTargetMeshKey& TargetMeshKey : TargetMeshKeys)
+		{
+			InAr << TargetMeshKey;
+			InAr << FaceModelCoefficientsAtTargetPoseMap[TargetMeshKey];
+		}
+	}
+	else if (InAr.IsLoading() && InAr.CustomVer(FMetaHumanCharacterCustomVersion::GUID) >= FMetaHumanCharacterCustomVersion::FaceModelCoefficientsAtTargetPoseSerialized)
+	{
+		FaceModelCoefficientsAtTargetPoseMap.Empty();
+
+		int32 NumKeys = 0;
+		InAr << NumKeys;
+
+		constexpr int32 MaxKeys = 1024;
+		if (NumKeys < 0 || NumKeys > MaxKeys)
+		{
+			UE_LOGFMT(LogMetaHumanCharacter, Error, "Invalid number of face model coefficient entries {} loaded from serialized character data: {}", NumKeys, *GetPathName());
+			InAr.SetError();
+			return;
+		}
+
+		for (int32 i = 0; i < NumKeys; ++i)
+		{
+			FMetaHumanCharacterTargetMeshKey TargetMeshKey;
+			InAr << TargetMeshKey;
+			InAr << FaceModelCoefficientsAtTargetPoseMap.FindOrAdd(TargetMeshKey);
+		}
+	}
 }
 
 bool UMetaHumanCharacter::IsCharacterValid() const
@@ -307,6 +345,20 @@ void UMetaHumanCharacter::SetBodyTargetPoseStateData(const FMetaHumanCharacterTa
 	}
 	
 	UE::MetaHuman::CompressAndUpdateBulkData(*BulkData, InBodyStateData, this);
+}
+
+void UMetaHumanCharacter::SetFaceModelCoefficientsAtTargetPose(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const TArray<float>& InCoefficients)
+{
+	FaceModelCoefficientsAtTargetPoseMap.FindOrAdd(InTargetMeshKey) = InCoefficients;
+}
+
+TArray<float> UMetaHumanCharacter::GetFaceModelCoefficientsAtTargetPose(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const
+{
+	if (const TArray<float>* Coefficients = FaceModelCoefficientsAtTargetPoseMap.Find(InTargetMeshKey))
+	{
+		return *Coefficients;
+	}
+	return {};
 }
 
 FSharedBuffer UMetaHumanCharacter::GetBodyStateData() const

@@ -175,6 +175,7 @@ public:
 	void StartBodyStepMeshConform();
 	void StartFaceStepMeshConform();
 	void StartAutoMeshConform();
+	void StartAlignHeadMeshConform();
 	bool CanProcess() const;
 	bool CanReset() const;
 	
@@ -232,6 +233,9 @@ public:
 	UTexture* GetTrackingImageTexture() const;
 	FIntPoint GetTrackingImageSize() const;
 	void RemoveAllKeyPoints();
+	void DeleteFaceCurves();
+	bool HasFaceCurves() const;
+	bool IsBodyStateMatchingTargetPosedState(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const;
 	void DeselectAllKeyPoints();
 	void SetViewportClient(const TSharedPtr<FMetaHumanCharacterViewportClient>& InViewportClient);
 	

@@ -48,6 +48,11 @@ public:
 		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
 		const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
 		const FConformTargetParams& InConformTargetParams);
+
+	void StartAlignToTargetMesh(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
+		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
+		const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
+		const FConformTargetParams& InConformTargetParams);
 	
 	void StartRefineVertices(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
 		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
