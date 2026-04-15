@@ -26,7 +26,6 @@ static FAutoConsoleVariableRef CVarRefreshPrimitivesOnTick(
 
 UCompositeCorePluginSettings::UCompositeCorePluginSettings()
 	: bApplyPreExposure(0)
-	, bApplyFXAA(0)
 	, DisabledPrimitiveClasses(
 		{
 			FSoftClassPath("/Script/Engine.CapsuleComponent"),
