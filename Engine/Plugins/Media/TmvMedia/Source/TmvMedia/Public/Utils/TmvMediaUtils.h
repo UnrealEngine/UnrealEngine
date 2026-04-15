@@ -62,4 +62,25 @@ namespace UE::TmvMedia::Utils
 		}
 		return NSLOCTEXT("TmvMediaUtils", "InvalidEnumText", "<invalid-enum>");
 	}
+	
+	/** 
+	 * Constructs a FourCC integer from four 8-bit character codes, commonly used for 
+	 * identifying file formats, codec types, or pixel formats.
+	 */
+	inline constexpr uint32 MakeFourCC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
+	{
+		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
+	}
+
+	/**
+	 * Returns the string made out of the 4 character codes from the given FourCC value. 
+	 */
+	inline FString FourCCToString(uint32 InFourCC)
+	{
+		return FString::Printf(TEXT("%c%c%c%c"),
+			static_cast<TCHAR>((InFourCC >> 24) & 0xFF),
+			static_cast<TCHAR>((InFourCC >> 16) & 0xFF),
+			static_cast<TCHAR>((InFourCC >> 8) & 0xFF),
+			static_cast<TCHAR>(InFourCC & 0xFF));
+	}
 }

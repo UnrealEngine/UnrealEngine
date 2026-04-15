@@ -106,10 +106,10 @@ private:
 	FTimespan FirstRenderedSampleTime;
 
 	/** This is updated on the render thread to keep track of the rendered "play head". */
-	TAtomic<FTimespan> LastRenderedSampleTime;
+	std::atomic<FTimespan> LastRenderedSampleTime;
 
 	/** This is updated on the render thread as additional information for controller the player. */
-	TAtomic<FTimespan> LastRenderedSampleDuration;
+	std::atomic<FTimespan> LastRenderedSampleDuration;
 
 	/** Number of frames submitted to the converter/decoder (in flight after the producer). */
 	std::atomic_int32_t SubmittedCount = 0;

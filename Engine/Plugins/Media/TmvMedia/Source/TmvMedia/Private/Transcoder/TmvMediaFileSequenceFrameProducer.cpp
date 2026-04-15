@@ -182,6 +182,12 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 	// Upper bound for this to avoid overloading the system. Todo: Make this configurable?
 	NumThreads = FMath::Min(NumThreads, FPlatformMisc::NumberOfCores());
 
+	int32 FirstFrameIndex = 0;
+	if (FoundFiles.Num() > 0)
+	{
+		UE::TmvMedia::GetFrameNumberFromFilename(FoundFiles[0], FirstFrameIndex);
+	}
+	
 	// Loop through all files.
 	int NumDone = 0;
 	int TotalNum = FoundFiles.Num();
@@ -211,13 +217,13 @@ void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob*
 		TWeakObjectPtr<UTmvMediaTranscodeJob> ParentJobWeak = InParentJob;
 		TWeakObjectPtr<UTmvMediaFileSequenceFrameProducer> SelfWeak(this);
 
-		Async(ExecutionTarget, [SelfWeak, FullFileName, ParentJobWeak]() mutable
+		Async(ExecutionTarget, [SelfWeak, FullFileName, ParentJobWeak, FirstFrameIndex]() mutable
 		{
 			if (TStrongObjectPtr<UTmvMediaFileSequenceFrameProducer> Self = SelfWeak.Pin())
 			{
 				if (TStrongObjectPtr<UTmvMediaTranscodeJob> ParentJob = ParentJobWeak.Pin())
 				{
-					Self->ProcessImage(ParentJob.Get(), FullFileName);
+					Self->ProcessImage(ParentJob.Get(), FullFileName, FirstFrameIndex);
 				}
 				--Self->NumActiveFrames;
 			}
@@ -242,7 +248,7 @@ bool UTmvMediaFileSequenceFrameProducer::IsCancelled(const UTmvMediaTranscodeJob
 	return !IsValid(InParentJob) || !InParentJob->IsRunning() || GetStageStatus() != ETmvMediaTranscodeStageStatus::Started;
 }
 
-bool UTmvMediaFileSequenceFrameProducer::ProcessImage(UTmvMediaTranscodeJob* InParentJob, const FString& InImagePath)
+bool UTmvMediaFileSequenceFrameProducer::ProcessImage(UTmvMediaTranscodeJob* InParentJob, const FString& InImagePath, int32 InFirstFrameIndex)
 {
 	TSharedPtr<FImage> Image = MakeShared<FImage>();
 
@@ -268,6 +274,7 @@ bool UTmvMediaFileSequenceFrameProducer::ProcessImage(UTmvMediaTranscodeJob* InP
 		TUniquePtr<FTmvMediaFrameMips> FrameMips = MakeUnique<FTmvMediaFrameMips>();
 		// Extract frame number from the name.
 		UE::TmvMedia::GetFrameNumberFromFilename(InImagePath, FrameMips->TimeInfo.FrameIndex);
+		FrameMips->TimeInfo.FrameIndexNoOffset = FrameMips->TimeInfo.FrameIndex - InFirstFrameIndex;
 		FrameMips->TimeInfo.FrameDuration = FTimespan::FromSeconds(InParentJob->Settings.FrameRate.AsInterval());
 		FrameMips->TimeInfo.FrameTime = FrameMips->TimeInfo.FrameDuration * FrameMips->TimeInfo.FrameIndex;
 		FrameMips->Init(Image, InParentJob->Settings.bEnableMipMapping);

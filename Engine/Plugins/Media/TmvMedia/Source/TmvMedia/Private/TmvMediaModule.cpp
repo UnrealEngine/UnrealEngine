@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Decoder/ITmvMediaDecoderFactory.h"
+#include "Decoder/ITmvMediaDemuxerFactory.h"
 #include "Encoder/ITmvMediaEncoderFactory.h"
+#include "Encoder/ITmvMediaMuxerFactory.h"
 #include "ITmvMediaModule.h"
 #include "Modules/ModuleManager.h"
 #include "TmvMediaLog.h"
@@ -11,6 +13,7 @@ DEFINE_LOG_CATEGORY(LogTmvMedia);
 
 class FTmvMediaModule : public ITmvMediaModule
 {
+public:
 	//~ Begin IModuleInterface
 	virtual void StartupModule() override
 	{
@@ -28,7 +31,7 @@ class FTmvMediaModule : public ITmvMediaModule
 	{
 		if (InDecoderFactory.IsValid())
 		{
-			FScopeLock lock(&Lock);
+			FScopeLock Lock(&FactoriesCS);
 			if (DecoderFactoryNames.Contains(InDecoderFactory->GetName()))
 			{
 				UE_LOGF(LogTmvMedia, Error, "Failed to add decoder factory \"%ls\", it is already registered.", *InDecoderFactory->GetName());
@@ -44,19 +47,19 @@ class FTmvMediaModule : public ITmvMediaModule
 	{
 		if (InDecoderFactory.IsValid())
 		{
-			FScopeLock lock(&Lock);
+			FScopeLock Lock(&FactoriesCS);
 			DecoderFactoryNames.Remove(InDecoderFactory->GetName());
 			DecoderFactories.RemoveSingleSwap(InDecoderFactory);
 		}
 	}
 	
-	virtual void GetDecoderFactories(TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>>& OutDecoderFactories) override
+	virtual void GetDecoderFactories(TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>>& OutDecoderFactories) const override
 	{
-		FScopeLock lock(&Lock);
+		FScopeLock Lock(&FactoriesCS);
 		OutDecoderFactories.Append(DecoderFactories);
 	}
 	
-	virtual TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> GetBestDecoderFactoryForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
+	virtual TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> GetBestDecoderFactoryForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) const override
 	{
 		TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>> Factories;
 		GetDecoderFactories(Factories);
@@ -81,7 +84,7 @@ class FTmvMediaModule : public ITmvMediaModule
 	{
 		if (InEncoderFactory.IsValid())
 		{
-			FScopeLock lock(&Lock);
+			FScopeLock Lock(&FactoriesCS);
 			if (EncoderFactoryNames.Contains(InEncoderFactory->GetName()))
 			{
 				UE_LOGF(LogTmvMedia, Error, "Failed to add encoder factory \"%ls\", it is already registered.", *InEncoderFactory->GetName().ToString());
@@ -96,7 +99,7 @@ class FTmvMediaModule : public ITmvMediaModule
 	{
 		if (InEncoderFactory.IsValid())
 		{
-			FScopeLock lock(&Lock);
+			FScopeLock Lock(&FactoriesCS);
 			EncoderFactoryNames.Remove(InEncoderFactory->GetName());
 			EncoderFactories.RemoveSingleSwap(InEncoderFactory);
 		}
@@ -104,13 +107,13 @@ class FTmvMediaModule : public ITmvMediaModule
 
 	virtual void GetEncoderFactories(TArray<TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>>& OutEncoderFactories) const override
 	{
-		FScopeLock lock(&Lock);
+		FScopeLock Lock(&FactoriesCS);
 		OutEncoderFactories.Append(EncoderFactories);
 	}
 
 	virtual TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> FindEncoderFactory(FName InEncoderFactoryName) const override
 	{
-		FScopeLock lock(&Lock);
+		FScopeLock Lock(&FactoriesCS);
 		for (TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> EncoderFactoryWeak : EncoderFactories)
 		{
 			if (TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> EncoderFactory = EncoderFactoryWeak.Pin())
@@ -124,6 +127,84 @@ class FTmvMediaModule : public ITmvMediaModule
 		return nullptr;
 	}
 
+	virtual void RegisterMuxerFactory(TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> InMuxerFactory) override
+	{
+		if (InMuxerFactory.IsValid())
+		{
+			FScopeLock Lock(&FactoriesCS);
+			if (MuxerFactoryNames.Contains(InMuxerFactory->GetName()))
+			{
+				UE_LOGF(LogTmvMedia, Error, "Failed to add muxer factory \"%ls\", it is already registered.", *InMuxerFactory->GetName().ToString());
+				return;
+			}
+			MuxerFactoryNames.Add(InMuxerFactory->GetName());
+			MuxerFactories.Emplace(MoveTemp(InMuxerFactory));
+		}
+	}
+
+	virtual void UnregisterMuxerFactory(TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> InMuxerFactory) override
+	{
+		if (InMuxerFactory.IsValid())
+		{
+			FScopeLock Lock(&FactoriesCS);
+			MuxerFactoryNames.Remove(InMuxerFactory->GetName());
+			MuxerFactories.RemoveSingleSwap(InMuxerFactory);
+		}
+	}
+
+	virtual void GetMuxerFactories(TArray<TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>>& OutMuxerFactories) const override
+	{
+		FScopeLock Lock(&FactoriesCS);
+		OutMuxerFactories.Append(MuxerFactories);
+	}
+
+	virtual void RegisterDemuxerFactory(TSharedPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe> InDemuxerFactory) override
+	{
+		if (InDemuxerFactory.IsValid())
+		{
+			FScopeLock Lock(&FactoriesCS);
+			if (DemuxerFactoryNames.Contains(InDemuxerFactory->GetName()))
+			{
+				UE_LOGF(LogTmvMedia, Error, "Failed to add demuxer factory \"%ls\", it is already registered.", *InDemuxerFactory->GetName().ToString());
+				return;
+			}
+			DemuxerFactoryNames.Add(InDemuxerFactory->GetName());
+			DemuxerFactories.Emplace(MoveTemp(InDemuxerFactory));
+		}
+	}
+
+	virtual void UnregisterDemuxerFactory(TSharedPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe> InDemuxerFactory) override
+	{
+		if (InDemuxerFactory.IsValid())
+		{
+			FScopeLock Lock(&FactoriesCS);
+			DemuxerFactoryNames.Remove(InDemuxerFactory->GetName());
+			DemuxerFactories.RemoveSingleSwap(InDemuxerFactory);
+		}
+	}
+
+	virtual void GetDemuxerFactories(TArray<TWeakPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe>>& OutDemuxerFactories) const override
+	{
+		FScopeLock Lock(&FactoriesCS);
+		OutDemuxerFactories.Append(DemuxerFactories);
+	}
+	
+	virtual TSharedPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe> FindDemuxerFactoryForExtension(const FString& InFileExtension) const override
+	{
+		FScopeLock Lock(&FactoriesCS);
+		for (const TWeakPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe>& FactoryWeak : DemuxerFactories)
+		{
+			if (TSharedPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe> Factory = FactoryWeak.Pin())
+			{
+				if (Factory->GetSupportedContainerFormats().Contains(InFileExtension))
+				{
+					return Factory;
+				}
+			}
+		}
+		return nullptr;
+	}
+
 	virtual ITmvMediaTranscodeJobManager* GetTranscodeJobManager() const override
 	{
 		return TranscodeJobManager.Get();
@@ -131,11 +212,15 @@ class FTmvMediaModule : public ITmvMediaModule
 	//~ End ITmvMediaModule
 
 private:
-	mutable FCriticalSection Lock;
+	mutable FCriticalSection FactoriesCS;
 	TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>> DecoderFactories;
 	TSet<FString> DecoderFactoryNames;
 	TArray<TWeakPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe>> EncoderFactories;
 	TSet<FName> EncoderFactoryNames;
+	TArray<TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>> MuxerFactories;
+	TSet<FName> MuxerFactoryNames;
+	TArray<TWeakPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe>> DemuxerFactories;
+	TSet<FName> DemuxerFactoryNames;
 
 	TSharedPtr<FTmvMediaTranscodeJobManager> TranscodeJobManager;
 };

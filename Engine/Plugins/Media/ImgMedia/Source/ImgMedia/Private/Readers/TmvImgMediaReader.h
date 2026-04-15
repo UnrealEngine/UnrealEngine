@@ -3,11 +3,15 @@
 #pragma once
 
 #include "Containers/ContainersFwd.h"
+#include "Decoder/ITmvMediaDemuxer.h"
 #include "IImgMediaReader.h"
 
 class FImgMediaLoader;
 class FTmvMediaFrameMipBufferPool;
+class ITmvMediaDecoderAccessUnit;
 class ITmvMediaDecoderFactory;
+class ITmvMediaDemuxer;
+class ITmvMediaDemuxerFactory;
 
 namespace UE::ImgMedia
 {
@@ -16,39 +20,63 @@ namespace UE::ImgMedia
 }
 
 /**
- * Implements an img reader wrapper for Tmv Decoders.
+ * Abstract base class for TMV image media readers.
+ * Provides the common decode pipeline (parse, decode, compose).
+ * Subclasses provide the access unit for each frame.
  */
-class FTmvImgMediaReader final : public IImgMediaReader
+class FTmvImgMediaReader : public IImgMediaReader
 {
 public:
-
-	/**
-	 * Create and initialize a new instance.
-	 *
-	 * @param InLoader Parent loader.
-	 * @param InDecoderFactory Decoder factory.
-	 */
 	FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory);
-
 	virtual ~FTmvImgMediaReader() override;
 
-	/** Get the list of supported file extensions for TMV decoders. */
-	static TArray<FString> GetSupportedFileExtensions();
-
-	static bool IsFileExtensionSupported(const FString& InExtension);
+	/** Get the list of supported image file extensions for TMV decoders. */
+	static TArray<FString> GetSupportedImageFileExtensions();
 	
-	/** Creates a reader of the appropriate type depending on the context (input file, settings, etc). */
-	static TSharedPtr<IImgMediaReader> CreateReader(const TSharedRef<FImgMediaLoader>& InLoader, const FString& InFirstImageInSequencePath);
+	/** Get the list of supported container file extensions for TMV demuxers. */
+	static TArray<FString> GetSupportedContainerFileExtensions();
+
+	/**
+	 * Returns true if the given image file extension is supported by a Tmv Reader. 
+	 */
+	static bool IsImageFileExtensionSupported(const FString& InExtension);
+
+	/**
+	 * Returns true if the given container file extension is supported by a Tmv Reader. 
+	 */
+	static bool IsContainerFileExtensionSupported(const FString& InExtension);
+
+	/** 
+	 * Creates a reader of the appropriate type depending on the context (input file, settings, etc).
+	 * @param InLoader Parent Img Loader
+	 * @param InMediaFilePath Full path of the media file, either the first image of the sequence or the container.
+	 */
+	static TSharedPtr<FTmvImgMediaReader> CreateReader(const TSharedRef<FImgMediaLoader>& InLoader, const FString& InMediaFilePath);
+	
+	/** 
+	 * Returns the video track info if present, nullptr otherwise.
+	 */
+	virtual const FTmvMediaDemuxerTrackInfo* GetVideoTrackInfo() const
+	{
+		return nullptr;
+	}
 
 public:
 	//~ Begin IImgMediaReader
 	virtual bool GetFrameInfo(const FString& InImagePath, FImgMediaFrameInfo& OutInfo) override;
 	virtual bool ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame) override;
-	virtual void CancelFrame(int32 InFrameNumber) override {};
-	virtual void UncancelFrame(int32 InFrameNumber) override {};
+	virtual void CancelFrame(int32 InFrameNumber) override {}
+	virtual void UncancelFrame(int32 InFrameNumber) override {}
 	//~ End IImgMediaReader
 
-private:
+protected:
+	/**
+	 * Create an access unit for the given frame.
+	 * @param InFrameId Frame index.
+	 * @return A valid access unit, or null on failure.
+	 */
+	virtual TUniquePtr<ITmvMediaDecoderAccessUnit> CreateAccessUnit(int32 InFrameId) = 0;
+
 	/** Parent loader. */
 	TWeakPtr<FImgMediaLoader> LoaderWeak;
 
@@ -63,4 +91,63 @@ private:
 
 	/** Texture Sample Buffer Pool for this image reader. */
 	TSharedPtr<FTmvMediaFrameMipBufferPool> FrameMipBufferPool;
+};
+
+/**
+ * TMV reader for file sequences: one file per frame.
+ */
+class FTmvFileSequenceImgMediaReader final : public FTmvImgMediaReader
+{
+public:
+	FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory);
+
+protected:
+	//~ Begin FTmvImgMediaReader
+	virtual TUniquePtr<ITmvMediaDecoderAccessUnit> CreateAccessUnit(int32 InFrameId) override;
+	//~ End FTmvImgMediaReader
+};
+
+/**
+ * TMV reader for container files: reads frames from a .tmv container via ITmvMediaDemuxer.
+ * Uses ReadSampleInfo (metadata only) + direct file reads (no intermediate memory buffer).
+ */
+class FTmvContainerImgMediaReader final : public FTmvImgMediaReader
+{
+public:
+	FTmvContainerImgMediaReader(
+		const TSharedRef<FImgMediaLoader>& InLoader,
+		const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory,
+		const TSharedPtr<ITmvMediaDemuxer, ESPMode::ThreadSafe>& InDemuxer,
+		int32 InTrackIndex,
+		const FString& InContainerFilePath);
+
+	virtual ~FTmvContainerImgMediaReader() override;
+
+	//~ Begin FTmvImgMediaReader
+	virtual const FTmvMediaDemuxerTrackInfo* GetVideoTrackInfo() const override
+	{
+		return (VideoTrackInfo.TrackType == ETmvMediaTrackType::Video) ? &VideoTrackInfo : nullptr;
+	}
+	//~ End FTmvImgMediaReader
+
+protected:
+	//~ Begin FTmvImgMediaReader
+	virtual TUniquePtr<ITmvMediaDecoderAccessUnit> CreateAccessUnit(int32 InFrameId) override;
+	//~ End FTmvImgMediaReader
+
+private:
+	/** Demuxer for reading sample info from the container. */
+	TSharedPtr<ITmvMediaDemuxer, ESPMode::ThreadSafe> Demuxer;
+
+	/** Serializes SeekToSample + ReadSampleInfo on the demuxer. */
+	FCriticalSection DemuxerCS;
+
+	/** Video track index in the demuxer. */
+	int32 DemuxerTrackIndex = 0;
+
+	/** Cached video track info from the demuxer. */
+	FTmvMediaDemuxerTrackInfo VideoTrackInfo;
+
+	/** Path to the container file (for creating per-thread file access units). */
+	FString ContainerFilePath;
 };

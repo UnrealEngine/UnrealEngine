@@ -1,33 +1,32 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Loader/ImgMediaLoader.h"
-#include "ImgMediaGlobalCache.h"
-#include "ImgMediaPrivate.h"
 
 #include "Algo/Reverse.h"
+#include "BaseMediaSourceColorSettings.h"
 #include "Containers/SortedMap.h"
-#include "Misc/FrameRate.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Hash/Fnv.h"
+#include "IImageWrapperModule.h"
+#include "IImgMediaModule.h"
+#include "ImgMediaGlobalCache.h"
+#include "ImgMediaLoaderUtils.h"
+#include "ImgMediaLoaderWork.h"
+#include "ImgMediaPrivate.h"
+#include "Misc/FrameRate.h"
 #include "Misc/Paths.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
+#include "Player/ImgMediaTextureSample.h"
+#include "Readers/DdsImgMediaReader.h"
+#include "Readers/GenericImgMediaReader.h"
+#include "Readers/IImgMediaReader.h"
+#include "Readers/TmvImgMediaReader.h"
+#include "Scheduler/ImgMediaScheduler.h"
 #include "UObject/Class.h"
 #include "UObject/UObjectGlobals.h"
-
-#include "Readers/GenericImgMediaReader.h"
-#include "IImageWrapperModule.h"
-#include "IImgMediaModule.h"
-#include "ImgMediaLoaderUtils.h"
-#include "Readers/IImgMediaReader.h"
-#include "Readers/DdsImgMediaReader.h"
-#include "Readers/TmvImgMediaReader.h"
-#include "ImgMediaLoaderWork.h"
-#include "BaseMediaSourceColorSettings.h"
-#include "Scheduler/ImgMediaScheduler.h"
-#include "Player/ImgMediaTextureSample.h"
 
 #if IMGMEDIA_EXR_SUPPORTED_PLATFORM
 	#include "Readers/ExrImgMediaReader.h"
@@ -801,54 +800,94 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		return false;
 	}
 
-	// locate image sequence files
-	TArray<FString> FoundPaths;
-	FindFiles(SequencePath, FoundPaths);
-	if (FoundPaths.Num() == 0)
-	{
-		UE_LOGF(LogImgMedia, Error, "The directory %ls does not contain any image files", *SequencePath);
-		return false;
-	}
-	ImagePaths.Emplace(FoundPaths);
+	// Check if SequencePath is a container file (e.g. .tmv) rather than a directory.
+	bIsContainerFile = FTmvImgMediaReader::IsContainerFileExtensionSupported(FPaths::GetExtension(SequencePath))
+		&& FPaths::FileExists(SequencePath);
 
-	// Get mips.
-	FindMips(SequencePath);
+	TSharedPtr<FTmvImgMediaReader, ESPMode::ThreadSafe> ContainerReader;
+
+	if (bIsContainerFile)
+	{
+		// Container file: create the reader first, get frame count from the demuxer track info.
+		ContainerReader = FTmvImgMediaReader::CreateReader(AsShared(), SequencePath);
+		if (!ContainerReader.IsValid())
+		{
+			UE_LOGF(LogImgMedia, Error, "Failed to create container reader for %ls", *SequencePath);
+			return false;
+		}
+
+		const FTmvMediaDemuxerTrackInfo* VideoTrackInfo = ContainerReader->GetVideoTrackInfo();
+
+		if (!VideoTrackInfo)
+		{
+			UE_LOGF(LogImgMedia, Error, "Container reader for %ls has no video track.", *SequencePath);
+			return false;
+		}
+		
+		NumContainerFrames = static_cast<int32>(VideoTrackInfo->NumSamples);
+
+		if (NumContainerFrames <= 0)
+		{
+			UE_LOGF(LogImgMedia, Error, "Container %ls has no frames", *SequencePath);
+			return false;
+		}
+	}
+	else
+	{
+		// File sequence: scan directory for individual frame files.
+		TArray<FString> FoundPaths;
+		FindFiles(SequencePath, FoundPaths);
+		if (FoundPaths.Num() == 0)
+		{
+			UE_LOGF(LogImgMedia, Error, "The directory %ls does not contain any image files", *SequencePath);
+			return false;
+		}
+		ImagePaths.Emplace(MoveTemp(FoundPaths));
+
+		// Get mips.
+		FindMips(SequencePath);
+	}
 
 	// Default to a 1x1 tile
 	TilingDescription.TileNum = FIntPoint(1, 1);
 
 	FScopeLock Lock(&CriticalSection);
-
-	// create image reader
-	const FString FirstExtension = FPaths::GetExtension(ImagePaths[0][0]);
-
-	if (FirstExtension == TEXT("exr"))
-	{
-#if IMGMEDIA_EXR_SUPPORTED_PLATFORM
-		// Differentiate between Uncompressed exr and the rest.
-		Reader = FExrImgMediaReader::GetReader(AsShared(), ImagePaths[0][0], LayerName);
-#else
-		UE_LOGF(LogImgMedia, Error, "EXR image sequences are currently supported on macOS and Windows only");
-		return false;
-#endif
-	}
-	else if (FirstExtension == TEXT("dds"))
-	{
-		Reader = MakeShared<FDdsImgMediaReader>(AsShared());
-	}
-	else if (FTmvImgMediaReader::IsFileExtensionSupported(FirstExtension))
-	{
-		Reader = FTmvImgMediaReader::CreateReader(AsShared(), ImagePaths[0][0]);
-	}
-	else
-	{
-		Reader = MakeShareable(new FGenericImgMediaReader(AsShared()));
-	}
 	
-	if (Reader.IsValid() == false)
+	Reader = ContainerReader;
+
+	// create image reader (if not already created for container path)
+	if (!Reader.IsValid())
 	{
-		UE_LOGF(LogImgMedia, Error, "Reader is not valid for file %ls.", *ImagePaths[0][0]);
-		return false;
+		const FString FirstExtension = FPaths::GetExtension(ImagePaths[0][0]);
+
+		if (FirstExtension == TEXT("exr"))
+		{
+#if IMGMEDIA_EXR_SUPPORTED_PLATFORM
+			// Differentiate between Uncompressed exr and the rest.
+			Reader = FExrImgMediaReader::GetReader(AsShared(), ImagePaths[0][0], LayerName);
+#else
+			UE_LOGF(LogImgMedia, Error, "EXR image sequences are currently supported on macOS, Linux and Windows only");
+			return false;
+#endif
+		}
+		else if (FirstExtension == TEXT("dds"))
+		{
+			Reader = MakeShared<FDdsImgMediaReader>(AsShared());
+		}
+		else if (FTmvImgMediaReader::IsImageFileExtensionSupported(FirstExtension))
+		{
+			Reader = FTmvImgMediaReader::CreateReader(AsShared(), ImagePaths[0][0]);
+		}
+		else
+		{
+			Reader = MakeShareable(new FGenericImgMediaReader(AsShared()));
+		}
+
+		if (Reader.IsValid() == false)
+		{
+			UE_LOGF(LogImgMedia, Error, "Reader is not valid for %ls.", *ImagePaths[0][0]);
+			return false;
+		}
 	}
 
 	const UImgMediaSettings* Settings = GetDefault<UImgMediaSettings>();
@@ -881,7 +920,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		{
 			FirstFrameInfo = CachedFrame->Get()->GetInfo();
 		}
-		else if (!Reader->GetFrameInfo(ImagePaths[0][0], FirstFrameInfo))
+		else if (!Reader->GetFrameInfo(bIsContainerFile ? SequencePath : ImagePaths[0][0], FirstFrameInfo))
 		{
 			UE_LOGF(LogImgMedia, Error, "Failed to get frame information from first image in %ls", *SequencePath);
 			return false;
@@ -900,7 +939,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		return false;
 	}
 
-	NumMipLevels = FMath::Max(FirstFrameInfo.NumMipLevels, ImagePaths.Num());
+	NumMipLevels = FMath::Max(FirstFrameInfo.NumMipLevels, bIsContainerFile ? 1 : ImagePaths.Num());
 	NumBytesPerPixel = FirstFrameInfo.NumBytesPerPixel;
 
 	MinimumMipLevelToUpscale = -1;
@@ -922,7 +961,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 
 	// With mips in separate folders, we scale the uncompressed size by its mip chain approximation.
 	// With mips in each frame, the readers already return a value that incorporates their size.
-	if (ImagePaths.Num() > 1)
+	if (MipsInSeparateFiles())
 	{
 		UncompressedSize = (UncompressedSize * 4) / 3;
 	}
@@ -990,7 +1029,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 
 		// Apply look ahead/behind ratio.
 		const float LoadBehindScale = FMath::Clamp(Settings->CacheBehindPercentage, 0.0f, 100.0f) / 100.0f;
-		NumLoadBehind = (int32)(LoadBehindScale * NumFramesToLoad);
+		NumLoadBehind = FMath::TruncToInt32(LoadBehindScale * NumFramesToLoad);
 		NumLoadAhead = FMath::CeilToInt32((1.0f - LoadBehindScale) * NumFramesToLoad);
 	}
 
@@ -1038,7 +1077,7 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 
 	// Same list of extensions as FGenericImgMediaReader::GetFrameInfoFromImage() with the addition of exr & dds
 	TSet<FString> SupportedImageFileExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
-	SupportedImageFileExtensions.Append(FTmvImgMediaReader::GetSupportedFileExtensions());
+	SupportedImageFileExtensions.Append(FTmvImgMediaReader::GetSupportedImageFileExtensions());
 
 	TArray<FString> UnnumberedFiles;
 	TSortedMap<int32, FString> SortedFoundFiles;
@@ -1122,8 +1161,8 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 
 	// Is this a mipmap level, i.e. something like 256x256?
 	int32 Index = 0;
-	bool FoundDelimeter = SequenceDir.FindLastChar(TEXT('x'), Index);
-	if (FoundDelimeter)
+	const bool bFoundDelimeter = SequenceDir.FindLastChar(TEXT('x'), Index);
+	if (bFoundDelimeter)
 	{
 		// Loop over all mip levels.
 		FString BaseMipDir = FPaths::GetPath(SequenceDir);
@@ -1386,7 +1425,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 
 			if (NeedFrame)
 			{
-				UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Invalidating frame %i at playhead %i due to missing mips or tiles.", this, FrameNumber, PlayHeadFrame);
+				UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Invalidating frame %i at play head %i due to missing mips or tiles.", this, FrameNumber, PlayHeadFrame);
 			}
 		}
 
@@ -1405,7 +1444,9 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 			if (!FoundFrame)
 			{
 				// Do we actually have a frame for this?
-				if (ImagePaths[0][FrameNumber].Len() == 0)
+				// For file sequences, check if the path is empty (gap-filled placeholder).
+				// Containers always have valid frames for all sample indices.
+				if (!bIsContainerFile && ImagePaths[0][FrameNumber].Len() == 0)
 				{
 					TryAddEmptyFrame(FrameNumber);
 				}
@@ -1511,12 +1552,10 @@ void FImgMediaLoader::AddFrameToCache(int32 FrameNumber, const TSharedPtr<FImgMe
 		UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Loaded frame %i", this, FrameNumber);
 		if (UseGlobalCache)
 		{
-			const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* ExistingFrame;
-			ExistingFrame = GlobalCache->FindAndTouch(SequenceName, FrameNumber);
-			if (ExistingFrame == nullptr)
+			if (GlobalCache->FindAndTouch(SequenceName, FrameNumber) == nullptr)
 			{
-				const bool bHasMipMapsInSeparateFolders = ImagePaths.Num() > 1;
-				GlobalCache->AddFrame(ImagePaths[0][FrameNumber], SequenceName, FrameNumber, Frame, bHasMipMapsInSeparateFolders);
+				const FString& FrameKey = bIsContainerFile ? SequenceName.ToString() : ImagePaths[0][FrameNumber];
+				GlobalCache->AddFrame(FrameKey, SequenceName, FrameNumber, Frame, MipsInSeparateFiles());
 			}
 		}
 		else
@@ -1526,7 +1565,7 @@ void FImgMediaLoader::AddFrameToCache(int32 FrameNumber, const TSharedPtr<FImgMe
 	}
 }
 
-void FImgMediaLoader::GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FImgMediaTileSelection>& OutMipsAndTiles)
+void FImgMediaLoader::GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FImgMediaTileSelection>& OutMipsAndTiles) const
 {
 	// note: While currently unused, FrameIndex could become useful for recorded frames.
 
@@ -1544,7 +1583,7 @@ void FImgMediaLoader::GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FImgMedia
 	}
 }
 
-int32 FImgMediaLoader::GetDesiredMinimumMipLevelToUpscale()
+int32 FImgMediaLoader::GetDesiredMinimumMipLevelToUpscale() const
 {
 	if (HasMipsOrTilesEnabled())
 	{
@@ -1555,7 +1594,7 @@ int32 FImgMediaLoader::GetDesiredMinimumMipLevelToUpscale()
 }
 
 
-FTimespan FImgMediaLoader::ModuloTime(FTimespan Time)
+FTimespan FImgMediaLoader::ModuloTime(FTimespan Time) const
 {
 	bool IsNegative = Time < FTimespan::Zero();
 
@@ -1577,7 +1616,7 @@ bool FImgMediaLoader::GetNumberAtEndOfString(int32 &Number, const FString& Strin
 	int32 Index = String.Len() - 1 - Extension.Len();
 	for (; Index >= 0; --Index)
 	{
-		bool bIsDigit = FChar::IsDigit(String[Index]);
+		const bool bIsDigit = FChar::IsDigit(String[Index]);
 		if (bIsDigit)
 		{
 			break;
@@ -1613,7 +1652,7 @@ bool FImgMediaLoader::GetNumberAtEndOfString(int32 &Number, const FString& Strin
 }
 
 
-int32 FImgMediaLoader::GetSkipFrame(int32 FrameIndex)
+int32 FImgMediaLoader::GetSkipFrame(int32 FrameIndex) const
 {
 	int32 Mult = (1 << SkipFramesLevel);
 	int32 Mask = ~(Mult - 1);

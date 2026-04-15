@@ -43,6 +43,31 @@ enum class ETmvMediaTranscodeInputSource : uint8
 };
 
 /**
+ * Selection of the output format.
+ */
+UENUM(BlueprintType)
+enum class ETmvMediaTranscodeOutputFormat : uint8
+{
+	/** Output each access unit as a separate file. */
+	FileSequence UMETA(DisplayName="TMV Image Sequence"),
+	/** Mux access units into a single container file. */
+	Container UMETA(DisplayName="TMV Video File"),
+};
+
+/** Structure for muxer settings used to select the muxer. */
+USTRUCT(BlueprintType)
+struct FTmvMediaTranscodeMuxerSettings
+{
+	GENERATED_BODY()
+
+	/**
+	 * The name of the selected muxer
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings)
+	FName Name;
+};
+
+/**
  * Common Transcode Job Settings
  */
 USTRUCT(BlueprintType)
@@ -94,6 +119,13 @@ struct FTmvMediaTranscodeJobSettings
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::MediaSource", EditConditionHides))
 	TSoftObjectPtr<UMediaSource> InputMediaSource;
 
+	/** Select the output format. */
+	UPROPERTY(EditAnywhere, Category = "Output Sequence", meta = (SegmentedDisplay))
+	ETmvMediaTranscodeOutputFormat OutputFormat = ETmvMediaTranscodeOutputFormat::FileSequence;
+	
+	UPROPERTY(EditAnywhere, Category = "Output Sequence", AdvancedDisplay, meta = (EditCondition = "OutputFormat == ETmvMediaTranscodeOutputFormat::Container", EditConditionHides))
+	FTmvMediaTranscodeMuxerSettings Muxer;
+
 	/** The directory to output the processed image sequence files to. */
 	UPROPERTY(EditAnywhere, Category = "Output Sequence")
 	FDirectoryPath OutputPath;
@@ -103,7 +135,7 @@ struct FTmvMediaTranscodeJobSettings
 	FString OutputBaseName;
 
 	/** Specify the zero padding on the frame number in the output sequence files. */
-	UPROPERTY(EditAnywhere, Category = "Output Sequence", AdvancedDisplay, meta=(ClampMin=0, UIMin=0))
+	UPROPERTY(EditAnywhere, Category = "Output Sequence", AdvancedDisplay, meta=(ClampMin=0, UIMin=0, EditCondition = "OutputFormat == ETmvMediaTranscodeOutputFormat::FileSequence", EditConditionHides))
 	int32 ZeroPadFrameNumbers = 5;
 
 	/** If enabled, a media source asset will be made for the output sequence. */
@@ -312,11 +344,12 @@ public:
 	{
 		if (IsValid(InJob))
 		{
+			const TSharedPtr<ITmvMediaTranscodeNotification> Notification = InJob->Notification;
 			InJob->bIsError = true;
 
-			if (!InErrorMessage.IsEmpty() && InJob->Notification.IsValid())
+			if (!InErrorMessage.IsEmpty() && Notification.IsValid())
 			{
-				InJob->Notification->SetText(InErrorMessage);
+				Notification->SetText(InErrorMessage);
 			}
 		}
 	}
@@ -393,7 +426,7 @@ public:
 	 * It is driven by control functions like Start, Stop and then synchronized with the
 	 * stage's state in the Tick function.
 	 */
-	TAtomic<ETmvMediaTranscodeJobStatus> JobStatus = ETmvMediaTranscodeJobStatus::None;
+	std::atomic<ETmvMediaTranscodeJobStatus> JobStatus = ETmvMediaTranscodeJobStatus::None;
 
 	/** Indicate a stage had an error somewhere that requires the job to stop. */
 	std::atomic<bool> bIsError = false;

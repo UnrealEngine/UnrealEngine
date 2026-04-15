@@ -4,9 +4,13 @@
 
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
+#include "Decoder/ITmvMediaDemuxerFactory.h"
+#include "IImgMediaModule.h"
 #include "IMediaModule.h"
 #include "IMediaOptions.h"
 #include "IMediaPlayerFactory.h"
+#include "ITmvMediaModule.h"
+#include "ImgMediaSettings.h"
 #include "Internationalization/Internationalization.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleInterface.h"
@@ -19,11 +23,6 @@
 	#include "UObject/Class.h"
 	#include "UObject/WeakObjectPtr.h"
 #endif
-
-#include "ImgMediaSettings.h"
-
-#include "IImgMediaModule.h"
-
 
 DEFINE_LOG_CATEGORY(LogImgMediaFactory);
 
@@ -66,6 +65,19 @@ public:
 			}
 
 			return 0;
+		}
+
+		// Check for supported container files via "file" scheme (e.g. file://path/to/video.tmv).
+		if (Scheme == TEXT("file"))
+		{
+			if (const ITmvMediaModule* TmvModule = FModuleManager::LoadModulePtr<ITmvMediaModule>("TmvMedia"))
+			{
+				const FString Extension = FPaths::GetExtension(Location);
+				if (TmvModule->FindDemuxerFactoryForExtension(Extension).IsValid())
+				{
+					return 100;
+				}
+			}
 		}
 
 		if (!SupportedUriSchemes.Contains(Scheme))

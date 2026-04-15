@@ -294,13 +294,23 @@ public:
 	};
 
 	/**
-	 * Get the number of images in a single mip level.
+	 * Get the number of images/frames in a single mip level.
 	 *
 	 * @return Number of images.
 	 */
 	int32 GetNumImages() const
 	{
+		if (bIsContainerFile)
+		{
+			return NumContainerFrames;
+		}
 		return ImagePaths.Num() > 0 ? ImagePaths[0].Num() : 0;
+	}
+
+	/** Whether the source is a container file (e.g. .tmv) rather than a file sequence. */
+	bool IsContainerFile() const
+	{
+		return bIsContainerFile;
 	}
 
 	/**
@@ -527,22 +537,22 @@ protected:
 	 * Get what mip level and tiles we should be using for a given frame.
 	 *
 	 * @param FrameIndex Frame to get mip level for.
-	 * @param OutTileSelection Will be filled in with what tiles are actually needed.
+	 * @param OutMipsAndTiles Will be filled in with what tiles are actually needed.
 	 */
-	void GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FImgMediaTileSelection>& OutMipsAndTiles);
+	void GetDesiredMipTiles(int32 FrameIndex, TMap<int32, FImgMediaTileSelection>& OutMipsAndTiles) const;
 
 	/**
 	 * Get what mip level supporting readers should upscale.
 	 *
 	 * @return minimum mip level to upscale.
 	 */
-	int32 GetDesiredMinimumMipLevelToUpscale();
+	int32 GetDesiredMinimumMipLevelToUpscale() const;
 
 	/***
 	 * Modulos the time so that it is between 0 and SequenceDuration.
 	 * Handles negative numbers appropriately.
 	 */
-	FTimespan ModuloTime(FTimespan Time);
+	FTimespan ModuloTime(FTimespan Time) const;
 
 	/**
 	 * Helper function to get the number at the end of a string.
@@ -568,7 +578,7 @@ protected:
 	 *		4			7
 	 *		5			7
 	 */
-	int32 GetSkipFrame(int32 FrameIndex);
+	int32 GetSkipFrame(int32 FrameIndex) const;
 
 	/**
 	 * Updates how we throttle bandwidth depending on current settings.
@@ -601,8 +611,15 @@ private:
 	/**
 	 * Paths to each image for each mip map level in the currently opened sequence.
 	 * This is an array of mip levels, and each mip level is an array of image paths.
+	 * Not used for container files.
 	 */
 	TArray<TArray<FString>> ImagePaths;
+
+	/** Whether the source is a container file rather than a file sequence. */
+	bool bIsContainerFile = false;
+
+	/** Number of frames in the container (only valid when bIsContainerFile is true). */
+	int32 NumContainerFrames = 0;
 
 	/** Media information string. */
 	FString Info;

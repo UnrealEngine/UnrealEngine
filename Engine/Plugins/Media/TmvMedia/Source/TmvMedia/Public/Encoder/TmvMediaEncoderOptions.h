@@ -67,7 +67,7 @@ enum class ETmvMediaEncoderColorMatrixRange : uint8
 /**
  * Encoder options.
  */
-USTRUCT(BlueprintType)
+USTRUCT()
 struct FTmvMediaEncoderOptions
 {
 	GENERATED_BODY()
@@ -77,6 +77,9 @@ struct FTmvMediaEncoderOptions
 
 	/** Returns the extension used for saving to file sequence. */
 	virtual FString GetFileSequenceExtension() const { return FString(); }
+
+	/** Returns the FOURCC sample entry format identifying the codec (e.g. 'apv1'). Used for container muxing. */
+	virtual uint32 GetCodecFourCC() const { return 0; }
 
 	virtual ~FTmvMediaEncoderOptions() = default;
 

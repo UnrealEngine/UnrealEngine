@@ -15,6 +15,8 @@
 #include "TmvMediaLog.h"
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
+#include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
+#include "Transcoder/TmvMediaFrameProducer.h"
 #include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "Utils/TmvMediaMessageContext.h"
 #include "Utils/TTmvMediaSharedObjectPool.h"
@@ -173,6 +175,10 @@ bool UTmvMediaTmvFrameEncoder::Start(UTmvMediaTranscodeJob* InParentJob)
 		if (UTmvMediaTranscodeMuxer* Muxer = InParentJob->GetStage<UTmvMediaTranscodeMuxer>())
 		{
 			StreamId = Muxer->OpenStream(InParentJob, StreamName, EncoderOptions.Get().GetFileSequenceExtension());
+
+			// Check if this is a container muxer for deferred track config.
+			ContainerMuxer = Cast<UTmvMediaContainerTranscodeMuxer>(Muxer);
+			bContainerTrackConfigSet = false;
 		}
 
 		if (StreamId == INDEX_NONE)
@@ -274,6 +280,32 @@ bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJo
 		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return false;
 	}
+
+	// Set the container muxer track config on first call now that we know dimensions.
+	if (ContainerMuxer && !bContainerTrackConfigSet && StreamId != INDEX_NONE)
+	{
+		FTmvMediaMuxerTrackConfig TrackConfig;
+		TrackConfig.TrackType = ETmvMediaTrackType::Video;
+		TrackConfig.SampleEntryFormat = EncoderOptions.Get().GetCodecFourCC();
+		TrackConfig.DisplayWidth = static_cast<uint32>(InSourceMipInfo.Width);
+		TrackConfig.DisplayHeight = static_cast<uint32>(InSourceMipInfo.Height);
+		TrackConfig.bIsAllKeyframes = true;
+
+		// Set timescale and constant duration from frame rate.
+		FFrameRate FrameRate = InParentJob->Settings.GetInputFramerate();
+		// Fetch the frame rate from the frame producer, which is going to be what the media file was.
+		if (UTmvMediaFrameProducer* FrameProducer = InParentJob->GetStage<UTmvMediaFrameProducer>())
+		{
+			const FTmvMediaFrameProducerTrackInfo VideoTrackInfo = FrameProducer->GetVideoTrackInfo();
+			FrameRate = VideoTrackInfo.FrameRate;
+		}
+		TrackConfig.Timescale = static_cast<uint32>(FrameRate.Numerator);
+		TrackConfig.ConstantSampleDuration = static_cast<uint32>(FrameRate.Denominator);
+
+		ContainerMuxer->SetStreamTrackConfig(StreamId, TrackConfig);
+		bContainerTrackConfigSet = true;
+	}
+
 	return true;
 }
 

@@ -4,6 +4,7 @@
 
 #include "Customizations/TmvMediaDirectoryPathCustomization.h"
 #include "Customizations/TmvMediaFilePathCustomization.h"
+#include "Customizations/TmvMediaMuxerSettingsCustomization.h"
 #include "DetailLayoutBuilder.h"
 #include "Editor.h"
 #include "Encoder/TmvMediaEncoderOptions.h"
@@ -267,6 +268,8 @@ void STmvMediaTranscoderJobDetails::RefreshJobSettingsDetailsView()
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(FTmvMediaFilePathCustomization::MakeInstance));
 			JobDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(FName(TEXT("DirectoryPath")),
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(FTmvMediaDirectoryPathCustomization::MakeInstance));
+			JobDetailsView->GetDetailsView()->RegisterInstancedCustomPropertyTypeLayout(FName(TEXT("TmvMediaTranscodeMuxerSettings")),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(FTmvMediaMuxerSettingsCustomization::MakeInstance));
 
 			JobDetailsView->GetDetailsView()->OnFinishedChangingProperties().AddSP(this, &STmvMediaTranscoderJobDetails::OnFinishedChangingProperties);
 		}

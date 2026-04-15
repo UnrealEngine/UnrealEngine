@@ -5,6 +5,8 @@
 #include "Async/Mutex.h"
 #include "Decoder/ITmvMediaDecoder.h"
 #include "Decoder/ITmvMediaDecoderFactory.h"
+#include "Decoder/ITmvMediaDemuxer.h"
+#include "Decoder/ITmvMediaDemuxerFactory.h"
 #include "HAL/FileManager.h"
 #include "ITmvMediaModule.h"
 #include "ImgMediaPrivate.h"
@@ -12,6 +14,7 @@
 #include "SampleConverter/TmvMediaTextureSampleConverter.h"
 #include "SampleConverter/TmvMediaFrameMipBufferPool.h"
 #include "Templates/SharedPointer.h"
+#include "Utils/TmvMediaUtils.h"
 
 namespace UE::ImgMedia
 {
@@ -98,6 +101,106 @@ namespace UE::ImgMedia
 		FString Filename;
 
 		/** File reader */
+		TUniquePtr<FArchive> FileReader;
+	};
+
+	/**
+	 * Implementation of an access unit interface for a byte range within a container file.
+	 * Reads directly from the container at [BaseOffset, BaseOffset + SampleSize).
+	 * Tell/Seek/Read operate relative to the sample start (0-based).
+	 */
+	class FContainerFileAccessUnit : public ITmvMediaDecoderAccessUnit
+	{
+	public:
+		FContainerFileAccessUnit(const FString& InContainerPath, int64 InBaseOffset, int64 InSampleSize, int32 InFrameId)
+		: FrameId(InFrameId)
+		, Filename(InContainerPath)
+		, BaseOffset(InBaseOffset)
+		, SampleSize(InSampleSize)
+		, FileReader(IFileManager::Get().CreateFileReader(*InContainerPath))
+		{
+			if (FileReader)
+			{
+				FileReader->Seek(BaseOffset);
+			}
+		}
+
+		virtual ~FContainerFileAccessUnit() override
+		{
+			if (FileReader)
+			{
+				FileReader->Close();
+			}
+		}
+
+		bool IsValid() const
+		{
+			return FileReader.IsValid() && SampleSize > 0;
+		}
+
+		//~ Begin ITmvMediaDecoderAccessUnit
+		virtual int64 Tell() const override
+		{
+			return FileReader.IsValid() ? FileReader->Tell() - BaseOffset : 0;
+		}
+
+		virtual int64 GetTotalSize() const override
+		{
+			return SampleSize;
+		}
+
+		virtual bool Seek(int64 InOffset) override
+		{
+			if (FileReader.IsValid())
+			{
+				FileReader->Seek(BaseOffset + InOffset);
+				return !FileReader->IsError();
+			}
+			return false;
+		}
+
+		virtual int64 Read(void* OutBuffer, int64 InSize) override
+		{
+			if (FileReader.IsValid())
+			{
+				// Clamp read to sample boundary.
+				const int64 CurrentRelative = FileReader->Tell() - BaseOffset;
+				const int64 Remaining = SampleSize - CurrentRelative;
+				const int64 ReadSize = FMath::Min(InSize, Remaining);
+				if (ReadSize <= 0)
+				{
+					return 0;
+				}
+				FileReader->Serialize(OutBuffer, ReadSize);
+				if (!FileReader->IsError())
+				{
+					return ReadSize;
+				}
+			}
+			return 0;
+		}
+
+		virtual int32 GetFrameId() const override
+		{
+			return FrameId;
+		}
+
+		virtual const FString& GetFilename() const override
+		{
+			return Filename;
+		}
+
+		virtual FArchive* GetUnderlyingArchive() const override
+		{
+			return FileReader.Get();
+		}
+		//~ End ITmvMediaDecoderAccessUnit
+
+	private:
+		int32 FrameId = 0;
+		FString Filename;
+		int64 BaseOffset = 0;
+		int64 SampleSize = 0;
 		TUniquePtr<FArchive> FileReader;
 	};
 
@@ -218,14 +321,35 @@ namespace UE::ImgMedia
 		return TotalSize;
 	}
 	
-	void FillFrameInfo(const ITmvMediaDecoderFactory& InDecoderFactory, const TArray<FTmvMediaFrameMipInfo>& InMipInfos, FImgMediaFrameInfo& OutInfo)
+	void FillFrameInfo(
+		const ITmvMediaDecoderFactory& InDecoderFactory, 
+		const TArray<FTmvMediaFrameMipInfo>& InMipInfos, 
+		const FTmvMediaDemuxerTrackInfo* InVideoTrackInfo,
+		FImgMediaFrameInfo& OutInfo)
 	{
 		OutInfo.CompressionName = InDecoderFactory.GetName();	// todo: codec: APV, or one of the exr compressions.
 		OutInfo.Dim = FIntPoint(InMipInfos[0].Width, InMipInfos[0].Height);
 		OutInfo.NumMipLevels = InMipInfos.Num();
 		OutInfo.UncompressedSize = CalculateMemorySizeInBytes(InMipInfos);
 		OutInfo.FormatName = "TMV";	// todo: Could be EXR or APV.
-		OutInfo.FrameRate = GetDefault<UImgMediaSettings>()->DefaultFrameRate;
+		if (InVideoTrackInfo)
+		{
+			if (InVideoTrackInfo->ConstantSampleDuration > 0 && InVideoTrackInfo->Timescale > 0)
+			{
+				OutInfo.FrameRate = FFrameRate(InVideoTrackInfo->Timescale, InVideoTrackInfo->ConstantSampleDuration);
+			}
+			else if (InVideoTrackInfo->NumSamples > 0 && InVideoTrackInfo->Duration > 0)
+			{
+				// Fallback: average frame rate from total duration and sample count.
+				OutInfo.FrameRate = FFrameRate(
+					static_cast<int32>(static_cast<int64>(InVideoTrackInfo->NumSamples) * InVideoTrackInfo->Timescale / InVideoTrackInfo->Duration),
+					1);
+			}
+		}
+		else
+		{
+			OutInfo.FrameRate = GetDefault<UImgMediaSettings>()->DefaultFrameRate;
+		}
 		OutInfo.Srgb = true;	// todo: Transfer function and color space info.
 		OutInfo.NumChannels = InMipInfos[0].NumComponents;
 		OutInfo.NumBytesPerPixel = OutInfo.NumChannels * 2; // todo: This assumes 16 bits per channel
@@ -381,7 +505,75 @@ namespace UE::ImgMedia
 		// Empty array view.
 		return TConstArrayView<FTmvMediaShaderTileDesc>();
 	}
+
+	/**
+	 * Utility function to create a reader if the specified file is a supported container format.
+	 * @return Created Reader or null if not supported.
+	 */
+	TSharedPtr<FTmvImgMediaReader> CreateContainerReader(
+		const TSharedRef<FImgMediaLoader>& InLoader, 
+		const FString& InMediaFilePath, 
+		const FString& InExtension, 
+		ITmvMediaModule& InTmvModule)
+	{
+		// Check if this is a container format supported by a registered demuxer factory.
+		const TSharedPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe> DemuxerFactory = InTmvModule.FindDemuxerFactoryForExtension(InExtension);
+		if (!DemuxerFactory.IsValid())
+		{
+			return nullptr;
+		}
+		
+		// Create and open the demuxer.
+		const TSharedPtr<ITmvMediaDemuxer, ESPMode::ThreadSafe> Demuxer = DemuxerFactory->CreateDemuxer();
+		if (!Demuxer.IsValid())
+		{
+			return nullptr;
+		}
+
+		if (Demuxer->OpenFile(InMediaFilePath) != ETmvMediaContainerResult::Success)
+		{
+			UE_LOGF(LogImgMedia, Warning, "FTmvImgMediaReader::CreateReader: Failed to open container: %ls", *Demuxer->GetLastError());
+			return nullptr;
+		}
+
+		// Find the first video track.
+		int32 VideoTrackIndex = INDEX_NONE;
+		FTmvMediaDemuxerTrackInfo VideoTrackInfo;
+		for (int32 i = 0; i < Demuxer->GetTrackCount(); ++i)
+		{
+			FTmvMediaDemuxerTrackInfo Info;
+			if (Demuxer->GetTrackInfo(i, Info) == ETmvMediaContainerResult::Success && Info.TrackType == ETmvMediaTrackType::Video)
+			{
+				VideoTrackIndex = i;
+				VideoTrackInfo = Info;
+				break;
+			}
+		}
+
+		if (VideoTrackIndex == INDEX_NONE)
+		{
+			UE_LOGF(LogImgMedia, Warning, "FTmvImgMediaReader::CreateReader: No video track found in container \"%ls\".", *InMediaFilePath);
+			Demuxer->Close();
+			return nullptr;
+		}
+
+		// Find a decoder factory for the track's codec.
+		const FString CodecFormat = UE::TmvMedia::Utils::FourCCToString(VideoTrackInfo.SampleEntryFormat);
+
+		TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> DecoderFactory = InTmvModule.GetBestDecoderFactoryForFormat(CodecFormat, {});
+		if (!DecoderFactory.IsValid())
+		{
+			UE_LOGF(LogImgMedia, Warning, "FTmvImgMediaReader::CreateReader: No decoder factory for codec '%ls'.", *CodecFormat);
+			Demuxer->Close();
+			return nullptr;
+		}
+		return MakeShared<FTmvContainerImgMediaReader>(InLoader, DecoderFactory.ToSharedRef(), Demuxer, VideoTrackIndex, InMediaFilePath);
+	}
 }
+
+// -------------------------------------------------------------------------------------------------
+// FTmvImgMediaReader (abstract base)
+// -------------------------------------------------------------------------------------------------
 
 FTmvImgMediaReader::FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory)
 	: LoaderWeak(InLoader)
@@ -395,13 +587,13 @@ FTmvImgMediaReader::FTmvImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoad
 
 FTmvImgMediaReader::~FTmvImgMediaReader() = default;
 
-TArray<FString> FTmvImgMediaReader::GetSupportedFileExtensions()
+TArray<FString> FTmvImgMediaReader::GetSupportedImageFileExtensions()
 {
 	TArray<FString> OutExtensions;
 
-	ITmvMediaModule& TmvModule = ITmvMediaModule::GetOrLoad();	
+	// File-sequence extensions from decoder factories.
 	TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>> DecoderFactories;
-	TmvModule.GetDecoderFactories(DecoderFactories);
+	ITmvMediaModule::GetOrLoad().GetDecoderFactories(DecoderFactories);
 	for (const TWeakPtr<ITmvMediaDecoderFactory>& FactoryWeak : DecoderFactories)
 	{
 		if (TSharedPtr<ITmvMediaDecoderFactory> Factory = FactoryWeak.Pin())
@@ -412,11 +604,28 @@ TArray<FString> FTmvImgMediaReader::GetSupportedFileExtensions()
 	return OutExtensions;
 }
 
-bool FTmvImgMediaReader::IsFileExtensionSupported(const FString& InExtension)
+TArray<FString> FTmvImgMediaReader::GetSupportedContainerFileExtensions()
 {
-	ITmvMediaModule& TmvModule = ITmvMediaModule::GetOrLoad();
+	TArray<FString> OutExtensions;
+
+	// Container extensions from demuxer factories.
+	TArray<TWeakPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe>> DemuxerFactories;
+	ITmvMediaModule::GetOrLoad().GetDemuxerFactories(DemuxerFactories);
+	for (const TWeakPtr<ITmvMediaDemuxerFactory>& FactoryWeak : DemuxerFactories)
+	{
+		if (TSharedPtr<ITmvMediaDemuxerFactory> Factory = FactoryWeak.Pin())
+		{
+			OutExtensions.Append(Factory->GetSupportedContainerFormats());
+		}
+	}
+	return OutExtensions;
+}
+
+bool FTmvImgMediaReader::IsImageFileExtensionSupported(const FString& InExtension)
+{
+	// Check decoder factories (file sequence).
 	TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>> DecoderFactories;
-	TmvModule.GetDecoderFactories(DecoderFactories);
+	ITmvMediaModule::GetOrLoad().GetDecoderFactories(DecoderFactories);
 	for (const TWeakPtr<ITmvMediaDecoderFactory>& FactoryWeak : DecoderFactories)
 	{
 		if (TSharedPtr<ITmvMediaDecoderFactory> Factory = FactoryWeak.Pin())
@@ -430,47 +639,61 @@ bool FTmvImgMediaReader::IsFileExtensionSupported(const FString& InExtension)
 	return false;
 }
 
-/** Creates a reader of the appropriate type depending on the context (input file, settings, etc). */
-TSharedPtr<IImgMediaReader> FTmvImgMediaReader::CreateReader(const TSharedRef<FImgMediaLoader>& InLoader, const FString& InFirstImageInSequencePath)
+bool FTmvImgMediaReader::IsContainerFileExtensionSupported(const FString& InExtension)
 {
-	const FString Extension = FPaths::GetExtension(InFirstImageInSequencePath);
+	// Check demuxer factories (container).
+	return ITmvMediaModule::GetOrLoad().FindDemuxerFactoryForExtension(InExtension).IsValid();
+}
+
+TSharedPtr<FTmvImgMediaReader> FTmvImgMediaReader::CreateReader(const TSharedRef<FImgMediaLoader>& InLoader, const FString& InMediaFilePath)
+{
+	const FString Extension = FPaths::GetExtension(InMediaFilePath);
 
 	ITmvMediaModule& TmvModule = ITmvMediaModule::GetOrLoad();
+
+	TSharedPtr<FTmvImgMediaReader> ContainerReader = UE::ImgMedia::CreateContainerReader(InLoader, InMediaFilePath, Extension, TmvModule);
+	if (ContainerReader.IsValid())
+	{
+		return ContainerReader;
+	}
+
+	// Fall back to file-sequence reader.
 	TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> Factory = TmvModule.GetBestDecoderFactoryForFormat(Extension, {});
 	if (Factory.IsValid())
 	{
-		return MakeShared<FTmvImgMediaReader>(InLoader, Factory.ToSharedRef());
+		return MakeShared<FTmvFileSequenceImgMediaReader>(InLoader, Factory.ToSharedRef());
 	}
-	return nullptr;	
+	return nullptr;
 }
 
 bool FTmvImgMediaReader::GetFrameInfo(const FString& InImagePath, FImgMediaFrameInfo& OutInfo)
 {
 	check(ParserPool);
 
-	using namespace UE::ImgMedia;
-	FFileAccessUnit FileAccessUnit(InImagePath, 0);
-	if (!FileAccessUnit.IsValid())
+	TUniquePtr<ITmvMediaDecoderAccessUnit> AccessUnit = CreateAccessUnit(0);
+	if (!AccessUnit)
 	{
-		UE_LOGF(LogImgMedia, Verbose, "FTmvImgMediaReader: Failed to open TMV access unit file container %ls", *InImagePath);
+		UE_LOGF(LogImgMedia, Verbose, "FTmvImgMediaReader: Failed to create access unit for frame info");
 		return false;
 	}
+
+	using namespace UE::ImgMedia;
 
 	TArray<FTmvMediaFrameMipInfo> MipInfos;
 	{
 		FTmvParserPool::FHandle ParserHandle = ParserPool->AcquireParser(*DecoderFactory);
-		if (ParserHandle->ParseMipInfos(FileAccessUnit, MipInfos) != ETmvMediaDecoderResult::Success)
+		if (ParserHandle->ParseMipInfos(*AccessUnit, MipInfos) != ETmvMediaDecoderResult::Success)
 		{
 			return false;
 		}
-
 		if (MipInfos.Num() == 0)
 		{
 			return false;
 		}
 	}
 
-	FillFrameInfo(*DecoderFactory, MipInfos, OutInfo);
+	FillFrameInfo(*DecoderFactory, MipInfos, GetVideoTrackInfo(), OutInfo);
+	
 	return true;
 }
 
@@ -488,13 +711,12 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 		return false;
 	}
 
-	const FString& ImagePath = Loader->GetImagePath(InFrameId, 0);
 	using namespace UE::ImgMedia;
 
-	FFileAccessUnit FileAccessUnit(ImagePath, InFrameId);
-	if (!FileAccessUnit.IsValid())
+	TUniquePtr<ITmvMediaDecoderAccessUnit> AccessUnit = CreateAccessUnit(InFrameId);
+	if (!AccessUnit)
 	{
-		UE_LOGF(LogImgMedia, Warning, "FTmvImgMediaReader: Failed to open TMV access unit file container %ls", *ImagePath);
+		UE_LOGF(LogImgMedia, Warning, "FTmvImgMediaReader: Failed to create access unit for frame %d", InFrameId);
 		return false;
 	}
 
@@ -502,7 +724,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(TmvImgMedia.ParseAU);
 		FTmvParserPool::FHandle ParserHandle = ParserPool->AcquireParser(*DecoderFactory);
-		if (ParserHandle->ParseMipInfos(FileAccessUnit, MipInfos) != ETmvMediaDecoderResult::Success)
+		if (ParserHandle->ParseMipInfos(*AccessUnit, MipInfos) != ETmvMediaDecoderResult::Success)
 		{
 			return false;
 		}
@@ -513,7 +735,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 	}
 
 	FImgMediaFrameInfo FrameInfo;
-	FillFrameInfo(*DecoderFactory, MipInfos, FrameInfo);
+	FillFrameInfo(*DecoderFactory, MipInfos, GetVideoTrackInfo(), FrameInfo);
 	OutFrame->SetInfo(FrameInfo);
 
 	TSharedPtr<FTmvMediaTextureSampleConverter> SampleConverter = OutFrame->GetOrCreateSampleConverter<FTmvMediaTextureSampleConverter>();
@@ -530,9 +752,9 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 	ConverterParams.TileDimWithBorders = FrameInfo.TileDimensions + FrameInfo.TileBorder * 2;
 	ConverterParams.SourceColorSettings = Loader->GetSourceColorSettings();
 	const int32 NumMipLevels = Loader->GetNumMipLevels();
-	
+
 	// Force mip level to be upscaled to all higher quality mips.
-	TMap<int32, FImgMediaTileSelection> InMipTilesCopy = InMipTiles;
+	TMap<int32, FImgMediaTileSelection> MipTilesCopy = InMipTiles;
 	const int32 MipToUpscale = FMath::Clamp(Loader->GetMinimumLevelToUpscale(), -1, NumMipLevels - 1);
 
 	if (NumMipLevels > 1 && MipToUpscale >= 0)
@@ -540,13 +762,13 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 		ConverterParams.UpscaleMip = MipToUpscale;
 
 		FImgMediaTileSelection FullSelection = FImgMediaTileSelection::CreateForTargetMipLevel(ConverterParams.FullResolution, FrameInfo.TileDimensions, MipToUpscale, true);
-		if (InMipTilesCopy.Contains(MipToUpscale))
+		if (MipTilesCopy.Contains(MipToUpscale))
 		{
-			InMipTilesCopy[MipToUpscale] = FullSelection;
+			MipTilesCopy[MipToUpscale] = FullSelection;
 		}
 		else
 		{
-			InMipTilesCopy.Add(MipToUpscale, FullSelection);
+			MipTilesCopy.Add(MipToUpscale, FullSelection);
 		}
 	}
 
@@ -558,9 +780,9 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 	}
 
 	TArray<FTmvMediaDecoderMipRequest> MipRequests;
-	MipRequests.Reserve(InMipTilesCopy.Num());
+	MipRequests.Reserve(MipTilesCopy.Num());
 
-	for (const TPair<int32, FImgMediaTileSelection>& TilesPerMip : InMipTilesCopy)
+	for (const TPair<int32, FImgMediaTileSelection>& TilesPerMip : MipTilesCopy)
 	{
 		const int32 CurrentMipLevel = TilesPerMip.Key;
 		const FImgMediaTileSelection& CurrentTileSelection = TilesPerMip.Value;
@@ -595,7 +817,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 		switch (Result)
 		{
 		case ETmvSetupResult::Success:
-				break;
+			break;
 		case ETmvSetupResult::Fail:
 			return false;	// Abort further reading (for now)
 		case ETmvSetupResult::Skipped:
@@ -608,7 +830,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 		}
 	}
 
-	ETmvMediaDecoderResult DecodeResult = DecoderHandle->Decode(FileAccessUnit, MipRequests);
+	ETmvMediaDecoderResult DecodeResult = DecoderHandle->Decode(*AccessUnit, MipRequests);
 	if (DecodeResult != ETmvMediaDecoderResult::Success)
 	{
 		UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader: Failed tile/mip decoding request for frame %d.", InFrameId);
@@ -620,7 +842,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 		int32 MipLevel = MipRequest.MipInfo.MipLevel;
 		if (MipRequest.OutResult == ETmvMediaDecoderResult::Success)
 		{
-			OutFrame->MipTilesPresent.Include(MipLevel, InMipTilesCopy[MipLevel]);
+			OutFrame->MipTilesPresent.Include(MipLevel, MipTilesCopy[MipLevel]);
 			OutFrame->NumTilesRead += MipRequest.OutNumTilesDecoded;
 
 			// Upload newly decoded tiles to gpu.
@@ -636,12 +858,93 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 	// Create viewport(s) with all mip/tiles present in the frame.
 	UpdateTmvConverterViewports(ConverterParams, SampleConverter, OutFrame, ConverterParams.Viewports);
 
-	// The final output frame after the sample converter is RGBA. 
-	OutFrame->Format = EMediaTextureSampleFormat::FloatRGBA;
-	OutFrame->Stride = ConverterParams.FullResolution.X * 4 * 2;	// Todo: verify if this is needed.
+	// The final output frame after the sample converter is RGBA.
+	OutFrame->Format = EMediaTextureSampleFormat::FloatRGBA;	// todo: investigate using FloatRGB (half memory footprint).
+	OutFrame->Stride = ConverterParams.FullResolution.X * 4 * 2;
 
 	SampleConverter->SetParams_ThreadSafe(ConverterParams);
 
 	UE_LOGF(LogImgMedia, Verbose, "Reader %p: Read Pixels Complete. %i", this, InFrameId);
 	return true;
+}
+
+// -------------------------------------------------------------------------------------------------
+// FTmvFileSequenceImgMediaReader
+// -------------------------------------------------------------------------------------------------
+
+FTmvFileSequenceImgMediaReader::FTmvFileSequenceImgMediaReader(const TSharedRef<FImgMediaLoader>& InLoader, const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory)
+	: FTmvImgMediaReader(InLoader, InDecoderFactory)
+{
+}
+
+TUniquePtr<ITmvMediaDecoderAccessUnit> FTmvFileSequenceImgMediaReader::CreateAccessUnit(int32 InFrameId)
+{
+	const TSharedPtr<FImgMediaLoader, ESPMode::ThreadSafe> Loader = LoaderWeak.Pin();
+	if (!Loader.IsValid())
+	{
+		return nullptr;
+	}
+
+	const FString& ImagePath = Loader->GetImagePath(InFrameId, 0);
+	auto AccessUnit = MakeUnique<UE::ImgMedia::FFileAccessUnit>(ImagePath, InFrameId);
+	if (!AccessUnit->IsValid())
+	{
+		UE_LOGF(LogImgMedia, Warning, "FTmvFileSequenceImgMediaReader: Failed to open file %ls", *ImagePath);
+		return nullptr;
+	}
+	return AccessUnit;
+}
+
+// -------------------------------------------------------------------------------------------------
+// FTmvContainerImgMediaReader
+// -------------------------------------------------------------------------------------------------
+
+FTmvContainerImgMediaReader::FTmvContainerImgMediaReader(
+	const TSharedRef<FImgMediaLoader>& InLoader,
+	const TSharedRef<ITmvMediaDecoderFactory>& InDecoderFactory,
+	const TSharedPtr<ITmvMediaDemuxer, ESPMode::ThreadSafe>& InDemuxer,
+	int32 InTrackIndex,
+	const FString& InContainerFilePath)
+	: FTmvImgMediaReader(InLoader, InDecoderFactory)
+	, Demuxer(InDemuxer)
+	, DemuxerTrackIndex(InTrackIndex)
+	, ContainerFilePath(InContainerFilePath)
+{
+	Demuxer->GetTrackInfo(DemuxerTrackIndex, VideoTrackInfo);
+}
+
+FTmvContainerImgMediaReader::~FTmvContainerImgMediaReader()
+{
+	if (Demuxer.IsValid())
+	{
+		Demuxer->Close();
+	}
+}
+
+TUniquePtr<ITmvMediaDecoderAccessUnit> FTmvContainerImgMediaReader::CreateAccessUnit(int32 InFrameId)
+{
+	using namespace UE::ImgMedia;
+
+	FTmvMediaDemuxerSample SampleInfo;
+	{
+		FScopeLock Lock(&DemuxerCS);
+		if (Demuxer->SeekToSample(DemuxerTrackIndex, static_cast<uint32>(InFrameId)) != ETmvMediaContainerResult::Success)
+		{
+			UE_LOGF(LogImgMedia, Warning, "FTmvContainerImgMediaReader: Failed to seek to sample %d", InFrameId);
+			return nullptr;
+		}
+		if (Demuxer->ReadSampleInfo(DemuxerTrackIndex, SampleInfo) != ETmvMediaContainerResult::Success)
+		{
+			UE_LOGF(LogImgMedia, Warning, "FTmvContainerImgMediaReader: Failed to read sample info for frame %d", InFrameId);
+			return nullptr;
+		}
+	}
+
+	auto AccessUnit = MakeUnique<FContainerFileAccessUnit>(ContainerFilePath, SampleInfo.FileOffset, SampleInfo.SampleSize, InFrameId);
+	if (!AccessUnit->IsValid())
+	{
+		UE_LOGF(LogImgMedia, Warning, "FTmvContainerImgMediaReader: Failed to open container access unit for frame %d", InFrameId);
+		return nullptr;
+	}
+	return AccessUnit;
 }

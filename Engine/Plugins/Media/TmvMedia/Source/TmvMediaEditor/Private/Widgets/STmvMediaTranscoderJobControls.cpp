@@ -19,6 +19,8 @@
 #include "Transcoder/TmvMediaTmvFrameEncoder.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeList.h"
+#include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
+#include "Transcoder/TmvMediaFileSequenceTranscodeMuxer.h"
 #include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Input/SButton.h"
@@ -99,7 +101,14 @@ namespace UE::TmvMediaEditor::Transcode
 		TranscodeJob->AddStage(NewObject<UTmvMediaFrameConverter>(TranscodeJob, NAME_None));
 		TranscodeJob->AddStage(NewObject<UTmvMediaTmvFrameEncoder>(TranscodeJob, NAME_None));
 		//TranscodeJob->AddStage(NewObject<UTmvMediaTestFrameEncoder>(TranscodeJob, NAME_None));
-		TranscodeJob->AddStage(NewObject<UTmvMediaTranscodeMuxer>(TranscodeJob, NAME_None));
+		if (TranscodeJob->Settings.OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
+		{
+			TranscodeJob->AddStage(NewObject<UTmvMediaContainerTranscodeMuxer>(TranscodeJob, NAME_None));
+		}
+		else
+		{
+			TranscodeJob->AddStage(NewObject<UTmvMediaFileSequenceTranscodeMuxer>(TranscodeJob, NAME_None));
+		}
 		TranscodeJob->GetStage<UTmvMediaFrameEncoder>()->SetEncoderOptions(InJobItem->EncoderOptions);
 
 		// Extension editor tasks (can only be implemented in editor module).

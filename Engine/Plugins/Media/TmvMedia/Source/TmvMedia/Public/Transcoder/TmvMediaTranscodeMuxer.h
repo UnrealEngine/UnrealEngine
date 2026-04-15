@@ -9,37 +9,51 @@
 
 #define UE_API TMVMEDIA_API
 
+class ITmvMediaMuxerFactory;
 struct FTmvMediaFrameTimeInfo;
 
 /**
- * Base class for muxer stage of transcode pipeline.
+ * Abstract base class for muxer stage of transcode pipeline.
  * @see UTmvMediaTranscodeJob
  */
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Abstract)
 class UTmvMediaTranscodeMuxer : public UTmvMediaTranscodeStage
 {
 	GENERATED_BODY()
 public:
 	/**
 	 * Opens a stream.
-	 * 
+	 *
 	 * @param InParentJob Parent Job this stage is part of.
 	 * @param InStreamName Name given to the stream (will be used for filename prefix in case of file sequence muxer).
 	 * @param InExtension Extension for the filename in case of file sequence muxer.
 	 * @return Index of the stream or INDEX_NONE in case of error.
-	 * 
-	 * todo: api only for file sequence muxer. Will be revisited for containers.
 	 */
-	UE_API virtual int32 OpenStream(UTmvMediaTranscodeJob* InParentJob, const FString& InStreamName, const FString& InExtension);
+	virtual int32 OpenStream(UTmvMediaTranscodeJob* InParentJob, const FString& InStreamName, const FString& InExtension) PURE_VIRTUAL(UTmvMediaTranscodeMuxer::OpenStream, return INDEX_NONE;);
 
 	/**
-	 * Push an access unit buffer in the stream at the given index (must call OpenStream first). 
+	 * Push an access unit buffer in the stream at the given index (must call OpenStream first).
 	 */
-	UE_API virtual void ReceiveAccessUnit(
+	virtual void ReceiveAccessUnit(
 		UTmvMediaTranscodeJob* InParentJob,
 		int32 InStreamId,
 		const FTmvMediaFrameTimeInfo& TimeInfo,
-		TSharedPtr<TArray64<uint8>>&& InAccessUnit); // todo: improve abstraction to bridge different implementations.
+		TSharedPtr<TArray64<uint8>>&& InAccessUnit) PURE_VIRTUAL(UTmvMediaTranscodeMuxer::ReceiveAccessUnit,);
+
+	/**
+	 * Utility function to get the absolute container path from job settings.
+	 * @param InParentJob Parent job to get settings from.
+	 * @param InMuxerFactory Optional muxer factory. If not specified, the factory is retrieve from job settings.
+	 * @return Absolute container path, including the extension.
+	 */
+	UE_API static FString GetContainerOutputFilePath(const UTmvMediaTranscodeJob* InParentJob, const TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>& InMuxerFactory = nullptr);
+
+	/**
+	 * Muxer Utility function to find a muxer factory by name.
+	 * @param InFactoryName Name of the muxer factory to find.
+	 * @return muxer factory if found, nullptr otherwise.
+	 */
+	UE_API static TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> FindMuxerFactoryByName(FName InFactoryName);
 
 protected:
 	/** Stream information */
@@ -48,7 +62,7 @@ protected:
 		FString StreamName;
 		FString Extension;
 	};
-	
+
 	/** Array of currently opened streams. */
 	TArray<FStreamInfo> Streams;
 
