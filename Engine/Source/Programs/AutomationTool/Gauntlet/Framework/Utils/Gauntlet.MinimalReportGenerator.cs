@@ -146,7 +146,7 @@ namespace Gauntlet
 		/// </summary>
 		public ITestReport GenerateReport(string TestKey, ITestNode TestNode, string JsonReportPath, PopulateTestPhasesReport OnPopulateTestPhases)
 		{
-			AutomatedTestSessionData TestReport = new AutomatedTestSessionData(TestKey, TestNode.Name);
+			AutomatedTestSessionData TestReport = new AutomatedTestSessionData(TestKey, TestKey);
 			TestReport.SetOutputArtifactPath(string.IsNullOrEmpty(RoleReportData.HordeArtifactsDir) ? DefaultArtifactsDir : RoleReportData.HordeArtifactsDir);
 
 			DateTime SessionTime = RoleReportData.SessionStartTime.ToUniversalTime();
