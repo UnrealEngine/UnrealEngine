@@ -366,7 +366,12 @@ namespace uba
 			if (findIt != m_lookup.end())
 			{
 				if (outTableOffset)
-					outTableOffset->internal = u32(findIt->second.latestOffset) | DirectoryEntryFlag; // Use significant bit to say that this is a dir
+				{
+					if (findIt->second.latestOverlayOffset)
+						outTableOffset->internal = u32(findIt->second.latestOverlayOffset) | DirectoryEntryFlag; // Use significant bit to say that this is a dir
+					else
+						outTableOffset->internal = u32(findIt->second.latestOffset) | DirectoryEntryFlag; // Use significant bit to say that this is a dir
+				}
 				return Exists_Yes;
 			}
 			startSkip = 1;

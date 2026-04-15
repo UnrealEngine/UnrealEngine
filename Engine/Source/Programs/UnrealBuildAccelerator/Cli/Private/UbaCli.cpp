@@ -361,7 +361,7 @@ namespace uba
 		TString application;
 		TString arguments;
 
-		auto parseOption = [&](const StringView& name, StringBufferBase& value)
+		auto parseOption = [&](StringView name, StringBufferBase& value)
 			{
 				if (IsWindows && name.Equals(TCV("-visualizer")))
 				{
@@ -656,7 +656,7 @@ namespace uba
 
 		auto parseArg = [&](const tchar* arg)
 		{
-			StringBuffer<> name;
+			StringBuffer<1024> name;
 			StringBuffer<32*1024> value;
 
 			if (const tchar* equals = TStrchr(arg,'='))
