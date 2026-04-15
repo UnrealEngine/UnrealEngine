@@ -24,7 +24,7 @@ extern UNREALED_API UEditorEngine* GEditor;
 namespace UE::MeshPartition
 {
 TAutoConsoleVariable<bool> CVarMeshPartitionPIECreateMissing(TEXT("MeshPartition.PIE.CreateMissingSections"),
-	true,
+	false,
 	TEXT("Whether to create any missing (or stripped) compiled sections when playing in editor."));
 
 TAutoConsoleVariable<int32> CVarGCThresholdMB(TEXT("MeshPartition.Preview.GCThresholdMB"),
