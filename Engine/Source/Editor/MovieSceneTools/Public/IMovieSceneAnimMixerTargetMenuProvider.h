@@ -8,6 +8,8 @@
 #include "StructUtils/InstancedStruct.h"
 
 class FMenuBuilder;
+class ISequencer;
+class UMovieSceneAnimationMixerTrack;
 
 /**
  * Modular feature interface for providing custom UI when selecting animation mixer targets.
@@ -37,6 +39,16 @@ public:
 	 *
 	 * OnTargetSelected should be invoked by the menu provider with a constructed target once a target is selected.
 	 */
+	virtual void PopulateTargetMenu(
+		FMenuBuilder& MenuBuilder,
+		TObjectPtr<UObject> BoundObject,
+		TFunction<void(TInstancedStruct<FMovieSceneMixedAnimationTarget>)> OnTargetSelected,
+		TSharedPtr<ISequencer> Sequencer,
+		UMovieSceneAnimationMixerTrack* Track)
+	{
+		PopulateTargetMenu(MenuBuilder, BoundObject, OnTargetSelected);
+	}
+
 	virtual void PopulateTargetMenu(
 		FMenuBuilder& MenuBuilder,
 		TObjectPtr<UObject> BoundObject,

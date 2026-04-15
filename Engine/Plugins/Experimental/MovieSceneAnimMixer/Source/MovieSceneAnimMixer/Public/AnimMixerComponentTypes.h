@@ -70,13 +70,15 @@ namespace UE::MovieScene
 		// The builder is called with the computed layer weight and returns the blend task.
 		TComponentTypeID<FLayerBlendTaskBuilder> LayerBlendTask;
 
+		// Bus name for bus sections. Identifies which named bus this section reads from.
+		TComponentTypeID<FName> BusName;
+
 		struct
 		{
 			FComponentTypeID Transition;
 			FComponentTypeID SkipPoseWeight;
 			FComponentTypeID LayerWeight;
 		} Tags;
-
 
 	private:
 		FAnimMixerComponentTypes();

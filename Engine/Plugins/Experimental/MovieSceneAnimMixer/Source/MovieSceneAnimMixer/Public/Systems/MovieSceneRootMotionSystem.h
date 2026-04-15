@@ -232,6 +232,11 @@ struct FAnimNextStoreRootTransformTask : public FAnimNextEvaluationTask
 	TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotionData;
 	bool bComponentHasKeyedTransform = false;
 	bool bRootComponentHasKeyedTransform = false;
+
+	// When true, forces RootBone destination regardless of the Root Motion Target
+	// settings. Used by bus-target mixers to put world-space root motion back onto
+	// the root bone so that outer mixers can re-extract and apply it.
+	bool bForceRootBoneDestination = false;
 };
 
 

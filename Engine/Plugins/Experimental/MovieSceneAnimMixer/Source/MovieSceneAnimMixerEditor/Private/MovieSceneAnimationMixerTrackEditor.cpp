@@ -50,6 +50,12 @@
 #include "TimeToPixel.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Images/SImage.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "AnimBusSectionInterface.h"
+#include "AnimMixerBusUtils.h"
+#include "AnimMixerEditorBusUtils.h"
+#include "MovieSceneAnimBusSection.h"
 #include "MVVM/AnimationMixerTrackModel.h"
 
 #define LOCTEXT_NAMESPACE "MovieSceneAnimationMixerTrackEditor"
@@ -142,11 +148,12 @@ private:
 		};
 
 		// Populate menu from all providers
+		UMovieSceneAnimationMixerTrack* Track = WeakTrack.Get();
 		for (IMovieSceneAnimMixerTargetMenuProvider* Provider : Providers)
 		{
 			if (Provider)
 			{
-				Provider->PopulateTargetMenu(MenuBuilder, BoundObject, OnTargetSelected);
+				Provider->PopulateTargetMenu(MenuBuilder, BoundObject, OnTargetSelected, Sequencer, Track);
 			}
 		}
 
@@ -194,7 +201,24 @@ private:
 		{
 			FScopedTransaction Transaction(LOCTEXT("SetAnimMixerTarget", "Set Animation Mixer Target"));
 			Track->Modify();
+			TInstancedStruct<FMovieSceneMixedAnimationTarget> PreviousTarget = Track->MixedAnimationTarget;
 			Track->MixedAnimationTarget = MoveTemp(NewTarget);
+
+			{
+				FAnimMixerBusValidationResult Result = FAnimMixerBusUtils::ValidateBusTopology(
+					AnimMixerEditorBusUtils::GatherMixerTracksForSameObject(Track, *Sequencer));
+				if (Result.HasErrors())
+				{
+					Transaction.Cancel();
+					Track->MixedAnimationTarget = MoveTemp(PreviousTarget);
+
+					FNotificationInfo Info(FText::FromString(Result.Errors[0]));
+					Info.ExpireDuration = 4.0f;
+					FSlateNotificationManager::Get().AddNotification(Info);
+					return;
+				}
+			}
+
 			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 		}
 	}
@@ -606,7 +630,7 @@ void FAnimationMixerTrackEditor::BuildTargetSelectionMenu(FMenuBuilder& MenuBuil
 	{
 		if (Provider)
 		{
-			Provider->PopulateTargetMenu(MenuBuilder, BoundObject, OnTargetSelected);
+			Provider->PopulateTargetMenu(MenuBuilder, BoundObject, OnTargetSelected, Sequencer, nullptr);
 		}
 	}
 }
@@ -625,18 +649,33 @@ void FAnimationMixerTrackEditor::HandleAddMixerTrackWithTarget(TArray<FGuid> Obj
 		return;
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("AddMixerTrack_Transaction", "Add Mixer Track"));
+	FScopedTransaction Transaction(LOCTEXT("AddMixerTrack_Transaction", "Add Mixer Track"));
 
 	MovieScene->Modify();
 
 	for (const FGuid& Guid : ObjectBindings)
 	{
-		FFindOrCreateTrackResult TrackResult = FindOrCreateTrackForObject(Guid, UMovieSceneAnimationMixerTrack::StaticClass());
-		if (TrackResult.bWasCreated)
+		UMovieSceneAnimationMixerTrack* MixerTrack = MovieScene->AddTrack<UMovieSceneAnimationMixerTrack>(Guid);
+		if (MixerTrack)
 		{
-			UMovieSceneAnimationMixerTrack* MixerTrack = CastChecked<UMovieSceneAnimationMixerTrack>(TrackResult.Track);
 			MixerTrack->SetDisplayName(MixerTrack->GetDefaultDisplayName());
 			MixerTrack->MixedAnimationTarget = Target;
+
+			{
+				FAnimMixerBusValidationResult Result = FAnimMixerBusUtils::ValidateBusTopology(
+					AnimMixerEditorBusUtils::GatherMixerTracksForSameObject(MixerTrack, *GetSequencer()));
+				if (Result.HasErrors())
+				{
+					Transaction.Cancel();
+
+					FNotificationInfo Info(FText::FromString(Result.Errors[0]));
+					Info.ExpireDuration = 4.0f;
+					FSlateNotificationManager::Get().AddNotification(Info);
+					return;
+				}
+			}
+
+			GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 		}
 	}
 }
@@ -744,6 +783,11 @@ TSharedRef<ISequencerSection> FAnimationMixerTrackEditor::MakeSectionInterface(U
 	if (SectionObject.IsA<UMovieSceneSkeletalAnimationSection>())
 	{
 		return MakeShared<FAnimMixerAnimationSection>(SectionObject, GetSequencer());
+	}
+
+	if (SectionObject.IsA<UMovieSceneAnimBusSection>())
+	{
+		return MakeShared<FAnimBusSectionInterface>(SectionObject, Track, ObjectBinding, GetSequencer());
 	}
 
 	if (FOnMakeSectionInterfaceDelegate* MakeSectionInterfaceDelegate = MakeSectionInterfaceCallbacks.Find(SectionObject.GetClass()))

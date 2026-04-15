@@ -439,7 +439,9 @@ void FAnimNextStoreRootTransformTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		return;
 	}
 
-	const EMovieSceneRootMotionDestination FinalDestination = RootMotionData->RootDestination;
+	const EMovieSceneRootMotionDestination FinalDestination = bForceRootBoneDestination
+		? EMovieSceneRootMotionDestination::RootBone
+		: RootMotionData->RootDestination;
 
 	FTransform RootTransform = RootMotionAttribute->Value;
 
@@ -469,6 +471,15 @@ void FAnimNextStoreRootTransformTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		if (RootBoneIndex != INDEX_NONE)
 		{
 			(*Keyframe)->Pose.LocalTransformsView[RootBoneIndex] = RootTransform;
+
+			if (bForceRootBoneDestination)
+			{
+				// Remove the attribute so the outer mixer's extract can cleanly
+				// pull root motion from the root bone without double-applying.
+				(*Keyframe)->Attributes.Remove<FTransformAnimationAttribute>(AnimMixerComponents->RootTransformAttributeId);
+				(*Keyframe)->Attributes.Remove<FFloatAnimationAttribute>(AnimMixerComponents->RootTransformWeightAttributeId);
+				(*Keyframe)->Attributes.Remove<FIntegerAnimationAttribute>(AnimMixerComponents->RootTransformIsAuthoritativeAttributeId);
+			}
 		}
 		return;
 
