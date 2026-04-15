@@ -18,12 +18,14 @@
 #include "Slate/SceneViewport.h"
 
 
-TAutoConsoleVariable<bool> CVarPropagateGui(
+TAutoConsoleVariable<int32> CVarPropagateGui(
 	TEXT("nDisplay.GUI.Propagate"),
-	false,
+	1,
 	TEXT("Show GUI on viewports\n")
-	TEXT("0 : Disabled\n")
-	TEXT("1 : Enabled\n"),
+	TEXT("0 : Hidden     - never rendered to the backbuffer\n")
+	TEXT("1 : Whole      - GUI is rendered in backbuffer space\n")
+	TEXT("2 : Propagated - GUI is rendered to nDisplay viewports\n")
+	TEXT("Other values are treated as '0'.\n"),
 	ECVF_RenderThreadSafe
 );
 
@@ -47,13 +49,23 @@ FDisplayClusterGuiLayerController& FDisplayClusterGuiLayerController::Get()
 	return Instance;
 }
 
+FIntPoint FDisplayClusterGuiLayerController::GetGuiLayerTextureSize()
+{
+	if (bEnabled && GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	{
+		return GEngine->GameViewport->Viewport->GetSizeXY();
+	}
+
+	return FIntPoint::ZeroValue;
+}
+
 FRDGTextureRef FDisplayClusterGuiLayerController::ProcessFinalTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef FinalTexture)
 {
 	checkSlow(IsInRenderingThread());
 	checkSlow(FinalTexture);
 
-	// Nothing to do if GUI layer propagation is not active
-	if (!bActiveThisFrameRT || !bEnabled)
+	// Nothing to do if not active
+	if (!bEnabled)
 	{
 		return FinalTexture;
 	}
@@ -71,6 +83,33 @@ FRDGTextureRef FDisplayClusterGuiLayerController::ProcessFinalTexture_RenderThre
 		return FinalTexture;
 	}
 
+	// Conditionally draw the GUI on top of the scene view
+	if (OutputMode == EGuiOutputMode::Whole)
+	{
+		if (!TexViewportGUILayerRHI.IsValid())
+		{
+			return FinalTexture;
+		}
+
+		const FIntPoint SceneTextureSize = Output->Desc.Extent;
+
+		// Prepare textures for drawing
+		FRDGTextureRef GUITexture  = RegisterExternalTexture(GraphBuilder, TexViewportGUILayerRHI, TEXT("nD.TexViewportGUILayerRHI"));
+		FRDGTextureRef TempTexture = CreateTextureFrom_RenderThread(GraphBuilder, Output, TEXT("nD.TexTempSceneRDG"), Output->Desc.Extent);
+
+		// Make a copy to the input texture
+		AddCopyTexturePass(GraphBuilder, Output, TempTexture, FRHICopyTextureInfo{});
+
+		// Draw the GUI layer on top of the nD viewport
+		IDisplayClusterShaders::Get().AddDrawOverlayPass(GraphBuilder,
+			FDisplayClusterShaderParameters_Overlay
+			{
+				.BaseTexture    = TempTexture, // Scene color (temp copy)
+				.OverlayTexture = GUITexture,  // GUI layer
+				.OutputTexture  = Output,      // Scene color (original viewport)
+			});
+	}
+
 	// If everything Ok, return the original viewport's buffer
 	return Output;
 }
@@ -80,8 +119,13 @@ void FDisplayClusterGuiLayerController::ProcessPostRenderViewFamily_RenderThread
 	checkSlow(IsInRenderingThread());
 	checkSlow(ViewportProxy);
 
+	if (!bEnabled)
+	{
+		return;
+	}
+
 	// Nothing to do if GUI layer propagation is not active
-	if (!bActiveThisFrameRT || !bEnabled)
+	if (OutputModeRT != EGuiOutputMode::Propagated)
 	{
 		return;
 	}
@@ -124,6 +168,19 @@ void FDisplayClusterGuiLayerController::ProcessPostRenderViewFamily_RenderThread
 	}
 }
 
+FDisplayClusterGuiLayerController::EGuiOutputMode FDisplayClusterGuiLayerController::GetOutputMode() const
+{
+	const int32 Value = CVarPropagateGui.GetValueOnAnyThread();
+
+	switch (Value)
+	{
+	case 0:  return EGuiOutputMode::Hidden;
+	case 1:  return EGuiOutputMode::Whole;
+	case 2:  return EGuiOutputMode::Propagated;
+	default: return EGuiOutputMode::Hidden;
+	}
+}
+
 void FDisplayClusterGuiLayerController::HandleSlatePreTick(float InDeltaTime)
 {
 	checkSlow(IsInGameThread());
@@ -135,17 +192,13 @@ void FDisplayClusterGuiLayerController::HandleSlatePreTick(float InDeltaTime)
 	}
 
 	// Read the cvar once per frame
-	bActiveThisFrame = CVarPropagateGui.GetValueOnGameThread();
+	OutputMode = GetOutputMode();
 
 	ENQUEUE_RENDER_COMMAND(FlushCanvasRT)(
-		[this, bNewActiveThisFrame = bActiveThisFrame](FRHICommandListImmediate& RHICmdList)
+		[this, NewOutputMode = OutputMode](FRHICommandListImmediate& RHICmdList)
 		{
-			// Update the corresponding flag, and leave if inactive
-			bActiveThisFrameRT = bNewActiveThisFrame;
-			if (!bActiveThisFrameRT)
-			{
-				return;
-			}
+			// Update the corresponding flag
+			OutputModeRT = NewOutputMode;
 
 			// Get game viewport's current render target
 			FTextureRHIRef ViewportRTT = GetViewportRTT_RenderThread();
@@ -161,7 +214,7 @@ void FDisplayClusterGuiLayerController::HandleSlatePreTick(float InDeltaTime)
 				return;
 			}
 
-			// Store the original vieport's buffer, and substitute is with our float16 buffer
+			// Store the original viewport's buffer, and substitute is with our float16 buffer
 			TexViewportOriginalRHI = ViewportRTT;
 			SetViewportRTT_RenderThread(TexViewportGUILayerRHI);
 
