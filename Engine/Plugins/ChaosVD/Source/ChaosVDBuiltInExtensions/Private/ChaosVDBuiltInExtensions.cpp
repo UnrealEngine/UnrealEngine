@@ -6,6 +6,7 @@
 #include "GenericDebugDraw/ChaosVDGenericDebugDrawExtension.h"
 #include "CameraTraces/ChaosVDCameraTracesExtension.h"
 #include "ParticleExtraData/ChaosVDParticleExtraDataExtension.h"
+#include "PerformanceMetrics/PerformanceMetricsExtension.h"
 
 void FChaosVDBuiltInExtensionsModule::StartupModule()
 {
@@ -13,6 +14,7 @@ void FChaosVDBuiltInExtensionsModule::StartupModule()
 	CreateAndRegisterExtensionInstance<FChaosVDAccelerationStructuresExtension>();
 	CreateAndRegisterExtensionInstance<FChaosVDCameraTracesExtension>();
 	CreateAndRegisterExtensionInstance<FChaosVDParticleExtraDataExtension>();
+	CreateAndRegisterExtensionInstance<FPerformanceMetricsExtension>();
 }
 
 void FChaosVDBuiltInExtensionsModule::ShutdownModule()

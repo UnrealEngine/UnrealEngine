@@ -28,7 +28,7 @@ namespace Chaos::VD::TypedElementDataUtil
 		UE_API TSharedPtr<FStructOnScope> GetDataAsStructScope() const;
 	};
 
-	extern TTypedElementOwnerStore<FStructTypedElementData, void*> GCVDTypedStructDataElementOwnerStore;
+	CHAOSVD_API extern TTypedElementOwnerStore<FStructTypedElementData, void*> GCVDTypedStructDataElementOwnerStore;
 
 	template <typename StructDataType>
 	StructDataType* FStructTypedElementData::GetData() const
