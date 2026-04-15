@@ -28,7 +28,7 @@ public:
 	UE_API virtual bool IsClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const UClass* InClass, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override;
 	UE_API virtual bool IsUnloadedClassAllowed(const FClassViewerInitializationOptions& InInitOptions, const TSharedRef< const IUnloadedBlueprintData > InUnloadedClassData, TSharedRef< FClassViewerFilterFuncs > InFilterFuncs) override;	
 
-	UE_API bool MatchesFilter(const FAssetData& AssetData);
+	UE_API virtual bool MatchesFilter(const FAssetData& AssetData);
 
 private:
 	bool bFilterAssetBySkeleton;
