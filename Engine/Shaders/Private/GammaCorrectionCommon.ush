@@ -36,13 +36,7 @@ half3 LinearToSrgbBranching(half3 lin)
 
 half3 LinearToSrgb(half3 lin) 
 {
-#if FEATURE_LEVEL > FEATURE_LEVEL_ES3_1
-	// Branching is faster than branchless on AMD on PC.
 	return LinearToSrgbBranching(lin);
-#else
-	// Adreno devices(Nexus5) with Android 4.4.2 do not handle branching version well, so always use branchless on Mobile
-	return LinearToSrgbBranchless(lin);
-#endif
 }
 
 half3 sRGBToLinear( half3 Color ) 
