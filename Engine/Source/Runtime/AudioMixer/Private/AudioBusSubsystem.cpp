@@ -163,7 +163,15 @@ Audio::FPatchInput UAudioBusSubsystem::AddPatchInputForSoundAndAudioBus(uint64 S
 	if (Audio::FPatchOutputStrongPtr PatchOutput = MixerDevice->MakePatch(InFrames, NumChannels, InGain))
 	{
 		Audio::FPatchInput PatchInput = MoveTemp(PatchOutput);
-		AddPendingConnection(SoundInstanceID, FPendingConnection{ FPendingConnection::FPatchVariant(TInPlaceType<Audio::FPatchInput>(), PatchInput), MoveTemp(AudioBusKey), InFrames, NumChannels });
+		AddPendingConnection(SoundInstanceID, FPendingConnection{ .PatchVariant = FPendingConnection::FPatchVariant(TInPlaceType<Audio::FPatchInput>(), PatchInput),
+																  .AudioBusKey = MoveTemp(AudioBusKey),
+																  .BlockSizeFrames = InFrames,
+																  .NumChannels = NumChannels,
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+																  .InstanceID = SoundInstanceID 
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+		});
+
 		return PatchInput;
 	}
 
@@ -180,7 +188,15 @@ Audio::FPatchOutputStrongPtr UAudioBusSubsystem::AddPatchOutputForSoundAndAudioB
 
 	if (Audio::FPatchOutputStrongPtr PatchOutput = MixerDevice->MakePatch(InFrames, NumChannels, InGain))
 	{
-		AddPendingConnection(SoundInstanceID, FPendingConnection{ FPendingConnection::FPatchVariant(TInPlaceType<Audio::FPatchOutputStrongPtr>(), PatchOutput), MoveTemp(AudioBusKey), InFrames, NumChannels });
+		AddPendingConnection(SoundInstanceID, FPendingConnection{ .PatchVariant = FPendingConnection::FPatchVariant(TInPlaceType<Audio::FPatchOutputStrongPtr>(), PatchOutput),
+																  .AudioBusKey = MoveTemp(AudioBusKey),
+																  .BlockSizeFrames = InFrames,
+																  .NumChannels = NumChannels,
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+																  .InstanceID = SoundInstanceID
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+		});
+
 		return PatchOutput;
 	}
 
@@ -206,10 +222,28 @@ void UAudioBusSubsystem::ConnectPatches(uint64 SoundInstanceID)
 			switch (PendingConnection.PatchVariant.GetIndex())
 			{
 			case FPendingConnection::FPatchVariant::IndexOfType<Audio::FPatchInput>():
-				SourceManager->AddPendingAudioBusConnection(MoveTemp(PendingConnection.AudioBusKey), PendingConnection.NumChannels, PendingConnection.bIsAutomatic, MoveTemp(PendingConnection.PatchVariant.Get<Audio::FPatchInput>()));
+				SourceManager->AddPendingAudioBusConnection(MoveTemp(PendingConnection.AudioBusKey)
+															, PendingConnection.NumChannels
+															, PendingConnection.bIsAutomatic
+															, MoveTemp(PendingConnection.PatchVariant.Get<Audio::FPatchInput>())
+															, INDEX_NONE
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+															, PendingConnection.InstanceID
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+				);
+
 				break;
 			case FPendingConnection::FPatchVariant::IndexOfType<Audio::FPatchOutputStrongPtr>():
-				SourceManager->AddPendingAudioBusConnection(MoveTemp(PendingConnection.AudioBusKey), PendingConnection.NumChannels, PendingConnection.bIsAutomatic, MoveTemp(PendingConnection.PatchVariant.Get<Audio::FPatchOutputStrongPtr>()));
+				SourceManager->AddPendingAudioBusConnection(MoveTemp(PendingConnection.AudioBusKey)
+															, PendingConnection.NumChannels
+															, PendingConnection.bIsAutomatic
+															, MoveTemp(PendingConnection.PatchVariant.Get<Audio::FPatchOutputStrongPtr>())
+															, INDEX_NONE
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+															, PendingConnection.InstanceID
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+				);
+
 				break;
 			}
 		}
