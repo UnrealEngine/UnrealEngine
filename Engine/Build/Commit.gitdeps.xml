@@ -73304,7 +73304,7 @@
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/UtilityRigs/CRU_MorphTargetDriver.uasset" Hash="201e7ff692e3a556a71dd7ef9ae5afb2c649c58d" />
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/UtilityRigs/CRU_SingleSim.uasset" Hash="962760b19779103f2e04e8c333bb8a1c454ea2de" />
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/UtilityRigs/CRU_SplinePath.uasset" Hash="0a25ceb69d561f949bc5fa38603a7d59ccd18180" />
-    <File Name="Engine/Plugins/Animation/AnimatorKit/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Animation/AnimatorKit/Resources/Icon128.png" Hash="f4fc5e0506a6bc77af8654759c80c8282552be15" />
     <File Name="Engine/Plugins/Animation/AudioDrivenAnimation/StreamingADA/Content/xsada_face_base_fp32_v1_0_0.uasset" Hash="59907323f28f419c304a24a0a72661e4dbcbaac3" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Controls/ControlRigGizmoMaterial.uasset" Hash="c8f45c77abc0f69a0e6447a5b8c079c1e2391b73" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Controls/ControlRigXRayMaterial.uasset" Hash="02798c4c49bcbcde215acc465eff1574b9a96b39" />
@@ -201301,6 +201301,7 @@
     <Blob Hash="f4fb646e9df7f0bb9e9090e8c13421bef99fb23d" Size="26587" PackHash="e97a01e118d3c7e427fb8af2c74c1e387cccb0ef" PackOffset="26997" />
     <Blob Hash="f4fbcd7626cc189c98cbfa10065d33f015a44144" Size="24376" PackHash="7a1230c7dab07058eac35c98cb1aeff592d4cd6c" PackOffset="1062048" />
     <Blob Hash="f4fc5bd8c34d418cfbb9271c921470bbf9094325" Size="144" PackHash="87f9081b839dd50b50677f943504b49c75f21983" PackOffset="571988" />
+    <Blob Hash="f4fc5e0506a6bc77af8654759c80c8282552be15" Size="6388" PackHash="ecf4f9cd7ffac3e16b4a8df7a637a5af7b3da56d" PackOffset="8" />
     <Blob Hash="f4fcd9560721953ec7a919af93ee191acc229e28" Size="333" PackHash="5238c00ba1861a304295094daaf3cdd27719c59d" PackOffset="911" />
     <Blob Hash="f4fd83cdf85840ca5c80818a1cc21ac38347509f" Size="68599" PackHash="1bf118a3c31234cf31a4fe1fb9ca4898a05ce2de" PackOffset="694956" />
     <Blob Hash="f4fe32576ac1a22ec355c5d4557db952c98a6082" Size="17208" PackHash="94b2321ada8f16708cdff4b70f396ecb797eda0b" PackOffset="1837544" />
@@ -215418,6 +215419,7 @@
     <Pack Hash="ece82ce44339046fa1cf28fc4e9b68191b4da005" Size="5419735" CompressedSize="5418871" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="ece86fb638e101e4ca5d8aecc931815eef51d83b" Size="4389636" CompressedSize="573565" RemotePath="UnrealEngine-37272668" />
     <Pack Hash="ececc6427ed03f23a571eec8284669eb13f39870" Size="61276" CompressedSize="20168" RemotePath="UnrealEngine-30549135" />
+    <Pack Hash="ecf4f9cd7ffac3e16b4a8df7a637a5af7b3da56d" Size="6396" CompressedSize="6358" RemotePath="UnrealEngine-52729479" />
     <Pack Hash="ecf67eb2a5bd9220c935a5e7b91c0224549ff9af" Size="15944" CompressedSize="1958" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="ecfa69cd67968fd19d34a6537aebf9e6640d58c3" Size="4851560" CompressedSize="1865777" RemotePath="UnrealEngine-45539141" />
     <Pack Hash="ecfaace529833f2e9d1ab9a2ef032dd9a09aa342" Size="3107" CompressedSize="3127" RemotePath="UnrealEngine-47768102" />
