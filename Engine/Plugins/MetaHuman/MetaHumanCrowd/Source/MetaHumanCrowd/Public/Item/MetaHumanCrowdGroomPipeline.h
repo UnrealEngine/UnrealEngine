@@ -4,12 +4,14 @@
 
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanPaletteItemKey.h"
+#include "Item/MetaHumanMaterialPipelineCommon.h"
 
 #include "MetaHumanCrowdGroomPipeline.generated.h"
 
 class UGroomBindingAsset;
 class UMaterialInterface;
 class USkeletalMesh;
+class FObjectPreSaveContext;
 
 USTRUCT()
 struct FMetaHumanCrowdGroomBuildData
@@ -54,6 +56,31 @@ public:
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
 };
 
+UCLASS()
+class UMetaHumanCrowdGroomPipelineMaterialParameters : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(meta = (MaterialParamName = "hairMelanin", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	float Melanin = 0.16f;
+
+	UPROPERTY(meta = (MaterialParamName = "hairRedness", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	float Redness = 0.0f;
+
+	UPROPERTY(meta = (MaterialParamName = "HairRoughness", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	float Roughness = 0.25f;
+
+	UPROPERTY(meta = (MaterialParamName = "WhiteAmount", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	float Whiteness = 0.0f;
+
+	UPROPERTY(meta = (MaterialParamName = "LightAmount", Min = 0.0f, UIMin = 0.0f, Max = 1.0f, UIMax = 1.0f))
+	float Lightness = 0.0f;
+
+	UPROPERTY(meta = (MaterialParamName = "HairDye"))
+	FLinearColor DyeColor = FLinearColor::White;
+};
+
 UCLASS(Blueprintable, EditInlineNew)
 class UMetaHumanCrowdGroomPipeline : public UMetaHumanItemPipeline
 {
@@ -61,6 +88,13 @@ class UMetaHumanCrowdGroomPipeline : public UMetaHumanItemPipeline
 
 public:
 	UMetaHumanCrowdGroomPipeline();
+	
+	//~ Begin UObject interface
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	//~ End UObject interface
 
 #if WITH_EDITOR
 	virtual void SetDefaultEditorPipeline() override;
@@ -72,13 +106,27 @@ public:
 	
 	virtual void SetInstanceParameters(const FInstancedStruct& ParameterContext, const FInstancedPropertyBag& Parameters) const override;
 
+	virtual void SetPostAssemblyParameters(const FSetPostAssemblyParametersParams& Params, FInstancedStruct& InOutItemAssemblyOutput) const override;
 	virtual TNotNull<const UMetaHumanCharacterPipelineSpecification*> GetSpecification() const override;
 
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TObjectPtr<UMetaHumanWardrobeItem> SourceGroomItem;
 
+#if WITH_EDITORONLY_DATA
+	/**
+	 * When enabled, RuntimeMaterialParameters array can be edited manually. When disabled, the array is
+	 * automatically populated from the declared material parameter properties and any manual edits are disabled.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Material")
+	bool bUseCustomRuntimeMaterialParameters = false;
+#endif
+
+	UPROPERTY(EditAnywhere, Category = "Material", meta = (EditCondition = "bUseCustomRuntimeMaterialParameters"))
+	TArray<FMetaHumanMaterialParameter> RuntimeMaterialParameters;
+
 private:
 #if WITH_EDITOR
+	void UpdateParameters();
 	TSubclassOf<UMetaHumanItemEditorPipeline> GetEditorPipelineClass() const;
 #endif
 
