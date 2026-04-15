@@ -714,6 +714,8 @@ void SkeletalMeshImportUtils::RestoreExistingSkelMeshData(const TSharedPtr<const
 	{
 		// Assign sockets from old version of this SkeletalMesh.
 		// Only copy ones for bones that exist in the new mesh.
+		SkeletalMesh->GetMeshOnlySocketList().Empty();
+
 		for (int32 i = 0; i < MeshData->ExistingSockets.Num(); i++)
 		{
 			const int32 BoneIndex = SkeletalMesh->GetRefSkeleton().FindBoneIndex(MeshData->ExistingSockets[i]->BoneName);
