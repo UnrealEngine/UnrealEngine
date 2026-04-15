@@ -6,7 +6,7 @@
     <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
     <RootNamespace>AutomatedPerfTesting.Automation</RootNamespace>
     <AssemblyName>AutomatedPerfTesting.Automation</AssemblyName>
-    <OutputPath>$(EngineDir)\Binaries\DotNET\AutomationTool\AutomationScripts\AutomatedPerfTesting</OutputPath>
+    <OutputPath Condition="'$(ArtifactsPath)' == ''">$(EngineDir)\Binaries\DotNET\AutomationTool\AutomationScripts\AutomatedPerfTesting</OutputPath>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsNotAsErrors>612,618</WarningsNotAsErrors>
   </PropertyGroup>
