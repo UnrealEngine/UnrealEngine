@@ -115,6 +115,25 @@ namespace Gauntlet
 		}
 
 		/// <summary>
+		/// More generic Horde report generator that doesn't rely on test nodes.
+		/// </summary>
+		public ITestReport GenerateReportGeneric(string TestKey, string TestName)
+		{
+			AutomatedTestSessionData TestReport = new AutomatedTestSessionData(TestKey, TestName);
+			TestReport.SetOutputArtifactPath(string.IsNullOrEmpty(RoleReportData.HordeArtifactsDir) ? DefaultArtifactsDir : RoleReportData.HordeArtifactsDir);
+
+			DateTime SessionTime = RoleReportData.SessionStartTime.ToUniversalTime();
+			float TimeElapse = (float)(DateTime.Now - RoleReportData.SessionStartTime).TotalSeconds;
+			TestReport.SetSessionTiming(SessionTime, TimeElapse);
+
+			var ReportDevice = AddDeviceToSessionReport(TestReport);
+
+			SetReportMetadata(TestReport);
+
+			return TestReport;
+		}
+
+		/// <summary>
 		/// Generates a Horde report for a test node that has completed.
 		/// </summary>
 		public ITestReport GenerateReport(string TestKey, ITestNode TestNode, PopulateTestPhasesReport OnPopulateTestPhases)
