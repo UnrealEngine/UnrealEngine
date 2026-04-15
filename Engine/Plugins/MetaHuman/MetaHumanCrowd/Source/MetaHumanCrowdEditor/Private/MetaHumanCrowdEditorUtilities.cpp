@@ -294,7 +294,7 @@ UAnimSequence* BakeAnimation(
 
 	if (NumFrames <= 0)
 	{
-		UE_LOGF(LogMetaHumanCrowdEditor, Warning, "BakeAnimation: source animation '%ls' has no sampled keys.", *SourceAnim->GetName());
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "BakeAnimation: source animation '{AnimName}' has no sampled keys.", SourceAnim->GetName());
 		return nullptr;
 	}
 
@@ -302,7 +302,7 @@ UAnimSequence* BakeAnimation(
 
 	if (!FrameRate.IsValid() || FrameRate.AsDecimal() <= 0.0)
 	{
-		UE_LOGF(LogMetaHumanCrowdEditor, Warning, "BakeAnimation: source animation '%ls' has an invalid frame rate.", *SourceAnim->GetName());
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "BakeAnimation: source animation '{AnimName}' has an invalid frame rate.", SourceAnim->GetName());
 		return nullptr;
 	}
 
@@ -474,22 +474,22 @@ UAnimSequence* MergeAnimations(
 	{
 		if (FaceAnim->GetSamplingFrameRate() != BodyAnim->GetSamplingFrameRate())
 		{
-			UE_LOGF(LogMetaHumanCrowdEditor, Warning,
-				"MergeAnimations: frame rate mismatch between face ('%ls', %.2f fps) and body ('%ls', %.2f fps). "
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+				"MergeAnimations: frame rate mismatch between face ('{FaceAnimName}', {FaceAnimFps} fps) and body ('{BodyAnimName}', {BodyAnimFps} fps). "
 				"Using face frame rate. Body tracks may be sampled at incorrect times.",
-				*FaceAnim->GetName(),
+				FaceAnim->GetName(),
 				FaceAnim->GetSamplingFrameRate().AsDecimal(),
-				*BodyAnim->GetName(),
+				BodyAnim->GetName(),
 				BodyAnim->GetSamplingFrameRate().AsDecimal());
 		}
 		if (FaceAnim->GetNumberOfSampledKeys() != BodyAnim->GetNumberOfSampledKeys())
 		{
-			UE_LOGF(LogMetaHumanCrowdEditor, Warning,
-				"MergeAnimations: length mismatch between face ('%ls', %d frames) and body ('%ls', %d frames). "
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning,
+				"MergeAnimations: length mismatch between face ('{FaceAnimName}', {FaceAnimFrameNum} frames) and body ('{BodyAnimName}', {BodyAnimFrameNum} frames). "
 				"Output length matches face. If body is shorter, its last frame is held; if body is longer, extra body frames are discarded.",
-				*FaceAnim->GetName(),
+				FaceAnim->GetName(),
 				FaceAnim->GetNumberOfSampledKeys(),
-				*BodyAnim->GetName(),
+				BodyAnim->GetName(),
 				BodyAnim->GetNumberOfSampledKeys());
 		}
 	}
@@ -499,7 +499,7 @@ UAnimSequence* MergeAnimations(
 	const int32 NumFrames = PrimaryAnim->GetNumberOfSampledKeys();
 	if (NumFrames <= 0)
 	{
-		UE_LOGF(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: primary animation '%ls' has no sampled keys.", *PrimaryAnim->GetName());
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: primary animation '{AnimName}' has no sampled keys.", PrimaryAnim->GetName());
 		return nullptr;
 	}
 
@@ -514,7 +514,7 @@ UAnimSequence* MergeAnimations(
 
 		if (!FaceModel)
 		{
-			UE_LOGF(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: FaceAnim '%ls' has no data model - skipping face tracks", *FaceAnim->GetName());
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: FaceAnim '{FaceAnim}' has no data model - skipping face tracks", FaceAnim->GetName());
 		}
 		else
 		{
@@ -544,8 +544,8 @@ UAnimSequence* MergeAnimations(
 				}
 				else
 				{
-					UE_LOGF(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: FaceRootBoneName '%ls' not found in face skeleton - using all face tracks",
-						*FaceRootBoneName.ToString());
+					UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: FaceRootBoneName '{FaceRootBoneName}' not found in face skeleton - using all face tracks",
+						FaceRootBoneName.ToString());
 				}
 			}
 
@@ -585,11 +585,11 @@ UAnimSequence* MergeAnimations(
 
 		if (BodyNumFrames <= 0)
 		{
-			UE_LOGF(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: BodyAnim '%ls' has no sampled keys - body tracks will be skipped.", *BodyAnim->GetName());
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: BodyAnim '{BodyAnimName}' has no sampled keys - body tracks will be skipped.", BodyAnim->GetName());
 		}
 		else if (!BodyModel)
 		{
-			UE_LOGF(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: BodyAnim '%ls' has no data model - skipping body tracks", *BodyAnim->GetName());
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "MergeAnimations: BodyAnim '{BodyAnimName}' has no data model - skipping body tracks", BodyAnim->GetName());
 		}
 		else
 		{
@@ -632,6 +632,8 @@ UAnimSequence* MergeAnimations(
 	UAnimSequence* OutAnim = NewObject<UAnimSequence>(Outer, *AnimAssetName, RF_Public);
 	OutAnim->SetSkeleton(TargetSkeleton);
 	OutAnim->SetPreviewMesh(TargetSkeleton->GetAssetPreviewMesh(OutAnim));
+	OutAnim->bEnableRootMotion = true;
+	OutAnim->bForceRootLock = true;
 
 	IAnimationDataController& Controller = OutAnim->GetController();
 	Controller.OpenBracket(NSLOCTEXT("MetaHumanCrowdEditorPipeline", "MergeAnim", "Merge Animations"));
