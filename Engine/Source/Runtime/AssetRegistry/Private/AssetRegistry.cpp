@@ -10543,6 +10543,7 @@ void FEventContext::Clear()
 	ProgressUpdateData.Reset();
 	PathEvents.Empty();
 	AssetEvents.Empty();
+	VerseEvents.Empty();
 	RequiredLoads.Empty();
 	BlockedFiles.Empty();
 }
@@ -10555,6 +10556,7 @@ bool FEventContext::IsEmpty() const
 		!ProgressUpdateData.IsSet() &&
 		PathEvents.Num() == 0 &&
 		AssetEvents.Num() == 0 &&
+		VerseEvents.Num() == 0 &&
 		RequiredLoads.Num() == 0 &&
 		BlockedFiles.Num() == 0;
 }
@@ -10577,6 +10579,7 @@ void FEventContext::Append(FEventContext&& Other)
 	}
 	PathEvents.Append(MoveTemp(Other.PathEvents));
 	AssetEvents.Append(MoveTemp(Other.AssetEvents));
+	VerseEvents.Append(MoveTemp(Other.VerseEvents));
 	RequiredLoads.Append(MoveTemp(Other.RequiredLoads));
 	BlockedFiles.Append(MoveTemp(Other.BlockedFiles));
 }
