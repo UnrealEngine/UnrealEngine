@@ -3,13 +3,15 @@
 #pragma once
 
 #include "/Engine/Private/Common.ush"
+#include "/Engine/Private/DeferredShadingCommon.ush"
 
 #define NEEDS_SCENE_TEXTURES 1
 #define SCENE_TEXTURES_DISABLED 0
 #define SubstratePublicStruct SubstratePublic
 #include "/Engine/Public/SubstratePublic.ush"
 
-#define NDICOLLISIONQUERY_USE_GBUFFER_NORMAL    (FEATURE_LEVEL >= FEATURE_LEVEL_SM5)
+// Mobile requires multi-pass deferred to access GBuffer
+#define NDICOLLISIONQUERY_USE_GBUFFER_NORMAL    (FEATURE_LEVEL >= FEATURE_LEVEL_SM5) || (MOBILE_DEFERRED_SHADING && !ALLOW_FRAMEBUFFER_FETCH)
 
 float NDICollisionQuery_GetCustomSceneDepth(float2 ScreenUV)
 {
@@ -57,7 +59,8 @@ void NDICollisionQuery_QuerySceneDepthGPU(in float3 In_SamplePos, in float3 In_L
 		uint2 ScreenPos = uint2(ScreenUV * View.BufferSizeAndInvSize.xy);
 		float3 WorldNormal = SubstratePublic_GetWorldNormal(ScreenPos);
 #else
-		float3 WorldNormal = Texture2DSampleLevel(SceneTexturesStruct.GBufferATexture, SceneTexturesStruct_GBufferATextureSampler, ScreenUV, 0).xyz * 2.0 - 1.0;
+		FGBufferData GBuffer = GetGBufferData(ScreenUV, false);
+		float3 WorldNormal = GBuffer.WorldNormal;
 #endif
 #else
 		float CollisionDepthBounds = 500.0f;
