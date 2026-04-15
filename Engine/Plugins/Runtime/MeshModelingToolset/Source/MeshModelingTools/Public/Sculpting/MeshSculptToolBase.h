@@ -330,7 +330,7 @@ protected:
 	/**
 	 * Subclass calls this to set up editing component
 	 */
-	UE_API void InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor);
+	UE_API virtual void InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor);
 
 
 	/**
