@@ -3,10 +3,12 @@
 #pragma once
 
 #include "EditorUndoClient.h"
+#include "AssetRegistry/AssetData.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/UnrealType.h"
 #include "Widgets/SCompoundWidget.h"
 
+class UMaterialInterface;
 class UMaterial;
 struct FSceneOutlinerFilters;
 class SCompositeActorPickerToolbar;
@@ -18,6 +20,8 @@ class SHeaderRow;
 /** Stores a pointer reference to a list of actors on a UObject to be managed by the actor picker */
 struct FCompositeActorPickerListRef
 {
+	DECLARE_DELEGATE_OneParam(FOnActorsAdded, TArray<TSoftObjectPtr<AActor>>&);
+
 public:
 	FCompositeActorPickerListRef(const TWeakObjectPtr<UObject>& InActorListOwner, const FName& InActorListPropertyName, TArray<TSoftObjectPtr<AActor>>* InActorList);
 	
@@ -47,6 +51,9 @@ public:
 	
 	/** Pointer to the actor list being edited by this widget */
 	TArray<TSoftObjectPtr<AActor>>* ActorList = nullptr;
+
+	/** Raised when any actors are added to the actor list */
+	FOnActorsAdded OnActorsAdded;
 };
 
 /**
@@ -75,7 +82,7 @@ public:
 	DECLARE_DELEGATE_RetVal_TwoParams(TSharedRef<SWidget>, FOnGenerateColumnWidget, const TSoftObjectPtr<AActor>& /* InActor */, const FName& /* ColumnName */)
 	DECLARE_DELEGATE_OneParam(FOnExtendAddMenu, FMenuBuilder&);
 	DECLARE_DELEGATE_TwoParams(FOnExtendContextMenu, FMenuBuilder&, TArray<TSoftObjectPtr<AActor>>& /*SelectedActors*/);
-	DECLARE_DELEGATE_TwoParams(FOnApplyMaterialToActor, TSoftObjectPtr<AActor>& /* InActor */, UMaterial* /* InMaterial */);
+	DECLARE_DELEGATE_TwoParams(FOnApplyMaterialToActor, TSoftObjectPtr<AActor>& /* InActor */, UMaterialInterface* /* InMaterial */);
 
 public:
 	/** Returns default scene outliner filters that check IsAllowedPrimitiveClass and optionally exclude ACompositeMeshActor. */
@@ -83,6 +90,8 @@ public:
 
 	SLATE_BEGIN_ARGS(SCompositeActorPickerTable) : _ShowApplyMaterialSection(false) { }
 		SLATE_ATTRIBUTE(TSharedPtr<FSceneOutlinerFilters>, SceneOutlinerFilters)
+		SLATE_ARGUMENT(TArray<FName>, HiddenColumnsList)
+		SLATE_EVENT(FSimpleDelegate, OnHiddenColumnsListChanged)
 		SLATE_EVENT(FOnGenerateHeaderColumns, OnGenerateHeaderColumns)
 		SLATE_EVENT(FOnGenerateColumnWidget, OnGenerateColumnWidget)
 		SLATE_EVENT(FOnExtendAddMenu, OnExtendAddMenu)
@@ -105,7 +114,10 @@ public:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 	// End of FEditorUndoClient
-	
+
+	/** Gets the list of columns that are currently hidden in the actor table */
+	TArray<FName> GetHiddenColumnsList() const;
+
 private:
 	/** Binds any commands to callbacks for the actor list view */
 	void BindCommands();
@@ -121,6 +133,12 @@ private:
 
 	/** Create the right click context menu for the actor list view */
 	TSharedPtr<SWidget> CreateListContextMenu();
+
+	/** Raised when an actor item is selected in the list view */
+	void OnActorSelectionChanged(FActorListItemRef ActorListItem, ESelectInfo::Type InSelectType);
+
+	/** Raised when the editor selection is changed */
+	void OnLevelSelectionChanged(UObject* NewSelection);
 
 	/** Raised when a drag drop operation is trying to be dropped on the actor list */
 	bool OnAllowListDrop(TSharedPtr<FDragDropOperation> InDragDropOperation);
@@ -138,10 +156,22 @@ private:
 	void RemoveActors();
 
 	/** Apply the specified material to the the selected actors from the list */
-	void ApplyMaterialToActors(const TCHAR* InMaterialPath);
+	void ApplyMaterialToActors(FString InMaterialPath);
 
 	/** Gets whether the contextual menu commands can be used */
 	bool CanEditActors() const;
+	
+	/** Gets whether a custom material can be applied to the selected actors */
+	bool CanApplyCustomMaterial() const;
+
+	/** Gets the label for the custom material sub-menu in the context menu */
+	FText GetCustomMaterialSubMenuLabel() const;
+
+	/** Creates the custom material sub-menu in the context menu */
+	void CreateCustomMaterialSubMenu(FMenuBuilder& InMenuBuilder);
+
+	/** Raised when a new material is selected in the material browser in the custom material sub-menu */
+	void OnCustomMaterialSelected(const FAssetData& InAssetData);
 	
 	/** Raised when a property on the object has changed */
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
@@ -149,6 +179,9 @@ private:
 private:
 	/** List view that displays the list of selected actors */
 	TSharedPtr<SListView<FActorListItemRef>> ListView;
+
+	/** Header row of the list view that displays the columns of the list */
+	TSharedPtr<SHeaderRow> HeaderRow;
 
 	/** The toolbar that contains the Add button and the filter text box */
 	TSharedPtr<SCompositeActorPickerToolbar> Toolbar;
@@ -179,6 +212,9 @@ private:
 
 	/** Flag to enable the material application section for selected actors. */
 	TAttribute<bool> bShowApplyMaterialSection;
+
+	/** Selected custom material to apply to selected actors */
+	FAssetData CustomMaterialAsset = FAssetData();
 
 	/** Raised when a material is being applied to an actor. Allows for custom logic on how the material is applied */
 	FOnApplyMaterialToActor OnApplyMaterialToActor;
