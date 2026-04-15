@@ -576,10 +576,6 @@ struct FMaterialPixelParameters
 	/** Per-particle properties. Only valid for particle vertex factories. */
 	FMaterialParticleParameters Particle;
 
-#if FEATURE_LEVEL == FEATURE_LEVEL_ES3_1
-	float4 LayerWeights;
-#endif
-
 #if TEX_COORD_SCALE_ANALYSIS
 	/** Parameters used by the MaterialTexCoordScales shader. */
 	FTexCoordScalesParams TexCoordScalesParams;
@@ -730,10 +726,6 @@ struct FMaterialVertexParameters
 	float2 TexCoords[NUM_TEX_COORD_INTERPOLATORS];
 #elif NUM_MATERIAL_TEXCOORDS_VERTEX
 	float2 TexCoords[NUM_MATERIAL_TEXCOORDS_VERTEX];
-#endif
-
-#if NUM_MATERIAL_TEXCOORDS_VERTEX && FEATURE_LEVEL == FEATURE_LEVEL_ES3_1
-	float2 TexCoordOffset; // Offset for UV localization for large UV values
 #endif
 
 	/** Per-particle properties. Only valid for particle vertex factories. */
@@ -4492,7 +4484,7 @@ void ClipLODTransition(float2 SvPosition, float DitherFactor)
 	if (abs(DitherFactor) > .001)
 	{
 		float ArgCos = dot(floor(SvPosition.xy), float2(347.83451793, 3343.28371963));
-#if FEATURE_LEVEL <= FEATURE_LEVEL_ES3_1
+#if PLATFORM_SUPPORTS_RELAXED_PRECISION
 		// Temporary workaround for precision issues on mobile when the argument is bigger than 10k
 		ArgCos = fmod(ArgCos, 10000);
 #endif
