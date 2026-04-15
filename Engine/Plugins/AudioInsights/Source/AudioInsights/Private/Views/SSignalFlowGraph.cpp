@@ -374,6 +374,32 @@ namespace UE::Audio::Insights
 				}
 			}
 
+			// Draw any bus patch output connections
+			for (int32 BusPatchOutputIndex = 0; BusPatchOutputIndex < Node->FilteredLinkedBusPatchOutputs.Num(); ++BusPatchOutputIndex)
+			{
+				const FSignalFlowEntryKey& BusPatchOutputKey = Node->FilteredLinkedBusPatchOutputs[BusPatchOutputIndex];
+				const TSharedPtr<SSignalFlowGraphNode>* BusPatchOutputNode = NodeWidgets.Find(BusPatchOutputKey);
+
+				if (BusPatchOutputNode && BusPatchOutputNode->IsValid())
+				{
+					constexpr float SendLevel = 1.0f;
+					const int32 SendLabelIndex = BusPatchOutputIndex + Node->FilteredOutputs.Num() + Node->FilteredLinkedSoundSources.Num();
+					const bool bIsBusConnection = Entry.IsValid() && Entry->EntryType == ESignalFlowEntryType::AudioBus;
+
+					LayerId = PaintConnectionToNode(AllottedGeometry,
+													OutDrawElements,
+													LayerId,
+													Entry,
+													**InputNode,
+													**BusPatchOutputNode,
+													LocalBoundsBox,
+													ViewportPosInGraph,
+													SendLevel,
+													SendLabelIndex,
+													bIsBusConnection);
+				}
+			}
+
 			// Now draw any output connections (flowing forwards through the graph)
 			for (int32 OutputIndex = 0; OutputIndex < Node->FilteredOutputs.Num(); ++OutputIndex)
 			{
@@ -732,6 +758,11 @@ namespace UE::Audio::Insights
 				NodeWidget->AddSendLabelWidget(LinkedSoundSourceKey);
 			}
 
+			for (const FSignalFlowEntryKey& BusPatchOutputKey : Node->FilteredLinkedBusPatchOutputs)
+			{
+				NodeWidget->AddSendLabelWidget(BusPatchOutputKey);
+			}
+
 			MaxNumNodeOutputsInGraph = FMath::Max(MaxNumNodeOutputsInGraph, Node->FilteredOutputs.Num());
 		}
 	}
@@ -777,6 +808,26 @@ namespace UE::Audio::Insights
 					if (SourceBusNode && SourceBusNode->IsValid())
 					{
 						(*SourceBusNode)->RemoveSendLabelWidget(Key);
+					}
+				}
+
+				// Clean up bus patch input connections
+				for (const FSignalFlowEntryKey& BusPatchInputKey : RemovedEntry->LinkedBusPatchInputs)
+				{
+					TSharedPtr<SSignalFlowGraphNode>* BusNode = NodeWidgets.Find(BusPatchInputKey);
+					if (BusNode && BusNode->IsValid())
+					{
+						(*BusNode)->RemoveSendLabelWidget(Key);
+					}
+				}
+
+				// Clean up bus patch output connections
+				for (const FSignalFlowEntryKey& BusPatchOutputKey : RemovedEntry->LinkedBusPatchOutputs)
+				{
+					TSharedPtr<SSignalFlowGraphNode>* SourceNode = NodeWidgets.Find(BusPatchOutputKey);
+					if (SourceNode && SourceNode->IsValid())
+					{
+						(*SourceNode)->RemoveSendLabelWidget(Key);
 					}
 				}
 			}
@@ -950,6 +1001,11 @@ namespace UE::Audio::Insights
 				for (const FSignalFlowEntryKey& LinkedSoundSourceKey : Node->FilteredLinkedSoundSources)
 				{
 					ActiveOutputKeys.AddUnique(LinkedSoundSourceKey);
+				}
+
+				for (const FSignalFlowEntryKey& BusPatchOutputKey : Node->FilteredLinkedBusPatchOutputs)
+				{
+					ActiveOutputKeys.AddUnique(BusPatchOutputKey);
 				}
 
 				(*NodeWidget)->SetSendLabelWidgets(ActiveOutputKeys);

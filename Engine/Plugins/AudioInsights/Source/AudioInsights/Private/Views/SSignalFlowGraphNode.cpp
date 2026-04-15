@@ -402,9 +402,11 @@ namespace UE::Audio::Insights
 					{
 						return SendInfo->SendLevel;
 					}
-					else if (Entry->LinkedSoundSources.Contains(ReceiverEntryKey))
+					else if (Entry->LinkedSoundSources.Contains(ReceiverEntryKey)
+						  || Entry->LinkedBusPatchOutputs.Contains(ReceiverEntryKey)
+						  || Entry->LinkedBusPatchInputs.Contains(ReceiverEntryKey))
 					{
-						// Source buses always have a send value of 1.0
+						// Source buses, bus patch outputs and bus patch inputs always have a send value of 1.0
 						return 1.0f;
 					}
 				}
