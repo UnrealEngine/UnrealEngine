@@ -882,11 +882,11 @@ void UMaterialEditingLibrary::RecompileMaterialInternal(const TArray<UMaterial*>
 	}
 }
 
-void UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
+TArray<FString> UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 {
 	if (!ensureAsRuntimeWarning(Material != nullptr))
 	{
-		return;
+		return { TEXT("Cannot compile a null material.") };
 	}
 
 	RecompileMaterialInternal( { Material }, nullptr);
@@ -897,6 +897,13 @@ void UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 
 	// Update streaming data
 	FMaterialEditorUtilities::BuildTextureStreamingData(Material);
+
+	if (const FMaterialResource* Resource = Material->GetMaterialResource(GMaxRHIShaderPlatform))
+	{
+		return Resource->GetCompileErrors();
+	}
+
+	return {};
 }
 
 void UMaterialEditingLibrary::RecompileMaterials(TArray<UMaterial*>& Materials, const FOnItemComplete& OnItemComplete)
