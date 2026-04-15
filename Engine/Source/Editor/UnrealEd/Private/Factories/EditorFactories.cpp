@@ -93,6 +93,7 @@
 #include "Factories/MaterialFunctionMaterialLayerBlendFactory.h"
 #include "Factories/MaterialFunctionInstanceFactory.h"
 #include "Factories/MaterialInstanceConstantFactoryNew.h"
+#include "Factories/MaterialAggregateFactoryNew.h"
 #include "Factories/MaterialParameterCollectionFactoryNew.h"
 #include "Factories/ModelFactory.h"
 #include "Factories/ObjectLibraryFactory.h"
@@ -163,6 +164,7 @@
 #include "Sound/DialogueVoice.h"
 #include "Sound/DialogueWave.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Engine/ObjectLibrary.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -727,6 +729,22 @@ UObject* UMaterialFunctionMaterialLayerBlendInstanceFactory::FactoryCreateNew(UC
 	}
 
 	return MFI;
+}
+
+/*------------------------------------------------------------------------------
+	UMaterialAggregateFactoryNew implementation.
+------------------------------------------------------------------------------*/
+UMaterialAggregateFactoryNew::UMaterialAggregateFactoryNew(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	SupportedClass = UMaterialAggregate::StaticClass();
+	bCreateNew = true;
+	bEditAfterNew = true;
+}
+
+UObject* UMaterialAggregateFactoryNew::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
+{
+	return NewObject<UMaterialAggregate>(InParent, Class, Name, Flags);
 }
 
 /*------------------------------------------------------------------------------
