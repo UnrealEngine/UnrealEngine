@@ -4,6 +4,7 @@
 
 #include "IMorphTargetEditingToolInterface.h"
 #include "MeshVertexSculptTool.h"
+#include "DynamicSubmesh3.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "BaseTools/MultiSelectionMeshEditingTool.h"
 #include "MeshDescription.h"
@@ -47,6 +48,9 @@ public:
 	virtual void ToggleBoneManipulation(bool bEnable);
 
 
+	// UMeshSculptToolBase overrides
+	virtual void InitializeSculptMeshComponent(UBaseDynamicMeshComponent* Component, AActor* Actor) override;
+
 	// UMeshVertexSculptTool overrides
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;
@@ -82,9 +86,9 @@ protected:
 	TWeakObjectPtr<USkeletalMeshEditorContextObjectBase> EditorContext = nullptr;
 
 	TFunction<const FDynamicMesh3*()> GetMeshWithoutCurrentMorphFunc;
-	FDynamicMesh3 MeshWithoutEditingMorph;
-	bool bMeshWithoutEditingMorphDirty = true;
-	void UpdateMeshWithoutEditingMorph();
+	FDynamicMesh3 PosedMeshWithoutEditingMorph;
+	bool bPosedMeshWithoutEditingMorphDirty = true;
+	void UpdatePosedMeshWithoutEditingMorph();
 	
 	SkeletalMeshToolsHelper::FPoseChangeDetector PoseChangeDetector;
 
@@ -94,6 +98,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UDynamicMesh> ToolDynamicMesh;
+
+	// Geometry isolation: submesh mapping for vertex ID translation (null when no isolation)
+	TOptional<UE::Geometry::FDynamicSubmesh3> IsolationSubmesh;
 	
 	TArray<FTransform> ComponentSpaceTransformsRefPose;
 	
