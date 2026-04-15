@@ -46,7 +46,18 @@ void FComputeGraphInstance::DestroyDataProviders()
 	DataProviders.Reset();
 }
 
-bool FComputeGraphInstance::EnqueueWork(UComputeGraph* InComputeGraph, FSceneInterface const* InScene, FName InExecutionGroupName, FName InOwnerName, FSimpleDelegate InFallbackDelegate, UObject* InOwnerPointer, uint8 InGraphSortPriorityOffset)
+bool FComputeGraphInstance::EnqueueWork(
+	UComputeGraph* InComputeGraph,
+	FSceneInterface const* InScene,
+	FName InExecutionGroupName,
+	FName InOwnerName,
+	FSimpleDelegate InFallbackDelegate,
+	UObject* InOwnerPointer,
+	uint8 InGraphSortPriorityOffset
+#if HAS_GPU_STATS
+	, TArray<UE::RHI::GPUProfiler::FGPUStat*> InKernelGPUStats
+#endif
+	)
 {
 	if (InComputeGraph == nullptr || InScene == nullptr)
 	{
@@ -92,10 +103,18 @@ bool FComputeGraphInstance::EnqueueWork(UComputeGraph* InComputeGraph, FSceneInt
 	}
 
 	ENQUEUE_RENDER_COMMAND(ComputeFrameworkEnqueueExecutionCommand)(
-		[ComputeGraphWorker, InExecutionGroupName, InOwnerName, SortPriority = InGraphSortPriorityOffset + GraphSortPriority, GraphRenderProxy, MovedDataProviderRenderProxies = MoveTemp(DataProviderRenderProxies), InFallbackDelegate, InOwnerPointer, bEnableRenderCaptures=this->bEnableRenderCaptures](FRHICommandListImmediate& RHICmdList)
+		[ComputeGraphWorker, InExecutionGroupName, InOwnerName, SortPriority = InGraphSortPriorityOffset + GraphSortPriority, GraphRenderProxy, MovedDataProviderRenderProxies = MoveTemp(DataProviderRenderProxies), InFallbackDelegate, InOwnerPointer, bEnableRenderCaptures=this->bEnableRenderCaptures
+#if HAS_GPU_STATS
+		, MovedKernelGPUStats = MoveTemp(InKernelGPUStats)
+#endif
+		](FRHICommandListImmediate& RHICmdList)
 		{
 			// Compute graph scheduler will take ownership of the provider proxies.
-			ComputeGraphWorker->Enqueue(InExecutionGroupName, InOwnerName, SortPriority, GraphRenderProxy, MovedDataProviderRenderProxies, InFallbackDelegate, bEnableRenderCaptures, InOwnerPointer);
+			ComputeGraphWorker->Enqueue(InExecutionGroupName, InOwnerName, SortPriority, GraphRenderProxy, MovedDataProviderRenderProxies, InFallbackDelegate, bEnableRenderCaptures
+#if HAS_GPU_STATS
+				, MovedKernelGPUStats
+#endif
+				, InOwnerPointer);
 		});
 
 	return true;

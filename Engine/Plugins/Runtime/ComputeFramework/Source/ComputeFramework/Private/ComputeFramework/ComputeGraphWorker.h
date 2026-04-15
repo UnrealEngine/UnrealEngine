@@ -8,6 +8,10 @@
 #include "RHIDefinitions.h"
 #include "Shader.h"
 
+#if HAS_GPU_STATS
+namespace UE::RHI::GPUProfiler { struct FGPUStat; }
+#endif
+
 class FComputeDataProviderRenderProxy;
 class FComputeGraphRenderProxy;
 class FComputeKernelResource;
@@ -29,6 +33,9 @@ public:
 		TArray<FComputeDataProviderRenderProxy*> InDataProviderRenderProxies,
 		FSimpleDelegate InFallbackDelegate,
 		bool bInEnableRenderCaptures,
+#if HAS_GPU_STATS
+		TArray<UE::RHI::GPUProfiler::FGPUStat*> InKernelGPUStats,
+#endif
 		const UObject* OwnerPointer = nullptr);
 
 	void Abort(const UObject* OwnerPointer);
@@ -61,6 +68,10 @@ private:
 		FSimpleDelegate FallbackDelegate;
 		/** Whether render captures are enabled. */
 		bool bEnableRenderCaptures = false;
+#if HAS_GPU_STATS
+		/** One entry per kernel index. Null entries mean no stat tracking for that kernel. */
+		TArray<UE::RHI::GPUProfiler::FGPUStat*> KernelGPUStats;
+#endif
 
 		~FGraphInvocation();
 	};

@@ -1032,14 +1032,19 @@ namespace UE::RHI::GPUProfiler
 			#endif
 			) const
 			{
+				GPUStat.OnTimingResults(Queue, FPlatformTime::ToMilliseconds64(Inclusive.BusyCycles), FPlatformTime::ToMilliseconds64(Inclusive.IdleCycles), FPlatformTime::ToMilliseconds64(Inclusive.WaitCycles));
+
 			#if STATS
-				Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Busy).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.BusyCycles));
-				Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Idle).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.IdleCycles));
-				Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Wait).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.WaitCycles));
+				if (GPUStat.bEmitToEngineStats)
+				{
+					Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Busy).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.BusyCycles));
+					Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Idle).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.IdleCycles));
+					Stats->AddMessage(GPUStat.GetStatId(Queue, FGPUStat::EType::Wait).GetName(), EStatOperation::Set, FPlatformTime::ToMilliseconds64(Inclusive.WaitCycles));
+				}
 			#endif
 
 			#if CSV_PROFILER_STATS
-				if (CsvProfiler && Queue.Type == FQueue::EType::Graphics && Queue.Index == 0)
+				if (GPUStat.bEmitToEngineStats && CsvProfiler && Queue.Type == FQueue::EType::Graphics && Queue.Index == 0)
 				{
 					if (!GPUStat.CsvStat.IsSet())
 					{
@@ -1117,7 +1122,7 @@ namespace UE::RHI::GPUProfiler
 			FQueueDrawStats DrawStats;
 
 		#if WITH_RHI_BREADCRUMBS
-			TMap<FRHIBreadcrumbData_Stats, FStatState> Stats;
+			TMap<UE::RHI::GPUProfiler::FGPUStat*, FStatState> Stats;
 		#endif
 		};
 
@@ -1161,8 +1166,8 @@ namespace UE::RHI::GPUProfiler
 			bool bWasTraced = false;
 
 		#if WITH_RHI_BREADCRUMBS
-			TMap<FRHIBreadcrumbData_Stats, int32> ActiveStats;
-			TArray<FRHIBreadcrumbData_Stats> ActiveStatsStack;
+			TMap<UE::RHI::GPUProfiler::FGPUStat*, int32> ActiveStats;
+			TArray<UE::RHI::GPUProfiler::FGPUStat*> ActiveStatsStack;
 		#endif
 
 			TArray<FRHIDrawStatsCategory const*> DrawStatsStack { nullptr };
@@ -1604,26 +1609,26 @@ namespace UE::RHI::GPUProfiler
 				AccumulateTime(Busy, 0, 0);
 				LastGPUCycles = FMath::Max(LastGPUCycles, Event.GPUTimestampTOP);
 
-				FRHIBreadcrumbData_Stats const& Stat = Event.Breadcrumb->Data;
-				if (Stat.ShouldComputeStat())
+			#if HAS_GPU_STATS
+				UE::RHI::GPUProfiler::FGPUStat* GPUStat = Event.Breadcrumb->GPUStat;
+				if (GPUStat != nullptr)
 				{
 					// Disregard the stat if it is nested within itself (i.e. its already in the ActiveStats map with a non-zero ref count).
 					// Only the outermost stat will count the busy time, otherwise we'd be double-counting the nested time.
-					int32 RefCount = ActiveStats.FindOrAdd(Stat)++;
+					int32 RefCount = ActiveStats.FindOrAdd(GPUStat)++;
 					if (RefCount == 0)
 					{
-						QueueFrameState.Stats.FindOrAdd(Stat);
+						QueueFrameState.Stats.FindOrAdd(GPUStat);
 					}
 
-					ActiveStatsStack.Add(Stat);
+					ActiveStatsStack.Add(GPUStat);
 
-				#if HAS_GPU_STATS
-					if (Stat.GPUStat->DrawStatsCategory)
+					if (GPUStat->DrawStatsCategory)
 					{
-						DrawStatsStack.Add(Stat.GPUStat->DrawStatsCategory);
+						DrawStatsStack.Add(GPUStat->DrawStatsCategory);
 					}
-				#endif
 				}
+			#endif
 
 				Event.Breadcrumb->TraceBeginGPU(Queue.Value, Event.GPUTimestampTOP);
 
@@ -1648,27 +1653,27 @@ namespace UE::RHI::GPUProfiler
 				AccumulateTime(Busy, 0, 0);
 				LastGPUCycles = FMath::Max(LastGPUCycles, Event.GPUTimestampBOP);
 
-				FRHIBreadcrumbData_Stats const& Stat = Event.Breadcrumb->Data;
-				if (Stat.ShouldComputeStat())
+			#if HAS_GPU_STATS
+				UE::RHI::GPUProfiler::FGPUStat* GPUStat = Event.Breadcrumb->GPUStat;
+				if (GPUStat != nullptr)
 				{
 					// Pop the stat when the refcount hits zero.
-					int32 RefCount = --ActiveStats.FindChecked(Stat);
+					int32 RefCount = --ActiveStats.FindChecked(GPUStat);
 					if (RefCount == 0)
 					{
-						ActiveStats.FindAndRemoveChecked(Stat);
+						ActiveStats.FindAndRemoveChecked(GPUStat);
 					}
 
-					check(ActiveStatsStack.Last() == Stat);
+					check(ActiveStatsStack.Last() == GPUStat);
 					ActiveStatsStack.RemoveAt(ActiveStatsStack.Num() - 1, EAllowShrinking::No);
 
-				#if HAS_GPU_STATS
-					if (Stat.GPUStat->DrawStatsCategory)
+					if (GPUStat->DrawStatsCategory)
 					{
-						check(DrawStatsStack.Last() == Stat.GPUStat->DrawStatsCategory);
+						check(DrawStatsStack.Last() == GPUStat->DrawStatsCategory);
 						DrawStatsStack.RemoveAt(DrawStatsStack.Num() - 1, EAllowShrinking::No);
 					}
-				#endif
 				}
+			#endif
 
 				Event.Breadcrumb->TraceEndGPU(Queue.Value, Event.GPUTimestampBOP);
 
@@ -1760,9 +1765,9 @@ namespace UE::RHI::GPUProfiler
 			#if WITH_RHI_BREADCRUMBS
 				// Reinsert timestamp streams for the current active stats on 
 				// this queue, since these got moved into the frame state.
-				for (auto& [Stat, RefCount] : ActiveStats)
+				for (auto& [GPUStat, RefCount] : ActiveStats)
 				{
-					QueueFrameState.Stats.FindOrAdd(Stat);
+					QueueFrameState.Stats.FindOrAdd(GPUStat);
 				}
 			#endif
 
@@ -2027,9 +2032,9 @@ namespace UE::RHI::GPUProfiler
 			{
 			#if WITH_RHI_BREADCRUMBS && HAS_GPU_STATS
 				// Compute the individual GPU stats
-				for (auto const& [Stat, StatState] : QueueFrameState.Stats)
+				for (auto const& [GPUStat, StatState] : QueueFrameState.Stats)
 				{
-					StatState.EmitResults(Queue, *Stat.GPUStat
+					StatState.EmitResults(Queue, *GPUStat
 					#if STATS
 						, Stats
 					#endif

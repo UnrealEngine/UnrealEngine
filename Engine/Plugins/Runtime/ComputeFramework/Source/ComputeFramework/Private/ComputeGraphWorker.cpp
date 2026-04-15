@@ -10,8 +10,10 @@
 #include "ComputeFramework/ComputeGraphRenderProxy.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderCaptureInterface.h"
+#include "GPUProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "RHIBreadcrumbs.h"
 #include "RHIDefinitions.h"
 #include "RHIGPUReadback.h"
 #include "SkeletalMeshUpdater.h"
@@ -42,6 +44,9 @@ void FComputeGraphTaskWorker::Enqueue(
 	TArray<FComputeDataProviderRenderProxy*> InDataProviderRenderProxies, 
 	FSimpleDelegate InFallbackDelegate,
 	bool bInEnableRenderCaptures,
+#if HAS_GPU_STATS
+	TArray<UE::RHI::GPUProfiler::FGPUStat*> InKernelGPUStats,
+#endif
 	const UObject* InOwnerPointer)
 {
 	FGraphInvocation& GraphInvocation = GraphInvocationsPerGroup.FindOrAdd(InExecutionGroupName).AddDefaulted_GetRef();
@@ -52,6 +57,9 @@ void FComputeGraphTaskWorker::Enqueue(
 	GraphInvocation.DataProviderRenderProxies = MoveTemp(InDataProviderRenderProxies);
 	GraphInvocation.FallbackDelegate = InFallbackDelegate;
 	GraphInvocation.bEnableRenderCaptures = bInEnableRenderCaptures;
+#if HAS_GPU_STATS
+	GraphInvocation.KernelGPUStats = MoveTemp(InKernelGPUStats);
+#endif
 }
 
 void FComputeGraphTaskWorker::Abort(const UObject* InOwnerPointer)
@@ -257,7 +265,21 @@ void FComputeGraphTaskWorker::SubmitWork(FComputeContext& Context)
 
 		RenderCaptureInterface::FScopedCapture SubmitRenderCapture(SubmitDesc.bTriggerRenderCapture && !bCaptureAllWork, GraphBuilder, TEXT("FComputeGraphTaskWorker::SubmitWork::SubmitDesc"));
 
+		// Open an RDG event scope for this kernel. Three configs:
+		//   HAS_GPU_STATS + WITH_RHI_BREADCRUMBS_FULL: stat-tracked scope with full "Owner:Graph:Kernel" name string.
+		//   HAS_GPU_STATS only: stat-tracked scope, name string omitted (breadcrumbs not available).
+		//   neither: plain event scope with full name string, no stat tracking.
+#if HAS_GPU_STATS
+		UE::RHI::GPUProfiler::FGPUStat* KernelGPUStat = KernelIndex < GraphInvocation.KernelGPUStats.Num() ? GraphInvocation.KernelGPUStats[KernelIndex] : nullptr;
+		const ERDGScopeFlags KernelScopeFlags = KernelGPUStat ? ERDGScopeFlags::Stat : ERDGScopeFlags::None;
+#if WITH_RHI_BREADCRUMBS_FULL
+		RDG_EVENT_SCOPE_IMPL(GraphBuilder, true, KernelScopeFlags, KernelGPUStat, TEXT("ComputeKernel"), RDG_SCOPE_ARGS("%s:%s:%s", *GraphInvocation.OwnerName.ToString(), *GraphRenderProxy->GraphName.ToString(), *KernelInvocation.KernelName));
+#else
+		RDG_EVENT_SCOPE_IMPL(GraphBuilder, true, KernelScopeFlags, KernelGPUStat, TEXT("ComputeKernel"), nullptr);
+#endif
+#else
 		RDG_EVENT_SCOPE(GraphBuilder, "%s:%s:%s", *GraphInvocation.OwnerName.ToString(), *GraphRenderProxy->GraphName.ToString(), *KernelInvocation.KernelName);
+#endif
 
 		// Pre submit calls.
 		for (int32 DataProviderIndex : KernelInvocation.PreSubmitProviderIndices)
