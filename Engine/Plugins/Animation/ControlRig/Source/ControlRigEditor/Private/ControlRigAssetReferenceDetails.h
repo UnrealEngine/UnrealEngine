@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "ControlRigAssetReference.h"
+#include "IControlRigEditorModule.h"
 #include "IPropertyTypeCustomization.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Views/ITableRow.h"
@@ -22,6 +23,7 @@ class FControlRigAssetReferenceDetails : public IPropertyTypeCustomization
 	FString FilterText;
 	FControlRigAssetSoftReference SelectedSource;
 	TSharedPtr<SComboButton> ComboButton;
+	TSharedPtr<FControlRigClassFilter> AssetFilter;
 	
 public:
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance()
