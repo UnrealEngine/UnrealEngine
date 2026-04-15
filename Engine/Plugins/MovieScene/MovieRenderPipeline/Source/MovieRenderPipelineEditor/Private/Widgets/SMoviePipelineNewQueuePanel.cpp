@@ -1,47 +1,47 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/SMoviePipelineNewQueuePanel.h"
-#include "MoviePipelineQueuePanelUtils.h"
+
 #include "Customizations/Graph/MovieGraphNamedResolutionCustomization.h"
-#include "Customizations/JobCustomization.h"
-#include "Widgets/MoviePipelineWidgetConstants.h"
-#include "SMoviePipelineQueueEditor.h"
-#include "SMoviePipelineConfigPanel.h"
+#include "Customizations/JobCustomization_NewQueue.h"
+#include "Graph/MovieGraphAssetToolkit.h"
+#include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieRenderGraphEditorSettings.h"
 #include "MovieRenderPipelineEditorUtils.h"
 #include "MovieRenderPipelineSettings.h"
 #include "MovieRenderPipelineStyle.h"
-#include "MoviePipelineQueue.h"
 #include "MoviePipelinePrimaryConfig.h"
+#include "MoviePipelineQueue.h"
+#include "MoviePipelineQueuePanelUtils.h"
 #include "MoviePipelineQueueSubsystem.h"
 #include "MoviePipelineTelemetry.h"
-#include "Graph/MovieGraphConfig.h"
-#include "Graph/MovieGraphAssetToolkit.h"
+#include "SMoviePipelineQueueEditor.h"
+#include "SMoviePipelineConfigPanel.h"
+#include "Widgets/MoviePipelineWidgetConstants.h"
+#include "Widgets/SMoviePipelineAfterRenderWidget.h"
 
-#include "Widgets/SBoxPanel.h"
-#include "Widgets/Input/SComboBox.h"
-#include "Widgets/Layout/SBorder.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/SWindow.h"
-#include "Styling/AppStyle.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Widgets/Layout/SSplitter.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
-#include "Widgets/Images/SImage.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Styling/AppStyle.h"
 #include "SPositiveActionButton.h"
 #include "Styling/ToolBarStyle.h"
+#include "Widgets/Input/SComboBox.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SWindow.h"
+#include "Widgets/Text/STextBlock.h"
 
-#include "IContentBrowserSingleton.h"
-#include "ContentBrowserModule.h"
-
-#include "Editor.h"
-#include "PropertyEditorModule.h"
-#include "IDetailsView.h"
-#include "ISettingsModule.h"
-#include "ISinglePropertyView.h"
-#include "Modules/ModuleManager.h"
 #include "AssetRegistry/AssetData.h"
+#include "ContentBrowserModule.h"
+#include "Editor.h"
+#include "IContentBrowserSingleton.h"
+#include "IDetailsView.h"
+#include "Modules/ModuleManager.h"
+#include "PropertyEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "SMoviePipelineNewQueuePanel"
 
@@ -50,20 +50,66 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::Get().LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
 	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.bAllowSearch = false;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.bAllowSearch = true;
+	DetailsViewArgs.bLockable = true;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::ObjectsUseNameArea;
+	DetailsViewArgs.bShowObjectLabel = true;
+	DetailsViewArgs.bCustomNameAreaLocation = true;
+	DetailsViewArgs.bCustomFilterAreaLocation = true;
 	DetailsViewArgs.bHideSelectionTip = true;
 	DetailsViewArgs.ColumnWidth = 0.7f;
+
+	// Extend the built-in gear/settings menu with a "Default Configuration Type" section.
+	const TSharedPtr<FExtender> OptionsExtender = MakeShareable(new FExtender);
+	OptionsExtender->AddMenuExtension(
+		FName("DetailsViewShowOptions"),
+		EExtensionHook::Before,
+		nullptr,
+		FMenuExtensionDelegate::CreateLambda([](FMenuBuilder& MenuBuilder)
+		{
+			UMovieRenderGraphEditorSettings* Settings = GetMutableDefault<UMovieRenderGraphEditorSettings>();
+
+			MenuBuilder.BeginSection(NAME_None, LOCTEXT("DefaultConfigTypeSection", "Default Configuration Type"));
+
+			auto AddConfigTypeEntry = [&](const FText& Label, EMoviePipelineDefaultConfigType Type)
+			{
+				MenuBuilder.AddMenuEntry(
+					Label, FText::GetEmpty(), FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([Settings, Type]()
+						{
+							Settings->DefaultConfigType = Type;
+							Settings->SaveConfig();
+						}),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda([Settings, Type]()
+						{
+							return Settings->DefaultConfigType == Type;
+						})
+					),
+					NAME_None,
+					EUserInterfaceActionType::RadioButton
+				);
+			};
+
+			AddConfigTypeEntry(LOCTEXT("ConfigType_Basic", "Basic"), EMoviePipelineDefaultConfigType::Basic);
+			AddConfigTypeEntry(LOCTEXT("ConfigType_Graph", "Movie Render Graph"), EMoviePipelineDefaultConfigType::MovieRenderGraph);
+			AddConfigTypeEntry(LOCTEXT("ConfigType_Preset", "Legacy Preset"), EMoviePipelineDefaultConfigType::LegacyPreset);
+
+			MenuBuilder.EndSection();
+		})
+	);
+	DetailsViewArgs.OptionsExtender = OptionsExtender;
 
 	JobDetailsPanelWidget = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
 	JobDetailsPanelWidget->RegisterInstancedCustomPropertyLayout(
 		UMoviePipelineExecutorJob::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization::MakeInstance));
+		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization_NewQueue::MakeInstance));
 
 	JobDetailsPanelWidget->RegisterInstancedCustomPropertyLayout(
 		UMoviePipelineExecutorShot::StaticClass(),
-		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization::MakeInstance));
+		FOnGetDetailCustomizationInstance::CreateStatic(&FJobDetailsCustomization_NewQueue::MakeInstance));
 
 	JobDetailsPanelWidget->RegisterInstancedCustomPropertyTypeLayout(
 		FMovieGraphNamedResolution::StaticStruct()->GetFName(),
@@ -86,19 +132,6 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 		{
 			PipelineQueueEditorWidget->SetSelectedJobs({ CurrentJobs[0] });
 		}
-	}
-
-	// "After Render" behavior dropdown
-	TSharedPtr<ISinglePropertyView> PostRenderBehaviorWidget;
-	{
-		UMoviePipelineQueueProjectSettings* QueueProjectSettings = GetMutableDefault<UMoviePipelineQueueProjectSettings>();
-
-		FSinglePropertyParams PostRenderActionTypeParams;
-		PostRenderActionTypeParams.NamePlacement = EPropertyNamePlacement::Hidden;
-		PostRenderActionTypeParams.bHideResetToDefault = true;
-
-		PostRenderBehaviorWidget = PropertyEditorModule.CreateSingleProperty(
-			QueueProjectSettings, GET_MEMBER_NAME_CHECKED(UMoviePipelineQueueProjectSettings, PostRenderActionType), PostRenderActionTypeParams);
 	}
 
 	ChildSlot
@@ -166,6 +199,13 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 			]
 		]
 
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SSeparator)
+			.Orientation(EOrientation::Orient_Horizontal)
+		]
+
 		// Main queue body
 		+ SVerticalBox::Slot()
 		.FillHeight(1.0f)
@@ -190,7 +230,23 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 					.IsEnabled(this, &SMoviePipelineNewQueuePanel::IsDetailsViewEnabled)
 					+ SWidgetSwitcher::Slot()
 					[
-						JobDetailsPanelWidget.ToSharedRef()
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(6.0f, 2.0f, 2.0f, 0.0f)
+						[
+							JobDetailsPanelWidget->GetNameAreaWidget().ToSharedRef()
+						]
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							JobDetailsPanelWidget->GetFilterAreaWidget().ToSharedRef()
+						]
+						+ SVerticalBox::Slot()
+						.FillHeight(1.0f)
+						[
+							JobDetailsPanelWidget.ToSharedRef()
+						]
 					]
 					+ SWidgetSwitcher::Slot()
 					.Padding(2.0f, 24.0f, 2.0f, 2.0f)
@@ -207,68 +263,6 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 			]
 		]
 
-		// Footer
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			SNew(SBorder)
-			.BorderImage(FAppStyle::GetBrush("DetailsView.CategoryTop"))
-			.BorderBackgroundColor(FLinearColor(.6, .6, .6, 1.0f))
-			.Padding(FMargin(0, 2, 0, 2))
-			[
-				SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Left)
-				.Padding(5, 0, 0, 0)
-				.AutoWidth()
-				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("AfterRender_Text", "After Render:"))
-				]
-
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Left)
-				.AutoWidth()
-				[
-					PostRenderBehaviorWidget.ToSharedRef()
-				]
-
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Left)
-				.AutoWidth()
-				[
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), TEXT("SimpleButton"))
-					.ContentPadding(0)
-					.OnClicked_Lambda([]()
-					{
-						FModuleManager::LoadModuleChecked<ISettingsModule>("Settings")
-							.ShowViewer("Editor", "Plugins", "MovieRenderGraphEditorSettings");
-
-						return FReply::Handled();
-					})
-					.ToolTipText(LOCTEXT("OpenPlaybackPrefs_Tooltip", "Open up the preferences which dictate how media is opened after a render completes."))
-					[
-						SNew(SImage)
-						.ColorAndOpacity(FSlateColor::UseForeground())
-						.Image(FAppStyle::Get().GetBrush("EditorPreferences.TabIcon"))
-						.DesiredSizeOverride(FVector2D(16.f, 16.f))
-					]
-				]
-
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Fill)
-				.HAlign(HAlign_Left)
-				.FillWidth(1.f)
-				[
-					SNullWidget::NullWidget
-				]
-			]
-		]
 	];
 }
 
@@ -333,6 +327,15 @@ TSharedRef<SWidget> SMoviePipelineNewQueuePanel::MakeToolbar()
 				.IsEnabled(this, &SMoviePipelineNewQueuePanel::IsRenderEnabled)
 				.OnGetMenuContent(this, &SMoviePipelineNewQueuePanel::OnGenerateRenderMenu)
 			]);
+
+	}
+	ToolbarBuilder.EndSection();
+
+	// Section 3: After Render
+	ToolbarBuilder.BeginSection("AfterRender");
+	{
+		ToolbarBuilder.AddWidget(
+			SNew(SMoviePipelineAfterRenderWidget));
 	}
 	ToolbarBuilder.EndSection();
 
