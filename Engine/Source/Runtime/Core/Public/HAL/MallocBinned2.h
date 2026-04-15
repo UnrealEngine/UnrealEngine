@@ -254,8 +254,8 @@ private:
 	}
 
 #if UE_MB2_DOUBLE_FREE_DETECTION
-	static void SetAndValidateDoubleFreeCanary(void* Ptr, uint32 BinSize);
-	static void ClearDoubleFreeCanary(void* Ptr, uint32 BinSize);
+	static void SetAndValidateDoubleFreeCanary(void* Ptr);
+	static void ClearDoubleFreeCanary(void* Ptr);
 	static void ReportSmallDoubleFree(void* Ptr);
 #endif
 
