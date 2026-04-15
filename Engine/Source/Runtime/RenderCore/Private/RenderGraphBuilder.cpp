@@ -2151,8 +2151,7 @@ void FRDGBuilder::Execute()
 
 				if (GRDGDebugFlushGPU && !bSupportsAsyncCompute)
 				{
-					RHICmdList.SubmitCommandsAndFlushGPU();
-					RHICmdList.BlockUntilGPUIdle();
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
 				}
 			}
 		}

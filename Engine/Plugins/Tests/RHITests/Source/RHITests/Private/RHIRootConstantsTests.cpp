@@ -85,8 +85,8 @@ static bool ReadbackAndVerifyRootConstants(
 	FRHIGPUBufferReadback Readback(TestName);
 	Readback.EnqueueCopy(RHICmdList, OutputBuffer, BufferSize);
 
-	RHICmdList.BlockUntilGPUIdle();
-	RHICmdList.FlushResources();
+	constexpr bool bFlushResources = true;
+	RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 	const FUint32Vector4* OutputData = reinterpret_cast<const FUint32Vector4*>(Readback.Lock(BufferSize));
 

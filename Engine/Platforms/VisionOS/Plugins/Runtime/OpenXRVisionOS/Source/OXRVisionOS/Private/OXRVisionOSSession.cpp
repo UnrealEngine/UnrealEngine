@@ -201,7 +201,7 @@ FOXRVisionOSSession::~FOXRVisionOSSession()
 				// Perform a full flush
 				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
-				RHICmdList.BlockUntilGPUIdle();
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
 			});
 
 		FlushRenderingCommands();

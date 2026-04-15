@@ -636,8 +636,8 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheWriteFrame(UObject* Storag
 					RenderTargetReadback.EnqueueCopy(RHICmdList, InstanceData_RT->RenderTarget->GetRHI(), FIntVector(0,0,0), 0, RT_VolumeResolution);
 					
 					// Sync the GPU. Unfortunately we can't use the fences because not all RHIs implement them yet.
-					RHICmdList.BlockUntilGPUIdle();
-					RHICmdList.FlushResources();
+					constexpr bool bFlushResources = true;
+					RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 					//Lock the readback staging texture
 					int32 RowPitchInPixels;

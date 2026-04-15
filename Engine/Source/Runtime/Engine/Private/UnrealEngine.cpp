@@ -16733,7 +16733,6 @@ void UEngine::TrimMemory()
 #if !WITH_EDITOR
 			GetRendererModule().ReleaseVirtualTexturePendingResources();
 #endif	
-			RHIFlushResources();
 			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 		});
 	FlushRenderingCommands();

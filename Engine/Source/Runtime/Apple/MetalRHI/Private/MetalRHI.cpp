@@ -1434,12 +1434,6 @@ bool FMetalDynamicRHI::RHIGetAvailableResolutions(FScreenResolutionArray& Resolu
 #endif
 }
 
-void FMetalDynamicRHI::RHIFlushResources()
-{
-    MTL_SCOPED_AUTORELEASE_POOL;
-	Device->DrainHeap();
-}
-
 void* FMetalDynamicRHI::RHIGetNativeDevice()
 {
 	return (void*)Device->GetDevice();
@@ -1633,6 +1627,8 @@ void FMetalDynamicRHI::RHIProcessDeleteQueue()
 				}
 			}
 		}
+		
+		Device->DrainHeap();
 	});
 }
 

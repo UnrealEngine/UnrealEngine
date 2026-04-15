@@ -188,9 +188,6 @@ void PlatformDestroyOpenGLSurfaceContext(FPlatformOpenGLDevice* Device, FPlatfor
  */
 void PlatformRenderingContextSetup(FPlatformOpenGLDevice* Device);
 
-// Some platforms require flushing and rebinding renderbuffers after context/thread changes
-void PlatformFlushIfNeeded();
-
 /**
  * This is used to detach an OpenGL context from current thread.
  */

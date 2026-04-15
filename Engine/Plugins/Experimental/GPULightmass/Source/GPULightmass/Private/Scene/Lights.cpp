@@ -468,7 +468,7 @@ void FDirectionalLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImm
 	
 	GraphBuilder.Execute();
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	check(DepthMapTextureReadback.IsReady());
 
@@ -580,7 +580,7 @@ void FSpotLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate&
 	
 	GraphBuilder.Execute();
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	check(DepthMapTextureReadback.IsReady());
 
@@ -683,7 +683,7 @@ void FPointLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate
 	
 	GraphBuilder.Execute();
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	check(DepthMapTextureReadback.IsReady());
 
@@ -777,7 +777,7 @@ void FRectLightRenderState::RenderStaticShadowDepthMap(FRHICommandListImmediate&
 	
 	GraphBuilder.Execute();
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	check(DepthMapTextureReadback.IsReady());
 

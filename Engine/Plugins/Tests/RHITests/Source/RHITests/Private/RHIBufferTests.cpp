@@ -14,8 +14,8 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 	}
 
 	// @todo - readback API is inconsistent across RHIs
-	RHICmdList.BlockUntilGPUIdle();
-	RHICmdList.FlushResources();
+	constexpr bool bFlushResources = true;
+	RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 	ON_SCOPE_EXIT
 	{
@@ -75,8 +75,8 @@ bool FRHIBufferTests::VerifyBufferContents(const TCHAR* TestName, FRHICommandLis
 		RHICmdList.CopyToStagingBuffer(Buffer, StagingBuffer, 0, NumBytes);
 
 		// @todo - readback API is inconsistent across RHIs
-		RHICmdList.BlockUntilGPUIdle();
-		RHICmdList.FlushResources();
+		constexpr bool bFlushResources = true;
+		RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 		void* Memory = RHICmdList.LockStagingBuffer(StagingBuffer, 0, NumBytes);
 

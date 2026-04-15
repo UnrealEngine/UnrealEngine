@@ -495,7 +495,7 @@ void FSlateViewportInfo::SetCustomPresent(FRHICustomPresent* CustomPresent)
 void FSlateViewportInfo::ReleaseRHI()
 {
 	// Full GPU sync here to simplify memory lifetime of the underlying resource.
-	FRHICommandListImmediate::Get().BlockUntilGPUIdle();
+	FRHICommandListImmediate::Get().SubmitAndBlockUntilGPUIdle();
 
 	if (IsViewportRHI())
 	{

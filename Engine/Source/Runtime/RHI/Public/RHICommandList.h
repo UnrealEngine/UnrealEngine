@@ -4665,33 +4665,27 @@ public:
 		ImmediateFlush(EImmediateFlushType::FlushRHIThread);  
 		GDynamicRHI->RHIRead3DSurfaceFloatData(Texture,Rect,ZMinMax,OutData,Flags);
 	}
-	
-	inline void FlushResources()
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_FlushResources_Flush);
-		ImmediateFlush(EImmediateFlushType::FlushRHIThread); 
-		 
-		return GDynamicRHI->RHIFlushResources();
-	}
 
-	inline void SubmitAndBlockUntilGPUIdle()
+	inline void SubmitAndBlockUntilGPUIdle(const bool bDeleteResources = false)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RHIMETHOD_SubmitAndBlockUntilGPUIdle_Flush);
 
+		const EImmediateFlushType::Type FlushType = bDeleteResources ? EImmediateFlushType::FlushRHIThreadFlushResources : EImmediateFlushType::FlushRHIThread;
+		
 		// Ensure all prior work is submitted down to the GPU, and the RHI thread is idle.
-		ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		ImmediateFlush(FlushType);
 
 		// Block the calling thread (the render thread) until the GPU completes all work.
 		GDynamicRHI->RHIBlockUntilGPUIdle();
 	}
 	
-	//UE_DEPRECATED(5.3, "BlockUntilGPUIdle() is deprecated. Call SubmitAndBlockUntilGPUIdle() instead.")
+	UE_DEPRECATED(5.9, "BlockUntilGPUIdle() is deprecated. Call SubmitAndBlockUntilGPUIdle() instead.")
 	inline void BlockUntilGPUIdle()
 	{
 		this->SubmitAndBlockUntilGPUIdle();
 	}
 
-	//UE_DEPRECATED(5.3, "SubmitCommandsAndFlushGPU() is deprecated. Call SubmitAndBlockUntilGPUIdle() instead.")
+	UE_DEPRECATED(5.9, "SubmitCommandsAndFlushGPU() is deprecated. Call SubmitAndBlockUntilGPUIdle() instead.")
 	inline void SubmitCommandsAndFlushGPU()
 	{
 		this->SubmitAndBlockUntilGPUIdle();
@@ -5428,9 +5422,10 @@ inline void RHIUpdateTexture3D(FRHITexture* Texture, uint32 MipIndex, const stru
 	 FRHICommandListExecutor::GetImmediateCommandList().UpdateTexture3D(Texture, MipIndex, UpdateRegion, SourceRowPitch, SourceDepthPitch, SourceData);
 }
 
+UE_DEPRECATED(5.9, "RHIFlushResources has been deprecated, use ImmediateFlush or SubmitAndBlockUntilGPUIdle(true) instead to block")
 inline void RHIFlushResources()
 {
-	return FRHICommandListExecutor::GetImmediateCommandList().FlushResources();
+	FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 }
 
 UE_DEPRECATED(5.8, "RHIVirtualTextureSetFirstMipInMemory with an implied immediate command list is deprecated")

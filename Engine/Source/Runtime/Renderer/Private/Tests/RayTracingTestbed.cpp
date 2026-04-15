@@ -271,7 +271,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 
 	if (bValidateResults)
 	{
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		// Read back and validate occlusion trace results
 

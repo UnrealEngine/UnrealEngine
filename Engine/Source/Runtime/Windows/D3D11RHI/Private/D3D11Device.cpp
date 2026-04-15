@@ -755,11 +755,6 @@ void FD3D11DynamicRHI::CleanupD3DDevice()
 	}
 }
 
-void FD3D11DynamicRHI::RHIFlushResources()
-{
-	// Nothing to do (yet!)
-}
-
 void* FD3D11DynamicRHI::RHIGetNativeDevice()
 {
 	return (void*)Direct3DDevice.GetReference();

@@ -1233,7 +1233,7 @@ namespace UE::NNERuntimeIREE
 
 								GraphBuilder.Execute();
 
-								RHICmdList.BlockUntilGPUIdle();
+								RHICmdList.SubmitAndBlockUntilGPUIdle();
 								Signal->Trigger();
 							}
 						);

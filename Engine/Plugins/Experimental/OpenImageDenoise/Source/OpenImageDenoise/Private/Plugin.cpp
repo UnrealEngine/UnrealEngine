@@ -189,7 +189,7 @@ static void CopyTextureFromGPUToCPU(FRHICommandListImmediate& RHICmdList, FRHITe
 {
 	FRHIGPUTextureReadback Readback(TEXT("DenoiserReadback"));
 	Readback.EnqueueCopy(RHICmdList, SrcTexture, FIntVector::ZeroValue, 0, FIntVector(Size.X, Size.Y, 1));
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	int32_t SrcStride = 0;
 	const PixelType* SrcBuffer = static_cast<PixelType*>(Readback.Lock(SrcStride, nullptr));

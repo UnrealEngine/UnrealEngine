@@ -1097,7 +1097,7 @@ static void BlockGPUAndLaunchTestTasks(FRHICommandListImmediate& RHICmdList, con
 	{
 		// Also flushes the RHI thread
 		CLEAR_TEST_SCOPED_NAMED_EVENT_TEXT("Test_ClearTexture_BlockUntilGPUIdle", FColor::Magenta);
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 	}
 
 	for (FTestOperation& TestOperation : TestOperationGroup)
@@ -1210,7 +1210,7 @@ static void FillClearAndTest(FRHICommandListImmediate& RHICmdList, FRHITexture* 
 			}
 		}
 
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		MapStagingSurfaces(RHICmdList, TestOperation.DrawResult);
 
@@ -1360,7 +1360,7 @@ static bool TestDrawAtlasing(FRHICommandListImmediate& RHICmdList, FVertexDeclar
 	RHICmdList.Transition(FRHITransitionInfo(SourceTexture, ERHIAccess::CopySrc, ERHIAccess::SRVCompute));
 	CopyTextureToUnpackedStaging(RHICmdList, SourceTexture, SourceTextureSRV, TmpTexture2DAtlas, TmpTexture2DAtlasUAV, DestTextureStaging, VertexDeclarationRHI);
 
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 	FStagingData DrawResult{ DestTextureStaging };
 	MapStagingSurfaces(RHICmdList, DrawResult);
 	bool bTestSuccess = VerifyTextureData(DrawResult, SourceTexture, CheckTestData);
@@ -1372,7 +1372,6 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 {
 	CLEAR_TEST_SCOPED_NAMED_EVENT_TEXT("Test_ClearTexture", FColor::Magenta);
 
-	RHICmdList.FlushResources();
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
 	FVertexDeclarationElementList VertexDeclarationElements;
@@ -1421,7 +1420,6 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 			bTestDrawAtlasing &= TestDrawAtlasing(RHICmdList, VertexDeclarationRHI,
 				FRHITextureCreateDesc::Create3D(TEXT("SourceTexture"), 32, 32, 5, PixelFormat).SetNumMips(1).SetInitialState(ERHIAccess::CopySrc));
 
-			RHICmdList.FlushResources();
 			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 		}
 	}
@@ -1563,7 +1561,6 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 
 			{
 				CLEAR_TEST_SCOPED_NAMED_EVENT_TEXT(TEXT("FlushResources"), FColor::Magenta);
-				RHICmdList.FlushResources();
 				RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 			}
 
@@ -1624,7 +1621,6 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 
 	}
 
-	RHICmdList.FlushResources();
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 
 	return bResult;

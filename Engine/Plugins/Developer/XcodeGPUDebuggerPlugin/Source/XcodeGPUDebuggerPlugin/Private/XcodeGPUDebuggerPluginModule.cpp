@@ -93,7 +93,7 @@ public:
 
 	static void EndFrameCapture(FRHICommandListImmediate& RHICmdList)
 	{
-		RHICmdList.SubmitCommandsAndFlushGPU();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		MTL::CaptureManager* CaptureManager = MTL::CaptureManager::sharedCaptureManager();
 		CaptureManager->stopCapture();
@@ -353,7 +353,7 @@ void FXcodeGPUDebuggerPluginModule::BeginCapture(FRHICommandListImmediate* InRHI
 	
 	MTL::Device* MetalDevice = GetIMetalDynamicRHI()->RHIGetDevice();
 
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
 	InRHICommandList->EnqueueLambda([FileName = CaptureFileName, MetalDevice](FRHICommandListImmediate& RHICommandList)
 	{
 		MTL::CaptureManager* CaptureManager = MTL::CaptureManager::sharedCaptureManager();
@@ -384,7 +384,7 @@ void FXcodeGPUDebuggerPluginModule::BeginCapture(FRHICommandListImmediate* InRHI
 
 void FXcodeGPUDebuggerPluginModule::EndCapture(FRHICommandListImmediate* InRHICommandList)
 {
-	InRHICommandList->SubmitCommandsAndFlushGPU();
+	InRHICommandList->SubmitAndBlockUntilGPUIdle();
     InRHICommandList->EnqueueLambda([this](FRHICommandListImmediate& RHICommandList)
 	{
 		MTL::CaptureManager* CaptureManager = MTL::CaptureManager::sharedCaptureManager();

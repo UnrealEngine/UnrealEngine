@@ -149,8 +149,8 @@ bool FRHIReadbackTests::Test_BufferReadback(FRHICommandListImmediate& RHICmdList
 	StructuredBufferReadback.EnqueueCopy(RHICmdList, StructuredBuffer, StructuredBufferSize);
 
 	// Sync the GPU. Unfortunately we can't use the fences because not all RHIs implement them yet.
-	RHICmdList.BlockUntilGPUIdle();
-	RHICmdList.FlushResources();
+	constexpr bool bFlushResources = true;
+	RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 	// Check the contents of the typed buffer.
 	bool bTypedBufferResult = true;
@@ -336,8 +336,8 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 	TextureArrayReadback.EnqueueCopy(RHICmdList, TextureArray, ReadbackOffsetArray, ReadbackArraySlice, ReadbackSizeArray);
 
 	// Sync the GPU. Unfortunately we can't use the fences because not all RHIs implement them yet.
-	RHICmdList.BlockUntilGPUIdle();
-	RHICmdList.FlushResources();
+	constexpr bool bFlushResources = true;
+	RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 	// Check the contents of the 2D texture.
 	bool bTexture2DResult = true;

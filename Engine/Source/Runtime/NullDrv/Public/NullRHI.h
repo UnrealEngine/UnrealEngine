@@ -429,11 +429,6 @@ public:
 
 	}
 
-	virtual void RHIFlushResources() final override
-	{
-
-	}
-
 	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override
 	{ 
 		return new FRHIViewport(); 

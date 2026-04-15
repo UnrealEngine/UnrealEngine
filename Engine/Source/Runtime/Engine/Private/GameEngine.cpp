@@ -2076,7 +2076,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 			{
 				ENQUEUE_RENDER_COMMAND(SubmitAndBlockUntilGPUIdle_MinimizedRealtime)([](FRHICommandListImmediate& RHICmdList)
 				{
-					RHICmdList.BlockUntilGPUIdle();
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
 				});
 			}
 			else
