@@ -86,6 +86,8 @@ protected:
 	FTraceStatus::ETraceSystemStatus TraceSystemStatus;
 
 	FGuid InstanceId;
+
+	bool bHasPendingChannelChanges = false;
 };
 
 } // namespace UE::TraceTools
