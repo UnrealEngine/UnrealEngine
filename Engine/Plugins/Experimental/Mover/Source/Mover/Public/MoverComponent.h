@@ -756,6 +756,7 @@ public:
 
 protected:
 	MOVER_API void FindDefaultUpdatedComponent();
+	MOVER_API void FindAndRegisterDefaults();
 	MOVER_API void UpdateTickRegistration();
 
 	MOVER_API virtual void DoQueueNextMode(FName DesiredModeName, bool bShouldReenter=false);

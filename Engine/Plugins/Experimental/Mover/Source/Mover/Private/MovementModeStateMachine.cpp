@@ -61,9 +61,9 @@ void UMovementModeStateMachine::RegisterMovementMode(FName ModeName, TSubclassOf
 
 void UMovementModeStateMachine::UnregisterMovementMode(FName ModeName)
 {
-	TObjectPtr<UBaseMovementMode> ModeToUnregister = Modes.FindAndRemoveChecked(ModeName);
+	TObjectPtr<UBaseMovementMode> ModeToUnregister;
 
-	if (ModeToUnregister)
+	if (Modes.RemoveAndCopyValue(ModeName, ModeToUnregister) && ModeToUnregister)
 	{
 		ModeToUnregister->OnUnregistered(GetSimContext());
 	}
