@@ -16,6 +16,7 @@ namespace uba
 	inline constexpr u32 ERROR_FILE_EXISTS = EEXIST;
 	inline constexpr u32 ERROR_ACCESS_DENIED = EACCES;
 	inline constexpr u32 ERROR_DIRECTORY = ENOTDIR;
+	inline constexpr u32 ERROR_DIR_NOT_EMPTY = ENOTEMPTY;
 	inline constexpr u32 MOVEFILE_REPLACE_EXISTING = 0x00000001;
 	inline constexpr u32 INVALID_FILE_ATTRIBUTES = (u32)-1;
 

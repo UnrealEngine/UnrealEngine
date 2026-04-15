@@ -713,6 +713,11 @@ namespace uba
 			SetLastError(ERROR_FILE_NOT_FOUND);
 			return false;
 		}
+		if (errno == ENOTEMPTY)
+		{
+			SetLastError(ERROR_DIR_NOT_EMPTY);
+			return false;
+		}
 		UBA_ASSERTF(false, TC("RemoveDirectoryW error handling not implemented (%s): %s"), strerror(errno), pathName);
 		return false;
 #endif
