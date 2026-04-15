@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityLLTFixture.h"
-#include "MassArchetypeGroup.h"
+#include "Mass/ArchetypeGroup.h"
 #include "MassExecutionContext.h"
 #include "Algo/Compare.h"
 
