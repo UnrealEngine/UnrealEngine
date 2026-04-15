@@ -8,12 +8,14 @@
 #include "Async/TaskGraphInterfaces.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Experimental/ContentBrowserSearchOverride.h"
 #include "HybridSearchIndex.h"
 #include "ISemanticSearchModule.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "Input/Reply.h"
 #include "Interfaces/IEmbeddingProvider.h"
+#include "Interfaces/IVectorIndex.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
@@ -129,10 +131,53 @@ namespace Private
 
 	private:
 
-		// Bumps the epoch (invalidating any previous query's callbacks) and launches
-		// an async embedding request for the query text.
+		void HandleFindSimilar(const FString& AssetPath)
+		{
+			FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+			TSharedPtr<IVectorIndex> VectorIndex = Index.GetVectorIndex();
+			if (!VectorIndex)
+			{
+				bHasInFlightRequest = false;
+				return;
+			}
+
+			const int64 AssetID = GetAssetIndexID(AssetPath);
+			TArray<float> Embedding;
+			if (!VectorIndex->TryGetEmbedding(AssetID, Embedding))
+			{
+				bHasInFlightRequest = false;
+				return;
+			}
+
+			++ActiveEpoch;
+			bHasInFlightRequest = true;
+			bIsSimilaritySearch = true;
+			const uint32 Epoch = ActiveEpoch;
+
+			// Defer to next tick so items arrive via OnItemsAvailable first
+			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
+			AsyncTask(ENamedThreads::GameThread,
+				[WeakSelf, Epoch, Embedding = MoveTemp(Embedding)]() mutable
+				{
+					TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
+					if (Self && Self->ActiveEpoch == Epoch)
+					{
+						Self->OnQueryEmbeddingReady(MoveTemp(Embedding), Epoch);
+					}
+				});
+		}
+
 		void SubmitQueryAsync(FString QueryText)
 		{
+			// Parse slash commands
+			static const FString FindSimilarPrefix = TEXT("/find-similar ");
+			if (QueryText.StartsWith(FindSimilarPrefix))
+			{
+				HandleFindSimilar(QueryText.RightChop(FindSimilarPrefix.Len()));
+				return;
+			}
+
+			bIsSimilaritySearch = false;
 			TSharedPtr<IEmbeddingProvider> Provider = ISemanticSearchModule::Get().GetEmbeddingProvider();
 			if (!Provider)
 			{
@@ -193,22 +238,25 @@ namespace Private
 				}
 			}
 
-			// Single hybrid search call — vector + BM25 fusion, scoped to visible items
+			// For similarity search, use empty query text to get vector-only results (no BM25)
+			const FString QueryText = bIsSimilaritySearch ? FString() : ActiveQuery.ToString();
 			const int32 K = IDFilter.Num();
 			TArray<FHybridSearchResult> Results =
 				FHybridSearchIndex::Get().Search(
-					ActiveQuery.ToString(), QueryEmbedding, K, IDFilter);
+					QueryText, QueryEmbedding, K, IDFilter);
 
 			// Map results back to FAssetViewItems, filtering out low-relevance noise
 			const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-			const float DistanceCutoff = Settings ? Settings->VectorDistanceCutoff : 1.25f;
+			const float DistanceCutoff = bIsSimilaritySearch
+				? (Settings ? Settings->SimilarityDistanceCutoff : 0.8f)
+				: (Settings ? Settings->VectorDistanceCutoff : 1.25f);
 
 			using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
 			TArray<FScoreEntry> Scores;
 			Scores.Reserve(Results.Num());
 			for (const FHybridSearchResult& Result : Results)
 			{
-				const bool bHasKeywordMatch = Result.BM25Score > 0.0f;
+				const bool bHasKeywordMatch = !bIsSimilaritySearch && Result.BM25Score > 0.0f;
 				const bool bHasSemanticMatch = Result.VectorDistance >= 0.0f
 					&& Result.VectorDistance < DistanceCutoff;
 
@@ -283,6 +331,7 @@ namespace Private
 		uint32 ActiveEpoch = 0;
 		bool bHasInFlightRequest = false;
 		bool bHasActiveResults = false;
+		bool bIsSimilaritySearch = false;
 	};
 
 	// ---------------------------------------------------------------------------
@@ -594,3 +643,53 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 				}));
 		}
 	});
+
+// ---------------------------------------------------------------------------
+// "Find Similar" context menu item for assets
+// ---------------------------------------------------------------------------
+
+static FDelayedAutoRegisterHelper SemanticSearchFindSimilarContextMenu(
+	EDelayedRegisterRunPhase::EndOfEngineInit,
+	[]
+	{
+		if (UToolMenu* AssetMenu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu"))
+		{
+			FToolMenuSection& Section = AssetMenu->FindOrAddSection("SemanticSearchActions");
+			Section.AddDynamicEntry(
+				"FindSimilarEntry",
+				FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				{
+					const UContentBrowserAssetContextMenuContext* Context =
+						InSection.FindContext<UContentBrowserAssetContextMenuContext>();
+					if (!Context || Context->SelectedAssets.Num() != 1)
+					{
+						return;
+					}
+
+					if (!UE::SemanticSearch::ContentBrowser::bIsAIActive)
+					{
+						return;
+					}
+
+					const FAssetData& SelectedAsset = Context->SelectedAssets[0];
+					if (!UE::SemanticSearch::FHybridSearchIndex::Get().Contains(SelectedAsset))
+					{
+						return;
+					}
+
+					InSection.AddMenuEntry(
+						"FindSimilar",
+						NSLOCTEXT("SemanticSearch", "FindSimilarLabel", "Find Similar"),
+						NSLOCTEXT("SemanticSearch", "FindSimilarTooltip", "Find semantically similar assets using the embedding index"),
+						FSlateIcon(),
+						FUIAction(FExecuteAction::CreateLambda([SelectedAsset]()
+						{
+							FContentBrowserModule& CBModule = FModuleManager::GetModuleChecked<FContentBrowserModule>("ContentBrowser");
+							FString Command = FString::Printf(TEXT("/find-similar %s"), *SelectedAsset.GetObjectPathString());
+							CBModule.Get().SetSearchText(FText::FromString(Command));
+						}))
+					);
+				}));
+		}
+	});
+
