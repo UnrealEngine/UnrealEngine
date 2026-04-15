@@ -37,7 +37,7 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 	static FAutoConsoleVariableRef GGMallocBinned2EnableSmallDoubleFreeDetectionCVar(
 		TEXT("MallocBinned2.EnableSmallDoubleFreeDetection"),
 		GMallocBinned2EnableSmallDoubleFreeDetection,
-		TEXT("Enables the double-free detector for small allocations in FBinnedMalloc2"));
+		TEXT("Enables the double-free detector for small allocations in FMallocBinned2"));
 #endif 
 
 #if UE_MB2_ALLOCATOR_STATS
