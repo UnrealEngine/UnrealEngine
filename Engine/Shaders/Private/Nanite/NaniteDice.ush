@@ -140,6 +140,9 @@ struct FDiceTask
 
 void FDiceTask::RunChild( inout FDiceTask ParentTask, bool bActive, uint LocalItemIndex )
 {
+	if( !bActive )
+		LocalItemIndex = 0u;
+
 	uint PatchIndex = PatchData >> 24;
 
 	uint3 VertIndexes = TessellatedPatch.GetIndexes( LocalItemIndex );

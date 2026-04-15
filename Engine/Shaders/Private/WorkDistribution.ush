@@ -282,15 +282,14 @@ void DistributeWork( FTask Task, uint GroupIndex, uint NumWorkItems )
 
 		bool bIsBoundary = WorkBoundary[ GroupIndex ];
 
-		uint QueueIndex = SourceHead + WavePrefixCountBits( bIsBoundary );
+		bool bActive = (WorkHead + LaneIndex < WorkTail);
+		uint QueueIndex = select( bActive, SourceHead + WavePrefixCountBits( bIsBoundary ), 0 );	// Make sure inactive threads still point to a valid parent tasks
 		uint SourceIndex = WaveReadLaneAt( WorkSource, QueueIndex );
 		
 		uint FirstWorkItem = select( QueueIndex > 0, WaveReadLaneAt( WorkAccum, QueueIndex - 1 ), 0 );
 		uint LocalItemIndex = WorkHead + LaneIndex - FirstWorkItem;
 
 		FTask ChildTask = Task.CreateChild( SourceIndex );
-
-		bool bActive = ( WorkHead + LaneIndex < WorkTail );
 		ChildTask.RunChild( Task, bActive, LocalItemIndex );
 
 		// Did 1 wave of work
