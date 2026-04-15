@@ -295,10 +295,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 				SNew(SHorizontalBox)
 
 				+SHorizontalBox::Slot()
-				.FillWidth(.3f)
-				.MinWidth(120.f)
+				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
+				.MinWidth(140.f)
 				.Padding(4.f, 2.f)
+				.AutoWidth()
 				[
 					SAssignNew(TeethEditablePropertyComboBox, SMetaHumanCharacterEditorComboBox<EMetaHumanCharacterTeethPropertyType>)
 					.CurrentValue_Lambda([this, EditablePropertyProperty, HeadModelProperties]()
@@ -311,7 +312,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Left)	
 				.VAlign(VAlign_Center)
-				.Padding(52.f, 2.f, 4.f, 2.f)
+				.FillWidth(2.f)
+				.Padding(62.f, 2.f, 4.f, 2.f)
 				[
 					SNew(SBox)
 					.WidthOverride(120.f)

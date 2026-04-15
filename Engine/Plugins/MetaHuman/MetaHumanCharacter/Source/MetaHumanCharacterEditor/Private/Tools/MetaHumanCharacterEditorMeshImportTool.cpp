@@ -243,6 +243,41 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorMeshImportToolBuilde
 // UMetaHumanCharacterEditorMeshImportToolProperties implementation ------------
 // -----------------------------------------------------------------------------
 
+void UMetaHumanCharacterEditorMeshImportToolProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = OwnerTool ? UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget()) : nullptr;
+	if (!MetaHumanCharacter)
+	{
+		return;
+	}
+
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	const bool bRebuildDynamicMeshes = PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive;
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, BodyDelta))
+	{
+		Subsystem->SetBodyGlobalDeltaScale(MetaHumanCharacter, BodyDelta);
+
+		constexpr bool bRebuildKeyPoints = false;
+		OwnerTool->OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, HeadDelta))
+	{
+		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+		FMetaHumanCharacterIdentity::FSettings FaceStateSettings = FaceState->GetSettings();
+		FaceStateSettings.SetGlobalVertexDeltaScale(HeadDelta);
+		FaceState->SetSettings(FaceStateSettings);
+		Subsystem->ApplyFaceState(MetaHumanCharacter, FaceState);
+
+		constexpr bool bRebuildKeyPoints = false;
+		OwnerTool->OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
+	}
+}
+
 void UMetaHumanCharacterEditorMeshImportToolProperties::StartBodyStepMeshConform()
 {
 	constexpr bool bIsAutoSolve = false;
@@ -1177,26 +1212,6 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGuidesTextureOnMetaHuman))
 	{
 		Subsystem->SetGuideTexturesOnActor(MetaHumanCharacter, MeshImportProperties->bUseGuidesTextureOnMetaHuman);
-	}
-	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, BodyDelta))
-	{
-		Subsystem->SetBodyGlobalDeltaScale(MetaHumanCharacter, MeshImportProperties->BodyDelta);
-
-		constexpr bool bRebuildKeyPoints = false;
-		constexpr bool bRebuildDynamicMeshes = true; // To-do make true on end dragging slider
-		OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
-	}
-	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, HeadDelta))
-	{
-		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
-		FMetaHumanCharacterIdentity::FSettings FaceStateSettings = FaceState->GetSettings();
-		FaceStateSettings.SetGlobalVertexDeltaScale(MeshImportProperties->HeadDelta);
-		FaceState->SetSettings(FaceStateSettings);
-		Subsystem->ApplyFaceState(MetaHumanCharacter, FaceState);
-
-		constexpr bool bRebuildKeyPoints = false;
-		constexpr bool bRebuildDynamicMeshes = true; // To-do make true on end dragging slider
-		OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowBodyModelMesh) ||
 		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowBodyModelAPose))
