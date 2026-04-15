@@ -11,6 +11,8 @@ namespace UE::Audio::Insights
 		const FName SoundWaveToBusSend = "SoundToBusSend";
 		const FName SoundWaveToSubmixSend = "SoundToSubmixSend";
 		const FName SubmixToSubmixSend = "SubmixToSubmixSend";
+		const FName BusPatchWriterConnected = "BusPatchWriterConnected";
+		const FName BusPatchReaderConnected = "BusPatchReaderConnected";
 	};
 
 	namespace FSignalFlowDashboardEntryPrivate
