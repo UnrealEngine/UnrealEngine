@@ -1874,15 +1874,15 @@ FTrackRecorderSettings UTakeRecorderActorSource::GetTrackRecorderSettings() cons
 	Parameters.Project = GetDefault<UTakeRecorderProjectSettings>()->Settings;
 
 #if WITH_EDITOR
-	const bool bEditorIsAvailable = GEditor != nullptr;
+	const bool bShouldSavedRecordedAssets = Sources->GetSettings().bSaveRecordedAssets || GEditor == nullptr;
 #else // WITH_EDITOR
-	const bool bEditorIsAvailable = false;
+	const bool bShouldSavedRecordedAssets = Sources->GetSettings().bSaveRecordedAssets;
 #endif // WITH_EDITOR
 
 	TrackRecorderSettings.bRecordToPossessable = GetRecordToPossessable();
 	TrackRecorderSettings.bReduceKeys = bReduceKeys;
 	TrackRecorderSettings.bRemoveRedundantTracks = Parameters.User.bRemoveRedundantTracks;
-	TrackRecorderSettings.bSaveRecordedAssets = Sources->GetSettings().bSaveRecordedAssets || !bEditorIsAvailable;
+	TrackRecorderSettings.bSaveRecordedAssets = bShouldSavedRecordedAssets;
 	TrackRecorderSettings.ReduceKeysTolerance = Parameters.User.ReduceKeysTolerance;
 
 	TrackRecorderSettings.DefaultTracks = Parameters.Project.DefaultTracks;
