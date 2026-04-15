@@ -32,9 +32,10 @@ void FLiveLinkDeviceModule::StartupModule()
 
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
+		RegisteredCustomClassLayoutName = ULiveLinkDeviceSettings::StaticClass()->GetFName();
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomClassLayout(
-			ULiveLinkDeviceSettings::StaticClass()->GetFName(),
+			RegisteredCustomClassLayoutName,
 			FOnGetDetailCustomizationInstance::CreateStatic(&FLiveLinkDeviceSettingsDetailCustomization::MakeInstance)
 		);
 	}
@@ -43,10 +44,10 @@ void FLiveLinkDeviceModule::StartupModule()
 
 void FLiveLinkDeviceModule::ShutdownModule()
 {
-	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
+	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor") && !RegisteredCustomClassLayoutName.IsNone())
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.UnregisterCustomClassLayout(ULiveLinkDeviceSettings::StaticClass()->GetFName());
+		PropertyModule.UnregisterCustomClassLayout(RegisteredCustomClassLayoutName);
 	}
 
 	FLiveLinkDeviceStyle::Shutdown();

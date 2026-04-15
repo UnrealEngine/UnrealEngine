@@ -34,6 +34,7 @@ private:
 
 	TSharedPtr<IDetailsView> DetailsView;
 	TWeakObjectPtr<ULiveLinkDevice> WeakSelectedDevice;
+	FName RegisteredCustomClassLayoutName;
 
 	FOnDeviceSelectionChangedDelegate OnDeviceSelectionChangedDelegate;
 };
