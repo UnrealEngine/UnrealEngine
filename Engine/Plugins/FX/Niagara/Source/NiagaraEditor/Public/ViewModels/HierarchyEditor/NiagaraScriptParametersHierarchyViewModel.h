@@ -70,9 +70,8 @@ public:
 	UE_API virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent) override;
 	UE_API virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel> SourceRootViewModel) override;
 	UE_API virtual void SetupCommands() override;
-	UE_API virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(const FDataHierarchyDragDropContext& DragContext) override;
+	UE_API virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item) override;
 	virtual bool SupportsDetailsPanel() override { return true; }
-	virtual bool SupportsMultiEditInDetailsPanel() override { return false; }
 	UE_API virtual void FinalizeInternal() override;
 private:
 	UE_API void OnParametersChanged(TOptional<TInstancedStruct<FNiagaraParametersChangedData>> ParametersChangedData);
@@ -88,8 +87,8 @@ class FNiagaraHierarchyScriptParameterDragDropOp : public FHierarchyDragDropOp
 public:
 	DRAG_DROP_OPERATOR_TYPE(FNiagaraHierarchyScriptParameterDragDropOp, FHierarchyDragDropOp)
 
-	explicit FNiagaraHierarchyScriptParameterDragDropOp(const FDataHierarchyDragDropContext& InDragContext) : FHierarchyDragDropOp(InDragContext) {}
-
+	FNiagaraHierarchyScriptParameterDragDropOp(TSharedPtr<FHierarchyItemViewModel> InputViewModel) : FHierarchyDragDropOp(InputViewModel) {}
+	
 	virtual TSharedRef<SWidget> CreateCustomDecorator() const override;
 };
 
