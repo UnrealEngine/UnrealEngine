@@ -723,7 +723,8 @@ void FMaterialEditor::InitMaterialEditor( const EToolkitMode::Type Mode, const T
 		MaterialFunction->EditorMaterial = Material;
 
 		Material->AssignExpressionCollection(MaterialFunction->GetExpressionCollection());
-		Material->bEnableNewHLSLGenerator = MaterialFunction->IsUsingNewHLSLGenerator();
+		Material->bEnableNewHLSLGenerator = MaterialFunction->bEnableNewHLSLGenerator;
+		Material->bEnableNewHLSLGeneratorOverridden = MaterialFunction->bEnableNewHLSLGeneratorOverridden;
 
 		// Ensure there are no null entries
 		check(Material->GetExpressions().Find(nullptr) == INDEX_NONE);
@@ -2669,7 +2670,8 @@ void FMaterialEditor::UpdatePreviewMaterial( bool bForce )
 		// The preview material's expressions array must stay up to date before recompiling 
 		// So that RebuildMaterialFunctionInfo will see all the nested material functions that may need to be updated
 		ExpressionPreviewMaterial->AssignExpressionCollection(Material->GetExpressionCollection());
-		ExpressionPreviewMaterial->bEnableNewHLSLGenerator = Material->IsUsingNewHLSLGenerator();
+		ExpressionPreviewMaterial->bEnableNewHLSLGenerator = Material->bEnableNewHLSLGenerator;
+		ExpressionPreviewMaterial->bEnableNewHLSLGeneratorOverridden = Material->bEnableNewHLSLGeneratorOverridden;
 
 		if (MaterialFunction)
 		{
@@ -5800,7 +5802,8 @@ void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpres
 			// Create the expression preview material if it hasnt already been created
 			ExpressionPreviewMaterial = NewObject<UPreviewMaterial>(GetTransientPackage(), NAME_None, RF_Public | RF_Transactional);
 			ExpressionPreviewMaterial->bIsPreviewMaterial = true;
-			ExpressionPreviewMaterial->bEnableNewHLSLGenerator = Material->IsUsingNewHLSLGenerator();
+			ExpressionPreviewMaterial->bEnableNewHLSLGenerator = Material->bEnableNewHLSLGenerator;
+			ExpressionPreviewMaterial->bEnableNewHLSLGeneratorOverridden = Material->bEnableNewHLSLGeneratorOverridden;
 			if (Material->IsUIMaterial())
 			{
 				ExpressionPreviewMaterial->MaterialDomain = MD_UI;

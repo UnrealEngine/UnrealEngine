@@ -13774,11 +13774,12 @@ void UMaterialFunction::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGenerator))
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGenerator) || PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMaterialFunction, bEnableNewHLSLGeneratorOverridden))
 	{
 		if (EditorMaterial)
 		{
 			EditorMaterial->bEnableNewHLSLGenerator = bEnableNewHLSLGenerator;
+			EditorMaterial->bEnableNewHLSLGeneratorOverridden = bEnableNewHLSLGeneratorOverridden;
 		}
 	}
 
@@ -14496,12 +14497,7 @@ bool UMaterialFunction::SetStaticComponentMaskParameterValueEditorOnly(FName Par
 
 bool UMaterialFunction::IsUsingNewHLSLGenerator() const
 {
-	if (bEnableNewHLSLGenerator)
-	{
-		static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
-		return CVar->GetValueOnAnyThread();
-	}
-	return false;
+	return UE::MaterialInterface::Private::ShouldUseNewTranslator(bEnableNewHLSLGeneratorOverridden, bEnableNewHLSLGenerator);
 }
 
 #endif // WITH_EDITOR

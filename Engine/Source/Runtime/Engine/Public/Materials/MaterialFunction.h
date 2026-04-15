@@ -75,8 +75,11 @@ class UMaterialFunction : public UMaterialFunctionInterface
 	uint8 bEnableExecWire_DEPRECATED : 1;
 #endif // WITH_EDITORONLY_DATA
 
-	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta=(DisplayName="Enable new material translator"))
+	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta=(DisplayName="Enable new material translator", EditCondition = "bEnableNewHLSLGeneratorOverridden"))
 	uint8 bEnableNewHLSLGenerator : 1;
+
+	UPROPERTY(EditAnywhere, Category = MaterialFunction, meta = (InlineEditConditionToggle))
+	uint8 bEnableNewHLSLGeneratorOverridden : 1;
 
 #if WITH_EDITORONLY_DATA
 	/** 

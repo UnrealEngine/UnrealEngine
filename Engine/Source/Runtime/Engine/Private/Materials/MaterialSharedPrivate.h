@@ -2,6 +2,12 @@
 
 #pragma once
 
+namespace UE::MaterialInterface::Private
+{
+	/** Should we use the new translator or not, controlled by bOverridden and bEnableRestrictiveMaterialMode / r.Material.Translator.EnableNew as to if bIsEnabled is used. */
+	bool ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled);
+} //namespace UE::MaterialInterface::Private
+
 #if WITH_EDITOR
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"

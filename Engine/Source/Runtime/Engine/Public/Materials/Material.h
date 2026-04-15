@@ -1061,9 +1061,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = Material)
 	uint8 bEnableExecWire : 1;
 	
-	/** when true, the new material translator is used to translate this material */
-	UPROPERTY(EditAnywhere, Category = Material, meta=(DisplayName="Enable new material translator"))
+	/** when true, the new material translator is used to translate this material, only used when bEnableNewHLSLGeneratorOverridden is set */
+	UPROPERTY(EditAnywhere, Category = Material, meta=(DisplayName="Enable new material translator", EditCondition = "bEnableNewHLSLGeneratorOverridden"))
 	uint8 bEnableNewHLSLGenerator : 1;
+
+	/** When true, bEnableNewHLSLGenerator will be used to override the new translator usage */
+	UPROPERTY(EditAnywhere, Category = Material, meta = (InlineEditConditionToggle))
+	uint8 bEnableNewHLSLGeneratorOverridden : 1;
 
 	/** when true, the material casts ray tracing shadows. */
 	UPROPERTY(EditAnywhere, Category = Material)

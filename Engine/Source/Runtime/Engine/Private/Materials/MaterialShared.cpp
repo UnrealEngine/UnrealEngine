@@ -105,11 +105,37 @@ static TAutoConsoleVariable<bool> CVarMaterialEdPreshaderDumpToHLSL(
 
 #endif
 
-static TAutoConsoleVariable<bool> CVarUsingUseNewMaterialTranslatorPrototype(
+static TAutoConsoleVariable<int32> CVarUsingUseNewMaterialTranslatorPrototype(
 	TEXT("r.Material.Translator.EnableNew"),
-	false,
-	TEXT("Controls whether to enable the new material translator prototype (WIP) ."),
+	0,
+	TEXT("Controls whether to enable the new material translator prototype (WIP).\n")
+	TEXT(" 0: Fully disabled\n")
+	TEXT(" 1: Defaults to off unless overridden by material\n")
+	TEXT(" 2: Defaults to on unless overridden by material"),
 	ECVF_RenderThreadSafe);
+
+bool UE::MaterialInterface::Private::ShouldUseNewTranslator(bool bOverridden, bool bIsEnabled)
+{
+	const int32 Mode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnAnyThread();
+	if (bEnableRestrictiveMaterialMode || Mode == 0)
+	{
+		return false;
+	}
+	return bOverridden ? bIsEnabled : (Mode == 2);
+}
+
+static void OnNewMaterialTranslatorCVarChanged()
+{
+	static TOptional<int32> PreviousMode;
+	const int32 CurrentMode = CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnGameThread();
+	if (PreviousMode.Get(CurrentMode) != CurrentMode)
+	{
+		UMaterial::AllMaterialsCacheResourceShadersForRendering();
+	}
+	PreviousMode = CurrentMode;
+}
+
+static FAutoConsoleVariableSink CNewMaterialTranslatorSink(FConsoleCommandDelegate::CreateStatic(&OnNewMaterialTranslatorCVarChanged));
 
 static TAutoConsoleVariable<int32> CVarMaterialUseShaderCompilationParameters(
 	TEXT("r.Material.UseShaderCompilationParameters"),
@@ -119,7 +145,7 @@ static TAutoConsoleVariable<int32> CVarMaterialUseShaderCompilationParameters(
 
 bool IsUsingNewMaterialTranslatorPrototype()
 {
-	return CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnAnyThread();
+	return CVarUsingUseNewMaterialTranslatorPrototype.GetValueOnAnyThread() != 0;
 }
 
 IMPLEMENT_TYPE_LAYOUT(FHashedMaterialParameterInfo);

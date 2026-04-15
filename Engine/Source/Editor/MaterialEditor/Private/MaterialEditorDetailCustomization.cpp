@@ -851,10 +851,10 @@ TSharedRef<class IDetailCustomization> FMaterialDetailCustomization::MakeInstanc
 
 static void HandleNewMaterialTranslatorToggleProperty(IDetailLayoutBuilder& DetailLayout, IDetailCategoryBuilder& MaterialCategory, TSharedRef<IPropertyHandle>& PropertyHandle)
 {
-	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("r.Material.Translator.EnableNew"));
-	
+	static const auto CVarMaterialTranslatorEnableNew = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Material.Translator.EnableNew"));
+
 	// If cvar isn't enabled, hide the property instead.
-	if (!CVarMaterialTranslatorEnableNew->GetValueOnAnyThread())
+	if (CVarMaterialTranslatorEnableNew->GetValueOnAnyThread() == 0)
 	{
 		DetailLayout.HideProperty(PropertyHandle);
 		return;
@@ -1035,7 +1035,8 @@ void FMaterialDetailCustomization::CustomizeDetails( IDetailLayoutBuilder& Detai
 					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, BlendMode) 
 					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, OpacityMaskClipValue) 
 					&& 	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, NumCustomizedUVs)
-					&&	PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator))
+					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGenerator)
+					&&  PropertyName != GET_MEMBER_NAME_CHECKED(UMaterial, bEnableNewHLSLGeneratorOverridden))
 				{
 					DetailLayout.HideProperty( PropertyHandle );
 				}
