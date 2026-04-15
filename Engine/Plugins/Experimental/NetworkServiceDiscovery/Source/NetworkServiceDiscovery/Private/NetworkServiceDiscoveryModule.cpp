@@ -51,11 +51,11 @@ TUniquePtr<INetworkServiceDiscoveryPlatform> FNetworkServiceDiscoveryModule::Cre
 	}
 	else
 	{
-		UE_LOGF(LogNetworkServiceDiscovery, Warning, "Windows DNS-SD APIs not available, falling back to Null implementation.");
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows DNS-SD APIs not available, falling back to Null implementation.");
 		return MakeUnique<FNetworkServiceDiscoveryNull>();
 	}
 #else
-	UE_LOGF(LogNetworkServiceDiscovery, Warning, "Using Null implementation - mDNS not supported on this platform.");
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Using Null implementation - mDNS not supported on this platform.");
 	return MakeUnique<FNetworkServiceDiscoveryNull>();
 #endif
 }
