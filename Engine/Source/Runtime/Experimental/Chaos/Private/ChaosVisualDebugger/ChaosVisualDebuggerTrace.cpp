@@ -43,7 +43,7 @@ UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverFrameStart)
 
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverFrameEnd)
 
-UE_TRACE_MINIMAL_CHANNEL_DEFINE(ChaosVDChannel);
+UE_TRACE_MINIMAL_CHANNEL_DEFINE(ChaosVDChannel, "Chaos physics solver frames, simulation steps, particles, constraints (collision, joints, character ground), scene queries, implicit geometry, and debug shapes. Required for the Chaos Visual Debugger (CVD) tool.");
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDParticle)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDParticleDestroyed)
 UE_TRACE_MINIMAL_EVENT_DEFINE(ChaosVDLogger, ChaosVDSolverStepStart)

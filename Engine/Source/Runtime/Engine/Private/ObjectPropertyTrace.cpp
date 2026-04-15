@@ -8,7 +8,7 @@
 #if WITH_ENGINE
 
 #if OBJECT_PROPERTY_TRACE_ENABLED
-UE_TRACE_CHANNEL(ObjectProperties)
+UE_TRACE_CHANNEL(ObjectProperties, "Per-frame snapshots of UObject property values (type, name, parent hierarchy, value) for registered objects. Requires the Object channel. Enables property inspection over time in Unreal Insights.")
 
 UE_TRACE_EVENT_BEGIN(Object, ClassPropertyStringId, NoSync|Important)
 	UE_TRACE_EVENT_FIELD(uint32, Id)
