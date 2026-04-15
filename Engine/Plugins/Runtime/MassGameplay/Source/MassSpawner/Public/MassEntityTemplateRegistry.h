@@ -141,6 +141,31 @@ struct FMassEntityTemplateBuildContext
 	}
 
 	/**
+	 * Replaces an existing const shared fragment with a new value of the same type.
+	 * The fragment type must already have been added by a previous trait via AddConstSharedFragment.
+	 * Intended for "last trait" manipulation patterns where a trait needs to override
+	 * const shared fragment values set by earlier traits.
+	 * @see FMassArchetypeSharedFragmentValues::ReplaceSharedFragments
+	 */
+	void ReplaceConstSharedFragment(const FConstSharedStruct& InSharedFragment)
+	{
+		checkf(InSharedFragment.GetScriptStruct(), TEXT("Expecting a valid shared fragment type"));
+		TArray<FConstSharedStruct, TInlineAllocator<1>> Replacements;
+		Replacements.Add(InSharedFragment);
+		TemplateData.ReplaceConstSharedFragment(MakeArrayView(Replacements));
+	}
+
+	/** Read an existing const shared fragment value from the template.
+	 *  Returns nullptr if the type hasn't been added yet. */
+	template<UE::Mass::CConstSharedFragment T>
+	const T* GetConstSharedFragment() const
+	{
+		const FConstSharedStruct* Found = TemplateData.GetSharedFragmentValues().GetConstSharedFragments()
+			.FindByPredicate(FStructTypeEqualOperator(T::StaticStruct()));
+		return (Found && Found->IsValid()) ? &Found->Get<const T>() : nullptr;
+	}
+
+	/**
 	 * Removes given tag from collected data. More precisely: it will store the information and apply upon template creation (an optimization). 
 	 * WARNING: use with caution and only in cases where you know for certain what the given tag does and which processors rely on it.
 	 *		Using this functionality makes most sense for removing tags that specifically mean that entities having it are to be
