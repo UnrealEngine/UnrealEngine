@@ -27,6 +27,7 @@
 #include "Modifiers/MeshPartitionNoiseModifier.h"
 #include "Modifiers/MeshPartitionBooleanModifier.h"
 #include "Modifiers/MeshPartitionLatticeModifier.h"
+#include "Modifiers/MeshPartitionTessellateModifier.h"
 #include "Modifiers/MeshPartitionSplineRemeshModifier.h"
 #include "Modifiers/MeshPartitionWeightUtilityModifier.h"
 
@@ -236,6 +237,8 @@ TObjectPtr<UClass> UPlaceModifierTool::GetModifierToCreateClass()
 		return MeshPartition::UBooleanModifier::StaticClass();
 	case MeshPartition::EModifierClassType::Lattice:
 		return MeshPartition::ULatticeModifier::StaticClass();
+	case MeshPartition::EModifierClassType::Tessellate:
+		return MeshPartition::UTessellateModifier::StaticClass();
 	case MeshPartition::EModifierClassType::SplineRemesh:
 		return MeshPartition::USplineRemeshModifier::StaticClass();
 	case MeshPartition::EModifierClassType::WeightUtility:
@@ -311,6 +314,8 @@ void UPlaceModifierTool::SetupNewModifier(AActor* ContainingActor, MeshPartition
 	case MeshPartition::EModifierClassType::Boolean:
 		break;
 	case MeshPartition::EModifierClassType::Lattice:
+		break;
+	case MeshPartition::EModifierClassType::Tessellate:
 		break;
 	case MeshPartition::EModifierClassType::SplineRemesh:
 	{
