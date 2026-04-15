@@ -9,7 +9,7 @@
 #include "VisualLogger/VisualLoggerCustomVersion.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 
-UE_TRACE_MINIMAL_CHANNEL_DEFINE(VisualLoggerChannel);
+UE_TRACE_MINIMAL_CHANNEL_DEFINE(VisualLoggerChannel, "Visual Logger entries (owner object, timing, serialized log data) recorded into the trace stream. Allows reviewing visual log data in Unreal Insights instead of a standalone .vlog file.");
 
 UE_TRACE_MINIMAL_EVENT_BEGIN(VisualLogger, VisualLogEntryHeader)
 	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, ID)

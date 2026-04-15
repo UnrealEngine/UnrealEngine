@@ -13,7 +13,7 @@ CORE_API void FCookStatsManager::LogCookStats(AddStatFuncRef AddStat)
 	CookStatsCallbacks.Broadcast(AddStat);
 }
 
-UE_TRACE_CHANNEL_DEFINE(CookChannel)
+UE_TRACE_CHANNEL_DEFINE(CookChannel, "Package cook events: package names and IDs, asset class names, and per-package timing scopes for each cook processing stage. Enables the Unreal Cooking Insights (Packages) tab in Timing Insights profiler.")
 
 UE_TRACE_EVENT_BEGIN(CookTrace, Package)
 	UE_TRACE_EVENT_FIELD(uint64, Id)
