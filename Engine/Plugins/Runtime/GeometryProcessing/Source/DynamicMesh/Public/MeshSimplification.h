@@ -10,7 +10,6 @@
 
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
-
 namespace UE
 {
 namespace Geometry
@@ -42,6 +41,20 @@ enum class ERegularizeSimplificationMethod
 	NormalLine
 };
 
+
+template <typename T, typename = void>
+struct TQuadricOptionsHelper
+{ 
+	 struct FOptions {}; 
+};
+
+// Partial specialization (kicks in when T::FOptions exists)
+template <typename T>
+struct TQuadricOptionsHelper<T, std::void_t<typename T::FOptions>>
+{
+    using FOptions = typename T::FOptions;
+};
+
 /**
  * Implementation of Garland & Heckbert Quadric Error Metric (QEM) Triangle Mesh Simplification
  */
@@ -54,6 +67,7 @@ public:
 	typedef typename FQuadricErrorType::ScalarType RealType;
 	typedef TQuadricError<RealType>                FSeamQuadricType;
 
+	using FQuadricOptions = TQuadricOptionsHelper<QuadricErrorType>::FOptions;
 	
 	enum class ESimplificationCollapseModes
 	{
@@ -125,6 +139,8 @@ public:
 
 	/** Tolerance to use in geometric error checking */
 	double GeometricErrorTolerance = 0.0;
+
+	FQuadricOptions QuadricOptions;
 
 	// Custom scales to apply to *measured* errors and edge lengths. Note this is in effect the inverse of scaling the tolerances / target lengths.
 	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomGeometricErrorScaleF;
@@ -267,6 +283,9 @@ protected:
 	// uses pre-computed vertex, face and seam quadrics to construct the edge quadric.
 	FQuadricErrorType AssembleEdgeQuadric(const FDynamicMesh3::FEdge& edge) const;
 
+	FQuadricErrorType MergeVertexQuadricsToEdgeQuadric(const FDynamicMesh3::FEdge& edge) const;
+		
+	void UpdateVertexAttributes(int edgeID, int va, int vb );
 	
 	// internal class for priority queue
 	struct QEdge 
@@ -494,11 +513,11 @@ private:
 
 };
 
-
 // The simplifier
 typedef TMeshSimplification< FAttrBasedQuadricErrord >  FAttrMeshSimplification;
-typedef TMeshSimplification < FVolPresQuadricErrord >   FVolPresMeshSimplification;
+typedef TMeshSimplification< FVolPresQuadricErrord >    FVolPresMeshSimplification;
 typedef TMeshSimplification< FQuadricErrord >           FQEMSimplification;
+
 
 } // end namespace UE::Geometry
 } // end namespace UE
