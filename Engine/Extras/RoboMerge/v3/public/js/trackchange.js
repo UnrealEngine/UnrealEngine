@@ -74,6 +74,7 @@ function getStreamGraphName(streamDisplayName) {
 
 function generateChangeList(dataObj) {
 
+	const swarmURL = dataObj.swarmURL || ''
 	let html = '<div style="margin: auto; width: 80%;"><table class="table"><tbody>'
 	// By default the keys are going to be numerically ordered, but we want changes to appear after their parent
 	// So go through and build them in a list order we prefer
@@ -110,11 +111,7 @@ function generateChangeList(dataObj) {
 		const changeDetails = dataObj.changes[clKey]
 		html += '<tr valign="middle">'
 		html += `<td><b>${changeDetails.streamDisplayName}</b></td>`
-		if (changeDetails.swarmLink) {
-			html += `<td><a href="${changeDetails.swarmLink}" target="_blank">CL#${cl}</a></td>`
-		} else {
-			html += `<td>CL#${cl}</td>`
-		}
+		html += `<td style="overflow:visible">${makeClMenuButton(cl, swarmURL, {hideTrackChanges: true})}</td>`
 		html += formatReconsiderButton(cl, changeDetails.reconsiderInfo)
 		html += '</tr>'
 	}

@@ -108,6 +108,7 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 	const tooltip = options.tooltip || ''
 	const jobLink = options.jobLink || ''
 	const fileHistoryLink = options.fileHistoryLink || ''
+	const hideTrackChanges = options.hideTrackChanges || false
 
 	// If no swarmURL, return plain text (no menu functionality)
 	if (!swarmURL) {
@@ -158,9 +159,11 @@ function makeClMenuButton(cl, swarmURL, options = {}) {
 	</a>`
 
 	// Track Changes
-	menuItems += `<a class="dropdown-item" href="#" data-action="track-changes">
-		<i class="fas fa-search"></i> Track Changes
-	</a>`
+	if (!hideTrackChanges) {
+		menuItems += `<a class="dropdown-item" href="#" data-action="track-changes">
+			<i class="fas fa-search"></i> Track Changes
+		</a>`
+	}
 
 	// If there's a file history link (for gate CLs from file paths), add it
 	if (fileHistoryLink) {
