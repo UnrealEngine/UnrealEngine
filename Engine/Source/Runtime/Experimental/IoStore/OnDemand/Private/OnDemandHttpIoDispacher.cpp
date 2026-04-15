@@ -15,6 +15,7 @@
 #include "IO/HttpIoDispatcher.h"
 #include "IO/IoContainers.h"
 #include "IO/IoStoreOnDemand.h"
+#include "IO/Serialization/OnDemandContainerToc.h"
 #include "IasCache.h"
 #include "IasHostGroup.h"
 #include "Logging/LogVerbosity.h"
@@ -110,7 +111,6 @@ ENUM_CLASS_FLAGS(EHttpRequestTypeFilter);
 DECLARE_MULTICAST_DELEGATE(FOnRecreateHttpClient);
 FOnRecreateHttpClient OnRecreateHttpClient;
 
-
 ///////////////////////////////////////////////////////////////////////////////
 void OnHttpClientCVarChanged(IConsoleVariable* CVar)
 {
@@ -131,6 +131,15 @@ static FAutoConsoleVariableRef CVar_HttpIoDispatcherMaxRangeKiB(
 	TEXT("Sets the max HTTP range request range according to:\n")
 	TEXT("	- a negative value merges all currently queued request(s) for a given resource\n")
 	TEXT("	- a zero or positive value will merge requests for a given resource up until the total range goes above this value."),
+	ECVF_Default
+);
+
+int32 GHttpIoDispatcherMaxMergeGapKiB = 256;
+static FAutoConsoleVariableRef CVar_HttpIoDispatcherMaxMergeGapKiB(
+	TEXT("iax.HttpIoDispatcherMaxMergeGapKiB"),
+	GHttpIoDispatcherMaxMergeGapKiB,
+	TEXT("Maximum gap (in KiB) between two chunk ranges before they are no longer eligible to be merged into a single HTTP request.\n")
+	TEXT("	- a zero or negative value disables the gap limit (any gap is allowed up to iax.HttpIoDispatcherMaxRangeKiB)."),
 	ECVF_Default
 );
 
@@ -355,6 +364,13 @@ static FAutoConsoleVariableRef CVar_UseDLBWManager(
 	TEXT("iax.UseDLBWManager"),
 	GUseDownlinkBandwidthManager,
 	TEXT("Toggle state for whether or not the HttpDispatcher will use the Downlink Bandwidth Manager.")
+);
+
+bool GLegacyBatchSorting = false;
+static FAutoConsoleVariableRef CVar_UseLegacyBatchSorting(
+	TEXT("iax.LegacyBatchSorting"),
+	GLegacyBatchSorting,
+	TEXT("Toggle between legacy or new batch sorting.")
 );
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -713,7 +729,6 @@ static bool HttpRequestSortPredicate(const FHttpRequest& LHS, const FHttpRequest
 uint32 FHttpRequest::NextSeqNo = 0;
 
 ////////////////////////////////////////////////////////////////////////////////
-
 TArray<FIoOffsetAndLength> GetTotalRange(FHttpRequest* Request)
 {
 	TArray<FIoOffsetAndLength> Ranges;
@@ -759,6 +774,7 @@ TArray<FIoOffsetAndLength> GetTotalRange(FHttpRequest* Request)
 FHttpRequestList CreateBatch(
 	FHttpRequest& Request,
 	uint32 MaxRangeSize,
+	uint32 MaxGapSize,
 	FHttpRequestList&& List,
 	FHttpRequestList& OutRemaining)
 {
@@ -771,28 +787,143 @@ FHttpRequestList CreateBatch(
 		}
 	}
 
-	// The request is expected to be in the list
-	const bool bRemoved = List.Remove(&Request);
-	check(bRemoved);
-
-	FIoHttpRange		Range = Request.Options.GetRange();
-	FHttpRequestList	Batch(&Request);
-
-	while (FHttpRequest* NextRequest = List.PopHead())
+	if (GLegacyBatchSorting)
 	{
-		FIoHttpRange NextRange = Range + NextRequest->Options.GetRange();
-		if (NextRange.GetSize() > MaxRangeSize)
-		{
-			OutRemaining.AddTail(NextRequest);
-		}
-		else
-		{
-			Range = NextRange;
-			Batch.AddTail(NextRequest);
-		}
-	}
+		// The request is expected to be in the list
+		const bool bRemoved = List.Remove(&Request);
+		check(bRemoved);
 
-	return Batch;
+		FIoHttpRange		Range = Request.Options.GetRange();
+		FHttpRequestList	Batch(&Request);
+
+		while (FHttpRequest* NextRequest = List.PopHead())
+		{
+			FIoHttpRange NextRange = Range + NextRequest->Options.GetRange();
+			if (NextRange.GetSize() > MaxRangeSize)
+			{
+				OutRemaining.AddTail(NextRequest);
+			}
+			else
+			{
+				Range = NextRange;
+				Batch.AddTail(NextRequest);
+			}
+		}
+
+		return Batch;
+	}
+	else
+	{
+		auto AddRange = [](const FIoHttpRange& Lhs, const FIoHttpRange& Rhs, uint32& OutGap) -> FIoHttpRange
+		{
+			const FIoHttpRange Sum	= Lhs + Rhs;
+			const uint32 Growth		= Sum.GetSize() - Lhs.GetSize();
+			const uint32 Useful		= Rhs.GetSize();
+			OutGap					= Growth > Useful ? Growth - Useful : 0;
+
+			return Sum;
+		};
+
+		OutRemaining = MoveTemp(List);
+
+		TArray<FHttpRequest*, TInlineAllocator<32>> SortedRequests;
+		for (FHttpRequest& R : OutRemaining)
+		{
+			SortedRequests.Add(&R);
+		}
+		SortedRequests.Sort([](const FHttpRequest& Lhs, const FHttpRequest& Rhs)
+		{
+			return Lhs.Options.GetRange().GetMin() < Rhs.Options.GetRange().GetMin();
+		});
+
+		const bool bRemoved = OutRemaining.Remove(&Request);
+		check(bRemoved);
+
+		FHttpRequestList	Batch(&Request);
+		FIoHttpRange		Range = Request.Options.GetRange();
+
+		const int32 Count	= SortedRequests.Num();
+		const int32 Index	= SortedRequests.Find(&Request);
+		int32 LhsIdx		= Index - 1;
+		int32 RhsIdx		= Index + 1;
+
+		for (;;)
+		{
+			FHttpRequest* Lhs		= LhsIdx > INDEX_NONE ? SortedRequests[LhsIdx] : nullptr;
+			FHttpRequest* Rhs		= RhsIdx < Count ? SortedRequests[RhsIdx] : nullptr;
+			FHttpRequest* Candidate	= nullptr;
+
+			if (Lhs == nullptr)
+			{
+				Candidate = Rhs;
+			}
+			else if (Rhs == nullptr)
+			{
+				Candidate = Lhs;
+			}
+			else
+			{
+				uint32 LhsGap = 0;
+				uint32 RhsGap = 0;
+				const FIoHttpRange LhsRange = AddRange(Range, Lhs->Options.GetRange(), LhsGap);
+				const FIoHttpRange RhsRange = AddRange(Range, Rhs->Options.GetRange(), RhsGap);
+
+				const bool bLhsValid = LhsRange.GetSize() <= MaxRangeSize && (MaxGapSize == MAX_uint32 || LhsGap <= MaxGapSize);
+				const bool bRhsValid = RhsRange.GetSize() <= MaxRangeSize && (MaxGapSize == MAX_uint32 || RhsGap <= MaxGapSize);
+
+				if (!bLhsValid && !bRhsValid)
+				{
+					Candidate = nullptr;
+				}
+				else if (!bLhsValid)
+				{
+					Candidate = Rhs;
+				}
+				else if (!bRhsValid)
+				{
+					Candidate = Lhs;
+				}
+				else
+				{
+					if (LhsGap != RhsGap)
+					{
+						Candidate = LhsGap < RhsGap ? Lhs : Rhs;
+					}
+					else
+					{
+						Candidate = LhsRange.GetSize() < RhsRange.GetSize() ? Lhs : Rhs;
+					}
+				}
+			}
+
+			if (Candidate == nullptr)
+			{
+				break;
+			}
+
+			uint32 Gap = 0;
+			const FIoHttpRange NextRange = AddRange(Range, Candidate->Options.GetRange(), Gap);
+			if ((NextRange.GetSize() > MaxRangeSize) || (MaxGapSize < MAX_uint32 && Gap > MaxGapSize))
+			{
+				break;
+			}
+
+			Range = NextRange;
+			OutRemaining.Remove(Candidate);
+			Batch.AddTail(Candidate);
+
+			if (Candidate == Lhs)
+			{
+				LhsIdx--;
+			}
+			else
+			{
+				RhsIdx++;
+			}
+		}
+
+		return Batch;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1162,7 +1293,8 @@ FHttpRequest* FHttpQueue::Dequeue()
 			FHttpRequestList	Requests(MoveTemp(*List));
 			*List								= FHttpRequestList();
 			const uint32		MaxRangeSize	= uint32(GHttpIoDispatcherMaxRangeKiB) << 10;
-			FHttpRequestList	Batch			= CreateBatch(*Next, MaxRangeSize, MoveTemp(Requests), *List);
+			const uint32		MaxGapSize		= GHttpIoDispatcherMaxMergeGapKiB > 0 ? uint32(GHttpIoDispatcherMaxMergeGapKiB) << 10 : MAX_uint32;
+			FHttpRequestList	Batch			= CreateBatch(*Next, MaxRangeSize, MaxGapSize, MoveTemp(Requests), *List);
 
 			if (List->IsEmpty())
 			{
@@ -2050,7 +2182,10 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			{
 				// I/O store chunk request 
 				HashString << HttpRequest->ChunkHash;
-				Url << *HttpRequest->RelativeUrl << "/" << HashString.ToView().Left(2) << "/" << HashString << ANSITEXTVIEW(".iochunk");
+				Url << *HttpRequest->RelativeUrl
+					<< "/" << HashString.ToView().Left(2)
+					<< "/" << HashString
+					<< UE::IoStore::Serialization::FOnDemandFileExt::Partition; 
 				Ranges = GetTotalRange(HttpRequest);
 			}
 

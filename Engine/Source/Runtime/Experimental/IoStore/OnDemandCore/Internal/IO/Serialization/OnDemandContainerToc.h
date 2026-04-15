@@ -6,6 +6,7 @@
 #include "Containers/StringFwd.h"
 #include "IO/IoBuffer.h"
 #include "IO/IoContainerId.h"
+#include "IO/GenericHash.h"
 #include "IO/IoHash.h"
 #include "IO/IoStatus.h"
 #include "Misc/AES.h"
@@ -32,9 +33,10 @@ namespace UE::IoStore::Serialization
 ///////////////////////////////////////////////////////////////////////////////
 struct FOnDemandFileExt
 {
-	static constexpr const TCHAR* Toc		= TEXT(".uondemandtoc");
-	static constexpr const TCHAR* CloudToc	= TEXT(".iochunktoc");
-	static constexpr const TCHAR* Chunk		= TEXT(".iochunk");
+	static constexpr const TCHAR* Toc			= TEXT(".uondemandtoc");
+	static constexpr const TCHAR* Chunk			= TEXT(".iochunk");
+	static constexpr const TCHAR* PartitionToc	= TEXT(".ioparttoc");
+	static constexpr const TCHAR* Partition		= TEXT(".iopart");
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -71,6 +73,7 @@ enum class EOnDemandTocMinorVersion : uint16
 {
 	Invalid			= 0,
 	MemoryMapped	= 1,
+	Partitions		= 2,
 
 	LatestPlusOne,
 	Latest			= (LatestPlusOne - 1)
@@ -139,6 +142,17 @@ private:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
+enum class EOnDemandContainerEntryFlags : uint32
+{
+	None			= 0,
+	InstallOnDemand	= (1 << 0),
+	StreamOnDemand	= (1 << 1),
+
+	Last			= StreamOnDemand
+};
+ENUM_CLASS_FLAGS(EOnDemandContainerEntryFlags);
+
+////////////////////////////////////////////////////////////////////////////////
 class FOnDemandTocWriter
 {
 public:
@@ -148,8 +162,35 @@ public:
 
 	UE_API FOnDemandTocWriter& operator=(FOnDemandTocWriter&&);
 
-	UE_API TIoStatusOr<uint64> Write(const UE::IoStore::FOnDemandToc& Toc, FArchive& Ar);
-	UE_API TIoStatusOr<uint64> Write(const UE::IoStore::FOnDemandToc& Toc, const FString& Filename);
+	UE_API bool					IsEmpty() const;
+	UE_API void					SetMetadata(
+									const FString& BuildVersion,
+									const FString& TargetPlatform);
+	UE_API void					SetHostGroup(const FString& HostGroupName);
+	UE_API void					SetChunksDirectory(const FString& ChunksDirectory);
+	UE_API void					BeginContainer(
+									const FString& ContainerName,
+									const FIoContainerId& ContainerId,
+									const FIoHash& UTocHash,
+									const FGuid& EncryptionKeyGuid,
+									uint32 CompressionBlockSize,
+									uint32 FileContainerFlags,
+									EOnDemandContainerEntryFlags ContainerFlags,
+									FIoBuffer ContainerHeader);
+	UE_API int32				BeginPartition();
+	UE_API uint64				AddChunk(
+									int32 Partition,
+									const FIoChunkId& ChunkId,
+									FIoBuffer EncodedChunk,
+									TConstArrayView<uint32> BlockSizes,
+									TConstArrayView<FIoBlockHash> BlockHashes,
+									uint64 RawChunkSize);
+	UE_API void					AddTagSet(FStringView Tag, TConstArrayView<uint32> PackageIndices);
+	UE_API FIoBuffer			EndPartition(int32 Partition, FIoHash& OutHash);
+	UE_API void 				EndContainer(FName CompressionFormat);
+
+	UE_API TIoStatusOr<uint64>	Write(FArchive& Ar);
+	UE_API TIoStatusOr<uint64>	Write(const FString& Filename);
 
 private:
 	FOnDemandTocWriter(const FOnDemandTocWriter&) = delete;
@@ -187,14 +228,6 @@ struct FOnDemandTocHeader
 };
 static_assert(sizeof(FOnDemandTocHeader) == 128);
 
-enum class EOnDemandContainerEntryFlags : uint32
-{
-	None			= 0,
-	InstallOnDemand	= (1 << 0),
-	StreamOnDemand	= (1 << 1),
-};
-ENUM_CLASS_FLAGS(EOnDemandContainerEntryFlags);
-
 struct FOnDemandContainerEntry
 {
 	FGuid					EncryptionKeyGuid;
@@ -211,7 +244,8 @@ struct FOnDemandContainerEntry
 	FIoHash					UTocHash = FIoHash::Zero;
 	uint32					ContainerFlags = 0; // EOnDemandContainerEntryFlags
 	uint32					FileContainerFlags = 0; // EIoContainerFlags
-	int8					Pad[36] = {0};
+	uint32					PartitionCount = 0;
+	int8					Pad[32] = {0};
 };
 static_assert(sizeof(FOnDemandContainerEntry) == 128);
 
@@ -363,6 +397,99 @@ private:
 
 } // V1
 
+////////////////////////////////////////////////////////////////////////////////
+namespace V2
+{
+
+////////////////////////////////////////////////////////////////////////////////
+using FOnDemandStringEntry				= V1::FOnDemandStringEntry;
+using FOnDemandTocHeader				= V1::FOnDemandTocHeader;
+using FOnDemandContainerEntry			= V1::FOnDemandContainerEntry;
+using FOnDemandChunkBlockInfo			= V1::FOnDemandChunkBlockInfo;
+using FOnDemandTagSetEntry				= V1::FOnDemandTagSetEntry;
+using FOnDemandContainerTocHeaderView	= V1::FOnDemandContainerTocHeaderView;
+using EOnDemandTocReaderOptions			= V1::EOnDemandTocReaderOptions;
+using FOnDemandChunkHash				= FHash96;
+using FOnDemandPartitionHash			= FIoHash;
+
+////////////////////////////////////////////////////////////////////////////////
+struct FOnDemandPartitionEntry
+{
+	FIoHash	Hash = FIoHash::Zero;
+	uint32	Size = 0;
+};
+static_assert(sizeof(FOnDemandPartitionEntry) == 24);
+
+////////////////////////////////////////////////////////////////////////////////
+struct FOnDemandChunkEntry
+{
+	uint32						GetDiskSize() const { return Align(EncodedSize, FAES::AESBlockSize); }
+
+	FOnDemandChunkHash			Hash;
+	uint32						PartitionIndex = 0;
+	uint32						PartitionOffset = 0;
+	uint32						RawSize = 0;
+	uint32						EncodedSize = 0;
+	FOnDemandChunkBlockInfo		BlockInfo;
+};
+static_assert(sizeof(FOnDemandChunkEntry) == 36);
+
+///////////////////////////////////////////////////////////////////////////////
+struct FOnDemandContainerTocView
+{
+	FOnDemandContainerTocHeaderView				Header;
+	TConstArrayView<FOnDemandPartitionEntry>	PartitionEntries;
+	TConstArrayView<FIoChunkId>					ChunkIds;
+	TConstArrayView<FOnDemandChunkEntry>		ChunkEntries;
+	TConstArrayView<uint32>						BlockSizes;
+	TConstArrayView<FIoBlockHash>				BlockHashes;
+	TConstArrayView<FOnDemandTagSetEntry>		TagSets;
+	TConstArrayView<uint32>						TagSetIndices;
+	FIoBuffer									ContainerHeaderChunk; // FIoContainerHeader
+};
+
+////////////////////////////////////////////////////////////////////////////////
+class FOnDemandTocReader
+{
+public:
+	FOnDemandTocReader() = default;
+	FOnDemandTocReader(FOnDemandTocReader&&) = default;
+	FOnDemandTocReader& operator=(FOnDemandTocReader&&) = default;
+
+	FDateTime				CreationTime() const { return FDateTime::FromUnixTimestamp(Header->EpochTimestamp); }
+	FUtf8StringView			BuildVersion() const { return GetString(Header->BuildVersion); }
+	FUtf8StringView			TargetPlatform() const { return GetString(Header->TargetPlatform); }
+	FUtf8StringView			ChunksDirectory() const { return GetString(Header->ChunksDirectory); }
+	FUtf8StringView			HostGroupName() const { return GetString(Header->HostGroupName); }
+	FUtf8StringView			CompressionFormat() const { return GetString(Header->CompressionFormat); }
+	UE_API FUtf8StringView	GetString(FOnDemandStringEntry StringEntry) const;
+
+	TConstArrayView<FOnDemandContainerEntry> Containers() const { return ContainerEntries; }
+
+	UE_API TIoStatusOr<FOnDemandContainerTocView> ReadContainer(
+		const FOnDemandContainerEntry& Container,
+		FOnDemandTocStorage& Storage,
+		EOnDemandTocReaderOptions Options) const;
+	UE_API static TIoStatusOr<FOnDemandTocReader> Read(const FString& Filename);
+
+private:
+	FOnDemandTocReader(const FString& Filename, FIoBuffer Buffer);
+	FOnDemandTocReader(const FOnDemandTocReader&) = delete;
+	FOnDemandTocReader& operator=(const FOnDemandTocReader&) = delete;
+
+	FString										Filename;
+	FIoBuffer									Buffer;
+	const FOnDemandTocHeader*					Header = nullptr;
+	const UTF8CHAR*								StringTable = nullptr;
+	TConstArrayView<FOnDemandContainerEntry>	ContainerEntries;
+};
+
+} // namespace V2
+	
 } // UE::IoStore::Serialization
+
+////////////////////////////////////////////////////////////////////////////////
+UE_API FStringBuilderBase& operator<<(FStringBuilderBase& Sb, UE::IoStore::Serialization::EOnDemandContainerEntryFlags Flags);
+UE_API FString LexToString(UE::IoStore::Serialization::EOnDemandContainerEntryFlags Flags);
 
 #undef UE_API

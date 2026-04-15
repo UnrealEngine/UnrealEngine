@@ -6,6 +6,7 @@
 #include "Algo/AnyOf.h"
 #include "Algo/RemoveIf.h"
 #include "Algo/Transform.h"
+#include "Algo/IsSorted.h"
 #include "Async/UniqueLock.h"
 #include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
@@ -1085,8 +1086,8 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 					Value = Seed;
 				}
 
-				const FIoHash ChunkHash = FIoHash::HashBuffer(Chunk.GetView());
-				TResult<bool> PutResult = InstallCache->PutChunk(EOnDemandInstallCasType::General, MoveTemp(Chunk), ChunkHash);
+				const FOnDemandChunkHash ChunkAddr = FOnDemandChunkHash::HashBuffer(Chunk.GetView());
+				TResult<bool> PutResult = InstallCache->PutChunk(EOnDemandInstallCasType::General, MoveTemp(Chunk), ChunkAddr);
 				if (PutResult.HasError())
 				{
 					Result = MakeError(PutResult.StealError());
@@ -1444,7 +1445,8 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 	TConstArrayView<FIoContainerId> Existing,
 	TArray<FSharedOnDemandContainer>& Out)
 {
-	using namespace UE::IoStore::Serialization::V1;
+	using namespace UE::IoStore::Serialization;
+	using namespace UE::IoStore::Serialization::V2;
 
 	check(!MountArgs.MountId.IsEmpty());
 	check(!MountArgs.FilePath.IsEmpty());
@@ -1512,6 +1514,7 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 		FOnDemandContainerTocView View	= MaybeView.ConsumeValueOrDie();
 		Container->HeaderView			= View.Header;
 		Container->ContainerHeaderChunk	= MoveTemp(View.ContainerHeaderChunk);
+		Container->PartitionEntries		= View.PartitionEntries;
 		Container->ChunkIds				= View.ChunkIds;
 		Container->ChunkEntries			= View.ChunkEntries;
 		Container->BlockSizes			= View.BlockSizes;
@@ -1534,6 +1537,8 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 		{
 			EnumAddFlags(Container->Flags, EOnDemandContainerFlags::StreamOnDemand);
 		}
+
+		check(Algo::IsSorted(Container->ChunkIds));
 
 		// Do not count output container memory as being allocated for utocs
 		LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);

@@ -42,10 +42,10 @@ static FAutoConsoleVariableRef CVar_IasFastCancelEnabled(
 );
 
 ////////////////////////////////////////////////////////////////////////////////
-static FIoHash GetHttpCacheKey(const FIoHash& ChunkHash, const FIoHttpRange& Range)
+static FIoHash GetHttpCacheKey(const FOnDemandChunkHash& ChunkHash, const FIoHttpRange& Range)
 {
 	FIoHashBuilder HashBuilder;
-	HashBuilder.Update(ChunkHash.GetBytes(), sizeof(FIoHash::ByteArray));
+	HashBuilder.Update(ChunkHash.GetData(), sizeof(FOnDemandChunkHash::ByteArray));
 	HashBuilder.Update(&Range, sizeof(FIoHttpRange));
 
 	return HashBuilder.Finalize();
@@ -225,11 +225,12 @@ void FHttpIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 				ResolvedSize).ConsumeValueOrDie();
 		}
 
-		FResolvedRequest*	ResolvedRequest = FResolvedRequest::Create(*Request, MoveTemp(ChunkInfo), ChunkRange);
-		const FIoHttpRange	HttpRange = FIoHttpRange::FromOffsetAndLength(ChunkRange);
-		const FIoHash		CacheKey = GetHttpCacheKey(ResolvedRequest->ChunkInfo.ChunkEntry().Hash, HttpRange);
-		const FIoHash&		ResourceHash = ResolvedRequest->ChunkInfo.ChunkEntry().Hash; // The content hash is the CDN resource hash
-		const EIoHttpFlags	Flags = EIoHttpFlags::Default; // Using default flags will fetch the request from the local cache
+		FResolvedRequest*			ResolvedRequest = FResolvedRequest::Create(*Request, MoveTemp(ChunkInfo), ChunkRange);
+		const FIoHash				CacheKey = GetHttpCacheKey(ResolvedRequest->ChunkInfo.ChunkEntry().Hash, FIoHttpRange::FromOffsetAndLength(ChunkRange));
+		const FIoOffsetAndLength	PartitionRange(ChunkInfo.PartitionOffset() + ChunkRange.GetOffset(), ChunkRange.GetLength());
+		const FIoHttpRange			HttpRange = FIoHttpRange::FromOffsetAndLength(PartitionRange);
+		const FIoHash&				ResourceHash = ResolvedRequest->ChunkInfo.PartitionHash(); // Hash of the CDN resource
+		const EIoHttpFlags			Flags = EIoHttpFlags::Default; // Default flags will fetch the request from the local cache
 
 		ResolvedRequest->HttpRequest = Batch.Get(
 			ResolvedRequest->ChunkInfo.HostGroupName(),
@@ -457,7 +458,7 @@ void FHttpIoDispatcherBackend::LogRequest(FResolvedRequest& ResolvedRequest, FIo
 		UncompressedSize >> 10,
 		DispacherRequest.Options.GetOffset(),
 		*LexToString(DispacherRequest.ChunkId),
-		*LexToString(ChunkInfo.Hash()),
+		*LexToString(ChunkInfo.PartitionHash()),
 		ChunkRange.GetOffset(), (ChunkRange.GetOffset() + ChunkRange.GetLength() - 1), ChunkSize,
 		100.0f * (float(ChunkRange.GetLength()) / float(ChunkSize)),
 		PrioToString(DispacherRequest.Priority));

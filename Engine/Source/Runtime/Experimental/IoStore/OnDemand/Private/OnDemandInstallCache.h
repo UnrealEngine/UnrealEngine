@@ -5,6 +5,7 @@
 #include "IO/IoDispatcherBackend.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/OnDemandError.h"
+#include "IO/GenericHash.h"
 #include "Templates/SharedPointer.h"
 
 struct FIoContainerHeader; 
@@ -15,7 +16,9 @@ namespace UE::IoStore
 class FOnDemandContentHandle;
 class FOnDemandIoStore;
 struct FOnDemandInstallCacheUsage;
-using FSharedOnDemandContainer = TSharedPtr<struct FOnDemandContainer, ESPMode::ThreadSafe>;
+
+using FSharedOnDemandContainer	= TSharedPtr<struct FOnDemandContainer, ESPMode::ThreadSafe>;
+using FCasAddr					= FHash96;
 
 struct FOnDemandInstallCacheStorageUsage
 {
@@ -29,15 +32,15 @@ class IOnDemandInstallCache
 {
 public:
 	virtual										~IOnDemandInstallCache() = default;
-	virtual bool								IsChunkCached(const FIoHash& ChunkHash) = 0;
-	virtual TResult<bool>						PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FIoHash& ChunkHash) = 0;
+	virtual bool								IsChunkCached(const FCasAddr& CasAddr) = 0;
+	virtual TResult<bool>						PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& CasAddr) = 0;
 	virtual FResult								Purge(EOnDemandInstallCasType CasType, uint64 BytesToInstall) = 0;
 	virtual FResult								PurgeAllUnreferenced(EOnDemandInstallCasType CasType, bool bDefrag, const uint64* BytesToPurge = nullptr) = 0;
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) = 0;
 	virtual FResult								Verify() = 0;
 	virtual FResult								Flush(EOnDemandInstallCasType CasType) = 0;
 	virtual FResult								FlushLastAccess(const TStaticArray<bool, EOnDemandInstallCasType::Count>& bFlushCasLastAccess) = 0;
-	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes, TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty) = 0;
+	virtual void								UpdateLastAccess(TConstArrayView<FCasAddr> CasAddrs, TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty) = 0;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
 	virtual bool								IsCasEnabled(EOnDemandInstallCasType CasType) const = 0;
 };

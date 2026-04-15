@@ -2,6 +2,7 @@
 
 #include "Command.h"
 #include "Common.h"
+#include "Upload.h"
 
 #include "Algo/Find.h"
 #include "Containers/StringView.h"
@@ -12,7 +13,6 @@
 #include "IO/IoStore.h"
 #include "IO/IoStoreOnDemand.h"
 #include "IO/Serialization/OnDemandContainerToc.h"
-#include "Misc/Compression.h"
 #include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/KeyChainUtilities.h"
@@ -30,6 +30,9 @@
 
 namespace UE::IoStore::Tool
 {
+
+using FOnDemandTocWriter			= UE::IoStore::Serialization::FOnDemandTocWriter;
+using EOnDemandContainerEntryFlags	= UE::IoStore::Serialization::EOnDemandContainerEntryFlags;
 
 struct FChunkPluginStats : FJsonSerializable
 {
@@ -187,7 +190,7 @@ public:
 			<< RelativeDirectory
 			<< TEXT("/") << HashString.Left(2)
 			<< TEXT("/") << HashString
-			<< TEXT(".iochunk");
+			<< UE::IoStore::Serialization::FOnDemandFileExt::Partition;
 
 		if (UploadQueue.Enqueue(Key, Chunk) == false)
 		{
@@ -245,7 +248,7 @@ public:
 				<< TEXT("'");
 		}
 
-		Sb << TEXT("/") << HashString << TEXT(".iochunk");
+		Sb << TEXT("/") << HashString << UE::IoStore::Serialization::FOnDemandFileExt::Partition;
 
 		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileWriter(Sb.ToString()));
 
@@ -274,47 +277,6 @@ private:
 	FString OutputFolder;
 };
 
-////////////////////////////////////////////////////////////////////////////////
-
-static bool ShouldValidateChunk(FName CompressionFormat, uint64 ChunkRawSize)
-{
-	static TMap<FName, bool> ValidatedFormats;
-
-	if (!CompressionFormat.IsNone())
-	{
-		if (bool* bCachedResult = ValidatedFormats.Find(CompressionFormat))
-		{
-			if (*bCachedResult == false)
-			{
-				return false;
-			}
-		}
-		else
-		{
-			// Note that if IsFormatValid returns false it will log a message about it. This is one of the
-			// reasons we must make sure to only check once per format to avoid  log spam. The other reason
-			// is that the check is fairly slow.
-			bool bValid = FCompression::IsFormatValid(CompressionFormat);
-			ValidatedFormats.Add(CompressionFormat, bValid);
-
-			if (bValid == false)
-			{
-				UE_LOGF(LogIoStoreOnDemand, Display, "Skipping validation tests for chunks with the compression format '%ls'", *CompressionFormat.ToString())
-				return false;
-			}
-		}
-	}
-
-	const uint64 MaxChunkSize = 32 * 1024 * 1024;	// We do not want to validate any chunk that will decompress to more than 32 MiB
-													// as we don't want to use too much memory.
-	if (ChunkRawSize >= MaxChunkSize)
-	{
-		return false;
-	}
-
-	return true;
-}
-
 struct FChunkParams
 {
 	FChunkPluginSettings Settings;
@@ -323,8 +285,8 @@ struct FChunkParams
 	TUniquePtr<FChunkWriterInterface> ChunkWriter;
 	FString ChunksRelativeFolder;
 
-	bool bIgnoreContainerHeader;
-	bool bValidateChunks;
+	int32 MaxPartitionSize = 0;
+	bool bValidateChunks = false;
 };
 
 struct FChunkOutput
@@ -333,30 +295,18 @@ struct FChunkOutput
 	{
 		const TCHAR* ChunksDirectory = TEXT(""); // TODO: Should we be setting this to something?
 
-		InstallOnDemandToc.Header.Flags = static_cast<uint32>(EOnDemandTocFlags::InstallOnDemand);
-		InstallOnDemandToc.Header.HostGroupName = HostGroupName;
-		InstallOnDemandToc.Header.ChunksDirectory = ChunksDirectory;
-		InstallOnDemandToc.Meta.TargetPlatform = Platform;
-		InstallOnDemandToc.Meta.BuildVersion = BuildVersion;
+		InstallOnDemandToc.SetMetadata(BuildVersion, Platform);
+		InstallOnDemandToc.SetChunksDirectory(ChunksDirectory);
+		InstallOnDemandToc.SetHostGroup(HostGroupName);
 
-		StreamOnDemandToc.Header.Flags = static_cast<uint32>(EOnDemandTocFlags::StreamOnDemand);
-		StreamOnDemandToc.Header.HostGroupName = HostGroupName;
-		StreamOnDemandToc.Header.ChunksDirectory = ChunksDirectory;
-		StreamOnDemandToc.Meta.TargetPlatform = Platform;
-		StreamOnDemandToc.Meta.BuildVersion = BuildVersion;
+		StreamOnDemandToc.SetMetadata(BuildVersion, Platform);
+		StreamOnDemandToc.SetChunksDirectory(ChunksDirectory);
+		StreamOnDemandToc.SetHostGroup(HostGroupName);
 	}
 
-	void Reserve(int32 NumPotentialContainers, int32 NumPackageSets)
+	FOnDemandTocWriter& GetToc(EOnDemandContainerEntryFlags Flags)
 	{
-		InstallOnDemandToc.Containers.Reserve(NumPotentialContainers);
-		StreamOnDemandToc.Containers.Reserve(NumPotentialContainers);
-
-		FoundTagSets.Reserve(NumPackageSets);
-	}
-
-	FOnDemandToc& GetToc(EOnDemandTocFlags Flags)
-	{
-		if (EnumHasAnyFlags(Flags, EOnDemandTocFlags::InstallOnDemand))
+		if (EnumHasAnyFlags(Flags, EOnDemandContainerEntryFlags::InstallOnDemand))
 		{
 			return InstallOnDemandToc;
 		}
@@ -366,280 +316,96 @@ struct FChunkOutput
 		}
 	}
 
-	void SetTocsTimestamp(int64 Timestamp)
-	{
-		InstallOnDemandToc.Meta.EpochTimestamp = Timestamp;
-		StreamOnDemandToc.Meta.EpochTimestamp = Timestamp;
-	}
+	FOnDemandTocWriter InstallOnDemandToc;
+	FOnDemandTocWriter StreamOnDemandToc;
 
-	FOnDemandToc InstallOnDemandToc;
-	FOnDemandToc StreamOnDemandToc;
-
-	/* Tracks the packages found for each tag per container. Is only used for InstallOnDemandToc. */
-	TMap<FString, TArray<FOnDemandTocTagSetPackageList>> FoundTagSets;
 	/* The paths of the container files (.ucas, .utoc etc) that were chunked. */
 	TArray<FString> ContainerFilePaths;
 	/* Statistics about the chunking process. */
 	FChunkPluginStats Stats;
 };
 
-static int32 ChunkContainer(const FString& ContainerUTocPath, EOnDemandTocFlags TocFlags, const FChunkParams& Input, FChunkOutput& Output)
+static int32 ChunkContainer(const FString& ContainerUTocPath, EOnDemandContainerEntryFlags ContainerFlags, const FChunkParams& Input, FChunkOutput& Output)
 {
+	using namespace UE::IoStore::Tool::Upload;
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(ChunkPluginCommand::ChunkContainer);
 
 	check(Input.ChunkWriter.IsValid());
 
-	FIoStoreReader ContainerFileReader;
+	TConstArrayView<FString> FileNames(&ContainerUTocPath, 1);
+	TPagedArray<FContainerData> Containers;
+	const bool bIgnoreContainerFlags = true;
+	if (FIoStatus Status = LoadContainers(
+		FileNames,
+		Input.EncryptionKeys,
+		Containers,
+		bIgnoreContainerFlags); !Status.IsOk())
 	{
-		FIoStatus Status = ContainerFileReader.Initialize(*FPaths::ChangeExtension(ContainerUTocPath, TEXT("")), Input.EncryptionKeys);
-		if (!Status.IsOk())
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open container '%ls' for reading due to: %ls",
+			*ContainerUTocPath, *Status.ToString());
+		return -1;
+	}
+
+	if (Containers.IsEmpty())
+	{
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load container '%ls'", *ContainerUTocPath);
+		return -1;
+	}
+
+	const FTagSets& TagSets = Input.Settings.PackageSets;
+	if (EnumHasAnyFlags(ContainerFlags, EOnDemandContainerEntryFlags::InstallOnDemand) && !TagSets.IsEmpty())
+	{
+		// Can only create tag sets for containers with package information
+		if (Containers[0].Header.GetSize() > 0)
 		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open container '%ls' for reading due to: %ls", *ContainerUTocPath, *Status.ToString());
-			return -1;
+			if (FIoStatus Status = CreateTagSets(TagSets, Containers[0]); !Status.IsOk())
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to create tag set(s) for container '%ls' due to: %ls",
+						*ContainerUTocPath, *Status.ToString());
+				return -1;
+			}
 		}
 	}
 
 	UE_LOGF(LogIoStoreOnDemand, Display, "Processing container '%ls'", *ContainerUTocPath);
 
-	FOnDemandToc& OnDemandToc = Output.GetToc(TocFlags);
+	FOnDemandTocWriter& TocWriter = Output.GetToc(ContainerFlags);
 
-	const uint32 BlockSize = ContainerFileReader.GetCompressionBlockSize();
-	if (OnDemandToc.Header.BlockSize == 0)
+	auto WriteChunk = [&Input](FIoBuffer Chunk, const FIoHash& Hash) -> FIoStatus
 	{
-		OnDemandToc.Header.BlockSize = ContainerFileReader.GetCompressionBlockSize();
-	}
+		return Input.ChunkWriter->WriteChunk(Input.ChunksRelativeFolder, Chunk, Hash);
+	};
 
-	check(OnDemandToc.Header.BlockSize == ContainerFileReader.GetCompressionBlockSize());
-
-	const int32 ContainerIndex = OnDemandToc.Containers.AddDefaulted();
-	FOnDemandTocContainerEntry& ContainerEntry = OnDemandToc.Containers[ContainerIndex];
-	ContainerEntry.ContainerId = ContainerFileReader.GetContainerId();
-	ContainerEntry.ContainerName = FPaths::GetBaseFilename(ContainerUTocPath);
-
-	const bool bIsContainerEncrypted = EnumHasAnyFlags(ContainerFileReader.GetContainerFlags(), EIoContainerFlags::Encrypted);
-	if (bIsContainerEncrypted)
+	FChunkValidationSettings ValidationSettings
 	{
-		ContainerEntry.EncryptionKeyGuid = LexToString(ContainerFileReader.GetEncryptionKeyGuid());
-		ContainerEntry.ContainerFlags |= static_cast<uint8>(EIoContainerFlags::Encrypted);
-	}
+		.bValidate = Input.bValidateChunks,
+		.MaxRawChunkSize = 32 << 20
+	};
 
-	if (EnumHasAnyFlags(TocFlags, EOnDemandTocFlags::InstallOnDemand) && Input.Settings.PackageSets.Num() > 0)
+	TSet<FIoHash> ExistingChunks;
+	if (FIoStatus Status = UploadContainer(
+		Containers[0],
+		Input.EncryptionKeys,
+		Input.MaxPartitionSize,
+		ContainerFlags,
+		ExistingChunks,
+		MoveTemp(WriteChunk),
+		TocWriter,
+		ValidationSettings); !Status.IsOk())
 	{
-		TArray<FOnDemandTocTagSet> TagSets;
-
-		const FIoChunkId HeaderChunkId = CreateContainerHeaderChunkId(ContainerFileReader.GetContainerId());
-		TIoStatusOr<FIoBuffer> Status = ContainerFileReader.Read(HeaderChunkId, FIoReadOptions());
-		if (!Status.IsOk())
-		{
-			if (Status.Status().GetErrorCode() == EIoErrorCode::NotFound)
-			{
-				UE_LOGF(LogIoStoreOnDemand, Display, "No header chunk for container '%ls'", *ContainerUTocPath);
-			}
-			else
-			{
-				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read header chunk for container '%ls'", *ContainerUTocPath);
-				return -1;
-			}
-		}
-		else
-		{
-			FIoContainerHeader ContainerHeader;
-			FMemoryReaderView Ar(Status.ValueOrDie().GetView());
-			Ar << ContainerHeader;
-			Ar.Close();
-			if (Ar.IsError() || Ar.IsCriticalError())
-			{
-				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to deserialize header chunk for container '%ls'", *ContainerUTocPath);
-				return -1;
-			}
-
-			for (const TPair<FString, TArray<FString>>& Pair : Input.Settings.PackageSets)
-			{
-				const FString& Tag = Pair.Key;
-
-				FOnDemandTocTagSetPackageList TagSetPackageList;
-				TagSetPackageList.ContainerIndex = ContainerIndex;
-
-				for (const FString& Package : Pair.Value)
-				{
-					const FPackageId PackageId = FPackageId::FromName(FName(Package));
-					int32 PackageIndex = INDEX_NONE;
-					if (ContainerHeader.PackageIds.Find(PackageId, PackageIndex))
-					{
-						UE_LOGF(LogIoStoreOnDemand, Log, "Found package %ls for tag %ls in container %ls", *Package, *Tag, *ContainerUTocPath);
-						TagSetPackageList.PackageIndicies.Add(PackageIndex);
-					}
-				}
-
-				if (TagSetPackageList.PackageIndicies.Num() > 0)
-				{
-					Output.FoundTagSets.FindOrAdd(Tag).Add(MoveTemp(TagSetPackageList));
-				}
-			}
-		}
-	}
-
-	TArray<FIoStoreTocChunkInfo> ChunkInfos;
-	ContainerFileReader.EnumerateChunks([&ChunkInfos](FIoStoreTocChunkInfo&& Info)
-		{
-			ChunkInfos.Emplace(MoveTemp(Info));
-			return true;
-		});
-
-	UE_LOGF(LogIoStoreOnDemand, Display, "Serializing %d chunks", ChunkInfos.Num());
-
-	for (const FIoStoreTocChunkInfo& ChunkInfo : ChunkInfos)
-	{
-		const bool bDecrypt = false; // We do not want to decrypt the results. We will upload encrypted chunks and decrypt on the client
-		TIoStatusOr<FIoStoreCompressedReadResult> Status = ContainerFileReader.ReadCompressed(ChunkInfo.Id, FIoReadOptions(), bDecrypt);
-		if (!Status.IsOk())
-		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read container chunk, Container='%ls', Reason='%ls'",
-				*ContainerUTocPath, *Status.Status().ToString());
-			return -1;
-		}
-
-		FIoStoreCompressedReadResult ReadResult = Status.ConsumeValueOrDie();
-
-		const uint32 BlockOffset = ContainerEntry.BlockSizes.Num();
-		const uint32 BlockCount = ReadResult.Blocks.Num();
-		auto HashBuffer = [](const FIoStoreCompressedReadResult& ReadResult)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(HashBuffer);
-			return FIoHash::HashBuffer(ReadResult.IoBuffer.GetView());
-		};
-		const FIoHash ChunkHash = HashBuffer(ReadResult);
-		const FString HashString = LexToString(ChunkHash);
-
-		FMemoryView EncodedBlocks = ReadResult.IoBuffer.GetView();
-		uint64 RawChunkSize = 0;
-		uint64 EncodedChunkSize = 0;
-		FName CompressionFormat = NAME_None;
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(HashBlocks);
-			for (const FIoStoreCompressedBlockInfo& BlockInfo : ReadResult.Blocks)
-			{
-				check(Align(BlockInfo.CompressedSize, FAES::AESBlockSize) == BlockInfo.AlignedSize);
-				const uint64 EncodedBlockSize = BlockInfo.AlignedSize;
-				ContainerEntry.BlockSizes.Add(uint32(BlockInfo.CompressedSize));
-
-				FMemoryView EncodedBlock = EncodedBlocks.Left(EncodedBlockSize);
-				EncodedBlocks += EncodedBlock.GetSize();
-
-				check(((char*)EncodedBlock.GetData() + EncodedBlock.GetSize()) <= ((char*)ReadResult.IoBuffer.GetView().GetData() + ReadResult.IoBuffer.GetView().GetSize()));
-				FIoBlockHash Hash = FIoChunkEncoding::HashBlock(EncodedBlock);
-				ContainerEntry.BlockHashes.Add(Hash);
-
-				EncodedChunkSize += EncodedBlockSize;
-				RawChunkSize += BlockInfo.UncompressedSize;
-
-				if (BlockInfo.CompressionMethod != NAME_None)
-				{
-					CompressionFormat = BlockInfo.CompressionMethod;
-					if (OnDemandToc.Header.CompressionFormat.IsEmpty())
-					{
-						OnDemandToc.Header.CompressionFormat = BlockInfo.CompressionMethod.ToString();
-					}
-				}
-			}
-		}
-
-		if (EncodedChunkSize != ReadResult.IoBuffer.GetSize())
-		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "Chunk size mismatch, Container='%ls', ChunkId='%ls'",
-				*ContainerUTocPath, *LexToString(ChunkInfo.Id));
-			return -1;
-		}
-
-		// Additional validation to make sure that the chunks can be decrypted and decoded
-		if (Input.bValidateChunks && ShouldValidateChunk(CompressionFormat, RawChunkSize))
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(ValidateChunk);
-
-			FIoChunkDecodingParams DecodingParams;
-			DecodingParams.CompressionFormat = CompressionFormat;
-			DecodingParams.TotalRawSize = RawChunkSize;
-			DecodingParams.EncodedBlockSize = TConstArrayView<uint32>(ContainerEntry.BlockSizes.GetData() + BlockOffset, BlockCount);
-			DecodingParams.BlockHash = TConstArrayView<FIoBlockHash>(ContainerEntry.BlockHashes.GetData() + BlockOffset, BlockCount);
-
-			if (bIsContainerEncrypted)
-			{
-				const FAES::FAESKey* EncryptionKey = Input.EncryptionKeys.Find(ContainerFileReader.GetEncryptionKeyGuid());
-				if (EncryptionKey == nullptr)
-				{
-					UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find encryption key '%ls', Container='%ls", *LexToString(ContainerFileReader.GetEncryptionKeyGuid()), *ContainerUTocPath);
-					return -1;
-				}
-				DecodingParams.EncryptionKey = FMemoryView(EncryptionKey->Key, EncryptionKey->KeySize);
-			}
-
-			FIoBuffer OutputBuffer(RawChunkSize);
-			bool bDecoded = FIoChunkEncoding::Decode(DecodingParams, ReadResult.IoBuffer.GetView(), OutputBuffer.GetMutableView(), EIoDecodeFlags::None);
-			if (!bDecoded)
-			{
-				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to decode chunk from disk, Container='%ls', ChunkId='%ls'", *ContainerUTocPath, *LexToString(ChunkInfo.Id));
-				return -1;
-			}
-		}
-
-		FIoStatus WriteStatus = Input.ChunkWriter->WriteChunk(Input.ChunksRelativeFolder, ReadResult.IoBuffer, ChunkHash);
-		if (WriteStatus.IsOk() == false)
-		{
-			UE_LOGF(LogIoStoreOnDemand, Error, "%ls", *WriteStatus.ToString());
-			return -1;
-		}
-
-		FOnDemandTocEntry& TocEntry = ContainerEntry.Entries.AddDefaulted_GetRef();
-		TocEntry.ChunkId = ChunkInfo.Id;
-		TocEntry.Hash = ChunkHash;
-		TocEntry.RawSize = RawChunkSize;
-		TocEntry.EncodedSize = EncodedChunkSize;
-		TocEntry.BlockOffset = BlockOffset;
-		TocEntry.BlockCount = BlockCount;
-
-		if (EnumHasAnyFlags(TocFlags, EOnDemandTocFlags::InstallOnDemand))
-		{
-			Output.Stats.IADChunksSize += EncodedChunkSize;
-		}
-		else
-		{
-			Output.Stats.IASChunksSize += EncodedChunkSize;
-		}
-	}
-
-	if (Input.bIgnoreContainerHeader)
-	{
-		UE_LOGF(LogIoStoreOnDemand, Display, "Ignoring container header for '%ls'", *ContainerUTocPath)
-	}
-	else
-	{
-		const bool bDecrypt = false;
-		const FIoChunkId ChunkId = CreateContainerHeaderChunkId(ContainerFileReader.GetContainerId());
-		TIoStatusOr<FIoStoreCompressedReadResult> ReadResult = ContainerFileReader.ReadCompressed(ChunkId, FIoReadOptions(), bDecrypt);
-		if (ReadResult.IsOk())
-		{
-			const FIoBuffer& Chunk = ReadResult.ValueOrDie().IoBuffer;
-			ContainerEntry.Header = MakeArrayView<const uint8>(Chunk.GetData(), static_cast<int32>(Chunk.GetSize()));
-		}
-		else
-		{
-			const EIoErrorCode Err = ReadResult.Status().GetErrorCode();
-			if (Err != EIoErrorCode::UnknownChunkID && Err != EIoErrorCode::NotFound)
-			{
-				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to read container header, reason '%ls'", *ReadResult.Status().ToString())
-					return -1;
-			}
-		}
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to process container '%ls' due to: %ls",
+			*ContainerUTocPath, *Status.ToString());
+		return -1;
 	}
 
 	Output.ContainerFilePaths.Add(ContainerUTocPath);						// .utoc
-	ContainerFileReader.GetContainerFilePaths(Output.ContainerFilePaths);	// .ucas
+	Containers[0].Reader->GetContainerFilePaths(Output.ContainerFilePaths);	// .ucas
 
 	return 0;
 }
 
-int32 WriteOnDemandToc(EOnDemandTocFlags TocFlags, FOnDemandToc& OnDemandToc, const FString& ContainerName, const FString& OutputFolder, FChunkPluginStats& OutStats)
+int32 WriteOnDemandToc(EOnDemandContainerEntryFlags TocFlags, FOnDemandTocWriter& OnDemandToc, const FString& ContainerName, const FString& OutputFolder, FChunkPluginStats& OutStats)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ChunkPluginCommand::WriteOnDemandToc);
 
@@ -650,8 +416,7 @@ int32 WriteOnDemandToc(EOnDemandTocFlags TocFlags, FOnDemandToc& OnDemandToc, co
 
 	const FString TocPath = OutputFolder / Filename;
 
-	UE::IoStore::Serialization::FOnDemandTocWriter Writer;
-	TIoStatusOr<uint64> Status = Writer.Write(OnDemandToc, TocPath);
+	TIoStatusOr<uint64> Status = OnDemandToc.Write(TocPath);
 	if (!Status.IsOk())
 	{
 		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to serialize on-demand container TOC '%ls', reason: %ls", *TocPath, *Status.Status().ToString());
@@ -660,7 +425,7 @@ int32 WriteOnDemandToc(EOnDemandTocFlags TocFlags, FOnDemandToc& OnDemandToc, co
 
 	const uint64 TocSize = Status.ConsumeValueOrDie();
 
-	if (EnumHasAnyFlags(TocFlags, EOnDemandTocFlags::InstallOnDemand))
+	if (EnumHasAnyFlags(TocFlags, EOnDemandContainerEntryFlags::InstallOnDemand))
 	{
 		OutStats.IADTocSize += TocSize;
 	}
@@ -690,8 +455,8 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	FString SettingsFile				= FString(Context.Get<FStringView>(TEXT("-SettingsFile"), FString()));
 	FString OutputStatsJson				= FString(Context.Get<FStringView>(TEXT("-OutputStatsJson"), FString()));
 	const FString HostGroupName			= FString(Context.Get<FStringView>(TEXT("-HostGroupName"), FString()));
+	int32 PartitionSize					= Context.Get<int32>(TEXT("-MaxPartitionSize"), Upload::FUploadSettings::DefaultPartitionSize);
 
-	const bool bIgnoreContainerHeader	= Context.Get<bool>(TEXT("-IgnoreContainerHeader"), false);
 	const bool bSupportInstalledContainers = !Context.Get<bool>(TEXT("-SkipInstallOnDemand"), false);
 	const bool bSupportStreamingContainers = !Context.Get<bool>(TEXT("-SkipStreamOnDemand"), false);
 
@@ -725,13 +490,12 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	UE_LOGF(LogIoStoreOnDemand, Display, "\tOutputStatsJson: %ls", *OutputStatsJson);
 	UE_LOGF(LogIoStoreOnDemand, Display, "\tIncludeSigPak: %ls", bIncludeSigPak ? TEXT("true") : TEXT("false"));
 	UE_LOGF(LogIoStoreOnDemand, Display, "\tDeleteContainerFiles: %ls", bDeleteContainerFiles ? TEXT("true") : TEXT("false"));
-	UE_LOGF(LogIoStoreOnDemand, Display, "\tIgnoreContainerHeader: %ls", bIgnoreContainerHeader ? TEXT("true") : TEXT("false"));
 	UE_LOGF(LogIoStoreOnDemand, Display, "\tValidateChunks: %ls", bValidateChunks ? TEXT("true") : TEXT("false"));
 
 	FChunkParams Input;
 	Input.ChunksRelativeFolder = ChunksRelativeFolder;
-	Input.bIgnoreContainerHeader = bIgnoreContainerHeader;
 	Input.bValidateChunks = bValidateChunks;
+	Input.MaxPartitionSize = FMath::Clamp(PartitionSize, 0, Upload::FUploadSettings::MaxPartitionSize);
 
 	IFileManager& FileMgr = IFileManager::Get();
 
@@ -774,7 +538,6 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	}
 
 	FChunkOutput Output(HostGroupName, Platform, BuildVersion);
-	Output.Reserve(ContainerFilenames.Num(), Input.Settings.PackageSets.Num());
 
 	for (const FString& Filename : ContainerFilenames)
 	{
@@ -783,15 +546,15 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 		// TODO: At the moment the only way we can identify an OnDemand container is by the name. Might be better to pass this info into the tool
 		const bool bIsStreamOnDemandContainer = FullPath.Contains(TEXT("OnDemand"));
 
-		EOnDemandTocFlags ContainerFlags = EOnDemandTocFlags::None;
+		EOnDemandContainerEntryFlags ContainerFlags = EOnDemandContainerEntryFlags::None;
 
 		if (bSupportStreamingContainers && bIsStreamOnDemandContainer)
 		{
-			ContainerFlags = EOnDemandTocFlags::StreamOnDemand;
+			ContainerFlags = EOnDemandContainerEntryFlags::StreamOnDemand;
 		}
 		else if (bSupportInstalledContainers && !bIsStreamOnDemandContainer)
 		{
-			ContainerFlags = EOnDemandTocFlags::InstallOnDemand;
+			ContainerFlags = EOnDemandContainerEntryFlags::InstallOnDemand;
 		}
 		else
 		{
@@ -802,19 +565,6 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 		if (int32 Result = ChunkContainer(FullPath, ContainerFlags, Input, Output); Result < 0)
 		{
 			return Result;
-		}
-	}
-
-	check(bSupportInstalledContainers || Output.FoundTagSets.IsEmpty());
-
-	if (bSupportInstalledContainers)
-	{
-		Output.InstallOnDemandToc.TagSets.Reserve(Output.FoundTagSets.Num());
-		for (TPair<FString, TArray<FOnDemandTocTagSetPackageList>>& Pair : Output.FoundTagSets)
-		{
-			FOnDemandTocTagSet& TocTagSet = Output.InstallOnDemandToc.TagSets.Emplace_GetRef();
-			TocTagSet.Tag = Pair.Key;
-			TocTagSet.Packages = MoveTemp(Pair.Value);
 		}
 	}
 
@@ -843,25 +593,22 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 		UE_LOGF(LogIoStoreOnDemand, Warning, "Adding additional file(s) to the on-demand container TOC is no longer supported");
 	}
 
-	const int64 Timestamp = FDateTime::UtcNow().ToUnixTimestamp();
 	// todo, we actually want the .uondemandtoc files in the base directory
 	// const FString TocPath = OutputFolder / Filename; // like this yo
 	const FString OnDemandTocOutputFolder = OutputFolder / IoStoreRelativeFolder;
 
-	Output.SetTocsTimestamp(Timestamp);
-
-	if (bSupportInstalledContainers && !Output.InstallOnDemandToc.Containers.IsEmpty())
+	if (bSupportInstalledContainers && !Output.InstallOnDemandToc.IsEmpty())
 	{
-		if (int32 Result = WriteOnDemandToc(EOnDemandTocFlags::InstallOnDemand, Output.InstallOnDemandToc, OnDemandTocName, OnDemandTocOutputFolder, Output.Stats); Result < 0)
+		if (int32 Result = WriteOnDemandToc(EOnDemandContainerEntryFlags::InstallOnDemand, Output.InstallOnDemandToc, OnDemandTocName, OnDemandTocOutputFolder, Output.Stats); Result < 0)
 		{
 			return Result;
 		}
 	}
 
-	if (bSupportStreamingContainers && !Output.StreamOnDemandToc.Containers.IsEmpty())
+	if (bSupportStreamingContainers && !Output.StreamOnDemandToc.IsEmpty())
 	{
 		// TODO: Improve how we choose the name here.
-		if (int32 Result = WriteOnDemandToc(EOnDemandTocFlags::StreamOnDemand, Output.StreamOnDemandToc, OnDemandTocName + TEXT("ondemand"), OnDemandTocOutputFolder, Output.Stats); Result < 0)
+		if (int32 Result = WriteOnDemandToc(EOnDemandContainerEntryFlags::StreamOnDemand, Output.StreamOnDemandToc, OnDemandTocName + TEXT("ondemand"), OnDemandTocOutputFolder, Output.Stats); Result < 0)
 		{
 			return Result;
 		}
@@ -964,9 +711,9 @@ static FCommand ChunkPluginCommand(
 		TArgument<bool>(TEXT("-KeepContainerFiles"),		TEXT("Should we keep the container files after processing them.")),
 		TArgument<bool>(TEXT("-SkipStreamOnDemand"),		TEXT("Do not chunk any stream on-demand containers")),
 		TArgument<bool>(TEXT("-SkipInstallOnDemand"),		TEXT("Do not chunk any install on-demand containers")),
-		TArgument<bool>(TEXT("-IgnoreContainerHeader"),		TEXT("Ignore the container header?")),
 		TArgument<FStringView>(TEXT("-BucketPrefix"),		TEXT("Path to prefix to bucket objects")),
 		TArgument<int32>(TEXT("-MaxConcurrentUploads"),		TEXT("Number of simultaneous uploads")),
+		TArgument<int32>(TEXT("-MaxPartitionSize"),			TEXT("Max partition size in bytes.")),
 		TArgument<bool>(TEXT("-ValidateChunks"),			TEXT("Runs additional validation on chunks after they are read from the container and before they are written out")),
 		S3Arguments,
 	}
