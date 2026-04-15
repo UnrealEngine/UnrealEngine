@@ -159,7 +159,8 @@ void UReflectionCaptureComponent::PropagateLightingScenarioChange()
 	{
 		ReregisterComponent();
 	}
-	else
+
+	if (!IsMobilePlatform(ShaderPlatform) || MobileForwardEnableClusteredReflections(ShaderPlatform))
 	{
 		// GetMapBuildData has changed, re-upload
 		MarkDirtyForRecaptureOrUpload();
