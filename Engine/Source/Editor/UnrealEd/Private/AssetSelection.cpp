@@ -805,7 +805,26 @@ namespace AssetUtil
 		else if (Operation->IsOfType<FAssetDragDropOp>())
 		{
 			TSharedPtr<const FAssetDragDropOp> DragDropOp = StaticCastSharedPtr<const FAssetDragDropOp>(Operation);
-			DroppedAssetData.Append(DragDropOp->GetAssets());
+
+			if (!DragDropOp->RefreshedAssetData.IsSet())
+			{
+				TArray<FAssetData> Refreshed;
+				if (IAssetRegistry* Registry = IAssetRegistry::Get())
+				{
+					for (const FAssetData& OriginalData : DragDropOp->GetAssets())
+					{
+						FAssetData RegistryData = Registry->GetAssetByObjectPath(OriginalData.GetSoftObjectPath());
+						Refreshed.Add(RegistryData.IsValid() ? MoveTemp(RegistryData) : OriginalData);
+					}
+				}
+				else
+				{
+					Refreshed = DragDropOp->GetAssets();
+				}
+				DragDropOp->RefreshedAssetData = MoveTemp(Refreshed);
+			}
+
+			DroppedAssetData.Append(DragDropOp->RefreshedAssetData.GetValue());
 		}
 
 		return DroppedAssetData;
