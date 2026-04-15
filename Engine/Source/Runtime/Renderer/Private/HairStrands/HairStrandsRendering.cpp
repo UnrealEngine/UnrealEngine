@@ -8,6 +8,7 @@
 #include "RenderGraphUtils.h"
 #include "HairStrands/HairStrandsMacroGroup.h"
 #include "RenderCurveSceneExtension.h"
+#include "MegaLights/MegaLightsInternal.h"
 #include "SceneViewState.h"
 
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -18,6 +19,8 @@ void AddRenderCurveRasterPipeline(
 	const TArray<FViewInfo>& Views,
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthTexture);
+
+bool IsHairVisibilityUpdateSceneHZBEnabled();
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
@@ -200,7 +203,8 @@ void RenderHairBasePass(
 	FScene* Scene,
 	const FSceneTextures& SceneTextures,
 	TArray<FViewInfo>& Views,
-	FInstanceCullingManager& InstanceCullingManager)
+	FInstanceCullingManager& InstanceCullingManager,
+	TSharedPtr<FMegaLightsFrameTemporaries> MegaLightsContext)
 {
 	for (FViewInfo& View : Views)
 	{
@@ -241,6 +245,13 @@ void RenderHairBasePass(
 				HairStrands::DrawCustomDepth(GraphBuilder, View, View.ViewRect, SceneTextures.CustomDepth.Depth);
 			}
 		}
+	}
+
+	// Megalights registers early Scene.HZB / Scene.ClosestHZB into FMegaLightsParameters. When IsHairVisibilityUpdateSceneHZBEnabled() is enabled, 
+	// new scene HZB textures are created. The Megalights context needs to be patched with these new HZB texture
+	if (MegaLightsContext && IsHairVisibilityUpdateSceneHZBEnabled())
+	{
+		MegaLightsContext->UpdateHZB();
 	}
 }
 

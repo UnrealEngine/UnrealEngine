@@ -178,6 +178,9 @@ static FAutoConsoleVariableRef CVarHairStrandsTileCompaction(TEXT("r.HairStrands
 static int32 GHairStrandsHWSWClassifaction = 0;
 static FAutoConsoleVariableRef CVarHairStrandsHWSWClassifaction(TEXT("r.HairStrands.Visibility.HWSWClassifaction"), GHairStrandsHWSWClassifaction, TEXT("Enables classifying hair segments to be rasterized with a hardware rasterizer or a software rasterizer."));
 
+int32 GHairVisibilityUpdateSceneHZB = 0;
+static FAutoConsoleVariableRef CVarHairVisibilityUpdateSceneHZB(TEXT("r.HairStrands.Visibility.UpdateSceneHZB"), GHairVisibilityUpdateSceneHZB, TEXT("Update scene HZB with hair data (experimental)."));
+
 /////////////////////////////////////////////////////////////////////////////////////////
 
 namespace HairStrandsVisibilityInternal
@@ -394,6 +397,11 @@ float GetHairStrandsFullCoverageThreshold()
 uint32 GetHairStrandsIntCoverageThreshold()
 {
 	return 1000u;
+}
+
+bool IsHairVisibilityUpdateSceneHZBEnabled()
+{
+	return GHairVisibilityUpdateSceneHZB > 0;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2952,7 +2960,7 @@ static FRDGTextureRef AddHairLightChannelMaskPass(
 
 static void AddHairMaterialDataPatchPass(
 	FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
+	FViewInfo& View,
 	const FHairStrandsTiles& TileData,
 	const FRDGTextureRef& CoverageTexture,
 	const FRDGTextureRef& HairSampleOffset,
@@ -3000,6 +3008,22 @@ static void AddHairMaterialDataPatchPass(
 		OutColorTexture,
 		OutDepthTexture,
 		OutLightChannelMask);
+
+	if (IsHairVisibilityUpdateSceneHZBEnabled())
+	{
+		BuildHZB(
+			GraphBuilder,
+			OutDepthTexture,
+			/* VisBufferTexture = */ nullptr,
+			View.ViewRect,
+			View.GetFeatureLevel(),
+			View.GetShaderPlatform(),
+			TEXT("HZBHairClosest"),
+			&View.ClosestHZB,
+			TEXT("HZBHairFurthest"),
+			&View.HZB
+		);
+	}
 }
 
 static void AddHairOnlyDepthPass(

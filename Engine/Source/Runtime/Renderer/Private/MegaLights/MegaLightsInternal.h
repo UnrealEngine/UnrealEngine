@@ -454,6 +454,8 @@ public:
 	void SetFrontLayerTranslucencyData(const FFrontLayerTranslucencyData& InFrontLayerTranslucencyData);
 	bool HasFrontLayerTranslucencyData() const;
 
+	void UpdateHZB();
+
 private:
 	bool IsAsyncComputeAllowed() const;
 
@@ -642,4 +644,6 @@ struct FMegaLightsFrameTemporaries
 	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContextsHairStrands;
 	TArray<FMegaLightsViewContext, SceneRenderingAllocator> ViewContextsFrontLayerTranslucency;
 	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer;
+
+	void UpdateHZB();
 };
