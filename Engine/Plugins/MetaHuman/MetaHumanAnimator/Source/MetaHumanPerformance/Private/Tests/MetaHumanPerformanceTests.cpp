@@ -17,6 +17,7 @@
 #include "Modules/ModuleManager.h"
 #include "Runtime/Engine/Classes/Animation/Skeleton.h"
 #include "Runtime/Engine/Classes/Animation/AnimSequence.h"
+#include "Animation/IAnimationSequenceCompiler.h"
 
 
 // The threshold is selected to address a hardware related difference
@@ -180,6 +181,10 @@ bool FMetaHumanPerformanceExportAnimationSequenceTest::RunTest(const FString& In
 	// Clean up anim sequence
 	ON_SCOPE_EXIT
 	{
+		// Wait for any in-flight async compression tasks to complete before cleanup,
+		// otherwise GC can collect the AnimSequence while compression is still running
+		UE::Anim::IAnimSequenceCompilingManager::FinishCompilation(MakeArrayView(&ExportedAnimSequence, 1));
+
 		// Notify the asset registry
 		FAssetRegistryModule::AssetDeleted(ExportedAnimSequence);
 	
@@ -223,6 +228,10 @@ bool FMetaHumanPerformanceExportAnimationSequenceTest::RunTest(const FString& In
 	// Clean up anim sequence
 	ON_SCOPE_EXIT
 	{
+		// Wait for any in-flight async compression tasks to complete before cleanup,
+		// otherwise GC can collect the AnimSequence while compression is still running
+		UE::Anim::IAnimSequenceCompilingManager::FinishCompilation(MakeArrayView(&ExportedWithKeyReductionAnimSequence, 1));
+
    		//Notify the asset registry
    		FAssetRegistryModule::AssetDeleted(ExportedWithKeyReductionAnimSequence);
 		
