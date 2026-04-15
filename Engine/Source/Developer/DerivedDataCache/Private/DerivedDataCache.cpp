@@ -827,10 +827,6 @@ public:
 		return true;
 	}
 
-	void NotifyBootComplete() override
-	{
-	}
-
 	void AddToAsyncCompletionCounter(int32 Addend) override
 	{
 		Backend->AddToAsyncCompletionCounter(Addend);
@@ -861,11 +857,6 @@ public:
 	virtual const TCHAR* GetDefaultGraphName() const override
 	{
 		return Backend->GetDefaultGraphName();
-	}
-
-	void GetDirectories(TArray<FString>& OutResults) override
-	{
-		Backend->GetDirectories(OutResults);
 	}
 
 	virtual bool IsFinished() const override
@@ -909,10 +900,12 @@ public:
 	}
 
 	/** Get event delegate for data cache notifications */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 	virtual FOnDDCNotification& GetDDCNotificationEvent()
 	{
 		return DDCNotificationEvent;
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 	ICache* GetCache() const
 	{
@@ -947,8 +940,10 @@ private:
 	/** Map of handle to pending task **/
 	TMap<uint32, TUniquePtr<FLegacyFetchOrBuildTask>> PendingTasks;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
 	/** Cache notification delegate */
 	FOnDDCNotification DDCNotificationEvent;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 };
 
 void CreateCache(ICache*& OutCache, FDerivedDataCacheInterface*& OutLegacyCache)

@@ -45,8 +45,7 @@ static FString UnsafeProjectPlatformExtensionDir()
 }
 
 FNetworkPlatformFile::FNetworkPlatformFile()
-	: bHasLoadedDDCDirectories(false)
-	, InnerPlatformFile(NULL)
+	: InnerPlatformFile(NULL)
 	, bIsUsable(false)
 	, FileServerPort(0)
 	, ConnectionFlags(EConnectionFlags::None)
@@ -1380,7 +1379,7 @@ void FNetworkPlatformFile::MakeStandardNetworkFilename(FString& Filename)
 	Filename.RemoveFromEnd(NetworkPlatformFileEndChop, ESearchCase::CaseSensitive);
 }
 
-bool FNetworkPlatformFile::IsInLocalDirectoryUnGuarded(const FString& Filename)
+bool FNetworkPlatformFile::IsInLocalDirectory(const FString& Filename)
 {
 	// cache the directory of the input file
 	FString Directory = FPaths::GetPath(Filename);
@@ -1396,38 +1395,6 @@ bool FNetworkPlatformFile::IsInLocalDirectoryUnGuarded(const FString& Filename)
 
 	// if not local, talk to the server
 	return false;
-}
-
-bool FNetworkPlatformFile::IsInLocalDirectory(const FString& Filename)
-{
-	if (!bHasLoadedDDCDirectories)
-	{
-		// need to be careful here to avoid initializing the DDC from the wrong thread or using LocalDirectories while it is being initialized
-		FScopeLock ScopeLock(&LocalDirectoriesCriticalSection);
-
-		if (IsInGameThread() && GConfig && GConfig->IsReadyForUse())
-		{
-			// one time DDC directory initialization
-			// add any DDC directories to our list of local directories (local = inner platform file, it may
-			// actually live on a server, but it will use the platform's file system)
-			if (GetDerivedDataCache())
-			{
-				TArray<FString> DdcDirectories;
-
-				GetDerivedDataCacheRef().GetDirectories(DdcDirectories);
-
-				LocalDirectories.Append(DdcDirectories);
-			}
-
-			FPlatformMisc::MemoryBarrier();
-			bHasLoadedDDCDirectories = true;
-		}
-
-		return IsInLocalDirectoryUnGuarded(Filename);
-	}
-
-	// once the DDC is initialized, we don't need to lock a critical section anymore
-	return IsInLocalDirectoryUnGuarded(Filename);
 }
 
 void FNetworkPlatformFile::PerformHeartbeat()

@@ -123,7 +123,6 @@ protected:
 		WritePakCache = nullptr;
 		Hierarchy = nullptr;
 		ReadPakCache.Empty();
-		Directories.Empty();
 		ActiveGraphName.Empty();
 	}
 
@@ -413,11 +412,6 @@ private:
 	virtual bool AnyAsyncRequestsRemaining() override
 	{
 		return AddToAsyncTaskCounter(0) > 0;
-	}
-
-	virtual void GetDirectories(TArray<FString>& OutResults) override
-	{
-		OutResults = Directories;
 	}
 
 protected:
@@ -727,9 +721,6 @@ private:
 	ICacheStoreOwner* Hierarchy = nullptr;
 	/** Support for multiple read only pak files. */
 	TArray<IPakFileCacheStore*> ReadPakCache;
-
-	/** List of directories used by the DDC */
-	TArray<FString> Directories;
 
 	/** Whether a shared cache is in use */
 	bool bUsingSharedDDC = false;

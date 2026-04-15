@@ -7,7 +7,6 @@
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
-#include "IDerivedDataCacheNotifications.h"
 
 #define UE_API DERIVEDDATAEDITOR_API
 
@@ -53,7 +52,6 @@ private:
 
 	TSharedPtr<SWindow>	SettingsWindow;
 	TSharedPtr<SDerivedDataCacheSettingsDialog> SettingsDialog;
-	TUniquePtr<IDerivedDataCacheNotifications>	DerivedDataCacheNotifications;
 };
 
 
