@@ -55,7 +55,9 @@ public class MetaHumanDefaultEditorPipeline : ModuleRules
 			"SkeletalMeshUtilitiesCommon",
 			"ImageCore",
 			"MeshBoneReduction",
-			"MeshUtilities"
+			"MeshUtilities",
+			"EditorWidgets",
+			"PropertyEditor"
 		});
 	}
 }
