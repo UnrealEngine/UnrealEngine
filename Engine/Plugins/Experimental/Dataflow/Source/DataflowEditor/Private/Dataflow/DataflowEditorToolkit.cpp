@@ -48,6 +48,7 @@
 #include "Dataflow/DataflowSelectionView.h"
 #include "Dataflow/DataflowOutputLog.h"
 #include "Dataflow/DataflowPath.h"
+#include "DataflowEditorTools/DataflowPropertyGizmoManager.h"
 #include "Dataflow/DataflowSimulationManager.h"
 #include "Dataflow/DataflowSimulationNodes.h"
 #include "Chaos/CacheCollection.h"
@@ -823,6 +824,15 @@ bool FDataflowEditorToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReaso
 /** Called when this toolkit is being closed */
 void FDataflowEditorToolkit::OnClose()
 {
+	// Tear down property gizmos before the mode's tools context is destroyed.
+	if (PropertyGizmoManager && PropertyGizmoManager->HasActiveGizmos())
+	{
+		if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
+		{
+			PropertyGizmoManager->Teardown(DataflowMode->GetInteractiveToolsContext()->ToolManager);
+		}
+	}
+
 	// Give any active modes a chance to shutdown while the toolkit host is still alive
 	// This is super important to do, otherwise currently opened tabs won't be marked as "closed".
 	// This results in tabs not being properly recycled upon reopening the editor and tab
@@ -835,6 +845,8 @@ void FDataflowEditorToolkit::OnClose()
 void FDataflowEditorToolkit::PostInitAssetEditor()
 {
 	FBaseCharacterFXEditorToolkit::PostInitAssetEditor();
+
+	PropertyGizmoManager = NewObject<UDataflowPropertyGizmoManager>();
 	
 	auto SetCommonViewportClientOptions = [](FEditorViewportClient* Client)
 	{
@@ -1777,6 +1789,12 @@ void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent&
 			GraphEditor->NotifyGraphChanged();
 		}
 	}
+
+	// Keep viewport gizmos in sync with the updated property values.
+	if (PropertyGizmoManager)
+	{
+		PropertyGizmoManager->SyncGizmosFromNodeProperties();
+	}
 }
 
 void FDataflowEditorToolkit::OnDataflowAssetChanged()
@@ -1975,19 +1993,21 @@ void FDataflowEditorToolkit::OnNodeSelectionChanged(const TSet<UObject*>& InNewS
 	UpdateViewsFromNode(NewSelectedNode);
 
 
-	// Check if the current view mode can render the selected node. If not, try to find a view mode that can. 
+	// Check if the current view mode can render the selected node. If not, try to find a view mode that can.
 	if (DataflowMode)
 	{
 		DataflowMode->SetConstructionViewModeForNode(NewSelectedNode);
 		DataflowMode->SetPendingNodeSelectionChanged(false);
 
-		// if we have one single element selected, start the associated tool 
+		// if we have one single element selected, start the associated tool
 		if (bSingleSelectionChanged && SelectedDataflowNodes.Num() == 1)
 		{
 			// Start the corresponding tool
 			DataflowMode->StartToolForSelectedNode(NewSelectedNode);
 		}
 	}
+
+	UpdateGizmos();
 }
 
 bool FDataflowEditorToolkit::IsGraphDirty() const
@@ -3420,6 +3440,7 @@ FLinearColor FDataflowEditorToolkit::GetWorldCentricTabColorScale() const
 void FDataflowEditorToolkit::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	Collector.AddReferencedObjects(SelectedDataflowNodes);
+	Collector.AddReferencedObject(PropertyGizmoManager);
 	//Collector.AddReferencedObject(PrimarySelection);
 	if(ConstructionScene)
 	{
@@ -3434,6 +3455,37 @@ void FDataflowEditorToolkit::AddReferencedObjects(FReferenceCollector& Collector
 const FString& FDataflowEditorToolkit::GetDebugDrawOverlayString() const
 {
 	return DebugDrawOverlayString;
+}
+
+void FDataflowEditorToolkit::OnConstructionViewModeChanged(const UE::Dataflow::IDataflowConstructionViewMode* NewConstructionViewMode)
+{
+	UpdateGizmos();
+}
+
+void FDataflowEditorToolkit::UpdateGizmos()
+{
+	// Update property gizmos whenever the view is updated
+	if (PropertyGizmoManager)
+	{
+		bool bCanDisplayGizmo = false;
+		if (UDataflowEditorMode* const DataflowMode = Cast<UDataflowEditorMode>(EditorModeManager->GetActiveScriptableMode(UDataflowEditorMode::EM_DataflowEditorModeId)))
+		{
+			if (const UE::Dataflow::IDataflowConstructionViewMode* const ConstructionViewMode = DataflowMode->GetConstructionViewMode())
+			{
+				bCanDisplayGizmo = ConstructionViewMode->CanDisplayGizmo();
+			}
+
+			UInteractiveToolManager* ToolManager = DataflowMode->GetInteractiveToolsContext()->ToolManager;
+			PropertyGizmoManager->Teardown(ToolManager);
+			if (bCanDisplayGizmo)
+			{
+				if (SelectedDataflowNodes.Num() == 1)
+				{
+					PropertyGizmoManager->Setup(ToolManager, *SelectedDataflowNodes.begin());
+				}
+			}
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

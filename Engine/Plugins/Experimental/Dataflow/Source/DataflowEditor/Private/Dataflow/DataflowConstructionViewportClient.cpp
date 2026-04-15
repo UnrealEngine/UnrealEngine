@@ -430,6 +430,11 @@ void FDataflowConstructionViewportClient::SetConstructionViewMode(const UE::Data
 	bDrawAxes = ConstructionViewMode->IsPerspective();
 	//EngineShowFlags.SetGrid(ConstructionViewMode->IsPerspective());
 
+	if (TSharedPtr<FDataflowEditorToolkit> DataflowEditorToolkit = DataflowEditorToolkitPtr.Pin())
+	{
+		DataflowEditorToolkit->OnConstructionViewModeChanged(ConstructionViewMode);
+	}
+
 	Invalidate();
 }
 
