@@ -8,6 +8,7 @@
 
 namespace UE::MovieScene
 {
+	UE_DEFINE_MOVIESCENE_PLAYBACK_CAPABILITY(FMovieSceneAudioRecordingCapability)
 
 FSharedPlaybackState::FSharedPlaybackState(UMovieSceneEntitySystemLinker* InLinker)
 	: WeakLinker(InLinker)

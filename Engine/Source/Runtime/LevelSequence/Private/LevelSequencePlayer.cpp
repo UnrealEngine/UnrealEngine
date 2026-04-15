@@ -278,6 +278,7 @@ void ULevelSequencePlayer::InitializeLevelSequenceRootInstance(TSharedRef<UE::Mo
 {
 	NewSharedPlaybackState->SetOrAddCapabilityRaw<FMovieSceneSpawnRegister>(SpawnRegister.Get());
 	NewSharedPlaybackState->SetOrAddCapabilityRaw<FCameraCutPlaybackCapability>((FCameraCutPlaybackCapability*)this);
+	NewSharedPlaybackState->SetOrAddCapability<UE::MovieScene::FMovieSceneAudioRecordingCapability>(); // constructs inline in NewSharedPlaybackState
 }
 
 void ULevelSequencePlayer::TakeFrameSnapshot(FLevelSequencePlayerSnapshot& OutSnapshot) const
