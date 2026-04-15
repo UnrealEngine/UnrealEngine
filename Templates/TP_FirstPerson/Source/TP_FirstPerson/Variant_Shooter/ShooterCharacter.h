@@ -66,6 +66,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Team")
 	FName DeathTag = FName("Dead");
 
+	/** Tag to pass to weapons and projectiles to identify their AI perception noise as player-generated */
+	UPROPERTY(EditAnywhere, Category="Tags")
+	FName PlayerTag = FName("Player");
+
 	/** List of weapons picked up by the character */
 	TArray<AShooterWeapon*> OwnedWeapons;
 
