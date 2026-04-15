@@ -73,6 +73,54 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 
 }
 
+void FMeshImportTaskRunner::StartAlignToTargetMesh(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
+	const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
+	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
+	const FConformTargetParams& InConformTargetParams)
+{
+	TWeakPtr<FMeshImportTaskRunner> WeakTaskRunnerPtr = AsWeak();
+	if (TSharedPtr<FMeshImportTaskRunner> ThisTaskRunner = WeakTaskRunnerPtr.Pin())
+	{
+		ThisTaskRunner->bSuccess = true;
+		ThisTaskRunner->bCancelled = false;
+	}
+
+	// Take copy of body and face states
+	BodyState = MakeShared<FMetaHumanCharacterBodyIdentity::FState>(*InBodyState);
+	FaceState = MakeShared<FMetaHumanCharacterIdentity::FState>(*InFaceState);
+
+	// Set body state to evaluate pose
+	BodyState->SetEvaluatePose(true);
+
+	TargetMeshKey = InTargetMeshKey;
+
+	Async(EAsyncExecution::ThreadPool, [WeakTaskRunnerPtr, InConformTargetParams]()
+	{
+		if (TSharedPtr<FMeshImportTaskRunner> ThisTaskRunner = WeakTaskRunnerPtr.Pin())
+		{
+			ThisTaskRunner->bSuccess = ThisTaskRunner->BodyState->AlignToTargetMesh(InConformTargetParams);
+
+			if (ThisTaskRunner->bSuccess)
+			{
+				const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();
+				ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
+				ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
+
+				FFitToTargetOptions Options;
+				Options.AlignmentOptions = EAlignmentOptions::None;
+				ThisTaskRunner->FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
+			}
+		}
+	},
+	[WeakTaskRunnerPtr]()
+	{
+		Async(EAsyncExecution::TaskGraphMainTick, [WeakTaskRunnerPtr]()
+		{
+			OnProcessComplete(WeakTaskRunnerPtr);
+		});
+	});
+}
+
 void FMeshImportTaskRunner::StartRefineVertices(const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState,
 	const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState, 
 	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,

@@ -646,6 +646,19 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				CreatePropertyCheckBoxWidget(ShowMetaHumanAPoseProperty->GetDisplayNameText(), ShowMetaHumanAPoseProperty, MeshImportProperties, MeshImportPropertiesDefault)
 			]
 
+			// Align Head button
+			+ SVerticalBox::Slot()
+			.Padding(4.f)
+			.AutoHeight()
+			[
+				CreateMeshImportToolButton
+				(
+					LOCTEXT("AlignHeadButton_Text", "Align Head To Facial Tracking"),
+					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnAlignHeadButtonClicked),
+					TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsAlignHeadButtonEnabled)
+				)
+			]
+
 			// Body Solve Settings
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -686,17 +699,37 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 			[
 				SNew(SVerticalBox)
 
-				// Trace Facial Features button section
+				// Trace Facial Features / Delete Face Curves button section
 				+ SVerticalBox::Slot()
 				.Padding(4.f)
 				.AutoHeight()
 				[
-					CreateMeshImportToolButton
-					(
-						LOCTEXT("TraceFacialFeaturesButton_Text", "Trace Facial Features"),
-						FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnTraceFacialFeaturesButtonClicked),
-						TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsTraceFacialFeaturesButtonEnabled)
-					)
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+					.Padding(0.f, 0.f, 2.f, 0.f)
+					.FillWidth(1.f)
+					[
+						CreateMeshImportToolButton
+						(
+							LOCTEXT("TraceFacialFeaturesButton_Text", "Trace Facial Features"),
+							FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnTraceFacialFeaturesButtonClicked),
+							TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsTraceFacialFeaturesButtonEnabled)
+						)
+					]
+
+					+ SHorizontalBox::Slot()
+					.Padding(2.f, 0.f, 0.f, 0.f)
+					.AutoWidth()
+					[
+						CreateMeshImportToolButton
+						(
+							LOCTEXT("DeleteFaceCurvesButton_Text", "Delete Face Curves"),
+							FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnDeleteFaceCurvesButtonClicked),
+							TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsDeleteFaceCurvesButtonEnabled),
+							FAppStyle::GetBrush("Icons.Delete")
+						)
+					]
 				]
 
 				// Solve buttons section
@@ -993,6 +1026,52 @@ FReply SMetaHumanCharacterEditorMeshImportToolView::OnTraceFacialFeaturesButtonC
 	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
 		MeshImportProperties->TrackFace();
+	}
+
+	return FReply::Handled();
+}
+
+bool SMetaHumanCharacterEditorMeshImportToolView::IsDeleteFaceCurvesButtonEnabled() const
+{
+	if (const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(Tool.Get()))
+	{
+		if (MeshImportTool->GetMeshImportProperties())
+		{
+			return MeshImportTool->HasFaceCurves() && MeshImportTool->GetMeshImportProperties()->CanProcess();
+		}
+	}
+
+	return false;
+}
+
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnDeleteFaceCurvesButtonClicked()
+{
+	if (UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(Tool.Get()))
+	{
+		MeshImportTool->DeleteFaceCurves();
+	}
+
+	return FReply::Handled();
+}
+
+bool SMetaHumanCharacterEditorMeshImportToolView::IsAlignHeadButtonEnabled() const
+{
+	if (const UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(Tool.Get()))
+	{
+		if (MeshImportTool->GetMeshImportProperties())
+		{
+			return MeshImportTool->HasFaceCurves() && MeshImportTool->GetMeshImportProperties()->CanProcess();
+		}
+	}
+
+	return false;
+}
+
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnAlignHeadButtonClicked()
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		MeshImportProperties->StartAlignHeadMeshConform();
 	}
 
 	return FReply::Handled();

@@ -206,6 +206,53 @@ static bool LoadPipelinePresetsJson(
 	
 	return false;
 }
+	
+static bool BuildSolveTarget(const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& vertices,
+									const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& triangleIndices,
+									const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+									const std::shared_ptr<LandmarkConstraints2D<float>>& landmarkConstraints2D,
+									SolveTarget& outSolveTarget,
+									Eigen::VectorXf& outVertexWeights)
+{
+	// Validate triangle indices before constructing the mesh
+	const int numVertices = static_cast<int>(vertices.cols());
+	const int numTriangles = static_cast<int>(triangleIndices.cols());
+
+	for (int i = 0; i < numTriangles; ++i)
+	{
+		for (int k = 0; k < 3; ++k)
+		{
+			const int vertexIndex = triangleIndices(k, i);
+			if (vertexIndex < 0 || vertexIndex >= numVertices)
+			{
+				LOG_ERROR("Invalid triangle index: triangle {} vertex {} has index {} but vertex count is {}",
+					i, k, vertexIndex, numVertices);
+				return false;
+			}
+		}
+	}
+
+	auto targetMesh = std::make_shared<Mesh<float>>();
+	targetMesh->SetTriangles(triangleIndices);
+	targetMesh->SetVertices(vertices);
+	targetMesh->CalculateVertexNormals();
+	
+	bool bInvalidMeshTopology = false;
+	auto vertexWeights = geoutils::CalculateMaskBasedOnMeshTopology<float>(*targetMesh, bInvalidMeshTopology);
+
+	if (bInvalidMeshTopology)
+	{
+		LOG_ERROR("Target mesh topology is completely degenerate");
+		return false;
+	}
+
+	outSolveTarget.targetMesh = targetMesh;
+	outSolveTarget.keypointCorrespondences = keyPointCorrespondences;
+	outSolveTarget.landmarkConstraints2D = landmarkConstraints2D;
+	outVertexWeights = vertexWeights;
+	
+	return true;
+}
 
 MetaHumanCreatorBodyAPI::MetaHumanCreatorBodyAPI()
     : m(new Private())
@@ -1115,18 +1162,18 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
                 }
             }
         };
-        
-        auto TargetMesh = std::make_shared<Mesh<float>>();
-        TargetMesh->SetTriangles(InTriangleIndices);
-        TargetMesh->SetVertices(InVertices);
-        TargetMesh->CalculateVertexNormals();
 
+    	std::shared_ptr<LandmarkConstraints2D<float>> landmarkContraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
         SolveTarget solveTarget;
-        solveTarget.targetMesh = TargetMesh;
-        solveTarget.keypointCorrespondences = keyPointCorrespondences;
-    	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
+    	Eigen::VectorXf targetVertexWeights;
+    	if (!BuildSolveTarget(InVertices, InTriangleIndices, keyPointCorrespondences, landmarkContraints2D, solveTarget, targetVertexWeights))
+    	{
+    		return false;
+    	}
+    	
+    	BodySolveConfiguration bseSolveConfiguration = options.bodySolveConfiguration;
+    	bseSolveConfiguration.targetVertexMask = targetVertexWeights;
 
-        const BodySolveConfiguration& bseSolveConfiguration = options.bodySolveConfiguration;
         if (!options.bSolveForPose)
         {
             const auto& cn = m->ptr.GetGuiControlNames();
@@ -1180,6 +1227,36 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
     }
 }
 
+bool MetaHumanCreatorBodyAPI::AlignToTargetMesh(State& state,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+       const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
+       const std::vector<std::pair<int, Eigen::Vector3f>>& keyPointCorrespondences,
+       const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
+       const MetaShapeCamera<float>& cameraView) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
+
+        std::shared_ptr<LandmarkConstraints2D<float>> landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
+        SolveTarget solveTarget;
+        Eigen::VectorXf targetVertexWeights;
+        if (!BuildSolveTarget(InVertices, InTriangleIndices, keyPointCorrespondences, landmarkConstraints2D, solveTarget, targetVertexWeights))
+        {
+            return false;
+        }
+
+        m->ptr.AlignToTargetMesh(*newState, solveTarget);
+        state.m->ptr = newState;
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to align body to target mesh: {}", e.what());
+    }
+}
+
 bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
@@ -1207,17 +1284,17 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
     		}
     	};
 
-        auto TargetMesh = std::make_shared<Mesh<float>>();
-        TargetMesh->SetTriangles(InTriangleIndices);
-        TargetMesh->SetVertices(InVertices);
-        TargetMesh->CalculateVertexNormals();
+    	std::shared_ptr<LandmarkConstraints2D<float>> landmarkContraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
+    	SolveTarget solveTarget;
+    	Eigen::VectorXf targetVertexWeights;
+    	if (!BuildSolveTarget(InVertices, InTriangleIndices, keyPointCorrespondences, landmarkContraints2D, solveTarget, targetVertexWeights))
+    	{
+    		return false;
+    	}
 
-        SolveTarget solveTarget;
-        solveTarget.targetMesh = TargetMesh;
-        solveTarget.keypointCorrespondences = keyPointCorrespondences;
-    	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
+    	BodySolveConfiguration bseSolveConfiguration = options.bodySolveConfiguration;
+    	bseSolveConfiguration.targetVertexMask = targetVertexWeights;
 
-        const BodySolveConfiguration& bseSolveConfiguration = options.bodySolveConfiguration;
         if (!options.bSolveForPose)
         {
             const auto& cn = m->ptr.GetGuiControlNames();
@@ -1285,12 +1362,17 @@ bool MetaHumanCreatorBodyAPI::RefineVertices(State& state,
         TargetMesh->SetTriangles(InTriangleIndices);
         TargetMesh->SetVertices(InVertices);
         TargetMesh->CalculateVertexNormals();
-
-        SolveTarget solveTarget;
-        solveTarget.targetMesh = TargetMesh;
-    	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
+    	
+    	std::shared_ptr<LandmarkConstraints2D<float>> landmarkContraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
+    	SolveTarget solveTarget;    	
+    	Eigen::VectorXf targetVertexWeights;
+    	if (!BuildSolveTarget(InVertices, InTriangleIndices, {}, landmarkContraints2D, solveTarget, targetVertexWeights))
+    	{
+    		return false;
+    	}
 
         BodySolveConfiguration solveConfig = options;
+    	solveConfig.targetVertexMask = targetVertexWeights;
         if (!overrideVertexMaskName.empty())
         {
         	if (auto maskItr = m->maskPresets.find(overrideVertexMaskName); maskItr != m->maskPresets.end())
@@ -1352,18 +1434,18 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
             else
                 solveStepType = ESolveStepType::BodySolve;
         };
-        
-        auto TargetMesh = std::make_shared<Mesh<float>>();
-        TargetMesh->SetTriangles(InTriangleIndices);
-        TargetMesh->SetVertices(InVertices);
-        TargetMesh->CalculateVertexNormals();
 
-        SolveTarget solveTarget;
-        solveTarget.targetMesh = TargetMesh;
-        solveTarget.keypointCorrespondences = keyPointCorrespondences;
-    	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
+    	std::shared_ptr<LandmarkConstraints2D<float>> landmarkContraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
+    	SolveTarget solveTarget;
+    	Eigen::VectorXf targetVertexWeights;
+    	if (!BuildSolveTarget(InVertices, InTriangleIndices, keyPointCorrespondences, landmarkContraints2D, solveTarget, targetVertexWeights))
+    	{
+    		return false;
+    	}
 
-        const BodySolveConfiguration& bseSolveConfiguration = options.bodySolveConfiguration;
+    	BodySolveConfiguration bseSolveConfiguration = options.bodySolveConfiguration;
+    	bseSolveConfiguration.targetVertexMask = targetVertexWeights;
+
         if (!options.bSolveForPose)
         {
             const auto& cn = m->ptr.GetGuiControlNames();

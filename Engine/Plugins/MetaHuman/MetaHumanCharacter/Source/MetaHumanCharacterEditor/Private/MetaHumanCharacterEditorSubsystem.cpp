@@ -6051,6 +6051,11 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, boo
 		InBodyState->Serialize(BodyStateData);
 
 		InCharacter->SetBodyTargetPoseStateData(InTargetMeshKey, BodyStateData);
+
+		TArray<float> FaceModelCoefficients;
+		InFaceState->GetFaceModelCoefficients(FaceModelCoefficients);
+		InCharacter->SetFaceModelCoefficientsAtTargetPose(InTargetMeshKey, FaceModelCoefficients);
+
 		InCharacter->MarkPackageDirty();
 
 		CommitFaceState(InCharacter, InFaceState);
@@ -7449,6 +7454,51 @@ bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMeta
 	return true;
 }
 
+bool UMetaHumanCharacterEditorSubsystem::AlignToTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,
+	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
+	const FConformTargetParams& InConformTargetParams,
+	bool bBlocking)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error aligning to target mesh: Invalid MetaHuman character");
+		return false;
+	}
+
+	FMetaHumanCharacterEditorMeshImportContext& MeshImportContext = CharacterMeshImportContexts.FindOrAdd(InMetaHumanCharacter);
+	if (!MeshImportContext.MeshImportTaskRunner)
+	{
+		MeshImportContext.MeshImportTaskRunner = FMeshImportTaskRunner::Create();
+	}
+
+	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete, InMetaHumanCharacter);
+
+	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartAlignToTargetMeshMessage", "Aligning Head"), SNotificationItem::ECompletionState::CS_Pending, /* InExpireDuration */ 3.5f,
+		FSimpleDelegate::CreateUObject(this, &UMetaHumanCharacterEditorSubsystem::CancelMeshAsyncProcess, InMetaHumanCharacter));
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
+	CharacterData->BodyDnaToSkelMeshMap->MapJoints(ArchetypeDnaReader.Get());
+
+	MeshImportContext.MeshImportTaskRunner->StartAlignToTargetMesh(CharacterData->BodyState,
+		CharacterData->FaceState,
+		InTargetMeshKey,
+		InConformTargetParams);
+
+	InMetaHumanCharacter->NotifyRiggingStateChanged();
+	
+	if (bBlocking)
+	{
+		UE::MetaHuman::WaitForAsyncTask([this, InMetaHumanCharacter]
+											{
+												return IsAsyncConformPending(InMetaHumanCharacter);
+											});
+	}
+	
+	return true;
+}
+
 bool UMetaHumanCharacterEditorSubsystem::IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const
 {
 	check(IsInGameThread());
@@ -7616,6 +7666,20 @@ bool UMetaHumanCharacterEditorSubsystem::ConformToTargetMeshes(UMetaHumanCharact
 		return false;
 	}
 	return ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*>(InMetaHumanCharacter), InTargetMeshKey, InConformTargetParams, /*bBlocking=*/true);
+}
+
+bool UMetaHumanCharacterEditorSubsystem::AlignToTargetMeshes(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return false;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "AlignToTargetMeshes: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return false;
+	}
+	return AlignToTargetMeshesAsync(TNotNull<UMetaHumanCharacter*>(InMetaHumanCharacter), InTargetMeshKey, InConformTargetParams, /*bBlocking=*/true);
 }
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConformingFromTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices)

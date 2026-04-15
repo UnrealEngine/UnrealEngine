@@ -110,6 +110,18 @@ private:
 	/** Called when the Trace Facial Features button is clicked. */
 	FReply OnTraceFacialFeaturesButtonClicked();
 
+	/** True if the Delete Face Curves button is enabled. */
+	bool IsDeleteFaceCurvesButtonEnabled() const;
+
+	/** Called when the Delete Face Curves button is clicked. */
+	FReply OnDeleteFaceCurvesButtonClicked();
+
+	/** True if the Align Head button is enabled. */
+	bool IsAlignHeadButtonEnabled() const;
+
+	/** Called when the Align Head button is clicked. */
+	FReply OnAlignHeadButtonClicked();
+
 	/** True if the Body Solve Step button is enabled. */
 	bool IsBodySolveStepButtonEnabled() const;
 
