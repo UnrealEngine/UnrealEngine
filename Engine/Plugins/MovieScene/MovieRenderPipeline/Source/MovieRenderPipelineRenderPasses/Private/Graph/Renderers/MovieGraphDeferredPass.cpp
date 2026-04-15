@@ -139,10 +139,11 @@ FMovieGraphDeferredPass::FResolutionAndCameraInfo FMovieGraphDeferredPass::GetRe
 	// Specifies a crop within the AccumulatorResolution for us to take center-out crops later where needed.
 	Info.AccumulatorResolutionCropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InEvaluatedConfig, Info.OverscanFraction, Info.CameraAspectRatio);
 
-	// If a custom camera source is active, let it override the accumulator resolution and crop rect
-	// computed above with per-camera values.
+	// If a custom camera source is active, let it override the accumulator resolution, crop rect,
+	// and overscan fraction computed above with per-camera values.
 	const TSharedPtr<const FMovieGraphRenderCameraSource> CameraSource = GetRenderCameraSource();
-	if (CameraSource && CameraSource->GetCameraOverscannedResolution(GetRenderCameraIndex(), Info.AccumulatorResolution, Info.AccumulatorResolutionCropRect))
+	if (CameraSource && CameraSource->GetCameraOverscannedResolution(GetRenderCameraIndex(),
+		Info.AccumulatorResolution, Info.AccumulatorResolutionCropRect, Info.OverscanFraction))
 	{
 		// A custom camera source provides multiple cameras, so bRenderAllCameras must be
 		// set to override the default single-camera path and render all of them.
