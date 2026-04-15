@@ -227,7 +227,7 @@ namespace uba
 			UBA_ASSERTF(!CaseInsensitiveFs || c < 'A' || c > 'Z', TC("Path is not valid (%.*s)"), fileName.count, fileName.data); // No upper case characters if case insensitive
 			UBA_ASSERTF(!(c == PathSeparator && history[0] == '.' && history[1] == PathSeparator) || (IsWindows && fileName.Contains(TC("\\\\.\\pipe"))), TC("Path is not valid (%.*s)"), fileName.count, fileName.data);  //  /./ not allowed
 			UBA_ASSERTF(!(c == PathSeparator && history[0] == '.' && history[1] == '.' && history[2] == PathSeparator), TC("Path is not valid (%.*s)"), fileName.count, fileName.data); // /../ not allowed
-			UBA_ASSERTF(c != NonPathSeparator, TC("Path is not valid (%.*s)"), fileName.count, fileName.data);
+			UBA_ASSERTF(!IsWindows || c != NonPathSeparator, TC("Path is not valid (%.*s)"), fileName.count, fileName.data);
 			//UBA_ASSERTF(c != PathSeparator || history[0] != PathSeparator || (IsWindows && fileName.Contains(TC("\\\\.\\pipe"))), TC("Path is not valid (%.*s)"), fileName.count, fileName.data); // Double backslash
 			history[2] = history[1];
 			history[1] = history[0];

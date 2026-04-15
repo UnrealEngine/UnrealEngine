@@ -791,11 +791,13 @@ namespace uba
 
 	bool BinaryWriter::WriteBytesCompressed(const void* data, u64 size)
 	{
+		UBA_ASSERT(data);
+		UBA_ASSERT(size);
 		u64 needed = (u64)OodleLZ_GetCompressedBufferSizeNeeded(OodleLZ_Compressor_Kraken, size);
 		Vector<u8> mem;
 		mem.resize(needed);
 		u64 compressedSize = OodleLZ_Compress(OodleLZ_Compressor_Kraken, data, (OO_SINTa)size, mem.data(), OodleLZ_CompressionLevel_Normal);
-		UBA_ASSERT(compressedSize != OODLELZ_FAILED);
+		UBA_ASSERTF(compressedSize != OODLELZ_FAILED, TC("Failed to compress data of size %llu"), size);
 		Write7BitEncoded(compressedSize);
 		WriteBytes(mem.data(), compressedSize);
 		return true;

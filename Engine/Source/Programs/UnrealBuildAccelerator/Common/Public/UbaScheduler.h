@@ -288,7 +288,7 @@ namespace uba
 		bool m_enableSpeculativeCacheTest = false;
 		bool m_traceDetails = false;
 		bool m_cancelled = false;
-		bool m_hadRemoteRequest = false;
+		bool m_hadMatchingSystemRequest = false;
 		bool m_hadCrossSystemRequest = false;
 		ConfigTable* m_processConfigs = nullptr;
 

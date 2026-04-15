@@ -116,7 +116,6 @@ namespace uba
 		{
 			// We never allow the crawler to use all workers since there could be jobs that do garbage collecting of cas entries 
 			u32 max = workManager.GetWorkerCount();
-			UBA_ASSERT(max > 2);
 			if (max <= 2)
 				return 0;
 			return Min(max - 2u, bottleneckMax);
@@ -132,6 +131,7 @@ namespace uba
 
 	void DependencyCrawler::Init(FileExistsFunc&& fileExistsFunc, TraverseFilesFunc&& traverseFilesFunc, bool useBloomFilter)
 	{
+		UBA_ASSERT(m_bottleneck.GetMaxCount() > 0);
 		m_fileExistsFunc = std::move(fileExistsFunc);
 		m_traverseFilesFunc = std::move(traverseFilesFunc);
 		m_useBloomFilter = useBloomFilter;
