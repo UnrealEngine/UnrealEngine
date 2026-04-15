@@ -2344,7 +2344,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		{
 			bHasMovement = true;
 		}
-		bHasMovement = bHasMovement && bIsTracking;
+		bHasMovement = bHasMovement && (bIsITFInteractions || bIsTracking);
 
 		BeginCameraMovement(bHasMovement);
 
@@ -2422,9 +2422,9 @@ bool FEditorViewportClient::ConsumeExternalCameraMovement()
 	FRotator Rotation = FRotator::ZeroRotator;
 	FVector Orbit = FVector::ZeroVector;
 	
-	BeginCameraMovement(true);
-	
 	ViewportNavigationHelper->ConsumeTransformDelta(Translation, Rotation, Orbit);
+	
+	BeginCameraMovement(!Translation.IsNearlyZero() || !Rotation.IsNearlyZero() || !Orbit.IsNearlyZero());
 	
 	if (IsPerspective())
 	{
