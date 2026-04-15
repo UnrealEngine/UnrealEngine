@@ -544,6 +544,10 @@ private:
 	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 0, ClampMax = 1))
 	float ReassignClusterPosErrorWt = .2f;
 
+	// If true, project newly-added spheres to the medial axis. Otherwise, new spheres will linearly interpolate their source edge spheres.
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bProjectNewMedialSpheres = false;
+
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 #if WITH_EDITOR
