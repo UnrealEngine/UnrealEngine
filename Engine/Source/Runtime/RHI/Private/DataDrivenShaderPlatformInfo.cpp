@@ -594,6 +594,8 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsDescriptorRange);
 				PREVIEW_USE_RUNTIME_VALUE(StaticShaderBindingLayoutSupport);
 
+				PREVIEW_USE_RUNTIME_VALUE(bSupportsRayTracingClusterOps);
+				
 				// Settings that will never be supported in preview
 				PREVIEW_FORCE_DISABLE(bSupportsShaderRootConstants);
 				PREVIEW_FORCE_DISABLE(bSupportsShaderBundleDispatch);
@@ -602,6 +604,13 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_FORCE_DISABLE(bSupportsDOFHybridScattering);
 				PREVIEW_FORCE_DISABLE(bSupports4ComponentUAVReadWrite);
 
+				// Metals bindless and bSupportsSceneDataCompressedTransforms need to match the max shader platform
+				if (IsMetalPlatform(GMaxRHIShaderPlatform))
+				{
+					PREVIEW_FORCE_SETTING(bSupportsBindless, Infos[GMaxRHIShaderPlatform].bSupportsBindless);
+					PREVIEW_FORCE_SETTING(bSupportsSceneDataCompressedTransforms, Infos[GMaxRHIShaderPlatform].bSupportsSceneDataCompressedTransforms);
+				}
+				
 				// Make sure we're marked valid
 				PreviewInfo.bContainsValidPlatformInfo = true;
 
