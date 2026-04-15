@@ -959,7 +959,7 @@ void FMassEntityManager::BatchDestroyEntities(TConstArrayView<FMassEntityHandle>
 		// else it's a "reserved" entity so it has not been assigned to an archetype yet, no archetype nor observers to notify
 	}
 	
-	UE_TRACE_MASS_ENTITIES_DESTROYED(InEntities)
+	UE_TRACE_MASS_ENTITIES_DESTROYED(ValidEntityHandles)
 
 	GetEntityStorageInterface().Release(InEntities);
 }
@@ -990,6 +990,8 @@ void FMassEntityManager::BatchDestroyEntityChunks(TConstArrayView<FMassArchetype
 
 			FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(EntityCollection.GetArchetype());
 			ArchetypeData.BatchDestroyEntityChunks(EntityCollection.GetRanges(), EntitiesRemoved);
+
+			UE_TRACE_MASS_ENTITIES_DESTROYED(EntitiesRemoved)
 
 			GetEntityStorageInterface().Release(EntitiesRemoved);
 		}
