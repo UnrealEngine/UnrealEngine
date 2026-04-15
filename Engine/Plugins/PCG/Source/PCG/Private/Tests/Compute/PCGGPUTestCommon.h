@@ -76,6 +76,10 @@ struct FPCGGPUGraphTestRunnerParams
 
 	/** If true (default), UPCGProxyForGPUData outputs are read back to CPU before being added to OutNodeData. */
 	bool bReadbackGPUData = true;
+
+	/** Nodes that should be culled (statically or dynamically) and therefore never execute. Execute() asserts that the debug callback was
+	* NOT fired for each of these nodes. */
+	TArray<UPCGNode*> ExpectCulledNodes;
 };
 
 /**

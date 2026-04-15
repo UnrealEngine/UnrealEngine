@@ -5,6 +5,12 @@
 
 #include "PCGBranch.generated.h"
 
+namespace PCGBranchConstants
+{
+	extern PCG_API const FName OutputLabelA;
+	extern PCG_API const FName OutputLabelB;
+}
+
 /**
  * Routes input data to one of two outputs, based on a boolean condition.
  */
