@@ -176,7 +176,18 @@ bool UMorphTargetMaskTool::SetupToolMesh(FDynamicMesh3& InOutToolMesh, int32& Ou
 			
 		MaskToolCommitMesh.Attributes()->AttachMorphTargetAttribute(ToolMorphTargetBackupAttributeName, ToolMorphTargetBackupAttribute);	
 	}
-	
+
+	// Build isolated submesh if isolation was active
+	if (EditorContext.IsValid())
+	{
+		const TArray<int32>& IsolatedTriangles = EditorContext->GetIsolatedTriangles();
+		if (!IsolatedTriangles.IsEmpty())
+		{
+			IsolationSubmesh = FDynamicSubmesh3(&MaskToolCommitMesh, IsolatedTriangles);
+			InOutToolMesh = IsolationSubmesh->GetSubmesh();
+		}
+	}
+
 	// Create a temp weight layer to paint into
 	const int32 NumAttributeLayers = InOutToolMesh.Attributes()->NumWeightLayers();
 	InOutToolMesh.Attributes()->SetNumWeightLayers(NumAttributeLayers + 1);
@@ -396,18 +407,40 @@ void UMorphTargetMaskTool::CommitToolMesh(FDynamicMesh3& InToolMesh)
 		if (TargetWeightMap)
 		{
 			FDynamicMeshWeightAttribute* SourceWeightMap = InToolMesh.Attributes()->GetWeightLayer(CurrentAttributeIndex);
-	
-			ParallelFor(MaskToolCommitMesh.MaxVertexID(), [this, SourceWeightMap, TargetWeightMap](int32 VertID)
+
+			if (IsolationSubmesh)
 			{
-				if (!MaskToolCommitMesh.IsVertex(VertID))
+				// Iterate submesh vertices, remap to full mesh
+				ParallelFor(InToolMesh.MaxVertexID(), [this, SourceWeightMap, TargetWeightMap, &InToolMesh](int32 SubVID)
 				{
-					return;
-				}
+					if (!InToolMesh.IsVertex(SubVID))
+					{
+						return;
+					}
+
+					int32 FullVID = IsolationSubmesh->MapVertexToBaseMesh(SubVID);
+					if (FullVID != FDynamicMesh3::InvalidID && MaskToolCommitMesh.IsVertex(FullVID))
+					{
+						float Weight = 0.0f;
+						SourceWeightMap->GetValue(SubVID, &Weight);
+						TargetWeightMap->SetValue(FullVID, &Weight);
+					}
+				});
+			}
+			else
+			{
+				ParallelFor(MaskToolCommitMesh.MaxVertexID(), [this, SourceWeightMap, TargetWeightMap](int32 VertID)
+				{
+					if (!MaskToolCommitMesh.IsVertex(VertID))
+					{
+						return;
+					}
 				
-				float Weight = 0.0f;
-				SourceWeightMap->GetValue(VertID, &Weight);
-				TargetWeightMap->SetValue(VertID, &Weight);
-			});	
+					float Weight = 0.0f;
+					SourceWeightMap->GetValue(VertID, &Weight);
+					TargetWeightMap->SetValue(VertID, &Weight);
+				});
+			}
 		}
 	}
 
@@ -444,26 +477,29 @@ void UMorphTargetMaskTool::UpdatePreview(const TSet<int32>* TrianglesToUpdate, c
 	FName BaseMorphTargetAttributeName = GetBaseMorphTarget() == ToolMorphTargetName ? ToolMorphTargetBackupAttributeName : GetBaseMorphTarget();  
 	FDynamicMeshMorphTargetAttribute* BaseToolMorphTarget = MaskToolCommitMesh.Attributes()->GetMorphTargetAttribute(BaseMorphTargetAttributeName);
 
-	int32 NumVerts = VerticesToUpdate ? VerticesToUpdate->Num() : MaskToolCommitMesh.MaxVertexID();
+	int32 NumVerts = VerticesToUpdate ? VerticesToUpdate->Num() : GetSculptMesh()->MaxVertexID();
 	
 	ParallelFor(NumVerts, [VerticesToUpdate, this, ToolMorphTargetCache, BaseToolMorphTarget](int32 ThreadID)
 	{
-		int32 VertexID = VerticesToUpdate
+		int32 SubVID = VerticesToUpdate
 			? (*VerticesToUpdate)[ThreadID]
 			: ThreadID;
 
-		if (!MaskToolCommitMesh.IsVertex(VertexID))
+		// Remap submesh VID to full mesh VID for MaskToolCommitMesh access
+		int32 FullVID = IsolationSubmesh ? IsolationSubmesh->MapVertexToBaseMesh(SubVID) : SubVID;
+
+		if (FullVID == FDynamicMesh3::InvalidID || !MaskToolCommitMesh.IsVertex(FullVID))
 		{
 			return;
 		}
 
-		const float Weight = VertexData.GetValue(VertexID);
+		const float Weight = VertexData.GetValue(SubVID);
 
 		FVector Delta;
-		BaseToolMorphTarget->GetValue(VertexID, Delta);
+		BaseToolMorphTarget->GetValue(FullVID, Delta);
 
 		Delta *= (1.0f - Weight);
-		ToolMorphTargetCache->SetValue(VertexID, Delta);
+		ToolMorphTargetCache->SetValue(FullVID, Delta);
 	});
 
 	const TArray<FTransform>& ComponentSpaceTransforms = GetComponentSpaceBoneTransforms();
@@ -631,6 +667,10 @@ GetBaseMorphTarget());
 		}
 	},
 	MaskToolProperties->VertexAttributeOption);
+	
+	// Hard to do real change detection for masking since 
+	// it requires iterating the mesh verts 
+	bAnyChangeMade = true;
 }
 
 
@@ -701,12 +741,49 @@ void UMorphTargetMaskTool::PosePreviewMesh(const TArray<FTransform>& ComponentSp
 
 	FDynamicMesh3& SculptMesh = *GetSculptMesh();
 
+	// When isolated, pose only the isolated vertices and remap IDs to submesh space.
+	// GetPosedMesh operates on MaskToolCommitMesh (full mesh), so we pass full-mesh vertex IDs.
+	TArray<int32> FullMeshVertArrayForIsolation;
+	if (IsolationSubmesh)
+	{
+		if (VerticesToUpdate)
+		{
+			FullMeshVertArrayForIsolation.Reserve(VerticesToUpdate->Num());
+			for (int32 SubVID : *VerticesToUpdate)
+			{
+				FullMeshVertArrayForIsolation.Add(IsolationSubmesh->MapVertexToBaseMesh(SubVID));
+			}
+		}
+		else
+		{
+			FullMeshVertArrayForIsolation.Reserve(IsolationSubmesh->GetSubmesh().VertexCount());
+			for (int32 SubVID : IsolationSubmesh->GetSubmesh().VertexIndicesItr())
+			{
+				FullMeshVertArrayForIsolation.Add(IsolationSubmesh->MapVertexToBaseMesh(SubVID));
+			}
+		}
+	}
+	
+	const TArray<int32>* FinalFullMeshVertArrayPtr = nullptr;
+	if (IsolationSubmesh)
+	{
+		FinalFullMeshVertArrayPtr = &FullMeshVertArrayForIsolation;
+	}
+	else
+	{
+		FinalFullMeshVertArrayPtr = VerticesToUpdate;
+	}
+
 	auto WriteFunc = [&](FVertInfo VertInfo, const FVector& PosedVertPos)
 		{
-			SculptMesh.SetVertex(VertInfo.VertID, PosedVertPos);
+			int32 SculptVID = IsolationSubmesh ? IsolationSubmesh->MapVertexToSubmesh(VertInfo.VertID) : VertInfo.VertID;
+			if (SculptVID != FDynamicMesh3::InvalidID)
+			{
+				SculptMesh.SetVertex(SculptVID, PosedVertPos);
+			}
 		};
 
-	GetPosedMesh(WriteFunc, MaskToolCommitMesh, BoneMatrices, NAME_None, MorphTargetWeights, VerticesToUpdate ? *VerticesToUpdate : TArray<int32>());
+	GetPosedMesh(WriteFunc, MaskToolCommitMesh, BoneMatrices, NAME_None, MorphTargetWeights, FinalFullMeshVertArrayPtr ? *FinalFullMeshVertArrayPtr : TArray<int32>());
 	if (!TrianglesToUpdate)
 	{
 		FMeshNormals::QuickRecomputeOverlayNormals(SculptMesh);
