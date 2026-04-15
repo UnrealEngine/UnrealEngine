@@ -700,17 +700,25 @@ void AddHairStrandsInterpolationPass(
 		ShaderPrint::SetParameters(GraphBuilder, *ShaderPrintData, Parameters->ShaderDrawParameters);
 	}
 	
-	const bool bSupportDynamicMesh = 
+	const bool bSupportDynamicMesh_Ren = 
 		RenRestRootResources &&
 		RenRestRootResources->GetRootCount() > 0 && 
 		MeshLODIndex >= 0 && 
 		RenRestRootResources->IsValid(MeshLODIndex) &&
 		RenDeformedRootResources->IsValid(MeshLODIndex);
 
+	const bool bSupportDynamicMesh_Sim =
+		SimRestRootResources &&
+		SimDeformedRootResources && 
+		SimRestRootResources->GetRootCount() > 0 && 
+		MeshLODIndex >= 0 &&
+		SimRestRootResources->IsValid(MeshLODIndex) &&
+		SimDeformedRootResources->IsValid(MeshLODIndex);
+
 	// Guides
 	// Guide interpolation with dynamic mesh geometry is now support with guide cache. It implicitly assumes that the guide-cache follows correctly the binding surface
 	bool bSupportGlobalInterpolation = false;
-	if (bSupportDynamicMesh && (Instance->Guides.bIsSimulationEnable || Instance->Guides.bHasGlobalInterpolation || Instance->Guides.bIsDeformationEnable || Instance->Guides.bIsSimulationCacheEnable))
+	if (bSupportDynamicMesh_Sim && (Instance->Guides.bIsSimulationEnable || Instance->Guides.bHasGlobalInterpolation || Instance->Guides.bIsDeformationEnable || Instance->Guides.bIsSimulationCacheEnable))
 	{
 		const FHairStrandsLODRestRootResource& Sim_RestLODDatas = *SimRestRootResources->GetLOD(MeshLODIndex);
 		const FHairStrandsLODDeformedRootResource& Sim_DeformedLODDatas = *SimDeformedRootResources->GetLOD(MeshLODIndex);
@@ -731,7 +739,7 @@ void AddHairStrandsInterpolationPass(
 	}
 
 	// Strands
-	if (bSupportDynamicMesh)
+	if (bSupportDynamicMesh_Ren)
 	{
 		const FHairStrandsLODRestRootResource& Ren_RestLODDatas = *RenRestRootResources->GetLOD(MeshLODIndex);
 		const FHairStrandsLODDeformedRootResource& Ren_DeformedLODDatas = *RenDeformedRootResources->GetLOD(MeshLODIndex);
@@ -757,6 +765,11 @@ void AddHairStrandsInterpolationPass(
 	}
 
 	const bool bHasLocalDeformation = Instance->Guides.bIsSimulationEnable || bSupportGlobalInterpolation || Instance->Guides.bIsDeformationEnable || Instance->Guides.bIsSimulationCacheEnable;
+
+	// Enable support for dynamic mesh (skinning) only if roots data are valids
+	// * If there is no need of Sim data, only rely on Ren resources
+	// * If there is need of Sim data, rely on both Sim and Ren resources
+	const bool bSupportDynamicMesh = bHasLocalDeformation ? (bSupportDynamicMesh_Ren && bSupportDynamicMesh_Sim) : bSupportDynamicMesh_Ren;
 
 	// Select dynamic geometry permutation, based on the Simulation/RBF/InterpolationType
 	int32 DynamicGeometryType = 0;
