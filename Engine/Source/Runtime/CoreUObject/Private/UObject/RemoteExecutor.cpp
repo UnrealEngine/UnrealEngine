@@ -12,7 +12,7 @@ static FAutoConsoleVariableRef CVarRemoteExecutorForcedNetPumpIterationCount(
 	GRemoteExecutorForcedNetPumpIterationCount,
 	TEXT("How many execution pumps can we perform before we force pump the network? 0 = disabled"));
 
-bool GRemoteExecutorNewNetPumpBehavior = true;
+bool GRemoteExecutorNewNetPumpBehavior = false;
 static FAutoConsoleVariableRef CVarRemoteExecutorNewNetPumpBehavior(
 	TEXT("remoteexecutor.NewNetPumpBehavior"),
 	GRemoteExecutorNewNetPumpBehavior,

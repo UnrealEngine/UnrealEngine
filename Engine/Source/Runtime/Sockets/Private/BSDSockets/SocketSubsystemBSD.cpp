@@ -611,4 +611,168 @@ bool FSocketSubsystemBSD::GetLocalHostAddrViaConnect(TSharedRef<FInternetAddr>& 
 	return bReturnValue;
 }
 
+void FSocketSubsystemBSD::QuerySocketStateMany(TArrayView<FSocket*> Sockets, TArray<ESocketStateFlags>& InOutSocketStates, FTimespan WaitTime) const
+{
+	check(IsSocketWaitSupported());
+	check(InOutSocketStates.Num() == Sockets.Num());
+
+	if (Sockets.Num() == 0)
+	{
+		return;
+	}
+
+#if PLATFORM_HAS_BSD_SOCKET_FEATURE_POLL && USE_SOCKET_FEATURE_POLL
+
+	TArray<struct pollfd> FDSet;
+	FDSet.SetNum(Sockets.Num());
+
+	for (int32 SocketIndex = 0; SocketIndex < Sockets.Num(); SocketIndex++)
+	{
+		uint8 Request = (uint8)InOutSocketStates[SocketIndex];
+		FSocket* Socket = Sockets[SocketIndex];
+
+		struct pollfd FD;
+		FD.fd = static_cast<FSocketBSD*>(Socket)->GetNativeSocket();
+		FD.events = 0;
+		FD.revents = 0;
+
+		if (Request & (uint8)ESocketStateFlags::Readable)
+		{
+			FD.events |= POLLIN;
+		}
+
+		if (Request & (uint8)ESocketStateFlags::Writable)
+		{
+			FD.events |= POLLOUT;
+		}
+
+		// POLLERR is output-only and always reported in revents; no need to set it in events.
+
+		FDSet[SocketIndex] = FD;
+	}
+
+	int PollResult = ::poll(&FDSet[0], FDSet.Num(), WaitTime.GetTicks() >= 0 ? (int)WaitTime.GetTotalMilliseconds() : -1);
+
+	if (PollResult >= 0)
+	{
+		for (int32 SocketIndex = 0; SocketIndex < Sockets.Num(); SocketIndex++)
+		{
+			uint8 Request = (uint8)InOutSocketStates[SocketIndex];
+			uint8 Result = 0;
+
+			struct pollfd FD = FDSet[SocketIndex];
+
+			if ((Request & (uint8)ESocketStateFlags::Readable) && (FD.revents & (POLLIN | POLLHUP)))
+			{
+				Result |= (uint8)ESocketStateFlags::Readable;
+			}
+
+			if ((Request & (uint8)ESocketStateFlags::Writable) && (FD.revents & POLLOUT))
+			{
+				Result |= (uint8)ESocketStateFlags::Writable;
+			}
+
+			if ((Request & (uint8)ESocketStateFlags::Error) && (FD.revents & (POLLERR | POLLNVAL)))
+			{
+				Result |= (uint8)ESocketStateFlags::Error;
+			}
+
+			InOutSocketStates[SocketIndex] = (ESocketStateFlags)Result;
+		}
+	}
+	else
+	{
+		for (int32 SocketIndex = 0; SocketIndex < InOutSocketStates.Num(); SocketIndex++)
+		{
+			InOutSocketStates[SocketIndex] = (ESocketStateFlags)0;
+		}
+	}
+
+#elif PLATFORM_HAS_BSD_SOCKET_FEATURE_SELECT
+
+	check(Sockets.Num() <= FD_SETSIZE);	
+
+	// convert WaitTime to a timeval
+	timeval Time;
+	Time.tv_sec = (int32)WaitTime.GetTotalSeconds();
+	Time.tv_usec = WaitTime.GetFractionMicro();
+
+	fd_set SocketSetRead;
+	fd_set SocketSetWrite;
+	fd_set SocketSetError;
+
+	FD_ZERO(&SocketSetRead);
+	FD_ZERO(&SocketSetWrite);
+	FD_ZERO(&SocketSetError);
+
+	int MaxFd = 0;
+	for (int32 SocketIndex = 0; SocketIndex < Sockets.Num(); SocketIndex++)
+	{
+		uint8 Request = (uint8)InOutSocketStates[SocketIndex];
+
+		FSocket* Socket = Sockets[SocketIndex];
+		SOCKET PlatformSocket = static_cast<FSocketBSD*>(Socket)->GetNativeSocket();
+
+		if (Request & (uint8)ESocketStateFlags::Readable)
+		{
+			FD_SET(PlatformSocket, &SocketSetRead);
+		}
+
+		if (Request & (uint8)ESocketStateFlags::Writable)
+		{
+			FD_SET(PlatformSocket, &SocketSetWrite);
+		}
+
+		if (Request & (uint8)ESocketStateFlags::Error)
+		{
+			FD_SET(PlatformSocket, &SocketSetError);
+		}
+
+		MaxFd = FMath::Max(MaxFd, (int)PlatformSocket);
+	}
+
+	timeval* TimePointer = WaitTime.GetTicks() >= 0 ? &Time : nullptr;
+
+	// Check the status of the state
+	int32 SelectStatus = select(MaxFd+1, &SocketSetRead, &SocketSetWrite, &SocketSetError, TimePointer);
+
+	if (SelectStatus >= 0)
+	{
+		for (int32 SocketIndex = 0; SocketIndex < Sockets.Num(); SocketIndex++)
+		{
+			uint8 Result = 0;
+
+			FSocket* Socket = Sockets[SocketIndex];
+			SOCKET PlatformSocket = static_cast<FSocketBSD*>(Socket)->GetNativeSocket();
+
+			if (FD_ISSET(PlatformSocket, &SocketSetRead))
+			{
+				Result |= (uint8)ESocketStateFlags::Readable;
+			}
+
+			if (FD_ISSET(PlatformSocket, &SocketSetWrite))
+			{
+				Result |= (uint8)ESocketStateFlags::Writable;
+			}
+
+			if (FD_ISSET(PlatformSocket, &SocketSetError))
+			{
+				Result |= (uint8)ESocketStateFlags::Error;
+			}
+
+			InOutSocketStates[SocketIndex] = (ESocketStateFlags)Result;
+		}
+	}
+	else
+	{
+		for (int32 SocketIndex = 0; SocketIndex < InOutSocketStates.Num(); SocketIndex++)
+		{
+			InOutSocketStates[SocketIndex] = (ESocketStateFlags)0;
+		}
+	}
+#else
+	UE_LOGF(LogSockets, Fatal, "This platform doesn't support poll() or select(), but FSocketSubsystemBSD::QuerySocketStateMany was not implemented");
+#endif
+}
+
 #endif	//PLATFORM_HAS_BSD_SOCKETS
