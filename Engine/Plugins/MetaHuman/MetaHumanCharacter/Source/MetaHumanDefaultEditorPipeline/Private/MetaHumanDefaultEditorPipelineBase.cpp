@@ -229,6 +229,11 @@ void FMetaHumanMaterialBakingOptions::RefreshTextureResolutionsOverrides()
 	}
 }
 
+const TArray<FName>& UMetaHumanMaterialBakingSettings::GetTextureCategories() const
+{
+	return TextureCategories;
+}
+
 UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 {
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification", /*bTransient*/ true);
@@ -266,6 +271,25 @@ UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 
 	FaceSkeleton = FSoftObjectPath(FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath());
 	BodySkeleton = FSoftObjectPath(FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath());
+}
+
+void UMetaHumanDefaultEditorPipelineBase::PostLoad()
+{
+	Super::PostLoad();
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (!FaceMaterialBakingOptions_DEPRECATED.BakingSettings.IsNull())
+	{
+		MaterialBakingOptions.FaceBakingOptions = MoveTemp(FaceMaterialBakingOptions_DEPRECATED);
+		FaceMaterialBakingOptions_DEPRECATED = FMetaHumanMaterialBakingOptions();
+	}
+
+	if (!BodyMaterialBakingOptions_DEPRECATED.BakingSettings.IsNull())
+	{
+		MaterialBakingOptions.BodyBakingOptions = MoveTemp(BodyMaterialBakingOptions_DEPRECATED);
+		BodyMaterialBakingOptions_DEPRECATED = FMetaHumanMaterialBakingOptions();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UMetaHumanDefaultEditorPipelineBase::PostInitProperties()
@@ -463,7 +487,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 				FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedAssets.BodyMesh);
 				FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(GeneratedAssets.PhysicsAsset);
 
-				const UMetaHumanMaterialBakingSettings* BakingSettings = FaceMaterialBakingOptions.BakingSettings.LoadSynchronous();
+				const UMetaHumanMaterialBakingSettings* BakingSettings = MaterialBakingOptions.FaceBakingOptions.BakingSettings.LoadSynchronous();
 
 				if (bBakeMaterials
 					&& BakingSettings != nullptr
@@ -975,7 +999,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 		TGCObjectsScopeGuard<UObject> GCGuard_Textures(GCGuardObjects);
 
 		// Bake face textures if needed
-		if (!FaceMaterialBakingOptions.BakingSettings.IsNull())
+		if (!MaterialBakingOptions.FaceBakingOptions.BakingSettings.IsNull())
 		{
 			// Output to the unpack folder of defined by palette
 			TArray<FSkeletalMaterial> FaceMeshMaterials = GeneratedAssets.FaceMesh->GetMaterials();
@@ -984,7 +1008,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 
 				if (!TryBakeMaterials(
 					TextureOutputFolder,
-					FaceMaterialBakingOptions,
+					MaterialBakingOptions.FaceBakingOptions,
 					FaceMeshMaterials,
 					PipelineData.FaceRemovedMaterialSlots,
 					PipelineData.FaceMaterialChangesPerLOD,
@@ -1000,14 +1024,14 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 		}
 
 		// Bake body textures if needed
-		if (!BodyMaterialBakingOptions.BakingSettings.IsNull())
+		if (!MaterialBakingOptions.BodyBakingOptions.BakingSettings.IsNull())
 		{
 			TArray<TObjectPtr<UTexture>> GeneratedTextures;
 
 			TArray<FSkeletalMaterial> BodyMeshMaterials = GeneratedAssets.BodyMesh->GetMaterials();
 			if (!TryBakeMaterials(
 				TextureOutputFolder, 
-				BodyMaterialBakingOptions, 
+				MaterialBakingOptions.BodyBakingOptions, 
 				BodyMeshMaterials, 
 				TMap<FName, TObjectPtr<UMaterialInterface>>(), 
 				TArray<int32>(), 
@@ -1022,7 +1046,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 	}
 
 	// Remove any face textures if needed
-	if (!FaceMaterialBakingOptions.BakingSettings.IsNull())
+	if (!MaterialBakingOptions.FaceBakingOptions.BakingSettings.IsNull())
 	{
 		// Ensure remove materials are not in the generated data
 		// This is safe to do only after baking since potentially all materials will be used during baking
@@ -1115,7 +1139,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 	}
 
 	// Remove any body textures if needed
-	if (!BodyMaterialBakingOptions.BakingSettings.IsNull())
+	if (!MaterialBakingOptions.BodyBakingOptions.BakingSettings.IsNull())
 	{
 		// Remove source textures after baking
 		for (EBodyTextureType TextureType : TEnumRange<EBodyTextureType>())
@@ -1687,9 +1711,9 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 			const FMetaHumanCharacterFaceMaterialSet FaceMaterialSet = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(CharacterPair.Value.FaceMesh);
 
-			FMetaHumanMaterialBakingOptions MaterialBakingOptions;
+			FMetaHumanMaterialBakingOptions BakingOptions;
 			TStrongObjectPtr<UMetaHumanMaterialBakingSettings> BakingSettings = TStrongObjectPtr(NewObject<UMetaHumanMaterialBakingSettings>());
-			MaterialBakingOptions.BakingSettings = TSoftObjectPtr<UMetaHumanMaterialBakingSettings>(FSoftObjectPath(BakingSettings.Get()));
+			BakingOptions.BakingSettings = TSoftObjectPtr<UMetaHumanMaterialBakingSettings>(FSoftObjectPath(BakingSettings.Get()));
 
 			// These materials generate the pre-baked groom textures.
 			//
@@ -1813,7 +1837,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 						// Append the slot name to the texture name to avoid conflicting texture names
 						OutputTexture.OutputTextureName = FName(*(OutputTexture.OutputTextureName.ToString() + TEXT("_") + SkinMaterialSlotNameString));
 
-						MaterialBakingOptions.TextureResolutionsOverrides.Add(OutputTexture.OutputTextureName, PreBakedTextureResolution);
+						BakingOptions.TextureResolutionsOverrides.Add(OutputTexture.OutputTextureName, PreBakedTextureResolution);
 
 						// The output slots are set procedurally
 						OutputTexture.OutputMaterialSlotNames.Reset();
@@ -1865,7 +1889,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 
 			if (!TryBakeMaterials(
 				TextureOutputFolder,
-				MaterialBakingOptions,
+				BakingOptions,
 				SkelMeshMaterials,
 				TMap<FName, TObjectPtr<UMaterialInterface>>(),
 				TArray<int32>(),

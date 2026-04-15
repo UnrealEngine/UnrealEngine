@@ -81,6 +81,14 @@ struct FMetaHumanOutputTextureProperties
 {
 	GENERATED_BODY()
 
+	/** Category to group this texture in */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking", meta = (GetOptions = "GetTextureCategories"))
+	FName Category;
+
+	/** List of LODs this texture is used. If empty it means the texture is used in all LODs */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	TArray<int32> UsedInLODs;
+
 	/** The name of the output parameter in the Texture Graph Instance's Export Settings */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	FName OutputTextureNameInGraph;
@@ -384,6 +392,10 @@ class UMetaHumanMaterialBakingSettings : public UDataAsset
 
 public:
 
+	/** List of categories to group textures. This defines the order in which the categories are dipslayed in the details panel */
+	UPROPERTY(EditAnywhere, Category = "Texture Baking")
+	TArray<FName> TextureCategories;
+
 	/** The Texture Graphs to use for baking */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	TArray<FMetaHumanTextureGraphOutputProperties> TextureGraphs;
@@ -402,6 +414,12 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Texture Baking")
 	bool bGenerateTextureGraphInstanceAssets = false;
+
+public:
+
+	UFUNCTION()
+	const TArray<FName>& GetTextureCategories() const;
+
 };
 
 /**
@@ -422,12 +440,25 @@ struct FMetaHumanMaterialBakingOptions
 	UPROPERTY(EditAnywhere, Category = "Baking")
 	TMap<FName, EMetaHumanBuildTextureResolution> TextureResolutionsOverrides;
 	
-	/**
-	 * Refreshes the list of resolution overrides based on the output textures defined in
-	 * Baking Settings. This action removes entries that are not defined in Baking Settings
-	 * and adds any new ones found
-	 */
+	UE_DEPRECATED(5.8, "Resolution overrides are now managed by the detail customization")
 	void RefreshTextureResolutionsOverrides();
+};
+
+/**
+ * Holds the material baking options for face and body
+ */
+USTRUCT()
+struct FMetaHumanMaterialBakingProperties
+{
+	GENERATED_BODY()
+
+	// Configure the material face baking options
+	UPROPERTY(EditAnywhere, Category = "Baking")
+	FMetaHumanMaterialBakingOptions FaceBakingOptions;
+
+	// Configure the material body baking options
+	UPROPERTY(EditAnywhere, Category = "Baking")
+	FMetaHumanMaterialBakingOptions BodyBakingOptions;
 };
 
 /**
@@ -455,6 +486,7 @@ public:
 	UMetaHumanDefaultEditorPipelineBase();
 
 	//~Begin UObject interface
+	virtual void PostLoad() override;
 	virtual void PostInitProperties() override;
 	//~End UObject interface
 
@@ -501,34 +533,36 @@ public:
 	 * If enabled, the materials used in editor will be baked down to textures, so that the built
 	 * MetaHuman can use simplified materials that are faster to render.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (PipelineDisplay = "Textures"))
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (PipelineDisplay = "Materials"))
 	bool bBakeMaterials;
 
 	/** Whether to enable scalable normals on skin materials */
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (PipelineDisplay = "Textures"))
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditConditionHides, EditCondition = "bBakeMaterials", PipelineDisplay = "Materials"))
 	bool bScalableNormals = false;
 
 	/** Scalable normals preset to apply, configured in MetaHuman Character Editor Settings */
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (GetOptions = GetScalableNormalsTypeOptions, EditConditionHides, EditCondition = bScalableNormals, PipelineDisplay = "Textures"))
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (GetOptions = GetScalableNormalsTypeOptions, EditConditionHides, EditCondition = bScalableNormals, PipelineDisplay = "Materials"))
 	FName ScalableNormalsType;
 
-	// Configure the material face baking options for this pipeline
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides, PipelineDisplay = "Textures"))
-	FMetaHumanMaterialBakingOptions FaceMaterialBakingOptions;
+	// Material baking options for face and body
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides, PipelineDisplay = "Materials"))
+	FMetaHumanMaterialBakingProperties MaterialBakingOptions;
 
-	// Configure the material body baking options for this pipeline
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides, PipelineDisplay = "Textures"))
-	FMetaHumanMaterialBakingOptions BodyMaterialBakingOptions;
+	UE_DEPRECATED(5.8, "Use MaterialBakingOptions.FaceBakingOptions instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaterialBakingOptions.FaceBakingOptions instead"))
+	FMetaHumanMaterialBakingOptions FaceMaterialBakingOptions_DEPRECATED;
 
-	// Overrides for the output texture resolutions defined in the face baking options
-	UE_DEPRECATED(5.7, "This property has no effect in the pipeline. Please use FaceMaterialBakingOptions.TextureResolutionsOverrides")
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
-	TMap<FName, EMetaHumanBuildTextureResolution> FaceBakedTextureResolutions;
+	UE_DEPRECATED(5.8, "Use MaterialBakingOptions.BodyBakingOptions instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaterialBakingOptions.BodyBakingOptions instead"))
+	FMetaHumanMaterialBakingOptions BodyMaterialBakingOptions_DEPRECATED;
 
-	// Overrides for the output texture resolutions defined in the body baking options
-	UE_DEPRECATED(5.7, "This property has no effect in the pipeline. Please use BodyMaterialBakingOptions.TextureResolutionsOverrides")
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides))
-	TMap<FName, EMetaHumanBuildTextureResolution> BodyBakedTextureResolutions;
+	UE_DEPRECATED(5.7, "This property has no effect in the pipeline. Please use MaterialBakingOptions.FaceBakingOptions.TextureResolutionsOverrides")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaterialBakingOptions.FaceBakingOptions.TextureResolutionsOverrides instead"))
+	TMap<FName, EMetaHumanBuildTextureResolution> FaceBakedTextureResolutions_DEPRECATED;
+
+	UE_DEPRECATED(5.7, "This property has no effect in the pipeline. Please use MaterialBakingOptions.BodyBakingOptions.TextureResolutionsOverrides")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use MaterialBakingOptions.BodyBakingOptions.TextureResolutionsOverrides instead"))
+	TMap<FName, EMetaHumanBuildTextureResolution> BodyBakedTextureResolutions_DEPRECATED;
 
 	// Configure the maximum resolution for each of the source textures when building the character
 	UPROPERTY(EditAnywhere, Category = "Textures")
