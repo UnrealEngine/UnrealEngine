@@ -169,12 +169,11 @@ namespace UE::nDisplay::Monitor
 		// Validate input
 		if (!MessageEndpoint || !InPayload || !IsValid(InType) || InRecipients.IsEmpty())
 		{
-			delete InPayload;
 			return;
 		}
 
 		// Conditional detailed logs
-		if(LogDisplayClusterMonitorMsg.GetVerbosity() >= ELogVerbosity::VeryVerbose)
+		if(UE_GET_LOG_VERBOSITY(LogDisplayClusterMonitorMsg) >= ELogVerbosity::VeryVerbose)
 		{
 			for (const FMessageAddress& Recipient : InRecipients)
 			{
@@ -192,7 +191,6 @@ namespace UE::nDisplay::Monitor
 		// Validate input
 		if (!MessageEndpoint || !InPayload || !IsValid(InType) || InEndpointTypes.IsEmpty())
 		{
-			delete InPayload;
 			return;
 		}
 
@@ -206,7 +204,7 @@ namespace UE::nDisplay::Monitor
 			[&InEndpointTypes](const FDCEndpoint& EP) { return EP.Address; });
 
 		// Conditional detailed logs
-		if (LogDisplayClusterMonitorMsg.GetVerbosity() >= ELogVerbosity::VeryVerbose)
+		if (UE_GET_LOG_VERBOSITY(LogDisplayClusterMonitorMsg) >= ELogVerbosity::VeryVerbose)
 		{
 			for (const FMessageAddress& Recipient : Recipients)
 			{
@@ -223,7 +221,6 @@ namespace UE::nDisplay::Monitor
 	{
 		if (!MessageEndpoint || !InPayload || !IsValid(InType))
 		{
-			delete InPayload;
 			return;
 		}
 

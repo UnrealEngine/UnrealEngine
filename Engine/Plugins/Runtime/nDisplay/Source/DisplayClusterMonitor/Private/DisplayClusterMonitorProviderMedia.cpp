@@ -9,7 +9,7 @@
 #include "MediaObservables/MediaObservableUI.h"
 #include "Misc/DisplayClusterConsoleExec.h"
 #include "Misc/Guid.h"
-#include "Render/GUILayer/IDisplayClusterGuiLayerController.h"
+#include "Render/GUILayer/IDisplayClusterGUILayerController.h"
 #include "Render/IDisplayClusterRenderManager.h"
 #include "Render/Viewport/Containers/DisplayClusterViewport_Enums.h"
 #include "Render/Viewport/IDisplayClusterViewport.h"
@@ -294,7 +294,7 @@ namespace UE::nDisplay::Monitor
 	void FDisplayClusterMonitorProviderMedia::OnEndFrame()
 	{
 		// Log information about active sessions
-		if (LogDisplayClusterMonitorProviderMedia.GetVerbosity() >= ELogVerbosity::VeryVerbose)
+		if (UE_GET_LOG_VERBOSITY(LogDisplayClusterMonitorProviderMedia) >= ELogVerbosity::VeryVerbose)
 		{
 			int32 SessionsNum = 0;
 			for (const auto& [Monitor, SessionMap] : ActiveSessions)
