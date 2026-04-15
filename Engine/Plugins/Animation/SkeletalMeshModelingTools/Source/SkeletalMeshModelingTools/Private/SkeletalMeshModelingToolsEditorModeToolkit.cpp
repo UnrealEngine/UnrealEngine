@@ -4,6 +4,8 @@
 
 #include "SkeletalMeshModelingToolsCommands.h"
 
+#include "Curves/LinearColorRamp.h"
+#include "Customizations/LinearColorRampCustomization.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -98,6 +100,15 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::Init(
 	
 	// create the toolkit widget
 	{
+		if (ModeDetailsView.IsValid())
+		{
+			constexpr FLinearColorRampCustomizationArgs Args({ .bWithAlphaChannel = false });
+
+			ModeDetailsView->RegisterInstancedCustomPropertyTypeLayout(
+				FLinearColorRamp::StaticStruct()->GetFName(),
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FLinearColorRampCustomization::MakeInstance, Args));
+		}
+
 		ToolkitSections->ModeWarningArea = ModeWarningArea;
 		ToolkitSections->DetailsView = ModeDetailsView;
 		ToolkitSections->ToolWarningArea = ToolWarningArea;

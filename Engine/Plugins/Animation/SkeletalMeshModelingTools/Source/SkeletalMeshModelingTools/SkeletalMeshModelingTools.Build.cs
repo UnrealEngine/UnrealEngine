@@ -12,6 +12,7 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"ContentBrowser",
 				"Core",
 				"CoreUObject",
+				"DetailCustomizations",
 				"EditorFramework",
 				"EditorInteractiveToolsFramework",
 				"Engine",
