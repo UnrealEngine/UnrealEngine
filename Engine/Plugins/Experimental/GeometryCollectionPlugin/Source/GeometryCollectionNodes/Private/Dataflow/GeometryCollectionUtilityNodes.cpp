@@ -47,6 +47,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUpdateVolumeAttributesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetConvexHullVolumeDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FFixTinyGeoDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSplitIslandsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FRecomputeNormalsInGeometryCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FResampleGeometryCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FValidateGeometryCollectionDataflowNode);
@@ -1390,16 +1391,7 @@ void FFixTinyGeoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 		//
 		if (!IsConnected(&TransformSelection))
 		{
-			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
-
-			GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
-			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectAll();
-
-			FDataflowTransformSelection NewTransformSelection;
-			NewTransformSelection.InitializeFromCollection(InCollection, false);
-			NewTransformSelection.SetFromArray(SelectionArr);
-
-			InTransformSelection = NewTransformSelection;
+			InTransformSelection.InitializeFromCollection(GetValue(Context, &Collection), true);
 		}
 
 		if (InTransformSelection.AnySelected())
@@ -1429,6 +1421,43 @@ void FFixTinyGeoDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 	}
 }
 
+FSplitIslandsDataflowNode::FSplitIslandsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&TransformSelection);
+	RegisterOutputConnection(&Collection, &Collection);
+}
+
+void FSplitIslandsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		FDataflowTransformSelection InTransformSelection = GetValue(Context, &TransformSelection);
+		// If not connected select everything by default
+		if (!IsConnected(&TransformSelection))
+		{
+			InTransformSelection.InitializeFromCollection(GetValue(Context, &Collection), true);
+		}
+
+		if (InTransformSelection.AnySelected())
+		{
+			FManagedArrayCollection InCollection = GetValue(Context, &Collection);
+
+			FFractureEngineUtility::SplitIslands(InCollection,
+				InTransformSelection,
+				CloseVertexDistance,
+				VertexToSurfaceBridgeDistance);
+
+			SetValue(Context, MoveTemp(InCollection), &Collection);
+
+			return;
+		}
+
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+}
+
 void FRecomputeNormalsInGeometryCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA(&Collection))
@@ -1439,16 +1468,7 @@ void FRecomputeNormalsInGeometryCollectionDataflowNode::Evaluate(UE::Dataflow::F
 		//
 		if (!IsConnected(&TransformSelection))
 		{
-			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
-
-			GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
-			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectAll();
-
-			FDataflowTransformSelection NewTransformSelection;
-			NewTransformSelection.InitializeFromCollection(InCollection, false);
-			NewTransformSelection.SetFromArray(SelectionArr);
-
-			InTransformSelection = NewTransformSelection;
+			InTransformSelection.InitializeFromCollection(GetValue(Context, &Collection), true);
 		}
 
 		if (InTransformSelection.AnySelected())
@@ -1481,16 +1501,7 @@ void FResampleGeometryCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& C
 		//
 		if (!IsConnected(&TransformSelection))
 		{
-			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
-
-			GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
-			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectAll();
-
-			FDataflowTransformSelection NewTransformSelection;
-			NewTransformSelection.InitializeFromCollection(InCollection, false);
-			NewTransformSelection.SetFromArray(SelectionArr);
-
-			InTransformSelection = NewTransformSelection;
+			InTransformSelection.InitializeFromCollection(GetValue(Context, &Collection), true);
 		}
 
 		if (InTransformSelection.AnySelected())

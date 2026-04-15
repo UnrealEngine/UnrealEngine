@@ -1060,6 +1060,41 @@ public:
 
 /**
  *
+ * Editor Fracture Mode / Utilities / Split Islands tool
+ * Split selected geometry into islands based on mesh connectivity and distances.
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FSplitIslandsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSplitIslandsDataflowNode, "SplitIslands", "GeometryCollection|Fracture|Utilities", "Disconnect Connected Components")
+
+private:
+	/** Collection to use */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** The selected pieces to use */
+	UPROPERTY(meta = (DataflowInput, DisplayName = "TransformSelection"))
+	FDataflowTransformSelection TransformSelection;
+
+	/** Distance threshold for connecting spatially-close vertices before computing islands */
+	UPROPERTY(EditAnywhere, Category = "Split Islands", meta = (Units = "cm", ClampMin = "0.0"))
+	float CloseVertexDistance = 0.001f;
+
+	/** If > 0, bridge separate islands whose surfaces are within this vertex-to-triangle distance. 0 = disabled. */
+	UPROPERTY(EditAnywhere, Category = "Split Islands", meta = (Units = "cm", ClampMin = "0.0"))
+	float VertexToSurfaceBridgeDistance = 0.f;
+	
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+	
+public:
+	FSplitIslandsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ *
  * Editor Fracture Mode / Utilities / Normals tool
  * Recompute normals and tangents.
  */

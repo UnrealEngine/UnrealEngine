@@ -433,5 +433,27 @@ void FFractureEngineUtility::ValidateGeometryCollection(FManagedArrayCollection&
 	}
 }
 
+void FFractureEngineUtility::SplitIslands(FManagedArrayCollection& InOutCollection,
+	FDataflowTransformSelection InTransformSelection,
+	const float InCloseVertexDistance,
+	const float InVertexToSurfaceBridgeDistance)
+{
+	if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InOutCollection.NewCopy<FGeometryCollection>()))
+	{
+		TArray<int32> SelectionArray = InTransformSelection.AsArray();
+		GeometryCollection::Facades::FCollectionTransformSelectionFacade SelectionFacade(*GeomCollection);
+		SelectionFacade.ConvertSelectionToRigidNodes(SelectionArray);
 
+		FIslandSplitSettings Settings(true, (double)InCloseVertexDistance, (double)InVertexToSurfaceBridgeDistance);
+
+		::SplitIslands(
+			*GeomCollection,
+			SelectionArray,
+			0.0,
+			nullptr,
+			Settings);
+
+		InOutCollection = (const FManagedArrayCollection&)(*GeomCollection);
+	}
+}
 

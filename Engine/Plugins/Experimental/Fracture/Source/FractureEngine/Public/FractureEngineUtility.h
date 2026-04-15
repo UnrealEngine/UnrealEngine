@@ -96,6 +96,11 @@ public:
 		const bool InRemoveClustersOfOne,
 		const bool InRemoveDanglingClusters);
 
+	static UE_API void SplitIslands(FManagedArrayCollection& InOutCollection,
+		FDataflowTransformSelection InTransformSelection,
+		const float InCloseVertexDistance,
+		const float InVertexToSurfaceBridgeDistance);
+
 };
 
 #undef UE_API
