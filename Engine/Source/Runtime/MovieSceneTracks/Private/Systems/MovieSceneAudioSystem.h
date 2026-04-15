@@ -15,6 +15,7 @@
 
 class IAudioParameterControllerInterface;
 class UAudioComponent;
+class UMovieSceneSection;
 class UMovieSceneAudioSection;
 class USoundBase;
 struct FMoveSceneAudioTriggerState;
@@ -39,6 +40,9 @@ namespace UE::MovieScene
 	{
 		/** The audio component that was created to play audio */
 		TWeakObjectPtr<UAudioComponent> AudioComponent;
+
+		/** The movie section managing the lifespan of the audio component */
+		TObjectPtr<UMovieSceneSection> AudioComponentLifespanControlSection = nullptr;
 
 #if WITH_EDITOR
 		/** While in editor, we can scrub the audio in the audio component. */
@@ -111,9 +115,9 @@ public:
 	FAudioComponentEvaluationData* AddRootAudioComponent(FInstanceHandle InstanceHandle, UMovieSceneAudioSection* Section, UWorld* World);
 
 	/**
-	 * Stop the audio on the audio component associated with the given audio section.
+	 * Stop (or just pause if bIsRecordingAudio) the audio on the audio component associated with the given audio section.
 	 */
-	void StopSound(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey);
+	void StopSound(FInstanceHandle InstanceHandle, FObjectKey ActorKey, FObjectKey SectionKey, bool bIsRecordingAudio);
 
 	/**
 	 * Reset shared accumulation data required every evaluation frame
