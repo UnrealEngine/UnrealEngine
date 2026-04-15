@@ -18,7 +18,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Passes/CompositePassDistortion.h"
 #include "Passes/CompositePassTranslucency.h"
-#include "Passes/CompositePassCenteredScale.h"
+#include "Passes/CompositePassTransform2D.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
 #include "Profile/MediaProfilePlaybackManager.h"
@@ -184,7 +184,7 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 	ScenePasses.Add(CreateDefaultSubobject<UCompositePassDistortion>(TEXT("CompositeUndistortScenePass")));
 
 	// Internal pass to automatically remove overscan
-	OverscanPass = CreateDefaultSubobject<UCompositePassCenteredScale>(TEXT("CompositeOverscanPass"));
+	OverscanPass = CreateDefaultSubobject<UCompositePassTransform2D>(TEXT("CompositeOverscanPass"));
 	OverscanPass->ScaleMode = ECompositePassScaleMode::None;
 	OverscanPass->bRemoveOverscan = true;
 

@@ -4,7 +4,7 @@
 
 #include "CompositePassBase.h"
 
-#include "CompositePassCenteredScale.generated.h"
+#include "CompositePassTransform2D.generated.h"
 
 #define UE_API COMPOSITE_API
 
@@ -28,18 +28,18 @@ enum class ECompositePassScaleMode : uint8
 	Manual,
 };
 
-/** Convenience pass to re-scale footage (with black bars) inside its container texture. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Centered Scale"))
-class UCompositePassCenteredScale : public UCompositePassBase
+/** 2D transform pass: scale, rotate, and translate footage in UV space. */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Transform 2D"))
+class UCompositePassTransform2D : public UCompositePassBase
 {
 	GENERATED_BODY()
 
 public:
 	/** Constructor */
-	UE_API UCompositePassCenteredScale(const FObjectInitializer& ObjectInitializer);
+	UE_API UCompositePassTransform2D(const FObjectInitializer& ObjectInitializer);
 
 	/** Destructor */
-	UE_API ~UCompositePassCenteredScale();
+	UE_API ~UCompositePassTransform2D();
 
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
@@ -50,6 +50,10 @@ public:
 	UE_API FVector2f CalculateScale() const;
 
 public:
+	/** Normalized pivot point for rotation and scale. (0.5, 0.5) = viewport center. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
+	FVector2f Pivot;
+
 	/** How to scale-fit the video content into the camera viewport. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
 	ECompositePassScaleMode ScaleMode;
@@ -78,7 +82,18 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Composite")
 	bool bRemoveOverscan;
 
+	/** Counter-clockwise rotation in degrees. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (UIMin="-360.0", UIMax="360.0", ClampMin="-360.0", ClampMax="360.0"))
+	float RotationAngle;
+
+	/** 2D translation offset in normalized viewport coordinates. Y > 0 moves the image up. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite")
+	FVector2f Translation;
+
 private:
+	/** Return the plate texture size from the owning plate layer, or ZeroValue if unavailable. */
+	FIntVector2 GetPlateTextureSize() const;
+
 	/** Cached scale UV computed in GetIsActive() and reused in GetProxy(). Reset after consumption. */
 	mutable TOptional<FVector2f> CachedScaleUV;
 };
@@ -91,19 +106,31 @@ namespace UE
 		{
 			using namespace CompositeCore;
 
-			/** Render-thread proxy for the centered-scale pass. Remaps input UVs around the viewport center: UV_in = (UV_out − 0.5) * ScaleUV + 0.5. */
-			class FCenteredScalePassProxy : public FCompositeCorePassProxy
+			/** Render-thread proxy for the 2D transform pass. Applies scale, rotation, and translation around a configurable pivot in UV space. */
+			class FTransform2DPassProxy : public FCompositeCorePassProxy
 			{
 			public:
-				IMPLEMENT_COMPOSITE_PASS(FCenteredScalePassProxy);
+				IMPLEMENT_COMPOSITE_PASS(FTransform2DPassProxy);
 
 				using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
-				/** Adds the centered-scale RDG pass; bilinear-resamples the input with UVs remapped around the viewport center and returns the scaled output. */
+				/** Adds the 2D transform RDG pass; bilinear-resamples the input with the full affine transform and returns the transformed output. */
 				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
-				/** Per-axis UV scale factor. Values > 1 zoom in; values < 1 zoom out. (1, 1) is identity. */
+				/** Normalized pivot point for rotation and scale. */
+				FVector2f Pivot = FVector2f(0.5f, 0.5f);
+
+				/** Per-axis UV scale factor. (1, 1) is identity. */
 				FVector2f ScaleUV = FVector2f::One();
+
+				/** Rotation in radians. */
+				float RotationRadians = 0.0f;
+
+				/** 2D translation in normalized viewport coordinates. */
+				FVector2f Translation = FVector2f::ZeroVector;
+
+				/** Viewport aspect ratio (width/height) for rotation correction. */
+				float AspectRatio = 1.0f;
 			};
 		}
 	}

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Passes/CompositePassCenteredScale.h"
+#include "Passes/CompositePassTransform2D.h"
 
 #include "Camera/CameraComponent.h"
 #include "CompositeActor.h"
@@ -14,31 +14,35 @@
 #include "ScreenPass.h"
 #include "SceneView.h"
 
-DECLARE_GPU_STAT_NAMED(FCompositeCenteredScale, TEXT("Composite.CenteredScale"));
+DECLARE_GPU_STAT_NAMED(FCompositeTransform2D, TEXT("Composite.Transform2D"));
 
-class FCompositePassCenteredScaleShader : public FGlobalShader
+class FCompositePassTransform2DShader : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FCompositePassCenteredScaleShader);
-	SHADER_USE_PARAMETER_STRUCT(FCompositePassCenteredScaleShader, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCompositePassTransform2DShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositePassTransform2DShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToOutputViewportUV)
 		SHADER_PARAMETER(FScreenTransform, OutputViewportUVToInputTextureUV)
+		SHADER_PARAMETER(FVector2f, Pivot)
 		SHADER_PARAMETER(FVector2f, ScaleUV)
+		SHADER_PARAMETER(float, RotationRadians)
+		SHADER_PARAMETER(FVector2f, Translation)
+		SHADER_PARAMETER(float, AspectRatio)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FCompositePassCenteredScaleShader, "/Plugin/Composite/Private/CompositeCenteredScale.usf", "MainPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FCompositePassTransform2DShader, "/Plugin/Composite/Private/CompositeTransform2D.usf", "MainPS", SF_Pixel);
 
 
 namespace UE::Composite::Private
 {
 	using namespace CompositeCore;
 
-	FPassTexture FCenteredScalePassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
+	FPassTexture FTransform2DPassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 	{
-		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCenteredScale, "Composite.CenteredScale");
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeTransform2D, "Composite.Transform2D");
 
 		check(ValidateInputs(Inputs));
 
@@ -46,14 +50,14 @@ namespace UE::Composite::Private
 		const FScreenPassTexture& Input = Inputs[0].Texture;
 		FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 
-		// If the override output is provided, it means that this is the last pass in post processing.
+		// No override output: create an intermediate render target.
 		if (!Output.IsValid())
 		{
-			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("CenteredScaleCompositePass"));
+			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("Transform2DCompositePass"));
 		}
 
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-		FCompositePassCenteredScaleShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassCenteredScaleShader::FParameters>();
+		FCompositePassTransform2DShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassTransform2DShader::FParameters>();
 		FRHISamplerState* InputSampler = Metadata.GetSamplerState();
 		Parameters->Input = GetScreenPassTextureInput(Input, InputSampler);
 		Parameters->SvPositionToOutputViewportUV = FScreenTransform::ChangeTextureBasisFromTo(
@@ -65,13 +69,17 @@ namespace UE::Composite::Private
 			FScreenTransform::ETextureBasis::ViewportUV,
 			FScreenTransform::ETextureBasis::TextureUV);
 		Parameters->ScaleUV = ScaleUV;
+		Parameters->Translation = Translation;
+		Parameters->RotationRadians = RotationRadians;
+		Parameters->Pivot = Pivot;
+		Parameters->AspectRatio = AspectRatio;
 		Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-		TShaderMapRef<FCompositePassCenteredScaleShader> PixelShader(GlobalShaderMap);
+		TShaderMapRef<FCompositePassTransform2DShader> PixelShader(GlobalShaderMap);
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
 			GlobalShaderMap,
-			RDG_EVENT_NAME("Composite.CenteredScale (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
+			RDG_EVENT_NAME("Composite.Transform2D (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
 			PixelShader,
 			Parameters,
 			Output.ViewRect
@@ -81,8 +89,9 @@ namespace UE::Composite::Private
 	}
 }
 
-UCompositePassCenteredScale::UCompositePassCenteredScale(const FObjectInitializer& ObjectInitializer)
+UCompositePassTransform2D::UCompositePassTransform2D(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, Pivot(0.5f, 0.5f)
 	, ScaleMode(ECompositePassScaleMode::Automatic)
 	, ContainerAspectRatio(16.0f, 9.0f)
 	, ContentAspectRatio(16.0f, 9.0f)
@@ -90,12 +99,14 @@ UCompositePassCenteredScale::UCompositePassCenteredScale(const FObjectInitialize
 	, UnpadPixels(FIntPoint::ZeroValue)
 	, ManualScale(1.0f, 1.0f)
 	, bRemoveOverscan(true)
+	, RotationAngle(0.0f)
+	, Translation(FVector2f::ZeroVector)
 {
 }
 
-UCompositePassCenteredScale::~UCompositePassCenteredScale() = default;
+UCompositePassTransform2D::~UCompositePassTransform2D() = default;
 
-FCompositeCorePassProxy* UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+FCompositeCorePassProxy* UCompositePassTransform2D::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::Composite::Private;
 
@@ -103,22 +114,35 @@ FCompositeCorePassProxy* UCompositePassCenteredScale::GetProxy(const UE::Composi
 	const FVector2f ScaleUV = CachedScaleUV.IsSet() ? CachedScaleUV.GetValue() : CalculateScale();
 	CachedScaleUV.Reset();
 
-	FCenteredScalePassProxy* Proxy = InFrameAllocator.Create<FCenteredScalePassProxy>(FPassInputDeclArray{ InputDecl });
+	FTransform2DPassProxy* Proxy = InFrameAllocator.Create<FTransform2DPassProxy>(FPassInputDeclArray{ InputDecl });
 	Proxy->ScaleUV = ScaleUV;
+	Proxy->Translation = Translation;
+	Proxy->RotationRadians = -FMath::DegreesToRadians(RotationAngle);
+	Proxy->Pivot = Pivot;
+
+	// Compute aspect ratio for rotation correction.
+	const FIntVector2 TextureSize = GetPlateTextureSize();
+	Proxy->AspectRatio = (TextureSize.X > 0 && TextureSize.Y > 0)
+		? static_cast<float>(TextureSize.X) / TextureSize.Y
+		: 1.0f;
 
 	return Proxy;
 }
 
-bool UCompositePassCenteredScale::GetIsActive() const
+bool UCompositePassTransform2D::GetIsActive() const
 {
 	CachedScaleUV = CalculateScale();
 
+	const bool bHasScale = !CachedScaleUV.GetValue().Equals(FVector2f::One(), UE_SMALL_NUMBER);
+	const bool bHasRotation = !FMath::IsNearlyZero(RotationAngle, UE_SMALL_NUMBER);
+	const bool bHasTranslation = !Translation.IsNearlyZero(UE_SMALL_NUMBER);
+
 	return GetIsEnabled()
-		&& (ScaleMode != ECompositePassScaleMode::None || bRemoveOverscan)
-		&& !CachedScaleUV.GetValue().Equals(FVector2f::One(), UE_SMALL_NUMBER);
+		&& (ScaleMode != ECompositePassScaleMode::None || bRemoveOverscan || bHasRotation || bHasTranslation)
+		&& (bHasScale || bHasRotation || bHasTranslation);
 }
 
-FVector2f UCompositePassCenteredScale::CalculateScale() const
+FVector2f UCompositePassTransform2D::CalculateScale() const
 {
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	UCameraComponent* CameraComponent = nullptr;
@@ -147,33 +171,9 @@ FVector2f UCompositePassCenteredScale::CalculateScale() const
 		};
 
 	// Fetch plate texture dimensions (used by Automatic and Unpad modes).
-	FIntVector2 TextureSize = FIntVector2::ZeroValue;
-
-	if (ScaleMode == ECompositePassScaleMode::Automatic || ScaleMode == ECompositePassScaleMode::Unpad)
-	{
-		if (UCompositeLayerPlate* PlateLayer = GetTypedOuter<UCompositeLayerPlate>())
-		{
-			if (IsValid(PlateLayer->Texture))
-			{
-				if (const UMediaTexture* MediaTexture = Cast<UMediaTexture>(PlateLayer->Texture))
-				{
-					TextureSize = FIntVector2(MediaTexture->GetWidth(), MediaTexture->GetHeight());
-				}
-				else if (const UTexture2D* Texture2D = Cast<UTexture2D>(PlateLayer->Texture))
-				{
-					TextureSize = FIntVector2(Texture2D->GetSizeX(), Texture2D->GetSizeY());
-				}
-				else if (const UTexture2DDynamic* Texture2DDynamic = Cast<UTexture2DDynamic>(PlateLayer->Texture))
-				{
-					TextureSize = FIntVector2(Texture2DDynamic->SizeX, Texture2DDynamic->SizeY);
-				}
-				else if (const UTextureRenderTarget2D* RenderTarget2D = Cast<UTextureRenderTarget2D>(PlateLayer->Texture))
-				{
-					TextureSize = FIntVector2(RenderTarget2D->SizeX, RenderTarget2D->SizeY);
-				}
-			}
-		}
-	}
+	const FIntVector2 TextureSize = (ScaleMode == ECompositePassScaleMode::Automatic || ScaleMode == ECompositePassScaleMode::Unpad)
+		? GetPlateTextureSize()
+		: FIntVector2::ZeroValue;
 
 	switch (ScaleMode)
 	{
@@ -226,4 +226,32 @@ FVector2f UCompositePassCenteredScale::CalculateScale() const
 	}
 
 	return ScaleUV;
+}
+
+FIntVector2 UCompositePassTransform2D::GetPlateTextureSize() const
+{
+	if (const UCompositeLayerPlate* PlateLayer = GetTypedOuter<UCompositeLayerPlate>())
+	{
+		if (IsValid(PlateLayer->Texture))
+		{
+			if (const UMediaTexture* MediaTexture = Cast<UMediaTexture>(PlateLayer->Texture))
+			{
+				return FIntVector2(MediaTexture->GetWidth(), MediaTexture->GetHeight());
+			}
+			else if (const UTexture2D* Texture2D = Cast<UTexture2D>(PlateLayer->Texture))
+			{
+				return FIntVector2(Texture2D->GetSizeX(), Texture2D->GetSizeY());
+			}
+			else if (const UTexture2DDynamic* Texture2DDynamic = Cast<UTexture2DDynamic>(PlateLayer->Texture))
+			{
+				return FIntVector2(Texture2DDynamic->SizeX, Texture2DDynamic->SizeY);
+			}
+			else if (const UTextureRenderTarget2D* RenderTarget2D = Cast<UTextureRenderTarget2D>(PlateLayer->Texture))
+			{
+				return FIntVector2(RenderTarget2D->SizeX, RenderTarget2D->SizeY);
+			}
+		}
+	}
+
+	return FIntVector2::ZeroValue;
 }
