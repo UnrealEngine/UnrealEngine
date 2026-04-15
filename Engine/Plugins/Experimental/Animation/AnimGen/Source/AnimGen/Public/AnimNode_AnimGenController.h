@@ -123,6 +123,7 @@ private:
 	// Control Variables
 
 	bool bControlsValid = false;
+	int32 ControlSchemaHash = 0;
 	int32 ControlVectorSize = 0;
 	int32 EncodedControlVectorSize = 0;
 	int32 ControlDistributionVectorSize = 0;
