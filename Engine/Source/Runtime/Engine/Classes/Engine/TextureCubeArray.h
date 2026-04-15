@@ -52,6 +52,7 @@ public:
 	ENGINE_API bool UpdateSourceFromSourceTextures(bool bCreatingNewTexture = true);
 	ENGINE_API void InvalidateTextureSource();
 	ENGINE_API bool CheckArrayTexturesCompatibility();
+	ENGINE_API bool CheckLastTextureCompatibility();
 #endif // WITH_EDITOR
 	virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
 	virtual EMaterialValueType GetMaterialType() const override { return MCT_TextureCubeArray; }
