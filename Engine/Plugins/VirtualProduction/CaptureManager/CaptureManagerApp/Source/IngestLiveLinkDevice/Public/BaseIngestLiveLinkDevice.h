@@ -41,7 +41,7 @@ public:
 protected:
 
 	/**
-	 * Function implements the default behaviour for conversion and upload to the UE of the take data
+	 * Function implements the default behavior for conversion and upload to the UE of the take data
 	 * @params ProcessHandle Pointer to the process handle created for this process
 	 * @params IngestOptions Ingest options used for conversion process
 	 * @params TaskProgress Helper class that accumulates progress and reports the progress to the user

@@ -21,6 +21,7 @@ public class CaptureManagerEditorSettings : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"DeveloperSettings",
+			"CaptureDataConverter",
 			"CaptureManagerStyle",
 			"ContentBrowser",
 			"ContentBrowserData",
@@ -38,5 +39,5 @@ public class CaptureManagerEditorSettings : ModuleRules
 		});
 
 		ShortName = "CapManEdSet";
-;	}
+	}
 }
