@@ -28,7 +28,6 @@ enum class EModifierClassType : uint8
 	Noise,
 	Boolean,
 	Lattice,
-	Tessellate,
 	SplineRemesh,
 	WeightUtility,
 
