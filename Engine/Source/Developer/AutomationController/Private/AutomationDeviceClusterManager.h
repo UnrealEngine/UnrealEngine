@@ -7,64 +7,7 @@
 #include "IAutomationReport.h"
 #include "AutomationWorkerMessages.h"
 #include "IMessageContext.h"
-#include "AutomationDeviceClusterManager.generated.h"
-
-/**
-* Hold information about the Device
-*/
-USTRUCT()
-struct FAutomationDeviceInfo
-{
-	GENERATED_BODY()
-public:
-	/** The name of device */
-	UPROPERTY()
-	FString DeviceName;
-
-	/** The instance ID */
-	UPROPERTY()
-	FGuid Instance;
-
-	/** The instance Name */
-	UPROPERTY()
-	FString InstanceName;
-
-	/** The name of the platform */
-	UPROPERTY()
-	FString Platform;
-
-	/** The name of the operating system version */
-	UPROPERTY()
-	FString OSVersion;
-
-	/** The name of the device model */
-	UPROPERTY()
-	FString Model;
-
-	/** The name of the GPU */
-	UPROPERTY()
-	FString GPU;
-
-	/** The name of the CPU model */
-	UPROPERTY()
-	FString CPUModel;
-
-	/** The amount of RAM this device has in gigabytes */
-	UPROPERTY()
-	uint32 RAMInGB = 0;
-
-	/** The name of the current render mode */
-	UPROPERTY()
-	FString RenderMode;
-
-	/** The name of the current RHI */
-	UPROPERTY()
-	FString RHI;
-
-	/** The path to the application instance log */
-	UPROPERTY()
-	FString AppInstanceLog;
-};
+#include "AutomatedTestResults.h"
 
 /**
  * Managers groups of devices for job distribution

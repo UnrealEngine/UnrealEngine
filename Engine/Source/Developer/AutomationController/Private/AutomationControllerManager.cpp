@@ -36,7 +36,7 @@
 #endif
 #include "Async/ParallelFor.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomationControllerManager)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedTestResults)
 
 // these strings are parsed by Gauntlet (AutomationLogParser) so make sure changes are replicated there!
 #define AutomationTestStarting		TEXT("Test Started. Name={%s} Path={%s}")
