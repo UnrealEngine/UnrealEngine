@@ -28,6 +28,15 @@
 #define OUT_DISPLACEMENT 0
 #endif
 
+bool GetIsRuntimeVirtualTextureOutputPass()
+{
+#if IS_VIRTUAL_TEXTURE_MATERIAL
+	return true;
+#else
+	return false;
+#endif
+}
+
 float4 GetRuntimeVirtualTextureMipLevel()
 {
 #if IS_VIRTUAL_TEXTURE_MATERIAL

@@ -835,6 +835,11 @@ void UMaterialExpressionShadowReplace::Build(MIR::FEmitter& Em)
 	EmitExternalCodeConditionalReplace(Em, FName("ShadowReplace"), Default, Shadow);
 }
 
+void UMaterialExpressionRuntimeVirtualTextureReplace::Build(MIR::FEmitter& Em)
+{
+	EmitExternalCodeConditionalReplace(Em, FName("RuntimeVirtualTextureReplace"), Default, VirtualTextureOutput);
+}
+
 void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Em)
 {
 	FValueRef AVal = Em.CheckIsScalarOrVector(Em.Input(&A));
