@@ -910,6 +910,11 @@ FReply SMetaHumanCharacterEditorMeshImportToolView::OnResetHeadButtonClicked()
 
 FReply SMetaHumanCharacterEditorMeshImportToolView::OnSavePoseButtonClicked()
 {
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		CastChecked<UMetaHumanCharacterEditorMeshImportTool>(GetTool())->ExportStateToDNA();
+	}
+
 	return FReply::Handled();
 }
 

@@ -31,6 +31,16 @@
 #include "Engine/AssetManager.h"
 #include "Async/Async.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "AssetToolsModule.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
+#include "DNA.h"
+#include "DNAUtils.h"
+#include "MetaHumanCharacterSkelMeshUtils.h"
+#include "MetaHumanCommonDataUtils.h"
+#include "Logging/StructuredLog.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorMeshImportTool"
 
@@ -355,6 +365,151 @@ bool UMetaHumanCharacterEditorMeshImportToolProperties::CanReset() const
 	return !bIsProcessing;
 }
 
+void UMetaHumanCharacterEditorMeshImportTool::ExportStateToDNA()
+{
+	if (!IsValid(MetaHumanCharacter))
+	{
+		DisplayError(LOCTEXT("NoCharacterForExport", "No MetaHuman character found"));
+		return;
+	}
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (!Subsystem)
+	{
+		DisplayError(LOCTEXT("NoSubsystemForExport", "MetaHuman subsystem not available"));
+		return;
+	}
+
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey = MeshImportProperties->GetTargetMeshKey();
+
+	FSharedBuffer PosedStateBuffer = MetaHumanCharacter->GetBodyTargetPoseStateData(TargetMeshKey);
+	if (PosedStateBuffer.GetSize() == 0)
+	{
+		DisplayError(LOCTEXT("NoPosedStateForExport", "No posed state found. Please conform to target mesh first before exporting."));
+		return;
+	}
+
+	FScopedSlowTask SlowTask(5.0f, LOCTEXT("ExportingPosedDNA", "Exporting Posed DNA..."));
+	SlowTask.MakeDialog();
+
+	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("LoadingPosedState", "Loading posed state..."));
+
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> PosedBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
+	if (!PosedBodyState->Deserialize(PosedStateBuffer))
+	{
+		DisplayError(LOCTEXT("DeserializeError", "Failed to load posed state data."));
+
+		FNotificationInfo Info(LOCTEXT("DeserializeError", "Failed to load posed state data."));
+		Info.ExpireDuration = 5.0f;
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification.IsValid())
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+		return;
+	}
+
+	PosedBodyState->SetEvaluatePose(true);
+
+	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("LoadingBaseDNA", "Loading base DNA template..."));
+
+	TSharedPtr<IDNAReader> BaseDNA;
+	if (MetaHumanCharacter->HasBodyDNA())
+	{
+		TArray<uint8> BodyDNABuffer = MetaHumanCharacter->GetBodyDNABuffer();
+		BaseDNA = LoadDNAFromBuffer(&BodyDNABuffer, FDNAConfig());
+	}
+
+	if (!BaseDNA.IsValid())
+	{
+		UDNA* ArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Combined, GetTransientPackage());
+		if (ArchetypeDNA)
+		{
+			BaseDNA = ArchetypeDNA->GetDNAReader();
+		}
+	}
+
+	if (!BaseDNA.IsValid())
+	{
+		DisplayError(LOCTEXT("BaseDNAError", "Failed to load DNA template."));
+
+		FNotificationInfo Info(LOCTEXT("BaseDNAError", "Failed to load DNA template."));
+		Info.ExpireDuration = 5.0f;
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification.IsValid())
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Fail);
+		}
+		return;
+	}
+
+	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("ConvertingStateToDNA", "Converting state to DNA format..."));
+
+	TSharedRef<IDNAReader> PosedDNA = PosedBodyState->StateToDna(BaseDNA->Unwrap(), /*bIsCombined=*/true);
+
+	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("ShowingSaveDialog", "Waiting for save location..."));
+
+	// Create and save DNA Asset
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+	FString OutPackageName;
+	FString OutAssetName;
+	AssetTools.CreateUniqueAssetName(FPackageName::GetLongPackagePath(MetaHumanCharacter->GetPackage()->GetPathName()) / MetaHumanCharacter->GetName(), TEXT("_PosedBody_DNA"), OutPackageName, OutAssetName);
+
+	FSaveAssetDialogConfig SaveAssetDialogConfig;
+	SaveAssetDialogConfig.DefaultPath = FPackageName::GetLongPackagePath(OutPackageName);
+	SaveAssetDialogConfig.DefaultAssetName = OutAssetName;
+	SaveAssetDialogConfig.AssetClassNames.Add(UDNA::StaticClass()->GetClassPathName());
+	SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
+	SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("ExportPosedDNATitle", "Export Posed Body DNA");
+
+	const FString AssetPathAndName = IContentBrowserSingleton::Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
+	if (AssetPathAndName.IsEmpty())
+	{
+		// Cancelled
+		return;
+	}
+
+	const FString PackageName = FPackageName::ObjectPathToPackageName(AssetPathAndName);
+	const FString SaveAssetName = FPackageName::ObjectPathToObjectName(AssetPathAndName);
+
+	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("CreatingDNAAsset", "Creating DNA asset..."));
+	UPackage* DNAPackage = CreatePackage(*PackageName);
+
+	if (!DNAPackage)
+	{
+		DisplayError(LOCTEXT("PackageCreationError", "Failed to create package for DNA asset."));
+		return;
+	}
+
+	UDNA* NewDNAAsset = NewObject<UDNA>(DNAPackage, *SaveAssetName, RF_Public | RF_Standalone | RF_Transactional);
+	if (!NewDNAAsset)
+	{
+		DisplayError(LOCTEXT("DNAAssetCreationError", "Failed to create DNA asset object."));
+		return;
+	}
+
+	NewDNAAsset->SetDNAReader(PosedDNA);
+	NewDNAAsset->ConvertDNAReaderToInitialSource();
+
+	FAssetRegistryModule::AssetCreated(NewDNAAsset);
+	NewDNAAsset->MarkPackageDirty();
+	DNAPackage->MarkPackageDirty();
+
+	const FText SuccessMessage = FText::Format(
+		LOCTEXT("DNAExportSuccess", "Successfully exported posed DNA: {0}"), FText::FromString(SaveAssetName));
+
+	FNotificationInfo Info(SuccessMessage);
+	Info.ExpireDuration = 10.0f;
+	Info.bUseLargeFont = false;
+	Info.bUseSuccessFailIcons = true;
+	TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+	if (Notification.IsValid())
+	{
+		Notification->SetCompletionState(SNotificationItem::CS_Success);
+	}
+}
+
 void UMetaHumanCharacterEditorMeshImportToolProperties::RefineVertices()
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
@@ -379,7 +534,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::RefineVertices()
 	}
 	else
 	{
-		DisplayError( LOCTEXT("FailedToStartVertexRefinement", "Failed to Start Vertex Refinement"));
+		OwnerTool->DisplayError( LOCTEXT("FailedToStartVertexRefinement", "Failed to Start Vertex Refinement"));
 	}
 }
 
@@ -415,7 +570,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(b
 
 	if (!bInSuccess && !bWasCancelled)
 	{
-		DisplayError(LOCTEXT("FailedToConformBodyComplete", "Error Conforming"));
+		OwnerTool->DisplayError(LOCTEXT("FailedToConformBodyComplete", "Error Conforming"));
 	}
 }
 
@@ -500,7 +655,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::TrackFace()
 	}
 	else
 	{
-		DisplayError(LOCTEXT("FailedToTrackFaceLandmarks", "Failed to Track Face Contour Landmarks"));
+		OwnerTool->DisplayError(LOCTEXT("FailedToTrackFaceLandmarks", "Failed to Track Face Contour Landmarks"));
 	}
 }
 
@@ -609,12 +764,9 @@ bool UMetaHumanCharacterEditorMeshImportToolProperties::GetErrorMessageText(EImp
 	return true;
 }
 
-void UMetaHumanCharacterEditorMeshImportToolProperties::DisplayError(const FText& InErrorMessage) const
+void UMetaHumanCharacterEditorMeshImportTool::DisplayError(const FText& InErrorMessage) const
 {
-	UInteractiveTool* OwnerTool = GetTypedOuter<UInteractiveTool>();
-	check(OwnerTool);
-
-	OwnerTool->GetToolManager()->DisplayMessage(InErrorMessage, EToolMessageLevel::UserError);
+	GetToolManager()->DisplayMessage(InErrorMessage, EToolMessageLevel::UserError);
 	FMessageLog(UE::MetaHuman::MessageLogName).Error(InErrorMessage);
 	FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, false);
 }
@@ -634,7 +786,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 	{
 		if (!OwnerTool->ContourMechanic->TrackFaceWithAutoFraming(MeshOffset))
 		{
-			DisplayError(LOCTEXT("FailedToAutoTrackFaceLandmarks", "Failed to Auto-Track Face Contour Landmarks"));
+			OwnerTool->DisplayError(LOCTEXT("FailedToAutoTrackFaceLandmarks", "Failed to Auto-Track Face Contour Landmarks"));
 		}
 	}
 	
@@ -709,7 +861,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 	}
 	else
 	{
-		DisplayError( LOCTEXT("FailedToStartBodyConform", "Failed to Start Body Conform"));
+		OwnerTool->DisplayError( LOCTEXT("FailedToStartBodyConform", "Failed to Start Body Conform"));
 	}
 
 	OwnerTool->OnUpdateFacialTrackingCurvesDelegate.Broadcast();
