@@ -23,6 +23,7 @@
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "WorldTreeItem.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
 
 #define LOCTEXT_NAMESPACE "SceneOutlinerWidget"
 
@@ -94,6 +95,8 @@ TSharedPtr<SWidget> FTedsSceneOutlinerWidgetConstructor::CreateWidget(UE::Editor
 	FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = GetQueryDescription();
 	Params.ColumnDescription = GetColumnDescription();
+	
+	Helpers::ConvertLegacyFiltersToTedsFilters(InitOptions.FilterBarOptions, Params.Filters, GetLegacyFilterConversionMap(DataStorage));
 	GetFilters(DataStorage, Params.Filters);
 	
 	for (const TPair<FName, TSharedPtr<FTedsOutlinerFilter>>& Filter : ShowOptionsFilters)
@@ -170,7 +173,6 @@ void FTedsSceneOutlinerWidgetConstructor::GetFilters(UE::Editor::DataStorage::IC
 {
 	using namespace UE::Editor::Outliner;
 	
-	Filters.Add(MakeShared<FTedsOutlinerFilter>(AActor::StaticClass()));
 	if(WorldFilter)
 	{
 		Filters.Add(WorldFilter);
@@ -480,6 +482,42 @@ UTypedElementSelectionSet* FTedsSceneOutlinerWidgetConstructor::GetSelectionSet(
 	}
 	return nullptr;
 }
+
+TMap<FName, TVariant<UE::Editor::DataStorage::QueryHandle, UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>>>
+	FTedsSceneOutlinerWidgetConstructor::GetLegacyFilterConversionMap(UE::Editor::DataStorage::ICoreProvider* DataStorage) const
+{
+	using namespace UE::Editor::DataStorage::Queries;
+	if (DataStorage)
+	{
+		return
+		{
+			{
+				FName("UnsavedAssetsFilter"),
+				TVariant<QueryHandle, TConstQueryFunction<bool>>( TInPlaceType<QueryHandle>(),
+				DataStorage->RegisterQuery(
+				Select()
+				.Where()
+				.All<FTedsPackageDirtyTag>()
+				.Compile()))
+			},
+			// TODO: Actually add UncontrolledAssetsFilter after improving Revision control integration, right now add this way to avoid ensure
+			{
+				FName("UncontrolledAssetsFilter"),
+				TVariant<QueryHandle, TConstQueryFunction<bool>>( TInPlaceType<TConstQueryFunction<bool>>(),
+					BuildConstQueryFunction<bool>([](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result)
+					{
+						Context.ForEachRow([&Result](RowHandle Row)
+						{
+							Result.Add(Row, true);
+						});
+					})
+				)
+			},
+		};
+	}
+	return {};
+}
+
 
 void FTedsSceneOutlinerWidgetConstructor::GetLevelEditorSceneOutlinerInitOptions(FName TabIdentifier, FSceneOutlinerInitializationOptions& OutInitOptions) const
 {

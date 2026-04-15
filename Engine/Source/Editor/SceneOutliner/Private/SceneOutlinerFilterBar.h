@@ -70,6 +70,14 @@ public:
 
 	void Construct( const FArguments& InArgs );
 
+	/**
+	 * Register a filter as a "type filter" so it appears as an entry in the "Type Filters" section of the Add Filter menu
+	 * rather than under "Other Filters". The filter must already have its category set before this is called.
+	 */
+	void AddTypeFilter(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter);
+	/** Override from the AssetFilterBar to allow non-FCustomClassFilterData to populate the TypeFilter section */
+	virtual void PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCategory> MenuExpansion, FOnFilterAssetType OnFilterAssetType) override;
+
 	virtual void SaveSettings() override;
 	virtual void LoadSettings() override;
 
@@ -84,6 +92,23 @@ protected:
 	virtual UAssetFilterBarContext* CreateAssetFilterBarContext() override;
 
 private:
+	/**
+	 * Unified representation of a single "Type Filters" menu category.
+	 * A category may contain FCustomClassFilterData entries, FFilterBase entries, or both.
+	 */
+	struct FTypeFilterCategoryEntry
+	{
+		/** Extension hook and heading used when this category is rendered as a section or submenu */
+		FName SectionExtensionHook;
+		FText SectionHeading;
+
+		/** Asset class filters managed by the asset filter bar infrastructure */
+		TArray<TSharedPtr<FCustomClassFilterData>> Classes;
+
+		/** Type filters managed via AllFrontendFilters */
+		TArray<TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>> Filters;
+	};
+	
 	/** Handler for when another Filter Bar using shared settings creates a custom text filter */
 	void OnExternalCustomTextFilterCreated(TSharedPtr<SWidget> BroadcastingFilterBar);
 	
@@ -94,6 +119,8 @@ private:
 	 *  @return True if the filter was restored successfully, false if not
 	 */
 	bool RestoreCustomTextFilterState(const FCustomTextFilterState& InFilterState);
+
+	void PopulateTypeFilterMap(const FOnFilterAssetType& OnFilterAssetType, TMap<TSharedPtr<FFilterCategory>, FTypeFilterCategoryEntry>& TypeFilterMap);
 	
 private:
 	/** The event that executes when a custom text filter is created/modified/deleted in any filter list that is using Shared Settings */
@@ -105,5 +132,8 @@ private:
 	/** Whether this Filter bar wants to load/save from the settings common to all instances */
 	bool bUseSharedSettings;
 
-	TSharedPtr<FFilterCategory> CategoryToExpand;	
+	TSharedPtr<FFilterCategory> CategoryToExpand;
+
+	/** Filters registered via AddTypeFilter, used when building the 'Type Filters' menu section */
+	TSet<TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>> TypeFilters;
 };

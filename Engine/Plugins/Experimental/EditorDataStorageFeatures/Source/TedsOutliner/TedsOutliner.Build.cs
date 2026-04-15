@@ -23,6 +23,7 @@ public class TedsOutliner : ModuleRules
 					"CoreUObject",
 					"EditorConfig",
 					"EditorFramework",
+					"EditorWidgets",
 					"Engine",
 					"SceneOutliner",
 					"Slate",

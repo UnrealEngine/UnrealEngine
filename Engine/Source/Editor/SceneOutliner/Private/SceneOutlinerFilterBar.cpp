@@ -2,6 +2,8 @@
 
 #include "SceneOutlinerFilterBar.h"
 
+#define LOCTEXT_NAMESPACE "SceneOutlinerFilterBar"
+
 const FName SSceneOutlinerFilterBar::SharedIdentifier("SceneOutlinerFilterBarSharedSettings");
 SSceneOutlinerFilterBar::FCustomTextFilterEvent SSceneOutlinerFilterBar::CustomTextFilterEvent;
 
@@ -143,10 +145,178 @@ void SSceneOutlinerFilterBar::LoadSettings()
 	this->OnFilterChanged.ExecuteIfBound();
 }
 
+void SSceneOutlinerFilterBar::AddTypeFilter(const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& InFilter)
+{
+	TypeFilters.Add(InFilter.ToSharedPtr());
+	AddFilter(InFilter);
+}
+
+void SSceneOutlinerFilterBar::PopulateAddFilterMenu(UToolMenu* Menu, TSharedPtr<FFilterCategory> MenuExpansion, FOnFilterAssetType OnFilterAssetType)
+{
+	using namespace UE::Editor::Widgets;
+
+	// Build a map holding both FCustomClassFilterData entries and FFilterBase type
+	// filters so the rest of the function only iterates one category rather than having them separate.
+	TMap<TSharedPtr<FFilterCategory>, FTypeFilterCategoryEntry> TypeFilterMap;
+	PopulateTypeFilterMap(OnFilterAssetType, TypeFilterMap);
+	
+	PopulateCommonFilterSections(Menu);
+
+	auto BuildClassFilterDataEntry = [this](FToolMenuSection& Section, const TSharedPtr<FFilterCategory>& Category,
+		const TArray<TSharedPtr<FCustomClassFilterData>>& Classes)
+	{
+		Section.AddSubMenu(
+			FName(FText::AsCultureInvariant(Category->Title).ToString()),
+			Category->Title,
+			Category->Tooltip,
+			FNewToolMenuDelegate::CreateSP(this, &SSceneOutlinerFilterBar::CreateFiltersMenuCategory, Classes),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SSceneOutlinerFilterBar::FilterByTypeCategory, Category, Classes),
+				FCanExecuteAction(),
+				FGetActionCheckState::CreateSP(this, &SSceneOutlinerFilterBar::IsTypeCategoryChecked, Category, Classes)),
+			EUserInterfaceActionType::ToggleButton);
+	};
+
+	auto BuildBaseFilterEntry = [this](FToolMenuSection& Section, const TSharedPtr<FFilterCategory>& Category)
+	{
+		Section.AddSubMenu(
+			FName(FText::AsCultureInvariant(Category->Title).ToString()),
+			Category->Title,
+			Category->Tooltip,
+			FNewToolMenuDelegate::CreateSP(this, &SSceneOutlinerFilterBar::CreateOtherFiltersMenuCategory, Category),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SSceneOutlinerFilterBar::FrontendFilterCategoryClicked, Category),
+				FCanExecuteAction(),
+				FGetActionCheckState::CreateSP(this, &SSceneOutlinerFilterBar::IsFrontendFilterCategoryChecked, Category)),
+			EUserInterfaceActionType::ToggleButton);
+	};
+
+	// "Other Filters" section: FFilterBase categories not present in TypeFilterMap
+	TArray<TSharedPtr<FFilterCategory>> OtherCategories = AllFilterCategories;
+
+	// Expand the designated category inline — before TypeSection so it appears above it.
+	if (MenuExpansion)
+	{
+		if (FTypeFilterCategoryEntry* ExpandedEntry = TypeFilterMap.Find(MenuExpansion))
+		{
+			FToolMenuSection& Section = Menu->AddSection(ExpandedEntry->SectionExtensionHook, ExpandedEntry->SectionHeading);
+			FUIAction EntryAction;
+			FNewToolMenuDelegate NewMenuDelegate;
+			if (!ExpandedEntry->Classes.IsEmpty())
+			{
+				EntryAction = FUIAction(
+					FExecuteAction::CreateSP(this, &SSceneOutlinerFilterBar::FilterByTypeCategory, MenuExpansion, ExpandedEntry->Classes),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateSP(this, &SSceneOutlinerFilterBar::IsTypeCategoryChecked, MenuExpansion, ExpandedEntry->Classes));
+				NewMenuDelegate = FNewToolMenuDelegate::CreateSP(this, &SSceneOutlinerFilterBar::CreateFiltersMenuCategory, ExpandedEntry->Classes);
+			}
+			else
+			{
+				EntryAction = FUIAction(
+				FExecuteAction::CreateSP(this, &SSceneOutlinerFilterBar::FrontendFilterCategoryClicked, MenuExpansion),
+					FCanExecuteAction(),
+					FGetActionCheckState::CreateSP(this, &SSceneOutlinerFilterBar::IsFrontendFilterCategoryChecked, MenuExpansion));
+				NewMenuDelegate = FNewToolMenuDelegate::CreateSP(this, &SSceneOutlinerFilterBar::CreateOtherFiltersMenuCategory, MenuExpansion);
+			}
+
+			Section.AddMenuEntry(
+				FName(FText::AsCultureInvariant(ExpandedEntry->SectionHeading).ToString()),
+				ExpandedEntry->SectionHeading,
+				MenuExpansion->Tooltip,
+				FSlateIcon(FAppStyle::Get().GetStyleSetName(), "PlacementBrowser.Icons.Basic"),
+				EntryAction,
+				EUserInterfaceActionType::ToggleButton);
+
+			Section.AddSeparator("ExpandedCategorySeparator");
+
+			NewMenuDelegate.Execute(Menu);
+
+			TypeFilterMap.Remove(MenuExpansion);
+			OtherCategories.Remove(MenuExpansion);
+		}
+	}
+	
+	// Sort all categories and their entries alphabetically
+	TypeFilterMap.KeySort([](const TSharedPtr<FFilterCategory>& A, const TSharedPtr<FFilterCategory>& B) {
+		return A->Title.CompareTo(B->Title) < 0;
+	});
+	
+	for (TPair<TSharedPtr<FFilterCategory>, FTypeFilterCategoryEntry>& Pair : TypeFilterMap)
+	{
+		Pair.Value.Classes.Sort([](const TSharedPtr<FCustomClassFilterData>& A, const TSharedPtr<FCustomClassFilterData>& B) {
+			return A->GetName().CompareTo(B->GetName()) < 0;
+		});
+	}
+
+	FToolMenuSection& TypeSection = Menu->AddSection("AssetFilterBarFilterAdvancedAsset", LOCTEXT("TypeFiltersHeading", "Type Filters"));
+	for (const TPair<TSharedPtr<FFilterCategory>, FTypeFilterCategoryEntry>& Pair : TypeFilterMap)
+	{
+		if (!Pair.Value.Classes.IsEmpty())
+		{
+			BuildClassFilterDataEntry(TypeSection, Pair.Key, Pair.Value.Classes);
+		}
+		else
+		{
+			BuildBaseFilterEntry(TypeSection, Pair.Key);
+		}
+
+		OtherCategories.Remove(Pair.Key);
+	}
+
+	if (!OtherCategories.IsEmpty())
+	{
+		FToolMenuSection& OtherSection = Menu->AddSection(
+			"BasicFilterBarFiltersMenu",
+			LOCTEXT("OtherFiltersHeading", "Other Filters"));
+
+		for (const TSharedPtr<FFilterCategory>& Category : OtherCategories)
+		{
+			BuildBaseFilterEntry(OtherSection, Category);
+		}
+	}
+}
+
+void SSceneOutlinerFilterBar::PopulateTypeFilterMap(const FOnFilterAssetType& OnFilterAssetType, TMap<TSharedPtr<FFilterCategory>, FTypeFilterCategoryEntry>& TypeFilterMap)
+{
+	// Populate from FCustomClassFilterData via the SAssetFilterBar class helper
+	TMap<TSharedPtr<FFilterCategory>, UE::Editor::Widgets::FFilterCategoryMenu> ClassMap =
+		UE::Editor::Widgets::BuildCategoryToMenuMap(AssetFilterCategories, CustomClassFilters, OnFilterAssetType);
+	for (TPair<TSharedPtr<FFilterCategory>, UE::Editor::Widgets::FFilterCategoryMenu>& Pair : ClassMap)
+	{
+		FTypeFilterCategoryEntry& Entry = TypeFilterMap.FindOrAdd(Pair.Key);
+		Entry.SectionExtensionHook = Pair.Value.SectionExtensionHook;
+		Entry.SectionHeading = Pair.Value.SectionHeading;
+		Entry.Classes = MoveTemp(Pair.Value.Classes);
+	}
+
+	// Populate from FFilterBase type filters
+	for (const TSharedPtr<FFilterBase<SceneOutliner::FilterBarType>>& TypeFilter : TypeFilters)
+	{
+		if (TSharedPtr<FFilterCategory> Category = TypeFilter->GetCategory())
+		{
+			FTypeFilterCategoryEntry& Entry = TypeFilterMap.FindOrAdd(Category);
+			if (Entry.SectionHeading.IsEmpty())
+			{
+				Entry.SectionHeading = FText::Format(LOCTEXT("ExpandedCategoryHeading", "{0} Filters"), Category->Title);
+				Entry.SectionExtensionHook = FName(FText::AsCultureInvariant(Entry.SectionHeading).ToString());
+			}
+			Entry.Filters.Add(TypeFilter);
+		}
+	}
+}
+
 UAssetFilterBarContext* SSceneOutlinerFilterBar::CreateAssetFilterBarContext()
 {
 	UAssetFilterBarContext* AssetFilterBarContext = SFilterBar<const ISceneOutlinerTreeItem&>::CreateAssetFilterBarContext();
 	AssetFilterBarContext->MenuExpansion = CategoryToExpand;
+
+	// Use our PopulateAddFilterMenu whenever there are TEDS type filters to route into the
+	// "Type Filters" section, or when a category needs to be expanded inline (the base class
+	// PopulateCustomFilters has no per-category expansion support).
+	if (!TypeFilters.IsEmpty() || CategoryToExpand.IsValid())
+	{
+		AssetFilterBarContext->PopulateFilterMenu = FOnPopulateAddAssetFilterMenu::CreateSP(this, &SSceneOutlinerFilterBar::PopulateAddFilterMenu);
+	}
 
 	return AssetFilterBarContext;
 }
@@ -295,3 +465,5 @@ void SSceneOutlinerFilterBar::OnExternalCustomTextFilterCreated(TSharedPtr<SWidg
 	// Save the settings for this instance
 	SaveSettings();
 }
+
+#undef LOCTEXT_NAMESPACE

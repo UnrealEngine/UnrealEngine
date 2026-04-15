@@ -10,6 +10,7 @@
 #include "ISceneOutliner.h"
 #include "LevelEditor.h"
 #include "TedsOutlinerImpl.h"
+#include "Filters/CustomClassFilterData.h"
 #include "Widgets/Docking/SDockTab.h"
 
 namespace UE::Editor::Outliner::Helpers
@@ -259,4 +260,46 @@ namespace UE::Editor::Outliner::Helpers
     	}
     	return false;
     }
+    
+    void ConvertLegacyFiltersToTedsFilters(FSceneOutlinerFilterBarOptions& LegacyFilters, TArray<TSharedPtr<FTedsOutlinerFilter>>& TedsFilters,
+    	const TMap<FName, TVariant<QueryHandle, TConstQueryFunction<bool>>>& FilterConversionMap)
+	{
+		for (const TSharedRef<FCustomClassFilterData>& LegacyClassFilter : LegacyFilters.CustomClassFilters)
+		{
+			TedsFilters.Add(MakeShared<FTedsOutlinerFilter>(
+				LegacyClassFilter->GetClass(), LegacyClassFilter->GetCategories().IsEmpty() ? nullptr : LegacyClassFilter->GetCategories()[0]));
+		}
+		LegacyFilters.CustomClassFilters.Empty();
+
+		for (const TSharedRef<FFilterBase<SceneOutliner::FilterBarType>>& CustomFilter : LegacyFilters.CustomFilters)
+		{
+			const FName FilterName = FName(*CustomFilter->GetName());
+			const TVariant<QueryHandle, TConstQueryFunction<bool>>* FilterFunction = FilterConversionMap.Find(FilterName);
+			if (ensureAlwaysMsgf(FilterFunction, TEXT("Legacy Outliner Filter '%s' does not have a TEDS Mapping. It will not be "
+													"present in the Add Filter Menu in the TEDS Outliner."), *FilterName.ToString()))
+			{
+				if (FilterFunction->IsType<QueryHandle>())
+				{
+					TedsFilters.Add(MakeShared<FTedsOutlinerFilter>(
+					FilterName,
+					CustomFilter->GetDisplayName(),
+					CustomFilter->GetToolTipText(),
+					CustomFilter->GetIconName(),
+					CustomFilter->GetCategory(),
+					FilterFunction->Get<QueryHandle>()));
+				}
+				else if (FilterFunction->IsType<TConstQueryFunction<bool>>())
+				{
+					TedsFilters.Add(MakeShared<FTedsOutlinerFilter>(
+						FilterName,
+						CustomFilter->GetDisplayName(),
+						CustomFilter->GetToolTipText(),
+						CustomFilter->GetIconName(),
+						CustomFilter->GetCategory(),
+						FilterFunction->Get<TConstQueryFunction<bool>>()));
+				}
+			}
+		}
+		LegacyFilters.CustomFilters.Empty();
+	}
 }
