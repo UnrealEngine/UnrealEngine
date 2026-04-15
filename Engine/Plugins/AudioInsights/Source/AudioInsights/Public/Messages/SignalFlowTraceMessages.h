@@ -55,6 +55,7 @@ namespace UE::Audio::Insights
 
 		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::SoundSource, SenderID }); }
 		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::SoundWaveToBusSend; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FSoundToSubmixSendMessage : public FSignalFlowSendMessageBase
@@ -67,6 +68,7 @@ namespace UE::Audio::Insights
 
 		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::SoundSource, SenderID }); }
 		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::SoundWaveToSubmixSend; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FSubmixToSubmixSendMessage : public FSignalFlowMessageBase
@@ -77,6 +79,7 @@ namespace UE::Audio::Insights
 		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::Submix, SenderID }); }
 		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::SubmixToSubmixSend; }
 		virtual uint32 GetSizeOf() const override;
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		uint32 SenderID = INDEX_NONE;
 		uint32 ReceiverID = INDEX_NONE;

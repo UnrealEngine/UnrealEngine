@@ -48,6 +48,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::Start; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		FString Name;
 		int32 NumChannels = 0;
@@ -61,6 +62,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FAudioBusHasActivityMessage); };
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::HasActivity; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		bool bHasActivity = false;
 	};
@@ -72,6 +74,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FAudioBusEnvelopeFollowerEnabledMessage); };
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::EnvelopeFollowerEnabled; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		bool bEnvelopeFollowerEnabled = false;
 	};
@@ -83,6 +86,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::EnvelopeValues; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		TArray<float> EnvelopeValues;
 	};
@@ -94,6 +98,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FAudioBusStopMessage); };
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::Stop; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	class FAudioBusMessages

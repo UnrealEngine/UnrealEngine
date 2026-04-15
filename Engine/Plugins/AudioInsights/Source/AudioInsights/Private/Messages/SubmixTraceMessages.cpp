@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Messages/SubmixTraceMessages.h"
 
+#include "Trace/TraceWriter.h"
+#include "TraceWriter/CacheWriteHandler.h"
+
 namespace UE::Audio::Insights
 {
 	namespace SubmixMessageNames
@@ -45,6 +48,66 @@ namespace UE::Audio::Insights
 		return MemorySize;
 	};
 
+	FCacheWriteHandler FSubmixLoadedMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SubmixLoaded"))
+					.Field(ANSITEXTVIEW("DeviceId"),     UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),     UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),    UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("Name"),         UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("NumChannels"),  UE::Trace::ETraceWriterFieldType::Int32)
+					.Field(ANSITEXTVIEW("IsMainSubmix"), UE::Trace::ETraceWriterFieldType::Bool)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FSubmixLoadedMessage& Msg = static_cast<const FSubmixLoadedMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",     Msg.DeviceId)
+					.Field("SubmixId",     Msg.SubmixId)
+					.Field("Timestamp",    TimestampCycles)
+					.Field("Name",         FStringView(Msg.Name))
+					.Field("NumChannels",  Msg.NumChannels)
+					.Field("IsMainSubmix", Msg.bIsMainSubmix)
+					.End();
+			}
+		};
+	}
+
+	FCacheWriteHandler FSubmixAlivePingMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SubmixAlivePing"))
+					.Field(ANSITEXTVIEW("DeviceId"),     UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),     UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),    UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("Name"),         UE::Trace::ETraceWriterFieldType::WideString)
+					.Field(ANSITEXTVIEW("NumChannels"),  UE::Trace::ETraceWriterFieldType::Int32)
+					.Field(ANSITEXTVIEW("IsMainSubmix"), UE::Trace::ETraceWriterFieldType::Bool)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FSubmixAlivePingMessage& Msg = static_cast<const FSubmixAlivePingMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",     Msg.DeviceId)
+					.Field("SubmixId",     Msg.SubmixId)
+					.Field("Timestamp",    TimestampCycles)
+					.Field("Name",         FStringView(Msg.Name))
+					.Field("NumChannels",  Msg.NumChannels)
+					.Field("IsMainSubmix", Msg.bIsMainSubmix)
+					.End();
+			}
+		};
+	}
+
 	// FSubmixHasActivityMessage
 	FSubmixHasActivityMessage::FSubmixHasActivityMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FSubmixMessageBase(InContext)
@@ -54,6 +117,32 @@ namespace UE::Audio::Insights
 		bHasActivity = EventData.GetValue<bool>("HasActivity");
 	}
 
+	FCacheWriteHandler FSubmixHasActivityMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SubmixHasActivity"))
+					.Field(ANSITEXTVIEW("DeviceId"),    UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),    UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),   UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("HasActivity"), UE::Trace::ETraceWriterFieldType::Bool)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FSubmixHasActivityMessage& Msg = static_cast<const FSubmixHasActivityMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",    Msg.DeviceId)
+					.Field("SubmixId",    Msg.SubmixId)
+					.Field("Timestamp",   TimestampCycles)
+					.Field("HasActivity", Msg.bHasActivity)
+					.End();
+			}
+		};
+	}
+
 	// FSubmixEnvelopeFollowerEnabledMessage
 	FSubmixEnvelopeFollowerEnabledMessage::FSubmixEnvelopeFollowerEnabledMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FSubmixMessageBase(InContext)
@@ -61,6 +150,32 @@ namespace UE::Audio::Insights
 		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
 
 		bEnvelopeFollowerEnabled = EventData.GetValue<bool>("EnvelopeFollowerEnabled");
+	}
+
+	FCacheWriteHandler FSubmixEnvelopeFollowerEnabledMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SubmixEnvelopeFollowerEnabled"))
+					.Field(ANSITEXTVIEW("DeviceId"),                UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),                UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),               UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("EnvelopeFollowerEnabled"), UE::Trace::ETraceWriterFieldType::Bool)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FSubmixEnvelopeFollowerEnabledMessage& Msg = static_cast<const FSubmixEnvelopeFollowerEnabledMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",                Msg.DeviceId)
+					.Field("SubmixId",                Msg.SubmixId)
+					.Field("Timestamp",               TimestampCycles)
+					.Field("EnvelopeFollowerEnabled", Msg.bEnvelopeFollowerEnabled)
+					.End();
+			}
+		};
 	}
 
 	// FSubmixEnvelopeValuesMessage
@@ -91,12 +206,62 @@ namespace UE::Audio::Insights
 		return MemorySize;
 	};
 
+	FCacheWriteHandler FSubmixEnvelopeValuesMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SubmixEnvelopeValues"))
+					.Field(ANSITEXTVIEW("DeviceId"),       UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),       UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),      UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("EnvelopeValues"), UE::Trace::ETraceWriterFieldType::Float32 | UE::Trace::ETraceWriterFieldType::ArrayFlag)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FSubmixEnvelopeValuesMessage& Msg = static_cast<const FSubmixEnvelopeValuesMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",       Msg.DeviceId)
+					.Field("SubmixId",       Msg.SubmixId)
+					.Field("Timestamp",      TimestampCycles)
+					.Field("EnvelopeValues", TConstArrayView<float>(Msg.EnvelopeValues.GetData(), Msg.EnvelopeValues.Num()))
+					.End();
+			}
+		};
+	}
+
 	// FSubmixUnloadedMessage
 	FSubmixUnloadedMessage::FSubmixUnloadedMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FSubmixMessageBase(InContext)
 	{
 
 	};
+
+	FCacheWriteHandler FSubmixUnloadedMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SubmixUnloaded"))
+					.Field(ANSITEXTVIEW("DeviceId"),  UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),  UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"), UE::Trace::ETraceWriterFieldType::Uint64)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FSubmixUnloadedMessage& Msg = static_cast<const FSubmixUnloadedMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",  Msg.DeviceId)
+					.Field("SubmixId",  Msg.SubmixId)
+					.Field("Timestamp", TimestampCycles)
+					.End();
+			}
+		};
+	}
 
 	// FSubmixDashboardEntry
 	FSubmixDashboardEntry::FSubmixDashboardEntry()

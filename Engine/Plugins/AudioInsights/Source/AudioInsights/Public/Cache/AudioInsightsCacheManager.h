@@ -83,6 +83,10 @@ namespace UE::Audio::Insights
 		// e.g. NumChunksFromStart = 0u will return the chunk with the earliest messages in the cache
 		UE_API const FAudioCachedMessageChunk* const GetChunk(const uint32 NumChunksFromStart) const;
 
+		// Returns one representative message per FName, collected as messages flow into the cache.
+		// Used by the cache trace writer to discover and declare events without iterating all chunks.
+		const TMap<FName, TSharedPtr<const IAudioCachedMessage>>& GetMessageTypeRegistry() const { return MessageTypeRegistry; }
+
 		// Find the closest message to a timestamp in the cache for a specific message type and where predicate returns true.
 		// Will look backwards from the chosen timestamp until a message is found
 		// @param Predicate: A callable that returns a BooleanTestable value.
@@ -266,6 +270,7 @@ namespace UE::Audio::Insights
 
 		FAudioInsightsCache Cache;
 		TAnalyzerMessageQueue<TSharedPtr<IAudioCachedMessage>> NewMessageQueue;
+		TMap<FName, TSharedPtr<const IAudioCachedMessage>> MessageTypeRegistry;
 
 		uint32 WriteIndex = 0u;
 		uint32 StartIndex = 0u;

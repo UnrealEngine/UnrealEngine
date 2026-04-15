@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Messages/OutputMeterTraceMessages.h"
 
+#include "Trace/TraceWriter.h"
+#include "TraceWriter/CacheWriteHandler.h"
+
 namespace UE::Audio::Insights
 {
 	namespace OutputMeterMessageNames
@@ -32,6 +35,30 @@ namespace UE::Audio::Insights
 		return sizeof(FOutputMeterMainSubmixLoadedMessage);
 	}
 
+	FCacheWriteHandler FOutputMeterMainSubmixLoadedMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("MainSubmixLoaded"))
+					.Field(ANSITEXTVIEW("DeviceId"),    UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),    UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),   UE::Trace::ETraceWriterFieldType::Uint64)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FOutputMeterMainSubmixLoadedMessage& Msg = static_cast<const FOutputMeterMainSubmixLoadedMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",    Msg.DeviceId)
+					.Field("SubmixId",    Msg.SubmixId)
+					.Field("Timestamp",   TimestampCycles)
+					.End();
+			}
+		};
+	}
+
 	// FOutputMeterTruePeakMessage
 	FOutputMeterTruePeakMessage::FOutputMeterTruePeakMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FOutputMeterMessageBase(InContext)
@@ -45,6 +72,32 @@ namespace UE::Audio::Insights
 	{
 		// Returning fixed size of the struct (no dynamically sized members in it)
 		return sizeof(FOutputMeterTruePeakMessage);
+	}
+
+	FCacheWriteHandler FOutputMeterTruePeakMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("MainSubmixTruePeakMaxValue"))
+					.Field(ANSITEXTVIEW("DeviceId"),          UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),          UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),         UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("TruePeakMaxValueDb"),UE::Trace::ETraceWriterFieldType::Float32)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FOutputMeterTruePeakMessage& Msg = static_cast<const FOutputMeterTruePeakMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",          Msg.DeviceId)
+					.Field("SubmixId",          Msg.SubmixId)
+					.Field("Timestamp",         TimestampCycles)
+					.Field("TruePeakMaxValueDb",Msg.TruePeakMaxValueDb)
+					.End();
+			}
+		};
 	}
 
 	// FOutputMeterLKFSValuesMessage
@@ -64,5 +117,39 @@ namespace UE::Audio::Insights
 	{
 		// Returning fixed size of the struct (no dynamically sized members in it)
 		return sizeof(FOutputMeterLKFSValuesMessage);
+	}
+
+	FCacheWriteHandler FOutputMeterLKFSValuesMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("MainSubmixLKFSValues"))
+					.Field(ANSITEXTVIEW("DeviceId"),                UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SubmixId"),                UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),               UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("LongTermLoudness"),        UE::Trace::ETraceWriterFieldType::Float32)
+					.Field(ANSITEXTVIEW("ShortTermLoudness"),       UE::Trace::ETraceWriterFieldType::Float32)
+					.Field(ANSITEXTVIEW("MomentaryLoudness"),       UE::Trace::ETraceWriterFieldType::Float32)
+					.Field(ANSITEXTVIEW("LoudnessRangeLowerBound"), UE::Trace::ETraceWriterFieldType::Float32)
+					.Field(ANSITEXTVIEW("LoudnessRangeUpperBound"), UE::Trace::ETraceWriterFieldType::Float32)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FOutputMeterLKFSValuesMessage& Msg = static_cast<const FOutputMeterLKFSValuesMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",                Msg.DeviceId)
+					.Field("SubmixId",                Msg.SubmixId)
+					.Field("Timestamp",               TimestampCycles)
+					.Field("LongTermLoudness",        Msg.LongTermLoudness)
+					.Field("ShortTermLoudness",       Msg.ShortTermLoudness)
+					.Field("MomentaryLoudness",       Msg.MomentaryLoudness)
+					.Field("LoudnessRangeLowerBound", Msg.LoudnessRangeLowerBound)
+					.Field("LoudnessRangeUpperBound", Msg.LoudnessRangeUpperBound)
+					.End();
+			}
+		};
 	}
 } // namespace UE::Audio::Insights

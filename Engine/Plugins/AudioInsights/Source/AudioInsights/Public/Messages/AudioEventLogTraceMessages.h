@@ -34,6 +34,7 @@ namespace UE::Audio::Insights
 		virtual uint32 GetSizeOf() const override;
 		virtual uint64 GetID() const override { return PlayOrder; }
 		virtual const FName GetMessageName() const override;
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 MessageID = INDEX_NONE;
