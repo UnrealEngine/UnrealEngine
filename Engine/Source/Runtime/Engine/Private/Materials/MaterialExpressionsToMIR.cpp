@@ -254,6 +254,7 @@
 #include "Materials/MaterialExpressionOperator.h"
 #include "Materials/MaterialExpressionAggregate.h"
 #include "Materials/MaterialSharedPrivate.h"
+#include "Materials/MaterialExpressionMainDirectionalLight.h"
 #include "Materials/MaterialExpressionMotionVectorWorldOffsetOutput.h"
 #include "Materials/MaterialExpressionSubsurfaceMediumMaterialOutput.h"
 #include "Materials/MaterialExpressionPostVolumeUserFlagTest.h"
@@ -5181,6 +5182,12 @@ void UMaterialExpressionFirstPersonOutput::Build(MIR::FEmitter& Em)
 	{
 		Module.GetCompilationOutput().bModifiesMeshPosition |= true;
 	});
+}
+
+void UMaterialExpressionMainDirectionalLight::Build(MIR::FEmitter& Em)
+{
+	Em.Output(0, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionMainDirectionalLightIlluminance()") }));
+	Em.Output(1, Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("MaterialExpressionMainDirectionalLightDirection()") }));
 }
 
 void UMaterialExpressionMotionVectorWorldOffsetOutput::Build(MIR::FEmitter& Em)
