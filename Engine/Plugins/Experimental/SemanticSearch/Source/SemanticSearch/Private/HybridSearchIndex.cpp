@@ -52,7 +52,7 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 
-	const ESemanticSearchIndexType Type = Settings ? Settings->IndexType : ESemanticSearchIndexType::Flat;
+	ESemanticSearchIndexType Type = Settings ? Settings->IndexType : ESemanticSearchIndexType::Flat;
 	const FString CodebookPath = GetCodebookPath(Type);
 
 	if (!CodebookPath.IsEmpty())
@@ -64,20 +64,18 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 			if (VectorIndex)
 			{
 				UE_LOGF(LogSemanticSearch, Log, "Loaded codebook from %ls", *CodebookPath);
+				bInitialized = true;
+				return;
 			}
 		}
-
-		if (!VectorIndex)
-		{
-			UE_LOGF(LogSemanticSearch, Warning, "No valid codebook at %ls, creating untrained index", *CodebookPath);
-			VectorIndex = CreateVectorIndex(Type, EmbeddingDimension, Settings);
-		}
-	}
-	else
-	{
-		VectorIndex = CreateVectorIndex(Type, EmbeddingDimension, Settings);
 	}
 
+	UE_LOGF(LogSemanticSearch, Warning, "No codebook found, creating flat index");
+	Type = ESemanticSearchIndexType::Flat;
+	VectorIndex = CreateVectorIndex(Type, EmbeddingDimension, Settings);
+	USemanticSearchSettings* MutableSettings = GetMutableDefault<USemanticSearchSettings>();
+	MutableSettings->IndexType = Type;
+	MutableSettings->SaveConfig();
 	bInitialized = true;
 }
 
