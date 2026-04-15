@@ -98,9 +98,9 @@ protected:
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
-				.FillWidth(.3f)
-				.MinWidth(120.f)
+				.MinWidth(140.f)
 				.Padding(10.f, 0.f)
+				.AutoWidth()
 				[
 					SNew(STextBlock)
 					.Text(LabelText)
@@ -111,7 +111,8 @@ protected:
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
-				.Padding(40.f, 2.f, 4.f, 2.f)
+				.FillWidth(2.f)
+				.Padding(50.f, 2.f, 4.f, 2.f)
 				[
 					SNew(SBox)
 					.WidthOverride(120.f)
