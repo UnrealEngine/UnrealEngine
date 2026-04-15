@@ -2693,7 +2693,7 @@ void FVulkanPipelineStateCacheManager::NotifyDeletedGraphicsPSO(FRHIGraphicsPipe
 		}
 		else
 		{
-			(*Contained)->DeleteVkPipeline(true);
+			(*Contained)->DeleteVkPipeline(false);
 			check(VkPSO->GetVulkanPipeline() == 0 );
 		}
 		GraphicsPSOLockedMap.Remove(Key);
@@ -2706,7 +2706,7 @@ void FVulkanPipelineStateCacheManager::NotifyDeletedGraphicsPSO(FRHIGraphicsPipe
 		{
 			check(0);
 		}
-		VkPSO->DeleteVkPipeline(true);
+		VkPSO->DeleteVkPipeline(false);
 	}
 }
 
