@@ -219,7 +219,8 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 				false,
 				false,
 				ZipReader,
-				Report.Get()
+				Report.Get(),
+				SourceDescription.PackageRedirects
 			};
 
 			if (TOptional<UObject*> Result = FMetaHumanImport::Get()->ImportMetaHuman(ImportParams))
@@ -234,7 +235,8 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 				FPaths::GetPath(Destination->GetPathName()),
 				FPaths::GetPath(SourceDescription.DependentPackages[0].ToString()),
 				{ZipReader, FileRoot},
-				Report.Get()
+				Report.Get(),
+				SourceDescription.PackageRedirects
 			};
 
 			if (TOptional<UObject*> Result = FMetaHumanImport::Get()->ImportAssetGroup(ImportParams))

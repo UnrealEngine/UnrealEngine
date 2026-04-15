@@ -85,6 +85,7 @@ struct FMetaHumanImportDescription
 	bool bWarnOnQualityChange = false; // Warn if the user is importing a MetaHuman at a different quality level to the existing MetaHuman in the scene.
 	TSharedPtr<FZipArchiveReader> Archive = nullptr; // If present, import from this archive rather than the CharacterPath
 	UMetaHumanAssetReport* Report = nullptr; // If present, log messages to this report
+	TMap<FString, FString> PackageRedirects; // Archive-relative package path -> original source package path. Used to fix up references for remapped external dependencies.
 };
 
 /**
@@ -141,6 +142,7 @@ struct FAssetGroupImportDescription
 	FString SourceRootAssetPath; // The path to the assets in their source project
 	FFileSource FileSource; // The FileSource containing the asset group
 	UMetaHumanAssetReport* Report; // The Report to populate with the results of the import operation
+	TMap<FString, FString> PackageRedirects; // Archive-relative package path -> original source package path. Used to fix up references for remapped external dependencies.
 };
 
 /**

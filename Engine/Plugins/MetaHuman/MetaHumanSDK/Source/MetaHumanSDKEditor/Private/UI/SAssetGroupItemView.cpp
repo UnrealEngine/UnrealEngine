@@ -11,6 +11,8 @@
 #include "Application/SlateApplicationBase.h"
 #include "AssetThumbnail.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
 #include "Components/VerticalBox.h"
 #include "HAL/FileManager.h"
 #include "Misc/ScopedSlowTask.h"
@@ -18,6 +20,7 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Text/STextBlock.h"
@@ -85,9 +88,10 @@ class SAssetGroupItemPreview : public SCompoundWidget
 class FAssetDetails
 {
 public:
-	explicit FAssetDetails(const FName& PackageName)
+	explicit FAssetDetails(const FName& InPackageName)
 	{
-		Name = FPaths::GetBaseFilename(PackageName.ToString());
+		PackageName = InPackageName;
+		Name = FPaths::GetBaseFilename(InPackageName.ToString());
 
 		// We want the size on disk for the asset size
 		const FString Filename = FPackageName::LongPackageNameToFilename(PackageName.ToString(), FPackageName::GetAssetPackageExtension());
@@ -108,6 +112,7 @@ public:
 		}
 	}
 
+	FName PackageName;
 	FString Name;
 	FText Type = LOCTEXT("UnknownType", "Unknown");
 	FLinearColor TypeColor = FLinearColor::White;
@@ -293,6 +298,13 @@ class SAssetGroupItemDetails : public SCompoundWidget
 				[
 					SAssignNew(ReportView, SMetaHumanAssetReportView)
 				]
+				// Sub-asset exclusion checkboxes (populated dynamically in SetItem)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsSectionMargin"))
+				[
+					SAssignNew(ExclusionPanel, SVerticalBox)
+				]
 				// Asset Details section
 				+ SVerticalBox::Slot()
 				.AutoHeight()
@@ -358,6 +370,19 @@ class SAssetGroupItemDetails : public SCompoundWidget
 					)
 					.ListItemsSource(&AssetDetails)
 					.OnGenerateRow(this, &SAssetGroupItemDetails::GetDetailsRowForItem)
+					.OnMouseButtonDoubleClick_Lambda([](TSharedPtr<FAssetDetails> Item)
+					{
+						if (Item.IsValid())
+						{
+							TArray<FAssetData> Assets;
+							IAssetRegistry::GetChecked().GetAssetsByPackageName(Item->PackageName, Assets);
+							if (!Assets.IsEmpty())
+							{
+								FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+								ContentBrowserModule.Get().SyncBrowserToAssets({Assets[0]});
+							}
+						}
+					})
 				]
 			]
 		];
@@ -399,6 +424,78 @@ class SAssetGroupItemDetails : public SCompoundWidget
 			LargeAssetThumbnail->SetAsset(CurrentAssetGroup->AssetData);
 			ReportView->SetReport(CurrentAssetGroup->VerificationReport);
 
+			// Populate sub-asset exclusion checkboxes.
+			ExclusionPanel->ClearChildren();
+			TArray<FMetaHumanExcludableSubAsset> Excludables = UMetaHumanAssetManager::FindExcludableSubAssets(*AssetDescription);
+			if (!Excludables.IsEmpty())
+			{
+				ExclusionPanel->AddSlot()
+				.AutoHeight()
+				.Padding(FMetaHumanStyleSet::Get().GetMargin("ItemDetails.DetailsTextMargin"))
+				[
+					SNew(STextBlock)
+					.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsEmphasisFont"))
+					.Text(LOCTEXT("SubAssetExclusionTitle", "Include in Package"))
+					.ColorAndOpacity(FStyleColors::White)
+				];
+
+				TSharedPtr<FMetaHumanAssetDescription> AssetPtr = AssetDescription;
+				for (const FMetaHumanExcludableSubAsset& SubAsset : Excludables)
+				{
+					const FName SubAssetRoot = SubAsset.RootPackage;
+					const bool bCurrentlyExcluded = AssetDescription->ExcludedSubAssetRoots.Contains(SubAssetRoot);
+
+					FText TypeLabel;
+					switch (SubAsset.AssetType)
+					{
+					case EMetaHumanAssetType::Groom: TypeLabel = LOCTEXT("ExclGroomType", "Groom"); break;
+					case EMetaHumanAssetType::SkeletalClothing: TypeLabel = LOCTEXT("ExclSkeletalType", "Skeletal Clothing"); break;
+					case EMetaHumanAssetType::OutfitClothing: TypeLabel = LOCTEXT("ExclOutfitType", "Outfit Clothing"); break;
+					default: TypeLabel = LOCTEXT("ExclUnknownType", "Asset"); break;
+					}
+
+					const FText Label = FText::Format(
+						LOCTEXT("SubAssetCheckboxFmt", "{0}: {1}"),
+						TypeLabel,
+						FText::FromName(SubAsset.Name));
+
+					ExclusionPanel->AddSlot()
+					.AutoHeight()
+					.Padding(4.0f, 2.0f)
+					[
+						SNew(SCheckBox)
+						.IsChecked(bCurrentlyExcluded ? ECheckBoxState::Unchecked : ECheckBoxState::Checked)
+						.OnCheckStateChanged_Lambda([AssetPtr, SubAssetRoot, this](ECheckBoxState NewState)
+						{
+							if (AssetPtr.IsValid())
+							{
+								if (NewState == ECheckBoxState::Checked)
+								{
+									AssetPtr->ExcludedSubAssetRoots.Remove(SubAssetRoot);
+								}
+								else
+								{
+									AssetPtr->ExcludedSubAssetRoots.Add(SubAssetRoot);
+								}
+
+								// Re-walk dependencies and rebuild the details list.
+								UMetaHumanAssetManager::UpdateAssetDependencies(*AssetPtr);
+								AssetDetails.Reset();
+								for (const FName& Package : AssetPtr->DependentPackages)
+								{
+									AssetDetails.Emplace(MakeShared<FAssetDetails>(Package));
+								}
+								ListView->RebuildList();
+							}
+						})
+						[
+							SNew(STextBlock)
+							.Text(Label)
+						]
+					];
+				}
+			}
+
 			for (const FName& Package : AssetDescription->DependentPackages)
 			{
 				AssetDetails.Emplace(MakeShared<FAssetDetails>(Package));
@@ -421,6 +518,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 			AssetThumbnail->SetAsset({});
 			LargeAssetThumbnail->SetAsset({});
 			ReportView->SetReport(nullptr);
+			ExclusionPanel->ClearChildren();
 		}
 		ListView->RebuildList();
 	}
@@ -527,6 +625,7 @@ private:
 
 	// UI Elements
 	TSharedPtr<SListView<TSharedPtr<FAssetDetails>>> ListView;
+	TSharedPtr<SVerticalBox> ExclusionPanel;
 
 	// Thumbnail handling
 	TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
