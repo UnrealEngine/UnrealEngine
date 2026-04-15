@@ -4,9 +4,13 @@
 #include "AudioInsightsComponent.h"
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
+#include "Cache/AudioInsightsCacheManager.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "IAudioInsightsModuleInterface.h"
 #include "Internationalization/Text.h"
+#include "Messages/BookmarkTraceMessages.h"
+#include "ProfilingDebugging/MiscTrace.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -31,6 +35,9 @@ namespace UE::Audio::Insights
 		static const FText TryEnablingMessagingText = LOCTEXT("AudioDashboard_TryEnablingMessagingText", "Make sure you have launched this package with the -Messaging command line argument.");
 		static const FText SaveCacheSnapshotText = LOCTEXT("AudioDashboard_SaveCacheSnapshotButton_Text", "Save Cache Snapshot");
 		static const FText SaveCacheSnapshotTooltipText = LOCTEXT("AudioDashboard_SaveCacheSnapshotButton_TooltipText", "Saves a snapshot of the Audio Insights cached data to a .utrace file containing only audio trace events.");
+		static const FText SaveBookmarkText = LOCTEXT("AudioDashboard_BookmarkButton_Text", "Save Bookmark");
+		static const FText SaveBookmarkTooltipText = LOCTEXT("AudioDashboard_BookmarkButton_TooltipText", "Creates an 'Audio Insights' bookmark at the current cache timestamp.");
+		static const FText BookmarkLabelText = LOCTEXT("AudioDashboard_BookmarkLabelTitle_Text", "Audio Insights Bookmark");
 	}
 
 	::Audio::FDeviceId FDashboardFactory::GetDeviceId() const
@@ -214,6 +221,15 @@ namespace UE::Audio::Insights
 			[
 				MakeCacheSnapshotButtonWidget()
 			]
+			// Bookmark button
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+			[
+				MakeBookmarkButtonWidget()
+			]
 			// Cache toolbar widgets (only visible during live monitoring)
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -315,7 +331,54 @@ namespace UE::Audio::Insights
 				]
 			];
 	}
-	
+
+	TSharedRef<SWidget> FDashboardFactory::MakeBookmarkButtonWidget()
+	{
+		using namespace DashboardFactoryPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(SaveBookmarkTooltipText)
+#if !WITH_EDITOR
+			.IsEnabled_Lambda([]()
+			{
+				const TSharedPtr<FAudioInsightsComponent> Component = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
+				return Component.IsValid() && Component->GetIsLiveSession();
+			})
+#endif // !WITH_EDITOR
+			.OnClicked_Lambda([this]()
+			{
+				CreateTraceBookmark();
+
+				return FReply::Handled();
+			})
+			[
+				SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Trace.Bookmark"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+					// Save bookmark text
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(6.0f, 1.0f, 0.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Justification(ETextJustify::Center)
+						.Text(SaveBookmarkText)
+					]
+				]
+			];
+	}
+
 	TSharedPtr<FTabManager::FLayout> FDashboardFactory::GetDefaultTabLayout()
 	{
 		using namespace DashboardFactoryPrivate;
@@ -617,5 +680,20 @@ namespace UE::Audio::Insights
 	}
 #endif // !WITH_EDITOR
 
+	void FDashboardFactory::CreateTraceBookmark()
+	{
+		using namespace DashboardFactoryPrivate;
+
+		const FString BookmarkLabel = FString::Printf(TEXT("%s %d"), *BookmarkLabelText.ToString(), BookmarkIndex);
+
+		TRACE_BOOKMARK(TEXT("%s"), *BookmarkLabel);
+
+		FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+		const double CurrentTimestamp = CacheManager.GetCacheEndTimeStamp();
+		CacheManager.AddMessageToCache(MakeShared<FBookmarkTraceMessage>(CurrentTimestamp, FString(BookmarkLabel)));
+
+		BookmarkIndex++;
+	}
 } // namespace UE::Audio::Insights
 #undef LOCTEXT_NAMESPACE
