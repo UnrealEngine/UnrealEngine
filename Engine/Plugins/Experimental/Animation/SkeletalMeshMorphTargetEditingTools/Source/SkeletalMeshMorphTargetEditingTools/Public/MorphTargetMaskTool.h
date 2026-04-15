@@ -4,6 +4,7 @@
 
 #include "IMorphTargetEditingToolInterface.h"
 
+#include "DynamicSubmesh3.h"
 #include "MeshVertexAttributePaintToolBase.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
@@ -121,6 +122,9 @@ protected:
 	SkeletalMeshToolsHelper::FPoseChangeDetector PoseChangeDetector;
 
 	FDynamicMesh3 MaskToolCommitMesh;
+
+	// Geometry isolation: submesh mapping for vertex ID translation (null when no isolation)
+	TOptional<UE::Geometry::FDynamicSubmesh3> IsolationSubmesh;
 
 	TArray<FTransform> ComponentSpaceTransformsRefPose;
 	TMap<FName, float> MorphTargetZeroWeights;

@@ -140,6 +140,11 @@ void USkeletalMeshEditorContextObject::NotifyMorphTargetEdited()
 	return EditorMode->GetCurrentEditingCache()->HandleMorphTargetEdited( EditorMode->GetEditingMorphTarget() );
 }
 
+const TArray<int32>& USkeletalMeshEditorContextObject::GetIsolatedTriangles() const
+{
+	return EditorMode->GetCurrentEditingCache()->GetSavedIsolationTriangles();
+}
+
 void USkeletalMeshEditorContextObject::BindTo(ISkeletalMeshEditingInterface* InEditingInterface)
 {
 	if (!InEditingInterface)

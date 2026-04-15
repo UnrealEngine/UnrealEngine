@@ -457,12 +457,14 @@ void UMeshVertexAttributePaintToolBase::Setup()
 	UE::ToolTarget::HideSourceObject(Target);
 	
 	// make sure we get a copy of the original dynamic mesh 
-	FGetMeshParameters GetMeshParams;
-	GetMeshParams.bWantMeshTangents = true;
-	FDynamicMesh3 DynamicMeshCopy = UE::ToolTarget::GetDynamicMeshCopy(Target, GetMeshParams);
+	{
+		FGetMeshParameters GetMeshParams;
+		GetMeshParams.bWantMeshTangents = true;
+		FDynamicMesh3 DynamicMeshCopy = UE::ToolTarget::GetDynamicMeshCopy(Target, GetMeshParams);
 	
-	ToolDynamicMesh = NewObject<UDynamicMesh>();
-	ToolDynamicMesh->SetMesh(DynamicMeshCopy);
+		ToolDynamicMesh = NewObject<UDynamicMesh>();
+		ToolDynamicMesh->SetMesh(MoveTemp(DynamicMeshCopy));
+	}
 
 	ToolDynamicMesh->EditMesh([this](FDynamicMesh3& InMesh)
 	{
@@ -479,7 +481,10 @@ void UMeshVertexAttributePaintToolBase::Setup()
 	PreviewMesh->CreateInWorld(TargetWorld, FTransform::Identity);
 	PreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
 	ToolSetupUtil::ApplyRenderingConfigurationToPreview(PreviewMesh, Target);
-	PreviewMesh->ReplaceMesh(MoveTemp(DynamicMeshCopy));
+	ToolDynamicMesh->ProcessMesh([this](const FDynamicMesh3& InToolMesh)
+	{
+		PreviewMesh->ReplaceMesh(InToolMesh);
+	});
 		
 	// assign materials
 	FComponentMaterialSet MaterialSet = UE::ToolTarget::GetMaterialSet(Target);

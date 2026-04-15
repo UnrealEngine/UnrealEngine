@@ -1021,6 +1021,12 @@ bool USkeletalMeshEditingCache::HasSavedIsolation() const
 	return SavedIsolationTriangles.IsSet();
 }
 
+const TArray<int32>& USkeletalMeshEditingCache::GetSavedIsolationTriangles() const
+{
+	static const TArray<int32> Empty;
+	return SavedIsolationTriangles.IsSet() ? SavedIsolationTriangles.GetValue() : Empty;
+}
+
 void USkeletalMeshEditingCache::RestoreSavedIsolation()
 {
 	if (SavedIsolationTriangles.IsSet())
