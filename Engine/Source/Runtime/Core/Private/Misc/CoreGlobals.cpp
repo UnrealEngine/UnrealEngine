@@ -263,6 +263,7 @@ namespace UE::CoreUObject::Private
 }
 UE::CoreUObject::Private::FStoredObjectPathDebug* GCoreComplexObjectPathDebug = nullptr;
 UE::CoreUObject::Private::FObjectHandlePackageDebugData* GCoreObjectHandlePackageDebug = nullptr;
+UE::CoreUObject::Private::FStoreBase* const* GCoreFixedTagStoresForDebugVisualizers = nullptr;
 #if PLATFORM_UNIX || PLATFORM_MAC
 uint8** CORE_API GNameBlocksDebug = FNameDebugVisualizer(FClangKeepDebugInfo{}).GetBlocks();
 FChunkedFixedUObjectArray*& CORE_API GObjectArrayForDebugVisualizers = GCoreObjectArrayForDebugVisualizers;

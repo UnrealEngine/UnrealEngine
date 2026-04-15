@@ -168,6 +168,26 @@ namespace FixedTagPrivate
 	};
 } // end namespace FixedTagPrivate
 
+namespace UE::CoreUObject::Private
+{
+	// Base struct for FixedTagPrivate::FStore (defined in AssetDataTagMapSerializationDetails.h), containing members needed
+	// by debug visualizer for FixedTagPrivate::FMapHandle.
+	struct FStoreBase
+	{
+		// Pairs for all unsorted maps that use this store
+		TArrayView<FixedTagPrivate::FNumberedPair> Pairs;
+		TArrayView<FixedTagPrivate::FNumberlessPair> NumberlessPairs;
+
+		// Values for visualizable maps in this store
+		TArrayView<uint32> AnsiStringOffsets;
+		TArrayView<ANSICHAR> AnsiStrings;
+		TArrayView<uint32> WideStringOffsets;
+		TArrayView<WIDECHAR> WideStrings;
+		TArrayView<FDisplayNameEntryId> NumberlessNames;
+		TArrayView<FName> Names;
+	};
+} // end namespace UE::CoreUObject::Private
+
 /**
  * Reference to a tagged value in a FAssetDataTagMapSharedView
  * 

@@ -479,12 +479,32 @@ namespace FixedTagPrivate
 			Data[Store.Index] = nullptr;
 		}
 
+#if !UE_BUILD_SHIPPING
+		UE::CoreUObject::Private::FStoreBase* const* GetDataForVisualizer() const
+		{
+			return reinterpret_cast<UE::CoreUObject::Private::FStoreBase* const*>(Data);
+		}
+#endif
+
 	private:		
 		FTransactionallySafeCriticalSection Mutex;
 		FStore* Data[Capacity] = {};
 		uint32 ProbeIndex = 0;
 	}
 	GStores;
+
+#if !UE_BUILD_SHIPPING
+	// Assign the core global so natvis can resolve FMapHandle pairs from any DLL.
+	// GCoreFixedTagStoresForDebugVisualizers is declared in CoreGlobals.h and replicated per-DLL
+	// via GFixedTagStoresForDebugVisualizers in ModuleBoilerplate.h.
+	static struct FInitFixedTagStoresForVisualizer
+	{
+		FInitFixedTagStoresForVisualizer()
+		{
+			GCoreFixedTagStoresForDebugVisualizers = GStores.GetDataForVisualizer();
+		}
+	} GInitFixedTagStoresForVisualizer;
+#endif
 
 	//////////////////////////////////////////////////////////////////////////
 
