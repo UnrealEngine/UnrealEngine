@@ -184,6 +184,10 @@ private:
 	UE_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 
+	UE_API FReply OnHierarchyRowDragDetected(TSharedRef<FHierarchyElementViewModel> DraggedRow, const FGeometry& Geometry, const FPointerEvent& PointerEvent);
+	UE_API FReply OnSourceRowDragDetected(TSharedRef<FHierarchyElementViewModel> DraggedRow, const FGeometry& Geometry, const FPointerEvent& PointerEvent);
+	UE_API FReply HandleMultiDragDetected(const TArray<TSharedPtr<FHierarchyElementViewModel>>& ItemsToDrag, bool bIsSource);
+
 	UE_API FReply OnAddCategoryClicked() const;
 	UE_API FReply OnAddSectionClicked() const;
 
@@ -237,7 +241,8 @@ private:
 	TArray<FSearchItem> SourceSearchResults;
 	TOptional<FSearchItem> FocusedSearchResult;
 	
-	mutable TWeakPtr<FHierarchyElementViewModel> SelectedDetailsPanelItemViewModel;
+	mutable TArray<TWeakPtr<FHierarchyElementViewModel>> SelectedDetailsPanelItemViewModels;
+	mutable bool bIsUpdatingSelection = false;
 
 private:
 	TStrongObjectPtr<UHierarchyRoot> SourceRoot;

@@ -74,9 +74,10 @@ public:
 	virtual void PrepareSourceItems(UHierarchyRoot* SourceRoot, TSharedPtr<FHierarchyRootViewModel>) override;
 	virtual void SetupCommands() override;
 	
-	virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item) override;
+	virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(const FDataHierarchyDragDropContext& DragContext) override;
 	
 	virtual bool SupportsDetailsPanel() override { return true; }
+	virtual bool SupportsMultiEditInDetailsPanel() override { return false; }
 	virtual TArray<TTuple<UClass*, FOnGetDetailCustomizationInstance>> GetInstanceCustomizations() override;
 protected:
 	virtual void FinalizeInternal() override;
@@ -89,13 +90,7 @@ class FNiagaraUserParameterHierarchyDragDropOp : public FHierarchyDragDropOp
 public:
 	DRAG_DROP_OPERATOR_TYPE(FNiagaraUserParameterHierarchyDragDropOp, FHierarchyDragDropOp)
 
-	FNiagaraUserParameterHierarchyDragDropOp(TSharedPtr<FHierarchyElementViewModel> UserParameterItem) : FHierarchyDragDropOp(UserParameterItem) {}
+	explicit FNiagaraUserParameterHierarchyDragDropOp(const FDataHierarchyDragDropContext& InDragContext) : FHierarchyDragDropOp(InDragContext) {}
 
-	FNiagaraVariable GetUserParameter() const
-	{
-		const UNiagaraHierarchyUserParameter* HierarchyUserParameter = CastChecked<UNiagaraHierarchyUserParameter>(DraggedElement.Pin()->GetData());
-		return HierarchyUserParameter->GetUserParameter();
-	}
-	
 	virtual TSharedRef<SWidget> CreateCustomDecorator() const override;
 };
