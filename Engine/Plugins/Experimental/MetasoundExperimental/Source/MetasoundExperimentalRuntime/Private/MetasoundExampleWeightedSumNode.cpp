@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetasoundExampleWeightedSumNode.h" 
+#include "MetasoundExampleWeightedSumNode.h"
 
 #include "Internationalization/Text.h"
 #include "Math/UnrealMathUtility.h"
 
+#include "MetasoundDynamicInterfaceNodeConfiguration.h"
 #include "MetasoundDataFactory.h"
 #include "MetasoundFacade.h"
 #include "MetasoundOperatorData.h"
@@ -43,30 +44,12 @@ namespace Metasound::Experimental
 					"Inputs", // Name of sub interface
 
 					// Vertices in sub interface
-					TInputVariantVertex<bool, int32, float>{METASOUND_GET_PARAM_NAME(InputValue), VariantName, METASOUND_GET_PARAM_METADATA(InputValue)},
-					TInputDataVertex<float>{METASOUND_GET_PARAM_NAME(InputWeight), METASOUND_GET_PARAM_METADATA(InputWeight)}
+					TInputVariantVertex<bool, int32, float>{METASOUND_GET_PARAM_NAME(InputValue), VariantName, METASOUND_GET_PARAM_METADATA(InputValue), false, 2, 3.f},
+					TInputDataVertex<float>{METASOUND_GET_PARAM_NAME(InputWeight), METASOUND_GET_PARAM_METADATA(InputWeight), 1.f}
 				},
 
 				TOutputVariantVertex<bool, int32, float>{METASOUND_GET_PARAM_NAME(OutputSum), VariantName, METASOUND_GET_PARAM_METADATA(OutputSum)}
 			);
-		}
-		// Create the node's vertex interface based upon the number of inputs and outputs
-		// desired. 
-		FVertexInterface GetVertexInterface(uint32 InNumInputs, const FName& InVariantDataType)
-		{
-			// In the future, the FClassInterface will be stored on the FNodeClassMetadata struct
-			static const FClassInterface ClassInterface = MakeClassInterface();
-
-			TArray<FSubInterfaceConfiguration> SubInterfaceConfigs;
-			SubInterfaceConfigs.Add(FSubInterfaceConfiguration{"Inputs", InNumInputs});
-
-			TArray<FVariantConfiguration> VariantConfigs;
-			if (InVariantDataType.IsValid() && (!InVariantDataType.IsNone()))
-			{
-				VariantConfigs.Add(FVariantConfiguration{VariantName, InVariantDataType});
-			}
-
-			return ClassInterface.CreateVertexInterface(SubInterfaceConfigs, VariantConfigs);
 		}
 	}
 
@@ -116,7 +99,7 @@ namespace Metasound::Experimental
 				}
 
 				// If the output is a bool, make it true if the sum is greater
-				// than or equal 0.5, false otherwise. 
+				// than or equal 0.5, false otherwise.
 				if (Sum >= 0.5f)
 				{
 					*OutSum = true;
@@ -126,7 +109,7 @@ namespace Metasound::Experimental
 					*OutSum = false;
 				}
 			}
-			else 
+			else
 			{
 				// Handle ints or floats
 				for (int32 i = 0; i < NumInputs; i++)
@@ -159,9 +142,9 @@ namespace Metasound::Experimental
 		TDataWriteReference<VariantType> OutSum;
 	};
 
-	// FNodeFacade doesn't handle the case of 1 node returning multiple different 
+	// FNodeFacade doesn't handle the case of 1 node returning multiple different
 	// operators very well. We could create some convenience FNodeFacade implementations
-	// to make it easier for folks to write nodes which utilize variants. 
+	// to make it easier for folks to write nodes which utilize variants.
 	class FExampleWeightedSumNode : public FBasicNode
 	{
 		class FFactory : public IOperatorFactory
@@ -176,7 +159,7 @@ namespace Metasound::Experimental
 
 				// Determine the variant data type by inspecting the node interface. We could look
 				// at putting this information in the IOperatorData accessible through the Node.GetOperatorData(),
-				// but this seems just as convenient. 
+				// but this seems just as convenient.
 				const FName VariantTypeName = NodeInterface.GetOutputVertex(METASOUND_GET_PARAM_NAME(OutputSum)).DataTypeName;
 				if (VariantTypeName.IsNone() || VariantTypeName == GVariantDataTypeName)
 				{
@@ -185,8 +168,8 @@ namespace Metasound::Experimental
 					return {};
 				}
 
-				// These method gets/creates all the instances of the input depending on 
-				// the number of subinterfaces that exist on the interface. 
+				// These method gets/creates all the instances of the input depending on
+				// the number of subinterfaces that exist on the interface.
 				TArray<TDataReadReference<float>> InputWeights = InParams.InputData.GetOrCreateDefaultSubInterfaceDataReadReferences<float>(
 					"Inputs", 								// Name of sub interface
 					METASOUND_GET_PARAM_NAME(InputWeight), 	// Name of vertex on sub interface
@@ -201,7 +184,7 @@ namespace Metasound::Experimental
 				//
 				// There may be a way where we rewrite this to be more like TDataReadReference<bool, int32, float>
 				// or where we templatize the minimum bits of the operator which would
-				// still over reasonable memory savings. 
+				// still over reasonable memory savings.
 				if (GetMetasoundDataTypeName<bool>() == VariantTypeName)
 				{
 					return MakeUnique<TExampleWeightedSumOperator<bool>>(
@@ -235,7 +218,7 @@ namespace Metasound::Experimental
 				else
 				{
 					// We shouldn't ever end up here. It means we have a varianttype which
-					// we are not handling. 
+					// we are not handling.
 					checkNoEntry();
 					return {};
 				}
@@ -257,11 +240,11 @@ namespace Metasound::Experimental
 				FNodeClassName{ "Experimental", "ConfigurableWeightedSumOperator", "" },
 				1, // Major version
 				0, // Minor version
-				METASOUND_LOCTEXT("ExampleConfigurableWeightedSumNodeName", "Weighted Sum (Example Node)"),	
-				METASOUND_LOCTEXT("ExampleConfigurableWeightedSumNodeDescription", "A Node which shows how to make a configurable node for yourself using subinterfaces and variant vertices."),	
+				METASOUND_LOCTEXT("ExampleConfigurableWeightedSumNodeName", "Weighted Sum (Example Node)"),
+				METASOUND_LOCTEXT("ExampleConfigurableWeightedSumNodeDescription", "A Node which shows how to make a configurable node for yourself using subinterfaces and variant vertices."),
 				TEXT("UE"), // Author
 				METASOUND_LOCTEXT("ExampleConfigurableWeightedSumPromptIfMissing", "Enable the MetaSoundExperimental Plugin"), // Prompt if missing
-				ExampleWeightedSumNodePrivate::GetVertexInterface(1 /* default num inputs */, FName()), // TODO: Update FNodeClassMetadata to store an FClassInterface instead of a FVertexInterface
+				MakeClassInterface(),
 				{}
 			};
 		}
@@ -275,40 +258,11 @@ namespace Metasound::Experimental
 
 	};
 
-
-	// The node extension must be registered along with the node. 
-	METASOUND_REGISTER_NODE_AND_CONFIGURATION(FExampleWeightedSumNode, FMetaSoundExperimentalExampleWeightedSumNodeConfiguration);
+	// If using SubInterface or VariantVertex in the class interface of a node, the FMetasoundDynamicInterfaceNodeConfiguration will automatically
+	// be applied.
+	METASOUND_REGISTER_NODE(FExampleWeightedSumNode);
 }
 
 
-FMetaSoundExperimentalExampleWeightedSumNodeConfiguration::FMetaSoundExperimentalExampleWeightedSumNodeConfiguration()
-: Type() 
-, NumInputs(1)
-{
-}
-
-TArray<FString> UMetaSoundExperimentalExampleWeightedSumNodeConfigurationOptions::GetTypeOptions()
-{
-	using namespace Metasound;
-	using namespace Metasound::Experimental::ExampleWeightedSumNodePrivate;
-
-	static const FClassInterface ClassInterface = MakeClassInterface();
-	check(ClassInterface.GetVariantDescriptions().Num() == 1); // This example just has one variant. Otherwise we'd have to filter it by the variants name.
-	
-	TArray<FString> Options;
-	Options.Add(FName().ToString()); // Add empty option in case none is selected. 
-	for (const FName& TypeName: ClassInterface.GetVariantDescriptions()[0].DataTypes)
-	{
-		Options.Add(TypeName.ToString());
-	}
-	return Options;
-}
-
-TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundExperimentalExampleWeightedSumNodeConfiguration::OverrideDefaultInterface(const FMetasoundFrontendClass& InNodeClass) const
-{
-	using namespace Metasound::Experimental::ExampleWeightedSumNodePrivate;
-	// Override the interface based upon the number of inputs and outputs desired. 
-	return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(FMetasoundFrontendClassInterface::GenerateClassInterface(GetVertexInterface(NumInputs, Type)));
-}
 
 #undef LOCTEXT_NAMESPACE // MetasoundExperimentalRuntime

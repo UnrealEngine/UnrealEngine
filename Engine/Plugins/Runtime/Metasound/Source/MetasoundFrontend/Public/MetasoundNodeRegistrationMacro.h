@@ -9,6 +9,7 @@
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundLog.h"
 #include "MetasoundFrontendModuleRegistrationMacros.h"
+#include "MetasoundDynamicInterfaceNodeConfiguration.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundVertex.h"
 
@@ -102,8 +103,17 @@ namespace Metasound::Frontend
 		{
 			static_assert(std::is_base_of_v<FMetaSoundFrontendNodeConfiguration, ConfigurationType>, "Configurations must inherit from FMetaSoundFrontendNodeConfiguration");
 		public:
-			// Inherit constructor
-			using TNodeRegistryEntryBase<NodeType>::TNodeRegistryEntryBase;
+			TNodeRegistryEntry(const Metasound::FNodeClassMetadata& InMetadata, const FModuleInfo& InOwningModuleInfo)
+				: TNodeRegistryEntryBase<NodeType>(InMetadata, InOwningModuleInfo)
+			{
+				const Metasound::FClassInterface& ClassInterface = this->GetNodeClassMetadata()->DefaultInterface;
+				if (ClassInterface.ContainsSubInterfaces() || ClassInterface.ContainsVariants())
+				{
+					constexpr bool bDerivedFromBaseConfig = std::is_base_of_v<FMetaSoundDynamicInterfaceNodeConfiguration, ConfigurationType>;
+					ensureMsgf(bDerivedFromBaseConfig,
+						TEXT("Node with sub-interfaces/variants must use a config deriving from FMetaSoundDynamicInterfaceNodeConfiguration"));
+				}
+			}
 
 			virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override
 			{
@@ -131,9 +141,22 @@ namespace Metasound::Frontend
 	bool RegisterNode(const FNodeClassMetadata& InMetadata, const FModuleInfo& InOwningModuleInfo)
 	{
 		using namespace NodeRegistrationPrivate;
-		
-		return NodeRegistrationPrivate::RegisterNodeInternal(MakeUnique<TNodeRegistryEntry<TNodeType, ConfigurationType>>(InMetadata, InOwningModuleInfo));
-
+		if constexpr (std::is_void_v<ConfigurationType>)
+		{
+			// Auto-supply FMetaSoundDynamicInterfaceNodeConfiguration for nodes with
+			// sub-interfaces or variants that were registered without an
+			// explicit configuration type (i.e. via METASOUND_REGISTER_NODE).
+			const Metasound::FClassInterface& ClassInterface = InMetadata.DefaultInterface;
+			if (ClassInterface.ContainsSubInterfaces() || ClassInterface.ContainsVariants())
+			{
+				return NodeRegistrationPrivate::RegisterNodeInternal(MakeUnique<TNodeRegistryEntry<TNodeType, FMetaSoundDynamicInterfaceNodeConfiguration>>(InMetadata, InOwningModuleInfo));
+			}
+			return NodeRegistrationPrivate::RegisterNodeInternal(MakeUnique<TNodeRegistryEntry<TNodeType, void>>(InMetadata, InOwningModuleInfo));
+		}
+		else
+		{
+			return NodeRegistrationPrivate::RegisterNodeInternal(MakeUnique<TNodeRegistryEntry<TNodeType, ConfigurationType>>(InMetadata, InOwningModuleInfo));
+		}
 	}
  
 
