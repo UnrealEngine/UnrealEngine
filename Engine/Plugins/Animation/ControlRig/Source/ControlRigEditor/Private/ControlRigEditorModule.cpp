@@ -109,6 +109,7 @@
 #include "Editor/ControlRigLegacyEditor.h"
 #endif
 #include "ControlRigAssetActions.h"
+#include "ControlRigEditorAssetActions.h"
 #include "ControlRigRuntimeAsset.h"
 #include "ControlRigAssetReferenceDetails.h"
 #include "Editor/ControlRigNewEditor.h"
@@ -211,6 +212,7 @@ void FControlRigEditorModule::StartupModule()
 
 	RegisterAssetTypeAction(MakeShareable(new FControlRigBlueprintActions()));
 	RegisterAssetTypeAction(MakeShareable(new FControlRigAssetActions()));
+	RegisterAssetTypeAction(MakeShareable(new FControlRigEditorAssetActions()));
 	RegisterAssetTypeAction(MakeShareable(new FControlRigShapeLibraryActions()));
 
 	// Register sequencer track editor

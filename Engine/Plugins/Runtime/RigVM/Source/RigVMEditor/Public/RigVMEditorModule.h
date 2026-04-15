@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IAssetTypeActions.h"
 #include "RigVMBlueprintLegacy.h"
 #include "RigVMEditorAsset.h"
 #include "Modules/ModuleInterface.h"
@@ -209,6 +210,9 @@ private:
 
 	/** StaticStruct is not safe on shutdown, so we cache the name, and use this to unregister on shut down */
 	TArray<FName> PropertiesToUnregisterOnShutdown;
+
+	/** Registered asset type actions */
+	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 
 	UE_API void HandleNewBlueprintCreated(UBlueprint* InBlueprint);
 
