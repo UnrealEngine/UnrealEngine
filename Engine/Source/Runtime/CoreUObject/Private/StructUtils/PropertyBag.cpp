@@ -4190,6 +4190,17 @@ const UPropertyBag* UPropertyBag::GetOrCreateFromDescs(const TConstArrayView<FPr
 	return NewBag;
 }
 
+void UPropertyBag::Link(FArchive& Ar, bool bRelinkExistingProperties)
+{
+	Super::Link(Ar, bRelinkExistingProperties);
+	
+	// Every time an instance of this property bag is initialized we need to increment the ref count by calling `InitializeStruct`.
+	// And when it is destroyed, it decrements the ref count by calling `DestroyStruct`.
+	// Therefore, the property bag can never be zero constructed and must have a destructor.
+	// Same logic applies to "plain old data", we can never be memcpy.
+	StructFlags = static_cast<EStructFlags>(StructFlags & ~(STRUCT_ZeroConstructor | STRUCT_NoDestructor | STRUCT_IsPlainOldData));
+}
+
 #if WITH_EDITOR
 bool UPropertyBag::ContainsUserDefinedStruct(const UUserDefinedStruct* UserDefinedStruct) const
 {

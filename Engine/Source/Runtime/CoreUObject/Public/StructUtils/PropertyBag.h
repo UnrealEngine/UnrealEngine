@@ -1453,6 +1453,7 @@ protected:
 	UE_API virtual void InitializeStruct(void* Dest, int32 ArrayDim = 1) const override;
 	UE_API virtual void DestroyStruct(void* Dest, int32 ArrayDim = 1) const override;
 	UE_API virtual void FinishDestroy() override;
+	UE_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 
 	virtual bool ArePropertyGuidsAvailable() const override
 	{
