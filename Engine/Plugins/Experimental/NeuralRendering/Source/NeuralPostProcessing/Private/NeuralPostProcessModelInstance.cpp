@@ -87,8 +87,7 @@ void UNeuralPostProcessModelInstance::Execute(FRDGBuilder& GraphBuilder)
 			AddPass(GraphBuilder, RDG_EVENT_NAME("EnqueueRDGFence"), [this](FRHICommandListImmediate& RHICmdList)
 				{
 					// Need to wait until the output buffer, RDGOutputBuffer, is ready.
-					RHICmdList.SubmitCommandsAndFlushGPU();
-					RHICmdList.BlockUntilGPUIdle();
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
 				});
 		}
 	};

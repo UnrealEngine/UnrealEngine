@@ -530,11 +530,6 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDe
 	return true;
 }
 
-void PlatformFlushIfNeeded()
-{
-	glFinish();
-}
-
 void PlatformRenderingContextSetup(FPlatformOpenGLDevice* Device)
 {
 	check(Device && Device->RenderingContext.DeviceContext && Device->RenderingContext.OpenGLContext);

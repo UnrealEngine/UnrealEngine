@@ -549,10 +549,8 @@ public:
 
 		// Flush the RHI resource memory so the readback memory can be fully reused in the next resource dump.
 		{
-			RHICmdList.SubmitCommandsAndFlushGPU();
-			RHICmdList.BlockUntilGPUIdle();
-			RHICmdList.FlushResources();
-			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
+			constexpr bool bFlushResources = true;
+			RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 		}
 	}
 
@@ -1288,8 +1286,7 @@ public:
 
 				Fence->Clear();
 				RHICmdList.WriteGPUFence(Fence);
-				RHICmdList.SubmitCommandsAndFlushGPU();
-				RHICmdList.BlockUntilGPUIdle();
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
 			}
 
 			void* Content = nullptr;
@@ -1782,8 +1779,7 @@ public:
 							FTimeBucketMeasure TimeBucketMeasure(this, ETimingBucket::GPUWait);
 							Fence->Clear();
 							RHICmdList.WriteGPUFence(Fence);
-							RHICmdList.SubmitCommandsAndFlushGPU();
-							RHICmdList.BlockUntilGPUIdle();
+							RHICmdList.SubmitAndBlockUntilGPUIdle();
 						}
 
 						void* Content = RHICmdList.LockStagingBuffer(StagingBuffer, Fence.GetReference(), 0, CopyByteSize);
@@ -1942,8 +1938,7 @@ public:
 		check(IsInRenderingThread());
 		check(bStream);
 
-		RHICmdList.SubmitCommandsAndFlushGPU();
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		LandCompletedResources(RHICmdList);
 
@@ -1973,8 +1968,7 @@ public:
 			check(Entry->Status == FStagingResourceStatus::Unused);
 		}
 
-		RHICmdList.SubmitCommandsAndFlushGPU();
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		// Releases all staging resources
 		StagingTexturePool.Reset();
@@ -2381,7 +2375,7 @@ void FRDGResourceDumpContext::Start()
 		check(IsInRenderingThread());
 		GRDGResourceDumpContext_RenderThread = this;
 
-		ImmediateRHICmdList.SubmitCommandsAndFlushGPU();
+		ImmediateRHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		// Disable the validation for BUF_SourceCopy so that all buffers can be copied into staging buffer for CPU readback.
 		#if ENABLE_RHI_VALIDATION
@@ -2407,7 +2401,7 @@ void FRDGResourceDumpContext::Finish()
 				WaitAndReleaseStagingResources(ImmediateRHICmdList);
 			}
 
-			ImmediateRHICmdList.SubmitCommandsAndFlushGPU();
+			ImmediateRHICmdList.SubmitAndBlockUntilGPUIdle();
 			#if ENABLE_RHI_VALIDATION
 				GRHIValidateBufferSourceCopy = true;
 			#endif

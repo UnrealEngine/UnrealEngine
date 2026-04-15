@@ -212,7 +212,7 @@ TArray<FPVPointLightVectorData> FPVLightDetection::ExecuteLightDetection(TArray<
 		AddEnqueueCopyPass(GraphBuilder, Readback, RDGPointLightVectorData, sizeof(FPVPointLightVectorData)* PointLightVectorData.Num());
 
 		GraphBuilder.Execute();
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		Readback->Wait(RHICmdList, RHICmdList.GetGPUMask());
 			

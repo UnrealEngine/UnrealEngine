@@ -161,7 +161,6 @@ public:
 	UE_API virtual FTextureRHIRef RHICreateAliasedTexture(FTextureRHIRef& SourceTexture) final override;
 	UE_API virtual void RHIAcquireThreadOwnership() final override;
 	UE_API virtual void RHIReleaseThreadOwnership() final override;
-	UE_API virtual void RHIFlushResources() final override;
 	UE_API virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override;
 	UE_API virtual void RHIResizeViewport(FRHIViewport* Viewport, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) final override;
 	UE_API virtual void RHITick(float DeltaTime) final override;

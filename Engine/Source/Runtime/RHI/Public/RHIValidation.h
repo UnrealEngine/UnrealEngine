@@ -736,13 +736,6 @@ public:
 		RHI->RHIReleaseThreadOwnership();
 	}
 
-	// Flush driver resources. Typically called when switching contexts/threads
-	// FlushType: Flush RHI Thread
-	virtual void RHIFlushResources() override final
-	{
-		RHI->RHIFlushResources();
-	}
-
 	virtual FViewportRHIRef RHICreateViewport(void* WindowHandle, uint32 SizeX, uint32 SizeY, bool bIsFullscreen, EPixelFormat PixelFormat) override final
 	{
 		check(PixelFormat != PF_Unknown);

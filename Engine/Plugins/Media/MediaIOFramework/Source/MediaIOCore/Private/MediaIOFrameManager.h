@@ -402,7 +402,7 @@ namespace UE::MediaCaptureData
 			if (ReadbackBuffer->IsReady() == false)
 			{
 				UE_LOGF(LogMediaIOCore, Verbose, "Fence for buffer readback was not ready, blocking.");
-				RHICmdList.BlockUntilGPUIdle();
+				RHICmdList.SubmitAndBlockUntilGPUIdle();
 			}
 
 			OutRowStride = GetBufferResource()->GetStride();

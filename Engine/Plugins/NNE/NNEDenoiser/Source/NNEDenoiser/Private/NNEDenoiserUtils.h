@@ -58,7 +58,7 @@ namespace UE::NNEDenoiser::Private
 		FRHIGPUTextureReadback Readback(TEXT("NNEDenoiser.CopyTextureFromGPUToCPU"));
 		Readback.EnqueueCopy(RHICmdList, SrcTexture, FIntVector::ZeroValue, 0, FIntVector(Size.X, Size.Y, 1));
 
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		int32_t SrcStride = 0;
 		const PixelType* SrcBuffer = static_cast<PixelType*>(Readback.Lock(SrcStride, nullptr));
@@ -98,7 +98,7 @@ namespace UE::NNEDenoiser::Private
 		FRHIGPUBufferReadback Readback(TEXT("NNEDenoiser.CopyBufferFromGPUToCPU"));
 		Readback.EnqueueCopy(RHICmdList, SrcBuffer, NumBytes);
 
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 		const ElementType* Src = static_cast<ElementType*>(Readback.Lock(NumBytes));
 		ElementType* Dst = DstArray.GetData();

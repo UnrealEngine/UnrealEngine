@@ -635,7 +635,7 @@ void CaptureSceneToScratchCubemap(
 
 		// some platforms may not be able to keep enqueueing commands like crazy, this will
 		// allow them to restart their command buffers
-		InRHICmdList.SubmitCommandsAndFlushGPU();
+		InRHICmdList.SubmitAndBlockUntilGPUIdle();
 	});
 
 	const FViewInfo& View = SceneRenderer->Views[0];

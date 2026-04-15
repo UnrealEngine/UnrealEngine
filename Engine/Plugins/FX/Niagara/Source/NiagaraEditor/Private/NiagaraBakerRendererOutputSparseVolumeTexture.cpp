@@ -267,8 +267,8 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::BakeFrame(FNiagaraBakerFeed
 				}
 
 				// Sync the GPU. Unfortunately we can't use the fences because not all RHIs implement them yet.
-				RHICmdList.BlockUntilGPUIdle();
-				RHICmdList.FlushResources();
+				constexpr bool bFlushResources = true;
+				RHICmdList.SubmitAndBlockUntilGPUIdle(bFlushResources);
 
 				//Lock the readback staging texture
 				int32 RowPitchInPixels;
@@ -584,7 +584,7 @@ void FNiagaraBakerRendererOutputSparseVolumeTexture::EndBake(FNiagaraBakerFeedba
 						// Execute the graph.
 						GraphBuilder.Execute();
 
-						RHICmdList.BlockUntilGPUIdle();
+						RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 						check(RenderTargetReadback.IsReady());
 

@@ -420,7 +420,7 @@ void FVolumetricLightmapRenderer::VoxelizeScene(FRHICommandListImmediate& RHICmd
 	{
 		FRHIGPUBufferReadback NumBricksReadback(TEXT("NumBricksReadback"));
 		NumBricksReadback.EnqueueCopy(RHICmdList, BrickAllocatorParameters.Buffer);
-		RHICmdList.BlockUntilGPUIdle();
+		RHICmdList.SubmitAndBlockUntilGPUIdle();
 		check(NumBricksReadback.IsReady());
 
 		int32* Buffer = (int32*)NumBricksReadback.Lock(8);

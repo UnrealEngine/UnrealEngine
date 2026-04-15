@@ -1394,11 +1394,6 @@ void FOpenGLDynamicRHI::Cleanup()
 	ContextState.CleanupResources();
 }
 
-void FOpenGLDynamicRHI::RHIFlushResources()
-{
-	PlatformFlushIfNeeded();
-}
-
 void FOpenGLDynamicRHI::RHIAcquireThreadOwnership()
 {
 	PlatformRenderingContextSetup(PlatformDevice);

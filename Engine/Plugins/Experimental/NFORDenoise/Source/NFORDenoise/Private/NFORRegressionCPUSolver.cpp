@@ -429,7 +429,7 @@ static void CopyTextureFromGPUToCPU(FRHICommandListImmediate& RHICmdList, FRHITe
 {
 	FRHIGPUTextureReadback Readback(TEXT("NFOR::TextureReadback"));
 	Readback.EnqueueCopy(RHICmdList, SrcTexture, FIntVector::ZeroValue, 0, FIntVector(Size.X, Size.Y, 1));
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	int32_t SrcStride = 0;
 	const PixelType* SrcBuffer = static_cast<PixelType*>(Readback.Lock(SrcStride, nullptr));
@@ -463,7 +463,7 @@ static void CopyBufferFromGPUToCPU(FRHICommandListImmediate& RHICmdList, FRHIBuf
 	FRHIGPUBufferReadback Readback(TEXT("NFOR::BufferReadBack"));
 	uint32_t NumBytes = NumElement * sizeof(ElementType);
 	Readback.EnqueueCopy(RHICmdList, SrcBuffer, NumBytes);
-	RHICmdList.BlockUntilGPUIdle();
+	RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 	const ElementType* SrcRawBuffer = static_cast<ElementType*>(Readback.Lock(NumBytes));
 

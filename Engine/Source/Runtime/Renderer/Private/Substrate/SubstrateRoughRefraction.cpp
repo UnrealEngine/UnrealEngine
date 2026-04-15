@@ -546,8 +546,7 @@ void SubstrateRoughRefractionRnD(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 					FGPUFenceRHIRef Fence = RHICreateGPUFence(FenceName);
 					Fence->Clear();
 					RHICmdList.WriteGPUFence(Fence);
-					RHICmdList.SubmitCommandsAndFlushGPU();
-					RHICmdList.BlockUntilGPUIdle();
+					RHICmdList.SubmitAndBlockUntilGPUIdle();
 
 					// Lock the buffer for read back
 					void* RoughRefracData = RHICmdList.LockStagingBuffer(StagingBuffer, Fence.GetReference(), 0, RoughRefracDataByteSize);
