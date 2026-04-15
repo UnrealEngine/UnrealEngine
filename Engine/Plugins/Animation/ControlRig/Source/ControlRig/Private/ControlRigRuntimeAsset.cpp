@@ -147,7 +147,4 @@ void UControlRigRuntimeAsset::PostDuplicate(bool bDuplicateForPIE)
 void UControlRigRuntimeAsset::PostRename(UObject* OldOuter, const FName OldName)
 {
 	URigVMRuntimeAsset::PostRename(OldOuter, OldName);
-#if WITH_EDITORONLY_DATA
-	EditorAsset->PostRename(OldOuter, OldName);
-#endif
 }
