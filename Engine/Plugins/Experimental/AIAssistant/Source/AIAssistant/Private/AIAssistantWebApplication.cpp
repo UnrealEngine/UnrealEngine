@@ -340,7 +340,7 @@ namespace UE::AIAssistant
 					{
 						CancellationReason = ECancellationReason::ToolCallFailure;
 						UE_LOGF(
-							LogAIAssistant, Error,
+							LogAIAssistant, Verbose,
 							"Error processing tool call for message %ls: %ls",
 							*Message.MessageId.Get(FMessageId()).Id,
 							*Result.GetError());
