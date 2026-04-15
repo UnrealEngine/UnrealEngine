@@ -16,13 +16,13 @@ class UAudioInsightsSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
-	/** Settings for the Output Meters */
-	UPROPERTY(EditAnywhere, config, Category = OutputMeter, meta = (ShowOnlyInnerProperties))
-	FLoudnessMeterSettings OutputMeterSettings;
-
 	/** Settings for the Cache */
 	UPROPERTY(EditAnywhere, config, Category = Cache, meta = (ShowOnlyInnerProperties))
 	FCacheSettings CacheSettings;
+
+	/** Settings for the Output Meters (only visible via settings cog)*/
+	UPROPERTY(config)
+	FLoudnessMeterSettings OutputMeterSettings;
 
 	/** Settings for the Output Meter dashboard tab (not visible to the user) */
 	UPROPERTY(config)
@@ -37,6 +37,10 @@ public:
 	void SaveCacheSettings();
 
 private:
+	FName GetContainerName() const override { return TEXT("Editor"); }
+	FName GetCategoryName()  const override { return TEXT("Plugins"); }
+	FName GetSectionName()   const override { return TEXT("Audio Insights"); }
+
 	void SavePropertyToConfigFile(const FProperty* const PropertyToSave);
 };
 

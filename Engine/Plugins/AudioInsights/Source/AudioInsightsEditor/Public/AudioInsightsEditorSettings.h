@@ -47,10 +47,6 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer, meta = (ShowOnlyInnerProperties))
 	FSpectrumAnalyzerRackUnitSettings SpectrumAnalyzerSettings;
 
-	/** Settings for analyzer rack loudness meter widget */
-	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ShowOnlyInnerProperties))
-	FLoudnessMeterRackUnitSettings LoudnessMeterSettings;
-
 	/** Settings for the Event Log */
 	UPROPERTY(EditAnywhere, config, Category = EventLog, meta = (ShowOnlyInnerProperties))
 	FAudioEventLogSettings EventLogSettings;
