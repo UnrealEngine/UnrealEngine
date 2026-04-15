@@ -161,40 +161,21 @@ void UMoverComponent::InitializeComponent()
 			ModeFSM->SetSimulation(*Simulation);
 		}
 
+		FindAndRegisterDefaults();
 
-		bool bHasMatchingStartingState = false;
-
-		for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MovementModes)
+		if (StartingMovementMode != NAME_None)
 		{
-			if (Element.Value.Get() == nullptr)
+			if (ModeFSM->FindMovementMode(StartingMovementMode))
 			{
-				UE_LOGF(LogMover, Warning, "Invalid Movement Mode type '%ls' detected on %ls. Mover actor will not function correctly.",
-					*Element.Key.ToString(), *GetNameSafe(GetOwner()));
-				continue;
+				ModeFSM->SetDefaultMode(StartingMovementMode);
+				ModeFSM->QueueNextMode(StartingMovementMode);
 			}
-
-			const bool bIsStartingMode = (StartingMovementMode == Element.Key);
-
-			ModeFSM->RegisterMovementMode(Element.Key, Element.Value, bIsStartingMode);
-
-			bHasMatchingStartingState |= bIsStartingMode;
+			else
+			{
+				UE_LOGF(LogMover, Warning, "Invalid StartingMovementMode '%ls' specified on %ls. Mover actor will not function until something queues a valid mode.",
+					*StartingMovementMode.ToString(), *GetNameSafe(GetOwner()));
+			}
 		}
-
-		for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
-		{
-			ModeFSM->RegisterGlobalTransition(Transition);
-		}
-
-		UE_CLOGF(!bHasMatchingStartingState, LogMover, Warning, "Invalid StartingMovementMode '%ls' specified on %ls. Mover actor will not function.",
-			*StartingMovementMode.ToString(), *GetNameSafe(GetOwner()));
-
-		if (bHasMatchingStartingState && StartingMovementMode != NAME_None)
-		{
-			ModeFSM->SetDefaultMode(StartingMovementMode);
-			ModeFSM->QueueNextMode(StartingMovementMode);
-		}
-
-
 	}
 
 	// Gather initial state to fulfill queries
@@ -236,7 +217,7 @@ void UMoverComponent::OnRegister()
 
 	Super::OnRegister();
 
-	FindDefaultUpdatedComponent();
+	FindAndRegisterDefaults();
 }
 
 
@@ -1222,6 +1203,38 @@ void UMoverComponent::FindDefaultUpdatedComponent()
 	}
 }
 
+
+void UMoverComponent::FindAndRegisterDefaults()
+{
+	FindDefaultUpdatedComponent();
+
+	if (ModeFSM)
+	{
+		// Movement Modes
+		ModeFSM->ClearAllMovementModes();
+		
+		for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MovementModes)
+		{
+			if (Element.Value.Get() == nullptr)
+			{
+				UE_LOGF(LogMover, Warning, "Invalid Movement Mode type '%ls' detected on %ls. Mover actor will not function correctly.",
+					*Element.Key.ToString(), *GetNameSafe(GetOwner()));
+				continue;
+			}
+
+			const bool bIsStartingMode = (StartingMovementMode == Element.Key);
+			ModeFSM->RegisterMovementMode(Element.Key, Element.Value, bIsStartingMode);
+		}
+
+		// Global Transitions
+		ModeFSM->ClearAllGlobalTransitions();
+
+		for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
+		{
+			ModeFSM->RegisterGlobalTransition(Transition);
+		}
+	}
+}
 
 void UMoverComponent::UpdateTickRegistration()
 {

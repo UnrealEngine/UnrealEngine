@@ -42,11 +42,6 @@ void UFallingMode::GenerateMove_Implementation(const FMoverSimContext& SimContex
 
 	const float DeltaSeconds = TimeStep.StepMs * 0.001f;
 
-	if (!ensure(MoverComp))
-	{
-		return;
-	}
-
 	FVector UpDirection = MoverComp->GetUpDirection();
 	
 	// We don't want velocity limits to take the falling velocity component into account, since it is handled 
