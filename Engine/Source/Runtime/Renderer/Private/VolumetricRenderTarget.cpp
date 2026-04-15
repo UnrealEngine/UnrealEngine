@@ -17,6 +17,7 @@
 #include "LogRenderer.h"
 #include "SceneViewState.h"
 #include "RenderTargetPool.h"
+#include "FogSeparateComposition.h"
 
 static TAutoConsoleVariable<int32> CVarVolumetricRenderTarget(
 	TEXT("r.VolumetricRenderTarget"), 1,
@@ -72,6 +73,11 @@ static TAutoConsoleVariable<int32> CVarVolumetricRenderTargetSimulateNullResolut
 	TEXT("r.VolumetricRenderTarget.SimulateNullResolution"), 0,
 	TEXT("Simulate a view port resolution of 0x0 for debugging."),
 	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarFogScreenSpaceScatteringApplyOnCloud(
+	TEXT("r.Fog.ScreenSpaceScattering.ApplyOnCloud"), 1,
+	TEXT("Enable FSSS on volumetirc clouds, applied during the upsampling stage on the full resolution buffer when using late fog only. This only works for distant clouds"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 static float GetUvNoiseSampleAcceptanceWeight()
 {
@@ -929,17 +935,19 @@ class FComposeVolumetricRTOverScenePS : public FGlobalShader
 
 	class FUpsamplingMode : SHADER_PERMUTATION_RANGE_INT("PERMUTATION_UPSAMPLINGMODE", 0, 5);
 	class FRenderUnderWaterBuffer : SHADER_PERMUTATION_BOOL("PERMUTATION_RENDER_UNDERWATER_BUFFER");	// Render into the water scene color buffer (used when rendering from water system)
-	class FRenderCameraComposeWithWater : SHADER_PERMUTATION_BOOL("PERMUTATION_COMPOSE_WITH_WATER");	// When water us used and the camera is under water, use that permutation (to handle camera intersection with water and double cloud composition) 
+	class FRenderCameraComposeWithWater : SHADER_PERMUTATION_BOOL("PERMUTATION_COMPOSE_WITH_WATER");	// When water us used and the camera is under water, use that permutation (to handle camera intersection with water and double cloud composition)
 	class FMSAASampleCount : SHADER_PERMUTATION_SPARSE_INT("PERMUTATION_MSAA_SAMPLE_COUNT", 1, 2, 4, 8);
 	class FApplyFog : SHADER_PERMUTATION_BOOL("PERMUTATION_APPLY_FOG");
 	class FApplyLocalFogVolume : SHADER_PERMUTATION_BOOL("PERMUTATION_APPLY_LOCAL_FOG_VOLUME");
 	class FMinMaxDepthAvailable : SHADER_PERMUTATION_BOOL("PERMUTATION_MINMAXDEPTH_AVAILABLE");
-	using FPermutationDomain = TShaderPermutationDomain<FUpsamplingMode, FRenderUnderWaterBuffer, FRenderCameraComposeWithWater, FMSAASampleCount, FApplyFog, FApplyLocalFogVolume, FMinMaxDepthAvailable>;
+	class FApplyFogSeparateComposition : SHADER_PERMUTATION_BOOL("PERMUTATION_APPLY_FOG_SEPARATE_COMPOSITION");	// Apply fog from separate composition textures on top of clouds
+	using FPermutationDomain = TShaderPermutationDomain<FUpsamplingMode, FRenderUnderWaterBuffer, FRenderCameraComposeWithWater, FMSAASampleCount, FApplyFog, FApplyLocalFogVolume, FMinMaxDepthAvailable, FApplyFogSeparateComposition>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_STRUCT(FLocalFogVolumeUniformParameters, LFV)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FFogUniformParameters, FogStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSSSGlobalParameters, FSSSGlobals)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VolumetricTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VolumetricSecondaryTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, VolumetricDepthTexture)
@@ -965,6 +973,12 @@ class FComposeVolumetricRTOverScenePS : public FGlobalShader
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
+		if (PermutationVector.Get<FApplyFogSeparateComposition>())
+		{
+			// When we sample separate fog composition buffer, it already contains all the fog contributions.
+			PermutationVector.Set<FApplyFog>(false);
+			PermutationVector.Set<FApplyLocalFogVolume>(false);
+		}
 		return PermutationVector;
 	}
 
@@ -976,6 +990,10 @@ class FComposeVolumetricRTOverScenePS : public FGlobalShader
 		{
 			// We only compile the MSAA support when Forward shading is enabled because MSAA can only be used in this case.
 			return false;
+		}
+		if (PermutationVector.Get<FApplyFogSeparateComposition>() && (PermutationVector.Get<FApplyFog>() || PermutationVector.Get<FApplyLocalFogVolume>()))
+		{
+			return false; // When we sample separate fog composition buffer, it already contains all the fog contributions.
 		}
 
 		return ShouldPipelineCompileVolumetricRenderTargetShaders(Parameters.Platform);
@@ -1030,14 +1048,16 @@ static int32 GetCompositionUpsamplingMode(uint32 VRTMode, int32 UpsamplingMode)
 
 void ComposeVolumetricRenderTargetOverScene(
 	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthTexture,
 	bool bComposeWithWater,
 	const FSceneWithoutWaterTextures& WaterPassData,
-	const FMinimalSceneTextures& SceneTextures)
+	const FMinimalSceneTextures& SceneTextures,
+	TArray<FFogSeparateCompositionViewResources>* FogSeparateCompositionViewResources)
 {
-	if (!AnyViewRequiresProcessing(Views))
+	if (!Scene || !AnyViewRequiresProcessing(Views))
 	{
 		return;
 	}
@@ -1096,14 +1116,25 @@ void ComposeVolumetricRenderTargetOverScene(
 
 		const bool bShouldVolumetricCloudsApplyFogDuringUpsampling = ShouldVolumetricCloudsApplyFogDuringUpsampling(ViewInfo);
 
+		// Check if we should apply fog separate composition on clouds
+		check(!FogSeparateCompositionViewResources || FogSeparateCompositionViewResources->Num() > ViewIndex);
+		const bool bApplyFogSeparateComposition = FogSeparateCompositionViewResources 
+			&& (*FogSeparateCompositionViewResources)[ViewIndex].FogSeparateCompositionTexture0 != nullptr 
+			&& (*FogSeparateCompositionViewResources)[ViewIndex].FogSeparateCompositionTexture1 != nullptr
+			&& CVarFogScreenSpaceScatteringApplyOnCloud.GetValueOnAnyThread() > 0;
+
 		FComposeVolumetricRTOverScenePS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FUpsamplingMode>(UpsamplingMode);
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FRenderUnderWaterBuffer>(0);
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FRenderCameraComposeWithWater>((bComposeWithWater && ViewInfo.IsUnderwater()) ? 1 : 0);
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FMSAASampleCount>(SceneDepthTexture->Desc.NumSamples);
-		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyFog>(bShouldVolumetricCloudsApplyFogDuringUpsampling && (ViewInfo.Family->Scene->HasAnyExponentialHeightFog() || ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0) && ShouldRenderFog(*ViewInfo.Family));
-		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyLocalFogVolume>(bShouldVolumetricCloudsApplyFogDuringUpsampling && ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0);
+		if (!bApplyFogSeparateComposition)
+		{
+			PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyFog>(bShouldVolumetricCloudsApplyFogDuringUpsampling && (ViewInfo.Family->Scene->HasAnyExponentialHeightFog() || ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0) && ShouldRenderFog(*ViewInfo.Family));
+			PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyLocalFogVolume>(bShouldVolumetricCloudsApplyFogDuringUpsampling && ViewInfo.LocalFogVolumeViewData.GPUInstanceCount > 0);
+		}
 		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FMinMaxDepthAvailable>(bMinMaxDepth);
+		PermutationVector.Set<FComposeVolumetricRTOverScenePS::FApplyFogSeparateComposition>(bApplyFogSeparateComposition);
 		TShaderMapRef<FComposeVolumetricRTOverScenePS> PixelShader(ViewInfo.ShaderMap, PermutationVector);
 
 		FComposeVolumetricRTOverScenePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComposeVolumetricRTOverScenePS::FParameters>();
@@ -1140,6 +1171,18 @@ void ComposeVolumetricRenderTargetOverScene(
 
 		PassParameters->FogStruct = CreateFogUniformBuffer(GraphBuilder, ViewInfo);
 		PassParameters->LFV = ViewInfo.LocalFogVolumeViewData.UniformParametersStruct;
+
+		// Bind fog separate composition parameters if available
+		if (bApplyFogSeparateComposition)
+		{
+			const FFogSeparateCompositionViewResources& FogCompositionRes = (*FogSeparateCompositionViewResources)[ViewIndex];
+			check(FogCompositionRes.FSSSGlobalsUniformBuffer);
+			PassParameters->FSSSGlobals = FogCompositionRes.FSSSGlobalsUniformBuffer;
+		}
+		else
+		{
+			PassParameters->FSSSGlobals = GetDefaultFSSSGlobalParameters(GraphBuilder);
+		}
 
 		FPixelShaderUtils::AddFullscreenPass<FComposeVolumetricRTOverScenePS>(
 			GraphBuilder, ViewInfo.ShaderMap, RDG_EVENT_NAME("VolumetricComposeCloudOverScene"), PixelShader, PassParameters, ViewInfo.ViewRect,

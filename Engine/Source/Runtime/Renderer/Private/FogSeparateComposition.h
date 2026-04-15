@@ -11,6 +11,7 @@
 
 #include "CoreMinimal.h"
 #include "RenderGraphFwd.h"
+#include "RenderGraphResources.h"
 
 
 struct FFogSSSBlurMipChainParameters
@@ -22,6 +23,20 @@ struct FFogSSSBlurMipChainParameters
 };
 
 void GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMipChainParameters& Parameters);
+
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSSSGlobalParameters,)
+	SHADER_PARAMETER(FIntVector4, HalfResDepthMinMaxCoord)
+	SHADER_PARAMETER(FVector2f, TexelCoordToUVs)
+	SHADER_PARAMETER(float, FullResToFogResScale)
+	SHADER_PARAMETER(float, FSSSSpreadScale)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, FogSeparateCompositionTexture0)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>,  FogSeparateCompositionTexture1)
+	SHADER_PARAMETER_SAMPLER(SamplerState,			FogSeparateCompositionTexture0Sampler)
+	SHADER_PARAMETER_SAMPLER(SamplerState,			FogSeparateCompositionTexture1Sampler)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+TRDGUniformBufferRef<FSSSGlobalParameters> GetDefaultFSSSGlobalParameters(FRDGBuilder& GraphBuilder);
 
 
 class FFogSeparateCompositionViewResources
@@ -37,6 +52,9 @@ public:
 
 	// Texture for side data used for FSSS (Fog Screen Space Scattering) when enabled
 	FRDGTextureRef FogSeparateCompositionTexture1 = nullptr;
+
+	// Uniform buffer containing global fog composition parameters
+	TRDGUniformBufferRef<FSSSGlobalParameters> FSSSGlobalsUniformBuffer = nullptr;
 };
 
 bool ShouldRenderFogUsingSeparateComposition(

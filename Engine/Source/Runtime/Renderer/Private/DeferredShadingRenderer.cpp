@@ -3732,9 +3732,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			{
 				const bool bComposeWithWater = bIsCameraUnderWater ? false : bShouldRenderSingleLayerWater;
 				ComposeVolumetricRenderTargetOverScene(
-					GraphBuilder, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target,
+					GraphBuilder, Scene, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target,
 					bComposeWithWater,
-					SceneWithoutWaterTextures, SceneTextures);
+					SceneWithoutWaterTextures, SceneTextures,
+					&FogSeparateCompositionViewResources);
 			}
 		};
 
