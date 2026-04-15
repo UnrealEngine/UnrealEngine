@@ -1006,6 +1006,17 @@ namespace UE::Audio::Insights
 		MuteSoloFilteredEntries();
 #endif // ENABLE_AUDIO_DEBUG
 #endif // WITH_EDITOR
+
+		if (bIsPlotFilteredMode)
+		{
+			FilterText(); // Sets the entry visibility, required for use within PlotFilteredEntries
+			ResetPlots();
+
+			if (!NewText.IsEmpty())
+			{
+				PlotFilteredEntries();
+			}
+		}
 	}
 
 	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs)
@@ -1429,6 +1440,7 @@ namespace UE::Audio::Insights
 			}
 #endif // WITH_EDITOR
 
+			PlotFilteredEntries();
 			ProcessPlotData();
 		}
 	}
@@ -2897,6 +2909,47 @@ namespace UE::Audio::Insights
 		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
 	}
 
+	void FSoundDashboardViewFactory::PlotFilteredEntries()
+	{
+		if (!bIsPlotFilteredMode)
+		{
+			return;
+		}
+
+		const FText& FilterText = GetSearchFilterText();
+		if (FilterText.IsEmpty())
+		{
+			return; // Intentionally don't plot everything when the filter is empty
+		}
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			SetShowPlotVisibleRecursive(Entry); // Plot what is visible via filter
+		}
+
+		BroadcastPlotUpdate();
+	}
+
+	void FSoundDashboardViewFactory::ResetPlots()
+	{
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
+		{
+			SetShowPlotRecursive(Entry, false);
+		}
+
+		BroadcastPlotUpdate();
+	}
+
+	void FSoundDashboardViewFactory::BroadcastPlotUpdate()
+	{
+		if (FilteredEntriesListView.IsValid())
+		{
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), true /*bForceUpdate*/);
+		}
+
+		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
+	}
+
 	TSharedRef<SWidget> FSoundDashboardViewFactory::MakeShowPlotWidget()
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
@@ -2941,6 +2994,34 @@ namespace UE::Audio::Insights
 					FSlateStyle::Get().CreateButtonContentWidget("AudioInsights.Icon.SoundDashboard.Plots", LOCTEXT("SoundDashboard_PlotsButtonText", "Plot Selected"), "SmallButtonText")
 				]
 			]
+			// Plot by Text button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(8.0f, 6.0f)
+			[
+				SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+				.ToolTipText(LOCTEXT("SoundDashboard_PlotByTextTooltipText", "Toggles plotting on entries matching the search text."))
+				.OnClicked_Lambda([this]()
+				{
+					bIsPlotFilteredMode = !bIsPlotFilteredMode;
+
+					ResetPlots(); // Clear plots when we change modes
+
+					if (bIsPlotFilteredMode)
+					{
+						PlotFilteredEntries(); // Since we might be paused, also plot filtered entries here
+					}
+
+					return FReply::Handled();
+				})
+				[
+					FSlateStyle::Get().CreateToggleButtonContent("AudioInsights.Icon.SoundDashboard.Plots",
+						"SmallButtonText",
+						[this]() { return bIsPlotFilteredMode ? FSlateColor(FColor::Green) : FSlateColor::UseForeground(); },
+						[]() { return LOCTEXT("SoundDashboard_PlotByTextButtonText", "Plot by Text"); })
+				]
+			]
 			// Clear All Plots button
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
@@ -2951,10 +3032,8 @@ namespace UE::Audio::Insights
 				.ToolTipText(LOCTEXT("SoundsDashboard_ClearPlotsTooltipText", "Clears all enabled plots."))
 				.OnClicked_Lambda([this]()
 				{
-					for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : DataViewEntries)
-					{
-						SetShowPlotRecursive(Entry, false);
-					}
+					bIsPlotFilteredMode = false;
+					ResetPlots();
 
 					return FReply::Handled();
 				})
@@ -3038,13 +3117,7 @@ namespace UE::Audio::Insights
 			CleanUpParentPlotEnabledStates(ActiveSoundsToggledOff);
 		}
 
-		if (FilteredEntriesListView.IsValid())
-		{
-			// We want to force plot data to process even if the values have not changed when toggling visibility
-			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), true /*bForceUpdate*/);
-		}
-
-		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
+		BroadcastPlotUpdate();
 	}
 
 	void FSoundDashboardViewFactory::SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot)
@@ -3061,6 +3134,24 @@ namespace UE::Audio::Insights
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
 		{
 			SetShowPlotRecursive(ChildEntry, bShowPlot);
+		}
+	}
+
+	void FSoundDashboardViewFactory::SetShowPlotVisibleRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		const FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
+		SetShowPlot(Entry, SoundEntry.bIsVisible);
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : Entry->Children)
+		{
+			SetShowPlotVisibleRecursive(ChildEntry);
 		}
 	}
 

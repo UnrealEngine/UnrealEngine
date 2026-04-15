@@ -191,7 +191,6 @@ namespace UE::Audio::Insights
 
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 
-
 		UE_API TSharedRef<SWidget> MakeShowPlotWidget();
 
 		UE_API TSharedRef<SWidget> CreateShowPlotColumnButton(const TSharedRef<FTraceTreeDashboardViewFactory::SRowWidget>& InRowWidget,
@@ -204,7 +203,11 @@ namespace UE::Audio::Insights
 		UE_API void SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot);
 		UE_API void SetShowPlot(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot);
 		void CleanUpParentPlotEnabledStates(const TSet<uint32>& ActiveSoundsToggledOff);
-
+		
+		void SetShowPlotVisibleRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
+		void PlotFilteredEntries();
+		void ResetPlots();
+		void BroadcastPlotUpdate();
 		void ProcessPlotData();
 
 		UE_API bool SelectedItemsIncludesAnAsset() const;
@@ -257,6 +260,7 @@ namespace UE::Audio::Insights
 		bool bDisplayAmpPeakInDb = true;
 		bool bIsMuteFilteredMode = false;
 		bool bIsSoloFilteredMode = false;
+		bool bIsPlotFilteredMode = false;
 
 		TSharedPtr<FVisibleColumnsSettingsMenu<FSoundDashboardVisibleColumns>> VisibleColumnsSettingsMenu;
 		TOptional<FSoundDashboardVisibleColumns> InitVisibleColumnSettings;
