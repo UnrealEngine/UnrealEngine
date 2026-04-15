@@ -231,9 +231,10 @@ public:
 
 	/**
 	 *	Trigger a recompile of a material. Must be performed after making changes to the graph to have changes reflected.
+	 *  @return Any compiler error messages produced during compilation. Empty if compilation succeeded.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MaterialEditing")
-	static UE_API void RecompileMaterial(UMaterial* Material);
+	static UE_API TArray<FString> RecompileMaterial(UMaterial* Material);
 
 	/** Item complete callback for use when processing arrays of items. Allows higher level to tick UI etc. */
 	DECLARE_DELEGATE(FOnItemComplete)
