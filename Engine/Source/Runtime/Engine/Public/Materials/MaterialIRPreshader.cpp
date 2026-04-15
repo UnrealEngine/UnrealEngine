@@ -387,29 +387,21 @@ void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
 			EmitComposite(Operator->BArg->As<MIR::FComposite>());
 		}
 
-		// For Dot operations with a constant BArg, pre-emit the dummy constant BEFORE registering the operator itself.  
+		// For Dot and Cross operations with a constant Arg, pre-emit the dummy constant BEFORE registering the operator itself.  
 		// EmitDummyConstant adds to ValueInfos, so it must come first to preserve topological ordering: every source must have a lower preshader index than its consumers.  
-		MIR::FValue* PreEmittedDotDummyBArg = nullptr;
-		if (Operator->Op == MIR::BO_Dot && Operator->BArg)
+		MIR::FValue* PreEmittedConstant = nullptr;
+		if (Operator->BArg && (Operator->Op == MIR::BO_Dot || Operator->Op == MIR::BO_Cross))
 		{
-			// Figure out which arg is the preshader and which is the constant, accounting for the commutative swap that will happen later.
-			MIR::FValue* DotPreshaderArg = nullptr;
-			MIR::FValue* DotConstantArg  = nullptr;
-			if (Operator->AArg->Analysis_PreshaderOffset && !Operator->BArg->Analysis_PreshaderOffset)
+			EPreshader2Type PreshaderType = ToPreshader2Type(Operator->Type.AsPrimitive()->ScalarKind);
+
+			// If either argument is a constant, emit it.
+			if (!Operator->AArg->Analysis_PreshaderOffset)
 			{
-				DotPreshaderArg = Operator->AArg;
-				DotConstantArg  = Operator->BArg;
+				PreEmittedConstant = EmitDummyConstant(Operator->AArg, PreshaderType, Operator->AArg->Type.AsPrimitive()->NumComponents());
 			}
-			else if (!Operator->AArg->Analysis_PreshaderOffset && Operator->BArg->Analysis_PreshaderOffset)
+			else if (!Operator->BArg->Analysis_PreshaderOffset)
 			{
-				// AArg is constant and will be swapped to BArg position below.
-				DotPreshaderArg = Operator->BArg;
-				DotConstantArg  = Operator->AArg;
-			}
-			if (DotConstantArg)
-			{
-				EPreshader2Type DotPreshaderType = ToPreshader2Type(Operator->Type.AsPrimitive()->ScalarKind);
-				PreEmittedDotDummyBArg = EmitDummyConstant(DotConstantArg, DotPreshaderType, DotPreshaderArg->Type.AsPrimitive()->NumComponents());
+				PreEmittedConstant = EmitDummyConstant(Operator->BArg, PreshaderType, Operator->BArg->Type.AsPrimitive()->NumComponents());
 			}
 		}
 
@@ -429,8 +421,7 @@ void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
 			PrimitiveType = *Operator->AArg->Type.AsPrimitive();
 		}
 
-		bool bIsCommutative;
-		EPreshader2Opcode Opcode = ToPreshader2Opcode(Operator->Op, bIsCommutative);
+		EPreshader2Opcode Opcode = ToPreshader2Opcode(Operator->Op);
 		check(Opcode != EPreshader2Opcode::Invalid);
 
 		if (MIR::IsUnaryOperator(Operator->Op))
@@ -476,44 +467,28 @@ void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
 			// MIR shouldn't generate binary ops between two constants, as those should be optimized out.
 			check(AArg && BArg && (AArg->Analysis_PreshaderOffset || BArg->Analysis_PreshaderOffset));
 
-			// If first argument is a constant (not emitted to the preshader), attempt to swap it to the second argument,
-			// so we can use an inline constant version of the opcode.
-			if (!AArg->Analysis_PreshaderOffset && bIsCommutative)
+			bool bSwapped = false;
+			if (PreEmittedConstant)
 			{
-				Swap(AArg, BArg);
-			}
-
-			// If that failed (first arg still doesn't have a preshader offset), we need to emit two ops -- one to generate
-			// the constant at the destination location, and a second for the op.  AArg is updated to the destination where
-			// the constant will be stored.
-			if (!AArg->Analysis_PreshaderOffset)
-			{
-				AArg = EmitConstant(AArg, Preshader2Type, Value);
-			}
-
-			// Cross and Dot are limited binary operators, which don't support immediate constants.  We need to emit a
-			// constant for BArg, similar to AArg above, if that's a constant.  Note that we don't have to worry
-			// about both being constant, as MIR would have optimized that out.
-			if ((Operator->Op == MIR::BO_Cross || Operator->Op == MIR::BO_Dot))
-			{
-				if (!BArg->Analysis_PreshaderOffset)
+				// If a constant was pre-emitted for Dot or Cross, replace the corresponding Arg now.
+				if (!AArg->Analysis_PreshaderOffset)
 				{
-					if (Operator->Op == MIR::BO_Dot)
-					{
-						// The dummy constant should have been pre-emitted before this operator to preserve topological ordering in ValueInfos.  
-						// Use the already-allocated value rather than emitting a new one.
-						check(PreEmittedDotDummyBArg != nullptr);
-						BArg = PreEmittedDotDummyBArg;
-
-						// Allow the temporary memory for the dummy constant to be reclaimed by tracking its usage.
-						AddValueUse(BArg, Value);
-					}
-					else
-					{
-						// Write constant to destination, where it will be overwritten in place (no need to allocate separate space)
-						BArg = EmitConstant(BArg, Preshader2Type, Value);
-					}
+					AArg = PreEmittedConstant;
 				}
+				else
+				{
+					BArg = PreEmittedConstant;
+				}
+
+				// Allow the temporary memory for the dummy constant to be reclaimed by tracking its usage.
+				AddValueUse(PreEmittedConstant, Value);
+			}
+			else if (!AArg->Analysis_PreshaderOffset)
+			{
+				// If first argument is a constant, swap it to the second argument, so we can use an inline constant version of the opcode.
+				// Binary const ops include opcode variants that execute the operation swapped, so we need to pass a flag indicating that.
+				Swap(AArg, BArg);
+				bSwapped = true;
 			}
 
 			if (BArg->Analysis_PreshaderOffset)
@@ -537,7 +512,9 @@ void FMaterialIRPreshader::EmitValue(MIR::FValue* Value)
 					(uint16)AArg->Analysis_PreshaderOffset,
 					BData.GetData(),
 					ValueIsScalarAlias(AArg),
-					bBIsScalar);
+					bBIsScalar,
+					false,
+					bSwapped);
 			}
 		}
 		else

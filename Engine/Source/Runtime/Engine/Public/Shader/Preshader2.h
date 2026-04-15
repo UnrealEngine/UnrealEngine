@@ -29,6 +29,17 @@ struct FPreshaderDataContext;
 	OP_NAME ## _ConstReuse,								\
 	OP_NAME ## _ConstReuseScalar,
 
+#define PRESHADER2_BINARY_OP_NONCOMM(OP_NAME, ALLOW_INTEGER)	\
+	OP_NAME,													\
+	OP_NAME ## _InPlace,										\
+	OP_NAME ## _Reuse,											\
+	OP_NAME ## _Const,											\
+	OP_NAME ## _ConstInPlace,									\
+	OP_NAME ## _ConstReuse,										\
+	OP_NAME ## _ConstReuseScalar,								\
+	OP_NAME ## _ConstSwapReuse,									\
+	OP_NAME ## _ConstSwapReuseScalar,
+
 #define PRESHADER2_UNARY_OP_CAST_REUSE(OP_NAME) OP_NAME,
 #define PRESHADER2_UNARY_OP_CAST_REUSE_LAST(OP_NAME) OP_NAME,
 #define PRESHADER2_UNARY_OP_CUSTOM(OP_NAME) OP_NAME,
@@ -47,11 +58,16 @@ enum class EPreshader2Opcode : uint8
 	UnaryCustom = Length,		// First custom unary op with a single opcode variant instead of 3
 	UnaryLast = Length,
 
-	// Standard binary ops have seven variations:  normal, in place (first input == output), reuse (first input == output == last output),
+	// Commutative binary ops have seven variations:  normal, in place (first input == output), reuse (first input == output == last output),
 	// plus four variations with inline constant second arguments (normal, in place, reuse, reuse with scalar constant).
 	BinaryFirst = Add,
+
+	// Non-commutative binary ops add two variatons to the above (swap reuse, swap reuse with scalar constant), where the order of
+	// arguments is implicitly swapped (constant is first).
+	BinaryNonCommutative = Divide,
+
 	BinaryNoInt = ATan2,		// First binary op that doesn't support integer types
-	BinaryCustom = Cross,		// First binary op with a single opcode variant instead of 7
+	BinaryCustom = Cross,		// First binary op with a single opcode variant, instead of 7 or 9
 	BinaryLast = Dot,
 
 	TextureFirst = RuntimeVirtualTextureUniform,
@@ -60,6 +76,7 @@ enum class EPreshader2Opcode : uint8
 
 #undef PRESHADER2_UNARY_OP
 #undef PRESHADER2_BINARY_OP
+#undef PRESHADER2_BINARY_OP_NONCOMM
 #undef PRESHADER2_UNARY_OP_CAST_REUSE
 #undef PRESHADER2_UNARY_OP_CAST_REUSE_LAST
 #undef PRESHADER2_UNARY_OP_CUSTOM
@@ -96,7 +113,7 @@ void EmitBinaryOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode O
 
 // Similar to above, but second argument is a constant inlined into the bytecode.  Note that "custom" binary opcodes (ones in the numeric range BinaryCustom to BinaryLast)
 // don't work with this function.  Currently this includes Cross and Dot opcodes.  Returns size of the constant data that was emitted.
-int32 EmitBinaryConstOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, const void* BData, bool bAScalar, bool bBScalar, bool bReuse = false);
+int32 EmitBinaryConstOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, const void* BData, bool bAScalar, bool bBScalar, bool bReuse = false, bool bSwapped = false);
 
 // Loads an inlined constant to the given ResultOffset.
 void EmitConstantOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, const void* Data);

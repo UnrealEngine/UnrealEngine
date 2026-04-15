@@ -1963,6 +1963,10 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			{
 				return Emitter.ConstantOne(ResultType.GetPrimitive().ScalarKind);
 			}
+			else if (A->AreAllNearlyOne())
+			{
+				return Emitter.Reciprocal(B);
+			}
 			break;
 
 		case BO_Modulo:

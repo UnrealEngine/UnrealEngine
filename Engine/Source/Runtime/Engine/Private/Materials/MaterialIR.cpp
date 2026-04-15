@@ -811,10 +811,8 @@ const TCHAR* LexToString(EOperator Op)
 	return TEXT("???");
 }
 
-EPreshader2Opcode ToPreshader2Opcode(EOperator Op, bool& bOutIsCommutative)
+EPreshader2Opcode ToPreshader2Opcode(EOperator Op)
 {
-	bOutIsCommutative = false;
-
 	switch (Op)
 	{
 	case UO_Abs: return EPreshader2Opcode::Abs;
@@ -844,17 +842,17 @@ EPreshader2Opcode ToPreshader2Opcode(EOperator Op, bool& bOutIsCommutative)
 	case UO_Tan: return EPreshader2Opcode::Tan;
 	case UO_Truncate: return EPreshader2Opcode::Truncate;
 
-	case BO_Add: bOutIsCommutative = true; return EPreshader2Opcode::Add;
+	case BO_Add: return EPreshader2Opcode::Add;
 	case BO_ATan2: return EPreshader2Opcode::ATan2;
 	case BO_ATan2Fast: return EPreshader2Opcode::ATan2;
 	case BO_Cross: return EPreshader2Opcode::Cross;
 	case BO_Divide: return EPreshader2Opcode::Divide;
-	case BO_Dot: bOutIsCommutative = true; return EPreshader2Opcode::Dot;
+	case BO_Dot: return EPreshader2Opcode::Dot;
 	case BO_Fmod: return EPreshader2Opcode::Fmod;
-	case BO_Max: bOutIsCommutative = true; return EPreshader2Opcode::Max;
-	case BO_Min: bOutIsCommutative = true; return EPreshader2Opcode::Min;
+	case BO_Max: return EPreshader2Opcode::Max;
+	case BO_Min: return EPreshader2Opcode::Min;
 	case BO_Modulo: return EPreshader2Opcode::Fmod;
-	case BO_Multiply: bOutIsCommutative = true; return EPreshader2Opcode::Multiply;
+	case BO_Multiply: return EPreshader2Opcode::Multiply;
 	case BO_Subtract: return EPreshader2Opcode::Subtract;
 	}
 

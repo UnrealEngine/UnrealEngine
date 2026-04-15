@@ -36,17 +36,19 @@ PRESHADER2_UNARY_OP(Truncate, false)
 // Non-standard unary ops -- single opcode variant
 PRESHADER2_UNARY_OP_CUSTOM(Length)
 
-// Binary ops with integer support -- each has 7 opcode variants
+// Commutative binary ops with integer support -- 7 opcode variants
 PRESHADER2_BINARY_OP(Add, true)
-PRESHADER2_BINARY_OP(Divide, true)
-PRESHADER2_BINARY_OP(Fmod, true)
 PRESHADER2_BINARY_OP(Max, true)
 PRESHADER2_BINARY_OP(Min, true)
 PRESHADER2_BINARY_OP(Multiply, true)
-PRESHADER2_BINARY_OP(Subtract, true)
 
-// Binary ops without integer support
-PRESHADER2_BINARY_OP(ATan2, false)
+// Non-commutative binary ops with integer support -- 9 opcode variants
+PRESHADER2_BINARY_OP_NONCOMM(Divide, true)
+PRESHADER2_BINARY_OP_NONCOMM(Fmod, true)
+PRESHADER2_BINARY_OP_NONCOMM(Subtract, true)
+
+// Non-commutative Binary ops without integer support -- 9 opcode variants
+PRESHADER2_BINARY_OP_NONCOMM(ATan2, false)
 
 // Non-standard binary ops -- single opcode variant
 PRESHADER2_BINARY_OP_CUSTOM(Cross)

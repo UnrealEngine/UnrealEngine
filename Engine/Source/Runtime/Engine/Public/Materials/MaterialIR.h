@@ -734,9 +734,9 @@ int GetOperatorArity(EOperator Op);
 // Returns the string representation of the given operator.
 const TCHAR* LexToString(EOperator Op);
 
-// Translates the given MIR operator to a Preshader2 opcode, and specifies whether it is commutative.
+// Translates the given MIR operator to a Preshader2 opcode.
 // Returns EPreshader2Opcode::Invalid if no corresponding opcode.
-EPreshader2Opcode ToPreshader2Opcode(EOperator Op, bool& bOutIsCommutative);
+EPreshader2Opcode ToPreshader2Opcode(EOperator Op);
 
 // A mathematical operator instruction.
 //

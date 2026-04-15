@@ -26,6 +26,17 @@ namespace UE::Preshader2
 	TEXT(#OP_NAME "_ConstReuse"),						\
 	TEXT(#OP_NAME "_ConstReuseScalar"),
 
+#define PRESHADER2_BINARY_OP_NONCOMM(OP_NAME, ALLOW_INTEGER)	\
+	TEXT(#OP_NAME),												\
+	TEXT(#OP_NAME "_InPlace"),									\
+	TEXT(#OP_NAME "_Reuse"),									\
+	TEXT(#OP_NAME "_Const"),									\
+	TEXT(#OP_NAME "_ConstInPlace"),								\
+	TEXT(#OP_NAME "_ConstReuse"),								\
+	TEXT(#OP_NAME "_ConstReuseScalar"),							\
+	TEXT(#OP_NAME "_ConstSwapReuse"),							\
+	TEXT(#OP_NAME "_ConstSwapReuseScalar"),
+
 #define PRESHADER2_UNARY_OP_CAST_REUSE(OP_NAME) TEXT(#OP_NAME),
 #define PRESHADER2_UNARY_OP_CAST_REUSE_LAST(OP_NAME) TEXT(#OP_NAME),
 #define PRESHADER2_UNARY_OP_CUSTOM(OP_NAME) TEXT(#OP_NAME),
@@ -40,6 +51,7 @@ static const TCHAR* GPreshader2OpcodeNames[] =
 
 #undef PRESHADER2_UNARY_OP
 #undef PRESHADER2_BINARY_OP
+#undef PRESHADER2_BINARY_OP_NONCOMM
 #undef PRESHADER2_UNARY_OP_CAST_REUSE
 #undef PRESHADER2_UNARY_OP_CAST_REUSE_LAST
 #undef PRESHADER2_UNARY_OP_CUSTOM
@@ -530,8 +542,8 @@ void BinaryEvaluate(TArrayView<float> Buffer, EPreshader2Type Type, int32 Dimens
 }
 
 // Variant of binary evaluate that accepts an immediate constant.
-template<typename TOp, bool bAllowInt>
-void BinaryEvaluateConst(TArrayView<float> Buffer, EPreshader2Type Type, int32 Dimension, int32 ResultOffset, int32 AOffset, const uint8*& BData, int32 AInc, int32 BInc)
+template<typename TOp, bool bAllowInt, bool bAllowSwap>
+void BinaryEvaluateConst(TArrayView<float> Buffer, EPreshader2Type Type, int32 Dimension, int32 ResultOffset, int32 AOffset, const uint8*& BData, int32 AInc, int32 BInc, int32 Swapped)
 {
 	float* BufferData = Buffer.GetData();
 
@@ -544,39 +556,45 @@ void BinaryEvaluateConst(TArrayView<float> Buffer, EPreshader2Type Type, int32 D
 	// Increment input pointer by copy size
 	BData += CopySize;
 
+	// Bounds check before the optional swap of the arguments
+	BoundsCheck(Buffer, AOffset, AInc ? Dimension : 1, Type == EPreshader2Type::Double);
+	BoundsCheck(Buffer, ResultOffset, Dimension, Type == EPreshader2Type::Double);
+
+	void* APtr = BufferData + AOffset;
+	void* BPtr = BDataCopy;
+	if constexpr (bAllowSwap)
+	{
+		if (Swapped)
+		{
+			::Swap(APtr, BPtr);
+			::Swap(AInc, BInc);
+		}
+	}
+
 	if (LIKELY(Type == EPreshader2Type::Float))
 	{
-		BoundsCheck(Buffer, AOffset, AInc ? Dimension : 1);
-		BoundsCheck(Buffer, ResultOffset, Dimension);
-
 		// We do index 0 last, to handle in-place overwriting of result scalar with vector
 		for (int32 Index = 1; Index < Dimension; ++Index)
 		{
-			AsFloat(BufferData, ResultOffset, Index) = TOp::Call(AsFloat(BufferData, AOffset, AInc*Index), AsFloat(BDataCopy, 0, BInc*Index));
+			AsFloat(BufferData, ResultOffset, Index) = TOp::Call(AsFloat(APtr, 0, AInc*Index), AsFloat(BPtr, 0, BInc*Index));
 		}
-		AsFloat(BufferData, ResultOffset, 0) = TOp::Call(AsFloat(BufferData, AOffset, 0), AsFloat(BDataCopy, 0, 0));
+		AsFloat(BufferData, ResultOffset, 0) = TOp::Call(AsFloat(APtr, 0, 0), AsFloat(BPtr, 0, 0));
 	}
 	else if (!bAllowInt || Type == EPreshader2Type::Double)
 	{
-		BoundsCheck(Buffer, AOffset, AInc ? Dimension : 1, /*bDouble=*/ true);
-		BoundsCheck(Buffer, ResultOffset, Dimension, /*bDouble=*/ true);
-
 		for (int32 Index = 1; Index < Dimension; ++Index)
 		{
-			AsDouble(BufferData, ResultOffset, Index) = TOp::Call(AsDouble(BufferData, AOffset, AInc*Index), AsDouble(BDataCopy, 0, BInc*Index));
+			AsDouble(BufferData, ResultOffset, Index) = TOp::Call(AsDouble(APtr, 0, AInc*Index), AsDouble(BPtr, 0, BInc*Index));
 		}
-		AsDouble(BufferData, ResultOffset, 0) = TOp::Call(AsDouble(BufferData, AOffset, 0), AsDouble(BDataCopy, 0, 0));
+		AsDouble(BufferData, ResultOffset, 0) = TOp::Call(AsDouble(APtr, 0, 0), AsDouble(BPtr, 0, 0));
 	}
 	else if constexpr (bAllowInt)
 	{
-		BoundsCheck(Buffer, AOffset, AInc ? Dimension : 1);
-		BoundsCheck(Buffer, ResultOffset, Dimension);
-
 		for (int32 Index = 1; Index < Dimension; ++Index)
 		{
-			AsInt(BufferData, ResultOffset, Index) = TOp::Call(AsInt(BufferData, AOffset, AInc*Index), AsInt(BDataCopy, 0, BInc*Index));
+			AsInt(BufferData, ResultOffset, Index) = TOp::Call(AsInt(APtr, 0, AInc*Index), AsInt(BPtr, 0, BInc*Index));
 		}
-		AsInt(BufferData, ResultOffset, 0) = TOp::Call(AsInt(BufferData, AOffset, 0), AsInt(BDataCopy, 0, 0));
+		AsInt(BufferData, ResultOffset, 0) = TOp::Call(AsInt(APtr, 0, 0), AsInt(BPtr, 0, 0));
 	}
 }
 
@@ -1087,15 +1105,18 @@ void OpFixup(const FOpSparseVolumeTextureUniform&, UE::Shader::FPreshaderData& P
 		UnaryEvaluate(FOp ## OP_NAME(), DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset);		\
 		break;
 
-// Binary opcode variants.
+// Commutative binary opcode variants
 // Reuse:				Opcode(1)  BOffset+BInc(2)														ResultOffset/Dimension/Type used from previous op, AOffset same as ResultOffset, AInc 1
 // InPlace:				Opcode(1)  ResultOffset(2)  BOffset+BInc(2)  Dimension+Type+AInc(1)				AOffset same as ResultOffset
 // Default:				Opcode(1)  ResultOffset(2)  AOffset(2)  BOffset+BInc(2)  Dimension+Type+AInc(1)
 // ConstReuse:			Opcode(1)  BData(N)																ResultOffset/Dimension/Type used from previous op, AOffset same as ResultOffset, BInc 1, AInc 1
 // ConstReuseScalar:	Opcode(1)  BData(N)																ResultOffset/Dimension/Type used from previous op, AOffset same as ResultOffset, BInc 0, AInc 1
-// ConstInPlace:		Opcode(1)  ResultOffset(2)  Dimension+Type+AInc+BInc(1)  BData(N)				AOffset same as ResultOffset
-// ConstDefault:		Opcode(1)  ResultOffset(2)  AOffset(2)  Dimension+Type+AInc+BInc(1)  BData(N)
-#define PRESHADER2_BINARY_OP(OP_NAME, ALLOW_INTEGER) \
+// ConstInPlace:		Opcode(1)  ResultOffset(2)  Dimension+Type+AInc+BInc+Swapped(1)  BData(N)		AOffset same as ResultOffset, Swapped flag only matters for non-commutative
+// ConstDefault:		Opcode(1)  ResultOffset(2)  AOffset(2)  Dimension+Type+AInc+BInc+Swapped(1)  BData(N)
+//
+// SWAPPED_VAR allows conditionally compiling in code to support swapping of arguments for non-commutative ops.  Either an ignored local variable
+// definition which will get dead stripped by the compiler, or the existing Swapped value to be propagated to the evaluation function.
+#define PRESHADER2_BINARY_OP_SHARED(OP_NAME, ALLOW_INTEGER, SWAPPED_VAR) \
 	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
 		BOffset = FetchOffset(OpcodePtr);																					\
 		OpcodePtr += 2;									/* Skip over BOffset */												\
@@ -1120,10 +1141,12 @@ void OpFixup(const FOpSparseVolumeTextureUniform&, UE::Shader::FPreshaderData& P
 	case EPreshader2Opcode::OP_NAME ## _ConstReuse:																			\
 		AInc = 1;																											\
 		BInc = 1;																											\
+		{ SWAPPED_VAR = 0; }																								\
 		goto OP_NAME ## _ConstEvaluate;																						\
 	case EPreshader2Opcode::OP_NAME ## _ConstReuseScalar:																	\
 		AInc = 1;																											\
 		BInc = 0;																											\
+		{ SWAPPED_VAR = 0; }																								\
 		goto OP_NAME ## _ConstEvaluate;																						\
 	case EPreshader2Opcode::OP_NAME ## _Const:																				\
 		OpcodePtr += 2;									/* Skip to AOffset */												\
@@ -1134,11 +1157,34 @@ void OpFixup(const FOpSparseVolumeTextureUniform&, UE::Shader::FPreshaderData& P
 		Type = (EPreshader2Type)(Dimension >> 6);																			\
 		AInc = (Dimension >> 5) & 1;																						\
 		BInc = (Dimension >> 4) & 1;																						\
+		{ SWAPPED_VAR = (Dimension >> 3) & 1; }			/* Whether to swap is stored in dimension */						\
 		Dimension = Dimension & 7;																							\
 		OpcodePtr += 3;																										\
+
+#define PRESHADER2_BINARY_OP(OP_NAME, ALLOW_INTEGER)																		\
+	PRESHADER2_BINARY_OP_SHARED(OP_NAME, ALLOW_INTEGER, int32 SwappedIgnore)												\
 	OP_NAME ## _ConstEvaluate:																								\
-		BinaryEvaluateConst<FOp ## OP_NAME, ALLOW_INTEGER>(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset, OpcodePtr, AInc, BInc);	\
+		BinaryEvaluateConst<FOp ## OP_NAME, ALLOW_INTEGER, false>(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset, OpcodePtr, AInc, BInc, 0);	\
 		break;
+
+// Non-commutative binary adds two opcode variants to the shared binary ops above
+// ConstSwapReuse:			Opcode(1)  BData(N)				ResultOffset/Dimension/Type used from previous op, AOffset same as ResultOffset, BInc 1, AInc 1
+// ConstSwapReuseScalar:	Opcode(1)  BData(N)				ResultOffset/Dimension/Type used from previous op, AOffset same as ResultOffset, BInc 0, AInc 1
+#define PRESHADER2_BINARY_OP_NONCOMM(OP_NAME, ALLOW_INTEGER) \
+	PRESHADER2_BINARY_OP_SHARED(OP_NAME, ALLOW_INTEGER, Swapped)															\
+	OP_NAME ## _ConstEvaluate:																								\
+		BinaryEvaluateConst<FOp ## OP_NAME, ALLOW_INTEGER, true>(DataContext.ResultsBuffer, Type, Dimension, ResultOffset, AOffset, OpcodePtr, AInc, BInc, Swapped);	\
+		break;																												\
+	case EPreshader2Opcode::OP_NAME ## _ConstSwapReuse:																		\
+		AInc = 1;																											\
+		BInc = 1;																											\
+		Swapped = 1;																										\
+		goto OP_NAME ## _ConstEvaluate;																						\
+	case EPreshader2Opcode::OP_NAME ## _ConstSwapReuseScalar:																\
+		AInc = 1;																											\
+		BInc = 0;																											\
+		Swapped = 1;																										\
+		goto OP_NAME ## _ConstEvaluate;
 
 // Opcode(1)  ResultOffset(2)  AOffset(2)  BOffset(2)  Dimension+Type(1)
 #define PRESHADER2_BINARY_OP_CUSTOM(OP_NAME) \
@@ -1191,6 +1237,7 @@ void Evaluate(UE::Shader::FPreshaderDataContext& DataContext, const FMaterialRen
 		int32 BOffset;
 		int32 AInc;
 		int32 BInc;
+		int32 Swapped;
 
 		switch (Opcode)
 		{
@@ -1201,12 +1248,13 @@ void Evaluate(UE::Shader::FPreshaderDataContext& DataContext, const FMaterialRen
 
 #undef PRESHADER2_UNARY_OP
 #undef PRESHADER2_BINARY_OP
+#undef PRESHADER2_BINARY_OP_NONCOMM
 #undef PRESHADER2_UNARY_OP_CAST_REUSE
 #undef PRESHADER2_UNARY_OP_CAST_REUSE_LAST
 #undef PRESHADER2_UNARY_OP_CUSTOM
 #undef PRESHADER2_BINARY_OP_CUSTOM
 #undef PRESHADER2_OP
-
+#undef PRESHADER2_BINARY_OP_SHARED
 
 // --------------------------------------------------------------------------------------------------------------------------------------------------------
 //
@@ -1303,10 +1351,12 @@ void EmitBinaryOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode O
 {
 	EnablePreshader2(PreshaderData);
 
-	// Make sure this is a Binary opcode, and isn't a variant.  The first opcode in each group of 7 is the default version of the opcode.
+	// Make sure this is a Binary opcode, and isn't a variant.  The first opcode in each group of 7 or 9 is the default version of the opcode.
 	// Also ensure integer types aren't used for opcodes that don't support integer, and LWC type is only supported for Cast.
 	check(Op >= EPreshader2Opcode::BinaryFirst && Op <= EPreshader2Opcode::BinaryLast);
-	check(Op >= EPreshader2Opcode::BinaryCustom || (((int32)Op - (int32)EPreshader2Opcode::BinaryFirst) % 7 == 0));
+	check(Op >= EPreshader2Opcode::BinaryCustom ||
+		(Op < EPreshader2Opcode::BinaryNonCommutative && (((int32)Op - (int32)EPreshader2Opcode::BinaryFirst) % 7 == 0)) ||
+		(Op >= EPreshader2Opcode::BinaryNonCommutative && (((int32)Op - (int32)EPreshader2Opcode::BinaryNonCommutative) % 9 == 0)));
 	check((Op < EPreshader2Opcode::BinaryNoInt || Type != EPreshader2Type::Integer));
 	check(Type != EPreshader2Type::LWC);
 
@@ -1346,25 +1396,40 @@ void EmitBinaryOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode O
 	}
 }
 
-int32 EmitBinaryConstOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, const void* BData, bool bAScalar, bool bBScalar, bool bReuse)
+int32 EmitBinaryConstOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode Op, EPreshader2Type Type, uint8 Dimension, uint16 ResultOffset, uint16 AOffset, const void* BData, bool bAScalar, bool bBScalar, bool bReuse, bool bSwapped)
 {
 	int32 ResultConstantSize;
 
 	EnablePreshader2(PreshaderData);
 
-	// Make sure this is a Binary opcode, and isn't a variant.  The first opcode in each group of 7 is the default version of the opcode.
+	// Make sure this is a Binary opcode, and isn't a variant.  The first opcode in each group of 7 or 9 is the default version of the opcode.
 	// Also ensure integer types aren't used for opcodes that don't support integer, and LWC type is only supported for Cast.
 	check(Op >= EPreshader2Opcode::BinaryFirst && Op < EPreshader2Opcode::BinaryCustom);
-	check(Op >= EPreshader2Opcode::BinaryCustom || (((int32)Op - (int32)EPreshader2Opcode::BinaryFirst) % 7 == 0));
+	check(Op >= EPreshader2Opcode::BinaryCustom ||
+		(Op < EPreshader2Opcode::BinaryNonCommutative && (((int32)Op - (int32)EPreshader2Opcode::BinaryFirst) % 7 == 0)) ||
+		(Op >= EPreshader2Opcode::BinaryNonCommutative && (((int32)Op - (int32)EPreshader2Opcode::BinaryNonCommutative) % 9 == 0)));
 	check((Op < EPreshader2Opcode::BinaryNoInt || Type != EPreshader2Type::Integer));
 	check(Type != EPreshader2Type::LWC);
+
+	// Commutative ops don't include swap variations, so clear the swap flag if set.
+	if (Op < EPreshader2Opcode::BinaryNonCommutative)
+	{
+		bSwapped = false;
+	}
 
 	if (bReuse)
 	{
 		// Reuse previous result doesn't support scalar for the first argument, since the first argument's type is taken from the previous op.
 		check(bAScalar == false);
 
-		PreshaderData.Data.Add((uint8)Op + (bBScalar ? 6 : 5));					// Const reuse previous variant, vector or scalar constant
+		if (bSwapped)
+		{
+			PreshaderData.Data.Add((uint8)Op + (bBScalar ? 8 : 7));					// Swapped const reuse previous variant, vector or scalar constant
+		}
+		else
+		{
+			PreshaderData.Data.Add((uint8)Op + (bBScalar ? 6 : 5));					// Const reuse previous variant, vector or scalar constant
+		}
 		ResultConstantSize = AppendImmediateConstant(PreshaderData.Data, Type, bBScalar ? 1 : Dimension, BData);
 	}
 	else
@@ -1381,7 +1446,7 @@ int32 EmitBinaryConstOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Op
 		AppendOffset(PreshaderData.Data, AOffset);
 
 		// Emit an increment of zero for scalar, one for vector.
-		PreshaderData.Data.Add((uint8)Dimension | ((uint8)Type << 6) | (bAScalar ? 0 : 1u << 5) | (bBScalar ? 0 : 1u << 4));
+		PreshaderData.Data.Add((uint8)Dimension | ((uint8)Type << 6) | (bAScalar ? 0 : 1u << 5) | (bBScalar ? 0 : 1u << 4) | (bSwapped ? 1u << 3 : 0));
 
 		ResultConstantSize = AppendImmediateConstant(PreshaderData.Data, Type, bBScalar ? 1 : Dimension, BData);
 	}
@@ -1557,11 +1622,14 @@ void EmitTextureOp(UE::Shader::FPreshaderData& PreshaderData, EPreshader2Opcode 
 		Type = (EPreshader2Type)(Dimension >> 6);																			\
 		AInc = (Dimension >> 5) & 1;																						\
 		BInc = (Dimension >> 4) & 1;																						\
+		Swapped = (Dimension >> 3) & 1;																						\
 		Dimension = Dimension & 7;																							\
 		OpcodePtr += 5;																										\
-		bReuse = (ResultOffset == AOffset) && (PreviousResultOffset == ResultOffset) && (PreviousType == Type) && (PreviousDimension == Dimension) && AInc;			\
-		OpcodePtr += EmitBinaryConstOp(PreshaderOut, EPreshader2Opcode::OP_NAME, Type, Dimension, ResultOffset, AOffset, OpcodePtr, AInc==0, BInc==0, bReuse);		\
+		bReuse = (ResultOffset == AOffset) && (PreviousResultOffset == ResultOffset) && (PreviousType == Type) && (PreviousDimension == Dimension) && AInc;					\
+		OpcodePtr += EmitBinaryConstOp(PreshaderOut, EPreshader2Opcode::OP_NAME, Type, Dimension, ResultOffset, AOffset, OpcodePtr, AInc==0, BInc==0, bReuse, !!Swapped);	\
 		break;
+
+#define PRESHADER2_BINARY_OP_NONCOMM(OP_NAME, ALLOW_INTEGER) PRESHADER2_BINARY_OP(OP_NAME, ALLOW_INTEGER)
 
 #define PRESHADER2_BINARY_OP_CUSTOM(OP_NAME) \
 	case EPreshader2Opcode::OP_NAME:																						\
@@ -1611,6 +1679,7 @@ void FixupAndCompress(UE::Shader::FPreshaderData& PreshaderOut, const UE::Shader
 		int32 BOffset;
 		int32 AInc;
 		int32 BInc;
+		int32 Swapped;
 		bool bReuse;
 		EPreshader2Type DestType;
 
@@ -1636,6 +1705,7 @@ void FixupAndCompress(UE::Shader::FPreshaderData& PreshaderOut, const UE::Shader
 
 #undef PRESHADER2_UNARY_OP
 #undef PRESHADER2_BINARY_OP
+#undef PRESHADER2_BINARY_OP_NONCOMM
 #undef PRESHADER2_UNARY_OP_CAST_REUSE
 #undef PRESHADER2_UNARY_OP_CAST_REUSE_LAST
 #undef PRESHADER2_UNARY_OP_CUSTOM
@@ -1803,7 +1873,7 @@ void BinaryPrint(FPrintContext& Context, EPreshader2Opcode Opcode, EPreshader2Ty
 	Context.MarkOffsetWritten(ResultOffset, Dimension, Type == EPreshader2Type::Double);
 }
 
-void BinaryPrintConst(FPrintContext& Context, EPreshader2Opcode Opcode, EPreshader2Type Type, int32 Dimension, int32 ResultOffset, int32 AOffset, const uint8*& BData, int32 AInc, int32 BInc)
+void BinaryPrintConst(FPrintContext& Context, EPreshader2Opcode Opcode, EPreshader2Type Type, int32 Dimension, int32 ResultOffset, int32 AOffset, const uint8*& BData, int32 AInc, int32 BInc, int32 Swapped)
 {
 	// Copy data to an aligned buffer
 	double BDataCopy[4];
@@ -1823,8 +1893,17 @@ void BinaryPrintConst(FPrintContext& Context, EPreshader2Opcode Opcode, EPreshad
 	FString Result;
 	Context.AppendUniformLocation(Type, Dimension, ResultOffset, 0, Result);
 	Result.Appendf(TEXT(" = %s("), GPreshader2OpcodeNames[(int32)Opcode]);
-	Context.AppendUniformLocation(Type, AInc ? Dimension : 1, AOffset, 0, Result, AParameter);
-	Result.Append(TEXT(", { "));
+
+	if (!Swapped)
+	{
+		// If swapped, we print "A" second below (and the constant goes first)
+		Context.AppendUniformLocation(Type, AInc ? Dimension : 1, AOffset, 0, Result, AParameter);
+		Result.Append(TEXT(", { "));
+	}
+	else
+	{
+		Result.Append(TEXT("{ "));
+	}
 
 	int32 BNum = BInc ? Dimension : 1;
 	for (int32 Index = 0; Index < BNum; Index++)
@@ -1841,7 +1920,17 @@ void BinaryPrintConst(FPrintContext& Context, EPreshader2Opcode Opcode, EPreshad
 		case EPreshader2Type::LWC:		Result.Appendf(TEXT("%lf"), AsDouble(BDataCopy, 0, Index));  break;
 		}
 	}
-	Result.Appendf(TEXT(" })  %s%s"), TypeName, DimensionName);
+
+	if (Swapped)
+	{
+		Result.Append(TEXT(" }, "));
+		Context.AppendUniformLocation(Type, AInc ? Dimension : 1, AOffset, 0, Result, AParameter);
+		Result.Appendf(TEXT(")  %s%s"), TypeName, DimensionName);
+	}
+	else
+	{
+		Result.Appendf(TEXT(" })  %s%s"), TypeName, DimensionName);
+	}
 
 	Context.Instructions.Add(Result);
 	Context.MarkOffsetWritten(ResultOffset, Dimension, Type == EPreshader2Type::Double);
@@ -2085,7 +2174,7 @@ void OpPrint(const FOpSparseVolumeTextureUniform&, FPrintContext& Context, EPres
 		UnaryPrint(Context, Opcode, Type, Dimension, ResultOffset, AOffset);									\
 		break;
 
-#define PRESHADER2_BINARY_OP(OP_NAME, ALLOW_INTEGER) \
+#define PRESHADER2_BINARY_OP_SHARED(OP_NAME, ALLOW_INTEGER, SWAPPED_VAR) \
 	case EPreshader2Opcode::OP_NAME ## _Reuse:																				\
 		BOffset = FetchOffset(OpcodePtr);																					\
 		OpcodePtr += 2;									/* Skip over BOffset */												\
@@ -2110,10 +2199,12 @@ void OpPrint(const FOpSparseVolumeTextureUniform&, FPrintContext& Context, EPres
 	case EPreshader2Opcode::OP_NAME ## _ConstReuse:																			\
 		AInc = 1;																											\
 		BInc = 1;																											\
+		{ SWAPPED_VAR = 0; }																								\
 		goto OP_NAME ## _ConstEvaluate;																						\
 	case EPreshader2Opcode::OP_NAME ## _ConstReuseScalar:																	\
 		AInc = 1;																											\
 		BInc = 0;																											\
+		{ SWAPPED_VAR = 0; }																								\
 		goto OP_NAME ## _ConstEvaluate;																						\
 	case EPreshader2Opcode::OP_NAME ## _Const:																				\
 		OpcodePtr += 2;									/* Skip to AOffset */												\
@@ -2124,11 +2215,31 @@ void OpPrint(const FOpSparseVolumeTextureUniform&, FPrintContext& Context, EPres
 		Type = (EPreshader2Type)(Dimension >> 6);																			\
 		AInc = (Dimension >> 5) & 1;																						\
 		BInc = (Dimension >> 4) & 1;																						\
+		{ SWAPPED_VAR = (Dimension >> 3) & 1; }																				\
 		Dimension = Dimension & 7;																							\
 		OpcodePtr += 3;																										\
+
+#define PRESHADER2_BINARY_OP(OP_NAME, ALLOW_INTEGER) \
+	PRESHADER2_BINARY_OP_SHARED(OP_NAME, ALLOW_INTEGER, int32 SwappedIgnore)												\
 	OP_NAME ## _ConstEvaluate:																								\
-		BinaryPrintConst(Context, Opcode, Type, Dimension, ResultOffset, AOffset, OpcodePtr, AInc, BInc);					\
+		BinaryPrintConst(Context, Opcode, Type, Dimension, ResultOffset, AOffset, OpcodePtr, AInc, BInc, 0);				\
 		break;
+
+#define PRESHADER2_BINARY_OP_NONCOMM(OP_NAME, ALLOW_INTEGER) \
+	PRESHADER2_BINARY_OP_SHARED(OP_NAME, ALLOW_INTEGER, Swapped)															\
+	OP_NAME ## _ConstEvaluate:																								\
+		BinaryPrintConst(Context, Opcode, Type, Dimension, ResultOffset, AOffset, OpcodePtr, AInc, BInc, Swapped);			\
+		break;																												\
+	case EPreshader2Opcode::OP_NAME ## _ConstSwapReuse:																		\
+		AInc = 1;																											\
+		BInc = 1;																											\
+		Swapped = 1;																										\
+		goto OP_NAME ## _ConstEvaluate;																						\
+	case EPreshader2Opcode::OP_NAME ## _ConstSwapReuseScalar:																\
+		AInc = 1;																											\
+		BInc = 0;																											\
+		Swapped = 1;																										\
+		goto OP_NAME ## _ConstEvaluate;
 
 #define PRESHADER2_BINARY_OP_CUSTOM(OP_NAME) \
 	case EPreshader2Opcode::OP_NAME:																						\
@@ -2182,6 +2293,7 @@ void Print(const UE::Shader::FPreshaderData& Preshader, TConstArrayView<FPrintPa
 		int32 BOffset;
 		int32 AInc;
 		int32 BInc;
+		int32 Swapped;
 
 		switch (Opcode)
 		{
@@ -2383,6 +2495,30 @@ static void UnitTestBinaryOp(EPreshader2Opcode Op, FUnitTestValue& InputA, FUnit
 				// Test of reused result offset (previous op writes a constant of the given type to offset 0, then that value is used as the input AND result of the next op)
 				EmitConstantOp(Context.PreshaderData, Type, bScalarA ? 1 : Dimension, 0, InputA.GetData(Type));
 				EmitBinaryConstOp(Context.PreshaderData, Op, Type, Dimension, 0, 0, InputB.GetData(Type), bScalarA, bScalarB, true);
+
+				Context.EvaluateTest(ExpectedOutput, Type, Dimension);
+			}
+
+			//-------------------------------------------------------------------------------------------------------------
+			// Same tests repeated with immediate constant for first op (swapped, constant data from A)
+			//-------------------------------------------------------------------------------------------------------------
+			EmitBinaryConstOp(Context.PreshaderData, Op, Type, Dimension, 0, 8, InputA.GetData(Type), bScalarB, bScalarA, false, /*bSwapped=*/ true);
+
+			Context.SetInput(8, Type, bScalarB ? 1 : Dimension, InputB);
+			Context.EvaluateTest(ExpectedOutput, Type, Dimension);
+
+			// Test of in-place result offset (data starts at offset 0, result written to offset 0)
+			EmitBinaryConstOp(Context.PreshaderData, Op, Type, Dimension, 0, 0, InputA.GetData(Type), bScalarB, bScalarA, false, /*bSwapped=*/ true);
+
+			Context.SetInput(0, Type, bScalarB ? 1 : Dimension, InputB);
+			Context.EvaluateTest(ExpectedOutput, Type, Dimension);
+
+			// Reuse result doesn't work if second argument is scalar
+			if (bScalarB == false)
+			{
+				// Test of reused result offset (previous op writes a constant of the given type to offset 0, then that value is used as the input AND result of the next op)
+				EmitConstantOp(Context.PreshaderData, Type, bScalarB ? 1 : Dimension, 0, InputB.GetData(Type));
+				EmitBinaryConstOp(Context.PreshaderData, Op, Type, Dimension, 0, 0, InputA.GetData(Type), bScalarB, bScalarA, true, /*bSwapped=*/ true);
 
 				Context.EvaluateTest(ExpectedOutput, Type, Dimension);
 			}
