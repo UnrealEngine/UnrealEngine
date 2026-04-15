@@ -33,14 +33,18 @@ struct FReplaceItemEntry
 	FMetaHumanPaletteItemKey ItemKey;
 	FText DisplayName;
 	FName SlotName;
+	int32 InstanceCount = 0;
 	bool bSelected = false;
+	bool bStale = false;
 };
 
 /**
  * A two-step modal dialog for the Replace Item workflow.
  *
  * Step 1 -- choose one or more Source Items from the Collection.
- * Step 2 -- choose a single Target Item (or none) to replace them with.
+ * Step 2 -- choose one or more Target Items (or none) to replace them with.
+ *          When multiple targets are chosen the replacements are distributed
+ *          randomly but evenly across the selected targets.
  *
  * The dialog is shown as a modal window and the result can be queried after
  * it has been closed.
@@ -61,6 +65,7 @@ public:
 		TargetNoneEntry = MakeShared<FReplaceItemEntry>();
 		TargetNoneEntry->DisplayName = LOCTEXT("ReplaceItem_None", "(None -- remove item)");
 		TargetNoneEntry->SlotName = NAME_None;
+		bFilterBySlot = true;
 
 		ChildSlot
 		[
@@ -93,7 +98,7 @@ public:
 			.Padding(8.0f, 12.0f, 8.0f, 4.0f)
 			[
 				SNew(STextBlock)
-				.Text(LOCTEXT("ReplaceItem_TargetHeader", "Select the Target Item to replace them with:"))
+				.Text(LOCTEXT("ReplaceItem_TargetHeader", "Select one or more Target Items to replace them with:"))
 				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 10))
 			]
 
@@ -105,6 +110,40 @@ public:
 				+ SScrollBox::Slot()
 				[
 					SAssignNew(TargetListBox, SVerticalBox)
+				]
+			]
+
+			// --- Filter checkbox ---
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(8.0f, 4.0f, 8.0f, 0.0f)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SCheckBox)
+					.IsChecked_Lambda([this]()
+					{
+						return bFilterBySlot ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+					{
+						bFilterBySlot = (NewState == ECheckBoxState::Checked);
+						RebuildSourceList();
+						RebuildTargetList();
+					})
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("ReplaceItem_FilterBySlot", "Filter lists by selected source slot"))
 				]
 			]
 
@@ -155,22 +194,59 @@ public:
 		return Result;
 	}
 
-	FMetaHumanPaletteItemKey GetSelectedTargetItem() const
+	TArray<FMetaHumanPaletteItemKey> GetSelectedTargetItems() const
 	{
-		if (SelectedTargetEntry.IsValid() && SelectedTargetEntry != TargetNoneEntry)
+		TArray<FMetaHumanPaletteItemKey> Result;
+		for (const TSharedPtr<FReplaceItemEntry>& Entry : SelectedTargetEntries)
 		{
-			return SelectedTargetEntry->ItemKey;
+			Result.Add(Entry->ItemKey);
 		}
-		return FMetaHumanPaletteItemKey();
+		return Result;
+	}
+
+	bool IsTargetNoneSelected() const
+	{
+		return bTargetNoneSelected;
 	}
 
 private:
+
+	TSet<FName> GetSelectedSourceSlots() const
+	{
+		TSet<FName> Slots;
+		for (const TSharedPtr<FReplaceItemEntry>& Entry : AllItems)
+		{
+			if (Entry->bSelected)
+			{
+				Slots.Add(Entry->SlotName);
+			}
+		}
+		return Slots;
+	}
+
+	bool ShouldShowEntry(const TSharedPtr<FReplaceItemEntry>& Entry) const
+	{
+		if (!bFilterBySlot)
+		{
+			return true;
+		}
+		const TSet<FName> SelectedSlots = GetSelectedSourceSlots();
+		if (SelectedSlots.Num() == 0)
+		{
+			return true;
+		}
+		return SelectedSlots.Contains(Entry->SlotName);
+	}
 
 	void RebuildSourceList()
 	{
 		SourceListBox->ClearChildren();
 		for (const TSharedPtr<FReplaceItemEntry>& Entry : AllItems)
 		{
+			if (!ShouldShowEntry(Entry))
+			{
+				continue;
+			}
 			TSharedPtr<FReplaceItemEntry> PinnedEntry = Entry;
 			SourceListBox->AddSlot()
 			.AutoHeight()
@@ -187,9 +263,14 @@ private:
 					{
 						return PinnedEntry->bSelected ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 					})
-					.OnCheckStateChanged_Lambda([PinnedEntry](ECheckBoxState NewState)
+					.OnCheckStateChanged_Lambda([this, PinnedEntry](ECheckBoxState NewState)
 					{
 						PinnedEntry->bSelected = (NewState == ECheckBoxState::Checked);
+						if (bFilterBySlot)
+						{
+							RebuildSourceList();
+							RebuildTargetList();
+						}
 					})
 				]
 
@@ -198,11 +279,14 @@ private:
 				.VAlign(VAlign_Center)
 				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 				[
-					SNew(STextBlock)
+						SNew(STextBlock)
 					.Text(FText::Format(
-						LOCTEXT("ReplaceItem_SourceFormat", "{0} [{1}]"),
+						Entry->bStale
+							? LOCTEXT("ReplaceItem_SourceFormatStale", "{0} [{1}] ({2} {2}|plural(one=instance,other=instances)) (Missing from Collection)")
+							: LOCTEXT("ReplaceItem_SourceFormat", "{0} [{1}] ({2} {2}|plural(one=instance,other=instances))"),
 						Entry->DisplayName,
-						FText::FromName(Entry->SlotName)))
+						FText::FromName(Entry->SlotName),
+						FText::AsNumber(Entry->InstanceCount)))
 				]
 			];
 		}
@@ -215,9 +299,13 @@ private:
 		// Add the "(None)" option
 		AddTargetRow(TargetNoneEntry);
 
-		// Add all items
+		// Add all non-stale items that pass the slot filter
 		for (const TSharedPtr<FReplaceItemEntry>& Entry : AllItems)
 		{
+			if (Entry->bStale || !ShouldShowEntry(Entry))
+			{
+				continue;
+			}
 			AddTargetRow(Entry);
 		}
 	}
@@ -233,9 +321,10 @@ private:
 		else
 		{
 			Label = FText::Format(
-				LOCTEXT("ReplaceItem_TargetFormat", "{0} [{1}]"),
+				LOCTEXT("ReplaceItem_TargetFormat", "{0} [{1}] ({2} {2}|plural(one=instance,other=instances))"),
 				Entry->DisplayName,
-				FText::FromName(Entry->SlotName));
+				FText::FromName(Entry->SlotName),
+				FText::AsNumber(Entry->InstanceCount));
 		}
 
 		TargetListBox->AddSlot()
@@ -249,16 +338,32 @@ private:
 			.VAlign(VAlign_Center)
 			[
 				SNew(SCheckBox)
-				.Style(&FCoreStyle::Get().GetWidgetStyle<FCheckBoxStyle>("RadioButton"))
 				.IsChecked_Lambda([this, PinnedEntry]()
 				{
-					return (SelectedTargetEntry == PinnedEntry) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					if (PinnedEntry == TargetNoneEntry)
+					{
+						return bTargetNoneSelected ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					}
+					return SelectedTargetEntries.Contains(PinnedEntry) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				})
 				.OnCheckStateChanged_Lambda([this, PinnedEntry](ECheckBoxState NewState)
 				{
-					if (NewState == ECheckBoxState::Checked)
+					if (PinnedEntry == TargetNoneEntry)
 					{
-						SelectedTargetEntry = PinnedEntry;
+						bTargetNoneSelected = (NewState == ECheckBoxState::Checked);
+						if (bTargetNoneSelected)
+						{
+							SelectedTargetEntries.Empty();
+						}
+					}
+					else if (NewState == ECheckBoxState::Checked)
+					{
+						bTargetNoneSelected = false;
+						SelectedTargetEntries.Add(PinnedEntry);
+					}
+					else
+					{
+						SelectedTargetEntries.Remove(PinnedEntry);
 					}
 				})
 			]
@@ -276,8 +381,8 @@ private:
 
 	bool IsOKEnabled() const
 	{
-		// Need at least one source selected and a target chosen
-		if (!SelectedTargetEntry.IsValid())
+		// Need at least one source selected and at least one target chosen (or None)
+		if (!bTargetNoneSelected && SelectedTargetEntries.Num() == 0)
 		{
 			return false;
 		}
@@ -314,10 +419,12 @@ private:
 
 	TArray<TSharedPtr<FReplaceItemEntry>> AllItems;
 	TSharedPtr<FReplaceItemEntry> TargetNoneEntry;
-	TSharedPtr<FReplaceItemEntry> SelectedTargetEntry;
+	TArray<TSharedPtr<FReplaceItemEntry>> SelectedTargetEntries;
+	bool bTargetNoneSelected = false;
 	TSharedPtr<SVerticalBox> SourceListBox;
 	TSharedPtr<SVerticalBox> TargetListBox;
 	TWeakPtr<SWindow> ParentWindow;
+	bool bFilterBySlot = true;
 	bool bConfirmed = false;
 };
 
@@ -411,6 +518,75 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstanc
 		ItemEntries.Add(Entry);
 	}
 
+	// Count how many Instances reference each item, and discover stale references
+	TSet<FMetaHumanPaletteItemKey> CollectionItemKeys;
+	for (const TSharedPtr<FReplaceItemEntry>& Entry : ItemEntries)
+	{
+		CollectionItemKeys.Add(Entry->ItemKey);
+	}
+
+	for (const UMetaHumanCharacterInstance* Instance : Instances)
+	{
+		// Track which items this Instance has already been counted for
+		TSet<FMetaHumanPaletteItemKey> CountedKeysForInstance;
+
+		for (const FMetaHumanPipelineSlotSelectionData& SelectionData : Instance->GetSlotSelectionData())
+		{
+			const FMetaHumanPaletteItemKey& SelectedItem = SelectionData.Selection.SelectedItem;
+
+			// Only count each item once per instance
+			bool bAlreadyCounted = false;
+			CountedKeysForInstance.Add(SelectedItem, &bAlreadyCounted);
+			if (bAlreadyCounted)
+			{
+				continue;
+			}
+
+			// Check if this is a stale reference (not in the Collection)
+			if (!CollectionItemKeys.Contains(SelectedItem))
+			{
+				// See if we've already created a stale entry for this item
+				TSharedPtr<FReplaceItemEntry>* ExistingStale = ItemEntries.FindByPredicate(
+					[&SelectedItem](const TSharedPtr<FReplaceItemEntry>& E) { return E->ItemKey == SelectedItem; });
+
+				if (ExistingStale)
+				{
+					++(*ExistingStale)->InstanceCount;
+				}
+				else
+				{
+					TSharedPtr<FReplaceItemEntry> StaleEntry = MakeShared<FReplaceItemEntry>();
+					StaleEntry->ItemKey = SelectedItem;
+					StaleEntry->DisplayName = FText::FromString(SelectedItem.ToDebugString());
+					StaleEntry->SlotName = SelectionData.Selection.SlotName;
+					StaleEntry->InstanceCount = 1;
+					StaleEntry->bStale = true;
+					ItemEntries.Add(StaleEntry);
+				}
+				continue;
+			}
+
+			// Count references for Collection items
+			TSharedPtr<FReplaceItemEntry>* MatchingEntry = ItemEntries.FindByPredicate(
+				[&SelectedItem](const TSharedPtr<FReplaceItemEntry>& E) { return E->ItemKey == SelectedItem; });
+			if (MatchingEntry)
+			{
+				++(*MatchingEntry)->InstanceCount;
+			}
+		}
+	}
+
+	// Sort items by slot name then display name
+	ItemEntries.Sort([](const TSharedPtr<FReplaceItemEntry>& A, const TSharedPtr<FReplaceItemEntry>& B)
+	{
+		const int32 SlotCompare = A->SlotName.Compare(B->SlotName);
+		if (SlotCompare != 0)
+		{
+			return SlotCompare < 0;
+		}
+		return A->DisplayName.CompareTo(B->DisplayName) < 0;
+	});
+
 	if (ItemEntries.Num() == 0)
 	{
 		FMessageDialog::Open(
@@ -443,11 +619,39 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstanc
 	}
 
 	const TArray<FMetaHumanPaletteItemKey> SourceKeys = DialogContent->GetSelectedSourceItems();
-	const FMetaHumanPaletteItemKey TargetKey = DialogContent->GetSelectedTargetItem();
+	const TArray<FMetaHumanPaletteItemKey> TargetKeys = DialogContent->GetSelectedTargetItems();
+	const bool bRemoveOnly = DialogContent->IsTargetNoneSelected();
 
 	if (SourceKeys.Num() == 0)
 	{
 		return;
+	}
+
+	// When distributing across multiple targets, build a shuffled assignment list.
+	// Collect the indices of all instances that have a matching source selection,
+	// shuffle them, then assign targets round-robin.
+	TArray<int32> AffectedInstanceIndices;
+	if (!bRemoveOnly && TargetKeys.Num() > 1)
+	{
+		for (int32 Idx = 0; Idx < Instances.Num(); ++Idx)
+		{
+			for (const FMetaHumanPipelineSlotSelectionData& SelectionData : Instances[Idx]->GetSlotSelectionData())
+			{
+				if (SourceKeys.Contains(SelectionData.Selection.SelectedItem))
+				{
+					AffectedInstanceIndices.Add(Idx);
+					break;
+				}
+			}
+		}
+
+		// Shuffle for random distribution
+		const int32 LastIndex = AffectedInstanceIndices.Num() - 1;
+		for (int32 i = LastIndex; i > 0; --i)
+		{
+			const int32 j = FMath::RandRange(0, i);
+			AffectedInstanceIndices.Swap(i, j);
+		}
 	}
 
 	// Get the pipeline and its specification to check single-select constraints
@@ -459,9 +663,32 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstanc
 	}
 	int32 SuccessCount = 0;
 	TArray<FString> FailedInstances;
+	bool bAskedPipelineOverride = false;
+	bool bAllowPipelineOverride = false;
 
-	for (UMetaHumanCharacterInstance* Instance : Instances)
+	for (int32 InstanceIdx = 0; InstanceIdx < Instances.Num(); ++InstanceIdx)
 	{
+		UMetaHumanCharacterInstance* Instance = Instances[InstanceIdx];
+
+		// Determine which target key to use for this instance
+		FMetaHumanPaletteItemKey TargetKeyForInstance;
+		if (!bRemoveOnly)
+		{
+			if (TargetKeys.Num() == 1)
+			{
+				TargetKeyForInstance = TargetKeys[0];
+			}
+			else if (TargetKeys.Num() > 1)
+			{
+				// Round-robin assignment based on shuffled order
+				const int32 ShuffledPosition = AffectedInstanceIndices.IndexOfByKey(InstanceIdx);
+				if (ShuffledPosition != INDEX_NONE)
+				{
+					TargetKeyForInstance = TargetKeys[ShuffledPosition % TargetKeys.Num()];
+				}
+			}
+		}
+
 		// Copy the current selections since we'll be modifying the instance
 		const TArray<FMetaHumanPipelineSlotSelectionData> CurrentSelections = Instance->GetSlotSelectionData();
 		TArray<FMetaHumanPipelineSlotSelection> NewSelections;
@@ -475,13 +702,13 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstanc
 			{
 				bChanged = true;
 
-				// If target is null (None), we simply omit this selection to remove it
-				if (!TargetKey.IsNull())
+				// If target is null (None/remove), we simply omit this selection to remove it
+				if (!bRemoveOnly && !TargetKeyForInstance.IsNull())
 				{
 					FMetaHumanPipelineSlotSelection ReplacedSelection;
 					ReplacedSelection.ParentItemPath = Selection.ParentItemPath;
 					ReplacedSelection.SlotName = Selection.SlotName;
-					ReplacedSelection.SelectedItem = TargetKey;
+					ReplacedSelection.SelectedItem = TargetKeyForInstance;
 					NewSelections.Add(ReplacedSelection);
 				}
 			}
@@ -533,8 +760,32 @@ void OpenReplaceItemDialog(const TArray<UMetaHumanCharacterInstance*>& InInstanc
 			FText DisallowedReason;
 			if (!Pipeline->AreSlotSelectionsAllowed(SharedCollection, NewSelections, DisallowedReason))
 			{
-				FailedInstances.Add(FString::Printf(TEXT("%s: %s"), *Instance->GetName(), *DisallowedReason.ToString()));
-				continue;
+				if (!bAskedPipelineOverride)
+				{
+					bAskedPipelineOverride = true;
+
+					const FText ConfirmMessage = FText::Format(
+						LOCTEXT("ReplaceItem_PipelineWarning",
+							"{0}: {1}\n\n"
+							"The MetaHuman Instance will not assemble correctly if it contains "
+							"selections that are not allowed by the pipeline.\n\n"
+							"Do you want to apply this replacement anyway?"),
+						FText::FromString(Instance->GetName()),
+						DisallowedReason);
+
+					const EAppReturnType::Type ConfirmResponse = FMessageDialog::Open(
+						EAppMsgCategory::Warning,
+						EAppMsgType::YesNo,
+						ConfirmMessage);
+
+					bAllowPipelineOverride = (ConfirmResponse == EAppReturnType::Yes);
+				}
+
+				if (!bAllowPipelineOverride)
+				{
+					FailedInstances.Add(FString::Printf(TEXT("%s: %s"), *Instance->GetName(), *DisallowedReason.ToString()));
+					continue;
+				}
 			}
 		}
 
