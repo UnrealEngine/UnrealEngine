@@ -156,6 +156,12 @@ namespace UE::UAF
 
 		// Sets the child at the specified index
 		UE_API void SetChildAt(int32 ChildIndex, const FUAFAnimNodePtr& Child);
+
+		// Clears and resets the list of children without resizing the container
+		UE_API void ResetChildren();
+
+		// Reserves the specified capacity in the list of children
+		void ReserveChildren(uint32 Capacity);
 		
 		// Sets the AnimOp to perform before our children evaluate theirs
 		// When choosing whether to use PreAnimOp or PostAnimOp, favor the latter when possible
@@ -313,6 +319,11 @@ namespace UE::UAF
 	inline const TArray<FUAFAnimNodePtr, TInlineAllocator<2>>& FUAFAnimNode::GetChildren() const
 	{
 		return Children;
+	}
+
+	inline void FUAFAnimNode::ReserveChildren(uint32 Capacity)
+	{
+		Children.Reserve(Capacity);
 	}
 
 	inline float FUAFAnimNode::GetTotalWeight() const

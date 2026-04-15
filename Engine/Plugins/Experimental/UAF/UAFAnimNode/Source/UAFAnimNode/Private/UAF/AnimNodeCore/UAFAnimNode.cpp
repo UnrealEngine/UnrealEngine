@@ -140,6 +140,23 @@ namespace UE::UAF
 		Children[ChildIndex] = Child;
 	}
 
+	void FUAFAnimNode::ResetChildren()
+	{
+#if DO_CHECK
+		checkf(!HasPreUpdated(), TEXT("Attempted to reset a node after PreUpdate has been called. It has already updated and queued its work."));
+#endif
+
+		// Detach our children and reset
+		for (const FUAFAnimNodePtr& Child : Children)
+		{
+			if (Child)
+			{
+				Child->ClearParent();
+			}
+		}
+		Children.Reset();
+	}
+
 	void FUAFAnimNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 	{
 		// Don't inline to ensure that we have a unique branch target for derived types that don't override this
