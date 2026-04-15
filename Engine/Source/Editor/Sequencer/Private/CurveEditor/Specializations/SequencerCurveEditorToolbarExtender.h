@@ -26,7 +26,8 @@ public:
 				
 				ToolbarBuilder.BeginSection("Keying");
 				ToolbarBuilder.PushCommandList(SequenerPin->GetCommandBindings().ToSharedRef());
-				AppendSequencerToolbarEntries(SequenerPin, ToolbarBuilder);
+				EToolbarItemFlags Flags = EToolbarItemFlags::KeyGroup | EToolbarItemFlags::AutoKey;
+				AppendSequencerToolbarEntries(SequenerPin, ToolbarBuilder, Flags);
 				ToolbarBuilder.PopCommandList();
 				ToolbarBuilder.EndSection();
 			}));
