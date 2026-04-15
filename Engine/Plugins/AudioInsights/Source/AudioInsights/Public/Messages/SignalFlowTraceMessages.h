@@ -18,6 +18,8 @@ namespace UE::Audio::Insights
 		extern const FName SoundWaveToBusSend;
 		extern const FName SoundWaveToSubmixSend;
 		extern const FName SubmixToSubmixSend;
+		extern const FName BusPatchWriterConnected;
+		extern const FName BusPatchReaderConnected;
 	};
 
 	struct FSignalFlowMessageBase : public IAudioCachedMessage
@@ -56,6 +58,30 @@ namespace UE::Audio::Insights
 		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::SoundSource, SenderID }); }
 		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::SoundWaveToBusSend; }
 		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
+	};
+
+	struct FBusPatchWriterConnectedMessage : public FSignalFlowSendMessageBase
+	{
+		FBusPatchWriterConnectedMessage() = default;
+		FBusPatchWriterConnectedMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSignalFlowSendMessageBase(InContext)
+		{
+		}
+
+		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::SoundSource, SenderID }); }
+		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::BusPatchWriterConnected; }
+	};
+
+	struct FBusPatchReaderConnectedMessage : public FSignalFlowSendMessageBase
+	{
+		FBusPatchReaderConnectedMessage() = default;
+		FBusPatchReaderConnectedMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+			: FSignalFlowSendMessageBase(InContext)
+		{
+		}
+
+		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::AudioBus, SenderID }); }
+		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::BusPatchReaderConnected; }
 	};
 
 	struct FSoundToSubmixSendMessage : public FSignalFlowSendMessageBase
@@ -101,6 +127,8 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<FSubmixUnloadedMessage> SubmixUnloadedMessages;
 
 		TAnalyzerMessageQueue<FSoundToBusSendMessage> SoundToBusSendMessages;
+		TAnalyzerMessageQueue<FBusPatchWriterConnectedMessage> BusPatchWriterConnectedMessages;
+		TAnalyzerMessageQueue<FBusPatchReaderConnectedMessage> BusPatchReaderConnectedMessages;
 		TAnalyzerMessageQueue<FSoundToSubmixSendMessage> SoundToSubmixSendMessages;
 		TAnalyzerMessageQueue<FSubmixToSubmixSendMessage> SubmixToSubmixSendMessages;
 
@@ -159,6 +187,9 @@ namespace UE::Audio::Insights
 
 		TOptional<FSignalFlowEntryKey> LinkedSourceBus;
 		TSet<FSignalFlowEntryKey> LinkedSoundSources;
+
+		TSet<FSignalFlowEntryKey> LinkedBusPatchInputs;   // Entries that send bus patch connections to this entry
+		TSet<FSignalFlowEntryKey> LinkedBusPatchOutputs;   // Entries that this entry sends bus patch connections to
 
 		TCircularBuffer<float> AmplitudeDataRange;
 		int32 AmplitudeWriteIndex = 0;

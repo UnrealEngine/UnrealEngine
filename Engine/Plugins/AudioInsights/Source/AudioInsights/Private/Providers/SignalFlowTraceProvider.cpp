@@ -85,6 +85,8 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_SubmixUnloaded, "Audio", "SubmixUnloaded");
 
 				Builder.RouteEvent(RouteId_SoundToBusSend, "Audio", "SoundToBusSend");
+				Builder.RouteEvent(RouteId_BusPatchWriterConnected, "Audio", "BusPatchWriterConnected");
+				Builder.RouteEvent(RouteId_BusPatchReaderConnected, "Audio", "BusPatchReaderConnected");
 				Builder.RouteEvent(RouteId_SoundToSubmixSend, "Audio", "SoundToSubmixSend");
 				Builder.RouteEvent(RouteId_SubmixToSubmixSend, "Audio", "SubmixToSubmixSend");
 
@@ -241,6 +243,18 @@ namespace UE::Audio::Insights
 						break;
 					}
 
+					case RouteId_BusPatchWriterConnected:
+					{
+						CacheMessage<FBusPatchWriterConnectedMessage>(Context, Messages.BusPatchWriterConnectedMessages);
+						break;
+					}
+
+					case RouteId_BusPatchReaderConnected:
+					{
+						CacheMessage<FBusPatchReaderConnectedMessage>(Context, Messages.BusPatchReaderConnectedMessages);
+						break;
+					}
+
 					case RouteId_SoundToSubmixSend:
 					{
 						CacheMessage<FSoundToSubmixSendMessage>(Context, Messages.SoundToSubmixSendMessages);
@@ -284,6 +298,8 @@ namespace UE::Audio::Insights
 				RouteId_SubmixUnloaded,
 
 				RouteId_SoundToBusSend,
+				RouteId_BusPatchWriterConnected,
+				RouteId_BusPatchReaderConnected,
 				RouteId_SoundToSubmixSend,
 				RouteId_SubmixToSubmixSend,
 
@@ -347,6 +363,11 @@ namespace UE::Audio::Insights
 		auto GetBusEntry = [this](const FAudioBusMessageBase& Msg)
 		{
 			return FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::AudioBus, Msg.AudioBusId });
+		};
+
+		auto GetBusPatchReaderEntry = [this](const FBusPatchReaderConnectedMessage& Msg)
+		{
+			return FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::AudioBus, Msg.SenderID });
 		};
 
 		auto GetSubmixEntry = [this](const FSubmixMessageBase& Msg)
@@ -452,6 +473,18 @@ namespace UE::Audio::Insights
 				const FSignalFlowEntryKey OutputEntryKey{ Msg.DeviceId, ESignalFlowEntryType::Submix, SubmixSend.ReceiverID };
 				ProcessOutputSendMessage(OutEntry, OutputEntryKey, SubmixSend.SendLevel);
 			}
+		});
+
+		ProcessMessageQueue<FBusPatchWriterConnectedMessage>(TraceMessages.BusPatchWriterConnectedMessages, GetEntryFromSendMessage,
+		[this](const FBusPatchWriterConnectedMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			ProcessBusPatchWriterMessage(Msg, OutEntry);
+		});
+
+		ProcessMessageQueue<FBusPatchReaderConnectedMessage>(TraceMessages.BusPatchReaderConnectedMessages, GetBusPatchReaderEntry,
+		[this](const FBusPatchReaderConnectedMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+		{
+			ProcessBusPatchReaderMessage(Msg, OutEntry);
 		});
 
 		ProcessMessageQueue<FSubmixToSubmixSendMessage>(TraceMessages.SubmixToSubmixSendMessages, GetSubmixToSubmixEntry,
@@ -731,6 +764,23 @@ namespace UE::Audio::Insights
 
 				RemoveDeviceEntry(Msg.DeviceId, OwnerObjectEntryKey);
 			}
+		});
+
+		/*
+		 * Bus patch connections
+		*/
+		CacheManager.IterateOverRange<FBusPatchWriterConnectedMessage>(SignalFlowMessageNames::BusPatchWriterConnected, RangeCheckStart, TimeMarker,
+		[this](const FBusPatchWriterConnectedMessage& Msg)
+		{
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::SoundSource, Msg.SenderID });
+			ProcessBusPatchWriterMessage(Msg, Entry);
+		});
+
+		CacheManager.IterateOverRange<FBusPatchReaderConnectedMessage>(SignalFlowMessageNames::BusPatchReaderConnected, RangeCheckStart, TimeMarker,
+		[this](const FBusPatchReaderConnectedMessage& Msg)
+		{
+			TSharedPtr<FSignalFlowDashboardEntry>* Entry = FindDeviceEntry(Msg.DeviceId, { Msg.DeviceId, ESignalFlowEntryType::AudioBus, Msg.SenderID });
+			ProcessBusPatchReaderMessage(Msg, Entry);
 		});
 
 		/*
@@ -1195,6 +1245,64 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	// Writer: a source writes to a bus. OutEntry is the source.
+	// Populates the source's LinkedBusPatchOutputs (bus keys) and the bus's LinkedBusPatchInputs (source key).
+	void FSignalFlowTraceProvider::ProcessBusPatchWriterMessage(const FBusPatchWriterConnectedMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+	{
+		if (OutEntry && OutEntry->IsValid())
+		{
+			const FSignalFlowEntryKey SourceEntryKey = (*OutEntry)->GetSignalFlowEntryKey();
+
+			for (const FSignalFlowSendMessageBase::FSendInfoPair& BusPatchInput : Msg.SendInfos)
+			{
+				const FSignalFlowEntryKey BusEntryKey{ Msg.DeviceId, ESignalFlowEntryType::AudioBus, BusPatchInput.ReceiverID };
+
+				bool bIsAlreadySet = false;
+				(*OutEntry)->LinkedBusPatchOutputs.FindOrAdd(BusEntryKey, &bIsAlreadySet);
+
+				if (!bIsAlreadySet)
+				{
+					bForceGraphRefresh = true;
+				}
+
+				TSharedPtr<FSignalFlowDashboardEntry>* BusEntry = FindDeviceEntry(Msg.DeviceId, BusEntryKey);
+				if (BusEntry && BusEntry->IsValid())
+				{
+					(*BusEntry)->LinkedBusPatchInputs.Add(SourceEntryKey);
+				}
+			}
+		}
+	}
+
+	// Reader: a bus outputs to a source. OutEntry is the bus.
+	// Populates the bus's LinkedBusPatchOutputs (source keys) and the source's LinkedBusPatchInputs (bus key).
+	void FSignalFlowTraceProvider::ProcessBusPatchReaderMessage(const FBusPatchReaderConnectedMessage& Msg, TSharedPtr<FSignalFlowDashboardEntry>* OutEntry)
+	{
+		if (OutEntry && OutEntry->IsValid())
+		{
+			const FSignalFlowEntryKey BusEntryKey = (*OutEntry)->GetSignalFlowEntryKey();
+
+			for (const FSignalFlowSendMessageBase::FSendInfoPair& BusPatchOutput : Msg.SendInfos)
+			{
+				const FSignalFlowEntryKey SourceEntryKey{ Msg.DeviceId, ESignalFlowEntryType::SoundSource, BusPatchOutput.ReceiverID };
+
+				bool bIsAlreadySet = false;
+				(*OutEntry)->LinkedBusPatchOutputs.FindOrAdd(SourceEntryKey, &bIsAlreadySet);
+
+				if (!bIsAlreadySet)
+				{
+					bForceGraphRefresh = true;
+				}
+
+				TSharedPtr<FSignalFlowDashboardEntry>* SourceEntry = FindDeviceEntry(Msg.DeviceId, SourceEntryKey);
+				if (SourceEntry && SourceEntry->IsValid())
+				{
+					(*SourceEntry)->LinkedBusPatchInputs.Add(BusEntryKey);
+				}
+			}
+		}
+	}
+
 	void FSignalFlowTraceProvider::ProcessMultiChannelEnvelopeMessage(TSharedPtr<FSignalFlowDashboardEntry>* OutEntry, const TArray<float>& EnvelopeValues)
 	{
 		if (OutEntry == nullptr || !OutEntry->IsValid() || EnvelopeValues.IsEmpty())
@@ -1256,6 +1364,24 @@ namespace UE::Audio::Insights
 
 				// Ensure stale linked sound sources are removed
 				for (auto Itr = Entry->LinkedSoundSources.CreateIterator(); Itr; ++Itr)
+				{
+					if (RemovedKeys.Contains(*Itr))
+					{
+						Itr.RemoveCurrent();
+					}
+				}
+
+				// Clean stale bus patch input connections
+				for (auto Itr = Entry->LinkedBusPatchInputs.CreateIterator(); Itr; ++Itr)
+				{
+					if (RemovedKeys.Contains(*Itr))
+					{
+						Itr.RemoveCurrent();
+					}
+				}
+
+				// Clean stale bus patch output connections
+				for (auto Itr = Entry->LinkedBusPatchOutputs.CreateIterator(); Itr; ++Itr)
 				{
 					if (RemovedKeys.Contains(*Itr))
 					{
