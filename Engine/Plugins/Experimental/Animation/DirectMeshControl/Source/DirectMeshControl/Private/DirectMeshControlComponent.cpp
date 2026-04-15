@@ -9,11 +9,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
-void UDirectMeshControlComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
-{
-	Super::CreateRenderState_Concurrent(Context);
-}
-
 void UDirectMeshControlComponent::SendRenderDynamicData_Concurrent()
 {
 #if WITH_STATE_STREAM_ACTOR
