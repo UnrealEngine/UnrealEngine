@@ -68,7 +68,7 @@ UObject* UMetaSoundSourceFactory::FactoryCreateNew(UClass* InClass, UObject* InP
 	});
 
 
-	const IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+	const IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 	if (MetaSoundEditorModule.IsRestrictedMode())
 	{
 		if (const FMetaSoundFrontendPresetTemplate* PresetTemplate = Template.GetPtr<FMetaSoundFrontendPresetTemplate>())

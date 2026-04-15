@@ -49,6 +49,18 @@ namespace Metasound
 		class FGraphBuilder
 		{
 		public:
+			static const FName PinCategoryAudio;
+			static const FName PinCategoryBoolean;
+			static const FName PinCategoryFloat;
+			static const FName PinCategoryInt32;
+			static const FName PinCategoryObject;
+			static const FName PinCategoryString;
+			static const FName PinCategoryTime;
+			static const FName PinCategoryTimeArray;
+			static const FName PinCategoryTrigger;
+			static const FName PinCategoryWaveTable;
+
+
 			static const FText FunctionMenuName;
 			static const FText GraphMenuName;
 
@@ -78,6 +90,9 @@ namespace Metasound
 			// @param InMetaSound - MetaSound to register
 			// @param RegOptions - Registration options utilized
 			static void RegisterGraphWithFrontend(UObject& InMetaSound, Frontend::FMetaSoundAssetRegistrationOptions RegOptions = GetDefaultRegistrationOptions());
+
+			// Returns whether pin category is a custom MetaSound DataType
+			static bool IsPinCategoryMetaSoundCustomDataType(FName InPinCategoryName);
 
 			// Determines if pin supports inspection/probe view.
 			static bool CanInspectPin(const UEdGraphPin* InPin);
@@ -188,6 +203,9 @@ namespace Metasound
 
 			// Returns the default literal stored on the respective Frontend Node's Input.
 			static bool GetPinLiteral(const UEdGraphPin& InInputPin, FMetasoundFrontendLiteral& OutLiteralDefault);
+
+			// Retrieves the proper pin color for the given PinType
+			static FLinearColor GetPinCategoryColor(const FEdGraphPinType& PinType);
 
 			// Deletes both the editor graph & frontend nodes from respective graphs
 			static bool DeleteNode(UEdGraphNode& InNode, bool bRemoveUnusedDependencies = true);

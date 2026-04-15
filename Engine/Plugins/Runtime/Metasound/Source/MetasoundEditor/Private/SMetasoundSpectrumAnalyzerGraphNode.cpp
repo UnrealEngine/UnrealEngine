@@ -6,7 +6,6 @@
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorModule.h"
-#include "MetaSoundGraphPanelPinFactory.h"
 #include "Widgets/Layout/SBox.h"
 
 namespace Metasound::Editor
@@ -32,7 +31,7 @@ namespace Metasound::Editor
 		if (SpectrumAnalyzer.IsValid() && ensure(MetaSoundNode.Pins.Num() == 1))
 		{
 			const UEdGraphPin* Pin = MetaSoundNode.Pins.Last();
-			if (!Pin->LinkedTo.IsEmpty() && ensure(Pin->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryAudio && Pin->Direction == EGPD_Input))
+			if (!Pin->LinkedTo.IsEmpty() && ensure(Pin->PinType.PinCategory == FGraphBuilder::PinCategoryAudio && Pin->Direction == EGPD_Input))
 			{
 				// Find connected output for the input (only ever one):
 				UEdGraphPin* SourcePin = Pin->LinkedTo.Last();

@@ -3,7 +3,6 @@
 #include "ViewModels/MetaSoundEditorViewModelConversionFunctions.h"
 
 #include "Editor/EditorEngine.h"
-#include "IMetaSoundGraphPanelPinFactory.h"
 #include "MetasoundEditorGraphSchema.h"
 #include "MetasoundEditorModule.h"
 #include "Modules/ModuleManager.h"
@@ -31,8 +30,8 @@ FLinearColor UMetaSoundEditorViewModelConversionFunctions::GetMetaSoundDataTypeP
 {
 	using namespace Metasound::Editor;
 
-	IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
-	if (const FEdGraphPinType* PinType = MetaSoundEditorModule.GetGraphPanelPinFactory()->FindPinType(DataType))
+	const IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+	if (const FEdGraphPinType* PinType = MetaSoundEditorModule.FindPinType(DataType))
 	{
 		if (const UMetasoundEditorGraphSchema* Schema = GetDefault<UMetasoundEditorGraphSchema>())
 		{

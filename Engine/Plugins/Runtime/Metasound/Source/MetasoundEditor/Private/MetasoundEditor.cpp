@@ -46,7 +46,6 @@
 #include "MetasoundEditorDocumentClipboardUtils.h"
 #include "MetasoundEditorGraph.h"
 #include "MetasoundEditorGraphBuilder.h"
-#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundEditorGraphCommentNode.h"
 #include "MetasoundEditorGraphInputNode.h"
 #include "MetasoundEditorGraphSchema.h"
@@ -301,13 +300,13 @@ namespace Metasound
 
 		bool IsPageAuditioningEnabled()
 		{
-			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 			return !MetaSoundEditorModule.IsRestrictedMode();
 		}
 
 		bool IsPageGraphEditingEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasLocalPageValues)
 		{
-			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 			if (MetaSoundEditorModule.IsRestrictedMode())
 			{
 				return false;
@@ -348,7 +347,7 @@ namespace Metasound
 				return false;
 			}
 
-			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 			if (MetaSoundEditorModule.IsRestrictedMode())
 			{
 				return false;
@@ -1020,7 +1019,8 @@ namespace Metasound
 						}
 						FName DataTypeName = GraphMember->GetDataType();
 
-						if (const FEdGraphPinType* PinType = FMetaSoundGraphPanelPinFactory::GetChecked()->FindPinType(DataTypeName))
+						const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+						if (const FEdGraphPinType* PinType = EditorModule.FindPinType(DataTypeName))
 						{
 							if (const UMetasoundEditorGraphSchema* Schema = GetDefault<UMetasoundEditorGraphSchema>())
 							{
@@ -1028,7 +1028,6 @@ namespace Metasound
 							}
 						}
 
-						const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 						IconBrush = EditorModule.GetIconBrush(DataTypeName, bIsConstructorPin);
 					}
 				}
@@ -1179,7 +1178,7 @@ namespace Metasound
 			return { };
 		}
 
-		const FName FEditor::EditorName = IMetasoundEditorModule::ModuleName;
+		const FName FEditor::EditorName = "MetaSoundEditor";
 
 		FEditor::FEditor()
 		: GraphConnectionManager(MakeUnique<FGraphConnectionManager>())
@@ -1400,7 +1399,7 @@ namespace Metasound
 			check(ObjectToEdit);
 			checkf(IMetasoundUObjectRegistry::Get().IsRegisteredClass(ObjectToEdit), TEXT("Object passed in was not registered as a valid metasound interface!"));
 
-			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 			if (!MetaSoundEditorModule.IsRestrictedMode())
 			{
 				IMetasoundEngineModule& MetaSoundEngineModule = FModuleManager::GetModuleChecked<IMetasoundEngineModule>("MetaSoundEngine");
@@ -2520,7 +2519,7 @@ namespace Metasound
 		{
 			TAttribute<EVisibility> ClearVisibility = TAttribute<EVisibility>::CreateSPLambda(this, [this]()
 			{
-				const IMetasoundEditorModule & MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+				const IMetasoundEditorModule & MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 				if (!MetaSoundEditorModule.IsRestrictedMode())
 				{
 					return GetDocumentTemplate() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -2530,7 +2529,7 @@ namespace Metasound
 			});
 
 
-			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 			if (!MetaSoundEditorModule.IsRestrictedMode())
 			{
 				MenuBuilder.BeginSection("ConvertTemplateHeader", LOCTEXT("ConvertTemplateDisplayName", "Convert Template"), ClearVisibility);
@@ -3249,7 +3248,7 @@ namespace Metasound
 						// ensure when generating asset key.
 						if (Class->Metadata.GetType() == EMetasoundFrontendClassType::External)
 						{
-							IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+							IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 							if (!MetaSoundEditorModule.IsRestrictedMode())
 							{
 								const FMetaSoundAssetKey AssetKey(Class->Metadata);

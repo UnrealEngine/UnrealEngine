@@ -12,11 +12,9 @@
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorModule.h"
-#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
-#include "MetaSoundGraphPanelPinFactory.h"
 #include "Misc/MessageDialog.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
@@ -49,17 +47,17 @@ namespace Metasound::Editor
 
 		FLinearColor GetColorForTypeName(FName TypeName)
 		{
-			TSharedRef<FMetaSoundGraphPanelPinFactory> PinFactory = FMetaSoundGraphPanelPinFactory::GetChecked();
-			if (const FEdGraphPinType* PinType = PinFactory->FindPinType(TypeName))
+			const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+			if (const FEdGraphPinType* PinType = EditorModule.FindPinType(TypeName))
 			{
-				return PinFactory->GetPinColor(*PinType);
+				return FGraphBuilder::GetPinCategoryColor(*PinType);
 			}
-			return PinFactory->GetPinColor(FEdGraphPinType());
+			return FGraphBuilder::GetPinCategoryColor(FEdGraphPinType());
 		}
 
 		const FSlateBrush* GetIconForTypeName(FName TypeName)
 		{
-			const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+			const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 			constexpr bool bIsConstructorType = false;
 			return EditorModule.GetIconBrush(TypeName, bIsConstructorType);
 		}
