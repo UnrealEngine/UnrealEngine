@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import * as Sentry from '@sentry/node';
-import { OnUncaughtException, OnUnhandledRejection } from '@sentry/node/dist/integrations';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -317,7 +316,7 @@ if (env === 'prod'
 		release: VersionReader.getShortVersion(),
 		environment: sentryEnv,
 		serverName: args.hostInfo,
-		integrations: [...Sentry.defaultIntegrations, new OnUnhandledRejection(), new OnUncaughtException() ]
+		integrations: [...Sentry.getDefaultIntegrations({}), Sentry.onUnhandledRejectionIntegration(), Sentry.onUncaughtExceptionIntegration() ]
 	})
 }
 

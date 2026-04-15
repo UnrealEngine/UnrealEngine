@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DateTimeFormatOptions } from 'intl';
 import { Badge } from '../common/badge';
 import { Random, setDefault } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
@@ -18,7 +17,7 @@ import { DummySlackApp } from '../common/dummyslackserver'
 
 const CHANGELIST_FIELD_TITLE = 'Change'
 const ACKNOWLEDGED_FIELD_TITLE = 'Acknowledged'
-const EPIC_TIME_OPTIONS: DateTimeFormatOptions = {timeZone: 'EST5EDT', timeZoneName: 'short'}
+const EPIC_TIME_OPTIONS: Intl.DateTimeFormatOptions = {timeZone: 'EST5EDT', timeZoneName: 'short'}
 
 const KNOWN_BOT_NAMES = ['buildmachine', 'robomerge'];
 const KNOWN_BOT_EMAILS = ['bot.email@companyname.com'];

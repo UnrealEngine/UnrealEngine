@@ -13,15 +13,7 @@
     "test": "node dist/robo/unit-tests.js"
   },
   "dependencies": {
-    "@sentry/node": "^5.7.1",
-    "@types/ldapjs": "^1.0.3",
-    "@types/marked": "^4.0.2",
-    "@types/mustache": "^0.8.32",
-    "@types/node": "^22.9.0",
-    "@types/nodemailer": "^4.3.4",
-    "@types/sanitize-html": "^1.20.2",
-    "@types/semver": "^6.0.2",
-    "@types/swagger-ui-dist": "^3.0.3",
+    "@sentry/node": "^10.47.0",
     "@viz-js/viz": "^3.11.0",
     "colors": "^1.4.0",
     "ini": "^6.0.0",
@@ -31,17 +23,20 @@
     "marked": "^4.0.12",
     "mongoose": "^8.13.2",
     "mustache": "^3.2.1",
-    "node-gzip": "^1.1.2",
-    "nodemailer": "^6.7.0",
+    "nodemailer": "^8.0.5",
     "sanitize-html": "^2.5.3",
     "semver": "^6.1.0",
     "source-map-support": "^0.5.12",
-    "typescript": "^5.9.3",
     "winston": "^3.2.1"
   },
   "devDependencies": {
-    "@types/intl": "^1.2.0",
-    "@types/swagger-ui-express": "^3.0.1"
+    "@types/marked": "^4.0.2",
+    "@types/mustache": "^0.8.32",
+    "@types/node": "^22.9.0",
+    "@types/nodemailer": "^4.3.4",
+    "@types/sanitize-html": "^1.20.2",
+    "@types/semver": "^6.0.2",
+    "typescript": "^5.9.3"
   },
   "packageManager": "pnpm@9.14.2+sha512.6e2baf77d06b9362294152c851c4f278ede37ab1eba3a55fda317a4a17b209f4dbb973fb250a77abc463a341fcb1f17f17cfa24091c4eb319cda0d9b84278387"
 }

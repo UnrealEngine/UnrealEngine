@@ -508,7 +508,7 @@ class RoboWebApp implements AppInterface {
 		if (!status) {
 			Sentry.withScope((scope) => {
 				setDebugData(scope, status)
-				Sentry.captureMessage('getBranches returned a null or undefined result', Sentry.Severity.Warning)
+				Sentry.captureMessage('getBranches returned a null or undefined result', 'warning')
 			})
 			return onlyAuthData
 		}
