@@ -33,6 +33,9 @@ enum class EMaterialCacheAttribute : uint8
 	Opacity,
 	WorldPosition,
 
+	/** Displacement, [0-1] normalized */
+	Displacement,
+
 	/** World height */
 	/** TODO[MP]: Store local to the primitives bounds */
 	WorldHeight,
@@ -53,7 +56,8 @@ enum class EMaterialCacheAttributeIdentity : uint8
 	NormalSpecularOpacity,
 	MetallicWorldPositionOffset,
 	SpecularRoughnessMetallicOpacity,
-	RoughnessMetallic
+	RoughnessMetallic,
+	Displacement
 };
 
 /** All default attributes */
@@ -79,6 +83,7 @@ static bool IsMaterialAttribute(EMaterialCacheAttribute Attribute)
 	case EMaterialCacheAttribute::Metallic:
 	case EMaterialCacheAttribute::Opacity:
 	case EMaterialCacheAttribute::WorldPosition:
+	case EMaterialCacheAttribute::Displacement:
 		return true;
 	}
 }
@@ -178,6 +183,8 @@ static uint8 GetMaterialCacheAttributeComponentCount(EMaterialCacheAttribute Att
 		return 1;
 	case EMaterialCacheAttribute::Float:
 		return 1;
+	case EMaterialCacheAttribute::Displacement:
+		return 1;
 	}
 
 	checkNoEntry();
@@ -226,6 +233,8 @@ static EMaterialValueType GetMaterialCacheAttributeValueType(EMaterialCacheAttri
 		return MCT_Float1;
 	case EMaterialCacheAttribute::Float:
 		return MCT_Float1;
+	case EMaterialCacheAttribute::Displacement:
+		return MCT_Float1;
 	}
 
 	checkNoEntry();
@@ -256,6 +265,8 @@ static FString GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute Attri
 		return TEXT("Mask");
 	case EMaterialCacheAttribute::Float:
 		return TEXT("Float");
+	case EMaterialCacheAttribute::Displacement:
+		return TEXT("Displacement");
 	}
 
 	checkNoEntry();
@@ -276,6 +287,8 @@ static FString GetMaterialCacheLayerDecoration(const FMaterialCacheLayer& Layer)
 			return TEXT("MetallicWorldPositionOffset");
 		case EMaterialCacheAttributeIdentity::RoughnessMetallic:
 			return TEXT("RoughnessMetallic");
+		case EMaterialCacheAttributeIdentity::Displacement:
+			return TEXT("Displacement");
 	}
 
 	FString Composite;
@@ -313,6 +326,9 @@ static FString GetMaterialCacheLayerDecoration(const FMaterialCacheLayer& Layer)
 				break;
 			case EMaterialCacheAttribute::Float:
 				Composite += TEXT("Float");
+				break;
+			case EMaterialCacheAttribute::Displacement:
+				Composite += TEXT("Displacement");
 				break;
 		}
 	}
@@ -400,6 +416,18 @@ static void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& At
 			Layer.ComponentCount = 2;
 			Out.Add(Layer);
 		}
+
+		// Displacement.x
+		if (MaterialCacheAttributeIdentityTest(Attributes, TConstArrayView<EMaterialCacheAttribute>({ EMaterialCacheAttribute::Displacement })))
+		{
+			FMaterialCacheLayer Layer;
+			Layer.Identity = EMaterialCacheAttributeIdentity::Displacement;
+			Layer.Attributes = { EMaterialCacheAttribute::Displacement };
+			Layer.RenderFormat  = PF_G16;
+			Layer.StorageFormat = PF_BC4;
+			Layer.ComponentCount = 1;
+			Out.Add(Layer);
+		}
 	}
 
 	/** After that, try to pack together the attributes automatically */
@@ -448,6 +476,10 @@ static void PackMaterialCacheAttributeLayers(TArray<EMaterialCacheAttribute>& At
 		case EMaterialCacheAttribute::Float:
 			Layer.RenderFormat  = PF_R32_FLOAT;
 			Layer.StorageFormat = PF_R32_FLOAT;
+			break;
+		case EMaterialCacheAttribute::Displacement:
+			Layer.RenderFormat  = PF_G16;
+			Layer.StorageFormat = PF_BC4;
 			break;
 		}
 
