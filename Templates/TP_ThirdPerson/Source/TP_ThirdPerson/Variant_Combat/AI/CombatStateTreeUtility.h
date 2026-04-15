@@ -131,6 +131,16 @@ struct FStateTreeComboAttackTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 
+	/** Constructor */
+	FStateTreeComboAttackTask()
+	{
+		// disable tick
+		bShouldCallTick = false;
+
+		// skip state change events if this is sustained
+		bShouldStateChangeOnReselect = false;
+	}
+
 	/* Ensure we're using the correct instance data struct */
 	using FInstanceDataType = FStateTreeAttackInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
@@ -154,6 +164,16 @@ struct FStateTreeChargedAttackTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 
+	/** Constructor */
+	FStateTreeChargedAttackTask()
+	{
+		// disable tick
+		bShouldCallTick = false;
+
+		// skip state change events if this is sustained
+		bShouldStateChangeOnReselect = false;
+	}
+
 	/* Ensure we're using the correct instance data struct */
 	using FInstanceDataType = FStateTreeAttackInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
@@ -176,6 +196,16 @@ USTRUCT(meta=(DisplayName="Wait for Landing", Category="Combat"))
 struct FStateTreeWaitForLandingTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
+
+	/** Constructor */
+	FStateTreeWaitForLandingTask()
+	{
+		// disable tick
+		bShouldCallTick = false;
+
+		// skip state change events if this is sustained
+		bShouldStateChangeOnReselect = false;
+	}
 
 	/* Ensure we're using the correct instance data struct */
 	using FInstanceDataType = FStateTreeAttackInstanceData;
@@ -219,6 +249,16 @@ struct FStateTreeFaceActorTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 
+	/** Constructor */
+	FStateTreeFaceActorTask()
+	{
+		// disable tick
+		bShouldCallTick = false;
+
+		// skip state change events if this is sustained
+		bShouldStateChangeOnReselect = false;
+	}
+
 	/* Ensure we're using the correct instance data struct */
 	using FInstanceDataType = FStateTreeFaceActorInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
@@ -261,6 +301,16 @@ struct FStateTreeFaceLocationTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
 
+	/** Constructor */
+	FStateTreeFaceLocationTask()
+	{
+		// disable tick
+		bShouldCallTick = false;
+
+		// skip state change events if this is sustained
+		bShouldStateChangeOnReselect = false;
+	}
+
 	/* Ensure we're using the correct instance data struct */
 	using FInstanceDataType = FStateTreeFaceLocationInstanceData;
 	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
@@ -302,6 +352,16 @@ USTRUCT(meta=(DisplayName="Set Character Speed", Category="Combat"))
 struct FStateTreeSetCharacterSpeedTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
+
+	/** Constructor */
+	FStateTreeSetCharacterSpeedTask()
+	{
+		// disable tick
+		bShouldCallTick = false;
+
+		// skip state change events if this is sustained
+		bShouldStateChangeOnReselect = false;
+	}
 
 	/* Ensure we're using the correct instance data struct */
 	using FInstanceDataType = FStateTreeSetCharacterSpeedInstanceData;
@@ -349,6 +409,16 @@ USTRUCT(meta=(DisplayName="GetPlayerInfo", Category="Combat"))
 struct FStateTreeGetPlayerInfoTask : public FStateTreeTaskCommonBase
 {
 	GENERATED_BODY()
+
+	/** Constructor */
+	FStateTreeGetPlayerInfoTask()
+	{
+		// enable tick
+		bShouldCallTick = true;
+
+		// skip state change events if this is sustained
+		bShouldStateChangeOnReselect = false;
+	}
 
 	/* Ensure we're using the correct instance data struct */
 	using FInstanceDataType = FStateTreeGetPlayerInfoInstanceData;
