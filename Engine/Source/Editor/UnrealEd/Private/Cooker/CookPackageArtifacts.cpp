@@ -155,6 +155,17 @@ FBuildDependencySet::ECurrentKeyResult FBuildDependencySet::TryCalculateCurrentK
 					
 					continue;
 				}
+				else if (PackageDigest.Status == UE::EditorDomain::FPackageDigest::EStatus::DoesNotExistInAssetRegistry)
+				{
+					FBlake3Hash Hash = FBlake3Hash::Zero;
+					if (bUpdateValues)
+					{
+						PackageDependency.SetValue(Hash);
+					}
+
+					KeyBuilder.Update(&Hash.GetBytes(), sizeof(Hash.GetBytes()));
+					continue;
+				}
 
 				Context.LogError(FString::Printf(
 					TEXT("PackageDependency failed: Could not create PackageDigest for %s: %s"),
@@ -683,6 +694,21 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 		}
 	}
 
+	// For dependencies which don't exist on disk, add a package dependency. This will allow us to detect the 
+	// need to recook if that dependency is later recreated on disk. 
+	TArray<FName> AssetDependencies;
+	AssetRegistry->GetDependencies(PackageName, AssetDependencies, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Hard);
+	AssetRegistry->GetDependencies(PackageName, AssetDependencies, UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Soft);
+
+	for (FName AssetDependency : AssetDependencies)
+	{
+		FString DependencyName = AssetDependency.ToString();
+		if (!FPackageName::IsScriptPackage(DependencyName) && !AssetRegistry->DoesPackageExistOnDisk(AssetDependency))
+		{
+			DefaultResultDependencies.Add(FCookDependency::Package(AssetDependency));
+		}
+	}
+
 #if UE_WITH_CONFIG_TRACKING
 	{
 		using namespace UE::ConfigAccessTracking;
@@ -850,24 +876,17 @@ bool FBuildDependencySet::TryCollectInternal(FBuildResultDependenciesMap& InOutR
 				{
 					TStringBuilder<256> DependencyNameStr(InPlace, DependencyName);
 					UPackage* DependencyPackage = FindPackage(nullptr, *DependencyNameStr);
-					if (!DependencyPackage)
-					{
-						if (OutMessages)
-						{
-							OutMessages->Emplace(ELogVerbosity::Error,
-								FString::Printf(TEXT("Package %s does not exist."), *DependencyNameStr));
-						}
 
-						return false;
-					}
-					else if (DependencyPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+					if (DependencyPackage && DependencyPackage->HasAnyPackageFlags(PKG_NewlyCreated))
 					{
 						// If the package is a newly created package (in-memory package) then ignore it.
 						// In-memory packages are ignored because we can't compute their digest. Only packages on disk have a digest.
 						Iter.RemoveCurrentSwap();
 						continue;
 					}
-					// else the package is not on disk, in-memory and not newly created. It's a strange edge case but let's register it to the dependencies.
+					// else the package is not on disk, in-memory and not newly created. This can happen for packages
+					// with soft dependencies which have been deleted from disk - register it to the dependencies
+					// so that we can later detect if it's been re-added and recook packages that depend on it.
 				}
 
 				// Package dependencies of all kinds (Runtime, Build, TransitiveBuild) also cause RedirectionTarget
