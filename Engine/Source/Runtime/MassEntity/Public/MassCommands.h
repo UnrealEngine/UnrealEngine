@@ -12,80 +12,94 @@
 #include "MassCommands.generated.h"
 
 /**
- * ========================================================================================================
+ * =====================================================================================================================
  * Mass Commands Quick Reference
- * ========================================================================================================
+ * =====================================================================================================================
  *
  * ADDING ELEMENTS (composition-only, no initial values):
  * -------------------------------------------------------
- * | Need                           | Command                                    | Batching     | BP  |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Add fragments/tags/sparse      | FMassCommandAddElements<T...>              | Cross-chunk  | Yes |
- * | (compile-time types)           | Convenience: AddElements<T...>()           |              |     |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Add fragments/tags/sparse      | FMassCommandAddElementList                 | Per-instance | No  |
- * | (runtime types)                | Convenience: AddElements(E, T)             |              |     |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Add single type (runtime)      | FMassCommandAddElement                     | Per-instance | No  |
+ * | Need                       | Command                                                    | Batching    | BP  |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Add fragments/tags/sparse  | FMassCommandAddElements<T...>                              | Cross-chunk | Yes |
+ * | (compile-time types)       | Convenience: AddElements<T...>()                           |             |     |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Add fragments/tags/sparse  | FMassCommandAddElementList                                 | Per-inst.   | No  |
+ * | (runtime types)            | Convenience: AddElements(E, T)                             |             |     |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Add single type (runtime)  | FMassCommandAddElement                                     | Per-inst.   | No  |
  *
- * ADDING FRAGMENTS WITH VALUES:
- * ------------------------------
- * | Need                           | Command                                    | Batching     | BP  |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Add fragments with values      | FMassCommandAddFragmentInstances<T...>     | Cross-chunk  | Yes |
- * | (sets initial data per entity) |                                            |              |     |
+ * ADDING FRAGMENTS WITH VALUES (+ optional tags/sparse):
+ * --------------------------------------------------------
+ * | Need                       | Command                                                    | Batching    | BP  |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Add fragments with values  | FMassCommandAddFragmentInstances<T...>                     | Cross-chunk | Yes |
+ * | + optional tags/sparse     | T... accepts FMassFragment, FMassTag, and sparse subtypes  |             |     |
+ * |                            | Tags/sparse tags: composition only. Sparse frags: in-place |             |     |
+ *
+ * ADDING ELEMENTS WITH SHARED FRAGMENT VALUES (+ optional tags/sparse):
+ * ----------------------------------------------------------------------
+ * | Need                       | Command                                                    | Batching    | BP  |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Add fragments/tags/sparse  | FMassCommandAddElementsWithSharedFragments<T...>           | Per-hash    | No  |
+ * | + shared fragment values   | Convenience: AddElementsWithSharedFragments<T...>(E, V)    | group       |     |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Add fragments with values  | FMassCommandAddFragmentInstancesWithSharedFragments        | Per-hash    | Yes |
+ * | + shared values + tags     | <TShared, T...> T... accepts fragments, tags, sparse       | group       |     |
  *
  * REMOVING ELEMENTS:
  * -------------------
- * | Need                           | Command                                    | Batching     | BP  |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Remove any element types       | FMassCommandRemoveElements<T...>           | Cross-chunk  | Yes |
- * | (compile-time types)           | Convenience: RemoveElements<T...>()        |              |     |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Remove any element types       | FMassCommandRemoveElementList              | Per-instance | No  |
- * | (runtime types)                | Convenience: RemoveElements(E, T)          |              |     |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Remove single type (runtime)   | FMassCommandRemoveElement                  | Per-instance | No  |
+ * | Need                       | Command                                                    | Batching    | BP  |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Remove any element types   | FMassCommandRemoveElements<T...>                           | Cross-chunk | Yes |
+ * | (compile-time types)       | Convenience: RemoveElements<T...>()                        |             |     |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Remove any element types   | FMassCommandRemoveElementList                              | Per-inst.   | No  |
+ * | (runtime types)            | Convenience: RemoveElements(E, T)                          |             |     |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Remove single (runtime)    | FMassCommandRemoveElement                                  | Per-inst.   | No  |
  *
  * CHANGING COMPOSITION:
  * ----------------------
- * | Need                           | Command                                    | Batching     | BP  |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Swap one tag for another       | FMassCommandSwapTags<TOld, TNew>           | Cross-chunk  | No  |
- * | (compile-time types)           | Convenience: SwapTags<TOld, TNew>()        |              |     |
+ * | Need                       | Command                                                    | Batching    | BP  |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Swap one tag for another   | FMassCommandSwapTags<TOld, TNew>                           | Cross-chunk | No  |
+ * | (compile-time types)       | Convenience: SwapTags<TOld, TNew>()                        |             |     |
  *
- * CREATING ENTITIES:
- * -------------------
- * | Need                           | Command                                    | Batching     | BP  |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Create entity with values      | FMassCommandBuildEntity<T...>              | Cross-chunk  | Yes |
- * | Create with shared fragments   | FMassCommandBuildEntity                    | Cross-chunk  | Yes |
- * |                                | WithSharedFragments<TShared, T...>         |              |     |
+ * CREATING ENTITIES (+ optional tags/sparse):
+ * ----------------------------------------------
+ * | Need                       | Command                                                    | Batching    | BP  |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Create entity with values  | FMassCommandBuildEntity<T...>                              | Cross-chunk | Yes |
+ * | + optional tags/sparse     | T... accepts FMassFragment, FMassTag, and sparse subtypes  |             |     |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Create with shared values  | FMassCommandBuildEntityWithSharedFragments<TShared, T...>  | Per-hash    | Yes |
+ * | + optional tags/sparse     | T... accepts fragments, tags, sparse                       | group       |     |
  *
  * DESTROYING ENTITIES:
  * ---------------------
- * | Need                           | Command                                    | Batching     | BP  |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Destroy entities               | FMassCommandDestroyEntities                | Cross-chunk  | Yes |
- * |                                | Convenience: DestroyEntity/Entities()      |              |     |
+ * | Need                       | Command                                                    | Batching    | BP  |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Destroy entities           | FMassCommandDestroyEntities                                | Cross-chunk | Yes |
+ * |                            | Convenience: DestroyEntity/Entities()                      |             |     |
  *
  * DEFERRED (LAMBDA):
  * -------------------
- * | Need                           | Command                                    | Batching     | BP  |
- * |--------------------------------|--------------------------------------------|--------------|-----|
- * | Arbitrary logic at flush time  | FMassDeferredCreateCommand                 | Cross-chunk  | No  |
- * | (type depends on operation)    | FMassDeferredAddCommand                    |              |     |
- * |                                | FMassDeferredRemoveCommand                 |              |     |
- * |                                | FMassDeferredChangeCompositionCommand      |              |     |
- * |                                | FMassDeferredSetCommand                    |              |     |
- * |                                | FMassDeferredDestroyCommand                |              |     |
+ * | Need                       | Command                                                    | Batching    | BP  |
+ * |----------------------------|------------------------------------------------------------|-------------|-----|
+ * | Arbitrary logic at flush   | FMassDeferredCreateCommand                                 | Cross-chunk | No  |
+ * | (type depends on op)       | FMassDeferredAddCommand                                    |             |     |
+ * |                            | FMassDeferredRemoveCommand                                 |             |     |
+ * |                            | FMassDeferredChangeCompositionCommand                      |             |     |
+ * |                            | FMassDeferredSetCommand                                    |             |     |
+ * |                            | FMassDeferredDestroyCommand                                |             |     |
  *
  * NOTES:
- * - Cross-chunk batching: PushCommand reuses one instance across all chunks; one Run() for all entities.
- * - Per-instance batching: PushUniqueCommand creates a new instance per call. Entities batch via Add().
- * - Adding shared/const shared fragments requires values; use AddSharedFragmentToEntity directly.
+ * - Cross-chunk: PushCommand reuses one instance across all chunks; one Run() for all entities.
+ * - Per-inst.: PushUniqueCommand creates a new instance per call. Entities batch via Add().
+ * - Per-hash group: entities grouped by shared fragment value hash; one move per group.
+ * - Adding shared/const shared fragments requires values; use the WithSharedFragments variant.
  * - Removing shared/const shared fragments is supported by RemoveElements and RemoveElement.
- * - Sparse elements are handled in-place (no archetype move). Non-sparse types are combined into a single entity move.
+ * - Sparse elements are handled in-place (no archetype move). Non-sparse types: single entity move.
  * - BP = Breakpoint support (Mass debugger breakpoints triggered at PushCommand time).
  * - Deferred commands store a TFunction<void(FMassEntityManager&)>; no type safety, full flexibility.
  * ========================================================================================================
@@ -482,9 +496,8 @@ protected:
 		TArray<FMassArchetypeEntityCollection> EntityCollections;
 		UE::Mass::Utils::CreateEntityCollections(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
 
-		// Sparse removal is always in-place (no entity move)
-		// Process first before changing the composition of the entities that will invalidate
-		// the entity collection
+		// Sparse element modification is always in-place (no entity move)
+		// Process first before changing the composition of the entities that will invalidate the entity collections
 		for (const UScriptStruct* SparseType : SparseTypes)
 		{
 			EntityManager.BatchRemoveSparseElementFromEntities(EntityCollections, SparseType);
@@ -601,9 +614,8 @@ protected:
 		TArray<FMassArchetypeEntityCollection> EntityCollections;
 		UE::Mass::Utils::CreateEntityCollections(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
 
-		// Sparse removal is always in-place (no entity move)
-		// Process first before changing the composition of the entities that will invalidate
-		// the entity collection
+		// Sparse element modification is always in-place (no entity move)
+		// Process first before changing the composition of the entities that will invalidate the entity collections
 		for (const UScriptStruct* SparseType : SparseTypes)
 		{
 			EntityManager.BatchRemoveSparseElementFromEntities(EntityCollections, SparseType);
@@ -695,19 +707,22 @@ protected:
 		TArray<FMassArchetypeEntityCollection> EntityCollections;
 		UE::Mass::Utils::CreateEntityCollections(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
 
-		if (!NonSparseToAdd.IsEmpty())
-		{
-			EntityManager.BatchChangeCompositionForEntities(EntityCollections, NonSparseToAdd, FMassElementBitSet());
-		}
+		// Sparse element modification is always in-place (no entity move)
+		// Process first before changing the composition of the entities that will invalidate the entity collections
 		for (const UScriptStruct* SparseType : SparseTypes)
 		{
 			EntityManager.BatchAddSparseElementToEntities(EntityCollections, SparseType);
+		}
+
+		if (!NonSparseTypes.IsEmpty())
+		{
+			EntityManager.BatchChangeCompositionForEntities(EntityCollections, NonSparseTypes, FMassElementBitSet());
 		}
 	}
 
 	virtual SIZE_T GetAllocatedSize() const override
 	{
-		return Super::GetAllocatedSize() + NonSparseToAdd.GetAllocatedSize() + SparseTypes.GetAllocatedSize();
+		return Super::GetAllocatedSize() + NonSparseTypes.GetAllocatedSize() + SparseTypes.GetAllocatedSize();
 	}
 
 private:
@@ -721,11 +736,11 @@ private:
 		}
 		else
 		{
-			NonSparseToAdd.Add(FClean::StaticStruct());
+			NonSparseTypes.Add(FClean::StaticStruct());
 		}
 	}
 
-	FMassElementBitSet NonSparseToAdd;
+	FMassElementBitSet NonSparseTypes;
 	TArray<const UScriptStruct*> SparseTypes;
 };
 
@@ -766,7 +781,7 @@ struct FMassCommandAddElementList : public FMassBatchedEntityCommand
 			}
 			else
 			{
-				NonSparseToAdd.Add(ElementType);
+				NonSparseTypes.Add(ElementType);
 			}
 		}
 	}
@@ -779,19 +794,22 @@ protected:
 		TArray<FMassArchetypeEntityCollection> EntityCollections;
 		UE::Mass::Utils::CreateEntityCollections(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
 
-		if (!NonSparseToAdd.IsEmpty())
-		{
-			EntityManager.BatchChangeCompositionForEntities(EntityCollections, NonSparseToAdd, FMassElementBitSet());
-		}
+		// Sparse element modification is always in-place (no entity move)
+		// Process first before changing the composition of the entities that will invalidate the entity collections
 		for (const UScriptStruct* SparseType : SparseTypes)
 		{
 			EntityManager.BatchAddSparseElementToEntities(EntityCollections, SparseType);
+		}
+
+		if (!NonSparseTypes.IsEmpty())
+		{
+			EntityManager.BatchChangeCompositionForEntities(EntityCollections, NonSparseTypes, FMassElementBitSet());
 		}
 	}
 
 	virtual SIZE_T GetAllocatedSize() const override
 	{
-		return Super::GetAllocatedSize() + NonSparseToAdd.GetAllocatedSize() + SparseTypes.GetAllocatedSize();
+		return Super::GetAllocatedSize() + NonSparseTypes.GetAllocatedSize() + SparseTypes.GetAllocatedSize();
 	}
 
 #if CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
@@ -801,7 +819,7 @@ protected:
 	}
 #endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
 
-	FMassElementBitSet NonSparseToAdd;
+	FMassElementBitSet NonSparseTypes;
 	TArray<const UScriptStruct*> SparseTypes;
 };
 
@@ -812,6 +830,343 @@ struct UE::Mass::Command::TCommandTraits<FMassCommandAddElementList> final
 	{
 		RequiresUniqueHandling = true
 	};
+};
+
+/**
+ * Adds any mix of non-shared element types AND shared fragment values to existing entities.
+ * Types are template parameters for non-shared elements.
+ * Shared fragment values are provided at runtime.
+ * Entities are grouped by shared fragment value hash for efficient per-group archetype changes.
+ * Performs a single entity move per group (non-sparse composition + shared values combined).
+ *
+ * When to use: when you need to add fragments/tags AND shared fragment values to existing entities
+ * in a single operation. Replaces separate AddElements + BatchAddSharedFragmentsForEntities calls.
+ *
+ * Example:
+ *   FMassArchetypeSharedFragmentValues SharedValues;
+ *   SharedValues.Add(EntityManager->GetOrCreateConstSharedFragment(FMySharedFragment(42)));
+ *   Context.Defer().PushCommand<FMassCommandAddElementsWithSharedFragments<FMyFragment, FMyTag>>(
+ *       EntityHandle, MoveTemp(SharedValues));
+ *
+ * Supported types (TTypes): FMassFragment + FMassTag (including sparse).
+ * Rejected types (TTypes): FMassSharedFragment, FMassConstSharedFragment (use shared values param instead), FMassChunkFragment.
+ * Breakpoint support: No (composition-only command).
+ * Entity moves: 1 move per shared-value group. Sparse addition is in-place.
+ */
+template<typename... TTypes>
+struct FMassCommandAddElementsWithSharedFragments : public FMassBatchedCommand
+{
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassSharedFragment>::Value && ...),
+		"Shared fragments cannot be passed as TTypes -- provide them via FMassArchetypeSharedFragmentValues instead.");
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassConstSharedFragment>::Value && ...),
+		"Const shared fragments cannot be passed as TTypes -- provide them via FMassArchetypeSharedFragmentValues instead.");
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassChunkFragment>::Value && ...),
+		"Chunk fragments cannot be passed to FMassCommandAddElementsWithSharedFragments.");
+
+	using Super = FMassBatchedCommand;
+
+	FMassCommandAddElementsWithSharedFragments()
+		: Super(EMassCommandOperationType::Add DEBUG_NAME("AddElementsWithSharedFragments"))
+	{
+		(CategorizeElementType<TTypes>(), ...);
+	}
+
+	/** @note Callers must not Add() the same entity with different shared values — it would end up in two hash groups,
+	 *  and the second group's archetype move would overwrite the first group's without merging fragment values. */
+	void Add(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& InSharedFragments)
+	{
+		InSharedFragments.Sort();
+		const uint32 Hash = GetTypeHash(InSharedFragments);
+		FPerSharedFragmentsHashData& Instance = Data.FindOrAdd(Hash, MoveTemp(InSharedFragments));
+		Instance.TargetEntities.Add(Entity);
+		bHasWork = true;
+	}
+
+protected:
+	virtual void Run(FMassEntityManager& EntityManager) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddElementsWithSharedFragments_Execute);
+
+		// @todo: add inline arrays support in CreateEntityCollections
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+
+		for (auto& It : Data)
+		{
+			UE::Mass::Utils::CreateEntityCollections(EntityManager, It.Value.TargetEntities,
+				FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
+
+			// Sparse element modification is always in-place (no entity move)
+			// Process first before changing the composition of the entities that will invalidate the entity collections
+			for (const UScriptStruct* SparseType : SparseTypes)
+			{
+				EntityManager.BatchAddSparseElementToEntities(EntityCollections, SparseType);
+			}
+
+			// Combine non-sparse element types + shared fragment bits from values
+			FMassElementBitSet AllToAdd = NonSparseTypes;
+			AllToAdd += It.Value.SharedFragmentValues.GetBitSet();
+
+			EntityManager.BatchChangeCompositionForEntities(
+				EntityCollections, AllToAdd, /*ElementsToRemove*/FMassElementBitSet(), It.Value.SharedFragmentValues);
+
+			EntityCollections.Reset();
+		}
+	}
+
+	virtual void Reset() override
+	{
+		Data.Reset();
+		Super::Reset();
+	}
+
+	virtual SIZE_T GetAllocatedSize() const override
+	{
+		SIZE_T TotalSize = NonSparseTypes.GetAllocatedSize() + SparseTypes.GetAllocatedSize();
+		for (const auto& KeyValue : Data)
+		{
+			TotalSize += KeyValue.Value.TargetEntities.GetAllocatedSize()
+				+ KeyValue.Value.SharedFragmentValues.GetAllocatedSize();
+		}
+		TotalSize += Data.GetAllocatedSize();
+		return TotalSize;
+	}
+
+#if CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
+	virtual int32 GetNumOperationsStat() const override
+	{
+		int32 TotalCount = 0;
+		for (const auto& KeyValue : Data)
+		{
+			TotalCount += KeyValue.Value.TargetEntities.Num();
+		}
+		return TotalCount;
+	}
+#endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
+
+private:
+	template<typename T>
+	void CategorizeElementType()
+	{
+		using FClean = UE::Mass::Clean<T>;
+		if constexpr (UE::Mass::CSparse<FClean>)
+		{
+			SparseTypes.Add(FClean::StaticStruct());
+		}
+		else
+		{
+			NonSparseTypes.Add(FClean::StaticStruct());
+		}
+	}
+
+	struct FPerSharedFragmentsHashData
+	{
+		FPerSharedFragmentsHashData(FMassArchetypeSharedFragmentValues&& InSharedFragmentValues)
+			: SharedFragmentValues(MoveTemp(InSharedFragmentValues))
+		{}
+
+		SIZE_T GetAllocatedSize() const
+		{
+			return TargetEntities.GetAllocatedSize() + SharedFragmentValues.GetAllocatedSize();
+		}
+
+		TArray<FMassEntityHandle> TargetEntities;
+		FMassArchetypeSharedFragmentValues SharedFragmentValues;
+	};
+
+	FMassElementBitSet NonSparseTypes;
+	TArray<const UScriptStruct*> SparseTypes;
+	TMap<uint32, FPerSharedFragmentsHashData> Data;
+};
+
+/**
+ * Adds fragment types with per-entity values AND shared fragment values to existing entities in a single entity move.
+ * Extends FMassCommandAddFragmentInstances with shared fragment value support; entities are partitioned by shared
+ * fragment value hash at Add() time and dispatched in one BatchAddFragmentInstancesForEntities call per group.
+ * When no shared fragment values are needed, prefer FMassCommandAddFragmentInstances — its flat single-batch
+ * storage avoids the per-Add hash computation and TMap overhead.
+ * Uses PushCommand for cross-chunk batching.
+ *
+ * Note: TSharedFragmentValues is always FMassArchetypeSharedFragmentValues but is a template param
+ * to maintain uniform PushCommand interface (all params in one typename... list).
+ *
+ * When to use: when you need to add fragments with initial values AND shared fragment values to existing entities in one operation.
+ * Replaces separate AddFragmentInstances + deferred lambda AddConstSharedFragmentToEntity calls.
+ *
+ * Example:
+ *   FMassArchetypeSharedFragmentValues SharedValues;
+ *   SharedValues.Add(EntityManager->GetOrCreateConstSharedFragment(FMySharedFragment(42)));
+ *   Context.Defer().PushCommand<FMassCommandAddFragmentInstancesWithSharedFragments>(
+ *       EntityHandle, MoveTemp(SharedValues), FMyFragmentA(1), FMyFragmentB(2.0f));
+ *
+ * Supported types (TTypes): FMassFragment + FMassTag (including sparse).
+ * Tags are included in composition but excluded from value payload (zero-size storage).
+ * Shared fragments via FMassArchetypeSharedFragmentValues.
+ * Breakpoint support: Yes -- CheckFragmentAddBreakpoints called at PushCommand time.
+ * Entity moves: 1 move per shared-value group.
+ * Fragment values set in-place after move.
+ */
+template<typename TSharedFragmentValues, typename... TTypes>
+struct FMassCommandAddFragmentInstancesWithSharedFragments : public FMassBatchedCommand
+{
+	static_assert(((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassFragment>::Value
+		|| TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassTag>::Value) && ...),
+		"All types passed to FMassCommandAddFragmentInstancesWithSharedFragments must derive from FMassFragment or FMassTag.");
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassSharedFragment>::Value && ...),
+		"Shared fragments cannot be passed as TTypes -- provide them via FMassArchetypeSharedFragmentValues instead.");
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassConstSharedFragment>::Value && ...),
+		"Const shared fragments cannot be passed as TTypes -- provide them via FMassArchetypeSharedFragmentValues instead.");
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassChunkFragment>::Value && ...),
+		"Chunk fragments cannot be passed to FMassCommandAddFragmentInstancesWithSharedFragments.");
+
+	using Super = FMassBatchedCommand;
+
+	FMassCommandAddFragmentInstancesWithSharedFragments(EMassCommandOperationType OperationType = EMassCommandOperationType::Set DEBUG_NAME_PARAM("AddFragmentInstancesWithSharedFragments"))
+		: Super(OperationType FORWARD_DEBUG_NAME_PARAM)
+	{
+		(CategorizeElementType<TTypes>(), ...);
+	}
+
+	/** @note Callers must not Add() the same entity with different shared values — it would end up in two hash groups,
+	 *  and the second group's archetype move would overwrite the first group's without merging fragment values. */
+	void Add(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& InSharedFragments, TTypes... InFragments)
+	{
+		InSharedFragments.Sort();
+
+		// Compute hash before adding to the map since evaluation order is not guaranteed
+		// and MoveTemp will invalidate InSharedFragments
+		const uint32 Hash = GetTypeHash(InSharedFragments);
+
+		FPerSharedFragmentsHashData& Instance = Data.FindOrAdd(Hash, MoveTemp(InSharedFragments));
+		Instance.Fragments.Add(InFragments...);
+		Instance.TargetEntities.Add(Entity);
+
+		bHasWork = true;
+	}
+
+#if WITH_MASSENTITY_DEBUG
+	static bool CheckBreakpoints(const FMassEntityHandle Entity, TTypes... InFragments)
+	{
+		// Function pointer to force non-template overload resolution.
+		// Without this, MSVC deduces TFragments=UScriptStruct* from StaticStruct() return type,
+		// matching the variadic template overload instead of the (FMassEntityHandle, const UScriptStruct*) overload.
+		using FCheckFn = bool(*)(const FMassEntityHandle&, const UScriptStruct*);
+		const FCheckFn Check = &UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints;
+		return (Check(Entity, UE::Mass::Clean<TTypes>::StaticStruct()) || ...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
+protected:
+	virtual SIZE_T GetAllocatedSize() const override
+	{
+		SIZE_T TotalSize = FragmentsAffected.GetAllocatedSize() + TagsAffected.GetAllocatedSize() + SparseTypes.GetAllocatedSize();
+		for (const auto& KeyValue : Data)
+		{
+			TotalSize += KeyValue.Value.GetAllocatedSize();
+		}
+		TotalSize += Data.GetAllocatedSize();
+		return TotalSize;
+	}
+
+	virtual void Run(FMassEntityManager& EntityManager) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddFragmentInstancesWithSharedFragments_Execute);
+
+		constexpr int FragmentTypesCount = UE::Mass::TMultiTypeList<TTypes...>::Ordinal + 1;
+		TArray<FStructArrayView, TInlineAllocator<8>> GenericMultiArray;
+		GenericMultiArray.Reserve(FragmentTypesCount);
+		TArray<FMassArchetypeEntityCollectionWithPayload> EntityCollections;
+		TArray<FMassArchetypeEntityCollection, TInlineAllocator<16>> NonPayloadCollections;
+
+		for (auto& It : Data)
+		{
+			// Exclude tag types from the payload — tags have zero-size storage
+			It.Value.Fragments.GetAsNonTagGenericMultiArray(GenericMultiArray);
+
+			FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(EntityManager, It.Value.TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates
+				, FMassGenericPayloadView(GenericMultiArray), EntityCollections);
+
+			// Sparse element modification is always in-place (no entity move).
+			// Process before the composition change that would invalidate entity collections.
+			if (!SparseTypes.IsEmpty())
+			{
+				NonPayloadCollections.Reserve(EntityCollections.Num());
+				for (const FMassArchetypeEntityCollectionWithPayload& WithPayload : EntityCollections)
+				{
+					NonPayloadCollections.Add(WithPayload.GetEntityCollection());
+				}
+				for (const UScriptStruct* SparseType : SparseTypes)
+				{
+					EntityManager.BatchAddSparseElementToEntities(NonPayloadCollections, SparseType);
+				}
+				NonPayloadCollections.Reset();
+			}
+
+			EntityManager.BatchAddFragmentInstancesForEntities(EntityCollections, FragmentsAffected, TagsAffected, It.Value.SharedFragmentValues);
+
+			GenericMultiArray.Reset();
+			EntityCollections.Reset();
+		}
+	}
+
+	virtual void Reset() override
+	{
+		Data.Reset();
+		Super::Reset();
+	}
+
+#if CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
+	virtual int32 GetNumOperationsStat() const override
+	{
+		int32 TotalCount = 0;
+		for (const auto& KeyValue : Data)
+		{
+			TotalCount += KeyValue.Value.TargetEntities.Num();
+		}
+		return TotalCount;
+	}
+#endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
+
+	FMassFragmentBitSet FragmentsAffected;
+	FMassTagBitSet TagsAffected;
+	TArray<const UScriptStruct*> SparseTypes;
+
+	struct FPerSharedFragmentsHashData
+	{
+		FPerSharedFragmentsHashData(FMassArchetypeSharedFragmentValues&& InSharedFragmentValues)
+			: SharedFragmentValues(MoveTemp(InSharedFragmentValues))
+		{
+		}
+
+		SIZE_T GetAllocatedSize() const
+		{
+			return TargetEntities.GetAllocatedSize() + Fragments.GetAllocatedSize() + SharedFragmentValues.GetAllocatedSize();
+		}
+
+		TArray<FMassEntityHandle> TargetEntities;
+		mutable UE::Mass::TMultiArray<TTypes...> Fragments;
+		FMassArchetypeSharedFragmentValues SharedFragmentValues;
+	};
+
+	TMap<uint32, FPerSharedFragmentsHashData> Data;
+
+private:
+	template<typename T>
+	void CategorizeElementType()
+	{
+		using FClean = UE::Mass::Clean<T>;
+		if constexpr (UE::Mass::CSparse<FClean>)
+		{
+			SparseTypes.Add(FClean::StaticStruct());
+		}
+		else if constexpr (TIsDerivedFrom<FClean, FMassTag>::Value)
+		{
+			TagsAffected.Add(FClean::StaticStruct());
+		}
+		else
+		{
+			FragmentsAffected.Add(FClean::StaticStruct());
+		}
+	}
 };
 
 //-----------------------------------------------------------------------------
@@ -1008,31 +1363,46 @@ using FMassCommandSwapTags = FMassCommandSwapTagsInternal<EMassCommandCheckTime:
 //-----------------------------------------------------------------------------
 /**
  * Adds fragments with initial values to entities. Each entity receives typed fragment data.
+ * Tags (FMassTag, FMassSparseTag) are also accepted — they participate in the composition change but are excluded from the value payload (tags have zero-size storage).
  * Uses PushCommand for cross-chunk batching. Sparse fragments are supported (handled internally).
+ * All entities are accumulated in a single flat batch and dispatched in one BatchAddFragmentInstancesForEntities call.
  *
- * When to use: when you need to add fragments AND set their initial values in one operation.
+ * When to use: when you need to add fragments AND set their initial values in one operation, optionally adding tags in the same entity move.
  * For composition-only changes (no values), prefer FMassCommandAddElements<T...>.
+ * For adding shared fragment values in the same move, use FMassCommandAddFragmentInstancesWithSharedFragments.
  *
  * Example:
- *   // Add with values — entity + fragment instances passed together:
- *   Context.Defer().PushCommand<FMassCommandAddFragmentInstances>(EntityHandle, FMyFragmentA(42), FMyFragmentB(3.14f));
+ *   // Add fragments with values + tags in a single entity move:
+ *   Context.Defer().PushCommand<FMassCommandAddFragmentInstances>(EntityHandle, FMyFragmentA(42), FMyTag());
  *
- * Supported types: FMassFragment subtypes (including sparse fragments).
+ * Supported types: FMassFragment + FMassTag (including sparse).
+ * Tag instances are accepted by Add() for uniform syntax but their values are ignored.
  * Breakpoint support: Yes — CheckFragmentAddBreakpoints called at PushCommand time.
  */
 template<typename... TOthers>
 struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
 {
-	static_assert((TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassFragment>::Value && ...), "All types passed to FMassCommandAddFragmentInstances must derive from FMassFragment.");
-	// Note: sparse fragments are intentionally allowed here
-	// BatchAddFragmentInstancesForEntities handles them by splitting sparse elements out and dispatching to BatchAddSparseElementToEntities internally.
+	static_assert(((TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassFragment>::Value
+		|| TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassTag>::Value) && ...),
+		"All types passed to FMassCommandAddFragmentInstances must derive from FMassFragment or FMassTag.");
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassSharedFragment>::Value && ...),
+		"Shared fragments cannot be passed to FMassCommandAddFragmentInstances -- use FMassCommandAddFragmentInstancesWithSharedFragments instead.");
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassConstSharedFragment>::Value && ...),
+		"Const shared fragments cannot be passed to FMassCommandAddFragmentInstances -- use FMassCommandAddFragmentInstancesWithSharedFragments instead.");
+	static_assert((!TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassChunkFragment>::Value && ...),
+		"Chunk fragments cannot be passed to FMassCommandAddFragmentInstances.");
+
+	// Note: sparse fragments and sparse tags are intentionally allowed in TOthers.
+	// CategorizeElementType routes them to SparseTypes for in-place handling at the command level
+	// before the composition change. They do not appear in FragmentsAffected or TagsAffected.
 
 	using Super = FMassBatchedEntityCommand;
 
 	FMassCommandAddFragmentInstances(EMassCommandOperationType OperationType = EMassCommandOperationType::Set DEBUG_NAME_PARAM("AddFragmentInstanceList"))
 		: Super(OperationType FORWARD_DEBUG_NAME_PARAM)
-		, FragmentsAffected(UE::Mass::Utils::ConstructFragmentBitSet<EMassCommandCheckTime::CompileTimeCheck, TOthers...>())
-	{}
+	{
+		(CategorizeElementType<TOthers>(), ...);
+	}
 
 	template<typename... TInstances>
 	void Add(FMassEntityHandle Entity, TInstances... InFragments)
@@ -1044,7 +1414,12 @@ struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
 #if WITH_MASSENTITY_DEBUG
 	static bool CheckBreakpoints(const FMassEntityHandle Entity, TOthers... InFragments)
 	{
-		return UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints(Entity, Forward<TOthers>(InFragments)...);
+		// Function pointer to force non-template overload resolution.
+		// Without this, MSVC deduces TFragments=UScriptStruct* from StaticStruct() return type,
+		// matching the variadic template overload instead of the (FMassEntityHandle, const UScriptStruct*) overload.
+		using FCheckFn = bool(*)(const FMassEntityHandle&, const UScriptStruct*);
+		const FCheckFn Check = &UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints;
+		return (Check(Entity, UE::Mass::Clean<TOthers>::StaticStruct()) || ...);
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -1057,38 +1432,77 @@ protected:
 
 	virtual SIZE_T GetAllocatedSize() const override
 	{
-		return Super::GetAllocatedSize() + Fragments.GetAllocatedSize() + FragmentsAffected.GetAllocatedSize();
+		return Super::GetAllocatedSize() + Fragments.GetAllocatedSize() + FragmentsAffected.GetAllocatedSize() + TagsAffected.GetAllocatedSize() + SparseTypes.GetAllocatedSize();
 	}
 
 	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddFragmentInstances_Execute);
 
-		TArray<FStructArrayView> GenericMultiArray;
+		TArray<FStructArrayView, TInlineAllocator<8>> GenericMultiArray;
 		GenericMultiArray.Reserve(Fragments.GetNumArrays());
-		Fragments.GetAsGenericMultiArray(GenericMultiArray);
+		// Use GetAsNonTagGenericMultiArray to exclude tag types from the payload —
+		// tags have zero-size storage and BatchSetFragmentValues would crash on them.
+		Fragments.GetAsNonTagGenericMultiArray(GenericMultiArray);
 
 		TArray<FMassArchetypeEntityCollectionWithPayload> EntityCollections;
 		FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates
 			, FMassGenericPayloadView(GenericMultiArray), EntityCollections);
 
-		EntityManager.BatchAddFragmentInstancesForEntities(EntityCollections, FragmentsAffected);
+		// Sparse element modification is always in-place (no entity move).
+		// Process before the composition change that would invalidate entity collections.
+		if (!SparseTypes.IsEmpty())
+		{
+			TArray<FMassArchetypeEntityCollection, TInlineAllocator<16>> NonPayloadCollections;
+			NonPayloadCollections.Reserve(EntityCollections.Num());
+			for (const FMassArchetypeEntityCollectionWithPayload& WithPayload : EntityCollections)
+			{
+				NonPayloadCollections.Add(WithPayload.GetEntityCollection());
+			}
+			for (const UScriptStruct* SparseType : SparseTypes)
+			{
+				EntityManager.BatchAddSparseElementToEntities(NonPayloadCollections, SparseType);
+			}
+		}
+
+		EntityManager.BatchAddFragmentInstancesForEntities(EntityCollections, FragmentsAffected, TagsAffected);
 	}
 
 	mutable UE::Mass::TMultiArray<TOthers...> Fragments;
-	const FMassFragmentBitSet FragmentsAffected;
+	FMassFragmentBitSet FragmentsAffected;
+	FMassTagBitSet TagsAffected;
+	TArray<const UScriptStruct*> SparseTypes;
+
+private:
+	template<typename T>
+	void CategorizeElementType()
+	{
+		using FClean = UE::Mass::Clean<T>;
+		if constexpr (UE::Mass::CSparse<FClean>)
+		{
+			SparseTypes.Add(FClean::StaticStruct());
+		}
+		else if constexpr (TIsDerivedFrom<FClean, FMassTag>::Value)
+		{
+			TagsAffected.Add(FClean::StaticStruct());
+		}
+		else
+		{
+			FragmentsAffected.Add(FClean::StaticStruct());
+		}
+	}
 };
 
 /**
- * Builds reserved entities with fragment values.
+ * Builds reserved entities with fragment values (and optionally tags).
  * Entities must be pre-reserved via EntityManager->ReserveEntity().
  * Uses PushCommand for cross-chunk batching.
  *
  * Example:
  *   FMassEntityHandle Entity = EntityManager->ReserveEntity();
- *   Context.Defer().PushCommand<FMassCommandBuildEntity>(Entity, FMyFragmentA(42), FMyFragmentB(3.14f));
+ *   Context.Defer().PushCommand<FMassCommandBuildEntity>(Entity, FMyFragmentA(42), FMyTag());
  *
- * Supported types: FMassFragment subtypes for TOthers.
+ * Supported types: FMassFragment + FMassTag (including sparse).
  * Breakpoint support: Yes — CheckCreateEntityBreakpoints called at PushCommand time.
  */
 template<typename... TOthers>
@@ -1114,9 +1528,9 @@ protected:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandBuildEntity_Execute);
 
-		TArray<FStructArrayView> GenericMultiArray;
+		TArray<FStructArrayView, TInlineAllocator<8>> GenericMultiArray;
 		GenericMultiArray.Reserve(Super::Fragments.GetNumArrays());
-		Super::Fragments.GetAsGenericMultiArray(GenericMultiArray);
+		Super::Fragments.GetAsNonTagGenericMultiArray(GenericMultiArray);
 
 		TArray<FMassArchetypeEntityCollectionWithPayload> EntityCollections;
 		FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(EntityManager, Super::TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates
@@ -1125,7 +1539,28 @@ protected:
 		check(EntityCollections.Num() <= 1);
 		if (EntityCollections.Num())
 		{
-			EntityManager.BatchBuildEntities(EntityCollections[0], Super::FragmentsAffected, FMassArchetypeSharedFragmentValues());
+			if (Super::TagsAffected.IsEmpty())
+			{
+				EntityManager.BatchBuildEntities(EntityCollections[0], Super::FragmentsAffected, FMassArchetypeSharedFragmentValues());
+			}
+			else
+			{
+				FMassElementBitSet Composition(Super::FragmentsAffected);
+				Composition += FMassElementBitSet(Super::TagsAffected);
+				EntityManager.BatchBuildEntities(EntityCollections[0], FMassArchetypeCompositionDescriptor(MoveTemp(Composition)), FMassArchetypeSharedFragmentValues());
+			}
+
+			// Sparse elements are in-place — add after entities are built.
+			// Rebuild collections from TargetEntities since the original collections are stale after build.
+			if (!Super::SparseTypes.IsEmpty())
+			{
+				TArray<FMassArchetypeEntityCollection> FreshCollections;
+				UE::Mass::Utils::CreateEntityCollections(EntityManager, Super::TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, FreshCollections);
+				for (const UScriptStruct* SparseType : Super::SparseTypes)
+				{
+					EntityManager.BatchAddSparseElementToEntities(FreshCollections, SparseType);
+				}
+			}
 		}
 	}
 };
@@ -1133,6 +1568,7 @@ protected:
 /**
  * Builds reserved entities with fragment values AND shared fragment values.
  * Entities with the same shared fragment values are grouped for efficient archetype creation.
+ * Inherits data management from FMassCommandAddFragmentInstancesWithSharedFragments; only Run() differs.
  * Uses PushCommand for cross-chunk batching.
  *
  * Note: TSharedFragmentValues is always FMassArchetypeSharedFragmentValues but is a template param
@@ -1145,34 +1581,18 @@ protected:
  *   Context.Defer().PushCommand<FMassCommandBuildEntityWithSharedFragments>(
  *       Entity, MoveTemp(SharedValues), FMyFragmentA(1), FMyFragmentB(2.0f));
  *
- * Supported types: FMassFragment subtypes for TOthers. Shared fragments via FMassArchetypeSharedFragmentValues.
+ * Supported types: FMassFragment + FMassTag (including sparse).
+ * Shared fragments via FMassArchetypeSharedFragmentValues.
  * Breakpoint support: Yes — CheckCreateEntityBreakpoints called at PushCommand time.
  */
 template<typename TSharedFragmentValues, typename... TOthers>
-struct FMassCommandBuildEntityWithSharedFragments : public FMassBatchedCommand
+struct FMassCommandBuildEntityWithSharedFragments : public FMassCommandAddFragmentInstancesWithSharedFragments<TSharedFragmentValues, TOthers...>
 {
-	static_assert((TIsDerivedFrom<UE::Mass::Clean<TOthers>, FMassFragment>::Value && ...), "All fragment types passed to FMassCommandBuildEntityWithSharedFragments must derive from FMassFragment.");
-
-	using Super = FMassBatchedCommand;
+	using Super = FMassCommandAddFragmentInstancesWithSharedFragments<TSharedFragmentValues, TOthers...>;
 
 	FMassCommandBuildEntityWithSharedFragments()
-		: Super(EMassCommandOperationType::Create DEBUG_NAME("FMassCommandBuildEntityWithSharedFragments"))
-		, FragmentsAffected(UE::Mass::Utils::ConstructFragmentBitSet<EMassCommandCheckTime::CompileTimeCheck, TOthers...>())
-	{}
-
-	void Add(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& InSharedFragments, TOthers... InFragments)
+		: Super(EMassCommandOperationType::Create DEBUG_NAME("BuildEntityWithSharedFragments"))
 	{
-		InSharedFragments.Sort();
-
-		// Compute hash before adding to the map since evaluation order is not guaranteed
-		// and MoveTemp will invalidate InSharedFragments
-		const uint32 Hash = GetTypeHash(InSharedFragments);
-
-		FPerSharedFragmentsHashData& Instance = Data.FindOrAdd(Hash, MoveTemp(InSharedFragments));
-		Instance.Fragments.Add(InFragments...);
-		Instance.TargetEntities.Add(Entity);
-
-		bHasWork = true;
 	}
 
 #if WITH_MASSENTITY_DEBUG
@@ -1184,82 +1604,56 @@ struct FMassCommandBuildEntityWithSharedFragments : public FMassBatchedCommand
 #endif // WITH_MASSENTITY_DEBUG
 
 protected:
-	virtual SIZE_T GetAllocatedSize() const override
-	{
-		SIZE_T TotalSize = 0;
-		for (const auto& KeyValue : Data)
-		{
-			TotalSize += KeyValue.Value.GetAllocatedSize();
-		}
-		TotalSize += Data.GetAllocatedSize();
-		TotalSize += FragmentsAffected.GetAllocatedSize();
-		return TotalSize;
-	}
-
 	virtual void Run(FMassEntityManager& EntityManager) override
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandBuildEntityWithSharedFragments_Execute);
 
 		constexpr int FragmentTypesCount = UE::Mass::TMultiTypeList<TOthers...>::Ordinal + 1;
-		TArray<FStructArrayView> GenericMultiArray;
+		TArray<FStructArrayView, TInlineAllocator<8>> GenericMultiArray;
 		GenericMultiArray.Reserve(FragmentTypesCount);
+		TArray<FMassArchetypeEntityCollectionWithPayload> EntityCollections;
+		TArray<FMassArchetypeEntityCollection> FreshCollections;
 
-		for (auto It : Data)
-		{			
-			It.Value.Fragments.GetAsGenericMultiArray(GenericMultiArray);
+		for (auto& It : Super::Data)
+		{
+			It.Value.Fragments.GetAsNonTagGenericMultiArray(GenericMultiArray);
 
-			TArray<FMassArchetypeEntityCollectionWithPayload> EntityCollections;
 			FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(EntityManager, It.Value.TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates
 				, FMassGenericPayloadView(GenericMultiArray), EntityCollections);
-			checkf(EntityCollections.Num() <= 1, TEXT("We expect TargetEntities to only contain archetype-less entities, ones that need to be \'build\'"));
+			checkf(EntityCollections.Num() <= 1, TEXT("We expect TargetEntities to only contain archetype-less entities, ones that need to be \'built\'"));
 
 			if (EntityCollections.Num())
 			{
-				EntityManager.BatchBuildEntities(EntityCollections[0], FragmentsAffected, It.Value.SharedFragmentValues);
+				if (Super::TagsAffected.IsEmpty())
+				{
+					EntityManager.BatchBuildEntities(EntityCollections[0], Super::FragmentsAffected, It.Value.SharedFragmentValues);
+				}
+				else
+				{
+					// Build an FMassElementBitSet combining fragments + tags + shared type bits from values
+					FMassElementBitSet Composition(Super::FragmentsAffected);
+					Composition += FMassElementBitSet(Super::TagsAffected);
+					Composition += It.Value.SharedFragmentValues.GetBitSet();
+					EntityManager.BatchBuildEntities(EntityCollections[0], FMassArchetypeCompositionDescriptor(MoveTemp(Composition)), It.Value.SharedFragmentValues);
+				}
+
+				// Sparse elements are in-place — add after entities are built.
+				// Rebuild collections from this group's TargetEntities since originals are stale after build.
+				if (!Super::SparseTypes.IsEmpty())
+				{
+					UE::Mass::Utils::CreateEntityCollections(EntityManager, It.Value.TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, FreshCollections);
+					for (const UScriptStruct* SparseType : Super::SparseTypes)
+					{
+						EntityManager.BatchAddSparseElementToEntities(FreshCollections, SparseType);
+					}
+					FreshCollections.Reset();
+				}
 			}
 
 			GenericMultiArray.Reset();
+			EntityCollections.Reset();
 		}
 	}
-
-	virtual void Reset() override
-	{
-		Data.Reset();
-		Super::Reset();
-	}
-
-#if CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
-	virtual int32 GetNumOperationsStat() const override
-	{
-		int32 TotalCount = 0;
-		for (const auto& KeyValue : Data)
-		{
-			TotalCount += KeyValue.Value.TargetEntities.Num();
-		}
-		return TotalCount;
-	}
-#endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
-
-	FMassFragmentBitSet FragmentsAffected;
-
-	struct FPerSharedFragmentsHashData
-	{
-		FPerSharedFragmentsHashData(FMassArchetypeSharedFragmentValues&& InSharedFragmentValues)
-			: SharedFragmentValues(MoveTemp(InSharedFragmentValues))
-		{	
-		}
-
-		SIZE_T GetAllocatedSize() const
-		{
-			return TargetEntities.GetAllocatedSize() + Fragments.GetAllocatedSize() + SharedFragmentValues.GetAllocatedSize();
-		}
-
-		TArray<FMassEntityHandle> TargetEntities;
-		mutable UE::Mass::TMultiArray<TOthers...> Fragments;
-		FMassArchetypeSharedFragmentValues SharedFragmentValues;
-	};
-
-	TMap<uint32, FPerSharedFragmentsHashData> Data;
 };
 
 //-----------------------------------------------------------------------------

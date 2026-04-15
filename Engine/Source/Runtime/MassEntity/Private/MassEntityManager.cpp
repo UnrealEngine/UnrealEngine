@@ -739,8 +739,11 @@ int32 FMassEntityManager::BatchReserveEntities(TArrayView<FMassEntityHandle> InO
 	return GetEntityStorageInterface().Acquire(InOutEntities);
 }
 
-TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::BatchBuildEntities(const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
-	, const FMassFragmentBitSet& FragmentsAffected, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const FMassArchetypeCreationParams& CreationParams)
+TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::BatchBuildEntities(
+	const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
+	, const FMassFragmentBitSet& FragmentsAffected
+	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues
+	, const FMassArchetypeCreationParams& CreationParams)
 {
 	CHECK_SYNC_API_RETURN(return FMassObserverManager::FCreationContext::DebugCreateDummyCreationContext());
 	check(SharedFragmentValues.IsSorted());
@@ -761,6 +764,15 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Batch
 TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::BatchBuildEntities(const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
 	, const FMassArchetypeCompositionDescriptor& Composition
 	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, const FMassArchetypeCreationParams& CreationParams)
+{
+	return BatchBuildEntities(EncodedEntitiesWithPayload, Composition.GetElementsBitSet(), SharedFragmentValues, CreationParams);
+}
+
+TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::BatchBuildEntities(
+	const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
+	, const FMassElementBitSet& Composition
+	, const FMassArchetypeSharedFragmentValues& SharedFragmentValues
+	, const FMassArchetypeCreationParams& CreationParams)
 {
 	CHECK_SYNC_API_RETURN(return FMassObserverManager::FCreationContext::DebugCreateDummyCreationContext());
 
@@ -790,12 +802,12 @@ TSharedRef<FMassEntityManager::FEntityCreationContext> FMassEntityManager::Batch
 
 		const int32 SerialNumber = GetEntityStorageInterface().GetSerialNumber(Entity.Index);
 		Entity.SerialNumber = SerialNumber;
-		
+
 		GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, TargetArchetypeHandle.DataPtr);
 	}
 
 	TargetArchetypeHandle.DataPtr->BatchAddEntities(EntityHandles, SharedFragmentValues, TargetArchetypeEntityRanges);
-	UE_TRACE_MASS_ENTITIES_CREATED(EntityHandles, *TargetArchetypeHandle.DataPtr.Get())
+	UE_TRACE_MASS_ENTITIES_CREATED(EntityHandles, *TargetArchetypeHandle.DataPtr.Get());
 
 	if (EncodedEntitiesWithPayload.GetPayload().IsEmpty() == false)
 	{
@@ -1878,19 +1890,35 @@ bool FMassEntityManager::RemoveSharedFragmentFromEntity(const FMassEntityHandle 
 
 void FMassEntityManager::BatchChangeCompositionForEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassElementBitSet& ElementsToAdd, const FMassElementBitSet& ElementsToRemove)
 {
-	CHECK_SYNC_API();
-
-	// Adding shared or sparse element types via this API is not supported — shared fragments require
-	// values (use AddSharedFragmentToEntity), sparse elements have separate storage,
-	// and chunk fragments require dedicated APIs.
-	// Removing shared fragments is supported (extracted below and passed to BatchMoveEntitiesToAnotherArchetype).
+	// Adding shared or sparse element types via this overload is not supported -- shared fragments require
+	// values (use the overload with FMassArchetypeSharedFragmentValues, or AddSharedFragmentToEntity),
+	// sparse elements have separate storage, and chunk fragments require dedicated APIs.
+	// Removing shared fragments is supported (extracted in the implementation and passed to BatchMoveEntitiesToAnotherArchetype).
 	testableCheckfReturn(ElementsToAdd.ContainsOnlyTagsAndFragments() && ElementsToAdd.GetSparseElements().IsEmpty()
 		, return
 		, TEXT("%hs: ElementsToAdd contains shared, chunk, or sparse element types."
 			" Only non-sparse tags and fragments can be added via this API.")
 		, __FUNCTION__);
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchChangeCompositionForEntities);
+	static const FMassArchetypeSharedFragmentValues EmptySharedValues;
+	BatchChangeCompositionForEntities(EntityCollections, ElementsToAdd, ElementsToRemove, EmptySharedValues);
+}
+
+void FMassEntityManager::BatchChangeCompositionForEntities(
+	TConstArrayView<FMassArchetypeEntityCollection> EntityCollections,
+	const FMassElementBitSet& ElementsToAdd,
+	const FMassElementBitSet& ElementsToRemove,
+	const FMassArchetypeSharedFragmentValues& SharedFragmentValuesToAdd)
+{
+	CHECK_SYNC_API();
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchChangeCompositionForEntitiesWithSharedFragments);
+
+	testableCheckfReturn(ElementsToAdd.GetSparseElements().IsEmpty()
+		, return
+		, TEXT("%hs: ElementsToAdd contains sparse element types."
+			" Sparse elements have separate storage and cannot be added via composition change.")
+		, __FUNCTION__);
 
 	// Extract shared fragment removal bitsets for BatchMoveEntitiesToAnotherArchetype
 	const FMassSharedFragmentBitSet SharedToRemove = ElementsToRemove.Get<FMassSharedFragmentBitSet>();
@@ -1906,7 +1934,7 @@ void FMassEntityManager::BatchChangeCompositionForEntities(TConstArrayView<FMass
 		{
 			FMassElementBitSet ElementsAdded;
 			FMassElementBitSet NewComposition = CurrentArchetype->GetCompositionBitSet() + ElementsToAdd - ElementsToRemove;
-			check(NewComposition.IsEmpty()==false);
+			check(NewComposition.IsEmpty() == false);
 			if (UNLIKELY(CurrentArchetype->GetCompositionBitSet().IsEquivalent(NewComposition)))
 			{
 				continue;
@@ -1932,9 +1960,10 @@ void FMassEntityManager::BatchChangeCompositionForEntities(TConstArrayView<FMass
 			// Move the entity over; single move handles fragment/tag changes + shared fragment removal
 			FMassArchetypeEntityCollection::FEntityRangeArray NewArchetypeEntityRanges;
 			TArray<FMassEntityHandle> EntitiesBeingMoved;
+			const bool bAddSharedFragments = !SharedFragmentValuesToAdd.IsEmpty();
 			CurrentArchetype->BatchMoveEntitiesToAnotherArchetype(Collection, *NewArchetypeHandle.DataPtr.Get(), EntitiesBeingMoved
 				, bElementsAddedAreObserved && (ElementsAdded.IsEmpty() == false) ? &NewArchetypeEntityRanges : nullptr
-				, /*SharedFragmentValuesToAdd=*/nullptr
+				, bAddSharedFragments ? &SharedFragmentValuesToAdd : nullptr
 				, bRemoveSharedFragments ? &SharedToRemove : nullptr
 				, bRemoveSharedFragments ? &ConstSharedToRemove : nullptr);
 
@@ -1956,22 +1985,49 @@ void FMassEntityManager::BatchChangeCompositionForEntities(TConstArrayView<FMass
 		else // only valid if there are fragments in NewComposition
 		{
 			FMassElementBitSet NewComposition = (ElementsToAdd - ElementsToRemove);
-			BatchBuildEntities(FMassArchetypeEntityCollectionWithPayload(Collection), FMassArchetypeCompositionDescriptor(MoveTemp(NewComposition)));
+			BatchBuildEntities(FMassArchetypeEntityCollectionWithPayload(Collection), MoveTemp(NewComposition), SharedFragmentValuesToAdd);
 		}
 	}
 }
 
 void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections, const FMassFragmentBitSet& FragmentsAffected)
 {
+	static const FMassArchetypeSharedFragmentValues EmptySharedValues;
+	BatchAddFragmentInstancesForEntities(EntityCollections, FragmentsAffected, FMassTagBitSet(), EmptySharedValues);
+}
+
+void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections
+	, const FMassFragmentBitSet& FragmentsAffected, const FMassTagBitSet& TagsToAdd)
+{
+	static const FMassArchetypeSharedFragmentValues EmptySharedValues;
+	BatchAddFragmentInstancesForEntities(EntityCollections, FragmentsAffected, TagsToAdd, EmptySharedValues);
+}
+
+void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections
+	, const FMassFragmentBitSet& FragmentsAffected, const FMassArchetypeSharedFragmentValues& SharedFragmentValuesToAdd)
+{
+	BatchAddFragmentInstancesForEntities(EntityCollections, FragmentsAffected, FMassTagBitSet(), SharedFragmentValuesToAdd);
+}
+
+void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections
+	, const FMassFragmentBitSet& FragmentsAffected, const FMassTagBitSet& TagsToAdd, const FMassArchetypeSharedFragmentValues& SharedFragmentValuesToAdd)
+{
 	CHECK_SYNC_API();
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchAddFragmentInstancesForEntities);
 
+	testableCheckfReturn(FMassElementBitSet(TagsToAdd).GetSparseElements().IsEmpty()
+		, return
+		, TEXT("%hs: TagsToAdd contains sparse tag types."
+			" Sparse elements must be handled at the command level via BatchAddSparseElementToEntities before calling this function.")
+		, __FUNCTION__);
+
+	// Sparse fragments are excluded from composition but their values are set via BatchSetFragmentValues.
 	const FMassElementBitSet SparseElementsAffected = FragmentsAffected & FMassElementBitSet::GetAllSparseElements();
-	FMassElementBitSet RegularElementsAffected = FragmentsAffected;
+	FMassElementBitSet RegularFragmentsBits = FragmentsAffected;
 	if (SparseElementsAffected.IsEmpty() == false)
 	{
-		RegularElementsAffected -= SparseElementsAffected;
+		RegularFragmentsBits -= SparseElementsAffected;
 	}
 
 	// here's the scenario:
@@ -1981,10 +2037,11 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 	//		* there might be an "empty" archetype in the mix - then step A results in archetype creation and assigning
 	//		* if step A is required then the initial FMassArchetypeEntityCollection instance is no longer valid
 	// * setting value can be done uniformly for all entities, remembering some might be in different chunks already
-	// * @todo note that after adding fragment type some entities originally in different archetypes end up in the same 
+	// * @todo note that after adding fragment type some entities originally in different archetypes end up in the same
 	//		archetype. This could be utilized as a basis for optimization. To be investigated.
 	//
-	const bool bFragmentsAddedAreObserved = ObserverManager.HasObserversForBitSet(FragmentsAffected, EMassObservedOperation::AddElement);
+	const FMassElementBitSet AllRegularElementsToAdd = RegularFragmentsBits + TagsToAdd + SharedFragmentValuesToAdd.GetBitSet();
+	const bool bElementsAddedAreObserved = ObserverManager.HasObserversForBitSet(AllRegularElementsToAdd, EMassObservedOperation::AddElement);
 
 	for (const FMassArchetypeEntityCollectionWithPayload& EntityRangesWithPayload : EntityCollections)
 	{
@@ -1994,28 +2051,29 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 		if (CurrentArchetype)
 		{
 			FMassArchetypeEntityCollection::FEntityRangeArray TargetArchetypeEntityRanges;
-			FMassElementBitSet NewComposition = RegularElementsAffected + CurrentArchetype->GetCompositionBitSet();
 			FMassElementBitSet ElementsAdded;
+
+			// New composition includes regular fragments, non-sparse tags, and shared fragment type bits
+			FMassElementBitSet NewComposition = AllRegularElementsToAdd + CurrentArchetype->GetCompositionBitSet();
 
 			if (CurrentArchetype->GetCompositionBitSet().IsEquivalent(NewComposition) == false)
 			{
-				if (bFragmentsAddedAreObserved)
+				if (bElementsAddedAreObserved)
 				{
-					ElementsAdded = RegularElementsAffected - CurrentArchetype->GetCompositionBitSet();
+					ElementsAdded = AllRegularElementsToAdd - CurrentArchetype->GetCompositionBitSet();
 				}
 
 				FMassArchetypeHandle NewArchetypeHandle = InternalCreateSimilarArchetype(TargetArchetypeHandle.DataPtr, MoveTemp(NewComposition));
 				checkSlow(NewArchetypeHandle.IsValid());
 
-				// Move the entity over
 				TArray<FMassEntityHandle> EntitiesBeingMoved;
+				const bool bAddSharedFragments = !SharedFragmentValuesToAdd.IsEmpty();
 				CurrentArchetype->BatchMoveEntitiesToAnotherArchetype(EntityRangesWithPayload.GetEntityCollection(), *NewArchetypeHandle.DataPtr.Get()
-					, EntitiesBeingMoved, &TargetArchetypeEntityRanges);
+					, EntitiesBeingMoved, &TargetArchetypeEntityRanges, bAddSharedFragments ? &SharedFragmentValuesToAdd : nullptr);
 
 				for (const FMassEntityHandle& Entity : EntitiesBeingMoved)
 				{
 					check(GetEntityStorageInterface().IsValidIndex(Entity.Index));
-
 					GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 				}
 
@@ -2025,14 +2083,25 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 			{
 				// @todo consider adding sparse elements to ElementsAdded once we start observing those.
 				TargetArchetypeEntityRanges = EntityRangesWithPayload.GetEntityCollection().GetRanges();
+				// The entity's composition already contains all target element types (including the shared fragment type bits from SharedFragmentValuesToAdd),
+				// so no archetype move occurs. Updating shared fragment VALUES for already-present types requires a chunk move,
+				// which BatchMoveEntitiesToAnotherArchetype does not support within the same archetype.
+				// This matches the explicit limitation in BatchAddSharedFragmentsForEntities.
+				testableCheckfReturn(SharedFragmentValuesToAdd.IsEmpty()
+					, continue
+					, TEXT("%hs: SharedFragmentValuesToAdd is non-empty but the entity composition is unchanged."
+						" Updating shared fragment values for already-present types is not supported via this API.")
+					, __FUNCTION__);
 			}
 
-			// at this point all the entities are in the target archetype, we can set the values
-			// note that even though the "subchunk" information could have changed the order of entities is the same and 
+			// Set per-entity fragment values (order of entities is preserved through the move).
+			// At this point all the entities are in the target archetype, we can set the values.
+			// Note that even though the "subchunk" information could have changed, the order of entities is the same and 
 			// corresponds to the order in FMassArchetypeEntityCollectionWithPayload's payload
+			// The payload must NOT contain tag arrays; tags have zero-size storage and are not in FragmentIndexMap.
 			TargetArchetypeHandle.DataPtr->BatchSetFragmentValues(TargetArchetypeEntityRanges, EntityRangesWithPayload.GetPayload());
 
-			if (bFragmentsAddedAreObserved && (ElementsAdded.IsEmpty() == false))
+			if (bElementsAddedAreObserved && (ElementsAdded.IsEmpty() == false))
 			{
 				ObserverManager.OnCompositionChanged(
 					FMassArchetypeEntityCollection(TargetArchetypeHandle, MoveTemp(TargetArchetypeEntityRanges))
@@ -2040,9 +2109,12 @@ void FMassEntityManager::BatchAddFragmentInstancesForEntities(TConstArrayView<FM
 					, EMassObservedOperation::AddElement);
 			}
 		}
-		else 
+		else
 		{
-			BatchBuildEntities(EntityRangesWithPayload, FragmentsAffected, FMassArchetypeSharedFragmentValues());
+			// Archetype-less entity: build with full composition (sparse elements handled at command level).
+			// AllRegularElementsToAdd already combines non-sparse fragments, tags, and shared fragment type bits,
+			// so a single path handles both the tag and no-tag cases.
+			BatchBuildEntities(EntityRangesWithPayload, AllRegularElementsToAdd, SharedFragmentValuesToAdd);
 		}
 	}
 }

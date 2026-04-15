@@ -592,12 +592,39 @@ public:
 	 */
 	UE_API int32 BatchReserveEntities(TArrayView<FMassEntityHandle> InOutEntities);
 
-	UE_API TSharedRef<FEntityCreationContext> BatchBuildEntities(const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload, const FMassFragmentBitSet& FragmentsAffected
-		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {}, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
-	UE_API TSharedRef<FEntityCreationContext> BatchBuildEntities(const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload, const FMassArchetypeCompositionDescriptor& Composition
-		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {}, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
-	
-	UE_API void BatchChangeCompositionForEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassElementBitSet& ElementsToAdd, const FMassElementBitSet& ElementsToRemove);
+	UE_API TSharedRef<FEntityCreationContext> BatchBuildEntities(
+		const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
+		, const FMassFragmentBitSet& FragmentsAffected
+		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {}
+		, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
+
+	UE_API TSharedRef<FEntityCreationContext> BatchBuildEntities(
+		const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
+		, const FMassArchetypeCompositionDescriptor& Composition
+		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {}
+		, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
+
+	UE_API TSharedRef<FEntityCreationContext> BatchBuildEntities(
+		const FMassArchetypeEntityCollectionWithPayload& EncodedEntitiesWithPayload
+		, const FMassElementBitSet& Composition
+		, const FMassArchetypeSharedFragmentValues& SharedFragmentValues = {}
+		, const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
+
+	UE_API void BatchChangeCompositionForEntities(
+		TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
+		, const FMassElementBitSet& ElementsToAdd
+		, const FMassElementBitSet& ElementsToRemove);
+
+	/**
+	 * Overload that also adds shared fragment values during the same entity move.
+	 * ElementsToAdd must include the shared fragment bits from SharedFragmentValuesToAdd.
+	 * Sparse element types must not appear in ElementsToAdd; use the dedicated sparse element APIs instead.
+	 */
+	UE_API void BatchChangeCompositionForEntities(
+		TConstArrayView<FMassArchetypeEntityCollection> EntityCollections,
+		const FMassElementBitSet& ElementsToAdd,
+		const FMassElementBitSet& ElementsToRemove,
+		const FMassArchetypeSharedFragmentValues& SharedFragmentValuesToAdd);
 
 	void BatchChangeTagsForEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassTagBitSet& TagsToAdd, const FMassTagBitSet& TagsToRemove)
 	{
@@ -611,8 +638,27 @@ public:
 	}
 
 	UE_API void BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections, const FMassFragmentBitSet& FragmentsAffected);
-	/** 
-	 * Adds a new const and non-const shared fragments to all entities provided via EntityCollections 
+
+	/**
+	 * Adds fragment types with per-entity values AND tags to entities in a single entity move.
+	 * Tags are included in the composition change but excluded from value payload (tags have zero-size storage).
+	 */
+	UE_API void BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections, const FMassFragmentBitSet& FragmentsAffected, const FMassTagBitSet& TagsToAdd);
+
+	/**
+	 * Adds fragment types with per-entity values, tags, and shared fragment values — all in a single entity move.
+	 * Tags are included in composition but excluded from value payload. Shared fragment values are set per-chunk.
+	 */
+	UE_API void BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections, const FMassFragmentBitSet& FragmentsAffected, const FMassTagBitSet& TagsToAdd, const FMassArchetypeSharedFragmentValues& SharedFragmentValuesToAdd);
+
+	/**
+	 * Adds fragment types, sets their per-entity values, and adds shared fragment values — all in a single entity move.
+	 * Combines the functionality of BatchAddFragmentInstancesForEntities and BatchAddSharedFragmentsForEntities.
+	 */
+	UE_API void BatchAddFragmentInstancesForEntities(TConstArrayView<FMassArchetypeEntityCollectionWithPayload> EntityCollections, const FMassFragmentBitSet& FragmentsAffected, const FMassArchetypeSharedFragmentValues& SharedFragmentValuesToAdd);
+
+	/**
+	 * Adds a new const and non-const shared fragments to all entities provided via EntityCollections
 	 */
 	UE_API void BatchAddSharedFragmentsForEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassArchetypeSharedFragmentValues& AddedFragmentValues);
 

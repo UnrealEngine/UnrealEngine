@@ -287,6 +287,22 @@ struct FMassCommandBuffer
 		PushCommand<FMassCommandAddElements<TTypes...>>(Entities);
 	}
 
+	/** Adds non-shared element types AND shared fragment values to an entity. Per-hash grouping for batching. */
+	template<typename... TTypes>
+	void AddElementsWithSharedFragments(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& SharedValues)
+	{
+		PushCommand<FMassCommandAddElementsWithSharedFragments<TTypes...>>(Entity, MoveTemp(SharedValues));
+	}
+
+	/** Adds element types with per-entity values AND shared fragment values to an entity in a single move. Per-hash grouping.
+	 *  TElements accepts FMassFragment types (per-entity values required) and FMassTag types including sparse
+	 *  (tags participate in composition but are excluded from the value payload due to zero-size storage). */
+	template<typename... TElements>
+	void AddFragmentInstancesWithSharedFragments(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& SharedValues, TElements&&... InElements)
+	{
+		PushCommand<FMassCommandAddFragmentInstancesWithSharedFragments<FMassArchetypeSharedFragmentValues, UE::Mass::Clean<TElements>...>>(Entity, MoveTemp(SharedValues), Forward<TElements>(InElements)...);
+	}
+
 	/** Adds any mix of non-shared element types to an entity. Types provided at runtime. Uses PushUniqueCommand. */
 	void AddElements(FMassEntityHandle Entity, TConstArrayView<const UScriptStruct*> ElementTypes)
 	{
