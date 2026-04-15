@@ -28,8 +28,9 @@ bool FSequencerFilterData::operator!=(const FSequencerFilterData& InRhs) const
 
 void FSequencerFilterData::Reset()
 {
+	ProcessedNodes.Reset();
 	FilterInNodes.Reset();
-
+	
 	TotalNodeCount = 0;
 }
 
@@ -70,6 +71,8 @@ void FSequencerFilterData::AddTotalNodeCount(int32 InNodeCount)
 
 void FSequencerFilterData::FilterInNode(TWeakViewModelPtr<IOutlinerExtension> InNodeWeak)
 {
+	ProcessedNodes.Add(InNodeWeak);
+	
 	FilterInNodes.Add(InNodeWeak);
 
 	if (const TViewModelPtr<IOutlinerExtension> Node = InNodeWeak.Pin())
@@ -80,6 +83,8 @@ void FSequencerFilterData::FilterInNode(TWeakViewModelPtr<IOutlinerExtension> In
 
 void FSequencerFilterData::FilterOutNode(TWeakViewModelPtr<IOutlinerExtension> InNodeWeak)
 {
+	ProcessedNodes.Add(InNodeWeak);
+	
 	const FSetElementId ElementId = FilterInNodes.FindId(InNodeWeak);
 	if (ElementId.IsValidId())
 	{
@@ -127,7 +132,8 @@ bool FSequencerFilterData::ContainsFilterInNodes(const FSequencerFilterData& InO
 
 bool FSequencerFilterData::IsFilteredOut(const TViewModelPtr<IOutlinerExtension>& InNode) const
 {
-	return !FilterInNodes.Contains(InNode);
+	// If an item has been added since the last filtered run, then we'll not consider it filtered out.
+	return ProcessedNodes.Contains(InNode) && !FilterInNodes.Contains(InNode);
 }
 
 TWeakViewModelPtr<ITrackExtension> FSequencerFilterData::ResolveTrack(FSequencerTrackFilterType InNode)
