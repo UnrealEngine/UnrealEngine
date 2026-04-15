@@ -197,7 +197,6 @@ public:
 
 private:
 	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
-	void DisplayError(const FText& InErrorMessage) const;
 	void StartMeshConform(bool bIsAutoSolve, bool bAlignMesh, bool bDisableBodySolve, bool bDisableFaceSolve);
 	FConformTargetMesh GetConformTargetMesh() const;
 };
@@ -235,6 +234,8 @@ public:
 	void RemoveAllKeyPoints();
 	void DeselectAllKeyPoints();
 	void SetViewportClient(const TSharedPtr<FMetaHumanCharacterViewportClient>& InViewportClient);
+	
+	void ExportStateToDNA();
 
 	FSimpleMulticastDelegate OnUpdateFacialTrackingCurvesDelegate;
 
@@ -256,6 +257,7 @@ private:
 	void UpdateSelectedPointFromMechanic();
 	void OnCharacterStateChanged(bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 	void OnCharacterVerticesChanged(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
+	void DisplayError(const FText& InErrorMessage) const;
 
 	TSharedPtr<class FMeshImportToolInputProcessor> InputProcessor;
 private:
