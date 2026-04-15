@@ -131,6 +131,7 @@ public:
 
 	// Saved isolation — allows temporarily showing full mesh and restoring later (e.g. during tool use)
 	bool HasSavedIsolation() const;
+	const TArray<int32>& GetSavedIsolationTriangles() const;
 	void RestoreSavedIsolation();
 	void DiscardSavedIsolation();
 

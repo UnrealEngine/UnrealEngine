@@ -57,6 +57,7 @@ public:
 	UE_API virtual FName GetEditingMorphTarget() override;
 	UE_API virtual TMap<FName, float> GetMorphTargetWeights() override;
 	UE_API virtual void NotifyMorphTargetEdited() override;
+	UE_API virtual const TArray<int32>& GetIsolatedTriangles() const override;
 	
 
 	UE_API virtual void BindTo(ISkeletalMeshEditingInterface* InEditingInterface) override;
