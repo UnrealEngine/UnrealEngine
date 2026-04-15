@@ -612,8 +612,12 @@ void FMeshTerrainModeToolkit::MakeToolShutdownOverlayWidget()
 	};
 	auto GetCancelButtonTooltip = [this]()
 	{
-		return AcceptCancelButtonParams.IsSet() && AcceptCancelButtonParams->OverrideCancelButtonTooltip.IsSet() ?
-			AcceptCancelButtonParams->OverrideCancelButtonTooltip.GetValue()
+		if (AcceptCancelButtonParams.IsSet() && AcceptCancelButtonParams->OverrideCancelButtonTooltip.IsSet())
+		{
+			return AcceptCancelButtonParams->OverrideCancelButtonTooltip.GetValue();
+		}
+		return GetDefault<UMeshTerrainModeCustomizationSettings>()->bEscapeAcceptsToolResult
+			? LOCTEXT("OverlayCancelTooltip_NoEsc", "Cancel the active Tool")
 			: LOCTEXT("OverlayCancelTooltip", "Cancel the active Tool [Esc]");
 	};
 	auto GetCancelButtonEnabled = [this]() 
@@ -2150,8 +2154,12 @@ TSharedPtr<SWidget> FMeshTerrainModeToolkit::MakeToolShutdownButtons()
 	// cancel button param funcs
 	TFunction<FText()> GetCancelButtonTooltip = [this]()
 		{
-			return AcceptCancelButtonParams.IsSet() && AcceptCancelButtonParams->OverrideCancelButtonTooltip.IsSet() ?
-				AcceptCancelButtonParams->OverrideCancelButtonTooltip.GetValue()
+			if (AcceptCancelButtonParams.IsSet() && AcceptCancelButtonParams->OverrideCancelButtonTooltip.IsSet())
+			{
+				return AcceptCancelButtonParams->OverrideCancelButtonTooltip.GetValue();
+			}
+			return GetDefault<UMeshTerrainModeCustomizationSettings>()->bEscapeAcceptsToolResult
+				? LOCTEXT("OverlayCancelTooltip_NoEsc", "Cancel the active Tool")
 				: LOCTEXT("OverlayCancelTooltip", "Cancel the active Tool [Esc]");
 		};
 	TFunction<bool()> GetCancelButtonEnabled = [this]() 

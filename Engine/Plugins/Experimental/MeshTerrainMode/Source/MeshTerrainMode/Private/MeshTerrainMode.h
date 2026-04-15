@@ -168,6 +168,7 @@ protected:
 
 	void AcceptActiveToolActionOrTool();
 	void CancelActiveToolActionOrTool();
+	void OnEscapeKey();
 
 	void ConfigureRealTimeViewportsOverride(bool bEnable);
 
