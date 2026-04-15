@@ -22,7 +22,7 @@ namespace AutoRTFM
 //   - Overlapping intervals with different data are trimmed, split, or deleted.
 template <typename DataTypeIn, Allocator Allocator = FAllocator>
 requires std::equality_comparable<DataTypeIn>
-struct AUTORTFM_DISABLE_NO_SANITIZE TIntervalTree final
+struct AUTORTFM_INTERNAL TIntervalTree final
 {
 private:
 	using NodeIndex = uint32_t;

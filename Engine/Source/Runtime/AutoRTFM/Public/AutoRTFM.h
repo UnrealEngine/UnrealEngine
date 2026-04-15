@@ -226,6 +226,9 @@ enum class EContextStatus : uint8_t
 using TransactionID = autortfm_transaction_id;
 
 #if AUTORTFM_SANITIZER
+
+#define AUTORTFM_SANITIZER_INTERNAL [[clang::autortfm(autortfm_mode_internal)]]
+
 // AutoRTFM sanitizer API (requires the -fsanitize=autortfm compiler flag)
 namespace Sanitizer
 {
@@ -246,16 +249,19 @@ enum class EMode : uint8_t
 };
 
 // Returns the global AutoRTFM sanitizer mode currently in use.
-AUTORTFM_OPEN UE_AUTORTFM_API EMode GetMode();
+AUTORTFM_SANITIZER_INTERNAL UE_AUTORTFM_API EMode GetMode();
 
 // Sets the global AutoRTFM sanitizer mode.
-AUTORTFM_OPEN UE_AUTORTFM_API void SetMode(EMode Mode);
+AUTORTFM_SANITIZER_INTERNAL UE_AUTORTFM_API void SetMode(EMode Mode);
 
 // Returns true if the AutoRTFM sanitizer records the callstack of closed writes.
-AUTORTFM_OPEN UE_AUTORTFM_API bool RecordClosedWriteCallstacks();
+AUTORTFM_SANITIZER_INTERNAL UE_AUTORTFM_API bool RecordClosedWriteCallstacks();
 
 // Sets whether the AutoRTFM sanitizer records the callstack of closed writes.
-AUTORTFM_OPEN UE_AUTORTFM_API void SetRecordClosedWriteCallstacks(bool bEnable);
+AUTORTFM_SANITIZER_INTERNAL UE_AUTORTFM_API void SetRecordClosedWriteCallstacks(bool bEnable);
+
+// Opaque handle returned by BeginDisable()
+using FDisableHandle = void*;
 
 // Temporarily disables the AutoRTFM sanitizer for the current transaction
 // and any child transactions.
@@ -263,44 +269,46 @@ AUTORTFM_OPEN UE_AUTORTFM_API void SetRecordClosedWriteCallstacks(bool bEnable);
 // Calls to BeginDisable() are internally counted and may be nested within
 // other BeginDisable() / EndDisable() calls.
 // This call is a no-op when called outside of a transaction.
-AUTORTFM_OPEN UE_AUTORTFM_API void BeginDisable();
+AUTORTFM_SANITIZER_INTERNAL UE_AUTORTFM_API FDisableHandle BeginDisable();
 
 // Ends temporarily disabling the AutoRTFM sanitizer.
+// DisableHandle must be a handle returned by BeginDisable().
 // See BeginDisable().
-AUTORTFM_OPEN UE_AUTORTFM_API void EndDisable();
+AUTORTFM_SANITIZER_INTERNAL UE_AUTORTFM_API void EndDisable(FDisableHandle);
 
 // Returns true if there are any AutoRTFM transactions in flight.
 // Can be safely called from any thread, although the result will be
 // non-deterministic without synchronization between threads.
-AUTORTFM_OPEN UE_AUTORTFM_API bool AnyTransactionsInFlight();
+AUTORTFM_SANITIZER_INTERNAL UE_AUTORTFM_API bool AnyTransactionsInFlight();
 
 // A helper class that temporarily disables the AutoRTFM sanitizer for
 // the lifetime of the object.
 class FDisableScope
 {
 public:
-	UE_AUTORTFM_FORCEINLINE FDisableScope()
-	{
-		BeginDisable();
-	}
+	UE_AUTORTFM_FORCEINLINE FDisableScope() : Handle{BeginDisable()} {}
 	UE_AUTORTFM_FORCEINLINE ~FDisableScope()
 	{
-		EndDisable();
+		EndDisable(Handle);
 	}
 
 private:
 	FDisableScope(const FDisableScope&) = delete;
 	FDisableScope& operator=(const FDisableScope&) = delete;
+	FDisableHandle const Handle;
 };
 }  // namespace Sanitizer
-#endif  // AUTORTFM_SANITIZER
 
-#if AUTORTFM_SANITIZER
+#undef AUTORTFM_SANITIZER_INTERNAL
+
 #define AUTORTFM_SANITIZER_DISABLE_SCOPE() \
 	::AutoRTFM::Sanitizer::FDisableScope UE_AUTORTFM_CONCAT(AutoRTFMSanitizerModeScope, __COUNTER__)
-#else
+
+#else  // ^^^ AUTORTFM_SANITIZER ^^^ | vvv !AUTORTFM_SANITIZER vvv
+
 #define AUTORTFM_SANITIZER_DISABLE_SCOPE() static_assert(true) /* require semicolon */
-#endif
+
+#endif  // ^^^ !AUTORTFM_SANITIZER ^^^
 
 #if UE_AUTORTFM
 namespace ForTheRuntime

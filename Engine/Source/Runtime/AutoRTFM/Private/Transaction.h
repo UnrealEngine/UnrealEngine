@@ -17,7 +17,7 @@ namespace AutoRTFM
 {
 class FContext;
 
-class AUTORTFM_DISABLE_NO_SANITIZE FTransaction final
+class AUTORTFM_INTERNAL FTransaction final
 {
 	friend class TIntrusivePool<FTransaction, 16>;
 

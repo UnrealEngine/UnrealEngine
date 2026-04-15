@@ -18,7 +18,7 @@
 namespace AutoRTFM
 {
 
-class AUTORTFM_DISABLE_NO_SANITIZE FContext final
+class AUTORTFM_INTERNAL FContext final
 {
 	using FTaskPool = typename TTaskArray<TTask<void()>>::FEntryPool;
 	using FTransactionPool = TIntrusivePool<FTransaction, 16>;
