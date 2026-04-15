@@ -118,6 +118,7 @@ protected:
 	EDisplayColorGamut DisplayColorGamut = EDisplayColorGamut::sRGB_D65;
 	EDisplayOutputFormat DisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
 	bool bAllowTearing = false;
+	bool bResizeInProgress = false;
 
 	static D3D11RHI_API uint32 GSwapChainFlags;
 

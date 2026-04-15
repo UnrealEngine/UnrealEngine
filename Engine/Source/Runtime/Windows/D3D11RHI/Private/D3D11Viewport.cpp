@@ -242,6 +242,17 @@ DXGI_MODE_DESC FD3D11Viewport::SetupDXGI_MODE_DESC() const
 
 void FD3D11Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat)
 {
+	if (bResizeInProgress)
+	{
+		return;
+	}
+
+	bResizeInProgress = true;
+	ON_SCOPE_EXIT
+	{
+		bResizeInProgress = false;
+	};
+
 	// Unbind any dangling references to resources
 	D3DRHI->SetRenderTargets(0, nullptr, nullptr);
 	D3DRHI->ClearState();
