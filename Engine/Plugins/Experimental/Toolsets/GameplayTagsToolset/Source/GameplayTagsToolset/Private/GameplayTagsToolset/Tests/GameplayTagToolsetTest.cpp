@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "EditorAssetLibrary.h"
 #include "GameplayTagsManager.h"
+#include "GameplayTagsSettings.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -16,6 +17,7 @@
 #include "Misc/Paths.h"
 #include "Templates/UniquePtr.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "UObject/UObjectGlobals.h"
 
 #include "GameplayTagsToolset/GameplayTagsToolset.h"
 
@@ -81,6 +83,7 @@ private:
 	FString RenamedTagName;
 	TArray<FString> AddedTagNames;
 	TUniquePtr<UE::ToolsetRegistry::FToolCallExceptionHandler> ExceptionHandler;
+	bool bPreviousImportTagsFromConfig = false;
 
 private:
 	static const FString NonExistentTag;
@@ -123,6 +126,10 @@ void FGameplayTagsToolsetSpec::Define()
 		Manager.AddTagIniSearchPath(TestTagIniDir);
 		Manager.EditorRefreshGameplayTagTree();
 
+		UGameplayTagsSettings* Settings = GetMutableDefault<UGameplayTagsSettings>();
+		bPreviousImportTagsFromConfig = Settings->ImportTagsFromConfig;
+		Settings->ImportTagsFromConfig = true;
+
 		ExceptionHandler = MakeUnique<UE::ToolsetRegistry::FToolCallExceptionHandler>();
 		TestTagName = FString::Printf(
 			TEXT("ToolsetTest.AutoTest%s"),
@@ -146,6 +153,9 @@ void FGameplayTagsToolsetSpec::Define()
 		TestTagName.Empty();
 		RenamedTagName.Empty();
 		AddedTagNames.Empty();
+
+		UGameplayTagsSettings* Settings = GetMutableDefault<UGameplayTagsSettings>();
+		Settings->ImportTagsFromConfig = bPreviousImportTagsFromConfig;
 	});
 
 	Describe(TEXT("ListTags"), [this]()
@@ -222,12 +232,7 @@ void FGameplayTagsToolsetSpec::Define()
 	{
 		It(TEXT("Can add a new tag"), [this]()
 		{
-			FString TagName;
-			ExceptionHandler->CaptureErrorsIn(
-				[this, &TagName]()
-				{
-					TagName = AddTestTag(TEXT("test"));
-				});
+			FString TagName = AddTestTag(TEXT("test"));
 			ExpectNoException();
 			TestTrue(TEXT("Exists in manager"),
 				UGameplayTagsManager::Get().FindTagNode(FName(*TagName)).IsValid());
