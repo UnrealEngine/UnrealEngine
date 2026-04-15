@@ -6582,6 +6582,21 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 	return EImportErrorCode::IdentityNotConformed;
 }
 
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(UMetaHumanCharacter* InMetaHumanCharacter, const UMetaHumanIdentity* InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams)
+{
+	if (!IsValid(InMetaHumanCharacter) || !IsValid(InMetaHumanIdentity))
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportFromIdentity: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return EImportErrorCode::InvalidInputData;
+	}
+	return ImportFromIdentity(TNotNull<UMetaHumanCharacter*>(InMetaHumanCharacter), TNotNull<const UMetaHumanIdentity*>(InMetaHumanIdentity), InImportParams);
+}
+
+
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(UMetaHumanCharacter* InCharacter, UObject* InTemplateMesh, UObject* InTemplateLeftEyeMesh, UObject* InTemplateRightEyeMesh, UObject* InTemplateTeethMesh,
 	const FImportFromTemplateParams& InImportParams)
 {
@@ -7016,6 +7031,65 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 	return ErrorCode;
 }
 
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConformingFromDNA(UMetaHumanCharacter* InMetaHumanCharacter, const FString& InBodyDnaFilePath, const FString& InHeadDnaFilePath, TArray<FVector3f>& OutVertices)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshForBodyConformingFromDNA: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, EDNADataLayer::All);
+	if (!BodyDNAReader.IsValid())
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	TSharedPtr<IDNAReader> HeadDNAReader;
+	if (!InHeadDnaFilePath.IsEmpty())
+	{
+		HeadDNAReader = ReadDNAFromFile(InHeadDnaFilePath, EDNADataLayer::All);
+		if (!HeadDNAReader.IsValid())
+		{
+			return EImportErrorCode::InvalidInputData;
+		}
+	}
+	else
+	{
+		// No head DNA provided. The solver requires the full combined vertex count (~54k),
+		// so the head region must always be populated. Use the character's own face DNA
+		// if available (preserves current head shape at the neck seam), otherwise fall
+		// back to the archetype head for characters that have not yet been conformed.
+		if (InMetaHumanCharacter->HasFaceDNA())
+		{
+			TArray<uint8> FaceDNABuffer = InMetaHumanCharacter->GetFaceDNABuffer();
+			HeadDNAReader = ReadDNAFromBuffer(&FaceDNABuffer, EDNADataLayer::All);
+		}
+		else
+		{
+			UDNA* ArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(
+				EMetaHumanImportDNAType::Face, GetTransientPackage());
+			if (ArchetypeDNA)
+			{
+				HeadDNAReader = ArchetypeDNA->GetDNAReader();
+			}
+		}
+
+		if (!HeadDNAReader.IsValid())
+		{
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshForBodyConformingFromDNA: failed to load fallback head DNA");
+			return EImportErrorCode::InvalidInputData;
+		}
+	}
+
+	return GetMeshForBodyConforming(InMetaHumanCharacter, BodyDNAReader.ToSharedRef(), HeadDNAReader, OutVertices);
+}
+
+
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices)
 {
@@ -7099,6 +7173,19 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 
 	return ErrorCode;
 }
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConformingFromDNA(const FString& InBodyDnaFilePath, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
+{
+	OutJointWorldTranslations.Empty();
+	OutJointRotations.Empty();
+	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, EDNADataLayer::All);
+	if (!BodyDNAReader.IsValid())
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	return GetJointsForBodyConforming(BodyDNAReader.ToSharedRef(), OutJointWorldTranslations, OutJointRotations);
+}
+
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(USkeletalMesh* InSkelMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
 {
@@ -7442,8 +7529,12 @@ void UMetaHumanCharacterEditorSubsystem::CancelMeshAsyncProcess(TNotNull<UMetaHu
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints, const TMap<FName, EKeyPointType>& InKeyPointTypes)
+void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints, const TMap<FName, EKeyPointType>& InKeyPointTypes)
 {
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return;
+	}
 	// We only commit Custom type keypoints which are user defined
 	FMetaHumanCharacterTargetKeyPoints UserKeyPointsOnly;
 
@@ -7476,8 +7567,17 @@ void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(TNotNull<UMet
 	InMetaHumanCharacter->MarkPackageDirty();
 }
 
-TMap<FName, int32> UMetaHumanCharacterEditorSubsystem::GetPresetBodyKeyPoints(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+TMap<FName, int32> UMetaHumanCharacterEditorSubsystem::GetPresetBodyKeyPoints(const UMetaHumanCharacter* InCharacter) const
 {
+	if (!IsValid(InCharacter))
+	{
+		return TMap<FName, int32>();
+	}
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetPresetBodyKeyPoints: character {Character} is not added for editing", InCharacter->GetName());
+		return TMap<FName, int32>();
+	}
 	TMap<FName, int32> PresetKeyPoints;
 
 	// Get character data from map
@@ -7501,6 +7601,58 @@ void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshTrackingResults(TNotNul
 	InMetaHumanCharacter->MarkPackageDirty();
 }
 
+
+
+
+bool UMetaHumanCharacterEditorSubsystem::ConformToTargetMeshes(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return false;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformToTargetMeshes: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return false;
+	}
+	return ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*>(InMetaHumanCharacter), InTargetMeshKey, InConformTargetParams, /*bBlocking=*/true);
+}
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConformingFromTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetMeshForBodyConformingFromTemplate: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return EImportErrorCode::InvalidInputData;
+	}
+	return GetMeshForBodyConforming(InMetaHumanCharacter, InBodyTemplateMesh, InHeadTemplateMesh, bInMatchVerticesByUVs, OutVertices);
+}
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConformingFromTemplate(USkeletalMesh* InTemplateMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
+{
+	OutJointWorldTranslations.Empty();
+	OutJointRotations.Empty();
+	return GetJointsForBodyConforming(InTemplateMesh, OutJointWorldTranslations, OutJointRotations);
+}
+
+bool UMetaHumanCharacterEditorSubsystem::ConformBodyToTarget(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return false;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformBodyToTarget: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return false;
+	}
+	return ConformBody(InMetaHumanCharacter, InVertices, InJointRotations, bRepose, bEstimateJointsFromMesh);
+}
+
 bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)
 {
 	TArray<FVector3f> Vertices, JointRotations;
@@ -7520,7 +7672,12 @@ bool UMetaHumanCharacterEditorSubsystem::SetBodyJoints(UMetaHumanCharacter* InMe
 {
 	if (!IsValid(InMetaHumanCharacter))
 	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyJointTranslations called with invalid character");
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyJoints called with invalid character");
+		return false;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyJoints: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
 		return false;
 	}
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
@@ -7540,6 +7697,11 @@ bool UMetaHumanCharacterEditorSubsystem::SetBodyMesh(UMetaHumanCharacter* InMeta
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyMesh called with invalid character");
 		return false;
 	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyMesh: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return false;
+	}
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
 	if (BodyState->SetMesh(InVertices, bRepositionHelperJoints))
 	{
@@ -7548,6 +7710,7 @@ bool UMetaHumanCharacterEditorSubsystem::SetBodyMesh(UMetaHumanCharacter* InMeta
 	}
 	return false;
 }
+
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna)
 {
@@ -7600,5 +7763,40 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(TNotNull
 
 	return ErrorCode;
 }
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(UMetaHumanCharacter* InMetaHumanCharacter, const FString& InBodyDnaFilePath, const FString& InHeadDnaFilePath)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ImportBodyWholeRig: character {Character} is not added for editing", InMetaHumanCharacter->GetName());
+		return EImportErrorCode::InvalidInputData;
+	}
+
+	TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromFile(InBodyDnaFilePath, EDNADataLayer::All);
+	EImportErrorCode ErrorCode = EImportErrorCode::Success;
+	if (!BodyDNAReader.IsValid())
+	{
+		ErrorCode = EImportErrorCode::InvalidInputData;
+	}
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		TSharedPtr<IDNAReader> HeadDNAReader;
+		if (!InHeadDnaFilePath.IsEmpty())
+		{
+			HeadDNAReader = ReadDNAFromFile(InHeadDnaFilePath, EDNADataLayer::All);
+			if (!HeadDNAReader.IsValid())
+			{
+				return EImportErrorCode::InvalidInputData;
+			}
+		}
+		ErrorCode = ImportBodyWholeRig(InMetaHumanCharacter, BodyDNAReader.ToSharedRef(), HeadDNAReader);
+	}
+	return ErrorCode;
+}
+
 
 #undef LOCTEXT_NAMESPACE

@@ -11,8 +11,8 @@
 
 #include "MetaHumanConformTargetParams.generated.h"
 
-UENUM()
-enum class ETargetPartsType
+UENUM(BlueprintType)
+enum class ETargetPartsType : uint8
 {
 	Combined,
 	BodyOnly,
@@ -20,93 +20,93 @@ enum class ETargetPartsType
 	HeadAndBody
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FTrackingPoints
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TArray<FVector2D> TrackingPoints;
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FConformTargetMesh
 {
 	GENERATED_BODY();
 	
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	ETargetPartsType TargetPartsType = ETargetPartsType::Combined;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TArray<FVector3f> BodyVertices;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TArray<int32> BodyVertexIndices;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TArray<FVector3f> BodyJointRotations;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TArray<FVector3f> HeadVertices;
 	
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TArray<int32> HeadVertexIndices;
 };
 
 /**
 * Struct to contain parameters used to conform to a target
 */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FConformTargetParams
 {
 	GENERATED_BODY();
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FConformTargetMesh ConformTargetMesh;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TMap<int32, FVector3f> KeyPointTargets;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TMap<FString, FTrackingPoints> CurveTrackingPoints;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FMinimalViewInfo CameraViewInfo;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FIntPoint ImageSize = FIntPoint::ZeroValue;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	bool bEstimateBodyJointsFromMesh = false;
 	
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TArray<float> StartingHeadModelCoefficients;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	bool bAutoSolve = false;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FBodyConformSolveSettings BodyConformSolveSettings;
 };
 
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FRefinementTargetParams
 {
 	GENERATED_BODY();
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FConformTargetMesh ConformTargetMesh;
 	
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TMap<FString, FTrackingPoints> CurveTrackingPoints;
 	
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FMinimalViewInfo CameraViewInfo;
 	
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FIntPoint ImageSize = FIntPoint::ZeroValue;
 	
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FRefinementSettings RefinementSettings;
 };
