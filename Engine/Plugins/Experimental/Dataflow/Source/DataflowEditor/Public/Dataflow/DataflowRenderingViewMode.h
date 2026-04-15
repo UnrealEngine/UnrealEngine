@@ -36,6 +36,7 @@ namespace UE::Dataflow
 		virtual FText GetTooltipText() const = 0;
 		virtual ELevelViewportType GetViewportType() const = 0;
 		virtual FRotator GetViewportOrientation() const { return FRotator::ZeroRotator; }
+		virtual bool CanDisplayGizmo() const { return false; }
 		
 		DATAFLOWEDITOR_API bool IsPerspective() const;
 	};
@@ -78,6 +79,7 @@ namespace UE::Dataflow
 		DATAFLOWEDITOR_API virtual FText GetButtonText() const override;
 		DATAFLOWEDITOR_API virtual FText GetTooltipText() const override;
 		DATAFLOWEDITOR_API virtual FRotator GetViewportOrientation() const override;
+		DATAFLOWEDITOR_API virtual bool CanDisplayGizmo() const { return true; }
 	};
 
 	// UV view mode (same as 2D but with a different name and button text)
