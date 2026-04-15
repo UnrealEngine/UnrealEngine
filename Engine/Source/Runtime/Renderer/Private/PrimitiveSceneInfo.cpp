@@ -1015,6 +1015,11 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 							LoadLumenCardPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline, MaterialSectionData.TriangleShadingAsyncPSOCompilationEvents);
 							break;
 						}
+						case ENaniteMeshPass::MaterialCache:
+						{
+							LoadMaterialCacheNaniteShadingPipeline(*Scene, NaniteProxy, MaterialSection, TriangleShadingPipeline);
+							break;
+						}
 					}
 				}
 			}

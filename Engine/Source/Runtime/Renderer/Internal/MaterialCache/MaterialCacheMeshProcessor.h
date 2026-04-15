@@ -73,6 +73,14 @@ bool CreateMaterialCacheStaticLayerDrawCommand(
 	FMaterialCacheMeshDrawCommand& OutMeshCommand
 );
 
+/** Load a Nanite shading pipeline for the material cache pass, for shading bin registration */
+bool LoadMaterialCacheNaniteShadingPipeline(
+	const FScene& Scene,
+	const Nanite::FSceneProxyBase* SceneProxy,
+	const Nanite::FSceneProxyBase::FMaterialSection& Section,
+	FNaniteShadingPipeline& ShadingPipeline
+);
+
 /** Create a compute shading command with a layer material */
 template<typename T>
 extern bool CreateMaterialCacheComputeLayerShadingCommand(

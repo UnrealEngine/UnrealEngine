@@ -170,7 +170,6 @@ bool LoadMaterialCacheNaniteShadingPipeline(
 	const FScene& Scene,
 	const Nanite::FSceneProxyBase* SceneProxy,
 	const Nanite::FSceneProxyBase::FMaterialSection& Section,
-	uint32 ShaderTagIndex,
 	FNaniteShadingPipeline& ShadingPipeline)
 {
 	const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
@@ -198,11 +197,11 @@ bool LoadMaterialCacheNaniteShadingPipeline(
 
 	TShaderRef<FMaterialCacheNaniteShadeCS> ShadeCS;
 	
-	if (!LoadShadingMaterial(FeatureLevel, MaterialProxy, NaniteVertexFactoryType, ShaderTagIndex, ShadeCS))
+	if (!LoadShadingMaterial(FeatureLevel, MaterialProxy, NaniteVertexFactoryType, 0, ShadeCS))
 	{
 		MaterialProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 
-		if (!LoadShadingMaterial(FeatureLevel, MaterialProxy, NaniteVertexFactoryType, ShaderTagIndex, ShadeCS))
+		if (!LoadShadingMaterial(FeatureLevel, MaterialProxy, NaniteVertexFactoryType, 0, ShadeCS))
 		{
 			return false;
 		}
@@ -228,6 +227,7 @@ bool LoadMaterialCacheNaniteShadingPipeline(
 	);
 
 	ShadingPipeline.ShaderBindingsHash = ShadingPipeline.ShaderBindings->GetDynamicInstancingHash();
+	ShadingPipeline.MaterialUB = MaterialProxy->UniformExpressionCache[FeatureLevel].UniformBuffer;
 	return true;
 }
 
