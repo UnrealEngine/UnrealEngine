@@ -9,6 +9,8 @@
 #include "IoStoreReaderAdapter.h"
 #include "IoStoreReaderZenBuild.h"
 #include "Containers/Ticker.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SComboBox.h"
@@ -54,11 +56,26 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 	GraphViewModeOptions.Add(MakeShared<FString>(TEXT("All Assets")));
 	GraphViewModeOptions.Add(MakeShared<FString>(TEXT("Container Dependencies")));
 
+	// Build file menu bar
+	FMenuBarBuilder MenuBarBuilder(nullptr);
+	MenuBarBuilder.AddPullDownMenu(
+		LOCTEXT("FileMenu", "File"),
+		LOCTEXT("FileMenuTooltip", "File operations"),
+		FNewMenuDelegate::CreateSP(this, &SIoStoreDependencyViewer::MakeFileMenu));
+	TSharedRef<SWidget> MenuBarWidget = MenuBarBuilder.MakeWidget();
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
 
-		// Menu bar
+		// File menu bar
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			MenuBarWidget
+		]
+
+		// Toolbar
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(2.0f)
@@ -669,155 +686,87 @@ FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
 
 	if (bOpened && OutFiles.Num() > 0)
 	{
-		FString DownloadIniPath = OutFiles[0];
-		UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading cloud build from: %ls", *DownloadIniPath);
-
-		// Read the download.ini file
-		FConfigFile DownloadConfig;
-		DownloadConfig.Read(DownloadIniPath);
-
-		FString ConfigNamespace, ConfigBucket, ConfigBuildId, ConfigHost;
-		FString ConfigBuildName, ConfigChangelist, ConfigPlatforms;
-		FString PartialDownloadsEnabled;
-
-		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Namespace"), ConfigNamespace);
-		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BucketId"), ConfigBucket);
-		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BuildId"), ConfigBuildId);
-		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Host"), ConfigHost);
-		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BuildName"), ConfigBuildName);
-		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Changelist"), ConfigChangelist);
-		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Platforms"), ConfigPlatforms);
-		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("PartialDownloadsEnabled"), PartialDownloadsEnabled);
-
-		// Verify we have the required info
-		if (ConfigNamespace.IsEmpty() || ConfigBucket.IsEmpty() || ConfigBuildId.IsEmpty())
+		IoStoreConfig::FCloudBuildConfig Config;
+		if (IoStoreConfig::ParseDownloadIni(OutFiles[0], Config))
 		{
-			UE_LOGF(LogIoStoreDependencyViewer, Error, "download.ini is missing required cloud build information");
-			StatusText->SetText(LOCTEXT("InvalidDownloadIni", "Invalid download.ini - missing build information"));
-			return FReply::Handled();
-		}
-
-		bool bIsPartialDownload = PartialDownloadsEnabled.Equals(TEXT("true"), ESearchCase::IgnoreCase);
-		FString SelectedDirectory = FPaths::GetPath(DownloadIniPath);
-
-		// Verify .utoc files exist
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		TArray<FString> UtocFiles;
-		PlatformFile.FindFilesRecursively(UtocFiles, *SelectedDirectory, TEXT(".utoc"));
-
-		if (UtocFiles.Num() == 0)
-		{
-			UE_LOGF(LogIoStoreDependencyViewer, Error, "No .utoc files found in directory: %ls", *SelectedDirectory);
-			StatusText->SetText(LOCTEXT("NoTocFilesInCloudBuild", "No .utoc files found in cloud build directory"));
-			return FReply::Handled();
-		}
-
-		// Clear all data before loading
-		ClearAllData();
-
-		// Try to load crypto.json from configured search paths (for encrypted builds)
-		if (!ConfigBuildName.IsEmpty() && !ConfigPlatforms.IsEmpty())
-		{
-			// Parse CL number from build name (e.g., "Fortnite-Main-CL-12345" → "12345")
-			FString ChangelistNumber = IoStoreConfig::ParseChangelistFromBuildName(ConfigBuildName);
-			if (ChangelistNumber.IsEmpty())
-			{
-				// Fallback to ConfigChangelist if parsing fails (may be commit hash)
-				ChangelistNumber = ConfigChangelist;
-			}
-
-			TArray<FString> Platforms;
-			ConfigPlatforms.ParseIntoArray(Platforms, TEXT(","));
-			for (FString& Platform : Platforms)
-			{
-				Platform.TrimStartAndEndInline();
-				TMap<FString, FString> TemplateVars;
-				TemplateVars.Add(TEXT("buildname"), ConfigBuildName);
-				TemplateVars.Add(TEXT("branchname"), IoStoreConfig::ParseBranchFromBuildName(ConfigBuildName));
-				TemplateVars.Add(TEXT("cl"), ChangelistNumber);
-				TemplateVars.Add(TEXT("platform"), Platform);
-				IoStoreConfig::TryLoadCryptoJsonFromSearchPaths(TemplateVars, SelectedDirectory);
-			}
-		}
-
-		if (bIsPartialDownload)
-		{
-			UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading partial download: %ls/%ls/%ls",
-				*ConfigNamespace, *ConfigBucket, *ConfigBuildId);
-
-			// Delete PartCache directory for fresh start
-			FString PartCacheDir = FPaths::Combine(SelectedDirectory, TEXT("PartCache"));
-			if (FPaths::DirectoryExists(PartCacheDir))
-			{
-				if (PlatformFile.DeleteDirectoryRecursively(*PartCacheDir))
-				{
-					UE_LOGF(LogIoStoreDependencyViewer, Display, "Cleaned up PartCache directory: %ls", *PartCacheDir);
-				}
-				else
-				{
-					UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to delete PartCache directory: %ls", *PartCacheDir);
-				}
-			}
-
-			// Find and validate zen.exe and OidcToken.exe
-			FString LocalZenExePath;
-			FString LocalOidcExePath;
-
-			IoStoreConfig::FindZenExePath(LocalZenExePath);
-			if (!IoStoreConfig::ValidateZenExe(LocalZenExePath, true))
-			{
-				return FReply::Handled();
-			}
-
-			IoStoreConfig::FindOidcTokenExePath(LocalOidcExePath, LocalZenExePath);
-			IoStoreConfig::ValidateOidcTokenExe(LocalOidcExePath, true);
-
-			// Configure cloud build parameters
-			UE_LOGF(LogIoStoreDependencyViewer, Display, "Configuring zen reader for partial downloads");
-			UE_LOGF(LogIoStoreDependencyViewer, Display, "  zen.exe: %ls", *LocalZenExePath);
-			UE_LOGF(LogIoStoreDependencyViewer, Display, "  OidcToken.exe: %ls", *LocalOidcExePath);
-
-			SetCloudBuildParameters(
-				LocalZenExePath,
-				LocalOidcExePath,
-				ConfigNamespace,
-				ConfigBucket,
-				ConfigBuildId,
-				ConfigHost,
-				SelectedDirectory,  // Base download directory
-				true  // bUsePartialDownloads
-			);
-		}
-		else
-		{
-			UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading full download: %ls/%ls/%ls",
-				*ConfigNamespace, *ConfigBucket, *ConfigBuildId);
-		}
-
-		// LoadFromDirectory is synchronous with modal progress dialog
-		if (LoadFromDirectory(SelectedDirectory))
-		{
-			if (bIsPartialDownload)
-			{
-				LoadedBuildSource = FString::Printf(TEXT("Cloud: %s/%s/%s"), *ConfigNamespace, *ConfigBucket, *ConfigBuildId);
-				StatusText->SetText(FText::FromString(FString::Printf(TEXT("Loaded: %s/%s/%s (%d assets)"),
-					*ConfigNamespace, *ConfigBucket, *ConfigBuildId, AllAssets.Num())));
-			}
-			else
-			{
-				LoadedBuildSource = FString::Printf(TEXT("Cloud (full download): %s/%s/%s"), *ConfigNamespace, *ConfigBucket, *ConfigBuildId);
-				StatusText->SetText(FText::FromString(FString::Printf(TEXT("Loaded: %s/%s/%s (%d assets)"),
-					*ConfigNamespace, *ConfigBucket, *ConfigBuildId, AllAssets.Num())));
-			}
-		}
-		else
-		{
-			LoadedBuildSource.Empty();
-			StatusText->SetText(LOCTEXT("LoadFailed", "Failed to load IoStore containers"));
+			LoadCloudBuild(Config);
 		}
 	}
 
 	return FReply::Handled();
+}
+
+bool SIoStoreDependencyViewer::LoadCloudBuild(const IoStoreConfig::FCloudBuildConfig& Config)
+{
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading cloud build: %ls/%ls/%ls from %ls",
+		*Config.Namespace, *Config.BucketId, *Config.BuildId, *Config.DownloadDirectory);
+
+	// Verify .utoc files exist
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	TArray<FString> UtocFiles;
+	PlatformFile.FindFilesRecursively(UtocFiles, *Config.DownloadDirectory, TEXT(".utoc"));
+
+	if (UtocFiles.Num() == 0)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "No .utoc files found in directory: %ls", *Config.DownloadDirectory);
+		StatusText->SetText(LOCTEXT("NoTocFilesInCloudBuild", "No .utoc files found in cloud build directory"));
+		return false;
+	}
+
+	// Clear all data before loading
+	ClearAllData();
+
+	// Load encryption keys for encrypted builds
+	IoStoreConfig::LoadCryptoKeysForBuild(Config);
+
+	if (Config.bPartialDownload)
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading partial download: %ls/%ls/%ls",
+			*Config.Namespace, *Config.BucketId, *Config.BuildId);
+
+		// Delete PartCache directory for fresh start
+		FString PartCacheDir = FPaths::Combine(Config.DownloadDirectory, TEXT("PartCache"));
+		if (FPaths::DirectoryExists(PartCacheDir))
+		{
+			if (PlatformFile.DeleteDirectoryRecursively(*PartCacheDir))
+			{
+				UE_LOGF(LogIoStoreDependencyViewer, Display, "Cleaned up PartCache directory: %ls", *PartCacheDir);
+			}
+		}
+
+		// Find and validate zen.exe and OidcToken.exe
+		FString LocalZenExePath;
+		FString LocalOidcExePath;
+		IoStoreConfig::FindZenExePath(LocalZenExePath);
+		if (!IoStoreConfig::ValidateZenExe(LocalZenExePath, true))
+		{
+			return false;
+		}
+		IoStoreConfig::FindOidcTokenExePath(LocalOidcExePath, LocalZenExePath);
+		IoStoreConfig::ValidateOidcTokenExe(LocalOidcExePath, true);
+
+		SetCloudBuildParameters(
+			LocalZenExePath, LocalOidcExePath,
+			Config.Namespace, Config.BucketId, Config.BuildId,
+			Config.Host, Config.DownloadDirectory, true);
+	}
+	else
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading full download: %ls/%ls/%ls",
+			*Config.Namespace, *Config.BucketId, *Config.BuildId);
+	}
+
+	if (LoadFromDirectory(Config.DownloadDirectory))
+	{
+		LoadedBuildSource = FString::Printf(TEXT("Cloud: %s/%s/%s"), *Config.Namespace, *Config.BucketId, *Config.BuildId);
+		StatusText->SetText(FText::FromString(FString::Printf(TEXT("Loaded: %s/%s/%s (%d assets)"),
+			*Config.Namespace, *Config.BucketId, *Config.BuildId, AllAssets.Num())));
+		return true;
+	}
+
+	LoadedBuildSource.Empty();
+	StatusText->SetText(LOCTEXT("LoadFailed", "Failed to load IoStore containers"));
+	return false;
 }
 
 void SIoStoreDependencyViewer::ClearAllData()
@@ -900,31 +849,6 @@ void SIoStoreDependencyViewer::ClearAllData()
 	}
 }
 
-bool SIoStoreDependencyViewer::LoadFromDirectory(const FString& DirectoryPath)
-{
-	if (!FPaths::DirectoryExists(DirectoryPath))
-	{
-		UE_LOGF(LogIoStoreDependencyViewer, Error, "Directory does not exist: %ls", *DirectoryPath);
-		return false;
-	}
-
-	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading IoStore containers from: %ls", *DirectoryPath);
-
-	// Note: ClearAllData() is called by each caller before LoadFromDirectory()
-	// This allows cloud download path to set parameters before loading
-
-	// Load .umeta files first for filename resolution
-	LoadMetaData(DirectoryPath);
-
-	// Load standard .utoc containers (shows progress dialog internally)
-	// This now also loads on-demand containers and updates the asset list before closing
-	LoadAllContainersWithProgress(DirectoryPath);
-
-	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loaded %d total assets/chunks", AllAssets.Num());
-
-	return AllAssets.Num() > 0;
-}
-
 bool SIoStoreDependencyViewer::LoadMetaData(const FString& DirectoryPath)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -981,6 +905,8 @@ namespace
 		{}
 	};
 
+	// FLoadingProgressCallbacks is declared in SIoStoreDependencyViewer.h
+
 	/** Helper class to manage progress dialog and UI updates during container loading */
 	class FContainerLoadingProgress
 	{
@@ -998,7 +924,6 @@ namespace
 				.SupportsMinimize(false)
 				.IsTopmostWindow(true);
 
-			// Set window closed handler to prevent WaitForUserToClose() from hanging
 			ProgressWindow->SetOnWindowClosed(FOnWindowClosed::CreateLambda([this](const TSharedRef<SWindow>&)
 			{
 				bUserRequestedClose = true;
@@ -1006,7 +931,6 @@ namespace
 
 			ProgressWindow->SetContent(
 				SNew(SVerticalBox)
-				// Progress text
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.Padding(20.0f, 20.0f, 20.0f, 10.0f)
@@ -1016,7 +940,6 @@ namespace
 					SAssignNew(ProgressText, STextBlock)
 					.Text(FText::FromString(FString::Printf(TEXT("Loading 0/%d containers (0 active)..."), TotalContainers)))
 				]
-				// Error/status list (scrollable)
 				+ SVerticalBox::Slot()
 				.FillHeight(1.0f)
 				.Padding(20.0f, 0.0f, 20.0f, 10.0f)
@@ -1034,7 +957,6 @@ namespace
 						]
 					]
 				]
-				// OK button (initially disabled)
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.Padding(20.0f, 0.0f, 20.0f, 20.0f)
@@ -1267,7 +1189,76 @@ namespace
 	};
 }
 
-bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& DirectoryPath)
+FLoadingProgressCallbacks FLoadingProgressCallbacks::CreateConsoleCallbacks()
+{
+	FLoadingProgressCallbacks Callbacks;
+	Callbacks.OnProgressText = [](const FString& Text) {
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "[Progress] %ls", *Text);
+	};
+	Callbacks.OnError = [](const FString& Container, const FString& Msg) {
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "[%ls] %ls", *Container, *Msg);
+	};
+	Callbacks.OnWarning = [](const FString& Container, const FString& Msg) {
+		UE_LOGF(LogIoStoreDependencyViewer, Warning, "[%ls] %ls", *Container, *Msg);
+	};
+	Callbacks.OnStatusMessage = [](const FString& Msg) {
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "[Status] %ls", *Msg);
+	};
+	Callbacks.OnTick = []() {
+		FPlatformProcess::Sleep(0.016f);
+	};
+	Callbacks.OnLoadComplete = nullptr;  // No wait in headless mode
+	return Callbacks;
+}
+
+bool SIoStoreDependencyViewer::LoadFromDirectory(const FString& DirectoryPath)
+{
+	if (!FPaths::DirectoryExists(DirectoryPath))
+	{
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Directory does not exist: %ls", *DirectoryPath);
+		return false;
+	}
+
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading IoStore containers from: %ls", *DirectoryPath);
+
+	// Note: ClearAllData() is called by each caller before LoadFromDirectory()
+	// This allows cloud download path to set parameters before loading
+
+	// Load .umeta files first for filename resolution
+	LoadMetaData(DirectoryPath);
+
+	// Create appropriate callbacks based on mode (GUI vs CLI/script)
+	if (bIsRunningScript)
+	{
+		// CLI/script mode: log to console
+		FLoadingProgressCallbacks Callbacks = FLoadingProgressCallbacks::CreateConsoleCallbacks();
+		LoadAllContainersWithProgress(DirectoryPath, Callbacks);
+	}
+	else
+	{
+		// GUI mode: create Slate progress dialog and wrap its methods into callbacks
+		FContainerLoadingProgress ProgressDialog(1);  // Count is cosmetic; actual progress text comes from LoadAllContainersWithProgress
+		FLoadingProgressCallbacks Callbacks;
+		Callbacks.OnProgressText = [&ProgressDialog](const FString& Text) { ProgressDialog.SetProgressText(Text); };
+		Callbacks.OnError = [&ProgressDialog](const FString& Container, const FString& Msg) { ProgressDialog.AddError(Container, Msg); };
+		Callbacks.OnWarning = [&ProgressDialog](const FString& Container, const FString& Msg) { ProgressDialog.AddWarning(Container, Msg); };
+		Callbacks.OnStatusMessage = [&ProgressDialog](const FString& Msg) { ProgressDialog.AddStatusMessage(Msg); };
+		Callbacks.OnTick = [&ProgressDialog]() { ProgressDialog.TickUI(); };
+		Callbacks.OnLoadComplete = [&ProgressDialog]()
+		{
+			ProgressDialog.SetFinished();
+			ProgressDialog.UpdateDisplay(0, 0);  // Force final UI update to enable OK button
+			ProgressDialog.WaitForUserToClose();
+		};
+		LoadAllContainersWithProgress(DirectoryPath, Callbacks);
+	}
+
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loaded %d total assets/chunks", AllAssets.Num());
+
+	return AllAssets.Num() > 0;
+}
+
+bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& DirectoryPath, const FLoadingProgressCallbacks& Callbacks)
 {
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
@@ -1367,8 +1358,10 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	bool bKeysLoaded = IoStoreConfig::LoadEncryptionKeysFromDirectory(DirectoryPath, EncryptionKeys);
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loaded %d encryption key(s) from crypto.json", EncryptionKeys.Num());
 
-	// Create progress dialog helper (even if TotalTocs is 0, we still need it for on-demand containers)
-	FContainerLoadingProgress Progress(TotalTocs > 0 ? TotalTocs : 1);
+	// Track error count locally for progress reporting
+	int32 ErrorCount = 0;
+	int32 WarningCount = 0;
+	FCriticalSection ErrorCountLock;
 
 	// Only load .utoc files if we have any after filtering
 	if (TotalTocs > 0)
@@ -1381,23 +1374,37 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	int32 NextTocIndex = 0;
 
 	// Lambda to create a task for loading a container
-	auto CreateLoadTask = [this, &DirectoryPath, &AdaptersLock, &Progress, &EncryptionKeys](const FString& TocFile) -> UE::Tasks::FTask
+	auto CreateLoadTask = [this, &DirectoryPath, &AdaptersLock, &Callbacks, &EncryptionKeys, &ErrorCount, &WarningCount, &ErrorCountLock](const FString& TocFile) -> UE::Tasks::FTask
 	{
-		return UE::Tasks::Launch(TEXT("LoadContainer"), [this, TocFile, DirectoryPath, &AdaptersLock, &Progress, EncryptionKeys]()
+		return UE::Tasks::Launch(TEXT("LoadContainer"), [this, TocFile, DirectoryPath, &AdaptersLock, &Callbacks, EncryptionKeys, &ErrorCount, &WarningCount, &ErrorCountLock]()
 		{
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 			FString ContainerName = FPaths::GetBaseFilename(TocFile);
 
 			// Helper lambda to report errors
-			auto ReportError = [&Progress, &ContainerName](const FString& ErrorMsg)
+			auto ReportError = [&Callbacks, &ContainerName, &ErrorCount, &ErrorCountLock](const FString& ErrorMsg)
 			{
-				Progress.AddError(ContainerName, ErrorMsg);
+				{
+					FScopeLock Lock(&ErrorCountLock);
+					ErrorCount++;
+				}
+				if (Callbacks.OnError)
+				{
+					Callbacks.OnError(ContainerName, ErrorMsg);
+				}
 			};
 
 			// Helper lambda to report warnings
-			auto ReportWarning = [&Progress, &ContainerName](const FString& WarningMsg)
+			auto ReportWarning = [&Callbacks, &ContainerName, &WarningCount, &ErrorCountLock](const FString& WarningMsg)
 			{
-				Progress.AddWarning(ContainerName, WarningMsg);
+				{
+					FScopeLock Lock(&ErrorCountLock);
+					WarningCount++;
+				}
+				if (Callbacks.OnWarning)
+				{
+					Callbacks.OnWarning(ContainerName, WarningMsg);
+				}
 			};
 
 			UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading container: %ls", *TocFile);
@@ -1558,53 +1565,71 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 				return true; // Continue enumeration
 			});
 
-		// Try to load and parse the container header for package dependencies
+		// Try to load and parse the container header for package dependencies (with retries)
 		FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(Adapter->GetContainerId().Value(), 0, EIoChunkType::ContainerHeader);
-		TIoStatusOr<FIoBuffer> HeaderBuffer = Adapter->Read(ContainerHeaderChunkId, FIoReadOptions());
-		if (HeaderBuffer.IsOk())
+		constexpr int32 MaxHeaderRetries = 3;
+		bool bHeaderLoaded = false;
+
+		for (int32 Retry = 0; Retry < MaxHeaderRetries && !bHeaderLoaded; ++Retry)
 		{
-			FIoContainerHeader Header;
-			FMemoryReaderView HeaderReader(HeaderBuffer.ValueOrDie().GetView());
-			HeaderReader << Header;
-
-			// Load soft package references if they exist
-			// The default serialization skips them, so we need to manually seek and load
-			if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError() && Header.SoftPackageReferencesSerialInfo.Size > 0)
+			if (Retry > 0)
 			{
-				// Check for integer overflow in offset + size calculation
-				const int64 Offset64 = Header.SoftPackageReferencesSerialInfo.Offset;
-				const int64 Size64 = Header.SoftPackageReferencesSerialInfo.Size;
-				const int64 EndOffset = Offset64 + Size64;
-				if (Offset64 >= 0 && Size64 > 0 && EndOffset >= Offset64 && EndOffset <= HeaderReader.TotalSize())
-				{
-					HeaderReader.Seek(Header.SoftPackageReferencesSerialInfo.Offset);
-					HeaderReader << Header.SoftPackageReferences;
-
-					if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError())
-					{
-						UE_LOGF(LogIoStoreDependencyViewer, Display, "  Loaded soft package references: %d packages",
-							Header.SoftPackageReferences.PackageIds.Num());
-					}
-				}
+				UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Retrying container header read for %ls (attempt %d/%d)",
+					*ContainerName, Retry + 1, MaxHeaderRetries);
+				FPlatformProcess::Sleep(1.0f);  // Brief pause before retry
 			}
 
-			// Only process header if serialization succeeded
-			if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError())
+			TIoStatusOr<FIoBuffer> HeaderBuffer = Adapter->Read(ContainerHeaderChunkId, FIoReadOptions());
+			if (HeaderBuffer.IsOk())
 			{
-				// Thread-safe processing (modifies PackageIdToAsset and dependency maps)
-				FScopeLock Lock(&SharedDataLock);
-				ProcessContainerHeader(Header, ContainerName);
-				UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages", Header.PackageIds.Num());
+				FIoContainerHeader Header;
+				FMemoryReaderView HeaderReader(HeaderBuffer.ValueOrDie().GetView());
+				HeaderReader << Header;
+
+				// Load soft package references if they exist
+				if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError() && Header.SoftPackageReferencesSerialInfo.Size > 0)
+				{
+					const int64 Offset64 = Header.SoftPackageReferencesSerialInfo.Offset;
+					const int64 Size64 = Header.SoftPackageReferencesSerialInfo.Size;
+					const int64 EndOffset = Offset64 + Size64;
+					if (Offset64 >= 0 && Size64 > 0 && EndOffset >= Offset64 && EndOffset <= HeaderReader.TotalSize())
+					{
+						HeaderReader.Seek(Header.SoftPackageReferencesSerialInfo.Offset);
+						HeaderReader << Header.SoftPackageReferences;
+
+						if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError())
+						{
+							UE_LOGF(LogIoStoreDependencyViewer, Display, "  Loaded soft package references: %d packages",
+								Header.SoftPackageReferences.PackageIds.Num());
+						}
+					}
+				}
+
+				if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError())
+				{
+					FScopeLock Lock(&SharedDataLock);
+					ProcessContainerHeader(Header, ContainerName);
+					UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages", Header.PackageIds.Num());
+					bHeaderLoaded = true;
+				}
+				else
+				{
+					UE_LOGF(LogIoStoreDependencyViewer, Error, "    Failed to deserialize container header for %ls", *ContainerName);
+				}
 			}
 			else
 			{
-				UE_LOGF(LogIoStoreDependencyViewer, Error, "    Failed to deserialize container header for %ls", *ContainerName);
+				UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Failed to read container header for %ls (attempt %d/%d): %ls",
+					*ContainerName, Retry + 1, MaxHeaderRetries, *HeaderBuffer.Status().ToString());
 			}
 		}
-		else
+
+		if (!bHeaderLoaded)
 		{
-			UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Failed to read container header for %ls: %ls",
-				*ContainerName, *HeaderBuffer.Status().ToString());
+			FString ErrorMsg = FString::Printf(TEXT("Failed to load container header for %s after %d attempts. Dependency data will be missing for this container."),
+				*ContainerName, MaxHeaderRetries);
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "%ls", *ErrorMsg);
+			ReportError(ErrorMsg);
 		}
 
 		// Thread-safe add to shared adapters array
@@ -1641,7 +1666,31 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 
 		// Update UI with current progress and errors
 		int32 CompletedCount = AllContainerTasks.Num() - ActiveTasks.Num();
-		Progress.UpdateDisplay(CompletedCount, ActiveTasks.Num());
+		{
+			FString StatusSuffix;
+			{
+				FScopeLock Lock(&ErrorCountLock);
+				if (ErrorCount > 0 && WarningCount > 0)
+				{
+					StatusSuffix = FString::Printf(TEXT(", %d errors, %d warnings"), ErrorCount, WarningCount);
+				}
+				else if (ErrorCount > 0)
+				{
+					StatusSuffix = FString::Printf(TEXT(", %d errors"), ErrorCount);
+				}
+				else if (WarningCount > 0)
+				{
+					StatusSuffix = FString::Printf(TEXT(", %d warnings"), WarningCount);
+				}
+			}
+			if (Callbacks.OnProgressText)
+			{
+				Callbacks.OnProgressText(FString::Printf(
+					TEXT("Loading %d/%d containers (%d active%s)..."),
+					CompletedCount, TotalTocs, ActiveTasks.Num(), *StatusSuffix));
+			}
+		}
+		if (Callbacks.OnTick) { Callbacks.OnTick(); }
 
 		// Small sleep to prevent tight loop burning CPU
 		FPlatformProcess::Sleep(0.016f);  // ~60 FPS
@@ -1650,33 +1699,58 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	// Wait for all tasks to complete their work (with UI updates)
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Waiting for all %d container tasks to complete...", AllContainerTasks.Num());
 
-	Progress.SetProgressText(FString::Printf(TEXT("Finalizing %d containers..."), TotalTocs));
-	Progress.TickUI();
-
-	while (!Progress.AreAllTasksComplete(AllContainerTasks))
+	if (Callbacks.OnProgressText)
 	{
-		Progress.TickUI();
+		Callbacks.OnProgressText(FString::Printf(TEXT("Finalizing %d containers..."), TotalTocs));
+	}
+	if (Callbacks.OnTick) { Callbacks.OnTick(); }
+
+	// Inline task completion check (replaces Progress.AreAllTasksComplete)
+	auto AreAllTasksComplete = [](const TArray<UE::Tasks::FTask>& Tasks) -> bool
+	{
+		for (const UE::Tasks::FTask& Task : Tasks)
+		{
+			if (!Task.IsCompleted())
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+
+	while (!AreAllTasksComplete(AllContainerTasks))
+	{
+		if (Callbacks.OnTick) { Callbacks.OnTick(); }
 		FPlatformProcess::Sleep(0.016f);
 	}
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "All container tasks completed. Total assets loaded: %d", AllAssets.Num());
 
 	// All tasks launched and completed - add completion status
-	if (Progress.GetErrorCount() == 0)
+	if (ErrorCount == 0)
 	{
-		Progress.AddStatusMessage(TEXT("All containers loaded successfully!"));
+		if (Callbacks.OnStatusMessage)
+		{
+			Callbacks.OnStatusMessage(TEXT("All containers loaded successfully!"));
+		}
 	}
 	else
 	{
-		Progress.AddStatusMessage(FString::Printf(TEXT("Loaded %d containers with %d errors."),
-			TotalTocs, Progress.GetErrorCount()));
+		if (Callbacks.OnStatusMessage)
+		{
+			Callbacks.OnStatusMessage(FString::Printf(TEXT("Loaded %d containers with %d errors."),
+				TotalTocs, ErrorCount));
+		}
 	}
 
 	// Update UI to show container loading completion
-	Progress.SetProgressText(FString::Printf(
-		TEXT("Loaded %d containers (%d errors). Resolving dependency names..."),
-		TotalTocs, Progress.GetErrorCount()));
-	Progress.TickUI();
+	if (Callbacks.OnProgressText)
+	{
+		Callbacks.OnProgressText(FString::Printf(
+			TEXT("Loaded %d containers (%d errors). Resolving dependency names..."),
+			TotalTocs, ErrorCount));
+	}
+	if (Callbacks.OnTick) { Callbacks.OnTick(); }
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "All containers loaded, resolving dependency names...");
 
@@ -1700,10 +1774,13 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 		if (ProcessedAssets % 100 == 0)
 		{
 			float ProgressPercent = TotalDeps > 0 ? (100.0f * ResolvedCount / TotalDeps) : 0.0f;
-			Progress.SetProgressText(FString::Printf(
-				TEXT("Loaded %d containers (%d errors)\nResolving names: %d/%d assets (%.1f%% resolved)"),
-				Progress.GetTotalContainers(), Progress.GetErrorCount(), ProcessedAssets, AllAssets.Num(), ProgressPercent));
-			Progress.TickUI();
+			if (Callbacks.OnProgressText)
+			{
+				Callbacks.OnProgressText(FString::Printf(
+					TEXT("Loaded %d containers (%d errors)\nResolving names: %d/%d assets (%.1f%% resolved)"),
+					TotalTocs, ErrorCount, ProcessedAssets, AllAssets.Num(), ProgressPercent));
+			}
+			if (Callbacks.OnTick) { Callbacks.OnTick(); }
 		}
 
 		// Resolve hard dependencies
@@ -1806,36 +1883,47 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 		ResolvedCount, TotalDeps, ResolvePercent);
 
 		// Add name resolution status to log
-		Progress.AddStatusMessage(FString::Printf(TEXT("Resolved %d out of %d dependency names (%.1f%%)"),
-			ResolvedCount, TotalDeps, ResolvePercent));
+		if (Callbacks.OnStatusMessage)
+		{
+			Callbacks.OnStatusMessage(FString::Printf(TEXT("Resolved %d out of %d dependency names (%.1f%%)"),
+				ResolvedCount, TotalDeps, ResolvePercent));
+		}
 	} // End of if (TotalTocs > 0) - standard container loading complete
 
 	// Load on-demand containers while dialog is still up (always called, even if no .utoc files)
-	Progress.SetProgressText(TEXT("Loading on-demand containers..."));
-	Progress.TickUI();
+	if (Callbacks.OnProgressText)
+	{
+		Callbacks.OnProgressText(TEXT("Loading on-demand containers..."));
+	}
+	if (Callbacks.OnTick) { Callbacks.OnTick(); }
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading on-demand containers...");
 	LoadOnDemandContainers(DirectoryPath, EncryptionKeys);
 
 	// Update the asset list with all loaded assets
-	Progress.SetProgressText(FString::Printf(TEXT("Updating asset list (%d assets)..."), AllAssets.Num()));
-	Progress.TickUI();
+	if (Callbacks.OnProgressText)
+	{
+		Callbacks.OnProgressText(FString::Printf(TEXT("Updating asset list (%d assets)..."), AllAssets.Num()));
+	}
+	if (Callbacks.OnTick) { Callbacks.OnTick(); }
 
 	UE_LOGF(LogIoStoreDependencyViewer, Display, "Updating asset list with %d total assets...", AllAssets.Num());
 	UpdateAssetList();
 
-	// All done - enable OK button and update final status
-	Progress.SetFinished();
-	Progress.SetProgressText(FString::Printf(
-		TEXT("Complete! Loaded %d total assets. Click OK to continue."), AllAssets.Num()));
-	Progress.UpdateDisplay(0, 0);  // Force final UI update to enable OK button
+	// All done - update final status
+	if (Callbacks.OnProgressText)
+	{
+		Callbacks.OnProgressText(FString::Printf(
+			TEXT("Complete! Loaded %d total assets."), AllAssets.Num()));
+	}
+	if (Callbacks.OnTick) { Callbacks.OnTick(); }
 
-	UE_LOGF(LogIoStoreDependencyViewer, Display, "All loading complete, waiting for user to close dialog");
-
-	// Keep window open and pump messages until user clicks OK
-	Progress.WaitForUserToClose();
-
-	UE_LOGF(LogIoStoreDependencyViewer, Display, "Container loading dialog closed");
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "All loading complete");
+	if (Callbacks.OnLoadComplete)
+	{
+		Callbacks.OnLoadComplete();
+	}
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Container loading complete");
 
 	// Clear download caches now that loading is complete to free memory
 	for (const TSharedPtr<FIoStoreReaderAdapter>& Adapter : IoStoreAdapters)
@@ -1908,9 +1996,6 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 
 			FOnDemandContainerTocView ContainerView = MaybeContainerView.ConsumeValueOrDie();
 			FString ContainerName = FString(ContainerView.Header.ContainerName());
-
-			UE_LOGF(LogIoStoreDependencyViewer, Display, "  Container: %ls (chunks: %d)",
-				*ContainerName, ContainerView.ChunkIds.Num());
 
 			// Validate parallel arrays before iteration
 			if (ContainerView.ChunkIds.Num() != ContainerView.ChunkEntries.Num())
@@ -1997,23 +2082,58 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 					if (TempStatus.IsOk())
 					{
 						FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(ContainerView.Header.ContainerId().Value(), 0, EIoChunkType::ContainerHeader);
-						TIoStatusOr<FIoBuffer> HeaderBuffer = TempZenReader->Read(ContainerHeaderChunkId, FIoReadOptions());
 
-						if (HeaderBuffer.IsOk())
+						// Retry loop for zen fetch
+						constexpr int32 MaxZenRetries = 3;
+						for (int32 Retry = 0; Retry < MaxZenRetries; ++Retry)
 						{
-							ContainerHeaderData = HeaderBuffer.ConsumeValueOrDie();
-							UE_LOGF(LogIoStoreDependencyViewer, Display, "    Successfully fetched container header (%llu bytes)", ContainerHeaderData.GetSize());
-						}
-						else
-						{
-							UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Failed to fetch container header: %ls", *HeaderBuffer.Status().ToString());
+							if (Retry > 0)
+							{
+								UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: Retrying zen container header fetch (attempt %d/%d)",
+									*ContainerName, Retry + 1, MaxZenRetries);
+								FPlatformProcess::Sleep(1.0f);
+							}
+
+							TIoStatusOr<FIoBuffer> HeaderBuffer = TempZenReader->Read(ContainerHeaderChunkId, FIoReadOptions());
+							if (HeaderBuffer.IsOk())
+							{
+								ContainerHeaderData = HeaderBuffer.ConsumeValueOrDie();
+								UE_LOGF(LogIoStoreDependencyViewer, Display, "    %ls: Successfully fetched container header via zen (%llu bytes)",
+									*ContainerName, ContainerHeaderData.GetSize());
+								break;
+							}
+							else if (Retry == MaxZenRetries - 1)
+							{
+								UE_LOGF(LogIoStoreDependencyViewer, Error, "    %ls: FAILED to fetch container header via zen after %d attempts: %ls",
+									*ContainerName, MaxZenRetries, *HeaderBuffer.Status().ToString());
+							}
+							else
+							{
+								UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: Zen fetch attempt %d failed: %ls",
+									*ContainerName, Retry + 1, *HeaderBuffer.Status().ToString());
+							}
 						}
 					}
+					else
+					{
+						UE_LOGF(LogIoStoreDependencyViewer, Error, "    %ls: Zen reader initialization FAILED: %ls", *ContainerName, *TempStatus.ToString());
+					}
 				}
+				else
+				{
+					UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: No .utoc file found at '%ls'. Cannot fetch container header via zen.",
+						*ContainerName, *ContainerTocPath);
+				}
+			}
+			else
+			{
+				UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: No embedded header and partial downloads not configured (bUsePartialDownloads=%d, ZenExePath='%ls'). Container header SKIPPED.",
+					*ContainerName, (int32)bUsePartialDownloads, *ZenExePath);
 			}
 
 			if (ContainerHeaderData.GetSize() > 0)
 			{
+
 				FLargeMemoryReader Ar(
 					ContainerHeaderData.GetData(),
 					ContainerHeaderData.GetSize());
@@ -2051,16 +2171,34 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 					UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages",
 						ContainerHeader.PackageIds.Num());
 
+					// Log PackageIdToAsset size before and after
+					int32 PackageIdToAssetBefore;
+					{
+						FScopeLock Lock(&SharedDataLock);
+						PackageIdToAssetBefore = PackageIdToAsset.Num();
+					}
+
 					// Process the container header to build package dependencies (thread-safe)
 					{
 						FScopeLock Lock(&SharedDataLock);
 						ProcessContainerHeader(ContainerHeader, ContainerName);
 					}
+
+					int32 PackageIdToAssetAfter;
+					{
+						FScopeLock Lock(&SharedDataLock);
+						PackageIdToAssetAfter = PackageIdToAsset.Num();
+					}
+					int32 PackagesAdded = PackageIdToAssetAfter - PackageIdToAssetBefore;
 				}
 				else
 				{
-					UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Failed to deserialize container header");
+					UE_LOGF(LogIoStoreDependencyViewer, Error, "    Failed to deserialize container header for %ls", *ContainerName);
 				}
+			}
+			else
+			{
+				UE_LOGF(LogIoStoreDependencyViewer, Warning, "    %ls: No container header data available. Dependency data will be missing.", *ContainerName);
 			}
 		}
 		}); // End of lambda
@@ -2081,6 +2219,9 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 
 void SIoStoreDependencyViewer::ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName)
 {
+	int32 MatchedCount = 0;
+	int32 MissedCount = 0;
+
 	// Build package ID to chunk ID mapping
 	for (int32 PackageIndex = 0; PackageIndex < Header.PackageIds.Num(); ++PackageIndex)
 	{
@@ -2124,6 +2265,7 @@ void SIoStoreDependencyViewer::ProcessContainerHeader(const FIoContainerHeader& 
 			}
 
 			PackageIdToAsset.Add(PackageId, *AssetPtr);
+			MatchedCount++;
 
 			// Extract hard dependencies (imported packages) from store entries
 			// Bounds check: ensure entire FFilePackageStoreEntry fits in buffer, not just the start offset
@@ -2162,6 +2304,10 @@ void SIoStoreDependencyViewer::ProcessContainerHeader(const FIoContainerHeader& 
 					PackageIdToReferencers.FindOrAdd(ImportedPackage).Add(ReverseHardDep);
 				}
 			}
+		}
+		else
+		{
+			MissedCount++;
 		}
 	}
 
@@ -2560,6 +2706,144 @@ TSharedPtr<FIoStoreAssetInfo> SIoStoreDependencyViewer::FindAssetByChunkId(const
 {
 	TSharedPtr<FIoStoreAssetInfo>* Found = ChunkIdToAsset.Find(ChunkId);
 	return Found ? *Found : nullptr;
+}
+
+void SIoStoreDependencyViewer::MakeFileMenu(FMenuBuilder& MenuBuilder)
+{
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ExportAssetsJson", "Export Assets to JSON..."),
+		LOCTEXT("ExportAssetsJsonTooltip", "Export all loaded assets and their metadata to a JSON file"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SIoStoreDependencyViewer::OnExportAssetsJsonClicked)));
+
+	MenuBuilder.AddMenuSeparator();
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ExportDepsJson", "Export All Dependencies to JSON..."),
+		LOCTEXT("ExportDepsJsonTooltip", "Export full dependency table for all loaded assets"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SIoStoreDependencyViewer::OnExportDepsJsonClicked)));
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("ExportDepsSubgraphJson", "Export Dependency Subgraph to JSON..."),
+		LOCTEXT("ExportDepsSubgraphJsonTooltip", "Export dependency tree from selected asset at current graph depth"),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SIoStoreDependencyViewer::OnExportDepsSubgraphJsonClicked)));
+}
+
+void SIoStoreDependencyViewer::OnExportAssetsJsonClicked()
+{
+	if (AllAssets.Num() == 0)
+	{
+		FMessageDialog::Open(EAppMsgType::Ok,
+			LOCTEXT("NoAssetsForExport", "No assets loaded. Load a directory or cloud build first."));
+		return;
+	}
+
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (!DesktopPlatform)
+		return;
+
+	TArray<FString> OutFiles;
+	if (DesktopPlatform->SaveFileDialog(
+		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+		TEXT("Export Assets to JSON"),
+		TEXT(""),
+		TEXT("assets.json"),
+		TEXT("JSON Files (*.json)|*.json"),
+		EFileDialogFlags::None,
+		OutFiles) && OutFiles.Num() > 0)
+	{
+		if (ExportAssetsToJson(OutFiles[0]))
+		{
+			StatusText->SetText(FText::Format(LOCTEXT("ExportAssetsSuccess", "Exported {0} assets to {1}"),
+				FText::AsNumber(AllAssets.Num()), FText::FromString(OutFiles[0])));
+		}
+		else
+		{
+			StatusText->SetText(LOCTEXT("ExportAssetsFailed", "Failed to export assets"));
+		}
+	}
+}
+
+void SIoStoreDependencyViewer::OnExportDepsJsonClicked()
+{
+	if (AllAssets.Num() == 0)
+	{
+		FMessageDialog::Open(EAppMsgType::Ok,
+			LOCTEXT("NoAssetsForDepsExport", "No assets loaded. Load a directory or cloud build first."));
+		return;
+	}
+
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (!DesktopPlatform)
+		return;
+
+	TArray<FString> OutFiles;
+	if (DesktopPlatform->SaveFileDialog(
+		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+		TEXT("Export Dependencies to JSON"),
+		TEXT(""),
+		TEXT("dependencies.json"),
+		TEXT("JSON Files (*.json)|*.json"),
+		EFileDialogFlags::None,
+		OutFiles) && OutFiles.Num() > 0)
+	{
+		if (ExportDepsToJson(OutFiles[0]))
+		{
+			StatusText->SetText(FText::Format(LOCTEXT("ExportDepsSuccess", "Exported dependencies to {0}"),
+				FText::FromString(OutFiles[0])));
+		}
+		else
+		{
+			StatusText->SetText(LOCTEXT("ExportDepsFailed", "Failed to export dependencies"));
+		}
+	}
+}
+
+void SIoStoreDependencyViewer::OnExportDepsSubgraphJsonClicked()
+{
+	if (AllAssets.Num() == 0)
+	{
+		FMessageDialog::Open(EAppMsgType::Ok,
+			LOCTEXT("NoAssetsForSubgraphExport", "No assets loaded. Load a directory or cloud build first."));
+		return;
+	}
+
+	if (!CurrentSelectedAsset.IsValid())
+	{
+		FMessageDialog::Open(EAppMsgType::Ok,
+			LOCTEXT("NoAssetSelected", "No asset selected. Select an asset first to use as the subgraph root."));
+		return;
+	}
+
+	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+	if (!DesktopPlatform)
+		return;
+
+	TArray<FString> OutFiles;
+	if (DesktopPlatform->SaveFileDialog(
+		FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
+		TEXT("Export Dependency Subgraph to JSON"),
+		TEXT(""),
+		TEXT("subgraph.json"),
+		TEXT("JSON Files (*.json)|*.json"),
+		EFileDialogFlags::None,
+		OutFiles) && OutFiles.Num() > 0)
+	{
+		FString RootPackage = CurrentSelectedAsset->PackageName;
+		int32 Depth = CurrentTreeDepth;
+
+		if (ExportDepsToJson(OutFiles[0], RootPackage, Depth))
+		{
+			StatusText->SetText(FText::Format(LOCTEXT("ExportSubgraphSuccess", "Exported subgraph (root: {0}, depth: {1}) to {2}"),
+				FText::FromString(RootPackage), FText::AsNumber(Depth), FText::FromString(OutFiles[0])));
+		}
+		else
+		{
+			StatusText->SetText(LOCTEXT("ExportSubgraphFailed", "Failed to export dependency subgraph"));
+		}
+	}
 }
 
 TSharedPtr<SWidget> SIoStoreDependencyViewer::OnReferencersContextMenuOpening()
@@ -2982,6 +3266,339 @@ void SIoStoreDependencyViewer::NavigateToAsset(TSharedPtr<FIoStoreAssetInfo> Ass
 	AssetListView->SetSelection(Asset, ESelectInfo::Direct);
 	AssetListView->RequestScrollIntoView(Asset);
 	bIsNavigating = false;
+}
+
+bool SIoStoreDependencyViewer::ExportAssetsToJson(const FString& OutputPath)
+{
+	if (AllAssets.Num() == 0)
+	{
+		UE_LOGF(LogTemp, Warning, "No assets loaded for export");
+		return false;
+	}
+
+	TArray<TSharedPtr<FJsonValue>> AssetArray;
+
+	FScopeLock Lock(&SharedDataLock);
+	for (const TSharedPtr<FIoStoreAssetInfo>& Asset : AllAssets)
+	{
+		if (!Asset.IsValid())
+			continue;
+
+		TSharedPtr<FJsonObject> AssetObj = MakeShared<FJsonObject>();
+		AssetObj->SetStringField(TEXT("chunkId"), LexToString(Asset->ChunkId));
+		AssetObj->SetStringField(TEXT("packageId"), LexToString(Asset->PackageId));
+		AssetObj->SetStringField(TEXT("fileName"), Asset->FileName);
+		AssetObj->SetStringField(TEXT("packageName"), Asset->PackageName);
+		AssetObj->SetStringField(TEXT("containerName"), Asset->ContainerName);
+		AssetObj->SetNumberField(TEXT("size"), static_cast<double>(Asset->Size));
+		AssetObj->SetNumberField(TEXT("compressedSize"), static_cast<double>(Asset->CompressedSize));
+		AssetObj->SetBoolField(TEXT("isCompressed"), Asset->bIsCompressed);
+		AssetObj->SetNumberField(TEXT("hardDepCount"), Asset->HardDependencies.Num());
+		AssetObj->SetNumberField(TEXT("softDepCount"), Asset->SoftDependencies.Num());
+
+		TArray<TSharedPtr<FJsonValue>> TagArray;
+		for (const FString& AssetTag : Asset->Tags)
+		{
+			TagArray.Add(MakeShared<FJsonValueString>(AssetTag));
+		}
+		AssetObj->SetArrayField(TEXT("tags"), TagArray);
+
+		AssetArray.Add(MakeShared<FJsonValueObject>(AssetObj));
+	}
+
+	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
+	RootObj->SetArrayField(TEXT("assets"), AssetArray);
+
+	// Write directly to file to avoid 2GB FString limit on large builds
+	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateFileWriter(*OutputPath));
+	if (!FileArchive)
+	{
+		UE_LOGF(LogTemp, Error, "Failed to create file for writing: %ls", *OutputPath);
+		return false;
+	}
+
+	TSharedRef<TJsonWriter<UTF8CHAR>> Writer = TJsonWriterFactory<UTF8CHAR>::Create(FileArchive.Get());
+	FJsonSerializer::Serialize(RootObj.ToSharedRef(), Writer);
+	Writer->Close();
+	FileArchive->Close();
+
+	if (FileArchive->IsError())
+	{
+		UE_LOGF(LogTemp, Error, "Failed to write assets JSON (I/O error): %ls", *OutputPath);
+		return false;
+	}
+
+	UE_LOGF(LogTemp, Display, "Exported %d assets to: %ls", AllAssets.Num(), *OutputPath);
+	return true;
+}
+
+bool SIoStoreDependencyViewer::ExportDepsToJson(const FString& OutputPath, const FString& RootPackage, int32 Depth)
+{
+	if (AllAssets.Num() == 0 || PackageIdToAsset.Num() == 0)
+	{
+		UE_LOGF(LogTemp, Warning, "No assets loaded for export");
+		return false;
+	}
+
+	TSharedPtr<FJsonObject> RootObj = MakeShared<FJsonObject>();
+	TSharedPtr<FJsonObject> AssetsMap = MakeShared<FJsonObject>();
+	TSharedPtr<FJsonObject> DepsMap = MakeShared<FJsonObject>();
+
+	FScopeLock Lock(&SharedDataLock);
+
+	if (RootPackage.IsEmpty())
+	{
+		// Full flat mode: export all assets and their dependencies
+		for (const auto& Pair : PackageIdToAsset)
+		{
+			const TSharedPtr<FIoStoreAssetInfo>& Asset = Pair.Value;
+			if (!Asset.IsValid())
+				continue;
+
+			// Add asset info (same fields as ExportAssetsToJson)
+			TSharedPtr<FJsonObject> AssetObj = MakeShared<FJsonObject>();
+			AssetObj->SetStringField(TEXT("packageId"), LexToString(Asset->PackageId));
+			AssetObj->SetStringField(TEXT("fileName"), Asset->FileName);
+			AssetObj->SetStringField(TEXT("packageName"), Asset->PackageName);
+			AssetObj->SetStringField(TEXT("containerName"), Asset->ContainerName);
+			AssetObj->SetNumberField(TEXT("size"), static_cast<double>(Asset->Size));
+			AssetObj->SetNumberField(TEXT("compressedSize"), static_cast<double>(Asset->CompressedSize));
+			AssetObj->SetBoolField(TEXT("isCompressed"), Asset->bIsCompressed);
+			AssetObj->SetNumberField(TEXT("hardDepCount"), Asset->HardDependencies.Num());
+			AssetObj->SetNumberField(TEXT("softDepCount"), Asset->SoftDependencies.Num());
+			TArray<TSharedPtr<FJsonValue>> TagArray;
+			for (const FString& AssetTag : Asset->Tags)
+			{
+				TagArray.Add(MakeShared<FJsonValueString>(AssetTag));
+			}
+			AssetObj->SetArrayField(TEXT("tags"), TagArray);
+			AssetsMap->SetObjectField(LexToString(Asset->ChunkId), AssetObj);
+
+			// Add dependencies
+			TSharedPtr<FJsonObject> DepObj = MakeShared<FJsonObject>();
+			TArray<TSharedPtr<FJsonValue>> HardDeps;
+			TArray<TSharedPtr<FJsonValue>> SoftDeps;
+
+			for (const FAssetDependency& Dep : Asset->HardDependencies)
+			{
+				const TSharedPtr<FIoStoreAssetInfo>* DepAsset = PackageIdToAsset.Find(Dep.PackageId);
+				if (DepAsset && DepAsset->IsValid())
+				{
+					HardDeps.Add(MakeShared<FJsonValueString>(LexToString((*DepAsset)->ChunkId)));
+				}
+			}
+
+			for (const FAssetDependency& Dep : Asset->SoftDependencies)
+			{
+				const TSharedPtr<FIoStoreAssetInfo>* DepAsset = PackageIdToAsset.Find(Dep.PackageId);
+				if (DepAsset && DepAsset->IsValid())
+				{
+					SoftDeps.Add(MakeShared<FJsonValueString>(LexToString((*DepAsset)->ChunkId)));
+				}
+			}
+
+			DepObj->SetArrayField(TEXT("hard"), HardDeps);
+			DepObj->SetArrayField(TEXT("soft"), SoftDeps);
+			DepsMap->SetObjectField(LexToString(Asset->ChunkId), DepObj);
+		}
+
+		RootObj->SetObjectField(TEXT("assets"), AssetsMap);
+		RootObj->SetObjectField(TEXT("dependencies"), DepsMap);
+	}
+	else
+	{
+		// Subgraph mode: BFS from root package to max depth
+		TSharedPtr<FIoStoreAssetInfo> RootAsset = nullptr;
+
+		// Find root asset by package name
+		for (const TSharedPtr<FIoStoreAssetInfo>& Asset : AllAssets)
+		{
+			if (Asset.IsValid() && Asset->PackageName == RootPackage)
+			{
+				RootAsset = Asset;
+				break;
+			}
+		}
+
+		if (!RootAsset.IsValid())
+		{
+			UE_LOGF(LogTemp, Warning, "Root asset not found: %ls", *RootPackage);
+			return false;
+		}
+
+		// BFS to collect nodes up to depth
+		TSet<FIoChunkId> VisitedChunks;
+		TMap<FIoChunkId, int32> ChunkDepths;
+		TQueue<FIoChunkId> Queue;
+
+		Queue.Enqueue(RootAsset->ChunkId);
+		ChunkDepths.Add(RootAsset->ChunkId, 0);
+
+		while (!Queue.IsEmpty())
+		{
+			FIoChunkId CurrentChunkId;
+			Queue.Dequeue(CurrentChunkId);
+
+			if (VisitedChunks.Contains(CurrentChunkId))
+				continue;
+
+			VisitedChunks.Add(CurrentChunkId);
+
+			const TSharedPtr<FIoStoreAssetInfo>* AssetPtr = ChunkIdToAsset.Find(CurrentChunkId);
+			if (!AssetPtr || !AssetPtr->IsValid())
+				continue;
+
+			const TSharedPtr<FIoStoreAssetInfo>& Asset = *AssetPtr;
+			int32 CurrentDepth = ChunkDepths[CurrentChunkId];
+
+			// Add asset to the map (same fields as ExportAssetsToJson)
+			TSharedPtr<FJsonObject> AssetObj = MakeShared<FJsonObject>();
+			AssetObj->SetStringField(TEXT("packageId"), LexToString(Asset->PackageId));
+			AssetObj->SetStringField(TEXT("fileName"), Asset->FileName);
+			AssetObj->SetStringField(TEXT("packageName"), Asset->PackageName);
+			AssetObj->SetStringField(TEXT("containerName"), Asset->ContainerName);
+			AssetObj->SetNumberField(TEXT("size"), static_cast<double>(Asset->Size));
+			AssetObj->SetNumberField(TEXT("compressedSize"), static_cast<double>(Asset->CompressedSize));
+			AssetObj->SetBoolField(TEXT("isCompressed"), Asset->bIsCompressed);
+			AssetObj->SetNumberField(TEXT("hardDepCount"), Asset->HardDependencies.Num());
+			AssetObj->SetNumberField(TEXT("softDepCount"), Asset->SoftDependencies.Num());
+			TArray<TSharedPtr<FJsonValue>> TagArray;
+			for (const FString& AssetTag : Asset->Tags)
+			{
+				TagArray.Add(MakeShared<FJsonValueString>(AssetTag));
+			}
+			AssetObj->SetArrayField(TEXT("tags"), TagArray);
+			AssetsMap->SetObjectField(LexToString(CurrentChunkId), AssetObj);
+
+			// Queue dependencies if depth allows
+			if (Depth == -1 || CurrentDepth < Depth)
+			{
+				for (const FAssetDependency& Dep : Asset->HardDependencies)
+				{
+					const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(Dep.PackageId);
+					if (DepAssetPtr && DepAssetPtr->IsValid())
+					{
+						FIoChunkId DepChunkId = (*DepAssetPtr)->ChunkId;
+						if (!VisitedChunks.Contains(DepChunkId) && !ChunkDepths.Contains(DepChunkId))
+						{
+							Queue.Enqueue(DepChunkId);
+							ChunkDepths.Add(DepChunkId, CurrentDepth + 1);
+						}
+					}
+				}
+
+				for (const FAssetDependency& Dep : Asset->SoftDependencies)
+				{
+					const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(Dep.PackageId);
+					if (DepAssetPtr && DepAssetPtr->IsValid())
+					{
+						FIoChunkId DepChunkId = (*DepAssetPtr)->ChunkId;
+						if (!VisitedChunks.Contains(DepChunkId) && !ChunkDepths.Contains(DepChunkId))
+						{
+							Queue.Enqueue(DepChunkId);
+							ChunkDepths.Add(DepChunkId, CurrentDepth + 1);
+						}
+					}
+				}
+			}
+		}
+
+		// Build dependency tree for root (with visited tracking to prevent infinite recursion on cycles)
+		TSet<FIoChunkId> TreeVisited;
+		TFunction<TSharedPtr<FJsonObject>(FIoChunkId, int32)> BuildTree = [&](FIoChunkId ChunkId, int32 CurrentDepth) -> TSharedPtr<FJsonObject>
+		{
+			TSharedPtr<FJsonObject> TreeNode = MakeShared<FJsonObject>();
+			TreeNode->SetStringField(TEXT("chunkId"), LexToString(ChunkId));
+
+			// Prevent infinite recursion on cyclic dependencies
+			if (TreeVisited.Contains(ChunkId))
+			{
+				TreeNode->SetArrayField(TEXT("hardDeps"), TArray<TSharedPtr<FJsonValue>>());
+				TreeNode->SetArrayField(TEXT("softDeps"), TArray<TSharedPtr<FJsonValue>>());
+				return TreeNode;
+			}
+			TreeVisited.Add(ChunkId);
+
+			TArray<TSharedPtr<FJsonValue>> HardDepsArray;
+			TArray<TSharedPtr<FJsonValue>> SoftDepsArray;
+
+			const TSharedPtr<FIoStoreAssetInfo>* AssetPtr = ChunkIdToAsset.Find(ChunkId);
+			if (AssetPtr && AssetPtr->IsValid())
+			{
+				const TSharedPtr<FIoStoreAssetInfo>& Asset = *AssetPtr;
+
+				if (Depth == -1 || CurrentDepth < Depth)
+				{
+					for (const FAssetDependency& Dep : Asset->HardDependencies)
+					{
+						const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(Dep.PackageId);
+						if (DepAssetPtr && DepAssetPtr->IsValid() && VisitedChunks.Contains((*DepAssetPtr)->ChunkId))
+						{
+							HardDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree((*DepAssetPtr)->ChunkId, CurrentDepth + 1)));
+						}
+					}
+
+					for (const FAssetDependency& Dep : Asset->SoftDependencies)
+					{
+						const TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(Dep.PackageId);
+						if (DepAssetPtr && DepAssetPtr->IsValid() && VisitedChunks.Contains((*DepAssetPtr)->ChunkId))
+						{
+							SoftDepsArray.Add(MakeShared<FJsonValueObject>(BuildTree((*DepAssetPtr)->ChunkId, CurrentDepth + 1)));
+						}
+					}
+				}
+			}
+
+			TreeNode->SetArrayField(TEXT("hardDeps"), HardDepsArray);
+			TreeNode->SetArrayField(TEXT("softDeps"), SoftDepsArray);
+			return TreeNode;
+		};
+
+		RootObj->SetStringField(TEXT("root"), LexToString(RootAsset->ChunkId));
+		RootObj->SetObjectField(TEXT("dependencyTree"), BuildTree(RootAsset->ChunkId, 0));
+		RootObj->SetObjectField(TEXT("assets"), AssetsMap);
+	}
+
+	// Write directly to file to avoid 2GB FString limit on large builds
+	TUniquePtr<FArchive> FileArchive(IFileManager::Get().CreateFileWriter(*OutputPath));
+	if (!FileArchive)
+	{
+		UE_LOGF(LogTemp, Error, "Failed to create file for writing: %ls", *OutputPath);
+		return false;
+	}
+
+	TSharedRef<TJsonWriter<UTF8CHAR>> Writer = TJsonWriterFactory<UTF8CHAR>::Create(FileArchive.Get());
+	FJsonSerializer::Serialize(RootObj.ToSharedRef(), Writer);
+	Writer->Close();
+	FileArchive->Close();
+
+	if (FileArchive->IsError())
+	{
+		UE_LOGF(LogTemp, Error, "Failed to write dependencies JSON (I/O error): %ls", *OutputPath);
+		return false;
+	}
+
+	UE_LOGF(LogTemp, Display, "Exported dependencies to: %ls", *OutputPath);
+	return true;
+}
+
+void SIoStoreDependencyViewer::SelectAsset(const FString& AssetName)
+{
+	if (!SearchBox.IsValid())
+		return;
+
+	// Set the search text
+	SearchBox->SetText(FText::FromString(AssetName));
+
+	// Trigger search update
+	OnSearchTextChanged(FText::FromString(AssetName));
+
+	// If we found a matching asset, select it
+	if (FilteredAssets.Num() > 0)
+	{
+		AssetListView->SetSelection(FilteredAssets[0], ESelectInfo::Direct);
+		AssetListView->RequestScrollIntoView(FilteredAssets[0]);
+	}
 }
 
 // Loading progress tracking

@@ -8,33 +8,11 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "IoStoreZenQuery.h"
 #include <atomic>
 
-/** Represents a cloud build */
-struct FCloudBuild
-{
-	FString BuildName;
-	FString BuildId;
-	FString Changelist;
-	FString BucketId;
-	FString Namespace;
-	FDateTime CreatedAt;
-	TArray<FString> Platforms;
-
-	FCloudBuild() = default;
-	FCloudBuild(const FString& InName, const FString& InBuildId, const FString& InCL, const FString& InBucket, const FString& InNamespace, const FDateTime& InDate)
-		: BuildName(InName), BuildId(InBuildId), Changelist(InCL), BucketId(InBucket), Namespace(InNamespace), CreatedAt(InDate) {}
-};
-
-/** Represents a namespace */
-struct FCloudNamespace
-{
-	FString Name;
-	TArray<FString> Buckets;
-
-	FCloudNamespace() = default;
-	FCloudNamespace(const FString& InName) : Name(InName) {}
-};
+// Type alias for convenience (FCloudBuild now lives in IoStoreZenQuery namespace)
+using FCloudBuild = IoStoreZenQuery::FCloudBuild;
 
 /**
  * Dialog for downloading builds from cloud storage

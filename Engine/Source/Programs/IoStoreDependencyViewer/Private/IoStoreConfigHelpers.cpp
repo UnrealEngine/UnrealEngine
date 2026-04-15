@@ -382,4 +382,59 @@ namespace IoStoreConfig
 		UE_LOGF(LogIoStoreConfig, Display, "Successfully loaded %d unique encryption key(s) from %d file(s)", TotalKeysLoaded, CryptoFiles.Num());
 		return TotalKeysLoaded > 0;
 	}
+
+	bool ParseDownloadIni(const FString& IniPath, FCloudBuildConfig& OutConfig)
+	{
+		FConfigFile DownloadConfig;
+		DownloadConfig.Read(IniPath);
+
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Namespace"), OutConfig.Namespace);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BucketId"), OutConfig.BucketId);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BuildId"), OutConfig.BuildId);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Host"), OutConfig.Host);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("BuildName"), OutConfig.BuildName);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Changelist"), OutConfig.Changelist);
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("Platforms"), OutConfig.Platforms);
+
+		FString PartialStr;
+		DownloadConfig.GetString(TEXT("CloudBuild"), TEXT("PartialDownloadsEnabled"), PartialStr);
+		OutConfig.bPartialDownload = PartialStr.Equals(TEXT("true"), ESearchCase::IgnoreCase);
+
+		OutConfig.DownloadDirectory = FPaths::GetPath(IniPath);
+
+		if (OutConfig.Namespace.IsEmpty() || OutConfig.BucketId.IsEmpty() || OutConfig.BuildId.IsEmpty())
+		{
+			UE_LOG(LogIoStoreConfig, Error, TEXT("download.ini missing required fields (Namespace, BucketId, BuildId): %s"), *IniPath);
+			return false;
+		}
+
+		return true;
+	}
+
+	void LoadCryptoKeysForBuild(const FCloudBuildConfig& Config)
+	{
+		if (Config.BuildName.IsEmpty() || Config.Platforms.IsEmpty())
+		{
+			return;
+		}
+
+		FString ChangelistNumber = ParseChangelistFromBuildName(Config.BuildName);
+		if (ChangelistNumber.IsEmpty())
+		{
+			ChangelistNumber = Config.Changelist;
+		}
+
+		TArray<FString> PlatformList;
+		Config.Platforms.ParseIntoArray(PlatformList, TEXT(","));
+		for (FString& Platform : PlatformList)
+		{
+			Platform.TrimStartAndEndInline();
+			TMap<FString, FString> TemplateVars;
+			TemplateVars.Add(TEXT("buildname"), Config.BuildName);
+			TemplateVars.Add(TEXT("branchname"), ParseBranchFromBuildName(Config.BuildName));
+			TemplateVars.Add(TEXT("cl"), ChangelistNumber);
+			TemplateVars.Add(TEXT("platform"), Platform);
+			TryLoadCryptoJsonFromSearchPaths(TemplateVars, Config.DownloadDirectory);
+		}
+	}
 }

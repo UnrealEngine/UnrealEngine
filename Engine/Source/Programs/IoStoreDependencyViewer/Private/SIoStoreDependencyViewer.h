@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IoStoreConfigHelpers.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Views/SListView.h"
@@ -19,6 +20,23 @@ class SSearchBox;
 class SDependencyGraphPanel;
 class FIoContainerMetaReader;
 template <typename OptionType> class SComboBox;
+
+/**
+ * Callbacks for container loading progress - allows GUI and CLI to handle progress differently.
+ * GUI provides Slate-based implementations; CLI provides console logging implementations.
+ */
+struct FLoadingProgressCallbacks
+{
+	TFunction<void(const FString&)> OnProgressText;              // Progress text update
+	TFunction<void(const FString&, const FString&)> OnError;     // Container name + error message
+	TFunction<void(const FString&, const FString&)> OnWarning;   // Container name + warning message
+	TFunction<void(const FString&)> OnStatusMessage;             // Status log message
+	TFunction<void()> OnTick;                                    // Pump messages / sleep
+	TFunction<void()> OnLoadComplete;                            // Called when loading finishes (GUI waits for OK, CLI returns)
+
+	/** Create callbacks that log to console (for CLI / headless mode) */
+	static FLoadingProgressCallbacks CreateConsoleCallbacks();
+};
 
 /** Represents a dependency relationship */
 struct FAssetDependency
@@ -57,6 +75,8 @@ struct FIoStoreAssetInfo
  */
 class SIoStoreDependencyViewer : public SCompoundWidget
 {
+	friend class FIoStoreScriptRunner;
+
 public:
 	SLATE_BEGIN_ARGS(SIoStoreDependencyViewer) {}
 		SLATE_ARGUMENT(FString, InitialPath)
@@ -65,18 +85,21 @@ public:
 	void Construct(const FArguments& InArgs);
 	virtual ~SIoStoreDependencyViewer();
 
+	/** Load IoStore containers from a local directory */
+	bool LoadFromDirectory(const FString& DirectoryPath);
+
 private:
 	// Menu actions
 	FReply OnLoadDirectoryClicked();
 	FReply OnRefreshClicked();
 	FReply OnClearClicked();
 	FReply OnCloudDownloadClicked();
+	FReply OnLoadCloudBuildClicked();
 
 	// Loading functions
 	void ClearAllData(); // Clears all data and UI state
-	bool LoadFromDirectory(const FString& DirectoryPath);
-	bool LoadAllContainersWithProgress(const FString& DirectoryPath);
-	bool LoadOnDemandContainers(const FString& DirectoryPath);
+	bool LoadAllContainersWithProgress(const FString& DirectoryPath, const FLoadingProgressCallbacks& Callbacks);
+	bool LoadOnDemandContainers(const FString& DirectoryPath, const TMap<FGuid, FAES::FAESKey>& EncryptionKeys);
 	bool LoadMetaData(const FString& DirectoryPath);
 	void ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName);
 	void ResolveDependencyNames();
@@ -115,6 +138,12 @@ private:
 	bool CanNavigateBack() const;
 	bool CanNavigateForward() const;
 	void NavigateToAsset(TSharedPtr<FIoStoreAssetInfo> Asset, bool bAddToHistory);
+
+	// File menu
+	void MakeFileMenu(FMenuBuilder& MenuBuilder);
+	void OnExportAssetsJsonClicked();
+	void OnExportDepsJsonClicked();
+	void OnExportDepsSubgraphJsonClicked();
 
 	// Context menu handlers
 	TSharedPtr<SWidget> OnReferencersContextMenuOpening();
@@ -198,6 +227,8 @@ private:
 	static constexpr int32 MaxTreeDepth = 10;
 
 public:
+	// True when being driven by FIoStoreScriptRunner or CLI modes - skips user prompts (e.g. progress OK button)
+	bool bIsRunningScript = false;
 	/**
 	 * Configure cloud build parameters for partial downloads
 	 * Call this before LoadFromDirectory if using partial downloads
@@ -221,4 +252,33 @@ public:
 		BaseDownloadDirectory = InBaseDownloadDirectory;
 		bUsePartialDownloads = bInUsePartialDownloads;
 	}
+
+	/**
+	 * Load a cloud build using the given config (handles crypto keys, partial downloads, etc.)
+	 * @param Config - Cloud build parameters (from download.ini or CLI args)
+	 * @return true if build was loaded successfully
+	 */
+	bool LoadCloudBuild(const IoStoreConfig::FCloudBuildConfig& Config);
+
+	/**
+	 * Export all currently loaded assets to a JSON file
+	 * @param OutputPath - Path to write the JSON file to
+	 * @return true if export succeeded
+	 */
+	bool ExportAssetsToJson(const FString& OutputPath);
+
+	/**
+	 * Export dependency information to a JSON file
+	 * @param OutputPath - Path to write the JSON file to
+	 * @param RootPackage - Optional root package name for subgraph export; if empty, exports full flat dependency table
+	 * @param Depth - Max depth for subgraph (only used if RootPackage is specified); -1 = unlimited
+	 * @return true if export succeeded
+	 */
+	bool ExportDepsToJson(const FString& OutputPath, const FString& RootPackage = FString(), int32 Depth = -1);
+
+	/**
+	 * Set search filter text (for script-based asset selection)
+	 * @param AssetName - Asset name to search for
+	 */
+	void SelectAsset(const FString& AssetName);
 };

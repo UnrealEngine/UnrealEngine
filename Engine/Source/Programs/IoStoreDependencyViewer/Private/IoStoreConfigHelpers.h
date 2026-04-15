@@ -97,4 +97,36 @@ namespace IoStoreConfig
 	 * @return true if any crypto.json files were found and loaded
 	 */
 	bool LoadEncryptionKeysFromDirectory(const FString& DirectoryPath, TMap<FGuid, FAES::FAESKey>& OutKeys);
+
+	/**
+	 * Parameters for loading a cloud build. Can be populated from download.ini or from CLI args.
+	 */
+	struct FCloudBuildConfig
+	{
+		FString Namespace;
+		FString BucketId;
+		FString BuildId;
+		FString Host;
+		FString BuildName;
+		FString Changelist;
+		FString Platforms;       // Comma-separated platform names
+		FString DownloadDirectory;
+		bool bPartialDownload = false;
+	};
+
+	/**
+	 * Parse a download.ini file into a FCloudBuildConfig.
+	 * Sets DownloadDirectory to the directory containing the ini file.
+	 * @param IniPath - Path to download.ini
+	 * @param OutConfig - Parsed config
+	 * @return true if required fields (Namespace, BucketId, BuildId) were found
+	 */
+	bool ParseDownloadIni(const FString& IniPath, FCloudBuildConfig& OutConfig);
+
+	/**
+	 * Load encryption keys for a cloud build by searching configured crypto.json paths.
+	 * Uses build name and platform info to resolve template variables.
+	 * @param Config - Cloud build config with build name, changelist, and platforms
+	 */
+	void LoadCryptoKeysForBuild(const FCloudBuildConfig& Config);
 }
