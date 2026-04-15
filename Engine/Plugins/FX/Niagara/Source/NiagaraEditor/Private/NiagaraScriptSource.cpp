@@ -20,6 +20,7 @@
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeParameterMapSet.h"
 #include "NiagaraScript.h"
+#include "NiagaraShaderFileHash.h"
 #include "Logging/LogMacros.h"
 #include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
@@ -81,11 +82,11 @@ void UNiagaraScriptSource::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id
 	}
 
 	// Add in any referenced HLSL files.
-	FSHAHash Hash = GetShaderFileHash((TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf")), EShaderPlatform::SP_PCD3D_SM5);
+	FSHAHash Hash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf"));
 	HashCollector.AddHash(FNiagaraCompileHash(Hash.Hash, sizeof(Hash.Hash) / sizeof(uint8)), TEXT("/Plugin/FX/Niagara/Private/NiagaraEmitterInstanceShader.usf"));
-	Hash = GetShaderFileHash((TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush")), EShaderPlatform::SP_PCD3D_SM5);
+	Hash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush"));
 	HashCollector.AddHash(FNiagaraCompileHash(Hash.Hash, sizeof(Hash.Hash) / sizeof(uint8)), TEXT("/Plugin/FX/Niagara/Private/NiagaraShaderVersion.ush"));
-	Hash = GetShaderFileHash((TEXT("/Engine/Public/ShaderVersion.ush")), EShaderPlatform::SP_PCD3D_SM5);
+	Hash = FNiagaraShaderFileHash::GetShaderFileHash(TEXT("/Engine/Public/ShaderVersion.ush"));
 	HashCollector.AddHash(FNiagaraCompileHash(Hash.Hash, sizeof(Hash.Hash) / sizeof(uint8)), TEXT("/Engine/Public/ShaderVersion.ush"));
 
 	// Incorporate the cbuffer definitions used by the script

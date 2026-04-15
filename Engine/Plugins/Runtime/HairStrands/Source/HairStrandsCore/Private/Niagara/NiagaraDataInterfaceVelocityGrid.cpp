@@ -235,16 +235,12 @@ bool UNiagaraDataInterfaceVelocityGrid::Equals(const UNiagaraDataInterface* Othe
 #if WITH_EDITORONLY_DATA
 bool UNiagaraDataInterfaceVelocityGrid::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
 {
-	if (!Super::AppendCompileHash(InVisitor))
-	{
-		return false;
-	}
-
-	InVisitor->UpdateString(TEXT("NiagaraDataInterfaceVelocityGridHLSLSource"), GetShaderFileHash(NDIVelocityGridLocal::CommonShaderFile, EShaderPlatform::SP_PCD3D_SM5).ToString());
-	InVisitor->UpdateString(TEXT("NiagaraDataInterfaceVelocityGridTemplateHLSLSource"), GetShaderFileHash(NDIVelocityGridLocal::TemplateShaderFile, EShaderPlatform::SP_PCD3D_SM5).ToString());
-	InVisitor->UpdateShaderParameters<NDIVelocityGridLocal::FShaderParameters>();
+	bool bSuccess = Super::AppendCompileHash(InVisitor);
+	bSuccess &= InVisitor->UpdateShaderFile(NDIVelocityGridLocal::CommonShaderFile);
+	bSuccess &= InVisitor->UpdateShaderFile(NDIVelocityGridLocal::TemplateShaderFile);
+	bSuccess &= InVisitor->UpdateShaderParameters<NDIVelocityGridLocal::FShaderParameters>();
 	
-	return true;
+	return bSuccess;
 }
 #endif
 

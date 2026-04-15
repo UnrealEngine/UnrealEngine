@@ -18,13 +18,8 @@ public class NiagaraCore : ModuleRules
             new string[] {
 				"CoreUObject",
                 "VectorVM",
+                "RenderCore",
             }
         );
-
-		PublicIncludePathModuleNames.AddRange(
-			new string[] {
-				"RenderCore",
-			}
-		);
 	}
 }
