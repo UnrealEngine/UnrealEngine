@@ -217,6 +217,12 @@ public:
 protected:
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 
+public:
+	// OnCreatePhysicsState calls RecreateCollision() which uses DuplicateObject
+	// and other GT-only operations, making it unsafe for async execution.
+	virtual bool AllowsAsyncPhysicsStateCreation() const override { return false; }
+	virtual bool AllowsAsyncPhysicsStateDestruction() const override { return false; }
+
 	float ComputeRatioAlongSpline(float DistanceAlong) const;
 
 	/** Returns the normalized range on the spline where the visual mesh is located taking custom range into account. */
