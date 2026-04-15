@@ -975,14 +975,14 @@ void FMultiServerTransport::ForEachEndpoint(TFunctionRef<void(UMultiServerTransp
 
 bool FMultiServerTransport::GameThreadTick()
 {
+	const uint32 AllocaBufferSize = 1024;
+	uint8* AllocaBuffer = static_cast<uint8*>(FMemory_Alloca(AllocaBufferSize));
+
 	// dequeue messages from the endpoints and execute the RPCs
 	for (int32 PeerIndex = 0; PeerIndex < PeerStates.Num(); PeerIndex++)
 	{
 		const TUniquePtr<FPeer>& PeerState = PeerStates[PeerIndex];
 		TObjectPtr<UMultiServerTransportEndpoint> PeerEndpoint = PeerState->Endpoint;
-
-		const uint32 AllocaBufferSize = 1024;
-		uint8* AllocaBuffer = static_cast<uint8*>(FMemory_Alloca(AllocaBufferSize));
 
 		for (;;)
 		{
