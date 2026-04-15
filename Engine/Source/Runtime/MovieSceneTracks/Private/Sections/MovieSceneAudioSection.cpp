@@ -369,9 +369,41 @@ void UMovieSceneAudioSection::PostLoad()
 
 		StartFrameOffset = ConvertFrameTime(FFrameTime::FromDecimal(DisplayRate.AsDecimal() * StartOffsetToUpgrade.GetValue()), DisplayRate, TickResolution).FrameNumber;
 	}
+
+#if WITH_EDITOR
+	if (Sound)
+	{
+		OnSoundAssetPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(
+			this, &UMovieSceneAudioSection::OnSoundAssetPreSave);
+	}
+#endif
+}
+
+void UMovieSceneAudioSection::BeginDestroy()
+{
+#if WITH_EDITOR
+	if (OnSoundAssetPreSaveHandle.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectPreSave.Remove(OnSoundAssetPreSaveHandle);
+		OnSoundAssetPreSaveHandle.Reset();
+	}
+#endif // WITH_EDITOR
+
+	Super::BeginDestroy();
 }
 
 #if WITH_EDITOR
+void UMovieSceneAudioSection::OnSoundAssetPreSave(UObject* Object, FObjectPreSaveContext /*SaveContext*/)
+{
+	// If the sound was changed, it may have different input now, so the track inputs will also need to be updated.
+	// Check that Object is the same as Sound as the delegate fires on any asset being saved.
+	if (IsValid(Object) && Object == Sound)
+	{
+		InvalidateChannelProxy();
+		MarkAsChanged();
+	}
+}
+
 void UMovieSceneAudioSection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -489,6 +521,15 @@ void UMovieSceneAudioSection::SetSoundInternal(USoundBase* InSound, bool bInvali
 	// Sound is a UPROPERTY and can be set directly via FObjectPropertyBase::SetObjectPtrPropertyValue
 	// This function is called after that fact via PostEditChangeProperty().
 	// For new sections, it's called from UMovieSceneAudioTrack::AddNewSoundOnRow().
+
+#if WITH_EDITOR
+	// Bind the asset-modification delegate if it hasn't been set already.
+	if (InSound && !OnSoundAssetPreSaveHandle.IsValid())
+	{
+		OnSoundAssetPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(
+			this, &UMovieSceneAudioSection::OnSoundAssetPreSave);
+	}
+#endif
 
 	Sound = InSound;
 	if (InSound)

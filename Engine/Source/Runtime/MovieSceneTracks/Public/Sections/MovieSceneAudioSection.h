@@ -15,6 +15,9 @@
 #include "MovieSceneSection.h"
 #include "Sound/SoundAttenuation.h"
 #include "UObject/ObjectMacros.h"
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif
 
 #include "MovieSceneAudioSection.generated.h"
 
@@ -145,10 +148,17 @@ public:
 
 	/** ~UObject interface */
 	MOVIESCENETRACKS_API virtual void PostLoad() override;
+	MOVIESCENETRACKS_API virtual void BeginDestroy() override;
 #if WITH_EDITOR
 	MOVIESCENETRACKS_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+private:
+	/** Delegate to reset the track input parameters (e.g. from a MetaSoundSource's input Interfaces) when the associated Sound asset is saved. */
+	void OnSoundAssetPreSave(UObject* Object, FObjectPreSaveContext SaveContext);
+	FDelegateHandle OnSoundAssetPreSaveHandle;
 #endif //WITH_EDITOR
 
+public:
 	/** Called when subtitles are sent to the SubtitleManager.  Set this delegate if you want to hijack the subtitles for other purposes */
 	void SetOnQueueSubtitles(const FOnQueueSubtitles& InOnQueueSubtitles)
 	{
