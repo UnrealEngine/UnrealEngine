@@ -1000,7 +1000,7 @@ public:
 		return BindlessHandle;
 	}
 	
-	void UpdateBindlessHandle(const FVulkanContextArray& Contexts);
+	void UpdateBindlessHandle(const FVulkanContextArray& Contexts, bool bImmediate);
 	VkDeviceAddress GetDeviceAddress() const;
 
 	void SetupUniformBufferView();
