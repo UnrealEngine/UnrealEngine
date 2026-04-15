@@ -18,6 +18,30 @@
 
 #define LOCTEXT_NAMESPACE "ControlRigAssetReferenceDetails"
 
+/** Filter subclass that delegates to a resolved UFUNCTION from GetAssetFilter metadata. */
+class FUFunctionAssetFilter : public FControlRigClassFilter
+{
+public:
+	using FFilterDelegate = TDelegate<bool(const FAssetData&)>;
+
+	FUFunctionAssetFilter(FFilterDelegate InDelegate)
+		: FControlRigClassFilter(false, false, false, nullptr)
+		, FilterDelegate(MoveTemp(InDelegate))
+	{}
+
+	virtual bool MatchesFilter(const FAssetData& AssetData) override
+	{
+		if (FilterDelegate.IsBound())
+		{
+			return !FilterDelegate.Execute(AssetData);
+		}
+		return FControlRigClassFilter::MatchesFilter(AssetData);
+	}
+
+private:
+	FFilterDelegate FilterDelegate;
+};
+
 void FControlRigAssetReferenceDetails::CustomizeHeader(TSharedRef<IPropertyHandle> InStructPropertyHandle, FDetailWidgetRow& InHeaderRow, IPropertyTypeCustomizationUtils& InStructCustomizationUtils)
 {
 	WeakStructPropertyHandle = InStructPropertyHandle;
@@ -61,6 +85,29 @@ void FControlRigAssetReferenceDetails::CustomizeHeader(TSharedRef<IPropertyHandl
 	}
 	
 	//RefreshFilteredEntries();
+
+	// Resolve GetAssetFilter metadata to support UPROPERTY-level asset filtering
+	static const FName GetAssetFilterMetaName = TEXT("GetAssetFilter");
+	if (InStructPropertyHandle->HasMetaData(GetAssetFilterMetaName))
+	{
+		const FString FilterFunctionName = InStructPropertyHandle->GetMetaData(GetAssetFilterMetaName);
+		if (!FilterFunctionName.IsEmpty())
+		{
+			TArray<UObject*> OuterObjects;
+			InStructPropertyHandle->GetOuterObjects(OuterObjects);
+			UObject** FoundObject = OuterObjects.FindByPredicate(
+				[&FilterFunctionName](const UObject* Obj)
+				{
+					return Obj && Obj->FindFunction(*FilterFunctionName) != nullptr;
+				});
+			if (FoundObject)
+			{
+				AssetFilter = MakeShared<FUFunctionAssetFilter>(
+					FUFunctionAssetFilter::FFilterDelegate::CreateUFunction(*FoundObject, FName(*FilterFunctionName))
+				);
+			}
+		}
+	}
 
 	InHeaderRow
 		.NameContent()
@@ -118,6 +165,7 @@ void FControlRigAssetReferenceDetails::CustomizeChildren(TSharedRef<IPropertyHan
 TSharedRef<SWidget> FControlRigAssetReferenceDetails::MakeComboMenuContent()
 {
 	return SNew(SControlRigAssetReferencePicker)
+		.Filter(AssetFilter)
 		.OnSelectionChanged_Lambda([this](FControlRigAssetSoftReference InReference)
 			{
 				if (TSharedPtr<IPropertyHandle> PropertyHandle = WeakStructPropertyHandle.Pin())
