@@ -27,6 +27,7 @@ static void AddFilterBarSection(UToolMenu& InMenu)
 		);
 	
 	FilterBarSection.AddMenuEntry(TrackFilterCommands.ToggleFilterBarVisibility);
+	FilterBarSection.AddMenuEntry(TrackFilterCommands.TogglePreserveFiltersOnUnlink);
 }
 
 static TSharedRef<SWidget> CreateMenu(FName InMenuName, FOnPopulateFilterBarMenu InPopulateMenu, const TSharedRef<FUICommandList>& InCommandList)
