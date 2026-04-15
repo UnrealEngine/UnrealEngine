@@ -354,6 +354,7 @@ private:
 };
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMoviePipelineJobGraphPresetChanged, UMoviePipelineExecutorJob*, UMovieGraphConfig*);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMoviePipelineJobConfigModeChanged, UMoviePipelineExecutorJob*, EMoviePipelineConfigMode);
 
 /**
 * A particular job within the Queue
@@ -538,6 +539,15 @@ public:
 	EMoviePipelineConfigMode GetConfigMode() const { return ConfigMode; }
 
 	/**
+	 * Switches the active configuration mode on the job.
+	 * For Basic mode, lazily initializes the BasicConfig if it doesn't exist yet.
+	 * For Graph mode, requires a graph preset to already be assigned (returns false otherwise). See SetGraphPreset().
+	 * @return true if the mode was switched (or was already the requested mode), false if the switch was not possible.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Render Pipeline")
+	UE_API bool SetConfigMode(EMoviePipelineConfigMode InConfigMode);
+
+	/**
 	 * Returns true if this job is using graph-style configuration, else false.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Movie Render Pipeline")
@@ -691,6 +701,9 @@ public:
 
 	/** Called when the graph preset assigned to the job changes. */
 	FOnMoviePipelineJobGraphPresetChanged OnJobGraphPresetChanged;
+
+	/** Called when the job's configuration mode changes (Basic, Graph, Preset). */
+	FOnMoviePipelineJobConfigModeChanged OnJobConfigModeChanged;
 
 	/**
 	 * (Optional) Console variable overrides which are applied after cvars set via nodes. Applies to graph-based and Basic configurations.

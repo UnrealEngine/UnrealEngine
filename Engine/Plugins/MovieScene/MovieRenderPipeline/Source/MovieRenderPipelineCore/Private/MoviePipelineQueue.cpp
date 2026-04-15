@@ -295,6 +295,8 @@ void UMoviePipelineExecutorJob::SetGraphPreset(const UMovieGraphConfig* InGraphP
 
 	GraphPreset = const_cast<UMovieGraphConfig*>(InGraphPreset);
 
+	const EMoviePipelineConfigMode PreviousMode = ConfigMode;
+
 	if (InGraphPreset != nullptr)
 	{
 		ConfigMode = EMoviePipelineConfigMode::Graph;
@@ -317,6 +319,11 @@ void UMoviePipelineExecutorJob::SetGraphPreset(const UMovieGraphConfig* InGraphP
 	}
 
 	OnJobGraphPresetChanged.Broadcast(this, GraphPreset.Get());
+
+	if (PreviousMode != ConfigMode)
+	{
+		OnJobConfigModeChanged.Broadcast(this, ConfigMode);
+	}
 }
 
 void UMoviePipelineExecutorJob::SetSequence(FSoftObjectPath InSequence)
@@ -366,7 +373,14 @@ void UMoviePipelineExecutorJob::SetConfiguration(UMoviePipelinePrimaryConfig* In
 	{
 		Configuration->CopyFrom(InPreset);
 		PresetOrigin = nullptr;
+
+		const EMoviePipelineConfigMode PreviousMode = ConfigMode;
 		ConfigMode = EMoviePipelineConfigMode::Preset;
+
+		if (PreviousMode != ConfigMode)
+		{
+			OnJobConfigModeChanged.Broadcast(this, ConfigMode);
+		}
 	}
 }
 
@@ -376,7 +390,14 @@ void UMoviePipelineExecutorJob::SetPresetOrigin(UMoviePipelinePrimaryConfig* InP
 	{
 		Configuration->CopyFrom(InPreset);
 		PresetOrigin = TSoftObjectPtr<UMoviePipelinePrimaryConfig>(InPreset);
+		
+		const EMoviePipelineConfigMode PreviousMode = ConfigMode;
 		ConfigMode = EMoviePipelineConfigMode::Preset;
+		
+		if (PreviousMode != ConfigMode)
+		{
+			OnJobConfigModeChanged.Broadcast(this, ConfigMode);
+		}
 	}
 }
 
@@ -418,6 +439,7 @@ UMoviePipelineBasicConfig* UMoviePipelineExecutorJob::SetupBasicConfiguration()
 		}
 	}
 
+	const EMoviePipelineConfigMode PreviousMode = ConfigMode;
 	ConfigMode = EMoviePipelineConfigMode::Basic;
 
 	// Ensure all child shots have a BasicShotConfig so they can display override controls.
@@ -430,7 +452,49 @@ UMoviePipelineBasicConfig* UMoviePipelineExecutorJob::SetupBasicConfiguration()
 		}
 	}
 
+	if (PreviousMode != ConfigMode)
+	{
+		OnJobConfigModeChanged.Broadcast(this, ConfigMode);
+	}
+
 	return BasicConfig;
+}
+
+bool UMoviePipelineExecutorJob::SetConfigMode(EMoviePipelineConfigMode InConfigMode)
+{
+	if (InConfigMode == ConfigMode)
+	{
+		return true;
+	}
+
+	// Switching to Graph mode requires a graph to already be assigned. Callers are responsible for assigning a graph
+	// first (e.g. via SetGraphPreset) if one doesn't exist, since loading the default graph requires editor-only
+	// project settings.
+	if (InConfigMode == EMoviePipelineConfigMode::Graph && GraphPreset.IsNull())
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	Modify();
+#endif
+
+	const EMoviePipelineConfigMode PreviousMode = ConfigMode;
+	ConfigMode = InConfigMode;
+
+	// Lazily initialize Basic config and shot overrides when entering Basic mode for the first time.
+	// SetupBasicConfiguration handles creating the config from saved defaults and setting up shot overrides.
+	if (ConfigMode == EMoviePipelineConfigMode::Basic)
+	{
+		SetupBasicConfiguration();
+	}
+
+	if (PreviousMode != ConfigMode)
+	{
+		OnJobConfigModeChanged.Broadcast(this, ConfigMode);
+	}
+
+	return true;
 }
 
 bool UMoviePipelineExecutorJob::CanUseConsoleVariableOverrides() const
