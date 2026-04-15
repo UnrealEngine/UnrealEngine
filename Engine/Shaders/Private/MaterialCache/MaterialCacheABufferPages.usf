@@ -8,8 +8,13 @@
 
 StructuredBuffer<FMaterialCachePageWriteData> PageWriteData;
 
-RWTexture2D<uint4>  RWVTLayerCompressed;
+#if COMPRESS_MODE == BC_NONE
 RWTexture2D<float4> RWVTLayerUncompressed;
+#elif COMPRESS_MODE == BC1 || COMPRESS_MODE == BC4 // COMPRESS_MODE == BC_NONE
+RWTexture2D<uint2>  RWVTLayerCompressed64;
+#else // COMPRESS_MODE == BC1 || COMPRESS_MODE == BC4
+RWTexture2D<uint4>  RWVTLayerCompressed128;
+#endif
 SamplerState        TextureSampler;
 
 Texture2DArray<float4> ABuffer;
@@ -51,11 +56,11 @@ void WritePagesMain(uint3 DTid : SV_DispatchThreadID)
 
 	if (bSRGB)
 	{
-		RWVTLayerCompressed[VTPhysicalLocation] = float4(CompressBC1Block_SRGB(BlockRGB), 0, 0);
+		RWVTLayerCompressed64[VTPhysicalLocation] = CompressBC1Block_SRGB(BlockRGB);
 	}
 	else
 	{
-		RWVTLayerCompressed[VTPhysicalLocation] = float4(CompressBC1Block(BlockRGB), 0, 0);
+		RWVTLayerCompressed64[VTPhysicalLocation] = CompressBC1Block(BlockRGB);
 	}
 #elif COMPRESS_MODE == BC3 // COMPRESS_MODE == BC1
 	float3 BlockRGB[16];
@@ -64,7 +69,7 @@ void WritePagesMain(uint3 DTid : SV_DispatchThreadID)
 	// Branches aren't problematic
 	if (bYCoCg)
 	{
-		RWVTLayerCompressed[VTPhysicalLocation] = CompressBC3BlockYCoCg(BlockRGB);
+		RWVTLayerCompressed128[VTPhysicalLocation] = CompressBC3BlockYCoCg(BlockRGB);
 	}
 	else
 	{
@@ -73,34 +78,34 @@ void WritePagesMain(uint3 DTid : SV_DispatchThreadID)
 		
 		if (bSRGB)
 		{
-			RWVTLayerCompressed[VTPhysicalLocation] = CompressBC3Block_SRGB(BlockRGB, BlockA);
+			RWVTLayerCompressed128[VTPhysicalLocation] = CompressBC3Block_SRGB(BlockRGB, BlockA);
 		}
 		else
 		{
-			RWVTLayerCompressed[VTPhysicalLocation] = CompressBC3Block(BlockRGB, BlockA);
+			RWVTLayerCompressed128[VTPhysicalLocation] = CompressBC3Block(BlockRGB, BlockA);
 		}
 	}
 #elif COMPRESS_MODE == BC4 // COMPRESS_MODE == BC3
 	float BlockX[16];
 	ReadBlockX(ABuffer, TextureSampler, ABufferPhysicalUV, TexelSize.xy, BlockX);
 
-	RWVTLayerCompressed[VTPhysicalLocation] = float4(CompressBC4Block(BlockX), 0, 0);
+	RWVTLayerCompressed64[VTPhysicalLocation] = CompressBC4Block(BlockX);
 #elif COMPRESS_MODE == BC5 // COMPRESS_MODE == BC4
 	float BlockX[16];
 	float BlockY[16];
 	ReadBlockXY(ABuffer, TextureSampler, ABufferPhysicalUV, TexelSize.xy, BlockX, BlockY);
 
-	RWVTLayerCompressed[VTPhysicalLocation] = CompressBC5Block(BlockX, BlockY);
+	RWVTLayerCompressed128[VTPhysicalLocation] = CompressBC5Block(BlockX, BlockY);
 #elif COMPRESS_MODE == BC6 // COMPRESS_MODE == BC5
 	float3 BlockRGB[16];
 	ReadBlockRGB(ABuffer, TextureSampler, ABufferPhysicalUV, TexelSize.xy, BlockRGB);
 
-	RWVTLayerCompressed[VTPhysicalLocation] = CompressBC6HBlock(BlockRGB);
+	RWVTLayerCompressed128[VTPhysicalLocation] = CompressBC6HBlock(BlockRGB);
 #elif COMPRESS_MODE == BC7 // COMPRESS_MODE == BC6
 	float3 BlockRGB[16];
 	ReadBlockRGB(ABuffer, TextureSampler, ABufferPhysicalUV, TexelSize.xy, BlockRGB);
 
-	RWVTLayerCompressed[VTPhysicalLocation] = CompressBC7Block(BlockRGB);
+	RWVTLayerCompressed128[VTPhysicalLocation] = CompressBC7Block(BlockRGB);
 #else // COMPRESS_MODE == BC7
 	#error Unexpected compression mode
 #endif // COMPRESS_MODE == BC7

@@ -15415,6 +15415,15 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 							);
 							break;
 						}
+						case EMaterialCacheAttributeIdentity::Displacement:
+						{
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.x;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Displacement), LocalCounter++),
+								i
+							);
+							break;
+						}
 					}
 				}
 			}
@@ -15458,6 +15467,9 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 						break;
 					case EMaterialCacheAttribute::Metallic:
 						Value = TEXT("saturate(PixelMaterialInputs.Metallic)");
+						break;
+					case EMaterialCacheAttribute::Displacement:
+						Value = TEXT("saturate(PixelMaterialInputs.Displacement)");
 						break;
 					case EMaterialCacheAttribute::Opacity:
 					case EMaterialCacheAttribute::WorldPosition:
@@ -15622,6 +15634,17 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 								i,
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), RoughnessIndex),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), MetallicIndex)
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::Displacement:
+						{
+							int32 DisplacementIndex = LocalCounter++;
+							
+							GeneratedPass += FString::Printf(
+								TEXT("\tLayer%u = float4(ABuffer.%s, 0, 0, 0);\n"),
+								i,
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Displacement), DisplacementIndex)
 							);
 							break;
 						}

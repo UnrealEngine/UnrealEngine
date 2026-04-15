@@ -1781,12 +1781,9 @@ static void MaterialCacheFinalizePages(FSceneRendererBase* Renderer, FRDGBuilder
 		// Destination target
 		IPooledRenderTarget* RenderTarget = RenderData.Bucket->PendingEntries[0].Setup.PhysicalRenderTargets[ABufferIndex];
 
-		// The "compressed" format of this layer
-		// TODO: Maybe just call it storage format?
-		EPixelFormat CompressedFormat = RenderData.Bucket->TagLayout.Layers[ABufferIndex].StorageFormat;
-
 		// Are we writing to a compressed format?
-		const bool bIsCompressed = IsBlockCompressedFormat(CompressedFormat);
+		EPixelFormat Format = RenderTarget->GetDesc().Format;
+		const bool bIsCompressed = IsBlockCompressedFormat(Format);
 		
 		FMaterialCacheABufferWritePagesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMaterialCacheABufferWritePagesCS::FParameters>();
 		PassParameters->PageWriteData = GraphBuilder.CreateSRV(PageWriteData);
@@ -1797,20 +1794,29 @@ static void MaterialCacheFinalizePages(FSceneRendererBase* Renderer, FRDGBuilder
 		PassParameters->bSRGB = RenderData.Bucket->TagLayout.Layers[ABufferIndex].bIsSRGB;
 		PassParameters->BlockOrThreadCount = bIsCompressed ? BlockThreadCountX : TexelThreadCountX;
 
+		// 128 wide?
+		const bool bAliasTo64bit = Format == PF_DXT1 || Format == PF_BC4;
+		const EPixelFormat AliasFormat = bAliasTo64bit ? PF_R32G32_UINT : PF_R32G32B32A32_UINT;
+		
 		// If compressed, bind the compressed aliased format, otherwise the uncompressed
 		if (bIsCompressed)
 		{
-			PassParameters->RWVTLayerCompressed = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(RenderTarget, ERDGTextureFlags::ForceImmediateFirstBarrier));
-			PassParameters->RWVTLayerUncompressed = PassParameters->RWVTLayerCompressed;
+			if (bAliasTo64bit)
+			{
+				PassParameters->RWVTLayerCompressed64 = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(RenderTarget, ERDGTextureFlags::ForceImmediateFirstBarrier), ERDGUnorderedAccessViewFlags::None, AliasFormat);
+			}
+			else
+			{
+				PassParameters->RWVTLayerCompressed128 = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(RenderTarget, ERDGTextureFlags::ForceImmediateFirstBarrier), ERDGUnorderedAccessViewFlags::None, AliasFormat);
+			}
 		}
 		else
 		{
-			PassParameters->RWVTLayerUncompressed = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(RenderTarget, ERDGTextureFlags::ForceImmediateFirstBarrier),  ERDGUnorderedAccessViewFlags::None, CompressedFormat);
-			PassParameters->RWVTLayerCompressed = PassParameters->RWVTLayerUncompressed;
+			PassParameters->RWVTLayerUncompressed = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(RenderTarget, ERDGTextureFlags::ForceImmediateFirstBarrier),  ERDGUnorderedAccessViewFlags::None, Format);
 		}
 
 		FMaterialCacheABufferWritePagesCS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FMaterialCacheABufferWritePagesCS::FCompressMode>(FMaterialCacheABufferWritePagesCS::GetCompressMode(CompressedFormat));
+		PermutationVector.Set<FMaterialCacheABufferWritePagesCS::FCompressMode>(FMaterialCacheABufferWritePagesCS::GetCompressMode(Format));
 		
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("WritePages"),
