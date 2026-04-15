@@ -1138,6 +1138,22 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 	// If actor contains only discardable or transformable components, we can actually get rid of it
 	bOutIsActorFullyTransformable = TransformResults[EnumToIndex(EFastGeoTransform::Reject)].IsEmpty();
 
+	// Reject partial transformation when transformable components are default subobjects.
+	// When an actor is only partially transformed, it persists in the cooked build. The actor's
+	// constructor will recreate any default subobject components that were removed during
+	// transformation, producing phantom geometry with default properties
+	// (e.g. a DecalComponent with no material assigned).
+	if (!bOutIsActorFullyTransformable)
+	{
+		for (UActorComponent* Component : TransformResults[EnumToIndex(EFastGeoTransform::Allow)])
+		{
+			if (Component->HasAnyFlags(RF_DefaultSubObject))
+			{
+				return { EFastGeoTransform::Reject, [InActor, Component] { return FString::Printf(TEXT("Actor %s cannot be partially transformed: component %s is a default subobject that would be recreated by the constructor at load time"), *InActor->GetName(), *FastGeo::GetComponentShortName(Component)); } };
+			}
+		}
+	}
+
 	// BP actors can't be partially transformed (rerun CS will be called in PIE when registering
 	// the component and also called when registering components during cook/save of the level).
 	if (UBlueprint::GetBlueprintFromClass(InActor->GetClass()) && !bOutIsActorFullyTransformable)
