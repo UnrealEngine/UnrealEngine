@@ -39,6 +39,12 @@ namespace ContextualAnimSceneActorComponentCVars
 		TEXT("a.ContextualAnim.LeaveSceneOnEndPlay"), bLeaveSceneOnEndPlay,
 		TEXT("If true, will call LeaveScene on EndPlay of each actor if they're in an active scene."),
 		ECVF_Default);
+
+	static bool bLocalPrediction = false;
+	static FAutoConsoleVariableRef CVarLocalPrediction(
+		TEXT("a.ContextualAnim.LocalPrediction"), bLocalPrediction,
+		TEXT("When enabled, the local player predicts contextual animation scene starts and transitions without waiting for server confirmation."),
+		ECVF_Default);
 }
 
 void FContextualAnimRepData::IncrementRepCounter()
@@ -442,49 +448,59 @@ void UContextualAnimSceneActorComponent::OnRep_LateJoinData()
 
 bool UContextualAnimSceneActorComponent::TransitionContextualAnimScene(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
-	if (!GetOwner()->HasAuthority())
-	{
-		return false;
-	}
-
-	// Redirect the request to the leader if needed. Technically this is not necessary but the idea here is that the leader of the interaction handles all the events for that interaction
-	// E.g the leader tells other actors to play the animation.
-	if (const FContextualAnimSceneBinding* Leader = Bindings.GetSyncLeader())
-	{
-		if (Leader->GetActor() != GetOwner())
-		{
-			if (UContextualAnimSceneActorComponent* Comp = Leader->GetSceneActorComponent())
-			{
-				return Comp->TransitionContextualAnimScene(SectionName, AnimSetIdx, ExternalWarpTargets);
-			}
-		}
-	}
-
 	if (const FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
 	{
-		const int32 SectionIdx = Bindings.GetSceneAsset()->GetSectionIndex(SectionName);
-		if (SectionIdx != INDEX_NONE)
+		const ENetRole OwnerLocalRole = GetOwner()->GetLocalRole();
+		if (OwnerLocalRole == ROLE_Authority || (OwnerLocalRole == ROLE_AutonomousProxy && ContextualAnimSceneActorComponentCVars::bLocalPrediction))
 		{
+			const int32 SectionIdx = Bindings.GetSceneAsset()->GetSectionIndex(SectionName);
+			if (SectionIdx == INDEX_NONE)
+			{
+				UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::TransitionContextualAnimScene. Invalid SectionName. Actor: %ls SectionName: %ls",
+					*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *SectionName.ToString());
+
+				return false;
+			}
+
 			UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::TransitionTo Actor: %ls SectionName: %ls",
 				*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *SectionName.ToString());
 
 			// Calculate WarpPoints
+			// When locally predicted, we calculate warp points on the client and send them to the server. 
+			// Server can validate and use them instead of calculate them independently, preventing potential de-sync due to server and clients being at slightly different positions
 			TArray<FContextualAnimWarpPoint> WarpPoints;
 			CalculateWarpPointsForBindings(Bindings, SectionIdx, AnimSetIdx, WarpPoints);
 
-			HandleTransitionEveryone(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
+			// Local Client: Send RPC to server for replication
+			if (OwnerLocalRole == ROLE_AutonomousProxy)
+			{
+				// Transition every actor in the interaction including us to the new section and set
+				HandleTransitionEveryone(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
 
-			RepTransitionData.Id = Bindings.GetID();
-			RepTransitionData.SectionIdx = SectionIdx;
-			RepTransitionData.AnimSetIdx = AnimSetIdx;
-			RepTransitionData.bStopEveryone = false;
-			RepTransitionData.WarpPoints = MoveTemp(WarpPoints);
-			RepTransitionData.ExternalWarpTargets = ExternalWarpTargets;
-			RepTransitionData.IncrementRepCounter();
-			MARK_PROPERTY_DIRTY_FROM_NAME(UContextualAnimSceneActorComponent, RepTransitionData, this);
-			GetOwner()->ForceNetUpdate();
+				// Send RPC to the server for replication to other clients
+				ServerTransitionContextualAnimScene_WithPrediction(SectionName, AnimSetIdx, WarpPoints, ExternalWarpTargets);
 
-			return true;
+				return true;
+			}
+			// Server: replicate to all remote clients
+			else
+			{
+				// Transition every actor in the interaction including us to the new section and set
+				HandleTransitionEveryone(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
+
+				// Replicate to remote clients
+				RepTransitionData.Id = Bindings.GetID();
+				RepTransitionData.SectionIdx = SectionIdx;
+				RepTransitionData.AnimSetIdx = AnimSetIdx;
+				RepTransitionData.bStopEveryone = false;
+				RepTransitionData.WarpPoints = MoveTemp(WarpPoints);
+				RepTransitionData.ExternalWarpTargets = ExternalWarpTargets;
+				RepTransitionData.IncrementRepCounter();
+				MARK_PROPERTY_DIRTY_FROM_NAME(UContextualAnimSceneActorComponent, RepTransitionData, this);
+				GetOwner()->ForceNetUpdate();
+
+				return true;
+			}
 		}
 	}
 
@@ -600,58 +616,67 @@ bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx,
 
 bool UContextualAnimSceneActorComponent::TransitionSingleActor(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
-	if (!GetOwner()->HasAuthority())
-	{
-		return false;
-	}
-
 	if (FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner()))
 	{
-		if (const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset())
+		const ENetRole OwnerLocalRole = GetOwner()->GetLocalRole();
+		if (OwnerLocalRole == ROLE_Authority || (OwnerLocalRole == ROLE_AutonomousProxy && ContextualAnimSceneActorComponentCVars::bLocalPrediction))
 		{
-			const FContextualAnimTrack* AnimTrack = Asset->GetAnimTrack(SectionIdx, AnimSetIdx, Bindings.GetRoleFromBinding(*OwnerBinding));
-			if (AnimTrack && AnimTrack->Animation)
+			if (const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset())
 			{
-			
-				UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::TransitionSingleActor Actor: %ls SectionIdx: %d AnimSetIdx: %d",
-				*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), SectionIdx, AnimSetIdx);
-
-				OwnerBinding->SetAnimTrack(*AnimTrack);
-				Bindings.UpdateBindingOverridesIfNeeded();
-
-				// Calculate WarpPoints
-				TArray<FContextualAnimWarpPoint> WarpPoints;
-				CalculateWarpPointsForBindings(Bindings, SectionIdx, AnimSetIdx, WarpPoints);
-
-				UAnimSequenceBase* AnimationSequence = OwnerBinding->GetAnimation();
-				PlayAnimation_Internal(AnimationSequence, 0.f, false);
-
-				AddOrUpdateWarpTargets(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
-
-				if (AnimTrack->bChangeMovementMode)
+				const FContextualAnimTrack* AnimTrack = Asset->GetAnimTrack(SectionIdx, AnimSetIdx, Bindings.GetRoleFromBinding(*OwnerBinding));
+				if (AnimTrack && AnimTrack->Animation)
 				{
-					if (UCharacterMovementComponent* MovementComp = OwnerBinding->GetCharacterMovementComponent())
+					UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::TransitionSingleActor Actor: %ls SectionIdx: %d AnimSetIdx: %d",
+						*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), SectionIdx, AnimSetIdx);
+
+					OwnerBinding->SetAnimTrack(*AnimTrack);
+					Bindings.UpdateBindingOverridesIfNeeded();
+
+					// Calculate WarpPoints
+					// When locally predicted, we calculate warp points on the client and send them to the server.
+					// Server can validate and use them instead of calculating them independently, preventing potential de-sync
+					TArray<FContextualAnimWarpPoint> WarpPoints;
+					CalculateWarpPointsForBindings(Bindings, SectionIdx, AnimSetIdx, WarpPoints);
+
+					UAnimSequenceBase* AnimationSequence = OwnerBinding->GetAnimation();
+					PlayAnimation_Internal(AnimationSequence, 0.f, false);
+
+					AddOrUpdateWarpTargets(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
+
+					if (AnimTrack->bChangeMovementMode)
 					{
-						if (MovementComp->MovementMode != AnimTrack->MovementMode)
+						if (UCharacterMovementComponent* MovementComp = OwnerBinding->GetCharacterMovementComponent())
 						{
-							MovementComp->SetMovementMode(AnimTrack->MovementMode);
+							if (MovementComp->MovementMode != AnimTrack->MovementMode)
+							{
+								MovementComp->SetMovementMode(AnimTrack->MovementMode);
+							}
 						}
 					}
+
+					OnTransitionSingleActor(*OwnerBinding, SectionIdx, AnimSetIdx);
+
+					// Local Client: Send RPC to server for replication
+					if (OwnerLocalRole == ROLE_AutonomousProxy)
+					{
+						ServerTransitionSingleActor_WithPrediction(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
+					}
+					// Server: replicate to all remote clients
+					else
+					{
+						RepTransitionSingleActorData.Id = Bindings.GetID();
+						RepTransitionSingleActorData.SectionIdx = SectionIdx;
+						RepTransitionSingleActorData.AnimSetIdx = AnimSetIdx;
+						RepTransitionSingleActorData.bStopEveryone = false;
+						RepTransitionSingleActorData.WarpPoints = MoveTemp(WarpPoints);
+						RepTransitionSingleActorData.ExternalWarpTargets = ExternalWarpTargets;
+						RepTransitionSingleActorData.IncrementRepCounter();
+						MARK_PROPERTY_DIRTY_FROM_NAME(UContextualAnimSceneActorComponent, RepTransitionSingleActorData, this);
+						GetOwner()->ForceNetUpdate();
+					}
+
+					return true;
 				}
-
-				OnTransitionSingleActor(*OwnerBinding, SectionIdx, AnimSetIdx);
-
-				RepTransitionSingleActorData.Id = Bindings.GetID();
-				RepTransitionSingleActorData.SectionIdx = SectionIdx;
-				RepTransitionSingleActorData.AnimSetIdx = AnimSetIdx;
-				RepTransitionSingleActorData.bStopEveryone = false;
-				RepTransitionSingleActorData.WarpPoints = MoveTemp(WarpPoints);
-				RepTransitionSingleActorData.ExternalWarpTargets = ExternalWarpTargets;
-				RepTransitionSingleActorData.IncrementRepCounter();
-				MARK_PROPERTY_DIRTY_FROM_NAME(UContextualAnimSceneActorComponent, RepTransitionSingleActorData, this);
-				GetOwner()->ForceNetUpdate();
-
-				return true;
 			}
 		}
 	}
@@ -679,7 +704,18 @@ void UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor()
 	{
 		if (RepTransitionSingleActorData.SectionIdx != MAX_uint8 && RepTransitionSingleActorData.AnimSetIdx != MAX_uint8)
 		{
-			if (const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset())
+			// Check if the local client already predicted this single-actor transition.
+			// If the owner's binding already matches the target indices, we predicted correctly and skip.
+			const bool bAlreadyPredicted = IsOwnerLocallyControlled()
+				&& OwnerBinding->GetSectionIdx() == RepTransitionSingleActorData.SectionIdx
+				&& OwnerBinding->GetAnimSetIdx() == RepTransitionSingleActorData.AnimSetIdx;
+
+			if (bAlreadyPredicted)
+			{
+				UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_RepTransitionSingleActor Skipping transition (already predicted). Actor: %s SectionIdx: %d AnimSetIdx: %d"),
+					*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), RepTransitionSingleActorData.SectionIdx, RepTransitionSingleActorData.AnimSetIdx);
+			}
+			else if (const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset())
 			{
 				const FContextualAnimTrack* AnimTrack = Asset->GetAnimTrack(RepTransitionSingleActorData.SectionIdx, RepTransitionSingleActorData.AnimSetIdx, Bindings.GetRoleFromBinding(*OwnerBinding));
 				if (AnimTrack)
@@ -841,12 +877,12 @@ bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContext
 	const FContextualAnimSceneBinding* OwnerBinding = InBindings.FindBindingByActor(GetOwner());
 	if (ensureAlways(OwnerBinding))
 	{
-		if (GetOwner()->HasAuthority())
+		const ENetRole OwnerLocalRole = GetOwner()->GetLocalRole();
+		if (OwnerLocalRole == ROLE_Authority || (OwnerLocalRole == ROLE_AutonomousProxy && ContextualAnimSceneActorComponentCVars::bLocalPrediction))
 		{
-			// @TODO: Warp points are calculated on the server and replicated to everyone to avoid mismatch when they are relative to moving actor(s)
-			// It may be better to have them in the Bindings but during late joint the actor that is joining the interaction starts from the first section, 
-			// which could be different from the section the other actors are playing.
-			// We should reconsider all that in the future, maybe moving SectionIdx and AnimSetIdx out of the bindings if we want to support that case long term.
+			// Calculate WarpPoints
+			// When locally predicted, we calculate warp points and ideal start time on the client and send them to the server. 
+			// Server can validate and use them instead of calculate them independently, preventing potential de-sync due to server and clients being at slightly different positions
 			TArray<FContextualAnimWarpPoint> WarpPoints;
 			CalculateWarpPointsForBindings(InBindings, OwnerBinding->GetSectionIdx(), OwnerBinding->GetAnimSetIdx(), WarpPoints);
 
@@ -872,18 +908,38 @@ bool UContextualAnimSceneActorComponent::StartContextualAnimScene(const FContext
 				}
 			}
 
-			RepBindings.Bindings = InBindings;
-			RepBindings.WarpPoints = MoveTemp(WarpPoints);
-			RepBindings.ExternalWarpTargets = ExternalWarpTargets;
-			RepBindings.StartTime = IdealStartTime;
-			RepBindings.IncrementRepCounter();
+			// Local Client: Send RPC to server for replication
+			if (OwnerLocalRole == ROLE_AutonomousProxy)
+			{
+				if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
+				{
+					// Flush server moves that occurred before the start of the interaction so that the server receives the RPCs in the correct order
+					if (UCharacterMovementComponent* CharMoveComp = Cast<UCharacterMovementComponent>(Character->GetMovementComponent()))
+					{
+						CharMoveComp->FlushServerMoves();
+					}
+				}
 
-			MARK_PROPERTY_DIRTY_FROM_NAME(UContextualAnimSceneActorComponent, RepBindings, this);
-			GetOwner()->ForceNetUpdate();
+				// Send warp data and ideal start time to server for validation and replication to other clients
+				ServerStartContextualAnimScene_WithPrediction(InBindings, WarpPoints, ExternalWarpTargets, IdealStartTime);
+			}
+			// Server: replicate to all remote clients
+			else
+			{
+				RepBindings.Bindings = InBindings;
+				RepBindings.WarpPoints = MoveTemp(WarpPoints);
+				RepBindings.ExternalWarpTargets = ExternalWarpTargets;
+				RepBindings.StartTime = IdealStartTime;
+				RepBindings.IncrementRepCounter();
+
+				MARK_PROPERTY_DIRTY_FROM_NAME(UContextualAnimSceneActorComponent, RepBindings, this);
+				GetOwner()->ForceNetUpdate();
+			}
 
 			return true;
 		}
-		else if (GetOwner()->GetLocalRole() == ROLE_AutonomousProxy)
+		// Local client but prediction is disabled. Send RPC to server and wait for round-trip
+		else if (OwnerLocalRole == ROLE_AutonomousProxy)
 		{
 			ServerStartContextualAnimScene(InBindings);
 			return true;
@@ -898,9 +954,171 @@ void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_Implemen
 	StartContextualAnimScene(InBindings, {});
 }
 
-bool UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_Validate(const FContextualAnimSceneBindings& InBindings)
+void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction_Implementation(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets, float IdealStartTime)
 {
-	return true;
+	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction Actor: %s Bindings Id: %d"),
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), InBindings.GetID());
+	
+	// @TODO: Minimal validation for now. We should also validate warp points and external warp targets using the data from the scene asset
+	
+	if (!InBindings.IsValid())
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction. Invalid Bindings. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+		ClientUndoPredictedContextualAnimScene();
+		return;
+	}
+
+	const FContextualAnimSceneBinding* OwnerBinding = InBindings.FindBindingByActor(GetOwner());
+	if (!OwnerBinding)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPrediction. Can't find Owner in Bindings. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+		ClientUndoPredictedContextualAnimScene();
+		return;
+	}
+
+	// Start scene on all server-side actors using client-provided data
+	JoinScene(InBindings, WarpPoints, ExternalWarpTargets, IdealStartTime);
+
+	for (const FContextualAnimSceneBinding& Binding : InBindings)
+	{
+		if (Binding.GetActor() != GetOwner())
+		{
+			if (UContextualAnimSceneActorComponent* Comp = Binding.GetSceneActorComponent())
+			{
+				Comp->JoinScene(InBindings, WarpPoints, ExternalWarpTargets, IdealStartTime);
+			}
+		}
+	}
+
+	// Replicate to all clients (other remote clients will receive this via OnRep_Bindings)
+	RepBindings.Bindings = InBindings;
+	RepBindings.WarpPoints = WarpPoints;
+	RepBindings.ExternalWarpTargets = ExternalWarpTargets;
+	RepBindings.StartTime = IdealStartTime;
+	RepBindings.IncrementRepCounter();
+	MARK_PROPERTY_DIRTY_FROM_NAME(UContextualAnimSceneActorComponent, RepBindings, this);
+	GetOwner()->ForceNetUpdate();
+}
+
+void UContextualAnimSceneActorComponent::ClientUndoPredictedContextualAnimScene_Implementation()
+{
+	UE_LOG(LogContextualAnim, Warning, TEXT("%-21s UContextualAnimSceneActorComponent::ClientUndoPredictedContextualAnimScene Server rejected predicted scene. Actor: %s"),
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+
+	if (IsInActiveScene())
+	{
+		LeaveSceneWithAllActors();
+	}
+}
+
+void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction_Implementation(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
+{
+	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction Actor: %s SectionName: %s AnimSetIdx: %d"),
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *SectionName.ToString(), AnimSetIdx);
+
+	if (!Bindings.IsValid())
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction. Invalid Bindings. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
+	FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner());
+	if (!OwnerBinding)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction. Can't find Owner in Bindings. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
+	const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset();
+	const int32 SectionIdx = Asset ? Asset->GetSectionIndex(SectionName) : INDEX_NONE;
+	if (SectionIdx == INDEX_NONE)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_WithPrediction. Invalid SectionName. Actor: %ls SectionName: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *SectionName.ToString());
+		return;
+	}
+
+	// Transition all server-side actors using client-provided data.
+	HandleTransitionEveryone(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
+
+	// Replicate to all clients
+	RepTransitionData.Id = Bindings.GetID();
+	RepTransitionData.SectionIdx = SectionIdx;
+	RepTransitionData.AnimSetIdx = AnimSetIdx;
+	RepTransitionData.bStopEveryone = false;
+	RepTransitionData.WarpPoints = WarpPoints;
+	RepTransitionData.ExternalWarpTargets = ExternalWarpTargets;
+	RepTransitionData.IncrementRepCounter();
+	MARK_PROPERTY_DIRTY_FROM_NAME(UContextualAnimSceneActorComponent, RepTransitionData, this);
+	GetOwner()->ForceNetUpdate();
+}
+
+void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction_Implementation(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
+{
+	UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction Actor: %s SectionIdx: %d AnimSetIdx: %d"),
+		*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), SectionIdx, AnimSetIdx);
+
+	if (!Bindings.IsValid())
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction. Invalid Bindings. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
+	FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner());
+	if (!OwnerBinding)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction. Can't find Owner in Bindings. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
+	const UContextualAnimSceneAsset* Asset = Bindings.GetSceneAsset();
+	const FContextualAnimTrack* AnimTrack = Asset ? Asset->GetAnimTrack(SectionIdx, AnimSetIdx, Bindings.GetRoleFromBinding(*OwnerBinding)) : nullptr;
+	if (!AnimTrack || !AnimTrack->Animation)
+	{
+		UE_LOGF(LogContextualAnim, Warning, "%-21ls UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPrediction. Can't find valid AnimTrack. Actor: %ls",
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()));
+		return;
+	}
+
+	OwnerBinding->SetAnimTrack(*AnimTrack);
+	Bindings.UpdateBindingOverridesIfNeeded();
+
+	UAnimSequenceBase* AnimationSequence = OwnerBinding->GetAnimation();
+	PlayAnimation_Internal(AnimationSequence, 0.f, false);
+
+	AddOrUpdateWarpTargets(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
+
+	if (AnimTrack->bChangeMovementMode)
+	{
+		if (UCharacterMovementComponent* MovementComp = OwnerBinding->GetCharacterMovementComponent())
+		{
+			if (MovementComp->MovementMode != AnimTrack->MovementMode)
+			{
+				MovementComp->SetMovementMode(AnimTrack->MovementMode);
+			}
+		}
+	}
+
+	OnTransitionSingleActor(*OwnerBinding, SectionIdx, AnimSetIdx);
+
+	// Replicate to all clients
+	RepTransitionSingleActorData.Id = Bindings.GetID();
+	RepTransitionSingleActorData.SectionIdx = SectionIdx;
+	RepTransitionSingleActorData.AnimSetIdx = AnimSetIdx;
+	RepTransitionSingleActorData.bStopEveryone = false;
+	RepTransitionSingleActorData.WarpPoints = WarpPoints;
+	RepTransitionSingleActorData.ExternalWarpTargets = ExternalWarpTargets;
+	RepTransitionSingleActorData.IncrementRepCounter();
+	MARK_PROPERTY_DIRTY_FROM_NAME(UContextualAnimSceneActorComponent, RepTransitionSingleActorData, this);
+	GetOwner()->ForceNetUpdate();
 }
 
 void UContextualAnimSceneActorComponent::EarlyOutContextualAnimScene(bool bStopEveryone)
@@ -916,27 +1134,14 @@ void UContextualAnimSceneActorComponent::EarlyOutContextualAnimScene(bool bStopE
 		{
 			const uint8 BindingsId = Bindings.GetID();
 
-			// Ensure that all other actors stop their animations if requested. We do this first since the calling LeaveScene() clears all the bindings.
 			if (bStopEveryone)
 			{
-				// @TODO: We copy bindings other we would be iterating over an array that would change in size due to LeveScene() updates the other's actor bindings. 
-				// This should go away once we add the concept of a manager and keep bindings in a single place
-				FContextualAnimSceneBindings TempBindings = Bindings;
-
-				for (const FContextualAnimSceneBinding& OtherBinding : TempBindings)
-				{
-					if (OtherBinding.GetActor() != GetOwner())
-					{
-						if (UContextualAnimSceneActorComponent* Comp = OtherBinding.GetSceneActorComponent())
-						{
-							Comp->LeaveScene();
-						}
-					}
-				}
+				LeaveSceneWithAllActors();
 			}
-
-			// Stop animation.
-			LeaveScene();
+			else
+			{
+				LeaveScene();
+			}
 
 			// If we are on the server, rep the event to stop animation on simulated proxies
 			if (GetOwner()->HasAuthority())
@@ -974,11 +1179,6 @@ void UContextualAnimSceneActorComponent::ServerEarlyOutContextualAnimScene_Imple
 	EarlyOutContextualAnimScene(bStopEveryone);
 }
 
-bool UContextualAnimSceneActorComponent::ServerEarlyOutContextualAnimScene_Validate(bool bStopEveryone)
-{
-	return true;
-}
-
 void UContextualAnimSceneActorComponent::OnRep_TransitionData()
 {
 	UE_LOGF(LogContextualAnim, Verbose, "%-21ls UContextualAnimSceneActorComponent::OnRep_TransitionData Actor: %ls SectionIdx: %d AnimsetIdx: %d RepCounter: %d",
@@ -997,7 +1197,24 @@ void UContextualAnimSceneActorComponent::OnRep_TransitionData()
 		return;
 	}
 
-	HandleTransitionEveryone(RepTransitionData.SectionIdx, RepTransitionData.AnimSetIdx, RepTransitionData.WarpPoints, RepTransitionData.ExternalWarpTargets);
+	// Check if the local client already predicted this transition.
+	// After HandleTransitionSelf, Bindings.TransitionTo() updates the binding's SectionIdx/AnimSetIdx.
+	// If the owner's binding already matches the target, we predicted correctly and skip.
+	const FContextualAnimSceneBinding* OwnerBinding = Bindings.FindBindingByActor(GetOwner());
+	const bool bAlreadyPredicted = IsOwnerLocallyControlled()
+		&& OwnerBinding
+		&& OwnerBinding->GetSectionIdx() == RepTransitionData.SectionIdx
+		&& OwnerBinding->GetAnimSetIdx() == RepTransitionData.AnimSetIdx;
+
+	if (bAlreadyPredicted)
+	{
+		UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_TransitionData Skipping transition (already predicted). Actor: %s SectionIdx: %d AnimSetIdx: %d"),
+			*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), RepTransitionData.SectionIdx, RepTransitionData.AnimSetIdx);
+	}
+	else
+	{
+		HandleTransitionEveryone(RepTransitionData.SectionIdx, RepTransitionData.AnimSetIdx, RepTransitionData.WarpPoints, RepTransitionData.ExternalWarpTargets);
+	}
 }
 
 void UContextualAnimSceneActorComponent::OnRep_Bindings()
@@ -1019,13 +1236,25 @@ void UContextualAnimSceneActorComponent::OnRep_Bindings()
 		const FContextualAnimSceneBinding* OwnerBinding = RepBindings.Bindings.FindBindingByActor(GetOwner());
 		if (ensureAlways(OwnerBinding))
 		{
-			// Join the scene (start playing animation, etc.)
-			JoinScene(RepBindings.Bindings, RepBindings.WarpPoints, RepBindings.ExternalWarpTargets, RepBindings.StartTime);
+			// Check if the local client already predicted this scene start.
+			// If so, we skip re-joining since the animation is already playing locally.
+			const bool bAlreadyPredicted = IsOwnerLocallyControlled()
+				&& IsInActiveScene()
+				&& Bindings.GetID() == RepBindings.Bindings.GetID();
+
+			if (bAlreadyPredicted)
+			{
+				UE_LOG(LogContextualAnim, Verbose, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_Bindings Skipping JoinScene (already predicted). Actor: %s Bindings Id: %d"),
+					*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), RepBindings.Bindings.GetID());
+			}
+			else
+			{
+				// Join the scene (start playing animation, etc.)
+				JoinScene(RepBindings.Bindings, RepBindings.WarpPoints, RepBindings.ExternalWarpTargets, RepBindings.StartTime);
+			}
 
 			// RepBindings is only replicated from the initiator of the action.
 			// So now we have to tell everyone else involved in the interaction to join us
-			// @TODO: For now this assumes that all the actors will start playing the animation at the same time. 
-			// We will expand this in the future to allow 'late' join
 			for (const FContextualAnimSceneBinding& Binding : RepBindings.Bindings)
 			{
 				if (Binding.GetActor() != GetOwner())
@@ -1035,7 +1264,15 @@ void UContextualAnimSceneActorComponent::OnRep_Bindings()
 					if (ensureMsgf(Comp, TEXT("%-21s UContextualAnimSceneActorComponent::OnRep_Bindings Actor: %s Current UContextualAnimSceneActorComponent INVALID"),
 						*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(Binding.GetActor())))
 					{
-						Comp->JoinScene(RepBindings.Bindings, RepBindings.WarpPoints, RepBindings.ExternalWarpTargets, RepBindings.StartTime);
+						// Skip if this actor is already in the predicted scene
+						const bool bActorAlreadyInScene = bAlreadyPredicted
+							&& Comp->IsInActiveScene()
+							&& Comp->Bindings.GetID() == RepBindings.Bindings.GetID();
+
+						if (!bActorAlreadyInScene)
+						{
+							Comp->JoinScene(RepBindings.Bindings, RepBindings.WarpPoints, RepBindings.ExternalWarpTargets, RepBindings.StartTime);
+						}
 					}
 				}
 			}
@@ -1294,6 +1531,27 @@ void UContextualAnimSceneActorComponent::LeaveScene()
 	}
 }
 
+void UContextualAnimSceneActorComponent::LeaveSceneWithAllActors()
+{
+	// @TODO: We copy Bindings because calling LeaveScene() on other actors triggers OtherActorLeftScene back on us,
+	// which calls Bindings.RemoveActor() and mutates the array we're iterating over.
+	// This should go away once we add the concept of a scene manager that keeps bindings in a single place.
+	FContextualAnimSceneBindings TempBindings = Bindings;
+
+	for (const FContextualAnimSceneBinding& Binding : TempBindings)
+	{
+		if (Binding.GetActor() != GetOwner())
+		{
+			if (UContextualAnimSceneActorComponent* Comp = Binding.GetSceneActorComponent())
+			{
+				Comp->LeaveScene();
+			}
+		}
+	}
+
+	LeaveScene();
+}
+
 void UContextualAnimSceneActorComponent::OtherActorLeftScene(AActor& Actor)
 {
 	if (Bindings.IsValid())
@@ -1332,7 +1590,9 @@ void UContextualAnimSceneActorComponent::SetMovementState(const FContextualAnimS
 			if (Asset->ShouldIgnoreClientMovementErrorChecksAndCorrection())
 			{
 				CharacterPropertiesBackup.bIgnoreClientMovementErrorChecksAndCorrection = MovementComp->bIgnoreClientMovementErrorChecksAndCorrection;
+				CharacterPropertiesBackup.bClientIgnoreMovementCorrections = MovementComp->bClientIgnoreMovementCorrections;
 				MovementComp->bIgnoreClientMovementErrorChecksAndCorrection = true;
+				MovementComp->bClientIgnoreMovementCorrections = true;
 			}
 
 			if (Asset->ShouldDisableMovementReplicationForSimulatedProxy())
@@ -1396,6 +1656,7 @@ void UContextualAnimSceneActorComponent::RestoreMovementState(const FContextualA
 			if (Asset->ShouldIgnoreClientMovementErrorChecksAndCorrection())
 			{
 				MovementComp->bIgnoreClientMovementErrorChecksAndCorrection = CharacterPropertiesBackup.bIgnoreClientMovementErrorChecksAndCorrection;
+				MovementComp->bClientIgnoreMovementCorrections = CharacterPropertiesBackup.bClientIgnoreMovementCorrections;
 			}
 
 			if (Asset->ShouldDisableMovementReplicationForSimulatedProxy())
@@ -1472,7 +1733,7 @@ void UContextualAnimSceneActorComponent::OnMontageBlendingOut(UAnimMontage* Mont
 		{
 			UE_LOGF(LogContextualAnim, Verbose, "%-21ls \tUContextualAnimSceneActorComponent::OnMontageBlendingOut CanLeaveScene FALSE", *UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()));
 			return;
-		}
+		}	
 
 		const uint8 BindingsId = Bindings.GetID();
 

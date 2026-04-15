@@ -296,6 +296,7 @@ protected:
 	struct FCharacterProperties
 	{
 		bool bIgnoreClientMovementErrorChecksAndCorrection = false;
+		bool bClientIgnoreMovementCorrections = false;
 		bool bReplicatingMovement = false;
 		bool bSimulatePhysics = false;
 		TOptional<FCharacterRotationProperties> RotationProperties;
@@ -362,10 +363,26 @@ protected:
 
 	UE_API virtual void OnLateJoinScene(const FContextualAnimSceneBinding& Binding, int32 SectionIdx, int32 AnimSetIdx);
 
-	UFUNCTION(Server, Reliable, WithValidation)
+	UFUNCTION(Server, Reliable)
 	UE_API void ServerStartContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
 
-	UFUNCTION(Server, Reliable, WithValidation)
+	/** Server RPC for predicted scene start. Sends warp points from the client so the server can validate and replicate without recomputing. */
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerStartContextualAnimScene_WithPrediction(const FContextualAnimSceneBindings& InBindings, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets, float IdealStartTime);
+
+	/** Client RPC to undo a predicted scene start if the server rejects it. */
+	UFUNCTION(Client, Reliable)
+	UE_API void ClientUndoPredictedContextualAnimScene();
+
+	/** Server RPC for predicted scene transition. Sends warp points and client-resolved AnimSetIdx so the server can validate and replicate without recomputing. */
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerTransitionContextualAnimScene_WithPrediction(FName SectionName, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+
+	/** Server RPC for predicted single-actor transition. Sends SectionIdx, AnimSetIdx, and warp points from the client so the server can validate and replicate. */
+	UFUNCTION(Server, Reliable)
+	UE_API void ServerTransitionSingleActor_WithPrediction(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
+
+	UFUNCTION(Server, Reliable)
 	UE_API void ServerEarlyOutContextualAnimScene(bool bStopEveryone);
 
 	UE_API virtual void PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime);
@@ -390,6 +407,9 @@ protected:
 	float FindIdealStartTime(const FContextualAnimSceneBindings& InBindings, const FContextualAnimSceneBinding& Binding, const TArray<FContextualAnimWarpPoint>& WarpPoints) const;
 
 private:
+
+	/** Leaves the scene for all actors in the current bindings, not just the owner. Other participants leave first, then the owner. */
+	void LeaveSceneWithAllActors();
 
 	TArray<TWeakObjectPtr<const UAnimMontage>, TInlineAllocator<5>> AnimsPlayed;
 	int32 LoopCounter = 0;
