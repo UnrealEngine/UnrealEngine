@@ -423,7 +423,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			/*if (bIncludeDotNetPrograms && Settings.ProjectFileFormat == VCProjectFileFormat.VisualStudio2022)
+			if (bIncludeDotNetPrograms && Settings.ProjectFileFormat == VCProjectFileFormat.VisualStudio2022)
 			{
 #if NET10_0_OR_GREATER
 				Logger.LogInformation("Visual Studio 2022 does not support .NET 10.0 C# projects, these projects will not be added to the generated solution.");
@@ -437,7 +437,7 @@ namespace UnrealBuildTool
 					bIncludeDotNetPrograms = false;
 				}
 #endif
-			}*/
+			}
 		}
 
 		protected override void GenerateAutomationProjectFiles(
