@@ -11,6 +11,7 @@
 #include "AnimSequencerInstanceProxy.h"
 #include "Systems/MovieSceneRootMotionSystem.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
+#include "EvaluationVM/EvaluationProgram.h"
 #include "MovieSceneAnimMixerSystem.generated.h"
 
 class UMovieSceneAnimationMixerTrack;
@@ -22,6 +23,43 @@ namespace UE::UAF
 {
 	struct FEvaluationProgram;
 }
+
+// Target type that writes the mixer's evaluated pose to a named bus.
+// Other mixers can then read from the bus via UMovieSceneAnimBusSection.
+USTRUCT(meta=(DisplayName="Bus Target"))
+struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusTarget : public FMovieSceneMixedAnimationTarget
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Animation")
+	FName BusName;
+
+	inline friend uint32 GetTypeHash(const FMovieSceneAnimBusTarget& Target)
+	{
+		return HashCombine(GetTypeHash(FMovieSceneAnimBusTarget::StaticStruct()), GetTypeHash(Target.BusName));
+	}
+
+	FMovieSceneAnimBusTarget(FName InBusName)
+		: BusName(InBusName)
+	{
+	}
+
+	FMovieSceneAnimBusTarget()
+		: BusName(NAME_None)
+	{
+	}
+
+#if WITH_EDITOR
+	virtual FText GetShortDisplayName() const override
+	{
+		if (!BusName.IsNone())
+		{
+			return FText::Format(NSLOCTEXT("MovieSceneAnimBusTarget", "BusDisplayFmt", "Bus: {0}"), FText::FromName(BusName));
+		}
+		return NSLOCTEXT("MovieSceneAnimBusTarget", "BusTarget", "Bus Target");
+	}
+#endif
+};
 
 struct FMovieSceneAnimMixer;
 
@@ -167,6 +205,35 @@ struct FAnimNextBlendTwoKeyframesPreserveRootMotionTask : public FAnimNextBlendT
 
 
 
+// Key for per-object, per-bus-name storage.
+struct FMovieSceneAnimBusStorageKey
+{
+	FObjectKey BoundObjectKey;
+	FName BusName;
+
+	friend bool operator==(const FMovieSceneAnimBusStorageKey& A, const FMovieSceneAnimBusStorageKey& B)
+	{
+		return A.BoundObjectKey == B.BoundObjectKey && A.BusName == B.BusName;
+	}
+
+	friend uint32 GetTypeHash(const FMovieSceneAnimBusStorageKey& Key)
+	{
+		return HashCombineFast(GetTypeHash(Key.BoundObjectKey), GetTypeHash(Key.BusName));
+	}
+};
+
+// Stored evaluation program for a bus-target mixer. Executed inline in the
+// consuming mixer's VM so the pose is evaluated in the correct context.
+struct MOVIESCENEANIMMIXER_API FMovieSceneAnimBusData
+{
+	TSharedPtr<UE::UAF::FEvaluationProgram> Program;
+
+	// True if the bus-target mixer has entries with root motion settings.
+	bool bHasRootMotion = false;
+
+	bool IsValid() const { return Program.IsValid(); }
+};
+
 // Takes in evaluation tasks with optional pose weight, masks, priority and a given animation target.
 // Constructs a hierarchical 'mixer' per bound object per target. 
 // Similar to blender systems, in a 'many to one' operation, each mixer will create an entity with a single evaluation task
@@ -190,10 +257,37 @@ public:
 	void PreInitializeAllRootMotion();
 	void InitializeAllRootMotion();
 
+	// Bus storage API
+
+	// Store a pose result into the named bus for the given bound object
+	MOVIESCENEANIMMIXER_API void StoreBusData(FObjectKey BoundObject, FName BusName, TSharedPtr<FMovieSceneAnimBusData> Data);
+
+	// Read a stored bus pose for the given bound object and bus name (returns null if not written this frame)
+	MOVIESCENEANIMMIXER_API TSharedPtr<FMovieSceneAnimBusData> ReadBusData(FObjectKey BoundObject, FName BusName) const;
+
+	// Clear all bus storage (called at the start of each evaluation frame)
+	MOVIESCENEANIMMIXER_API void ClearBusStorage();
+
+	// Cached bus evaluation order per bound object
+	struct FBusTopologyCache
+	{
+		TArray<FName> EvalOrder;
+		bool bDirty = true;
+	};
+
+	FBusTopologyCache& GetOrCreateBusTopology(FObjectKey ObjectKey);
+	void RemoveStaleBusTopologies(const TSet<FObjectKey>& ActiveObjects);
+
 private:
 
 	// Map of animation mixers
 	TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>> Mixers;
+
+	// Bus storage: per-object, per-bus-name pose data written by bus-target mixers
+	// and read by bus sections. Cleared at the start of each evaluation frame.
+	TMap<FMovieSceneAnimBusStorageKey, TSharedPtr<FMovieSceneAnimBusData>> BusStorage;
+
+	TMap<FObjectKey, FBusTopologyCache> BusTopologyByObject;
 
 	// Map of Root Motion data for each object
 	TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>> RootMotionByObject;

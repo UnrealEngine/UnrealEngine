@@ -55,7 +55,7 @@ namespace UE::MovieScene
 		ComponentRegistry->NewComponentType(&GapBehavior, TEXT("Gap Behavior"));
 		ComponentRegistry->NewComponentType(&EntityOwner, TEXT("Entity Owner"));
 		ComponentRegistry->NewComponentType(&LayerBlendTask, TEXT("Layer Blend Task"));
-
+		ComponentRegistry->NewComponentType(&BusName, TEXT("Bus Name"));
 
 		Tags.Transition = ComponentRegistry->NewTag(TEXT("Transition"));
 		Tags.SkipPoseWeight = ComponentRegistry->NewTag(TEXT("Skip Pose Weight"));
@@ -76,6 +76,7 @@ namespace UE::MovieScene
 		ComponentRegistry->Factories.DuplicateChildComponent(BoneMatchTransform);
 
 		ComponentRegistry->Factories.DuplicateChildComponent(MirrorTable);
+		ComponentRegistry->Factories.DuplicateChildComponent(BusName);
 		
 		ComponentRegistry->Factories.DefineChildComponent(RootDestination, MixerRootMotion);
 		ComponentRegistry->Factories.DefineChildComponent(Task, MixerEntry);

@@ -12,6 +12,8 @@ class FAutomaticTargetMenuProvider;
 class FAnimInstanceTargetMenuProvider;
 class FAnimBlueprintTargetMenuProvider;
 class FAnimNextInjectionTargetMenuProvider;
+class FAnimBusTargetMenuProvider;
+class FAnimBusSectionMenuProvider;
 class FMaskDecorationMenuProvider;
 class FLayerWeightDecorationMenuProvider;
 
@@ -49,6 +51,10 @@ namespace UE::MovieScene
 		TUniquePtr<FAnimInstanceTargetMenuProvider> AnimInstanceTargetMenuProvider;
 		TUniquePtr<FAnimBlueprintTargetMenuProvider> AnimBlueprintTargetMenuProvider;
 		TUniquePtr<FAnimNextInjectionTargetMenuProvider> AnimNextInjectionTargetMenuProvider;
+		TUniquePtr<FAnimBusTargetMenuProvider> BusTargetMenuProvider;
+
+		// Bus section menu provider
+		TUniquePtr<FAnimBusSectionMenuProvider> BusSectionMenuProvider;
 
 		// Decoration editors
 		TUniquePtr<UE::Sequencer::FRootMotionTargetDecorationEditor> RootMotionTargetDecorationEditor;
