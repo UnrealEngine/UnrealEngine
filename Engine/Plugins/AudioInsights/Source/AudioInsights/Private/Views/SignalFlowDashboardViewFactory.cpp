@@ -1669,6 +1669,7 @@ namespace UE::Audio::Insights
 		}
 
 		AddFilteredLinkedSourceBus(DeviceData, Entry, *EntryNode, OutExistingEntryKeys);
+		AddFilteredLinkedBusPatchInputs(DeviceData, Entry, *EntryNode, OutExistingEntryKeys);
 	}
 
 	void FSignalFlowDashboardViewFactory::AddFilteredOutputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, int32 TreeDepth, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys)
@@ -1693,6 +1694,7 @@ namespace UE::Audio::Insights
 		if (EntryNode && EntryNode->IsValid())
 		{
 			AddFilteredLinkedSources(DeviceData, Entry, **EntryNode, OutExistingEntryKeys);
+			AddFilteredLinkedBusPatchOutputs(DeviceData, Entry, **EntryNode, OutExistingEntryKeys);
 		}
 	}
 
@@ -1762,6 +1764,7 @@ namespace UE::Audio::Insights
 		}
 
 		AddFilteredLinkedSources(DeviceData, Entry, *Node, OutExistingEntryKeys);
+		AddFilteredLinkedBusPatchOutputs(DeviceData, Entry, *Node, OutExistingEntryKeys);
 	}
 
 	void FSignalFlowDashboardViewFactory::AddFilteredLinkedSourceBus(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode& OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys)
@@ -1806,23 +1809,93 @@ namespace UE::Audio::Insights
 
 	void FSignalFlowDashboardViewFactory::AddFilteredLinkedSources(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode& OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys)
 	{
-		if (!Entry.IsValid() || Entry->LinkedSoundSources.IsEmpty())
+		const FSignalFlowEntryKey EntryKey = Entry->GetSignalFlowEntryKey();
+
+		AddFilteredLinkedEntries(DeviceData,
+								 Entry,
+								 Entry->LinkedSoundSources,
+								 OutEntryNode.FilteredLinkedSoundSources,
+								 [&EntryKey](ISignalFlowNode& Node) { Node.FilteredLinkedSourceBus = EntryKey; },
+								 OutExistingEntryKeys);
+	}
+
+	// Does not use AddFilteredLinkedEntries because the traversal direction is inverted:
+	// we walk inputs-then-outputs (upstream-first) to discover the bus's full graph context,
+	// whereas the shared helper walks outputs-then-inputs (downstream-first).
+	void FSignalFlowDashboardViewFactory::AddFilteredLinkedBusPatchInputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode& OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys)
+	{
+		if (!Entry.IsValid() || Entry->LinkedBusPatchInputs.IsEmpty())
 		{
 			return;
 		}
 
-		// Cycle through this source bus's linked sound sources, detect any new paths that need adding to the filtered entries
-		for (const FSignalFlowEntryKey& LinkedSourceEntryKey : Entry->LinkedSoundSources)
+		for (const FSignalFlowEntryKey& BusPatchInputKey : Entry->LinkedBusPatchInputs)
+		{
+			const TSharedPtr<FSignalFlowDashboardEntry>* BusEntry = DeviceData.Find(BusPatchInputKey);
+			if (!BusEntry || !BusEntry->IsValid())
+			{
+				continue;
+			}
+
+			OutEntryNode.FilteredLinkedBusPatchInputs.AddUnique(BusPatchInputKey);
+
+			if (!EntryIsInGraph(BusPatchInputKey, OutExistingEntryKeys))
+			{
+				AddFilteredInputsRecursive(DeviceData, *BusEntry, nullptr, 0, OutExistingEntryKeys);
+
+				for (const auto& [OutputKey, SendInfo] : (*BusEntry)->Outputs)
+				{
+					const TSharedPtr<FSignalFlowDashboardEntry>* OutputEntry = DeviceData.Find(OutputKey);
+					if (OutputEntry && OutputEntry->IsValid())
+					{
+						AddFilteredOutputsRecursive(DeviceData, *OutputEntry, *BusEntry, 0, OutExistingEntryKeys);
+					}
+				}
+			}
+
+			const TSharedPtr<ISignalFlowNode>* LinkedBusNode = FilteredEntries.Find(BusPatchInputKey);
+			if (LinkedBusNode && LinkedBusNode->IsValid())
+			{
+				(*LinkedBusNode)->FilteredLinkedBusPatchOutputs.AddUnique(Entry->GetSignalFlowEntryKey());
+			}
+		}
+	}
+
+	void FSignalFlowDashboardViewFactory::AddFilteredLinkedBusPatchOutputs(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, ISignalFlowNode& OutEntryNode, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys)
+	{
+		if (!Entry.IsValid())
+		{
+			return;
+		}
+
+		const FSignalFlowEntryKey EntryKey = Entry->GetSignalFlowEntryKey();
+
+		AddFilteredLinkedEntries(DeviceData,
+								 Entry,
+								 Entry->LinkedBusPatchOutputs,
+								 OutEntryNode.FilteredLinkedBusPatchOutputs,
+								 [&EntryKey](ISignalFlowNode& Node) { Node.FilteredLinkedBusPatchInputs.AddUnique(EntryKey); },
+								 OutExistingEntryKeys);
+	}
+
+	void FSignalFlowDashboardViewFactory::AddFilteredLinkedEntries(const TSortedMap<FSignalFlowEntryKey, TSharedPtr<FSignalFlowDashboardEntry>>& DeviceData, TSharedPtr<FSignalFlowDashboardEntry> Entry, const TSet<FSignalFlowEntryKey>& LinkedEntryKeys, TArray<FSignalFlowEntryKey>& OutFilteredLinkedEntries, TFunctionRef<void(ISignalFlowNode&)> LinkBackFunction, TSet<FSignalFlowEntryKey>& OutExistingEntryKeys)
+	{
+		if (!Entry.IsValid() || LinkedEntryKeys.IsEmpty())
+		{
+			return;
+		}
+
+		for (const FSignalFlowEntryKey& LinkedSourceEntryKey : LinkedEntryKeys)
 		{
 			const TSharedPtr<FSignalFlowDashboardEntry>* LinkedSourceEntry = DeviceData.Find(LinkedSourceEntryKey);
 			if (LinkedSourceEntry && LinkedSourceEntry->IsValid())
 			{
-				OutEntryNode.FilteredLinkedSoundSources.AddUnique(LinkedSourceEntryKey);
+				OutFilteredLinkedEntries.AddUnique(LinkedSourceEntryKey);
 
 				if (!EntryIsInGraph(LinkedSourceEntryKey, OutExistingEntryKeys))
 				{
-					// Detected a new sound source connected to this source bus entry
-					// Filter the graph from the found sound source to make sure it's full path is present in the graph
+					// Detected a new source connected to this entry
+					// Filter the graph from the found source to make sure it's full path is present in the graph
 					AddFilteredOutputsRecursive(DeviceData, *LinkedSourceEntry, nullptr, 0, OutExistingEntryKeys);
 
 					for (const FSignalFlowEntryKey& InputKey : (*LinkedSourceEntry)->Inputs)
@@ -1835,11 +1908,11 @@ namespace UE::Audio::Insights
 					}
 				}
 
-				// Make sure the linked sound source is connected to this source bus entry
+				// Make sure the linked source is connected to this entry
 				const TSharedPtr<ISignalFlowNode>* LinkedSourceNode = FilteredEntries.Find(LinkedSourceEntryKey);
 				if (LinkedSourceNode && LinkedSourceNode->IsValid())
 				{
-					(*LinkedSourceNode)->FilteredLinkedSourceBus = Entry->GetSignalFlowEntryKey();
+					LinkBackFunction(**LinkedSourceNode);
 				}
 			}
 		}
@@ -1866,7 +1939,10 @@ namespace UE::Audio::Insights
 			{
 				Entry->FilteredLinkedSourceBus.Reset();
 			}
+
 			Entry->FilteredLinkedSoundSources.RemoveAll([&EntriesToRemove](const FSignalFlowEntryKey& LinkedSource) { return EntriesToRemove.Contains(LinkedSource); });
+			Entry->FilteredLinkedBusPatchInputs.RemoveAll([&EntriesToRemove](const FSignalFlowEntryKey& Key) { return EntriesToRemove.Contains(Key); });
+			Entry->FilteredLinkedBusPatchOutputs.RemoveAll([&EntriesToRemove](const FSignalFlowEntryKey& Key) { return EntriesToRemove.Contains(Key); });
 		}
 
 		for (const FSignalFlowEntryKey& EntryKey : EntriesToRemove)
