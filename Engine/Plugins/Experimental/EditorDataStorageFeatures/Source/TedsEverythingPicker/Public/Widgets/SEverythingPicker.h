@@ -26,6 +26,7 @@ namespace UE::Editor::DataStorage::Picker
 			, _MinDesiredHeight(FOptionalSize())
 			, _MaxDesiredWidth(FOptionalSize())
 			, _MaxDesiredHeight(FOptionalSize())
+			, _ShowTabLabelWhenSingle(true)
 			{}
 			SLATE_SLOT_ARGUMENT(FPickerContext, Contexts)
 
@@ -40,6 +41,11 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ATTRIBUTE(FOptionalSize, MaxDesiredWidth)
 
 			SLATE_ATTRIBUTE(FOptionalSize, MaxDesiredHeight)
+
+			// When there is a single tab (i.e. single FPickerContext), whether to still
+			//  show the tab label or to make the picker more minimal by just showing the
+			//  tab contents. Defaults to true (showing tab).
+			SLATE_ARGUMENT(bool, ShowTabLabelWhenSingle)
 		SLATE_END_ARGS()
 
 		TEDSEVERYTHINGPICKER_API SEverythingPicker();

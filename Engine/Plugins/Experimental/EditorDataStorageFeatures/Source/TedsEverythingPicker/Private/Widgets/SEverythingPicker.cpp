@@ -51,26 +51,25 @@ namespace UE::Editor::DataStorage::Picker
 		ContextTabs = SNew(SHorizontalBox);
 		ContextTabViews = SNew(SWidgetSwitcher);
 
-		FMenuBuilder MenuBuilder(true, nullptr);
-
-		MenuBuilder.BeginSection(NAME_None, LOCTEXT("PickerView", "View"));
+		for (const FPickerContext::FSlotArguments& ContextArgs : InArgs._Contexts)
 		{
-			TSharedPtr<SWidget> MenuContent;
+			AddContext(ContextArgs);
+		}
 
-			for (const FPickerContext::FSlotArguments& ContextArgs : InArgs._Contexts)
-			{
-				AddContext(ContextArgs);
-			}
+		// In cases where we have a single tab (i.e. single context), it might not be desirable to
+		//  still show the tab label.
+		const bool bShowTabs = ContextTabViews->GetNumWidgets() > 1 || InArgs._ShowTabLabelWhenSingle;
 
-			MenuContent =
-				SAssignNew(ContainerBox, SBox)
-				.WidthOverride(WidthOverride.Get())
-				.HeightOverride(HeightOverride.Get())
-				.MinDesiredWidth(MinDesiredWidth.Get())
-				.MinDesiredHeight(MinDesiredHeight.Get())
-				.MaxDesiredWidth(MaxDesiredWidth.Get())
-				.MaxDesiredHeight(MaxDesiredHeight.Get())
-				[
+		ContainerBox = SNew(SBox)
+			.WidthOverride(WidthOverride.Get())
+			.HeightOverride(HeightOverride.Get())
+			.MinDesiredWidth(MinDesiredWidth.Get())
+			.MinDesiredHeight(MinDesiredHeight.Get())
+			.MaxDesiredWidth(MaxDesiredWidth.Get())
+			.MaxDesiredHeight(MaxDesiredHeight.Get())
+			[
+				// When showing tabs, we use a vertical box with the tab display at the top and contents below
+				bShowTabs ? TSharedRef<SWidget>(
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
 					.AutoHeight()
@@ -84,17 +83,26 @@ namespace UE::Editor::DataStorage::Picker
 					.Padding(3)
 					[
 						ContextTabViews.ToSharedRef()
-					]
-				];
-
-			MenuBuilder.AddWidget(MenuContent.ToSharedRef(), FText::GetEmpty(), true);
-		}
-		MenuBuilder.EndSection();
-
-		ChildSlot
-			[
-				MenuBuilder.MakeWidget()
+					])
+				// When not showing tabs, we just have the section contents
+				: TSharedRef<SWidget>(ContextTabViews.ToSharedRef())
 			];
+
+		if (bShowTabs)
+		{
+			// When showing tabs, we also wrap the whole thing in a menu with a "View" section label
+			FMenuBuilder MenuBuilder(true, nullptr);
+			MenuBuilder.BeginSection(NAME_None, LOCTEXT("PickerView", "View"));
+			MenuBuilder.AddWidget(ContainerBox.ToSharedRef(), FText::GetEmpty(), true);
+			MenuBuilder.EndSection();
+
+			ChildSlot[ MenuBuilder.MakeWidget() ];
+		}
+		else
+		{
+			// When not showing tabs, the content is bare, without a label
+			ChildSlot[ ContainerBox.ToSharedRef() ];
+		}
 	}
 
 	void SEverythingPicker::AddContext(const FPickerContext::FSlotArguments& SlotArgs)
