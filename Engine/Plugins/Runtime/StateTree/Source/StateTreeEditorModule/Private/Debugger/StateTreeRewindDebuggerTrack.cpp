@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeRewindDebuggerTrack.h"
+#include "StateTreeEditorSettings.h"
 #include "Debugger/SCompactTreeDebuggerView.h"
 #include "Debugger/SStateTreeFrameEventsView.h"
 #include "Debugger/StateTreeDebugger.h"
@@ -103,9 +104,13 @@ FText FRewindDebuggerTrack::GetDisplayNameInternal() const
 {
 	if (Descriptor.IsValid())
 	{
-		return FText::FromString(FString::Printf(TEXT("%s StateTree (%s)")
-			, *Descriptor->Name
-			, *GetNameSafe(Descriptor->StateTree.Get())));
+		if (UStateTreeEditorSettings::Get().DebuggerTrackNameVerbosity == EStateTreeDebuggerTrackNameVerbosity::Verbose)
+		{
+			return FText::FromString(FString::Printf(TEXT("%s StateTree (%s)")
+				, *Descriptor->Name
+				, *GetNameSafe(Descriptor->StateTree.Get())));
+		}
+		return FText::FromString(GetNameSafe(Descriptor->StateTree.Get()));
 	}
 
 	return LOCTEXT("StateTreeRewindDebuggerTrackName", "StateTreeInstance");
