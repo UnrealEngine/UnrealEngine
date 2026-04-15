@@ -34,7 +34,7 @@ enum class EMetaHumanServiceRequestResult;
 enum class EMetaHumanClothingVisibilityState : uint8;
 class FMetaHumanFaceTextureAttributeMap;
 
-UENUM()
+UENUM(BlueprintType)
 enum class EImportErrorCode : uint8
 {
 	FittingError,
@@ -385,21 +385,21 @@ struct FMetaHumanCharacterPreviewAssetOptions
 	bool bGenerateBodyMeasurements = false;
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FImportFromIdentityParams
 {
 	GENERATED_BODY()
 	
 	// Set to true to use the eye meshes to fit when importing a MetaHuman Identity asset; if false, they are not used
-	UPROPERTY(EditAnywhere, Category = "Import Identity Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Identity Options")
 	bool bUseEyeMeshes = true;
 
 	// Set to true to use the teeth mesh to fit when importing a MetaHuman Identity asset; if false, it is not used
-	UPROPERTY(EditAnywhere, Category = "Import Identity Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Identity Options")
 	bool bUseTeethMesh = true;
 
 	// Set to true to use the metric scale of the Identity head when importing a MetaHuman Identity asset; if false, the Identity head will be scaled to MetaHuman size
-	UPROPERTY(EditAnywhere, Category = "Import Identity Options")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Identity Options")
 	bool bUseMetricScale = false;
 };
 
@@ -1395,6 +1395,18 @@ public:
 	EImportErrorCode ImportFromIdentity(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<const class UMetaHumanIdentity*> InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams);
 
 	/**
+	 * Fits the Character face state to the conformed mesh of the input Identity asset.
+	 * Suitable for use from Python and Blueprints.
+	 *
+	 * @param InMetaHumanCharacter  The character to import into
+	 * @param InMetaHumanIdentity   The MetaHuman Identity asset to import from
+	 * @param InImportParams        Options controlling the import
+	 * @return EImportErrorCode::Success on success, otherwise an error code describing the failure
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	EImportErrorCode ImportFromIdentity(UMetaHumanCharacter* InMetaHumanCharacter, const class UMetaHumanIdentity* InMetaHumanIdentity, const FImportFromIdentityParams& InImportParams);
+
+	/**
 	 * Either fits the Character face state to the input face DNA, or imports the DNA as-is, depending on options
 	 */
 	EImportErrorCode ImportFromFaceDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InFaceDna, const FImportFromDNAParams& InImportParams);
@@ -1553,6 +1565,8 @@ public:
 	 */
 	bool SetToTargetPosedState(TNotNull<UMetaHumanCharacter*> InCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey);
 
+
+
 	/**
 	 * Sets the body vertex and joint global delta scale
 	 */
@@ -1618,14 +1632,30 @@ public:
 	 * @param OutVertices On completion contains the body mesh vertices
 	 * @return code indicating success or failure
 	 */
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	UE_DEPRECATED(5.8, "Use GetMeshForBodyConformingFromTemplate instead.")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming", meta = (DeprecatedFunction, DeprecationMessage = "Use GetMeshForBodyConformingFromTemplate instead."))
 	EImportErrorCode GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector>& OutVertices);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	EImportErrorCode GetMeshForBodyConformingFromTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices);
 
 	
 	/**
 	 * Get the mesh for performing import from body template
 	 */
 	EImportErrorCode GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, TSharedRef<IDNAReader> BodyDNA, TSharedPtr<IDNAReader> HeadDNA, TArray<FVector3f>& OutVertices);
+	
+	/**
+	 * Get the body mesh vertices for conforming, from DNA file paths.
+	 *
+	 * @param InMetaHumanCharacter  The character to conform
+	 * @param InBodyDnaFilePath     Absolute file path to the body DNA file
+	 * @param InHeadDnaFilePath     Absolute file path to the head DNA file (optional, pass empty string to omit)
+	 * @param OutVertices           On success, contains the body mesh vertices
+	 * @return EImportErrorCode::Success on success, otherwise an error code describing the failure
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	EImportErrorCode GetMeshForBodyConformingFromDNA(UMetaHumanCharacter* InMetaHumanCharacter, const FString& InBodyDnaFilePath, const FString& InHeadDnaFilePath, TArray<FVector3f>& OutVertices);
 
 	/**
 	 * Get the joints for performing import from body template
@@ -1640,8 +1670,12 @@ public:
 	 * @param OutJointRotations On completion contains the body joint rotations
 	 * @return code indicating success or failure
 	 */
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	UE_DEPRECATED(5.8, "Use GetJointsForBodyConformingFromTemplate instead.")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming", meta = (DeprecatedFunction, DeprecationMessage = "Use GetJointsForBodyConformingFromTemplate instead."))
 	EImportErrorCode GetJointsForBodyConforming(USkeletalMesh* InTemplateMesh, TArray<FVector>& OutJointWorldTranslations, TArray<FVector>& OutJointRotations);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	EImportErrorCode GetJointsForBodyConformingFromTemplate(USkeletalMesh* InTemplateMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
 
 
 	/**
@@ -1649,12 +1683,30 @@ public:
 	 */
 	EImportErrorCode GetJointsForBodyConforming(TSharedRef<IDNAReader> BodyDNA, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
 
+	/**
+	 * Get the body joint data for conforming, from a DNA file path.
+	 * Suitable for use from Python and Blueprints.
+	 *
+	 * @param InBodyDnaFilePath             Absolute file path to the body DNA file
+	 * @param OutJointWorldTranslations     On success, contains the body joint world translations
+	 * @param OutJointRotations             On success, contains the body joint rotations
+	 * @return EImportErrorCode::Success on success, otherwise an error code describing the failure
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	EImportErrorCode GetJointsForBodyConformingFromDNA(const FString& InBodyDnaFilePath, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
+
 	
 	/* Conforms the body mesh to target parameters */
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 	
 	/* Conforms the body and head meshes to target meshes */
 	bool ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams, bool bBlocking = false);
+
+	/** Synchronously conforms the body and head meshes to target meshes with optional keypoint constraints.
+	 * Python/Blueprint-friendly wrapper that calls ConformTargetMeshesAsync in blocking mode.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	bool ConformToTargetMeshes(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams);
 	
 	/* Returns if Async Conform process is pending */
 	bool IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const;
@@ -1680,10 +1732,12 @@ public:
 	void CancelMeshAsyncProcess(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
 
 	/* Commit the target mesh keypoints to the character (filters out preset keypoints, only commits Custom) */
-	void CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints, const TMap<FName, EKeyPointType>& InKeyPointTypes);
-	
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	void CommitTargetMeshKeypoints(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints, const TMap<FName, EKeyPointType>& InKeyPointTypes);
+
 	/* Get preset keypoints from MetaHumanCreator API (body or head) without committing them */
-	TMap<FName, int32> GetPresetBodyKeyPoints(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	TMap<FName, int32> GetPresetBodyKeyPoints(const UMetaHumanCharacter* InCharacter) const;
 
 	/* Commit the target mesh tracking results to the character */
 	void CommitTargetMeshTrackingResults(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetTrackingResults& InTrackingResults);
@@ -1691,26 +1745,34 @@ public:
 	/**
 	 * @brief Blueprint exposed version of the ConformBody functions
 	 *
-	 * @param OutMetaHumanCharacter The output MetaHumanCharacter after body conformation
+	 * @param InMetaHumanCharacter The character to conform
 	 * @param InVertices The body vertices, obtained by calling GetMeshForBodyConforming
 	 * @param InJointRotations The body joint rotations, obtained by calling GetJointsForBodyConforming
 	 * @param bRepose If set to true, repose the body to the A pose after conformation, if false, leave as-is
 	 * @param bEstimateJointsFromMesh If set to true, estimate the hand and feet joints from the supplied mesh vertices; otherwise, leave alone.
 	 * @return true if successful, false otherwise
 	 */
-	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
-	bool ConformBody(UMetaHumanCharacter* OutMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
+	UE_DEPRECATED(5.8, "Use ConformBodyToTarget instead.")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming", meta = (DeprecatedFunction, DeprecationMessage = "Use ConformBodyToTarget instead."))
+	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	bool ConformBodyToTarget(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
 	/* Set custom body joints */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	bool SetBodyJoints(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InComponentJointTranslations, const TArray<FVector3f>& InJointRotations, bool bImportHelperJoints);
 
 	/* Set custom body neutral mesh */ 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	bool SetBodyMesh(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, bool bRepositionHelperJoints);
 
 	/* Import body as a fully rigged Character  from DNA, sets character to a fixed body type */
 	EImportErrorCode ImportBodyWholeRig(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna);
 
+	/* Import body as a fully rigged Character from DNA file paths, sets character to a fixed body type */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	EImportErrorCode ImportBodyWholeRig(UMetaHumanCharacter* InMetaHumanCharacter, const FString& InBodyDnaFilePath, const FString& InHeadDnaFilePath);
 #if WITH_EDITORONLY_DATA
 	/**
 	 * Fit the state to the supplied body DNA. Returns true if successful, false otherwise

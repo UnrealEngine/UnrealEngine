@@ -6,7 +6,7 @@
 #include "Camera/CameraTypes.h"
 #include "MetaHumanCharacterTargetKeyPoints.generated.h"
 
-UENUM()
+UENUM(BlueprintType)
 enum class EKeyPointType : uint8
 {
 	Custom,    
@@ -14,21 +14,21 @@ enum class EKeyPointType : uint8
 	PresetTarget  
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterTargetKeyPoints
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Key Points")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Key Points")
 	TMap<FName, int32> CharacterBodyVertexIndexes;
 	
-	UPROPERTY(EditAnywhere, Category = "Key Points")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Key Points")
 	TMap<FName, int32> CharacterHeadVertexIndexes;
 	
-	UPROPERTY(EditAnywhere, Category = "Key Points")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Key Points")
 	TMap<FName, FVector3f> TargetBodyPositions;
 	
-	UPROPERTY(EditAnywhere, Category = "Key Points")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Key Points")
 	TMap<FName, FVector3f> TargetHeadPositions;
 
 
@@ -46,18 +46,18 @@ struct FMetaHumanCharacterTargetKeyPoints
 	}
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterTargetMeshKey
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TSoftObjectPtr<UObject> BodyMesh;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TSoftObjectPtr<UObject> HeadMesh;
 	
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TSoftObjectPtr<UObject> CombinedMesh;
 
 	bool operator==(const FMetaHumanCharacterTargetMeshKey& Other) const
@@ -97,47 +97,47 @@ FORCEINLINE bool operator<(const FMetaHumanCharacterTargetMeshKey& Left,
 	return ComparePaths(Left.CombinedMesh, Right.CombinedMesh);
 }
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterTargetKeyPointCollection
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditAnywhere, Category = "Key Points")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Key Points")
 	TMap<FMetaHumanCharacterTargetMeshKey, FMetaHumanCharacterTargetKeyPoints> PerMeshTargetKeyPoints;	
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterCurveTrackingPoints
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TArray<FVector2D> Points;
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterTargetTrackingResults
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FMinimalViewInfo CameraViewInfo;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	FIntPoint ImageSize = FIntPoint::ZeroValue;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TMap<FString, FMetaHumanCharacterCurveTrackingPoints> CurveTrackingPoints;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TArray<FColor> TrackedImage;
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FMetaHumanCharacterTargetTrackingResultsCollection
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TMap<FMetaHumanCharacterTargetMeshKey, FMetaHumanCharacterTargetTrackingResults> PerMeshTrackingResults;
 };
