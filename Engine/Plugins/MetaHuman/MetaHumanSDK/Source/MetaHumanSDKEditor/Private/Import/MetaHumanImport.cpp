@@ -474,6 +474,15 @@ public:
 				ImportDescription.SourceRootAssetPath / FPaths::GetBaseFilename(SourceAssetInfo.Key, false),
 				ImportDescription.TargetRootAssetPath / FPaths::GetBaseFilename(SourceAssetInfo.Key, false)
 			};
+
+			// If this file has a package redirect (it was remapped from an external location),
+			// use the original source path so that FCoreRedirects correctly maps old -> new.
+			const FString PackageRelativePath = FPaths::GetBaseFilename(SourceAssetInfo.Key, false);
+			if (const FString* OriginalPath = ImportDescription.PackageRedirects.Find(PackageRelativePath))
+			{
+				Paths.SourcePackage = *OriginalPath;
+			}
+
 			// If there is no existing asset, we add it
 			if (IFileManager::Get().FileExists(*Paths.DestinationFile))
 			{
@@ -527,6 +536,14 @@ class FMetaHumanImportContext
 				ImportPaths.GetSourcePackage(SourceAssetInfo.Key),
 				ImportPaths.GetDestinationPackage(SourceAssetInfo.Key)
 			};
+
+			// If this file has a package redirect (it was remapped from an external location),
+			// use the original source path so that FCoreRedirects correctly maps old -> new.
+			const FString PackageRelativePath = FPaths::GetBaseFilename(SourceAssetInfo.Key, false);
+			if (const FString* OriginalPath = ImportDescription.PackageRedirects.Find(PackageRelativePath))
+			{
+				Paths.SourcePackage = *OriginalPath;
+			}
 			// If there is no existing asset, we add it
 			if (!IFileManager::Get().FileExists(*Paths.DestinationFile))
 			{

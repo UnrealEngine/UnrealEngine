@@ -169,32 +169,28 @@ void UVerifyMetaHumanPackageSource::Verify_Implementation(const UObject* ToVerif
 	FString ExpectedName = FPaths::GetBaseFilename(RootPath); // The expected name of the main asset given the folder name
 	TArray<FString> AllowedDependenciesPaths = {RootPath / AssetGroupName};
 
-	if (UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::CharacterAssembly))
+	const bool bIsCharacterAssembly = UMetaHumanAssetManager::IsAssetOfType(ThisPackage, EMetaHumanAssetType::CharacterAssembly);
+	if (bIsCharacterAssembly)
 	{
 		FString NewRootPath = FPaths::GetPath(RootPath);
 		AssetGroupName = StripPrefix(FPaths::GetBaseFilename(RootPackage->GetName()));
 		RootPath = NewRootPath; // Go up one in the hierarchy for MetaHumans
 		ExpectedName = "BP_" + FPaths::GetBaseFilename(RootPath);
-		AllowedDependenciesPaths = {RootPath / AssetGroupName, {RootPath / "Common"}};
-	}
-	else
-	{
-		// Allow for prefix on base asset.
+
+		// Check Basic Structure: CharacterAssembly must follow the BP_<Name> + Common/ convention.
 		if (FPaths::GetBaseFilename(RootPath) != AssetGroupName)
 		{
-			AssetGroupName = StripPrefix(FPaths::GetBaseFilename(RootPackage->GetName()));
-			AllowedDependenciesPaths = {RootPath / AssetGroupName};
+			Args.Add(TEXT("ExpectedPath"), FText::FromString(FPaths::GetPath(RootPath) / AssetGroupName));
+			Args.Add(TEXT("ExpectedName"), FText::FromString(ExpectedName));
+			Args.Add(TEXT("RootPath"), FText::FromString(RootPath));
+			Report->AddError({FText::Format(LOCTEXT("AssetPathNotCorrect", "The Asset {AssetName} is at the location {RootPath} when it should either be at {ExpectedPath} or called {ExpectedName}"), Args), ToVerify});
 		}
 	}
 
-	// Check Basic Structure
-	if (FPaths::GetBaseFilename(RootPath) != AssetGroupName)
-	{
-		Args.Add(TEXT("ExpectedPath"), FText::FromString(FPaths::GetPath(RootPath) / AssetGroupName));
-		Args.Add(TEXT("ExpectedName"), FText::FromString(ExpectedName));
-		Args.Add(TEXT("RootPath"), FText::FromString(RootPath));
-		Report->AddError({FText::Format(LOCTEXT("AssetPathNotCorrect", "The Asset {AssetName} is at the location {RootPath} when it should either be at {ExpectedPath} or called {ExpectedName}"), Args), ToVerify});
-	}
+	// Allow references to any project content. The BFS boundary in UpdateAssetDependencies
+	// controls what actually gets included in the package; this just validates that
+	// dependencies point to legitimate locations (project content or engine/plugins).
+	AllowedDependenciesPaths = {TEXT("/Game")};
 
 	// Check all dependencies are allowed
 	TQueue<FName> ToProcess;
