@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Messages/SignalFlowTraceMessages.h"
 
+#include "Trace/TraceWriter.h"
+#include "TraceWriter/CacheWriteHandler.h"
+
 namespace UE::Audio::Insights
 {
 	namespace SignalFlowMessageNames
@@ -13,6 +16,50 @@ namespace UE::Audio::Insights
 	namespace FSignalFlowDashboardEntryPrivate
 	{
 		constexpr uint32 DataPointsCapacity = 128u;
+	}
+
+	namespace FSignalFlowMessagePrivate
+	{
+		FCacheWriteHandler MakeSendWriteHandler(FAnsiStringView InEventName)
+		{
+			FAnsiString EventNameStr(InEventName);
+			return {
+				[EventNameStr](UE::Trace::FTraceWriter& Writer) -> uint32
+				{
+					return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), FAnsiStringView(*EventNameStr))
+						.Field(ANSITEXTVIEW("DeviceId"),    UE::Trace::ETraceWriterFieldType::Uint32)
+						.Field(ANSITEXTVIEW("Timestamp"),   UE::Trace::ETraceWriterFieldType::Uint64)
+						.Field(ANSITEXTVIEW("SenderID"),    UE::Trace::ETraceWriterFieldType::Uint32)
+						.Field(ANSITEXTVIEW("ReceiverIDs"), UE::Trace::ETraceWriterFieldType::Uint32 | UE::Trace::ETraceWriterFieldType::ArrayFlag)
+						.Field(ANSITEXTVIEW("SendLevels"),  UE::Trace::ETraceWriterFieldType::Float32 | UE::Trace::ETraceWriterFieldType::ArrayFlag)
+						.End();
+				},
+				[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+				{
+					const FSignalFlowSendMessageBase& Msg = static_cast<const FSignalFlowSendMessageBase&>(BaseMsg);
+
+					TArray<uint32> ReceiverIDs;
+					TArray<float> SendLevels;
+
+					ReceiverIDs.Reserve(Msg.SendInfos.Num());
+					SendLevels.Reserve(Msg.SendInfos.Num());
+
+					for (const FSignalFlowSendMessageBase::FSendInfoPair& Info : Msg.SendInfos)
+					{
+						ReceiverIDs.Add(Info.ReceiverID);
+						SendLevels.Add(Info.SendLevel);
+					}
+
+					Writer.WriteEvent(EventId)
+						.Field("DeviceId",    Msg.DeviceId)
+						.Field("Timestamp",   TimestampCycles)
+						.Field("SenderID",    Msg.SenderID)
+						.Field("ReceiverIDs", TConstArrayView<uint32>(ReceiverIDs.GetData(), ReceiverIDs.Num()))
+						.Field("SendLevels",  TConstArrayView<float>(SendLevels.GetData(), SendLevels.Num()))
+						.End();
+				}
+			};
+		}
 	}
 
 	FSignalFlowMessageBase::FSignalFlowMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext)
@@ -62,6 +109,46 @@ namespace UE::Audio::Insights
 	uint32 FSubmixToSubmixSendMessage::GetSizeOf() const
 	{
 		return sizeof(FSubmixToSubmixSendMessage);
+	}
+
+	FCacheWriteHandler FSoundToBusSendMessage::GetCacheWriteHandler() const
+	{
+		return FSignalFlowMessagePrivate::MakeSendWriteHandler("SoundToBusSend");
+	}
+
+	FCacheWriteHandler FSoundToSubmixSendMessage::GetCacheWriteHandler() const
+	{
+		return FSignalFlowMessagePrivate::MakeSendWriteHandler("SoundToSubmixSend");
+	}
+
+	FCacheWriteHandler FSubmixToSubmixSendMessage::GetCacheWriteHandler() const
+	{
+		return {
+			[](UE::Trace::FTraceWriter& Writer) -> uint32
+			{
+				return Writer.DeclareEvent(ANSITEXTVIEW("Audio"), ANSITEXTVIEW("SubmixToSubmixSend"))
+					.Field(ANSITEXTVIEW("DeviceId"),     UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("Timestamp"),    UE::Trace::ETraceWriterFieldType::Uint64)
+					.Field(ANSITEXTVIEW("SenderID"),     UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("ReceiverID"),   UE::Trace::ETraceWriterFieldType::Uint32)
+					.Field(ANSITEXTVIEW("SendLevel"),    UE::Trace::ETraceWriterFieldType::Float32)
+					.Field(ANSITEXTVIEW("IsFinalStage"), UE::Trace::ETraceWriterFieldType::Bool)
+					.End();
+			},
+			[](UE::Trace::FTraceWriter& Writer, uint32 EventId, const IAudioCachedMessage& BaseMsg, uint64 TimestampCycles)
+			{
+				const FSubmixToSubmixSendMessage& Msg = static_cast<const FSubmixToSubmixSendMessage&>(BaseMsg);
+
+				Writer.WriteEvent(EventId)
+					.Field("DeviceId",     Msg.DeviceId)
+					.Field("Timestamp",    TimestampCycles)
+					.Field("SenderID",     Msg.SenderID)
+					.Field("ReceiverID",   Msg.ReceiverID)
+					.Field("SendLevel",    Msg.SendLevel)
+					.Field("IsFinalStage", Msg.bIsFinalStage)
+					.End();
+			}
+		};
 	}
 
 	FSignalFlowDashboardEntry::FSignalFlowDashboardEntry()

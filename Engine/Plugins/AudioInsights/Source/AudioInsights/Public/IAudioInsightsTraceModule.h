@@ -30,7 +30,7 @@ public:
 
 	virtual void ExecuteConsoleCommand(const FString& InCommandStr) const = 0;
 
-	virtual void SaveTraceSnapshot() = 0;
+	virtual void SaveCacheSnapshot() = 0;
 
 	virtual UE::Audio::Insights::ETraceMode GetTraceMode() const = 0;
 

@@ -98,6 +98,7 @@ namespace UE::Audio::Insights
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundStart; }
 		virtual uint64 GetID() const override { return ActiveSoundPlayOrder; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		FString Name;
 		ESoundDashboardEntryType EntryType;
@@ -114,6 +115,7 @@ namespace UE::Audio::Insights
 		}
 
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundIsAlivePing; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FSoundWaveStartMessage : public FSoundStartMessage
@@ -133,6 +135,7 @@ namespace UE::Audio::Insights
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundWaveStart; }
 		virtual uint64 GetID() const override { return SoundMessageUtils::GeneratePlayOrderUniqueID(ActiveSoundPlayOrder, WaveInstancePlayOrder); }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		uint32 WaveInstancePlayOrder = INDEX_NONE;
 		FString ActorIconName;
@@ -148,6 +151,7 @@ namespace UE::Audio::Insights
 		}
 
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundWaveIsAlivePing; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FSoundStopMessage : public FSoundMessageBase
@@ -162,6 +166,7 @@ namespace UE::Audio::Insights
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundStop; }
 		virtual uint64 GetID() const override { return ActiveSoundPlayOrder; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 	};
@@ -180,6 +185,7 @@ namespace UE::Audio::Insights
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundWaveStop; }
 		virtual uint64 GetID() const override { return SoundMessageUtils::GeneratePlayOrderUniqueID(ActiveSoundPlayOrder, WaveInstancePlayOrder); }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		uint32 WaveInstancePlayOrder = INDEX_NONE;
 		uint32 ActiveSoundPlayOrder = INDEX_NONE;
@@ -198,6 +204,7 @@ namespace UE::Audio::Insights
 																								\
 		virtual uint32 GetSizeOf() const override { return sizeof(ClassName); }					\
 		virtual const FName GetMessageName() const override { return MessageName; }				\
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;						\
 																								\
 		Type ParamName = Default;																\
 	};

@@ -43,6 +43,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::Loaded; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		FString Name;
 		int32 NumChannels = 0;
@@ -58,6 +59,7 @@ namespace UE::Audio::Insights
 		}
 
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::IsAlivePing; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FSubmixHasActivityMessage : public FSubmixMessageBase
@@ -67,6 +69,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixHasActivityMessage); };
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::HasActivity; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		bool bHasActivity = false;
 	};
@@ -78,6 +81,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixEnvelopeFollowerEnabledMessage); };
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::EnvelopeFollowerEnabled; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		bool bEnvelopeFollowerEnabled = false;
 	};
@@ -89,6 +93,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::EnvelopeValues; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		TArray<float> EnvelopeValues;
 	};
@@ -100,7 +105,7 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixUnloadedMessage); };
 		virtual const FName GetMessageName() const override { return SubmixMessageNames::Unloaded; }
-
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	class FSubmixMessages

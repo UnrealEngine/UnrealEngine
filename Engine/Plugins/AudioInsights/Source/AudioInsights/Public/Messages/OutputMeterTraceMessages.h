@@ -33,6 +33,7 @@ namespace UE::Audio::Insights
 
 		virtual const FName GetMessageName() const override { return OutputMeterMessageNames::MainSubmixLoaded; }
 		virtual uint32 GetSizeOf() const override;
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FOutputMeterTruePeakMessage : public FOutputMeterMessageBase
@@ -42,6 +43,7 @@ namespace UE::Audio::Insights
 
 		virtual const FName GetMessageName() const override { return OutputMeterMessageNames::TruePeak; }
 		virtual uint32 GetSizeOf() const override;
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		float TruePeakMaxValueDb = MIN_VOLUME_DECIBELS;
 	};
@@ -53,6 +55,7 @@ namespace UE::Audio::Insights
 
 		virtual const FName GetMessageName() const override { return OutputMeterMessageNames::LKFSValues; }
 		virtual uint32 GetSizeOf() const override;
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		float LongTermLoudness  = MIN_VOLUME_DECIBELS;
 		float ShortTermLoudness = MIN_VOLUME_DECIBELS;
