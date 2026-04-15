@@ -15,6 +15,8 @@
 #define UE_API HARMONIXMETASOUND_API
 
 class UMusicClockComponent;
+class UMusicClock;
+class IMusicSource;
 
 namespace HarmonixMetasound
 {
@@ -46,6 +48,14 @@ public:
 
 	static UE_API void TrackMusicClockComponent(UMusicClockComponent* Clock);
 	static UE_API void StopTrackingMusicClockComponent(UMusicClockComponent* Clock);
+
+	/** Track a music source for per-frame updates. The source's Update() will be called each frame. */
+	static UE_API void TrackMusicSource(UObject* Source);
+	static UE_API void StopTrackingMusicSource(UObject* Source);
+
+	/** Track a music clock for per-frame updates. The clock's UpdateForGameFrame() will be called each frame. */
+	static UE_API void TrackMusicClock(UMusicClock* Clock);
+	static UE_API void StopTrackingMusicClock(UMusicClock* Clock);
 
 	static UE_API double GetUpdateTimeSeconds();
 
@@ -86,6 +96,18 @@ private:
 	UE_API void TrackMusicClockComponentImpl(UMusicClockComponent* Clock);
 	UE_API void StopTrackingMusicClockComponentImpl(UMusicClockComponent* Clock);
 	UE_API void UpdateUMusicClockComponents();
+
+	/** Music sources tracked for per-frame Update() calls. */
+	TArray<TWeakObjectPtr<UObject>> TrackedMusicSources;
+	UE_API void TrackMusicSourceImpl(UObject* Source);
+	UE_API void StopTrackingMusicSourceImpl(UObject* Source);
+	UE_API void UpdateMusicSources();
+
+	/** Music clocks tracked for per-frame UpdateForGameFrame() calls. */
+	TArray<TWeakObjectPtr<UMusicClock>> TrackedMusicClocks;
+	UE_API void TrackMusicClockImpl(UMusicClock* Clock);
+	UE_API void StopTrackingMusicClockImpl(UMusicClock* Clock);
+	UE_API void UpdateMusicClocks();
 
 	FDelegateHandle EngineSamplingInputDelegate;
 	UE_API void CoreDelegatesSamplingInput();

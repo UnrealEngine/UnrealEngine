@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 #include "CoreTypes.h"
-#include "Harmonix/MusicalTimebase.h"
+#include "Math/Vector.h"
 
 #define UE_API HARMONIXMETASOUND_API
 
@@ -10,6 +10,7 @@ namespace Harmonix
 	enum class ESourceState : uint8
 	{
 		Stopped,
+		Preparing, // Intent to run, but no data available yet (e.g., Metasound not yet connected)
 		Paused,
 		Running
 	};
@@ -51,9 +52,6 @@ namespace Harmonix
 		/** @return The location of the Audio Source for this Time Source */
 		virtual TOptional<FVector> TryGetAudioSourceLocation() const = 0;
 
-		/** The Calibrated Timebase this Time Source represents */
-		virtual ECalibratedMusicTimebase GetTimebase() const = 0;
-
 		/**
 		 * Used to update the time source once per frame
 		 *
@@ -88,10 +86,25 @@ namespace Harmonix
 		 * Retrieve the latest "Event" from this source
 		 * Whether it "Advanced", "Stopped", "Continued", etc.
 		 * Also whether it "Seeked" or "Looped"
-		 * 
+		 *
 		 * @return The Latest Event of the Source
 		 */
 		virtual ESourceEvent GetLatestSourceEvent() const = 0;
+
+		// ---- Optional Transport ----
+		// Default implementations are no-ops. Override in time sources
+		// that support direct transport control (e.g., FWorldTimeSourceController).
+
+		virtual void RequestStart(float StartTime = 0.f) {}
+		virtual void RequestStop() {}
+		virtual void RequestPause() {}
+		virtual void RequestContinue() {}
+
+		/** Seek to an absolute time position in seconds. Default is no-op. */
+		virtual void RequestSeek(float TimeInSeconds) {}
+
+		/** Set the playback speed multiplier. Default is no-op. */
+		virtual void RequestSetSpeed(float InSpeed) {}
 	};
 }
 
