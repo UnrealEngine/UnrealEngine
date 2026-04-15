@@ -701,6 +701,14 @@ typedef struct _cef_browser_settings_t {
   /// supported with Chrome style.
   ///
   cef_state_t chrome_zoom_bubble;
+
+  ///
+  /// Product portion of the user agent for this browser. If empty, the global
+  /// user agent from CefSettings will be used. For example, setting this to
+  /// "MyProduct/1.0" will result in a user agent like:
+  /// "Mozilla/5.0 (...) AppleWebKit/537.36 (...) MyProduct/1.0 Safari/537.36"
+  ///
+  cef_string_t user_agent_product;
 } cef_browser_settings_t;
 
 ///
