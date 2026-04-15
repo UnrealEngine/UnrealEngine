@@ -235,23 +235,13 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::Execute(FMassEn
 				FMassRenderISMInstanceFragment ISMInfoFragment;
 				ISMInfoFragment.InstanceIndex = ISMDescFragment.PerInstanceSMData.Add(TransformFragments[*EntityIt].GetTransform().ToMatrixWithScale());
 #if WITH_EDITOR
-				ISMInfoFragment.HitProxyIndex = ISMDescFragment.PerInstanceHitProxy.Add( new HTypeElementHandleHitProxy(TypeElementFragments.Num()? TypeElementFragments[*EntityIt].TypeElementHandle : FTypedElementHandle{}));
+				ISMInfoFragment.HitProxyIndex = ISMDescFragment.PerInstanceHitProxy.Add(new HTypeElementHandleHitProxy(TypeElementFragments.Num()? TypeElementFragments[*EntityIt].TypeElementHandle : FTypedElementHandle{}));
 #endif // WITH_EDITOR
 
-				// Add new fragments @todo find a way to move to new archetype in one shot
-				FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);
-				Context.Defer().PushCommand<FMassCommandAddFragmentInstances>(EntityHandle, MoveTemp(ISMInfoFragment));
-				Context.Defer().PushCommand<FMassDeferredAddCommand>([EntityHandle, LinkedISMEntityFragment](FMassEntityManager& InEntityManager)
-					{
-						if (InEntityManager.IsEntityValid(EntityHandle))
-						{
-							InEntityManager.AddConstSharedFragmentToEntity(EntityHandle, LinkedISMEntityFragment);
-						}
-						else
-						{
-							UE_LOGF(LogMassEngine, Log, "FMassRenderISMLinkFragment shared fragment not added: Entity is no longer valid");
-						}
-					});
+				const FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);
+				FMassArchetypeSharedFragmentValues SharedValues;
+				SharedValues.Add(LinkedISMEntityFragment);
+				Context.Defer().AddFragmentInstancesWithSharedFragments(EntityHandle, MoveTemp(SharedValues), MoveTemp(ISMInfoFragment));
 
 				ISMEntityInfo->CurrentInstance++;
 			}
@@ -366,19 +356,7 @@ void UMassDirtyRenderISMInstanceProcessor::SignalEntities(FMassEntityManager& En
 				}
 				else
 				{
-					FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);
-					Context.Defer().RemoveFragment<FMassRenderISMInstanceFragment>(EntityHandle);
-					Context.Defer().PushCommand<FMassDeferredRemoveCommand>([EntityHandle](FMassEntityManager& InEntityManager)
-						{
-							if (InEntityManager.IsEntityValid(EntityHandle))
-							{
-								InEntityManager.RemoveConstSharedFragmentFromEntity(EntityHandle, FMassRenderISMLinkFragment::StaticStruct());
-							}
-							else
-							{
-								UE_LOGF(LogMassEngine, Log, "FMassRenderISMLinkFragment shared fragment not added: Entity is no longer valid");
-							}
-						});
+					Context.Defer().RemoveElements<FMassRenderISMInstanceFragment, FMassRenderISMLinkFragment>(Context.GetEntity(*EntityIt));
 
 					// Delete the ism entity if this is the last instance in the desc
 					if (ISMDescFragment->PerInstanceSMData.Num() == 1)
@@ -479,7 +457,7 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 				FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);
 
 				ISMInfoFragments[*EntityIt].InstanceIndex = INDEX_NONE;
-				Context.Defer().PushCommand<FMassCommandRemoveElements<FMassRenderISMInstanceFragment, FMassRenderISMLinkFragment>>(EntityHandle);
+				Context.Defer().RemoveElements<FMassRenderISMInstanceFragment, FMassRenderISMLinkFragment>(EntityHandle);
 			}
 		});
 
