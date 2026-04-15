@@ -1,51 +1,48 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/DisplayClusterRenderManager.h"
+
+#include "Components/DisplayClusterCameraComponent.h"
 #include "Config/IPDisplayClusterConfigManager.h"
 
-#include "Engine/GameViewportClient.h"
 #include "Engine/GameEngine.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/Scene.h"
 
+#include "Framework/Application/SlateApplication.h"
+#include "Game/IPDisplayClusterGameManager.h"
+#include "Kismet/GameplayStatics.h"
+
+#include "Misc/DisplayClusterDataCache.h"
 #include "Misc/DisplayClusterGlobals.h"
 #include "Misc/DisplayClusterHelpers.h"
 #include "Misc/DisplayClusterLog.h"
 #include "Misc/DisplayClusterStrings.h"
 
-#include "DisplayClusterConfigurationStrings.h"
-
-#include "Components/DisplayClusterCameraComponent.h"
-#include "DisplayClusterViewportClient.h"
-#include "DisplayClusterConfigurationTypes.h"
-
-#include "Game/IPDisplayClusterGameManager.h"
-
-#include "Render/Device/DisplayClusterRenderDeviceFactoryInternal.h"
-
-#include "Render/Device/IDisplayClusterRenderDeviceFactory.h"
-#include "Render/Monitoring/DisplayClusterVblankMonitor.h"
-#include "Render/PostProcess/IDisplayClusterPostProcess.h"
-#include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
-#include "Render/Projection/IDisplayClusterProjectionPolicy.h"
-#include "Render/Synchronization/IDisplayClusterRenderSyncPolicyFactory.h"
-
 #include "Render/Containers/DisplayClusterRender_MeshComponent.h"
 #include "Render/Containers/DisplayClusterRender_Texture.h"
-
+#include "Render/Device/DisplayClusterRenderDeviceFactoryInternal.h"
+#include "Render/Device/IDisplayClusterRenderDevice.h"
+#include "Render/Device/IDisplayClusterRenderDeviceFactory.h"
+#include "Render/GUILayer/DisplayClusterGuiLayerController.h"
+#include "Render/Monitoring/DisplayClusterVblankMonitor.h"
+#include "Render/PostProcess/IDisplayClusterPostProcess.h"
 #include "Render/Presentation/DisplayClusterPresentationNative.h"
-
+#include "Render/Projection/IDisplayClusterProjectionPolicy.h"
+#include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
 #include "Render/Synchronization/DisplayClusterRenderSyncPolicyFactoryInternal.h"
 #include "Render/Synchronization/DisplayClusterRenderSyncPolicyNone.h"
+#include "Render/Synchronization/IDisplayClusterRenderSyncPolicyFactory.h"
 
-#include "Framework/Application/SlateApplication.h"
 #include "Slate/SlateViewportProvider.h"
 
-#include "UnrealClient.h"
-#include "Kismet/GameplayStatics.h"
-
 #include "CineCameraComponent.h"
-#include "Engine/Scene.h"
-
+#include "DisplayClusterConfigurationStrings.h"
+#include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterRootActor.h"
+#include "DisplayClusterViewportClient.h"
+#include "UnrealClient.h"
+
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -64,7 +61,6 @@ static TAutoConsoleVariable<int32> CVarSyncDiagnosticsVBlankMonitoring(
 	ECVF_ReadOnly
 );
 
-#include "Misc/DisplayClusterDataCache.h"
 
 /**
  * The cache for DC texture objects. (Singleton)
@@ -615,6 +611,11 @@ TSharedPtr<IDisplayClusterRender_MeshComponent, ESPMode::ThreadSafe> FDisplayClu
 TSharedPtr<IDisplayClusterRender_Texture, ESPMode::ThreadSafe> FDisplayClusterRenderManager::GetOrCreateCachedTexture(const FString& InUniqueTextureName) const
 {
 	return FDisplayClusterRenderTextureCache::GetOrCreateRenderTexture(InUniqueTextureName);
+}
+
+IDisplayClusterGUILayerController& FDisplayClusterRenderManager::GetGuiLayerController() const
+{
+	return FDisplayClusterGuiLayerController::Get();
 }
 
 IDisplayClusterViewportManager* FDisplayClusterRenderManager::GetViewportManager() const

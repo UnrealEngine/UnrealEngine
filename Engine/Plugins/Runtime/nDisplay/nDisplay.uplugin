@@ -189,6 +189,24 @@
 			]
 		},
 		{
+			"Name": "DisplayClusterMonitor",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux"
+			]
+		},
+		{
+			"Name": "DisplayClusterMonitorEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [
+				"Win64",
+				"Linux"
+			]
+		},
+		{
 			"Name": "DisplayClusterMultiUser",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "PostEngineInit",
@@ -273,6 +291,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "NDIMedia",
+			"Enabled": true
+		},
+		{
 			"Name": "nDisplayModularFeatures",
 			"Enabled": true
 		},
@@ -286,6 +308,10 @@
 		},
 		{
 			"Name": "RemoteControlInterception",
+			"Enabled": true
+		},
+		{
+			"Name": "MediaPlayerEditor",
 			"Enabled": true
 		},
 		{

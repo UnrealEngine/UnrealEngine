@@ -2,8 +2,9 @@
 
 #pragma once
 
-#include "Render/Device/IDisplayClusterRenderDevice.h"
+#include "CoreMinimal.h"
 
+class IDisplayClusterGUILayerController;
 class IDisplayClusterRenderDevice;
 class IDisplayClusterPostProcess;
 class IDisplayClusterPostProcessFactory;
@@ -219,4 +220,9 @@ public:
 	 * Get or create a cached texture with unique name
 	 */
 	virtual TSharedPtr<IDisplayClusterRender_Texture, ESPMode::ThreadSafe> GetOrCreateCachedTexture(const FString& InUniqueTextureName) const = 0;
+
+	/**
+	 * Returns GUI layer controller interface
+	 */
+	virtual IDisplayClusterGUILayerController& GetGuiLayerController() const = 0;
 };

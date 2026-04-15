@@ -235,6 +235,26 @@ TSharedRef<SWidget> FOutputLogModule::MakeConsoleInputBox(TSharedPtr<SMultiLineE
 	return NewConsoleInputBox;
 }
 
+UE::OutputLog::FConsoleInputBoxCreationResult FOutputLogModule::MakeConsoleInputBox(const UE::OutputLog::FConsoleInputBoxCreationParams& InCreationParams) const
+{
+	// Create requested widget
+	TSharedRef<SConsoleInputBox> NewConsoleInputBox = SNew(SConsoleInputBox)
+		.Visibility(MakeAttributeLambda([]() { return FOutputLogModule::Get().ShouldHideConsole() ? EVisibility::Collapsed : EVisibility::Visible; }))
+		.OnCloseConsole(InCreationParams.OnCloseConsole)
+		.OnConsoleCommandExecuted(InCreationParams.OnConsoleCommandExecuted)
+		.OnInterceptConsoleCommand(InCreationParams.OnInterceptConsoleCommand)
+		.OnHistoryOverride(InCreationParams.OnHistoryOverride);
+
+	// Prepare the results
+	const UE::OutputLog::FConsoleInputBoxCreationResult Result
+	{
+		.ConsoleInputBox        = NewConsoleInputBox,
+		.ExposedEditableTextBox = NewConsoleInputBox->GetEditableTextBox(),
+	};
+
+	return Result;
+}
+
 TSharedRef<SWidget> FOutputLogModule::MakeOutputLogDrawerWidget(const FSimpleDelegate& OnCloseConsole)
 {
 	TSharedPtr<SOutputLog> OutputLogDrawerPinned = OutputLogDrawer.Pin();

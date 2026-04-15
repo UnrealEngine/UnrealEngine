@@ -189,7 +189,9 @@ void SConsoleInputBox::Construct(const FArguments& InArgs)
 {
 	OnConsoleCommandExecuted = InArgs._OnConsoleCommandExecuted;
 	ConsoleCommandCustomExec = InArgs._ConsoleCommandCustomExec;
-	OnCloseConsole = InArgs._OnCloseConsole;
+	InterceptConsoleCommand  = InArgs._OnInterceptConsoleCommand;
+	HistoryOverride          = InArgs._OnHistoryOverride;
+	OnCloseConsole           = InArgs._OnCloseConsole;
 
 	if (!ConsoleCommandCustomExec.IsBound()) // custom execs always show the default executor in the UI (which has the selector disabled)
 	{
@@ -440,21 +442,34 @@ void SConsoleInputBox::OnTextCommitted( const FText& InText, ETextCommit::Type C
 			// re-entered.  We want to make sure the text string is empty on re-entry, so we'll clear it out
 			const FString ExecString = InText.ToString();
 
+			bool bWasIntercepted = false;
+			if (InterceptConsoleCommand.IsBound())
+			{
+				// Get the executor name (NAME_None represents the default console executor)
+				const FName ExecutorName = ActiveCommandExecutor ? ActiveCommandExecutor->GetName() : NAME_None;
+				// Execute interception logic; returns whether the command was intercepted.
+				bWasIntercepted = InterceptConsoleCommand.Execute(ExecutorName, ExecString);
+			}
+
 			// Clear the console input area
 			bIgnoreUIUpdate = true;
 			InputText->SetText(FText::GetEmpty());
 			ClearSuggestions();
 			bIgnoreUIUpdate = false;
-			
-			// Exec!
-			if (ConsoleCommandCustomExec.IsBound())
+
+			// If not intercepted, then execute it
+			if (!bWasIntercepted)
 			{
-				IConsoleManager::Get().AddConsoleHistoryEntry(TEXT(""), *ExecString);
-				ConsoleCommandCustomExec.Execute(ExecString);
-			}
-			else if (ActiveCommandExecutor)
-			{
-				ActiveCommandExecutor->Exec(*ExecString);
+				// Exec!
+				if (ConsoleCommandCustomExec.IsBound())
+				{
+					IConsoleManager::Get().AddConsoleHistoryEntry(TEXT(""), *ExecString);
+					ConsoleCommandCustomExec.Execute(ExecString);
+				}
+				else if (ActiveCommandExecutor)
+				{
+					ActiveCommandExecutor->Exec(*ExecString);
+				}
 			}
 		}
 		else
@@ -512,29 +527,10 @@ FReply SConsoleInputBox::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKe
 			const bool bShowHistory = InputText->GetText().IsEmpty() || KeyEvent.IsControlDown();
 			if (bShowHistory)
 			{
-				IConsoleManager& ConsoleManager = IConsoleManager::Get();
-				TArray<FString> HistoryNames;
-				if (ActiveCommandExecutor)
-				{
-					ActiveCommandExecutor->GetExecHistory(HistoryNames);
-				}
-				else
-				{
-					ConsoleManager.GetConsoleHistory(TEXT(""), HistoryNames);
-				}
-				TArray<FConsoleSuggestion> History;
-				for (const FString& Name : HistoryNames)
-				{
-					FString HelpString;
-					// Try to find a console object for this history entry in order to retrieve a help string if possible :
-					const TCHAR* NamePtr = *Name;
-					if (IConsoleObject* CObj = ConsoleManager.FindConsoleObject(*FParse::Token(NamePtr, /*UseEscape = */false), /*bTrackFrequentCalls = */false); CObj && CObj->IsEnabled())
-					{
-						HelpString = CObj->GetDetailedHelp().ToString();
-					}
+				// Generate suggestions list
+				TArray<FConsoleSuggestion> History = GenerateSuggestions();
 
-					History.Add(FConsoleSuggestion(Name, HelpString));
-				}
+				// Set data to the suggestion widget
 				SetSuggestions(History, FText::GetEmpty());
 				
 				if(Suggestions.HasSuggestions())
@@ -576,6 +572,49 @@ FReply SConsoleInputBox::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKe
 	}
 
 	return FReply::Unhandled();
+}
+
+TArray<FConsoleSuggestion> SConsoleInputBox::GenerateSuggestions() const
+{
+	IConsoleManager& ConsoleManager = IConsoleManager::Get();
+	TArray<FString> HistoryNames;
+
+	// See if there is an external history provider
+	bool bHistoryOverriden = false;
+	if (HistoryOverride.IsBound())
+	{
+		const FName ExecutorName = ActiveCommandExecutor ? ActiveCommandExecutor->GetName() : NAME_None;
+		bHistoryOverriden = HistoryOverride.Execute(ExecutorName, HistoryNames);
+	}
+
+	// If no external history provider, then fetch internally
+	if (!bHistoryOverriden)
+	{
+		if (ActiveCommandExecutor)
+		{
+			ActiveCommandExecutor->GetExecHistory(HistoryNames);
+		}
+		else
+		{
+			ConsoleManager.GetConsoleHistory(TEXT(""), HistoryNames);
+		}
+	}
+
+	TArray<FConsoleSuggestion> History;
+	for (const FString& Name : HistoryNames)
+	{
+		FString HelpString;
+		// Try to find a console object for this history entry in order to retrieve a help string if possible :
+		const TCHAR* NamePtr = *Name;
+		if (IConsoleObject* CObj = ConsoleManager.FindConsoleObject(*FParse::Token(NamePtr, /*UseEscape = */false), /*bTrackFrequentCalls = */false); CObj && CObj->IsEnabled())
+		{
+			HelpString = CObj->GetDetailedHelp().ToString();
+		}
+
+		History.Add(FConsoleSuggestion(Name, HelpString));
+	}
+
+	return History;
 }
 
 void SConsoleInputBox::SetSuggestions(TArray<FConsoleSuggestion>& Elements, FText Highlight)

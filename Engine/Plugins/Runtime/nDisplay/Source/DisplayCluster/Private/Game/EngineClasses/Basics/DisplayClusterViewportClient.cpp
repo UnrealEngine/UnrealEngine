@@ -355,7 +355,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 		DebugCanvas->SetScaledToRenderTarget(bStereoRendering);
 		DebugCanvas->SetStereoRendering(bStereoRendering);
 
-		const bool bGuiPropagationActive = FDisplayClusterGuiLayerController::Get().IsActiveThisFrame();
+		const bool bGuiPropagationActive = FDisplayClusterGuiLayerController::Get().IsEnabled();
 		DebugCanvas->SetWriteDestinationAlpha(bGuiPropagationActive);
 	}
 	if (SceneCanvas)
