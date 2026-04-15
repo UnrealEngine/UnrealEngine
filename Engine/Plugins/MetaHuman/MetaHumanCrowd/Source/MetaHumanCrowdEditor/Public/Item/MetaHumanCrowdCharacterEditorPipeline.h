@@ -54,11 +54,7 @@ public:
 	virtual UE::Tasks::TTask<FMetaHumanPaletteBuiltData> BuildItem(const FBuildItemParams& Params) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
-
-private:
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
-
+	
 	// Set these to meshes produced by the "Cinematic" assembly option in the MetaHuman Character
 	// editor if you want to provide pre-built meshes instead of generating them at build time.
 	// When set, the pipeline will use these meshes directly instead of calling
@@ -87,4 +83,8 @@ private:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Pipeline")
 	TObjectPtr<UMetaHumanCharacter> CompatibleBody;
+
+private:
+	UPROPERTY()
+	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 };
