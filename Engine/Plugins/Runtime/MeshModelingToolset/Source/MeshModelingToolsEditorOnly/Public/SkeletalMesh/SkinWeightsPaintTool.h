@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DynamicMeshBrushTool.h"
+#include "Curves/LinearColorRamp.h"
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
 #include "MeshDescription.h"
 #include "DynamicMesh/DynamicVerticesOctree3.h"
@@ -39,6 +40,7 @@ class USkeletonModifier;
 class SButton;
 class SReferenceSkeletonTree;
 class FSkeletalMeshNotifierBindScope;
+enum class ESkinWeightsPaintToolPropertiesCustomVersion : uint32;
 
 namespace UE::Geometry 
 {
@@ -398,6 +400,9 @@ class USkinWeightsPaintToolProperties : public UBrushBaseProperties
 	UE_API USkinWeightsPaintToolProperties();
 	
 public:
+	//~ Begin UInteractiveToolPropertySet interface
+	virtual void RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier = TEXT("")) override;
+	//~ End UInteractiveToolPropertySet interface
 
 	// brush vs selection modes
 	UPROPERTY(Config)
@@ -415,8 +420,13 @@ public:
 	// weight color properties
 	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
 	EWeightColorMode ColorMode;
-	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
+
+	UE_DEPRECATED(5.8, "Use LinearColorRamp instead")
+	UPROPERTY(Config, meta = (DeprecatedProperty, DeprecationMessage = "Use LinearColorRamp instead."))
 	TArray<FLinearColor> ColorRamp;
+	
+	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay, Meta = (EditCondition="ColorMode==EWeightColorMode::Ramp", EditConditionHides))
+	FLinearColorRamp LinearColorRamp;
 
 	// weight editing arguments
 	UPROPERTY(Config)
@@ -501,6 +511,13 @@ private:
 	UE_API TArray<FName> GetSourceLODsFunc() const;
 	UFUNCTION()
 	UE_API TArray<FName> GetSourceSkinWeightProfilesFunc() const;
+
+	/** 
+	 * Defines a fully custom version stored in the UInteractiveToolPropertySet system.
+	 * This allows to bump property versions much like common UObject allow bumping post load.
+	 */
+	UPROPERTY(Config)
+	ESkinWeightsPaintToolPropertiesCustomVersion CustomVersion;
 };
 
 // this class wraps the all the components to enable selection on a single mesh in the skin weights tool
@@ -859,6 +876,9 @@ protected:
 	UE_API void OnShutdown(EToolShutdownType ShutdownType) override;
 	UE_API void OnTick(float DeltaTime) override;
 
+	/** Called when linear color ramp curves changed */
+	void OnLinearColorRampChanged(TArray<FRichCurve*> ChangedCurves);
+
 	// stamp
 	UE_API float CalculateBrushFalloff(float Distance) const;
 	UE_API void CalculateVertexROI(
@@ -985,7 +1005,10 @@ protected:
 	// manages isolating a selection of the mesh
 	UPROPERTY()
 	TObjectPtr<UWeightToolSelectionIsolator> SelectionIsolator = nullptr;
-	
+
+	/** True while the config changed but wasn't saved yet */
+	bool bConfigDirty = false;
+
 	/** The skeleton tree displayed when using this tool */
 	TSharedPtr<SReferenceSkeletonTree> ToolSkeletonTree;
 
