@@ -186,29 +186,21 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 			{
 				const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
 
-				// Mark as evaluated so this entity is excluded from future runs
-				Context.Defer().AddTag<FMassNavigationEvaluatedTag>(EntityHandle);
-
+				// Both paths below add FMassNavigationEvaluatedTag so this entity is excluded from future runs.
 				if (!IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt]))
 				{
+					Context.Defer().AddTag<FMassNavigationEvaluatedTag>(EntityHandle);
+
 					continue;
 				}
+
+				FMassArchetypeSharedFragmentValues SharedValues;
+				SharedValues.Add(ParametersSharedFragment);
 
 				FNavigationElement Element(*EntityManagerOwner, EntityHandle.AsNumber());
 				ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], ParametersSharedFragment.Get<const FMassNavigationRelevantParameters>());
 				const FNavigationElementHandle NavigationElementHandle = FNavigationSystem::AddNavigationElement(EntityManagerOwner->GetWorld(), MoveTemp(Element));
-				Context.Defer().PushCommand<FMassCommandAddFragmentInstances>(EntityHandle, FMassNavigationRelevantFragment(NavigationElementHandle));
-				Context.Defer().PushCommand<FMassDeferredAddCommand>([EntityHandle, ParametersSharedFragment](FMassEntityManager& InEntityManager)
-					{
-						if (InEntityManager.IsEntityValid(EntityHandle))
-						{
-							InEntityManager.AddConstSharedFragmentToEntity(EntityHandle, ParametersSharedFragment);
-						}
-						else
-						{
-							UE_LOGF(LogMass, Log, "FMassNavigationRelevantParameters shared fragment not added: Entity is no longer valid");
-						}
-					});
+				Context.Defer().AddFragmentInstancesWithSharedFragments(EntityHandle, MoveTemp(SharedValues), FMassNavigationRelevantFragment(NavigationElementHandle), FMassNavigationEvaluatedTag{});
 			}
 		});
 }
@@ -333,13 +325,13 @@ void UMassNavigationRelevantMassDeinitializer::Execute(FMassEntityManager& Entit
 				}
 			}
 
-			Context.Defer().PushCommand<FMassCommandRemoveElements<FMassNavigationRelevantFragment, FMassNavigationRelevantParameters, FMassNavigationEvaluatedTag>>(Context.GetEntities());
+			Context.Defer().RemoveElements<FMassNavigationRelevantFragment, FMassNavigationRelevantParameters, FMassNavigationEvaluatedTag>(Context.GetEntities());
 		});
 
 	// Remove the evaluated tag from non-navigation-relevant entities so they can be re-evaluated
 	NonRelevantEntityQuery.ForEachEntityChunk(ExecutionContext,
 		[](FMassExecutionContext& Context)
 		{
-			Context.Defer().PushCommand<FMassCommandRemoveElements<FMassNavigationEvaluatedTag>>(Context.GetEntities());
+			Context.Defer().RemoveElements<FMassNavigationEvaluatedTag>(Context.GetEntities());
 		});
 }

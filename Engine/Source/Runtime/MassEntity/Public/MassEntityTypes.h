@@ -879,10 +879,23 @@ namespace UE::Mass
 			Super::Add(Forward<TInstances>(Rest)...);
 		}
 
-		void GetAsGenericMultiArray(TArray<FStructArrayView>& A) /*const*/
+		template<typename AllocatorType = FDefaultAllocator>
+		void GetAsGenericMultiArray(TArray<FStructArrayView, AllocatorType>& A) /*const*/
 		{
 			Super::GetAsGenericMultiArray(A);
 			A.Add(FStructArrayView(FragmentInstances));
+		}
+
+		/** Like GetAsGenericMultiArray but skips FMassTag-derived types (including FMassSparseTag).
+		 *  Tags have zero-size storage and must be excluded from payload arrays passed to BatchSetFragmentValues. */
+		template<typename AllocatorType = FDefaultAllocator>
+		void GetAsNonTagGenericMultiArray(TArray<FStructArrayView, AllocatorType>& A) /*const*/
+		{
+			Super::GetAsNonTagGenericMultiArray(A);
+			if constexpr (!TIsDerivedFrom<FType, FMassTag>::Value)
+			{
+				A.Add(FStructArrayView(FragmentInstances));
+			}
 		}
 
 		void GatherAffectedFragments(FMassFragmentBitSet& OutBitSet) const
@@ -933,9 +946,20 @@ namespace UE::Mass
 			FragmentInstances.Emplace(Forward<FType>(Item));
 		}
 
-		void GetAsGenericMultiArray(TArray<FStructArrayView>& A) /*const*/
+		template<typename AllocatorType = FDefaultAllocator>
+		void GetAsGenericMultiArray(TArray<FStructArrayView, AllocatorType>& A) /*const*/
 		{
 			A.Add(FStructArrayView(FragmentInstances));
+		}
+
+		/** Like GetAsGenericMultiArray but skips FMassTag-derived types (including FMassSparseTag). */
+		template<typename AllocatorType = FDefaultAllocator>
+		void GetAsNonTagGenericMultiArray(TArray<FStructArrayView, AllocatorType>& A) /*const*/
+		{
+			if constexpr (!TIsDerivedFrom<FType, FMassTag>::Value)
+			{
+				A.Add(FStructArrayView(FragmentInstances));
+			}
 		}
 
 		void GatherAffectedFragments(FMassFragmentBitSet& OutBitSet) const
