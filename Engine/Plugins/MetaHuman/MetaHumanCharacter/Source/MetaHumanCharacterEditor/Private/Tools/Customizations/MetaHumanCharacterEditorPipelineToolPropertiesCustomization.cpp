@@ -4,6 +4,7 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "DetailCategoryBuilder.h"
+#include "Logging/StructuredLog.h"
 
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCollection.h"
@@ -11,7 +12,7 @@
 #include "MetaHumanCollectionEditorPipeline.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
+#define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorPipelineToolPropertiesCustomization"
 
 void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
@@ -36,13 +37,19 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 		const FString TargetsName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Targets));
 		const FString TexturesName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Textures));
 		const FString AdvancedName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Advanced));
+		const FString MaterialsName = StaticEnum<EMetaHumanPipelineDisplayCategory>()->GetNameStringByValue(static_cast<int64>(EMetaHumanPipelineDisplayCategory::Materials));
 
 		IDetailCategoryBuilder& TargetsCategory = InDetailBuilder.EditCategory("Targets", FText::GetEmpty(), ECategoryPriority::Uncommon);
 		IDetailCategoryBuilder& TexturesCategory = InDetailBuilder.EditCategory("Textures", FText::GetEmpty(), ECategoryPriority::Uncommon);
+		IDetailCategoryBuilder& MaterialsCategory = InDetailBuilder.EditCategory("Materials", FText::GetEmpty(), ECategoryPriority::Uncommon);
 
 		IDetailCategoryBuilder& PipelineCategory = InDetailBuilder.EditCategory("Advanced Options", LOCTEXT("PipelineToolCustomization_SectionOptions", "Advanced Options"), ECategoryPriority::Uncommon);
 		PipelineCategory.SetToolTip(LOCTEXT("MetaHumanCharacterPipelineCustomization_AdvancedOptionsToolTip", "Experimental Features"));
 
+		bool bHasTargets = false;
+		bool bHasTextures = false;
+		bool bHasMaterials = false;
+		bool bHasAdvanced = false;
 		TArray<UObject*> PipelineAsArray = { ActiveEditorPipeline };
 		UClass* FinalClass = ActiveEditorPipeline->GetClass();
 		for (TFieldIterator<FProperty> PropertyIt(FinalClass, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
@@ -53,14 +60,22 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 				if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == TargetsName)
 				{
 					TargetsCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
+					bHasTargets = true;
 				}
 				else if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == TexturesName)
 				{
 					TexturesCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
+					bHasTextures = true;
 				}
 				else if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == AdvancedName)
 				{
 					PipelineCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
+					bHasAdvanced = true;
+				}
+				else if (Property->GetMetaData(UMetaHumanCharacterEditorPipeline::PipelineDisplay) == MaterialsName)
+				{
+					MaterialsCategory.AddExternalObjectProperty(PipelineAsArray, Property->GetFName());
+					bHasMaterials = true;
 				}
 				else
 				{
@@ -70,6 +85,23 @@ void FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::CustomizeDeta
 		}
 
 		PipelineCategory.InitiallyCollapsed(true);
+
+		if (!bHasTargets)
+		{
+			InDetailBuilder.HideCategory(TEXT("Targets"));
+		}
+		if (!bHasTextures)
+		{
+			InDetailBuilder.HideCategory(TEXT("Textures"));
+		}
+		if (!bHasMaterials)
+		{
+			InDetailBuilder.HideCategory(TEXT("Materials"));
+		}
+		if (!bHasAdvanced)
+		{
+			InDetailBuilder.HideCategory(TEXT("Advanced Options"));
+		}
 	}
 
 	UMetaHumanCharacterEditorSettings* Settings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
