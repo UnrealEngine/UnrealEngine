@@ -273,7 +273,7 @@ namespace UE::ApvMedia
 /**
  * OpenApv Tmv Encoder options.
  */
-USTRUCT(BlueprintType, DisplayName = "OpenApv Tmv Encoder Options")
+USTRUCT(DisplayName = "OpenApv Tmv Encoder Options")
 struct FApvMediaTmvEncoderOptions : public FTmvMediaEncoderOptions
 {
 	GENERATED_BODY()
@@ -293,6 +293,7 @@ struct FApvMediaTmvEncoderOptions : public FTmvMediaEncoderOptions
 	//~ Begin FTmvMediaEncoderOptions
 	virtual FName GetEncoderName() const override { return FApvMediaTmvEncoderFactory::EncoderName;}
 	virtual FString GetFileSequenceExtension() const override { return TEXT("apv1"); }
+	virtual uint32 GetCodecFourCC() const override;
 	//~ End FTmvMediaEncoderOptions
 
 	/** Get currently configured color/chromat format. */

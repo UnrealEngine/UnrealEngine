@@ -68,7 +68,7 @@ public:
 	}
 
 	/** Returns the current status of the stage. */
-	ETmvMediaTranscodeStageStatus GetStageStatus() const { return StageStatus.Load(); }
+	ETmvMediaTranscodeStageStatus GetStageStatus() const { return StageStatus.load(); }
 
 	/** Change the status of the stage. This will propagate job events. */
 	UE_API void SetStageStatus(ETmvMediaTranscodeStageStatus InStatus, UTmvMediaTranscodeJob* InParentJob);
@@ -85,7 +85,7 @@ protected:
 	
 private:
 	/** Indicate the status of the stage. */
-	TAtomic<ETmvMediaTranscodeStageStatus> StageStatus = ETmvMediaTranscodeStageStatus::Stopped;
+	std::atomic<ETmvMediaTranscodeStageStatus> StageStatus = ETmvMediaTranscodeStageStatus::Stopped;
 };
 
 #undef UE_API

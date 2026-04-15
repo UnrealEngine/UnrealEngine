@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Player/ImgMediaPlayer.h"
+
+#include "IImgMediaModulePrivate.h"
 #include "ImgMediaPrivate.h"
 #include "ImgMediaSource.h"
 
@@ -16,12 +18,14 @@
 #include "Assets/ImgMediaMipMapInfo.h"
 #include "Scheduler/ImgMediaScheduler.h"
 #include "ImgMediaSettings.h"
+#include "ITmvMediaModule.h"
 #include "Player/ImgMediaTextureSample.h"
 
 #include "MediaPlayer.h"
 #include "MediaPlayerFacade.h"
 #include "MediaTexture.h"
 #include "MediaTextureTracker.h"
+#include "Decoder/ITmvMediaDemuxerFactory.h"
 
 #define LOCTEXT_NAMESPACE "FImgMediaPlayer"
 
@@ -205,7 +209,28 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 {
 	Close();
 
-	if (Url.IsEmpty() || !Url.StartsWith(TEXT("img://")))
+	FString UrlScheme;
+	FString UrlPath;
+
+	if (Url.IsEmpty() || !Url.Split(TEXT("://"), &UrlScheme, &UrlPath))
+	{
+		return false;
+	}
+	
+	bool bIsSupportedContainer = false;
+	if (UrlScheme == TEXT("file"))
+	{
+		const FString Extension = FPaths::GetExtension(UrlPath);
+		if (const ITmvMediaModule* TmvModule = ITmvMediaModule::Get())
+		{
+			if (TmvModule->FindDemuxerFactoryForExtension(Extension).IsValid())
+			{
+				bIsSupportedContainer = true;
+			}
+		}
+	}
+	
+	if (!Url.StartsWith(TEXT("img://")) && !bIsSupportedContainer)
 	{
 		return false;
 	}
@@ -274,35 +299,41 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 		if (DataContainer.IsValid())
 		{
 			MipMapInfo = StaticCastSharedPtr<FImgMediaMipMapInfo, IMediaOptions::FDataContainer, ESPMode::ThreadSafe>(DataContainer);
-			if (MipMapInfo.IsValid())
-			{
-				MipMapInfo->PruneStaleObjects();
+		}
 
-				if (ViewTexture)
+		if (!MipMapInfo.IsValid())
+		{
+			MipMapInfo = IImgMediaModulePrivate::GetOrLoad().GetOrCreateSharedMipMapInfo(Cast<const UMediaSource>(Options->ToUObject()));
+		}
+
+		if (MipMapInfo.IsValid())
+		{
+			MipMapInfo->PruneStaleObjects();
+
+			if (ViewTexture)
+			{
+				MediaTextureWeakPtr = ViewTexture;
+				MipMapInfo->AddObjectsUsingThisMediaTexture(MediaTextureWeakPtr.Get());
+			}
+			else
+			{
+				// Look through all the media textures we know about to find the one tied to this player
+				for (TWeakObjectPtr<UMediaTexture> TexturePtr : FMediaTextureTracker::Get().GetTextures())
 				{
-					MediaTextureWeakPtr = ViewTexture;
-					MipMapInfo->AddObjectsUsingThisMediaTexture(MediaTextureWeakPtr.Get());
-				}
-				else
-				{
-					// Look through all the media textures we know about to find the one tied to this player
-					for (TWeakObjectPtr<UMediaTexture> TexturePtr : FMediaTextureTracker::Get().GetTextures())
+					UMediaTexture* Texture = TexturePtr.Get();
+					if (Texture != nullptr)
 					{
-						UMediaTexture* Texture = TexturePtr.Get();
-						if (Texture != nullptr)
+						// Does this match the player?
+						UMediaPlayer* MediaPlayer = Texture->GetMediaPlayer();
+						if (MediaPlayer != nullptr)
 						{
-							// Does this match the player?
-							UMediaPlayer* MediaPlayer = Texture->GetMediaPlayer();
-							if (MediaPlayer != nullptr)
+							TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
+							if (Player.IsValid())
 							{
-								TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
-								if (Player.IsValid())
+								if (Player.Get() == this)
 								{
-									if (Player.Get() == this)
-									{
-										MediaTextureWeakPtr = TexturePtr;
-										MipMapInfo->AddObjectsUsingThisMediaTexture(MediaTextureWeakPtr.Get());
-									}
+									MediaTextureWeakPtr = TexturePtr;
+									MipMapInfo->AddObjectsUsingThisMediaTexture(MediaTextureWeakPtr.Get());
 								}
 							}
 						}
@@ -324,7 +355,7 @@ bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options, con
 		GlobalCache.ToSharedRef(), MipMapInfo, SourceColorSettings, bFillGapsInSequence, LayerName, SmartCacheSettings);
 	Scheduler->RegisterLoader(Loader.ToSharedRef());
 
-	const FString SequencePath = Url.RightChop(6);
+	const FString SequencePath = UrlPath;
 
 	Async(EAsyncExecution::ThreadPool, [FrameRateOverride, LoaderPtr = TWeakPtr<FImgMediaLoader, ESPMode::ThreadSafe>(Loader), Proxy, SequencePath, Loop = ShouldLoop, bIsSequencerEnvironment]()
 	{

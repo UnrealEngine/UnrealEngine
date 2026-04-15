@@ -11,7 +11,7 @@
 /**
  * OpenExr Tmv Encoder options.
  */
-USTRUCT(BlueprintType, DisplayName = "OpenExr Tmv Encoder Options")
+USTRUCT(DisplayName = "OpenExr Tmv Encoder Options")
 struct FOpenExrWrapperTmvEncoderOptions : public FTmvMediaEncoderOptions
 {
 	GENERATED_BODY()

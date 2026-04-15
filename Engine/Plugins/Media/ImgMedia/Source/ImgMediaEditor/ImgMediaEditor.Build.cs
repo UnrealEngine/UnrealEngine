@@ -23,6 +23,7 @@ namespace UnrealBuildTool.Rules
 					"RenderCore",
 					"Slate",
 					"SlateCore",
+					"TmvMedia",
 					"ToolMenus",
 					"UnrealEd",
 					"WorkspaceMenuStructure",

@@ -6,6 +6,7 @@
 #include "ApvMediaTmvEncoder.h"
 #include "ApvMediaTmvEncoderOptions.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Utils/TmvMediaUtils.h"
 
 #define LOCTEXT_NAMESPACE "ApvMediaTmvEncoderFactory"
 
@@ -36,6 +37,12 @@ TSharedPtr<ITmvMediaEncoder, ESPMode::ThreadSafe> FApvMediaTmvEncoderFactory::Cr
 	UE_LOGF(LogApvMedia, Error, "Unexpected encoder options (%ls).",
 		InOptions.GetScriptStruct() ? *InOptions.GetScriptStruct()->GetName() : TEXT("<null>"));
 	return nullptr;
+}
+
+uint32 FApvMediaTmvEncoderOptions::GetCodecFourCC() const
+{
+	// FOURCC 'apv1'
+	return UE::TmvMedia::Utils::MakeFourCC('a', 'p', 'v', '1');
 }
 
 #undef LOCTEXT_NAMESPACE

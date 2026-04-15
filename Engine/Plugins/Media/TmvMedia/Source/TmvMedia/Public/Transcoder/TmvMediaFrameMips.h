@@ -17,6 +17,9 @@ struct FTmvMediaFrameTimeInfo
 {
 	/** Frame index (for index based muxers). */
 	int32 FrameIndex = 0;
+	
+	/** Zero-based Frame index (for index based muxers). */
+	int32 FrameIndexNoOffset = 0;
 
 	/** Frame time stamp (for time span based muxers). */
 	FTimespan FrameTime;

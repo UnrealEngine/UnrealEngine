@@ -37,6 +37,19 @@
 			"LoadingPhase" : "PostEngineInit",
 			"PlatformAllowList" : [ "Win64" ],
 			"PlatformArchitectureDenyList": [ "Win64:arm64" ]
+		},
+		{
+			"Name" : "TmvMediaMp4Utils",
+			"Type" : "Runtime",
+			"LoadingPhase" : "PostEngineInit",
+			"PlatformAllowList" : [ "Win64" ]
+		}
+	],
+	"Plugins" :
+	[
+		{
+			"Name" : "MP4Utilities",
+			"Enabled" : true
 		}
 	]
 }
