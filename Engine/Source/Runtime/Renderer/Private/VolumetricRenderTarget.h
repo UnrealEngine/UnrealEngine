@@ -16,6 +16,7 @@ class FScene;
 class FViewInfo;
 struct FSceneWithoutWaterTextures;
 struct FMinimalSceneTextures;
+class FFogSeparateCompositionViewResources;
 
 void InitVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, const FMinimalSceneTextures& SceneTextures);
 void ResetVolumetricRenderTargetForViews(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views);
@@ -29,12 +30,14 @@ void ReconstructVolumetricRenderTarget(
 
 void ComposeVolumetricRenderTargetOverScene(
 	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef SceneColorTexture,
 	FRDGTextureRef SceneDepthResolveTexture,
 	bool bShouldRenderSingleLayerWater,
 	const FSceneWithoutWaterTextures& WaterPassData,
-	const FMinimalSceneTextures& SceneTextures);
+	const FMinimalSceneTextures& SceneTextures,
+	TArray<FFogSeparateCompositionViewResources>* FogSeparateCompositionViewResources = nullptr);
 
 void ComposeVolumetricRenderTargetOverSceneUnderWater(
 	FRDGBuilder& GraphBuilder,

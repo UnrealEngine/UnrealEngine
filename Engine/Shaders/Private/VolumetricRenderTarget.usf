@@ -27,6 +27,10 @@
 #include "LocalFogVolumes/LocalFogVolumeCommon.ush"
 #endif // PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME
 
+#if PERMUTATION_APPLY_FOG_SEPARATE_COMPOSITION
+#include "FogSeparateComposition.ush"
+#endif // PERMUTATION_APPLY_FOG_SEPARATE_COMPOSITION
+
 // BufferSVPos is needed when using view matrices operation relying on VolumetricRenderTargetViewUniformBuffer such as GetScreenWorldDir.
 float4 ApplyFogToCloudSampleFromVPosAndDepth(float2 FullResViewSVPos, float2 BufferSVPos, float DepthKilometer, float4 CloudRGBT, float2 View_ViewRectMin)
 {
@@ -79,7 +83,6 @@ float4 ApplyFogToCloudSampleFromVPosAndDepth(float2 FullResViewSVPos, float2 Buf
 	HeightFogInscatteringAndTransmittance.rgb *= PrimaryView.PreExposure;
 
 	CloudRGBT.rgb = CloudRGBT.rgb * HeightFogInscatteringAndTransmittance.a + CloudCoverage * HeightFogInscatteringAndTransmittance.rgb;
-
 #endif // APPLY_FOG_LATE
 
 	return CloudRGBT;
@@ -1414,6 +1417,17 @@ void ComposeVolumetricRTOverScenePS(
 	if (ValidSampleCount > 0.0f)
 	{
 		OutputRt0 = DataAcc / ValidSampleCount;
+
+	#if PERMUTATION_APPLY_FOG_SEPARATE_COMPOSITION
+		const float CloudCoverage = saturate(1.0 - OutputRt0.a);
+		if (CloudCoverage > 0.0f)
+		{
+			// Apply FSSS as for the depth buffer, we cannot account for the cloud front depth. So it only work for distant clouds.
+			float2 FullResLocalCoord = SVPos.xy - View_ViewRectMin;
+			float4 FogComp = FSSSFullResolutionSample(FullResLocalCoord);
+			OutputRt0.rgb = OutputRt0.rgb * FogComp.a + CloudCoverage * FogComp.rgb;
+		}
+	#endif
 	}
 	else
 	{

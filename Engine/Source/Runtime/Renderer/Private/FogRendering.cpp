@@ -205,7 +205,7 @@ void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View,
 
 	OutParameters.EnableFSSS							= 0.0f;
 	OutParameters.FSSSSceneColorScatteringAmountScale	= 0.0f;
-	OutParameters.FSSSSceneColorScatteringAmountPower	= 0.0f;
+	OutParameters.FSSSSceneColorScatteringAmountPower	= 1.0f;
 	OutParameters.FSSSSpreadScale						= 0.0f;
 	OutParameters.FSSSBlurControl						= 0.0f;
 	if(Scene && Scene->HasAnyExponentialHeightFog())
@@ -213,7 +213,7 @@ void SetupFogUniformParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View,
 		const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
 		OutParameters.EnableFSSS							= !HFog.bEnableFSSS ? 0.0f : 1.0f;
 		OutParameters.FSSSSceneColorScatteringAmountScale	= !HFog.bEnableFSSS ? 0.0f : HFog.FSSSSceneColorScatteringAmountScale;
-		OutParameters.FSSSSceneColorScatteringAmountPower	= !HFog.bEnableFSSS ? 0.0f : HFog.FSSSSceneColorScatteringAmountPower;
+		OutParameters.FSSSSceneColorScatteringAmountPower	= !HFog.bEnableFSSS ? 1.0f : HFog.FSSSSceneColorScatteringAmountPower;
 		OutParameters.FSSSSpreadScale						= !HFog.bEnableFSSS ? 0.0f : HFog.FSSSSpreadScale;
 		OutParameters.FSSSBlurControl						= !HFog.bEnableFSSS ? 0.0f : HFog.FSSSBlurControl;
 	}
