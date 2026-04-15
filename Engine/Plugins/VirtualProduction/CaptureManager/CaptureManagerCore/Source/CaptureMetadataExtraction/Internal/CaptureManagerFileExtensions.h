@@ -9,7 +9,7 @@
 namespace UE::CaptureManager
 {
 
-/** Returns true if the extension (without leading dot) is a recognised video container format. Case-insensitive. */
+/** Returns true if the extension (without leading dot) is a recognized video container format. Case-insensitive. */
 inline bool IsVideoExtension(FStringView Ext)
 {
 	return Ext.Equals(TEXTVIEW("mp4"), ESearchCase::IgnoreCase)
@@ -19,7 +19,7 @@ inline bool IsVideoExtension(FStringView Ext)
 		|| Ext.Equals(TEXTVIEW("webm"), ESearchCase::IgnoreCase);
 }
 
-/** Returns true if the extension (without leading dot) is a recognised audio format. Case-insensitive. */
+/** Returns true if the extension (without leading dot) is a recognized audio format. Case-insensitive. */
 inline bool IsAudioExtension(FStringView Ext)
 {
 	return Ext.Equals(TEXTVIEW("wav"), ESearchCase::IgnoreCase)

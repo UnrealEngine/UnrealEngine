@@ -16,6 +16,8 @@ class UCaptureManagerVideoNamingTokens;
 class UCaptureManagerAudioNamingTokens;
 class UCaptureManagerCalibrationNamingTokens;
 class UCaptureManagerLensFileNamingTokens;
+class UCaptureManagerVideoEncoderTokens;
+class UCaptureManagerAudioEncoderTokens;
 
 UCLASS(MinimalAPI, config = EditorPerProjectUserSettings, meta = (DisplayName = "Capture Manager"), defaultconfig)
 class UCaptureManagerEditorSettings : public UDeveloperSettings
@@ -39,6 +41,12 @@ public:
 
 	/** Get the calibration lens file naming tokens for Capture Manager Editor. */
 	UE_API TObjectPtr<const UCaptureManagerLensFileNamingTokens> GetLensFileNamingTokens() const;
+
+	/** Get the video encoder naming tokens for Capture Manager Editor. */
+	UE_API TObjectPtr<const UCaptureManagerVideoEncoderTokens> GetVideoEncoderNamingTokens() const;
+
+	/** Get the audio encoder naming tokens for Capture Manager Editor. */
+	UE_API TObjectPtr<const UCaptureManagerAudioEncoderTokens> GetAudioEncoderNamingTokens() const;
 
 	/**
 	 * Get the Capture Manager Editor settings uobject
@@ -117,6 +125,42 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Import|Calibration")
 	FText LensFileTokens;
 
+	/** Maximum number of ingest jobs allowed to run concurrently from Blueprint/script.
+	 *  Higher values increase throughput on fast storage but raise CPU and disk I/O pressure.
+	 *  If using a third-party encoder, each slot may spawn a separate encoder process. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (DisplayName = "Max Concurrent Ingests", UIMin = 1, ClampMin = 1, UIMax = 8, ClampMax = 8))
+	int32 MaxConcurrentIngests = 2;
+
+	/** Option to enable a third party encoder instead of the engine media readers and writers. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion")
+	bool bEnableThirdPartyEncoder = false;
+
+	/** Location to the third party encoder executable. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FFilePath ThirdPartyEncoder;
+
+	/** Custom video command arguments for the third party encoder. Leave empty to use the default arguments. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FString CustomVideoCommandArguments;
+
+	/** Custom audio command arguments for the third party encoder. Leave empty to use the default arguments. */
+	UPROPERTY(config, EditAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FString CustomAudioCommandArguments;
+
+	/** Tokens compatible with video command arguments. */
+	UPROPERTY(VisibleAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FText VideoCommandTokens;
+
+	/** Tokens compatible with audio command arguments. */
+	UPROPERTY(VisibleAnywhere, Category = "Conversion",
+		meta = (EditCondition = "bEnableThirdPartyEncoder", EditConditionHides))
+	FText AudioCommandTokens;
+
 	/** Option to launch the Ingest Server when a Live Link Hub connection is made. */
 	UPROPERTY(config, EditAnywhere, Category = "Ingest Server")
 	bool bLaunchIngestServerOnLiveLinkHubConnection = true;
@@ -180,6 +224,12 @@ private:
 
 	UPROPERTY(Instanced, Transient)
 	TObjectPtr<UCaptureManagerLensFileNamingTokens> LensFileNamingTokens;
+
+	UPROPERTY(Instanced, Transient)
+	TObjectPtr<UCaptureManagerVideoEncoderTokens> VideoEncoderNamingTokens;
+
+	UPROPERTY(Instanced, Transient)
+	TObjectPtr<UCaptureManagerAudioEncoderTokens> AudioEncoderNamingTokens;
 
 	class ILiveLinkHubMessagingModule* HubMessagingModule;
 

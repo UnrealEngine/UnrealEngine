@@ -879,7 +879,7 @@ public:
 
 					// Originally we intentionally used the same frame rate here as for depth (assuming depth at 30 FPS), but now depth frame rate can vary.
 					// In the near future we could consider matching the video frame rate here instead, but for the sake of
-					// reducing risk for 5.7 we will maintain the current behaviour.
+					// reducing risk for 5.7 we will maintain the current behavior.
 					FFrameRate TargetFrameRate{ 30, 1 };
 
 					// The audio timecode is expressed at the video frame rate 
