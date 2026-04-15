@@ -84,7 +84,7 @@ void FArrayProperty::LinkInternal(FArchive& Ar)
 	//Ar.Preload(Inner);
 	Inner->Link(Ar);
 
-	SetElementSize(TTypeFundamentals::CPPSize);
+	Super::LinkInternal(Ar);
 }
 bool FArrayProperty::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const
 {

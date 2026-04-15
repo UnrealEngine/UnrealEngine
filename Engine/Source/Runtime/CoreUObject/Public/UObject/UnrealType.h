@@ -1567,6 +1567,7 @@ public:
 		: Super(InOwner, InName)
 	{
 		this->SetElementSize(TTypeFundamentals::CPPSize);
+		this->PropertyFlags |= TTypeFundamentals::GetComputedFlagsPropertyFlags();
 	}
 	UE_DEPRECATED(5.8, "TProperty constructor with InObjectFlags is deprecated, remove that parameter.")
 	TProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags) : TProperty(InOwner, InName) {}
