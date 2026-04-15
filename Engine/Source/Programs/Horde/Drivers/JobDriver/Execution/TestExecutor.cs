@@ -215,10 +215,10 @@ namespace JobDriver.Execution
 			return true;
 		}
 
-		public override async Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
+		public override Task FinalizeAsync(ILogger logger, CancellationToken cancellationToken)
 		{
 			logger.LogInformation("Finalizing");
-			await base.FinalizeAsync(logger, cancellationToken);
+			return Task.CompletedTask;
 		}
 	}
 

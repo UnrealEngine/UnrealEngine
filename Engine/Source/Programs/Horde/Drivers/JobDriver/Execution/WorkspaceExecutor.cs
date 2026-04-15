@@ -123,8 +123,6 @@ namespace JobDriver.Execution
 			}
 
 			await _workspace.FinalizeAsync(cancellationToken);
-
-			await base.FinalizeAsync(logger, cancellationToken);
 		}
 
 		private ILogger GetLogger(ILogger logger)
