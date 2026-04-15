@@ -2333,7 +2333,7 @@ void UMeshTerrainMode::BindCommands()
 
 	CommandList->MapAction(
 		ToolManagerCommands.CancelOrCompleteActiveTool,
-		FExecuteAction::CreateLambda([this]() { CancelActiveToolActionOrTool(); }),
+		FExecuteAction::CreateLambda([this]() { OnEscapeKey(); }),
 		FCanExecuteAction::CreateLambda([this]() {
 				return GetInteractiveToolsContext()->CanCompleteActiveTool() || GetInteractiveToolsContext()->CanCancelActiveTool();
 			}),
@@ -2384,6 +2384,18 @@ void UMeshTerrainMode::CancelActiveToolActionOrTool()
 
 	const EToolShutdownType ShutdownType = GetInteractiveToolsContext()->CanCancelActiveTool() ? EToolShutdownType::Cancel : EToolShutdownType::Completed;
 	GetInteractiveToolsContext()->EndTool(ShutdownType);
+}
+
+void UMeshTerrainMode::OnEscapeKey()
+{
+	if (GetDefault<UMeshTerrainModeCustomizationSettings>()->bEscapeAcceptsToolResult)
+	{
+		AcceptActiveToolActionOrTool();
+	}
+	else
+	{
+		CancelActiveToolActionOrTool();
+	}
 }
 
 void UMeshTerrainMode::ModelingModeShortcutRequested(EMeshTerrainModeActionCommands Command)
