@@ -6,7 +6,7 @@
 #include "RHIFwd.h"
 #include "Render/IPDisplayClusterRenderManager.h"
 
-
+class IDisplayClusterGUILayerController;
 class IDisplayClusterPostProcess;
 class IDisplayClusterPostProcessFactory; 
 class IDisplayClusterProjectionPolicy;
@@ -70,6 +70,7 @@ public:
 	// Resources
 	virtual TSharedPtr<IDisplayClusterRender_MeshComponent, ESPMode::ThreadSafe> CreateMeshComponent() const override;
 	virtual TSharedPtr<IDisplayClusterRender_Texture, ESPMode::ThreadSafe> GetOrCreateCachedTexture(const FString& InUniqueTextureName) const override;
+	virtual IDisplayClusterGUILayerController& GetGuiLayerController() const override;
 
 	virtual TSharedPtr<IDisplayClusterVblankMonitor, ESPMode::ThreadSafe> GetVblankMonitor() override
 	{

@@ -52,7 +52,7 @@ struct FDisplayClusterRenderFrameTargetViewFamily
 	// Extensions that can modify view parameters
 	TArray<FSceneViewExtensionRef> ViewExtensions;
 
-	// Vieports, rendered at once for tthis family
+	// Viewports, rendered at once for this family
 	TArray<FDisplayClusterRenderFrameTargetView> Views;
 };
 

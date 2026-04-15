@@ -3,20 +3,22 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "SlateFwd.h"
-#include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Input/Reply.h"
-#include "OutputLogCreationParams.h"
-#include "OutputLogSettings.h"
-#include "Widgets/SWidget.h"
-#include "Widgets/SCompoundWidget.h"
-#include "Widgets/Input/SMultiLineEditableTextBox.h"
-#include "Widgets/Views/STableViewBase.h"
-#include "Widgets/Views/STableRow.h"
+
+#include "ConsoleInputBoxParameters.h"
 #include "Framework/Text/BaseTextLayoutMarshaller.h"
-#include "Misc/TextFilterExpressionEvaluator.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/IConsoleManager.h"
+#include "Input/Reply.h"
+#include "Misc/TextFilterExpressionEvaluator.h"
+#include "OutputLogCreationParams.h"
+#include "OutputLogSettings.h"
+#include "SlateFwd.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Input/SMultiLineEditableTextBox.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/SWidget.h"
+#include "Widgets/Views/STableRow.h"
+#include "Widgets/Views/STableViewBase.h"
 
 class FMenuBuilder;
 class FOutputLogTextLayoutMarshaller;
@@ -52,6 +54,8 @@ struct FOutputLogMessage
 class SConsoleInputBox
 	: public SCompoundWidget
 {
+	using FInterceptConsoleCommandDelegate = UE::OutputLog::FInterceptConsoleCommandDelegate;
+	using FHistoryOverrideDelegate = UE::OutputLog::FHistoryOverrideDelegate;
 
 public:
 	DECLARE_DELEGATE_OneParam(FExecuteConsoleCommand, const FString& /*ExecCommand*/)
@@ -62,6 +66,12 @@ public:
 
 		/** Where to place the suggestion list */
 		SLATE_ARGUMENT( EMenuPlacement, SuggestionListPlacement )
+
+		/** Called before executing a command; allows intercepting it. */
+		SLATE_EVENT( FInterceptConsoleCommandDelegate, OnInterceptConsoleCommand)
+
+		/** Called to gather a command history for a command executor */
+		SLATE_EVENT( FHistoryOverrideDelegate, OnHistoryOverride)
 
 		/** Custom executor for console command, will be used when bound */
 		SLATE_EVENT( FExecuteConsoleCommand, ConsoleCommandCustomExec)
@@ -113,7 +123,10 @@ protected:
 	TSharedRef<ITableRow> MakeSuggestionListItemWidget(TSharedPtr<FConsoleSuggestion> Message, const TSharedRef<STableViewBase>& OwnerTable);
 
 	void SuggestionSelectionChanged(TSharedPtr<FConsoleSuggestion> NewValue, ESelectInfo::Type SelectInfo);
-		
+
+	/** Genearates suggestions for the console */
+	TArray<FConsoleSuggestion> GenerateSuggestions() const;
+
 	void SetSuggestions(TArray<FConsoleSuggestion>& Elements, FText Highlight);
 
 	void MarkActiveSuggestion();
@@ -214,6 +227,12 @@ private:
 
 	/** Delegate to call when a console command is executed */
 	FSimpleDelegate OnConsoleCommandExecuted;
+
+	/** Delegate used to intercept console commands. */
+	FInterceptConsoleCommandDelegate InterceptConsoleCommand;
+
+	/** Delegate used to override the command history of the specified executors. */
+	FHistoryOverrideDelegate HistoryOverride;
 
 	/** Delegate to call to execute console command */
 	FExecuteConsoleCommand ConsoleCommandCustomExec;
