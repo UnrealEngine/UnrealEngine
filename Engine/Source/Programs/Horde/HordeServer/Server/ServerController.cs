@@ -30,16 +30,18 @@ namespace HordeServer.Server
 	{
 		readonly IAgentVersionProvider? _agentVersionProvider;
 		readonly IPluginCollection _pluginCollection;
+		readonly IServerInfo _serverInfo;
 		readonly IOptionsSnapshot<GlobalConfig> _globalConfig;
 		readonly ILogger<ServerController> _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ServerController(IEnumerable<IAgentVersionProvider> agentVersionProviders, IPluginCollection pluginCollection, IOptionsSnapshot<GlobalConfig> globalConfig, ILogger<ServerController> logger)
+		public ServerController(IEnumerable<IAgentVersionProvider> agentVersionProviders, IPluginCollection pluginCollection, IServerInfo serverInfo, IOptionsSnapshot<GlobalConfig> globalConfig, ILogger<ServerController> logger)
 		{
 			_agentVersionProvider = agentVersionProviders.FirstOrDefault();
 			_pluginCollection = pluginCollection;
+			_serverInfo = serverInfo;
 			_globalConfig = globalConfig;
 			_logger = logger;
 		}
@@ -81,6 +83,8 @@ namespace HordeServer.Server
 				string[]? userAcls = GetUserAclsForPlugin(plugin);
 				return new ServerPluginInfoResponse(plugin.Metadata.Name.ToString(), plugin.Metadata.Description, true, pluginVersion.ProductVersion ?? String.Empty, userAcls);
 			}).ToArray();
+
+			response.Environment = _serverInfo.Environment;
 
 			return response;
 		}

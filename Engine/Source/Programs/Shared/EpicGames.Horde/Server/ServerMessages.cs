@@ -33,6 +33,10 @@ namespace EpicGames.Horde.Server
 		/// </summary>
 		public ServerPluginInfoResponse[] Plugins { get; set; } = [];
 
+		/// <summary>
+		/// The environment that the server is running in (e.g. "Development", "Production")
+		/// </summary>
+		public string? Environment { get; set; }
 	}
 
 	/// <summary>
