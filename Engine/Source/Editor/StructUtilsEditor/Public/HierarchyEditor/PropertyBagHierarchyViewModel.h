@@ -239,7 +239,7 @@ protected:
 	virtual TSharedPtr<FHierarchyElementViewModel> CreateCustomViewModelForElement(UHierarchyElement* Element, TSharedPtr<FHierarchyElementViewModel> Parent) override;
 	/** We auto-add elements to the hierarchy, so we don't need the source panel. */
 	virtual bool SupportsSourcePanel() const override { return false; }
-	virtual ESelectionMode::Type GetHierarchySelectionMode() const override { return ESelectionMode::Single; }
+	virtual ESelectionMode::Type GetHierarchySelectionMode() const override { return ESelectionMode::Multi; }
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 	
