@@ -705,7 +705,6 @@ void FMaterialIRValueAnalyzer::Setup(UMaterialInterface* InMaterialInterface, FM
 	Preshader = InPreshader;
 	CompilationOutput = &InModule->GetCompilationOutput();
 	UniformPrimitiveDefaultValueOffsets = {};
-	EnvironmentDefines = {};
 	VTStacks = {};
 }
 

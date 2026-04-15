@@ -1168,42 +1168,13 @@ struct FMaterialIRModuleBuilderImpl
 		// Generate specific code and define.
 		GenerateSubstrateMaterialCompilationOutputAndDefines();
 
-		// Consolidate and validate environment defines
-		ConsolidateEnvironmentDefines();
+		// Validate environment defines
 		ValidateEnvironmentDefines();
 
 		// Complete the setup of the MaterialCompilationOutput instance
 		FinishSetupMaterialCompilationOutput();
 
 		return Module->IsValid();
-	}
-
-	// Prunes environment defines that don't apply to this material's actual configuration.
-	void ConsolidateEnvironmentDefines()
-	{
-		// Keep defines if a combined condition is met. Otherwise, remove them from the environemnt defines set.
-		auto KeepDefineConditionally = [this](FName Name, bool bConditionToKeepDefine) -> void
-		{
-			if (!bConditionToKeepDefine)
-			{
-				ValueAnalyzer.EnvironmentDefines.Remove(Name);
-			}
-		};
-
-		// todo: We want the usage on the MaterialInstance if that exists. 
-		// See FMaterialResource::IsUsedWithInstancedStaticMeshes() which is used at the same point in the old translator.
-		// This is one case of several where the old translator works by having a FMaterial instead of just the UMaterial.
-		const bool bUsedWithInstancedStaticMeshes = Builder->MaterialInterface->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes);
-
-		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_CUSTOM_DATA"), bUsedWithInstancedStaticMeshes);
-		KeepDefineConditionally(TEXT("NEEDS_PER_INSTANCE_RANDOM_PS"), bUsedWithInstancedStaticMeshes);
-		KeepDefineConditionally(TEXT("USES_PER_INSTANCE_FADE_AMOUNT"), bUsedWithInstancedStaticMeshes);
-
-		// Merge defines from analyzer into module (don't discard defines added during AnalyzeInStage)
-		for (const FName& Define : ValueAnalyzer.EnvironmentDefines)
-		{
-			Module->EnvironmentDefines.Add(Define);
-		}
 	}
 
 	// Catches environment defines that conflict with the material's blend mode or feature set.

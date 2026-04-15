@@ -70,9 +70,6 @@ struct FMaterialIRValueAnalyzer
 	// Maps default values to their default-value offset, as used in UniformExpressionSet (e.g. UniformExpressionSet.AddDefaultParameterValue() and UniformExpressionSet.FindOrAddNumericParameter()).
 	TMap<UE::Shader::FValue, uint32> UniformPrimitiveDefaultValueOffsets{};
 
-	// List of enabled shader environment defines.
-	TSet<FName> EnvironmentDefines;
-
 	// Translator specific structure during generation of VT stacks. This is later converted to FMaterialVirtualTextureStack entries in FUniformExpressionSet.
 	// The equivalent in the old translator is FHLSLMaterialTranslator::FMaterialVTStackEntry.
 	struct FVTStackEntry
