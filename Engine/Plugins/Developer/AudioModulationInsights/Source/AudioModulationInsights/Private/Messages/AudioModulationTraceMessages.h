@@ -49,6 +49,7 @@ namespace AudioModulationInsights
 		// from UE::Audio::Insights::IAudioCachedMessage
 		virtual uint32 GetSizeOf() const override { return (sizeof(FActivateModulatorTraceMessage) + ModulatorName.GetAllocatedSize()); }
 		virtual const FName GetMessageName() const override { return ModulatorTraceMessageNames::ActivateModulatorTraceMessage; }
+		virtual UE::Audio::Insights::FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		EModulatorTraceType ModulatorType { EModulatorTraceType::COUNT };
 		FString ModulatorName;
@@ -81,6 +82,7 @@ namespace AudioModulationInsights
 		// from UE::Audio::Insights::IAudioCachedMessage
 		virtual uint32 GetSizeOf() const override { return (sizeof(FUpdateModulatorTraceMessage) + ContributingModulatorIds.GetAllocatedSize() + ContributingModulatorValues.GetAllocatedSize()); }
 		virtual const FName GetMessageName() const override { return ModulatorTraceMessageNames::UpdateModulatorTraceMessage; }
+		virtual UE::Audio::Insights::FCacheWriteHandler GetCacheWriteHandler() const override;
 
 		float ModulatorValue { 1.0f };
 		bool bIsBypassed { false };
@@ -96,6 +98,7 @@ namespace AudioModulationInsights
 
 		// from UE::Audio::Insights::IAudioCachedMessage
 		virtual const FName GetMessageName() const override { return ModulatorTraceMessageNames::DeactivateModulatorTraceMessage; }
+		virtual UE::Audio::Insights::FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 } // namespace AudioModulationInsights

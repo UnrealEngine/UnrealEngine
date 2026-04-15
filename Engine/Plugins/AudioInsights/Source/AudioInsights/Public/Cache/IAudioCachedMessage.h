@@ -3,6 +3,7 @@
 
 #include "Templates/SharedPointer.h"
 #include "Trace/Analyzer.h"
+#include "TraceWriter/CacheWriteHandler.h"
 
 namespace UE::Audio::Insights
 {
@@ -14,6 +15,11 @@ namespace UE::Audio::Insights
 		virtual uint32 GetSizeOf() const = 0;
 		virtual uint64 GetID() const = 0;
 		virtual const FName GetMessageName() const = 0;
+
+		// Override to return a declare/write handler pair so this message type is included
+		// when exporting the Audio Insights cache to a custom .utrace file.
+		// See existing implementations in AudioInsights/Private/Messages/ for examples.
+		virtual FCacheWriteHandler GetCacheWriteHandler() const { return {}; }
 
 		double Timestamp = 0.0;
 	};

@@ -27,7 +27,7 @@ namespace UE::Audio::Insights
 	private:
 		TSharedRef<SWidget> MakeMenuBarWidget();
 		TSharedRef<SWidget> MakeMainToolbarWidget();
-		TSharedRef<SWidget> MakeSnapshotButtonWidget();
+		TSharedRef<SWidget> MakeCacheSnapshotButtonWidget();
 
 		TSharedPtr<FTabManager::FLayout> GetDefaultTabLayout();
 

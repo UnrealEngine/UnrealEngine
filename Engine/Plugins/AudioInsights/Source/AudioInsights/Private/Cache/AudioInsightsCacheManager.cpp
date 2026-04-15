@@ -46,6 +46,7 @@ namespace UE::Audio::Insights
 	void FAudioInsightsCacheManager::ClearCache()
 	{
 		NewMessageQueue.DequeueAll();
+		MessageTypeRegistry.Empty();
 
 		CreateCache();
 	}
@@ -170,6 +171,12 @@ namespace UE::Audio::Insights
 		const TArray<TSharedPtr<IAudioCachedMessage>> NewMessages = NewMessageQueue.DequeueAll();
 		for (const TSharedPtr<IAudioCachedMessage>& Message : NewMessages)
 		{
+			const FName MessageName = Message->GetMessageName();
+			if (!MessageTypeRegistry.Contains(MessageName))
+			{
+				MessageTypeRegistry.Emplace(MessageName, Message);
+			}
+
 			if (Chunk->IsChunkFull())
 			{
 				const uint32 NextWriteIndex = Cache.GetNextIndex(WriteIndex);
