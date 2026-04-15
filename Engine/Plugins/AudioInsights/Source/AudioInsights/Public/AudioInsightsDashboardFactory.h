@@ -28,6 +28,7 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> MakeMenuBarWidget();
 		TSharedRef<SWidget> MakeMainToolbarWidget();
 		TSharedRef<SWidget> MakeCacheSnapshotButtonWidget();
+		TSharedRef<SWidget> MakeBookmarkButtonWidget();
 
 		TSharedPtr<FTabManager::FLayout> GetDefaultTabLayout();
 
@@ -39,6 +40,7 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> MakeEnableTracesButton();
 		FReply ToggleAutoEnableAudioTraces();
 #endif
+		void CreateTraceBookmark();
 
 		TSharedPtr<FToolbarWidgets> ToolbarWidgets;
 
@@ -47,6 +49,8 @@ namespace UE::Audio::Insights
 		TSharedPtr<FTabManager::FLayout> TabLayout;
 
 		static constexpr ::Audio::FDeviceId ActiveDeviceId = 1; // The default audio device id in standalone
+
+		int32 BookmarkIndex = 0;
 
 		TMap<FName, TSharedPtr<IDashboardViewFactory>> DashboardViewFactories;
 	};

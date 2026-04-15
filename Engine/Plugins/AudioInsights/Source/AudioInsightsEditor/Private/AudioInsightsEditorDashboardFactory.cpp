@@ -9,14 +9,17 @@
 #include "AudioInsightsEditorSettings.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTraceModule.h"
+#include "Cache/AudioInsightsCacheManager.h"
 #include "Engine/World.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "IAudioInsightsModuleInterface.h"
 #include "Internationalization/Text.h"
 #include "IPropertyTypeCustomization.h"
 #include "ISettingsModule.h"
+#include "Messages/BookmarkTraceMessages.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -196,7 +199,15 @@ namespace UE::Audio::Insights
 
 		if (TraceModule.IsTraceAnalysisActive())
 		{
-			TRACE_BOOKMARK(TEXT("%s %d"), *BookmarkLabelText.ToString(), BookmarkIndex);
+			const FString BookmarkLabel = FString::Printf(TEXT("%s %d"), *BookmarkLabelText.ToString(), BookmarkIndex);
+
+			TRACE_BOOKMARK(TEXT("%s"), *BookmarkLabel);
+
+			FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+
+			const double CurrentTimestamp = CacheManager.GetCacheEndTimeStamp();
+			CacheManager.AddMessageToCache(MakeShared<FBookmarkTraceMessage>(CurrentTimestamp, BookmarkLabel));
+
 			BookmarkIndex++;
 
 			// Show floating notification
