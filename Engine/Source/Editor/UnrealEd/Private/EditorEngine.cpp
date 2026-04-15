@@ -2395,6 +2395,8 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 	if( FSlateThrottleManager::Get().IsAllowingExpensiveTasks() )
 	{
+		SCOPE_CYCLE_COUNTER(STAT_RedrawViewports);
+		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ViewportMisc);
 		for (auto ContextIt = WorldList.CreateIterator(); ContextIt; ++ContextIt)
 		{
 			FWorldContext &PieContext = *ContextIt;
@@ -2421,6 +2423,7 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 				RestoreEditorWorld( OldGWorld );
 			}
 		}
+		RedrawViewports();
 	}
 
 	// Update resource streaming after both regular Editor viewports and PIE had a chance to add viewers.
