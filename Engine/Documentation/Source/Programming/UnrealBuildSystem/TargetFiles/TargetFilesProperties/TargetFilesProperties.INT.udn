@@ -94,6 +94,8 @@ $ DisableMergingModuleAndGeneratedFilesInUnityFiles (String[]): List of modules 
 
 $ bShowIncludes (Boolean): Print out files that are included by each source file
 
+$ StaticAnalyzerPVSConfigs (List&lt;String&gt;): Paths to PVS-Studio .pvsconfig configuration files
+
 $ DisableUnityBuildForModules (String[]): List of modules to disable unity builds for
 
 $ EnableOptimizeCodeForModules (String[]): List of modules to enable optimizations for
