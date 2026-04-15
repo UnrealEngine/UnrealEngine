@@ -20,7 +20,7 @@ struct FDataflowLinearGradientFloatSampler : public FDataflowFloatSamplerBase
 
 public:
 	// Point in space where the start value is defined
-	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput, GizmoType = "Translate"))
 	FVector3f StartPoint = { 0, 0, 100 };
 
 	// Value defined at start point
@@ -28,7 +28,7 @@ public:
 	float StartValue = 1.0;
 
 	// Point in space where end value is defined
-	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput, GizmoType = "Translate"))
 	FVector3f EndPoint = { 0, 0, 0 };
 
 	// Value defined at end point

@@ -124,16 +124,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Box", meta = (DisplayName = "Input Data Type"));
 	EMakeBoxDataTypeEnum DataType = EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_MinMax;
 
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_MinMax", EditConditionHides));
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_MinMax", EditConditionHides, GizmoType = "Translate"))
 	FVector Min = FVector(0.0);
 
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_MinMax", EditConditionHides));
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_MinMax", EditConditionHides, GizmoType = "Translate"))
 	FVector Max = FVector(10.0);
 
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_CenterSize", EditConditionHides));
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_CenterSize"))
 	FVector Center = FVector(0.0);
 
-	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_CenterSize", EditConditionHides));
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (DataflowInput, EditCondition = "DataType == EMakeBoxDataTypeEnum::Dataflow_MakeBox_DataType_CenterSize"))
 	FVector Size = FVector(10.0);
 
 	UPROPERTY(meta = (DataflowOutput));
@@ -165,7 +165,7 @@ struct FMakeSphereDataflowNode : public FDataflowNode
 	DATAFLOW_NODE_DEFINE_INTERNAL(FMakeSphereDataflowNode, "MakeSphere", "Generators|Sphere", "")
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DataflowInput, GizmoType = "Translate"))
 	FVector Center = FVector(0.f);
 
 	UPROPERTY(EditAnywhere, Category = "Sphere", meta = (DataflowInput));
@@ -632,7 +632,7 @@ struct FBreakTransformDataflowNode : public FDataflowNode
 
 private:
 	/** Transform to break into components */
-	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Transform", meta = (DataflowInput, GizmoType = "Transform"));
 	FTransform Transform;
 
 	/** Translation */
@@ -796,7 +796,7 @@ struct FMakeBoxMeshDataflowNode : public FDataflowNode
 
 private:
 	/**  */
-	UPROPERTY(EditAnywhere, Category = "Box");
+	UPROPERTY(EditAnywhere, Category = "Box", meta = (GizmoType = "Translate"));
 	FVector Center = FVector(0.0);
 
 	/**  */
@@ -837,7 +837,7 @@ struct FMakePlaneDataflowNode : public FDataflowNode
 
 private:
 	/** Base point */
-	UPROPERTY(EditAnywhere, Category = "Plane", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Plane", meta = (DataflowInput, GizmoType = "Translate"));
 	FVector BasePoint = FVector(0.0);
 
 	/** Normal vector */
@@ -983,7 +983,7 @@ struct FMakeRectangleMeshDataflowNode : public FDataflowNode
 
 private:
 	/** Rectangle will be translated so that center is at this point */
-	UPROPERTY(EditAnywhere, Category = "Rectangle", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Rectangle", meta = (DataflowInput, GizmoType = "Translate"));
 	FVector Origin = FVector(0.0);
 
 	/** Normal vector of all vertices will be set to this value. Default is +Z axis. */
@@ -1028,7 +1028,7 @@ struct FMakeTorusMeshDataflowNode : public FDataflowNode
 
 private:
 	/** Torus will be translated so that center is at this point */
-	UPROPERTY(EditAnywhere, Category = "Torus", meta = (DataflowInput));
+	UPROPERTY(EditAnywhere, Category = "Torus", meta = (DataflowInput, GizmoType = "Translate"));
 	FVector Origin = FVector(0.0);
 
 	/** Radius of the profile */
