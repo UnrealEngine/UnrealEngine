@@ -1112,7 +1112,8 @@ void ULevelStreamingPersistentPropertiesInfo::Initialize()
 	};
 
 	bool bAllPropertiesResolved = true;
-	for (const FLevelStreamingPersistentProperty& PersistentProperty : GetDefault<ULevelStreamingPersistenceSettings>()->Properties)
+	const TArray<FLevelStreamingPersistentProperty>& AllPersistedProperties = GetDefault<ULevelStreamingPersistenceSettings>()->GetPersistedProperties();
+	for (const FLevelStreamingPersistentProperty& PersistentProperty : AllPersistedProperties)
 	{
 		bAllPropertiesResolved &= FillClassesProperties(PersistentProperty.Path, PersistentProperty.bIsPublic);
 	}
