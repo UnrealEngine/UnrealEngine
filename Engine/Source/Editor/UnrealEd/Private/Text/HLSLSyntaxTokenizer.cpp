@@ -132,6 +132,7 @@ const TCHAR* HlslKeywords[] =
 	TEXT("column_major"),
 	TEXT("case"),
 	TEXT("break"),
+	TEXT("auto"),
 	TEXT("bool4x4"),
 	TEXT("bool4x3"),
 	TEXT("bool4x2"),

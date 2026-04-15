@@ -49,6 +49,38 @@ void FMaterialExternalCodeDeclaration::UpdateHash(FXxHash64Builder& Hasher) cons
 }
 
 
+// Scans a definition string for $N placeholders and returns the required argument count (highest N + 1).
+static int32 CountDefinitionArguments(const FString& Definition)
+{
+	int32 MaxArgIndex = -1;
+	const TCHAR* Ch = *Definition;
+	while (*Ch)
+	{
+		if (*Ch == TEXT('$'))
+		{
+			++Ch;
+			int32 ArgIndex = 0;
+			bool bHasDigits = false;
+			while (FChar::IsDigit(*Ch))
+			{
+				bHasDigits = true;
+				ArgIndex = ArgIndex * 10 + (*Ch - TEXT('0'));
+				++Ch;
+			}
+			if (bHasDigits)
+			{
+				MaxArgIndex = FMath::Max(MaxArgIndex, ArgIndex);
+			}
+		}
+		else
+		{
+			++Ch;
+		}
+	}
+	return MaxArgIndex + 1;
+}
+
+
 /*
  * UMaterialExternalCodeCollection
  */
@@ -68,7 +100,7 @@ void UMaterialExternalCodeCollection::PostInitProperties()
 			InvalidPropertiesList.Append(PropertyDescription);
 		};
 
-	for (const FMaterialExternalCodeDeclaration& ExternalCode : ExternalCodeDeclarations)
+	for (FMaterialExternalCodeDeclaration& ExternalCode : ExternalCodeDeclarations)
 	{
 		InvalidPropertiesList.Reset();
 
@@ -95,6 +127,9 @@ void UMaterialExternalCodeCollection::PostInitProperties()
 		{
 			UE_LOGF(LogMaterial, Error, "External HLSL code declaration '%ls' is invalid: %ls", *ExternalCode.Name.ToString(), *InvalidPropertiesList);
 		}
+
+		// Count expected arguments from $N placeholders in Definition.
+		ExternalCode.NumArguments = CountDefinitionArguments(ExternalCode.Definition);
 	}
 }
 

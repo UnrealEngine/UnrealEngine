@@ -158,6 +158,9 @@ public:
 	UPROPERTY(Config)
 	EMaterialFeatureLevel MinimumFeatureLevel = (EMaterialFeatureLevel)0;		// Default is lowest feature level (zero), whatever that is in the enum
 
+	/** Number of arguments expected by this declaration, derived from the highest $N placeholder in Definition. */
+	int32 NumArguments = 0;
+
 public:
 	/**
 	 * Function return type as material value type.
