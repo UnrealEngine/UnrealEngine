@@ -752,7 +752,10 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 					DeinitializeScratchAreas();
 					TRACE_CHOOSER_EVALUATION(Chooser, Context, SelectedIndexData.Index);
 	#if WITH_EDITOR
-					Chooser->SetDebugSelectedRow(SelectedIndexData.Index);
+					if (Context.DebuggingInfo.bCurrentDebugTarget)
+					{
+						Chooser->SetDebugSelectedRow(SelectedIndexData.Index);
+					}
 	#endif
 					return FObjectChooserBase::EIteratorStatus::Stop;
 				}
@@ -765,7 +768,10 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 	{
 		TRACE_CHOOSER_EVALUATION(Chooser, Context, ChooserColumn_SpecialIndex_Fallback);
 #if WITH_EDITOR
-		Chooser->SetDebugSelectedRow(ChooserColumn_SpecialIndex_Fallback);
+		if (Context.DebuggingInfo.bCurrentDebugTarget)
+		{
+			Chooser->SetDebugSelectedRow(ChooserColumn_SpecialIndex_Fallback);
+		}
 #endif
 		
 		if (Chooser->FallbackResult.IsValid())
@@ -812,7 +818,7 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 				SelectedIndices.Add(IndexEntry.Index);		
 			}
 		}
-		
+
 		Chooser->SetDebugSelectedRows(SelectedIndices);
 	}
 #endif
