@@ -2936,20 +2936,28 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 	FEditorViewportClient& ViewportClient = InViewport->GetViewportClient();
 	if (FAnimationViewportClient* AnimViewportClient = static_cast<FAnimationViewportClient*>(&ViewportClient))
 	{
-		AnimViewportClient->OnSetBoneSize.BindLambda([this](float InBoneSize)
+		
+		TWeakPtr<FControlRigBaseEditor> WeakThis = SharedRef();
+		AnimViewportClient->OnSetBoneSize.BindLambda([WeakThis](float InBoneSize)
 		{
-			if (FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface())
+			if (TSharedPtr<FControlRigBaseEditor> PinnedThis = WeakThis.Pin())
 			{
-				RigBlueprint->Modify();
-				RigBlueprint->GetDebugBoneRadius() = InBoneSize;
+				if (FControlRigAssetInterfacePtr RigBlueprint = PinnedThis->GetControlRigAssetInterface())
+				{
+					RigBlueprint->Modify();
+					RigBlueprint->GetDebugBoneRadius() = InBoneSize;
+				}
 			}
 		});
 		
-		AnimViewportClient->OnGetBoneSize.BindLambda([this]() -> float
+		AnimViewportClient->OnGetBoneSize.BindLambda([WeakThis]() -> float
 		{
-			if (FControlRigAssetInterfacePtr RigBlueprint = GetControlRigAssetInterface())
+			if (TSharedPtr<FControlRigBaseEditor> PinnedThis = WeakThis.Pin())
 			{
-				return RigBlueprint->GetDebugBoneRadius();
+				if (FControlRigAssetInterfacePtr RigBlueprint = PinnedThis->GetControlRigAssetInterface())
+				{
+					return RigBlueprint->GetDebugBoneRadius();
+				}
 			}
 
 			return 1.0f;
