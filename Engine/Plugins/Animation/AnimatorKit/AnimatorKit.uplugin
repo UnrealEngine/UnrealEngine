@@ -10,11 +10,12 @@
 	"DocsURL": "",
 	"MarketplaceURL": "",
 	"SupportURL": "",
+	"PluginIconPath": "Resources/Icon128.png",
 	"CanContainContent": true,
 	"IsBetaVersion": true,
 	"IsExperimentalVersion": false,
 	"Installed": false,
-	"EnabledByDefault": false,
+	"EnabledByDefault": true,
 	"Plugins": [
 		{
 			"Name": "ControlRig",
@@ -22,6 +23,10 @@
 		},
 		{
 			"Name": "ControlRigSpline",
+			"Enabled": true
+		},
+		{
+			"Name": "ControlRigPhysics",
 			"Enabled": true
 		},
 		{
@@ -34,7 +39,7 @@
 		},
 		{
 			"Name": "GizmoFramework",
-			"Enabled": true 
+			"Enabled": true
 		}
 	],
 	"Modules" : [
