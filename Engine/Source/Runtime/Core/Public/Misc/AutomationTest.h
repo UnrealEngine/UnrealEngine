@@ -3176,6 +3176,7 @@ private:
 		FString Id;
 		FString Filename;
 		int32 LineNumber;
+		FString Tags;
 		TSharedRef<IAutomationLatentCommand> Command;
 
 		FSpecIt(FString InDescription, FString InId, FString InFilename, int32 InLineNumber, TSharedRef<IAutomationLatentCommand> InCommand)
@@ -3192,6 +3193,7 @@ private:
 	public:
 
 		FString Description;
+		FString Tags;
 
 		TArray<TSharedRef<IAutomationLatentCommand>> BeforeEach;
 		TArray<TSharedRef<FSpecIt>> It;
@@ -3213,10 +3215,11 @@ private:
 
 public:
 
-	FAutomationSpecBase(const FString& InName, const bool bInComplexTask)
+	FAutomationSpecBase(const FString& InName, const bool bInComplexTask, const FString& InSpecClassTags = TEXT(""))
 		: FAutomationTestBase(InName, bInComplexTask)
 		, DefaultTimeout(FTimespan::FromSeconds(30))
 		, bEnableSkipIfError(true)
+		, SpecClassTags(InSpecClassTags)
 		, RootDefinitionScope(MakeShareable(new FSpecDefinitionScope()))
 		, bHasBeenDefined(false)
 	{
@@ -3323,7 +3326,7 @@ public:
 		//disabled
 	}
 
-	void Describe(const TArray<FString> InDescriptions, TFunction<void(int32 /*Iteration*/)> DoWork)
+	void Describe(const TArray<FString> InDescriptions, TFunction<void(int32 /*Iteration*/)> DoWork, const FString& InTags = TEXT(""))
 	{
 		LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
 
@@ -3332,6 +3335,7 @@ public:
 			const TSharedRef<FSpecDefinitionScope> ParentScope = DefinitionScopeStack.Last();
 			const TSharedRef<FSpecDefinitionScope> NewScope = MakeShareable(new FSpecDefinitionScope());
 			NewScope->Description = InDescriptions[It];
+			NewScope->Tags = InTags;
 			ParentScope->Children.Push(NewScope);
 
 			DefinitionScopeStack.Push(NewScope);
@@ -3350,6 +3354,11 @@ public:
 	void Describe(const FString& InDescription, TFunction<void()> DoWork)
 	{
 		Describe({InDescription}, [DoWork](int32){DoWork();});
+	}
+
+	void Describe(const FString& InDescription, const FString& InTags, TFunction<void()> DoWork)
+	{
+		Describe({InDescription}, [DoWork](int32){ DoWork(); }, InTags);
 	}
 
 	void xIt(const FString& InDescription, TFunction<void()> DoWork)
@@ -3447,6 +3456,83 @@ public:
 
 		PushDescription(InDescription);
 		CurrentScope->It.Push(MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FAsyncUntilDoneLatentCommand(this, Execution, DoWork, Timeout, bEnableSkipIfError)))));
+		PopDescription(InDescription);
+	}
+
+	void It(const FString& InDescription, const FString& InTags, TFunction<void()> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FSingleExecuteLatentCommand(this, DoWork, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void It(const FString& InDescription, const FString& InTags, EAsyncExecution Execution, TFunction<void()> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FAsyncLatentCommand(this, Execution, DoWork, DefaultTimeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void It(const FString& InDescription, const FString& InTags, EAsyncExecution Execution, const FTimespan& Timeout, TFunction<void()> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FAsyncLatentCommand(this, Execution, DoWork, Timeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void LatentIt(const FString& InDescription, const FString& InTags, TFunction<void(const FDoneDelegate&)> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FUntilDoneLatentCommand(this, DoWork, DefaultTimeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void LatentIt(const FString& InDescription, const FString& InTags, const FTimespan& Timeout, TFunction<void(const FDoneDelegate&)> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FUntilDoneLatentCommand(this, DoWork, Timeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void LatentIt(const FString& InDescription, const FString& InTags, EAsyncExecution Execution, TFunction<void(const FDoneDelegate&)> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FAsyncUntilDoneLatentCommand(this, Execution, DoWork, DefaultTimeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
+		PopDescription(InDescription);
+	}
+
+	void LatentIt(const FString& InDescription, const FString& InTags, EAsyncExecution Execution, const FTimespan& Timeout, TFunction<void(const FDoneDelegate&)> DoWork, UE::FSourceLocation Location = UE::FSourceLocation::Current())
+	{
+		const TSharedRef<FSpecDefinitionScope> CurrentScope = DefinitionScopeStack.Last();
+
+		PushDescription(InDescription);
+		TSharedRef<FSpecIt> NewIt = MakeShareable(new FSpecIt(GetDescription(), GetId(), Location.GetFileName(), Location.GetLine(), MakeShareable(new FAsyncUntilDoneLatentCommand(this, Execution, DoWork, Timeout, bEnableSkipIfError))));
+		NewIt->Tags = InTags;
+		CurrentScope->It.Push(NewIt);
 		PopDescription(InDescription);
 	}
 
@@ -3630,6 +3716,7 @@ protected:
 
 		TArray<TSharedRef<IAutomationLatentCommand>> BeforeEach;
 		TArray<TSharedRef<IAutomationLatentCommand>> AfterEach;
+		TArray<FString> AccumulatedScopeTags;
 
 		while (Stack.Num() > 0)
 		{
@@ -3637,6 +3724,7 @@ protected:
 
 			BeforeEach.Append(Scope->BeforeEach);
 			AfterEach.Append(Scope->AfterEach); // iterate in reverse
+			AccumulatedScopeTags.Add(Scope->Tags);
 
 			for (int32 ItIndex = 0; ItIndex < Scope->It.Num(); ItIndex++)
 			{
@@ -3657,6 +3745,17 @@ protected:
 
 				check(!IdToSpecMap.Contains(Spec->Id));
 				IdToSpecMap.Add(Spec->Id, Spec);
+
+				FString CombinedTags = SpecClassTags;
+				for (const FString& ScopeTag : AccumulatedScopeTags)
+				{
+					CombinedTags += ScopeTag;
+				}
+				CombinedTags += It->Tags;
+				if (!CombinedTags.IsEmpty())
+				{
+					FAutomationTestFramework::Get().RegisterAutomationTestTags(Spec->Id, CombinedTags);
+				}
 			}
 			Scope->It.Empty();
 
@@ -3680,6 +3779,8 @@ protected:
 					{
 						AfterEach.RemoveAt(AfterEach.Num() - PoppedScope->AfterEach.Num(), PoppedScope->AfterEach.Num());
 					}
+
+					AccumulatedScopeTags.Pop();
 				}
 			}
 		}
@@ -3780,6 +3881,9 @@ private:
 
 		return CompleteId;
 	}
+
+protected:
+	FString SpecClassTags;
 
 private:
 	TArray<FString> Description;
@@ -4263,7 +4367,7 @@ public: \
 		virtual void Define() override; \
 	};
 
-#define BEGIN_DEFINE_SPEC_PRIVATE( TClass, PrettyName, TFlags, FileName, LineNumber ) \
+#define BEGIN_DEFINE_SPEC_PRIVATE( TClass, PrettyName, TFlags, FileName, LineNumber, ... ) \
 	class AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) TClass : public FAutomationSpecBase \
 	{ \
 	public: \
@@ -4277,6 +4381,7 @@ public: \
 							!!(((TFlags) & EAutomationTestFlags_FilterMask) == EAutomationTestFlags::StressFilter) || \
 							!!(((TFlags) & EAutomationTestFlags_FilterMask) == EAutomationTestFlags::NegativeFilter), \
 							"All AutomationTests must have exactly 1 filter type specified.  See AutomationTest.h."); \
+			__VA_OPT__(SpecClassTags = TEXT(__VA_ARGS__);) \
 		} \
 		virtual EAutomationTestFlags GetTestFlags() const override { return TFlags; } \
 		using FAutomationSpecBase::GetTestSourceFileName; \
@@ -4343,8 +4448,8 @@ public: \
 			TClass TClass##AutomationSpecInstance( TEXT(#TClass) );\
 		}
 
-	#define BEGIN_DEFINE_SPEC( TClass, PrettyName, TFlags ) \
-		BEGIN_DEFINE_SPEC_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__) 
+	#define BEGIN_DEFINE_SPEC( TClass, PrettyName, TFlags, ... ) \
+		BEGIN_DEFINE_SPEC_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__, ##__VA_ARGS__)
 
 	#define END_DEFINE_SPEC( TClass ) \
 		};\
@@ -4379,8 +4484,8 @@ public: \
 		IMPLEMENT_BDD_AUTOMATION_TEST_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__)
 	#define DEFINE_SPEC(TClass, PrettyName, TFlags) \
 		DEFINE_SPEC_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__)
-	#define BEGIN_DEFINE_SPEC(TClass, PrettyName, TFlags) \
-		BEGIN_DEFINE_SPEC_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__)
+	#define BEGIN_DEFINE_SPEC(TClass, PrettyName, TFlags, ...) \
+		BEGIN_DEFINE_SPEC_PRIVATE(TClass, PrettyName, TFlags, __FILE__, __LINE__, ##__VA_ARGS__)
 	#define END_DEFINE_SPEC(TClass) \
 		}; \
 
