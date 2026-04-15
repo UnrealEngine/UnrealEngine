@@ -19,11 +19,6 @@ TOptional<FVector> Harmonix::FWorldTimeSourceController::TryGetAudioSourceLocati
 	return {};
 }
 
-ECalibratedMusicTimebase Harmonix::FWorldTimeSourceController::GetTimebase() const
-{
-	return ECalibratedMusicTimebase::VideoRenderTime;
-}
-
 double Harmonix::FWorldTimeSourceController::GetDeltaTime() const
 {
 	if (TStrongObjectPtr<UObject> Obj = ContextObj.Pin())

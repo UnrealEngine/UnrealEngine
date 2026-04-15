@@ -5,6 +5,8 @@
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "HarmonixMetasound/Components/MusicClockComponent.h"
+#include "HarmonixMetasound/MusicClock/MusicClock.h"
+#include "HarmonixMetasound/MusicSource/MusicSource.h"
 #include "HarmonixMetasound/DataTypes/MidiClock.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
@@ -49,6 +51,44 @@ void UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(UMusicClockCompo
 		if (UMidiClockUpdateSubsystem* UpdateSubsystem = GEngine->GetEngineSubsystem<UMidiClockUpdateSubsystem>())
 		{
 			UpdateSubsystem->StopTrackingMusicClockComponentImpl(Clock);
+		}
+	}
+}
+
+void UMidiClockUpdateSubsystem::TrackMusicSource(UObject* Source)
+{
+	check(GEngine);
+	UMidiClockUpdateSubsystem* UpdateSubsystem = GEngine->GetEngineSubsystem<UMidiClockUpdateSubsystem>();
+	check(UpdateSubsystem);
+	UpdateSubsystem->TrackMusicSourceImpl(Source);
+}
+
+void UMidiClockUpdateSubsystem::StopTrackingMusicSource(UObject* Source)
+{
+	if (GEngine)
+	{
+		if (UMidiClockUpdateSubsystem* UpdateSubsystem = GEngine->GetEngineSubsystem<UMidiClockUpdateSubsystem>())
+		{
+			UpdateSubsystem->StopTrackingMusicSourceImpl(Source);
+		}
+	}
+}
+
+void UMidiClockUpdateSubsystem::TrackMusicClock(UMusicClock* Clock)
+{
+	check(GEngine);
+	UMidiClockUpdateSubsystem* UpdateSubsystem = GEngine->GetEngineSubsystem<UMidiClockUpdateSubsystem>();
+	check(UpdateSubsystem);
+	UpdateSubsystem->TrackMusicClockImpl(Clock);
+}
+
+void UMidiClockUpdateSubsystem::StopTrackingMusicClock(UMusicClock* Clock)
+{
+	if (GEngine)
+	{
+		if (UMidiClockUpdateSubsystem* UpdateSubsystem = GEngine->GetEngineSubsystem<UMidiClockUpdateSubsystem>())
+		{
+			UpdateSubsystem->StopTrackingMusicClockImpl(Clock);
 		}
 	}
 }
@@ -113,8 +153,73 @@ void UMidiClockUpdateSubsystem::StopTrackingMusicClockComponentImpl(UMusicClockC
 	TrackedMusicClockComponents.Remove(Clock);
 }
 
+void UMidiClockUpdateSubsystem::TrackMusicSourceImpl(UObject* Source)
+{
+	check(Source && Source->GetClass()->ImplementsInterface(UMusicSource::StaticClass()));
+	TrackedMusicSources.AddUnique(Source);
+}
+
+void UMidiClockUpdateSubsystem::StopTrackingMusicSourceImpl(UObject* Source)
+{
+	TrackedMusicSources.Remove(Source);
+}
+
+void UMidiClockUpdateSubsystem::TrackMusicClockImpl(UMusicClock* Clock)
+{
+	TrackedMusicClocks.AddUnique(Clock);
+}
+
+void UMidiClockUpdateSubsystem::StopTrackingMusicClockImpl(UMusicClock* Clock)
+{
+	TrackedMusicClocks.Remove(Clock);
+}
+
+void UMidiClockUpdateSubsystem::UpdateMusicSources()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateMusicSources);
+
+	for (auto It = TrackedMusicSources.CreateIterator(); It; ++It)
+	{
+		if (UObject* SourceObj = It->Get())
+		{
+			IMusicSource* Source = Cast<IMusicSource>(SourceObj);
+			if (Source)
+			{
+				Source->Update();
+			}
+		}
+		else
+		{
+			It.RemoveCurrentSwap();
+		}
+	}
+}
+
+void UMidiClockUpdateSubsystem::UpdateMusicClocks()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateMusicClocks);
+
+	for (auto It = TrackedMusicClocks.CreateIterator(); It; ++It)
+	{
+		if (UMusicClock* Clock = It->Get())
+		{
+			Clock->UpdateForGameFrame();
+		}
+		else
+		{
+			It.RemoveCurrentSwap();
+		}
+	}
+}
+
 void UMidiClockUpdateSubsystem::CoreDelegatesSamplingInput()
 {
+	// Update order matters:
+	// 1. Music sources produce new time data
+	// 2. Music clocks read from sources, compute deltas, broadcast events
+	// 3. Legacy MusicClockComponents (adapter path)
+	UpdateMusicSources();
+	UpdateMusicClocks();
 	UpdateUMusicClockComponents();
 }
 
@@ -151,5 +256,7 @@ void UMidiClockUpdateSubsystem::UpdateUMusicClockComponents()
 // the test code doesn't need knowledge of how the low-res clocks are being ticked...
 void UMidiClockUpdateSubsystem::TickForTesting()
 {
+	UpdateMusicSources();
+	UpdateMusicClocks();
 	UpdateUMusicClockComponents();
 }
