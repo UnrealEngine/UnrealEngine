@@ -115,6 +115,11 @@ namespace UE::Interchange::Private
 				}
 			}
 		}
+		else
+		{
+			//The class of the object must fit with the factory object class.
+			return ReimportObject->GetClass()->IsChildOf(FactoryClass);
+		}
 
 		return false;
 	}
