@@ -5562,6 +5562,7 @@ const CNormalType& SemanticTypeUtils::StripVariableAndConstraints(const CNormalT
 
 const CNormalType& SemanticTypeUtils::StripVariableAndConstraints(const CNormalType& Type, ETypeConstraintFlags& OutConstraintFlags)
 {
+    OutConstraintFlags = ETypeConstraintFlags::None;
     const CNormalType* I = &Type;
     TSet<const CTypeVariable*> VisitedTypeVariables;
     for (;;)
