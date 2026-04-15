@@ -244,6 +244,11 @@ const UNiagaraNodeFunctionCall& UNiagaraStackFunctionInput::GetInputFunctionCall
 	return *OwningFunctionCallNode.Get();
 }
 
+UNiagaraNodeFunctionCall* UNiagaraStackFunctionInput::GetInputFunctionCallNodePtr() const
+{
+	return OwningFunctionCallNode.Get();
+}
+
 UNiagaraScript* UNiagaraStackFunctionInput::GetInputFunctionCallInitialScript() const
 {
 	return OwningFunctionCallInitialScript.Get();

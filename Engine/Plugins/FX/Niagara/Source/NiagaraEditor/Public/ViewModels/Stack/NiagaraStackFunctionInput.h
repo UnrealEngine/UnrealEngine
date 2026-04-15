@@ -117,6 +117,9 @@ public:
 	/** Gets the function call node which owns this input. */
 	NIAGARAEDITOR_API const UNiagaraNodeFunctionCall& GetInputFunctionCallNode() const;
 
+	/** Gets the function call node which owns this input, or nullptr if the node has been garbage collected. */
+	NIAGARAEDITOR_API UNiagaraNodeFunctionCall* GetInputFunctionCallNodePtr() const;
+
 	/** Gets the script that the function call node was referencing when this input was initialized. */
 	NIAGARAEDITOR_API UNiagaraScript* GetInputFunctionCallInitialScript() const;
 
