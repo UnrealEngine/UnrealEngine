@@ -50,7 +50,9 @@ FCaptureDataConverterResult<void> FCaptureDataConverter::Run(FCaptureDataConvert
 	FCaptureConvertDataNodeParams NodeParams;
 	NodeParams.TaskProgress = TaskProgress;
 	NodeParams.TakeOriginDirectory = InParams.TakeOriginDirectory;
-	NodeParams.StopToken = StopRequester.CreateToken();
+	NodeParams.StopToken = InParams.ExternalStopToken.IsSet()
+		? *InParams.ExternalStopToken
+		: StopRequester.CreateToken();
 
 	if (!TakeMetadata.Video.IsEmpty())
 	{

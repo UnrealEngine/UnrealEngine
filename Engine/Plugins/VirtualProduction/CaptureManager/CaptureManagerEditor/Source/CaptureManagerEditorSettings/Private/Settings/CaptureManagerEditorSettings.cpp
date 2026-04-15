@@ -2,6 +2,7 @@
 
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Settings/CaptureManagerEditorTemplateTokens.h"
+#include "CaptureManagerEncoderNamingTokens.h"
 #include "Misc/Paths.h"
 
 #include "Editor.h"
@@ -173,6 +174,12 @@ void UCaptureManagerEditorSettings::Initialize()
 
 	LensFileNamingTokens = NewObject<UCaptureManagerLensFileNamingTokens>(this, UCaptureManagerLensFileNamingTokens::StaticClass());
 	LensFileNamingTokens->CreateDefaultTokens();
+
+	VideoEncoderNamingTokens = NewObject<UCaptureManagerVideoEncoderTokens>(this, UCaptureManagerVideoEncoderTokens::StaticClass());
+	VideoEncoderNamingTokens->CreateDefaultTokens();
+
+	AudioEncoderNamingTokens = NewObject<UCaptureManagerAudioEncoderTokens>(this, UCaptureManagerAudioEncoderTokens::StaticClass());
+	AudioEncoderNamingTokens->CreateDefaultTokens();
 }
 
 TObjectPtr<const UCaptureManagerIngestNamingTokens> UCaptureManagerEditorSettings::GetGeneralNamingTokens() const
@@ -198,6 +205,16 @@ TObjectPtr<const UCaptureManagerCalibrationNamingTokens> UCaptureManagerEditorSe
 TObjectPtr<const UCaptureManagerLensFileNamingTokens> UCaptureManagerEditorSettings::GetLensFileNamingTokens() const
 {
 	return LensFileNamingTokens;
+}
+
+TObjectPtr<const UCaptureManagerVideoEncoderTokens> UCaptureManagerEditorSettings::GetVideoEncoderNamingTokens() const
+{
+	return VideoEncoderNamingTokens;
+}
+
+TObjectPtr<const UCaptureManagerAudioEncoderTokens> UCaptureManagerEditorSettings::GetAudioEncoderNamingTokens() const
+{
+	return AudioEncoderNamingTokens;
 }
 
 UCaptureManagerEditorSettings* UCaptureManagerEditorSettings::GetCaptureManagerEditorSettings()

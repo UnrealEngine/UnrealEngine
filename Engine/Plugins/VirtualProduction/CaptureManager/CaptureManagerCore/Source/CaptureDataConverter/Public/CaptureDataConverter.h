@@ -30,6 +30,11 @@ struct FCaptureDataConverterParams
 
 	TOptional<FCaptureManagerEncoderConfig> AudioEncoderConfig;
 	TOptional<FCaptureManagerEncoderConfig> VideoEncoderConfig;
+
+	/** When set, conversion nodes check this token for cancellation instead of the converter's
+	 *  internal stop requester. Cancel() on the converter only signals the internal requester,
+	 *  so cooperative node cancellation must be driven by the token's owner. */
+	UE_INTERNAL TOptional<UE::CaptureManager::FStopToken> ExternalStopToken;
 };
 
 template<typename T>
