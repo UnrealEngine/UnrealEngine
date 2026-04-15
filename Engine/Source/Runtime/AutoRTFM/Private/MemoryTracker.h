@@ -22,7 +22,7 @@ namespace AutoRTFM
 // Assumes that queries never partially overlap a stored interval — a query either falls
 // entirely within an interval or entirely outside it. This assumption enables a simplified
 // BST traversal in Contains() that avoids examining both subtrees.
-struct AUTORTFM_DISABLE_NO_SANITIZE FMemoryTracker final
+struct AUTORTFM_INTERNAL FMemoryTracker final
 {
 private:
 	using NodeIndex = uint32_t;

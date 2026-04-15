@@ -14,7 +14,7 @@ namespace AutoRTFM
 {
 
 template <typename ItemType, size_t InlineCapacity>
-class AUTORTFM_DISABLE_NO_SANITIZE TIntrusivePool final
+class AUTORTFM_INTERNAL TIntrusivePool final
 {
 public:
 	using FItem = ItemType;

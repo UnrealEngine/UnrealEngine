@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/CAPI.h"
 #if (defined(__AUTORTFM) && __AUTORTFM)
 
 #include "AutoRTFM.h"
@@ -34,42 +35,42 @@ namespace AutoRTFM
 
 #endif
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write(void* Ptr, size_t Size) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write(void* Ptr, size_t Size) noexcept
 {
 	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
 	FContext* Context = FContext::Get();
 	Context->RecordWrite(Ptr, Size);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_1(void* Ptr) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_1(void* Ptr) noexcept
 {
 	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
 	FContext* Context = FContext::Get();
 	Context->RecordWrite<1>(Ptr);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_2(void* Ptr) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_2(void* Ptr) noexcept
 {
 	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
 	FContext* Context = FContext::Get();
 	Context->RecordWrite<2>(Ptr);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_4(void* Ptr) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_4(void* Ptr) noexcept
 {
 	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
 	FContext* Context = FContext::Get();
 	Context->RecordWrite<4>(Ptr);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_8(void* Ptr) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_write_8(void* Ptr) noexcept
 {
 	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
 	FContext* Context = FContext::Get();
 	Context->RecordWrite<8>(Ptr);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_masked_write(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_record_masked_write(
 	void* Ptr, uintptr_t Mask, int NumMaskBits, int ValueSizeBytes) noexcept
 {
 	UE_AUTORTFM_HANDLE_NULL_WRITE(Ptr);
@@ -106,14 +107,14 @@ static bool AutoRTFMIsPointerNegative(const void* InPointer)
 	return Address < 0;
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_load(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_load(
 	uint32 AddressSpace, void* DestPointer, uint64 Size, uint64 SourceAddress, bool bWillWriteHint) noexcept
 {
 	ForTheRuntime::RedirectedLoad(AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), DestPointer,
 		Size, SourceAddress, bWillWriteHint);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint64 autortfm_redirected_load_8(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN uint64 autortfm_redirected_load_8(
 	uint32 AddressSpace, uint64 SourceAddress, bool bWillWriteHint) noexcept
 {
 	uint64 Result = 0;
@@ -122,7 +123,7 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint64 
 	return Result;
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint32 autortfm_redirected_load_4(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN uint32 autortfm_redirected_load_4(
 	uint32 AddressSpace, uint64 SourceAddress, bool bWillWriteHint) noexcept
 {
 	uint32 Result = 0;
@@ -131,7 +132,7 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint32 
 	return Result;
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint16 autortfm_redirected_load_2(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN uint16 autortfm_redirected_load_2(
 	uint32 AddressSpace, uint64 SourceAddress, bool bWillWriteHint) noexcept
 {
 	uint16 Result = 0;
@@ -140,7 +141,7 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint16 
 	return Result;
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint8 autortfm_redirected_load_1(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN uint8 autortfm_redirected_load_1(
 	uint32 AddressSpace, uint64 SourceAddress, bool bWillWriteHint) noexcept
 {
 	uint8 Result = 0;
@@ -149,35 +150,35 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint8 a
 	return Result;
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store(
 	uint32 AddressSpace, uint64 DestAddress, uint64 Size, const void* SourcePointer) noexcept
 {
 	ForTheRuntime::RedirectedStore(
 		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(DestAddress), DestAddress, Size, SourcePointer);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_8(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_8(
 	uint32 AddressSpace, uint64 DestAddress, uint64 Value) noexcept
 {
 	ForTheRuntime::RedirectedStore8(
 		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(DestAddress), DestAddress, &Value);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_4(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_4(
 	uint32 AddressSpace, uint64 DestAddress, uint32 Value) noexcept
 {
 	ForTheRuntime::RedirectedStore4(
 		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(DestAddress), DestAddress, &Value);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_2(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_2(
 	uint32 AddressSpace, uint64 DestAddress, uint16 Value) noexcept
 {
 	ForTheRuntime::RedirectedStore2(
 		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(DestAddress), DestAddress, &Value);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_1(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_store_1(
 	uint32 AddressSpace, uint64 DestAddress, uint8 Value) noexcept
 {
 	ForTheRuntime::RedirectedStore1(
@@ -191,26 +192,26 @@ extern "C" void* autortfm_lookup_function(void* OriginalFunction, const char* Wh
 	return FunctionMapLookup(OriginalFunction, Where);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_memcpy(void* Dst, const void* Src, size_t Size) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_memcpy(void* Dst, const void* Src, size_t Size) noexcept
 {
 	FContext* Context = FContext::Get();
 	Memcpy(Dst, Src, Size, Context);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_memmove(void* Dst, const void* Src, size_t Size) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_memmove(void* Dst, const void* Src, size_t Size) noexcept
 {
 	FContext* Context = FContext::Get();
 	Memmove(Dst, Src, Size, Context);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_memset(void* Dst, int Value, size_t Size) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_memset(void* Dst, int Value, size_t Size) noexcept
 {
 	FContext* Context = FContext::Get();
 	Memset(Dst, Value, Size, Context);
 }
 
 template <bool bDstIsRedirected, bool bSrcIsRedirected>
-AUTORTFM_DISABLE_NO_SANITIZE void autortfm_memmove_redirectable_impl(void* Dst, const void* Src, size_t Size) noexcept
+AUTORTFM_INTERNAL void autortfm_memmove_redirectable_impl(void* Dst, const void* Src, size_t Size) noexcept
 {
 	int8 MoveBackwards = (Src < Dst);
 
@@ -302,7 +303,7 @@ AUTORTFM_DISABLE_NO_SANITIZE void autortfm_memmove_redirectable_impl(void* Dst, 
 }
 
 template <bool bDstIsRedirected>
-AUTORTFM_DISABLE_NO_SANITIZE void autortfm_memset_redirectable_impl(void* Dst, uint8 Value, size_t Size) noexcept
+AUTORTFM_INTERNAL void autortfm_memset_redirectable_impl(void* Dst, uint8 Value, size_t Size) noexcept
 {
 	uint8* DstCursor = (uint8*)Dst;
 
@@ -342,8 +343,7 @@ AUTORTFM_DISABLE_NO_SANITIZE void autortfm_memset_redirectable_impl(void* Dst, u
 	}
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_memmove_redirectable(
-	void* Dst, const void* Src, size_t Size) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_memmove_redirectable(void* Dst, const void* Src, size_t Size) noexcept
 {
 	FContext* Context = FContext::Get();
 
@@ -376,13 +376,12 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_memmove_re
 	}
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_memcpy_redirectable(
-	void* Dst, const void* Src, size_t Size) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_memcpy_redirectable(void* Dst, const void* Src, size_t Size) noexcept
 {
 	autortfm_memmove_redirectable(Dst, Src, Size);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_memset_redirectable(void* Dst, int Value, size_t Size) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_memset_redirectable(void* Dst, int Value, size_t Size) noexcept
 {
 	FContext* Context = FContext::Get();
 
@@ -405,7 +404,7 @@ extern "C" void autortfm_unreachable(const char* Message) noexcept
 	__builtin_unreachable();
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_llvm_fail(const char* Message) noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_llvm_fail(const char* Message) noexcept
 {
 	if (Message)
 	{
@@ -417,7 +416,7 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_llvm_fail(
 	}
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_llvm_missing_function() noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_API void autortfm_llvm_missing_function() noexcept
 {
 	if (ForTheRuntime::GetInternalAbortAction() == ForTheRuntime::EAutoRTFMInternalAbortActionState::Crash)
 	{
@@ -432,14 +431,9 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API void autortfm_llvm_missi
 	Context->AbortTransactionAndThrow(ETransactionStatus::AbortedByLanguage);
 }
 
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_called_no_autortfm() noexcept
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_called_no_autortfm() noexcept
 {
 	AUTORTFM_FATAL("inlined UE_AUTORTFM_NOAUTORTFM function called from the closed");
-}
-
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_disable_called() noexcept
-{
-	AUTORTFM_FATAL("inlined AUTORTFM_DISABLE function called from the closed");
 }
 
 }  // namespace AutoRTFM

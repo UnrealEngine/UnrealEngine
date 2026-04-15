@@ -6,6 +6,7 @@
 
 #include "ExternAPI.h"
 #include "MemoryStats.h"
+#include "Utils.h"
 
 #include <concepts>
 #include <utility>
@@ -48,7 +49,7 @@ concept Allocator = requires {
 
 // The AutoRTFM default Allocator that wraps the external API's memory
 // allocation functions.
-struct AUTORTFM_DISABLE_NO_SANITIZE FAllocator
+struct AUTORTFM_INTERNAL FAllocator
 {
 	static inline void* Allocate(size_t Size, size_t Alignment)
 	{

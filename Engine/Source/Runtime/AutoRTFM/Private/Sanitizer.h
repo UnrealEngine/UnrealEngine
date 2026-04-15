@@ -11,16 +11,20 @@
 namespace AutoRTFM::Sanitizer
 {
 
-AUTORTFM_DISABLE_NO_SANITIZE void Initialize();
-AUTORTFM_DISABLE_NO_SANITIZE void Shutdown();
+#define AUTORTFM_SANITIZER_INTERNAL [[clang::autortfm(autortfm_mode_internal)]]
 
-AUTORTFM_DISABLE_NO_SANITIZE size_t NumberOfIssuesFound();
+AUTORTFM_SANITIZER_INTERNAL void Initialize();
+AUTORTFM_SANITIZER_INTERNAL void Shutdown();
 
-AUTORTFM_DISABLE_NO_SANITIZE void StartTransaction(TransactionID ID, FStackRange StackRange);
-AUTORTFM_DISABLE_NO_SANITIZE void CommitTransaction(TransactionID ID);
-AUTORTFM_DISABLE_NO_SANITIZE void AbortTransaction(TransactionID ID);
+AUTORTFM_SANITIZER_INTERNAL size_t NumberOfIssuesFound();
 
-AUTORTFM_DISABLE_NO_SANITIZE void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter);
+AUTORTFM_SANITIZER_INTERNAL void StartTransaction(TransactionID ID, FStackRange StackRange);
+AUTORTFM_SANITIZER_INTERNAL void CommitTransaction(TransactionID ID);
+AUTORTFM_SANITIZER_INTERNAL void AbortTransaction(TransactionID ID);
+
+AUTORTFM_SANITIZER_INTERNAL void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter);
+
+#undef AUTORTFM_SANITIZER_INTERNAL
 
 }  // namespace AutoRTFM::Sanitizer
 

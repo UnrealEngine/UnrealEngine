@@ -12,7 +12,7 @@
 namespace AutoRTFM
 {
 
-AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCEINLINE void* FunctionMapLookupUsingMagicPrefix(void* OpenFn)
+AUTORTFM_INTERNAL UE_AUTORTFM_FORCEINLINE void* FunctionMapLookupUsingMagicPrefix(void* OpenFn)
 {
 	constexpr uint64_t UbsanMagic = 0xc105'cafe;
 
@@ -76,7 +76,7 @@ AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCEINLINE void* FunctionMapLookupUsin
 	return nullptr;
 }
 
-AUTORTFM_DISABLE_NO_SANITIZE inline void* FunctionMapLookup(void* OpenFn, const char* Where)
+AUTORTFM_INTERNAL inline void* FunctionMapLookup(void* OpenFn, const char* Where)
 {
 	if (void* ClosedFn = FunctionMapLookupUsingMagicPrefix(OpenFn); AUTORTFM_LIKELY(ClosedFn))
 	{
@@ -87,7 +87,7 @@ AUTORTFM_DISABLE_NO_SANITIZE inline void* FunctionMapLookup(void* OpenFn, const 
 }
 
 template <typename TReturnType, typename... TParameterTypes>
-AUTORTFM_DISABLE_NO_SANITIZE auto FunctionMapLookup(TReturnType (*OpenFn)(TParameterTypes...), const char* Where)
+AUTORTFM_INTERNAL auto FunctionMapLookup(TReturnType (*OpenFn)(TParameterTypes...), const char* Where)
 	-> TReturnType (*)(TParameterTypes...)
 {
 	return reinterpret_cast<TReturnType (*)(TParameterTypes...)>(FunctionMapLookup(reinterpret_cast<void*>(OpenFn), Where));
