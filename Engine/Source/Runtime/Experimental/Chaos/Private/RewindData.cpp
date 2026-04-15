@@ -1003,6 +1003,8 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 		return;
 	}
 
+	CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Rewind To Frame"));
+
 	// Start measuring resim time
 	ResimStartCycleCounter = FPlatformTime::Cycles64();
 
@@ -1220,6 +1222,10 @@ void FRewindData::RewindToFrame(int32 RewindFrame)
 
 	// Bubble resim only: "Freeze" particles outside resim bubbles
 	FreezeParticlesOutsideResimBubbles();
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+	TraceParticlesModifiedDuringRewind();
+#endif
 
 #if !UE_BUILD_SHIPPING
 	// For now, just ensure that the joints are InSync
