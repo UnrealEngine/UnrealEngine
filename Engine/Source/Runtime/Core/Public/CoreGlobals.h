@@ -800,11 +800,15 @@ namespace UE::CoreUObject::Private
 	
 	/** Array to help visualize object handles in the debugger */
 	struct FObjectHandlePackageDebugData;
+
+	/** Used to visualize tag values in FAssetData in the debugger */
+	struct FStoreBase;
 }
 namespace UE::Core { struct FVisualizerDebuggingState; }
 extern CORE_API UE::CoreUObject::Private::FStoredObjectPathDebug* GCoreComplexObjectPathDebug;
 extern CORE_API UE::CoreUObject::Private::FObjectHandlePackageDebugData* GCoreObjectHandlePackageDebug;
 extern CORE_API UE::Core::FVisualizerDebuggingState* GCoreDebuggingState;
+extern CORE_API UE::CoreUObject::Private::FStoreBase* const* GCoreFixedTagStoresForDebugVisualizers;
 
 /** @return True if running cook-on-the-fly. */
 bool CORE_API IsRunningCookOnTheFly();
