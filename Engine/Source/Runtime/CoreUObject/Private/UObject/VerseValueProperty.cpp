@@ -498,15 +498,25 @@ AUTORTFM_DISABLE Verse::FOpResult InstanceSubobjectTemplatesTransactionally(Vers
 
 AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransactional, bool bMutable, Verse::VValue Value, Verse::VValue DefaultValue, TNotNull<UObject*> Owner, FObjectInstancingGraph* InstanceGraph)
 {
-	if (UObject* NativeObject = Value.ExtractUObject())
+	if (Value.IsUObject())
 	{
+		UObject* SourceObject = DefaultValue.ExtractUObject();
+
+		// NULL may have been delta-serialized at save/cook time as a transient reference (e.g. if the referenced object was not exported at save/cook time).
+		// In that case, treat NULL as a sentinel to indicate that we should reset the value to default state and potentially instantiate a new unique object.
+		UObject* NativeObject = Value.ExtractUObject();
+		if (NativeObject == nullptr)
+		{
+			NativeObject = SourceObject;
+		}
+
 		if (bTransactional)
 		{
-			return InstancePropertyValueTransactionally(Context, InstanceGraph, DefaultValue.ExtractUObject(), NativeObject, Owner);
+			return InstancePropertyValueTransactionally(Context, InstanceGraph, SourceObject, NativeObject, Owner);
 		}
 		else
 		{
-			V_RETURN(InstanceGraph->InstancePropertyValue(DefaultValue.ExtractUObject(), NativeObject, Owner));
+			V_RETURN(InstanceGraph->InstancePropertyValue(SourceObject, NativeObject, Owner));
 		}
 	}
 	else if (Verse::VNativeStruct* NativeStruct = Value.DynamicCast<Verse::VNativeStruct>())
