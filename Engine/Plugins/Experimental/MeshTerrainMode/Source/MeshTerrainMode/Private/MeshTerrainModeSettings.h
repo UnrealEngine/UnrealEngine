@@ -323,6 +323,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Mesh Terrain Mode|UI Customization")
 	bool bAlwaysShowToolButtons = false;
 
+	/** If true, pressing Escape will Accept the active tool result instead of Cancelling it. Defaults to off. */
+	UPROPERTY(config, EditAnywhere, Category = "Mesh Terrain Mode|UI Customization")
+	bool bEscapeAcceptsToolResult = false;
+
 	/**
 	 * Custom color for when geometry is not a part of current selection when using Mesh Element Selection
 	 */
