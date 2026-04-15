@@ -21,6 +21,10 @@ class UMaterialExpressionStaticBoolParameter : public UMaterialExpressionParamet
 	UPROPERTY()
 	uint32 DynamicBranch:1;
 
+	/** Controls how a parameter value is stored and resolved during material translation. */
+	UPROPERTY(EditAnywhere, Category=MaterialExpressionStaticBoolParameter)
+	EMaterialParameterStorageMode Storage = EMaterialParameterStorageMode::Constant;
+
 public:
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
@@ -28,8 +32,8 @@ public:
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual int32 CompilePreview(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override {return DynamicBranch ? MCT_Bool : MCT_StaticBool;}
-	virtual bool IsStaticExpression() const override { return DynamicBranch == 0; }
+	virtual EMaterialValueType GetOutputValueType(int32 OutputIndex) override { return IsStaticExpression() ? MCT_StaticBool: MCT_Bool; }
+	virtual bool IsStaticExpression() const override { return Storage == EMaterialParameterStorageMode::Constant; }
 	virtual bool GetParameterValue(FMaterialParameterMetadata& OutMeta) const override
 	{
 		OutMeta.Value = (bool)DefaultValue;

@@ -651,8 +651,25 @@ void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 	// Make sure both input pins are always connected to some expression even if we don't build one.
 	MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
 	MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
-	
-	Em.Output(0, Em.Input(Metadata.Value.Bool[0] ? &A : &B));
+
+	MIR::FValueRef Result;
+	if (Storage == EMaterialParameterStorageMode::Uniform)
+	{
+		MIR::FValueRef TrueValue = Em.Input(&A);
+		MIR::FValueRef FalseValue = Em.Input(&B);
+		UE_MIR_CHECKPOINT(Em);
+
+		MIR::FValueRef DefaultCondition = Em.ConstantFloat(Metadata.Value.Bool[0] ? 1.0f : 0.0f);
+		MIR::FValueRef Condition = Em.NamedPrimitiveUniform(GetParameterName(), DefaultCondition);
+
+		Result = Em.Branch(Condition, TrueValue, FalseValue);
+	}
+	else
+	{
+		Result = Em.Input(Metadata.Value.Bool[0] ? &A : &B);
+	}
+
+	Em.Output(0, Result);
 }
 
 void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Build(MIR::FEmitter& Em)
