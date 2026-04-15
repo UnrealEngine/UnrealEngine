@@ -1614,9 +1614,7 @@ FHairStrandsLODRestRootResource::FHairStrandsLODRestRootResource(TArray<FHairStr
 	FHairCommonResource(EHairStrandsAllocationType::Deferred, InResourceName, InOwnerName),
 	BulkDataArray(InBulkDataArray), BulkDataIndex(InBulkDataIndex), CurveType(InCurveType), MeshLODIndex(InMeshLODIndex)
 {
-	// MaxAvailableCurveCount is not set to 0, as we need to track the loaded curve data *per LOD*. 
-	// This is done through callback to InternalIsLODDataLoaded()
-	// MaxAvailableCurveCount = 0;
+	MaxAvailableCurveCount = 0;
 
 	Reset();
 }
