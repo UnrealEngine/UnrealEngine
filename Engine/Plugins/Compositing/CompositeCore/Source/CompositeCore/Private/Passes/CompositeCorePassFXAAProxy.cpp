@@ -106,7 +106,9 @@ namespace UE
 			FXAAInputs.Quality = static_cast<EFXAAQuality>(FMath::Clamp(Quality, 0, static_cast<int32>(EFXAAQuality::MAX) - 1));
 			if (!bApplyDisplayTransform)
 			{
-				FXAAInputs.OverrideOutput = Inputs.OverrideOutput;
+				FXAAInputs.OverrideOutput = Inputs.OverrideOutput.IsValid()
+					? Inputs.OverrideOutput
+					: CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("CompositeCorePassFXAA"));
 			}
 
 			FScreenPassTexture Output = AddFXAAPass(GraphBuilder, InView, FXAAInputs);

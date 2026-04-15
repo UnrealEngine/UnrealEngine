@@ -53,7 +53,9 @@ namespace UE
 				SMAAInputs.Quality = static_cast<ESMAAQuality>(FMath::Clamp(Quality, 0, static_cast<int32>(ESMAAQuality::MAX) - 1));
 				if (!bApplyDisplayTransform)
 				{
-					SMAAInputs.OverrideOutput = Inputs.OverrideOutput;
+					SMAAInputs.OverrideOutput = Inputs.OverrideOutput.IsValid()
+						? Inputs.OverrideOutput
+						: CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("CompositePassSMAA"));
 				}
 
 				FScreenPassTexture Output = AddSMAAPasses(GraphBuilder, InView, SMAAInputs);
