@@ -261,44 +261,44 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 
 		USkeletalMesh* OutfitMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects);
 
-		if (!UE::MetaHuman::Private::TryLoadOutfitMeshFromDDC(CacheKey, OutfitMesh, OutfitAsset, Pair.Value.MergedHeadAndBodyMesh))
-		{
-			// DDC miss: generate the fitted outfit mesh from scratch
-
-			// Generate fitted Outfit Asset
-			{
-				FDataflowVariableOverrides& FittedOutfitVariableOverrides = FittedOutfit->GetDataflowInstance().GetVariableOverrides();
-
-				FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_TargetBodyPropertyName, Pair.Value.MergedHeadAndBodyMesh);
-				FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_ResizableOutfitPropertyName, OutfitAsset);
-
-				FittedOutfitVariableOverrides.OverrideVariableBool("TransferSkinWeights", true);
-				FittedOutfitVariableOverrides.OverrideVariableBool("GenerateLOD0Only", false);
-				FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", true);
-
-				FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
-			}
-
-			// Convert fitted Outfit to skeletal mesh
-			//
-			// This step could be skipped for Preview and the fitted Outfit could be used directly. 
-			// It's required for Production, as Outfits can't be cooked.
-			if (!FittedOutfit->ExportToSkeletalMesh(*OutfitMesh))
-			{
-				continue;
-			}
-
-			OutfitMesh->SetSkeleton(Pair.Value.MergedHeadAndBodyMesh->GetSkeleton());
-
-			// Cache the fitted model geometry before any post-processing (LOD stripping,
-			// bone removal, Nanite, etc.) so those settings can change without invalidating the cache.
-			UE::MetaHuman::Private::StoreOutfitMeshDescriptionsInDDC(CacheKey, OutfitMesh, Pair.Value.MergedHeadAndBodyMesh);
-		}
-
-		// Post-process the mesh on both cache hit and miss paths.
 		{
 			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(OutfitMesh);
 
+			if (!UE::MetaHuman::Private::TryLoadOutfitMeshFromDDC(CacheKey, OutfitMesh, OutfitAsset, Pair.Value.MergedHeadAndBodyMesh))
+			{
+				// DDC miss: generate the fitted outfit mesh from scratch
+
+				// Generate fitted Outfit Asset
+				{
+					FDataflowVariableOverrides& FittedOutfitVariableOverrides = FittedOutfit->GetDataflowInstance().GetVariableOverrides();
+
+					FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_TargetBodyPropertyName, Pair.Value.MergedHeadAndBodyMesh);
+					FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_ResizableOutfitPropertyName, OutfitAsset);
+
+					FittedOutfitVariableOverrides.OverrideVariableBool("TransferSkinWeights", true);
+					FittedOutfitVariableOverrides.OverrideVariableBool("GenerateLOD0Only", false);
+					FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", true);
+
+					FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
+				}
+
+				// Convert fitted Outfit to skeletal mesh
+				//
+				// This step could be skipped for Preview and the fitted Outfit could be used directly. 
+				// It's required for Production, as Outfits can't be cooked.
+				if (!FittedOutfit->ExportToSkeletalMesh(*OutfitMesh))
+				{
+					continue;
+				}
+
+				OutfitMesh->SetSkeleton(Pair.Value.MergedHeadAndBodyMesh->GetSkeleton());
+
+				// Cache the fitted model geometry before any post-processing (LOD stripping,
+				// bone removal, Nanite, etc.) so those settings can change without invalidating the cache.
+				UE::MetaHuman::Private::StoreOutfitMeshDescriptionsInDDC(CacheKey, OutfitMesh, Pair.Value.MergedHeadAndBodyMesh);
+			}
+
+			// Post-process the mesh on both cache hit and miss paths.
 			FMetaHumanCharacterEditorBuild::StripLODsFromMesh(OutfitMesh, OutfitBuildInput.LODsToKeep);
 
 			if (OutfitBuildInput.TargetSkeleton)

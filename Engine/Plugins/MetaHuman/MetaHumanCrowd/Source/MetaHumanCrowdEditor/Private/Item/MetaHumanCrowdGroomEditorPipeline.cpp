@@ -17,6 +17,7 @@
 #include "AssetCompilingManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshTypes.h"
 #include "StaticToSkeletalMeshConverter.h"
 #include "SkinWeightModifier.h"
 #include "ReferenceSkeleton.h"
@@ -882,23 +883,21 @@ namespace UE::MetaHuman::Private
 	 * @param InMaterials Materials to apply to the skeletal mesh
 	 * @param InSourceSkelMesh Source skeletal mesh for skeleton and skin weights
 	 * @param InParams Parameters controlling the weight transfer
-	 * @param InOuter Outer object for the new skeletal mesh
-	 * @param InName Name for the new skeletal mesh
-	 * @return Skeletal mesh if conversion is successful, nullptr otherwise
+	 * @param InOutSkeletalMesh Skeletal mesh to initialize (must be freshly created and empty)
+	 * @return True if conversion is successful, false otherwise
 	 */
-	USkeletalMesh* ConvertMeshDescriptionsToSkeletalMesh(
+	bool TryConvertMeshDescriptionsToSkeletalMesh(
 		TArray<FMeshDescription>&& InMeshDescriptions,
 		TConstArrayView<FSkeletalMaterial> InMaterials,
 		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
 		const FGroomCardConversionParams& InParams,
-		UObject* InOuter,
-		const FString& InName)
+		TNotNull<USkeletalMesh*> InOutSkeletalMesh)
 	{
 		const USkeleton* Skeleton = InSourceSkelMesh->GetSkeleton();
 
 		if (!Skeleton)
 		{
-			return nullptr;
+			return false;
 		}
 
 		// Prepare each non-empty mesh description with bone hierarchy and initial skin weights,
@@ -915,38 +914,34 @@ namespace UE::MetaHuman::Private
 
 		if (MeshDescPtrs.IsEmpty())
 		{
-			return nullptr;
+			return false;
 		}
-
-		USkeletalMesh* NewSkeletalMesh = NewObject<USkeletalMesh>(InOuter, *InName, RF_Public);
 
 		FStaticToSkeletalMeshConverter::FInitializationParams InitParams;
 		InitParams.Materials = InMaterials;
 
-		const bool bConvertSuccess = FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-			NewSkeletalMesh,
+		if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
+			InOutSkeletalMesh,
 			MeshDescPtrs,
 			InSourceSkelMesh->GetRefSkeleton(),
 			InitParams
-		);
-
-		if (!bConvertSuccess)
+		))
 		{
-			return nullptr;
+			return false;
 		}
 
 		// Const cast needed here because SetSkeleton requires a non-const Skeleton.
 		//
 		// The Skeleton will not be modified.
-		NewSkeletalMesh->SetSkeleton(const_cast<USkeleton*>(Skeleton));
+		InOutSkeletalMesh->SetSkeleton(const_cast<USkeleton*>(Skeleton));
 
 		// Copy skin weights from source skeletal mesh
-		if (!CopySkinWeightsFromMesh(InSourceSkelMesh, NewSkeletalMesh, InParams))
+		if (!CopySkinWeightsFromMesh(InSourceSkelMesh, InOutSkeletalMesh, InParams))
 		{
 			UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Failed to transfer skin weights to the groom skeletal mesh");
 		}
 
-		return NewSkeletalMesh;
+		return true;
 	}
 
 	/**
@@ -1078,51 +1073,56 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 		const UE::DerivedData::FCacheKey CacheKey = UE::MetaHuman::Private::MakeGroomFittingCacheKey(
 			TargetMeshDerivedDataKey, GroomBinding, GroomBinding->GetGroom(), CardConversionParams, LoadedCardsMaterial, Params.BuildCacheGuid);
 
-		USkeletalMesh* CardSkelMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects);
-
-		if (UE::MetaHuman::Private::TryLoadGroomMeshFromDDC(CacheKey, CardSkelMesh, FitPair.Value.TargetMesh))
 		{
-			// Reconstitute materials from the source groom's card textures, since this setup 
-			// isn't stored in the DDC.
-			{
-				const TArray<FHairGroupsCardsSourceDescription>& SourceCardsArray = GroomBinding->GetGroom()->GetHairGroupsCards();
+			USkeletalMesh* CardSkelMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects);
+			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(CardSkelMesh);
 
-				TArray<FSkeletalMaterial> ReconstitutedMaterials(CardSkelMesh->GetMaterials());
-				for (const FHairGroupsCardsSourceDescription& CardDesc : SourceCardsArray)
+			if (UE::MetaHuman::Private::TryLoadGroomMeshFromDDC(CacheKey, CardSkelMesh, FitPair.Value.TargetMesh))
+			{
+				// Reconstitute materials from the source groom's card textures, since this setup 
+				// isn't stored in the DDC.
 				{
-					if (CardDesc.GetMesh())
+					const TArray<FHairGroupsCardsSourceDescription>& SourceCardsArray = GroomBinding->GetGroom()->GetHairGroupsCards();
+
+					TArray<FSkeletalMaterial> ReconstitutedMaterials(CardSkelMesh->GetMaterials());
+					for (const FHairGroupsCardsSourceDescription& CardDesc : SourceCardsArray)
 					{
-						UE::MetaHuman::Private::CreateCardMaterialInstances(CardDesc, LoadedCardsMaterial, Params.OuterForGeneratedObjects, ReconstitutedMaterials);
-						break;
+						if (CardDesc.GetMesh())
+						{
+							UE::MetaHuman::Private::CreateCardMaterialInstances(CardDesc, LoadedCardsMaterial, Params.OuterForGeneratedObjects, ReconstitutedMaterials);
+							break;
+						}
+					}
+
+					CardSkelMesh->SetMaterials(ReconstitutedMaterials);
+				}
+
+				if (!UE::MetaHuman::Private::TryPostProcessCardSkeletalMesh(GroomBuildInput, CardSkelMesh))
+				{
+					return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
+				}
+
+				// Store materials in metadata
+				int32 MaterialIndex = 0;
+				for (const FSkeletalMaterial& Material : CardSkelMesh->GetMaterials())
+				{
+					if (Material.MaterialInterface)
+					{
+						GroomBuiltData.Metadata.Emplace(
+							Material.MaterialInterface, 
+							GroomBuiltData.DefaultUnpackSubfolder, 
+							FString::Format(TEXT("MI_Groom_{0}_{1}"), { FitPair.Value.TargetMesh->GetName(), MaterialIndex }));
+				
+						MaterialIndex++;
 					}
 				}
 
-				CardSkelMesh->SetMaterials(ReconstitutedMaterials);
-			}
+				GroomBuildOutput.ItemToGroomData.Emplace(FitPair.Key, CardSkelMesh);
+				GroomBuiltData.Metadata.Emplace(CardSkelMesh, GroomBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Groom_{0}"), { FitPair.Value.TargetMesh->GetName() }));
 
-			if (!UE::MetaHuman::Private::TryPostProcessCardSkeletalMesh(GroomBuildInput, CardSkelMesh))
-			{
-				return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
+				// The fitted groom mesh was fetched from the DDC, so this iteration is done.
+				continue;
 			}
-
-			// Store materials in metadata
-			int32 MaterialIndex = 0;
-			for (const FSkeletalMaterial& Material : CardSkelMesh->GetMaterials())
-			{
-				if (Material.MaterialInterface)
-				{
-					GroomBuiltData.Metadata.Emplace(
-						Material.MaterialInterface, 
-						GroomBuiltData.DefaultUnpackSubfolder, 
-						FString::Format(TEXT("MI_Groom_{0}_{1}"), { FitPair.Value.TargetMesh->GetName(), MaterialIndex }));
-				
-					MaterialIndex++;
-				}
-			}
-
-			GroomBuildOutput.ItemToGroomData.Emplace(FitPair.Key, CardSkelMesh);
-			GroomBuiltData.Metadata.Emplace(CardSkelMesh, GroomBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Groom_{0}"), { FitPair.Value.TargetMesh->GetName() }));
-			continue;
 		}
 
 		// DDC miss: set up for RBF fitting
@@ -1285,17 +1285,23 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			}
 		}
 
-		if (USkeletalMesh* CardSkelMesh = ConvertMeshDescriptionsToSkeletalMesh(
-			MoveTemp(MergedMeshLODs), 
-			MergedMaterials, 
-			Job.TargetMesh, 
-			CardConversionParams, 
-			Params.OuterForGeneratedObjects, 
-			SkelMeshName))
+		USkeletalMesh* CardSkelMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects, *SkelMeshName, RF_Public);
+
 		{
+			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(CardSkelMesh);
+
+			if (!TryConvertMeshDescriptionsToSkeletalMesh(
+				MoveTemp(MergedMeshLODs), 
+				MergedMaterials, 
+				Job.TargetMesh, 
+				CardConversionParams, 
+				CardSkelMesh))
+			{
+				continue;
+			}
+
 			// Cache the fitted model geometry before post-processing so that changes to which 
 			// LODs are selected etc on future runs don't cause a cache miss.
-			// SetOptimizeForInstancing can change without invalidating the cache.
 			const FString TargetMeshDerivedDataKey = Job.TargetMesh->GetDerivedDataKey();
 			const UE::DerivedData::FCacheKey CacheKey = MakeGroomFittingCacheKey(
 				TargetMeshDerivedDataKey, GroomBinding, GroomBinding->GetGroom(), CardConversionParams, LoadedCardsMaterial, Params.BuildCacheGuid);
@@ -1305,28 +1311,28 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			{
 				return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 			}
-
-			// Store materials in metadata
-			int32 MaterialIndex = 0;
-			for (const FSkeletalMaterial& Material : CardSkelMesh->GetMaterials())
-			{
-				if (Material.MaterialInterface)
-				{
-					GroomBuiltData.Metadata.Emplace(
-						Material.MaterialInterface, 
-						GroomBuiltData.DefaultUnpackSubfolder, 
-						FString::Format(TEXT("MI_Groom_{0}_{1}"), { Job.TargetMesh->GetName(), MaterialIndex }));
-				
-					MaterialIndex++;
-				}
-			}
-
-			GroomBuildOutput.ItemToGroomData.Emplace(Job.TargetItemKey, CardSkelMesh);
-
-			// Try to keep the asset name short by leaving the groom name out of it, since the 
-			// groom name is already part of the folder path.
-			GroomBuiltData.Metadata.Emplace(CardSkelMesh, GroomBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Groom_{0}"), { Job.TargetMesh->GetName() }));
 		}
+
+		// Store materials in metadata
+		int32 MaterialIndex = 0;
+		for (const FSkeletalMaterial& Material : CardSkelMesh->GetMaterials())
+		{
+			if (Material.MaterialInterface)
+			{
+				GroomBuiltData.Metadata.Emplace(
+					Material.MaterialInterface, 
+					GroomBuiltData.DefaultUnpackSubfolder, 
+					FString::Format(TEXT("MI_Groom_{0}_{1}"), { Job.TargetMesh->GetName(), MaterialIndex }));
+			
+				MaterialIndex++;
+			}
+		}
+
+		GroomBuildOutput.ItemToGroomData.Emplace(Job.TargetItemKey, CardSkelMesh);
+
+		// Try to keep the asset name short by leaving the groom name out of it, since the 
+		// groom name is already part of the folder path.
+		GroomBuiltData.Metadata.Emplace(CardSkelMesh, GroomBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Groom_{0}"), { Job.TargetMesh->GetName() }));
 	}
 
 	return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
