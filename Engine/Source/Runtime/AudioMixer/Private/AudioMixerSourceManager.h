@@ -200,6 +200,8 @@ namespace Audio
 
 	class FMixerSourceManager
 	{
+		struct FPendingAudioBusConnection;
+
 	public:
 		FMixerSourceManager(FMixerDevice* InMixerDevice);
 		~FMixerSourceManager();
@@ -329,14 +331,32 @@ namespace Audio
 		// Pushes a TFUnction command into an MPSC queue from an arbitrary thread to the audio render thread
 		void AudioMixerThreadMPSCCommand(TFunction<void()>&& InCommand, const char* InDebugString=nullptr);
 		
-		void AddPendingAudioBusConnection(FAudioBusKey AudioBusKey, int32 NumChannels, bool bIsAutomatic, FPatchInput PatchInput, uint32 WaveInstancePlayOrder = INDEX_NONE)
+		void AddPendingAudioBusConnection(FAudioBusKey AudioBusKey, int32 NumChannels, bool bIsAutomatic, FPatchInput PatchInput, uint32 WaveInstancePlayOrder = INDEX_NONE, const uint64 InstanceID = 0u)
 		{
-			PendingAudioBusConnections.Enqueue(FPendingAudioBusConnection{ FPendingAudioBusConnection::FPatchVariant(TInPlaceType<FPatchInput>(), MoveTemp(PatchInput)), MoveTemp(AudioBusKey), NumChannels, bIsAutomatic, WaveInstancePlayOrder });
+			PendingAudioBusConnections.Enqueue(FPendingAudioBusConnection{ FPendingAudioBusConnection::FPatchVariant(TInPlaceType<FPatchInput>()
+												, MoveTemp(PatchInput))
+												, MoveTemp(AudioBusKey)
+												, NumChannels
+												, bIsAutomatic
+												, WaveInstancePlayOrder
+#if	UE_AUDIO_PROFILERTRACE_ENABLED
+												, InstanceID
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+			});
 		}
 
-		void AddPendingAudioBusConnection(FAudioBusKey AudioBusKey, int32 NumChannels, bool bIsAutomatic, FPatchOutputStrongPtr PatchOutputStrongPtr, uint32 WaveInstancePlayOrder = INDEX_NONE)
+		void AddPendingAudioBusConnection(FAudioBusKey AudioBusKey, int32 NumChannels, bool bIsAutomatic, FPatchOutputStrongPtr PatchOutputStrongPtr, uint32 WaveInstancePlayOrder = INDEX_NONE, const uint64 InstanceID = 0u)
 		{
-			PendingAudioBusConnections.Enqueue(FPendingAudioBusConnection{ FPendingAudioBusConnection::FPatchVariant(TInPlaceType<FPatchOutputStrongPtr>(), MoveTemp(PatchOutputStrongPtr)), MoveTemp(AudioBusKey), NumChannels, bIsAutomatic, WaveInstancePlayOrder });
+			PendingAudioBusConnections.Enqueue(FPendingAudioBusConnection{ FPendingAudioBusConnection::FPatchVariant(TInPlaceType<FPatchOutputStrongPtr>()
+												, MoveTemp(PatchOutputStrongPtr))
+												, MoveTemp(AudioBusKey)
+												, NumChannels
+												, bIsAutomatic
+												, WaveInstancePlayOrder
+#if	UE_AUDIO_PROFILERTRACE_ENABLED
+												, InstanceID 
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+			});
 		}
 
 		bool UseRenderScheduler() const
@@ -661,11 +681,18 @@ namespace Audio
 		void TraceSourceToSubmixSendMessage(const FSourceInfo& SourceInfo) const;
 		void TraceSourceToBusSendMessage(const uint32 SourceId, const FSourceInfo& SourceInfo) const;
 
+		uint32 ResolvePlayOrder(const FPendingAudioBusConnection& Connection) const;
+
 		IConsoleVariable* StartAudioBusEnvelopeFollowerCVar = nullptr;
 		IConsoleVariable* StopAudioBusEnvelopeFollowerCVar = nullptr;
 
 		double BusIsAlivePingTimeSec = 0.0;
 		static constexpr double BusIsAlivePingWaitTimeSec = 1.0;
+
+		// Audio render thread only
+		TMultiMap<uint32, uint32> ActiveBusPatchWriters;  // WaveInstancePlayOrder -> BusObjectId (source->bus, writer)
+		TMultiMap<uint32, uint32> ActiveBusPatchReaders;  // WaveInstancePlayOrder -> BusObjectId (bus->source, reader)
+		TMap<uint64, uint32> InstanceIdToPlayOrderMap;    // MixerSourceBuffer InstanceID -> WaveInstancePlayOrder
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 		// Array of listener transforms
@@ -742,6 +769,10 @@ namespace Audio
 			int32 NumChannels = 0;
 			bool bIsAutomatic = false;
 			uint32 WaveInstancePlayOrder = INDEX_NONE;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			uint64 InstanceID = 0u; // MixerSourceBuffer instance ID, used for PlayOrder resolution in trace profiling
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		};
 
 		TMpscQueue<FPendingAudioBusConnection> PendingAudioBusConnections;
