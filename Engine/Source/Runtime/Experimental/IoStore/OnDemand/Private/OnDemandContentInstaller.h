@@ -267,7 +267,7 @@ private:
 	void							ExecuteVerifyRequest(FRequest& Request);
 	void							ExectuteFlushLastAccessRequest(FRequest& Request);
 	void							ProcessDownloadedChunk(
-										const FIoHash& ChunkHash, 
+										const FOnDemandChunkHash& Hash,
 										uint32 RequestId, 
 										EIoErrorCode InErrorCode, 
 										uint32 HttpStatusCode, 
@@ -293,7 +293,7 @@ private:
 	// This needs to be a multimap to support cancelation. At any time, there may be multiple
 	// requests for the same iochunk but only one of them should be active with the remainder
 	// waiting on final callbacks after being cancelled. See FChunkDownloadRequest.
-	TMultiMap<FIoHash, FChunkDownloadRequest> PendingChunkDownloads;
+	TMultiMap<FOnDemandChunkHash, FChunkDownloadRequest> PendingChunkDownloads;
 	const bool						bMMapCasEnabled{false};
 	std::atomic_bool				bShuttingDown{false};
 };

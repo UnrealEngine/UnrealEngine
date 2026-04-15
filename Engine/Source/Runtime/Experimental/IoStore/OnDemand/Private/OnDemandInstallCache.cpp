@@ -23,7 +23,6 @@
 #include "IO/IoContainerHeader.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoChunkEncoding.h"
-#include "IO/GenericHash.h"
 #include "Logging/StructuredLog.h"
 #include "IO/OnDemandError.h"
 #include "Misc/DateTime.h"
@@ -148,14 +147,6 @@ private:
 	FSharedMappedFileHandleRef SharedMappedFileHandle;
 	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
 };
-
-
-///////////////////////////////////////////////////////////////////////////////
-using FCasAddr						= FHash96;
-static const FCasAddr& AsCasAddr(const FIoHash& IoHash)
-{
-	return *reinterpret_cast<const FCasAddr*>(&IoHash);
-}
 
 ///////////////////////////////////////////////////////////////////////////////
 struct FCasBlockId
@@ -968,7 +959,7 @@ struct FCas
 
 	FResult						Configure(const FOnDemandInstallCasConfig& Config);
 	FResult						Initialize(FStringView Directory, bool bDeleteExisting = false);
-	FCasLocation				FindChunk(const FIoHash& Hash, const UE::FDeferLock* SkipLock = nullptr) const;
+	FCasLocation				FindChunk(const FCasAddr& ChunkAddr, const UE::FDeferLock* SkipLock = nullptr) const;
 	FCasBlockId					CreateBlock();
 	bool						ContainsBlock(FCasBlockId BlockId) const;
 	FResult						DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&)> OutAddrs);
@@ -995,8 +986,8 @@ struct FCas
 	void						UpdateBlock(
 									FCasBlockId BlockId, 
 									uint32 BytesWritten, 
-									TConstArrayView<FIoHash> ChunkHashes, 
-									TConstArrayView<int64> Offsets,
+									TConstArrayView<FCasAddr> ChunkAddrs,
+									TConstArrayView<int64> ChunkOffsets,
 									TFunctionRef<void(const FCasAddr&, const FCasLocation&)> OutAddrs);
 	uint64						GetBlockInfo(FCasBlockInfoMap& OutBlockInfo) const;
 	uint64						GetTotalBlockSize() const;
@@ -1504,13 +1495,12 @@ FResult FCas::Initialize(FStringView Directory, bool bDeleteExisting)
 	return MakeValue();
 };
 
-FCasLocation FCas::FindChunk(const FIoHash& Hash, const UE::FDeferLock* SkipLock) const
+FCasLocation FCas::FindChunk(const FCasAddr& ChunkAddr, const UE::FDeferLock* SkipLock) const
 {
-	const FCasAddr& Addr	= AsCasAddr(Hash);
-	const uint32 TypeHash	= GetTypeHash(Addr);
+	const uint32 TypeHash	= GetTypeHash(ChunkAddr);
 	{
 		FMaybeLock Lock(this, SkipLock);
-		if (const FCasLocation* Loc = Lookup.FindByHash(TypeHash, Addr))
+		if (const FCasLocation* Loc = Lookup.FindByHash(TypeHash, ChunkAddr))
 		{
 			return *Loc;
 		}
@@ -2019,30 +2009,29 @@ bool FCas::UnlockedTrackModificationIf(ECasTrackModificationType Type, uint32 Bl
 void FCas::UpdateBlock(
 	FCasBlockId BlockId, 
 	uint32 BytesWritten, 
-	TConstArrayView<FIoHash> ChunkHashes, 
-	TConstArrayView<int64> Offsets,
+	TConstArrayView<FCasAddr> ChunkAddrs,
+	TConstArrayView<int64> ChunkOffsets,
 	TFunctionRef<void(const FCasAddr&, const FCasLocation&)> OutAddrs)
 {
-	check(ChunkHashes.Num() == Offsets.Num());
+	check(ChunkAddrs.Num() == ChunkOffsets.Num());
 	check(BlockId.IsValid());
 
 	TUniqueLock Lock(Mutex);
 
 	BlockIds.FindChecked(BlockId).Size += BytesWritten;
 
-	for (int32 Idx = 0, Count = Offsets.Num(); Idx < Count; ++Idx)
+	for (int32 Idx = 0, Count = ChunkOffsets.Num(); Idx < Count; ++Idx)
 	{
-		const FCasAddr&	CasAddr = AsCasAddr(ChunkHashes[Idx]);
-		const uint32	ChunkOffset = IntCastChecked<uint32>(Offsets[Idx]);
+		const FCasAddr&	ChunkAddr = ChunkAddrs[Idx];
+		const uint32	ChunkOffset = IntCastChecked<uint32>(ChunkOffsets[Idx]);
 
-		FCasLocation& Loc = Lookup.FindOrAdd(CasAddr);
+		FCasLocation& Loc = Lookup.FindOrAdd(ChunkAddr);
 		Loc.BlockId = BlockId;
 		Loc.BlockOffset = ChunkOffset;
 
-		OutAddrs(CasAddr, Loc);
+		OutAddrs(ChunkAddr, Loc);
 	}
 }
-
 
 uint64 FCas::GetBlockInfo(FCasBlockInfoMap& OutBlockInfo) const
 {
@@ -2505,38 +2494,38 @@ class FOnDemandInstallCache final
 
 		bool IsEmpty() const
 		{
-			check(Chunks.Num() == ChunkHashes.Num());
-			return TotalSize == 0 && Chunks.IsEmpty() && ChunkHashes.IsEmpty();
+			check(Chunks.Num() == ChunkAddrs.Num());
+			return TotalSize == 0 && Chunks.IsEmpty() && ChunkAddrs.IsEmpty();
 		}
 
-		void Append(FIoBuffer&& Chunk, const FIoHash& ChunkHash)
+		void Append(FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
 		{
-			check(Chunks.Num() == ChunkHashes.Num());
+			check(Chunks.Num() == ChunkAddrs.Num());
 			TotalSize += Chunk.GetSize();
-			ChunkHashes.Add(ChunkHash);
+			ChunkAddrs.Add(ChunkAddr);
 			Chunks.Add(MoveTemp(Chunk));
 		}
 
 		void Reset()
 		{
 			Chunks.Reset();
-			ChunkHashes.Reset();
+			ChunkAddrs.Reset();
 			TotalSize = 0;
 		}
 
-		const FIoBuffer* FindChunk(const FIoHash& ChunkHash) const
+		const FIoBuffer* FindChunk(const FCasAddr& ChunkAddr) const
 		{
-			const int32 PendingIdx = ChunkHashes.IndexOfByKey(ChunkHash);
+			const int32 PendingIdx = ChunkAddrs.IndexOfByKey(ChunkAddr);
 			return (PendingIdx == INDEX_NONE) ? nullptr : &Chunks[PendingIdx];
 		}
 
-		bool ContainsChunk(const FIoHash& ChunkHash) const
+		bool ContainsChunk(const FCasAddr& ChunkAddr) const
 		{
-			return ChunkHashes.Contains(ChunkHash);
+			return ChunkAddrs.Contains(ChunkAddr);
 		}
 
 		TArray<FIoBuffer>		Chunks;
-		TArray<FIoHash>			ChunkHashes;
+		TArray<FCasAddr>		ChunkAddrs;
 		uint64					TotalSize = 0;
 		mutable FSharedMutex	SharedMutex;
 	};
@@ -2572,8 +2561,8 @@ public:
 	virtual const TCHAR*						GetName() const override;
 
 	// IOnDemandInstallCache
-	virtual bool								IsChunkCached(const FIoHash& ChunkHash) override;
-	virtual TResult<bool>						PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FIoHash& ChunkHash) override;
+	virtual bool								IsChunkCached(const FCasAddr& ChunkAddr) override;
+	virtual TResult<bool>						PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr) override;
 	virtual FResult								Purge(EOnDemandInstallCasType CasType, uint64 BytesToInstall) override;
 	virtual FResult								PurgeAllUnreferenced(EOnDemandInstallCasType CasType, bool bDefrag, const uint64* BytesToPurge = nullptr) override;
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) override;
@@ -2581,7 +2570,7 @@ public:
 	virtual FResult								Flush(EOnDemandInstallCasType CasType) override;
 	virtual FResult								FlushLastAccess(const TStaticArray<bool, EOnDemandInstallCasType::Count>& bFlushCasLastAccess) override;
 	virtual void								UpdateLastAccess(
-													TConstArrayView<FIoHash> ChunkHashes, 
+													TConstArrayView<FCasAddr> ChunkAddrs,
 													TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty) override;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
 	virtual bool								IsCasEnabled(EOnDemandInstallCasType CasType) const override;
@@ -3406,7 +3395,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 	return true;
 }
 
-bool FOnDemandInstallCache::IsChunkCached(const FIoHash& ChunkHash)
+bool FOnDemandInstallCache::IsChunkCached(const FCasAddr& ChunkAddr)
 {
 	for (FCacheState& CacheState : CacheStates)
 	{
@@ -3416,13 +3405,13 @@ bool FOnDemandInstallCache::IsChunkCached(const FIoHash& ChunkHash)
 		{
 			TSharedLock SharedLock(CacheState.PendingChunks.SharedMutex);
 
-			if (CacheState.PendingChunks.ContainsChunk(ChunkHash))
+			if (CacheState.PendingChunks.ContainsChunk(ChunkAddr))
 			{
 				return true;
 			}
 		}
 
-		const FCasLocation Loc = CacheState.Cas.FindChunk(ChunkHash);
+		const FCasLocation Loc = CacheState.Cas.FindChunk(ChunkAddr);
 		if (Loc.IsValid())
 		{
 			return true;
@@ -3432,7 +3421,7 @@ bool FOnDemandInstallCache::IsChunkCached(const FIoHash& ChunkHash)
 	return false;
 }
 
-TResult<bool> FOnDemandInstallCache::PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FIoHash& ChunkHash)
+TResult<bool> FOnDemandInstallCache::PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr)
 {
 	FCacheState* CacheState = GetCacheState(CasType);
 	if (CacheState == nullptr)
@@ -3462,7 +3451,7 @@ TResult<bool> FOnDemandInstallCache::PutChunk(EOnDemandInstallCasType CasType, F
 	TUniqueLock Lock(CacheState->PendingChunks.SharedMutex);
 
 	FOnDemandInstallCacheStats::OnPutChunk(CasType, Chunk.GetSize());
-	CacheState->PendingChunks.Append(MoveTemp(Chunk), ChunkHash);
+	CacheState->PendingChunks.Append(MoveTemp(Chunk), ChunkAddr);
 	return MakeValue(true);
 }
 
@@ -3718,7 +3707,7 @@ FResult FOnDemandInstallCache::Verify()
 		Lookup.AddrToIndex.Reserve(Container->ChunkEntries.Num());
 		for (int32 EntryIndex = 0; const FOnDemandChunkEntry& Entry : Container->ChunkEntries)
 		{
-			const FCasAddr& Addr = AsCasAddr(Entry.Hash);
+			const FCasAddr& Addr = Entry.Hash;
 			Lookup.AddrToIndex.Add(Addr, EntryIndex++);
 		}
 	}
@@ -3827,7 +3816,7 @@ FResult FOnDemandInstallCache::Verify()
 				continue;
 			}
 
-			const FIoHash ChunkHash = FIoHash::HashBuffer(Chunk.GetView().Left(ChunkSize));
+			const FOnDemandChunkHash ChunkHash = FOnDemandChunkHash::HashBuffer(Chunk.GetView().Left(ChunkSize));
 
 			if (ChunkHash == ChunkEntry.Hash)
 			{
@@ -4041,7 +4030,7 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 	OutTotalReferencedBytes = 0;
 
 	// TODO: this could use the CAS address to be smaller
-	TSet<FIoHash> VisitedReferencedChunks;
+	TSet<FCasAddr> VisitedReferencedChunks;
 	{
 		int32 ReserveSize = 0;
 		for (int32 Index = 0; FSharedOnDemandContainer Container : Containers)
@@ -4108,8 +4097,6 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 			EntryIndex++;
 		}
 	}
-
-	return;
 }
 
 FResult FOnDemandInstallCache::PurgeInternal(
@@ -4211,10 +4198,10 @@ FResult FOnDemandInstallCache::Defrag(
 
 	struct FDefragBlockReferencedChunk
 	{
-		FIoHash		Hash;
-		FIoChunkId	ChunkId; 
-		uint32		BlockOffset = 0;
-		uint32		DiskSize = 0;
+		FOnDemandChunkHash	Hash;
+		FIoChunkId			ChunkId; 
+		uint32				BlockOffset = 0;
+		uint32				DiskSize = 0;
 	};
 
 	struct FDefragBlock
@@ -4528,7 +4515,7 @@ FResult FOnDemandInstallCache::Defrag(
 					return Result;
 				}
 
-				const FIoHash ChunkHash = FIoHash::HashBuffer(Buffer.GetView());
+				const FOnDemandChunkHash ChunkHash = FOnDemandChunkHash::HashBuffer(Buffer.GetView());
 				if (ChunkHash != ReffedChunk.Hash)
 				{
 					UE_LOGF(LogIoStoreOnDemand, Error, "Found chunk with invalid hash while defragging block, ChunkId='%ls', BlockId=%u, BlockOffset=%u",
@@ -4552,10 +4539,8 @@ FResult FOnDemandInstallCache::Defrag(
 					FResult Result = MakeError(InstallCacheDefragError::MakeError(
 						FChunkHashMismatchErrorContext
 						{
-							.ChunkId		= ReffedChunk.ChunkId, // May not be unique, just return the first found for debugging purposes
-							.ExpectedHash	= ReffedChunk.Hash,
-							.ActualHash		= ChunkHash,
-							.CasType		= CacheState.Cas.GetType()
+							.ChunkId = ReffedChunk.ChunkId, // May not be unique, just return the first found for debugging purposes
+							.CasType = CacheState.Cas.GetType()
 						}));
 					FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
 					return Result;
@@ -4682,9 +4667,9 @@ FResult FOnDemandInstallCache::FlushLastAccess(const TStaticArray<bool, EOnDeman
 	return MakeValue();
 }
 
-void FOnDemandInstallCache::UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes, TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty)
+void FOnDemandInstallCache::UpdateLastAccess(TConstArrayView<FCasAddr> ChunkAddrs, TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty)
 {
-	if (ChunkHashes.IsEmpty())
+	if (ChunkAddrs.IsEmpty())
 	{
 		return;
 	}
@@ -4697,10 +4682,8 @@ void FOnDemandInstallCache::UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashe
 		const EOnDemandInstallCasType CasType = CacheState.Cas.GetType();
 		TUniqueLock Lock(CacheState.Cas);
 
-		for (const FIoHash& ChunkHash : ChunkHashes)
+		for (const FCasAddr& Addr : ChunkAddrs)
 		{
-			const FCasAddr& Addr = AsCasAddr(ChunkHash);
-
 			if (FCasLocation* CasLoc = CacheState.Cas.Lookup.Find(Addr))
 			{
 				const FCasBlockId BlockId = CasLoc->BlockId;
@@ -4864,7 +4847,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 		const int64 CasBlockOffset = CasFileHandle->Tell();
 		
 		TArray<int64>		Offsets;
-		const FIoHash*		ChunkHashBegin = &Chunks.ChunkHashes[ChunkIdx];
+		const FCasAddr*		ChunkAddrBegin = &Chunks.ChunkAddrs[ChunkIdx];
 
 		while (ChunkIdx < Chunks.Chunks.Num())
 		{
@@ -4875,9 +4858,9 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 
 			if (!ensure(Chunks.Chunks[ChunkIdx].GetSize() <= CacheState.Cas.GetMaxBlockSize()))
 			{
-				UE_LOGFMT(LogIoStoreOnDemand, Error, "{CasType} CAS - Chunk is larger then block size ({ChunkId})", 
+				UE_LOGFMT(LogIoStoreOnDemand, Error, "{CasType} CAS - Chunk is larger then block size ({ChunkAddr})",
 					("CasType", LexToString(CacheState.Cas.GetType())), 
-					("ChunkId", Chunks.ChunkHashes[ChunkIdx]));
+					("ChunkAddr", LexToString(Chunks.ChunkAddrs[ChunkIdx])));
 			}
 
 			const FIoBuffer& Chunk = Chunks.Chunks[ChunkIdx];
@@ -4887,7 +4870,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 			++ChunkIdx;
 		}
 
-		TConstArrayView<FIoHash> ChunkHashes = MakeArrayView(ChunkHashBegin, Offsets.Num());
+		TConstArrayView<FCasAddr> ChunkAddrs = MakeArrayView(ChunkAddrBegin, Offsets.Num());
 		const int64 BytesToWrite = Ar.Tell();
 
 		if (BytesToWrite > 0)
@@ -4951,7 +4934,7 @@ FResult FOnDemandInstallCache::FlushPendingChunksImpl(FCacheState& CacheState, c
 				Transaction.BlockModification(CurrentBlockId, Now);
 			}
 
-			CacheState.Cas.UpdateBlock(CurrentBlockId, IntCastChecked<uint32>(BytesToWrite), ChunkHashes, Offsets,
+			CacheState.Cas.UpdateBlock(CurrentBlockId, IntCastChecked<uint32>(BytesToWrite), ChunkAddrs, Offsets,
 				[&Transaction](const FCasAddr& CasAddr, const FCasLocation& Loc)
 				{
 					Transaction.ChunkLocation(Loc, CasAddr);

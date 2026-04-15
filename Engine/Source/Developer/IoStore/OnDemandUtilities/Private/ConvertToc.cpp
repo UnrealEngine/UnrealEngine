@@ -15,6 +15,7 @@
 #include "Misc/Paths.h"
 #include "Misc/SecureHash.h"
 #include "Misc/StringBuilder.h"
+#include "Runtime/Experimental/IoStore/OnDemand/Private/OnDemandIoStore.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/LargeMemoryReader.h"
@@ -113,10 +114,10 @@ FContainerMeta FContainerMeta::Load(const FString& Directory)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-TArray<UE::IoStore::Serialization::V1::FOnDemandTocReader> LoadContainerTocs(const FString& PathOrDir)
+TArray<UE::IoStore::Serialization::V2::FOnDemandTocReader> LoadContainerTocs(const FString& PathOrDir)
 {
 	using namespace UE::IoStore::Serialization;
-	using namespace UE::IoStore::Serialization::V1;
+	using namespace UE::IoStore::Serialization::V2;
 
 	IFileManager& Ifm = IFileManager::Get();
 
@@ -159,8 +160,8 @@ TArray<UE::IoStore::Serialization::V1::FOnDemandTocReader> LoadContainerTocs(con
 static int32 ConvertTocCommandEntry(const FContext& Context)
 {
 	using namespace UE::IoStore::Serialization;
-	using namespace UE::IoStore::Serialization::V1;
-	using FChunkEntry = UE::IoStore::Serialization::V1::FOnDemandChunkEntry;
+	using namespace UE::IoStore::Serialization::V2;
+	using FChunkEntry = UE::IoStore::Serialization::V2::FOnDemandChunkEntry;
 
 	GPrintLogCategory = false;
 	GPrintLogVerbosity = false;
@@ -242,6 +243,16 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 						if (bExcludeChunkEntries == false)
 						{
 							TUtf8StringBuilder<512> Sb;
+							Writer.BeginArray(UTF8TEXTVIEW("PartitionEntries"));
+							for (const FOnDemandPartitionEntry& Partition : ContainerView.PartitionEntries)
+							{
+								Writer.BeginObject();
+								Writer.AddString(UTF8TEXTVIEW("Hash"), LexToString(Partition.Hash));
+								Writer.AddInteger(UTF8TEXTVIEW("Size"), Partition.Size);
+								Writer.EndObject();
+							}
+							Writer.EndArray();
+
 							Writer.BeginArray(UTF8TEXTVIEW("ChunkEntries"));
 							for (int32 Idx = 0; const FIoChunkId& ChunkId : ContainerView.ChunkIds)
 							{
