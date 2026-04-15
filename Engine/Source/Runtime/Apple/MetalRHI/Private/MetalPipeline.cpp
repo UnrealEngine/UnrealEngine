@@ -996,20 +996,20 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
     FMetalVertexShader* VertexShader = (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI;
     FMetalPixelShader* PixelShader = (FMetalPixelShader*)Init.BoundShaderState.PixelShaderRHI;
     
-    MTLFunctionPtr vertexFunction = VertexShader ? VertexShader->GetFunction() : MTLFunctionPtr();
-    MTLFunctionPtr fragmentFunction = PixelShader ? PixelShader->GetFunction() : MTLFunctionPtr();
+    MTLFunctionPtr vertexFunction = VertexShader ? VertexShader->GetFunction(Init.BoundShaderState.VertexShaderSpecializationConstants) : MTLFunctionPtr();
+    MTLFunctionPtr fragmentFunction = PixelShader ? PixelShader->GetFunction(Init.BoundShaderState.PixelShaderSpecializationConstants) : MTLFunctionPtr();
     
 #if PLATFORM_SUPPORTS_MESH_SHADERS
     FMetalMeshShader* MeshShader = (FMetalMeshShader*)Init.BoundShaderState.GetMeshShader();
     FMetalAmplificationShader* AmplificationShader = (FMetalAmplificationShader*)Init.BoundShaderState.GetAmplificationShader();
     
-    MTLFunctionPtr meshFunction = MeshShader ? MeshShader->GetFunction() : MTLFunctionPtr();
-    MTLFunctionPtr amplificationFunction = AmplificationShader ? AmplificationShader->GetFunction() : MTLFunctionPtr();
+    MTLFunctionPtr meshFunction = MeshShader ? MeshShader->GetFunction(Init.BoundShaderState.MeshShaderSpecializationConstants) : MTLFunctionPtr();
+    MTLFunctionPtr amplificationFunction = AmplificationShader ? AmplificationShader->GetFunction(Init.BoundShaderState.AmplificationShaderSpecializationConstants) : MTLFunctionPtr();
 #endif
     
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
     FMetalGeometryShader* GeometryShader = (FMetalGeometryShader*)Init.BoundShaderState.GetGeometryShader();
-	MTLFunctionPtr geometryFunction = GeometryShader ? GeometryShader->GetFunction() : MTLFunctionPtr();
+	MTLFunctionPtr geometryFunction = GeometryShader ? GeometryShader->GetFunction(Init.BoundShaderState.GeometryShaderSpecializationConstants) : MTLFunctionPtr();
     
     if (geometryFunction)
     {

@@ -7,7 +7,7 @@
 #pragma once
 
 // Update this GUID to invalidate shader recompilation for only Metal shaders
-#pragma message("UESHADERMETADATA_VERSION D1B69FDA-FF60-4414-8915-01A07FC67FF4")
+#pragma message("UESHADERMETADATA_VERSION CA6E1A53-235E-41C3-8187-DB8C965911E9")
 
 #if VERTEXSHADER && HULLSHADER
 #ifndef TESSELLATIONSHADER
@@ -186,4 +186,10 @@ SamplerState MetalStaticTrilinearClampedSampler   : register(s5, space1000);
     #define MESH_SHADER_PRIMITIVE_EXPORT(PrimitiveType, InMaxPrimitiveCount) out primitives PrimitiveType OutPrimitives[InMaxPrimitiveCount]
 
     #define MESH_SHADER_WRITE_PRIMITIVE(InPrimitiveIndex, Value) OutPrimitives[InPrimitiveIndex] = Value;
+#endif
+
+// Specialization constant support
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS && ENABLE_SPECIALIZATION_CONSTANTS
+#define UE_DECL(Name) [[vk::constant_id(Name##_INDEX)]] const int Name = 0
+#define UE_EVAL(Name) Name
 #endif

@@ -203,10 +203,13 @@ void FMetalRHICommandContext::RHISetComputePipelineState(FRHIComputePipelineStat
 	PushDescriptorUpdates();
     
     FMetalComputeShader* ComputeShader = ResourceCast(ComputePipelineState->GetComputeShader());
-	
+
+	// Extract specialization constants from the Metal compute PSO
+	FMetalComputePipelineState* MetalComputePSO = ResourceCast(ComputePipelineState);
+
 	// cache this for Dispatch
 	// sets this compute shader pipeline as the current (this resets all state, so we need to set all resources after calling this)
-	StateCache.SetComputeShader(ComputeShader);
+	StateCache.SetComputeShader(ComputeShader, MetalComputePSO->GetSpecializationConstants());
 
     ApplyStaticUniformBuffersOnContext(*this, StateCache, ComputeShader, static_cast<FMetalShaderData*>(ComputeShader));
 }

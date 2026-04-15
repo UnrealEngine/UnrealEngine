@@ -25,11 +25,6 @@ FMetalVertexShader::FMetalVertexShader(FMetalDevice& MetalDevice, const FRHICrea
 	Init(CreateShaderDesc, Header, InLibrary);
 }
 
-MTLFunctionPtr FMetalVertexShader::GetFunction()
-{
-	return GetCompiledFunction();
-}
-
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 MTLFunctionPtr FMetalVertexShader::GetObjectFunctionForGeometryEmulation()
 {

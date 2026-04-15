@@ -106,7 +106,8 @@ FGraphicsPipelineStateRHIRef FMetalDynamicRHI::RHICreateGraphicsPipelineState(co
 TRefCountPtr<FRHIComputePipelineState> FMetalDynamicRHI::RHICreateComputePipelineState(const FComputePipelineStateInitializer& Initializer)
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
-	return new FRHIComputePipelineState(Initializer.ComputeShader);
+	FMetalComputePipelineState* State = new FMetalComputePipelineState(Initializer.ComputeShader, Initializer.SpecializationConstants);
+	return State;
 }
 
 

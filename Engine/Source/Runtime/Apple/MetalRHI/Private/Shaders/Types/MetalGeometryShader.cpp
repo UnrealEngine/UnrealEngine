@@ -25,8 +25,4 @@ FMetalGeometryShader::FMetalGeometryShader(FMetalDevice& MetalDevice, const FRHI
 	Init(CreateShaderDesc, Header, InLibrary);
 }
 
-MTLFunctionPtr FMetalGeometryShader::GetFunction()
-{
-	return GetCompiledFunction();
-}
 #endif

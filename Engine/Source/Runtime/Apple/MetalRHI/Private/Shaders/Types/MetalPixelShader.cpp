@@ -25,7 +25,3 @@ FMetalPixelShader::FMetalPixelShader(FMetalDevice& MetalDevice, const FRHICreate
 	Init(CreateShaderDesc, Header, InLibrary);
 }
 
-MTLFunctionPtr FMetalPixelShader::GetFunction()
-{
-	return GetCompiledFunction();
-}

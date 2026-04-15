@@ -51,7 +51,8 @@ extern void BuildMetalShaderOutput(
 	const bool bUsesDiscard,
 	char const* ShaderReflectionJSON,
 	FMetalShaderBytecode const& CompiledShaderBytecode,
-	FMetalBindlessShaderInfo* ShaderInfo
+	FMetalBindlessShaderInfo* ShaderInfo,
+	struct FMetalSpecConstContext* SpecConstContext = nullptr
 );
 
 #include "ShaderConductorContext.h"

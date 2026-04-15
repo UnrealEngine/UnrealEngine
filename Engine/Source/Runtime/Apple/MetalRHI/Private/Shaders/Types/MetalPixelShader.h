@@ -20,6 +20,4 @@ class FMetalPixelShader : public TMetalBaseShader<FRHIPixelShader, SF_Pixel>
 public:
 	FMetalPixelShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc);
 	FMetalPixelShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary);
-
-	MTLFunctionPtr GetFunction();
 };

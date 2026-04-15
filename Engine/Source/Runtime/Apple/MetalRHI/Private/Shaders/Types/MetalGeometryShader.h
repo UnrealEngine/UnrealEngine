@@ -21,7 +21,5 @@ class FMetalGeometryShader : public TMetalBaseShader<FRHIGeometryShader, SF_Geom
 public:
     FMetalGeometryShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc);
     FMetalGeometryShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary);
-
-    MTLFunctionPtr GetFunction();
 #endif
 };

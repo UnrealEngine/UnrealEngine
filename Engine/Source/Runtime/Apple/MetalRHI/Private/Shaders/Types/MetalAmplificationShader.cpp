@@ -24,8 +24,4 @@ FMetalAmplificationShader::FMetalAmplificationShader(FMetalDevice& MetalDevice, 
 	Init(CreateShaderDesc, Header, InLibrary);
 }
 
-MTLFunctionPtr FMetalAmplificationShader::GetFunction()
-{
-	return GetCompiledFunction();
-}
 #endif

@@ -20,7 +20,5 @@ class FMetalAmplificationShader : public TMetalBaseShader<FRHIAmplificationShade
 public:
     FMetalAmplificationShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc);
     FMetalAmplificationShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary);
-
-    MTLFunctionPtr GetFunction();
 };
 #endif

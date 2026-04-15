@@ -23,7 +23,6 @@ FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, const FRHICreateS
 	, NumThreadsY(0)
 	, NumThreadsZ(0)
 {
-	Pipeline = nullptr;
 	FMetalCodeHeader Header;
 	Init(CreateShaderDesc, Header, InLibrary);
 
@@ -38,27 +37,27 @@ FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, const FRHICreateS
 
 FMetalComputeShader::~FMetalComputeShader()
 {
-    if(Pipeline)
-    {
-        Pipeline = nullptr;
-    }
+	Pipelines.Empty();
 }
 
 void FMetalComputeShader::ReleaseMetalObjects()
 {
-	Pipeline.Reset();
+	Pipelines.Empty();
 	TMetalBaseShader::ReleaseMetalObjects();
 }
 
-FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
+FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline(const FSpecializationContainerType& SpecConstants)
 {
 	FScopeLock Lock(&PipelineCS);
-	
+
+	const uint32 SpecConstHash = SpecConstants.IsEmpty() ? 0 : GetTypeHash(SpecConstants);
+
+	FMetalShaderPipelinePtr& Pipeline = Pipelines.FindOrAdd(SpecConstHash);
 	if (!Pipeline)
 	{
         MTL_SCOPED_AUTORELEASE_POOL;
         
-        MTLFunctionPtr Func = GetCompiledFunction();
+        MTLFunctionPtr Func = GetCompiledFunction(false, -1, false, SpecConstants);
 		check(Func);
 
 		NS::Error* Error;
@@ -79,7 +78,7 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 					break;
 				case EMetalShaderValidationType::ShaderName:
 				{
-					if(NSStringToFString(Func->name()).Contains(GMetalShaderValidationShaderName)) 
+					if(NSStringToFString(Func->name()).Contains(GMetalShaderValidationShaderName))
 					{
 						bEnableValidation = true;
 					}
@@ -176,8 +175,4 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 	return FMetalShaderPipelinePtr(Pipeline);
 }
 
-MTLFunctionPtr FMetalComputeShader::GetFunction()
-{
-	return GetCompiledFunction();
-}
 

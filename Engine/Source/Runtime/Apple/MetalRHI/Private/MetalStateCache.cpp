@@ -413,12 +413,16 @@ void FMetalStateCache::SetRasterizerState(FMetalRasterizerState* InRasterizerSta
 	}
 }
 
-void FMetalStateCache::SetComputeShader(FMetalComputeShader* InComputeShader)
+void FMetalStateCache::SetComputeShader(FMetalComputeShader* InComputeShader, const FSpecializationContainerType& InSpecConstants)
 {
-	if(ComputeShader != InComputeShader)
+	if(ComputeShader != InComputeShader || ComputeSpecConstants != InSpecConstants)
 	{
 		ComputeShader = InComputeShader;
-		
+		ComputeSpecConstants = InSpecConstants;
+		// PreviousComputeShader alone can't distinguish "same shader, different spec constants",
+		// so null it out to guarantee SetComputePipelineState rebinds the correct specialized pipeline.
+		PreviousComputeShader = nullptr;
+
 		PipelineBits |= EMetalPipelineFlagComputeShader;
 		
 		DirtyUniformBuffers[EMetalShaderStages::Compute] = 0xffffffff;
@@ -2622,11 +2626,13 @@ void FMetalStateCache::SetRenderPipelineState(FMetalCommandEncoder& CommandEncod
 
 void FMetalStateCache::SetComputePipelineState(FMetalCommandEncoder& CommandEncoder)
 {
+	FMetalShaderPipelinePtr Pipeline;
+
 	if ((PipelineBits & EMetalPipelineFlagComputeMask) != 0)
 	{
 		if(PreviousComputeShader != ComputeShader)
 		{
-			FMetalShaderPipelinePtr Pipeline = ComputeShader->GetPipeline();
+			Pipeline = ComputeShader->GetPipeline(ComputeSpecConstants);
 			check(Pipeline);
 			CommandEncoder.SetComputePipelineState(Pipeline);
 			
@@ -2637,7 +2643,10 @@ void FMetalStateCache::SetComputePipelineState(FMetalCommandEncoder& CommandEnco
 	
 	if (Device.GetRuntimeDebuggingLevel() >= EMetalDebugLevelFastValidation)
 	{
-		FMetalShaderPipelinePtr Pipeline = ComputeShader->GetPipeline();
+		if (!Pipeline)
+		{
+			Pipeline = ComputeShader->GetPipeline(ComputeSpecConstants);
+		}
 		check(Pipeline);
 		
         FMetalShaderResourceMask ComputeMask = Pipeline->ResourceMask[EMetalShaderCompute];

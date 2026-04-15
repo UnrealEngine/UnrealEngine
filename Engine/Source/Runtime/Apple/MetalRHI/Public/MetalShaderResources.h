@@ -295,6 +295,7 @@ struct FMetalCodeHeader
 	uint32 NumThreadsZ;
 	uint32 CompileFlags;
 	FMetalRayTracingHeader RayTracing;
+	FSpecializationConstantData SpecializationConstantData;
 	uint8 Frequency;
 	int8 SideTable;
 	
@@ -332,6 +333,7 @@ inline FArchive& FMetalCodeHeader::Serialize(FArchive& Ar, FShaderResourceTable&
 		Ar << RayTracing;
 	}
 	Ar << CompileFlags;
+	Ar << SpecializationConstantData;
 	Ar << SideTable;
 	
     return Ar;

@@ -13,6 +13,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ShaderCompilerCommon.h"
+#include "ShaderCompilerCommonInternal.h"
 #include "ShaderCompilerDefinitions.h"
 #include "ShaderCore.h"
 #include "ShaderParameterParser.h"
@@ -261,7 +262,8 @@ void BuildMetalShaderOutput(
     const bool bUsesDiscard,
     char const* ShaderReflectionJSON,
     FMetalShaderBytecode const& CompiledShaderBytecode,
-	FMetalBindlessShaderInfo* ShaderInfo = nullptr
+	FMetalBindlessShaderInfo* ShaderInfo,
+	struct FMetalSpecConstContext* SpecConstContext
 	)
 {
 	ShaderOutput.bSucceeded = false;
@@ -660,8 +662,17 @@ void BuildMetalShaderOutput(
 		NewError->StrippedErrorMessage =
 			FString::Printf(TEXT("shader uses %d (%d) samplers exceeding the limit of %d\nSamplers:\n%s"),
 				Header.Bindings.NumSamplers, CCHeader.SamplerStates.Num(), MaxMetalSamplers, *SamplerList);
+		return;
 	}
-	else if(ShouldUseRuntimeShaderCompiling(ShaderInput) && !bBindlessEnabled)
+
+	if (SpecConstContext && SpecConstContext->CompilerContext && SpecConstContext->Reflection && SpecConstContext->UnspecializedBindings)
+	{
+		Header.SpecializationConstantData = UE::ShaderCompilerCommon::ProcessSpirvSpecializationConstants(
+			ShaderInput, *SpecConstContext->CompilerContext, *SpecConstContext->Reflection,
+			*SpecConstContext->UnspecializedBindings, ShaderOutput);
+	}
+
+	if(ShouldUseRuntimeShaderCompiling(ShaderInput) && !bBindlessEnabled)
 	{
 		// Write out the header and shader source code.
 		FMemoryWriter Ar(ShaderOutput.ShaderCode.GetWriteAccess(), true);

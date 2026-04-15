@@ -9,6 +9,7 @@
 #include "RHIDefinitions.h"
 #include "ShaderCompilerDefinitions.h"
 #include "SpirvReflectCommon.h"
+#include "ShaderCompilerCommonInternal.h"
 #include "ShaderParameterParser.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Containers/AnsiString.h"
@@ -38,7 +39,8 @@ extern void BuildMetalShaderOutput(
 	const bool bUsesDiscard,
 	char const* ShaderReflectionJSON,
 	FMetalShaderBytecode const& CompiledShaderBytecode,
-	FMetalBindlessShaderInfo* ShaderInfo
+	FMetalBindlessShaderInfo* ShaderInfo,
+	FMetalSpecConstContext* SpecConstContext
 );
 
 static void Patch16bitInHlslSource(const FShaderCompilerInput& Input, FAnsiString& SourceData)
@@ -201,7 +203,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 	bool bForceInvariance = Input.Environment.GetCompileArgument(TEXT("USES_WORLD_POSITION_OFFSET"), false);
 	
 	FMetalShaderOutputMetaData OutputData;
-	
+
 	uint32 CRCLen = 0;
 	uint32 CRC = 0;
 	uint32 SourceLen = 0;
@@ -320,7 +322,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 			// This used to be done via JSON, but that was slow and alloc happy so use SPIRV-Reflect instead.
 			spv_reflect::ShaderModule Reflection(SpirvData.Num() * sizeof(uint32), SpirvData.GetData());
 			checkf(Reflection.GetResult() == SPV_REFLECT_RESULT_SUCCESS, TEXT("SPIRV-reflect failed with error %d"), Reflection.GetResult());
-			
+
 			SpvReflectResult SPVRResult = SPV_REFLECT_RESULT_NOT_READY;
 			uint32 Count = 0;
 			FSpirvReflectBindings ReflectionBindings;
@@ -1341,63 +1343,77 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 
 		// Flush compile errors
 		CompilerContext.FlushErrors(Output.Errors);
-	}
-#endif
-	
-	// Attribute [[clang::optnone]] causes performance hit with WPO on M1 Macs => replace with empty space
-	const std::string ClangOptNoneString = "[[clang::optnone]]";
-	for (size_t Begin = 0, End = 0; (Begin = MetalSource.find(ClangOptNoneString, End)) != std::string::npos; End = Begin)
-	{
-		MetalSource.replace(Begin, ClangOptNoneString.length(), " ");
-	}
-	
-	if (bOutputAnalysisArtifacts)
-	{
-		Output.AddStatistic<FString>(TEXT("Metal"), ANSI_TO_TCHAR(&MetalSource[0]), FGenericShaderStat::EFlags::Hidden, FShaderStatTagNames::AnalysisArtifactsName);
-	}
 
-	if (bDumpDebugInfo && !MetalSource.empty())
-	{
-		DumpDebugShaderText(Input, &MetalSource[0], MetalSource.size(), TEXT("metal"));
-	}
-
-	if (Result != 0)
-	{
-		Output.Target = Input.Target;
-		BuildMetalShaderOutput(Output,
-			Input,
-			ShaderParameterParser,
-			MetalSource.c_str(),
-			MetalSource.length(),
-			CRCLen,
-			CRC,
-			VersionEnum,
-			*Standard,
-			*MinOSVersion,
-			Output.Errors,
-			OutputData.TypedBuffers,
-			OutputData.InvariantBuffers,
-			OutputData.TypedUAVs, 
-			OutputData.ConstantBuffers,
-			bAllowFastIntrinsics,
-			0,
-			0,
-			0,
-			false,
-			nullptr,
-			FMetalShaderBytecode(),
-			nullptr);
-	}
-	else
-	{
-		// Log errors on failed compilation in this backend only when compiling from a debug dump USF.
-		if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::CompileFromDebugUSF))
+		// Attribute [[clang::optnone]] causes performance hit with WPO on M1 Macs => replace with empty space
+		const std::string ClangOptNoneString = "[[clang::optnone]]";
+		for (size_t Begin = 0, End = 0; (Begin = MetalSource.find(ClangOptNoneString, End)) != std::string::npos; End = Begin)
 		{
-			for (const FShaderCompilerError& Error : Output.Errors)
+			MetalSource.replace(Begin, ClangOptNoneString.length(), " ");
+		}
+
+		if (bOutputAnalysisArtifacts)
+		{
+			Output.AddStatistic<FString>(TEXT("Metal"), ANSI_TO_TCHAR(&MetalSource[0]), FGenericShaderStat::EFlags::Hidden, FShaderStatTagNames::AnalysisArtifactsName);
+		}
+
+		if (bDumpDebugInfo && !MetalSource.empty())
+		{
+			DumpDebugShaderText(Input, &MetalSource[0], MetalSource.size(), TEXT("metal"));
+		}
+
+		if (Result != 0)
+		{
+			// Reconstruct reflection from SpirvData for specialization constant processing
+			// (the original Reflection went out of scope after the SPIRV compilation block)
+			spv_reflect::ShaderModule SpecConstReflection(SpirvData.Num() * sizeof(uint32), SpirvData.GetData());
+			checkf(SpecConstReflection.GetResult() == SPV_REFLECT_RESULT_SUCCESS, TEXT("SPIRV-reflect failed to reconstruct shader module for specialization constants (error %d)"), SpecConstReflection.GetResult());
+
+			FSpirvReflectBindings SpecConstBindings;
+			SpecConstBindings.GatherDescriptorBindings(SpecConstReflection);
+
+			FMetalSpecConstContext SpecConstContext;
+			SpecConstContext.CompilerContext = &CompilerContext;
+			SpecConstContext.Reflection = &SpecConstReflection;
+			SpecConstContext.UnspecializedBindings = &SpecConstBindings;
+
+			Output.Target = Input.Target;
+			BuildMetalShaderOutput(Output,
+				Input,
+				ShaderParameterParser,
+				MetalSource.c_str(),
+				MetalSource.length(),
+				CRCLen,
+				CRC,
+				VersionEnum,
+				*Standard,
+				*MinOSVersion,
+				Output.Errors,
+				OutputData.TypedBuffers,
+				OutputData.InvariantBuffers,
+				OutputData.TypedUAVs,
+				OutputData.ConstantBuffers,
+				bAllowFastIntrinsics,
+				0,
+				0,
+				0,
+				false,
+				nullptr,
+				FMetalShaderBytecode(),
+				nullptr,
+				&SpecConstContext);
+		}
+		else
+		{
+			// Log errors on failed compilation in this backend only when compiling from a debug dump USF.
+			if (EnumHasAnyFlags(Input.DebugInfoFlags, EShaderDebugInfoFlags::CompileFromDebugUSF))
 			{
-				UE_LOGF(LogShaders, Error, "%ls", *Error.GetErrorStringWithLineMarker());
+				for (const FShaderCompilerError& Error : Output.Errors)
+				{
+					UE_LOGF(LogShaders, Error, "%ls", *Error.GetErrorStringWithLineMarker());
+				}
+				GLog->Flush();
 			}
-			GLog->Flush();
 		}
 	}
+#endif
 }

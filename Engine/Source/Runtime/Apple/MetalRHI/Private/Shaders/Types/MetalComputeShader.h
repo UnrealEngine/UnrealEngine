@@ -14,6 +14,21 @@
 
 #pragma mark - Metal RHI Compute Shader Class
 
+class FMetalComputePipelineState : public FRHIComputePipelineState
+{
+public:
+	FMetalComputePipelineState(FRHIComputeShader* InComputeShader, const FSpecializationContainerType& InSpecConstants)
+		: FRHIComputePipelineState(InComputeShader)
+		, SpecializationConstants(InSpecConstants)
+	{
+	}
+
+	const FSpecializationContainerType& GetSpecializationConstants() const { return SpecializationConstants; }
+
+private:
+	FSpecializationContainerType SpecializationConstants;
+};
+
 class FMetalDevice;
 class FMetalComputeShader : public TMetalBaseShader<FRHIComputeShader, SF_Compute>
 {
@@ -24,8 +39,7 @@ public:
 	// Release the Metal Pipeline.
 	virtual void ReleaseMetalObjects() override;
 
-	FMetalShaderPipelinePtr GetPipeline();
-    MTLFunctionPtr GetFunction();
+	FMetalShaderPipelinePtr GetPipeline(const FSpecializationContainerType& SpecConstants = {});
 
 	// thread group counts
 	int32 NumThreadsX;
@@ -38,8 +52,8 @@ public:
 #endif // METAL_RHI_RAYTRACING
 
 private:
-	// the state object for a compute shader
-	FMetalShaderPipelinePtr Pipeline;
-	
+	// Compute pipelines keyed by specialization constant hash (0 = no spec constants)
+	TMap<uint32, FMetalShaderPipelinePtr> Pipelines;
+
 	FCriticalSection PipelineCS;
 };

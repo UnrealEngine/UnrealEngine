@@ -56,7 +56,7 @@ public:
 	void SetScissorRect(bool const bEnable, MTL::ScissorRect const& Rect);
 	void SetBlendFactor(FLinearColor const& InBlendFactor);
 	void SetStencilRef(uint32 const InStencilRef);
-	void SetComputeShader(FMetalComputeShader* InComputeShader);
+	void SetComputeShader(FMetalComputeShader* InComputeShader, const FSpecializationContainerType& InSpecConstants = {});
 	bool SetRenderPassInfo(FRHIRenderPassInfo const& InRenderTargets, FMetalQueryBufferRef QueryBuffer);
 	void InvalidateRenderTargets(void);
 	void SetRenderTargetsActive(bool const bActive);
@@ -333,6 +333,7 @@ private:
 	TRefCountPtr<FMetalGraphicsPipelineState> GraphicsPSO;
 	TRefCountPtr<FMetalComputeShader> ComputeShader;
 	TRefCountPtr<FMetalComputeShader> PreviousComputeShader;
+	FSpecializationContainerType ComputeSpecConstants;
 	
 	uint32 StencilRef;
 	

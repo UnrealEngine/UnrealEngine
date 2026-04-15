@@ -25,8 +25,4 @@ FMetalMeshShader::FMetalMeshShader(FMetalDevice& MetalDevice, const FRHICreateSh
 	Init(CreateShaderDesc, Header, InLibrary);
 }
 
-MTLFunctionPtr FMetalMeshShader::GetFunction()
-{
-	return GetCompiledFunction();
-}
 #endif

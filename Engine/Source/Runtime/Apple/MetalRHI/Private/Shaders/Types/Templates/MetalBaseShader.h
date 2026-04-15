@@ -20,6 +20,7 @@
 #include "Shaders/Debugging/MetalShaderDebugCache.h"
 #include "Shaders/MetalCompiledShaderKey.h"
 #include "Shaders/MetalCompiledShaderCache.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "RHICoreShader.h"
 
 //------------------------------------------------------------------------------
@@ -64,11 +65,14 @@ struct FMetalShaderData
     uint32 SourceLen = 0;
     uint32 SourceCRC = 0;
 
+    /** Number of specialization constants declared by this shader (0 if none). */
+    int32 NumSpecializationConstants = 0;
+
     /** Unique identifier for the owning FRHIShaderLibrary, used to scope the compiled shader cache per library. 0 if no library. */
     uint64 LibrarySeed = 0;
     
-    // this is the compiler shader
-    MTLFunctionPtr Function;
+    // Compiled MTLFunctions keyed by spec const hash (0 = unspecialized).
+    TMap<uint32, MTLFunctionPtr> Functions;
     // This is the MTLLibrary for the shader so we can dynamically refine the MTLFunction
     MTLLibraryPtr Library;
 
@@ -105,10 +109,13 @@ public:
 	 *  while the FRHIShader may still be alive (held by materials, PSO cache, etc.). */
 	virtual void ReleaseMetalObjects()
 	{
-		FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed);
-		GetMetalCompiledShaderCache().Remove(Key);
+		for (const auto& Entry : Functions)
+		{
+			FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, Entry.Key);
+			GetMetalCompiledShaderCache().Remove(Key);
+		}
 		Library.reset();
-		Function.reset();
+		Functions.Empty();
 	}
 
 	virtual FString GetFunctionName()
@@ -121,11 +128,16 @@ public:
 	 */
 	NS::String* GetSourceCode();
 
+	MTLFunctionPtr GetFunction(const FSpecializationContainerType& SpecConstants = {})
+	{
+		return GetCompiledFunction(false, -1, false, SpecConstants);
+	}
+
 protected:
 	bool bIsExtendedBytecode = 0;
-	
+
 	FMetalDevice& Device;
-	MTLFunctionPtr GetCompiledFunction(bool const bAsync = false, const int32 FunctionIndex = -1, bool bCompileToBinary = false);
+	MTLFunctionPtr GetCompiledFunction(bool const bAsync = false, const int32 FunctionIndex = -1, bool bCompileToBinary = false, const FSpecializationContainerType& SpecConstants = {});
 };
 
 
@@ -153,8 +165,17 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 
 	ValidateVersion(Header.Version);
 
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+	if (FDataDrivenShaderPlatformInfo::GetSupportsSpecializationConstants(GMaxRHIShaderPlatform))
+	{
+		this->SetSpecializationConstants(Header.SpecializationConstantData.Values.Num() > 0);
+		this->SetSpecializationExclusions(Header.SpecializationConstantData.GetExclusionMap());
+	}
+#endif
+
 	SourceLen = Header.SourceLen;
 	SourceCRC = Header.SourceCRC;
+	NumSpecializationConstants = Header.SpecializationConstantData.Values.Num();
 
 	// If this triggers than a level above us has failed to provide valid shader data and the cook is probably bogus
 	UE_CLOGF(Header.SourceLen == 0 || Header.SourceCRC == 0, LogMetal, Fatal, "Invalid Shader Bytecode provided.");
@@ -190,7 +211,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 	}
 
 	// Only archived shaders should be in here.
-	UE_CLOG(InLibrary && !(Header.CompileFlags & (1 << CFLAG_Archive)), LogMetal, Warning, TEXT("Shader being loaded wasn't marked for archiving but a MTLLibrary was provided - this is unsupported."));
+	UE_CLOGF(InLibrary && !(Header.CompileFlags & (1 << CFLAG_Archive)), LogMetal, Warning, "Shader being loaded wasn't marked for archiving but a MTLLibrary was provided - this is unsupported.");
 
 	if (!OfflineCompiledFlag)
 	{
@@ -243,10 +264,13 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 	FMetalCompiledShaderKey Key(Header.SourceLen, Header.SourceCRC, bIsExtendedBytecode, LibrarySeed);
 
 	FCachedCompiledShader CachedShader = GetMetalCompiledShaderCache().Find(Key);
-	Function = CachedShader.Function;
-	if (!Library && Function)
+	if (CachedShader.Function)
 	{
-		Library = CachedShader.Library;
+		Functions.Add(0, CachedShader.Function);
+		if (!Library)
+		{
+			Library = CachedShader.Library;
+		}
 	}
 	else
 	{
@@ -419,7 +443,12 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 			MetalCodeNSString->retain();
 		}
 
-		GetCompiledFunction(true, -1, bBinaryCompiled);
+		// Skip eager function compilation when specialization constants are present;
+		// the function will be compiled later in GetFunction with the actual constant values.
+		if (Header.SpecializationConstantData.Values.IsEmpty())
+		{
+			GetCompiledFunction(true, -1, bBinaryCompiled);
+		}
 	}
 	SideTableBinding = Header.SideTable;
 
@@ -455,73 +484,91 @@ inline NS::String* TMetalBaseShader<BaseResourceType, ShaderType>::GetSourceCode
 }
 
 template<typename BaseResourceType, int32 ShaderType>
-MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFunction(bool const bAsync, const int32 FunctionIndex, bool bCompileToBinary)
+MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFunction(bool const bAsync, const int32 FunctionIndex, bool bCompileToBinary, const FSpecializationContainerType& SpecConstants)
 {
 	MTL_SCOPED_AUTORELEASE_POOL;
-	
-	MTLFunctionPtr Func = Function;
 
-	bool bNeedToRecreateFunction = (LibraryFunctionIndex != FunctionIndex);
-    if (!Func || bNeedToRecreateFunction)
+	checkf(NumSpecializationConstants == 0 || SpecConstants.Num() == NumSpecializationConstants,
+		TEXT("Shader expects %d specialization constants but %d were provided."), NumSpecializationConstants, SpecConstants.Num());
+
+	const uint32 SpecConstHash = SpecConstants.IsEmpty() ? 0 : GetTypeHash(SpecConstants);
+	const FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed, SpecConstHash);
+
+	// FunctionIndex is only used by the MSC path for geometry emulation, where the library contains
+	// multiple entry points selected by index. Spec constants are SPIRV-only and always use a single
+	// named entry point, so the two are mutually exclusive.
+	const bool bNeedToRecreateFunction = SpecConstants.IsEmpty() && (LibraryFunctionIndex != FunctionIndex);
+
+	if (bNeedToRecreateFunction)
 	{
-		// Find the existing compiled shader in the cache.
-		FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed);
-		Func = Function = GetMetalCompiledShaderCache().Find(Key).Function;
-
-        if (bNeedToRecreateFunction)
-        {
-            Function = MTLFunctionPtr();
-            Func = MTLFunctionPtr();
-            LibraryFunctionIndex = FunctionIndex;
-        }
-
-		if (!Func)
-		{
-            NS::String* Name = (LibraryFunctionIndex != -1) ? (NS::String*)Library->functionNames()->object(LibraryFunctionIndex) : FStringToNSString(GetFunctionName());
-
-			MTL::FunctionDescriptor* Descriptor = MTL::FunctionDescriptor::alloc()->init();
-			Descriptor->setName(Name);
-			if(bCompileToBinary)
-			{
-				Descriptor->setOptions(MTLFunctionOptionCompileToBinary);
-			}
-			
-			if (!bAsync)
-			{
-				NS::Error* Error;
-				Function = NS::TransferPtr(Library->newFunction(Descriptor, &Error));
-				UE_CLOGF(Function.get() == nullptr, LogMetal, Error, "Failed to create function: %ls", *NSStringToFString(Error->description()));
-				UE_CLOGF(Function.get() == nullptr, LogMetal, Fatal, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
-
-				check(Function);
-				GetMetalCompiledShaderCache().Add(Key, Library, Function);
-
-				Func = Function;
-				
-				Descriptor->release();
-			}
-			else
-			{
-				const std::function<void(MTL::Function* pFunction, NS::Error* pError)> Handler = [Key, this](MTL::Function* NewFunction, NS::Error* Error)
-				{
-					UE_CLOGF(NewFunction == nullptr, LogMetal, Error, "Failed to create function: %ls", *NSStringToFString(Error->description()));
-					UE_CLOGF(NewFunction == nullptr, LogMetal, Fatal, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
-
-					GetMetalCompiledShaderCache().Add(Key, Library, NS::RetainPtr(NewFunction));
-				};
-                    
-				NS::Array* FunctionNames = Library->functionNames();
-				check(FunctionNames->count());
-					
-                Library->newFunction(Descriptor, Handler);
-
-				Descriptor->release();
-				
-				return MTLFunctionPtr();
-			}
-		}
+		// Evict any previously cached function for this hash (no-op if absent) since
+		// the requested FunctionIndex has changed and we need to compile a new entry point.
+		Functions.Remove(SpecConstHash);
+		LibraryFunctionIndex = FunctionIndex;
+	}
+	else if (MTLFunctionPtr* Cached = Functions.Find(SpecConstHash))
+	{
+		return *Cached;
+	}
+	else if (MTLFunctionPtr GlobalCached = GetMetalCompiledShaderCache().Find(Key).Function)
+	{
+		Functions.Add(SpecConstHash, GlobalCached);
+		return GlobalCached;
 	}
 
-	check(Func);
-	return Func;
+	// Build the function descriptor, selecting name by index for geometry emulation or by CRC hash otherwise.
+	NS::String* Name = (LibraryFunctionIndex != -1) ? (NS::String*)Library->functionNames()->object(LibraryFunctionIndex) : FStringToNSString(GetFunctionName());
+	MTL::FunctionDescriptor* Descriptor = MTL::FunctionDescriptor::alloc()->init();
+	ON_SCOPE_EXIT { Descriptor->release(); };
+	Descriptor->setName(Name);
+	if (bCompileToBinary)
+	{
+		Descriptor->setOptions(MTLFunctionOptionCompileToBinary);
+	}
+
+	// Set function constant values when specializing.
+	MTL::FunctionConstantValues* ConstantValues = nullptr;
+	if (!SpecConstants.IsEmpty())
+	{
+		ConstantValues = MTL::FunctionConstantValues::alloc()->init();
+		for (int32 i = 0; i < SpecConstants.Num(); ++i)
+		{
+			int32 Value = SpecConstants[i];
+			ConstantValues->setConstantValue(&Value, MTL::DataTypeInt, NS::UInteger(i));
+		}
+		Descriptor->setConstantValues(ConstantValues);
+	}
+	ON_SCOPE_EXIT { if (ConstantValues) { ConstantValues->release(); } };
+
+	auto LogFunctionError = [this](MTL::Function* NewFunction, NS::Error* Error)
+	{
+		UE_CLOGF(NewFunction == nullptr, LogMetal, Error, "Failed to create function: %ls", *NSStringToFString(Error->description()));
+		UE_CLOGF(NewFunction == nullptr, LogMetal, Fatal, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
+	};
+
+	if (bAsync)
+	{
+		const std::function<void(MTL::Function* pFunction, NS::Error* pError)> Handler = [Key, this, LogFunctionError](MTL::Function* NewFunction, NS::Error* Error)
+		{
+			LogFunctionError(NewFunction, Error);
+			GetMetalCompiledShaderCache().Add(Key, Library, NS::RetainPtr(NewFunction));
+		};
+
+		NS::Array* FunctionNames = Library->functionNames();
+		check(FunctionNames->count());
+
+		Library->newFunction(Descriptor, Handler);
+
+		return MTLFunctionPtr();
+	}
+
+	NS::Error* Error = nullptr;
+	MTLFunctionPtr NewFunc = NS::TransferPtr(Library->newFunction(Descriptor, &Error));
+	LogFunctionError(NewFunc.get(), Error);
+	check(NewFunc);
+
+	GetMetalCompiledShaderCache().Add(Key, Library, NewFunc);
+	Functions.Add(SpecConstHash, NewFunc);
+
+	return NewFunc;
 }
