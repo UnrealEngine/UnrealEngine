@@ -815,9 +815,9 @@ FName UDataHierarchyViewModelBase::GetContextMenuName() const
 	return FName(FString(TEXT("HierarchyEditor.") + GetClass()->GetName()));
 }
 
-TSharedRef<FHierarchyDragDropOp> UDataHierarchyViewModelBase::CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item)
+TSharedRef<FHierarchyDragDropOp> UDataHierarchyViewModelBase::CreateDragDropOp(const FDataHierarchyDragDropContext& DragContext)
 {
-	TSharedRef<FHierarchyDragDropOp> DragDropOp = MakeShared<FHierarchyDragDropOp>(Item);
+	TSharedRef<FHierarchyDragDropOp> DragDropOp = MakeShared<FHierarchyDragDropOp>(DragContext);
 	DragDropOp->Construct();
 	return DragDropOp;
 }
@@ -1217,12 +1217,52 @@ TOptional<EItemDropZone> FHierarchyElementViewModel::OnCanRowAcceptDrop(const FD
 {
 	if(TSharedPtr<FHierarchyDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
-		FResultWithUserFeedback Results = CanDropOn(DragDropOp->GetDraggedElement().Pin(), ItemDropZone);
-		if(Results.UserFeedback.IsSet())
+		TArray<FDraggedElementEntry> TopLevelEntries = DragDropOp->GetDragContext().GetTopLevelEntries();
+
+		for(const FDraggedElementEntry& Entry : TopLevelEntries)
 		{
-			DragDropOp->SetDescription(Results.UserFeedback.GetValue());
+			TSharedPtr<FHierarchyElementViewModel> DraggedElement = Entry.Element.Pin();
+			if(!DraggedElement.IsValid())
+			{
+				continue;
+			}
+
+			FResultWithUserFeedback Results = CanDropOn(DraggedElement, ItemDropZone);
+			if(Results == false)
+			{
+				if(Results.UserFeedback.IsSet())
+				{
+					DragDropOp->SetDescription(Results.UserFeedback.GetValue());
+				}
+				return TOptional<EItemDropZone>();
+			}
 		}
-		return Results.bResult ? ItemDropZone : TOptional<EItemDropZone>();
+
+		// All passed -- set a combined description
+		if(TopLevelEntries.Num() == 1)
+		{
+			TSharedPtr<FHierarchyElementViewModel> DraggedElement = TopLevelEntries[0].Element.Pin();
+			FResultWithUserFeedback Results = CanDropOn(DraggedElement, ItemDropZone);
+			if(Results.UserFeedback.IsSet())
+			{
+				DragDropOp->SetDescription(Results.UserFeedback.GetValue());
+			}
+		}
+		else if(TopLevelEntries.Num() > 1)
+		{
+			FText MultiDropDescription;
+			if(TopLevelEntries[0].Element.IsValid() && TopLevelEntries[0].Element.Pin()->IsForHierarchy() == false)
+			{
+				MultiDropDescription = FText::Format(NSLOCTEXT("DataHierarchyEditor", "MultiDropAdd", "Add {0} items to {1}"), TopLevelEntries.Num(), this->ToStringAsText());
+			}
+			else
+			{
+				MultiDropDescription = FText::Format(NSLOCTEXT("DataHierarchyEditor", "MultiDropMove", "Move {0} items to {1}"), TopLevelEntries.Num(), this->ToStringAsText());
+			}
+			DragDropOp->SetDescription(MultiDropDescription);
+		}
+
+		return ItemDropZone;
 	}
 
 	return TOptional<EItemDropZone>();
@@ -1232,7 +1272,20 @@ FReply FHierarchyElementViewModel::OnDroppedOnRow(const FDragDropEvent& DragDrop
 {
 	if(TSharedPtr<FHierarchyDragDropOp> HierarchyDragDropOp = DragDropEvent.GetOperationAs<FHierarchyDragDropOp>())
 	{
-		OnDroppedOn(HierarchyDragDropOp->GetDraggedElement().Pin(), ItemDropZone);
+		TArray<FDraggedElementEntry> TopLevelEntries = HierarchyDragDropOp->GetDragContext().GetTopLevelEntries();
+
+		FScopedTransaction Transaction(LOCTEXT("Transaction_MultiDrop", "Dropped items in the hierarchy"));
+		HierarchyViewModel->GetHierarchyRoot()->Modify();
+
+		for(const FDraggedElementEntry& Entry : TopLevelEntries)
+		{
+			TSharedPtr<FHierarchyElementViewModel> DroppedElement = Entry.Element.Pin();
+			if(DroppedElement.IsValid())
+			{
+				OnDroppedOn(DroppedElement, ItemDropZone);
+			}
+		}
+
 		return FReply::Handled();
 	}
 
@@ -1476,55 +1529,6 @@ FHierarchyElementViewModel::FResultWithUserFeedback FHierarchyElementViewModel::
 void FHierarchyElementViewModel::PropagateOnChildSynced()
 {
 	OnSyncedDelegate.ExecuteIfBound();
-}
-
-FReply FHierarchyElementViewModel::OnDragDetected(const FGeometry& Geometry, const FPointerEvent& PointerEvent,	bool bIsSource)
-{
-	FResultWithUserFeedback CanDragResults = CanDrag();
-	if(CanDragResults == true)
-	{
-		// if the drag is coming from source, we check if any of the hierarchy data already contains that element and we don't start a drag drop in that case
-		if(bIsSource)
-		{
-			TArray<TSharedPtr<FHierarchyElementViewModel>> AllChildren;
-			GetChildrenViewModelsForType<UHierarchyElement, FHierarchyElementViewModel>(AllChildren, true);
-
-			bool bCanDrag = GetHierarchyViewModel()->GetHierarchyRootViewModel()->FindViewModelForChild(GetData()->GetPersistentIdentity(), true) == nullptr;			
-
-			if(bCanDrag)
-			{
-				for(TSharedPtr<FHierarchyElementViewModel>& ChildViewModel : AllChildren)
-				{
-					if(GetHierarchyViewModel()->GetHierarchyRootViewModel()->FindViewModelForChild(ChildViewModel->GetData()->GetPersistentIdentity(), true) != nullptr)
-					{
-						bCanDrag = false;
-						break;
-					}
-				}
-			}
-			
-			if(bCanDrag == false)
-			{
-				return FReply::Unhandled();
-			}
-		}
-		
-		TSharedRef<FHierarchyDragDropOp> HierarchyDragDropOp = HierarchyViewModel->CreateDragDropOp(AsShared());
-		HierarchyDragDropOp->SetFromSourceList(bIsSource);
-
-		return FReply::Handled().BeginDragDrop(HierarchyDragDropOp);			
-	}
-	else
-	{
-		// if we can't drag and have a message, we show it as a slate notification
-		if(CanDragResults.UserFeedback.IsSet())
-		{
-			FNotificationInfo CantDragInfo(CanDragResults.UserFeedback.GetValue());
-			FSlateNotificationManager::Get().AddNotification(CantDragInfo);
-		}
-	}
-		
-	return FReply::Unhandled();
 }
 
 FHierarchyRootViewModel::~FHierarchyRootViewModel()
@@ -2189,9 +2193,49 @@ void UDataHierarchyViewModelBase::NavigateToElementInHierarchy(const TSharedRef<
 	OnNavigateToElementInHierarchyRequestedDelegate.ExecuteIfBound(HierarchyElement);
 }
 
-FHierarchyDragDropOp::FHierarchyDragDropOp(TSharedPtr<FHierarchyElementViewModel> InDraggedElementViewModel) : DraggedElement(InDraggedElementViewModel)
+TArray<FDraggedElementEntry> FDataHierarchyDragDropContext::GetTopLevelEntries() const
 {
-	SetLabel(DraggedElement.Pin()->ToStringAsText());
+	TArray<FDraggedElementEntry> TopLevel;
+	for(const FDraggedElementEntry& Entry : Entries)
+	{
+		if(!Entry.bIsContainedInAnotherDraggedElement)
+		{
+			TopLevel.Add(Entry);
+		}
+	}
+	return TopLevel;
+}
+
+int32 FDataHierarchyDragDropContext::GetTopLevelCount() const
+{
+	int32 Count = 0;
+	for(const FDraggedElementEntry& Entry : Entries)
+	{
+		if(!Entry.bIsContainedInAnotherDraggedElement)
+		{
+			Count++;
+		}
+	}
+	return Count;
+}
+
+FHierarchyDragDropOp::FHierarchyDragDropOp(const FDataHierarchyDragDropContext& InDragContext) : DragContext(InDragContext)
+{
+	TWeakPtr<FHierarchyElementViewModel> Primary = DragContext.GetPrimaryElement();
+	if(Primary.IsValid())
+	{
+		int32 TopLevelCount = DragContext.GetTopLevelCount();
+		FText PrimaryLabel = Primary.Pin()->ToStringAsText();
+
+		if(TopLevelCount > 1)
+		{
+			SetLabel(FText::Format(NSLOCTEXT("DataHierarchyEditor", "MultiDragLabel", "{0} (+{1})"), PrimaryLabel, TopLevelCount - 1));
+		}
+		else
+		{
+			SetLabel(PrimaryLabel);
+		}
+	}
 }
 
 TSharedPtr<SWidget> FHierarchyDragDropOp::GetDefaultDecorator() const
