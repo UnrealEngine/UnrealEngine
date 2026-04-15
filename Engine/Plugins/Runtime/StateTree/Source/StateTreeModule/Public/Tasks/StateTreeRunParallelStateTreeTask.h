@@ -75,10 +75,11 @@ protected:
 	UE_API virtual void TriggerTransitions(FStateTreeExecutionContext& Context) const override;
 	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 
+	UE_API virtual void PostLoad(FStateTreeDataView InstanceDataView) override;
+
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult Compile(UE::StateTree::ICompileNodeContext& Context) override;
 	UE_API virtual void PostEditInstanceDataChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView) override;
-	UE_API virtual void PostLoad(FStateTreeDataView InstanceDataView) override;
 	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	virtual FName GetIconName() const override
 	{
@@ -97,13 +98,21 @@ public:
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	FGameplayTag StateTreeOverrideTag;
 
-	/** If set to true, copy the values of the Instance Data before calling Tick(). */
+	/**
+	 * If set to true, copy the values of the state tree global parameters before calling Tick().
+	 * Only copy if the state tree was not overridden.
+	 * Enable when you have bound properties that you want to update during the execution of the state tree.
+	 */
 	UPROPERTY(EditAnywhere, Category = Parameter)
-	bool bShouldCopyInstanceDataOnTick = false;
+	bool bShouldCopyParametersOnTick = false;
 
-	/** If set to true, copy the values of the Instance Data before calling ExitState(). */
+	/**
+	 * If set to true, copy the values of the state tree global parameters before calling ExitState()
+	 * Only copy if the state tree was not overridden.
+	 * Enable when you have bound properties that you want to update during the execution of the state tree.
+	 */
 	UPROPERTY(EditAnywhere, Category = Parameter)
-	bool bShouldCopyInstanceDataOnExitState = false;
+	bool bShouldCopyParametersOnExitState = false;
 
 protected:
 #if WITH_EDITORONLY_DATA
