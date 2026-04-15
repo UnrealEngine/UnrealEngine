@@ -110,6 +110,7 @@ namespace uba
 		StringView(const TString& str) : data(str.data()), count(u32(str.size())) {}
 
 		tchar operator[](u64 i) const { return data[i]; }
+		tchar Last() { return count ? data[count - 1] : 0; }
 
 		bool IsEmpty() const { return count == 0; }
 		bool StartsWith(StringView str, bool ignoreCase = true) const; // Requires terminated StringViews
@@ -122,12 +123,20 @@ namespace uba
 		bool Equals(const tchar* str, bool ignoreCase = true) const { return uba::Equals(data, str, ignoreCase); } // Requires terminated StringViews
 		bool Equals(StringView str, bool ignoreCase = true) const { return count == str.count && uba::Equals(data, str.data, count, ignoreCase); }
 		StringView GetFileName() const;
-		StringView GetPath() const;
+		StringView GetPath(bool keepLastSlash = false) const;
 		StringView Skip(u32 skipCount) const { return StringView(data + skipCount, count - skipCount); }
+		StringView RemoveSuffix(u32 removeCount) { return StringView(data, count - removeCount); }
 		StringView SubStr(u32 startOffset, u32 length) const { return StringView(data + startOffset, length); }
 
 		TString ToString() const { return TString(data, data + count); }
 
+		bool Parse(u64& out) const;
+		bool Parse(u32& out, u64 offset = 0) const;
+		bool Parse(u16& out, u64 offset = 0) const;
+		bool Parse(bool& out) const;
+		bool Parse(float& out) const;
+		bool Parse(TString& out, u64 offset = 0) const;
+		bool Parse(StringBufferBase& out, u64 offset = 0) const;
 		u32 Parse(char* out, u64 outCapacity) const; // Note, return value contains length + null termination.. zero if failed
 
 		const tchar* data;
@@ -136,6 +145,7 @@ namespace uba
 
 	StringView ToView(const tchar* s);
 	StringView ToView(StringView sv);
+	StringView ToView(StringBufferBase& sb);
 
 	template<typename T, size_t size>
 	constexpr StringView AsView(T (&buffer)[size]) { return StringView(buffer, size-1); }

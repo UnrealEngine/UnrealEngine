@@ -341,7 +341,7 @@ namespace uba
 			SCOPED_FUTEX(m_processEntriesLock, lock);
 			for (auto& entry : m_processEntries)
 			{
-				UBA_ASSERTF(entry.runStatus > RunStatus_Running, TC("Found processes in queue/running state when stopping scheduler."));
+				UBA_ASSERTF(entry.runStatus > RunStatus_Running, TC("Found process in queue/running state when stopping scheduler. (%u)"), u32(entry.runStatus));
 				ProcessLink::DeleteAll(entry.firstDependent);
 				delete entry.info;
 			}
@@ -1298,16 +1298,19 @@ namespace uba
 			return returnEntry(PopFromQueue(m_readyToRunCrossArchAndPlatform));
 		}
 
+		if (!m_maxLocalProcessors)
+			return ~0u;
+
 		auto getEntry = [&](float weightLeft)
 			{
 				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunLocal)) // Check local only first
 					if (entry->info->weight <= weightLeft)
 						return PopFromQueue(m_readyToRunLocal);
-				if (!m_forceRemote || (!m_hadRemoteRequest && m_hadCrossSystemRequest)) // If force remote but we've had cross system requests we let local machine pop non-cross system queue
+				if (!m_forceRemote || (!m_hadMatchingSystemRequest && m_hadCrossSystemRequest)) // If force remote but we've had cross system requests we let local machine pop non-cross system queue
 					if (ProcessEntry* entry = PeekFromQueue(m_readyToRunRemote))
 						if (entry->info->weight <= weightLeft)
 							return PopFromQueue(m_readyToRunRemote);
-				if (m_forceRemote && (!m_hadRemoteRequest || m_hadCrossSystemRequest))
+				if (m_forceRemote && (m_hadMatchingSystemRequest || m_hadCrossSystemRequest))
 					return ~0u;
 				if (ProcessEntry* entry = PeekFromQueue(m_readyToRunCrossArchitecture))
 					if (entry->info->weight <= weightLeft)
@@ -1586,10 +1589,12 @@ namespace uba
 			SCOPED_FUTEX(m_processEntriesLock, lock);
 
 			if (!isLocal)
-				m_hadRemoteRequest = true;
-			if (isCrossArchitecture || isCrossPlatform)
-				m_hadCrossSystemRequest = true;
-
+			{
+				if (isCrossArchitecture || isCrossPlatform)
+					m_hadCrossSystemRequest = true;
+				else
+					m_hadMatchingSystemRequest = true;
+			}
 			bool shouldSleep;
 			u32 indexToRun = PopProcessNoLock(isLocal, isCrossArchitecture, isCrossPlatform, prevStatus, false, shouldSleep);
 			if (indexToRun == ~0u)

@@ -68,6 +68,8 @@ namespace uba
 			first->ev.Set();
 		}
 
+		u32 GetMaxCount() const { return m_maxCount; }
+
 	private:
 		Futex m_lock;
 		BottleneckTicket* m_first = nullptr;

@@ -13,10 +13,10 @@ namespace uba
 		LogWriter& logWriter;
 		NetworkBackend& networkBackend;
 		const tchar* rootDir = nullptr;
-		const tchar* host = nullptr;
-		u16 port = 0;
-		const tchar* zone = nullptr;
-		u32 maxProcessorCount = 0;
+		const tchar* host = TC("localhost");
+		u16 port = DefaultPort;
+		const tchar* zone = TC("");
+		u32 maxProcessorCount = ~0u;
 		u32 index = 0;
 		bool createSession = true;
 		bool addDirSuffix = true;

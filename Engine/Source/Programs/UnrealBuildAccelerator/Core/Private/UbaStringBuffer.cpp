@@ -391,74 +391,42 @@ namespace uba
 
 	bool StringBufferBase::Parse(u64& out) const
 	{
-		return uba::Parse(out, data, count);
+		return ToView(*this).Parse(out);
 	}
 
 	bool StringBufferBase::Parse(u32& out, u64 offset) const
 	{
-		if (count <= offset)
-			return false;
-		#if PLATFORM_WINDOWS
-		out = wcstoul(data + offset, nullptr, 10);
-		#else
-		out = strtoul(data + offset, nullptr, 10);
-		#endif
-		return out != 0 || Equals(TCV("0"));
+		return ToView(*this).Parse(out, offset);
 	}
 
 	bool StringBufferBase::Parse(u16& out, u64 offset) const
 	{
-		u32 temp;
-		if (!Parse(temp, offset))
-			return false;
-		if (temp > 65535)
-			return false;
-		out = u16(temp);
-		return true;
+		return ToView(*this).Parse(out, offset);
 	}
 
 	bool StringBufferBase::Parse(bool& out) const
 	{
-		if (Equals(TCV("true")) || Equals(TCV("1")))
-		{
-			out = true;
-			return true;
-		}
-		if (Equals(TCV("false")) || Equals(TCV("0")))
-		{
-			out = false;
-			return true;
-		}
-		return false;
+		return ToView(*this).Parse(out);
 	}
 
 	bool StringBufferBase::Parse(float& out) const
 	{
-		if (!count)
-			return false;
-		#if PLATFORM_WINDOWS
-		out = wcstof(data, nullptr);
-		#else
-		out = strtof(data, nullptr);
-		#endif
-		return out != 0 || Equals(TCV("0"));
+		return ToView(*this).Parse(out);
 	}
 
 	bool StringBufferBase::Parse(TString& out, u64 offset) const
 	{
-		out.append(data + offset, count - offset);
-		return true;
+		return ToView(*this).Parse(out, offset);
 	}
 
 	bool StringBufferBase::Parse(StringBufferBase& out, u64 offset) const
 	{
-		out.Append(data + offset, count - offset);
-		return true;
+		return ToView(*this).Parse(out, offset);
 	}
 
 	u32 StringBufferBase::Parse(char* out, u64 outCapacity) const
 	{
-		return StringView(*this).Parse(out, outCapacity);
+		return ToView(*this).Parse(out, outCapacity);
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -495,13 +463,80 @@ namespace uba
 		return *this;
 	}
 
-	StringView StringView::GetPath() const
+	StringView StringView::GetPath(bool keepLastSlash) const
 	{
 		if (count)
 			for (const tchar* i=data+count-1, *e=data; i!=e; --i)
 				if (*i == PathSeparator)
-					return StringView(data, u32(i-data));
+					return StringView(data, u32(i-data) + u32(keepLastSlash));
 		return {};
+	}
+
+	bool StringView::Parse(u64& out) const
+	{
+		return uba::Parse(out, data, count);
+	}
+
+	bool StringView::Parse(u32& out, u64 offset) const
+	{
+		if (count <= offset)
+			return false;
+		#if PLATFORM_WINDOWS
+		out = wcstoul(data + offset, nullptr, 10);
+		#else
+		out = strtoul(data + offset, nullptr, 10);
+		#endif
+		return out != 0 || Equals(TCV("0"));
+	}
+
+	bool StringView::Parse(u16& out, u64 offset) const
+	{
+		u32 temp;
+		if (!Parse(temp, offset))
+			return false;
+		if (temp > 65535)
+			return false;
+		out = u16(temp);
+		return true;
+	}
+
+	bool StringView::Parse(bool& out) const
+	{
+		if (Equals(TCV("true")) || Equals(TCV("1")))
+		{
+			out = true;
+			return true;
+		}
+		if (Equals(TCV("false")) || Equals(TCV("0")))
+		{
+			out = false;
+			return true;
+		}
+		return false;
+	}
+
+	bool StringView::Parse(float& out) const
+	{
+		if (!count)
+			return false;
+		#if PLATFORM_WINDOWS
+		out = wcstof(data, nullptr);
+		#else
+		out = strtof(data, nullptr);
+		#endif
+		return out != 0 || Equals(TCV("0"));
+	}
+
+	bool StringView::Parse(TString& out, u64 offset) const
+	{
+		out.append(data + offset, count - offset);
+		return true;
+	}
+
+	bool StringView::Parse(StringBufferBase& out, u64 offset) const
+	{
+		out.Append(data + offset, count - offset);
+		return true;
 	}
 
 	u32 StringView::Parse(char* out, u64 outCapacity) const
@@ -527,6 +562,11 @@ namespace uba
 	StringView ToView(StringView sv)
 	{
 		return sv;
+	}
+
+	StringView ToView(StringBufferBase& sb)
+	{
+		return StringView(sb);
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
