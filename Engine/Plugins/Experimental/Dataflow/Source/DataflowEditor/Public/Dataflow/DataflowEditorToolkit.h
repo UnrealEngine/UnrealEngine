@@ -39,6 +39,7 @@ class SGraphEditor;
 class SDataflowSimulationTimeline;
 struct FDataflowPath;
 class FDataflowSimulationBinding;
+class UDataflowPropertyGizmoManager;
 
 enum class EDataflowEditorEvaluationMode : uint8;
 
@@ -147,6 +148,8 @@ public:
 	void FindAllVariableNodeInGraph(UEdGraph* EdGraph, FName VariableName, TArray<UDataflowEdNode*>& OutEdNodes);
 
 	UE_API const FString& GetDebugDrawOverlayString() const;
+
+	UE_API void OnConstructionViewModeChanged(const UE::Dataflow::IDataflowConstructionViewMode* NewConstructionViewMode);
 	
 	UE_API void OnDataflowAssetChanged();
 
@@ -250,6 +253,8 @@ private:
 	UE_API virtual AssetEditorViewportFactoryFunction GetViewportDelegate() override;
 	UE_API virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
 	UE_API virtual void CreateEditorModeManager() override;
+
+	UE_API void UpdateGizmos();
 
 	// FNotifyHook
 	UE_API virtual void NotifyPreChange(class FEditPropertyChain* PropertyAboutToChange) override;
@@ -401,9 +406,12 @@ private:
 
 	FDelegateHandle OnContextLogDelegateHandle;
 
-	// The currently selected set of dataflow nodes. 
+	// The currently selected set of dataflow nodes.
 	TSet<TObjectPtr<UDataflowEdNode>> SelectedDataflowNodes;
 	TSet<TObjectPtr<UEdGraphNode_Comment>> SelectedComments;
+
+	/** Manages viewport gizmos for GizmoType-annotated properties on the currently selected node. */
+	TObjectPtr<UDataflowPropertyGizmoManager> PropertyGizmoManager;
 
 	/** Pointer to the construction viewport scene. Note this is an alias of ObjectScene in FBaseCharacterFXEditorToolkit but with the specific type */
 	TSharedPtr<FDataflowConstructionScene> ConstructionScene;
