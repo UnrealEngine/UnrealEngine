@@ -232,6 +232,7 @@ private:
 	bool bAllowTearing = true;
 	bool bNeedSwapChain = false;
 	bool bLastFramePresented = true;
+	bool bResizeInProgress = false;
 
 	uint32 CheckedPresentFailureCounter = 0;
 

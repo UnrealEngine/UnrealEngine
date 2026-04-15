@@ -277,6 +277,17 @@ void FD3D12Viewport::InitializeBackBufferArrays()
 
 void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen, EPixelFormat PreferredPixelFormat)
 {
+	if (bResizeInProgress)
+	{
+		return;
+	}
+
+	bResizeInProgress = true;
+	ON_SCOPE_EXIT
+	{
+		bResizeInProgress = false;
+	};
+
 	FD3D12Adapter* Adapter = GetParentAdapter();
 
 #if !UE_BUILD_SHIPPING
