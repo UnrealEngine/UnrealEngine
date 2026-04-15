@@ -2562,11 +2562,6 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	}
 #endif // !(UE_BUILD_SHIPPING) || ENABLE_PGO_PROFILE
 
-	if (GetDerivedDataCache())
-	{
-		GetDerivedDataCacheRef().NotifyBootComplete();
-	}
-	
 	// register the engine with the travel and network failure broadcasts
 	// games can override these to provide proper behavior in each error case
 	OnTravelFailure().AddUObject(this, &UEngine::HandleTravelFailure);

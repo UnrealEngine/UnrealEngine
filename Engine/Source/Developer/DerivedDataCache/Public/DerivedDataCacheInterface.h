@@ -215,14 +215,10 @@ public:
 	// System Interface
 	//--------------------
 
-	/**
-	 * Notify the system that the boot process is complete and so we can write the boot cache and get rid of it
-	 */
-	virtual void NotifyBootComplete() = 0;
+	UE_DEPRECATED(5.8, "The cache no longer uses this internally.")
+	void NotifyBootComplete() {}
 
-	/**
-	 * Adds or subtracts a number from the thread safe counter which tracks outstanding async requests. This is used to ensure everything is complete prior to shutdown.
-	 */
+	UE_DEPRECATED(5.8, "The cache tracks its async operations internally. External modifications are no longer supported.")
 	virtual void AddToAsyncCompletionCounter(int32 Addend) = 0;
 
 	/**
@@ -235,14 +231,10 @@ public:
 	 */
 	virtual void WaitForQuiescence(bool bShutdown = false) = 0;
 
-	/**
-	 * Retrieve the directories used by the DDC
-	 */
-	virtual void GetDirectories(TArray<FString>& OutResults) = 0;
+	UE_DEPRECATED(5.8, "Querying cache directories is no longer supported.")
+	void GetDirectories(TArray<FString>& OutResults) {}
 
-	/**
-	* Retrieve whether a Shared DDC is being used
-	*/
+	UE_DEPRECATED(5.8, "Querying whether a shared cache is being used is no longer supported.")
 	virtual bool GetUsingSharedDDC() const = 0;
 
 	/**
@@ -288,18 +280,18 @@ public:
 	// Notification Interface
 	//-----------------------
 
-	enum EDDCNotification
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+
+	enum UE_DEPRECATED(5.8, "Notifications from the cache are no longer supported.") EDDCNotification
 	{
 		// DDC performance notification generated when not using a shared cache
 		SharedDDCPerformanceNotification
 	};
 
+	using FOnDDCNotification UE_DEPRECATED(5.8, "Notifications from the cache are no longer supported.") = TMulticastDelegate<void (EDDCNotification)>;
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDDCNotification, EDDCNotification);
-
-	/**
-	* Retrieve the event delegate for cache put notifications
-	*/
+	UE_DEPRECATED(5.8, "Notifications from the cache are no longer supported.")
 	virtual FOnDDCNotification& GetDDCNotificationEvent() = 0;
 
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 };
