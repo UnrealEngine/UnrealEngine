@@ -3,6 +3,7 @@
 #include "Item/MetaHumanCrowdGroomEditorPipeline.h"
 
 #include "Item/MetaHumanCrowdGroomPipeline.h"
+#include "Item/MetaHumanMaterialPipelineCommon.h"
 #include "MetaHumanCrowdEditorLog.h"
 #include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanWardrobeItem.h"
@@ -1009,6 +1010,15 @@ UMetaHumanCrowdGroomEditorPipeline::UMetaHumanCrowdGroomEditorPipeline()
 
 UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Params) const
 {
+	const UMetaHumanCrowdGroomPipeline* RuntimePipeline = Cast<UMetaHumanCrowdGroomPipeline>(GetRuntimePipeline());
+
+	if (!RuntimePipeline)
+	{
+		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Runtime pipeline for item {ItemPath} must be a UMetaHumanCrowdGroomPipeline", Params.ItemPath.ToDebugString());
+
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
+	}
+
 	if (!Params.BuildInput.GetPtr<FMetaHumanCrowdGroomBuildInput>())
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Build input not provided to Crowd Groom pipeline during build");
@@ -1119,6 +1129,14 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 
 				GroomBuildOutput.ItemToGroomData.Emplace(FitPair.Key, CardSkelMesh);
 				GroomBuiltData.Metadata.Emplace(CardSkelMesh, GroomBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Groom_{0}"), { FitPair.Value.TargetMesh->GetName() }));
+
+				UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
+					{},
+					RuntimePipeline->RuntimeMaterialParameters,
+					CardSkelMesh->GetMaterials().Num(),
+					UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(CardSkelMesh->GetMaterials()),
+					UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(CardSkelMesh->GetMaterials()),
+					GroomBuiltData.AssemblyParameters);
 
 				// The fitted groom mesh was fetched from the DDC, so this iteration is done.
 				continue;
@@ -1333,6 +1351,14 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 		// Try to keep the asset name short by leaving the groom name out of it, since the 
 		// groom name is already part of the folder path.
 		GroomBuiltData.Metadata.Emplace(CardSkelMesh, GroomBuiltData.DefaultUnpackSubfolder, FString::Format(TEXT("SKM_Groom_{0}"), { Job.TargetMesh->GetName() }));
+
+		UE::MetaHuman::MaterialUtils::GenerateAssemblyParameters(
+			{},
+			RuntimePipeline->RuntimeMaterialParameters,
+			CardSkelMesh->GetMaterials().Num(),
+			UE::MetaHuman::MaterialUtils::MakeFetchSlotNameDelegate(CardSkelMesh->GetMaterials()),
+			UE::MetaHuman::MaterialUtils::MakeFetchSlotMaterialDelegate(CardSkelMesh->GetMaterials()),
+			GroomBuiltData.AssemblyParameters);
 	}
 
 	return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
