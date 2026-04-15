@@ -244,6 +244,25 @@ void GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMipChainPara
 
 
 
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSSSGlobalParameters, "FSSSGlobals");
+
+TRDGUniformBufferRef<FSSSGlobalParameters> GetDefaultFSSSGlobalParameters(FRDGBuilder& GraphBuilder)
+{
+	FSSSGlobalParameters* FSSSGlobals = GraphBuilder.AllocParameters<FSSSGlobalParameters>();
+
+	FSSSGlobals->HalfResDepthMinMaxCoord = FIntVector4::ZeroValue;
+	FSSSGlobals->TexelCoordToUVs = FVector2f::One();
+	FSSSGlobals->FullResToFogResScale = 1.0f;
+	FSSSGlobals->FSSSSpreadScale = 1.0f;
+
+	FSSSGlobals->FogSeparateCompositionTexture0 = GSystemTextures.GetBlackDummy(GraphBuilder);
+	FSSSGlobals->FogSeparateCompositionTexture1 = GSystemTextures.GetBlackDummy(GraphBuilder);
+	FSSSGlobals->FogSeparateCompositionTexture0Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
+	FSSSGlobals->FogSeparateCompositionTexture1Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
+
+	return GraphBuilder.CreateUniformBuffer(FSSSGlobals);
+}
+
 
 class FUpsampleHalfResTexturePS : public FGlobalShader
 {
@@ -254,16 +273,7 @@ class FUpsampleHalfResTexturePS : public FGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<FUpsampleFullResolution>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(FIntVector4, HalfResDepthMinMaxCoord)
-		SHADER_PARAMETER(FVector2f, TexelCoordToUVs)
-		SHADER_PARAMETER(float, FullResToFogResScale)
-		SHADER_PARAMETER(float, FSSSSpreadScale)
-
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HalfResolutionSourceTexture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, HalfResolutionSourceSampler)
-
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HalfResolutionSource2Texture)
-		SHADER_PARAMETER_SAMPLER(SamplerState, HalfResolutionSource2Sampler)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSSSGlobalParameters, FSSSGlobals)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HalfResDepthTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, HalfResDepthSampler)
@@ -357,25 +367,28 @@ void UpsampleFogSeparateCompositionTextureForView(
 	const FVector2f SourceTextureResolution = FVector2f(FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.Extent.X, FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.Extent.Y);
 	const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
 
-	PassParameters->HalfResDepthMinMaxCoord = FIntVector4(HalfResViewRect.Min.X, HalfResViewRect.Min.Y, HalfResViewRect.Max.X, HalfResViewRect.Max.Y);
+	// Create global shader parameters for fog composition
+	FSSSGlobalParameters* FSSSGlobals = GraphBuilder.AllocParameters<FSSSGlobalParameters>();
+	FSSSGlobals->HalfResDepthMinMaxCoord = FIntVector4(HalfResViewRect.Min.X, HalfResViewRect.Min.Y, HalfResViewRect.Max.X, HalfResViewRect.Max.Y);
 
 	const FVector2f TextureFullResolution = FVector2f(FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.Extent);
 	const FVector2f TextureViewResolution = FVector2f(View.ViewRect.Size());
-	PassParameters->TexelCoordToUVs = (TextureViewResolution / TextureFullResolution) / TextureFullResolution;
-	
-	PassParameters->FullResToFogResScale = 1.0f / float(ResolutionDivider);
-	PassParameters->FSSSSpreadScale = bSceneRequestsFSSS ? FogInfo.FSSSSpreadScale : 0.0f; // Spread of 0 if FSSS is not enabled and mip chain not generated.
+	FSSSGlobals->TexelCoordToUVs = (TextureViewResolution / TextureFullResolution) / TextureFullResolution;
+
+	FSSSGlobals->FullResToFogResScale = 1.0f / float(ResolutionDivider);
+	FSSSGlobals->FSSSSpreadScale = bSceneRequestsFSSS ? FogInfo.FSSSSpreadScale : 0.0f; // Spread of 0 if FSSS is not enabled and mip chain not generated.
+	FSSSGlobals->FogSeparateCompositionTexture0 = FogSeparateCompositionViewResources.FogSeparateCompositionTexture0;
+	FSSSGlobals->FogSeparateCompositionTexture1 = FogSeparateCompositionViewResources.FogSeparateCompositionTexture1;
+	FSSSGlobals->FogSeparateCompositionTexture0Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
+	FSSSGlobals->FogSeparateCompositionTexture1Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
+
+	FogSeparateCompositionViewResources.FSSSGlobalsUniformBuffer = GraphBuilder.CreateUniformBuffer(FSSSGlobals);
+	PassParameters->FSSSGlobals = FogSeparateCompositionViewResources.FSSSGlobalsUniformBuffer;
 
 	PassParameters->HalfResDepthTexture = SceneTextures.DitheredHalfResDepth;
 	PassParameters->HalfResDepthSampler = TStaticSamplerState<SF_Point>::GetRHI();
 	PassParameters->FullResDepthTexture = SceneTextures.Depth.Resolve;
 	PassParameters->FullResDepthSampler = TStaticSamplerState<SF_Point>::GetRHI();
-
-	PassParameters->HalfResolutionSourceTexture = FogSeparateCompositionViewResources.FogSeparateCompositionTexture0;
-	PassParameters->HalfResolutionSourceSampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
-
-	PassParameters->HalfResolutionSource2Texture = FogSeparateCompositionViewResources.FogSeparateCompositionTexture1;
-	PassParameters->HalfResolutionSource2Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
 
 	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 

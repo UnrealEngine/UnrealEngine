@@ -58,8 +58,6 @@ void DownsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 
 
 
-
-
 #ifdef UPSAMPLECOLORCS
 
 int SrcMipLevel;
@@ -101,69 +99,28 @@ void UpsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 
 
 
+
+
 #ifdef HALFRESOLUTIONUPSAMPLERPS
 
-int4 HalfResDepthMinMaxCoord;			// min and max of depth inside the hald res buffer were many views lives.
-float2 TexelCoordToUVs;					// Convert a texel to UVs according to view resolution and texture resolution.
+#include "FogSeparateComposition.ush"
 
-float FSSSSpreadScale;
-float FullResToFogResScale; // either 1 for full or 0.5 for half resolution
-
-Texture2D<float4> HalfResolutionSourceTexture;
-SamplerState HalfResolutionSourceSampler;
-
-Texture2D<float> HalfResolutionSource2Texture;
-SamplerState HalfResolutionSource2Sampler;
-
-
+#if !PERMUTATION_UPSAMPLE_FULL_RESOLUTION
 Texture2D<float> HalfResDepthTexture;
 SamplerState HalfResDepthSampler;
-
 Texture2D<float> FullResDepthTexture;
 SamplerState FullResDepthSampler;
-
-float4 CombineSourceTextures(float4 SourceTextureColor, float SourceTextureColor2)
-{
-	return float4(SourceTextureColor.rgb, SourceTextureColor2);
-}
+#endif
 
 void HalfResolutionUpsamplerPS(
 	float4 SvPosition : SV_POSITION,
 	out float4 OutColor : SV_Target0)
 {
-	float4 SourceTextureColor = 0;
-	float SourceTextureColor2 = 0;
-
 #if PERMUTATION_UPSAMPLE_FULL_RESOLUTION
 
 	float2 FullResLocalCoord = SvPosition.xy - View.ViewRectMinAndSize.xy;
-	SourceTextureColor = HalfResolutionSourceTexture[FullResLocalCoord];
 
-	const float W = SourceTextureColor.a;
-	if (W <= 0.0f)
-	{
-		// Such value will lead to no difference when upsampling
-		OutColor = 0.0;
-		clip(-1);
-		return;
-	}
-
-	SourceTextureColor2 = HalfResolutionSource2Texture[FullResLocalCoord].r;
-
-	if (false)
-	{
-		OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
-	}
-	else
-	{
-		const float Mip = max(0.0, FSSSSpreadScale * log2(W / 2));
-
-		// This is a custom fade based on W for the clip above to note cause discontinuity.
-		const float FadeBasedOnW = saturate(W);
-
-		SourceTextureColor = HalfResolutionSourceTexture.SampleLevel(HalfResolutionSourceSampler, FullResLocalCoord * TexelCoordToUVs, Mip).rgba * FadeBasedOnW;
-		OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
-	}
+	OutColor = FSSSFullResolutionSample(FullResLocalCoord);
 
 #else // PERMUTATION_UPSAMPLE_FULL_RESOLUTION
 
@@ -171,15 +128,19 @@ void HalfResolutionUpsamplerPS(
 
 	float2 FullResLocalCoord = SvPosition.xy - View.ViewRectMinAndSize.xy;
 
-	float2 HalfResLocalCoord = FullResLocalCoord * FullResToFogResScale;
+	float2 HalfResLocalCoord = FullResLocalCoord * FSSSGlobals.FullResToFogResScale;
 
 	// Debug raw buffer
 #if 0
-	SourceTextureColor = HalfResolutionSourceTexture[HalfResLocalCoord].rgba;
-	SourceTextureColor2 = HalfResolutionSource2Texture[HalfResLocalCoord].r;
-	OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
+	SourceTextureColor = FSSSGlobals.FogSeparateCompositionTexture0[HalfResLocalCoord].rgba;
+	SourceTextureColor2 = FSSSGlobals.FogSeparateCompositionTexture1[HalfResLocalCoord].r;
+	OutColor = FSSSCombineSourceTextures(SourceTextureColor, SourceTextureColor2);
 	return;
 #endif
+
+	float4 SourceTextureColor = 0;
+	float SourceTextureColor2 = 0;
+
 
 	int2 HalfResLocalCoordI = int2(HalfResLocalCoord);
 	const int OffsetX = (frac(HalfResLocalCoord.x) > 0.5f ? 1 : -1);
@@ -191,10 +152,10 @@ void HalfResolutionUpsamplerPS(
 
 	// TODO try GatherRed, but need to make sure UV fetch the 4 valid texel
 	float4 HalfResDepths;
-	HalfResDepths.x = ConvertFromDeviceZ(HalfResDepthTexture[clamp(HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI							, HalfResDepthMinMaxCoord.xy, HalfResDepthMinMaxCoord.zw)]);
-	HalfResDepths.y = ConvertFromDeviceZ(HalfResDepthTexture[clamp(HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI + int2(OffsetX,	0)		, HalfResDepthMinMaxCoord.xy, HalfResDepthMinMaxCoord.zw)]);
-	HalfResDepths.z = ConvertFromDeviceZ(HalfResDepthTexture[clamp(HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI + int2(OffsetX,	OffsetY), HalfResDepthMinMaxCoord.xy, HalfResDepthMinMaxCoord.zw)]);
-	HalfResDepths.w = ConvertFromDeviceZ(HalfResDepthTexture[clamp(HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI + int2(0,		OffsetY), HalfResDepthMinMaxCoord.xy, HalfResDepthMinMaxCoord.zw)]);
+	HalfResDepths.x = ConvertFromDeviceZ(HalfResDepthTexture[clamp(FSSSGlobals.HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI							, FSSSGlobals.HalfResDepthMinMaxCoord.xy, FSSSGlobals.HalfResDepthMinMaxCoord.zw)]);
+	HalfResDepths.y = ConvertFromDeviceZ(HalfResDepthTexture[clamp(FSSSGlobals.HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI + int2(OffsetX,	0)		, FSSSGlobals.HalfResDepthMinMaxCoord.xy, FSSSGlobals.HalfResDepthMinMaxCoord.zw)]);
+	HalfResDepths.z = ConvertFromDeviceZ(HalfResDepthTexture[clamp(FSSSGlobals.HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI + int2(OffsetX,	OffsetY), FSSSGlobals.HalfResDepthMinMaxCoord.xy, FSSSGlobals.HalfResDepthMinMaxCoord.zw)]);
+	HalfResDepths.w = ConvertFromDeviceZ(HalfResDepthTexture[clamp(FSSSGlobals.HalfResDepthMinMaxCoord.xy + HalfResLocalCoordI + int2(0,		OffsetY), FSSSGlobals.HalfResDepthMinMaxCoord.xy, FSSSGlobals.HalfResDepthMinMaxCoord.zw)]);
 
 	float4 DeltaDepths = abs(HalfResDepths - FullResDepth.xxxx);
 
@@ -232,18 +193,18 @@ void HalfResolutionUpsamplerPS(
 			UpsamplingCoord = HalfResLocalCoordI + int2(0,			OffsetY);
 		}
 
-		SourceTextureColor = HalfResolutionSourceTexture[UpsamplingCoord].rgba;
-		SourceTextureColor2 = HalfResolutionSource2Texture[UpsamplingCoord].r;
-		OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
+		SourceTextureColor = FSSSGlobals.FogSeparateCompositionTexture0[UpsamplingCoord].rgba;
+		SourceTextureColor2 = FSSSGlobals.FogSeparateCompositionTexture1[UpsamplingCoord].r;
+		OutColor = FSSSCombineSourceTextures(SourceTextureColor, SourceTextureColor2);
 		return;
 		//HalfResLocalCoord = UpsamplingCoord;
 	}
 
 
 
-	SourceTextureColor = HalfResolutionSourceTexture.SampleLevel(HalfResolutionSourceSampler, HalfResLocalCoord * TexelCoordToUVs, 0).rgba;
-	SourceTextureColor2 = HalfResolutionSource2Texture.SampleLevel(HalfResolutionSource2Sampler, HalfResLocalCoord * TexelCoordToUVs, 0).r;
-	OutColor = CombineSourceTextures(SourceTextureColor, SourceTextureColor2);
+	SourceTextureColor = FSSSGlobals.FogSeparateCompositionTexture0.SampleLevel(FSSSGlobals.FogSeparateCompositionTexture0Sampler, HalfResLocalCoord * FSSSGlobals.TexelCoordToUVs, 0).rgba;
+	SourceTextureColor2 = FSSSGlobals.FogSeparateCompositionTexture1.SampleLevel(FSSSGlobals.FogSeparateCompositionTexture1Sampler, HalfResLocalCoord * FSSSGlobals.TexelCoordToUVs, 0).r;
+	OutColor = FSSSCombineSourceTextures(SourceTextureColor, SourceTextureColor2);
 
 
 

@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+	FogSeparateComposition.ush: Common code for composing fog from separate composition textures
+	This code can be used by multiple passes (fog upsampling and cloud composition) to apply
+	fog textures onto the scene.
+=============================================================================*/
+
+#pragma once
+
+
+
+float4 FSSSCombineSourceTextures(float4 SourceTextureColor, float SourceTextureColor2)
+{
+	return float4(SourceTextureColor.rgb, SourceTextureColor2);
+}
+
+float4 FSSSFullResolutionSample(float2 FullResLocalCoord)
+{
+	float4 SourceTextureColor = 0;
+	float SourceTextureColor2 = 0;
+
+	SourceTextureColor = FSSSGlobals.FogSeparateCompositionTexture0[FullResLocalCoord];
+
+	const float W = SourceTextureColor.a;
+	if (W <= 0.0f)
+	{
+		clip(-1);
+		// Such value will lead to no difference when upsampling
+		return 0.0f;
+	}
+
+	SourceTextureColor2 = FSSSGlobals.FogSeparateCompositionTexture1[FullResLocalCoord].r;
+
+	const float Mip = max(0.0, FSSSGlobals.FSSSSpreadScale * log2(W / 2));
+
+	// This is a custom fade based on W for the clip above to note cause discontinuity.
+	const float FadeBasedOnW = saturate(W);
+
+	SourceTextureColor = FSSSGlobals.FogSeparateCompositionTexture0.SampleLevel(FSSSGlobals.FogSeparateCompositionTexture0Sampler, FullResLocalCoord * FSSSGlobals.TexelCoordToUVs, Mip).rgba * FadeBasedOnW;
+	return FSSSCombineSourceTextures(SourceTextureColor, SourceTextureColor2);
+}
+
+
