@@ -1,8 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="..\Shared\UnrealEngine.csproj.props" />
 
+  <!-- When cross-publishing for linux-x64 on a Windows agent, RuntimeIdentifier starts with 'linux';
+       in that case use the plain net10.0 TFM without WindowsForms so the published assembly does not
+       require Microsoft.WindowsDesktop.App (which does not exist on Linux). -->
   <Choose>
-    <When Condition="'$(IsWindows)' == 'true'">
+    <When Condition="'$(IsWindows)' == 'true' And !$(RuntimeIdentifier.StartsWith('linux'))">
       <PropertyGroup>
         <TargetFramework>net10.0-windows</TargetFramework>
         <UseWindowsForms>true</UseWindowsForms>
