@@ -385,6 +385,10 @@ namespace MedialAxis
 		// When SelectRootMethod is FarthestInDirection, the direction to use
 		FVector3d RootSelectionDirection = -FVector3d::UnitZ();
 
+		// If set, always add a top-level root bone at this position (not corresponding to a medial skeleton cluster)
+		// Note: When MergeDisconnectedMethod==AddTopLevelRoot, this will also be used as that top level root bone.
+		TOptional<FVector3d> CustomRootPosition;
+
 		/**
 		 * Remap a medial skeleton to a hierarchical skeleton suitable for using in a URefSkeleton for animation
 		 * Note the indices of the hierarchical skeleton bones will be remapped from the medial skeleton, because URefSkeleton requires that parent bone indices be smaller than child bone indices

@@ -90,16 +90,24 @@ private:
 	EDataflowMedialSkeletonConversionSelectRootMethod SelectRootMethod = EDataflowMedialSkeletonConversionSelectRootMethod::ArrayOrder;
 
 	/** When SelectRootMethod is ClosestToPoint, find the closest cluster to this point */
-	UPROPERTY(EditAnywhere, Category = "Options", meta = (EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::ClosestToPoint"))
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::ClosestToPoint"))
 	FVector RootSelectionPoint = FVector::ZeroVector;
 
 	/** When SelectRootMethod is FarthestInDirection, the direction to search along */
-	UPROPERTY(EditAnywhere, Category = "Options", meta = (EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::FarthestInDirection"))
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::FarthestInDirection"))
 	FVector RootSelectionDirection = FVector(0, 0, -1);
 
 	/** If non-negative, the index of the medial axis cluster (sphere) to use as the root of the Skeleton */
 	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput))
 	int32 RootClusterIndex = INDEX_NONE;
+
+	/** If true, add an extra root bone at CustomAnimationRootPosition, unrelated to any medial skeleton cluster */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput))
+	bool bAddCustomAnimationRoot = false;
+
+	/** The world-space position for the custom root bone. Only used when bAddCustomAnimationRoot is true. */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, EditCondition = "bAddCustomAnimationRoot"))
+	FVector CustomAnimationRootPosition = FVector::ZeroVector;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
@@ -173,16 +181,24 @@ private:
 	EDataflowMedialSkeletonConversionSelectRootMethod SelectRootMethod = EDataflowMedialSkeletonConversionSelectRootMethod::ArrayOrder;
 
 	/** When SelectRootMethod is ClosestToPoint, find the closest cluster to this point */
-	UPROPERTY(EditAnywhere, Category = "Options", meta = (EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::ClosestToPoint"))
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::ClosestToPoint"))
 	FVector RootSelectionPoint = FVector::ZeroVector;
 
 	/** When SelectRootMethod is FarthestInDirection, the direction to search along */
-	UPROPERTY(EditAnywhere, Category = "Options", meta = (EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::FarthestInDirection"))
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, EditCondition = "SelectRootMethod == EDataflowMedialSkeletonConversionSelectRootMethod::FarthestInDirection"))
 	FVector RootSelectionDirection = FVector(0, 0, -1);
 
 	/** If non-negative, the index of the medial axis cluster (sphere) to use as the root of the Skeleton */
 	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput))
 	int32 RootClusterIndex = INDEX_NONE;
+
+	/** If true, add an extra root bone at CustomAnimationRootPosition. In constrained binding, this bone will not receive skin weights from clustered vertices. */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput))
+	bool bAddCustomAnimationRoot = false;
+
+	/** The world-space position for the custom root bone. Only used when bAddCustomAnimationRoot is true. */
+	UPROPERTY(EditAnywhere, Category = "Options", meta = (DataflowInput, EditCondition = "bAddCustomAnimationRoot"))
+	FVector CustomAnimationRootPosition = FVector::ZeroVector;
 
 	/** Binding method to use for skin weights */
 	UPROPERTY(EditAnywhere, Category = "Binding")

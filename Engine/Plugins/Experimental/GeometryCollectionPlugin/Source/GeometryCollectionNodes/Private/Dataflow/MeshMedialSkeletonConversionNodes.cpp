@@ -128,7 +128,11 @@ FConvertMedialSkeletonToAnimationSkeletonDataflowNode::FConvertMedialSkeletonToA
 {
 	RegisterInputConnection(&MedialSkeleton);
 	RegisterInputConnection(&AvoidIntersectingMesh);
+	RegisterInputConnection(&RootSelectionPoint).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RootSelectionDirection).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&RootClusterIndex).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bAddCustomAnimationRoot).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&CustomAnimationRootPosition).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&Skeleton);
 }
@@ -156,7 +160,12 @@ void FConvertMedialSkeletonToAnimationSkeletonDataflowNode::Evaluate(UE::Dataflo
 		TArray<FTransform> Poses;
 
 		UE::Geometry::MedialAxis::FMedialSkeletonToTreeSkeletonOptions Options;
-		MeshMedialSkeletonConversionLocals::SetSkeletonConversionOptions(Options, EdgeWeightMethod, MergeDisconnectedMethod, SelectRootMethod, RootSelectionPoint, RootSelectionDirection);
+		MeshMedialSkeletonConversionLocals::SetSkeletonConversionOptions(Options, EdgeWeightMethod, MergeDisconnectedMethod, SelectRootMethod,
+			GetValue(Context, &RootSelectionPoint), GetValue(Context, &RootSelectionDirection));
+		if (GetValue(Context, &bAddCustomAnimationRoot))
+		{
+			Options.CustomRootPosition = FVector3d(GetValue(Context, &CustomAnimationRootPosition));
+		}
 		const int32 UseRootIndex = GetValue(Context, &RootClusterIndex);
 		Options.ToHierarchy(InMedialSkeleton.Skeleton, AvoidIntersectingMeshBVH, Parents, Poses, Options, UseRootIndex);
 
@@ -239,7 +248,11 @@ FSkinMeshViaMedialSkeleton::FSkinMeshViaMedialSkeleton(const UE::Dataflow::FNode
 {
 	RegisterInputConnection(&Mesh);
 	RegisterInputConnection(&MedialSkeleton);
+	RegisterInputConnection(&RootSelectionPoint).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&RootSelectionDirection).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&RootClusterIndex).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bAddCustomAnimationRoot).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&CustomAnimationRootPosition).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&Stiffness).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&MaxInfluences).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&VoxelResolution).SetCanHidePin(true).SetPinIsHidden(true);
@@ -273,7 +286,12 @@ void FSkinMeshViaMedialSkeleton::Evaluate(UE::Dataflow::FContext& Context, const
 			{
 				SkinBinding::FBindMedialSkeletonSettings Settings;
 				Settings.ClusterNeighborSearchRange = GetValue(Context, &ClusterNeighborSearchRange);
-				SetSkeletonConversionOptions(Settings.AnimationSkeletonOptions, EdgeWeightMethod, MergeDisconnectedMethod, SelectRootMethod, RootSelectionPoint, RootSelectionDirection);
+				SetSkeletonConversionOptions(Settings.AnimationSkeletonOptions, EdgeWeightMethod, MergeDisconnectedMethod, SelectRootMethod,
+					GetValue(Context, &RootSelectionPoint), GetValue(Context, &RootSelectionDirection));
+				if (GetValue(Context, &bAddCustomAnimationRoot))
+				{
+					Settings.AnimationSkeletonOptions.CustomRootPosition = FVector3d(GetValue(Context, &CustomAnimationRootPosition));
+				}
 				const int32 UseRootIndex = GetValue(Context, &RootClusterIndex);
 
 				SetSkinBindSettings(Settings.BindSettings, BindMethod,
