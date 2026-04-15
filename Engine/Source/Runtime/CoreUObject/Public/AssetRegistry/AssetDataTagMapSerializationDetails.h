@@ -94,19 +94,9 @@ namespace FixedTagPrivate
 	};
 
 	/// Stores a fixed set of values and all the key-values maps used for lookup
-	struct FStore
+	struct FStore : public UE::CoreUObject::Private::FStoreBase
 	{
-		// Pairs for all unsorted maps that uses this store 
-		TArrayView<FNumberedPair> Pairs;
-		TArrayView<FNumberlessPair> NumberlessPairs;
-
-		// Values for all maps in this store
-		TArrayView<uint32> AnsiStringOffsets;
-		TArrayView<ANSICHAR> AnsiStrings;
-		TArrayView<uint32> WideStringOffsets;
-		TArrayView<WIDECHAR> WideStrings;
-		TArrayView<FDisplayNameEntryId> NumberlessNames;
-		TArrayView<FName> Names;
+		// Values for non-visualizable maps in this store
 		TArrayView<FNumberlessExportPath> NumberlessExportPaths;
 		TArrayView<FAssetRegistryExportPath> ExportPaths;
 		TArrayView<FMarshalledText> Texts;

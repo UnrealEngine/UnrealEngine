@@ -106,7 +106,8 @@ class FChunkedFixedUObjectArray;
 		UE_VISUALIZER_USE_AND_RETAIN FChunkedFixedUObjectArray*& GObjectArrayForDebugVisualizers = GCoreObjectArrayForDebugVisualizers; \
 		UE_VISUALIZER_USE_AND_RETAIN UE::CoreUObject::Private::FStoredObjectPathDebug*& GComplexObjectPathDebug = GCoreComplexObjectPathDebug; \
 		UE_VISUALIZER_USE_AND_RETAIN UE::CoreUObject::Private::FObjectHandlePackageDebugData*& GObjectHandlePackageDebug = GCoreObjectHandlePackageDebug; \
-		UE_VISUALIZER_USE_AND_RETAIN UE::Core::FVisualizerDebuggingState*& GDebuggingState = GCoreDebuggingState;
+		UE_VISUALIZER_USE_AND_RETAIN UE::Core::FVisualizerDebuggingState*& GDebuggingState = GCoreDebuggingState; \
+		UE_VISUALIZER_USE_AND_RETAIN UE::CoreUObject::Private::FStoreBase* const*& GFixedTagStoresForDebugVisualizers = GCoreFixedTagStoresForDebugVisualizers;
 #endif
 
 // in DLL builds, these are done per-module, otherwise we just need one in the application
