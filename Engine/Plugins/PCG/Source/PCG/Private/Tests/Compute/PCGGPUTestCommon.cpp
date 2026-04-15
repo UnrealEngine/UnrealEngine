@@ -126,6 +126,8 @@ bool FPCGGPUGraphTestRunner::Execute(const FPCGGPUGraphTestRunnerParams& Params,
 	CapturedOutputs.SetNum(Params.CollectOutputDataForNodes.Num());
 	TArray<bool> NodeOutputCaptured;
 	NodeOutputCaptured.Init(false, Params.CollectOutputDataForNodes.Num());
+	TArray<bool> CulledNodeExecuted;
+	CulledNodeExecuted.Init(false, Params.ExpectCulledNodes.Num());
 
 	// This will execute the graph and run the lambda on each node, which we use to capture output data.
 	const FPCGTaskId FinalTaskId = Executor->ScheduleDebugWithTaskCallback(
@@ -138,6 +140,15 @@ bool FPCGGPUGraphTestRunner::Execute(const FPCGGPUGraphTestRunnerParams& Params,
 				{
 					CapturedOutputs[i] = Output;
 					NodeOutputCaptured[i] = true;
+					break;
+				}
+			}
+
+			for (int32 i = 0; i < Params.ExpectCulledNodes.Num(); ++i)
+			{
+				if (Node == Params.ExpectCulledNodes[i])
+				{
+					CulledNodeExecuted[i] = true;
 					break;
 				}
 			}
@@ -190,6 +201,16 @@ bool FPCGGPUGraphTestRunner::Execute(const FPCGGPUGraphTestRunnerParams& Params,
 			NodeOutputCaptured[i]);
 	}
 	if (!bAllNodeOutputsCaptured)
+	{
+		return false;
+	}
+
+	bool bAllCulledNodesWereCulled = true;
+	for (int32 i = 0; i < Params.ExpectCulledNodes.Num(); ++i)
+	{
+		bAllCulledNodesWereCulled &= Params.Test->TestFalse(*FString::Printf(TEXT("Node '%s' expected to be culled was not executed"), *Params.ExpectCulledNodes[i]->GetNodeTitle(EPCGNodeTitleType::ListView).ToString()), CulledNodeExecuted[i]);
+	}
+	if (!bAllCulledNodesWereCulled)
 	{
 		return false;
 	}
