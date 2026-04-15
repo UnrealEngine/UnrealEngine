@@ -302,7 +302,7 @@ void FD3D12CommandContext::RHISetViewport(float MinX, float MinY, float MinZ, fl
 	{
 		// Setting a viewport will also set the scissor rect appropriately.
 		StateCache.SetViewport(Viewport);
-		RHISetScissorRect(true, MinX, MinY, MaxX, MaxY);
+		RHISetScissorRect(true, FMath::RoundToZero(MinX), FMath::RoundToZero(MinY), FMath::RoundFromZero(MaxX), FMath::RoundFromZero(MaxY));
 	}
 }
 
