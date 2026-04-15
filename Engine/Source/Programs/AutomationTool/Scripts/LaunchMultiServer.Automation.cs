@@ -13,6 +13,8 @@ using System.Runtime.InteropServices;
 
 using Microsoft.VisualStudio.OLE.Interop;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace AutomationTool
 {
@@ -307,6 +309,13 @@ Example running 4 clients locally connecting to single proxy server w/ a non-loc
 
 		// We should only parse the commandline arguments once, since doing so multiple times will add entries to the List<> args.
 		bool bParsedCommandLineArguments = false;
+
+		public string GenerateRandomSessionString(int Length)
+		{
+			const string Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+			string RandString = RandomNumberGenerator.GetString(Chars, Length);
+			return RandString;
+		}
 
 		protected enum ProcessLaunchType
 		{

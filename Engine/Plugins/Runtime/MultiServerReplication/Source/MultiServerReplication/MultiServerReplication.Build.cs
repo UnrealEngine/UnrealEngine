@@ -14,7 +14,8 @@ public class MultiServerReplication : ModuleRules
                 "Engine",
 				"NetCore",
 				"MultiServerConfiguration",
-				"IrisCore"
+				"IrisCore",
+				"Sockets"
             }
         );
 
