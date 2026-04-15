@@ -41,6 +41,7 @@
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphConnectionDrawingPolicy.h"
 #include "MetasoundEditorGraphMemberDefaults.h"
+#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundEditorGraphNode.h"
 #include "MetasoundEditorGraphNodeFactory.h"
 #include "MetasoundEditorGraphNodeVisualization.h"
@@ -91,6 +92,8 @@ DEFINE_LOG_CATEGORY(LogMetasoundEditor);
 
 namespace Metasound::Editor
 {
+	const FName IMetasoundEditorModule::ModuleName = "MetaSoundEditor";
+
 	EAssetPrimeStatus IMetasoundEditorModule::GetAssetRegistryPrimeStatus() const
 	{
 		return EAssetPrimeStatus::NotRequested;
@@ -667,15 +670,6 @@ namespace Metasound::Editor
 		}
 	} // namespace Style
 
-	// A structure that contains information about registered custom pin types. 
-	struct FGraphPinConfiguration
-	{
-		FEdGraphPinType PinType;
-		const FSlateBrush* PinConnectedIcon = nullptr;
-		const FSlateBrush* PinDisconnectedIcon = nullptr;
-	};
-
-
 	class FModule : public IMetasoundEditorModule
 	{
 		void RegisterInputDefaultClasses()
@@ -706,105 +700,6 @@ namespace Metasound::Editor
 			}
 		}
 
-		void RegisterCorePinTypes()
-		{
-			using namespace Metasound::Frontend;
-
-			const IDataTypeRegistry& DataTypeRegistry = IDataTypeRegistry::Get();
-
-			TArray<FName> DataTypeNames;
-			DataTypeRegistry.GetRegisteredDataTypeNames(DataTypeNames);
-
-			for (FName DataTypeName : DataTypeNames)
-			{
-				FDataTypeRegistryInfo RegistryInfo;
-				if (ensure(DataTypeRegistry.GetDataTypeInfo(DataTypeName, RegistryInfo)))
-				{
-					FName PinCategory = DataTypeName;
-					FName PinSubCategory;
-
-					// Types like triggers & AudioBuffer are specialized, so ignore their preferred
-					// literal types to classify the category.
-					if (!FGraphBuilder::IsPinCategoryMetaSoundCustomDataType(PinCategory) && !CustomPinCategories.Contains(PinCategory))
-					{
-						// Primitives
-						switch (RegistryInfo.PreferredLiteralType)
-						{
-							case ELiteralType::Boolean:
-							case ELiteralType::BooleanArray:
-							{
-								PinCategory = FGraphBuilder::PinCategoryBoolean;
-							}
-							break;
-
-							case ELiteralType::Float:
-							{
-								PinCategory = FGraphBuilder::PinCategoryFloat;
-							}
-							break;
-
-							case ELiteralType::FloatArray:
-							{
-								if (RegistryInfo.bIsArrayType)
-								{
-									PinCategory = FGraphBuilder::PinCategoryFloat;
-								}
-							}
-							break;
-
-							case ELiteralType::Integer:
-							{
-								PinCategory = FGraphBuilder::PinCategoryInt32;
-							}
-							break;
-
-							case ELiteralType::IntegerArray:
-							{
-								if (RegistryInfo.bIsArrayType)
-								{
-									PinCategory = FGraphBuilder::PinCategoryInt32;
-								}
-							}
-							break;
-
-							case ELiteralType::String:
-							{
-								PinCategory = FGraphBuilder::PinCategoryString;
-							}
-							break;
-
-							case ELiteralType::StringArray:
-							{
-								if (RegistryInfo.bIsArrayType)
-								{
-									PinCategory = FGraphBuilder::PinCategoryString;
-								}
-							}
-							break;
-
-							case ELiteralType::UObjectProxy:
-							case ELiteralType::UObjectProxyArray:
-							{
-								PinCategory = FGraphBuilder::PinCategoryObject;
-							}
-							break;
-
-							case ELiteralType::None:
-							case ELiteralType::NoneArray:
-							case ELiteralType::Invalid:
-							default:
-							{
-								static_assert(static_cast<int32>(ELiteralType::Invalid) == 12, "Possible missing binding of pin category to primitive type");
-							}
-							break;
-						}
-					}
-
-					RegisterPinType(DataTypeName, PinCategory, PinSubCategory);
-				}
-			}
-		}
-
 		void RegisterFolderBulkOperations()
 		{
 			if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.FolderContextMenu"))
@@ -824,44 +719,17 @@ namespace Metasound::Editor
 
 		virtual void RegisterPinType(FName InDataTypeName, FName InPinCategory, FName InPinSubCategory, const FSlateBrush* InPinConnectedIcon = nullptr, const FSlateBrush* InPinDisconnectedIcon = nullptr) override
 		{
-			using namespace Frontend;
-
-			FDataTypeRegistryInfo DataTypeInfo;
-			IDataTypeRegistry::Get().GetDataTypeInfo(InDataTypeName, DataTypeInfo);
-
-			// Default to object as most calls to this outside of the MetaSound Editor will be for custom UObject types
-			const FName PinCategory = InPinCategory.IsNone() ? FGraphBuilder::PinCategoryObject : InPinCategory;
-
-			const EPinContainerType ContainerType = DataTypeInfo.bIsArrayType ? EPinContainerType::Array : EPinContainerType::None;
-			FGraphPinConfiguration PinConfiguration;
-			PinConfiguration.PinType.PinCategory = PinCategory;
-			PinConfiguration.PinType.PinSubCategory = InPinSubCategory;
-			PinConfiguration.PinType.ContainerType = ContainerType;
-			UClass* ClassToUse = IDataTypeRegistry::Get().GetUClassForDataType(InDataTypeName);
-			PinConfiguration.PinType.PinSubCategoryObject = Cast<UObject>(ClassToUse);
-			PinConfiguration.PinConnectedIcon = InPinConnectedIcon;
-			PinConfiguration.PinDisconnectedIcon = InPinDisconnectedIcon;
-			PinTypes.Emplace(InDataTypeName, MoveTemp(PinConfiguration));
+			FGraphPinParams Params;
+			Params.PinCategory = InPinCategory;
+			Params.PinSubCategory = InPinSubCategory;
+			Params.PinConnectedIcon = InPinConnectedIcon;
+			Params.PinDisconnectedIcon = InPinDisconnectedIcon;
+			GraphPanelPinFactory->RegisterPin(InDataTypeName, Params);
 		}
 
 		virtual void RegisterCustomPinType(FName InDataTypeName, const FGraphPinParams& Params) override
 		{
-			RegisterPinType(InDataTypeName, Params.PinCategory, Params.PinSubcategory, Params.PinConnectedIcon, Params.PinDisconnectedIcon);
-			if (Params.PinCategory.IsNone())
-			{
-				return;
-			}
-				
-			if (FGraphBuilder::IsPinCategoryMetaSoundCustomDataType(InDataTypeName))
-			{
-				UE_LOGF(LogMetasoundEditor, Warning, "Attempted to register a \"Custom Pin Type\": \"%ls\", but this is already a Metasound Custom Data Type", *InDataTypeName.ToString());
-				return;
-			}
-				
-			CustomPinCategories.Add(Params.PinCategory);
-			UMetasoundEditorSettings* Settings = GetMutableDefault<UMetasoundEditorSettings>();
-			Settings->CustomPinTypeColors.Add(Params.PinCategory, Params.PinColor ? *Params.PinColor : Settings->DefaultPinTypeColor);
-
+			GraphPanelPinFactory->RegisterPin(InDataTypeName, Params);
 		}
 
 		virtual void RegisterCustomNodeConfigurationDetailsCustomization(FName InNodeConfigurationStructType, FCreateNodeConfigurationDetails InCreateDetailsFunc) override
@@ -1002,37 +870,22 @@ namespace Metasound::Editor
 			
 		virtual bool GetCustomPinIcons(UEdGraphPin* InPin, const FSlateBrush*& PinConnectedIcon, const FSlateBrush*& PinDisconnectedIcon) const override
 		{
-			if (const UEdGraphNode* Node = InPin->GetOwningNode())
-			{
-				if (const UMetasoundEditorGraphNode* MetaSoundNode = Cast<UMetasoundEditorGraphNode>(InPin->GetOwningNode()))
-				{
-					Metasound::Frontend::FDataTypeRegistryInfo RegistryInfo = MetaSoundNode->GetPinDataTypeInfo(*InPin);
-					return GetCustomPinIcons(RegistryInfo.DataTypeName, PinConnectedIcon, PinDisconnectedIcon);
-				}
-			}
-			return false;
+			return GraphPanelPinFactory->GetCustomPinIcons(InPin, PinConnectedIcon, PinDisconnectedIcon);
 		}
 
 		virtual bool GetCustomPinIcons(FName InDataType, const FSlateBrush*& PinConnectedIcon, const FSlateBrush*& PinDisconnectedIcon) const override
 		{
-			const FGraphPinConfiguration* PinConfiguration = PinTypes.Find(InDataType);
-			if (!PinConfiguration || (!PinConfiguration->PinConnectedIcon && !PinConfiguration->PinDisconnectedIcon))
-			{
-				return false;
-			}
-			PinConnectedIcon = PinConfiguration->PinConnectedIcon;
-			PinDisconnectedIcon = PinConfiguration->PinDisconnectedIcon ? PinConfiguration->PinDisconnectedIcon : PinConfiguration->PinConnectedIcon;
-			return true;
+			return GraphPanelPinFactory->GetCustomPinIcons(InDataType, PinConnectedIcon, PinDisconnectedIcon);
 		}
 
-		virtual const FEdGraphPinType* FindPinType(FName InDataTypeName) const
+		virtual const FEdGraphPinType* FindPinType(FName InDataTypeName) const override
 		{
-			const FGraphPinConfiguration* PinConfiguration = PinTypes.Find(InDataTypeName);
-			if (PinConfiguration)
-			{
-				return &PinConfiguration->PinType;
-			}
-			return nullptr;
+			return GraphPanelPinFactory->FindPinType(InDataTypeName);
+		}
+
+		virtual TSharedRef<IMetaSoundGraphPanelPinFactory> GetGraphPanelPinFactory() const override
+		{
+			return StaticCastSharedRef<IMetaSoundGraphPanelPinFactory>(GraphPanelPinFactory.ToSharedRef());
 		}
 
 		virtual bool IsMetaSoundAssetClass(const FTopLevelAssetPath& InClassName) const override
@@ -1119,7 +972,6 @@ namespace Metasound::Editor
 					return MakeShareable(new FDynamicInterfaceNodeConfigurationCustomization(InStructProperty, InNode));
 				});
 
-			RegisterCorePinTypes();
 			RegisterInputDefaultClasses();
 
 			GraphConnectionFactory = MakeShared<FGraphConnectionDrawingPolicyFactory>();
@@ -1128,7 +980,7 @@ namespace Metasound::Editor
 			GraphNodeFactory = MakeShared<FMetasoundGraphNodeFactory>();
 			FEdGraphUtilities::RegisterVisualNodeFactory(GraphNodeFactory);
 
-			GraphPanelPinFactory = MakeShared<FGraphPanelPinFactory>();
+			GraphPanelPinFactory = MakeShared<FMetaSoundGraphPanelPinFactory>();
 			FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
 
 			RegisterGraphNodeVisualization(
@@ -1250,6 +1102,8 @@ namespace Metasound::Editor
 				.SetDisplayName(LOCTEXT("MetaSoundInputBrowserDisplayName", "MetaSound Input Browser"))
 				.SetTooltipText(LOCTEXT("MetaSoundInputBrowserTooltip", "Bulk view and edit MetaSound input values across multiple assets"))
 				.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"));
+
+			PropertyModule.NotifyCustomizationModuleChanged();
 		}
 
 		virtual void ShutdownModule() override
@@ -1287,8 +1141,6 @@ namespace Metasound::Editor
 				FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
 				GraphPanelPinFactory.Reset();
 			}
-
-			PinTypes.Reset();
 
 			UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundDynamicInterfaceNodeConfiguration::StaticStruct()->GetFName());
 
@@ -1344,15 +1196,13 @@ namespace Metasound::Editor
 		}
 
 		TMap<EMetasoundFrontendLiteralType, const TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral>> InputDefaultLiteralClassRegistry;
-		TMap<FName, FGraphPinConfiguration> PinTypes;
-		TSet<FName> CustomPinCategories;
 
 		TMap<UClass*, TUniquePtr<IMemberDefaultLiteralCustomizationFactory>> LiteralCustomizationFactories;
 		TMap<FName, FCreateNodeConfigurationDetails> CustomNodeConfigurationDetails;
 
 		TSharedPtr<FMetasoundGraphNodeFactory> GraphNodeFactory;
 		TSharedPtr<FGraphPanelPinConnectionFactory> GraphConnectionFactory;
-		TSharedPtr<FGraphPanelPinFactory> GraphPanelPinFactory;
+		TSharedPtr<FMetaSoundGraphPanelPinFactory> GraphPanelPinFactory;
 		TSharedPtr<FSlateStyleSet> StyleSet;
 
 		TSet<const UClass*> ExplicitProxyClasses;
