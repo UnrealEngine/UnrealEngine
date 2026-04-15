@@ -10,6 +10,18 @@
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FGizmoScaleSet, float /* GizmoScale */);
 
+/** Specifies the selection policy applied when using click-and-drag interactions. */
+UENUM(MinimalAPI, meta=(Experimental))
+enum class EClickAndDragBehavior : uint8
+{
+	// click-and-drag interaction is disabled.
+	Disabled = 0,
+	// temporarily selects the hovered element during the interaction (if nothing is already selected).
+	TransientSelection,
+	// selects the hovered element and preserves the selection after the interaction ends.
+	PersistentSelection
+};
+
 /** Settings object used to show useful information in the details panel */
 UCLASS(config=EditorPerProjectUserSettings, MinimalAPI, meta=(DisplayName="Control Rig Edit Mode"))
 class UControlRigEditModeSettings : public UDeveloperSettings
@@ -115,6 +127,12 @@ public:
 	 */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Workflow")
 	bool bSupportUtilityActions = true;
+	
+	/**
+	 * Enables or disables click-and-drag selection and defines how it behaves.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Interaction", meta=(Experimental))
+	EClickAndDragBehavior ClickAndDragBehavior = EClickAndDragBehavior::Disabled;
 	
 	/** Delegate broadcasted whenever GizmoScale is modified */
 	FGizmoScaleSet GizmoScaleDelegate;

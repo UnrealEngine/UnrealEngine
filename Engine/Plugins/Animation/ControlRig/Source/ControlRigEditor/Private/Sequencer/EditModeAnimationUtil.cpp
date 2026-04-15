@@ -4,15 +4,33 @@
 
 #include "ControlRig.h"
 #include "ConstraintsManager.h"
+#include "ContextObjectStore.h"
+#include "EditorInteractiveGizmoManager.h"
+#include "EditorModeManager.h"
+#include "EditorViewportClient.h"
+#include "EngineUtils.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 #include "Constraints/MovieSceneConstraintChannelHelper.h"
 #include "EditMode/ControlRigEditModeUtil.h"
 #include "ILevelSequenceEditorToolkit.h"
+#include "InputState.h"
 #include "LevelEditorSequencerIntegration.h"
 #include "LevelSequence.h"
+#include "SceneView.h"
+#include "ScopedTransaction.h"
+#include "Selection.h"
+#include "ToolContextInterfaces.h"
+#include "EditMode/ControlRigEditModeSettings.h"
+#include "Editor/EditorPerProjectUserSettings.h"
+#include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorGizmos/TransformGizmo.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/Selection/SequencerSelectionEventSuppressor.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Rigs/RigHierarchyDefines.h"
 #include "Sequencer/AnimationAuthoringSettings.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 #include "Transform/TransformConstraintUtil.h"
 
 namespace UE::AnimationEditMode
@@ -272,6 +290,365 @@ bool FComponentDependency::DependsOn(UObject* InObject)
 bool FComponentDependency::IsValid(const UObject* InObject) const
 {
 	return Component && World && InObject;
+}
+
+/**
+ * FDirectControl   
+ */
+
+namespace DirectControl
+{
+	bool IsEnabled()
+	{
+		const UControlRigEditModeSettings* Settings = UControlRigEditModeSettings::Get();
+		return Settings ? Settings->ClickAndDragBehavior != EClickAndDragBehavior::Disabled : false;
+	}
+		
+	bool UnselectOnRelease()
+	{
+		const UControlRigEditModeSettings* Settings = UControlRigEditModeSettings::Get();
+		return Settings ? Settings->ClickAndDragBehavior == EClickAndDragBehavior::TransientSelection : false;
+	}
+    
+	bool ReplaceSelection()
+	{
+		const UControlRigEditModeSettings* Settings = UControlRigEditModeSettings::Get();
+		return Settings ? Settings->ClickAndDragBehavior == EClickAndDragBehavior::PersistentSelection : false;
+	}
+}
+
+FDirectControl::~FDirectControl()
+{
+	if (GizmoChangeHandle.IsValid())
+	{
+		UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().Remove(GizmoChangeHandle);
+		GizmoChangeHandle.Reset();
+	}
+	
+	UnBind();
+}
+
+void FDirectControl::Bind(FEditorModeTools* InModeTools)
+{
+	UnBind();
+
+	if (InModeTools)
+	{
+		WeakModeTools = InModeTools->AsWeak();
+		BindGizmo(FindGizmo());
+
+		if (!GizmoChangeHandle.IsValid())
+		{
+			GizmoChangeHandle = UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().AddLambda([this](bool bInUsesNewTRSGizmos)
+			{
+				UTransformGizmo* Gizmo = FindGizmo();
+				if (Gizmo)
+				{
+					Gizmo->OnPreCanInteract().Remove(PreInteractionHandle);
+					Gizmo->OnPostInteraction().Remove(PostInteractionHandle);
+					PostInteractionHandle.Reset();
+					PreInteractionHandle.Reset();
+				}
+				Reset();
+
+				if (bInUsesNewTRSGizmos)
+				{
+					BindGizmo(Gizmo);
+				}
+			});
+		}
+		
+		if (!GizmoCreatedHandle.IsValid())
+		{
+			if (const UModeManagerInteractiveToolsContext* ToolsContext = InModeTools->GetInteractiveToolsContext())
+			{
+				UEditorTransformGizmoContextObject* GizmoContext = ToolsContext->ContextObjectStore ?
+					ToolsContext->ContextObjectStore->FindContext<UEditorTransformGizmoContextObject>() : nullptr;
+				if (GizmoContext)
+				{			
+					GizmoCreatedHandle = GizmoContext->OnGizmoCreatedDelegate().AddLambda([this](UTransformGizmo* InTransformGizmo)
+					{
+						if (UTransformGizmo* Gizmo = FindGizmo())
+						{
+							Gizmo->OnPreCanInteract().Remove(PreInteractionHandle);
+							Gizmo->OnPostInteraction().Remove(PostInteractionHandle);
+							PostInteractionHandle.Reset();
+							PreInteractionHandle.Reset();
+						}
+						Reset();
+							
+						BindGizmo(InTransformGizmo);
+					});
+				}
+			}
+		}
+	}
+}
+
+void FDirectControl::UnBind()
+{	
+	if (GizmoCreatedHandle.IsValid())
+	{
+		const FEditorModeTools* ModeTools = GetModeTools();
+		if (const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools ? ModeTools->GetInteractiveToolsContext() : nullptr)
+		{
+			UEditorTransformGizmoContextObject* GizmoContext = ToolsContext->ContextObjectStore ?
+				ToolsContext->ContextObjectStore->FindContext<UEditorTransformGizmoContextObject>() : nullptr;
+			if (GizmoContext)
+			{
+				GizmoContext->OnGizmoCreatedDelegate().Remove(GizmoCreatedHandle);
+			}
+		}
+		GizmoCreatedHandle.Reset();
+	}
+	
+	if (UTransformGizmo* Gizmo = FindGizmo())
+	{
+		Gizmo->OnPreCanInteract().Remove(PreInteractionHandle);
+		Gizmo->OnPostInteraction().Remove(PostInteractionHandle);
+		PostInteractionHandle.Reset();
+		PreInteractionHandle.Reset();
+	}
+	
+	HitProxyFilterFunction.Reset();	
+	SequencerFunction.Reset();
+	WeakModeTools.Reset();
+	Reset();
+}
+	
+UTransformGizmo* FDirectControl::FindGizmo() const
+{
+	if (const FEditorModeTools* ModeTools = GetModeTools())
+	{
+		if (const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools->GetInteractiveToolsContext())
+		{
+			return EditorTransformGizmoUtil::FindDefaultTransformGizmo(ToolsContext->ToolManager);
+		}		
+	}
+	return nullptr;
+}
+	
+void FDirectControl::BindGizmo(UTransformGizmo* InGizmo)
+{
+	if (InGizmo)
+	{
+		PreInteractionHandle = InGizmo->OnPreCanInteract().AddRaw(this, &FDirectControl::OnPreCanGizmoInteract);
+		PostInteractionHandle = InGizmo->OnPostInteraction().AddRaw(this, &FDirectControl::OnGizmoPostInteract);
+	}
+}
+
+void FDirectControl::OnPreCanGizmoInteract(const FGizmoInteractionDescription& InDesc)
+{
+	FEditorViewportClient* ViewportClient = GetViewportClient();			
+	if (!DirectControl::IsEnabled() || !ViewportClient)
+	{
+		Reset();
+		return;
+	}
+		
+	const Widget::EWidgetMode WidgetMode = ViewportClient->GetWidgetMode();
+	if (!(WidgetMode > Widget::EWidgetMode::WM_None && WidgetMode < Widget::EWidgetMode::WM_Max))
+	{
+		Reset();
+		return;
+	}
+		
+	if (bProcessing || bHasTransformChanged)
+	{
+		return;
+	}
+		
+	constexpr bool bDoNotResetHit = false;
+	Reset(bDoNotResetHit);
+		
+	const bool bIsAnythingSelected = IsAnythingSelected();
+	if (!bIsAnythingSelected)
+	{
+		CachedId = 0;
+	}
+			
+	if (DirectControl::ReplaceSelection())
+	{
+		HHitProxy* NewHitProxy = RequestNewHitProxy(InDesc.Ray);
+		const FTypedHandleCombinedId& NewId = NewHitProxy ? NewHitProxy->GetElementHandle().GetId().GetCombinedId() : 0;
+			
+		// no need to replace the selection if we picked
+		if (NewId != CachedId)
+		{
+			if (NewId != 0 && !IsHitProxyValidForSelection(NewHitProxy))
+			{
+				bProcessing = CachedId != 0;
+				return;
+			}
+				
+			using namespace UE::Sequencer;
+			TUniquePtr<FSelectionEventSuppressor> SequencerSelectionGuard;
+			if (TSharedPtr<ISequencer> Sequencer = SequencerFunction ? SequencerFunction() : nullptr)
+			{
+				TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer->GetViewModel();
+				if (TSharedPtr<FSequencerSelection> SequencerSelection = SequencerViewModel ? SequencerViewModel->GetSelection() : nullptr)
+				{
+					SequencerSelectionGuard.Reset(new FSelectionEventSuppressor(SequencerSelection.Get()));
+				}
+			}
+				
+			const FScopedTransaction ScopedTransaction(NSLOCTEXT("DirectControl", "DirectControl_ReplaceSelection", "Replace Selection"));
+				
+			UnselectAll();
+			ProcessClick(EKeys::LeftMouseButton, IE_Pressed, InDesc.Ray, NewHitProxy);
+			bHasSelected = IsAnythingSelected();
+			CachedId = NewId;
+			bProcessing = CachedId != 0;
+		}
+			
+		return;
+	}	
+		
+	if (!bIsAnythingSelected)
+	{
+		const FScopedTransaction ScopedTransaction(NSLOCTEXT("DirectControl", "DirectControl_SetSelection", "Set Selection"));
+		HHitProxy* NewHitProxy = RequestNewHitProxy(InDesc.Ray);
+		ProcessClick(EKeys::LeftMouseButton, IE_Pressed, InDesc.Ray, NewHitProxy);
+		bHasSelected = IsAnythingSelected();
+		CachedId = NewHitProxy ? NewHitProxy->GetElementHandle().GetId().GetCombinedId() : 0;
+		bProcessing = CachedId != 0;
+	}
+}
+	
+void FDirectControl::OnGizmoPostInteract(const FGizmoInteractionDescription& InDesc)
+{
+	if (!DirectControl::IsEnabled())
+	{
+		Reset();
+		return;
+	}
+		
+	if (DirectControl::UnselectOnRelease())
+	{
+		if (bHasSelected && (bHasTransformChanged || bProcessing))
+		{
+			UnselectAll();
+		}
+		CachedId = 0;
+	}
+		
+	constexpr bool bDoNotResetHit = false;
+	Reset(bDoNotResetHit);
+}
+	
+void FDirectControl::Reset(const bool bAlsoResetHit)
+{
+	bHasSelected = false;
+	bHasTransformChanged = false;
+	bProcessing = false;
+	
+	if (bAlsoResetHit)
+	{
+		CachedId = 0;
+	}
+}
+	
+void FDirectControl::UnselectAll()
+{
+	GEditor->SelectNone(true, true);	
+	if (FEditorModeTools* ModeManager = GetModeTools())
+	{
+		ModeManager->SelectNone();
+	}
+	CachedId = 0;
+}
+
+bool FDirectControl::IsAnythingSelected() const
+{
+	FToolBuilderState State;
+	if (const FEditorModeTools* ModeManager = GetModeTools())
+	{
+		const UWorld* World = ModeManager->GetWorld();
+		if (const ULevel* CurrentLevel = IsValid(World) ? World->GetCurrentLevel() : nullptr)
+		{
+			const bool bAnyActorSelected = ObjectPtrDecay(CurrentLevel->Actors).ContainsByPredicate( [](const AActor* Actor)
+			{
+				return IsValid(Actor) && Actor->IsSelected();
+			});
+			return bAnyActorSelected;
+		}
+		
+		ModeManager->GetSelectedActors()->GetSelectedObjects(State.SelectedActors);
+		// ModeManager->GetSelectedComponents()->GetSelectedObjects(State.SelectedComponents);
+	}
+	return !(State.SelectedActors.IsEmpty() && State.SelectedComponents.IsEmpty());
+}
+
+HHitProxy* FDirectControl::RequestNewHitProxy(const FInputDeviceRay& InRay) const 
+{
+	FEditorViewportClient* ViewportClient = GetViewportClient();
+	if (ViewportClient && ViewportClient->Viewport)
+	{
+		const FVector2D& ScreenPosition = InRay.ScreenPosition;
+		return ViewportClient->Viewport->GetHitProxy(ScreenPosition[0],ScreenPosition[1]);
+	}
+	return nullptr;
+}
+	
+void FDirectControl::ProcessClick(const FKey& InKey, const EInputEvent& InEvent, const FInputDeviceRay& InRay, HHitProxy* InHitProxy) const
+{
+	FEditorViewportClient* ViewportClient = GetViewportClient();
+	if (ViewportClient && ViewportClient->Viewport && InHitProxy)
+	{
+		FSceneViewFamilyContext ViewFamily(
+		   FSceneViewFamily::ConstructionValues(
+			   ViewportClient->Viewport,
+			   ViewportClient->GetScene(),
+			   ViewportClient->EngineShowFlags)
+		   .SetRealtimeUpdate(ViewportClient->IsRealtime()));
+
+		FSceneView* View = ViewportClient->CalcSceneView( &ViewFamily );
+		ViewportClient->ProcessClick(*View, InHitProxy, InKey, InEvent, InRay.ScreenPosition[0], InRay.ScreenPosition[1]);
+	}
+}
+	
+bool FDirectControl::IsHitProxyValidForSelection(HHitProxy* InHitProxy) const
+{
+	if (!InHitProxy)
+	{
+		return false;
+	}
+
+	const HActor* ActorHitProxy = HitProxyCast<HActor>(InHitProxy);
+	if (!ActorHitProxy || !IsValid(ActorHitProxy->Actor))
+	{
+		return false;
+	}
+				
+	// Check for translucent actors if we don't want to allow them to be selected
+	const UEditorPerProjectUserSettings* const Settings = GetDefault<UEditorPerProjectUserSettings>();
+	if (!Settings->bAllowSelectTranslucent && InHitProxy->IsA(HTranslucentActor::StaticGetType()))
+	{
+		return false;
+	}
+	
+	// extra check function
+	if (HitProxyFilterFunction)
+	{
+		return HitProxyFilterFunction(InHitProxy);
+	}
+
+	return true;	
+}
+	
+FEditorModeTools* FDirectControl::GetModeTools() const
+{
+	const TSharedPtr<FEditorModeTools>& ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
+	return ModeTools.Get();
+}
+	
+FEditorViewportClient* FDirectControl::GetViewportClient() const
+{
+	if (const TSharedPtr<FEditorModeTools>& ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr)
+	{
+		return ModeTools->GetFocusedViewportClient();
+	}
+	return nullptr;
 }
 	
 }
