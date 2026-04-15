@@ -470,7 +470,7 @@ void UAxFInterchangePipeline::CreateSpecularProfileFactoryNode(const UInterchang
 	SpecularProfileNode->AddTargetNodeUid(FactoryNode->GetUniqueID());
 }
 
-inline void UAxFInterchangePipeline::PreDialogCleanup(FName const PipelineStackName)
+void UAxFInterchangePipeline::PreDialogCleanup(FName const PipelineStackName)
 {
 	if (TexturePipeline)
 	{
@@ -488,7 +488,7 @@ bool UAxFInterchangePipeline::IsSettingsAreValid(TOptional<FText>& OutInvalidRea
 	return Super::IsSettingsAreValid(OutInvalidReason);
 }
 
-inline void UAxFInterchangePipeline::FilterPropertiesFromTranslatedData(
+void UAxFInterchangePipeline::FilterPropertiesFromTranslatedData(
 	UInterchangeBaseNodeContainer* InBaseNodeContainer)
 {
 	if (TexturePipeline)
