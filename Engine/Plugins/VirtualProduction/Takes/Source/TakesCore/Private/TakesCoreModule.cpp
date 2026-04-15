@@ -6,6 +6,7 @@
 #include "LevelSequence.h"
 
 #include "Modules/ModuleInterface.h"
+#include "Modules/ModuleManager.h"
 
 #if WITH_EDITOR
 #include "TakeData.h"
