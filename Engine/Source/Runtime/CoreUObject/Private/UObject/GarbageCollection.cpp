@@ -4663,8 +4663,9 @@ public:
 				if (GReachabilityState.IsSuspended())
 				{
 					// We may have suspended either via incremental timeout, or because verse GC is still marking.
-					// If we are not incremental, keep going while verse GC adds to GReachableObjects.
-					if (EnumHasAnyFlags(Options, EGCOptions::IncrementalReachability))
+					// If we are not incremental at all, keep going while verse GC adds to GReachableObjects.
+					// If we are incremental without a time limit, the goal is still to reach all objects, so never stop early.
+					if (EnumHasAnyFlags(Options, EGCOptions::IncrementalReachability) && GReachabilityState.IsTimeLimitExceeded())
 					{
 						break;
 					}
