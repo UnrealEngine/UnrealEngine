@@ -382,6 +382,11 @@ namespace UE::Mutable::Private
 				}
 
 				bSomeWasReady |= Result != FProgramCache::EAcquireSetResult::Failure;
+
+				if (bSomeWasReady)
+				{
+					break;
+				}
 			}
 
 			UpdateTraces();
