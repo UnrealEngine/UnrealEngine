@@ -452,15 +452,17 @@ public:
 		else if (Input.ShaderFormat == NAME_SF_METAL_SM6)
 		{
 			Input.Environment.SetDefine(TEXT("METAL_SM6_PROFILE"), 1);
-			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_STATIC_SAMPLERS"), 1);	
 			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_CALLABLE_SHADERS"), true);
 		}
 
 		Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 2);
-		const bool bUseMetalShaderConverter = FDataDrivenShaderPlatformInfo::GetSupportsBindless(Input.Target.GetPlatform());
+		const bool bUseMetalShaderConverter = (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Input.Target.GetPlatform()) && 
+											   FDataDrivenShaderPlatformInfo::GetSupportsBindless(GMaxRHIShaderPlatform))
+												 || FDataDrivenShaderPlatformInfo::GetSupportsBindless(Input.Target.GetPlatform());
 		
 		if (bUseMetalShaderConverter)
 		{
+			Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_STATIC_SAMPLERS"), 1);
 			Input.Environment.SetDefine(TEXT("COMPILER_METAL_SHADER_CONVERTER"), 1);
 		}
 		

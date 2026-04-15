@@ -85,7 +85,11 @@ void FShaderPlatformConfig::FPlatformConfig::InitializePropertiesForPreview(cons
 #define PREVIEW_FORCE_DISABLE(SettingName) \
 	PREVIEW_FORCE_SETTING(SettingName, false)
 
-	// TODO:
+	// Metal platforms require bindless config to match
+	if (IsMetalPlatform(GMaxRHIShaderPlatform))
+	{
+		PREVIEW_FORCE_SETTING(BindlessConfiguration, PlatformConfigs[GMaxRHIShaderPlatform].BindlessConfiguration);
+	}
 
 #undef PREVIEW_FORCE_DISABLE
 #undef PREVIEW_FORCE_SETTING
