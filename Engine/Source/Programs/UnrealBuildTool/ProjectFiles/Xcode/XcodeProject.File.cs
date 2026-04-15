@@ -226,7 +226,9 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 		public void SetUProjectLocation(FileReference? UProjectLocation)
 		{
-			RootDirectory = UProjectLocation == null || UProjectLocation.ContainsName("Programs", 0) ? (Unreal.EngineDirectory) : UProjectLocation!.Directory;
+			RootDirectory = UProjectLocation == null || (UProjectLocation.IsUnderDirectory(Unreal.EngineDirectory) && UProjectLocation.ContainsName("Programs", Unreal.EngineDirectory.FullName.Length))
+				? (Unreal.EngineDirectory)
+				: UProjectLocation!.Directory;
 		}
 
 		public void ProcessFile(XcodeSourceFile File, bool bIsForBuild, bool bIsFolder, string? GroupName = null, string ExtraResourceSettings = "", Dictionary<DirectoryReference, int>? SourceToBuildFileMap = null)
