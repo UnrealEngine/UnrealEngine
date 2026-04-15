@@ -812,6 +812,12 @@ namespace UnrealBuildTool
 						await ActionGraph.ExecuteActionsAsync(BuildConfiguration, MergedActionsToExecute, TargetDescriptors, Logger, executor);
 					}
 
+					// Log the output binary path for each target
+					foreach (TargetMakefile Makefile in Makefiles)
+					{
+						Logger.LogInformation("Output binary: {ExecutableFile}", Makefile.ExecutableFile);
+					}
+
 					// these are parsed by external tools wishing to open this file directly
 					foreach (LinkedAction BuildAction in MergedActionsToExecute.Where(BuildAction => BuildAction.ActionType == ActionType.Compile && (BuildAction.Inner as VCCompileAction)?.bIsAnalyzing != true))
 					{
