@@ -43,9 +43,24 @@ public:
 UENUM(BlueprintType)
 enum class EGeometryScriptRemoveMeshSimplificationType : uint8
 {
-	StandardQEM = 0,
-	VolumePreserving = 1,
-	AttributeAware = 2
+	/** classic quadric error metric without volume preservation */
+	StandardQEM = 0 UMETA(DisplayName = "Standard QEM"),      
+
+	/** classic quadric error metric with volume preservation */
+	VolumePreserving = 1 UMETA(DisplayName = "Volume Preserving"), 
+
+	/** QEM with volume preservation, account for vertex normals in optimization. This used to be called Attribute Aware. */
+	AttributeAware = 2 UMETA(DisplayName = "Normals Aware, Volume Preserving"),   
+
+	/** QEM with volume preservation, accounting for normals/tangents/bitangents/color/texture coordinates and weight channels with attribute seams */
+	AttributeAwareV2 = 3 UMETA(DisplayName = "Attribute Aware, Volume Preserving") 
+};
+
+UENUM(BlueprintType)
+enum class EGeometryScriptMeshSimplificationQuadricVariant : uint8
+{
+	PlaneQuadric = 0,
+	TriangleQuadric = 1
 };
 
 // Specify a weight map for controlling relative density of a mesh
@@ -110,6 +125,22 @@ public:
 	/** If enabled, the simplified mesh is automatically compacted to remove gaps in the index space. This is expensive and can be disabled by advanced users. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bAutoCompact = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptMeshSimplificationQuadricVariant QuadricVariant = EGeometryScriptMeshSimplificationQuadricVariant::PlaneQuadric;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float NormalAttributeWeight = 16.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float TangentAttributeWeight = 0.1f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float ColorAttributeWeight = 0.1f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float TexCoordAttributeWeight = 0.5f;
+
 };
 
 UENUM(BlueprintType)

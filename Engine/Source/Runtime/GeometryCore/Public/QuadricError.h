@@ -73,18 +73,28 @@ struct TQuadricError
 	/**
 	 * Add scalar multiple of a TQuadricError to this TQuadricError
 	 */
-	void Add(RealType w, const TQuadricError& b) 
+	void Add(RealType Weight, const TQuadricError& b) 
 	{
-		Axx += w * b.Axx;
-		Axy += w * b.Axy;
-		Axz += w * b.Axz;
-		Ayy += w * b.Ayy;
-		Ayz += w * b.Ayz;
-		Azz += w * b.Azz;
-		bx += w * b.bx;
-		by += w * b.by;
-		bz += w * b.bz;
-		c += w * b.c;
+		Axx += Weight * b.Axx;
+		Axy += Weight * b.Axy;
+		Axz += Weight * b.Axz;
+		Ayy += Weight * b.Ayy;
+		Ayz += Weight * b.Ayz;
+		Azz += Weight * b.Azz;
+		bx += Weight * b.bx;
+		by += Weight * b.by;
+		bz += Weight * b.bz;
+		c += Weight * b.c;
+	}
+
+	void RemoveFaceQuadric(const int CornerIdx, RealType TriArea, RealType RemoveScale, const TQuadricError& b)
+	{
+		Add(-TriArea * RemoveScale, b);
+	}
+
+	void AccumulateFaceQuadric(const int CornerIdx, RealType TriArea, RealType Weight, const TQuadricError& b)
+	{
+		Add(TriArea * Weight, b);
 	}
 
 	void Add(const TQuadricError& b)
@@ -266,9 +276,17 @@ struct TQuadricError
 		}
 		TVector<RealType> N1, N2;
 		VectorUtil::MakePerpVectors(NormalizedLineDir, N1, N2);
-		Add(Weight * .5, TQuadricError<RealType>(N1, Pos));
-		Add(Weight * .5, TQuadricError<RealType>(N2, Pos));
+		Add(Weight * RealType(0.5), TQuadricError<RealType>(N1, Pos));
+		Add(Weight * RealType(0.5), TQuadricError<RealType>(N2, Pos));
 	}
+
+	// TODO remove the need to track the area in the simplifier and keep it quadric-internal
+	RealType GetArea() const
+	{
+		return -1.f;
+	}
+
+	bool CanCollapse() const { return true; }
 
 };
 
@@ -378,11 +396,22 @@ public:
 	/**
 	* Area Weighted Add
 	*/
-	void Add(RealType w, const TVolPresQuadricError& b)
+	void Add(RealType Weight, const TVolPresQuadricError& b)
 	{
-		BaseStruct::Add(w, b);
+		BaseStruct::Add(Weight, b);
 
-		PlaneData.Add(w, b.PlaneData);
+		// this should probably only be weighted by TriArea
+		PlaneData.Add(Weight, b.PlaneData);
+	}
+
+	void RemoveFaceQuadric(const int CornerIdx, RealType TriArea, RealType RemoveScale, const TVolPresQuadricError& b)
+	{
+		Add(-TriArea * RemoveScale, b);
+	}
+
+	void AccumulateFaceQuadric(const int CornerIdx, RealType TriArea, RealType Weight, const TVolPresQuadricError& b)
+	{
+		Add(TriArea * Weight, b);
 	}
 
 	void Scale(RealType Wt)
@@ -509,11 +538,11 @@ public:
 		// and solving for a1, a2
 		const TMatrix3<RealType> BasisMatrix(P2-P0, P1-P0, NFace, true); // row-based matrix constructor.
 
-		const double det = BasisMatrix.Determinant(); // geometrically the det is related to the triangle area squared
+		const RealType det = BasisMatrix.Determinant(); // geometrically the det is related to the triangle area squared
 		if (FMath::Abs(det) > 1.e-8)
 		{
 			// invert the matrix
-			const FMatrix3d CoBasisMatrix = BasisMatrix.Inverse();
+			const TMatrix3<RealType> CoBasisMatrix = BasisMatrix.Inverse();
 
 			// for each component of the attribute vector, 
 			for (int i = 0; i < 3; ++i)
@@ -586,20 +615,30 @@ public:
 	/**
 	* Area Weighted Add
 	*/
-	void Add(RealType w, const TAttrBasedQuadricError& other)
+	void Add(RealType Weight, const TAttrBasedQuadricError& other)
 	{
-		BaseClass::Add(w, other);
+		BaseClass::Add(Weight, other);
 
-		a += w; // accumulate weight
+		a += Weight; // accumulate weight
 		attrweight = other.attrweight;
 
-		grad[0] += w * other.grad[0];
-		grad[1] += w * other.grad[1];
-		grad[2] += w * other.grad[2];
+		grad[0] += Weight * other.grad[0];
+		grad[1] += Weight * other.grad[1];
+		grad[2] += Weight * other.grad[2];
 
-		d[0] += w * other.d[0];
-		d[1] += w * other.d[1];
-		d[2] += w * other.d[2];
+		d[0] += Weight * other.d[0];
+		d[1] += Weight * other.d[1];
+		d[2] += Weight * other.d[2];
+	}
+
+	void RemoveFaceQuadric(const int CornerIdx, RealType TriArea, RealType RemoveScale, const TAttrBasedQuadricError& b)
+	{
+		Add(-TriArea * RemoveScale, b);
+	}
+
+	void AccumulateFaceQuadric(const int CornerIdx, RealType TriArea, RealType Weight, const TAttrBasedQuadricError& b)
+	{
+		Add(TriArea * Weight, b);
 	}
 
 	void Scale(RealType Wt)
@@ -642,6 +681,7 @@ public:
 		SM[0] += BaseStruct::Axx;	SM[1] += BaseStruct::Axy;	SM[2] += BaseStruct::Axz;
 									SM[3] += BaseStruct::Ayy;	SM[4] += BaseStruct::Ayz;
 																SM[5] += BaseStruct::Azz;
+
 
 
 		RealType InvSM[6];
