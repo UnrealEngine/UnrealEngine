@@ -348,22 +348,16 @@ void UMaterialExpressionMaterialFunctionCall::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 {
+	FValueRef OutputValue{};
+
 	// When inside a function call, find our input index and fetch the caller-provided value.
 	if (UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(Em.GetSubgraphExpression()))
 	{
 		int32 InputIndex = Call->FunctionInputs.IndexOfByPredicate([this](const FFunctionExpressionInput& FI) { return FI.ExpressionInput.Get() == this; });
 		if (InputIndex != INDEX_NONE)
 		{
-			FValueRef CallerValue = bUsePreviewValueAsDefault ? Em.TrySubgraphInput(InputIndex) : Em.SubgraphInput(InputIndex);
+			OutputValue = bUsePreviewValueAsDefault ? Em.TrySubgraphInput(InputIndex) : Em.SubgraphInput(InputIndex);
 			UE_MIR_CHECKPOINT(Em);
-
-			if (CallerValue)
-			{
-				MIR::FType Type = MIR::FType::FromMaterialValueType(GetInputValueType(0));
-				Em.Output(0, Em.Cast(CallerValue, Type));
-				return;
-			}
-			// Optional input not connected, fall through to preview/default.
 		}
 		else
 		{
@@ -372,52 +366,64 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 		}
 	}
 
-	// Not inside a call, or function input not found. Use the preview connection or a default constant.
-	FValueRef OutputValue = Em.TryInput(&Preview);
-	if (OutputValue)
+	// Not inside a call or no provided value. Use the preview connection or a default constant.
+	if (!OutputValue)
 	{
-		Em.Output(0, OutputValue);
-		return;
+		OutputValue = Em.TryInput(&Preview);
 	}
 
-	switch (InputType)
+	// If a Value is available (either from the call or the preview input) cast it to our type.
+	if (OutputValue)
 	{
-		case FunctionInput_Scalar:
-			OutputValue = Em.ConstantFloat(PreviewValue.X);
-			break;
+		MIR::FType Type = MIR::FType::FromMaterialValueType(GetInputValueType(0));
+		if (OutputValue->Type.IsDouble())
+		{
+			// Preserve LWC scalar kind when the input value is LWC.
+			Type = Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Double);
+		}
+		OutputValue = Em.Cast(OutputValue, Type);
+	}
+	else
+	{
+		switch (InputType)
+		{
+			case FunctionInput_Scalar:
+				OutputValue = Em.ConstantFloat(PreviewValue.X);
+				break;
 
-		case FunctionInput_Vector2:
-			OutputValue = Em.ConstantFloat2({ PreviewValue.X, PreviewValue.Y });
-			break;
+			case FunctionInput_Vector2:
+				OutputValue = Em.ConstantFloat2({ PreviewValue.X, PreviewValue.Y });
+				break;
 
-		case FunctionInput_Vector3:
-			OutputValue = Em.ConstantFloat3({ PreviewValue.X, PreviewValue.Y, PreviewValue.Z });
-			break;
+			case FunctionInput_Vector3:
+				OutputValue = Em.ConstantFloat3({ PreviewValue.X, PreviewValue.Y, PreviewValue.Z });
+				break;
 
-		case FunctionInput_Vector4:
-			OutputValue = Em.ConstantFloat4(PreviewValue);
-			break;
+			case FunctionInput_Vector4:
+				OutputValue = Em.ConstantFloat4(PreviewValue);
+				break;
 
-		case FunctionInput_Bool:
-		case FunctionInput_StaticBool:
-			OutputValue = Em.ConstantBool(PreviewValue.X != 0.0f);
-			break;
+			case FunctionInput_Bool:
+			case FunctionInput_StaticBool:
+				OutputValue = Em.ConstantBool(PreviewValue.X != 0.0f);
+				break;
 
-		case FunctionInput_MaterialAttributes:
-			OutputValue = Em.Aggregate(MaterialAttributesAggregate::Get());
-			break;
+			case FunctionInput_MaterialAttributes:
+				OutputValue = Em.Aggregate(MaterialAttributesAggregate::Get());
+				break;
 
-		case FunctionInput_Texture2D:
-		case FunctionInput_TextureCube:
-		case FunctionInput_Texture2DArray:
-		case FunctionInput_VolumeTexture:
-		case FunctionInput_TextureExternal:
-		case FunctionInput_Substrate:
-			Em.Error(TEXT("Function input of object type requires preview input to be provided."));
-			return;
+			case FunctionInput_Texture2D:
+			case FunctionInput_TextureCube:
+			case FunctionInput_Texture2DArray:
+			case FunctionInput_VolumeTexture:
+			case FunctionInput_TextureExternal:
+			case FunctionInput_Substrate:
+				Em.Error(TEXT("Function input of object type requires preview input to be provided."));
+				return;
 
-		default:
-			UE_MIR_UNREACHABLE();
+			default:
+				UE_MIR_UNREACHABLE();
+		}
 	}
 
 	Em.Output(0, OutputValue);
