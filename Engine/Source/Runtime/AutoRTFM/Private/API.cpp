@@ -399,35 +399,25 @@ AUTORTFM_INTERNAL autortfm_transaction_status RTFM_autortfm_close(
 	return autortfm_transaction_executing;
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open(bool bNoSanitize)
-{
 #if AUTORTFM_SANITIZER
-	if (bNoSanitize)
-	{
-		Sanitizer::BeginDisable();
-	}
-#endif  // AUTORTFM_SANITIZER
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API Sanitizer::FDisableHandle autortfm_disable_sanitizer() noexcept
+{
+	return Sanitizer::BeginDisable();
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open(bool bNoSanitize)
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_enable_sanitizer(Sanitizer::FDisableHandle Handle) noexcept
+{
+	Sanitizer::EndDisable(Handle);
+}
+#endif  // AUTORTFM_SANITIZER
+
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_maybe_throw() noexcept
 {
 	FContext* const Context = FContext::Get();
-
 	Context->MaybeThrow();
-
-#if AUTORTFM_SANITIZER
-	if (bNoSanitize)
-	{
-		// Note: This must come *after* MaybeThrow(), because we'll only throw
-		// if the current transaction at autortfm_pre_open() was aborted and
-		// popped, in which case the current transaction at autortfm_post_open()
-		// will now be an ancestor transaction.
-		Sanitizer::EndDisable();
-	}
-#endif  // AUTORTFM_SANITIZER
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_static_local_initializer()
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_static_local_initializer() noexcept
 {
 	if (FContext* Context = FContext::Get())
 	{
@@ -435,7 +425,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_static_local
 	}
 }
 
-extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_static_local_initializer()
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_static_local_initializer() noexcept
 {
 	if (FContext* Context = FContext::Get())
 	{
@@ -762,17 +752,13 @@ AUTORTFM_INTERNAL static void autortfm_open_from_closed_no_sanitize(void (*Work)
 {
 	FContext* const Context = FContext::Get();
 
-	AUTORTFM_SANITIZER_ONLY(Sanitizer::BeginDisable());
+	AUTORTFM_SANITIZER_ONLY(Sanitizer::FDisableHandle DisableHandle = Sanitizer::BeginDisable());
 
 	Work(Arg);
 
-	Context->MaybeThrow();
+	AUTORTFM_SANITIZER_ONLY(Sanitizer::EndDisable(DisableHandle));
 
-	// Note: This must come *after* MaybeThrow(), because we'll only throw
-	// if the current transaction at autortfm_pre_open() was aborted and
-	// popped, in which case the current transaction at autortfm_post_open()
-	// will now be an ancestor transaction.
-	AUTORTFM_SANITIZER_ONLY(Sanitizer::EndDisable());
+	Context->MaybeThrow();
 }
 
 extern "C" void autortfm_open_no_sanitize(void (*Work)(void*), void* Arg)

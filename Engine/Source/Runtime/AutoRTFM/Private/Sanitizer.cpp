@@ -14,13 +14,12 @@
 #include "StackRange.h"
 #include "Utils.h"
 
-#include <memory>
 #include <mutex>
 
 namespace AutoRTFM::Sanitizer
 {
 
-struct AUTORTFM_DISABLE_NO_SANITIZE FOSAllocator
+struct AUTORTFM_INTERNAL FOSAllocator
 {
 	static void* Allocate(size_t Size, size_t Alignment)
 	{
@@ -57,7 +56,7 @@ static_assert(Allocator<FOSAllocator>);
 // If more are found, the report will note how many were omitted.
 static constexpr size_t MaxReportedClosedWrites = 4;
 
-struct AUTORTFM_DISABLE_NO_SANITIZE FSanitizer
+struct AUTORTFM_INTERNAL FSanitizer
 {
 	using FCallstackTree = TCallstackTree<FOSAllocator>;
 
@@ -92,8 +91,8 @@ struct AUTORTFM_DISABLE_NO_SANITIZE FSanitizer
 	static void Initialize();
 	static void Shutdown();
 
-	void DisableTransaction();
-	void ReenableTransaction();
+	FDisableHandle DisableTransaction();
+	void ReenableTransaction(FDisableHandle);
 
 	size_t NumberOfIssuesFound() const;
 
@@ -107,7 +106,7 @@ struct AUTORTFM_DISABLE_NO_SANITIZE FSanitizer
 private:
 	using TClosedWriteTree = TIntervalTree<FCallstackTree::FHandle, FOSAllocator>;
 
-	struct AUTORTFM_DISABLE_NO_SANITIZE FTransaction
+	struct FTransaction
 	{
 		TransactionID const ID;
 		FTransaction* const Parent;
@@ -133,7 +132,7 @@ std::atomic<Sanitizer::EMode> FSanitizer::Mode{EMode::Error};
 std::atomic<size_t> FSanitizer::NumTransactionsRunning{0};
 std::atomic<bool> FSanitizer::bRecordClosedWriteCallstacks{true};
 
-struct AUTORTFM_DISABLE_NO_SANITIZE FSanitizer::FLock
+struct AUTORTFM_INTERNAL FSanitizer::FLock
 {
 	FLock()
 	{
@@ -193,20 +192,25 @@ void FSanitizer::Shutdown()
 	Instance = nullptr;
 }
 
-void FSanitizer::DisableTransaction()
+FDisableHandle FSanitizer::DisableTransaction()
 {
-	if (FTransaction* Transaction = CurrentTransaction)
+	if (CurrentTransaction)
 	{
-		Transaction->DisableCount++;
+		CurrentTransaction->DisableCount++;
 	}
+	return CurrentTransaction;
 }
 
-void FSanitizer::ReenableTransaction()
+void FSanitizer::ReenableTransaction(FDisableHandle Handle)
 {
-	if (FTransaction* Transaction = CurrentTransaction)
+	for (FTransaction* Transaction = CurrentTransaction; Transaction; Transaction = Transaction->Parent)
 	{
-		AUTORTFM_ASSERT(Transaction->DisableCount > 0);
-		Transaction->DisableCount--;
+		if (Handle == Transaction)
+		{
+			AUTORTFM_ASSERT(Transaction->DisableCount > 0);
+			Transaction->DisableCount--;
+			break;
+		}
 	}
 }
 
@@ -266,7 +270,7 @@ void FSanitizer::AbortTransaction(TransactionID ID)
 		return nullptr;
 	}
 
-	// Collision found — gather all closed writes that overlap the open write range.
+	// Collision found - gather all closed writes that overlap the open write range.
 	size_t NumClosedWrites = 0;
 	size_t TotalClosedWrites = 0;
 	FConflictingWrite::FClosedWriteEntry ClosedWrites[MaxReportedClosedWrites];
@@ -374,7 +378,7 @@ void FSanitizer::FConflictingWrite::Report() const
 	}
 	else if (TotalClosedWrites == 1)
 	{
-		// Single closed write — use the familiar format.
+		// Single closed write - use the familiar format.
 		const FClosedWriteEntry& Entry = ClosedWrites[0];
 		if (!Entry.Callstack.IsEmpty())
 		{
@@ -390,7 +394,7 @@ void FSanitizer::FConflictingWrite::Report() const
 	}
 	else
 	{
-		// Multiple closed writes — numbered list.
+		// Multiple closed writes - numbered list.
 		AUTORTFM_LOG_AT_SEVERITY(Severity, "AutoRTFMSan: %zu conflicting transactional write(s):", TotalClosedWrites);
 		for (size_t I = 0; I < NumClosedWrites; I++)
 		{
@@ -481,7 +485,7 @@ void ClosedWrite(TransactionID ID, void* Ptr, size_t Size, void* ProgramCounter)
 ////////////////////////////////////////////////////////////////////////////////
 // Compiler Interface
 ////////////////////////////////////////////////////////////////////////////////
-extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_sanitizer_open_write(
+extern "C" AUTORTFM_INTERNAL UE_AUTORTFM_FORCENOINLINE UE_AUTORTFM_API void autortfm_sanitizer_open_write(
 	void* Ptr, size_t Size) noexcept
 {
 	// Skip the cost of a mutex lock if there are no transactions running, or
@@ -543,16 +547,29 @@ void SetRecordClosedWriteCallstacks(bool bEnable)
 	}
 }
 
-void BeginDisable()
+FDisableHandle BeginDisable()
 {
-	FSanitizer::FLock Sanitizer;
-	Sanitizer->DisableTransaction();
+	if (AnyTransactionsInFlight() && FSanitizer::Mode != EMode::Disabled)
+	{
+		FSanitizer::FLock Sanitizer;
+		if (Sanitizer)
+		{
+			return Sanitizer->DisableTransaction();
+		}
+	}
+	return nullptr;
 }
 
-void EndDisable()
+void EndDisable(FDisableHandle Handle)
 {
-	FSanitizer::FLock Sanitizer;
-	Sanitizer->ReenableTransaction();
+	if (Handle)
+	{
+		FSanitizer::FLock Sanitizer;
+		if (Sanitizer)
+		{
+			Sanitizer->ReenableTransaction(Handle);
+		}
+	}
 }
 
 bool AnyTransactionsInFlight()

@@ -22,7 +22,7 @@ namespace AutoRTFM
 //   DataAlignment - The maximum supported alignment of data from this allocator.
 //   GrowthPercentage - The percentage to grow the block size each reallocation.
 template <size_t InlineBlockDataSize = 256, size_t DataAlignment = 16, size_t GrowthPercentage = 200>
-class AUTORTFM_DISABLE_NO_SANITIZE TBlockAllocator
+class AUTORTFM_INTERNAL TBlockAllocator
 {
 public:
 	// Constructor

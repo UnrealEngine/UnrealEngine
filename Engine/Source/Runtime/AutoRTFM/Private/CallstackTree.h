@@ -6,7 +6,6 @@
 
 #include "Allocator.h"
 #include "AutoRTFM/CAPI.h"
-#include "AutoRTFM/Defines.h"
 #include "Stack.h"
 #include "StlAllocator.h"
 #include "Utils.h"
@@ -20,7 +19,7 @@ namespace AutoRTFM
 // FCallstackTree is a store for callstacks that internally holds a DAG of
 // frames which reduces memory consumption by de-duplicating common base frames.
 template <Allocator Allocator = FAllocator>
-class AUTORTFM_DISABLE_NO_SANITIZE TCallstackTree final
+class AUTORTFM_INTERNAL TCallstackTree final
 {
 public:
 	using FHandle = uint32_t;
