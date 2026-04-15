@@ -13,7 +13,7 @@ class FExtender;
 class FRigVMEditorBase;
 
 /**
- * 
+ * FDirectMeshControlModule is the main editor module for the Direct Mesh Control plugin.
  */
 class FDirectMeshControlModule : public IModuleInterface, public ISkeletalMeshModelingModeToolExtension
 {
