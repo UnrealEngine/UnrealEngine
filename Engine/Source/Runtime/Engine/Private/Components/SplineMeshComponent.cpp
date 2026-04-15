@@ -974,6 +974,13 @@ void USplineMeshComponent::GetMeshId(FString& OutMeshId) const
 
 void USplineMeshComponent::OnCreatePhysicsState()
 {
+#if WITH_EDITOR
+	if (IsVisualizationComponent())
+	{
+		return Super::OnCreatePhysicsState();
+	}
+#endif
+
 	// With editor code we can recreate the collision if the mesh changes
 	const FGuid MeshBodySetupGuid = (GetStaticMesh() != nullptr ? GetStaticMesh()->GetBodySetup()->BodySetupGuid : FGuid());
 	if (CachedMeshBodySetupGuid != MeshBodySetupGuid)
