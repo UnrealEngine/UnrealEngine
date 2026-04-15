@@ -14,7 +14,7 @@ class UPrimitiveComponent;
 class UTexture;
 class FObjectPreSaveContext;
 class UTextureRenderTarget2D;
-class UCompositePassCenteredScale;
+class UCompositePassTransform2D;
 
 /** Plate sampling & rendering mode. */
 UENUM(BlueprintType)
@@ -329,7 +329,7 @@ private:
 
 	/** Internal pass to automatically remove overscan from the media texture. Not serialized. */
 	UPROPERTY(Transient, NonTransactional)
-	TObjectPtr<UCompositePassCenteredScale> OverscanPass;
+	TObjectPtr<UCompositePassTransform2D> OverscanPass;
 
 	/** Cached number of valid media passes. */
 	int32 CachedValidMediaPasses = 0;
