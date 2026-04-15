@@ -75,6 +75,9 @@ namespace UE::Audio::Insights
 		TSharedRef<SWidget> CreateToolbarSettingsMenu();
 		TSharedRef<SWidget> CreateToolbarToggleControls();
 		TSharedRef<SWidget> CreateToolbarButtonActions();
+#if MUTE_SOLO_ENABLED
+		TSharedRef<SWidget> CreateToolbarClearMuteSoloButton();
+#endif // MUTE_SOLO_ENABLED
 
 		TSharedRef<SWidget> OnGetSettingsMenuContent();
 		void BuildJustificationMenuContent(FMenuBuilder& OutMenuBuilder);
