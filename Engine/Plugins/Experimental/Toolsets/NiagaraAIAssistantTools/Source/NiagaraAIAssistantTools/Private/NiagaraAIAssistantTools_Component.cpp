@@ -28,6 +28,7 @@ void UNiagaraAIAssistantToolset_Component::SetSystem(UNiagaraComponent* NiagaraC
 	if (System == NiagaraComponent->GetAsset())
 	{
 		Error(LOCTEXT("SetSameSystem", "New Niagara System is the same as the existing System."));
+		return;
 	}
 
 	NiagaraComponent->SetAsset(System, bResetExistingOverrideParameters);
