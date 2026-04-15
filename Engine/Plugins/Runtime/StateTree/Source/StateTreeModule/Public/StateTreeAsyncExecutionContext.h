@@ -182,6 +182,24 @@ struct TStateTreeStrongExecutionContext
 	std::conditional_t<bWithWriteAccess, T*, const T*> GetExecutionRuntimeDataPtr() const&& = delete;
 
 	/**
+	 * Copies the input bindings for the recorded node.
+	 * Propagates data FROM bound sources INTO the node's instance data (similar to what happens before Tick in normal execution).
+	 * Binding sources requiring context or external data are not available in async context and are skipped (and returns false).
+	 * Batches that include property functions cannot be evaluated without a full FStateTreeExecutionContext.
+	 * @return true if all bindings are copied.
+	 */
+	UE_API bool CopyInputBindings() const requires bWithWriteAccess;
+
+	/**
+	 * Copies the output bindings for the recorded node.
+	 * Propagates data FROM the node's instance data BACK to bound targets (similar to what happens after Tick in normal execution).
+	 * Output binding batches never contain property functions, so this call is always async-safe.
+	 * Binding targets requiring context or external data are skipped.
+	 * @return true if all bindings are copied.
+	 */
+	UE_API bool CopyOutputBindings() const requires bWithWriteAccess;
+
+	/**
 	 * Get the info of active frame, state and node this Context is based on
 	 * @return an invalid FActivePathInfo if the frame or state containing the node is no longer active.
 	 */
@@ -206,6 +224,7 @@ private:
 
 	UE_API FStateTreeDataView GetInstanceDataPtrInternal() const;
 	UE_API FStateTreeDataView GetExecutionRuntimeDataPtrInternal() const;
+	bool CopyBindingBatchForAsync(const FStateTreeExecutionFrame* CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch) const requires bWithWriteAccess;
 
 	UE_API static void ScheduleNextTick(TNotNull<UObject*> Owner, TNotNull<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage, UE::StateTree::ETickReason Reason) requires bWithWriteAccess;
 

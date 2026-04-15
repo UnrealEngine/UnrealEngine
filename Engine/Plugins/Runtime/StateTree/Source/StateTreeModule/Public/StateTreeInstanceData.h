@@ -64,6 +64,21 @@ namespace UE::StateTree::InstanceData
 	{
 		return GetDataViewOrTemporary(InstanceStorage, SharedInstanceStorage, CurrentFrame, Handle);
 	}
+
+	/**
+	 * Check if a data source type requires FStateTreeExecutionContext to access.
+	 * Sources that require execution context include context data, external data, and evaluation scope data.
+	 * @param SourceType The data source type to check.
+	 * @return true if the source requires a full FStateTreeExecutionContext to access.
+	 */
+	UE_API bool DoesRequireExecutionContext(EStateTreeDataSourceType SourceType);
+
+	/**
+	 * Check if a data source type can be access from the UE::StateTree::InstanceData::GetDataView function.
+	 * @param SourceType The data source type to check.
+	 * @return true if the source doesn't requires anything other than the provided arguments.
+	 */
+	UE_API bool DoesRequireInstanceStorage(EStateTreeDataSourceType SourceType);
 }
 
 /**

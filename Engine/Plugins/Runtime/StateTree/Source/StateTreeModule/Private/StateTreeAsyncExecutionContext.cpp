@@ -13,6 +13,7 @@ namespace UE::StateTree::Async
 	}
 }
 
+
 template <bool bWithWriteAccess>
 TStateTreeStrongExecutionContext<bWithWriteAccess>::TStateTreeStrongExecutionContext(const FStateTreeWeakExecutionContext& WeakContext)
 	: Owner(WeakContext.Owner.Pin()),
@@ -249,6 +250,62 @@ bool TStateTreeStrongExecutionContext<bWithWriteAccess>::UpdateScheduledTickRequ
 }
 
 template <bool bWithWriteAccess>
+bool TStateTreeStrongExecutionContext<bWithWriteAccess>::CopyInputBindings() const requires bWithWriteAccess
+{
+	static_assert(bWithWriteAccess);
+	using namespace UE::StateTree;
+	using namespace UE::StateTree::InstanceData;
+
+	const Async::FActivePathInfo ActivePath = GetActivePathInfo();
+	if (!ActivePath.IsValid())
+	{
+		return false;
+	}
+
+	const FStateTreeNodeBase& Node = ActivePath.GetNode();
+	if (!Node.BindingsBatch.IsValid())
+	{
+		return true;
+	}
+
+	const FStateTreeDataView InstanceDataView = GetDataViewOrTemporary(*Storage, nullptr, *ActivePath.Frame, Node.InstanceDataHandle);
+	if (!InstanceDataView.IsValid())
+	{
+		return false;
+	}
+
+	return CopyBindingBatchForAsync(ActivePath.Frame, InstanceDataView, Node.BindingsBatch);
+}
+
+template <bool bWithWriteAccess>
+bool TStateTreeStrongExecutionContext<bWithWriteAccess>::CopyOutputBindings() const requires bWithWriteAccess
+{
+	static_assert(bWithWriteAccess);
+	using namespace UE::StateTree;
+	using namespace UE::StateTree::InstanceData;
+
+	const Async::FActivePathInfo ActivePath = GetActivePathInfo();
+	if (!ActivePath.IsValid())
+	{
+		return false;
+	}
+
+	const FStateTreeNodeBase& Node = ActivePath.GetNode();
+	if (!Node.OutputBindingsBatch.IsValid())
+	{
+		return true;
+	}
+
+	const FStateTreeDataView InstanceDataView = GetDataViewOrTemporary(*Storage, nullptr, *ActivePath.Frame, Node.InstanceDataHandle);
+	if (!InstanceDataView.IsValid())
+	{
+		return false;
+	}
+
+	return CopyBindingBatchForAsync(ActivePath.Frame, InstanceDataView, Node.OutputBindingsBatch);
+}
+
+template <bool bWithWriteAccess>
 UE::StateTree::Async::FActivePathInfo TStateTreeStrongExecutionContext<bWithWriteAccess>::GetActivePathInfo() const
 {
 	if (!IsValidInstanceStorage())
@@ -310,6 +367,53 @@ UE::StateTree::Async::FActivePathInfo TStateTreeStrongExecutionContext<bWithWrit
 	}
 
 	return Result;
+}
+
+template <bool bWithWriteAccess>
+bool TStateTreeStrongExecutionContext<bWithWriteAccess>::CopyBindingBatchForAsync(const FStateTreeExecutionFrame* CurrentFrame, const FStateTreeDataView TargetView, const FStateTreeIndex16 BindingsBatch) const requires bWithWriteAccess
+{
+	using namespace UE::StateTree::InstanceData;
+
+	if (!BindingsBatch.IsValid())
+	{
+		return true;
+	}
+
+	const FStateTreePropertyBindings& Bindings = CurrentFrame->StateTree->GetPropertyBindings();
+	const FPropertyBindingCopyInfoBatch& Batch = Bindings.GetBatch(BindingsBatch);
+	check(TargetView.GetStruct() == Batch.TargetStruct.Get().Struct);
+
+	// Can't have property function because the context doesn't exist to call FStateTreePropertyFunctionBase::Execute(FStateTreeExecutionContext& Context) const.
+	if (Batch.PropertyFunctionsBegin != Batch.PropertyFunctionsEnd)
+	{
+		UE_LOGF(LogStateTree, Verbose, "Property functions cannot be evaluated in async context. %ls", *CurrentFrame->StateTree->GetPathName());
+		return false;
+	}
+
+	bool bSucceed = false;
+	TSharedPtr<FStateTreeInstanceData> SharedPtr = CurrentFrame->StateTree->GetSharedInstanceData();
+	FStateTreeInstanceStorage* SharedInstanceDataStorage = SharedPtr ? &(SharedPtr->GetMutableStorage()) : nullptr;
+
+	bSucceed = true;
+	for (const FPropertyBindingCopyInfo& Copy : Bindings.GetBatchCopies(Batch))
+	{
+		const FStateTreeDataHandle SourceHandle = Copy.SourceDataHandle.Get<FStateTreeDataHandle>();
+
+		// Some data source are not available.
+		if (DoesRequireInstanceStorage(SourceHandle.GetSource()))
+		{
+			FStateTreeInstanceStorage* StoragePtr = Storage.Get();
+			const FStateTreeDataView SourceView = GetDataViewOrTemporary(*StoragePtr, SharedInstanceDataStorage, *CurrentFrame, SourceHandle);
+			bSucceed &= Bindings.CopyProperty(Copy, SourceView, TargetView);
+		}
+		else
+		{
+			UE_LOGF(LogStateTree, Verbose, "%ls cannot be evaluated in async context.", *SourceHandle.Describe());
+			bSucceed = false;
+		}
+	}
+
+	return bSucceed;
 }
 
 template <bool bWithWriteAccess>

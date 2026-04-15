@@ -913,6 +913,393 @@ struct FStateTreeTest_AsyncExec_ActivePathInfo : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_AsyncExec_ActivePathInfo, "System.StateTree.AsyncExecution.ActivePathInfo");
 
+/**
+ * Test: CopyInputBindings propagates bound values into instance data asynchronously.
+ * Verifies that an async callback can manually copy input bindings from global parameters into task instance data.
+ */
+struct FStateTreeTest_AsyncExec_CopyInputBindings_Success : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		// Set up global parameters
+		FInstancedPropertyBag& GlobalPropertyBag = GetRootPropertyBag(EditorData);
+		GlobalPropertyBag.AddProperty("IntParam", EPropertyBagPropertyType::Int32);
+		GlobalPropertyBag.SetValueInt32("IntParam", 65);
+
+		UStateTreeState& Root = EditorData.AddSubTree("Root");
+		UStateTreeState& State1 = Root.AddChildState("State1");
+
+		FStateTreeWeakExecutionContext CapturedWeakContext;
+
+		TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State1.AddTask<FTestTask_PrintValue>("Task1");
+		Task1.GetNode().CustomEnterStateFunc = [&CapturedWeakContext]
+			(FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+			{
+				CapturedWeakContext = Context.MakeWeakExecutionContext();
+			};
+
+		// Bind global param → task input
+		EditorData.GetPropertyEditorBindings()->AddBinding(
+			FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("IntParam")),
+			FPropertyBindingPath(Task1.ID, TEXT("Value")));
+
+		State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::Succeeded);
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		AITEST_TRUE(TEXT("StateTree should compile"), Compiler.Compile(StateTree));
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
+
+		Exec.Start();
+
+		// Create strong context and copy bindings
+		FStateTreeStrongExecutionContext StrongContext = CapturedWeakContext.MakeStrongExecutionContext();
+		AITEST_TRUE(TEXT("Strong context should be valid"), StrongContext.IsValid());
+
+		// Verify Value before the update
+		const FTestTask_PrintValueInstanceData* Data1 = StrongContext.GetInstanceDataPtr<const FTestTask_PrintValueInstanceData>();
+		AITEST_NOT_NULL(TEXT("Instance data should be accessible"), Data1);
+		AITEST_EQUAL(TEXT("Value should reflect bound value"), Data1->Value, 65);
+
+		// Mutate global param externally
+		FStateTreeInstanceStorage& Storage = InstanceData.GetMutableStorage();
+		FStructView GlobalParams = Storage.GetMutableGlobalParameters();
+		FProperty* IntParamProperty = GlobalParams.GetScriptStruct()->FindPropertyByName("IntParam");
+		int32 IntParamValue = 99;
+		IntParamProperty->CopyCompleteValue_InContainer(GlobalParams.GetMemory(), &IntParamValue);
+
+		const bool bCopied = StrongContext.CopyInputBindings();
+		AITEST_TRUE(TEXT("CopyInputBindings should succeed"), bCopied);
+
+		// Verify Value was updated
+		const FTestTask_PrintValueInstanceData* Data2 = StrongContext.GetInstanceDataPtr<const FTestTask_PrintValueInstanceData>();
+		AITEST_NOT_NULL(TEXT("Instance data should be accessible"), Data2);
+		AITEST_EQUAL(TEXT("Value should reflect bound value"), Data2->Value, 99);
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_AsyncExec_CopyInputBindings_Success, "System.StateTree.AsyncExecution.CopyInputBindings.Success");
+
+/**
+ * Test: CopyInputBindings returns true when the node has no bindings.
+ * Verifies early-return path when BindingsBatch is invalid.
+ */
+struct FStateTreeTest_AsyncExec_CopyInputBindings_NoBatch : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		UStateTreeState& Root = EditorData.AddSubTree("Root");
+		UStateTreeState& State1 = Root.AddChildState("State1");
+
+		FStateTreeWeakExecutionContext CapturedWeakContext;
+
+		TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State1.AddTask<FTestTask_PrintValue>("Task1");
+		Task1.GetNode().CustomEnterStateFunc = [&CapturedWeakContext](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+		{
+			CapturedWeakContext = Context.MakeWeakExecutionContext();
+		};
+
+		// No bindings added
+
+		State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::Succeeded);
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		AITEST_TRUE(TEXT("StateTree should compile"), Compiler.Compile(StateTree));
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
+
+		Exec.Start();
+
+		FStateTreeStrongExecutionContext StrongContext = CapturedWeakContext.MakeStrongExecutionContext();
+		AITEST_TRUE(TEXT("Strong context should be valid"), StrongContext.IsValid());
+
+		const bool bCopied = StrongContext.CopyInputBindings();
+		AITEST_TRUE(TEXT("CopyInputBindings with no batch should return true"), bCopied);
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_AsyncExec_CopyInputBindings_NoBatch, "System.StateTree.AsyncExecution.CopyInputBindings.NoBatch");
+
+/**
+ * Test: CopyInputBindings returns false when the captured frame is no longer active.
+ * Verifies that stale contexts fail safely.
+ */
+struct FStateTreeTest_AsyncExec_CopyInputBindings_InvalidContext : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		// Set up global parameters
+		FInstancedPropertyBag& GlobalPropertyBag = GetRootPropertyBag(EditorData);
+		GlobalPropertyBag.AddProperty("IntParam", EPropertyBagPropertyType::Int32);
+		GlobalPropertyBag.SetValueInt32("IntParam", 42);
+
+		UStateTreeState& Root = EditorData.AddSubTree("Root");
+		UStateTreeState& State1 = Root.AddChildState("State1");
+		UStateTreeState& State2 = Root.AddChildState("State2");
+
+		FStateTreeWeakExecutionContext CapturedWeakContext;
+
+		TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State1.AddTask<FTestTask_PrintValue>("Task1");
+		Task1.GetInstanceData().TickRunStatus = EStateTreeRunStatus::Succeeded;
+		Task1.GetNode().CustomEnterStateFunc = [&CapturedWeakContext](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+		{
+			CapturedWeakContext = Context.MakeWeakExecutionContext();
+		};
+
+		// Bind global param → task input
+		EditorData.GetPropertyEditorBindings()->AddBinding(
+			FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("IntParam")),
+			FPropertyBindingPath(Task1.ID, TEXT("Value")));
+
+		// Transition to State2 immediately
+		State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &State2);
+		State2.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::Succeeded);
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		const bool bCompiled = Compiler.Compile(StateTree);
+		AITEST_TRUE(TEXT("StateTree should compile"), bCompiled);
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
+
+		EStateTreeRunStatus Status = Exec.Start();
+		AITEST_EQUAL(TEXT("Start should be running"), Status, EStateTreeRunStatus::Running);
+		AITEST_TRUE(TEXT("Should be running (in State1)"), Exec.ExpectInActiveStates("Root", "State1"));
+
+		// Tick to force transition out of State1
+		Status = Exec.Tick(0.1f);
+		AITEST_TRUE(TEXT("Should be running (in State2)"), Exec.ExpectInActiveStates("Root", "State2"));
+
+		// Strong context created from the captured weak context
+		FStateTreeStrongExecutionContext StrongContext = CapturedWeakContext.MakeStrongExecutionContext();
+
+		// Context should now be invalid (frame exited)
+		AITEST_FALSE(TEXT("Strong context should be invalid after state exit"), StrongContext.IsValid());
+		AITEST_FALSE(TEXT("CopyInputBindings should return false on invalid context"), StrongContext.CopyInputBindings());
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_AsyncExec_CopyInputBindings_InvalidContext, "System.StateTree.AsyncExecution.CopyInputBindings.InvalidContext");
+
+/**
+ * Test: CopyOutputBindings propagates task output back to global parameters asynchronously.
+ * Verifies that output bindings can be manually invoked in async context.
+ */
+struct FStateTreeTest_AsyncExec_CopyOutputBindings_Success : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		// Set up global parameters
+		FInstancedPropertyBag& GlobalPropertyBag = GetRootPropertyBag(EditorData);
+		GlobalPropertyBag.AddProperty("IntParam", EPropertyBagPropertyType::Int32);
+		GlobalPropertyBag.SetValueInt32("IntParam", 0);
+
+		UStateTreeState& Root = EditorData.AddSubTree("Root");
+		UStateTreeState& State1 = Root.AddChildState("State1");
+
+		FStateTreeWeakExecutionContext CapturedWeakContext;
+
+		TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State1.AddTask<FTestTask_PrintValue>("Task1");
+		Task1.GetNode().CustomEnterStateFunc = [&CapturedWeakContext](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+		{
+			CapturedWeakContext = Context.MakeWeakExecutionContext();
+		};
+
+		// Bind task output → global param (output binding)
+		EditorData.GetPropertyEditorBindings()->AddOutputBinding(
+			FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("IntParam")),
+			FPropertyBindingPath(Task1.ID, TEXT("OutputValue")));
+
+		State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::Succeeded);
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		AITEST_TRUE(TEXT("StateTree should compile"), Compiler.Compile(StateTree));
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
+
+		Exec.Start();
+
+		FStateTreeStrongExecutionContext StrongContext = CapturedWeakContext.MakeStrongExecutionContext();
+		AITEST_TRUE(TEXT("Strong context should be valid"), StrongContext.IsValid());
+
+		// Mutate OutputValue in instance data
+		FTestTask_PrintValueInstanceData* Data = StrongContext.GetInstanceDataPtr<FTestTask_PrintValueInstanceData>();
+		AITEST_NOT_NULL(TEXT("Instance data should be accessible"), Data);
+		Data->OutputValue = 77;
+
+		// Copy output bindings (writes back to global param)
+		const bool bCopied = StrongContext.CopyOutputBindings();
+		AITEST_TRUE(TEXT("CopyOutputBindings should succeed"), bCopied);
+
+		// Verify global param was updated
+		FStateTreeInstanceStorage& Storage = InstanceData.GetMutableStorage();
+		const FConstStructView GlobalParams = Storage.GetGlobalParameters();
+		FProperty* IntParamProperty = GlobalParams.GetScriptStruct()->FindPropertyByName("IntParam");
+		int32 IntParamValue = 0;
+		IntParamProperty->CopyCompleteValue_InContainer(&IntParamValue, GlobalParams.GetMemory());
+		AITEST_EQUAL(TEXT("Global param should reflect output value"), IntParamValue, 77);
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_AsyncExec_CopyOutputBindings_Success, "System.StateTree.AsyncExecution.CopyOutputBindings.Success");
+
+/**
+ * Test: CopyOutputBindings returns true when the node has no output bindings.
+ * Verifies early-return path when OutputBindingsBatch is invalid.
+ */
+struct FStateTreeTest_AsyncExec_CopyOutputBindings_NoBatch : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		UStateTreeState& Root = EditorData.AddSubTree("Root");
+		UStateTreeState& State1 = Root.AddChildState("State1");
+
+		FStateTreeWeakExecutionContext CapturedWeakContext;
+
+		TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State1.AddTask<FTestTask_PrintValue>("Task1");
+		Task1.GetNode().CustomEnterStateFunc = [&CapturedWeakContext](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+		{
+			CapturedWeakContext = Context.MakeWeakExecutionContext();
+		};
+
+		// No output bindings added
+
+		State1.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::Succeeded);
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		AITEST_TRUE(TEXT("StateTree should compile"), Compiler.Compile(StateTree));
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
+
+		Exec.Start();
+
+		FStateTreeStrongExecutionContext StrongContext = CapturedWeakContext.MakeStrongExecutionContext();
+		AITEST_TRUE(TEXT("Strong context should be valid"), StrongContext.IsValid());
+
+		const bool bCopied = StrongContext.CopyOutputBindings();
+		AITEST_TRUE(TEXT("CopyOutputBindings with no batch should return true"), bCopied);
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_AsyncExec_CopyOutputBindings_NoBatch, "System.StateTree.AsyncExecution.CopyOutputBindings.NoBatch");
+
+/**
+ * Test: CopyInputBindings with property functions in binding batch.
+ * Property functions (e.g., mathematical operations) cannot be evaluated in async context because they require
+ * the full FStateTreeExecutionContext and evaluation scope instance data setup.
+ * This test verifies that CopyInputBindings handles property functions gracefully:
+ * - Logs a warning (via CopyBindingBatchForAsync)
+ * - Skips property function evaluation
+ * - Returns false indicating partial/unavailable evaluation
+ */
+struct FStateTreeTest_AsyncExec_CopyInputBindings_WithPropertyFunctions : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		UStateTree& StateTree = NewStateTree();
+		UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+
+		UStateTreeState& Root = EditorData.AddSubTree("Root");
+		UStateTreeState& State1 = Root.AddChildState("State1");
+
+		FStateTreeWeakExecutionContext CapturedWeakContext;
+
+		TStateTreeEditorNode<FTestTask_PrintValue>& Task1 = State1.AddTask<FTestTask_PrintValue>("Task1");
+		Task1.GetInstanceData().Value = 99;
+		Task1.GetNode().CustomEnterStateFunc = [&CapturedWeakContext](FStateTreeExecutionContext& Context, const FTestTask_PrintValue* Task)
+		{
+			CapturedWeakContext = Context.MakeWeakExecutionContext();
+		};
+
+		// Create binding with property function transformation:
+		// This simulates a binding chain: IntParamA -> [PropertyFunction] -> Task.Value
+		// The property function cannot be evaluated in async context since it requires
+		// the full execution context and evaluation scope setup.
+
+		// Add binding through property function
+		EditorData.AddPropertyBinding(
+			CastChecked<UScriptStruct>(FTestPropertyFunction::StaticStruct()),
+			{ FPropertyBindingPathSegment(TEXT("Result")) },
+			FPropertyBindingPath(Task1.ID, TEXT("Value")));
+
+		FStateTreeCompilerLog Log;
+		FStateTreeCompiler Compiler(Log);
+		AITEST_TRUE(TEXT("StateTree should compile"), Compiler.Compile(StateTree));
+
+		FStateTreeInstanceData InstanceData;
+		FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+		AITEST_TRUE(TEXT("StateTree should init"), Exec.IsValid());
+
+		Exec.Start();
+
+		FStateTreeStrongExecutionContext StrongContext = CapturedWeakContext.MakeStrongExecutionContext();
+		AITEST_TRUE(TEXT("Strong context should be valid"), StrongContext.IsValid());
+
+		FTestTask_PrintValueInstanceData* Data = StrongContext.GetInstanceDataPtr<FTestTask_PrintValueInstanceData>();
+		AITEST_NOT_NULL(TEXT("Instance data should be accessible"), Data);
+
+		// Value changed to 1 because of the property function eval ran with EnterState
+		AITEST_EQUAL(TEXT("Value should be set to default"), Data->Value, 1);
+		Data->Value = 88;
+
+		// CopyInputBindings should handle property functions gracefully:
+		// - Log a warning (property functions cannot be evaluated in async context)
+		// - Return false (indicating unavailable sources/property functions)
+		// - NOT crash despite property functions being in the binding batch
+		const bool bCopied = StrongContext.CopyInputBindings();
+		AITEST_FALSE(TEXT("CopyInputBindings should return false when property functions are in batch"), bCopied);
+
+		// The instance data should be accessible even though copy failed
+		const FTestTask_PrintValueInstanceData* DataAfter = StrongContext.GetInstanceDataPtr<const FTestTask_PrintValueInstanceData>();
+		AITEST_EQUAL(TEXT("Instance data should still be accessible"), Data, DataAfter);
+		// Value unchanged since property function evaluation was skipped
+		AITEST_EQUAL(TEXT("Value should be unchanged (property function skipped)"), Data->Value, 88);
+
+		Exec.Stop();
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_AsyncExec_CopyInputBindings_WithPropertyFunctions, "System.StateTree.AsyncExecution.CopyInputBindings.WithPropertyFunctions");
+
 
 } // namespace UE::StateTree::Tests
 
