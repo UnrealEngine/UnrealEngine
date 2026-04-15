@@ -177,13 +177,15 @@ namespace MedialAxis
 		 * @param InOutToProject Sphere to project
 		 * @param InitialSearchRadius If non-negative, initial radius to use for the sphere-shrinking search. Otherwise, will be automatically set from the surface bounding box's max dimension
 		 * @param MeshFWTree If non-null, test the fast winding of the center before projecting, and reverse the search direction if it's outside. Otherwise, a (less robust) normal test will be used instead.
-		 * @return true if the sphere was updated via projected, false otherwise (e.g. if the BVH was empty, or if we couldn't get a valid search normal)
+		 * @param VIDtoWeldVIDFn If provided, early-stop the search when it hits a triangle sharing a welded vertex with the starting triangle. Can help prevent over-shrinking from discretization.
+		 * @return true if the sphere was updated via projection, false otherwise (e.g. if the BVH was empty, or if we couldn't get a valid search normal)
 		 */
 		template<typename MeshType>
 		bool Project(const TMeshAABBTree3<MeshType>& MeshBVH,
 			FSphere& InOutToProject,
 			double InitialSearchRadius = -1,
-			const TFastWindingTree<MeshType>* MeshFWTree = nullptr
+			const TFastWindingTree<MeshType>* MeshFWTree = nullptr,
+			TFunctionRef<int32(int32)>* VIDtoWeldVIDFn = nullptr
 		)
 		{
 			double InitialCenterDistSq;
@@ -217,7 +219,26 @@ namespace MedialAxis
 			{
 				RadiusSearchDir *= -1.;
 			}
-			InOutToProject = Find(MeshBVH, ClosePoint, RadiusSearchDir, false, InitialSearchRadius, [](int32 TID) {return false;});
+
+			// If VIDtoWeldVIDFn is provided, early-stop when Find hits a triangle sharing a welded vert (similar to FindWithImplicitWeld)
+			if (VIDtoWeldVIDFn)
+			{
+				FIndex3i StartVerts = Mesh.GetTriangle(NearTriID);
+				FIndex3i WeldedStart((*VIDtoWeldVIDFn)(StartVerts.A), (*VIDtoWeldVIDFn)(StartVerts.B), (*VIDtoWeldVIDFn)(StartVerts.C));
+				InOutToProject = Find(MeshBVH, ClosePoint, RadiusSearchDir, false, InitialSearchRadius,
+					[&Mesh, VIDtoWeldVIDFn, WeldedStart](int32 TID)
+					{
+						FIndex3i T = Mesh.GetTriangle(TID);
+						T.A = (*VIDtoWeldVIDFn)(T.A);
+						T.B = (*VIDtoWeldVIDFn)(T.B);
+						T.C = (*VIDtoWeldVIDFn)(T.C);
+						return WeldedStart.Contains(T.A) || WeldedStart.Contains(T.B) || WeldedStart.Contains(T.C);
+					});
+			}
+			else
+			{
+				InOutToProject = Find(MeshBVH, ClosePoint, RadiusSearchDir, false, InitialSearchRadius, [](int32 TID) {return false;});
+			}
 			return true;
 		}
 
@@ -425,21 +446,23 @@ namespace MedialAxis
 		// When re-clustering for subdivided edges, weight to use for the position error term. Equivalent in meaning to PosErrorWt in FSkeletonViaSampling.
 		double ReassignClusterPosErrorWt = .2;
 
+		// If true, project newly-added spheres to the medial axis. Otherwise, new spheres will linearly interpolate their source edge spheres.
+		bool bReprojectMedialSpheres = false;
 
 
 		template<typename MeshType>
-		GEOMETRYALGORITHMS_API void Subdivide(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<FVector3d(int32)> GetVertexNormal, TFunctionRef<int32(int32)> VIDtoWeldVIDFn);
+		GEOMETRYALGORITHMS_API void Subdivide(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<FVector3d(int32)> GetVertexNormal, TFunctionRef<int32(int32)> VIDtoWeldVIDFn, const TFastWindingTree<MeshType>* MeshFWTree = nullptr);
 
 		template<typename MeshType>
-		GEOMETRYALGORITHMS_API void Subdivide(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<bool(int32)> OptionalBoundaryVertexFilter = [](int32)->bool { return false; }, double ImplicitVertexNormalWeldThreshold = UE_DOUBLE_KINDA_SMALL_NUMBER);
+		GEOMETRYALGORITHMS_API void Subdivide(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<bool(int32)> OptionalBoundaryVertexFilter = [](int32)->bool { return false; }, double ImplicitVertexNormalWeldThreshold = UE_DOUBLE_KINDA_SMALL_NUMBER, const TFastWindingTree<MeshType>* MeshFWTree = nullptr);
 
-		void Subdivide(FMedialSkeleton& Skeleton, const TMeshAABBTree3<FDynamicMesh3>& MeshBVH, double ImplicitVertexNormalWeldThreshold = UE_DOUBLE_KINDA_SMALL_NUMBER)
+		void Subdivide(FMedialSkeleton& Skeleton, const TMeshAABBTree3<FDynamicMesh3>& MeshBVH, double ImplicitVertexNormalWeldThreshold = UE_DOUBLE_KINDA_SMALL_NUMBER, const TFastWindingTree<FDynamicMesh3>* MeshFWTree = nullptr)
 		{
 			const FDynamicMesh3& Mesh = *MeshBVH.GetMesh();
-			Subdivide(Skeleton, MeshBVH, [&Mesh](int32 VID)->bool {return Mesh.IsBoundaryVertex(VID);}, ImplicitVertexNormalWeldThreshold);
+			Subdivide(Skeleton, MeshBVH, [&Mesh](int32 VID)->bool {return Mesh.IsBoundaryVertex(VID);}, ImplicitVertexNormalWeldThreshold, MeshFWTree);
 		}
 
-		// Subdivide a skeleton without referencing an associated mesh. Will clear the medial skeleton's VIDtoClusterIndex map.
+		// Subdivide a skeleton without referencing an associated mesh. Will clear the medial skeleton's VIDtoClusterIndex map, and will ignore bReprojectMedialSpheres
 		GEOMETRYALGORITHMS_API void Subdivide(FMedialSkeleton& Skeleton);
 	};
 

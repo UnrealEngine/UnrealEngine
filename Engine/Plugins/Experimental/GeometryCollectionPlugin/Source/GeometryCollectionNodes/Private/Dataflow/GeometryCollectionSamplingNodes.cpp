@@ -566,6 +566,7 @@ FSubdivideMedialSkeletonDataflowNode::FSubdivideMedialSkeletonDataflowNode(const
 	RegisterInputConnection(&MaxTargetEdgeLength).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&bSubdivideOnSurfaces).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&ReassignClusterPosErrorWt).SetCanHidePin(true).SetPinIsHidden(true);
+	RegisterInputConnection(&bProjectNewMedialSpheres).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&MedialSkeleton);
 	RegisterOutputConnection(&MedialSpheres);
@@ -603,6 +604,7 @@ void FSubdivideMedialSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 					UE::Geometry::MedialAxis::FSkeletonSubdivider Subdivider;
 					Subdivider.bSubdivideOnSurfaces = GetValue(Context, &bSubdivideOnSurfaces);
 					Subdivider.ReassignClusterPosErrorWt = GetValue(Context, &ReassignClusterPosErrorWt);
+					Subdivider.bReprojectMedialSpheres = GetValue(Context, &bProjectNewMedialSpheres);
 					Subdivider.GetTargetEdgeLength = [RadiusFraction, RadRef, MinLen, MaxLen](const FSphere& A, const FSphere& B) -> double
 					{
 						double Radius;
@@ -632,7 +634,14 @@ void FSubdivideMedialSkeletonDataflowNode::Evaluate(UE::Dataflow::FContext& Cont
 						return TargetLen;
 					};
 
-					Subdivider.Subdivide(Skeleton, Spatial);
+					const UE::Geometry::TFastWindingTree<FDynamicMesh3>* FWTreePtr = nullptr;
+					TOptional<UE::Geometry::TFastWindingTree<FDynamicMesh3>> FWTree;
+					if (Subdivider.bReprojectMedialSpheres)
+					{
+						FWTree.Emplace(&Spatial);
+						FWTreePtr = &FWTree.GetValue();
+					}
+					Subdivider.Subdivide(Skeleton, Spatial, UE_DOUBLE_KINDA_SMALL_NUMBER, FWTreePtr);
 				}
 			}
 			else
