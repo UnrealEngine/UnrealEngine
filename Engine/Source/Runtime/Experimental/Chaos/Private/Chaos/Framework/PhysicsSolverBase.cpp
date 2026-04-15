@@ -219,7 +219,18 @@ namespace Chaos
 
 	void FPhysicsSolverAdvanceTask::AdvanceSolver()
 	{
-		CVD_SCOPE_TRACE_SOLVER_FRAME(FPhysicsSolverBase, Solver);
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		// TOptional lets us conditionally construct the scoped CVD frame tracer while
+		// keeping it alive for the entire AdvanceSolver() scope. During resimulation the CVD
+		// frame is managed by ConditionalApplyRewind_Internal instead, so that all
+		// resim stages (RewindToFrame, StepNonResimParticles, ApplyTargets, solver
+		// evolution, etc.) appear as stages within a single frame per physics step.
+		TOptional<FChaosVDScopeSolverFrame<FPhysicsSolverBase>> ScopeSolverFrame;
+		if (!Solver.IsResimming())
+		{
+			ScopeSolverFrame.Emplace(Solver);
+		}
+#endif
 		LLM_SCOPE(ELLMTag::ChaosUpdate);
 		SCOPE_CYCLE_COUNTER(STAT_ChaosTick);
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Physics);

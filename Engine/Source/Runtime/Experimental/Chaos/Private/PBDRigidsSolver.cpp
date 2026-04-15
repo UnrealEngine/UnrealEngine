@@ -2219,14 +2219,22 @@ namespace Chaos
 				{
 					if (MRewindData->AllowRewindToFrame(ResimStep))
 					{
+						SetIsResimming(true);
+						CurrentFrame = ResimStep;
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+						const bool bIsCVDTracing = FChaosVisualDebuggerTrace::IsTracing();
+						const bool bIsTracingResimDetails = bIsCVDTracing && CVDDC_ResimDetails->IsChannelEnabled();
+						if (bIsCVDTracing)
+						{
+							CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
+						}
+#endif
 						MRewindData->RewindToFrame(ResimStep);
 
 #if DEBUG_REWIND_DATA
 						UE_LOGF(LogChaos, Warning, "CLIENT | PT | ConditionalApplyRewind_Internal | PERFORMING RESIMULATION | Resim From Frame = %d | Num Steps = %d | To Current Frame: %d", ResimStep, NumResimSteps, CurrentFrame);
 #endif
-
-						SetIsResimming(true);
-						CurrentFrame = ResimStep;
 
 						FPushPhysicsData* ConsumerData = MarshallingManager.GetConsumerData_Internal();
 						TArray<FPushPhysicsData*> RecordedPushData = MarshallingManager.StealHistory_Internal(NumResimSteps);
@@ -2237,25 +2245,18 @@ namespace Chaos
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_Resim);
 
-#if WITH_CHAOS_VISUAL_DEBUGGER
-							bool bIsTracingResimDetails = (FChaosVisualDebuggerTrace::IsTracing() && CVDDC_ResimDetails->IsChannelEnabled());
-							if (bIsTracingResimDetails)
-							{
-								// This frame is redundant with the one in AdvanceSolver, but if we don't do this, subsequent particle traces and steps will appear as the last steps of the current frame we rewind from
-								// and CVD will not correctly advance the server timeline to the frame we are landing on, making it harder to compare the target set locally with server state at the same frame
-								CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
-								CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Rewind To Frame"));
-								MRewindData->TraceParticlesModifiedDuringRewind();
-							}
-#endif
-
 							// Do rollback as necessary
 							for (int32 Step = ResimStep; Step <= LastStep; ++Step)
 							{
 #if WITH_CHAOS_VISUAL_DEBUGGER
-								if (!bFirst && bIsTracingResimDetails)
+								if (bIsCVDTracing && !bFirst)
 								{
+									CVD_TRACE_SOLVER_END_FRAME(FPhysicsSolverBase, *this);
 									CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
+								}
+
+								if (bIsTracingResimDetails)
+								{
 									CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Resim Step Start"));
 									CVD_TRACE_PARTICLES_SOA(GetEvolution()->GetParticles(), &GetEvolution()->GetRigidClustering());
 								}
@@ -2311,27 +2312,11 @@ namespace Chaos
 										}
 									}
 #endif
-#if WITH_CHAOS_VISUAL_DEBUGGER
-									if (bFirst && bIsTracingResimDetails)
-									{
-										CVD_TRACE_SOLVER_END_FRAME(FPhysicsSolverBase, *this);
-										CVD_TRACE_SOLVER_START_FRAME(FPhysicsSolverBase, *this);
-										CVD_SCOPE_TRACE_SOLVER_STEP(CVDDC_ResimDetails, TEXT("Resim Step Start"));
-										CVD_TRACE_PARTICLES_SOA(GetEvolution()->GetParticles(), &GetEvolution()->GetRigidClustering());
-									}
-#endif
-
 									{
 										QUICK_SCOPE_CYCLE_COUNTER(ChaosRewindAndResim_RewindCallback_PreResimStep_Internal);
 										MRewindCallback->PreResimStep_Internal(Step, bFirst);
 									}
 
-#if WITH_CHAOS_VISUAL_DEBUGGER
-									if (bIsTracingResimDetails)
-									{
-										CVD_TRACE_SOLVER_END_FRAME(FPhysicsSolverBase, *this);
-									}
-#endif
 									// Run the advance but omit the game thread callbacks as we're executing during the physics tick
 									FSolverTasksPTOnly ImmediateTask(*this, PushData);
 									//ensure(bSolverHasFrozenGameThreadCallbacks == false);	//We don't support this for resim as it's very expensive and difficult to schedule
@@ -2348,6 +2333,13 @@ namespace Chaos
 
 						// Clean up after resim. This is where particles are unfrozen if they were frozen due to bubble resim.
 						MRewindData->EndResim();
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+						if (bIsCVDTracing)
+						{
+							CVD_TRACE_SOLVER_END_FRAME(FPhysicsSolverBase, *this);
+						}
+#endif
 
 						MarshallingManager.SetConsumerData_Internal(ConsumerData);
 						GetEvolution()->GetIslandManager().ResetParticleResimFrame();
