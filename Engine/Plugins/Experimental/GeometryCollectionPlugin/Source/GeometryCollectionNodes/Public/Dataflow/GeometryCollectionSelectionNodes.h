@@ -2158,7 +2158,7 @@ private:
 	FDataflowPrimitiveTypes Primitive;
 
 	/** Transform for the primitive */
-	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput, GizmoType = "Transform"))
 	FTransform Transform;
 
 	/** If true then all elements must contained by the primitive (all vertices of a face, all vertices of a curve, etc.) */
