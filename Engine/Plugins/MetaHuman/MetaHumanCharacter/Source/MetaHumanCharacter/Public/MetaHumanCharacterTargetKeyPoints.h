@@ -129,7 +129,7 @@ struct FMetaHumanCharacterTargetTrackingResults
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
 	TMap<FString, FMetaHumanCharacterCurveTrackingPoints> CurveTrackingPoints;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conform")
+	UPROPERTY(BlueprintReadWrite, Category = "Conform")
 	TArray<FColor> TrackedImage;
 };
 

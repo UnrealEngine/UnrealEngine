@@ -218,6 +218,9 @@ public:
 	
 	/* Conforms the model to target parameters. Vertices can be any topology. */
 	UE_API bool ConformTarget(const FConformTargetParams& InConformTargetParams);
+
+	/* Rigidly aligns the model to the target mesh using only global controls (scale, translation). */
+	UE_API bool AlignToTargetMesh(const FConformTargetParams& InConformTargetParams);
 	
 	/* Get delegate for updates from each iteration in conform process */
 	UE_API FMeshConformIteration& OnMeshConformIteration() const;
@@ -258,6 +261,9 @@ public:
 
 	/* Get preset body keypoints from the body archetype */
 	UE_API TMap<FName, int32> GetPresetBodyKeyPoints() const;
+
+	/** Get the GUI controls from the underlying body state */
+	UE_API TArray<float> GetBodyModelCoefficients() const;
 
 	friend class FMetaHumanCharacterBodyIdentity;
 	friend class FMetaHumanCharacterIdentity;

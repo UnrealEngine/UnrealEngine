@@ -1707,6 +1707,15 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
 	bool ConformToTargetMeshes(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams);
+
+	/* Rigidly aligns the character state to the target meshes */
+	bool AlignToTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams, bool bBlocking = false);
+	
+	/** Synchronously aligns tthe body and head meshes to target meshes 
+	 * Python/Blueprint-friendly wrapper that calls AlignToTargetMeshesAsync in blocking mode.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Conforming")
+	bool AlignToTargetMeshes(UMetaHumanCharacter* InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams);
 	
 	/* Returns if Async Conform process is pending */
 	bool IsAsyncConformPending(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter) const;

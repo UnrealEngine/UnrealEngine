@@ -269,6 +269,16 @@ public:
 	void SetBodyTargetPoseStateData(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FSharedBuffer& InBodyStateData);
 
 	/**
+	 * Stores the face model coefficients corresponding to when the target pose state was serialized
+	 */
+	void SetFaceModelCoefficientsAtTargetPose(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const TArray<float>& InCoefficients);
+
+	/**
+	 * Retrieves the face model coefficients corresponding to when the target pose state was serialized
+	 */
+	[[nodiscard]] TArray<float> GetFaceModelCoefficientsAtTargetPose(const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey) const;
+
+	/**
 	 * Retrieves the Body State data from the internal bulk data
 	 */
 	[[nodiscard]] FSharedBuffer GetBodyStateData() const;
@@ -521,6 +531,7 @@ private:
 
 	// Stores posed body states for target meshes
 	TMap<FMetaHumanCharacterTargetMeshKey, TUniquePtr<UE::Serialization::FEditorBulkData>> BodyTargetPoseStateBulkData;
+	TMap<FMetaHumanCharacterTargetMeshKey, TArray<float>> FaceModelCoefficientsAtTargetPoseMap;
 
 	// Stores the Character Body DNA (optional)
 	UE::Serialization::FEditorBulkData BodyDNABulkData;
