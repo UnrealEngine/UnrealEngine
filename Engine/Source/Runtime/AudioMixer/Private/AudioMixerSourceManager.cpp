@@ -285,6 +285,22 @@ UE_TRACE_EVENT_BEGIN(Audio, SoundToBusSend)
 	UE_TRACE_EVENT_FIELD(float[], SendLevels)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(Audio, BusPatchWriterConnected)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, SenderID)
+	UE_TRACE_EVENT_FIELD(uint32[], ReceiverIDs)
+	UE_TRACE_EVENT_FIELD(float[], SendLevels)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Audio, BusPatchReaderConnected)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, SenderID)
+	UE_TRACE_EVENT_FIELD(uint32[], ReceiverIDs)
+	UE_TRACE_EVENT_FIELD(float[], SendLevels)
+UE_TRACE_EVENT_END()
+
 // Audio Bus messages
 UE_TRACE_EVENT_BEGIN(Audio, AudioBusStart)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
@@ -390,6 +406,40 @@ namespace Audio
 				<< AudioBusStop.AudioBusId(InObjectId)
 				<< AudioBusStop.Timestamp(FPlatformTime::Cycles64());
 		}
+	}
+
+	void TraceBusPatchWriterConnectedMessage(const uint32 InDeviceId, const uint32 InPlayOrder, const uint32 InBusObjectId)
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		if (!bChannelEnabled)
+		{
+			return;
+		}
+
+		constexpr float SendLevel = 1.0f;
+		UE_TRACE_LOG(Audio, BusPatchWriterConnected, AudioChannel)
+			<< BusPatchWriterConnected.DeviceId(InDeviceId)
+			<< BusPatchWriterConnected.Timestamp(FPlatformTime::Cycles64())
+			<< BusPatchWriterConnected.SenderID(InPlayOrder)
+			<< BusPatchWriterConnected.ReceiverIDs(&InBusObjectId, 1)
+			<< BusPatchWriterConnected.SendLevels(&SendLevel, 1);
+	}
+
+	void TraceBusPatchReaderConnectedMessage(const uint32 InDeviceId, const uint32 InBusObjectId, const uint32 InPlayOrder)
+	{
+		const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+		if (!bChannelEnabled)
+		{
+			return;
+		}
+
+		constexpr float SendLevel = 1.0f;
+		UE_TRACE_LOG(Audio, BusPatchReaderConnected, AudioChannel)
+			<< BusPatchReaderConnected.DeviceId(InDeviceId)
+			<< BusPatchReaderConnected.Timestamp(FPlatformTime::Cycles64())
+			<< BusPatchReaderConnected.SenderID(InBusObjectId)
+			<< BusPatchReaderConnected.ReceiverIDs(&InPlayOrder, 1)
+			<< BusPatchReaderConnected.SendLevels(&SendLevel, 1);
 	}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
@@ -642,6 +692,21 @@ namespace Audio
 				<< SoundToBusSend.ReceiverIDs(BusReceiverIDs.GetData(), BusReceiverIDs.Num())
 				<< SoundToBusSend.SendLevels(BusSendLevels.GetData(), BusSendLevels.Num());
 		}
+	}
+
+	uint32 FMixerSourceManager::ResolvePlayOrder(const FPendingAudioBusConnection& Connection) const
+	{
+		uint32 PlayOrder = Connection.WaveInstancePlayOrder;
+		if (PlayOrder == INDEX_NONE)
+		{
+			const uint32* FoundPlayOrder = InstanceIdToPlayOrderMap.Find(Connection.InstanceID);
+			if (FoundPlayOrder)
+			{
+				PlayOrder = *FoundPlayOrder;
+			}
+		}
+
+		return PlayOrder;
 	}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
@@ -1010,6 +1075,12 @@ namespace Audio
 		// Free the mixer source buffer data
 		if (SourceInfo.MixerSourceBuffer.IsValid())
 		{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			InstanceIdToPlayOrderMap.Remove(SourceInfo.MixerSourceBuffer->GetInstanceID());
+			ActiveBusPatchWriters.Remove(SourceInfo.PlayOrder);
+			ActiveBusPatchReaders.Remove(SourceInfo.PlayOrder);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 			if (UseRenderScheduler())
 			{
 				RemoveBusPatchDependencies(SourceInfo.MixerSourceBuffer->GetInstanceID());
@@ -1309,6 +1380,13 @@ namespace Audio
 			SourceInfo.AudioComponentID = InitParams.AudioComponentID;
 			SourceInfo.bIsSoundfield = InitParams.bIsSoundfield;
 			SourceInfo.bResampling = false;
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+			if (SourceInfo.MixerSourceBuffer.IsValid())
+			{
+				InstanceIdToPlayOrderMap.Add(SourceInfo.MixerSourceBuffer->GetInstanceID(), SourceInfo.PlayOrder);
+			}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 			// Call initialization from the render thread so anything wanting to do any initialization here can do so (e.g. procedural sound waves)
 			SourceInfo.SourceListener = InitParams.SourceListener;
@@ -2745,6 +2823,18 @@ namespace Audio
 					}
 				}
 				AudioBusPtr->AddNewPatchInput(PendingAudioBusConnection->PatchVariant.Get<FPatchInput>());
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				{
+					const uint32 PlayOrder = ResolvePlayOrder(*PendingAudioBusConnection);
+					if (PlayOrder != INDEX_NONE)
+					{
+						TraceBusPatchWriterConnectedMessage(MixerDevice->DeviceID, PlayOrder, AudioBusKey.ObjectId);
+						ActiveBusPatchWriters.AddUnique(PlayOrder, AudioBusKey.ObjectId);
+					}
+				}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 				break;
 			case FPendingAudioBusConnection::FPatchVariant::IndexOfType<FPatchOutputStrongPtr>():
 				if (UseRenderScheduler())
@@ -2758,6 +2848,18 @@ namespace Audio
 					}
 				}
 				AudioBusPtr->AddNewPatchOutput(PendingAudioBusConnection->PatchVariant.Get<FPatchOutputStrongPtr>());
+
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				{
+					const uint32 PlayOrder = ResolvePlayOrder(*PendingAudioBusConnection);
+					if (PlayOrder != INDEX_NONE)
+					{
+						TraceBusPatchReaderConnectedMessage(MixerDevice->DeviceID, AudioBusKey.ObjectId, PlayOrder);
+						ActiveBusPatchReaders.AddUnique(PlayOrder, AudioBusKey.ObjectId);
+					}
+				}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 				break;
 			}
 		}
@@ -2842,6 +2944,16 @@ namespace Audio
 		{
 			if (BusIsAlivePingTimeSec >= BusIsAlivePingWaitTimeSec)
 			{
+				for (const auto& [PlayOrder, BusObjectId] : ActiveBusPatchWriters)
+				{
+					TraceBusPatchWriterConnectedMessage(MixerDevice->DeviceID, PlayOrder, BusObjectId);
+				}
+
+				for (const auto& [PlayOrder, BusObjectId] : ActiveBusPatchReaders)
+				{
+					TraceBusPatchReaderConnectedMessage(MixerDevice->DeviceID, BusObjectId, PlayOrder);
+				}
+
 				BusIsAlivePingTimeSec = 0.0;
 			}
 			else
