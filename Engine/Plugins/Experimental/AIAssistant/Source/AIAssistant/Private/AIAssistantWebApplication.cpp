@@ -3,24 +3,26 @@
 #include "AIAssistantWebApplication.h"
 
 #include "Async/UniqueLock.h"
-#include "Internationalization/Culture.h"
 #include "Editor.h"
-#include "Editor/TransBuffer.h"
+#include "FileHelpers.h"
+#include "Internationalization/Culture.h"
 #include "Misc/EngineVersion.h"
-#include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Types/SandboxedFileChangeInfo.h"
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantWebJavaScriptResultDelegate.h"
 #include "AIAssistantFileLockManager.h"
 #include "AIAssistantRunSequential.h"
+#include "AIAssistantSandboxManager.h"
 #include "AIAssistantSubsystem.h"
 #include "AIAssistantTextMessage.h"
 #include "AIAssistantToolResponse.h"
-#include "AIAssistantTransactionBufferManager.h"
 
+#include "ToolsetRegistry/SandboxLibrary.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+
 
 namespace UE::AIAssistant
 {
@@ -43,12 +45,6 @@ namespace UE::AIAssistant
 		CreateWebApi(MoveTemp(WebApiFactory)),
 		DevOptionsRawJson(InDevOptionsRawJson)
 	{
-		TSharedPtr<FJsonObject> DevOptions;
-		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(DevOptionsRawJson);
-		if (FJsonSerializer::Deserialize(Reader, DevOptions) && DevOptions.IsValid())
-		{
-			DevOptions->TryGetBoolField(TEXT("EnableUndoBuffer"), bEnableUndoBuffer);
-		}
 	}
 
 	void FWebApplication::CreateConversation()
@@ -445,37 +441,46 @@ namespace UE::AIAssistant
 			return MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue()).GetFuture();
 		}
 
-		// Only use the undo buffer if explicitly enabled via dev_options.
-		TObjectPtr<UTransBuffer> TransactionBuffer;
-		if (bEnableUndoBuffer)
+		// Ensure we are inside the AI Assistant sandbox before executing the tool.
+		// TryEnterSandboxForToolCall enters the sandbox if needed and captures the
+		// pre-call file snapshot; Complete() later attributes only the delta.
+		TUniquePtr<FAgentSandboxManager::FToolCallTransaction> ToolTransaction;
+		if (SandboxManager)
 		{
-			TransactionBuffer =
-				FTransactionBufferManager::GetOrCreateTransactionBuffer(ConversationId);
-			FTransactionBufferManager::SetOverrideBuffer(TransactionBuffer.Get());
-			GEditor->BeginTransaction(FText::FromString(TEXT("Tool Transaction")));
+			TValueOrError<TUniquePtr<FAgentSandboxManager::FToolCallTransaction>, FString>
+				SandboxResult = SandboxManager->TryEnterSandboxForToolCall(
+					Name, ToolCallId, ConversationId);
+			if (SandboxResult.HasError())
+			{
+				return MakeFulfilledPromise<TValueOrError<void, FString>>(
+					MakeError(SandboxResult.GetError())).GetFuture();
+			}
+			UE_LOGF(LogAIAssistant, Verbose, "Sandbox ready for tool call '%ls'", *Name);
+			ToolTransaction = SandboxResult.StealValue();
 		}
 
 		// Execute the tool and add the response to the conversation when the tool call completes.
 		return ToolsetRegistry.ExecuteTool(Name, ToolCall.ArgumentsRawJson).Next(
-			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, Name, ToolCallId, 
-			 TransactionBuffer](
+			[WeakThis = SharedThis(this).ToWeakPtr(), ConversationId, Name, ToolCallId,
+			 Transaction = MoveTemp(ToolTransaction)](
 				const TValueOrError<FString, FString>& ToolResult) -> TValueOrError<void, FString>
 			{
-				if (TransactionBuffer)
-				{
-					// Always restore the global transaction buffer, even if the application is
-					// shutting down.
-					GEditor->EndTransaction();
-					FTransactionBufferManager::RestoreGlobalBuffer();
-				}
-
 				auto This = WeakThis.Pin();
 				if (!This) return MakeError(WebApplicationShutDownMessage);
 
-				if (TransactionBuffer)
+				if (Transaction && !ToolResult.HasError())
 				{
-					This->UpdatePendingFileList(
-						This->BuildPendingFileListOptions(ConversationId, TransactionBuffer));
+					const bool bSaved = FEditorFileUtils::SaveDirtyPackages(
+						/*bPromptUserToSave=*/false,
+						/*bSaveMapPackages=*/true,
+						/*bSaveContentPackages=*/true);
+					if (!bSaved)
+					{
+						UE_LOGF(LogAIAssistant, Warning,
+							"SaveDirtyPackages returned false before sandbox attribution; "
+							"some changes may not be attributed to this tool call");
+					}
+					Transaction->Complete();
 				}
 
 				This->ProcessedToolCallIds.Add(*ToolCallId);
@@ -490,34 +495,9 @@ namespace UE::AIAssistant
 
 	void FWebApplication::OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options)
 	{
-		const FString& ConversationId = Options.ConversationId.Id;
-
-		// Clear the pending file list by sending an empty list.
-		FUpdatePendingFileListOptions ClearOptions;
-		ClearOptions.ConversationId.Emplace();
-		ClearOptions.ConversationId->Id = ConversationId;
-		ClearOptions.ConversationId->Type = TEXT("ConversationId");
-		// Files array is intentionally empty to clear the pending file list.
-		UpdatePendingFileList(MoveTemp(ClearOptions));
-
-		// Get the transaction buffer for this conversation.
-		TObjectPtr<UTransBuffer> TransactionBuffer =
-			FTransactionBufferManager::GetTransactionBuffer(ConversationId);
-
-		if (TransactionBuffer)
+		if (SandboxManager)
 		{
-			// If the change was not accepted, undo all changes in the transaction buffer.
-			if (!Options.bAccepted)
-			{
-				// Undo all active transactions.
-				while (TransactionBuffer->CanUndo())
-				{
-					TransactionBuffer->Undo();
-				}
-			}
-
-			// Clear/delete the transaction buffer.
-			FTransactionBufferManager::DestroyTransactionBuffer(ConversationId);
+			SandboxManager->OnPendingFileDecision(Options);
 		}
 	}
 
@@ -563,9 +543,39 @@ namespace UE::AIAssistant
 				});
 		}
 
+		// Create the sandbox manager when EnableSandbox is set in dev options JSON.
+		// The manager's presence is the canonical check for whether sandbox support is
+		// active. The manager registers its own lifecycle delegates in its constructor.
+		if (!SandboxManager.IsValid())
+		{
+			bool bEnableSandbox = false;
+			TSharedPtr<FJsonObject> DevOptions;
+			const TSharedRef<TJsonReader<>> Reader =
+				TJsonReaderFactory<>::Create(DevOptionsRawJson);
+			if (FJsonSerializer::Deserialize(Reader, DevOptions) && DevOptions.IsValid())
+			{
+				DevOptions->TryGetBoolField(TEXT("EnableSandbox"), bEnableSandbox);
+			}
+
+			if (bEnableSandbox)
+			{
+				SandboxManager = MakeShared<FAgentSandboxManager>(
+					[WeakThis = SharedThis(this).ToWeakPtr()](FUpdatePendingFileListOptions Opts)
+					{
+						TSharedPtr<FWebApplication> This = WeakThis.Pin();
+						if (This)
+						{
+							This->UpdatePendingFileList(MoveTemp(Opts));
+						}
+					});
+			}
+		}
+
 		// Register for toolset changes.
-		auto& Delegate = GetToolsetRegistry().OnToolsetRegistered();
-		OnToolsetRegisteredCallbackHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
+		if (!OnToolsetRegisteredCallbackHandle.IsValid())
+		{
+			auto& Delegate = GetToolsetRegistry().OnToolsetRegistered();
+			OnToolsetRegisteredCallbackHandle = UE::ToolsetRegistry::FDelegateHandleRaii::Create(
 				Delegate,
 				Delegate.AddLambda([WeakThis = SharedThis(this).ToWeakPtr()]()
 				{
@@ -578,6 +588,7 @@ namespace UE::AIAssistant
 					This->TryUpdateAgentEnvironment(
 						This->bRequestedAgentEnvironmentIsUefn, true);
 				}));
+		}
 	}
 
 	void FWebApplication::RegisterForConversationUpdates()
@@ -741,6 +752,7 @@ namespace UE::AIAssistant
 		ProcessedToolCallIds.Empty();
 		CancelledConversationIds.Empty();
 		MaybeWebApi.Reset();
+		SandboxManager.Reset();
 		bAgentEnvironmentIsUefn.Reset();
 		ConversationReadyExecutor.Reset();
 		bPageLoaded = false;
@@ -787,27 +799,4 @@ namespace UE::AIAssistant
 		return AgentEnvironment;
 	}
 
-	FUpdatePendingFileListOptions FWebApplication::BuildPendingFileListOptions(
-		const FString& ConversationId, const UTransBuffer* TransactionBuffer)
-	{
-		FUpdatePendingFileListOptions Options;
-		Options.ConversationId.Emplace();
-		Options.ConversationId->Id = ConversationId;
-		Options.ConversationId->Type = TEXT("ConversationId");
-
-		TSet<FString> ModifiedFiles =
-			FTransactionBufferManager::GetFilenamesFromUndoStack(TransactionBuffer);
-		for (const FString& Filename : ModifiedFiles)
-		{
-			FPendingFileMetadata& FileMetadata = Options.Files.AddDefaulted_GetRef();
-			FileMetadata.FullPath = Filename;
-			// Extract just the filename portion for display.
-			FileMetadata.DisplayName = FPaths::GetCleanFilename(Filename);
-			// Files in the transaction buffer were modified by tool calls.
-			// TODO: Differentiate between added, modified, and deleted files.
-			FileMetadata.Status = EPendingFileStatus::Modified;
-		}
-
-		return Options;
-	}
-}
+} // namespace UE::AIAssistant

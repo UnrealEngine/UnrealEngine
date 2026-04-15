@@ -19,12 +19,16 @@
 #include "AIAssistantConsole.h"
 #include "AIAssistantConversationReadyExecutor.h"
 #include "AIAssistantLog.h"
+#include "AIAssistantSandboxManager.h"
 #include "AIAssistantWebApi.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 
-class UTransBuffer;
+namespace UE::FileSandboxCore
+{
+	class ISandboxInstance;
+}
 
 namespace UE::AIAssistant
 {
@@ -82,6 +86,7 @@ namespace UE::AIAssistant
 		TUniquePtr<FAgentEnvironment> GetAgentEnvironment(bool bUseUefnMode);
 
 		friend class FSequentialToolCallProcessor;
+		friend class FAIAssistantWebApplicationAccessor;
 
 	private:
 		// Handle language / culture changed notification.
@@ -172,9 +177,6 @@ namespace UE::AIAssistant
 		virtual TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
 			const FToolCallContent& ToolCall, const FString& ConversationId);
 
-		// Build pending file list options from a set of filenames.
-		FUpdatePendingFileListOptions BuildPendingFileListOptions(
-			const FString& ConversationId, const UTransBuffer* TransactionBuffer);
 
 	private:
 		// Handles deferring adding messages until a conversation is ready.
@@ -183,8 +185,6 @@ namespace UE::AIAssistant
 		const TFunction<TSharedPtr<FWebApi>()> CreateWebApi;
 		// Raw JSON string for dev options passed to the agent environment.
 		FString DevOptionsRawJson;
-		// Whether tool calls should be wrapped in undo transactions (from dev_options).
-		bool bEnableUndoBuffer = false;
 		UE::FMutex InitializationMutex;
 		// Subscription to a cvar that controls the mode of the assistant.
 		TOptional<FUefnModeSubscription> UefnModeSubscription;
@@ -233,6 +233,11 @@ namespace UE::AIAssistant
 		// Generation counter for environment updates. Incremented each time an update starts;
 		// only the latest generation's completion unblocks EDA responses.
 		std::atomic<uint32> AgentEnvironmentUpdateGeneration = 0;
+
+		// Owns all sandbox orchestration logic: conversation state tracking, file
+		// attribution, lifecycle handling, and tool-call sandbox entry. Created in
+		// EnsureInitialized() when EnableSandbox is set in dev options.
+		TSharedPtr<FAgentSandboxManager> SandboxManager;
 
 	public:
 		// Create a factory for web API instances.

@@ -14,11 +14,11 @@
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
-#include "UObject/Package.h"
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantMessageUtils.h"
-#include "AIAssistantTransactionBufferManager.h"
+#include "AIAssistantSandboxManager.h"
+#include "ToolsetRegistry/SandboxLibrary.h"
 #include "AIAssistantTextMessage.h"
 #include "AIAssistantToolResponse.h"
 #include "AIAssistantWebApi.h"
@@ -261,7 +261,6 @@ namespace UE::AIAssistant
 		using FWebApplication::OnConversationUpdate;
 		using FWebApplication::OnPendingFileDecision;
 		using FWebApplication::IsConversationCancelled;
-		using FWebApplication::BuildPendingFileListOptions;
 
 		void AddUserMessageToConversation(
 			FAddMessageToConversationOptions&& Options) override {
@@ -336,22 +335,12 @@ namespace UE::AIAssistant
 		}
 	};
 
-	// RAII wrapper for transaction buffers in tests.
-	struct FScopedTransactionBuffer
+	class FAIAssistantWebApplicationAccessor
 	{
-		FString BufferName;
-		TObjectPtr<UTransBuffer> Buffer;
-
-		explicit FScopedTransactionBuffer(const FString& InBufferName)
-			: BufferName(InBufferName),
-			  Buffer(FTransactionBufferManager::GetOrCreateTransactionBuffer(
-				InBufferName))
+	public:
+		static TSharedPtr<FAgentSandboxManager> GetSandboxManager(const FWebApplication& App)
 		{
-		}
-
-		~FScopedTransactionBuffer()
-		{
-			FTransactionBufferManager::DestroyTransactionBuffer(BufferName);
+			return App.SandboxManager;
 		}
 	};
 
@@ -373,19 +362,6 @@ namespace UE::AIAssistant
 			TEXT("ConversationId_Type"),
 			ConversationId->Type, TEXT("ConversationId"));
 		return true;
-	}
-
-	// Create a test package with a modified object recorded in a transaction.
-	static void RecordTestTransaction(const TCHAR* PackageName)
-	{
-		UPackage* TestPackage = CreatePackage(PackageName);
-		UAIAssistantTestObject* TestObj = NewObject<UAIAssistantTestObject>(
-			TestPackage, TEXT("TestObject"), RF_Transactional);
-		GEditor->BeginTransaction(
-			FText::FromString(TEXT("Test Transaction")));
-		TestObj->Modify();
-		TestObj->TestValue = 1;
-		GEditor->EndTransaction();
 	}
 
 	BEGIN_DEFINE_SPEC(
@@ -1589,268 +1565,6 @@ namespace UE::AIAssistant
 	}
 
 	BEGIN_DEFINE_SPEC(
-		FAIAssistantWebApplicationTestBuildPendingFileListOptions,
-		"AI.Assistant.WebApplication.BuildPendingFileListOptions",
-		AIAssistantTest::Flags)
-	END_DEFINE_SPEC(FAIAssistantWebApplicationTestBuildPendingFileListOptions)
-
-	void FAIAssistantWebApplicationTestBuildPendingFileListOptions::Define()
-	{
-		It(TEXT("should set conversation ID and return empty files with null buffer"), [this]
-			{
-				FInitializedSpyWebApplication Setup(*this);
-				if (!Setup.EnsureInitialized()) return;
-
-				const FString ConversationId = TEXT("test_conversation_123");
-				FUpdatePendingFileListOptions Options =
-					Setup.WebApplication->BuildPendingFileListOptions(
-						ConversationId, nullptr);
-
-				if (!TestConversationId(*this, Options.ConversationId, ConversationId))
-				{
-					return;
-				}
-				(void)TestEqual(TEXT("Files_Empty"), Options.Files.Num(), 0);
-			});
-
-		It(TEXT("should set conversation ID and return empty files with empty transaction buffer"), [this]
-			{
-				FInitializedSpyWebApplication Setup(*this);
-				if (!Setup.EnsureInitialized()) return;
-
-				const FString BufferName = TEXT("test_buffer_for_pending_files");
-				FScopedTransactionBuffer ScopedBuffer(BufferName);
-
-				const FString ConversationId = TEXT("test_conversation_456");
-				FUpdatePendingFileListOptions Options =
-					Setup.WebApplication->BuildPendingFileListOptions(
-						ConversationId, ScopedBuffer.Buffer);
-
-				if (!TestConversationId(*this, Options.ConversationId, ConversationId))
-				{
-					return;
-				}
-				(void)TestEqual(TEXT("Files_Empty"), Options.Files.Num(), 0);
-			});
-
-		It(TEXT("should return file metadata for modified objects in the transaction buffer"), [this]
-			{
-				FInitializedSpyWebApplication Setup(*this);
-				if (!Setup.EnsureInitialized()) return;
-
-				const FString BufferName = TEXT("test_buffer_with_transactions");
-				FScopedTransactionBuffer ScopedBuffer(BufferName);
-
-				// Set as override so transactions are recorded in our buffer.
-				FTransactionBufferManager::SetOverrideBuffer(ScopedBuffer.Buffer);
-				RecordTestTransaction(TEXT("/Temp/TestBuildPendingFileList"));
-				FTransactionBufferManager::RestoreGlobalBuffer();
-
-				// Build pending file list options.
-				const FString ConversationId = TEXT("test_conversation_populated");
-				FUpdatePendingFileListOptions Options =
-					Setup.WebApplication->BuildPendingFileListOptions(
-						ConversationId, ScopedBuffer.Buffer);
-
-				if (!TestConversationId(*this, Options.ConversationId, ConversationId))
-				{
-					return;
-				}
-
-				// Verify at least one file is in the list.
-				if (!TestTrue(TEXT("HasFiles"), Options.Files.Num() > 0))
-				{
-					return;
-				}
-
-				// Verify file metadata is correctly populated.
-				bool bFoundTestPackage = false;
-				for (const FPendingFileMetadata& FileMetadata : Options.Files)
-				{
-					if (FileMetadata.FullPath.Contains(
-						TEXT("TestBuildPendingFileList")))
-					{
-						bFoundTestPackage = true;
-						(void)TestEqual(
-							TEXT("DisplayName"),
-							FileMetadata.DisplayName,
-							FPaths::GetCleanFilename(FileMetadata.FullPath));
-						(void)TestEqual(
-							TEXT("Status"),
-							FileMetadata.Status,
-							EPendingFileStatus::Modified);
-						break;
-					}
-				}
-				(void)TestTrue(TEXT("FoundTestPackage"), bFoundTestPackage);
-			});
-	}
-
-	BEGIN_DEFINE_SPEC(
-		FAIAssistantWebApplicationTestOnPendingFileDecision,
-		"AI.Assistant.WebApplication.OnPendingFileDecision",
-		AIAssistantTest::Flags)
-	END_DEFINE_SPEC(FAIAssistantWebApplicationTestOnPendingFileDecision)
-
-	void FAIAssistantWebApplicationTestOnPendingFileDecision::Define()
-	{
-		Describe(TEXT("when accepting changes"), [this]
-		{
-			It(TEXT("should destroy the transaction buffer for the conversation"), [this]
-			{
-				FInitializedSpyWebApplication Setup(*this);
-				if (!Setup.EnsureInitialized()) return;
-
-				const FString ConversationId = TEXT("accept_test_conversation");
-
-				// Create a transaction buffer for this conversation.
-				TObjectPtr<UTransBuffer> TransactionBuffer =
-					FTransactionBufferManager::GetOrCreateTransactionBuffer(ConversationId);
-				(void)TestTrue(TEXT("BufferCreated"),
-					TransactionBuffer != nullptr);
-
-				// Build the decision options.
-				FOnPendingFileDecisionOptions Options;
-				Options.ConversationId.Id = ConversationId;
-				Options.ConversationId.Type = TEXT("ConversationId");
-				Options.bAccepted = true;
-
-				// Accept the changes.
-				Setup.WebApplication->OnPendingFileDecision(Options);
-
-				// Verify the buffer was destroyed.
-				(void)TestTrue(TEXT("BufferDestroyed"),
-					FTransactionBufferManager::GetTransactionBuffer(
-						ConversationId) == nullptr);
-			});
-		});
-
-		Describe(TEXT("when rejecting changes"), [this]
-		{
-			It(TEXT("should undo all transactions and destroy the buffer"), [this]
-			{
-				FInitializedSpyWebApplication Setup(*this);
-				if (!Setup.EnsureInitialized()) return;
-
-				const FString ConversationId = TEXT("reject_test_conversation");
-
-				// Create a transaction buffer with a transaction to undo.
-				TObjectPtr<UTransBuffer> TransactionBuffer =
-					FTransactionBufferManager::GetOrCreateTransactionBuffer(ConversationId);
-				(void)TestTrue(TEXT("BufferCreated"),
-					TransactionBuffer != nullptr);
-
-				// Record a transaction so CanUndo() returns true.
-				FTransactionBufferManager::SetOverrideBuffer(
-					TransactionBuffer);
-				RecordTestTransaction(
-					TEXT("/Temp/TestRejectPendingFile"));
-				FTransactionBufferManager::RestoreGlobalBuffer();
-
-				(void)TestTrue(TEXT("CanUndoBeforeReject"),
-					TransactionBuffer->CanUndo());
-
-				// Build the decision options.
-				FOnPendingFileDecisionOptions Options;
-				Options.ConversationId.Id = ConversationId;
-				Options.ConversationId.Type = TEXT("ConversationId");
-				Options.bAccepted = false;
-
-				// Reject the changes.
-				Setup.WebApplication->OnPendingFileDecision(Options);
-
-				// Verify the buffer was destroyed.
-				(void)TestTrue(TEXT("BufferDestroyed"),
-					FTransactionBufferManager::GetTransactionBuffer(
-						ConversationId) == nullptr);
-			});
-		});
-
-		Describe(TEXT("when no transaction buffer exists"), [this]
-		{
-			It(TEXT("should not crash when no buffer exists for the conversation"), [this]
-			{
-				FInitializedSpyWebApplication Setup(*this);
-				if (!Setup.EnsureInitialized()) return;
-
-				const FString ConversationId = TEXT("no_buffer_conversation");
-
-				// Verify no buffer exists.
-				(void)TestTrue(TEXT("NoBufferExists"),
-					FTransactionBufferManager::GetTransactionBuffer(ConversationId) == nullptr);
-
-				// Build the decision options.
-				FOnPendingFileDecisionOptions Options;
-				Options.ConversationId.Id = ConversationId;
-				Options.ConversationId.Type = TEXT("ConversationId");
-				Options.bAccepted = false;
-
-				// Should not crash.
-				Setup.WebApplication->OnPendingFileDecision(Options);
-			});
-		});
-	}
-
-	BEGIN_DEFINE_SPEC(
-		FAIAssistantWebApplicationTestProcessToolCallContentTransactionBuffer,
-		"AI.Assistant.WebApplication.ProcessToolCallContent.TransactionBuffer",
-		AIAssistantTest::Flags)
-	END_DEFINE_SPEC(FAIAssistantWebApplicationTestProcessToolCallContentTransactionBuffer)
-
-	void FAIAssistantWebApplicationTestProcessToolCallContentTransactionBuffer::Define()
-	{
-		It(TEXT("should set override before tool execution and restore after"), [this]
-		{
-			FInitializedSpyWebApplication Setup(
-				*this, TEXT(R"json({"EnableUndoBuffer":true})json"));
-			if (!Setup.EnsureInitialized()) return;
-
-			const FString ConversationId = TEXT("txn_buffer_test_conversation");
-
-			// Set up tool call.
-			FToolCallContent PeanutButter = MakeToolCallContent(
-				TEXT("Sandwich.SpreadPeanutButter"),
-				TEXT(R"json({"type": "crunchy"})json"),
-				MakeTuple(1, 1));
-
-			// Set up dummy toolset with an unfulfilled promise.
-			auto SandwichToolset =
-				MakeShared<FFakeToolset>("Sandwich");
-			auto PeanutButterToolCall =
-				SandwichToolset->AddFakeToolCall(TEXT("SpreadPeanutButter"));
-			Setup.Registry->RegisterToolset(SandwichToolset);
-			Setup.WebApplication->bCallBaseAddUserMessageToConversation = false;
-
-			// Verify no override is active before the call.
-			(void)TestFalse(TEXT("NoOverrideBeforeCall"),
-				FTransactionBufferManager::IsOverrideActive());
-
-			// Process tool call (promise not yet fulfilled).
-			Setup.WebApplication->ProcessToolCallContent(PeanutButter, ConversationId);
-
-			// Verify override is active during tool execution.
-			(void)TestTrue(TEXT("OverrideActiveDuringToolExecution"),
-				FTransactionBufferManager::IsOverrideActive());
-
-			// Verify a transaction buffer was created for this conversation.
-			TObjectPtr<UTransBuffer> TransactionBuffer =
-				FTransactionBufferManager::GetTransactionBuffer(ConversationId);
-			(void)TestTrue(TEXT("TransactionBufferCreated"),
-				TransactionBuffer != nullptr);
-
-			// Fulfill the tool call.
-			PeanutButterToolCall->SetValue(MakeValue(FFakeToolset::SUCCESSFUL_RESULT));
-
-			// Verify override has been restored after tool completion.
-			(void)TestFalse(TEXT("OverrideRestoredAfterToolComplete"),
-				FTransactionBufferManager::IsOverrideActive());
-
-			// Clean up.
-			FTransactionBufferManager::DestroyTransactionBuffer(ConversationId);
-		});
-	}
-
-	BEGIN_DEFINE_SPEC(
 		FAIAssistantWebApplicationConversationUpdateRouting,
 		"AI.Assistant.WebApplication.ConversationUpdateRouting",
 		AIAssistantTest::Flags)
@@ -2029,6 +1743,140 @@ namespace UE::AIAssistant
 			});
 		});
 	}
+
+// -------------------------------------------------------------------------
+// Sandbox integration tests
+// -------------------------------------------------------------------------
+
+BEGIN_DEFINE_SPEC(
+	FAIAssistantWebApplicationTestSandbox,
+	"AI.Assistant.WebApplication.Sandbox",
+	AIAssistantTest::Flags)
+private:
+	TUniquePtr<FInitializedSpyWebApplication> App;
+	TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
+
+	// Helper: create and fully initialize a web app with EnableSandbox=true.
+	// Returns true if initialization succeeded.
+	bool InitWithSandbox()
+	{
+		static const FString DevOptionsWithSandbox = TEXT(R"json({"EnableSandbox": true})json");
+		App = MakeUnique<FInitializedSpyWebApplication>(*this, DevOptionsWithSandbox);
+		Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		App->WebApplication->SetRegistry(Registry);
+		return App->EnsureInitialized();
+	}
+
+	// Helper: create and fully initialize a web app with no dev options.
+	// Returns true if initialization succeeded.
+	bool InitWithoutSandbox()
+	{
+		App = MakeUnique<FInitializedSpyWebApplication>(*this);
+		Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+		App->WebApplication->SetRegistry(Registry);
+		return App->EnsureInitialized();
+	}
+END_DEFINE_SPEC(FAIAssistantWebApplicationTestSandbox)
+
+void FAIAssistantWebApplicationTestSandbox::Define()
+{
+	Describe(TEXT("EnsureInitialized"), [this]
+	{
+		It(TEXT("creates a SandboxManager when EnableSandbox is true"), [this]
+		{
+			if (!TestTrue(TEXT("Sandbox initialized"), InitWithSandbox())) return;
+			TSharedPtr<FAgentSandboxManager> SandboxManager =
+				FAIAssistantWebApplicationAccessor::GetSandboxManager(*App->WebApplication);
+			(void)TestTrue(TEXT("SandboxManagerCreated"), SandboxManager.IsValid());
+		});
+
+		It(TEXT("does not create a SandboxManager when EnableSandbox is absent"), [this]
+		{
+			if (!TestTrue(TEXT("Sandbox initialized"), InitWithoutSandbox())) return;
+			TSharedPtr<FAgentSandboxManager> SandboxManager =
+				FAIAssistantWebApplicationAccessor::GetSandboxManager(*App->WebApplication);
+			(void)TestFalse(TEXT("SandboxManagerAbsent"), SandboxManager.IsValid());
+		});
+	});
+
+	Describe(TEXT("ProcessToolCallContent"), [this]
+	{
+		Describe(TEXT("when EnableSandbox is true and a different sandbox is active"), [this]
+		{
+			BeforeEach([this]
+			{
+				// Ensure clean sandbox state before each test.
+				UE::ToolsetRegistry::FGlobalSandbox::Leave();
+				if (!TestTrue(TEXT("Sandbox initialized"), InitWithSandbox())) return;
+				// Activate a different sandbox so TryEnterSandboxForToolCall returns an error.
+				UE::ToolsetRegistry::FGlobalSandbox::Enter(
+					TEXT("SomeOtherSandbox"), TEXT("other sandbox"));
+			});
+
+			AfterEach([this]
+			{
+				// Destroy the manager first so its lifecycle delegates are unregistered
+				// before the sandbox is left.
+				App.Reset();
+				UE::ToolsetRegistry::FGlobalSandbox::Leave();
+			});
+
+			It(TEXT("returns an error without invoking the tool"), [this]
+			{
+				if (!App) return;
+				App->WebApplication->bCallBaseAddUserMessageToConversation = false;
+				FToolCallContent PeanutButter = MakeToolCallContent(
+					TEXT("Sandwich.SpreadPeanutButter"),
+					TEXT(R"json({"type": "crunchy"})json"),
+					MakeTuple(1, 1));
+
+				TValueOrError<void, FString> Result =
+					App->WebApplication->ProcessToolCallContent(
+						PeanutButter, TEXT("conv-1")).Get();
+
+				(void)TestTrue(TEXT("HasError"), Result.HasError());
+				// No tool response should have been added to the conversation.
+				(void)TestTrue(
+					TEXT("ToolNotInvoked"),
+					App->WebApplication->AddUserMessageToConversationCalls.IsEmpty());
+			});
+		});
+	});
+
+	Describe(TEXT("OnPendingFileDecision"), [this]
+	{
+		It(TEXT("does not crash when there is no sandbox manager"), [this]
+		{
+			if (!TestTrue(TEXT("Sandbox initialized"), InitWithoutSandbox())) return;
+			FOnPendingFileDecisionOptions Options;
+			Options.ConversationId.Id = TEXT("conv-1");
+			Options.ConversationId.Type = TEXT("ConversationId");
+			Options.bAccepted = true;
+			// Should not crash — sandbox manager is absent.
+			App->WebApplication->OnPendingFileDecision(Options);
+			(void)TestFalse(
+				TEXT("NoSandboxManager"),
+				FAIAssistantWebApplicationAccessor::GetSandboxManager(
+					*App->WebApplication).IsValid());
+		});
+
+		It(TEXT("delegates to the sandbox manager when one is present"), [this]
+		{
+			if (!TestTrue(TEXT("Sandbox initialized"), InitWithSandbox())) return;
+			FOnPendingFileDecisionOptions Options;
+			Options.ConversationId.Id = TEXT("conv-1");
+			Options.ConversationId.Type = TEXT("ConversationId");
+			Options.bAccepted = true;
+			// Should not crash — sandbox manager is present and handles the call.
+			App->WebApplication->OnPendingFileDecision(Options);
+			(void)TestTrue(
+				TEXT("HasSandboxManager"),
+				FAIAssistantWebApplicationAccessor::GetSandboxManager(
+					*App->WebApplication).IsValid());
+		});
+	});
+}
+
 }
 
 #endif

@@ -12,6 +12,7 @@
 #include "Types/Sandbox/PersistResult.h"
 #include "Types/Sandbox/RevertArgs.h"
 #include "Types/Sandbox/RevertResult.h"
+#include "Utils/PackageSandboxUtils.h"
 
 namespace
 {
@@ -90,8 +91,9 @@ namespace UE::ToolsetRegistry
 		}
 
 		// Create a new sandbox.
-		FNewSandboxArgs CreateArgs(Name, Description);
-		FNewSandboxResult CreateResult = Manager->CreateNewSandbox(CreateArgs);
+		FFileSandboxCore_SandboxMetaData MetaData(Name, Description);
+		MetaData.Tags.Add(FName("SandboxedEditingTag"));
+		FNewSandboxResult CreateResult = Manager->CreateNewSandbox(FNewSandboxArgs(MoveTemp(MetaData)));
 		if (CreateResult.HasValue())
 		{
 			UE_LOGF(LogToolsetRegistry, Display, "Created new sandbox: %ls", *Name);
@@ -194,12 +196,18 @@ namespace UE::ToolsetRegistry
 		}
 
 		FRevertResult Result = Instance->RevertSandbox(FRevertArgs(Files));
-		// FRevertResult carries only packages pending hot-reload or purge - it has no
-		// error field, so the operation is considered to always succeed once the instance
-		// is available. Log the counts for diagnostics.
 		UE_LOGF(LogToolsetRegistry, Verbose,
 			"RevertSandbox: %d package(s) pending hot-reload, %d package(s) pending purge",
 			Result.PackagesPendingHotReload.Num(), Result.PackagesPendingPurge.Num());
+
+		if (!Result.PackagesPendingPurge.IsEmpty())
+		{
+			UE::FileSandboxCore::PurgePackages(Result.PackagesPendingPurge);
+		}
+		if (!Result.PackagesPendingHotReload.IsEmpty())
+		{
+			UE::FileSandboxCore::HotReloadPackages(Result.PackagesPendingHotReload);
+		}
 		return true;
 	}
 }

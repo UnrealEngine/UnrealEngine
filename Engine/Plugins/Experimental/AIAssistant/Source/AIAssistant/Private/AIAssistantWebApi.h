@@ -228,6 +228,15 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
+	// Creates a FConversationId from a string ID.
+	inline FConversationId MakeConversationId(FString Id)
+	{
+		FConversationId ConvId;
+		ConvId.Id = MoveTemp(Id);
+		ConvId.Type = TEXT("ConversationId");
+		return ConvId;
+	}
+
 	// Metadata used to index and display a conversation.
 	struct FConversationDescriptor : public FJsonSerializable {
 		// ID of the conversation, this is generated on the server side
