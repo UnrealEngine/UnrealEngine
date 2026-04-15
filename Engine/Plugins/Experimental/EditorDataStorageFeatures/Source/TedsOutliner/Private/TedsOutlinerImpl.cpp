@@ -350,7 +350,14 @@ void FTedsOutlinerImpl::CreateFilterQueries()
 			Filter->SetSceneOutlinerImpl(AsShared());
 			if (Filter->IsInteractiveFilter())
 			{
-				SceneOutliner->AddFilterToFilterBar(Filter.ToSharedRef());
+				if (Filter->IsClassFilter())
+				{
+					SceneOutliner->AddTypeFilterToFilterBar(Filter.ToSharedRef());
+				}
+				else
+				{
+					SceneOutliner->AddFilterToFilterBar(Filter.ToSharedRef());
+				}
 			}
 			else
 			{

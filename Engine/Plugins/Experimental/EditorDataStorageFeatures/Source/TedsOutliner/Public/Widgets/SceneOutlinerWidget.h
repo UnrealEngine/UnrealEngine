@@ -89,6 +89,9 @@ public:
 	TEDSOUTLINER_API virtual TSharedPtr<UE::Editor::Outliner::ITedsOutlinerHierarchyDataInterface> GetHierarchyData(UE::Editor::DataStorage::ICoreProvider* DataStorage) const;
 	/** Gets the selection set to use for this Outliner, if nullptr it doesn't propagate tree selection through TypedElementSelectionInterface */
 	TEDSOUTLINER_API virtual UTypedElementSelectionSet* GetSelectionSet() const;
+	/** Gets a conversion map to map legacy Outliner filters to TEDS Filters, if a filter is not mapped, it will not appear in the add filter menu */
+	TEDSOUTLINER_API virtual TMap<FName, TVariant<UE::Editor::DataStorage::QueryHandle, UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>>>
+		GetLegacyFilterConversionMap(UE::Editor::DataStorage::ICoreProvider* DataStorage) const;
 	
 protected:
 	/** Gets the FSceneOutlinerInitializationOptions defined in the Level Editor for the Scene Outliner to be used as the default */

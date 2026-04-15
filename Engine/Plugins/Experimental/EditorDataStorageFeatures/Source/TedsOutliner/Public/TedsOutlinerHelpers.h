@@ -7,6 +7,11 @@
 #include "SceneOutlinerFwd.h"
 #include "Columns/TedsOutlinerColumns.h"
 
+namespace UE::Editor::Outliner
+{
+	class FTedsOutlinerFilter;
+}
+
 class FTedsOutlinerColumnDescription;
 
 // Helper functions for Teds Outliner related functionality
@@ -46,4 +51,9 @@ namespace UE::Editor::Outliner::Helpers
 	
 	// Helper function to check if the given QueryHandle is valid to be used in a filter (is not an observer).
     bool CheckValidFilterQueryHandle(const DataStorage::QueryHandle& InQueryHandle);
+
+	// Helper function to convert legacy filters to Teds counterparts. All class filters will be automatically converted, any custom filters
+	// will need to have a mapped filter function counterpart to be converted successfully.
+	void TEDSOUTLINER_API ConvertLegacyFiltersToTedsFilters(FSceneOutlinerFilterBarOptions& LegacyFilters, TArray<TSharedPtr<FTedsOutlinerFilter>>& TedsFilters,
+		const TMap<FName, TVariant<DataStorage::QueryHandle, DataStorage::Queries::TConstQueryFunction<bool>>>& FilterConversionMap);
 }
