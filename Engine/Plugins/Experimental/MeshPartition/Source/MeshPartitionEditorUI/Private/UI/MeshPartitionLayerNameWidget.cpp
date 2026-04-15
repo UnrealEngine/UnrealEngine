@@ -48,6 +48,7 @@ namespace MegaMeshNameWidgetLocals
 		{MeshPartition::UProjectMeshLayersModifier::StaticClass(), TEXT("ModifierSculpt")},
 		{MeshPartition::URemeshModifier::StaticClass(), TEXT("ModifierRemesh")},
 		{MeshPartition::USplineModifier::StaticClass(), TEXT("ModifierPath")},
+		//{MeshPartition::UTessellateModifier::StaticClass(), TEXT("Icons.Star")},
 		{MeshPartition::UTexturePatchModifier::StaticClass(), TEXT("ModifierTexturePatch")},
 	};
 
