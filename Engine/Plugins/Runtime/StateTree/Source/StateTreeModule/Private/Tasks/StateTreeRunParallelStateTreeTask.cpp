@@ -11,17 +11,20 @@
 
 void FStateTreeRunParallelStateTreeTaskInstanceData::UpdateGlobalParameters()
 {
-	if (RunningStateTree->GetDefaultParameters().GetPropertyBagStruct() == StateTree.GetGlobalParameters().GetScriptStruct())
+	if (RunningStateTree && RunningStateTree == StateTree.GetStateTree())
 	{
-		TreeInstanceData.GetMutableStorage().SetGlobalParameters(StateTree.GetGlobalParameters());
-	}
-	else
-	{
-		UE_LOGF(LogStateTree
-			, Verbose
-			, "StateTree '%ls' global parameters struct doesn't match the one of the parallel tree '%ls', global parameters won't be copied."
-			, *GetPathNameSafe(StateTree.GetStateTree())
-			, *RunningStateTree->GetPathName());
+		if (RunningStateTree->GetDefaultParameters().GetPropertyBagStruct() == StateTree.GetGlobalParameters().GetScriptStruct())
+		{
+			TreeInstanceData.GetMutableStorage().SetGlobalParameters(StateTree.GetGlobalParameters());
+		}
+		else
+		{
+			UE_LOGF(LogStateTree
+				, Verbose
+				, "StateTree '%ls' global parameters struct doesn't match the one of the parallel tree '%ls', global parameters won't be copied."
+				, *GetPathNameSafe(StateTree.GetStateTree())
+				, *RunningStateTree->GetPathName());
+		}
 	}
 }
 
@@ -34,8 +37,9 @@ void FStateTreeRunParallelStateTreeExecutionExtension::ScheduleNextTick(const FC
 
 FStateTreeRunParallelStateTreeTask::FStateTreeRunParallelStateTreeTask()
 {
-	// some flags are set in FStateTreeRunParallelStateTreeTask::Compile
-
+	// The flags are updated FStateTreeRunParallelStateTreeTask::PostLoad
+	bShouldCopyBoundPropertiesOnTick = false;
+	bShouldCopyBoundPropertiesOnExitState = false;
 	bShouldAffectTransitions = true;
 	bConsideredForScheduling = false;
 }
@@ -112,7 +116,7 @@ EStateTreeRunStatus FStateTreeRunParallelStateTreeTask::Tick(FStateTreeExecution
 		return EStateTreeRunStatus::Failed;
 	}
 
-	if (bShouldCopyInstanceDataOnTick)
+	if (bShouldCopyParametersOnTick)
 	{
 		InstanceData.UpdateGlobalParameters();
 	}
@@ -179,7 +183,7 @@ void FStateTreeRunParallelStateTreeTask::ExitState(FStateTreeExecutionContext& C
 		return;
 	}
 
-	if (bShouldCopyInstanceDataOnExitState)
+	if (bShouldCopyParametersOnExitState)
 	{
 		InstanceData.UpdateGlobalParameters();
 	}
@@ -200,12 +204,23 @@ const FStateTreeReference& FStateTreeRunParallelStateTreeTask::GetStateTreeToRun
 	return InstanceData.StateTree;
 }
 
+void FStateTreeRunParallelStateTreeTask::PostLoad(FStateTreeDataView InstanceDataView)
+{
+	if (FInstanceDataType* DataType = InstanceDataView.GetMutablePtr<FInstanceDataType>())
+	{
+		DataType->StateTree.SyncParameters();
+	}
+
+	bShouldCopyBoundPropertiesOnTick = bShouldCopyParametersOnTick;
+	bShouldCopyBoundPropertiesOnExitState = bShouldCopyParametersOnExitState;
+}
+
 #if WITH_EDITOR
 EDataValidationResult FStateTreeRunParallelStateTreeTask::Compile(UE::StateTree::ICompileNodeContext& Context)
 {
 	TransitionHandlingPriority = EventHandlingPriority;
-	bShouldCopyBoundPropertiesOnTick = bShouldCopyInstanceDataOnTick;
-	bShouldCopyBoundPropertiesOnExitState = bShouldCopyInstanceDataOnExitState;
+	bShouldCopyBoundPropertiesOnTick = bShouldCopyParametersOnTick;
+	bShouldCopyBoundPropertiesOnExitState = bShouldCopyParametersOnExitState;
 
 	return EDataValidationResult::Valid;
 }
@@ -215,14 +230,6 @@ void FStateTreeRunParallelStateTreeTask::PostEditInstanceDataChangeChainProperty
 	if (PropertyChangedEvent.Property && PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FStateTreeRunParallelStateTreeTaskInstanceData, StateTree))
 	{
 		InstanceDataView.GetMutable<FInstanceDataType>().StateTree.SyncParameters();
-	}
-}
-
-void FStateTreeRunParallelStateTreeTask::PostLoad(FStateTreeDataView InstanceDataView)
-{
-	if (FInstanceDataType* DataType = InstanceDataView.GetMutablePtr<FInstanceDataType>())
-	{
-		DataType->StateTree.SyncParameters();
 	}
 }
 

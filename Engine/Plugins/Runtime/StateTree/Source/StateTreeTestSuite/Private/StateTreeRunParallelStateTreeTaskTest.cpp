@@ -258,8 +258,8 @@ struct FStateTreeTest_RunParallelTask_CopyInstanceDataOnTick : FStateTreeTestBas
 			TStateTreeEditorNode<FStateTreeRunParallelStateTreeTask>& ParallelTask = Root.AddTask<FStateTreeRunParallelStateTreeTask>();
 			ParallelTask.GetInstanceData().StateTree.SetStateTree(&ParallelStateTree);
 			ParallelTask.GetInstanceData().StateTree.SetPropertyOverridden(EvalIndexID, true);
-			ParallelTask.GetNode().bShouldCopyInstanceDataOnTick = true;
-			ParallelTask.GetNode().bShouldCopyInstanceDataOnExitState = false;
+			ParallelTask.GetNode().bShouldCopyParametersOnTick = true;
+			ParallelTask.GetNode().bShouldCopyParametersOnExitState = false;
 
 			// Bind CustomEval output to ParallelStateTree's root parameter
 			FPropertyBindingPath TargetBindingPath = FPropertyBindingPath(ParallelTask.ID);
@@ -372,8 +372,8 @@ struct FStateTreeTest_RunParallelTask_CopyInstanceDataOnExitState : FStateTreeTe
 			TStateTreeEditorNode<FStateTreeRunParallelStateTreeTask>& ParallelTask = Root.AddTask<FStateTreeRunParallelStateTreeTask>();
 			ParallelTask.GetInstanceData().StateTree.SetStateTree(&ParallelStateTree);
 			ParallelTask.GetInstanceData().StateTree.SetPropertyOverridden(EvalIndexID, true);
-			ParallelTask.GetNode().bShouldCopyInstanceDataOnTick = false;
-			ParallelTask.GetNode().bShouldCopyInstanceDataOnExitState = true;
+			ParallelTask.GetNode().bShouldCopyParametersOnTick = false;
+			ParallelTask.GetNode().bShouldCopyParametersOnExitState = true;
 
 			// Bind CustomEval output to ParallelStateTree's root parameter
 			FPropertyBindingPath TargetBindingPath = FPropertyBindingPath(ParallelTask.ID);
