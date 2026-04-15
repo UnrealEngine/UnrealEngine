@@ -270,7 +270,6 @@ public:
 	TSharedPtr<FUICommandInfo> BeginAddNoiseModifierTool;
 	TSharedPtr<FUICommandInfo> BeginAddBooleanModifierTool;
 	TSharedPtr<FUICommandInfo> BeginAddLatticeModifierTool;
-	TSharedPtr<FUICommandInfo> BeginAddTessellateModifierTool;
 	TSharedPtr<FUICommandInfo> BeginAddSplineRemeshModifierTool;
 
 	// Submodes
