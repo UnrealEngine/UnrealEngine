@@ -90,15 +90,17 @@ struct FMovieGraphRenderCameraSource
 	/**
 	 * Returns the overscanned resolution and inner crop rectangle for the specified camera.
 	 *
-	 * @param InCameraIndex            (in)  Index in range [0, NumCameras).
-	 * @param OutOverscannedResolution (out) Receives the overscanned resolution.
-	 * @param OutOverscanCropRectangle (out) Receives the inner crop rectangle within the overscanned resolution.
-	 * @return                         True if resolved; false to fall back to the default resolution calculation.
+	 * @param InCameraIndex              (in)  Index in range [0, NumCameras).
+	 * @param InOutOverscannedResolution (in,out) Receives the overscanned resolution.
+	 * @param InOutOverscanCropRectangle (in,out) Receives the inner crop rectangle within the overscanned resolution.
+	 * @param InOutOverscanFraction      (in,out) The final per-side overscan fraction [0..1] for this camera.
+	 * @return                           True if resolved; false to fall back to the default resolution calculation.
 	 */
 	UE_API virtual bool GetCameraOverscannedResolution(
 		const int32 InCameraIndex,
-		FIntPoint& OutOverscannedResolution,
-		FIntRect& OutOverscanCropRectangle) const { return false; }
+		FIntPoint&  InOutOverscannedResolution,
+		FIntRect&   InOutOverscanCropRectangle,
+		float&      InOutOverscanFraction) const { return false; }
 };
 
 #undef UE_API
