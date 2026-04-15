@@ -131,7 +131,7 @@ FEntityTrack::FEntityTrack(const uint64 InEntityId, TSharedRef<FEntityEventCache
 	Icon = FSlateIcon("EditorStyle", "ClassIcon.Object");
 
 	const FMassEntityHandle EntityHandle(FMassEntityHandle::FromNumber(InEntityId));
-	DisplayName = FText::Format(LOCTEXT("EntityName", "Entity {0}"), FText::FromString(LexToString(EntityHandle)));
+	DisplayName = LOCTEXT("EntityTrack", "Composition");
 }
 
 bool FEntityTrack::UpdateInternal()

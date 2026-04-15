@@ -56,7 +56,7 @@ static UClass* FindBlueprintClass(const FString& TargetNameRaw)
 
 // This is copied from EditorUtilitySubsystem (where it is not public)
 // Should probably be somewhere shared
-static UClass* FindClassByPathName(const FString& RawTargetPathName, const bool bCheckBlueprintClasses)
+static UStruct* FindTypeByPathName(const FString& RawTargetPathName, const bool bCheckBlueprintClasses)
 {
 	FString TargetName = RawTargetPathName;
 
@@ -90,10 +90,10 @@ static UClass* FindClassByPathName(const FString& RawTargetPathName, const bool 
 		}
 	}
 
-	UClass* ResultClass = nullptr;
+	UStruct* ResultClass = nullptr;
 	if (bIsValidClassName)
 	{
-		ResultClass = FindObject<UClass>(nullptr, *TargetName);
+		ResultClass = FindObject<UStruct>(nullptr, *TargetName);
 	}
 
 	// If we still haven't found anything yet, try the asset registry for blueprints that match the requirements
@@ -287,12 +287,12 @@ const FClassInfo* FGameplayProvider::FindClassInfo(uint64 InClassId) const
 	return nullptr;
 }
 
-const UClass* FGameplayProvider::FindClass(uint64 InClassId, bool bSearchBlueprints) const
+const UStruct* FGameplayProvider::FindType(uint64 InTypeId, bool bSearchBlueprints) const
 {
 #if WITH_EDITOR
-	if (const FClassInfo* ClassInfo = FindClassInfo(InClassId))
+	if (const FClassInfo* ClassInfo = FindClassInfo(InTypeId))
 	{
-		return FindClassByPathName(ClassInfo->PathName, bSearchBlueprints);
+		return FindTypeByPathName(ClassInfo->PathName, bSearchBlueprints);
 	}
 	return nullptr;
 #else
@@ -715,9 +715,9 @@ FSlateIcon FGameplayProvider::FindIconForClass(uint64 ClassId) const
 	while (ClassId)
 	{
 		// don't search blueprints because it's very slow and icons are associated with native classes
-		if (const UClass* FoundClass = FindClass(ClassId, false))
+		if (const UStruct* FoundType = FindType(ClassId, false))
 		{
-			Icon = FSlateIconFinder::FindIconForClass(FoundClass);
+			Icon = FSlateIconFinder::FindIconForClass(FoundType);
 			break;
 		}
 
