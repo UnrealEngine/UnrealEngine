@@ -10,7 +10,9 @@
 #define UE_API TMVMEDIA_API
 
 class ITmvMediaDecoderFactory;
+class ITmvMediaDemuxerFactory;
 class ITmvMediaEncoderFactory;
+class ITmvMediaMuxerFactory;
 class ITmvMediaTranscodeJobManager;
 
 /**
@@ -26,6 +28,7 @@ public:
 
 	/**
 	 * Returns existing instance of the module, loads it if it was not already loaded.
+	 * Beware of calling this during the shutdown phase, though. The module might have been unloaded already.
 	 */
 	static UE_API ITmvMediaModule& GetOrLoad();
 	
@@ -42,7 +45,7 @@ public:
 	/**
 	 * Get a list of all currently registered factories. 
 	 */
-	virtual void GetDecoderFactories(TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>>& OutDecoderFactories) = 0;
+	virtual void GetDecoderFactories(TArray<TWeakPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe>>& OutDecoderFactories) const = 0;
 
 	/**
 	 * Returns the best decoder factory for the given format.
@@ -50,7 +53,7 @@ public:
 	 * @param InOptions Additional options may be provided to specify the format more closely, which may help selecting the best suited implementation.
 	 * @return Highest priority decoder factory if found, null otherwise.
 	 */
-	virtual TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> GetBestDecoderFactoryForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) = 0;
+	virtual TSharedPtr<ITmvMediaDecoderFactory, ESPMode::ThreadSafe> GetBestDecoderFactoryForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) const = 0;
 
 	/**
 	 * Register an encoder factory in the module.
@@ -73,6 +76,43 @@ public:
 	 * @return The requested factory if found.
 	 */
 	virtual TSharedPtr<ITmvMediaEncoderFactory, ESPMode::ThreadSafe> FindEncoderFactory(FName InEncoderFactoryName) const = 0;
+
+	/**
+	 * Register a muxer factory in the module.
+	 */
+	virtual void RegisterMuxerFactory(TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> InMuxerFactory) = 0;
+
+	/**
+	 * Unregister a muxer factory from the module.
+	 */
+	virtual void UnregisterMuxerFactory(TSharedPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe> InMuxerFactory) = 0;
+
+	/**
+	 * Get a list of all currently registered muxer factories.
+	 */
+	virtual void GetMuxerFactories(TArray<TWeakPtr<ITmvMediaMuxerFactory, ESPMode::ThreadSafe>>& OutMuxerFactories) const = 0;
+
+	/**
+	 * Register a demuxer factory in the module.
+	 */
+	virtual void RegisterDemuxerFactory(TSharedPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe> InDemuxerFactory) = 0;
+
+	/**
+	 * Unregister a demuxer factory from the module.
+	 */
+	virtual void UnregisterDemuxerFactory(TSharedPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe> InDemuxerFactory) = 0;
+
+	/**
+	 * Get a list of all currently registered demuxer factories.
+	 */
+	virtual void GetDemuxerFactories(TArray<TWeakPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe>>& OutDemuxerFactories) const = 0;
+
+	/**
+	 * Find the demuxer factory that supports the given file extensions.
+	 * @param InFileExtension File extension without dot
+	 * @return Demuxer factory if found, null otherwise.
+	 */
+	virtual TSharedPtr<ITmvMediaDemuxerFactory, ESPMode::ThreadSafe> FindDemuxerFactoryForExtension(const FString& InFileExtension) const = 0;
 
 	/**
 	 * Access the global transcode job manager.

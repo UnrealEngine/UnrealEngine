@@ -14,7 +14,8 @@ namespace UnrealBuildTool.Rules
 			PrivateIncludePathModuleNames.AddRange(
 				new string[] {
 					"Media",
-					"ImgMedia"
+					"ImgMedia",
+					"TmvMedia"
 				});
 
 			PublicDependencyModuleNames.AddRange(
@@ -33,6 +34,7 @@ namespace UnrealBuildTool.Rules
 			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
 				DynamicallyLoadedModuleNames.Add("ImgMedia");
+				DynamicallyLoadedModuleNames.Add("TmvMedia");
 			}
 		}
 	}

@@ -348,7 +348,7 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		UE_LOGF(LogTmvMedia, Error,
 			"Transcode Frame Producer: Sample Time %ls earlier than last rendered time %ls.",
 			*InMediaTextureSample->GetTime().Time.ToString(),
-			*LastRenderedSampleTime.Load().ToString());
+			*LastRenderedSampleTime.load().ToString());
 		return;
 	}
 
@@ -367,6 +367,7 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 	{
 		const FTimespan RelativeFrameTime = TimeInfo.FrameTime - FirstRenderedSampleTime;
 		TimeInfo.FrameIndex = static_cast<int32>(FMath::RoundHalfToEven(RelativeFrameTime.GetTotalSeconds() / TimeInfo.FrameDuration.GetTotalSeconds()));
+		TimeInfo.FrameIndexNoOffset = TimeInfo.FrameIndex;	// This should already be zero based. 
 	}
 
 	FRHICommandListImmediate& RhiCmdList = FRHICommandListImmediate::Get();

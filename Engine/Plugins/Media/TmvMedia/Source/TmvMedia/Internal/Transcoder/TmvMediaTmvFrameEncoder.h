@@ -7,6 +7,7 @@
 
 class FTmvMediaTmvEncoderPool;
 class ITmvMediaEncoder;
+class UTmvMediaContainerTranscodeMuxer;
 
 /**
  * Implementation of an encoder stage of the transcode pipeline that wraps a TMV encoder.
@@ -41,4 +42,11 @@ private:
 
 	/** Name of the currently opened stream. */
 	FString StreamName;
+
+	/** Pointer to container muxer if using container output (null for file sequence). */
+	UPROPERTY(Transient)
+	TObjectPtr<UTmvMediaContainerTranscodeMuxer> ContainerMuxer;
+
+	/** Whether the track config has been set on the container muxer. */
+	bool bContainerTrackConfigSet = false;
 };

@@ -13,6 +13,7 @@
 #include "Transcoder/TmvMediaFrameEncoder.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
+#include "Transcoder/TmvMediaTranscodeMuxer.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 #include "Utils/TmvMediaPathUtils.h"
@@ -236,7 +237,19 @@ namespace UE::TmvMediaEditor::TranscodeTask
 			// Using the job name as the media source name.
 			const FString FullMediaSourcePath = MakeMediaSourceFullAssetName(InTranscodeJob);
 			const FString MediaSourceName = FPackageName::GetShortName(FullMediaSourcePath);
-			const FString FullMediaPath = InTranscodeJob->Settings.GetAbsoluteOutputPath();
+			const bool bIsContainerOutput = InTranscodeJob->Settings.OutputFormat == ETmvMediaTranscodeOutputFormat::Container;
+
+			// For containers, the media path is the output file (e.g. OutputPath/BaseName.tmv).
+			// For file sequences, the media path is the output directory.
+			FString FullMediaPath;
+			if (bIsContainerOutput)
+			{
+				FullMediaPath = UTmvMediaTranscodeMuxer::GetContainerOutputFilePath(InTranscodeJob);
+			}
+			else
+			{
+				FullMediaPath = InTranscodeJob->Settings.GetAbsoluteOutputPath();
+			}
 
 			UPackage* MediaSourcePackage = CreatePackage(*FullMediaSourcePath);
 
@@ -288,9 +301,15 @@ namespace UE::TmvMediaEditor::TranscodeTask
 			// Create new media source.
 			if (!MediaSource)
 			{
-				// Retrieve the produced file extension, if any.
+				// Retrieve the produced file extension.
+				// For containers, use the container extension (e.g. "tmv").
+				// For file sequences, use the per-frame codec extension (e.g. "apv1").
 				FString FileExtension;
-				if (const UTmvMediaFrameEncoder* EncoderStage = InTranscodeJob->GetStage<UTmvMediaFrameEncoder>())
+				if (bIsContainerOutput)
+				{
+					FileExtension = FPaths::GetExtension(FullMediaPath);
+				}
+				else if (const UTmvMediaFrameEncoder* EncoderStage = InTranscodeJob->GetStage<UTmvMediaFrameEncoder>())
 				{
 					if (const FTmvMediaEncoderOptions* EncoderOptions = EncoderStage->GetEncoderOptions())
 					{

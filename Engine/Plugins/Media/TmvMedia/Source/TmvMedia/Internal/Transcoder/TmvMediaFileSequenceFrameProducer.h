@@ -26,7 +26,7 @@ private:
 	void ProcessAllImages(UTmvMediaTranscodeJob* InParentJob, const FString& InSequencePath);
 
 	/** Process one image. */
-	bool ProcessImage(UTmvMediaTranscodeJob* InParentJob, const FString& InImagePath);
+	bool ProcessImage(UTmvMediaTranscodeJob* InParentJob, const FString& InImagePath, int32 InFirstFrameIndex);
 
 	/** Returns true if the job is cancelled. */
 	bool IsCancelled(const UTmvMediaTranscodeJob* InParentJob) const;
