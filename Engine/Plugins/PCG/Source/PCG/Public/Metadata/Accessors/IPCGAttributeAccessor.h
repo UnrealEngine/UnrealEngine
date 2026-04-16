@@ -50,17 +50,18 @@ namespace PCG::Private
 	
 	inline EPCGAttributeAccessorOperation GetOpType(const FPCGMetadataAttributeDesc& ReadDesc, const FPCGMetadataAttributeDesc& WriteDesc, EPCGAttributeAccessorFlags Flags)
 	{
+		// Priority list if SameType -> Broadcast -> Constructible
 		if (ReadDesc.IsSameType(WriteDesc))
 		{
 			return EPCGAttributeAccessorOperation::SameType;
 		}
-		else if (!!(Flags & EPCGAttributeAccessorFlags::AllowConstructible) && PCG::Private::IsConstructible(WriteDesc, ReadDesc))
-		{
-			return EPCGAttributeAccessorOperation::Construct;
-		}
 		else if (!!(Flags & EPCGAttributeAccessorFlags::AllowBroadcast) && PCG::Private::IsBroadcastable(ReadDesc, WriteDesc))
 		{
 			return EPCGAttributeAccessorOperation::Broadcast;
+		}
+		else if (!!(Flags & EPCGAttributeAccessorFlags::AllowConstructible) && PCG::Private::IsConstructible(WriteDesc, ReadDesc))
+		{
+			return EPCGAttributeAccessorOperation::Construct;
 		}
 		
 		if (IsEquivalentDesc<FString>(WriteDesc))
