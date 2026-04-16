@@ -3174,9 +3174,19 @@ FMutableCodeTreeElement::FMutableCodeTreeElement(int32 InIndexOnTree, const int3
 	}
 	
 	IndexOnTree = InIndexOnTree;
+
 	if (InDuplicatedOf)
 	{
+        bHasDuplicate = true;
+
 		DuplicatedOf = *InDuplicatedOf;
+		check(DuplicatedOf);
+			   
+		if (!DuplicatedOf->bHasDuplicate)
+		{
+			DuplicatedOf->bHasDuplicate = true;
+			DuplicatedOf->GenerateLabelText();
+		}
 	}
 
 	// Generate the label to be used to display this operation in the operation tree
@@ -3378,7 +3388,7 @@ void FMutableCodeTreeElement::GenerateLabelText()
 	// MainLabel.InsertAt(0,RowStateIndex);
 
 	// Ignore the special case of operations of type "None"
-	if (MutableOperation > 0 && DuplicatedOf)
+	if (MutableOperation > 0 && bHasDuplicate)
 	{
 		MainLabel.Append(TEXT(" (duplicated)"));
 	}
