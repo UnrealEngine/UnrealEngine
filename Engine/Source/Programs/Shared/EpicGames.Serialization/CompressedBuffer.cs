@@ -37,6 +37,34 @@ namespace EpicGames.Serialization
 			// Support for LZ4 is no longer required and has been removed.
 			//LZ4 = 4,
 		}
+		
+		/// <summary>
+		/// The Oodle compression method that was used for this buffer.
+		/// </summary>
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1028:Enum Storage should be Int32", Justification = "Interop requires byte")]
+		public enum OodleCompressionMethod : byte
+		{
+			/// <summary>
+			/// No compression method was used. This buffer may not have used Oodle compression.
+			/// </summary>
+			NotSet = 0,
+			/// <summary>
+			/// The <see cref="OodleCompressorType.Selkie"/> compression method was used.
+			/// </summary>
+			Selkie = 1,
+			/// <summary>
+			/// The <see cref="OodleCompressorType.Mermaid"/> compression method was used.
+			/// </summary>
+			Mermaid = 2,
+			/// <summary>
+			/// The <see cref="OodleCompressorType.Kraken"/> compression method was used.
+			/// </summary>
+			Kraken = 3,
+			/// <summary>
+			/// The <see cref="OodleCompressorType.Leviathan"/> compression method was used.
+			/// </summary>
+			Leviathan = 4
+		}
 
 		/// <summary>
 		/// A sequence of four bytes identifying a byte-stream as an Unreal compressed buffer.
@@ -66,9 +94,9 @@ namespace EpicGames.Serialization
 		/// </summary>
 		public byte CompressionLevel { get; set; }
 		/// <summary>
-		/// For Oodle compression, represents the Oodle algorithm used (Mermaid, Selkie etc), see <see cref="OodleCompressorType"/>.
+		/// For Oodle compression, represents the Oodle algorithm used (Mermaid, Selkie etc).
 		/// </summary>
-		public byte CompressionMethodUsed { get; set; }
+		public OodleCompressionMethod CompressionMethodUsed { get; set; }
 
 		/// <summary>
 		/// The power of two size of every uncompressed block except the last. Size is 1 binary-left-shifted by <see cref="BlockSizeExponent" />.
@@ -129,7 +157,7 @@ namespace EpicGames.Serialization
 				Crc32 = reader.ReadUInt32(),
 				Method = (CompressedBufferHeader.CompressionMethod)reader.ReadByte(),
 				CompressionLevel = reader.ReadByte(),
-				CompressionMethodUsed = reader.ReadByte(),
+				CompressionMethodUsed = (CompressedBufferHeader.OodleCompressionMethod)reader.ReadByte(),
 				BlockSizeExponent = reader.ReadByte(),
 				BlockCount = reader.ReadUInt32(),
 				TotalRawSize = reader.ReadUInt64(),
@@ -203,12 +231,7 @@ namespace EpicGames.Serialization
 			writer.Write(header.BlockCount);
 			writer.Write(header.TotalRawSize);
 			writer.Write(header.TotalCompressedSize);
-			writer.Write(header.RawHash, 0, 20); // write the first 20 bytes as iohashes are 20 bytes
-			for (int i = 0; i < 12; i++)
-			{
-				// the last 12 bytes should be 0 as they are reserved
-				writer.Write((byte)0);
-			}
+			writer.Write(header.RawHash);
 
 			if (needsByteSwap)
 			{
@@ -391,7 +414,7 @@ namespace EpicGames.Serialization
 			compressedContentLength += (uint)(sizeof(uint) * blockCount);
 
 			Hash blake3Hash = hasher.Finalize();
-			byte[] hashData = blake3Hash.AsSpan().Slice(0, 20).ToArray();
+			byte[] hashData = blake3Hash.AsSpan().ToArray();
 			IoHash hash = new(hashData);
 
 			CompressedBufferHeader header = new()
@@ -400,7 +423,7 @@ namespace EpicGames.Serialization
 				Crc32 = 0,
 				Method = CompressedBufferHeader.CompressionMethod.Oodle,
 				CompressionLevel = (byte)compressionLevel,
-				CompressionMethodUsed = (byte)method,
+				CompressionMethodUsed = GetCompressionMethod(method),
 				BlockSizeExponent = blockSizeExponent,
 				BlockCount = (uint)blockCount,
 				TotalRawSize = (ulong)uncompressedContentLength,
@@ -460,6 +483,25 @@ namespace EpicGames.Serialization
 			}
 
 			return headerBuffer;
+		}
+
+		private static CompressedBufferHeader.OodleCompressionMethod GetCompressionMethod(OodleCompressorType type)
+		{
+			switch (type)
+			{
+				case OodleCompressorType.None:
+					return CompressedBufferHeader.OodleCompressionMethod.NotSet;
+				case OodleCompressorType.Kraken:
+					return CompressedBufferHeader.OodleCompressionMethod.Kraken;
+				case OodleCompressorType.Leviathan:
+					return CompressedBufferHeader.OodleCompressionMethod.Leviathan;
+				case OodleCompressorType.Mermaid:
+					return CompressedBufferHeader.OodleCompressionMethod.Mermaid;
+				case OodleCompressorType.Selkie:
+					return CompressedBufferHeader.OodleCompressionMethod.Selkie;
+				default:
+					throw new ArgumentOutOfRangeException(nameof(type), type, "Unsupported OodleCompressorType");
+			}
 		}
 	}
 
