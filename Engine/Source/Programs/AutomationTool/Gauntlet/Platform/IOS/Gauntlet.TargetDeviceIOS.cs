@@ -1490,14 +1490,36 @@ namespace Gauntlet
 		private static string QueryDeviceIPAddress(string DeviceUUID)
 		{
 			try
-			{
-				// Call Megazord API asynchronously and wait for result
-				System.Threading.Tasks.Task<string> IPAddressTask = MegazordService.GetDeviceIPAddressAsync(DeviceUUID);
-				IPAddressTask.Wait();
+            {
+                // Use reflection to check if MegazordService is available (it may not exist in licensee builds)
+                Type megazordServiceType = Type.GetType("Gauntlet.MegazordService, Gauntlet.Automation");
+                if (megazordServiceType == null)
+                {
+                    Log.Verbose("MegazordService not available in this build");
+                    return null;
+                }
 
-				return IPAddressTask.Result;
-			}
-			catch (System.AggregateException ex)
+                // Call MegazordService.GetDeviceIPAddressAsync via reflection
+                var method = megazordServiceType.GetMethod("GetDeviceIPAddressAsync",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+
+                if (method == null)
+                {
+                    Log.Verbose("MegazordService.GetDeviceIPAddressAsync method not found");
+                    return null;
+                }
+
+                // Invoke the async method and wait for result
+                object taskResult = method.Invoke(null, new object[] { DeviceUUID });
+                if (taskResult is System.Threading.Tasks.Task<string> ipAddressTask)
+                {
+                    ipAddressTask.Wait();
+                    return ipAddressTask.Result;
+                }
+
+                return null;
+            }
+            catch (System.AggregateException ex)
 			{
 				Log.Verbose("Failed to query Megazord for device IP address: {0}", ex.InnerException?.Message ?? ex.Message);
 				return null;
