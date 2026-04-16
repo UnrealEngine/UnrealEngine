@@ -11,13 +11,13 @@ struct FToolWidget_DragBoxPosition
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Layout")
 	FVector2f RelativeOffset = FVector2f::ZeroVector;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Layout")
 	TEnumAsByte<EHorizontalAlignment> HAlign = HAlign_Left;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Layout")
 	TEnumAsByte<EVerticalAlignment> VAlign = VAlign_Bottom;
 
 	FToolWidget_DragBoxPosition() = default;
@@ -28,4 +28,9 @@ struct FToolWidget_DragBoxPosition
 		, HAlign(HAlign)
 		, VAlign(VAlign)
 	{}
+	
+	bool operator==(const FToolWidget_DragBoxPosition& Other) const
+	{
+		return Other.RelativeOffset == RelativeOffset && HAlign == Other.HAlign && VAlign == Other.VAlign;
+	}
 };
