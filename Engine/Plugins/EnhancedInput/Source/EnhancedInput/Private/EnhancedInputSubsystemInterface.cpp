@@ -9,6 +9,8 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "InputMappingContext.h"
+#include "InputModifiers.h"
+#include "InputTriggers.h"
 #include "InputMappingQuery.h"
 #include "PlayerMappableInputConfig.h"
 #include "PlayerMappableKeySettings.h"
@@ -1108,30 +1110,9 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 			RemovedActions.Add(ActionInstance.Key.Get());
 		}
 
-		// Return true if the given FKey was in the old Player Input mappings
-		auto WasInOldMapping = [&OldMappings](const FKey& InKey) -> bool
-		{
-			return OldMappings.ContainsByPredicate(
-				[&InKey](const FEnhancedActionKeyMapping& OldMapping){ return OldMapping.Key == InKey; }
-				);
-		};
-	
 		for (FEnhancedActionKeyMapping& Mapping : PlayerInput->EnhancedActionMappings)
 		{
 			RemovedActions.Remove(Mapping.Action);
-
-			// Was this key pressed last frame? If so, then we need to mark it to be ignored by PlayerInput
-			// until it is released to avoid re-processing a triggered event.
-			// This also prevents actions from triggering if the key is being held whilst the IMC is added and bIgnoreAllPressedKeysUntilReleaseOnRebuild
-			// has been set by the user.
-			if (bIgnoreAllPressedKeysUntilReleaseOnRebuild && Mapping.Action->ValueType == EInputActionValueType::Boolean)
-			{				
-				const FKeyState* KeyState = PlayerInput->GetKeyState(Mapping.Key);
-				if(KeyState && KeyState->bDown)
-				{
-					Mapping.bShouldBeIgnored = true;
-				}
-			}
 
 			// Retain old mapping trigger/modifier state for identical key -> action mappings.
 			TArray<FEnhancedActionKeyMapping>::SizeType Idx = OldMappings.IndexOfByPredicate(
@@ -1144,18 +1125,62 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 					// replace new mappings for old ones with different Trigger and Modifier settings.
 					return Mapping.Equals(Other);
 				});
+			
 			if (Idx != INDEX_NONE)
 			{
-				// Fix for UE-270589, behind a CVar for now just in case projects may have been relying on the old behavior
-				// and need a switch off to retain functionality. 
+				// REBUILT MAPPING: This mapping existed before the rebuild with the same
+				// Action, Key, and trigger/modifier types.
+
+				// Fix for UE-270589: Use triggers from the new (potentially higher-priority) IMC,
+				// but transfer runtime state from the old triggers to prevent false transitions.
+				// Equals() ensures triggers match in class and order, so index pairing is safe.
 				if (bRespectIMCPriorityForTriggers)
 				{
+					// Transfer runtime state (LastValue, HeldDuration, etc.) from old triggers
+					// to new ones via OnTriggerReinstanced before replacement. This prevents
+					// Pressed triggers from re-firing (LastValue preserved as "already actuated"),
+					// preserves timed trigger progress, and avoids needing bShouldBeIgnored which
+					// would break continuous triggers like Down. (UE-372464)
+					const int32 NumTriggers = FMath::Min(Mapping.Triggers.Num(), OldMappings[Idx].Triggers.Num());
+					for (int32 TriggerIdx = 0; TriggerIdx < NumTriggers; ++TriggerIdx)
+					{
+						if (Mapping.Triggers[TriggerIdx] && OldMappings[Idx].Triggers[TriggerIdx])
+						{
+							Mapping.Triggers[TriggerIdx]->OnTriggerReinstanced(OldMappings[Idx].Triggers[TriggerIdx]);
+						}
+					}
+
+					// Transfer runtime state from old modifiers to new ones (e.g. smoothing accumulators).
+					const int32 NumModifiers = FMath::Min(Mapping.Modifiers.Num(), OldMappings[Idx].Modifiers.Num());
+					for (int32 ModifierIdx = 0; ModifierIdx < NumModifiers; ++ModifierIdx)
+					{
+						if (Mapping.Modifiers[ModifierIdx] && OldMappings[Idx].Modifiers[ModifierIdx])
+						{
+							Mapping.Modifiers[ModifierIdx]->OnModifierReinstanced(OldMappings[Idx].Modifiers[ModifierIdx]);
+						}
+					}
+
 					OldMappings[Idx].Triggers = MoveTemp(Mapping.Triggers);
 					OldMappings[Idx].Modifiers = MoveTemp(Mapping.Modifiers);
 				}
 
 				Mapping = MoveTemp(OldMappings[Idx]);
 				OldMappings.RemoveAtSwap(Idx);
+			}
+			else
+			{
+				// This is a NEW key mapping that did not exist on the player before. No matching old mapping exists.
+				// If the key is already held, mark it to be ignored until release to prevent
+				// false trigger events on the first evaluation. This only applies to new
+				// mappings. Rebuilt mappings preserve trigger state in the scope above
+				if (bIgnoreAllPressedKeysUntilReleaseOnRebuild && Mapping.Action->ValueType == EInputActionValueType::Boolean)
+				{
+					const FKeyState* KeyState = PlayerInput->GetKeyState(Mapping.Key);
+					if (KeyState && KeyState->bDown)
+					{
+						Mapping.bShouldBeIgnored = true;
+					}
+				}
 			}
 		}
 
