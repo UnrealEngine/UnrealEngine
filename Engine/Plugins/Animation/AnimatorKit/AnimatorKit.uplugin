@@ -40,17 +40,13 @@
 		{
 			"Name": "GizmoFramework",
 			"Enabled": true
-		},
-		{
-			"Name": "PhysicsControl",
-			"Enabled": true
 		}
 	],
-	"Modules": [
+	"Modules" : [
 		{
-			"Name": "AnimatorKitSettings",
-			"Type": "Editor",
-			"LoadingPhase": "PostEngineInit"
+			"Name" : "AnimatorKitSettings",
+			"Type" : "Editor",
+			"LoadingPhase" : "PostEngineInit"
 		}
 	]
 }
