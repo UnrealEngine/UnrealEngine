@@ -488,10 +488,6 @@ void FCurveEditor::BindCommands()
 	CommandList->MapAction(FCurveEditorCommands::Get().TranslateSelectedKeysLeft, FExecuteAction::CreateSP(this, &FCurveEditor::TranslateSelectedKeysLeft));
 	CommandList->MapAction(FCurveEditorCommands::Get().TranslateSelectedKeysRight, FExecuteAction::CreateSP(this, &FCurveEditor::TranslateSelectedKeysRight));
 
-	CommandList->MapAction(FCurveEditorCommands::Get().SetSelectionRangeStart, FExecuteAction::CreateSP(this, &FCurveEditor::SetSelectionRangeStart));
-	CommandList->MapAction(FCurveEditorCommands::Get().SetSelectionRangeEnd, FExecuteAction::CreateSP(this, &FCurveEditor::SetSelectionRangeEnd));
-	CommandList->MapAction(FCurveEditorCommands::Get().ClearSelectionRange, FExecuteAction::CreateSP(this, &FCurveEditor::ClearSelectionRange));
-
 	CommandList->MapAction(FCurveEditorCommands::Get().SelectAllKeys, FExecuteAction::CreateSP(this, &FCurveEditor::SelectAllKeys));
 	CommandList->MapAction(FCurveEditorCommands::Get().SelectForward, FExecuteAction::CreateSP(this, &FCurveEditor::SelectForward));
 	CommandList->MapAction(FCurveEditorCommands::Get().SelectBackward, FExecuteAction::CreateSP(this, &FCurveEditor::SelectBackward));
@@ -1014,57 +1010,6 @@ void FCurveEditor::SnapToSelectedKey()
 	{
 		TimeSliderController->SetScrubPosition(MinTime.GetValue() * TickResolution,/*bEvaluate*/ true);		
 	}
-}
-
-void FCurveEditor::SetSelectionRangeStart()
-{
-	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
-	if (!TimeSliderController.IsValid())
-	{
-		return;
-	}
-
-	FFrameNumber LocalTime = TimeSliderController->GetScrubPosition().FrameNumber;
-	FFrameNumber UpperBound = TimeSliderController->GetSelectionRange().GetUpperBoundValue();
-	if (UpperBound <= LocalTime)
-	{
-		TimeSliderController->SetSelectionRange(TRange<FFrameNumber>(LocalTime, LocalTime + 1));
-	}
-	else
-	{
-		TimeSliderController->SetSelectionRange(TRange<FFrameNumber>(LocalTime, UpperBound));
-	}
-}
-
-void FCurveEditor::SetSelectionRangeEnd()
-{
-	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
-	if (!TimeSliderController.IsValid())
-	{
-		return;
-	}
-
-	FFrameNumber LocalTime = TimeSliderController->GetScrubPosition().FrameNumber;
-	FFrameNumber LowerBound = TimeSliderController->GetSelectionRange().GetLowerBoundValue();
-	if (LowerBound >= LocalTime)
-	{
-		TimeSliderController->SetSelectionRange(TRange<FFrameNumber>(LocalTime - 1, LocalTime));
-	}
-	else
-	{
-		TimeSliderController->SetSelectionRange(TRange<FFrameNumber>(LowerBound, LocalTime));
-	}
-}
-
-void FCurveEditor::ClearSelectionRange()
-{
-	TSharedPtr<ITimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
-	if (!TimeSliderController.IsValid())
-	{
-		return;
-	}
-
-	TimeSliderController->SetSelectionRange(TRange<FFrameNumber>::Empty());
 }
 
 void FCurveEditor::SelectAllKeys()
