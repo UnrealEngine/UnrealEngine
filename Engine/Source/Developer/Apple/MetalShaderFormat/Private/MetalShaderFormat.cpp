@@ -456,9 +456,8 @@ public:
 		}
 
 		Input.Environment.SetDefine(TEXT("COMPILER_HLSLCC"), 2);
-		const bool bUseMetalShaderConverter = (FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(Input.Target.GetPlatform()) && 
-											   FDataDrivenShaderPlatformInfo::GetSupportsBindless(GMaxRHIShaderPlatform))
-												 || FDataDrivenShaderPlatformInfo::GetSupportsBindless(Input.Target.GetPlatform());
+		const bool bUseMetalShaderConverter = FDataDrivenShaderPlatformInfo::GetSupportsBindless((EShaderPlatform)Input.Target.Platform)
+												&& FShaderPlatformConfig::GetBindlessConfiguration((EShaderPlatform)Input.Target.Platform) != ERHIBindlessConfiguration::Disabled;
 		
 		if (bUseMetalShaderConverter)
 		{
