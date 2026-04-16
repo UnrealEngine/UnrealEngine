@@ -525,6 +525,10 @@ void FControlRigEditMode::Enter()
 		{
 			Settings->OnSettingsChange.AddSP(this, &FControlRigEditMode::OnSettingsChanged);
 		}
+		if (!Settings->OnPropertyChanged.IsBoundToObject(this))
+		{
+			Settings->OnPropertyChanged.AddSP(this, &FControlRigEditMode::OnSettingsPropertyChanged);
+		}
 	}
 
 	if (IsInLevelEditor())
@@ -682,6 +686,7 @@ void FControlRigEditMode::Exit()
 	if (const UControlRigEditModeSettings* Settings = GetSettings())
 	{
 		Settings->OnSettingsChange.RemoveAll(this);
+		Settings->OnPropertyChanged.RemoveAll(this);
 	}
 	
 	// Call parent implementation
@@ -4811,6 +4816,7 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 		GetMutableDefault<UEditorPerProjectUserSettings>()->bAllowSelectTranslucent = true;
 	}
 
+	const UControlRigEditModeSettings* Settings = GetSettings();
 	const TArray<TSoftObjectPtr<UControlRigShapeLibrary>> ShapeLibraries = InControlRig->GetShapeLibraries();
 
 	const int32 ControlRigIndex = RuntimeControlRigs.Find(InControlRig);
@@ -4858,6 +4864,12 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 				}
 			}
 			Param.ColorParameterName = ShapeDef->Library->MaterialColorParameter;
+			Param.HoveredParameterName = ShapeDef->Library->MaterialHoveredParameter;
+			Param.HoveredColorParameterName = ShapeDef->Library->MaterialHoveredColorParameter;
+			if (Settings)
+			{
+				Param.HoveredColor = Settings->HoveredColor;
+			}
 			Param.PostSetupFunction = ShapeDef->PostSetupFunction;
 		}
 
@@ -5517,6 +5529,34 @@ void FControlRigEditMode::OnSettingsChanged(const UControlRigEditModeSettings* I
 			}
 		}
 		RequestToRecreateControlShapeActors();
+	}
+}
+
+void FControlRigEditMode::OnSettingsPropertyChanged(const UControlRigEditModeSettings* InSettings, const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (!InSettings)
+	{
+		return;
+	}
+	
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, HoveredColor))
+	{
+		if (RecreateControlShapesRequired == ERecreateControlRigShape::RecreateNone)
+		{
+			for (const auto&[ControlRig, ShapeActors]: ControlRigShapeActors)
+			{
+				if (ControlRig.IsValid())
+				{
+					for (AControlRigShapeActor* ShapeActor : ShapeActors)
+					{
+						if (ShapeActor)
+						{
+							ShapeActor->SetHoveredColor(InSettings->HoveredColor);
+						}
+					}
+				}
+			}
+		}
 	}
 }
 

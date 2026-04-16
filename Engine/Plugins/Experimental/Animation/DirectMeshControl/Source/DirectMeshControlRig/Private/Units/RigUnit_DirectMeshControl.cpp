@@ -6,7 +6,6 @@
 #include "ControlRig.h"
 #include "ControlRigGizmoActor.h"
 #include "DirectMeshControlProxyWrapper.h"
-#include "DirectMeshControlSettings.h"
 #include "DirectMeshControlUtilities.h"
 #include "IControlRigObjectBinding.h"
 #include "MeshDescriptionToDynamicMesh.h"
@@ -128,6 +127,8 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 				NewDMCShapeLibrary->Shapes.Reserve(GroupNames.Num());
 				NewDMCShapeLibrary->DefaultMaterial = UE::DMC::GetMaterial();
 				NewDMCShapeLibrary->XRayMaterial = UE::DMC::GetMaterial();
+				NewDMCShapeLibrary->MaterialHoveredParameter = TEXT("Hovered");
+				NewDMCShapeLibrary->MaterialHoveredColorParameter = TEXT("HoveredColor");
 
 				const FGroupSubMeshes& GroupSubMeshes = UE::DMC::GetSubMeshes(SkeletalMesh, &DynaMesh, LayerName);
 				const TArray<TObjectPtr<USkeletalMesh>>& SubMeshes = GroupSubMeshes.GetSubSkeletalMeshes();
@@ -139,9 +140,6 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 				},
 				FNameLexicalLess());
 				
-				const UDirectMeshControlSettings* DirectMeshControlSettings = GetMutableDefault<UDirectMeshControlSettings>();
-				constexpr FLinearColor DefaultOverlay(0.25f, 0.25f, 0.25f, 0.25f);
-				const FLinearColor& OverlayColor = DirectMeshControlSettings ? DirectMeshControlSettings->OverlayColor : DefaultOverlay;
 				for (int32 Index = 0; Index < SubMeshes.Num(); ++Index)
 				{
 					const auto& [GroudID, SubMeshIndex] = GroupIdToSubMesh[Index];
@@ -155,7 +153,7 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 						ShapeDefinition.ShapeName = LabelAdapter.GetValueFromGroup(GroudID);
 						// ShapeDefinition.ShapeProxy = SubSkeletalMesh;
 						ShapeDefinition.ShapeProxy = NewObject<UDirectMeshControlProxy>(SubSkeletalMesh);
-						ShapeDefinition.PostSetupFunction = [GroudID, OverlayColor](AControlRigShapeActor* InShape)
+						ShapeDefinition.PostSetupFunction = [GroudID](AControlRigShapeActor* InShape)
 						{
 							if (USkeletalMeshComponent* DMCComponent = InShape ? Cast<USkeletalMeshComponent>(InShape->ProxyComponent.Get()) : nullptr)
 							{
@@ -181,18 +179,7 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 								DMCComponent->SetMeshDeformer(UE::DMC::GetDeformer());
 								
 								// setup material
-								if (UE::DMC::UseMaterialHover())
-								{
-									if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(DMCComponent->GetMaterial(0)))
-									{
-										InShape->HoveredParameterName = TEXT("Hovered");
-										MaterialInstance->SetScalarParameterValue(TEXT("Hovered"), 0.f);
-										
-										InShape->HoveredColorParameterName = TEXT("HoveredColor");
-										InShape->SetHoveredColor(OverlayColor);
-									}
-								}
-								else
+								if (!UE::DMC::UseMaterialHover())
 								{
 									UOptimusDeformerInstance* MeshDeformerInstance = Cast<UOptimusDeformerInstance>(DMCComponent->GetMeshDeformerInstance());
 									if (ensure(MeshDeformerInstance))

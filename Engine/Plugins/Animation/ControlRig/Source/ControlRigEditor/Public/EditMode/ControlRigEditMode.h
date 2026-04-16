@@ -607,6 +607,7 @@ private:
 	UE_API bool CanChangeControlShapeTransform();
 
 	UE_API void OnSettingsChanged(const UControlRigEditModeSettings* InSettings);
+	UE_API void OnSettingsPropertyChanged(const UControlRigEditModeSettings* InSettings, const FPropertyChangedEvent& PropertyChangedEvent);
 	
 public:
 	//Toolbar functions
