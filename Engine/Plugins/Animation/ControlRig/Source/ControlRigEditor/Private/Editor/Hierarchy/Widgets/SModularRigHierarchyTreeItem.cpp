@@ -457,7 +457,8 @@ TSharedRef<SWidget> SModularRigHierarchyTreeItem::CreateModuleTagsWidget()
 		for (const FRigVMTag& AssetTag : AssetInterface->GetAssetVariant().Tags)
 		{
 			HorizontalBox->AddSlot()
-			.Padding(0.f, 2.f)
+			.AutoWidth()
+			.Padding(2.f, 0.f)
 			[
 				SNew(SBorder)
 				.Padding(2.f)
