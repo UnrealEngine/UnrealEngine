@@ -385,9 +385,6 @@ protected:
 	UFUNCTION(Server, Reliable)
 	UE_API void ServerEarlyOutContextualAnimScene(bool bStopEveryone);
 
-	/** Kept for backward compatibility with existing overrides. Will be removed soon. */
-	UE_API virtual void PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime);
-
 	/** Play animation in the binding or stops current one, montage sync, and warp target setup. */
 	UE_API virtual void PlayAnimationAndUpdateWarpTargets(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 

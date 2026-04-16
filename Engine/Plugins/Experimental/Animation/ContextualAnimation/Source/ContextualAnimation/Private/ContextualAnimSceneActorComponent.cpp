@@ -146,23 +146,6 @@ bool UContextualAnimSceneActorComponent::IsInActiveScene() const
 	return (Bindings.IsValid() && Bindings.FindBindingByActor(GetOwner()) != nullptr);
 }
 
-void UContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime)
-{
-	if (Animation)
-	{
-		PlayAnimation_Internal(*Animation, StartTime);
-
-		if (bSyncPlaybackTime)
-		{
-			SyncMontageWithLeader();
-		}
-	}
-	else
-	{
-		StopAnimation_Internal();
-	}
-}
-
 void UContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequenceBase& Animation, float StartTime, float PlayRate)
 {
 	if (UAnimInstance* AnimInstance = UContextualAnimUtilities::TryGetAnimInstance(GetOwner()))
@@ -232,7 +215,21 @@ void UContextualAnimSceneActorComponent::SyncMontageWithLeader()
 
 void UContextualAnimSceneActorComponent::PlayAnimationAndUpdateWarpTargets(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
-	PlayAnimation_Internal(Binding.GetAnimation(), StartTime, bSyncPlaybackTime);
+	UAnimSequenceBase* Animation = Binding.GetAnimation();
+	if (Animation)
+	{
+		PlayAnimation_Internal(*Animation, StartTime);
+
+		if (bSyncPlaybackTime)
+		{
+			SyncMontageWithLeader();
+		}
+	}
+	else
+	{
+		StopAnimation_Internal();
+	}
+
 	AddOrUpdateWarpTargets(Binding.GetSectionIdx(), Binding.GetAnimSetIdx(), WarpPoints, ExternalWarpTargets);
 }
 
