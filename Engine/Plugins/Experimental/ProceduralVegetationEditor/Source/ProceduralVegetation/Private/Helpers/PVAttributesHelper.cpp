@@ -147,6 +147,8 @@ TArray<FVector3f> PV::AttributesHelper::GetBudDirection(
 
 void PV::AttributesHelper::ComputeBudNumbers(const FComputeBudNumbersAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeBudNumbers);
+
 	for (int32 PointIndex = 0; PointIndex < InAttributes.PointBudNumber.Num(); ++PointIndex)
 	{
 		InAttributes.PointBudNumber[PointIndex] = PointIndex + 1;
@@ -166,6 +168,8 @@ void PV::AttributesHelper::ComputeBudNumbers(const FComputeBudNumbersAttributes&
 
 void PV::AttributesHelper::ComputeNjordPixelIndex(const FComputeNjordPixelIndexAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeNjordPixelIndex);
+
 	if (!InAttributes.IsValid())
 	{
 		return;
@@ -190,6 +194,8 @@ void PV::AttributesHelper::ComputeNjordPixelIndex(const FComputeNjordPixelIndexA
 
 void PV::AttributesHelper::ComputeLengthFromRoot(const FComputeLengthFromRootAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeLengthFromRoot);
+
 	using namespace PV::PlantTraversalHelper;
 
 	if (!InAttributes.IsValid())
@@ -197,7 +203,8 @@ void PV::AttributesHelper::ComputeLengthFromRoot(const FComputeLengthFromRootAtt
 		return;
 	}
 
-	RecursiveWalkBranches(InAttributes.BranchParentNumber, InAttributes.BranchChildren, InAttributes.BranchNumber, [&](int32 BranchIndex)->EForEachResult
+	const FBranchNumberToIndexTable BranchNumberToIndex(InAttributes.BranchNumber);
+	RecursiveWalkBranches(InAttributes.BranchParentNumber, InAttributes.BranchChildren, BranchNumberToIndex, [&](int32 BranchIndex)->EForEachResult
 	{
 		const TArray<int32>& CurrentBranchPoints = InAttributes.BranchPoints[BranchIndex];
 		if (!ensure(CurrentBranchPoints.Num() > 0))
@@ -206,7 +213,7 @@ void PV::AttributesHelper::ComputeLengthFromRoot(const FComputeLengthFromRootAtt
 		}
 
 		const int32 FirstPointIndex = CurrentBranchPoints[0];
-		const int32 ParentBranchIndex = GetBranchParentIndex(InAttributes.BranchParentNumber, InAttributes.BranchNumber, BranchIndex);
+		const int32 ParentBranchIndex = GetBranchParentIndex(InAttributes.BranchParentNumber, BranchNumberToIndex, BranchIndex);
 
 		if (ParentBranchIndex == INDEX_NONE)
 		{
@@ -284,6 +291,8 @@ void PV::AttributesHelper::ComputeLengthFromRoot(const FComputeLengthFromRootAtt
 
 void PV::AttributesHelper::ComputeBudDevelopment(const FComputeBudDevelopmentAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeBudDevelopment);
+
 	using namespace PV::PlantTraversalHelper;
 
 	if (!InAttributes.IsValid())
@@ -314,13 +323,14 @@ void PV::AttributesHelper::ComputeBudDevelopment(const FComputeBudDevelopmentAtt
 		}
 	);
 
+	const FBranchNumberToIndexTable BranchNumberToIndex(InAttributes.BranchNumber);
 	ForEachUniquePointOnBranches(
 		InAttributes.BranchPoints,
 		InAttributes.BranchParentNumber,
 		InAttributes.BranchNumber,
 		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex)
 		{
-			const bool bIsRootBranch = GetBranchParentIndex(InAttributes.BranchParentNumber, InAttributes.BranchNumber, BranchIndex) == INDEX_NONE;
+			const bool bIsRootBranch = GetBranchParentIndex(InAttributes.BranchParentNumber, BranchNumberToIndex, BranchIndex) == INDEX_NONE;
 			const int32 RootPointIndex = bIsRootBranch ? InAttributes.BranchPoints[BranchIndex][0] : InAttributes.BranchPoints[BranchIndex][1];
 			const int32 BranchAge = InAttributes.BudDevelopment[RootPointIndex].BudAge;
 			InAttributes.BudDevelopment[PointIndex].BranchAge = BranchAge;
@@ -332,6 +342,8 @@ void PV::AttributesHelper::ComputeBudDevelopment(const FComputeBudDevelopmentAtt
 
 void PV::AttributesHelper::ComputeBudDirections(const FComputeBudDirectionsAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeBudDirections);
+
 	using namespace PV::PlantTraversalHelper;
 
 	ForEachUniquePointOnBranches(
@@ -419,6 +431,8 @@ void PV::AttributesHelper::ComputeBudDirections(const FComputeBudDirectionsAttri
 
 void PV::AttributesHelper::ComputeBudHormoneLevels(const FComputeBudHormoneLevelsAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeBudHormoneLevels);
+
 	using namespace PV::PlantTraversalHelper;
 		
 	for (int32 PointIndex = 0; PointIndex < InAttributes.BudHormoneLevels.Num(); PointIndex++)
@@ -437,6 +451,8 @@ void PV::AttributesHelper::ComputeBudHormoneLevels(const FComputeBudHormoneLevel
 
 void PV::AttributesHelper::ComputePointGroundGradient(const FComputePointGroundGradientAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputePointGroundGradient);
+
 	if (!InAttributes.IsValid())
 	{
 		return;
@@ -457,6 +473,8 @@ void PV::AttributesHelper::ComputePointGroundGradient(const FComputePointGroundG
 
 void PV::AttributesHelper::ComputePointScaleGradient(const FComputePointScaleGradientAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputePointScaleGradient);
+
 	if (!InAttributes.IsValid())
 	{
 		return;
@@ -478,6 +496,8 @@ void PV::AttributesHelper::ComputePointScaleGradient(const FComputePointScaleGra
 
 void PV::AttributesHelper::ComputePointPlantGradient(const FComputePointPlantGradientAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputePointPlantGradient);
+
 	using namespace PV::PlantTraversalHelper;
 
 	if (!InAttributes.IsValid())
@@ -517,6 +537,8 @@ void PV::AttributesHelper::ComputePointPlantGradient(const FComputePointPlantGra
 
 void PV::AttributesHelper::ComputePointHullGradient(const FComputePointHullGradientAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputePointHullGradient);
+
 	using namespace PV::PlantTraversalHelper;
 
 	if (!InAttributes.IsValid())
@@ -591,6 +613,8 @@ void PV::AttributesHelper::ComputePointHullGradient(const FComputePointHullGradi
 
 void PV::AttributesHelper::ComputePointMainTrunkGradient(const FComputePointMainTrunkGradientAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputePointMainTrunkGradient);
+
 	using namespace PV::PlantTraversalHelper;
 
 	if (!InAttributes.IsValid())
@@ -691,6 +715,8 @@ void PV::AttributesHelper::ComputePointMainTrunkGradient(const FComputePointMain
 
 void PV::AttributesHelper::ComputeBudStatus(const FComputeBudStatusAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeBudStatus);
+
 	using namespace PV::PlantTraversalHelper;
 
 	if (!InAttributes.IsValid())
@@ -698,6 +724,7 @@ void PV::AttributesHelper::ComputeBudStatus(const FComputeBudStatusAttributes& I
 		return;
 	}
 
+	const FBranchNumberToIndexTable BranchNumberToIndex(InAttributes.BranchNumber);
 	ForEachUniquePointOnBranches(
 		InAttributes.BranchPoints,
 		InAttributes.BranchParentNumber,
@@ -725,7 +752,7 @@ void PV::AttributesHelper::ComputeBudStatus(const FComputeBudStatusAttributes& I
 				BudStatusView.Inactive = 0;
 			}
 			else if (InAttributes.BranchPoints[BranchIndex][0] == PointIndex
-				&& GetBranchParentIndex(InAttributes.BranchParentNumber, InAttributes.BranchNumber, BranchIndex) == INDEX_NONE) // Is plant root point
+				&& GetBranchParentIndex(InAttributes.BranchParentNumber, BranchNumberToIndex, BranchIndex) == INDEX_NONE) // Is plant root point
 			{
 				BudStatusView.Axillary = 1;
 				BudStatusView.Seed = 1;
@@ -738,7 +765,7 @@ void PV::AttributesHelper::ComputeBudStatus(const FComputeBudStatusAttributes& I
 				const int32 NumChildren = GetBranchPointChildBranchIndices(
 					InAttributes.BranchChildren,
 					InAttributes.BranchParentNumber,
-					InAttributes.BranchNumber,
+					BranchNumberToIndex,
 					InAttributes.BranchPoints,
 					InAttributes.PointLengthFromRoot,
 					BranchIndex, 
@@ -759,6 +786,8 @@ void PV::AttributesHelper::ComputeBudStatus(const FComputeBudStatusAttributes& I
 
 void PV::AttributesHelper::ComputeBudLateralMeristem(const FComputeBudLateralMeristemAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeBudLateralMeristem);
+
 	using namespace PV::PlantTraversalHelper;
 
 	for (int32 i = 0; i < InAttributes.BudLateralMeristem.Num(); ++i)
@@ -844,6 +873,8 @@ void PV::AttributesHelper::ComputeBudLightDetected(PV::FBudLightDetectedAttribut
 
 void PV::AttributesHelper::ComputeBranchHierarchyNumbers(const FComputeBranchHierarchyNumberAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeBranchHierarchyNumbers);
+
 	using namespace PV::PlantTraversalHelper;
 
 	RecursiveWalkBranches<int32>(
@@ -862,6 +893,8 @@ void PV::AttributesHelper::ComputeBranchHierarchyNumbers(const FComputeBranchHie
 
 void PV::AttributesHelper::ComputeSmoothedPointScales(const FComputeSmoothedPointScalesAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeSmoothedPointScales);
+
 	using namespace PV::PlantTraversalHelper;
 
 	const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(InAttributes.BranchPoints, InAttributes.BranchParentNumber, InAttributes.BranchNumber);
@@ -963,6 +996,8 @@ void PV::AttributesHelper::ComputeSmoothedPointScales(const FComputeSmoothedPoin
 
 bool PV::AttributesHelper::SplitFusedPoints(FSplitFusedPointsAttributes InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SplitFusedPoints);
+
 	if (!InAttributes.IsValid())
 	{
 		return false;
@@ -1036,6 +1071,8 @@ bool PV::AttributesHelper::SplitFusedPoints(FSplitFusedPointsAttributes InAttrib
 
 bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrowthDataAttributes& InAttributes)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(RecomputeAllGrowthDataAttributes);
+
 	if (!InAttributes.IsValid())
 	{
 		return false;

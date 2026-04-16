@@ -631,7 +631,7 @@ namespace Internal
 			 	check(DynamicMesh.IsVertex(PointIndex));
 			 		
 			 	int32 NumInternalNeighbours = 0;
-				const TArray<int32> PointNeighbours = PV::DynamicMeshHelper::GetVertexNeighbours(DynamicMesh, PointIndex);
+				const PV::DynamicMeshHelper::FFindMeshElemsResult PointNeighbours = PV::DynamicMeshHelper::GetVertexNeighbours(DynamicMesh, PointIndex);
 			 	for (int32 NeighbourIndex : PointNeighbours)
 			 	{
 			 		if (!PerimeterAttribute.GetValue(NeighbourIndex))
