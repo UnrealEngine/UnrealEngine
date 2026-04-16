@@ -327,6 +327,26 @@ FTransform FPCGKernelParams::GetValueTransform(FName InParamName) const
 	return GetStructValue<FTransform>(InParamName);
 }
 
+uint32 FPCGKernelParams::GetValueEnumAsUint(FName InParamName) const
+{
+	const FEnumProperty* Property = nullptr;
+	const void* ValuePtr = nullptr;
+
+	if (const FPropertyAndAddress* PropertyAndAddress = OverriddenProperties.Find(InParamName))
+	{
+		Property = CastField<FEnumProperty>(PropertyAndAddress->Key);
+		ValuePtr = PropertyAndAddress->Value;
+	}
+	else if (const UPCGSettings* Settings = WeakSettings.Get())
+	{
+		Property = CastField<FEnumProperty>(Settings->GetClass()->FindPropertyByName(InParamName));
+		ValuePtr = Property ? Property->ContainerPtrToValuePtr<void>(Settings) : nullptr;
+	}
+
+	const FNumericProperty* NumericProperty = Property ? Property->GetUnderlyingProperty() : nullptr;
+	return static_cast<uint32>(ensure(NumericProperty && ValuePtr) ? NumericProperty->GetUnsignedIntPropertyValue(ValuePtr) : 0);
+}
+
 bool FPCGKernelParamsCache::Initialize(FPCGContext* InContext, UPCGDataBinding* InDataBinding)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGKernelParamsCache::Initialize);

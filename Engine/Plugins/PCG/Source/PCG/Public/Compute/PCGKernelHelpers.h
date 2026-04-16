@@ -24,7 +24,8 @@ namespace PCGKernelHelpers
 
 		UObject* ObjectOuter = nullptr;
 
-		bool bRequiresOverridableParams = false;
+		/** When true, discovers GPU-overridable params and exposes them as wireable pins via an auto-created UPCGKernelParamsDataInterface. */
+		bool bRequiresOverridableParams = true;
 
 		const UPCGSettings* OwnerSettings = nullptr;
 

@@ -26,6 +26,9 @@ public:
 	PCG_API FRotator GetValueRotator(FName InParamName) const;
 	PCG_API FTransform GetValueTransform(FName InParamName) const;
 
+	/** Non-templated enum accessor that returns the raw unsigned integer value. */
+	PCG_API uint32 GetValueEnumAsUint(FName InParamName) const;
+
 	template<typename EnumValueType>
 	EnumValueType GetValueEnum(FName InParamName) const
 	{
