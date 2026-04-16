@@ -16,6 +16,7 @@
 #include "Editor.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 
@@ -38,6 +39,7 @@ namespace PCGDataOverride
 	namespace Constants
 	{
 		static constexpr float CellPadding = 8.f;
+		static constexpr float ScrollBarThickness = 12.f;
 	}
 } // namespace PCGDataOverride
 
@@ -86,14 +88,27 @@ void SPCGEditorGraphDataOverridesView::Construct(const FArguments& InArgs, TShar
 
 	InPCGEditor->GetInspectionDataManager().OnInspectedStackChangedDelegate.AddSP(this, &SPCGEditorGraphDataOverridesView::OnInspectedStackChanged);
 
+	namespace Constants = PCGDataOverride::Constants;
+
 	// Start with an empty header row; columns are populated during RefreshDataOverrides.
 	HeaderRow = SNew(SHeaderRow);
+
+	const TSharedRef<SScrollBar> HorizontalScrollBar = SNew(SScrollBar)
+		.Orientation(Orient_Horizontal)
+		.Thickness(FVector2D(Constants::ScrollBarThickness));
+
+	const TSharedRef<SScrollBar> VerticalScrollBar = SNew(SScrollBar)
+		.Orientation(Orient_Vertical)
+		.Thickness(FVector2D(Constants::ScrollBarThickness));
 
 	SAssignNew(ListView, SListView<FPCGDeltaOverrideItemPtr>)
 		.ListItemsSource(&ListViewItems)
 		.OnGenerateRow(this, &SPCGEditorGraphDataOverridesView::OnGenerateRow)
 		.HeaderRow(HeaderRow)
-		.SelectionMode(ESelectionMode::Single);
+		.SelectionMode(ESelectionMode::Single)
+		.AllowOverscroll(EAllowOverscroll::No)
+		.ExternalScrollbar(VerticalScrollBar)
+		.ConsumeMouseWheel(EConsumeMouseWheel::Always);
 
 	ChildSlot
 	[
@@ -120,7 +135,28 @@ void SPCGEditorGraphDataOverridesView::Construct(const FArguments& InArgs, TShar
 		+ SVerticalBox::Slot()
 		.FillHeight(1)
 		[
-			ListView.ToSharedRef()
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			[
+				SNew(SScrollBox)
+				.Orientation(Orient_Horizontal)
+				.ExternalScrollbar(HorizontalScrollBar)
+				+ SScrollBox::Slot()
+				[
+					ListView.ToSharedRef()
+				]
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				VerticalScrollBar
+			]
+		]
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			HorizontalScrollBar
 		]
 	];
 }
