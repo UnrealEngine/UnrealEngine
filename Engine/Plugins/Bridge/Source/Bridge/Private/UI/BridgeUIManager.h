@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "IWebBrowserSingleton.h"
 #include "Internationalization/Text.h"
 
 class FMenuBuilder;
@@ -24,8 +23,6 @@ public:
 	void Shutdown();
 	void HandleBrowserUrlChanged(const FText& Url);
 	TSharedPtr<SWebBrowser> WebBrowserWidget;
-	FCreateBrowserWindowSettings WindowSettings;
-	TSharedPtr<IWebBrowserWindow> Browser;
 	TSharedPtr<SDockTab> LocalBrowserDock;
 	TSharedPtr<SWindow> DragDropWindow;
 

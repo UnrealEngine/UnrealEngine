@@ -90,9 +90,8 @@ int RunSlateViewer( const TCHAR* CommandLine )
 #endif
 
 
-	// initialize the web browser
-	FWebBrowserInitSettings BrowserInitSettings = FWebBrowserInitSettings();
-	IWebBrowserModule::Get().CustomInitialize(BrowserInitSettings);
+	// initialize the web browser module
+	IWebBrowserModule::Get();
 	
 	// loop while the server does the rest
 	while (!IsEngineExitRequested())

@@ -63,21 +63,21 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 	// We need to do this mainly to initialize CEF (Chromium Embedded Framework.)
 	// NOTE - We have not enabled the WebBrowserWidget for this plugin. If we had, then this would
 	// not be necessary, and this would have been taken care of for us.
-	TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
-	if (IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
-		WebBrowserSingleton)
+	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
 	{
-		FCreateBrowserWindowSettings WindowSettings;
-		WindowSettings.BrowserFrameRate = 60;
-
-		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
+		UE_LOGF(
+			LogAIAssistant, Error,
+			"WebBrowserModule is not available! Can't create WebBrowserWindow");
+		return;
 	}
-	else
+
+	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = WebBrowserModule.GetSingleton()->CreateBrowserWindow(FCreateBrowserWindowSettings());
+	if (!WebBrowserWindow.IsValid())
 	{
 		UE_LOGF(
 			LogAIAssistant, Error, 
-			"Could not access Web Browser Singleton from Web Browser Module, so could not create Web "
-			"Browser Window.");
+			"Could not create WebBrowserWindow from WebBrowserModule!");
 		return;
 	}
 
