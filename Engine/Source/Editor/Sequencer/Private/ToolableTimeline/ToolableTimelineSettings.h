@@ -155,7 +155,7 @@ struct FToolableTimelineInstanceSettings
 
 	/** Fill color to use to display keys on the timeline */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
-	FLinearColor KeyColor = FLinearColor(.83f, .12f, .12f, 1.f);
+	FLinearColor KeyColor = FLinearColor(.525f, .541f, .992f, 1.f);
 
 	/** Fill color to use to display hovered keys on the timeline */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
@@ -163,15 +163,15 @@ struct FToolableTimelineInstanceSettings
 
 	/** Fill color to use to display selected keys on the timeline */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
-	FLinearColor KeySelectionColor = FStyleColors::Select.GetSpecifiedColor();
+	FLinearColor KeySelectionColor = FLinearColor(.851f, .851f, .851f, 1.f);
 
 	/** Fill color to use to display partial keys on the timeline */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
-	FLinearColor PartialKeyColor = FLinearColor(.83f, .42f, .42f, 1.f);
+	FLinearColor PartialKeyColor = FLinearColor(.247f, .251f, .463f, 1.f);
 
 	/** Fill color to use to display selected partial keys on the timeline */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
-	FLinearColor PartialKeySelectionColor = FLinearColor(.7f, .5f, 1.f, 1.f);
+	FLinearColor PartialKeySelectionColor = KeySelectionColor;
 
 	/** Color used for the tool handles */
 	UPROPERTY(Config, EditAnywhere, Category = "Colors")
