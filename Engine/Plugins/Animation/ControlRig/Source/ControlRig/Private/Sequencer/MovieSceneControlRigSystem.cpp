@@ -1883,7 +1883,7 @@ void UMovieSceneControlRigParameterEvaluatorSystem::RepairOrInvalidateStaleParam
 	.WriteOptional(BuiltInComponents->FloatChannel[7])
 	.WriteOptional(BuiltInComponents->FloatChannel[8])
 	.FilterAll({ ControlRigComponents->Tags.ControlRigParameter })
-	.FilterNone({ BuiltInComponents->Tags.NeedsUnlink })
+	.FilterNone({ BuiltInComponents->Tags.NeedsUnlink, BuiltInComponents->BlendChannelOutput })
 	.Iterate_PerEntity(&Linker->EntityManager,
 		[&EntitiesToUnlink](
 			FMovieSceneEntityID EntityID,
