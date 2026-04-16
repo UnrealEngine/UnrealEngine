@@ -135,11 +135,6 @@ public:
 	// Time Management
 	TSharedPtr<FUICommandInfo> ScrubTime;
 
-	// Selection Range
-	TSharedPtr< FUICommandInfo > SetSelectionRangeStart;
-	TSharedPtr< FUICommandInfo > SetSelectionRangeEnd;
-	TSharedPtr< FUICommandInfo > ClearSelectionRange;
-
 public:
 	CURVEEDITOR_API virtual void RegisterCommands() override;
 };
