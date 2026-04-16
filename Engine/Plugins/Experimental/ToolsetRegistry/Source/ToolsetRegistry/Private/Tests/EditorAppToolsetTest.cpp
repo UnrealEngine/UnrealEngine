@@ -403,16 +403,21 @@ void FEditorAppToolsetSpec::Define()
 		TArray<FString> OriginalSelection = UEditorAppToolset::GetSelectedAssets();
 
 		UToolCallAsyncResultVoid* Result = UEditorAppToolset::SelectAssets({TestAsset});
-		if (!TestNotNull("Result", Result)) return;
+		if (!TestNotNull(TEXT("Result"), Result)) return;
 
 		TStrongObjectPtr<UToolCallAsyncResultVoid> StrongResult(Result);
 		AddCommand(new FFunctionLatentCommand(
 			[this, StrongResult, TestAsset, OriginalSelection]() mutable -> bool
 			{
 				if (!StrongResult->bIsComplete) return false;
-				TestTrue("No error", StrongResult->Error.IsEmpty());
-				TestTrue("Asset is selected",
-					UEditorAppToolset::GetSelectedAssets().Contains(TestAsset));
+				TestEqual(TEXT("No error"), StrongResult->Error, TEXT(""));
+				TArray<FString> SelectedAssets = UEditorAppToolset::GetSelectedAssets();
+				TestTrue(
+					FString::Printf(
+						TEXT("Asset '%s' is selected in [%s]"),
+						*TestAsset,
+						*FString::Join(SelectedAssets, TEXT(", "))),
+					SelectedAssets.Contains(TestAsset));
 				UEditorAppToolset::SelectAssets(OriginalSelection);
 				StrongResult.Reset();
 				return true;
