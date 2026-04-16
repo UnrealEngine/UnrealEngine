@@ -60,6 +60,7 @@ namespace uba
 		virtual void Validate(Logger& logger, const Vector<void*>& connections, bool full) override;
 
 		static bool CheckEnvironment(Logger& logger, bool printTips);
+		static bool KillTcpHogs(Logger& logger, u16 port);
 
 	private:
 		bool EnsureInitialized(Logger& logger);

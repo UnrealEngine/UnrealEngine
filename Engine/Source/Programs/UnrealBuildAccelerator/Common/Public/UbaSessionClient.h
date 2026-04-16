@@ -54,6 +54,8 @@ namespace uba
 
 		bool Exists(const StringView& path, u32& outAttributes);
 
+		void SendNotification(StringView text);
+
 	private:
 		bool RetrieveCasFile(CasKey& outNewKey, u64& outSize, const CasKey& casKey, StringKey keyHint, const tchar* hint, bool storeUncompressed, bool allowProxy = true);
 
@@ -106,7 +108,6 @@ namespace uba
 		bool SendProcessInputs(ProcessImpl& process);
 		bool SendProcessFinished(ProcessImpl& process, u32 exitCode);
 		void SendPing(u64 memAvail, u64 memTotal);
-		void SendNotification(StringView text);
 		void SendLogEntry(StringView text, LogEntryType type = LogEntryType_Info, bool ack = false);
 		bool SendRootsHandle(RootsHandle rootsHandle);
 		void SendLogFileToServer(ProcessImpl& pi);
