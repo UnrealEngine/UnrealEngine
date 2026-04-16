@@ -26,6 +26,8 @@ namespace UE::Audio::Insights
 
 		UE_API virtual TSharedPtr<const FUICommandInfo> GetBrowserSyncCommand() const;
 		UE_API virtual TSharedPtr<const FUICommandInfo> GetOpenCommand() const;
+		UE_API virtual TSharedPtr<const FUICommandInfo> GetSaveCommand() const;
+		UE_API virtual TSharedPtr<const FUICommandInfo> GetSaveAllCommand() const;
 
 		UE_API virtual TSharedPtr<const FUICommandInfo> GetStartCommand() const;
 		UE_API virtual TSharedPtr<const FUICommandInfo> GetStopCommand() const;
@@ -39,8 +41,14 @@ namespace UE::Audio::Insights
 		/** Selects the sound in the content browser. */
 		TSharedPtr<FUICommandInfo> BrowserSync;
 
-		/** Opens the sound asset in the content browser. */
+		/** Opens the sound asset in respective editor(s). */
 		TSharedPtr<FUICommandInfo> Open;
+
+		/** Saves the selected asset. */
+		TSharedPtr<FUICommandInfo> Save;
+
+		/** Saves all dirty assets. */
+		TSharedPtr<FUICommandInfo> SaveAll;
 
 		/** Starts the trace session & enables the required audio channels on. */
 		TSharedPtr<FUICommandInfo> Start;
