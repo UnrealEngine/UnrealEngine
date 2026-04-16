@@ -10,6 +10,7 @@
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Engine/Level.h"
+#include "TedsOutlinerHelpers.h"
 #include "Misc/PackageName.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -157,6 +158,7 @@ TSharedPtr<SWidget> FOutlinerLevelWidgetConstructor::CreateWidget(
 
 					return LOCTEXT("OutlinerLevelUnknown", "<unknown>");
 				}))
+				.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow))
 		];
 }
 
