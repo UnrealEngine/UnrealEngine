@@ -5,6 +5,7 @@
 #include "GenerateMutableSource.h"
 #include "GenerateMutableSourceSurface.h"
 #include "MuCOE/GraphTraversal.h"
+#include "MuCOE/Nodes/CONodeMutableSkeletalMeshMerge.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeComponentPassthroughMesh.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeModifierBase.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMeshParameter.h"
@@ -167,6 +168,40 @@ namespace UE::Mutable::Private
 		return {};
 	}
 
+	
+	Ptr<NodeSkeletalMeshMerge> GenerateMutableSkeletalMeshMerge(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
+	{
+		const UCONodeMutableSkeletalMeshMerge* Node = CastChecked<UCONodeMutableSkeletalMeshMerge>(Pin->GetOwningNode());
+		
+		Ptr<NodeSkeletalMeshMerge> Result = new NodeSkeletalMeshMerge();
+		
+		const UEdGraphPin* BaseMeshPin = Node->BaseSkeletalMeshPin.Get();
+		check(BaseMeshPin);
+		if (const UEdGraphPin* ConnectedBaseMeshPin = FollowInputPin(*BaseMeshPin))
+		{
+			Result->BaseSkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedBaseMeshPin, GenerationContext);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("CONodeSkeletalMeshMerge_NoInputConnectedWarning","No connections could be found to the Base Skeletal Mesh input pin.");
+			GenerationContext.Log(Message, Node, EMessageSeverity::Warning);
+		}
+		
+		const UEdGraphPin* ToAddMeshPin = Node->ToAddSkeletalMeshPin.Get();
+		check(ToAddMeshPin);
+		if (const UEdGraphPin* ConnectedToAddMeshPin = FollowInputPin(*ToAddMeshPin))
+		{
+			Result->ToAddSkeletalMesh = GenerateMutableSourceSkeletalMesh(ConnectedToAddMeshPin, GenerationContext);
+		}
+		else
+		{
+			const FText Message = LOCTEXT("CONodeSkeletalMeshMerge_NoInputConnectedWarning","No connections could be found to the To Add Skeletal Mesh input pin.");
+			GenerationContext.Log(Message, Node, EMessageSeverity::Warning);
+		}
+		
+		return Result;
+	}
+
 
 	Ptr<NodeSkeletalMesh> GenerateMutableSourceSkeletalMesh(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext)
 	{
@@ -199,6 +234,11 @@ namespace UE::Mutable::Private
 			Result = GenerateMutableSourceSkeletalMeshNew(Pin, GenerationContext);
 		}
 
+		else if (const UCONodeMutableSkeletalMeshMerge* SkeletalMeshMergeNode = Cast<UCONodeMutableSkeletalMeshMerge>(Node))
+		{
+			Result = GenerateMutableSkeletalMeshMerge(Pin, GenerationContext);
+		}
+		
 		else if (const UCustomizableObjectNodeComponentPassthroughMesh* ComponentPassthroughMesh = Cast<UCustomizableObjectNodeComponentPassthroughMesh>(Node))
 		{
 			if (const UEdGraphPin* ConnectedPin = FollowInputPin(*ComponentPassthroughMesh->SkeletalMeshPin.Get()))

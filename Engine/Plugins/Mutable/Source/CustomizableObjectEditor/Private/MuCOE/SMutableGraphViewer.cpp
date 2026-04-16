@@ -200,6 +200,7 @@ static const char* MutableNodeNames[] =
 
 	"SkeletalMesh",
 	"SkeletalMeshNew",
+	"SkeletalMeshMerge",
 	"SkeletalMeshParameter",
 
 	"Component",

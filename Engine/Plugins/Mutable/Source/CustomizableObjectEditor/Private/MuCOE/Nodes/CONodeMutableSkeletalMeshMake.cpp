@@ -88,13 +88,13 @@ bool UCONodeMutableSkeletalMeshMake::CustomRemovePin(UEdGraphPin& Pin)
 
 FText UCONodeMutableSkeletalMeshMake::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Mutable_Skeletal_Mesh_Make_Node_Title", "Mutable Skeletal Mesh Make");
+	return LOCTEXT("CONodeMutableSkeletalMeshMake_NodeTitle", "Mutable Skeletal Mesh Make");
 }
 
 
 FLinearColor UCONodeMutableSkeletalMeshMake::GetNodeTitleColor() const
 {
-	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh_Passthrough);
+	return UEdGraphSchema_CustomizableObject::GetPinTypeColor(UEdGraphSchema_CustomizableObject::PC_SkeletalMesh);
 }
 
 #undef LOCTEXT_NAMESPACE
