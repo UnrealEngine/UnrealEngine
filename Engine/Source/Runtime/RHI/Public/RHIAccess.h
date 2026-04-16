@@ -78,7 +78,10 @@ enum class ERHIAccess : uint32
 	WriteOnlyMask = WriteOnlyExclusiveMask | DSVWrite,
 
 	// A mask of all bits representing writable states which may also include readable states.
-	WritableMask = WriteOnlyMask | UAVMask | BVHWrite
+	WritableMask = WriteOnlyMask | UAVMask | BVHWrite,
+
+	// A mask of all bits readable states exclusive to the graphics queue.
+	GraphicsReadableMask = VertexOrIndexBuffer | DSVRead | SRVGraphics | ResolveSrc | ShadingRateSource
 };
 ENUM_CLASS_FLAGS(ERHIAccess)
 
