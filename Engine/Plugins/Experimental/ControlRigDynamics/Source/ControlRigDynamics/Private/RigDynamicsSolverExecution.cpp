@@ -12,7 +12,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigDynamicsSolverExecution)
 
-TAutoConsoleVariable<int> CVarControlRigDynamicsVisualizationOverride(
+TAutoConsoleVariable<int32> CVarControlRigDynamicsVisualizationOverride(
 	TEXT("ControlRig.Dynamics.VisualizationOverride"), -1,
 	TEXT("-1 uses the visualization settings from Step Dynamics Solver, 0 forces visualization to be disabled, 1 forces it to be enabled."));
 

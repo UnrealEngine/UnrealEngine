@@ -266,7 +266,7 @@ struct FRigUnit_HierarchySetDynamicsParticleStrength : public FRigUnit_DynamicsB
 
 	// The strength which drives towards the target (oscillation frequency)
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
-	float Strength = 2.0;
+	float Strength = 2.0f;
 };
 
 //======================================================================================================================
@@ -306,7 +306,7 @@ struct FRigUnit_HierarchySetDynamicsParticleDampingRatio : public FRigUnit_Dynam
 
 	// Damping ratio for the particle
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
-	float DampingRatio = 1.0;
+	float DampingRatio = 1.0f;
 };
 
 //======================================================================================================================
@@ -346,7 +346,7 @@ struct FRigUnit_HierarchySetDynamicsParticleExtraDamping : public FRigUnit_Dynam
 
 	// Extra damping for the particle
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
-	float ExtraDamping = 0.0;
+	float ExtraDamping = 0.0f;
 };
 
 //======================================================================================================================
@@ -386,7 +386,7 @@ struct FRigUnit_HierarchySetDynamicsParticleTargetVelocityInfluence : public FRi
 
 	// If 1 the target's velocity will be used for damping, if 0 damping is in sim space
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
-	float TargetVelocityInfluence = 1.0;
+	float TargetVelocityInfluence = 1.0f;
 };
 
 //======================================================================================================================
@@ -447,6 +447,94 @@ struct FRigUnit_HierarchyGetDynamicsParticleTargetMode : public FRigUnit_Dynamic
 	// 0 = SimSpace, 1 = directional, values between blend the two modes
 	UPROPERTY(meta = (Output))
 	float TargetMode = 0.5f;
+};
+
+//======================================================================================================================
+// Sets the angle limit of a Dynamics particle
+USTRUCT(meta = (DisplayName = "Set Dynamics Particle Angle Limit", Varying))
+struct FRigUnit_HierarchySetDynamicsParticleAngleLimit : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// This applies a soft constraint to make this particle align with the target direction from its
+	// parent, to within this angle (in degrees). This effectively gives us a limit on the deviation
+	// from the target pose.
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	float AngleLimit = 0.0f;
+};
+
+//======================================================================================================================
+// Gets the angle limit of a Dynamics particle
+USTRUCT(meta = (DisplayName = "Get Dynamics Particle Angle Limit", Varying))
+struct FRigUnit_HierarchyGetDynamicsParticleAngleLimit : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// This applies a soft constraint to make this particle align with the target direction from its
+	// parent, to within this angle (in degrees). This effectively gives us a limit on the deviation
+	// from the target pose.
+	UPROPERTY(meta = (Output))
+	float AngleLimit = 0.0f;
+};
+
+//======================================================================================================================
+// Sets the angle limit strength of a Dynamics particle
+USTRUCT(meta = (DisplayName = "Set Dynamics Particle Angle Limit Strength", Varying))
+struct FRigUnit_HierarchySetDynamicsParticleAngleLimitStrength : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// The strength of the angle limit constraint (oscillation frequency). High values impose the
+	// limit more rigidly, low values allow soft/springy deviation before settling. Zero disables
+	// the angle limit.
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	float AngleLimitStrength = 0.0f;
+};
+
+//======================================================================================================================
+// Gets the angle limit strength of a Dynamics particle
+USTRUCT(meta = (DisplayName = "Get Dynamics Particle Angle Limit Strength", Varying))
+struct FRigUnit_HierarchyGetDynamicsParticleAngleLimitStrength : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// The strength of the angle limit constraint (oscillation frequency). High values impose the
+	// limit more rigidly, low values allow soft/springy deviation before settling. Zero disables
+	// the angle limit.
+	UPROPERTY(meta = (Output))
+	float AngleLimitStrength = 0.0f;
 };
 
 #undef UE_API

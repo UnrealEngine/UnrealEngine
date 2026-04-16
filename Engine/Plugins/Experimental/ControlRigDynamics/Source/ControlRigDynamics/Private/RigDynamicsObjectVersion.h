@@ -24,6 +24,8 @@ struct FRigDynamicsObjectVersion
 		CollisionParticles,
 		TargetModeFloat,
 		SimulationSpace,
+		ConeLimits,
+		AngleLimit,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

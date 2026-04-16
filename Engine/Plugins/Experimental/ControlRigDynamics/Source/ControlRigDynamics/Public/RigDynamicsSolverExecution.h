@@ -159,7 +159,7 @@ struct FRigUnit_HierarchySetDynamicsSolverGravity : public FRigUnit_DynamicsBase
 
 	// Gravity in world space, can be scaled per particle
 	UPROPERTY(meta = (Input))
-	FVector Gravity = FVector(0, 0, -981.0);
+	FVector Gravity = FVector(0.0f, 0.0f, -981.0f);
 };
 
 //======================================================================================================================

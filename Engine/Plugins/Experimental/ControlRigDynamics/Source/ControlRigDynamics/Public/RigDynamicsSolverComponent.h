@@ -39,6 +39,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Components)
 	TArray<FRigComponentKey> Constraints;
 
+	// Cone limits apply forces to triples of particles to limit the angle between them
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Components)
+	TArray<FRigComponentKey> ConeLimits;
+
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Solver)
 	FRigDynamicsSolverSettings Settings;
 

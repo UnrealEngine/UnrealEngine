@@ -60,6 +60,17 @@ struct FRigDynamicsParticleProperties
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float TargetMode = 0.5f;
 
+	// Constrains this particle to align with the target direction from its parent, to within this
+	// angle (in degrees). This effectively gives us a limit on the deviation from the target pose.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	float AngleLimit = 0.0f;
+
+	// The strength of the angle limit constraint (oscillation frequency). High values impose the
+	// limit more rigidly, low values allow soft/springy deviation before settling. Zero disables
+	// the angle limit.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	float AngleLimitStrength = 0.0f;
+
 	// A list of colliders we shouldn't collide with
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
 	TArray<FRigComponentKey> NoCollisionColliders;

@@ -10,51 +10,6 @@ namespace RigParticleSimulation
 {
 
 //======================================================================================================================
-void FParticleTarget::Update(
-	const FParticle&  InParticle,
-	const FParticle*  InParentParticle,
-	const float       InStrength,
-	const float       InDampingRatio,
-	const float       InExtraDamping,
-	const float       InTargetVelocityInfluence,
-	const float       InTargetMode)
-{
-	TargetVelocityInfluence = InTargetVelocityInfluence;
-	TargetMode = InTargetMode;
-
-	// Scale compliance by the effective inverse mass so the constraint frequency is
-	// mass-independent. Parent contribution is weighted by Alpha^2 (from the squared Jacobian).
-	const float Alpha = InParentParticle ? InTargetMode : 0.0f;
-	const float InvMass = InParticle.InvMass
-		+ Alpha * Alpha * (InParentParticle ? InParentParticle->InvMass : 0.0f);
-
-	// Angular frequency
-	const float W = InStrength * TWO_PI;
-	// Stiffness = W^2, and compliance is inverse stiffness (scaled by inverse mass)
-	Compliance = InvMass / FMath::Max(W * W, KINDA_SMALL_NUMBER);
-	Damping = (2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMass, KINDA_SMALL_NUMBER);
-}
-
-//======================================================================================================================
-void FSoftDistanceConstraint::Update(
-	const FParticle& ParentParticle, 
-	const FParticle& ChildParticle,
-	const float      InTargetDistance,
-	const float      InStrength,
-	const float      InDampingRatio,
-	const float      InExtraDamping)
-{
-	TargetDistance = InTargetDistance;
-
-	// Scale compliance by effective inverse mass so the constraint frequency is
-	// mass-independent
-	const float W = InStrength * TWO_PI;
-	const float InvMassSum = ParentParticle.InvMass + ChildParticle.InvMass;
-	Compliance = InvMassSum / FMath::Max(W * W, KINDA_SMALL_NUMBER);
-	Damping = (2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMassSum, KINDA_SMALL_NUMBER);
-}
-
-//======================================================================================================================
 static void StepParticleDynamic(
 	FParticle&                      Particle,
 	const FParticleInfo&            Info,
@@ -182,6 +137,12 @@ static void StepSoftDistanceConstraint(FSoftDistanceConstraint& Constraint)
 }
 
 //======================================================================================================================
+static void StepConeLimit(FConeLimit& ConeLimit)
+{
+	ConeLimit.Lambda = 0.0f;
+}
+
+//======================================================================================================================
 static void StepCollider(FCollider& Collider, const float StepAlpha)
 {
 	Collider.TM.Blend(Collider.PreviousTM, Collider.TargetTM, StepAlpha);
@@ -262,6 +223,91 @@ static void SolveTargetConstraint(
 	if (Alpha > KINDA_SMALL_NUMBER && ParentParticlePtr && !bOnlyMoveChild)
 	{
 		ParentParticlePtr->Position -= Alpha * DeltaLambda * ParentParticlePtr->InvMass;
+	}
+}
+
+//======================================================================================================================
+// Constrains the direction from parent to child to lie within AngleLimit of the target
+// (animation) direction. The correction is scaled by a compliance-derived factor so that low
+// AngleLimitStrength gives soft/springy behaviour. Uses inverse-mass weighting between child
+// and parent. When bOnlyMoveChild is true, only the child is moved.
+static void SolveTargetAngleConstraint(
+	FParticle&              Particle,
+	const FParticleTarget&  ParticleTarget,
+	FParticle*              ParentParticlePtr,
+	const bool              bOnlyMoveChild,
+	const float             InvDeltaTime)
+{
+	if (ParticleTarget.AngleLimitCompliance <= 0.0f || !ParentParticlePtr)
+	{
+		return;
+	}
+
+	if (ParticleTarget.TargetDirectionFromParent.IsNearlyZero(KINDA_SMALL_NUMBER))
+	{
+		return;
+	}
+
+	const FSimVector Delta = Particle.Position - ParentParticlePtr->Position;
+	const float DeltaLen = Delta.Size();
+	if (DeltaLen < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const FSimVector CurrentDir = Delta * (1.0f / DeltaLen);
+	const FSimVector& TargetDir = ParticleTarget.TargetDirectionFromParent;
+
+	const float CosTheta = FMath::Clamp(
+		(float)FSimVector::DotProduct(CurrentDir, TargetDir), -1.0f + KINDA_SMALL_NUMBER, 1.0f);
+
+	// Equivalent to Theta <= AngleLimit
+	if (CosTheta >= ParticleTarget.CosAngleLimit)
+	{
+		return;
+	}
+
+	// Rotation axis to bring CurrentDir toward TargetDir
+	FSimVector Axis = FSimVector::CrossProduct(CurrentDir, TargetDir);
+	const float AxisLen = Axis.Size();
+	if (AxisLen < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	Axis *= (1.0f / AxisLen);
+
+	// Rotate Delta toward target direction by the excess angle (Theta - Limit) using
+	// Rodrigues' formula. dot(Axis, Delta) is zero so it simplifies to:
+	//   NewDelta = Delta * cos(Excess) + cross(Axis, Delta) * sin(Excess)
+	//
+	// We avoid trig on the excess angle via the subtraction identities:
+	//   cos(Theta - Limit) = cosTheta * cosLimit + sinTheta * sinLimit
+	//   sin(Theta - Limit) = sinTheta * cosLimit - cosTheta * sinLimit
+	const float SinTheta = FMath::Sqrt(1.0f - CosTheta * CosTheta);
+	const float CosExcess = CosTheta * ParticleTarget.CosAngleLimit + SinTheta * ParticleTarget.SinAngleLimit;
+	const float SinExcess = SinTheta * ParticleTarget.CosAngleLimit - CosTheta * ParticleTarget.SinAngleLimit;
+	const FSimVector NewDelta = Delta * CosExcess + FSimVector::CrossProduct(Axis, Delta) * SinExcess;
+
+	// Scale the correction by a compliance-derived factor. When compliance is 0 (very high
+	// strength) Alpha is 1 and the correction is fully applied. When compliance is large (low
+	// strength) Alpha approaches 0 and the correction is soft.
+	const float InvMassSum = Particle.InvMass + (bOnlyMoveChild ? 0.0f : ParentParticlePtr->InvMass);
+	// A = alpha~ in the Mueller paper
+	const float A = ParticleTarget.AngleLimitCompliance * FMath::Square(InvDeltaTime);
+	const float Alpha = InvMassSum / (InvMassSum + A);
+	const FSimVector Correction = (NewDelta - Delta) * Alpha;
+
+	if (bOnlyMoveChild)
+	{
+		Particle.Position += Correction;
+	}
+	else
+	{
+		if (InvMassSum > KINDA_SMALL_NUMBER)
+		{
+			Particle.Position += Correction * (Particle.InvMass / InvMassSum);
+			ParentParticlePtr->Position -= Correction * (ParentParticlePtr->InvMass / InvMassSum);
+		}
 	}
 }
 
@@ -366,6 +412,103 @@ static void SolveSoftDistanceConstraint(
 }
 
 //======================================================================================================================
+// Enforces the cone limit: the angle between the incoming bone direction (grandparent->parent)
+// and outgoing bone direction (parent->child) must not exceed the limit angle. Uses XPBD with
+// compliance and damping. Corrections are applied to all three particles with mass weighting,
+// and the gradients sum to zero so the centre of mass is preserved.
+static void SolveConeLimit(
+	FConeLimit& ConeLimit,
+	FParticle&  GrandparentParticle,
+	FParticle&  ParentParticle,
+	FParticle&  ChildParticle,
+	const float DeltaTime,
+	const float InvDeltaTime)
+{
+	const float InvMassG = GrandparentParticle.InvMass;
+	const float InvMassP = ParentParticle.InvMass;
+	const float InvMassK = ChildParticle.InvMass;
+
+	if (InvMassG + InvMassP + InvMassK < KINDA_SMALL_NUMBER)
+	{
+		return; // All kinematic
+	}
+
+	// Bone directions: incoming (grandparent->parent), outgoing (parent->child)
+	const FSimVector D1 = ParentParticle.Position - GrandparentParticle.Position;
+	const FSimVector D2 = ChildParticle.Position - ParentParticle.Position;
+	const float R1 = D1.Size();
+	const float R2 = D2.Size();
+
+	if (R1 < KINDA_SMALL_NUMBER || R2 < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const FSimVector N1 = D1 * (1.0f / R1);
+	const FSimVector N2 = D2 * (1.0f / R2);
+
+	const float CosTheta = FMath::Clamp(
+		(float)FSimVector::DotProduct(N1, N2), -1.0f + KINDA_SMALL_NUMBER, 1.0f - KINDA_SMALL_NUMBER);
+	const float SinTheta = FMath::Sqrt(1.0f - CosTheta * CosTheta);
+
+	if (SinTheta < KINDA_SMALL_NUMBER)
+	{
+		return; // Degenerate: nearly straight or fully folded
+	}
+
+	const float Theta = FMath::Acos(CosTheta);
+	const float C = Theta - ConeLimit.Angle;
+
+	if (C <= 0.0f)
+	{
+		return; // Within the limit
+	}
+
+	const float InvSinTheta = 1.0f / SinTheta;
+
+	// Gradients of theta w.r.t. each particle position. These sum to zero, preserving centre
+	// of mass when corrections are applied with inverse-mass weighting.
+	const FSimVector GradG = (N2 - CosTheta * N1) * (InvSinTheta / R1);
+	const FSimVector GradK = -(N1 - CosTheta * N2) * (InvSinTheta / R2);
+	const FSimVector GradP = -(GradG + GradK);
+
+	// Weighted sum of squared gradient norms
+	const float W = InvMassG * GradG.SizeSquared()
+		+ InvMassP * GradP.SizeSquared()
+		+ InvMassK * GradK.SizeSquared();
+
+	if (W < KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	// XPBD compliance and damping terms
+	// A = alpha~ in the Mueller paper
+	const float A = ConeLimit.Compliance * FMath::Square(InvDeltaTime);
+	// G = gamma in the Mueller paper = alpha~ * beta~ / dt
+	const float G = ConeLimit.Compliance * ConeLimit.Damping * InvDeltaTime;
+
+	// Constraint velocity for damping
+	const FSimVector VelG = (GrandparentParticle.Position - GrandparentParticle.PrevPosition) * InvDeltaTime;
+	const FSimVector VelP = (ParentParticle.Position - ParentParticle.PrevPosition) * InvDeltaTime;
+	const FSimVector VelK = (ChildParticle.Position - ChildParticle.PrevPosition) * InvDeltaTime;
+	const float dCdt = 
+		FSimVector::DotProduct(GradG, VelG) + FSimVector::DotProduct(GradP, VelP) + FSimVector::DotProduct(GradK, VelK);
+
+	// Solve
+	const float Num = -C - A * ConeLimit.Lambda - G * dCdt * DeltaTime;
+	const float Denom = (1.0f + G) * W + A;
+	const float DeltaLambda = Num / Denom;
+
+	ConeLimit.Lambda += DeltaLambda;
+
+	// Apply corrections
+	GrandparentParticle.Position += GradG * (InvMassG * DeltaLambda);
+	ParentParticle.Position += GradP * (InvMassP * DeltaLambda);
+	ChildParticle.Position += GradK * (InvMassK * DeltaLambda);
+}
+
+//======================================================================================================================
 // Note that the docs in the Collider Components note that scale is ignored
 static void SolveContactConstraint(
 	const FBoxCollider&       BoxCollider,
@@ -434,12 +577,13 @@ static void SolveContactConstraint(
 			FMath::Clamp(LocalPos.Z, -HalfExtents.Z, HalfExtents.Z));
 		const FSimVector ClosestPoint = TM.TransformPositionNoScale(ClampedPos);
 		const FSimVector Delta = Particle.Position - ClosestPoint;
-		const FSimScalar DeltaLen = Delta.Size();
-		if (DeltaLen > ParticleCollider.Radius || DeltaLen < KINDA_SMALL_NUMBER)
+		const FSimScalar DeltaLenSq = Delta.SizeSquared();
+		if (DeltaLenSq > FMath::Square(ParticleCollider.Radius) || DeltaLenSq < KINDA_SMALL_NUMBER)
 		{
 			return;
 		}
 
+		const FSimScalar DeltaLen = FMath::Sqrt(DeltaLenSq);
 		N = Delta * (1.0f / DeltaLen);
 		C = ParticleCollider.Radius - DeltaLen;
 	}
@@ -482,12 +626,13 @@ static void SolveContactConstraint(
 	}
 
 	const FSimVector Delta = Particle.Position - SegmentPoint;
-	const float DeltaLen = Delta.Size();
-	if (DeltaLen > MinDistance || DeltaLen < KINDA_SMALL_NUMBER)
+	const float DeltaLenSq = Delta.SizeSquared();
+	if (DeltaLenSq > FMath::Square(MinDistance) || DeltaLenSq < KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
 
+	const float DeltaLen = FMath::Sqrt(DeltaLenSq);
 	const FSimVector N = Delta * (1.0f / DeltaLen);
 	const float C = MinDistance - DeltaLen;
 
@@ -574,8 +719,8 @@ static void SolveParticleToParticleContact(
 	const FSimScalar CombinedRadius = ParticleACollider.Radius + ParticleBCollider.Radius;
 
 	const FSimVector Delta = ParticleA.Position - ParticleB.Position;
-	FSimScalar DeltaLen = Delta.Size();
-	if (DeltaLen > CombinedRadius || DeltaLen < KINDA_SMALL_NUMBER)
+	const FSimScalar DeltaLenSq = Delta.SizeSquared();
+	if (DeltaLenSq > FMath::Square(CombinedRadius) || DeltaLenSq < KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
@@ -588,6 +733,7 @@ static void SolveParticleToParticleContact(
 		return;
 	}
 
+	const FSimScalar DeltaLen = FMath::Sqrt(DeltaLenSq);
 	const FSimVector N = Delta * (1.0f / DeltaLen);
 	const FSimVector Correction = N * ((CombinedRadius - DeltaLen) / InvMassSum);
 
@@ -621,8 +767,8 @@ void UpdateParticle(
 		? 1.0f / FMath::Max(InMass, KINDA_SMALL_NUMBER)
 		: 0.0f;
 
-	Particle.Update(InvMass);
-	ParticleCollider.Update(InRadius);
+	Particle.InvMass = InvMass;
+	ParticleCollider.Radius = InRadius;
 }
 
 //======================================================================================================================
@@ -635,7 +781,9 @@ void UpdateParticleTarget(
 	const float        InDampingRatio,
 	const float        InExtraDamping,
 	const float        InTargetVelocityInfluence,
-	const float        InTargetMode)
+	const float        InTargetMode,
+	const float        InAngleLimit,
+	const float        InAngleLimitStrength)
 {
 	FParticleInfo& Info = State.ParticleInfos[Index];
 	const FParticle& Particle = State.Particles[Index];
@@ -650,9 +798,10 @@ void UpdateParticleTarget(
 	Info.TargetVelocity = (Info.TargetPosition - Info.PreviousTargetPosition) * InvDeltaTime;
 
 	// Compute and store the normalized direction from parent to this particle in the target pose.
-	// Only needed when TargetMode > 0 (directional contribution).
+	// Needed when TargetMode > 0 (directional contribution) or when angle limits are active.
 	// It is intentional that both directions use the current ParentParticleTargetPosition.
-	if (InTargetMode > KINDA_SMALL_NUMBER
+	const bool bAngleLimitActive = InAngleLimitStrength > KINDA_SMALL_NUMBER;
+	if ((InTargetMode > KINDA_SMALL_NUMBER || bAngleLimitActive)
 		&& State.ParticleInfos.IsValidIndex(Info.ParentParticleIndex))
 	{
 		const FSimVector& ParentTargetPos = State.ParticleInfos[Info.ParentParticleIndex].TargetPosition;
@@ -671,9 +820,33 @@ void UpdateParticleTarget(
 		State.Particles.IsValidIndex(Info.ParentParticleIndex)
 		? &State.Particles[Info.ParentParticleIndex] : nullptr;
 
-	ParticleTarget.Update(
-		Particle, ParentParticle, InStrength, InDampingRatio, InExtraDamping,
-		InTargetVelocityInfluence, InTargetMode);
+	// Angle limit (compliance from strength, same pattern as the other constraints)
+	if (bAngleLimitActive && ParentParticle)
+	{
+		const float AngleLimitRadians = FMath::DegreesToRadians(FMath::Max(InAngleLimit, 0.0f));
+		FMath::SinCos(&ParticleTarget.SinAngleLimit, &ParticleTarget.CosAngleLimit, AngleLimitRadians);
+
+		const float W = InAngleLimitStrength * TWO_PI;
+		const float InvMassSum = Particle.InvMass + ParentParticle->InvMass;
+		ParticleTarget.AngleLimitCompliance = InvMassSum / FMath::Max(W * W, KINDA_SMALL_NUMBER);
+	}
+	else
+	{
+		ParticleTarget.CosAngleLimit = 1.0f;
+		ParticleTarget.SinAngleLimit = 0.0f;
+		ParticleTarget.AngleLimitCompliance = 0.0f;
+	}
+
+	ParticleTarget.TargetVelocityInfluence = InTargetVelocityInfluence;
+	ParticleTarget.TargetMode = InTargetMode;
+
+	// Scale compliance by the effective inverse mass so the constraint frequency is
+	// mass-independent. Parent contribution is weighted by Alpha^2 (from the squared Jacobian).
+	const float Alpha = ParentParticle ? InTargetMode : 0.0f;
+	const float InvMass = Particle.InvMass + Alpha * Alpha * (ParentParticle ? ParentParticle->InvMass : 0.0f);
+	const float W = InStrength * TWO_PI;
+	ParticleTarget.Compliance = InvMass / FMath::Max(W * W, KINDA_SMALL_NUMBER);
+	ParticleTarget.Damping = (2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMass, KINDA_SMALL_NUMBER);
 }
 
 //======================================================================================================================
@@ -700,6 +873,11 @@ void UpdateDynamicsStep(
 	for (FSoftDistanceConstraint& Constraint : SimulationState.SoftDistanceConstraints)
 	{
 		StepSoftDistanceConstraint(Constraint);
+	}
+
+	for (FConeLimit& ConeLimit : SimulationState.ConeLimits)
+	{
+		StepConeLimit(ConeLimit);
 	}
 
 	// Hard distance constraints don't have a step
@@ -746,6 +924,12 @@ void UpdateDynamicsStep(
 				SolveTargetConstraint(
 					Particle, ParticleTarget, ParentParticlePtr, bTargetOnlyMoveChild,
 					DeltaTime, InvDeltaTime);
+				if (ParticleTarget.AngleLimitCompliance > 0.0f)
+				{
+					SolveTargetAngleConstraint(
+						Particle, ParticleTarget, ParentParticlePtr, bTargetOnlyMoveChild,
+						InvDeltaTime);
+				}
 			}
 		}
 
@@ -764,6 +948,24 @@ void UpdateDynamicsStep(
 					SimulationState.Particles.IsValidIndex(Info.ChildIndex));
 				SolveSoftDistanceConstraint(
 					Constraint,
+					SimulationState.Particles[Info.ParentIndex],
+					SimulationState.Particles[Info.ChildIndex],
+					DeltaTime,
+					InvDeltaTime);
+			}
+
+			// Cone limits (angular constraints between triples of particles)
+			for (int32 Index = 0; Index != SimulationState.ConeLimits.Num(); ++Index)
+			{
+				const FConeLimitInfo& Info = SimulationState.ConeLimitInfos[Index];
+				FConeLimit& ConeLimit = SimulationState.ConeLimits[Index];
+
+				check(SimulationState.Particles.IsValidIndex(Info.GrandparentIndex) &&
+					SimulationState.Particles.IsValidIndex(Info.ParentIndex) &&
+					SimulationState.Particles.IsValidIndex(Info.ChildIndex));
+				SolveConeLimit(
+					ConeLimit,
+					SimulationState.Particles[Info.GrandparentIndex],
 					SimulationState.Particles[Info.ParentIndex],
 					SimulationState.Particles[Info.ChildIndex],
 					DeltaTime,
@@ -974,6 +1176,12 @@ TArray<int32> SortParticlesRootToLeaf(FSimulationState& State)
 	}
 	for (FSoftDistanceConstraintInfo& Info : State.SoftDistanceConstraintInfos)
 	{
+		Info.ParentIndex = OldToNew[Info.ParentIndex];
+		Info.ChildIndex = OldToNew[Info.ChildIndex];
+	}
+	for (FConeLimitInfo& Info : State.ConeLimitInfos)
+	{
+		Info.GrandparentIndex = OldToNew[Info.GrandparentIndex];
 		Info.ParentIndex = OldToNew[Info.ParentIndex];
 		Info.ChildIndex = OldToNew[Info.ChildIndex];
 	}

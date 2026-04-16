@@ -326,19 +326,19 @@ struct FRigDynamicsVisualizationSettings
 	// Enable visualization. There is a significant runtime cost to enabling visualization, so make
 	// sure you disable it when it's not needed, and when you are profiling. Note that this can be
 	// overridden using CVar ControlRig.Dynamics.VisualizationOverride
-	UPROPERTY(EditAnywhere, Category = Visualization)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
 	bool bEnableVisualization = false;
 
-	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
 	float LineThickness = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = Visualization, meta = (ClampMin = "0.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization, meta = (ClampMin = "6"))
 	int32 ShapeDetail = 16;
 
-	UPROPERTY(EditAnywhere, Category = Visualization)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
 	bool bShowParticles = true;
 
-	UPROPERTY(EditAnywhere, Category = Visualization)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
 	bool bShowColliders = true;
 };
 
