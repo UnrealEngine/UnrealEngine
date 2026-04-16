@@ -317,6 +317,8 @@ void UPCGMetadata::SetupDomain(FPCGMetadataDomainID DomainID, bool bIsDefault)
 		// Map the default domain to the DefaultID domain and update domain to the not-default domain ID.
 		TSharedPtr<FPCGMetadataDomain> DefaultIDLayer = MetadataDomains[PCGMetadataDomainID::Default];
 		MetadataDomains.Emplace(DomainID, DefaultIDLayer)->DomainID = DomainID;
+		// Make sure to update the cached value for allow for multiple entries, as it might not have been setup correctly.
+		DefaultIDLayer->bSupportMultiEntries = MetadataDomainSupportsMultiEntries(DomainID);
 	}
 	else
 	{
