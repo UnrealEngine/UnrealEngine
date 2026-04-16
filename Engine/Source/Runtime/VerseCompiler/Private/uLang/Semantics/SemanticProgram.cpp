@@ -2104,9 +2104,9 @@ TOptional<TArray<const CClass*>> CSemanticProgram::ConvertEffectSetToEffectClass
     return Result;
 }
 
-const SSymbolDefinitionArray* CSemanticProgram::GetDefinitionsBySymbol(CSymbol Symbol) const
+const SSymbolDefinitionArray* CSemanticProgram::GetGlobalDefinitionsBySymbol(CSymbol Symbol) const
 {
-    return _SymbolMap.Find(Symbol);
+    return _GlobalSymbolMap.Find(Symbol);
 }
 
 CDefinition* CSemanticProgram::FindDefinitionByVersePathInternal(CUTF8StringView VersePath) const
