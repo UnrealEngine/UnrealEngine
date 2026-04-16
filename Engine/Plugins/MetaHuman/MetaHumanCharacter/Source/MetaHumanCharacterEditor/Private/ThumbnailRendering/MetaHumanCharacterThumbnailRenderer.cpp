@@ -80,7 +80,6 @@ FMetaHumanCharacterThumbnailScene::FMetaHumanCharacterThumbnailScene()
 	{
 		TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/Studio.Studio"))),
 		TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_BaseEnvironment.L_BaseEnvironment"))),
-		TSoftObjectPtr<UWorld>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/LightingEnvironments/L_PostProcessing.L_PostProcessing"))),
 	};
 
 	UE::MetaHuman::Private::LoadLevelsInWorld(GetWorld(), LevelsToLoad);
