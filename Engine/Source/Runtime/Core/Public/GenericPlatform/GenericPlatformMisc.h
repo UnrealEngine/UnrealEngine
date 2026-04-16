@@ -1726,6 +1726,15 @@ public:
 	static void EnsureNetworkIfNecessary()	{}
 
 	/**
+	 * Returns whether the platform supports high resolution screenshots for automation.
+	 * Mobile devices have variable screen resolutions across hardware, so they use the high res screenshot API to produce fixed resolution screenshots for comparison.
+	 */
+	static bool SupportsAutomationHighResScreenshot()
+	{
+		return true;
+	}
+
+	/**
 	 * Returns whether the platform has variable hardware (configurable/upgradeable system).
 	 */
 	static bool HasVariableHardware()
