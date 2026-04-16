@@ -3,6 +3,8 @@
 #include "AudioMixerSubmix.h"
 
 #include "Async/Async.h"
+#include "Audio/AudioDebug.h"
+#include "AudioDeviceManager.h"
 #include "AudioMixerDevice.h"
 #include "AudioMixerSourceVoice.h"
 #include "AudioThread.h"
@@ -1287,6 +1289,48 @@ namespace Audio
 		AutoDisableTime = InAutoDisableTime;
 	}
 
+	void FMixerSubmix::UpdateDebugVolume()
+	{
+		check(IsInAudioThread());
+
+#if ENABLE_AUDIO_DEBUG
+		FAudioDeviceManager* const DeviceManager = FAudioDeviceManager::Get();
+		if (DeviceManager)
+		{
+			const Audio::FAudioDebugger& Debugger = DeviceManager->GetDebugger();
+
+			if (!Debugger.IsSubmixMuteOrSoloActive())
+			{
+				SubmixCommand([this]()
+				{
+					AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
+					DebugVolume = 1.0f;
+				});
+				
+				return;
+			}
+
+			bool bIsSoloed = false;
+			bool bIsMuted = false;
+			FString Reason;
+
+			Debugger.QuerySoloMuteSubmix(SubmixName, bIsSoloed, bIsMuted, Reason);
+			SubmixCommand([this, bIsMuted]()
+			{
+				AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
+				DebugVolume = bIsMuted ? 0.0f : 1.0f;
+			});
+			return;
+		}
+#endif // ENABLE_AUDIO_DEBUG
+
+		SubmixCommand([this]()
+		{
+			AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
+			DebugVolume = 1.0f;
+		});
+	}
+
 	void FMixerSubmix::ProcessAudio(FAlignedFloatBuffer& OutAudioBuffer)
 	{
 		AUDIO_MIXER_CHECK_AUDIO_PLAT_THREAD(MixerDevice);
@@ -1694,6 +1738,7 @@ namespace Audio
 		}
 
 		TargetOutputVolume *= VolumeModifier;
+		TargetOutputVolume *= GetDebugVolume();
 
 		// Now apply the output volume
 		if (!FMath::IsNearlyEqual(TargetOutputVolume, CurrentOutputVolume) || !FMath::IsNearlyEqual(CurrentOutputVolume, 1.0f))

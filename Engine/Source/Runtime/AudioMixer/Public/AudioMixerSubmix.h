@@ -141,6 +141,12 @@ namespace Audio
 		// Unregisters a registered audiobus from this submix (if any)
 		AUDIOMIXER_API void UnregisterAudioBus(const Audio::FAudioBusKey& InAudioBusKey);
 
+		// Updates the cached debug volume from the audio debugger (must be called on the AudioThread)
+		void UpdateDebugVolume();
+
+		// Returns the cached debug volume for this submix (0.0 if muted/soloed out, 1.0 otherwise)
+		float GetDebugVolume() const { return DebugVolume; }
+
 		// Sets the output level of the submix in linear gain
 		AUDIOMIXER_API void SetOutputVolume(float InOutputLevel);
 
@@ -582,6 +588,9 @@ namespace Audio
 		float VolumeModifier = 1.f;
 		float DryLevelModifier = 1.f;
 		float WetLevelModifier = 1.f;
+
+		// Debug mute/solo volume
+		float DebugVolume = 1.f;
 
 		// Envelope following data
 		float EnvelopeValues[AUDIO_MIXER_MAX_OUTPUT_CHANNELS];
