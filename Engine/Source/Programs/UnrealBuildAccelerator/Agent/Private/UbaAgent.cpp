@@ -119,8 +119,8 @@ namespace uba
 		logger.Info(TC("  -populateCas=<dir>      Prepopulate cas database with files in dir. If files needed exists on machine this can be an optimization"));
 		logger.Info(TC("  -description            Add more info about the agent that will show in the trace log when hovering over session"));
 		logger.Info(TC("  -disablecrawler         Disables file crawler for known process types (clang/msvc)"));
-		#if PLATFORM_MAC
 		logger.Info(TC("  -killtcphogs            If failing to bind listen socket UbaAgent will attempt to kill processes holding it and then retry"));
+		#if PLATFORM_MAC
 		logger.Info(TC("  -populateCasFromXcodeVersion=<version>   Prepopulate cas database with files from local xcode installation that matches the version."));
 		logger.Info(TC("  -populateCasFromAllXcodes   Prepopulate cas database with files from local xcode installation that matches the version."));
 		#elif PLATFORM_WINDOWS
@@ -402,8 +402,8 @@ namespace uba
 		#if PLATFORM_MAC
 		StringBuffer<32> populateCasFromXcodeVersion;
 		bool populateCasFromAllXcodes = false;
-		bool killTcpHogs = false;
 		#endif
+		bool killTcpHogs = false;
 
 		for (int i=1; i!=argc; ++i)
 		{
@@ -582,8 +582,9 @@ namespace uba
 			{
 				#if !UBA_USE_QUIC
 				return PrintHelp(TC("-quic not supported. Quic is not compiled into this binary"));
-				#endif
+				#else
 				useQuic = true;
+				#endif
 			}
 			else if (name.Equals(TCV("-maxidle")))
 			{
@@ -683,11 +684,11 @@ namespace uba
 			{
 				populateCasFromAllXcodes = true;
 			}
+			#endif
 			else if (name.Equals(TCV("-killtcphogs")))
 			{
 				killTcpHogs = true;
 			}
-			#endif
 			else if (name.Equals(TCV("-sentry")))
 			{
 				if (!parseValue(sentryUrl))
@@ -1106,33 +1107,14 @@ namespace uba
 				{
 					if (client->StartListen(*networkBackend, port))
 						break;
-#if PLATFORM_MAC
 					if (killTcpHogs)
 					{
 						killTcpHogs = false;
-
-						StringBuffer<> lsofCommand;
-						lsofCommand.Appendf("lsof -i :%u -sTCP:LISTEN -Pn -t", u32(port));
-						
-						FILE* lsof = popen(lsofCommand.data, "r");
-						if (!lsof)
-							return logger.Error(TC("Failed run lsof while trying to kill processes holding port %u"), u32(port));
-
-						char pidStr[16];
-						while (fgets(pidStr, sizeof(pidStr), lsof))
-						{
-							pid_t pid = (pid_t)atoi(pidStr);
-							if (pid <= 0)
-								continue;
-							if (kill(pid, SIGKILL) != 0)
-								return logger.Error("Failed to kill process %d", pid);
-							logger.Info("Process %d killed successfully", pid);
-						}
-						pclose(lsof);
+						if (!NetworkBackendTcp::KillTcpHogs(logger, port))
+							return false;
 						Sleep(2000);
 						continue;
 					}
-	#endif
 					return logger.Error(TC("Failed to get start listening on port %u"), u32(port));
 				}
 
@@ -1213,6 +1195,8 @@ namespace uba
 			if (!client->FetchConfig(config))
 				continue;
 
+			SessionClient* sessionClient = nullptr;
+
 			Event wakeupSessionWait(EventResetType_Auto);
 			Atomic<u32> targetConnectionCount = minConnectionCount;
 			StorageClient* storageClient = nullptr;
@@ -1248,7 +1232,15 @@ namespace uba
 					proxyServer->RegisterOnClientConnected(0, [&wakeupSessionWait](const Guid& clientUid, u32 clientId) { wakeupSessionWait.Set(); });
 					proxyServer->SetWorkTracker(client->GetWorkTracker());
 					proxyServer->StartListen(networkBackendMem, proxyPort);
-					proxyServer->StartListen(*networkBackend, proxyPort);
+					
+
+					if (!proxyServer->StartListen(*networkBackend, proxyPort))
+					{
+						if (sessionClient)
+							sessionClient->SendNotification(TCV("Failed to create proxy server"));
+						//NetworkBackendTcp::KillTcpHogs(logger, proxyPort)
+						return false;
+					}
 
 					proxyNetworkServer = proxyServer;
 					wakeupSessionWait.Set();
@@ -1294,8 +1286,6 @@ namespace uba
 			if (!storageClient->LoadCasTable(true))
 				return false;
 
-			SessionClient* sessionClient = nullptr;
-
 			CasKey keys[2];
 			client->RegisterOnVersionMismatch([&](const CasKey& exeKey, const CasKey& dllKey)
 				{
@@ -1329,7 +1319,7 @@ namespace uba
 				info.processFinished = processFinished;
 
 			sessionClient = new SessionClient(info);
-			auto secsg = MakeGuard([&]() { delete sessionClient; });
+			auto secsg = MakeGuard([&]() { delete sessionClient; sessionClient = nullptr; });
 
 			Atomic<bool> loopLogging = true;
 			Thread loggingThread([&]()
