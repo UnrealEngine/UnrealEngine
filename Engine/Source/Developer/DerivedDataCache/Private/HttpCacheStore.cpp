@@ -246,7 +246,7 @@ public:
 	/**
 	 * Creates the cache store client, checks health status and attempts to acquire an access token.
 	 */
-	FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStoreOwner* Owner);
+	FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStoreOwner& Owner);
 
 	~FHttpCacheStore();
 
@@ -313,7 +313,7 @@ private:
 
 	FAnsiString EffectiveDomain;
 
-	ICacheStoreOwner* StoreOwner = nullptr;
+	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
 
 	FDerivedDataCacheUsageStats UsageStats;
@@ -420,7 +420,7 @@ public:
 	FHttpOperation(const FHttpOperation&) = delete;
 	FHttpOperation& operator=(const FHttpOperation&) = delete;
 
-	explicit FHttpOperation(THttpUniquePtr<IHttpRequest>&& InRequest, const ICacheStoreOwner* InStoreOwner)
+	explicit FHttpOperation(THttpUniquePtr<IHttpRequest>&& InRequest, const ICacheStoreOwner& InStoreOwner)
 		: Request(MoveTemp(InRequest))
 		, StoreOwner(InStoreOwner)
 	{
@@ -442,7 +442,7 @@ public:
 	void Send();
 	void SendAsync(IRequestOwner& Owner, TUniqueFunction<void ()>&& OnComplete);
 
-	bool ShouldAbortForShutdown() const { return !GIsBuildMachine && StoreOwner && StoreOwner->IsShuttingDown(); }
+	bool ShouldAbortForShutdown() const { return !GIsBuildMachine && StoreOwner.IsShuttingDown(); }
 
 	// Consume Response
 
@@ -470,7 +470,7 @@ private:
 	THttpUniquePtr<IHttpResponse> Response;
 	TArray<int32, TInlineAllocator<4>> ExpectedStatusCodes;
 	uint32 AttemptCount = 0;
-	const ICacheStoreOwner* StoreOwner = nullptr;
+	const ICacheStoreOwner& StoreOwner;
 };
 
 class FHttpCacheStore::FHttpOperation::FHttpOperationReceiver final : public IHttpReceiver
@@ -734,7 +734,7 @@ void FHttpCacheStore::FHttpOperation::GetStats(FRequestStats& OutStats) const
 class FHttpCacheStore::FHealthCheckOp final
 {
 public:
-	FHealthCheckOp(FHttpCacheStore& CacheStore, IHttpClient& Client, const ICacheStoreOwner* StoreOwner)
+	FHealthCheckOp(FHttpCacheStore& CacheStore, IHttpClient& Client, const ICacheStoreOwner& StoreOwner)
 		: Operation(Client.TryCreateRequest({}), StoreOwner)
 		, Owner(EPriority::High)
 		, NodeName(*CacheStore.NodeName)
@@ -2271,7 +2271,7 @@ void FHttpCacheStore::FExistsChunkBatchOp::EndRequest(const FCacheGetChunkReques
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStoreOwner* Owner)
+FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStoreOwner& Owner)
 	: NodeName(Params.Name)
 	, Domain(Params.Host)
 	, Namespace(Params.Namespace)
@@ -2383,23 +2383,20 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 
 		bIsUsable = true;
 
-		if (StoreOwner)
-		{
-			ECacheStoreFlags Flags = ECacheStoreFlags::Remote;
-			Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
-			Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
-			TStringBuilder<256> Path(InPlace, ResolvedHost, TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
-			StoreOwner->Add(NodeName, this, Flags);
-			StoreStats = StoreOwner->CreateStats(this, Flags, TEXTVIEW("Unreal Cloud DDC"), Params.Name, Path);
+		ECacheStoreFlags Flags = ECacheStoreFlags::Remote;
+		Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
+		Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
+		TStringBuilder<256> Path(InPlace, ResolvedHost, TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
+		StoreOwner.Add(NodeName, this, Flags);
+		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Unreal Cloud DDC"), Params.Name, Path);
 
-			StoreStats->SetAttribute(TEXTVIEW("Domain"), Domain);
-			StoreStats->SetAttribute(TEXTVIEW("ResolvedDomain"), WriteToString<128>(ResolvedHost));
-			StoreStats->SetAttribute(TEXTVIEW("EffectiveDomain"), WriteToString<128>(EffectiveDomain));
-			StoreStats->SetAttribute(TEXTVIEW("Namespace"), Namespace);
-			StoreStats->SetAttribute(TEXTVIEW("LoginAttempts"), WriteToString<16>(LoginAttempts));
-			StoreStats->SetAttribute(TEXTVIEW("InteractiveLoginAttempts"), WriteToString<16>(InteractiveLoginAttempts));
-			StoreStats->SetAttribute(TEXTVIEW("FailedLoginAttempts"), WriteToString<16>(FailedLoginAttempts));
-		}
+		StoreStats->SetAttribute(TEXTVIEW("Domain"), Domain);
+		StoreStats->SetAttribute(TEXTVIEW("ResolvedDomain"), WriteToString<128>(ResolvedHost));
+		StoreStats->SetAttribute(TEXTVIEW("EffectiveDomain"), WriteToString<128>(EffectiveDomain));
+		StoreStats->SetAttribute(TEXTVIEW("Namespace"), Namespace);
+		StoreStats->SetAttribute(TEXTVIEW("LoginAttempts"), WriteToString<16>(LoginAttempts));
+		StoreStats->SetAttribute(TEXTVIEW("InteractiveLoginAttempts"), WriteToString<16>(InteractiveLoginAttempts));
+		StoreStats->SetAttribute(TEXTVIEW("FailedLoginAttempts"), WriteToString<16>(FailedLoginAttempts));
 	}
 
 	AnyInstance = this;
@@ -2414,7 +2411,7 @@ FHttpCacheStore::~FHttpCacheStore()
 
 	if (StoreStats)
 	{
-		StoreOwner->DestroyStats(StoreStats);
+		StoreOwner.DestroyStats(StoreStats);
 	}
 
 	if (AnyInstance == this)
@@ -3560,7 +3557,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Bool(Config, TEXT("BypassProxy="), bBypassProxy);
 }
 
-ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
+ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FHttpCacheStoreParams Params;
 	Params.Parse(NodeName, Config);

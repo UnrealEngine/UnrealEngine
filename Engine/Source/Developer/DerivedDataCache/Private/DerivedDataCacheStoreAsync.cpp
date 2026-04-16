@@ -25,7 +25,7 @@ namespace UE::DerivedData
 class FCacheStoreAsync final : public ILegacyCacheStore
 {
 public:
-	FCacheStoreAsync(ICacheStoreOwner* StoreOwner, ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
+	FCacheStoreAsync(ICacheStoreOwner& StoreOwner, ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
 	~FCacheStoreAsync() final;
 
 	virtual void Put(
@@ -107,14 +107,14 @@ private:
 		OnCompleteType&& OnComplete,
 		OnExecuteType&& OnExecute);
 
-	ICacheStoreOwner* StoreOwner;
+	ICacheStoreOwner& StoreOwner;
 	ILegacyCacheStore* InnerCache;
 	IMemoryCacheStore* MemoryCache;
 	FDerivedDataCacheUsageStats UsageStats;
 	bool bDeleteInnerCache;
 };
 
-FCacheStoreAsync::FCacheStoreAsync(ICacheStoreOwner* InStoreOwner, ILegacyCacheStore* InInnerCache, IMemoryCacheStore* InMemoryCache, bool bInDeleteInnerCache)
+FCacheStoreAsync::FCacheStoreAsync(ICacheStoreOwner& InStoreOwner, ILegacyCacheStore* InInnerCache, IMemoryCacheStore* InMemoryCache, bool bInDeleteInnerCache)
 	: StoreOwner(InStoreOwner)
 	, InnerCache(InInnerCache)
 	, MemoryCache(InMemoryCache)
@@ -162,11 +162,11 @@ void FCacheStoreAsync::Execute(
 			}
 
 			OnComplete(MoveTemp(Response));
-			StoreOwner->AddToAsyncTaskCounter(-1);
+			StoreOwner.AddToAsyncTaskCounter(-1);
 		});
 	};
 
-	StoreOwner->AddToAsyncTaskCounter(Requests.Num());
+	StoreOwner.AddToAsyncTaskCounter(Requests.Num());
 	if (Owner.GetPriority() == EPriority::Blocking)
 	{
 		return ExecuteWithStats(Requests, Owner, MoveTemp(OnComplete));
@@ -186,12 +186,12 @@ void FCacheStoreAsync::Execute(
 			else
 			{
 				CompleteWithStatus(Requests, MoveTemp(OnComplete), EStatus::Canceled);
-				StoreOwner->AddToAsyncTaskCounter(-Requests.Num());
+				StoreOwner.AddToAsyncTaskCounter(-Requests.Num());
 			}
 		});
 }
 
-ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner* Owner, ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache)
+ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ILegacyCacheStore* InnerCache, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache)
 {
 	return new FCacheStoreAsync(Owner, InnerCache, MemoryCache, bDeleteInnerCache);
 }

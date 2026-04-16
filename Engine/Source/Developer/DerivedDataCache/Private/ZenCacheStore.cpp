@@ -146,12 +146,12 @@ public:
 	 */
 	FZenCacheStore(
 		const FZenCacheStoreParams& InParams,
-		ICacheStoreOwner* Owner);
+		ICacheStoreOwner& Owner);
 
 	FZenCacheStore(
 		UE::Zen::FServiceSettings&& Settings,
 		const FZenCacheStoreParams& InParams,
-		ICacheStoreOwner* Owner);
+		ICacheStoreOwner& Owner);
 
 	~FZenCacheStore() final;
 
@@ -270,7 +270,7 @@ private:
 	FSharedString NodeName;
 	FString Namespace;
 	UE::Zen::FScopeZenService ZenService;
-	ICacheStoreOwner* StoreOwner = nullptr;
+	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
 	THttpUniquePtr<IHttpConnectionPool> ConnectionPool;
 	FHttpRequestQueue RequestQueue;
@@ -1815,7 +1815,7 @@ private:
 
 FZenCacheStore::FZenCacheStore(
 	const FZenCacheStoreParams& InParams,
-	ICacheStoreOwner* InStoreOwner)
+	ICacheStoreOwner& InStoreOwner)
 	: ZenService(*InParams.Host)
 	, StoreOwner(InStoreOwner)
 	, PerformanceEvaluationRequestOwner(EPriority::Low)
@@ -1826,7 +1826,7 @@ FZenCacheStore::FZenCacheStore(
 FZenCacheStore::FZenCacheStore(
 	UE::Zen::FServiceSettings&& InSettings,
 	const FZenCacheStoreParams& InParams,
-	ICacheStoreOwner* InStoreOwner)
+	ICacheStoreOwner& InStoreOwner)
 	: ZenService(MoveTemp(InSettings))
 	, StoreOwner(InStoreOwner)
 	, PerformanceEvaluationRequestOwner(EPriority::Low)
@@ -1847,7 +1847,7 @@ FZenCacheStore::~FZenCacheStore()
 
 	if (StoreStats)
 	{
-		StoreOwner->DestroyStats(StoreStats);
+		StoreOwner.DestroyStats(StoreStats);
 	}
 }
 
@@ -1944,62 +1944,59 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 	bIsUsable = true;
 
 
-	if (StoreOwner)
+	// Default to locally launched service getting the Local cache store flag.  Can be overridden by explicit value in config.
+	bool bLocal = Params.bLocal.Get(bIsLocalConnection);
+
+	// Default to non-locally launched service getting the Remote cache store flag.  Can be overridden by explicit value in config.
+	// In the future this could be extended to allow the Remote flag by default (even for locally launched instances) if they have upstreams configured.
+	bool bRemote = Params.bRemote.Get(!bIsLocalConnection);
+
+	DeactivateAtMs = Params.DeactivateAtMs;
+
+	ECacheStoreFlags Flags = ECacheStoreFlags::None;
+	Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
+	Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
+	Flags |= bLocal ? ECacheStoreFlags::Local : ECacheStoreFlags::None;
+	Flags |= bRemote ? ECacheStoreFlags::Remote : ECacheStoreFlags::None;
+
+	OperationalFlags = Flags;
+
+	if (!bReady)
 	{
-		// Default to locally launched service getting the Local cache store flag.  Can be overridden by explicit value in config.
-		bool bLocal = Params.bLocal.Get(bIsLocalConnection);
-
-		// Default to non-locally launched service getting the Remote cache store flag.  Can be overridden by explicit value in config.
-		// In the future this could be extended to allow the Remote flag by default (even for locally launched instances) if they have upstreams configured.
-		bool bRemote = Params.bRemote.Get(!bIsLocalConnection);
-
-		DeactivateAtMs = Params.DeactivateAtMs;
-
-		ECacheStoreFlags Flags = ECacheStoreFlags::None;
-		Flags |= Params.bWriteOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Query;
-		Flags |= Params.bReadOnly ? ECacheStoreFlags::None : ECacheStoreFlags::Store;
-		Flags |= bLocal ? ECacheStoreFlags::Local : ECacheStoreFlags::None;
-		Flags |= bRemote ? ECacheStoreFlags::Remote : ECacheStoreFlags::None;
-
-		OperationalFlags = Flags;
-
-		if (!bReady)
+		Flags = OperationalFlags & ~(ECacheStoreFlags::Store | ECacheStoreFlags::Query);
+		if (bIsLocalConnection)
 		{
-			Flags = OperationalFlags & ~(ECacheStoreFlags::Store | ECacheStoreFlags::Query);
-			if (bIsLocalConnection)
-			{
-				UE_LOGF(LogDerivedDataCache, Display,
-					"%ls: Readiness check failed. "
-						"It will be deactivated until responsiveness improves. "
-						"If this is consistent, consider disabling this cache store through "
-						"the use of the '-ddc=NoZenLocalFallback' or '-ddc=InstalledNoZenLocalFallback' "
-						"commandline arguments.",
-					*GetName());
-			}
-			else
-			{
-				UE_LOGF(LogDerivedDataCache, Display,
-					"%ls: Readiness check failed. "
-						"It will be deactivated until responsiveness improves. "
-						"If this is consistent, consider disabling this cache store through "
-						"environment variables or other configuration.",
-					*GetName());
-			}
-			bDeactivatedForPerformance.store(true, std::memory_order_relaxed);
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Readiness check failed. "
+					"It will be deactivated until responsiveness improves. "
+					"If this is consistent, consider disabling this cache store through "
+					"the use of the '-ddc=NoZenLocalFallback' or '-ddc=InstalledNoZenLocalFallback' "
+					"commandline arguments.",
+				*GetName());
 		}
-
-		StoreOwner->Add(NodeName, this, Flags);
-		TStringBuilder<256> Path(InPlace, ZenService.GetInstance().GetPath(), TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
-		StoreStats = StoreOwner->CreateStats(this, Flags, TEXT("Zen"), *Params.Name, Path);
-		bTryEvaluatePerformance = !GIsBuildMachine && (StoreStats != nullptr) && (DeactivateAtMs > 0.0f);
-
-		StoreStats->SetAttribute(TEXTVIEW("Namespace"), Namespace);
-
-		if (!bReady)
+		else
 		{
-			UpdateStatus();
-			ActivatePerformanceEvaluationThread();
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Readiness check failed. "
+					"It will be deactivated until responsiveness improves. "
+					"If this is consistent, consider disabling this cache store through "
+					"environment variables or other configuration.",
+				*GetName());
 		}
+		bDeactivatedForPerformance.store(true, std::memory_order_relaxed);
+	}
+
+	StoreOwner.Add(NodeName, this, Flags);
+	TStringBuilder<256> Path(InPlace, ZenService.GetInstance().GetPath(), TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
+	StoreStats = StoreOwner.CreateStats(this, Flags, TEXT("Zen"), *Params.Name, Path);
+	bTryEvaluatePerformance = !GIsBuildMachine && (StoreStats != nullptr) && (DeactivateAtMs > 0.0f);
+
+	StoreStats->SetAttribute(TEXTVIEW("Namespace"), Namespace);
+
+	if (!bReady)
+	{
+		UpdateStatus();
+		ActivatePerformanceEvaluationThread();
 	}
 
 	// Issue a request for stats as it will be fetched asynchronously and issuing now makes them available sooner for future callers.
@@ -2122,7 +2119,7 @@ void FZenCacheStore::ActivatePerformanceEvaluationThread()
 
 							if (bDeactivatedForPerformance.load(std::memory_order_relaxed))
 							{
-								StoreOwner->SetFlags(this, OperationalFlags);
+								StoreOwner.SetFlags(this, OperationalFlags);
 								UE_LOGF(LogDerivedDataCache, Display,
 									"%ls: Performance has improved and meets minimum performance criteria. "
 										"It will be reactivated now.",
@@ -2217,7 +2214,7 @@ void FZenCacheStore::ConditionalEvaluatePerformance()
 	{
 		if (!bDeactivatedForPerformance.load(std::memory_order_relaxed))
 		{
-			StoreOwner->SetFlags(this, OperationalFlags & ~(ECacheStoreFlags::Store | ECacheStoreFlags::Query));
+			StoreOwner.SetFlags(this, OperationalFlags & ~(ECacheStoreFlags::Store | ECacheStoreFlags::Query));
 			UE_LOGF(LogDerivedDataCache, Display,
 				"%ls: Performance does not meet minimum criteria. "
 					"It will be deactivated until performance measurements improve. "
@@ -2359,7 +2356,7 @@ void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Value(Config, TEXT("ChunksBatchSize="), ChunksBatchSize);
 }
 
-ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
+ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FZenCacheStoreParams Params;
 	Params.Parse(NodeName, Config);

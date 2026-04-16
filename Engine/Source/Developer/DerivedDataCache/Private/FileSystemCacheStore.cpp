@@ -3114,11 +3114,11 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 	FParse::Value(Config, TEXT("RedirectionKeyName="), RedirectionKeyName);
 }
 
-ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
+ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FFileSystemCacheStoreParams Params;
 	Params.Parse(Name, Config);
-	return FFileSystemCacheStore::TryCreate(Params, *Owner);
+	return FFileSystemCacheStore::TryCreate(Params, Owner);
 }
 
 } // UE::DerivedData
