@@ -17,6 +17,7 @@ namespace uba
 		UBA_PROCESS_MESSAGE(CopyFile) \
 		UBA_PROCESS_MESSAGE(MoveFile) \
 		UBA_PROCESS_MESSAGE(Chmod) \
+		UBA_PROCESS_MESSAGE(Symlink) \
 		UBA_PROCESS_MESSAGE(CreateDirectory) \
 		UBA_PROCESS_MESSAGE(RemoveDirectory) \
 		UBA_PROCESS_MESSAGE(ListDirectory) \
@@ -53,7 +54,7 @@ namespace uba
 		#undef UBA_PROCESS_MESSAGE
 	};
 
-	inline constexpr u32 ProcessMessageVersion = 1348;
+	inline constexpr u32 ProcessMessageVersion = 1349;
 
 	inline constexpr u32 CommunicationMemSize = IsWindows ? 64*1024 : 64*1024*2; // Macos expands some commandlines to be crazy long
 

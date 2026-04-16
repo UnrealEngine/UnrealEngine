@@ -327,6 +327,7 @@
 	DETOURED_FUNCTION(GetEnvironmentVariableA) \
 	DETOURED_FUNCTION(GetEnvironmentStringsW) \
 	DETOURED_FUNCTION(GetTempPathW) \
+	DETOURED_FUNCTION(GetTempPath2W) \
 	DETOURED_FUNCTION(ExpandEnvironmentStringsW) \
 	DETOURED_FUNCTION(FindFirstFileNameW) \
 	DETOURED_FUNCTION(GetTempFileNameW) \
@@ -532,6 +533,7 @@ extern "C" {
 	HRESULT SHGetFolderPathW(HWND hwnd, int csidl, HANDLE hToken, DWORD dwFlags, LPWSTR pszPath);
 	enum FILE_INFO_BY_NAME_CLASS{};
 	BOOL WINAPI GetFileInformationByName(PCWSTR FileName, FILE_INFO_BY_NAME_CLASS FileInformationClass, PVOID FileInfoBuffer, ULONG FileInfoBufferSize);
+	DWORD WINAPI GetTempPath2W(DWORD  BufferLength, LPWSTR Buffer);
 	__time64_t WINAPI _time64(__time64_t* destTime);
 
 }

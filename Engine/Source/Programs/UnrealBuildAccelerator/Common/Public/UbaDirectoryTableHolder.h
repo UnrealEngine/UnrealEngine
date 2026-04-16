@@ -4,7 +4,7 @@
 
 #include "UbaDirectoryTable.h"
 #include "UbaFile.h"
-#include "UbaSharedMemoryView.h"
+#include "UbaFileMappingHandle.h"
 
 namespace uba
 {
@@ -22,6 +22,10 @@ namespace uba
 		struct Dir { u32 offset = 0; UnorderedMap<StringKey, u32> files; };
 		UnorderedMap<StringKey, Dir> lookup;
 		Vector<StringKey> roots;
+		Set<TString> createdDirectories;
+		Set<TString> removedDirectories;
+		Set<TString> deletedFiles;
+		Map<TString, TString> symlinks;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -53,22 +57,26 @@ namespace uba
 
 	//protected:
 
+		bool RegisterOverlayCreateOrWrite(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes);
+		bool RegisterOverlayDelete(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath);
+
 		bool PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const Function<bool(FileInformation& out, StringKey)>& getFileInformation);
 		bool AddOverlayFile(DirectoryTableOverlay& overlay, StringView filePath);
-		bool MoveOverlayFile(DirectoryTableOverlay& overlay, StringView from, StringView to);
 		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringView filePath, const FileInformation& fileInfo);
 		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView filePath, StringView fileName, const FileInformation& fileInfo, bool populateMainTableParentDir);
 		bool WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, DirectoryTableOverlay::Dir& dir, StringView fileName, const FileInformation& fileInfo, u32& outFileOffset);
+		bool WriteOverlayDirInLookup(DirectoryTableOverlay& overlay, StringView tempDir);
 		bool WriteOverlayDirectoryEntriesRecursive(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath);
 
-		bool RegisterCreateFileForWrite(StringKey filePathKey, StringView filePath, DirectoryTableOverlay* overlay, u64 fileSize, u64 lastWriteTime, bool registerRealFile, bool invalidateStorage);
-		bool RegisterDeleteFile(StringKey filePathKey, StringView filePath, DirectoryTableOverlay* overlay);
+		bool RegisterCreateFileForWrite(StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes, bool registerRealFile, bool invalidateStorage);
+		bool RegisterDeleteFile(StringKey filePathKey, StringView filePath);
 
 		u32 WriteDirectoryEntries(const StringKey& dirKey, StringView dirPath, u32* outTableOffset = nullptr);
 		void WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset);
 		bool WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset);
 		void EnsureDirectoryTableMemory(u64 neededSize);
 
+		virtual bool IsInTemp(StringView path);
 		virtual void FileEntryAdded(StringKey filePathKey, u64 lastWritten, u64 size);
 		virtual bool ShouldWriteToDisk(StringView filePath);
 		virtual void InvalidateCachedFileInfo(const StringKey& filePathKey);

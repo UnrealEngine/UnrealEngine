@@ -278,7 +278,13 @@ namespace uba
 		if (m_parentProcess)
 			m_waitForParent.Create(EventResetType_Manual);
 		else if (!m_shared.overlay.handle.IsValid())
+		{
 			m_session.CreateOverlay(m_shared.overlay);
+
+			// This is a little bit hacky but we only need this dir and not its parents. So we write only a dir entry with no children or parents
+			if (m_runningRemote)
+				m_session.WriteOverlayDirInLookup(m_shared.overlay, ToView(m_session.m_tempPath).RemoveSuffix(1));
+		}
 
 		if (!m_startInfo.overlayFilesStr.empty())
 		{
@@ -951,13 +957,13 @@ namespace uba
 
 		m_session.m_storage.InvalidateCachedFileInfo(toKey);
 
-		m_session.RegisterCreateFileForWrite(toKey, toName, nullptr, 0, 0, true, true);
+		m_session.RegisterCreateFileForWrite(toKey, toName, 0, 0, DefaultAttributes(), true, true);
 
 		//m_writtenFiles.try_emplace(name);
 		//WrittenFile& writtenFile = m_writtenFiles[toName.data];
 		//writtenFile.key = toKey;
 		//writtenFile.name = toName.data;
-		//writtenFile.owner = this;
+		//writtenFile.ownerId = GetId();
 		//writtenFile.attributes = DefaultAttributes();
 
 		StackBinaryWriter<1024> trackedInputs;
@@ -1103,11 +1109,12 @@ namespace uba
 		CloseFileMessage msg { *this };
 		reader.ReadString(msg.fileName);
 		msg.closeId = reader.ReadU32();
-		msg.attributes = DefaultAttributes(); // reader.ReadFileAttributes(); TODO
 		msg.deleteOnClose = reader.ReadBool();
 		msg.success = reader.ReadBool();
 		msg.memoryHandle = SharedMemoryHandle::FromU64(reader.ReadU64());
-		msg.memoryWritten = reader.ReadU64();
+		msg.fileSize = reader.ReadU64();
+		msg.lastWriteTime = reader.ReadU64();
+		msg.attributes = reader.ReadU32();
 		msg.newNameKey = reader.ReadStringKey();
 		if (msg.newNameKey != StringKeyZero)
 			reader.ReadString(msg.newName);
@@ -1156,6 +1163,10 @@ namespace uba
 		MoveFileMessage msg { *this };
 		msg.fromKey = reader.ReadStringKey();
 		reader.ReadString(msg.fromName);
+		msg.fileSize = reader.ReadU64();
+		msg.lastWriteTime = reader.ReadU64();
+		msg.fileAttributes = reader.ReadU32();
+
 		msg.toKey = reader.ReadStringKey();
 		reader.ReadString(msg.toName);
 		msg.flags = reader.ReadU32();
@@ -1179,16 +1190,34 @@ namespace uba
 		writer.WriteU32(response.errorCode);
 		return true;
 	}
+
+	bool ProcessImpl::HandleSymlink(BinaryReader& reader, BinaryWriter& writer)
+	{
+		SymlinkMessage msg { *this };
+		msg.filePathKey = reader.ReadStringKey();
+		reader.ReadString(msg.symlinkFilePath);
+		msg.contentPathKey = reader.ReadStringKey();
+		reader.ReadString(msg.symlinkContentPath);
+		reader.ReadString(msg.symlinkContent);
+		msg.fileSize = reader.ReadFileSize();
+		msg.lastWriteTime = reader.ReadFileTime();
+		msg.fileAttributes = reader.ReadFileAttributes();
+		SymlinkResponse response;
+		CallSession(MessageType_Symlink, m_session.Symlink(response, msg));
+		writer.WriteBool(response.success);
+		writer.WriteU32(response.errorCode);
+		writer.WriteU64(ToU64(response.directoryTableSize));
+		return true;
+	}
+
 	bool ProcessImpl::HandleCreateDirectory(BinaryReader& reader, BinaryWriter& writer)
 	{
 		// TODO: Should be removed and handled by overlay
-		CreateDirectoryMessage msg;
+		CreateDirectoryMessage msg { *this };
 		msg.nameKey = reader.ReadStringKey();
 		reader.ReadString(msg.name);
 		CreateDirectoryResponse response;
-		CallSession(MessageType_CreateDirectory, m_session.CreateDirectory(response, msg, nullptr));
-		writer.WriteBool(response.result);
-		writer.WriteU32(response.errorCode);
+		CallSession(MessageType_CreateDirectory, m_session.CreateDirectory(response, msg));
 		writer.WriteU64(ToU64(response.directoryTableSize));
 		return true;
 	}
@@ -1196,13 +1225,11 @@ namespace uba
 	bool ProcessImpl::HandleRemoveDirectory(BinaryReader& reader, BinaryWriter& writer)
 	{
 		// TODO: Should be removed and handled by overlay
-		RemoveDirectoryMessage msg;
+		RemoveDirectoryMessage msg { *this };
 		msg.nameKey = reader.ReadStringKey();
 		reader.ReadString(msg.name);
 		RemoveDirectoryResponse response;
-		CallSession(MessageType_RemoveDirectory, m_session.RemoveDirectory(response, msg, &m_shared.overlay));
-		writer.WriteBool(response.result);
-		writer.WriteU32(response.errorCode);
+		CallSession(MessageType_RemoveDirectory, m_session.RemoveDirectory(response, msg));
 		writer.WriteU64(ToU64(response.directoryTableSize));
 		return true;
 	}
@@ -1245,6 +1272,7 @@ namespace uba
 	{
 		if (auto msg = m_shared.firstOverflowMessage)
 		{
+			m_session.m_logger.Info(TC("%u OVERFLOW!!!"), m_id);
 			writer.WriteBytes(msg->buffer, msg->written);
 			m_shared.firstOverflowMessage = msg->next;
 			delete msg;
@@ -1273,7 +1301,7 @@ namespace uba
 				// and track write file stamp or something on the file and track what child processes have
 				bool ownedByThisOrAncestor = false;
 				for (ProcessImpl* it = this; it && !ownedByThisOrAncestor; it=it->m_parentProcess)
-					ownedByThisOrAncestor = wf.owner == it;
+					ownedByThisOrAncestor = wf.ownerId == it->m_id;
 				if (ownedByThisOrAncestor)
 					continue;
 			}
@@ -1885,9 +1913,20 @@ namespace uba
 			// But for now we only let the root process write out all output files
 			if (m_parentProcess)
 				continue;
-			kv.second.owner = nullptr;
+			kv.second.ownerId = 0;
 			if (kv.second.memoryHandle.IsValid())
+			{
 				files.push_back(&kv.second);
+				continue;
+			}
+			if (m_runningRemote)
+				continue;
+			StringView file(kv.second.name);
+			if (file.StartsWith(m_session.m_tempPath) && !m_startInfo.rules->KeepTempOutputFile(file))
+				continue;
+			if (m_startInfo.rules->IsInvisible(file))
+				continue;
+			m_session.RegisterCreateFileForWrite(StringKeyZero, kv.second.name, 0, 0, 0, true, true); // Files that were written directly to disk like Default.rc2.res.obj
 		}
 
 		// We want file count to match number of files.. and it is actually fine that count is 0
@@ -2348,12 +2387,12 @@ namespace uba
 
 		if (!m_parentProcess)
 		{
-			const char* realApplication = m_realApplication.c_str();
+			StringView realApplication = m_realApplication;
 			StringBuffer<> tempApplication;
 			if (m_realApplication.find(' ') != TString::npos)
 			{
 				tempApplication.Append('\"').Append(m_realApplication).Append('\"');
-				realApplication = tempApplication.data;
+				realApplication = tempApplication;
 			}
 
 			Vector<TString> arguments;
@@ -2421,17 +2460,17 @@ namespace uba
 				#endif
 			}
 
-			StringBuffer<128> comIdVar;
-			StringBuffer<512> workingDir;
-			StringBuffer<32> rulesStr;
-			StringBuffer<512> logFile;
-			StringBuffer<512> ldLibraryPath;
-			StringBuffer<512> detoursVar;
-			StringBuffer<32> processVar;
+			TString comIdVar;
+			TString workingDir;
+			TString rulesStr;
+			TString logFile;
+			TString ldLibraryPath;
+			TString detoursVar;
+			TString processVar;
 
 			#if UBA_USE_NATIVE_MAC_SEMAPHORES
-			StringBuffer<32> sessionId;
-			StringBuffer<32> pidVar;
+			TString sessionId;
+			TString pidVar;
 			#endif
 
 			Vector<const char*> envvars;
@@ -2451,62 +2490,72 @@ namespace uba
 
 			if (m_detourEnabled)
 			{
-				const char* detoursLib = m_session.m_detoursLibrary[IsLinux][IsArmBinary].c_str();
-				if (*detoursLib)
+				auto& t = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
+				StringView detoursLib(t.data(), u32(t.size()));
+
+				StringBuffer<1024> temp;
+
+				if (detoursLib.count)
 				{
 #if PLATFORM_LINUX
-					//if (strchr(detoursLib, ' '))
+					StringView detoursLibPath = detoursLib.GetPath();
+					if (detoursLibPath.count)
 					{
-						const char* lastSlash = strrchr(detoursLib, '/');
-						UBA_ASSERT(lastSlash);
-						StringBuffer<> ldLibPath;
-						ldLibPath.Append(detoursLib, lastSlash - detoursLib);
-						ldLibraryPath.Append("LD_LIBRARY_PATH=").Append(ldLibPath);
-						detoursLib = lastSlash + 1;
+						temp.Append("LD_LIBRARY_PATH=").Append(detoursLib.GetPath());
+						detoursLib = detoursLib.Skip(detoursLibPath.count+1);
 					}
 #endif
 				}
 				else
-					detoursLib = "./" UBA_DETOURS_LIBRARY;
+					detoursLib = TCV("./" UBA_DETOURS_LIBRARY);
 
-#if PLATFORM_LINUX
-				detoursVar.Append("LD_PRELOAD=").Append(detoursLib);
-#else
-				detoursVar.Append("DYLD_INSERT_LIBRARIES=").Append(detoursLib);
 				if (m_runningRemote)
-					ldLibraryPath.Append(TCV("DYLD_LIBRARY_PATH=")).AppendDir(realApplication); // This is needed in case @rpath is "wrong" so it wants to resolve dylibs outside of own directory
+				{
+					constexpr auto ldLibraryPathName = IsLinux ? TCV("LD_LIBRARY_PATH") : TCV("DYLD_LIBRARY_PATH");
+					if (temp.count)
+						temp.Append(':');
+					else
+						temp.Append(ldLibraryPathName).Append('=');
+					temp.Append(realApplication.GetPath());
+				}
+
+				ldLibraryPath = temp.ToStringAndClear();
+#if PLATFORM_LINUX
+				detoursVar = temp.Append("LD_PRELOAD=").Append(detoursLib).ToStringAndClear();
+#else
+				detoursVar = temp.Append("DYLD_INSERT_LIBRARIES=").Append(detoursLib).ToStringAndClear();
 #endif
 
-				processVar.Append("UBA_SESSION_PROCESS=").AppendValue(getpid());
+				processVar = temp.Append("UBA_SESSION_PROCESS=").AppendValue(getpid()).ToStringAndClear();
 
 
-				comIdVar.Append("UBA_COMID=").AppendValue(communicationHandle.internal).Append('+').AppendValue(communicationOffset);
+				comIdVar = temp.Append("UBA_COMID=").AppendValue(communicationHandle.internal).Append('+').AppendValue(communicationOffset).ToStringAndClear();
 
 				#if UBA_USE_NATIVE_MAC_SEMAPHORES
-				sessionId.Append("UBA_SESSION_ID=").AppendValue(m_session.GetSessionId());
-				pidVar.Append("UBA_PID=").AppendValue(m_id);
+				sessionId = temp.Append("UBA_SESSION_ID=").AppendValue(m_session.GetSessionId()).ToStringAndClear;
+				pidVar = temp.Append("UBA_PID=").AppendValue(m_id).ToStringAndClear();
 				#endif
 
-				workingDir.Append("UBA_CWD=").Append(m_realWorkingDir);
-				rulesStr.Append("UBA_RULES=").AppendValue(m_startInfo.rules->index);
+				workingDir = temp.Append("UBA_CWD=").Append(m_realWorkingDir).ToStringAndClear();
+				rulesStr = temp.Append("UBA_RULES=").AppendValue(m_startInfo.rules->index).ToStringAndClear();
 
 				if (*m_startInfo.logFile)
 				{
 #if !UBA_DEBUG_LOG_ENABLED
 					static bool runOnce = [&]() { logger.Warning(TC("Build has log files disabled so no logs will be produced")); return false; }();
 #endif
-					logFile.Append("UBA_LOGFILE=").Append(m_startInfo.logFile);
+					logFile = temp.Append("UBA_LOGFILE=").Append(m_startInfo.logFile).ToStringAndClear();
 				}
 
 				//envvars.push_back("LD_DEBUG=bindings");
 
-				if (ldLibraryPath.count)
-					envvars.push_back(ldLibraryPath.data);
-				envvars.push_back(detoursVar.data);
-				envvars.push_back(processVar.data);
-				envvars.push_back(comIdVar.data);
-				envvars.push_back(workingDir.data);
-				envvars.push_back(rulesStr.data);
+				if (!ldLibraryPath.empty())
+					envvars.push_back(ldLibraryPath.data());
+				envvars.push_back(detoursVar.data());
+				envvars.push_back(processVar.data());
+				envvars.push_back(comIdVar.data());
+				envvars.push_back(workingDir.data());
+				envvars.push_back(rulesStr.data());
 
 				#if UBA_USE_NATIVE_MAC_SEMAPHORES
 				envvars.push_back(sessionId.data);
@@ -2515,8 +2564,8 @@ namespace uba
 
 				if (m_runningRemote)
 					envvars.push_back("UBA_REMOTE=1");
-				if (!logFile.IsEmpty())
-					envvars.push_back(logFile.data);
+				if (!logFile.empty())
+					envvars.push_back(logFile.data());
 			}
 
 			envvars.push_back(nullptr);

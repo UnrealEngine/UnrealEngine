@@ -90,10 +90,10 @@ namespace uba
 		UBA_TEST(TestRemoteRegisterVirtualFile) \
 		UBA_TEST(TestRemoteProcessSpecialCase1) \
 		UBA_TEST(TestOverlayAccessOrdering) \
-		UBA_TEST(TestOverlayAccessOrderingRemote) \
+		UBA_TEST(TestRemoteOverlayAccessOrdering) \
 		UBA_TEST(TestSessionSpecialCopy) \
 		UBA_TEST(TestFileMapWrite) \
-		UBA_TEST(TestFileMapWriteRemote) \
+		UBA_TEST(TestRemoteFileMapWrite) \
 
 
 #define UBA_LINUX_TESTS \
@@ -101,6 +101,8 @@ namespace uba
 		UBA_POSIX_TESTS \
 		UBA_TEST(TestDetouredTouch) \
 		UBA_TEST(TestDetouredPopen) \
+		UBA_TEST(TestDetouredSymlinks) \
+		UBA_TEST(TestRemoteDetouredSymlinks) \
 
 
 #define UBA_MAC_TESTS \

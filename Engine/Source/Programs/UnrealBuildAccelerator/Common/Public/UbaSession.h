@@ -44,6 +44,8 @@ namespace uba
 	struct MoveFileResponse;
 	struct ChmodResponse;
 	struct ChmodMessage;
+	struct SymlinkMessage;
+	struct SymlinkResponse;
 	struct GetFullFileNameMessage;
 	struct GetFullFileNameResponse;
 	struct GetLongPathNameMessage;
@@ -140,6 +142,7 @@ namespace uba
 		bool IsRarelyRead(ProcessImpl& process, const StringView& fileName) const;
 		bool IsMaybeReadAfterWritten(ProcessImpl& process, const StringView& fileName) const;
 		bool IsKnownSystemFile(const tchar* applicationName);
+		virtual bool IsInTemp(StringView path) override;
 		virtual bool ShouldWriteToDisk(StringView fileName) override;
 		virtual void InvalidateCachedFileInfo(const StringKey& fileNameKey);
 
@@ -174,8 +177,9 @@ namespace uba
 		virtual bool CopyFile(CopyFileResponse& out, const CopyFileMessage& msg);
 		virtual bool MoveFile(MoveFileResponse& out, const MoveFileMessage& msg);
 		virtual bool Chmod(ChmodResponse& out, const ChmodMessage& msg);
-		virtual bool CreateDirectory(CreateDirectoryResponse& out, const CreateDirectoryMessage& msg, DirectoryTableOverlay* overlay);
-		virtual bool RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg, DirectoryTableOverlay* overlay);
+		virtual bool Symlink(SymlinkResponse& out, const SymlinkMessage& msg);
+		virtual bool CreateDirectory(CreateDirectoryResponse& out, const CreateDirectoryMessage& msg);
+		virtual bool RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg);
 		virtual bool GetFullFileName(GetFullFileNameResponse& out, const GetFullFileNameMessage& msg);
 		virtual bool GetLongPathName(GetLongPathNameResponse& out, const GetLongPathNameMessage& msg);
 		virtual bool GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey, DirectoryTableOverlay* overlay);
@@ -200,7 +204,7 @@ namespace uba
 		bool WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize, StringBufferBase* outWriteMode);
 		bool GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 		void AddEnvironmentVariableNoLock(StringView key, StringView value);
-		bool CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary);
+		bool CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary, const tchar* hint);
 		bool CreateProcessJobObject();
 		void GetSessionInfo(StringBufferBase& out);
 
@@ -438,7 +442,8 @@ namespace uba
 		bool deleteOnClose = false;
 		bool success = true;
 		SharedMemoryHandle memoryHandle;
-		u64 memoryWritten = 0;
+		u64 fileSize = 0;
+		u64 lastWriteTime = 0;
 	};
 
 	struct CloseFileResponse
@@ -484,6 +489,9 @@ namespace uba
 		ProcessImpl& process;
 		StringKey fromKey;
 		StringBuffer<> fromName;
+		u64 fileSize = 0;
+		u64 lastWriteTime = 0;
+		u32 fileAttributes = 0;
 
 		StringKey toKey;
 		StringBuffer<> toName;
@@ -509,6 +517,26 @@ namespace uba
 	struct ChmodResponse
 	{
 		u32 errorCode = ~0u;
+	};
+
+	struct SymlinkMessage
+	{
+		ProcessImpl& process;
+		StringKey filePathKey;
+		StringBuffer<> symlinkFilePath;
+		StringKey contentPathKey;
+		StringBuffer<> symlinkContentPath;
+		StringBuffer<> symlinkContent;
+		u64 fileSize = 0;
+		u64 lastWriteTime = 0;
+		u32 fileAttributes = 0;
+	};
+
+	struct SymlinkResponse
+	{
+		bool success = false;
+		u32 errorCode = ~0u;
+		DirTableSize directoryTableSize;
 	};
 
 	struct GetFullFileNameMessage
@@ -541,27 +569,25 @@ namespace uba
 
 	struct CreateDirectoryMessage
 	{
+		ProcessImpl& process;
 		StringKey nameKey;
 		StringBuffer<> name;
 	};
 
 	struct CreateDirectoryResponse
 	{
-		bool result = false;
-		u32 errorCode = 0;
 		DirTableSize directoryTableSize;
 	};
 
 	struct RemoveDirectoryMessage
 	{
+		ProcessImpl& process;
 		StringKey nameKey;
 		StringBuffer<> name;
 	};
 
 	struct RemoveDirectoryResponse
 	{
-		bool result = false;
-		u32 errorCode = 0;
 		DirTableSize directoryTableSize;
 	};
 
@@ -579,7 +605,6 @@ namespace uba
 
 	struct WrittenFile
 	{
-		ProcessImpl* owner = nullptr;
 		StringKey key;
 		TString name;
 		TString backedName;
@@ -590,6 +615,8 @@ namespace uba
 		u64 memoryWritten = 0;
 		u64 lastWriteTime = 0;
 		u32 attributes = 0;
+
+		u32 ownerId = 0; // Last process who write it
 
 		// TODO: Ugly placement of this pointer.
 		// Here to make sure FileMappingEntry is not garbage collecting before process exit callback is called

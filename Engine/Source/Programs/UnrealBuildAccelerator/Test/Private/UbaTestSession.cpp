@@ -938,7 +938,7 @@ namespace uba
 		return RunLocal(logger, testRootDir, WriteFileMap);
 	}
 
-	bool TestFileMapWriteRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	bool TestRemoteFileMapWrite(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		return RunRemote(logger, testRootDir, WriteFileMap);
 	}
@@ -973,7 +973,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestOverlayAccessOrderingRemote(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	bool TestRemoteOverlayAccessOrdering(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		Config c;
 		CHECK_TRUE(RunRemote(logger, testRootDir, c, RunOverlayAccessOrdering, 1));
@@ -981,4 +981,29 @@ namespace uba
 		CHECK_TRUE(RunRemote(logger, testRootDir, c, RunOverlayAccessOrdering, 3));
 		return true;
 	}
+
+	#if PLATFORM_LINUX
+	bool RunSymlinks(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, uintptr_t extraData)
+	{
+		CHECK_TRUE(RunTestApp(logger, workingDir, runProcess, TC("-createSymlink"), nullptr, TC("")));
+		StringBuffer<> newLink(workingDir);
+		newLink.EnsureEndsWithSlash().Append(TCV("new_file"));
+		struct stat st;
+		CHECK_TRUE(lstat(newLink.data, &st) == 0);
+		CHECK_TRUE(S_ISLNK(st.st_mode));
+		return true;
+	}
+
+	bool TestDetouredSymlinks(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		CHECK_TRUE(RunLocal(logger, testRootDir, RunSymlinks));
+		return true;
+	}
+
+	bool TestRemoteDetouredSymlinks(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		CHECK_TRUE(RunRemote(logger, testRootDir, RunSymlinks));
+		return true;
+	}
+	#endif
 }
