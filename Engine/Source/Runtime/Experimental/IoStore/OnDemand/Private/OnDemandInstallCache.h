@@ -65,7 +65,6 @@ struct FOnDemandInstallCacheConfig
 {
 	TArray<FOnDemandInstallCasConfig> CasConfig;
 
-	FString RootDirectory;
 	FString IndexedCacheStorageName;
 	uint64	JournalMaxSize	= 2ull << 20;
 	bool	bDropCache		= false;
@@ -74,6 +73,7 @@ struct FOnDemandInstallCacheConfig
 TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 	FOnDemandIoStore& IoStore,
 	const FOnDemandInstallCacheConfig& Config,
+	FString RootDirectory,
 	class FDiskCacheGovernor& Governor);
 
 } // namespace UE::IoStore
