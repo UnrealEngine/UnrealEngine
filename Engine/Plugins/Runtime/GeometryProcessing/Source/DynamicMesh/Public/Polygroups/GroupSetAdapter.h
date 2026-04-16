@@ -83,6 +83,11 @@ public:
 	{
 		check(CheckValidity());
 		
+		AttribValueType DefaultValue = const_cast<TriangleAttributeType*>(InAttribute)->GetDefaultAttributeValue();
+		ValueToID.Emplace(DefaultValue, MaxGroupID);
+		IDToValue.Emplace(MaxGroupID, DefaultValue);
+		MaxGroupID++;
+		
 		for (int32 TriangleID : Mesh->TriangleIndicesItr())
 		{
 			const ValueType Value = TriangleAttribute->GetValue(TriangleID);
@@ -143,8 +148,9 @@ public:
 		check(CheckValidity());
 	
 		AttribValueType DefaultValue = InAttribute->GetDefaultAttributeValue();
-		ValueToID.Emplace(DefaultValue, INDEX_NONE);
-		IDToValue.Emplace(INDEX_NONE, DefaultValue);
+		ValueToID.Emplace(DefaultValue, MaxGroupID);
+		IDToValue.Emplace(MaxGroupID, DefaultValue);
+		MaxGroupID++;
 		
 		for (int32 TriangleID : Mesh->TriangleIndicesItr())
 		{
