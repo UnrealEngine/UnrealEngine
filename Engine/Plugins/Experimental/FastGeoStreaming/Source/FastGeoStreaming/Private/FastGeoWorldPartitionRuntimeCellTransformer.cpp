@@ -1154,6 +1154,39 @@ FFastGeoTransformResult UFastGeoWorldPartitionRuntimeCellTransformer::CanTransfo
 		}
 	}
 
+	// Reject transformation when a decal has bDestroyOwnerAfterFade and there are
+	// other non-discardable components. FastGeo has no concept of source actor grouping
+	// and cannot cascade destruction to sibling components when the decal fade completes.
+	// Also check rejected decals: if the original actor self-destructs after fade,
+	// any FastGeo components from the same actor would be orphaned.
+	{
+		const int32 NonDiscardableCount = TransformResults[EnumToIndex(EFastGeoTransform::Allow)].Num() + TransformResults[EnumToIndex(EFastGeoTransform::Reject)].Num();
+		if (NonDiscardableCount > 1)
+		{
+			auto HasDestroyAfterFadeDecal = [](const TArray<UActorComponent*>& Components, UActorComponent*& OutComponent)
+			{
+				for (UActorComponent* Component : Components)
+				{
+					if (UDecalComponent* DecalComp = Cast<UDecalComponent>(Component))
+					{
+						if (DecalComp->bDestroyOwnerAfterFade && (DecalComp->GetFadeDuration() > 0.0f || DecalComp->GetFadeStartDelay() > 0.0f))
+						{
+							OutComponent = Component;
+							return true;
+						}
+					}
+				}
+				return false;
+			};
+
+			UActorComponent* FadingDecal = nullptr;
+			if (HasDestroyAfterFadeDecal(TransformResults[EnumToIndex(EFastGeoTransform::Allow)], FadingDecal) || HasDestroyAfterFadeDecal(TransformResults[EnumToIndex(EFastGeoTransform::Reject)], FadingDecal))
+			{
+				return { EFastGeoTransform::Reject, [InActor, FadingDecal] { return FString::Printf(TEXT("Actor %s has component %s with bDestroyOwnerAfterFade which cannot cascade destruction to sibling components"), *InActor->GetName(), *FastGeo::GetComponentShortName(FadingDecal)); } };
+			}
+		}
+	}
+
 	// BP actors can't be partially transformed (rerun CS will be called in PIE when registering
 	// the component and also called when registering components during cook/save of the level).
 	if (UBlueprint::GetBlueprintFromClass(InActor->GetClass()) && !bOutIsActorFullyTransformable)

@@ -26,8 +26,10 @@ FFastGeoDecalComponent::FFastGeoDecalComponent(int32 InComponentIndex, FFastGeoE
 FFastGeoDecalComponent::FFastGeoDecalComponent(const FFastGeoDecalComponent& Other)
 	: Super(Other)
 	, DecalSize(Other.DecalSize)
-	, bIsVisible(Other.bIsVisible)
 	, SceneProxyDesc(Other.SceneProxyDesc)
+	, bIsVisible(Other.bIsVisible)
+	, bDestroyOwnerAfterFade(Other.bDestroyOwnerAfterFade)
+	, bFadeCompleted(false)
 	, SceneProxy(nullptr)
 {
 }
@@ -41,6 +43,7 @@ void FFastGeoDecalComponent::InitializeFromComponent(UActorComponent* Component)
 	SceneProxyDesc = FDeferredDecalSceneProxyDesc(DecalComponent);
 	DecalSize = DecalComponent->DecalSize;
 	bIsVisible = SceneProxyDesc.bDrawInGame;
+	bDestroyOwnerAfterFade = DecalComponent->bDestroyOwnerAfterFade;
 	check(SceneProxyDesc.Bounds == CalcBounds());
 }
 #endif
@@ -59,6 +62,7 @@ void FFastGeoDecalComponent::Serialize(FArchive& Ar)
 
 	Ar << DecalSize;
 	FArchive_Serialize_BitfieldBool(Ar, bIsVisible);
+	FArchive_Serialize_BitfieldBool(Ar, bDestroyOwnerAfterFade);
 
 	// Serialize persistent data from FDeferredDecalSceneProxyDesc
 	Ar << SceneProxyDesc.DecalMaterial;
@@ -101,7 +105,7 @@ void FFastGeoDecalComponent::UpdateVisibilityInternal()
 
 bool FFastGeoDecalComponent::ShouldComponentAddToRenderScene() const
 {
-	return Super::ShouldComponentAddToRenderScene() && SceneProxyDesc.bDrawInGame;
+	return Super::ShouldComponentAddToRenderScene() && SceneProxyDesc.bDrawInGame && !bFadeCompleted;
 }
 
 void FFastGeoDecalComponent::CreateRenderState(FRegisterComponentContext* Context)
@@ -241,6 +245,10 @@ void FFastGeoDecalComponent::SetLifeSpan(const float InLifeSpan)
 		{
 			if (FFastGeoDecalComponent* DecalComponent = Component.TryGetRegistered<FFastGeoDecalComponent>())
 			{
+				if (DecalComponent->bDestroyOwnerAfterFade)
+				{
+					DecalComponent->bFadeCompleted = true;
+				}
 				DecalComponent->DestroyRenderState(nullptr);
 			}
 		}), InLifeSpan, false);
