@@ -268,7 +268,7 @@ namespace Metasound::Editor
 				}
 
 				// Get brush 
-				const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+				const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 				Brush = EditorModule.GetIconBrush(DataTypeName, bIsConstructorPin);
 			}
 			else

@@ -29,6 +29,7 @@
 #include "AudioControlBusMixTrackEditor.h"
 
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
+#include "IMetaSoundGraphPanelPinFactory.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundEditorModule.h"
 #endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
@@ -121,11 +122,12 @@ void FAudioModulationEditorModule::StartupModule()
 	{
 		using namespace Metasound;
 		using namespace Metasound::Editor;
-		IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
-		MetaSoundEditorModule.RegisterPinType("Modulator");
-		MetaSoundEditorModule.RegisterPinType(CreateArrayTypeNameFromElementTypeName("Modulator"));
-		MetaSoundEditorModule.RegisterPinType("ModulationParameter");
-		MetaSoundEditorModule.RegisterPinType(CreateArrayTypeNameFromElementTypeName("ModulationParameter"));
+		IMetasoundEditorModule& Module = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+		TSharedRef<IMetaSoundGraphPanelPinFactory> PinFactory = Module.GetGraphPanelPinFactory();
+		PinFactory->RegisterPin("Modulator");
+		PinFactory->RegisterPin(CreateArrayTypeNameFromElementTypeName("Modulator"));
+		PinFactory->RegisterPin("ModulationParameter");
+		PinFactory->RegisterPin(CreateArrayTypeNameFromElementTypeName("ModulationParameter"));
 	}
 #endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
 
@@ -194,6 +196,20 @@ void FAudioModulationEditorModule::ShutdownModule()
 	FModPatchCurveEditorModel::ModPatchViewId = ECurveEditorViewID::Invalid;
 
 	FSlateStyleRegistry::UnRegisterSlateStyle(*StyleSet.Get());
+
+#if WITH_AUDIOMODULATION_METASOUND_SUPPORT
+	if (FModuleManager::Get().IsModuleLoaded(Metasound::Editor::IMetasoundEditorModule::ModuleName))
+	{
+		using namespace Metasound;
+		using namespace Metasound::Editor;
+		IMetasoundEditorModule& Module = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+		TSharedRef<IMetaSoundGraphPanelPinFactory> PinFactory = Module.GetGraphPanelPinFactory();
+		PinFactory->UnregisterPin("Modulator");
+		PinFactory->UnregisterPin(CreateArrayTypeNameFromElementTypeName("Modulator"));
+		PinFactory->UnregisterPin("ModulationParameter");
+		PinFactory->UnregisterPin(CreateArrayTypeNameFromElementTypeName("ModulationParameter"));
+	}
+#endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
 
 #if WITH_EDITOR
 	if (GIsEditor)
