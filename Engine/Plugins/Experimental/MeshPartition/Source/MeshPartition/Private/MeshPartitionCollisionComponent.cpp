@@ -154,6 +154,7 @@ void UMeshPartitionCollisionComponent::RebuildPhysicalMaterialData()
 		// it is solely a workaround to pass physical materials to the physics bodyinstance
 		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(nullptr, this);
 		MID->PhysMaterial = CollisionData->PhysicalMaterials[Idx];
+		MID->bOverridePhysMaterial = true;
 		PhysicsOnlyMaterials.Add(MID);
 	}
 
