@@ -247,6 +247,7 @@ ETmvMediaDecoderResult FApvMediaTmvDecoder::Decode(ITmvMediaDecoderAccessUnit& I
 		}
 	}
 	return ETmvMediaDecoderResult::Success;
-#endif	
+#else
 	return ETmvMediaDecoderResult::Fail;
+#endif
 }

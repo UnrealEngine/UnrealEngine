@@ -1036,52 +1036,42 @@ void EnumerateSubresources(FD3D12Resource* Resource, const FRHITransitionInfo& I
 	}
 }
 
-static
-std::tuple<FD3D12Resource*,FD3D12Texture*> GetResourceAndTexture(FD3D12CommandContext& Context, const FRHITransitionInfo& Info)
+static std::tuple<FD3D12Resource*,FD3D12Texture*> GetResourceAndTexture(FD3D12CommandContext& Context, const FRHITransitionInfo& Info)
 {
 	switch (Info.Type)
 	{
 	case FRHITransitionInfo::EType::UAV:
-	{
-		FD3D12UnorderedAccessView* UAV = Context.RetrieveObject<FD3D12UnorderedAccessView_RHI>(Info.UAV);
-		check(UAV);
-		if (UAV)
+		if (FD3D12UnorderedAccessView* UAV = Context.RetrieveObject<FD3D12UnorderedAccessView_RHI>(Info.UAV))
 		{
 			return { UAV->GetResource(), nullptr };
 		}
-		return { nullptr, nullptr };
-	}
-	case FRHITransitionInfo::EType::Buffer:
-	{
-		// Resource may be null if this is a multi-GPU resource not present on the current GPU
-		FD3D12Buffer* Buffer = Context.RetrieveObject<FD3D12Buffer>(Info.Buffer);
 
-		if (Buffer)
+		checkNoEntry();
+		return { nullptr, nullptr };
+
+	case FRHITransitionInfo::EType::Buffer:
+		// Resource may be null if this is a multi-GPU resource not present on the current GPU
+		if (FD3D12Buffer* Buffer = Context.RetrieveObject<FD3D12Buffer>(Info.Buffer))
 		{
 			return { Buffer->GetResource(), nullptr };
 		}
 		return { nullptr, nullptr };
-	}
-	case FRHITransitionInfo::EType::Texture:
-	{
-		// Resource may be null if this is a multi-GPU resource not present on the current GPU
-		FD3D12Texture* Texture = Context.RetrieveTexture(Info.Texture);
 
-		if (Texture)
+	case FRHITransitionInfo::EType::Texture:
+		// Resource may be null if this is a multi-GPU resource not present on the current GPU
+		if (FD3D12Texture* Texture = Context.RetrieveTexture(Info.Texture))
 		{
 			return { Texture->GetResource(), Texture };
 		}
 		return { nullptr, nullptr };
-	}
+
 	case FRHITransitionInfo::EType::BVH:
-	{
 		// Nothing special required for BVH transitions - handled inside d3d12 raytracing directly via UAV barriers and don't need explicit state changes
 		return { nullptr, nullptr };
-	}
+
 	default:
 		checkNoEntry();
 		return { nullptr, nullptr };
-		break;
 	}
 }
 

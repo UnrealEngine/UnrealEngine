@@ -332,7 +332,6 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 
 					return FExrImgMediaReader::ReadFrame(ConverterParams.FrameId, InMipTiles, OutFrame);
 				}
-				break;
 			case FExrImgMediaReader::Cancelled:
 				// Abort further reading
 				return false;

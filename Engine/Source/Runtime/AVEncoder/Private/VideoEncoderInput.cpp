@@ -251,9 +251,9 @@ namespace AVEncoder
 
 		CollectAvailableEncoders();
 		return true;
-
-#endif
+#else
 		return false;
+#endif
 	}
 
 	bool FVideoEncoderInputImpl::SetupForD3D11Shared(void* InApplicationD3DDevice)
@@ -303,9 +303,9 @@ namespace AVEncoder
 
 		CollectAvailableEncoders();
 		return true;
-
-#endif
+#else
 		return false;
+#endif
 	}
 
 	bool FVideoEncoderInputImpl::SetupForD3D12(void* InApplicationD3DDevice)
@@ -342,10 +342,9 @@ namespace AVEncoder
 
 		CollectAvailableEncoders();
 		return true;
-
-#endif
-
+#else
 		return false;
+#endif
 	}
 
 	bool FVideoEncoderInputImpl::SetupForD3D12Shared(void* InApplicationD3DDevice)
@@ -404,10 +403,9 @@ namespace AVEncoder
 
 		CollectAvailableEncoders();
 		return true;
-
-#endif
-
+#else
 		return false;
+#endif
 	}
 
 
