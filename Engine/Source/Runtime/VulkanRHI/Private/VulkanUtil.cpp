@@ -393,6 +393,7 @@ namespace VulkanRHI
 		static FCriticalSection CrashCritSec;
 
 		bool bDumpMemory = false;
+		bool bIsGPUCrashed = false;
 		FString ErrorString;
 		switch (Result)
 		{
@@ -406,7 +407,7 @@ namespace VulkanRHI
 		VKERRORCASE(VK_ERROR_OUT_OF_DEVICE_MEMORY); bDumpMemory = true; break;
 		VKERRORCASE(VK_ERROR_INITIALIZATION_FAILED); break;
 		VKERRORCASE(VK_ERROR_DEVICE_LOST); 
-			GIsGPUCrashed = true; 
+			bIsGPUCrashed = true;
 #if PLATFORM_ANDROID
 			FAndroidStats::LogGPUStats();
 #endif
@@ -438,7 +439,7 @@ namespace VulkanRHI
 		FString Message = FString::Printf(TEXT("%s failed, VkResult=%d\n at %s:%u \n with error %s"), ANSI_TO_TCHAR(VkFunction), (int32)Result, ANSI_TO_TCHAR(Filename), Line, *ErrorString);
 #define VULKAN_PRINT_ERROR_MSG(Verbosity) UE_LOGF(LogVulkanRHI, Verbosity, "%ls", *Message)
 
-		if (GIsGPUCrashed)
+		if (bIsGPUCrashed)
 		{
 			if (GVulkanRHI->IsInInterruptThread())
 			{
@@ -676,6 +677,8 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 
 void FVulkanDynamicRHI::TerminateOnGPUCrash(const TCHAR* Message)
 {
+	GIsGPUCrashed = true;
+
 	DumpCrashMarkers();
 
 	// Make sure we wait on the Aftermath crash dump before we crash.
