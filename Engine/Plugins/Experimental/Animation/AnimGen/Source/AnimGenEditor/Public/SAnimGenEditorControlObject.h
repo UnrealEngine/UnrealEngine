@@ -14,14 +14,18 @@ namespace UE::AnimGen::Editor
 		Invalid = 0,
 		Null = 1,
 		Continuous = 2,
-		NamedDiscreteExclusive = 3,
-		NamedDiscreteInclusive = 4,
-		And = 5,
-		OrExclusive = 6,
-		OrInclusive = 7,
-		Array = 8,
-		Set = 9,
-		Encoding = 10,
+		DiscreteExclusive = 3,
+		DiscreteInclusive = 4,
+		NamedDiscreteExclusive = 5,
+		NamedDiscreteInclusive = 6,
+		And = 7,
+		OrExclusive = 8,
+		OrInclusive = 9,
+		Array = 10,
+		Set = 11,
+		Encoding = 12,
+		Sparse = 13,
+		NamedSparse = 14,
 	};
 
 	struct FControlObjectTreeElement
@@ -30,8 +34,9 @@ namespace UE::AnimGen::Editor
 		FName Tag = NAME_None;
 		FName Name = NAME_None;
 		TArray<TSharedPtr<FControlObjectTreeElement>> Children;
+		TArray<int32> DiscreteValues;
 		TArray<float> ContinuousValues;
-		TArray<FName> DiscreteValues;
+		TArray<FName> NamedValues;
 		bool bIsExpanded = true;
 		FLinearColor Color = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 	};

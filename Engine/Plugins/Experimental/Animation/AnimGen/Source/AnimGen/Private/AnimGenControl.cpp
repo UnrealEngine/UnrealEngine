@@ -1243,6 +1243,56 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifySetControl(FAnimGenControl
 	}
 }
 
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyNamedSparseControl(FAnimGenControlSchema& Schema, const TArray<FName>& ElementNames, const FName Tag)
+{
+	return SpecifyNamedSparseControlFromArrayView(Schema, ElementNames, Tag);
+}
+
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyNamedSparseControlFromArrayView(FAnimGenControlSchema& Schema, const TArrayView<const FName> ElementNames, const FName Tag)
+{
+	if (!Schema.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "SpecifyNamedSparseControlFromArrayView: Invalid Control Schema.");
+		return FAnimGenControlSchemaElement();
+	}
+
+	if (UE::AnimGen::Control::Private::ContainsDuplicates(ElementNames))
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "SpecifyNamedSparseControlFromArrayView: Element Names contain duplicates.");
+		return FAnimGenControlSchemaElement();
+	}
+
+	{
+		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		return { Schema.ObservationSchema->Schema.CreateNamedSparse({ ElementNames }, Tag) };
+	}
+}
+
+FAnimGenControlSchemaElement UAnimGenControls::SpecifySparseControl(FAnimGenControlSchema& Schema, const int32 Size, const FName Tag)
+{
+	if (!Schema.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "SpecifySparseControl: Invalid Control Schema.");
+		return FAnimGenControlSchemaElement();
+	}
+
+	if (Size < 0)
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "SpecifySparseControl: Invalid Discrete Control Size '{Size}'.", Size);
+		return FAnimGenControlSchemaElement();
+	}
+
+	if (Size == 0)
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Warning, "SpecifySparseControl: Specifying zero-sized Discrete Control.");
+	}
+
+	{
+		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
+		return { Schema.ObservationSchema->Schema.CreateSparse({ Size }, Tag) };
+	}
+}
+
 FAnimGenControlSchemaElement UAnimGenControls::SpecifyPairControl(FAnimGenControlSchema& Schema, const FAnimGenControlSchemaElement Element0, const FAnimGenControlSchemaElement Element1, const FName Tag)
 {
 	return SpecifyStructControlFromArrayViews(Schema, { TEXT("Key"), TEXT("Value") }, { Element0, Element1 }, Tag);
@@ -1566,15 +1616,15 @@ FAnimGenControlObjectElement UAnimGenControls::MakeInclusiveDiscreteControl(FAni
 
 FAnimGenControlObjectElement UAnimGenControls::MakeInclusiveDiscreteControlFromArrayView(FAnimGenControlObject& Object, const TArrayView<const int32> DiscreteIndices, const FName Tag)
 {
-	if (UE::AnimGen::Control::Private::ContainsDuplicates(DiscreteIndices))
-	{
-		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "MakeInclusiveDiscreteControlFromArrayView: Indices contain duplicates.");
-		return FAnimGenControlObjectElement();
-	}
-
 	if (!Object.IsValid())
 	{
 		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "MakeInclusiveDiscreteControlFromArrayView: Invalid Control Object.");
+		return FAnimGenControlObjectElement();
+	}
+
+	if (UE::AnimGen::Control::Private::ContainsDuplicates(DiscreteIndices))
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "MakeInclusiveDiscreteControlFromArrayView: Indices contain duplicates.");
 		return FAnimGenControlObjectElement();
 	}
 
@@ -1855,6 +1905,68 @@ FAnimGenControlObjectElement UAnimGenControls::MakeSetControlFromArrayView(FAnim
 		}
 
 		return { Object.ObservationObject->Object.CreateSet({ SubElements }, Tag) };
+	}
+}
+
+FAnimGenControlObjectElement UAnimGenControls::MakeNamedSparseControl(FAnimGenControlObject& Object, const TArray<FName>& ElementNames, const TArray<float>& ElementValues, const FName Tag)
+{
+	return MakeNamedSparseControlFromArrayView(Object, ElementNames, ElementValues, Tag);
+}
+
+FAnimGenControlObjectElement UAnimGenControls::MakeNamedSparseControlFromArrayView(FAnimGenControlObject& Object, const TArrayView<const FName> ElementNames, const TArrayView<const float> ElementValues, const FName Tag)
+{
+	if (!Object.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "MakeNamedSparseControlFromArrayView: Invalid Control Object.");
+		return FAnimGenControlObjectElement();
+	}
+
+	if (ElementNames.Num() != ElementValues.Num())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "MakeSparseControlFromArrayView: ElementNames must be the same size as ElementValues. Got {Indices} and {Values}.", ElementNames.Num(), ElementValues.Num());
+		return FAnimGenControlObjectElement();
+	}
+
+	if (UE::AnimGen::Control::Private::ContainsDuplicates(ElementNames))
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "MakeNamedSparseControlFromArrayView: Element Names contain duplicates.");
+		return FAnimGenControlObjectElement();
+	}
+
+	{
+		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		return { Object.ObservationObject->Object.CreateNamedSparse({ ElementNames, ElementValues }, Tag) };
+	}
+}
+
+FAnimGenControlObjectElement UAnimGenControls::MakeSparseControl(FAnimGenControlObject& Object, const TArray<int32>& Indices, const TArray<float>& Values, const FName Tag)
+{
+	return MakeSparseControlFromArrayView(Object, Indices, Values, Tag);
+}
+
+FAnimGenControlObjectElement UAnimGenControls::MakeSparseControlFromArrayView(FAnimGenControlObject& Object, const TArrayView<const int32> Indices, const TArrayView<const float> Values, const FName Tag)
+{
+	if (!Object.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "MakeSparseControlFromArrayView: Invalid Control Object.");
+		return FAnimGenControlObjectElement();
+	}
+
+	if (UE::AnimGen::Control::Private::ContainsDuplicates(Indices))
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "MakeSparseControlFromArrayView: Indices contain duplicates.");
+		return FAnimGenControlObjectElement();
+	}
+
+	if (Indices.Num() != Values.Num())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "MakeSparseControlFromArrayView: Indices must be the same size as Values. Got {Indices} and {Values}.", Indices.Num(), Values.Num());
+		return FAnimGenControlObjectElement();
+	}
+
+	{
+		FWriteScopeLock ObjectLock(Object.ObservationObject->Lock);
+		return { Object.ObservationObject->Object.CreateSparse({ Indices, Values }, Tag) };
 	}
 }
 
@@ -3602,6 +3714,244 @@ bool UAnimGenControls::GetSetControlToArrayView(TArrayView<FAnimGenControlObject
 			OutElements[ElementIdx] = { Parameters.Elements[ElementIdx] };
 		}
 
+		return true;
+	}
+}
+
+bool UAnimGenControls::GetNamedSparseControlNum(int32& OutNum, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag)
+{
+	if (!Object.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetNamedSparseControlNum: Invalid Control Object.");
+		OutNum = 0;
+		return false;
+	}
+
+	{
+		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+
+		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetNamedSparseControlNum: Invalid Control Object Element.");
+			OutNum = 0;
+			return false;
+		}
+
+		if (Object.ObservationObject->Object.GetTag(Element.ObjectElement) != Tag)
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Warning, "GetNamedSparseControlNum: Control tag does not match. Control is '{ControlTag}' but asked for '{AskTag}'.", *Object.ObservationObject->Object.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		}
+
+		if (Object.ObservationObject->Object.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::NamedSparse)
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetNamedSparseControlNum: Control '{ControlName}' type does not match. Control is '{ControlType}' but asked for '{AskType}'.",
+				*Object.ObservationObject->Object.GetTag(Element.ObjectElement).ToString(),
+				UE::AnimGen::Control::Private::GetObservationTypeString(Object.ObservationObject->Object.GetType(Element.ObjectElement)),
+				UE::AnimGen::Control::Private::GetObservationTypeString(UE::Learning::Observation::EType::NamedSparse));
+			OutNum = 0;
+			return false;
+		}
+
+		OutNum = Object.ObservationObject->Object.GetNamedSparse(Element.ObjectElement).ElementNames.Num();
+		return true;
+	}
+}
+
+bool UAnimGenControls::GetNamedSparseControl(TArray<FName>& OutElements, TArray<float>& OutElementValues, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag)
+{
+	int32 OutElementNum = 0;
+	if (!GetNamedSparseControlNum(OutElementNum, Object, Element, Tag))
+	{
+		OutElements.Empty();
+		OutElementValues.Empty();
+		return false;
+	}
+
+	OutElements.SetNumUninitialized(OutElementNum);
+	OutElementValues.SetNumUninitialized(OutElementNum);
+
+	if (!GetNamedSparseControlToArrayView(OutElements, OutElementValues, Object, Element, Tag))
+	{
+		OutElements.Empty();
+		OutElementValues.Empty();
+		return false;
+	}
+
+	return true;
+}
+
+bool UAnimGenControls::GetNamedSparseControlToArrayView(TArrayView<FName> OutElements, TArrayView<float> OutElementValues, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag)
+{
+	if (!Object.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetNamedSparseControlToArrayView: Invalid Control Object.");
+		UE::Learning::Array::Set<1, FName>(OutElements, NAME_None);
+		UE::Learning::Array::Zero<1, float>(OutElementValues);
+		return false;
+	}
+
+	{
+		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+
+		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetNamedSparseControlToArrayView: Invalid Control Object Element.");
+			UE::Learning::Array::Set<1, FName>(OutElements, NAME_None);
+			UE::Learning::Array::Zero<1, float>(OutElementValues);
+			return false;
+		}
+
+		if (Object.ObservationObject->Object.GetTag(Element.ObjectElement) != Tag)
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Warning, "GetNamedSparseControlToArrayView: Control tag does not match. Control is '{ControlTag}' but asked for '{AskTag}'.", *Object.ObservationObject->Object.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		}
+
+		if (Object.ObservationObject->Object.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::NamedSparse)
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetNamedSparseControlToArrayView: Control '{ControlName}' type does not match. Control is '{ControlType}' but asked for '{AskType}'.",
+				*Object.ObservationObject->Object.GetTag(Element.ObjectElement).ToString(),
+				UE::AnimGen::Control::Private::GetObservationTypeString(Object.ObservationObject->Object.GetType(Element.ObjectElement)),
+				UE::AnimGen::Control::Private::GetObservationTypeString(UE::Learning::Observation::EType::NamedSparse));
+			UE::Learning::Array::Set<1, FName>(OutElements, NAME_None);
+			UE::Learning::Array::Zero<1, float>(OutElementValues);
+			return false;
+		}
+
+		const TArrayView<const FName> Elements = Object.ObservationObject->Object.GetNamedSparse(Element.ObjectElement).ElementNames;
+		const TArrayView<const float> Values = Object.ObservationObject->Object.GetNamedSparse(Element.ObjectElement).Values;
+
+		if (Elements.Num() != OutElements.Num() ||
+			Values.Num() != OutElementValues.Num())
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetNamedSparseControlToArrayView: Control '{ControlName}' size does not match. Control is '{ControlSize}' values but asked for '{AskSize}' and '{AskSize2}'.",
+				*Object.ObservationObject->Object.GetTag(Element.ObjectElement).ToString(),
+				Elements.Num(), OutElements.Num(), OutElementValues.Num());
+			UE::Learning::Array::Set<1, FName>(OutElements, NAME_None);
+			UE::Learning::Array::Zero<1, float>(OutElementValues);
+			return false;
+		}
+
+		UE::Learning::Array::Copy<1, FName>(OutElements, Elements);
+		UE::Learning::Array::Copy<1, float>(OutElementValues, Values);
+		return true;
+	}
+}
+
+bool UAnimGenControls::GetSparseControlNum(int32& OutNum, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag)
+{
+	if (!Object.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetSparseControlNum: Invalid Control Object.");
+		OutNum = 0;
+		return false;
+	}
+
+	{
+		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+
+		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetSparseControlNum: Invalid Control Object Element.");
+			OutNum = 0;
+			return false;
+		}
+
+		if (Object.ObservationObject->Object.GetTag(Element.ObjectElement) != Tag)
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Warning, "GetSparseControlNum: Control tag does not match. Control is '{ControlTag}' but asked for '{AskTag}'.", *Object.ObservationObject->Object.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		}
+
+		if (Object.ObservationObject->Object.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Sparse)
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetSparseControlNum: Control '{ControlName}' type does not match. Control is '{ControlType}' but asked for '{AskType}'.",
+				*Object.ObservationObject->Object.GetTag(Element.ObjectElement).ToString(),
+				UE::AnimGen::Control::Private::GetObservationTypeString(Object.ObservationObject->Object.GetType(Element.ObjectElement)),
+				UE::AnimGen::Control::Private::GetObservationTypeString(UE::Learning::Observation::EType::Sparse));
+			OutNum = 0;
+			return false;
+		}
+
+		OutNum = Object.ObservationObject->Object.GetSparse(Element.ObjectElement).DiscreteIndices.Num();
+		return true;
+	}
+}
+
+bool UAnimGenControls::GetSparseControl(TArray<int32>& OutIndices, TArray<float>& OutValues, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag)
+{
+	int32 OutIndexNum = 0;
+	if (!GetSparseControlNum(OutIndexNum, Object, Element, Tag))
+	{
+		OutIndices.Empty();
+		OutValues.Empty();
+		return false;
+	}
+
+	OutIndices.SetNumUninitialized(OutIndexNum);
+	OutValues.SetNumUninitialized(OutIndexNum);
+
+	if (!GetSparseControlToArrayView(OutIndices, OutValues, Object, Element, Tag))
+	{
+		OutIndices.Empty();
+		OutValues.Empty();
+		return false;
+	}
+
+	return true;
+}
+
+bool UAnimGenControls::GetSparseControlToArrayView(TArrayView<int32> OutIndices, TArrayView<float> OutValues, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag)
+{
+	if (!Object.IsValid())
+	{
+		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetSparseControlToArrayView: Invalid Control Object.");
+		UE::Learning::Array::Zero<1, int32>(OutIndices);
+		UE::Learning::Array::Zero<1, float>(OutValues);
+		return false;
+	}
+
+	{
+		FReadScopeLock ObjectLock(Object.ObservationObject->Lock);
+
+		if (!Object.ObservationObject->Object.IsValid(Element.ObjectElement))
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetSparseControlToArrayView: Invalid Control Object Element.");
+			UE::Learning::Array::Zero<1, int32>(OutIndices);
+			UE::Learning::Array::Zero<1, float>(OutValues);
+			return false;
+		}
+
+		if (Object.ObservationObject->Object.GetTag(Element.ObjectElement) != Tag)
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Warning, "GetSparseControlToArrayView: Control tag does not match. Control is '{ControlTag}' but asked for '{AskTag}'.", *Object.ObservationObject->Object.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		}
+
+		if (Object.ObservationObject->Object.GetType(Element.ObjectElement) != UE::Learning::Observation::EType::Sparse)
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetSparseControlToArrayView: Control '{ControlName}' type does not match. Control is '{ControlType}' but asked for '{AskType}'.",
+				*Object.ObservationObject->Object.GetTag(Element.ObjectElement).ToString(),
+				UE::AnimGen::Control::Private::GetObservationTypeString(Object.ObservationObject->Object.GetType(Element.ObjectElement)),
+				UE::AnimGen::Control::Private::GetObservationTypeString(UE::Learning::Observation::EType::Sparse));
+			UE::Learning::Array::Zero<1, int32>(OutIndices);
+			UE::Learning::Array::Zero<1, float>(OutValues);
+			return false;
+		}
+
+		const TArrayView<const int32> Indices = Object.ObservationObject->Object.GetSparse(Element.ObjectElement).DiscreteIndices;
+		const TArrayView<const float> Values = Object.ObservationObject->Object.GetSparse(Element.ObjectElement).Values;
+
+		if (Indices.Num() != OutIndices.Num() ||
+			Values.Num() != OutValues.Num())
+		{
+			UE_ANIMGEN_LOG_ONCE(LogAnimGen, Error, "GetSparseControlToArrayView: Control '{ControlName}' size does not match. Control is '{ControlSize}' values but asked for '{AskSize}' and '{AskSize2}'.",
+				*Object.ObservationObject->Object.GetTag(Element.ObjectElement).ToString(),
+				Indices.Num(), OutIndices.Num(), OutValues.Num());
+			UE::Learning::Array::Zero<1, int32>(OutIndices);
+			UE::Learning::Array::Zero<1, float>(OutValues);
+			return false;
+		}
+
+		UE::Learning::Array::Copy<1, int32>(OutIndices, Indices);
+		UE::Learning::Array::Copy<1, float>(OutValues, Values);
 		return true;
 	}
 }
@@ -5721,6 +6071,106 @@ FAnimGenControlSet UAnimGenControls::MakeNamedExclusiveDiscreteControlSetFromAni
 	return MakeNamedExclusiveDiscreteControlSetFromFrameRangesArrayViews(Object, FrameRanges, ElementNames, ElementFrameRanges, DefaultElementName, Tag);
 }
 
+FAnimGenControlSet UAnimGenControls::MakeNamedSparseControlSetFromFrameRanges(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, FAnimDatabaseFrameAttribute>& ElementMap, const FName Tag)
+{
+	TArray<FName, TInlineAllocator<16>> ElementNames;
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<16>> ElementAttributes;
+	for (const TPair<FName, FAnimDatabaseFrameAttribute>& Element : ElementMap)
+	{
+		ElementNames.Add(Element.Key);
+		ElementAttributes.Add(Element.Value);
+	}
+
+	return MakeNamedSparseControlSetFromFrameRangesArrayViews(Object, FrameRanges, ElementNames, ElementAttributes, Tag);
+}
+
+FAnimGenControlSet UAnimGenControls::MakeNamedSparseControlSetFromFrameRangesArrayViews(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const FAnimDatabaseFrameAttribute> ElementFrameValues, const FName Tag)
+{
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimGen, Error, "MakeNamedSparseControlSetFromFrameRangesArrayViews: Invalid Frame Ranges.");
+		return FAnimGenControlSet();
+	}
+
+	const int32 FrameNum = FrameRanges.FrameRangeSet->GetTotalFrameNum();
+
+	if (ElementNames.Num() != ElementFrameValues.Num())
+	{
+		UE_LOGFMT(LogAnimGen, Error, "MakeNamedSparseControlSetFromFrameRangesArrayViews: ElementNames and ElementFrameValues must match in size.");
+		return FAnimGenControlSet();
+	}
+
+	if (UE::AnimGen::Control::Private::ContainsDuplicates(ElementNames))
+	{
+		UE_LOGFMT(LogAnimGen, Error, "MakeNamedSparseControlSetFromFrameRangesArrayViews: Element Names contain duplicates.");
+		return FAnimGenControlSet();
+	}
+
+	const int32 ElementNum = ElementNames.Num();
+
+	for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+	{
+		if (!ElementFrameValues[ElementIdx].IsValid())
+		{
+			UE_LOGFMT(LogAnimGen, Error, "MakeNamedSparseControlSetFromFrameRangesArrayViews: Invalid Frame Ranges.");
+			return FAnimGenControlSet();
+		}
+
+		if (ElementFrameValues[ElementIdx].Type != EAnimDatabaseAttributeType::Float)
+		{
+			UE_LOGFMT(LogAnimGen, Error, "MakeNamedSparseControlSetFromFrameRangesArrayViews: All attributes must be of type Float, got {Type}.", 
+				UAnimDatabaseFrameAttributeLibrary::AttributeTypeNameInternal(ElementFrameValues[ElementIdx].Type));
+			return FAnimGenControlSet();
+		}
+	}
+
+	FAnimGenControlSet ControlSet = MakeEmptyControlSet();
+	ControlSet.Data->Controls.SetNumUninitialized(FrameNum);
+	ControlSet.Data->FrameRangeSet = *FrameRanges.FrameRangeSet;
+
+	TArray<FName, TInlineAllocator<32>> Names;
+	TArray<float, TInlineAllocator<32>> Values;
+	Names.Reserve(ElementNum);
+	Values.Reserve(ElementNum);
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		const int32 RangeNum = FrameRanges.FrameRangeSet->GetEntryRangeNum(EntryIdx);
+
+		for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+		{
+			const int32 RangeStart = FrameRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, RangeIdx);
+			const int32 RangeFrameNum = FrameRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, RangeIdx);
+			const int32 RangeOffset = FrameRanges.FrameRangeSet->GetEntryRangeOffset(EntryIdx, RangeIdx);
+
+			for (int32 RangeFrameIdx = 0; RangeFrameIdx < RangeFrameNum; RangeFrameIdx++)
+			{
+				Names.Reset();
+				Values.Reset();
+				for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+				{
+					int32 ElementEntryIdx = INDEX_NONE, ElementRangeIdx = INDEX_NONE, ElementRangeFrame = INDEX_NONE;
+					if (ElementFrameValues[ElementIdx].FrameAttribute->FrameRangeSet.Find(ElementEntryIdx, ElementRangeIdx, ElementRangeFrame, SequenceIdx, RangeStart + RangeFrameIdx))
+					{
+						const int32 ElementFrame = ElementFrameValues[ElementIdx].FrameAttribute->FrameRangeSet.GetEntryRangeOffset(ElementEntryIdx, ElementRangeIdx) + ElementRangeFrame;
+
+						Names.Add(ElementNames[ElementIdx]);
+						Values.Add(ElementFrameValues[ElementIdx].GetAsFloat(ElementFrame));
+					}
+				}
+
+				ControlSet.Data->Controls[RangeOffset + RangeFrameIdx] = MakeNamedSparseControlFromArrayView(Object, Names, Values, Tag);
+			}
+		}
+	}
+
+	return ControlSet;
+}
+
 FAnimGenControlSet UAnimGenControls::MakeRootLinearVelocityControlSetFromDatabase(UPARAM(ref) FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName Tag)
 {
 	return MakeLinearVelocityControlSet(Object,
@@ -6150,6 +6600,49 @@ bool UAnimGenControls::DrawDebugNamedInclusiveDiscreteControl(const FDebugDrawer
 	for (int32 NameIdx = 0; NameIdx < NameNum; NameIdx++)
 	{
 		String = String.Append(Names[NameIdx].ToString());
+		if (NameIdx != NameNum - 1)
+		{
+			String = String.Append(TEXT(" | "));
+		}
+	}
+
+	FDrawDebugStringSettings Settings;
+	Settings.Height = Scale;
+	Settings.bCenterHorizontally = true;
+	Settings.bCenterVertically = true;
+
+	FDrawDebugLineStyle LineStyle;
+	LineStyle.Color = DrawColor;
+
+	if (Label != NAME_None)
+	{
+		String = Label.ToString() + String;
+	}
+
+	UDrawDebugLibrary::DrawDebugString(Drawer, String, Location, Rotation, LineStyle, true, Settings);
+	return true;
+}
+
+bool UAnimGenControls::DrawDebugNamedSparseControl(const FDebugDrawer& Drawer, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Label, const FVector& Location, const FRotator& Rotation, const float Scale, const FLinearColor DrawColor, const float Thickness, const FName Tag)
+{
+	TArray<FName, TInlineAllocator<32>> Names;
+	TArray<float, TInlineAllocator<32>> Values;
+	int32 NameNum = 0;
+	if (!GetNamedSparseControlNum(NameNum, Object, Element, Tag))
+	{
+		return false;
+	}
+
+	Names.Init(NAME_None, NameNum);
+	Values.Init(0.0f, NameNum);
+	if (!GetNamedSparseControlToArrayView(Names, Values, Object, Element, Tag))
+	{
+		return false;
+	}
+	FString String;
+	for (int32 NameIdx = 0; NameIdx < NameNum; NameIdx++)
+	{
+		String = String.Append(FString::Printf(TEXT("%s: % 7.2f"), *Names[NameIdx].ToString(), Values[NameIdx]));
 		if (NameIdx != NameNum - 1)
 		{
 			String = String.Append(TEXT(" | "));
