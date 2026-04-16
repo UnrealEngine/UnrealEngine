@@ -24,10 +24,14 @@ class SAssemblyMetadataLink : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAssemblyMetadataLink)
+		: _EvaluateTokens(false)
 		{}
 
 		/** Optional value widget to show when unlinked. Only applicable to Metadata Mode */
 		SLATE_DEFAULT_SLOT(FArguments, UnlinkedValueWidget)
+
+		/** Whether to evaluate naming tokens when displaying the linked asset name */
+		SLATE_ARGUMENT(bool, EvaluateTokens)
 
 	SLATE_END_ARGS()
 
@@ -98,4 +102,7 @@ private:
 
 	/** Whether this widget is in Asset Mode (true) or Metadata Mode (false) */
 	bool bIsAssetMode = false;
+
+	/** Whether to evaluate naming tokens when displaying the linked asset name */
+	bool bEvaluateTokens = false;
 };

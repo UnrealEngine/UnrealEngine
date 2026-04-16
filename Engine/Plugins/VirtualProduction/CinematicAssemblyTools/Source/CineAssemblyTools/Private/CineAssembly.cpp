@@ -326,9 +326,9 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 		bIsDataOnly = BaseSchema->bIsDataOnly;
 
 		// Apply the schema's default Level if one is specified
-		if (BaseSchema->DefaultLevel.IsSet())
+		if (BaseSchema->bOverrideDefaultLevel)
 		{
-			Level = BaseSchema->DefaultLevel.GetValue();
+			Level = BaseSchema->DefaultLevel;
 		}
 	}
 }
@@ -399,6 +399,21 @@ void UCineAssembly::RemoveAssociatedAsset(const FGuid& InAssetID)
 	}
 }
 
+UCineAssembly* UCineAssembly::FindSubAssembly(const FGuid& InAssemblyID) const
+{
+	for (UMovieSceneSubSection* SubSection : SubAssemblies)
+	{
+		if (UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSection ? SubSection->GetSequence() : nullptr))
+		{
+			if (SubAssembly->GetAssemblyGuid() == InAssemblyID)
+			{
+				return SubAssembly;
+			}
+		}
+	}
+	return nullptr;
+}
+
 void UCineAssembly::ValidateMetadataLinks()
 {
 	if (MetadataLinks.IsEmpty())
@@ -442,10 +457,11 @@ void UCineAssembly::ValidateMetadataLinks()
 
 	// Gather valid metadata keys from the schema
 	TSet<FString> ValidKeys;
-	for (const FAssemblyMetadataDesc& MetadataDesc : Schema->AssemblyMetadata)
+	Schema->ForEachMetadataDesc([&ValidKeys](const FAssemblyMetadataDesc& MetadataDesc)
 	{
 		ValidKeys.Add(MetadataDesc.Key);
-	}
+		return true;
+	});
 
 	// Remove entries with stale keys or stale GUIDs
 	for (auto It = MetadataLinks.CreateIterator(); It; ++It)

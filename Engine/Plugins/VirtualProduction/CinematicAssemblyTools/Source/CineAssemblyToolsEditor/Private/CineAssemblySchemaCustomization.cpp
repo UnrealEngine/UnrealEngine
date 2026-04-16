@@ -5,11 +5,14 @@
 #include "Algo/Contains.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
+#include "CineAssembly.h"
 #include "CineAssemblySchema.h"
 #include "CineAssemblyToolsStyle.h"
 #include "DetailLayoutBuilder.h"
+#include "Engine/World.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SNamingTokensEditableTextBox.h"
+#include "UI/SAssemblyMetadataLink.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblySchemaCustomization"
@@ -105,6 +108,39 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 						CustomizedSchema->DefaultAssemblyName = InText.ToString();
 					})
 				.OnValidateTokenizedText_Raw(this, &FCineAssemblySchemaCustomization::ValidateDefaultAssemblyName)
+		];
+
+	// Customize the DefaultLevel property to wrap it in a metadata link widget
+	IDetailCategoryBuilder& AssemblyDefaultsCategory = DetailBuilder.EditCategory("Assembly Defaults");
+	TSharedRef<IPropertyHandle> DefaultLevelHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, DefaultLevel));
+	IDetailPropertyRow& DefaultLevelRow = AssemblyDefaultsCategory.AddProperty(DefaultLevelHandle);
+
+	const FString LevelKey = GET_MEMBER_NAME_CHECKED(UCineAssembly, Level).ToString();
+
+	DefaultLevelRow.CustomWidget()
+		.NameContent()
+		[
+			DefaultLevelHandle->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		.HAlign(HAlign_Fill)
+		[
+			SNew(SAssemblyMetadataLink, CustomizedSchema->TemplateSequence, LevelKey)
+			[
+				SNew(SObjectPropertyEntryBox)
+					.AllowedClass(UWorld::StaticClass())
+					.ThumbnailPool(DetailBuilder.GetThumbnailPool())
+					.AllowCreate(false)
+					.ObjectPath_Lambda([this]()
+						{
+							return CustomizedSchema->DefaultLevel.ToString();
+						})
+					.OnObjectChanged_Lambda([this](const FAssetData& InAssetData)
+						{
+							CustomizedSchema->Modify();
+							CustomizedSchema->SetDefaultLevel(TSoftObjectPtr<UWorld>(InAssetData.GetSoftObjectPath()));
+						})
+			]
 		];
 }
 

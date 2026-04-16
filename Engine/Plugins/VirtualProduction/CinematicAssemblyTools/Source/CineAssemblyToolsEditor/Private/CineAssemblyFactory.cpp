@@ -7,6 +7,7 @@
 #include "AssetViewUtils.h"
 #include "AssetToolsModule.h"
 #include "CineAssemblyNamingTokens.h"
+#include "CineAssemblySchema.h"
 #include "CineAssemblyToolsAnalytics.h"
 #include "ContentBrowserModule.h"
 #include "Framework/Application/SlateApplication.h"
@@ -39,9 +40,11 @@ namespace UE::CineAssemblyTools::Private
 		return nullptr;
 	}
 
-	/** Set the value of metadata fields that are linked to the input Assembly's AssociatedAssets and SubAssemblies */
+	/** Find the AssociatedAsset or SubAssembly linked to each metadata field, and use them to set the matching CineAssembly property or metadata values */
 	void PopulateLinkedMetadata(UCineAssembly* Assembly)
 	{
+		const UCineAssemblySchema* Schema = Assembly->GetSchema();
+
 		for (const TPair<FString, FGuid>& MetadataLink : Assembly->MetadataLinks)
 		{
 			if (!MetadataLink.Value.IsValid())
@@ -49,27 +52,38 @@ namespace UE::CineAssemblyTools::Private
 				continue;
 			}
 
-			// Check the AssociatedAssets for an asset matching the linked ID
+			// Find the linked AssociatedAsset or SubAssembly
+			UObject* LinkedAsset = nullptr;
 			if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, MetadataLink.Value, &FAssemblyAssociatedAssetDesc::AssetID))
 			{
-				if (UObject* CreatedAsset = AssetDesc->CreatedAsset.Get())
-				{
-					Assembly->SetMetadataAsString(MetadataLink.Key, CreatedAsset->GetPathName());
-				}
+				LinkedAsset = AssetDesc->CreatedAsset.Get();
+			}
+			else
+			{
+				LinkedAsset = Assembly->FindSubAssembly(MetadataLink.Value);
+			}
+
+			if (!LinkedAsset)
+			{
 				continue;
 			}
 
-			// Check the SubAssemblies for an assembly matching the linked ID
-			for (UMovieSceneSubSection* SubSection : Assembly->SubAssemblies)
+			// If the metadata key refers to a CineAssembly property, set that property directly. Otherwise, add this as metadata on the assembly
+			if (Schema && Algo::FindBy(Schema->GetAssemblyPropertyMetadata(), MetadataLink.Key, &FAssemblyMetadataDesc::Key))
 			{
-				if (UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSection ? SubSection->GetSequence() : nullptr))
+				const FName PropertyName(*MetadataLink.Key);
+				if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssembly, Level))
 				{
-					if (SubAssembly->GetAssemblyGuid() == MetadataLink.Value)
-					{
-						Assembly->SetMetadataAsString(MetadataLink.Key, SubAssembly->GetPathName());
-						break;
-					}
+					Assembly->Level = FSoftObjectPath(LinkedAsset);
 				}
+				else
+				{
+					ensureMsgf(false, TEXT("Unhandled linkable CineAssembly property: %s"), *MetadataLink.Key);
+				}
+			}
+			else
+			{
+				Assembly->SetMetadataAsString(MetadataLink.Key, LinkedAsset->GetPathName());
 			}
 		}
 	}

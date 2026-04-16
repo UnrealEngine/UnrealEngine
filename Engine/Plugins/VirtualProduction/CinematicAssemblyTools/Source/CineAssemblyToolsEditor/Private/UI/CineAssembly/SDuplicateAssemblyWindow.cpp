@@ -359,9 +359,24 @@ void SDuplicateAssemblyWindow::PopulateSubsequenceTreeRecursive(UMovieSceneSeque
 					// Pre-duplicate this SubAssembly such that it can be configured by the user before assets are created
 					// If the user chooses to duplicate this, a valid asset will be created by the asset Factory
 					// Otherwise, the original SubSequence will be restored and this duplicate will be thrown out
+					UCineAssembly* OriginalSubAssembly = Cast<UCineAssembly>(Subsequence);
 					UCineAssembly* DuplicateSubAssembly = Cast<UCineAssembly>(StaticDuplicateObject(Subsequence, GetTransientPackage(), NAME_None, RF_Transient));
 
 					DuplicateSubAssembly->ParentAssembly = OwningAssembly;
+
+					// Remap MetadataLinks entries from the original SubAssembly's GUID to the duplicate's new GUID
+					if (OriginalSubAssembly)
+					{
+						const FGuid OriginalGuid = OriginalSubAssembly->GetAssemblyGuid();
+						const FGuid DuplicateGuid = DuplicateSubAssembly->GetAssemblyGuid();
+						for (TPair<FString, FGuid>& MetadataLink : OwningAssembly->MetadataLinks)
+						{
+							if (MetadataLink.Value == OriginalGuid)
+							{
+								MetadataLink.Value = DuplicateGuid;
+							}
+						}
+					}
 
 					FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubAssembly);
 
