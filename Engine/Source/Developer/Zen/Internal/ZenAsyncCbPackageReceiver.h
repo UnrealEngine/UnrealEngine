@@ -2,10 +2,6 @@
 
 #pragma once
 
-#include "Experimental/ZenGlobals.h"
-
-#if UE_WITH_ZEN
-
 #include "Containers/StringFwd.h"
 #include "Http/HttpClient.h"
 #include "Serialization/CompactBinaryPackage.h"
@@ -56,5 +52,3 @@ protected:
 };
 
 } // namespace UE::Zen
-
-#endif // UE_WITH_ZEN

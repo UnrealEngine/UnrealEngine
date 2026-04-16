@@ -174,9 +174,7 @@ FZenStoreWriter::FZenStoreWriter(
 
 	HttpClient = MakeUnique<UE::FZenStoreHttpClient>();
 
-#if UE_WITH_ZEN
 	IsLocalConnection = HttpClient->GetZenServiceInstance().IsServiceRunningLocally();
-#endif
 
 	FString RootDir = FPaths::RootDir();
 	FString EngineDir = FPaths::EngineDir();
@@ -433,12 +431,10 @@ void FZenStoreWriter::WriteProjectStoreFile()
 	uint16 ServicePort = 8558;
 	FString HostAuthJson;
 	Zen::FZenProjectStoreWriter ProjectStoreWriter(*GetProjectStorePath());
-#if UE_WITH_ZEN
 	const Zen::FZenServiceInstance& ZenServiceInstance = HttpClient->GetZenServiceInstance();
 	ServiceHostName = ZenServiceInstance.GetEndpoint().GetName();
 	ServicePort = ZenServiceInstance.GetEndpoint().GetPort();
 	Zen::GetLocalServiceHostAuth(HostAuthJson);
-#endif
 	ProjectStoreWriter.Write(ServiceHostName, ServicePort, HostAuthJson, IsLocalConnection, *ProjectId, *OplogId, TargetPlatformFName);
 }
 

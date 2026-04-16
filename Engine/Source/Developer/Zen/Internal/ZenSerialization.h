@@ -3,9 +3,6 @@
 #pragma once
 
 #include "Experimental/ZenServerInterface.h"
-
-#if UE_WITH_ZEN
-
 #include "Memory/SharedBuffer.h"
 #include "Serialization/CompactBinary.h"
 
@@ -40,5 +37,3 @@ ZEN_API bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAlloca
 }
 
 } // namespace UE::Zen
-
-#endif // UE_WITH_ZEN

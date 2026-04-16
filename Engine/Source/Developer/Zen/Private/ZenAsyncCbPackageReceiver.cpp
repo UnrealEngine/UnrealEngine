@@ -2,8 +2,6 @@
 
 #include "ZenAsyncCbPackageReceiver.h"
 
-#if UE_WITH_ZEN
-
 #include "Containers/UnrealString.h"
 #include "Experimental/ZenServerInterface.h"
 #include "Serialization/MemoryReader.h"
@@ -68,4 +66,3 @@ FString FAsyncCbPackageReceiver::GetPayloadAsString() const
 }
 
 }
-#endif // UE_WITH_ZEN

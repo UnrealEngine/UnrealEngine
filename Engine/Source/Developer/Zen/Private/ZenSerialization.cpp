@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ZenSerialization.h"
+
 #include "Compression/OodleDataCompression.h"
 #include "HAL/FileManager.h"
 #include "Misc/ScopeExit.h"
@@ -14,15 +15,11 @@
 #	include "Windows/WindowsHWrapper.h"
 #endif // PLATFORM_WINDOWS
 
-#if UE_WITH_ZEN
-
 DEFINE_LOG_CATEGORY_STATIC(LogZenSerialization, Log, All);
 
-namespace UE::Zen
+namespace UE::Zen::OpLog
 {
 
-namespace OpLog
-{
 void SaveCbAttachment(const FCbAttachment& Attachment, FCbWriter& Writer)
 {
 	if (Attachment.IsCompressedBinary())
@@ -133,10 +130,12 @@ bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAllocator Allo
 		}
 	}
 }
-}
 
-namespace Http
+} // UE::Zen::OpLog
+
+namespace UE::Zen::Http
 {
+
 struct CbPackageHeader
 {
 	uint32	HeaderMagic;
@@ -445,7 +444,5 @@ bool TryLoadCbPackage(FCbPackage& Package, FArchive& Ar, FCbBufferAllocator Allo
 	}
 	return true;
 }
-}
 
-}
-#endif // UE_WITH_ZEN
+} // UE::Zen::Http

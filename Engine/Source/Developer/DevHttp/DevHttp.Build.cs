@@ -3,6 +3,7 @@
 using UnrealBuildTool;
 using System.IO;
 
+[SupportedPlatformGroups("Desktop")]
 public class DevHttp : ModuleRules
 {
 	public DevHttp(ReadOnlyTargetRules Target) : base(Target)
