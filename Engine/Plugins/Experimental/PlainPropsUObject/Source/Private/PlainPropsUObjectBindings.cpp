@@ -307,17 +307,17 @@ FCommonEnumIds::FCommonEnumIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensit
 {}
 
 FCommonPropertyStructIds::FCommonPropertyStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
-: Property(					Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FProperty")}))
-, EnumProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FEnumProperty")}))
-, BoolProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FBoolProperty")}))
-, ByteProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FByteProperty") }))
-, StructProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FStructProperty")}))
-, ClassProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FClassProperty")}))
-, ObjectPropertyBase(		Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FObjectPropertyBase")}))
-, ArrayProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FArrayProperty")}))
-, SetProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FSetProperty")}))
-, MapProperty(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FMapProperty")}))
-, OptionalProperty(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("FOptionalProperty")}))
+: Property(					Names.IndexStruct({NoId, Names.MakeTypename("FProperty")}))
+, EnumProperty(				Names.IndexStruct({NoId, Names.MakeTypename("FEnumProperty")}))
+, BoolProperty(				Names.IndexStruct({NoId, Names.MakeTypename("FBoolProperty")}))
+, ByteProperty(				Names.IndexStruct({NoId, Names.MakeTypename("FByteProperty") }))
+, StructProperty(			Names.IndexStruct({NoId, Names.MakeTypename("FStructProperty")}))
+, ClassProperty(			Names.IndexStruct({NoId, Names.MakeTypename("FClassProperty")}))
+, ObjectPropertyBase(		Names.IndexStruct({NoId, Names.MakeTypename("FObjectPropertyBase")}))
+, ArrayProperty(			Names.IndexStruct({NoId, Names.MakeTypename("FArrayProperty")}))
+, SetProperty(				Names.IndexStruct({NoId, Names.MakeTypename("FSetProperty")}))
+, MapProperty(				Names.IndexStruct({NoId, Names.MakeTypename("FMapProperty")}))
+, OptionalProperty(			Names.IndexStruct({NoId, Names.MakeTypename("FOptionalProperty")}))
 {}
 
 FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSensitiveName>& Names)
@@ -383,16 +383,6 @@ FGlobals GUE;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-static constexpr uint64 LeafMask =			CASTCLASS_FNumericProperty | CASTCLASS_FEnumProperty| CASTCLASS_FBoolProperty;
-static constexpr uint64 IntSMask =			CASTCLASS_FInt8Property | CASTCLASS_FInt16Property | CASTCLASS_FIntProperty | CASTCLASS_FInt64Property;
-static constexpr uint64 IntUMask =			CASTCLASS_FByteProperty | CASTCLASS_FUInt16Property | CASTCLASS_FUInt32Property | CASTCLASS_FUInt64Property;
-static constexpr uint64 ContainerMask =		CASTCLASS_FArrayProperty | CASTCLASS_FSetProperty | CASTCLASS_FMapProperty  | CASTCLASS_FOptionalProperty;
-static constexpr uint64 StringMask =		CASTCLASS_FStrProperty | CASTCLASS_FUtf8StrProperty | CASTCLASS_FAnsiStrProperty | CASTCLASS_FVerseStringProperty;
-static constexpr uint64 CommonStructMask =	CASTCLASS_FNameProperty | CASTCLASS_FTextProperty |  CASTCLASS_FFieldPathProperty | CASTCLASS_FClassProperty |
-											CASTCLASS_FObjectProperty | CASTCLASS_FWeakObjectProperty | CASTCLASS_FSoftObjectProperty | CASTCLASS_FLazyObjectProperty |
-											CASTCLASS_FDelegateProperty | CASTCLASS_FMulticastInlineDelegateProperty;
-static constexpr uint64 MiscMask =			CASTCLASS_FMulticastSparseDelegateProperty | CASTCLASS_FInterfaceProperty;
-
 static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 {
 	switch (MaskedCastFlags)
@@ -415,12 +405,6 @@ static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
 	checkf(FMath::CountBits64(MaskedCastFlags) == 1, TEXT("Masked CASTCLASS flags %llx match more than one common property type"), MaskedCastFlags);
 	check(false); // Mismatch between this function and CommonStructMask
 	return {};
-}
-
-template<uint64 Mask>
-static bool HasAny(uint64 Flags)
-{
-	return (Mask & Flags) != 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4453,60 +4437,6 @@ TConstArrayView<EPropertyFlags> FMetadataBindings::GetMemberFlags(FBindId Id) co
 {
 	checkf(Id.Idx < (uint32)Metadatas.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
 	return Metadatas[Id.Idx].Flags;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-// Meta version with similar structure as FPropertyBinder::BindSingleProperty
-FDualStructId IndexPropertyMeta(const FField* Property)
-{
-	FName MemberTypename = Property->GetFName();
-	uint64 Flags = Property->GetCastFlags();
-	if (HasAny<LeafMask>(Flags))
-	{
-		if (HasAny<CASTCLASS_FNumericProperty>(Flags))
-		{
-			if (HasAny<CASTCLASS_FByteProperty>(Flags))
-			{
-				return GUE.Properties.ByteProperty;
-			}
-
-			return GUE.Properties.Property;
-		}
-		return HasAny<CASTCLASS_FEnumProperty>(Flags)
-			? GUE.Properties.EnumProperty
-			: GUE.Properties.BoolProperty;
-	}
-	else if (HasAny<CASTCLASS_FStructProperty>(Flags))
-	{
-		return GUE.Properties.StructProperty;
-	}
-	else if (HasAny<CASTCLASS_FClassProperty>(Flags))
-	{
-		return GUE.Properties.ClassProperty;
-	}
-	else if (HasAny<CASTCLASS_FObjectPropertyBase>(Flags))
-	{
-		return GUE.Properties.ObjectPropertyBase;
-	}
-	else if (HasAny<ContainerMask>(Flags))
-	{
-		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
-		{
-			return GUE.Properties.ArrayProperty;
-		}
-		if (HasAny<CASTCLASS_FMapProperty>(Flags))
-		{
-			return GUE.Properties.MapProperty;
-		}
-		return HasAny<CASTCLASS_FSetProperty>(Flags)
-			? GUE.Properties.SetProperty
-			: GUE.Properties.OptionalProperty;
-	}
-	// Todo: check for complete coverage after implementing all missing FProperty bindings.
-	// checkf(false, TEXT("Unrecognized class cast flags %llx in %s %s"),
-	// Flags, *MemberTypename.ToString(), *Field->GetName());
-	return GUE.Properties.Property;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

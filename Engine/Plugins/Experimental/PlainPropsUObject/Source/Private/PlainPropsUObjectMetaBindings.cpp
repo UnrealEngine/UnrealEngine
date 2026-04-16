@@ -7,7 +7,6 @@
 #include "UObject/Class.h"
 #include "UObject/CoreNetTypes.h"
 #include "UObject/LinkerLoad.h"
-#include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -51,6 +50,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 namespace PlainProps::UE
 {
+
+FDualStructId IndexPropertyMeta(const FField* Property);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Native FProperty meta bindings
@@ -713,6 +714,60 @@ static bool IsNativeOrTransientStruct(const UStruct* Struct)
 	}
 	return false;
 }
+
+// Meta version with similar structure as FPropertyBinder::BindSingleProperty
+FDualStructId IndexPropertyMeta(const FField* Property)
+{
+	FName MemberTypename = Property->GetFName();
+	uint64 Flags = Property->GetCastFlags();
+	if (HasAny<LeafMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FNumericProperty>(Flags))
+		{
+			if (HasAny<CASTCLASS_FByteProperty>(Flags))
+			{
+				return GUE.Properties.ByteProperty;
+			}
+
+			return GUE.Properties.Property;
+		}
+		return HasAny<CASTCLASS_FEnumProperty>(Flags)
+			? GUE.Properties.EnumProperty
+			: GUE.Properties.BoolProperty;
+	}
+	else if (HasAny<CASTCLASS_FStructProperty>(Flags))
+	{
+		return GUE.Properties.StructProperty;
+	}
+	else if (HasAny<CASTCLASS_FClassProperty>(Flags))
+	{
+		return GUE.Properties.ClassProperty;
+	}
+	else if (HasAny<CASTCLASS_FObjectPropertyBase>(Flags))
+	{
+		return GUE.Properties.ObjectPropertyBase;
+	}
+	else if (HasAny<ContainerMask>(Flags))
+	{
+		if (HasAny<CASTCLASS_FArrayProperty>(Flags))
+		{
+			return GUE.Properties.ArrayProperty;
+		}
+		if (HasAny<CASTCLASS_FMapProperty>(Flags))
+		{
+			return GUE.Properties.MapProperty;
+		}
+		return HasAny<CASTCLASS_FSetProperty>(Flags)
+			? GUE.Properties.SetProperty
+			: GUE.Properties.OptionalProperty;
+	}
+	// Todo: check for complete coverage after implementing all missing FProperty bindings.
+	// checkf(false, TEXT("Unrecognized class cast flags %llx in %s %s"),
+	// Flags, *MemberTypename.ToString(), *Field->GetName());
+	return GUE.Properties.Property;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FStructBindingMeta final : ICustomBinding
 {
