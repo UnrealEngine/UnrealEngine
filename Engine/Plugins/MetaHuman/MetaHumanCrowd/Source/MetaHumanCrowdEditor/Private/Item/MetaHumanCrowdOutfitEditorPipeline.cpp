@@ -5,7 +5,9 @@
 #include "Item/MetaHumanCrowdOutfitPipeline.h"
 #include "Item/MetaHumanOutfitPipeline.h"
 #include "MetaHumanCrowdEditorLog.h"
+#include "Logging/StructuredLog.h"
 #include "MetaHumanCrowdEditorUtilities.h"
+#include "MetaHumanHashUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 
@@ -22,8 +24,9 @@
 #include "Serialization/MemoryReader.h"
 #include "IO/IoHash.h"
 #include "MeshDescription.h"
-#include "StaticToSkeletalMeshConverter.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "StaticToSkeletalMeshConverter.h"
+#include "UObject/Package.h"
 
 namespace UE::MetaHuman::Private
 {
@@ -36,8 +39,9 @@ namespace UE::MetaHuman::Private
 	static UE::DerivedData::FCacheKey MakeOutfitFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,
 		const UObject* OutfitAsset,
-		const UObject* DataflowAsset,
-		const FGuid& BuildCacheGuid)
+		const FIoHash& DataflowPackageSavedHash,
+		const FGuid& BuildCacheGuid,
+		bool bLogDetails = false)
 	{
 		using namespace UE::DerivedData;
 
@@ -45,17 +49,31 @@ namespace UE::MetaHuman::Private
 		KeyHashBuilder.Update(&OutfitFittingDDCVersion, sizeof(OutfitFittingDDCVersion));
 		KeyHashBuilder.Update(TargetMeshDerivedDataKey.GetCharArray().GetData(), TargetMeshDerivedDataKey.GetCharArray().Num() * sizeof(TCHAR));
 
-		const FIoHash OutfitHash = CrowdEditorUtilities::HashUObject(OutfitAsset);
+		const FIoHash OutfitHash = HashUtilities::HashUObject(OutfitAsset, bLogDetails);
 		KeyHashBuilder.Update(&OutfitHash, sizeof(OutfitHash));
 
-		const FIoHash DataflowHash = CrowdEditorUtilities::HashUObject(DataflowAsset);
-		KeyHashBuilder.Update(&DataflowHash, sizeof(DataflowHash));
+		// Use the package saved hash for the dataflow asset instead of hashing its contents,
+		// because the dataflow serialization is non-deterministic across loads.
+		KeyHashBuilder.Update(&DataflowPackageSavedHash, sizeof(DataflowPackageSavedHash));
 
 		KeyHashBuilder.Update(&BuildCacheGuid, sizeof(BuildCacheGuid));
 
 		FCacheKey CacheKey;
 		CacheKey.Bucket = FCacheBucket(TEXT("MetaHumanOutfitFitting"));
 		CacheKey.Hash = KeyHashBuilder.Finalize();
+
+		if (bLogDetails)
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Log, "MakeOutfitFittingCacheKey inputs:");
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Log, "  TargetMeshDerivedDataKey: {TargetMeshDerivedDataKey}", TargetMeshDerivedDataKey);
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Log, "  OutfitAsset: {OutfitAsset}", OutfitAsset ? OutfitAsset->GetPathName() : FString(TEXT("null")));
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Log, "  DataflowPackageSavedHash: {DataflowPackageSavedHash}", LexToString(DataflowPackageSavedHash));
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Log, "  BuildCacheGuid: {BuildCacheGuid}", BuildCacheGuid.ToString());
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Log, "  OutfitFittingDDCVersion: {OutfitFittingDDCVersion}", OutfitFittingDDCVersion.ToString());
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Log, "  OutfitHash: {OutfitHash}", LexToString(OutfitHash));
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Log, "  Final CacheKey Hash: {CacheKeyHash}", LexToString(CacheKey.Hash));
+		}
+
 		return CacheKey;
 	}
 
@@ -145,10 +163,12 @@ namespace UE::MetaHuman::Private
 		ICache* Cache = TryGetCache();
 		if (!Cache)
 		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "TryLoadOutfitMeshFromDDC: Failed - DDC cache interface not available (TryGetCache returned null)");
 			return false;
 		}
 
 		FSharedBuffer CachedData;
+		EStatus ResponseStatus = EStatus::Error;
 		FCacheGetRequest Request;
 		Request.Name = MakeOutfitFittingCacheRecordName(TargetBodyMesh);
 		Request.Key = CacheKey;
@@ -156,8 +176,9 @@ namespace UE::MetaHuman::Private
 
 		FRequestOwner RequestOwner(EPriority::Blocking);
 		Cache->Get(MakeArrayView(&Request, 1), RequestOwner,
-			[&CachedData](FCacheGetResponse&& Response)
+			[&CachedData, &ResponseStatus](FCacheGetResponse&& Response)
 			{
+				ResponseStatus = Response.Status;
 				if (Response.Status == EStatus::Ok)
 				{
 					const FCompressedBuffer& CompressedBuffer = Response.Record.GetValue(OutfitMeshDescriptionsValueId).GetData();
@@ -168,6 +189,8 @@ namespace UE::MetaHuman::Private
 
 		if (CachedData.IsNull())
 		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "TryLoadOutfitMeshFromDDC: Failed - DDC Get returned no data (Status={Status}) for record '{RecordName}', key hash {KeyHash}",
+				static_cast<int32>(ResponseStatus), Request.Name, LexToString(CacheKey.Hash));
 			return false;
 		}
 
@@ -195,6 +218,8 @@ namespace UE::MetaHuman::Private
 		if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
 			OutfitMesh, MeshDescriptionPtrs, OutfitAsset->GetRefSkeleton(), Params))
 		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "TryLoadOutfitMeshFromDDC: Failed - InitializeSkeletalMeshFromMeshDescriptions returned false (NumLODs={NumLODs}, Outfit={Outfit})",
+				NumLODs, OutfitAsset->GetPathName());
 			return false;
 		}
 
@@ -255,18 +280,47 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 			continue;
 		}
 
-		// Build DDC key from: target mesh derived data key, outfit asset, dataflow graph, and version GUID
+		// Build DDC key from: target mesh derived data key, outfit asset, dataflow package hash, and version GUID.
+		//
+		// The dataflow asset's serialization contains non-deterministic data that changes on
+		// every load, so we cannot hash its contents directly. Instead we use the package's
+		// saved hash which is a hash of its file contents. If the dataflow package has been
+		// modified in memory, the saved hash no longer represents the current state, so we 
+		// skip DDC entirely and always rebuild.
 		const FString TargetMeshDerivedDataKey = Pair.Value.MergedHeadAndBodyMesh->GetDerivedDataKey();
-		const UE::DerivedData::FCacheKey CacheKey = UE::MetaHuman::Private::MakeOutfitFittingCacheKey(
-			TargetMeshDerivedDataKey, OutfitAsset, OutfitResizeDataflowAsset, Params.BuildCacheGuid);
+
+		const UPackage* DataflowPackage = OutfitResizeDataflowAsset ? OutfitResizeDataflowAsset->GetPackage() : nullptr;
+		const bool bDataflowPackageDirty = DataflowPackage && DataflowPackage->IsDirty();
+		const FIoHash DataflowPackageSavedHash = DataflowPackage ? DataflowPackage->GetSavedHash() : FIoHash();
+		const bool bUseDDC = !bDataflowPackageDirty;
+
+		UE::DerivedData::FCacheKey CacheKey;
+		if (bUseDDC)
+		{
+			CacheKey = UE::MetaHuman::Private::MakeOutfitFittingCacheKey(
+				TargetMeshDerivedDataKey, OutfitAsset, DataflowPackageSavedHash, Params.BuildCacheGuid);
+		}
 
 		USkeletalMesh* OutfitMesh = NewObject<USkeletalMesh>(Params.OuterForGeneratedObjects);
 
 		{
 			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(OutfitMesh);
 
-			if (!UE::MetaHuman::Private::TryLoadOutfitMeshFromDDC(CacheKey, OutfitMesh, OutfitAsset, Pair.Value.MergedHeadAndBodyMesh))
+			if (bDataflowPackageDirty)
 			{
+				UE_LOGFMT(LogMetaHumanCrowdEditor, Log, "Dataflow package '{DataflowPackage}' is dirty - DDC disabled for this outfit fit",
+					DataflowPackage ? DataflowPackage->GetName() : FString(TEXT("null")));
+			}
+
+			if (!bUseDDC || !UE::MetaHuman::Private::TryLoadOutfitMeshFromDDC(CacheKey, OutfitMesh, OutfitAsset, Pair.Value.MergedHeadAndBodyMesh))
+			{
+				if (bUseDDC)
+				{
+					// Re-compute the cache key with logging to diagnose why the DDC missed
+					UE::MetaHuman::Private::MakeOutfitFittingCacheKey(
+						TargetMeshDerivedDataKey, OutfitAsset, DataflowPackageSavedHash, Params.BuildCacheGuid, /*bLogDetails=*/ true);
+				}
+
 				// DDC miss: generate the fitted outfit mesh from scratch
 
 				// Generate fitted Outfit Asset
@@ -296,7 +350,10 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 
 				// Cache the fitted model geometry before any post-processing (LOD stripping,
 				// bone removal, Nanite, etc.) so those settings can change without invalidating the cache.
-				UE::MetaHuman::Private::StoreOutfitMeshDescriptionsInDDC(CacheKey, OutfitMesh, Pair.Value.MergedHeadAndBodyMesh);
+				if (bUseDDC)
+				{
+					UE::MetaHuman::Private::StoreOutfitMeshDescriptionsInDDC(CacheKey, OutfitMesh, Pair.Value.MergedHeadAndBodyMesh);
+				}
 			}
 
 			// Post-process the mesh on both cache hit and miss paths.

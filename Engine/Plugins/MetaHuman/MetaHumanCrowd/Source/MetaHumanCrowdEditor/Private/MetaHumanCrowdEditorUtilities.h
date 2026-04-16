@@ -8,26 +8,11 @@
 
 class UAnimSequence;
 class UObject;
-class UScriptStruct;
 class USkeletalMesh;
 class USkeleton;
 
 namespace UE::MetaHuman::CrowdEditorUtilities
 {
-	/**
-	 * Hashes state of a UObject via its Serialize path.
-	 *
-	 * The hash is stable across editor sessions.
-	 */
-	FIoHash HashUObject(TNotNull<const UObject*> Object);
-
-	/**
-	 * Hashes state of a USTRUCT instance via UStruct::SerializeItem.
-	 *
-	 * The hash is stable across editor sessions.
-	 */
-	FIoHash HashUStruct(TNotNull<const UScriptStruct*> Struct, TNotNull<const void*> StructData);
-
 	/**
 	 * Enables Nanite on a mesh, changing any settings necessary to ensure it will render correctly.
 	 */
