@@ -60,6 +60,7 @@ TSharedPtr<SWidget> FOutlinerDataLayerWidgetConstructor::CreateWidget(
 			SNew(STextBlock)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				.Text(Binder.BindText(&FWorldPartitionDataLayerColumn::DataLayers))
+				.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow))
 		];
 }
 

@@ -96,8 +96,7 @@ namespace UE::Editor::Outliner::TextWidget::Private
 			FAttributeBinder DataRowBinder(DataRow, DataStorage);
 			FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
 
-			const RowHandle OutlinerWidgetRowHandle = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
-			FAttributeBinder OutlinerWidgetRowBinder(OutlinerWidgetRowHandle, DataStorage);
+			
 
 			const bool bShouldUseMiddleEllipsis = GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis;
 
@@ -109,7 +108,7 @@ namespace UE::Editor::Outliner::TextWidget::Private
 				.ToolTipText(DataRowBinder.BindText(&FTypedElementLabelColumn::Label))
 				.OverflowPolicy(bShouldUseMiddleEllipsis ? ETextOverflowPolicy::MiddleEllipsis : TOptional<ETextOverflowPolicy>())
 				.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected))
-				.HighlightText(OutlinerWidgetRowBinder.BindData(&FHighlightTextColumn::HighlightText))
+				.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow))
 				.ColorAndOpacity(Private::GetForegroundColor(DataStorage, DataRow, WidgetRow))
 				.DoubleSelectDelay(0.0f)
 			);

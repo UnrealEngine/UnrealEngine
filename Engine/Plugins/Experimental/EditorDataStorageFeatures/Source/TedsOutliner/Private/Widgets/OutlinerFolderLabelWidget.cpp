@@ -124,6 +124,7 @@ TSharedRef<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateLabel(UE::Edito
 		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
 			
 		TSharedPtr<SInlineEditableTextBlock> TextBlock = SNew(SInlineEditableTextBlock)
+			.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow))
 			.OnTextCommitted_Lambda(
 				[DataStorage, TargetRow](const FText& NewText, ETextCommit::Type CommitInfo)
 				{
@@ -184,7 +185,8 @@ TSharedRef<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateLabel(UE::Edito
 		TSharedPtr<STextBlock> TextBlock = SNew(STextBlock)
 			.IsEnabled(false)
 			.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-			.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label));
+			.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+			.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow));
 		
 		Result = TextBlock.ToSharedRef();
 	}
