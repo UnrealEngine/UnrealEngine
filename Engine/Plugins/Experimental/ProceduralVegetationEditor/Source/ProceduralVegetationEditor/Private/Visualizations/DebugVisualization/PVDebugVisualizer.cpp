@@ -25,47 +25,33 @@ FVisualizerDrawContext::FVisualizerDrawContext(
 	, SceneSetupParams(InSceneParams)
 {}
 
-void FPVDebugVisualizer::Draw(const UPVData* InData, FPCGSceneSetupParams& InOutParams, bool bDrawVisualizationCollections)
+void FPVDebugVisualizer::DrawDebugVisualizations(
+	const TArray<FPVVisualizationSettings>& VisualizationSettings,
+	const FManagedArrayCollection& Collection,
+	FPCGSceneSetupParams& InOutParams
+)
 {
-	check(InData);
-
-	const TArray<FPVVisualizationSettings>& VisualizationSettings = InData->GetDebugSettings().VisualizationSettings;
 	for (const FPVVisualizationSettings& VisualizationSetting : VisualizationSettings)
 	{
-		if (bDrawVisualizationCollections)
+		FVisualizerDrawContext Context(Collection, VisualizationSetting, InOutParams);
+		if (const FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(VisualizationSetting))
 		{
-			for (const FPVVisualizationCollection& VisualizationCollection : InData->GetVisualizationCollections())
-			{
-				FVisualizerDrawContext Context(VisualizationCollection.Collection, VisualizationSetting, InOutParams);
-				if (const FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(VisualizationSetting))
-				{
-					VisualizationPtr->Draw(Context);
-				}
-			}
-		}
-		else
-		{
-			FVisualizerDrawContext Context(InData->GetCollection(), VisualizationSetting, InOutParams);
-			if (const FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(VisualizationSetting))
-			{
-				VisualizationPtr->Draw(Context);
-			}
+			VisualizationPtr->Draw(Context);
 		}
 	}
 }
 
-void FPVDebugVisualizer::DrawDebugParams(const UPVData* InData, FPCGSceneSetupParams& InOutParams)
+void FPVDebugVisualizer::DrawDebugParams(const TArray<FPVParamDebuggerSettings>& ParamDebugVisualizationSettings, bool bAutoFocusLoopDebug, FPCGSceneSetupParams& InOutParams)
 {
-	check(InData);
-	
-	TArray<TPair<FColor, FText>> LegendItems;
-	const TArray<FPVParamDebuggerSettings>& ParamDebugVisualizationSettings = InData->GetDebugSettings().ParamDebugVisualizationSettings;
-
 	TArray<FString> UniqueNames;
+	UniqueNames.Reserve(ParamDebugVisualizationSettings.Num());
 	for (const FPVParamDebuggerSettings& DebugVisualizationSetting : ParamDebugVisualizationSettings)
 	{
 		UniqueNames.AddUnique(DebugVisualizationSetting.ParamName.ToString());
 	}
+
+	TArray<TPair<FColor, FText>> LegendItems;
+	LegendItems.Reserve(UniqueNames.Num());
 
 	float Alpha = 0.0f;
 	const float AlphaStep = 1.0f / static_cast<float>(UniqueNames.Num());
@@ -103,7 +89,7 @@ void FPVDebugVisualizer::DrawDebugParams(const UPVData* InData, FPCGSceneSetupPa
 		return;
 	}
 
-	if (InData->GetDebugSettings().bAutoFocusLoopDebug)
+	if (bAutoFocusLoopDebug)
 	{
 		if (const TSharedPtr<FEditorViewportClient> ViewportClient = ViewportWidget->GetViewportClient())
 		{
