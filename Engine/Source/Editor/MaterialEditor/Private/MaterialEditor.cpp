@@ -1939,18 +1939,22 @@ TStatId FMaterialEditor::GetStatId() const
 
 void FMaterialEditor::UpdateThumbnailInfoPreviewMesh(UMaterialInterface* MatInterface)
 {
-	if ( MatInterface )
+	// Return if the material is invalid or a preview material
+	// UPreviewMaterial does not need to update a thumbnail, and this fixes a bug where shader compiles for the preview could be triggered, due to PostEditChange, even when disabled
+	if ( !MatInterface || Cast<UPreviewMaterial>(MatInterface->GetMaterial()))
 	{
-		FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-		TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass( MatInterface->GetClass() );
-		if ( AssetTypeActions.IsValid() )
+		return;
+	}
+
+	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+	TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass( MatInterface->GetClass() );
+	if ( AssetTypeActions.IsValid() )
+	{
+		USceneThumbnailInfoWithPrimitive* OriginalThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(AssetTypeActions.Pin()->GetThumbnailInfo(MatInterface));
+		if ( OriginalThumbnailInfo )
 		{
-			USceneThumbnailInfoWithPrimitive* OriginalThumbnailInfo = Cast<USceneThumbnailInfoWithPrimitive>(AssetTypeActions.Pin()->GetThumbnailInfo(MatInterface));
-			if ( OriginalThumbnailInfo )
-			{
-				OriginalThumbnailInfo->PreviewMesh = MatInterface->PreviewMesh;
-				MatInterface->PostEditChange();
-			}
+			OriginalThumbnailInfo->PreviewMesh = MatInterface->PreviewMesh;
+			MatInterface->PostEditChange();
 		}
 	}
 }
