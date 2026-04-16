@@ -6,6 +6,7 @@
 #include "Item/MetaHumanMaterialPipelineCommon.h"
 #include "MetaHumanCrowdEditorLog.h"
 #include "MetaHumanCrowdEditorUtilities.h"
+#include "MetaHumanHashUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 
@@ -57,16 +58,16 @@ namespace UE::MetaHuman::Private
 		KeyHashBuilder.Update(&GroomFittingDDCVersion, sizeof(GroomFittingDDCVersion));
 		KeyHashBuilder.Update(TargetMeshDerivedDataKey.GetCharArray().GetData(), TargetMeshDerivedDataKey.GetCharArray().Num() * sizeof(TCHAR));
 
-		const FIoHash BindingHash = CrowdEditorUtilities::HashUObject(GroomBinding);
+		const FIoHash BindingHash = HashUtilities::HashUObject(GroomBinding);
 		KeyHashBuilder.Update(&BindingHash, sizeof(BindingHash));
 
-		const FIoHash GroomHash = CrowdEditorUtilities::HashUObject(GroomAsset);
+		const FIoHash GroomHash = HashUtilities::HashUObject(GroomAsset);
 		KeyHashBuilder.Update(&GroomHash, sizeof(GroomHash));
 
-		const FIoHash ParamsHash = CrowdEditorUtilities::HashUStruct(FGroomCardConversionParams::StaticStruct(), &ConversionParams);
+		const FIoHash ParamsHash = HashUtilities::HashUStruct(FGroomCardConversionParams::StaticStruct(), &ConversionParams);
 		KeyHashBuilder.Update(&ParamsHash, sizeof(ParamsHash));
 
-		const FIoHash MaterialHash = CrowdEditorUtilities::HashUObject(CardsMaterial);
+		const FIoHash MaterialHash = HashUtilities::HashUObject(CardsMaterial);
 		KeyHashBuilder.Update(&MaterialHash, sizeof(MaterialHash));
 
 		KeyHashBuilder.Update(&BuildCacheGuid, sizeof(BuildCacheGuid));
