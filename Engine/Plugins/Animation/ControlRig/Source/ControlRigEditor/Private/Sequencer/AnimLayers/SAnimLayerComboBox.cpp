@@ -23,11 +23,12 @@ void SAnimLayerComboBox::Construct(const FArguments& InArgs, const TWeakPtr<ISeq
 
 	AnimLayerChangedDelegate = InArgs._OnAnimLayerChanged;
 
-	static constexpr float ComboHeight = 28.f;
-	static const FVector2D IconSize(18.f, 18.f);
+	static constexpr float ComboHeight = 26.f;
+	static const FVector2D IconSize(16.f, 16.f);
 
 	ChildSlot
 	.VAlign(VAlign_Center)
+	.Padding(0.f)
 	[
 		SNew(SBox)
 		.MinDesiredWidth(InArgs._MinDesiredWidth)
@@ -35,6 +36,7 @@ void SAnimLayerComboBox::Construct(const FArguments& InArgs, const TWeakPtr<ISeq
 		.HeightOverride(ComboHeight)
 		[
 			SAssignNew(ComboButton, SComboButton)
+			.ToolTipText(LOCTEXT("AnimationLayersTooltip", "Animation Layers"))
 			.OnMenuOpenChanged(this, &SAnimLayerComboBox::HandleComboMenuOpenChanged)
 			.ButtonContent()
 			[

@@ -108,6 +108,8 @@ void FSequencerSimpleViewExtension::AddAnimLayersComboBox(FToolMenuSection& InSe
 	AnimLayersEntry.ToolTip = AnimLayersLabel;
 	AnimLayersEntry.Icon = FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), TEXT("ControlRig.AnimLayers"));
 	AnimLayersEntry.Visibility = TAttribute<EVisibility>::CreateStatic(&GetAnimLayerComboBoxVisibility, WeakSequencer);
+	AnimLayersEntry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;
+	AnimLayersEntry.WidgetData.bNoPadding = true;
 	InSection.AddEntry(AnimLayersEntry);
 }
 

@@ -11,6 +11,7 @@
 #include "SimpleView/SimpleViewUtils.h"
 #include "SimpleView/Widgets/SValueStepper.h"
 #include "SSequencer.h"
+#include "Styling/ToolBarStyle.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolableTimeline/Menus/ToolableTimelineMenuContext.h"
@@ -87,6 +88,7 @@ void FSequencerToolbarExtension::CreateKeyTranslateSection(FToolMenuSection& InS
 	const TWeakPtr<FSimpleViewTimeline> WeakTimeline = Timeline;
 
 	const FSimpleViewCommands& SimpleViewCommands = FSimpleViewCommands::Get();
+	const FToolBarStyle& SequencerToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>(TEXT("SequencerToolbar"));
 
 	const TSharedRef<SValueStepper> ValueWidget = SNew(SValueStepper)
 		.NumericTypeInterface(Sequencer->GetNumericTypeInterface())
@@ -97,11 +99,11 @@ void FSequencerToolbarExtension::CreateKeyTranslateSection(FToolMenuSection& InS
 				return Timeline.IsValid() && Utils::IsInSimpleView(WeakTimeline);
 			})
 		.ValueTooltipText(LOCTEXT("KeyTranslate_Tooltip", "Frame offset for translating selected keys"))
-		.LeftButtonIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.ArrowLeft")))
+		.LeftButtonIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.KeyTransform.TranslateLeft")))
 		.LeftButtonTooltipText(SimpleViewCommands.TranslateKeyLeft->GetDescription())
 		.OnLeftButtonClick(FSimpleDelegate::CreateStatic(&FSequencerToolbarExtension::ExecuteSimpleViewAction
 			, WeakTimeline, SimpleViewCommands.TranslateKeyLeft.ToSharedRef()))
-		.RightButtonIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.ArrowRight")))
+		.RightButtonIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.KeyTransform.TranslateRight")))
 		.RightButtonTooltipText(SimpleViewCommands.TranslateKeyRight->GetDescription())
 		.OnRightButtonClick(FSimpleDelegate::CreateStatic(&FSequencerToolbarExtension::ExecuteSimpleViewAction
 			, WeakTimeline, SimpleViewCommands.TranslateKeyRight.ToSharedRef()))
@@ -119,6 +121,8 @@ void FSequencerToolbarExtension::CreateKeyTranslateSection(FToolMenuSection& InS
 	ValueEntry.StyleNameOverride = GSequencerToolbarStyleName;
 	ValueEntry.InsertPosition = FToolMenuInsert(NAME_None, EToolMenuInsertType::First);
 	ValueEntry.Visibility = TAttribute<EVisibility>::CreateStatic(&Utils::GetSimpleViewVisibility, WeakTimeline);
+	ValueEntry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;
+	ValueEntry.WidgetData.bNoPadding = true;
 	InSection.AddEntry(ValueEntry);
 }
 
@@ -133,6 +137,7 @@ void FSequencerToolbarExtension::CreateKeyScaleSection(FToolMenuSection& InSecti
 	const TWeakPtr<FSimpleViewTimeline> WeakTimeline = Timeline;
 
 	const FSimpleViewCommands& SimpleViewCommands = FSimpleViewCommands::Get();
+	const FToolBarStyle& SequencerToolBarStyle = FAppStyle::Get().GetWidgetStyle<FToolBarStyle>(TEXT("SequencerToolbar"));
 
 	const TSharedRef<SValueStepper> ValueWidget = SNew(SValueStepper)
 		.MinFractionalDigits(2)
@@ -147,11 +152,11 @@ void FSequencerToolbarExtension::CreateKeyScaleSection(FToolMenuSection& InSecti
 				return Timeline.IsValid() && Utils::IsInSimpleView(WeakTimeline);
 			})
 		.ValueTooltipText(LOCTEXT("KeyScaleValue_Tooltip", "Scale factor for scaling selected keys"))
-		.LeftButtonIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Minus")))
+		.LeftButtonIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.KeyTransform.ScaleMultiply")))
 		.LeftButtonTooltipText(SimpleViewCommands.ScaleKeyMultiply->GetDescription())
 		.OnLeftButtonClick(FSimpleDelegate::CreateStatic(&FSequencerToolbarExtension::ExecuteSimpleViewAction
 			, WeakTimeline, SimpleViewCommands.ScaleKeyMultiply.ToSharedRef()))
-		.RightButtonIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("EditableComboBox.Delete")))
+		.RightButtonIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.KeyTransform.ScaleDivide")))
 		.RightButtonTooltipText(SimpleViewCommands.ScaleKeyDivide->GetDescription())
 		.OnRightButtonClick(FSimpleDelegate::CreateStatic(&FSequencerToolbarExtension::ExecuteSimpleViewAction
 			, WeakTimeline, SimpleViewCommands.ScaleKeyDivide.ToSharedRef()))
@@ -169,6 +174,8 @@ void FSequencerToolbarExtension::CreateKeyScaleSection(FToolMenuSection& InSecti
 	ValueEntry.StyleNameOverride = GSequencerToolbarStyleName;
 	ValueEntry.InsertPosition = FToolMenuInsert(TEXT("TranslateDelta"), EToolMenuInsertType::After);
 	ValueEntry.Visibility = TAttribute<EVisibility>::CreateStatic(&Utils::GetSimpleViewVisibility, WeakTimeline);
+	ValueEntry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;
+	ValueEntry.WidgetData.bNoPadding = true;
 	InSection.AddEntry(ValueEntry);
 }
 

@@ -99,8 +99,8 @@ public:
 	void ResetButtonState();
 
 private:
-	static constexpr float CenterButtonSize = 16.f;
-	static constexpr float LeftRightButtonSize = 14.f;
+	static constexpr float CenterButtonSize = 12.f;
+	static constexpr float LeftRightButtonSize = 12.f;
 
 	void NotifyRangeChanged(const FMouseInputData& InMouseInput, const TRange<FFrameNumber>& InRange) const;
 
