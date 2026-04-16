@@ -5167,6 +5167,16 @@ bool UEditorEngine::ShouldThrottleCPUUsage() const
 				}
 			}
 		}
+
+		if (bShouldThrottle)
+		{
+			// postloading and asset compilation needs to tick on GT and throttling them
+			// can make editor loading a lot longer.
+			if (IsAsyncLoading() || FAssetCompilingManager::Get().GetNumRemainingAssets() > 0)
+			{
+				bShouldThrottle = false;
+			}
+		}
 	}
 
 	return bShouldThrottle;
