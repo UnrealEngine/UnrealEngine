@@ -194,7 +194,7 @@ class UExponentialHeightFogComponent : public USceneComponent
 	/**
 	 * Enable FSSS (Fog Screen Space Scattering) to approximate multiple scattering.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Enable Fog Screen Space Scattering"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fog Screen Space Scattering - EXPERIMENTAL", AdvancedDisplay, meta = (DisplayName = "Enable Fog Screen Space Scattering"))
 	bool bEnableFSSS;
 
 	/**
@@ -203,14 +203,14 @@ class UExponentialHeightFogComponent : public USceneComponent
 	 * When 1, fog and scene luminance will be scattered.
 	 * When above 1, more scene color can be injected to increase the brightness of the multiple scattering effect, even when the fog is not too intense. We cannot scatter more than the scene color however.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Scene Color Scattering Amount Scale", UIMin = "0", UIMax = "1", ClampMin = "0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fog Screen Space Scattering - EXPERIMENTAL", AdvancedDisplay, meta = (DisplayName = "Scene Color Scattering Amount Scale", UIMin = "0", UIMax = "1", ClampMin = "0"))
 	float FSSSSceneColorScatteringAmountScale;
 
 	/**
 	 * Apply a power over the amount of scattered scene luminance after it is evaluated using Scene Color Scattering Amount Scale.
 	 * A value smaller than 1 can show more scattering where the fog is less intense.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Scene Color Scattering Amount Power", UIMin = "0.01", UIMax = "2", ClampMin = "0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fog Screen Space Scattering - EXPERIMENTAL", AdvancedDisplay, meta = (DisplayName = "Scene Color Scattering Amount Power", UIMin = "0.01", UIMax = "2", ClampMin = "0"))
 	float FSSSSceneColorScatteringAmountPower;
 
 	/**
@@ -218,14 +218,14 @@ class UExponentialHeightFogComponent : public USceneComponent
 	 * Increasing will make scene and thicker fog look fuzzier.
 	 * But too high values can cause artifacts such as halos around depth discontinuities.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Spread Scale", UIMin = "0", UIMax = "1", ClampMin = "0"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fog Screen Space Scattering - EXPERIMENTAL", AdvancedDisplay, meta = (DisplayName = "Spread Scale", UIMin = "0", UIMax = "1", ClampMin = "0"))
 	float FSSSSpreadScale;
 
 	/**
 	 * When generating the the blurred screen space FSSS texture, this controls how much of the blurred lower mip levels is injected back into the sharper higher mip levels.
 	 * A higher value will result in a blurrier result. But when = 1, multiple scattering will be a single average color of the FSSS texture.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = FogScreenSpaceScattering, meta = (DisplayName = "Blur Control", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fog Screen Space Scattering - EXPERIMENTAL", AdvancedDisplay, meta = (DisplayName = "Blur Control", UIMin = "0", UIMax = "1", ClampMin = "0", ClampMax = "1"))
 	float FSSSBlurControl;
 
 

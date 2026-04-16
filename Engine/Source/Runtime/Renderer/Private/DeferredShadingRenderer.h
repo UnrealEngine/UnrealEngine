@@ -602,6 +602,10 @@ private:
 		bool bFogComposeLocalFogVolumes,
 		const bool bRenderSkyAtmosphereInLayer);
 
+	void RenderFogScreenSpaceScatteringMipChain(
+		FRDGBuilder& GraphBuilder,
+		TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources);
+
 	void RenderUnderWaterFog(
 		FRDGBuilder& GraphBuilder,
 		const FSceneWithoutWaterTextures& SceneWithoutWaterTextures,

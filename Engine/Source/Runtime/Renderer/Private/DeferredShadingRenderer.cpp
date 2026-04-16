@@ -3627,7 +3627,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			const bool bIsForwardShadingEnabled = IsForwardShadingEnabled(ShaderPlatform);
 			const bool bRenderSkyAtmosphere = !bHasRayTracedOverlay && bShouldRenderSkyAtmosphere && !bIsForwardShadingEnabled;
 			// Testing bSceneHasSkyMaterial is enough to not not render sky at half res when there is no sky dome and the sky is traced per pixel for instance.
+			// We do not render the SkyAtmosphere in separate composition if there is no sky materials, because in this case we will trace fullscreen.
 			const bool bRenderSkyAtmosphereInFogSeparateComposition = bRenderSkyAtmosphere && bShouldRenderFog && bShouldRenderFogUsingSeparateComposition && bSceneHasSkyMaterial;
+
+			const bool bComposeWithWater = bIsCameraUnderWater ? false : bShouldRenderSingleLayerWater;
 
 			TArray<FFogSeparateCompositionViewResources> FogSeparateCompositionViewResources;
 			FogSeparateCompositionViewResources.AddDefaulted(Views.Num());
@@ -3648,8 +3651,23 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderFog);
 					RDG_EVENT_SCOPE(GraphBuilder, "Fog::RenderSeparateCompositionTextures");
 
+					// Here we render the fog component and capture part of the scene to scatter:
+					//  - SkyAtmosphere AP is accumulated (Note: part of the sky box can be captured for scattering in this pass such as blue sky or the sun).
+					//  - Height fog, local fog volumes and volumetric fog are then also accumulated.
+					//  - VolumetricCloud is also accumulated but it does not influence FSSS blur to not blur itself. As of today this is simpler for artistic control.
 					RenderFogSeparateCompositionTextures(GraphBuilder, SceneTextures, FogSeparateCompositionViewResources, LightShaftOcclusionTexture, bFogComposeLocalFogVolumes, bRenderSkyAtmosphereInFogSeparateComposition);
 					bHeightFogHasComposedLocalFogVolume = bFogComposeLocalFogVolumes;
+
+					if (bVolumetricRenderTargetRequired)
+					{
+						ComposeVolumetricRenderTargetOverScene(
+							GraphBuilder, Scene, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target,
+							bComposeWithWater,
+							SceneWithoutWaterTextures, SceneTextures,
+							&FogSeparateCompositionViewResources);
+					}
+
+					RenderFogScreenSpaceScatteringMipChain(GraphBuilder, FogSeparateCompositionViewResources);
 				}
 			}
 
@@ -3660,7 +3678,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				RenderSkyAtmosphere(GraphBuilder, SceneTextures);
 			}
 
-			// Draw fog.
 			if (!bHasRayTracedOverlay && bShouldRenderFog)
 			{
 				RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderFog);
@@ -3669,6 +3686,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 				if (bShouldRenderFogUsingSeparateComposition)
 				{
+					// Draw fog when using separate composition.
 					RDG_EVENT_SCOPE(GraphBuilder, "Fog::UpsampleFogSeparateCompositionTexture");
 					for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 					{
@@ -3694,6 +3712,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				}
 				else
 				{
+					// Draw fog when not using separate composition.
 					RenderFog(GraphBuilder, SceneTextures, LightShaftOcclusionTexture, bFogComposeLocalFogVolumes);
 					bHeightFogHasComposedLocalFogVolume = bFogComposeLocalFogVolumes;
 				}
@@ -3728,14 +3747,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			}
 
 			// Or composite the off screen buffer over the scene.
-			if (bVolumetricRenderTargetRequired)
+			if (bVolumetricRenderTargetRequired && !bShouldRenderFogUsingSeparateComposition)
 			{
-				const bool bComposeWithWater = bIsCameraUnderWater ? false : bShouldRenderSingleLayerWater;
 				ComposeVolumetricRenderTargetOverScene(
 					GraphBuilder, Scene, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target,
 					bComposeWithWater,
-					SceneWithoutWaterTextures, SceneTextures,
-					&FogSeparateCompositionViewResources);
+					SceneWithoutWaterTextures, SceneTextures);
 			}
 		};
 

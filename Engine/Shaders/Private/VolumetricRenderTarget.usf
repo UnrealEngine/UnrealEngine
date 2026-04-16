@@ -27,10 +27,6 @@
 #include "LocalFogVolumes/LocalFogVolumeCommon.ush"
 #endif // PERMUTATION_SUPPORT_LOCAL_FOG_VOLUME
 
-#if PERMUTATION_APPLY_FOG_SEPARATE_COMPOSITION
-#include "FogSeparateComposition.ush"
-#endif // PERMUTATION_APPLY_FOG_SEPARATE_COMPOSITION
-
 // BufferSVPos is needed when using view matrices operation relying on VolumetricRenderTargetViewUniformBuffer such as GetScreenWorldDir.
 float4 ApplyFogToCloudSampleFromVPosAndDepth(float2 FullResViewSVPos, float2 BufferSVPos, float DepthKilometer, float4 CloudRGBT, float2 View_ViewRectMin)
 {
@@ -683,6 +679,7 @@ Texture2D<float4> VolumetricSecondaryTexture;
 Texture2D<float4> VolumetricDepthTexture;
 uint4 VolumetricTextureValidCoordRect;
 float4 VolumetricTextureValidUvRect;
+float2 ViewSeparateFogDepthOriginOffset;
 uint ForwardShadingEnable;
 uint OutputAlphaHoldout;
 float VolumeTracingStartDistanceFromCamera;
@@ -875,13 +872,14 @@ void ComposeVolumetricRTOverScenePS(
 
 #else
 
+	float2 SVPosDepth = SVPos.xy + ViewSeparateFogDepthOriginOffset;
 #if  PERMUTATION_MSAA_SAMPLE_COUNT > 1
-	float PixelDeviceZ = MSAADepthTexture.Load(int2(SVPos.xy), SampleIndex).x;
+	float PixelDeviceZ = MSAADepthTexture.Load(int2(SVPosDepth), SampleIndex).x;
 #else
-	float PixelDeviceZ = SceneTexturesStruct.SceneDepthTexture.Load(uint3(SVPos.xy, 0)).r;
+	float PixelDeviceZ = SceneTexturesStruct.SceneDepthTexture.Load(uint3(SVPosDepth, 0)).r;
 #endif
 	PixelDeviceZ = max(0.000000000001, PixelDeviceZ);
-	float3 ScreenTranslatedWorldPosition = SvPositionToTranslatedWorld(float4(SVPos.xy, PixelDeviceZ, 1.0));
+	float3 ScreenTranslatedWorldPosition = SvPositionToTranslatedWorld(float4(SVPosDepth, PixelDeviceZ, 1.0));
 #endif 
 
 	float PixelDistanceFromView = length(PrimaryView.TranslatedWorldCameraOrigin - ScreenTranslatedWorldPosition);
@@ -978,7 +976,7 @@ void ComposeVolumetricRTOverScenePS(
 #elif PERMUTATION_UPSAMPLINGMODE==4
 	// Bilateral upsampling
 
-	int2 PixelPos = SVPos.xy - View.ViewRectMin.xy;
+	int2 PixelPos = SVPos.xy - View.ViewRectMin.xy + ViewSeparateFogDepthOriginOffset;
 	int2 VolumeCoordUInt = PixelPos / int(FullResolutionToVolumetricBufferResolutionScale.y);
 	int OffsetX = (VolumeCoordUInt.x * int(FullResolutionToVolumetricBufferResolutionScale.y)) == PixelPos.x ? -1 : 1;
 	int OffsetY = (VolumeCoordUInt.y * int(FullResolutionToVolumetricBufferResolutionScale.y)) == PixelPos.y ? -1 : 1;
@@ -1417,17 +1415,6 @@ void ComposeVolumetricRTOverScenePS(
 	if (ValidSampleCount > 0.0f)
 	{
 		OutputRt0 = DataAcc / ValidSampleCount;
-
-	#if PERMUTATION_APPLY_FOG_SEPARATE_COMPOSITION
-		const float CloudCoverage = saturate(1.0 - OutputRt0.a);
-		if (CloudCoverage > 0.0f)
-		{
-			// Apply FSSS as for the depth buffer, we cannot account for the cloud front depth. So it only work for distant clouds.
-			float2 FullResLocalCoord = SVPos.xy - View_ViewRectMin;
-			float4 FogComp = FSSSFullResolutionSample(FullResLocalCoord);
-			OutputRt0.rgb = OutputRt0.rgb * FogComp.a + CloudCoverage * FogComp.rgb;
-		}
-	#endif
 	}
 	else
 	{
