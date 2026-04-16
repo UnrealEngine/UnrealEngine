@@ -220,10 +220,6 @@ public:
 	virtual void WaitForIdle() const = 0;
 };
 
-class ICacheStoreGraph
-{
-};
-
 enum class ECacheStoreStatusCode : uint8
 {
 	None = 0,

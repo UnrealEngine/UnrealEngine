@@ -123,7 +123,7 @@ public:
 	UE_API void SetPolicyTransform(ECachePolicy AddFlags, ECachePolicy RemoveFlags);
 	UE_API void SetPriorityOverride(EPriority Priority);
 
-	UE_API void ReadFromFileAsync(const TCHAR* ReplayPath, ICacheStoreOwner* Owner, uint64 ScratchSize = DefaultScratchSize);
+	UE_API void ReadFromFileAsync(const TCHAR* ReplayPath, ICacheStoreOwner& Owner, uint64 ScratchSize = DefaultScratchSize);
 	UE_API bool ReadFromFile(const TCHAR* ReplayPath, uint64 ScratchSize = DefaultScratchSize);
 	UE_API bool ReadFromArchive(FArchive& ReplayAr, uint64 ScratchSize = DefaultScratchSize);
 	UE_API bool ReadFromObject(FCbObjectView Object);
