@@ -2,8 +2,6 @@
 
 #include "FlatVectorIndex.h"
 
-#include "Misc/ScopeRWLock.h"
-
 THIRD_PARTY_INCLUDES_START
 #include "faiss/index_io.h"
 #include "faiss/impl/io.h"
@@ -40,7 +38,7 @@ void FFlatVectorIndex::Add(TConstArrayView<int64> IDs, TConstArrayView<float> Ve
 	const int64 Count = IDs.Num();
 	check(Vectors.Num() == Count * Dimension);
 	static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
-	FWriteScopeLock WriteLock(IndexLock);
+
 	IndexWithIDs->add_with_ids(
 		Count,
 		Vectors.GetData(),
@@ -55,7 +53,7 @@ void FFlatVectorIndex::Remove(TConstArrayView<int64> IDs)
 	}
 	static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
 	faiss::IDSelectorBatch Selector(IDs.Num(), reinterpret_cast<const faiss::idx_t*>(IDs.GetData()));
-	FWriteScopeLock WriteLock(IndexLock);
+
 	IndexWithIDs->remove_ids(Selector);
 }
 
@@ -68,7 +66,7 @@ TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVecto
 	Distances.SetNumUninitialized(K);
 	Labels.SetNumUninitialized(K);
 
-	FReadScopeLock ReadLock(IndexLock);
+
 
 	if (IDFilter.Num() > 0)
 	{
@@ -100,19 +98,19 @@ TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVecto
 
 int64 FFlatVectorIndex::GetCount() const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	return IndexWithIDs->ntotal;
 }
 
 bool FFlatVectorIndex::Contains(int64 ID) const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	return IndexWithIDs->rev_map.find(ID) != IndexWithIDs->rev_map.end();
 }
 
 bool FFlatVectorIndex::TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	if (IndexWithIDs->rev_map.find(ID) == IndexWithIDs->rev_map.end())
 	{
 		return false;
@@ -125,7 +123,7 @@ bool FFlatVectorIndex::TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) co
 
 int64 FFlatVectorIndex::EstimateMemoryBytes() const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	const int64 Count = IndexWithIDs->ntotal;
 	// Raw vectors: Count * Dimension * sizeof(float)
 	// ID overhead: ~24 bytes/entry for id_map + rev_map hash entry
@@ -134,7 +132,7 @@ int64 FFlatVectorIndex::EstimateMemoryBytes() const
 
 TArray<uint8> FFlatVectorIndex::Serialize() const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	faiss::VectorIOWriter Writer;
 	faiss::write_index(IndexWithIDs, &Writer);
 

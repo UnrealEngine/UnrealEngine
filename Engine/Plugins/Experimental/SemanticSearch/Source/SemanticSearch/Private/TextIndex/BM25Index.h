@@ -6,7 +6,6 @@
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
-#include "HAL/CriticalSection.h"
 #include "Serialization/Archive.h"
 
 namespace UE::SemanticSearch
@@ -33,8 +32,18 @@ public:
 	/** Remove a document from the index. */
 	void Remove(int64 ID);
 
+	/** Batch remove multiple documents. Single sweep through affected posting lists. */
+	void Remove(TConstArrayView<int64> IDs);
+
+	/** Batch add multiple documents. Groups posting list insertions for efficiency. */
+	void Add(TConstArrayView<int64> IDs, TConstArrayView<FString> Paths,
+		TConstArrayView<FString> Captions, const TArray<TArray<FString>>& AllKeywords);
+
 	/** Search for documents matching the query. Returns top K results sorted by score descending. */
 	TArray<FBM25Result> Search(FStringView Query, int32 K, TConstArrayView<int64> IDFilter = {}) const;
+
+	/** Remove all documents from the index. */
+	void Clear();
 
 	/** Number of documents in the index. */
 	int64 GetCount() const;
@@ -53,9 +62,6 @@ public:
 
 	/** Estimate the memory footprint of this index in bytes. */
 	int64 EstimateMemoryBytes() const;
-
-	/** Clear all documents from the index. */
-	void Clear();
 
 private:
 	struct FPostingEntry
@@ -87,7 +93,6 @@ private:
 	// Global stats
 	int64 TotalTokenCount = 0;
 
-	mutable FRWLock IndexLock;
 };
 
 } // namespace UE::SemanticSearch

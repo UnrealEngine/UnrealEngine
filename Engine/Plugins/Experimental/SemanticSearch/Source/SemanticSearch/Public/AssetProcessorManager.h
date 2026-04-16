@@ -40,6 +40,15 @@ struct FAssetQuantizedEmbeddingResult
 	TArray<uint8> QuantizedCodes;
 };
 
+/** Combined result for a single-call indexing data fetch (caption + embedding or quantized codes). */
+struct FAssetIndexingResult
+{
+	FString Caption;
+	TArray<FString> Keywords;
+	TArray<float> Embedding;        // Non-empty for flat path
+	TArray<uint8> QuantizedCodes;   // Non-empty for quantized path
+};
+
 class FAssetProcessorManager
 {
 public:
@@ -51,6 +60,40 @@ public:
 	SEMANTICSEARCH_API bool GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
 	SEMANTICSEARCH_API bool GetQuantizedEmbeddingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,
 		TUniqueFunction<void(FAssetQuantizedEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
+
+	/**
+	 * Fetch caption + float embedding in a single call (both DDC requests issued in parallel).
+	 * The callback fires once, after both have completed.
+	 */
+	SEMANTICSEARCH_API bool GetIndexingData(const FAssetData& InAssetData,
+		TUniqueFunction<void(FAssetIndexingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
+
+	/**
+	 * Fetch caption + quantized codes in a single call (both DDC requests issued in parallel).
+	 * The callback fires once, after both have completed.
+	 */
+	SEMANTICSEARCH_API bool GetQuantizedIndexingData(const FAssetData& InAssetData, const FIoHash& CodebookHash,
+		TUniqueFunction<void(FAssetIndexingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
+
+	/**
+	 * Batch-fetch indexing data for multiple assets in a single DDC Get() call.
+	 * On cache hit, the per-asset callback fires with the result.
+	 * On cache miss, falls back to per-asset BuildDerivedData().
+	 */
+	SEMANTICSEARCH_API void BatchGetIndexingData(
+		TConstArrayView<FAssetData> Assets,
+		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&)> OnAssetResult,
+		bool bBuildOnMiss = true);
+
+	/** Same as BatchGetIndexingData but for the quantized path. */
+	SEMANTICSEARCH_API void BatchGetQuantizedIndexingData(
+		TConstArrayView<FAssetData> Assets,
+		const FIoHash& CodebookHash,
+		TFunction<void(const FAssetData& Asset, FAssetIndexingResult&&, FString&&)> OnAssetResult,
+		bool bBuildOnMiss = true);
+
+	/** Cancel all in-flight build tasks and clear the jobs map. */
+	SEMANTICSEARCH_API void CancelAllTasks();
 
 	/** Returns the processor for the asset's class. May return null. */
 	SEMANTICSEARCH_API TSharedPtr<IAssetProcessor> GetProcessorForAsset(const FAssetData& InAssetData) const;
@@ -69,7 +112,6 @@ public:
 
 	template<typename FAssetProcessor>
 	void UnregisterAssetProcessor();
-
 
 private:
 

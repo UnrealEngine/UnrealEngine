@@ -60,7 +60,7 @@ void SSemanticSearchIndexDialog::Construct(const FArguments& InArgs)
 	];
 
 	// Bind to index change notifications for auto-refresh
-	IndexChangedHandle = FHybridSearchIndex::Get().OnIndexChanged.AddSP(
+	IndexChangedHandle = FHybridSearchIndex::Get().OnIndexChanged().AddSP(
 		this, &SSemanticSearchIndexDialog::OnIndexChanged);
 
 	RefreshStats();
@@ -70,7 +70,7 @@ SSemanticSearchIndexDialog::~SSemanticSearchIndexDialog()
 {
 	if (IndexChangedHandle.IsValid())
 	{
-		FHybridSearchIndex::Get().OnIndexChanged.Remove(IndexChangedHandle);
+		FHybridSearchIndex::Get().OnIndexChanged().Remove(IndexChangedHandle);
 	}
 }
 

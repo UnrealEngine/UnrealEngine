@@ -5,6 +5,7 @@
 #include "ISemanticSearchModule.h"
 
 #include "CoreMinimal.h"
+#include "HAL/CriticalSection.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
@@ -31,12 +32,17 @@ public:
 
 	virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) override;
 	virtual void IndexAsset(const FAssetData& AssetData) override;
+	virtual void IndexAssets(TConstArrayView<FAssetData> Assets) override;
 	virtual FSemanticSearchIndexStats GetIndexStats() const override;
 	virtual void SwitchIndexType(ESemanticSearchIndexType NewType) override;
 	virtual void IndexAllAssets(bool bForceBuild = false) override;
 	virtual void RetrainIndex() override;
+	virtual void SearchAsync(const FString& QueryText, TConstArrayView<float> QueryEmbedding,
+		int32 K, TConstArrayView<int64> IDFilter,
+		TFunction<void(TArray<FHybridSearchResult>&&)> Callback) override;
 
 private:
+	void CancelIndexing();
 	void SwitchToFlatIndex();
 	void SwitchToQuantizedIndex(ESemanticSearchIndexType NewType, bool bForceTrain = false);
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
@@ -49,6 +55,7 @@ private:
 	void OnFilesLoaded();
 
 	void OnIndexingStarted();
+	void OnBatchIndexingStarted(int32 Count);
 	void OnIndexingFinished(bool bSuccess, uint32 Epoch);
 	void UpdateProgressNotification();
 	void DismissProgressNotification();
@@ -71,10 +78,12 @@ private:
 	int32 IndexingFailed = 0;
 	uint32 IndexingEpoch = 0;
 	FTimerHandle DismissTimerHandle;
+	FTimerHandle ProgressUpdateTimerHandle;
 	FTimerHandle PeriodicSaveTimerHandle;
 
 	/** Guards against concurrent SwitchIndexType calls. Only accessed on game thread. */
 	bool bIsSwitchingIndexType = false;
+
 
 	/** Minimum number of completed indexing operations before auto-saving on dismiss. */
 	static constexpr int32 SaveIndexThreshold = 100;

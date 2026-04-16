@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AssetRegistry/AssetData.h"
+#include "HybridSearchIndex.h"
 #include "Interfaces/IEmbeddingProvider.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -12,20 +13,6 @@
 
 namespace UE::SemanticSearch
 {
-	struct FSemanticSearchIndexStats
-	{
-		ESemanticSearchIndexType IndexType = ESemanticSearchIndexType::Flat;
-		int32 VectorCount = 0;
-		int32 BM25Count = 0;
-		int32 Dimension = 0;
-		int64 EstimatedVectorMemoryBytes = 0;
-		int64 EstimatedBM25MemoryBytes = 0;
-		bool bIsTrained = false;
-		int32 SupportedAssetCount = 0;
-		int32 FailedCount = 0;
-		bool bIsIndexing = false;
-	};
-
 	class ISemanticSearchModule : public IModuleInterface
 	{
 	public:
@@ -41,6 +28,9 @@ namespace UE::SemanticSearch
 		virtual TSharedPtr<IEmbeddingProvider> GetEmbeddingProvider() const = 0;
 		/** Index a single asset, always building from the backend if not already cached. */
 		virtual void IndexAsset(const FAssetData& AssetData) = 0;
+
+		/** Index a batch of assets. Filters through processor check, uses batch DDC paths, and shows progress. */
+		virtual void IndexAssets(TConstArrayView<FAssetData> Assets) = 0;
 
 		/** Returns true if the asset is in a folder configured for indexing. */
 		SEMANTICSEARCH_API static bool IsInIndexedFolder(const FAssetData& AssetData);
@@ -58,5 +48,16 @@ namespace UE::SemanticSearch
 
 		/** Retrain the current quantized index from scratch (new codebook). No-op for flat index. */
 		virtual void RetrainIndex() = 0;
+
+		/**
+		 * Perform a hybrid search asynchronously via the index command queue.
+		 * The callback is invoked on the game thread with the results.
+		 */
+		virtual void SearchAsync(
+			const FString& QueryText,
+			TConstArrayView<float> QueryEmbedding,
+			int32 K,
+			TConstArrayView<int64> IDFilter,
+			TFunction<void(TArray<FHybridSearchResult>&&)> Callback) = 0;
 	};
 }

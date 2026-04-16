@@ -4,7 +4,6 @@
 
 #include "Containers/Set.h"
 #include "Hash/Blake3.h"
-#include "Misc/ScopeRWLock.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "faiss/index_io.h"
@@ -42,7 +41,7 @@ FPQVectorIndex::~FPQVectorIndex()
 void FPQVectorIndex::Train(TConstArrayView<float> Vectors, int64 NumVectors)
 {
 	check(Vectors.Num() == NumVectors * Dimension);
-	FWriteScopeLock WriteLock(IndexLock);
+
 	IndexWithIDs->train(NumVectors, Vectors.GetData());
 	// Invalidate cached codebook hash since training changed the codebook
 	bCodebookHashCached = false;
@@ -59,7 +58,7 @@ void FPQVectorIndex::Add(TConstArrayView<int64> IDs, TConstArrayView<float> Vect
 	const int64 Count = IDs.Num();
 	check(Vectors.Num() == Count * Dimension);
 	static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
-	FWriteScopeLock WriteLock(IndexLock);
+
 	IndexWithIDs->add_with_ids(
 		Count,
 		Vectors.GetData(),
@@ -74,7 +73,7 @@ void FPQVectorIndex::Remove(TConstArrayView<int64> IDs)
 	}
 	static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
 	faiss::IDSelectorBatch Selector(IDs.Num(), reinterpret_cast<const faiss::idx_t*>(IDs.GetData()));
-	FWriteScopeLock WriteLock(IndexLock);
+
 	IndexWithIDs->remove_ids(Selector);
 }
 
@@ -86,7 +85,7 @@ void FPQVectorIndex::AddQuantized(TConstArrayView<int64> IDs, TConstArrayView<ui
 	const int64 CodeSize = PQIndex->pq.code_size;
 	check(Codes.Num() == Count * CodeSize);
 
-	FWriteScopeLock WriteLock(IndexLock);
+
 
 	const int64 BasePosition = PQIndex->ntotal;
 
@@ -109,13 +108,13 @@ void FPQVectorIndex::AddQuantized(TConstArrayView<int64> IDs, TConstArrayView<ui
 
 bool FPQVectorIndex::Contains(int64 ID) const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	return IndexWithIDs->rev_map.count(static_cast<faiss::idx_t>(ID)) > 0;
 }
 
 bool FPQVectorIndex::TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	if (IndexWithIDs->rev_map.count(static_cast<faiss::idx_t>(ID)) == 0)
 	{
 		return false;
@@ -129,7 +128,7 @@ bool FPQVectorIndex::TryGetEmbedding(int64 ID, TArray<float>& OutEmbedding) cons
 
 bool FPQVectorIndex::Update(int64 OldID, int64 NewID)
 {
-	FWriteScopeLock WriteLock(IndexLock);
+
 
 	auto It = IndexWithIDs->rev_map.find(static_cast<faiss::idx_t>(OldID));
 	if (It == IndexWithIDs->rev_map.end())
@@ -151,7 +150,7 @@ bool FPQVectorIndex::Update(int64 OldID, int64 NewID)
 
 int64 FPQVectorIndex::EstimateMemoryBytes() const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	const faiss::IndexPQ* PQIndex = static_cast<const faiss::IndexPQ*>(IndexWithIDs->index);
 	const int64 Count = IndexWithIDs->ntotal;
 	const int64 CodeSize = PQIndex->pq.code_size;
@@ -175,7 +174,7 @@ TArray<FSearchResult> FPQVectorIndex::Search(TConstArrayView<float> QueryVector,
 {
 	check(QueryVector.Num() == Dimension);
 
-	FReadScopeLock ReadLock(IndexLock);
+
 
 	// IndexPQ::search does not support IDSelector (throws on non-SearchParametersPQ params).
 	// Work around by searching all vectors and post-filtering.
@@ -220,7 +219,7 @@ TArray<uint8> FPQVectorIndex::Quantize(TConstArrayView<float> Vectors, int64 Num
 	check(IsTrained());
 	check(Vectors.Num() == NumVectors * Dimension);
 
-	FReadScopeLock ReadLock(IndexLock);
+
 	faiss::IndexPQ* PQIndex = static_cast<faiss::IndexPQ*>(IndexWithIDs->index);
 	const int64 CodeSize = PQIndex->pq.code_size;
 
@@ -232,13 +231,13 @@ TArray<uint8> FPQVectorIndex::Quantize(TConstArrayView<float> Vectors, int64 Num
 
 int64 FPQVectorIndex::GetCount() const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	return IndexWithIDs->ntotal;
 }
 
 TArray<uint8> FPQVectorIndex::Serialize() const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	faiss::VectorIOWriter Writer;
 	faiss::write_index(IndexWithIDs, &Writer);
 
@@ -252,7 +251,7 @@ TArray<uint8> FPQVectorIndex::Serialize() const
 TArray<uint8> FPQVectorIndex::SerializeCodebook() const
 {
 	check(IsTrained());
-	FReadScopeLock ReadLock(IndexLock);
+
 	faiss::IndexPQ* PQIndex = static_cast<faiss::IndexPQ*>(IndexWithIDs->index);
 
 	faiss::VectorIOWriter Writer;
@@ -268,7 +267,7 @@ TArray<uint8> FPQVectorIndex::SerializeCodebook() const
 FIoHash FPQVectorIndex::GetCodebookHash() const
 {
 	{
-		FReadScopeLock ReadLock(IndexLock);
+	
 		if (bCodebookHashCached)
 		{
 			return CachedCodebookHash;
@@ -281,7 +280,7 @@ FIoHash FPQVectorIndex::GetCodebookHash() const
 	Hasher.Update(CodebookData.GetData(), CodebookData.Num());
 	FBlake3Hash Hash = Hasher.Finalize();
 
-	FWriteScopeLock WriteLock(IndexLock);
+
 	CachedCodebookHash = FIoHash(Hash);
 	bCodebookHashCached = true;
 	return CachedCodebookHash;

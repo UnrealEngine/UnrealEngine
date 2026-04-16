@@ -4,20 +4,171 @@
 
 #include "SemanticSearchModule.h"
 #include "AssetRegistry/AssetData.h"
+#include "Async/Async.h"
+#include "Tasks/Task.h"
 #include "Hash/Blake3.h"
 #include "Interfaces/IPluginManager.h"
+#include "Interfaces/IQuantizedVectorIndex.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
-#include "Misc/ScopeRWLock.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "Interfaces/IQuantizedVectorIndex.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "TextIndex/BM25Index.h"
 #include "VectorIndex/VectorIndexFactory.h"
 
+#include "Containers/Queue.h"
+#include "Misc/TVariant.h"
+
+#include <atomic>
+
 namespace UE::SemanticSearch
 {
+
+// --- Command queue internals ---
+
+struct FMutationAdd
+{
+	FAssetData Asset;
+	TArray<float> Embedding;
+	FString Caption;
+	TArray<FString> Keywords;
+	uint32 IndexId;
+};
+
+struct FMutationAddQuantized
+{
+	FAssetData Asset;
+	TArray<uint8> QuantizedCodes;
+	FString Caption;
+	TArray<FString> Keywords;
+	uint32 IndexId;
+};
+
+struct FMutationMarkFailed
+{
+	int64 AssetId;
+	uint32 IndexId;
+};
+
+struct FMutationRemoveAsset
+{
+	FAssetData Asset;
+};
+
+struct FMutationRemovePath
+{
+	FString AssetPath;
+};
+
+struct FMutationRemoveId
+{
+	int64 AssetId;
+};
+
+struct FMutationUpdate
+{
+	FAssetData Asset;
+	FString OldAssetPath;
+};
+
+struct FMutationSetVectorIndex
+{
+	TSharedPtr<IVectorIndex> NewVectorIndex;
+};
+
+struct FMutationClearBM25 {};
+
+struct FMutationResetBM25AndFailed {};
+
+struct FMutationSave
+{
+	FString FilePath;
+	TMap<int64, FIoHash> PackageHashes;
+};
+
+using FPendingMutation = TVariant<
+	FMutationAdd,
+	FMutationAddQuantized,
+	FMutationMarkFailed,
+	FMutationRemoveAsset,
+	FMutationRemovePath,
+	FMutationRemoveId,
+	FMutationUpdate,
+	FMutationSetVectorIndex,
+	FMutationClearBM25,
+	FMutationResetBM25AndFailed,
+	FMutationSave>;
+
+struct FPendingSearch
+{
+	FString QueryText;
+	TArray<float> QueryEmbedding;
+	int32 K = 0;
+	TArray<int64> IDFilter;
+	TFunction<void(TArray<FHybridSearchResult>&&)> Callback;
+};
+
+struct FPendingQuantize
+{
+	TArray<float> Embedding;
+	TFunction<void(TArray<uint8>&&, bool bSuccess)> Callback;
+};
+
+struct FPendingContains
+{
+	TArray<int64> IDs;
+	TFunction<void(TSet<int64>&&)> Callback;
+};
+
+struct FPendingExtractTraining
+{
+	TArray<int64> CandidateIDs;
+	TFunction<void(TArray<int64>&&, TArray<float>&&, int32)> Callback;
+};
+
+struct FPendingIsFailed
+{
+	TArray<int64> IDs;
+	TFunction<void(TSet<int64>&&)> Callback;
+};
+
+using FPendingQuery = TVariant<
+	FPendingSearch,
+	FPendingQuantize,
+	FPendingContains,
+	FPendingExtractTraining,
+	FPendingIsFailed>;
+
+/** Immutable snapshot of index stats. Consumer thread builds a new instance and swaps the pointer. */
+struct FCachedIndexStats
+{
+	int32 VectorCount = 0;
+	int32 BM25Count = 0;
+	int32 Dimension = 0;
+	int64 EstimatedVectorMemoryBytes = 0;
+	int64 EstimatedBM25MemoryBytes = 0;
+	bool bIsTrained = false;
+	bool bSupportsQuantization = false;
+	bool bIsInitialized = false;
+	int32 FailedCount = 0;
+	FIoHash CodebookHash;
+};
+
+struct FCommandQueueData
+{
+	TQueue<FPendingMutation, EQueueMode::Mpsc> PendingMutations;
+	TQueue<FPendingQuery, EQueueMode::Mpsc> PendingQueries;
+	std::atomic<bool> bTaskInFlight{false};
+	std::atomic<bool> bShutdownRequested{false};
+	std::atomic<bool> bDiscardMutations{false};
+	std::atomic<bool> bPriorityBoostRequested{false};
+	mutable FCriticalSection CachedStatsLock;
+	TSharedPtr<const FCachedIndexStats, ESPMode::ThreadSafe> CachedStats;
+};
+
+// --- End command queue internals ---
 
 struct FHybridIndexHeader
 {
@@ -33,19 +184,471 @@ FHybridSearchIndex& FHybridSearchIndex::Get()
 
 FHybridSearchIndex::FHybridSearchIndex()
 	: BM25Index(MakeUnique<FBM25Index>())
+	, QueueData(MakeUnique<FCommandQueueData>())
 {
 }
 
-void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
+FHybridSearchIndex::~FHybridSearchIndex()
 {
+	StopCommandQueue();
+}
 
-	if (bInitialized)
+// --- Command queue methods ---
+
+void FHybridSearchIndex::StartCommandQueue()
+{
+	QueueData->bShutdownRequested.store(false, std::memory_order_release);
+}
+
+void FHybridSearchIndex::StopCommandQueue()
+{
+	QueueData->bShutdownRequested.store(true, std::memory_order_release);
+	while (QueueData->bTaskInFlight.load(std::memory_order_acquire))
+	{
+		FPlatformProcess::YieldThread();
+	}
+}
+
+void FHybridSearchIndex::EnsureProcessingTask(UE::Tasks::ETaskPriority Priority)
+{
+	if (QueueData->bShutdownRequested.load(std::memory_order_acquire))
 	{
 		return;
 	}
 
-	FWriteScopeLock WriteLock(IndexLock);
-	if (bInitialized)
+	bool bExpected = false;
+	if (QueueData->bTaskInFlight.compare_exchange_strong(bExpected, true, std::memory_order_acq_rel))
+	{
+		UE::Tasks::Launch(TEXT("HybridSearchProcess"),
+			[this]() { ProcessCommandBatch(); },
+			Priority);
+	}
+	else if (Priority < UE::Tasks::ETaskPriority::BackgroundNormal)
+	{
+		// Task already in flight at lower priority  - request a boosted re-launch after it completes
+		QueueData->bPriorityBoostRequested.store(true, std::memory_order_release);
+	}
+}
+
+void FHybridSearchIndex::Add(FAssetData Asset, TArray<float> Embedding,
+	FString Caption, TArray<FString> Keywords, uint32 InIndexId)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationAdd>{},
+			MoveTemp(Asset), MoveTemp(Embedding), MoveTemp(Caption), MoveTemp(Keywords), InIndexId));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::AddQuantized(FAssetData Asset, TArray<uint8> QuantizedCodes,
+	FString Caption, TArray<FString> Keywords, uint32 InIndexId)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationAddQuantized>{},
+			MoveTemp(Asset), MoveTemp(QuantizedCodes), MoveTemp(Caption), MoveTemp(Keywords), InIndexId));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::MarkFailed(int64 AssetId, uint32 InIndexId)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationMarkFailed>{}, AssetId, InIndexId));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::Remove(FAssetData Asset)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationRemoveAsset>{}, MoveTemp(Asset)));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::RemoveByPath(FString AssetPath)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationRemovePath>{}, MoveTemp(AssetPath)));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::RemoveById(int64 AssetId)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationRemoveId>{}, AssetId));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::Update(FAssetData NewAsset, FString OldAssetPath)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationUpdate>{},
+			MoveTemp(NewAsset), MoveTemp(OldAssetPath)));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::SetVectorIndex(TSharedPtr<IVectorIndex> NewIndex)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationSetVectorIndex>{}, MoveTemp(NewIndex)));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::ClearBM25()
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationClearBM25>{}));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::Save(FString FilePath, TMap<int64, FIoHash> InPackageHashes)
+{
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationSave>{},
+			MoveTemp(FilePath), MoveTemp(InPackageHashes)));
+	EnsureProcessingTask();
+}
+
+void FHybridSearchIndex::SearchAsync(FString QueryText, TArray<float> QueryEmbedding,
+	int32 K, TArray<int64> IDFilter,
+	TFunction<void(TArray<FHybridSearchResult>&&)> Callback)
+{
+	FPendingSearch PendingSearch;
+	PendingSearch.QueryText = MoveTemp(QueryText);
+	PendingSearch.QueryEmbedding = MoveTemp(QueryEmbedding);
+	PendingSearch.K = K;
+	PendingSearch.IDFilter = MoveTemp(IDFilter);
+	PendingSearch.Callback = MoveTemp(Callback);
+
+	QueueData->PendingQueries.Enqueue(FPendingQuery(TInPlaceType<FPendingSearch>{}, MoveTemp(PendingSearch)));
+	EnsureProcessingTask(UE::Tasks::ETaskPriority::Normal);
+}
+
+void FHybridSearchIndex::QuantizeAsync(TArray<float> Embedding,
+	TFunction<void(TArray<uint8>&&, bool)> Callback)
+{
+	FPendingQuantize Pending;
+	Pending.Embedding = MoveTemp(Embedding);
+	Pending.Callback = MoveTemp(Callback);
+
+	QueueData->PendingQueries.Enqueue(FPendingQuery(TInPlaceType<FPendingQuantize>{}, MoveTemp(Pending)));
+	EnsureProcessingTask(UE::Tasks::ETaskPriority::Normal);
+}
+
+void FHybridSearchIndex::ContainsAsync(TArray<int64> IDs,
+	TFunction<void(TSet<int64>&&)> Callback)
+{
+	FPendingContains Pending;
+	Pending.IDs = MoveTemp(IDs);
+	Pending.Callback = MoveTemp(Callback);
+
+	QueueData->PendingQueries.Enqueue(FPendingQuery(TInPlaceType<FPendingContains>{}, MoveTemp(Pending)));
+	EnsureProcessingTask(UE::Tasks::ETaskPriority::Normal);
+}
+
+void FHybridSearchIndex::ExtractEmbeddingsAsync(TArray<int64> CandidateIDs,
+	TFunction<void(TArray<int64>&&, TArray<float>&&, int32)> Callback)
+{
+	FPendingExtractTraining Pending;
+	Pending.CandidateIDs = MoveTemp(CandidateIDs);
+	Pending.Callback = MoveTemp(Callback);
+
+	QueueData->PendingQueries.Enqueue(FPendingQuery(TInPlaceType<FPendingExtractTraining>{}, MoveTemp(Pending)));
+	EnsureProcessingTask(UE::Tasks::ETaskPriority::Normal);
+}
+
+void FHybridSearchIndex::IsFailedAsync(TArray<int64> IDs,
+	TFunction<void(TSet<int64>&&)> Callback)
+{
+	FPendingIsFailed Pending;
+	Pending.IDs = MoveTemp(IDs);
+	Pending.Callback = MoveTemp(Callback);
+
+	QueueData->PendingQueries.Enqueue(FPendingQuery(TInPlaceType<FPendingIsFailed>{}, MoveTemp(Pending)));
+	EnsureProcessingTask(UE::Tasks::ETaskPriority::Normal);
+}
+
+void FHybridSearchIndex::DiscardPendingMutations()
+{
+	QueueData->bDiscardMutations.store(true, std::memory_order_release);
+}
+
+void FHybridSearchIndex::ProcessCommandBatch()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FHybridSearchIndex::ProcessCommandBatch);
+
+	// --- High priority: drain and process all queued queries ---
+	{
+		FPendingQuery Query;
+		while (QueueData->PendingQueries.Dequeue(Query))
+		{
+			if (FPendingSearch* Search = Query.TryGet<FPendingSearch>())
+			{
+				TArray<FHybridSearchResult> Results = SearchDirect(
+					Search->QueryText, Search->QueryEmbedding, Search->K, Search->IDFilter);
+
+				TFunction<void(TArray<FHybridSearchResult>&&)> Callback = MoveTemp(Search->Callback);
+				AsyncTask(ENamedThreads::GameThread,
+					[Callback = MoveTemp(Callback), Results = MoveTemp(Results)]() mutable
+					{
+						Callback(MoveTemp(Results));
+					});
+			}
+			else if (FPendingQuantize* Quantize = Query.TryGet<FPendingQuantize>())
+			{
+				TArray<uint8> QuantizedCodes;
+				bool bSuccess = false;
+
+				if (VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained())
+				{
+					auto* QuantizedIdx = static_cast<IQuantizedVectorIndex*>(VectorIndex.Get());
+					QuantizedCodes = QuantizedIdx->Quantize(Quantize->Embedding);
+					bSuccess = true;
+				}
+
+				Quantize->Callback(MoveTemp(QuantizedCodes), bSuccess);
+			}
+			else if (FPendingContains* ContainsReq = Query.TryGet<FPendingContains>())
+			{
+				TSet<int64> ContainedIDs;
+				for (int64 ID : ContainsReq->IDs)
+				{
+					const bool bInVector = VectorIndex && VectorIndex->Contains(ID);
+					if (!IsHybridEnabled())
+					{
+						if (bInVector) { ContainedIDs.Add(ID); }
+					}
+					else
+					{
+						if (bInVector && BM25Index->Contains(ID)) { ContainedIDs.Add(ID); }
+					}
+				}
+
+				TFunction<void(TSet<int64>&&)> Callback = MoveTemp(ContainsReq->Callback);
+				AsyncTask(ENamedThreads::GameThread,
+					[Callback = MoveTemp(Callback), ContainedIDs = MoveTemp(ContainedIDs)]() mutable
+					{
+						Callback(MoveTemp(ContainedIDs));
+					});
+			}
+			else if (FPendingExtractTraining* Extract = Query.TryGet<FPendingExtractTraining>())
+			{
+				TArray<int64> FoundIDs;
+				TArray<float> FoundVectors;
+				int32 Dim = VectorIndex ? VectorIndex->GetDimension() : 0;
+
+				if (VectorIndex)
+				{
+					for (int64 ID : Extract->CandidateIDs)
+					{
+						if (!VectorIndex->Contains(ID)) { continue; }
+
+						TArray<float> Embedding;
+						if (VectorIndex->TryGetEmbedding(ID, Embedding))
+						{
+							FoundIDs.Add(ID);
+							FoundVectors.Append(Embedding);
+						}
+					}
+				}
+
+				TFunction<void(TArray<int64>&&, TArray<float>&&, int32)> Callback = MoveTemp(Extract->Callback);
+				AsyncTask(ENamedThreads::GameThread,
+					[Callback = MoveTemp(Callback), FoundIDs = MoveTemp(FoundIDs), FoundVectors = MoveTemp(FoundVectors), Dim]() mutable
+					{
+						Callback(MoveTemp(FoundIDs), MoveTemp(FoundVectors), Dim);
+					});
+			}
+			else if (FPendingIsFailed* IsFailedReq = Query.TryGet<FPendingIsFailed>())
+			{
+				TSet<int64> FailedIDs;
+				for (int64 ID : IsFailedReq->IDs)
+				{
+					if (FailedAssets.Contains(ID))
+					{
+						FailedIDs.Add(ID);
+					}
+				}
+
+				TFunction<void(TSet<int64>&&)> Callback = MoveTemp(IsFailedReq->Callback);
+				AsyncTask(ENamedThreads::GameThread,
+					[Callback = MoveTemp(Callback), FailedIDs = MoveTemp(FailedIDs)]() mutable
+					{
+						Callback(MoveTemp(FailedIDs));
+					});
+			}
+		}
+	}
+
+	// --- Normal priority: drain and batch process mutations ---
+
+	// If a discard was requested (e.g. CancelIndexing), drain and skip
+	if (QueueData->bDiscardMutations.exchange(false, std::memory_order_acquire))
+	{
+		FPendingMutation Discarded;
+		while (QueueData->PendingMutations.Dequeue(Discarded)) {}
+	}
+	else
+	{
+		TArray<FPendingMutation, TInlineAllocator<64>> Mutations;
+		{
+			FPendingMutation Mutation;
+			while (QueueData->PendingMutations.Dequeue(Mutation))
+			{
+				Mutations.Add(MoveTemp(Mutation));
+			}
+		}
+
+		if (Mutations.Num() > 0)
+		{
+			const uint32 CurrentIndexId = GetIndexId();
+
+			// Partition mutations: order-dependent commands execute immediately in order,
+			// while Add/AddQuantized/Remove/MarkFailed are collected for batching.
+			TArray<int64> BatchRemoveIDs;
+			TArray<FAssetData> BatchAddAssets;
+			TArray<float> BatchAddEmbeddings;
+			TArray<FString> BatchAddCaptions;
+			TArray<TArray<FString>> BatchAddKeywords;
+			TArray<FAssetData> BatchAddQuantizedAssets;
+			TArray<TArray<uint8>> BatchAddQuantizedCodes;
+			TArray<FString> BatchAddQuantizedCaptions;
+			TArray<TArray<FString>> BatchAddQuantizedKeywords;
+			TArray<int64> BatchMarkFailedIDs;
+			TArray<FMutationSave> DeferredSaves;
+
+			auto ResetBatches = [&]()
+			{
+				BatchRemoveIDs.Reset();
+				BatchAddAssets.Reset();
+				BatchAddEmbeddings.Reset();
+				BatchAddCaptions.Reset();
+				BatchAddKeywords.Reset();
+				BatchAddQuantizedAssets.Reset();
+				BatchAddQuantizedCodes.Reset();
+				BatchAddQuantizedCaptions.Reset();
+				BatchAddQuantizedKeywords.Reset();
+				BatchMarkFailedIDs.Reset();
+			};
+
+			for (FPendingMutation& MutationCommand : Mutations)
+			{
+				if (FMutationSetVectorIndex* SetVectorIdx = MutationCommand.TryGet<FMutationSetVectorIndex>())
+				{
+					// Discard any batched mutations  - they targeted the old index
+					ResetBatches();
+					SetVectorIndexDirect(MoveTemp(SetVectorIdx->NewVectorIndex));
+				}
+				else if (MutationCommand.IsType<FMutationClearBM25>())
+				{
+					GetBM25Index().Clear();
+				}
+				else if (MutationCommand.IsType<FMutationResetBM25AndFailed>())
+				{
+					ResetBatches();
+					GetBM25Index().Clear();
+					FailedAssets.Empty();
+				}
+				else if (FMutationSave* SaveCmd = MutationCommand.TryGet<FMutationSave>())
+				{
+					// Defer saves to run after all other mutations in this batch
+					DeferredSaves.Add(MoveTemp(*SaveCmd));
+				}
+				else if (FMutationUpdate* UpdateCmd = MutationCommand.TryGet<FMutationUpdate>())
+				{
+					UpdateDirect(UpdateCmd->Asset, UpdateCmd->OldAssetPath);
+				}
+				else if (FMutationRemoveAsset* RemoveAsset = MutationCommand.TryGet<FMutationRemoveAsset>())
+				{
+					BatchRemoveIDs.Add(GetAssetIndexID(RemoveAsset->Asset));
+				}
+				else if (FMutationRemovePath* RemovePath = MutationCommand.TryGet<FMutationRemovePath>())
+				{
+					BatchRemoveIDs.Add(GetAssetIndexID(RemovePath->AssetPath));
+				}
+				else if (FMutationRemoveId* RemoveId = MutationCommand.TryGet<FMutationRemoveId>())
+				{
+					BatchRemoveIDs.Add(RemoveId->AssetId);
+				}
+				else if (FMutationAdd* AddCmd = MutationCommand.TryGet<FMutationAdd>())
+				{
+					if (AddCmd->IndexId == CurrentIndexId)
+					{
+						BatchRemoveIDs.Add(GetAssetIndexID(AddCmd->Asset));
+						BatchAddAssets.Add(MoveTemp(AddCmd->Asset));
+						BatchAddEmbeddings.Append(MoveTemp(AddCmd->Embedding));
+						BatchAddCaptions.Add(MoveTemp(AddCmd->Caption));
+						BatchAddKeywords.Add(MoveTemp(AddCmd->Keywords));
+							}
+				}
+				else if (FMutationAddQuantized* AddQuantized = MutationCommand.TryGet<FMutationAddQuantized>())
+				{
+					if (AddQuantized->IndexId == CurrentIndexId)
+					{
+						BatchRemoveIDs.Add(GetAssetIndexID(AddQuantized->Asset));
+						BatchAddQuantizedAssets.Add(MoveTemp(AddQuantized->Asset));
+						BatchAddQuantizedCodes.Add(MoveTemp(AddQuantized->QuantizedCodes));
+						BatchAddQuantizedCaptions.Add(MoveTemp(AddQuantized->Caption));
+						BatchAddQuantizedKeywords.Add(MoveTemp(AddQuantized->Keywords));
+							}
+				}
+				else if (FMutationMarkFailed* MarkFailed = MutationCommand.TryGet<FMutationMarkFailed>())
+				{
+					if (MarkFailed->IndexId == CurrentIndexId)
+					{
+						BatchMarkFailedIDs.Add(MarkFailed->AssetId);
+							}
+				}
+			}
+
+			// Execute batched operations
+			if (BatchRemoveIDs.Num() > 0)
+			{
+				RemoveDirect(BatchRemoveIDs);
+			}
+
+			if (BatchAddAssets.Num() > 0)
+			{
+				AddDirect(BatchAddAssets, BatchAddEmbeddings, BatchAddCaptions, BatchAddKeywords);
+			}
+
+			if (BatchAddQuantizedAssets.Num() > 0)
+			{
+				AddQuantizedDirect(BatchAddQuantizedAssets, BatchAddQuantizedCodes,
+					BatchAddQuantizedCaptions, BatchAddQuantizedKeywords);
+			}
+
+			for (int64 FailedID : BatchMarkFailedIDs)
+			{
+				MarkFailedDirect(FailedID);
+			}
+
+			// Saves run last so they capture the fully-mutated index state
+			for (FMutationSave& SaveCmd : DeferredSaves)
+			{
+				SaveToFileDirect(SaveCmd.FilePath, SaveCmd.PackageHashes);
+			}
+
+			// Snapshot stats so game-thread readers see a consistent, lock-free view
+			UpdateCachedStats();
+		}
+	}
+
+	// Consume the priority boost flag before releasing
+	const bool bBoost = QueueData->bPriorityBoostRequested.exchange(false, std::memory_order_acquire);
+
+	// Release the in-flight flag before checking for new work
+	QueueData->bTaskInFlight.store(false, std::memory_order_release);
+
+	// If new work arrived while we were processing, or a priority boost was requested, re-launch
+	if (!QueueData->PendingMutations.IsEmpty() || !QueueData->PendingQueries.IsEmpty() || bBoost)
+	{
+		EnsureProcessingTask(bBoost ? UE::Tasks::ETaskPriority::Normal : UE::Tasks::ETaskPriority::BackgroundNormal);
+	}
+}
+
+// --- End command queue methods ---
+
+void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
+{
+	if (bInitialized.load(std::memory_order_relaxed))
 	{
 		return;
 	}
@@ -64,7 +667,7 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 			if (VectorIndex)
 			{
 				UE_LOGF(LogSemanticSearch, Log, "Loaded codebook from %ls", *CodebookPath);
-				bInitialized = true;
+				bInitialized.store(true, std::memory_order_release);
 				return;
 			}
 		}
@@ -76,7 +679,7 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 	USemanticSearchSettings* MutableSettings = GetMutableDefault<USemanticSearchSettings>();
 	MutableSettings->IndexType = Type;
 	MutableSettings->SaveConfig();
-	bInitialized = true;
+	bInitialized.store(true, std::memory_order_release);
 }
 
 TSharedPtr<IVectorIndex> FHybridSearchIndex::GetVectorIndex() const
@@ -84,14 +687,26 @@ TSharedPtr<IVectorIndex> FHybridSearchIndex::GetVectorIndex() const
 	return VectorIndex;
 }
 
-void FHybridSearchIndex::SetVectorIndex(TSharedPtr<IVectorIndex> NewIndex)
+void FHybridSearchIndex::SetVectorIndexDirect(TSharedPtr<IVectorIndex> NewIndex)
 {
-	FWriteScopeLock WriteLock(IndexLock);
 	VectorIndex = MoveTemp(NewIndex);
 	if (VectorIndex)
 	{
-		bInitialized = true;
+		bInitialized.store(true, std::memory_order_release);
 	}
+	// Note: IndexId is NOT changed here. The caller (CancelIndexing) is responsible
+	// for calling InvalidateIndexId() before enqueuing SetVectorIndex, so the game
+	// thread can capture the correct IndexId for subsequent TriggerIndexing calls.
+}
+
+uint32 FHybridSearchIndex::GetIndexId() const
+{
+	return IndexId.load(std::memory_order_acquire);
+}
+
+void FHybridSearchIndex::InvalidateIndexId()
+{
+	IndexId.store(FGuid::NewGuid().A, std::memory_order_release);
 }
 
 bool FHybridSearchIndex::IsHybridEnabled() const
@@ -107,32 +722,73 @@ FBM25Index& FHybridSearchIndex::GetBM25Index()
 
 void FHybridSearchIndex::ResetBM25AndFailedState()
 {
-	BM25Index->Clear();
-	FScopeLock Lock(&FailedLock);
-	FailedAssets.Empty();
+	QueueData->PendingMutations.Enqueue(
+		FPendingMutation(TInPlaceType<FMutationResetBM25AndFailed>{}));
+	EnsureProcessingTask();
 }
 
-int32 FHybridSearchIndex::GetIndexedCount() const
+void FHybridSearchIndex::UpdateCachedStats()
 {
-	return VectorIndex ? static_cast<int32>(VectorIndex->GetCount()) : 0;
+	TSharedRef<FCachedIndexStats, ESPMode::ThreadSafe> NewStats = MakeShared<FCachedIndexStats, ESPMode::ThreadSafe>();
+	NewStats->bIsInitialized = bInitialized.load(std::memory_order_relaxed);
+	if (VectorIndex)
+	{
+		NewStats->VectorCount = static_cast<int32>(VectorIndex->GetCount());
+		NewStats->Dimension = VectorIndex->GetDimension();
+		NewStats->bIsTrained = VectorIndex->IsTrained();
+		NewStats->EstimatedVectorMemoryBytes = VectorIndex->EstimateMemoryBytes();
+		NewStats->bSupportsQuantization = VectorIndex->SupportsQuantization();
+		if (VectorIndex->SupportsQuantization() && VectorIndex->IsTrained())
+		{
+			NewStats->CodebookHash = static_cast<IQuantizedVectorIndex*>(VectorIndex.Get())->GetCodebookHash();
+		}
+	}
+	NewStats->BM25Count = static_cast<int32>(BM25Index->GetCount());
+	NewStats->EstimatedBM25MemoryBytes = BM25Index->EstimateMemoryBytes();
+	NewStats->FailedCount = FailedAssets.Num();
+
+	{
+		FScopeLock Lock(&QueueData->CachedStatsLock);
+		QueueData->CachedStats = NewStats;
+	}
 }
 
-void FHybridSearchIndex::MarkFailed(int64 AssetID)
+FSemanticSearchIndexStats FHybridSearchIndex::GetCachedIndexStats() const
 {
-	FScopeLock Lock(&FailedLock);
+	TSharedPtr<const FCachedIndexStats, ESPMode::ThreadSafe> Cached;
+	{
+		FScopeLock Lock(&QueueData->CachedStatsLock);
+		Cached = QueueData->CachedStats;
+	}
+	FSemanticSearchIndexStats Stats;
+	if (Cached)
+	{
+		Stats.VectorCount = Cached->VectorCount;
+		Stats.BM25Count = Cached->BM25Count;
+		Stats.Dimension = Cached->Dimension;
+		Stats.EstimatedVectorMemoryBytes = Cached->EstimatedVectorMemoryBytes;
+		Stats.EstimatedBM25MemoryBytes = Cached->EstimatedBM25MemoryBytes;
+		Stats.bIsTrained = Cached->bIsTrained;
+		Stats.bSupportsQuantization = Cached->bSupportsQuantization;
+		Stats.bIsInitialized = Cached->bIsInitialized;
+		Stats.FailedCount = Cached->FailedCount;
+	}
+	return Stats;
+}
+
+FIoHash FHybridSearchIndex::GetCachedCodebookHash() const
+{
+	TSharedPtr<const FCachedIndexStats, ESPMode::ThreadSafe> Cached;
+	{
+		FScopeLock Lock(&QueueData->CachedStatsLock);
+		Cached = QueueData->CachedStats;
+	}
+	return Cached ? Cached->CodebookHash : FIoHash();
+}
+
+void FHybridSearchIndex::MarkFailedDirect(int64 AssetID)
+{
 	FailedAssets.Add(AssetID);
-}
-
-int32 FHybridSearchIndex::GetFailedCount() const
-{
-	FScopeLock Lock(&FailedLock);
-	return FailedAssets.Num();
-}
-
-bool FHybridSearchIndex::IsFailed(int64 AssetID) const
-{
-	FScopeLock Lock(&FailedLock);
-	return FailedAssets.Contains(AssetID);
 }
 
 int64 GetAssetIndexID(FStringView AssetPath)
@@ -151,7 +807,7 @@ int64 GetAssetIndexID(const FAssetData& Asset)
 	return GetAssetIndexID(Asset.GetObjectPathString());
 }
 
-void FHybridSearchIndex::Add(
+void FHybridSearchIndex::AddDirect(
 	const FAssetData& Asset,
 	TConstArrayView<float> Embedding,
 	FStringView Caption,
@@ -178,20 +834,70 @@ void FHybridSearchIndex::Add(
 	}
 
 	// Clear any previous failure now that this asset indexed successfully
+	FailedAssets.Remove(ID);
+}
+
+void FHybridSearchIndex::AddDirect(
+	TConstArrayView<FAssetData> Assets,
+	TConstArrayView<float> AllEmbeddings,
+	TConstArrayView<FString> Captions,
+	const TArray<TArray<FString>>& AllKeywords)
+{
+	if (Assets.Num() == 0)
 	{
-		FScopeLock Lock(&FailedLock);
+		return;
+	}
+
+	// Compute IDs
+	TArray<int64> IDs;
+	IDs.SetNum(Assets.Num());
+	for (int32 i = 0; i < Assets.Num(); ++i)
+	{
+		IDs[i] = GetAssetIndexID(Assets[i]);
+	}
+
+	// Lazy-init from first embedding dimension
+	const int32 Dim = Assets.Num() > 0 && AllEmbeddings.Num() > 0
+		? AllEmbeddings.Num() / Assets.Num() : 0;
+	if (Dim > 0)
+	{
+		EnsureInitialized(Dim);
+	}
+
+	// Batch add to vector index
+	if (VectorIndex && AllEmbeddings.Num() > 0)
+	{
+		VectorIndex->Add(IDs, AllEmbeddings);
+	}
+
+	// Batch add to BM25 index
+	if (IsHybridEnabled())
+	{
+		TArray<FString> Paths;
+		Paths.SetNum(Assets.Num());
+		for (int32 i = 0; i < Assets.Num(); ++i)
+		{
+			Paths[i] = Assets[i].GetObjectPathString();
+		}
+		BM25Index->Add(IDs, Paths, Captions, AllKeywords);
+	}
+
+	// Clear any previous failures
+	for (int64 ID : IDs)
+	{
 		FailedAssets.Remove(ID);
 	}
 }
 
-void FHybridSearchIndex::AddQuantized(
+void FHybridSearchIndex::AddQuantizedDirect(
 	const FAssetData& Asset,
 	TConstArrayView<uint8> QuantizedCodes,
 	FStringView Caption,
 	TConstArrayView<FString> Keywords)
 {
-	check(VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained());
 	const int64 ID = GetAssetIndexID(Asset);
+
+	check(VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained());
 
 	static_cast<IQuantizedVectorIndex*>(VectorIndex.Get())->AddQuantized(ID, QuantizedCodes);
 
@@ -200,29 +906,85 @@ void FHybridSearchIndex::AddQuantized(
 		BM25Index->Add(ID, Asset.GetObjectPathString(), Caption, Keywords);
 	}
 
+	FailedAssets.Remove(ID);
+}
+
+void FHybridSearchIndex::AddQuantizedDirect(
+	TConstArrayView<FAssetData> Assets,
+	const TArray<TArray<uint8>>& AllQuantizedCodes,
+	TConstArrayView<FString> Captions,
+	const TArray<TArray<FString>>& AllKeywords)
+{
+	if (Assets.Num() == 0)
 	{
-		FScopeLock Lock(&FailedLock);
+		return;
+	}
+
+	check(VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained());
+
+	// Compute IDs and concatenate codes
+	TArray<int64> IDs;
+	IDs.SetNum(Assets.Num());
+	TArray<uint8> ConcatenatedCodes;
+	for (int32 i = 0; i < Assets.Num(); ++i)
+	{
+		IDs[i] = GetAssetIndexID(Assets[i]);
+		ConcatenatedCodes.Append(AllQuantizedCodes[i]);
+	}
+
+	// Batch add to quantized vector index
+	static_cast<IQuantizedVectorIndex*>(VectorIndex.Get())->AddQuantized(IDs, ConcatenatedCodes);
+
+	// Batch add to BM25 index
+	if (IsHybridEnabled())
+	{
+		TArray<FString> Paths;
+		Paths.SetNum(Assets.Num());
+		for (int32 i = 0; i < Assets.Num(); ++i)
+		{
+			Paths[i] = Assets[i].GetObjectPathString();
+		}
+		BM25Index->Add(IDs, Paths, Captions, AllKeywords);
+	}
+
+	// Clear any previous failures
+	for (int64 ID : IDs)
+	{
 		FailedAssets.Remove(ID);
 	}
 }
 
-void FHybridSearchIndex::Remove(const FAssetData& Asset)
+void FHybridSearchIndex::RemoveDirect(const FAssetData& Asset)
 {
-	Remove(Asset.GetObjectPathString());
+	RemoveDirect(Asset.GetObjectPathString());
 }
 
-void FHybridSearchIndex::Remove(FStringView AssetPath)
+void FHybridSearchIndex::RemoveDirect(FStringView AssetPath)
 {
-	Remove(GetAssetIndexID(AssetPath));
+	RemoveDirect(GetAssetIndexID(AssetPath));
 }
 
-void FHybridSearchIndex::Remove(int64 AssetID)
+void FHybridSearchIndex::RemoveDirect(int64 AssetID)
 {
 	if (VectorIndex)
 	{
 		VectorIndex->Remove(AssetID);
 	}
 	BM25Index->Remove(AssetID);
+}
+
+void FHybridSearchIndex::RemoveDirect(TConstArrayView<int64> IDs)
+{
+	if (IDs.Num() == 0)
+	{
+		return;
+	}
+
+	if (VectorIndex)
+	{
+		VectorIndex->Remove(IDs);
+	}
+	BM25Index->Remove(IDs);
 }
 
 bool FHybridSearchIndex::Contains(const FAssetData& Asset) const
@@ -238,7 +1000,7 @@ bool FHybridSearchIndex::Contains(const FAssetData& Asset) const
 	return bInVector && BM25Index->Contains(ID);
 }
 
-bool FHybridSearchIndex::Update(const FAssetData& NewAsset, FStringView OldAssetPath)
+bool FHybridSearchIndex::UpdateDirect(const FAssetData& NewAsset, FStringView OldAssetPath)
 {
 	const int64 OldID = GetAssetIndexID(OldAssetPath);
 	const int64 NewID = GetAssetIndexID(NewAsset);
@@ -258,7 +1020,7 @@ bool FHybridSearchIndex::Update(const FAssetData& NewAsset, FStringView OldAsset
 	return bUpdated;
 }
 
-TArray<FHybridSearchResult> FHybridSearchIndex::Search(
+TArray<FHybridSearchResult> FHybridSearchIndex::SearchDirect(
 	FStringView QueryText,
 	TConstArrayView<float> QueryEmbedding,
 	int32 K,
@@ -372,13 +1134,11 @@ FString FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType Type)
 		return Plugin->GetBaseDir() / TEXT("Resources") / Filename;
 	}
 	// Fallback: hardcoded relative to plugin base dir
-	return FPaths::EnginePluginsDir() / TEXT("Experimental") / TEXT("SemanticSearch") / TEXT("Resources") / Filename;
+	return FPaths::EngineConfigDir() / TEXT("SemanticSearch") / Filename;
 }
 
-bool FHybridSearchIndex::SaveToFile(const FString& FilePath, TMap<int64, FIoHash>& PackageHashes) const
+bool FHybridSearchIndex::SaveToFileDirect(const FString& FilePath, TMap<int64, FIoHash>& PackageHashes) const
 {
-	FReadScopeLock ReadLock(IndexLock);
-
 	TArray<uint8> FileData;
 	FMemoryWriter Ar(FileData);
 
@@ -386,26 +1146,27 @@ bool FHybridSearchIndex::SaveToFile(const FString& FilePath, TMap<int64, FIoHash
 	uint32 WriteVersion = FHybridIndexHeader::Version;
 	Ar << WriteMagic << WriteVersion;
 
-	bool bWriteInitialized = bInitialized;
+	bool bWriteInitialized = bInitialized.load(std::memory_order_relaxed);
 	Ar << bWriteInitialized;
 
 	// Vector index type + codebook hash
+	const bool bInit = bInitialized.load(std::memory_order_relaxed);
 	{
 		const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-		uint8 IndexType = (bInitialized && VectorIndex && Settings)
+		uint8 IndexType = (bInit && VectorIndex && Settings)
 			? static_cast<uint8>(Settings->IndexType)
 			: static_cast<uint8>(ESemanticSearchIndexType::Flat);
 		Ar << IndexType;
 
 		FIoHash CodebookHash;
-		if (bInitialized && VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained())
+		if (bInit && VectorIndex && VectorIndex->SupportsQuantization() && VectorIndex->IsTrained())
 		{
 			CodebookHash = static_cast<IQuantizedVectorIndex*>(VectorIndex.Get())->GetCodebookHash();
 		}
 		Ar << CodebookHash;
 	}
 
-	if (bInitialized && VectorIndex)
+	if (bInit && VectorIndex)
 	{
 		int32 VectorDim = VectorIndex->GetDimension();
 		TArray<uint8> VectorData = VectorIndex->Serialize();
@@ -451,9 +1212,9 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 		return false;
 	}
 
-	// Deserialize into temporaries — only swap into members on full success
-	bool LoadedInitialized = false;
-	Ar << LoadedInitialized;
+	// Deserialize into temporaries  - only swap into members on full success
+	bool bLoadedInitialized = false;
+	Ar << bLoadedInitialized;
 
 	uint8 IndexType = 0;
 	Ar << IndexType;
@@ -472,7 +1233,7 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 	}
 
 	TSharedPtr<IVectorIndex> LoadedVectorIndex;
-	if (LoadedInitialized && VectorDim > 0 && VectorData.Num() > 0)
+	if (bLoadedInitialized && VectorDim > 0 && VectorData.Num() > 0)
 	{
 		const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 		const ESemanticSearchIndexType SavedType = static_cast<ESemanticSearchIndexType>(IndexType);
@@ -530,12 +1291,13 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 		return false;
 	}
 
-	// All deserialization succeeded — swap into members atomically
-	FWriteScopeLock WriteLock(IndexLock);
-	bInitialized = LoadedInitialized;
+	// All deserialization succeeded  - swap into members
+	bInitialized.store(bLoadedInitialized, std::memory_order_release);
 	VectorIndex = MoveTemp(LoadedVectorIndex);
 	BM25Index = MoveTemp(LoadedBM25);
 	OutPackageHashes = MoveTemp(LoadedHashes);
+
+	UpdateCachedStats();
 
 	return true;
 }

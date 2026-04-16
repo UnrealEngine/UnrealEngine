@@ -4,7 +4,6 @@
 
 #include "Misc/Crc.h"
 #include "Misc/Char.h"
-#include "Misc/ScopeRWLock.h"
 
 namespace UE::SemanticSearch
 {
@@ -179,7 +178,7 @@ void FBM25Index::Add(int64 ID, FStringView AssetPath, FStringView Caption, TCons
 	TArray<uint32> UniqueTokens;
 	TermFreqs.GetKeys(UniqueTokens);
 
-	FWriteScopeLock WriteLock(IndexLock);
+
 
 	// Remove existing document if present (update case)
 	if (DocLengths.Contains(ID))
@@ -223,10 +222,9 @@ void FBM25Index::Add(int64 ID, FStringView AssetPath, FStringView Caption, TCons
 	TotalTokenCount += DocLen;
 }
 
+
 void FBM25Index::Remove(int64 ID)
 {
-	FWriteScopeLock WriteLock(IndexLock);
-
 	TArray<uint32>* Tokens = DocTokens.Find(ID);
 	if (!Tokens)
 	{
@@ -253,6 +251,149 @@ void FBM25Index::Remove(int64 ID)
 	DocTokens.Remove(ID);
 }
 
+void FBM25Index::Remove(TConstArrayView<int64> IDs)
+{
+	if (IDs.Num() == 0)
+	{
+		return;
+	}
+
+	TSet<int64> IDSet;
+	IDSet.Reserve(IDs.Num());
+	for (int64 ID : IDs)
+	{
+		IDSet.Add(ID);
+	}
+
+	// Collect all token hashes affected by the removal set
+	TSet<uint32> AffectedTokens;
+	for (int64 ID : IDs)
+	{
+		if (TArray<uint32>* Tokens = DocTokens.Find(ID))
+		{
+			AffectedTokens.Append(*Tokens);
+		}
+	}
+
+	// Single sweep: for each affected posting list, remove all matching IDs
+	for (uint32 Hash : AffectedTokens)
+	{
+		if (TArray<FPostingEntry>* Postings = PostingLists.Find(Hash))
+		{
+			Postings->RemoveAll([&IDSet](const FPostingEntry& E) { return IDSet.Contains(E.DocID); });
+			if (Postings->Num() == 0)
+			{
+				PostingLists.Remove(Hash);
+			}
+		}
+	}
+
+	// Update doc lengths and remove doc metadata
+	for (int64 ID : IDs)
+	{
+		if (uint16* Len = DocLengths.Find(ID))
+		{
+			TotalTokenCount -= *Len;
+		}
+		DocLengths.Remove(ID);
+		DocTokens.Remove(ID);
+	}
+}
+
+void FBM25Index::Add(TConstArrayView<int64> IDs, TConstArrayView<FString> Paths,
+	TConstArrayView<FString> Captions, const TArray<TArray<FString>>& AllKeywords)
+{
+	check(IDs.Num() == Paths.Num() && IDs.Num() == Captions.Num() && IDs.Num() == AllKeywords.Num());
+
+	if (IDs.Num() == 0)
+	{
+		return;
+	}
+
+	// Phase 1: Tokenize all documents, build per-doc term frequencies
+	struct FDocData
+	{
+		TMap<uint32, uint8> TermFreqs;
+		TArray<uint32> UniqueTokens;
+		uint16 DocLen = 0;
+	};
+	TArray<FDocData> AllDocs;
+	AllDocs.SetNum(IDs.Num());
+
+	for (int32 i = 0; i < IDs.Num(); ++i)
+	{
+		TArray<uint32> AllTokens;
+		AllTokens.Append(Tokenizer::Tokenize(Paths[i]));
+		AllTokens.Append(Tokenizer::Tokenize(Captions[i]));
+		for (const FString& Kw : AllKeywords[i])
+		{
+			AllTokens.Append(Tokenizer::Tokenize(Kw));
+		}
+
+		if (AllTokens.Num() == 0)
+		{
+			continue;
+		}
+
+		// Build term frequency map
+		for (uint32 Hash : AllTokens)
+		{
+			uint8& Freq = AllDocs[i].TermFreqs.FindOrAdd(Hash, 0);
+			if (Freq < 255)
+			{
+				Freq++;
+			}
+		}
+
+		AllDocs[i].TermFreqs.GetKeys(AllDocs[i].UniqueTokens);
+		AllDocs[i].DocLen = static_cast<uint16>(FMath::Min(AllTokens.Num(), (int32)MAX_uint16));
+	}
+
+	// Phase 2: Remove existing docs if present (upsert)
+	TArray<int64> ExistingIDs;
+	for (int64 ID : IDs)
+	{
+		if (DocLengths.Contains(ID))
+		{
+			ExistingIDs.Add(ID);
+		}
+	}
+	if (ExistingIDs.Num() > 0)
+	{
+		Remove(MakeArrayView(ExistingIDs));
+	}
+
+	// Phase 3: Collect all (token_hash -> entries) across all docs
+	TMap<uint32, TArray<FPostingEntry>> BatchPostings;
+	for (int32 i = 0; i < IDs.Num(); ++i)
+	{
+		for (const auto& [Hash, Freq] : AllDocs[i].TermFreqs)
+		{
+			FPostingEntry Entry;
+			Entry.DocID = IDs[i];
+			Entry.TermFreq = Freq;
+			BatchPostings.FindOrAdd(Hash).Add(Entry);
+		}
+	}
+
+	// Phase 4: Batch-insert into posting lists
+	for (auto& [Hash, Entries] : BatchPostings)
+	{
+		PostingLists.FindOrAdd(Hash).Append(MoveTemp(Entries));
+	}
+
+	// Phase 5: Update doc metadata
+	for (int32 i = 0; i < IDs.Num(); ++i)
+	{
+		if (AllDocs[i].DocLen > 0 || AllDocs[i].TermFreqs.Num() > 0)
+		{
+			DocLengths.Add(IDs[i], AllDocs[i].DocLen);
+			DocTokens.Add(IDs[i], MoveTemp(AllDocs[i].UniqueTokens));
+			TotalTokenCount += AllDocs[i].DocLen;
+		}
+	}
+}
+
 TArray<FBM25Result> FBM25Index::Search(FStringView Query, int32 K, TConstArrayView<int64> IDFilter) const
 {
 	TArray<uint32> QueryTokenHashes = Tokenizer::Tokenize(Query);
@@ -261,7 +402,7 @@ TArray<FBM25Result> FBM25Index::Search(FStringView Query, int32 K, TConstArrayVi
 		return {};
 	}
 
-	FReadScopeLock ReadLock(IndexLock);
+
 
 	const int32 NumDocs = DocLengths.Num();
 	if (NumDocs == 0)
@@ -378,13 +519,13 @@ float FBM25Index::ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenH
 
 int64 FBM25Index::GetCount() const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	return DocLengths.Num();
 }
 
 int64 FBM25Index::EstimateMemoryBytes() const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 
 	int64 Bytes = 0;
 
@@ -410,7 +551,6 @@ int64 FBM25Index::EstimateMemoryBytes() const
 
 void FBM25Index::Clear()
 {
-	FWriteScopeLock WriteLock(IndexLock);
 	PostingLists.Empty();
 	DocLengths.Empty();
 	DocTokens.Empty();
@@ -419,7 +559,7 @@ void FBM25Index::Clear()
 
 bool FBM25Index::Contains(int64 ID) const
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 	return DocLengths.Contains(ID);
 }
 
@@ -428,7 +568,7 @@ bool FBM25Index::Update(int64 ID, FStringView OldPath, FStringView NewPath)
 	TArray<uint32> OldPathTokens = Tokenizer::Tokenize(OldPath);
 	TArray<uint32> NewPathTokens = Tokenizer::Tokenize(NewPath);
 
-	FWriteScopeLock WriteLock(IndexLock);
+
 
 	if (!DocLengths.Contains(ID))
 	{
@@ -487,7 +627,7 @@ bool FBM25Index::Update(int64 ID, FStringView OldPath, FStringView NewPath)
 
 void FBM25Index::Serialize(FArchive& Ar)
 {
-	FReadScopeLock ReadLock(IndexLock);
+
 
 	uint32 WriteMagic = FBM25IndexHeader::Magic;
 	uint32 WriteVersion = FBM25IndexHeader::Version;

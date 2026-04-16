@@ -8,7 +8,9 @@
 #include "Containers/Queue.h"
 #include "Containers/UnrealString.h"
 #include "DerivedDataCacheKey.h"
+#include "DerivedDataCachePolicy.h"
 #include "DerivedDataRequestOwner.h"
+#include "DerivedDataValueId.h"
 #include "HAL/CriticalSection.h"
 #include "IO/IoHash.h"
 #include "Templates/SharedPointer.h"
@@ -41,6 +43,25 @@ struct FCaptionDerivedData
 	TArray<FString> Keywords;
 };
 
+// DDC value IDs, serialization, and cache policy helpers (defined in SemanticSearchDerivedDataBuilder.cpp)
+DerivedData::FValueId GetEmbeddingDatachunkId();
+DerivedData::FValueId GetCaptionDatachunkId();
+DerivedData::FValueId GetQuantizedEmbeddingDatachunkId();
+void SerializeEmbedding(FEmbeddingDerivedData& Embedding, FArchive& Archive);
+void SerializeQuantizedEmbedding(FQuantizedEmbeddingDerivedData& QuantizedEmbedding, FArchive& Archive);
+void SerializeCaption(FCaptionDerivedData& Caption, FArchive& Archive);
+DerivedData::ECachePolicy GetCachePolicy();
+
+class FSemanticSearchBuildCacheTask; // forward decl for FBatchDDCEntry
+
+/** Entry for batch DDC operations. Populated by AssetProcessorManager, consumed by static batch methods. */
+struct FBatchDDCEntry
+{
+	FAssetData Asset;
+	TSharedPtr<FSemanticSearchBuildCacheTask> Task;
+	DerivedData::FCacheKey CacheKey;
+};
+
 class FSemanticSearchBuildCacheTask : public DerivedData::FRequestOwner
 {
 public:
@@ -58,11 +79,32 @@ public:
 		TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>&& InOnDataAvailable,
 		bool bBuildOnMiss = true);
 
+	/** Retrieve both embedding and caption in a single DDC Get() call instead of 2x GetChunks(). */
+	void GetRecordData(
+		TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>&& InOnDataAvailable,
+		bool bBuildOnMiss = true);
+
 	void CacheData();
+
+	const DerivedData::FCacheKey& GetAssetKey() const { return AssetKey; }
+	const FSharedString& GetDDCRequestName() const { return DDCRequestName; }
 
 	static DerivedData::FCacheKey GenerateCacheKey(const FAssetData& InAssetData, const TSharedRef<IAssetProcessor>& InAssetProcessor);
 	static DerivedData::FCacheKey GenerateQuantizedCacheKey(const DerivedData::FCacheKey& BaseCacheKey, const FIoHash& CodebookHash);
 	static DerivedData::FCacheBucket GetCacheKeyBucket(const TSharedRef<IAssetProcessor>& InAssetProcessor);
+
+	/** Batch-fetch embedding + caption from DDC for multiple assets. Falls back to per-asset GetRecordData on miss. */
+	static void BatchGetRecordData(
+		TArray<FBatchDDCEntry>&& Entries,
+		TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> OnAssetResult,
+		bool bBuildOnMiss = true);
+
+	/** Batch-fetch caption + quantized codes from DDC for multiple assets (two parallel batch Get calls). */
+	static void BatchGetQuantizedRecordData(
+		TArray<FBatchDDCEntry>&& Entries,
+		const FIoHash& CodebookHash,
+		TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&)> OnAssetResult,
+		bool bBuildOnMiss = true);
 
 private:
 
@@ -72,10 +114,12 @@ private:
 	void BroadcastQueuedCaptionRequest(FCaptionDerivedData&& CaptionData, FString&& ErrorMessage);
 	void BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage);
 	void BroadcastQueuedQuantizedRequest(FQuantizedEmbeddingDerivedData&& QuantizedData, FString&& ErrorMessage);
+	void BroadcastQueuedRecordRequest(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage);
 
 	TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> NoLock_GetCaptionRequests();
 	TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> NoLock_GetEmbeddingRequest();
 	TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> NoLock_GetQuantizedRequests();
+	TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> NoLock_GetRecordRequests();
 
 
 	TSharedRef<const FAssetData> Asset;
@@ -89,9 +133,11 @@ private:
 	TQueue<TUniqueFunction<void (FEmbeddingDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedEmbeddingRequests;
 	TQueue<TUniqueFunction<void (FCaptionDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedCaptionRequests;
 	TQueue<TUniqueFunction<void (FQuantizedEmbeddingDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedQuantizedRequests;
+	TQueue<TUniqueFunction<void (FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>, EQueueMode::Mpsc> QueuedRecordRequests;
 	std::atomic<bool> HasActiveEmbeddingRequest = false;
 	std::atomic<bool> HasActiveCaptionRequest = false;
 	std::atomic<bool> HasActiveQuantizedRequest = false;
+	std::atomic<bool> HasActiveRecordRequest = false;
 };
 }
 }

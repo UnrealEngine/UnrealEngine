@@ -133,37 +133,38 @@ namespace Private
 
 		void HandleFindSimilar(const FString& AssetPath)
 		{
-			FHybridSearchIndex& Index = FHybridSearchIndex::Get();
-			TSharedPtr<IVectorIndex> VectorIndex = Index.GetVectorIndex();
-			if (!VectorIndex)
+			FSemanticSearchIndexStats Stats = FHybridSearchIndex::Get().GetCachedIndexStats();
+			if (Stats.VectorCount == 0)
 			{
 				bHasInFlightRequest = false;
 				return;
 			}
 
 			const int64 AssetID = GetAssetIndexID(AssetPath);
-			TArray<float> Embedding;
-			if (!VectorIndex->TryGetEmbedding(AssetID, Embedding))
-			{
-				bHasInFlightRequest = false;
-				return;
-			}
 
 			++ActiveEpoch;
 			bHasInFlightRequest = true;
 			bIsSimilaritySearch = true;
 			const uint32 Epoch = ActiveEpoch;
 
-			// Defer to next tick so items arrive via OnItemsAvailable first
 			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
-			AsyncTask(ENamedThreads::GameThread,
-				[WeakSelf, Epoch, Embedding = MoveTemp(Embedding)]() mutable
+			FHybridSearchIndex::Get().ExtractEmbeddingsAsync({ AssetID },
+				[WeakSelf, Epoch](TArray<int64>&& IDs, TArray<float>&& Vectors, int32 Dimension) mutable
 				{
 					TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
-					if (Self && Self->ActiveEpoch == Epoch)
+					if (!Self || Self->ActiveEpoch != Epoch)
 					{
-						Self->OnQueryEmbeddingReady(MoveTemp(Embedding), Epoch);
+						return;
 					}
+
+					if (IDs.IsEmpty() || Vectors.IsEmpty())
+					{
+						Self->bHasInFlightRequest = false;
+						return;
+					}
+
+					TArray<float> Embedding(Vectors.GetData(), Dimension);
+					Self->OnQueryEmbeddingReady(MoveTemp(Embedding), Epoch);
 				});
 		}
 
@@ -238,40 +239,51 @@ namespace Private
 				}
 			}
 
+			// Async hybrid search via the command queue (prioritized over mutations)
 			// For similarity search, use empty query text to get vector-only results (no BM25)
 			const FString QueryText = bIsSimilaritySearch ? FString() : ActiveQuery.ToString();
 			const int32 K = IDFilter.Num();
-			TArray<FHybridSearchResult> Results =
-				FHybridSearchIndex::Get().Search(
-					QueryText, QueryEmbedding, K, IDFilter);
+			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
+			const bool bSimilarity = bIsSimilaritySearch;
 
-			// Map results back to FAssetViewItems, filtering out low-relevance noise
-			const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-			const float DistanceCutoff = bIsSimilaritySearch
-				? (Settings ? Settings->SimilarityDistanceCutoff : 0.8f)
-				: (Settings ? Settings->VectorDistanceCutoff : 1.25f);
-
-			using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
-			TArray<FScoreEntry> Scores;
-			Scores.Reserve(Results.Num());
-			for (const FHybridSearchResult& Result : Results)
-			{
-				const bool bHasKeywordMatch = !bIsSimilaritySearch && Result.BM25Score > 0.0f;
-				const bool bHasSemanticMatch = Result.VectorDistance >= 0.0f
-					&& Result.VectorDistance < DistanceCutoff;
-
-				if (!bHasKeywordMatch && !bHasSemanticMatch)
+			ISemanticSearchModule::Get().SearchAsync(
+				QueryText, QueryEmbedding, K, IDFilter,
+				[WeakSelf, Epoch, bSimilarity, IDToItem = MoveTemp(IDToItem)](TArray<FHybridSearchResult>&& Results) mutable
 				{
-					continue;
-				}
+					TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
+					if (!Self || Self->ActiveEpoch != Epoch)
+					{
+						return;
+					}
 
-				if (TSharedPtr<FAssetViewItem>* ItemPtr = IDToItem.Find(Result.ID))
-				{
-					Scores.Add({*ItemPtr, Result.RRFScore});
-				}
-			}
+					// Map results back to FAssetViewItems, filtering out low-relevance noise
+					const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+					const float DistanceCutoff = bSimilarity
+						? (Settings ? Settings->SimilarityDistanceCutoff : 0.8f)
+						: (Settings ? Settings->VectorDistanceCutoff : 1.25f);
 
-			PublishScores(MoveTemp(Scores));
+					using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
+					TArray<FScoreEntry> Scores;
+					Scores.Reserve(Results.Num());
+					for (const FHybridSearchResult& Result : Results)
+					{
+						const bool bHasKeywordMatch = !bSimilarity && Result.BM25Score > 0.0f;
+						const bool bHasSemanticMatch = Result.VectorDistance >= 0.0f
+							&& Result.VectorDistance < DistanceCutoff;
+
+						if (!bHasKeywordMatch && !bHasSemanticMatch)
+						{
+							continue;
+						}
+
+						if (const TSharedPtr<FAssetViewItem>* ItemPtr = IDToItem.Find(Result.ID))
+						{
+							Scores.Add({*ItemPtr, Result.RRFScore});
+						}
+					}
+
+					Self->PublishScores(MoveTemp(Scores));
+				});
 		}
 
 		void PublishScores(TArray<TPair<TSharedPtr<FAssetViewItem>, float>>&& Scores)
@@ -553,22 +565,20 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.IsEnabled_Lambda(IsNotIndexing)
 										.OnClicked_Lambda([]()
 										{
-											UE::SemanticSearch::FHybridSearchIndex& Index = UE::SemanticSearch::FHybridSearchIndex::Get();
-											UE::SemanticSearch::FAssetProcessorManager& ProcessorManager = UE::SemanticSearch::FAssetProcessorManager::Get();
-											UE::SemanticSearch::ISemanticSearchModule& Module = UE::SemanticSearch::ISemanticSearchModule::Get();
 											IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
+											TArray<FAssetData> Assets;
 											AR.EnumerateAllAssets([&](const FAssetData& Asset)
 											{
 												if (!Asset.IsRedirector()
-													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset)
-													&& ProcessorManager.GetProcessorForAsset(Asset)
-													&& !Index.Contains(Asset))
+													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset))
 												{
-													Module.IndexAsset(Asset);
+													Assets.Add(Asset);
 												}
 												return true;
 											});
+
+											UE::SemanticSearch::ISemanticSearchModule::Get().IndexAssets(Assets);
 											return FReply::Handled();
 										})
 										[
@@ -586,7 +596,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 									SNew(SHorizontalBox)
 									.Visibility_Lambda([]()
 									{
-										return UE::SemanticSearch::FHybridSearchIndex::Get().GetFailedCount() > 0
+										return UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().FailedCount > 0
 											? EVisibility::Visible
 											: EVisibility::Collapsed;
 									})
@@ -598,7 +608,7 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.TextStyle(FAppStyle::Get(), "SmallText")
 										.Text_Lambda([]() -> FText
 										{
-											const int32 Failed = UE::SemanticSearch::FHybridSearchIndex::Get().GetFailedCount();
+											const int32 Failed = UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().FailedCount;
 											return FText::Format(NSLOCTEXT("SemanticSearch", "FailedCount", "| {0} failed"), FText::AsNumber(Failed));
 										})
 									]
@@ -614,22 +624,36 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										.IsEnabled_Lambda(IsNotIndexing)
 										.OnClicked_Lambda([]()
 										{
-											UE::SemanticSearch::FHybridSearchIndex& Index = UE::SemanticSearch::FHybridSearchIndex::Get();
-											UE::SemanticSearch::FAssetProcessorManager& ProcessorManager = UE::SemanticSearch::FAssetProcessorManager::Get();
-											UE::SemanticSearch::ISemanticSearchModule& Module = UE::SemanticSearch::ISemanticSearchModule::Get();
 											IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
+											TArray<int64> CandidateIDs;
+											TMap<int64, FAssetData> IDToAsset;
 											AR.EnumerateAllAssets([&](const FAssetData& Asset)
 											{
 												if (!Asset.IsRedirector()
-													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset)
-													&& ProcessorManager.GetProcessorForAsset(Asset)
-													&& Index.IsFailed(UE::SemanticSearch::GetAssetIndexID(Asset)))
+													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset))
 												{
-													Module.IndexAsset(Asset);
+													int64 ID = UE::SemanticSearch::GetAssetIndexID(Asset);
+													CandidateIDs.Add(ID);
+													IDToAsset.Add(ID, Asset);
 												}
 												return true;
 											});
+
+											UE::SemanticSearch::FHybridSearchIndex::Get().IsFailedAsync(MoveTemp(CandidateIDs),
+												[IDToAsset = MoveTemp(IDToAsset)](TSet<int64>&& FailedIDs)
+												{
+													TArray<FAssetData> AssetsToRetry;
+													AssetsToRetry.Reserve(FailedIDs.Num());
+													for (int64 ID : FailedIDs)
+													{
+														if (const FAssetData* Asset = IDToAsset.Find(ID))
+														{
+															AssetsToRetry.Add(*Asset);
+														}
+													}
+													UE::SemanticSearch::ISemanticSearchModule::Get().IndexAssets(AssetsToRetry);
+												});
 											return FReply::Handled();
 										})
 										[
@@ -672,7 +696,7 @@ static FDelayedAutoRegisterHelper SemanticSearchFindSimilarContextMenu(
 					}
 
 					const FAssetData& SelectedAsset = Context->SelectedAssets[0];
-					if (!UE::SemanticSearch::FHybridSearchIndex::Get().Contains(SelectedAsset))
+					if (UE::SemanticSearch::FHybridSearchIndex::Get().GetCachedIndexStats().VectorCount == 0)
 					{
 						return;
 					}

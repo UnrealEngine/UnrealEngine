@@ -64,9 +64,8 @@ static FAutoConsoleCommand IndexStatsCommand(
 	FConsoleCommandDelegate::CreateLambda([]()
 	{
 		FHybridSearchIndex& Searcher = FHybridSearchIndex::Get();
-		Searcher.EnsureInitialized(1536);
-		TSharedPtr<IVectorIndex> VectorIndex = Searcher.GetVectorIndex();
-		if (!VectorIndex)
+		FSemanticSearchIndexStats Stats = Searcher.GetCachedIndexStats();
+		if (!Stats.bIsInitialized)
 		{
 			UE_LOGF(LogSemanticSearch, Warning, "No vector index is registered.");
 			return;
@@ -75,17 +74,21 @@ static FAutoConsoleCommand IndexStatsCommand(
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 		TArray<FAssetData> Assets = GetAssetsInIndexedFolders(AssetRegistry);
 
-		int32 Indexed = 0;
+		TArray<int64> IDs;
+		IDs.Reserve(Assets.Num());
 		for (const FAssetData& Asset : Assets)
 		{
-			if (Searcher.Contains(Asset))
-			{
-				++Indexed;
-			}
+			IDs.Add(GetAssetIndexID(Asset));
 		}
 		const int32 Total = Assets.Num();
-		UE_LOGF(LogSemanticSearch, Log, "Index: %lld entries | Folder assets: %d total, %d indexed, %d not indexed (%d dims)",
-			VectorIndex->GetCount(), Total, Indexed, Total - Indexed, VectorIndex->GetDimension());
+
+		Searcher.ContainsAsync(MoveTemp(IDs),
+			[Total, Stats](TSet<int64>&& ContainedIDs)
+			{
+				const int32 Indexed = ContainedIDs.Num();
+				UE_LOGF(LogSemanticSearch, Log, "Index: %d entries | Folder assets: %d total, %d indexed, %d not indexed (%d dims)",
+					Stats.VectorCount, Total, Indexed, Total - Indexed, Stats.Dimension);
+			});
 	})
 );
 
@@ -96,9 +99,7 @@ static FAutoConsoleCommand IndexAllCommand(
 	FConsoleCommandDelegate::CreateLambda([]()
 	{
 		FHybridSearchIndex& Searcher = FHybridSearchIndex::Get();
-		Searcher.EnsureInitialized(1536);
-		TSharedPtr<IVectorIndex> VectorIndex = Searcher.GetVectorIndex();
-		if (!VectorIndex)
+		if (!Searcher.GetCachedIndexStats().bIsInitialized)
 		{
 			UE_LOGF(LogSemanticSearch, Warning, "No vector index is registered.");
 			return;
@@ -108,22 +109,33 @@ static FAutoConsoleCommand IndexAllCommand(
 		TArray<FAssetData> Assets = GetAssetsInIndexedFolders(AssetRegistry);
 		UE_LOGF(LogSemanticSearch, Log, "IndexAll: found %d assets in indexed folders", Assets.Num());
 
-		int32 Queued = 0;
-		int32 AlreadyIndexed = 0;
+		TArray<int64> IDs;
+		IDs.Reserve(Assets.Num());
 		for (const FAssetData& Asset : Assets)
 		{
-			if (Searcher.Contains(Asset))
-			{
-				++AlreadyIndexed;
-			}
-			else
-			{
-				ISemanticSearchModule::Get().IndexAsset(Asset);
-				++Queued;
-			}
+			IDs.Add(GetAssetIndexID(Asset));
 		}
-		UE_LOGF(LogSemanticSearch, Log, "IndexAll: queued %d assets for indexing, %d already indexed",
-			Queued, AlreadyIndexed);
+
+		Searcher.ContainsAsync(MoveTemp(IDs),
+			[Assets = MoveTemp(Assets)](TSet<int64>&& ContainedIDs)
+			{
+				TArray<FAssetData> ToIndex;
+				int32 AlreadyIndexed = 0;
+				for (const FAssetData& Asset : Assets)
+				{
+					if (ContainedIDs.Contains(GetAssetIndexID(Asset)))
+					{
+						++AlreadyIndexed;
+					}
+					else
+					{
+						ToIndex.Add(Asset);
+					}
+				}
+				UE_LOGF(LogSemanticSearch, Log, "IndexAll: queuing %d assets for indexing, %d already indexed",
+					ToIndex.Num(), AlreadyIndexed);
+				ISemanticSearchModule::Get().IndexAssets(ToIndex);
+			});
 	})
 );
 
@@ -152,9 +164,6 @@ static FAutoConsoleCommand TestSearchCommand(
 			}
 		}
 
-		FHybridSearchIndex& Searcher = FHybridSearchIndex::Get();
-		Searcher.EnsureInitialized(1536);
-
 		const FString QueryText = FString::Join(TConstArrayView<FString>(Args).Left(QueryArgCount), TEXT(" "));
 		UE_LOGF(LogSemanticSearch, Log, "Searching for: \"%ls\" (K=%d)", *QueryText, K);
 
@@ -169,7 +178,7 @@ static FAutoConsoleCommand TestSearchCommand(
 
 		TSharedPtr<FRemoteEmbeddingProvider> Provider = GetOrCreateProvider();
 		Provider->GenerateEmbeddingAsync(QueryText,
-			[&Searcher, K, QueryText, IDToPath = MoveTemp(IDToPath)](const FEmbeddingResponse& Response)
+			[K, QueryText, IDToPath = MoveTemp(IDToPath)](const FEmbeddingResponse& Response)
 			{
 				if (!Response.ErrorMessage.IsEmpty())
 				{
@@ -177,19 +186,22 @@ static FAutoConsoleCommand TestSearchCommand(
 					return;
 				}
 
-				TArray<FHybridSearchResult> Results = Searcher.Search(QueryText, Response.Embedding, K);
-
-				UE_LOGF(LogSemanticSearch, Log, "Top %d results:", Results.Num());
-				for (int32 i = 0; i < Results.Num(); ++i)
-				{
-					const FString* Path = IDToPath.Find(Results[i].ID);
-					UE_LOGF(LogSemanticSearch, Log, "  [%d] rrf=%.4f  vec_dist=%.4f  bm25=%.4f  %ls",
-						i + 1,
-						Results[i].RRFScore,
-						Results[i].VectorDistance,
-						Results[i].BM25Score,
-						Path ? **Path : TEXT("<unknown>"));
-				}
+				FHybridSearchIndex::Get().SearchAsync(
+					FString(QueryText), TArray<float>(Response.Embedding), K, {},
+					[IDToPath](TArray<FHybridSearchResult>&& Results)
+					{
+						UE_LOGF(LogSemanticSearch, Log, "Top %d results:", Results.Num());
+						for (int32 i = 0; i < Results.Num(); ++i)
+						{
+							const FString* Path = IDToPath.Find(Results[i].ID);
+							UE_LOGF(LogSemanticSearch, Log, "  [%d] rrf=%.4f  vec_dist=%.4f  bm25=%.4f  %ls",
+								i + 1,
+								Results[i].RRFScore,
+								Results[i].VectorDistance,
+								Results[i].BM25Score,
+								Path ? **Path : TEXT("<unknown>"));
+						}
+					});
 			}, nullptr);
 	})
 );
