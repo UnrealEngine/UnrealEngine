@@ -13,13 +13,10 @@ double FChaosVDMetricsSettings::GetMinThreshold(ChaosVDCollisionComplexityFilter
 	{
 		case ChaosVDCollisionComplexityFilteringOptions::Simple:
 			return SimpleMinThreshold;
-		break;
 		case ChaosVDCollisionComplexityFilteringOptions::Complex:
 			return ComplexMinThreshold;
-		break;
 		case ChaosVDCollisionComplexityFilteringOptions::All:
 			return AllMinThreshold;
-		break;
 	}
 	return 0;
 }
@@ -46,13 +43,10 @@ double FChaosVDMetricsSettings::GetMaxThreshold(ChaosVDCollisionComplexityFilter
 	{
 		case ChaosVDCollisionComplexityFilteringOptions::Simple:
 			return SimpleMaxThreshold;
-		break;
 		case ChaosVDCollisionComplexityFilteringOptions::Complex:
 			return ComplexMaxThreshold;
-		break;
 		case ChaosVDCollisionComplexityFilteringOptions::All:
 			return AllMaxThreshold;
-		break;
 	}
 	return 0;
 }
@@ -91,10 +85,8 @@ double FParticleMetricEntry::GetMetric(ChaosVDCollisionComplexityFilteringOption
 			{
 				case ChaosVDParticleMetricsType::PrimitiveDensity:
 					return SimplePrimitives / GetVolumeSafe();
-				break;
 				case ChaosVDParticleMetricsType::MemoryUsage:
 					return SimpleMemoryUsage;
-				break;
 			}
 		break;
 		case ChaosVDCollisionComplexityFilteringOptions::Complex:
@@ -102,10 +94,8 @@ double FParticleMetricEntry::GetMetric(ChaosVDCollisionComplexityFilteringOption
 			{
 				case ChaosVDParticleMetricsType::PrimitiveDensity:
 					return ComplexPrimitives / GetVolumeSafe();
-				break;
 				case ChaosVDParticleMetricsType::MemoryUsage:
 					return ComplexMemoryUsage;
-				break;
 			}
 		break;
 		case ChaosVDCollisionComplexityFilteringOptions::All:
@@ -113,10 +103,8 @@ double FParticleMetricEntry::GetMetric(ChaosVDCollisionComplexityFilteringOption
 			{
 				case ChaosVDParticleMetricsType::PrimitiveDensity:
 					return AllPrimitives / GetVolumeSafe();
-				break;
 				case ChaosVDParticleMetricsType::MemoryUsage:
 					return SimpleMemoryUsage + ComplexMemoryUsage;
-				break;
 			}
 		break;
 	}
@@ -144,7 +132,6 @@ uint32 ChaosVDMetrics::GetPrimitiveCount(const Chaos::FImplicitObject* ImplicitP
 		{
 			return 1;
 		}
-		break;
 		case ImplicitObjectType::Convex:
 		{
 			if (const FConvex* AsConvex = ImplicitPtr->template AsA<FConvex>())
@@ -184,17 +171,14 @@ uint32 ChaosVDMetrics::GetMemoryUsage(const Chaos::FImplicitObject* ImplicitPtr,
 		{
 			return sizeof(TBox<double, 3>);
 		}
-		break;
 		case ImplicitObjectType::Capsule:
 		{
 			return sizeof(Chaos::FCapsule);
 		}
-		break;
 		case ImplicitObjectType::Sphere:
 		{
 			return sizeof(Chaos::TSphere<double, 3>);
 		}
-		break;
 		case ImplicitObjectType::Convex:
 		{
 			//Needed for serializing to get the object size
