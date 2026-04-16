@@ -861,8 +861,7 @@ class FFileSystemCacheStore final : public ILegacyCacheStore
 public:
 	static ILegacyCacheStore* TryCreate(
 		const FFileSystemCacheStoreParams& Params,
-		ICacheStoreOwner& Owner,
-		ICacheStoreGraph* Graph);
+		ICacheStoreOwner& Owner);
 
 private:
 	FFileSystemCacheStore(
@@ -881,11 +880,6 @@ private:
 		std::atomic<uint32>* NumLatencyTestsCompleted,
 		std::atomic<bool>* AbandonRequest);
 
-	static ILegacyCacheStore* TryRedirection(
-		const FFileSystemCacheStoreParams& Params,
-		ICacheStoreOwner& Owner,
-		ICacheStoreGraph* Graph);
-	
 	// ICacheStore Interface
 
 	void Put(
@@ -1029,8 +1023,7 @@ private:
 
 ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 	const FFileSystemCacheStoreParams& Params,
-	ICacheStoreOwner& Owner,
-	ICacheStoreGraph* Graph)
+	ICacheStoreOwner& Owner)
 {
 	// If we find a platform that has more stringent limits, this needs to be rethought.
 	checkf(GMaxCacheRootLen + GMaxCacheKeyLen <= FPlatformMisc::GetMaxPathLength(),
@@ -1066,11 +1059,6 @@ ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 		// Skip creation of the cache store if the remote cache directory does not exist.
 		if (!Params.bRemote || IFileManager::Get().DirectoryExists(*Params.CachePath))
 		{
-			if (ILegacyCacheStore* RedirectedStore = TryRedirection(Params, Owner, Graph))
-			{
-				return RedirectedStore;
-			}
-
 			FDerivedDataCacheSpeedStats LocalSpeedStats;
 			LocalSpeedStats.ReadSpeedMBs = 999;
 			LocalSpeedStats.WriteSpeedMBs = 999;
@@ -1543,56 +1531,6 @@ bool FFileSystemCacheStore::RunSpeedTest(
 	OutWriteSpeedMBs = (bWriteTestPassed ? (TotalDataWritten / TotalWriteTime) : 0) / (1024 * 1024);
 
 	return bWriteTestPassed || bReadTestPassed;
-}
-
-ILegacyCacheStore* FFileSystemCacheStore::TryRedirection(
-	const FFileSystemCacheStoreParams& Params,
-	ICacheStoreOwner& Owner,
-	ICacheStoreGraph* Graph)
-{
-	if (Graph && !Params.RedirectionFileName.IsEmpty())
-	{
-		FString RedirectionFileName = FPaths::Combine(Params.CachePath, Params.RedirectionFileName);
-		FConfigFile RedirectionFile;
-		if (FConfigCacheIni::LoadLocalIniFile(RedirectionFile, *RedirectionFileName, false))
-		{
-			FString RedirectionKeyName = Params.RedirectionKeyName.IsEmpty() ? TEXT("Default") : Params.RedirectionKeyName;
-			FString RedirectionData;
-			if (RedirectionFile.GetString(TEXT("Redirect"), *RedirectionKeyName, RedirectionData))
-			{
-				RedirectionData.TrimStartInline();
-				RedirectionData.RemoveFromStart(TEXT("("));
-				RedirectionData.RemoveFromEnd(TEXT(")"));
-
-				FString EnvName;
-				FString EnvValue;
-				if (FParse::Value(*RedirectionData, TEXT("SetEnvName="), EnvName) && FParse::Value(*RedirectionData, TEXT("SetEnvValue="), EnvValue))
-				{
-					FPlatformMisc::SetEnvironmentVar(*EnvName, *EnvValue);
-				}
-
-				FString TargetName;
-				if (FParse::Value(*RedirectionData, TEXT("Target="), TargetName))
-				{
-					UE_LOGF(LogDerivedDataCache, Log, "%ls: Found redirection to '%ls'",
-						*Params.CachePath, *TargetName);
-					if (ILegacyCacheStore* RedirectedStore = Graph->FindOrCreate(*TargetName))
-					{
-						UE_LOGF(LogDerivedDataCache, Log, "%ls: Successfully redirected to '%ls'",
-							*Params.CachePath, *TargetName);
-						return RedirectedStore;
-					}
-					else
-					{
-						UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to redirect to '%ls'",
-							*Params.CachePath, *TargetName);
-					}
-				}
-			}
-		}
-	}
-
-	return nullptr;
 }
 
 void FFileSystemCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
@@ -3180,7 +3118,7 @@ ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Co
 {
 	FFileSystemCacheStoreParams Params;
 	Params.Parse(Name, Config);
-	return FFileSystemCacheStore::TryCreate(Params, *Owner, Graph);
+	return FFileSystemCacheStore::TryCreate(Params, *Owner);
 }
 
 } // UE::DerivedData

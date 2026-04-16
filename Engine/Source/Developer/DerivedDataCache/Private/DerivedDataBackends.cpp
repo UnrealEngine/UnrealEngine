@@ -191,7 +191,7 @@ private:
 			{
 				if (NodeType == TEXT("FileSystem"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateFileSystemCacheStore(*StoreName, *Entry, this, this))
+					if (ILegacyCacheStore* CacheStore = RedirectOrCreateFileSystemCacheStore(*StoreName, *Entry, InParsedNodes))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -297,6 +297,87 @@ private:
 		}
 
 		return true;
+	}
+
+	ILegacyCacheStore* RedirectOrCreateFileSystemCacheStore(const TCHAR* NodeName, const TCHAR* Config, FParsedNodeMap& InParsedNodes)
+	{
+		FString RedirectionFileName;
+		FString RedirectionKeyName;
+		FParse::Value(Config, TEXT("RedirectionFileName="), RedirectionFileName);
+		FParse::Value(Config, TEXT("RedirectionKeyName="), RedirectionKeyName);
+
+		if (!RedirectionFileName.IsEmpty())
+		{
+			FString CachePath;
+			FParse::Value(Config, TEXT("Path="), CachePath);
+
+			FString Key;
+			if (FParse::Value(Config, TEXT("EnvPathOverride="), Key))
+			{
+				if (FString Value = FPlatformMisc::GetEnvironmentVariable(*Key); !Value.IsEmpty())
+				{
+					CachePath = MoveTemp(Value);
+				}
+				if (FString Value; FPlatformMisc::GetStoredValue(TEXT("Epic Games"), TEXT("GlobalDataCachePath"), *Key, Value) && !Value.IsEmpty())
+				{
+					CachePath = MoveTemp(Value);
+				}
+			}
+
+			if (FParse::Value(Config, TEXT("CommandLineOverride="), Key))
+			{
+				FParse::Value(FCommandLine::Get(), *(Key + TEXT("=")), CachePath);
+			}
+
+			if (!CachePath.IsEmpty() && CachePath != TEXTVIEW("None"))
+			{
+				FString RedirectionFilePath = FPaths::Combine(CachePath, RedirectionFileName);
+				FConfigFile RedirectionFile;
+				if (FConfigCacheIni::LoadLocalIniFile(RedirectionFile, *RedirectionFilePath, false))
+				{
+					FString KeyName = RedirectionKeyName.IsEmpty() ? TEXT("Default") : RedirectionKeyName;
+					FString RedirectionData;
+					if (RedirectionFile.GetString(TEXT("Redirect"), *KeyName, RedirectionData))
+					{
+						RedirectionData.TrimStartInline();
+						RedirectionData.RemoveFromStart(TEXT("("));
+						RedirectionData.RemoveFromEnd(TEXT(")"));
+
+						FString EnvName;
+						FString EnvValue;
+						if (FParse::Value(*RedirectionData, TEXT("SetEnvName="), EnvName) && FParse::Value(*RedirectionData, TEXT("SetEnvValue="), EnvValue))
+						{
+							FPlatformMisc::SetEnvironmentVar(*EnvName, *EnvValue);
+						}
+
+						FString TargetName;
+						if (FParse::Value(*RedirectionData, TEXT("Target="), TargetName))
+						{
+							UE_LOGFMT(LogDerivedDataCache, Log, "{Node}: Found redirection to '{Target}'", NodeName, TargetName);
+
+							if (const FParsedNode* ExistingNode = InParsedNodes.Find(TargetName))
+							{
+								UE_LOGFMT(LogDerivedDataCache, Log, "{Node}: Successfully redirected to '{Target}'", NodeName, TargetName);
+								return *ExistingNode;
+							}
+
+							if (ParseNode(TargetName, ActiveGraphName, InParsedNodes))
+							{
+								if (const FParsedNode* ParsedNode = InParsedNodes.Find(TargetName))
+								{
+									UE_LOGFMT(LogDerivedDataCache, Log, "{Node}: Successfully redirected to '{Target}'", NodeName, TargetName);
+									return *ParsedNode;
+								}
+							}
+
+							UE_LOGFMT(LogDerivedDataCache, Warning, "{Node}: Failed to redirect to '{Target}'", NodeName, TargetName);
+						}
+					}
+				}
+			}
+		}
+
+		return CreateFileSystemCacheStore(NodeName, Config, this, this);
 	}
 
 	void GetMemoryCache(IMemoryCacheStore*& OutCache)
@@ -610,31 +691,6 @@ private:
 	{
 		check(Hierarchy);
 		Hierarchy->WaitForIdle();
-	}
-
-	ILegacyCacheStore* FindOrCreate(const TCHAR* Name) final
-	{
-		if (!ActiveParsedNodeMap)
-		{
-			UE_LOGF(LogDerivedDataCache, Warning, "Requesting creation of node %ls during an unsupported time for node creation.", Name);
-			return nullptr;
-		}
-
-		if (const FParsedNode* ParsedNode = ActiveParsedNodeMap->Find(Name))
-		{
-			return *ParsedNode;
-		}
-
-		if (!ParseNode(Name, ActiveGraphName, *ActiveParsedNodeMap))
-		{
-			return nullptr;
-		}
-
-		if (const FParsedNode* ParsedNode = ActiveParsedNodeMap->Find(Name))
-		{
-			return *ParsedNode;
-		}
-		return nullptr;
 	}
 
 	// ICache Interface
