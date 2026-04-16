@@ -41,6 +41,8 @@ public:
 protected:
 	FIntPoint GetImageSize() const;
 	bool TrackFaceFromSceneComponent(const FVector& InMeshOffset);
+
+	bool bIsTracking = false;
 	
 	void ProjectTo3DPoints();
 	void OnCurveDataControllerUpdated();
