@@ -14,6 +14,7 @@
 #include "MetasoundDataReference.h"
 #include "MetasoundDataReferenceMacro.h"
 #include "MetasoundEditorGraphBuilder.h"
+#include "MetasoundLog.h"
 #include "MetasoundEditorGraphInputNode.h"
 #include "MetasoundEditorGraphSchema.h"
 #include "MetasoundFrontend.h"
@@ -1094,6 +1095,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (!Objects.IsEmpty())
 			{
 				UMetasoundEditorGraphNode* Node = Cast<UMetasoundEditorGraphNode>(Objects.Last().Get());
+				if (!Node)
+				{
+					return;
+				}
 				const UEdGraph* EdGraph = Node->GetGraph();
 				const UMetasoundEditorGraph* MetasoundGraph = CastChecked<UMetasoundEditorGraph>(EdGraph);
 				const FMetaSoundFrontendDocumentBuilder& DocBuilder = MetasoundGraph->GetBuilderChecked().GetBuilder();
@@ -1102,14 +1107,35 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					// Walk the property path to find the node configuration handle
 					TSharedPtr<IPropertyHandle> DocumentHandle = InDetailLayout.AddObjectPropertyData({ MetasoundGraph->GetMetasound() }, FName(TEXT("RootMetasoundDocument")));
-					check(DocumentHandle);
+					if (!DocumentHandle || !DocumentHandle->IsValidHandle())
+					{
+						return;
+					}
 					TSharedPtr<IPropertyHandle> RootGraphHandle = DocumentHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendDocument, RootGraph));
+					if (!RootGraphHandle || !RootGraphHandle->IsValidHandle())
+					{
+						return;
+					}
 					TSharedPtr<IPropertyHandle> PagedGraphsHandle = RootGraphHandle->GetChildHandle(FName(TEXT("PagedGraphs")));
+					if (!PagedGraphsHandle || !PagedGraphsHandle->IsValidHandle() || !PagedGraphsHandle->AsArray())
+					{
+						return;
+					}
 
 					const FGuid& PageID = DocBuilder.GetBuildPageID();
 					const int32 PageIndex = DocBuilder.FindGraphPageIndex(PageID);
+					uint32 NumPages = 0;
+					PagedGraphsHandle->AsArray()->GetNumElements(NumPages);
+					if (PageIndex < 0 || (uint32)PageIndex >= NumPages)
+					{
+						return;
+					}
 					TSharedRef<IPropertyHandle> GraphHandle = PagedGraphsHandle->AsArray()->GetElement(PageIndex);
 					TSharedPtr<IPropertyHandle> NodesHandle = GraphHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendGraph, Nodes));
+					if (!NodesHandle || !NodesHandle->IsValidHandle())
+					{
+						return;
+					}
 
 					const int32* NodeIndex = DocBuilder.FindNodeIndex(Node->GetNodeID());
 					if (NodeIndex != nullptr)
@@ -1118,7 +1144,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						TSharedPtr<IPropertyHandle> ConfigurationHandle = NodeHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendNode, Configuration));
 
 						// Use a custom details builder to add custom child property update behavior
-						// and hide the struct picker since users should only be able edit child values, not the struct type 
+						// and hide the struct picker since users should only be able edit child values, not the struct type
 						if (ConfigurationHandle && ConfigurationHandle->IsValidHandle())
 						{
 							const IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
@@ -1134,12 +1160,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								return true;
 							});
 
-							const FCreateNodeConfigurationDetails* CreateDetailsFunc = !StructName.IsNone() ? 
+							const FCreateNodeConfigurationDetails* CreateDetailsFunc = !StructName.IsNone() ?
 								MetaSoundEditorModule.FindCreateCustomNodeConfigurationDetailsCustomization(StructName) : nullptr;
 
-							TSharedRef<IDetailCustomNodeBuilder> DataDetailsBuilder = CreateDetailsFunc ? 
-								// User custom registered details 
-								(*CreateDetailsFunc)(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node)) : 
+							TSharedRef<IDetailCustomNodeBuilder> DataDetailsBuilder = CreateDetailsFunc ?
+								// User custom registered details
+								(*CreateDetailsFunc)(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node)) :
 								// Default details
 								MakeShared<FMetaSoundNodeConfigurationDataDetails>(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node));
 
