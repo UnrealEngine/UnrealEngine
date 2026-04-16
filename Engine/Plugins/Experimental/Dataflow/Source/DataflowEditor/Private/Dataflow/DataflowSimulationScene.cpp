@@ -112,9 +112,15 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 
 #if WITH_EDITOR
 	OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &FDataflowSimulationScene::OnObjectsReinstanced);
+	OnObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FDataflowSimulationScene::OnEditorContentPropertyChanged);
 #endif
 
 	CreateSimulationScene();
+
+	// Sync CacheParams.TimeRange from the animation length on initial load.
+	// After this, CacheParams.TimeRange is the source of truth and only updates
+	// when the user edits it or the animation asset changes.
+	UpdateTimelinedataFromAnimations();
 
 	// apply settings
 	if (const UDataflowSimulationSettings* Settings = InEditor->FindEditorSettings<UDataflowSimulationSettings>())
@@ -152,7 +158,30 @@ FDataflowSimulationScene::~FDataflowSimulationScene()
 
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
+	FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnObjectPropertyChangedHandle);
 #endif
+}
+
+void FDataflowSimulationScene::OnEditorContentPropertyChanged(UObject* Object, FPropertyChangedEvent& Event)
+{
+	// AnimationAsset lives on UDataflowSkeletalContent (our editor content), not on the preview actor
+	// or its components. Filter for our specific content.
+	if (!Object || Object != GetEditorContent())
+	{
+		return;
+	}
+
+	// When the animation asset changes on the dataflow content, update CacheParams.TimeRange and rebuild the scene.
+	// Note: Cannot use GET_MEMBER_NAME_CHECKED because AnimationAsset is a protected member of UDataflowSkeletalContent.
+	static const FName AnimationAssetPropertyName(TEXT("AnimationAsset")); // Must stay in sync with the UPROPERTY name in UDataflowSkeletalContent.
+	if (Event.GetPropertyName() == AnimationAssetPropertyName)
+	{
+		// Rebuild first so the new PreviewActor has the updated animation,
+		// then read the animation length and update CacheParams.TimeRange + timeline
+		ResetSimulationScene();
+		CreateSimulationScene();
+		UpdateTimelinedataFromAnimations();
+	}
 }
 
 void FDataflowSimulationScene::UnbindSceneSelection()
@@ -316,13 +345,13 @@ void FDataflowSimulationScene::UpdateTimelinedataFromAnimations()
 	{
 		// Set the time range to start at 0 and end at the animation length.
 		// Enforce a minimum time range of one frame so the timeline remains usable with very short animations.
-		TimeRange[0] = 0.0f;
-		TimeRange[1] = FMath::Max(MaxAnimLength, DeltaTime);
+		// Use SetTimeRange to keep CacheParams.TimeRange in sync.
+		SetTimeRange(FVector2f(0.0f, FMath::Max(MaxAnimLength, DeltaTime)));
 	}
 	else
 	{
 		// No animation - reset to the cache params time range
-		TimeRange = SceneDescription->CacheParams.TimeRange;
+		SetTimeRange(SceneDescription->CacheParams.TimeRange);
 	}
 	const float ActualLength = TimeRange[1] - TimeRange[0];
 
@@ -354,12 +383,8 @@ void FDataflowSimulationScene::CreateSimulationScene()
 		PreviewActor = UE::Dataflow::SpawnSimulatedActor(SceneDescription->GetBlueprintClass(), Cast<AChaosCacheManager>(RootSceneActor),
 			SceneDescription->CacheAsset, false, GetEditorContent(), SceneDescription->BlueprintTransform, SceneDescription->BlueprintVariables);
 		SimulationGenerator->SetDeltaTime(DeltaTime);
-		// Setup all the skelmesh animations
-		const bool bAnimationWasSet = UE::Dataflow::SetupSkeletonAnimation(PreviewActor, SceneDescription->bSkeletalMeshVisibility);
-		if (bAnimationWasSet)
-		{
-			UpdateTimelinedataFromAnimations();
-		}
+		// Setup all the skelmesh animations.
+		UE::Dataflow::SetupSkeletonAnimation(PreviewActor, SceneDescription->bSkeletalMeshVisibility);
 
 		if(PreviewActor)
 		{
