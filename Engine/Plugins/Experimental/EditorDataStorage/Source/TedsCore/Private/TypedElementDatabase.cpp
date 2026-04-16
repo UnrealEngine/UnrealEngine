@@ -636,6 +636,7 @@ void UEditorDataStorage::FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& 
 		const bool bAcceptedResult = !EnumHasAnyFlags(Options, EFilterOptions::InvertFilter);
 		constexpr EFunctionCallConfig CallingFlags = 
 			EFunctionCallConfig::VerifyColumns | 
+			EFunctionCallConfig::ContinueOnIncompleteRow |
 			EFunctionCallConfig::VerifyCapabilityCompatibility |
 			EFunctionCallConfig::ReportCapabilityCompatibility;
 

@@ -38,6 +38,8 @@ namespace UE::Editor::DataStorage::Queries
 		ReportCapabilityCompatibility = 1 << 1,
 		/** If not all columns could be retrieved, return the default value for the return type, if applicable, and don't call the function. */
 		VerifyColumns = 1 << 2,
+		/** Continues to evaluate all input when Verify Columns fails. Requires `VerifyColumns`. */
+		ContinueOnIncompleteRow = 1 << 3,
 	};
 	ENUM_CLASS_FLAGS(EFunctionCallConfig);
 
@@ -53,7 +55,7 @@ namespace UE::Editor::DataStorage::Queries
 			bool(*)(FunctionResponseType Response, TArrayView<const void*> ConstColumns, TArrayView<void*> MutableColumns)>;
 	
 		using WrapperFunctionType = TFunction<EFlowControl(TResult<ReturnType>& Result, ContractType Contract,
-				FunctionResponseType Response, FunctionSpecializationCallback Specialization)>;
+				FunctionResponseType Response, FunctionSpecializationCallback Specialization, EFlowControl IncompleteRowFlowControl)>;
 
 		TConstArrayView<const UScriptStruct*> ConstColumnTypes;
 		TConstArrayView<const UScriptStruct*> MutableColumnTypes;
