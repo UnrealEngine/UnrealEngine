@@ -9,7 +9,12 @@
 class FPCGCopyPointsDataInterfaceParameters;
 struct FPCGKernelParams;
 
-/** Data Interface to marshal Copy Points settings to the GPU. */
+/**
+ * Data Interface to marshal Copy Points settings to the GPU.
+ * This subclass handles its own marshalling of overridable params because it also manages RDG buffer
+ * resources, shader permutations, and defines that are tightly coupled to the override param layout.
+ * New nodes should prefer the automatic UPCGKernelParamsDataInterface (see its class comment).
+ */
 UCLASS(ClassGroup = (Procedural))
 class UPCGCopyPointsDataInterface : public UPCGKernelParamsDataInterface
 {

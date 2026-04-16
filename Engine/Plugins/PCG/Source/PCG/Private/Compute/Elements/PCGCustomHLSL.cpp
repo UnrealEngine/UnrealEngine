@@ -441,8 +441,6 @@ void UPCGCustomHLSLSettings::CreateKernels(FPCGGPUCompilationContext& InOutConte
 	CreateParams.NodeOutputPinsToWire.Empty(OutputPins.Num());
 	Algo::Transform(OutputPins, CreateParams.NodeOutputPinsToWire, [](const FPCGPinProperties& InProps) { return InProps.Label; });
 
-	CreateParams.bRequiresOverridableParams = true;
-
 	UPCGCustomHLSLKernel* Kernel = PCGKernelHelpers::CreateKernel<UPCGCustomHLSLKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 
 	for (const FPCGPinPropertiesGPU& OutputPin : OutputPins)
