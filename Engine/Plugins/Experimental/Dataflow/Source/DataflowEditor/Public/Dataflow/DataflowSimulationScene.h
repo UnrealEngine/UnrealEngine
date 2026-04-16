@@ -264,6 +264,11 @@ private:
 
 	void UpdateTimelinedataFromAnimations();
 
+#if WITH_EDITOR
+	/** Called when any UObject property changes - filters for animation changes on our editor content */
+	void OnEditorContentPropertyChanged(UObject* Object, struct FPropertyChangedEvent& Event);
+#endif
+
 	/** Simulation scene description */
 	TObjectPtr<UDataflowSimulationSceneDescription> SceneDescription;
 
@@ -287,6 +292,11 @@ private:
 
 	/** Handle for the delegate */
 	FDelegateHandle OnObjectsReinstancedHandle;
+
+#if WITH_EDITOR
+	/** Handle for the object property changed delegate to detect animation changes */
+	FDelegateHandle OnObjectPropertyChangedHandle;
+#endif
 
 	/** Preview LOD used in the simulation viewport */
 	int32 CurrentPreviewLOD = INDEX_NONE;
