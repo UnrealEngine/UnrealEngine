@@ -820,7 +820,7 @@ void FOnDemandContentInstaller::PinCachedChunks(
 		TArray<int32, TInlineAllocator<64>> CachedEntryIndices;
 		for (int32 EntryIndex : ResolvedChunks.Indices)
 		{
-			const FIoHash& Hash = ResolvedChunks.Hash(EntryIndex);
+			const FOnDemandChunkHash& Hash = ResolvedChunks.Hash(EntryIndex);
 			bool bIsPendingWrite = false;
 			const bool bCached = IoStore.InstallCache->IsChunkCached(Hash, &bIsPendingWrite);
 			if (bCached)
@@ -1223,7 +1223,9 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 			// Setting HTTP flags to None to not use the HTTP cache
 			FIoHttpOptions HttpOptions = FIoHttpOptions(Request.Priority, HttpRetryCount, EIoHttpFlags::None);
 			HttpOptions.SetCategory(HttpCategory);
-			HttpOptions.SetRange(FIoHttpRange(ChunkInfo.PartitionOffset(HttpRequest.EntryIndex), ChunkInfo.PartitionOffset(HttpRequest.EntryIndex) + ChunkInfo.Entry.GetDiskSize(HttpRequest.EntryIndex)));
+			HttpOptions.SetRange(FIoHttpRange(
+				ChunkInfo.PartitionOffset(HttpRequest.EntryIndex), 
+				ChunkInfo.PartitionOffset(HttpRequest.EntryIndex) + ChunkInfo.DiskSize(HttpRequest.EntryIndex)));
 			HttpOptions.SetMetadata(FIoHttpMetadata(ChunkId));
 
 			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Created request for chunk: ChunkHash=%ls, RequestId=%u",
