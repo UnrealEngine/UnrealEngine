@@ -717,7 +717,11 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 		if (IFileManager::Get().MakeDirectory(*CrashInfoAbsolute, true))
 		{
 			// generate additional files from providers.
-			DumpAdditionalContext(*CrashInfoFolder);
+			FAdditionalCrashContextParams Params =
+			{
+				.CrashedThreadId = GetCrashedThreadId()
+			};
+			DumpAdditionalContext(*CrashInfoFolder, Params);
 
 			// generate "minidump"
 			GenerateReport(FPaths::Combine(*CrashInfoAbsolute, TEXT("Diagnostics.txt")));
