@@ -29,6 +29,8 @@
 #include "IMetasoundEngineModule.h"
 #include "ISettingsModule.h"
 #include "Metasound.h"
+#include "MetasoundDynamicInterfaceNodeConfiguration.h"
+#include "MetasoundDynamicInterfaceNodeConfigurationCustomization.h"
 #include "MetasoundAssetSubsystem.h"
 #include "MetasoundAudioBuffer.h"
 #include "MetasoundBuilderSubsystem.h"
@@ -1110,6 +1112,13 @@ namespace Metasound::Editor
 
 			StyleSet = MakeShared<FSlateStyle>();
 
+			RegisterCustomNodeConfigurationDetailsCustomization(
+				FMetaSoundDynamicInterfaceNodeConfiguration::StaticStruct()->GetFName(),
+				[](TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
+				{
+					return MakeShareable(new FDynamicInterfaceNodeConfigurationCustomization(InStructProperty, InNode));
+				});
+
 			RegisterCorePinTypes();
 			RegisterInputDefaultClasses();
 
@@ -1280,6 +1289,8 @@ namespace Metasound::Editor
 			}
 
 			PinTypes.Reset();
+
+			UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundDynamicInterfaceNodeConfiguration::StaticStruct()->GetFName());
 
 			LiteralCustomizationFactories.Reset();
 
