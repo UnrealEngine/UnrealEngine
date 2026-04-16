@@ -1137,6 +1137,10 @@ FName UMaterialExpression::GetInputPinSubCategory(int32 PinIndex)
 		{
 			PinSubCategory = UMaterialGraphSchema::PSC_Bool;
 		}
+		else if (PropertyClass == FNameProperty::StaticClass())
+		{
+			PinSubCategory = UMaterialGraphSchema::PSC_Name;
+		}
 		else if (PropertyClass == FStructProperty::StaticClass())
 		{
 			UScriptStruct* Struct = CastField<FStructProperty>(Property)->Struct;
@@ -1287,6 +1291,11 @@ void UMaterialExpression::PinDefaultValueChanged(int32 PinIndex, const FString& 
 			bool Value = FCString::ToBool(*PropertyValue);
 			FBoolProperty* BoolProperty = CastField<FBoolProperty>(Property);
 			BoolProperty->SetPropertyValue_InContainer(this, Value);
+		}
+		else if (PropertyClass == FNameProperty::StaticClass())
+		{
+			FNameProperty* NameProperty = CastField<FNameProperty>(Property);
+			NameProperty->SetPropertyValue_InContainer(this, FName(*PropertyValue));
 		}
 		else if (PropertyClass == FStructProperty::StaticClass())
 		{
@@ -1450,6 +1459,11 @@ FString UMaterialExpression::GetInputPinDefaultValue(int32 PinIndex)
 			bool Value = BoolProperty->GetPropertyValue_InContainer(this);
 			PropertyValue = (Value ? TEXT("true") : TEXT("false"));
 		}
+		else if (PropertyClass == FNameProperty::StaticClass())
+		{
+			FNameProperty* NameProperty = CastField<FNameProperty>(Property);
+			PropertyValue = NameProperty->GetPropertyValue_InContainer(this).ToString();
+		}
 		else if (PropertyClass == FStructProperty::StaticClass())
 		{
 			UScriptStruct* Struct = ((FStructProperty*)Property)->Struct;
@@ -1554,6 +1568,13 @@ TArray<FProperty*> UMaterialExpression::GetPropertyInputs() const
 				)
 			{
 				bCreateInput = true;
+			}
+			else if (PropertyClass == FNameProperty::StaticClass())
+			{
+				if (Property->HasMetaData(TEXT("GetOptions")))
+				{
+					bCreateInput = true;
+				}
 			}
 			else if (PropertyClass == FStructProperty::StaticClass())
 			{

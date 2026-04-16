@@ -215,6 +215,7 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	UNREALED_API static const FName PSC_Byte;
 	UNREALED_API static const FName PSC_Bool;
 	UNREALED_API static const FName PSC_Float;
+	UNREALED_API static const FName PSC_Name;
 	UNREALED_API static const FName PSC_Vector4;
 
 	UNREALED_API static const FName PN_Execute; // Category=PC_Exec, singleton, input

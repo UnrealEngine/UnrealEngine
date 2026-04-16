@@ -285,6 +285,7 @@ const FName UMaterialGraphSchema::PSC_Int(TEXT("int"));
 const FName UMaterialGraphSchema::PSC_Byte(TEXT("byte"));
 const FName UMaterialGraphSchema::PSC_Bool(TEXT("bool"));
 const FName UMaterialGraphSchema::PSC_Float(TEXT("float"));
+const FName UMaterialGraphSchema::PSC_Name(TEXT("name"));
 const FName UMaterialGraphSchema::PSC_Vector4(TEXT("vector4"));
 
 const FName UMaterialGraphSchema::PN_Execute("execute");

@@ -11,7 +11,9 @@
 #include "KismetPins/SGraphPinExec.h"
 #include "MaterialGraph/MaterialGraphSchema.h"
 #include "MaterialEditor/MaterialPins/SGraphPinMaterialInput.h"
+#include "MaterialEditor/MaterialPins/SGraphPinMaterialName.h"
 #include "Misc/Optional.h"
+#include "PropertyEditorUtils.h"
 #include "SGraphPin.h"
 #include "Templates/Casts.h"
 #include "UObject/Class.h"
@@ -116,6 +118,22 @@ TSharedPtr<class SGraphPin> FMaterialEditorGraphPanelPinFactory::CreatePin(class
 				{
 					return SNew(SGraphPinInteger, InPin);
 				}
+			}
+			else if (InPin->PinType.PinSubCategory == MaterialGraphSchema->PSC_Name)
+			{
+				TArray<TSharedPtr<FString>> Options;
+				if (InProperty)
+				{
+					static const FName MD_GetOptions("GetOptions");
+					FString FuncName = InProperty->GetMetaData(MD_GetOptions);
+					if (!FuncName.IsEmpty())
+					{
+						TArray<UObject*> Containers;
+						Containers.Add(NodeOwner);
+						PropertyEditorUtils::GetPropertyOptions(Containers, FuncName, Options);
+					}
+				}
+				return SNew(SGraphPinMaterialName, InPin).OptionsList(MoveTemp(Options));
 			}
 			else if (InPin->PinType.PinSubCategory == MaterialGraphSchema->PSC_Bool)
 			{
