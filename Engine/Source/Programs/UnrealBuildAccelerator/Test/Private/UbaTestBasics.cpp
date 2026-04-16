@@ -430,11 +430,13 @@ namespace uba
 		UBA_TEST_CHECK(arguments10.size() == 2, "ParseArguments 10 failed");
 		UBA_TEST_CHECK(Equals(arguments10[1].data(), TC("\"foo\"")), "ParseArguments 10 failed");
 
+		#if PLATFORM_WINDOWS
 		Vector<TString> arguments11;
 		ParseArguments(arguments11, TC("\\\"a\\\\b\\\" \\\"c\\\\d\\\" meh"));
 		UBA_TEST_CHECK(arguments11.size() == 3, "ParseArguments 11 failed");
 		UBA_TEST_CHECK(Equals(arguments11[1].data(), TC("\"c\\\\d\"")), "ParseArguments 11 failed");
 		UBA_TEST_CHECK(Equals(arguments11[2].data(), TC("meh")), "ParseArguments 11 failed");
+		#endif
 		return true;
 	}
 

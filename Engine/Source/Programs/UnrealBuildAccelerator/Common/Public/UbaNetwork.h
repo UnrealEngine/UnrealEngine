@@ -16,7 +16,7 @@ namespace uba
 	
 	static constexpr u32 SystemNetworkVersion = 1339;
 	static constexpr u32 StorageNetworkVersion = 4;
-	static constexpr u32 SessionNetworkVersion = 51;
+	static constexpr u32 SessionNetworkVersion = 52;
 	static constexpr u32 CacheNetworkVersion = 5;
 	static constexpr u32 CacheBucketVersion = 3;
 
@@ -78,6 +78,7 @@ namespace uba
 		UBA_SESSION_MESSAGE(GetSymbols) \
 		UBA_SESSION_MESSAGE(SpeedTest) \
 		UBA_SESSION_MESSAGE(LogEntry) \
+		UBA_SESSION_MESSAGE(Symlink) \
 
 	#define UBA_CACHE_MESSAGES \
 		UBA_CACHE_MESSAGE(Connect) \

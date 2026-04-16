@@ -41,6 +41,14 @@ namespace uba
 				if (isInQuotes || isInSingleQuotes || !isInArg)
 					continue;
 
+#if !PLATFORM_WINDOWS
+				// Backslash-space in unquoted context (e.g. CARGO_PKG_DESCRIPTION=The\ Rust\ Core\ Library):
+				// a lone backslash escapes the following space, keeping the argument alive.
+				// A paired backslash (\\) does NOT escape the space -- isBackslashOwned tracks this.
+				if (!isEnd && currentChar == TC(' ') && lastChar == TC('\\') && !isBackslashOwned)
+					continue;
+#endif
+
 				const CharType* argIt = argStart;
 				const CharType* argEnd = it;
 
@@ -78,9 +86,16 @@ namespace uba
 					if (*argIt == '\"' && !inSingleQ)
 					{
 						if (lastChar2 == '\\' && !isBackslashOwned)
+						{
+							// Escaped quote: emit a literal " (already written the \, replace it)
+							// and do NOT toggle inDoubleQ — we remain in the same quoting mode.
 							argWriteIt[-1] = '\"';
+						}
+						else
+						{
+							inDoubleQ = !inDoubleQ;
+						}
 						lastChar2 = 0;
-						inDoubleQ = !inDoubleQ;
 						++argIt;
 						continue;
 					}
@@ -93,6 +108,20 @@ namespace uba
 						else
 							isBackslashOwned = false;
 					}
+
+#if !PLATFORM_WINDOWS
+					// POSIX unquoted backslash: strip it and emit the next character literally.
+					// Covers \%, \(, \), \\ → \, \ → space, etc.
+					if (!inSingleQ && !inDoubleQ && *argIt == '\\' && argIt + 1 != argEnd)
+					{
+						++argIt; // skip the backslash
+						*argWriteIt++ = *argIt;
+						lastChar2 = *argIt;
+						isBackslashOwned = false;
+						++argIt;
+						continue;
+					}
+#endif
 
 					*argWriteIt++ = *argIt;
 

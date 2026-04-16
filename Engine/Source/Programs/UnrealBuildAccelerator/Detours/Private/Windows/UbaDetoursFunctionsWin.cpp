@@ -454,7 +454,7 @@ const wchar_t* HandleToName(HANDLE handle)
 }
 
 
-u64 FileTypeMaxSize(StringView file, bool isSystemOrTempFile) { return g_rules->FileTypeMaxSize(file, isSystemOrTempFile); }
+u64 FileTypeMaxSize(StringView file) { return g_rules->FileTypeMaxSize(file, file.StartsWith(g_systemTemp)); }
 u32 FileTypeCommitSize(StringView file) { return g_rules->FileTypeCommitSize(file); }
 
 bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFileOffsetLow = 0, SIZE_T numberOfBytesToMap = 0, void* baseAddress = nullptr, SharedMemoryMapType type = SharedMemoryMapType_ReadOnly)

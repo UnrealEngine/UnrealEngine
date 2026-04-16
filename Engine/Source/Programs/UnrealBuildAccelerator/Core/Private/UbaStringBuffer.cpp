@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaStringBuffer.h"
+#include "UbaBinaryReaderWriter.h"
 #include "UbaPlatform.h"
 
 namespace uba
@@ -327,6 +328,12 @@ namespace uba
 	{
 		data[0] = 0;
 		count = 0;
+		return *this;
+	}
+
+	StringBufferBase& StringBufferBase::ReadString(BinaryReader& reader)
+	{
+		reader.ReadString(*this);
 		return *this;
 	}
 

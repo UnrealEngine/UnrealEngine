@@ -332,6 +332,13 @@ namespace uba
 		return false;
 	}
 
+	tchar DevirtualizeDrive(tchar drive)
+	{
+		if (!g_vfsEntryCount)
+			return '\0';
+		return g_vfsEntries[0].local[0];
+	}
+
 	bool VirtualizePath(StringBufferBase& path)
 	{
 		if (!g_vfsEntryCount)
@@ -568,67 +575,6 @@ namespace uba
 			return fileName.data;
 		}
 		#endif
-/*
-		{
-			SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, lock);
-			auto it = g_mappedFileTable.m_lookup.find(fileNameKey);
-			if (it != g_mappedFileTable.m_lookup.end())
-			{
-				FileInfo& fi = it->second;
-
-				if (fi.deleted)
-				{
-					//if (isInsideSystemTemp)
-					//{
-					//	outAttr.useCache = false;
-					//	return fileName.data;
-					//}
-					outAttr.useCache = true;
-					outAttr.exists = false;
-					outAttr.lastError = ErrorFileNotFound;
-					return fileName.data;
-				}
-
-				// TODO: need to implement
-				//outAttr.data.ftLastWriteTime = ;
-				//outAttr.volumeSerial =
-				//outAttr.fileIndex = 
-
-#if PLATFORM_WINDOWS
-				foundMapping = true;
-				fileSize = fi.size;
-				outAttr.useCache = true;
-				outAttr.exists = true;
-				outAttr.lastError = ErrorSuccess;
-				LARGE_INTEGER li = ToLargeInteger(fileSize);
-				outAttr.data.nFileSizeLow = li.LowPart;
-				outAttr.data.nFileSizeHigh = li.HighPart;
-				outAttr.data.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
-				if (fi.created)
-					return fileName.data;
-				// We can't exit here because we need fileIndex and volume serial among other things.
-				// TODO: make sure fi.created is correct on windows everywhere. CopyFile/MoveFile should probably set this in certain conditions
-#else
-				if (fi.created)
-				{
-					outAttr.useCache = true;
-					outAttr.exists = true;
-					outAttr.lastError = ErrorSuccess;
-					outAttr.data.st_mode = (mode_t)(S_IFREG | S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);
-					outAttr.data.st_size = fi.size;
-					return fileName.data;
-				}
-#endif
-			}
-		}
-*/
-		if (!g_allowDirectoryCache || fileName.StartsWith(g_systemTemp.data)) // We need to skip SystemTemp.. lots of stuff going on there.
-		{
-			if (foundMapping)
-				return fileName.data;
-			outAttr.useCache = false;
-			return fileName.data;
-		}
 
 		// This is an optimization where we populate directory table and use that to figure out if file exists or not..
 		// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
@@ -697,6 +643,10 @@ namespace uba
 		outAttr.data.st_dev = info.volumeSerial;
 		outAttr.data.st_ino = info.fileIndex;
 		outAttr.data.st_size = fileSize;
+		static auto uid = getuid();
+		static auto gid = getgid();
+		outAttr.data.st_uid = uid; // needed by git
+		outAttr.data.st_gid = gid; // needed by git
 #endif
 
 #if 0//UBA_DEBUG_VALIDATE

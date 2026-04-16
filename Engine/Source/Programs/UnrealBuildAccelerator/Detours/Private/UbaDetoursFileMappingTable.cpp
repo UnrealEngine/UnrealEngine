@@ -150,18 +150,22 @@ namespace uba
 		return tableOffset != InvalidTableOffset;
 	}
 
-	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 memoryWritten, bool success)
+	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success)
 	{
+		UBA_ASSERT(fileSize != InvalidValue);
+
 		DirTableSize directoryTableSize;
 		{
 			RPC_MESSAGE(CloseFile, closeFile)
 			writer.WriteString(handleName);
 			writer.WriteU32(closeId);
-			//writer.WriteU32(attributes); // TODO THIS
 			writer.WriteBool(deleteOnClose);
 			writer.WriteBool(success);
 			writer.WriteU64(memoryHandle.ToU64());
-			writer.WriteU64(memoryWritten);
+			writer.WriteU64(fileSize);
+			writer.WriteU64(lastWriteTime);
+			writer.WriteU32(attributes);
+
 			if (*newName)
 			{
 				StringBuffer<> fixedName;
@@ -364,18 +368,15 @@ namespace uba
 		if (exists == DirectoryTable::Exists_Yes)
 			return true;
 
-		const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator);
-		if (!lastPathSeparator)
-		{
-			UBA_ASSERTF(lastPathSeparator, TC("No path separator found in %s"), entryName.count > 0 ? entryName.data : TC("(NULL)"));
-			return false;
-		}
+		u32 dirNameLen = entryName.count;
+		if (const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator))
+			dirNameLen = u32(lastPathSeparator - entryName.data);
+		//else
+		//{
+		//	UBA_ASSERTF(lastPathSeparator, TC("No path separator found in %s"), entryName.count > 0 ? entryName.data : TC("(NULL)"));
+		//	return false;
+		//}
 
-		#if PLATFORM_WINDOWS
-		UBA_ASSERT(wcsncmp(entryName.data, g_systemTemp.data, g_systemTemp.count) != 0);
-		#endif
-
-		u32 dirNameLen = u32(lastPathSeparator - entryName.data);
 		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
 
 		if (!Rpc_UpdateDirectory(hash.key, entryName.data, dirNameLen))

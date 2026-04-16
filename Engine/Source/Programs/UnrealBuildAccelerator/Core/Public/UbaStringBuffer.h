@@ -6,6 +6,7 @@
 
 namespace uba
 {
+	struct BinaryReader;
 	struct StringView;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -46,6 +47,8 @@ namespace uba
 		StringBufferBase& Resize(u64 newSize);
 		StringBufferBase& Clear();
 
+		StringBufferBase& ReadString(BinaryReader& reader);
+
 		#if PLATFORM_WINDOWS
 		StringBufferBase& Append(const char* str);
 		StringBufferBase& Append(const char* str, u32 charCount);
@@ -85,6 +88,7 @@ namespace uba
 		u32 Parse(char* out, u64 outCapacity) const; // Note, return value contains length + null termination.. zero if failed
 
 		TString ToString() const { return TString(data, data + count); }
+		TString ToStringAndClear() { TString s(data, data + count); Clear(); return s; }
 		bool ToFalse() const { return false; }
 
 		u32 count;
