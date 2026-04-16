@@ -499,6 +499,7 @@ struct FEntryPointCodeGen
 			case MIR::VK_TextureUniform: LowerTextureUniform(static_cast<const MIR::FTextureUniform*>(Value)); break;
 			case MIR::VK_VirtualTextureUniform: LowerVirtualTextureUniform(static_cast<const MIR::FVirtualTextureUniform*>(Value)); break;
 			case MIR::VK_GetVertexInterpolator: LowerGetVertexInterpolator(static_cast<const MIR::FGetVertexInterpolator*>(Value)); break;
+			case MIR::VK_PrimitiveUniform: EmitPreshaderBufferRead(Value); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
