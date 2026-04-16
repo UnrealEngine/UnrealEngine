@@ -84,7 +84,7 @@ namespace Private
 
 			if (ActiveQuery.IsEmpty())
 			{
-				PublishPassThrough();
+				PublishPassThrough(Items);
 			}
 			else if (bHasActiveResults)
 			{
@@ -115,6 +115,7 @@ namespace Private
 			++ActiveEpoch;
 			bHasInFlightRequest = false;
 			CurrentItems.Reset();
+			LastMatchedItems.Reset();
 			bHasActiveResults = false;
 
 			if (ActiveQuery.IsEmpty())
@@ -320,12 +321,12 @@ namespace Private
 			PublishResults(MakeArrayView(LastMatchedItems));
 		}
 
-		// When no query is active, surface every item that is a folder or has asset data.
-		void PublishPassThrough()
+		// When no query is active, pass through the current batch of items.
+		void PublishPassThrough(TArrayView<const TSharedPtr<FAssetViewItem>> Items)
 		{
 			TArray<TSharedPtr<FAssetViewItem>> PassedItems;
-			PassedItems.Reserve(CurrentItems.Num());
-			for (const TSharedPtr<FAssetViewItem>& Item : CurrentItems)
+			PassedItems.Reserve(Items.Num());
+			for (const TSharedPtr<FAssetViewItem>& Item : Items)
 			{
 				FAssetData AssetData;
 				const FContentBrowserItem& ItemRef = Item->GetItem();
