@@ -124,6 +124,17 @@ namespace uba
 	class NetworkServer::Connection
 	{
 	public:
+		static bool DefaultRecvTimeout(void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
+		{
+			auto& conn = *(Connection*)context;
+			u32 clientId = ~0u;
+			if (auto c = conn.m_client)
+				clientId = c->id;
+			conn.m_server.m_logger.Warning(TC("Connection %u (Client %u) timed out after %u seconds (%s%s)"), conn.m_id, clientId, timeoutMs/1000, recvHint, hint);
+			return false;
+		}
+
+
 		Connection(NetworkServer& server, NetworkBackend& backend, void* backendConnection, const sockaddr& remoteSockAddr, bool requiresCrypto, CryptoKey cryptoKey, u32 id)
 		:	m_server(server)
 		,	m_backend(backend)
@@ -148,15 +159,11 @@ namespace uba
 					conn.m_server.m_sendBytes += bytes;
 				});
 
-			m_backend.SetRecvTimeout(m_backendConnection, m_server.m_receiveTimeoutMs, this, [](void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
-				{
-					auto& conn = *(Connection*)context;
-					u32 clientId = ~0u;
-					if (auto c = conn.m_client)
-						clientId = c->id;
-					conn.m_server.m_logger.Warning(TC("Connection %u (Client %u) timed out after %u seconds (%s%s)"), conn.m_id, clientId, timeoutMs/1000, recvHint, hint);
-					return false;
-				});
+			// We expect fast response on these messages. If we don't, then something is wrong
+			// This is on a new socket so there should be no contention for networking here.
+			// No message communication can happen until it has gone through these first steps
+			u32 initialTimeoutMs = Min(10u*1000, m_server.m_receiveTimeoutMs);
+			m_backend.SetRecvTimeout(m_backendConnection, initialTimeoutMs, this, DefaultRecvTimeout);
 
 			if (requiresCrypto)
 				m_backend.SetRecvCallbacks(m_backendConnection, this, 1, ReceiveHandshakeHeader, ReceiveHandshakeBody, TC("ReceiveHandshake"));
@@ -324,17 +331,21 @@ namespace uba
 				return false;
 			}
 
+			// Ok, we got a version, meaning that there is someone on the other side of the connection. Set to the actual timeout.. 10 minutes or so
+			conn.m_backend.SetRecvTimeout(conn.m_backendConnection, conn.m_server.m_receiveTimeoutMs, &conn, DefaultRecvTimeout);
+
 			conn.m_backend.SetRecvCallbacks(conn.m_backendConnection, &conn, sizeof(Guid), ReceiveClientUid, nullptr, TC("ReceiveClientUid"));
 
 			return true;
 		}
 
-		static bool RecvTimeout(void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
+		static bool KeepAliveRecvTimeout(void* context, u32 timeoutMs, const tchar* recvHint, const tchar* hint)
 		{
 			auto& conn = *(Connection*)context;
 			++conn.m_recvTimeoutCount;
-			conn.SendKeepAlive();
-			conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIntervalSeconds*1000, context, RecvTimeout);
+			if (!conn.SendKeepAlive())
+				return false;
+			conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIntervalSeconds*1000, context, KeepAliveRecvTimeout);
 			if (conn.m_recvTimeoutCount < KeepAliveProbeCount)
 				return true;
 			constexpr u32 totalTimeoutSeconds = KeepAliveIdleSeconds + KeepAliveIntervalSeconds*KeepAliveProbeCount;
@@ -370,7 +381,7 @@ namespace uba
 
 			// If keep alive we change timeout to 60 seconds
 			if (server.m_useKeepAlive)
-				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, context, RecvTimeout);
+				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, context, KeepAliveRecvTimeout);
 
 			Guid cryptoIV;
 			if (conn.m_cryptoKey != InvalidCryptoKey)
@@ -406,12 +417,12 @@ namespace uba
 				if (server.m_onConnectionFunction)
 					server.m_onConnectionFunction(clientUid, clientId);
 				if (server.m_logConnections)
-					server.m_logger.Detail(TC("Client %u (%s) connected on connection %s"), clientId, GuidToString(clientUid).str, GuidToString(connectionUid).str);
+					server.m_logger.Detail(TC("Client %u (%s) connected on connection %u (%s)"), clientId, GuidToString(clientUid).str, conn.m_id, GuidToString(connectionUid).str);
 			}
 			else
 			{
 				if (server.m_logConnections)
-					server.m_logger.Detail(TC("Client %u (%s) additional connection %s connected"), clientId, GuidToString(clientUid).str, GuidToString(connectionUid).str);
+					server.m_logger.Detail(TC("Client %u (%s) additional connection %u (%s) connected"), clientId, GuidToString(clientUid).str, conn.m_id, GuidToString(connectionUid).str);
 
 				#if 0 // Haven't really seen any difference by setting priority on socket. Will need more testing
 				if (m_useMessagePriority && oldCount == 1)
@@ -447,10 +458,10 @@ namespace uba
 			if (serviceId >= sizeof(NetworkServer::m_workerFunctions))
 				return conn.m_server.m_logger.Warning(TC("Client %u Got message with service id %u which is out of range. Protocol error?"), conn.m_client->id, serviceId);
 
-			if (conn.m_recvTimeoutCount)
+			if (conn.m_recvTimeoutCount) // This can only be set if keepalive is enabled.
 			{
-				conn.m_recvTimeoutCount = 0;
-				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, context, RecvTimeout);
+				conn.m_recvTimeoutCount = 0; // Getting any message means we reset the timeout counter and time.
+				conn.m_backend.SetRecvTimeout(conn.m_backendConnection, KeepAliveIdleSeconds*1000, context, KeepAliveRecvTimeout);
 			}
 
 			if (serviceId == SystemServiceId && messageType == SystemMessageType_KeepAlive) // Keep alive

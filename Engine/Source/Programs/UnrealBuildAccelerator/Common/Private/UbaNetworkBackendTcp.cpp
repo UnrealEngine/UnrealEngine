@@ -1736,6 +1736,40 @@ namespace uba
 		return true;
 	}
 
+	bool NetworkBackendTcp::KillTcpHogs(Logger& logger, u16 port)
+	{
+#if PLATFORM_WINDOWS
+		if (IsRunningWine())
+		{
+			using KillTcpHogsFunc = bool(u16);
+			if (auto KillTcpHogs = (KillTcpHogsFunc*)GetProcAddress((HMODULE)GetUbaWineModule(), "KillTcpHogs"))
+				return KillTcpHogs(port);
+			return logger.Error(TC("Make sure UbaWine.dll.so is available to current binary"));
+		}
+		return logger.Error(TC("No support for killing tcp hogs."));
+#else
+		StringBuffer<> lsofCommand;
+		lsofCommand.Appendf("lsof -i :%u -sTCP:LISTEN -Pn -t", u32(port));
+
+		FILE* lsof = popen(lsofCommand.data, "r");
+		if (!lsof)
+			return logger.Error(TC("Failed run lsof while trying to kill processes holding port %u (not installed?)"), u32(port));
+
+		char pidStr[16];
+		while (fgets(pidStr, sizeof(pidStr), lsof))
+		{
+			pid_t pid = (pid_t)atoi(pidStr);
+			if (pid <= 0)
+				continue;
+			if (kill(pid, SIGKILL) != 0)
+				return logger.Error("Failed to kill process %d while trying to kill processes holding port %u", pid, u32(port));
+			logger.Info("Process %d killed successfully", pid);
+		}
+		pclose(lsof);
+		return true;
+#endif
+	}
+
 	void NetworkBackendTcp::PrintTcpStatistics(Logger& logger, u32 statusUpdateSeconds, void* prevStatsPtr)
 	{
 		#if PLATFORM_WINDOWS
