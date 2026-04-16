@@ -2205,7 +2205,7 @@ void UMaterialExpressionCurveAtlasRowParameter::Build(MIR::FEmitter& Em)
 	Em.Output(5, Sample);
 }
 
-static MIR::FValueRef BuildVirtualTextureWorldToUV(MIR::FEmitter& Em, MIR::FValueRef WorldPositionValue, MIR::FValueRef P0, MIR::FValueRef P1, MIR::FValueRef P2, EPositionOrigin PositionOrigin)
+static MIR::FValueRef BuildVirtualTextureWorldToUV(MIR::FEmitter& Em, MIR::FValueRef WorldPositionValue, MIR::FValueRef P0, MIR::FValueRef P1, MIR::FValueRef P2)
 {
 	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float2, TEXT("VirtualTextureWorldToUV($0, $1, $2, $3)") }, WorldPositionValue, P0, P1, P2);
 }
@@ -2476,37 +2476,26 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 		if (WorldPosition.GetTracedInput().Expression != nullptr)
 		{
 			WorldPositionValue = Em.Input(&WorldPosition);
+			if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
+			{
+				// Promote camera relative world position to LWC for calculating texture coordinates.
+				// This can all be done in single precision if we can guarantee that world is small enough. 
+				// todo: Consider making that an option on the RVT sample material expression for "float precision only" or something.
+				WorldPositionValue = EmitTransformVector(Em, WorldPositionValue, MCB_TranslatedWorld, MCB_World, true, {}, {});
+			}
 		}
 		else
 		{
-			WorldPositionValue = EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
-			ensure(WorldPositionValue);
+			WorldPositionValue = EmitWorldPosition(Em, UE::MaterialTranslatorUtils::GetWorldPositionTypeWithOrigin(EPositionOrigin::Absolute));
 		}
 
-		if (WorldPositionValue)
+		if (ensure(WorldPositionValue))
 		{
-			if (WorldPositionOriginType == EPositionOrigin::Absolute)
-			{
-				MIR::FValueRef P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
-				MIR::FValueRef P1 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
-				MIR::FValueRef P2 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
-				CoordinateValue = BuildVirtualTextureWorldToUV(Em, WorldPositionValue, P0, P1, P2, EPositionOrigin::Absolute);
-			}
-			else if (WorldPositionOriginType == EPositionOrigin::CameraRelative)
-			{
-				//TODO: optimize by calculating translated world to VT directly.
-				//This requires some more work as the transform is currently fed in through a preshader variable, which is cached.
-				MIR::FValueRef AbsWorldPosIndex = EmitTransformVector(Em, WorldPositionValue, EMaterialCommonBasis::MCB_TranslatedWorld, EMaterialCommonBasis::MCB_World, true, {}, {});
+			MIR::FValueRef P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
+			MIR::FValueRef P1 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
+			MIR::FValueRef P2 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
 
-				MIR::FValueRef P0 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform0];
-				MIR::FValueRef P1 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform1];
-				MIR::FValueRef P2 = Uniforms[ERuntimeVirtualTextureShaderUniform_WorldToUVTransform2];
-				CoordinateValue = BuildVirtualTextureWorldToUV(Em, AbsWorldPosIndex, P0, P1, P2, EPositionOrigin::Absolute);
-			}
-			else
-			{
-				checkNoEntry();
-			}
+			CoordinateValue = BuildVirtualTextureWorldToUV(Em, WorldPositionValue, P0, P1, P2);
 		}
 	}
 
