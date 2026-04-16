@@ -514,34 +514,17 @@ TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)> FSemanticSearchBuildCa
 
 	return [Callbacks = MoveTemp(Callbacks)](FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage) mutable
 	{
-		FEmbeddingDerivedData CopiedEmbeddingData;
-		FEmbeddingDerivedData* EmbeddingDataToUse = &EmbeddingData;
-		FString CopiedErrorMessage;
-		FString* ErrorMessageToUse = &ErrorMessage;
-		int32 Count = 0;
-
-		for (TUniqueFunction<void(FEmbeddingDerivedData&&, FString&&)>& Callback : Callbacks)
+		for (int32 Index = 0; Index < Callbacks.Num(); ++Index)
 		{
-			++Count;
-			if (Callback)
+			if (Callbacks[Index])
 			{
-				bool bSwapCurrentToCopied = Count < Callbacks.Num();
-				if (bSwapCurrentToCopied)
+				if (Index < Callbacks.Num() - 1)
 				{
-					CopiedEmbeddingData = *EmbeddingDataToUse;
-					CopiedErrorMessage = *ErrorMessageToUse;
-				}
-
-				Callback(MoveTemp(*EmbeddingDataToUse), MoveTemp(*ErrorMessageToUse));
-
-				if (bSwapCurrentToCopied)
-				{
-					EmbeddingDataToUse = &CopiedEmbeddingData;
-					ErrorMessageToUse = &CopiedErrorMessage;
+					Callbacks[Index](FEmbeddingDerivedData(EmbeddingData), FString(ErrorMessage));
 				}
 				else
 				{
-					break;
+					Callbacks[Index](MoveTemp(EmbeddingData), MoveTemp(ErrorMessage));
 				}
 			}
 		}
@@ -569,34 +552,17 @@ TUniqueFunction<void(FCaptionDerivedData&&, FString&&)> FSemanticSearchBuildCach
 
 	return [Callbacks = MoveTemp(Callbacks)](FCaptionDerivedData&& CaptionData, FString&& ErrorMessage) mutable
 	{
-		FCaptionDerivedData CopiedCaptionData;
-		FCaptionDerivedData* CaptionDataToUse = &CaptionData;
-		FString CopiedErrorMessage;
-		FString* ErrorMessageToUse = &ErrorMessage;
-		int32 Count = 0;
-
-		for (TUniqueFunction<void(FCaptionDerivedData&&, FString&&)>& Callback : Callbacks)
+		for (int32 Index = 0; Index < Callbacks.Num(); ++Index)
 		{
-			++Count;
-			if (Callback)
+			if (Callbacks[Index])
 			{
-				bool bSwapCurrentToCopied = Count < Callbacks.Num();
-				if (bSwapCurrentToCopied)
+				if (Index < Callbacks.Num() - 1)
 				{
-					CopiedCaptionData = *CaptionDataToUse;
-					CopiedErrorMessage = *ErrorMessageToUse;
-				}
-
-				Callback(MoveTemp(*CaptionDataToUse), MoveTemp(*ErrorMessageToUse));
-
-				if (bSwapCurrentToCopied)
-				{
-					CaptionDataToUse = &CopiedCaptionData;
-					ErrorMessageToUse = &CopiedErrorMessage;
+					Callbacks[Index](FCaptionDerivedData(CaptionData), FString(ErrorMessage));
 				}
 				else
 				{
-					break;
+					Callbacks[Index](MoveTemp(CaptionData), MoveTemp(ErrorMessage));
 				}
 			}
 		}
@@ -709,34 +675,17 @@ TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)> FSemanticSear
 
 	return [Callbacks = MoveTemp(Callbacks)](FQuantizedEmbeddingDerivedData&& Data, FString&& ErrorMessage) mutable
 	{
-		FQuantizedEmbeddingDerivedData CopiedData;
-		FQuantizedEmbeddingDerivedData* DataToUse = &Data;
-		FString CopiedErrorMessage;
-		FString* ErrorMessageToUse = &ErrorMessage;
-		int32 Count = 0;
-
-		for (TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>& Callback : Callbacks)
+		for (int32 Index = 0; Index < Callbacks.Num(); ++Index)
 		{
-			++Count;
-			if (Callback)
+			if (Callbacks[Index])
 			{
-				bool bSwapCurrentToCopied = Count < Callbacks.Num();
-				if (bSwapCurrentToCopied)
+				if (Index < Callbacks.Num() - 1)
 				{
-					CopiedData = *DataToUse;
-					CopiedErrorMessage = *ErrorMessageToUse;
-				}
-
-				Callback(MoveTemp(*DataToUse), MoveTemp(*ErrorMessageToUse));
-
-				if (bSwapCurrentToCopied)
-				{
-					DataToUse = &CopiedData;
-					ErrorMessageToUse = &CopiedErrorMessage;
+					Callbacks[Index](FQuantizedEmbeddingDerivedData(Data), FString(ErrorMessage));
 				}
 				else
 				{
-					break;
+					Callbacks[Index](MoveTemp(Data), MoveTemp(ErrorMessage));
 				}
 			}
 		}
@@ -775,38 +724,17 @@ TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>
 
 	return [Callbacks = MoveTemp(Callbacks)](FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage) mutable
 	{
-		FEmbeddingDerivedData CopiedEmbeddingData;
-		FEmbeddingDerivedData* EmbeddingDataToUse = &EmbeddingData;
-		FCaptionDerivedData CopiedCaptionData;
-		FCaptionDerivedData* CaptionDataToUse = &CaptionData;
-		FString CopiedErrorMessage;
-		FString* ErrorMessageToUse = &ErrorMessage;
-		int32 Count = 0;
-
-		for (TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>& Callback : Callbacks)
+		for (int32 Index = 0; Index < Callbacks.Num(); ++Index)
 		{
-			++Count;
-			if (Callback)
+			if (Callbacks[Index])
 			{
-				bool bSwapCurrentToCopied = Count < Callbacks.Num();
-				if (bSwapCurrentToCopied)
+				if (Index < Callbacks.Num() - 1)
 				{
-					CopiedEmbeddingData = *EmbeddingDataToUse;
-					CopiedCaptionData = *CaptionDataToUse;
-					CopiedErrorMessage = *ErrorMessageToUse;
-				}
-
-				Callback(MoveTemp(*EmbeddingDataToUse), MoveTemp(*CaptionDataToUse), MoveTemp(*ErrorMessageToUse));
-
-				if (bSwapCurrentToCopied)
-				{
-					EmbeddingDataToUse = &CopiedEmbeddingData;
-					CaptionDataToUse = &CopiedCaptionData;
-					ErrorMessageToUse = &CopiedErrorMessage;
+					Callbacks[Index](FEmbeddingDerivedData(EmbeddingData), FCaptionDerivedData(CaptionData), FString(ErrorMessage));
 				}
 				else
 				{
-					break;
+					Callbacks[Index](MoveTemp(EmbeddingData), MoveTemp(CaptionData), MoveTemp(ErrorMessage));
 				}
 			}
 		}
