@@ -36,6 +36,43 @@ void UFabBrowserApi::CompleteWorkflow(const FString& Id)
 	this->ActiveWorkflows.Remove(CompletedWorkflow);
 }
 
+void UFabBrowserApi::RegisterCallbacks(const FFabCallbacks& Callbacks)
+{
+	OnLogoutDelegate.Unbind();
+	OnLoginDelegate.Unbind();
+	OnLogEventDelegate.Unbind();
+
+	if (Callbacks.OnLogout.IsValid())
+	{
+		OnLogoutDelegate.BindLambda(Callbacks.OnLogout);
+	}
+
+	if (Callbacks.OnLogin.IsValid())
+	{
+		OnLoginDelegate.BindLambda(Callbacks.OnLogin);
+	}
+
+	if (Callbacks.OnLogEvent.IsValid())
+	{
+		OnLogEventDelegate.BindLambda(Callbacks.OnLogEvent);
+	}
+}
+
+void UFabBrowserApi::ExecuteOnLogoutCallback() const
+{
+	OnLogoutDelegate.ExecuteIfBound(0);
+}
+
+void UFabBrowserApi::ExecuteOnLoginCallback(const FString& AccessToken) const
+{
+	OnLoginDelegate.ExecuteIfBound(AccessToken);
+}
+
+void UFabBrowserApi::ExecuteOnLogEventCallback(const FString& JSONPayload) const
+{
+	OnLogEventDelegate.ExecuteIfBound(JSONPayload);
+}
+
 void UFabBrowserApi::AddToProject(const FString& DownloadUrl, const FFabAssetMetadata& AssetMetadata)
 {
 	// Check if the listing is already being downloaded
@@ -337,6 +374,7 @@ void UFabBrowserApi::Login()
 void UFabBrowserApi::Logout()
 {
 	FabAuthentication::DeletePersistentAuth();
+	FFabBrowser::NotifyAllTabsLogout();
 }
 
 void UFabBrowserApi::OpenPluginSettings()
@@ -408,7 +446,7 @@ FFabApiVersion UFabBrowserApi::GetApiVersion()
 	const uint16 MinorVersion = EngineVersion.GetMinor();
 
 	ApiVersion.ue = FString::FromInt(MajorVersion) + "." + FString::FromInt(MinorVersion);
-	ApiVersion.api = "1.0.0";
+	ApiVersion.api = "1.1.0";
 
 	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin("Fab"); Plugin.IsValid())
 	{
@@ -427,6 +465,12 @@ FFabApiVersion UFabBrowserApi::GetApiVersion()
 	ApiVersion.supportedfeatures = SupportedFeatures;
 
 	return ApiVersion;
+}
+
+void UFabBrowserApi::OpenInNewTab(const FString& Url)
+{
+	FAB_LOG("OpenInNewTab %s", *Url);
+	FFabBrowser::OpenInNewTab(Url);
 }
 
 void UFabBrowserApi::OpenUrlInBrowser(const FString& Url)

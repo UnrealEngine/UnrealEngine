@@ -29,6 +29,11 @@ void FFabSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 	// General section modifications
 
 	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UFabSettings, CacheDirectorySize));
+
+#if PLATFORM_MAC
+	// On Mac, WebKit is always natively rendered, so hide this Windows-only setting
+	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UFabSettings, bEnableNativeRendering));
+#endif
 	TArray<TSharedRef<IPropertyHandle>> GeneralProperties;
 	GeneralCategory.GetDefaultProperties(GeneralProperties);
 	for (const TSharedRef<IPropertyHandle>& PropertyHandle : GeneralProperties)
