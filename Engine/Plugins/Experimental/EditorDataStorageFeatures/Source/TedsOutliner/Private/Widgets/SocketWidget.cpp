@@ -5,6 +5,7 @@
 #include "Columns/TedsActorSocketColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "TedsOutlinerHelpers.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
@@ -52,6 +53,7 @@ TSharedPtr<SWidget> FSocketWidgetConstructor::CreateWidget(
 				SNew(STextBlock)
 					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 					.Text(Binder.BindText(&FTedsActorSocketColumn::AttachedSocket))
+					.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow))
 			];
 }
 

@@ -11,6 +11,9 @@
 #include "LevelEditor.h"
 #include "TedsOutlinerImpl.h"
 #include "Filters/CustomClassFilterData.h"
+#include "TedsTableViewerUtils.h"
+#include "Elements/Columns/TypedElementSlateWidgetColumns.h"
+#include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Widgets/Docking/SDockTab.h"
 
 namespace UE::Editor::Outliner::Helpers
@@ -219,6 +222,13 @@ namespace UE::Editor::Outliner::Helpers
 		bColumnsOrderedSuccessfully &= OrderColumnGroup(MiddlePriorityColumns, InColumnDescription, DefaultMiddlePriorityIndex, OutOrderedColumnMap);
 		bColumnsOrderedSuccessfully &= OrderColumnGroup(RightPriorityColumns, InColumnDescription, DefaultRightPriorityIndex, OutOrderedColumnMap);
 		return bColumnsOrderedSuccessfully;
+	}
+
+	TAttribute<FText> GetHighlightTextAttribute(ICoreProvider* DataStorage, RowHandle WidgetRow)
+	{
+		const RowHandle OutlinerRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+		FAttributeBinder Binder(OutlinerRow, DataStorage);
+		return Binder.BindData(&FHighlightTextColumn::HighlightText);
 	}
 	
 	FName FindOutlinerColumnFromTedsColumns(const DataStorage::ICoreProvider* Storage, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> TEDSColumns)

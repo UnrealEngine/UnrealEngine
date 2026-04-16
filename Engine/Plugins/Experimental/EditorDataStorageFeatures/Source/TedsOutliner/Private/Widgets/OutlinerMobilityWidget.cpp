@@ -7,6 +7,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Columns/TedsActorMobilityColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "TedsOutlinerHelpers.h"
 #include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerMobilityWidget)
@@ -79,6 +80,7 @@ TSharedPtr<SWidget> FOutlinerMobilityWidgetConstructor::CreateWidget(
 						{
 							return GetComponentMobility(InMobility);
 						}))
+					.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow))
 			];
 }
 

@@ -7,6 +7,7 @@
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "TedsOutlinerHelpers.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -58,7 +59,8 @@ TSharedPtr<SWidget> FOutlinerCDOTextWidgetConstructor::CreateWidget(UE::Editor::
 			Name.RemoveFromEnd(TEXT("_C"));
 			return FText::FromString(Name);
 		}, FString()))
-		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label));
+		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+		.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow));
 
 	return TextBlock;
 }

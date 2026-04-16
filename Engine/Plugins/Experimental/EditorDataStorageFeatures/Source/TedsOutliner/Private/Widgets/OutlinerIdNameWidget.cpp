@@ -9,7 +9,7 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
-#include "TedsTableViewerUtils.h"
+#include "TedsOutlinerHelpers.h"
 #include "Widgets/Text/STextBlock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerIdNameWidget)
@@ -60,6 +60,7 @@ TSharedPtr<SWidget> FOutlinerIdNameWidgetConstructor::CreateWidget(
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				.Text(TargetRowBinder.BindText(&FUObjectIdNameColumn::IdName))
 				.ToolTipText(TargetRowBinder.BindText(&FUObjectIdNameColumn::IdName))
+				.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow))
 		];
 
 	return Widget;

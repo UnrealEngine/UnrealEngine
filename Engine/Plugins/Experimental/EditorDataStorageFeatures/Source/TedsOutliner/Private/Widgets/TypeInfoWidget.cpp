@@ -8,6 +8,7 @@
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Styling/SlateIconFinder.h"
+#include "TedsOutlinerHelpers.h"
 #include "TedsTableViewerUtils.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Widgets/Text/STextBlock.h"
@@ -99,7 +100,7 @@ TSharedPtr<SWidget> FTypeInfoWidgetConstructor::CreateWidget(UE::Editor::DataSto
 					.VAlign(VAlign_Center)
 					.Padding(8, 0, 0, 0)
 					[
-						CreateTextWidget(DataStorage, TargetRow)
+						CreateTextWidget(DataStorage, TargetRow, WidgetRow)
 					];
 	}
 }
@@ -129,8 +130,9 @@ TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> FTyp
 }
 
 TSharedRef<SWidget> FTypeInfoWidgetConstructor::CreateTextWidget(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::RowHandle TargetRow)
+	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow)
 {
+	using namespace UE::Editor::DataStorage;
 	// Check if we have a hyperlink for this object
 	if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(TargetRow))
 	{
@@ -140,7 +142,7 @@ TSharedRef<SWidget> FTypeInfoWidgetConstructor::CreateTextWidget(UE::Editor::Dat
 		}
 	}
 
-	UE::Editor::DataStorage::FAttributeBinder Binder(TargetRow, DataStorage);
+	FAttributeBinder Binder(TargetRow, DataStorage);
 
 	// If not, we simply show a text block with the type
 	TSharedPtr<STextBlock> TextBlock = SNew(STextBlock)
@@ -152,7 +154,8 @@ TSharedRef<SWidget> FTypeInfoWidgetConstructor::CreateTextWidget(UE::Editor::Dat
 									return TypeInfoPtr->GetDisplayNameText();
 								}
 								return FText::GetEmpty();
-							}));
+							}))
+						.HighlightText(UE::Editor::Outliner::Helpers::GetHighlightTextAttribute(DataStorage, WidgetRow));
 	
 	return TextBlock.ToSharedRef();
 }

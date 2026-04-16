@@ -40,6 +40,10 @@ namespace UE::Editor::Outliner::Helpers
 	// ColumnDescription and returns evaluated priorities to the OutOrderedColumnMap. Returns true if the ordering was successful
 	bool TEDSOUTLINER_API OrderColumns(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns,
 		const FTedsOutlinerColumnDescription& InColumnDescription, TMap<TWeakObjectPtr<const UScriptStruct>, uint8>& OutOrderedColumnMap);
+
+	// Returns a TAttribute<FText> bound to FHighlightTextColumn on the parent table viewer row.
+	// Returns an empty FText attribute if the column is not present (safe no-op in non-outliner contexts).
+	TAttribute<FText> TEDSOUTLINER_API GetHighlightTextAttribute(DataStorage::ICoreProvider* DataStorage, DataStorage::RowHandle WidgetRow);
 	
 	// Get the name of the Outliner column corresponding to the given TEDS column (if any)
 	FName FindOutlinerColumnFromTedsColumns(const DataStorage::ICoreProvider* Storage, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> TEDSColumns);
