@@ -27,6 +27,7 @@ public:
 
     static const char* GetVersionString();
     static uint32_t GetVersionId();
+    static uint32_t GetMaximumSupportedChannels();
     void SetRate(double newRate);
     void SetTempo(double newTempo);
     void SetRateChange(double newRate);
