@@ -145,13 +145,10 @@ void SPerfMetricsViewer::Construct(const FArguments& InArgs, const TWeakPtr<FCha
 								{
 									case ChaosVDCollisionComplexityFilteringOptions::Simple:
 										return LOCTEXT("SimpleSelectorLabel", "Simple");
-									break;
 									case ChaosVDCollisionComplexityFilteringOptions::Complex:
 										return LOCTEXT("ComplexSelectorLabel", "Complex");
-									break;
 									case ChaosVDCollisionComplexityFilteringOptions::All:
 										return LOCTEXT("AllSelectorLabel", "All");
-									break;
 								}
 								return LOCTEXT("SimpleSelectorLabel", "Simple");
 							})
@@ -214,10 +211,8 @@ void SPerfMetricsViewer::Construct(const FArguments& InArgs, const TWeakPtr<FCha
 								{
 									case ChaosVDParticleMetricsType::PrimitiveDensity:
 										return LOCTEXT("PrimitiveDensitySelectorLabel", "Primitive Density");
-									break;
 									case ChaosVDParticleMetricsType::MemoryUsage:
 										return LOCTEXT("MemoryUsageSelectorLabel", "Memory Usage");
-									break;
 								}
 								return LOCTEXT("SelectParameterEllipsis", "Select Metric ...");
 							})
