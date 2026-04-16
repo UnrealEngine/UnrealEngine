@@ -601,11 +601,16 @@ namespace UE::Audio::Insights
 		return SNew(SButton)
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>(ButtonStyleName))
 			.ToolTipText(LOCTEXT("AudioDashboard_SignalFlow_ClearMutesAndSolosTooltip", "Clears all assigned mute/solo states."))
-			.OnClicked_Lambda([]()
+			.OnClicked_Lambda([this]()
 			{
 				if (FAudioDeviceManager* const AudioDeviceManager = FAudioDeviceManager::Get())
 				{
 					AudioDeviceManager->GetDebugger().ClearMutesAndSolos();
+
+					if (GraphWidgetContents.IsValid())
+					{
+						GraphWidgetContents->ClearDirectlySoloedSubmixTracker();
+					}
 				}
 				return FReply::Handled();
 			})

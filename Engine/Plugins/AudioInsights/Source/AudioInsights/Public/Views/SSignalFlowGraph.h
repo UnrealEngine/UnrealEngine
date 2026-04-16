@@ -20,6 +20,13 @@ struct FSignalFlowNodeDetailFilterSettings;
 class IMenu;
 #endif // WITH_EDITOR
 
+#if MUTE_SOLO_ENABLED
+namespace Audio
+{
+	class FAudioDebugger;
+}
+#endif // MUTE_SOLO_ENABLED
+
 namespace UE::Audio::Insights
 {
 	struct FSignalFlowDashboardEntry;
@@ -91,6 +98,11 @@ namespace UE::Audio::Insights
 		UE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 		UE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 		UE_API virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+
+#if MUTE_SOLO_ENABLED
+		UE_API void ClearDirectlySoloedSubmixTracker();
+#endif // MUTE_SOLO_ENABLED
+
 	protected:
 		UE_API virtual FVector2D ComputeDesiredSize(float InLayoutScaleMultiplier) const override;
 
@@ -170,6 +182,13 @@ namespace UE::Audio::Insights
 
 		EAnimationResult AnimateScrollTo(const TSharedRef<SScrollBox>& ScrollBox, const FVector2D& ScrollToPos, const float DeltaTime);
 
+#if MUTE_SOLO_ENABLED
+		void OnSubmixSoloToggled(const FSignalFlowEntryKey& ToggledEntryKey);
+		void RefreshSubmixSoloStates();
+		void SetSoloAncestorSubmixes(::Audio::FAudioDebugger& InDebugger, const FSignalFlowDashboardEntry& InEntry, TSet<FSignalFlowEntryKey>& OutTraversedEntryKeys);
+		void SetSoloDescendantSubmixes(::Audio::FAudioDebugger& InDebugger, const FSignalFlowDashboardEntry& InEntry, TSet<FSignalFlowEntryKey>& OutTraversedEntryKeys);
+#endif // MUTE_SOLO_ENABLED
+
 #if WITH_EDITOR
 		void OnRequestedContextMenu(const FPointerEvent& MouseEvent, const TSharedPtr<FSignalFlowDashboardEntry> Entry);
 #endif // WITH_EDITOR
@@ -205,6 +224,10 @@ namespace UE::Audio::Insights
 		TSharedPtr<IMenu> GraphContextMenu;
 		FAssetEditorContextMenuHelper AssetContextMenuHelper;
 #endif // WITH_EDITOR
+
+#if MUTE_SOLO_ENABLED
+		TSet<FSignalFlowEntryKey> DirectlySoloedSubmixes;
+#endif // MUTE_SOLO_ENABLED
 
 		EOrientation Orientation = EOrientation::Orient_Vertical;
 

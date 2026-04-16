@@ -6,7 +6,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 #define UE_API AUDIOINSIGHTS_API
-#define MUTE_SOLO_ENABLED WITH_EDITOR && ENABLE_AUDIO_DEBUG
+#define MUTE_SOLO_ENABLED (WITH_EDITOR && ENABLE_AUDIO_DEBUG)
 
 struct FSignalFlowNodeDetailFilterSettings;
 
@@ -19,6 +19,10 @@ namespace UE::Audio::Insights
 	struct FSignalFlowDashboardEntry;
 
 	DECLARE_DELEGATE_OneParam(FOnSignalFlowNodeSelected, TSharedPtr<FSignalFlowDashboardEntry>);
+
+#if MUTE_SOLO_ENABLED
+	DECLARE_DELEGATE_OneParam(FOnSubmixSoloToggled, const FSignalFlowEntryKey&);
+#endif // MUTE_SOLO_ENABLED
 
 #if WITH_EDITOR
 	DECLARE_DELEGATE_TwoParams(FOnSignalFlowNodeContextMenuOpened, const FPointerEvent&, const TSharedPtr<FSignalFlowDashboardEntry>);
@@ -63,6 +67,11 @@ namespace UE::Audio::Insights
 		SLATE_ATTRIBUTE(EOrientation, GraphOrientation)
 		SLATE_EVENT(FOnSignalFlowNodeSelected, OnNodeSelected)
 
+#if MUTE_SOLO_ENABLED
+		SLATE_EVENT(FOnSubmixSoloToggled, OnSubmixSoloToggled)
+		SLATE_ATTRIBUTE(bool, IsDirectlySoloed)
+#endif // MUTE_SOLO_ENABLED
+
 #if WITH_EDITOR
 		SLATE_EVENT(FOnSignalFlowNodeContextMenuOpened, OnOpenContextMenu)
 #endif // WITH_EDITOR
@@ -94,6 +103,10 @@ namespace UE::Audio::Insights
 
 		const FSignalFlowEntryKey& GetNodeEntryKey() const { return NodeEntryKey; }
 		const TSharedPtr<FSignalFlowDashboardEntry> GetEntry() const { return Entry; }
+
+#if MUTE_SOLO_ENABLED
+		FName GetAssetFName() const { return AssetFName; }
+#endif // MUTE_SOLO_ENABLED
 
 		float GetXPos() const { return XPos.Get(); }
 		float GetYPos() const { return YPos.Get(); }
@@ -147,7 +160,10 @@ namespace UE::Audio::Insights
 #if MUTE_SOLO_ENABLED
 		FName AssetFName;
 		FString AssetString;
+		FOnSubmixSoloToggled OnSubmixSoloToggled;
+		TAttribute<bool> IsDirectlySoloed;
 #endif // MUTE_SOLO_ENABLED
+
 		FVector2d CachedPositionInGraph = FVector2d::Zero();
 		FSignalFlowEntryKey NodeEntryKey;
 
