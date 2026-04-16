@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "SubtitlesAndClosedCaptionsEditor"
 
-FText ISubtitlesAndClosedCaptionsEditorModule::AssetTypeCategory = LOCTEXT("SubtitlesAssetTypeCategory", "Subtitles");
+FText ISubtitlesAndClosedCaptionsEditorModule::AssetTypeCategory = LOCTEXT("SubtitlesAssetTypeCategory", "Data");
 
 class FSubtitlesAndClosedCaptionsEditorModule : public ISubtitlesAndClosedCaptionsEditorModule
 {
@@ -19,11 +19,6 @@ public:
 	{
 		FModuleManager::Get().LoadModuleChecked("SubtitlesAndClosedCaptions");
 
-		// Register assets
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("Subtitles")), AssetTypeCategory);
-
-		//
 		ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>("Sequencer");
 		CreateTrackEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FSubtitlesTrackEditor::CreateTrackEditor));
 

@@ -21,6 +21,11 @@ public:
 	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_Curve", "Curve"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(78, 40, 165)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UCurveBase::StaticClass(); }
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
+	{
+		static const TArray<FAssetCategoryPath> Categories = { FAssetCategoryPath(EAssetCategoryPaths::Data, NSLOCTEXT("AssetDefinition", "Curve", "Curve"), ECategoryMenuType::Section) };
+		return Categories;
+	}
 	virtual bool CanImport() const override { return true; }
 
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;

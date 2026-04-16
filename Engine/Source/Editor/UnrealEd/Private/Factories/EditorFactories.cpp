@@ -2368,11 +2368,6 @@ FText UCurveLinearColorAtlasFactory::GetDisplayName() const
 	return LOCTEXT("CurveAtlas", "Curve Atlas");
 }
 
-uint32 UCurveLinearColorAtlasFactory::GetMenuCategories() const
-{
-	return EAssetTypeCategories::Misc;
-}
-
 UObject* UCurveLinearColorAtlasFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
 	UCurveLinearColorAtlas* Object = NewObject<UCurveLinearColorAtlas>(InParent, Class, Name, Flags);

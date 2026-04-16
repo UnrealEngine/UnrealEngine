@@ -21,7 +21,11 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UChooserSignature::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Misc) , FAssetCategoryPath(EAssetCategoryPaths::Animation) };
+		static const TArray<FAssetCategoryPath> Categories = 
+			{
+				FAssetCategoryPath(EAssetCategoryPaths::Animation),
+				FAssetCategoryPath(EAssetCategoryPaths::Data, NSLOCTEXT("AssetDefinition", "AssetDefinition_ChooserSignatureSubMenu", "Data Table"), ECategoryMenuType::Section)
+			};
 		return Categories;
 	}
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
