@@ -488,6 +488,11 @@ namespace UE::DataflowAssetDefinitionHelpers
 					UObject* const NewAsset = DuplicateObject<UObject>(SelectedAsset, NewPackage, NewAssetName);
 					if (NewAsset)
 					{
+						// Make sure the override properties are up to date with the variables set in the Dataflow asset
+						if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(NewAsset))
+						{
+							Interface->GetDataflowInstance().SyncVariables();
+						}
 						NewAsset->SetFlags(RF_Public | RF_Standalone);
 						NewAsset->MarkPackageDirty();
 
