@@ -549,6 +549,13 @@ namespace UE::Dataflow
 			InGraph->GraphTopologyGuid = FGuid::NewGuid();
 		}
 
+		// Adding and connecting the nodes below calls OnChangeGraphTopology, which causes 
+		// GraphTopologyGuid to be regenerated, but the intended behavior is to restore the FGraph 
+		// into the state it was in when it was saved.
+		//
+		// This guard restores the value of GraphTopologyGuid on leaving this scope.
+		TGuardValue<FGuid> GraphTopologyGuidGuard(InGraph->GraphTopologyGuid, InGraph->GraphTopologyGuid);
+
 		Ar << ArNum;
 		for (int32 Ndx = ArNum; Ndx > 0; Ndx--)
 		{
