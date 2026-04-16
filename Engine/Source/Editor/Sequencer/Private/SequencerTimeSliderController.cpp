@@ -1315,6 +1315,9 @@ FReply FSequencerTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget, con
 
 FReply FSequencerTimeSliderController::OnMouseButtonDoubleClick(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
 {
+	MouseDragType = DRAG_NONE;
+	DistanceDragged = 0.f;
+
 	if (HoverMarkIndex != INDEX_NONE)
 	{
 		// Teleport the playhead to the double-clicked marker.
@@ -1323,6 +1326,7 @@ FReply FSequencerTimeSliderController::OnMouseButtonDoubleClick(SWidget& OwnerWi
 		const FFrameNumber MarkTime = MarkedFrames[HoverMarkIndex].FrameNumber;
 		CommitScrubPosition(MarkTime, /*bIsScrubbing=*/false, /*bEvaluate*/!bHandleMiddleMouseButton);
 	}
+
 	return FReply::Unhandled();
 }
 
@@ -1504,9 +1508,9 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 			? (CurrentMousePosition - InPointerEvent.GetCursorDelta())
 			: LastMousePosition.Get(CurrentMousePosition);
 
-		const FFrameTime MouseTime = ComputeFrameTimeFromMouse(InGeometry, CurrentMousePosition, InRangeToScreen);
-		const FFrameTime MouseDownTime = ComputeFrameTimeFromMouse(InGeometry, MouseDownPosition.GetValue(), InRangeToScreen);
-		const FFrameNumber DiffFrame = MouseTime.FrameNumber - MouseDownTime.FrameNumber;
+		const FFrameTime MouseEndTime = ComputeFrameTimeFromMouse(InGeometry, CurrentMousePosition, InRangeToScreen);
+		const FFrameTime MouseStartTime = ComputeFrameTimeFromMouse(InGeometry, MouseDownPosition.GetValue(), InRangeToScreen);
+		const FFrameNumber DiffFrame = MouseEndTime.FrameNumber - MouseStartTime.FrameNumber;
 
 		// Set the start playback range time?
 		if (MouseDragType == DRAG_PLAYBACK_START)
@@ -1518,7 +1522,7 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 			}
 			else
 			{
-				SetPlaybackRangeStart(MouseTime.FrameNumber);
+				SetPlaybackRangeStart(MouseEndTime.FrameNumber);
 			}
 		}
 		// Set the end playback range time?
@@ -1531,7 +1535,7 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 			}
 			else
 			{		
-				SetPlaybackRangeEnd(MouseTime.FrameNumber);
+				SetPlaybackRangeEnd(MouseEndTime.FrameNumber);
 			}
 		}
 		// Set the start selection range time?
@@ -1544,7 +1548,7 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 			}
 			else
 			{
-				SetSelectionRangeStart(MouseTime.FrameNumber);
+				SetSelectionRangeStart(MouseEndTime.FrameNumber);
 			}
 		}
 		// Set the end selection range time?
@@ -1557,13 +1561,13 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 			}
 			else 
 			{
-				SetSelectionRangeEnd(MouseTime.FrameNumber);
+				SetSelectionRangeEnd(MouseEndTime.FrameNumber);
 			}
 		}
 		else if (MouseDragType == DRAG_MARK)
 		{
 			const FFrameTime LastMouseTime = ComputeFrameTimeFromMouse(InGeometry, PreviousMousePosition, InRangeToScreen);
-			const FFrameNumber LastDiffFrame = MouseTime.FrameNumber - LastMouseTime.FrameNumber;
+			const FFrameNumber LastDiffFrame = MouseEndTime.FrameNumber - LastMouseTime.FrameNumber;
 			HandleDragMark(LastDiffFrame);
 		}
 		else if (MouseDragType == DRAG_SCRUBBING_TIME)
