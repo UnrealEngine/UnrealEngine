@@ -475,6 +475,7 @@ namespace Audio
 	{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		FTraceAuxiliary::OnTraceStarted.RemoveAll(this);
+		FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 		UnregisterAudioBusEnvelopeFollowerCVars();
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
@@ -491,6 +492,32 @@ namespace Audio
  				TraceAudioBusStartMessage(MixerDevice->DeviceID, AudioBusKey.ObjectId, AudioBus->BusName, AudioBus->GetNumChannels());
 			}
 		}
+	}
+
+	void FMixerSourceManager::OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
+	{
+		AudioMixerThreadCommand([this]()
+		{
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+
+			for (auto& [AudioBusKey, AudioBus] : AudioBuses)
+			{
+				if (AudioBus.IsValid() && AudioBus->bIsEnvelopeFollowing && AudioBusesWithAutoEnvelopeFollowers.Contains(AudioBusKey.ObjectId))
+				{
+					const bool bStopped = AudioBus->StopEnvelopeFollower();
+					if (bChannelEnabled && bStopped)
+					{
+						UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
+							<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
+							<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
+							<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
+							<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(false);
+					}
+				}
+			}
+
+			AudioBusesWithAutoEnvelopeFollowers.Reset();
+		}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnTraceStopped()"));
 	}
 
 	void FMixerSourceManager::RegisterAudioBusEnvelopeFollowerCVars()
@@ -573,9 +600,9 @@ namespace Audio
 		{
 			if (AudioBusKey.ObjectId == InAudioBusId && AudioBus.IsValid())
 			{
-				AudioBus->StartEnvelopeFollower(AttackTime, ReleaseTime, MixerDevice->GetSampleRate());
+				const bool bStarted = AudioBus->StartEnvelopeFollower(AttackTime, ReleaseTime, MixerDevice->GetSampleRate());
 
-				if (bChannelEnabled && AudioBus->bIsEnvelopeFollowing)
+				if (bChannelEnabled && bStarted)
 				{
 					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
 						<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
@@ -599,9 +626,9 @@ namespace Audio
 		{
 			if (AudioBusKey.ObjectId == InAudioBusId && AudioBus.IsValid())
 			{
-				AudioBus->StopEnvelopeFollower();
+				const bool bStopped = AudioBus->StopEnvelopeFollower();
 
-				if (bChannelEnabled && !AudioBus->bIsEnvelopeFollowing)
+				if (bChannelEnabled && bStopped)
 				{
 					UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
 						<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
@@ -611,6 +638,44 @@ namespace Audio
 				}
 
 				break;
+			}
+		}
+	}
+
+	void FMixerSourceManager::AutomaticallyStartAudioBusEnvelopeFollower(const FAudioBusKey& InAudioBusKey, const TSharedPtr<FMixerAudioBus>& InAudioBus)
+	{
+		if (!AudioBusesWithAutoEnvelopeFollowers.Contains(InAudioBusKey.ObjectId))
+		{
+			constexpr float AttackTime = 10.0f;
+			constexpr float ReleaseTime = 500.0f;
+
+			AudioBusesWithAutoEnvelopeFollowers.Add(InAudioBusKey.ObjectId);
+
+			const bool bStarted = InAudioBus->StartEnvelopeFollower(AttackTime, ReleaseTime, MixerDevice->GetSampleRate());
+			if (bStarted)
+			{
+				UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
+					<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
+					<< AudioBusEnvelopeFollowerEnabled.AudioBusId(InAudioBusKey.ObjectId)
+					<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
+					<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(true);
+			}
+		}
+	}
+
+	void FMixerSourceManager::StopAutoAudioBusEnvelopeFollower(const uint32 InAudioBusId, FMixerAudioBus& InAudioBus)
+	{
+		if (AudioBusesWithAutoEnvelopeFollowers.Remove(InAudioBusId) && InAudioBus.bIsEnvelopeFollowing)
+		{
+			const bool bStopped = InAudioBus.StopEnvelopeFollower();
+			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+			if (bStopped && bChannelEnabled)
+			{
+				UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
+					<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
+					<< AudioBusEnvelopeFollowerEnabled.AudioBusId(InAudioBusId)
+					<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
+					<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(false);
 			}
 		}
 	}
@@ -914,6 +979,7 @@ namespace Audio
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		RegisterAudioBusEnvelopeFollowerCVars();
 		FTraceAuxiliary::OnTraceStarted.AddRaw(this, &FMixerSourceManager::OnTraceStarted);
+		FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FMixerSourceManager::OnTraceStopped);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 	}
 
@@ -1036,6 +1102,7 @@ namespace Audio
 				{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 					TraceAudioBusStopMessage(MixerDevice->DeviceID, SourceInfo.AudioBusId);
+					StopAutoAudioBusEnvelopeFollower(SourceInfo.AudioBusId, *AudioBusPtr);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 					// Only automatic buses will be getting removed here. Otherwise they need to be manually removed from the source manager.
@@ -1058,6 +1125,7 @@ namespace Audio
 					{
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 						TraceAudioBusStopMessage(MixerDevice->DeviceID, AudioBusId);
+						StopAutoAudioBusEnvelopeFollower(AudioBusId, *AudioBusPtr);
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 
 						ensure(AudioBusPtr->IsAutomatic());
@@ -1748,6 +1816,10 @@ namespace Audio
 			{
 				if (!(*AudioBusPtr)->IsAutomatic())
 				{
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+					StopAutoAudioBusEnvelopeFollower(InAudioBusKey.ObjectId, **AudioBusPtr);
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 					// Immediately stop all sources which were source buses
 					for (FSourceInfo& SourceInfo : SourceInfos)
 					{
@@ -2927,6 +2999,11 @@ namespace Audio
 
 			if (bAudioMixerChannelEnabled)
 			{
+				if (BusIsAlivePingTimeSec >= BusIsAlivePingWaitTimeSec)
+				{
+					AutomaticallyStartAudioBusEnvelopeFollower(AudioBusKey, AudioBus);
+				}
+
 				if (AudioBus->bIsEnvelopeFollowing)
 				{
 					UE_TRACE_LOG(Audio, AudioBusEnvelopeValues, AudioMixerChannel)
@@ -2935,6 +3012,10 @@ namespace Audio
 						<< AudioBusEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
 						<< AudioBusEnvelopeValues.EnvelopeValues(AudioBus->EnvelopeValues, AudioBus->GetNumChannels());
 				}
+			}
+			else if (AudioBus->bIsEnvelopeFollowing)
+			{
+				StopAutoAudioBusEnvelopeFollower(AudioBusKey.ObjectId, *AudioBus);
 			}
 #endif // UE_AUDIO_PROFILERTRACE_ENABLED
 		}

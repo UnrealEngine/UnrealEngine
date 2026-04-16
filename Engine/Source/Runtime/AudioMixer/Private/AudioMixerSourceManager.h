@@ -668,6 +668,7 @@ namespace Audio
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 		void OnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
+		void OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
 		void RegisterAudioBusEnvelopeFollowerCVars();
 		void UnregisterAudioBusEnvelopeFollowerCVars();
@@ -678,6 +679,9 @@ namespace Audio
 		void StartAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId);
 		void StopAudioBusEnvelopeFollowerFromCVar(const uint32 InAudioBusId);
 
+		void AutomaticallyStartAudioBusEnvelopeFollower(const FAudioBusKey& InAudioBusKey, const TSharedPtr<FMixerAudioBus>& InAudioBus);
+		void StopAutoAudioBusEnvelopeFollower(const uint32 InAudioBusId, FMixerAudioBus& InAudioBus);
+
 		void TraceSourceToSubmixSendMessage(const FSourceInfo& SourceInfo) const;
 		void TraceSourceToBusSendMessage(const uint32 SourceId, const FSourceInfo& SourceInfo) const;
 
@@ -685,6 +689,8 @@ namespace Audio
 
 		IConsoleVariable* StartAudioBusEnvelopeFollowerCVar = nullptr;
 		IConsoleVariable* StopAudioBusEnvelopeFollowerCVar = nullptr;
+
+		TSet<uint32> AudioBusesWithAutoEnvelopeFollowers;
 
 		double BusIsAlivePingTimeSec = 0.0;
 		static constexpr double BusIsAlivePingWaitTimeSec = 1.0;
