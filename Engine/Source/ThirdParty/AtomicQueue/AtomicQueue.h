@@ -180,7 +180,6 @@ namespace atomic_queue {
 
 		template<class T, T NIL>
 		static void do_push_atomic(T element, std::atomic<T>& q_element) noexcept {
-			assert(element != NIL);
 			if (Derived::spsc_) {
 				while (UNLIKELY(q_element.load(std::memory_order_relaxed) != NIL))
 					if (Derived::maximize_throughput_)
@@ -356,8 +355,9 @@ namespace atomic_queue {
 	public:
 		using value_type = T;
 
+		static_assert(std::atomic<T>::is_always_lock_free); // This queue is for atomic elements only. AtomicQueue2 is for non-atomic ones.
+		
 		AtomicQueue() noexcept {
-			assert(std::atomic<T>{NIL}.is_lock_free()); // This queue is for atomic elements only. AtomicQueue2 is for non-atomic ones.
 			if (T{} != NIL)
 				for (auto& element : elements_)
 					element.store(NIL, std::memory_order_relaxed);
@@ -443,10 +443,11 @@ namespace atomic_queue {
 
 		// The special member functions are not thread-safe.
 
+		static_assert(std::atomic<T>::is_always_lock_free); // This queue is for atomic elements only. AtomicQueueB2 is for non-atomic ones.
+			
 		AtomicQueueB(unsigned size)
 			: size_(std::max(details::round_up_to_power_of_2(size), 1u << (SHUFFLE_BITS * 2)))
 			, elements_(AllocatorElements::allocate(size_)) {
-			assert(std::atomic<T>{NIL}.is_lock_free()); // This queue is for atomic elements only. AtomicQueueB2 is for non-atomic ones.
 			for (auto p = elements_, q = elements_ + size_; p < q; ++p)
 				p->store(NIL, std::memory_order_relaxed);
 		}

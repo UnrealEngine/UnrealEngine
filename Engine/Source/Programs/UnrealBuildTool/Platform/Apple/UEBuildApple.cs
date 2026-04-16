@@ -72,6 +72,18 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings", "bUsePortableToolchain")]
 		public bool bUsePortableToolchain = false;
+
+		/// <summary>
+		/// Max number of slots FApplePlatformTLS::AllocTlsSlot can allocate.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings", "MaxNumTlsSlots")]
+		public int MaxNumTlsSlots = 0;
+		
+		/// <summary>
+		/// Max number threads that can use FApplePlatformTLS at one time.
+		/// </summary>
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/AppleTargetPlatform.AppleTargetSettings")]
+		public int MaxNumThreadsWithTlsSlots = 0;
 	}
 
 	/// <summary>
@@ -107,6 +119,8 @@ namespace UnrealBuildTool
 		public bool bEnableUndefinedBehaviorSanitizer => Inner.bEnableUndefinedBehaviorSanitizer;
 		public bool bEnableContactsManager => Inner.bEnableContactsManager;
 		public bool bUsePortableToolchain => Inner.bUsePortableToolchain;
+		public int MaxNumTlsSlots => Inner.MaxNumTlsSlots;
+		public int MaxNumThreadsWithTlsSlots => Inner.MaxNumThreadsWithTlsSlots;
 #pragma warning restore CS1591
 		#endregion
 	}
@@ -237,6 +251,8 @@ namespace UnrealBuildTool
 			
 			CompileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
 			CompileEnvironment.Definitions.Add("UE_PLATFORM_APPLE=1");
+			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_TLS_SLOTS=" + Target.MacPlatform.MaxNumTlsSlots.ToString());
+			CompileEnvironment.Definitions.Add("PLATFORM_MAX_NUM_THREADS_WITH_TLS_SLOTS=" + Target.MacPlatform.MaxNumThreadsWithTlsSlots.ToString());
 
 			AppleExports.GetSwiftIntegrationSettings(Target.ProjectFile, Target.Type, Platform, out bool bUseSwiftUIMain, out _);
 			CompileEnvironment.Definitions.Add("UE_USE_SWIFT_UI_MAIN=" + (bUseSwiftUIMain ? "1" : "0"));
