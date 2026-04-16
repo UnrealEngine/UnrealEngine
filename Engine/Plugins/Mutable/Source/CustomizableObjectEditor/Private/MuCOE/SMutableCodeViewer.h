@@ -218,6 +218,23 @@ private:
 	 * Operations computational cost reference collections
 	 */
 
+	enum class EEntryLabelColoringPolicy : int32
+	{
+		BY_COST = 0,
+		BY_DATATYPE,
+
+		COUNT,
+	};
+
+	const TArray<FName> EntryLabelColoringPolicyNames
+	{
+		"BY_COST",
+		"BY_DATATYPE",
+	};
+	
+	/** Determines what should be used to paint the labels */
+	EEntryLabelColoringPolicy EntryLabelColoringPolicy = EEntryLabelColoringPolicy::BY_DATATYPE;
+	
 	/** Collection with all very expensive to run operation types */
 	const TArray<UE::Mutable::Private::EOpType> VeryExpensiveOperationTypes
 	{
@@ -264,7 +281,16 @@ private:
 	 */
 	EOperationComputationalCost GetOperationTypeComputationalCost(UE::Mutable::Private::EOpType OperationType) const;
 	
+	FSlateColor GetOperationDataTypeColor(UE::Mutable::Private::EDataType DataType) const;
 	
+public:
+	FSlateColor GetOperationColor(const UE::Mutable::Private::EOpType OperationType) const;
+
+private:
+	void OnLabelColorPolicyChange(FName PolicyName, ESelectInfo::Type Arg);
+	TSharedRef<SWidget>  OnLabelColorPolicyGenerateWidget(FName PolicyName);
+	FText GetCurrentLabelColoringPolicyText() const;
+
 	/*
 	 * Navigation : Operation type navigation Type selection object
 	 */
@@ -322,7 +348,7 @@ private:
 	/** Callback invoked by the ComboBox used for displaying and selecting operation types for navigation. it gets invoked
 	 * each time the slate object requires to draw a line representing one of the elements set on FoundModelOperationTypeElements
 	 */
-	TSharedRef<SWidget> OnGenerateOpNavigationDropDownWidget(TSharedPtr<const FMutableOperationElement> MutableOperationElement) const;
+	TSharedRef<SWidget> OnGenerateOpNavigationDropDownWidget(TSharedPtr<const FMutableOperationElement> InMutableOperationElement) const;
 
 	/** Callback invoked each time the selected operation on our navigation slate changes. It can change due to UI interaction
 	 * or also due to direct change by invoking the SetSelectedOption on the SComboBox TargetedTypeSelector
@@ -825,10 +851,10 @@ private:
 class FMutableOperationElement : public TSharedFromThis<FMutableOperationElement>
 {
 public:
-	FMutableOperationElement(UE::Mutable::Private::EOpType InOperationType,FText OperationTypeName,uint32 OperationTypeInstanceCount,FSlateColor OperationColor)
+	
+	FMutableOperationElement(UE::Mutable::Private::EOpType InOperationType,FText OperationTypeName,uint32 OperationTypeInstanceCount)
 	{
 		OperationType = InOperationType;
-		OperationTextColor = OperationColor;
 
 		// Show the amount of instances of the operation type is found on model.
 		// @note This if block will not be triggered when working with an operation type that is not present on the model
@@ -841,12 +867,25 @@ public:
 		OperationTypeText = FText::Format(INVTEXT("{0}{1}"), OperationTypeName,OperationsCountText);
 	}
 
-public:
-	UE::Mutable::Private::EOpType OperationType;
-	FText OperationTypeText;
-	FSlateColor OperationTextColor;
+	
+	/** Set the color to be used by this entry so it gets used instead of the one defined by the coloring policy 
+	 * @param InEntryColorOverride The color to be used for this entry.
+	 */
+	void SetEntryColorOverride(const FSlateColor& InEntryColorOverride)
+	{
+		bEntryColorWasOverriden = true;
+		OperationTextOverrideColor = InEntryColorOverride;
+	}
 
-	/** Get the type of visibility an slate representing this objects should have. */
+	
+	UE::Mutable::Private::EOpType OperationType;
+	
+	FText OperationTypeText;
+	
+	FSlateColor OperationTextOverrideColor;
+	bool bEntryColorWasOverriden = false;
+
+	/** Get the type of visibility a slate representing this objects should have. */
 	EVisibility GetEntryVisibility() const
 	{
 		return OperationType == UE::Mutable::Private::EOpType::NONE ? EVisibility::Collapsed : EVisibility::Visible;
@@ -859,7 +898,7 @@ public:
 class FMutableCodeTreeElement : public TSharedFromThis<FMutableCodeTreeElement>
 {
 public:
-	FMutableCodeTreeElement(int32 InIndexOnTree, const int32& InMutableStateIndex, const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& InModel, UE::Mutable::Private::FOperation::ADDRESS InOperation, const FString& InCaption, const FSlateColor InLabelColor, const TSharedPtr<FMutableCodeTreeElement>* InDuplicatedOf = nullptr);
+	FMutableCodeTreeElement(int32 InIndexOnTree, const int32& InMutableStateIndex, const TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe>& InModel, UE::Mutable::Private::FOperation::ADDRESS InOperation, const FString& InCaption, TWeakPtr<SMutableCodeViewer> InCodeViewer, UE::Mutable::Private::EOpType InOperationType, const TSharedPtr<FMutableCodeTreeElement>* InDuplicatedOf = nullptr);
 	
 	void SetElementCurrentState(const int32& InStateIndex);
 
@@ -867,6 +906,8 @@ public:
 	
 	int32 GetStateIndex() const;
 	
+	FSlateColor GetLabelColor() const;
+
 public:
 
 	/** Model this operation is part of */
@@ -877,9 +918,6 @@ public:
 
 	/** If this tree element is a duplicated of another op, this is the op. */
 	TSharedPtr<FMutableCodeTreeElement> DuplicatedOf;
-
-	/** The color to be used by the row representing this object */
-	FSlateColor LabelColor;
 
 	/** Label to be used to represent this operation in the tree */
 	FString MainLabel;
@@ -907,7 +945,7 @@ public:
 	 * element then this could be part of the view (if inside view space).
 	 */
 	bool bIsExpanded = false;
-	
+
 	bool bHasDuplicate = false;
 
 private:
@@ -919,4 +957,13 @@ private:
 
 	/** String representing additional data like the state this operation is from. It may be empty. */
 	FString Caption;
+
+	/** Code Viewer hosting the tree that uses this object. Will be used to evaluate the code to be displayed by the tree entry. */
+	TWeakPtr<SMutableCodeViewer> HostCodeViewer;
+
+	/** The type of the mutable operation. */
+	UE::Mutable::Private::EOpType OperationType;
+	
+	/** The color to be used by the row representing this object */
+	FSlateColor ZeroOperationColor = FColor(FColorList::DimGrey);
 };
