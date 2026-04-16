@@ -71,6 +71,7 @@ namespace UE::ModelContextProtocol
 	UE_API extern bool bAudioResultOggFormat;
 	UE_API extern float ProgressIntervalSeconds;
 	UE_API extern int32 PaginationPageSize;
+	UE_API extern bool bDeferredToolLoading;
 }
 
 #undef UE_API

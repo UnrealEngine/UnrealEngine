@@ -33,6 +33,7 @@ public:
 	FString GetToolsetName() const override;
 
 	FString GetToolsetVersion() const override;
+	FString GetToolsetDescription() const override;
 
 	TSharedPtr<TPromise<TValueOrError<FString, FString>>> AddFakeToolCall(
 		const FString& ToolName,

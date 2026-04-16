@@ -61,6 +61,11 @@ namespace UE::ToolsetRegistry
 		return TEXT("1.0");
 	}
 
+	FString FFakeToolset::GetToolsetDescription() const
+	{
+		return TEXT("Fake Toolset for testing.");
+	}
+
 	TSharedPtr<TPromise<TValueOrError<FString, FString>>> FFakeToolset::AddFakeToolCall(
 		const FString& ToolName,
 		TPromise<TValueOrError<FString, FString>>&& Promise)

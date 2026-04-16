@@ -86,6 +86,7 @@ public:
 	UE_API virtual FString GetToolsetJsonSchema() const override;
 	UE_API virtual FString GetToolsetName()    const override;
 	UE_API virtual FString GetToolsetVersion() const override;
+	UE_API virtual FString GetToolsetDescription() const override;
 
 private:
 	// ---- SSE connection ----

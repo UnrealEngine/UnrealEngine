@@ -65,4 +65,11 @@ namespace UE::ModelContextProtocol
 		TEXT("ModelContextProtocol.PaginationPageSize"),
 		PaginationPageSize,
 		TEXT("Maximum number of items returned per page for list methods (tools/list, resources/list). 0 = disabled (return all items)."));
+
+	bool bDeferredToolLoading = true;
+	static FAutoConsoleVariableRef CVarDeferredToolLoading(
+		TEXT("ModelContextProtocol.DeferredToolLoading"),
+		bDeferredToolLoading,
+		TEXT("When enabled, tools/list returns list_toolsets, describe_toolset, and load_toolset instead of all tool schemas. ")
+		TEXT("The LLM discovers and loads specific toolsets on demand, reducing context window usage."));
 }
