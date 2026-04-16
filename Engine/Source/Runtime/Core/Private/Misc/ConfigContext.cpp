@@ -335,6 +335,13 @@ bool FConfigContext::Load(const TCHAR* InBaseIniName, FString& OutFinalFilename)
 			ConfigSystem->SafeUnloadBranch(InBaseIniName);
 		}
 	}
+
+	// when we return, the context is likely to go out of scope, so the TempBranch will be deleted, and the 
+	// file better not have a reference to it!
+	if (ExistingFile && ExistingFile->Branch == TemporaryBranch)
+	{
+		ExistingFile->Branch = nullptr;
+	}
 	return bSuccess;
 }
 
