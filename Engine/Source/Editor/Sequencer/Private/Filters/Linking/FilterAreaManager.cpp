@@ -16,5 +16,7 @@ FFilterAreaManager::FFilterAreaManager(
 	, CommandBinder(InFilterAreaConfigId, InWeakSequencer, FilterModel)
 	, LinkedToUnlinkedCopier(FilterModel, InFilterAreaConfigId, InWeakSequencer)
 	, FilterModeConfigManager(InFilterAreaConfigId, InWeakSequencer, FilterModel)
-{}
+{
+	FilterModel->GetInstancedFilterBar()->RequestFilterUpdate();
+}
 }

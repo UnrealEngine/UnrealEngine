@@ -37,8 +37,6 @@ FSelectionSyncRootLogic::FSelectionSyncRootLogic(
 	CurveEditorToSequencerSyncer.OnEndSync().AddRaw(this, &FSelectionSyncRootLogic::OnEndCurveEditorToSequencerSync);
 	
 	InSequencer->GetViewModel()->GetSelection()->Outliner.OnChanged.AddRaw(this, &FSelectionSyncRootLogic::OnOutlinerSelectionChanged);
-	
-	SequencerToCurveEditorSyncer.UpdateCurveEditor();
 }
 
 FSelectionSyncRootLogic::~FSelectionSyncRootLogic()
