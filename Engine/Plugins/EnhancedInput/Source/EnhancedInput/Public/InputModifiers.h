@@ -52,6 +52,28 @@ public:
 	 */
 	UFUNCTION(BlueprintNativeEvent, Category = "Modifier")
 	UE_API FLinearColor GetVisualizationColor(FInputActionValue SampleValue, FInputActionValue FinalValue) const;
+
+	/**
+	 * Called during RebuildControlMappings when this modifier instance replaces an older instance
+	 * of the same class. Transfers runtime state from the old modifier so that stateful modifiers
+	 * like Smooth don't lose their accumulated state.
+	 *
+	 * The old modifier is guaranteed to be the same class (verified by FEnhancedActionKeyMapping::Equals).
+	 *
+	 * This function dispatches to ReceiveModifierReinstanced for subclass state.
+	 */
+	UE_API void OnModifierReinstanced(const UInputModifier* OldModifier);
+
+protected:
+
+	/**
+	 * Override to transfer custom runtime state from a previous modifier instance of the same class.
+	 * Called by OnModifierReinstanced.
+	 * Subclasses should call Super to ensure parent state is transferred.
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = "Modifier")
+	UE_API void ReceiveModifierReinstanced(const UInputModifier* OldModifier);
+	virtual void ReceiveModifierReinstanced_Implementation(const UInputModifier* OldModifier) {}
 };
 
 /** Behavior options for how the value is calculated in UInputModifierSmoothDelta. */
@@ -106,7 +128,8 @@ public:
 
 protected:
 	virtual FInputActionValue ModifyRaw_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) override;
-	
+	UE_API virtual void ReceiveModifierReinstanced_Implementation(const UInputModifier* OldModifier) override;
+
 	FVector OldValue = FVector::ZeroVector;
     
     FVector Delta = FVector::ZeroVector;
@@ -273,6 +296,7 @@ protected:
 	float TotalSampleTime = SMOOTH_TOTAL_SAMPLE_TIME_DEFAULT;
 
 	virtual FInputActionValue ModifyRaw_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) override;
+	UE_API virtual void ReceiveModifierReinstanced_Implementation(const UInputModifier* OldModifier) override;
 };
 
 /** Response Curve Exponential

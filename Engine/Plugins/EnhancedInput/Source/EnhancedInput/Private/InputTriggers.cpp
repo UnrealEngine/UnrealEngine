@@ -65,6 +65,20 @@ ETriggerState UInputTrigger::UpdateState_Implementation(const UEnhancedPlayerInp
 	return IsActuated(ModifiedValue) ? ETriggerState::Triggered : ETriggerState::None;
 };
 
+void UInputTrigger::OnTriggerReinstanced(const UInputTrigger* OldTrigger)
+{
+	if (!OldTrigger)
+	{
+		return;
+	}
+
+	// The old trigger must be guaranteed to be the same class
+	check(OldTrigger->GetClass() == GetClass());
+	
+	LastValue = OldTrigger->LastValue;
+	ReceiveTriggerReinstanced(OldTrigger);
+}
+
 bool UInputTrigger::IsSupportedTriggerEvent(const ETriggerEventsSupported SupportedEvents, const ETriggerEvent Event)
 {
 	if(SupportedEvents == ETriggerEventsSupported::All)
@@ -114,6 +128,14 @@ ETriggerState UInputTriggerTimedBase::UpdateState_Implementation(const UEnhanced
 	}
 
 	return State;
+}
+
+void UInputTriggerTimedBase::ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger)
+{
+	if (const UInputTriggerTimedBase* OldTimed = CastChecked<UInputTriggerTimedBase>(OldTrigger))
+	{
+		HeldDuration = OldTimed->HeldDuration;
+	}
 }
 
 float UInputTriggerTimedBase::CalculateHeldDuration(const UEnhancedPlayerInput* const PlayerInput, const float DeltaTime) const
@@ -172,6 +194,16 @@ ETriggerState UInputTriggerHold::UpdateState_Implementation(const UEnhancedPlaye
 	}
 
 	return State;
+}
+
+void UInputTriggerHold::ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger)
+{
+	Super::ReceiveTriggerReinstanced_Implementation(OldTrigger);
+	
+	if (const UInputTriggerHold* OldHold = CastChecked<UInputTriggerHold>(OldTrigger))
+	{
+		bTriggered = OldHold->bTriggered;
+	}
 }
 
 ETriggerState UInputTriggerHoldAndRelease::UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime)
@@ -286,6 +318,16 @@ ETriggerState UInputTriggerRepeatedTap::UpdateState_Implementation(const UEnhanc
 FString UInputTriggerRepeatedTap::GetDebugState() const
 {
 	return FString::Printf(TEXT("Repeated Taps:%d/%d"), NumberOfTapsSinceLastTrigger, NumberOfTapsWhichTriggerRepeat);
+}
+
+void UInputTriggerPulse::ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger)
+{
+	Super::ReceiveTriggerReinstanced_Implementation(OldTrigger);
+	
+	if (const UInputTriggerPulse* OldPulse = CastChecked<UInputTriggerPulse>(OldTrigger))
+	{
+		TriggerCount = OldPulse->TriggerCount;
+	}
 }
 
 ETriggerState UInputTriggerPulse::UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime)
