@@ -907,6 +907,8 @@ public:
 	 * element then this could be part of the view (if inside view space).
 	 */
 	bool bIsExpanded = false;
+	
+	bool bHasDuplicate = false;
 
 private:
 	/** Represents as part of what state this element is currently part of. Will change for elements that are children
