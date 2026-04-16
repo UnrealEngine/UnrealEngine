@@ -829,6 +829,82 @@ export void LearningComputeRangeOffsets(
 	}
 }
 
+export uniform bool LearningContainsSorted(
+	uniform const int32 Elements[], 
+	uniform const int32 Element,
+	uniform const int ElementNum)
+{
+	if (ElementNum <= 512)
+	{
+		for (uniform int Idx = 0; Idx < ElementNum; Idx++)
+		{
+			if (Elements[Idx] == Element) { return true; }
+		}
+		return false;
+	}
+
+	uniform int Low = 0;
+	uniform int High = ElementNum - 1;
+
+	while (Low <= High)
+	{
+		uniform const int Mid = Low + (High - Low) / 2;
+
+		if (Elements[Mid] == Element)
+		{
+			return true;
+		}
+		else if (Elements[Mid] < Element)
+		{
+			Low = Mid + 1;
+		}
+		else
+		{
+			High = Mid - 1;
+		}
+	}
+
+	return false;
+}
+
+export uniform int32 LearningFindSorted(
+	uniform const int32 Elements[], 
+	uniform const int32 Element,
+	uniform const int ElementNum)
+{
+	if (ElementNum <= 512)
+	{
+		for (uniform int Idx = 0; Idx < ElementNum; Idx++)
+		{
+			if (Elements[Idx] == Element) { return Idx; }
+		}
+		return INDEX_NONE;
+	}
+
+	uniform int Low = 0;
+	uniform int High = ElementNum - 1;
+
+	while (Low <= High)
+	{
+		uniform const int Mid = Low + (High - Low) / 2;
+
+		if (Elements[Mid] == Element)
+		{
+			return Mid;
+		}
+		else if (Elements[Mid] < Element)
+		{
+			Low = Mid + 1;
+		}
+		else
+		{
+			High = Mid - 1;
+		}
+	}
+
+	return INDEX_NONE;
+}
+
 export void LearningFramesCopy(
 	uniform int32 DstFrames[],
 	uniform const int32 SrcFrames[],

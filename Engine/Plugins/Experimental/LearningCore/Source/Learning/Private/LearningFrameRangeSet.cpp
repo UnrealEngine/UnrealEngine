@@ -13,6 +13,88 @@ namespace UE::Learning
 {
 	namespace FrameRangeSet::Private
 	{
+		static inline bool ContainsSorted(const TLearningArrayView<1, const int32> Elements, const int32 Element)
+		{
+			const int32 Num = Elements.Num();
+
+#if UE_LEARNING_ISPC
+			return ispc::LearningContainsSorted(Elements.GetData(), Element, Num);
+#else
+			if (Num <= 512)
+			{
+				for (int32 Idx = 0; Idx < Num; Idx++)
+				{
+					if (Elements[Idx] == Element) { return true; }
+				}
+				return false;
+			}
+
+			int32 Low = 0;
+			int32 High = Num - 1;
+
+			while (Low <= High)
+			{
+				const int32 Mid = Low + (High - Low) / 2;
+
+				if (Elements[Mid] == Element)
+				{
+					return true;
+				}
+				else if (Elements[Mid] < Element)
+				{
+					Low = Mid + 1;
+				}
+				else
+				{
+					High = Mid - 1;
+				}
+			}
+
+			return false;
+#endif
+		}
+
+		static inline int32 FindSorted(const TLearningArrayView<1, const int32> Elements, const int32 Element)
+		{
+			const int32 Num = Elements.Num();
+
+#if UE_LEARNING_ISPC
+			return ispc::LearningFindSorted(Elements.GetData(), Element, Num);
+#else
+			if (Num <= 512)
+			{
+				for (int32 Idx = 0; Idx < Num; Idx++)
+				{
+					if (Elements[Idx] == Element) { return Idx; }
+				}
+				return INDEX_NONE;
+			}
+
+			int32 Low = 0;
+			int32 High = Num - 1;
+
+			while (Low <= High)
+			{
+				const int32 Mid = Low + (High - Low) / 2;
+
+				if (Elements[Mid] == Element)
+				{
+					return Mid;
+				}
+				else if (Elements[Mid] < Element)
+				{
+					Low = Mid + 1;
+				}
+				else
+				{
+					High = Mid - 1;
+				}
+			}
+
+			return INDEX_NONE;
+#endif
+		}
+
 		static inline void FramesCheck(const TLearningArrayView<1, const int32> Frames)
 		{
 			const int32 FrameNum = Frames.Num();
@@ -2019,7 +2101,7 @@ namespace UE::Learning
 
 	bool FFrameRangeSet::ContainsSequence(const int32 Sequence) const
 	{
-		return EntrySequences.ArrayView().Contains(Sequence);
+		return FrameRangeSet::Private::ContainsSorted(EntrySequences, Sequence);
 	}
 
 	bool FFrameRangeSet::Contains(const int32 Sequence, const int32 Frame) const
@@ -2081,7 +2163,7 @@ namespace UE::Learning
 
 	int32 FFrameRangeSet::FindSequenceEntry(const int32 Sequence) const
 	{
-		return EntrySequences.ArrayView().Find(Sequence);
+		return FrameRangeSet::Private::FindSorted(EntrySequences, Sequence);
 	}
 
 	bool FFrameRangeSet::Find(int32& OutEntryIdx, int32& OutRangeIdx, int32& OutRangeFrame, const int32 Sequence, const int32 Frame) const
