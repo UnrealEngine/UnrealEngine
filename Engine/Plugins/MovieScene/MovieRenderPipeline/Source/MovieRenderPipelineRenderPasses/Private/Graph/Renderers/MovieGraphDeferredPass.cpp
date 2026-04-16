@@ -613,6 +613,13 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				// Additional metadata from render pass
 				GetMetadataFromRenderPass(SampleState.AdditionalFileMetadata);
 
+				// Per-view blended camera metadata (post-process settings reflect the final blended result)
+				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/fstop"), *MetadataPrefix), FString::SanitizeFloat(NewView->FinalPostProcessSettings.DepthOfFieldFstop));
+				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/fov"), *MetadataPrefix), FString::SanitizeFloat(ViewResult.SceneViewInitOptions.FOV));
+				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/focalDistance"), *MetadataPrefix), FString::SanitizeFloat(NewView->FinalPostProcessSettings.DepthOfFieldFocalDistance));
+				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/sensorWidth"), *MetadataPrefix), FString::SanitizeFloat(NewView->FinalPostProcessSettings.DepthOfFieldSensorWidth));
+				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/overscanPercent"), *MetadataPrefix), FString::SanitizeFloat(SampleState.OverscanFraction));
+
 				// If this was just to contribute to the history buffer, no need to go any further. Never discard if we're writing individual samples, though.
 				bool bRenderPass = (!InTimeData.bDiscardOutput && !ShouldDiscardOutput(ViewFamily, CameraInfo)) || SampleState.bWriteSampleToDisk;
 
