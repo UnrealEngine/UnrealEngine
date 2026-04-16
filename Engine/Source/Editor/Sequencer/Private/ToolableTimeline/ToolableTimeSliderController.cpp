@@ -707,10 +707,10 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 	}
 	else if (bLeftMouseDown || bMiddleMouseDown)
 	{
-		const bool bShouldRouteRangeDragToBase =
-			MouseDragType != DRAG_NONE
-			|| (ActiveDragTarget.IsSet()
-				&& (ActiveDragTarget->IsPlaybackRange() || ActiveDragTarget->IsSelectionRange()));
+		const bool bHasDragType = MouseDragType != DRAG_NONE;
+		const bool bIsTargetRangeStartEnd = ActiveDragTarget.IsSet()
+				&& (ActiveDragTarget->IsPlaybackRange() || ActiveDragTarget->IsSelectionRange());
+		const bool bShouldRouteRangeDragToBase = MouseDownPosition.IsSet() && (bHasDragType || bIsTargetRangeStartEnd);
 
 		if (bShouldRouteRangeDragToBase)
 		{
