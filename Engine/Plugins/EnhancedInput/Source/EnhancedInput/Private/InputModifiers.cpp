@@ -13,6 +13,18 @@
 
 #define LOCTEXT_NAMESPACE "EnhancedInputModifiers"
 
+void UInputModifier::OnModifierReinstanced(const UInputModifier* OldModifier)
+{
+	if (!OldModifier)
+	{
+		return;
+	}
+
+	check(OldModifier->GetClass() == GetClass());
+
+	ReceiveModifierReinstanced(OldModifier);
+}
+
 /*
 * Normalized Smooth Delta
 */
@@ -50,6 +62,15 @@ FInputActionValue UInputModifierSmoothDelta::ModifyRaw_Implementation(const UEnh
 	}
 
 	return Delta;
+}
+
+void UInputModifierSmoothDelta::ReceiveModifierReinstanced_Implementation(const UInputModifier* OldModifier)
+{
+	if (const UInputModifierSmoothDelta* OldSmooth = CastChecked<UInputModifierSmoothDelta>(OldModifier))
+	{
+		OldValue = OldSmooth->OldValue;
+		Delta = OldSmooth->Delta;
+	}
 }
 
 
@@ -309,6 +330,17 @@ FInputActionValue UInputModifierSmooth::ModifyRaw_Implementation(const UEnhanced
 	//KeyState->SampleCountAccumulator = 0;
 
 	return CurrentValue;
+}
+
+void UInputModifierSmooth::ReceiveModifierReinstanced_Implementation(const UInputModifier* OldModifier)
+{
+	if (const UInputModifierSmooth* OldSmooth = CastChecked<UInputModifierSmooth>(OldModifier))
+	{
+		ZeroTime = OldSmooth->ZeroTime;
+		AverageValue = OldSmooth->AverageValue;
+		Samples = OldSmooth->Samples;
+		TotalSampleTime = OldSmooth->TotalSampleTime;
+	}
 }
 
 /*

@@ -171,9 +171,33 @@ public:
 	 */
 	static UE_API bool IsSupportedTriggerEvent(const ETriggerEventsSupported SupportedEvents, const ETriggerEvent Event);
 
+	/**
+	 * Called during RebuildControlMappings when this trigger instance replaces an older instance
+	 * of the same class. Transfers runtime state from the old trigger so that state-dependent
+	 * triggers like Pressed don't see false transitions, and timed triggers don't restart.
+	 *
+	 * The old trigger is guaranteed to be the same class (verified by FEnhancedActionKeyMapping::Equals).
+	 *
+	 * This function copies LastValue, then dispatches to ReceiveTriggerReinstanced for subclass state.
+	 */
+	UE_API void OnTriggerReinstanced(const UInputTrigger* OldTrigger);
+
+protected:
+
+	/**
+	 * Override to transfer custom runtime state from a previous trigger instance of the same class.
+	 * Called by OnTriggerReinstanced after LastValue has already been copied.
+	 * Subclasses should call Super to ensure parent state is transferred.
+	 */
+	UFUNCTION(BlueprintNativeEvent, Category = "Trigger")
+	UE_API void ReceiveTriggerReinstanced(const UInputTrigger* OldTrigger);
+	virtual void ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger) {}
+
+public:
+
 	/** Returns true when all other triggers should be blocked, i.e. chords block when not triggered. */
 	virtual bool IsBlocking(const ETriggerState State) const { return false; }
-		
+
 	// Provide debug output for use with ShowDebug EnhancedInput. Return an empty string to disable display.
 	virtual FString GetDebugState() const { return FString(); }
 };
@@ -200,6 +224,8 @@ protected:
 
 	// Calculates the new held duration given the current player input and delta time
 	UE_API float CalculateHeldDuration(const UEnhancedPlayerInput* const PlayerInput, const float DeltaTime) const;
+
+	UE_API virtual void ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger) override;
 
 public:
 
@@ -298,6 +324,7 @@ class UInputTriggerHold final : public UInputTriggerTimedBase
 protected:
 
 	virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
+	UE_API virtual void ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger) override;
 
 public:
 	virtual ETriggerEventsSupported GetSupportedTriggerEvents() const override { return ETriggerEventsSupported::Ongoing; }
@@ -425,6 +452,7 @@ private:
 protected:
 
 	virtual ETriggerState UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime) override;
+	UE_API virtual void ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger) override;
 
 public:
 	// Whether to trigger when the input first exceeds the actuation threshold or wait for the first interval?
