@@ -223,6 +223,9 @@ public:
 	/** Removes an associated asset by its AssetID, and cleans up any MetadataLinks that referenced it */
 	CINEASSEMBLYTOOLS_API void RemoveAssociatedAsset(const FGuid& InAssetID);
 
+	/** Finds a managed SubAssembly whose AssemblyGuid matches the input ID. Returns nullptr if not found. */
+	CINEASSEMBLYTOOLS_API UCineAssembly* FindSubAssembly(const FGuid& InAssemblyID) const;
+
 	/** Removes stale entries from MetadataLinks whose keys or values no longer match any metadata field, associated asset, or SubAssembly section */
 	CINEASSEMBLYTOOLS_API void ValidateMetadataLinks();
 

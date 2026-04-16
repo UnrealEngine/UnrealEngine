@@ -5,6 +5,7 @@
 #include "AssetToolsModule.h"
 #include "AssetViewUtils.h"
 #include "CineAssemblyFactory.h"
+#include "CineAssemblySchema.h"
 #include "CineAssemblyToolsStyle.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
@@ -224,6 +225,14 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 	else if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(AssetData.GetAsset()))
 	{
 		CineAssemblyToConfigure->InitializeFromSchema(CineAssemblySchema);
+
+		// If the schema does not override the default Level, reset to the current editor world
+		if (!CineAssemblySchema->bOverrideDefaultLevel)
+		{
+			UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
+			CineAssemblyToConfigure->Level = FSoftObjectPath(CurrentWorld);
+		}
+
 		ConfigPanel->Refresh();
 	}
 }
