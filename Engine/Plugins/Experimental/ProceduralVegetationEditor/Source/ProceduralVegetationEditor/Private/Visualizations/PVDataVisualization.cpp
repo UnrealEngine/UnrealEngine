@@ -162,11 +162,14 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 
 		if (PV::Utilities::DebugModeEnabled() && RenderSettings->IsDebug())
 		{
-			FPVDebugVisualizer::Draw(WeakData.Get(), InOutParams);
-			FPVDebugVisualizer::DrawDebugParams(WeakData.Get(), InOutParams);
+			FPVDebugVisualizer::DrawDebugVisualizations(WeakData->GetDebugSettings().VisualizationSettings, WeakData->GetCollection(), InOutParams);
+			FPVDebugVisualizer::DrawDebugParams(WeakData->GetDebugSettings().ParamDebugVisualizationSettings, WeakData->GetDebugSettings().bAutoFocusLoopDebug, InOutParams);
 		}
-		
-		FPVDebugVisualizer::Draw(WeakData.Get(), InOutParams, true);
+
+		for (const FPVVisualizationCollection& VisualizationCollection : WeakData->GetVisualizationCollections())
+		{
+			FPVDebugVisualizer::DrawDebugVisualizations(VisualizationCollection.VisualizationSettings, VisualizationCollection.Collection, InOutParams);
+		}
  
 		InOutParams.FocusBounds = FBoxSphereBounds(Bounds.Origin, Bounds.BoxExtent, Bounds.SphereRadius);
 	};

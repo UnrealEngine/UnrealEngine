@@ -11,7 +11,6 @@ struct FManagedArrayCollection;
 struct FPVVisualizationSettings;
 class FPVDebugVisualizationBase;
 struct FPCGSceneSetupParams;
-class UPVData;
 
 struct FVisualizerDrawContext
 {
@@ -24,8 +23,8 @@ struct FVisualizerDrawContext
 class FPVDebugVisualizer
 {
 public:
-	static void Draw(const UPVData* InData, FPCGSceneSetupParams& InOutParams, bool bDrawVisualizationCollections = false);
-	static void DrawDebugParams(const UPVData* InData, FPCGSceneSetupParams& InOutParams);
+	static void DrawDebugVisualizations(const TArray<FPVVisualizationSettings>& VisualizationSettings, const FManagedArrayCollection& Collection, FPCGSceneSetupParams& InOutParams);
+	static void DrawDebugParams(const TArray<FPVParamDebuggerSettings>& ParamDebugVisualizationSettings, bool bAutoFocusLoopDebug, FPCGSceneSetupParams& InOutParams);
 
 private:
 	static void VisualizeDebuggerParam(
