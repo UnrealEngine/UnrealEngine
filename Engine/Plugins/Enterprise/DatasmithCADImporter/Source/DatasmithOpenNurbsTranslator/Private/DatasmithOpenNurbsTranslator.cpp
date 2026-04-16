@@ -1269,7 +1269,6 @@ void FOpenNurbsTranslatorImpl::TranslateLightTable(const ON_ClassArray<FOpenNurb
 			break;
 		case ON::light_style::ambient_light: // not supported as light
 			continue;
-			break;
 		case ON::light_style::world_linear_light:
 		case ON::light_style::world_rectangular_light:
 			LightType = EDatasmithElementType::AreaLight;

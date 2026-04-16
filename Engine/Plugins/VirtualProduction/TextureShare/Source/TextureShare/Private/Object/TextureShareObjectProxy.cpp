@@ -462,7 +462,6 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(
 
 			return true;
 		}
-		break;
 
 		case ETextureShareTextureOp::Write:
 		{
@@ -480,7 +479,6 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(
 
 			return true;
 		}
-		break;
 
 		default:
 			break;
@@ -520,7 +518,6 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(
 
 			return true;
 		}
-		break;
 
 		case ETextureShareTextureOp::Write:
 		{
@@ -538,7 +535,6 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(
 
 			return true;
 		}
-		break;
 
 		default:
 			break;

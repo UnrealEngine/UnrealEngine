@@ -286,8 +286,6 @@ namespace UE::RivermaxCore::Private
 
 			return true;
 		}
-
-		return false;
 	}
 
 	void* FGPUAllocator::GetMappedAddress(const FBufferRHIRef& InBuffer)

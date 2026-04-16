@@ -34,7 +34,6 @@ namespace OnlineStatsGDKHelpers
 			StatUpdate.GetValue().GetValue(Result);
 			return Result;
 		}
-		break;
 
 		case EOnlineKeyValuePairDataType::Double:
 		{
@@ -42,7 +41,6 @@ namespace OnlineStatsGDKHelpers
 			StatUpdate.GetValue().GetValue(Result);
 			return Result;
 		}
-		break;
 		}
 
 		return 0.0;
@@ -59,7 +57,6 @@ namespace OnlineStatsGDKHelpers
 			StatUpdate.GetValue().GetValue(Result);
 			return Result;
 		}
-		break;
 
 		case EOnlineKeyValuePairDataType::Int64:
 		{
@@ -67,7 +64,6 @@ namespace OnlineStatsGDKHelpers
 			StatUpdate.GetValue().GetValue(Result);
 			return Result;
 		}
-		break;
 		}
 
 		return 0;
@@ -84,7 +80,6 @@ namespace OnlineStatsGDKHelpers
 			StatUpdate.GetValue().GetValue(Result);
 			return Result;
 		}
-		break;
 
 		case EOnlineKeyValuePairDataType::UInt64:
 		{
@@ -92,7 +87,6 @@ namespace OnlineStatsGDKHelpers
 			StatUpdate.GetValue().GetValue(Result);
 			return Result;
 		}
-		break;
 		}
 
 		return 0;

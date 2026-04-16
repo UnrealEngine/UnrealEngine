@@ -23,17 +23,13 @@ namespace UE::Online {
 		{
 		case XblPresenceUserState::Online:
 			return EUserPresenceStatus::Online;
-			break;
 		case XblPresenceUserState::Away:
 			return EUserPresenceStatus::Away;
-			break;
 		case XblPresenceUserState::Offline:
 			return EUserPresenceStatus::Offline;
-			break;
 		case XblPresenceUserState::Unknown:
 		default:
 			return EUserPresenceStatus::Unknown;
-			break;
 		};
 	}
 

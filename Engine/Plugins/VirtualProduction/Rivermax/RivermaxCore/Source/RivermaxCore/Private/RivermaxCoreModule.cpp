@@ -42,14 +42,11 @@ TUniquePtr<UE::RivermaxCore::IRivermaxOutputStream> FRivermaxCoreModule::CreateO
 	{
 	case UE::RivermaxCore::ERivermaxStreamType::ST2110_20:
 		return MakeUnique<FRivermaxOutputStreamVideo>(InSDPDescription);
-		break;
 	case UE::RivermaxCore::ERivermaxStreamType::ST2110_40_TC:
 		return MakeUnique<FRivermaxOutputStreamAncTimecode>(InSDPDescription);
-		break;
 	case UE::RivermaxCore::ERivermaxStreamType::ST2110_30:
 	default:
 		return nullptr;
-		break;
 	}
 }
 
