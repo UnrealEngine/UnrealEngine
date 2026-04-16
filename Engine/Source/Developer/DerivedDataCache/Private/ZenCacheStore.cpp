@@ -1,11 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DerivedDataLegacyCacheStore.h"
-#include "Experimental/ZenServerInterface.h"
-#include "Experimental/ZenStatistics.h"
-
-#if UE_WITH_ZEN
-
 #include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
 #include "Async/ManualResetEvent.h"
@@ -18,9 +12,11 @@
 #include "DerivedDataCacheUsageStats.h"
 #include "DerivedDataChunk.h"
 #include "DerivedDataHttpRequestQueue.h"
+#include "DerivedDataLegacyCacheStore.h"
 #include "DerivedDataRequest.h"
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataSerialization.h"
+#include "Experimental/ZenServerInterface.h"
 #include "Experimental/ZenStatistics.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -2491,18 +2487,3 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 }
 
 } // namespace UE::DerivedData
-
-#else
-
-namespace UE::DerivedData
-{
-
-ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
-{
-	UE_LOGF(LogDerivedDataCache, Warning, "%ls: Zen cache is not yet supported in the current build configuration.", NodeName);
-	return nullptr;
-}
-
-} // UE::DerivedData
-
-#endif // UE_WITH_ZEN

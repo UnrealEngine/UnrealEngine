@@ -392,7 +392,7 @@ public:
 
 		if (PackagingSettings->GetUseZenStoreEffective())
 		{
-#if WITH_EDITOR && UE_WITH_ZEN
+#if WITH_EDITOR
 			static UE::Zen::FScopeZenService TurnkeyStaticZenService;
 #endif
 			BuildCookRunParams += TEXT(" -zenstore");

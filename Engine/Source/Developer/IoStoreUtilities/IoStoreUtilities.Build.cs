@@ -2,6 +2,7 @@
 
 using UnrealBuildTool;
 
+[SupportedPlatformGroups("Desktop")]
 public class IoStoreUtilities : ModuleRules
 {
 	public IoStoreUtilities (ReadOnlyTargetRules Target) : base(Target)

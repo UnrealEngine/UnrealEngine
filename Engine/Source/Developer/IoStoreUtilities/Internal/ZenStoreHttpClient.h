@@ -71,10 +71,8 @@ public:
 	UE_DEPRECATED(5.6, "Use ReadChunk(FIoHash) instead")
 	UE_API TIoStatusOr<FIoBuffer> ReadOpLogAttachment(FStringView Id);
 
-#if UE_WITH_ZEN
 	const UE::Zen::FZenServiceInstance& GetZenServiceInstance() const { return ZenService.GetInstance(); }
 	UE::Zen::FZenServiceInstance& GetZenServiceInstance() { return ZenService.GetInstance(); }
-#endif
 
 	UE_API TFuture<TIoStatusOr<FCbObject>> GetProjectInfo();
 	UE_API TFuture<TIoStatusOr<FCbObject>> GetOplog(bool bTrimByReferencedset = true);
@@ -115,9 +113,9 @@ private:
 		static std::atomic<uint32> GOpCounter;
 		const uint32_t SaltBase;
 	};
-#if UE_WITH_ZEN
+
 	UE::Zen::FScopeZenService ZenService;
-#endif
+
 	// Legacy request pool
 	TUniquePtr<Zen::FZenHttpRequestPool> RequestPool;
 

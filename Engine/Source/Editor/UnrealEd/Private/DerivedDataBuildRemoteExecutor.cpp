@@ -34,8 +34,6 @@
 
 #include <atomic>
 
-#if UE_WITH_ZEN
-
 namespace UE::DerivedData
 {
 
@@ -1123,16 +1121,3 @@ void DumpDerivedDataBuildRemoteExecutorStats()
 		GRemoteBuildWorkerExecutor->DumpStats();
 	}
 }
-
-#else
-
-void InitDerivedDataBuildRemoteExecutor()
-{
-}
-
-void DumpDerivedDataBuildRemoteExecutorStats()
-{
-}
-
-
-#endif // #if UE_WITH_ZEN

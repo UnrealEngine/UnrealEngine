@@ -2,8 +2,6 @@
 
 #include "ZenCbPackageReceiver.h"
 
-#if UE_WITH_ZEN
-
 #include "Experimental/ZenServerInterface.h"
 #include "Serialization/CompactBinaryPackage.h"
 #include "Serialization/MemoryReader.h"
@@ -122,4 +120,3 @@ IHttpReceiver* FCbPackageReceiver::OnComplete(IHttpResponse& Response)
 }
 
 }
-#endif // UE_WITH_ZEN

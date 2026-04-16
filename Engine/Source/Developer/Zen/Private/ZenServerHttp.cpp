@@ -2,8 +2,6 @@
 
 #include "ZenServerHttp.h"
 
-#if UE_WITH_ZEN
-
 #include "ZenBackendUtils.h"
 #include "ZenSerialization.h"
 
@@ -852,4 +850,3 @@ namespace UE::Zen {
 		check(false);
 	}
 }
-#endif // UE_WITH_ZEN

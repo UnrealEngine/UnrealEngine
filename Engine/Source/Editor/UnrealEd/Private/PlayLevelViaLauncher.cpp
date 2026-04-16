@@ -335,13 +335,11 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 	}
 
 	const bool bUseZenStore = GetDefault<UProjectPackagingSettings>()->GetUseZenStoreEffective();
-BuildCookRun->SetUseZenStore(bUseZenStore);
-#if UE_WITH_ZEN
+	BuildCookRun->SetUseZenStore(bUseZenStore);
 	if (bUseZenStore)
 	{
 		static UE::Zen::FScopeZenService EditorStaticZenService;
 	}
-#endif
 
 	if (bUseZenStore || BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFlyInEditor || BuildCookRun->GetCookMode() == ELauncherProfileCookModes::OnTheFly)
 	{

@@ -2,8 +2,6 @@
 
 #include "ZenDashboardLauncher.h"
 
-#if UE_WITH_ZEN
-
 #include "IUATHelperModule.h"
 #include "Logging/LogMacros.h"
 #include "Logging/MessageLog.h"
@@ -125,5 +123,3 @@ void FZenDashboardLauncher::BuildZenDashboard(const FString& Path, const FString
 } // namespace UE::Zen
 
 #undef LOCTEXT_NAMESPACE
-
-#endif // UE_WITH_ZEN

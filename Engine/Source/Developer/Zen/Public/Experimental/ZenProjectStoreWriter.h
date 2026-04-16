@@ -3,13 +3,10 @@
 #pragma once
 
 #include "Containers/StringFwd.h"
-#include "Experimental/ZenGlobals.h"
 #include "Serialization/Archive.h"
 #include "Templates/UniquePtr.h"
 
 #define UE_API ZEN_API
-
-#if UE_WITH_ZEN
 
 namespace UE::Zen
 {
@@ -25,8 +22,6 @@ private:
 	TUniquePtr<FArchive> OplogMarker;
 };
 
-} // namespace UE
-
-#endif // UE_WITH_ZEN
+} // namespace UE::Zen
 
 #undef UE_API
