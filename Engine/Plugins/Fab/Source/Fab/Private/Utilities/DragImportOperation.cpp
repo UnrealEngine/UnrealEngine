@@ -2,9 +2,9 @@
 
 #include "DragImportOperation.h"
 
-#include "Editor.h"
+#include "FabBrowser.h"
 #include "FabLog.h"
-#include "Materials/MaterialParameters.h"
+#include "IWebBrowserWindow.h"
 
 #include "Animation/SkeletalMeshActor.h"
 #include "Components/DecalComponent.h"
@@ -13,6 +13,7 @@
 #include "Components/SkeletalMeshComponent.h"
 
 #include "Engine/DecalActor.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/SkeletalMesh.h"
 
@@ -74,7 +75,27 @@ void FDragImportOperation::InitializeDrag()
 
 	FDragDropEvent DragDropEvent(FakePointerEvent, DragOperationHandle);
 
-	FSlateApplication::Get().ProcessDragEnterEvent(FSlateApplication::Get().GetTopLevelWindows()[0], DragDropEvent);
+	FFabBrowserTabContext* const& FabBrowserTabContext = FFabBrowser::GetActiveDockTabContext();
+
+	if (FabBrowserTabContext && FabBrowserTabContext->WebBrowserWindow.IsValid())
+	{
+		TSharedPtr<SWindow> ParentWindow = FabBrowserTabContext->WebBrowserWindow->GetParentWindow();
+		FSlateApplication::Get().ProcessDragEnterEvent(ParentWindow.ToSharedRef(), DragDropEvent);
+
+		// In native (non-OSR) rendering mode, CEF owns a real child HWND and holds OS
+		// mouse capture from the original WM_LBUTTONDOWN. That means WM_LBUTTONUP is
+		// delivered to CEF rather than Slate, so Slate never sees the button release and
+		// stays in drag-drop mode until the next unrelated click.
+		// Transferring capture to the parent Slate window here ensures WM_LBUTTONUP
+		// goes through Slate's own input pipeline and ends the drag naturally.
+		if (FabBrowserTabContext->bIsNativelyRendered)
+		{
+			if (TSharedPtr<FGenericWindow> NativeWindow = ParentWindow->GetNativeWindow())
+			{
+				FSlateApplication::Get().GetPlatformApplication()->SetCapture(NativeWindow);
+			}
+		}
+	}
 }
 
 void FDragImportOperation::UpdateDraggedAsset(UObject* InDraggedObject, const EDragAssetType InDragAssetType)
