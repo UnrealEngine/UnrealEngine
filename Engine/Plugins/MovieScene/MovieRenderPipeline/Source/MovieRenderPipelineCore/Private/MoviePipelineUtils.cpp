@@ -1208,6 +1208,7 @@ namespace UE
 			InOutMetadata.Add(FString::Printf(TEXT("%s/maxFStop"), *InPrefix), FString::SanitizeFloat(InComponent->LensSettings.MaxFStop));
 			InOutMetadata.Add(FString::Printf(TEXT("%s/dofDiaphragmBladeCount"), *InPrefix), FString::FromInt(InComponent->LensSettings.DiaphragmBladeCount));
 			InOutMetadata.Add(FString::Printf(TEXT("%s/focalLength"), *InPrefix), FString::SanitizeFloat(InComponent->CurrentFocalLength));
+			InOutMetadata.Add(FString::Printf(TEXT("%s/squeezeFactor"), *InPrefix), FString::SanitizeFloat(InComponent->LensSettings.SqueezeFactor));
 		}
 
 		void GetMetadataFromCameraLocRot(const FString& InCameraName, const FString& InRenderPassName, const FVector& InCurLoc, const FRotator& InCurRot, const FVector& InPrevLoc, const FRotator& InPrevRot, TMap<FString, FString>& InOutMetadata)
