@@ -2477,6 +2477,7 @@ void FComputeAndMarkRelevance::Finalize()
 			SecondaryView->CustomDepthStencilValues = View.CustomDepthStencilValues;
 			SecondaryView->bUsesCustomDepth = View.bUsesCustomDepth;
 			SecondaryView->bUsesCustomStencil = View.bUsesCustomStencil;
+			SecondaryView->VolumetricMeshBatches = View.VolumetricMeshBatches;
 			SecondaryView->SubstrateViewData.MaxClosurePerPixel = View.SubstrateViewData.MaxClosurePerPixel;
 			SecondaryView->SubstrateViewData.MaxBytesPerPixel = View.SubstrateViewData.MaxClosurePerPixel;
 			SecondaryView->SubstrateViewData.UsesTileTypeMask = View.SubstrateViewData.UsesTileTypeMask;
