@@ -340,7 +340,7 @@ namespace UE::Mutable::Private
         {
             MUTABLE_CPUPROFILER_SCOPE(ConditionalToSwitch);
         	
-        	constexpr int32 MIN_CONDITIONS_TO_CREATE_SWITCH = 3;
+        	constexpr int32 MIN_CONDITIONS_TO_CREATE_SWITCH = 2;
         	
         	// Force optimization of the A branch of the conditional BO_AND operation
             ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](Ptr<ASTOp>& CurrentOp)
