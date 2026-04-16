@@ -109,7 +109,6 @@ namespace UE::UAF
 
 		if (BlendSpace->UpdateBlendSamples(FilteredBlendParams, DeltaTime, BlendSamplesData, CachedTriangulationIndex))
 		{
-			const float BlendSpacePlayRate = Data->PlayRate.GetValue(Context.GetVariablesOwner());
 			const float AxisScaleFactor = BlendSpace->ComputeAxisScaleFactor(BlendParameters, FilteredBlendParams);
 
 			// Update our weights based on the new samples
@@ -126,7 +125,7 @@ namespace UE::UAF
 				SampleState.RootNode->SetTotalWeight(GetTotalWeight() * Sample.TotalWeight);
 
 				FUAFScalePlayRate* ScalePlayRateNode = static_cast<FUAFScalePlayRate*>(SampleState.RootNode.GetReference());
-				ScalePlayRateNode->SetPlayRate(Sample.SamplePlayRate * BlendSpacePlayRate * AxisScaleFactor);
+				ScalePlayRateNode->SetPlayRate(Sample.SamplePlayRate * AxisScaleFactor);
 
 				AddChild(SampleState.RootNode);
 			}

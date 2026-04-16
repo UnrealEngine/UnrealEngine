@@ -41,10 +41,6 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = "Data", DisplayName = "Y")
 		FBindableFloat YAxisSamplePoint = 0.0f;
 
-		/** The play rate multiplier at which this blend space plays. */
-		UPROPERTY(EditAnywhere, Category = "Data")
-		FBindableFloat PlayRate = 1.0f;
-
 		/** The time at which we should start playing this blend space. This is normalized in the [0,1] range. */
 		UPROPERTY(EditAnywhere, Category = "Data")
 		FBindableFloat StartPosition = 0.0f;
