@@ -386,11 +386,6 @@ public:
 	{
 		return ArIsMigratingRemoteObjects;
 	}
-#else
-	UE_FORCEINLINE_HINT constexpr bool IsMigratingRemoteObjects() const
-	{
-		return false;
-	}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	/** Returns true if this archive contains errors, which means that further serialization is generally not safe. */
@@ -2249,7 +2244,9 @@ public:
 	using FArchiveState::SetShouldSkipUpdateCustomVersion;
 	using FArchiveState::ShouldSkipUpdateCustomVersion;
 	using FArchiveState::SetMigratingRemoteObjects;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	using FArchiveState::IsMigratingRemoteObjects;
+#endif
 	using FArchiveState::GetMigrationContext;
 
 	

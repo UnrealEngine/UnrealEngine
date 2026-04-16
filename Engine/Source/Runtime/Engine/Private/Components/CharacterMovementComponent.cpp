@@ -1598,6 +1598,7 @@ void UCharacterMovementComponent::Serialize(FArchive& Archive)
 		bNeedsSweepWhileWalkingUpdate = true;
 	}
 	
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Archive.IsMigratingRemoteObjects())
 	{
 		bool bHasServerPredictionData = false;
@@ -1623,6 +1624,7 @@ void UCharacterMovementComponent::Serialize(FArchive& Archive)
 			ServerPredictionData->Serialize(Archive);
 		}
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 }
 
 void UCharacterMovementComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
@@ -12640,6 +12642,7 @@ float FNetworkPredictionData_Server_Character::GetBaseServerMoveDeltaTime(float 
 
 void FNetworkPredictionData_Server_Character::Serialize(FArchive& Archive)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Archive.IsMigratingRemoteObjects())
 	{
 		FNetworkPredictionData_Server::Serialize(Archive);
@@ -12664,6 +12667,7 @@ void FNetworkPredictionData_Server_Character::Serialize(FArchive& Archive)
 		Archive << TimeDiscrepancyAccumulatedClientDeltasSinceLastServerTick;
 		Archive << WorldCreationTime;
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 };
 
 

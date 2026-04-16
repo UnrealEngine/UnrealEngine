@@ -130,6 +130,7 @@ public:
 
 	virtual void Serialize(FArchive& Archive)
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		if (Archive.IsMigratingRemoteObjects())
 		{
 			Archive << ServerTimeStamp;
@@ -148,6 +149,7 @@ public:
 			Archive << bTempLastRequestNeedsForcedUpdates;
 			bLastRequestNeedsForcedUpdates = bTempLastRequestNeedsForcedUpdates;
 		}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 };
 

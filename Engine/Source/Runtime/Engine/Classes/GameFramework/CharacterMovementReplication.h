@@ -311,6 +311,7 @@ public:
 
 	void Serialize(FArchive& Archive)
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		if (Archive.IsMigratingRemoteObjects())
 		{
 			Archive << TimeStamp;
@@ -329,6 +330,7 @@ public:
 			Archive.SerializeBits(&bBaseRelativeVelocity, 1);
 			Archive << MovementMode;
 		}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 };
 

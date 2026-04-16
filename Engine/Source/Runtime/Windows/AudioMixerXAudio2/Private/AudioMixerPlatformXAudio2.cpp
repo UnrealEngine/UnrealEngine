@@ -179,12 +179,8 @@ namespace Audio
 
 			return true;
 		}
-		else
-		{
-			UE_LOGF(LogAudioMixer, Warning, "FMixerPlatformXAudio2::PreDeviceSwap - null device swap context");
-			return false;
-		}
-
+	
+		UE_LOGF(LogAudioMixer, Warning, "FMixerPlatformXAudio2::PreDeviceSwap - null device swap context");
 		return false;
 	}
 	

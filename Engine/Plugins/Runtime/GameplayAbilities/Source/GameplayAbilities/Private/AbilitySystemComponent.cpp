@@ -263,6 +263,7 @@ void UAbilitySystemComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Ar.IsMigratingRemoteObjects())
 	{
 		bool bHasAbilityActorInfo = AbilityActorInfo.IsValid();
@@ -324,6 +325,7 @@ void UAbilitySystemComponent::Serialize(FArchive& Ar)
 			LoadTagToGASpecMap(OwnedTagTriggeredAbilities);
 		}
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 }
 
 void UAbilitySystemComponent::ReadyForReplication()

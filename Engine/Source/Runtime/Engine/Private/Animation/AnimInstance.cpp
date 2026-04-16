@@ -1659,6 +1659,7 @@ void UAnimInstance::Serialize(FArchive& Ar)
 	// if (!Ar.IsLoading() || !Ar.IsSaving()) [This should always return true]
 	Ar << GetProxyOnAnyThread<FAnimInstanceProxy>().GetRequiredBones();
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Ar.IsMigratingRemoteObjects())
 	{
 		uint8 BitFields = 0;
@@ -1682,6 +1683,7 @@ void UAnimInstance::Serialize(FArchive& Ar)
 		//Ar << bPostUpdatingAnimation;
 		//Ar << bUpdatingAnimation;
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 }
 
 bool UAnimInstance::CanTransitionSignature() const
