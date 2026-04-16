@@ -21,8 +21,10 @@ namespace UE::Audio::Insights
 
 	void FDashboardAssetCommands::RegisterCommands()
 	{
-		UI_COMMAND(BrowserSync, "Browse", "Browses to the selected asset in the content browser.", EUserInterfaceActionType::Button, FInputChord());
-		UI_COMMAND(Open, "Open", "Opens the selected asset(s) in respective editor(s).", EUserInterfaceActionType::Button, FInputChord());
+		UI_COMMAND(BrowserSync, "Browse", "Browses to the selected asset in the content browser.", EUserInterfaceActionType::Button, FInputChord(EKeys::B, EModifierKey::Control));
+		UI_COMMAND(Open, "Open", "Opens the selected asset(s) in respective editor(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::E, EModifierKey::Control));
+		UI_COMMAND(Save, "Save", "Saves the selected asset.", EUserInterfaceActionType::Button, FInputChord(EKeys::S, EModifierKey::Control));
+		UI_COMMAND(SaveAll, "Save All", "Saves all modified assets.", EUserInterfaceActionType::Button, FInputChord(EKeys::S, EModifierKey::Control | EModifierKey::Shift));
 
 		UI_COMMAND(Start, "Start Trace", "Starts the active trace session used by Audio Insights.", EUserInterfaceActionType::Button, FInputChord());
 		UI_COMMAND(Stop, "Stop Trace", "Stops the active trace session used by Audio Insights.", EUserInterfaceActionType::Button, FInputChord());
@@ -59,6 +61,16 @@ namespace UE::Audio::Insights
 	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetOpenCommand() const
 	{
 		return Open;
+	}
+
+	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetSaveCommand() const
+	{
+		return Save;
+	}
+
+	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetSaveAllCommand() const
+	{
+		return SaveAll;
 	}
 
 	TSharedPtr<const FUICommandInfo> FDashboardAssetCommands::GetStartCommand() const
