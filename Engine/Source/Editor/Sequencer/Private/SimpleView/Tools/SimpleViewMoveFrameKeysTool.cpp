@@ -173,6 +173,12 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseMove(SWidget& OwnerWidget
 	if (MouseDownOp.IsSet())
 	{
 		MouseDownOp->UpdateDrag(MouseInput);
+
+		if (!ActiveTransaction.IsValid())
+		{
+			OnDragStart(MouseInput);
+		}
+
 		OnDrag(MouseInput);
 
 		return FReply::Handled()
@@ -199,35 +205,31 @@ FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonUp(SWidget& OwnerWidget
 	{
 		OnDragEnd();
 	}
+	else
+	{
+		MouseDownOp->ResetDrag();
+		MouseDownOp.Reset();
+		UpdateKeyTimeThrottle.Reset();
 
-	MouseDownOp->ResetDrag();
-	MouseDownOp.Reset();
+		RequestClose();
+	}
 
-	RequestClose();
-
-	return bDidActuallyDrag
-		? FReply::Handled().ReleaseMouseCapture()
-		: FReply::Unhandled().ReleaseMouseCapture();
+	return FReply::Handled().ReleaseMouseCapture();
 }
 
 void FSimpleViewMoveFrameKeysTool::OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent)
 {
 	// We need to end our drag if we lose Window focus to close the transaction, otherwise alt-tabbing while dragging
 	// can cause a transaction to get stuck open.
-	StopDragIfPossible();
+	StopDragIfPossible(/*bInCommit*/false);
 
 	RequestClose();
 }
 
 void FSimpleViewMoveFrameKeysTool::OnDragStart(const FMouseInputData& InMouseInput)
 {
-	UpdateKeyTimeThrottle.Reset();
-
-	if (!ActiveTransaction.IsValid())
-	{
-		ActiveTransaction = MakeUnique<FScopedTransaction>(TEXT("MoveKeys")
-			, LOCTEXT("MoveKeysTransaction", "Move Key(s)"), nullptr);
-	}
+	ActiveTransaction = MakeUnique<FScopedTransaction>(TEXT("MoveKeys")
+		, LOCTEXT("MoveKeysTransaction", "Move Key(s)"), nullptr);
 }
 
 void FSimpleViewMoveFrameKeysTool::OnDrag(const FMouseInputData& InMouseInput)
@@ -267,28 +269,35 @@ void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
 
 	ActiveTransaction.Reset();
 
-	RequestClose();
-}
-
-void FSimpleViewMoveFrameKeysTool::StopDragIfPossible(const bool bInCommit)
-{
-	if (!MouseDownOp.IsSet() || !MouseDownOp->HasDragOp())
-	{
-		return;
-	}
-
-	if (MouseDownOp->IsDragging())
-	{
-		OnDragEnd(bInCommit);
-	}
-
 	if (MouseDownOp.IsSet())
 	{
 		MouseDownOp->ResetDrag();
 	}
 	MouseDownOp.Reset();
 
-	UpdateKeyTimeThrottle.Reset();
+	RequestClose();
+}
+
+void FSimpleViewMoveFrameKeysTool::StopDragIfPossible(const bool bInCommit)
+{
+	if (!MouseDownOp.IsSet())
+	{
+		UpdateKeyTimeThrottle.Reset();
+		ActiveTransaction.Reset();
+		return;
+	}
+
+	if (MouseDownOp->HasDragOp())
+	{
+		OnDragEnd(bInCommit);
+	}
+	else
+	{
+		MouseDownOp->ResetDrag();
+		MouseDownOp.Reset();
+		UpdateKeyTimeThrottle.Reset();
+		ActiveTransaction.Reset();
+	}
 }
 
 int32 FSimpleViewMoveFrameKeysTool::DrawFrameMovementIndicator(FMouseDrawInputData& MouseDrawInput
