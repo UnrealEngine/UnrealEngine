@@ -39,7 +39,8 @@ Buffer<float4> Curve_AttributeBuffer;
 
 float GetPixelWorldRadius()
 {
-	return select(IsOrthoProjection(), 0.5f, 0.5f * max(length(Raster_AxisX) / float(Atlas_RectResolution.x), length(Raster_AxisY) / float(Atlas_RectResolution.y)));
+	float2 Res = max(float2(Atlas_RectResolution), float2(1e-6f, 1e-6f));
+	return select(IsOrthoProjection(), 0.5f, 0.5f * max(length(Raster_AxisX) / Res.x, length(Raster_AxisY) / Res.y));
 }
 #endif
 
