@@ -1603,20 +1603,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		public bool bWithFixedTimeStepSupport { get; set; } = true;
-		
-		/// <summary>
-		/// Whether to enable support for the extended tls system
-		/// </summary>
-		[RequiresUniqueBuildEnvironment]
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		[CommandLine("-ExtendedTLS")]
-		[CommandLine("-NoExtendedTLS", Value = "false")]
-		public bool bWithExtendedTLS
-		{
-			get => bWithExtendedTLSPrivate ?? ((Platform == UnrealTargetPlatform.Win64 || Platform == UnrealTargetPlatform.Mac) && Type == TargetType.Editor);
-			set => bWithExtendedTLSPrivate = value;
-		}
-		bool? bWithExtendedTLSPrivate;
 
 		/// <summary>
 		/// Whether to turn on logging for test/shipping builds.
