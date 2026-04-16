@@ -44,6 +44,12 @@ namespace UE::Input
 		bCorrectTouchBoolActionKeys,
 		TEXT("If true, boolean input actions mapped to touch keys will apply a bug fix to correctly evaluate IsActuated. This will be removed in a future release."));
 
+	static bool bIgnoreHeldKeysOnFlush = true;
+	static FAutoConsoleVariableRef CVarIgnoreHeldKeysOnFlush(TEXT("EnhancedInput.IgnoreHeldKeysOnFlush"),
+		bIgnoreHeldKeysOnFlush,
+		TEXT("If true, keys that are physically held when FlushPressedKeys is called will be ignored until released and re-pressed. ")
+		TEXT("This prevents triggers like Pressed from re-firing after a flush when auto-reconcile restores the key state. This will be removed in a future release."));
+
 	static bool IsKeyValidForAnyKey(const FKey& Key)
 	{
 		return !Key.IsAnalog() && (Key.IsDigital() || Key.IsButtonAxis());
@@ -541,17 +547,19 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 			RawKeyValue.Y = 0.0f;
 		}
 
-		// Should this key be ignored because it was down during a context switch?
+		// Should this key be ignored because it was down during a context switch or flush?
 		// If so, check if it is back up, otherwise ignore it.
+		// bWasJustFlushed bridges the one-tick gap between a flush and the next OS event
+		// restoring bDown, preventing premature clearing of the ignore flag.
 		if(Mapping.bShouldBeIgnored && KeyState)
 		{
 			if(KeyState->bDown || KeyState->bWasJustFlushed)
 			{
-				continue;				
+				continue;
 			}
 			else
 			{
-				Mapping.bShouldBeIgnored = false;	
+				Mapping.bShouldBeIgnored = false;
 			}
 		}
 		
@@ -987,6 +995,25 @@ void UEnhancedPlayerInput::EvaluateBlockedInputComponent(UInputComponent* InputC
 
 void UEnhancedPlayerInput::FlushPressedKeys()
 {
+	// Before flushing, mark any mappings with currently-held keys as ignored until
+	// the key is physically released and re-pressed. Without this, the flush resets bDown=false
+	// and when auto-reconcile (bAutoReconcilePressedEventsOnFirstRepeat) later restores the key
+	// via IE_Repeat, triggers like Pressed see a fresh actuation edge and re-fire.
+	if (UE::Input::bIgnoreHeldKeysOnFlush)
+	{
+		for (FEnhancedActionKeyMapping& Mapping : EnhancedActionMappings)
+		{
+			if (Mapping.Action)
+			{
+				const FKeyState* KeyState = GetKeyState(Mapping.Key);
+				if (KeyState && (KeyState->bDown || KeyState->RawValue.SizeSquared() > 0))
+				{
+					Mapping.bShouldBeIgnored = true;
+				}
+			}
+		}
+	}
+
 	Super::FlushPressedKeys();
 
 	bIsFlushingInputThisFrame = true;
