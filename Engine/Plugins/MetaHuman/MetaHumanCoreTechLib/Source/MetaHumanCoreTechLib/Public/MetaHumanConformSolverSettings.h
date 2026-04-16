@@ -120,6 +120,16 @@ struct FBodyConformSolveSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
 	float LandmarkDamping = 0.01f;
+
+	// Seam smoothing parameters
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
+	float SeamLaplacian = 0.8f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
+	int SeamRings = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Face Solve")
+	int SeamIterations = 5;
 };
 
 USTRUCT(BlueprintType)

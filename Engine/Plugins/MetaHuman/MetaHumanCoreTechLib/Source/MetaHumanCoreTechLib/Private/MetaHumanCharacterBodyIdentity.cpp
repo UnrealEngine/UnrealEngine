@@ -218,6 +218,9 @@ namespace UE::MetaHuman
 		SetWeightSchedule(c.face, TEXT("modelRegularization"), SolveSettings.ModelRegularization);
 		SetWeightSchedule(c.face, TEXT("patchSmoothness"), SolveSettings.PatchSmoothness);
 		c.face["lmDamping"].Set(SolveSettings.LandmarkDamping);
+		c.face["seamLaplacian"].Set(SolveSettings.SeamLaplacian);
+		c.face["seamRings"].Set(SolveSettings.SeamRings);
+		c.face["seamIterations"].Set(SolveSettings.SeamIterations);
 
 		return c;
 	}
@@ -1085,9 +1088,8 @@ bool FMetaHumanCharacterBodyIdentity::FState::AlignToTargetMesh(const FConformTa
 	}
 
 	const FConformTargetMesh& TargetMesh = InConformTargetParams.ConformTargetMesh;
-	const bool bIsHeadOnly = TargetMesh.TargetPartsType == ETargetPartsType::HeadOnly;
-
-	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(bIsHeadOnly ? TargetMesh.HeadVertices : TargetMesh.BodyVertices);
+	const bool bUseHeadVertices = TargetMesh.TargetPartsType == ETargetPartsType::HeadOnly || TargetMesh.TargetPartsType == ETargetPartsType::HeadAndBody;
+	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(bUseHeadVertices ? TargetMesh.HeadVertices : TargetMesh.BodyVertices);
 
 	std::vector<std::pair<int, Eigen::Vector3f>> KeyPointCorrespondences = UE::MetaHuman::GetKeypointCorrespondences(InConformTargetParams.KeyPointTargets);
 	TITAN_NAMESPACE::MetaShapeCamera<float> ViewportCamera;
@@ -1104,7 +1106,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::AlignToTargetMesh(const FConformTa
 	if (!Impl->MHCBodyAPI->AlignToTargetMesh(
 		*NewBodyState,
 		UE::MetaHuman::GetEigenVertices(VerticesDNASpace),
-		UE::MetaHuman::GetEigenVertexIndices(bIsHeadOnly ? TargetMesh.HeadVertexIndices : TargetMesh.BodyVertexIndices),
+		UE::MetaHuman::GetEigenVertexIndices(bUseHeadVertices ? TargetMesh.HeadVertexIndices : TargetMesh.BodyVertexIndices),
 		KeyPointCorrespondences,
 		FaceLandmarks,
 		ViewportCamera))

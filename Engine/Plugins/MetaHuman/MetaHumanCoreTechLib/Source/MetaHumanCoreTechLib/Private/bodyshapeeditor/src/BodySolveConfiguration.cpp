@@ -21,12 +21,12 @@ Configuration CreateBodySolveConfig()
     return Configuration("BodySolve", {
         {"iterations",       ConfigurationParameter(38, 1, 100)},
         // ICP weight schedule
-        {"icp",              ConfigurationParameter(7.611f, 0.0f, 10.0f)},
+        {"icp",              ConfigurationParameter(7.611f, 0.0f, 100.0f)},
         {"icpEnd",           ConfigurationParameter(100.0f, 0.0f, 100.0f)},
         {"icpCurve",         ConfigurationParameter(1, 0, 3)},
         // ICP tolerance schedule
-        {"icpTol",           ConfigurationParameter(30.0f, 0.1f, 100.0f)},
-        {"icpTolEnd",        ConfigurationParameter(10.0f, 0.1f, 50.0f)},
+        {"icpTol",           ConfigurationParameter(30.0f, 0.0f, 30.0f)},
+        {"icpTolEnd",        ConfigurationParameter(10.0f, 0.0f, 30.0f)},
         {"icpTolCurve",      ConfigurationParameter(1, 0, 3)},
         // Normal compatibility threshold schedule
         {"normalCompat",      ConfigurationParameter(0.92f, 0.0f, 1.0f)},
@@ -60,6 +60,10 @@ Configuration CreateBodySolveConfig()
         {"curveResampling",  ConfigurationParameter(5, 1, 10)},
         {"symmetry",         ConfigurationParameter(false)},
         {"logCostBreakdown", ConfigurationParameter(false)},
+        // Neck seam blending
+        {"seamLaplacian",    ConfigurationParameter(5.0f, 0.0f, 50.0f)},
+        {"seamRings",        ConfigurationParameter(4, 0, 20)},
+        {"seamIterations",   ConfigurationParameter(3, 0, 20)},
     });
 }
 
@@ -68,11 +72,11 @@ Configuration CreateFaceSolveConfig()
     return Configuration("FaceSolve", {
         {"iterations",       ConfigurationParameter(3, 1, 20)},
         // ICP weight schedule
-        {"icp",              ConfigurationParameter(0.008f, 0.0f, 10.0f)},
-        {"icpEnd",           ConfigurationParameter(0.008f, 0.0f, 10.0f)},
+        {"icp",              ConfigurationParameter(0.008f, 0.0f, 100.0f)},
+        {"icpEnd",           ConfigurationParameter(0.008f, 0.0f, 100.0f)},
         {"icpCurve",         ConfigurationParameter(0, 0, 3)},
         // ICP tolerance schedule
-        {"icpTol",           ConfigurationParameter(30.0f, 0.1f, 100.0f)},
+        {"icpTol",           ConfigurationParameter(30.0f, 0.0f, 30.0f)},
         {"icpTolEnd",        ConfigurationParameter(1.0f,  0.1f, 50.0f)},
         {"icpTolCurve",      ConfigurationParameter(1, 0, 3)},
         // Normal compatibility threshold schedule
@@ -97,6 +101,10 @@ Configuration CreateFaceSolveConfig()
         {"lmDamping",        ConfigurationParameter(0.01f, 0.001f, 10.0f)},
         {"curveResampling",  ConfigurationParameter(5, 1, 10)},
         {"logCostBreakdown", ConfigurationParameter(false)},
+        // Neck seam blending
+        {"seamLaplacian",    ConfigurationParameter(5.0f, 0.0f, 50.0f)},
+        {"seamRings",        ConfigurationParameter(4, 0, 20)},
+        {"seamIterations",   ConfigurationParameter(3, 0, 20)},
     });
 }
 
@@ -115,7 +123,7 @@ Configuration CreateRefinementConfig()
         {"vertexOffsetReg",  ConfigurationParameter(0.0f, 0.0f, 1.0f)},
         {"vertexReg",        ConfigurationParameter(1e-4f, 1e-6f, 1e-1f)},
         {"anchorUnmasked",   ConfigurationParameter(0.0f, 0.0f, 10.0f)},
-        {"icpTol",           ConfigurationParameter(0.0f, 0.0f, 100.0f)},
+        {"icpTol",           ConfigurationParameter(0.0f, 0.0f, 30.0f)},
     });
 }
 
@@ -180,6 +188,8 @@ JsonElement PipelineToJson(const std::vector<SolveStep>& steps)
         s.Insert("runRefine", JsonElement(step.runRefine));
         if (!step.maskName.empty())
             s.Insert("maskName", JsonElement(step.maskName));
+        if (!step.targetMeshName.empty())
+            s.Insert("targetMesh", JsonElement(step.targetMeshName));
         JsonElement cgroups(JsonElement::JsonType::Array);
         for (const auto& c : step.controlGroupNames) cgroups.Append(JsonElement(c));
         s.Insert("controlGroups", std::move(cgroups));
@@ -218,6 +228,8 @@ bool PipelineFromJson(std::vector<SolveStep>& steps, const JsonElement& json)
             if (masksArray.size() > 1)
                 LOG_WARNING("Step had {} masks in old format; only '{}' is kept (single-mask refactor)", masksArray.size(), step.maskName);
         }
+        if (s.Contains("targetMesh") && !s["targetMesh"].String().empty())
+            step.targetMeshName = s["targetMesh"].String();
         if (s.Contains("controlGroups") && s["controlGroups"].IsArray())
             for (const auto& c : s["controlGroups"].Array()) step.controlGroupNames.push_back(c.String());
         if (s.Contains("initialControls") && s["initialControls"].IsObject())
