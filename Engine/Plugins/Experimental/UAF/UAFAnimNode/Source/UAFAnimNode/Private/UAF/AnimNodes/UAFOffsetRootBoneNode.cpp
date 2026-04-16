@@ -25,7 +25,6 @@ FUAFOffsetRootBoneNode::FUAFOffsetRootBoneNode(FUAFAnimGraphUpdateContext& Conte
 	OffsetRootBoneAnimOp.TeleportDistanceThreshold = InData.TeleportDistanceThreshold;
 	OffsetRootBoneAnimOp.bResetOnTeleport = InData.bResetOnTeleport;
 
-	OffsetRootBoneAnimOp.HostObject = Context.GetHostObject();
 	SetPostAnimOp(&OffsetRootBoneAnimOp);
 }
 

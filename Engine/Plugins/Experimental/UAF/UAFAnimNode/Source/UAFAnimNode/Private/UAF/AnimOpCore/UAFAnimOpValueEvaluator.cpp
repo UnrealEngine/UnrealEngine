@@ -44,8 +44,9 @@ namespace UE::UAF
 		return false;
 	}
 
-	FUAFAnimOpValueEvaluator::FUAFAnimOpValueEvaluator(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 InCurrentLOD)
-		: EvaluationStack(VALUE_STACK_NAME)
+	FUAFAnimOpValueEvaluator::FUAFAnimOpValueEvaluator(UObject* InHostObject, TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 InCurrentLOD)
+		: FUAFAnimOpEvaluator(InHostObject)
+		, EvaluationStack(VALUE_STACK_NAME)
 		, ValueTransformerMap(FValueRuntimeRegistry::Get().GetTransformerMap())
 		, CurrentLOD(InCurrentLOD)
 	{

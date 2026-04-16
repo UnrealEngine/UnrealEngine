@@ -130,7 +130,13 @@ namespace UE::UAF
 	public:
 		UE_NONCOPYABLE(FUAFEvaluateValuesArgs);	// We disallow copy/move semantics
 
-		UE_API FUAFEvaluateValuesArgs(UAbstractSkeletonSetBinding& SkeletonSetBinding, FName SkeletonSetName, USkeletalMesh* SkeletalMesh, int32 LOD, const TArray<FUAFAnimOp*>& AnimOps, const FReferencePose& ReferencePose);
+		UE_API FUAFEvaluateValuesArgs(
+			UObject* HostObject,
+			UAbstractSkeletonSetBinding& SkeletonSetBinding, FName SkeletonSetName, USkeletalMesh* SkeletalMesh, int32 LOD,
+			const TArray<FUAFAnimOp*>& AnimOps, const FReferencePose& ReferencePose);
+
+		// Returns the object that hosts the current graph
+		[[nodiscard]] UObject* GetHostObject() const;
 
 		// Returns the list of AnimOps used to produce our output values
 		[[nodiscard]] const TArray<FUAFAnimOp*>& GetAnimOps() const;
@@ -151,6 +157,8 @@ namespace UE::UAF
 		[[nodiscard]] USkeletalMesh* GetSkeletalMesh() const;
 
 	private:
+		UObject* HostObject = nullptr;
+
 		const FReferencePose& ReferencePose;
 		const TArray<FUAFAnimOp*>& AnimOps;
 
@@ -167,7 +175,7 @@ namespace UE::UAF
 	UE_API void EvaluateValues(const FUAFEvaluateValuesArgs& Args, FAnimNextGraphLODPose& OutputValues);
 
 	// Evaluates the specified AnimOps to produce a list of notifies
-	UE_API TArray<FAnimNotifyEventReference> EvaluateNotifies(const TArray<FUAFAnimOp*>& AnimOps);
+	UE_API TArray<FAnimNotifyEventReference> EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps);
 
 	// Encapsulates a phase synchronization contributor
 	struct FUAFSyncContributor
@@ -229,6 +237,11 @@ namespace UE::UAF
 		OuterDebugInstanceId = DebugInstanceId;
 	}
 #endif
+
+	inline UObject* FUAFEvaluateValuesArgs::GetHostObject() const
+	{
+		return HostObject;
+	}
 
 	inline const TArray<FUAFAnimOp*>& FUAFEvaluateValuesArgs::GetAnimOps() const
 	{

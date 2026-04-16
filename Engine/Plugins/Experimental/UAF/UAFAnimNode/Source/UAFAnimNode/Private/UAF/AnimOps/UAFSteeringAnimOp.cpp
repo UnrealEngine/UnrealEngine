@@ -90,12 +90,12 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 
 	FQuat RootBoneRotation = RootBoneTransform.GetRotation();
 #if ENABLE_ANIM_DEBUG
-	UE_VLOG_ARROW(HostObject, "Steering", Display,
+	UE_VLOG_ARROW(Evaluator.GetHostObject(), "Steering", Display,
 		RootBoneTransform.GetLocation(),
 		RootBoneTransform.GetLocation() + RootBoneRotation.GetRightVector() * 90,
 		FColor::Green, TEXT(""));
 
-	UE_VLOG_ARROW(HostObject, "Steering", Display,
+	UE_VLOG_ARROW(Evaluator.GetHostObject(), "Steering", Display,
 		RootBoneTransform.GetLocation(),
 		RootBoneTransform.GetLocation() + TargetOrientation.GetRightVector() * 100,
 		FColor::Blue, TEXT(""));
@@ -116,7 +116,7 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 		if (fabs(PredictedRootMotionYaw) > RootMotionAngleThresholdDegrees)
 		{
 #if ENABLE_ANIM_DEBUG
-			UE_VLOG_ARROW(HostObject, "Steering", Display,
+			UE_VLOG_ARROW(Evaluator.GetHostObject(), "Steering", Display,
 				RootBoneTransform.GetLocation(),
 				RootBoneTransform.GetLocation() + (PredictedRootMotionQuat * RootBoneRotation).GetRightVector() * 100,
 				FColor::Orange, TEXT(""));
@@ -159,7 +159,7 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 		SpringMath::CriticalSpringDamperQuat(LinearCorrection, AngularVelocity, DeltaToTargetOrientation, SpringMath::HalfLifeToSmoothingTime(ProceduralTargetTime), DeltaTime);
 
 #if ENABLE_ANIM_DEBUG
-		UE_VLOG_ARROW(HostObject, "Steering", Display,
+		UE_VLOG_ARROW(Evaluator.GetHostObject(), "Steering", Display,
 			RootBoneTransform.GetLocation(),
 			RootBoneTransform.GetLocation() + (RootBoneTransform.GetRotation() * LinearCorrection).GetRightVector() * 120,
 			FColor::Magenta, TEXT(""));
@@ -168,7 +168,7 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 		FQuat ThisFrameRotation = ThisFrameRootMotionTransform.GetRotation() * LinearCorrection;
 
 #if ENABLE_ANIM_DEBUG
-		UE_VLOG_ARROW(HostObject, "Steering", Display,
+		UE_VLOG_ARROW(Evaluator.GetHostObject(), "Steering", Display,
 			RootBoneTransform.GetLocation(),
 			RootBoneTransform.GetLocation() + (RootBoneTransform.GetRotation() * ThisFrameRotation).GetRightVector() * 140,
 			FColor::Red, TEXT(""));

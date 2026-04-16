@@ -122,7 +122,7 @@ FRigUnit_RunAnimNode_v1_Execute()
 				TNonNullPtr<UUAFSkeletonUserData> UserData = UUAFSkeletonUserData::FromSkeleton(Skeleton);
 				UAbstractSkeletonSetBinding* Binding = UserData->GetSetBinding();
 
-				FUAFEvaluateValuesArgs EvaluateArgs(*Binding, AttributeSet, SkeletalMesh, DesiredLOD, AnimOpList, RefPose);
+				FUAFEvaluateValuesArgs EvaluateArgs(ModuleContextData.GetObject(), *Binding, AttributeSet, SkeletalMesh, DesiredLOD, AnimOpList, RefPose);
 
 				EvaluateValues(EvaluateArgs, Result);
 			}
@@ -136,7 +136,7 @@ FRigUnit_RunAnimNode_v1_Execute()
 		
 		// Use AnimOps to evaluate our notifies
 		{
-			TArray<FAnimNotifyEventReference> Notifies = EvaluateNotifies(AnimOpList);
+			TArray<FAnimNotifyEventReference> Notifies = EvaluateNotifies(ModuleContextData.GetObject(), AnimOpList);
 			if (!Notifies.IsEmpty())
 			{
 				// Ensure we have a handler component on the module

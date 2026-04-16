@@ -41,11 +41,6 @@ struct FUAFHistoryCollectorPostAnimOp : public FUAFAnimOp
 	TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory> PoseHistory;
 	bool bStoreScales = false;
 	float DeltaTime = 0.f;
-	TWeakObjectPtr<const UObject> HostObject;
-
-#if WITH_EDITORONLY_DATA
-	TWeakObjectPtr<const UObject> AnimContext;
-#endif // WITH_EDITORONLY_DATA
 
 	int32 PoseCount = 0;
 	float SamplingInterval = 0.f;

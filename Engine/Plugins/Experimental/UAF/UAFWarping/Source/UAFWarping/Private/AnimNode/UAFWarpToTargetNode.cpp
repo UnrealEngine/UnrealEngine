@@ -68,7 +68,7 @@ void FUAFWarpToTargetPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalua
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 	if (FVisualLogger::IsRecording())
 	{
-		if (const UObject* VLogObject = HostObject.Pin().Get())
+		if (const UObject* VLogObject = Evaluator.GetHostObject())
 		{
 			UE_VLOG_COORDINATESYSTEM(VLogObject, "WarpToTarget", Display, RootBoneTransform.GetLocation(), RootBoneTransform.GetRotation().Rotator(), 10.f, FColor::Red, 1, TEXT(""));
 			UE_VLOG_COORDINATESYSTEM(VLogObject, "WarpToTarget", Display, TargetRootBoneTransform.GetLocation(), TargetRootBoneTransform.GetRotation().Rotator(), 50.f, FColor::Green, 1, TEXT(""));
@@ -89,7 +89,6 @@ FUAFWarpToTargetNode::FUAFWarpToTargetNode(FUAFAnimGraphUpdateContext& Context, 
 
 	if (HasChild())
 	{
-		PostAnimOp.HostObject = Context.GetHostObject();
 		PostAnimOp.SetDebugOwner(this);
 
 		SetPostAnimOp(&PostAnimOp);

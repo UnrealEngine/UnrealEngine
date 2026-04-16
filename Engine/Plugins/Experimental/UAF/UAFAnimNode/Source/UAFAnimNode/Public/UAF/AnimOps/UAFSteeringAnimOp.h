@@ -67,8 +67,6 @@ struct FUAFSteeringAnimOp : public FUAFAnimOp
 	UPROPERTY()
 	float MaxScaleRatio = 1.5f;
 
-	UObject* HostObject = nullptr;
-	
 	// These interfaces are needed if AnimatedTargetTime is greater than 0 (i.e. if we want to take into account predicted root motion)
 	IUAFRootMotionProvider* RootMotionProvider = nullptr;
 	IUAFAnimNodeTimeline* Timeline = nullptr;

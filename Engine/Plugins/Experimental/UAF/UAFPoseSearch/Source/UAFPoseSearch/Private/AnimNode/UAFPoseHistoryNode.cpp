@@ -214,7 +214,7 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 		RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio,
 		bNeedsReset, bCacheBones, BoneIndicesWithParents, CurveValues, CollectedCurves
 #if WITH_EDITORONLY_DATA
-		, AnimContext.IsValid() ? UE::PoseSearch::GetContextTransform(AnimContext.Pin().Get(), false) : FTransform::Identity
+		, Evaluator.GetHostObject() != nullptr ? UE::PoseSearch::GetContextTransform(Evaluator.GetHostObject(), false) : FTransform::Identity
 #endif //WITH_EDITORONLY_DATA
 	);
 
@@ -242,15 +242,10 @@ FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, co
 		PostAnimOp.bStoreScales = InData.Settings.bStoreScales;
 		PostAnimOp.PoseCount = InData.Settings.PoseCount;
 		PostAnimOp.SamplingInterval = InData.Settings.SamplingInterval;
-		PostAnimOp.HostObject = Context.GetHostObject();
 		PostAnimOp.SetDebugOwner(this);
 
 		// Sort collected curves
 		PostAnimOp.CollectedCurves.Sort(FNameFastLess());
-
-#if WITH_EDITORONLY_DATA
-		PostAnimOp.AnimContext = Context.GetHostObject();
-#endif // WITH_EDITORONLY_DATA
 
 		SetPreAnimOp(&PreAnimOp);
 		SetPostAnimOp(&PostAnimOp);

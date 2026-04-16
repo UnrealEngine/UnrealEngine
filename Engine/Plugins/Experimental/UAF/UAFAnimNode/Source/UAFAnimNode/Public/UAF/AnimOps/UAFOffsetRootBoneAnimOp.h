@@ -99,8 +99,6 @@ struct FUAFOffsetRootBoneAnimOp : public FUAFAnimOp
 	FTransform LastMeshComponentTransformWorld = FTransform::Identity;
 	FVector SimulatedTranslation = FVector::ZeroVector;
 	FQuat SimulatedRotation = FQuat::Identity;
-
-	UObject* HostObject = nullptr;
 };
 
 } // namespace UE::UAF

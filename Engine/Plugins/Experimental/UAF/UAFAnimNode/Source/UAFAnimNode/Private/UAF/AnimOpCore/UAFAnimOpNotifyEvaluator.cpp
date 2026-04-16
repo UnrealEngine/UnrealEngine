@@ -6,7 +6,10 @@
 
 namespace UE::UAF
 {
-	FUAFAnimOpNotifyEvaluator::FUAFAnimOpNotifyEvaluator() = default;
+	FUAFAnimOpNotifyEvaluator::FUAFAnimOpNotifyEvaluator(UObject* InHostObject)
+		: FUAFAnimOpEvaluator(InHostObject)
+	{
+	}
 
 	FUAFAnimOpNotifyEvaluator::~FUAFAnimOpNotifyEvaluator() = default;
 }

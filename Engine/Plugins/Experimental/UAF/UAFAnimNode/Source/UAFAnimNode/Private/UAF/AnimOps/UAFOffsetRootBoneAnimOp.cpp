@@ -334,17 +334,17 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 		if (MaxTranslationError >= 0.0f)
 		{
 			const float OuterCircleRadius = MaxTranslationError + InnerCircleRadius;
-			UE_VLOG_CIRCLE_THICK(HostObject, TEXT("OffsetRootBone"), Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, OuterCircleRadius, FColor::Red, CircleThickness, TEXT(""));
+			UE_VLOG_CIRCLE_THICK(Evaluator.GetHostObject(), TEXT("OffsetRootBone"), Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, OuterCircleRadius, FColor::Red, CircleThickness, TEXT(""));
 		}
 
-		UE_VLOG_CIRCLE_THICK(HostObject, LogName, Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Blue, CircleThickness, TEXT(""));
-		UE_VLOG_ARROW(HostObject, LogName, Display,
+		UE_VLOG_CIRCLE_THICK(Evaluator.GetHostObject(), LogName, Display, ComponentTransform.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Blue, CircleThickness, TEXT(""));
+		UE_VLOG_ARROW(Evaluator.GetHostObject(), LogName, Display,
 			ComponentTransform.GetLocation() + CircleOffset,
 			ComponentTransform.GetLocation() + InnerCircleRadius * ComponentTransform.GetRotation().GetRightVector() + CircleOffset,
 			FColor::Blue, TEXT(""));
 
-		UE_VLOG_CIRCLE_THICK(HostObject, LogName, Display, TargetBoneTransformWorld.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Green, CircleThickness, TEXT(""));
-		UE_VLOG_ARROW(HostObject, LogName, Display,
+		UE_VLOG_CIRCLE_THICK(Evaluator.GetHostObject(), LogName, Display, TargetBoneTransformWorld.GetLocation() + CircleOffset, FVector::UpVector, InnerCircleRadius, FColor::Green, CircleThickness, TEXT(""));
+		UE_VLOG_ARROW(Evaluator.GetHostObject(), LogName, Display,
 			TargetBoneTransformWorld.GetLocation() + CircleOffset,
 			TargetBoneTransformWorld.GetLocation() + InnerCircleRadius * TargetBoneTransformWorld.GetRotation().GetRightVector() + CircleOffset,
 			FColor::Green, TEXT(""));

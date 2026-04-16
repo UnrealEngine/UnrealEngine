@@ -283,8 +283,12 @@ namespace UE::UAF
 		return TArray<FUAFAnimOp*>(AnimOps);	// Copy with an exact size
 	}
 
-	FUAFEvaluateValuesArgs::FUAFEvaluateValuesArgs(UAbstractSkeletonSetBinding& InSkeletonSetBinding, FName InSkeletonSetName, USkeletalMesh* InSkeletalMesh, int32 InLOD, const TArray<FUAFAnimOp*>& InAnimOps, const FReferencePose& InReferencePose)
-		: ReferencePose(InReferencePose)
+	FUAFEvaluateValuesArgs::FUAFEvaluateValuesArgs(
+		UObject* InHostObject,
+		UAbstractSkeletonSetBinding& InSkeletonSetBinding, FName InSkeletonSetName, USkeletalMesh* InSkeletalMesh, int32 InLOD,
+		const TArray<FUAFAnimOp*>& InAnimOps, const FReferencePose& InReferencePose)
+		: HostObject(InHostObject)
+		, ReferencePose(InReferencePose)
 		, AnimOps(InAnimOps)
 		, SkeletonSetBinding(&InSkeletonSetBinding)
 		, SkeletalMesh(InSkeletalMesh)
@@ -297,6 +301,7 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimNode_EvaluateValues, FColor::Orange);
 
+		UObject* HostObject = Args.GetHostObject();
 		const UE::UAF::FReferencePose& RefPose = Args.GetReferencePose();
 		const TArray<FUAFAnimOp*>& AnimOps = Args.GetAnimOps();
 		const int32 LOD = Args.GetLOD();
@@ -304,7 +309,7 @@ namespace UE::UAF
 		FName SetName = Args.GetSkeletonSetName();
 		USkeletalMesh* SkeletalMesh = Args.GetSkeletalMesh();
 
-		FUAFAnimOpValueEvaluator Evaluator(Binding, SkeletalMesh, SetName, LOD);
+		FUAFAnimOpValueEvaluator Evaluator(HostObject, Binding, SkeletalMesh, SetName, LOD);
 
 		TUAFStack<FPoseValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
 
@@ -467,11 +472,11 @@ namespace UE::UAF
 		}
 	}
 
-	TArray<FAnimNotifyEventReference> EvaluateNotifies(const TArray<FUAFAnimOp*>& AnimOps)
+	TArray<FAnimNotifyEventReference> EvaluateNotifies(UObject* HostObject, const TArray<FUAFAnimOp*>& AnimOps)
 	{
 		SCOPED_NAMED_EVENT(AnimNode_EvaluateNotifies, FColor::Orange);
 
-		FUAFAnimOpNotifyEvaluator Evaluator;
+		FUAFAnimOpNotifyEvaluator Evaluator(HostObject);
 
 		for (FUAFAnimOp* AnimOp : AnimOps)
 		{

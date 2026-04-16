@@ -19,7 +19,7 @@ namespace UE::UAF
 	class FUAFAnimOpNotifyEvaluator : public FUAFAnimOpEvaluator
 	{
 	public:
-		UE_API FUAFAnimOpNotifyEvaluator();
+		UE_API explicit FUAFAnimOpNotifyEvaluator(UObject* HostObject);
 		UE_API ~FUAFAnimOpNotifyEvaluator();
 
 		// Returns the list of notifies currently being evaluated

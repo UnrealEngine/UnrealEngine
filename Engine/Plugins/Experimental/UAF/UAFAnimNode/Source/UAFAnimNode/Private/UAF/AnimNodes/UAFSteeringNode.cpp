@@ -26,7 +26,6 @@ FUAFSteeringNode::FUAFSteeringNode(FUAFAnimGraphUpdateContext& Context, const FU
 		SteeringAnimOp.Timeline = Child->GetInterface<IUAFAnimNodeTimeline>();
 	}
 
-	SteeringAnimOp.HostObject = Context.GetHostObject();
 	SetPostAnimOp(&SteeringAnimOp);
 }
 

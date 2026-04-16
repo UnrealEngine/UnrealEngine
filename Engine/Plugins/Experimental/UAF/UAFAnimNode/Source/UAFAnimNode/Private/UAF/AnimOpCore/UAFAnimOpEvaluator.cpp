@@ -4,7 +4,10 @@
 
 namespace UE::UAF
 {
-	FUAFAnimOpEvaluator::FUAFAnimOpEvaluator() = default;
+	FUAFAnimOpEvaluator::FUAFAnimOpEvaluator(UObject* InHostObject)
+		: HostObject(InHostObject)
+	{
+	}
 
 	FUAFAnimOpEvaluator::~FUAFAnimOpEvaluator() = default;
 }

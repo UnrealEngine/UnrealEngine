@@ -83,7 +83,7 @@ namespace UE::UAF
 	class FUAFAnimOpValueEvaluator : public FUAFAnimOpEvaluator
 	{
 	public:
-		UE_API FUAFAnimOpValueEvaluator(TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 CurrentLOD);
+		UE_API FUAFAnimOpValueEvaluator(UObject* HostObject, TNonNullPtr<const UAbstractSkeletonSetBinding> SetBinding, const USkeletalMesh* SkeletalMesh, FName SetName, int32 CurrentLOD);
 
 		// Returns the evaluation stack for value bundles
 		[[nodiscard]] TUAFStack<FPoseValueBundleCoWRef>& GetEvaluationStack();

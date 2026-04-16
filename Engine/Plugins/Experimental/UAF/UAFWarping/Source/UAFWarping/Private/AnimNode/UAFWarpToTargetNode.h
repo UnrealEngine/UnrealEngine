@@ -23,8 +23,6 @@ struct FUAFWarpToTargetPostAnimOp : public FUAFAnimOp
 
 	virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
-	TWeakObjectPtr<const UObject> HostObject;
-
 	FTransform RootBoneTransform = FTransform::Identity;
 	FTransform TargetRootBoneTransform = FTransform::Identity;
 };

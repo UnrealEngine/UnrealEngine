@@ -19,6 +19,9 @@ namespace UE::UAF
 	public:
 		UE_NONCOPYABLE(FUAFAnimOpEvaluator);	// We disallow copy/move semantics
 
+		// Returns the object that hosts the current anim graph
+		[[nodiscard]] UObject* GetHostObject() const;
+
 		// Returns a user defined stack and creates it if it doesn't exist yet
 		template<typename ValueType>
 		[[nodiscard]] TUAFStack<ValueType>& GetOrCreateStack(const FUAFStackName& StackName);
@@ -32,16 +35,24 @@ namespace UE::UAF
 		[[nodiscard]] const TUAFStack<ValueType>* FindStack(const FUAFStackName& StackName) const;
 
 	protected:
-		UE_API FUAFAnimOpEvaluator();
+		UE_API explicit FUAFAnimOpEvaluator(UObject* HostObject);
 		UE_API ~FUAFAnimOpEvaluator();
 
 	private:
+		// The anim graph host object
+		UObject* HostObject = nullptr;
+
 		// User defined stacks that AnimOps can use
 		TMap<FName, TUniquePtr<FUAFStack>> UserDefinedStacks;
 	};
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
+
+	inline UObject* FUAFAnimOpEvaluator::GetHostObject() const
+	{
+		return HostObject;
+	}
 
 	template<typename ValueType>
 	inline TUAFStack<ValueType>& FUAFAnimOpEvaluator::GetOrCreateStack(const FUAFStackName& StackName)

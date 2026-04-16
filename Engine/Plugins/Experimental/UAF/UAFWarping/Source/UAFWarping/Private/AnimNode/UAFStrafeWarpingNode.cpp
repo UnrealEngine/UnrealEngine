@@ -207,7 +207,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 		// Draw debug shapes
 		{
 			const FVector ForwardDirection = ComponentTransform.GetRotation().RotateVector(TargetMoveDir);
-			if (const UObject* VLogObject = HostObject.Pin().Get())
+			if (const UObject* VLogObject = Evaluator.GetHostObject())
 			{
 				UE_VLOG_CIRCLE_THICK(VLogObject, "OrientationWarping", Display,
 					ComponentTransform.GetLocation() + DebugArrowOffset + ForwardDirection * 100.f * DebugDrawScale,
@@ -388,7 +388,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 					if (FVisualLogger::IsRecording())
 					{
-						if (const UObject* VLogObject = HostObject.Pin().Get())
+						if (const UObject* VLogObject = Evaluator.GetHostObject())
 						{
 							const float DebugDrawSpehereRadius = 10.f;
 							UE_VLOG_SPHERE(VLogObject, "OrientationWarping", Display, RootBoneTransform.TransformPosition(FootTargetTransform.GetLocation()), DebugDrawSpehereRadius, FColor::Green, TEXT(""));
@@ -454,7 +454,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 #if ENABLE_VISUAL_LOG && ENABLE_ANIM_DEBUG
 						if (FVisualLogger::IsRecording())
 						{
-							if (const UObject* VLogObject = HostObject.Pin().Get())
+							if (const UObject* VLogObject = Evaluator.GetHostObject())
 							{
 								const float DebugDrawScale = 10.0f;
 								const uint16 DebugDrawThickness = 1;
@@ -639,7 +639,6 @@ FUAFStrafeWarpingNode::FUAFStrafeWarpingNode(FUAFAnimGraphUpdateContext& Context
 
 	if (HasChild())
 	{
-		PostAnimOp.HostObject = Context.GetHostObject();
 		PostAnimOp.SetDebugOwner(this);
 		PostAnimOp.SharedData = &Data;
 
