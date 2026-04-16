@@ -222,8 +222,6 @@ public:
 
 class ICacheStoreGraph
 {
-public:
-	virtual ILegacyCacheStore* FindOrCreate(const TCHAR* Name) = 0;
 };
 
 enum class ECacheStoreStatusCode : uint8
