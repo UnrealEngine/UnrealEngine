@@ -7,3 +7,15 @@ UControlRigSnapSettings::UControlRigSnapSettings()
 {
 }
 
+#if WITH_EDITOR
+void UControlRigSnapSettings::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	{
+		// Dragging spinboxes causes this to be called every frame so we wait until they've finished dragging before saving.
+		SaveConfig();
+	}
+}
+#endif
