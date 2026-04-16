@@ -3,6 +3,7 @@
 #include "UAF/Attributes/AttributeBindingData.h"
 
 #include "Animation/BuiltInAttributeTypes.h"
+#include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
@@ -50,7 +51,7 @@ namespace UE::UAF
 			return SetNames;
 		}
 
-		static TArray<UScriptStruct*> CollectAttributeTypes(const FReferenceSkeleton& RefSkeleton, const TConstArrayView<FAbstractSkeleton_AttributeBinding>& AttributeBindings)
+		static TArray<UScriptStruct*> CollectAttributeTypes(const USkeleton* Skeleton, const FReferenceSkeleton& RefSkeleton, const TConstArrayView<FAbstractSkeleton_AttributeBinding>& AttributeBindings)
 		{
 			TArray<UScriptStruct*> AttributeTypes;
 
@@ -58,6 +59,12 @@ namespace UE::UAF
 			if (RefSkeleton.GetNum() > 0)
 			{
 				AttributeTypes.AddUnique(FBoneTransformAnimationAttribute::StaticStruct());
+			}
+
+			// If the skeleton has any curves, add the float attribute type
+			if (Skeleton && Skeleton->GetNumCurveMetaData() > 0)
+			{
+				AttributeTypes.AddUnique(FFloatAnimationAttribute::StaticStruct());
 			}
 
 			for (const FAbstractSkeleton_AttributeBinding& AttributeBinding : AttributeBindings)
@@ -105,7 +112,7 @@ namespace UE::UAF
 		}
 
 		// Returns a partition per LOD
-		static TArray<FLODPartition> PartitionAttributes(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const FReferenceSkeleton& RefSkeleton, const TArray<FName>& SetNames, const TArray<UScriptStruct*>& AttributeTypes)
+		static TArray<FLODPartition> PartitionAttributes(TNonNullPtr<const UAbstractSkeletonSetBinding> Binding, const USkeleton* Skeleton, const FReferenceSkeleton& RefSkeleton, const TArray<FName>& SetNames, const TArray<UScriptStruct*>& AttributeTypes)
 		{
 			const UAbstractSkeletonSetCollection* SetCollection = Binding->GetSetCollection();
 
@@ -207,6 +214,25 @@ namespace UE::UAF
 				AddAttribute(Attribute, NAME_None, SetCollection, LODPartitions);
 			}
 
+			// Add all skeleton curves to the everything set
+			if (Skeleton)
+			{
+				UScriptStruct* FloatType = FFloatAnimationAttribute::StaticStruct();
+
+				Skeleton->ForEachCurveMetaData([&](FName CurveName, const FCurveMetaData&)
+				{
+					FAttributeDescription Attribute;
+					Attribute.Name = CurveName;
+					Attribute.ParentName = NAME_None;
+					Attribute.Type = FloatType;
+
+					// TODO: Hook up LODs
+					Attribute.LOD = 0;
+
+					AddAttribute(Attribute, NAME_None, SetCollection, LODPartitions);
+				});
+			}
+
 			return LODPartitions;
 		}
 	}
@@ -236,9 +262,9 @@ namespace UE::UAF
 
 		// Collect every set names and attribute type
 		const TArray<FName> SetNames = CollectSetNames(Binding);
-		const TArray<UScriptStruct*> AttributeTypes = CollectAttributeTypes(SkeletonRefSkeleton, AttributeBindings);
+		const TArray<UScriptStruct*> AttributeTypes = CollectAttributeTypes(Skeleton, SkeletonRefSkeleton, AttributeBindings);
 
-		const TArray<FLODPartition> LODPartitions = PartitionAttributes(Binding, SkeletonRefSkeleton, SetNames, AttributeTypes);
+		const TArray<FLODPartition> LODPartitions = PartitionAttributes(Binding, Skeleton, SkeletonRefSkeleton, SetNames, AttributeTypes);
 
 		const int32 NumLODs = LODPartitions.Num();
 		const int32 NumNamedSets = SetNames.Num();
@@ -271,6 +297,18 @@ namespace UE::UAF
 			{
 				TArray<FName>& AttributeNames = AttributeNamesByType.FindOrAdd(AttributeBinding.Attribute.GetType());
 				AttributeNames.Add(AttributeBinding.Attribute.GetName());
+			}
+
+			// Add skeleton curve names
+			if (Skeleton && Skeleton->GetNumCurveMetaData() > 0)
+			{
+				UScriptStruct* FloatType = FFloatAnimationAttribute::StaticStruct();
+				TArray<FName>& CurveAttributeNames = AttributeNamesByType.FindOrAdd(FloatType);
+
+				Skeleton->ForEachCurveMetaData([&CurveAttributeNames](FName CurveName, const FCurveMetaData&)
+				{
+					CurveAttributeNames.AddUnique(CurveName);
+				});
 			}
 
 			// Sort our attribute names
