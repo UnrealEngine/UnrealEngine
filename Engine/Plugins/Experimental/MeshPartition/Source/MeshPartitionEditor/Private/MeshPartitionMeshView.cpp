@@ -27,7 +27,16 @@ FDynamicSubmesh::FDynamicSubmesh(const FMeshData& InSourceMesh, const TArray<int
 
 	Mesh.EnableAttributes();
 
-	Geometry::FDynamicMeshUVOverlay* UVOverlay = Mesh.Attributes()->PrimaryUV();
+	const int32 NumSourceUVChannels = InSourceMesh.GetNumSourceUVChannels();
+	Mesh.Attributes()->SetNumUVLayers(InSourceMesh.GetNumUVChannels());
+
+	TArray<Geometry::FDynamicMeshUVOverlay*> SourceUVOverlays;
+	SourceUVOverlays.Reserve(NumSourceUVChannels);
+	for (int32 ChannelIdx = 0; ChannelIdx < NumSourceUVChannels; ++ChannelIdx)
+	{
+		SourceUVOverlays.Add(Mesh.Attributes()->GetUVLayer(ChannelIdx));
+	}
+
 	const TArray<FName> WeightLayerNames = InSourceMesh.GetWeightLayerNames();
 	Mesh.Attributes()->SetNumWeightLayers(WeightLayerNames.Num());
 
@@ -35,7 +44,11 @@ FDynamicSubmesh::FDynamicSubmesh(const FMeshData& InSourceMesh, const TArray<int
 	Geometry::FDynamicMeshPolygroupAttribute* BaseIDLayer = Mesh.Attributes()->GetPolygroupLayer(0);
 	BaseIDLayer->SetName(MeshViewLocals::BaseIDOverlayLayerName);
 	BaseIDLayer->Initialize(INDEX_NONE);
-	UVOverlay->InitializeTriangles(InTriangles.Num());
+
+	for (Geometry::FDynamicMeshUVOverlay* Overlay : SourceUVOverlays)
+	{
+		Overlay->InitializeTriangles(InTriangles.Num());
+	}
 
 	TMap<FName, Geometry::FDynamicMeshWeightAttribute*> SubmeshWeightLayers;
 	int CurrentWeightLayerIndex = 0;
@@ -56,9 +69,12 @@ FDynamicSubmesh::FDynamicSubmesh(const FMeshData& InSourceMesh, const TArray<int
 			Geometry::FVertexInfo VertexInfo;
 			VertexInfo.Position = InSourceMesh.GetVertex(SourceVID);
 			Mesh.InsertVertex(VertexIndex, VertexInfo, bUnsafe);
-			
-			const FVector2f VertexUV = InSourceMesh.GetVertexUV(SourceVID);
-			UVOverlay->InsertElement(VertexIndex, &VertexUV.X);
+
+			for (int32 ChannelIdx = 0; ChannelIdx < NumSourceUVChannels; ++ChannelIdx)
+			{
+				const FVector2f SourceUV = InSourceMesh.GetVertexUV(SourceVID, ChannelIdx);
+				SourceUVOverlays[ChannelIdx]->InsertElement(VertexIndex, &SourceUV.X);
+			}
 
 			for (const FName& WeightLayerName : WeightLayerNames)
 			{
@@ -95,7 +111,10 @@ FDynamicSubmesh::FDynamicSubmesh(const FMeshData& InSourceMesh, const TArray<int
 			0,
 			/* bUnsafe = */ bUnsafe))
 		{
-			UVOverlay->SetTriangle(TriangleIndex, Triangle);
+			for (Geometry::FDynamicMeshUVOverlay* Overlay : SourceUVOverlays)
+			{
+				Overlay->SetTriangle(TriangleIndex, Triangle);
+			}
 			BaseIDLayer->SetScalarValue(TriangleIndex, InSourceMesh.GetBaseID(SourceTriangleID));
 		}
 	}
@@ -217,6 +236,7 @@ bool FMeshView::Compare(const MeshPartition::FMeshView& InOther)
 	return VertexIDs == InOther.VertexIDs
 		&& VertexPositions == InOther.VertexPositions
 		&& TriangleIDs == InOther.TriangleIDs
+		&& VertexUVs == InOther.VertexUVs
 		&& AttributeWeightChannels.OrderIndependentCompareEqual(InOther.AttributeWeightChannels);
 }
 
@@ -230,6 +250,12 @@ void FMeshView::Build()
 		const bool bReadsVertexPos = EnumHasAnyFlags(ReadComponents, EMeshViewComponents::VertexPos);
 		const bool bNeedsDynamicSubmesh = EnumHasAnyFlags(ReadComponents | WriteComponents, EMeshViewComponents::DynamicSubmesh);
 		const bool bNeedsVertexAttributeWeight = EnumHasAnyFlags(ReadComponents | WriteComponents, EMeshViewComponents::VertexAttributeWeight);
+		const bool bNeedsVertexUVs = EnumHasAnyFlags(ReadComponents | WriteComponents, EMeshViewComponents::VertexUVs);
+		
+		if (bNeedsVertexUVs)
+		{
+			VertexUVs.SetNum(MeshInternal->GetNumSourceUVChannels());
+		}
 
 		// if the mesh view is reading from a dynamic submesh, it is more efficient to build other components while building the submesh
 		if (bNeedsDynamicSubmesh)
@@ -294,7 +320,15 @@ void FMeshView::Build()
 					// #todo: it may be a better idea to separate writebacks to the vertex positions into a separate buffer of pairs of (vid, pos) to allow sparse writes
 					if (bReadsVertexPos || bWritesVertexPos)
 					{
-						VertexPositions.EmplaceAt(ViewVertexIndex, Vertex);
+						VertexPositions.Emplace(Vertex);
+					}
+					
+					if (bNeedsVertexUVs)
+					{
+						for (int UVChannelIndex = 0; UVChannelIndex < MeshInternal->GetNumSourceUVChannels(); ++UVChannelIndex)
+						{
+							VertexUVs[UVChannelIndex].Emplace(MeshInternal->GetVertexUV(VertexID, UVChannelIndex));
+						}
 					}
 				}
 			}
@@ -357,10 +391,37 @@ float FMeshView::GetVertexAttributeWeight(FName InChannelName, int InVertexIndex
 	return (*WeightChannel)[InVertexIndex];
 }
 
+FVector2f FMeshView::GetVertexUV(int InVertexIndex, int InUVChannelIndex) const
+{
+	if (EnumHasAnyFlags(ReadComponents, EMeshViewComponents::DynamicSubmesh))
+	{
+		const int32 VertexID = VertexIDs[InVertexIndex];
+		const int32 SubmeshVID = Submesh.MapVertexToSubmesh(VertexID);
+		
+		const Geometry::FDynamicMeshUVOverlay* UVOverlay = Submesh.GetSubmesh().Attributes()->GetUVLayer(InUVChannelIndex); 
+		if (UVOverlay)
+		{
+			TArray<int> Elements;
+			int ElementID;
+			// return any element. Mesh Data does not support split attributes.
+			if (UVOverlay->FindAnyElementIDAtVertex(SubmeshVID, ElementID))
+			{
+				return UVOverlay->GetElement(ElementID);
+			}
+		}
+	}
+	else if (ensureMsgf(
+		EnumHasAnyFlags(ReadComponents, EMeshViewComponents::VertexUVs),
+		TEXT("Attempted to retrieve vertex uvs but mesh view components doesn't contain uv data")
+	))
+	{
+		return VertexUVs[InUVChannelIndex][InVertexIndex];
+	}
+	return {};
+}
+
 void FMeshView::SetVertexPos(int InVertexIndex, FVector3d InNewVertexPos)
 {
-	const int32 VertexID = VertexIDs[InVertexIndex];
-	
 	const bool bCanWriteVertexPos = EnumHasAnyFlags(WriteComponents, EMeshViewComponents::VertexPos);
 
 	if (!ensureMsgf(bCanWriteVertexPos, TEXT("MegaMesh Modifier attempted to write a vertex position without declaring it's intention to do so in it's modifier descriptor")))
@@ -376,11 +437,41 @@ void FMeshView::SetVertexPos(int InVertexIndex, FVector3d InNewVertexPos)
 	// Reflect any new vertex positions in the submesh immediately
 	if (EnumHasAnyFlags(ReadComponents, EMeshViewComponents::DynamicSubmesh))
 	{
+		const int32 VertexID = VertexIDs[InVertexIndex];
 		const int SubmeshVID = Submesh.MapVertexToSubmesh(VertexID);
 		Submesh.GetSubmesh().SetVertex(SubmeshVID, InNewVertexPos);
 	}
 
 	VertexPositions[InVertexIndex] = InNewVertexPos;
+}
+
+void FMeshView::SetVertexUV(int InVertexIndex, FVector2f InNewVertexUV, int InUVChannelIndex)
+{
+	const bool bCanWriteVertexUV = EnumHasAnyFlags(WriteComponents, EMeshViewComponents::VertexUVs);
+
+	if (!ensureMsgf(bCanWriteVertexUV, TEXT("MegaMesh Modifier attempted to write a vertex uv without declaring it's intention to do so in it's modifier descriptor")))
+	{
+		return;
+	}
+
+	// Reflect any new vertex positions in the submesh immediately
+	if (EnumHasAnyFlags(ReadComponents, EMeshViewComponents::DynamicSubmesh))
+	{
+		const int32 VertexID = VertexIDs[InVertexIndex];
+		const int SubmeshVID = Submesh.MapVertexToSubmesh(VertexID);
+		Geometry::FDynamicMeshUVOverlay* UVOverlay = Submesh.GetSubmesh().Attributes()->GetUVLayer(InUVChannelIndex); 
+		if (UVOverlay)
+		{
+			TArray<int> Elements;
+			UVOverlay->GetVertexElements(SubmeshVID, Elements);
+			for (int ElementID : Elements)
+			{
+				UVOverlay->SetElement(ElementID, InNewVertexUV);
+			}
+		}
+	}
+
+	VertexUVs[InUVChannelIndex][InVertexIndex] = InNewVertexUV;
 }
 
 void FMeshView::SetVertexAttributeWeight(FName InChannelName, int InVertexIndex, float InNewVertexWeight)
@@ -436,7 +527,24 @@ void FMeshView::Writeback()
 		const TArray<FName>& WeightLayerNames = MeshInternal->GetWeightLayerNames();
 		TMap<FName, Geometry::FDynamicMeshWeightAttribute*> SubmeshWeightLayers = Submesh.GetSubmeshWeightLayers();
 
-		Geometry::FDynamicMeshUVOverlay* UVs = DynamicMesh.Attributes()->PrimaryUV();
+		const int32 SubmeshNumUVLayers = FMath::Min(DynamicMesh.Attributes()->NumUVLayers(), MeshPartition::FMeshData::MAX_SOURCE_UV_CHANNELS);
+
+		// Grow the uvs on the internal mesh to accept the new uvs.
+		// #todo: should this be handled in the definition, or ahead of time by modifier instance infos?
+		if (EnumHasAnyFlags(WriteComponents, EMeshViewComponents::VertexUVs))
+		{
+			if (MeshInternal->GetNumSourceUVChannels() < SubmeshNumUVLayers)
+			{
+				MeshInternal->SetNumSourceUVChannels(SubmeshNumUVLayers);
+			}
+		}
+
+		TArray<Geometry::FDynamicMeshUVOverlay*> SubmeshUVOverlays;
+		SubmeshUVOverlays.Reserve(SubmeshNumUVLayers);
+		for (int32 ChannelIdx = 0; ChannelIdx < SubmeshNumUVLayers; ++ChannelIdx)
+		{
+			SubmeshUVOverlays.Add(DynamicMesh.Attributes()->GetUVLayer(ChannelIdx));
+		}
 
 		// It's possible that some modifiers do not respect the weight and polygroup layers.
 		// For polygroup layers, this is an error on the part of the modifier author as we lose the information about which base
@@ -494,13 +602,22 @@ void FMeshView::Writeback()
 			}
 			MeshInternal->SetBaseID(FinalTID, BaseID);
 
-			Geometry::FIndex3i ElementTri = UVs->GetTriangle(SubmeshTriangleIndex);
-			if (ElementTri.A != INDEX_NONE)
+			if (EnumHasAnyFlags(WriteComponents, EMeshViewComponents::VertexUVs))
 			{
-				for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
+				for (int32 ChannelIdx = 0; ChannelIdx < SubmeshUVOverlays.Num(); ++ChannelIdx)
 				{
-					const int VertexIndex = Triangle[TriangleVertexIndex];
-					MeshInternal->SetVertexUV(SubmeshToFinalVID[VertexIndex], UVs->GetElement(ElementTri[TriangleVertexIndex]));
+					Geometry::FDynamicMeshUVOverlay* SourceOverlay = SubmeshUVOverlays[ChannelIdx];
+					Geometry::FIndex3i ElementTri = SourceOverlay->GetTriangle(SubmeshTriangleIndex);
+
+					if (ElementTri.A != INDEX_NONE)
+					{
+						for (int TriangleVertexIndex = 0; TriangleVertexIndex < 3; ++TriangleVertexIndex)
+						{
+							const int FinalVertexIndex = FinalTriangle[TriangleVertexIndex];
+							const FVector2f SourceUV = SourceOverlay->GetElement(ElementTri[TriangleVertexIndex]);
+							MeshInternal->SetVertexUV(FinalVertexIndex, SourceUV, ChannelIdx);
+						}
+					}
 				}
 			}
 		}
@@ -557,6 +674,22 @@ void FMeshView::Writeback()
 			MeshInternal->SetWeightLayerValues(ChannelName, VertexIDs, Weights);
 		}
 	}
+
+	if (EnumHasAnyFlags(WriteComponents, EMeshViewComponents::VertexUVs) && !EnumHasAnyFlags(WriteComponents, EMeshViewComponents::DynamicSubmesh))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FMeshView::WritebackUVs);
+
+		for (int UVChannelIndex = 0; UVChannelIndex < VertexUVs.Num(); ++UVChannelIndex)
+		{
+			const TArray<FVector2f>& UVChannel = VertexUVs[UVChannelIndex];
+			for (int VertexIndex = 0; VertexIndex < VertexIDs.Num(); ++VertexIndex)
+			{
+				const int VertexID = VertexIDs[VertexIndex];
+				const FVector2f VertexUV = UVChannel[VertexIndex];
+				MeshInternal->SetVertexUV(VertexID, VertexUV, UVChannelIndex);
+			}
+		}
+	}
 }
 
 void FMeshView::Release()
@@ -565,6 +698,7 @@ void FMeshView::Release()
 	VertexIDs.Empty();
 	TriangleIDs.Empty();
 	VertexPositions.Empty();
+	VertexUVs.Empty();
 	AttributeWeightChannels.Empty();
 	TriangleIDsTouchingBounds.Empty();
 }
@@ -579,6 +713,11 @@ double FMeshView::GetMemoryUsageMB() const
 	uint64 ByteCount = Submesh.GetByteCount();
 	ByteCount += VertexIDs.GetAllocatedSize();
 	ByteCount += VertexPositions.GetAllocatedSize();
+	ByteCount += VertexUVs.GetAllocatedSize();
+	for (const TArray<FVector2f>& UVs : VertexUVs)
+	{
+		ByteCount += UVs.GetAllocatedSize();
+	}
 	ByteCount += TriangleIDs.GetAllocatedSize();
 	ByteCount += TriangleIDsTouchingBounds.GetAllocatedSize();
 	for (const TPair<FName, TArray<float>>& Pair : AttributeWeightChannels)

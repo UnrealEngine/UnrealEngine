@@ -27,7 +27,10 @@ enum class EMeshViewComponents : int32
 	DynamicSubmesh 	= (1 << 1),
 
 	/** Reads or writes the vertex attributes of the internal mesh. */
-	VertexAttributeWeight 	= (1 << 2)
+	VertexAttributeWeight 	= (1 << 2),
+
+	/** Reads or writes to the vertex uv sets. */
+	VertexUVs = (1 << 3)
 };
 
 ENUM_CLASS_FLAGS(EMeshViewComponents);
@@ -111,11 +114,15 @@ public:
 	/** Returns the weight of the vertex attribute for the requested channel. */
 	MESHPARTITIONEDITOR_API float GetVertexAttributeWeight(FName InChannelName, int InVertexIndex) const;
 
+	MESHPARTITIONEDITOR_API FVector2f GetVertexUV(int InVertexIndex, int InUVChannelIndex) const;
+
 	/** Sets the vertex position in the base mesh for a given vertex index. */
 	MESHPARTITIONEDITOR_API void SetVertexPos(int InVertexIndex, FVector3d InNewVertexPos);
 
 	/** Sets the weight of the vertex attribute for the requested channel. */
 	MESHPARTITIONEDITOR_API void SetVertexAttributeWeight(FName InChannelName, int InVertexIndex, float InNewVertexWeight);
+
+	MESHPARTITIONEDITOR_API void SetVertexUV(int InVertexIndex, FVector2f InNewVertexUV, int InUVChannelIndex);
 
 	int VertexCount() const
 	{
@@ -207,6 +214,7 @@ private:
 
 	/** Cache vertex positions for deferred writeback */
 	TArray<FVector3d> VertexPositions;
+	TArray<TArray<FVector2f>> VertexUVs;
 
 	/** View of triangle ids of the source mesh which overlap the view bounds */
 	TArray<int> TriangleIDs;

@@ -516,7 +516,7 @@ void ConvertToMeshPartitionMesh(const FHalfEdgeMesh& HalfEdgeMesh, const FDynami
 			FVector2f UV;
 			SourceUVOverlay->GetElement(EID, UV);
 
-			OutputMesh.SetVertexUV(DestVID++, UV);
+			OutputMesh.SetVertexUV(DestVID++, UV, UVLayer);
 		}
 
 		TArray<FIndex2i> VertexUVIndices;
@@ -619,7 +619,7 @@ void ConvertToMeshPartitionMesh(const FHalfEdgeMesh& HalfEdgeMesh, const FDynami
 					SourceUVOverlay->GetElement(BaseTri[2], UV);
 					Weighted += UV * Vertex.Barycentric[2];
 
-					OutputMesh.SetVertexUV(DestVID, Weighted);
+					OutputMesh.SetVertexUV(DestVID, Weighted, UVLayer);
 					VertexUVIndices[VID][Side] = DestVID++;
 				}
 				TargetUVTri[j] = VertexUVIndices[VID][Side];

@@ -215,12 +215,19 @@ namespace UE::MeshPartition::BuildHelpers
 	{
 		void TransferVertexAttributes(TConstArrayView<int32> InTargetToSourceVertexIDs, const MeshPartition::FMeshData& InSourceMesh, MeshPartition::FMeshData& OutTargetMesh, const bool bTransferNormals)
 		{
+			OutTargetMesh.SetNumSourceUVChannels(InSourceMesh.GetNumSourceUVChannels());
+
 			ParallelFor(InTargetToSourceVertexIDs.Num(), [&](int VertexID)
 			{
 				int SourceVertexID = InTargetToSourceVertexIDs[VertexID];
 
-				const FVector2f VertexUVs = InSourceMesh.GetVertexUV(SourceVertexID);
-				OutTargetMesh.SetVertexUV(VertexID, VertexUVs);
+				OutTargetMesh.SetChannelUV(VertexID, InSourceMesh.GetChannelUV(SourceVertexID));
+
+				for (int32 UVChannelIndex = 0; UVChannelIndex < InSourceMesh.GetNumSourceUVChannels(); ++UVChannelIndex)
+				{
+					const FVector2f VertexUVs = InSourceMesh.GetVertexUV(SourceVertexID, UVChannelIndex);
+					OutTargetMesh.SetVertexUV(VertexID, VertexUVs, UVChannelIndex);
+				}
 
 				if (bTransferNormals)
 				{
