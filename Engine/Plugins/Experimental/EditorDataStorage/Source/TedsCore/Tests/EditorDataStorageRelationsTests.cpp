@@ -2400,7 +2400,7 @@ namespace UE::Editor::DataStorage::Tests
 
 		Describe("Exclusivity -- bExclusiveSubject", [this]()
 		{
-			It("Exclusive Subject rejects second Object for same Subject", [this]()
+			It("Exclusive Subject rejects second Subject for same Object", [this]()
 			{
 				FRelationRegistrationParams Params;
 				Params.Name = TEXT("TestRel_ExclSubj");
@@ -2408,18 +2408,19 @@ namespace UE::Editor::DataStorage::Tests
 				RelationTypeHandle Type = TedsInterface->RegisterRelationType(Params);
 				RegisteredRelationTypes.Add(Type);
 
-				RowHandle Subject = CreateTestRow();
-				RowHandle Object1 = CreateTestRow();
-				RowHandle Object2 = CreateTestRow();
+				RowHandle Subject1 = CreateTestRow();
+				RowHandle Subject2 = CreateTestRow();
+				RowHandle Object = CreateTestRow();
 
-				RowHandle Rel1 = TedsInterface->CreateRelation(Type, Subject, Object1);
+				RowHandle Rel1 = TedsInterface->CreateRelation(Type, Subject1, Object);
 				TestNotEqual("First relation created", Rel1, InvalidRowHandle);
 
-				// Second relation with same Subject should be rejected
-				RowHandle Rel2 = TedsInterface->CreateRelation(Type, Subject, Object2);
-				TArray<RowHandle> Objects;
-				TedsInterface->GetRelationObjects(Type, Subject, Objects);
-				TestEqual("Subject has at most one object", Objects.Num(), 1);
+				// Second relation with same Object should be rejected:
+				// Subject.bExclusive means an Object may have at most one Subject.
+				RowHandle Rel2 = TedsInterface->CreateRelation(Type, Subject2, Object);
+				TArray<RowHandle> Subjects;
+				TedsInterface->GetRelationSubjects(Type, Object, Subjects);
+				TestEqual("Object has at most one subject", Subjects.Num(), 1);
 			});
 		});
 

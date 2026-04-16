@@ -1389,8 +1389,17 @@ UE::Editor::DataStorage::RowHandle UEditorDataStorage::CreateRelation(
 	{
 		if (Traits->Subject.bExclusive)
 		{
-			// bExclusive on Subject means this Subject may have at most one Object across all relations
-			// of this type. Reject if the Subject already has ANY Object, not just the specific pair.
+			// Subject.bExclusive: for a given Object, at most one Subject can exist.
+			// Reject if this Object already has a Subject for this relation type.
+			if (HasRelationSubject(Type, Object))
+			{
+				return InvalidRowHandle;
+			}
+		}
+		if (Traits->Object.bExclusive)
+		{
+			// Object.bExclusive: for a given Subject, at most one Object can exist.
+			// Reject if this Subject already has an Object for this relation type.
 			if (HasRelationObject(Type, Subject))
 			{
 				return InvalidRowHandle;
