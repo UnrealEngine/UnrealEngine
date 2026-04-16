@@ -993,6 +993,10 @@ namespace UnrealBuildTool
 						Arguments.Add("-mcpu=neoverse-512tvb+bf16+rng+crypto");
 						Arguments.Add("-mtune=neoverse-v1");
 						break;
+
+					case Arm64TargetCpuType.Graviton4:
+						Arguments.Add("-mcpu=neoverse-v2+crypto");
+						break;
 				}
 			}
 		}
