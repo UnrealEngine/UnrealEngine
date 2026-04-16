@@ -43,6 +43,9 @@ public:
 	// Convert a direction/velocity vector from world space into simulation space.
 	FVector ConvertWorldVectorToSimSpace(const FVector& WorldVector) const;
 
+	// Convert a transform from world space into simulation space (rotation + translation, no scale).
+	FTransform ConvertWorldSpaceTransformToSimSpace(const FTransform& WorldSpaceTransform) const;
+
 private:
 
 	// Called when the component/simulation TMs have been updated
@@ -123,6 +126,15 @@ inline FVector FRigDynamicsSimulationSpaceState::ConvertWorldVectorToSimSpace(
 	const FVector& WorldVector) const
 {
 	return SimulationSpaceTM.InverseTransformVectorNoScale(WorldVector);
+}
+
+//======================================================================================================================
+inline FTransform FRigDynamicsSimulationSpaceState::ConvertWorldSpaceTransformToSimSpace(
+	const FTransform& WorldSpaceTransform) const
+{
+	FTransform Result = WorldSpaceTransform * SimulationSpaceTM.Inverse();
+	Result.SetScale3D(FVector::OneVector);
+	return Result;
 }
 
 #undef UE_API
