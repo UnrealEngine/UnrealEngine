@@ -117,6 +117,7 @@
 #include "Nodes/CONodeRemoveMesh.h"
 #include "Nodes/CONodeSkeletalMeshBreak.h"
 #include "Nodes/CONodeMutableSkeletalMeshMake.h"
+#include "Nodes/CONodeMutableSkeletalMeshMerge.h"
 #include "Nodes/CONodeTransformWithBone.h"
 #include "Nodes/CONodeTransformInMesh.h"
 #include "Nodes/CONodeSwitch.h"
@@ -648,6 +649,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshBreak>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMake>(),
 			ContextMenuBuilder.CreateTemplateNode<UCONodeSkeletalMeshMake>(),
+			// ContextMenuBuilder.CreateTemplateNode<UCONodeMutableSkeletalMeshMerge>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(ExperimentalTemplateNodes, ContextMenuBuilder, NC_Experimental, 2, Filter);
