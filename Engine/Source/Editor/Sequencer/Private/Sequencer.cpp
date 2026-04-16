@@ -11737,15 +11737,15 @@ void FSequencer::BindCommands()
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleShowTransportControl,
-		FExecuteAction::CreateLambda( [this]{ Settings->SetShowTransportControls( !Settings->ShouldShowTransportControls() ); } ),
+		FExecuteAction::CreateLambda( [this]{ SequencerWidget->ToggleTransportControlsVisible(); } ),
 		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda( [this]{ return Settings->ShouldShowTransportControls(); } ) );
+		FIsActionChecked::CreateLambda( [this]{ return SequencerWidget->IsTransportControlsVisible(); } ) );
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleTransportControlsPoppedOut,
 		FExecuteAction::CreateLambda( [this]{ SequencerWidget->ToggleTransportControlsPoppedOut(); } ),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda( [this]{ return SequencerWidget->IsTransportControlsPoppedOut(); } ) );
+		FCanExecuteAction::CreateLambda( [this]{ return Settings->ShouldShowTransportControls(); } ),
+		FIsActionChecked::CreateLambda( [this]{ return Settings->ShouldRestoreTransportControlsPoppedOut(); } ) );
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleShowRangeSlider,

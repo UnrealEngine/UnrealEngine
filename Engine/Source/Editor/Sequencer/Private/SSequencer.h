@@ -696,6 +696,10 @@ public:
 	virtual void EnablePendingFocusOnHovering(const bool InEnabled) override;
 	
 	TSharedPtr<FSequencerFilterBar> GetFilterBar() const;
+	
+	bool IsTransportControlsVisible() const;
+	void SetTransportControlsVisible(const bool bInVisible);
+	void ToggleTransportControlsVisible();
 
 	bool IsTransportControlsPoppedOut() const;
 	void SetTransportControlsPoppedOut(const bool bInPoppedOut);
