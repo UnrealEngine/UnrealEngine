@@ -34,7 +34,6 @@ namespace PCGUtils
 		int32 PrepareDataFrameCount = 0;
 		TOptional<uint64> OutputCPUMemorySize;
 		TOptional<uint64> OutputGPUMemorySize;
-		TOptional<double> GPUTime;
 
 		double PrepareDataWallTime() const { return PrepareDataEndTime - PrepareDataStartTime; }
 		double ExecutionWallTime() const { return ExecutionEndTime - ExecutionStartTime; }

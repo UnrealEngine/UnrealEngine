@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RHIDefinitions.h"
 #include "ComputeGraphInstance.generated.h"
 
 #define UE_API COMPUTEFRAMEWORK_API
@@ -11,10 +10,6 @@
 class FSceneInterface;
 class UComputeDataProvider;
 class UComputeGraph;
-
-#if HAS_GPU_STATS
-namespace UE::RHI::GPUProfiler { struct FGPUStat; }
-#endif
 
 /** 
  * Class to store a set of data provider bindings for UComputeGraph and to
@@ -57,18 +52,7 @@ public:
 	int GetNumDataProviders() const { return DataProviders.Num(); }
 
 	/** Enqueue the ComputeGraph work. */
-	UE_API bool EnqueueWork(
-		UComputeGraph* InComputeGraph,
-		FSceneInterface const* InScene,
-		FName InExecutionGroupName,
-		FName InOwnerName,
-		FSimpleDelegate InFallbackDelegate,
-		UObject* InOwnerPointer = nullptr,
-		uint8 InGraphSortPriorityOffset = 0
-#if HAS_GPU_STATS
-		, TArray<UE::RHI::GPUProfiler::FGPUStat*> InKernelGPUStats = {}
-#endif
-	);
+	UE_API bool EnqueueWork(UComputeGraph* InComputeGraph, FSceneInterface const* InScene, FName InExecutionGroupName, FName InOwnerName, FSimpleDelegate InFallbackDelegate, UObject* InOwnerPointer = nullptr, uint8 InGraphSortPriorityOffset = 0);
 
 	void SetRenderCapturesEnabled(bool bInEnable) { bEnableRenderCaptures = bInEnable; }
 

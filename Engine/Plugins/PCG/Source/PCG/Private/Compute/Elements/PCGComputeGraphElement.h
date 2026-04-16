@@ -16,10 +16,6 @@
 
 class UPCGComputeDataProvider;
 
-#if HAS_GPU_STATS
-namespace UE::RHI::GPUProfiler { struct FGPUStat; }
-#endif
-
 UENUM()
 enum class EPCGComputeGraphExecutionPhase : uint8
 {
@@ -35,8 +31,6 @@ enum class EPCGComputeGraphExecutionPhase : uint8
 	WaitForExecutionComplete,
 	PostExecute,
 	DebugAndInspection,
-	/** Wait for per-kernel GPU timing results to arrive via async callbacks (editor only, requires HAS_GPU_STATS). */
-	WaitForPerformanceData,
 	Done,
 };
 
@@ -99,11 +93,6 @@ public:
 
 	using FDebugDataPrepareAction = TFunction<bool(FPCGComputeGraphContext*)>;
 	TArray<FDebugDataPrepareAction> DebugDataPrepareActions;
-
-#if WITH_EDITOR && HAS_GPU_STATS
-	/** Per-kernel GPU stat objects that receive timing callbacks from the end-of-pipe thread. Only used in editor builds where WaitForPerformanceData keeps the context alive until all results arrive. */
-	TArray<TUniquePtr<UE::RHI::GPUProfiler::FGPUStat>> GPUStats;
-#endif
 };
 
 /** Executes a CF graph. Created by the compiler when collapsing GPU nodes rather than by a settings/node. */

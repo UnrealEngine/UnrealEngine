@@ -46,18 +46,7 @@ void FComputeGraphInstance::DestroyDataProviders()
 	DataProviders.Reset();
 }
 
-bool FComputeGraphInstance::EnqueueWork(
-	UComputeGraph* InComputeGraph,
-	FSceneInterface const* InScene,
-	FName InExecutionGroupName,
-	FName InOwnerName,
-	FSimpleDelegate InFallbackDelegate,
-	UObject* InOwnerPointer,
-	uint8 InGraphSortPriorityOffset
-#if HAS_GPU_STATS
-	, TArray<UE::RHI::GPUProfiler::FGPUStat*> InKernelGPUStats
-#endif
-	)
+bool FComputeGraphInstance::EnqueueWork(UComputeGraph* InComputeGraph, FSceneInterface const* InScene, FName InExecutionGroupName, FName InOwnerName, FSimpleDelegate InFallbackDelegate, UObject* InOwnerPointer, uint8 InGraphSortPriorityOffset)
 {
 	if (InComputeGraph == nullptr || InScene == nullptr)
 	{
@@ -103,18 +92,10 @@ bool FComputeGraphInstance::EnqueueWork(
 	}
 
 	ENQUEUE_RENDER_COMMAND(ComputeFrameworkEnqueueExecutionCommand)(
-		[ComputeGraphWorker, InExecutionGroupName, InOwnerName, SortPriority = InGraphSortPriorityOffset + GraphSortPriority, GraphRenderProxy, MovedDataProviderRenderProxies = MoveTemp(DataProviderRenderProxies), InFallbackDelegate, InOwnerPointer, bEnableRenderCaptures=this->bEnableRenderCaptures
-#if HAS_GPU_STATS
-		, MovedKernelGPUStats = MoveTemp(InKernelGPUStats)
-#endif
-		](FRHICommandListImmediate& RHICmdList)
+		[ComputeGraphWorker, InExecutionGroupName, InOwnerName, SortPriority = InGraphSortPriorityOffset + GraphSortPriority, GraphRenderProxy, MovedDataProviderRenderProxies = MoveTemp(DataProviderRenderProxies), InFallbackDelegate, InOwnerPointer, bEnableRenderCaptures=this->bEnableRenderCaptures](FRHICommandListImmediate& RHICmdList)
 		{
 			// Compute graph scheduler will take ownership of the provider proxies.
-			ComputeGraphWorker->Enqueue(InExecutionGroupName, InOwnerName, SortPriority, GraphRenderProxy, MovedDataProviderRenderProxies, InFallbackDelegate, bEnableRenderCaptures
-#if HAS_GPU_STATS
-				, MovedKernelGPUStats
-#endif
-				, InOwnerPointer);
+			ComputeGraphWorker->Enqueue(InExecutionGroupName, InOwnerName, SortPriority, GraphRenderProxy, MovedDataProviderRenderProxies, InFallbackDelegate, bEnableRenderCaptures, InOwnerPointer);
 		});
 
 	return true;

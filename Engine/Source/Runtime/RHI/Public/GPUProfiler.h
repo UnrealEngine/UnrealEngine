@@ -516,17 +516,11 @@ namespace UE::RHI::GPUProfiler
 	#endif
 
 	public:
-		bool bEmitToEngineStats = true;
-
 		FGPUStat(TCHAR const* StatName, TCHAR const* DisplayName, FRHIDrawStatsCategory const* DrawStatsCategory)
 			: StatName         (StatName)
 			, DisplayName      (DisplayName)
 			, DrawStatsCategory(DrawStatsCategory)
 		{}
-
-		virtual ~FGPUStat() = default;
-
-		virtual void OnTimingResults(FQueue Queue, double BusyMs, double IdleMs, double WaitMs) {}
 
 	#if STATS
 		TStatId GetStatId(FQueue Queue, EType Type);

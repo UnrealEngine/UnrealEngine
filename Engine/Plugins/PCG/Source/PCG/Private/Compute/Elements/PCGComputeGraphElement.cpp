@@ -23,10 +23,6 @@
 #include "ComputeWorkerInterface.h"
 #include "ComputeFramework/ComputeFramework.h"
 #include "ComputeFramework/ComputeKernelCompileResult.h"
-#if WITH_EDITOR && HAS_GPU_STATS
-#include "GPUProfiler.h"
-#endif
-#include "Containers/Ticker.h"
 #include "Engine/World.h"
 #include "Logging/LogVerbosity.h"
 #include "UObject/GCObject.h"
@@ -38,27 +34,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeGraphElement)
 
 #define LOCTEXT_NAMESPACE "PCGComputeGraphElement"
-
-#if WITH_EDITOR && HAS_GPU_STATS
-/** GPU stat subclass for PCG kernel timing. Receives results on the end-of-pipe thread and signals the game thread via an atomic. */
-struct FPCGGPUStat : public UE::RHI::GPUProfiler::FGPUStat
-{
-	FPCGGPUStat()
-		: FGPUStat(TEXT("PCGKernel"), TEXT("PCG Kernel"), nullptr)
-	{
-		bEmitToEngineStats = false;
-	}
-
-	virtual void OnTimingResults(UE::RHI::GPUProfiler::FQueue /*Queue*/, double BusyMs, double /*IdleMs*/, double /*WaitMs*/) override
-	{
-		ResultBusyMs = BusyMs;
-		bResultReceived.store(true, std::memory_order_release);
-	}
-
-	double ResultBusyMs = 0.0;
-	std::atomic<bool> bResultReceived { false };
-};
-#endif // WITH_EDITOR && HAS_GPU_STATS
 
 namespace PCGComputeGraphElementHelpers
 {
@@ -88,45 +63,6 @@ namespace PCGComputeGraphElementHelpers
 
 		return nullptr;
 	}
-
-#if WITH_EDITOR && HAS_GPU_STATS
-	/** Moves GPU stats out of the caller's array and keeps them alive on a game-thread ticker until
-	 *  all async timing callbacks have fired. Used when the owning context is about to be destroyed
-	 *  (abort or repeated dispatch) while the GPU profiler may still hold raw pointers to the stat objects. */
-	static void KeepGPUStatsAlive(TArray<TUniquePtr<UE::RHI::GPUProfiler::FGPUStat>> InStats)
-	{
-		if (InStats.IsEmpty())
-		{
-			return;
-		}
-
-		TSharedPtr<TArray<TUniquePtr<UE::RHI::GPUProfiler::FGPUStat>>> LiveStats = MakeShared<TArray<TUniquePtr<UE::RHI::GPUProfiler::FGPUStat>>>(MoveTemp(InStats));
-		const double StartTime = FPlatformTime::Seconds();
-
-		FTSTicker::GetCoreTicker().AddTicker(TEXT("PCGGPUStatLifeRaft"), 0.0f, [LiveStats, StartTime](float) -> bool
-		{
-			constexpr double TimeoutSeconds = 10.0; // Arbitrary value
-			if (FPlatformTime::Seconds() - StartTime > TimeoutSeconds)
-			{
-				UE_LOG(LogPCG, Warning, TEXT("PCGGPUStatLifeRaft: GPU stat callbacks did not fire within %.0fs -- releasing stats."), TimeoutSeconds);
-				return false;
-			}
-
-			for (const TUniquePtr<UE::RHI::GPUProfiler::FGPUStat>& StatBase : *LiveStats)
-			{
-				const FPCGGPUStat* Stat = static_cast<const FPCGGPUStat*>(StatBase.Get());
-				if (!Stat->bResultReceived.load(std::memory_order_acquire))
-				{
-					// Keep ticking -- not all callbacks have fired yet.
-					return true;
-				}
-			}
-
-			// All callbacks received; LiveStats ref drops and stats are freed safely.
-			return false;
-		});
-	}
-#endif // WITH_EDITOR && HAS_GPU_STATS
 }
 
 #if WITH_EDITOR
@@ -672,23 +608,6 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ScheduleComputeGraph);
 
-#if WITH_EDITOR && HAS_GPU_STATS
-		// If this is a repeated dispatch (ShouldRepeatDispatch), life-raft any still-pending stats from the previous round before discarding them -- the GPU profiler may still hold raw pointers to them.
-		PCGComputeGraphElementHelpers::KeepGPUStatsAlive(MoveTemp(Context->GPUStats));
-
-		// Create one GPU stat per kernel to capture per-kernel timing from the end-of-pipe thread. Only done in editor builds where WaitForPerformanceData keeps the context alive until all callbacks fire.
-		Context->GPUStats.Reset();
-		const int32 NumKernels = Context->ComputeGraph->GetNumKernels();
-		Context->GPUStats.Reserve(NumKernels);
-		TArray<UE::RHI::GPUProfiler::FGPUStat*> KernelGPUStats;
-		KernelGPUStats.Reserve(NumKernels);
-		for (int32 KernelIndex = 0; KernelIndex < NumKernels; ++KernelIndex)
-		{
-			Context->GPUStats.Add(MakeUnique<FPCGGPUStat>());
-			KernelGPUStats.Add(Context->GPUStats.Last().Get());
-		}
-#endif // WITH_EDITOR && HAS_GPU_STATS
-
 		const bool bGraphEnqueued = Context->ComputeGraphInstance->EnqueueWork(
 			Context->ComputeGraph.Get(),
 			Scene,
@@ -709,9 +628,6 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 				Context->bGraphSubmitFailed = true;
 			}),
 			/*InOwnerPointer=*/Context->DataBinding // Use data binding as owner UObject as binding is created per-execution, and owner is needed if we abort the work.
-#if WITH_EDITOR && HAS_GPU_STATS
-			, /*InGraphSortPriorityOffset=*/0, KernelGPUStats
-#endif
 		);
 
 		if (!bGraphEnqueued)
@@ -838,36 +754,9 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		ExecuteDebugDraw(Context);
 		StoreDataForInspection(Context);
 
-#if WITH_EDITOR && HAS_GPU_STATS
-		Context->ExecutionSubPhase = Context->GPUStats.IsEmpty() ? EPCGComputeGraphExecutionPhase::Done : EPCGComputeGraphExecutionPhase::WaitForPerformanceData;
-#else
 		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
 #endif
-#endif // WITH_EDITOR
 	}
-#if WITH_EDITOR && HAS_GPU_STATS
-	case EPCGComputeGraphExecutionPhase::WaitForPerformanceData:
-	{
-		bool bAllStatsComplete = true;
-		for (const TUniquePtr<UE::RHI::GPUProfiler::FGPUStat>& StatBase : Context->GPUStats)
-		{
-			const FPCGGPUStat* Stat = static_cast<const FPCGGPUStat*>(StatBase.Get());
-			if (!Stat->bResultReceived.load(std::memory_order_acquire))
-			{
-				bAllStatsComplete = false;
-				break;
-			}
-		}
-
-		if (!bAllStatsComplete)
-		{
-			SleepUntilNextFrame();
-			return false;
-		}
-
-		Context->ExecutionSubPhase = EPCGComputeGraphExecutionPhase::Done;
-	}
-#endif // WITH_EDITOR && HAS_GPU_STATS
 	}
 
 	return true;
@@ -886,43 +775,19 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 
 	if (Context->bExecutionSuccess)
 	{
-		IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
-		const TArray<TSoftObjectPtr<const UPCGNode>>& KernelToNode = Context->DataBinding->GetComputeGraph()->KernelToNode;
-
-		// Accumulate per-node timers across all kernels. A single PCG node can emit multiple compute kernels; GPU time is summed so the profiler shows the full cost rather than just the first kernel's.
-		TMap<const UPCGNode*, PCGUtils::FCallTime> NodeTimers;
-		NodeTimers.Reserve(KernelToNode.Num());
-		for (int32 KernelIndex = 0; KernelIndex < KernelToNode.Num(); ++KernelIndex)
+		for (TSoftObjectPtr<const UPCGNode> NodePtr : Context->DataBinding->GetComputeGraph()->KernelToNode)
 		{
-			const UPCGNode* Node = KernelToNode[KernelIndex].Get();
-			if (!Node)
+			const UPCGNode* Node = NodePtr.Get();
+			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
+			if (ExecutionSource && Stack && Node)
 			{
-				continue;
-			}
-
-			PCGUtils::FCallTime& Timer = NodeTimers.FindOrAdd(Node);
-
-			if (const uint64* MemSize = Context->NodeOutputMemorySizes.Find(TObjectKey<const UPCGNode>(Node)))
-			{
-				Timer.OutputGPUMemorySize = *MemSize;
-			}
-
-#if WITH_EDITOR && HAS_GPU_STATS
-			if (Context->GPUStats.IsValidIndex(KernelIndex))
-			{
-				const FPCGGPUStat* Stat = static_cast<const FPCGGPUStat*>(Context->GPUStats[KernelIndex].Get());
-				if (Stat && Stat->bResultReceived.load(std::memory_order_acquire))
+				// Update profiling stats.
+				PCGUtils::FCallTime Timer;
+				if (const uint64* MemSize = Context->NodeOutputMemorySizes.Find(TObjectKey<const UPCGNode>(Node)))
 				{
-					Timer.GPUTime = Timer.GPUTime.Get(0.0) + Stat->ResultBusyMs / 1000.0;
+					Timer.OutputGPUMemorySize = *MemSize;
 				}
-			}
-#endif
-		}
 
-		if (ExecutionSource && Stack)
-		{
-			for (auto& [Node, Timer] : NodeTimers)
-			{
 				ExecutionSource->GetExecutionState().GetInspection().NotifyNodeExecuted(Node, Stack, &Timer, /*bUsedCache*/false);
 			}
 		}
@@ -934,11 +799,6 @@ void FPCGComputeGraphElement::AbortInternal(FPCGContext* InContext) const
 {
 	if (FPCGComputeGraphContext* Context = static_cast<FPCGComputeGraphContext*>(InContext))
 	{
-#if WITH_EDITOR && HAS_GPU_STATS
-		// Move stats to a life-raft ticker before the context is destroyed. The ticker holds them alive until the GPU profiler has finished firing callbacks, then releases them.
-		PCGComputeGraphElementHelpers::KeepGPUStatsAlive(MoveTemp(Context->GPUStats));
-#endif // WITH_EDITOR && HAS_GPU_STATS
-
 		FSceneInterface* ComputeScene = PCGComputeGraphElementHelpers::GetSceneForCompute(InContext);
 		if (Context->ComputeGraphInstance && Context->DataBinding && ComputeScene)
 		{
