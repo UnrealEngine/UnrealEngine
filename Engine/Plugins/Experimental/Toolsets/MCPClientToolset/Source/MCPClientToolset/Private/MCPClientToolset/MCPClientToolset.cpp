@@ -197,6 +197,11 @@ FString FMCPClientToolset::GetToolsetVersion() const
 	return ServerVersion.IsEmpty() ? TEXT("1.0") : ServerVersion;
 }
 
+FString FMCPClientToolset::GetToolsetDescription() const
+{
+	return Config.Description;
+}
+
 FString FMCPClientToolset::GetToolsetJsonSchema() const
 {
 	return CachedSchemaJson;
