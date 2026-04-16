@@ -17,6 +17,7 @@
 #include "WorldPartition/DataLayer/DataLayerInstanceProviderInterface.h"
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #if WITH_EDITOR
+#include "WorldPartition/WorldPartitionSubsystem.h"
 #include "CookPackageSplitter.h"
 #include "Misc/HierarchicalLogArchive.h"
 #endif
@@ -166,10 +167,17 @@ public:
 	ENGINE_API FWorldPartitionStreamingContext();
 	bool IsValid() const { return bIsValid; }
 	ENGINE_API EDataLayerRuntimeState GetDataLayerEffectiveRuntimeState(FName DataLayerName) const;
+#if WITH_EDITOR
+	const FDynamicLoadingRangeScales& GetDynamicLoadingRangeScales() const { return DynamicLoadingRangeScales; }
+#endif // WITH_EDITOR
 
 private:
 	ENGINE_API FWorldPartitionStreamingContext(const UWorld* InWorld);
-	ENGINE_API FWorldPartitionStreamingContext(EWorldPartitionDataLayersLogicOperator InDataLayersLogicOperator, const FWorldDataLayersEffectiveStates& InDataLayerEffectiveStates, int32 InUpdateStreamingStateEpoch);
+	ENGINE_API FWorldPartitionStreamingContext(EWorldPartitionDataLayersLogicOperator InDataLayersLogicOperator, const FWorldDataLayersEffectiveStates& InDataLayerEffectiveStates, int32 InUpdateStreamingStateEpoch
+#if WITH_EDITOR
+		, const FDynamicLoadingRangeScales& InDynamicLoadingRangeScales = {}
+#endif // WITH_EDITOR
+	);
 
 	int32 GetResolvingDataLayersRuntimeStateEpoch() const { check(IsValid()); return DataLayerEffectiveStates->GetUpdateEpoch(); }
 	int32 GetUpdateStreamingStateEpoch() const { check(IsValid()); return UpdateStreamingStateEpoch; }
@@ -179,6 +187,9 @@ private:
 	EWorldPartitionDataLayersLogicOperator DataLayersLogicOperator;
 	const FWorldDataLayersEffectiveStates* DataLayerEffectiveStates;
 	int32 UpdateStreamingStateEpoch;
+#if WITH_EDITOR
+	FDynamicLoadingRangeScales DynamicLoadingRangeScales;
+#endif // WITH_EDITOR
 
 	friend class UWorldPartitionStreamingPolicy;
 	friend class UWorldPartitionRuntimeCell;

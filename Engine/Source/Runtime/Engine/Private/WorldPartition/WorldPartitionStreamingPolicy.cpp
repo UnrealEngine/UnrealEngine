@@ -397,7 +397,11 @@ void UWorldPartitionStreamingPolicy::UpdateStreamingStateInternal(const FUpdateS
 	check(InParams.FrameAnalysePerformanceCells.IsEmpty());
 	check(OutTargetState.IsEmpty());
 
-	FWorldPartitionStreamingContext Context(InParams.DataLayersLogicOperator, InParams.GetWorldDataLayersEffectiveStates(), InParams.PolicyUpdateStreamingStateEpoch);
+	FWorldPartitionStreamingContext Context(InParams.DataLayersLogicOperator, InParams.GetWorldDataLayersEffectiveStates(), InParams.PolicyUpdateStreamingStateEpoch
+#if WITH_EDITOR
+		, InParams.DynamicLoadingRangeScales
+#endif // WITH_EDITOR
+	);
 
 	ON_SCOPE_EXIT
 	{
@@ -1305,6 +1309,14 @@ UWorldPartitionStreamingPolicy::FUpdateStreamingStateParams::FUpdateStreamingSta
 	, FrameActivateCells(InPolicy->FrameActivateCells)
 	, FrameLoadCells(InPolicy->FrameLoadCells)
 	, FrameAnalysePerformanceCells(InPolicy->FrameAnalysePerformanceCells)
+#if WITH_EDITOR
+	, DynamicLoadingRangeScales(
+		[InPolicy]()
+		{
+			const UWorldPartitionSubsystem* Subsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(InPolicy->GetWorld());
+			return (Subsystem) ? Subsystem->GetDynamicLoadingRangeScales() : FDynamicLoadingRangeScales{};
+		}())
+#endif // WITH_EDITOR
 	, WorldDataLayersEffectiveStatesRef(FWorldDataLayersEffectiveStatesAccessor::Get(InPolicy->GetOuterUWorldPartition()->GetTypedOuter<UWorld>()->GetWorldDataLayers()))
 {
 	check(IsInGameThread());

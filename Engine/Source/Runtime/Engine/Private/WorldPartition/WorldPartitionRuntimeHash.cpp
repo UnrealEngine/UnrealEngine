@@ -18,6 +18,7 @@
 #if WITH_EDITOR
 #include "WorldPartition/Cook/WorldPartitionCookPackage.h"
 #include "WorldPartition/Cook/WorldPartitionCookPackageContextInterface.h"
+#include "WorldPartition/WorldPartitionSubsystem.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectIterator.h"
 #endif
@@ -800,15 +801,33 @@ FWorldPartitionStreamingContext::FWorldPartitionStreamingContext()
 {}
 
 FWorldPartitionStreamingContext::FWorldPartitionStreamingContext(const UWorld* InWorld)
-	: FWorldPartitionStreamingContext(InWorld->GetWorldPartition()->GetDataLayersLogicOperator(), FWorldDataLayersEffectiveStatesAccessor::Get(InWorld->GetWorldDataLayers()), InWorld->GetWorldPartition()->GetUpdateStreamingStateEpoch())
+	: FWorldPartitionStreamingContext(InWorld->GetWorldPartition()->GetDataLayersLogicOperator(), FWorldDataLayersEffectiveStatesAccessor::Get(InWorld->GetWorldDataLayers()), InWorld->GetWorldPartition()->GetUpdateStreamingStateEpoch()
+#if WITH_EDITOR
+		, [InWorld]()
+		{
+			if (const UWorldPartitionSubsystem* Subsystem = UWorld::GetSubsystem<UWorldPartitionSubsystem>(InWorld))
+			{
+				return Subsystem->GetDynamicLoadingRangeScales();
+			}
+			return FDynamicLoadingRangeScales{};
+		}()
+#endif // WITH_EDITOR
+	)
 {
 }
 
-FWorldPartitionStreamingContext::FWorldPartitionStreamingContext(EWorldPartitionDataLayersLogicOperator InDataLayersLogicOperator, const FWorldDataLayersEffectiveStates& InDataLayerEffectiveStates, int32 InUpdateStreamingStateEpoch)
+FWorldPartitionStreamingContext::FWorldPartitionStreamingContext(EWorldPartitionDataLayersLogicOperator InDataLayersLogicOperator, const FWorldDataLayersEffectiveStates& InDataLayerEffectiveStates, int32 InUpdateStreamingStateEpoch
+#if WITH_EDITOR
+	, const FDynamicLoadingRangeScales& InDynamicLoadingRangeScales
+#endif // WITH_EDITOR
+)
 	: bIsValid(true)
 	, DataLayersLogicOperator(InDataLayersLogicOperator)
 	, DataLayerEffectiveStates(&InDataLayerEffectiveStates)
 	, UpdateStreamingStateEpoch(InUpdateStreamingStateEpoch)
+#if WITH_EDITOR
+	, DynamicLoadingRangeScales(InDynamicLoadingRangeScales)
+#endif // WITH_EDITOR
 {}
 
 EDataLayerRuntimeState FWorldPartitionStreamingContext::GetDataLayerEffectiveRuntimeState(FName DataLayerName) const

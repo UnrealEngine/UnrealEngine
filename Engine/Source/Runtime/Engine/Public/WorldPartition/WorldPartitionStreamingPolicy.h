@@ -185,6 +185,9 @@ private:
 		TSet<const UWorldPartitionRuntimeCell*>& FrameActivateCells;
 		TSet<const UWorldPartitionRuntimeCell*>& FrameLoadCells;
 		TSet<const UWorldPartitionRuntimeCell*>& FrameAnalysePerformanceCells;
+#if WITH_EDITOR
+		const FDynamicLoadingRangeScales DynamicLoadingRangeScales;
+#endif // WITH_EDITOR
 
 		const FWorldDataLayersEffectiveStates& GetWorldDataLayersEffectiveStates() const { return WorldDataLayersEffectiveStatesCopy.Get(WorldDataLayersEffectiveStatesRef); }
 	private:
