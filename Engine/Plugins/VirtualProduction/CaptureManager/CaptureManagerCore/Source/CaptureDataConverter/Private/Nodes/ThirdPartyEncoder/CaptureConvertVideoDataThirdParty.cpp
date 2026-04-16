@@ -18,9 +18,6 @@
 #include "GlobalNamingTokens.h"
 #include "NamingTokenData.h"
 #include "NamingTokensEngineSubsystem.h"
-//#include "Settings/CaptureManagerSettings.h"
-//#include "Settings/CaptureManagerTemplateTokens.h"
-
 #include "IImageWrapperModule.h"
 
 #include "Internationalization/Regex.h"
@@ -123,7 +120,6 @@ FCaptureConvertVideoDataThirdParty::FCaptureConvertVideoDataThirdParty(UE::Captu
 																	   const FCaptureConvertDataNodeParams& InParams,
 																	   const FCaptureConvertVideoOutputParams& InVideoParams)
 	: FConvertVideoNode(InVideo, InOutputDirectory)
-	//, ThirdPartyEncoder(MoveTemp(InThirdPartyEncoder))
 	, ThirdPartyCommand(MoveTemp(InThirdPartyCommand))
 	, Params(InParams)
 	, VideoParams(InVideoParams)
@@ -209,8 +205,6 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 
 	const FString ConversionArguments = Private::CreateConversionArguments(VideoParams.OutputPixelFormat, VideoParams.Rotation);
 	FProcessRunnerResult RunnerResult = ThirdPartyCommand.Execute(VideoFilePath, ImageFilePath, ConversionArguments);
-
-	//FProcessRunnerResult RunnerResult = FProcessRunner::Run(Command.ExecutablePath, Command.ExecutableArgs, &Params.StopToken);
 
 	if (RunnerResult.HasError())
 	{
