@@ -29,6 +29,7 @@
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Internationalization/Text.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_CreateDelegate.h"
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_CommutativeAssociativeBinaryOperator.h"
 #include "K2Node_IfThenElse.h"
@@ -2268,6 +2269,61 @@ FBlueprintGraphPin UBlueprintEditorLibrary::FindConditionPin(const UK2Node_IfThe
 	}
 
 	return UBlueprintGraphPinLibrary::FromNativePin(Node->GetConditionPin());
+}
+
+void UBlueprintEditorLibrary::SetCreateDelegateFunction(UK2Node_CreateDelegate* Node, FName FunctionName)
+{
+	if (!::IsValid(Node))
+	{
+		return;
+	}
+	Node->Modify();
+	Node->SetFunction(FunctionName);
+	if (UBlueprint* Blueprint = Node->GetBlueprint())
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+	}
+}
+
+FName UBlueprintEditorLibrary::GetCreateDelegateFunction(const UK2Node_CreateDelegate* Node)
+{
+	if (!::IsValid(Node))
+	{
+		return NAME_None;
+	}
+	return Node->GetFunctionName();
+}
+
+TArray<FName> UBlueprintEditorLibrary::ListCompatibleFunctionsForDelegate(const UK2Node_CreateDelegate* Node)
+{
+	TArray<FName> Result;
+	if (!::IsValid(Node))
+	{
+		return Result;
+	}
+
+	const UFunction* Signature = Node->GetDelegateSignature();
+	if (!Signature)
+	{
+		return Result;
+	}
+
+	UClass* ScopeClass = Node->GetScopeClass();
+	if (!ScopeClass)
+	{
+		return Result;
+	}
+
+	for (TFieldIterator<UFunction> FuncIt(ScopeClass); FuncIt; ++FuncIt)
+	{
+		UFunction* Func = *FuncIt;
+		if (Signature->IsSignatureCompatibleWith(Func)
+			&& UEdGraphSchema_K2::FunctionCanBeUsedInDelegate(Func))
+		{
+			Result.Add(Func->GetFName());
+		}
+	}
+	return Result;
 }
 
 #undef LOCTEXT_NAMESPACE	// "BlueprintEditorLibrary"
