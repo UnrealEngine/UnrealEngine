@@ -139,6 +139,7 @@ void UModularVehicleBaseComponent::ProduceInput(int32 PhysicsStep, int32 NumStep
 	if (AsyncInput && GetPhysicsProxy())
 	{
 		AsyncInput->SetVehicle(this);
+		AsyncInput->bIsLocallyControlled = IsLocallyControlled();
 		CurAsyncInput = AsyncInput;
 		AsyncInput->Proxy = GetPhysicsProxy();
 		AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.KeepAwake = bKeepVehicleAwake;

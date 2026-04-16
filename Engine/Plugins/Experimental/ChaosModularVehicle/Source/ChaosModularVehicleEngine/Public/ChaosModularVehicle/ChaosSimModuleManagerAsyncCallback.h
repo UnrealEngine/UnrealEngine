@@ -280,6 +280,7 @@ struct FModularVehicleAsyncInput
 
 	const EChaosAsyncVehicleDataType Type;
 	IPhysicsProxyBase* Proxy;
+	bool bIsLocallyControlled = false;
 
 	FPhysicsModularVehicleInputs PhysicsInputs;
 

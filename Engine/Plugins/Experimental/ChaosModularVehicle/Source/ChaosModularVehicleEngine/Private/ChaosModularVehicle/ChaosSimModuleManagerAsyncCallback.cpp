@@ -268,7 +268,7 @@ void FModularVehicleAsyncInput::ProcessInputs()
 		}
 	}
 
-	if (GetVehicle()->IsLocallyControlled() && !bIsResimming)
+	if (bIsLocallyControlled && !bIsResimming)
 	{
 		VehicleSim->VehicleInputs = PhysicsInputs.NetworkInputs.VehicleInputs;
 	}
