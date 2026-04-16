@@ -171,7 +171,8 @@ namespace UE::Editor::DataStorage::Queries
 			typename TQueryFunctionBase<ReturnType, bIsConst>::ContractType Contract,
 			typename TQueryFunctionBase<ReturnType, bIsConst>::FunctionResponseType Response,
 			typename TQueryFunctionBase<ReturnType, bIsConst>::FunctionSpecializationCallback Specialization,
-			FunctionType&& Callback)
+			FunctionType&& Callback,
+			EFlowControl IncompleteRowFlowControl)
 		{
 			using ArgumentList = typename ArgumentInfo::ArgumentList;
 
@@ -243,6 +244,8 @@ namespace UE::Editor::DataStorage::Queries
 					}
 					return Flow;
 				}
+				
+				return IncompleteRowFlowControl;
 			}
 			return EFlowControl::Break;
 		}
@@ -269,6 +272,8 @@ namespace UE::Editor::DataStorage::Queries
 				return EFlowControl::Break;
 			}
 		}
+		
+		constexpr EFlowControl IncompleteRowFlowControl = EnumHasAnyFlags(Config, EFunctionCallConfig::ContinueOnIncompleteRow) ? EFlowControl::Continue : EFlowControl::Break;
 
 		if constexpr (bIsConst)
 		{
@@ -288,7 +293,7 @@ namespace UE::Editor::DataStorage::Queries
 						return true;
 					}
 				};
-			return Function(Result, Contract, Response, Specialization);
+			return Function(Result, Contract, Response, Specialization, IncompleteRowFlowControl);
 		}
 		else
 		{
@@ -312,7 +317,7 @@ namespace UE::Editor::DataStorage::Queries
 						return true;
 					}
 				};
-			return Function(Result, Contract, Response, Specialization);
+			return Function(Result, Contract, Response, Specialization, IncompleteRowFlowControl);
 		}
 	}
 
@@ -328,12 +333,13 @@ namespace UE::Editor::DataStorage::Queries
 
 		Result.Function =
 			[LocalCallback = Forward<Function>(Callback)](
-				TResult<Return>& QueryResult, 
+				TResult<Return>& QueryResult,
 				TQueryFunction<Return>::ContractType Contract,
 				TQueryFunction<Return>::FunctionResponseType Response,
-				TQueryFunction<Return>::FunctionSpecializationCallback Specialization)
+				TQueryFunction<Return>::FunctionSpecializationCallback Specialization,
+				EFlowControl IncompleteRowFlowControl)
 			{
-				return Private::CallBody<false, FunctionInfo, ArgumentInfo, Return>(QueryResult, Contract, Response, Specialization, LocalCallback);
+				return Private::CallBody<false, FunctionInfo, ArgumentInfo, Return>(QueryResult, Contract, Response, Specialization, LocalCallback, IncompleteRowFlowControl);
 			};
 		return Result;
 	}
@@ -353,9 +359,10 @@ namespace UE::Editor::DataStorage::Queries
 				TResult<Return>& QueryResult,
 				TConstQueryFunction<Return>::ContractType Contract,
 				TConstQueryFunction<Return>::FunctionResponseType Response,
-				TConstQueryFunction<Return>::FunctionSpecializationCallback Specialization)
+				TConstQueryFunction<Return>::FunctionSpecializationCallback Specialization,
+				EFlowControl IncompleteRowFlowControl)
 			{
-				return Private::CallBody<true, FunctionInfo, ArgumentInfo, Return>(QueryResult, Contract, Response, Specialization, LocalCallback);
+				return Private::CallBody<true, FunctionInfo, ArgumentInfo, Return>(QueryResult, Contract, Response, Specialization, LocalCallback, IncompleteRowFlowControl);
 			};
 		return Result;
 	}
