@@ -321,7 +321,7 @@ protected:
 	const FPCGMetadataDomain* Parent = nullptr;
 
 	// Cached value on construction to know if we support multi entries
-	const bool bSupportMultiEntries = true;
+	bool bSupportMultiEntries = true;
 
 	TMap<FName, FPCGMetadataAttributeBase*> Attributes;
 	PCGMetadataAttributeKey NextAttributeId = 0;
