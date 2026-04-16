@@ -114,6 +114,8 @@ FSequencerCurveEditorApp::FSequencerCurveEditorApp(const TSharedRef<FSequencer>&
 				// Sorting algorithms require consistent < implementation so fallback to pointer comparision.
 				: ViewModelA.Get() < ViewModelB.Get();
 		}));
+	
+	SelectionSyncLogic.UpdateCurveEditor();
 }
 
 FSequencerCurveEditorApp* FSequencerCurveEditorApp::Get(const ISequencer& InSequencer)
