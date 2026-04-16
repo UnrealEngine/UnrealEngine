@@ -64,6 +64,9 @@ void FCurveCommandBinder::InitSequencerCommandBindings()
 	CurveEditorSharedBindings->MapAction(Commands.ToggleMarkAtPlayPosition, *SequencerCommandBindings->GetActionForCommand(Commands.ToggleMarkAtPlayPosition));
 	CurveEditorSharedBindings->MapAction(Commands.SetStartPlaybackRange, *SequencerCommandBindings->GetActionForCommand(Commands.SetStartPlaybackRange));
 	CurveEditorSharedBindings->MapAction(Commands.SetEndPlaybackRange, *SequencerCommandBindings->GetActionForCommand(Commands.SetEndPlaybackRange));
+	CurveEditorSharedBindings->MapAction(Commands.SetSelectionRangeStart, *SequencerCommandBindings->GetActionForCommand(Commands.SetSelectionRangeStart));
+	CurveEditorSharedBindings->MapAction(Commands.SetSelectionRangeEnd, *SequencerCommandBindings->GetActionForCommand(Commands.SetSelectionRangeEnd));
+	CurveEditorSharedBindings->MapAction(Commands.ClearSelectionRange, *SequencerCommandBindings->GetActionForCommand(Commands.ClearSelectionRange));
 
 	CurveEditorSharedBindings->MapAction(Commands.AddTransformKey, *SequencerCommandBindings->GetActionForCommand(Commands.AddTransformKey));
 	CurveEditorSharedBindings->MapAction(Commands.AddTranslationKey, *SequencerCommandBindings->GetActionForCommand(Commands.AddTranslationKey));
