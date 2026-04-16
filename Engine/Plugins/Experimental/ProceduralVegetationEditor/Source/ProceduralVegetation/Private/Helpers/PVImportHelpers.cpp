@@ -118,7 +118,7 @@ void PV::ImportHelper::ComputeLengthFromRoot(
 		const float PrevLengthFromRoot = LengthFromRootAttribute.GetValue(VertexID);
 		const FVector PrevVertexPosition = DynamicMesh.GetVertex(VertexID);
 
-		const TArray<int32> Neighbours = PV::DynamicMeshHelper::GetVertexNeighbours(DynamicMesh, VertexID);
+		const PV::DynamicMeshHelper::FFindMeshElemsResult Neighbours = PV::DynamicMeshHelper::GetVertexNeighbours(DynamicMesh, VertexID);
 		for (int32 NeighbourVertexID : Neighbours)
 		{
 			if (!EndPointsAttribute.GetValue(NeighbourVertexID) // Ingore vertex filter for end points as that means we've reached the end of the branch
@@ -173,7 +173,7 @@ void PV::ImportHelper::TraceBranches(
 	
 		const FVector ThisVertexPosition = DynamicMesh.GetVertex(PointIndex);
 		const float ThisLengthFromRoot = LengthFromRootAttribute.GetValue(PointIndex);
-		const TArray<int32> Neighbours = GetVertexNeighbours(DynamicMesh, PointIndex);
+		const PV::DynamicMeshHelper::FFindMeshElemsResult Neighbours = GetVertexNeighbours(DynamicMesh, PointIndex);
 		for (int32 Neighbour : Neighbours)
 		{
 			if (RootPointAttribute.GetValue(Neighbour))
@@ -381,7 +381,7 @@ void PV::ImportHelper::ExtractBranchHierarchies(
 	const auto FindNextBranchPoints = [&](int32 VertexID)
 	{
 		TArray<int32> NextBranchPoints;
-		const TArray<int32> Neighbours = GetVertexNeighbours(DynamicMesh, VertexID);
+		const PV::DynamicMeshHelper::FFindMeshElemsResult Neighbours = GetVertexNeighbours(DynamicMesh, VertexID);
 
 		for (int32 Neighbour : Neighbours)
 		{
@@ -898,6 +898,8 @@ void PV::ImportHelper::FillAttributesFromBranchHierarchy(
 	TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies
 )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FillAttributesFromBranchHierarchy);
+
 	const static auto BranchIndexToBranchNumber = [](int32 BranchIndex) 
 	{ 
 		// Branch Number is BranchIndex + 1 since branch with parent number 0 is a root in PVE and our root has parent index -1.
@@ -1340,6 +1342,8 @@ void PV::ImportHelper::FuseCollinearBranches(FPVBranchHierarchyDescription& InOu
 bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayCollection& OutCollection, TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies, bool bSplitPoints)
 {
 	using namespace PV::AttributesHelper;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(GenerateGrowthDataFromBranchHierarchies);
 
 	if (InBranchHierarchies.Num() < 1)
 	{

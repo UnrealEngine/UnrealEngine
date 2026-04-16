@@ -28,7 +28,8 @@ void PV::SimplifyPlantSkeleton(FManagedArrayCollection& InOutCollection, float S
 		return;
 	}
 
-	const bool bHasFusedPoints = HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
+	const FBranchNumberToIndexTable BranchNumberToIndex(BranchNumberAttribute);
+	const bool bHasFusedPoints = HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberToIndex);
 	const auto GetNumAxillaryBranches = [&](int32 BranchIndex, int32 BranchPointIndex)
 	{
 		if (bHasFusedPoints)
@@ -36,7 +37,7 @@ void PV::SimplifyPlantSkeleton(FManagedArrayCollection& InOutCollection, float S
 			return GetBranchPointChildBranchIndices_FusedPoints(
 				BranchChildrenAttribute,
 				BranchParentNumberAttribute,
-				BranchNumberAttribute,
+				BranchNumberToIndex,
 				BranchPointsAttribute,
 				BranchIndex,
 				BranchPointIndex
@@ -47,7 +48,7 @@ void PV::SimplifyPlantSkeleton(FManagedArrayCollection& InOutCollection, float S
 			return GetBranchPointChildBranchIndices_SplitPoints(
 				BranchChildrenAttribute,
 				BranchParentNumberAttribute,
-				BranchNumberAttribute,
+				BranchNumberToIndex,
 				BranchPointsAttribute,
 				PointLengthFromRootAttribute,
 				BranchIndex,

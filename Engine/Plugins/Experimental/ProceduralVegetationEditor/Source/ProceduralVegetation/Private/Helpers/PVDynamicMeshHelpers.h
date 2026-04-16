@@ -14,11 +14,26 @@ namespace UE::Geometry
 
 namespace PV::DynamicMeshHelper
 {
-	TArray<int32> GetUniqueVertexIndices(const UE::Geometry::FDynamicMesh3& DynamicMesh, const TArray<int32>& TriangleIds);
+	using FFindMeshElemsResult = TArray<int32, TInlineAllocator<4>>;
 
-	TArray<int32> GetVertexNeighbours(const UE::Geometry::FDynamicMesh3& DynamicMesh, int32 VertexID);
+	FFindMeshElemsResult GetUniqueVertexIndices(const UE::Geometry::FDynamicMesh3& DynamicMesh, const TArray<int32>& TriangleIds);
 
-	TArray<int32> FindVerticesInRadius(const UE::Geometry::FDynamicMeshAABBTree3& DynamicMeshAABBTree, const FVector& Pos, float Radius);
+	FFindMeshElemsResult GetVertexNeighbours(const UE::Geometry::FDynamicMesh3& DynamicMesh, int32 VertexID);
 
-	TArray<int32> FindTrianglesInRadius(const UE::Geometry::FDynamicMeshAABBTree3& DynamicMeshAABBTree, const FVector& Pos, float Radius);
+	FFindMeshElemsResult FindVerticesInRadius(const UE::Geometry::FDynamicMeshAABBTree3& DynamicMeshAABBTree, const FVector& Pos, float Radius);
+
+	FFindMeshElemsResult FindTrianglesInRadius(const UE::Geometry::FDynamicMeshAABBTree3& DynamicMeshAABBTree, const FVector& Pos, float Radius);
+
+	FFindMeshElemsResult FindTrianglesInRadius(
+		const UE::Geometry::FDynamicMeshAABBTree3& DynamicMeshAABBTree,
+		const FVector& Pos,
+		float Radius,
+		TFunctionRef<float(int32)> GetVertexScale);
+
+	FFindMeshElemsResult FindTrianglesInRadius(
+		const UE::Geometry::FDynamicMeshAABBTree3& DynamicMeshAABBTree,
+		const FVector& Pos,
+		float Radius,
+		TFunctionRef<float(int32)> GetVertexScale,
+		float GlobalMaxVertexScale);
 };
