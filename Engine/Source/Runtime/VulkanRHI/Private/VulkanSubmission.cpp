@@ -15,7 +15,7 @@
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 
-extern CORE_API bool GIsGPUCrashed;
+static std::atomic<int> GGPUCrashDetected = false;
 
 TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FVulkanSyncPoint::MemoryPool;
 
@@ -479,7 +479,7 @@ bool FVulkanDynamicRHI::ProcessInterruptQueue()
 		bProgress |= Queue.ProcessInterruptQueue(0) > 0;
 	});
 
-	if (GIsGPUCrashed)
+	if (GGPUCrashDetected.load())
 	{
 		TerminateOnGPUCrash(TEXT("ProcessInterruptQueue"));
 	}
@@ -690,7 +690,7 @@ void FVulkanDynamicRHI::CompletePayload(FVulkanPayload* Payload)
 				{
 					break;
 				}
-				else if (GIsGPUCrashed)
+				else if (GGPUCrashDetected.load())
 				{
 					// The GPU is crashed and we are the current interrupt thread, 
 					// terminate right away if we crashed since no more progress is possible
@@ -901,6 +901,7 @@ void FVulkanDynamicRHI::RHIRunOnQueue(EVulkanRHIRunOnQueueType QueueType, TFunct
 void FVulkanDynamicRHI::ProcessInterruptQueueOnGPUCrash()
 {
 	// This function will not return.
+	GGPUCrashDetected.store(true);
 
 	if (InterruptThread)
 	{
