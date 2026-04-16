@@ -14,7 +14,7 @@ namespace UE::Editor::DataStorage::Queries
 	struct FDirectContextEnvironment;
 	struct FProcessorContextEnvironment;
 
-	class FRowBatchInfoContextCapability : public ImplementsContextCapability<RowBatchInfo>
+	class FCurrentBatchInfoContextCapability : public ImplementsContextCapability<CurrentBatchInfo>
 	{
 	public:
 		static uint32 GetBatchRowCount(const IContextEnvironment& Environment);

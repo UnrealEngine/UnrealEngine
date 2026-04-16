@@ -46,7 +46,7 @@ namespace UE::Editor::DataStorage
 			else if (InArgs._InSearchableRowNode)
 			{
 				TSharedPtr<QueryStack::FRowFilterNode> NewSearchNode = MakeShared<QueryStack::FRowFilterNode>(Storage, InArgs._InSearchableRowNode,
-					[Widget = AsWeak()](TConstQueryContext<SingleRowInfo> Context, const FTypedElementLabelColumn& LabelColumn)
+					[Widget = AsWeak()](TConstQueryContext<CurrentRowInfo> Context, const FTypedElementLabelColumn& LabelColumn)
 					{
 						if (TSharedPtr<SWidget> WidgetPtr = Widget.Pin())
 						{

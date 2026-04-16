@@ -135,15 +135,15 @@ CapabilityEnd(TableManagement)
 /**
  * Capability to provide information about the currently active row.
  */
-CapabilityStart(SingleRowInfo, EContextCapabilityFlags::SupportsSingle)
+CapabilityStart(CurrentRowInfo, EContextCapabilityFlags::SupportsSingle)
 	/**
 	 * Returns whether a column matches the requested type or not. This version only applies to current row. This version is faster than
 	 * querying for an arbitrary row.
 	 */
 	DeprecatedFunction(5.8, "Use CurrentTableHasColumns instead. Make sure to add CurrentTableInfo to the query's context capabilities.")
-	ConstFunction1(SingleRowInfo, bool, CurrentRowHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
+	ConstFunction1(CurrentRowInfo, bool, CurrentRowHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
 	/** Returns the currently active row. */
-	ConstFunction0(SingleRowInfo, RowHandle, GetCurrentRow)
+	ConstFunction0(CurrentRowInfo, RowHandle, GetCurrentRow)
 
 #if defined(WithWrappers)
 	/**
@@ -159,23 +159,23 @@ CapabilityStart(SingleRowInfo, EContextCapabilityFlags::SupportsSingle)
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
-CapabilityEnd(SingleRowInfo)
+CapabilityEnd(CurrentRowInfo)
 
 /**
  * Capability to provide information about the currently active batch.
  */
-CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
+CapabilityStart(CurrentBatchInfo, EContextCapabilityFlags::SupportsBatch)
 	/** Returns the number of rows in the current batch. */
-	ConstFunction0(RowBatchInfo, uint32, GetBatchRowCount)
+	ConstFunction0(CurrentBatchInfo, uint32, GetBatchRowCount)
 	/** Returns an view with the rows used by this batch. */
-	ConstFunction0(RowBatchInfo, FRowHandleArrayView, GetBatchRowHandles)
+	ConstFunction0(CurrentBatchInfo, FRowHandleArrayView, GetBatchRowHandles)
 	/** Checks if the rows in the current batch have the requested columns. */
 	DeprecatedFunction(5.8, "Use CurrentTableHasColumns instead. Make sure to add CurrentTableInfo to the query's context capabilities.")
-	ConstFunction1(RowBatchInfo, bool, CurrentBatchTableHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
+	ConstFunction1(CurrentBatchInfo, bool, CurrentBatchTableHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
 	/** Direct access to the const addresses of a column or null if not found in this query. */
-	ConstFunction1(RowBatchInfo, const void*, GetColumnBatchAddress, (const UScriptStruct*, ColumnType))
+	ConstFunction1(CurrentBatchInfo, const void*, GetColumnBatchAddress, (const UScriptStruct*, ColumnType))
 	/** Direct access to the mutable addresses of a column or null if not found in this query. */
-	Function1(RowBatchInfo, void*, GetMutableColumnBatchAddress, (const UScriptStruct*, ColumnType))
+	Function1(CurrentBatchInfo, void*, GetMutableColumnBatchAddress, (const UScriptStruct*, ColumnType))
 
 #if defined(WithWrappers)
 	/**
@@ -229,7 +229,7 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 		}
 	}
 #endif
-CapabilityEnd(RowBatchInfo)
+CapabilityEnd(CurrentBatchInfo)
 
 /**
  * Capability to work with dynamic columns

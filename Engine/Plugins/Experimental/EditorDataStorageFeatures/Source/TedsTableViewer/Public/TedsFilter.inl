@@ -241,7 +241,7 @@ namespace UE::Editor::DataStorage
 	{
 		using namespace UE::Editor::DataStorage::Queries;
 		FilterQuery.Set<TConstQueryFunction<bool>>(
-			Queries::BuildConstQueryFunction<bool>([InClass](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementClassTypeInfoColumn> TypeInfoColumns)
+			Queries::BuildConstQueryFunction<bool>([InClass](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementClassTypeInfoColumn> TypeInfoColumns)
 			{
 				Context.ForEachRow([&Result, InClass](RowHandle Row, const FTypedElementClassTypeInfoColumn& TypeInfoColumn)
 				{

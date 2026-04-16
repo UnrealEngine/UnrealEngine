@@ -63,14 +63,14 @@ namespace UE::Editor::DataStorage::Queries
 	using QueryContext_ProcessorApi = TQueryContextImpl<false, FProcessorContextEnvironment,
 		FCurrentTableInfoContextCapability,
 		FTableInfoContextCapability,
-		FSingleRowInfoContextCapability,
-		FRowBatchInfoContextCapability,
+		FCurrentRowInfoContextCapability,
+		FCurrentBatchInfoContextCapability,
 		FDynamicColumnInfoContextCapability>;
 	
 	using QueryContext_ConstProcessorApi = TQueryContextImpl<true, FConstProcessorContextEnvironment,
 		FCurrentTableInfoContextCapability,
 		FTableInfoContextCapability,
-		FSingleRowInfoContextCapability,
-		FRowBatchInfoContextCapability,
+		FCurrentRowInfoContextCapability,
+		FCurrentBatchInfoContextCapability,
 		FDynamicColumnInfoContextCapability>;
 } // namespace UE::Editor::DataStorage::Queries

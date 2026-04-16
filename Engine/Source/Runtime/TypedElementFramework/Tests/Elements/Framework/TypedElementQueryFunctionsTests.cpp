@@ -161,7 +161,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 
 		SECTION("Function with context")
 		{
-			TQueryFunction<void> Result = BuildQueryFunction<void>([](TQueryContext<SingleRowInfo> Context) {});
+			TQueryFunction<void> Result = BuildQueryFunction<void>([](TQueryContext<CurrentRowInfo> Context) {});
 
 			CHECK_MESSAGE(TEXT("Expected exactly one capability."), FMath::CountBits64(Result.CapabilityMask) == 1);
 			CHECK_MESSAGE(TEXT("Query with only context shouldn't have const columns."), Result.ConstColumnTypes.IsEmpty());
@@ -183,7 +183,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		SECTION("Function with context and columns")
 		{
 			TQueryFunction<void> Result = BuildQueryFunction<void>(
-				[](TQueryContext<SingleRowInfo> Context, FTestColumnInt& ColumnA, const FTestColumnString& ColumnB)
+				[](TQueryContext<CurrentRowInfo> Context, FTestColumnInt& ColumnA, const FTestColumnString& ColumnB)
 				{
 				});
 
@@ -198,7 +198,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		SECTION("Function with context and columns at random location")
 		{
 			TQueryFunction<void> Result = BuildQueryFunction<void>(
-				[](FTestColumnInt& ColumnA, TQueryContext<SingleRowInfo> Context, const FTestColumnString& ColumnB)
+				[](FTestColumnInt& ColumnA, TQueryContext<CurrentRowInfo> Context, const FTestColumnString& ColumnB)
 				{
 				});
 
@@ -213,7 +213,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		SECTION("Function with context and column batch")
 		{
 			TQueryFunction<void> Result = BuildQueryFunction<void>(
-				[](TQueryContext<RowBatchInfo> Context, TBatch<FTestColumnInt> ColumnsA, TConstBatch<FTestColumnString> ColumnB)
+				[](TQueryContext<CurrentBatchInfo> Context, TBatch<FTestColumnInt> ColumnsA, TConstBatch<FTestColumnString> ColumnB)
 				{
 				});
 
@@ -237,7 +237,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 
 		SECTION("Check context compatibility with context")
 		{
-			TQueryFunction<void> Function = BuildQueryFunction<void>([](TQueryContext<SingleRowInfo> Context) {});
+			TQueryFunction<void> Function = BuildQueryFunction<void>([](TQueryContext<CurrentRowInfo> Context) {});
 
 			FMockContextEnvironment Environment;
 			QueryContextMock Context(Environment);
@@ -310,7 +310,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		SECTION("Call setting const and mutable batch columns")
 		{
 			TQueryFunction<void> Function = BuildQueryFunction<void>(
-				[](TQueryContext<RowBatchInfo> Context, TBatch<FTestColumnString> ColumnsA, TConstBatch<FTestColumnInt> ColumnsB)
+				[](TQueryContext<CurrentBatchInfo> Context, TBatch<FTestColumnString> ColumnsA, TConstBatch<FTestColumnInt> ColumnsB)
 				{
 					Context.ForEachRow([](RowHandle Row, FTestColumnString& ColumnA, const FTestColumnInt& ColumnB)
 						{
@@ -347,7 +347,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		SECTION("Call and use context")
 		{
 			TQueryFunction<void> Function = BuildQueryFunction<void>(
-				[](TQueryContext<SingleRowInfo, CurrentTableInfo> Context)
+				[](TQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
 				{
 					Context.GetCurrentRow();
 					Context.CurrentTableHasColumns<FTestColumnString>();
@@ -387,7 +387,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			TArray<RowHandle> RowCheck;
 			RowCheck.Reserve(CheckRange);
 			TQueryFunction<void> Function = BuildQueryFunction<void>(
-				[&RowCheck](TQueryContext<SingleRowInfo> Context)
+				[&RowCheck](TQueryContext<CurrentRowInfo> Context)
 				{
 					RowCheck.Add(Context.GetCurrentRow());
 				});
@@ -433,7 +433,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		SECTION("Call with result through TResult")
 		{
 			TQueryFunction<bool> Function = BuildQueryFunction<bool>(
-				[](TQueryContext<SingleRowInfo> Context, TResult<bool>& Result)
+				[](TQueryContext<CurrentRowInfo> Context, TResult<bool>& Result)
 				{ 
 					Result.Add(Context.GetCurrentRow(), true);
 				});
@@ -456,7 +456,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		SECTION("Call with batching results.")
 		{
 			TQueryFunction<int32> Function = BuildQueryFunction<int32>(
-				[](TQueryContext<RowBatchInfo> Context, TResult<int32>& Result, TConstBatch<FTestColumnInt> Columns)
+				[](TQueryContext<CurrentBatchInfo> Context, TResult<int32>& Result, TConstBatch<FTestColumnInt> Columns)
 				{
 					Context.ForEachRow([&Result](RowHandle Row, const FTestColumnInt& Column)
 						{
@@ -523,7 +523,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		SECTION("Forward context")
 		{
 			TQueryFunction<void> Function = BuildQueryFunction<void>(
-				[](TQueryContext<SingleRowInfo, CurrentTableInfo> Context, const FTestColumnInt& Column)
+				[](TQueryContext<CurrentRowInfo, CurrentTableInfo> Context, const FTestColumnInt& Column)
 				{
 					Context.GetCurrentRow();
 					Context.GetCurrentTable();
@@ -555,8 +555,8 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			Response.SetConstColumns(Columns);
 
 			// This is an order that would typically happen inside a query callback that calls a utility function.
-			TQueryContext<SingleRowInfo, CurrentTableInfo> ContextRequest(Context);
-			TForwardingQueryContext<SingleRowInfo> ForwardedContext(ContextRequest);
+			TQueryContext<CurrentRowInfo, CurrentTableInfo> ContextRequest(Context);
+			TForwardingQueryContext<CurrentRowInfo> ForwardedContext(ContextRequest);
 
 			Function.Call(ForwardedContext, Response);
 

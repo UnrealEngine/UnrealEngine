@@ -476,7 +476,7 @@ void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 		(FName("Editor_StandardUObjectTable"));
 
 	Storage->RegisterTableForeignKey(StandardUObjectTable, FName("Serialization"), 
-			[](TConstQueryContext<RowBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
+			[](TConstQueryContext<CurrentBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
 			{
 				Context.ForEachRow([&Result](RowHandle Row, const FTypedElementUObjectColumn& Object)
 					{
@@ -488,7 +488,7 @@ void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 					}, Objects);
 			});
 	Storage->RegisterTableForeignKey(StandardUObjectTable, FName("Memento"),
-			[](TConstQueryContext<RowBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
+			[](TConstQueryContext<CurrentBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
 			{
 				Context.ForEachRow([&Result](RowHandle Row, const FTypedElementUObjectColumn& Object)
 					{

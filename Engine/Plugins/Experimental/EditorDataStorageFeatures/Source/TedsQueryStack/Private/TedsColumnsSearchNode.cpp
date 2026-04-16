@@ -197,7 +197,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		
 		Storage.RunQuery(Searcher.Query,
 			ERunQueryFlags::ParallelizeChunks | ERunQueryFlags::AutoBalanceParallelChunkProcessing,
-			[&Context, &Searcher, &Collector](TQueryContext<RowBatchInfo> QueryContext)
+			[&Context, &Searcher, &Collector](TQueryContext<CurrentBatchInfo> QueryContext)
 				{
 					if (const UScriptStruct* ColumnType = Searcher.ColumnType.Get(); ColumnType)
 					{

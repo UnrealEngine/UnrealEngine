@@ -210,7 +210,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 			LOCTEXT("ToggleHideTemporaryObjectsToolTip", "When enabled, hides temporary/run-time objects."),
 		NAME_None,
 		nullptr,
-		[DataStorage, IsLevelALevelInstance](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
+		[DataStorage, IsLevelALevelInstance](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 	 	{
 			if (DataStorage)
 			{
@@ -246,7 +246,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		LOCTEXT("ToggleHideLevelInstancesToolTip", "When enabled, hides all level instance content."),
 		NAME_None,
 		nullptr,
-		[DataStorage, IsLevelALevelInstance](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
+		[DataStorage, IsLevelALevelInstance](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 		 {
 			if (DataStorage && Context.CurrentTableHasColumns<FTypedElementLevelColumn>())
 			{
@@ -282,7 +282,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		LOCTEXT("ToggleShowOnlyCurrentLevelToolTip", "When enabled, only shows objects that are in the Current Level."),
 		NAME_None,
 		nullptr,
-		[DataStorage](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context)
+		[DataStorage](TConstQueryContext<CurrentRowInfo, CurrentTableInfo> Context)
 		 {
 			if (DataStorage)
 			{
@@ -504,7 +504,7 @@ TMap<FName, TVariant<UE::Editor::DataStorage::QueryHandle, UE::Editor::DataStora
 			{
 				FName("UncontrolledAssetsFilter"),
 				TVariant<QueryHandle, TConstQueryFunction<bool>>( TInPlaceType<TConstQueryFunction<bool>>(),
-					BuildConstQueryFunction<bool>([](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result)
+					BuildConstQueryFunction<bool>([](TConstQueryContext<CurrentBatchInfo> Context, TResult<bool>& Result)
 					{
 						Context.ForEachRow([&Result](RowHandle Row)
 						{

@@ -8,19 +8,19 @@
 
 namespace UE::Editor::DataStorage::Queries
 {
-	bool FSingleRowInfoContextCapability::CurrentRowHasColumns(
+	bool FCurrentRowInfoContextCapability::CurrentRowHasColumns(
 		const IContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns)
 	{
 		return FCurrentTableInfoContextCapability::CurrentTableHasColumns(Environment, Columns);
 	}
 
-	bool FSingleRowInfoContextCapability::CurrentRowHasColumns(
+	bool FCurrentRowInfoContextCapability::CurrentRowHasColumns(
 		const FProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns)
 	{
 		return FCurrentTableInfoContextCapability::CurrentTableHasColumns(Environment, Columns);
 	}
 
-	bool FSingleRowInfoContextCapability::CurrentRowHasColumns(
+	bool FCurrentRowInfoContextCapability::CurrentRowHasColumns(
 		const FConstProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns)
 	{
 		return FCurrentTableInfoContextCapability::CurrentTableHasColumns(Environment, Columns);
