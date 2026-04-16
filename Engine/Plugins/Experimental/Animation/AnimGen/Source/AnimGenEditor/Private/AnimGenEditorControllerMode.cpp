@@ -133,6 +133,7 @@ namespace UE::AnimGen::Editor
 				TreeElement->Tag = NAME_None;
 				TreeElement->ContinuousValues.Empty();
 				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues.Empty();
 				return bHasChildren;
 			}
 
@@ -148,6 +149,7 @@ namespace UE::AnimGen::Editor
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues.Empty();
 				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues.Empty();
 				return bHasChildren;
 			}
 
@@ -159,6 +161,32 @@ namespace UE::AnimGen::Editor
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues = ControlObject.GetContinuous(ControlObjectElement).Values;
 				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues.Empty();
+				return bHasChildren;
+			}
+
+			case Learning::Observation::EType::DiscreteExclusive:
+			{
+				const bool bHasChildren = !TreeElement->Children.IsEmpty();
+				TreeElement->Type = EControlObjectTreeElementType::DiscreteExclusive;
+				TreeElement->Children.Empty();
+				TreeElement->Name = NAME_None;
+				TreeElement->ContinuousValues.Empty();
+				TreeElement->NamedValues.Empty();
+				TreeElement->DiscreteValues.Empty(1);
+				TreeElement->DiscreteValues.Add(ControlObject.GetDiscreteExclusive(ControlObjectElement).DiscreteIndex);
+				return bHasChildren;
+			}
+
+			case Learning::Observation::EType::DiscreteInclusive:
+			{
+				const bool bHasChildren = !TreeElement->Children.IsEmpty();
+				TreeElement->Type = EControlObjectTreeElementType::DiscreteInclusive;
+				TreeElement->Children.Empty();
+				TreeElement->Name = NAME_None;
+				TreeElement->ContinuousValues.Empty();
+				TreeElement->DiscreteValues = ControlObject.GetDiscreteInclusive(ControlObjectElement).DiscreteIndices;
+				TreeElement->NamedValues.Empty();
 				return bHasChildren;
 			}
 
@@ -169,8 +197,9 @@ namespace UE::AnimGen::Editor
 				TreeElement->Children.Empty();
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues.Empty();
-				TreeElement->DiscreteValues.Empty(1);
-				TreeElement->DiscreteValues.Add(ControlObject.GetNamedDiscreteExclusive(ControlObjectElement).ElementName);
+				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues.Empty(1);
+				TreeElement->NamedValues.Add(ControlObject.GetNamedDiscreteExclusive(ControlObjectElement).ElementName);
 				return bHasChildren;
 			}
 
@@ -181,7 +210,8 @@ namespace UE::AnimGen::Editor
 				TreeElement->Children.Empty();
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues.Empty();
-				TreeElement->DiscreteValues = ControlObject.GetNamedDiscreteInclusive(ControlObjectElement).ElementNames;
+				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues = ControlObject.GetNamedDiscreteInclusive(ControlObjectElement).ElementNames;
 				return bHasChildren;
 			}
 
@@ -191,6 +221,7 @@ namespace UE::AnimGen::Editor
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues.Empty();
 				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues.Empty();
 
 				const TArrayView<const Learning::Observation::FObjectElement> SubElements = ControlObject.GetAnd(ControlObjectElement).Elements;
 				const TArrayView<const FName> SubElementNames = ControlObject.GetAnd(ControlObjectElement).ElementNames;
@@ -220,6 +251,7 @@ namespace UE::AnimGen::Editor
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues.Empty();
 				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues.Empty();
 
 				const Learning::Observation::FObjectElement SubElement = ControlObject.GetOrExclusive(ControlObjectElement).Element;
 				const FName SubElementName = ControlObject.GetOrExclusive(ControlObjectElement).ElementName;
@@ -245,6 +277,7 @@ namespace UE::AnimGen::Editor
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues.Empty();
 				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues.Empty();
 
 				const TArrayView<const Learning::Observation::FObjectElement> SubElements = ControlObject.GetOrInclusive(ControlObjectElement).Elements;
 				const TArrayView<const FName> SubElementNames = ControlObject.GetOrInclusive(ControlObjectElement).ElementNames;
@@ -274,7 +307,8 @@ namespace UE::AnimGen::Editor
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues.Empty();
 				TreeElement->DiscreteValues.Empty();
-				
+				TreeElement->NamedValues.Empty();
+
 				const TArrayView<const Learning::Observation::FObjectElement> SubElements = ControlObject.GetArray(ControlObjectElement).Elements;
 				const int32 SubElementNum = SubElements.Num();
 
@@ -301,6 +335,7 @@ namespace UE::AnimGen::Editor
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues.Empty();
 				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues.Empty();
 
 				const TArrayView<const Learning::Observation::FObjectElement> SubElements = ControlObject.GetSet(ControlObjectElement).Elements;
 				const int32 SubElementNum = SubElements.Num();
@@ -328,6 +363,7 @@ namespace UE::AnimGen::Editor
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues.Empty();
 				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues.Empty();
 
 				const Learning::Observation::FObjectElement SubElement = ControlObject.GetEncoding(ControlObjectElement).Element;
 
@@ -345,16 +381,42 @@ namespace UE::AnimGen::Editor
 				return bRefresh;
 			}
 
+			case Learning::Observation::EType::Sparse:
+			{
+				const bool bHasChildren = !TreeElement->Children.IsEmpty();
+				TreeElement->Type = EControlObjectTreeElementType::Sparse;
+				TreeElement->Children.Empty();
+				TreeElement->Name = NAME_None;
+				TreeElement->ContinuousValues = ControlObject.GetSparse(ControlObjectElement).Values;
+				TreeElement->DiscreteValues = ControlObject.GetSparse(ControlObjectElement).DiscreteIndices;
+				TreeElement->NamedValues.Empty();
+				return bHasChildren;
+			}
+
+			case Learning::Observation::EType::NamedSparse:
+			{
+				const bool bHasChildren = !TreeElement->Children.IsEmpty();
+				TreeElement->Type = EControlObjectTreeElementType::NamedSparse;
+				TreeElement->Children.Empty();
+				TreeElement->Name = NAME_None;
+				TreeElement->ContinuousValues = ControlObject.GetNamedSparse(ControlObjectElement).Values;
+				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues = ControlObject.GetNamedSparse(ControlObjectElement).ElementNames;
+				return bHasChildren;
+			}
+
 			default:
+			{
 				const bool bHasChildren = !TreeElement->Children.IsEmpty();
 				TreeElement->Type = EControlObjectTreeElementType::Invalid;
 				TreeElement->Children.Empty();
 				TreeElement->Name = NAME_None;
 				TreeElement->ContinuousValues.Empty();
 				TreeElement->DiscreteValues.Empty();
+				TreeElement->NamedValues.Empty();
 				return bHasChildren;
 			}
-
+			}
 		}
 	}
 

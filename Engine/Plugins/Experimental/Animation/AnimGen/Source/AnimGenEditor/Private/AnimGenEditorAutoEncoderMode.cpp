@@ -713,6 +713,7 @@ namespace UE::AnimGen::Editor
 				OriginalPoseVector,
 				OriginalPoseState.CurrPoseData->ConstView());
 
+			AutoEncoder->ClampPoseVectors(OriginalPoseVector);
 			AutoEncoder->NormalizePoseVectors(OriginalPoseVector);
 
 			if (EncoderInferenceNetwork != AutoEncoder->EncoderNetwork ||
