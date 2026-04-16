@@ -177,9 +177,14 @@ namespace UnrealBuildTool
 		Graviton2,
 
 		/// <summary>
-		/// AWS Graviton3 CPU - ARM Neoverse V1 uArch with AMRv8.4-A ISA + SVE + bf16 + rng + crypto extensions
+		/// AWS Graviton3 CPU - ARM Neoverse V1 uArch with ARMv8.4-A ISA + SVE + bf16 + rng + crypto extensions
 		/// </summary>
 		Graviton3,
+
+		/// <summary>
+		/// AWS Graviton4 CPU - ARM Neoverse V2 uArch with ARMv9.0-A ISA + SVE2 + bf16 + rng + crypto extensions
+		/// </summary>
+		Graviton4,
 	}
 
 	/// <summary>
