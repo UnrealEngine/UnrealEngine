@@ -870,7 +870,7 @@ namespace UE::Editor::DataStorage
 							for (RowHandle Row : CommandData->Rows)
 							{
 								FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Row);
-								if (System.IsEntityValid(Entity))
+								if (System.IsEntityActive(Entity))
 								{
 									System.AddCompositionToEntity_GetDelta(Entity, AddDescriptor);
 								}
@@ -998,7 +998,7 @@ namespace UE::Editor::DataStorage
 					this->Context.Defer().template PushCommand<FMassDeferredAddCommand>(
 						[AddedColumns](FMassEntityManager& System)
 						{
-							if (System.IsEntityValid(AddedColumns->Entity))
+							if (System.IsEntityActive(AddedColumns->Entity))
 							{
 								System.AddCompositionToEntity_GetDelta(AddedColumns->Entity, AddedColumns->AddDescriptor);
 							}
@@ -1031,7 +1031,7 @@ namespace UE::Editor::DataStorage
 					{
 						for (FMassEntityHandle& Entity : AddedColumns->Entities)
 						{
-							if (System.IsEntityValid(Entity))
+							if (System.IsEntityActive(Entity))
 							{
 								System.AddCompositionToEntity_GetDelta(Entity, AddedColumns->AddDescriptor);
 							}
