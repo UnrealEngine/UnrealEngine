@@ -392,9 +392,6 @@ public:
 						TimeCount = 0.0f;
 					}
 				}
-
-				// Teardown the audio device
-				AudioDevice->Teardown();
 			}
 
 		}
@@ -468,9 +465,6 @@ public:
 						TimeCount = 0.0f;
 					}
 				}
-
-				// Teardown the audio device
-				AudioDevice->Teardown();
 			}
 		}
 
@@ -550,9 +544,6 @@ public:
 						TimeCount = 0.0f;
 					}
 				}
-
-				// Teardown the audio device
-				AudioDevice->Teardown();
 			}
 		}
 
@@ -667,11 +658,6 @@ public:
 			// Sleep 33 ms
 			FPlatformProcess::Sleep(DeltaTime);
 		}
-
-		// Teardown the audio device
-		AudioDevice->Teardown();
-
-		return true;
 	}
 };
 FPlaySoundWaveLooping2DPitched PlaySoundWaveLooping2DPitched;
@@ -806,11 +792,6 @@ public:
 			// Sleep 33 ms
 			FPlatformProcess::Sleep(DeltaTime);
 		}
-
-		// Teardown the audio device
-		AudioDevice->Teardown();
-
-		return true;
 	}
 };
 FPlaySoundWaveLooping3DPitched PlaySoundWaveLooping3DPitched;

@@ -193,10 +193,10 @@ const FString& FLiveLinkVRPNSource::DeviceTypeToString(const EVRPNDeviceType InD
 
 	switch (InDeviceType)
 	{
-		case EVRPNDeviceType::Analog:	return DeviceTypeString_Analog; break;
-		case EVRPNDeviceType::Dial:		return DeviceTypeString_Dial; break;
-		case EVRPNDeviceType::Button:	return DeviceTypeString_Button; break;
-		case EVRPNDeviceType::Tracker:	return DeviceTypeString_Tracker; break;
+		case EVRPNDeviceType::Analog:	return DeviceTypeString_Analog;
+		case EVRPNDeviceType::Dial:		return DeviceTypeString_Dial;
+		case EVRPNDeviceType::Button:	return DeviceTypeString_Button;
+		case EVRPNDeviceType::Tracker:	return DeviceTypeString_Tracker;
 	}
 
 	return DeviceTypeString_Invalid;

@@ -1041,7 +1041,6 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioSolutionViaProcess()
 			}
 			return true;
 		}
-		break;
 
 	case EAccessVisualStudioResult::VSInstanceIsNotOpen:
 		return RunVisualStudioAndOpenSolution(SolutionPath);

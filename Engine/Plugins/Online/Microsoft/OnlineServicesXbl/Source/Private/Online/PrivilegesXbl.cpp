@@ -280,7 +280,6 @@ namespace UE::Online {
 										InAsyncOp.SetResult(FQueryUserPrivilege::Result{ PrivilegeResult });
 										Promise->EmplaceValue();
 										return Future;
-										break;
 									};
 								}
 							}	

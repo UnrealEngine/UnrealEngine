@@ -237,8 +237,6 @@ bool FDisplayClusterProjectionVIOSOPolicyViewData::RenderVIOSO_RenderThread(FRHI
 			RHICmdList.Transition(FRHITransitionInfo(RenderTargetTexture, ERHIAccess::RTV, ERHIAccess::Present));
 
 			return true;
-
-			break;
 		}
 #endif // VIOSO_USE_GRAPHICS_API_D3D12
 
