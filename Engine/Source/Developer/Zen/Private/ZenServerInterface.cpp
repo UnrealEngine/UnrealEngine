@@ -1783,8 +1783,6 @@ FServiceSettings::TryApplyAutoLaunchOverride()
 	return false;
 }
 
-#if UE_WITH_ZEN
-
 uint16 FZenServiceInstance::AutoLaunchedPort = 0;
 uint32 FZenServiceInstance::AutoLaunchedPid = 0;
 const uint32 FZenServiceInstance::DefaultSmallOperationConnectTimeoutMS = 500; // 0.5 second connection timeout
@@ -4868,7 +4866,4 @@ FZenServiceInstance::GetWorkspaceCount() const
 	return Workspaces.ZenWorkspaces.Num();
 }
 
-#endif // UE_WITH_ZEN
-
 }
-

@@ -3,8 +3,6 @@
 #include "DerivedDataBackendInterface.h"
 #include "DerivedDataLegacyCacheStore.h"
 
-#if WITH_HTTP_DDC_BACKEND
-
 #include "Algo/AllOf.h"
 #include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
@@ -3562,18 +3560,8 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	FParse::Bool(Config, TEXT("BypassProxy="), bBypassProxy);
 }
 
-} // UE::DerivedData
-
-#endif // WITH_HTTP_DDC_BACKEND
-
-namespace UE::DerivedData
-{
-
 ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
 {
-#if !WITH_HTTP_DDC_BACKEND
-	UE_LOGF(LogDerivedDataCache, Warning, "%ls: HTTP cache is not yet supported in the current build configuration.", NodeName);
-#else
 	FHttpCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
 
@@ -3652,7 +3640,6 @@ ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Conf
 		}
 		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Params.Host);
 	}
-#endif
 
 	return nullptr;
 }
@@ -3662,7 +3649,6 @@ ILegacyCacheStore* GetAnyHttpCacheStore(
 	FString& OutAccessToken,
 	FString& OutNamespace)
 {
-#if WITH_HTTP_DDC_BACKEND
 	if (FHttpCacheStore* HttpBackend = FHttpCacheStore::GetAny())
 	{
 		OutDomain = HttpBackend->GetDomain();
@@ -3670,7 +3656,6 @@ ILegacyCacheStore* GetAnyHttpCacheStore(
 		OutNamespace = HttpBackend->GetNamespace();
 		return HttpBackend;
 	}
-#endif
 	return nullptr;
 }
 

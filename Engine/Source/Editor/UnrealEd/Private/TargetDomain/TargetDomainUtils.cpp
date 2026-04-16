@@ -145,14 +145,12 @@ FEditorDomainOplog::FEditorDomainOplog()
 {
 	StaticInit();
 
-#if UE_WITH_ZEN
 	if (UE::Zen::FZenServiceInstance::GetAutoLaunchedPort() != 0)
 	{
 		// Connect to auto-launched service
 		HttpClient = MakeUnique<UE::FZenStoreHttpClient>();
 	}
 	else
-#endif
 	{
 		HttpClient = MakeUnique<UE::FZenStoreHttpClient>(TEXT("localhost"), 8558);
 	}
@@ -174,14 +172,12 @@ FEditorDomainOplog::FEditorDomainOplog()
 	FString AbsProjectDir = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*ProjectDir);
 	FString ProjectFilePath = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*ProjectPath);
 
-#if UE_WITH_ZEN
 	if (UE::Zen::IsDefaultServicePresent())
 	{
 		bool IsLocalConnection = HttpClient->GetZenServiceInstance().IsServiceRunningLocally();
 		HttpClient->TryCreateProject(ProjectId, FStringView(), OplogId, AbsServerRoot, AbsEngineDir, AbsProjectDir, IsLocalConnection ? ProjectFilePath : FStringView());
 		HttpClient->TryCreateOplog(ProjectId, OplogId, TEXT("") /*InOplogMarkerFile*/);
 	}
-#endif
 }
 
 void FEditorDomainOplog::InitializeRead()

@@ -2,10 +2,6 @@
 
 #pragma once
 
-#include "Experimental/ZenGlobals.h"
-
-#if UE_WITH_ZEN
-
 #include "Containers/Array.h"
 #include "Http/HttpClient.h"
 
@@ -45,5 +41,3 @@ private:
 };
 
 } // namespace UE::Zen
-
-#endif // UE_WITH_ZEN

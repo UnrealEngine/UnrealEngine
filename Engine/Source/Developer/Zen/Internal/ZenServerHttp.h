@@ -5,7 +5,6 @@
 #include "Containers/StaticArray.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
-#include "Experimental/ZenGlobals.h"
 #include "Memory/MemoryFwd.h"
 
 // if there is a platform-specific include then it must be used in the header file in case it defines CURL_STRICTER
@@ -28,9 +27,8 @@ class FCompositeBuffer;
 class FCbObjectView;
 class FCbPackage;
 
-#if UE_WITH_ZEN
-
-namespace UE::Zen {
+namespace UE::Zen
+{
 
 class FZenServiceEndpoint;
 
@@ -341,5 +339,3 @@ private:
 };
 
 } // namespace UE::Zen
-
-#endif // UE_WITH_ZEN

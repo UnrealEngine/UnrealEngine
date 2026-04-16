@@ -2,8 +2,6 @@
 
 #include "Experimental/ZenProjectStoreWriter.h"
 
-#if UE_WITH_ZEN
-
 #include "Containers/StringView.h"
 #include "Dom/JsonObject.h"
 #include "Experimental/ZenServerInterface.h"
@@ -123,5 +121,3 @@ bool FZenProjectStoreWriter::Write(FStringView ServiceHostName, uint16 ServicePo
 }
 
 }
-
-#endif // UE_WITH_ZEN

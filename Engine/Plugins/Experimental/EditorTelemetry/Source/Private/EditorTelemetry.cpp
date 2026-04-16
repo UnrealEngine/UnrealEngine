@@ -319,7 +319,6 @@ void FEditorTelemetry::RecordEvent_DDCVerification(const FString& Context, const
 
 void FEditorTelemetry::RecordEvent_Zen(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
-#if UE_WITH_ZEN
 	// Gather Zen analytics
 	if (UE::Zen::IsDefaultServicePresent())
 	{
@@ -333,7 +332,6 @@ void FEditorTelemetry::RecordEvent_Zen(const FString& Context, const TArray<FAna
 		UE::Zen::GetDefaultServiceInstance().GatherAnalytics(EventAttributes);
 		FStudioTelemetry::Get().RecordEvent(TEXT("Core.Zen"), EventAttributes);
 	}
-#endif
 }
 
 void FEditorTelemetry::RecordEvent_VirtualAssets(const FString& Context, const TArray<FAnalyticsEventAttribute>& Attributes)

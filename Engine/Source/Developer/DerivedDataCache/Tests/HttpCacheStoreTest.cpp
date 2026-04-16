@@ -21,7 +21,7 @@
 
 #include "TestHarness.h"
 
-#define UE_HTTPCACHESTORETEST_USE_ZEN (PLATFORM_WINDOWS && UE_WITH_ZEN)
+#define UE_HTTPCACHESTORETEST_USE_ZEN PLATFORM_WINDOWS
 
 namespace UE::DerivedData
 {
