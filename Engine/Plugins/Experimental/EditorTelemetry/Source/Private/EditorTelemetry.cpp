@@ -19,6 +19,7 @@
 #include "FileHelpers.h"
 #include "HttpManager.h"
 #include "HttpModule.h"
+#include "JsonUtils/RapidJsonUtils.h"
 #include "Misc/FeedbackContext.h"
 #include "Modules/ModuleManager.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
@@ -126,13 +127,38 @@ void FEditorTelemetry::RecordEvent_Cooking(const FString& Context, const TArray<
 	// Sends each cook stat to the studio analytics system.
 	auto GatherAnalyticsAttributes = [&CookAttributes](const FString& StatName, const TArray<FCookStatsManager::StringKeyValue>& StatAttributes)
 	{
-		for (const auto& Attr : StatAttributes)
-		{
-			const FString FormattedAttrName = (StatName + "_" + Attr.Key).Replace(TEXT("."), TEXT("_"));
-
-			if (CookAttributes.Find(FormattedAttrName)==nullptr)
+		auto IsJsonFragment =
+			[](const FString& MaybeJsonStr)
 			{
-				CookAttributes.Emplace(FormattedAttrName, Attr.Value.IsNumeric() ? FAnalyticsEventAttribute(FormattedAttrName, FCString::Atof(*Attr.Value)) : FAnalyticsEventAttribute(FormattedAttrName, Attr.Value));
+				if (MaybeJsonStr.Len() >= 2 && MaybeJsonStr[0] == TEXT('{') && MaybeJsonStr[MaybeJsonStr.Len() - 1] == TEXT('}'))
+				{
+					FString MaybeJsonStrToParse = MaybeJsonStr;
+					return UE::Json::ParseInPlace(MaybeJsonStrToParse).HasValue();
+				}
+				return false;
+			};
+
+		for (const FCookStatsManager::StringKeyValue& Attr : StatAttributes)
+		{
+			FString FormattedAttrName = StatName;
+			FormattedAttrName += TEXT("_");
+			FormattedAttrName += Attr.Key;
+			FormattedAttrName.ReplaceCharInline(TEXT('.'), TEXT('_'));
+
+			if (!CookAttributes.Contains(FormattedAttrName))
+			{
+				if (Attr.Value.IsNumeric())
+				{
+					CookAttributes.Emplace(FormattedAttrName, FAnalyticsEventAttribute(FormattedAttrName, FCString::Atof(*Attr.Value)));
+				}
+				else if (IsJsonFragment(Attr.Value))
+				{
+					CookAttributes.Emplace(FormattedAttrName, FAnalyticsEventAttribute(FormattedAttrName, FJsonFragment(CopyTemp(Attr.Value))));
+				}
+				else
+				{
+					CookAttributes.Emplace(FormattedAttrName, FAnalyticsEventAttribute(FormattedAttrName, Attr.Value));
+				}
 			}
 		}
 	};
