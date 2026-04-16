@@ -1923,6 +1923,7 @@ void UAvaShapeDynamicMeshBase::PostEditUndo()
 
 	CachedComponent.Reset();
 
+	MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
 	MarkAllMeshesDirty();
 }
 
@@ -2330,17 +2331,9 @@ void UAvaShapeDynamicMeshBase::MarkMeshDirty(int32 MeshIndex)
 
 void UAvaShapeDynamicMeshBase::MarkAllMeshesDirty()
 {
-	if (bAllMeshDirty)
+	for (TPair<int32, FAvaShapeMeshData>& MeshData : MeshDatas)
 	{
-		return;
-	}
-
-	const TSet<int32> Keys = GetMeshesIndexes();
-
-	for (const int32 MeshIndex : Keys)
-	{
-		FAvaShapeMeshData* MeshData = GetMeshData(MeshIndex);
-		MeshData->bMeshDirty = true;
+		MeshData.Value.bMeshDirty = true;
 	}
 
 	InvalidateSection(bAnyMeshDirty, false);
