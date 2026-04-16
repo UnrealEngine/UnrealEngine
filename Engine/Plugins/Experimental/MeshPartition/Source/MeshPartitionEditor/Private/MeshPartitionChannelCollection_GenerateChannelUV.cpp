@@ -294,10 +294,26 @@ namespace MegaMeshChannelCollectionLocals
 		TArray<FName> WeightLayerNames = InSectionMesh.GetWeightLayerNames();
 		MeshNormals.SetNumUninitialized(MeshVIDToSectionVID.Num());
 		MeshWeights.SetNumUninitialized(WeightLayerNames.Num() * MeshVIDToSectionVID.Num());
+
+		TArray<TArray<FVector2f>> AllSourceUVs;
+		const int32 NumSourceChannels = InSectionMesh.GetNumSourceUVChannels();
+		AllSourceUVs.SetNum(NumSourceChannels);
+		for (int32 ChannelIdx = 0; ChannelIdx < NumSourceChannels; ++ChannelIdx)
+		{
+			AllSourceUVs[ChannelIdx].SetNumUninitialized(MeshVIDToSectionVID.Num());
+		}
+
 		for (int32 MeshVID = 0; MeshVID < MeshVIDToSectionVID.Num(); ++MeshVID)
 		{
 			int32 SectionVID = MeshVIDToSectionVID[MeshVID];
 			MeshNormals[MeshVID] = InSectionMesh.GetVertexNormal(SectionVID);
+
+			// Store all source UV channels
+			for (int32 ChannelIdx = 0; ChannelIdx < NumSourceChannels; ++ChannelIdx)
+			{
+				AllSourceUVs[ChannelIdx][MeshVID] = InSectionMesh.GetVertexUV(SectionVID, ChannelIdx);
+			}
+
 			int32 MeshWeightBase = MeshVID * WeightLayerNames.Num();
 			for (int32 WeightIdx = 0; WeightIdx < WeightLayerNames.Num(); ++WeightIdx)
 			{
@@ -331,7 +347,14 @@ namespace MegaMeshChannelCollectionLocals
 			int32 ParentVID = Overlay.GetParentVertex(ElID);
 			int32 NewSectionVID = InSectionMesh.AppendVertex(Mesh.GetVertex(ParentVID));
 			MeshElToNewVertex[ElID] = NewSectionVID;
-			InSectionMesh.SetVertexUV(NewSectionVID, Overlay.GetElement(ElID));
+
+			InSectionMesh.SetChannelUV(NewSectionVID, Overlay.GetElement(ElID));
+
+			for (int32 ChannelIdx = 0; ChannelIdx < NumSourceChannels; ++ChannelIdx)
+			{
+				InSectionMesh.SetVertexUV(NewSectionVID, AllSourceUVs[ChannelIdx][ParentVID], ChannelIdx);
+			}
+
 			InSectionMesh.SetVertexNormal(NewSectionVID, MeshNormals[ParentVID]);
 			int32 WeightIndexBase = ParentVID * WeightLayerNames.Num();
 			for (int32 WeightIdx = 0; WeightIdx < WeightLayerNames.Num(); ++WeightIdx)
@@ -601,7 +624,7 @@ namespace MegaMeshChannelCollectionLocals
 					if (FoundBaseUVIndices.IsEmpty())
 					{
 						FoundBaseUVIndices.Add(BaseVertex);
-						Mesh->SetVertexUV(BaseVertex, UV);
+						Mesh->SetChannelUV(BaseVertex, UV);
 						ElemTri[j] = BaseVertex;
 					}
 					// ... unless the base index has already been used for a different UV value, this needs to be a new uv element
@@ -648,7 +671,8 @@ namespace MegaMeshChannelCollectionLocals
 			// Need to allocate new vertices for the incoming splitted vertices
 			Mesh->ReserveAdditionalVertices(NewUVs.Num());
 
-			// Allocate the new vertices as duplicate of their base one, duplicate the vertex values EXCEPT for the UV
+			// Allocate the new vertices as duplicate of their base one, duplicate the vertex values EXCEPT for the channel UV
+			const int32 NumSourceChannels = Mesh->GetNumSourceUVChannels();
 			for (int32 i = 0; i < NewUVBases.Num(); ++i)
 			{
 				int32 BaseId = NewUVBases[i];
@@ -661,7 +685,13 @@ namespace MegaMeshChannelCollectionLocals
 				{
 					Mesh->SetWeightLayerValue(Name, NewId, Mesh->GetWeightLayerValue(Name, BaseId));
 				}
-				Mesh->SetVertexUV(NewId, NewUVs[i]);
+
+				Mesh->SetChannelUV(NewId, NewUVs[i]);
+
+				for (int32 ChannelIdx = 0; ChannelIdx < NumSourceChannels; ++ChannelIdx)
+				{
+					Mesh->SetVertexUV(NewId, Mesh->GetVertexUV(BaseId, ChannelIdx), ChannelIdx);
+				}
 
 				NewUVBases[i] = NewId; // overwrite the NewUV base id with the new base id
 			}
@@ -798,9 +828,9 @@ namespace MegaMeshChannelCollectionLocals
 			Section_Area3D += TriangleArea3D;
 
 			// Compute the UV triangle area and add up to the base's area
-			FVector2f UV0 = InSectionMesh.GetVertexUV(Triangle.A);
-			FVector2f UV1 = InSectionMesh.GetVertexUV(Triangle.B);
-			FVector2f UV2 = InSectionMesh.GetVertexUV(Triangle.C);
+			FVector2f UV0 = InSectionMesh.GetChannelUV(Triangle.A);
+			FVector2f UV1 = InSectionMesh.GetChannelUV(Triangle.B);
+			FVector2f UV2 = InSectionMesh.GetChannelUV(Triangle.C);
 			double TriangleAreaUV = 0.5 * FMath::Abs(FVector2f::CrossProduct((UV1 - UV0), (UV2 - UV0)));
 			Section_AreaUV += TriangleAreaUV;
 		}
@@ -883,7 +913,7 @@ namespace MegaMeshChannelCollectionLocals
 						}
 					}
 
-					FVector2f UV = InOutSectionMesh.GetVertexUV(Triangle[j]);
+					FVector2f UV = InOutSectionMesh.GetChannelUV(Triangle[j]);
 					IslandUVBox += UV;
 				}
 			}
@@ -915,7 +945,7 @@ namespace MegaMeshChannelCollectionLocals
 				return;
 			}
 
-			FVector2f UV = InOutSectionMesh.GetVertexUV(VertexId);
+			FVector2f UV = InOutSectionMesh.GetChannelUV(VertexId);
 
 			const FBox2f& SrcBox = IslandUVBoxes[IslandID];
 			const FBox2f& DstBox = SectionIslandUVDomains[IslandID];
@@ -926,7 +956,7 @@ namespace MegaMeshChannelCollectionLocals
 
 			UV = AUV;
 
-			InOutSectionMesh.SetVertexUV(VertexId, AUV);
+			InOutSectionMesh.SetChannelUV(VertexId, AUV);
 		});
 	}
 } //Namespace MegaMeshChannelCollectionLocals
@@ -984,7 +1014,7 @@ void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionM
 			{
 				return;
 			}
-			SectionUVs[VertexId] = InSectionMesh.GetVertexUV(VertexId);
+			SectionUVs[VertexId] = InSectionMesh.GetChannelUV(VertexId);
 		});
 
 	// Collect the outline edges

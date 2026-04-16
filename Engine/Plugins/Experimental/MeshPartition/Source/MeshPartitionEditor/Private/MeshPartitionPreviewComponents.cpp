@@ -344,7 +344,7 @@ public:
 
 	void InitResources(const FMeshData& Mesh)
 	{
-		constexpr int32 NumTexCoords = 1;
+		const int32 NumTexCoords = Mesh.GetNumUVChannels();
 
 		TArray<uint32>& Indices = IndexBuffer.Indices;
 
@@ -394,8 +394,13 @@ public:
 					PositionVertexBuffer.VertexPosition(VertexID) = FVector3f(Mesh.GetVertex(VertexID));
 					StaticMeshVertexBuffer.SetVertexTangents(VertexID, FVector3f(1, 0, 0), FVector3f(0, 1, 0), Normal);
 					ColorVertexBuffer.VertexColor(VertexID) = FColor::Black;
-			
-					StaticMeshVertexBuffer.SetVertexUV(VertexID, 0, Mesh.GetVertexUV(VertexID));
+
+					StaticMeshVertexBuffer.SetVertexUV(VertexID, FMeshData::CHANNEL_UV_INDEX, Mesh.GetChannelUV(VertexID));
+
+					for (int32 ChannelIdx = 0; ChannelIdx < Mesh.GetNumSourceUVChannels(); ++ChannelIdx)
+					{
+						StaticMeshVertexBuffer.SetVertexUV(VertexID, ChannelIdx + FMeshData::SOURCE_UV_OFFSET, FVector2f(Mesh.GetVertexUV(VertexID, ChannelIdx)));
+					}
 				});
 			});
 

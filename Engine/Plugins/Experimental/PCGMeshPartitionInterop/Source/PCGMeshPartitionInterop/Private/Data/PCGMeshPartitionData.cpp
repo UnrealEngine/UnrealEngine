@@ -180,7 +180,8 @@ namespace MegaMeshQueryHelpers
 
 				for (int VertIndex = 0; VertIndex < 3; ++VertIndex)
 				{
-					const FVector2f VertUV = InMesh->GetVertexUV(TriVids[VertIndex]);
+					// #TODO: how should we expose uv layers to the pcg graph? For now just give access to uv 0
+					const FVector2f VertUV = InMesh->GetVertexUV(TriVids[VertIndex], 0);
 					UVValue += VertUV * BaryCoords[VertIndex];
 				}
 				

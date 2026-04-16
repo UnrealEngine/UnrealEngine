@@ -47,7 +47,14 @@ int FMeshData::AppendVertex(const FVector3d& InPosition)
 		
 		Vertices[VertexID] = InPosition;
 		VertexRefCount[VertexID] = 0;
-		
+		ChannelUVs[VertexID] = FVector2f::ZeroVector;
+
+		// Reset source UV channels for reused vertex
+		for (TArray<FVector2f>& UVChannel : SourceUVChannels)
+		{
+			UVChannel[VertexID] = FVector2f::ZeroVector;
+		}
+
 		for (TPair<FName, TArray<float>>& Channel : WeightLayers)
 		{
 			Channel.Value[VertexID] = 0.;
@@ -56,9 +63,15 @@ int FMeshData::AppendVertex(const FVector3d& InPosition)
 		return VertexID;
 	}
 	const int VertexID = Vertices.Add(InPosition);
-	UVs.Add({});
-	VertexRefCount.Add({});
+	ChannelUVs.Add(FVector2f::ZeroVector);
+	VertexRefCount.Add(0);
 	Normals.Add(FVector3f(0, 0, 1.));
+
+	for (TArray<FVector2f>& UVChannel : SourceUVChannels)
+	{
+		UVChannel.Add(FVector2f::ZeroVector);
+	}
+
 
 	for (TPair<FName, TArray<float>>& Channel : WeightLayers)
 	{
@@ -110,8 +123,8 @@ void FMeshData::SummarizeUVRegion()
 	
 	for (int32_t VertexIndex : VertexIndicesItr())
 	{
-		UVRegion.Min = FVector2f::Min(UVRegion.Min, GetVertexUV(VertexIndex));
-		UVRegion.Max = FVector2f::Max(UVRegion.Max, GetVertexUV(VertexIndex));
+		UVRegion.Min = FVector2f::Min(UVRegion.Min, GetChannelUV(VertexIndex));
+		UVRegion.Max = FVector2f::Max(UVRegion.Max, GetChannelUV(VertexIndex));
 	}
 }
 
@@ -160,7 +173,8 @@ void FMeshData::Serialize(FArchive& Ar)
 	Ar << Triangles;
 	Ar << Normals;
 	Ar << WeightLayers;
-	Ar << UVs;
+	Ar << ChannelUVs;
+	Ar << SourceUVChannels;
 	Ar << BaseIDLayer;
 	Ar << FreeTriangles;
 	Ar << UVRegion;
@@ -391,14 +405,20 @@ void FMeshData::AppendDynamicMesh(const Geometry::FDynamicMesh3& InOtherMesh, co
 
 	if (InOtherMesh.Attributes())
 	{
-		if (const Geometry::FDynamicMeshUVOverlay* SectionUVLayer = InOtherMesh.Attributes()->PrimaryUV())
+		const int32 NumUVLayers = InOtherMesh.Attributes()->NumUVLayers();
+		GrowSourceUVChannelsTo(NumUVLayers);
+
+		for (int32 UVLayerIdx = 0; UVLayerIdx < FMath::Min(NumUVLayers, MAX_SOURCE_UV_CHANNELS); ++UVLayerIdx)
 		{
-			for (int ElementID : SectionUVLayer->ElementIndicesItr())
+			if (const Geometry::FDynamicMeshUVOverlay* UVLayer = InOtherMesh.Attributes()->GetUVLayer(UVLayerIdx))
 			{
-				const int VID = SectionUVLayer->GetParentVertex(ElementID);
-				if (VID != INDEX_NONE)
+				for (int ElementID : UVLayer->ElementIndicesItr())
 				{
-					SetVertexUV(VertexMap[VID], SectionUVLayer->GetElement(ElementID));
+					const int VID = UVLayer->GetParentVertex(ElementID);
+					if (VID != INDEX_NONE)
+					{
+						SetVertexUV(VertexMap[VID], UVLayer->GetElement(ElementID), UVLayerIdx);
+					}
 				}
 			}
 		}
@@ -497,6 +517,10 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 	OutDynamicMesh.Attributes()->SetNumNormalLayers(1);
 	OutDynamicMesh.Attributes()->SetNumWeightLayers(WeightLayers.Num());
 
+	const int32 NumSourceUVChannels = GetNumSourceUVChannels();
+	const int32 NumUVChannels = GetNumUVChannels();
+	OutDynamicMesh.Attributes()->SetNumUVLayers(GetNumUVChannels());
+
 	int CurrentWeightLayerIndex = 0;
 	TMap<FName, Geometry::FDynamicMeshWeightAttribute*> ResultWeightLayers;
 	for (const TPair<FName, TArray<float>>& WeightLayer : WeightLayers)
@@ -509,11 +533,20 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 	TMap<int, int> VertexMap;
 
 	Geometry::FDynamicMeshNormalOverlay* NormalOverlay = OutDynamicMesh.Attributes()->PrimaryNormals();
-	Geometry::FDynamicMeshUVOverlay* UVOverlay = OutDynamicMesh.Attributes()->PrimaryUV();
+
+	TArray<Geometry::FDynamicMeshUVOverlay*> UVOverlays;
+	UVOverlays.Reserve(NumUVChannels);
+	for (int32 ChannelIdx = 0; ChannelIdx < NumUVChannels; ++ChannelIdx)
+	{
+		UVOverlays.Add(OutDynamicMesh.Attributes()->GetUVLayer(ChannelIdx));
+	}
 
 	OutDynamicMesh.BeginUnsafeVerticesInsert();
 	NormalOverlay->BeginUnsafeElementsInsert();
-	UVOverlay->BeginUnsafeElementsInsert();
+	for (Geometry::FDynamicMeshUVOverlay* UVOverlay : UVOverlays)
+	{
+		UVOverlay->BeginUnsafeElementsInsert();
+	}
 	for (int VertexIndex : VertexIndicesItr())
 	{
 		Geometry::FVertexInfo VertexInfo;
@@ -522,9 +555,17 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 
 		OutDynamicMesh.InsertVertex(VertexIndex, VertexInfo, true);
 		VertexMap.Add(VertexIndex, VertexID);
-		
-		const FVector2f UV = GetVertexUV(VertexIndex);
-		UVOverlay->InsertElement(VertexID, &UV.X, true);
+
+		{
+			const FVector2f UV = GetChannelUV(VertexIndex);
+			UVOverlays[0]->InsertElement(VertexID, &UV.X, true);
+		}
+
+		for (int32 ChannelIdx = 0; ChannelIdx < NumSourceUVChannels; ++ChannelIdx)
+		{
+			const FVector2f UV = GetVertexUV(VertexIndex, ChannelIdx);
+			UVOverlays[ChannelIdx + SOURCE_UV_OFFSET]->InsertElement(VertexID, &UV.X, true);
+		}
 
 		const FVector3f Normal = GetVertexNormal(VertexIndex);
 		NormalOverlay->InsertElement(VertexID, &Normal.X, true);
@@ -536,8 +577,11 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 	}
 	OutDynamicMesh.EndUnsafeVerticesInsert();
 	NormalOverlay->EndUnsafeElementsInsert();
-	UVOverlay->EndUnsafeElementsInsert();
-		
+	for (Geometry::FDynamicMeshUVOverlay* UVOverlay : UVOverlays)
+	{
+		UVOverlay->EndUnsafeElementsInsert();
+	}
+
 	OutDynamicMesh.BeginUnsafeTrianglesInsert();
 	for (int TriangleIndex : TriangleIndicesItr())
 	{
@@ -547,7 +591,10 @@ void FMeshData::ConvertToDynamicMesh(Geometry::FDynamicMesh3& OutDynamicMesh) co
 
 		OutDynamicMesh.InsertTriangle(TriangleIndex, ResultTriangle, 0, /* bUnsafe = */ true);
 
-		UVOverlay->SetTriangle(TriangleIndex, ResultTriangle);
+		for (Geometry::FDynamicMeshUVOverlay* UVOverlay : UVOverlays)
+		{
+			UVOverlay->SetTriangle(TriangleIndex, ResultTriangle);
+		}
 		NormalOverlay->SetTriangle(TriangleIndex, ResultTriangle);
 	}
 	OutDynamicMesh.EndUnsafeTrianglesInsert();
@@ -566,10 +613,19 @@ void FMeshData::ConvertToMeshDescription(FMeshDescription& OutMeshDescription) c
 
 	Builder.SuspendMeshDescriptionIndexing();
 
-	Builder.SetNumUVLayers(1);
+	// Export all source UV channels
+	const int32 NumSourceUVChannels = GetNumSourceUVChannels();
+
+	const int32 TotalUVLayers = GetNumUVChannels();
+	Builder.SetNumUVLayers(TotalUVLayers);
 
 	Builder.ReserveNewVertices(VertexCount());
-	Builder.ReserveNewUVs(VertexCount(), 0);
+
+	Builder.ReserveNewUVs(VertexCount(), CHANNEL_UV_INDEX);
+	for (int32 ChannelIdx = 0; ChannelIdx < NumSourceUVChannels; ++ChannelIdx)
+	{
+		Builder.ReserveNewUVs(VertexCount(), ChannelIdx + SOURCE_UV_OFFSET);
+	}
 
 	TArray<FVertexID> VertexMapping;
 	VertexMapping.SetNum(MaxVertexID());
@@ -578,7 +634,6 @@ void FMeshData::ConvertToMeshDescription(FMeshDescription& OutMeshDescription) c
 	for (int VertexID : VertexIndicesItr())
 	{
 		VertexMapping[VertexID] = Builder.AppendVertex(GetVertex(VertexID));
-		Builder.AppendUV(FVector2D(GetVertexUV(VertexID)), 0);
 	}
 
 	FPolygonGroupID ZeroGroupID = Builder.AppendPolygonGroup();
@@ -595,15 +650,30 @@ void FMeshData::ConvertToMeshDescription(FMeshDescription& OutMeshDescription) c
 		}
 
 		const FTriangleID NewTriangle = Builder.AppendTriangle(TriVertInstances[0], TriVertInstances[1], TriVertInstances[2], ZeroGroupID);
-		
-		FUVID UVIDs[3] = {};
 
-		for (int Index = 0; Index < 3; ++Index)
 		{
-			UVIDs[Index] = Builder.AppendUV(FVector2D(GetVertexUV(Triangle[Index])), 0);
+			FUVID UVIDs[3] = {};
+
+			for (int Index = 0; Index < 3; ++Index)
+			{
+				const FVector2f ChannelUV = GetChannelUV(Triangle[Index]);
+				UVIDs[Index] = Builder.AppendUV(FVector2D(ChannelUV), CHANNEL_UV_INDEX);
+			}
+
+			Builder.AppendUVTriangle(NewTriangle, UVIDs[0], UVIDs[1], UVIDs[2], CHANNEL_UV_INDEX);
 		}
 
-		Builder.AppendUVTriangle(NewTriangle, UVIDs[0], UVIDs[1], UVIDs[2], 0);
+		for (int32 ChannelIdx = 0; ChannelIdx < NumSourceUVChannels; ++ChannelIdx)
+		{
+			FUVID UVIDs[3] = {};
+
+			for (int Index = 0; Index < 3; ++Index)
+			{
+				UVIDs[Index] = Builder.AppendUV(FVector2D(GetVertexUV(Triangle[Index], ChannelIdx)), ChannelIdx + SOURCE_UV_OFFSET);
+			}
+
+			Builder.AppendUVTriangle(NewTriangle, UVIDs[0], UVIDs[1], UVIDs[2], ChannelIdx + SOURCE_UV_OFFSET);
+		}
 
 		for (int Index = 0; Index < 3; ++Index)
 		{
@@ -710,7 +780,7 @@ bool FMeshData::ConvertToTriMeshCollisionData(FTriMeshCollisionData* CollisionDa
 
 FGuid FMeshData::GetVersionKey()
 {
-	static FGuid VersionKey(TEXT("b00cc502-75d4-4fd5-86c7-52769cd2c572"));
+	static FGuid VersionKey(TEXT("26ce0266-fdc7-4759-aee9-6692b6b79f93"));
 	return VersionKey;
 }
 

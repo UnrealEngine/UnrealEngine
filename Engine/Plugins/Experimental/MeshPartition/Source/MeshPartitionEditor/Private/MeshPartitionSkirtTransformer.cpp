@@ -49,7 +49,11 @@ bool FMeshSkirtTransformer::Execute(MeshPartition::FTransformerContext& InTransf
 			{
 				MeshData.SetWeightLayerValue(LayerName, NewVID, MeshData.GetWeightLayerValue(LayerName, SourceVID));
 			}
-			MeshData.SetVertexUV(NewVID, MeshData.GetVertexUV(SourceVID));
+			MeshData.SetChannelUV(NewVID, MeshData.GetChannelUV(SourceVID));
+			for (int32 ChannelIdx = 0; ChannelIdx < MeshData.GetNumSourceUVChannels(); ++ChannelIdx)
+			{
+				MeshData.SetVertexUV(NewVID, MeshData.GetVertexUV(SourceVID, ChannelIdx), ChannelIdx);
+			}
 			// We directly copy the source vertex normal also (to keep skirt geometry shading consistent, regardless of the skirt geometry)
 			MeshData.SetVertexNormal(NewVID, MeshData.GetVertexNormal(SourceVID));
 

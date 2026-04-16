@@ -198,8 +198,9 @@ namespace MegaMeshBooleanLocals
 		// this requires more work to handle boundaries, such as contiguous modifiers 
 		// see UE-255687 
 
-		Desc.ReadViewComponents = EMeshViewComponents::DynamicSubmesh;
-		Desc.WriteViewComponents = EMeshViewComponents::DynamicSubmesh;
+		// #todo: we could expose the ability to write-through the uvs as an option. It seems like a sensible default.
+		Desc.ReadViewComponents = EMeshViewComponents::DynamicSubmesh | EMeshViewComponents::VertexUVs;
+		Desc.WriteViewComponents = EMeshViewComponents::DynamicSubmesh | EMeshViewComponents::VertexUVs;
 
 		if (Desc.Bounds.Intersect(InBounds))
 		{
@@ -435,11 +436,6 @@ void UBooleanModifier::ProcessMeshInstance(FDynamicMesh3& OutMesh)
 
 		OutMesh = MoveTemp(SimplifiedMesh);
 	}
-
-	// UV Attributes can help the above simplification, but are not otherwise used
-	// because the writeback does not currently support preserving normal seams or UV layers from the tool mesh
-	// Note: If UVs are preserved in the future, UV Layer 0 should still be left unset (reserved for attribute data)
-	OutMesh.Attributes()->SetNumUVLayers(0);
 }
 
 void UBooleanModifier::PostUpdateMeshInstance(const FDynamicMesh3& MeshInstanceData)

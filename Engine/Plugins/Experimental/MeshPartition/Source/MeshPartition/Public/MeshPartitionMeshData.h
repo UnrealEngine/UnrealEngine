@@ -18,6 +18,10 @@ class FMeshData
 {
 public:
 	static constexpr int16 INVALID_REF_COUNT = -1;
+	static constexpr int32 MAX_SOURCE_UV_CHANNELS = 7;
+	static constexpr int32 CHANNEL_UV_INDEX = 0;
+	static constexpr int32 NUM_CHANNEL_UVS = 1;
+	static constexpr int32 SOURCE_UV_OFFSET = 1;
 
 	void Copy(const FMeshData& InOther)
 	{
@@ -31,7 +35,8 @@ public:
 		TriangleRefCount.Empty();
 		Triangles.Empty();
 		Normals.Empty();
-		UVs.Empty();
+		SourceUVChannels.Empty();
+		ChannelUVs.Empty();
 		WeightLayers.Empty();
 		BaseIDLayer.Empty();
 		FreeVertices.Empty();
@@ -45,7 +50,8 @@ public:
 		TriangleRefCount.Empty();
 		Triangles.Reset();
 		Normals.Reset();
-		UVs.Reset();
+		SourceUVChannels.Reset();
+		ChannelUVs.Reset();
 		WeightLayers.Reset();
 		BaseIDLayer.Reset();
 		FreeVertices.Reset();
@@ -189,10 +195,15 @@ public:
 		const SIZE_T CurrentNum = Vertices.Num();
 
 		ReserveGeometric(Vertices, CurrentNum + InAdditionalNum);
-		ReserveGeometric(UVs, CurrentNum + InAdditionalNum);
+		ReserveGeometric(ChannelUVs, CurrentNum + InAdditionalNum);
 		ReserveGeometric(VertexRefCount, CurrentNum + InAdditionalNum);
 		ReserveGeometric(Normals, CurrentNum + InAdditionalNum);
-		
+
+		for (TArray<FVector2f>& UVChannel : SourceUVChannels)
+		{
+			ReserveGeometric(UVChannel, CurrentNum + InAdditionalNum);
+		}
+
 		for (TPair<FName, TArray<float>>& Channel : WeightLayers)
 		{
 			ReserveGeometric(Channel.Value, CurrentNum + InAdditionalNum);
@@ -264,10 +275,11 @@ public:
 		ReserveGeometric(TriangleRefCount, Triangles.Num() + InAdditionalNum);
 	}
 
-	inline void SetVertexUV(int InVertexID, const FVector2f& InUV)
+	inline void SetVertexUV(int InVertexID, const FVector2f& InUV, int32 InUVChannelIndex)
 	{
 		checkSlow(IsVertex(InVertexID));
-		UVs[InVertexID] = InUV;
+		checkSlow(InUVChannelIndex >= 0 && InUVChannelIndex < SourceUVChannels.Num());
+		SourceUVChannels[InUVChannelIndex][InVertexID] = InUV;
 	}
 
 	inline void SetVertexNormal(int InVertexID, const FVector3f& InNormal)
@@ -379,10 +391,54 @@ public:
 
 	MESHPARTITION_API FVector3d GetTriNormal(int InTriangleID) const;
 
-	FVector2f GetVertexUV(int InVertexID) const
+	inline FVector2f GetVertexUV(int InVertexID, int32 InUVChannelIndex) const
 	{
 		checkSlow(IsVertex(InVertexID));
-		return UVs[InVertexID];
+		checkSlow(InUVChannelIndex >= 0 && InUVChannelIndex < SourceUVChannels.Num());
+		return SourceUVChannels[InUVChannelIndex][InVertexID];
+	}
+
+	inline FVector2f GetChannelUV(int InVertexID) const
+	{
+		checkSlow(IsVertex(InVertexID));
+		return ChannelUVs[InVertexID];
+	}
+
+	inline void SetChannelUV(int InVertexID, const FVector2f& InUV)
+	{
+		checkSlow(IsVertex(InVertexID));
+		ChannelUVs[InVertexID] = InUV;
+	}
+
+	inline int32 GetNumSourceUVChannels() const
+	{
+		return SourceUVChannels.Num();
+	}
+	
+	inline int32 GetNumUVChannels() const
+	{
+		return NUM_CHANNEL_UVS + GetNumSourceUVChannels();
+	}
+
+	void SetNumSourceUVChannels(int32 InNumChannels)
+	{
+		const int32 ClampedNumChannels = FMath::Clamp(InNumChannels, 1, MAX_SOURCE_UV_CHANNELS);
+		SourceUVChannels.SetNum(ClampedNumChannels);
+
+		for (TArray<FVector2f>& UVChannel : SourceUVChannels)
+		{
+			UVChannel.SetNumZeroed(Vertices.Num());
+		}
+	}
+
+	void GrowSourceUVChannelsTo(int32 InNumChannels)
+	{
+		if (InNumChannels <= SourceUVChannels.Num())
+		{
+			return;
+		}
+
+		SetNumSourceUVChannels(InNumChannels);
 	}
 
 	inline int32 GetChangeStamp() const
@@ -472,11 +528,19 @@ public:
 			WeightLayersByteCount += Pair.Value.GetAllocatedSize();
 		}
 
+		SIZE_T SourceUVsByteCount = 0;
+		for (const TArray<FVector2f>& UVChannel : SourceUVChannels)
+		{
+			SourceUVsByteCount += UVChannel.GetAllocatedSize();
+		}
+
 		return Vertices.GetAllocatedSize()
 			+ VertexRefCount.GetAllocatedSize()
 			+ TriangleRefCount.GetAllocatedSize()
 			+ Triangles.GetAllocatedSize()
 			+ Normals.GetAllocatedSize()
+			+ SourceUVsByteCount
+			+ ChannelUVs.GetAllocatedSize()
 			+ WeightLayersByteCount
 			+ FreeVertices.GetAllocatedSize()
 			+ FreeTriangles.GetAllocatedSize()
@@ -514,7 +578,12 @@ private:
 	TArray<Geometry::FIndex3i> Triangles;
 
 	TArray<FVector3f> Normals;
-	TArray<FVector2f> UVs;
+
+	// Source UVs from imported mesh (passed through modifier pipeline)
+	TArray<TArray<FVector2f>> SourceUVChannels;
+
+	// Auto-generated channel rendering UVs (separate, not passed to modifiers)
+	TArray<FVector2f> ChannelUVs;
 
 	TMap<FName, TArray<float>> WeightLayers;
 	
