@@ -1409,8 +1409,11 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 	const bool bHandleRightMouseButton = InPointerEvent.IsMouseButtonDown(EKeys::RightMouseButton) && TimeSliderArgs.AllowZoom;
 	const bool bHandleMiddleMouseButton = InPointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
 
+	const EDragType LastMouseDragType = MouseDragType;
+
 	DistanceDragged += FMath::Abs(InPointerEvent.GetCursorDelta().X);
 
+	// 1) Determine the drag mode once the drag threshold has been crossed
 	if (MouseDragType == DRAG_NONE)
 	{
 		if (DistanceDragged > 0.f/*FSlateApplication::Get().GetDragTriggerDistance()*/)
@@ -1488,9 +1491,20 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 			}
 		}
 	}
-	else
+
+	const bool bMouseDragTypeChanged = MouseDragType != LastMouseDragType;
+
+	// 2) Do the drag update in the same mouse-move event after MouseDragType is chosen
+	if (MouseDragType != DRAG_NONE)
 	{
-		const FFrameTime MouseTime = ComputeFrameTimeFromMouse(InGeometry, InPointerEvent.GetScreenSpacePosition(), InRangeToScreen);
+		const FVector2D CurrentMousePosition = bMouseDragTypeChanged
+			? InPointerEvent.GetScreenSpacePosition()
+			: LastMousePosition.Get(InPointerEvent.GetScreenSpacePosition()) + InPointerEvent.GetCursorDelta();
+		const FVector2D PreviousMousePosition = bMouseDragTypeChanged
+			? (CurrentMousePosition - InPointerEvent.GetCursorDelta())
+			: LastMousePosition.Get(CurrentMousePosition);
+
+		const FFrameTime MouseTime = ComputeFrameTimeFromMouse(InGeometry, CurrentMousePosition, InRangeToScreen);
 		const FFrameTime MouseDownTime = ComputeFrameTimeFromMouse(InGeometry, MouseDownPosition.GetValue(), InRangeToScreen);
 		const FFrameNumber DiffFrame = MouseTime.FrameNumber - MouseDownTime.FrameNumber;
 
@@ -1548,7 +1562,6 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 		}
 		else if (MouseDragType == DRAG_MARK)
 		{
-			const FVector2D PreviousMousePosition = LastMousePosition.Get(InPointerEvent.GetScreenSpacePosition());
 			const FFrameTime LastMouseTime = ComputeFrameTimeFromMouse(InGeometry, PreviousMousePosition, InRangeToScreen);
 			const FFrameNumber LastDiffFrame = MouseTime.FrameNumber - LastMouseTime.FrameNumber;
 			HandleDragMark(LastDiffFrame);
@@ -1556,12 +1569,12 @@ FReply FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(const 
 		else if (MouseDragType == DRAG_SCRUBBING_TIME)
 		{
 			const FFrameTime ScrubTime = ComputeScrubTimeFromMouse(InGeometry, InPointerEvent, InRangeToScreen);
-			// Delegate responsibility for clamping to the current viewrange to the client
-			// If middle mouse button down we don't evaluate on the time change
+			// Delegate responsibility for clamping to the current view range to the client.
+			// If middle mouse button down we don't evaluate on the time change.
 			CommitScrubPosition(ScrubTime, /*bIsScrubbing=*/true, /*bEvaluate=*/!bHandleMiddleMouseButton);
 		}
 
-		LastMousePosition = InPointerEvent.GetScreenSpacePosition();
+		LastMousePosition = CurrentMousePosition;
 	}
 
 	return FReply::Unhandled();
@@ -2852,9 +2865,28 @@ void FSequencerTimeSliderController::HandleDragMark_NoDragType(const int32 InMar
 
 void FSequencerTimeSliderController::HandleDragMark(const FFrameNumber& InLastDiffFrame)
 {
-	if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
+	using namespace UE::Sequencer;
+
+	if (InLastDiffFrame == 0)
 	{
-		Sequencer->TransformSelection(InLastDiffFrame, 1.f);
+		return;
+	}
+
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer.IsValid())
+	{
+		return;
+	}
+
+	FSequencerSelection& SequencerSelection = Sequencer->GetSelection();
+	const TArray<FMovieSceneMarkedFrame>& MarkedFrames = TimeSliderArgs.MarkedFrames.Get();
+
+	for (int32 MarkIndex = 0; MarkIndex < MarkedFrames.Num(); ++MarkIndex)
+	{
+		if (SequencerSelection.MarkedFrames.IsSelected(MarkIndex))
+		{
+			SetMarkAtFrame(MarkIndex, MarkedFrames[MarkIndex].FrameNumber + InLastDiffFrame);
+		}
 	}
 }
 

@@ -441,21 +441,34 @@ FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
 		}
 	}
 
-	// 4) Begin controller-owned mark drag
-	if (bIsLeftOrMiddleMouse
-		&& ActiveDragTarget.IsSet()
-		&& ActiveDragTarget->IsMark()
-		&& !TimeSliderArgs.AreMarkedFramesLocked.Get())
+	// 4) Begin controller-owned mark/range drag
+	if (bIsLeftOrMiddleMouse && ActiveDragTarget.IsSet())
 	{
-		OutReply = TryBeginMarkDrag(MouseInput);
-		if (OutReply.IsEventHandled())
+		if (ActiveDragTarget->IsMark() && !TimeSliderArgs.AreMarkedFramesLocked.Get())
 		{
-			return OutReply;
+			OutReply = TryBeginMarkDrag(MouseInput);
+			if (OutReply.IsEventHandled())
+			{
+				return OutReply;
+			}
+		}
+		else if (EffectingButton == EKeys::LeftMouseButton
+			&& (ActiveDragTarget->IsSelectionRange() || ActiveDragTarget->IsPlaybackRange()))
+		{
+			// Do not set MouseDragType here.
+			// Do not fire begin-drag delegates here.
+			// Let the base controller own drag-mode selection and drag-begin notification.
+			LastMousePosition = MouseDownPosition.GetValue();
+
+			return FReply::Handled()
+				.CaptureMouse(OwnerWidget.AsShared())
+				.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
+				.PreventThrottling();
 		}
 	}
 
 	// 5) Only do normal scrub if tool did not handle
-	if (!bControllerOwnedPress && bIsLeftOrMiddleMouse)
+	if (bIsLeftOrMiddleMouse && !bControllerOwnedPress)
 	{
 		OutReply = TryBeginScrub(MouseInput);
 		if (OutReply.IsEventHandled())
@@ -628,13 +641,6 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 	const bool bRightMouseDown = InPointerEvent.IsMouseButtonDown(EKeys::RightMouseButton) && TimeSliderArgs.AllowZoom;
 	const bool bMiddleMouseDown = InPointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
 
-	HoverTarget = ResolveDragTarget(MouseInput, bInFromTimeSlider, /*bInUseMouseDownPosition=*/false);
-	HoverMarkIndex = HoverTarget.IsSet() ? HoverTarget->MarkIndex : INDEX_NONE;
-
-	TSet<FSequencerSelectedKey> NewHoveredKeys;
-	GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), NewHoveredKeys);
-	Timeline.GetKeySelection().SetHoveredKeys(NewHoveredKeys);
-
 	// 1) If a tool candidate is pending, only activate it after drag threshold
 	if (ShouldBeginPendingToolActivation(InPointerEvent))
 	{
@@ -656,34 +662,10 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 		// Once the tool has successfully taken over the drag, clear the controller-owned drag target.
 		ActiveDragTarget.Reset();
 
-		// Give the newly-activated tool the current move event once
-		/*OutReply = ActiveTool->UpdateMouseDownInteraction(MouseInput);
-
-		TryCloseActiveToolRequest();
-
-		if (OutReply.IsEventHandled())
-		{
-			return ActiveTool.IsValid() ? OutReply : FReply::Handled();
-		}
-
-		return ActiveTool.IsValid() ? BeginReply : FReply::Handled();*/
+		// Intentionally fall through to below
 	}
 
-	//const bool bControllerOwnsDrag = ActiveDragTarget.IsSet() && ActiveDragTarget->IsControllerOwned();
-
-	// 2) Give the active tool a chance to handle the event first
-	if (ActiveTool.IsValid())
-	{
-		OutReply = ActiveTool->OnMouseMove(OwnerWidget, InGeometry, InPointerEvent);
-
-		TryCloseActiveToolRequest();
-
-		if (OutReply.IsEventHandled())
-		{
-			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
-		}
-	}
-
+	// 2) Handle controller mouse drag
 	if (bRightMouseDown)
 	{
 		OutReply = OnMouseMove_RightMouseDown(InGeometry, InPointerEvent, *SequencerSettings);
@@ -707,37 +689,67 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 			.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
 			.PreventThrottling();
 	}
-	else if ((bLeftMouseDown || bMiddleMouseDown) && MouseDragType != DRAG_NONE)
+	else if ((bLeftMouseDown || bMiddleMouseDown) && ScrubDragOperation.IsSet())
 	{
-		// This sets up base state like MouseDragType and fires events
-		OutReply = FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(
-			InGeometry,
-			InPointerEvent,
-			bInFromTimeSlider,
-			MouseInput.RangeToScreen,
-			*SequencerSettings
-		);
+		ScrubDragOperation->UpdateDrag(MouseInput);
 
-		// Scrub drag started this frame
-		const bool bNoValidDragTarget = !ActiveDragTarget.IsSet() || !ActiveDragTarget->IsValid();
-		if (bNoValidDragTarget && ScrubDragOperation.IsSet())
+		LastMousePosition = InPointerEvent.GetScreenSpacePosition();
+
+		const FFrameTime ScrubTime = ResolveAndUpdateScrubTime(MouseInput);
+		CommitScrubPosition(ScrubTime, /*bIsScrubbing=*/true, /*bEvaluate=*/!bMiddleMouseDown);
+
+		UpdateScrubHoveredKeys();
+
+		return FReply::Handled()
+			.CaptureMouse(MouseInput.OwnerWidget)
+			.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
+			.PreventThrottling();
+	}
+	else if (bLeftMouseDown || bMiddleMouseDown)
+	{
+		const bool bShouldRouteRangeDragToBase =
+			MouseDragType != DRAG_NONE
+			|| (ActiveDragTarget.IsSet()
+				&& (ActiveDragTarget->IsPlaybackRange() || ActiveDragTarget->IsSelectionRange()));
+
+		if (bShouldRouteRangeDragToBase)
 		{
-			ScrubDragOperation->UpdateDrag(MouseInput);
+			FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(
+				InGeometry,
+				InPointerEvent,
+				bInFromTimeSlider,
+				MouseInput.RangeToScreen,
+				*SequencerSettings
+			);
 
-			LastMousePosition = InPointerEvent.GetScreenSpacePosition();
-
-			const FFrameTime ScrubTime = ResolveAndUpdateScrubTime(MouseInput);
-			CommitScrubPosition(ScrubTime, /*bIsScrubbing=*/true, /*bEvaluate=*/!bMiddleMouseDown);
-
-			UpdateScrubHoveredKeys();
-
-			OutReply = FReply::Handled()
+			return FReply::Handled()
 				.CaptureMouse(MouseInput.OwnerWidget)
 				.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
 				.PreventThrottling();
 		}
 	}
 
+	// 3) Only do hover/hit test when not actively dragging
+	HoverTarget = ResolveDragTarget(MouseInput, bInFromTimeSlider, /*bInUseMouseDownPosition=*/false);
+	HoverMarkIndex = HoverTarget.IsSet() ? HoverTarget->MarkIndex : INDEX_NONE;
+
+	TSet<FSequencerSelectedKey> NewHoveredKeys;
+	GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), NewHoveredKeys);
+	Timeline.GetKeySelection().SetHoveredKeys(NewHoveredKeys);
+
+	// 4) Give the active tool a chance to handle the event first
+	if (ActiveTool.IsValid())
+	{
+		OutReply = ActiveTool->OnMouseMove(OwnerWidget, InGeometry, InPointerEvent);
+
+		TryCloseActiveToolRequest();
+
+		if (OutReply.IsEventHandled())
+		{
+			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
+		}
+	}
+	
 	return OutReply;
 }
 
@@ -1097,6 +1109,7 @@ FReply FToolableTimeSliderController::TryBeginScrub(const FMouseInputData& InMou
 
 	ClearMarkSelection();
 
+	LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
 	MouseDragType = DRAG_SCRUBBING_TIME;
 	bHideScrubHandle = false;
 	ScrubDragOperation.Emplace(InMouseInput, GetViewRange());
@@ -1135,7 +1148,8 @@ FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& In
 		CommitScrubPosition(FFrameTime(MarkTime.GetValue()), /*bIsScrubbing=*/false, bEvaluate);
 	}
 
-	//MouseDragType = DRAG_MARK;
+	LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+	MouseDragType = DRAG_MARK;
 	MarkDragOperation.Emplace(InMouseInput, GetViewRange(), ActiveDragTarget->MarkIndex);
 
 	return FReply::Handled()
