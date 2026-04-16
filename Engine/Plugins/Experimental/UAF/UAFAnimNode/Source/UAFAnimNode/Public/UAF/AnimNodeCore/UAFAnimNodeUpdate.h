@@ -39,7 +39,7 @@ namespace UE::UAF
 	public:
 		UE_NONCOPYABLE(FUAFAnimGraphUpdateContext);	// We disallow copy/move semantics
 
-		UE_API FUAFAnimGraphUpdateContext(UObject* HostObject, FUAFAssetInstance* VariablesOwner, uint64 DebugOuterInstanceId, FUAFAnimNodeReferenceCollector& GCReferences, float DeltaTime);
+		UE_API FUAFAnimGraphUpdateContext(UObject* HostObject, FUAFAssetInstance* VariablesOwner, FUAFAnimNodeReferenceCollector& GCReferences, float DeltaTime);
 		UE_API ~FUAFAnimGraphUpdateContext();
 
 		// Returns the current update context in use on this thread or nullptr if none are within our current scope
@@ -64,10 +64,10 @@ namespace UE::UAF
 		[[nodiscard]] float GetPlayRate() const;
 
 		// Pushes a new play rate scale on top of the stack
-		void PushPlayRate(float PlayRate);
+		UE_API void PushPlayRate(float PlayRate);
 
 		// Pops the most recent play rate scale from the top of the stack
-		void PopPlayRate();
+		UE_API void PopPlayRate();
 
 #if DO_CHECK
 		// Debug counter used to enforce invariants
@@ -75,10 +75,9 @@ namespace UE::UAF
 #endif
 
 #if UAF_TRACE_ENABLED
-		uint64 GetOuterDebugInstanceId()
- 		{
-			 return OuterDebugInstanceId;
-		}
+		// Gets/sets the outer debug instance id
+		[[nodiscard]] uint64 GetOuterDebugInstanceId() const;
+		void SetOuterDebugInstanceId(uint64 DebugInstanceId);
 #endif
 	private:
 		void QueueForDestruction(FUAFAnimNode* AnimNode);
@@ -110,7 +109,7 @@ namespace UE::UAF
 #endif
 
 #if UAF_TRACE_ENABLED
-		uint64 OuterDebugInstanceId;
+		uint64 OuterDebugInstanceId = 0;
 #endif
 
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);
@@ -216,6 +215,18 @@ namespace UE::UAF
 	inline uint32 FUAFAnimGraphUpdateContext::GetUpdateCounter() const
 	{
 		return UpdateCounter;
+	}
+#endif
+
+#if UAF_TRACE_ENABLED
+	inline uint64 FUAFAnimGraphUpdateContext::GetOuterDebugInstanceId() const
+	{
+		return OuterDebugInstanceId;
+	}
+
+	inline void FUAFAnimGraphUpdateContext::SetOuterDebugInstanceId(uint64 DebugInstanceId)
+	{
+		OuterDebugInstanceId = DebugInstanceId;
 	}
 #endif
 

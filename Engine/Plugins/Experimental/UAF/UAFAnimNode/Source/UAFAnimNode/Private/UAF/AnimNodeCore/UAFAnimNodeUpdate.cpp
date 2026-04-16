@@ -61,16 +61,13 @@ namespace UE::UAF
 #endif
 	}
 
-	FUAFAnimGraphUpdateContext::FUAFAnimGraphUpdateContext(UObject* InHostObject, FUAFAssetInstance* InVariablesOwner, uint64 InOuterDebugInstanceId, FUAFAnimNodeReferenceCollector& InGCReferences, float InDeltaTime)
+	FUAFAnimGraphUpdateContext::FUAFAnimGraphUpdateContext(UObject* InHostObject, FUAFAssetInstance* InVariablesOwner, FUAFAnimNodeReferenceCollector& InGCReferences, float InDeltaTime)
 		: PreviousContext(Private::GCurrentUpdateContext)
 		, HostObject(InHostObject)
 		, VariablesOwner(InVariablesOwner)
 		, DeltaTime(InDeltaTime)
 		, UpdateDeltaTime(InDeltaTime)
 		, GCReferences(InGCReferences)
-#if UAF_TRACE_ENABLED
-		, OuterDebugInstanceId(InOuterDebugInstanceId)
-#endif
 	{
 		Private::GCurrentUpdateContext = this;
 
