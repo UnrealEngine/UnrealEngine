@@ -37,7 +37,10 @@ EAssetCommandResult UAssetDefinition_LevelVariantSets::OpenAssets(const FAssetOp
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_LevelVariantSets::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Misc };
+	static const TArray<FAssetCategoryPath> Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Data, LOCTEXT("LevelVariantSets", "Other"), ECategoryMenuType::Section)
+		};
 	return Categories;
 }
 

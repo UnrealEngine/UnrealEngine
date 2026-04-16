@@ -20,7 +20,7 @@ public:
 	virtual bool CanImport() const override { return false; }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories ={ EAssetCategoryPaths::Misc };
+		static const TArray<FAssetCategoryPath> Categories = { FAssetCategoryPath(EAssetCategoryPaths::Data, NSLOCTEXT("AssetDefinition", "CurveLinearColorAtlas", "Curve"), ECategoryMenuType::Section) };
 		return Categories;
 	}
 	// UAssetDefinition End

@@ -22,7 +22,7 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UDataTable::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { EAssetCategoryPaths::Misc };
+		static const TArray<FAssetCategoryPath> Categories = { FAssetCategoryPath(EAssetCategoryPaths::Data, NSLOCTEXT("AssetDefinition", "DataTable", "Data Table"), ECategoryMenuType::Section) };
 		return Categories;
 	}
 	virtual bool CanImport() const override { return true; }

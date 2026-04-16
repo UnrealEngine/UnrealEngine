@@ -22,6 +22,7 @@ public class FunctionalTestingEditor : ModuleRules
         
         PrivateDependencyModuleNames.AddRange(
              new string[] {
+				"AssetDefinition",
 				"EditorFramework",
                 "UnrealEd",
                 "LevelEditor",
@@ -31,7 +32,6 @@ public class FunctionalTestingEditor : ModuleRules
                 "WorkspaceMenuStructure",
                 "ScreenShotComparisonTools",
                 "ToolMenus",
-				"AssetTools"
             }
          );
 	}

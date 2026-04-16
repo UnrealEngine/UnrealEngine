@@ -11,10 +11,12 @@ public class CommonUIEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 		new string[]
 			{
+				"AssetDefinition",
 				"Core",
 				"CoreUObject",
 				"ApplicationCore",
 				"Engine",
+				"EngineAssetDefinitions",
 				"PropertyEditor",
 				"InputCore",
 				"Slate",
@@ -25,7 +27,6 @@ public class CommonUIEditor : ModuleRules
 				"UnrealEd",
 				"GameplayTags",
 				"GameplayTagsEditor",
-				"AssetTools",
 				"AssetRegistry",
 				"ToolMenus",
 			}

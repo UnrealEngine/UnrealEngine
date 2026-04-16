@@ -10,9 +10,4 @@ class FCommonUIEditorModule
 public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
-
-private:
-
-	/** Asset type actions */
-	TArray<TSharedPtr<class FAssetTypeActions_Base>> ItemDataAssetTypeActions;
 };
