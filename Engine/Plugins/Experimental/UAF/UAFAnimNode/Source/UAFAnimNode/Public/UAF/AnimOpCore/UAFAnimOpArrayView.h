@@ -24,8 +24,8 @@ namespace UE::UAF
 		template<size_t Count> static FUAFAnimOpArrayView Make(FUAFAnimOp* (&AnimOps)[Count], int32 Num);
 
 		// Creates an array view from a TArray with any allocator
-		template<class AllocatorType> static FUAFAnimOpArrayView Make(const TArray<FUAFAnimOp*, AllocatorType>& AnimOps);
-		template<class AllocatorType> static FUAFAnimOpArrayView Make(const TArray<FUAFAnimOp*, AllocatorType>& AnimOps, int32 Num);
+		template<class AllocatorType> static FUAFAnimOpArrayView Make(TArray<FUAFAnimOp*, AllocatorType>& AnimOps);
+		template<class AllocatorType> static FUAFAnimOpArrayView Make(TArray<FUAFAnimOp*, AllocatorType>& AnimOps, int32 Num);
 
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
@@ -68,7 +68,7 @@ namespace UE::UAF
 	}
 
 	template<class AllocatorType>
-	inline FUAFAnimOpArrayView FUAFAnimOpArrayView::Make(const TArray<FUAFAnimOp*, AllocatorType>& AnimOps)
+	inline FUAFAnimOpArrayView FUAFAnimOpArrayView::Make(TArray<FUAFAnimOp*, AllocatorType>& AnimOps)
 	{
 		FUAFAnimOpArrayView Result;
 		Result.AnimOps = MakeArrayView(AnimOps);
@@ -76,7 +76,7 @@ namespace UE::UAF
 	}
 
 	template<class AllocatorType>
-	inline FUAFAnimOpArrayView FUAFAnimOpArrayView::Make(const TArray<FUAFAnimOp*, AllocatorType>& AnimOps, int32 Num)
+	inline FUAFAnimOpArrayView FUAFAnimOpArrayView::Make(TArray<FUAFAnimOp*, AllocatorType>& AnimOps, int32 Num)
 	{
 		checkf(Num <= AnimOps.Num(), TEXT("Cannot create a view that extends past the end of the input array."));
 

@@ -161,7 +161,7 @@ namespace UE::UAF
 		UE_API void ResetChildren();
 
 		// Reserves the specified capacity in the list of children
-		void ReserveChildren(uint32 Capacity);
+		void ReserveChildren(int32 Capacity);
 		
 		// Sets the AnimOp to perform before our children evaluate theirs
 		// When choosing whether to use PreAnimOp or PostAnimOp, favor the latter when possible
@@ -321,7 +321,7 @@ namespace UE::UAF
 		return Children;
 	}
 
-	inline void FUAFAnimNode::ReserveChildren(uint32 Capacity)
+	inline void FUAFAnimNode::ReserveChildren(int32 Capacity)
 	{
 		Children.Reserve(Capacity);
 	}
