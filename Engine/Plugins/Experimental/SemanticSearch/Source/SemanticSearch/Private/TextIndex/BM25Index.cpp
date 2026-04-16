@@ -183,8 +183,6 @@ void FBM25Index::Add(int64 ID, FStringView AssetPath, FStringView Caption, TCons
 	// Remove existing document if present (update case)
 	if (DocLengths.Contains(ID))
 	{
-		// Unlock and re-lock not needed since we hold write lock
-		// Inline removal logic to avoid recursive lock
 		if (TArray<uint32>* ExistingTokens = DocTokens.Find(ID))
 		{
 			for (uint32 Hash : *ExistingTokens)
