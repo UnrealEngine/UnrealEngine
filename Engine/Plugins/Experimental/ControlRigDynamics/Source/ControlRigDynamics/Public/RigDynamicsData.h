@@ -135,7 +135,6 @@ struct FRigDynamicsSolverSettings
 	ERigDynamicsSimulationSpace SimulationSpace = ERigDynamicsSimulationSpace::Component;
 
 	// The space in which collision shapes are defined
-	// TODO use this
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	ERigDynamicsSimulationSpace CollisionSpace = ERigDynamicsSimulationSpace::Component;
 
@@ -144,7 +143,6 @@ struct FRigDynamicsSolverSettings
 	FRigElementKey SpaceBone = FRigElementKey(TEXT(""), ERigElementType::Bone);
 
 	// The collider shapes defined in the collision space - e.g. for representing a ground etc
-	// TODO use this
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ShowOnlyInnerProperties))
 	FRigDynamicsColliderCollection Colliders;
 

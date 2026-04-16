@@ -94,6 +94,7 @@ void FRigDynamicsSolver::Instantiate(
 	SoftDistanceConstraintOwnerComponents.Reset();
 	ColliderOwnerComponents.Reset();
 	ConeLimitOwnerComponents.Reset();
+	SolverColliderIndex = INDEX_NONE;
 
 	SimulationState = RigParticleSimulation::FSimulationState();
 
@@ -133,6 +134,58 @@ void FRigDynamicsSolver::Instantiate(
 			}
 		}
 	}
+
+	// Solver-level colliders (defined in collision space on the solver settings)
+	if (!SolverComponent.Settings.Colliders.IsEmpty())
+	{
+		SolverColliderIndex = SimulationState.Colliders.Num();
+		RigParticleSimulation::FCollider& Collider = SimulationState.Colliders.AddDefaulted_GetRef();
+
+		const ERigDynamicsSimulationSpace CollisionSpace = SolverComponent.Settings.CollisionSpace;
+		const FRigElementKey& SpaceBoneKey = SolverComponent.Settings.SpaceBone;
+
+		FTransform ColliderTM;
+		switch (CollisionSpace)
+		{
+		case ERigDynamicsSimulationSpace::Component:
+			ColliderTM = SpaceState.ConvertComponentSpaceTransformToSimSpace(FTransform::Identity);
+			break;
+		case ERigDynamicsSimulationSpace::World:
+			ColliderTM = SpaceState.ConvertWorldSpaceTransformToSimSpace(FTransform::Identity);
+			break;
+		case ERigDynamicsSimulationSpace::SpaceBone:
+			ColliderTM = SpaceBoneKey.IsValid()
+				? SpaceState.ConvertComponentSpaceTransformToSimSpace(
+					Hierarchy.GetGlobalTransform(SpaceBoneKey))
+				: SpaceState.ConvertComponentSpaceTransformToSimSpace(FTransform::Identity);
+			break;
+		}
+		Collider.TargetTM = ColliderTM;
+		Collider.PreviousTM = ColliderTM;
+
+		for (const FRigDynamicsColliderBox& Box : SolverComponent.Settings.Colliders.Boxes)
+		{
+			RigParticleSimulation::FBoxCollider& BoxCollider = Collider.BoxColliders.AddDefaulted_GetRef();
+			BoxCollider.TM = Box.TM;
+			BoxCollider.Extents = FSimVector(Box.Extents);
+		}
+		for (const FRigDynamicsColliderCapsule& Capsule : SolverComponent.Settings.Colliders.Capsules)
+		{
+			RigParticleSimulation::FCapsuleCollider& CapsuleCollider =
+				Collider.CapsuleColliders.AddDefaulted_GetRef();
+			CapsuleCollider.TM = Capsule.TM;
+			CapsuleCollider.Length = Capsule.Length;
+			CapsuleCollider.Radius = Capsule.Radius;
+		}
+		for (const FRigDynamicsColliderPlane& Plane : SolverComponent.Settings.Colliders.Planes)
+		{
+			RigParticleSimulation::FPlaneCollider& PlaneCollider =
+				Collider.PlaneColliders.AddDefaulted_GetRef();
+			PlaneCollider.TM = Plane.TM;
+			PlaneCollider.Extents = FSimVector2D(Plane.Extents);
+		}
+	}
+
 	// All the colliders have been added
 	const int32 NumColliders = SimulationState.Colliders.Num();
 
@@ -244,10 +297,10 @@ void FRigDynamicsSolver::Instantiate(
 		RigParticleSimulation::FParticleNoCollision& ParticleNoCollision = 
 			SimulationState.ParticleNoCollision[ParticleIndex];
 
-		// Don't collide with self
+		// Don't collide with self (only check component-based colliders which have owner elements)
 		{
 			const FRigElementKey& OwningElementKey = ParticleOwnerComponents[ParticleIndex].GetElementKey();
-			for (int32 ColliderIndex = 0 ; ColliderIndex != NumColliders ; ++ColliderIndex)
+			for (int32 ColliderIndex = 0 ; ColliderIndex != ColliderOwnerComponents.Num() ; ++ColliderIndex)
 			{
 				const FRigElementKey& ColliderElementKey = ColliderOwnerComponents[ColliderIndex].GetElementKey();
 				if (OwningElementKey == ColliderElementKey)
@@ -263,7 +316,7 @@ void FRigDynamicsSolver::Instantiate(
 		if (ParentParticleIndex != INDEX_NONE)
 		{
 			const FRigElementKey& OwningElementKey = ParticleOwnerComponents[ParentParticleIndex].GetElementKey();
-			for (int32 ColliderIndex = 0 ; ColliderIndex != NumColliders ; ++ColliderIndex)
+			for (int32 ColliderIndex = 0 ; ColliderIndex != ColliderOwnerComponents.Num() ; ++ColliderIndex)
 			{
 				const FRigElementKey& ColliderElementKey = ColliderOwnerComponents[ColliderIndex].GetElementKey();
 				if (OwningElementKey == ColliderElementKey)
@@ -433,7 +486,8 @@ void FRigDynamicsSolver::Instantiate(
 }
 
 //======================================================================================================================
-void FRigDynamicsSolver::UpdatePreDynamics(URigHierarchy& Hierarchy, float DeltaTime)
+void FRigDynamicsSolver::UpdatePreDynamics(
+	URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigDynamics_UpdatePreDynamics);
 
@@ -519,10 +573,11 @@ void FRigDynamicsSolver::UpdatePreDynamics(URigHierarchy& Hierarchy, float Delta
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RigDynamics_UpdatePreDynamics_Colliders);
 
-		// Update colliders. Shape arrays are expected to match what was set up in Instantiate (dynamic
-		// shape array changes are not yet supported, only size/position/orientation changes).
-		check(ColliderOwnerComponents.Num() == SimulationState.Colliders.Num());
-		for (int32 Index = 0; Index != SimulationState.Colliders.Num(); ++Index)
+		// Update component-based colliders. Shape arrays are expected to match what was set up in
+		// Instantiate (dynamic shape array changes are not yet supported, only size/position/orientation
+		// changes).
+		check(ColliderOwnerComponents.Num() <= SimulationState.Colliders.Num());
+		for (int32 Index = 0; Index != ColliderOwnerComponents.Num(); ++Index)
 		{
 			if (const FRigDynamicsColliderComponent* ColliderComponent = GetCollider(
 				Hierarchy, ColliderOwnerComponents[Index]))
@@ -561,6 +616,34 @@ void FRigDynamicsSolver::UpdatePreDynamics(URigHierarchy& Hierarchy, float Delta
 					}
 				}
 			}
+		}
+
+		// Update solver-level collider (shapes are fixed, only the space conversion TM changes)
+		if (SolverColliderIndex != INDEX_NONE)
+		{
+			const ERigDynamicsSimulationSpace CollisionSpace = SolverComponent.Settings.CollisionSpace;
+			const FRigElementKey& SpaceBoneKey = SolverComponent.Settings.SpaceBone;
+
+			FTransform ColliderTM;
+			switch (CollisionSpace)
+			{
+			case ERigDynamicsSimulationSpace::Component:
+				ColliderTM = SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
+					FTransform::Identity);
+				break;
+			case ERigDynamicsSimulationSpace::World:
+				ColliderTM = SimulationSpaceState.ConvertWorldSpaceTransformToSimSpace(
+					FTransform::Identity);
+				break;
+			case ERigDynamicsSimulationSpace::SpaceBone:
+				ColliderTM = SpaceBoneKey.IsValid()
+					? SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
+						Hierarchy.GetGlobalTransform(SpaceBoneKey))
+					: SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
+						FTransform::Identity);
+				break;
+			}
+			RigParticleSimulation::UpdateCollider(SimulationState, SolverColliderIndex, ColliderTM);
 		}
 	}
 }
@@ -759,7 +842,7 @@ void FRigDynamicsSolver::StepSimulation(
 
 	if (DeltaTime > 0.0f)
 	{
-		UpdatePreDynamics(Hierarchy, DeltaTime);
+		UpdatePreDynamics(Hierarchy, SolverComponent, DeltaTime);
 
 		RigParticleSimulation::Simulate(SimulationState, ParticleSolverSettings, SimulationSpaceMotion, DeltaTime);
 	}
