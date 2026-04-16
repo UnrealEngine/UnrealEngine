@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PropertyEditorUtils.h"
+#include "Passes/CompositePassBase.h"
 #include "SCompositePassTree.h"
 #include "UObject/Package.h"
 
