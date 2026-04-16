@@ -8,11 +8,12 @@
 
 class FPCGTransformPointsDataInterfaceParameters;
 
-struct FPCGKernelParams;
-
-/** Data Interface to marshal transform points settings to the GPU. */
+/**
+ * Data interface for non-overridable transform points params (bApplyToAttribute, AttributeId).
+ * Overridable params (OffsetMin, ScaleMax, etc.) are handled by the auto-created UPCGKernelParamsDataInterface.
+ */
 UCLASS(ClassGroup = (Procedural))
-class UPCGTransformPointsDataInterface : public UPCGKernelParamsDataInterface
+class UPCGTransformPointsDataInterface : public UPCGComputeDataInterface
 {
 	GENERATED_BODY()
 
@@ -27,24 +28,20 @@ public:
 };
 
 UCLASS()
-class UPCGTransformPointsDataProvider : public UPCGKernelParamsDataProvider
+class UPCGTransformPointsDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 
 public:
-	//~ Begin UComputeDataProvider Interface
-	bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) override;
+	//~ Begin UPCGComputeDataProvider Interface
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	virtual void Reset() override;
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
-	//~ End UComputeDataProvider Interface
+	//~ End UPCGComputeDataProvider Interface
 
 	/** Output attribute Id. */
 	UPROPERTY()
 	int32 AttributeId = INDEX_NONE;
-
-	/** The kernel params are owned by the KernelParamsCache, so we are not responsible for its lifetime. */
-	const FPCGKernelParams* KernelParams = nullptr;
 };
 
 class FPCGTransformPointsDataProviderProxy : public FComputeDataProviderRenderProxy
@@ -52,17 +49,6 @@ class FPCGTransformPointsDataProviderProxy : public FComputeDataProviderRenderPr
 public:
 	struct FData
 	{
-		FVector OffsetMin = FVector::ZeroVector;
-		FVector OffsetMax = FVector::ZeroVector;
-		uint32 bAbsoluteOffset = 0;
-		FVector RotationMin = FVector::ZeroVector;
-		FVector RotationMax = FVector::ZeroVector;
-		uint32 bAbsoluteRotation = 0;
-		FVector ScaleMin = FVector::OneVector;
-		FVector ScaleMax = FVector::OneVector;
-		uint32 bAbsoluteScale = 0;
-		uint32 bUniformScale = 1;
-		uint32 bRecomputeSeed = 0;
 		uint32 bApplyToAttribute = 0;
 		int32 AttributeId = INDEX_NONE;
 	};
