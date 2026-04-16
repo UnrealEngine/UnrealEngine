@@ -296,7 +296,7 @@ static D3D12_RESOURCE_STATES GetD3D12ResourceState(
 			{
 				State |= D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | ExtraReadState;
 			}
-			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::VertexOrIndexBuffer))
+			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::VertexOrIndexBuffer) && InQueueType == ED3D12QueueType::Direct)
 			{
 				State |= D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER | D3D12_RESOURCE_STATE_INDEX_BUFFER;
 			}
@@ -308,15 +308,15 @@ static D3D12_RESOURCE_STATES GetD3D12ResourceState(
 			{
 				State |= D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
 			}
-			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::ResolveSrc))
+			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::ResolveSrc) && InQueueType == ED3D12QueueType::Direct)
 			{
 				State |= D3D12_RESOURCE_STATE_RESOLVE_SOURCE;
 			}
-			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::DSVRead))
+			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::DSVRead) && InQueueType == ED3D12QueueType::Direct)
 			{
 				State |= D3D12_RESOURCE_STATE_DEPTH_READ;
 			}
-			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::ShadingRateSource))
+			if (EnumHasAnyFlags(D3D12AccessWithoutDiscard, ED3D12Access::ShadingRateSource) && InQueueType == ED3D12QueueType::Direct)
 			{
 #if !UE_BUILD_SHIPPING
 				if (GRHISupportsAttachmentVariableRateShading == false)
@@ -396,7 +396,7 @@ void FD3D12LegacyBarriersForAdapterImpl::CreateTransition(
 	{
 		for (const FRHITransitionInfo& TransitionInfo : CreateInfo.TransitionInfos)
 		{
-			if (EnumHasAnyFlags(TransitionInfo.AccessAfter, ERHIAccess::SRVGraphics))
+			if (EnumHasAnyFlags(TransitionInfo.AccessAfter, ERHIAccess::GraphicsReadableMask))
 			{
 				Data->bAsyncToAllPipelines = true;
 				Data->bCrossPipeline = false;
@@ -1414,11 +1414,12 @@ void FD3D12LegacyBarriersForContext::HandleResourceTransitions(
 
 		const ED3D12QueueType QueueType = Context.GetCommandList().QueueType;
 
-		// Very specific case that needs to be removed with EB
+		// Edge case to handle graphics state transitions on the async compute pipe that needs to be removed with EB
+		// Transitions to read-only Gfx bits get handled on the Gfx pipe
 		// a UAV -> SRVMask on the AsyncPipe get split in two: UAV->SRVCompute on Async and SRVCompute->SRVMask on Gfx
 		// On the Async pipe is going to be : UAV->SRVMask(that is automatically converted in UAV->SRVCompute)
 		// On the Direct(Gfx) pipe instead needs to be SRVCompute->SRVMask therefore the check there to change the Before state only on the Direct pipe.
-		if (TransitionData->bAsyncToAllPipelines && (ResourceState.AccessAfter == ERHIAccess::SRVMask) && (QueueType == ED3D12QueueType::Direct))
+		if (TransitionData->bAsyncToAllPipelines && EnumHasAllFlags(ResourceState.AccessAfter, ERHIAccess::SRVMask) && (QueueType == ED3D12QueueType::Direct))
 		{
 			ResourceState.AccessBefore = ERHIAccess::SRVCompute;
 		}
