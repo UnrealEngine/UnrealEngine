@@ -197,6 +197,9 @@ FZenStoreWriter::FZenStoreWriter(
 	PackageStoreOptimizer->Initialize();
 
 	ZenFileSystemManifest = MakeUnique<FZenFileSystemManifest>(TargetPlatform, OutputPath);
+#if WITH_EDITOR
+	ZenFileSystemManifest->ConstructReferencedSetClientPath(MetadataDirectoryPath);
+#endif
 
 	Compressor = FOodleDataCompression::ECompressor::Mermaid;
 	CompressionLevel = FOodleDataCompression::ECompressionLevel::VeryFast;

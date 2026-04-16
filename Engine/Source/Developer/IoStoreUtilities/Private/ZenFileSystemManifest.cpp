@@ -178,6 +178,9 @@ public:
 	/** Return true if the manifest should gather files from the Project. This can be false during DLC cooks. */
 	bool IsIncludeProject();
 
+	/** Return the relative path from LocalRoot to LocalFilePath joined onto ClientRoot. */
+	static FString ConvertLocalPathToClientPath(const FString& ClientRoot, const FString& LocalRoot, FStringView LocalFilePath);
+
 private:
 	void PopulatePlatformDirectoryNames();
 
@@ -212,10 +215,20 @@ FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPl
 
 	ServerRoot = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*FPaths::RootDir());
 	FPaths::NormalizeDirectoryName(ServerRoot);
-#if WITH_EDITOR
-	ReferencedSetClientPath = FString::Printf(TEXT("/{project}/Metadata/%s"), UE::Cook::GetReferencedSetFilename());
-#endif
 }
+
+#if WITH_EDITOR
+void FZenFileSystemManifest::ConstructReferencedSetClientPath(const FString& MetadataDirectoryPath)
+{
+	using namespace UE::ZenFileSystemManifest;
+	FString ReferencedSetLocalPath = FPaths::Combine(MetadataDirectoryPath, UE::Cook::GetReferencedSetFilename());
+	FString ProjectClientRoot = TEXT("/{project}");
+	FString ProjectLocalRoot = FPaths::Combine(CookDirectory, FApp::GetProjectName());
+	ReferencedSetClientPath = FManifestGenerator::ConvertLocalPathToClientPath(ProjectClientRoot,
+		ProjectLocalRoot, ReferencedSetLocalPath);
+	ReferencedSetClientPath.ReplaceInline(TEXT("\\"), TEXT("/"));
+}
+#endif
 
 int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins)
@@ -468,7 +481,7 @@ const FZenFileSystemManifestEntry& FZenFileSystemManifest::AddManifestEntry(cons
 	Entry.FileChunkId = FileChunkId;
 
 #if WITH_EDITOR
-	if (Entry.ClientPath == ReferencedSetClientPath)
+	if (!ReferencedSetClientPath.IsEmpty() && Entry.ClientPath == ReferencedSetClientPath)
 	{
 		ReferencedSet.Emplace(MoveTemp(Entry));
 		return *ReferencedSet;
@@ -573,9 +586,8 @@ FFileFilter& FManifestGenerator::GetBaseFilter()
 	return BaseFilter;
 }
 
-void FManifestGenerator::AddSingleFile(const FString& ClientRoot, const FString& LocalRoot, FStringView LocalFilePath)
+FString FManifestGenerator::ConvertLocalPathToClientPath(const FString& ClientRoot, const FString& LocalRoot, FStringView LocalFilePath)
 {
-	//TRACE_CPUPROFILER_EVENT_SCOPE(AddManifestEntry);
 	FString ClientPath(LocalFilePath);
 	// MakePathRelative calls GetPath (aka the parent path) on InRelativeTo argument before using it to look for the
 	// common prefix. Since we want our root paths to be used directly, rather than their parent path, add a
@@ -583,6 +595,13 @@ void FManifestGenerator::AddSingleFile(const FString& ClientRoot, const FString&
 	// to return the path before the terminating slash.
 	FPaths::MakePathRelativeTo(ClientPath, *(LocalRoot / TEXT("")));
 	ClientPath = FPaths::Combine(ClientRoot, ClientPath);
+	return ClientPath;
+}
+
+void FManifestGenerator::AddSingleFile(const FString& ClientRoot, const FString& LocalRoot, FStringView LocalFilePath)
+{
+	//TRACE_CPUPROFILER_EVENT_SCOPE(AddManifestEntry);
+	FString ClientPath(ConvertLocalPathToClientPath(ClientRoot, LocalRoot, LocalFilePath));
 
 	FString ServerRelativePath(LocalFilePath);
 
