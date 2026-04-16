@@ -19,7 +19,7 @@ TSharedRef<SWidget> CreateToggleButton(const TWeakPtr<FSimpleViewTimeline>& InWe
 	return SNew(SButton)
 		.ButtonStyle(FAppStyle::Get(), TEXT("HoverHintOnly"))
 		.VAlign(VAlign_Center)
-		.ContentPadding(2.f)
+		.ContentPadding(FMargin(6.f, 4.f))
 		.ToolTipText_Lambda([InWeakTimeline]()
 			{
 				const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
@@ -52,9 +52,16 @@ TSharedRef<SWidget> CreateToggleButton(const TWeakPtr<FSimpleViewTimeline>& InWe
 			})
 		[
 			SNew(SImage)
-			.DesiredSizeOverride(FVector2D(16.f, 16.f))
+			.DesiredSizeOverride(FVector2D(20.f, 20.f))
 			.ColorAndOpacity(FSlateColor::UseForeground())
-			.Image(FAppStyle::GetBrush(TEXT("Profiler.EventGraph.ExpandAll")))
+			.Image_Lambda([InWeakTimeline]()
+				{
+					const TSharedPtr<FSimpleViewTimeline> Timeline = InWeakTimeline.Pin();
+					const FName BrushName = (Timeline.IsValid() && Timeline->IsInSimpleView())
+						? TEXT("Sequencer.SimpleView.ToggleToFullView")
+						: TEXT("Sequencer.SimpleView.ToggleToSimpleView");
+					return FAppStyle::GetBrush(BrushName);
+				})
 		];
 }
 

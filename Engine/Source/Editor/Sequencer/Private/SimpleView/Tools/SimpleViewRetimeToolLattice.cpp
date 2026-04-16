@@ -175,40 +175,41 @@ void FSimpleViewRetimeToolLatticeButton::Paint(FMouseDrawInputData& MouseDrawInp
 FSimpleViewRetimeToolLattice::FSimpleViewRetimeToolLattice(const TSharedRef<FToolableTimeline>& InTimeline)
 	: Timeline(InTimeline)
 {
+	static const auto LeftFrontBrush = FAppStyle::GetBrush(TEXT("Sequencer.SimpleView.DragHandleLeft"));
+	static const auto RightFrontBrush = FAppStyle::GetBrush(TEXT("Sequencer.SimpleView.DragHandleRight"));
+
 	const FToolableTimelineInstanceSettings& TimelineSettings = Timeline->GetTimelineSettings().Settings;
 
 	FSimpleViewRetimeToolLatticeButtonArgs ButtonArgs;
-	ButtonArgs.ForegroundColor = FStyleColors::Foreground.GetSpecifiedColor();
+	/*ButtonArgs.ForegroundColor = FStyleColors::Foreground.GetSpecifiedColor();
 	ButtonArgs.BackgroundColor = TimelineSettings.ToolHandleColor;
 	ButtonArgs.HoverForegroundColor = TimelineSettings.ToolHandleColor;
-	ButtonArgs.HoverBackgroundColor = FLinearColor::White;
-	ButtonArgs.ForegroundSize = FVector2f(LeftRightButtonSize - 3.f, LeftRightButtonSize - 3.f);
-	ButtonArgs.BackgroundSize = FVector2f(LeftRightButtonSize, LeftRightButtonSize);
-
-	ButtonArgs.ForegroundBrush = FAppStyle::GetBrush(TEXT("Graph.Arrow"));
-	ButtonArgs.BackgroundBrush = FAppStyle::GetBrush(TEXT("Docking.Sidebar.Border_SquareLeft"));
-	ButtonArgs.ForegroundRenderTransform = FSlateRenderTransform(FScale2D(-1.f, 1.f));
-	ButtonArgs.BackgroundRenderTransform = FSlateRenderTransform(FScale2D(-1.f, 1.f));
-	LeftButton.SetArgs(ButtonArgs);
-
-	ButtonArgs.ForegroundRenderTransform = FSlateRenderTransform();
-	ButtonArgs.BackgroundRenderTransform = FSlateRenderTransform();
-	RightButton.SetArgs(ButtonArgs);
-
+	ButtonArgs.HoverBackgroundColor = FLinearColor::White;*/
 	ButtonArgs.ForegroundColor = TimelineSettings.ToolHandleColor;
 	ButtonArgs.BackgroundColor = FStyleColors::Foreground.GetSpecifiedColor();
 	ButtonArgs.HoverForegroundColor = FLinearColor::White;
 	ButtonArgs.HoverBackgroundColor = TimelineSettings.ToolHandleColor;
+	ButtonArgs.ForegroundSize = FVector2f(LeftRightButtonSize, LeftRightButtonSize);
+	ButtonArgs.BackgroundSize = ButtonArgs.ForegroundSize;
+
+	// Left button
+	ButtonArgs.ForegroundBrush = LeftFrontBrush;
+	LeftButton.SetArgs(ButtonArgs);
+
+	// Right button
+	ButtonArgs.ForegroundBrush = RightFrontBrush;
+	RightButton.SetArgs(ButtonArgs);
+
+	// Common button args for center left button and center right button
 	ButtonArgs.ForegroundSize = FVector2f(CenterButtonSize, CenterButtonSize);
 	ButtonArgs.BackgroundSize = ButtonArgs.ForegroundSize;
 
-	ButtonArgs.ForegroundBrush = FAppStyle::GetBrush(TEXT("ExpandableButton.Expanded_Right"));
-	ButtonArgs.BackgroundBrush = nullptr;
-	ButtonArgs.ForegroundRenderTransform = FSlateRenderTransform(FScale2D(-1.f, 1.f));
-	ButtonArgs.BackgroundRenderTransform = FSlateRenderTransform();
+	// Center left button
+	ButtonArgs.ForegroundBrush = LeftFrontBrush;
 	CenterLeftButton.SetArgs(ButtonArgs);
 
-	ButtonArgs.ForegroundRenderTransform = FSlateRenderTransform();
+	// Center right button
+	ButtonArgs.ForegroundBrush = RightFrontBrush;
 	CenterRightButton.SetArgs(ButtonArgs);
 }
 

@@ -2535,9 +2535,30 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.TrackIsolate", new IMAGE_BRUSH_SVG("Sequencer/TrackIsolate", Icon16x16));
 		Set("Sequencer.TrackHide", new IMAGE_BRUSH_SVG("Sequencer/TrackHide", Icon16x16));
 		Set("Sequencer.TrackShow", new IMAGE_BRUSH_SVG("Sequencer/TrackShow", Icon16x16));
-		
+
 		constexpr float CommonPadding = 3;
 		Set("Sequencer.FilterAreaMargin", FMargin(2 * CommonPadding, CommonPadding));
+
+		Set("Sequencer.KeyTransform.TranslateLeft", new IMAGE_BRUSH_SVG("Sequencer/MoveKeysLeft_20", Icon20x20));
+		Set("Sequencer.KeyTransform.TranslateRight", new IMAGE_BRUSH_SVG("Sequencer/MoveKeysRight_20", Icon20x20));
+		Set("Sequencer.KeyTransform.ScaleMultiply", new IMAGE_BRUSH_SVG("Sequencer/MultiplySolid_20", Icon20x20));
+		Set("Sequencer.KeyTransform.ScaleDivide", new IMAGE_BRUSH_SVG("Sequencer/DivideSolid_20", Icon20x20));
+
+		Set("Sequencer.SimpleView.ToggleToSimpleView", new IMAGE_BRUSH_SVG("Sequencer/PanelTopOpen", Icon20x20));
+		Set("Sequencer.SimpleView.ToggleToFullView", new IMAGE_BRUSH_SVG("Sequencer/PanelBottomOpen", Icon20x20));
+
+		Set("Sequencer.SimpleView.KeyDisplay.SelectedAndPinned", new IMAGE_BRUSH_SVG("Sequencer/SelectedAndPinned", Icon16x16));
+		Set("Sequencer.SimpleView.KeyDisplay.Selected", new FSlateBrush(*GetBrush("FoliageEditMode.SetSelect")));
+		Set("Sequencer.SimpleView.KeyDisplay.All", new FSlateBrush(*GetBrush("GenericCommands.SelectAll")));
+
+		Set("Sequencer.SimpleView.DragHandleLeft", new IMAGE_BRUSH_SVG("Sequencer/DragHandleLeft_12", Icon12x12));
+		Set("Sequencer.SimpleView.DragHandleRight", new IMAGE_BRUSH_SVG("Sequencer/DragHandleRight_12", Icon12x12));
+		Set("Sequencer.SimpleView.DragHandleBoth", new IMAGE_BRUSH_SVG("Sequencer/DragHandleBoth_16", Icon16x16));
+
+		Set("Sequencer.SimpleView.FrameAllKeys", new IMAGE_BRUSH_SVG("Sequencer/FrameAllKeys_16", Icon16x16));
+		Set("Sequencer.SimpleView.ResetViewRange", new IMAGE_BRUSH_SVG("Sequencer/ResetViewRange_16", Icon16x16));
+		Set("Sequencer.SimpleView.GoToFrame", new IMAGE_BRUSH_SVG("Sequencer/GoToFrame_16", Icon16x16));
+		Set("Sequencer.SimpleView.SmartSnap", new IMAGE_BRUSH_SVG("Sequencer/SnapSmart_16", Icon16x16));
 	}
 
 

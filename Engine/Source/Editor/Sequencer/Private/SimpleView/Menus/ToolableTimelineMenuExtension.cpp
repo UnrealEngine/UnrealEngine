@@ -92,12 +92,11 @@ void FToolableTimelineMenuExtension::AddExtension(const TSharedRef<FSimpleViewTi
 		, false
 		, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Settings"))));
 
-	// @TODO: Replace with better icon
 	MiscSection.AddMenuEntryWithCommandList(SequencerCommands.ToggleSimpleView
 		, Sequencer->GetCommandBindings()
 		, SequencerCommands.ToggleSimpleView->GetLabel()
 		, SequencerCommands.ToggleSimpleView->GetDescription()
-		, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Profiler.EventGraph.ExpandAll")));
+		, FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.ToggleToFullView")));
 }
 
 void FToolableTimelineMenuExtension::RemoveExtension()

@@ -15,7 +15,9 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnValueCommitted, double)
 
 	SLATE_BEGIN_ARGS(SValueStepper)
-		: _MinDesiredWidth(28.f)
+		: _ButtonSize(FVector2D(22.f, 22.f))
+		, _ButtonContentPadding(4.f, 2.f)
+		, _MinDesiredSpinBoxWidth(28.f)
 	{}
 		SLATE_ARGUMENT(FSlateIcon, LeftButtonIcon)
 		SLATE_ATTRIBUTE(FText, LeftButtonTooltipText)
@@ -24,6 +26,9 @@ public:
 		SLATE_ARGUMENT(FSlateIcon, RightButtonIcon)
 		SLATE_ATTRIBUTE(FText, RightButtonTooltipText)
 		SLATE_EVENT(FSimpleDelegate, OnRightButtonClick)
+
+		SLATE_ARGUMENT(FVector2D, ButtonSize)
+		SLATE_ARGUMENT(FMargin, ButtonContentPadding)
 
 		SLATE_ATTRIBUTE(bool, IsEnabled)
 		SLATE_ATTRIBUTE(bool, IsVisible)
@@ -34,7 +39,7 @@ public:
 
 		SLATE_ATTRIBUTE(FText, ToolTipText)
 
-		SLATE_ATTRIBUTE(float, MinDesiredWidth)
+		SLATE_ATTRIBUTE(float, MinDesiredSpinBoxWidth)
 		SLATE_ARGUMENT(int32, MinFractionalDigits)
 
 		SLATE_ARGUMENT(TSharedPtr<INumericTypeInterface<double>>, NumericTypeInterface)

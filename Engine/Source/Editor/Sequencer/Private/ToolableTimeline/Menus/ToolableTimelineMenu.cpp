@@ -248,80 +248,6 @@ void FToolableTimelineMenu::AddSelectionRangeSection(UToolMenu* const InMenu)
 	Section.AddMenuEntryWithCommandList(SequencerCommands.SetSelectionRangeStart, SequencerCommandBindings);
 	Section.AddMenuEntryWithCommandList(SequencerCommands.SetSelectionRangeEnd, SequencerCommandBindings);
 	Section.AddMenuEntryWithCommandList(SequencerCommands.ClearSelectionRange, SequencerCommandBindings);
-
-#if 1==2
-	Section.AddMenuEntry(TEXT("SetSelectionRange"),
-		LOCTEXT("SetSelectionRange", "Set Selection Range from Tool Range"),
-		FText(),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([WeakTimeline, FrameNumber]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					Timeline->GetTimeSliderController()->SetSelectionRangeStart(FrameNumber);
-				}
-			}),
-			FCanExecuteAction::CreateLambda([SelectionRange, FrameNumber]
-			{
-				return SelectionRange.IsEmpty() || FrameNumber < MovieScene::DiscreteExclusiveUpper(SelectionRange);
-			})
-		));
-
-	Section.AddMenuEntry(TEXT("SetSelectionStart"),
-		LOCTEXT("SetSelectionStart", "Set Selection Start"),
-		FText(),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([WeakTimeline, FrameNumber]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					Timeline->GetTimeSliderController()->SetSelectionRangeStart(FrameNumber);
-				}
-			}),
-			FCanExecuteAction::CreateLambda([SelectionRange, FrameNumber]
-			{
-				return SelectionRange.IsEmpty() || FrameNumber < MovieScene::DiscreteExclusiveUpper(SelectionRange);
-			})
-		));
-
-	Section.AddMenuEntry(TEXT("SetSelectionEnd"),
-		LOCTEXT("SetSelectionEnd", "Set Selection End"),
-		FText(),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([WeakTimeline, FrameNumber]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					Timeline->GetTimeSliderController()->SetSelectionRangeEnd(FrameNumber);
-				}
-			}),
-			FCanExecuteAction::CreateLambda([SelectionRange, FrameNumber]
-			{
-				return SelectionRange.IsEmpty() || FrameNumber >= MovieScene::DiscreteInclusiveLower(SelectionRange);
-			})
-		));
-
-	Section.AddMenuEntry(TEXT("ClearSelectionRange"),
-		LOCTEXT("ClearSelectionRange", "Clear Selection Range"),
-		FText(),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([WeakTimeline]
-			{
-				if (const TSharedPtr<FToolableTimeline> Timeline = WeakTimeline.Pin())
-				{
-					Timeline->GetTimeSliderController()->GetTimeSliderArgs().OnSelectionRangeChanged.ExecuteIfBound(TRange<FFrameNumber>::Empty());
-				}
-			}),
-			FCanExecuteAction::CreateLambda([SelectionRange]
-			{
-				return !SelectionRange.IsEmpty();
-			})
-		));
-#endif
 }
 
 void FToolableTimelineMenu::AddParentChainSection(UToolMenu* const InMenu)
@@ -600,14 +526,13 @@ void FToolableTimelineMenu::AddGeneralSection(UToolMenu* const InMenu)
 	TimelineOptionsSection.AddSeparator(NAME_None);
 
 	FToolMenuEntry& FocusAllKeysEntry = TimelineOptionsSection.AddMenuEntry(TimelineEditorCommands.FocusAllKeys);
-	FocusAllKeysEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("CurveEditorTools.SetFocusPlaybackRange"));
+	FocusAllKeysEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.FrameAllKeys"));
 
 	FToolMenuEntry& FocusPlaybackRangeEntry = TimelineOptionsSection.AddMenuEntryWithCommandList(SequencerCommands.ResetViewRange, SequencerCommandList);
-	FocusPlaybackRangeEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("CurveEditorTools.SetFocusPlaybackRange"));
+	FocusPlaybackRangeEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.ResetViewRange"));
 
-	// Disabling for now until we have a better use case
-	FToolMenuEntry& ScrubToFrameEntry = TimelineOptionsSection.AddMenuEntry(TimelineEditorCommands.ScrubToFrame);
-	ScrubToFrameEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.Timeline.ScrubHandle"));
+	FToolMenuEntry& ScrubToFrameEntry = TimelineOptionsSection.AddMenuEntry(TimelineEditorCommands.GoToFrame);
+	ScrubToFrameEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.GoToFrame"));
 
 	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer))
 	{
@@ -616,7 +541,9 @@ void FToolableTimelineMenu::AddGeneralSection(UToolMenu* const InMenu)
 
 		TimelineOptionsSection.AddMenuEntryWithCommandList(CurveEditorCommands.FlattenTangents, CurveEditorCommandList);
 		TimelineOptionsSection.AddMenuEntryWithCommandList(CurveEditorCommands.StraightenTangents, CurveEditorCommandList);
-		TimelineOptionsSection.AddMenuEntryWithCommandList(CurveEditorCommands.SmartSnapKeys, CurveEditorCommandList);
+
+		FToolMenuEntry& SmartSnapEntry = TimelineOptionsSection.AddMenuEntryWithCommandList(CurveEditorCommands.SmartSnapKeys, CurveEditorCommandList);
+		SmartSnapEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.SmartSnap"));
 	}
 }
 
@@ -640,20 +567,13 @@ void FToolableTimelineMenu::AddKeyDisplaySection(UToolMenu* const InMenu)
 		, LOCTEXT("KeyDisplay", "Key Display"));
 
 	FToolMenuEntry& SetKeyDisplay_SelectedAndPinned = KeyDisplaySection.AddMenuEntry(TimelineEditorCommands.SetKeyDisplay_SelectedAndPinned);
-	// @TODO: Replace with better icon
-	SetKeyDisplay_SelectedAndPinned.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.Pinned"));
+	SetKeyDisplay_SelectedAndPinned.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.KeyDisplay.SelectedAndPinned"));
 
 	FToolMenuEntry& SetKeyDisplay_Selected = KeyDisplaySection.AddMenuEntry(TimelineEditorCommands.SetKeyDisplay_Selected);
-	// @TODO: Replace with better icon
-	SetKeyDisplay_Selected.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("CurveEd.CurveKeySelected"));
+	SetKeyDisplay_Selected.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.KeyDisplay.Selected"));
 
 	FToolMenuEntry& SetKeyDisplay_All = KeyDisplaySection.AddMenuEntry(TimelineEditorCommands.SetKeyDisplay_All);
-	// @TODO: Replace with better icon
-	SetKeyDisplay_All.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Kismet.AllClasses.MapKeyVariableIcon"));
-
-	//FToolMenuEntry& ToggleKeyDisplay_Filtered = KeyDisplaySection.AddMenuEntry(TimelineEditorCommands.ToggleKeyDisplay_Filtered);
-	// @TODO: Replace with better icon
-	//ToggleKeyDisplay_Filtered.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Filtered"));
+	SetKeyDisplay_All.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Sequencer.SimpleView.KeyDisplay.All"));
 }
 
 void FToolableTimelineMenu::AddSnapSection(UToolMenu* const InMenu)

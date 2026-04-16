@@ -159,7 +159,7 @@ void FToolableTimeline::BindCommands()
 	CommandList->MapAction(TimelineEditorCommands.FocusAllKeys
 		, FExecuteAction::CreateSP(this, &FToolableTimeline::FrameAllKeys));
 
-	CommandList->MapAction(TimelineEditorCommands.ScrubToFrame
+	CommandList->MapAction(TimelineEditorCommands.GoToFrame
 		, FExecuteAction::CreateSP(this, &FToolableTimeline::ScrubToFrame));
 
 	CommandList->MapAction(TimelineEditorCommands.DeactivateActiveTool
@@ -191,7 +191,7 @@ void FToolableTimeline::UnbindCommands()
 	CommandList->UnmapAction(TimelineEditorCommands.SetKeyDisplay_All);
 
 	CommandList->UnmapAction(TimelineEditorCommands.FocusAllKeys);
-	CommandList->UnmapAction(TimelineEditorCommands.ScrubToFrame);
+	CommandList->UnmapAction(TimelineEditorCommands.GoToFrame);
 
 	CommandList->UnmapAction(TimelineEditorCommands.DeactivateActiveTool);
 	CommandList->UnmapAction(TimelineEditorCommands.SetSelectionRangeFromToolRange);
