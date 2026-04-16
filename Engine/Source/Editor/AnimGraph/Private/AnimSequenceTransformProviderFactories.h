@@ -12,6 +12,7 @@ class UAnimSequenceTransformProviderLayerStackFactory : public UFactory
 
 public:
 	UAnimSequenceTransformProviderLayerStackFactory();
+	virtual FText GetDisplayName() const override;
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };
 
@@ -22,6 +23,7 @@ class UAnimSequenceTransformProviderSequenceListFactory : public UFactory
 
 public:
 	UAnimSequenceTransformProviderSequenceListFactory();
+	virtual FText GetDisplayName() const override;
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };
 
@@ -32,5 +34,6 @@ class UAnimSequenceTransformProviderBlendSpaceListFactory : public UFactory
 
 public:
 	UAnimSequenceTransformProviderBlendSpaceListFactory();
+	virtual FText GetDisplayName() const override;
 	virtual UObject* FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
 };

@@ -20,8 +20,10 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return USubtitleAssetUserData::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-
-		static const FAssetCategoryPath Categories[1] = {FAssetCategoryPath(ISubtitlesAndClosedCaptionsEditorModule::GetAssetTypeCategory())};
+		static const TArray<FAssetCategoryPath> Categories = 
+			{
+				FAssetCategoryPath(EAssetCategoryPaths::Data, NSLOCTEXT("AssetDefinition", "AssetDefinition_SubtitleSubMenu", "Subtitles"), ECategoryMenuType::Section)
+			};
 		return Categories;
 	}
 	// UAssetDefinition End

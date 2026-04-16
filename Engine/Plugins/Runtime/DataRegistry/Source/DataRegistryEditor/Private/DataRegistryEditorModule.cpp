@@ -6,7 +6,6 @@
 #include "DataTableOrRegistryRowCustomization.h"
 #include "SoftDataRegistryOrTableCustomization.h"
 #include "DataRegistrySubsystem.h"
-#include "AssetTypeActions_DataRegistry.h"
 #include "EdGraphSchema_K2.h"
 #include "PropertyCustomizationHelpers.h"
 #include "EdGraphUtilities.h"
@@ -15,8 +14,6 @@
 #define LOCTEXT_NAMESPACE "DataRegistryEditor"
 
 IMPLEMENT_MODULE(FDataRegistryEditorModule, DataRegistryEditor)
-
-TSharedPtr<FAssetTypeActions_DataRegistry> AssetTypeAction;
 
 class FDataRegistryGraphPanelPinFactory : public FGraphPanelPinFactory
 {
@@ -40,10 +37,6 @@ void FDataRegistryEditorModule::StartupModule()
 	// Disable any UI feature if running in command mode
 	if (!IsRunningCommandlet())
 	{
-		// Register AssetTypeActions
-		AssetTypeAction = MakeShareable(new FAssetTypeActions_DataRegistry());
-		FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().RegisterAssetTypeActions(AssetTypeAction.ToSharedRef());
-
 		// Register customizations
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.RegisterCustomPropertyTypeLayout("DataRegistryId", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataRegistryIdCustomization::MakeInstance));
@@ -65,9 +58,6 @@ void FDataRegistryEditorModule::ShutdownModule()
 {
 	if (!IsRunningCommandlet() && UObjectInitialized() && !IsEngineExitRequested())
 	{
-		// Unregister AssetTypeActions
-		FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().UnregisterAssetTypeActions(AssetTypeAction.ToSharedRef());
-
 		if (DataRegistryGraphPanelPinFactory.IsValid())
 		{
 			FEdGraphUtilities::UnregisterVisualPinFactory(DataRegistryGraphPanelPinFactory);

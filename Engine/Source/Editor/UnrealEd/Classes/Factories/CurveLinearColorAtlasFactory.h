@@ -22,8 +22,6 @@ class UCurveLinearColorAtlasFactory : public UFactory
 
 	virtual FText GetDisplayName() const override;
 
-	uint32 GetMenuCategories() const override;
-
 	//~ Begin UFactory Interface
 	virtual UObject* FactoryCreateNew(UClass* Class,UObject* InParent,FName Name,EObjectFlags Flags,UObject* Context,FFeedbackContext* Warn) override;
 	//~ Begin UFactory Interface	
