@@ -50,8 +50,12 @@ protected:
 private:
 	// Persistent data
 	FVector DecalSize;
-	uint8 bIsVisible : 1 = true;
 	FDeferredDecalSceneProxyDesc SceneProxyDesc{};
+	uint8 bIsVisible : 1 = true;
+	uint8 bDestroyOwnerAfterFade : 1 = false;
+
+	// Transient runtime state
+	uint8 bFadeCompleted : 1 = false;
 	FDeferredDecalProxy* SceneProxy = nullptr;
 	FTimerHandle TimerHandle_DestroyDecalComponent;
 
