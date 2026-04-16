@@ -254,9 +254,10 @@ TRDGUniformBufferRef<FSSSGlobalParameters> GetDefaultFSSSGlobalParameters(FRDGBu
 	FSSSGlobals->TexelCoordToUVs = FVector2f::One();
 	FSSSGlobals->FullResToFogResScale = 1.0f;
 	FSSSGlobals->FSSSSpreadScale = 1.0f;
+	FSSSGlobals->FSSSMaxMip = 1.0f;
 
-	FSSSGlobals->FogSeparateCompositionTexture0 = GSystemTextures.GetBlackDummy(GraphBuilder);
-	FSSSGlobals->FogSeparateCompositionTexture1 = GSystemTextures.GetBlackDummy(GraphBuilder);
+	FSSSGlobals->FogSeparateCompositionTexture0 = GSystemTextures.GetBlackAlphaOneDummy(GraphBuilder);
+	FSSSGlobals->FogSeparateCompositionTexture1 = GSystemTextures.GetWhiteDummy(GraphBuilder);
 	FSSSGlobals->FogSeparateCompositionTexture0Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
 	FSSSGlobals->FogSeparateCompositionTexture1Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
 
@@ -327,7 +328,7 @@ void FogSeparateCompositionAllocateResources(
 
 	EPixelFormat SceneColorTransmittanceFormat		= GetFogSeparateCompositionSceneColorTransmittanceFormat();
 	const FRDGTextureDesc FogSeparateCompositionDesc		= FRDGTextureDesc::Create2D(FogViewExtent, SceneColorTransmittanceFormat,	FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable, MipCount);
-	const FRDGTextureDesc FogSeparateComposition2Desc		= FRDGTextureDesc::Create2D(FogViewExtent, PF_R16F,							FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable);
+	const FRDGTextureDesc FogSeparateComposition2Desc		= FRDGTextureDesc::Create2D(FogViewExtent, PF_G16R16F,						FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable);
 	FogSeparateCompositionViewResources.FogSeparateCompositionTexture0	= GraphBuilder.CreateTexture(FogSeparateCompositionDesc, TEXT("FogSeparateComposition"));
 	FogSeparateCompositionViewResources.FogSeparateCompositionTexture1	= GraphBuilder.CreateTexture(FogSeparateComposition2Desc, TEXT("FogSeparateComposition2"));
 }
@@ -373,10 +374,13 @@ void UpsampleFogSeparateCompositionTextureForView(
 
 	const FVector2f TextureFullResolution = FVector2f(FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.Extent);
 	const FVector2f TextureViewResolution = FVector2f(View.ViewRect.Size());
-	FSSSGlobals->TexelCoordToUVs = (TextureViewResolution / TextureFullResolution) / TextureFullResolution;
+	const FVector2f ResolutionRatio = TextureViewResolution / TextureFullResolution;
+	const FVector2f TexelSize = FVector2f::One() / TextureFullResolution;
+	FSSSGlobals->TexelCoordToUVs = ResolutionRatio * TexelSize;
 
 	FSSSGlobals->FullResToFogResScale = 1.0f / float(ResolutionDivider);
 	FSSSGlobals->FSSSSpreadScale = bSceneRequestsFSSS ? FogInfo.FSSSSpreadScale : 0.0f; // Spread of 0 if FSSS is not enabled and mip chain not generated.
+	FSSSGlobals->FSSSMaxMip = FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.NumMips - 1.0f;
 	FSSSGlobals->FogSeparateCompositionTexture0 = FogSeparateCompositionViewResources.FogSeparateCompositionTexture0;
 	FSSSGlobals->FogSeparateCompositionTexture1 = FogSeparateCompositionViewResources.FogSeparateCompositionTexture1;
 	FSSSGlobals->FogSeparateCompositionTexture0Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();

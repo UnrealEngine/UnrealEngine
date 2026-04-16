@@ -17,12 +17,8 @@ float4 FSSSCombineSourceTextures(float4 SourceTextureColor, float SourceTextureC
 
 float4 FSSSFullResolutionSample(float2 FullResLocalCoord)
 {
-	float4 SourceTextureColor = 0;
-	float SourceTextureColor2 = 0;
-
-	SourceTextureColor = FSSSGlobals.FogSeparateCompositionTexture0[FullResLocalCoord];
-
-	const float W = SourceTextureColor.a;
+	const float2 Data1 = FSSSGlobals.FogSeparateCompositionTexture1[FullResLocalCoord].xy;
+	const float W = Data1.x;
 	if (W <= 0.0f)
 	{
 		clip(-1);
@@ -30,15 +26,24 @@ float4 FSSSFullResolutionSample(float2 FullResLocalCoord)
 		return 0.0f;
 	}
 
-	SourceTextureColor2 = FSSSGlobals.FogSeparateCompositionTexture1[FullResLocalCoord].r;
+	// Always applied transmitance unblurred from mip0, because transmittance do not scatter.
+	const float FogTransmittanceMip0 = Data1.y;
+	const float FogCoverageMip0 = saturate(1.0f - FogTransmittanceMip0);
 
-	const float Mip = max(0.0, FSSSGlobals.FSSSSpreadScale * log2(W / 2));
+	// We clamp mips to the valid range and we weight by coverage of fog/lfv only, not cloud.
+	// this is to  avoid self blurring of volumetric cloud over infinite depth causing W to tend to infinite, even with light heightfog.
+	const float Mip = FogCoverageMip0 * clamp(FSSSGlobals.FSSSSpreadScale * log2(W / 2), 0.0f, FSSSGlobals.FSSSMaxMip);
 
 	// This is a custom fade based on W for the clip above to note cause discontinuity.
 	const float FadeBasedOnW = saturate(W);
 
-	SourceTextureColor = FSSSGlobals.FogSeparateCompositionTexture0.SampleLevel(FSSSGlobals.FogSeparateCompositionTexture0Sampler, FullResLocalCoord * FSSSGlobals.TexelCoordToUVs, Mip).rgba * FadeBasedOnW;
-	return FSSSCombineSourceTextures(SourceTextureColor, SourceTextureColor2);
+	// Select the scattered color using the mip level corresponding to the blur.
+	float  CloudTransmittance		= FSSSGlobals.FogSeparateCompositionTexture0.SampleLevel(FSSSGlobals.FogSeparateCompositionTexture0Sampler, FullResLocalCoord * FSSSGlobals.TexelCoordToUVs, 0).a;
+	float3 SourceTextureColorMip	= FSSSGlobals.FogSeparateCompositionTexture0.SampleLevel(FSSSGlobals.FogSeparateCompositionTexture0Sampler, FullResLocalCoord * FSSSGlobals.TexelCoordToUVs, Mip).rgb;
+
+	return float4(
+		SourceTextureColorMip * FadeBasedOnW, 
+		FogTransmittanceMip0 * CloudTransmittance);
 }
 
 

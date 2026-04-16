@@ -65,7 +65,7 @@ SamplerState SrcCloudViewSampler;
 #if RENDER_FOG_COMP_TEXTURE_CS
 Texture2D<float> HalfResDitheredDepth;
 RWTexture2D<float4> FogTexture0UAV;
-RWTexture2D<float>  FogTexture1UAV;
+RWTexture2D<float2> FogTexture1UAV;
 float2 ViewHalfResolution;
 float2 ViewHalfResolutionRectMin;
 float FogSeparateCompositionResolutionDivider;
@@ -230,8 +230,15 @@ void ExponentialPixelMain(
 	const float3 SceneColorToScatter = FogTransmittanceToScene * SceneColorToScatterAmount * Texture2DSampleLevel(InputSceneColorTexture, InputSceneColorTextureSampler, TexCoordSceneTex, 0).rgb;
 
 	const float FinalFogTransmittanceToScene = FogTransmittanceToScene * saturate(1.0f - SceneColorToScatterAmount);
+	const float FogCoverage = saturate(1.0 - FogTransmittanceToScene);
 
-	FogTexture0UAV[ThreadId.xy] = float4(OutColor.rgb + SceneColorToScatter, FSSS_W(FSSSParams.Absorption, FSSSParams.Scattering, FSSSParams.SceneDepthMeter));
-	FogTexture1UAV[ThreadId.xy] = FinalFogTransmittanceToScene;
+	FogTexture0UAV[ThreadId.xy] = float4(
+		OutColor.rgb + SceneColorToScatter,														// Fog and scene luminance to scatter
+		1.0f);																					// Cloud transmittance = 1 for now
+	FogTexture1UAV[ThreadId.xy] = float2(
+		FSSS_W(FSSSParams.Absorption, FSSSParams.Scattering, FSSSParams.SceneDepthMeter),		// W appoxixmating the PSF of the fog
+		FinalFogTransmittanceToScene															// All Fog transmitance but clouds.
+	);
+
 #endif
 }

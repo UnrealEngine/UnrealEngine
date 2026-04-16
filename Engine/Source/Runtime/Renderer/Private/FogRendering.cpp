@@ -305,7 +305,7 @@ class FRenderSeparateCompositionTexturesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HalfResDitheredDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, FogTexture0UAV)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>,  FogTexture1UAV)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float2>, FogTexture1UAV)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, InputSceneColorTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSceneColorTextureSampler)
 		SHADER_PARAMETER(FVector2f, ViewHalfResolution)
@@ -840,17 +840,41 @@ void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
 					{
 						FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *PassParameters, NumGroups);
 					});
+			}
+		}
+	}
+}
 
-				if (bSceneRequestsFSSS)
-				{
-					// Now generate the blur mip chain.
-					const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
-					FFogSSSBlurMipChainParameters BlurMipChainParameters;
-					BlurMipChainParameters.TextureWithMipChain = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
-					BlurMipChainParameters.UpsampleBlurFactor = HFog.FSSSBlurControl;
-					// BlurMipChainParameters.BlurMaxExposedLuminance
-					GenerateFSSSBlurMipChain(GraphBuilder, BlurMipChainParameters);
-				}
+void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // FSSS
+	FRDGBuilder& GraphBuilder,
+	TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources)
+{
+	if (ShouldRenderDeferredFog(Scene))
+	{
+		const bool bShouldRenderVolumetricFog = ShouldRenderVolumetricFog();
+		const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
+
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			const FViewInfo& View = Views[ViewIndex];
+
+			const bool bShouldRenderFogForView = ShouldRenderFogForView(Scene, View);
+			if (!bShouldRenderFogForView)
+			{
+				continue;
+			}
+
+			FFogSeparateCompositionViewResources& FogSeparateCompositionViewResourcesIt = FogSeparateCompositionViewResources[ViewIndex];
+
+			if (bSceneRequestsFSSS && FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0)
+			{
+				// Now generate the blur mip chain.
+				const FExponentialHeightFogSceneInfo& HFog = Scene->ExponentialFogs[0];
+				FFogSSSBlurMipChainParameters BlurMipChainParameters;
+				BlurMipChainParameters.TextureWithMipChain = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
+				BlurMipChainParameters.UpsampleBlurFactor = HFog.FSSSBlurControl;
+				// BlurMipChainParameters.BlurMaxExposedLuminance
+				GenerateFSSSBlurMipChain(GraphBuilder, BlurMipChainParameters);
 			}
 		}
 	}
