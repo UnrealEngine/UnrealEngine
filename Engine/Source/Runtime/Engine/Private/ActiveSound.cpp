@@ -939,7 +939,7 @@ void FActiveSound::UpdateInterfaceParameters(const TArray<FListener>& InListener
 	if (!IsPreviewSound())
 	{
 		const FListener& Listener = InListeners[ClosestListenerIndex];
-		const FVector ListenerLocation = Listener.Transform.GetLocation();
+		const FVector ListenerLocation = Listener.bUseAttenuationOverride ? Listener.AttenuationOverride : Listener.Transform.GetLocation();
 		const FVector SourceLocation = Transform.GetLocation();
 		const FVector SourceDirection = SourceLocation - ListenerLocation;
 		const bool bSourceOccluded = bIsOccluded;
