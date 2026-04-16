@@ -6,8 +6,6 @@
 #include "LevelSequence.h"
 #include "SequencerSettings.h"
 #include "SPopoutTabInlineContent.h"
-#include "ToolMenus.h"
-#include "Widgets/Layout/SScaleBox.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
 
@@ -37,15 +35,26 @@ TSharedRef<SPopoutTabInlineContent> MakePopoutTransportControls(const TSharedRef
 		.AutosizeWhenFloating(true)
 		.HideDockTabStackTab(true)
 		.ContentHAlign(HAlign_Fill)
-		.InitiallyPoppedOut(SequencerSettings->AreTransportControlsPoppedOut())
-		.OnPopoutStateChanged_Lambda([WeakSequencer](const bool bPoppedOut)
+		.InitiallyPoppedOut(SequencerSettings->ShouldRestoreTransportControlsPoppedOut())
+		.OnPopoutStateChanged_Lambda([WeakSequencer](const bool bInPoppedOut)
 			{
 				const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 				USequencerSettings* const SequencerSettings = Sequencer.IsValid()
 					? Sequencer->GetSequencerSettings() : nullptr;
-				if (SequencerSettings)
+				if (!SequencerSettings)
 				{
-					SequencerSettings->SetTransportControlsPoppedOut(bPoppedOut);
+					return;
+				}
+
+				// Live current state
+				SequencerSettings->SetTransportControlsPoppedOut(bInPoppedOut);
+
+				// Only update the restore preference when transport controls are actually being shown.
+				// If they are being hidden, the popout is closed as a side effect and should not erase
+				// the user's preferred popped-out mode.
+				if (SequencerSettings->ShouldShowTransportControls())
+				{
+					SequencerSettings->SetRestoreTransportControlsPoppedOut(bInPoppedOut);
 				}
 			})
 		[
@@ -70,7 +79,9 @@ bool IsPopoutTransportControlsVisible(const TSharedRef<ISequencer>& InSequencer
 
 	// Sequencer transport popped out state overrides curve editor transport controls visibility
 	const USequencerSettings* const SequencerSettings = InSequencer->GetSequencerSettings();
-	if (!SequencerSettings || SequencerSettings->AreTransportControlsPoppedOut())
+	if (!SequencerSettings
+		|| !SequencerSettings->ShouldShowTransportControls()
+		|| SequencerSettings->ShouldRestoreTransportControlsPoppedOut())
 	{
 		return false;
 	}

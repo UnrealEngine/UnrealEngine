@@ -1295,6 +1295,9 @@ public:
 	/** Toggles the state of the Sequencer selection details between docked in the Sequencer tab and being popped out to its own tab window. */
 	void ToggleSelectionDetailsPoppedOut();
 
+	/** @return True if the Sequencer selection details can be popped out to its own tab window. */
+	bool CanSelectionDetailsPopOut() const;
+
 	/** @return True if the Sequencer selection details are currently popped out to its own tab window. */
 	bool IsSelectionDetailsPoppedOut() const;
 

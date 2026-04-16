@@ -90,6 +90,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bSelectionDetailsPoppedOut = false;
 	bShowTransportControls = true;
 	bTransportControlsPoppedOut = false;
+	bRestoreTransportControlsPoppedOut = false;
 
 	SectionColorTints.Add(FColor(88, 102, 142, 255)); // blue
 	SectionColorTints.Add(FColor(99, 137, 132, 255)); // blue-green
@@ -1435,6 +1436,20 @@ void USequencerSettings::SetTransportControlsPoppedOut(const bool bInPoppedOut)
 	if (bTransportControlsPoppedOut != bInPoppedOut)
 	{
 		bTransportControlsPoppedOut = bInPoppedOut;
+		SaveConfig();
+	}
+}
+
+bool USequencerSettings::ShouldRestoreTransportControlsPoppedOut() const
+{
+	return bRestoreTransportControlsPoppedOut;
+}
+
+void USequencerSettings::SetRestoreTransportControlsPoppedOut(const bool bInRestorePoppedOut)
+{
+	if (bRestoreTransportControlsPoppedOut != bInRestorePoppedOut)
+	{
+		bRestoreTransportControlsPoppedOut = bInRestorePoppedOut;
 		SaveConfig();
 	}
 }
