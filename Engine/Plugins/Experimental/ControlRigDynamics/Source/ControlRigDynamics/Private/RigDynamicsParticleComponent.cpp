@@ -21,10 +21,14 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsParticleProperties& Data)
 	}
 	else
 	{
-		// Old data: TargetMode was ERigParticleSimulationTargetMode (uint8).
-		// SimSpace=0 -> 0.0f, PreservePose=1 -> 1.0f
+		// Ignore old data (we have no legacy assets)
 		uint8 LegacyTargetMode = 1;
 		Ar << LegacyTargetMode;
+	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::AngleLimit)
+	{
+		Ar << Data.AngleLimit;
+		Ar << Data.AngleLimitStrength;
 	}
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::NoCollisionColliders)
 	{
@@ -63,7 +67,7 @@ void FRigDynamicsParticleComponent::Serialize(FArchive& Ar)
 		Ar << ParticleProperties.TargetVelocityInfluence;
 		if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::DynamicsTargetMode)
 		{
-			// Pre-HelperStructs is always pre-TargetModeFloat, so always read the legacy uint8
+			// Ignore old data (we have no legacy assets)
 			uint8 LegacyTargetMode = 1;
 			Ar << LegacyTargetMode;
 		}

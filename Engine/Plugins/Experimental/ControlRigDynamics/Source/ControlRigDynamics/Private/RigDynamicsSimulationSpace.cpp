@@ -105,6 +105,7 @@ void FRigDynamicsSimulationSpaceState::Update(
 	// If delta time is zero just update the transform and don't worry too much about velocities being off.
 	SimulationSpaceTM = InSimulationSpaceTM;
 	ComponentTM = InComponentTM;
+	RecomputeCompositeTransforms();
 }
 
 //======================================================================================================================
@@ -114,7 +115,19 @@ void FRigDynamicsSimulationSpaceState::Reset(
 	*this = FRigDynamicsSimulationSpaceState();
 	SimulationSpaceTM = InSimulationSpaceTM;
 	ComponentTM = InComponentTM;
-	UpdatesSinceReset = 0;
+	RecomputeCompositeTransforms();
+}
+
+//======================================================================================================================
+void FRigDynamicsSimulationSpaceState::RecomputeCompositeTransforms()
+{
+	// ComponentToSimSpace: component-space pos -> world (via ComponentTM) -> sim-space (via SimTM^-1)
+	// In UE composition (A*B means "apply A then B"): ComponentTM * SimulationSpaceTM.Inverse()
+	ComponentToSimSpaceTM = ComponentTM * SimulationSpaceTM.Inverse();
+	ComponentToSimSpaceTM.SetScale3D(FVector::OneVector);
+
+	SimToComponentSpaceTM = SimulationSpaceTM * ComponentTM.Inverse();
+	SimToComponentSpaceTM.SetScale3D(FVector::OneVector);
 }
 
 //======================================================================================================================

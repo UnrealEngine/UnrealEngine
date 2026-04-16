@@ -6,6 +6,7 @@
 #include "RigDynamicsSolverComponent.h"
 #include "RigDynamicsColliderComponent.h"
 #include "RigDynamicsConstraintComponent.h"
+#include "RigDynamicsConeLimitComponent.h"
 
 #include "Rigs/RigHierarchy.h"
 
@@ -87,6 +88,26 @@ inline const FRigDynamicsConstraintComponent* GetConstraint(
 	const URigHierarchy& Hierarchy, FCachedRigComponent& CachedRigComponent)
 {
 	return Cast<FRigDynamicsConstraintComponent>(CachedRigComponent.GetComponent(&Hierarchy));
+}
+
+//======================================================================================================================
+inline FRigDynamicsConeLimitComponent* GetConeLimit(URigHierarchy& Hierarchy, const FRigComponentKey& Key)
+{
+	return Cast<FRigDynamicsConeLimitComponent>(Hierarchy.FindComponent(Key));
+}
+
+//======================================================================================================================
+inline const FRigDynamicsConeLimitComponent* GetConeLimit(const URigHierarchy& Hierarchy, const FRigComponentKey& Key)
+{
+	return Cast<FRigDynamicsConeLimitComponent>(Hierarchy.FindComponent(Key));
+}
+
+//======================================================================================================================
+// Updates the cache if necessary and then returns the component
+inline const FRigDynamicsConeLimitComponent* GetConeLimit(
+	const URigHierarchy& Hierarchy, FCachedRigComponent& CachedRigComponent)
+{
+	return Cast<FRigDynamicsConeLimitComponent>(CachedRigComponent.GetComponent(&Hierarchy));
 }
 
 //======================================================================================================================

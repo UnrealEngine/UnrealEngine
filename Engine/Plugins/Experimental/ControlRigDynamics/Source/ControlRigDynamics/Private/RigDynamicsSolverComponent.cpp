@@ -14,6 +14,10 @@ void FRigDynamicsSolverComponent::Serialize(FArchive& Ar)
 	{
 		Ar << Constraints;
 	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ConeLimits)
+	{
+		Ar << ConeLimits;
+	}
 	Ar << Settings;
 	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::SimulationSpace)
 	{

@@ -148,3 +148,9 @@ IMPLEMENT_GET_DYNAMICS_PARTICLE(TargetVelocityInfluence)
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_PARTICLE(TargetMode)
 IMPLEMENT_GET_DYNAMICS_PARTICLE(TargetMode)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(AngleLimit)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(AngleLimit)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(AngleLimitStrength)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(AngleLimitStrength)

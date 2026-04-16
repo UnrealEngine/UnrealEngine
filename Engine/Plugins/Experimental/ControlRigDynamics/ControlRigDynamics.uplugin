@@ -30,6 +30,6 @@
 			"Name": "ControlRigDynamics",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
-		},
+		}
 	]
 }
