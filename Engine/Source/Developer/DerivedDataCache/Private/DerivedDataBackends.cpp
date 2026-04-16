@@ -57,21 +57,21 @@ static TAutoConsoleVariable<FString> GDerivedDataCacheGraphName(
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner* Owner, ILegacyCacheStore* InnerBackend, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
+ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ILegacyCacheStore* InnerBackend, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
 ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
 ILegacyCacheStore* CreateCacheStoreThrottle(ILegacyCacheStore* InnerCache, uint32 LatencyMS, uint32 MaxBytesPerSecond);
 ILegacyCacheStore* CreateCacheStoreVerify(ILegacyCacheStore* InnerCache, bool bPutOnError);
-ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner* Owner);
+ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner& Owner);
 
-ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
-ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
-ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
-ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
-ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
-ILegacyCacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
+ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+ILegacyCacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
 
-void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner);
-IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Filename, bool bWriting, bool bCompressed, ICacheStoreOwner* Owner);
+void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
+IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Filename, bool bWriting, bool bCompressed, ICacheStoreOwner& Owner);
 
 /**
  * This class is used to create a singleton that represents the derived data cache hierarchy and all of the wrappers necessary
@@ -80,7 +80,6 @@ IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* File
 class FDerivedDataBackendGraph
 	: public FDerivedDataBackend
 	, public ICacheStoreOwner
-	, public ICacheStoreGraph
 	, public ICacheStoreMaintainer
 {
 public:
@@ -129,7 +128,7 @@ protected:
 	void PostCreateGraph()
 	{
 		// Async must exist in the graph.
-		RootCache = CreateCacheStoreAsync(Hierarchy, RootCache, MemoryCache, /*bDeleteInnerCache*/ true);
+		RootCache = CreateCacheStoreAsync(*Hierarchy, RootCache, MemoryCache, /*bDeleteInnerCache*/ true);
 
 		// Create a Verify node when using -DDC-Verify[=Type1[@Rate2][+Type2[@Rate2]...]] or -DDC-VerifyKeys=Key1[+Key2...].
 		if (FString VerifyArg;
@@ -145,7 +144,7 @@ protected:
 		}
 
 		// Create a Replay node when requested on the command line.
-		if (ILegacyCacheStore* ReplayNode = TryCreateCacheStoreReplay(RootCache, Hierarchy))
+		if (ILegacyCacheStore* ReplayNode = TryCreateCacheStoreReplay(RootCache, *Hierarchy))
 		{
 			RootCache = ReplayNode;
 		}
@@ -199,7 +198,7 @@ private:
 				}
 				else if (NodeType == TEXT("Memory"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateMemoryCacheStore(*StoreName, *Entry, this, this))
+					if (ILegacyCacheStore* CacheStore = CreateMemoryCacheStore(*StoreName, *Entry, *this))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -207,7 +206,7 @@ private:
 				}
 				else if (NodeType == TEXT("ReadPak") || NodeType == TEXT("WritePak"))
 				{
-					if (IPakFileCacheStore* PakStore = static_cast<IPakFileCacheStore*>(CreatePakFileCacheStore(*StoreName, *Entry, this, this)))
+					if (IPakFileCacheStore* PakStore = static_cast<IPakFileCacheStore*>(CreatePakFileCacheStore(*StoreName, *Entry, *this)))
 					{
 						FString PakFilename;
 						FParse::Value(*Entry, TEXT("Filename="), PakFilename);
@@ -235,7 +234,7 @@ private:
 				}
 				else if (NodeType == TEXT("S3"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, this, this))
+					if (ILegacyCacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, *this))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -243,7 +242,7 @@ private:
 				}
 				else if (NodeType == TEXT("Cloud") || NodeType == TEXT("Http"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, this, this))
+					if (ILegacyCacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, *this))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -251,7 +250,7 @@ private:
 				}
 				else if (NodeType == TEXT("Zen"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, this, this))
+					if (ILegacyCacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, *this))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -377,7 +376,7 @@ private:
 			}
 		}
 
-		return CreateFileSystemCacheStore(NodeName, Config, this, this);
+		return CreateFileSystemCacheStore(NodeName, Config, *this);
 	}
 
 	void GetMemoryCache(IMemoryCacheStore*& OutCache)
@@ -389,7 +388,7 @@ private:
 		else
 		{
 			// This is unconditionally added to the hierarchy and will be deleted by the hierarchy.
-			CreateMemoryCacheStore(OutCache, TEXT("Memory"), TEXT("-ReadOnly -StopGetStore -NoStats"), this);
+			CreateMemoryCacheStore(OutCache, TEXT("Memory"), TEXT("-ReadOnly -StopGetStore -NoStats"), *this);
 			MemoryCache = OutCache;
 		}
 	}
@@ -437,7 +436,7 @@ private:
 				for(const FString& MergePakName : MergePakList)
 				{
 					TUniquePtr<IPakFileCacheStore> ReadPak(
-						CreatePakFileCacheStore(TEXT("Merge"), *FPaths::Combine(*FPaths::GetPath(WritePakFilename), *MergePakName), /*bWriting*/ false, /*bCompressed*/ false, /*Owner*/ nullptr));
+						CreatePakFileCacheStore(TEXT("Merge"), *FPaths::Combine(*FPaths::GetPath(WritePakFilename), *MergePakName), /*bWriting*/ false, /*bCompressed*/ false, *Hierarchy));
 					WritePakCache->MergeCache(ReadPak.Get());
 				}
 			}
@@ -513,7 +512,7 @@ protected:
 		IPakFileCacheStore* ReadPak = nullptr;
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(PakFilename))
 		{
-			ReadPak = CreatePakFileCacheStore(TEXT("Mount"), PakFilename, /*bWriting*/ false, /*bCompressed*/ false, this);
+			ReadPak = CreatePakFileCacheStore(TEXT("Mount"), PakFilename, /*bWriting*/ false, /*bCompressed*/ false, *this);
 			ReadPakCache.Add(ReadPak);
 		}
 		else
@@ -889,7 +888,7 @@ public:
 					"Creating a memory cache as a fallback to avoid crashing immediately.",
 					GraphNameOrConfig, MissingTypes);
 				IMemoryCacheStore* Memory = nullptr;
-				CreateMemoryCacheStore(Memory, TEXT("ForceMemoryCache"), TEXT(""), Owner);
+				CreateMemoryCacheStore(Memory, TEXT("ForceMemoryCache"), TEXT(""), *Owner);
 				check(Owner->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store));
 			}
 			else if (!FParse::Param(FCommandLine::Get(), TEXT("DDC-AllowNoActiveStores")))
@@ -1051,7 +1050,7 @@ private:
 			Replay.SetPriorityOverride(Priority);
 		}
 
-		Replay.ReadFromFileAsync(*Args[0], GetOwner());
+		Replay.ReadFromFileAsync(*Args[0], *GetOwner());
 		Replays.Add(MoveTemp(Replay));
 	}
 

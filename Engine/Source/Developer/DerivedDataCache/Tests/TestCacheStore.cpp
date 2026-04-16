@@ -18,7 +18,7 @@ namespace UE::DerivedData
 class FTestCacheStore final : public ITestCacheStore
 {
 public:
-	FTestCacheStore(ECacheStoreFlags Flags, ETestCacheStoreFlags TestFlags);
+	FTestCacheStore(const TCHAR* Name, ICacheStoreOwner& Owner, ECacheStoreFlags Flags, ETestCacheStoreFlags TestFlags);
 	~FTestCacheStore() final;
 
 	FTestCacheStore(const FTestCacheStore&) = delete;
@@ -136,7 +136,7 @@ private:
 	TUniqueFunction<void (bool bCancel)> Body;
 };
 
-FTestCacheStore::FTestCacheStore(const ECacheStoreFlags Flags, const ETestCacheStoreFlags InTestFlags)
+FTestCacheStore::FTestCacheStore(const TCHAR* Name, ICacheStoreOwner& Owner, const ECacheStoreFlags Flags, const ETestCacheStoreFlags InTestFlags)
 	: CacheStorePolicy(ECachePolicy::None)
 	, CacheStoreFlags(Flags | ECacheStoreFlags::NativeAsync)
 	, TestFlags(InTestFlags)
@@ -145,6 +145,8 @@ FTestCacheStore::FTestCacheStore(const ECacheStoreFlags Flags, const ETestCacheS
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Store | ECacheStoreFlags::Local) ? ECachePolicy::StoreLocal : ECachePolicy::None;
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Query | ECacheStoreFlags::Remote) ? ECachePolicy::QueryRemote : ECachePolicy::None;
 	CacheStorePolicy |= EnumHasAllFlags(Flags, ECacheStoreFlags::Store | ECacheStoreFlags::Remote) ? ECachePolicy::StoreRemote : ECachePolicy::None;
+
+	Owner.Add({Name}, this, CacheStoreFlags);
 }
 
 FTestCacheStore::~FTestCacheStore()
@@ -516,9 +518,9 @@ void FTestCacheStore::ExecuteAsync()
 	}
 }
 
-ITestCacheStore* CreateTestCacheStore(const ECacheStoreFlags Flags, const ETestCacheStoreFlags TestFlags)
+ITestCacheStore* CreateTestCacheStore(const TCHAR* Name, ICacheStoreOwner& Owner, const ECacheStoreFlags Flags, const ETestCacheStoreFlags TestFlags)
 {
-	return new FTestCacheStore(Flags, TestFlags);
+	return new FTestCacheStore(Name, Owner, Flags, TestFlags);
 }
 
 } // UE::DerivedData

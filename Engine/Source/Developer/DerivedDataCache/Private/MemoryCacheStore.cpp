@@ -27,7 +27,7 @@ public:
 		IMemoryCacheStore*& OutCache,
 		const TCHAR* InName,
 		const TCHAR* InConfig,
-		ICacheStoreOwner* InOwner);
+		ICacheStoreOwner& InOwner);
 	~FMemoryCacheStore() final;
 
 	// ICacheStore Interface
@@ -74,7 +74,7 @@ private:
 	/** Name of this cache (used for debugging) */
 	FSharedString Name;
 
-	ICacheStoreOwner* StoreOwner;
+	ICacheStoreOwner& StoreOwner;
 	ICacheStoreStats* StoreStats = nullptr;
 
 	/** Set of records in this cache. */
@@ -119,7 +119,7 @@ FMemoryCacheStore::FMemoryCacheStore(
 	IMemoryCacheStore*& OutCache,
 	const TCHAR* InName,
 	const TCHAR* InConfig,
-	ICacheStoreOwner* InOwner)
+	ICacheStoreOwner& InOwner)
 	: Name(InName)
 	, StoreOwner(InOwner)
 	, MaxCacheSize(0)
@@ -138,22 +138,19 @@ FMemoryCacheStore::FMemoryCacheStore(
 	UE_CLOG(SignedMaxCacheSize >= 0, LogDerivedDataCache, Display, TEXT("%s: Max Cache Size: %" INT64_FMT " MB"), *Name, SignedMaxCacheSize);
 	MaxCacheSize = SignedMaxCacheSize < 0 ? 0 : SignedMaxCacheSize * 1024 * 1024;
 
-	if (StoreOwner)
+	ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query;
+	if (!FParse::Param(InConfig, TEXT("ReadOnly")))
 	{
-		ECacheStoreFlags Flags = ECacheStoreFlags::Local | ECacheStoreFlags::Query;
-		if (!FParse::Param(InConfig, TEXT("ReadOnly")))
-		{
-			Flags |= ECacheStoreFlags::Store;
-		}
-		if (FParse::Param(InConfig, TEXT("StopGetStore")))
-		{
-			Flags |= ECacheStoreFlags::StopGetStore;
-		}
-		StoreOwner->Add(Name, this, Flags);
-		if (!FParse::Param(InConfig, TEXT("NoStats")))
-		{
-			StoreStats = StoreOwner->CreateStats(this, Flags, TEXTVIEW("Memory"), Name);
-		}
+		Flags |= ECacheStoreFlags::Store;
+	}
+	if (FParse::Param(InConfig, TEXT("StopGetStore")))
+	{
+		Flags |= ECacheStoreFlags::StopGetStore;
+	}
+	StoreOwner.Add(Name, this, Flags);
+	if (!FParse::Param(InConfig, TEXT("NoStats")))
+	{
+		StoreStats = StoreOwner.CreateStats(this, Flags, TEXTVIEW("Memory"), Name);
 	}
 }
 
@@ -163,7 +160,7 @@ FMemoryCacheStore::~FMemoryCacheStore()
 	Disable();
 	if (StoreStats)
 	{
-		StoreOwner->DestroyStats(StoreStats);
+		StoreOwner.DestroyStats(StoreStats);
 	}
 }
 
@@ -733,12 +730,12 @@ void FMemoryCacheStore::GetChunks(
 	}
 }
 
-void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner)
+void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	new FMemoryCacheStore(OutCache, Name, Config, Owner);
 }
 
-ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
+ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	IMemoryCacheStore* Cache = nullptr;
 	CreateMemoryCacheStore(Cache, Name, Config, Owner);

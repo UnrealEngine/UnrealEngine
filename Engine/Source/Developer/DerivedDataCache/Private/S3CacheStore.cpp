@@ -1846,7 +1846,7 @@ void FS3CacheStore::GetChunks(
 namespace UE::DerivedData
 {
 
-ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
+ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 #if WITH_S3_DDC_BACKEND
 	FString ManifestPath;
@@ -1896,7 +1896,7 @@ ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, IC
 		return nullptr;
 	}
 
-	TUniquePtr<FS3CacheStore> Store(new FS3CacheStore(Name, *ManifestPath, *BaseUrl, *Region, *CanaryObjectKey, *CachePath, *Owner));
+	TUniquePtr<FS3CacheStore> Store(new FS3CacheStore(Name, *ManifestPath, *BaseUrl, *Region, *CanaryObjectKey, *CachePath, Owner));
 	if (!Store->IsUsable())
 	{
 		return nullptr;

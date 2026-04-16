@@ -1619,12 +1619,12 @@ FValue FCompressedPakFileCacheStore::Compress(const FValue& Value)
 	return FValue(FCompressedBuffer::Compress(Data, RequiredCompressor, MinRequiredCompressionLevel, BlockSize));
 }
 
-IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* CachePath, bool bWriting, bool bCompressed, ICacheStoreOwner* Owner)
+IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* CachePath, bool bWriting, bool bCompressed, ICacheStoreOwner& Owner)
 {
-	return bCompressed ? new FCompressedPakFileCacheStore(Name, CachePath, bWriting, Owner) : new FPakFileCacheStore(Name, CachePath, bWriting, Owner);
+	return bCompressed ? new FCompressedPakFileCacheStore(Name, CachePath, bWriting, &Owner) : new FPakFileCacheStore(Name, CachePath, bWriting, &Owner);
 }
 
-ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
+ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner)
 {
 	FString NodeType;
 	FParse::Value(Config, TEXT("Type="), NodeType);
