@@ -4961,7 +4961,10 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 				{
 					UObject* Object = static_cast<UObject*>(ObjectItem->GetObject());
 					// Object should always have had BeginDestroy called on it and never already be destroyed
-					check( Object->HasAnyFlags( RF_BeginDestroyed ) && !Object->HasAnyFlags( RF_FinishDestroyed ) );
+					checkf( Object->HasAnyFlags( RF_BeginDestroyed ) && !Object->HasAnyFlags( RF_FinishDestroyed ), TEXT("Invalid UObject destroy flags: 0x%08X%hs%hs"),
+						Object->GetFlags(),
+						Object->HasAnyFlags( RF_BeginDestroyed ) ? "" : ", RF_BeginDestroyed is not set",
+						Object->HasAnyFlags( RF_FinishDestroyed ) ? ", RF_FinishDestroyed is already set" : "");
 
 					// Only proceed with destroying the object if the asynchronous cleanup started by BeginDestroy has finished.
 					if(Object->IsReadyForFinishDestroy())
@@ -5038,7 +5041,10 @@ bool IncrementalDestroyGarbage(bool bUseTimeLimit, double TimeLimit)
 					check( Object != nullptr && Object->IsUnreachable() );
 
 					// Object should always have had BeginDestroy called on it and never already be destroyed
-					check( Object->HasAnyFlags( RF_BeginDestroyed ) && !Object->HasAnyFlags( RF_FinishDestroyed ) );
+					checkf( Object->HasAnyFlags( RF_BeginDestroyed ) && !Object->HasAnyFlags( RF_FinishDestroyed ), TEXT("Invalid UObject destroy flags: 0x%08X%hs%hs"),
+						Object->GetFlags(),
+						Object->HasAnyFlags( RF_BeginDestroyed ) ? "" : ", RF_BeginDestroyed is not set",
+						Object->HasAnyFlags( RF_FinishDestroyed ) ? ", RF_FinishDestroyed is already set" : "");
 
 					// Only proceed with destroying the object if the asynchronous cleanup started by BeginDestroy has finished.
 					if( Object->IsReadyForFinishDestroy() )
