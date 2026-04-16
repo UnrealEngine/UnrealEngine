@@ -22,46 +22,12 @@
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "SkeletalMeshAttributes.h"
 #include "SkeletalMeshOperations.h"
 #include "SkeletalMeshTypes.h"
-#include "UObject/UnrealType.h"
 
 namespace UE::MetaHuman::CrowdEditorUtilities
 {
-
-FIoHash HashUObject(TNotNull<const UObject*> Object)
-{
-	TArray<uint8> Bytes;
-	FMemoryWriter MemWriter(Bytes);
-
-	FObjectAndNameAsStringProxyArchive ProxyAr(MemWriter, /*bInLoadIfFindFails=*/ false);
-	ProxyAr.SetIsSaving(true);
-	// Full property state, not delta from archetype
-	ProxyAr.ArNoDelta = true;
-
-	// Serialize takes a non-const object. Object won't be modified.
-	const_cast<UObject*>(static_cast<const UObject*>(Object))->Serialize(ProxyAr);
-	return FIoHash::HashBuffer(Bytes.GetData(), Bytes.Num());
-}
-
-FIoHash HashUStruct(TNotNull<const UScriptStruct*> Struct, TNotNull<const void*> StructData)
-{
-	TArray<uint8> Bytes;
-	FMemoryWriter MemWriter(Bytes);
-
-	FObjectAndNameAsStringProxyArchive ProxyAr(MemWriter, /*bInLoadIfFindFails=*/ false);
-	ProxyAr.SetIsSaving(true);
-	ProxyAr.ArNoDelta = true;
-
-	// SerializeItem takes a non-const data pointer. The data won't be modified.
-	UScriptStruct* MutableStruct = const_cast<UScriptStruct*>(static_cast<const UScriptStruct*>(Struct));
-	void* MutableStructData = const_cast<void*>(static_cast<const void*>(StructData));
-	MutableStruct->SerializeItem(ProxyAr, MutableStructData, /*Defaults=*/ nullptr);
-
-	return FIoHash::HashBuffer(Bytes.GetData(), Bytes.Num());
-}
 
 void SafeEnableNanite(TNotNull<USkeletalMesh*> Mesh)
 {
