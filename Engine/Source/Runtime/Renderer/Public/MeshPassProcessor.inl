@@ -46,6 +46,13 @@ static EVRSShadingRate GetShadingRateFromMaterial(EMaterialShadingRate MaterialS
 	return EVRSShadingRate::VRSSR_1x1;
 }
 
+static bool ShouldMaterialAllowHardwareVariableRateShading(const FMaterial& RESTRICT MaterialResource, bool bUsesPixelDepthOffset)
+{
+	return MaterialResource.IsVariableRateShadingAllowed()
+		&& !MaterialResource.IsMasked()		// When using pixel discard, coarse shading causes the whole block to get discarded resulting in noticeable artifacts
+		&& !bUsesPixelDepthOffset;			// When writing depth from the pixel shader, coarse shading causes the whole block to output the same depth value resulting in noticeable artifacts
+}
+
 template<typename PassShadersType, typename ShaderElementDataType>
 void FMeshPassProcessor::BuildMeshDrawCommands(
 	const FMeshBatch& RESTRICT MeshBatch,
@@ -105,7 +112,7 @@ void FMeshPassProcessor::BuildMeshDrawCommands(
 	PipelineState.BlendState = DrawRenderState.GetBlendState();
 	PipelineState.DepthStencilState = DrawRenderState.GetDepthStencilState();
 	PipelineState.DrawShadingRate = PipelineVariableRateShadingEnabled() ? GetShadingRateFromMaterial(MaterialResource.GetShadingRate()) : VRSSR_1x1;
-	PipelineState.bAllowVariableRateShading = MaterialResource.IsVariableRateShadingAllowed() && HardwareVariableRateShadingSupportedByScene();
+	PipelineState.bAllowVariableRateShading = ShouldMaterialAllowHardwareVariableRateShading(MaterialResource, MaterialResource.MaterialUsesPixelDepthOffset_RenderThread()) && HardwareVariableRateShadingSupportedByScene();
 
 	// PSO Precache hash only needed when PSO precaching is enabled
 	if (PipelineStateCache::IsPSOPrecachingEnabled())
@@ -293,7 +300,7 @@ void FMeshPassProcessor::AddGraphicsPipelineStateInitializer(
 		MinimalPipelineStateInitializer.BlendState = DrawRenderState.GetBlendState();
 		MinimalPipelineStateInitializer.DepthStencilState = DrawRenderState.GetDepthStencilState();
 		MinimalPipelineStateInitializer.DrawShadingRate = GetShadingRateFromMaterial(MaterialResource.GetShadingRate());
-		MinimalPipelineStateInitializer.bAllowVariableRateShading = MaterialResource.IsVariableRateShadingAllowed() && HardwareVariableRateShadingSupportedByPlatform(GMaxRHIShaderPlatform);
+		MinimalPipelineStateInitializer.bAllowVariableRateShading = ShouldMaterialAllowHardwareVariableRateShading(MaterialResource, MaterialResource.MaterialUsesPixelDepthOffset_GameThread()) && HardwareVariableRateShadingSupportedByPlatform(GMaxRHIShaderPlatform);
 
 		// NOTE: AsGraphicsPipelineStateInitializer will create the RHIShaders internally if they are not cached yet
 		FGraphicsPipelineStateInitializer PipelineStateInitializer = MinimalPipelineStateInitializer.AsGraphicsPipelineStateInitializer();
