@@ -93,14 +93,16 @@ namespace UnrealBuildTool
 		/// <param name="Alias"></param>
 		/// /// <param name="Original"></param>
 		/// <returns></returns>
+#pragma warning disable IDE0051 // "unused private member" - used by platform-specific partial struct extensions
 		private static UnrealTargetPlatform AddAliasByName(string Alias, UnrealTargetPlatform Original)
 		{
 			GetUniqueStringRegistry().FindOrAddAlias(Alias, Original.ToString());
 			return Original;
 		}
+#pragma warning restore IDE0051
 
 		/// <summary>
-		/// 
+		///
 		/// </summary>
 		/// <param name="A"></param>
 		/// <param name="B"></param>
@@ -1363,7 +1365,7 @@ namespace UnrealBuildTool
 			// make sure we are allowed to build this platform
 			if (!UEBuildPlatform.IsPlatformAvailable(Descriptor.Platform))
 			{
-				throw new BuildException("Platform {0} is not a valid platform to build. Check that the SDK is installed properly and that you have the necessary platform support files (DataDrivenPlatformInfo.ini, SDK.json, etc).", Descriptor.Platform);
+				throw new BuildException("{0}", UEBuildPlatform.GetPlatformUnavailableReason(Descriptor.Platform));
 			}
 
 			RulesAssembly RulesAssembly;
