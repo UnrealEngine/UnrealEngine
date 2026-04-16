@@ -3759,10 +3759,10 @@ FResult FOnDemandInstallCache::EagerDefrag(EOnDemandInstallCasType CasType, TCon
 
 	struct FDefragChunk
 	{
-		FIoHash			Hash;
-		FIoChunkId		ChunkId;
-		FCasLocation	CasLoc;
-		uint32			DiskSize = 0;
+		FOnDemandChunkHash	Hash;
+		FIoChunkId			ChunkId;
+		FCasLocation		CasLoc;
+		uint32				DiskSize = 0;
 	};
 
 	TArray<FDefragChunk, TInlineAllocator<64>> DefragChunks;
@@ -3773,7 +3773,7 @@ FResult FOnDemandInstallCache::EagerDefrag(EOnDemandInstallCasType CasType, TCon
 		{
 			for (const int32 i : ChunkInfoList.Indices)
 			{
-				const FIoHash& Hash = ChunkInfoList.Hash(i);
+				const FOnDemandChunkHash& Hash = ChunkInfoList.Hash(i);
 				FCasLocation CasLoc = CacheState->Cas.FindChunk(Hash, &UE::DeferLock);
 				if (ensure(CasLoc.IsValid()) && IsInOldBlock(CasLoc))
 				{
@@ -3861,7 +3861,7 @@ FResult FOnDemandInstallCache::EagerDefrag(EOnDemandInstallCasType CasType, TCon
 			return ReadResult;
 		}
 
-		const FIoHash ChunkHash = FIoHash::HashBuffer(Buffer.GetView());
+		const FOnDemandChunkHash ChunkHash = FOnDemandChunkHash::HashBuffer(Buffer.GetView());
 		if (ChunkHash != Chunk.Hash)
 		{
 			UE_LOGF(LogIoStoreOnDemand, Error, "Found chunk with invalid hash during eager defrag, ChunkId='%ls', ExpectedHash='%ls', ActualHash='%ls', BlockId=%u, BlockOffset=%u",
@@ -3879,8 +3879,8 @@ FResult FOnDemandInstallCache::EagerDefrag(EOnDemandInstallCasType CasType, TCon
 				FChunkHashMismatchErrorContext
 				{
 					.ChunkId = Chunk.ChunkId, // May not be unique, just return the first found for debugging purposes
-					.ExpectedHash = Chunk.Hash,
-					.ActualHash = ChunkHash,
+					.ExpectedHash = LexToString(Chunk.Hash),
+					.ActualHash = LexToString(ChunkHash),
 					.CasType = CacheState->Cas.GetType()
 				}));
 			return Result;
@@ -4807,6 +4807,8 @@ FResult FOnDemandInstallCache::Defrag(
 						FChunkHashMismatchErrorContext
 						{
 							.ChunkId = ReffedChunk.ChunkId, // May not be unique, just return the first found for debugging purposes
+							.ExpectedHash = LexToString(ReffedChunk.Hash),
+							.ActualHash = LexToString(ChunkHash),
 							.CasType = CacheState.Cas.GetType()
 						}));
 					FOnDemandInstallCacheStats::OnDefrag(CacheState.Cas.GetType(), Result, TotalFragmentedBytes, TotalCachedBytes, BlocksToDefragFragmentedSize, BlocksToDefragTotalSize);
@@ -5879,7 +5881,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::ErrorHandling", "[IoStoreOnDemand][I
 	SECTION("YesWeNeedToTestSerializeErrorDetailsToCbToMakeSureTheGameDoesNotCrashAtRuntime")
 	{
 		FResult Result = MakeCasError<void>(
-			ECasErrorCode::InitializeFailed, EIoErrorCode::DeleteError, TEXT("Test Message"));
+			EOnDemandInstallCasType::General, ECasErrorCode::InitializeFailed, EIoErrorCode::DeleteError, TEXT("Test Message"));
 		UE_LOGFMT(LogIoStoreOnDemand, Display, "{Error}", Result.GetError());
 
 		{
