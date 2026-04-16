@@ -72,12 +72,25 @@ const onRenderExplainCard = (item: TestHealthItem): JSX.Element => {
     const explainData: TestHealthExplain = item.healthExplain!;
     return <Stack style={{pointerEvents: 'none', padding: 10}} tokens={{childrenGap: 5}}>
                 {!!item.underAudit && <Stack style={{ padding: 4, borderRadius: 4, backgroundColor: booleanColors.get(true) }}><Text>Under Audit</Text></Stack>}
-                {!!explainData.successRate && <Text>{explainData.successRate}% Success</Text>}
+                <Stack style={{ padding: 4, borderRadius: 4, backgroundColor: healthBadgeBackground()}}><Text style={{color: healthColors.get(item.health), fontWeight: 800}}>{item.health}</Text></Stack>
+                {!!explainData.successRate &&
+                    <Stack horizontal>
+                        <Stack grow style={{fontWeight: 600}}>Success &nbsp;</Stack><Stack horizontalAlign="end">{explainData.successRate}%</Stack>
+                    </Stack>
+                }
                 {!!explainData.failureRate &&
                     <Stack>
-                        <Text>{explainData.failureRate}% Failure</Text>
-                        {!!explainData.catastrophicFailureRate && <Text style={{paddingLeft: 25}}>&bull; {explainData.catastrophicFailureRate}% Catastrophic</Text>}
-                        {!!explainData.redundantErrorRate && <Text style={{paddingLeft: 25}}>&bull; {explainData.redundantErrorRate}% Redundant</Text>}
+                        <Stack horizontal><Stack grow style={{fontWeight: 600}}>Failure &nbsp;</Stack><Stack horizontalAlign="end">{explainData.failureRate}%</Stack></Stack>
+                        {!!explainData.catastrophicFailureRate &&
+                            <Stack style={{paddingLeft: 10, fontSize: 11}} horizontal>
+                                <Stack grow>&bull; Catastrophic &nbsp;</Stack><Stack horizontalAlign="end">{explainData.catastrophicFailureRate}%</Stack>
+                            </Stack>
+                        }
+                        {!!explainData.redundantErrorRate &&
+                            <Stack style={{paddingLeft: 10, fontSize: 11}} horizontal>
+                                <Stack grow>&bull; Redundant &nbsp;</Stack><Stack horizontalAlign="end">{explainData.redundantErrorRate}%</Stack>
+                            </Stack>
+                        }
                     </Stack>
                 }
             </Stack>
@@ -91,7 +104,7 @@ const renderHealthBadge = (item: TestHealthItem, width?: number): JSX.Element =>
         calloutProps: { isBeakVisible: true }
     } : { onRenderPlainCard: () => null /** empty card */ };
     return <HoverCard plainCardProps={StatusCardProps} type={HoverCardType.plain} cardOpenDelay={20} sticky={false}>
-                <Stack style={{backgroundColor: item.underAudit? booleanColors.get(true) : healthBadgeBackground(), padding: 3, borderRadius: 4, width: width, height: 24, cursor: 'inherited'}} horizontal verticalAlign="center" title={item.health} tokens={{childrenGap: 3}} horizontalAlign="center">
+                <Stack style={{backgroundColor: item.underAudit? booleanColors.get(true) : healthBadgeBackground(), padding: 3, borderRadius: 4, width: width, height: 24, cursor: 'inherited'}} horizontal verticalAlign="center" tokens={{childrenGap: 3}} horizontalAlign="center">
                     {new Array(healthStars.get(item.health)).fill(1).map((_, i) => <FontIcon key={`star-${i}`} style={{ fontSize: 11, color: healthColors.get(item.health) }} iconName="Star" />)}
                 </Stack>
             </HoverCard>
@@ -227,8 +240,8 @@ const getHealthColumns = (items: TestHealthItem[], columns: TestHealthColumn[], 
             isSorted: false,
             isSortedDescending: true,
             onRender: (item: TestHealthItem) => {
-                return <Stack style={{backgroundColor: booleanColors.get(!item.notification), padding: 3, borderRadius: 4, cursor: 'default'}} horizontalAlign="center">
-                            <Text>{!!item.notification? "yes" : "no"}</Text>
+                return <Stack style={{backgroundColor: booleanColors.get(!item.notification), padding: 3, borderRadius: 4, cursor: 'default'}} horizontalAlign="center" title={!!item.notification? "Enabled" : "Not set"}>
+                            <FontIcon iconName={!!item.notification ? "MessageFill": "MuteChat"} style={{fontSize: 16, padding: 1}} />
                         </Stack>
             },
             onColumnClick: (_, column) => onClickColumn(column),
@@ -548,9 +561,9 @@ const ToolsMenu: React.FC<{items: TestHealthItem[]}> = ({items}) => {
     const options: IContextualMenuProps = {
         items: [
             {
-                key: 'export',
-                text: 'Export as CSV',
-                iconProps: {iconName: 'DownloadDocument'},
+                key: 'download',
+                text: 'Download as CSV',
+                iconProps: {iconName: 'Download'},
                 onClick: () => {
                     downloadCsv(
                         items.map(item => item.getAsArray(usersInfoCache)),
@@ -801,9 +814,12 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                             />
                                             {!!notificationReportChannel &&
                                                 <Link style={{padding: '0px 5px'}} title="open target channel" onClick={() => { getNotificationReportLinkAsync().then(link => link && window.open(link, '_blank')); }} disabled={deepLinkState.notification.isFetching}>
-                                                    {!deepLinkState.notification.isFetching && <FontIcon iconName="NavigateExternalInline" style={{fontSize: 17, paddingRight: 4}} />}
+                                                    {!deepLinkState.notification.isFetching && <FontIcon iconName="MessageFill" style={{fontSize: 17, paddingRight: 4}} />}
                                                     {!!deepLinkState.notification.isFetching && <Spinner style={{width: 24}} size={SpinnerSize.small} />}
                                                 </Link>
+                                            }
+                                            {!notificationReportChannel &&
+                                                <Stack style={{padding: '0px 5px'}}><FontIcon iconName="MuteChat" style={{fontSize: 17, paddingRight: 4}} /></Stack>
                                             }
                                         </Stack>
                                     }
@@ -850,7 +866,7 @@ export const TestHealthView: React.FC<{ test: TestHealthItem, handler: TestDataH
                                     </Stack>
                                     {(!!test.owner || !!test.customers) &&
                                         <Link onClick={() => { getDirectMessageLinkAsync().then(link => link && window.open(link, '_blank')); }} title="start chat with owner and customers" disabled={deepLinkState.directMessage.isFetching}>
-                                            {!deepLinkState.directMessage.isFetching && <FontIcon iconName="OfficeChat" style={{cursor: 'pointer', fontSize: 17, padding: 2}}/>}
+                                            {!deepLinkState.directMessage.isFetching && <FontIcon iconName="OfficeChatSolid" style={{cursor: 'pointer', fontSize: 17, padding: 2}}/>}
                                             {!!deepLinkState.directMessage.isFetching && <Spinner style={{width: 24}} size={SpinnerSize.small} />}
                                         </Link>
                                     }
@@ -995,15 +1011,6 @@ const TestHealthDetailsModal: React.FC<{ test: TestHealthItem, handler: TestData
                 <Stack horizontal verticalAlign="center">
                     <Stack><Text style={{ paddingLeft: 8, fontSize: 16, fontWeight: 600 }}>Health Details - {title}</Text></Stack>
                     <Stack grow />
-                    {!isCommitting && test.isTransient &&
-                        <Stack style={{ paddingRight: 6 }} title="Revert changes">
-                            <IconButton
-                                iconProps={{ iconName: 'History', style: { fontSize: 14 } }}
-                                ariaLabel="Revert changes"
-                                onClick={() => { test.discardTransaction(); onUpdateItem(test); }}
-                            />
-                        </Stack>
-                    }
                     {test.isTransient &&
                         <Stack style={{ paddingRight: 6 }} title="Commit changes">
                             {!isCommitting &&
@@ -1016,6 +1023,15 @@ const TestHealthDetailsModal: React.FC<{ test: TestHealthItem, handler: TestData
                             {isCommitting &&
                                 <Spinner style={{width: 32}} size={SpinnerSize.small} />
                             }
+                        </Stack>
+                    }
+                    {!isCommitting && test.isTransient &&
+                        <Stack style={{ paddingRight: 6 }} title="Discard changes">
+                            <IconButton
+                                iconProps={{ iconName: 'History', style: { fontSize: 14 } }}
+                                ariaLabel="Revert changes"
+                                onClick={() => { test.discardTransaction(); onUpdateItem(test); }}
+                            />
                         </Stack>
                     }
                     <Stack className="Close">
