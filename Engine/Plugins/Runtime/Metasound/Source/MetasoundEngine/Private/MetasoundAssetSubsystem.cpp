@@ -15,7 +15,7 @@
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
-#include "MetasoundFrontendNodeUpdateTransform.h"
+#include "MetasoundFrontendTransform.h"
 #include "MetasoundSettings.h"
 #include "MetasoundSource.h"
 #include "MetasoundTrace.h"
@@ -743,18 +743,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					// Don't report failure if a matching class with a matching major version and higher minor version exists (it will be autoupdated) 
 					FMetaSoundClassInfo ClassInfo;
 					const bool bDidFindClassWithName = ISearchEngine::Get().FindClassWithHighestVersion(AssetKey.ClassName.ToNodeClassName(), ClassInfo);
-					bool bEligibleForAutoUpdate = ClassInfo.bIsValid &&
+					if (!(bDidFindClassWithName &&
 						AssetKey.Version.Major == ClassInfo.Version.Major &&
-						AssetKey.Version.Minor < ClassInfo.Version.Minor;
-					if (!bEligibleForAutoUpdate)
-					{
-						if (const TSharedPtr<const FBaseNodeUpdateTransform> MajorCustomUpdateTransform = INodeClassRegistry::Get()->FindCustomNodeUpdateTransform(AssetKey.ClassName, AssetKey.Version.Major))
-						{
-							bEligibleForAutoUpdate = MajorCustomUpdateTransform->ShouldAutoApply();
-						}
-					}
-					
-					if (!bDidFindClassWithName && !bEligibleForAutoUpdate)
+						AssetKey.Version.Minor < ClassInfo.Version.Minor))
 					{
 						if (IsInitialAssetScanComplete())
 						{

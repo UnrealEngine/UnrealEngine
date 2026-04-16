@@ -18,15 +18,11 @@ struct FMetaSoundFrontendDocumentBuilder;
 struct FMetaSoundFrontendPresetTemplate;
 
 
-#define	METASOUND_VERSIONING_LOG(Verbosity, Format, ...) if (DocumentTransform::bVersioningLoggingEnabled) { UE_LOG(LogMetaSound, Verbosity, Format, ##__VA_ARGS__); }
-
 namespace Metasound::Frontend
 {
 	namespace DocumentTransform
 	{
-		extern bool bVersioningLoggingEnabled;
-
-		#if WITH_EDITOR
+#if WITH_EDITOR
 		using FGetNodeDisplayNameProjection = TFunction<FText(const FNodeHandle&)>;
 		using FGetNodeDisplayNameProjectionRef = TFunctionRef<FText(const FNodeHandle&)>;
 
@@ -237,18 +233,16 @@ namespace Metasound::Frontend
 		UE_API bool Transform(FDocumentHandle InDocument);
 		
 		UE_API bool Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform);
-		UE_API static bool CanAutoUpdate(const FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InNodeID, const FGuid& InPageID);
+
 	private:
 		// Helper function to go through external nodes and update dependencies
 		bool UpdateExternalDependencies(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform);
 
-		static bool HasInterfaceUpdate(const FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InNodeID, const FGuid& InPageID);
-		static bool HasAutoAppliedCustomUpdateTransform(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion);
-		
-		// Process various updates. Returns true if an update was applied.
-		bool ProcessMinorVersionUpdate(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FNodeClassRegistryKey& InCurrentNodeKey, const FNodeClassRegistryKey& InHighestRegistryVersionKey, const FGuid& InNodeID, const FGuid& InPageID, FString* InOutAutoUpdateReasonString=nullptr);
-		bool ProcessMajorVersionUpdate(FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FNodeClassRegistryKey& InCurrentNodeRegistryKey, const FGuid& InNodeID, const FGuid& InPageID, FNodeClassRegistryKey& OutNewNodeRegistryKey);
-		
+		// Keeps track of classes already updated so node check can be avoided.
+		// Hack to avoid issue where earlier auto-update passes on pages can
+		// clear out internal change state of a class in the registry causing
+		// nodes to get ignored on later page auto-update passes.
+		TSet<FGuid> UpdatedClasses;
 		const FString DebugAssetPath;
 		bool bLogWarningOnDroppedConnection;
 	};

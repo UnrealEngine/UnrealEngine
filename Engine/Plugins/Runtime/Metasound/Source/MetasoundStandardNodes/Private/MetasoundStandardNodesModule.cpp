@@ -1,25 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "CoreMinimal.h"
 #include "MetasoundFrontendModuleRegistrationMacros.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendNodeMigration.h"
-#include "MetasoundStandardNodesNames.h"
-#include "MetasoundFrontendNodeUpdateTransform.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 
 
 namespace Metasound 
 {
-	namespace StandardNodesModulePrivate
-	{
-		const FMetasoundFrontendClassName BiquadFilterName(StandardNodes::Namespace, TEXT("Biquad Filter"), StandardNodes::AudioVariant);
-		const Frontend::FNodeClassRegistryKey BiquadFilter_2_0_Key(
-				/*ClassType*/ EMetasoundFrontendClassType::External,
-				/*ClassName*/ BiquadFilterName,
-				/*Version*/ FMetasoundFrontendVersionNumber(2, 0));
-	}
-	
 	class FMetasoundStandardNodesModule : public IModuleInterface
 	{
 		virtual void StartupModule() override
@@ -43,14 +33,6 @@ namespace Metasound
 					"MetasoundRuntime"
 				});
 #endif
-#if WITH_EDITORONLY_DATA
-			// Node update transform
-			INodeClassRegistry& NodeRegistry = INodeClassRegistry::GetChecked();
-			NodeRegistry.RegisterCustomNodeUpdateTransform(
-				StandardNodesModulePrivate::BiquadFilterName, /*Version*/ 1,
-				MakeShared<FMaintainDefaultsNodeUpdateTransform>(StandardNodesModulePrivate::BiquadFilter_2_0_Key)
-			);
-#endif // WITH_EDITORONLY_DATA
 		}
 
 		virtual void ShutdownModule() override
@@ -75,11 +57,6 @@ namespace Metasound
 					"MetasoundRuntime"
 				});
 #endif
-#if WITH_EDITORONLY_DATA
-			// Node update transform
-			INodeClassRegistry& NodeRegistry = INodeClassRegistry::GetChecked();
-			NodeRegistry.UnregisterCustomNodeUpdateTransform(StandardNodesModulePrivate::BiquadFilterName, /*Version*/1);
-#endif // WITH_EDITORONLY_DATA
 		}
 	};
 }
