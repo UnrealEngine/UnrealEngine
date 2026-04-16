@@ -79,6 +79,8 @@ TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine);
 
 FIasCacheConfig GetStreamingCacheConfig(const TCHAR* CommandLine);
 
+FString GetInstallCacheDirectory(const TCHAR* CommandLine);
+
 TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR* CommandLine);
 
 } // namespace UE::IoStore::Config

@@ -973,6 +973,8 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(FOnDemandInstallCacheConfig& 
 		return FIoStatusBuilder(EIoErrorCode::PendingFork) << TEXT("Install cache waiting for fork");
 	}
 
+	FString RootDirectory = Config::GetInstallCacheDirectory(FCommandLine::Get());
+
 	// Check if we use ICS for IAD and update the RootDirectory accordingly
 	int32 SelectedCacheIndex = 0;
 	if (OnDemandInstallCacheConfig.IndexedCacheStorageName.IsEmpty() == false)
@@ -1014,14 +1016,14 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache(FOnDemandInstallCacheConfig& 
 					continue;
 				}
 
-				FString RelativeDir(MountPath / OnDemandInstallCacheConfig.RootDirectory.Replace(*FPaths::ProjectPersistentDownloadDir(), TEXT("")));
-				OnDemandInstallCacheConfig.RootDirectory = RelativeDir;
+				FString RelativeDir(MountPath / RootDirectory.Replace(*FPaths::ProjectPersistentDownloadDir(), TEXT("")));
+				RootDirectory = RelativeDir;
 				break;
 			}
 		}
 	}
 
-	InstallCache = MakeOnDemandInstallCache(*this, OnDemandInstallCacheConfig, DiskCacheGovernor);
+	InstallCache = MakeOnDemandInstallCache(*this, OnDemandInstallCacheConfig, MoveTemp(RootDirectory), DiskCacheGovernor);
 	if (InstallCache.IsValid())
 	{
 		int32 BackendPriority = -5; // Lower than file (zero) but higher than streaming backend (-10)
