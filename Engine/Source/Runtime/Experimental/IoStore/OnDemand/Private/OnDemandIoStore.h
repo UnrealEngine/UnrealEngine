@@ -236,8 +236,8 @@ struct FOnDemandChunkInfo
 												: SharedContainer(MoveTemp(Other.SharedContainer))
 												, Entry(Other.Entry) { }
 
-	const									FIoHash& Hash() const { return Entry.Hash; }
 	const FOnDemandChunkHash&				Hash() const { return Entry.Hash; }
+	inline const FIoChunkId&				Id() const;
 	const FIoHash&							PartitionHash() const { return SharedContainer->PartitionEntries[Entry.PartitionIndex].Hash; }
 	uint32									PartitionOffset() const { return Entry.PartitionOffset; }
 	uint32									RawSize() const { return Entry.RawSize; }
@@ -331,8 +331,10 @@ struct FOnDemandChunkInfoListBase
 												: SharedContainer(MoveTemp(InContainer))
 											{}
 
-	const FIoHash&							Hash(int32 Index) const { return ChunkEntry(Index).Hash; }
+	const FOnDemandChunkHash&				Hash(int32 Index) const { return ChunkEntry(Index).Hash; }
 	const FIoChunkId&						Id(int32 Index) const { return SharedContainer->ChunkIds[Index]; }
+	const FIoHash&							PartitionHash(int32 Index) const { return SharedContainer->PartitionEntries[ChunkEntry(Index).PartitionIndex].Hash; }
+	uint32									PartitionOffset(int32 Index) const { return ChunkEntry(Index).PartitionOffset; }
 	uint32									RawSize(int32 Index) const { return ChunkEntry(Index).RawSize; }
 	uint32									EncodedSize(int32 Index) const { return ChunkEntry(Index).EncodedSize; }
 	uint32									DiskSize(int32 Index) const { return ChunkEntry(Index).GetDiskSize(); }
