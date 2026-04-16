@@ -79,19 +79,23 @@ bool UCineAssemblyEditorFunctionLibrary::OpenAssociatedLevel(UCineAssembly* Cine
 		// Load the level associated with the input assembly
 		if (UWorld* WorldToOpen = Cast<UWorld>(CineAssembly->Level.TryLoad()))
 		{
+			UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
+
+			// Early-out if the associated level is already open
+			if (WorldToOpen == CurrentWorld)
+			{
+				return true;
+			}
+
+			// Save the currently open level before opening the associated level (if they differ)
 			if (SaveOptions.bSaveCurrentLevel)
 			{
-				// Save the currently open level before opening the associated level (if they differ)
-				UWorld* CurrentWorld = GEditor->GetEditorWorldContext().World();
-				if (CurrentWorld != WorldToOpen)
+				constexpr bool bSaveMapPackages = true;
+				constexpr bool bSaveContentPackages = false;
+				if (!FEditorFileUtils::SaveDirtyPackages(SaveOptions.bPromptForUnsavedChanges, bSaveMapPackages, bSaveContentPackages))
 				{
-					constexpr bool bSaveMapPackages = true;
-					constexpr bool bSaveContentPackages = false;
-					if (!FEditorFileUtils::SaveDirtyPackages(SaveOptions.bPromptForUnsavedChanges, bSaveMapPackages, bSaveContentPackages))
-					{
-						// If the user was prompted to save but cancelled, then do not proceed with opening the level
-						return false;
-					}
+					// If the user was prompted to save but cancelled, then do not proceed with opening the level
+					return false;
 				}
 			}
 
