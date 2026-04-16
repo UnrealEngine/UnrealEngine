@@ -127,6 +127,12 @@ namespace UE::GameplayEffect
 		TEXT("Default: True.  When enabled we will prevent all the Pending Gameplay Effects Head from pointing to itself through Next pointers during teardown to prevent any double call to delete."),
 		ECVF_Default);
 
+	TAutoConsoleVariable<bool> CVarFixVerboseLogDeletionOfPendingGameplayEffectsHead(
+		TEXT("AbilitySystem.Fix.VerboseLogDeletionOfPendingGameplayEffectsHead"),
+		true,
+		TEXT("Default: True.  When enabled we will verbose log each gameplay effect deletion."),
+		ECVF_Default);
+
 #if WITH_EDITOR
 	namespace EditorOnly
 	{
@@ -3039,6 +3045,11 @@ void FActiveGameplayEffectsContainer::DeletePendingActiveGameplayEffect()
 			// setting next to null so that we don't call delete on the same memory twice in the code below
 			PendingGameplayEffectHead->PendingNext = nullptr;
 		}
+	}
+
+	if (CVarFixVerboseLogDeletionOfPendingGameplayEffectsHead.GetValueOnAnyThread())
+	{
+		UE_LOG(LogGameplayEffects, Log, TEXT("Deleting pending gameplay effect: %s. Pending next effect: %s. Owner: %s."), *PendingGameplayEffectHead->GetDebugString(), PendingGameplayEffectHead->PendingNext ? *PendingGameplayEffectHead->PendingNext->GetDebugString() : TEXT("Next is null"), Owner ? *Owner->GetFullName() : TEXT("Owner is null"));
 	}
 
 	FActiveGameplayEffect* Next = PendingGameplayEffectHead->PendingNext;
