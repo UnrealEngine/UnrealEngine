@@ -773,6 +773,19 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 			SchemaToConfigure->TemplateSequence->ValidateMetadataLinks();
 		}
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, DefaultLevel))
+	{
+		// When bOverrideDefaultLevel is unchecked, remove any existing Level link
+		if (!SchemaToConfigure->bOverrideDefaultLevel && SchemaToConfigure->TemplateSequence)
+		{
+			const FString LevelKey = GET_MEMBER_NAME_CHECKED(UCineAssembly, Level).ToString();
+			if (SchemaToConfigure->TemplateSequence->MetadataLinks.Contains(LevelKey))
+			{
+				SchemaToConfigure->TemplateSequence->Modify();
+				SchemaToConfigure->TemplateSequence->MetadataLinks.Remove(LevelKey);
+			}
+		}
+	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, ThumbnailImage))
 	{
 		// Update the schema's thumbnail brush in the style set to use the new thumbnail image

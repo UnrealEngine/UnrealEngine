@@ -3,9 +3,11 @@
 #include "CineAssemblySchema.h"
 
 #include "Algo/Contains.h"
+#include "Algo/Find.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CineAssembly.h"
+#include "Engine/World.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneSubAssemblySection.h"
@@ -39,15 +41,24 @@ void UCineAssemblySchema::PostInitProperties()
 {
 	Super::PostInitProperties();
 
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject | RF_NeedLoad | RF_WasLoaded) && !SchemaGuid.IsValid())
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
-		SchemaGuid = FGuid::NewGuid();
-	}
+		if (!HasAnyFlags(RF_NeedLoad | RF_WasLoaded) && !SchemaGuid.IsValid())
+		{
+			SchemaGuid = FGuid::NewGuid();
+		}
 
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject) && (!TemplateSequence))
-	{
-		TemplateSequence = NewObject<UCineAssembly>(this);
-		TemplateSequence->Initialize();
+		if (!TemplateSequence)
+		{
+			TemplateSequence = NewObject<UCineAssembly>(this);
+			TemplateSequence->Initialize();
+		}
+
+		// Create a metadata desc for each linkable Assembly property
+		FAssemblyMetadataDesc& LevelPropertyMetadataDesc = AssemblyPropertyMetadata.AddDefaulted_GetRef();
+		LevelPropertyMetadataDesc.Key = GET_MEMBER_NAME_CHECKED(UCineAssembly, Level).ToString();
+		LevelPropertyMetadataDesc.Type = ECineAssemblyMetadataType::AssetPath;
+		LevelPropertyMetadataDesc.AssetClass = UWorld::StaticClass();
 	}
 }
 
@@ -175,21 +186,22 @@ void UCineAssemblySchema::SetDefaultAssemblyPath(const FString& InPath)
 
 TSoftObjectPtr<UWorld> UCineAssemblySchema::GetDefaultLevel() const
 {
-	const FSoftObjectPath* DefaultLevelPtr = DefaultLevel.GetPtrOrNull();
-	if (DefaultLevelPtr)
+	if (bOverrideDefaultLevel)
 	{
-		return TSoftObjectPtr<UWorld>(*DefaultLevelPtr);
+		return TSoftObjectPtr<UWorld>(DefaultLevel);
 	}
 	return nullptr;
 }
 
 void UCineAssemblySchema::SetDefaultLevel(TSoftObjectPtr<UWorld> InLevel)
 {
+	bOverrideDefaultLevel = true;
 	DefaultLevel = InLevel.ToSoftObjectPath();
 }
 
 void UCineAssemblySchema::ClearDefaultLevel()
 {
+	bOverrideDefaultLevel = false;
 	DefaultLevel.Reset();
 }
 
@@ -296,3 +308,35 @@ void UCineAssemblySchema::RenameAsset(const FString& InNewName)
 	bSupportsRename = false;
 }
 #endif
+
+const TArray<FAssemblyMetadataDesc>& UCineAssemblySchema::GetAssemblyPropertyMetadata() const
+{
+	return AssemblyPropertyMetadata;
+}
+
+const FAssemblyMetadataDesc* UCineAssemblySchema::FindMetadataDesc(const FString& InMetadataKey) const
+{
+	if (const FAssemblyMetadataDesc* Desc = Algo::FindBy(AssemblyMetadata, InMetadataKey, &FAssemblyMetadataDesc::Key))
+	{
+		return Desc;
+	}
+	return Algo::FindBy(AssemblyPropertyMetadata, InMetadataKey, &FAssemblyMetadataDesc::Key);
+}
+
+void UCineAssemblySchema::ForEachMetadataDesc(TFunctionRef<bool(const FAssemblyMetadataDesc&)> Visitor) const
+{
+	for (const FAssemblyMetadataDesc& Desc : AssemblyMetadata)
+	{
+		if (!Visitor(Desc))
+		{
+			return;
+		}
+	}
+	for (const FAssemblyMetadataDesc& Desc : AssemblyPropertyMetadata)
+	{
+		if (!Visitor(Desc))
+		{
+			return;
+		}
+	}
+}

@@ -93,4 +93,7 @@ private:
 
 	/** True if the metadata properties are read-only, false if they are editable */
 	bool bIsMetadataReadOnly = true;
+
+	/** True if the assembly is being configured (transient), false if viewing an existing assembly */
+	bool bIsBeingConfigured = false;
 };

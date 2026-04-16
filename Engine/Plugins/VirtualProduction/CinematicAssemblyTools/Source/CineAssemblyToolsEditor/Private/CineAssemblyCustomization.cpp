@@ -9,12 +9,14 @@
 #include "CineAssemblyNamingTokens.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Engine/World.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MovieSceneMetaData.h"
 #include "ProductionSettings.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SNamingTokensEditableTextBox.h"
 #include "STemplateStringEditableTextBox.h"
+#include "UI/SAssemblyMetadataLink.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -44,6 +46,9 @@ void FCineAssemblyCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 
 	CustomizedCineAssembly = Cast<UCineAssembly>(CustomizedObjects[0]);
 
+	// Several widgets will display differently for newly configured assemblies compared to existing Assembly assets
+	bIsBeingConfigured = CustomizedCineAssembly->GetPackage() == GetTransientPackage();
+
 	LeadingZeroTypeInterface = MakeShared<FLeadingZeroNumericTypeInterface>();
 
 	NamingTokenContext = TStrongObjectPtr<UCineAssemblyNamingTokensContext>(NewObject<UCineAssemblyNamingTokensContext>());
@@ -60,9 +65,8 @@ void FCineAssemblyCustomization::CustomizeDefaultCategory(IDetailLayoutBuilder& 
 {
 	IDetailCategoryBuilder& DefaultCategory = DetailBuilder.EditCategory("Default", LOCTEXT("DefaultCategoryName", "Default"));
 
-	// Customize the ParenteAssembly and Production properties of the UCineAssembly
 	TSharedRef<IPropertyHandle> LevelPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCineAssembly, Level));
-	DefaultCategory.AddProperty(LevelPropertyHandle);
+	IDetailPropertyRow& LevelPropertyRow = DefaultCategory.AddProperty(LevelPropertyHandle);
 
 	TSharedRef<IPropertyHandle> ParentPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCineAssembly, ParentAssembly));
 	IDetailPropertyRow& ParentPropertyRow = DefaultCategory.AddProperty(ParentPropertyHandle);
@@ -75,6 +79,39 @@ void FCineAssemblyCustomization::CustomizeDefaultCategory(IDetailLayoutBuilder& 
 
 	const UCineAssemblySchema* BaseSchema = CustomizedCineAssembly->GetSchema();
 	const FSoftObjectPath ParentSchema = BaseSchema ? BaseSchema->ParentSchema : FSoftObjectPath();
+
+	// Wrap the Level property in a metadata link widget during configuration
+	if (bIsBeingConfigured)
+	{
+		const FString LevelKey = GET_MEMBER_NAME_CHECKED(UCineAssembly, Level).ToString();
+
+		LevelPropertyRow.CustomWidget()
+			.NameContent()
+			[
+				LevelPropertyHandle->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			.HAlign(HAlign_Fill)
+			[
+				SNew(SAssemblyMetadataLink, CustomizedCineAssembly, LevelKey)
+					.EvaluateTokens(true)
+					[
+						SNew(SObjectPropertyEntryBox)
+							.AllowedClass(UWorld::StaticClass())
+							.ThumbnailPool(DetailBuilder.GetThumbnailPool())
+							.AllowCreate(false)
+							.ObjectPath_Lambda([this]()
+								{
+									return CustomizedCineAssembly->Level.ToString();
+								})
+							.OnObjectChanged_Lambda([this](const FAssetData& InAssetData)
+								{
+									CustomizedCineAssembly->Modify();
+									CustomizedCineAssembly->Level = InAssetData.GetSoftObjectPath();
+								})
+					]
+			];
+	}
 
 	ParentPropertyRow.CustomWidget()
 		.NameContent()
@@ -131,8 +168,6 @@ void FCineAssemblyCustomization::CustomizeMetadataCategory(IDetailLayoutBuilder&
 		return;
 	}
 
-	const bool bIsBeingConfigured = CustomizedCineAssembly->GetPackage() == GetTransientPackage();
-
 	// Assemblies that are still being configured should always have editable metadata fields
 	// Previously created assemblies should default to having read-only metadata
 	bIsMetadataReadOnly = !bIsBeingConfigured;
@@ -153,7 +188,7 @@ void FCineAssemblyCustomization::CustomizeMetadataCategory(IDetailLayoutBuilder&
 		[
 			SNew(SCheckBox)
 				.Style(&FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox"))
-				.Visibility_Lambda([bIsBeingConfigured]() { return bIsBeingConfigured ? EVisibility::Collapsed : EVisibility::Visible; })
+				.Visibility_Lambda([this]() { return bIsBeingConfigured ? EVisibility::Collapsed : EVisibility::Visible; })
 				.IsChecked_Lambda([this]() { return bIsMetadataReadOnly ? ECheckBoxState::Unchecked : ECheckBoxState::Checked; })
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) { bIsMetadataReadOnly = NewState != ECheckBoxState::Checked; })
 				.ToolTipText_Lambda([this]() { return bIsMetadataReadOnly ? LOCTEXT("UnlockMetadataTooltip", "Unlock metadata for editing") : LOCTEXT("LockMetadataTooltip", "Lock metadata (make read-only)"); })
@@ -264,14 +299,29 @@ void FCineAssemblyCustomization::CustomizeSubsequenceCategory(IDetailLayoutBuild
 
 TSharedRef<SWidget> FCineAssemblyCustomization::MakeMetadataWidget(IDetailLayoutBuilder& DetailBuilder, const FAssemblyMetadataDesc& MetadataDesc)
 {
+	auto WrapWidgetInMetadataLink = [this, &MetadataDesc](TSharedRef<SWidget> WidgetToWrap) -> TSharedRef<SWidget>
+		{
+			if (bIsBeingConfigured)
+			{
+				return SNew(SAssemblyMetadataLink, CustomizedCineAssembly, MetadataDesc.Key)
+					.EvaluateTokens(true)
+					[
+						WidgetToWrap
+					];
+			}
+			return WidgetToWrap;
+		};
+
 	switch (MetadataDesc.Type)
 	{
 		case ECineAssemblyMetadataType::String:
-			return SNew(SBox)
+			return WrapWidgetInMetadataLink(
+				SNew(SBox)
 				.MaxDesiredHeight(120.0f)
 				[
 					MakeStringValueWidget(MetadataDesc)
-				];
+				]
+			);
 		case ECineAssemblyMetadataType::Bool:
 			return SNew(SCheckBox)
 				.IsChecked_Lambda([this, MetadataDesc]()
@@ -325,7 +375,8 @@ TSharedRef<SWidget> FCineAssemblyCustomization::MakeMetadataWidget(IDetailLayout
 						CustomizedCineAssembly->SetMetadataAsFloat(MetadataDesc.Key, InValue);
 					});
 		case ECineAssemblyMetadataType::AssetPath:
-			return SNew(SObjectPropertyEntryBox)
+			return WrapWidgetInMetadataLink(
+				SNew(SObjectPropertyEntryBox)
 				.AllowedClass(!MetadataDesc.AssetClass.IsNull() ? MetadataDesc.AssetClass.ResolveClass() : UObject::StaticClass())
 				.ThumbnailPool(DetailBuilder.GetThumbnailPool())
 				.AllowCreate(true)
@@ -341,9 +392,11 @@ TSharedRef<SWidget> FCineAssemblyCustomization::MakeMetadataWidget(IDetailLayout
 				.OnObjectChanged_Lambda([this, MetadataDesc](const FAssetData& InAssetData)
 					{
 						CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InAssetData.GetObjectPathString());
-					});
+					})
+			);
 		case ECineAssemblyMetadataType::CineAssembly:
-			return SNew(SObjectPropertyEntryBox)
+			return WrapWidgetInMetadataLink(
+				SNew(SObjectPropertyEntryBox)
 				.AllowedClass(UCineAssembly::StaticClass())
 				.ThumbnailPool(DetailBuilder.GetThumbnailPool())
 				.AllowCreate(true)
@@ -360,7 +413,8 @@ TSharedRef<SWidget> FCineAssemblyCustomization::MakeMetadataWidget(IDetailLayout
 				.OnObjectChanged_Lambda([this, MetadataDesc](const FAssetData& InAssetData)
 					{
 						CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, InAssetData.GetObjectPathString());
-					});
+					})
+			);
 		default:
 			checkNoEntry();
 	}

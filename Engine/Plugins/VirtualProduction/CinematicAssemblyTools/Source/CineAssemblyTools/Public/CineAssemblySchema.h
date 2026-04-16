@@ -119,6 +119,15 @@ public:
 	CINEASSEMBLYTOOLS_API void RenameAsset(const FString& InNewName);
 #endif
 
+	/** Returns the list of metadata descriptors for linkable assembly properties */
+	CINEASSEMBLYTOOLS_API const TArray<FAssemblyMetadataDesc>& GetAssemblyPropertyMetadata() const;
+
+	/** Finds the metadata desc matching the input key, searching AssemblyMetadata and AssemblyPropertyMetadata */
+	CINEASSEMBLYTOOLS_API const FAssemblyMetadataDesc* FindMetadataDesc(const FString& InMetadataKey) const;
+
+	/** Iterates over each metadata desc in AssemblyMetadata and AssemblyPropertyMetadata */
+	CINEASSEMBLYTOOLS_API void ForEachMetadataDesc(TFunctionRef<bool(const FAssemblyMetadataDesc&)> Visitor) const;
+
 public:
 	/** The schema name, which will be used by assemblies made from this schema as their "assembly type" */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
@@ -140,9 +149,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Default")
 	TObjectPtr<UTexture2D> ThumbnailImage;
 
-	/** Optional default Level to assign to assemblies created from this schema */
-	UPROPERTY(EditAnywhere, Category = "Assembly Defaults", meta = (AllowedClasses = "/Script/Engine.World"))
-	TOptional<FSoftObjectPath> DefaultLevel;
+	/** The default Level to assign to assemblies created from this schema */
+	UPROPERTY(EditAnywhere, Category = "Assembly Defaults", meta = (AllowedClasses = "/Script/Engine.World", EditCondition = "bOverrideDefaultLevel"))
+	FSoftObjectPath DefaultLevel;
+
+	/** Whether assemblies created from this schema should use the DefaultLevel */
+	UPROPERTY(EditAnywhere, Category = "Assembly Defaults", meta = (InlineEditConditionToggle))
+	bool bOverrideDefaultLevel = false;
 
 	/** List of metadata fields that should be automatically added to assemblies made from this schema */
 	UPROPERTY(EditAnywhere, Category = "Metadata")
@@ -186,6 +199,9 @@ protected:
 #endif // WITH_EDITORONLY_DATA 
 
 private:
+	/** List of metadata fields that refer to specific Assembly properties */
+	TArray<FAssemblyMetadataDesc> AssemblyPropertyMetadata;
+
 	/** Unique ID for this schema, assigned at object creation */
 	UPROPERTY(AssetRegistrySearchable, meta = (IgnoreForMemberInitializationTest))
 	FGuid SchemaGuid;

@@ -5,6 +5,7 @@
 #include "Algo/Contains.h"
 #include "Algo/Find.h"
 #include "CineAssembly.h"
+#include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchema.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MovieScene.h"
@@ -54,6 +55,7 @@ void SAssemblyMetadataLink::Construct(const FArguments& InArgs, UCineAssembly* I
 
 void SAssemblyMetadataLink::ConstructInternal(const FArguments& InArgs)
 {
+	bEvaluateTokens = InArgs._EvaluateTokens;
 	const bool bHasValueWidget = InArgs._UnlinkedValueWidget.Widget != SNullWidget::NullWidget;
 
 	TSharedRef<SHorizontalBox> Content = SNew(SHorizontalBox);
@@ -127,32 +129,31 @@ TSharedRef<SWidget> SAssemblyMetadataLink::BuildMenuContent()
 	if (bIsAssetMode)
 	{
 		// Asset Mode: list compatible metadata fields as checkboxes (an associated asset can be linked to multiple metadata fields)
-		for (const FAssemblyMetadataDesc& MetadataDesc : Schema->AssemblyMetadata)
+		Schema->ForEachMetadataDesc([this, &MenuBuilder](const FAssemblyMetadataDesc& MetadataDesc)
 		{
-			if (!IsMetadataDescCompatible(MetadataDesc))
+			if (IsMetadataDescCompatible(MetadataDesc))
 			{
-				continue;
+				const FText Tooltip = IsAssetLinked(MetadataDesc.Key, AssociatedAssetID)
+					? FText::Format(LOCTEXT("UnlinkMetaTooltip", "Unlink from the '{0}' metadata field"), FText::FromString(MetadataDesc.Key))
+					: FText::Format(LOCTEXT("LinkMetaTooltip", "Link to the '{0}' metadata field"), FText::FromString(MetadataDesc.Key));
+
+				MenuBuilder.AddMenuEntry(
+					FText::FromString(MetadataDesc.Key),
+					Tooltip,
+					FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SAssemblyMetadataLink::ToggleMetadataLink, MetadataDesc.Key, AssociatedAssetID),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateSP(this, &SAssemblyMetadataLink::IsAssetLinked, MetadataDesc.Key, AssociatedAssetID)
+					),
+					NAME_None,
+					EUserInterfaceActionType::Check
+				);
 			}
-
-			const FText Tooltip = IsAssetLinked(MetadataDesc.Key, AssociatedAssetID)
-				? FText::Format(LOCTEXT("UnlinkMetaTooltip", "Unlink from the '{0}' metadata field"), FText::FromString(MetadataDesc.Key))
-				: FText::Format(LOCTEXT("LinkMetaTooltip", "Link to the '{0}' metadata field"), FText::FromString(MetadataDesc.Key));
-
-			MenuBuilder.AddMenuEntry(
-				FText::FromString(MetadataDesc.Key),
-				Tooltip,
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &SAssemblyMetadataLink::ToggleMetadataLink, MetadataDesc.Key, AssociatedAssetID),
-					FCanExecuteAction(),
-					FIsActionChecked::CreateSP(this, &SAssemblyMetadataLink::IsAssetLinked, MetadataDesc.Key, AssociatedAssetID)
-				),
-				NAME_None,
-				EUserInterfaceActionType::Check
-			);
-		}
+			return true;
+		});
 	}
-	else if (const FAssemblyMetadataDesc* MetadataDesc = Algo::FindBy(Schema->AssemblyMetadata, MetadataKey, &FAssemblyMetadataDesc::Key))
+	else if (const FAssemblyMetadataDesc* MetadataDesc = Schema->FindMetadataDesc(MetadataKey))
 	{
 		// Metadata Mode: list compatible associated assets as radio buttons (a metadata field can only be linked to one asset)
 		// Associated assets are only compatible with String and AssetPath metadata types, not CineAssembly
@@ -250,7 +251,7 @@ bool SAssemblyMetadataLink::HasAnyLink() const
 	}
 	else if (const UCineAssemblySchema* Schema = GetSchema())
 	{
-		const bool bKeyIsValid = Algo::ContainsBy(Schema->AssemblyMetadata, MetadataKey, &FAssemblyMetadataDesc::Key);
+		const bool bKeyIsValid = Schema->FindMetadataDesc(MetadataKey) != nullptr;
 		return bKeyIsValid && Assembly->MetadataLinks.Contains(MetadataKey);
 	}
 
@@ -269,10 +270,15 @@ EVisibility SAssemblyMetadataLink::GetLinkButtonVisibility() const
 	if (bIsAssetMode)
 	{
 		// Visible if there are any compatible metadata fields
-		const bool bHasCompatibleField = Schema->AssemblyMetadata.ContainsByPredicate([this](const FAssemblyMetadataDesc& MetadataDesc) { return IsMetadataDescCompatible(MetadataDesc); });
+		bool bHasCompatibleField = false;
+		Schema->ForEachMetadataDesc([this, &bHasCompatibleField](const FAssemblyMetadataDesc& MetadataDesc)
+		{
+			bHasCompatibleField = IsMetadataDescCompatible(MetadataDesc);
+			return !bHasCompatibleField;
+		});
 		return bHasCompatibleField ? EVisibility::Visible : EVisibility::Collapsed;
 	}
-	else if (const FAssemblyMetadataDesc* MetadataDesc = Algo::FindBy(Schema->AssemblyMetadata, MetadataKey, &FAssemblyMetadataDesc::Key))
+	else if (const FAssemblyMetadataDesc* MetadataDesc = Schema->FindMetadataDesc(MetadataKey))
 	{
 		// Check if any associated assets are compatible (only for String and AssetPath types)
 		if (MetadataDesc->Type == ECineAssemblyMetadataType::String || MetadataDesc->Type == ECineAssemblyMetadataType::AssetPath)
@@ -317,12 +323,16 @@ FText SAssemblyMetadataLink::GetLinkedAssetName() const
 
 	if (UCineAssembly* Assembly = WeakAssembly.Get())
 	{
-		// In Metadata Mode, show the linked target's template name
+		// In Metadata Mode, show the linked target's name (resolved or template depending on bEvaluateTokens)
 		if (const FGuid* LinkedID = Assembly->MetadataLinks.Find(MetadataKey))
 		{
 			// Check associated assets first
 			if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Assembly->AssociatedAssets, *LinkedID, &FAssemblyAssociatedAssetDesc::AssetID))
 			{
+				if (bEvaluateTokens)
+				{
+					return UCineAssemblyNamingTokens::GetResolvedText(AssetDesc->AssetName.Template, Assembly);
+				}
 				return FText::FromString(AssetDesc->AssetName.Template);
 			}
 
@@ -340,6 +350,13 @@ FText SAssemblyMetadataLink::GetLinkedAssetName() const
 
 			if (!SubAssemblyName.IsEmpty())
 			{
+				if (bEvaluateTokens)
+				{
+					if (UCineAssembly* LinkedSubAssembly = Assembly->FindSubAssembly(*LinkedID))
+					{
+						return UCineAssemblyNamingTokens::GetResolvedText(SubAssemblyName.ToString(), LinkedSubAssembly);
+					}
+				}
 				return SubAssemblyName;
 			}
 
