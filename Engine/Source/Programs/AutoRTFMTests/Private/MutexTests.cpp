@@ -38,9 +38,7 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 	constexpr bool bSupportsMixedOpenCloseLocking = std::is_same_v<MutexType, UE::FTransactionallySafeMutex>;
 
 	// True if the mutex supports TryLock() within a transaction
-	constexpr bool bSupportsTryLockInTransaction =
-		std::is_same_v<MutexType, UE::FTransactionallySafeMutex> ||
-		std::is_same_v<MutexType, UE::FTransactionallySafeSharedMutex>;
+	constexpr bool bSupportsTryLockInTransaction = true;
 
 	// Some mutex implementations do not currently support the IsLocked() method
 	constexpr bool bSupportsIsLocked = UE::Private::CAllowsIsLocked<MutexType>;

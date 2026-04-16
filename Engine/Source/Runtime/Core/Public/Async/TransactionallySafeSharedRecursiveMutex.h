@@ -6,7 +6,7 @@
 #include "AutoRTFM.h"
 
 #if UE_AUTORTFM
-#include "Async/TransactionallySafeSharedMutex.h"
+#include "Async/TransactionallySafeRecursiveMutex.h"
 #endif
 
 namespace UE
@@ -14,7 +14,7 @@ namespace UE
 
 #if UE_AUTORTFM
 
-using FTransactionallySafeSharedRecursiveMutex = ::UE::TTransactionallySafeSharedMutexDefinition<::UE::FSharedRecursiveMutex>;
+using FTransactionallySafeSharedRecursiveMutex = ::UE::TTransactionallySafeMutex<::UE::FSharedRecursiveMutex>;
 
 template <>
 class TSharedLock<FTransactionallySafeSharedRecursiveMutex> final
