@@ -3,6 +3,7 @@
 
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendNodeMigration.h"
+#include "MetasoundFrontendNodeUpdateTransform.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeConstructorParams.h"
@@ -24,7 +25,6 @@ namespace Metasound
 	namespace Frontend
 	{
 		using FIterateMetasoundFrontendClassFunction = TFunctionRef<void(const FMetasoundFrontendClass&)>;
-		class FBaseNodeUpdateTransform;
 	}
 
 	using FIterateMetasoundFrontendClassFunction UE_DEPRECATED(5.6, "Use TIterateMetasoundFrontendClassFunction defined in Metasound::Frontend namespace") = Frontend::FIterateMetasoundFrontendClassFunction;
@@ -380,19 +380,25 @@ namespace Metasound::Frontend
 
 #if WITH_EDITORONLY_DATA
 		// Node Update Transforms
-		// Register a node update transform associated with a registered node class and major version.
-		// Autoapplied node update transforms will be applied after all minor version updates for the node's major version have been applied during autoupdate 
+		// Register a node update transform associated with a registered node class.
+		// Multiple class name/version combinations can be associated with the same node update transform
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
-		virtual void RegisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion, const TSharedRef<const FBaseNodeUpdateTransform>& InTransform) = 0;
-	
-		// Unregister the custom node update transform for this class name and version
+		virtual bool RegisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) = 0;
 		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
-		virtual bool UnregisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion) = 0;
+		virtual bool RegisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) = 0;
+		
+		// Unregister the association between a class name and version and a node update transform. 
+		// If other class name/versions are still associated with the transform, it will remain in the registry with that association 
+		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
+		virtual bool UnregisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey) = 0;
+		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
+		virtual bool UnregisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys) = 0;
 
 		UE_EXPERIMENTAL(5.7, "Node update transforms are experimental")
-		virtual const TSharedPtr<const FBaseNodeUpdateTransform> FindCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion) const = 0;
+		virtual TSharedPtr<const INodeUpdateTransform> FindNodeUpdateTransform(const FNodeClassRegistryKey& InUpdateKey) const = 0;
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
 #endif // WITH_EDITORONLY_DATA
 	};
 } // namespace Metasound::Frontend
