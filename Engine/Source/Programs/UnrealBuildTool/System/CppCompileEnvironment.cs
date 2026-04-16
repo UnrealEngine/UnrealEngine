@@ -177,6 +177,15 @@ namespace UnrealBuildTool
 		Graviton2,
 
 		/// <summary>
+		/// AWS Graviton SVE (Graviton3+) - targets Neoverse 512TVB with SVE + bf16 + crypto.
+		/// Cross-generation target compatible with Graviton3, Graviton4, and future SVE-capable
+		/// Graviton processors. NOT compatible with Graviton2 (no SVE support).
+		/// For Graviton2, use the Graviton2 target. For full Graviton4 optimizations (SVE2,
+		/// ARMv9.0-A), use the Graviton4 target.
+		/// </summary>
+		GravitonSVE,
+
+		/// <summary>
 		/// AWS Graviton3 CPU - ARM Neoverse V1 uArch with ARMv8.4-A ISA + SVE + bf16 + rng + crypto extensions
 		/// </summary>
 		Graviton3,
