@@ -28,6 +28,10 @@ class FZenFileSystemManifest
 public:
 	FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory);
 	
+#if WITH_EDITOR
+	void ConstructReferencedSetClientPath(const FString& MetadataDirectoryPath);
+#endif
+
 	/**
 	 * Scan the local Cooked folder for files on disk, create and append Entries for any files not already
 	 * present in the manifest. Files in the manifest do not contain any payload data, so no update is necessary
