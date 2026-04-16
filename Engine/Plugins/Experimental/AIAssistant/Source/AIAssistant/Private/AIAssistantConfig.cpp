@@ -15,7 +15,9 @@ namespace UE::AIAssistant
 	const FString FConfig::DefaultFilename("AIAssistant.json");
 
 	const FString FConfig::DefaultMainUrl(
-		"https://dev.epicgames.com/community/assistant/embedded");
+		TEXT("https://dev.epicgames.com/community/assistant/embedded"));
+
+	const float FConfig::DefaultLoadTimeoutInSeconds = 10.0f;
 
 	TArray<FString> FConfig::GetDefaultSearchDirectories()
 	{

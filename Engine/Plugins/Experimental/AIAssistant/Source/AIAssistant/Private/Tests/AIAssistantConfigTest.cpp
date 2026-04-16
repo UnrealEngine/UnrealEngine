@@ -14,99 +14,117 @@
 
 using namespace UE::AIAssistant;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConfigTestHasDefaultSearchDirectories,
-	"AI.Assistant.Config.HasDefaultSearchDirectories",
-	AIAssistantTest::Flags);
+BEGIN_DEFINE_SPEC(FAIAssistantConfigTest,
+	"AI.Assistant.Config",
+	AIAssistantTest::Flags)
 
-bool FAIAssistantConfigTestHasDefaultSearchDirectories::RunTest(const FString& UnusedParameters)
+	// Creates a temporary configuration file.
+	class FTemporaryConfig
+	{
+	public:
+		FTemporaryConfig(const FString& Contents) :
+			Filename(
+				FPaths::Combine(*TemporaryDirectory, FConfig::DefaultFilename))
+		{
+			verify(FFileHelper::SaveStringToFile(Contents, *Filename));
+		}
+
+		const FString& GetFilename() const { return Filename; }
+
+	private:
+		FTemporaryDirectory TemporaryDirectory;
+		FString Filename;
+	};
+END_DEFINE_SPEC(FAIAssistantConfigTest)
+
+
+void FAIAssistantConfigTest::Define()
 {
-	const auto DefaultSearchDirectories = FConfig::GetDefaultSearchDirectories();
-	(void)TestNotEqual(
-		TEXT("NumDefaultSearchDirectories"), DefaultSearchDirectories.Num(), 0);
-	return true;
-}
+	using namespace UE::AIAssistant;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConfigTestFindConfigFileExists,
-	"AI.Assistant.Config.FindConfigFileExists",
-	AIAssistantTest::Flags);
+	Describe(TEXT("GetDefaultSearchDirectories"), [this]() -> void
+	{
+		It(TEXT("Returns some search directories"), [this]() -> void
+		{
+			const auto DefaultSearchDirectories = FConfig::GetDefaultSearchDirectories();
+			(void)TestNotEqual(
+				TEXT("NumDefaultSearchDirectories"), DefaultSearchDirectories.Num(), 0);
+		});
+	});
 
-bool FAIAssistantConfigTestFindConfigFileExists::RunTest(const FString& UnusedParameters)
-{
-	const FTemporaryDirectory TemporaryDirectoryUnused;  // Should be ignored.
-	const FTemporaryDirectory TemporaryDirectoryWithConfig;
-	const FString ConfigFilename =
-		FPaths::Combine(*TemporaryDirectoryWithConfig, FConfig::DefaultFilename);
-	TestTrue(TEXT("WriteConfigFile"), FFileHelper::SaveStringToFile(TEXT(""), *ConfigFilename));
-	(void)TestEqual(
-		TEXT("FindConfigFileExists"),
-		FConfig::FindConfigFile({ *TemporaryDirectoryUnused, *TemporaryDirectoryWithConfig }),
-		ConfigFilename);
-	return true;
-}
+	Describe(TEXT("FindConfigFile"), [this]() -> void
+	{
+		It(TEXT("Returns existing file"), [this]() -> void
+		{
+			const FTemporaryDirectory TemporaryDirectoryUnused;  // Should be ignored.
+			const FTemporaryDirectory TemporaryDirectoryWithConfig;
+			const FString ConfigFilename =
+				FPaths::Combine(*TemporaryDirectoryWithConfig, FConfig::DefaultFilename);
+			TestTrue(
+				TEXT("WriteConfigFile"),
+				FFileHelper::SaveStringToFile(TEXT(""), *ConfigFilename));
+			(void)TestEqual(
+				TEXT("FindConfigFileExists"),
+				FConfig::FindConfigFile(
+					{ *TemporaryDirectoryUnused, *TemporaryDirectoryWithConfig }),
+				ConfigFilename);
+		});
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConfigTestFindConfigFileMissing,
-	"AI.Assistant.Config.FindConfigFileMissing",
-	AIAssistantTest::Flags);
+		It(TEXT("Returns nothing for missing file"), [this]() -> void
+		{
+			const FTemporaryDirectory TemporaryDirectory;
+			(void)TestEqual(
+				TEXT("FindConfigFileMissing"),
+				FConfig::FindConfigFile({ *TemporaryDirectory }),
+				TEXT(""));
+		});
+	});
 
-bool FAIAssistantConfigTestFindConfigFileMissing::RunTest(const FString& UnusedParameters)
-{
-	const FTemporaryDirectory TemporaryDirectory;
-	(void)TestEqual(
-		TEXT("FindConfigFileMissing"),
-		FConfig::FindConfigFile({ *TemporaryDirectory }),
-		"");
-	return true;
-}
+	Describe(TEXT("Load"), [this]() -> void
+	{
+		It(TEXT("Returns default config with no input filename"), [this]() -> void
+		{
+			const FConfig Config = FConfig::Load("");
+			(void)TestEqual(TEXT("main_url"), Config.MainUrl, FConfig::DefaultMainUrl);
+			(void)TestEqual(
+				TEXT("load_timeout_in_seconds"), Config.LoadTimeoutInSeconds,
+				FConfig::DefaultLoadTimeoutInSeconds);
+		});
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConfigTestLoadDefault,
-	"AI.Assistant.Config.LoadDefault",
-	AIAssistantTest::Flags);
+		It(TEXT("Returns config with main URL set"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(
+				TEXT(R"json({"main_url": "https://localhost/assistant"})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			(void)TestEqual(TEXT("main_url"), Config.MainUrl, TEXT("https://localhost/assistant"));
+		});
 
-bool FAIAssistantConfigTestLoadDefault::RunTest(const FString& UnusedParameters)
-{
-	const FConfig Config = FConfig::Load("");
-	(void)TestEqual("main_url", Config.MainUrl, FConfig::DefaultMainUrl);
-	return true;
-}
+		It(TEXT("Returns config with load timeout set"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(
+				TEXT(R"json({"load_timeout_in_seconds": 42})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			(void)TestEqual(
+				TEXT("load_timeout_in_seconds"), Config.LoadTimeoutInSeconds, 42.0f, 0.001f);
+		});
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConfigTestLoadMainUrl,
-	"AI.Assistant.Config.LoadMainUrl",
-	AIAssistantTest::Flags);
+		It(TEXT("Returns config with dev options set"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(
+				TEXT(R"json({"dev_options": {"foo":"bar"}})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			(void)TestEqual(
+				TEXT("dev_options"), Config.DevOptionsRawJson, TEXT(R"json({"foo":"bar"})json"));
+		});
 
-bool FAIAssistantConfigTestLoadMainUrl::RunTest(const FString& UnusedParameters)
-{
-	const FTemporaryDirectory TemporaryDirectory;
-	const FString ConfigFilename(FPaths::Combine(*TemporaryDirectory, FConfig::DefaultFilename));
-	verify(
-		FFileHelper::SaveStringToFile(
-			FString(TEXT(R"json({"main_url": "https://localhost/assistant"})json")),
-			*ConfigFilename));
-	FConfig Config = FConfig::Load(ConfigFilename);
-	(void)TestEqual(TEXT("main_url"), Config.MainUrl, "https://localhost/assistant");
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FAIAssistantConfigTestIgnoresAdditionalFields,
-	"AI.Assistant.Config.LoadIgnoresAdditionalFields",
-	AIAssistantTest::Flags);
-
-bool FAIAssistantConfigTestIgnoresAdditionalFields::RunTest(const FString& UnusedParameters)
-{
-	const FTemporaryDirectory TemporaryDirectory;
-	const FString ConfigFilename(FPaths::Combine(*TemporaryDirectory, FConfig::DefaultFilename));
-	verify(
-		FFileHelper::SaveStringToFile(
-			FString(TEXT(R"json({"ignore_me": "stuff to ignore"})json")),
-			*ConfigFilename));
-	const FConfig Config = FConfig::Load(ConfigFilename);
-	(void)TestEqual(TEXT("main_url"), Config.MainUrl, FConfig::DefaultMainUrl);
-	return true;
+		It(TEXT("Returns config ignoring additional fields"), [this]() -> void
+		{
+			FTemporaryConfig TemporaryConfig(
+				TEXT(R"json({"ignore_me": "stuff to ignore"})json"));
+			const FConfig Config = FConfig::Load(TemporaryConfig.GetFilename());
+			(void)TestEqual(TEXT("main_url"), Config.MainUrl, FConfig::DefaultMainUrl);
+		});
+	});
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS

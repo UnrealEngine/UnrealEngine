@@ -41,7 +41,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 			{
 				return GetConnectionState();
 			})
-		.OnReconnect_Lambda([this, Config]() -> void
+		.OnReconnect_Lambda([this]() -> void
 			{
 				if (WebBrowserWidget.IsValid())
 				{
@@ -49,7 +49,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 					// Must reload to (1) clear any error page, (2) make sure the correct page is
 					// actually loaded.
 					InitializeWebApplication();
-					LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
+					LoadMainUrl();
 				}
 				else
 				{
@@ -81,6 +81,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 		return;
 	}
 
+	ResetPageLoadTimer();
 	
 	// Web Browser.
 	SAssignNew(WebBrowserWidget, SWebBrowser, /*passed to SWebBrowser ctr..*/ WebBrowserWindow)
@@ -90,7 +91,8 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 		.ShowControls(false)
 		.ShowErrorMessage(false) // ..suppress showing error pages
 		.Visibility(EVisibility::Visible)
-		.OnBeforeNavigation_Lambda([this](const FString& Url, const FWebNavigationRequest& Request) -> bool
+		.OnBeforeNavigation_Lambda(
+			[this](const FString& Url, const FWebNavigationRequest& Request) -> bool
 		{
 			UE_LOGF(LogAIAssistant, Display, "Navigating to %ls", *Url);
 			// 'Navigation' means an attempt to redirect the current browser window.
@@ -102,10 +104,12 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 				{
 					WebApplication->OnBeforeNavigation(Url, Request);
 				});
+			StartPageLoadTimer();
 			return bBlockNavigation;
 		})
 		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
 		{
+			ResetPageLoadTimer();
 			UE_LOGF(LogAIAssistant, Display, "Opening %ls in external browser", *Url);
 			// 'Popup' means an attempt to open a new browser window.
 			LoadUrl(Url, EOpenBrowserMode::System);
@@ -136,22 +140,11 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 		})
 		.OnLoadError_Lambda([this]() -> void
 		{
-			UE_LOGF(LogAIAssistant, Error, "Load failed");
-			if (WebConnectionWidget.IsValid())
-			{
-				UE_LOGF(LogAIAssistant, Display, "Disconnect web connection widget");
-				WebConnectionWidget->Disconnect();
-			}
-			EnsureWebApplication();
-			WithWebApplication(
-				[this](TSharedRef<FWebApplication> WebApplication) -> void
-				{
-					UE_LOGF(LogAIAssistant, Display, "Attempting to reset");
-					WebApplication->OnPageLoadError();
-				});
+			OnPageLoadError();
 		})
 		.OnLoadCompleted_Lambda([this]() -> void
 		{
+			ResetPageLoadTimer();
 			WithWebApplication(
 				[this](TSharedRef<FWebApplication> WebApplication) -> void
 				{
@@ -207,19 +200,43 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 	InitializeWebApplication();
-	LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
+	LoadMainUrl();
 #endif
 }
 
 /*virtual*/ SAIAssistantWebBrowser::~SAIAssistantWebBrowser()
 {
 	InitializeWebApplication();
-
+	StopPageLoadTimer();
 	// In case the web connection widget was trying to reconnect, stop it from reconnecting.
 	if (WebConnectionWidget.IsValid())
 	{
 		WebConnectionWidget->StopReconnecting(); 
 	}
+}
+
+void SAIAssistantWebBrowser::LoadMainUrl()
+{
+	LoadUrl(CurrentConfig->Load()->MainUrl, EOpenBrowserMode::Embedded);
+}
+
+void SAIAssistantWebBrowser::OnPageLoadError()
+{
+	UE_LOGF(LogAIAssistant, Error, "Load failed");
+	if (WebConnectionWidget.IsValid())
+	{
+		UE_LOGF(LogAIAssistant, Display, "Disconnect web connection widget");
+		WebConnectionWidget->Disconnect();
+		WebConnectionWidget->StartReconnecting();
+	}
+	StopPageLoadTimer();
+	EnsureWebApplication();
+	WithWebApplication(
+		[this](TSharedRef<FWebApplication> WebApplication) -> void
+		{
+			UE_LOGF(LogAIAssistant, Display, "Attempting to reset");
+			WebApplication->OnPageLoadError();
+		});
 }
 
 void SAIAssistantWebBrowser::InitializeWebApplication()
@@ -317,6 +334,40 @@ FReply SAIAssistantWebBrowser::OnKeyDown(const FGeometry& MyGeometry, const FKey
 FReply SAIAssistantWebBrowser::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	return FReply::Handled();
+}
+
+void SAIAssistantWebBrowser::StartPageLoadTimer()
+{
+	float LoadTimeoutInSeconds = ResetPageLoadTimer(true).NextLoadTimeoutInSeconds();
+	PageLoadTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		TEXT("AI assistant page load timer"),
+		LoadTimeoutInSeconds,
+		[this](float UnusedDeltaTime) -> bool
+		{
+			OnPageLoadError();
+			return false;
+		});
+}
+
+void SAIAssistantWebBrowser::StopPageLoadTimer()
+{
+	if (PageLoadTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(PageLoadTickerHandle);
+		PageLoadTickerHandle.Reset();
+	}
+}
+
+SAIAssistantWebBrowser::FLoadTimeout& SAIAssistantWebBrowser::ResetPageLoadTimer(
+	bool bOnlyIfExpired)
+{
+	StopPageLoadTimer();
+	if (!PageLoadTimeout.IsSet() || !bOnlyIfExpired ||
+		PageLoadTimeout->HasUsedAllAttempts())
+	{
+		PageLoadTimeout.Emplace(CurrentConfig->Load()->LoadTimeoutInSeconds);
+	}
+	return *PageLoadTimeout;
 }
 
 void SAIAssistantWebBrowser::CreateConversation()

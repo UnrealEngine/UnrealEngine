@@ -4,6 +4,7 @@
 
 #include "Async/RecursiveMutex.h"
 #include "Containers/UnrealString.h"
+#include "Containers/Ticker.h"
 #include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
@@ -45,6 +46,46 @@ class SAIAssistantWebBrowser :
 	public UE::AIAssistant::IWebJavaScriptDelegateBinder,
 	public UE::AIAssistant::IWebJavaScriptExecutor
 {
+private:
+	// Manages load timeout state.
+	class FLoadTimeout
+	{
+	public:
+		FLoadTimeout(
+			float InitialLoadTimeoutInSeconds,
+			int InMaximumAttempts = 5) :
+			LoadTimeoutInSeconds(InitialLoadTimeoutInSeconds),
+			MaximumAttempts(InMaximumAttempts)
+		{
+		}
+
+		// Get the next timeout or the maximum value if all attempts have been used.
+		float NextLoadTimeoutInSeconds()
+		{
+			float CurrentLoadTimeoutInSeconds = LoadTimeoutInSeconds;
+			if (!HasUsedAllAttempts())
+			{
+				LoadTimeoutInSeconds =
+					(LoadTimeoutInSeconds * 2) +
+					// Jitter to avoid synchronized retries.
+					FMath::RandRange(0.0f, 0.1f);
+				Attempt++;
+			}
+			return CurrentLoadTimeoutInSeconds;
+		}
+
+		// Whether all attempts have been used.
+		bool HasUsedAllAttempts() const { return Attempt >= MaximumAttempts; }
+
+	private:
+		// Initial load timeout in seconds.
+		float LoadTimeoutInSeconds;
+		// Sets the limit for the backoff timeout at which point the page will try to
+		// reconnect at a fixed period.
+		int MaximumAttempts;
+		int Attempt = 0;
+	};
+
 public:
 	SLATE_BEGIN_ARGS(SAIAssistantWebBrowser) {}
 		// This *must* be set to construct this widget.
@@ -96,6 +137,12 @@ protected:
 		FSimpleMulticastDelegate& OnPreExit);
 
 private:
+	// Load the main page.
+	void LoadMainUrl();
+
+	// Handle a page load error.
+	void OnPageLoadError();
+
 	// Initialize this object to its initial state.
 	// This is used on construction and when reloading the page after the system has gone offline.
 	void InitializeWebApplication();
@@ -110,6 +157,13 @@ private:
 	void WithWebApplication(
 		TFunction<void(TSharedRef<UE::AIAssistant::FWebApplication>)>&& UsingWebApplication,
 		bool bCheckUsingWebApplicationIsCalled = true) const;
+
+	// Start / restart the page load timer.
+	void StartPageLoadTimer();
+	// Stop the page load timer.
+	void StopPageLoadTimer();
+	// Reset the page load timer.
+	FLoadTimeout& ResetPageLoadTimer(bool bOnlyIfExpired = false);
 
 	// Get the current connection state.
 	SAIAssistantWebConnectionWidget::EConnectionState GetConnectionState() const;
@@ -127,4 +181,8 @@ private:
 	mutable UE::FRecursiveMutex WebApplicationMutex;
 	// Web application used by the widget.
 	TSharedPtr<UE::AIAssistant::FWebApplication> MaybeWebApplication;
+
+	// Handle to the page load ticker.
+	FTSTicker::FDelegateHandle PageLoadTickerHandle;
+	TOptional<FLoadTimeout> PageLoadTimeout;
 };

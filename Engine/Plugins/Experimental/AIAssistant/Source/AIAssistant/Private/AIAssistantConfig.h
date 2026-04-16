@@ -14,11 +14,16 @@ namespace UE::AIAssistant
 		// Initial URL loaded when starting the assistant.
 		// If this isn't specified or is empty, FConfig::DefaultMainUrl is used.
 		FString MainUrl;
+		// Time to wait for a page to load before reloading the assistant web browser.
+		float LoadTimeoutInSeconds = DefaultLoadTimeoutInSeconds;
 		// JSON dict of arbitrary string-any pairs for development options.
 		FString DevOptionsRawJson;
 
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_WITHDEFAULT("main_url", MainUrl, DefaultMainUrl)
+			JSON_SERIALIZE_WITHDEFAULT(
+				"load_timeout_in_seconds", LoadTimeoutInSeconds,
+				DefaultLoadTimeoutInSeconds)
 			JSON_SERIALIZE_RAW_JSON_STRING("dev_options", DevOptionsRawJson)
 		END_JSON_SERIALIZER
 
@@ -55,6 +60,9 @@ namespace UE::AIAssistant
 
 		// Configuration filename (basename, not the full path).
 		static const FString DefaultFilename;
+
+		// Default load time in seconds.
+		static const float DefaultLoadTimeoutInSeconds;
 	};
 
 }
