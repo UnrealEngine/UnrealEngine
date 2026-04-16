@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAFPoseHistoryNode.h"
+
+#include "Animation/AnimCurveUtils.h"
 #include "PoseHistoryEvaluation.h"
 #include "PoseSearch/PoseSearchContext.h"
 #include "UAFAssetInstance.h"
@@ -158,11 +160,59 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 		FAnimationRuntime::EnsureParentsPresent(BoneIndicesWithParents, Skeleton->GetReferenceSkeleton());
 	}
 
+	FBlendedCurve CurveValues;
+	if (!CollectedCurves.IsEmpty())
+	{
+		const TBoundValueMap<FFloatAnimationAttribute>* BoundCurves = Input.FindFloatCurves();
+		const TUnboundValueMap<FFloatAnimationAttribute>* UnboundCurves = Input.GetUnboundValueMaps().Find<FFloatAnimationAttribute>();
+
+		const auto GetNameFromIndex = [this](int32 CurveIndex)
+			{
+				return CollectedCurves[CurveIndex];
+			};
+
+		const auto GetValueFromIndex = [this, BoundCurves, UnboundCurves](int32 CurveIndex)
+			{
+				const FName& CurveName = CollectedCurves[CurveIndex];
+
+				if (BoundCurves != nullptr)
+				{
+					const FAttributeTypedSetPtr& CurvesTypedSet = BoundCurves->GetTypedSet();
+					if (const FAttributeBindingIndex CurveBindingIndex = CurvesTypedSet->FindBindingIndex(CurveName))
+					{
+						// This is a known, bound curve
+						if (const FAttributeSetIndex CurveSetIndex = CurvesTypedSet->GetIndex(CurveBindingIndex))
+						{
+							return (*BoundCurves)[CurveSetIndex].Value;
+						}
+						else
+						{
+							// This curve is stripped by the named set, use a default value
+							return 0.0f;
+						}
+					}
+				}
+
+				// This is an unknown, unbound curve
+				const FFloatAnimationAttribute* UnboundCurveValue = UnboundCurves != nullptr ? UnboundCurves->Find(CurveName) : nullptr;
+				if (UnboundCurveValue != nullptr)
+				{
+					return UnboundCurveValue->Value;
+				}
+				else
+				{
+					// This curve wasn't found, use a default value
+					return 0.0f;
+				}
+			};
+
+		UE::Anim::FCurveUtils::BuildSorted(CurveValues, CollectedCurves.Num(), GetNameFromIndex, GetValueFromIndex);
+	}
+
 	FUAFComponentSpacePoseProvider ComponentSpacePoseProvider(Input, Skeleton);
 	PoseHistory->EvaluateComponentSpace_AnyThread(DeltaTime, ComponentSpacePoseProvider, bStoreScales,
 		RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio,
-		bNeedsReset, bCacheBones, BoneIndicesWithParents
-		, FBlendedCurve(), CollectedCurves
+		bNeedsReset, bCacheBones, BoneIndicesWithParents, CurveValues, CollectedCurves
 #if WITH_EDITORONLY_DATA
 		, AnimContext.IsValid() ? UE::PoseSearch::GetContextTransform(AnimContext.Pin().Get(), false) : FTransform::Identity
 #endif //WITH_EDITORONLY_DATA
@@ -194,6 +244,9 @@ FUAFPoseHistoryNode::FUAFPoseHistoryNode(FUAFAnimGraphUpdateContext& Context, co
 		PostAnimOp.SamplingInterval = InData.Settings.SamplingInterval;
 		PostAnimOp.HostObject = Context.GetHostObject();
 		PostAnimOp.SetDebugOwner(this);
+
+		// Sort collected curves
+		PostAnimOp.CollectedCurves.Sort(FNameFastLess());
 
 #if WITH_EDITORONLY_DATA
 		PostAnimOp.AnimContext = Context.GetHostObject();
