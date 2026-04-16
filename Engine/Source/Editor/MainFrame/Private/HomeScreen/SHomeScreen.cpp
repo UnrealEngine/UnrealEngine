@@ -843,7 +843,8 @@ void SHomeScreen::CreateWebBrowserWidgetIfNeeded()
 	WebObject->OnTutorialProjectRequested().AddSP(this, &SHomeScreen::OnOpenGettingStartedProject);
 	WebObject->OnOpenLink().AddSP(this, &SHomeScreen::OnWebLinkClicked);
 
-	if (!IWebBrowserModule::Get().IsWebModuleAvailable())
+	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
 	{
 		WebBrowserContainer->SetContent(
 			SNew(STextBlock)
@@ -854,7 +855,7 @@ void SHomeScreen::CreateWebBrowserWidgetIfNeeded()
 		return;
 	}
 
-	IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
+	IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
 
 	FCreateBrowserWindowSettings WindowSettings;
 	WindowSettings.bUseTransparency = true;
