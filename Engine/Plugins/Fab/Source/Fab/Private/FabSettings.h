@@ -49,9 +49,13 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
 	FString CustomUrl;
 
-	/** Custom auth token used when it's non empty */
+	/** Custom auth token used when it's non-empty */
 	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
 	FString CustomAuthToken;
+
+	/** Enables native rendering mode (Windows only; Mac always uses native rendering with WebKit) */
+	UPROPERTY(config, EditAnywhere, Category=General)
+	bool bEnableNativeRendering = false;
 
 	/** Enable chrome debug options - default is false */
 	UPROPERTY(config, EditAnywhere, Category = General)
