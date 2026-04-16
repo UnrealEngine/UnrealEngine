@@ -4,6 +4,7 @@ EXPORTS
 	GetCongestionAlgorithm
 	SetCongestionAlgorithm
 	GetTcpAutoTuning
+	KillTcpHogs
 	SocketCreate
 	SocketConnect
 	SocketClose

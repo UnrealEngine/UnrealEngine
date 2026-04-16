@@ -6,6 +6,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +34,34 @@ int UnixGetTcpInfo(int fd, void* buf, int* len)
 		return -errno;
 
 	*len = (int)l;
+	return 0;
+}
+
+int UnixKillTcpHogs(unsigned short port)
+{
+	char lsofCommand[1024];
+	snprintf(lsofCommand, sizeof(lsofCommand), "lsof -i :%u -sTCP:LISTEN -Pn -t", (unsigned int)port);
+
+	FILE* lsof = popen(lsofCommand, "r");
+	if (!lsof)
+	{
+		printf("Failed run lsof while trying to kill processes holding port %u (not installed?)", (unsigned int)port);
+		return -1;
+	}
+	char pidStr[16];
+	while (fgets(pidStr, sizeof(pidStr), lsof))
+	{
+		pid_t pid = (pid_t)atoi(pidStr);
+		if (pid <= 0)
+			continue;
+		if (kill(pid, SIGKILL) != 0)
+		{
+			printf("Failed to kill process %d while trying to kill processes holding port %u", pid, (unsigned int)port);
+			return -1;
+		}
+		printf("Process %d killed successfully", pid);
+	}
+	pclose(lsof);
 	return 0;
 }
 
