@@ -26,6 +26,9 @@
 #include "Misc/App.h"
 #include "UObject/UObjectHash.h"
 
+#define METASOUND_VERSIONING_LOG(Verbosity, Format, ...) if (DocumentTransform::GetVersioningLoggingEnabled()) { UE_LOG(LogMetaSound, Verbosity, Format, ##__VA_ARGS__); }
+
+
 namespace Metasound::Frontend
 {
 	namespace VersioningPrivate
