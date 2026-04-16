@@ -17,6 +17,7 @@
 
 #if MUTE_SOLO_ENABLED
 #include "Audio/AudioDebug.h"
+#include "AudioDeviceManager.h"
 #endif // MUTE_SOLO_ENABLED
 
 #define LOCTEXT_NAMESPACE "AudioInsights"
@@ -52,6 +53,9 @@ namespace UE::Audio::Insights
 		NodeEntryKey = Entry->GetSignalFlowEntryKey();
 
 #if MUTE_SOLO_ENABLED
+		OnSubmixSoloToggled = InArgs._OnSubmixSoloToggled;
+		IsDirectlySoloed = InArgs._IsDirectlySoloed;
+
 		const FSoftObjectPath AssetPath(Entry->Name);
 		if (AssetPath.IsValid())
 		{
@@ -510,7 +514,7 @@ namespace UE::Audio::Insights
 					.ToolTipText(LOCTEXT("SignalFlowGraph_MuteNode", "Mute this node.\nMute will apply to all instances of an asset."))
 					.ColorAndOpacity_Lambda([this]()
 					{
-						return GetMuteSoloState().bIsMuted ? FStyleColors::Foreground : FStyleColors::White25;
+						return GetMuteSoloState().bIsMuted ? FStyleColors::AccentBlue : FStyleColors::White25;
 					})
 				]
 			]
@@ -533,10 +537,24 @@ namespace UE::Audio::Insights
 				[
 					SNew(SImage)
 					.Image(FSlateStyle::Get().CreateIcon("AudioInsights.Icon.SoundDashboard.Solo").GetIcon())
-					.ToolTipText(LOCTEXT("SignalFlowGraph_SoloNode", "Solo this node.\nSolo will apply to all instances of an asset."))
+					.ToolTipText(NodeEntryKey.EntryType == ESignalFlowEntryType::Submix ? LOCTEXT("SignalFlowGraph_SoloSubmixNode", "Solo this node.\nSolo will apply to all submixes connected to this node.")
+																						: LOCTEXT("SignalFlowGraph_SoloNode", "Solo this node.\nSolo will apply to all instances of an asset."))
 					.ColorAndOpacity_Lambda([this]()
 					{
-						return GetMuteSoloState().bIsSoloed ? FStyleColors::Foreground : FStyleColors::White25;
+						const FMuteSoloStates MuteSoloState = GetMuteSoloState();
+						if (!MuteSoloState.bIsSoloed)
+						{
+							return FSlateColor(FStyleColors::White25);
+						}
+
+						if (GetNodeEntryKey().EntryType == ESignalFlowEntryType::Submix)
+						{
+							return IsDirectlySoloed.Get(false) ? FSlateColor(FStyleColors::AccentYellow) : FSlateColor(FStyleColors::AccentYellow.GetSpecifiedColor().CopyWithNewOpacity(0.6f));
+						}
+						else
+						{
+							return FSlateColor(FStyleColors::AccentYellow);
+						}
 					})
 				]
 			]
@@ -795,7 +813,16 @@ namespace UE::Audio::Insights
 	{
 		if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 		{
-			AudioDeviceManager->GetDebugger().ToggleMuteSoundWave(AssetFName);
+			::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+
+			if (NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource)
+			{
+				Debugger.ToggleMuteSoundWave(AssetFName);
+			}
+			else if (NodeEntryKey.EntryType == ESignalFlowEntryType::Submix)
+			{
+				Debugger.ToggleMuteSubmix(AssetFName);
+			}
 		}
 	}
 
@@ -803,7 +830,16 @@ namespace UE::Audio::Insights
 	{
 		if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 		{
-			AudioDeviceManager->GetDebugger().ToggleSoloSoundWave(AssetFName);
+			::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+
+			if (NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource)
+			{
+				Debugger.ToggleSoloSoundWave(AssetFName);
+			}
+			else if (NodeEntryKey.EntryType == ESignalFlowEntryType::Submix)
+			{
+				OnSubmixSoloToggled.ExecuteIfBound(NodeEntryKey);
+			}
 		}
 	}
 
@@ -815,7 +851,16 @@ namespace UE::Audio::Insights
 			if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get())
 			{
 				FString Reason;
-				AudioDeviceManager->GetDebugger().QuerySoloMuteSoundWave(AssetString, MuteSoloStates.bIsSoloed, MuteSoloStates.bIsMuted, Reason);
+				const ::Audio::FAudioDebugger& Debugger = AudioDeviceManager->GetDebugger();
+
+				if (NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource)
+				{
+					Debugger.QuerySoloMuteSoundWave(AssetString, MuteSoloStates.bIsSoloed, MuteSoloStates.bIsMuted, Reason);
+				}
+				else if (NodeEntryKey.EntryType == ESignalFlowEntryType::Submix)
+				{
+					Debugger.QuerySoloMuteSubmix(AssetString, MuteSoloStates.bIsSoloed, MuteSoloStates.bIsMuted, Reason);
+				}
 			}
 		}
 
@@ -824,7 +869,8 @@ namespace UE::Audio::Insights
 
 	bool SSignalFlowGraphNode::IsMuteSoloAvailableForNode() const
 	{
-		return NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource;
+		return NodeEntryKey.EntryType == ESignalFlowEntryType::SoundSource
+			|| NodeEntryKey.EntryType == ESignalFlowEntryType::Submix;
 	}
 #endif // MUTE_SOLO_ENABLED
 } // namespace UE::Audio::Insights

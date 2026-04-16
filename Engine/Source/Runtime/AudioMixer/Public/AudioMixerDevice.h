@@ -361,6 +361,10 @@ namespace Audio
 		// Debug Commands
 		AUDIOMIXER_API void DrawSubmixes(FOutputDevice& InOutput, const TArray<FString>& InArgs) const;
 
+#if ENABLE_AUDIO_DEBUG
+		void UpdateSubmixDebugVolumes();
+#endif // ENABLE_AUDIO_DEBUG
+
 		bool UseRenderScheduler() const
 		{
 			return bUseRenderScheduler;

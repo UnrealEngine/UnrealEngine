@@ -904,6 +904,11 @@ namespace Audio
 		GetDebugSoloMuteStateX(Name, DebugNames.SoloSoundCue, DebugNames.MuteSoundCue, bOutIsSoloed, bOutIsMuted, OutReason);
 	}
 
+	void FAudioDebugger::QuerySoloMuteSubmix(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const
+	{
+		GetDebugSoloMuteStateX(Name, DebugNames.SoloSubmix, DebugNames.MuteSubmix, bOutIsSoloed, bOutIsMuted, OutReason);
+	}
+
 	void FAudioDebugger::SetNameArray(FName InName, TArray<FName>& InNameArray, bool bOnOff)
 	{
 		ExecuteCmdOnAudioThread([InName, &InNameArray, bOnOff]
@@ -2474,9 +2479,11 @@ namespace Audio
 		DebugNames.MuteSoundClass.Empty();
 		DebugNames.MuteSoundCue.Empty();
 		DebugNames.MuteSoundWave.Empty();
+		DebugNames.MuteSubmix.Empty();
 		DebugNames.SoloSoundClass.Empty();
 		DebugNames.SoloSoundCue.Empty();
 		DebugNames.SoloSoundWave.Empty();
+		DebugNames.SoloSubmix.Empty();
 	}
 
 	bool FAudioDebugger::IsMuteOrSoloActive() const
@@ -2484,9 +2491,17 @@ namespace Audio
 		return !DebugNames.MuteSoundClass.IsEmpty()
 			|| !DebugNames.MuteSoundCue.IsEmpty()
 			|| !DebugNames.MuteSoundWave.IsEmpty()
+			|| !DebugNames.MuteSubmix.IsEmpty()
 			|| !DebugNames.SoloSoundClass.IsEmpty()
 			|| !DebugNames.SoloSoundCue.IsEmpty()
-			|| !DebugNames.SoloSoundWave.IsEmpty();
+			|| !DebugNames.SoloSoundWave.IsEmpty()
+			|| !DebugNames.SoloSubmix.IsEmpty();
+	}
+
+	bool FAudioDebugger::IsSubmixMuteOrSoloActive() const
+	{
+		return !DebugNames.SoloSubmix.IsEmpty()
+			|| !DebugNames.MuteSubmix.IsEmpty();
 	}
 
 	void FAudioDebugger::LogSubtitle(const TCHAR* InCmd, USoundWave& InSoundWave)

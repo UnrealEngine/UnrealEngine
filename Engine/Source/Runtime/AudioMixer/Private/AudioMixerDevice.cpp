@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Async.h"
+#include "Audio/AudioDebug.h"
 #include "AudioAnalytics.h"
 #include "AudioBusSubsystem.h"
 #include "AudioDeviceNotificationSubsystem.h"
@@ -387,6 +388,28 @@ namespace Audio
 			DrawSubmixHierarchy(RequiredSubmixes[i], RequiredSubmixInstances[i], this, 1, InOutput, TEXT("In Slot"));
 		}
 	}
+
+#if ENABLE_AUDIO_DEBUG
+	void FMixerDevice::UpdateSubmixDebugVolumes()
+	{
+		Submixes.Iterate([](const FSubmixMap::FPair& SubmixPair)
+		{
+			const FMixerSubmixPtr& Submix = SubmixPair.Value;
+			if (Submix.IsValid())
+			{
+				Submix->UpdateDebugVolume();
+			}
+		});
+
+		for (const FMixerSubmixPtr& RequiredSubmix : RequiredSubmixInstances)
+		{
+			if (RequiredSubmix.IsValid())
+			{
+				RequiredSubmix->UpdateDebugVolume();
+			}
+		}
+	}
+#endif // ENABLE_AUDIO_DEBUG
 
 	FMixerDevice::FMixerDevice(IAudioMixerPlatformInterface* InAudioMixerPlatform)
 		: QuantizedEventClockManager(this)
@@ -1456,6 +1479,10 @@ namespace Audio
 				}
 			}
 		}
+
+#if ENABLE_AUDIO_DEBUG
+		UpdateSubmixDebugVolumes();
+#endif // ENABLE_AUDIO_DEBUG
 	}
 
 	double FMixerDevice::GetAudioTime() const

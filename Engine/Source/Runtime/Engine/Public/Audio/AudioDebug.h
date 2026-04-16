@@ -76,9 +76,11 @@ namespace Audio
 			TArray<FName> SoloSoundClass;
 			TArray<FName> SoloSoundWave;
 			TArray<FName> SoloSoundCue;
+			TArray<FName> SoloSubmix;
 			TArray<FName> MuteSoundClass;
 			TArray<FName> MuteSoundWave;
 			TArray<FName> MuteSoundCue;
+			TArray<FName> MuteSubmix;
 
 			FString DebugAudioMixerSoundName;
 			FString DebugSoundName;
@@ -115,6 +117,7 @@ namespace Audio
 
 		ENGINE_API void ClearMutesAndSolos();
 		ENGINE_API bool IsMuteOrSoloActive() const;
+		ENGINE_API bool IsSubmixMuteOrSoloActive() const;
 		ENGINE_API void DumpActiveSounds() const;
 
 		ENGINE_API bool IsVisualizeDebug3dEnabled() const;
@@ -129,28 +132,35 @@ namespace Audio
 		ENGINE_API void QuerySoloMuteSoundClass(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 		ENGINE_API void QuerySoloMuteSoundWave(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 		ENGINE_API void QuerySoloMuteSoundCue(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
+		ENGINE_API void QuerySoloMuteSubmix(const FString& Name, bool& bOutIsSoloed, bool& bOutIsMuted, FString& OutReason) const;
 
 		// Is Mute/Solos. (only audio thread).
 		bool IsSoloSoundClass(FName InName) const { return DebugNames.SoloSoundClass.Contains(InName); }
 		bool IsSoloSoundWave(FName InName) const { return DebugNames.SoloSoundWave.Contains(InName); }
 		bool IsSoloSoundCue(FName InName) const { return DebugNames.SoloSoundCue.Contains(InName); }
+		bool IsSoloSubmix(FName InName) const { return DebugNames.SoloSubmix.Contains(InName); }
 		bool IsMuteSoundClass(FName InName) const { return DebugNames.MuteSoundClass.Contains(InName); }
 		bool IsMuteSoundWave(FName InName) const { return DebugNames.MuteSoundWave.Contains(InName); }
 		bool IsMuteSoundCue(FName InName) const { return DebugNames.MuteSoundCue.Contains(InName); }
+		bool IsMuteSubmix(FName InName) const { return DebugNames.MuteSubmix.Contains(InName); }
 
 		// Mute/Solos toggles. (any thread). (If exclusive, toggle-on will clear everything first, and toggle-off will clear all).
 		void ToggleSoloSoundClass(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundClass, bExclusive); }
 		void ToggleSoloSoundWave(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundWave, bExclusive); }
 		void ToggleSoloSoundCue(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSoundCue, bExclusive); }
+		void ToggleSoloSubmix(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.SoloSubmix, bExclusive); }
 		void ToggleMuteSoundClass(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundClass, bExclusive); }
 		void ToggleMuteSoundWave(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundWave, bExclusive); }
 		void ToggleMuteSoundCue(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSoundCue, bExclusive); }
+		void ToggleMuteSubmix(FName InName, bool bExclusive = false) { ToggleNameArray(InName, DebugNames.MuteSubmix, bExclusive); }
 
 		// Set Mute/Solo. (any thread).
 		void SetMuteSoundCue(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteSoundCue, bInOnOff); }
 		void SetMuteSoundWave(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteSoundWave, bInOnOff); }
+		void SetMuteSubmix(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.MuteSubmix, bInOnOff); }
 		void SetSoloSoundCue(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloSoundCue, bInOnOff); }
 		void SetSoloSoundWave(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloSoundWave, bInOnOff); }
+		void SetSoloSubmix(FName InName, bool bInOnOff) { SetNameArray(InName, DebugNames.SoloSubmix, bInOnOff); }
 
 		ENGINE_API void SetAudioMixerDebugSound(const TCHAR* SoundName);
 		ENGINE_API void SetAudioDebugSound(const TCHAR* SoundName);
