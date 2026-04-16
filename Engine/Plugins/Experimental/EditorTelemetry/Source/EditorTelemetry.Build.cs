@@ -21,6 +21,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"UnrealEd",
 					"HTTP",
+					"Json",
 					"StudioTelemetry",
 					"DerivedDataCache",
 					"Zen",
