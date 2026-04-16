@@ -701,13 +701,13 @@ static FCriticalSection GMonitorLock;
 /**
  * Guard against additional context callbacks crashing
  */
-void GuardedDumpAdditionalContext(const TCHAR* CrashDirectoryAbsolute)
+void GuardedDumpAdditionalContext(const TCHAR* CrashDirectoryAbsolute, const FAdditionalCrashContextParams& Params)
 {
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED
 	__try
 #endif
 	{
-		FGenericCrashContext::DumpAdditionalContext(CrashDirectoryAbsolute);
+		FGenericCrashContext::DumpAdditionalContext(CrashDirectoryAbsolute, Params);
 	}
 #if !PLATFORM_SEH_EXCEPTIONS_DISABLED
 	__except (TRUE)
@@ -902,7 +902,11 @@ int32 ReportCrashForMonitor(
 		FGenericCrashContext::GenerateFiles(*CrashDirectoryAbsolute);
 
 		// Dump additional context
-		GuardedDumpAdditionalContext(*CrashDirectoryAbsolute);
+		FAdditionalCrashContextParams Params =
+		{ 
+			.CrashedThreadId = SharedContext->CrashingThreadId
+		};
+		GuardedDumpAdditionalContext(*CrashDirectoryAbsolute, Params);
 	}
 
 	// Allow the monitor process to take window focus
@@ -1036,7 +1040,11 @@ int32 ReportCrashUsingCrashReportClient(FWindowsPlatformCrashContext& InContext,
 			InContext.CopyPlatformSpecificFiles(*CrashFolderAbsolute, (void*) ExceptionInfo);
 
 			// Dump additional context
-			GuardedDumpAdditionalContext(*CrashFolderAbsolute);
+			FAdditionalCrashContextParams Params =
+			{
+				.CrashedThreadId = InContext.GetCrashedThreadId()
+			};
+			GuardedDumpAdditionalContext(*CrashFolderAbsolute, Params);
 
 			// Copy the log file to output
 			FGenericCrashContext::DumpLog(CrashFolderAbsolute);
