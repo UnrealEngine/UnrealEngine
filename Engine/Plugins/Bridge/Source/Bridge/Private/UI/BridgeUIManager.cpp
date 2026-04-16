@@ -10,6 +10,7 @@
 #include "SWebBrowser.h"
 #include "Serialization/JsonSerializer.h"
 #include "WebBrowserModule.h"
+#include "IWebBrowserSingleton.h"
 #include "IWebBrowserWindow.h"
 // Widgets
 #include "Framework/Application/SlateApplication.h"
@@ -163,23 +164,6 @@ void FBridgeUIManagerImpl::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 
 void FBridgeUIManagerImpl::CreateWindow()
 {
-// #if PLATFORM_MAC
-// 	// Check if WebBrowserWidget plugin is enabled
-// 	if (TSharedPtr<IPlugin> WebBrowserPlugin = IPluginManager::Get().FindPlugin("WebBrowserWidget"))
-// 	{
-// 		if (!WebBrowserPlugin->IsEnabled())
-// 		{
-// 			FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(TEXT("Quixel Bridge requires the “Web Browser” plugin, which is disabled. Go to Edit > Plugins and search for “Web Browser” to enable it.")), FText::FromString(TEXT("Enable Web Browser Plugin")));
-// 			return;
-// 		}
-// 	}
-// 	else
-// 	{
-// 		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("WebBrowserWidgetPluginNotFound", "Web Browser plugin is not found."));
-// 		return;
-// 	}
-// #endif
-
 	FGlobalTabmanager::Get()->TryInvokeTab(BridgeTabName);
 
 	// Set desired window size (if the desired window size is less than main window size)
@@ -209,10 +193,6 @@ void FBridgeUIManager::Shutdown()
 {
 	if (FBridgeUIManager::Instance.IsValid())
 	{
-		if (FBridgeUIManager::Instance->Browser != NULL && FBridgeUIManager::Instance->Browser.IsValid())
-		{
-			FBridgeUIManager::Instance->Browser = NULL;
-		}
 		if (FBridgeUIManager::Instance->WebBrowserWidget != NULL && FBridgeUIManager::Instance->WebBrowserWidget.IsValid())
 		{
 			FBridgeUIManager::Instance->WebBrowserWidget = NULL;
@@ -229,6 +209,33 @@ void FBridgeUIManager::Shutdown()
 
 TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& Args)
 {
+	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
+	{
+		UE_LOGF(LogTemp, Error, "WebBrowserModule isn't available! Can't display Quixel Bridge tab contents.");
+		return SAssignNew(LocalBrowserDock, SDockTab)
+			.TabRole(ETabRole::NomadTab)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(0, 32, 0, 0))
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text(FText::FromString("Unable to display the Quixel Bridge Browser"))
+							.Justification(ETextJustify::Center)
+					]
+			];
+	}
+
 	// Start node process
 	FNodeProcessManager::Get()->StartNodeProcess();
 
@@ -265,82 +272,18 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 		FinalUrl = FPaths::Combine(TEXT("file:///"), IndexUrl);
 	}
 
-	TSharedPtr<SWebBrowser> PluginWebBrowser;
+	FCreateBrowserWindowSettings WindowSettings;
+	WindowSettings.InitialURL = FinalUrl;
 
 #if PLATFORM_MAC
-	WindowSettings.InitialURL = FinalUrl;
 	WindowSettings.bMobileJSReturnInDict = false;
-
-	IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
-	Browser = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
-	PluginWebBrowser = SAssignNew(WebBrowserWidget, SWebBrowser, Browser)
-		.ShowAddressBar(false)
-		.ShowControls(false);
-
-#elif PLATFORM_WINDOWS || PLATFORM_LINUX
-	FWebBrowserInitSettings browserInitSettings = FWebBrowserInitSettings();
-	IWebBrowserModule::Get().CustomInitialize(browserInitSettings);
-	WindowSettings.InitialURL = FinalUrl;
-	WindowSettings.BrowserFrameRate = 60;
-	if (IWebBrowserModule::IsAvailable() && IWebBrowserModule::Get().IsWebModuleAvailable())
-	{
-		IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
-		Browser = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
-		if (!Browser.IsValid())
-		{
-			UE_LOGF(LogTemp, Error, "WebBrowserWindow is invalid! Can't display Quixel Bridge tab contents.");
-			return SAssignNew(LocalBrowserDock, SDockTab)
-				.TabRole(ETabRole::NomadTab)
-				[
-					SNew(SVerticalBox)
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.Padding(FMargin(0, 32, 0, 0))
-						.HAlign(HAlign_Center)
-						[
-							SNew(SImage)
-								.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
-						]
-						+ SVerticalBox::Slot()
-						.AutoHeight()
-						.HAlign(HAlign_Center)
-						[
-							SNew(STextBlock)
-								.Text(FText::FromString("Unable to display the Quixel Bridge Browser"))
-								.Justification(ETextJustify::Center)
-						]
-				];
-		}
-		PluginWebBrowser = SAssignNew(WebBrowserWidget, SWebBrowser, Browser)
-			.ShowAddressBar(false)
-			.ShowControls(false);
-#ifdef ENABLE_BROWSER_DEV_TOOLS
-		WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
-		Browser->OnCreateWindow().BindLambda([](const TWeakPtr<IWebBrowserWindow>& NewBrowserWindow, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
-		{
-			// Initialize a dialog
-			auto DialogMainWindow = SNew(SWindow)
-				.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
-				.ClientSize(FVector2D(700, 700))
-				.SupportsMaximize(true)
-				.SupportsMinimize(true)
-				[
-					SNew(SVerticalBox) +
-					SVerticalBox::Slot()
-						.HAlign(HAlign_Fill)
-						.VAlign(VAlign_Fill)
-						[
-							SNew(SWebBrowser, NewBrowserWindow.Pin())
-						]
-				];
-			FSlateApplication::Get().AddWindow(DialogMainWindow);
-			return true;
-		});
 #endif
-	}
-	else
+
+	IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
+	TSharedPtr<IWebBrowserWindow> Browser = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
+	if (!Browser.IsValid())
 	{
-		UE_LOGF(LogTemp, Error, "WebBrowserModule isn't available! Can't display Quixel Bridge tab contents.");
+		UE_LOGF(LogTemp, Error, "WebBrowserWindow is invalid! Can't display Quixel Bridge tab contents.");
 		return SAssignNew(LocalBrowserDock, SDockTab)
 			.TabRole(ETabRole::NomadTab)
 			[
@@ -363,6 +306,33 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 					]
 			];
 	}
+
+	SAssignNew(WebBrowserWidget, SWebBrowser, Browser)
+		.ShowAddressBar(false)
+		.ShowControls(false);
+
+#ifdef ENABLE_BROWSER_DEV_TOOLS
+	WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
+	Browser->OnCreateWindow().BindLambda([](const TWeakPtr<IWebBrowserWindow>& NewBrowserWindow, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
+	{
+		// Initialize a dialog
+		auto DialogMainWindow = SNew(SWindow)
+			.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
+			.ClientSize(FVector2D(700, 700))
+			.SupportsMaximize(true)
+			.SupportsMinimize(true)
+			[
+				SNew(SVerticalBox) +
+				SVerticalBox::Slot()
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SWebBrowser, NewBrowserWindow.Pin())
+					]
+			];
+		FSlateApplication::Get().AddWindow(DialogMainWindow);
+		return true;
+	});
 #endif
 
 	// by handling these keys, keys that were swallowed as Char events won't come out as unhandled KwyDown/Up events
@@ -383,12 +353,11 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 			if (FBridgeUIManager::Instance->WebBrowserWidget.IsValid())
 			{
 				FBridgeUIManager::Instance->WebBrowserWidget.Reset();
-				FBridgeUIManager::Instance->Browser.Reset();
 			}
 		})
 		.TabRole(ETabRole::NomadTab)
 		[
-			PluginWebBrowser.ToSharedRef()
+			WebBrowserWidget.ToSharedRef()
 		];
 
 	LocalBrowserDock->SetOnTabDraggedOverDockArea(

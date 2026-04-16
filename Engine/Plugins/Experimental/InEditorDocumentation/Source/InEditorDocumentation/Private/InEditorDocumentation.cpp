@@ -25,6 +25,7 @@
 #include "WebBrowserModule.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Widgets/Images/SImage.h"
 
 DEFINE_LOG_CATEGORY(LogDocumentation);
 
@@ -63,7 +64,6 @@ void FInEditorDocumentationModule::StartupModule()
 	
 	// Ensure that necessary modules/plugins are registered
 	ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>(TEXT("Settings"));
-	IWebBrowserModule& WebBrowserModule = FModuleManager::LoadModuleChecked<IWebBrowserModule>(TEXT("WebBrowser"));
 
 	// Register configuration settings for this plugin
 	ModuleConfigSettings = SettingsModule.RegisterSettings(
@@ -240,9 +240,12 @@ void FInEditorDocumentationModule::ExtendLevelEditorLayout()
 			FTSTicker::GetCoreTicker().AddTicker(
 				FTickerDelegate::CreateLambda([this](float)
 					{
-						FString TutorialUrl = this->GetTutorialUrl();
-						UE_LOGF(LogDocumentation, Display, "Force tutorial url reload after delay: %ls", *TutorialUrl);
-						this->TutorialWebBrowser->LoadURL(TutorialUrl);
+						if (this->TutorialWebBrowser.IsValid())
+						{
+							FString TutorialUrl = this->GetTutorialUrl();
+							UE_LOGF(LogDocumentation, Display, "Force tutorial url reload after delay: %ls", *TutorialUrl);
+							this->TutorialWebBrowser->LoadURL(TutorialUrl);
+						}
 						return false;
 					}),
 				ReloadDelay
@@ -283,7 +286,7 @@ void FInEditorDocumentationModule::HandleLoadErrorContent()
 	UE_LOGF(LogDocumentation, Display, "Page load error")
 	FString NotFoundContentPath = FPaths::ProjectDir() / TEXT("Plugins/InEditorDocumentation/Resources/page-not-found.html");
 	FString Content;
-	if (FFileHelper::LoadFileToString(Content, *NotFoundContentPath))
+	if (FFileHelper::LoadFileToString(Content, *NotFoundContentPath) && TutorialWebBrowser.IsValid())
 	{
 		TutorialWebBrowser->StopLoad();
 		TutorialWebBrowser->LoadString(Content, TEXT("404"));
@@ -355,6 +358,33 @@ FString FInEditorDocumentationModule::ConstructSearchUrl()
 
 TSharedRef<class SDockTab> FInEditorDocumentationModule::OnSpawnTutorialTab(const FSpawnTabArgs& SpawnTabArgs)
 {
+	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
+	{
+		UE_LOGF(LogDocumentation, Display, "WebBrowserModule isn't available! Can't display Tutorial tab web content.");
+		return SNew(SDockTab)
+			.TabRole(ETabRole::DocumentTab)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(0, 32, 0, 0))
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text(FText::FromString("Unable to display Tutorial content"))
+							.Justification(ETextJustify::Center)
+					]
+			];
+	}
+
 	// Obtain the tutorial url
 	FString Url = GetTutorialUrl();
 
@@ -364,7 +394,6 @@ TSharedRef<class SDockTab> FInEditorDocumentationModule::OnSpawnTutorialTab(cons
 		.ShowControls(true)
 		.ShowAddressBar(false)
 		.ShowErrorMessage(true)
-		.BrowserFrameRate(60)
 		.SupportsTransparency(true)
 		.PopupMenuMethod(EPopupMethod::UseCurrentWindow)
 		.OnBeforeNavigation(SWebBrowser::FOnBeforeBrowse::CreateRaw(this, &FInEditorDocumentationModule::HandleEdcNavigation))
@@ -382,6 +411,33 @@ TSharedRef<class SDockTab> FInEditorDocumentationModule::OnSpawnTutorialTab(cons
 
 TSharedRef<SDockTab> FInEditorDocumentationModule::OnSpawnSearchTab(const FSpawnTabArgs& SpawnTabArgs)
 {
+	IWebBrowserModule& WebBrowserModule = IWebBrowserModule::Get();
+	if (!IWebBrowserModule::IsAvailable() || !WebBrowserModule.IsWebModuleAvailable())
+	{
+		UE_LOGF(LogDocumentation, Display, "WebBrowserModule isn't available! Can't display Search tab web content.");
+		return SNew(SDockTab)
+			.TabRole(ETabRole::NomadTab)
+			[
+				SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(FMargin(0, 32, 0, 0))
+					.HAlign(HAlign_Center)
+					[
+						SNew(SImage)
+							.Image(FAppStyle::Get().GetBrush("Icons.Warning"))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Center)
+					[
+						SNew(STextBlock)
+							.Text(FText::FromString("Unable to display Search content"))
+							.Justification(ETextJustify::Center)
+					]
+			];
+	}
+
 	// Obtain the default search url or construct a custom one based on the selected actor in the viewport
 	FString Url = ConstructSearchUrl();
 
