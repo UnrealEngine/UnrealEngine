@@ -440,7 +440,7 @@ UObject* UPackFactory::FactoryCreateBinary
 			{
 				ContentDestinationRoot /= TEXT("Quarantined");
 				FMessageLog("AssetTools").Error(FText::Format(
-					NSLOCTEXT("PackFactory", "PathTraversalDetected", "Path traversal detected for mount point \"{0}\": \"{1}\" is outside the content folder. Quarantined to \"{2}\"."),
+					NSLOCTEXT("PackFactory", "MountPointPathTraversalDetected", "Path traversal detected for mount point \"{0}\": \"{1}\" is outside the content folder. Quarantined to \"{2}\"."),
 					FText::FromString(PakFile.GetMountPoint()), FText::FromString(NewDestinationRoot), FText::FromString(ContentDestinationRoot)));
 			}
 		}
