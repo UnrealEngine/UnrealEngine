@@ -1827,32 +1827,25 @@ void FAnimLayerController::SelectItem(const FAnimLayersScopedSelection& ScopedSe
 {
 	if (SourcesView.IsValid() && SourcesView->SourcesListView.IsValid())
 	{
+		// SetSelectedInList can trigger a ControlRig selection notification via SelectByNthCategoryNode -> ERigHierarchyNotification ->
+		// HandleControlSelected) which calls RefreshSourceData and resets the array mid-loop.
+		const TArray<FAnimLayerSourceUIEntryPtr> SourceDataSnapshot = SourcesView->SourceData;
+		
 		if (bClear)
 		{
 			SourcesView->SourcesListView->ClearSelection();
-		}
-		TArray< FAnimLayerSourceUIEntryPtr> Selected;
-		int32 Count = 0;
-		for (const FAnimLayerSourceUIEntryPtr& Item : SourcesView->SourceData)
-		{
-			if (Item->GetAnimLayerIndex() == Index)
-			{
-				Item->SetSelectedInList(ScopedSelection, true);
-				Selected.Add(Item);
-			}
-			else if (bClear && Item->GetSelectedInList())
+			for (const FAnimLayerSourceUIEntryPtr& Item : SourceDataSnapshot)
 			{
 				Item->SetSelectedInList(ScopedSelection, false);
 			}
-			++Count;
 		}
-		if (Selected.Num())
+		
+		if (SourceDataSnapshot.IsValidIndex(Index))
 		{
-			SourcesView->SourcesListView->SetItemSelection(Selected, true);
+			SourceDataSnapshot[Index]->SetSelectedInList(ScopedSelection, true);
+			SourcesView->SourcesListView->SetItemSelection(SourceDataSnapshot[Index], true);
 		}
 	}
-
-
 }
 
 void FAnimLayerController::RefreshSelectionData()
