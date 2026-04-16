@@ -95,7 +95,6 @@ static TSharedPtr<FFabWindowMoveMessageHandler> WindowMoveMessageHandler;
 void FFabBrowser::Init()
 {
 	bIsShuttingDown = false;
-	PreventCaptchaFailure();
 	RegisterSlateStyle();
 	SetupEntryPoints();
 	ExtendContextMenuInContentBrowser();
@@ -526,7 +525,10 @@ void FFabBrowser::AttachBrowserToDockTab(const TSharedRef<SDockTab>& DockTab, co
 	// Browser settings
 	FCreateBrowserWindowSettings Settings;
 	Settings.InitialURL = Url.IsEmpty() ? BuildIndexFileUrl() : Url;
-	Settings.BrowserFrameRate = 60;
+	// Override the user agent to avoid issues with the project name
+	// If the project name has the word "agent" in it, it'll cause the captcha to fail
+	Settings.UserAgentApplication = IWebBrowserModule::MakeUserAgentApplication(TEXT("Fab"));
+
 #if PLATFORM_MAC
 	Settings.bMobileJSReturnInDict = false;
 #endif
@@ -1307,16 +1309,6 @@ bool FFabBrowser::InterceptNavigation(const TSharedPtr<IWebBrowserWindow>& Brows
 	}
 
 	return false;
-}
-
-void FFabBrowser::PreventCaptchaFailure()
-{
-	// Override the user agent to avoid issues with the project name
-	// If the project name has the word "agent" in it, it'll cause the captcha to fail
-	FWebBrowserInitSettings BrowserInitSettings = FWebBrowserInitSettings();
-	FString VersionString = FEngineVersion::Current().ToString();
-	BrowserInitSettings.ProductVersion = VersionString;
-	IWebBrowserModule::Get().CustomInitialize(BrowserInitSettings);
 }
 
 #undef LOCTEXT_NAMESPACE
