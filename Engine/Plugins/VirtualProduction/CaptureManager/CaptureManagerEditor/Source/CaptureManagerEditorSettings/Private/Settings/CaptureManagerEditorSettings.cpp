@@ -2,6 +2,7 @@
 
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Settings/CaptureManagerEditorTemplateTokens.h"
+#include "CaptureManagerEncoderConfig.h"
 #include "CaptureManagerEncoderNamingTokens.h"
 #include "Misc/Paths.h"
 
@@ -446,6 +447,24 @@ void UCaptureManagerEditorSettings::InitializeValuesIfNotSet()
 	{
 		LensFileAssetName = Private::DefaultLensFileAssetName;
 	}
+
+	// Default empty encoder command fields and migrate legacy placeholders
+	if (CustomVideoCommandArguments.IsEmpty())
+	{
+		CustomVideoCommandArguments = FString(UE::CaptureManager::EncoderDefaults::VideoCommandArgs);
+	}
+
+	if (CustomAudioCommandArguments.IsEmpty())
+	{
+		CustomAudioCommandArguments = FString(UE::CaptureManager::EncoderDefaults::AudioCommandArgs);
+	}
+
+	CustomVideoCommandArguments.ReplaceInline(TEXT("{InputFileName}"), TEXT("{input}"));
+	CustomVideoCommandArguments.ReplaceInline(TEXT("{OutputFileName}"), TEXT("{output}"));
+	CustomVideoCommandArguments.ReplaceInline(TEXT("{ConversionFilters}"), TEXT("{params}"));
+
+	CustomAudioCommandArguments.ReplaceInline(TEXT("{InputFileName}"), TEXT("{input}"));
+	CustomAudioCommandArguments.ReplaceInline(TEXT("{OutputFileName}"), TEXT("{output}"));
 }
 
 void UCaptureManagerEditorSettings::OnHubConnectionEstablished(FGuid SourceId)

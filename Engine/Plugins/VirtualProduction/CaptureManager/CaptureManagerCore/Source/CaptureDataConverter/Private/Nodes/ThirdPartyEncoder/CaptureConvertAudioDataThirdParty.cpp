@@ -17,9 +17,6 @@
 #include "GlobalNamingTokens.h"
 #include "NamingTokenData.h"
 #include "NamingTokensEngineSubsystem.h"
-//#include "Settings/CaptureManagerSettings.h"
-//#include "Settings/CaptureManagerTemplateTokens.h"
-
 #include "ProcessRunner/ProcessRunner.h"
 
 #define LOCTEXT_NAMESPACE "CaptureConvertAudioDataTP"
@@ -102,8 +99,6 @@ FCaptureConvertAudioDataThirdParty::FResult FCaptureConvertAudioDataThirdParty::
 
 	const FString AudioOutputFile = FPaths::SetExtension(FPaths::Combine(DestinationDirectory, AudioParams.AudioFileName), AudioParams.Format);
 	FProcessRunnerResult RunnerResult = ThirdPartyCommand.Execute(AudioFilePath, AudioOutputFile);
-
-	//FProcessRunnerResult RunnerResult = FProcessRunner::Run(Command.ExecutablePath, Command.ExecutableArgs, &Params.StopToken);
 
 	if (RunnerResult.HasError())
 	{
