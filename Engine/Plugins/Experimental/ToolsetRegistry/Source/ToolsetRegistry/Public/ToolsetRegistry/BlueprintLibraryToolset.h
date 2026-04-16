@@ -62,10 +62,10 @@ namespace UE::ToolsetRegistry
 			return FString();
 		}
 
-		UE_API TArray<FString> GetToolNames();
+		UE_API TArray<FString> GetToolNames() const;
 
 		// Whether the toolset has a valid set of tools.
-		UE_API bool HasValidTools();
+		UE_API bool HasValidTools() const;
 
 		// Get qualified name for toolset class.
 		UE_API static FString GetToolsetClassName(UClass* InClass);
@@ -86,9 +86,6 @@ namespace UE::ToolsetRegistry
 
 		// Generate Tools list.
 		void GenerateToolCallObjects();
-
-		// Helper method to generate list of valid tools.
-		TArray<TObjectPtr<UFunction>> GetValidToolMethodsList() const;
 	};
 }
 

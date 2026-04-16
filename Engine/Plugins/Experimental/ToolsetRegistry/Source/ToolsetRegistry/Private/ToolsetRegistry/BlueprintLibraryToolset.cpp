@@ -42,26 +42,30 @@ namespace UE::ToolsetRegistry
 		Schema->SetStringField(FString(TEXT("description")), GetToolsetDescription());
 
 		TArray<TSharedPtr<FJsonValue>> ToolsArray;
-		TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethodsList();
-		for (UFunction* Function : ValidTools)
+		for (TMap<FString, TSharedPtr<FObjectFunctionToolCall>>::TConstIterator 
+			ToolsIter = Tools.CreateConstIterator(); ToolsIter; ++ToolsIter)
 		{
-			check(Function);
-
-			TSharedPtr<FJsonObject> ToolEntry =
-				UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Function);
-
-			// Modify tool name from "ClassName.FunctionName" to "ToolsetName.FunctionName".
-			FString ToolName = ToolEntry->GetStringField(TEXT("name"));
-			int32 LastDotIndex;
-			// Assert if there is no dot, that would mean schema generation has failed catastrophically.
-			if (ensure(ToolName.FindLastChar('.', LastDotIndex)))
+			if (const FObjectFunctionToolCall* const ToolCall = ToolsIter.Value().Get())
 			{
-				FString FunctionName = ToolName.RightChop(LastDotIndex + 1);
-				FString NewToolName = GetToolsetName() + "." + FunctionName;
-				ToolEntry->SetStringField(TEXT("name"), *NewToolName);
-			}
+				const UFunction* const Function = ToolCall->GetFunction();
+				check(Function);
 
-			ToolsArray.Add(MakeShared<FJsonValueObject>(ToolEntry));
+				TSharedPtr<FJsonObject> ToolEntry =
+					UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Function);
+
+				// Modify tool name from "ClassName.FunctionName" to "ToolsetName.FunctionName".
+				FString ToolName = ToolEntry->GetStringField(TEXT("name"));
+				int32 LastDotIndex;
+				// Assert if there is no dot, that would mean schema generation has failed catastrophically.
+				if (ensure(ToolName.FindLastChar('.', LastDotIndex)))
+				{
+					FString FunctionName = ToolName.RightChop(LastDotIndex + 1);
+					FString NewToolName = GetToolsetName() + "." + FunctionName;
+					ToolEntry->SetStringField(TEXT("name"), *NewToolName);
+				}
+
+				ToolsArray.Add(MakeShared<FJsonValueObject>(ToolEntry));
+			}
 		}
 		Schema->SetArrayField(FString(TEXT("tools")), ToolsArray);
 		return Schema;
@@ -79,14 +83,33 @@ namespace UE::ToolsetRegistry
 			return;
 		}
 
-		TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethodsList();
-		for (UFunction* Function : ValidTools)
+		for (TFieldIterator<UFunction> FuncIt(Toolset.Get(), EFieldIterationFlags::None); FuncIt; ++FuncIt)
 		{
-			check(Function);
-			Tools.Add(
-				Function->GetName(),
-				FObjectFunctionToolCall::Create(
-					TNotNull<UObject*>(Toolset.Get()), TNotNull<UFunction*>(Function)));
+			TObjectPtr<UFunction> Function = *FuncIt;
+			if (Function)
+			{
+				bool bValidFunction = true;
+
+				// Skip functions marked as for internal use only.
+				if (Function->HasMetaData(TEXT("BlueprintInternalUseOnly")))
+				{
+					bValidFunction = false;
+				}
+
+				// Skip functions unless they are public and static.
+				if (!Function->HasAllFunctionFlags(FUNC_Public | FUNC_Static))
+				{
+					bValidFunction = false;
+				}
+
+				if (bValidFunction)
+				{
+					Tools.Add(
+						Function->GetName(),
+						FObjectFunctionToolCall::Create(
+							TNotNull<UObject*>(Toolset.Get()), TNotNull<UFunction*>(Function)));
+				}
+			}
 		}
 	}
 
@@ -95,13 +118,13 @@ namespace UE::ToolsetRegistry
 	{
 		using namespace UE::ToolsetRegistry::Internal;
 
-		TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
+		const TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
 		if (!Toolset)
 		{
 			return FStringValueOrErrorFuture::MakeError(TEXT("Invalid Toolset Class"));
 		}
 
-		TSharedPtr<FObjectFunctionToolCall>* ToolCallPtr = Tools.Find(ToolName);
+		const TSharedPtr<FObjectFunctionToolCall>* ToolCallPtr = Tools.Find(ToolName);
 		if (!ToolCallPtr)
 		{
 			return FStringValueOrErrorFuture::MakeError(
@@ -155,57 +178,16 @@ namespace UE::ToolsetRegistry
 
 	}
 
-	TArray<FString> FBlueprintLibraryToolset::GetToolNames()
+	TArray<FString> FBlueprintLibraryToolset::GetToolNames() const
 	{
-		TArray<TObjectPtr<UFunction>> ValidTools = GetValidToolMethodsList();
 		TArray<FString> ToolNames;
-		for (TObjectPtr<UFunction> FuncPtr : ValidTools)
-		{
-			ToolNames.Add(FuncPtr->GetName());
-		}
+		Tools.GenerateKeyArray(ToolNames);
 		return ToolNames;
 	}
 
-	bool FBlueprintLibraryToolset::HasValidTools()
+	bool FBlueprintLibraryToolset::HasValidTools() const
 	{
 		return !Tools.IsEmpty();
-	}
-
-	TArray<TObjectPtr<UFunction>> FBlueprintLibraryToolset::GetValidToolMethodsList() const
-	{
-		TArray<TObjectPtr<UFunction>> ValidTools;
-		TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
-		if (!Toolset)
-		{
-			return ValidTools;
-		}
-
-		for (TFieldIterator<UFunction> FuncIt(Toolset.Get(), EFieldIterationFlags::None); FuncIt; ++FuncIt)
-		{
-			TObjectPtr<UFunction> Function = *FuncIt;
-			if (Function)
-			{
-				bool bValidFunction = true;
-
-				// Skip functions marked as for internal use only.
-				if (Function->HasMetaData(TEXT("BlueprintInternalUseOnly")))
-				{
-					bValidFunction = false;
-				}
-
-				// Skip functions unless they are public and static.
-				if (!Function->HasAllFunctionFlags(FUNC_Public | FUNC_Static))
-				{
-					bValidFunction = false;
-				}
-
-				if (bValidFunction)
-				{
-					ValidTools.Add(Function);
-				}
-			}
-		}
-		return ValidTools;
 	}
 
 	/*static*/ FString FBlueprintLibraryToolset::GetToolsetClassName(UClass* InClass)

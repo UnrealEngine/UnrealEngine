@@ -69,6 +69,12 @@ namespace UE::ToolsetRegistry
 			TOptional<FFunctionInputParamsJson>(),
 			TSharedPtr<FToolCallExceptionHandler> ExceptionHandler = nullptr) const;
 
+		/** Accessors */
+		const UFunction* GetFunction() const
+		{
+			return Function;
+		}
+
 	private:
 		FJsonValueOrError BuildValidFunctionInputParamsJsonObject(
 			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const;
