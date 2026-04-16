@@ -32,14 +32,11 @@ public:
 	/** Show all keys for all objects on the timeline */
 	TSharedPtr<FUICommandInfo> SetKeyDisplay_All;
 
-	/** Toggle use of filtered view when using selected, pinned, or all key displays */
-	//TSharedPtr<FUICommandInfo> ToggleKeyDisplay_Filtered;
-
 	/** Set the sequencer view range to include all keys visible in the timeline */
 	TSharedPtr<FUICommandInfo> FocusAllKeys;
 
 	/** Scrubs immediately to a specific frame using a numeric entry box that gets displayed */
-	TSharedPtr<FUICommandInfo> ScrubToFrame;
+	TSharedPtr<FUICommandInfo> GoToFrame;
 
 	/** Deactivate the currently active tool */
 	TSharedPtr<FUICommandInfo> DeactivateActiveTool;

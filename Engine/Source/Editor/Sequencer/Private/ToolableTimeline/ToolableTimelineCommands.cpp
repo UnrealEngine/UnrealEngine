@@ -28,20 +28,14 @@ void FToolableTimelineCommands::RegisterCommands()
 		, EUserInterfaceActionType::RadioButton
 		, FInputChord(EKeys::Three))
 
-	/*UI_COMMAND(ToggleKeyDisplay_Filtered
-		, "Use Filtered View"
-		, "Toggle use of filtered view when using selected, pinned, or all key displays"
-		, EUserInterfaceActionType::ToggleButton
-		, FInputChord(EKeys::Zero))*/
-
 	UI_COMMAND(FocusAllKeys
 		, "Frame All Keys"
 		, "Set the sequencer view range to include all keys visible in the timeline"
 		, EUserInterfaceActionType::Button
 		, FInputChord(EKeys::F))
 
-	UI_COMMAND(ScrubToFrame
-		, "Scrub To Frame"
+	UI_COMMAND(GoToFrame
+		, "Go To Frame"
 		, "Scrubs immediately to a specified frame and centers it on the timeline"
 		, EUserInterfaceActionType::Button
 		, FInputChord(EModifierKey::Control, EKeys::Enter))
