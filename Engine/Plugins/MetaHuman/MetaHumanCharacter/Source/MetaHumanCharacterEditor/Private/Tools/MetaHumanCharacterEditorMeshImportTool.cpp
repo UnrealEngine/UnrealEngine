@@ -822,8 +822,10 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 	// Clear errors before starting
 	OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	
+	FConformTargetMesh ConformTargetMesh = GetConformTargetMesh();
+
 	// Auto-track face if no manual tracking has been done yet
-	if (!bDisableFaceSolve && !OwnerTool->ContourMechanic->HasTrackingResults())
+	if (bIsAutoSolve && ConformTargetMesh.TargetPartsType != ETargetPartsType::BodyOnly && !OwnerTool->ContourMechanic->HasTrackingResults())
 	{
 		if (!OwnerTool->ContourMechanic->TrackFaceWithAutoFraming(MeshOffset))
 		{
@@ -831,7 +833,6 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 		}
 	}
 	
-	FConformTargetMesh ConformTargetMesh = GetConformTargetMesh();
 	constexpr bool bEstimateJointsFromMesh = false;
 	
 	TMap<int32, FVector3f> KeyPointCorrespondences = GetKeyPointCorrespondencesFromCharacter();
@@ -868,24 +869,16 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 			{
 				ConformTargetParams.BodyConformSolveSettings.PipelineName = "combined";
 			}
-			else if (TargetPartsType == ETargetPartsType::BodyOnly)
+			else if (TargetPartsType == ETargetPartsType::BodyOnly || TargetPartsType == ETargetPartsType::HeadAndBody)
 			{
 				ConformTargetParams.BodyConformSolveSettings.PipelineName = "body_only";
-			}
-			else if (TargetPartsType == ETargetPartsType::HeadAndBody)
-			{
-				ConformTargetParams.BodyConformSolveSettings.PipelineName = "combined_body";
 			}
 		}
 		if (ConformTargetParams.BodyConformSolveSettings.HeadPipelineName.IsEmpty())
 		{
-			if (TargetPartsType == ETargetPartsType::HeadOnly)
+			if (TargetPartsType == ETargetPartsType::HeadOnly || TargetPartsType == ETargetPartsType::HeadAndBody)
 			{
 				ConformTargetParams.BodyConformSolveSettings.HeadPipelineName = "head_only";
-			}
-			else if (TargetPartsType == ETargetPartsType::HeadAndBody)
-			{
-				ConformTargetParams.BodyConformSolveSettings.HeadPipelineName = "combined_head";
 			}
 		}
 	}

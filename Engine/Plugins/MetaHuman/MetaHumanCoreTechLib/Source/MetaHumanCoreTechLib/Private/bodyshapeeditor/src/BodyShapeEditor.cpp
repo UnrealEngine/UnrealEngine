@@ -355,6 +355,10 @@ std::shared_ptr<BodyLogic<T>> PoseLogicFromString(const std::vector<std::string>
 
             if (controlName.starts_with("pelvis") || controlName.starts_with("root"))
             {
+                // Root: translation only. All rotation goes through pelvis.
+                if (controlName.starts_with("root.r"))
+                    return;
+
                 std::string name = controlNamePrefix + "rigid_" + controlName;
 
                 const int guiIndex = logic->NumGUIControls();
@@ -426,6 +430,30 @@ std::shared_ptr<BodyLogic<T>> PoseLogicFromString(const std::vector<std::string>
         } else
         {
             parseLine(line);
+        }
+    }
+
+    // Ensure pelvis has all 3 rotation DOFs for Procrustes alignment.
+    {
+        const int pelvisJointId = bg->GetJointIndex("pelvis");
+        if (pelvisJointId >= 0)
+        {
+            for (int dof = 0; dof < 3; ++dof)
+            {
+                std::string name = controlNamePrefix + "rigid_pelvis.r" + std::string(1, "xyz"[dof]);
+                if (std::find(logic->GuiControlNames().begin(), logic->GuiControlNames().end(), name) != logic->GuiControlNames().end())
+                    continue;
+                const int guiIndex = logic->NumGUIControls();
+                const int rawIndex = logic->NumRawControls();
+                logic->GuiControlNames().push_back(name);
+                logic->RawControlNames().push_back(name);
+                logic->GuiToRawMapping().push_back({ guiIndex, rawIndex, T(-180), T(180), T(1), T(0) });
+                logic->GuiControlRanges().conservativeResize(2, logic->GuiControlRanges().cols() + 1);
+                logic->GuiControlRanges()(0, guiIndex) = T(-180);
+                logic->GuiControlRanges()(1, guiIndex) = T(180);
+                jointMatrix.conservativeResize(jointMatrix.rows(), jointMatrix.cols() + 1);
+                jointMatrix.coeffRef(pelvisJointId * 9 + 3 + dof, rawIndex) = T(1);
+            }
         }
     }
 
@@ -2518,6 +2546,22 @@ bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Mat
 void BodyShapeEditor::AlignToTargetMesh(State& state, const SolveTarget& target)
 {
     LOG_INFO("AlignToTargetMesh: BEGIN");
+
+    // Reset rigid controls and scale to rest pose so Procrustes always starts clean.
+    // This makes Auto Align idempotent — pressing it twice gives the same result.
+    {
+        const auto& controlNames = GetGuiControlNames();
+        Eigen::VectorXf controls = state.GetGuiControls();
+        for (int i = 0; i < (int)controlNames.size(); ++i)
+        {
+            if (controlNames[i].find("pose_rigid_") != std::string::npos)
+                controls[i] = 0.0f;
+        }
+        state.SetGuiControls(controls);
+        state.m->ScaleFactor = 1.0f;
+        EvaluateState(state);
+    }
+
     const Eigen::Matrix<float, 3, -1>& meshVerts = state.GetMesh(0).Vertices();
 
     // Collect template 3D positions from mesh landmarks (points + curves)
@@ -2622,18 +2666,24 @@ void BodyShapeEditor::AlignToTargetMesh(State& state, const SolveTarget& target)
         tgtMat.col(i) = tgtPts[i];
     }
 
-    // Procrustes alignment: scale + translation (no rotation for now)
-    auto [scale, affine] = Procrustes<float, 3>::AlignRigidAndScale(srcMat, tgtMat, false);
+    // Procrustes alignment: scale + rotation + translation
+    auto [scale, affine] = Procrustes<float, 3>::AlignRigidAndScale(srcMat, tgtMat, true);
 
     // Verify: aligned = affine.Transform(scale * src)
     Eigen::Matrix<float, 3, -1> aligned = affine.Transform(scale * srcMat);
     const float meanError = (aligned - tgtMat).colwise().norm().mean();
     const float maxError = (aligned - tgtMat).colwise().norm().maxCoeff();
+    const Eigen::Matrix3f R = affine.Linear();
     const Eigen::Vector3f t = affine.Translation();
+    constexpr float rad2deg = 180.0f / CARBON_PI;
     LOG_INFO("AlignToTargetMesh: scale={} error: mean={} max={}", scale, meanError, maxError);
-    LOG_INFO("AlignToTargetMesh: t=({}, {}, {})", t.x(), t.y(), t.z());
+    LOG_INFO("AlignToTargetMesh: Procrustes R:");
+    LOG_INFO("  [{}, {}, {}]", R(0,0), R(0,1), R(0,2));
+    LOG_INFO("  [{}, {}, {}]", R(1,0), R(1,1), R(1,2));
+    LOG_INFO("  [{}, {}, {}]", R(2,0), R(2,1), R(2,2));
+    LOG_INFO("AlignToTargetMesh: Procrustes t=({}, {}, {})", t.x(), t.y(), t.z());
+    LOG_INFO("AlignToTargetMesh: det(R)={}", R.determinant());
 
-    // Apply scale
     if (scale < 1e-6f)
     {
         LOG_WARNING("AlignToTargetMesh: degenerate scale {}, skipping", scale);
@@ -2641,11 +2691,58 @@ void BodyShapeEditor::AlignToTargetMesh(State& state, const SolveTarget& target)
     }
     state.m->ScaleFactor = scale;
 
-    // Apply translation via rig controls
-    // Rig world output = scale * (base + control_value * 100)
-    // We need: scale * control_value * 100 = t, so control_value = t / (scale * 100)
-    const Eigen::Vector3f controlT = t / (scale * 100.0f);
-    LOG_INFO("AlignToTargetMesh: controlT=({}, {}, {})", controlT.x(), controlT.y(), controlT.z());
+    // Rig transform for a vertex skinned to pelvis:
+    //   finalVertex = scale * [R_pelvis * (v - pelvisPos) + pelvisPos + t_root]
+    //
+    // Procrustes says: target = R * (scale * v) + t = scale * R * v + t
+    //
+    // Setting equal:
+    //   scale * [R_pelvis * (v - pelvisPos) + pelvisPos + t_root] = scale * R * v + t
+    //
+    // v-dependent: R_pelvis = R
+    // constant:    t_root = t/scale + (R - I) * pelvisPos
+    const Eigen::Vector3f pelvisPos = state.GetJointBindMatrices()[1].translation();
+    const Eigen::Matrix3f pelvisBind = state.GetJointBindMatrices()[1].linear();
+    LOG_INFO("AlignToTargetMesh: pelvisPos=({},{},{})", pelvisPos.x(), pelvisPos.y(), pelvisPos.z());
+    LOG_INFO("AlignToTargetMesh: pelvisBind:");
+    LOG_INFO("  [{}, {}, {}]", pelvisBind(0,0), pelvisBind(0,1), pelvisBind(0,2));
+    LOG_INFO("  [{}, {}, {}]", pelvisBind(1,0), pelvisBind(1,1), pelvisBind(1,2));
+    LOG_INFO("  [{}, {}, {}]", pelvisBind(2,0), pelvisBind(2,1), pelvisBind(2,2));
+
+    const Eigen::Vector3f t_root = t / scale + (R - Eigen::Matrix3f::Identity()) * pelvisPos;
+
+    // All rotation on pelvis. The rig applies: worldRot = bindRot * EulerXYZ(control)
+    // R is additional world rotation on top of rest pose:
+    //   bindRot * EulerXYZ(control) = R * bindRot
+    //   => EulerXYZ(control) = bindRot^(-1) * R * bindRot
+    const Eigen::Matrix3f pelvisLocalRot = pelvisBind.transpose() * R * pelvisBind;
+    const Eigen::Vector3f pelvisEuler = RotationMatrixToEulerXYZ<float>(pelvisLocalRot);
+
+    // Translation: the old formula was t/(scale*100) — the 100 comes from joint matrix weight
+    const Eigen::Vector3f controlT = t_root / 100.0f;
+
+    LOG_INFO("AlignToTargetMesh: t_root=({},{},{})", t_root.x(), t_root.y(), t_root.z());
+    LOG_INFO("AlignToTargetMesh: controlT=({},{},{})", controlT.x(), controlT.y(), controlT.z());
+    LOG_INFO("AlignToTargetMesh: pelvisLocalRot:");
+    LOG_INFO("  [{}, {}, {}]", pelvisLocalRot(0,0), pelvisLocalRot(0,1), pelvisLocalRot(0,2));
+    LOG_INFO("  [{}, {}, {}]", pelvisLocalRot(1,0), pelvisLocalRot(1,1), pelvisLocalRot(1,2));
+    LOG_INFO("  [{}, {}, {}]", pelvisLocalRot(2,0), pelvisLocalRot(2,1), pelvisLocalRot(2,2));
+    LOG_INFO("AlignToTargetMesh: pelvisEuler (rad)=({},{},{}), (deg)=({},{},{})",
+        pelvisEuler.x(), pelvisEuler.y(), pelvisEuler.z(),
+        pelvisEuler.x()*rad2deg, pelvisEuler.y()*rad2deg, pelvisEuler.z()*rad2deg);
+
+    // Verify: reconstruct what rig should produce for the src centroid
+    {
+        const Eigen::Vector3f srcCentroid = srcMat.rowwise().mean();
+        const Eigen::Vector3f tgtCentroid = tgtMat.rowwise().mean();
+        const Eigen::Vector3f rigResult = scale * (R * (srcCentroid - pelvisPos) + pelvisPos + t_root);
+        const Eigen::Vector3f procrustesResult = R * (scale * srcCentroid) + t;
+        LOG_INFO("AlignToTargetMesh: VERIFY src centroid=({},{},{})", srcCentroid.x(), srcCentroid.y(), srcCentroid.z());
+        LOG_INFO("AlignToTargetMesh: VERIFY tgt centroid=({},{},{})", tgtCentroid.x(), tgtCentroid.y(), tgtCentroid.z());
+        LOG_INFO("AlignToTargetMesh: VERIFY rig result  =({},{},{})", rigResult.x(), rigResult.y(), rigResult.z());
+        LOG_INFO("AlignToTargetMesh: VERIFY procrustes  =({},{},{})", procrustesResult.x(), procrustesResult.y(), procrustesResult.z());
+        LOG_INFO("AlignToTargetMesh: VERIFY diff=({},{},{})", (rigResult-procrustesResult).x(), (rigResult-procrustesResult).y(), (rigResult-procrustesResult).z());
+    }
 
     const auto& controlNames = GetGuiControlNames();
     Eigen::VectorXf guiControls = state.GetGuiControls();
@@ -2656,7 +2753,6 @@ void BodyShapeEditor::AlignToTargetMesh(State& state, const SolveTarget& target)
         if (it != controlNames.end())
         {
             const int idx = int(it - controlNames.begin());
-            LOG_INFO("AlignToTargetMesh: {} = {} (was {})", name, value, guiControls[idx]);
             guiControls[idx] = value;
         }
         else
@@ -2668,6 +2764,9 @@ void BodyShapeEditor::AlignToTargetMesh(State& state, const SolveTarget& target)
     setControl("pose_rigid_root.tx", controlT.x());
     setControl("pose_rigid_root.ty", controlT.y());
     setControl("pose_rigid_root.tz", controlT.z());
+    setControl("pose_rigid_pelvis.rx", pelvisEuler.x());
+    setControl("pose_rigid_pelvis.ry", pelvisEuler.y());
+    setControl("pose_rigid_pelvis.rz", pelvisEuler.z());
 
     state.SetGuiControls(guiControls);
     state.m->GuiControlsPrior = state.m->GuiControls;
@@ -3117,12 +3216,23 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     {
         state.m->GuiControls = pose.Value();
     }
+    // Check for solver divergence (NaN or huge values)
+    if (!state.m->GuiControls.allFinite() || state.m->GuiControls.cwiseAbs().maxCoeff() > 1e6f)
+    {
+        LOG_ERROR("SolveForArbitraryMeshWithICP: solver diverged (max control={}) — reverting to prior",
+            state.m->GuiControls.cwiseAbs().maxCoeff());
+        state.m->GuiControls = state.m->GuiControlsPrior;
+    }
     state.m->GuiControlsPrior = state.m->GuiControls;
     EvaluateState(state);
 
     LOG_INFO("SolveForArbitraryMeshWithICP completed in {} ms", solveTimer.Current());
 
-    AdaptNeckSeam(state, 5.0f, 4, 3);
+    const float seamLap = options.body["seamLaplacian"].Value<float>();
+    const int seamRings = options.body["seamRings"].Value<int>();
+    const int seamIters = options.body["seamIterations"].Value<int>();
+    if (seamRings > 0 && seamIters > 0 && seamLap > 0.0f)
+        AdaptNeckSeam(state, seamLap, seamRings, seamIters);
 
     return state.m->GuiControls;
 }
@@ -3409,7 +3519,11 @@ void BodyShapeEditor::SolveFace(
     faceOptState.CopyToState(*state.m->faceState);
     EvaluateState(state);
 
-    AdaptNeckSeam(state, 5.0f, 4, 3);
+    const float seamLap = options.face["seamLaplacian"].Value<float>();
+    const int seamRings = options.face["seamRings"].Value<int>();
+    const int seamIters = options.face["seamIterations"].Value<int>();
+    if (seamRings > 0 && seamIters > 0 && seamLap > 0.0f)
+        AdaptNeckSeam(state, seamLap, seamRings, seamIters);
 }
 void BodyShapeEditor::RunPipeline(
     State& state,
@@ -3475,7 +3589,7 @@ void BodyShapeEditor::RunPipeline(
         {
             if (target.HasTargetMesh())
             {
-                progressFunc(stepIdx + 1, totalSteps,"Scale Solve");
+                progressFunc(stepIdx + 1, totalSteps, "Scale Solve");
                 SetTargetScaleAndRigidSolve(state, target.targetMesh->Vertices(), stepConfig);
             }
             else
