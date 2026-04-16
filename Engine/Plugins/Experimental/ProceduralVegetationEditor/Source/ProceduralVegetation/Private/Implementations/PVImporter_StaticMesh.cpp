@@ -128,7 +128,7 @@ static void ComputeVerticesCenterAndRadius_Internal_V1(
 	// center point to lay between the current vertex, and the found vertex. It then performs another overlap, and repeats the process until it no longer overlaps any vertices.
 	// Once an opposing vertex has been found, an extra check is performed to make sure the normal of the closest triangle is facing away from the center point.
 	
-	const TArray<int32> ComponentVertexIndices = PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, TriangleIds);
+	const PV::DynamicMeshHelper::FFindMeshElemsResult ComponentVertexIndices = PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, TriangleIds);
 
 	FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
 	DynamicMeshAABBTree.Build(TriangleIds);
@@ -240,7 +240,7 @@ static void ComputeVerticesCenterAndRadius_Internal_V2(
 	// 3. It also not work well if the mesh is built up using only faces (e.g flat geometry instead of a tube for the branches)
 	// 4. The normal of the vertex may not point directly towards the opposite side (see "Remove extreme radius values" section below for more information)
 
-	const TArray<int32> ComponentVertexIndices = PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, TriangleIds);
+	const PV::DynamicMeshHelper::FFindMeshElemsResult ComponentVertexIndices = PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, TriangleIds);
 
 	FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
 	DynamicMeshAABBTree.Build(TriangleIds);
@@ -432,7 +432,7 @@ static void ExtractReductionCloud_Internal(
 	FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh, false);
 	DynamicMeshAABBTree.Build(TriangleIds);
 
-	TArray<int32> VertexIndices = PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, TriangleIds);
+	PV::DynamicMeshHelper::FFindMeshElemsResult VertexIndices = PV::DynamicMeshHelper::GetUniqueVertexIndices(DynamicMesh, TriangleIds);
 
 	const int32 MaxVertexID = DynamicMesh.MaxVertexID();
 		
@@ -476,7 +476,7 @@ static void ExtractReductionCloud_Internal(
 		}
 
 		const float SearchRadius = VertexRadius * SearchRadiusInflate;
-		const TArray<int32> OverlappingVertices = PV::DynamicMeshHelper::FindVerticesInRadius(DynamicMeshAABBTree, VertexPosition, SearchRadius);
+		const PV::DynamicMeshHelper::FFindMeshElemsResult OverlappingVertices = PV::DynamicMeshHelper::FindVerticesInRadius(DynamicMeshAABBTree, VertexPosition, SearchRadius);
 		for (int32 j = 0; j < OverlappingVertices.Num(); j++)
 		{
 			const int32 OverlappingVertexIndex = OverlappingVertices[j];
@@ -745,7 +745,7 @@ static void ConnectBranchesToParent(
 			const float SearchRadius = 100.f; // TODO: Base this on the trunk radius?
 
 			// Potential optimization: FindTrianglesInRadius could return a large number of triangles, could use FDynamicMeshAABBTree3::FindNearestTriangle
-			const TArray<int32> CloseTriangles = PV::DynamicMeshHelper::FindTrianglesInRadius(DynamicMeshAABBTree, VertexPosition, SearchRadius);
+			const PV::DynamicMeshHelper::FFindMeshElemsResult CloseTriangles = PV::DynamicMeshHelper::FindTrianglesInRadius(DynamicMeshAABBTree, VertexPosition, SearchRadius);
 
 			TMap<int32, TArray<FIndex3i>> NodeToTriangles;
 			NodeToTriangles.Reserve(Nodes.Num());
@@ -1057,14 +1057,26 @@ static void ConnectAndTraceBranches(
 
 	// Build candidate edges
 	const FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh);
+	float GlobalMaxVertexScale = 0.f;
+	for (int32 VID : DynamicMesh.VertexIndicesItr())
+	{
+		GlobalMaxVertexScale = FMath::Max(GlobalMaxVertexScale, VertexScaleAttribute.GetValue(VID));
+	}
+
 	for (int32 EndPointIndex = 0; EndPointIndex < NumEndPoints; ++EndPointIndex)
 	{
 		const int32 EndPointVertexIndex = EndPointVertexIndices[EndPointIndex];
 		const FVector VertexPosition    = DynamicMesh.GetVertex(EndPointVertexIndex);
 		const int32 EndPointNodeIndex   = VertexIndexToNodeIndex[EndPointVertexIndex];
-		const float SearchRadius        = 100.f;
-
-		const TArray<int32> CloseTriangles = PV::DynamicMeshHelper::FindTrianglesInRadius(DynamicMeshAABBTree, VertexPosition, SearchRadius);
+		const float ThisPointScale      = VertexScaleAttribute.GetValue(EndPointVertexIndex);
+		const float ScaleInflation      = 1.25f;
+		const PV::DynamicMeshHelper::FFindMeshElemsResult CloseTriangles = PV::DynamicMeshHelper::FindTrianglesInRadius(
+			DynamicMeshAABBTree,
+			VertexPosition,
+			ThisPointScale * ScaleInflation,
+			[&VertexScaleAttribute, ScaleInflation](int32 VID) { return VertexScaleAttribute.GetValue(VID) * ScaleInflation; },
+			GlobalMaxVertexScale * ScaleInflation
+		);
 
 		TMap<int32, TArray<FIndex3i>> NodeToTriangles;
 		for (const int32 TriangleID : CloseTriangles)
@@ -1089,7 +1101,12 @@ static void ConnectAndTraceBranches(
 					FIndex2i Edge = FIndex2i(Triangle[j], Triangle[(j + 1) % 3]);
 					Edge.Sort();
 
-					if (FillerVertexAttribute.GetValue(Edge.A) || FillerVertexAttribute.GetValue(Edge.B))
+					// Do not allow attchments to end points as end point vertices can be removed during fusing step further down.
+					// This could cause issues where we fail to connect certain branches if an end-point is the only valid connection point.
+					const bool bEdgeHasEndPoint = EndPointAttribute.GetValue(Edge.A) || EndPointAttribute.GetValue(Edge.B);
+
+					if (FillerVertexAttribute.GetValue(Edge.A) || FillerVertexAttribute.GetValue(Edge.B)
+						|| bEdgeHasEndPoint)
 					{
 						continue;
 					}
@@ -1105,10 +1122,9 @@ static void ConnectAndTraceBranches(
 					const float VertexScaleA    = VertexScaleAttribute.GetValue(Edge.A);
 					const float VertexScaleB    = VertexScaleAttribute.GetValue(Edge.B);
 					const float TargetScale     = FMath::Lerp(VertexScaleA, VertexScaleB, EdgeAlpha);
-					const float ThisPointScale  = VertexScaleAttribute.GetValue(EndPointVertexIndex);
 
 					const float DistToEdge = (VertexPosition - ClosestPoint).Size();
-					if (DistToEdge > (TargetScale + ThisPointScale) * 1.5f)
+					if (DistToEdge > (TargetScale + ThisPointScale) * ScaleInflation)
 					{
 						continue; // radii do not overlap — not a valid attachment
 					}

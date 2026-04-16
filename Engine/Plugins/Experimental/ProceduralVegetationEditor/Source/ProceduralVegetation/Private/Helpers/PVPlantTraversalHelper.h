@@ -5,13 +5,127 @@
 
 namespace PV::PlantTraversalHelper
 {
+	// Lookup table that maps branch numbers to their array indices.
+	// Internally uses an offset array for dense ranges or a TMap for sparse ranges,
+	// chosen at construction time based on the ratio of element count to value range.
+	struct FBranchNumberToIndexTable
+	{
+		struct FArrayTable
+		{
+			int32 Offset;
+			TArray<int32> Table;
+		};
+
+		using FMapTable = TMap<int32, int32>;
+
+		TVariant<FEmptyVariantState, FArrayTable, FMapTable> Table;
+
+		FBranchNumberToIndexTable() = default;
+		FBranchNumberToIndexTable(PV::FBranchNumberAttributeView BranchNumberAttribute) { Init(BranchNumberAttribute); }
+		FBranchNumberToIndexTable(PV::FBranchNumberAttributeConstView BranchNumberAttribute) { Init(BranchNumberAttribute); }
+
+		void Init(PV::FBranchNumberAttributeConstView BranchNumberAttribute)
+		{
+			if (BranchNumberAttribute.Num() == 0)
+			{
+				return;
+			}
+
+			int32 Min = TNumericLimits<int32>::Max();
+			int32 Max = TNumericLimits<int32>::Min();
+
+			for (int32 i = 0; i < BranchNumberAttribute.Num(); ++i)
+			{
+				Min = FMath::Min(Min, BranchNumberAttribute[i]);
+				Max = FMath::Max(Max, BranchNumberAttribute[i]);
+			}
+
+			// Allow up to 8192 empty slots (~32KB) in the array table before falling back to TMap.
+			// Array lookup has better cache locality; 32KB of overhead is negligible per plant.
+			constexpr int32 ArrayTableLimit = 8192;
+			const int32 Range = Max - Min;
+			if (Range <= BranchNumberAttribute.Num() + ArrayTableLimit)
+			{
+				FArrayTable ArrayTable;
+				ArrayTable.Table.Init(INDEX_NONE, Range + 1);
+				ArrayTable.Offset = Min;
+
+				for (int32 i = 0; i < BranchNumberAttribute.Num(); ++i)
+				{
+					const int32 BranchNumber = BranchNumberAttribute[i];
+					ArrayTable.Table[BranchNumber - ArrayTable.Offset] = i;
+				}
+
+				Table.Emplace<FArrayTable>(MoveTemp(ArrayTable));
+			}
+			else
+			{
+				FMapTable MapTable;
+				MapTable.Reserve(BranchNumberAttribute.Num());
+				for (int32 i = 0; i < BranchNumberAttribute.Num(); ++i)
+				{
+					MapTable.Add(BranchNumberAttribute[i], i);
+				}
+
+				Table.Emplace<FMapTable>(MoveTemp(MapTable));
+			}
+		}
+
+		int32 Find(int32 BranchNumber) const
+		{
+			if (!ensure(IsValid()))
+			{
+				return INDEX_NONE;
+			}
+
+			if (Table.IsType<FArrayTable>())
+			{
+				const FArrayTable& ArrayTable = Table.Get<FArrayTable>();
+				const int32 TableIndex = BranchNumber - ArrayTable.Offset;
+				return ArrayTable.Table.IsValidIndex(TableIndex) ? ArrayTable.Table[TableIndex] : INDEX_NONE;
+			}
+			else
+			{
+				const FMapTable& MapTable = Table.Get<FMapTable>();
+				const int32* BranchIndex = MapTable.Find(BranchNumber);
+				return BranchIndex ? *BranchIndex : INDEX_NONE;
+			}
+		}
+
+		bool IsValid() const
+		{
+			return !Table.IsType<FEmptyVariantState>();
+		}
+	};
+
+	inline int32 GetBranchParentIndex(
+		FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
+		int32 BranchIndex
+	)
+	{
+		if (!BranchParentNumberAttribute.IsValidIndex(BranchIndex) || !BranchNumberToIndex.IsValid())
+		{
+			return INDEX_NONE;
+		}
+
+		return BranchNumberToIndex.Find(BranchParentNumberAttribute[BranchIndex]);
+	}
+
+	// Slow variant of GetBranchParentIndex. Prefer GetBranchParentIndex with a FBranchNumberToIndexTable when a FBranchNumberToIndexTable is already available.
+	// The difference is in how the parent branch index is resolved:
+	//   GetBranchParentIndex        — takes a pre-built FBranchNumberToIndexTable and resolves the parent in O(1).
+	//   GetBranchParentIndex (Slow) — takes the raw BranchNumberAttribute and resolves the parent via a linear Find(),
+	//                                 making repeated calls O(N) per lookup.
+	// Use this variant only when constructing the lookup table upfront is not practical (e.g. one-off lookups
+	// in contexts where the table is not already available and building it would be wasteful).
 	inline int32 GetBranchParentIndex(
 		FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
 		FBranchNumberAttributeConstView BranchNumberAttribute,
 		int32 BranchIndex
 	)
 	{
-		return BranchParentNumberAttribute.IsValidIndex(BranchIndex) 
+		return BranchParentNumberAttribute.IsValidIndex(BranchIndex)
 			? BranchNumberAttribute.Find(BranchParentNumberAttribute[BranchIndex])
 			: INDEX_NONE;
 	}
@@ -65,6 +179,37 @@ namespace PV::PlantTraversalHelper
 	inline bool HasFusedPoints(
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex
+	)
+	{
+		for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
+		{
+			const int32 BranchParentIndex = GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberToIndex, BranchIndex);
+			if (BranchParentIndex != INDEX_NONE)
+			{
+				const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+				const TArray<int32>& ParentBranchPoints = BranchPointsAttribute[BranchParentIndex];
+
+				if (BranchPoints.Num() > 0 && ParentBranchPoints.Num() > 0)
+				{
+					return ParentBranchPoints.Find(BranchPoints[0]) != INDEX_NONE;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	// Slow variant of HasFusedPoints. Prefer HasFusedPoints with a FBranchNumberToIndexTable when a FBranchNumberToIndexTable is already available.
+	// The difference is in how the parent branch index is resolved:
+	//   HasFusedPoints        — takes a pre-built FBranchNumberToIndexTable and resolves each parent in O(1).
+	//   HasFusedPoints (Slow) — takes the raw BranchNumberAttribute and resolves each parent via a linear Find(),
+	//                           making the overall complexity O(N^2) in the number of branches.
+	// Use this variant only when constructing the lookup table upfront is not practical (e.g. one-off checks
+	// in contexts where the table is not already available and building it would be wasteful).
+	inline bool HasFusedPoints(
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
 		PV::FBranchNumberAttributeConstView BranchNumberAttribute
 	)
 	{
@@ -97,12 +242,12 @@ namespace PV::PlantTraversalHelper
 	void RecursiveWalkBranches(
 		FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
 		FBranchChildrenAttributeConstView BranchChildrenAttribute,
-		FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		const StateType& RootBranchState,
 		const TFunction<EForEachResult(int32, StateType&)>& Body
 	)
 	{
-		if (!ValidateAttributeCollection(BranchParentNumberAttribute, BranchChildrenAttribute, BranchNumberAttribute))
+		if (!ValidateAttributeCollection(BranchParentNumberAttribute, BranchChildrenAttribute))
 		{
 			return;
 		}
@@ -118,13 +263,13 @@ namespace PV::PlantTraversalHelper
 			const TArray<int32>& BranchChildren = BranchChildrenAttribute[BranchIndex];
 			for (int32 ChildBranchNumber : BranchChildren)
 			{
-				const int32 ChildBranchIndex = BranchNumberAttribute.Find(ChildBranchNumber);
+				const int32 ChildBranchIndex = BranchNumberToIndex.Find(ChildBranchNumber);
 				if (!ensure(ChildBranchIndex != INDEX_NONE))
 				{
 					continue;
 				}
 
-				if (BranchParentNumberAttribute[ChildBranchIndex] != BranchNumberAttribute[BranchIndex])
+				if (BranchNumberToIndex.Find(BranchParentNumberAttribute[ChildBranchIndex]) != BranchIndex)
 				{
 					continue;
 				}
@@ -150,14 +295,14 @@ namespace PV::PlantTraversalHelper
 	inline void RecursiveWalkBranches(
 		FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
 		FBranchChildrenAttributeConstView BranchChildrenAttribute,
-		FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		const TFunction<EForEachResult(int32 BranchIndex)>& Body
 	)
 	{
 		RecursiveWalkBranches<int32>(
 			BranchParentNumberAttribute,
 			BranchChildrenAttribute,
-			BranchNumberAttribute,
+			BranchNumberToIndex,
 			INDEX_NONE,
 			[&](int32 BranchIndex, int32&) -> EForEachResult
 			{
@@ -174,7 +319,7 @@ namespace PV::PlantTraversalHelper
 	inline void RecursiveWalkBranches_Reversed(
 		FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
 		FBranchChildrenAttributeConstView BranchChildrenAttribute,
-		FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		const TFunction<EForEachResult(int32 BranchIndex)>& Body
 	)
 	{
@@ -184,7 +329,7 @@ namespace PV::PlantTraversalHelper
 		RecursiveWalkBranches(
 			BranchParentNumberAttribute,
 			BranchChildrenAttribute,
-			BranchNumberAttribute,
+			BranchNumberToIndex,
 			[&](int32 BranchIndex) -> EForEachResult
 			{
 				BranchIndices.Add(BranchIndex);
@@ -258,14 +403,14 @@ namespace PV::PlantTraversalHelper
 	inline TArray<int32> GetBranchPointChildBranchIndices_SplitPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		int32 BranchIndex,
 		int32 BranchPointIndex
 	)
 	{
-		if (!ValidateAttributeCollection(BranchChildrenAttribute, BranchParentNumberAttribute, BranchNumberAttribute, BranchPointsAttribute, PointLengthFromRootAttribute))
+		if (!ValidateAttributeCollection(BranchChildrenAttribute, BranchParentNumberAttribute, BranchPointsAttribute, PointLengthFromRootAttribute))
 		{
 			return TArray<int32>();
 		}
@@ -300,13 +445,13 @@ namespace PV::PlantTraversalHelper
 
 		for (const int32 BranchChild : BranchChildren)
 		{
-			const int32 ChildIndex = BranchNumberAttribute.Find(BranchChild);
+			const int32 ChildIndex = BranchNumberToIndex.Find(BranchChild);
 			if (ChildIndex == INDEX_NONE)
 			{
 				continue;
 			}
 
-			const int32 ParentIndex = GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, ChildIndex);
+			const int32 ParentIndex = GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberToIndex, ChildIndex);
 			if (ParentIndex != BranchIndex)
 			{
 				continue;
@@ -334,13 +479,13 @@ namespace PV::PlantTraversalHelper
 	inline TArray<int32> GetBranchPointChildBranchIndices_FusedPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		int32 BranchIndex,
 		int32 BranchPointIndex
 	)
 	{
-		if (!ValidateAttributeCollection(BranchChildrenAttribute, BranchParentNumberAttribute, BranchNumberAttribute, BranchPointsAttribute))
+		if (!ValidateAttributeCollection(BranchChildrenAttribute, BranchParentNumberAttribute, BranchPointsAttribute))
 		{
 			return TArray<int32>();
 		}
@@ -364,13 +509,13 @@ namespace PV::PlantTraversalHelper
 
 		for (const int32 BranchChild : BranchChildren)
 		{
-			const int32 ChildIndex = BranchNumberAttribute.Find(BranchChild);
+			const int32 ChildIndex = BranchNumberToIndex.Find(BranchChild);
 			if (ChildIndex == INDEX_NONE)
 			{
 				continue;
 			}
 
-			const int32 ParentIndex = GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberAttribute, ChildIndex);
+			const int32 ParentIndex = GetBranchParentIndex(BranchParentNumberAttribute, BranchNumberToIndex, ChildIndex);
 			if (ParentIndex != BranchIndex)
 			{
 				continue;
@@ -395,19 +540,19 @@ namespace PV::PlantTraversalHelper
 	inline TArray<int32> GetBranchPointChildBranchIndices(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable BranchNumberToIndex,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		int32 BranchIndex,
 		int32 BranchPointIndex
 	)
 	{
-		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
+		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberToIndex))
 		{
 			return GetBranchPointChildBranchIndices_FusedPoints(
 				BranchChildrenAttribute,
 				BranchParentNumberAttribute,
-				BranchNumberAttribute,
+				BranchNumberToIndex,
 				BranchPointsAttribute,
 				BranchIndex,
 				BranchPointIndex
@@ -418,7 +563,7 @@ namespace PV::PlantTraversalHelper
 			return GetBranchPointChildBranchIndices_SplitPoints(
 				BranchChildrenAttribute,
 				BranchParentNumberAttribute,
-				BranchNumberAttribute,
+				BranchNumberToIndex,
 				BranchPointsAttribute,
 				PointLengthFromRootAttribute,
 				BranchIndex,
@@ -441,7 +586,7 @@ namespace PV::PlantTraversalHelper
 	inline EForEachResult RecursiveWalkBranchPoints_SplitPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		int32 BranchIndex,
@@ -449,7 +594,7 @@ namespace PV::PlantTraversalHelper
 		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params, StateType& PointState)>& Body
 	)
 	{
-		if (!ValidateAttributeCollection(BranchChildrenAttribute, BranchParentNumberAttribute, BranchNumberAttribute, BranchPointsAttribute, PointLengthFromRootAttribute))
+		if (!ValidateAttributeCollection(BranchChildrenAttribute, BranchParentNumberAttribute, BranchPointsAttribute, PointLengthFromRootAttribute))
 		{
 			return EForEachResult::Break;
 		}
@@ -464,7 +609,7 @@ namespace PV::PlantTraversalHelper
 			const TArray<int32> ChildBranchIndices = GetBranchPointChildBranchIndices_SplitPoints(
 				BranchChildrenAttribute,
 				BranchParentNumberAttribute,
-				BranchNumberAttribute,
+				BranchNumberToIndex,
 				BranchPointsAttribute,
 				PointLengthFromRootAttribute,
 				BranchIndex,
@@ -535,14 +680,14 @@ namespace PV::PlantTraversalHelper
 	inline EForEachResult RecursiveWalkBranchPoints_FusedPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		int32 BranchIndex,
 		const StateType& RootPointState,
 		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params, StateType& PointState)>& Body
 	)
 	{
-		if (!ValidateAttributeCollection(BranchChildrenAttribute, BranchParentNumberAttribute, BranchNumberAttribute, BranchPointsAttribute))
+		if (!ValidateAttributeCollection(BranchChildrenAttribute, BranchParentNumberAttribute, BranchPointsAttribute))
 		{
 			return EForEachResult::Break;
 		}
@@ -557,7 +702,7 @@ namespace PV::PlantTraversalHelper
 			const TArray<int32> ChildBranchIndices = GetBranchPointChildBranchIndices_FusedPoints(
 				BranchChildrenAttribute,
 				BranchParentNumberAttribute,
-				BranchNumberAttribute,
+				BranchNumberToIndex,
 				BranchPointsAttribute,
 				BranchIndex,
 				BranchPointIndex
@@ -627,7 +772,7 @@ namespace PV::PlantTraversalHelper
 	inline EForEachResult RecursiveWalkBranchPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		int32 BranchIndex,
@@ -635,12 +780,12 @@ namespace PV::PlantTraversalHelper
 		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params, StateType& PointState)>& Body
 	)
 	{
-		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
+		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberToIndex))
 		{
 			return RecursiveWalkBranchPoints_FusedPoints<StateType, bWalkAxillaryFirst>(
 				BranchChildrenAttribute,
 				BranchParentNumberAttribute,
-				BranchNumberAttribute,
+				BranchNumberToIndex,
 				BranchPointsAttribute,
 				BranchIndex,
 				RootPointState,
@@ -652,7 +797,7 @@ namespace PV::PlantTraversalHelper
 			return RecursiveWalkBranchPoints_SplitPoints<StateType, bWalkAxillaryFirst>(
 				BranchChildrenAttribute,
 				BranchParentNumberAttribute,
-				BranchNumberAttribute,
+				BranchNumberToIndex,
 				BranchPointsAttribute,
 				PointLengthFromRootAttribute,
 				BranchIndex,
@@ -666,65 +811,47 @@ namespace PV::PlantTraversalHelper
 	inline EForEachResult RecursiveWalkBranchPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		int32 BranchIndex,
 		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params)>& Body
 	)
 	{
-		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
-		{
-			return RecursiveWalkBranchPoints_FusedPoints<int32, bWalkAxillaryFirst>(
-				BranchChildrenAttribute,
-				BranchParentNumberAttribute,
-				BranchNumberAttribute,
-				BranchPointsAttribute,
-				BranchIndex,
-				0,
-				[&](const FRecursiveWalkBranchPointsParams& Params, int32&) -> EForEachResult
-				{
-					return Body(Params);
-				}
-			);
-		}
-		else
-		{
-			return RecursiveWalkBranchPoints_SplitPoints<int32, bWalkAxillaryFirst>(
-				BranchChildrenAttribute,
-				BranchParentNumberAttribute,
-				BranchNumberAttribute,
-				BranchPointsAttribute,
-				PointLengthFromRootAttribute,
-				BranchIndex,
-				0,
-				[&](const FRecursiveWalkBranchPointsParams& Params, int32&) -> EForEachResult
-				{
-					return Body(Params);
-				}
-			);
-		}
+		return RecursiveWalkBranchPoints<int32, bWalkAxillaryFirst>(
+			BranchChildrenAttribute,
+			BranchParentNumberAttribute,
+			BranchNumberToIndex,
+			BranchPointsAttribute,
+			PointLengthFromRootAttribute,
+			BranchIndex,
+			0,
+			[&](const FRecursiveWalkBranchPointsParams& Params, int32&) -> EForEachResult
+			{
+				return Body(Params);
+			}
+		);
 	}
 
 	template <typename StateType, bool bWalkAxillaryBranchesFirst = false>
 	void RecursiveWalkPlantPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		const StateType& RootPointState,
 		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params, StateType& PointState)>& Body
 	)
 	{
-		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
+		if (HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberToIndex))
 		{
 			for (const int32 TrunkIndex : GetTrunkIndices(BranchParentNumberAttribute))
 			{
 				auto Result = RecursiveWalkBranchPoints_FusedPoints<StateType, bWalkAxillaryBranchesFirst>(
 					BranchChildrenAttribute,
 					BranchParentNumberAttribute,
-					BranchNumberAttribute,
+					BranchNumberToIndex,
 					BranchPointsAttribute,
 					TrunkIndex,
 					RootPointState,
@@ -743,7 +870,7 @@ namespace PV::PlantTraversalHelper
 				auto Result = RecursiveWalkBranchPoints_SplitPoints<StateType, bWalkAxillaryBranchesFirst>(
 					BranchChildrenAttribute,
 					BranchParentNumberAttribute,
-					BranchNumberAttribute,
+					BranchNumberToIndex,
 					BranchPointsAttribute,
 					PointLengthFromRootAttribute,
 					TrunkIndex,
@@ -762,7 +889,7 @@ namespace PV::PlantTraversalHelper
 	inline void RecursiveWalkPlantPoints(
 		PV::FBranchChildrenAttributeConstView BranchChildrenAttribute,
 		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
-		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
+		const FBranchNumberToIndexTable& BranchNumberToIndex,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		const TFunction<EForEachResult(const FRecursiveWalkBranchPointsParams& Params)>& Body
@@ -771,7 +898,7 @@ namespace PV::PlantTraversalHelper
 		RecursiveWalkPlantPoints<int32, bWalkAxillaryBranchesFirst>(
 			BranchChildrenAttribute,
 			BranchParentNumberAttribute,
-			BranchNumberAttribute,
+			BranchNumberToIndex,
 			BranchPointsAttribute,
 			PointLengthFromRootAttribute,
 			INDEX_NONE,
