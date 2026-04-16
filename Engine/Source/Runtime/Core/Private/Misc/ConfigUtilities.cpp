@@ -746,4 +746,176 @@ void DeleteRecordedConfigReadsFromIni()
 #endif
 }
 
+void ValidateConfigFileSyntax(const FConfigFile& IniFile, const FString Filename, TArray<FString>& Errors)
+{
+#if !UE_BUILD_SHIPPING
+	// walk over each section and key/value pair
+	for (const TPair<FString, FConfigSection>& Section : IniFile)
+	{
+		const FString& SectionName = Section.Key;
+		const FConfigSection& SectionData = Section.Value;
+
+		for (const TPair<FName, FConfigValue>& KeyValuePair : SectionData)
+		{
+			const FName& Key = KeyValuePair.Key;
+			const FConfigValue& ConfigValue = KeyValuePair.Value;
+			const FString& Value = ConfigValue.GetValueForWriting();
+
+			// Offset for character position in actual file (Key=Value)
+			int32 KeyOffset = Key.ToString().Len() + 1; // +1 for '='
+
+			// Helper to extract context around error position
+			auto GetValueContext = [&Value](int32 ErrorPos) -> FString
+			{
+				if (Value.Len() <= 30)
+				{
+					// Short value - show everything with error char marked
+					if (ErrorPos >= 0 && ErrorPos < Value.Len())
+					{
+						return FString::Printf(TEXT("%s>>%c<<%s"),
+							*Value.Left(ErrorPos),
+							Value[ErrorPos],
+							*Value.Mid(ErrorPos + 1));
+					}
+					return Value;
+				}
+				else
+				{
+					// Long value - show context around error
+					int32 Start = FMath::Max(0, ErrorPos - 15);
+					int32 End = FMath::Min(Value.Len() - 1, ErrorPos + 15);
+
+					FString Context;
+					if (Start > 0)
+					{
+						Context += TEXT("...");
+					}
+
+					if (ErrorPos >= 0 && ErrorPos < Value.Len())
+					{
+						Context += Value.Mid(Start, ErrorPos - Start);
+						Context += FString::Printf(TEXT(">>%c<<"), Value[ErrorPos]);
+						Context += Value.Mid(ErrorPos + 1, End - ErrorPos);
+					}
+					else
+					{
+						Context += Value.Mid(Start, End - Start + 1);
+					}
+
+					if (End < Value.Len() - 1)
+					{
+						Context += TEXT("...");
+					}
+
+					return Context;
+				}
+			};
+
+			// Check for balanced quotes
+			int32 QuoteCount = 0;
+			int32 LastQuotePos = -1;
+			bool bInQuote = false;
+			bool bEscaped = false;
+
+			// Check for balanced parentheses
+			int32 ParenDepth = 0;
+			TArray<int32> ParenPositions;
+
+			// Check for balanced curly braces (even inside quotes)
+			int32 BraceDepth = 0;
+			TArray<int32> BracePositions;
+
+			for (int32 CharIndex = 0; CharIndex < Value.Len(); ++CharIndex)
+			{
+				TCHAR Char = Value[CharIndex];
+
+				// Handle escape sequences
+				if (bEscaped)
+				{
+					bEscaped = false;
+					continue;
+				}
+
+				if (Char == TEXT('\\'))
+				{
+					bEscaped = true;
+					continue;
+				}
+
+				// Track quotes
+				if (Char == TEXT('"'))
+				{
+					bInQuote = !bInQuote;
+					QuoteCount++;
+					LastQuotePos = CharIndex;
+				}
+
+				// Track curly braces (always, even inside quotes)
+				if (Char == TEXT('{'))
+				{
+					BraceDepth++;
+					BracePositions.Add(CharIndex);
+				}
+				else if (Char == TEXT('}'))
+				{
+					BraceDepth--;
+					if (BraceDepth < 0)
+					{
+						Errors.Add(FString::Printf(TEXT("%s: Extra closing brace in %s:%s(%d): %s"),
+							*Filename, *SectionName, *Key.ToString(), CharIndex + KeyOffset, *GetValueContext(CharIndex)));
+						break;
+					}
+				}
+
+				// Track parentheses (only when not inside quotes)
+				if (!bInQuote)
+				{
+					if (Char == TEXT('('))
+					{
+						ParenDepth++;
+						ParenPositions.Add(CharIndex);
+					}
+					else if (Char == TEXT(')'))
+					{
+						ParenDepth--;
+						if (ParenDepth < 0)
+						{
+							Errors.Add(FString::Printf(TEXT("%s: Extra closing parenthesis in %s:%s(%d): %s"),
+								*Filename, *SectionName, *Key.ToString(), CharIndex + KeyOffset, *GetValueContext(CharIndex)));
+							break;
+						}
+					}
+				}
+			}
+
+			// Check for unbalanced quotes
+			if (QuoteCount % 2 != 0)
+			{
+				Errors.Add(FString::Printf(TEXT("%s: Unbalanced quotes in %s:%s(%d): %s"),
+					*Filename, *SectionName, *Key.ToString(), LastQuotePos + KeyOffset, *GetValueContext(LastQuotePos)));
+			}
+
+			// Check for unbalanced curly braces
+			if (BraceDepth > 0)
+			{
+				// Report the first opening brace since we can't reliably determine which ones are unclosed
+				int32 FirstBracePos = BracePositions.Num() > 0 ? BracePositions[0] : 0;
+				Errors.Add(FString::Printf(TEXT("%s: Unclosed opening brace in %s:%s(%d): %s"),
+					*Filename, *SectionName, *Key.ToString(), FirstBracePos + KeyOffset, *GetValueContext(FirstBracePos)));
+			}
+
+			// Check for unbalanced parentheses
+			if (ParenDepth > 0)
+			{
+				// Report the first opening parenthesis since we can't reliably determine which ones are unclosed
+				int32 FirstParenPos = ParenPositions.Num() > 0 ? ParenPositions[0] : 0;
+				Errors.Add(FString::Printf(TEXT("%s: Unclosed opening parenthesis in %s:%s(%d): %s"),
+					*Filename, *SectionName, *Key.ToString(), FirstParenPos + KeyOffset, *GetValueContext(FirstParenPos)));
+			}
+		}
+	}
+#endif
+}
+
+
 }

@@ -109,6 +109,11 @@ namespace UE::ConfigUtilities
 	 * Helper function to deal with "True","False","Yes","No","On","Off"
 	 */
 	CORE_API const TCHAR* ConvertValueFromHumanFriendlyValue(const TCHAR* Value);
+
+	/**
+	 * Helper function to validate ini file syntax
+	 */
+	CORE_API void ValidateConfigFileSyntax(const FConfigFile& IniFile, const FString Filename, TArray<FString>& Errors);
 }
 
 
