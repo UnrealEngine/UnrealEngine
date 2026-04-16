@@ -479,27 +479,36 @@ bool AssetViewUtils::DeleteFolders(const FDeleteFolderParameters& InOptions)
 				return false;
 			}
 		}
-		// Load all the assets in the folder and attempt to delete them.
-		// If it was successful, allow the folder delete.
 
-		// Get a list of object paths for input into LoadAssetsIfNeeded
-		TArray<FString> ObjectPaths;
-		for ( auto AssetIt = AssetDataList.CreateConstIterator(); AssetIt; ++AssetIt )
-		{
-			ObjectPaths.Add((*AssetIt).GetObjectPathString());
-		}
-
-		// Load all the assets in the selected paths
+		// Load all the assets in the folder and attempt to delete them. If it was successful, allow the folder delete.
 		TArray<UObject*> LoadedAssets;
 		FLoadAssetsSettings Settings{
 			.bFollowRedirectors = false,
 			.bLoadWorldPartitionMaps = true,
 			.bLoadAllExternalObjects = true,
 		};
-		if (LoadAssetsIfNeeded(ObjectPaths, LoadedAssets, Settings) == ELoadAssetsResult::Success)
+		if (LoadAssetsIfNeeded(AssetDataList, LoadedAssets, Settings) == ELoadAssetsResult::Success)
 		{
-			// Make sure we loaded all of them
-			if ( LoadedAssets.Num() == NumAssetsInPaths )
+			// Make sure loaded assets match with pending deletion assets
+			bool bProcessDelete = LoadedAssets.Num() == NumAssetsInPaths;
+
+			if (!bProcessDelete)
+			{
+				// Add any missing object contained within the same package from AssetDataList like blueprint generated class
+				TSet<UObject*> LoadedAssetsSet(LoadedAssets);
+				for (const FAssetData& Asset : AssetDataList)
+				{
+					if (UObject* Object = Asset.FastGetAsset(/** Load */false))
+					{
+						LoadedAssetsSet.Add(Object);
+					}
+				}
+
+				LoadedAssets = LoadedAssetsSet.Array();
+				bProcessDelete = LoadedAssets.Num() == NumAssetsInPaths;
+			}
+
+			if (bProcessDelete)
 			{
 				ObjectTools::FDeleteItemsParameters Options;
 				Options.ObjectsToDelete = LoadedAssets;
@@ -512,6 +521,7 @@ bool AssetViewUtils::DeleteFolders(const FDeleteFolderParameters& InOptions)
 			else
 			{
 				// Not all the assets in the selected paths were loaded
+				UE_LOGF(LogAssetViewTools, Warning, "Cannot load some assets for deletion operation (%i vs %i) cannot proceed...", LoadedAssets.Num(), NumAssetsInPaths);
 			}
 		}
 		else
