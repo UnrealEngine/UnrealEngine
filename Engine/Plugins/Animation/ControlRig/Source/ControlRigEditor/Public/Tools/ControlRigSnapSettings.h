@@ -49,6 +49,13 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Bake", meta = (EditCondition = "BakingKeySettings == EBakingKeySettings::AllFrames || bReduceKeys"))
 	float Tolerance = 0.001f;
 
+protected:
+
+#if WITH_EDITOR
+	//~ Begin UObject interface
+	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject Interface
+#endif
 };
 
 
