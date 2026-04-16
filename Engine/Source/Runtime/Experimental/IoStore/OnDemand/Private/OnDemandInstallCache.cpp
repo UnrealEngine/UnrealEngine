@@ -964,7 +964,7 @@ struct FCas
 	bool						ContainsBlock(FCasBlockId BlockId) const;
 	FResult						DeleteBlock(FCasBlockId BlockId, TFunctionRef<void(const FCasAddr&)> OutAddrs);
 	FString						GetBlockFilename(FCasBlockId BlockId) const;
-	TResult<FSharedFileHandle>	OpenRead(FCasBlockId BlockId);
+	TResult<FSharedFileHandle>	OpenRead(FCasBlockId BlockId, bool bAllowReadFromMMapCas = false);
 	TResult<FSharedAsyncFileHandle>	OpenAsyncRead(FCasBlockId BlockId);
 	TResult<FSharedMappedFileHandle> OpenMapped(FCasBlockId BlockId, int64 MaxSize, TOptional<FSharedEventRef>* OutBlockDeletedEvent = nullptr, const UE::FDeferLock* SkipLock = nullptr);
 	void						OnFileHandleDeleted(FCasBlockId BlockId);
@@ -1637,14 +1637,14 @@ FString FCas::GetBlockFilename(FCasBlockId BlockId) const
 	return FString(Path.ToView());
 }
 
-TResult<FSharedFileHandle> FCas::OpenRead(FCasBlockId BlockId)
+TResult<FSharedFileHandle> FCas::OpenRead(FCasBlockId BlockId, bool bAllowReadFromMMapCas)
 {
 	using namespace UE::UnifiedError::IoStoreOnDemand;
 
 	const FString	Filename = GetBlockFilename(BlockId);
 	IPlatformFile&	Ipf = FPlatformFileManager::Get().GetPlatformFile();
 
-	if (CasType == EOnDemandInstallCasType::MMap)
+	if (!bAllowReadFromMMapCas && CasType == EOnDemandInstallCasType::MMap)
 	{
 		return MakeCasError<FSharedFileHandle>(
 			CasType, ECasErrorCode::ReadBlockFailed, EIoErrorCode::InvalidCode,
@@ -1802,12 +1802,15 @@ TResult<FSharedMappedFileHandle> FCas::OpenMapped(FCasBlockId BlockId, int64 Max
 	{
 		BlockState->HandleCount++;
 
+		//UE_LOGF(LogIoStoreOnDemand, Warning, "IAD Mapped Handle Opened: %x, %d", HandleResult.GetValue().Get(), BlockId.Id);
+
 		FSharedMappedFileHandle NewHandle(
 			HandleResult.GetValue().Release(),
 			[this, BlockId](IMappedFileHandle* RawHandle)
 			{
 				delete RawHandle;
 				OnFileHandleDeleted(BlockId);
+				//UE_LOGF(LogIoStoreOnDemand, Warning, "IAD Mapped Handle Deleted: %x, %d", RawHandle, BlockId.Id);
 			}
 		);
 
@@ -2042,6 +2045,7 @@ uint64 FCas::GetBlockInfo(FCasBlockInfoMap& OutBlockInfo) const
 	{
 		TUniqueLock Lock(Mutex);
 
+		OutBlockInfo.Empty(BlockIds.Num());
 		for (const TPair<FCasBlockId, FCasBlockState>& Kv : BlockIds)
 		{
 			const FCasBlockId BlockId = Kv.Key;
@@ -2539,6 +2543,7 @@ class FOnDemandInstallCache final
 		std::atomic<FCasBlockId>	CurrentBlock{ FCasBlockId::Invalid };
 		FSharedMutex				PurgeDefragMutex;
 		uint64						MaxCacheSize{ 0 };
+		uint32						EagerDefragBlockCount{ 0 };
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 		UE::Tasks::FPipe			ExclusivePipe{ UE_SOURCE_LOCATION };
 #endif // UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
@@ -2561,11 +2566,12 @@ public:
 	virtual const TCHAR*						GetName() const override;
 
 	// IOnDemandInstallCache
-	virtual bool								IsChunkCached(const FCasAddr& ChunkAddr) override;
+	virtual bool								IsChunkCached(const FCasAddr& ChunkAddr, bool* bOutIsPendingWrite = nullptr) override;
 	virtual TResult<bool>						PutChunk(EOnDemandInstallCasType CasType, FIoBuffer&& Chunk, const FCasAddr& ChunkAddr) override;
 	virtual FResult								Purge(EOnDemandInstallCasType CasType, uint64 BytesToInstall) override;
 	virtual FResult								PurgeAllUnreferenced(EOnDemandInstallCasType CasType, bool bDefrag, const uint64* BytesToPurge = nullptr) override;
 	virtual FResult								DefragAll(EOnDemandInstallCasType CasType, const uint64* BytesToFree = nullptr) override;
+	virtual FResult								EagerDefrag(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses) override;
 	virtual FResult								Verify() override;
 	virtual FResult								Flush(EOnDemandInstallCasType CasType) override;
 	virtual FResult								FlushLastAccess(const TStaticArray<bool, EOnDemandInstallCasType::Count>& bFlushCasLastAccess) override;
@@ -2573,7 +2579,6 @@ public:
 													TConstArrayView<FCasAddr> ChunkAddrs,
 													TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty) override;
 	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
-	virtual bool								IsCasEnabled(EOnDemandInstallCasType CasType) const override;
 
 private:
 	void										RegisterConsoleCommands();
@@ -2669,6 +2674,14 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 
 		TStringBuilder<256> CasDirectory;
 		FPathViews::Append(CasDirectory, CacheDirectory, CasConfig.CasSubdirectory);
+
+		CacheState.EagerDefragBlockCount = CasConfig.EagerDefragBlockCount;
+		const uint64 MaxBlockCount = CacheState.MaxCacheSize / CasConfig.MaxBlockSize;
+		if (MaxBlockCount <= CacheState.EagerDefragBlockCount)
+		{
+			UE_LOGF(LogIoStoreOnDemand, Fatal, "Failed to initialize install cache CAS %ls - EagerDefragBlockCount must be less than the maximum number of blocks the cache can accomodate", LexToString(CasConfig.Type));
+			return;
+		}
 
 		InitResult = CacheState.Cas.Initialize(CasDirectory);
 		if (InitResult.HasError())
@@ -3125,6 +3138,8 @@ TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId&
 		break;
 	}
 
+	//UE_LOGF(LogIoStoreOnDemand, Warning, "IAD Mapped Handle Opened for chunk %ls in block %d", *LexToString(ChunkInfo.Hash()), CasLoc.BlockId.Id);
+
 	// The file is open the and the Cas block has a non-0 handle count, so the lock can released
 	CasUniqueLock.Unlock();
 
@@ -3395,7 +3410,7 @@ bool FOnDemandInstallCache::ResolveFromCas(FCacheState& CacheState, FIoRequestIm
 	return true;
 }
 
-bool FOnDemandInstallCache::IsChunkCached(const FCasAddr& ChunkAddr)
+bool FOnDemandInstallCache::IsChunkCached(const FCasAddr& ChunkAddr, bool* bOutIsPendingWrite)
 {
 	for (FCacheState& CacheState : CacheStates)
 	{
@@ -3407,6 +3422,11 @@ bool FOnDemandInstallCache::IsChunkCached(const FCasAddr& ChunkAddr)
 
 			if (CacheState.PendingChunks.ContainsChunk(ChunkAddr))
 			{
+				if (bOutIsPendingWrite)
+				{
+					*bOutIsPendingWrite = true;
+				}
+
 				return true;
 			}
 		}
@@ -3414,8 +3434,18 @@ bool FOnDemandInstallCache::IsChunkCached(const FCasAddr& ChunkAddr)
 		const FCasLocation Loc = CacheState.Cas.FindChunk(ChunkAddr);
 		if (Loc.IsValid())
 		{
+			if (bOutIsPendingWrite)
+			{
+				*bOutIsPendingWrite = false;
+			}
+
 			return true;
 		}
+	}
+
+	if (bOutIsPendingWrite)
+	{
+		*bOutIsPendingWrite = false;
 	}
 
 	return false;
@@ -3667,6 +3697,240 @@ FResult FOnDemandInstallCache::DefragAll(EOnDemandInstallCasType CasType, const 
 	return Defrag(*CacheState, Containers, ChunkEntryIndices, BlockInfo, BytesToFree);
 }
 
+FResult FOnDemandInstallCache::EagerDefrag(EOnDemandInstallCasType CasType, TConstArrayView<FEagerDefragChunkList> ChunkHahses)
+{
+	// Move any chunks that are in the oldest EagerDefragBlockCount blocks to the current block
+
+	using namespace UE::UnifiedError::IoStoreOnDemand;
+
+	if (ChunkHahses.IsEmpty())
+	{
+		return MakeValue();
+	}
+
+	FCacheState* CacheState = GetCacheState(CasType);
+	if (CacheState == nullptr)
+	{
+		return MakeCasError<void>(
+			CasType, ECasErrorCode::DeleteBlockFailed, EIoErrorCode::InvalidParameter, FString::Printf(TEXT("CAS %s is not configured"), LexToString(CasType)));
+	}
+
+	const uint32 EagerDefragBlockCount = CacheState->EagerDefragBlockCount;
+	if (EagerDefragBlockCount == 0)
+	{
+		return MakeValue();
+	}
+
+	FCasBlockInfoMap BlockInfoMap;
+	CacheState->Cas.GetBlockInfo(BlockInfoMap);
+
+	if (static_cast<uint32>(BlockInfoMap.Num()) <= EagerDefragBlockCount)
+	{
+		return MakeValue();
+	}
+
+	// Don't consider the current block. The current block can't change while this runs because all changes happen in the same pipe.
+	// Theoretically, this shouldn't be necessary because current block should always be the most recent but I want this here to be as
+	// cautious as possible.
+	BlockInfoMap.Remove(CacheState->CurrentBlock);
+
+	BlockInfoMap.ValueSort([](const FCasBlockInfo& LHS, const FCasBlockInfo& RHS)
+	{
+		return LHS.LastModification < RHS.LastModification;
+	});
+
+	auto IsInOldBlock = [&BlockInfoMap, EagerDefragBlockCount](const FCasLocation& Loc)
+	{
+		uint32 i = 0;
+		for (auto It = BlockInfoMap.CreateConstIterator(); It && i < EagerDefragBlockCount; ++It)
+		{
+			if (It.Key() == Loc.BlockId)
+			{
+				return true;
+			}
+			++i;
+		}
+
+		return false;
+	};
+
+	// TODO: PinCachedChunks already looks up the CasLocation when it calls IsChunkCached.
+	// If FCasLocation was public, we could avoid this double lookup
+
+	struct FDefragChunk
+	{
+		FIoHash			Hash;
+		FIoChunkId		ChunkId;
+		FCasLocation	CasLoc;
+		uint32			DiskSize = 0;
+	};
+
+	TArray<FDefragChunk, TInlineAllocator<64>> DefragChunks;
+	{
+		TUniqueLock Lock(CacheState->Cas);
+
+		for (const FEagerDefragChunkList& ChunkInfoList : ChunkHahses)
+		{
+			for (const int32 i : ChunkInfoList.Indices)
+			{
+				const FIoHash& Hash = ChunkInfoList.Hash(i);
+				FCasLocation CasLoc = CacheState->Cas.FindChunk(Hash, &UE::DeferLock);
+				if (ensure(CasLoc.IsValid()) && IsInOldBlock(CasLoc))
+				{
+					//UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag found chunk %ls in block %d", *LexToString(Hash), CasLoc.BlockId.Id);
+
+					DefragChunks.Add(FDefragChunk
+						{
+							.Hash = Hash,
+							.ChunkId = ChunkInfoList.Id(i),
+							.CasLoc = CasLoc,
+							.DiskSize = ChunkInfoList.DiskSize(i)
+						});
+				}
+			}
+		}
+	}
+
+	if (DefragChunks.IsEmpty())
+	{
+		return MakeValue();
+	}
+
+	DefragChunks.Sort([](const FDefragChunk& A, const FDefragChunk& B)
+	{
+		return 
+			(A.CasLoc.BlockId.Id < B.CasLoc.BlockId.Id) || 
+			(A.CasLoc.BlockId == B.CasLoc.BlockId && A.CasLoc.BlockOffset < B.CasLoc.BlockOffset);
+	});
+
+	FCasBlockId LastDefragBlock;
+	FSharedFileHandle FileHandle;
+	
+	for (TArrayView<FDefragChunk> DefragChunksView(DefragChunks); DefragChunksView.Num() > 0; DefragChunksView.RightChopInline(1))
+	{
+		const FDefragChunk& Chunk = DefragChunksView[0];
+
+		if (Chunk.CasLoc.BlockId != LastDefragBlock)
+		{
+			constexpr bool bAllowReadFromMMapCas = true;
+			TResult<FSharedFileHandle> FileOpenResult = CacheState->Cas.OpenRead(Chunk.CasLoc.BlockId, bAllowReadFromMMapCas);
+			if (FileOpenResult.HasError())
+			{
+				UE_LOGFMT(LogIoStoreOnDemand, Error, "Eager Defrag failed to open CAS block for reading: {Error}", FileOpenResult.GetError().GetErrorMessage(true).ToString());
+
+				FResult Result = MakeCasError<void>(
+					CacheState->Cas.GetType(),
+					ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileOpenFailed, FString::Printf(TEXT("Failed to open cache block %u"),
+						Chunk.CasLoc.BlockId.Id));
+				return Result;
+			}
+
+			LastDefragBlock = Chunk.CasLoc.BlockId;
+			FileHandle = FileOpenResult.StealValue();
+		}
+
+		FIoBuffer	Buffer(Chunk.DiskSize);
+		FResult		ReadResult = MakeValue();
+
+		for (int32 Attempt = 0, MaxAttempts = 3; Attempt < MaxAttempts; ++Attempt)
+		{
+			if (FileHandle->Seek(Chunk.CasLoc.BlockOffset) == false)
+			{
+				ReadResult = MakeCasError<void>(
+					CacheState->Cas.GetType(),
+					ECasErrorCode::ReadBlockFailed, EIoErrorCode::FileSeekFailed, FString::Printf(TEXT("Failed to seek to offset %u in cache block %u"),
+						Chunk.CasLoc.BlockOffset, Chunk.CasLoc.BlockId.Id));
+				continue;
+			}
+			if (FileHandle->Read(Buffer.GetData(), Buffer.GetSize()) == false)
+			{
+				ReadResult = MakeCasError<void>(
+					CacheState->Cas.GetType(),
+					ECasErrorCode::ReadBlockFailed, EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to read %" UINT64_FMT " bytes at offset %u in cache block %u"),
+						Buffer.GetSize(), Chunk.CasLoc.BlockOffset, Chunk.CasLoc.BlockId.Id));
+				continue;
+			}
+
+			ReadResult = MakeValue();
+			break;
+		}
+
+		if (ReadResult.HasError())
+		{
+			UE_LOGFMT(LogIoStoreOnDemand, Error, "Eager Defrag failed to read CAS block: {Error}", ReadResult.GetError().GetErrorMessage(true).ToString());
+			return ReadResult;
+		}
+
+		const FIoHash ChunkHash = FIoHash::HashBuffer(Buffer.GetView());
+		if (ChunkHash != Chunk.Hash)
+		{
+			UE_LOGF(LogIoStoreOnDemand, Error, "Found chunk with invalid hash during eager defrag, ChunkId='%ls', ExpectedHash='%ls', ActualHash='%ls', BlockId=%u, BlockOffset=%u",
+				*LexToString(Chunk.ChunkId), *LexToString(Chunk.Hash), *LexToString(ChunkHash), Chunk.CasLoc.BlockId.Id, Chunk.CasLoc.BlockOffset);
+
+			// Append a critical error entry to clear the cache at next startup
+			FCasJournal::FTransaction Transaction = FCasJournal::Begin(CacheState->Cas.GetType(), GetJournalFilename());
+			Transaction.CriticalError(FCasJournal::EErrorCode::DefragHashMismatch);
+			if (FResult CommitResult = FCasJournal::Commit(MoveTemp(Transaction)); CommitResult.HasError())
+			{
+				UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to commit critical errors to CAS journal ({Error})", CommitResult.GetError());
+			}
+
+			FResult Result = MakeError(InstallCacheDefragError::MakeError(
+				FChunkHashMismatchErrorContext
+				{
+					.ChunkId = Chunk.ChunkId, // May not be unique, just return the first found for debugging purposes
+					.ExpectedHash = Chunk.Hash,
+					.ActualHash = ChunkHash,
+					.CasType = CacheState->Cas.GetType()
+				}));
+			return Result;
+		}
+
+		
+		// Let the normal PutChunk path update the CAS
+		FResult Result = MakeValue();
+		TResult<bool> PutResult = PutChunk(CasType, MoveTemp(Buffer), Chunk.Hash);
+		if (PutResult.HasError())
+		{
+			Result = MakeError(PutResult.StealError());
+		}
+		else if (PutResult.GetValue() == false)
+		{
+			uint64 PendingSize = 0;
+			for (const FDefragChunk& PendingChunk : DefragChunksView)
+			{
+				PendingSize += PendingChunk.DiskSize;
+			}
+
+			Result = Purge(CasType, PendingSize);
+			if (Result.HasValue())
+			{
+				PutResult = PutChunk(CasType, MoveTemp(Buffer), Chunk.Hash);
+				if (PutResult.HasError())
+				{
+					Result = MakeError(PutResult.StealError());
+				}
+				else if (PutResult.GetValue() == false)
+				{
+					Result = MakeError(UE::UnifiedError::IoStoreOnDemand::InstallerCacheFullError::MakeError(CasType));
+				}
+			}
+		}
+
+		if (Result.HasError())
+		{
+			//UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag put chunk %ls failed", *LexToString(Chunk.Hash));
+			return Result;
+		}
+		else
+		{
+			//UE_LOGF(LogIoStoreOnDemand, Warning, "Eager Defrag put chunk %ls ok", *LexToString(Chunk.Hash));
+		}
+	}
+
+	return MakeValue();
+}
+
 FResult FOnDemandInstallCache::Verify()
 {
 	struct FChunkLookup
@@ -3760,7 +4024,8 @@ FResult FOnDemandInstallCache::Verify()
 		UE_LOGF(LogIoStoreOnDemand, Log, "Verifying %d installed chunks in CAS %ls...", ChunkCount, LexToString(CacheState.Cas.GetType()));
 		for (int32 ChunkIndex = 0; const FCasAddrLocation& ChunkLocation : ChunkLocations)
 		{
-			TResult<FSharedFileHandle> OpenResult = CacheState.Cas.OpenRead(ChunkLocation.Location.BlockId);
+			constexpr bool bAllowReadFromMMapCas = true;
+			TResult<FSharedFileHandle> OpenResult = CacheState.Cas.OpenRead(ChunkLocation.Location.BlockId, bAllowReadFromMMapCas);
 			if (OpenResult.HasError())
 			{
 				UE_LOGFMT(LogIoStoreOnDemand, Error, "Failed to open block {BlockId} for reading ({Error})", ChunkLocation.Location.BlockId.Id, OpenResult.GetError());
@@ -4078,6 +4343,7 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 					BlockInfo->RefSize += ChunkDiskSize;
 				}
 			}
+			// TODO: restore this check, search the other CAS for the chunk
 			// This check is no longer valid with multiple CAS because referenced chunk is likely just in a different CAS
 			//else
 			//{
@@ -4462,7 +4728,8 @@ FResult FOnDemandInstallCache::Defrag(
 	{
 		if (DefragBlock.ReferencedChunks.IsEmpty() == false)
 		{
-			TResult<FSharedFileHandle> FileOpenResult = CacheState.Cas.OpenRead(DefragBlock.BlockId);
+			constexpr bool bAllowReadFromMMapCas = true;
+			TResult<FSharedFileHandle> FileOpenResult = CacheState.Cas.OpenRead(DefragBlock.BlockId, bAllowReadFromMMapCas);
 			if (FileOpenResult.HasError())
 			{
 				UE_LOGFMT(LogIoStoreOnDemand, Error, "Defrag failed to open CAS block for reading {Error}", FileOpenResult.GetError());
@@ -4754,12 +5021,6 @@ FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 	}
 
 	return CacheUsage;
-}
-
-bool FOnDemandInstallCache::IsCasEnabled(EOnDemandInstallCasType CasType) const
-{
-	const FCacheState* CacheState = GetCacheState(CasType);
-	return CacheState != nullptr;
 }
 
 FResult FOnDemandInstallCache::FlushPendingChunks(FCacheState& CacheState, FPendingChunks& Chunks, int64 UtcAccessTicks, int64 UtcModificationTicks)

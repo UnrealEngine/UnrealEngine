@@ -536,6 +536,32 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 		{
 			OutConfig.LastAccessGranularitySeconds = LastAccessGranularitySeconds;
 		}
+
+		const uint32 EagerDefragBlockCount = [ConfigPrefix, CommandLine]() -> uint32
+		{
+			const FString Param = FString::Printf(TEXT("-Iad.%s.EagerDefragBlockCount="), ConfigPrefix);
+			const FString ConfigKey = FString::Printf(TEXT("%s.EagerDefragBlockCount"), ConfigPrefix);
+
+			if (FString ParamValue; FParse::Value(CommandLine, *Param, ParamValue))
+			{
+				uint32 Count = 0;
+				LexFromString(Count, ParamValue);
+				return Count;
+			}
+			else if (int32 Count; GConfig->GetInt(TEXT("OnDemandInstall"), *ConfigKey, Count, GEngineIni))
+			{
+				if (Count > 0)
+				{
+					return static_cast<uint32>(Count);
+				}
+			}
+			return 0u;
+		}();
+
+		if (EagerDefragBlockCount > 0)
+		{
+			OutConfig.EagerDefragBlockCount = EagerDefragBlockCount;
+		}
 	};
 
 	// Always make the general CAS
@@ -559,6 +585,7 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 			FOnDemandInstallCasConfig& CasConfig = OutConfig.CasConfig.Emplace_GetRef();
 			CasConfig.Type = EOnDemandInstallCasType::MMap;
 			CasConfig.CasSubdirectory = TEXT("mmap");
+			CasConfig.EagerDefragBlockCount = 2; // Default for mmap because long lived mmap handles can prevent the usual lazy purge/defrag
 
 			TryParseCasConfig(CasConfig, CasConfig.Type);
 		}

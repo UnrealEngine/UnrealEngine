@@ -353,33 +353,37 @@ FIoStatus FOnDemandIoStore::Initialize()
 	}
 #endif
 
+	TIoStatusOr<FOnDemandInstallCacheConfig> InstallCacheConfig = Config::TryParseInstallCacheConfig(FCommandLine::Get());
 
-	FIoStatus InstallCacheStatus = InitializeInstallCache();
+	FIoStatus InstallCacheStatus = InstallCacheConfig.IsOk() ?
+		InitializeInstallCache(InstallCacheConfig.ValueOrDie()) : InstallCacheConfig.Status();
 	if (InstallCacheStatus.IsOk())
 	{
-		Installer = MakeUnique<FOnDemandContentInstaller>(*this);
+		Installer = MakeUnique<FOnDemandContentInstaller>(*this, InstallCacheConfig.ValueOrDie());
 	}
 	else if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
 	{
 		UE_LOGF(LogIoStoreOnDemand, Log, "Deferring initialization of install cache until post server fork")
 		OnServerPostForkHandle = FCoreDelegates::OnPostFork.AddLambda(
-			[this](EForkProcessRole ProcessRole)
+			[this, InstallCacheConfig = MoveTemp(InstallCacheConfig)](EForkProcessRole ProcessRole) mutable
 			{
 				if (ProcessRole == EForkProcessRole::Child)
 				{
-					if (FIoStatus Status = InitializeInstallCache(); Status.IsOk())
+					FIoStatus InstallCacheStatus = InstallCacheConfig.IsOk() ?
+						InitializeInstallCache(InstallCacheConfig.ValueOrDie()) : InstallCacheConfig.Status();
+					if (InstallCacheStatus.IsOk())
 					{
-						Installer = MakeUnique<FOnDemandContentInstaller>(*this);
+						Installer = MakeUnique<FOnDemandContentInstaller>(*this, InstallCacheConfig.ValueOrDie());
 					}
 					else
 					{
-						if (Status.GetErrorCode() == EIoErrorCode::Disabled)
+						if (InstallCacheStatus.GetErrorCode() == EIoErrorCode::Disabled)
 						{
 							UE_LOGF(LogIoStoreOnDemand, Log, "Install cache disabled");
 						}
 						else
 						{
-							UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache, reason '%ls'", *Status.ToString());
+							UE_LOGF(LogIoStoreOnDemand, Error, "Failed to initialize install cache, reason '%ls'", *InstallCacheStatus.ToString());
 						}
 					}
 				}
@@ -752,7 +756,7 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 
 	const bool bIncludeSoftReferences	= EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences);
 	const bool bIncludeOptionalBulkData = EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeOptionalBulkData);
-	TArray<FResolvedContainerChunks> ResolvedChunks;
+	TArray<FOnDemandChunkInfoList> ResolvedChunks;
 	TSet<FIoChunkId> Missing;
 
 	ResolveChunksToInstall(
@@ -763,12 +767,12 @@ TIoStatusOr<FOnDemandInstallSizeResult> FOnDemandIoStore::GetInstallSize(const F
 		bIncludeOptionalBulkData,
 		ResolvedChunks,
 		Missing);
-	
+
 	FOnDemandInstallSizeResult Result;
 
 	Result.InstallSize = Algo::TransformAccumulate(
 		ResolvedChunks,
-		[](const FResolvedContainerChunks& R) { return R.TotalSize; },
+		[](const FOnDemandChunkInfoList& R) { return R.TotalDiskSize(); },
 		uint64(0));
 
 	return Result;
@@ -795,7 +799,7 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 
 	const bool bIncludeSoftReferences	= EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeSoftReferences);
 	const bool bIncludeOptionalBulkData = EnumHasAnyFlags(Args.Options, EOnDemandGetInstallSizeOptions::IncludeOptionalBulkData);
-	TArray<FResolvedContainerChunks> ResolvedChunks;
+	TArray<FOnDemandChunkInfoList> ResolvedChunks;
 	TSet<FIoChunkId> Missing;
 
 	ResolveChunksToInstall(
@@ -807,9 +811,9 @@ FIoStatus FOnDemandIoStore::GetInstallSizesByMountId(const FOnDemandGetInstallSi
 		ResolvedChunks,
 		Missing);
 
-	for (const FResolvedContainerChunks& R : ResolvedChunks)
+	for (const FOnDemandChunkInfoList& R : ResolvedChunks)
 	{
-		OutSizesByMountId.FindOrAdd(R.Container->MountId, 0) += R.TotalSize;
+		OutSizesByMountId.FindOrAdd(R.SharedContainer->MountId, 0) += R.TotalDiskSize();
 	}
 
 	return EIoErrorCode::Ok;
@@ -962,20 +966,12 @@ TArray<FIoChunkId> FOnDemandIoStore::DebugFindStreamingChunkIds(int32 NumToFind)
 }
 #endif
 
-FIoStatus FOnDemandIoStore::InitializeInstallCache()
+FIoStatus FOnDemandIoStore::InitializeInstallCache(FOnDemandInstallCacheConfig& OnDemandInstallCacheConfig)
 {
 	if (FForkProcessHelper::IsForkRequested() && !FForkProcessHelper::IsForkedChildProcess())
 	{
 		return FIoStatusBuilder(EIoErrorCode::PendingFork) << TEXT("Install cache waiting for fork");
 	}
-
-	TIoStatusOr<FOnDemandInstallCacheConfig> CacheConfig = Config::TryParseInstallCacheConfig(FCommandLine::Get());
-	if (CacheConfig.IsOk() == false)
-	{
-		return CacheConfig.Status();
-	}
-
-	FOnDemandInstallCacheConfig OnDemandInstallCacheConfig = CacheConfig.ConsumeValueOrDie();
 
 	// Check if we use ICS for IAD and update the RootDirectory accordingly
 	int32 SelectedCacheIndex = 0;

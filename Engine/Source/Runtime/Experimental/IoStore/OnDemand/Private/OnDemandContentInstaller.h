@@ -31,16 +31,10 @@ class FOnDemandIoStore;
 
 using FSharedOnDemandContainer = TSharedPtr<struct FOnDemandContainer, ESPMode::ThreadSafe>;
 
+using FEagerDefragChunkList = TOnDemandChunkInfoList<TInlineAllocator<64>>;
+
 namespace Private
 {
-
-////////////////////////////////////////////////////////////////////////////////
-struct FResolvedContainerChunks
-{
-	FSharedOnDemandContainer	Container;
-	TArray<int32>				EntryIndices;
-	uint64						TotalSize = 0;
-};
 
 ////////////////////////////////////////////////////////////////////////////////
 /** Returns true to continue visiting dependencies */
@@ -65,7 +59,7 @@ void ResolveChunksToInstall(
 	const TSet<FPackageId>& PackageIds,
 	bool bIncludeSoftReferences,
 	bool bIncludeOptionalBulkData,
-	TArray<FResolvedContainerChunks>& OutResolvedContainerChunks,
+	TArray<FOnDemandChunkInfoList>& OutResolvedContainerChunks,
 	TSet<FIoChunkId>& OutMissing);
 
 } // namespace Private
@@ -98,7 +92,7 @@ class FOnDemandContentInstaller
 			FOnDemandInstallCompleted					OnCompleted;
 			FOnDemandInstallProgressed					OnProgress;
 			FSharedInternalInstallRequest				Request;
-			TArray<Private::FResolvedContainerChunks>	ResolvedChunks;
+			TArray<FOnDemandChunkInfoList>				ResolvedChunks;
 			TArray<FChunkHttpRequestHandle>				HttpRequestHandles;
 			FOnDemandInstallProgress					Progress;
 			uint64										DownloadedChunkCount = 0;
@@ -238,8 +232,13 @@ class FOnDemandContentInstaller
 
 	using FRequestAllocator	= TSingleThreadedSlabAllocator<FRequest, 32>;
 
+	struct FEagerDefragChunks
+	{
+		TStaticArray<TArray<FEagerDefragChunkList>, EOnDemandInstallCasType::Count> CandidateChunks;
+	};
+
 public:
-									FOnDemandContentInstaller(FOnDemandIoStore& IoStore);
+									FOnDemandContentInstaller(FOnDemandIoStore& IoStore, const FOnDemandInstallCacheConfig& CacheConfig);
 									~FOnDemandContentInstaller();
 
 	FSharedInternalInstallRequest	EnqueueInstallRequest(
@@ -259,7 +258,12 @@ private:
 	bool							CanExecuteRequest(FRequest& Request) const;
 	void							TryExecuteNextRequest();
 	void							ExecuteRequest(FRequest& Request);
-	void							PinCachedChunks(FRequest::FInstall& InstallRequest, TFunctionRef<void(int32, int32, bool)> OnChunkFound) const;
+	void							PinCachedChunks(
+										FRequest::FInstall& InstallRequest, 
+										TFunctionRef<void(int32, int32, bool)> OnChunkFound,
+										FEagerDefragChunks* OutEagerDefragChunks = nullptr) const;
+	void							EagerDefrag(const FEagerDefragChunks& EagerDefragChunks) const;
+	bool							IsEagerDefragRequired(const FEagerDefragChunks& EagerDefragChunks) const;
 	void							ProcessInstallRequest(FRequest& Request);
 	void							ExecuteInstallRequest(FRequest& Request);
 	void							ExecutePurgeRequest(FRequest& Request);
@@ -294,7 +298,14 @@ private:
 	// requests for the same iochunk but only one of them should be active with the remainder
 	// waiting on final callbacks after being cancelled. See FChunkDownloadRequest.
 	TMultiMap<FOnDemandChunkHash, FChunkDownloadRequest> PendingChunkDownloads;
-	const bool						bMMapCasEnabled{false};
+
+	struct FCasData
+	{
+		bool bEnabled = false;
+		bool bEagerDefragEnabled = false;
+	};
+	TStaticArray<FCasData, EOnDemandInstallCasType::Count> CasData;
+
 	std::atomic_bool				bShuttingDown{false};
 };
 

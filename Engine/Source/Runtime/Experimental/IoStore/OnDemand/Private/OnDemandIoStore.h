@@ -32,6 +32,7 @@ namespace UE::IoStore
 
 class FOnDemandDebugCommands;
 class FOnDemandContentInstaller;
+struct FOnDemandInstallCacheConfig;
 enum class ELogOnDemandCacheUsage : uint8;
 
 using FSharedPackageStoreBackend	= TSharedPtr<class IOnDemandPackageStoreBackend>;
@@ -235,6 +236,7 @@ struct FOnDemandChunkInfo
 												: SharedContainer(MoveTemp(Other.SharedContainer))
 												, Entry(Other.Entry) { }
 
+	const									FIoHash& Hash() const { return Entry.Hash; }
 	const FOnDemandChunkHash&				Hash() const { return Entry.Hash; }
 	const FIoHash&							PartitionHash() const { return SharedContainer->PartitionEntries[Entry.PartitionIndex].Hash; }
 	uint32									PartitionOffset() const { return Entry.PartitionOffset; }
@@ -258,18 +260,34 @@ struct FOnDemandChunkInfo
 
 	static const FOnDemandChunkEntry		NullEntry;
 
-private:
-	friend class FOnDemandIoStore;
-	friend class FOnDemandContentInstaller;
-
-	FOnDemandChunkInfo(FSharedOnDemandContainer InContainer, const FOnDemandChunkEntry& InEntry)
+	explicit FOnDemandChunkInfo(FSharedOnDemandContainer InContainer, const FOnDemandChunkEntry& InEntry = FOnDemandChunkInfo::NullEntry)
 		: SharedContainer(InContainer)
 		, Entry(InEntry)
-	{ }
+	{
+		check(
+			(&Entry == &NullEntry) || (
+				(SharedContainer != nullptr) &&
+				(SharedContainer->ChunkEntries.Num() > 0) &&
+				(&Entry >= SharedContainer->ChunkEntries.GetData()) && 
+				(&Entry <= &SharedContainer->ChunkEntries.Last())
+			)
+		);
+	}
 
 	FSharedOnDemandContainer	SharedContainer;
 	const FOnDemandChunkEntry&	Entry = NullEntry;
 };
+
+const FIoChunkId& FOnDemandChunkInfo::Id() const
+{
+	if (&Entry == &NullEntry)
+	{
+		return FIoChunkId::InvalidChunkId;
+	}
+
+	const int32 Index = IntCastChecked<int32>(&Entry - SharedContainer->ChunkEntries.GetData());
+	return SharedContainer->ChunkIds[Index];
+}
 
 TConstArrayView<uint32> FOnDemandChunkInfo::Blocks() const
 {
@@ -304,6 +322,122 @@ FOnDemandChunkInfo FOnDemandChunkInfo::Find(FSharedOnDemandContainer Container, 
 
 	return FOnDemandChunkInfo();
 }
+
+///////////////////////////////////////////////////////////////////////////////
+struct FOnDemandChunkInfoListBase
+{
+											FOnDemandChunkInfoListBase() = default;
+											explicit FOnDemandChunkInfoListBase(FSharedOnDemandContainer InContainer)
+												: SharedContainer(MoveTemp(InContainer))
+											{}
+
+	const FIoHash&							Hash(int32 Index) const { return ChunkEntry(Index).Hash; }
+	const FIoChunkId&						Id(int32 Index) const { return SharedContainer->ChunkIds[Index]; }
+	uint32									RawSize(int32 Index) const { return ChunkEntry(Index).RawSize; }
+	uint32									EncodedSize(int32 Index) const { return ChunkEntry(Index).EncodedSize; }
+	uint32									DiskSize(int32 Index) const { return ChunkEntry(Index).GetDiskSize(); }
+	uint32									BlockSize() const { return SharedContainer->BlockSize(); }
+	FName									CompressionFormat() const { return SharedContainer->CompressionFormat; }
+	FMemoryView								EncryptionKey() const { return FMemoryView(SharedContainer->EncryptionKey.Key, FAES::FAESKey::KeySize); }
+	inline TConstArrayView<uint32>			Blocks(int32 Index) const;
+	inline TConstArrayView<FIoBlockHash>	BlockHashes(int32 Index) const;
+	FIoRelativeUrl							RelativeUrl() const { return SharedContainer->RelativeUrl; }
+	const FOnDemandChunkEntry&				ChunkEntry(int32 Index) const { return SharedContainer->ChunkEntries[Index]; }
+	inline const FIASHostGroup&				HostGroup() const;
+	FName									HostGroupName() const { return SharedContainer->HostGroupName; }
+
+	bool									IsValid() const { return SharedContainer.IsValid(); }
+	operator								bool() const { return IsValid(); }
+
+	FSharedOnDemandContainer				SharedContainer;
+};
+
+TConstArrayView<uint32> FOnDemandChunkInfoListBase::Blocks(int32 Index) const
+{
+	const FOnDemandChunkEntry& E = ChunkEntry(Index);
+	// When the chunk entry has a single compression block the block size is inlined into the block info as the first 4 bytes
+	return E.BlockInfo.Count() > 1
+		? TConstArrayView<uint32>(SharedContainer->BlockSizes.GetData() + E.BlockInfo.Offset(), E.BlockInfo.Count())
+		: TConstArrayView<uint32>(E.BlockInfo.Data(), 1);
+}
+
+TConstArrayView<FIoBlockHash> FOnDemandChunkInfoListBase::BlockHashes(int32 Index) const
+{
+	const FOnDemandChunkEntry& E = ChunkEntry(Index);
+	// When the chunk entry has a single compression block the block hash is inlined into the block info as the second 4 bytes
+	return SharedContainer->BlockHashes.IsEmpty()
+		? TConstArrayView<FIoBlockHash>()
+		: E.BlockInfo.Count() > 1
+			? TConstArrayView<FIoBlockHash>(SharedContainer->BlockHashes.GetData() + E.BlockInfo.Offset(), E.BlockInfo.Count())
+			: TConstArrayView<uint32>(E.BlockInfo.Data() + 1, 1);
+}
+
+const FIASHostGroup& FOnDemandChunkInfoListBase::HostGroup() const
+{
+	return SharedContainer->HostGroup;
+}
+
+template<typename Allocator /*= FDefaultAllocator*/>
+struct TOnDemandChunkInfoList : public FOnDemandChunkInfoListBase
+{
+	TOnDemandChunkInfoList() = default;
+	template<typename OtherAllocator>
+	TOnDemandChunkInfoList(const TOnDemandChunkInfoList<OtherAllocator>& Other)
+		: FOnDemandChunkInfoListBase(Other.SharedContainer)
+		, Indices(Other.Indices) 
+	{}
+	TOnDemandChunkInfoList(TOnDemandChunkInfoList&& Other)
+		: FOnDemandChunkInfoListBase(MoveTemp(Other.SharedContainer))
+		, Indices(MoveTemp(Other.Indices)) 
+	{}
+
+	explicit TOnDemandChunkInfoList(FSharedOnDemandContainer InContainer)
+		: FOnDemandChunkInfoListBase(MoveTemp(InContainer))
+	{}
+
+	template<typename OtherAllocator>
+	explicit TOnDemandChunkInfoList(FSharedOnDemandContainer InContainer, const TArray<int32, OtherAllocator>& InIndices)
+		: FOnDemandChunkInfoListBase(MoveTemp(InContainer))
+		, Indices(InIndices)
+	{}
+
+	template<typename OtherAllocator>
+	explicit TOnDemandChunkInfoList(FSharedOnDemandContainer InContainer, TArray<int32, OtherAllocator>&& InIndices)
+		: FOnDemandChunkInfoListBase(MoveTemp(InContainer))
+		, Indices(MoveTemp(InIndices))
+	{}
+
+	inline uint64							TotalDiskSize() const
+	{
+		uint64 OutDiskSize = 0;
+		for (int32 Idx : Indices)
+		{
+			OutDiskSize += DiskSize(Idx);
+		}
+
+		return OutDiskSize;
+	}
+
+	inline static TOnDemandChunkInfoList	Find(FSharedOnDemandContainer Container, TConstArrayView<FIoChunkId> ChunkIds)
+	{
+		check(Container.IsValid());
+		TArray<int32, Allocator> FoundIndices;
+		FoundIndices.Reserve(ChunkIds.Num());
+		for (const FIoChunkId& ChunkId : ChunkIds)
+		{
+			if (const int32 EntryIndex = Container->FindChunkEntryIndex(ChunkId); EntryIndex != INDEX_NONE)
+			{
+				FoundIndices.Add(EntryIndex);
+			}
+		}
+		FoundIndices.Sort();
+		return TOnDemandChunkInfoList(MoveTemp(Container), MoveTemp(FoundIndices));
+	}
+
+	TArray<int32, Allocator>				Indices;
+};
+
+using FOnDemandChunkInfoList = TOnDemandChunkInfoList<FDefaultAllocator>;
 
 ///////////////////////////////////////////////////////////////////////////////
 /** Flush last access args. */
@@ -403,7 +537,7 @@ private:
 											const TArray<FPackageId>& PackageIds,
 											TSet<FSharedOnDemandContainer>& OutContainersForInstallation,
 											TSet<FPackageId>& OutPackageIdsToInstall) const;
-	FIoStatus							InitializeInstallCache();
+	FIoStatus							InitializeInstallCache(FOnDemandInstallCacheConfig& OnDemandInstallCacheConfig);
 	void								TryEnterTickLoop();
 	void								TickLoop();
 	bool								Tick();
