@@ -1745,9 +1745,8 @@ void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuil
 	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FUpdater_PreGPUSceneUpdate, FColor::Silver);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 
-	// Wait for InitHeaderDataTask (which depends on FreeBufferSpaceTask) to ensure
-	// InstancedHeaderDataIndices is fully up to date before iterating.
-	SceneData->TaskHandles[InitHeaderDataTask].Wait();
+	// Wait on dependent tasks before iterating InstancedHeaderDataIndices.
+	SceneData->TaskHandles[AllocBufferSpaceTask].Wait();
 
 	int32 NumCopies = 0;
 	for (int32 PersistentIndex : SceneData->InstancedHeaderDataIndices)
