@@ -23,6 +23,15 @@
 
 #define LOCTEXT_NAMESPACE "AssetDefinition_MetaHumanCharacter"
 
+namespace UE::MetaHuman
+{
+	static TAutoConsoleVariable<bool> CVarUseDefaultEditor(
+		TEXT("mh.Character.UseDefaultEditor"),
+		false,
+		TEXT("When true, opens MetaHuman Characters in the default details panel editor instead of the custom asset editor."),
+		ECVF_Default);
+}
+
 namespace MenuExtension_MetaHumanCharacter
 {
 	static void ExecuteRemoveTexturesAndRigs(const UContentBrowserAssetContextMenuContext* InCBContext)
@@ -258,6 +267,11 @@ UThumbnailInfo* UAssetDefinition_MetaHumanCharacter::LoadThumbnailInfo(const FAs
 
 EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAssetOpenArgs& InOpenArgs) const
 {
+	if (UE::MetaHuman::CVarUseDefaultEditor.GetValueOnGameThread())
+	{
+		return Super::OpenAssets(InOpenArgs);
+	}
+
 	const TArray<UMetaHumanCharacter*> LoadedCharacters = InOpenArgs.LoadObjects<UMetaHumanCharacter>();
 
 	const FText FailedToOpenCharacterBaseMessage = LOCTEXT("FailedToOpenCharacter", "Failed to open");
@@ -306,6 +320,39 @@ EAssetCommandResult UAssetDefinition_MetaHumanCharacter::OpenAssets(const FAsset
 
 					continue;
 				}
+			}
+		}
+
+		if (const TObjectPtr<UMetaHumanCollection> Collection = MetaHumanCharacter->GetInternalCollection())
+		{
+			if (!IsValid(Collection->GetPipeline()))
+			{
+				const FText NoPipelineTitle = LOCTEXT("NoPipelineDialogTitle", "No Pipeline set on MetaHuman Character");
+				const FText NoPipelineMessage = LOCTEXT("NoPipelineDialogMessage", "This MetaHuman Character does not have a Pipeline set on its Collection "
+																				   "which means it can't be loaded. \n"
+																				   "Would you like to reset it to the default Pipeline?");
+
+				FSuppressableWarningDialog::FSetupInfo SetupInfo(NoPipelineMessage, NoPipelineTitle, TEXT("MetaHumanCharacterSuppressNoPipeline"));
+				SetupInfo.ConfirmText = LOCTEXT("NoPipelineDialogConfirmText", "Yes");
+				SetupInfo.CancelText = LOCTEXT("NoPipelineDialogCancelText", "Cancel");
+
+				FSuppressableWarningDialog NoPipelineDialog{ SetupInfo };
+
+				const FSuppressableWarningDialog::EResult Result = NoPipelineDialog.ShowModal();
+				if (Result == FSuppressableWarningDialog::EResult::Cancel)
+				{
+					FMessageLog(UE::MetaHuman::MessageLogName)
+						.Error(FailedToOpenCharacterBaseMessage)
+						->AddToken(FUObjectToken::Create(MetaHumanCharacter))
+						->AddText(NoPipelineTitle);
+
+					bHasErrors = true;
+
+					continue;
+				}
+
+				MetaHumanCharacter->GetMutableInternalCollection()->SetDefaultPipeline();
+				MetaHumanCharacter->MarkPackageDirty();
 			}
 		}
 
