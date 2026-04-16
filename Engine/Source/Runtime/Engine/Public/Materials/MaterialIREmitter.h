@@ -807,7 +807,7 @@ public:
 	FValueRef ASin(FValueRef A) { return Operator(UO_ASin, A); }
 	FValueRef ASinh(FValueRef A) { return Operator(UO_ASinh, A); }
 	FValueRef ATan(FValueRef A) { return Operator(UO_ATan, A); }
-	FValueRef ATanh(FValueRef A) { return Operator(UO_ATan, A); }
+	FValueRef ATanh(FValueRef A) { return Operator(UO_ATanh, A); }
 	FValueRef Ceil(FValueRef A) { return Operator(UO_Ceil, A); }
 	FValueRef Cos(FValueRef A) { return Operator(UO_Cos, A); }
 	FValueRef Cosh(FValueRef A) { return Operator(UO_Cosh, A); }
