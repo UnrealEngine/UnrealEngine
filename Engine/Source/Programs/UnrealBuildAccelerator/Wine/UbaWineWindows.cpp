@@ -23,6 +23,7 @@ extern int UnixGetsockopt(int fd, int level, int optname, char* optval, int* opt
 extern int UnixSetsockopt(int fd, int level, int optname, char* optval, int optlen);
 extern int UnixGetTcpInfo(int fd, void* buf, int* len);
 //extern bool UnixGetTcpAutoTuning(int* outReadMin, int* outReadDefault, int* outReadMax, int* outWriteMin, int* outWriteDefault, int* outWriteMax);
+extern int UnixKillTcpHogs(unsigned short port);
 
 extern "C" INT WINAPI GetLinuxTcpInfo(SOCKET s, void* buf, INT* len)
 {
@@ -61,6 +62,11 @@ extern "C" bool WINAPI SetCongestionAlgorithm(SOCKET s, char* value, int valuele
 extern "C" bool WINAPI GetTcpAutoTuning(int* outReadMin, int* outReadDefault, int* outReadMax, int* outWriteMin, int* outWriteDefault, int* outWriteMax)
 {
 	return false;//UnixGetTcpAutoTuning(outReadMin, outReadDefault, outReadMax, outWriteMin, outWriteDefault, outWriteMax);
+}
+
+extern "C" bool WINAPI KillTcpHogs(unsigned short port)
+{
+	return UnixKillTcpHogs(port) == 0;
 }
 
 extern "C" uba::Socket WINAPI SocketCreate(int family, int type, int protocol)
