@@ -369,6 +369,15 @@ bool UPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 
 			// TODO: Will trigger multiple times for the paired axis key. Not desirable.
 			TestEventEdges(PairedKeyState, PairedKeyState.Value.Size());
+
+			PairedKeyState.bWasJustFlushed = false;
+		}
+
+		// Clear the flushed flag now that we've received a real OS event for this key.
+		// This mirrors the same clear in the non-analog path (see below).
+		{
+			FKeyState& KeyState = KeyStateMap.FindChecked(Params.Key);
+			KeyState.bWasJustFlushed = false;
 		}
 
 	#if !UE_BUILD_SHIPPING
