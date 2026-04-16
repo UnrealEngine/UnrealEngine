@@ -29,6 +29,7 @@ namespace uba
 	void PopulateVfs(BinaryReader& vfsReader);
 	bool IsVfsEnabled();
 	bool DevirtualizePath(StringBufferBase& path);
+	tchar DevirtualizeDrive(tchar drive);
 	bool VirtualizePath(StringBufferBase& path);
 	void LogHeader(StringView cmdLine);
 	void LogVfsInfo();
@@ -158,6 +159,10 @@ namespace uba
 		TimerScope ts(g_stats.timerName); \
 		BinaryWriter writer(ProcessCommunication_Write); \
 		writer.WriteByte(MessageType_##messageName);
+
+	#define RPC_MESSAGE_END \
+		ts.Leave(); \
+		pcs.Leave();
 
 	// Dummy code
 	enum LogEntryType : u8 { LogEntryType_Error = 0, LogEntryType_Warning = 1, };

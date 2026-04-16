@@ -169,6 +169,15 @@ int wmain(int argc, wchar_t* argv[])
 		}
 
 		{
+#ifdef _DEBUG
+			if (CreateDirectoryW(L"c:\\", NULL))
+				return LogError(L"Should fail to create root dir");
+			if (GetLastError() != ERROR_ALREADY_EXISTS)
+				return LogError(L"Expected ERROR_ALREADY_EXISTS for root dir");
+			if (CreateDirectoryW(L"a:\\", NULL))
+				return LogError(L"Should fail to create root dir");
+#endif
+
 			if (!CreateDirectoryW(L"DirA", NULL))
 				return LogError(L"Failed to create directory");
 			if (CreateDirectoryW(L"DirA", NULL))
@@ -176,6 +185,16 @@ int wmain(int argc, wchar_t* argv[])
 
 			if (GetFileAttributesW(L"DirA") == 0)
 				return LogError(L"Failed to get attributes of directory DirA");
+
+			if (WriteTestFile("", 0, L"DirA\\File"))
+				return -1;
+
+			if (RemoveDirectoryW(L"DirA"))
+				return LogError(L"Should not succeed in removing directory with files in it");
+			if (GetLastError() != ERROR_DIR_NOT_EMPTY)
+				return LogError(L"Wrong last error code");
+			if (!DeleteFileW(L"DirA\\File"))
+				return LogError(L"Failed to delete file");
 
 			if (!RemoveDirectoryW(L"DirA"))
 				return LogError(L"Failed to remove directory");

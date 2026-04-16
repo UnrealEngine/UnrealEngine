@@ -221,67 +221,59 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 {
 	DETOURED_CALL(CreateDirectoryW);
 
-	StringBuffer<> pathName;
-	FixPath(pathName, lpPathName);
+	StringBuffer<> dirPath;
+	FixPath(dirPath, lpPathName);
 
-	StringBuffer<> lowerName(pathName);
-
-	if (IsTrackingInput() && pathName.EndsWith(TCV("__pycache__"))) // If we are populating cache we need to make sure not to use pycache
+	if (IsTrackingInput() && dirPath.EndsWith(TCV("__pycache__"))) // If we are populating cache we need to make sure not to use pycache
 	{
 		SetLastError(ERROR_ACCESS_DENIED);
+		DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"(NOPYCACHE) %s -> %s (ERROR_ACCESS_DENIED)", dirPath.data, ToString(false));
 		return false;
 	}
 
-	if (pathName.StartsWith(g_systemTemp.data))
-	{
-		SuppressCreateFileDetourScope s;
-		BOOL res = True_CreateDirectoryW(lpPathName, lpSecurityAttributes);
-		DEBUG_LOG_TRUE(L"CreateDirectoryW", L"%ls -> %ls", lpPathName, ToString(res));
-
-		// Some applications (icx.exe) creates directory where outputfiles are.. so we need to create an entry with '$' (directory) in the mapping table
-		if (res && g_allowOutputFiles && g_rules->IsOutputFile(pathName, g_systemTemp))
-		{
-			SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lookupLock);
-			auto insres = g_mappedFileTable.m_lookup.try_emplace(ToStringKey(lowerName.MakeLower()));
-			FileInfo& info = insres.first->second;
-			info.originalName = g_memoryBlock.Strdup(pathName).data;
-			info.name = TC("$");
-		}
-		return res;
-	}
-
-	DevirtualizePath(pathName);
+	DevirtualizePath(dirPath);
 	
-	lowerName.MakeLower();
-	StringKey pathNameKey = ToStringKey(lowerName);
-
-	bool checkIfDir = true;
-	DirectoryTable::Exists exists = g_directoryTable.EntryExists(pathNameKey, lowerName, checkIfDir, nullptr);
-	if (exists == DirectoryTable::Exists_Yes)
+	bool checkDir = false;
+	if (dirPath.count == 3 && dirPath[2] == PathSeparator) // Root
 	{
-		SetLastError(ERROR_ALREADY_EXISTS);
-		DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"(DIRTABLE) %ls -> %ls (%u)", pathName.data, ToString(false), ERROR_ALREADY_EXISTS);
-		return false;
+		dirPath.Resize(2);
+		checkDir = true;
 	}
 
-	DirTableSize directoryTableSize;
-	BOOL res;
-	u32 errorCode = 0;
-	{
-		RPC_MESSAGE(CreateDirectory, createFile)
-		writer.WriteStringKey(pathNameKey);
-		writer.WriteString(pathName);
-		BinaryReader reader = writer.Flush();
-		res = reader.ReadBool();
-		errorCode = reader.ReadU32();
-		directoryTableSize = FromU64(reader.ReadU64());
-	}
+	auto runError = [&](u32 error, const tchar* errorStr)
+		{
+			SetLastError(error);
+			DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"%s -> %s (%s)", dirPath.data, ToString(false), errorStr);
+			return false;
+		};
+
+	StringKey dirPathKey = ToStringKeyLower(dirPath);
+
+	DirTableOffset dirTableOffset;
+	if (Rpc_GetEntryOffset(dirTableOffset, dirPathKey, dirPath, checkDir))
+		return runError(ERROR_ALREADY_EXISTS, TC("ERROR_ALREADY_EXISTS"));
+
+	const tchar* lastSeparator = dirPath.Last(PathSeparator);
+	if (!lastSeparator)
+		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND"));
+
+	StringView parentDirPath(dirPath.data, u32(lastSeparator - dirPath.data));
+	if (!Rpc_GetEntryOffset(dirTableOffset, ToStringKeyLower(parentDirPath), parentDirPath, true))
+		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND"));
+
+	// This should be a guaranteed create
+	RPC_MESSAGE(CreateDirectory, createFile)
+	writer.WriteStringKey(dirPathKey);
+	writer.WriteString(dirPath);
+	BinaryReader reader = writer.Flush();
+	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+	RPC_MESSAGE_END
 
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);
 
-	SetLastError(errorCode);
-	DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"%ls -> %ls (%u)", pathName.data, ToString(res), errorCode);
-	return res;
+	SetLastError(ERROR_SUCCESS);
+	DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"%s -> %s", dirPath.data, ToString(true));
+	return true;
 }
 
 #if DETOURED_INCLUDE_DEBUG
@@ -296,38 +288,62 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 	t_calledRemoveDirectoryW = true;
 	#endif
 
-	StringBuffer<> pathName;
-	FixPath(pathName, lpPathName);
+	StringBuffer<> dirPath;
+	FixPath(dirPath, lpPathName);
+	DevirtualizePath(dirPath);
 
-	if (pathName.StartsWith(g_systemTemp.data))
+	StringKey dirPathKey = ToStringKeyLower(dirPath);
+
+	DirTableOffset dirTableOffset;
+	if (!Rpc_GetEntryOffset(dirTableOffset, dirPathKey, dirPath, true))
 	{
-		DEBUG_LOG_TRUE(L"RemoveDirectoryW", L"(NODETOUR) %ls", lpPathName);
-		SuppressCreateFileDetourScope s; // TODO: Revisit this.. will not work remotely
-		return True_RemoveDirectoryW(lpPathName);
+		SetLastError(ERROR_FILE_NOT_FOUND);
+		DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_FILE_NOT_FOUND)", dirPath.data, ToString(false));
+		return false;
 	}
 
-	DevirtualizePath(pathName);
-
-	DirTableSize directoryTableSize;
-	BOOL res;
-	u32 errorCode = 0;
-	StringKey pathNameKey = ToStringKeyLower(pathName);
-
+	DirectoryTable::EntryInformation info;
+	g_directoryTable.GetEntryInformation(info, dirTableOffset);
+	if (!IsDirectory(info.attributes))
 	{
-		RPC_MESSAGE(RemoveDirectory, deleteFile)
-		writer.WriteStringKey(pathNameKey);
-		writer.WriteString(pathName);
-		BinaryReader reader = writer.Flush();
-		res = reader.ReadBool();
-		errorCode = reader.ReadU32();
-		directoryTableSize = FromU64(reader.ReadU64());
+		SetLastError(ERROR_DIRECTORY);
+		DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_DIRECTORY)", dirPath.data, ToString(false));
+		return false;
 	}
+
+	auto findIt = g_directoryTable.m_lookup.find(dirPathKey);
+	UBA_ASSERT(findIt != g_directoryTable.m_lookup.end());
+	auto& dir = findIt->second;
+	if (!g_directoryTable.IsDirectoryUpToDate(dir))
+	{
+		StringBuffer<> dirPathLower(dirPath);
+		dirPathLower.MakeLower();
+		DirHash hash(dirPathLower);
+		g_directoryTable.PopulateDirectory(hash.open, dir);
+	}
+
+	for (auto& f : dir.files)
+	{
+		if (g_directoryTable.GetAttributes(f.second) == 0)
+			continue;
+
+		SetLastError(ERROR_DIR_NOT_EMPTY);
+		DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_DIR_NOT_EMPTY)", dirPath.data, ToString(false));
+		return false;
+	}
+
+	RPC_MESSAGE(RemoveDirectory, deleteFile)
+	writer.WriteStringKey(dirPathKey);
+	writer.WriteString(dirPath);
+	BinaryReader reader = writer.Flush();
+	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+	RPC_MESSAGE_END
 
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);
 
-	SetLastError(errorCode);
-	DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%ls -> %ls (%u)", pathName.data, ToString(res), errorCode);
-	return res;
+	SetLastError(ERROR_SUCCESS);
+	DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s", dirPath.data, ToString(true));
+	return true;
 }
 
 BOOL Detoured_LockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffsetHigh, DWORD nNumberOfBytesToLockLow, DWORD nNumberOfBytesToLockHigh)
@@ -536,6 +552,16 @@ BOOL Detoured_GetVolumeInformationByHandleW(HANDLE hFile, LPWSTR lpVolumeNameBuf
 BOOL Detoured_GetVolumeInformationW(LPCWSTR lpRootPathName, LPWSTR lpVolumeNameBuffer, DWORD nVolumeNameSize, LPDWORD lpVolumeSerialNumber, LPDWORD lpMaximumComponentLength, LPDWORD lpFileSystemFlags, LPWSTR lpFileSystemNameBuffer, DWORD nFileSystemNameSize)
 {
 	DETOURED_CALL(GetVolumeInformationW);
+
+	tchar buffer[128];
+	if (IsVfsEnabled() && lpRootPathName)
+	{
+		UBA_ASSERT(lpRootPathName[1] == ':');
+		TStrcpy_s(buffer, sizeof_array(buffer), lpRootPathName);
+		buffer[0] = DevirtualizeDrive(buffer[0]);
+		lpRootPathName = buffer;
+	}
+
 	if (g_runningRemote)
 	{
 		if (lpVolumeSerialNumber)
@@ -795,6 +821,7 @@ BOOL Detoured_SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes)
 		return true;
 	}
 
+	// TODO: This should be tracked in overlay instead and applied afterwards
 	if (g_runningRemote && !fixedFile.StartsWith(g_systemTemp))
 	{
 		StringKey fileNameKey = ToStringKeyLower(fixedFile);
@@ -1140,30 +1167,40 @@ BOOL Detoured_GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE *p
 
 BOOL Shared_CopyFileExW(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, LPBOOL pbCancel, DWORD dwCopyFlags)
 {
-	StringBuffer<> fromName;
-	FixPath(fromName, lpExistingFileName);
-	DevirtualizePath(fromName);
-	StringKey fromKey = ToStringKeyLower(fromName);
+	StringBuffer<> fromPath;
+	FixPath(fromPath, lpExistingFileName);
+	DevirtualizePath(fromPath);
+	StringKey fromKey = ToStringKeyLower(fromPath);
 
-	StringBuffer<> toName;
-	FixPath(toName, lpNewFileName);
-	DevirtualizePath(toName);
-	StringKey toKey = ToStringKeyLower(toName);
+	DirTableOffset dirTableOffset;
+	if (!Rpc_GetEntryOffset(dirTableOffset, fromKey, fromPath, false))
+	{
+		SetLastError(ERROR_FILE_NOT_FOUND);
+		return false;
+	}
 
-	StringBuffer<> newFromName;
-	StringBuffer<> newToName;
+	DirectoryTable::EntryInformation info;
+	g_directoryTable.GetEntryInformation(info, dirTableOffset);
+
+	StringBuffer<> toPath;
+	FixPath(toPath, lpNewFileName);
+	DevirtualizePath(toPath);
+	StringKey toKey = ToStringKeyLower(toPath);
+
+	StringBuffer<> newFromPath;
+	StringBuffer<> newToPath;
 	u32 closeId;
 	u32 lastError;
 	DirTableSize directoryTableSize;
 	{
 		RPC_MESSAGE(CopyFile, copyFile)
 		writer.WriteStringKey(fromKey);
-		writer.WriteString(fromName);
+		writer.WriteString(fromPath);
 		writer.WriteStringKey(toKey);
-		writer.WriteString(toName);
+		writer.WriteString(toPath);
 		BinaryReader reader = writer.Flush();
-		reader.ReadString(newFromName);
-		reader.ReadString(newToName);
+		reader.ReadString(newFromPath);
+		reader.ReadString(newToPath);
 		closeId = reader.ReadU32();
 		lastError = reader.ReadU32();
 		directoryTableSize = FromU64(reader.ReadU64());
@@ -1180,28 +1217,28 @@ BOOL Shared_CopyFileExW(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR l
 
 	// TODO: This copy should probably be moved to session process instead.. to handle failing to copy better
 
-	bool keepToFileInMemory = g_allowKeepFilesInMemory && g_rules->KeepInMemory(newToName, g_systemTemp, g_runningRemote, true);
+	bool keepToFileInMemory = g_allowKeepFilesInMemory && g_rules->KeepInMemory(newToPath, g_systemTemp, g_runningRemote, true);
 
 	bool res;
 	if (keepToFileInMemory)
 	{
-		UBA_ASSERTF(false, TC("%s copying to memory file is not implemented (Used by link.exe -PGOOptimize). Either change application rules or implement code path (Destination file: %s)"), func, newToName.data);
+		UBA_ASSERTF(false, TC("%s copying to memory file is not implemented (Used by link.exe -PGOOptimize). Either change application rules or implement code path (Destination file: %s)"), func, newToPath.data);
 		SetLastError(ERROR_IO_DEVICE);
 		return false;
 	}
 	else
 	{
 		SuppressCreateFileDetourScope cfs;
-		res = True_CopyFileExW(newFromName.data, newToName.data, lpProgressRoutine, lpData, pbCancel, dwCopyFlags);
+		res = True_CopyFileExW(newFromPath.data, newToPath.data, lpProgressRoutine, lpData, pbCancel, dwCopyFlags);
 	}
-	DEBUG_LOG_TRUE(func, L"%ls to %ls flags: %u (%ls to %ls) -> %ls", lpExistingFileName, lpNewFileName, dwCopyFlags, newFromName.data, newToName.data, ToString(res));
+	DEBUG_LOG_TRUE(func, L"%ls to %ls flags: %u (%ls to %ls) -> %ls", lpExistingFileName, lpNewFileName, dwCopyFlags, newFromPath.data, newToPath.data, ToString(res));
 
 	// We need to report the new file that has been added (and we must do it _after_ it has been copied
 	if (!closeId)
 		return res;
 
 	bool deleteOnClose = res == false; // If failing to copy we set deleteOnClose
-	Rpc_UpdateCloseHandle(newToName.data, closeId, deleteOnClose, L"", {}, 0, true);
+	Rpc_UpdateCloseHandle(newToPath.data, closeId, deleteOnClose, L"", {}, info.size, info.lastWrite, info.attributes, true);
 
 	return res;
 }
@@ -1259,7 +1296,7 @@ BOOL Detoured_CreateHardLinkW(LPCWSTR lpFileName, LPCWSTR lpExistingFileName, LP
 
 	// We need to report the new file that has been added (and we must do it _after_ it has been copied
 	if (closeId)
-		Rpc_UpdateCloseHandle(newToName.data, closeId, false, L"", {}, 0, true);
+		Rpc_UpdateCloseHandle(newToName.data, closeId, false, L"", {}, 0, 0, 0, true);
 
 	return res;
 }
@@ -1286,22 +1323,16 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 
 	StringBuffer<> fixedName;
 	FixPath(fixedName, dosName);
-
 	DevirtualizePath(fixedName);
 
-	StringBuffer<> fixedNameLower(fixedName);
-	fixedNameLower.MakeLower();
+	StringKey fileNameKey = ToStringKeyLower(fixedName);
 
-	StringKey fileNameKey = ToStringKey(fixedNameLower);
-
-	if (!fixedName.StartsWith(g_systemTemp))
+	DirTableOffset dirTableOffset;
+	if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fixedName, false))
 	{
-		DirTableOffset dirTableOffset;
-		if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fixedName, false))
-		{
-			SetLastError(ERROR_FILE_NOT_FOUND);
-			return false;
-		}
+		DEBUG_LOG_DETOURED(L"DeleteFileW", L"(%ls) -> Error (ERROR_FILE_NOT_FOUND)", lpFileName);
+		SetLastError(ERROR_FILE_NOT_FOUND);
+		return false;
 	}
 
 	DirTableSize directoryTableSize;
@@ -1342,7 +1373,16 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 
 	StringKey sourceKey = ToStringKeyLower(source);
 
-#if 0 // This path needs to be revisited... [hka] I can't figure out how to hit this... but KeepInMemory should not be used outside of NtCreateFile anymore
+	DirTableOffset dirTableOffset;
+	if (!Rpc_GetEntryOffset(dirTableOffset, sourceKey, source, false))
+	{
+		SetLastError(ERROR_FILE_NOT_FOUND);
+		return false;
+	}
+	DirectoryTable::EntryInformation info;
+	g_directoryTable.GetEntryInformation(info, dirTableOffset);
+
+	#if 0 // This path needs to be revisited... [hka] I can't figure out how to hit this... but KeepInMemory should not be used outside of NtCreateFile anymore
 	if (KeepInMemory(source, false))
 	{
 		UBA_ASSERT(false);
@@ -1416,6 +1456,9 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 		RPC_MESSAGE(MoveFile, moveFile)
 		writer.WriteStringKey(sourceKey);
 		writer.WriteString(source);
+		writer.WriteU64(info.size);
+		writer.WriteU64(info.lastWrite);
+		writer.WriteU32(info.attributes);
 		writer.WriteStringKey(destKey);
 		writer.WriteString(dest);
 		writer.WriteU32(dwFlags);
@@ -1529,7 +1572,8 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 	FixPath(lowerName, lpFileName);
 	DevirtualizePath(lowerName);
 
-	if (lowerName.StartsWith(g_systemTemp.data) || lowerName.StartsWith(g_systemRoot.data))
+	//if (lowerName.StartsWith(g_systemTemp.data) || lowerName.StartsWith(g_systemRoot.data))
+	if (g_systemRoot.count && lowerName.StartsWith(g_systemRoot.data))
 		return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);
 
 	lowerName.MakeLower();
@@ -1568,7 +1612,7 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 			Rpc_UpdateDirectory(hash.key, buf, bufChars, false);
 	}
 	bool exists = false;
-	if (dir.latestOffset != InvalidTableOffset)
+	if (dir.latestOffset != InvalidTableOffset || dir.latestOverlayOffset != InvalidTableOffset)
 	{
 		DirTableOffset entryOffset;
 		g_directoryTable.GetLatestOffset(entryOffset, dir);
@@ -1592,8 +1636,8 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 
 	if (!exists)
 	{
-		if (g_systemTemp.StartsWith(lowerName.data)) // TODO: This is a big hack. We should make sure the uba system temp folder is virtualized and is always some root path that never can collide with the host file system
-			return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);
+		//if (g_systemTemp.StartsWith(lowerName.data)) // TODO: This is a big hack. We should make sure the uba system temp folder is virtualized and is always some root path that never can collide with the host file system
+		//	return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);
 
 		DEBUG_LOG_DETOURED(funcName, L"(%ls) -> NotFound", lpFileName);
 		SetLastError(ERROR_FILE_NOT_FOUND);
@@ -1636,8 +1680,8 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 		if (!Shared_GetNextFile(data, *listHandle))
 		{
 			delete listHandle;
-			if (g_systemTemp.StartsWith(lowerName.data)) // TODO: This is a big hack. We should make sure the uba system temp folder is virtualized and is always some root path that never can collide with the host file system
-				return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);
+			//if (g_systemTemp.StartsWith(lowerName.data)) // TODO: This is a big hack. We should make sure the uba system temp folder is virtualized and is always some root path that never can collide with the host file system
+			//	return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);
 			DEBUG_LOG_DETOURED(funcName, L"(%ls) -> NotFound(2)", lpFileName);
 			return INVALID_HANDLE_VALUE;
 		}
@@ -2514,7 +2558,7 @@ DWORD Detoured_SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtensi
 	}
 
 	DWORD res = True_SearchPathW(lpPath, lpFileName, lpExtension, nBufferLength, lpBuffer, lpFilePart);
-	if (res && IsVfsEnabled() && !StartsWith(lpBuffer, g_systemRoot.data))
+	if (res && IsVfsEnabled() && (!g_systemRoot.count || !StartsWith(lpBuffer, g_systemRoot.data)))
 	{
 		UBA_ASSERT(res < nBufferLength);
 		StringBuffer<> temp(lpBuffer);
@@ -2779,7 +2823,10 @@ BOOL Detoured_SetStdHandle(DWORD nStdHandle, HANDLE hHandle)
 	DETOURED_CALL(SetStdHandle);
 
 	if (g_isDetachedProcess)
+	{
+		DEBUG_LOG_DETOURED(L"SetStdHandle", L"(SKIPPED!) %s %llu -> Success", StdToString(nStdHandle), u64(hHandle));
 		return true;
+	}
 
 	if (nStdHandle == STD_OUTPUT_HANDLE)
 		g_stdHandle[1] = (hHandle != g_nullFile && GetFileType(hHandle) == FILE_TYPE_CHAR) ? hHandle : 0;
@@ -2797,11 +2844,11 @@ BOOL Detoured_SetStdHandle(DWORD nStdHandle, HANDLE hHandle)
 		trueHandle = dh.trueHandle;
 		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
 	}
-	DEBUG_LOG_TRUE(L"SetStdHandle", L"%u -> %llu", nStdHandle, u64(trueHandle));
-
 	g_setStdHandleCalled = true;
 
-	return True_SetStdHandle(nStdHandle, trueHandle);
+	auto res = True_SetStdHandle(nStdHandle, trueHandle);
+	DEBUG_LOG_TRUE(L"SetStdHandle", L"%s %llu -> %s", StdToString(nStdHandle), u64(trueHandle), ToString(res));
+	return res;
 }
 
 
@@ -2901,6 +2948,21 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		testName = originalCmd;
 	}
 
+	// Don't know if this is sufficient. But we can't have child processes inherit detoured handles and maybe this detouring has to happen further down the stack
+	// TODO: Maybe not modify lpStartupInfo directly
+	if (lpStartupInfo->cbReserved2)
+	{
+		BYTE* p = lpStartupInfo->lpReserved2;
+		DWORD count = *(DWORD*)p;
+		BYTE*   flags   = p + sizeof(DWORD);
+		HANDLE* handles = (HANDLE*)(flags + count);
+		for (DWORD i = 0; i < count; i++)
+		{
+			HANDLE h = handles[i];
+			if (h != INVALID_HANDLE_VALUE && isDetouredHandle(h))
+				handles[i] = asDetouredHandle(h).trueHandle;
+		}
+	}
 
 	// Debug binaries started when process crash... we don't want to detour these.
 	if (testName.Contains(L"winedbg") || testName.Contains(L"werfault.exe") || testName.Contains(L"vsjitdebugger.exe") || testName.Contains(L"crashpad_handler.exe"))
@@ -3007,6 +3069,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		}
 		Rpc_UpdateTables();
 
+		UBA_ASSERT(g_systemRoot.count);
 		StringBuffer<256> cmdExe;
 		cmdExe.Append(g_systemRoot).EnsureEndsWithSlash().Append(TCV("system32\\cmd.exe"));
 		SuppressDetourScope _;
@@ -3659,14 +3722,14 @@ BOOL Detoured_SetEndOfFile(HANDLE hFile)
 DWORD Detoured_GetFileAttributesA(LPCSTR lpFileName)
 {
 	// Is verified that both windows and wine are calling GetFileAttributesW
-	DEBUG_LOG_TRUE(L"GetFileAttributesA", L"");
+	DEBUG_LOG_TRUE(L"GetFileAttributesA", L"%S", lpFileName);
 	return True_GetFileAttributesA(lpFileName);
 }
 
 BOOL Detoured_GetFileAttributesExA(LPCSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation)
 {
 	DETOURED_CALL(GetFileAttributesExA);
-	DEBUG_LOG_TRUE(L"GetFileAttributesExA", L""); // Calls ExW on both windows and wine
+	DEBUG_LOG_TRUE(L"GetFileAttributesExA", L"%S", lpFileName); // Calls ExW on both windows and wine
 	return True_GetFileAttributesExA(lpFileName, fInfoLevelId, lpFileInformation);
 }
 
@@ -3972,6 +4035,15 @@ DWORD Detoured_GetTempPathW(DWORD nBufferLength, LPWSTR lpBuffer)
 	DEBUG_LOG_TRUE(L"GetTempPathW", L"%s -> %u", lpBuffer, res);
 	return res;
 }
+
+DWORD Detoured_GetTempPath2W(DWORD nBufferLength, LPWSTR lpBuffer)
+{
+	DETOURED_CALL(GetTempPathW);
+	DWORD res = True_GetTempPath2W(nBufferLength, lpBuffer);
+	DEBUG_LOG_TRUE(L"GetTempPath2W", L"%s -> %u", lpBuffer, res);
+	return res;
+}
+
 DWORD Detoured_ExpandEnvironmentStringsW(LPCWSTR lpSrc, LPWSTR lpDst, DWORD nSize)
 {
 	DETOURED_CALL(ExpandEnvironmentStringsW);
@@ -4351,8 +4423,26 @@ HMODULE Detoured_GetModuleHandleW(LPCWSTR lpModuleName)
 VOID Detoured_GetStartupInfoW(LPSTARTUPINFOW lpStartupInfo)
 {
 	DETOURED_CALL(GetStartupInfoW);
-	DEBUG_LOG_TRUE(L"GetStartupInfoW", L"");
 	True_GetStartupInfoW(lpStartupInfo);
+	DEBUG_LOG_TRUE(L"GetStartupInfoW", L"stdout: %llu", u64(lpStartupInfo->hStdOutput));
+	
+	if (lpStartupInfo->cbReserved2 && lpStartupInfo->lpReserved2)
+	{
+		BYTE* p = lpStartupInfo->lpReserved2;
+		DWORD count = *(DWORD*)p;
+		BYTE*   flags   = p + sizeof(DWORD);
+		HANDLE* handles = (HANDLE*)(flags + count);  // may be unaligned, but x64 handles it
+
+		for (DWORD i = 0; i < count; i++)
+		{
+			HANDLE h = handles[i];
+			if (h == INVALID_HANDLE_VALUE)
+				continue;
+			UBA_ASSERT(!isDetouredHandle(h)); // Detoured handles can't be inherited. This is not good
+			// flags[i] bits: FOPEN=0x01, FTEXT=0x80, FPIPE=0x08, FDEV=0x40, etc.
+			// do something with h and flags[i]
+		}
+	}
 }
 
 VOID Detoured_GetSystemTimeAsFileTime(LPFILETIME lpSystemTimeAsFileTime)

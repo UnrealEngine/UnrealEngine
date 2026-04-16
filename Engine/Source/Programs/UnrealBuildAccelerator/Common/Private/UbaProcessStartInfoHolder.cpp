@@ -61,20 +61,31 @@ namespace uba
 				StringView view(arg, argLen);
 				requiresShell |= argLen == 1 && (*arg == '<' || *arg == '>' || *arg == '|' || *arg == ';');
 				requiresShell |= argLen == 2 && (view.Equals(TCV("&&")) || view.Equals(TCV("||")));
+				// Backslash-escaped glob metacharacters (e.g. \* \? \[) mean the command
+				// relies on the shell to strip the escape. Only these three are needed —
+				// avoiding a broad check that would trigger on \\n in Python -c strings etc.
+				if (!requiresShell)
+					for (u32 i = 0; i + 1 < argLen; ++i)
+						if (arg[i] == TC('\\') && (arg[i+1] == TC('*') || arg[i+1] == TC('?') || arg[i+1] == TC('[')))
+							{ requiresShell = true; break; }
 			});
 		}
 
 		if (requiresShell)
 		{
-			// Build /bin/sh -c "escaped_command" — escape \ and " inside the outer double-quotes
+			// Build /bin/sh -c "escaped_command" — only escape " inside the outer double-quotes.
+			// Backslashes must NOT be doubled: ninja commands already use \\n etc. to represent
+			// shell-level escapes, and the shell halves them when processing the double-quoted
+			// string. Doubling again would corrupt e.g. '\\n' (→ '\n' newline in Python) into
+			// '\\\\n' (→ '\\n' literal backslash+n in Python). Real ninja passes the raw
+			// command as argv[2] directly, achieving the same single-level shell processing.
 			TString fullCmd = applicationStr + TC(" ") + argumentsStr;
 			TString wrapped = TC("-c \"");
 			wrapped.reserve(fullCmd.size() + 8);
 			for (tchar c : fullCmd)
 			{
-				if      (c == TC('\\')) wrapped += TC("\\\\");
-				else if (c == TC('"'))  wrapped += TC("\\\"");
-				else                    wrapped += c;
+				if (c == TC('"')) wrapped += TC("\\\"");
+				else              wrapped += c;
 			}
 			wrapped += TC('"');
 			argumentsStr = std::move(wrapped);

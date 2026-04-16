@@ -23,12 +23,24 @@ int LogError(const char* format, ...)
 {
 	va_list args;
 	va_start(args, format);
-	char buffer[1024];
-	snprintf(buffer, 1024, format, args);
+	char buffer[2048];
+	vsnprintf(buffer, 2048, format, args);
 	printf("%s\n", buffer);
 	va_end(args);
 	return -1;
 }
+
+#define CHECK_TRUE(x) \
+	do { \
+	if (!(x)) \
+		return LogError("Failed %s (%s:%u)", #x, __FILE__, __LINE__); \
+	} while (false)
+
+#define CHECK_TRUEF(x, ...) \
+	do { \
+	if (!(x)) \
+		return LogError(##__VA_ARGS__); \
+	} while (false)
 
 bool IsLibraryLoaded(const char* libraryToMatch)
 	{
@@ -177,6 +189,10 @@ int main(int argc, char* argv[])
 			return LogError("stat for 'FooDir' failed");
 		if (!S_ISDIR(attrFoo.st_mode))
 			return LogError("stat for dir 'FooDir' returned wrong type");
+
+		// Add file to FooDir
+		// Try to rmdir while files are there
+		// Delete file
 
 		if (rmdir("FooDir") != 0)
 			return LogError("rmdir 'FooDir' failed");
@@ -358,6 +374,14 @@ int main(int argc, char* argv[])
 		close(rh);
 		if (memcmp(data, "FOO", 3) != 0)
 			return LogError("File %s has wrong content", file);
+	}
+	else if (strcmp(argv[1], "-createSymlink") == 0)
+	{
+		int wh = open("empty_file", O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);
+		CHECK_TRUE(wh != -1);
+		CHECK_TRUE(close(wh) != -1);
+		CHECK_TRUE(symlink("empty_file", "new_file") != -1);
+		return 0;
 	}
 	#if PLATFORM_MAC
 	else if (strcmp(argv[1], "-xcode-select") == 0)

@@ -51,6 +51,8 @@ namespace uba
 		// If set to true, this means file was created during process group lifetime (which means it has its own file id etc)
 		bool created = false;
 
+		bool recursiveCall = false;
+
 		// File mapping handle coming from session process (Set in NtCreateFile)
 		SharedMemoryHandle trueFileMapHandle;
 
@@ -97,7 +99,7 @@ namespace uba
 	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey);
 	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey);
 	bool Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable = true);
-	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 memoryWritten, bool success);
+	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success);
 	void Rpc_UpdateTables();
 	bool Rpc_GetEntryOffset(DirTableOffset& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir = false);
 	void Rpc_GetFullFileName(const tchar*& path, u64& pathLen, StringBufferBase& tempBuf, bool useVirtualName, const tchar* const* loaderPaths = nullptr);

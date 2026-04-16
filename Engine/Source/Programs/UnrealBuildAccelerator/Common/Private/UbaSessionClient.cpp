@@ -553,21 +553,6 @@ namespace uba
 		if (!Session::ProcessThreadStart(process))
 			return false;
 
-		#if PLATFORM_LINUX
-		// TODO. Linux linker has lots of stuff going on. it is a shell script deleting, renaming, overwriting same file causing confusion with child processes
-		// Since directory table is not updated from server between child processes we end up with not up-to-date table.. therefore we flush everything in between
-		if (auto parent = process.m_parentProcess)
-		{
-			auto& si = parent->m_startInfo;
-			if (ToView(si.application).EndsWith(TCV("/sh")))
-			{
-				FlushWrittenFiles(*parent);
-				StackBinaryReader<SendMaxSize> reader;
-				SendUpdateDirectoryTable(reader);
-			}
-		}
-		#endif
-
 		if (RootsHandle rootsHandle = process.GetStartInfo().rootsHandle)
 			if (!SendRootsHandle(rootsHandle))
 				return false;
@@ -736,19 +721,79 @@ namespace uba
 		}
 	}
 
+	bool SessionClient::SendFileSystemOperations(ProcessImpl& process)
+	{
+		auto& rules = *process.m_startInfo.rules;
+		auto& overlay = process.m_shared.overlay;
+
+		auto shouldSend = [&](StringView path) { return !path.StartsWith(m_tempPath) || rules.KeepTempOutputFile(StringView(path)); };
+
+		StackBinaryWriter<1024> writer;
+
+		SCOPED_READ_LOCK(overlay.lock, lock);
+
+		UBA_ASSERTF(overlay.removedDirectories.empty(), TC("Removing directories from remote not implemented."));
+
+		for (auto& createdDir : overlay.createdDirectories)
+		{
+			if (!shouldSend(createdDir))
+				continue;
+			NetworkMessage msg(m_client, ServiceId, SessionMessageType_CreateDirectory, writer.Reset());
+			writer.WriteU32(process.m_id);
+			writer.WriteString(createdDir);
+			StackBinaryReader<128> reader;
+			if (!msg.Send(reader, Stats().createDirMsg))
+				return false;
+			if (!reader.ReadBool())
+				return m_logger.Warning(TC("Failed to create %s on server side"), createdDir.c_str());
+		}
+
+		for (auto& deletedFile : overlay.deletedFiles)
+		{
+			if (!shouldSend(deletedFile))
+				continue;
+			NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_DeleteFile, writer.Reset());
+			writer.WriteU32(process.m_id);
+			writer.WriteString(deletedFile);
+			StackBinaryReader<SendMaxSize> reader;
+			if (!networkMsg.Send(reader, Stats().deleteFileMsg))
+				return false;
+			if (!reader.ReadBool())
+				return m_logger.Warning(TC("Failed to delete %s on server side"), deletedFile.c_str());
+		}
+
+		for (auto& symlink : overlay.symlinks)
+		{
+			NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_Symlink, writer.Reset());
+			writer.WriteU32(process.m_id);
+			writer.WriteString(symlink.first); // File
+			writer.WriteString(symlink.second); // Content
+			StackBinaryReader<SendMaxSize> reader;
+			if (!networkMsg.Send(reader, Stats().copyFileMsg))
+				return false;
+			if (!reader.ReadBool())
+				return m_logger.Warning(TC("Failed to create symlink %s->%s on server side"), symlink.first.c_str(), symlink.second.c_str());
+		}
+
+		return true;
+	}
+
 	bool SessionClient::SendFiles(ProcessImpl& process)
 	{
 		Atomic<bool> success = true;
 		auto& rules = *process.m_startInfo.rules;
-		auto& writtenFiles = process.m_shared.writtenFiles;
+		auto& shared = process.m_shared;
+		auto& writtenFiles = shared.writtenFiles;
 		TimerScope timer(process.m_processStats.sendFiles);
+
+		auto shouldSend = [&](StringView path) { return !path.StartsWith(m_tempPath) || rules.KeepTempOutputFile(StringView(path)); };
 
 		m_client.ParallelFor(u32(writtenFiles.size()), writtenFiles, [&](const WorkContext&, auto& it)
 			{
 				StorageStatsScope storageStatsScope(process.m_storageStats);
 				WrittenFile& file = it->second;
 
-				if (StringView(file.name).StartsWith(m_tempPath) && !rules.KeepTempOutputFile(StringView(file.name)))
+				if (!shouldSend(file.name))
 				{
 					m_sharedMemory.CloseHandle(m_logger, file.memoryHandle, file.backedName.c_str());
 					file.memoryHandle = {};
@@ -829,8 +874,14 @@ namespace uba
 		if (isTemp)
 			sendDelete = false;
 
+		auto& overlay = msg.process.m_shared.overlay;
+
+		RegisterOverlayDelete(overlay, msg.fileNameKey, msg.fileName);
+
 		if (!sendDelete)
 		{
+			out.directoryTableSize = GetDirectoryTableSize(&overlay);
+
 			if (isTemp && (!m_allowMemoryMaps || !msg.process.m_startInfo.rules->KeepInMemory(msg.fileName, m_tempPath, true, true)))
 			{
 				out.result = uba::DeleteFileW(msg.fileName.data);
@@ -842,21 +893,10 @@ namespace uba
 			return true;
 		}
 
-		// TODO: Cache this if it becomes noisy
-
-		StackBinaryWriter<1024> writer;
-		NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_DeleteFile, writer);
-		writer.WriteStringKey(msg.fileNameKey);
-		writer.WriteString(msg.fileName);
-		StackBinaryReader<SendMaxSize> reader;
-		if (!networkMsg.Send(reader, Stats().deleteFileMsg))
-			return false;
-		out.result = reader.ReadBool();
-		out.errorCode = reader.ReadU32();
-		if (out.result)
-			if (!SendUpdateDirectoryTable(reader.Reset()))
-				return false;
-		out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
+		overlay.deletedFiles.insert(msg.fileName.ToString());
+		out.result = true;
+		out.errorCode = ERROR_SUCCESS;
+		out.directoryTableSize = GetDirectoryTableSize(&overlay);
 		return true;
 	}
 
@@ -929,7 +969,7 @@ namespace uba
 				toFile = findIt->second; // Copy all state first and then fixup
 				toFile.key = msg.toKey;
 				toFile.name = toName;
-				toFile.owner = &process;
+				toFile.ownerId = process.m_id;
 				writtenFiles.erase(findIt);
 			}
 			else if (!msg.fromName.StartsWith(m_tempPath) || !msg.toName.StartsWith(m_tempPath))
@@ -939,7 +979,9 @@ namespace uba
 			}
 		}
 
-		MoveOverlayFile(shared.overlay, msg.fromName, msg.toName);
+		RegisterOverlayCreateOrWrite(shared.overlay, msg.toKey, msg.toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes);
+		RegisterOverlayDelete(shared.overlay, msg.fromKey, msg.fromName);
+
 		out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
 
 		bool sendMove = true;
@@ -973,8 +1015,9 @@ namespace uba
 	bool SessionClient::Chmod(ChmodResponse& out, const ChmodMessage& msg)
 	{
 		{
-			SCOPED_FUTEX(msg.process.m_shared.writtenFilesLock, lock);
-			auto& writtenFiles = msg.process.m_shared.writtenFiles;
+			auto& shared = msg.process.m_shared;
+			SCOPED_FUTEX(shared.writtenFilesLock, lock);
+			auto& writtenFiles = shared.writtenFiles;
 			auto findIt = writtenFiles.find(msg.fileNameKey);
 			if (findIt != writtenFiles.end())
 			{
@@ -983,54 +1026,17 @@ namespace uba
 				if (msg.fileMode & S_IXUSR)
 					executable = true;
 				#endif
-				findIt->second.attributes = DefaultAttributes(executable);
+				auto& f = findIt->second;
+				f.attributes = DefaultAttributes(executable);
 				out.errorCode = 0;
+
+				RegisterOverlayCreateOrWrite(shared.overlay, msg.fileNameKey, msg.fileName, f.memoryWritten, f.lastWriteTime, f.attributes);
+				//out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
 				return true;
 			}
 		}
 
 		UBA_ASSERTF(false, TC("NotImplemented - chmod on non-written file %s (should be sent message to server"), msg.fileName.data);
-		return true;
-	}
-
-	bool SessionClient::CreateDirectory(CreateDirectoryResponse& out, const CreateDirectoryMessage& msg, DirectoryTableOverlay* overlay)
-	{
-		// TODO: Cache this if it becomes noisy
-
-		StackBinaryWriter<1024> writer;
-		NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_CreateDirectory, writer);
-		writer.WriteString(msg.name);
-		StackBinaryReader<SendMaxSize> reader;
-		if (!networkMsg.Send(reader, Stats().createDirMsg))
-			return false;
-		out.result = reader.ReadBool();
-		out.errorCode = reader.ReadU32();
-
-		if (out.result || out.errorCode == ERROR_ALREADY_EXISTS) // Even if it exists it might be that this client session is not aware
-			if (!SendUpdateDirectoryTable(reader.Reset()))
-				return false;
-
-		out.directoryTableSize = GetDirectoryTableSize(overlay);
-		return true;
-	}
-
-	bool SessionClient::RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg, DirectoryTableOverlay* overlay)
-	{
-		// TODO: Should update overlay directory
-		StackBinaryWriter<1024> writer;
-		NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_RemoveDirectory, writer);
-		writer.WriteString(msg.name);
-		StackBinaryReader<SendMaxSize> reader;
-		if (!networkMsg.Send(reader, Stats().deleteFileMsg)) // Wrong message
-			return false;
-		out.result = reader.ReadBool();
-		out.errorCode = reader.ReadU32();
-
-		if (out.result)
-			if (!SendUpdateDirectoryTable(reader.Reset()))
-				return false;
-
-		out.directoryTableSize = GetDirectoryTableSize(overlay);
 		return true;
 	}
 
@@ -1627,7 +1633,9 @@ namespace uba
 
 	bool SessionClient::SendProcessInputs(ProcessImpl& process)
 	{
-		auto inputs = process.GetTrackedInputs();
+		auto& inputs = process.GetTrackedInputs();
+		if (inputs.empty())
+			return true;
 		StackBinaryWriter<SendMaxSize> writer;
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_ProcessInputs, writer);
 		writer.Write7BitEncoded(process.m_id);
@@ -2135,7 +2143,7 @@ namespace uba
 					startInfo.rules = GetRules(startInfo);
 
 					StringBuffer<> logFile;
-					if (m_logToFile || (*startInfo.logFile && m_shouldSendLogToServer))
+					if (m_logToFile || (!*startInfo.logFile && m_shouldSendLogToServer))
 					{
 						GetLogFileName(logFile, startInfo.logFile, startInfo.arguments, startInfo.processId);
 						startInfo.logFile = logFile.data;
@@ -2227,8 +2235,9 @@ namespace uba
 						{
 							// Should we decrease weight before or after sending files?
 							//decreaseWeight.Execute();
-
-							if (!session.SendFiles(process))
+							bool success = session.SendFileSystemOperations(process);
+							success = success && session.SendFiles(process);
+							if (!success)
 							{
 								const tchar* desc = TC("Failed to send output files to host");
 								session.m_logger.Error(desc);
@@ -2882,8 +2891,9 @@ namespace uba
 
 	bool SessionClient::FlushWrittenFiles(ProcessImpl& process)
 	{
+		bool success = SendFileSystemOperations(process);
 		SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
-		bool success = SendFiles(process);
+		success = success && SendFiles(process);
 		{
 			SCOPED_FUTEX(m_outputFilesLock, lock2);
 			for (auto& kv : process.m_shared.writtenFiles)

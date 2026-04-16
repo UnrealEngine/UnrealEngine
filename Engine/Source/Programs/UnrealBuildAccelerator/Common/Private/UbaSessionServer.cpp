@@ -1492,7 +1492,7 @@ namespace uba
 		if (!rules.IsInvisible(destination))
 		{
 			bool invalidateStorage = false; // No need, already handled in m_storage.CopyOrLink
-			RegisterCreateFileForWrite(StringKeyZero, destination, nullptr, 0, 0, shouldWriteToDisk, invalidateStorage);
+			RegisterCreateFileForWrite(StringKeyZero, destination, 0, 0, file.attributes, shouldWriteToDisk, invalidateStorage);
 
 			if (startInfo.trackInputs)
 			{
@@ -1587,16 +1587,18 @@ namespace uba
 
 	bool SessionServer::HandleDeleteFile(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
-		// TODO: This should be removed and replaced with overlay
-		StringKey fileNameKey = reader.ReadStringKey();
+		u32 processId = reader.ReadU32();(void)processId;
 		StringBuffer<> fileName;
 		reader.ReadString(fileName);
-		bool result = uba::DeleteFileW(fileName.data);
-		u32 errorCode = GetLastError();
-		if (result)
-			RegisterDeleteFile(fileNameKey, fileName, nullptr);
-		writer.WriteBool(result);
-		writer.WriteU32(errorCode);
+		bool res = uba::DeleteFileW(fileName.data);
+		if (res)
+		{
+			StringKey fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(fileName) : ToStringKey(fileName);
+			RegisterDeleteFile(fileNameKey, fileName);
+		}
+		else if (GetLastError() == ERROR_FILE_NOT_FOUND)
+			res = true;
+		writer.WriteBool(res);
 		return true;
 	}
 
@@ -1612,27 +1614,48 @@ namespace uba
 		bool result = uba::CopyFileW(fromName.data, toName.data, false);
 		u32 errorCode = GetLastError();
 		if (result)
-			RegisterCreateFileForWrite(toNameKey, toName, nullptr, 0, 0, true, true);
+			RegisterCreateFileForWrite(toNameKey, toName, 0, 0, 0, true, true);
 		writer.WriteU32(errorCode);
 		return true;
 	}
 
+	bool SessionServer::HandleSymlink(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
+	{
+		#if PLATFORM_WINDOWS
+		return false;
+		#else
+		u32 processId = reader.ReadU32();(void)processId;
+		StringBuffer<> symlinkFile;
+		StringBuffer<> symlinkContent;
+		reader.ReadString(symlinkFile);
+		reader.ReadString(symlinkContent);
+		bool res = symlink(symlinkContent.data, symlinkFile.data) == 0;
+		writer.WriteBool(res);
+		return true;
+		#endif
+	}
+
 	bool SessionServer::HandleCreateDirectory(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
-		// TODO: This should be removed and replaced with overlay
-		CreateDirectoryMessage msg;
-		reader.ReadString(msg.name);
-		CreateDirectoryResponse response;
-		if (!Session::CreateDirectory(response, msg, nullptr))
-			return false;
-		writer.WriteBool(response.result);
-		writer.WriteU32(response.errorCode);
+		u32 processId = reader.ReadU32();(void)processId;
+		StringBuffer<> createdDir;
+		reader.ReadString(createdDir);
+		bool res = uba::CreateDirectoryW(createdDir.data);
+		if (res)
+		{
+			StringKey createdDirKey = CaseInsensitiveFs ? ToStringKeyLower(createdDir) : ToStringKey(createdDir);
+			RegisterCreateFileForWrite(createdDirKey, createdDir, 0, 0, 0, true, true);
+		}
+		else if (GetLastError() == ERROR_ALREADY_EXISTS)
+			res = true;
+		writer.WriteBool(res);
 		return true;
 	}
 
 	bool SessionServer::HandleRemoveDirectory(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
-		// TODO: This should be removed and replaced with overlay
+		UBA_ASSERT(false);
+		#if 0
 		RemoveDirectoryMessage msg;
 		reader.ReadString(msg.name);
 		RemoveDirectoryResponse response;
@@ -1640,6 +1663,7 @@ namespace uba
 			return false;
 		writer.WriteBool(response.result);
 		writer.WriteU32(response.errorCode);
+		#endif
 		return true;
 	}
 
