@@ -57,6 +57,10 @@ namespace UE::ToolsetRegistry
 		UE_API TFuture<TValueOrError<FString, FString>> ExecuteTool(
 			const FToolDescriptor& ToolDescriptor, const FString& JsonInput);
 
+		// Iterate all registered toolsets.
+		UE_API void ForEachToolset(
+			TFunctionRef<void(const FString& Name, const FToolset& Toolset)> Callback) const;
+
 		// Get the JSON schemas for all registered toolsets.
 		// Returns a JSON list concatenating all registered Toolset schemas.
 		UE_API FString GetToolsetJsonSchemas() const;

@@ -150,6 +150,18 @@ namespace UE::ToolsetRegistry
 		return ToolsetHandler->ExecuteTool(ToolDescriptor.ToolName, JsonInput);
 	}
 
+	void FToolsetRegistry::ForEachToolset(
+		TFunctionRef<void(const FString& Name, const FToolset& Toolset)> Callback) const
+	{
+		for (const TPair<FString, TSharedPtr<FToolset>>& Pair : ToolsetHandlers)
+		{
+			if (Pair.Value.IsValid())
+			{
+				Callback(Pair.Key, *Pair.Value);
+			}
+		}
+	}
+
 	FString FToolsetRegistry::GetToolsetJsonSchemas() const
 	{
 		FString Result = TEXT("[");

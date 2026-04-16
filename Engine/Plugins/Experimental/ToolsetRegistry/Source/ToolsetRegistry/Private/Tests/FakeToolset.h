@@ -34,6 +34,7 @@ public:
 	UE_API FString GetToolsetName() const override;
 
 	UE_API FString GetToolsetVersion() const override;
+	UE_API FString GetToolsetDescription() const override;
 
 	UE_API TSharedPtr<TPromise<TValueOrError<FString, FString>>> AddFakeToolCall(
 		const FString& ToolName,

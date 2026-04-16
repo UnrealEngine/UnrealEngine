@@ -52,9 +52,14 @@ namespace UE::ToolsetRegistry
 		virtual UClass* GetToolsetClass() const override { return ToolsetClass.Get(); }
 
 		// Returns the description of the toolset from the class's metadata.
-		FString GetToolsetDescription() const
+		virtual FString GetToolsetDescription() const override
 		{
-			return ToolsetClass.Pin() ? ToolsetClass->GetToolTipText().ToString() : FString();
+			const TStrongObjectPtr<UClass> Pinned = ToolsetClass.Pin();
+			if (Pinned)
+			{
+				return Pinned->GetToolTipText().ToString();
+			}
+			return FString();
 		}
 
 		UE_API TArray<FString> GetToolNames();
