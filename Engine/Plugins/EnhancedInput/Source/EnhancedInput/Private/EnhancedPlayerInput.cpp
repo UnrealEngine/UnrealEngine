@@ -545,7 +545,7 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		// If so, check if it is back up, otherwise ignore it.
 		if(Mapping.bShouldBeIgnored && KeyState)
 		{
-			if(KeyState->bDown)
+			if(KeyState->bDown || KeyState->bWasJustFlushed)
 			{
 				continue;				
 			}
