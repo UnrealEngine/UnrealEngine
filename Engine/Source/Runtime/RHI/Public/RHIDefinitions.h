@@ -566,6 +566,10 @@ enum class EShaderCodeResourceBindingType : uint8
 	ResourceCollection,
 	DescriptorRange,
 
+	// Texture2DMultiView can represent a Texture2D or Texture2DArray depending on whether shaders were compiled to use mobile multi-view (VK_KHR_multiview)
+	Texture2DMultiView,
+	RWTexture2DMultiView,
+
 	MAX
 };
 
@@ -575,6 +579,7 @@ inline bool IsResourceBindingTypeSRV(EShaderCodeResourceBindingType Type)
 	{
 	case EShaderCodeResourceBindingType::Texture2D:
 	case EShaderCodeResourceBindingType::Texture2DArray:
+	case EShaderCodeResourceBindingType::Texture2DMultiView:
 	case EShaderCodeResourceBindingType::Texture2DMS:
 	case EShaderCodeResourceBindingType::TextureCube:
 	case EShaderCodeResourceBindingType::TextureCubeArray:
@@ -587,6 +592,7 @@ inline bool IsResourceBindingTypeSRV(EShaderCodeResourceBindingType Type)
 		return true;
 	case EShaderCodeResourceBindingType::RWTexture2D:
 	case EShaderCodeResourceBindingType::RWTexture2DArray:
+	case EShaderCodeResourceBindingType::RWTexture2DMultiView:
 	case EShaderCodeResourceBindingType::RWTextureCube:
 	case EShaderCodeResourceBindingType::RWTexture3D:
 	case EShaderCodeResourceBindingType::RWByteAddressBuffer:

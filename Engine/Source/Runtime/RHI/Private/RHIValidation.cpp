@@ -3196,6 +3196,11 @@ namespace RHIValidation
 			return Dimension == FRHIViewDesc::EDimension::TextureCubeArray;
 		}
 
+		if (Type == EShaderCodeResourceBindingType::Texture2DMultiView || Type == EShaderCodeResourceBindingType::RWTexture2DMultiView)
+		{
+			checkf(false, TEXT("Texture2DMultiView resource binding types should be parsed into Texture2D or Texture2DArray types during a shader's compilation, and so should not be added to the shader's debug type validation data."));
+		}
+
 		return false;
 	}
 
@@ -3230,6 +3235,11 @@ namespace RHIValidation
 		if (Type == EShaderCodeResourceBindingType::TextureCubeArray)
 		{
 			return Dimension == ETextureDimension::TextureCubeArray;
+		}
+
+		if (Type == EShaderCodeResourceBindingType::Texture2DMultiView || Type == EShaderCodeResourceBindingType::RWTexture2DMultiView)
+		{
+			checkf(false, TEXT("Texture2DMultiView resource binding types should be parsed into Texture2D or Texture2DArray types during a shader's compilation, and so should not be added to the shader's debug type validation data."));
 		}
 
 		return false;

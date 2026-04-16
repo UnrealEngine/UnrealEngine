@@ -742,6 +742,7 @@ const TCHAR* GetShaderCodeResourceBindingTypeName(EShaderCodeResourceBindingType
 	case EShaderCodeResourceBindingType::SamplerState:						return TEXT("SamplerState");
 	case EShaderCodeResourceBindingType::Texture2D:							return TEXT("Texture2D");
 	case EShaderCodeResourceBindingType::Texture2DArray:					return TEXT("Texture2DArray");
+	case EShaderCodeResourceBindingType::Texture2DMultiView:					return TEXT("Texture2DMultiView");
 	case EShaderCodeResourceBindingType::Texture2DMS:						return TEXT("Texture2DMS");
 	case EShaderCodeResourceBindingType::Texture3D:							return TEXT("Texture3D");
 	case EShaderCodeResourceBindingType::TextureCube:						return TEXT("TextureCube");
@@ -753,6 +754,7 @@ const TCHAR* GetShaderCodeResourceBindingTypeName(EShaderCodeResourceBindingType
 	case EShaderCodeResourceBindingType::RaytracingAccelerationStructure:	return TEXT("RaytracingAccelerationStructure");
 	case EShaderCodeResourceBindingType::RWTexture2D:						return TEXT("RWTexture2D");
 	case EShaderCodeResourceBindingType::RWTexture2DArray:					return TEXT("RWTexture2DArray");
+	case EShaderCodeResourceBindingType::RWTexture2DMultiView:					return TEXT("RWTexture2DMultiView");
 	case EShaderCodeResourceBindingType::RWTexture3D:						return TEXT("RWTexture3D");
 	case EShaderCodeResourceBindingType::RWTextureCube:						return TEXT("RWTextureCube");
 	case EShaderCodeResourceBindingType::RWTextureMetadata:					return TEXT("RWTextureMetadata");
