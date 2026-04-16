@@ -884,13 +884,3 @@ void BindStructMeta(FBindId Id, const UStruct* Struct)
 } // namespace PlainProps::UE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
-
-namespace PlainProps
-{
-// Temporary way to add a fake /Script/CoreUObject scope to non-UEnums, not strictly required
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<EClassFlags>>()		{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<EFunctionFlags>>()	{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<EStructFlags>>()	{ return UE::GUE.Scopes.CoreUObject; }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<EPropertyFlags>>()	{ return UE::GUE.Scopes.CoreUObject; }
-
-}
