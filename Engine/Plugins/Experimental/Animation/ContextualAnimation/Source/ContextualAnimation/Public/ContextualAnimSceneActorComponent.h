@@ -385,7 +385,11 @@ protected:
 	UFUNCTION(Server, Reliable)
 	UE_API void ServerEarlyOutContextualAnimScene(bool bStopEveryone);
 
+	/** Kept for backward compatibility with existing overrides. Will be removed soon. */
 	UE_API virtual void PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime);
+
+	/** Play animation in the binding or stops current one, montage sync, and warp target setup. */
+	UE_API virtual void PlayAnimationAndUpdateWarpTargets(const FContextualAnimSceneBinding& Binding, float StartTime, bool bSyncPlaybackTime, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
 	UE_API virtual void AddOrUpdateWarpTargets(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
@@ -407,6 +411,18 @@ protected:
 	float FindIdealStartTime(const FContextualAnimSceneBindings& InBindings, const FContextualAnimSceneBinding& Binding, const TArray<FContextualAnimWarpPoint>& WarpPoints) const;
 
 private:
+
+	/** Updates the movement mode on the binding's character if the AnimTrack requires it. */
+	void UpdateMovementModeFromTrack(const FContextualAnimSceneBinding& Binding, const FContextualAnimTrack& AnimTrack);
+
+	/** Plays a montage for this actor. */
+	void PlayAnimation_Internal(UAnimSequenceBase& Animation, float StartTime, float PlayRate = 1.f);
+
+	/** Stops the current montage on this actor. */
+	void StopAnimation_Internal();
+
+	/** Syncs this actor's active montage instance with the sync leader's montage. */
+	void SyncMontageWithLeader();
 
 	/** Leaves the scene for all actors in the current bindings, not just the owner. Other participants leave first, then the owner. */
 	void LeaveSceneWithAllActors();
