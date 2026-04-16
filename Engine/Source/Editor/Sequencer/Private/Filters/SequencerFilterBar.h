@@ -271,38 +271,42 @@ protected:
 
 	/** The Sequencer this filter bar is interacting with */
 	FSequencer& Sequencer;
-
-	TSharedRef<FUICommandList> CommandList;
-
-	/** Global override to enable/disable all filters */
-	bool bFiltersMuted = false;
-
-	TSharedRef<FFilterCategory> ClassTypeCategory;
-	TSharedRef<FFilterCategory> ComponentTypeCategory;
-	TSharedRef<FFilterCategory> MiscCategory;
-	TSharedRef<FFilterCategory> TransientCategory;
-
-	TSharedRef<FSequencerTrackFilterCollection> CommonFilters;
-	TSharedRef<FSequencerTrackFilterCollection> InternalFilters;
-
-	TSharedRef<FSequencerTrackFilter_Text> TextFilter;
-	TSharedRef<FSequencerTrackFilter_HideIsolate> HideIsolateFilter;
-	TSharedRef<FSequencerTrackFilter_Level> LevelFilter;
-	TSharedRef<FSequencerTrackFilter_Group> GroupFilter;
-	TSharedRef<FSequencerTrackFilter_Selected> SelectedFilter;
-	TSharedRef<UE::Sequencer::FSequencerTrackFilter_StickySelection> MultiSelectFilter;
-	TSharedRef<FSequencerTrackFilter_Modified> ModifiedFilter;
 	
-	TArray<TSharedRef<FSequencerTrackFilter_CustomText>> CustomTextFilters;
-
-	FSequencerFilterData FilterData;
-
 	FSequencerFiltersChanged FiltersChangedEvent;
 	FSimpleMulticastDelegate RequestUpdateEvent;
 	FSimpleMulticastDelegate OnTextFilterTextChangedEvent;
 	FMuteStateChangedDelegate OnMuteFiltersChangedEvent;
 	/** Broadcasts when the filter state of IOutlinerExtension is changed. */
 	UE::Sequencer::FChangeOutlinerExtensionFilterState ChangeOutlinerExtensionFilterStateEvent;
+	
+	/** Caches the applied filter state. */
+	FSequencerFilterData FilterData;
+
+	/** Binds the commands that the filters handle. */
+	const TSharedRef<FUICommandList> CommandList;
+
+	/** Global override to enable/disable all filters */
+	bool bFiltersMuted = false;
+
+	// As C++ destroys in reverse declaration order, put filters last. This will cause them to be destroyed before the above members. 
+	// The filters' destructors cause the above members to be accessed, e.g. RequestUpdateEvent.
+	const TSharedRef<FFilterCategory> ClassTypeCategory;
+	const TSharedRef<FFilterCategory> ComponentTypeCategory;
+	const TSharedRef<FFilterCategory> MiscCategory;
+	const TSharedRef<FFilterCategory> TransientCategory;
+
+	const TSharedRef<FSequencerTrackFilterCollection> CommonFilters;
+	const TSharedRef<FSequencerTrackFilterCollection> InternalFilters;
+
+	const TSharedRef<FSequencerTrackFilter_Text> TextFilter;
+	const TSharedRef<FSequencerTrackFilter_HideIsolate> HideIsolateFilter;
+	const TSharedRef<FSequencerTrackFilter_Level> LevelFilter;
+	const TSharedRef<FSequencerTrackFilter_Group> GroupFilter;
+	const TSharedRef<FSequencerTrackFilter_Selected> SelectedFilter;
+	const TSharedRef<UE::Sequencer::FSequencerTrackFilter_StickySelection> MultiSelectFilter;
+	const TSharedRef<FSequencerTrackFilter_Modified> ModifiedFilter;
+	
+	TArray<TSharedRef<FSequencerTrackFilter_CustomText>> CustomTextFilters;
 
 private:
 	

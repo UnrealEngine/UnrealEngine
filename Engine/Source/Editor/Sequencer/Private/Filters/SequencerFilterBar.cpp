@@ -55,6 +55,7 @@ TSharedRef<FSequencerFilterBar> FSequencerFilterBar::Make(FFilterBarInitArgs InA
 
 FSequencerFilterBar::FSequencerFilterBar(FFilterBarInitArgs InArgs, FPrivateToken)
 	: Sequencer(*InArgs.Sequencer)
+	, FilterData(FString())
 	, CommandList(MakeShared<FUICommandList>())
 	, ClassTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ActorTypeFilterCategory", "Actor Type Filters"), FText()))
 	, ComponentTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ObjectTypeFilterCategory", "Object Type Filters"), FText()))
@@ -69,7 +70,6 @@ FSequencerFilterBar::FSequencerFilterBar(FFilterBarInitArgs InArgs, FPrivateToke
 	, SelectedFilter(MakeShared<FSequencerTrackFilter_Selected>(*this, MiscCategory))
 	, MultiSelectFilter(MakeShared<FSequencerTrackFilter_StickySelection>(*InArgs.Sequencer, *this, TransientCategory))
 	, ModifiedFilter(MakeShared<FSequencerTrackFilter_Modified>(*this, MiscCategory))
-	, FilterData(FString())
 	, SubIdentifier(MoveTemp(InArgs.SubIdentifier))
 	, Flags(InArgs.Flags)
 {
