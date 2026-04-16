@@ -50,7 +50,7 @@ void FSequencerTrackFilter_Selected::BindSelectionChanged()
 {
 	if (!OnSelectionChangedHandle.IsValid())
 	{
-		OnSelectionChangedHandle = USelection::SelectionChangedEvent.AddRaw(this, &FSequencerTrackFilter_Selected::OnViewportSelectionChanged);
+		OnSelectionChangedHandle = USelection::SelectionChangedEvent.AddSP(this, &FSequencerTrackFilter_Selected::OnViewportSelectionChanged);
 	}
 }
 
@@ -167,7 +167,7 @@ void FSequencerTrackFilter_Selected::BindEvents()
 	const TSharedPtr<FSequencerSelection> SequencerSelection = RootViewModel ? RootViewModel->GetSelection() : nullptr;
 	if (SequencerSelection)
 	{
-		SequencerSelection->OnChanged.AddRaw(this, &FSequencerTrackFilter_Selected::OnSequencerSelectionChanged);
+		SequencerSelection->OnChanged.AddSP(this, &FSequencerTrackFilter_Selected::OnSequencerSelectionChanged);
 	}
 }
 
