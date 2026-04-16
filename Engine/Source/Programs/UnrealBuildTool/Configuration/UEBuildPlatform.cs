@@ -638,6 +638,69 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Returns a detailed reason string explaining why a platform is not available to build.
+		/// </summary>
+		public static string GetPlatformUnavailableReason(UnrealTargetPlatform Platform)
+		{
+			if (!BuildPlatformDictionary.ContainsKey(Platform))
+			{
+				return $"Platform {Platform} is not registered. Check that the necessary platform support files exist (DataDrivenPlatformInfo.ini, SDK.json, etc).";
+			}
+
+			UEBuildPlatformSDK? Sdk = UEBuildPlatformSDK.GetSDKForPlatform(Platform.ToString());
+			if (Sdk == null)
+			{
+				return $"Platform {Platform} is not a valid platform to build. No SDK is registered for this platform.";
+			}
+
+			StringBuilder Message = new();
+			Message.AppendLine($"Platform {Platform} is not a valid platform to build. SDK validation failed:");
+
+			SDKCollection SdkInfo = Sdk.GetAllSDKInfo();
+			foreach (SDKDescriptor Desc in SdkInfo.Sdks)
+			{
+				if (Desc.Validity == SDKStatus.Valid)
+				{
+					continue;
+				}
+
+				string DisplayName = Desc.Name;
+				string LocationHint = "";
+
+				if (String.Equals(Desc.Name, "AutoSdk", StringComparison.OrdinalIgnoreCase))
+				{
+					DisplayName = "AutoSDK";
+					if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out DirectoryReference? HostAutoSdkDir))
+					{
+						LocationHint = $" at {DirectoryReference.Combine(HostAutoSdkDir, Sdk.GetAutoSDKPlatformName())}";
+					}
+					else if (ReadOnlyBuildVersion.Current.IsLicenseeVersion
+						|| !DirectoryReference.Exists(DirectoryReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Restricted", "NotForLicensees")))
+					{
+						// Licensees don't use AutoSDK -- skip to avoid confusion about UE_SDKS_ROOT.
+						continue;
+					}
+					else
+					{
+						LocationHint = " (UE_SDKS_ROOT is not set)";
+					}
+				}
+
+				if (Desc.Current != null)
+				{
+					Message.AppendLine($"  {DisplayName}: found version {Desc.Current}{LocationHint}, required version {Desc.Min}.");
+				}
+				else
+				{
+					string Required = Desc.Min != null ? $" Required version {Desc.Min}." : "";
+					Message.AppendLine($"  {DisplayName}: not found{LocationHint}.{Required}");
+				}
+			}
+
+			return Message.ToString().TrimEnd();
+		}
+
+		/// <summary>
 		/// Register the given platforms UEBuildPlatform instance
 		/// </summary>
 		/// <param name="InBuildPlatform"> The UEBuildPlatform instance to use for the InPlatform</param>
