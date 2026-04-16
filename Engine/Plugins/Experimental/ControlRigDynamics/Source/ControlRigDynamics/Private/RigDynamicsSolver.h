@@ -65,7 +65,8 @@ private:
 	int32 GetParentParticleIndexSlow(int32 ParticleIndex, const URigHierarchy& Hierarchy);
 
 	// This will prepare things - e.g. read from the hierarchy target positions etc
-	void UpdatePreDynamics(URigHierarchy& Hierarchy, float DeltaTime);
+	void UpdatePreDynamics(
+		URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float DeltaTime);
 
 	// This will read back from the simulation into the hierarchy
 	void UpdatePostDynamics(URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float Alpha);
@@ -86,17 +87,23 @@ private:
 	// whether it is needed.
 	bool bNeedToInstantiate = true;
 
-	// Each pair of arrays (Info and the Simulation) will have the same size. Infos contain data
-	// that refers to control rig, and is used to process inputs. The RigParticleSimulation data is
+	// Each array here here is paired with the relevant one in the simulation state. Infos contain
+	// data that refers to control rig, and is used to process inputs. The simulation state data are
 	// used by the simulation, and should be packed as tightly as possible. I have tried baking the
 	// arrays to pack them into contiguous memory, but it made no measurable improvement.
-
+	//
+	// Note that the simulation might have more objects than we have - but the indexing between
+	// these and those should still match.
 	TArray<FTransform>           ParticleTargetTMs;
 	TArray<FCachedRigComponent>  ParticleOwnerComponents;
 	TArray<FCachedRigComponent>  HardDistanceConstraintOwnerComponents;
 	TArray<FCachedRigComponent>  SoftDistanceConstraintOwnerComponents;
 	TArray<FCachedRigComponent>  ColliderOwnerComponents;
 	TArray<FCachedRigComponent>  ConeLimitOwnerComponents;
+
+	// Index into SimulationState.Colliders for the solver-level collider, or INDEX_NONE if none
+	// This should normally end up being the last collider (if it's not INDEX_NONE)
+	int32 SolverColliderIndex = INDEX_NONE;
 
 	RigParticleSimulation::FSimulationState SimulationState;
 
