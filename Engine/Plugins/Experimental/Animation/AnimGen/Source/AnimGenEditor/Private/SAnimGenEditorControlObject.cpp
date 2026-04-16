@@ -102,6 +102,8 @@ namespace UE::AnimGen::Editor
 								case EControlObjectTreeElementType::Array: return FCoreStyle::Get().GetBrush("Kismet.AllClasses.ArrayVariableIcon");
 								case EControlObjectTreeElementType::Set: return FCoreStyle::Get().GetBrush("Kismet.AllClasses.SetVariableIcon");
 								case EControlObjectTreeElementType::Encoding: return FCoreStyle::Get().GetBrush("Kismet.AllClasses.FunctionIcon");
+								case EControlObjectTreeElementType::Sparse: return FCoreStyle::Get().GetBrush("Kismet.AllClasses.VariableIcon");
+								case EControlObjectTreeElementType::NamedSparse: return FCoreStyle::Get().GetBrush("Kismet.AllClasses.VariableIcon");
 								default: return FCoreStyle::Get().GetBrush("Level.EmptyIcon16x");
 								}
 
@@ -151,18 +153,64 @@ namespace UE::AnimGen::Editor
 
 									return FText::FromString(Output);
 								}
-								else if (Item->Type == EControlObjectTreeElementType::NamedDiscreteExclusive)
+								else if (Item->Type == EControlObjectTreeElementType::DiscreteExclusive)
 								{
-									return FText::FromName(Item->DiscreteValues[0]);
+									return FText::FromString(FString::FromInt(Item->DiscreteValues[0]));
 								}
-								else if (Item->Type == EControlObjectTreeElementType::NamedDiscreteInclusive)
+								else if (Item->Type == EControlObjectTreeElementType::DiscreteInclusive)
 								{
 									const int32 ItemNum = Item->DiscreteValues.Num();
 
 									FString Output = TEXT("[");
 									for (int32 Idx = 0; Idx < ItemNum; Idx++)
 									{
-										Output.Append(Item->DiscreteValues[Idx].ToString());
+										Output.Append(FString::FromInt(Item->DiscreteValues[Idx]));
+										if (Idx != ItemNum - 1) { Output.Append(TEXT(" ")); }
+									}
+									Output.Append(TEXT("]"));
+
+									return FText::FromString(Output);
+								}
+								else if (Item->Type == EControlObjectTreeElementType::NamedDiscreteExclusive)
+								{
+									return FText::FromName(Item->NamedValues[0]);
+								}
+								else if (Item->Type == EControlObjectTreeElementType::NamedDiscreteInclusive)
+								{
+									const int32 ItemNum = Item->NamedValues.Num();
+
+									FString Output = TEXT("[");
+									for (int32 Idx = 0; Idx < ItemNum; Idx++)
+									{
+										Output.Append(Item->NamedValues[Idx].ToString());
+										if (Idx != ItemNum - 1) { Output.Append(TEXT(" ")); }
+									}
+									Output.Append(TEXT("]"));
+
+									return FText::FromString(Output);
+								}
+								else if (Item->Type == EControlObjectTreeElementType::Sparse)
+								{
+									const int32 ItemNum = Item->DiscreteValues.Num();
+
+									FString Output = TEXT("[");
+									for (int32 Idx = 0; Idx < ItemNum; Idx++)
+									{
+										Output.Append(FString::Printf(TEXT("%i: % 7.2f"), Item->DiscreteValues[Idx], Item->ContinuousValues[Idx]));
+										if (Idx != ItemNum - 1) { Output.Append(TEXT(" ")); }
+									}
+									Output.Append(TEXT("]"));
+
+									return FText::FromString(Output);
+								}
+								else if (Item->Type == EControlObjectTreeElementType::NamedSparse)
+								{
+									const int32 ItemNum = Item->NamedValues.Num();
+
+									FString Output = TEXT("[");
+									for (int32 Idx = 0; Idx < ItemNum; Idx++)
+									{
+										Output.Append(FString::Printf(TEXT("%s: % 7.2f"), *Item->NamedValues[Idx].ToString(), Item->ContinuousValues[Idx]));
 										if (Idx != ItemNum - 1) { Output.Append(TEXT(" ")); }
 									}
 									Output.Append(TEXT("]"));

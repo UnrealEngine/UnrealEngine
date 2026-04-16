@@ -286,6 +286,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 3))
 	static UE_API FAnimGenControlSchemaElement SpecifySetControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FAnimGenControlSchemaElement Element, const int32 MaxNum, const int32 AttentionEncodingSize = 32, const int32 AttentionHeadNum = 4, const int32 ValueEncodingSize = 32, const FName Tag = TEXT("SetControl"));
 
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
+	static UE_API FAnimGenControlSchemaElement SpecifyNamedSparseControl(UPARAM(ref) FAnimGenControlSchema& Schema, const TArray<FName>& ElementNames, const FName Tag = TEXT("NamedSparseControl"));
+	static UE_API FAnimGenControlSchemaElement SpecifyNamedSparseControlFromArrayView(UPARAM(ref) FAnimGenControlSchema& Schema, const TArrayView<const FName> ElementNames, const FName Tag = TEXT("NamedSparseControl"));
+
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
+	static UE_API FAnimGenControlSchemaElement SpecifySparseControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 Size, const FName Tag = TEXT("SparseControl"));
+
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 3))
 	static UE_API FAnimGenControlSchemaElement SpecifyPairControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FAnimGenControlSchemaElement Key, const FAnimGenControlSchemaElement Value, const FName Tag = TEXT("PairControl"));
 
@@ -421,6 +428,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2, AutoCreateRefTerm = "Elements"))
 	static UE_API FAnimGenControlObjectElement MakeSetControlFromArray(UPARAM(ref) FAnimGenControlObject& Object, const TArray<FAnimGenControlObjectElement>& Elements, const FName Tag = TEXT("SetControl"));
 	static UE_API FAnimGenControlObjectElement MakeSetControlFromArrayView(UPARAM(ref) FAnimGenControlObject& Object, const TArrayView<const FAnimGenControlObjectElement> Elements, const FName Tag = TEXT("SetControl"));
+
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 3))
+	static UE_API FAnimGenControlObjectElement MakeNamedSparseControl(UPARAM(ref) FAnimGenControlObject& Object, const TArray<FName>& ElementNames, const TArray<float>& ElementValues, const FName Tag = TEXT("NamedSparseControl"));
+	static UE_API FAnimGenControlObjectElement MakeNamedSparseControlFromArrayView(UPARAM(ref) FAnimGenControlObject& Object, const TArrayView<const FName> ElementNames, const TArrayView<const float> ElementValues, const FName Tag = TEXT("NamedSparseControl"));
+
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 3))
+	static UE_API FAnimGenControlObjectElement MakeSparseControl(UPARAM(ref) FAnimGenControlObject& Object, const TArray<int32>& Indices, const TArray<float>& Values, const FName Tag = TEXT("SparseControl"));
+	static UE_API FAnimGenControlObjectElement MakeSparseControlFromArrayView(UPARAM(ref) FAnimGenControlObject& Object, const TArrayView<const int32> Indices, const TArrayView<const float> Values, const FName Tag = TEXT("SparseControl"));
+
 
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 3))
 	static UE_API FAnimGenControlObjectElement MakePairControl(UPARAM(ref) FAnimGenControlObject& Object, const FAnimGenControlObjectElement Key, const FAnimGenControlObjectElement Value, const FName Tag = TEXT("PairControl"));
@@ -630,6 +646,20 @@ public:
 	UFUNCTION(BlueprintPure = false, Category = "AnimGen", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
 	static UE_API bool GetSetControlToArray(TArray<FAnimGenControlObjectElement>& OutElements, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag = TEXT("SetControl"));
 	static UE_API bool GetSetControlToArrayView(TArrayView<FAnimGenControlObjectElement> OutElements, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag = TEXT("SetControl"));
+
+	UFUNCTION(BlueprintPure = false, Category = "AnimGen", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
+	static UE_API bool GetNamedSparseControlNum(int32& OutNum, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag = TEXT("NamedSparseControl"));
+
+	UFUNCTION(BlueprintPure = false, Category = "AnimGen", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
+	static UE_API bool GetNamedSparseControl(TArray<FName>& OutElements, TArray<float>& OutElementValues, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag = TEXT("NamedSparseControl"));
+	static UE_API bool GetNamedSparseControlToArrayView(TArrayView<FName> OutElements, TArrayView<float> OutElementValues, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag = TEXT("NamedSparseControl"));
+
+	UFUNCTION(BlueprintPure = false, Category = "AnimGen", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
+	static UE_API bool GetSparseControlNum(int32& OutNum, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag = TEXT("SparseControl"));
+
+	UFUNCTION(BlueprintPure = false, Category = "AnimGen", meta = (AdvancedDisplay = 3, ReturnDisplayName = "Success"))
+	static UE_API bool GetSparseControl(TArray<int32>& OutIndices, TArray<float>& OutValues, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag = TEXT("SparseControl"));
+	static UE_API bool GetSparseControlToArrayView(TArrayView<int32> OutIndices, TArrayView<float> OutValues, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag = TEXT("SparseControl"));
 
 	UFUNCTION(BlueprintPure = false, Category = "AnimGen", meta = (AdvancedDisplay = 4, ReturnDisplayName = "Success"))
 	static UE_API bool GetPairControl(FAnimGenControlObjectElement& OutKey, FAnimGenControlObjectElement& OutValue, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Tag = TEXT("PairControl"));
@@ -881,6 +911,10 @@ public:
 	static UE_API FAnimGenControlSet MakeNamedExclusiveDiscreteControlSetFromAnimNotifyStates(UPARAM(ref) FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, TSubclassOf<UAnimNotifyState>>& AnimNotifyStateMap, const FName DefaultElementName, const FName Tag = TEXT("NamedExclusiveDiscreteControl"));
 	static UE_API FAnimGenControlSet MakeNamedExclusiveDiscreteControlSetFromAnimNotifyStatesArrayViews(FAnimGenControlObject& Object, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const TSubclassOf<UAnimNotifyState>> ElementAnimNotifyStates, const FName DefaultElementName, const FName Tag = TEXT("NamedExclusiveDiscreteControl"));
 
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 3))
+	static UE_API FAnimGenControlSet MakeNamedSparseControlSetFromFrameRanges(UPARAM(ref) FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const TMap<FName, FAnimDatabaseFrameAttribute>& ElementMap, const FName Tag = TEXT("NamedSparseControl"));
+	static UE_API FAnimGenControlSet MakeNamedSparseControlSetFromFrameRangesArrayViews(FAnimGenControlObject& Object, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> ElementNames, const TArrayView<const FAnimDatabaseFrameAttribute> ElementFrameValues, const FName Tag = TEXT("NamedSparseControl"));
+
 public:
 
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 3))
@@ -989,6 +1023,9 @@ public:
 
 	UFUNCTION(BlueprintPure = false, Category = "AnimGen", meta = (AdvancedDisplay = 8, ReturnDisplayName = "Success", AutoCreateRefTerm = "Location, Rotation"))
 	static UE_API bool DrawDebugNamedInclusiveDiscreteControl(const FDebugDrawer& Drawer, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Label, const FVector& Location, const FRotator& Rotation, const float Scale = 10.0f, const FLinearColor DrawColor = FLinearColor::Red, const float Thickness = 0.0f, const FName Tag = TEXT("NamedInclusiveDiscreteControl"));
+
+	UFUNCTION(BlueprintPure = false, Category = "AnimGen", meta = (AdvancedDisplay = 8, ReturnDisplayName = "Success", AutoCreateRefTerm = "Location, Rotation"))
+	static UE_API bool DrawDebugNamedSparseControl(const FDebugDrawer& Drawer, const FAnimGenControlObject& Object, const FAnimGenControlObjectElement Element, const FName Label, const FVector& Location, const FRotator& Rotation, const float Scale = 10.0f, const FLinearColor DrawColor = FLinearColor::Red, const float Thickness = 0.0f, const FName Tag = TEXT("NamedSparseControl"));
 };
 
 #undef UE_API
