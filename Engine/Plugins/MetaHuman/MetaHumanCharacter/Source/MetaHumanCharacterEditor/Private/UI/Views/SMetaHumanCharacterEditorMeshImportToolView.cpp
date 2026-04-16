@@ -917,6 +917,8 @@ void SMetaHumanCharacterEditorMeshImportToolView::OnMeshImportModeChanged(EMetaH
 	{
 		MeshImportProperties->Mode = Mode;
 		MeshImportProperties->bUseCharacterParts = Mode == EMetaHumanMeshImportMode::MeshParts;
+		FProperty* Property = FindFProperty<FProperty>(UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass(), GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseCharacterParts));
+		OnPostEditChangeProperty(Property, /*bIsInteractive*/false);
 	}
 }
 
