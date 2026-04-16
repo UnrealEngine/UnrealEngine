@@ -134,9 +134,16 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings|Interaction", meta=(Experimental))
 	EClickAndDragBehavior ClickAndDragBehavior = EClickAndDragBehavior::Disabled;
 	
+	/** Hovered color used when hovering a control shape. */
+    UPROPERTY(config, EditAnywhere, Category = "Animation Settings", meta = (EditCondition = "!bHideControlShapes"))
+    FLinearColor HoveredColor = FLinearColor(0.5f, 0.5f, 0.5f, 0.25f);
+	
 	/** Delegate broadcasted whenever GizmoScale is modified */
 	FGizmoScaleSet GizmoScaleDelegate;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdateSettings, const UControlRigEditModeSettings*);
 	static FOnUpdateSettings OnSettingsChange;
+	
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPropertyChanged, const UControlRigEditModeSettings*, const FPropertyChangedEvent&);
+	static FOnPropertyChanged OnPropertyChanged;
 };

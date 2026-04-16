@@ -76,6 +76,12 @@ public:
 	FName MaterialColorParameter;
 
 	UPROPERTY(EditAnywhere, Category = "ShapeLibrary")
+	FName MaterialHoveredParameter = NAME_None;
+	
+	UPROPERTY(EditAnywhere, Category = "ShapeLibrary")
+	FName MaterialHoveredColorParameter = NAME_None;
+	
+	UPROPERTY(EditAnywhere, Category = "ShapeLibrary")
 	TArray<FControlRigShapeDefinition> Shapes;
 
 	CONTROLRIG_API const FControlRigShapeDefinition* GetShapeByName(const FName& InName, bool bUseDefaultIfNotFound = false) const;
