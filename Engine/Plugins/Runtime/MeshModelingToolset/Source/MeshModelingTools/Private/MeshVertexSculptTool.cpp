@@ -1035,22 +1035,28 @@ bool UMeshVertexSculptTool::UpdateStampPosition(const FRay& WorldRay)
 
 	TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
 
-	ESculptBrushOpTargetType TargetType = UseBrushOp->GetBrushTargetType();
-	switch (TargetType)
-	{
-	case ESculptBrushOpTargetType::SculptMesh:
-		UpdateBrushPositionOnSculptMesh(WorldRay, true);
-		break;
-	case ESculptBrushOpTargetType::TargetMesh:
-		UpdateBrushPositionOnTargetMesh(WorldRay, true);
-		break;
-	case ESculptBrushOpTargetType::ActivePlane:
-		UpdateBrushPositionOnActivePlane(WorldRay);
-		break;
-	}
+	bMouseMoved = (PreviousRayDirection - WorldRay.Direction).SquaredLength() > FMathd::ZeroTolerance;
 
-	// Adjust stamp alignment if needed
-	RealignBrush(UseBrushOp->GetStampAlignmentType());
+	// raycast for new brush position (if mouse moved or if the brush requires it on non-movement)
+	if (bMouseMoved || !UseBrushOp->UseLastStampFrameOnZeroMovement())
+	{
+		ESculptBrushOpTargetType TargetType = UseBrushOp->GetBrushTargetType();
+		switch (TargetType)
+		{
+		case ESculptBrushOpTargetType::SculptMesh:
+			UpdateBrushPositionOnSculptMesh(WorldRay, true);
+			break;
+		case ESculptBrushOpTargetType::TargetMesh:
+			UpdateBrushPositionOnTargetMesh(WorldRay, true);
+			break;
+		case ESculptBrushOpTargetType::ActivePlane:
+			UpdateBrushPositionOnActivePlane(WorldRay);
+			break;
+		}
+
+		// Adjust stamp alignment if needed
+		RealignBrush(UseBrushOp->GetStampAlignmentType());
+	}
 
 	CurrentStamp = LastStamp;
 	//CurrentStamp.DeltaTime = FMathd::Min((FDateTime::Now() - LastStamp.TimeStamp).GetTotalSeconds(), 1.0);
@@ -1083,7 +1089,6 @@ bool UMeshVertexSculptTool::UpdateStampPosition(const FRay& WorldRay)
 	CurrentStamp.PrevLocalFrame = LastStamp.LocalFrame;
 	CurrentStamp.PrevWorldFrame = LastStamp.WorldFrame;
 
-	bMouseMoved = (PreviousRayDirection - WorldRay.Direction).SquaredLength() > FMathd::ZeroTolerance;
 	if (bMouseMoved)
 	{
 		LastMovedStamp = CurrentStamp;
@@ -1136,16 +1141,6 @@ TFuture<void> UMeshVertexSculptTool::ApplyStamp()
 	TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
 
 	FSculptBrushStamp* StampToUse = &CurrentStamp;
-	// If we haven't moved our stamp, we might want to consider it to be at the same location
-	//  (depending on the brush we're using).
-	// TODO: It would be nice to have the brush visualization reflect this (currently it is still
-	//  centered on the ray hit), but requires more changes to the base tool. Also this sometimes
-	//  doesn't work super well with RequireConnectivityToHitPointInStamp because the hit location
-	//  may be outside the stamp, but it's not terrible.
-	if (!bMouseMoved && UseBrushOp->UseLastStampFrameOnZeroMovement())
-	{
-		StampToUse = &LastMovedStamp;
-	}
 
 	// compute region plane if necessary. This may currently be expensive?
 	if (UseBrushOp->WantsStampRegionPlane())
