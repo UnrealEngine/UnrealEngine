@@ -364,6 +364,7 @@ FGameDataSetDelegate FGenericCrashContext::OnGameDataSet;
 
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
 FAdditionalCrashContextDelegate FGenericCrashContext::AdditionalCrashContextDelegate;
+FAdditionalCrashContextDelegateEx FGenericCrashContext::AdditionalCrashContextDelegateEx;
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
 namespace NCached
@@ -2001,19 +2002,24 @@ private:
 
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS 
 
-
 void FGenericCrashContext::DumpAdditionalContext(const TCHAR* CrashFolderAbsolute)
+{
+	FAdditionalCrashContextParams Params;
+	DumpAdditionalContext(CrashFolderAbsolute, Params);
+}
+
+void FGenericCrashContext::DumpAdditionalContext(const TCHAR* CrashFolderAbsolute, const FAdditionalCrashContextParams& Params)
 {
 #if WITH_ADDITIONAL_CRASH_CONTEXTS 
 	FCrashContextExtendedWriterImpl Writer(CrashFolderAbsolute);
 	if (!UE::IsGCLocked())
 	{
 		AdditionalCrashContextDelegate.Broadcast(Writer);
+		AdditionalCrashContextDelegateEx.Broadcast(Writer, Params);
 	}
 	FAdditionalCrashContextStack::ExecuteProviders(Writer);
 #endif
 }
-
 
 /**
  * Attempts to create the output report directory.

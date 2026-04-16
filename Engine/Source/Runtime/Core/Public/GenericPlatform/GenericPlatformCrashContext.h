@@ -316,6 +316,14 @@ struct FCrashContextExtendedWriter
 /** Simple Delegate for additional crash context. */
 DECLARE_MULTICAST_DELEGATE_OneParam(FAdditionalCrashContextDelegate, FCrashContextExtendedWriter&);
 
+/** Informations the callback might need to gather additional crash informations */
+struct FAdditionalCrashContextParams
+{
+	uint32 CrashedThreadId = ~(uint32)0;
+};
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FAdditionalCrashContextDelegateEx, FCrashContextExtendedWriter&, const FAdditionalCrashContextParams& Params);
+
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
 /** Delegates for engine and game data set / reset */
@@ -652,7 +660,11 @@ public:
 	CORE_API static FString DumpLog(const FString& CrashFolderAbsolute);
 
 	/** Collects additional crash context providers. See FAdditionalCrashContextStack. */
+	UE_DEPRECATED(5.8, "Use the overload with FAdditionalCrashContextParams")
 	CORE_API static void DumpAdditionalContext(const TCHAR* CrashFolderAbsolute);
+
+	/** Collects additional crash context providers. See FAdditionalCrashContextStack. */
+	CORE_API static void DumpAdditionalContext(const TCHAR* CrashFolderAbsolute, const FAdditionalCrashContextParams& Params);
 
 	/** Initializes a shared crash context from current state. Will not set all fields in Dst. */
 	CORE_API static void CopySharedCrashContext(FSharedCrashContext& Dst);
@@ -685,6 +697,12 @@ public:
 	{
 		return AdditionalCrashContextDelegate;
 	}
+
+	/** Delegate for additional crash context. */
+	static inline FAdditionalCrashContextDelegateEx& OnAdditionalCrashContextDelegateEx()
+	{
+		return AdditionalCrashContextDelegateEx;
+	}
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
 	/** Sets the process id to that has crashed. On supported platforms this will analyze the given process rather than current. Default is current process. */
@@ -697,6 +715,12 @@ public:
 	void SetCrashedThreadId(uint32 InId)
 	{
 		CrashedThreadId = InId;
+	}
+
+	/** Returns the crashing thread id. */
+	uint32 GetCrashedThreadId() const
+	{
+		return CrashedThreadId;
 	}
 
 	/** Sets the number of stack frames to ignore when symbolicating from a minidump */
@@ -881,6 +905,7 @@ private:
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
 	/** Delegate for additional crash context. */
 	CORE_API static FAdditionalCrashContextDelegate AdditionalCrashContextDelegate;
+	CORE_API static FAdditionalCrashContextDelegateEx AdditionalCrashContextDelegateEx;
 #endif //WITH_ADDITIONAL_CRASH_CONTEXTS
 
 	/** The buffer used to store the crash's properties. */
