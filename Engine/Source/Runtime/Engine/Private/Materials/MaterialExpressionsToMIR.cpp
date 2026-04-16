@@ -2869,8 +2869,9 @@ static FValueRef EmitTransformVector(MIR::FEmitter& Em, FValueRef InputValue, EM
 			switch (TransformDestBasis)
 			{
 				case MCB_World:
+					// Use Negate then Add to avoid Subtract behavior which assumes we want a relative offset demotes to float.
 					return bIsPositionTransform
-						? Em.Subscript(InputValue, EmitFixedExternalCode(Em, TEXT("GetPreViewTranslation")))
+						? Em.Add(Em.Negate(EmitFixedExternalCode(Em, TEXT("GetPreViewTranslation"))), InputValue)
 						: InputValue;
 
 				case MCB_Camera:
