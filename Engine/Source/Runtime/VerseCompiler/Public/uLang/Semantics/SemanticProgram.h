@@ -687,7 +687,7 @@ public:
 
     UE_API TOptional<TArray<const CClass*>> ConvertEffectSetToEffectClasses(const SEffectSet& EffectSet, const SEffectSet& DefaultEffectSet) const;
 
-    UE_API const SSymbolDefinitionArray* GetDefinitionsBySymbol(CSymbol Symbol) const;
+    UE_API const SSymbolDefinitionArray* GetGlobalDefinitionsBySymbol(CSymbol Symbol) const;
 
 #if WITH_VERSE_BPVM
     UE_API const CTupleType* GetProfileLocusType();
@@ -773,7 +773,7 @@ private:
 
     mutable TMap<SCachedEffectSetToEffectClassesKey, TArray<const CClass*>> _CachedEffectSetToEffectClasses;
 
-    TMap<CSymbol, SSymbolDefinitionArray> _SymbolMap;
+    TMap<CSymbol, SSymbolDefinitionArray> _GlobalSymbolMap;
 
 #if WITH_VERSE_BPVM
     // Caches of some profiling data structures

@@ -2503,52 +2503,69 @@ private:
         return Verse::Vst::TNodeRef<Verse::Vst::PathLiteral>::New(QualifierPath, NullWhence());
     }
 
-    static const CClass* ScopeAsClass(const CScope& Scope)
-    {
-        return Scope.GetKind() == CScope::EKind::Class ? static_cast<const CClass*>(&Scope) : nullptr;
-    }
-
-    static const CInterface* ScopeAsInterface(const CScope& Scope)
-    {
-        return Scope.GetKind() == CScope::EKind::Interface ? static_cast<const CInterface*>(&Scope) : nullptr;
-    }
-
     bool NeedsQualification(CSymbol Symbol, const CScope* Scope) const
     {
-        if (const SSymbolDefinitionArray* Definitions = _Program.GetDefinitionsBySymbol(Symbol))
-        {
-            const CDefinition* UnambiguousResolution = nullptr;
-            for (const CDefinition* Definition : *Definitions)
-            {
-                if (Definition->_EnclosingScope.IsModuleOrSnippet()
-                    || Scope->IsSameOrChildOf(&Definition->_EnclosingScope)
-                    || (ScopeAsClass(*Scope) && ScopeAsClass(Definition->_EnclosingScope) && ScopeAsClass(*Scope)->IsClass(*ScopeAsClass(Definition->_EnclosingScope)))
-                    || (ScopeAsClass(*Scope) && ScopeAsInterface(Definition->_EnclosingScope) && ScopeAsClass(*Scope)->ImplementsInterface(*ScopeAsInterface(Definition->_EnclosingScope)))
-                    || (ScopeAsInterface(*Scope) && ScopeAsInterface(Definition->_EnclosingScope) && ScopeAsInterface(*Scope)->IsInterface(*ScopeAsInterface(Definition->_EnclosingScope))))
-                {
-                    if (!UnambiguousResolution)
-                    {
-                        UnambiguousResolution = Definition;
-                    }
-                    else if (Definition->GetImplicitQualifier() != UnambiguousResolution->GetImplicitQualifier())
-                    {
-                        return true;
-                    }
-                }
-            }
+        ULANG_ASSERT(Scope); // Workaround StaticAnalyzer bug: spurious warning C28182: Dereferencing NULL pointer
+        const CDefinition* UnambiguousResolution = nullptr;
 
-            if (UnambiguousResolution)
+        auto ProcessDefinition = [&](const CDefinition* Definition) -> bool
+        {
+            if (!UnambiguousResolution)
             {
-                const CModule* EnclosingModule = UnambiguousResolution->_EnclosingScope.GetModule();
-                const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(EnclosingModule);
-                if (!ModuleHierarchyLimitedByAvailable.IsEmpty()
-                    && UnambiguousResolution->DefinitionAsLogicalScopeNullable()
-                    && EnclosingModule && !Scope->IsSameOrChildOf(EnclosingModule))
+                UnambiguousResolution = Definition;
+            }
+            else if (Definition->GetImplicitQualifier() != UnambiguousResolution->GetImplicitQualifier())
+            {
+                return true;
+            }
+            return false;
+        };
+
+        // Source 1: Global (module/snippet) definitions — these could become visible
+        // through `using` directives added by digest amalgamation.
+        if (const SSymbolDefinitionArray* GlobalDefinitions = _Program.GetGlobalDefinitionsBySymbol(Symbol))
+        {
+            for (const CDefinition* Definition : *GlobalDefinitions)
+            {
+                if (ProcessDefinition(Definition))
                 {
                     return true;
                 }
             }
         }
+
+        // Source 2: Non-global definitions visible from Scope via scope hierarchy
+        // and inheritance. Walk up from Scope, stopping at module/snippet scopes
+        // (already covered by Source 1). At each logical scope, FindDefinitions
+        // handles inheritance (superclasses, interfaces) automatically.
+        for (const CScope* WalkScope = Scope;
+             WalkScope && !WalkScope->IsModuleOrSnippet();
+             WalkScope = WalkScope->GetParentScope())
+        {
+            if (const CLogicalScope* LogicalScope = WalkScope->AsLogicalScopeNullable())
+            {
+                for (CDefinition* Definition : LogicalScope->FindDefinitions(Symbol))
+                {
+                    if (ProcessDefinition(Definition))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        if (UnambiguousResolution)
+        {
+            const CModule* EnclosingModule = UnambiguousResolution->_EnclosingScope.GetModule();
+            const TArray<const CModule*> ModuleHierarchyLimitedByAvailable = GetModuleHierarchyLimitedByAvailableAttribute(EnclosingModule);
+            if (!ModuleHierarchyLimitedByAvailable.IsEmpty()
+                && UnambiguousResolution->DefinitionAsLogicalScopeNullable()
+                && EnclosingModule && !Scope->IsSameOrChildOf(EnclosingModule))
+            {
+                return true;
+            }
+        }
+
         return false;
     }
 
