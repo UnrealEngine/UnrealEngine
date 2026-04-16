@@ -540,21 +540,15 @@ void FLiveLinkHubApplication::RegisterMainMenu()
 
 	RegisterFileMenu(MenuBar);
 
-	const bool bShowDevTools = FParse::Param(FCommandLine::Get(), TEXT("Development"))
-		|| FEngineBuildSettings::IsInternalBuild();
+	UToolMenu* ToolsEntry = MenuBar->AddSubMenu(
+		"MainMenu",
+		NAME_None,
+		"Tools",
+		LOCTEXT("ToolsMenu", "Tools"),
+		FText::GetEmpty()
+	);
 
-	if (bShowDevTools)
-	{
-		UToolMenu* ToolsEntry = MenuBar->AddSubMenu(
-			"MainMenu",
-			NAME_None,
-			"Tools",
-			LOCTEXT("ToolsMenu", "Tools"),
-			FText::GetEmpty()
-		);
-
-		ToolsEntry->AddDynamicSection(NAME_None, FNewSectionConstructChoice{FNewToolMenuDelegateLegacy::CreateRaw(this, &FLiveLinkHubApplication::CreateToolsMenu)});
-	}
+	ToolsEntry->AddDynamicSection(NAME_None, FNewSectionConstructChoice{FNewToolMenuDelegateLegacy::CreateRaw(this, &FLiveLinkHubApplication::CreateToolsMenu)});
 
 	UToolMenu* WindowEntry = MenuBar->AddSubMenu(
 		"MainMenu",
@@ -582,43 +576,51 @@ void FLiveLinkHubApplication::RegisterMainMenu()
 
 void FLiveLinkHubApplication::CreateToolsMenu(FMenuBuilder& MenuBuilder, UToolMenu*) const
 {
+	const bool bShowDevTools = FParse::Param(FCommandLine::Get(), TEXT("Development"))
+		|| FEngineBuildSettings::IsInternalBuild();
+
+	if (bShowDevTools)
+	{
 #if !UE_BUILD_SHIPPING
-	MenuBuilder.BeginSection("Development", LOCTEXT("DevelopmentHeader", "Development"));
+		MenuBuilder.BeginSection("Development", LOCTEXT("DevelopmentHeader", "Development"));
 
 #if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ToolsMenu_Development_AutomationTools", "Automation Tools"),
-		FText(),
-		FSlateIcon(),
-		FExecuteAction::CreateStatic([]()
-			{
-				ISessionFrontendModule& SessionFrontend =
-					FModuleManager::LoadModuleChecked<ISessionFrontendModule>("SessionFrontend");
-				SessionFrontend.InvokeSessionFrontend(FName("AutomationPanel"));
-			})
-	);
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ToolsMenu_Development_AutomationTools", "Automation Tools"),
+			FText(),
+			FSlateIcon(),
+			FExecuteAction::CreateStatic([]()
+				{
+					ISessionFrontendModule& SessionFrontend =
+						FModuleManager::LoadModuleChecked<ISessionFrontendModule>("SessionFrontend");
+					SessionFrontend.InvokeSessionFrontend(FName("AutomationPanel"));
+				})
+		);
 #endif // #if WITH_UNREAL_TARGET_DEVELOPER_TOOLS
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ToolsMenu_Development_WidgetReflector", "Widget Reflector"),
-		FText(),
-		FSlateIcon(),
-		FExecuteAction::CreateStatic([]()
-			{
-				ISlateReflectorModule& SlateReflector =
-					FModuleManager::LoadModuleChecked<ISlateReflectorModule>("SlateReflector");
-				SlateReflector.DisplayWidgetReflector();
-			})
-	);
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ToolsMenu_Development_MesageBusTester", "Message Bus Tester"),
-		FText(),
-		FSlateIcon(),
-		FExecuteAction::CreateStatic([]()
-			{
-				IMessageBusTesterEditorModule& Module = FModuleManager::LoadModuleChecked<IMessageBusTesterEditorModule>("MessageBusTesterEditor");
-				Module.DisplayMessageBusTester();
-			})
-	);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ToolsMenu_Development_WidgetReflector", "Widget Reflector"),
+			FText(),
+			FSlateIcon(),
+			FExecuteAction::CreateStatic([]()
+				{
+					ISlateReflectorModule& SlateReflector =
+						FModuleManager::LoadModuleChecked<ISlateReflectorModule>("SlateReflector");
+					SlateReflector.DisplayWidgetReflector();
+				})
+		);
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ToolsMenu_Development_MesageBusTester", "Message Bus Tester"),
+			FText(),
+			FSlateIcon(),
+			FExecuteAction::CreateStatic([]()
+				{
+					IMessageBusTesterEditorModule& Module = FModuleManager::LoadModuleChecked<IMessageBusTesterEditorModule>("MessageBusTesterEditor");
+					Module.DisplayMessageBusTester();
+				})
+		);
+
+	}
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("ToolMenu_Development_TimedDataMonitor", "Timed Data Monitor"),
