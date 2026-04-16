@@ -5,8 +5,11 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UObjectHierarchyFwd.h"
 
-// Maps an FProperty class (forward-declared in UObjectHierarchyFwd.h) to its registered FName.
-// Uses pre-registered EName constants from UnrealNames.inl.
+// Maps an FProperty class type (forward-declared in UObjectHierarchyFwd.h) to its FName.
+// Note that this mapping is equivalent to:
+//   PropertyType::StaticClass()->GetFName()
+// and not:
+//   Property->GetID()
 template <typename PropertyType>
 struct TPropertyTypeToFName;
 
@@ -22,12 +25,12 @@ template <> struct TPropertyTypeToFName<FBoolProperty>                    { stat
 template <> struct TPropertyTypeToFName<FFloatProperty>                   { static FName Get() { return NAME_FloatProperty; } };
 template <> struct TPropertyTypeToFName<FDoubleProperty>                  { static FName Get() { return NAME_DoubleProperty; } };
 template <> struct TPropertyTypeToFName<FObjectProperty>                  { static FName Get() { return NAME_ObjectProperty; } };
-template <> struct TPropertyTypeToFName<FClassProperty>                   { static FName Get() { return NAME_ObjectProperty; } }; // ClassProperty shares ObjectProperty's tag
+template <> struct TPropertyTypeToFName<FClassProperty>                   { static FName Get() { return NAME_ClassProperty; } };
 template <> struct TPropertyTypeToFName<FInterfaceProperty>               { static FName Get() { return NAME_InterfaceProperty; } };
 template <> struct TPropertyTypeToFName<FWeakObjectProperty>              { static FName Get() { return NAME_WeakObjectProperty; } };
 template <> struct TPropertyTypeToFName<FLazyObjectProperty>              { static FName Get() { return NAME_LazyObjectProperty; } };
 template <> struct TPropertyTypeToFName<FSoftObjectProperty>              { static FName Get() { return NAME_SoftObjectProperty; } };
-template <> struct TPropertyTypeToFName<FSoftClassProperty>               { static FName Get() { return NAME_SoftObjectProperty; } }; // SoftClassProperty shares SoftObjectProperty's tag
+template <> struct TPropertyTypeToFName<FSoftClassProperty>               { static FName Get() { return NAME_SoftClassProperty; } };
 template <> struct TPropertyTypeToFName<FNameProperty>                    { static FName Get() { return NAME_NameProperty; } };
 template <> struct TPropertyTypeToFName<FStructProperty>                  { static FName Get() { return NAME_StructProperty; } };
 template <> struct TPropertyTypeToFName<FStrProperty>                     { static FName Get() { return NAME_StrProperty; } };

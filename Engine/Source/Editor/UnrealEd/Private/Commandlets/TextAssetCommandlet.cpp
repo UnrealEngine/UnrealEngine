@@ -130,8 +130,6 @@ TSet<FName> GMissingThings;
 
 void GeneratePropertySchema(FProperty* Property, FStructuredArchiveRecord Record, TArray<FString>& Required)
 {
-	static const FName NAME_ClassProperty(TEXT("ClassProperty"));
-
 	const FFieldClass* PropertyClass = Property->GetClass();
 	const FName PropertyClassName = PropertyClass->GetFName();
 

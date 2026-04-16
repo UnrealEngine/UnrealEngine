@@ -16,7 +16,7 @@ REGISTER_NAME(1,ByteProperty)
 REGISTER_NAME(2,IntProperty)
 REGISTER_NAME(3,BoolProperty)
 REGISTER_NAME(4,FloatProperty)
-REGISTER_NAME(5,ObjectProperty) // ClassProperty shares the same tag
+REGISTER_NAME(5,ObjectProperty) // ClassProperty shares the same tag - FClassProperty doesn't override FObjectProperty::GetID()
 REGISTER_NAME(6,NameProperty)
 REGISTER_NAME(7,DelegateProperty)
 REGISTER_NAME(8,DoubleProperty)
@@ -30,7 +30,7 @@ REGISTER_NAME(15,InterfaceProperty)
 REGISTER_NAME(16,MulticastDelegateProperty)
 //REGISTER_NAME(17,Available)
 REGISTER_NAME(18,LazyObjectProperty)
-REGISTER_NAME(19,SoftObjectProperty) // SoftClassProperty shares the same tag
+REGISTER_NAME(19,SoftObjectProperty) // SoftClassProperty shares the same tag - FSoftClassProperty doesn't override FSoftObjectProperty::GetID()
 REGISTER_NAME(20,Int64Property)
 REGISTER_NAME(21,Int32Property)
 REGISTER_NAME(22,Int16Property)
@@ -57,6 +57,8 @@ REGISTER_NAME(38,WeakObjectProperty)
 REGISTER_NAME(39,MulticastSparseDelegateProperty)
 REGISTER_NAME(40,FieldPathProperty)
 REGISTER_NAME(41,MulticastInlineDelegateProperty)
+REGISTER_NAME(42,ClassProperty)
+REGISTER_NAME(43,SoftClassProperty)
 
 
 // Special types.
