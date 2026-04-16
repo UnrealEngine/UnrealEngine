@@ -29,6 +29,7 @@ struct SolveStep {
     std::string name;
     std::string configPreset;
     std::string maskName;
+    std::string targetMeshName;  // which named scan to use ("head", "body", "combined", or "" for default)
     std::vector<std::string> controlGroupNames;
     std::map<std::string, float> initialControls;
     bool runScale = false;
