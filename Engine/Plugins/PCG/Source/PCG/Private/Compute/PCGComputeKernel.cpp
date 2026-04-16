@@ -8,6 +8,7 @@
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
+#include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 #include "Compute/PCGComputeSource.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
@@ -235,6 +236,27 @@ void UPCGComputeKernel::GatherAdditionalSources(TArray<TObjectPtr<UComputeSource
 		{
 			UE_LOGF(LogPCG, Error, "Default additional compute source '%ls' could not be resolved for kernel '%ls'.", *AdditionalSourcePath.ToString(), *GetName());
 		}
+	}
+}
+
+void UPCGComputeKernel::CreateKernelParamsDataInterface(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& InOutDataInterfaces) const
+{
+	if (CachedOverridableParams.IsEmpty())
+	{
+		return;
+	}
+
+	// Check if a subclass already added a KernelParamsDataInterface (or a derived class).
+	const bool bAlreadyHasKernelParamsDI = InOutDataInterfaces.ContainsByPredicate([](const TObjectPtr<UComputeDataInterface>& DataInterface)
+	{
+		return DataInterface && DataInterface->IsA<UPCGKernelParamsDataInterface>();
+	});
+
+	if (!bAlreadyHasKernelParamsDI)
+	{
+		TObjectPtr<UPCGKernelParamsDataInterface> KernelParamsDI = InOutContext.NewObject_AnyThread<UPCGKernelParamsDataInterface>(InObjectOuter);
+		KernelParamsDI->SetProducerKernel(this);
+		InOutDataInterfaces.Add(KernelParamsDI);
 	}
 }
 

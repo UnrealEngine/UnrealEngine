@@ -6,15 +6,16 @@
 
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 
-#if WITH_EDITOR
-/** Maps EPCGMetadataTypes to HLSL type info for GPU override codegen. */
+/** Maps EPCGMetadataTypes to shader type info for GPU override codegen and runtime metadata building. */
 struct FPCGKernelOverridableParamTypeInfo
 {
-	/** HLSL type name (e.g. "uint", "float3", "float4x4"). */
+#if WITH_EDITOR
+	/** HLSL type name (e.g. "uint", "float3", "float4x4"). Editor-only, used for HLSL source generation. */
 	const TCHAR* HLSLType = nullptr;
 
-	/** Suffix for the GetFirstAttributeAs*() HLSL accessor (e.g. "Uint", "Float3", "Transform"). */
+	/** Suffix for the GetFirstAttributeAs*() HLSL accessor (e.g. "Uint", "Float3", "Transform"). Editor-only, used for HLSL source generation. */
 	const TCHAR* AccessorSuffix = nullptr;
+#endif
 
 	/** Shader fundamental type (Float, Uint, Int, etc.). */
 	EShaderFundamentalType FundamentalType = EShaderFundamentalType::None;
@@ -25,9 +26,8 @@ struct FPCGKernelOverridableParamTypeInfo
 	/** Number of columns. */
 	int32 NumCols = 0;
 
-	/** Returns the appropriate FShaderValueType, selecting the correct scalar/vector/matrix overload. */
-	FShaderValueTypeHandle GetShaderValueType() const;
+	/** Returns the appropriate FShaderValueType. If bForShaderParamStruct is true, remaps Bool to Uint (SHADER_PARAMETER(bool) is illegal in shader parameter structs). */
+	FShaderValueTypeHandle GetShaderValueType(bool bForShaderParamStruct = false) const;
 
 	static const FPCGKernelOverridableParamTypeInfo& Get(EPCGMetadataTypes InType);
 };
-#endif
