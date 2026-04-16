@@ -9,7 +9,12 @@
 class FPCGCustomHLSLDataInterfaceParameters;
 struct FPCGKernelParams;
 
-/** Data Interface to marshal UPCGCustomHLSLSettings settings to the GPU. */
+/**
+ * Data Interface to marshal UPCGCustomHLSLSettings settings to the GPU.
+ * This subclass handles its own marshalling of overridable params because it has bespoke thread
+ * configuration logic that is tightly coupled to the override param layout.
+ * New nodes should prefer the automatic UPCGKernelParamsDataInterface (see its class comment).
+ */
 UCLASS(ClassGroup = (Procedural))
 class UPCGCustomHLSLDataInterface : public UPCGKernelParamsDataInterface
 {

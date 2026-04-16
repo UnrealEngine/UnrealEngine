@@ -28,7 +28,6 @@ void UPCGCopyPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOutConte
 {
 	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
 
-	CreateParams.bRequiresOverridableParams = true;
 	CreateParams.NodeInputPinsToWire = { PCGCopyPointsConstants::SourcePointsLabel, PCGCopyPointsConstants::TargetPointsLabel };
 
 	UPCGCopyPointsKernel* CopyKernel = PCGKernelHelpers::CreateKernel<UPCGCopyPointsKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
