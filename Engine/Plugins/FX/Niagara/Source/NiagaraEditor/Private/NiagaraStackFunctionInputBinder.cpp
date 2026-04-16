@@ -253,7 +253,16 @@ TArray<uint8> FNiagaraStackFunctionInputBinder::GetData() const
 	{
 		const UEdGraphSchema_Niagara* Schema = GetDefault<UEdGraphSchema_Niagara>();
 		UEdGraphPin* ValuePin = OverridePin != nullptr ? OverridePin : DefaultPin;
-		FMemory::Memcpy(Data.GetData(), Schema->PinToNiagaraVariable(ValuePin, true).GetData(), InputType.GetSize());
+		FNiagaraVariable PinVariable = Schema->PinToNiagaraVariable(ValuePin, true);
+		if (PinVariable.GetData() != nullptr)
+		{
+			FMemory::Memcpy(Data.GetData(), PinVariable.GetData(), InputType.GetSize());
+		}
+		else
+		{
+			UE_LOG(LogNiagaraEditor, Warning, TEXT("FNiagaraStackFunctionInputBinder::GetData - PinToNiagaraVariable returned null data for input '%s'"), *InputName.ToString());
+			FMemory::Memzero(Data.GetData(), InputType.GetSize());
+		}
 	}
 	return Data;
 }
