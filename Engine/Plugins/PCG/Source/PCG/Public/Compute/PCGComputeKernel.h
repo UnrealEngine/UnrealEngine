@@ -66,7 +66,8 @@ struct FPCGComputeKernelParams
 {
 	const UPCGSettings* Settings = nullptr;
 	bool bLogDescriptions = false;
-	bool bRequiresOverridableParams = false;
+	/** When true, discovers GPU-overridable params and exposes them as wireable pins via an auto-created UPCGKernelParamsDataInterface. */
+	bool bRequiresOverridableParams = true;
 };
 #endif
 
@@ -89,10 +90,9 @@ struct FPCGKernelOverridableParam
 	UPROPERTY()
 	bool bIsPropertyOverriddenByPin = false;
 
-#if WITH_EDITOR
-	/** The underlying metadata type, used for type-aware codegen. */
+	/** The underlying metadata type, used for type-aware codegen and generic shader parameter building. */
+	UPROPERTY()
 	EPCGMetadataTypes UnderlyingType = EPCGMetadataTypes::Integer32;
-#endif
 };
 
 UCLASS(MinimalAPI, Abstract)
@@ -138,6 +138,9 @@ public:
 
 	/** Create additional input data interfaces to marshal any required input data. */
 	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
+
+	/** Create a UPCGKernelParamsDataInterface if this kernel has overridable params and one was not already provided by a subclass in CreateAdditionalInputDataInterfaces. */
+	void CreateKernelParamsDataInterface(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& InOutDataInterfaces) const;
 
 	/** Create additional output data interfaces to marshal any required output data. */
 	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
