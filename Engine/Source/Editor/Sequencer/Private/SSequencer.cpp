@@ -4472,6 +4472,54 @@ FOptionalSize SSequencer::GetOutlinerWidth() const
 	return FMath::Max<float>(TreeViewWidth, MinOutlinerWidth);
 }
 
+bool SSequencer::IsTransportControlsVisible() const
+{
+	const USequencerSettings* const SequencerSettings = GetSequencerSettings();
+	return SequencerSettings && SequencerSettings->ShouldShowTransportControls();
+}
+
+void SSequencer::SetTransportControlsVisible(const bool bInVisible)
+{
+	USequencerSettings* const SequencerSettings = GetSequencerSettings();
+	if (!SequencerSettings || SequencerSettings->ShouldShowTransportControls() == bInVisible)
+	{
+		return;
+	}
+
+	SequencerSettings->SetShowTransportControls(bInVisible);
+
+	if (bInVisible)
+	{
+		const bool bShouldRestorePoppedOut = SequencerSettings->ShouldRestoreTransportControlsPoppedOut();
+
+		// Restore the live state from the hidden persisted preference
+		SequencerSettings->SetTransportControlsPoppedOut(bShouldRestorePoppedOut);
+
+		if (TransportControlsPopoutTab.IsValid())
+		{
+			TransportControlsPopoutTab->Popout(bShouldRestorePoppedOut);
+		}
+	}
+	else
+	{
+		// Hide the visible popout window if present, but do not erase the restore preference
+		if (TransportControlsPopoutTab.IsValid())
+		{
+			TransportControlsPopoutTab->Popout(false);
+		}
+
+		// Live state becomes "not currently popped out" while hidden
+		SequencerSettings->SetTransportControlsPoppedOut(false);
+	}
+
+	RebuildMainContent();
+}
+
+void SSequencer::ToggleTransportControlsVisible()
+{
+	SetTransportControlsVisible(!IsTransportControlsVisible());
+}
+
 bool SSequencer::IsTransportControlsPoppedOut() const
 {
 	return TransportControlsPopoutTab.IsValid() ? TransportControlsPopoutTab->IsPoppedOut() : false;
@@ -4485,17 +4533,41 @@ void SSequencer::SetTransportControlsPoppedOut(const bool bInPoppedOut)
 		return;
 	}
 
-	SequencerSettings->SetTransportControlsPoppedOut(bInPoppedOut);
+	const bool bWasTransportControlsPoppedOut = IsTransportControlsPoppedOut();
 
-	if (TransportControlsPopoutTab.IsValid())
+	// Update both the live state and the hidden persisted restore preference
+	SequencerSettings->SetTransportControlsPoppedOut(bInPoppedOut);
+	SequencerSettings->SetRestoreTransportControlsPoppedOut(bInPoppedOut);
+
+	if (SequencerSettings->ShouldShowTransportControls() && TransportControlsPopoutTab.IsValid())
 	{
 		TransportControlsPopoutTab->Popout(bInPoppedOut);
 	}
+
+	if (bInPoppedOut)
+	{
+		if (!bWasTransportControlsPoppedOut)
+		{
+			SetSelectionDetailsPoppedOut(true);
+		}
+	}
+	else
+	{
+		if (bWasTransportControlsPoppedOut)
+		{
+			SetSelectionDetailsPoppedOut(false);
+		}
+	}
+
+	RebuildMainContent();
 }
 
 void SSequencer::ToggleTransportControlsPoppedOut()
 {
-	SetTransportControlsPoppedOut(!IsTransportControlsPoppedOut());
+	if (const USequencerSettings* const SequencerSettings = GetSequencerSettings())
+	{
+		SetTransportControlsPoppedOut(!SequencerSettings->ShouldRestoreTransportControlsPoppedOut());
+	}
 }
 
 EVisibility SSequencer::GetPopoutTransportControlsVisibility() const

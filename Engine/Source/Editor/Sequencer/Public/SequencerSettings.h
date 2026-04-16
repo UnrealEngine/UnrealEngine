@@ -639,6 +639,11 @@ public:
 	/** Sets the popped out state of the transport controls panel in the Sequencer tab */
 	UE_API void SetTransportControlsPoppedOut(const bool bInPoppedOut);
 
+	/** @return True if the persisted preference for restoring transport controls in a popped-out state when shown. */
+	bool ShouldRestoreTransportControlsPoppedOut() const;
+	/** Sets the persisted preference for restoring transport controls in a popped-out state when shown. */
+	void SetRestoreTransportControlsPoppedOut(const bool bInRestorePoppedOut);
+
 	/** @return True if the last the time Sequencer was open, it was in the simplified view and not the full view */
 	bool IsSimpleView() const { return bSimpleView; }
 	/** Switches between full Sequencer and a simplified Sequencer view */
@@ -1036,6 +1041,10 @@ protected:
 	 * thus the term of "Popout" is used) instead of "Dock" or popped into inline content */
 	UPROPERTY(config, EditAnywhere, Category = General)
 	bool bTransportControlsPoppedOut;
+
+	/** Hidden persisted preference for whether transport controls should reopen popped out when shown again */
+	UPROPERTY(config)
+	bool bRestoreTransportControlsPoppedOut = false;
 
 	/** Last saved state of the Sequencer view: full or simple */
 	UPROPERTY(config)
