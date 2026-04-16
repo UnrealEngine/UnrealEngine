@@ -320,7 +320,7 @@ TIoStatusOr<FOnDemandIoStoreConfig> TryParseConfig(const TCHAR* CommandLine)
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-static FString GetInstallCacheDirectory(const TCHAR* CommandLine)
+FString GetInstallCacheDirectory(const TCHAR* CommandLine)
 {
 	FString DirName;
 
@@ -402,8 +402,6 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 	}
 
 	FOnDemandInstallCacheConfig OutConfig;
-
-	OutConfig.RootDirectory = Config::GetInstallCacheDirectory(CommandLine);
 
 	const FString ICSName = [CommandLine]
 	{

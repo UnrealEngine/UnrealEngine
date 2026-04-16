@@ -2550,7 +2550,7 @@ class FOnDemandInstallCache final
 	};
 
 public:
-	FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FOnDemandIoStore& IoStore, FDiskCacheGovernor& Governor);
+	FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FString RootDirectory, FOnDemandIoStore& IoStore, FDiskCacheGovernor& Governor);
 	virtual ~FOnDemandInstallCache();
 
 	// IIoDispatcherBackend
@@ -2629,10 +2629,10 @@ private:
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FOnDemandIoStore& InIoStore, FDiskCacheGovernor& InGovernor)
+FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& Config, FString RootDirectory, FOnDemandIoStore& InIoStore, FDiskCacheGovernor& InGovernor)
 	: IoStore(InIoStore)
 	, Governor(InGovernor)
-	, CacheDirectory(Config.RootDirectory)
+	, CacheDirectory(MoveTemp(RootDirectory))
 	, MaxJournalSize(Config.JournalMaxSize)
 {
 	using namespace UE::UnifiedError::IoStoreOnDemand;
@@ -5318,23 +5318,24 @@ UE::UnifiedError::IoStoreOnDemand::FInstallCacheErrorContext FOnDemandInstallCac
 TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 	FOnDemandIoStore& IoStore,
 	const FOnDemandInstallCacheConfig& Config,
+	FString RootDirectory,
 	FDiskCacheGovernor& Governor)
 {
 	IFileManager& Ifm = IFileManager::Get();
 	if (Config.bDropCache)
 	{
-		UE_LOGF(LogIoStoreOnDemand, Log, "Deleting install cache directory '%ls'", *Config.RootDirectory);
-		Ifm.DeleteDirectory(*Config.RootDirectory, false, true);
+		UE_LOGF(LogIoStoreOnDemand, Log, "Deleting install cache directory '%ls'", *RootDirectory);
+		Ifm.DeleteDirectory(*RootDirectory, false, true);
 	}
 
 	const bool bTree = true;
-	if (!Ifm.MakeDirectory(*Config.RootDirectory, bTree))
+	if (!Ifm.MakeDirectory(*RootDirectory, bTree))
 	{
-		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to create directory '%ls'", *Config.RootDirectory);
+		UE_LOGF(LogIoStoreOnDemand, Error, "Failed to create directory '%ls'", *RootDirectory);
 		return TSharedPtr<IOnDemandInstallCache>();
 	}
 
-	return MakeShared<FOnDemandInstallCache>(Config, IoStore, Governor);
+	return MakeShared<FOnDemandInstallCache>(Config, MoveTemp(RootDirectory), IoStore, Governor);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
