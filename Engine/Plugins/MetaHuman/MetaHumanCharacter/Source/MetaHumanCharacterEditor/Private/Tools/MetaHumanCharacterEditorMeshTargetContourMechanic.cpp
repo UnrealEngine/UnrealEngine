@@ -224,6 +224,11 @@ void UMeshTargetContourMechanic::SubscribeToCurveDataController()
 
 void UMeshTargetContourMechanic::OnCurveDataControllerUpdated()
 {
+	if (bIsTracking)
+	{
+		return;
+	}
+
 	// Extract updated curves from the controller and commit to character
 	if (!MetaHumanCharacter)
 	{
@@ -424,7 +429,9 @@ bool UMeshTargetContourMechanic::TrackFaceFromSceneComponent(const FVector& InMe
 		return false;
 	}
 
+	bIsTracking = true;
 	TrackingContours = LandmarkTracker->GetTrackingContours(TrackingContourData);
+	bIsTracking = false;
 
 	// Store camera info for conform
 	FMinimalViewInfo ViewInfo;

@@ -1342,11 +1342,6 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, HeadMesh) ||
 		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseCharacterParts))
 	{
-		if (!IsBodyStateMatchingTargetPosedState(MeshImportProperties->GetTargetMeshKey()))
-		{
-			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "MetaHuman body state does not match the target posed state for the restored target mesh key.");
-		}
-		
 		bTargetMeshChangePending = true;
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGrayMaterialOnMesh))
@@ -1508,7 +1503,7 @@ bool UMetaHumanCharacterEditorMeshImportTool::IsBodyStateMatchingTargetPosedStat
 	FSharedBuffer PosedBodyStateBuffer = MetaHumanCharacter->GetBodyTargetPoseStateData(InTargetMeshKey);
 	if (PosedBodyStateBuffer.IsNull())
 	{
-		return false;
+		return true;
 	}
 
 	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> TargetBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
@@ -1628,6 +1623,11 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTick(float InDeltaTime)
 {
 	if (bTargetMeshChangePending)
 	{
+		if (!IsBodyStateMatchingTargetPosedState(MeshImportProperties->GetTargetMeshKey()))
+		{
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "MetaHuman body state does not match the target posed state for the restored target mesh key.");
+		}
+		
 		bTargetMeshChangePending = false;
 		OnTargetMeshChange();
 	}
