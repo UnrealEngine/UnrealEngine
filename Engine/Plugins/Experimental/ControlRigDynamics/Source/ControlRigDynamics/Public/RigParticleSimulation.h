@@ -96,12 +96,6 @@ struct FParticleInfo
 //======================================================================================================================
 struct FParticle
 {
-	// Call once per update
-	void Update(float InInvMass) 
-	{ 
-		InvMass = InInvMass; 
-	}
-
 	float InvMass = 0.0f; // 0 means kinematic (and track the target)
 
 	FSimVector Position = FSimVector::ZeroVector;
@@ -115,12 +109,6 @@ struct FParticle
 //======================================================================================================================
 struct FParticleTarget
 {
-	// Call once per update. InParentParticle is needed for bilateral compliance when TargetMode > 0.
-	void Update(
-		const FParticle& InParticle, const FParticle* InParentParticle,
-		float InStrength, float InDampingRatio, float InExtraDamping,
-		float InTargetVelocityInfluence, float InTargetMode);
-
 	// How we drive to the target
 	float Compliance = 0.0f; // alpha
 	float Damping = 0.0f;    // beta
@@ -132,20 +120,37 @@ struct FParticleTarget
 	// The current interpolated direction from parent to child (unit vector, per substep)
 	FSimVector TargetDirectionFromParent = FSimVector::ZeroVector;
 
+	// Angle limit. Precomputed cos/sin so the solve loop avoids trig calls.
+	// AngleLimitCompliance zero means disabled.
+	float CosAngleLimit = 1.0f;
+	float SinAngleLimit = 0.0f;
+	float AngleLimitCompliance = 0.0f;
+
 	// Accumulated
 	FSimVector Lambda = FSimVector::ZeroVector;
 };
 
 //======================================================================================================================
+struct FConeLimitInfo
+{
+	int32 GrandparentIndex = -1;
+	int32 ParentIndex = -1;
+	int32 ChildIndex = -1;
+};
+
+//======================================================================================================================
+struct FConeLimit
+{
+	float Angle = 0.0f;      // Radians
+	float Compliance = 0.0f; // alpha
+	float Damping = 0.0f;    // beta
+	// Accumulated
+	float Lambda = 0.0f;
+};
+
+//======================================================================================================================
 struct FParticleCollider
 {
-	// Call once per update
-	void Update(float InRadius) 
-	{ 
-		Radius = InRadius; 
-	}
-
-	// Collision
 	float Radius = 0.0f;
 	bool bCollideWithColliders = true;
 };
@@ -174,9 +179,6 @@ struct FHardDistanceConstraintInfo
 //======================================================================================================================
 struct FHardDistanceConstraint
 {
-	// Call once per update
-	void Update(float InTargetDistance) { TargetDistance = InTargetDistance; }
-
 	float TargetDistance = 0.0f;
 };
 
@@ -190,11 +192,6 @@ struct FSoftDistanceConstraintInfo
 //======================================================================================================================
 struct FSoftDistanceConstraint
 {
-	// Call once per update
-	void Update(
-		const FParticle& ParentParticle, const FParticle& ChildParticle, 
-		float InTargetDistance, float InStrength, float InDampingRatio, float InExtraDamping);
-
 	float TargetDistance = 0.0f;
 
 	float Compliance = 0.0f; // alpha
@@ -208,7 +205,7 @@ struct FSoftDistanceConstraint
 // TODO investigate using the implicit shapes here (and for the others) - e.g. TBox/FImplicitBox3
 struct FBoxCollider
 {
-	// Call once per update
+	// Optionally call once per update, if the local data have changed
 	void Update(const FSimTransform& InTM, const FSimVector& InExtents)
 	{
 		TM = InTM;
@@ -222,7 +219,7 @@ struct FBoxCollider
 //======================================================================================================================
 struct FCapsuleCollider
 {
-	// Call once per update
+	// Optionally call once per update, if the local data have changed
 	void Update(const FSimTransform& InTM, float InLength, float InRadius)
 	{
 		TM = InTM;
@@ -239,7 +236,7 @@ struct FCapsuleCollider
 //======================================================================================================================
 struct FPlaneCollider
 {
-	// Call once per update
+	// Optionally call once per update, if the local data have changed
 	void Update(const FSimTransform& InTM, const FSimVector2D& InExtents)
 	{
 		TM = InTM;
@@ -254,12 +251,6 @@ struct FPlaneCollider
 //======================================================================================================================
 struct FCollider
 {
-	// Call once per update
-	void Update(const FSimTransform& InTM)
-	{
-		PreviousTM = TargetTM;
-		TargetTM = InTM;
-	}
 	FSimTransform PreviousTM;
 	FSimTransform TargetTM;
 
@@ -309,6 +300,9 @@ struct FSimulationState
 
 	TArray<FSoftDistanceConstraintInfo>  SoftDistanceConstraintInfos; // User-specified
 	TArray<FSoftDistanceConstraint>      SoftDistanceConstraints; 
+
+	TArray<FConeLimitInfo>               ConeLimitInfos;
+	TArray<FConeLimit>                   ConeLimits;
 
 	TArray<FCollider>                    Colliders;
 
@@ -382,6 +376,8 @@ UE_API void UpdateParticle(
 // InExtraDamping            - additional damping
 // InTargetVelocityInfluence - how much target velocity contributes to damping
 // InTargetMode              - 0 = SimSpace, 1 = directional, blend in between
+// InAngleLimit              - max deviation from target direction in degrees
+// InAngleLimitStrength      - oscillation frequency for the angle limit softness
 //======================================================================================================================
 UE_API void UpdateParticleTarget(
 	FSimulationState&                  State,
@@ -392,7 +388,15 @@ UE_API void UpdateParticleTarget(
 	float                              InDampingRatio,
 	float                              InExtraDamping,
 	float                              InTargetVelocityInfluence,
-	float                              InTargetMode);
+	float                              InTargetMode,
+	float                              InAngleLimit,
+	float                              InAngleLimitStrength);
+
+//======================================================================================================================
+// Updates a single collider for the current frame. Should be called once per collider per update,
+// unless the values and target position haven't changed for two updates
+//======================================================================================================================
+UE_API void UpdateCollider(FSimulationState& State, int32 Index, const FSimTransform& TM);
 
 //======================================================================================================================
 // Updates a single skeletal (bone-chain) distance constraint's target distance from the current
@@ -418,10 +422,12 @@ UE_API void UpdateSoftDistanceConstraint(
 	float InStrength, float InDampingRatio, float InExtraDamping);
 
 //======================================================================================================================
-// Updates a single collider for the current frame. Call once per collider per update when the
-// properties have changed.
+// Updates a single cone limit for the current frame. Recomputes the angle limit and
+// compliance/damping from the given parameters. Call once per cone limit per update when values
+// have changed.
 //======================================================================================================================
-UE_API void UpdateCollider(FSimulationState& State, int32 Index, const FSimTransform& TM);
+UE_API void UpdateConeLimit(
+	FSimulationState& State, int32 Index, float InAngleDegrees, float InStrength, float InDampingRatio);
 
 //======================================================================================================================
 // Runs the simulation for one frame. Internally substeps according to MaxTimeStep/MaxNumSteps.
@@ -456,23 +462,25 @@ UE_API TArray<int32> SortParticlesRootToLeaf(FSimulationState& State);
 //======================================================================================================================
 inline void UpdateSkeletalConstraint(FSimulationState& State, const int32 Index)
 {
+	check(State.SkeletalConstraintInfos.IsValidIndex(Index));
 	const FHardDistanceConstraintInfo& Info = State.SkeletalConstraintInfos[Index];
 	check(State.ParticleInfos.IsValidIndex(Info.ParentIndex) && State.ParticleInfos.IsValidIndex(Info.ChildIndex));
 	const FSimVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
 	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
-	State.SkeletalConstraints[Index].Update(FSimVector::Dist(ParentPos, ChildPos));
+	State.SkeletalConstraints[Index].TargetDistance = FSimVector::Dist(ParentPos, ChildPos);
 }
 
 //======================================================================================================================
 inline void UpdateHardDistanceConstraint(
 	FSimulationState& State, const int32 Index, const float InLengthMultiplier, const float InExtraLength)
 {
+	check(State.HardDistanceConstraintInfos.IsValidIndex(Index));
 	const FHardDistanceConstraintInfo& Info = State.HardDistanceConstraintInfos[Index];
 	check(State.ParticleInfos.IsValidIndex(Info.ParentIndex) && State.ParticleInfos.IsValidIndex(Info.ChildIndex));
 	const FSimVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
 	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
-	const float Distance = FSimVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
-	State.HardDistanceConstraints[Index].Update(Distance);
+	State.HardDistanceConstraints[Index].TargetDistance =
+		FSimVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
 }
 
 //======================================================================================================================
@@ -480,13 +488,36 @@ inline void UpdateSoftDistanceConstraint(
 	FSimulationState& State, const int32 Index, const float InLengthMultiplier, const float InExtraLength,
 	const float InStrength, const float InDampingRatio, const float InExtraDamping)
 {
+	check(State.SoftDistanceConstraintInfos.IsValidIndex(Index));
 	const FSoftDistanceConstraintInfo& Info = State.SoftDistanceConstraintInfos[Index];
-	check(State.ParticleInfos.IsValidIndex(Info.ParentIndex) && State.ParticleInfos.IsValidIndex(Info.ChildIndex));
+	check(State.Particles.IsValidIndex(Info.ParentIndex) && State.Particles.IsValidIndex(Info.ChildIndex));
 	const FSimVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
 	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
-	const float Distance = FSimVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
-	State.SoftDistanceConstraints[Index].Update(State.Particles[Info.ParentIndex], State.Particles[Info.ChildIndex],
-		Distance, InStrength, InDampingRatio, InExtraDamping);
+	FSoftDistanceConstraint& Constraint = State.SoftDistanceConstraints[Index];
+	Constraint.TargetDistance = FSimVector::Dist(ParentPos, ChildPos) * InLengthMultiplier + InExtraLength;
+	const float W = InStrength * TWO_PI;
+	const float InvMassSum =
+		State.Particles[Info.ParentIndex].InvMass + State.Particles[Info.ChildIndex].InvMass;
+	Constraint.Compliance = InvMassSum / FMath::Max(W * W, KINDA_SMALL_NUMBER);
+	Constraint.Damping = (2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMassSum, KINDA_SMALL_NUMBER);
+}
+
+//======================================================================================================================
+inline void UpdateConeLimit(
+	FSimulationState& State, const int32 Index,
+	const float InAngleDegrees, const float InStrength, const float InDampingRatio)
+{
+	check(State.ConeLimitInfos.IsValidIndex(Index));
+	const FConeLimitInfo& Info = State.ConeLimitInfos[Index];
+	check(State.Particles.IsValidIndex(Info.GrandparentIndex) && State.Particles.IsValidIndex(Info.ParentIndex)
+		&& State.Particles.IsValidIndex(Info.ChildIndex));
+	FConeLimit& ConeLimit = State.ConeLimits[Index];
+	ConeLimit.Angle = FMath::DegreesToRadians(InAngleDegrees);
+	const float W = InStrength * TWO_PI;
+	const float InvMassSum = State.Particles[Info.GrandparentIndex].InvMass
+		+ State.Particles[Info.ParentIndex].InvMass + State.Particles[Info.ChildIndex].InvMass;
+	ConeLimit.Compliance = InvMassSum / FMath::Max(W * W, KINDA_SMALL_NUMBER);
+	ConeLimit.Damping = (2.0f * InDampingRatio * W) / FMath::Max(InvMassSum, KINDA_SMALL_NUMBER);
 }
 
 //======================================================================================================================
@@ -494,7 +525,8 @@ inline void UpdateCollider(FSimulationState& State, int32 Index, const FSimTrans
 {
 	check(State.Colliders.IsValidIndex(Index));
 	RigParticleSimulation::FCollider& Collider = State.Colliders[Index];
-	Collider.Update(TM);
+	Collider.PreviousTM = Collider.TargetTM;
+	Collider.TargetTM = TM;
 }
 
 }

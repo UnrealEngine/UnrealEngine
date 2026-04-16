@@ -4,7 +4,7 @@
 
 #include "RigParticleSimulation.h"
 
-#include "Rigs/RigHierarchyComponents.h"
+#include "RigDynamicsParticleComponent.h"
 
 #include "RigDynamicsConstraintComponent.generated.h"
 
@@ -22,11 +22,13 @@ public:
 
 	// The parent particle for the constraint
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Constraint)
-	FRigComponentKey ParentComponentKey;
+	FRigComponentKey ParentComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The child particle for the constraint
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Constraint)
-	FRigComponentKey ChildComponentKey;
+	FRigComponentKey ChildComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// If the constraint is marked as "hard", then the system will try as hard as possible to
 	// enforce it. This will also be a little cheaper than making a soft constraint.

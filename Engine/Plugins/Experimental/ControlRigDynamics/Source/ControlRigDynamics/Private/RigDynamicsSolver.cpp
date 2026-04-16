@@ -93,6 +93,7 @@ void FRigDynamicsSolver::Instantiate(
 	HardDistanceConstraintOwnerComponents.Reset();
 	SoftDistanceConstraintOwnerComponents.Reset();
 	ColliderOwnerComponents.Reset();
+	ConeLimitOwnerComponents.Reset();
 
 	SimulationState = RigParticleSimulation::FSimulationState();
 
@@ -192,7 +193,6 @@ void FRigDynamicsSolver::Instantiate(
 	const int32 NumParticles = SimulationState.Particles.Num();
 
 	// Store the parent particle indices - these will be needed for targets and joint limits
-	// TODO implement angular (cone) limits, which will need the ParentParentParticleIndex
 	for (int32 ParticleIndex = 0; ParticleIndex != NumParticles; ++ParticleIndex)
 	{
 		RigParticleSimulation::FParticleInfo& ParticleInfo = SimulationState.ParticleInfos[ParticleIndex];
@@ -371,6 +371,64 @@ void FRigDynamicsSolver::Instantiate(
 		}
 	}
 
+	// User-defined cone limits
+	for (const FRigComponentKey& ConeLimitComponentKey : SolverComponent.ConeLimits)
+	{
+		if (const FRigDynamicsConeLimitComponent* CC = GetConeLimit(Hierarchy, ConeLimitComponentKey))
+		{
+			int32 GrandparentIndex = GetParticleIndexSlow(CC->GrandparentComponentKey);
+			int32 ParentIndex = GetParticleIndexSlow(CC->ParentComponentKey);
+			int32 ChildIndex = GetParticleIndexSlow(CC->ChildComponentKey);
+
+			if (GrandparentIndex == INDEX_NONE || ParentIndex == INDEX_NONE || ChildIndex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			RigParticleSimulation::FConeLimitInfo& Info =
+				SimulationState.ConeLimitInfos.AddDefaulted_GetRef();
+			SimulationState.ConeLimits.AddDefaulted();
+			ConeLimitOwnerComponents.Add(FCachedRigComponent(ConeLimitComponentKey, &Hierarchy, true));
+
+			Info.GrandparentIndex = GrandparentIndex;
+			Info.ParentIndex = ParentIndex;
+			Info.ChildIndex = ChildIndex;
+		}
+	}
+
+	// Sort cone limits by child index (root-to-leaf) for better iterative convergence.
+	if (SimulationState.ConeLimits.Num() > 1)
+	{
+		const int32 NumConeLimits = SimulationState.ConeLimits.Num();
+		TArray<int32> ConeLimitOrder;
+		ConeLimitOrder.SetNum(NumConeLimits);
+		for (int32 I = 0; I < NumConeLimits; ++I)
+		{
+			ConeLimitOrder[I] = I;
+		}
+		ConeLimitOrder.Sort([&](int32 A, int32 B)
+		{
+			return SimulationState.ConeLimitInfos[A].ChildIndex < SimulationState.ConeLimitInfos[B].ChildIndex;
+		});
+
+		TArray<RigParticleSimulation::FConeLimitInfo> TempInfos;
+		TArray<RigParticleSimulation::FConeLimit> TempLimits;
+		TArray<FCachedRigComponent> TempOwners;
+		TempInfos.SetNum(NumConeLimits);
+		TempLimits.SetNum(NumConeLimits);
+		TempOwners.SetNum(NumConeLimits);
+
+		for (int32 I = 0; I < NumConeLimits; ++I)
+		{
+			TempInfos[I]  = MoveTemp(SimulationState.ConeLimitInfos[ConeLimitOrder[I]]);
+			TempLimits[I] = MoveTemp(SimulationState.ConeLimits[ConeLimitOrder[I]]);
+			TempOwners[I] = MoveTemp(ConeLimitOwnerComponents[ConeLimitOrder[I]]);
+		}
+		SimulationState.ConeLimitInfos = MoveTemp(TempInfos);
+		SimulationState.ConeLimits = MoveTemp(TempLimits);
+		ConeLimitOwnerComponents = MoveTemp(TempOwners);
+	}
+
 	bNeedToInstantiate = false;
 }
 
@@ -400,9 +458,10 @@ void FRigDynamicsSolver::UpdatePreDynamics(URigHierarchy& Hierarchy, float Delta
 					SimulationSpaceState.ConvertComponentSpacePositionToSimSpace(TargetTM.GetLocation());
 				RigParticleSimulation::UpdateParticleTarget(
 					SimulationState, Index, InvDeltaTime, FSimVector(TargetSimSpace),
-					PC->ParticleProperties.Strength, PC->ParticleProperties.DampingRatio, 
-					PC->ParticleProperties.ExtraDamping, PC->ParticleProperties.TargetVelocityInfluence, 
-					PC->ParticleProperties.TargetMode);
+					PC->ParticleProperties.Strength, PC->ParticleProperties.DampingRatio,
+					PC->ParticleProperties.ExtraDamping, PC->ParticleProperties.TargetVelocityInfluence,
+					PC->ParticleProperties.TargetMode, PC->ParticleProperties.AngleLimit,
+					PC->ParticleProperties.AngleLimitStrength);
 			}
 		}
 	}
@@ -440,6 +499,19 @@ void FRigDynamicsSolver::UpdatePreDynamics(URigHierarchy& Hierarchy, float Delta
 			{
 				RigParticleSimulation::UpdateSoftDistanceConstraint(SimulationState, Index,
 					CC->LengthMultiplier, CC->ExtraLength, CC->Strength, CC->DampingRatio, CC->ExtraDamping);
+			}
+		}
+
+		// Update user-specified cone limits
+		check(SimulationState.ConeLimits.Num() == SimulationState.ConeLimitInfos.Num());
+		check(ConeLimitOwnerComponents.Num() == SimulationState.ConeLimitInfos.Num());
+		for (int32 Index = 0; Index != SimulationState.ConeLimits.Num(); ++Index)
+		{
+			if (const FRigDynamicsConeLimitComponent* CC = GetConeLimit(
+				Hierarchy, ConeLimitOwnerComponents[Index]))
+			{
+				RigParticleSimulation::UpdateConeLimit(
+					SimulationState, Index, CC->Angle, CC->Strength, CC->DampingRatio);
 			}
 		}
 	}

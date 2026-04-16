@@ -53,15 +53,15 @@ struct FRigUnit_SpawnDynamicsConstraint : public FRigUnit_DynamicsBaseMutable
 	// low values will be soft and springy, but values significantly above 1/timestep will track
 	// the target very accurately.
 	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
-	float Strength = 2.0;
+	float Strength = 2.0f;
 
 	// DampingRatio for the constraint
 	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
-	float DampingRatio = 1.0;
+	float DampingRatio = 1.0f;
 
 	// Additional damping for the constraint
 	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
-	float ExtraDamping = 0.0;
+	float ExtraDamping = 0.0f;
 
 	// The target length will be calculated automatically, multiplied by this
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
@@ -93,7 +93,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintStrength : public FRigUnit_Dynamic
 
 	// The strength which drives towards the target length (oscillation frequency)
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
-	float Strength = 2.0;
+	float Strength = 2.0f;
 };
 
 //======================================================================================================================
@@ -133,7 +133,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintDampingRatio : public FRigUnit_Dyn
 
 	// Damping ratio for the constraint
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
-	float DampingRatio = 1.0;
+	float DampingRatio = 1.0f;
 };
 
 //======================================================================================================================
@@ -173,7 +173,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintExtraDamping : public FRigUnit_Dyn
 
 	// Additional damping for the constraint
 	UPROPERTY(meta = (Input, ClampMin = "0.0"))
-	float ExtraDamping = 0.0;
+	float ExtraDamping = 0.0f;
 };
 
 //======================================================================================================================

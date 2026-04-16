@@ -96,6 +96,7 @@ private:
 	TArray<FCachedRigComponent>  HardDistanceConstraintOwnerComponents;
 	TArray<FCachedRigComponent>  SoftDistanceConstraintOwnerComponents;
 	TArray<FCachedRigComponent>  ColliderOwnerComponents;
+	TArray<FCachedRigComponent>  ConeLimitOwnerComponents;
 
 	RigParticleSimulation::FSimulationState SimulationState;
 
