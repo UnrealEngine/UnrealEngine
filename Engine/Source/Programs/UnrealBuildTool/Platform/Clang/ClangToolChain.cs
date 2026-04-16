@@ -982,11 +982,18 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("-fsigned-char");
 
+				// For the Graviton targets, desired optional features are enabled by default,
+				// with the exception of crypto, which may be disabled by default due to export
+				// restrictions.
 				switch (CompileEnvironment.MinArm64CpuTarget)
 				{
 					case Arm64TargetCpuType.Graviton2:
 						Arguments.Add("-march=armv8.2-a+fp16+rcpc+dotprod+crypto");
 						Arguments.Add("-mtune=neoverse-n1");
+						break;
+
+					case Arm64TargetCpuType.GravitonSVE:
+						Arguments.Add("-mcpu=neoverse-512tvb+crypto");
 						break;
 
 					case Arm64TargetCpuType.Graviton3:
