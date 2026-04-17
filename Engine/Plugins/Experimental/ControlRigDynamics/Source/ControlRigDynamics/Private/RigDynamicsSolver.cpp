@@ -73,7 +73,7 @@ int32 FRigDynamicsSolver::GetParentParticleIndexSlow(int32 ParticleIndex, const 
 //======================================================================================================================
 void FRigDynamicsSolver::Instantiate(
 	const FRigVMExecuteContext&        ExecuteContext,
-	URigHierarchy&                     Hierarchy,
+	const URigHierarchy&               Hierarchy,
 	const FRigDynamicsSolverComponent& SolverComponent)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigDynamicsSolver_Instantiate);
@@ -455,9 +455,9 @@ void FRigDynamicsSolver::Instantiate(
 		const int32 NumConeLimits = SimulationState.ConeLimits.Num();
 		TArray<int32> ConeLimitOrder;
 		ConeLimitOrder.SetNum(NumConeLimits);
-		for (int32 I = 0; I < NumConeLimits; ++I)
+		for (int32 Index = 0; Index < NumConeLimits; ++Index)
 		{
-			ConeLimitOrder[I] = I;
+			ConeLimitOrder[Index] = Index;
 		}
 		ConeLimitOrder.Sort([&](int32 A, int32 B)
 		{
@@ -471,11 +471,11 @@ void FRigDynamicsSolver::Instantiate(
 		TempLimits.SetNum(NumConeLimits);
 		TempOwners.SetNum(NumConeLimits);
 
-		for (int32 I = 0; I < NumConeLimits; ++I)
+		for (int32 Index = 0; Index < NumConeLimits; ++Index)
 		{
-			TempInfos[I]  = MoveTemp(SimulationState.ConeLimitInfos[ConeLimitOrder[I]]);
-			TempLimits[I] = MoveTemp(SimulationState.ConeLimits[ConeLimitOrder[I]]);
-			TempOwners[I] = MoveTemp(ConeLimitOwnerComponents[ConeLimitOrder[I]]);
+			TempInfos[Index]  = MoveTemp(SimulationState.ConeLimitInfos[ConeLimitOrder[Index]]);
+			TempLimits[Index] = MoveTemp(SimulationState.ConeLimits[ConeLimitOrder[Index]]);
+			TempOwners[Index] = MoveTemp(ConeLimitOwnerComponents[ConeLimitOrder[Index]]);
 		}
 		SimulationState.ConeLimitInfos = MoveTemp(TempInfos);
 		SimulationState.ConeLimits = MoveTemp(TempLimits);
@@ -487,11 +487,13 @@ void FRigDynamicsSolver::Instantiate(
 
 //======================================================================================================================
 void FRigDynamicsSolver::UpdatePreDynamics(
-	URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float DeltaTime)
+	const URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigDynamics_UpdatePreDynamics);
 
-	float InvDeltaTime = DeltaTime > KINDA_SMALL_NUMBER ? 1.0f / DeltaTime : 0.0f;
+	// We're an internal function and will only be called if DeltaTime > 0
+	check (DeltaTime > 0.0f);
+	float InvDeltaTime = 1.0f / DeltaTime;
 
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_RigDynamics_UpdatePreDynamics_Particles);
@@ -756,12 +758,59 @@ void FRigDynamicsSolver::UpdatePostDynamics(
 }
 
 //======================================================================================================================
+void FRigDynamicsSolver::ResetPoseFromAnimation(const URigHierarchy& Hierarchy)
+{
+	for (int32 Index = 0; Index < SimulationState.Particles.Num(); ++Index)
+	{
+		RigParticleSimulation::FParticleInfo& Info = SimulationState.ParticleInfos[Index];
+		RigParticleSimulation::FParticle& Particle = SimulationState.Particles[Index];
+
+		const FTransform GlobalTM = GetGlobalTransform(Hierarchy, ParticleOwnerComponents[Index]);
+
+		Info.TargetPosition = SimulationSpaceState.ConvertComponentSpacePositionToSimSpace(GlobalTM.GetLocation());;
+		Info.PreviousTargetPosition = Info.TargetPosition;
+		Info.TargetVelocity = FSimVector::ZeroVector;
+
+		Particle.Position = Info.TargetPosition;
+		Particle.PrevPosition = Info.TargetPosition;
+	}
+
+	SimulationState.PrevStepTime = 0.0f;
+}
+
+//======================================================================================================================
+void FRigDynamicsSolver::TrackParticlePositions(const URigHierarchy& Hierarchy, const float DeltaTime)
+{
+	// We're an internal function and will only be called if DeltaTime > 0
+	check (DeltaTime > 0.0f);
+	const float InvDeltaTime = 1.0f / DeltaTime;
+
+	for (int32 Index = 0; Index < SimulationState.Particles.Num(); ++Index)
+	{
+		RigParticleSimulation::FParticleInfo& Info = SimulationState.ParticleInfos[Index];
+		RigParticleSimulation::FParticle& Particle = SimulationState.Particles[Index];
+
+		const FTransform GlobalTM = GetGlobalTransform(Hierarchy, ParticleOwnerComponents[Index]);
+
+		Info.PreviousTargetPosition = Info.TargetPosition;
+		Info.TargetPosition = SimulationSpaceState.ConvertComponentSpacePositionToSimSpace(GlobalTM.GetLocation());
+		Info.TargetVelocity = (Info.TargetPosition - Info.PreviousTargetPosition) * InvDeltaTime;
+
+		Particle.PrevPosition = Particle.Position;
+		Particle.Position = Info.TargetPosition;
+	}
+
+	SimulationState.PrevStepTime = DeltaTime;
+}
+
+//======================================================================================================================
 void FRigDynamicsSolver::UpdateSimulationSpaceStateTransforms(
 	const FRigVMExecuteContext&        ExecuteContext,
-	URigHierarchy&                     Hierarchy,
+	const URigHierarchy&               Hierarchy,
 	const FRigDynamicsSolverComponent& SolverComponent,
 	const float                        DeltaTime,
-	FRigDynamicsSimulationSpaceState&  OutState)
+	FRigDynamicsSimulationSpaceState&  OutState,
+	const bool                         bReset)
 {
 	const FRigDynamicsSolverSettings& SolverSettings = SolverComponent.Settings;
 
@@ -794,7 +843,14 @@ void FRigDynamicsSolver::UpdateSimulationSpaceStateTransforms(
 	}
 	}
 
-	OutState.Update(ComponentTM, SimulationSpaceTM, DeltaTime);
+	if (bReset)
+	{
+		OutState.Reset(ComponentTM, SimulationSpaceTM);
+	}
+	else
+	{
+		OutState.Update(ComponentTM, SimulationSpaceTM, DeltaTime);
+	}
 }
 
 //======================================================================================================================
@@ -805,15 +861,10 @@ void FRigDynamicsSolver::StepSimulation(
 	const FRigDynamicsSolverComponent& SolverComponent,
 	const AActor*                      OwningActorPtr,
 	const float                        DeltaTimeOverride,
-	const float                        Alpha)
+	const float                        Alpha,
+	const bool                         bTrackVelocitiesDuringPassThrough)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigDynamics_StepSimulation);
-
-	// Ensure we're instantiated
-	if (bNeedToInstantiate)
-	{
-		Instantiate(ExecuteContext, Hierarchy, SolverComponent);
-	}
 
 	float DeltaTime = ExecuteContext.GetDeltaTime();
 	if (DeltaTimeOverride > 0.0f)
@@ -825,14 +876,65 @@ void FRigDynamicsSolver::StepSimulation(
 		DeltaTime = 0.0f;
 	}
 
-	const FRigDynamicsSolverSettings& SolverSettings = SolverComponent.Settings;
-	const FRigDynamicsSimulationSpaceSettings& SimulationSpaceSettings = SolverComponent.SimulationSpaceSettings;
+	// Pass-through when alpha is zero: bypass the full simulation
+	if (Alpha <= 0.0f)
+	{
+		if (bTrackVelocitiesDuringPassThrough)
+		{
+			// If DeltaTime <= 0 we can't compute velocities, so skip tracking this frame. The
+			// existing particle positions and implicit Verlet velocities are left as-is, so when
+			// simulation time resumes (DeltaTime > 0) the next tracking or simulation step picks up
+			// from the prior state.
+			if (DeltaTime > 0.0f)
+			{
+				// Tracking mode: keep particle positions and sim-space state up to date so that
+				// velocities are valid when alpha increases.
+				if (bNeedToInstantiate)
+				{
+					Instantiate(ExecuteContext, Hierarchy, SolverComponent);
+				}
+				UpdateSimulationSpaceStateTransforms(
+					ExecuteContext, Hierarchy, SolverComponent, DeltaTime, SimulationSpaceState);
+				SimulationSpaceMotion = SimulationSpaceState.CalculateMotion(
+					SolverComponent.SimulationSpaceSettings, ExecuteContext.GetAbsoluteTime());
+				TrackParticlePositions(Hierarchy, DeltaTime);
+
+				// Tracking maintains valid Verlet velocities, so clear any pending reset that may
+				// have been set by a prior non-tracking pass-through frame.
+				bNeedToResetPose = false;
+			}
+		}
+		else if (!bNeedToInstantiate)
+		{
+			// Non-tracking mode: mark for a pose reset so the simulation snaps to the current
+			// animation pose with zero velocity when alpha increases. Avoids the cost of a full re-instantiation.
+			bNeedToResetPose = true;
+		}
+		return;
+	}
+
+	// Full simulation path
+	if (bNeedToInstantiate)
+	{
+		Instantiate(ExecuteContext, Hierarchy, SolverComponent);
+	}
+
+	if (bNeedToResetPose)
+	{
+		// Reset the simulation space state (zeroes stale velocities/accelerations) and snap all
+		// particles to the current animation pose with zero velocity.
+		UpdateSimulationSpaceStateTransforms(
+			ExecuteContext, Hierarchy, SolverComponent, 0.0f, SimulationSpaceState, /*bReset=*/true);
+		ResetPoseFromAnimation(Hierarchy);
+		bNeedToResetPose = false;
+	}
 
 	UpdateSimulationSpaceStateTransforms(ExecuteContext, Hierarchy, SolverComponent, DeltaTime, SimulationSpaceState);
 
 	SimulationSpaceMotion = SimulationSpaceState.CalculateMotion(
-		SimulationSpaceSettings, ExecuteContext.GetAbsoluteTime());
+		SolverComponent.SimulationSpaceSettings, ExecuteContext.GetAbsoluteTime());
 
+	const FRigDynamicsSolverSettings& SolverSettings = SolverComponent.Settings;
 	RigParticleSimulation::FSolverSettings ParticleSolverSettings;
 	ParticleSolverSettings.Gravity = SimulationSpaceState.ConvertWorldVectorToSimSpace(SolverSettings.Gravity);
 	ParticleSolverSettings.NumIterations = SolverSettings.NumIterations;

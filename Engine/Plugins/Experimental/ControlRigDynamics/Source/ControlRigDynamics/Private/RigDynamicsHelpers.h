@@ -130,7 +130,7 @@ inline FVector GetGlobalLocation(const URigHierarchy& Hierarchy, const FRigBaseC
 
 //======================================================================================================================
 // We assume that the cached rig component is fundamentally valid (i.e. exists), but we do ensure it is cached.
-inline int32 GetElementIndex(URigHierarchy& Hierarchy, FCachedRigComponent& CachedRigComponent)
+inline int32 GetElementIndex(const URigHierarchy& Hierarchy, FCachedRigComponent& CachedRigComponent)
 {
 	CachedRigComponent.UpdateCache(&Hierarchy);
 	const FRigBaseElement* Element = CachedRigComponent.GetElement();
@@ -140,7 +140,7 @@ inline int32 GetElementIndex(URigHierarchy& Hierarchy, FCachedRigComponent& Cach
 }
 
 //======================================================================================================================
-inline FTransform GetGlobalTransform(URigHierarchy& Hierarchy, FCachedRigComponent& CachedRigComponent)
+inline FTransform GetGlobalTransform(const URigHierarchy& Hierarchy, FCachedRigComponent& CachedRigComponent)
 {
 	const int32 Index = GetElementIndex(Hierarchy, CachedRigComponent);
 	return Hierarchy.GetGlobalTransform(Index);
