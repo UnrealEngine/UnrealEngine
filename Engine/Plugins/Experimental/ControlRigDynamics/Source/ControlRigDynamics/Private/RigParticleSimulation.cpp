@@ -10,6 +10,17 @@ namespace RigParticleSimulation
 {
 
 //======================================================================================================================
+// Variant of FVector::GetSafeNormal that skips the "SquareSum == 1" early-out check. That check
+// is useful when the caller is likely to be normalising unit-length vectors, but in our hot paths
+// the input is (particle - parent) style differences that are rarely exactly unit length, so the
+// extra compare is pure overhead.
+static FORCEINLINE FSimVector GetSafeNormalFast(const FSimVector& V)
+{
+	const FSimScalar SquareSum = V.SizeSquared();
+	return (SquareSum < UE_SMALL_NUMBER) ? FSimVector::ZeroVector : V * FMath::InvSqrt(SquareSum);
+}
+
+//======================================================================================================================
 static void StepParticleDynamic(
 	FParticle&                      Particle,
 	const FParticleInfo&            Info,
@@ -749,29 +760,6 @@ static void SolveParticleToParticleContact(
 //======================================================================================================================
 
 //======================================================================================================================
-void UpdateParticle(
-	FSimulationState& State,
-	const int32       Index,
-	const float       InMass,
-	const float       InGravityMultiplier,
-	const float       InRadius)
-{
-	FParticleInfo& Info = State.ParticleInfos[Index];
-	FParticle& Particle = State.Particles[Index];
-	FParticleCollider& ParticleCollider = State.ParticleColliders[Index];
-
-	Info.GravityMultiplier = InGravityMultiplier;
-
-	const float InvMass =
-		Info.MovementType == ERigParticleSimulationMovementType::Simulated
-		? 1.0f / FMath::Max(InMass, KINDA_SMALL_NUMBER)
-		: 0.0f;
-
-	Particle.InvMass = InvMass;
-	ParticleCollider.Radius = InRadius;
-}
-
-//======================================================================================================================
 void UpdateParticleTarget(
 	FSimulationState&  State,
 	const int32        Index,
@@ -797,28 +785,29 @@ void UpdateParticleTarget(
 	Info.TargetPosition = InTargetPosition;
 	Info.TargetVelocity = (Info.TargetPosition - Info.PreviousTargetPosition) * InvDeltaTime;
 
+	if (Particle.InvMass == 0.0f)
+	{
+		// FParticleTarget and the other Info properties are never read for kinematic particles.
+		return;
+	}
+
+	// Unified parent lookup. ParticleInfos and Particles are parallel arrays with identical size,
+	// so a single validity check covers both.
+	const bool bHasParent = State.Particles.IsValidIndex(Info.ParentParticleIndex);
+	const FParticle* ParentParticle = bHasParent ? &State.Particles[Info.ParentParticleIndex] : nullptr;
+	const FParticleInfo* ParentInfo = bHasParent ? &State.ParticleInfos[Info.ParentParticleIndex] : nullptr;
+
 	// Compute and store the normalized direction from parent to this particle in the target pose.
 	// Needed when TargetMode > 0 (directional contribution) or when angle limits are active.
 	// It is intentional that both directions use the current ParentParticleTargetPosition.
 	const bool bAngleLimitActive = InAngleLimitStrength > KINDA_SMALL_NUMBER;
-	if ((InTargetMode > KINDA_SMALL_NUMBER || bAngleLimitActive)
-		&& State.ParticleInfos.IsValidIndex(Info.ParentParticleIndex))
+	if ((InTargetMode > KINDA_SMALL_NUMBER || bAngleLimitActive) && ParentInfo)
 	{
-		const FSimVector& ParentTargetPos = State.ParticleInfos[Info.ParentParticleIndex].TargetPosition;
-
-		auto SafeNormalize = [](const FSimVector& V) -> FSimVector
-		{
-			const float Len = V.Size();
-			return (Len > KINDA_SMALL_NUMBER) ? V * (1.0f / Len) : FSimVector::ZeroVector;
-		};
+		const FSimVector& ParentTargetPos = ParentInfo->TargetPosition;
 		Info.PreviousTargetDirectionFromParent =
-			SafeNormalize(Info.PreviousTargetPosition - ParentTargetPos);
-		Info.TargetDirectionFromParent = SafeNormalize(Info.TargetPosition - ParentTargetPos);
+			GetSafeNormalFast(Info.PreviousTargetPosition - ParentTargetPos);
+		Info.TargetDirectionFromParent = GetSafeNormalFast(Info.TargetPosition - ParentTargetPos);
 	}
-
-	const FParticle* ParentParticle =
-		State.Particles.IsValidIndex(Info.ParentParticleIndex)
-		? &State.Particles[Info.ParentParticleIndex] : nullptr;
 
 	// Angle limit (compliance from strength, same pattern as the other constraints)
 	if (bAngleLimitActive && ParentParticle)
@@ -843,7 +832,8 @@ void UpdateParticleTarget(
 	// Scale compliance by the effective inverse mass so the constraint frequency is
 	// mass-independent. Parent contribution is weighted by Alpha^2 (from the squared Jacobian).
 	const float Alpha = ParentParticle ? InTargetMode : 0.0f;
-	const float InvMass = Particle.InvMass + Alpha * Alpha * (ParentParticle ? ParentParticle->InvMass : 0.0f);
+	const float ParentInvMass = ParentParticle ? ParentParticle->InvMass : 0.0f;
+	const float InvMass = Particle.InvMass + Alpha * Alpha * ParentInvMass;
 	const float W = InStrength * TWO_PI;
 	ParticleTarget.Compliance = InvMass / FMath::Max(W * W, KINDA_SMALL_NUMBER);
 	ParticleTarget.Damping = (2.0f * InDampingRatio * W + InExtraDamping) / FMath::Max(InvMass, KINDA_SMALL_NUMBER);

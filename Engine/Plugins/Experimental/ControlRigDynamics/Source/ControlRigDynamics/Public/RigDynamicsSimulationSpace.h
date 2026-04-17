@@ -29,22 +29,22 @@ public:
 
 	// Convert a position from component space (where the hierarchy lives) into simulation
 	// space (where particles live). Identity when SimulationSpace=Component.
-	FVector ConvertComponentSpacePositionToSimSpace(const FVector& ComponentSpacePosition) const;
+	RigParticleSimulation::FSimVector ConvertComponentSpacePositionToSimSpace(const FVector& ComponentSpacePosition) const;
 
 	// Convert a position from simulation space back to component space.
-	FVector ConvertSimSpacePositionToComponentSpace(const FVector& SimSpacePosition) const;
+	FVector ConvertSimSpacePositionToComponentSpace(const RigParticleSimulation::FSimVector& SimSpacePosition) const;
 
 	// Convert a transform from component space into simulation space (rotation + translation, no scale).
-	FTransform ConvertComponentSpaceTransformToSimSpace(const FTransform& ComponentSpaceTransform) const;
+	RigParticleSimulation::FSimTransform ConvertComponentSpaceTransformToSimSpace(const FTransform& ComponentSpaceTransform) const;
 
 	// Convert a transform from simulation space back to component space.
-	FTransform ConvertSimSpaceTransformToComponentSpace(const FTransform& SimSpaceTransform) const;
+	FTransform ConvertSimSpaceTransformToComponentSpace(const RigParticleSimulation::FSimTransform& SimSpaceTransform) const;
 
 	// Convert a direction/velocity vector from world space into simulation space.
-	FVector ConvertWorldVectorToSimSpace(const FVector& WorldVector) const;
+	RigParticleSimulation::FSimVector ConvertWorldVectorToSimSpace(const FVector& WorldVector) const;
 
 	// Convert a transform from world space into simulation space (rotation + translation, no scale).
-	FTransform ConvertWorldSpaceTransformToSimSpace(const FTransform& WorldSpaceTransform) const;
+	RigParticleSimulation::FSimTransform ConvertWorldSpaceTransformToSimSpace(const FTransform& WorldSpaceTransform) const;
 
 private:
 
@@ -90,51 +90,53 @@ private:
 //======================================================================================================================
 
 //======================================================================================================================
-inline FVector FRigDynamicsSimulationSpaceState::ConvertComponentSpacePositionToSimSpace(
+inline RigParticleSimulation::FSimVector FRigDynamicsSimulationSpaceState::ConvertComponentSpacePositionToSimSpace(
 	const FVector& ComponentSpacePosition) const
 {
-	return ComponentToSimSpaceTM.TransformPositionNoScale(ComponentSpacePosition);
+	return RigParticleSimulation::FSimVector(
+		ComponentToSimSpaceTM.TransformPositionNoScale(ComponentSpacePosition));
 }
 
 //======================================================================================================================
 inline FVector FRigDynamicsSimulationSpaceState::ConvertSimSpacePositionToComponentSpace(
-	const FVector& SimSpacePosition) const
+	const RigParticleSimulation::FSimVector& SimSpacePosition) const
 {
-	return SimToComponentSpaceTM.TransformPositionNoScale(SimSpacePosition);
+	return SimToComponentSpaceTM.TransformPositionNoScale(FVector(SimSpacePosition));
 }
 
 //======================================================================================================================
-inline FTransform FRigDynamicsSimulationSpaceState::ConvertComponentSpaceTransformToSimSpace(
+inline RigParticleSimulation::FSimTransform FRigDynamicsSimulationSpaceState::ConvertComponentSpaceTransformToSimSpace(
 	const FTransform& ComponentSpaceTransform) const
 {
 	FTransform Result = ComponentSpaceTransform * ComponentToSimSpaceTM;
 	Result.SetScale3D(FVector::OneVector);
-	return Result;
+	return RigParticleSimulation::FSimTransform(Result);
 }
 
 //======================================================================================================================
 inline FTransform FRigDynamicsSimulationSpaceState::ConvertSimSpaceTransformToComponentSpace(
-	const FTransform& SimSpaceTransform) const
+	const RigParticleSimulation::FSimTransform& SimSpaceTransform) const
 {
-	FTransform Result = SimSpaceTransform * SimToComponentSpaceTM;
+	FTransform Result = FTransform(SimSpaceTransform) * SimToComponentSpaceTM;
 	Result.SetScale3D(FVector::OneVector);
 	return Result;
 }
 
 //======================================================================================================================
-inline FVector FRigDynamicsSimulationSpaceState::ConvertWorldVectorToSimSpace(
+inline RigParticleSimulation::FSimVector FRigDynamicsSimulationSpaceState::ConvertWorldVectorToSimSpace(
 	const FVector& WorldVector) const
 {
-	return SimulationSpaceTM.InverseTransformVectorNoScale(WorldVector);
+	return RigParticleSimulation::FSimVector(
+		SimulationSpaceTM.InverseTransformVectorNoScale(WorldVector));
 }
 
 //======================================================================================================================
-inline FTransform FRigDynamicsSimulationSpaceState::ConvertWorldSpaceTransformToSimSpace(
+inline RigParticleSimulation::FSimTransform FRigDynamicsSimulationSpaceState::ConvertWorldSpaceTransformToSimSpace(
 	const FTransform& WorldSpaceTransform) const
 {
 	FTransform Result = WorldSpaceTransform * SimulationSpaceTM.Inverse();
 	Result.SetScale3D(FVector::OneVector);
-	return Result;
+	return RigParticleSimulation::FSimTransform(Result);
 }
 
 #undef UE_API

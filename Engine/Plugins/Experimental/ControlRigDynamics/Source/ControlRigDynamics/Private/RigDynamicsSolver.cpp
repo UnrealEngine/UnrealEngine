@@ -114,22 +114,22 @@ void FRigDynamicsSolver::Instantiate(
 			for (const FRigDynamicsColliderBox& Box : ColliderComponent->Colliders.Boxes)
 			{
 				RigParticleSimulation::FBoxCollider& BoxCollider = Collider.BoxColliders.AddDefaulted_GetRef();
-				BoxCollider.TM = Box.TM;
+				BoxCollider.TM = FSimTransform(Box.TM);
 				BoxCollider.Extents = FSimVector(Box.Extents);
 			}
 			for (const FRigDynamicsColliderCapsule& Capsule : ColliderComponent->Colliders.Capsules)
 			{
 				RigParticleSimulation::FCapsuleCollider& CapsuleCollider =
 					Collider.CapsuleColliders.AddDefaulted_GetRef();
-				CapsuleCollider.TM = Capsule.TM;
+				CapsuleCollider.TM = FSimTransform(Capsule.TM);
 				CapsuleCollider.Length = Capsule.Length;
 				CapsuleCollider.Radius = Capsule.Radius;
 			}
 			for (const FRigDynamicsColliderPlane& Plane : ColliderComponent->Colliders.Planes)
 			{
-				RigParticleSimulation::FPlaneCollider& PlaneCollider = 
+				RigParticleSimulation::FPlaneCollider& PlaneCollider =
 					Collider.PlaneColliders.AddDefaulted_GetRef();
-				PlaneCollider.TM = Plane.TM;
+				PlaneCollider.TM = FSimTransform(Plane.TM);
 				PlaneCollider.Extents = FSimVector2D(Plane.Extents);
 			}
 		}
@@ -144,7 +144,7 @@ void FRigDynamicsSolver::Instantiate(
 		const ERigDynamicsSimulationSpace CollisionSpace = SolverComponent.Settings.CollisionSpace;
 		const FRigElementKey& SpaceBoneKey = SolverComponent.Settings.SpaceBone;
 
-		FTransform ColliderTM;
+		FSimTransform ColliderTM;
 		switch (CollisionSpace)
 		{
 		case ERigDynamicsSimulationSpace::Component:
@@ -166,14 +166,14 @@ void FRigDynamicsSolver::Instantiate(
 		for (const FRigDynamicsColliderBox& Box : SolverComponent.Settings.Colliders.Boxes)
 		{
 			RigParticleSimulation::FBoxCollider& BoxCollider = Collider.BoxColliders.AddDefaulted_GetRef();
-			BoxCollider.TM = Box.TM;
+			BoxCollider.TM = FSimTransform(Box.TM);
 			BoxCollider.Extents = FSimVector(Box.Extents);
 		}
 		for (const FRigDynamicsColliderCapsule& Capsule : SolverComponent.Settings.Colliders.Capsules)
 		{
 			RigParticleSimulation::FCapsuleCollider& CapsuleCollider =
 				Collider.CapsuleColliders.AddDefaulted_GetRef();
-			CapsuleCollider.TM = Capsule.TM;
+			CapsuleCollider.TM = FSimTransform(Capsule.TM);
 			CapsuleCollider.Length = Capsule.Length;
 			CapsuleCollider.Radius = Capsule.Radius;
 		}
@@ -181,7 +181,7 @@ void FRigDynamicsSolver::Instantiate(
 		{
 			RigParticleSimulation::FPlaneCollider& PlaneCollider =
 				Collider.PlaneColliders.AddDefaulted_GetRef();
-			PlaneCollider.TM = Plane.TM;
+			PlaneCollider.TM = FSimTransform(Plane.TM);
 			PlaneCollider.Extents = FSimVector2D(Plane.Extents);
 		}
 	}
@@ -510,10 +510,10 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 
 				const FTransform TargetTM = GetGlobalTransform(Hierarchy, *PC);
 				ParticleTargetTMs[Index] = TargetTM;
-				const FVector TargetSimSpace =
+				const FSimVector TargetSimSpace =
 					SimulationSpaceState.ConvertComponentSpacePositionToSimSpace(TargetTM.GetLocation());
 				RigParticleSimulation::UpdateParticleTarget(
-					SimulationState, Index, InvDeltaTime, FSimVector(TargetSimSpace),
+					SimulationState, Index, InvDeltaTime, TargetSimSpace,
 					PC->ParticleProperties.Strength, PC->ParticleProperties.DampingRatio,
 					PC->ParticleProperties.ExtraDamping, PC->ParticleProperties.TargetVelocityInfluence,
 					PC->ParticleProperties.TargetMode, PC->ParticleProperties.AngleLimit,
@@ -584,7 +584,7 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 			if (const FRigDynamicsColliderComponent* ColliderComponent = GetCollider(
 				Hierarchy, ColliderOwnerComponents[Index]))
 			{
-				const FTransform ColliderSimSpace = SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
+				const FSimTransform ColliderSimSpace = SimulationSpaceState.ConvertComponentSpaceTransformToSimSpace(
 					GetGlobalTransform(Hierarchy, *ColliderComponent));
 				RigParticleSimulation::UpdateCollider(SimulationState, Index, ColliderSimSpace);
 
@@ -626,7 +626,7 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 			const ERigDynamicsSimulationSpace CollisionSpace = SolverComponent.Settings.CollisionSpace;
 			const FRigElementKey& SpaceBoneKey = SolverComponent.Settings.SpaceBone;
 
-			FTransform ColliderTM;
+			FSimTransform ColliderTM;
 			switch (CollisionSpace)
 			{
 			case ERigDynamicsSimulationSpace::Component:
@@ -676,7 +676,7 @@ void FRigDynamicsSolver::UpdatePostDynamics(
 			const int32 BoneIndex = GetElementIndex(Hierarchy, ParticleOwnerComponents[Index]);
 			FTransform OriginalTM = Hierarchy.GetGlobalTransform(BoneIndex);
 			const FVector ParticlePosComponentSpace =
-				SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(FVector(Particle.Position));
+				SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(Particle.Position);
 			FTransform ParticleTM(ParticleTargetTMs[Index].GetRotation(), ParticlePosComponentSpace);
 			FTransform BlendedTM;
 			BlendedTM.Blend(OriginalTM, ParticleTM, Alpha);
@@ -712,9 +712,9 @@ void FRigDynamicsSolver::UpdatePostDynamics(
 						else
 						{
 							const FVector ChildParticlePos = SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(
-								FVector(Particle.Position));
+								Particle.Position);
 							const FVector ParentParticlePos = SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(
-								FVector(SimulationState.Particles[ParentIndex].Position));
+								SimulationState.Particles[ParentIndex].Position);
 							const FVector DirectionFromParticles = ChildParticlePos - ParentParticlePos;
 
 							const int32 ParentBoneIndex = GetElementIndex(Hierarchy, ParticleOwnerComponents[ParentIndex]);
@@ -748,7 +748,7 @@ void FRigDynamicsSolver::UpdatePostDynamics(
 				const int32 BoneIndex = GetElementIndex(Hierarchy, ParticleOwnerComponents[Index]);
 				FTransform Transform = Hierarchy.GetGlobalTransform(BoneIndex);
 				const FVector ParticlePosCS = SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(
-					FVector(Particle.Position));
+					Particle.Position);
 				const FVector BlendedPosition = FMath::Lerp(Transform.GetLocation(), ParticlePosCS, Alpha);
 				Transform.SetLocation(BlendedPosition);
 				Hierarchy.SetGlobalTransform(BoneIndex, Transform);
