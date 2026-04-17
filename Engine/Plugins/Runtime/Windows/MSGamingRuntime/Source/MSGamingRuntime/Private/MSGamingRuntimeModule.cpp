@@ -31,12 +31,13 @@ public:
 #if WITH_GRDK && WITH_EDITOR
 		// editor requires the GDK to be intitialized on startup
 		EnsureInitialized();
-		FEditorDelegates::PreBeginPIE.AddRaw( this, &FMSGamingRuntimeModule::OnBeginPIE);
-		FEditorDelegates::EndPIE.AddRaw( this, &FMSGamingRuntimeModule::OnEndPIE);
+		FEditorDelegates::PreBeginPIE.AddRaw(this, &FMSGamingRuntimeModule::OnBeginPIE);
+		FEditorDelegates::EndPIE.AddRaw(this, &FMSGamingRuntimeModule::OnEndPIE);
 #elif WITH_GRDK
 		// outside of the editor it can be deferred until the first use
 		bool bLazyInitialize = true;
-		if (!GConfig->GetBool(ConfigSection, TEXT("bLazyInitialize"), bLazyInitialize, GEngineIni ) || !bLazyInitialize)
+		GConfig->GetBool(ConfigSection, TEXT("bLazyInitialize"), bLazyInitialize, GEngineIni);
+		if (!bLazyInitialize)
 		{
 			EnsureInitialized();
 		}
