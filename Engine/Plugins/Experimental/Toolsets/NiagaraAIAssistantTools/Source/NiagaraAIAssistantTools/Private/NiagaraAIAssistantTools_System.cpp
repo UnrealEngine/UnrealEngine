@@ -356,9 +356,33 @@ void UNiagaraAIAssistantToolset_System::SetModuleEnabled(const FNiagaraExt_Stack
 void UNiagaraAIAssistantToolset_System::AddUserVariables(UNiagaraSystem* System, const TArray<FNiagaraExt_UserVariable>& VariablesToAdd)
 {
 	FNiagaraExternalEditContext Context(System);
-	for(auto& VarToAdd : VariablesToAdd)
+	for (const FNiagaraExt_UserVariable& VarToAdd : VariablesToAdd)
 	{
-		UNiagaraExternalEditUtilities::AddUserVariable(System, VarToAdd, Context);
+		if (!VarToAdd.DefaultValue.IsValid())
+		{
+			const int32 TypeSize = VarToAdd.Type.GetSize();
+			if (TypeSize > 0)
+			{
+				FNiagaraExt_UserVariable VarWithDefault = VarToAdd;
+				TArray<uint8> ZeroBytes;
+				ZeroBytes.SetNumZeroed(TypeSize);
+				FNiagaraVariant ZeroVariant;
+				ZeroVariant.SetBytes(ZeroBytes.GetData(), TypeSize);
+				VarWithDefault.DefaultValue.Set(VarToAdd.Type, ZeroVariant);
+				UNiagaraExternalEditUtilities::AddUserVariable(System, VarWithDefault, Context);
+			}
+			else
+			{
+				Context.Error(FText::Format(
+					LOCTEXT("AddUserVariables_ZeroSizeType", "Cannot add user variable '{0}': type '{1}' has no fixed size (object or interface type) and no default value was provided. Specify an explicit default value."),
+					FText::FromName(VarToAdd.Name),
+					FText::FromString(VarToAdd.Type.GetName())));
+			}
+		}
+		else
+		{
+			UNiagaraExternalEditUtilities::AddUserVariable(System, VarToAdd, Context);
+		}
 	}
 	Error(Context.Errors);
 }
