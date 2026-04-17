@@ -303,6 +303,11 @@ void FSpatialHashStreamingGrid::GetCells(const FWorldPartitionStreamingQuerySour
 	{
 		if (Cell->HasDataLayers())
 		{
+			if (QuerySource.bIncludeAnyDataLayer)
+			{
+				return true;
+			}
+
 			if (!QuerySource.DataLayers.IsEmpty() &&
 				Cell->GetDataLayers().FindByPredicate([&](const FName& DataLayerName) { return QuerySource.DataLayers.Contains(DataLayerName); }))
 			{

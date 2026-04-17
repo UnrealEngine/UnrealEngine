@@ -246,6 +246,7 @@ struct FWorldPartitionStreamingQuerySource
 		, Radius(0.f)
 		, bUseGridLoadingRange(true)
 		, bDataLayersOnly(false)
+		, bIncludeAnyDataLayer(false)
 		, bSpatialQuery(true)
 		, Rotation(ForceInitToZero)
 		, TargetBehavior(EStreamingSourceTargetBehavior::Include)
@@ -256,6 +257,7 @@ struct FWorldPartitionStreamingQuerySource
 		, Radius(0.f)
 		, bUseGridLoadingRange(true)
 		, bDataLayersOnly(false)
+		, bIncludeAnyDataLayer(false)
 		, bSpatialQuery(true)
 		, Rotation(ForceInitToZero)
 		, TargetBehavior(EStreamingSourceTargetBehavior::Include)
@@ -274,12 +276,17 @@ struct FWorldPartitionStreamingQuerySource
 	bool bUseGridLoadingRange;
 
 	/* Optional list of data layers to specialize the query. If empty only non data layer cells will be returned by the query. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query", meta = (EditCondition = "!bIncludeAnyDataLayer"))
 	TArray<FName> DataLayers;
 
 	/* If True, Only cells that are in a data layer found in DataLayers property will be returned by the query. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
 	bool bDataLayersOnly;
+
+	/* If True, Include cells that have DataLayers without caring for a match in the DataLayers array. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
+	bool bIncludeAnyDataLayer;
+	
 
 	/* If False, Location/Radius will not be used to find spatial cells. Non-spatial cells are always returned by the query, but can be further filtered by bDataLayersOnly. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
