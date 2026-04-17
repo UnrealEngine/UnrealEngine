@@ -21,7 +21,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "SkeletalMeshTypes.h"
 #include "StaticToSkeletalMeshConverter.h"
-#include "SkinWeightModifier.h"
 #include "ReferenceSkeleton.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Engine/Texture2D.h"
@@ -42,7 +41,7 @@
 namespace UE::MetaHuman::Private
 {
 	// Bump this GUID whenever the groom fitting logic changes in a way that invalidates cached results.
-	static const FGuid GroomFittingDDCVersion(0x1F4A6C82, 0x7D3B9E05, 0x4A8C2F61, 0x9E5D3B17);
+	static const FGuid GroomFittingDDCVersion(0x36DB27C7, 0xAF94429A, 0x8B1B28C0, 0x2ECD956F);
 
 	static UE::DerivedData::FCacheKey MakeGroomFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,
@@ -246,12 +245,12 @@ namespace UE::MetaHuman::Private
 	/**
 	 * Assigns all vertices to a single bone with full weight.
 	 *
-	 * @param InSkeletalMesh Skeletal mesh to update
+	 * @param InOutTargetMeshDesc Mesh Description to update
 	 * @param InTargetBoneName Bone to assign all vertices to
 	 * @return True if successful, false otherwise
 	 */
 	bool AssignAllVerticesToBone(
-		TNotNull<USkeletalMesh*> InSkeletalMesh,
+		FMeshDescription& InOutTargetMeshDesc,
 		FName InTargetBoneName)
 	{
 		if (InTargetBoneName.IsNone())
@@ -259,29 +258,51 @@ namespace UE::MetaHuman::Private
 			return false;
 		}
 
-		const FReferenceSkeleton& RefSkeleton = InSkeletalMesh->GetRefSkeleton();
+		FSkeletalMeshAttributes TargetAttribs(InOutTargetMeshDesc);
+		FSkinWeightsVertexAttributesRef TargetSW = TargetAttribs.GetVertexSkinWeights();
+		FSkeletalMeshAttributes::FBoneNameAttributesConstRef BoneNames = TargetAttribs.GetBoneNames();
 
-		if (RefSkeleton.FindBoneIndex(InTargetBoneName) == INDEX_NONE)
+		if (!TargetSW.IsValid())
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "AssignAllVerticesToBone: target MeshDescription has no skin weight attributes");
+			return false;
+		}
+
+		if (!BoneNames.IsValid())
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "AssignAllVerticesToBone: target MeshDescription has no bone name attributes");
+			return false;
+		}
+
+		int32 TargetBoneID = INDEX_NONE;
+		if (BoneNames.IsValid())
+		{
+			for (const FBoneID BoneID : TargetAttribs.Bones().GetElementIDs())
+			{
+				if (BoneNames.Get(BoneID) == InTargetBoneName)
+				{
+					TargetBoneID = BoneID.GetValue();
+					break;
+				}
+			}
+		}
+
+		if (TargetBoneID == INDEX_NONE)
 		{
 			return false;
 		}
 
-		USkinWeightModifier* WeightModifier = NewObject<USkinWeightModifier>();
+		UE::AnimationCore::FBoneWeightsSettings Settings;
+		Settings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::Always);
+		const UE::AnimationCore::FBoneWeights FullWeight = UE::AnimationCore::FBoneWeights::Create(
+			{ UE::AnimationCore::FBoneWeight(TargetBoneID, 1.0f) }, Settings);
 
-		if (!WeightModifier->SetSkeletalMesh(InSkeletalMesh))
+		for (const FVertexID VID : InOutTargetMeshDesc.Vertices().GetElementIDs())
 		{
-			return false;
+			TargetSW.Set(VID, FullWeight);
 		}
 
-		const int32 NumVertices = WeightModifier->GetNumVertices();
-		const TMap<FName, float> TargetWeight = { { InTargetBoneName, 1.0f } };
-
-		for (int32 VertexID = 0; VertexID < NumVertices; ++VertexID)
-		{
-			WeightModifier->SetVertexWeights(VertexID, TargetWeight, true);
-		}
-
-		return WeightModifier->CommitWeightsToSkeletalMesh();
+		return true;
 	}
 
 	/**
@@ -411,34 +432,31 @@ namespace UE::MetaHuman::Private
 	 * from picking up weights from shoulder/spine bones when their tips hang near the body.
 	 *
 	 * @param InSourceSkelMesh Source skeletal mesh to copy weights from (e.g., face)
-	 * @param InTargetSkelMesh Target skeletal mesh to apply weights to (e.g., beard cards)
+	 * @param InOutTargetMeshDesc Mesh Description to update
 	 * @param InParams Parameters controlling weight transfer
 	 * @return True if successful, false otherwise
 	 */
 	bool CopySkinWeightsStrandBased(
 		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
-		TNotNull<USkeletalMesh*> InTargetSkelMesh,
+		FMeshDescription& InOutTargetMeshDesc,
 		const FGroomCardConversionParams& InParams)
 	{
-		USkinWeightModifier* TargetWeightModifier = NewObject<USkinWeightModifier>();
-
-		if (!TargetWeightModifier->SetSkeletalMesh(InTargetSkelMesh))
-		{
-			return false;
-		}
-
 		const FMeshDescription* SourceMeshDesc = InSourceSkelMesh->GetMeshDescription(0);
-		const FMeshDescription* TargetMeshDesc = InTargetSkelMesh->GetMeshDescription(0);
 
-		if (!SourceMeshDesc || !TargetMeshDesc)
+		if (!SourceMeshDesc)
 		{
 			return false;
 		}
 
-		// Get source skin weights directly from mesh description (avoids USkinWeightModifier's /Engine/ path restriction)
 		FSkeletalMeshConstAttributes SourceMeshAttribs(*SourceMeshDesc);
 		FSkinWeightsVertexAttributesConstRef SourceSkinWeights = SourceMeshAttribs.GetVertexSkinWeights();
 		const FReferenceSkeleton& RefSkeleton = InSourceSkelMesh->GetRefSkeleton();
+
+		if (!SourceSkinWeights.IsValid())
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "CopySkinWeightsStrandBased: source mesh has no skin weight attributes");
+			return false;
+		}
 
 		// Build set of excluded polygon group IDs based on material slot names
 		TSet<FPolygonGroupID> ExcludedPolygonGroups;
@@ -557,16 +575,14 @@ namespace UE::MetaHuman::Private
 			return Weights;
 		};
 
-		const int32 TargetNumVertices = TargetWeightModifier->GetNumVertices();
-
 		// Build connected components (strands) and get vertex ID mapping
 		// This must happen first since we need the mapping for parallel vertex processing
 		TArray<FVertexID> IndexToVertexID;
 		TArray<int32> ComponentIDs;
-		BuildConnectedComponents(TargetMeshDesc, IndexToVertexID, ComponentIDs);
+		BuildConnectedComponents(&InOutTargetMeshDesc, IndexToVertexID, ComponentIDs);
 
-		// Verify vertex counts match between SkinWeightModifier and MeshDescription
-		if (TargetNumVertices != IndexToVertexID.Num())
+		const int32 TargetNumVertices = IndexToVertexID.Num();
+		if (TargetNumVertices == 0)
 		{
 			return false;
 		}
@@ -584,7 +600,7 @@ namespace UE::MetaHuman::Private
 		// Parallel search for closest triangles (using compact indices)
 		ParallelFor(TargetNumVertices, [&](int32 CompactIndex)
 		{
-			const FVector VertexPos = FVector(TargetMeshDesc->GetVertexPosition(IndexToVertexID[CompactIndex]));
+			const FVector VertexPos = FVector(InOutTargetMeshDesc.GetVertexPosition(IndexToVertexID[CompactIndex]));
 
 			float MinDistSq = TNumericLimits<float>::Max();
 			int32 ClosestTriIdx = 0;
@@ -692,31 +708,65 @@ namespace UE::MetaHuman::Private
 			}
 		});
 
-		// Apply strand weights to all vertices (parallelized)
-		// Note: USkinWeightModifier uses compact vertex indices internally, matching our CompactIndex
-		ParallelFor(TargetNumVertices, [&](int32 CompactIndex)
+		// Write strand weights directly into the target MeshDescription.
+		FSkeletalMeshAttributes TargetAttribs(InOutTargetMeshDesc);
+		FSkinWeightsVertexAttributesRef TargetSW = TargetAttribs.GetVertexSkinWeights();
+		FSkeletalMeshAttributes::FBoneNameAttributesConstRef TargetBoneNames = TargetAttribs.GetBoneNames();
+
+		if (!TargetSW.IsValid())
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "CopySkinWeightsStrandBased: target MeshDescription has no skin weight attributes");
+			return false;
+		}
+
+		if (!TargetBoneNames.IsValid())
+		{
+			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "CopySkinWeightsStrandBased: target MeshDescription has no bone name attributes");
+			return false;
+		}
+
+		TMap<FName, int32> BoneNameToID;
+		for (const FBoneID BoneID : TargetAttribs.Bones().GetElementIDs())
+		{
+			BoneNameToID.Add(TargetBoneNames.Get(BoneID), BoneID.GetValue());
+		}
+
+		UE::AnimationCore::FBoneWeightsSettings Settings;
+		Settings.SetNormalizeType(UE::AnimationCore::EBoneWeightNormalizeType::Always);
+
+		for (int32 CompactIndex = 0; CompactIndex < TargetNumVertices; ++CompactIndex)
 		{
 			const int32 ComponentIndex = ComponentIDs[CompactIndex];
 			const TMap<FName, float>& Weights = StrandWeights[ComponentIndex].Weights;
-			TargetWeightModifier->SetVertexWeights(CompactIndex, Weights, true);
-		});
+			TArray<UE::AnimationCore::FBoneWeight> BWArray;
 
-		TargetWeightModifier->NormalizeAllWeights();
+			for (const TPair<FName, float>& Pair : Weights)
+			{
+				if (const int32* BID = BoneNameToID.Find(Pair.Key))
+				{
+					BWArray.Add(UE::AnimationCore::FBoneWeight(*BID, Pair.Value));
+				}
+			}
 
-		return TargetWeightModifier->CommitWeightsToSkeletalMesh();
+			TargetSW.Set(IndexToVertexID[CompactIndex], UE::AnimationCore::FBoneWeights::Create(BWArray, Settings));
+		}
+
+		return true;
 	}
 
 	/**
-	 * Copies skin weights from source to target mesh using the specified method.
+	 * Copies skin weights from source skeletal mesh directly into a target MeshDescription
+	 * using the method specified in InParams. Does not call CommitMeshDescription, the
+	 * caller is responsible for committing.
 	 *
-	 * @param InSourceSkelMesh Source skeletal mesh to copy weights from
-	 * @param InTargetSkelMesh Target skeletal mesh to apply weights to
-	 * @param InParams Parameters controlling the weight transfer
-	 * @return True if successful, false otherwise
+	 * @param InSourceSkelMesh		Source skeletal mesh to copy weights from
+	 * @param InOutTargetMeshDesc	Target MeshDescription to write weights into
+	 * @param InParams				Parameters controlling the weight transfer
+	 * @return						True if successful, false otherwise
 	 */
-	bool CopySkinWeightsFromMesh(
+	bool CopySkinWeights(
 		TNotNull<const USkeletalMesh*> InSourceSkelMesh,
-		TNotNull<USkeletalMesh*> InTargetSkelMesh,
+		FMeshDescription& InOutTargetMeshDesc,
 		const FGroomCardConversionParams& InParams)
 	{
 		switch (InParams.SkinWeightMethod)
@@ -724,10 +774,10 @@ namespace UE::MetaHuman::Private
 		case EMetaHumanCrowdGroomSkinWeightCopyMethod::None:
 			return true;
 		case EMetaHumanCrowdGroomSkinWeightCopyMethod::SingleBone:
-			return AssignAllVerticesToBone(InTargetSkelMesh, InParams.TargetBoneName);
+			return AssignAllVerticesToBone(InOutTargetMeshDesc, InParams.TargetBoneName);
 		case EMetaHumanCrowdGroomSkinWeightCopyMethod::StrandBased:
 		default:
-			return CopySkinWeightsStrandBased(InSourceSkelMesh, InTargetSkelMesh, InParams);
+			return CopySkinWeightsStrandBased(InSourceSkelMesh, InOutTargetMeshDesc, InParams);
 		}
 	}
 
@@ -831,7 +881,7 @@ namespace UE::MetaHuman::Private
 	 * Prepares a mesh description for skeletal mesh conversion by adding bone and skin weight data.
 	 * Registers skeletal mesh attributes, populates bone hierarchy from the reference skeleton,
 	 * and assigns rigid skin weights (all vertices bound to root bone) as a starting point.
-	 * The caller is expected to overwrite skin weights afterwards via CopySkinWeightsFromMesh.
+	 * The caller is expected to overwrite skin weights afterwards via CopySkinWeights.
 	 *
 	 * @param InOutMeshDesc Mesh description to prepare (modified in-place)
 	 * @param InReferenceSkeleton Reference skeleton providing bone hierarchy
@@ -865,7 +915,7 @@ namespace UE::MetaHuman::Private
 			BonePoses.Set(BoneID, BoneTransform);
 		}
 
-		// Assign rigid binding to root bone (will be overwritten by CopySkinWeightsFromMesh)
+		// Assign rigid binding to root bone (will be overwritten by CopySkinWeights)
 		FSkinWeightsVertexAttributesRef SkinWeights = SkeletalMeshAttributes.GetVertexSkinWeights();
 		UE::AnimationCore::FBoneWeight RootInfluence(0, 1.0f);
 		UE::AnimationCore::FBoneWeights RootBinding = UE::AnimationCore::FBoneWeights::Create({RootInfluence});
@@ -902,14 +952,23 @@ namespace UE::MetaHuman::Private
 			return false;
 		}
 
-		// Prepare each non-empty mesh description with bone hierarchy and initial skin weights,
-		// and collect pointers for the converter API
+		// Prepare each non-empty mesh description with bone hierarchy and real skin weights,
+		// then collect pointers for the converter. Weights must be present here so they are
+		// included in the MeshDescription committed by InitializeSkeletalMeshFromMeshDescriptions,
+		// making them survive subsequent mesh rebuilds.
 		TArray<const FMeshDescription*> MeshDescPtrs;
 		for (FMeshDescription& MeshDesc : InMeshDescriptions)
 		{
 			if (MeshDesc.Vertices().Num() > 0)
 			{
 				PrepareMeshDescriptionForSkeletalMesh(MeshDesc, InSourceSkelMesh->GetRefSkeleton());
+
+				if (!CopySkinWeights(InSourceSkelMesh, MeshDesc, InParams))
+				{
+					UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "TryConvertMeshDescriptionsToSkeletalMesh: failed to transfer skin weights");
+					return false;
+				}
+
 				MeshDescPtrs.Add(&MeshDesc);
 			}
 		}
@@ -936,12 +995,6 @@ namespace UE::MetaHuman::Private
 		//
 		// The Skeleton will not be modified.
 		InOutSkeletalMesh->SetSkeleton(const_cast<USkeleton*>(Skeleton));
-
-		// Copy skin weights from source skeletal mesh
-		if (!CopySkinWeightsFromMesh(InSourceSkelMesh, InOutSkeletalMesh, InParams))
-		{
-			UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Failed to transfer skin weights to the groom skeletal mesh");
-		}
 
 		return true;
 	}
