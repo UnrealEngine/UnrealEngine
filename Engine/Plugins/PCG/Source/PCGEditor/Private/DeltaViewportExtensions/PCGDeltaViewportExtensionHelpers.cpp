@@ -8,7 +8,7 @@
 #include "Graph/DataOverride/PCGDataOverride.h"
 #include "Graph/PCGSourceDataContainer.h"
 
-FPCGDeltaCollection* PCG::DeltaViewportExtension::GetMutableCollection(const FPCGDeltaViewportContext& Context)
+FPCGDeltaCollection* PCG::DeltaViewportExtension::Helpers::GetMutableCollection(const FPCGDeltaViewportContext& Context)
 {
 	UPCGComponent* PCGComponent = Context.ActivePCGComponent.Get();
 	if (!PCGComponent)
@@ -27,7 +27,7 @@ FPCGDeltaCollection* PCG::DeltaViewportExtension::GetMutableCollection(const FPC
 }
 
 // @todo_pcg: DataContainer can be derived from PCGComponent->GetExecutionState().GetSourceDataContainer()
-void PCG::DeltaViewportExtension::MarkComponentDirty(UPCGComponent* PCGComponent, FPCGSourceDataContainer* DataContainer)
+void PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(UPCGComponent* PCGComponent, FPCGSourceDataContainer* DataContainer)
 {
 	if (DataContainer)
 	{

@@ -341,7 +341,7 @@ void FPCGPointInsertionViewportExtension::AddInsertedElement()
 
 	const int32 NewElementIndex = InsertionDelta->InsertedPoints.Num() - 1;
 
-	PCG::DeltaViewportExtension::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
 
 	if (CachedCallbacks.SelectElement)
 	{
@@ -384,7 +384,7 @@ void FPCGPointInsertionViewportExtension::UpdateInsertedElementLocation(const FP
 		}
 	}
 
-	PCG::DeltaViewportExtension::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
 
 	if (CachedCallbacks.SelectElement)
 	{
@@ -431,7 +431,7 @@ void FPCGPointInsertionViewportExtension::RemoveInsertedElement(int32 Index)
 		return true;
 	});
 
-	PCG::DeltaViewportExtension::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
 }
 
 void FPCGPointInsertionViewportExtension::RemoveAllInsertedElements()
@@ -473,7 +473,7 @@ void FPCGPointInsertionViewportExtension::RemoveAllInsertedElements()
 		Collection->Remove(Key);
 	}
 
-	PCG::DeltaViewportExtension::MarkComponentDirty(PCGComponent, DataContainer);
+	PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
 }
 
 void FPCGPointInsertionViewportExtension::OnInsertionComponentCommitted(const int32 EntryIndex, const int32 AxisIndex, const double NewValue)
