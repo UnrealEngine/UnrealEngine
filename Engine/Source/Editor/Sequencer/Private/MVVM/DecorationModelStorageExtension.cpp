@@ -8,6 +8,7 @@
 #include "Decorations/IMovieSceneChannelDecoration.h"
 #include "Decorations/IMovieSceneSectionProviderDecoration.h"
 #include "Decorations/MovieSceneDecorationContainer.h"
+#include "ISequencerDecorationEditor.h"
 
 namespace UE::Sequencer
 {
@@ -80,7 +81,8 @@ void FDecorationModelStorageExtension::SyncDecorationModels(
 		}
 
 		if (Cast<IMovieSceneChannelDecoration>(Decoration.Get()) ||
-			Cast<IMovieSceneSectionProviderDecoration>(Decoration.Get()))
+			Cast<IMovieSceneSectionProviderDecoration>(Decoration.Get()) ||
+			ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass()) != nullptr)
 		{
 			VisibleDecorations.Add(Decoration.Get());
 		}

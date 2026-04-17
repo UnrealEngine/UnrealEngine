@@ -127,7 +127,6 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 		{
 			// Initialize a null (empty) task, will be written during evaluation
 			OutTasks[Index] = nullptr;
-			OutMirrorTables[Index] = nullptr;
 
 			const FMovieSceneSkeletalAnimationComponentData& SkeletalAnim = SkeletalAnimationData[Index];
 			if (SkeletalAnim.Section)
@@ -148,7 +147,12 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 					LegacySwapRootBone = SkelAnimTrack->SwapRootBone;
 				}
 				OutRootMotionSettings[Index].LegacySwapRootBone = LegacySwapRootBone;
-				OutMirrorTables[Index] = SkeletalAnim.Section->Params.MirrorDataTable;
+				// Only apply the legacy section MirrorDataTable if set; otherwise
+				// preserve the value from the mirroring decoration (if any).
+				if (SkeletalAnim.Section->Params.MirrorDataTable)
+				{
+					OutMirrorTables[Index] = SkeletalAnim.Section->Params.MirrorDataTable;
+				}
 
 				if (bCapturePreAnimatedState)
 				{

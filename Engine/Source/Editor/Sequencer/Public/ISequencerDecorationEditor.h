@@ -112,6 +112,14 @@ public:
 	virtual FSlateIcon GetMenuIcon() const { return FSlateIcon(); }
 
 	/**
+	 * Create a custom widget for the decoration's outliner row (e.g. an asset picker dropdown).
+	 * Return nullptr to use the default outliner display.
+	 */
+	virtual TSharedPtr<SWidget> CreateOutlinerWidget(
+		UObject& Decoration,
+		TWeakPtr<ISequencer> Sequencer) { return nullptr; }
+
+	/**
 	 * Add or update a key on a decoration-owned channel. Called when the standard
 	 * keying path detects a channel owned by a decoration rather than a track.
 	 * The default implementation keys the channel directly without track assumptions.
