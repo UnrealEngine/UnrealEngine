@@ -3,6 +3,9 @@
 #include "FastGeoPhysicsBodyInstanceOwner.h"
 #include "FastGeoPrimitiveComponent.h"
 #include "FastGeoContainer.h"
+#include "Engine/HitResult.h"
+#include "Engine/OverlapResult.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 
 const FName FFastGeoPhysicsBodyInstanceOwner::NAME_FastGeoPhysicsBodyInstanceOwner = TEXT("FastGeoPhysicsBodyInstanceOwner");
 
@@ -38,6 +41,39 @@ IPhysicsBodyInstanceOwner* FFastGeoPhysicsBodyInstanceOwner::GetPhysicsBodyInsta
 		FFastGeoPhysicsBodyInstanceOwner* FastGeoPhysicsBodyInstanceOwner = static_cast<FFastGeoPhysicsBodyInstanceOwner*>(InUserDefinedEntity);
 		check(FastGeoPhysicsBodyInstanceOwner->GetOwnerObject().IsValid());
 		return FastGeoPhysicsBodyInstanceOwner;
+	}
+	return nullptr;
+}
+
+const FFastGeoPhysicsBodyInstanceOwner* FFastGeoPhysicsBodyInstanceOwner::FromPhysicsObject(Chaos::FConstPhysicsObjectHandle PhysicsObject)
+{
+	if (PhysicsObject)
+	{
+		FLockedReadPhysicsObjectExternalInterface PhysicsObjectInterface = FPhysicsObjectExternalInterface::LockRead(PhysicsObject);
+		FChaosUserDefinedEntity* UserDefinedEntity = PhysicsObjectInterface->GetUserDefinedEntity(PhysicsObject);
+		if (UserDefinedEntity && UserDefinedEntity->GetEntityTypeName() == NAME_FastGeoPhysicsBodyInstanceOwner)
+		{
+			check(UserDefinedEntity->GetOwnerObject().IsValid());
+			return static_cast<const FFastGeoPhysicsBodyInstanceOwner*>(UserDefinedEntity);
+		}
+	}
+	return nullptr;
+}
+
+const FFastGeoPhysicsBodyInstanceOwner* FFastGeoPhysicsBodyInstanceOwner::FromHitResult(const FHitResult& HitResult)
+{
+	if (HitResult.PhysicsObject && HitResult.PhysicsObjectOwner.IsValid())
+	{
+		return FromPhysicsObject(HitResult.PhysicsObject);
+	}
+	return nullptr;
+}
+
+const FFastGeoPhysicsBodyInstanceOwner* FFastGeoPhysicsBodyInstanceOwner::FromOverlapResult(const FOverlapResult& OverlapResult)
+{
+	if (OverlapResult.PhysicsObject && OverlapResult.PhysicsObjectOwner.IsValid())
+	{
+		return FromPhysicsObject(OverlapResult.PhysicsObject);
 	}
 	return nullptr;
 }
