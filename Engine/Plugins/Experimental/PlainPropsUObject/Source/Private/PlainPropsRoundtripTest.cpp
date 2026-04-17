@@ -1548,6 +1548,7 @@ struct FPlainPropsLinkerSandbox
 		{
 			const UStruct* Struct;
 #if PP_OVERRIDE_OBJECT_LOADING
+			bool bPropertyFallback = true;
 			if ((Struct = Cast<UStruct>(Export.Object)))
 			{
 				// Save data defined UStructs as meta structs (_C_META) with no archetype
@@ -1556,13 +1557,10 @@ struct FPlainPropsLinkerSandbox
 				if (GUE.Customs.FindStruct(Id))
 				{
 					BatchSaver.SaveMeta(Id, Struct);
-				}
-				else
-				{
-					BatchSaver.Skip(Id, Export.Object);
+					bPropertyFallback = false;
 				}
 			}
-			else
+			if (bPropertyFallback)
 #endif
 			{
 				Struct = SkipEmptyBases(Export.Object->GetClass());
@@ -1709,29 +1707,18 @@ struct FPlainPropsLinkerSandbox
 		}
 	}
 
-	static bool LoadObject(UObject* Object, FArchive& Ar)
+	static bool UseObjectOverride(UObject* Object, FArchive& Ar)
 	{
-		if (!Ar.IsLoading() || !Ar.IsPersistent() || Ar.HasAnyPortFlags(PPF_Duplicate|PPF_DuplicateForPIE))
+		if (UStruct* Struct = Cast<UStruct>(Object))
 		{
-			return false;
+			FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStructMeta(Struct));
+			return GUE.Customs.FindStruct(Id) != nullptr;
 		}
+		return false;
+	}
 
-		FName PackageName = Object->GetPackage()->GetFName();
-		TUniquePtr<FMountedLinkerBatch>* LinkerBatchPtr = MountedPlainpropsPackages.Find(PackageName);
-		check(LinkerBatchPtr);
-		FMountedLinkerBatch& LinkerBatch = **LinkerBatchPtr;
-
-		FPersistentBatchLoader& BatchLoader = LinkerBatch.BatchLoader;
-		FLinkerLoad* LinkerLoad = LinkerBatch.MountedLinker.LinkerLoad;
-		check(LinkerLoad == Object->GetLinker());
-
-		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
-		check(Object == SerializeContext->SerializedObject);
-
-		const int32 ExportIndex = Object->GetLinkerIndex();
-		const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
-		check(Export.Object == Object);
-
+	static void RebindRecompiledBlueprints()
+	{
 		if (PendingClasses.Num())
 		{
 			// Re-bind blueprint classes whenever their CDO has been recompiled
@@ -1752,6 +1739,31 @@ struct FPlainPropsLinkerSandbox
 			}
 			PendingClasses.Reset();
 		}
+	}
+
+	static const FObjectExport* LoadInternal(UObject* Object, FArchive& Ar)
+	{
+		if (!Ar.IsLoading() || !Ar.IsPersistent() || Ar.HasAnyPortFlags(PPF_Duplicate|PPF_DuplicateForPIE))
+		{
+			return nullptr;
+		}
+		FName PackageName = Object->GetPackage()->GetFName();
+		TUniquePtr<FMountedLinkerBatch>* LinkerBatchPtr = MountedPlainpropsPackages.Find(PackageName);
+		check(LinkerBatchPtr);
+		FMountedLinkerBatch& LinkerBatch = **LinkerBatchPtr;
+
+		FPersistentBatchLoader& BatchLoader = LinkerBatch.BatchLoader;
+		FLinkerLoad* LinkerLoad = LinkerBatch.MountedLinker.LinkerLoad;
+		check(LinkerLoad == Object->GetLinker());
+
+		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+		check(Object == SerializeContext->SerializedObject);
+
+		const int32 ExportIndex = Object->GetLinkerIndex();
+		const FObjectExport& Export = LinkerLoad->ExportMap[ExportIndex];
+		const FObjectExport* ExportPtr = &Export;
+		check(Export.Object == Object);
+
 		// Bind dynamic classes at the time we load their CDO.
 		// This is first time the struct binding is needed,
 		// and we also know for sure that the UClass has already been linked.
@@ -1783,33 +1795,43 @@ struct FPlainPropsLinkerSandbox
 				BatchLoader.LoadObject(Object, ExportIndex);
 			}
 		}
-		// We only need to adjust the archive when we override property loading,
-		// and not when completely overriding custom serialize object loading.
-		if (GSerializePropertiesOverride && !GSerializeObjectOverride)
+		return ExportPtr;
+	}
+
+	static bool LoadObject(UObject* Object, FArchive& Ar)
+	{
+		if (UseObjectOverride(Object, Ar))
 		{
-#if WITH_EDITOR
-			const int32 Pos = Ar.Tell();
-			check(Pos == SerializeContext->SerializedObjectScriptStartOffset);
-			const int32 ScriptSerializationSize = Export.ScriptSerializationEndOffset - Export.ScriptSerializationStartOffset;
-			check(ScriptSerializationSize >= 0);
-			Ar.Seek(Pos + ScriptSerializationSize);
-#else
-			// todo: SerializedObjectScriptStartOffset does not exist in client builds
-			unimplemented();
-#endif
+			RebindRecompiledBlueprints();
+			return LoadInternal(Object, Ar) != nullptr;
 		}
-		return true;
+		return false;
 	}
 
 	static bool LoadProperties(FStructuredArchive::FSlot& Slot, uint8* Data)
 	{
 		FArchive& Ar = Slot.GetUnderlyingArchive();
-		if (!LoadObject((UObject*)Data, Ar))
+		RebindRecompiledBlueprints();
+		if (const FObjectExport* ExportPtr = LoadInternal((UObject*)Data, Ar))
 		{
-			return false;
+			// We need to adjust the archive when we override property loading,
+			// and not when completely overriding custom serialize object loading.
+			check(GSerializePropertiesOverride); 
+			check(ExportPtr);
+			#if WITH_EDITOR
+			const int32 Pos = Ar.Tell();
+			FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
+			check(Pos == SerializeContext->SerializedObjectScriptStartOffset);
+			const int32 ScriptSerializationSize = ExportPtr->ScriptSerializationEndOffset - ExportPtr->ScriptSerializationStartOffset;
+			check(ScriptSerializationSize >= 0);
+			Ar.Seek(Pos + ScriptSerializationSize);
+			#else
+			// todo: SerializedObjectScriptStartOffset does not exist in client builds
+			unimplemented();
+			#endif
+			return true;
 		}
-
-		return true;
+		return false;
 	}
 };
 
@@ -2193,6 +2215,7 @@ struct FScopeLoadTestPackage
 		{
 #if PP_OVERRIDE_OBJECT_LOADING
 			GSerializeObjectOverride = &FPlainPropsLinkerSandbox::LoadObject;
+			GSerializePropertiesOverride = &FPlainPropsLinkerSandbox::LoadProperties;
 #else
 			GSerializePropertiesOverride = &FPlainPropsLinkerSandbox::LoadProperties;
 #endif
