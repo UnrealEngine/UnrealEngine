@@ -47,6 +47,7 @@ struct FLinkerDiffFilter
 using FDropPackagesFunc = void (*)(TArray<UPackage*>&&, int32);
 
 PLAINPROPSUOBJECT_API void SchemaBindAllTypes(EBindMode Mode, EBatchType BatchType);
+PLAINPROPSUOBJECT_API int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects);
 PLAINPROPSUOBJECT_API int32 RoundtripViaPlainBatch(TConstArrayView<UObject*> Objects, ERoundtrip Options);
 PLAINPROPSUOBJECT_API int32 RoundtripViaLinkerBatch(
 	TConstArrayView<UObject*> Objects,

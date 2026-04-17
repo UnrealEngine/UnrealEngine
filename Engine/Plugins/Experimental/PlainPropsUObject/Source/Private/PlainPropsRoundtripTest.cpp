@@ -2612,4 +2612,97 @@ UPackage* LoadTestPackage(const FString& Filename)
 	return Package;
 }
 
+
+
+////////////////////////////////////////////////////////////////////////////////
+
+static bool RoundtripSavePackagesInner(UPackage* Package, const FString& Filename, const FSavePackageArgs& SaveArgs)
+{
+	bool bDidSave = false;
+
+#if PP_WITH_ENGINE_HOOKS
+	check(Package);
+
+	FScopeSaveTestPackage SaveScope;
+
+	// We need a valid path to be set on the package for when we load it back.
+	FPackagePath PackagePath;
+	PackagePath = FPackagePath::FromLocalPath(Filename);
+	Package->SetLoadedPath(PackagePath);
+
+	const FSavePackageResultStruct SavePackageResult = UPackage::Save(Package, nullptr, *Filename, SaveArgs);
+
+	IFileManager& FileManager = IFileManager::Get();
+
+	bDidSave = SavePackageResult.IsSuccessful() && FileManager.FileExists(*Filename);
+#endif
+
+	return bDidSave;
+}
+
+int32 RoundtripSavePackages(TConstArrayView<UObject*> Objects)
+{
+#if PP_WITH_ENGINE_HOOKS
+	TArray<UObject*> GatheredObjects;
+
+	if (Objects.IsEmpty())
+	{
+		static constexpr EObjectFlags SkipFlags =  RF_MirroredGarbage|RF_InheritableComponentTemplate;
+		for (TObjectIterator<UObject> Iter(SkipFlags); Iter; ++Iter)
+		{
+			UObject* Object = *Iter;
+			UClass* Class = Object->GetClass();
+			if (ShouldBind(Class) && IncludeClass(Class) && !IsNativeCDO(Object))
+			{
+				GatheredObjects.Add(Object);
+			}
+		}
+		Objects = GatheredObjects;
+	}
+
+	TArray<UObject*> AllPackages;
+	for (UObject* Object : Objects)
+	{
+		AllPackages.AddUnique(Object->GetPackage());
+	}
+
+	if (!AllPackages.Num())
+	{
+		GetObjectsOfClass(UPackage::StaticClass(), AllPackages);
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(RoundtripSavePackages);
+
+	TSet<UPackage*> Packages;
+	for (UObject* PackageAsObject : AllPackages)
+	{
+		UPackage* Package = Cast<UPackage>(PackageAsObject);
+		if (Package->HasAnyFlags(RF_HasExternalPackage|RF_WasLoaded))
+		{
+			Packages.Add(Package);
+		}
+	}
+
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {Num} packages...", Packages.Num());
+
+	FSavePackageArgs SaveArgs;
+	SaveArgs.TopLevelFlags = RF_Standalone;
+
+	int32 NumSaved = 0;
+	for (UPackage* Package : Packages)
+	{
+		FString FileName = GetSavePackageFilename(Package, TEXT("PlainPacks"));
+		if (RoundtripSavePackagesInner(Package, FileName, SaveArgs))
+		{
+			++NumSaved;
+		}
+	}
+
+	UE_LOGFMT(LogPlainPropsUObject, Display, "Saved {Num}/{Total} packages.", NumSaved, Packages.Num());
+	return 0;
+#else
+	return 1;
+#endif // PP_WITH_ENGINE_HOOKS
+}
+
 } // namespace PlainProps::UE

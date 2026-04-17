@@ -404,3 +404,25 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	UE_LOGFMT(LogPlainPropsEngine, Display, "Done!");
 	return 0;
 }
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+UResavePlainPropsCommandlet::UResavePlainPropsCommandlet(const FObjectInitializer& Init)
+: Super(Init)
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int32 UResavePlainPropsCommandlet::Main(const FString& Params)
+{
+	using namespace PlainProps;
+	using namespace PlainProps::UE;
+
+	InitWorlds();
+	BindCustoms(EBindMode::Source, EBatchType::Linker);
+
+	TArray<UObject*> Objects = LoadObjects(Params);
+
+	return RoundtripSavePackages(MoveTemp(Objects));
+}

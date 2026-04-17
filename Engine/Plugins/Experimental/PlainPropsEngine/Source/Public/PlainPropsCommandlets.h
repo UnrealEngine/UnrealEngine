@@ -13,3 +13,10 @@ class UTestPlainPropsCommandlet : public UCommandlet
 	GENERATED_UCLASS_BODY()
 	virtual int32 Main(const FString& Params) override;
 };
+
+UCLASS()
+class UResavePlainPropsCommandlet : public UCommandlet
+{
+	GENERATED_UCLASS_BODY()
+	virtual int32 Main(const FString& Params) override;
+};
