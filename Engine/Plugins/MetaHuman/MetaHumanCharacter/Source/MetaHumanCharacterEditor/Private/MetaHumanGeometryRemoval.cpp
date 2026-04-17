@@ -323,6 +323,92 @@ namespace TriangleStripHelper
 	}
 } //End namespace TriangleStripHelper
 
+float SampleHiddenFaceMap(const FImage& Image, int32 PixelX, int32 PixelY)
+{
+	const FLinearColor Color = Image.GetOnePixelLinear(PixelX, PixelY);
+	// Note that the alpha value is not used
+	return Color.R;
+}
+
+FIntVector2 GetHiddenFaceMapPixelForUV(const FVector2f& UV, float ResX, float ResY)
+{
+	// Add a small number that acts as a threshold when converting the UV into a pixel coordinate.
+	const FVector2f OffsetUV = UV + KINDA_SMALL_NUMBER;
+	return FIntVector2(
+		FMath::FloorToInt32(FMath::Wrap(OffsetUV.X * ResX, 0.0f, ResX - 1.0f)),
+		FMath::FloorToInt32(FMath::Wrap(OffsetUV.Y * ResY, 0.0f, ResY - 1.0f)));
+}
+
+bool ShouldHideTriangle(
+	const FVector2f& UvA,
+	const FVector2f& UvB,
+	const FVector2f& UvC,
+	const FImage& Image,
+	float MaxCullValue)
+{
+	const float ResX = static_cast<float>(Image.SizeX);
+	const float ResY = static_cast<float>(Image.SizeY);
+
+	// Note that the vertex UVs are wrapped to the 0-1 range here.
+	//
+	// Triangles that cross an integer boundary will be handled incorrectly, e.g. if two
+	// neighboring verts have U values 0.9 and 1.1, they will be wrapped to 0.9 and 0.1, so
+	// the region of the hidden face map covered by that triangle will be calculated
+	// incorrectly.
+	//
+	// This is a known issue that doesn't affect MetaHuman faces or bodies, which don't
+	// contain any triangles that cross integer UV boundaries. It could be addressed in
+	// future, but it's not a priority for now.
+	const FIntVector2 PixelUvA(FMath::FloorToInt32(FMath::Wrap(UvA.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UvA.Y * ResY, 0.0f, ResY - 1.0f)));
+	const FIntVector2 PixelUvB(FMath::FloorToInt32(FMath::Wrap(UvB.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UvB.Y * ResY, 0.0f, ResY - 1.0f)));
+	const FIntVector2 PixelUvC(FMath::FloorToInt32(FMath::Wrap(UvC.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UvC.Y * ResY, 0.0f, ResY - 1.0f)));
+
+	const int32 MinU = FMath::Min3<int32>(PixelUvA.X, PixelUvB.X, PixelUvC.X);
+	const int32 MinV = FMath::Min3<int32>(PixelUvA.Y, PixelUvB.Y, PixelUvC.Y);
+	const int32 MaxU = FMath::Max3<int32>(PixelUvA.X, PixelUvB.X, PixelUvC.X);
+	const int32 MaxV = FMath::Max3<int32>(PixelUvA.Y, PixelUvB.Y, PixelUvC.Y);
+
+	// Triangle smaller or equal to one pixel. Just need to test the pixel color value
+	if (MinU == MaxU || MinV == MaxV)
+	{
+		return SampleHiddenFaceMap(Image, MinU, MinV) <= MaxCullValue;
+	}
+
+	for (int32 PosY = MinV; PosY <= MaxV; ++PosY)
+	{
+		for (int32 PosX = MinU; PosX <= MaxU; ++PosX)
+		{
+			const bool bStripPixel = SampleHiddenFaceMap(Image, PosX, PosY) <= MaxCullValue;
+
+			// If any non-zeroed pixel intersects the triangle, prevent stripping of this triangle
+			if (!bStripPixel)
+			{
+				FVector2D StartPixel(PosX, PosY);
+				FVector2D EndPixel(PosX + 1, PosY + 1);
+				FBox2D Box2D(StartPixel, EndPixel);
+				// Test if the triangle UV touches this pixel
+				TriangleStripHelper::FTriangle2D Triangle;
+				Triangle.Vertices[0] = FVector2D(PixelUvA.X, PixelUvA.Y);
+				Triangle.Vertices[1] = FVector2D(PixelUvB.X, PixelUvB.Y);
+				Triangle.Vertices[2] = FVector2D(PixelUvC.X, PixelUvC.Y);
+				if (TriangleStripHelper::IntersectTriangleAndAABB(Triangle, Box2D))
+				{
+					return false;
+				}
+			}
+		}
+	}
+	return true;
+}
+
+float ComputeShrinkWeight(float PixelValue, float MaxCullValue, float MinKeepValue)
+{
+	// A value at or below the MaxCullValue should translate to a ShrinkWeight of 1.
+	// A value at or above the MinKeepValue should give a ShrinkWeight of 0.
+	// Values in between the thresholds should linearly interpolate from 0 to 1.
+	return 1.0f - FMath::Clamp((PixelValue - MaxCullValue) / (MinKeepValue - MaxCullValue), 0.0f, 1.0f);
+}
+
 bool RemoveAndShrinkGeometry(
 	TNotNull<USkeletalMesh*> SkeletalMesh, 
 	const int32 LODIndex,
@@ -402,67 +488,6 @@ bool RemoveAndShrinkGeometry(
 		}
 		SkeletalMesh->Modify();
 		
-		auto GetPixelValue = [&HiddenFaceMap](int32 PosX, int32 PosY) -> float
-		{
-			const FLinearColor Color = HiddenFaceMap.Image.GetOnePixelLinear(PosX, PosY);
-
-			// Note that the alpha value is not used
-			return Color.R;
-		};
-
-		auto ShouldStripTriangle = [&](const FVector2f& UvA, const FVector2f& UvB, const FVector2f& UvC) -> bool
-		{
-			// Note that the vertex UVs are wrapped to the 0-1 range here.
-			//
-			// Triangles that cross an integer boundary will be handled incorrectly, e.g. if two
-			// neighboring verts have U values 0.9 and 1.1, they will be wrapped to 0.9 and 0.1, so
-			// the region of the hidden face map covered by that triangle will be calculated 
-			// incorrectly.
-			//
-			// This is a known issue that doesn't affect MetaHuman faces or bodies, which don't 
-			// contain any triangles that cross integer UV boundaries. It could be addressed in 
-			// future, but it's not a priority for now.
-			const FIntVector2 PixelUvA(FMath::FloorToInt32(FMath::Wrap(UvA.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UvA.Y * ResY, 0.0f, ResY - 1.0f)));
-			const FIntVector2 PixelUvB(FMath::FloorToInt32(FMath::Wrap(UvB.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UvB.Y * ResY, 0.0f, ResY - 1.0f)));
-			const FIntVector2 PixelUvC(FMath::FloorToInt32(FMath::Wrap(UvC.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UvC.Y * ResY, 0.0f, ResY - 1.0f)));
-
-			const int32 MinU = FMath::Min3<int32>(PixelUvA.X, PixelUvB.X, PixelUvC.X);
-			const int32 MinV = FMath::Min3<int32>(PixelUvA.Y, PixelUvB.Y, PixelUvC.Y);
-			const int32 MaxU = FMath::Max3<int32>(PixelUvA.X, PixelUvB.X, PixelUvC.X);
-			const int32 MaxV = FMath::Max3<int32>(PixelUvA.Y, PixelUvB.Y, PixelUvC.Y);
-
-			// Triangle smaller or equal to one pixel. Just need to test the pixel color value
-			if (MinU == MaxU || MinV == MaxV)
-			{
-				return GetPixelValue(MinU, MinV) <= MaxCullValue;
-			}
-
-			for (int32 PosY = MinV; PosY <= MaxV; ++PosY)
-			{
-				for (int32 PosX = MinU; PosX <= MaxU; ++PosX)
-				{
-					const bool bStripPixel = GetPixelValue(PosX, PosY) <= MaxCullValue;
-
-					// If any non-zeroed pixel intersects the triangle, prevent stripping of this triangle
-					if (!bStripPixel)
-					{
-						FVector2D StartPixel(PosX, PosY);
-						FVector2D EndPixel(PosX + 1, PosY + 1);
-						FBox2D Box2D(StartPixel, EndPixel);
-						// Test if the triangle UV touches this pixel
-						TriangleStripHelper::FTriangle2D Triangle;
-						Triangle.Vertices[0] = FVector2D(PixelUvA.X, PixelUvA.Y);
-						Triangle.Vertices[1] = FVector2D(PixelUvB.X, PixelUvB.Y);
-						Triangle.Vertices[2] = FVector2D(PixelUvC.X, PixelUvC.Y);
-						if(TriangleStripHelper::IntersectTriangleAndAABB(Triangle, Box2D))
-						{
-							return false;
-						}
-					}
-				}
-			}
-			return true;
-		};
 
 		const TArray<uint32>& SoftVertexIndexToImportDataPointIndex = LODModel.GetRawPointIndices();
 
@@ -532,7 +557,7 @@ bool RemoveAndShrinkGeometry(
 			const FVector2f UvB = Section.SoftVertices[SectionVertexIndexB].UVs[0] + UE_KINDA_SMALL_NUMBER;
 			const FVector2f UvC = Section.SoftVertices[SectionVertexIndexC].UVs[0] + UE_KINDA_SMALL_NUMBER;
 
-			if (ShouldStripTriangle(UvA, UvB, UvC))
+			if (ShouldHideTriangle(UvA, UvB, UvC, HiddenFaceMap.Image, MaxCullValue))
 			{
 				// Find the face in the imported data
 				int32 ImportedPointIndexA = SoftVertexIndexToImportDataPointIndex[VertexIndexA];
@@ -590,18 +615,10 @@ bool RemoveAndShrinkGeometry(
 
 				const FSoftSkinVertex& Vertex = LODModel.Sections[SectionIndex].SoftVertices[SectionVertexIndex];
 
-				// Get the UV triangle, add the small number that will act like threshold when converting the UV into pixel coordinate.
-				const FVector2f UV = Vertex.UVs[0] + KINDA_SMALL_NUMBER;
-				const FIntVector2 PixelUV(FMath::FloorToInt32(FMath::Wrap(UV.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UV.Y * ResY, 0.0f, ResY - 1.0f)));
+				const FIntVector2 PixelUV = GetHiddenFaceMapPixelForUV(Vertex.UVs[0], ResX, ResY);
 
-				const float PixelValue = GetPixelValue(PixelUV.X, PixelUV.Y);
-				
-				// A value at or below the MaxCullValue, should translate to a ShrinkWeight of 1.
-				//
-				// A value at or above the MinKeepValue, should give a ShrinkWeight of 0.
-				//
-				// Values in between the thresholds should linearly interpolate from 0 to 1.
-				const float ShrinkWeight = 1.0f - FMath::Clamp((PixelValue - MaxCullValue) / (MinKeepValue - MaxCullValue), 0.0f, 1.0f);
+				const float PixelValue = SampleHiddenFaceMap(HiddenFaceMap.Image, PixelUV.X, PixelUV.Y);
+				const float ShrinkWeight = ComputeShrinkWeight(PixelValue, MaxCullValue, MinKeepValue);
 
 				if (ShrinkWeight > 0.0f)
 				{
@@ -612,7 +629,7 @@ bool RemoveAndShrinkGeometry(
 					// a hard edge) have the same UV. This isn't guaranteed to be true for all 
 					// meshes, but should be true for the meshes this function is intended to be 
 					// used on.
-					Point.bShouldBeCulled = PixelValue <= MaxCullValue;
+					Point.bShouldBeCulled = IsPixelCulled(PixelValue, MaxCullValue);
 
 					bAppliedAnyShrinking = true;
 				}

@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCrowdEditorPipeline.h"
+#include "MetaHumanCrowdBodyMerge.h"
+#include "MetaHumanPipelineBuiltDataCollection.h"
 
 #include "Item/MetaHumanCrowdCharacterEditorPipeline.h"
 #include "Item/MetaHumanCrowdCharacterPipeline.h"
@@ -16,6 +18,7 @@
 #include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanCrowdPipeline.h"
 #include "MetaHumanItemEditorPipeline.h"
+#include "MetaHumanGeometryRemoval.h"
 #include "MetaHumanStructHost.h"
 #include "MetaHumanCrowdAnimationConfig.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
@@ -56,6 +59,10 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 	TStrongObjectPtr<UMetaHumanStructHost> LocalsHost = TStrongObjectPtr(NewObject<UMetaHumanStructHost>());
 	FMetaHumanCrowdEditorPipelineLocals& Locals = LocalsHost->Struct.InitializeAs<FMetaHumanCrowdEditorPipelineLocals>();
+
+	// The collection's own build output
+	FMetaHumanPipelineBuiltData& CollectionBuildData = BuiltData->PaletteBuiltData.ItemBuiltData.Edit().Add(FMetaHumanPaletteItemPath());
+	FMetaHumanCrowdCollectionBuildOutput& CollectionBuildOutput = CollectionBuildData.BuildOutput.InitializeAs<FMetaHumanCrowdCollectionBuildOutput>();
 
 	if (!TargetSkeleton)
 	{
@@ -410,6 +417,113 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 					return;
 				}
 			}
+		}
+	}
+	
+	// Merge body geometry onto outfit meshes
+	CollectionBuildOutput.bBodyGeometryMergedOntoClothing = false;
+	if (Params.Collection->GetQuality() == EMetaHumanCharacterPaletteBuildQuality::Production
+		&& bApplyHiddenFaceMaps)
+	{
+		using namespace UE::MetaHuman;
+
+		TMap<FMetaHumanPaletteItemKey, USkeletalMesh*> BodyMeshMap;
+		bool bAnySlotHasFaceMap = false;
+
+		// Build SlotArray from the pipeline specification, iterating slots whose build output is FMetaHumanCrowdOutfitBuildOutput.
+		// The order of slots in the pipeline spec determines slot priority during the merge process (lower index = higher priority).
+		const UMetaHumanCharacterPipelineSpecification* PipelineSpec = GetRuntimePipeline()->GetSpecification();
+		TArray<CrowdBodyMerge::FSlotData> SlotArray;
+		{
+			for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SpecSlotPair : PipelineSpec->Slots)
+			{
+				// Resolve virtual slots to their real slot to check the build output struct.
+				const TOptional<FName> RealSlotName = PipelineSpec->ResolveRealSlotName(SpecSlotPair.Key);
+				if (!RealSlotName.IsSet())
+				{
+					continue;
+				}
+
+				const FMetaHumanCharacterPipelineSlot* RealSlot = PipelineSpec->Slots.Find(RealSlotName.GetValue());
+				if (!RealSlot || RealSlot->BuildOutputStruct != FMetaHumanCrowdOutfitBuildOutput::StaticStruct())
+				{
+					continue;
+				}
+
+				CrowdBodyMerge::FSlotData& SlotData = SlotArray.AddDefaulted_GetRef();
+				SlotData.VirtualSlotName = SpecSlotPair.Key;
+				SlotData.SlotColor = SpecSlotPair.Value.SlotColor;
+
+				if (SlotArray.Num() >= CrowdBodyMerge::UnclaimedSlotIndex)
+				{
+					UE_LOG(LogMetaHumanCrowdEditor, Warning, TEXT("CrowdBodyMerge: Too many clothing slots (max %d). Extra slots will be ignored."), CrowdBodyMerge::UnclaimedSlotIndex - 1);
+					break;
+				}
+			}
+		}
+
+		// Collect body meshes from built data
+		for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
+		{
+			if (Pair.Value.SlotName == UMetaHumanCrowdPipeline::BodySlotName)
+			{
+				const FMetaHumanCrowdCharacterBuildOutput* BodyOutput = Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdCharacterBuildOutput>();
+				if (BodyOutput && BodyOutput->BodyMesh)
+				{
+					BodyMeshMap.Add(Pair.Key.GetPathEntry(Pair.Key.GetNumPathEntries() - 1), BodyOutput->BodyMesh);
+				}
+			}
+		}
+
+		// Collect outfit items grouped by virtual slot name
+		for (const FMetaHumanPipelineBuiltDataCollectionPair& Pair : BuiltData->PaletteBuiltData.ItemBuiltData.View().SortedElements)
+		{
+			const FMetaHumanCrowdOutfitBuildOutput* OutfitOutput = Pair.Value.BuildOutput.GetPtr<FMetaHumanCrowdOutfitBuildOutput>();
+			if (!OutfitOutput)
+			{
+				continue;
+			}
+
+			const FName VirtualSlotName = Pair.Value.SlotName;
+			CrowdBodyMerge::FSlotData* SlotData = SlotArray.FindByPredicate([VirtualSlotName](const CrowdBodyMerge::FSlotData& S) { return S.VirtualSlotName == VirtualSlotName; });
+			if (!SlotData)
+			{
+				continue;
+			}
+
+			CrowdBodyMerge::FSlotItemData& ItemData = SlotData->Items.AddDefaulted_GetRef();
+
+			for (const TPair<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>>& OutfitPair : OutfitOutput->BodyToOutfitMeshMap)
+			{
+				ItemData.BodyToOutfitMeshMap.Add(OutfitPair.Key, OutfitPair.Value);
+			}
+
+			// Convert hidden face map texture to CPU image
+			if (OutfitOutput->BodyHiddenFaceMap.Texture)
+			{
+				TArray<UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture> FaceMapTextures;
+				FaceMapTextures.Add(OutfitOutput->BodyHiddenFaceMap);
+
+				TArray<UE::MetaHuman::GeometryRemoval::FHiddenFaceMapImage> FaceMapImages;
+				FText FailureReason;
+
+				if (UE::MetaHuman::GeometryRemoval::TryConvertHiddenFaceMapTexturesToImages(FaceMapTextures, FaceMapImages, FailureReason)
+					&& FaceMapImages.Num() > 0)
+				{
+					ItemData.BodyHiddenFaceMapImage = MoveTemp(FaceMapImages[0]);
+					ItemData.bHasValidFaceMap = true;
+					bAnySlotHasFaceMap = true;
+				}
+			}
+		}
+
+		// Only perform the merge if at least one slot has a face map
+		if (bAnySlotHasFaceMap && BodyMeshMap.Num() > 0)
+		{
+			const FString DebugImagePath = FPaths::ProjectSavedDir() / FString::Printf(TEXT("SlotOwnership_%s.png"), *Params.Collection->GetName());
+
+			CrowdBodyMerge::MergeBodyOntoOutfits(BodyMeshMap, SlotArray, TargetSkeleton, DebugImagePath);
+			CollectionBuildOutput.bBodyGeometryMergedOntoClothing = true;
 		}
 	}
 

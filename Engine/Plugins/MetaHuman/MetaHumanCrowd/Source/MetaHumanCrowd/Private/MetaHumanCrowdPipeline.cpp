@@ -29,6 +29,7 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 	{
 		Specification = CreateDefaultSubobject<UMetaHumanCharacterPipelineSpecification>("Specification", /*bTransient*/ true);
 		Specification->AssemblyOutputStruct = FMetaHumanCrowdAssemblyOutput::StaticStruct();
+		Specification->BuildOutputStruct = FMetaHumanCrowdCollectionBuildOutput::StaticStruct();
 
 		{
 			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(HeadSlotName);
@@ -55,6 +56,7 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 				{
 					.Method = EMetaHumanAssemblyOutputMappingMethod::CustomValue
 				};
+				Slot.BuildOutputStruct = FMetaHumanCrowdOutfitBuildOutput::StaticStruct();
 				// TODO: This should be on the editor pipeline, to support pipelines that transform an asset into another type at build time
 				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 
@@ -189,6 +191,18 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 	
 	const FMetaHumanCollectionBuiltData& BuildOutput = Params.Collection->GetBuiltData();
 
+	// The Collection's own build output. Defaulted if not present.
+	FMetaHumanCrowdCollectionBuildOutput CollectionBuildOutput;
+	{
+		if (const FMetaHumanPipelineBuiltData* CollectionBuildData = BuildOutput.PaletteBuiltData.ItemBuiltData.View().Find(FMetaHumanPaletteItemPath()))
+		{
+			if (const FMetaHumanCrowdCollectionBuildOutput* CollectionBuildOutputPtr = CollectionBuildData->BuildOutput.GetPtr<FMetaHumanCrowdCollectionBuildOutput>())
+			{
+				CollectionBuildOutput = *CollectionBuildOutputPtr;
+			}
+		}
+	}
+
 	FMetaHumanAssemblyOutput Result;
 	FMetaHumanCrowdAssemblyOutput& AssemblyOutput = Result.PipelineAssemblyOutput.InitializeAs<FMetaHumanCrowdAssemblyOutput>();
 
@@ -208,7 +222,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 			}
 		}
 	}
-	
+
 	// Body
 	FMetaHumanPaletteItemKey BodyItemKey;
 	if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, BodySlotName, BodyItemKey))
@@ -240,6 +254,7 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 			if (const FMetaHumanCrowdCharacterAssemblyOutput* BodyAssemblyOutput = ItemAssemblyOutput.PipelineAssemblyOutput.GetPtr<FMetaHumanCrowdCharacterAssemblyOutput>())
 			{
 				AssemblyOutput.BodyMesh = BodyAssemblyOutput->BodyMesh;
+				AssemblyOutput.bBodyMeshVisible = !CollectionBuildOutput.bBodyGeometryMergedOntoClothing;
 				Result.Metadata.Append(MoveTemp(ItemAssemblyOutput.Metadata));
 				Result.PostAssemblyParameters.Edit().Append(ItemAssemblyOutput.PostAssemblyParameters.Edit());
 			}

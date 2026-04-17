@@ -4,6 +4,7 @@
 
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanPaletteItemKey.h"
+#include "MetaHumanGeometryRemovalTypes.h"
 
 #include "Item/MetaHumanMaterialPipelineCommon.h"
 
@@ -20,6 +21,9 @@ struct FMetaHumanCrowdOutfitBuildOutput
 public:
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, TObjectPtr<USkeletalMesh>> BodyToOutfitMeshMap;
+
+	UPROPERTY()
+	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture BodyHiddenFaceMap;
 };
 
 USTRUCT(BlueprintType)
