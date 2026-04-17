@@ -60,7 +60,7 @@ void UMassDistanceVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildCont
 	}
 
 	FMassRepresentationSubsystemSharedFragment SubsystemSharedFragment;
-	SubsystemSharedFragment.RepresentationSubsystem = RepresentationSubsystem;
+	SubsystemSharedFragment.SetRepresentationSubsystem(RepresentationSubsystem);
 	FSharedStruct SubsystemFragment = EntityManager.GetOrCreateSharedFragment(SubsystemSharedFragment);
 	BuildContext.AddSharedFragment(SubsystemFragment);
 

@@ -3,6 +3,7 @@
 #pragma once 
 
 #include "MassEntityTraitBase.h"
+#include "Misc/MTAccessDetector.h"
 #include "MassRepresentationTypes.h"
 #include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassRepresentationFragments.h"
@@ -73,6 +74,16 @@ public:
 	bool bRequireValidStaticMeshInstanceDesc = true;
 #endif // WITH_EDITORONLY_DATA
 
+private:
+	/** Handles registered during BuildTemplate, stored per-world for cleanup in DestroyTemplate */
+	struct FRegisteredHandles
+	{
+		FStaticMeshInstanceVisualizationDescHandle StaticMeshDescHandle;
+		FSkinnedMeshInstanceVisualizationDescHandle SkinnedMeshDescHandle;
+	};
+	mutable TMap<const UWorld*, FRegisteredHandles> RegisteredHandlesPerWorld;
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(RegisteredHandlesMTAccessDetector);
+
 protected:
 	/** 
 	 * Controls whether StaticMeshInstanceDesc gets registered via FindOrAddStaticMeshDesc call. Setting it to `false` 
@@ -82,6 +93,7 @@ protected:
 	bool bRegisterStaticMeshDesc = true;
 
 	UE_API virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	UE_API virtual void DestroyTemplate(const UWorld& World) const override;
 	UE_API virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const override;
 
 	/** 

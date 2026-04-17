@@ -37,8 +37,11 @@ void UMassConsumeInstancedSkinnedMeshAnimationProcessor::Execute(FMassEntityMana
 {
 	EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 	{
-		UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
-		check(RepresentationSubsystem);
+		UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetSharedFragment<FMassRepresentationSubsystemSharedFragment>().GetRepresentationSubsystem();
+		if (!RepresentationSubsystem)
+		{
+			return;
+		}
 
 		FMassInstancedSkinnedMeshInfoArrayView MeshInfos = RepresentationSubsystem->GetMutableInstancedSkinnedMeshInfos();
 

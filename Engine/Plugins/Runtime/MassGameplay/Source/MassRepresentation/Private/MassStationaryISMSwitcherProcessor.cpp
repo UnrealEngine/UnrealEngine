@@ -42,8 +42,11 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 {
 	UMassSignalSubsystem& SignalSubsystem = Context.GetMutableSubsystemChecked<UMassSignalSubsystem>();
 
-	UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
-	check(RepresentationSubsystem);
+	UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().GetRepresentationSubsystem();
+	if (!RepresentationSubsystem)
+	{
+		return;
+	}
 	FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem->GetMutableInstancedStaticMeshInfos();
 	FMassInstancedSkinnedMeshInfoArrayView MeshInfosView = RepresentationSubsystem->GetMutableInstancedSkinnedMeshInfos();
 
@@ -128,8 +131,7 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 			FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[Representation.StaticMeshDescHandle.ToIndex()];
 
 			const FTransform& Transform = TransformFragment.GetTransform();
-			const float LODSignificance = RepresentationLOD.LODSignificance;
-				
+
 			if (FMassLODSignificanceRange* NewRange = ISMInfo.GetLODSignificanceRange(RepresentationLOD.LODSignificance))
 			{
 				if (ISMInfo.ShouldUseTransformOffset())
@@ -169,7 +171,6 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 			FMassInstancedSkinnedMeshInfo& MeshInfo = MeshInfosView[Representation.SkinnedMeshDescHandle.ToIndex()];
 
 			const FTransform& Transform = TransformFragment.GetTransform();
-			const float LODSignificance = RepresentationLOD.LODSignificance;
 
 			if (FMassLODInstancedSkinnedMeshSignificanceRange* NewRange = MeshInfo.GetLODSignificanceRange(RepresentationLOD.LODSignificance))
 			{

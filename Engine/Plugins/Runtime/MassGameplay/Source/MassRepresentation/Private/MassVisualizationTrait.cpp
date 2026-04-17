@@ -79,7 +79,7 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 	}
 
 	FMassRepresentationSubsystemSharedFragment SubsystemSharedFragment;
-	SubsystemSharedFragment.RepresentationSubsystem = RepresentationSubsystem;
+	SubsystemSharedFragment.SetRepresentationSubsystem(RepresentationSubsystem);
 	FSharedStruct SubsystemFragment = EntityManager.GetOrCreateSharedFragment(SubsystemSharedFragment);
 	BuildContext.AddSharedFragment(SubsystemFragment);
 
@@ -107,6 +107,11 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 			// was not valid in the first place and handle it accordingly in a moment
 			bStaticMeshDescriptionValid = RepresentationFragment.StaticMeshDescHandle.IsValid();
 		}
+		if (bStaticMeshDescriptionValid)
+		{
+			UE_MT_SCOPED_WRITE_ACCESS(RegisteredHandlesMTAccessDetector);
+			RegisteredHandlesPerWorld.FindOrAdd(&World).StaticMeshDescHandle = RepresentationFragment.StaticMeshDescHandle;
+		}
 	}
 
 	bool bSkinnedMeshDescriptionValid = SkinnedMeshInstanceDesc.IsValid();
@@ -120,6 +125,11 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 			// if the unexpected happens and SkinnedMeshDescHandle is not valid we're going to treat it as if SkinnedMeshInstanceDesc
 			// was not valid in the first place and handle it accordingly in a moment
 			bSkinnedMeshDescriptionValid = RepresentationFragment.SkinnedMeshDescHandle.IsValid();
+		}
+		if (bSkinnedMeshDescriptionValid)
+		{
+			UE_MT_SCOPED_WRITE_ACCESS(RegisteredHandlesMTAccessDetector);
+			RegisteredHandlesPerWorld.FindOrAdd(&World).SkinnedMeshDescHandle = RepresentationFragment.SkinnedMeshDescHandle;
 		}
 	}
 
@@ -151,6 +161,29 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 
 	BuildContext.AddTag<FMassVisualizationLODProcessorTag>();
 	BuildContext.AddTag<FMassVisualizationProcessorTag>();
+}
+
+void UMassVisualizationTrait::DestroyTemplate(const UWorld& World) const
+{
+	if (UMassRepresentationSubsystem* RepresentationSubsystem = Cast<UMassRepresentationSubsystem>(World.GetSubsystemBase(RepresentationSubsystemClass)))
+	{
+		FRegisteredHandles Handles;
+		UE_MT_SCOPED_WRITE_ACCESS(RegisteredHandlesMTAccessDetector);
+		if (RegisteredHandlesPerWorld.RemoveAndCopyValue(&World, Handles))
+		{
+			if (Handles.StaticMeshDescHandle.IsValid())
+			{
+				RepresentationSubsystem->RemoveVisualDesc(Handles.StaticMeshDescHandle);
+			}
+			if (Handles.SkinnedMeshDescHandle.IsValid())
+			{
+				RepresentationSubsystem->RemoveSkinnedMeshVisualizationDesc(Handles.SkinnedMeshDescHandle);
+			}
+		}
+		// @todo test if this behaves properly when multiple trait instances use the same actor class for visualization
+		RepresentationSubsystem->ReleaseTemplate(HighResTemplateActor);
+		RepresentationSubsystem->ReleaseTemplate(LowResTemplateActor);
+	}
 }
 
 void UMassVisualizationTrait::SanitizeParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid) const

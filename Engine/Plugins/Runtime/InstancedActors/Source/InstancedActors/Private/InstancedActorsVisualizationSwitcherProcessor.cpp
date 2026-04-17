@@ -37,7 +37,7 @@ void UInstancedActorsVisualizationSwitcherProcessor::Execute(FMassEntityManager&
 {
 	EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 	{
-		UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
+		UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().GetRepresentationSubsystem();
 		check(RepresentationSubsystem);
 		checkSlow(RepresentationSubsystem->IsA<UInstancedActorsRepresentationSubsystem>());
 		FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem->GetMutableInstancedStaticMeshInfos();

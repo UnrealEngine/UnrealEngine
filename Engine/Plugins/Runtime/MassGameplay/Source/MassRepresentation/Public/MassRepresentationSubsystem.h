@@ -152,10 +152,18 @@ public:
 	 * Use with caution, all entities using this representation subsystem must be destroy otherwise they will point to invalid resources */
 	MASSREPRESENTATION_API void ReleaseAllResources();
 
-	UMassActorSpawnerSubsystem* GetActorSpawnerSubsystem() const { return ActorSpawnerSubsystem; }
+	UMassActorSpawnerSubsystem* GetActorSpawnerSubsystem() const 
+	{ 
+		return ActorSpawnerSubsystem;
+	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Access to the visualization component for animation state readback */
-	UMassVisualizationComponent* GetVisualizationComponent() const { return VisualizationComponent; }
+	UMassVisualizationComponent* GetVisualizationComponent() const
+	{
+		return VisualizationComponent.Get();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 	// USubsystem BEGIN
@@ -190,6 +198,12 @@ public:
 	 */
 	MASSREPRESENTATION_API FSkinnedMeshInstanceVisualizationDescHandle FindOrAddSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDesc& Desc);
 
+	/**
+	 * Removes all data associated with a given skinned mesh VisualizationHandle. Note that this is safe to do only if there are no
+	 * entities relying on this handle. No entity data patching will take place.
+	 */
+	MASSREPRESENTATION_API void RemoveSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
+
 protected:
 
 	struct FTemplateActorData
@@ -210,17 +224,25 @@ protected:
 		}
 	};
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	AMassVisualizer* GetVisualizer() const
+	{
+		return Visualizer.Get();
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** The array of all the template actors */
 	TSparseArray<FTemplateActorData> TemplateActors;
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(TemplateActorsMTAccessDetector);
 
-	/** The component that handles all the static mesh instances */
+	/** Weak references allow GC of the visualizer actor and its level during GFP unload / map transitions. */
+	UE_DEPRECATED(5.8, "Direct access to VisualizationComponent is deprecated. Use GetVisualizationComponent() instead.")
 	UPROPERTY(Transient)
-	TObjectPtr<UMassVisualizationComponent> VisualizationComponent;
+	TWeakObjectPtr<UMassVisualizationComponent> VisualizationComponent;
 
-	/** The actor owning the above visualization component */
+	UE_DEPRECATED(5.8, "Direct access to Visualizer is deprecated. Use GetRepresentationSubsystem() instead.")
 	UPROPERTY(Transient)
-	TObjectPtr<AMassVisualizer> Visualizer;
+	TWeakObjectPtr<AMassVisualizer> Visualizer;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMassActorSpawnerSubsystem> ActorSpawnerSubsystem;

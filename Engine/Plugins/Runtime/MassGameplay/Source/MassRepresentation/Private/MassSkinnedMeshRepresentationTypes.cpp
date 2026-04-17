@@ -18,7 +18,7 @@ bool FSkinnedMeshInstanceVisualizationDesc::IsValid() const
 {
 	for (const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc : Meshes)
 	{
-		if (MeshDesc.Asset && MeshDesc.InstancedSkinnedMeshComponentClass)
+		if (MeshDesc.Asset.IsValid() && MeshDesc.InstancedSkinnedMeshComponentClass)
 		{
 			return true;
 		}

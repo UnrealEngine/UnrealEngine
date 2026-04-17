@@ -56,8 +56,11 @@ void UMassUpdateInstancedSkinnedMeshProcessor::Execute(FMassEntityManager& Entit
 {
 	EntityQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 		{
-			UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
-			check(RepresentationSubsystem);
+			UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetSharedFragment<FMassRepresentationSubsystemSharedFragment>().GetRepresentationSubsystem();
+			if (!RepresentationSubsystem)
+			{
+				return;
+			}
 
 			FMassInstancedSkinnedMeshInfoArrayView SkinnedMeshInfos = RepresentationSubsystem->GetMutableInstancedSkinnedMeshInfos();
 

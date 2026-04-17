@@ -53,11 +53,11 @@ void UMassRepresentationProcessor::ConfigureQueries(const TSharedRef<FMassEntity
 
 void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& Context, const FMassRepresentationUpdateParams& Params)
 {
-	UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
+	UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().GetRepresentationSubsystem();
 	check(RepresentationSubsystem);
 
 	const FMassRepresentationParameters& RepresentationParams = Context.GetConstSharedFragment<FMassRepresentationParameters>();
-	UMassRepresentationActorManagement* RepresentationActorManagement = RepresentationParams.CachedRepresentationActorManagement;
+	UMassRepresentationActorManagement* RepresentationActorManagement = RepresentationParams.GetCachedRepresentationActorManagement();
 	check(RepresentationActorManagement);
 
 	UMassActorSubsystem* MassActorSubsystem = Context.GetMutableSubsystem<UMassActorSubsystem>();
@@ -469,7 +469,7 @@ UMassRepresentationFragmentDestructor::UMassRepresentationFragmentDestructor()
 	ObservedTypes.Add(FMassRepresentationFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
-	bRequiresGameThreadExecution = true; // due to FMassRepresentationSubsystemSharedFragment.RepresentationSubsystem use
+	bRequiresGameThreadExecution = true; // due to FMassRepresentationSubsystemSharedFragment use
 }
 
 void UMassRepresentationFragmentDestructor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
@@ -485,7 +485,7 @@ void UMassRepresentationFragmentDestructor::Execute(FMassEntityManager& EntityMa
 {
 	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
-		UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
+		UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().GetRepresentationSubsystem();
 		check(RepresentationSubsystem);
 		UMassActorSubsystem* ActorSubsystem = Context.GetMutableSubsystem<UMassActorSubsystem>();
 

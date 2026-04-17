@@ -17,7 +17,7 @@ UMassStationaryISMRepresentationFragmentDestructor::UMassStationaryISMRepresenta
 	ObservedTypes.Add(FMassRepresentationFragment::StaticStruct());
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	ExecutionFlags = (int32)EProcessorExecutionFlags::AllWorldModes;
-	bRequiresGameThreadExecution = true; // not sure about this
+	bRequiresGameThreadExecution = true;
 }
 
 void UMassStationaryISMRepresentationFragmentDestructor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
@@ -32,8 +32,11 @@ void UMassStationaryISMRepresentationFragmentDestructor::Execute(FMassEntityMana
 {
 	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 	{
-		UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
-		check(RepresentationSubsystem);
+		UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().GetRepresentationSubsystem();
+		if (!RepresentationSubsystem)
+		{
+			return;
+		}
 		FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem->GetMutableInstancedStaticMeshInfos();
 		FMassInstancedSkinnedMeshInfoArrayView MeshInfosView = RepresentationSubsystem->GetMutableInstancedSkinnedMeshInfos();
 
@@ -60,10 +63,7 @@ void UMassStationaryISMRepresentationFragmentDestructor::Execute(FMassEntityMana
 				if (FMassLODSignificanceRange* OldRange = ISMInfo.GetLODSignificanceRange(Representation.PrevLODSignificance))
 				{
 					const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
-					if (OldRange)
-					{
-						OldRange->RemoveInstance(EntityHandle);
-					}
+					OldRange->RemoveInstance(EntityHandle);
 				}
 				Representation.CurrentRepresentation = EMassRepresentationType::None;
 			}
@@ -80,10 +80,7 @@ void UMassStationaryISMRepresentationFragmentDestructor::Execute(FMassEntityMana
 				if (FMassLODInstancedSkinnedMeshSignificanceRange* OldRange = MeshInfo.GetLODSignificanceRange(Representation.PrevLODSignificance))
 				{
 					const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
-					if (OldRange)
-					{
-						OldRange->RemoveInstance(EntityHandle);
-					}
+					OldRange->RemoveInstance(EntityHandle);
 				}
 				Representation.CurrentRepresentation = EMassRepresentationType::None;
 			}

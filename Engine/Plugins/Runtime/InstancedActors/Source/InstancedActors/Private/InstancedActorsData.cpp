@@ -1525,7 +1525,7 @@ AActor* UInstancedActorsData::UnlinkActor(FInstancedActorsInstanceIndex Instance
 
 	// Cleanup any previous delegate subscriptions
 	const FMassRepresentationParameters& RepresentationParams = EntityView.GetConstSharedFragmentData<FMassRepresentationParameters>();
-	UInstancedActorsRepresentationActorManagement* RepresentationActorManagement = Cast<UInstancedActorsRepresentationActorManagement>(RepresentationParams.CachedRepresentationActorManagement);
+	UInstancedActorsRepresentationActorManagement* RepresentationActorManagement = Cast<UInstancedActorsRepresentationActorManagement>(RepresentationParams.GetCachedRepresentationActorManagement());
 	if (ensure(RepresentationActorManagement))
 	{
 		check(Actor);

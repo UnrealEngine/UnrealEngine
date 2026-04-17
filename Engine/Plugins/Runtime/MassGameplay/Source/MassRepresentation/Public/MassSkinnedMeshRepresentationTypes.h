@@ -52,19 +52,19 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 	
 	/** The mesh visual representation */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
-	TObjectPtr<USkinnedAsset> Asset = nullptr;
+	TWeakObjectPtr<USkinnedAsset> Asset = nullptr;
 
-	/** The Animation Transform Provider when using this mesh*/
+	/** The Animation Transform Provider when using this mesh */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
-	TObjectPtr<UTransformProviderData> TransformProvider = nullptr;
+	TWeakObjectPtr<UTransformProviderData> TransformProvider = nullptr;
 
 	/**
-	 * Material overrides for the mesh visual representation. 
-	 * 
+	 * Material overrides for the mesh visual representation.
+	 *
 	 * Array indices correspond to material slot indices on the mesh.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
-	TArray<TObjectPtr<UMaterialInterface>> MaterialOverrides;
+	TArray<TWeakObjectPtr<UMaterialInterface>> MaterialOverrides;
 
 	/** The minimum inclusive LOD significance to start using this mesh */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
@@ -118,7 +118,7 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 	friend inline uint32 GetTypeHash(const FMassSkinnedMeshInstanceVisualizationMeshDesc& MeshDesc)
 	{
 		uint32 Hash = 0x0;
-		Hash = PointerHash(MeshDesc.Asset, Hash);
+		Hash = HashCombine(GetTypeHash(MeshDesc.Asset), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.TransformProvider), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.InstancedSkinnedMeshComponentClass), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.bCastShadows), Hash);
@@ -126,12 +126,9 @@ struct FMassSkinnedMeshInstanceVisualizationMeshDesc
 		Hash = HashCombine(GetTypeHash(MeshDesc.LocalTransform), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.bRequiresExternalInstanceIDTracking), Hash);
 		Hash = HashCombine(GetTypeHash(MeshDesc.AnimationMinScreenSize), Hash);
-		for (UMaterialInterface* MaterialOverride : MeshDesc.MaterialOverrides)
+		for (const TWeakObjectPtr<UMaterialInterface>& MaterialOverride : MeshDesc.MaterialOverrides)
 		{
-			if (MaterialOverride)
-			{
-				Hash = PointerHash(MaterialOverride, Hash);
-			}
+			Hash = HashCombine(GetTypeHash(MaterialOverride), Hash);
 		}
 		return Hash;
 	}
@@ -225,6 +222,11 @@ struct alignas(2) FSkinnedMeshInstanceVisualizationDescHandle
 	}
 
 	bool operator==(const FSkinnedMeshInstanceVisualizationDescHandle & Other) const = default;
+
+	friend inline uint32 GetTypeHash(const FSkinnedMeshInstanceVisualizationDescHandle& Handle)
+	{
+		return ::GetTypeHash(Handle.Index);
+	}
 
 private:
 
@@ -763,13 +765,13 @@ protected:
 	/** Destroy the visual instance */
 	UE_API void ClearVisualInstance(UInstancedSkinnedMeshComponent& ISMComponent);
 
-	/** Information about this  mesh which will represent all instances */
+	/** Information about this mesh which will represent all instances. */
 	UPROPERTY(VisibleAnywhere, Category = "Mass/Debug")
 	FSkinnedMeshInstanceVisualizationDesc Desc;
 
 	/** The components handling these instances */
 	UPROPERTY(VisibleAnywhere, Category = "Mass/Debug")
-	TArray<TObjectPtr<UInstancedSkinnedMeshComponent>> InstancedSkinnedMeshComponents;
+	TArray<TWeakObjectPtr<UInstancedSkinnedMeshComponent>> InstancedSkinnedMeshComponents;
 
 	UPROPERTY(VisibleAnywhere, Category = "Mass/Debug")
 	TArray<FMassLODInstancedSkinnedMeshSignificanceRange> LODSignificanceRanges;

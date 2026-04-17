@@ -43,7 +43,7 @@ void UMassCrowdServerRepresentationTrait::BuildTemplate(FMassEntityTemplateBuild
 	check(RepresentationSubsystem || BuildContext.IsInspectingData());
 
 	FMassRepresentationSubsystemSharedFragment SubsystemSharedFragment;
-	SubsystemSharedFragment.RepresentationSubsystem = RepresentationSubsystem;
+	SubsystemSharedFragment.SetRepresentationSubsystem(RepresentationSubsystem);
 	FSharedStruct SubsystemFragment = EntityManager.GetOrCreateSharedFragment(SubsystemSharedFragment);
 	BuildContext.AddSharedFragment(SubsystemFragment);
 
