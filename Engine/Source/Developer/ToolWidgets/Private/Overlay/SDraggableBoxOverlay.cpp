@@ -98,6 +98,13 @@ void SDraggableBoxOverlay::SetBoxAlignmentOffset(const FVector2f& InOffset, bool
 		Padding.Left = 0.f;
 		Padding.Right = ConstrainedOffset.X;
 		break;
+		
+	case EHorizontalAlignment::HAlign_Center:
+	case EHorizontalAlignment::HAlign_Fill:
+		// Clear out any padding from prior alignments (Left/Right).
+		Padding.Left = 0.f;
+		Padding.Right = 0.f;
+		break;
 
 	default: break;
 	}
@@ -112,6 +119,13 @@ void SDraggableBoxOverlay::SetBoxAlignmentOffset(const FVector2f& InOffset, bool
 	case EVerticalAlignment::VAlign_Bottom:
 		Padding.Top = 0.f;
 		Padding.Bottom = ConstrainedOffset.Y;
+		break;
+		
+	case EVerticalAlignment::VAlign_Center:
+	case EVerticalAlignment::VAlign_Fill:
+		// Clear out any padding from prior alignments (Left/Right).
+		Padding.Top = 0.f;
+		Padding.Bottom = 0.f;
 		break;
 
 	default: break;
