@@ -134,13 +134,14 @@ void FThrottledRequestQueue::OnRequestComplete()
 	}
 }
 
-struct FServiceURLs
+uint32 FRemoteEmbeddingConfig::GetHash() const
 {
-	FString EmbedURL;
-	FString CaptionURL;
-};
+	uint32 Hash = GetTypeHash(EmbeddingModelVersion);
+	Hash = HashCombine(Hash, GetTypeHash(EmbeddingDimension));
+	return Hash;
+}
 
-static FServiceURLs ReadURLsFromConfig()
+static FRemoteEmbeddingConfig ReadConfigFromFile()
 {
 	const FString ConfigPath = FPaths::EngineDir() / TEXT("Restricted/NotForLicensees/Config/SemanticSearch.json");
 	FString FileContents;
@@ -158,31 +159,41 @@ static FServiceURLs ReadURLsFromConfig()
 		return {};
 	}
 
-	FServiceURLs URLs;
-	if (!Json->TryGetStringField(TEXT("embed_url"), URLs.EmbedURL))
+	FRemoteEmbeddingConfig OutConfig;
+	if (!Json->TryGetStringField(TEXT("embed_url"), OutConfig.EmbedURL))
 	{
 		UE_LOGF(LogSemanticSearch, Warning, "Missing 'embed_url' in config: %ls", *ConfigPath);
 	}
-	if (!Json->TryGetStringField(TEXT("caption_url"), URLs.CaptionURL))
+	if (!Json->TryGetStringField(TEXT("caption_url"), OutConfig.CaptionURL))
 	{
 		UE_LOGF(LogSemanticSearch, Warning, "Missing 'caption_url' in config: %ls", *ConfigPath);
 	}
-	return URLs;
+	if (!Json->TryGetNumberField(TEXT("embedding_dimension"), OutConfig.EmbeddingDimension))
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Missing 'embedding_dimension' in config: %ls", *ConfigPath);
+	}
+	if (!Json->TryGetStringField(TEXT("caption_model_version"), OutConfig.CaptionModelVersion))
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Missing 'caption_model_version' in config: %ls", *ConfigPath);
+	}
+	if (!Json->TryGetStringField(TEXT("embedding_model_version"), OutConfig.EmbeddingModelVersion))
+	{
+		UE_LOGF(LogSemanticSearch, Warning, "Missing 'embedding_model_version' in config: %ls", *ConfigPath);
+	}
+	return OutConfig;
 }
 
 FRemoteEmbeddingProvider::FRemoteEmbeddingProvider()
-	: EmbeddingDimension(0)
-	, RetryManager(MakeShared<FHttpRetrySystem::FManager>(
+	: RetryManager(MakeShared<FHttpRetrySystem::FManager>(
 		FHttpRetrySystem::RetryLimitCount(MaxRetries),
 		FHttpRetrySystem::RetryTimeoutRelativeSeconds(RetryTimeoutSeconds)))
 {
 	CaptionQueue.MaxConcurrent = MaxConcurrentCaptionRequests;
 	EmbedQueue.MaxConcurrent = MaxConcurrentEmbedRequests;
 
-	FServiceURLs URLs = ReadURLsFromConfig();
-	EmbedURL = MoveTemp(URLs.EmbedURL);
-	CaptionURL = MoveTemp(URLs.CaptionURL);
-	UE_LOGF(LogSemanticSearch, Log, "RemoteEmbeddingProvider created (Embed: %ls, Caption: %ls)", *EmbedURL, *CaptionURL);
+	Config = ReadConfigFromFile();
+	UE_LOGF(LogSemanticSearch, Log, "RemoteEmbeddingProvider created (Embed: %ls, Caption: %ls, Dim: %d, EmbedModel: %ls, CaptionModel: %ls)",
+		*Config.EmbedURL, *Config.CaptionURL, Config.EmbeddingDimension, *Config.EmbeddingModelVersion, *Config.CaptionModelVersion);
 }
 
 TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FRemoteEmbeddingProvider::CreateRetryRequest() const
@@ -200,7 +211,12 @@ TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FRemoteEmbeddingProvider::CreateRe
 
 int32 FRemoteEmbeddingProvider::GetEmbeddingDimension() const
 {
-	return EmbeddingDimension.Load();
+	return Config.EmbeddingDimension;
+}
+
+uint32 FRemoteEmbeddingProvider::GetConfigHash() const
+{
+	return Config.GetHash();
 }
 
 void FRemoteEmbeddingProvider::GenerateCaptionAsync(
@@ -212,12 +228,12 @@ void FRemoteEmbeddingProvider::GenerateCaptionAsync(
 	TArray<uint8> Body = BuildMultipartBody(Request, Boundary);
 
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = CreateRetryRequest();
-	Http->SetURL(CaptionURL);
+	Http->SetURL(Config.CaptionURL);
 	Http->SetVerb(TEXT("POST"));
 	Http->SetHeader(TEXT("Content-Type"),
 		FString::Printf(TEXT("multipart/form-data; boundary=%s"), *Boundary));
 	Http->SetContent(MoveTemp(Body));
-	Http->SetTimeout(60.0f);
+	Http->SetTimeout(120.0f);
 	Http->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
 
 	Http->OnProcessRequestComplete().BindLambda(
@@ -301,17 +317,18 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 {
 	TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
 	Payload->SetStringField(TEXT("text"), FString(Text));
+	Payload->SetNumberField(TEXT("dimensions"), Config.EmbeddingDimension);
 
 	FString PayloadStr;
 	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&PayloadStr);
 	FJsonSerializer::Serialize(Payload, Writer);
 
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Http = CreateRetryRequest();
-	Http->SetURL(EmbedURL);
+	Http->SetURL(Config.EmbedURL);
 	Http->SetVerb(TEXT("POST"));
 	Http->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 	Http->SetContentAsString(PayloadStr);
-	Http->SetTimeout(30.0f);
+	Http->SetTimeout(120.0f);
 	Http->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
 
 	Http->OnProcessRequestComplete().BindLambda(
@@ -376,13 +393,6 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 					OnComplete->operator()(MoveTemp(Response));
 					return;
 				}
-			}
-
-			if (EmbeddingDimension.Load() == 0 && Response.Embedding.Num() > 0)
-			{
-				EmbeddingDimension.Store(Response.Embedding.Num());
-				UE_LOGF(LogSemanticSearch, Log, "RemoteProvider: Embedding dimension: %d",
-					Response.Embedding.Num());
 			}
 
 			const TSharedPtr<FJsonObject>* MetadataObj;

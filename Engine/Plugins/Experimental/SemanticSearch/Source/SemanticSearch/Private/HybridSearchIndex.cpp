@@ -648,7 +648,7 @@ void FHybridSearchIndex::ProcessCommandBatch()
 
 void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 {
-	if (bInitialized.load(std::memory_order_relaxed))
+	if (bInitialized.load(std::memory_order_relaxed) || EmbeddingDimension <= 0)
 	{
 		return;
 	}

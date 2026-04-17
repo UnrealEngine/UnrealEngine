@@ -195,6 +195,9 @@ public:
 	/** Invalidate the current IndexId so stale callbacks are dropped. */
 	SEMANTICSEARCH_API void InvalidateIndexId();
 
+	/** Ensure the index is initialized with a valid (possibly empty) vector index. */
+	SEMANTICSEARCH_API void EnsureInitialized(int32 EmbeddingDimension);
+
 	/** Delegate broadcast when the index changes (e.g. after switching type or retraining). Game thread only. */
 	FOnIndexChanged& OnIndexChanged()
 	{
@@ -252,8 +255,6 @@ private:
 		TConstArrayView<int64> IDFilter = {}) const;
 
 	bool SaveToFileDirect(const FString& FilePath, TMap<int64, FIoHash>& PackageHashes) const;
-
-	void EnsureInitialized(int32 EmbeddingDimension);
 
 	// --- Data (FailedAssets owned exclusively by consumer thread) ---
 

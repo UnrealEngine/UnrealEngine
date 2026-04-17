@@ -346,7 +346,13 @@ DerivedData::FCacheKey FSemanticSearchBuildCacheTask::GenerateCacheKey(const FAs
 		return DerivedData::FCacheKey{};
 	}
 
-	// Todo we need to make the embedding provider part of the key
+	TSharedPtr<IEmbeddingProvider> EmbeddingProvider = FSemanticSearchModule::Get().GetEmbeddingProvider();
+	if (!EmbeddingProvider)
+	{
+		return DerivedData::FCacheKey{};
+	}
+	uint32 ConfigHash = EmbeddingProvider->GetConfigHash();
+	HashWriter << ConfigHash;
 
 	DerivedData::FCacheKey CacheKey;
 	CacheKey.Hash = HashWriter.Finalize();

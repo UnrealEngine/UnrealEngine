@@ -19,11 +19,86 @@
 #include "Misc/FileHelper.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "HAL/ConsoleManager.h"
+#include "HttpModule.h"
 #include "Misc/Paths.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 
 DEFINE_LOG_CATEGORY(LogSemanticSearch);
+
+static TAutoConsoleVariable<bool> CVarSemanticSearchOverrideHttpSettings(
+	TEXT("SemanticSearch.OverrideHttpSettings"),
+	false,
+	TEXT("When true, overrides HTTP connection settings for high-throughput semantic search indexing.")
+);
+
+struct FHttpSettingsSnapshot
+{
+	int32 MaxHostConnections    = -1;
+	int32 MaxConcurrentRequests = -1;
+};
+
+static FHttpSettingsSnapshot GOriginalHttpSettings;
+static bool GHttpSettingsOverridden = false;
+
+static int32 GetCVarInt(const TCHAR* Name)
+{
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name);
+	return CVar ? CVar->GetInt() : -1;
+}
+
+static void SetCVarInt(const TCHAR* Name, int32 Value)
+{
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Name))
+	{
+		CVar->Set(Value, ECVF_SetByCode);
+		UE_LOG(LogSemanticSearch, Log, TEXT("  %s = %d"), Name, Value);
+	}
+	else
+	{
+		UE_LOG(LogSemanticSearch, Warning, TEXT("  CVar %s not found"), Name);
+	}
+}
+
+static void OnHttpOverrideCVarChanged(IConsoleVariable* Var)
+{
+	const bool bApply = Var->GetBool();
+	UE_LOG(LogSemanticSearch, Log, TEXT("%s HTTP connection overrides"),
+		bApply ? TEXT("Applying") : TEXT("Restoring"));
+
+	if (bApply)
+	{
+		// Save originals on first apply
+		if (!GHttpSettingsOverridden)
+		{
+			GOriginalHttpSettings.MaxHostConnections    = GetCVarInt(TEXT("HTTP.Curl.MaxHostConnections"));
+			GOriginalHttpSettings.MaxConcurrentRequests = GetCVarInt(TEXT("http.MaxConcurrentRequests"));
+		}
+
+		SetCVarInt(TEXT("HTTP.Curl.MaxHostConnections"), 0);
+		SetCVarInt(TEXT("http.MaxConcurrentRequests"),   9999);
+
+		GHttpSettingsOverridden = true;
+	}
+	else if (GHttpSettingsOverridden)
+	{
+		SetCVarInt(TEXT("HTTP.Curl.MaxHostConnections"), GOriginalHttpSettings.MaxHostConnections);
+		SetCVarInt(TEXT("http.MaxConcurrentRequests"),   GOriginalHttpSettings.MaxConcurrentRequests);
+
+		GHttpSettingsOverridden = false;
+	}
+}
+
+static void ApplyHttpOverrides()
+{
+	CVarSemanticSearchOverrideHttpSettings.GetValueOnAnyThread();
+
+	// Register callback so console/runtime changes also apply or restore
+	CVarSemanticSearchOverrideHttpSettings.AsVariable()->SetOnChangedCallback(
+		FConsoleVariableDelegate::CreateStatic(&OnHttpOverrideCVarChanged));
+
+	OnHttpOverrideCVarChanged(CVarSemanticSearchOverrideHttpSettings.AsVariable());
+}
 
 void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -79,6 +154,7 @@ FSemanticSearchModule& FSemanticSearchModule::Get()
 void FSemanticSearchModule::StartupModule()
 {
 	UE_LOGF(LogSemanticSearch, Log, "SemanticSearch module starting up");
+	ApplyHttpOverrides();
 	RegisteredEmbeddingProvider = MakeShared<FRemoteEmbeddingProvider>();
 	RegisterDefaultAssetProcessors();
 
@@ -90,6 +166,10 @@ void FSemanticSearchModule::StartupModule()
 		FSemanticSearchIndexStats Stats = Index.GetCachedIndexStats();
 		UE_LOGF(LogSemanticSearch, Log, "Loaded saved index from %ls (vector: %d, BM25: %d, hashes: %d)",
 			*IndexPath, Stats.VectorCount, Stats.BM25Count, LoadedPackageHashes.Num());
+	}
+	else
+	{
+		Index.EnsureInitialized(RegisteredEmbeddingProvider->GetEmbeddingDimension());
 	}
 
 	Index.StartCommandQueue();
@@ -615,15 +695,15 @@ void FSemanticSearchModule::OnFilesLoaded()
 	bFilesLoaded = true;
 
 	// Anything left in LoadedPackageHashes was not seen during OnAssetAdded — the asset was deleted
-	if (!LoadedPackageHashes.IsEmpty())
-	{
-		for (const auto& [ID, Hash] : LoadedPackageHashes)
-		{
-			FHybridSearchIndex::Get().RemoveById(ID);
-		}
-		UE_LOGF(LogSemanticSearch, Log, "Removed %d orphaned entries from loaded index", LoadedPackageHashes.Num());
-		LoadedPackageHashes.Empty();
-	}
+	// if (!LoadedPackageHashes.IsEmpty())
+	// {
+	// 	for (const auto& [ID, Hash] : LoadedPackageHashes)
+	// 	{
+	// 		FHybridSearchIndex::Get().RemoveById(ID);
+	// 	}
+	// 	UE_LOGF(LogSemanticSearch, Log, "Removed %d orphaned entries from loaded index", LoadedPackageHashes.Num());
+	// 	LoadedPackageHashes.Empty();
+	// }
 
 	SaveIndex();
 	// Start periodic save timer

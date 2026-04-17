@@ -110,5 +110,10 @@ namespace UE::SemanticSearch
 			const FStringView Text,
 			FOnEmbeddingComplete&& OnComplete,
 			DerivedData::FRequestOwner* RequestOwner) = 0;
+
+		/**
+		 * Get a hash that represents the configuration of this embedding provider
+		 */
+		virtual uint32 GetConfigHash() const = 0;
 	};
 }
