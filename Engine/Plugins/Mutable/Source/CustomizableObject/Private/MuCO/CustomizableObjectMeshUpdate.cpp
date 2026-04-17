@@ -153,7 +153,7 @@ namespace impl
 		
 		// End update
 		const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
-		const bool bFreeCache = !CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread();
+		const bool bFreeCache = !CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread();
 		UpdateContext->MeshContext->System->EndUpdate(UpdateContext->MeshContext->LiveInstance, bClearRoms, bFreeCache);
 
 		StreamingTask->OnUpdateMeshFinished();
@@ -222,7 +222,7 @@ namespace impl
 		constexpr uint32 LODMask = 0xFFFFFFFF;
 		
 		// Prevent the usage of the already cached elements by fully clearing the cache.
-		if (!CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread())
+		if (!CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread())
 		{
 			LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 		}
