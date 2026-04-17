@@ -3,9 +3,6 @@
 #pragma once
 
 #include "MassEntityTypes.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassEntityManager.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "MassEntityUtils.h"
@@ -58,13 +55,6 @@ namespace UE::Mass::Debug
 			-> CConvertibleTo<bool>;
 	};
 
-	template<typename TCommand, typename... Args>
-	concept HasCheckBreakpointsWithEntity =
-		requires(const FMassEntityHandle Entity, Args&&... args) {
-			{ TCommand::CheckBreakpoints(Entity, Forward<Args>(args)...) }
-			-> CConvertibleTo<bool>;
-	};
-
 	template<typename TCommand, typename... TArgs>
 	void CallCheckBreakpoints(TArgs&&... InArgs)
 	{
@@ -73,21 +63,7 @@ namespace UE::Mass::Debug
 		{
 			if (TCommand::CheckBreakpoints(Forward<TArgs>(InArgs)...))
 			{
-				UE::Mass::Debug::FBreakpoint::DebugBreak();
-			}
-		}
-#endif //WITH_MASSENTITY_DEBUG
-	}
-
-	template<typename TCommand, typename... TArgs >
-	void CallCheckBreakpointsByInstance(TArgs&&... InArgs)
-	{
-#if WITH_MASSENTITY_DEBUG
-		if constexpr (HasCheckBreakpointsWithEntity<TCommand, TArgs...>)
-		{
-			if (TCommand::CheckBreakpointsByInstance(Forward<TArgs>(InArgs)...))
-			{
-				UE::Mass::Debug::FBreakpoint::DebugBreak();
+				FBreakpoint::DebugBreak();
 			}
 		}
 #endif //WITH_MASSENTITY_DEBUG
@@ -101,11 +77,11 @@ struct FMassCommandBuffer
 	MASSENTITY_API ~FMassCommandBuffer();
 
 	/** Adds a new entry to a given TCommand batch command instance */
-	template< template<typename... TArgs> typename TCommand, typename... TArgs >
+	template<template<typename... TArgs> typename TCommand, typename... TArgs>
 	void PushCommand(const FMassEntityHandle Entity, TArgs&&... InArgs)
 	{
 		COMMAND_PUSHING_CHECK();
-		UE::Mass::Debug::CallCheckBreakpointsByInstance<TCommand<TArgs...>>(Entity, Forward<TArgs>(InArgs)...);
+		UE::Mass::Debug::CallCheckBreakpoints<TCommand<TArgs...>>(Entity, Forward<TArgs>(InArgs)...);
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		TCommand<TArgs...>& Instance = CreateOrAddCommand<TCommand<TArgs...>>();
@@ -117,7 +93,7 @@ struct FMassCommandBuffer
 	void PushCommand(TArgs&&... InArgs)
 	{
 		COMMAND_PUSHING_CHECK();
-		UE::Mass::Debug::CallCheckBreakpointsByInstance<TCommand>(Forward<TArgs>(InArgs)...);
+		UE::Mass::Debug::CallCheckBreakpoints<TCommand>(Forward<TArgs>(InArgs)...);
 
 		LLM_SCOPE_BYNAME(TEXT("Mass/PushCommand"));
 		TCommand& Instance = CreateOrAddCommand<TCommand>();
@@ -126,7 +102,7 @@ struct FMassCommandBuffer
 	}
 
 	/** Adds a new entry to a given TCommand batch command instance */
-	template< typename TCommand>
+	template<typename TCommand>
 	void PushCommand(const FMassEntityHandle Entity)
 	{
 		COMMAND_PUSHING_CHECK();
@@ -137,7 +113,7 @@ struct FMassCommandBuffer
 		++ActiveCommandsCounter;
 	}
 
-	template< typename TCommand>
+	template<typename TCommand>
 	void PushCommand(TConstArrayView<FMassEntityHandle> Entities)
 	{
 		COMMAND_PUSHING_CHECK();

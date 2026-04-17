@@ -368,7 +368,7 @@ namespace UE::Mass::Debug
 		return ShouldBreak;
 	}
 
-	bool FBreakpoint::CheckFragmentAddBreakpoints(const FMassEntityHandle& Entity, const UScriptStruct* FragmentType)
+	bool FBreakpoint::CheckElementAddBreakpoints(const FMassEntityHandle& Entity, const UScriptStruct* ElementType)
 	{
 		if (LIKELY(!bHasBreakpoint))
 		{
@@ -384,21 +384,22 @@ namespace UE::Mass::Debug
 			
 			if (TSharedPtr<const FMassEntityManager> ManagerPtr = Env.EntityManager.Pin())
 			{
-				if (Env.FragmentsWithBreakpoints.Contains(TObjectKey<const UScriptStruct>(FragmentType)))
+				if (Env.FragmentsWithBreakpoints.Contains(TObjectKey<const UScriptStruct>(ElementType)))
 				{
 					bool bShouldBreak = false;
 
 					for (const FBreakpoint& Breakpoint : Env.Breakpoints)
 					{
-						if (Breakpoint.TriggerType != FBreakpoint::ETriggerType::FragmentAdd
+						if ((Breakpoint.TriggerType != FBreakpoint::ETriggerType::FragmentAdd
+								&& Breakpoint.TriggerType != FBreakpoint::ETriggerType::TagAdd)
 							|| !Breakpoint.Trigger.IsType<TObjectKey<const UScriptStruct>>())
 						{
 							continue;
 						}
 
-						const UScriptStruct* BreakpointFragmentType = Breakpoint.Trigger.Get<TObjectKey<const UScriptStruct>>().ResolveObjectPtr();
+						const UScriptStruct* BreakpointElementType = Breakpoint.Trigger.Get<TObjectKey<const UScriptStruct>>().ResolveObjectPtr();
 
-						if (BreakpointFragmentType == FragmentType && Breakpoint.ApplyEntityFilter(*ManagerPtr, Entity))
+						if (BreakpointElementType == ElementType && Breakpoint.ApplyEntityFilter(*ManagerPtr, Entity))
 						{
 							++Breakpoint.HitCount;
 							if (Breakpoint.bEnabled)
@@ -418,7 +419,7 @@ namespace UE::Mass::Debug
 		return false;
 	}
 
-	bool FBreakpoint::CheckFragmentAddBreakpoints(TConstArrayView<FMassEntityHandle> Entities, const UScriptStruct* FragmentType)
+	bool FBreakpoint::CheckElementAddBreakpoints(TConstArrayView<FMassEntityHandle> Entities, const UScriptStruct* ElementType)
 	{
 		if (LIKELY(!bHasBreakpoint))
 		{
@@ -427,7 +428,7 @@ namespace UE::Mass::Debug
 
 		for (const FMassEntityHandle& Handle : Entities)
 		{
-			if (FBreakpoint::CheckFragmentAddBreakpoints(Handle, FragmentType))
+			if (FBreakpoint::CheckElementAddBreakpoints(Handle, ElementType))
 			{
 				return true;
 			}
@@ -435,7 +436,7 @@ namespace UE::Mass::Debug
 		return false;
 	}
 
-	bool FBreakpoint::CheckFragmentRemoveBreakpoints(const FMassEntityHandle& Handle, const UScriptStruct* FragmentType)
+	bool FBreakpoint::CheckElementRemoveBreakpoints(const FMassEntityHandle& Handle, const UScriptStruct* ElementType)
 	{
 		if (LIKELY(!bHasBreakpoint))
 		{
@@ -451,21 +452,22 @@ namespace UE::Mass::Debug
 
 			if (TSharedPtr<const FMassEntityManager> ManagerPtr = Env.EntityManager.Pin())
 			{
-				if (Env.FragmentsWithBreakpoints.Contains(TObjectKey<const UScriptStruct>(FragmentType)))
+				if (Env.FragmentsWithBreakpoints.Contains(TObjectKey<const UScriptStruct>(ElementType)))
 				{
 					bool bShouldBreak = false;
 
 					for (const FBreakpoint& Breakpoint : Env.Breakpoints)
 					{
-						if (Breakpoint.TriggerType != FBreakpoint::ETriggerType::FragmentRemove
+						if ((Breakpoint.TriggerType != FBreakpoint::ETriggerType::FragmentRemove
+								&& Breakpoint.TriggerType != FBreakpoint::ETriggerType::TagRemove)
 							|| !Breakpoint.Trigger.IsType<TObjectKey<const UScriptStruct>>())
 						{
 							continue;
 						}
 
-						const UScriptStruct* BreakpointFragmentType = Breakpoint.Trigger.Get<TObjectKey<const UScriptStruct>>().ResolveObjectPtr();
+						const UScriptStruct* BreakpointElementType = Breakpoint.Trigger.Get<TObjectKey<const UScriptStruct>>().ResolveObjectPtr();
 
-						if (BreakpointFragmentType == FragmentType && Breakpoint.ApplyEntityFilter(*ManagerPtr, Handle))
+						if (BreakpointElementType == ElementType && Breakpoint.ApplyEntityFilter(*ManagerPtr, Handle))
 						{
 							++Breakpoint.HitCount;
 							if (Breakpoint.bEnabled)
@@ -485,7 +487,7 @@ namespace UE::Mass::Debug
 		return false;
 	}
 
-	bool FBreakpoint::CheckFragmentRemoveBreakpoints(TConstArrayView<FMassEntityHandle> Entities, const UScriptStruct* FragmentType)
+	bool FBreakpoint::CheckElementRemoveBreakpoints(TConstArrayView<FMassEntityHandle> Entities, const UScriptStruct* ElementType)
 	{
 		if (LIKELY(!bHasBreakpoint))
 		{
@@ -494,7 +496,7 @@ namespace UE::Mass::Debug
 
 		for (const FMassEntityHandle& Handle : Entities)
 		{
-			if (CheckFragmentRemoveBreakpoints(Handle, FragmentType))
+			if (CheckElementRemoveBreakpoints(Handle, ElementType))
 			{
 				return true;
 			}

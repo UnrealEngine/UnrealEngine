@@ -18,80 +18,80 @@
  *
  * ADDING ELEMENTS (composition-only, no initial values):
  * -------------------------------------------------------
- * | Need                       | Command                                                    | Batching    | BP  |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Add fragments/tags/sparse  | FMassCommandAddElements<T...>                              | Cross-chunk | Yes |
- * | (compile-time types)       | Convenience: AddElements<T...>()                           |             |     |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Add fragments/tags/sparse  | FMassCommandAddElementList                                 | Per-inst.   | No  |
- * | (runtime types)            | Convenience: AddElements(E, T)                             |             |     |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Add single type (runtime)  | FMassCommandAddElement                                     | Per-inst.   | No  |
+ * | Need                       | Command                                                    | Batching    | Breakpoint |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Add fragments/tags/sparse  | FMassCommandAddElements<T...>                              | Cross-chunk | Push       |
+ * | (compile-time types)       | Convenience: AddElements<T...>()                           |             |            |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Add fragments/tags/sparse  | FMassCommandAddElementList                                 | Per-inst.   | Add()      |
+ * | (runtime types)            | Convenience: AddElements(E, T)                             |             |            |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Add single type (runtime)  | FMassCommandAddElement                                     | Per-inst.   | Add()      |
  *
  * ADDING FRAGMENTS WITH VALUES (+ optional tags/sparse):
  * --------------------------------------------------------
- * | Need                       | Command                                                    | Batching    | BP  |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Add fragments with values  | FMassCommandAddFragmentInstances<T...>                     | Cross-chunk | Yes |
- * | + optional tags/sparse     | T... accepts FMassFragment, FMassTag, and sparse subtypes  |             |     |
- * |                            | Tags/sparse tags: composition only. Sparse frags: in-place |             |     |
+ * | Need                       | Command                                                    | Batching    | Breakpoint |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Add fragments with values  | FMassCommandAddFragmentInstances<T...>                     | Cross-chunk | Push       |
+ * | + optional tags/sparse     | T... accepts FMassFragment, FMassTag, and sparse subtypes  |             |            |
+ * |                            | Tags/sparse tags: composition only. Sparse frags: in-place |             |            |
  *
  * ADDING ELEMENTS WITH SHARED FRAGMENT VALUES (+ optional tags/sparse):
  * ----------------------------------------------------------------------
- * | Need                       | Command                                                    | Batching    | BP  |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Add fragments/tags/sparse  | FMassCommandAddElementsWithSharedFragments<T...>           | Per-hash    | No  |
- * | + shared fragment values   | Convenience: AddElementsWithSharedFragments<T...>(E, V)    | group       |     |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Add fragments with values  | FMassCommandAddFragmentInstancesWithSharedFragments        | Per-hash    | Yes |
- * | + shared values + tags     | <TShared, T...> T... accepts fragments, tags, sparse       | group       |     |
+ * | Need                       | Command                                                    | Batching    | Breakpoint |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Add fragments/tags/sparse  | FMassCommandAddElementsWithSharedFragments<T...>           | Per-hash    | Add()      |
+ * | + shared fragment values   | Convenience: AddElementsWithSharedFragments<T...>(E, V)    | group       |            |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Add fragments with values  | FMassCommandAddFragmentInstancesWithSharedFragments        | Per-hash    | Add()      |
+ * | + shared values + tags     | <TShared, T...> T... accepts fragments, tags, sparse       | group       |            |
  *
  * REMOVING ELEMENTS:
  * -------------------
- * | Need                       | Command                                                    | Batching    | BP  |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Remove any element types   | FMassCommandRemoveElements<T...>                           | Cross-chunk | Yes |
- * | (compile-time types)       | Convenience: RemoveElements<T...>()                        |             |     |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Remove any element types   | FMassCommandRemoveElementList                              | Per-inst.   | No  |
- * | (runtime types)            | Convenience: RemoveElements(E, T)                          |             |     |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Remove single (runtime)    | FMassCommandRemoveElement                                  | Per-inst.   | No  |
+ * | Need                       | Command                                                    | Batching    | Breakpoint |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Remove any element types   | FMassCommandRemoveElements<T...>                           | Cross-chunk | Push       |
+ * | (compile-time types)       | Convenience: RemoveElements<T...>()                        |             |            |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Remove any element types   | FMassCommandRemoveElementList                              | Per-inst.   | Add()      |
+ * | (runtime types)            | Convenience: RemoveElements(E, T)                          |             |            |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Remove single (runtime)    | FMassCommandRemoveElement                                  | Per-inst.   | Add()      |
  *
  * CHANGING COMPOSITION:
  * ----------------------
- * | Need                       | Command                                                    | Batching    | BP  |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Swap one tag for another   | FMassCommandSwapTags<TOld, TNew>                           | Cross-chunk | No  |
- * | (compile-time types)       | Convenience: SwapTags<TOld, TNew>()                        |             |     |
+ * | Need                       | Command                                                    | Batching    | Breakpoint |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Swap one tag for another   | FMassCommandSwapTags<TOld, TNew>                           | Cross-chunk | Push       |
+ * | (compile-time types)       | Convenience: SwapTags<TOld, TNew>()                        |             |            |
  *
  * CREATING ENTITIES (+ optional tags/sparse):
  * ----------------------------------------------
- * | Need                       | Command                                                    | Batching    | BP  |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Create entity with values  | FMassCommandBuildEntity<T...>                              | Cross-chunk | Yes |
- * | + optional tags/sparse     | T... accepts FMassFragment, FMassTag, and sparse subtypes  |             |     |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Create with shared values  | FMassCommandBuildEntityWithSharedFragments<TShared, T...>  | Per-hash    | Yes |
- * | + optional tags/sparse     | T... accepts fragments, tags, sparse                       | group       |     |
+ * | Need                       | Command                                                    | Batching    | Breakpoint |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Create entity with values  | FMassCommandBuildEntity<T...>                              | Cross-chunk | Add()      |
+ * | + optional tags/sparse     | T... accepts FMassFragment, FMassTag, and sparse subtypes  |             |            |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Create with shared values  | FMassCommandBuildEntityWithSharedFragments<TShared, T...>  | Per-hash    | Add()      |
+ * | + optional tags/sparse     | T... accepts fragments, tags, sparse                       | group       |            |
  *
  * DESTROYING ENTITIES:
  * ---------------------
- * | Need                       | Command                                                    | Batching    | BP  |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Destroy entities           | FMassCommandDestroyEntities                                | Cross-chunk | Yes |
- * |                            | Convenience: DestroyEntity/Entities()                      |             |     |
+ * | Need                       | Command                                                    | Batching    | Breakpoint |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Destroy entities           | FMassCommandDestroyEntities                                | Cross-chunk | Push       |
+ * |                            | Convenience: DestroyEntity/Entities()                      |             |            |
  *
  * DEFERRED (LAMBDA):
  * -------------------
- * | Need                       | Command                                                    | Batching    | BP  |
- * |----------------------------|------------------------------------------------------------|-------------|-----|
- * | Arbitrary logic at flush   | FMassDeferredCreateCommand                                 | Cross-chunk | No  |
- * | (type depends on op)       | FMassDeferredAddCommand                                    |             |     |
- * |                            | FMassDeferredRemoveCommand                                 |             |     |
- * |                            | FMassDeferredChangeCompositionCommand                      |             |     |
- * |                            | FMassDeferredSetCommand                                    |             |     |
- * |                            | FMassDeferredDestroyCommand                                |             |     |
+ * | Need                       | Command                                                    | Batching    | Breakpoint |
+ * |----------------------------|------------------------------------------------------------|-------------|------------|
+ * | Arbitrary logic at flush   | FMassDeferredCreateCommand                                 | Cross-chunk | None       |
+ * | (type depends on op)       | FMassDeferredAddCommand                                    |             |            |
+ * |                            | FMassDeferredRemoveCommand                                 |             |            |
+ * |                            | FMassDeferredChangeCompositionCommand                      |             |            |
+ * |                            | FMassDeferredSetCommand                                    |             |            |
+ * |                            | FMassDeferredDestroyCommand                                |             |            |
  *
  * NOTES:
  * - Cross-chunk: PushCommand reuses one instance across all chunks; one Run() for all entities.
@@ -100,8 +100,8 @@
  * - Adding shared/const shared fragments requires values; use the WithSharedFragments variant.
  * - Removing shared/const shared fragments is supported by RemoveElements and RemoveElement.
  * - Sparse elements are handled in-place (no archetype move). Non-sparse types: single entity move.
- * - BP = Breakpoint support (Mass debugger breakpoints triggered at PushCommand time).
- * - Deferred commands store a TFunction<void(FMassEntityManager&)>; no type safety, full flexibility.
+ * - Breakpoint column: "Push" = fires once per PushCommand call via static CheckBreakpoints (batch callstack).
+ *   "Add()" = fires per Add() call inside the command (per-entity callstack). "None" = no type info available.
  * ========================================================================================================
  */
 
@@ -321,7 +321,6 @@ protected:
  *   // All entities in chunk:
  *   Context.Defer().DestroyEntities(Context.GetEntities());
  *
- * Breakpoint support: Yes — CheckDestroyEntityBreakpoints called at PushCommand time.
  */
 struct FMassCommandDestroyEntities : public FMassBatchedEntityCommand
 {
@@ -371,7 +370,6 @@ protected:
  *
  * Supported types: FMassFragment, FMassTag, FMassSparseFragment, FMassSparseTag.
  * Rejected types: FMassSharedFragment, FMassConstSharedFragment, FMassChunkFragment.
- * Breakpoint support: No (runtime types — use FMassCommandAddElements<T...> for breakpoints).
  */
 struct FMassCommandAddElement : public FMassBatchedEntityCommand
 {
@@ -381,6 +379,23 @@ struct FMassCommandAddElement : public FMassBatchedEntityCommand
 		: Super(EMassCommandOperationType::Add DEBUG_NAME("AddElement"))
 		, ElementType(InElementType)
 	{}
+
+	void Add(FMassEntityHandle Entity)
+	{
+#if WITH_MASSENTITY_DEBUG
+		// static_cast disambiguates TNotNull<const UScriptStruct*> from the variadic template overload.
+		MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, static_cast<const UScriptStruct*>(ElementType)));
+#endif
+		Super::Add(Entity);
+	}
+
+	void Add(TConstArrayView<FMassEntityHandle> Entities)
+	{
+#if WITH_MASSENTITY_DEBUG
+		MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entities, static_cast<const UScriptStruct*>(ElementType)));
+#endif
+		Super::Add(Entities);
+	}
 
 protected:
 	virtual void Run(FMassEntityManager& EntityManager) override
@@ -417,7 +432,6 @@ struct UE::Mass::Command::TCommandTraits<FMassCommandAddElement> final
  *   Cmd.Add(Context.GetEntities());
  *
  * Supported types: all FMassElement subtypes (fragments, tags, shared, const shared, sparse).
- * Breakpoint support: No (runtime types — use FMassCommandRemoveElements<T...> for breakpoints).
  */
 struct FMassCommandRemoveElement : public FMassBatchedEntityCommand
 {
@@ -427,6 +441,23 @@ struct FMassCommandRemoveElement : public FMassBatchedEntityCommand
 		: Super(EMassCommandOperationType::Remove DEBUG_NAME("RemoveElement"))
 		, ElementType(InElementType)
 	{}
+
+	void Add(FMassEntityHandle Entity)
+	{
+#if WITH_MASSENTITY_DEBUG
+		// static_cast disambiguates TNotNull<const UScriptStruct*> from the variadic template overload.
+		MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, static_cast<const UScriptStruct*>(ElementType)));
+#endif
+		Super::Add(Entity);
+	}
+
+	void Add(TConstArrayView<FMassEntityHandle> Entities)
+	{
+#if WITH_MASSENTITY_DEBUG
+		MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entities, static_cast<const UScriptStruct*>(ElementType)));
+#endif
+		Super::Add(Entities);
+	}
 
 protected:
 	virtual void Run(FMassEntityManager& EntityManager) override
@@ -466,7 +497,6 @@ struct UE::Mass::Command::TCommandTraits<FMassCommandRemoveElement> final
  *   Context.Defer().RemoveElements(Context.GetEntities(), Types);
  *
  * Supported types: all FMassElement subtypes (fragments, tags, shared, const shared, sparse).
- * Breakpoint support: No (runtime types).
  */
 struct FMassCommandRemoveElementList : public FMassBatchedEntityCommand
 {
@@ -486,6 +516,47 @@ struct FMassCommandRemoveElementList : public FMassBatchedEntityCommand
 				NonSparseTypes.Add(ElementType);
 			}
 		}
+	}
+
+	void Add(FMassEntityHandle Entity)
+	{
+#if WITH_MASSENTITY_DEBUG
+		if (UNLIKELY(UE::Mass::Debug::FBreakpoint::HasBreakpoint()))
+		{
+			for (const UScriptStruct* SparseType : SparseTypes)
+			{
+				MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, SparseType));
+			}
+			NonSparseTypes.ExportTypes(TFunctionRef<bool(const UScriptStruct*)>([&Entity](const UScriptStruct* Type) -> bool
+			{
+				MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, Type));
+				return true;
+			}));
+		}
+#endif
+		Super::Add(Entity);
+	}
+
+	void Add(TConstArrayView<FMassEntityHandle> Entities)
+	{
+#if WITH_MASSENTITY_DEBUG
+		if (UNLIKELY(UE::Mass::Debug::FBreakpoint::HasBreakpoint()))
+		{
+			for (const FMassEntityHandle& Entity : Entities)
+			{
+				for (const UScriptStruct* SparseType : SparseTypes)
+				{
+					MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, SparseType));
+				}
+				NonSparseTypes.ExportTypes(TFunctionRef<bool(const UScriptStruct*)>([&Entity](const UScriptStruct* Type) -> bool
+				{
+					MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, Type));
+					return true;
+				}));
+			}
+		}
+#endif
+		Super::Add(Entities);
 	}
 
 protected:
@@ -552,7 +623,6 @@ struct UE::Mass::Command::TCommandTraits<FMassCommandRemoveElementList> final
  *   Context.Defer().RemoveElements<FMyFragment, FMyTag, FMyConstShared>(Context.GetEntities());
  *
  * Supported types: all FMassElement subtypes (fragments, tags, shared, const shared, sparse).
- * Breakpoint support: Yes — CheckFragmentRemoveBreakpoints called per entity at PushCommand time.
  * Entity moves: 1 move for all non-sparse types combined. Sparse removal is in-place (no move).
  */
 template<typename... TTypes>
@@ -567,22 +637,15 @@ struct FMassCommandRemoveElements : public FMassBatchedEntityCommand
 	}
 
 #if WITH_MASSENTITY_DEBUG
-	// Function pointer forces the non-template overload of CheckFragmentRemoveBreakpoints.
-	// Without it, MSVC deduces TFragments=UScriptStruct* from StaticStruct() return type,
-	// matching the variadic template overload which then calls UScriptStruct*::StaticStruct() and fails.
 	static bool CheckBreakpoints(const FMassEntityHandle Entity)
 	{
-		using FCheckFn = bool(*)(const FMassEntityHandle&, const UScriptStruct*);
-		const FCheckFn Check = &UE::Mass::Debug::FBreakpoint::CheckFragmentRemoveBreakpoints;
-		return (Check(Entity, UE::Mass::Clean<TTypes>::StaticStruct()) || ...);
+		return (UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, UE::Mass::Clean<TTypes>::StaticStruct()) || ...);
 	}
 	static bool CheckBreakpoints(TConstArrayView<FMassEntityHandle> Entities)
 	{
-		using FCheckFn = bool(*)(const FMassEntityHandle&, const UScriptStruct*);
-		const FCheckFn Check = &UE::Mass::Debug::FBreakpoint::CheckFragmentRemoveBreakpoints;
 		for (const FMassEntityHandle& Entity : Entities)
 		{
-			if ((Check(Entity, UE::Mass::Clean<TTypes>::StaticStruct()) || ...))
+			if ((UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, UE::Mass::Clean<TTypes>::StaticStruct()) || ...))
 			{
 				return true;
 			}
@@ -657,7 +720,6 @@ protected:
  *
  * Supported types: FMassFragment, FMassTag, FMassSparseFragment, FMassSparseTag.
  * Rejected types: FMassSharedFragment, FMassConstSharedFragment (compile-time static_assert), FMassChunkFragment (runtime).
- * Breakpoint support: Yes — CheckFragmentAddBreakpoints called per entity at PushCommand time.
  * Entity moves: 1 move for all non-sparse types combined. Sparse addition is in-place (no move).
  */
 template<typename... TTypes>
@@ -675,22 +737,15 @@ struct FMassCommandAddElements : public FMassBatchedEntityCommand
 	}
 
 #if WITH_MASSENTITY_DEBUG
-	// Function pointer forces the non-template overload of CheckFragmentAddBreakpoints.
-	// Without it, MSVC deduces TFragments=UScriptStruct* from StaticStruct() return type,
-	// matching the variadic template overload which then calls UScriptStruct*::StaticStruct() and fails.
 	static bool CheckBreakpoints(const FMassEntityHandle Entity)
 	{
-		using FCheckFn = bool(*)(const FMassEntityHandle&, const UScriptStruct*);
-		const FCheckFn Check = &UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints;
-		return (Check(Entity, UE::Mass::Clean<TTypes>::StaticStruct()) || ...);
+		return (UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, UE::Mass::Clean<TTypes>::StaticStruct()) || ...);
 	}
 	static bool CheckBreakpoints(TConstArrayView<FMassEntityHandle> Entities)
 	{
-		using FCheckFn = bool(*)(const FMassEntityHandle&, const UScriptStruct*);
-		const FCheckFn Check = &UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints;
 		for (const FMassEntityHandle& Entity : Entities)
 		{
-			if ((Check(Entity, UE::Mass::Clean<TTypes>::StaticStruct()) || ...))
+			if ((UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, UE::Mass::Clean<TTypes>::StaticStruct()) || ...))
 			{
 				return true;
 			}
@@ -764,7 +819,6 @@ private:
  *
  * Supported types: FMassFragment, FMassTag, FMassSparseFragment, FMassSparseTag.
  * Rejected types: shared/const shared and chunk fragments are rejected at runtime by BatchChangeCompositionForEntities (no compile-time check).
- * Breakpoint support: No (runtime types).
  */
 struct FMassCommandAddElementList : public FMassBatchedEntityCommand
 {
@@ -784,6 +838,47 @@ struct FMassCommandAddElementList : public FMassBatchedEntityCommand
 				NonSparseTypes.Add(ElementType);
 			}
 		}
+	}
+
+	void Add(FMassEntityHandle Entity)
+	{
+#if WITH_MASSENTITY_DEBUG
+		if (UNLIKELY(UE::Mass::Debug::FBreakpoint::HasBreakpoint()))
+		{
+			for (const UScriptStruct* SparseType : SparseTypes)
+			{
+				MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, SparseType));
+			}
+			NonSparseTypes.ExportTypes(TFunctionRef<bool(const UScriptStruct*)>([&Entity](const UScriptStruct* Type) -> bool
+			{
+				MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, Type));
+				return true;
+			}));
+		}
+#endif
+		Super::Add(Entity);
+	}
+
+	void Add(TConstArrayView<FMassEntityHandle> Entities)
+	{
+#if WITH_MASSENTITY_DEBUG
+		if (UNLIKELY(UE::Mass::Debug::FBreakpoint::HasBreakpoint()))
+		{
+			for (const FMassEntityHandle& Entity : Entities)
+			{
+				for (const UScriptStruct* SparseType : SparseTypes)
+				{
+					MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, SparseType));
+				}
+				NonSparseTypes.ExportTypes(TFunctionRef<bool(const UScriptStruct*)>([&Entity](const UScriptStruct* Type) -> bool
+				{
+					MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, Type));
+					return true;
+				}));
+			}
+		}
+#endif
+		Super::Add(Entities);
 	}
 
 protected:
@@ -850,7 +945,6 @@ struct UE::Mass::Command::TCommandTraits<FMassCommandAddElementList> final
  *
  * Supported types (TTypes): FMassFragment + FMassTag (including sparse).
  * Rejected types (TTypes): FMassSharedFragment, FMassConstSharedFragment (use shared values param instead), FMassChunkFragment.
- * Breakpoint support: No (composition-only command).
  * Entity moves: 1 move per shared-value group. Sparse addition is in-place.
  */
 template<typename... TTypes>
@@ -875,6 +969,30 @@ struct FMassCommandAddElementsWithSharedFragments : public FMassBatchedCommand
 	 *  and the second group's archetype move would overwrite the first group's without merging fragment values. */
 	void Add(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& InSharedFragments)
 	{
+#if WITH_MASSENTITY_DEBUG
+		if (UNLIKELY(UE::Mass::Debug::FBreakpoint::HasBreakpoint()))
+		{
+			// Intentionally no early-out when bShouldBreak is true: every type must be checked so that
+			// all matching breakpoints have their HitCount incremented, even disabled ones.
+			bool bShouldBreak = false;
+			((bShouldBreak |= UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, UE::Mass::Clean<TTypes>::StaticStruct())), ...);
+			for (const FConstSharedStruct& SharedFragment : InSharedFragments.GetConstSharedFragments())
+			{
+				if (const UScriptStruct* FragmentType = SharedFragment.GetScriptStruct())
+				{
+					bShouldBreak |= UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, FragmentType);
+				}
+			}
+			for (const FSharedStruct& SharedFragment : InSharedFragments.GetSharedFragments())
+			{
+				if (const UScriptStruct* FragmentType = SharedFragment.GetScriptStruct())
+				{
+					bShouldBreak |= UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, FragmentType);
+				}
+			}
+			MASS_BREAKPOINT(bShouldBreak);
+		}
+#endif // WITH_MASSENTITY_DEBUG
 		InSharedFragments.Sort();
 		const uint32 Hash = GetTypeHash(InSharedFragments);
 		FPerSharedFragmentsHashData& Instance = Data.FindOrAdd(Hash, MoveTemp(InSharedFragments));
@@ -1001,7 +1119,6 @@ private:
  * Supported types (TTypes): FMassFragment + FMassTag (including sparse).
  * Tags are included in composition but excluded from value payload (zero-size storage).
  * Shared fragments via FMassArchetypeSharedFragmentValues.
- * Breakpoint support: Yes -- CheckFragmentAddBreakpoints called at PushCommand time.
  * Entity moves: 1 move per shared-value group.
  * Fragment values set in-place after move.
  */
@@ -1030,6 +1147,32 @@ struct FMassCommandAddFragmentInstancesWithSharedFragments : public FMassBatched
 	 *  and the second group's archetype move would overwrite the first group's without merging fragment values. */
 	void Add(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& InSharedFragments, TTypes... InFragments)
 	{
+#if WITH_MASSENTITY_DEBUG
+		if (UNLIKELY(UE::Mass::Debug::FBreakpoint::HasBreakpoint()))
+		{
+			// Intentionally no early-out when bShouldBreak is true: every type must be checked so that
+			// all matching breakpoints have their HitCount incremented, even disabled ones.
+			// Accumulate into a single bool so we get exactly one DebugBreak() call through
+			// MASS_BREAKPOINT (which provides the bDisableThisBreakpoint watch variable).
+			bool bShouldBreak = false;
+			((bShouldBreak |= UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, UE::Mass::Clean<TTypes>::StaticStruct())), ...);
+			for (const FConstSharedStruct& SharedFragment : InSharedFragments.GetConstSharedFragments())
+			{
+				if (const UScriptStruct* FragmentType = SharedFragment.GetScriptStruct())
+				{
+					bShouldBreak |= UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, FragmentType);
+				}
+			}
+			for (const FSharedStruct& SharedFragment : InSharedFragments.GetSharedFragments())
+			{
+				if (const UScriptStruct* FragmentType = SharedFragment.GetScriptStruct())
+				{
+					bShouldBreak |= UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, FragmentType);
+				}
+			}
+			MASS_BREAKPOINT(bShouldBreak);
+		}
+#endif // WITH_MASSENTITY_DEBUG
 		InSharedFragments.Sort();
 
 		// Compute hash before adding to the map since evaluation order is not guaranteed
@@ -1042,18 +1185,6 @@ struct FMassCommandAddFragmentInstancesWithSharedFragments : public FMassBatched
 
 		bHasWork = true;
 	}
-
-#if WITH_MASSENTITY_DEBUG
-	static bool CheckBreakpoints(const FMassEntityHandle Entity, TTypes... InFragments)
-	{
-		// Function pointer to force non-template overload resolution.
-		// Without this, MSVC deduces TFragments=UScriptStruct* from StaticStruct() return type,
-		// matching the variadic template overload instead of the (FMassEntityHandle, const UScriptStruct*) overload.
-		using FCheckFn = bool(*)(const FMassEntityHandle&, const UScriptStruct*);
-		const FCheckFn Check = &UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints;
-		return (Check(Entity, UE::Mass::Clean<TTypes>::StaticStruct()) || ...);
-	}
-#endif // WITH_MASSENTITY_DEBUG
 
 protected:
 	virtual SIZE_T GetAllocatedSize() const override
@@ -1188,7 +1319,7 @@ struct UE_DEPRECATED(5.8, "Use FMassCommandAddElements instead — supports any 
 	template<typename T>
 	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
 	{
-		return UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+		return UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, Forward<TTypes>(InFragments)...);
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -1221,7 +1352,7 @@ struct UE_DEPRECATED(5.8, "Use FMassCommandRemoveElements instead — supports a
 	template<typename T>
 	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
 	{
-		return UE::Mass::Debug::FBreakpoint::CheckFragmentRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+		return UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -1314,7 +1445,7 @@ struct UE_DEPRECATED(5.8, "Use FMassCommandRemoveElements instead — supports a
 	template<typename T>
 	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
 	{
-		return UE::Mass::Debug::FBreakpoint::CheckFragmentRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+		return UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
 	}
 #endif // WITH_MASSENTITY_DEBUG
 };
@@ -1337,7 +1468,6 @@ using FMassCommandRemoveTags = FMassCommandRemoveElements<TTypes...>;
  *   Context.Defer().SwapTags<FOldTag, FNewTag>(EntityHandle);
  *
  * Supported types: FMassTag subtypes only (compile-time static_assert).
- * Breakpoint support: No.
  * Entity moves: 1 move (both tag changes applied together).
  */
 template<EMassCommandCheckTime CheckTime, typename TOld, typename TNew>
@@ -1353,6 +1483,26 @@ struct FMassCommandSwapTagsInternal : public FMassCommandChangeTags
 			UE::Mass::Utils::ConstructTagBitSet<CheckTime, TOld>()
 			DEBUG_NAME("SwapTags"))
 	{}
+
+#if WITH_MASSENTITY_DEBUG
+	static bool CheckBreakpoints(const FMassEntityHandle Entity)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, UE::Mass::Clean<TOld>::StaticStruct())
+			|| UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, UE::Mass::Clean<TNew>::StaticStruct());
+	}
+	static bool CheckBreakpoints(TConstArrayView<FMassEntityHandle> Entities)
+	{
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			if (UE::Mass::Debug::FBreakpoint::CheckElementRemoveBreakpoints(Entity, UE::Mass::Clean<TOld>::StaticStruct())
+				|| UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, UE::Mass::Clean<TNew>::StaticStruct()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+#endif // WITH_MASSENTITY_DEBUG
 };
 
 template<typename TOld, typename TNew>
@@ -1377,7 +1527,6 @@ using FMassCommandSwapTags = FMassCommandSwapTagsInternal<EMassCommandCheckTime:
  *
  * Supported types: FMassFragment + FMassTag (including sparse).
  * Tag instances are accepted by Add() for uniform syntax but their values are ignored.
- * Breakpoint support: Yes — CheckFragmentAddBreakpoints called at PushCommand time.
  */
 template<typename... TOthers>
 struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
@@ -1414,12 +1563,7 @@ struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
 #if WITH_MASSENTITY_DEBUG
 	static bool CheckBreakpoints(const FMassEntityHandle Entity, TOthers... InFragments)
 	{
-		// Function pointer to force non-template overload resolution.
-		// Without this, MSVC deduces TFragments=UScriptStruct* from StaticStruct() return type,
-		// matching the variadic template overload instead of the (FMassEntityHandle, const UScriptStruct*) overload.
-		using FCheckFn = bool(*)(const FMassEntityHandle&, const UScriptStruct*);
-		const FCheckFn Check = &UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints;
-		return (Check(Entity, UE::Mass::Clean<TOthers>::StaticStruct()) || ...);
+		return (UE::Mass::Debug::FBreakpoint::CheckElementAddBreakpoints(Entity, UE::Mass::Clean<TOthers>::StaticStruct()) || ...);
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -1503,7 +1647,6 @@ private:
  *   Context.Defer().PushCommand<FMassCommandBuildEntity>(Entity, FMyFragmentA(42), FMyTag());
  *
  * Supported types: FMassFragment + FMassTag (including sparse).
- * Breakpoint support: Yes — CheckCreateEntityBreakpoints called at PushCommand time.
  */
 template<typename... TOthers>
 struct FMassCommandBuildEntity : public FMassCommandAddFragmentInstances<TOthers...>
@@ -1516,9 +1659,15 @@ struct FMassCommandBuildEntity : public FMassCommandAddFragmentInstances<TOthers
 	}
 
 #if WITH_MASSENTITY_DEBUG
-	static bool CheckBreakpoints(TOthers... InFragments)
+	template<typename... TInstances>
+	void Add(FMassEntityHandle Entity, TInstances... InFragments)
 	{
-		return UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(Forward<TOthers>(InFragments)...);
+		if (UNLIKELY(UE::Mass::Debug::FBreakpoint::HasBreakpoint()))
+		{
+			TArray<const UScriptStruct*> AllTypes = { std::remove_reference_t<TOthers>::StaticStruct()... };
+			MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(AllTypes));
+		}
+		Super::Add(Entity, Forward<TInstances>(InFragments)...);
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -1583,7 +1732,6 @@ protected:
  *
  * Supported types: FMassFragment + FMassTag (including sparse).
  * Shared fragments via FMassArchetypeSharedFragmentValues.
- * Breakpoint support: Yes — CheckCreateEntityBreakpoints called at PushCommand time.
  */
 template<typename TSharedFragmentValues, typename... TOthers>
 struct FMassCommandBuildEntityWithSharedFragments : public FMassCommandAddFragmentInstancesWithSharedFragments<TSharedFragmentValues, TOthers...>
@@ -1598,8 +1746,35 @@ struct FMassCommandBuildEntityWithSharedFragments : public FMassCommandAddFragme
 #if WITH_MASSENTITY_DEBUG
 	static bool CheckBreakpoints(TOthers... InFragments)
 	{
-		// debugger doesn't currently support shared fragment filtering, so just send the others
 		return UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(Forward<TOthers>(InFragments)...);
+	}
+
+	void Add(FMassEntityHandle Entity, FMassArchetypeSharedFragmentValues&& InSharedFragments, TOthers... InFragments)
+	{
+		if (UNLIKELY(UE::Mass::Debug::FBreakpoint::HasBreakpoint()))
+		{
+			// Include both TOthers fragment types and shared fragment types in the create check so that
+			// EntityCreate breakpoints filtered by shared fragment type work correctly.
+			TArray<const UScriptStruct*> AllTypes = { std::remove_reference_t<TOthers>::StaticStruct()... };
+			for (const FConstSharedStruct& SharedFragment : InSharedFragments.GetConstSharedFragments())
+			{
+				if (const UScriptStruct* FragmentType = SharedFragment.GetScriptStruct())
+				{
+					AllTypes.Add(FragmentType);
+				}
+			}
+			for (const FSharedStruct& SharedFragment : InSharedFragments.GetSharedFragments())
+			{
+				if (const UScriptStruct* FragmentType = SharedFragment.GetScriptStruct())
+				{
+					AllTypes.Add(FragmentType);
+				}
+			}
+			MASS_BREAKPOINT(UE::Mass::Debug::FBreakpoint::CheckCreateEntityBreakpoints(AllTypes));
+		}
+		// Super::Add() also fires CheckElementAddBreakpoints for the shared fragment types
+		// (FragmentAdd trigger), giving additional coverage for that breakpoint type.
+		Super::Add(Entity, MoveTemp(InSharedFragments), Forward<TOthers>(InFragments)...);
 	}
 #endif // WITH_MASSENTITY_DEBUG
 
@@ -1679,7 +1854,7 @@ protected:
  *   FMassDeferredCreateCommand, FMassDeferredAddCommand, FMassDeferredRemoveCommand,
  *   FMassDeferredChangeCompositionCommand, FMassDeferredSetCommand, FMassDeferredDestroyCommand.
  *
- * Breakpoint support: No.
+ * Breakpoint support: No — the lambda is arbitrary user code; there is no type information available at push time.
  * No type safety. No validation.
  */
 template<EMassCommandOperationType OpType>
