@@ -19,6 +19,7 @@ namespace UnrealBuildTool
 	{
 		public static string Name => "GenerateProjectFiles";
 		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.UseStartupTraceListener | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
+		public static string? BaseLogName => "Log_GPF";
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
@@ -76,17 +77,6 @@ namespace UnrealBuildTool
 			foreach (UnrealArchitectureConfig Config in UnrealArchitectureConfig.AllConfigs())
 			{
 				Arguments.ApplyTo(Config);
-			}
-
-			// set up logging (taken from BuildMode)
-			if (!Log.HasFileWriter())
-			{
-				FileReference LogFile = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Log_GPF.txt");
-				Log.AddFileWriter("DefaultLogTraceListener", LogFile);
-			}
-			else
-			{
-				Log.RemoveStartupTraceListener();
 			}
 
 			// Parse rocket-specific arguments.

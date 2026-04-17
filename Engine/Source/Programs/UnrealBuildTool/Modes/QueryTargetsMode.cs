@@ -18,6 +18,7 @@ namespace UnrealBuildTool
 	{
 		public static string Name => "QueryTargets";
 		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatformsHostOnly | ToolModeOptions.SingleInstance;
+		public static string? BaseLogName => "Log_QueryTargets";
 
 #pragma warning disable IDE0044 // Make field readonly - these private static fields are set by command-line parsing.
 		/// <summary>
@@ -66,17 +67,6 @@ namespace UnrealBuildTool
 			BuildConfiguration buildConfiguration = new BuildConfiguration();
 			XmlConfig.ApplyTo(buildConfiguration);
 			arguments.ApplyTo(buildConfiguration);
-
-			// Create the log file, and flush the startup listener to it
-			if (!arguments.HasOption("-NoLog") && !Log.HasFileWriter())
-			{
-				FileReference LogFile = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Log_QueryTargets.txt");
-				Log.AddFileWriter("DefaultLogTraceListener", LogFile);
-			}
-			else
-			{
-				Log.RemoveStartupTraceListener();
-			}
 
 			// Ensure the path to the output file is valid
 			OutputFile ??= GetDefaultOutputFile(ProjectFile);

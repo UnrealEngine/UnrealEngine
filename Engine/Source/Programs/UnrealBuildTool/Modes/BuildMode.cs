@@ -49,12 +49,7 @@ namespace UnrealBuildTool
 	{
 		public static string Name => "Build";
 		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime | ToolModeOptions.UseStartupTraceListener;
-
-		/// <summary>
-		/// Specifies the file to use for logging.
-		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		public string? BaseLogFileName;
+		public static string? BaseLogName => "Log";
 
 		/// <summary>
 		/// Whether to skip checking for files identified by the junk manifest.
@@ -134,19 +129,6 @@ namespace UnrealBuildTool
 				Arguments.ApplyTo(Config);
 			}
 
-			// Fixup the log path if it wasn't overridden by a config file
-			BaseLogFileName ??= FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Log.txt").FullName;
-
-			// Create the log file, and flush the startup listener to it
-			if (!Arguments.HasOption("-NoLog") && !Log.HasFileWriter())
-			{
-				Log.AddFileWriter("DefaultLogTraceListener", new(BaseLogFileName));
-			}
-			else
-			{
-				Log.RemoveStartupTraceListener();
-			}
-
 			// Create the build configuration object, and read the settings
 			BuildConfiguration BuildConfiguration = new BuildConfiguration();
 			XmlConfig.ApplyTo(BuildConfiguration);
@@ -212,7 +194,7 @@ namespace UnrealBuildTool
 					TargetDescriptor TargetDesc = TargetDescriptors[Idx];
 					if (RemoteMac.HandlesTargetPlatform(TargetDesc.Platform))
 					{
-						FileReference BaseLogFile = Log.OutputFile ?? new FileReference(BaseLogFileName);
+						FileReference BaseLogFile = Log.OutputFile ?? FileReference.Combine(UnrealBuildToolLogging.LogDirectory, BaseLogName!);
 						FileReference RemoteLogFile = FileReference.Combine(BaseLogFile.Directory, BaseLogFile.GetFileNameWithoutExtension() + "_Remote.txt");
 
 						int RemoteIniIndex = TargetDesc.AdditionalArguments.FindIndex(x => x.StartsWith("-remoteini=", StringComparison.OrdinalIgnoreCase));

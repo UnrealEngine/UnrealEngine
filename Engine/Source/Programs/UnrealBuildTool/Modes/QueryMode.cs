@@ -92,8 +92,7 @@ namespace UnrealBuildTool
 		public static string Name => "Query";
 		public static ToolModeOptions Options => ToolModeOptions.BuildPlatforms | ToolModeOptions.XmlConfig | ToolModeOptions.UseStartupTraceListener;
 
-		[CommandLine("-LogDirectory=")]
-		public DirectoryReference? LogDirectory = null;
+		public static string BaseLogName => "Log_Query";
 
 		[CommandLine("-OutputPath=")]
 		public FileReference? OutputPath = null;
@@ -127,28 +126,6 @@ namespace UnrealBuildTool
 		public Task<int> ExecuteAsync(CommandLineArguments Arguments, ILogger Logger)
 		{
 			Arguments.ApplyTo(this);
-
-			if (LogDirectory == null)
-			{
-				LogDirectory = DirectoryReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "QueryMode");
-			}
-
-			DirectoryReference.CreateDirectory(LogDirectory);
-
-			string LogFileName;
-			switch (Query)
-			{
-				case QueryType.TargetDetails:
-					LogFileName = $"Log_{TargetName}_{TargetConfiguration}_{TargetPlatform}.txt";
-					break;
-				default:
-					LogFileName = $"Log_{Query}.txt";
-					break;
-
-			}
-
-			FileReference LogFile = FileReference.Combine(LogDirectory, LogFileName);
-			Log.AddFileWriter("DefaultLogTraceListener", LogFile);
 
 			XmlConfig.ApplyTo(BuildConfiguration);
 			Arguments.ApplyTo(BuildConfiguration);

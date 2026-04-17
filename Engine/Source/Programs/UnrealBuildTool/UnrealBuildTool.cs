@@ -83,9 +83,11 @@ namespace UnrealBuildTool
 					continue;
 				}
 
-				string name = (string)type.GetProperty("Name", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
-				ToolModeOptions options = (ToolModeOptions)type.GetProperty("Options", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
-				modeNameToDescriptor.Add(name, new(type, options));
+				MethodInfo genericModeDescriptorMethod = typeof(UnrealBuildTool).GetMethod(nameof(GetModeDescriptor), BindingFlags.Static | BindingFlags.NonPublic)!;
+				MethodInfo modeDescriptorMethod = genericModeDescriptorMethod.MakeGenericMethod(type);
+				ModeDescriptor modeDescriptor = (ModeDescriptor)modeDescriptorMethod.Invoke(null, null)!;
+
+				modeNameToDescriptor.Add(modeDescriptor.Name, modeDescriptor);
 			}
 			return modeNameToDescriptor;
 		}
@@ -298,7 +300,7 @@ namespace UnrealBuildTool
 				Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
 				// Get the type of the mode to execute, using a fast-path for the build mode.
-				ModeDescriptor? ModeDescriptor = new(typeof(BuildMode), BuildMode.Options);
+				ModeDescriptor? ModeDescriptor = new(BuildMode.Name, typeof(BuildMode), BuildMode.Options, BuildMode.BaseLogName);
 				if (Options.Mode != null)
 				{
 					// Try to get the correct mode
@@ -348,15 +350,8 @@ namespace UnrealBuildTool
 					}
 				}
 
-				Log.BackupLogFiles = Options.BackupLogFiles;
-				Log.LogFileBackupCount = Options.LogFileBackupCount;
 				bShowTimeline = Options.ShowTimeline;
-
-				// Add the log writer if requested. When building a target, we'll create the writer for the default log file later.
-				if (Options.LogFileName != null)
-				{
-					Log.AddFileWriter("LogTraceListener", Options.LogFileName);
-				}
+				ConfigureLogging(Options, ModeDescriptor.BaseLogName);
 
 				// Initialize the telemetry service
 				if (!String.IsNullOrEmpty(Options.TelemetrySession))
@@ -581,6 +576,45 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private record class ModeDescriptor(Type ModeType, ToolModeOptions Options);
+		private static void ConfigureLogging(GlobalOptions options, string? baseLogName)
+		{
+			Log.BackupLogFiles = options.BackupLogFiles;
+			Log.LogFileBackupCount = options.LogFileBackupCount;
+
+			FileReference? defaultLogFile = null;
+			if (baseLogName is not null)
+			{
+				baseLogName += ".txt";
+				defaultLogFile = FileReference.Combine(UnrealBuildToolLogging.LogDirectory, baseLogName);
+			}
+
+			FileReference? logFile = options.LogFileName ?? defaultLogFile;
+
+			// Create the log file, and flush the startup listener to it.
+			if (!options.NoLog && logFile is not null)
+			{
+				TrySetLogFile(logFile);
+			}
+			else
+			{
+				Log.RemoveStartupTraceListener();
+			}
+		}
+
+		private static void TrySetLogFile(FileReference logFile)
+		{
+			if (Log.OutputFile is null)
+			{
+				DirectoryReference.CreateDirectory(logFile.Directory);
+				Log.AddFileWriter("DefaultLogTraceListener", logFile, allowNumericalSuffix: true);
+			}
+		}
+
+		private static ModeDescriptor GetModeDescriptor<T>() where T : IToolMode<T>, new()
+		{
+			return new ModeDescriptor(T.Name, typeof(T), T.Options, T.BaseLogName);
+		}
+
+		private record class ModeDescriptor(string Name, Type ModeType, ToolModeOptions Options, string? BaseLogName);
 	}
 }

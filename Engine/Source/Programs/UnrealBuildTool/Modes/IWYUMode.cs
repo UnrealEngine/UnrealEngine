@@ -224,12 +224,7 @@ namespace UnrealBuildTool
 	{
 		public static string Name => "IWYU";
 		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.SingleInstance | ToolModeOptions.StartPrefetchingEngine | ToolModeOptions.ShowExecutionTime;
-
-		/// <summary>
-		/// Specifies the file to use for logging.
-		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		public string? IWYUBaseLogFileName;
+		public static string? BaseLogName => "IWYULog";
 
 		/// <summary>
 		/// Will check out files from p4 and write to disk
@@ -389,19 +384,6 @@ namespace UnrealBuildTool
 			Logger.LogInformation($"====================================================");
 			Logger.LogInformation("Running IWYU. {PreviewMode}", bWrite ? "" : "(Preview mode. Add -Write to write modifications to files)");
 			Logger.LogInformation($"====================================================");
-
-			// Fixup the log path if it wasn't overridden by a config file
-			IWYUBaseLogFileName ??= FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "IWYULog.txt").FullName;
-
-			// Create the log file, and flush the startup listener to it
-			if (!Arguments.HasOption("-NoLog") && !Log.HasFileWriter())
-			{
-				Log.AddFileWriter("DefaultLogTraceListener", new(IWYUBaseLogFileName));
-			}
-			else
-			{
-				Log.RemoveStartupTraceListener();
-			}
 
 			// Create the build configuration object, and read the settings
 			CommandLineArguments BuildArguments = Arguments.Append(new[] { "-IWYU" }); // Add in case it is not added (it is needed for iwyu toolchain)

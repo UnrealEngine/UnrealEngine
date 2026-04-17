@@ -617,7 +617,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	if (UHTLogFilename.IsEmpty())
 	{
-		UHTLogFilename = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir(), TEXT("../../../Engine/Programs/UnrealHeaderTool/Saved/Logs/UnrealHeaderTool.log"));
+		UHTLogFilename = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir(), TEXT("../../../Engine/Programs/UnrealBuildTool/UnrealHeaderTool.txt"));
 	}
 	
 	EPointerUpgradeBehaviorFlags BehaviorFlags = EPointerUpgradeBehaviorFlags::None;

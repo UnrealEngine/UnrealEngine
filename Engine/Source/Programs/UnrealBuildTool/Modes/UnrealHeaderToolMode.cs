@@ -517,7 +517,7 @@ namespace UnrealBuildTool.Modes
 	}
 
 	/// <summary>
-	/// Global options for UBT (any modes)
+	/// Global options for Unreal Header Tool
 	/// </summary>
 	class UhtGlobalOptions
 	{
@@ -531,37 +531,6 @@ namespace UnrealBuildTool.Modes
 
 		[CommandLine("-Mode", Description = "Optional UBT mode used to invoke the tool")]
 		public string? Mode = null;
-
-		/// <summary>
-		/// The amount of detail to write to the log
-		/// </summary>
-		[CommandLine(Prefix = "-Verbose", Value = "Verbose", Description = "Increase output verbosity")]
-		[CommandLine(Prefix = "-VeryVerbose", Value = "VeryVerbose", Description = "Increase output verbosity more")]
-		public LogEventType LogOutputLevel = LogEventType.Log;
-
-		/// <summary>
-		/// Specifies the path to a log file to write. Note that the default mode (eg. building, generating project files) will create a log file by default if this not specified.
-		/// </summary>
-		[CommandLine(Prefix = "-Log", Description = "Specify a log file location instead of the default Engine/Programs/UnrealHeaderTool/Saved/Logs/UnrealHeaderTool.log")]
-		public FileReference? LogFileName = null;
-
-		/// <summary>
-		/// Whether to include timestamps in the log
-		/// </summary>
-		[CommandLine(Prefix = "-Timestamps", Description = "Include timestamps in the log")]
-		public bool bLogTimestamps = false;
-
-		/// <summary>
-		/// Whether to format messages in MsBuild format
-		/// </summary>
-		[CommandLine(Prefix = "-FromMsBuild", Description = "Format messages for msbuild")]
-		public bool bLogFromMsBuild = false;
-
-		/// <summary>
-		/// Disables all logging including the default log location
-		/// </summary>
-		[CommandLine(Prefix = "-NoLog", Description = "Disable log file creation including the default log file")]
-		public bool bNoLog = false;
 
 		[CommandLine("-WarningsAsErrors", Description = "Treat warnings as errors")]
 		public bool bWarningsAsErrors = false;
@@ -619,33 +588,7 @@ namespace UnrealBuildTool.Modes
 	{
 		public static string Name => "UnrealHeaderTool";
 		public static ToolModeOptions Options => ToolModeOptions.XmlConfig | ToolModeOptions.BuildPlatforms | ToolModeOptions.ShowExecutionTime;
-
-		/// <summary>
-		/// Directory for saved application settings (typically Engine/Programs)
-		/// </summary>
-		static DirectoryReference? CachedEngineProgramSavedDirectory;
-
-		/// <summary>
-		/// The engine programs directory
-		/// </summary>
-		public static DirectoryReference EngineProgramSavedDirectory
-		{
-			get
-			{
-				if (CachedEngineProgramSavedDirectory == null)
-				{
-					if (Unreal.IsEngineInstalled())
-					{
-						CachedEngineProgramSavedDirectory = Unreal.UserSettingDirectory ?? DirectoryReference.Combine(Unreal.EngineDirectory, "Programs");
-					}
-					else
-					{
-						CachedEngineProgramSavedDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Programs");
-					}
-				}
-				return CachedEngineProgramSavedDirectory;
-			}
-		}
+		public static string BaseLogName => "UnrealHeaderTool";
 
 		/// <summary>
 		/// Print (incomplete) usage information
@@ -737,33 +680,6 @@ namespace UnrealBuildTool.Modes
 					return Options.bGetHelp ? (int)CompilationResult.Succeeded : (int)CompilationResult.OtherCompilationError;
 				}
 
-				// Configure the log system
-				Log.OutputLevel = Options.LogOutputLevel;
-				Log.IncludeTimestamps = Options.bLogTimestamps;
-				Log.IncludeProgramNameWithSeverityPrefix = Options.bLogFromMsBuild;
-
-				// Add the log writer if requested. When building a target, we'll create the writer for the default log file later.
-				if (!Options.bNoLog)
-				{
-					if (Options.LogFileName != null)
-					{
-						Log.AddFileWriter("LogTraceListener", Options.LogFileName);
-					}
-
-					if (!Log.HasFileWriter())
-					{
-						string BaseLogFileName = FileReference.Combine(EngineProgramSavedDirectory, "UnrealHeaderTool", "Saved", "Logs", "UnrealHeaderTool.log").FullName;
-
-						FileReference LogFile = new(BaseLogFileName);
-						foreach (string LogSuffix in Arguments.GetValues("-LogSuffix="))
-						{
-							LogFile = LogFile.ChangeExtension(null) + "_" + LogSuffix + LogFile.GetExtension();
-						}
-
-						Log.AddFileWriter("DefaultLogTraceListener", LogFile);
-					}
-				}
-
 				string? ProjectFile = null;
 				string? ManifestPath = null;
 
@@ -820,8 +736,8 @@ namespace UnrealBuildTool.Modes
 					EngineDirectory = Unreal.EngineDirectory.FullName,
 					ProjectFile = ProjectFile,
 					ProjectDirectory = String.IsNullOrEmpty(ProjectPath) ? null : ProjectPath,
-					ReferenceDirectory = FileReference.Combine(EngineProgramSavedDirectory, "UnrealHeaderTool", "Saved", "ReferenceExports").FullName,
-					VerifyDirectory = FileReference.Combine(EngineProgramSavedDirectory, "UnrealHeaderTool", "Saved", "VerifyExports").FullName,
+					ReferenceDirectory = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealHeaderTool", "Saved", "ReferenceExports").FullName,
+					VerifyDirectory = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealHeaderTool", "Saved", "VerifyExports").FullName,
 					WarningsAsErrors = Options.bWarningsAsErrors,
 					GoWide = !Options.bNoGoWide,
 					FailIfGeneratedCodeChanges = Options.bFailIfGeneratedCodeChanges,
