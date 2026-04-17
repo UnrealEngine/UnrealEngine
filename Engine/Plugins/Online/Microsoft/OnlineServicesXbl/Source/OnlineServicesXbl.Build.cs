@@ -34,6 +34,7 @@ public class OnlineServicesXbl : ModuleRules
 				"Json",
 			]
 		);
-		RuntimeDependencies.Add("$(ProjectDir)/Platforms/GDK/Config/*", StagedFileType.NonUFS);
+		RuntimeDependencies.Add("$(ProjectDir)/Config/Xbl/*", StagedFileType.NonUFS);
+		RuntimeDependencies.Add("$(ProjectDir)/Platforms/GDK/Config/OSS/*", StagedFileType.NonUFS); // legacy path
 	}
 }

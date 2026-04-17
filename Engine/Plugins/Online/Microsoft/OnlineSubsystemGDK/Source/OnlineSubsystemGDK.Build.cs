@@ -94,7 +94,8 @@ public class OnlineSubsystemGDK : ModuleRules
 			}
 
 			// Add OSS configuration files
-			RuntimeDependencies.Add("$(ProjectDir)/Platforms/GDK/Config/OSS/*", StagedFileType.UFS);
+			RuntimeDependencies.Add("$(ProjectDir)/Config/Xbl/*", StagedFileType.UFS);
+			RuntimeDependencies.Add("$(ProjectDir)/Platforms/GDK/Config/OSS/*", StagedFileType.UFS); // legacy path
 		}
 	}
 
