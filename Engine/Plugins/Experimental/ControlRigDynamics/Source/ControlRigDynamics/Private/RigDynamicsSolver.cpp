@@ -849,7 +849,7 @@ void FRigDynamicsSolver::UpdateSimulationSpaceStateTransforms(
 	}
 	else
 	{
-		OutState.Update(ComponentTM, SimulationSpaceTM, DeltaTime);
+		OutState.Update(SolverComponent.SimulationSpaceSettings, ComponentTM, SimulationSpaceTM, DeltaTime);
 	}
 }
 

@@ -45,12 +45,16 @@ public:
 		const float                        Alpha,
 		const bool                         bTrackVelocitiesDuringPassThrough);
 
-	// Draws shapes etc 
+	// Draws shapes etc
 	void Draw(
 		FRigVMDrawInterface*                     DI,
 		const URigHierarchy&                     Hierarchy,
 		const UWorld*                            DebugWorld,
 		const FRigDynamicsVisualizationSettings& VisualizationSettings) const;
+
+	// Read-only access to the simulation-space state populated by the most recent StepSimulation
+	// (or tracking pass-through). Used by inspection nodes.
+	const FRigDynamicsSimulationSpaceState& GetSimulationSpaceState() const { return SimulationSpaceState; }
 
 private:
 	// Returns the index into ComponentInfos/Particles for the given element, or INDEX_NONE

@@ -349,4 +349,41 @@ struct FRigUnit_HierarchyGetDynamicsSolverNumConstraintSubIterations : public FR
 	int32 NumConstraintSubIterations = 0;
 };
 
+// Retrieves the simulation space data that were generated during the simulation step, so the values
+// returned will relate to the previous update if the solver has not yet been stepped.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Space Data", Keywords = "Debug"))
+struct FRigUnit_GetDynamicsSolverSpaceData : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The solver from which we'll get these data
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The linear velocity of the simulation space (in world space)
+	UPROPERTY(meta = (Output))
+	FVector LinearVelocity = FVector::ZeroVector;
+
+	// The angular velocity of the simulation space (in world space)
+	UPROPERTY(meta = (Output))
+	FVector AngularVelocity = FVector::ZeroVector;
+
+	// The linear acceleration of the simulation space (in world space)
+	UPROPERTY(meta = (Output))
+	FVector LinearAcceleration = FVector::ZeroVector;
+
+	// The angular acceleration of the simulation space (in world space)
+	UPROPERTY(meta = (Output))
+	FVector AngularAcceleration = FVector::ZeroVector;
+
+	// Whether or not a teleport was detected
+	UPROPERTY(meta = (Output))
+	bool bTeleportDetected = false;
+};
+
+
 #undef UE_API
