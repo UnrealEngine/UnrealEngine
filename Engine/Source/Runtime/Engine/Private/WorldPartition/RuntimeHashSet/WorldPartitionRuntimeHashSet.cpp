@@ -560,7 +560,12 @@ void UWorldPartitionRuntimeHashSet::ForEachStreamingCellsQuery(const FWorldParti
 		{
 			if (Cell->HasDataLayers())
 			{
-				if (!QuerySource.DataLayers.IsEmpty() && 
+				if (QuerySource.bIncludeAnyDataLayer)
+				{
+					return true;
+				}
+				
+				if (!QuerySource.DataLayers.IsEmpty() &&
 					Cell->GetDataLayers().FindByPredicate([&](const FName& DataLayerName) { return QuerySource.DataLayers.Contains(DataLayerName); }))
 				{
 					return true;
