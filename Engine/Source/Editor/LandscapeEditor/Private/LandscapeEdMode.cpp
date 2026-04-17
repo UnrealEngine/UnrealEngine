@@ -10,6 +10,7 @@
 #include "SceneView.h"
 #include "Engine/Texture2D.h"
 #include "EditorViewportClient.h"
+#include "EditorModes.h"
 #include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "Engine/Light.h"
@@ -92,6 +93,8 @@ namespace UE::Landscape::Editor::Private
 }
 // namespace UE::Landscape::Editor::Private
 
+
+// ----------------------------------------------------------------------------------
 //
 // FEdModeLandscape
 //
@@ -104,7 +107,6 @@ FEdModeLandscape::FEdModeLandscape()
 	, CurrentTool(nullptr)
 	, CurrentBrush(nullptr)
 	, GizmoBrush(nullptr)
-	, CurrentToolIndex(INDEX_NONE)
 	, CurrentBrushSetIndex(0)
 	, CurrentLandscapeViewMode(ELandscapeViewMode::Normal)
 	, PendingRenameTargetLayerIndex(INDEX_NONE)
@@ -129,6 +131,7 @@ FEdModeLandscape::FEdModeLandscape()
 	UpdateToolModes();
 	
 	// Initialize tools.
+	InitializeTool_NoTool();
 	InitializeTool_Paint();
 	InitializeTool_Smooth();
 	InitializeTool_Flatten();
@@ -202,6 +205,10 @@ void FEdModeLandscape::AddReferencedObjects(FReferenceCollector& Collector)
 
 void FEdModeLandscape::UpdateToolModes()
 {
+	// Save the current tool mode/target layer name before the LandscapeToolModes array is reset
+	const FName LastToolName = (CurrentToolMode && CurrentTool) ? CurrentTool->GetToolName() : FName();
+	const FName LastTargetLayerName = CurrentToolMode ? CurrentToolMode->CurrentTargetLayerName : FName();
+
 	// Keep mapping of CurrentTool and CurrentTargetLayer
 	TMap<FName, FName> PreviousTools;
 	TMap<FName, FName> PreviousTargetLayerNames;
@@ -213,65 +220,65 @@ void FEdModeLandscape::UpdateToolModes()
 
 	LandscapeToolModes.Reset();
 	
-	FLandscapeToolMode* ToolMode_Manage = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Manage"), ELandscapeToolTargetTypeFlags::None);
-	ToolMode_Manage->ValidTools.Add(TEXT("NewLandscape"));
-	ToolMode_Manage->ValidTools.Add(TEXT("Select"));
-	ToolMode_Manage->ValidTools.Add(TEXT("AddComponent"));
-	ToolMode_Manage->ValidTools.Add(TEXT("DeleteComponent"));
-	ToolMode_Manage->ValidTools.Add(TEXT("MoveToLevel"));
-	ToolMode_Manage->ValidTools.Add(TEXT("ResizeLandscape"));
-	ToolMode_Manage->ValidTools.Add(TEXT("Splines"));
-	ToolMode_Manage->ValidTools.Add(TEXT("ImportExport"));
-	ToolMode_Manage->ValidTools.Add(TEXT("BlueprintBrush"));
+	FLandscapeToolMode* ToolMode_Manage = new(LandscapeToolModes)FLandscapeToolMode(UE::Landscape::Editor::Private::Mode::Manage, ELandscapeToolTargetTypeFlags::None);
+	ToolMode_Manage->ValidTools.Add(UE::Landscape::Editor::Private::Tool::NoTool); // All tool modes support a default no tool mode with a dummy brush
+	ToolMode_Manage->ValidTools.Add(UE::Landscape::Editor::Private::Tool::NewLandscape);
+	ToolMode_Manage->ValidTools.Add(UE::Landscape::Editor::Private::Tool::ImportExport);
+	ToolMode_Manage->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Select);
+	ToolMode_Manage->ValidTools.Add(UE::Landscape::Editor::Private::Tool::AddComponent);
+	ToolMode_Manage->ValidTools.Add(UE::Landscape::Editor::Private::Tool::DeleteComponent);
+	ToolMode_Manage->ValidTools.Add(UE::Landscape::Editor::Private::Tool::MoveToLevel);
+	ToolMode_Manage->ValidTools.Add(UE::Landscape::Editor::Private::Tool::ResizeLandscape);
+	ToolMode_Manage->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Splines);
+	ToolMode_Manage->ValidTools.Add(UE::Landscape::Editor::Private::Tool::BlueprintBrush);
 	
 	// Restore
 	FName* PreviousToolName = PreviousTools.Find(ToolMode_Manage->ToolModeName);
-	ToolMode_Manage->CurrentToolName = PreviousToolName ? *PreviousToolName : TEXT("Select");
+	ToolMode_Manage->CurrentToolName = PreviousToolName ? *PreviousToolName : UE::Landscape::Editor::Private::Tool::Select;
 
 	FName* PreviousTargetLayerName = PreviousTargetLayerNames.Find(ToolMode_Manage->ToolModeName);
 	ToolMode_Manage->CurrentTargetLayerName = PreviousTargetLayerName ? *PreviousTargetLayerName : NAME_None;
-		
 
-	FLandscapeToolMode* ToolMode_Sculpt = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Sculpt"), ELandscapeToolTargetTypeFlags::Heightmap | ELandscapeToolTargetTypeFlags::Visibility);
-	ToolMode_Sculpt->ValidTools.Add(TEXT("Sculpt"));
-	ToolMode_Sculpt->ValidTools.Add(TEXT("Erase"));
-	ToolMode_Sculpt->ValidTools.Add(TEXT("Smooth"));
-	ToolMode_Sculpt->ValidTools.Add(TEXT("Flatten"));
-	ToolMode_Sculpt->ValidTools.Add(TEXT("Ramp"));
-	ToolMode_Sculpt->ValidTools.Add(TEXT("Noise"));
-	ToolMode_Sculpt->ValidTools.Add(TEXT("Erosion"));
-	ToolMode_Sculpt->ValidTools.Add(TEXT("HydraErosion"));
-	ToolMode_Sculpt->ValidTools.Add(TEXT("Visibility"));
-
-	ToolMode_Sculpt->ValidTools.Add(TEXT("Mask"));
-	ToolMode_Sculpt->ValidTools.Add(TEXT("CopyPaste"));
-	ToolMode_Sculpt->ValidTools.Add(TEXT("Mirror"));
+	FLandscapeToolMode* ToolMode_Sculpt = new(LandscapeToolModes)FLandscapeToolMode(UE::Landscape::Editor::Private::Mode::Sculpt, ELandscapeToolTargetTypeFlags::Heightmap | ELandscapeToolTargetTypeFlags::Visibility);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::NoTool); // All tool modes support a default no tool mode with a dummy brush
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Sculpt);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Erase);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Smooth);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Flatten);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Ramp);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Erosion);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::HydraErosion);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Noise);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Visibility);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Mirror);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::CopyPaste);
+	ToolMode_Sculpt->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Mask);
 	
 	// Restore
 	PreviousToolName = PreviousTools.Find(ToolMode_Sculpt->ToolModeName);
-	ToolMode_Sculpt->CurrentToolName = PreviousToolName ? *PreviousToolName : TEXT("Sculpt");
+	ToolMode_Sculpt->CurrentToolName = PreviousToolName ? *PreviousToolName : UE::Landscape::Editor::Private::Tool::Sculpt;
 
 	PreviousTargetLayerName = PreviousTargetLayerNames.Find(ToolMode_Sculpt->ToolModeName);
 	ToolMode_Sculpt->CurrentTargetLayerName = PreviousTargetLayerName ? *PreviousTargetLayerName : NAME_None;
 
-	FLandscapeToolMode* ToolMode_Paint = new(LandscapeToolModes)FLandscapeToolMode(TEXT("ToolMode_Paint"), ELandscapeToolTargetTypeFlags::Weightmap);
-	ToolMode_Paint->ValidTools.Add(TEXT("Paint"));
-	ToolMode_Paint->ValidTools.Add(TEXT("Smooth"));
-	ToolMode_Paint->ValidTools.Add(TEXT("Flatten"));
-	ToolMode_Paint->ValidTools.Add(TEXT("Noise"));
-	ToolMode_Paint->ValidTools.Add(TEXT("Visibility"));
-	ToolMode_Paint->ValidTools.Add(TEXT("Mask"));
+	FLandscapeToolMode* ToolMode_Paint = new(LandscapeToolModes)FLandscapeToolMode(UE::Landscape::Editor::Private::Mode::Paint, ELandscapeToolTargetTypeFlags::Weightmap);
+	ToolMode_Paint->ValidTools.Add(UE::Landscape::Editor::Private::Tool::NoTool); // All tool modes support a default no tool mode with a dummy brush
+	ToolMode_Paint->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Paint);
+	ToolMode_Paint->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Smooth);
+	ToolMode_Paint->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Flatten);
+	ToolMode_Paint->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Noise);
+	ToolMode_Paint->ValidTools.Add(UE::Landscape::Editor::Private::Tool::Mask);
 
 	PreviousToolName = PreviousTools.Find(ToolMode_Paint->ToolModeName);
-	ToolMode_Paint->CurrentToolName = PreviousToolName ? *PreviousToolName : TEXT("Paint");
+	ToolMode_Paint->CurrentToolName = PreviousToolName ? *PreviousToolName : UE::Landscape::Editor::Private::Tool::Paint;
 
 	PreviousTargetLayerName = PreviousTargetLayerNames.Find(ToolMode_Paint->ToolModeName);
 	ToolMode_Paint->CurrentTargetLayerName = PreviousTargetLayerName ? *PreviousTargetLayerName : NAME_None;
 
 	// Since available tools might have changed try and reset the current tool
-	if (CurrentToolMode && CurrentToolIndex != INDEX_NONE)
+	if (!LastToolName.IsNone())
 	{
-		SetCurrentTool(CurrentToolIndex, CurrentToolMode->CurrentTargetLayerName);
+		SetCurrentTool(LastToolName, LastTargetLayerName);
 	}
 }
 
@@ -298,11 +305,11 @@ ELandscapeToolTargetType FEdModeLandscape::GetLandscapeToolTargetType() const
 {
 	if (CurrentToolMode)
 	{
-		if (CurrentToolMode->ToolModeName == "ToolMode_Sculpt")
+		if (CurrentToolMode->ToolModeName == UE::Landscape::Editor::Private::Mode::Sculpt)
 		{
 			return CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility ? ELandscapeToolTargetType::Visibility : ELandscapeToolTargetType::Heightmap;
 		}
-		else if (CurrentToolMode->ToolModeName == "ToolMode_Paint")
+		else if (CurrentToolMode->ToolModeName == UE::Landscape::Editor::Private::Mode::Paint)
 		{
 			return ELandscapeToolTargetType::Weightmap;
 		}
@@ -602,17 +609,20 @@ void FEdModeLandscape::Enter()
 	// Initialize current tool prior to creating the landscape toolkit in case it has a dependency on it
 	if (LandscapeList.Num() == 0)
 	{
-		SetCurrentToolMode("ToolMode_Manage", false);
-		SetCurrentTool("NewLandscape");
-		ToolkitPalette = "ToolMode_Manage";
+		SetCurrentToolMode(Mode::Manage, /*bRestoreCurrentTool =*/false);
+		SetCurrentTool(Tool::NewLandscape);
+		ToolkitPalette = Mode::Manage;
 	}
 	else
 	{
-		if (CurrentToolMode == nullptr || (CurrentToolMode->CurrentToolName == FName("NewLandscape")) || CurrentToolMode->CurrentToolName == NAME_None)
+		if ((CurrentToolMode == nullptr)
+			|| CurrentToolMode->CurrentToolName.IsNone()
+			|| (CurrentToolMode->CurrentToolName == Tool::NewLandscape) 
+			|| (CurrentToolMode->CurrentToolName == Tool::NoTool))
 		{
-			SetCurrentToolMode("ToolMode_Sculpt", false);
-			SetCurrentTool("Sculpt");
-			ToolkitPalette = "ToolMode_Sculpt";
+			SetCurrentToolMode(Mode::Sculpt, /*bRestoreCurrentTool =*/false);
+			SetCurrentTool(Tool::Sculpt);
+			ToolkitPalette = Mode::Sculpt;
 		}
 		else
 		{
@@ -737,7 +747,6 @@ void FEdModeLandscape::Exit()
 		CurrentTool->ExitTool();
 	}
 	CurrentTool = nullptr;
-	// Leave CurrentToolIndex set so we can restore the active tool on re-opening the landscape editor
 
 	LandscapeList.Empty();
 	LandscapeTargetList.Empty();
@@ -1715,7 +1724,7 @@ bool FEdModeLandscape::ProcessEditCopy()
 				UISettings->CurrentGizmoActor->Modify();
 				UISettings->CurrentGizmoActor->FitToSelection();
 				CopyDataToGizmo();
-				SetCurrentTool(FName("CopyPaste"));
+				SetCurrentTool(UE::Landscape::Editor::Private::Tool::CopyPaste);
 
 				if (IsSlowTask)
 				{
@@ -1780,7 +1789,7 @@ bool FEdModeLandscape::ProcessEditPaste()
 					GWarn->BeginSlowTask(LOCTEXT("BeginPasteGizmoDataTask", "Paste Gizmo Data..."), true);
 				}
 				PasteDataFromGizmo();
-				SetCurrentTool(FName("CopyPaste"));
+				SetCurrentTool(UE::Landscape::Editor::Private::Tool::CopyPaste);
 				if (IsSlowTask)
 				{
 					GWarn->EndSlowTask();
@@ -1980,6 +1989,42 @@ bool FEdModeLandscape::InputKey(FEditorViewportClient* ViewportClient, FViewport
 		}
 	}
 
+	auto EndCurrentActiveTool = [&]()
+		{
+			if (CurrentTool && CurrentTool->IsToolActive() && ToolActiveViewport)
+			{
+				CurrentTool->EndTool(ViewportClient);
+				Viewport->CaptureMouse(false);
+				ToolActiveViewport = nullptr;
+			}
+		};
+
+	// Handle keybinds that can end the current tool first
+	//  Note : this is handled here so that we can end the current tool if any, but also in FEdModeLandscape::FInputProcessor::HandleKeyDownEvent, 
+	//  so that we can use that shortcut outside the viewport as well
+	if (Event == IE_Pressed)
+	{
+		// Escape stops the current tool if any. 
+		if (Key == EKeys::Escape)
+		{
+			EndCurrentActiveTool();
+			return true;
+		}
+
+		// Prev/Next tool. 
+		//  Note : this is handled here so that we can end the current tool if any, but also in FEdModeLandscape::FInputProcessor::HandleKeyDownEvent, 
+		//  so that we can use that shortcut outside the viewport as well
+		if ((Key == EKeys::Comma) || (Key == EKeys::Period))
+		{
+			EndCurrentActiveTool();
+
+			const ENeighborToolDirection Direction = (Key == EKeys::Comma) ? ENeighborToolDirection::Previous : ENeighborToolDirection::Next;
+			ActivateNeighboringTool(Direction);
+
+			return true;
+		}
+	}
+
 	if (NewLandscapePreviewMode != ENewLandscapePreviewMode::None)
 	{
 		if (CurrentTool && CurrentTool->InputKey(ViewportClient, Viewport, Key, Event))
@@ -2022,12 +2067,7 @@ bool FEdModeLandscape::InputKey(FEditorViewportClient* ViewportClient, FViewport
 		if (Key == EKeys::LeftMouseButton && Event == IE_Pressed)
 		{
 			// When debugging it's possible to miss the "mouse released" event, if we get a "mouse pressed" event when we think it's already pressed then treat it as release first
-			if (ToolActiveViewport)
-			{
-				CurrentTool->EndTool(ViewportClient); //-V595
-				Viewport->CaptureMouse(false);
-				ToolActiveViewport = nullptr;
-			}
+			EndCurrentActiveTool();
 
 			// Only activate tool if we're not already moving the camera and we're not trying to drag a transform widget
 			// Not using "if (!ViewportClient->IsMovingCamera())" because it's wrong in ortho viewports :D
@@ -2086,59 +2126,9 @@ bool FEdModeLandscape::InputKey(FEditorViewportClient* ViewportClient, FViewport
 			{
 				//Set the cursor position to that of the slate cursor so it wont snap back
 				Viewport->SetPreCaptureMousePosFromSlateCursor();
-				CurrentTool->EndTool(ViewportClient);
-				Viewport->CaptureMouse(false);
-				ToolActiveViewport = nullptr;
+				EndCurrentActiveTool();
 				return true;
 			}
-		}
-
-		// Prev tool
-		if (Event == IE_Pressed && Key == EKeys::Comma)
-		{
-			if (CurrentTool && CurrentTool->IsToolActive() && ToolActiveViewport)
-			{
-				CurrentTool->EndTool(ViewportClient);
-				Viewport->CaptureMouse(false);
-				ToolActiveViewport = nullptr;
-			}
-
-			if (CurrentTool)
-			{
-				int32 OldToolIndex = CurrentToolMode->ValidTools.Find(CurrentTool->GetToolName());
-				int32 NewToolIndex = FMath::Max(OldToolIndex - 1, 0);
-				SetCurrentTool(CurrentToolMode->ValidTools[NewToolIndex]);
-			}
-			else if (CurrentToolMode && CurrentToolMode->ValidTools.Num() > 0)
-			{
-				SetCurrentTool(CurrentToolMode->ValidTools[0]);
-			}
-
-			return true;
-		}
-
-		// Next tool
-		if (Event == IE_Pressed && Key == EKeys::Period)
-		{
-			if (CurrentTool && ToolActiveViewport)
-			{
-				CurrentTool->EndTool(ViewportClient);
-				Viewport->CaptureMouse(false);
-				ToolActiveViewport = nullptr;
-			}
-
-			if (CurrentTool)
-			{
-				int32 OldToolIndex = CurrentToolMode->ValidTools.Find(CurrentTool->GetToolName());
-				int32 NewToolIndex = FMath::Min(OldToolIndex + 1, CurrentToolMode->ValidTools.Num() - 1);
-				SetCurrentTool(CurrentToolMode->ValidTools[NewToolIndex]);
-			}
-			else if (CurrentToolMode && CurrentToolMode->ValidTools.Num() > 0)
-			{
-				SetCurrentTool(CurrentToolMode->ValidTools[0]);
-			}
-
-			return true;
 		}
 	}
 
@@ -2161,22 +2151,27 @@ bool FEdModeLandscape::InputDelta(FEditorViewportClient* InViewportClient, FView
 	return false;
 }
 
-void FEdModeLandscape::SetCurrentToolMode(FName ToolModeName, bool bRestoreCurrentTool /*= true*/)
+void FEdModeLandscape::SetCurrentToolMode(const FName ToolModeName, const bool bRestoreCurrentTool /*= true*/)
 {
 	if (CurrentToolMode == nullptr || ToolModeName != CurrentToolMode->ToolModeName)
 	{
-		if (FLandscapeToolMode* NewToolMode = Algo::FindBy(LandscapeToolModes, ToolModeName, &FLandscapeToolMode::ToolModeName))
+		if (FLandscapeToolMode* NewToolMode = FindLandscapeToolMode(ToolModeName))
 		{
+			using namespace UE::Landscape::Editor::Private;
+
 			// Save current tool mode before changing
-			LastActiveToolModeName = CurrentToolMode ? CurrentToolMode->ToolModeName : FName("ToolMode_Sculpt");
+			LastActiveToolModeName = CurrentToolMode ? CurrentToolMode->ToolModeName : Mode::Sculpt;
 
 			CurrentToolMode = NewToolMode;
+			check(CurrentToolMode != nullptr);
 
-			if (bRestoreCurrentTool)
+			// Restore the last tool if the user is not in no-tool mode
+			if (bRestoreCurrentTool && !IsToolActive(Tool::NoTool))
 			{
-				if (CurrentToolMode->CurrentToolName.IsNone())
+				// Reset if the last active tool on the new tool mode is no-tool so we have a valid selection
+				if (CurrentToolMode->CurrentToolName.IsNone() || (CurrentToolMode->CurrentToolName == Tool::NoTool))
 				{
-					CurrentToolMode->CurrentToolName = CurrentToolMode->ValidTools[0];
+					CurrentToolMode->CurrentToolName = GetFirstEffectiveValidTool();
 					CurrentToolMode->CurrentTargetLayerName = NAME_None;
 				}
 				SetCurrentTool(CurrentToolMode->CurrentToolName, CurrentToolMode->CurrentTargetLayerName);
@@ -2189,83 +2184,52 @@ void FEdModeLandscape::SetCurrentToolMode(FName ToolModeName, bool bRestoreCurre
 	}
 }
 
-void FEdModeLandscape::SetCurrentTool(FName ToolName, FName TargetLayerName)
+void FEdModeLandscape::SetCurrentTool(const FName InToolName, const FName InTargetLayerName)
 {
-	// Several tools have identically named versions for sculpting and painting
-	// Prefer the one with the same target type as the current mode
-
-	int32 BackupToolIndex = INDEX_NONE;
-	int32 ToolIndex = INDEX_NONE;
-	for (int32 i = 0; i < LandscapeTools.Num(); ++i)
-	{
-		FLandscapeTool* Tool = LandscapeTools[i].Get();
-		if (ToolName == Tool->GetToolName())
+	// Several tools have identically named versions for sculpting and painting, find the tool compatible with the current edit mode
+	TUniquePtr<FLandscapeTool>* NewToolPtr = Algo::FindByPredicate(LandscapeTools, [this, &InToolName](TUniquePtr<FLandscapeTool>& ToolPtr)
 		{
-			if (EnumHasAnyFlags(UE::Landscape::GetLandscapeToolTargetTypeAsFlags(Tool->GetSupportedTargetType()), CurrentToolMode->SupportedTargetTypes))
+			FLandscapeTool* Tool = ToolPtr.Get();
+			return Tool && (Tool->GetToolName() == InToolName) && CurrentToolMode->ValidTools.Contains(Tool->GetToolName());
+		});
+
+	FLandscapeTool* NewTool = nullptr;
+
+	// Continue if we found a valid tool for the current mode
+	if (NewToolPtr)
+	{
+		NewTool = NewToolPtr->Get();
+	}
+	else
+	{
+		// Find the tool in another mode and switch tool modes
+		FLandscapeToolMode* BackupToolMode = LandscapeToolModes.FindByPredicate([&InToolName](const FLandscapeToolMode& ToolMode)
 			{
-				ToolIndex = i;
-				break;
-			}
-			else if (BackupToolIndex == INDEX_NONE)
-			{
-				BackupToolIndex = i;
-			}
+				return ToolMode.ValidTools.Contains(InToolName);
+			});
+
+		const bool bFoundBackupTool = BackupToolMode != nullptr;
+		checkf(bFoundBackupTool, TEXT("Tool '%s' not found in any tool mode, please check name is correct!"), *InToolName.ToString());
+	
+		// Activate the backup tool mode. If a backup tool is not found, RestoreCurrentTool will select the first valid tool 
+		SetCurrentToolMode(BackupToolMode->ToolModeName, /*bRestoreCurrentTool =*/!bFoundBackupTool);
+		if (bFoundBackupTool)
+		{
+			SetCurrentTool(InToolName, InTargetLayerName);
 		}
+		return;
 	}
+	check(NewTool != nullptr);
 
-	if (ToolIndex == INDEX_NONE)
-	{
-		checkf(BackupToolIndex != INDEX_NONE, TEXT("Tool '%s' not found, please check name is correct!"), *ToolName.ToString());
-		ToolIndex = BackupToolIndex;
-	}
-	check(ToolIndex != INDEX_NONE);
-
-	SetCurrentTool(ToolIndex, TargetLayerName);
-}
-
-void FEdModeLandscape::SetCurrentTargetLayer(FName TargetLayerName, TWeakObjectPtr<ULandscapeLayerInfoObject> LayerInfo)
-{
-	if (CurrentToolMode)
-	{
-		// Cache current Layer Name so we can set it back when switching between Modes
-		CurrentToolMode->CurrentTargetLayerName = TargetLayerName;
-	}
-	CurrentToolTarget.LayerName = TargetLayerName;
-	CurrentToolTarget.LayerInfo = LayerInfo;
-}
-
-void FEdModeLandscape::SetCurrentTool(int32 ToolIndex, FName TargetLayerName)
-{
 	// Save current tool name before changing
-	LastActiveToolName = CurrentTool ? CurrentTool->GetToolName() : FName("Sculpt");
+	LastActiveToolName = CurrentTool ? CurrentTool->GetToolName() : UE::Landscape::Editor::Private::Tool::Sculpt;
 
+	// Exit the current tool
 	if (CurrentTool)
 	{
 		CurrentTool->PreviousBrushIndex = CurrentBrushSetIndex;
 		CurrentTool->ExitTool();
 		CurrentTool = nullptr;
-	}
-	CurrentToolIndex = LandscapeTools.IsValidIndex(ToolIndex) ? ToolIndex : 0;
-	FLandscapeTool* NewTool = LandscapeTools[CurrentToolIndex].Get();
-
-	if (!CurrentToolMode->ValidTools.Contains(NewTool->GetToolName()))
-	{
-		// if tool isn't valid for this mode then automatically switch modes. this mostly happens with shortcut keys
-		FLandscapeToolMode* BackupToolMode = LandscapeToolModes.FindByPredicate([NewToolName = NewTool->GetToolName()](const FLandscapeToolMode& ToolMode)
-			{
-				return ToolMode.ValidTools.Contains(NewToolName);
-			});
-
-		// if no valid mode is found, keep the mode and fallback to the first valid tool
-		if (BackupToolMode != nullptr)
-		{
-			SetCurrentToolMode(BackupToolMode->ToolModeName, false);
-		}
-		else
-		{
-			SetCurrentTool(CurrentToolMode->ValidTools[0]);
-			return;
-		}
 	}
 
 	// Assign 
@@ -2282,7 +2246,7 @@ void FEdModeLandscape::SetCurrentTool(int32 ToolIndex, FName TargetLayerName)
 		if (CurrentTool->GetSupportedTargetType() != CurrentToolTarget.TargetType)
 		{
 			const ELandscapeToolTargetType TargetType = CurrentTool->GetSupportedTargetType();
-			auto Filter = [TargetType, TargetLayerName](const TSharedRef<FLandscapeTargetListInfo>& Target) { return (Target->TargetType == TargetType) && (TargetLayerName == NAME_None || TargetLayerName == Target->LayerName); };
+			auto Filter = [TargetType, InTargetLayerName](const TSharedRef<FLandscapeTargetListInfo>& Target) { return (Target->TargetType == TargetType) && (InTargetLayerName == NAME_None || InTargetLayerName == Target->LayerName); };
 			const TSharedRef<FLandscapeTargetListInfo>* Target = LandscapeTargetList.FindByPredicate(Filter);
 			if (Target != nullptr)
 			{
@@ -2298,11 +2262,9 @@ void FEdModeLandscape::SetCurrentTool(int32 ToolIndex, FName TargetLayerName)
 		}
 	}
 
+	// Enter the new tool / mode
 	CurrentTool->EnterTool();
-
 	CurrentTool->SetEditRenderType();
-	//bool MaskEnabled = CurrentTool->SupportsMask() && CurrentToolTarget.LandscapeInfo.IsValid() && CurrentToolTarget.LandscapeInfo->SelectedRegion.Num();
-
 	CurrentToolMode->CurrentToolName = CurrentTool->GetToolName();
 
 	// Set Brush
@@ -2327,6 +2289,101 @@ void FEdModeLandscape::SetCurrentTool(int32 ToolIndex, FName TargetLayerName)
 	}
 
 	GEditor->RedrawLevelEditingViewports();
+}
+
+void FEdModeLandscape::ActivateNeighboringTool(FEdModeLandscape::ENeighborToolDirection InDirection)
+{
+	if (CurrentTool)
+	{
+		check(CurrentToolMode != nullptr);
+		int32 NewToolIndex;
+		if (GetEffectiveNeighboringToolIndex(CurrentTool->GetToolName(), InDirection, NewToolIndex))
+		{
+			SetCurrentTool(CurrentToolMode->ValidTools[NewToolIndex]);
+		}
+
+	}
+	else if (CurrentToolMode)
+	{
+		SetCurrentTool(GetFirstEffectiveValidTool());
+	}
+}
+
+FName FEdModeLandscape::GetFirstEffectiveValidTool() const
+{
+	if (CurrentToolMode == nullptr)
+	{
+		return NAME_None;
+	}
+
+	// ValidTools should have at least 1 element for any tool mode 
+	check(!CurrentToolMode->ValidTools.IsEmpty());
+	const FName* ToolName = CurrentToolMode->ValidTools.FindByPredicate([](const FName& InToolName) { return (InToolName != UE::Landscape::Editor::Private::Tool::NoTool); });
+	// It should also have at least one "effective" tool (NoTool is the one tool that is considered ineffective)
+	check(ToolName != nullptr);
+	return *ToolName;
+}
+
+bool FEdModeLandscape::GetEffectiveNeighboringToolIndex(const FName& InToolName, FEdModeLandscape::ENeighborToolDirection InDirection, int32& OutNeighboringToolIndex) const
+{
+	if (CurrentToolMode == nullptr)
+	{
+		return false;
+	}
+
+	check(!CurrentToolMode->ValidTools.IsEmpty());
+	int32 OldToolIndex = CurrentToolMode->ValidTools.Find(InToolName);
+	if (OldToolIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	auto IsToolSelectable = [&](const FName& InCandidateToolName)
+		{
+			return (InCandidateToolName != UE::Landscape::Editor::Private::Tool::NoTool) && IsToolEnabled(InCandidateToolName);
+		};
+
+	OutNeighboringToolIndex = OldToolIndex;
+	switch (InDirection)
+	{
+	case ENeighborToolDirection::Next:
+	{
+		// Find the next effective tool (i.e. that is not "NoTool") and wrap around 
+		do
+		{
+			OutNeighboringToolIndex = (OutNeighboringToolIndex + 1) % CurrentToolMode->ValidTools.Num();
+		} while ((OutNeighboringToolIndex != OldToolIndex) && !IsToolSelectable(CurrentToolMode->ValidTools[OutNeighboringToolIndex]));
+	}
+	break;
+	case ENeighborToolDirection::Previous:
+	{
+		// Find the previous effective tool (i.e. that is not "NoTool") and wrap around 
+		do
+		{
+			OutNeighboringToolIndex = OutNeighboringToolIndex - 1;
+			if (OutNeighboringToolIndex < 0)
+			{
+				OutNeighboringToolIndex = CurrentToolMode->ValidTools.Num() - 1;
+			}
+		} while ((OutNeighboringToolIndex != OldToolIndex) && !IsToolSelectable(CurrentToolMode->ValidTools[OutNeighboringToolIndex]));
+	}
+	break;
+	default:
+		checkNoEntry();
+	};
+
+	return (OutNeighboringToolIndex != OldToolIndex);
+}
+
+void FEdModeLandscape::SetCurrentTargetLayer(const FName TargetLayerName, TWeakObjectPtr<ULandscapeLayerInfoObject> LayerInfo)
+{
+	if (CurrentToolMode)
+	{
+		// Cache current Layer Name so we can set it back when switching between Modes
+		CurrentToolMode->CurrentTargetLayerName = TargetLayerName;
+	}
+	CurrentToolTarget.LayerName = TargetLayerName;
+	CurrentToolTarget.LayerInfo = LayerInfo;
 }
 
 void FEdModeLandscape::RefreshDetailPanel()
@@ -2356,7 +2413,7 @@ void FEdModeLandscape::RegenerateLayerThumbnails()
 	UISettings->RefreshImportLayersList(/*bRefreshFromTarget = */true, /*bRegenerateThumbnails = */true); // Once for the target list
 }
 
-void FEdModeLandscape::SetCurrentBrushSet(FName BrushSetName)
+void FEdModeLandscape::SetCurrentBrushSet(const FName BrushSetName)
 {
 	for (int32 BrushIndex = 0; BrushIndex < LandscapeBrushSets.Num(); BrushIndex++)
 	{
@@ -2368,7 +2425,7 @@ void FEdModeLandscape::SetCurrentBrushSet(FName BrushSetName)
 	}
 }
 
-void FEdModeLandscape::SetCurrentBrushSet(int32 BrushSetIndex)
+void FEdModeLandscape::SetCurrentBrushSet(const int32 BrushSetIndex)
 {
 	if (CurrentBrushSetIndex != BrushSetIndex)
 	{
@@ -2384,7 +2441,7 @@ void FEdModeLandscape::SetCurrentBrushSet(int32 BrushSetIndex)
 	}
 }
 
-void FEdModeLandscape::SetCurrentBrush(FName BrushName)
+void FEdModeLandscape::SetCurrentBrush(const FName BrushName)
 {
 	for (int32 BrushIndex = 0; BrushIndex < LandscapeBrushSets[CurrentBrushSetIndex].Brushes.Num(); BrushIndex++)
 	{
@@ -2396,7 +2453,7 @@ void FEdModeLandscape::SetCurrentBrush(FName BrushName)
 	}
 }
 
-void FEdModeLandscape::SetCurrentBrush(int32 BrushIndex)
+void FEdModeLandscape::SetCurrentBrush(const int32 BrushIndex)
 {
 	if (CurrentBrush != LandscapeBrushSets[CurrentBrushSetIndex].Brushes[BrushIndex])
 	{
@@ -2421,7 +2478,7 @@ const TArray<TSharedRef<FLandscapeTargetListInfo>>& FEdModeLandscape::GetTargetL
 	return LandscapeTargetList;
 }
 
-const TArray<FLandscapeListInfo>& FEdModeLandscape::GetLandscapeList()
+const TArray<FLandscapeListInfo>& FEdModeLandscape::GetLandscapeList() const
 {
 	return LandscapeList;
 }
@@ -2560,15 +2617,15 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 		{
 			// no landscape, switch to "new landscape" tool
 			SetLandscapeInfo(nullptr);
-			SetCurrentToolMode("ToolMode_Manage", false);
-			SetCurrentTool("NewLandscape");
+			SetCurrentToolMode(UE::Landscape::Editor::Private::Mode::Manage, /*bRestoreCurrentTool =*/false);
+			SetCurrentTool(UE::Landscape::Editor::Private::Tool::NewLandscape);
 		}
 	}
 
 	if (!CanEditCurrentTarget())
 	{
-		SetCurrentToolMode("ToolMode_Manage", false);
-		SetCurrentTool("NewLandscape");
+		SetCurrentToolMode(UE::Landscape::Editor::Private::Mode::Manage, /*bRestoreCurrentTool =*/false);
+		SetCurrentTool(UE::Landscape::Editor::Private::Tool::NewLandscape);
 	}
 
 	return CurrentIndex;
@@ -2597,7 +2654,7 @@ void FEdModeLandscape::SetTargetLandscape(const TWeakObjectPtr<ULandscapeInfo>& 
 
 	SetLandscapeInfo(InLandscapeInfo.Get());
 	// force a Leave and Enter the current tool, in case it has something about the current landscape cached
-	SetCurrentTool(CurrentToolIndex);
+	SetCurrentTool(LastActiveToolName);
 	if (UISettings->CurrentGizmoActor.IsValid())
 	{
 		UISettings->CurrentGizmoActor->SetTargetLandscape(CurrentToolTarget.LandscapeInfo.Get());
@@ -3100,8 +3157,8 @@ void FEdModeLandscape::HandleLevelsChanged()
 	// if a landscape is added somehow then switch to sculpt
 	if (!bHadLandscape && CanEditCurrentTarget())
 	{
-		SetCurrentTool("Select");
-		SetCurrentTool("Sculpt");
+		SetCurrentTool(UE::Landscape::Editor::Private::Tool::Select);
+		SetCurrentTool(UE::Landscape::Editor::Private::Tool::Sculpt);
 	}
 }
 
@@ -3245,7 +3302,7 @@ bool FEdModeLandscape::Select(AActor* InActor, bool bInSelected)
 				// If we were in "New Landscape" mode and we select a landscape then switch to editing mode
 				if (NewLandscapePreviewMode != ENewLandscapePreviewMode::None)
 				{
-					SetCurrentTool("Sculpt");
+					SetCurrentTool(UE::Landscape::Editor::Private::Tool::Sculpt);
 				}
 			}
 		}
@@ -4040,6 +4097,11 @@ ALandscape* FEdModeLandscape::ChangeComponentSetting(int32 NumComponentsX, int32
 	return NewLandscape;
 }
 
+FLandscapeToolMode* FEdModeLandscape::FindLandscapeToolMode(const FName& InToolModeName)
+{
+	return Algo::FindBy(LandscapeToolModes, InToolModeName, &FLandscapeToolMode::ToolModeName);
+}
+
 ELandscapeEditingState FEdModeLandscape::GetEditingState() const
 {
 	UWorld* World = GetWorld();
@@ -4067,6 +4129,69 @@ ELandscapeEditingState FEdModeLandscape::GetEditingState() const
 	}
 
 	return ELandscapeEditingState::Enabled;
+}
+
+bool FEdModeLandscape::IsEditingEnabled() const
+{
+	return GetEditingState() == ELandscapeEditingState::Enabled;
+}
+
+bool FEdModeLandscape::IsModeEnabled(FName ModeName) const
+{
+	// Manage is the only mode enabled if we have no landscape
+	return ((ModeName == UE::Landscape::Editor::Private::Mode::Manage)
+		|| (GetLandscapeList().Num() > 0 && CanEditCurrentTarget()));
+}
+
+bool FEdModeLandscape::IsModeActive(FName ModeName) const
+{
+	return CurrentToolMode ? (CurrentToolMode->ToolModeName == ModeName) : false;
+}
+
+bool FEdModeLandscape::IsToolEnabled(FName ToolName) const
+{
+	// When using World Partition:
+	// MoveToLevel isn't supported because we don't support Proxies in different levels.
+	// Resize isn't supported and instead should be done via a user provided Commandlet.
+	if (IsGridBased() &&
+		(ToolName == UE::Landscape::Editor::Private::Tool::MoveToLevel || ToolName == UE::Landscape::Editor::Private::Tool::ResizeLandscape))
+	{
+		return false;
+	}
+
+	// NewLandscape is always available.
+	if (ToolName == UE::Landscape::Editor::Private::Tool::NewLandscape)
+	{
+		return true;
+	}
+
+	// Other tools are available if there is an existing landscape.
+	if (GetLandscapeList().Num() > 0)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+bool FEdModeLandscape::IsToolActive(FName ToolName) const
+{
+	return CurrentTool ? (CurrentTool->GetToolName() == ToolName) : false;
+}
+
+bool FEdModeLandscape::IsBrushSetEnabled(FName BrushSetName) const
+{
+	return (IsEditingEnabled() && CurrentTool && CurrentTool->ValidBrushes.Contains(BrushSetName));
+}
+
+bool FEdModeLandscape::IsBrushSetActive(FName BrushSetName) const
+{
+	return (LandscapeBrushSets.IsValidIndex(CurrentBrushSetIndex) && (LandscapeBrushSets[CurrentBrushSetIndex].BrushSetName == BrushSetName));
+}
+
+bool FEdModeLandscape::IsBrushActive(FName BrushName) const
+{
+	return CurrentBrush ? (CurrentBrush->GetBrushName() == BrushName) : false;
 }
 
 int32 FEdModeLandscape::GetLayerCount() const
@@ -4097,14 +4222,14 @@ void FEdModeLandscape::ToggleSplinesTool(const ULandscapeEditLayerBase* InEditLa
 	}
  
 	// Enters spline mode or toggles to the last active landscape edit mode (LastActive defaults to Sculpt mode/tool)
-	if (InEditLayer->IsA<ULandscapeEditLayerSplines>() && CurrentTool && CurrentTool->GetToolName() != FName("Splines"))
+	if (InEditLayer->IsA<ULandscapeEditLayerSplines>() && !IsToolActive(UE::Landscape::Editor::Private::Tool::Splines))
 	{
-		SetCurrentToolMode("ToolMode_Manage", false);
-		SetCurrentTool(FName("Splines"));
+		SetCurrentToolMode(UE::Landscape::Editor::Private::Mode::Manage, /*bRestoreCurrentTool =*/false);
+		SetCurrentTool(UE::Landscape::Editor::Private::Tool::Splines);
 	}
 	else
 	{
-		SetCurrentToolMode(LastActiveToolModeName, false);
+		SetCurrentToolMode(LastActiveToolModeName, /*bRestoreCurrentTool =*/false);
 		SetCurrentTool(LastActiveToolName);
 	}
 
@@ -4388,7 +4513,7 @@ void FEdModeLandscape::OnLevelActorRemoved(AActor* InActor)
 	}
 }
 
-bool LandscapeEditorUtils::SetHeightmapData(ALandscapeProxy* Landscape, const TArray<uint16>& Data)
+bool UE::Landscape::Editor::SetHeightmapData(ALandscapeProxy* Landscape, const TArray<uint16>& Data)
 {
 	FIntRect ComponentsRect = Landscape->GetBoundingRect() + Landscape->GetSectionBase();
 
@@ -4402,7 +4527,7 @@ bool LandscapeEditorUtils::SetHeightmapData(ALandscapeProxy* Landscape, const TA
 	return false;
 }
 
-bool LandscapeEditorUtils::SetWeightmapData(ALandscapeProxy* Landscape, ULandscapeLayerInfoObject* LayerObject, const TArray<uint8>& Data)
+bool UE::Landscape::Editor::SetWeightmapData(ALandscapeProxy* Landscape, ULandscapeLayerInfoObject* LayerObject, const TArray<uint8>& Data)
 {
 	FIntRect ComponentsRect = Landscape->GetBoundingRect() + Landscape->GetSectionBase();
 
@@ -4433,6 +4558,37 @@ void FEdModeLandscape::FInputProcessor::StopTrackingInput()
 
 bool FEdModeLandscape::FInputProcessor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
+	FEdModeLandscape* LandscapeEditMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape);
+	if (LandscapeEditMode == nullptr)
+	{
+		return false;
+	}
+
+	const FKey Key = InKeyEvent.GetKey();
+
+	// Handle some special keys here, those that we want to process even outside the viewport. Only do this when no tool is currently active. When a tool is active, it's assumed that
+	//  the viewport-specific code will process its inputs. Therefore, the same keys are also processed in FEdModeLandscape::InputKey, for the case where a tool is active
+	if ((LandscapeEditMode->CurrentTool == nullptr) || !LandscapeEditMode->CurrentTool->IsToolActive())
+	{
+		// Handle the Escape pressed event in order to exit the current tool
+		if (Key == EKeys::Escape)
+		{
+			if (!LandscapeEditMode->IsToolActive(UE::Landscape::Editor::Private::Tool::NoTool))
+			{
+				LandscapeEditMode->SetCurrentTool(UE::Landscape::Editor::Private::Tool::NoTool);
+				return true;
+			}
+		}
+
+		// Handle the switch to next/previous tool 
+		if ((Key == EKeys::Comma) || (Key == EKeys::Period))
+		{
+			const ENeighborToolDirection Direction = (Key == EKeys::Comma) ? ENeighborToolDirection::Previous : ENeighborToolDirection::Next;
+			LandscapeEditMode->ActivateNeighboringTool(Direction);
+			return true;
+		}
+	}
+
 	bIsShiftDown = SlateApp.GetModifierKeys().IsShiftDown();
 	bIsCtrlDown = SlateApp.GetModifierKeys().IsControlDown();
 	// return false, as we don't want to disturb the input handling, we just want to track whether the modifier keys are pressed at the application level

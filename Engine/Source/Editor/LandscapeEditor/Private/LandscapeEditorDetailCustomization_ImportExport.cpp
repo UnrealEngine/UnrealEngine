@@ -53,7 +53,7 @@ TSharedRef<IDetailCustomization> FLandscapeEditorDetailCustomization_ImportExpor
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FLandscapeEditorDetailCustomization_ImportExport::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	if (!IsToolActive("ImportExport"))
+	if (!IsToolActive(UE::Landscape::Editor::Private::Tool::ImportExport))
 	{
 		return;
 	}
@@ -504,7 +504,7 @@ FReply FLandscapeEditorDetailCustomization_ImportExport::OnBrowseFilenameButtonC
 	const FString DialogType = bIsImporting ? LandscapeEditorModule.GetHeightmapImportDialogTypeString() : LandscapeEditorModule.GetHeightmapExportDialogTypeString();
 	const FString DialogTitle = bIsImporting ? LOCTEXT("ImportHeightmap", "Import Heightmap").ToString() : LOCTEXT("ExportHeightmap", "Export Heightmap").ToString();
 
-	TOptional<FString> OptionalFilename = LandscapeEditorUtils::GetImportExportFilename(DialogTitle, LandscapeEdMode->UISettings->LastImportPath, DialogType, bIsImporting);
+	TOptional<FString> OptionalFilename = UE::Landscape::Editor::Private::GetImportExportFilename(DialogTitle, LandscapeEdMode->UISettings->LastImportPath, DialogType, bIsImporting);
 	// If the user canceled the dialog (Filename is empty), don't clear the path
 	if (OptionalFilename.IsSet() && !OptionalFilename->IsEmpty())
 	{

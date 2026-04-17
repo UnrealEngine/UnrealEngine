@@ -30,7 +30,7 @@ TSharedRef<IDetailCustomization> FLandscapeEditorDetailCustomization_ResizeLands
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void FLandscapeEditorDetailCustomization_ResizeLandscape::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	if (!IsToolActive("ResizeLandscape"))
+	if (!IsToolActive(UE::Landscape::Editor::Private::Tool::ResizeLandscape))
 	{
 		return;
 	}

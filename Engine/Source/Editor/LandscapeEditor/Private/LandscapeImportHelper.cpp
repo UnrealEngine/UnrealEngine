@@ -7,7 +7,7 @@
 #include "Modules/ModuleManager.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
-#include "LandscapeEditorUtils.h"
+#include "LandscapeEditorPrivate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeImportHelper)
 
@@ -435,7 +435,7 @@ void FLandscapeImportHelper::ChooseBestComponentSizeForImport(int32 Width, int32
 	bool bValidQuadsPerSectionParam = false;
 	check(Width > 0 && Height > 0);
 		
-	const int32 MaxComponents = LandscapeEditorUtils::GetMaxSizeInComponents();
+	const int32 MaxComponents = UE::Landscape::Editor::Private::GetMaxSizeInComponents();
 	bool bFoundMatch = false;
 	// Try to find a section size and number of sections that exactly matches the dimensions of the heightfield
 	for (int32 SectionSizesIdx = UE_ARRAY_COUNT(FLandscapeConfig::SubsectionSizeQuadsValues) - 1; SectionSizesIdx >= 0; SectionSizesIdx--)

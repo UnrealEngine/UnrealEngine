@@ -40,17 +40,17 @@ bool FLandscapeEditorStructCustomization_FLandscapeImportLayer::IsImporting()
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-	if (IsToolActive("ImportExport"))
-	{
-		return LandscapeEdMode->ImportExportMode == EImportExportMode::Import;
-	}
+		if (IsToolActive(UE::Landscape::Editor::Private::Tool::ImportExport))
+		{
+			return LandscapeEdMode->ImportExportMode == EImportExportMode::Import;
+		}
 
-		if (IsToolActive("NewLandscape"))
+		if (IsToolActive(UE::Landscape::Editor::Private::Tool::NewLandscape))
 		{
 			if (LandscapeEdMode->NewLandscapePreviewMode == ENewLandscapePreviewMode::ImportLandscape)
 			{
-	return true;
-}
+				return true;
+			}
 		}
 	}
 
@@ -336,7 +336,7 @@ FReply FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnLayerFilenam
 	const FString DialogTypeString = bIsImporting  ? LandscapeEditorModule.GetWeightmapImportDialogTypeString() : LandscapeEditorModule.GetWeightmapExportDialogTypeString();
 	const FString DialogTitle = bIsImporting ? LOCTEXT("ImportLayer", "Import Layer").ToString() : LOCTEXT("ExportLayer", "Export Layer").ToString();
 
-	TOptional<FString> OptionalExportImportPath = LandscapeEditorUtils::GetImportExportFilename(DialogTitle, LandscapeEdMode->UISettings->LastImportPath, DialogTypeString, bIsImporting);
+	TOptional<FString> OptionalExportImportPath = UE::Landscape::Editor::Private::GetImportExportFilename(DialogTitle, LandscapeEdMode->UISettings->LastImportPath, DialogTypeString, bIsImporting);
 	// If the user canceled the dialog (Filename is empty), don't clear the path
 	if (OptionalExportImportPath.IsSet() && !OptionalExportImportPath->IsEmpty())
 	{
@@ -363,12 +363,12 @@ bool FLandscapeEditorStructCustomization_FLandscapeImportLayer::ShouldFilterLaye
 
 EVisibility FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerSelectionVisibility()
 {
-	return IsToolActive("ImportExport") ? EVisibility::Visible : EVisibility::Collapsed;
+	return IsToolActive(UE::Landscape::Editor::Private::Tool::ImportExport) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerCreateVisibility(TSharedRef<IPropertyHandle> PropertyHandle_LayerInfo)
 {
-	if (IsToolActive("ImportExport"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::ImportExport))
 	{
 		return EVisibility::Collapsed;
 	}
@@ -428,17 +428,17 @@ FReply FLandscapeEditorStructCustomization_FLandscapeImportLayer::OnImportLayerC
 
 EVisibility FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetLayerInfoAssignVisibility()
 {
-	return IsToolActive("ImportExport") ? EVisibility::Collapsed : EVisibility::Visible;
+	return IsToolActive(UE::Landscape::Editor::Private::Tool::ImportExport) ? EVisibility::Collapsed : EVisibility::Visible;
 }
 
 EVisibility FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetImportLayerVisibility()
 {
-	if (IsToolActive("ImportExport"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::ImportExport))
 	{
 		return EVisibility::Visible;
 	}
 
-	if (IsToolActive("NewLandscape"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::NewLandscape))
 	{
 		FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 		if (LandscapeEdMode != nullptr)
@@ -514,7 +514,7 @@ FText FLandscapeEditorStructCustomization_FLandscapeImportLayer::GetErrorText(TS
 
 bool FLandscapeEditorStructCustomization_FLandscapeImportLayer::IsImportLayerSelected(TSharedRef<IPropertyHandle> PropertyHandle_Selected, TSharedRef<IPropertyHandle> PropertyHandle_LayerInfo)
 {
-	if (IsToolActive("ImportExport"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::ImportExport))
 	{
 		// Need a valid layer info to import/export
 		if (!IsValidLayerInfo(PropertyHandle_LayerInfo))

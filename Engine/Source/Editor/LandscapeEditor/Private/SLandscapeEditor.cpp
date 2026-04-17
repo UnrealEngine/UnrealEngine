@@ -112,59 +112,60 @@ FReply SLandscapeAssetThumbnail::OnMouseButtonDoubleClick(const FGeometry& InMyG
 
 void FLandscapeToolKit::Init(const TSharedPtr<IToolkitHost>& InitToolkitHost)
 {
-	auto NameToCommandMap = FLandscapeEditorCommands::Get().NameToCommandMap;
+	TMap<FName, TSharedPtr<FUICommandInfo>> NameToCommandMap = FLandscapeEditorCommands::Get().NameToCommandMap;
 
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	TSharedRef<FUICommandList> CommandList = LandscapeEdMode->GetUICommandList();
 
 #define MAP_MODE(ModeName) CommandList->MapAction(NameToCommandMap.FindChecked(ModeName), FUIAction(FExecuteAction::CreateSP(this, &FLandscapeToolKit::OnChangeMode, FName(ModeName)), FCanExecuteAction::CreateSP(this, &FLandscapeToolKit::IsModeEnabled, FName(ModeName)), FIsActionChecked::CreateSP(this, &FLandscapeToolKit::IsModeActive, FName(ModeName))));
-	MAP_MODE("ToolMode_Manage");
-	MAP_MODE("ToolMode_Sculpt");
-	MAP_MODE("ToolMode_Paint");
+	MAP_MODE(UE::Landscape::Editor::Private::Mode::Manage);
+	MAP_MODE(UE::Landscape::Editor::Private::Mode::Sculpt);
+	MAP_MODE(UE::Landscape::Editor::Private::Mode::Paint);
 #undef MAP_MODE
 
-#define MAP_TOOL(ToolName) CommandList->MapAction(NameToCommandMap.FindChecked("Tool_" ToolName), FUIAction(FExecuteAction::CreateSP(this, &FLandscapeToolKit::OnChangeTool, FName(ToolName)), FCanExecuteAction::CreateSP(this, &FLandscapeToolKit::IsToolEnabled, FName(ToolName)), FIsActionChecked::CreateSP(this, &FLandscapeToolKit::IsToolActive, FName(ToolName))));
-	MAP_TOOL("NewLandscape");
-	MAP_TOOL("ResizeLandscape");
-	MAP_TOOL("ImportExport");
+#define MAP_TOOL(ToolName) CommandList->MapAction(NameToCommandMap.FindChecked(*(TEXT("Tool_") + ToolName.ToString())), FUIAction(FExecuteAction::CreateSP(this, &FLandscapeToolKit::OnChangeTool, FName(ToolName)), FCanExecuteAction::CreateSP(this, &FLandscapeToolKit::IsToolEnabled, FName(ToolName)), FIsActionChecked::CreateSP(this, &FLandscapeToolKit::IsToolActive, FName(ToolName))));
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::NoTool);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::NewLandscape);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::ResizeLandscape);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::ImportExport);
 
-	MAP_TOOL("Sculpt");
-	MAP_TOOL("Erase");
-	MAP_TOOL("Paint");
-	MAP_TOOL("Smooth");
-	MAP_TOOL("Flatten");
-	MAP_TOOL("Ramp");
-	MAP_TOOL("Erosion");
-	MAP_TOOL("HydraErosion");
-	MAP_TOOL("Noise");
-	MAP_TOOL("Visibility");
-	MAP_TOOL("BlueprintBrush");
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Sculpt);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Erase);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Paint);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Smooth);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Flatten);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Ramp);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Erosion);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::HydraErosion);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Noise);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Visibility);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::BlueprintBrush);
 
-	MAP_TOOL("Select");
-	MAP_TOOL("AddComponent");
-	MAP_TOOL("DeleteComponent");
-	MAP_TOOL("MoveToLevel");
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Select);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::AddComponent);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::DeleteComponent);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::MoveToLevel);
 
-	MAP_TOOL("Mask");
-	MAP_TOOL("CopyPaste");
-	MAP_TOOL("Mirror");
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Mask);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::CopyPaste);
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Mirror);
 
-	MAP_TOOL("Splines");
+	MAP_TOOL(UE::Landscape::Editor::Private::Tool::Splines);
 #undef MAP_TOOL
 
 #define MAP_BRUSH_SET(BrushSetName) CommandList->MapAction(NameToCommandMap.FindChecked(BrushSetName), FUIAction(FExecuteAction::CreateSP(this, &FLandscapeToolKit::OnChangeBrushSet, FName(BrushSetName)), FCanExecuteAction::CreateSP(this, &FLandscapeToolKit::IsBrushSetEnabled, FName(BrushSetName)), FIsActionChecked::CreateSP(this, &FLandscapeToolKit::IsBrushSetActive, FName(BrushSetName))));
-	MAP_BRUSH_SET("BrushSet_Circle");
-	MAP_BRUSH_SET("BrushSet_Alpha");
-	MAP_BRUSH_SET("BrushSet_Pattern");
-	MAP_BRUSH_SET("BrushSet_Component");
-	MAP_BRUSH_SET("BrushSet_Gizmo");
+	MAP_BRUSH_SET(UE::Landscape::Editor::Private::Brush::Circle);
+	MAP_BRUSH_SET(UE::Landscape::Editor::Private::Brush::Alpha);
+	MAP_BRUSH_SET(UE::Landscape::Editor::Private::Brush::Pattern);
+	MAP_BRUSH_SET(UE::Landscape::Editor::Private::Brush::Component);
+	MAP_BRUSH_SET(UE::Landscape::Editor::Private::Brush::Gizmo);
 #undef MAP_BRUSH_SET
 
 #define MAP_BRUSH(BrushName) CommandList->MapAction(NameToCommandMap.FindChecked(BrushName), FUIAction(FExecuteAction::CreateSP(this, &FLandscapeToolKit::OnChangeBrush, FName(BrushName)), FCanExecuteAction(), FIsActionChecked::CreateSP(this, &FLandscapeToolKit::IsBrushActive, FName(BrushName))));
-	MAP_BRUSH("Circle_Smooth");
-	MAP_BRUSH("Circle_Linear");
-	MAP_BRUSH("Circle_Spherical");
-	MAP_BRUSH("Circle_Tip");
+	MAP_BRUSH(UE::Landscape::Editor::Private::Falloff::Smooth);
+	MAP_BRUSH(UE::Landscape::Editor::Private::Falloff::Linear);
+	MAP_BRUSH(UE::Landscape::Editor::Private::Falloff::Spherical);
+	MAP_BRUSH(UE::Landscape::Editor::Private::Falloff::Tip);
 #undef MAP_BRUSH
 
 	LandscapeEditorWidgets = SNew(SLandscapeEditor, SharedThis(this));
@@ -193,7 +194,7 @@ TSharedPtr<SWidget> FLandscapeToolKit::GetInlineContent() const
 	return LandscapeEditorWidgets;
 }
 
-const TArray<FName> FLandscapeToolKit::PaletteNames = { LandscapeEditorNames::Manage, LandscapeEditorNames::Sculpt, LandscapeEditorNames::Paint };
+const TArray<FName> FLandscapeToolKit::PaletteNames = { UE::Landscape::Editor::Private::Mode::Manage, UE::Landscape::Editor::Private::Mode::Sculpt, UE::Landscape::Editor::Private::Mode::Paint };
 
 void FLandscapeToolKit::GetToolPaletteNames(TArray<FName>& InPaletteName) const
 {
@@ -203,15 +204,15 @@ void FLandscapeToolKit::GetToolPaletteNames(TArray<FName>& InPaletteName) const
 FText FLandscapeToolKit::GetToolPaletteDisplayName(FName PaletteName) const
 {
 
-	if (PaletteName == LandscapeEditorNames::Manage)
+	if (PaletteName == UE::Landscape::Editor::Private::Mode::Manage)
 	{
 		return LOCTEXT("Mode.Manage", "Manage");
 	}
-	else if (PaletteName == LandscapeEditorNames::Sculpt)
+	else if (PaletteName == UE::Landscape::Editor::Private::Mode::Sculpt)
 	{
 		return LOCTEXT("Mode.Sculpt", "Sculpt");
 	}
-	else if (PaletteName == LandscapeEditorNames::Paint)
+	else if (PaletteName == UE::Landscape::Editor::Private::Mode::Paint)
 	{
 		return LOCTEXT("Mode.Paint",  "Paint");
 	}
@@ -221,71 +222,47 @@ FText FLandscapeToolKit::GetToolPaletteDisplayName(FName PaletteName) const
 
 void FLandscapeToolKit::BuildToolPalette(FName PaletteName, class FToolBarBuilder& ToolBarBuilder)
 {
-	auto Commands = FLandscapeEditorCommands::Get();
+	FLandscapeEditorCommands& Commands = FLandscapeEditorCommands::Get();
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	check(LandscapeEdMode != nullptr);
 	const ULandscapeSettings* Settings = GetDefault<ULandscapeSettings>();
+	check(Settings != nullptr);
+	const FLandscapeToolMode* LandscapeToolMode = LandscapeEdMode->FindLandscapeToolMode(PaletteName);
+	check(LandscapeToolMode != nullptr);
 
-	if (PaletteName == LandscapeEditorNames::Manage)
+	// Add a button for each tool using the order declared in FLandscapeToolMode, because the "toggle to next/previous tool" command needs them in the same order :
+	for (const FName& ToolName : LandscapeToolMode->ValidTools)
 	{
-		ToolBarBuilder.BeginSection("Manage");
+		// To be considered "effective", a tool needs to be anything but the "NoTool" mode
+		bool bIsValidTool = (ToolName != UE::Landscape::Editor::Private::Tool::NoTool);
 
-		ToolBarBuilder.AddToolBarButton(Commands.NewLandscape);
-		ToolBarBuilder.AddToolBarButton(Commands.ImportExportTool);
-		ToolBarBuilder.AddToolBarButton(Commands.SelectComponentTool);
-		ToolBarBuilder.AddToolBarButton(Commands.AddComponentTool);
-		ToolBarBuilder.AddToolBarButton(Commands.DeleteComponentTool);
-		ToolBarBuilder.AddToolBarButton(Commands.MoveToLevelTool);
-		ToolBarBuilder.AddToolBarButton(Commands.ResizeLandscape);
-		ToolBarBuilder.AddToolBarButton(Commands.SplineTool);
-		if (Settings->AreBlueprintToolsAllowed())
+		// Make an exception for BP brush, which is is conditional to a settings : 
+		if (ToolName == UE::Landscape::Editor::Private::Tool::BlueprintBrush)
 		{
-			ToolBarBuilder.AddToolBarButton(Commands.BlueprintBrushTool);
+			bIsValidTool &= Settings->AreBlueprintToolsAllowed();
+		}
+
+		if (bIsValidTool)
+		{
+			TSharedPtr<FUICommandInfo> ToolCommand = Commands.NameToCommandMap.FindChecked(*(TEXT("Tool_") + ToolName.ToString()));
+			ToolBarBuilder.AddToolBarButton(ToolCommand);
 		}
 	}
-
-	else if (PaletteName == LandscapeEditorNames::Sculpt)
-	{
-
-		ToolBarBuilder.AddToolBarButton(Commands.SculptTool);
-		ToolBarBuilder.AddToolBarButton(Commands.EraseTool);
-		ToolBarBuilder.AddToolBarButton(Commands.SmoothTool);
-		ToolBarBuilder.AddToolBarButton(Commands.FlattenTool);
-		ToolBarBuilder.AddToolBarButton(Commands.RampTool);
-		ToolBarBuilder.AddToolBarButton(Commands.ErosionTool);
-		ToolBarBuilder.AddToolBarButton(Commands.HydroErosionTool);
-		ToolBarBuilder.AddToolBarButton(Commands.NoiseTool);
-		ToolBarBuilder.AddToolBarButton(Commands.VisibilityTool);
-
-		ToolBarBuilder.AddToolBarButton(Commands.MirrorTool);
-		ToolBarBuilder.AddToolBarButton(Commands.RegionCopyPasteTool);
-
-		ToolBarBuilder.AddToolBarButton(Commands.RegionSelectTool);
-	}
-
-	else if (PaletteName == LandscapeEditorNames::Paint)
-	{
-		ToolBarBuilder.AddToolBarButton(Commands.PaintTool);
-		ToolBarBuilder.AddToolBarButton(Commands.SmoothTool);
-		ToolBarBuilder.AddToolBarButton(Commands.FlattenTool);
-		ToolBarBuilder.AddToolBarButton(Commands.NoiseTool);
-		ToolBarBuilder.AddToolBarButton(Commands.RegionSelectTool);
-	}
-
 }
 
 void FLandscapeToolKit::OnToolPaletteChanged(FName PaletteName)
 {
-	if (PaletteName == LandscapeEditorNames::Manage && !IsModeActive(LandscapeEditorNames::Manage ))
+	if (PaletteName == UE::Landscape::Editor::Private::Mode::Manage && !IsModeActive(UE::Landscape::Editor::Private::Mode::Manage ))
 	{
-		OnChangeMode(LandscapeEditorNames::Manage);
+		OnChangeMode(UE::Landscape::Editor::Private::Mode::Manage);
 	}
-	else if (PaletteName == LandscapeEditorNames::Sculpt && !IsModeActive(LandscapeEditorNames::Sculpt ))
+	else if (PaletteName == UE::Landscape::Editor::Private::Mode::Sculpt && !IsModeActive(UE::Landscape::Editor::Private::Mode::Sculpt ))
 	{
-		OnChangeMode(LandscapeEditorNames::Sculpt); 
+		OnChangeMode(UE::Landscape::Editor::Private::Mode::Sculpt); 
 	}
-	else if (PaletteName == LandscapeEditorNames::Paint  && !IsModeActive(LandscapeEditorNames::Paint ))
+	else if (PaletteName == UE::Landscape::Editor::Private::Mode::Paint  && !IsModeActive(UE::Landscape::Editor::Private::Mode::Paint ))
 	{
-		OnChangeMode(LandscapeEditorNames::Paint); 
+		OnChangeMode(UE::Landscape::Editor::Private::Mode::Paint); 
 	}
 }
 
@@ -349,8 +326,7 @@ void FLandscapeToolKit::RefreshInspectedObjectsDetailPanel()
 
 void FLandscapeToolKit::OnChangeMode(FName ModeName)
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
 		LandscapeEdMode->SetCurrentToolMode(ModeName);
 	}
@@ -358,14 +334,9 @@ void FLandscapeToolKit::OnChangeMode(FName ModeName)
 
 bool FLandscapeToolKit::IsModeEnabled(FName ModeName) const
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		// Manage is the only mode enabled if we have no landscape
-		if (ModeName == LandscapeEditorNames::Manage || (LandscapeEdMode->GetLandscapeList().Num() > 0 && LandscapeEdMode->CanEditCurrentTarget()))
-		{
-			return true;
-		}
+		return LandscapeEdMode->IsModeEnabled(ModeName);
 	}
 
 	return false;
@@ -373,10 +344,9 @@ bool FLandscapeToolKit::IsModeEnabled(FName ModeName) const
 
 bool FLandscapeToolKit::IsModeActive(FName ModeName) const
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode && LandscapeEdMode->CurrentToolMode)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		return LandscapeEdMode->CurrentToolMode->ToolModeName == ModeName;
+		return LandscapeEdMode->IsModeActive(ModeName);
 	}
 
 	return false;
@@ -384,8 +354,7 @@ bool FLandscapeToolKit::IsModeActive(FName ModeName) const
 
 void FLandscapeToolKit::OnChangeTool(FName ToolName)
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != nullptr)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
 		LandscapeEdMode->SetCurrentTool(ToolName);
 	}
@@ -393,29 +362,9 @@ void FLandscapeToolKit::OnChangeTool(FName ToolName)
 
 bool FLandscapeToolKit::IsToolEnabled(FName ToolName) const
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != nullptr)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		// When using World Partition:
-		// MoveToLevel isn't supported because we don't support Proxies in different levels.
-		// Resize isn't supported and instead should be done via a user provided Commandlet.
-		if (LandscapeEdMode->IsGridBased() &&
-			(ToolName == "MoveToLevel" || ToolName == "ResizeLandscape"))
-		{
-			return false;
-		}
-
-		// NewLandscape is always available.
-		if (ToolName == "NewLandscape")
-		{
-			return true;
-		}
-
-		// Other tools are available if there is an existing landscape.
-		if (LandscapeEdMode->GetLandscapeList().Num() > 0)
-		{
-			return true;
-		}
+		return LandscapeEdMode->IsToolEnabled(ToolName);
 	}
 
 	return false;
@@ -423,11 +372,9 @@ bool FLandscapeToolKit::IsToolEnabled(FName ToolName) const
 
 bool FLandscapeToolKit::IsToolActive(FName ToolName) const
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != nullptr && LandscapeEdMode->CurrentTool != nullptr)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-		return CurrentToolName == ToolName;
+		return LandscapeEdMode->IsToolActive(ToolName);
 	}
 
 	return false;
@@ -435,8 +382,7 @@ bool FLandscapeToolKit::IsToolActive(FName ToolName) const
 
 void FLandscapeToolKit::OnChangeBrushSet(FName BrushSetName)
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != nullptr)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
 		LandscapeEdMode->SetCurrentBrushSet(BrushSetName);
 	}
@@ -444,12 +390,9 @@ void FLandscapeToolKit::OnChangeBrushSet(FName BrushSetName)
 
 bool FLandscapeToolKit::IsBrushSetEnabled(FName BrushSetName) const
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode 
-		&& LandscapeEdMode->IsEditingEnabled()
-		&& LandscapeEdMode->CurrentTool )
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		return LandscapeEdMode->CurrentTool->ValidBrushes.Contains(BrushSetName);
+		return LandscapeEdMode->IsBrushSetEnabled(BrushSetName);
 	}
 
 	return false;
@@ -457,11 +400,9 @@ bool FLandscapeToolKit::IsBrushSetEnabled(FName BrushSetName) const
 
 bool FLandscapeToolKit::IsBrushSetActive(FName BrushSetName) const
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode && LandscapeEdMode->LandscapeBrushSets.IsValidIndex(LandscapeEdMode->CurrentBrushSetIndex))
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		const FName CurrentBrushSetName = LandscapeEdMode->LandscapeBrushSets[LandscapeEdMode->CurrentBrushSetIndex].BrushSetName;
-		return CurrentBrushSetName == BrushSetName;
+		return LandscapeEdMode->IsBrushSetActive(BrushSetName);
 	}
 
 	return false;
@@ -469,8 +410,7 @@ bool FLandscapeToolKit::IsBrushSetActive(FName BrushSetName) const
 
 void FLandscapeToolKit::OnChangeBrush(FName BrushName)
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != nullptr)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
 		LandscapeEdMode->SetCurrentBrush(BrushName);
 	}
@@ -478,11 +418,9 @@ void FLandscapeToolKit::OnChangeBrush(FName BrushName)
 
 bool FLandscapeToolKit::IsBrushActive(FName BrushName) const
 {
-	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode && LandscapeEdMode->CurrentBrush)
+	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
-		const FName CurrentBrushName = LandscapeEdMode->CurrentBrush->GetBrushName();
-		return CurrentBrushName == BrushName;
+		return LandscapeEdMode->IsBrushActive(BrushName);
 	}
 
 	return false;
@@ -676,8 +614,7 @@ bool FLandscapeToolKit::GetIsPropertyVisibleFromProperty(const FProperty& Proper
 	if (LandscapeEdMode != nullptr && LandscapeEdMode->CurrentTool != nullptr)
 	{
 	    // Hide all properties if the current target can't be edited. Except in New Landscape tool
-		if (LandscapeEdMode->CurrentTool->GetToolName() != FName("NewLandscape") &&
-			!LandscapeEdMode->CanEditCurrentTarget())
+		if (!LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::NewLandscape) && !LandscapeEdMode->CanEditCurrentTarget())
 		{
 			return false;
 		}
@@ -742,9 +679,7 @@ bool FLandscapeToolKit::GetIsPropertyVisibleFromProperty(const FProperty& Proper
 		}
 		if (Property.HasMetaData("ShowForBlueprintBrushTool"))
 		{
-			const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-
-			if (CurrentToolName != TEXT("BlueprintBrush"))
+			if (!LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::BlueprintBrush))
 			{
 				return false;
 			}

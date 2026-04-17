@@ -1719,7 +1719,7 @@ public:
 
 	void OnUndo()
 	{
-		if (EdMode && EdMode->CurrentToolMode && EdMode->CurrentToolMode->CurrentToolName == "Splines" && SplineSelection)
+		if (EdMode && EdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Splines) && SplineSelection)
 		{
 			SplineSelection->UpdatePropertiesWindows();
 		}

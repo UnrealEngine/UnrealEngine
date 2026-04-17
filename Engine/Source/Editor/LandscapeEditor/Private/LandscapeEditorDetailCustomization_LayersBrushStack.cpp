@@ -46,7 +46,7 @@ void FLandscapeEditorDetailCustomization_LayersBrushStack::CustomizeDetails(IDet
 	if (LandscapeEdMode
 		&& LandscapeEdMode->GetLandscape()
 		&& (LandscapeEdMode->CurrentToolMode != nullptr)
-		&& (FName(LandscapeEdMode->CurrentTool->GetToolName()) != TEXT("Mask")))
+		&& !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Mask))
 	{
 		IDetailCategoryBuilder& LayerCategory = DetailBuilder.EditCategory(FName("Edit Layer Blueprint Brushes"));
 
@@ -425,18 +425,14 @@ void FLandscapeEditorCustomNodeBuilder_LayersBrushStack::OnBrushSelectionChanged
 	{
 		return;
 	}
-
-	const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-	const FName BlueprintBrushTool = TEXT("BlueprintBrush");
-	bool bSwitchTool = CurrentToolName != BlueprintBrushTool;
 	
 	ALandscapeBlueprintBrushBase* Brush = GetBrush(InBrushIndex);
 	if (Brush != nullptr)
 	{
 		FScopedTransaction Transaction(LOCTEXT("LandscapeBrushSelect", "Brush selection"));
-		if (bSwitchTool)
+		if (!LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::BlueprintBrush))
 		{
-			LandscapeEdMode->SetCurrentTool(BlueprintBrushTool);
+			LandscapeEdMode->SetCurrentTool(UE::Landscape::Editor::Private::Tool::BlueprintBrush);
 		}
 		GEditor->SelectNone(true, true);
 		GEditor->SelectActor(Brush, true, true);

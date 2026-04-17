@@ -288,12 +288,10 @@ bool FLandscapeEditorDetailCustomization_TargetLayers::ShouldShowTargetLayers()
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode && LandscapeEdMode->CurrentToolMode && LandscapeEdMode->CurrentTool)
 	{
-		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-
 		// Target layers are included unless the tool focuses specifically on edit layers or components
 		if (LandscapeEdMode->CurrentToolMode->SupportedTargetTypes != ELandscapeToolTargetTypeFlags::None
-			&& CurrentToolName != TEXT("BlueprintBrush")
-			&& CurrentToolName != TEXT("Mask"))
+			&& !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::BlueprintBrush)
+			&& !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::Mask))
 		{
 			return true;
 		}
@@ -308,10 +306,8 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetPaintingRestric
 
 	if (LandscapeEdMode && LandscapeEdMode->CurrentTool)
 	{
-		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-
 		// Tool target type "Invalid" means Weightmap with no valid paint layer, so technically, it is weightmap and we therefore choose to show PaintingRestriction : 
-		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && CurrentToolName != TEXT("BlueprintBrush"))
+		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::BlueprintBrush))
 			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid)
 			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility))
 		{
@@ -328,10 +324,8 @@ EVisibility FLandscapeEditorDetailCustomization_TargetLayers::GetWeightBlendedTa
 
 	if (LandscapeEdMode && LandscapeEdMode->CurrentTool)
 	{
-		const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-
 		// Tool target type "Invalid" means Weightmap with no valid paint layer, so technically, it is weightmap and we therefore choose to show WeightBlendedTargetLayerPaintMode : 
-		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && CurrentToolName != TEXT("BlueprintBrush"))
+		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap && !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::BlueprintBrush))
 			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid))
 		{
 			return EVisibility::Visible;
@@ -708,7 +702,7 @@ FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::HandleAutoFillTargetLayer
 		{
 			const FString TargetLayerAssetFilePath = LandscapeEdMode->GetTargetLayerAssetPackagePath();
 
-			if (const TOptional<FAssetData> AssetData = LandscapeEditorUtils::FindLandscapeTargetLayerInfoAsset(TargetInfo->LayerName, TargetLayerAssetFilePath);
+			if (const TOptional<FAssetData> AssetData = UE::Landscape::Editor::Private::FindLandscapeTargetLayerInfoAsset(TargetInfo->LayerName, TargetLayerAssetFilePath);
 				AssetData.IsSet())
 			{
 				OnTargetLayerSetObject(*AssetData, TargetInfo);
@@ -2104,7 +2098,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::OnHeightmapLayerContextMenu
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode)
 	{
-		LandscapeEdMode->SetCurrentTool("ImportExport");
+		LandscapeEdMode->SetCurrentTool(UE::Landscape::Editor::Private::Tool::ImportExport);
 	}
 }
 

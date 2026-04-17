@@ -1646,66 +1646,66 @@ public:
 void FEdModeLandscape::InitializeTool_Paint()
 {
 	TUniquePtr<FLandscapeToolSculpt> Tool_Sculpt = MakeUnique<FLandscapeToolSculpt>(this);
-	Tool_Sculpt->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Sculpt->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Sculpt->ValidBrushes.Add("BrushSet_Pattern");
-	Tool_Sculpt->ValidBrushes.Add("BrushSet_Component");
+	Tool_Sculpt->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Sculpt->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Sculpt->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
+	Tool_Sculpt->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Component);
 	LandscapeTools.Add(MoveTemp(Tool_Sculpt));
 
 	TUniquePtr<FLandscapeToolErase> Tool_Erase = MakeUnique<FLandscapeToolErase>(this);
-	Tool_Erase->ValidBrushes.Add("BrushSet_Circle");
+	Tool_Erase->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
 	LandscapeTools.Add(MoveTemp(Tool_Erase));
 
 	TUniquePtr<FLandscapeToolPaint> Tool_Paint = MakeUnique<FLandscapeToolPaint>(this);
-	Tool_Paint->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Paint->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Paint->ValidBrushes.Add("BrushSet_Pattern");
-	Tool_Paint->ValidBrushes.Add("BrushSet_Component");
+	Tool_Paint->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Paint->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Paint->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
+	Tool_Paint->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Component);
 	LandscapeTools.Add(MoveTemp(Tool_Paint));
 }
 
 void FEdModeLandscape::InitializeTool_Smooth()
 {
 	TUniquePtr<FLandscapeToolSmooth<FHeightmapToolTarget>> Tool_Smooth_Heightmap = MakeUnique<FLandscapeToolSmooth<FHeightmapToolTarget>>(this);
-	Tool_Smooth_Heightmap->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Smooth_Heightmap->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Smooth_Heightmap->ValidBrushes.Add("BrushSet_Pattern");
+	Tool_Smooth_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Smooth_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Smooth_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
 	LandscapeTools.Add(MoveTemp(Tool_Smooth_Heightmap));
 
 	TUniquePtr<FLandscapeToolSmooth<FWeightmapToolTarget>> Tool_Smooth_Weightmap = MakeUnique<FLandscapeToolSmooth<FWeightmapToolTarget>>(this);
-	Tool_Smooth_Weightmap->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Smooth_Weightmap->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Smooth_Weightmap->ValidBrushes.Add("BrushSet_Pattern");
+	Tool_Smooth_Weightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Smooth_Weightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Smooth_Weightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
 	LandscapeTools.Add(MoveTemp(Tool_Smooth_Weightmap));
 }
 
 void FEdModeLandscape::InitializeTool_Flatten()
 {
 	TUniquePtr<FLandscapeToolFlatten<FHeightmapToolTarget>> Tool_Flatten_Heightmap = MakeUnique<FLandscapeToolFlatten<FHeightmapToolTarget>>(this);
-	Tool_Flatten_Heightmap->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Flatten_Heightmap->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Flatten_Heightmap->ValidBrushes.Add("BrushSet_Pattern");
+	Tool_Flatten_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Flatten_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Flatten_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
 	LandscapeTools.Add(MoveTemp(Tool_Flatten_Heightmap));
 
 	TUniquePtr<FLandscapeToolFlatten<FWeightmapToolTarget>> Tool_Flatten_Weightmap = MakeUnique<FLandscapeToolFlatten<FWeightmapToolTarget>>(this);
-	Tool_Flatten_Weightmap->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Flatten_Weightmap->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Flatten_Weightmap->ValidBrushes.Add("BrushSet_Pattern");
+	Tool_Flatten_Weightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Flatten_Weightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Flatten_Weightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
 	LandscapeTools.Add(MoveTemp(Tool_Flatten_Weightmap));
 }
 
 void FEdModeLandscape::InitializeTool_Noise()
 {
 	TUniquePtr<FLandscapeToolNoise<FHeightmapToolTarget>> Tool_Noise_Heightmap = MakeUnique<FLandscapeToolNoise<FHeightmapToolTarget>>(this);
-	Tool_Noise_Heightmap->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Noise_Heightmap->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Noise_Heightmap->ValidBrushes.Add("BrushSet_Pattern");
+	Tool_Noise_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Noise_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Noise_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
 	LandscapeTools.Add(MoveTemp(Tool_Noise_Heightmap));
 
 	TUniquePtr<FLandscapeToolNoise<FWeightmapToolTarget>> Tool_Noise_Weightmap = MakeUnique<FLandscapeToolNoise<FWeightmapToolTarget>>(this);
-	Tool_Noise_Weightmap->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Noise_Weightmap->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Noise_Weightmap->ValidBrushes.Add("BrushSet_Pattern");
+	Tool_Noise_Weightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Noise_Weightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Noise_Weightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
 	LandscapeTools.Add(MoveTemp(Tool_Noise_Weightmap));
 }
 

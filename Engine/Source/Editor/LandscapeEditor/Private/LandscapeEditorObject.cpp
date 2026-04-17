@@ -190,7 +190,7 @@ void ULandscapeEditorObject::PostEditChangeProperty(FPropertyChangedEvent& Prope
 		PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, ImportLandscape_Layers))
 	{
 		// In Import/Export tool we need to refresh from the existing material
-		const bool bRefreshFromTarget = ParentMode && ParentMode->CurrentTool && ParentMode->CurrentTool->GetToolName() == FName(TEXT("ImportExport"));
+		const bool bRefreshFromTarget = ParentMode && ParentMode->IsToolActive(UE::Landscape::Editor::Private::Tool::ImportExport);
 		RefreshImportLayersList(bRefreshFromTarget);
 	}
 
@@ -951,7 +951,7 @@ void ULandscapeEditorObject::AutoFillTargetLayers(const FString& DefaultTargetLa
 {
 	for (FLandscapeImportLayer& NewLayer : NewLandscape_Layers)
 	{
-		if (const TOptional<FAssetData> AssetData = LandscapeEditorUtils::FindLandscapeTargetLayerInfoAsset(NewLayer.LayerName, DefaultTargetLayerAssetPath); 
+		if (const TOptional<FAssetData> AssetData = UE::Landscape::Editor::Private::FindLandscapeTargetLayerInfoAsset(NewLayer.LayerName, DefaultTargetLayerAssetPath);
 			AssetData.IsSet())
 		{
 			NewLayer.LayerInfo = CastChecked<ULandscapeLayerInfoObject>(AssetData->GetAsset());

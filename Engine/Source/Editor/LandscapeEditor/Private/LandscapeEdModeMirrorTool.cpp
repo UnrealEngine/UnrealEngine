@@ -695,7 +695,7 @@ public:
 
 void FEdModeLandscape::ApplyMirrorTool()
 {
-	if (CurrentTool->GetToolName() == FName("Mirror"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::Mirror))
 	{
 		FLandscapeToolMirror* MirrorTool = (FLandscapeToolMirror*)CurrentTool;
 		MirrorTool->ApplyMirror();
@@ -705,7 +705,7 @@ void FEdModeLandscape::ApplyMirrorTool()
 
 void FEdModeLandscape::CenterMirrorTool()
 {
-	if (CurrentTool->GetToolName() == FName("Mirror"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::Mirror))
 	{
 		FLandscapeToolMirror* MirrorTool = (FLandscapeToolMirror*)CurrentTool;
 		MirrorTool->CenterMirrorPoint();
@@ -719,7 +719,7 @@ void FEdModeLandscape::CenterMirrorTool()
 void FEdModeLandscape::InitializeTool_Mirror()
 {
 	auto Tool_Mirror = MakeUnique<FLandscapeToolMirror>(this);
-	Tool_Mirror->ValidBrushes.Add("BrushSet_Dummy");
+	Tool_Mirror->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Dummy);
 	LandscapeTools.Add(MoveTemp(Tool_Mirror));
 }
 

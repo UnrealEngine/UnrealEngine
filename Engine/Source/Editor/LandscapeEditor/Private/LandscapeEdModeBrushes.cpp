@@ -535,7 +535,7 @@ public:
 						if (Component && FLevelUtils::IsLevelVisible(Component->GetLandscapeProxy()->GetLevel()))
 						{
 							// For MoveToLevel
-							if (EdMode->CurrentTool->GetToolName() == FName("MoveToLevel"))
+							if (EdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::MoveToLevel))
 							{
 								if (Component->GetLandscapeProxy() && !Component->GetLandscapeProxy()->GetLevel()->IsCurrentLevel())
 								{
@@ -594,7 +594,7 @@ public:
 		FIntRect ExclusiveBounds(INT_MAX, INT_MAX, INT_MIN, INT_MIN);
 
 		// The add component tool needs the raw bounds of the brush rather than the bounds of the actually existing components under the brush
-		if (EdMode->CurrentTool->GetToolName() == FName("AddComponent"))
+		if (EdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::AddComponent))
 		{
 			const int32 BrushSize = FMath::Max(EdMode->UISettings->BrushComponentSize, 0);
 
@@ -1643,28 +1643,28 @@ public:
 void FEdModeLandscape::InitializeBrushes()
 {
 	FLandscapeBrushSet* BrushSet;
-	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(TEXT("BrushSet_Circle"));
+	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(*UE::Landscape::Editor::Private::Brush::Circle.ToString());
 	BrushSet->Brushes.Add(FLandscapeBrushCircle_Smooth::Create(this));
 	BrushSet->Brushes.Add(FLandscapeBrushCircle_Linear::Create(this));
 	BrushSet->Brushes.Add(FLandscapeBrushCircle_Spherical::Create(this));
 	BrushSet->Brushes.Add(FLandscapeBrushCircle_Tip::Create(this));
 
-	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(TEXT("BrushSet_Alpha"));
+	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(*UE::Landscape::Editor::Private::Brush::Alpha.ToString());
 	BrushSet->Brushes.Add(FLandscapeBrushAlpha::Create(this));
 
-	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(TEXT("BrushSet_Pattern"));
+	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(*UE::Landscape::Editor::Private::Brush::Pattern.ToString());
 	BrushSet->Brushes.Add(FLandscapeBrushAlphaPattern::Create(this));
 
-	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(TEXT("BrushSet_Component"));
+	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(*UE::Landscape::Editor::Private::Brush::Component.ToString());
 	BrushSet->Brushes.Add(new FLandscapeBrushComponent(this));
 
-	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(TEXT("BrushSet_Gizmo"));
+	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(*UE::Landscape::Editor::Private::Brush::Gizmo.ToString());
 	GizmoBrush = new FLandscapeBrushGizmo(this);
 	BrushSet->Brushes.Add(GizmoBrush);
 
-	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(TEXT("BrushSet_Splines"));
+	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(*UE::Landscape::Editor::Private::Brush::Splines.ToString());
 	BrushSet->Brushes.Add(new FLandscapeBrushSplines(this));
 
-	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(TEXT("BrushSet_Dummy"));
+	BrushSet = new(LandscapeBrushSets)FLandscapeBrushSet(*UE::Landscape::Editor::Private::Brush::Dummy.ToString());
 	BrushSet->Brushes.Add(new FLandscapeBrushDummy(this));
 }

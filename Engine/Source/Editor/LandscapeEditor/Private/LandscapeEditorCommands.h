@@ -33,6 +33,7 @@ public:
 	TSharedPtr<FUICommandInfo> PaintMode;
 
 	// Tools
+	TSharedPtr<FUICommandInfo> NoTool;
 	TSharedPtr<FUICommandInfo> NewLandscape;
 	TSharedPtr<FUICommandInfo> ResizeLandscape;
 	TSharedPtr<FUICommandInfo> ImportExportTool;

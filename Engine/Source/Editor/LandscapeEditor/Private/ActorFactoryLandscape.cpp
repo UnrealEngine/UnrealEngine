@@ -33,7 +33,7 @@ AActor* UActorFactoryLandscape::SpawnActor(UObject* Asset, ULevel* InLevel, cons
 	EdMode->UISettings->NewLandscape_Location = Transform.GetLocation();
 	EdMode->UISettings->NewLandscape_Rotation = Transform.GetRotation().Rotator();
 
-	EdMode->SetCurrentTool("NewLandscape");
+	EdMode->SetCurrentTool(UE::Landscape::Editor::Private::Tool::NewLandscape);
 
 	ULevel* LocalLevel = ValidateSpawnActorLevel(InLevel, InSpawnParams);
 	if (LocalLevel != nullptr)
@@ -88,7 +88,7 @@ bool ALandscapePlaceholder::TeleportTo(const FVector& DestLocation, const FRotat
 	EdMode->UISettings->NewLandscape_Location = GetActorLocation();
 	EdMode->UISettings->NewLandscape_Rotation = GetActorRotation();
 
-	EdMode->SetCurrentTool("NewLandscape");
+	EdMode->SetCurrentTool(UE::Landscape::Editor::Private::Tool::NewLandscape);
 
 	return bResult;
 }

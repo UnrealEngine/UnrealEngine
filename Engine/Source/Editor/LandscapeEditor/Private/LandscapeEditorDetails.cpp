@@ -10,6 +10,7 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "LandscapeEdMode.h"
+#include "LandscapeEditorPrivate.h"
 #include "LandscapeEditorDetailCustomization_Blueprint.h"
 #include "LandscapeEditorDetailCustomization_NewLandscape.h"
 #include "LandscapeEditorDetailCustomization_ResizeLandscape.h"
@@ -127,7 +128,7 @@ void FLandscapeEditorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 	}
 		
 	// Only continue customization if we are in NewLandscape mode or if editing is not disabled
-	if (bDisabledEditing && LandscapeEdMode->CurrentTool->GetToolName() != FName("NewLandscape"))
+	if (bDisabledEditing && !LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::NewLandscape))
 	{
 		return;
 	}
@@ -152,10 +153,10 @@ void FLandscapeEditorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 	TSharedPtr<SSegmentedControl<FName>> FalloffSelectors = SNew(SSegmentedControl<FName>)
 		.OnValueChanged(this, &FLandscapeEditorDetails::SetBrushCommand)
 		.Value(this, &FLandscapeEditorDetails::GetCurrentBrushFalloffFName)
-		+ SSegmentedControl<FName>::Slot(FName("Circle_Smooth")).Icon(FLandscapeEditorCommands::Get().CircleBrush_Smooth->GetIcon().GetIcon()).ToolTip(FLandscapeEditorCommands::Get().CircleBrush_Smooth->GetDescription())
-		+ SSegmentedControl<FName>::Slot(FName("Circle_Linear")).Icon(FLandscapeEditorCommands::Get().CircleBrush_Linear->GetIcon().GetIcon()).ToolTip(FLandscapeEditorCommands::Get().CircleBrush_Linear->GetDescription())
-		+ SSegmentedControl<FName>::Slot(FName("Circle_Spherical")).Icon(FLandscapeEditorCommands::Get().CircleBrush_Spherical->GetIcon().GetIcon()).ToolTip(FLandscapeEditorCommands::Get().CircleBrush_Spherical->GetDescription())
-		+ SSegmentedControl<FName>::Slot(FName("Circle_Tip")).Icon(FLandscapeEditorCommands::Get().CircleBrush_Tip->GetIcon().GetIcon()).ToolTip(FLandscapeEditorCommands::Get().CircleBrush_Tip->GetDescription());
+		+ SSegmentedControl<FName>::Slot(UE::Landscape::Editor::Private::Falloff::Smooth).Icon(FLandscapeEditorCommands::Get().CircleBrush_Smooth->GetIcon().GetIcon()).ToolTip(FLandscapeEditorCommands::Get().CircleBrush_Smooth->GetDescription())
+		+ SSegmentedControl<FName>::Slot(UE::Landscape::Editor::Private::Falloff::Linear).Icon(FLandscapeEditorCommands::Get().CircleBrush_Linear->GetIcon().GetIcon()).ToolTip(FLandscapeEditorCommands::Get().CircleBrush_Linear->GetDescription())
+		+ SSegmentedControl<FName>::Slot(UE::Landscape::Editor::Private::Falloff::Spherical).Icon(FLandscapeEditorCommands::Get().CircleBrush_Spherical->GetIcon().GetIcon()).ToolTip(FLandscapeEditorCommands::Get().CircleBrush_Spherical->GetDescription())
+		+ SSegmentedControl<FName>::Slot(UE::Landscape::Editor::Private::Falloff::Tip).Icon(FLandscapeEditorCommands::Get().CircleBrush_Tip->GetIcon().GetIcon()).ToolTip(FLandscapeEditorCommands::Get().CircleBrush_Tip->GetDescription());
 
 	LandscapeEditorCategory.AddCustomRow(FText::GetEmpty())
 	.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateSP(this, &FLandscapeEditorDetails::GetBrushSelectorVisibility)))
@@ -203,7 +204,7 @@ void FLandscapeEditorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 	Customization_AlphaBrush->CustomizeDetails(DetailBuilder);
 
 	// Hide BlueprintTool/Layers/LayersBrushStack when New Landscape tab is active
-	if (LandscapeEdMode->CurrentTool->GetToolName() != FName("NewLandscape"))
+	if (!LandscapeEdMode->IsToolActive(UE::Landscape::Editor::Private::Tool::NewLandscape))
 	{
 		// Blueprint tool
 		Customization_Blueprint = MakeShareable(new FLandscapeEditorDetailCustomization_Blueprint);
@@ -226,7 +227,7 @@ void FLandscapeEditorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 EVisibility FLandscapeEditorDetails::GetTargetLandscapeSelectorVisibility()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode && (LandscapeEdMode->GetLandscapeList().Num() > 1) && !IsToolActive("NewLandscape"))
+	if (LandscapeEdMode && (LandscapeEdMode->GetLandscapeList().Num() > 1) && !IsToolActive(UE::Landscape::Editor::Private::Tool::NewLandscape))
 	{
 		return EVisibility::Visible;
 	}

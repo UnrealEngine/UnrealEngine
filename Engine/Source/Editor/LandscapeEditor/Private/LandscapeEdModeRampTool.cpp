@@ -626,7 +626,7 @@ public:
 
 void FEdModeLandscape::ApplyRampTool()
 {
-	if (CurrentTool->GetToolName() == FName("Ramp"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::Ramp))
 	{
 		FLandscapeToolRamp* RampTool = (FLandscapeToolRamp*)CurrentTool;
 		RampTool->ApplyRamp();
@@ -636,7 +636,7 @@ void FEdModeLandscape::ApplyRampTool()
 
 bool FEdModeLandscape::CanApplyRampTool()
 {
-	if (CurrentTool->GetToolName() == FName("Ramp"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::Ramp))
 	{
 		FLandscapeToolRamp* RampTool = (FLandscapeToolRamp*)CurrentTool;
 
@@ -647,7 +647,7 @@ bool FEdModeLandscape::CanApplyRampTool()
 
 void FEdModeLandscape::ResetRampTool()
 {
-	if (CurrentTool->GetToolName() == FName("Ramp"))
+	if (IsToolActive(UE::Landscape::Editor::Private::Tool::Ramp))
 	{
 		FLandscapeToolRamp* RampTool = (FLandscapeToolRamp*)CurrentTool;
 		RampTool->ResetRamp();
@@ -661,7 +661,7 @@ void FEdModeLandscape::ResetRampTool()
 void FEdModeLandscape::InitializeTool_Ramp()
 {
 	auto Tool_Ramp = MakeUnique<FLandscapeToolRamp>(this);
-	Tool_Ramp->ValidBrushes.Add("BrushSet_Dummy");
+	Tool_Ramp->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Dummy);
 	LandscapeTools.Add(MoveTemp(Tool_Ramp));
 }
 

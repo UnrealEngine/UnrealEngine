@@ -13,6 +13,7 @@
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeGizmoActiveActor.h"
 #include "LandscapeEdit.h"
+#include "LandscapeEditorPrivate.h"
 #include "LandscapeEditTypes.h"
 #include "Containers/Set.h"
 #include "LandscapeImportHelper.h"
@@ -278,8 +279,7 @@ public:
 
 	// GizmoBrush for Tick
 	FLandscapeBrush* GizmoBrush;
-	// UI setting for additional UI Tools
-	int32 CurrentToolIndex;
+
 	// UI setting for additional UI Tools
 	int32 CurrentBrushSetIndex;
 	// Persistent View Mode when toggling landscape editor
@@ -333,6 +333,7 @@ public:
 
 	/** Initialization */
 	void InitializeBrushes();
+	void InitializeTool_NoTool();
 	void InitializeTool_Paint();
 	void InitializeTool_Smooth();
 	void InitializeTool_Flatten();
@@ -517,18 +518,41 @@ public:
 	/** Check if we've collided with the currently edited landscape, OutHitLocation is in the space of the Landscape Actor */   
 	bool ProcessLandscapeTraceHits(const TArray<FHitResult>& InResults, FProcessLandscapeTraceHitsResult& OutLandscapeTraceHitsResult);
 
-	void SetCurrentToolMode(FName ToolModeName, bool bRestoreCurrentTool = true);
+	void SetCurrentToolMode(const FName ToolModeName, const bool bRestoreCurrentTool = true);
+
+	enum class ENeighborToolDirection
+	{
+		Next,
+		Previous
+	};
 
 	/** Change current tool */
-	void SetCurrentTool(FName ToolName, FName TargetLayerName = NAME_None);
-	void SetCurrentTool(int32 ToolIdx, FName TargetLayerName = NAME_None);
-	void SetCurrentTargetLayer(FName TargetLayerName, TWeakObjectPtr<ULandscapeLayerInfoObject> LayerInfo);
+	void SetCurrentTool(const FName InToolName, const FName InTargetLayerName = NAME_None);
+	/** Activate the next or previous effective tool in the same tool mode */
+	void ActivateNeighboringTool(ENeighborToolDirection InDirection);
+	/**
+	 * Returns the name of the first "effective" tool (i.e. anything else than NoTool, which is just a tool to let the user select actors as if they were not in landscape mode
+	 * and therefore, not considered a truly effective landscape tool)
+	 */
+	FName GetFirstEffectiveValidTool() const;
+	
+	/**
+	 * Computes the index of the requested tool's next or previous "effective" tool in the list (i.e. anything else than NoTool). Wraps around when it reaches the beginning/end
+	 * of the list of valid tools
+	 * @param InToolName the requested tool's name
+	 * @param InDirection whether to retrieve the previous or next neighboring tool
+	 * @param OutNeighboringToolIndex the index of the neighboring tool that was found
+	 * @return true if a valid neighboring tool has been found
+	 */
+	bool GetEffectiveNeighboringToolIndex(const FName& InToolName, ENeighborToolDirection InDirection, int32& OutNeighboringToolIndex) const;
 
-	void SetCurrentBrushSet(FName BrushSetName);
-	void SetCurrentBrushSet(int32 BrushSetIndex);
+	void SetCurrentTargetLayer(const FName TargetLayerName, TWeakObjectPtr<ULandscapeLayerInfoObject> LayerInfo);
 
-	void SetCurrentBrush(FName BrushName);
-	void SetCurrentBrush(int32 BrushIndex);
+	void SetCurrentBrushSet(const FName BrushSetName);
+	void SetCurrentBrushSet(const int32 BrushSetIndex);
+
+	void SetCurrentBrush(const FName BrushName);
+	void SetCurrentBrush(const int32 BrushIndex);
 
 	void UpdateBrushList();
 	const TArray<ALandscapeBlueprintBrushBase*>& GetBrushList() const;
@@ -537,7 +561,7 @@ public:
 	UMaterialInterface* GetTargetLandscapeMaterial() const { return CachedLandscapeMaterial; }
 	const TArray<FName>* GetTargetDisplayOrderList() const;
 	int32 GetTargetLayerStartingIndex() const;
-	const TArray<FLandscapeListInfo>& GetLandscapeList();
+	const TArray<FLandscapeListInfo>& GetLandscapeList() const;
 	const FString GetTargetLayerAssetPackagePath(const bool bIsEmptyPathValid = false) const;
 
 	int32 UpdateLandscapeList();
@@ -615,12 +639,18 @@ public:
 	TArray<TUniquePtr<FLandscapeTool>> LandscapeTools;
 	TArray<FLandscapeBrushSet> LandscapeBrushSets;
 
+	FLandscapeToolMode* FindLandscapeToolMode(const FName& InToolModeName);
+
 	ELandscapeEditingState GetEditingState() const;
 
-	bool IsEditingEnabled() const
-	{
-		return GetEditingState() == ELandscapeEditingState::Enabled;
-	}
+	bool IsEditingEnabled() const;
+	bool IsModeEnabled(FName ModeName) const;
+	bool IsModeActive(FName ModeName) const;
+	bool IsToolEnabled(FName ToolName) const;
+	bool IsToolActive(FName ToolName) const;
+	bool IsBrushSetEnabled(FName BrushSetName) const;
+	bool IsBrushSetActive(FName BrushSetName) const;
+	bool IsBrushActive(FName BrushName) const;
 
 	static bool IsLandscapeViewModeExclusiveToEditorMode(ELandscapeViewMode::Type ViewMode);
 
@@ -694,8 +724,8 @@ private:
 	TArray<TWeakObjectPtr<UObject>> InspectedObjects;
 
 	// Stores last active tool info. Used to toggle between current and last editor modes (Eg. Toggle Splines Layer)
-	FName LastActiveToolModeName = FName("ToolMode_Sculpt");
-	FName LastActiveToolName = FName("Sculpt");
+	FName LastActiveToolModeName = UE::Landscape::Editor::Private::Mode::Sculpt;
+	FName LastActiveToolName = UE::Landscape::Editor::Private::Tool::Sculpt;
 
 	// Implement a IInputProcessor to be able to track the shift/ctrl modifier key's states globally (i.e. not per-viewport), in order to access it in the editor mode UX code
 	struct FInputProcessor : public IInputProcessor, public TSharedFromThis<FInputProcessor>

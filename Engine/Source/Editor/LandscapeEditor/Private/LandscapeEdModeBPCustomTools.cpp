@@ -174,7 +174,7 @@ public:
 void FEdModeLandscape::InitializeTool_BlueprintBrush()
 {
 	auto Tool_BlueprintBrush = MakeUnique<FLandscapeToolBlueprintBrush>(this);
-	Tool_BlueprintBrush->ValidBrushes.Add("BrushSet_Dummy");
+	Tool_BlueprintBrush->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Dummy);
 	LandscapeTools.Add(MoveTemp(Tool_BlueprintBrush));
 }
 

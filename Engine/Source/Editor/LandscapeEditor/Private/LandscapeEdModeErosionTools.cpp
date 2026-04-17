@@ -556,18 +556,18 @@ public:
 void FEdModeLandscape::InitializeTool_Erosion()
 {
 	auto Tool_Erosion = MakeUnique<FLandscapeToolErosion>(this);
-	Tool_Erosion->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Erosion->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Erosion->ValidBrushes.Add("BrushSet_Pattern");
+	Tool_Erosion->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Erosion->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Erosion->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
 	LandscapeTools.Add(MoveTemp(Tool_Erosion));
 }
 
 void FEdModeLandscape::InitializeTool_HydraErosion()
 {
 	auto Tool_HydraErosion = MakeUnique<FLandscapeToolHydraErosion>(this);
-	Tool_HydraErosion->ValidBrushes.Add("BrushSet_Circle");
-	Tool_HydraErosion->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_HydraErosion->ValidBrushes.Add("BrushSet_Pattern");
+	Tool_HydraErosion->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_HydraErosion->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_HydraErosion->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
 	LandscapeTools.Add(MoveTemp(Tool_HydraErosion));
 }
 

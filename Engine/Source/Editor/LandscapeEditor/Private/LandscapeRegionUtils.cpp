@@ -132,7 +132,7 @@ void ForEachRegion_LoadProcessUnload(ULandscapeInfo* InLandscapeInfo, UWorld* In
 
 		InLandscapeInfo->ForceLayersFullUpdate();
 
-		LandscapeEditorUtils::SaveLandscapeProxies(InWorld, MakeArrayView(LandscapeProxies));
+		UE::Landscape::Editor::Private::SaveLandscapeProxies(InWorld, MakeArrayView(LandscapeProxies));
 
 		Region->Unload();
 

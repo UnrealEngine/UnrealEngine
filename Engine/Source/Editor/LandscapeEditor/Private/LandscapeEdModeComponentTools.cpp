@@ -123,6 +123,48 @@ public:
 	}
 };
 
+class FLandscapeToolNone : public FLandscapeToolBase<FLandscapeToolStrokeSelect>
+{
+	using Super = FLandscapeToolBase<FLandscapeToolStrokeSelect>;
+
+public:
+	FLandscapeToolNone(FEdModeLandscape* InEdMode)
+		: Super(InEdMode)
+	{
+	}
+
+	virtual bool AffectsEditLayers() const { return false; }
+
+	virtual ELandscapeLayerUpdateMode GetBeginToolContentUpdateFlag() const override
+	{
+		return ELandscapeLayerUpdateMode::Update_None;
+	}
+
+	virtual ELandscapeLayerUpdateMode GetTickToolContentUpdateFlag() const override
+	{
+		return ELandscapeLayerUpdateMode::Update_None;
+	}
+
+	virtual ELandscapeLayerUpdateMode GetEndToolContentUpdateFlag() const override
+	{
+		return ELandscapeLayerUpdateMode::Update_None;
+	}
+
+	virtual const TCHAR* GetToolName() const override { return TEXT("NoTool"); }
+	virtual FText GetDisplayName() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_NoTool", "No Tool"); };
+	virtual FText GetDisplayMessage() const override { return NSLOCTEXT("UnrealEd", "LandscapeMode_NoTool_Message", "Interact with any actor/component inside Landscape edit mode."); };
+
+	virtual void SetEditRenderType() override { GLandscapeEditRenderMode = ELandscapeEditRenderMode::None; }
+	virtual bool SupportsMask() const override { return false; }
+
+	virtual bool OverrideSelection() const { return true; }
+	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const { return true; }
+
+	virtual bool UsesTransformWidget() const { return true; }
+	virtual bool OverrideWidgetLocation() const { return false; }
+	virtual bool OverrideWidgetRotation() const { return false; }
+};
+
 class FLandscapeToolSelect : public FLandscapeToolBase<FLandscapeToolStrokeSelect>
 {
 	using Super = FLandscapeToolBase<FLandscapeToolStrokeSelect>;
@@ -2629,74 +2671,82 @@ public:
 
 //////////////////////////////////////////////////////////////////////////
 
+void FEdModeLandscape::InitializeTool_NoTool()
+{
+	auto Tool_NoTool = MakeUnique<FLandscapeToolNone>(this);
+	Tool_NoTool->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Dummy);
+	LandscapeTools.Add(MoveTemp(Tool_NoTool));
+}
+
 void FEdModeLandscape::InitializeTool_NewLandscape()
 {
 	auto Tool_NewLandscape = MakeUnique<FLandscapeToolNewLandscape>(this);
-	Tool_NewLandscape->ValidBrushes.Add("BrushSet_Dummy");
+	Tool_NewLandscape->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Dummy);
 	LandscapeTools.Add(MoveTemp(Tool_NewLandscape));
 }
 
 void FEdModeLandscape::InitializeTool_ResizeLandscape()
 {
 	auto Tool_ResizeLandscape = MakeUnique<FLandscapeToolResizeLandscape>(this);
-	Tool_ResizeLandscape->ValidBrushes.Add("BrushSet_Dummy");
+	Tool_ResizeLandscape->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Dummy);
 	LandscapeTools.Add(MoveTemp(Tool_ResizeLandscape));
 }
 
 void FEdModeLandscape::InitializeTool_ImportExport()
 {
 	auto Tool_ImportExportLandscape = MakeUnique<FLandscapeToolImportExport>(this);
-	Tool_ImportExportLandscape->ValidBrushes.Add("BrushSet_Dummy");
+	Tool_ImportExportLandscape->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Dummy);
 	LandscapeTools.Add(MoveTemp(Tool_ImportExportLandscape));
 }
 
 void FEdModeLandscape::InitializeTool_Select()
 {
 	auto Tool_Select = MakeUnique<FLandscapeToolSelect>(this);
-	Tool_Select->ValidBrushes.Add("BrushSet_Component");
+	Tool_Select->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Component);
 	LandscapeTools.Add(MoveTemp(Tool_Select));
 }
 
 void FEdModeLandscape::InitializeTool_AddComponent()
 {
 	auto Tool_AddComponent = MakeUnique<FLandscapeToolAddComponent>(this);
-	Tool_AddComponent->ValidBrushes.Add("BrushSet_Component");
+	Tool_AddComponent->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Component);
 	LandscapeTools.Add(MoveTemp(Tool_AddComponent));
 }
 
 void FEdModeLandscape::InitializeTool_DeleteComponent()
 {
 	auto Tool_DeleteComponent = MakeUnique<FLandscapeToolDeleteComponent>(this);
-	Tool_DeleteComponent->ValidBrushes.Add("BrushSet_Component");
+	Tool_DeleteComponent->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Component);
 	LandscapeTools.Add(MoveTemp(Tool_DeleteComponent));
 }
 
 void FEdModeLandscape::InitializeTool_MoveToLevel()
 {
 	auto Tool_MoveToLevel = MakeUnique<FLandscapeToolMoveToLevel>(this);
-	Tool_MoveToLevel->ValidBrushes.Add("BrushSet_Component");
+	Tool_MoveToLevel->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Component);
 	LandscapeTools.Add(MoveTemp(Tool_MoveToLevel));
 }
 
 void FEdModeLandscape::InitializeTool_Mask()
 {
 	auto Tool_Mask = MakeUnique<FLandscapeToolMask>(this);
-	Tool_Mask->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Mask->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Mask->ValidBrushes.Add("BrushSet_Pattern");
+	Tool_Mask->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Mask->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Mask->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
 	LandscapeTools.Add(MoveTemp(Tool_Mask));
 }
 
 void FEdModeLandscape::InitializeTool_CopyPaste()
 {
 	auto Tool_CopyPaste_Heightmap = MakeUnique<FLandscapeToolCopyPaste<FHeightmapToolTarget>>(this);
-	Tool_CopyPaste_Heightmap->ValidBrushes.Add("BrushSet_Circle");
-	Tool_CopyPaste_Heightmap->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_CopyPaste_Heightmap->ValidBrushes.Add("BrushSet_Pattern");
-	Tool_CopyPaste_Heightmap->ValidBrushes.Add("BrushSet_Gizmo");
+	Tool_CopyPaste_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_CopyPaste_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_CopyPaste_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
+	Tool_CopyPaste_Heightmap->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Gizmo);
 	CopyPasteTool = Tool_CopyPaste_Heightmap.Get();
 	LandscapeTools.Add(MoveTemp(Tool_CopyPaste_Heightmap));
 
+	// TODO [jonathan.bard] In the future, the copy/paste tool may add support for Weightmap data
 	//auto Tool_CopyPaste_Weightmap = MakeUnique<FLandscapeToolCopyPaste<FWeightmapToolTarget>>(this);
 	//Tool_CopyPaste_Weightmap->ValidBrushes.Add("BrushSet_Circle");
 	//Tool_CopyPaste_Weightmap->ValidBrushes.Add("BrushSet_Alpha");
@@ -2708,9 +2758,9 @@ void FEdModeLandscape::InitializeTool_CopyPaste()
 void FEdModeLandscape::InitializeTool_Visibility()
 {
 	auto Tool_Visibility = MakeUnique<FLandscapeToolVisibility>(this);
-	Tool_Visibility->ValidBrushes.Add("BrushSet_Circle");
-	Tool_Visibility->ValidBrushes.Add("BrushSet_Alpha");
-	Tool_Visibility->ValidBrushes.Add("BrushSet_Pattern");
+	Tool_Visibility->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Circle);
+	Tool_Visibility->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Alpha);
+	Tool_Visibility->ValidBrushes.Add(UE::Landscape::Editor::Private::Brush::Pattern);
 	LandscapeTools.Add(MoveTemp(Tool_Visibility));
 }
 

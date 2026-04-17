@@ -12,6 +12,7 @@
 #include "Styling/AppStyle.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
+#include "LandscapeEditorPrivate.h"
 
 #define LOCTEXT_NAMESPACE "LandscapeEditorCommands"
 
@@ -79,6 +80,9 @@ void FLandscapeEditorCommands::RegisterCommands()
 	UI_COMMAND(BlueprintBrushTool, "Blueprint", "Custom Blueprint-based brushes that will procedurally affect the landscape's heightmaps and/or weightmaps.", EUserInterfaceActionType::RadioButton, FInputChord());
 	NameToCommandMap.Add("Tool_BlueprintBrush", BlueprintBrushTool);
 
+	UI_COMMAND(NoTool, "NoTool", "Interact with any actor/component inside the Landscape edit mode", EUserInterfaceActionType::RadioButton, FInputChord());
+	NameToCommandMap.Add("Tool_NoTool", NoTool);
+
 	UI_COMMAND(SelectComponentTool, "Select", "Select components to use with other tools", EUserInterfaceActionType::RadioButton, FInputChord());
 	NameToCommandMap.Add("Tool_Select", SelectComponentTool);
 
@@ -93,8 +97,10 @@ void FLandscapeEditorCommands::RegisterCommands()
 
 	UI_COMMAND(RegionSelectTool, "Select", "Select a region of landscape to use as a mask for other tools", EUserInterfaceActionType::RadioButton, FInputChord());
 	NameToCommandMap.Add("Tool_Mask", RegionSelectTool);
+
 	UI_COMMAND(RegionCopyPasteTool, "Copy", "Copy/Paste areas of the landscape, or import/export a copied area of landscape from disk", EUserInterfaceActionType::RadioButton, FInputChord());
 	NameToCommandMap.Add("Tool_CopyPaste", RegionCopyPasteTool);
+
 	UI_COMMAND(MirrorTool, "Mirror", "Copies one side of a landscape to the other, to easily create a mirrored landscape.", EUserInterfaceActionType::RadioButton, FInputChord());
 	NameToCommandMap.Add("Tool_Mirror", MirrorTool);
 

@@ -44,13 +44,6 @@ private:
 	TSharedPtr<FAssetThumbnail> AssetThumbnail;
 };
 
-namespace LandscapeEditorNames
-{
-	static const FName Manage(TEXT("ToolMode_Manage")); 
-	static const FName Sculpt(TEXT("ToolMode_Sculpt")); 
-	static const FName Paint(TEXT("ToolMode_Paint"));
-}
-
 /**
  * Mode Toolkit for the Landscape Editor Mode
  */

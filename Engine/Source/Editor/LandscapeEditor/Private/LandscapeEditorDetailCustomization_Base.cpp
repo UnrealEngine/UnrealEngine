@@ -14,11 +14,9 @@ namespace LandscapeCustomization
 
 	bool IsToolActive(FName ToolName)
 	{
-		FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-		if (LandscapeEdMode != NULL && LandscapeEdMode->CurrentTool != NULL)
+		if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 		{
-			const FName CurrentToolName = LandscapeEdMode->CurrentTool->GetToolName();
-			return CurrentToolName == ToolName;
+			return LandscapeEdMode->IsToolActive(ToolName);
 		}
 
 		return false;
@@ -27,7 +25,7 @@ namespace LandscapeCustomization
 	bool IsBrushSetActive(FName BrushSetName)
 	{
 		FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-		if (LandscapeEdMode && LandscapeEdMode->CurrentBrushSetIndex >= 0)
+		if (LandscapeEdMode && LandscapeEdMode->LandscapeBrushSets.IsValidIndex(LandscapeEdMode->CurrentBrushSetIndex))
 		{
 			const FName CurrentBrushSetName = LandscapeEdMode->LandscapeBrushSets[LandscapeEdMode->CurrentBrushSetIndex].BrushSetName;
 			return CurrentBrushSetName == BrushSetName;
