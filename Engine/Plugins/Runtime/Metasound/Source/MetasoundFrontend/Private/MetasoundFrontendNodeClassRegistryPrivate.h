@@ -88,11 +88,15 @@ namespace Metasound::Frontend
 		virtual FName GetOwningPluginName(const FNodeClassRegistryKey& InKey) const override;
 		virtual FName GetOwningModuleName(const FNodeClassRegistryKey& InKey) const override;
 
-		virtual void RegisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion, const TSharedRef<const FBaseNodeUpdateTransform>& InTransform) override;
-	
-		virtual bool UnregisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion) override;
+		virtual bool RegisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) override;
+		virtual bool RegisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform) override;
 
-		virtual const TSharedPtr<const FBaseNodeUpdateTransform> FindCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion) const override;
+		// Unregister the association between a class name and version and a node update transform. 
+		// If other class name/versions are still associated with the transform, it will remain in the registry with that association 
+		virtual bool UnregisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey) override;
+		virtual bool UnregisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys) override;
+
+		virtual TSharedPtr<const INodeUpdateTransform> FindNodeUpdateTransform(const FNodeClassRegistryKey& InUpdateKey) const override;
 #endif // if WITH_EDITORONLY_DATA
 
 		virtual bool IsNodeRegistered(const FNodeClassRegistryKey& InKey) const override;
@@ -189,7 +193,6 @@ namespace Metasound::Frontend
 
 		const INodeTemplateRegistryEntry* FindNodeTemplateEntry(const FNodeClassRegistryKey& InKey) const;
 
-		bool IsCustomNodeUpdateTransformWellFormed(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion, const TSharedRef<const FBaseNodeUpdateTransform>& InTransform);
 
 		// This buffer is used to enqueue nodes and datatypes to register when the module has been initialized,
 		// in order to avoid bad behavior with ensures, logs, etc. on static initialization.
@@ -205,9 +208,7 @@ namespace Metasound::Frontend
 
 #if WITH_EDITORONLY_DATA
 		TMultiMap<FNodeClassRegistryKey, FNodeMigrationInfo> NodeMigrations;
-		// Custom node update transforms
-		using FMajorNodeUpdateTransformKey = TPair<const FMetasoundFrontendClassName, int32 /*MajorVersion*/>;
-		TMap<FMajorNodeUpdateTransformKey, TSharedRef<const FBaseNodeUpdateTransform>> CustomNodeUpdateTransforms;
+		TMap<FNodeClassRegistryKey, TSharedRef<const INodeUpdateTransform>> NodeUpdateTransforms;
 #endif
 
 		// Registry in which we keep all information about dynamically-generated templated nodes via in C++.
