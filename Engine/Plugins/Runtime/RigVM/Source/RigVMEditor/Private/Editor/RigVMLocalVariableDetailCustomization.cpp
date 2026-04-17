@@ -135,8 +135,12 @@ void FRigVMLocalVariableDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 
 				const FSimpleDelegate OnDefaultValueChanged = FSimpleDelegate::CreateLambda([this, Property]()
 				{
-					VariableDescription.DefaultValue = MemoryStorage->GetDataAsString(MemoryStorage->GetPropertyIndex(Property));
-					DefaultValueHandle->SetValue(VariableDescription.DefaultValue);
+					const int32 PropertyIndex = MemoryStorage->GetPropertyIndex(Property);
+					if (MemoryStorage->IsValidIndex(PropertyIndex))
+					{
+						VariableDescription.DefaultValue = MemoryStorage->GetDataAsStringSafe(PropertyIndex);
+						DefaultValueHandle->SetValue(VariableDescription.DefaultValue);
+					}
 				});
 
 				TSharedPtr<IPropertyHandle> Handle = Row->GetPropertyHandle();
