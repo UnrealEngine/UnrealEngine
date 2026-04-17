@@ -20,6 +20,10 @@
 
 #if WITH_EDITOR
 #include "ILevelSequenceEditorToolkit.h"
+#else // WITH_EDITOR
+
+#include "Features/RecordingFeatures.h"
+
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "TakesUtils"
@@ -244,6 +248,9 @@ void SaveAsset(UObject* InObject, bool bAlwaysKeepExternalReferences)
 	// auto-save asset outside of the editor
 	UPackage* const Package = InObject->GetOutermost();
 	FString const PackageName = Package->GetName();
+	bool bSuccess = false;
+
+#if WITH_EDITOR
 	FString const PackageFileName = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
 
 	if (IFileManager::Get().IsReadOnly(*PackageFileName))
@@ -284,8 +291,20 @@ void SaveAsset(UObject* InObject, bool bAlwaysKeepExternalReferences)
 		}
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
 		UE_LOGF(LogTakesCore, Log, "Saved %ls in %0.2f seconds", *PackageName, ElapsedTime);
+		bSuccess = true;
 	}
-	else
+	
+#else // WITH_EDITOR
+
+	if (UE::RecordFeatures::IRecorderFeature* RecorderFeature = UE::RecordFeatures::FRecordingFeatures::GetRecorderFeature())
+	{
+		FString OutCapturedPath;
+		bSuccess = RecorderFeature->SaveAsset(InObject, PackageName, OutCapturedPath);
+	}
+
+#endif // WITH_EDITOR
+
+	if (!bSuccess)
 	{
 		UE_LOGF(LogTakesCore, Log, "Failed to save %ls.", *PackageName);
 	}

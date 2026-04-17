@@ -28,6 +28,10 @@
 #include "SequenceRecorderUtils.h"
 #include "ObjectTools.h"
 #include "Editor.h"
+#else // WITH_EDITOR
+
+#include "Features/RecordingFeatures.h"
+
 #endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimationTrackRecorder)
@@ -72,9 +76,9 @@ void UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence(const AA
 
 		FString DirectoryPath = AnimationDirectory.Path;
 
+	#if WITH_EDITOR
 		if (ULevelSequence* LeaderLevelSequence = OwningTakeRecorderSource->GetRootLevelSequence())
 		{
-		#if WITH_EDITOR
 			UTakeMetaData* AssetMetaData = LeaderLevelSequence->FindMetaData<UTakeMetaData>();
 
 			UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
@@ -82,8 +86,8 @@ void UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence(const AA
 			
 			AnimationAssetName = AssetMetaData->GenerateAssetPath(AnimSettings->AnimationAssetName, Context);
 			DirectoryPath = AssetMetaData->GenerateAssetPath(DirectoryPath, Context);
-		#endif // WITH_EDITOR
 		}
+	#endif // WITH_EDITOR
 
 		AnimSequence = TakesUtils::MakeNewAsset<UAnimSequence>(DirectoryPath, AnimationAssetName);
 		if (AnimSequence.IsValid())
@@ -102,9 +106,9 @@ void UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence(const AA
 static FGuid GetActorInSequence(AActor* InActor, UMovieScene* MovieScene)
 {
 #if WITH_EDITOR
-	FString ActorTargetName = InActor->GetActorLabel();
+	const FString ActorTargetName = InActor->GetActorLabel();
 #else // WITH_EDITOR
-	FString ActorTargetName = InActor->GetName();
+	const FString ActorTargetName = InActor->GetName();
 #endif // WITH_EDITOR
 
 	for (int32 PossessableCount = 0; PossessableCount < MovieScene->GetPossessableCount(); ++PossessableCount)
@@ -237,7 +241,6 @@ void UMovieSceneAnimationTrackRecorder::StopRecordingImpl()
 {
 	AnimationSerializer.Close();
 
-#if WITH_EDITOR
 	if (AnimationRecorder.IsValid())
 	{
 		// Legacy Animation Recorder allowed recording into an animation asset directly and not creating an movie section
@@ -245,7 +248,6 @@ void UMovieSceneAnimationTrackRecorder::StopRecordingImpl()
 		InitialRootTransform = AnimationRecorder->GetRecorder().Get()->GetInitialRootTransform();
 		AnimationRecorder->FinishRecording(bShowAnimationAssetCreatedToast);
 	}
-#endif // WITH_EDITOR
 }
 
 void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
@@ -261,7 +263,23 @@ void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
 	FTrackRecorderSettings TrackRecorderSettings = OwningTakeRecorderSource->GetTrackRecorderSettings();
 	if (TrackRecorderSettings.bSaveRecordedAssets)
 	{
+	#if WITH_EDITOR
 		TakesUtils::SaveAsset(GetAnimSequence(), TrackRecorderSettings.bRecordToPossessable);
+	#else // WITH_EDITOR
+
+		if (UAnimSequence* LocalAnimSequence = GetAnimSequence())
+		{
+			if (UE::RecordFeatures::IRecorderFeature* RecorderFeature = UE::RecordFeatures::FRecordingFeatures::GetRecorderFeature())
+			{
+				const FString SlotName = LocalAnimSequence->GetPackage()->GetPathName();
+				if (RecorderFeature->SaveAnimationRecording(AnimationRecorder, SlotName))
+				{
+					UE_LOGF(LogAnimation, Log, "Animation saved to: Saved/SaveGames/%ls.sav", *SlotName);
+				}
+			}
+		}
+
+	#endif // WITH_EDITOR
 	}
 }
 
@@ -284,7 +302,6 @@ void UMovieSceneAnimationTrackRecorder::CancelTrackImpl()
 
 void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
-#if WITH_EDITOR
 	// The animation recorder does most of the work here
 	//  Note we wait for first tick so that we can make sure all of the attach tracks are set up .
 	float CurrentSeconds = CurrentTime.AsSeconds();
@@ -353,12 +370,27 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 		RecordingSettings.IncludeAnimationNames = TrackRecorderSettings.IncludeAnimationNames;
 		RecordingSettings.ExcludeAnimationNames = TrackRecorderSettings.ExcludeAnimationNames;
 
+	#if WITH_EDITOR
 		AnimationRecorder = MakeShared<FAnimRecorderInstance>();
+	#else // WITH_EDITOR
 
-		AnimationRecorder->Init(SkeletalMeshComponent.Get(), AnimSequence.Get(), &AnimationSerializer, RecordingSettings);
-		AnimationRecorder->BeginRecording();
+		// Purposefully only looking for the Recording Provider at runtime as we currently do not want to provide functionality to
+		// swap out recorders during an editor recording.
+		if (UE::RecordFeatures::IRecorderFeature* RecorderFeature = UE::RecordFeatures::FRecordingFeatures::GetRecorderFeature())
+		{
+			AnimationRecorder = RecorderFeature->MakeAnimationRecorderInstance();
+			check(AnimationRecorder.IsValid());
+		}
+
+	#endif // WITH_EDITOR
+
+		if (AnimationRecorder.IsValid())
+		{
+			AnimationRecorder->Init(SkeletalMeshComponent.Get(), AnimSequence.Get(), &AnimationSerializer, RecordingSettings);
+			AnimationRecorder->BeginRecording();
+		}
 	}
-	else
+	else if (AnimationRecorder.IsValid())
 	{
 		float DeltaTime = CurrentSeconds - PreviousSeconds;
 		AnimationRecorder->Update(DeltaTime);
@@ -373,7 +405,6 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 		SkeletalMeshComponent->bEnableUpdateRateOptimizations = false;
 		SkeletalMeshComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	}
-#endif // WITH_EDITOR
 }
 
 void UMovieSceneAnimationTrackRecorder::RemoveRootMotion()
@@ -407,13 +438,11 @@ void UMovieSceneAnimationTrackRecorder::ProcessRecordedTimes(const FString& Hour
 }
 void UMovieSceneAnimationTrackRecorder::ProcessRecordedTimes(const FProcessRecordedTimeParams& InParams)
 {
-#if WITH_EDITOR
 	if (AnimationRecorder.IsValid())
 	{
 		UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
 		AnimationRecorder->ProcessRecordedTimes(AnimSequence.Get(), SkeletalMeshComponent.Get(), AnimSettings->TimecodeBoneMethod, InParams);
 	}
-#endif // WITH_EDITOR
 }
 
 bool UMovieSceneAnimationTrackRecorder::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback)

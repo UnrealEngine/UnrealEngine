@@ -654,7 +654,12 @@ bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelS
 	}
 
 	// Initialize a new package, ensuring that it has a unique name
+	// If runtime, do not pass a sequence base as we will be creating a new blank sequence.
+#if WITH_EDITOR
 	if (!TakesUtils::CreateNewAssetPackage<ULevelSequence>(PackageName, SequenceAsset, OutError, LevelSequenceBase))
+#else // WITH_EDITOR
+	if (!TakesUtils::CreateNewAssetPackage<ULevelSequence>(PackageName, SequenceAsset, OutError))
+#endif // WITH_EDITOR
 	{
 		return false;
 	}
@@ -662,6 +667,11 @@ bool UTakeRecorder::CreateDestinationAsset(const TCHAR* AssetPathFormat, ULevelS
 #if WITH_EDITOR
 	// Copy the sources into the level sequence for future reference (and potentially mutation throughout recording)
 	SequenceAsset->CopyMetaData(Sources);
+#else // WITH_EDITOR
+	// Ensure the newly created level sequence is initialized before accessing anything in it.
+	SequenceAsset->Initialize();
+	// And ensure any sources are added.
+	ITakeRecorderSourcesManager::GetChecked().CopySources(Sources, SequenceAsset);
 #endif // WITH_EDITOR
 
 	UMovieScene*   MovieScene    = SequenceAsset->GetMovieScene();

@@ -84,10 +84,8 @@ protected:
 	MOVIESCENETRACKS_API  FTransform GetSpawnTransform() const;
 
 	UClass* GetBoundObjectClass() const override { return GetActorClass(); }
-#if WITH_EDITOR
 	/* MovieSceneCustomBinding overrides*/
 	virtual int32 GetCustomBindingPriority() const override { return BaseEnginePriority + 2; }
-#endif
 
 protected:
 	// UMovieSceneSpawnableBindingBase overrides

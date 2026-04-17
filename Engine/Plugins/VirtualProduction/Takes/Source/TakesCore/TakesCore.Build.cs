@@ -23,6 +23,7 @@ public class TakesCore : ModuleRules
 				"MovieScene",
 				"MovieSceneTracks",
 				"Engine",
+				"SequenceRuntimeRecorder",
 				"SerializedRecorderInterface"
 			}
 		);
