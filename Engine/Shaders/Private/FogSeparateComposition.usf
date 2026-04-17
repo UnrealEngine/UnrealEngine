@@ -62,37 +62,147 @@ void DownsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 
 int SrcMipLevel;
 float UpsampleBlurFactor;
-int2 SrcMipResolution;
-int2 DstMipResolution;
+int2 SourceTextureToFilterMipResolution;
+float2 SourceTextureToFilterMipResolutionInv;
 float BlurMaxExposedLuminance;
 SamplerState SourceSampler;
-Texture2D<float4> SourceTexture;
+Texture2D<float4> SourceTextureToFilter;
+Texture2D<float4> SourceTextureToAdd;
 RWTexture2D<float4> OutTextureMipColor;
+
+
+#define FSSS_FILTER_1x1		0
+#define FSSS_FILTER_3x3		1
+#define FSSS_FILTER_5x5		2
+#define FSSS_FILTER_5x5_REF	3
+
+#define FSSS_FILTER FSSS_FILTER_5x5
+
+
+
+#if FSSS_FILTER == FSSS_FILTER_5x5 || FSSS_FILTER == FSSS_FILTER_5x5_REF
+
+#define FSSS_FILTER_REF_SAMPLE_COUNT 25
+#define FSSS_FILTER_SAMPLE_COUNT 9
+
+// 5x5 Gaussian filter with cross weight bilateral samples
+static const float2 Offsets[FSSS_FILTER_REF_SAMPLE_COUNT] = {
+	float2(-2.0f, -2.0f), float2(-1.0f, -2.0f), float2(0.0f, -2.0f), float2(1.0f, -2.0f), float2(2.0f, -2.0f),
+	float2(-2.0f, -1.0f), float2(-1.0f, -1.0f), float2(0.0f, -1.0f), float2(1.0f, -1.0f), float2(2.0f, -1.0f),
+	float2(-2.0f,  0.0f), float2(-1.0f,  0.0f), float2(0.0f,  0.0f), float2(1.0f,  0.0f), float2(2.0f,  0.0f),
+	float2(-2.0f,  1.0f), float2(-1.0f,  1.0f), float2(0.0f,  1.0f), float2(1.0f,  1.0f), float2(2.0f,  1.0f),
+	float2(-2.0f,  2.0f), float2(-1.0f,  2.0f), float2(0.0f,  2.0f), float2(1.0f,  2.0f), float2(2.0f,  2.0f)
+};
+
+static const float Weights[FSSS_FILTER_REF_SAMPLE_COUNT] = {
+	0.00366f, 0.01465f, 0.02564f, 0.01465f, 0.00366f,
+	0.01465f, 0.05861f, 0.09523f, 0.05861f, 0.01465f,
+	0.02564f, 0.09523f, 0.15018f, 0.09523f, 0.02564f,
+	0.01465f, 0.05861f, 0.09523f, 0.05861f, 0.01465f,
+	0.00366f, 0.01465f, 0.02564f, 0.01465f, 0.00366f
+};
+
+#endif
+
+
+#if FSSS_FILTER == FSSS_FILTER_5x5
+// This fonction should be optimised out to a single float3 when called with static inputs.
+// It returns the sample position and weights for NxN samples characterised by O and S. Where S<=2 and O+S<=5 for the 5x5 kernel above.
+float3 GetSampleCoordAndWeight(int2 O, int2 S)
+{
+	float WeightSum = 0.0f;
+	float2 Coord = 0.0f;
+	UNROLL
+	for(int Y = 0; Y < S.y; Y++)
+	{
+		UNROLL
+		for(int X = 0; X < S.x; X++)
+		{
+			uint Index = (O.y + Y) * 5 + (O.x + X);
+			Coord += Offsets[Index] * Weights[Index];
+			WeightSum += Weights[Index];
+		}
+	}
+	return float3(Coord / WeightSum, WeightSum);
+}
+#endif
 
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void UpsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 {
-	if (any(ThreadId.xy >= uint2(DstMipResolution)))
+	if (any(ThreadId.xy >= uint2(SourceTextureToFilterMipResolution)))
 	{
 		return;
 	}
 
 	float4 Accumulator = 0.0f;
-	float2 UVScale = 1.0f / (DstMipResolution  * 0.5f);
-	float2 SourceCoord = (float2(ThreadId.xy) + 0.5f) * 0.5f;
 
-	// 2x2 box filter
+#if FSSS_FILTER == FSSS_FILTER_1x1
+
+	// 1 sample copy
+	Accumulator += SourceTextureToFilter[int2(ThreadId.xy)];
+
+#elif FSSS_FILTER == FSSS_FILTER_3x3
+
+	// 3x3 filter as 4 samples
 	const float UpsampleScale = 0.5f;
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + (float2(-1.0f,-1.0f) * UpsampleScale)) * UVScale, 0);
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + (float2(-1.0f, 1.0f) * UpsampleScale)) * UVScale, 0);
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + (float2( 1.0f, 1.0f) * UpsampleScale)) * UVScale, 0);
-	Accumulator += SourceTexture.SampleLevel(SourceSampler, (SourceCoord + (float2( 1.0f,-1.0f) * UpsampleScale)) * UVScale, 0);
+	float2 SourceCoord = (float2(ThreadId.xy) + 0.5f) * 0.5f;
+	float2 UVScale = 1.0f / (SourceTextureToFilterMipResolution * 0.5f);
+	Accumulator += SourceTextureToFilter.SampleLevel(SourceSampler, (SourceCoord + (float2(-1.0f,-1.0f) * UpsampleScale)) * UVScale, 0);
+	Accumulator += SourceTextureToFilter.SampleLevel(SourceSampler, (SourceCoord + (float2(-1.0f, 1.0f) * UpsampleScale)) * UVScale, 0);
+	Accumulator += SourceTextureToFilter.SampleLevel(SourceSampler, (SourceCoord + (float2( 1.0f, 1.0f) * UpsampleScale)) * UVScale, 0);
+	Accumulator += SourceTextureToFilter.SampleLevel(SourceSampler, (SourceCoord + (float2( 1.0f,-1.0f) * UpsampleScale)) * UVScale, 0);
 	Accumulator *= 0.25;
 
+#elif FSSS_FILTER == FSSS_FILTER_5x5
+
+	// 5x5 filter as 9 samples. 25 texels gathered faster by leveraging bilinear filtering.
+	//
+	// The samples gathered by each samples for thje 5x5 gaussian kernel above are:
+	//  2x2 2x2 1x2
+	//  2x2 2x2 1x2
+	//  2x1 2x1 1x1
+	// Samples represents the final XY coordinates and weight in Z.
+	float3 Samples[FSSS_FILTER_SAMPLE_COUNT];
+
+	Samples[0] = GetSampleCoordAndWeight(int2(0, 0), int2(2, 2));
+	Samples[1] = GetSampleCoordAndWeight(int2(2, 0), int2(2, 2));
+	Samples[2] = GetSampleCoordAndWeight(int2(4, 0), int2(1, 2));
+
+	Samples[3] = GetSampleCoordAndWeight(int2(0, 2), int2(2, 2));
+	Samples[4] = GetSampleCoordAndWeight(int2(2, 2), int2(2, 2));
+	Samples[5] = GetSampleCoordAndWeight(int2(4, 2), int2(1, 2));
+
+	Samples[6] = GetSampleCoordAndWeight(int2(0, 4), int2(2, 1));
+	Samples[7] = GetSampleCoordAndWeight(int2(2, 4), int2(2, 1));
+	Samples[8] = GetSampleCoordAndWeight(int2(4, 4), int2(1, 1));
+
+	UNROLL
+	for(int i = 0; i < FSSS_FILTER_SAMPLE_COUNT; i++)
+	{
+		float2 SampleUV = (float2(ThreadId.xy + 0.5f) + Samples[i].xy) * SourceTextureToFilterMipResolutionInv;
+		Accumulator += SourceTextureToFilter.SampleLevel(SourceSampler, SampleUV, 0) * Samples[i].z;
+	}
+
+#elif FSSS_FILTER == FSSS_FILTER_5x5_REF
+
+	const int2 ResolutionUpperbound = SourceTextureToFilterMipResolution - 1;
+	UNROLL
+	for (int i = 0; i < FSSS_FILTER_REF_SAMPLE_COUNT; i++)
+	{
+		int2 SourceCoordOffset = int2(ThreadId.xy) + int2(Offsets[i].xy);
+		SourceCoordOffset = clamp(0, ResolutionUpperbound, SourceCoordOffset);
+		Accumulator += SourceTextureToFilter[uint2(SourceCoordOffset)] * Weights[i]; 
+	}
+
+#endif
+
+	// Sample previous mip level to bloom blur.
+	const float4 PreviousMiplevel = SourceTextureToAdd.SampleLevel(SourceSampler, float2(ThreadId.xy + 0.5f) * SourceTextureToFilterMipResolutionInv, 0);
+
 	// This is a UAV typed load on OutTextureMipColor. See DoesPlatformSupportFSSS for details.
-	const float4 InTextureMipColor = OutTextureMipColor[uint2(ThreadId.xy)];
-	// Do not pollute alpha=W when upsampling so that pixel wihtout fog do not receive any, Otherwise it will look like a bloom filter.
-	OutTextureMipColor[uint2(ThreadId.xy)] = float4(lerp(InTextureMipColor.rgb, Accumulator.rgb, UpsampleBlurFactor.xxx).rgb, InTextureMipColor.a);
+	// Do not pollute alpha as it is specific FSSS that should not be blurred.
+	OutTextureMipColor[uint2(ThreadId.xy)] = float4(lerp(Accumulator.rgb, PreviousMiplevel.rgb, UpsampleBlurFactor.xxx).rgb, SourceTextureToFilter[uint2(ThreadId.xy)].a);
 }
 
 #endif // UPSAMPLECOLORCS
