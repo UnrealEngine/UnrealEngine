@@ -7,9 +7,9 @@
 #include "Dom/JsonObject.h"
 #include "Kismet/KismetSystemLibrary.h"
 
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
-#include "FunctionLibraryToolsetTest.generated.h"
+#include "BlueprintLibraryToolsetTest.generated.h"
 
 /** Fake Toolset that does nothing. */
 UCLASS(Blueprintable, Hidden)
@@ -20,21 +20,21 @@ class UFakeToolset : public UToolsetDefinition
 public:
 
 	/** Simple tool that does nothing. */
-	UFUNCTION(meta = (AICallable), Category=Fake)
+	UFUNCTION(BlueprintCallable, Category=Fake)
 	static FString SimpleTool(const FString& InString)
 	{
 		return InString;
 	}
 
 	/** Simple tool that does nothing and returns nothing. */
-	UFUNCTION(meta = (AICallable), Category=Fake)
+	UFUNCTION(BlueprintCallable, Category=Fake)
 	static void SimpleNoReturnTool(const FString& InString)
 	{
 		return;
 	}
 
-	/** UFunction marked as AIIgnore, should not be marked as tool. */
-	UFUNCTION(meta = (AIIgnore))
+	/** UFunction for internal use, should not be marked as tool. */
+	UFUNCTION(meta=(BlueprintInternalUseOnly=true))
 	static void SimpleInternalMethod() { }
 };
 
@@ -49,7 +49,7 @@ class UFakeToolsetWithDefaultParams : public UToolsetDefinition
 public:
 
 	/** Method with some params with default values. */
-	UFUNCTION(meta = (AICallable), Category=Fake)
+	UFUNCTION(BlueprintCallable, Category=Fake)
 	static FString ToolWithDefaults(const FString& InString, int InValue=42)
 	{
 		return FString::Printf(TEXT("%s: %d"), *InString, InValue);
@@ -77,7 +77,7 @@ class UFakeToolsetWithArrayParams : public UToolsetDefinition
 public:
 
 	/** Method with some params with TArray values. */
-	UFUNCTION(meta = (AICallable), Category=Fake)
+	UFUNCTION(BlueprintCallable, Category=Fake)
 	static TArray<float> ToolWithArrays(const TArray<int> ArrayParamOne, TArray<FString> ArrayParamTwo)
 	{
 		return TArray<float>();
@@ -95,7 +95,7 @@ class UFakeToolsetWithMapParams : public UToolsetDefinition
 public:
 
 	/** Method with some params with TMap values. */
-	UFUNCTION(meta = (AICallable), Category=Fake)
+	UFUNCTION(BlueprintCallable, Category=Fake)
 	static TMap<FString, float> ToolWithMaps(const TMap<FString, int> MapParamOne, TMap<FString, FString> MapParamTwo)
 	{
 		return TMap<FString, float>();
@@ -113,7 +113,7 @@ class UFakeToolsetWithSetParams : public UToolsetDefinition
 public:
 
 	/** Method with some params with TSet values. */
-	UFUNCTION(meta = (AICallable), Category=Fake)
+	UFUNCTION(BlueprintCallable, Category=Fake)
 	static TSet<float> ToolWithSets(const TSet<int> SetParamOne, TSet<FString> SetParamTwo)
 	{
 		return TSet<float>();
@@ -122,25 +122,35 @@ public:
 
 static TSharedPtr<FJsonObject> GetFakeToolsetWithSetParamsExpectedSchema();
 
-/** Fake Toolset with invalid UFunctions. */
+/** Fake Toolset with private and non-static methods. */
 UCLASS(Blueprintable, Hidden)
-class UFakeToolsetWithInvalidUFunctions : public UToolsetDefinition
+class UFakeToolsetWithPrivateMethods : public UToolsetDefinition
 {
 	GENERATED_BODY()
 
-	/** Untagged ufunction */
+public:
+
+	/** Simple tool that does nothing. */
+	UFUNCTION(BlueprintCallable, Category=Fake)
+	static FString SimpleTool(const FString& InString)
+	{
+		return InString;
+	}
+
+	/** UFunction for internal use, should not be marked as tool. */
+	UFUNCTION(meta=(BlueprintInternalUseOnly=true))
+	static void SimpleInternalMethod() {}
+
+	/** UFunction non-static method, should not be marked as tool. */
 	UFUNCTION()
-	static void UntaggedFunction() {}
+	void SimpleNonStaticMethod() {}
 
-	/** Non-static function */
-	UFUNCTION(meta = (AICallable))
-	void NonStaticFunction() const {}
 
-	/** AICallable UFunction private method, should be marked as tool. */
-	UFUNCTION(meta = (AICallable))
-	static void SimplePrivateTool() {}
+private:
+	/** UFunction private method, should not be marked as tool. */
+	UFUNCTION()
+	static void SimplePrivateMethod() {}
 };
-
 
 /** Fake Toolset that has error-prone method. */
 UCLASS(Blueprintable, Hidden)
@@ -153,7 +163,7 @@ public:
 	static inline FString ErrorMessage = TEXT("Bug in this tool");
 
 	/** Method that raises errors. */
-	UFUNCTION(meta = (AICallable), Category=Fake)
+	UFUNCTION(BlueprintCallable, Category=Fake)
 	static void BuggyTool()
 	{
 		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
@@ -168,26 +178,10 @@ class UFakeToolsetWithObjectParams : public UToolsetDefinition
 
 public:
 
-	UFUNCTION(meta = (AICallable), Category = Fake)
+	UFUNCTION(BlueprintCallable, Category = Fake)
 	static void TestObjectParam(UObject* TestObject) {}
 
-	UFUNCTION(meta = (AICallable), Category = Fake)
+	UFUNCTION(BlueprintCallable, Category = Fake)
 	static void TestClassParam(UClass* TestClass) {}
 };
 
-/** Fake Toolset with non-default version. */
-UCLASS(Blueprintable, Hidden)
-class UFakeToolsetWithVersionOverride : public UToolsetDefinition
-{
-	GENERATED_BODY()
-
-public:
-	/** AICallable  method, should be marked as tool. */
-	UFUNCTION(meta = (AICallable))
-	static void SimpleTool() {}
-
-	virtual FString GetToolsetVersion() const override
-	{
-		return FString(TEXT("1.5"));
-	}
-};

@@ -7,9 +7,9 @@
 #include "Misc/Variant.h"
 #include "Templates/SharedPointer.h"
 
-#include "ToolsetRegistry/FunctionLibraryToolset.h"
-#include "ToolsetRegistry/Module.h"
+#include "ToolsetRegistry/BlueprintLibraryToolset.h"
 #include "ToolsetRegistry/Toolset.h"
+#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
@@ -30,11 +30,11 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 			UToolsetRegistrySubsystem::Get(TEXT("IsToolsetClassRegistered"));
 		ToolsetRegistrySubsystem.HasValue())
 	{
-		using UE::ToolsetRegistry::FFunctionLibraryToolset;
-		TSharedPtr<FFunctionLibraryToolset> Toolset =
-			MakeShared<FFunctionLibraryToolset>(InToolsetClass);
+		using UE::ToolsetRegistry::FBlueprintLibraryToolset;
+		TSharedPtr<FBlueprintLibraryToolset> Toolset =
+			MakeShared<FBlueprintLibraryToolset>(InToolsetClass);
 
-		FString ToolsetName = FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
+		FString ToolsetName = FBlueprintLibraryToolset::GetToolsetClassName(InToolsetClass);
 		if (!Toolset->HasValidTools())
 		{
 			UE_LOGF(LogToolsetRegistry, Warning,
@@ -76,7 +76,7 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> In
 		ToolsetRegistrySubsystem.HasValue())
 	{
 		FString ToolsetName =
-			UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
+			UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(InToolsetClass);
 		TSharedPtr<UE::ToolsetRegistry::FToolset> Handler =
 			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName);
 		if (Handler)
@@ -98,7 +98,7 @@ bool UToolsetRegistry::IsToolsetClassRegistered(TSubclassOf<UToolsetDefinition> 
 		ToolsetRegistrySubsystem.HasValue())
 	{
 		FString ToolsetName =
-			UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(InToolsetClass);
+			UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(InToolsetClass);
 		return ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName) != nullptr;
 	}
 	return false;
@@ -155,8 +155,8 @@ FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> I
 		return FString();
 	}
 
-	TUniquePtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
-		MakeUnique<UE::ToolsetRegistry::FFunctionLibraryToolset>(InToolsetClass);
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset =
+		MakeShared<UE::ToolsetRegistry::FBlueprintLibraryToolset>(InToolsetClass);
 	return Toolset ? Toolset->GetToolsetJsonSchema() : FString();
 }
 

@@ -16,7 +16,6 @@
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
 #include "Components/Border.h"
-#include "ToolsetRegistry/UToolsetRegistry.h"
 
 // ============================================================================
 // Happy Path Tests

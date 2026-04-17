@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "PhysicsAssetToolset.generated.h"
 
@@ -154,7 +154,7 @@ public:
 	 * @param bAssignToMesh If true, assigns the new physics asset to the mesh.
 	 * @return The newly created physics asset.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static UPhysicsAsset* CreateFromMesh(const FString& MeshPath, bool bAssignToMesh);
 
 	/**
@@ -162,7 +162,7 @@ public:
 	 * @param PhysicsAsset The physics asset to query.
 	 * @return A list of bone names, one per body.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static TArray<FString> GetBodyNames(UPhysicsAsset* PhysicsAsset);
 
 	/**
@@ -171,7 +171,7 @@ public:
 	 * @param BoneName The name of the bone whose body shapes to retrieve.
 	 * @return A list of shape descriptors. Raises a script error if no body exists for the bone.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static TArray<FPhysicsShapeInfo> GetBodyShapes(
 		UPhysicsAsset* PhysicsAsset, const FString& BoneName);
 
@@ -184,7 +184,7 @@ public:
 	 * @param Center Center of the sphere in bone-local space (cm).
 	 * @param Radius Radius of the sphere (cm). Must be greater than zero.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void SetSphere(
 		UPhysicsAsset* PhysicsAsset, const FString& BoneName,
 		const FString& ShapeName, const FVector& Center, float Radius);
@@ -202,7 +202,7 @@ public:
 	 * @param Length Length of the cylindrical section (cm). Must be non-negative.
 	 *   Total capsule height = Length + 2 * Radius.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void SetCapsule(
 		UPhysicsAsset* PhysicsAsset, const FString& BoneName,
 		const FString& ShapeName, const FVector& Center, const FRotator& Rotation,
@@ -220,7 +220,7 @@ public:
 	 * @param ExtentY Full extent along local Y (cm). Must be greater than zero.
 	 * @param ExtentZ Full extent along local Z (cm). Must be greater than zero.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void SetBox(
 		UPhysicsAsset* PhysicsAsset, const FString& BoneName,
 		const FString& ShapeName, const FVector& Center, const FRotator& Rotation,
@@ -232,7 +232,7 @@ public:
 	 * @param BoneName The name of the bone whose body to modify.
 	 * @param ShapeName The name of the shape to remove.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void RemoveShape(
 		UPhysicsAsset* PhysicsAsset, const FString& BoneName, const FString& ShapeName);
 
@@ -245,7 +245,7 @@ public:
 	 * @param PhysicsAsset The physics asset to modify.
 	 * @param BoneName The name of the bone to add a body for.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void AddBody(UPhysicsAsset* PhysicsAsset, const FString& BoneName);
 
 	/**
@@ -254,7 +254,7 @@ public:
 	 * @param PhysicsAsset The physics asset to modify.
 	 * @param BoneName The name of the bone whose body to remove.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void RemoveBody(UPhysicsAsset* PhysicsAsset, const FString& BoneName);
 
 	// -------------------------------------------------------------------------
@@ -266,7 +266,7 @@ public:
 	 * @param PhysicsAsset The physics asset to query.
 	 * @param BoneName The name of the bone whose body to query.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static EBodyPhysicsMode GetBodyPhysicsMode(
 		UPhysicsAsset* PhysicsAsset, const FString& BoneName);
 
@@ -276,7 +276,7 @@ public:
 	 * @param BoneName The name of the bone whose body to modify.
 	 * @param Mode The desired simulation mode.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void SetBodyPhysicsMode(
 		UPhysicsAsset* PhysicsAsset, const FString& BoneName, EBodyPhysicsMode Mode);
 
@@ -285,7 +285,7 @@ public:
 	 * @param PhysicsAsset The physics asset to query.
 	 * @param BoneName The name of the bone whose body to query.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static float GetBodyMassScale(UPhysicsAsset* PhysicsAsset, const FString& BoneName);
 
 	/**
@@ -294,7 +294,7 @@ public:
 	 * @param BoneName The name of the bone whose body to modify.
 	 * @param MassScale Multiplier applied to the computed mass. Must be greater than zero.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void SetBodyMassScale(
 		UPhysicsAsset* PhysicsAsset, const FString& BoneName, float MassScale);
 
@@ -307,7 +307,7 @@ public:
 	 * @param PhysicsAsset The physics asset to query.
 	 * @return A list of constraint descriptors.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static TArray<FPhysicsConstraintInfo> GetConstraints(UPhysicsAsset* PhysicsAsset);
 
 	/**
@@ -316,7 +316,7 @@ public:
 	 * @param Bone1Name Name of the child bone.
 	 * @param Bone2Name Name of the parent bone.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void AddConstraint(
 		UPhysicsAsset* PhysicsAsset, const FString& Bone1Name, const FString& Bone2Name);
 
@@ -325,7 +325,7 @@ public:
 	 * @param PhysicsAsset The physics asset to modify.
 	 * @param Info Constraint descriptor. Bone1Name and Bone2Name identify the constraint.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void SetConstraintLimits(UPhysicsAsset* PhysicsAsset, FPhysicsConstraintInfo Info);
 
 	/**
@@ -334,7 +334,7 @@ public:
 	 * @param Bone1Name Name of the child bone.
 	 * @param Bone2Name Name of the parent bone.
 	 */
-	UFUNCTION(Category = "PhysicsAsset", meta = (AICallable))
+	UFUNCTION(BlueprintCallable, Category = "PhysicsAsset")
 	static void RemoveConstraint(
 		UPhysicsAsset* PhysicsAsset, const FString& Bone1Name, const FString& Bone2Name);
 

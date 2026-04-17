@@ -34,7 +34,7 @@ public:
 	 * @param System The Niagara system asset to assign to the component
 	 * @param bResetExistingOverrideParameters If true, reset all user variables to system defaults; if false, preserve matching overrides
 	 */
-	UFUNCTION(meta = (AICallable), Category = "Component")
+	UFUNCTION(BlueprintCallable, Category = "Component")
 	static void SetSystem(UNiagaraComponent* NiagaraComponent, UNiagaraSystem* System, bool bResetExistingOverrideParameters);
 
 	/**
@@ -44,7 +44,7 @@ public:
 	 * @param Component The Niagara component to retrieve user variables from
 	 * @return Array of user variable instances with their current values
 	 */
-	UFUNCTION(meta = (AICallable), Category = "User Variables")
+	UFUNCTION(BlueprintCallable, Category = "User Variables")
 	static TArray<FNiagaraExt_VariableInst> GetUserVariables(UNiagaraComponent* Component);
 
 	/**
@@ -54,7 +54,7 @@ public:
 	 * @param Component The Niagara component to set the variable on
 	 * @param Variable The variable instance containing the name and new value to set
 	 */
-	UFUNCTION(meta = (AICallable), Category = "User Variables")
+	UFUNCTION(BlueprintCallable, Category = "User Variables")
 	static void SetVariable(UNiagaraComponent* Component, FNiagaraExt_VariableInst Variable);
 
 	/**
@@ -65,6 +65,6 @@ public:
 	 * @param Var The variable definition (name and type) to look up
 	 * @return The variable instance containing the current value
 	 */
-	UFUNCTION(meta = (AICallable), Category = "User Variables")
+	UFUNCTION(BlueprintCallable, Category = "User Variables")
 	static FNiagaraExt_VariableInst GetVariable(UNiagaraComponent* Component, FNiagaraExt_Variable Var);
 };

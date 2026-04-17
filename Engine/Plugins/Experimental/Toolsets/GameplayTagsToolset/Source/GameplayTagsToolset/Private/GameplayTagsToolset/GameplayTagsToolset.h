@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "GameplayTagsToolset.generated.h"
 
@@ -41,7 +41,7 @@ public:
 	 *   "Character.State.Stunned", etc. Pass an empty string to return all tags.
 	 * @return A sorted list of fully-qualified tag names.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(BlueprintCallable, Category = "GameplayTags")
 	static TArray<FString> ListTags(const FString& ParentTag);
 
 	/**
@@ -50,7 +50,7 @@ public:
 	 * @return The tag's developer comment, source INI file, and immediate children.
 	 *   Raises a script error if the tag does not exist.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(BlueprintCallable, Category = "GameplayTags")
 	static FGameplayTagInfo GetTagInfo(const FString& TagName);
 
 	/**
@@ -60,7 +60,7 @@ public:
 	 * @param Comment An optional developer comment describing the tag's purpose.
 	 * @param TagSource The INI source to add the tag to. Uses the default source if empty.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(BlueprintCallable, Category = "GameplayTags")
 	static void AddTag(const FString& TagName, const FString& Comment, const FString& TagSource);
 
 	/**
@@ -68,7 +68,7 @@ public:
 	 * This should ONLY be called after getting explicit direction or permission from the user.
 	 * @param TagName The fully-qualified name of the tag to remove, e.g. "Character.State.Dead".
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(BlueprintCallable, Category = "GameplayTags")
 	static void RemoveTag(const FString& TagName);
 
 	/**
@@ -77,7 +77,7 @@ public:
 	 * @param OldTagName The fully-qualified name of the tag to rename.
 	 * @param NewTagName The new fully-qualified name for the tag.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(BlueprintCallable, Category = "GameplayTags")
 	static void RenameTag(const FString& OldTagName, const FString& NewTagName);
 
 	/**
@@ -85,6 +85,6 @@ public:
 	 * @param TagName The fully-qualified gameplay tag to search for, e.g. "Character.State.Dead".
 	 * @return A list of package paths that reference the tag.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayTags")
+	UFUNCTION(BlueprintCallable, Category = "GameplayTags")
 	static TArray<FString> FindReferencersByTag(const FString& TagName);
 };
