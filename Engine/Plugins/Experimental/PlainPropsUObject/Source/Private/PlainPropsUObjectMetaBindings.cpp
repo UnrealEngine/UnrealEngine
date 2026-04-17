@@ -180,13 +180,13 @@ void FStructPropertyBinding::Load(FStructProperty& Dst, FStructLoadView Src, ECu
 
 FClassPropertyBinding::FClassPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
-	Spec.Super = GUE.Properties.Property;
+	Spec.Super = GUE.Properties.ObjectPropertyBase;
 	Spec.Members[M::MetaClass] = GUE.Structs.ObjectPtr;
 }
 
 void FClassPropertyBinding::Save(FMemberBuilder& Dst, const FClassProperty& Src, const FClassProperty*, const FSaveContext& Ctx) const
 {
-	SaveSuper(Dst, &Src, GUE.Properties.Property, Ctx);
+	SaveSuper(Dst, &Src, GUE.Properties.ObjectPropertyBase, Ctx);
 	Dst.AddStruct(MemberIds[M::MetaClass], GUE.Structs.ObjectPtr, SaveStruct(&Src.MetaClass, GUE.Structs.ObjectPtr, Ctx));
 }
 
