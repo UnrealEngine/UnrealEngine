@@ -625,7 +625,7 @@ namespace uba
 		outAttr.exists = true;
 		outAttr.lastError = ErrorSuccess;
 
-		UBA_ASSERT(info.fileIndex);
+		UBA_ASSERTF(info.fileIndex, TC("No file index set for file %.*s"), fileName.count, fileName.data);
 		outAttr.fileIndex = info.fileIndex;
 		outAttr.volumeSerial = info.volumeSerial;
 

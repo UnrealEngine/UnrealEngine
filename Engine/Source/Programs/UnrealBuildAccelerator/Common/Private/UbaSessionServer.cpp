@@ -256,13 +256,6 @@ namespace uba
 		if (m_detailedTrace)
 			m_server.SetWorkTracker(&m_trace);
 
-		#if PLATFORM_WINDOWS
-		m_localEnvironmentVariables.insert(TC("TMP"));
-		m_localEnvironmentVariables.insert(TC("TEMP"));
-		#else
-		m_localEnvironmentVariables.insert(TC("TMPDIR"));
-		#endif
-
 		StringBuffer<512> detoursFile;
 		if (!GetDirectoryOfCurrentModule(m_logger, detoursFile))
 		{
@@ -2841,7 +2834,7 @@ namespace uba
 		auto strs = GetEnvironmentStringsW();
 		auto freeStrs = MakeGuard([strs]() { FreeEnvironmentStringsW(strs); });
 		#else
-		auto strs = (const char*)GetProcessEnvironmentVariables();
+		auto strs = (const char*)GetProcessEnvironmentVariables().data();
 		#endif
 
 		for (auto it = strs; *it; it += TStrlen(it) + 1)

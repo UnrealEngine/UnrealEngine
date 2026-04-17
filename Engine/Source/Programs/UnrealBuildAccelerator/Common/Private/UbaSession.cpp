@@ -1603,7 +1603,7 @@ namespace uba
 		if (!si.rules)
 			si.rules = GetRules(si);
 
-		void* env = GetProcessEnvironmentVariables();
+		Vector<tchar>& env = GetProcessEnvironmentVariables();
 		auto process = new ProcessImpl(*this, processId, parent, enableDetour);
 		ProcessHandle h(process);
 		if (!process->Start(startInfo, m_runningRemote, env, async, userData))
@@ -2332,11 +2332,11 @@ namespace uba
 		return 0;
 	}
 
-	void* Session::GetProcessEnvironmentVariables()
+	Vector<tchar>& Session::GetProcessEnvironmentVariables()
 	{
 		SCOPED_FUTEX(m_environmentVariablesLock, lock);
 		if (!m_environmentVariables.empty())
-			return m_environmentVariables.data();
+			return m_environmentVariables;
 
 #if PLATFORM_WINDOWS
 		auto HandleEnvironmentVar = [&](const tchar* env)
@@ -2350,15 +2350,10 @@ namespace uba
 				AddEnvironmentVariableNoLock(TCV("PATH"), TCV("c:\\noenvironment"));
 				return;
 			}
-			if (varName.Equals(TCV("TEMP")) || varName.Equals(TCV("TMP")))
-			{
-				AddEnvironmentVariableNoLock(varName, m_tempPath);
+			if (varName.Equals(TCV("TEMP")) || varName.Equals(TCV("TMP"))) // These are added per-process
 				return;
-			}
 			if (varName.Equals(TCV("_CL_")) || varName.Equals(TCV("CL")))
-			{
 				return;
-			}
 
 			AddEnvironmentVariableNoLock(varName, ToView(varValue));
 		};
@@ -2433,7 +2428,6 @@ namespace uba
 			while (reader.GetLeft())
 				HandleEnvironmentVar(reader.ReadString().c_str());
 		}
-		AddEnvironmentVariableNoLock(TCV("TMPDIR"), m_tempPath);
 #endif
 
 		AddEnvironmentVariableNoLock(TCV("UBA_DETOURED"), TCV("1"));
@@ -2442,25 +2436,26 @@ namespace uba
 		AddEnvironmentVariableNoLock(TCV("UV_USE_IO_URING"), TCV("0"));
 
 		m_environmentVariables.push_back(0);
-		return m_environmentVariables.data();
+		return m_environmentVariables;
 	}
 
 	bool Session::CreateFile(CreateFileResponse& out, const CreateFileMessage& msg)
 	{
 		const StringBufferBase& fileName = msg.fileName;
 		const StringKey& fileNameKey = msg.fileNameKey;
+		auto& process = msg.process;
 
 		if ((msg.access & ~FileAccess_Read) == 0)
 		{
 			TrackWorkScope tws(m_workManager, AsView(TC("CreateFile")), ColorWork);
 			tws.AddHint(msg.fileName);
-			return CreateFileForRead(out, tws, fileName, fileNameKey, msg.process, *msg.process.m_startInfo.rules);
+			return CreateFileForRead(out, tws, fileName, fileNameKey, process, *process.m_startInfo.rules);
 		}
 
 		auto tableSizeGuard = MakeGuard([&]()
 			{
 				out.mappedFileTableSize = GetFileMappingSize();
-				out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
+				out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
 			});
 
 		// if ((message.Access & FileAccess.Write) != 0)
@@ -2468,7 +2463,7 @@ namespace uba
 
 		if (m_runningRemote)
 		{
-			if (!fileName.StartsWith(m_tempPath.data))
+			if (!fileName.StartsWith(process.m_shared.m_tempPath))
 			{
 				SCOPED_FUTEX(m_outputFilesLock, lock);
 				auto insres = m_outputFiles.try_emplace(fileName.data);
@@ -2485,7 +2480,7 @@ namespace uba
 			else
 			{
 				// We need to create fake names because the file could be under a sub directory under temp and we don't create dirs
-				out.fileName.Append(m_tempPath).Append(KeyToString(fileNameKey));
+				out.fileName.Append(process.m_shared.m_tempPath).Append(KeyToString(fileNameKey));
 			}
 		}
 		else
@@ -3526,6 +3521,48 @@ namespace uba
 			reader.ReadString(temp.Clear());
 			entry.locals.emplace_back(temp.data, temp.count);
 		}
+	}
+
+	u32 Session::PopTempDirectory(TString& out)
+	{
+		u32 id;
+		bool isNew = false;
+		SCOPED_FUTEX(m_availableTempDirectoriesLock, lock);
+		if (m_availableTempDirectories.empty())
+		{
+			id = m_availableTempDirectoriesMax++;
+			isNew = true;
+		}
+		else
+		{
+			id = m_availableTempDirectories.back();
+			m_availableTempDirectories.pop_back();
+		}
+		lock.Leave();
+
+		StringBuffer<> path(m_tempPath);
+		path.AppendBase62(id).EnsureEndsWithSlash();
+		if (isNew)
+			uba::CreateDirectoryW(path.data);
+		out = path.ToString();
+		return id;
+	}
+
+	void Session::PushTempDirectory(u32 id)
+	{
+		if (id == ~0u)
+			return;
+		ClearTempDirectory(id);
+		SCOPED_FUTEX(m_availableTempDirectoriesLock, lock);
+		m_availableTempDirectories.push_back(id);
+	}
+
+	void Session::ClearTempDirectory(u32 id)
+	{
+		UBA_ASSERT(id != ~0u);
+		StringBuffer<> temp(m_tempPath);
+		temp.AppendBase62(id).EnsureEndsWithSlash();
+		DeleteAllFiles(m_logger, temp.data, false);
 	}
 
 	bool Session::ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize)
