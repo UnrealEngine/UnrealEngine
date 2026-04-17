@@ -30,7 +30,8 @@ class UPlayMoverMontageCallbackProxy : public UPlayMontageCallbackProxy
 		UAnimMontage* MontageToPlay,
 		float PlayRate = 1.f,
 		float StartingPosition = 0.f,
-		FName StartingSection = NAME_None);
+		FName StartingSection = NAME_None,
+		bool bShouldStopAllMontages = true);
 
 public:
 	//~ Begin UObject Interface
@@ -42,9 +43,10 @@ protected:
 		UMoverComponent* InMoverComponent,
 		USkeletalMeshComponent* InSkeletalMeshComponent,
 		UAnimMontage* MontageToPlay,
-		float PlayRate,
-		float StartingPosition,
-		FName StartingSection);
+		float PlayRate = 1.f,
+		float StartingPosition = 0.f,
+		FName StartingSection = NAME_None,
+		bool bShouldStopAllMontages = true);
 
 	UFUNCTION()
 	UE_API void OnMoverMontageEnded(FName IgnoredNotifyName);
