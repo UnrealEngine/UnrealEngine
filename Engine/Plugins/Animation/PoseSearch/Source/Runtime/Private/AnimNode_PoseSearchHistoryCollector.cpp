@@ -18,12 +18,6 @@
 /////////////////////////////////////////////////////
 // FAnimNode_PoseSearchHistoryCollector_Base
 
-void FAnimNode_PoseSearchHistoryCollector_Base::GenerateTrajectory(const UAnimInstance* InAnimInstance)
-{
-	check(PoseHistoryPtr.IsValid());
-	PoseHistoryPtr->GenerateTrajectory(InAnimInstance, InAnimInstance->GetDeltaSeconds());
-}
-
 void FAnimNode_PoseSearchHistoryCollector_Base::OnInitializeAnimInstance(const FAnimInstanceProxy* InProxy, const UAnimInstance* InAnimInstance)
 {
 	PoseHistoryPtr = MakeShareable(new UE::PoseSearch::FGenerateTrajectoryPoseHistory());
