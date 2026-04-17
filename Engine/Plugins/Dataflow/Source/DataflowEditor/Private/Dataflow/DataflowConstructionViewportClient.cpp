@@ -464,6 +464,11 @@ void FDataflowConstructionViewportClient::DrawCanvas(FViewport& InViewport, FSce
 			Visualization.Value->DrawCanvas(ConstructionScenePtr.Get(), &Canvas, &View);
 		}
 	}
+
+	if (const TSharedPtr<FDataflowEditorToolkit> DataflowEditorToolkit = DataflowEditorToolkitPtr.Pin())
+	{
+		DataflowEditorToolkit->DrawPropertyGizmoLabels(&Canvas, &View);
+	}
 }
 
 float FDataflowConstructionViewportClient::GetMinimumOrthoZoom() const
