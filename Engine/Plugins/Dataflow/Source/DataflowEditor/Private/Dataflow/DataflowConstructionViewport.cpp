@@ -131,9 +131,10 @@ TSharedPtr<SWidget> SDataflowConstructionViewport::BuildViewportToolbar()
 		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(ToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
 		Menu->StyleName = "ViewportToolbar";
 		
-		Menu->AddSection("Left");
+		FToolMenuSection& LeftSection = Menu->AddSection("Left");
 		{
-			// nothing on the left side for now 
+			//LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
+			LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
 		}
 
 		FToolMenuSection& RightSection = Menu->AddSection("Right");
