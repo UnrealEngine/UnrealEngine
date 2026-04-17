@@ -626,7 +626,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 			ExecutionContext.ApplyFragmentRequirements(*this);
 			for (int ArchetypeIndex = 0; ArchetypeIndex < ValidArchetypes.Num(); ++ArchetypeIndex)
 			{
-				FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[ArchetypeIndex];
+				const FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[ArchetypeIndex];
 				FMassArchetypeData& ArchetypeRef = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
 				if (ArchetypeRef.GetNumEntities() == 0)
 				{
@@ -738,7 +738,7 @@ int32 FMassEntityQuery::GetNumMatchingEntities()
 {
 	CacheArchetypes();
 	int32 TotalEntities = 0;
-	for (FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
+	for (const FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
 	{
 		if (const FMassArchetypeData* Archetype = FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle))
 		{
@@ -768,7 +768,7 @@ bool FMassEntityQuery::HasMatchingEntities()
 {
 	CacheArchetypes();
 
-	for (FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
+	for (const FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
 	{
 		const FMassArchetypeData* Archetype = FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle);
 		if (Archetype && Archetype->GetNumEntities() > 0)
@@ -785,7 +785,7 @@ TArray<FMassArchetypeEntityCollection> FMassEntityQuery::CreateMatchingEntitiesC
 	CacheArchetypes();
 
 	Collections.Reserve(ValidArchetypes.Num());
-	for (FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
+	for (const FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
 	{
 		Collections.Emplace(ArchetypeHandle);
 	}
@@ -798,7 +798,7 @@ TArray<FMassEntityHandle> FMassEntityQuery::GetMatchingEntityHandles()
 	TArray<FMassEntityHandle> Handles;
 	CacheArchetypes();
 
-	for (FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
+	for (const FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
 	{
 		FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
 		ArchetypeData.ExportEntityHandles(Handles);
