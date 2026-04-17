@@ -2189,7 +2189,9 @@ namespace UE::AssetRegistry
 {
 	FMemoryMappedFile::FMemoryMappedFile(const TCHAR* Path)
 	{
-		FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(Path, IPlatformFile::EOpenReadFlags::AllowDelete);
+		// No AllowDelete: write-once cache binaries are never overwritten, so AllowDelete is unnecessary.
+		// CleanupOrphanedCacheFiles silently skips files that are still held open.
+		FOpenMappedResult Result = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(Path, IPlatformFile::EOpenReadFlags::None);
 		if (!Result.HasError())
 		{
 			Handle = Result.StealValue();

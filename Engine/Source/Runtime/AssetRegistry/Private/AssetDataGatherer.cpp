@@ -28,6 +28,7 @@
 #include "Misc/Char.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Parse.h"
@@ -311,7 +312,9 @@ void FGatherSettings::Initialize()
 		UE_LOGF(LogAssetRegistry, Warning, "Requested asynchronous asset data gather, but threading support is disabled. Performing a synchronous gather instead!");
 	}
 
-	CacheBaseFilename = AssetRegistryCacheRootFolder / (bGatherDependsData ? TEXT("CachedAssetRegistry") : TEXT("CachedAssetRegistryNoDeps"));
+	const TCHAR* CacheBaseName = bGatherDependsData ? TEXT("CachedAssetRegistry") : TEXT("CachedAssetRegistryNoDeps");
+	LegacyCacheBaseFilename = AssetRegistryCacheRootFolder / CacheBaseName;
+	CacheBaseFilename = GetCacheDirectory() / CacheBaseName;
 #if UE_EDITOR // See note on FPreloader for why we only allow preloading if UE_EDITOR
 	bPreloadGatherCache = bAsyncEnabled && UE::AssetRegistry::ShouldSearchAllAssetsAtStart();
 #else
@@ -328,13 +331,290 @@ void FGatherSettings::Initialize()
 	FGatherSettings::GARGatherCacheParallelism = FMath::Max(1, FGatherSettings::GARGatherCacheParallelism);
 }
 
+// Returns true if the filename's base (no extension) is an old-style sharded cache binary:
+// CachedAssetRegistry_N (exactly one underscore, followed by a pure-digit shard number).
+// New-style names have multiple underscores: CachedAssetRegistry_N_YYYYMMDDTHHMMSS_XXXX.
+static bool IsOldStyleShardBinaryName(FStringView BaseName)
+{
+	// Old-style names have exactly one underscore (the separator before the shard number).
+	// New-style names have at least three underscores (shard, timestamp, hex suffix).
+	int32 FirstUnderscore = INDEX_NONE;
+	if (!BaseName.FindChar(TEXT('_'), FirstUnderscore))
+	{
+		return false;
+	}
+	// If there's a second underscore after the first, it's new-style.
+	FStringView AfterFirst = BaseName.Mid(FirstUnderscore + 1);
+	int32 SecondUnderscore = INDEX_NONE;
+	if (AfterFirst.FindChar(TEXT('_'), SecondUnderscore))
+	{
+		return false; // Multiple underscores -> new-style
+	}
+	// Single underscore: the suffix must be a non-empty sequence of digits (the shard number).
+	if (AfterFirst.IsEmpty())
+	{
+		return false;
+	}
+	for (TCHAR C : AfterFirst)
+	{
+		if (!FChar::IsDigit(C))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+// Reads the binary filename stored in a .ref file. Returns empty string on any failure.
+static FString ReadCacheRefFile(const FString& RefPath)
+{
+	FString Content;
+	if (!FFileHelper::LoadFileToString(Content, *RefPath, FFileHelper::EHashOptions::None, FILEREAD_Silent))
+	{
+		return FString();
+	}
+	Content.TrimStartAndEndInline();
+	return Content;
+}
+
+// Atomically writes a binary filename (relative) to a .ref file via a temp file + rename.
+static bool WriteCacheRefFile(const FString& RefPath, const FString& BinaryRelName)
+{
+	const FString TempPath = RefPath + TEXT(".tmp");
+	if (!FFileHelper::SaveStringToFile(BinaryRelName, *TempPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		UE_LOGF(LogAssetRegistry, Warning, "Failed to write cache ref file %ls", *TempPath);
+		return false;
+	}
+	if (!IFileManager::Get().Move(*RefPath, *TempPath))
+	{
+		UE_LOGF(LogAssetRegistry, Warning, "Failed to rename cache ref file %ls -> %ls", *TempPath, *RefPath);
+		IFileManager::Get().Delete(*TempPath, false, false, true);
+		return false;
+	}
+	return true;
+}
+
+// Returns a unique binary filename for a given shard.
+// Format: CacheBase_N_GUID.bin
+static FString MakeShardBinaryFilename(const FString& CacheBaseFilename, int32 Shard)
+{
+	return FString::Printf(TEXT("%s_%d_%s.bin"),
+		*CacheBaseFilename, Shard,
+		*FGuid::NewGuid().ToString(EGuidFormats::Digits));
+}
+
+// Returns the .ref filename for a given shard: CacheBase_N.ref
+static FString GetShardRefFilename(const FString& CacheBaseFilename, int32 Shard)
+{
+	return FString::Printf(TEXT("%s_%d.ref"), *CacheBaseFilename, Shard);
+}
+
+// Attempts to delete cache binary files that are not referenced by any .ref file.
+// Delete failures are silently skipped (e.g. file still in use).
+void CleanupOrphanedCacheFiles(const FString& CacheBaseFilename, ECacheCleanupContext Context)
+{
+	const FString Directory = FPaths::GetPath(CacheBaseFilename);
+
+	// Collect all binary filenames (lowercase) currently referenced by .ref files
+	TArray<FString> RefFilenames;
+	IFileManager::Get().FindFiles(RefFilenames, *(CacheBaseFilename + TEXT("_*.ref")), true, false);
+
+	TSet<FString> ReferencedBinaryNames;
+	for (const FString& RefFilename : RefFilenames)
+	{
+		FString BinaryRelName = ReadCacheRefFile(Directory / RefFilename);
+		if (!BinaryRelName.IsEmpty())
+		{
+			ReferencedBinaryNames.Add(BinaryRelName.ToLower());
+		}
+	}
+
+	UE_LOGF(LogAssetRegistry, Display, "CleanupOrphanedCacheFiles (%ls): %d .ref files found, %d referenced binaries",
+		Context == ECacheCleanupContext::PreLoad ? TEXT("PreLoad") : TEXT("PostWrite"),
+		RefFilenames.Num(), ReferencedBinaryNames.Num());
+
+	// Delete any leftover .tmp files from interrupted writes (always safe to remove)
+	TArray<FString> TmpFiles;
+	IFileManager::Get().FindFiles(TmpFiles, *(CacheBaseFilename + TEXT("_*.tmp")), true, false);
+	for (const FString& TmpFilename : TmpFiles)
+	{
+		IFileManager::Get().Delete(*(Directory / TmpFilename), false, false, true);
+	}
+
+	// Try to delete binary files that are not referenced by any .ref
+	TArray<FString> AllBinaries;
+	IFileManager::Get().FindFiles(AllBinaries, *(CacheBaseFilename + TEXT("_*.bin")), true, false);
+
+	int32 DeletedCount = 0;
+	int32 SkippedReferencedCount = 0;
+	int32 SkippedOldStyleCount = 0;
+	int32 FailedDeleteCount = 0;
+
+	for (const FString& BinaryFilename : AllBinaries)
+	{
+		// Skip if still referenced
+		if (ReferencedBinaryNames.Contains(BinaryFilename.ToLower()))
+		{
+			UE_LOGF(LogAssetRegistry, Verbose, "  %ls: kept (referenced by .ref)", *BinaryFilename);
+			++SkippedReferencedCount;
+			continue;
+		}
+
+		FStringView BaseName = FPathViews::GetBaseFilename(FStringView(BinaryFilename));
+		if (IsOldStyleShardBinaryName(BaseName))
+		{
+			if (Context == ECacheCleanupContext::PreLoad)
+			{
+				// PreLoad: keep old-style bins - FindShardedCacheFiles needs them for migration fallback.
+				UE_LOGF(LogAssetRegistry, Verbose, "  %ls: kept (old-style, needed for migration fallback)", *BinaryFilename);
+				++SkippedOldStyleCount;
+				continue;
+			}
+			// PostWrite: all shards have .ref files now, old-style bins are fully superseded.
+		}
+
+		// Deletion may fail if the file is still in use; that is expected and fine.
+		if (IFileManager::Get().Delete(*(Directory / BinaryFilename), false, false, true))
+		{
+			UE_LOGF(LogAssetRegistry, Display, "  %ls: deleted (orphaned, unreferenced by any .ref)", *BinaryFilename);
+			++DeletedCount;
+		}
+		else
+		{
+			++FailedDeleteCount;
+			UE_LOGF(LogAssetRegistry, Display,
+				"  %ls: delete failed (orphaned but still in use)",
+				*BinaryFilename);
+		}
+	}
+
+	UE_LOGF(LogAssetRegistry, Display,
+		"CleanupOrphanedCacheFiles: %d total binaries, %d referenced (kept), %d old-style pre-migration (kept), %d orphans deleted, %d orphans locked (kept)",
+		AllBinaries.Num(), SkippedReferencedCount, SkippedOldStyleCount, DeletedCount, FailedDeleteCount);
+
+	// Also clean up legacy cache files in the old location (Intermediate/CachedAssetRegistry_N.bin).
+	// In PostWrite context all shards have .ref files, so legacy files are fully superseded.
+	// In PreLoad context keep them if there are no .ref files (migration fallback may still need them).
+	const FString& LegacyBase = GGatherSettings.GetLegacyCacheBaseFilename();
+	if (!LegacyBase.IsEmpty() && LegacyBase != CacheBaseFilename)
+	{
+		const FString LegacyDir = FPaths::GetPath(LegacyBase);
+		TArray<FString> LegacyBinaries;
+		IFileManager::Get().FindFiles(LegacyBinaries, *(LegacyBase + TEXT("_*.bin")), true, false);
+
+		if (LegacyBinaries.Num() > 0)
+		{
+			bool bShouldDeleteLegacy = (Context == ECacheCleanupContext::PostWrite) || (RefFilenames.Num() > 0);
+			if (bShouldDeleteLegacy)
+			{
+				int32 LegacyDeletedCount = 0;
+				int32 LegacyFailedCount = 0;
+				for (const FString& LegacyBin : LegacyBinaries)
+				{
+					if (IFileManager::Get().Delete(*(LegacyDir / LegacyBin), false, false, true))
+					{
+						++LegacyDeletedCount;
+					}
+					else
+					{
+						++LegacyFailedCount;
+					}
+				}
+				UE_LOGF(LogAssetRegistry, Display,
+					"CleanupOrphanedCacheFiles: legacy location %ls: %d deleted, %d locked (kept)",
+					*LegacyDir, LegacyDeletedCount, LegacyFailedCount);
+			}
+			else
+			{
+				UE_LOGF(LogAssetRegistry, Display,
+					"CleanupOrphanedCacheFiles: legacy location %ls: %d files kept (no .ref files yet, needed for migration fallback)",
+					*LegacyDir, LegacyBinaries.Num());
+			}
+		}
+
+		// Also delete legacy monolithic cache file (CachedAssetRegistry.bin) if it exists
+		IFileManager::Get().Delete(*(LegacyBase + TEXT(".bin")), false, false, true);
+	}
+}
+
 TArray<FString> FGatherSettings::FindShardedCacheFiles() const
 {
+	const FString Directory = FPaths::GetPath(GetCacheBaseFilename());
+	TArray<FString> Result;
+
+	// Primary path: find all .ref files and resolve them to binary paths
+	TArray<FString> RefFilenames;
+	IFileManager::Get().FindFiles(RefFilenames, *(GetCacheBaseFilename() + TEXT("_*.ref")), true, false);
+
+	TSet<int32> HandledShards;
+	for (const FString& RefFilename : RefFilenames)
+	{
+		const FString RefPath = Directory / RefFilename;
+		const FString BinaryRelName = ReadCacheRefFile(RefPath);
+		if (BinaryRelName.IsEmpty())
+		{
+			UE_LOGF(LogAssetRegistry, Warning, "Cache ref file is empty or unreadable: %ls", *RefPath);
+			continue;
+		}
+		const FString BinaryPath = Directory / BinaryRelName;
+		if (!IFileManager::Get().FileExists(*BinaryPath))
+		{
+			UE_LOGF(LogAssetRegistry, Warning,
+				"Cache ref file %ls points to missing binary %ls, shard will be regenerated",
+				*RefPath, *BinaryPath);
+			continue;
+		}
+		Result.Add(BinaryPath);
+
+		// Track which shard number this .ref covers (for migration fallback below)
+		FStringView RefBase = FPathViews::GetBaseFilename(FStringView(RefFilename));
+		int32 LastUnderscore = INDEX_NONE;
+		RefBase.FindLastChar(TEXT('_'), LastUnderscore);
+		if (LastUnderscore != INDEX_NONE)
+		{
+			int32 ShardNum = 0;
+			LexFromString(ShardNum, RefBase.Mid(LastUnderscore + 1));
+			HandledShards.Add(ShardNum);
+		}
+	}
+
+	// Migration fallback: include old-style _N.bin files for shards not yet covered by a .ref
+	int32 MigrationCount = 0;
+	TArray<FString> OldStyleBinaries;
+	IFileManager::Get().FindFiles(OldStyleBinaries, *(GetCacheBaseFilename() + TEXT("_*.bin")), true, false);
+	for (const FString& BinaryFilename : OldStyleBinaries)
+	{
+		FStringView BaseName = FPathViews::GetBaseFilename(FStringView(BinaryFilename));
+		if (!IsOldStyleShardBinaryName(BaseName))
+		{
+			continue; // new-style binary; covered by the .ref lookup above
+		}
+		int32 LastUnderscore = INDEX_NONE;
+		BaseName.FindLastChar(TEXT('_'), LastUnderscore);
+		int32 ShardNum = 0;
+		LexFromString(ShardNum, BaseName.Mid(LastUnderscore + 1));
+		if (!HandledShards.Contains(ShardNum))
+		{
+			UE_LOGF(LogAssetRegistry, Display, "FindShardedCacheFiles: migration fallback for shard %d -> %ls", ShardNum, *BinaryFilename);
+			Result.Add(Directory / BinaryFilename);
+			++MigrationCount;
+		}
+	}
+
+	UE_LOGF(LogAssetRegistry, Display, "FindShardedCacheFiles: %d via .ref, %d via migration fallback, %d total",
+		Result.Num() - MigrationCount, MigrationCount, Result.Num());
+
+	return Result;
+}
+
+TArray<FString> FGatherSettings::FindLegacyShardedCacheFiles() const
+{
 	TArray<FString> CachePaths;
-	IFileManager::Get().FindFiles(CachePaths, *(GetCacheBaseFilename() + TEXT("_*.bin")), /* Files */ true, /* Directories */ false);
+	IFileManager::Get().FindFiles(CachePaths, *(GetLegacyCacheBaseFilename() + TEXT("_*.bin")), /* Files */ true, /* Directories */ false);
 	if (CachePaths.Num())
 	{
-		FString Directory = FPaths::GetPath(GetCacheBaseFilename());
+		FString Directory = FPaths::GetPath(GetLegacyCacheBaseFilename());
 		for (FString& Path : CachePaths)
 		{
 			Path = Directory / Path;
@@ -3772,6 +4052,14 @@ private:
 		if (GGatherSettings.IsPreloadGatherCache())
 		{
 			TArray<FString> CachePaths = GGatherSettings.FindShardedCacheFiles();
+			if (CachePaths.IsEmpty())
+			{
+				CachePaths = GGatherSettings.FindLegacyShardedCacheFiles();
+				if (CachePaths.Num())
+				{
+					UE_LOGF(LogAssetRegistry, Display, "Preload: found %d legacy cache files for migration", CachePaths.Num());
+				}
+			}
 			if (CachePaths.Num())
 			{
 				PreloadReady = Async(EAsyncExecution::TaskGraph, [this, CachePaths=MoveTemp(CachePaths)]() { LoadAsync(CachePaths); });
@@ -3783,6 +4071,7 @@ private:
 	void LoadAsync(const TArray<FString>& Paths)
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
+		CleanupOrphanedCacheFiles(GGatherSettings.GetCacheBaseFilename(), ECacheCleanupContext::PreLoad);
 		GatherCachePayloads = LoadCacheFiles(Paths, bCacheWriteEnabled);
 	}
 
@@ -3886,6 +4175,12 @@ FAssetDataGatherer::~FAssetDataGatherer()
 		delete[] BlockData.Get<1>();
 	}
 	DiskCachedAssetBlocks.Empty();
+
+	// Best-effort cleanup of orphaned binaries. Files still memory-mapped by this
+	// or another process will fail to delete and be cleaned up on next startup.
+	UE::AssetDataGather::Private::CleanupOrphanedCacheFiles(
+		UE::AssetDataGather::Private::GGatherSettings.GetCacheBaseFilename(),
+		UE::AssetDataGather::Private::ECacheCleanupContext::PostWrite);
 }
 
 void FAssetDataGatherer::UpdateCacheForSaving()
@@ -4223,37 +4518,53 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 	{
 		if (ensureMsgf(!bCorruptTagDetected, TEXT("%s"), *CorruptTagText))
 		{
-			ParallelFor(CacheShards, [this, &AssetsToSave, &TotalCacheSize, &DataPerShard, ShardMask](int32 Shard)
-				{
-					TArray<TPair<FName, FDiskCachedAssetData*>>& ShardData = DataPerShard[Shard];
-					FString Filename = FString::Printf(TEXT("%s_%d.bin"), *GGatherSettings.GetCacheBaseFilename(), Shard);
-					int64 CacheSize = SaveCacheFileInternal(Filename, ShardData);
-					TotalCacheSize += CacheSize;
-				}, EParallelForFlags::BackgroundPriority);
+			IFileManager::Get().MakeDirectory(*GGatherSettings.GetCacheDirectory(), true);
 
-		UE_LOGF(LogAssetRegistry, Display, "Asset registry cache written as %.1f MiB to %ls_*.bin",
-			static_cast<float>(TotalCacheSize) / 1024.f / 1024.f, *GGatherSettings.GetCacheBaseFilename());
-		// Delete old name of monolithic cache file and old non-monolithic cache directory if they exist
-		IFileManager::Get().Delete(*GGatherSettings.GetLegacyCacheFilename(), false /* bRequireExists */,
-			true /* EvenReadOnly */, true /* Quiet */);
-		IFileManager::Get().DeleteDirectory(*GGatherSettings.GetLegacyNonMonolithicCacheDirectory(),
-			false /* bRequireExists */, true /* Tree */);
-
-			// Delete any other shards if number of shards was reduced
-			TArray<FString> CacheFiles = GGatherSettings.FindShardedCacheFiles();
-			for (const FString& CacheFile : CacheFiles)
+			// Write each shard to a new uniquely-named binary file, then update its .ref.
+			ParallelFor(CacheShards, [this, &TotalCacheSize, &DataPerShard](int32 Shard)
 			{
-				FStringView BaseName = FPathViews::GetBaseFilename(CacheFile);
-				if (int32 Index; BaseName.FindLastChar('_', Index))
+				TArray<TPair<FName, FDiskCachedAssetData*>>& ShardData = DataPerShard[Shard];
+				FString BinaryFilename = MakeShardBinaryFilename(GGatherSettings.GetCacheBaseFilename(), Shard);
+				int64 CacheSize = SaveCacheFileInternal(BinaryFilename, ShardData);
+				if (CacheSize > 0)
 				{
-					BaseName.MidInline(Index + 1);
-					int32 Suffix = 0;
-					LexFromString(Suffix, BaseName);
-					if (Suffix >= CacheShards)
+					FString RefFilename = GetShardRefFilename(GGatherSettings.GetCacheBaseFilename(), Shard);
+					if (WriteCacheRefFile(RefFilename, FPaths::GetCleanFilename(BinaryFilename)))
 					{
-						IFileManager::Get().Delete(*CacheFile);
+						TotalCacheSize += CacheSize;
+					}
+					else
+					{
+						// .ref update failed; delete the orphaned binary so it doesn't accumulate.
+						// The previous .ref still points to a valid (older) binary for this shard.
+						IFileManager::Get().Delete(*BinaryFilename, false, false, true);
 					}
 				}
+			}, EParallelForFlags::BackgroundPriority);
+
+			UE_LOGF(LogAssetRegistry, Display, "Asset registry cache written as %.1f MiB to %ls_*.ref",
+				static_cast<float>(TotalCacheSize) / 1024.f / 1024.f, *GGatherSettings.GetCacheBaseFilename());
+
+			// Delete any excess .ref files if the number of shards was reduced
+			{
+				const FString CacheDirectory = FPaths::GetPath(GGatherSettings.GetCacheBaseFilename());
+				TArray<FString> ExistingRefFiles;
+				IFileManager::Get().FindFiles(ExistingRefFiles, *(GGatherSettings.GetCacheBaseFilename() + TEXT("_*.ref")), true, false);
+				for (const FString& RefFilename : ExistingRefFiles)
+				{
+					FStringView BaseName = FPathViews::GetBaseFilename(FStringView(RefFilename));
+					if (int32 Index; BaseName.FindLastChar('_', Index))
+					{
+						int32 ShardNum = 0;
+						LexFromString(ShardNum, BaseName.Mid(Index + 1));
+						if (ShardNum >= CacheShards)
+						{
+							IFileManager::Get().Delete(*(CacheDirectory / RefFilename), false, false, true);
+						}
+					}
+				}
+				// Old-style _N.bin files (including excess shards) are cleaned up by
+				// CleanupOrphanedCacheFiles(PostWrite) which runs after the write lock is released.
 			}
 		}
 		else
@@ -4264,9 +4575,14 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 			bSuccess = true;
 		}
 
-		FGathererScopeLock ResultsScopeLock(&ResultsLock);
-		LastCacheWriteTime = FPlatformTime::Seconds();
+		{
+			FGathererScopeLock ResultsScopeLock(&ResultsLock);
+			LastCacheWriteTime = FPlatformTime::Seconds();
+		}
 	}
+
+	// Best-effort cleanup of orphaned binary files outside the write lock.
+	CleanupOrphanedCacheFiles(GGatherSettings.GetCacheBaseFilename(), ECacheCleanupContext::PostWrite);
 
 	FScopedGatheringPause ScopedPause(*this);
 	FGathererScopeLock TickScopeLock(&TickLock);
@@ -4440,12 +4756,22 @@ FAssetDataGatherer::ETickResult FAssetDataGatherer::TickInternal(double& TickSta
 		else
 #endif
 		{
+			CleanupOrphanedCacheFiles(GGatherSettings.GetCacheBaseFilename(), ECacheCleanupContext::PreLoad);
 			TArray<FString> CachePaths = GGatherSettings.FindShardedCacheFiles();
-			Payloads = UE::AssetDataGather::Private::LoadCacheFiles(CachePaths, bGatherCacheWriteEnabled);
+			if (CachePaths.IsEmpty())
+			{
+				CachePaths = GGatherSettings.FindLegacyShardedCacheFiles();
+				if (CachePaths.Num())
+				{
+					UE_LOGF(LogAssetRegistry, Display, "Found %d legacy cache files for migration from %ls",
+						CachePaths.Num(), *GGatherSettings.GetLegacyCacheBaseFilename());
+				}
+			}
+			Payloads = LoadCacheFiles(CachePaths, bGatherCacheWriteEnabled);
 		}
 		ConsumeCacheFiles(MoveTemp(Payloads));
-		UE_LOGF(LogAssetRegistry, Display, "AssetDataGatherer spent %.3fs loading caches %ls_*.bin.",
-			FPlatformTime::Seconds() - CacheLoadStartTime, *GGatherSettings.GetCacheBaseFilename());
+		UE_LOGF(LogAssetRegistry, Display, "AssetDataGatherer spent %.3fs loading caches from %ls.",
+			FPlatformTime::Seconds() - CacheLoadStartTime, *GGatherSettings.GetCacheDirectory());
 
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
 		bHasLoadedCache = true;
@@ -5017,6 +5343,12 @@ void FAssetDataGatherer::ClearCache()
 		}
 		DiskCachedAssetBlocks.Empty();
 	}
+
+	// Best-effort cleanup of orphaned binaries. Files still memory-mapped by this
+	// or another process will fail to delete and be cleaned up on next startup.
+	UE::AssetDataGather::Private::CleanupOrphanedCacheFiles(
+		UE::AssetDataGather::Private::GGatherSettings.GetCacheBaseFilename(),
+		UE::AssetDataGather::Private::ECacheCleanupContext::PostWrite);
 }
 
 void FAssetDataGatherer::ScanPathsSynchronous(const TArray<FString>& InLocalPaths, bool bForceRescan,
@@ -5437,12 +5769,17 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 	}
 	Results.AddDefaulted(InCacheFilenames.Num());
 
-	// when writing cache files, disable memory mapping on the builder machines until the situation with deletion clarifies
+	// Binary cache files are never overwritten (write-once, named with timestamp+suffix), so memory-mapping
+	// them is safe even on builder machines. Only the escape hatch flag can disable it.
 	static bool bNoAssetRegistryMemoryMapping = FParse::Param(FCommandLine::Get(), TEXT("NoAssetRegistryMemoryMapping"));
-	if ((GIsBuildMachine && bCacheWriteEnabled) || bNoAssetRegistryMemoryMapping)
+	if (bNoAssetRegistryMemoryMapping)
 	{
 		UE::AssetDataGather::Private::bMemoryMappedCacheFiles = false;
 	}
+
+	UE_LOGF(LogAssetRegistry, Display, "LoadCacheFiles: loading %d cache files, memory-mapping=%ls",
+		InCacheFilenames.Num(),
+		UE::AssetDataGather::Private::bMemoryMappedCacheFiles ? TEXT("enabled") : TEXT("disabled"));
 
 	auto DoLoad = [](FArchive& FilemappedReader, TSharedPtr<UE::AssetRegistry::FMemoryMappedFile> BackingFile, FAssetRegistryVersion::Type VersionToRead = FAssetRegistryVersion::LatestVersion)
 		{
@@ -5541,8 +5878,9 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 				{
 					Payload = DoLoad(*Ar, File);
 					UE_CLOGF(Payload.bSucceeded, LogAssetRegistry, Display,
-						"Asset registry cache read as %.1f MiB from %ls",
-						static_cast<float>(Ar->TotalSize()) / 1024.f / 1024.f, *CacheFilename);
+						"Asset registry cache read as %.1f MiB from %ls (memory-mapped=%ls)",
+						static_cast<float>(Ar->TotalSize()) / 1024.f / 1024.f, *CacheFilename,
+						UE::AssetDataGather::Private::bMemoryMappedCacheFiles ? TEXT("yes") : TEXT("no"));
 					UE_CLOGF(!Payload.bSucceeded, LogAssetRegistry, Warning,
 						"There was an error loading the asset registry cache from %ls.",
 						*CacheFilename);
@@ -5550,8 +5888,8 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 				else
 				{
 					// We do not support backwards compatibility after FAssetRegistryVersion::MemoryMappedTagDataStore
-					UE_LOG(LogAssetRegistry, Display,
-						TEXT("Asset registry older version (%" UINT64_FMT ") cache is too old to read; discarding %s and regathering its data."),
+					UE_LOGF(LogAssetRegistry, Display,
+						"Asset registry older version (%" UINT64_FMT ") cache is too old to read; discarding %ls and regathering its data.",
 						Version, *CacheFilename);
 				}
 			}
@@ -5576,11 +5914,11 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 							AssetRegistryBackwardCompat::FChecksumViewReader ChecksummingReader(MoveTemp(FileReader), *CacheFilename);
 							Payload = DoLoad(ChecksummingReader, nullptr, Version);	// cannot pass the mmaped file, as we cannot map the data in old format
 							UE_CLOGF(Payload.bSucceeded, LogAssetRegistry, Display,
-								"Asset registry older version (%d) cache read as %.1f MiB from %ls.",
+								"Asset registry older version (%d) cache read as %.1f MiB from %ls (memory-mapped=no, old format).",
 								Version,
 								static_cast<float>(FileReader.GetTotalSize()) / 1024.f / 1024.f, *CacheFilename);
 							UE_CLOGF(!Payload.bSucceeded, LogAssetRegistry, Warning,
-								"There was an error loading the asset registry cache in old format (version %d) using memory mapping from %ls.",
+								"There was an error loading the asset registry cache in old format (version %d) from %ls.",
 								Version,
 								*CacheFilename);
 						}
@@ -5621,7 +5959,7 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 				{
 					Payload = DoLoad(*FileAr, nullptr);
 					UE_CLOGF(Payload.bSucceeded, LogAssetRegistry, Display,
-						"Asset registry cache read as %.1f MiB from %ls",
+						"Asset registry cache read as %.1f MiB from %ls (memory-mapped=no, platform unsupported)",
 						static_cast<float>(FileAr->TotalSize()) / 1024.f / 1024.f, *CacheFilename);
 					UE_CLOGF(!Payload.bSucceeded, LogAssetRegistry, Warning,
 						"There was an error loading the asset registry cache from %ls.",
@@ -5629,8 +5967,8 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 				}
 				else
 				{
-					UE_LOG(LogAssetRegistry, Display,
-						TEXT("Asset registry older version (%" UINT64_FMT ") cache is too old to read; discarding %s and regathering its data."),
+					UE_LOGF(LogAssetRegistry, Display,
+						"Asset registry older version (%" UINT64_FMT ") cache is too old to read; discarding %ls and regathering its data.",
 						Version, *CacheFilename);
 				}
 			}
@@ -5644,10 +5982,36 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 
 void DeleteCacheFilesWithinLock()
 {
+	// Delete binary files discovered via .ref indirection and old-style migration fallback
 	TArray<FString> CacheFiles = GGatherSettings.FindShardedCacheFiles();
 	for (const FString& CacheFile : CacheFiles)
 	{
 		IFileManager::Get().Delete(*CacheFile);
+	}
+
+	// Also delete all .ref files and any orphaned binaries not reachable via FindShardedCacheFiles
+	const FString CacheBase = GGatherSettings.GetCacheBaseFilename();
+	const FString Directory = FPaths::GetPath(CacheBase);
+
+	TArray<FString> RefFiles;
+	IFileManager::Get().FindFiles(RefFiles, *(CacheBase + TEXT("_*.ref")), true, false);
+	for (const FString& RefFile : RefFiles)
+	{
+		IFileManager::Get().Delete(*(Directory / RefFile));
+	}
+
+	TArray<FString> AllBinaries;
+	IFileManager::Get().FindFiles(AllBinaries, *(CacheBase + TEXT("_*.bin")), true, false);
+	for (const FString& BinaryFile : AllBinaries)
+	{
+		IFileManager::Get().Delete(*(Directory / BinaryFile));
+	}
+
+	// Also delete legacy location files (Intermediate/CachedAssetRegistry_N.bin)
+	TArray<FString> LegacyCacheFiles = GGatherSettings.FindLegacyShardedCacheFiles();
+	for (const FString& LegacyCacheFile : LegacyCacheFiles)
+	{
+		IFileManager::Get().Delete(*LegacyCacheFile);
 	}
 }
 
@@ -6492,3 +6856,127 @@ bool DoesPathContainInvalidCharacters(const EGatherableFileType FileType, FStrin
 	}
 }
 } // namespace UE::AssetDataGather::Private
+
+// ============================================================================
+// Tests for cache ref-file indirection (write-once binaries + .ref pointers)
+// ============================================================================
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCacheRefFileLifecycleTest,
+	"System.AssetRegistry.CacheRefFile.Lifecycle",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
+
+bool FCacheRefFileLifecycleTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AssetDataGather::Private;
+
+	// --- Setup: create an isolated temp directory ---
+	const FString TempDir = FPaths::ProjectIntermediateDir() / FString::Printf(TEXT("CacheRefLifecycleTest_%s"), *FGuid::NewGuid().ToString());
+	IFileManager::Get().MakeDirectory(*TempDir, true);
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().DeleteDirectory(*TempDir, false, true);
+	};
+
+	const FString CacheBase = TempDir / TEXT("TestCache");
+
+	// Helper: write a valid cache binary file identical to SaveCacheFileInternal's format.
+	auto WriteCacheBinary = [this](const FString& TargetPath, const TArray<TPair<FName, FDiskCachedAssetData*>>& Assets) -> bool
+	{
+		const FString TempPath = TargetPath + TEXT(".tmp");
+		{
+			TUniquePtr<FArchive> FileAr(IFileManager::Get().CreateFileWriter(*TempPath, 0));
+			if (!FileAr)
+			{
+				AddError(FString::Printf(TEXT("Failed to create file writer for %s"), *TempPath));
+				return false;
+			}
+			UE::THashingArchiveProxy<FBlake3> HashAr(*FileAr);
+			uint64 Version = FGatherSettings::CurrentVersion;
+			HashAr << Version;
+			{
+				FAssetRegistryWriter Writer(FAssetRegistryWriterOptions(), HashAr);
+				UE::AssetDataGather::Private::SerializeCacheSave(Writer, Assets);
+			}
+			FBlake3Hash Hash = HashAr.GetHash();
+			FileAr->Serialize(&Hash, sizeof(Hash));
+		}
+		return IFileManager::Get().Move(*TargetPath, *TempPath);
+	};
+
+	// Helper: count .bin files matching the cache base pattern
+	auto CountBinFiles = [&CacheBase]() -> int32
+	{
+		TArray<FString> Files;
+		IFileManager::Get().FindFiles(Files, *(CacheBase + TEXT("_*.bin")), true, false);
+		return Files.Num();
+	};
+
+	// Helper: count .ref files
+	auto CountRefFiles = [&CacheBase]() -> int32
+	{
+		TArray<FString> Files;
+		IFileManager::Get().FindFiles(Files, *(CacheBase + TEXT("_*.ref")), true, false);
+		return Files.Num();
+	};
+
+	// --- Step 1: Build test asset data ---
+	FDiskCachedAssetData AssetA(FDateTime::Now(), FDateTime::Now(), FName(TEXT("uasset")));
+	FDiskCachedAssetData AssetB(FDateTime::Now(), FDateTime::Now(), FName(TEXT("uasset")));
+
+	TArray<TPair<FName, FDiskCachedAssetData*>> TestAssets;
+	TestAssets.Emplace(FName(TEXT("/Test/PackageA")), &AssetA);
+	TestAssets.Emplace(FName(TEXT("/Test/PackageB")), &AssetB);
+
+	// --- Step 2: Write binary A + .ref ---
+	const FString BinaryPathA = MakeShardBinaryFilename(CacheBase, 0);
+	TestTrue(TEXT("Write binary A"), WriteCacheBinary(BinaryPathA, TestAssets));
+
+	const FString RefPath = GetShardRefFilename(CacheBase, 0);
+	WriteCacheRefFile(RefPath, FPaths::GetCleanFilename(BinaryPathA));
+
+	TestEqual(TEXT("Step 2: 1 .bin file"), CountBinFiles(), 1);
+	TestEqual(TEXT("Step 2: 1 .ref file"), CountRefFiles(), 1);
+	TestEqual(TEXT("Step 2: .ref points to A"), ReadCacheRefFile(RefPath), FPaths::GetCleanFilename(BinaryPathA));
+
+	// --- Step 3: Load and verify round-trip ---
+	{
+		TArray<FCachePayload> Payloads = LoadCacheFiles({BinaryPathA}, false);
+		TestEqual(TEXT("Step 3: LoadCacheFiles returned 1 payload"), Payloads.Num(), 1);
+		TestTrue(TEXT("Step 3: Load succeeded"), Payloads[0].bSucceeded);
+		TestEqual(TEXT("Step 3: 2 assets loaded"), Payloads[0].NumAssets, 2);
+	}
+
+	// --- Step 4: Write binary B, update .ref ---
+	const FString BinaryPathB = MakeShardBinaryFilename(CacheBase, 0);
+	TestTrue(TEXT("Write binary B"), WriteCacheBinary(BinaryPathB, TestAssets));
+	WriteCacheRefFile(RefPath, FPaths::GetCleanFilename(BinaryPathB));
+
+	// --- Step 5: Assert two .bin files, .ref points to B ---
+	TestEqual(TEXT("Step 5: 2 .bin files"), CountBinFiles(), 2);
+	TestEqual(TEXT("Step 5: 1 .ref file"), CountRefFiles(), 1);
+	TestEqual(TEXT("Step 5: .ref points to B"), ReadCacheRefFile(RefPath), FPaths::GetCleanFilename(BinaryPathB));
+
+	// --- Step 6: Write binary C, update .ref ---
+	const FString BinaryPathC = MakeShardBinaryFilename(CacheBase, 0);
+	TestTrue(TEXT("Write binary C"), WriteCacheBinary(BinaryPathC, TestAssets));
+	WriteCacheRefFile(RefPath, FPaths::GetCleanFilename(BinaryPathC));
+
+	TestEqual(TEXT("Step 6: 3 .bin files"), CountBinFiles(), 3);
+
+	// --- Step 7: Run cleanup; A and B are orphaned, C is referenced ---
+	CleanupOrphanedCacheFiles(CacheBase, ECacheCleanupContext::PostWrite);
+
+	TestEqual(TEXT("Step 7: 1 .bin file remains"), CountBinFiles(), 1);
+	TestEqual(TEXT("Step 7: 1 .ref file remains"), CountRefFiles(), 1);
+	TestTrue(TEXT("Step 7: Binary C still exists"), IFileManager::Get().FileExists(*BinaryPathC));
+	TestFalse(TEXT("Step 7: Binary A deleted (orphan)"), IFileManager::Get().FileExists(*BinaryPathA));
+	TestFalse(TEXT("Step 7: Binary B deleted (orphan)"), IFileManager::Get().FileExists(*BinaryPathB));
+	TestEqual(TEXT("Step 7: .ref points to C"), ReadCacheRefFile(RefPath), FPaths::GetCleanFilename(BinaryPathC));
+
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
