@@ -193,7 +193,7 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsuleRadius : public FRigUnit_Dyna
 	FName Name;
 
 	// Capsule radius
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Centimeters"))
 	float Radius = RigDynamicsDefaultColliderSize;
 };
 
@@ -217,7 +217,7 @@ struct FRigUnit_HierarchySetDynamicsColliderCapsuleLength : public FRigUnit_Dyna
 	FName Name;
 
 	// Core length of the capsule (total length is Length + 2 * Radius)
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Centimeters"))
 	float Length = RigDynamicsDefaultColliderSize;
 };
 
