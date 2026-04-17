@@ -158,8 +158,6 @@ void SPCGManualEditPanel::RefreshNodeList()
 	// @todo_pcg: GetNodes only returns top-level nodes.Investigate for subgraph support.
 	const TArray<UPCGNode*>& Nodes = PCGGraph->GetNodes();
 
-	const UPCGNode* CurrentActiveNode = GetActiveNode();
-
 	for (const UPCGNode* Node : Nodes)
 	{
 		if (!Node || !Node->GetSettingsInterface())
@@ -182,7 +180,7 @@ void SPCGManualEditPanel::RefreshNodeList()
 		Entry->Node = Node;
 		Entry->bIsMarked = bIsMarked;
 		Entry->bIsTemporary = bIsTemporarilyMarked && !bIsMarked;
-		Entry->bIsActive = (Node == CurrentActiveNode) || Settings->bTemporaryManualEditingEnabled;
+		Entry->bIsActive = Settings->bTemporaryManualEditingEnabled;
 
 		Entry->DisplayName = Node->GetNodeTitle(EPCGNodeTitleType::ListView);
 
@@ -193,25 +191,25 @@ void SPCGManualEditPanel::RefreshNodeList()
 	{
 		NodeListView->RequestListRefresh();
 
-		// Prefer selecting the active node. Fall back to restoring previous selection otherwise.
+		// Temporarily enabled nodes take priority for selection. Fall back to restoring the previous selection otherwise.
 		TSharedPtr<FPCGManualEditNodeEntry> EntryToSelect;
 		for (const TSharedPtr<FPCGManualEditNodeEntry>& Entry : NodeEntries)
 		{
 			if (Entry->bIsActive)
 			{
 				EntryToSelect = Entry;
-				break; // Active node takes priority.
+				break;
 			}
 
 			if (!EntryToSelect && PreviouslySelectedNode && Entry->Node == PreviouslySelectedNode)
 			{
 				EntryToSelect = Entry;
-				// Continue and keep scanning for an active entry.
 			}
 		}
 
 		if (EntryToSelect)
 		{
+			EntryToSelect->bIsActive = true;
 			NodeListView->SetSelection(EntryToSelect, ESelectInfo::Direct);
 		}
 	}
@@ -252,6 +250,15 @@ void SPCGManualEditPanel::OnListSelectionChanged(TSharedPtr<FPCGManualEditNodeEn
 	if (!bIsDeselection)
 	{
 		OnNodeSelected.ExecuteIfBound(SelectedEntry->Node.Get());
+	}
+
+	// The user either clicked the temp node again, toggling it back off, or a different node, which will supercede it.
+	for (const UPCGNode* Node : PCGGraph->GetNodes())
+	{
+		if (UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr)
+		{
+			Settings->bTemporaryManualEditingEnabled = false;
+		}
 	}
 
 	// Refresh entries to update active state
@@ -652,6 +659,12 @@ void SPCGManualEditPanel::OnDeltaTypeChanged(const UScriptStruct* InType, ESelec
 	if (const UPCGNode* Node = GetActiveNode())
 	{
 		GetOrCreateConfigurationForNode(Node)->DeltaType = InType;
+
+		if (VisualizerCallbacks.ClearSelection)
+		{
+			VisualizerCallbacks.ClearSelection();
+		}
+
 		UpdateConfigurationSection();
 	}
 }
