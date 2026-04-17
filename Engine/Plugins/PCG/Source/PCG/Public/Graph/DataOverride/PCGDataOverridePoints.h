@@ -10,6 +10,7 @@
 namespace PCG::DataOverride::Points::Constants
 {
 	inline constexpr FLazyName PointEditDeltaName = "PointEdit";
+	inline constexpr FLazyName PointTransformDeltaName = "PointTransform";
 	inline constexpr FLazyName PointDeleteDeltaName = "PointDelete";
 	inline constexpr FLazyName PointInsertDeltaName = "PointInsert";
 }
@@ -60,6 +61,43 @@ struct FPCGPointEditDelta : public FPCGPointDeltaBase
 	/** Override the point's scale. */
 	UPROPERTY()
 	bool bOverrideScale = true;
+
+#if WITH_EDITORONLY_DATA
+	/** The original element index. For debugging purposes only. */
+	UPROPERTY()
+	int32 ElementIndex = INDEX_NONE;
+#endif // WITH_EDITORONLY_DATA
+};
+
+/** Delta that adds a local offset to the transform of a specific point. Position is additive, rotation is composed, scale is multiplicative. */
+USTRUCT()
+struct FPCGPointTransformDelta : public FPCGPointDeltaBase
+{
+	GENERATED_BODY()
+
+	static FName GetDeltaNameStatic() { return PCG::DataOverride::Points::Constants::PointTransformDeltaName; }
+	PCG_API virtual FName GetDeltaName() const override;
+	PCG_API virtual bool Apply(UPCGData* InData, int32 ResolvedIndex) const override;
+
+	// @todo_pcg: The offset is currently applied in world space. Explore local-to-point and local-to-actor offset spaces.
+	// Local-to-point would rotate the offset by the point's original transform, making offsets survive orientation changes
+	// in the source data. Local-to-actor would use the owning component's transform as the reference frame.
+
+	/** The offset to compose with the point's transform. Applied in world space. */
+	UPROPERTY()
+	FTransform TransformOffset;
+
+	/** Offset the point's position. */
+	UPROPERTY()
+	bool bOffsetPosition = true;
+
+	/** Offset the point's rotation. */
+	UPROPERTY()
+	bool bOffsetRotation = true;
+
+	/** Offset the point's scale. */
+	UPROPERTY()
+	bool bOffsetScale = true;
 
 #if WITH_EDITORONLY_DATA
 	/** The original element index. For debugging purposes only. */

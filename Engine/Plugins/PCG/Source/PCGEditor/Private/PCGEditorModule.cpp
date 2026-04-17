@@ -62,6 +62,7 @@
 #include "DeltaViewportExtensions/PCGPointDeletionViewportExtension.h"
 #include "DeltaViewportExtensions/PCGPointEditViewportExtension.h"
 #include "DeltaViewportExtensions/PCGPointInsertionViewportExtension.h"
+#include "DeltaViewportExtensions/PCGPointTransformViewportExtension.h"
 #include "DeltaVisualizations/PCGDeltaBaseVisualization.h"
 #include "DeltaVisualizations/PCGDeltaPointVisualization.h"
 #include "Details/EnumSelectorDetails.h"
@@ -1064,6 +1065,7 @@ void FPCGEditorModule::RegisterDeltaVisualizations()
 {
 	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGDeltaBase::StaticStruct(), MakeUnique<const FPCGDeltaBaseVisualization>());
 	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointEditDelta::StaticStruct(), MakeUnique<const FPCGPointEditDeltaVisualization>());
+	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointTransformDelta::StaticStruct(), MakeUnique<const FPCGPointTransformDeltaVisualization>());
 	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointDeletionDelta::StaticStruct(), MakeUnique<const FPCGPointDeletionDeltaVisualization>());
 	DeltaVisualizationRegistry.InternalRegistry.Add(FPCGPointInsertionDelta::StaticStruct(), MakeUnique<const FPCGPointInsertionDeltaVisualization>());
 }
@@ -1086,6 +1088,7 @@ FPCGDeltaVisualizationRegistry& FPCGEditorModule::GetMutableDeltaVisualizationRe
 void FPCGEditorModule::RegisterDeltaViewportExtensions()
 {
 	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointEditDelta::StaticStruct(), MakeUnique<FPCGPointEditViewportExtension>());
+	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointTransformDelta::StaticStruct(), MakeUnique<FPCGPointTransformViewportExtension>());
 	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointDeletionDelta::StaticStruct(), MakeUnique<FPCGPointDeletionViewportExtension>());
 	DeltaViewportExtensionRegistry.RegisterInternalExtension(FPCGPointInsertionDelta::StaticStruct(), MakeUnique<FPCGPointInsertionViewportExtension>());
 }

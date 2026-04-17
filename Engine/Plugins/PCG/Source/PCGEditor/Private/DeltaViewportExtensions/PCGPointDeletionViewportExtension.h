@@ -23,7 +23,7 @@ public:
 	// ~Begin IPCGDeltaViewportExtension interface
 	virtual FText GetDisplayName() const override { return NSLOCTEXT("PCGPointDeletionViewportExtension", "PointDeletionDisplayName", "Point Deletion"); }
 	virtual FName GetDeltaName() const override { return FPCGPointDeletionDelta::GetDeltaNameStatic(); }
-	virtual int32 GetSortPriority() const override { return 2; }
+	virtual int32 GetSortPriority() const override { return 3; }
 	virtual TSharedRef<SWidget> CreateWidget(FPCGDeltaViewportCallbacks Callbacks) override;
 	virtual void UpdateContext(const FPCGDeltaViewportContext& Context) override { CachedContext = Context; }
 	virtual void RefreshLists(const FPCGDeltaViewportContext& Context) override;
