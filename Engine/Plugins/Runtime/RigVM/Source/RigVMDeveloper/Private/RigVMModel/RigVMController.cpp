@@ -12775,7 +12775,7 @@ bool URigVMController::PromotePinToVariable(URigVMPin* InPin, bool bCreateLocalV
 		return false;
 	}
 
-	if (InPin->GetDirection() != ERigVMPinDirection::Input)
+	if (InPin->GetDirection() != ERigVMPinDirection::Input && InPin->GetDirection() != ERigVMPinDirection::IO)
 	{
 		return false;
 	}
