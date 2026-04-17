@@ -1703,6 +1703,15 @@ FSkinnedMeshComponentDescriptorBase::FSkinnedMeshComponentDescriptorBase(ENoInit
 FSkinnedMeshComponentDescriptorBase::FSkinnedMeshComponentDescriptorBase(const FSkinnedMeshComponentDescriptorBase& InDescriptor) = default;
 FSkinnedMeshComponentDescriptorBase::~FSkinnedMeshComponentDescriptorBase() = default;
 
+UInstancedSkinnedMeshComponent* FSkinnedMeshComponentDescriptorBase::CreateComponent(UObject* Outer, FName Name, EObjectFlags ObjectFlags) const
+{
+	UInstancedSkinnedMeshComponent* ISKMComponent = NewObject<UInstancedSkinnedMeshComponent>(Outer, ComponentClass, Name, ObjectFlags);
+
+	InitComponent(ISKMComponent);
+
+	return ISKMComponent;
+}
+
 void FSkinnedMeshComponentDescriptorBase::InitFrom(const UInstancedSkinnedMeshComponent* Template, bool bInitBodyInstance)
 {
 	check(Template);
@@ -1726,6 +1735,7 @@ void FSkinnedMeshComponentDescriptorBase::InitFrom(const UInstancedSkinnedMeshCo
 	bAffectDynamicIndirectLighting = Template->bAffectDynamicIndirectLighting;
 	bAffectDistanceFieldLighting = Template->bAffectDistanceFieldLighting;
 	PrimitiveBoundsOverride = Template->GetPrimitiveBoundsOverride();
+	bRenderStatic = Template->bRenderStatic;
 #if WITH_EDITOR
 	HLODBatchingPolicy = Template->HLODBatchingPolicy;
 	bIncludeInHLOD = Template->bEnableAutoLODGeneration;
@@ -1736,6 +1746,19 @@ void FSkinnedMeshComponentDescriptorBase::InitFrom(const UInstancedSkinnedMeshCo
 	{
 		NumInstancesGPUOnly = Template->GetInstanceCountGPUOnly();
 		NumCustomDataFloatsGPUOnly = Template->GetNumCustomDataFloats();
+	}
+
+	if (bInitBodyInstance)
+	{
+		// If we are building this batch live in the editor, then the Body Properties will be in a different runtime state.
+		if (Template->BodyInstance.BodySetup.Get() == nullptr)
+		{
+			BodyInstance.CopyBodyInstancePropertiesFrom(&Template->BodyInstance);
+		}
+		else
+		{
+			BodyInstance.CopyRuntimeBodyInstancePropertiesFrom(&Template->BodyInstance);
+		}
 	}
 }
 
@@ -1759,6 +1782,8 @@ void FSkinnedMeshComponentDescriptorBase::InitComponent(UInstancedSkinnedMeshCom
 	Component->bAffectDynamicIndirectLighting = bAffectDynamicIndirectLighting;
 	Component->bAffectDistanceFieldLighting = bAffectDistanceFieldLighting;
 	Component->SetPrimitiveBoundsOverride(PrimitiveBoundsOverride);
+	Component->bRenderStatic = bRenderStatic;
+	Component->BodyInstance.CopyBodyInstancePropertiesFrom(&BodyInstance);
 #if WITH_EDITOR
 	Component->HLODBatchingPolicy = HLODBatchingPolicy;
 	Component->bEnableAutoLODGeneration = bIncludeInHLOD;
