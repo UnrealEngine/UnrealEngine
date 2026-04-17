@@ -773,6 +773,41 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES PVOID NTAPI DetouredRtlReallocateHeap(PVOID 
 	return NewPtr;
 }
 
+// NtUnmapViewOfSectionEx is the low-level function used by both UnmapViewOfFile and the DLL
+// loader (FreeLibrary -> LdrUnloadDll). When virtual memory is unmapped, the address range
+// returns to the OS and may be reused for new allocations. Without shadow cleanup, stale
+// entries from the old mapping cause false positive race reports.
+// See UE-368317: ReadLibraryImportsFromMemory maps DLLs via MapViewOfFile to parse imports,
+// then unmaps them. The shadow entries from those reads trip when the VA is reused.
+typedef NTSTATUS(NTAPI NTUNMAPVIEWOFSECTIONEX)(HANDLE ProcessHandle, PVOID BaseAddress, ULONG Flags);
+NTUNMAPVIEWOFSECTIONEX* TrueNtUnmapViewOfSectionEx = nullptr;
+INSTRUMENTATION_FUNCTION_ATTRIBUTES NTSTATUS NTAPI DetouredNtUnmapViewOfSectionEx(HANDLE ProcessHandle, PVOID BaseAddress, ULONG Flags)
+{
+	// Only clean shadow when unmapping from the current process.
+	if (BaseAddress && ProcessHandle == GetCurrentProcess())
+	{
+		START_WINAPI_INSTRUMENTATION(return TrueNtUnmapViewOfSectionEx(ProcessHandle, BaseAddress, Flags));
+
+		MEMORY_BASIC_INFORMATION MemInfo;
+		const uint8* Addr = (const uint8*)BaseAddress;
+		while (VirtualQuery(Addr, &MemInfo, sizeof(MemInfo)) && MemInfo.AllocationBase == BaseAddress)
+		{
+			if (MemInfo.State == MEM_COMMIT)
+			{
+				FreeMemoryRange((void*)Addr, MemInfo.RegionSize);
+			}
+			Addr += MemInfo.RegionSize;
+		}
+
+		NTSTATUS Result = TrueNtUnmapViewOfSectionEx(ProcessHandle, BaseAddress, Flags);
+
+		FINISH_WINAPI_INSTRUMENTATION();
+		return Result;
+	}
+
+	return TrueNtUnmapViewOfSectionEx(ProcessHandle, BaseAddress, Flags);
+}
+
 DWORD SuspendThread(
   [in] HANDLE hThread
 );
@@ -891,6 +926,14 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void PopulateDetouredFunctions()
 	DetouredFunctions.Emplace(&(PVOID&)TrueRtlFreeHeap, DetouredRtlFreeHeap);
 	DetouredFunctions.Emplace(&(PVOID&)TrueRtlReallocateHeap, DetouredRtlReallocateHeap);
 	DetouredFunctions.Emplace(&(PVOID&)TrueRtlAllocateHeap, DetouredRtlAllocateHeap);
+
+	// Hook NtUnmapViewOfSectionEx to clean up shadow state when memory-mapped views or
+	// DLL image sections are unmapped. Covers both UnmapViewOfFile and FreeLibrary paths.
+	TrueNtUnmapViewOfSectionEx = (NTUNMAPVIEWOFSECTIONEX*)GetProcAddress(GetModuleHandleA("ntdll"), "NtUnmapViewOfSectionEx");
+	if (TrueNtUnmapViewOfSectionEx)
+	{
+		DetouredFunctions.Emplace(&(PVOID&)TrueNtUnmapViewOfSectionEx, DetouredNtUnmapViewOfSectionEx);
+	}
 }
 
 namespace UE::Sanitizer::RaceDetector::Platform {
