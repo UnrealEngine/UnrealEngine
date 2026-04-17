@@ -2736,7 +2736,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	// init Oodle here ; note Decompressions are okay to run before this point
 	FOodleDataCompression::StartupPreInit();
-	
+
 	// install named compression format modular features
 	// must be done after FCommandLine and DLL dirs are set up
 	FCompression::Init();
@@ -3458,6 +3458,76 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 		return 0;
 	}
 
+	InitializeConsoleExecutable();
+
+	FScopeCycleCounter CycleCount_AfterStats(GET_STATID(STAT_FEngineLoop_PreInitPostStartupScreen_AfterStats));
+
+	// Initialize startup graphics and load early modules
+	int32 Result = InitializeStartupGraphicsAndModules();
+	if (Result != 0)
+	{
+		return Result;
+	}
+
+	// Mount paks and handle post-early startup configuration
+	MountPaksAfterEarlyStartup();
+
+	// Initialize game text localization
+	InitializeGameTextLocalization();
+
+	// Initialize asset registry and UObject system
+	Result = InitializeAssetRegistryAndUObjectSystem();
+	if (Result != 0)
+	{
+		return Result;
+	}
+
+	// Load core and pre-loading screen modules
+	Result = LoadCoreAndPreLoadingScreenModules();
+	if (Result != 0)
+	{
+		return Result;
+	}
+
+	// Initialize movie player and rendering thread
+	Result = InitializeMoviePlayerAndRenderThread();
+	if (Result != 0)
+	{
+		return Result;
+	}
+
+	// Load any remaining modules before starting a commandlet, or continue on with startup flow
+	Result = ProcessRemainingStartupModules();
+	if (Result != 0)
+	{
+		return Result;
+	}
+
+	// Handle commandlet execution (if applicable)
+	bool bExecutedCommandlet = false;
+	Result = HandleCommandletExecution(CycleCount_AfterStats, bExecutedCommandlet);
+	if (Result != 0 || bExecutedCommandlet)
+	{
+		return Result;
+	}
+	
+	// Finalize pre-init
+	Result = FinalizePreInit();
+	if (Result != 0)
+	{
+		return Result;
+	}
+
+	PreInitContext.Cleanup();
+
+	// Note we still have 20% remaining on the slow task: this will be used by the Editor/Engine initialization next
+	return 0;
+}
+
+// Helper function implementations for PreInitPostStartupScreen
+
+void FEngineLoop::InitializeConsoleExecutable()
+{
 	extern bool GIsConsoleExecutable;
 #if PLATFORM_WINDOWS
 	/*
@@ -3474,298 +3544,309 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 		GIsConsoleExecutable = (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_CHAR);
 	}
 #endif // PLATFORM_WINDOWS
+}
 
-	FScopeCycleCounter CycleCount_AfterStats(GET_STATID(STAT_FEngineLoop_PreInitPostStartupScreen_AfterStats));
-
-	// Restore PreInitContext
-	bool bDumpEarlyConfigReads = PreInitContext.bDumpEarlyConfigReads;
-	bool bDumpEarlyPakFileReads = PreInitContext.bDumpEarlyPakFileReads;
-	bool bForceQuitAfterEarlyReads = PreInitContext.bForceQuitAfterEarlyReads;
-	bool bWithConfigPatching = PreInitContext.bWithConfigPatching;
-	bool bHasEditorToken = PreInitContext.bHasEditorToken;
-#if WITH_ENGINE
-	bool bIsRegularClient = PreInitContext.bIsRegularClient;
-#endif // WITH_ENGINE
-	bool bIsPossiblyUnrecognizedCommandlet = PreInitContext.bIsPossiblyUnrecognizedCommandlet;
-	FString Token = PreInitContext.Token;
-#if UE_EDITOR || WITH_ENGINE
-	const TCHAR* CommandletCommandLine = *PreInitContext.CommandletCommandLine;
-#endif // UE_EDITOR || WITH_ENGINE
-
+int32 FEngineLoop::InitializeStartupGraphicsAndModules()
+{
 	check(PreInitContext.SlowTaskPtr);
 	FScopedSlowTask& SlowTask = *PreInitContext.SlowTaskPtr;
 
 #if WITH_ENGINE
-	{
-		TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
+	TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
 
 #if !UE_SERVER// && !UE_EDITOR
-		if (!IsRunningDedicatedServer() && !IsRunningCommandlet())
+	if (!IsRunningDedicatedServer() && !IsRunningCommandlet())
+	{
+		SCOPED_BOOT_TIMING("PreInitPostStartupScreen_StartupGraphics");
+
+		TSharedPtr<FSlateRenderer> SlateRenderer = PreInitContext.SlateRenderer;
+		TSharedRef<FSlateRenderer> SlateRendererSharedRef = SlateRenderer.ToSharedRef();
+		
 		{
-			SCOPED_BOOT_TIMING("PreInitPostStartupScreen_StartupGraphics");
-
-			TSharedPtr<FSlateRenderer> SlateRenderer = PreInitContext.SlateRenderer;
-			TSharedRef<FSlateRenderer> SlateRendererSharedRef = SlateRenderer.ToSharedRef();
-			
-			{
-				SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)");
-				// Load up all modules that need to hook into the loading screen
+			SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)");
+			// Load up all modules that need to hook into the loading screen
 				if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen) || !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreEarlyLoadingScreen))
-				{
-					return 1;
-				}
-			}
-
-			if (BundleManager != nullptr && !BundleManager->IsNullInterface())
 			{
-				IInstallBundleManager::InstallBundleCompleteDelegate.AddStatic(
-					&OnStartupContentMounted, bDumpEarlyConfigReads, bDumpEarlyPakFileReads, bWithConfigPatching, bForceQuitAfterEarlyReads);
+				return 1;
 			}
-			// If not using the bundle manager, config will be reloaded after ESP, see below
+		}
 
-			//If the PreLoadScreen is active, then we don't want to initialise the MoviePlayer from the same data.
-			bool hasPreloadStartupMovie = false;
-			//If true then we want the splash screen to be handled defaultly
-			bool useDefaultSplash = true;
+		if (BundleManager != nullptr && !BundleManager->IsNullInterface())
+		{
+			IInstallBundleManager::InstallBundleCompleteDelegate.AddStatic(
+				&OnStartupContentMounted, PreInitContext.bDumpEarlyConfigReads, PreInitContext.bDumpEarlyPakFileReads, 
+				PreInitContext.bWithConfigPatching, PreInitContext.bForceQuitAfterEarlyReads);
+		}
+		// If not using the bundle manager, config will be reloaded after ESP, see below
 
-			UE_SCOPED_ENGINE_ACTIVITY(TEXT("Play Preload Screen"));
-			SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen");
+		//If the PreLoadScreen is active, then we don't want to initialise the MoviePlayer from the same data.
+		bool hasPreloadStartupMovie = false;
+		//If true then we want the splash screen to be handled defaultly
+		bool useDefaultSplash = true;
 
-			if (FPreLoadScreenManager::Get())
-			{
-				SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen - FPreLoadScreenManager::Get()->Initialize");
-				// initialize and play our first Early PreLoad Screen if one is setup
-				FPreLoadScreenManager::Get()->Initialize(SlateRendererSharedRef.Get());
+		UE_SCOPED_ENGINE_ACTIVITY(TEXT("Play Preload Screen"));
+		SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen");
 
-				//If either early/engine screen is present then the DefaultMoviePlayer should not be configured with the same data.
+		if (FPreLoadScreenManager::Get())
+		{
+			SCOPED_BOOT_TIMING("PlayFirstPreLoadScreen - FPreLoadScreenManager::Get()->Initialize");
+			// initialize and play our first Early PreLoad Screen if one is setup
+			FPreLoadScreenManager::Get()->Initialize(SlateRendererSharedRef.Get());
+
+			//If either early/engine screen is present then the DefaultMoviePlayer should not be configured with the same data.
 				hasPreloadStartupMovie = 
-					FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EarlyStartupScreen) ||
-					FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EngineLoadingScreen);
+				FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EarlyStartupScreen) ||
+				FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EngineLoadingScreen);
 
-				if (FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EarlyStartupScreen))
-				{
-					// disable the splash before playing the early startup screen
-					FPreLoadScreenManager::Get()->IsResponsibleForRenderingDelegate.AddLambda(
-						[](bool bIsPreloadScreenManResponsibleForRendering)
-						{
-							FPlatformMisc::PlatformHandleSplashScreen(!bIsPreloadScreenManResponsibleForRendering);
-						}
-					);
-					FPreLoadScreenManager::Get()->PlayFirstPreLoadScreen(EPreLoadScreenTypes::EarlyStartupScreen);
-
-					useDefaultSplash = false;
-				}
-				else
-				{
-					useDefaultSplash = true;
-				}
-			}
-
-			//If a PreLoadScreenManager is present, then MoviePlayer should not read the same configurable data and rely on a different configuration setup.
-			if (IsMoviePlayerEnabled() && !hasPreloadStartupMovie)
+			if (FPreLoadScreenManager::Get()->HasRegisteredPreLoadScreenType(EPreLoadScreenTypes::EarlyStartupScreen))
 			{
-				SCOPED_BOOT_TIMING("GetMoviePlayer()->SetupLoadingScreenFromIni");
-				// allow the movie player to load a sequence from the .inis (a PreLoadingScreen module could have already initialized a sequence, in which case
-				// it wouldn't have anything in it's .ini file)
-				GetMoviePlayer()->SetupLoadingScreenFromIni();
+				// disable the splash before playing the early startup screen
+				FPreLoadScreenManager::Get()->IsResponsibleForRenderingDelegate.AddLambda(
+					[](bool bIsPreloadScreenManResponsibleForRendering)
+					{
+						FPlatformMisc::PlatformHandleSplashScreen(!bIsPreloadScreenManResponsibleForRendering);
+					}
+				);
+				FPreLoadScreenManager::Get()->PlayFirstPreLoadScreen(EPreLoadScreenTypes::EarlyStartupScreen);
+
+				useDefaultSplash = false;
 			}
-
-			if (IsMoviePlayerEnabled() && GetMoviePlayer()->HasEarlyStartupMovie())
+			else
 			{
-				SCOPED_BOOT_TIMING("EarlyStartupMovie");
-				GetMoviePlayer()->Initialize(SlateRendererSharedRef.Get(), FPreLoadScreenManager::Get() ? FPreLoadScreenManager::Get()->GetRenderWindow() : nullptr);
+				useDefaultSplash = true;
+			}
+		}
 
-				// hide splash screen now before playing any movies
-				FPlatformMisc::PlatformHandleSplashScreen(false);
+		//If a PreLoadScreenManager is present, then MoviePlayer should not read the same configurable data and rely on a different configuration setup.
+		if (IsMoviePlayerEnabled() && !hasPreloadStartupMovie)
+		{
+			SCOPED_BOOT_TIMING("GetMoviePlayer()->SetupLoadingScreenFromIni");
+			// allow the movie player to load a sequence from the .inis (a PreLoadingScreen module could have already initialized a sequence, in which case
+			// it wouldn't have anything in it's .ini file)
+			GetMoviePlayer()->SetupLoadingScreenFromIni();
+		}
 
-				// only allowed to play any movies marked as early startup.  These movies or widgets can have no interaction whatsoever with uobjects or engine features
-				GetMoviePlayer()->PlayEarlyStartupMovies();
+		if (IsMoviePlayerEnabled() && GetMoviePlayer()->HasEarlyStartupMovie())
+		{
+			SCOPED_BOOT_TIMING("EarlyStartupMovie");
+			GetMoviePlayer()->Initialize(SlateRendererSharedRef.Get(), FPreLoadScreenManager::Get() ? FPreLoadScreenManager::Get()->GetRenderWindow() : nullptr);
 
-				// display the splash screen again now that early startup movies have played
-				FPlatformMisc::PlatformHandleSplashScreen(true);
+			// hide splash screen now before playing any movies
+			FPlatformMisc::PlatformHandleSplashScreen(false);
+
+			// only allowed to play any movies marked as early startup.  These movies or widgets can have no interaction whatsoever with uobjects or engine features
+			GetMoviePlayer()->PlayEarlyStartupMovies();
+
+			// display the splash screen again now that early startup movies have played
+			FPlatformMisc::PlatformHandleSplashScreen(true);
 
 #if 0 && PAK_TRACKER// dump the files which have been accessed inside the pak file
-				FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
-				FString FileList = "All files accessed before init\n";
-				for (const auto& PakMapFile : PakPlatformFile->GetPakMap())
-				{
-					FileList += PakMapFile.Key + TEXT("\n");
-				}
-				UE_LOGF(LogInit, Display, "\n%ls", *FileList);
+			FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
+			FString FileList = "All files accessed before init\n";
+			for (const auto& PakMapFile : PakPlatformFile->GetPakMap())
+			{
+				FileList += PakMapFile.Key + TEXT("\n");
+			}
+			UE_LOGF(LogInit, Display, "\n%ls", *FileList);
 #endif
 
-				useDefaultSplash &= true;
-			}
-
-			if (useDefaultSplash)
-			{
-				// no early startup screen, show the splash screen
-				FPlatformMisc::PlatformHandleSplashScreen(true);
-			}
+			useDefaultSplash &= true;
 		}
-		else
+
+		if (useDefaultSplash)
+		{
+			// no early startup screen, show the splash screen
+			FPlatformMisc::PlatformHandleSplashScreen(true);
+		}
+	}
+	else
 #endif // !UE_SERVER
-		{
+	{
 #if !UE_SERVER
-			if (IsRunningCommandlet())
-			{
-				// Create the engine font services now that the Slate renderer is ready
-				FEngineFontServices::Create();
-			}
-#endif
-			{
-				SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)");
-				// Load up all modules that need to hook into the loading screen, even though there
-				// is no loading screen we still need to load the modules registered in that phase.
-				if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)
-					|| !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreEarlyLoadingScreen))
-				{
-					return 1;
-				}
-			}
-		}
-
-		//Now that our EarlyStartupScreen is finished, lets take the necessary steps to mount paks, apply .ini cvars, and open the shader libraries if we installed content we expect to handle
-		//If using a bundle manager, assume its handling all this stuff and that we don't have to do it.
-		if (BundleManager == nullptr || BundleManager->IsNullInterface() || !BundleManager->SupportsEarlyStartupPatching())
+		if (IsRunningCommandlet())
 		{
-			// Mount Paks that were installed during EarlyStartupScreen
-			if (FCoreDelegates::OnMountAllPakFiles.IsBound() && FPaths::HasProjectPersistentDownloadDir() )
+			// Create the engine font services now that the Slate renderer is ready
+			FEngineFontServices::Create();
+		}
+#endif
+		{
+			SCOPED_BOOT_TIMING("LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)");
+			// Load up all modules that need to hook into the loading screen, even though there
+			// is no loading screen we still need to load the modules registered in that phase.
+			if (!IProjectManager::Get().LoadModulesForProject(ELoadingPhase::PreEarlyLoadingScreen)
+				|| !IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreEarlyLoadingScreen))
 			{
-				SCOPED_BOOT_TIMING("MountPaksAfterEarlyStartupScreen");
-
-				FString InstalledGameContentDir = FPaths::Combine(*FPaths::ProjectPersistentDownloadDir(), TEXT("InstalledContent"), FApp::GetProjectName(), TEXT("Content"), TEXT("Paks"));
-				FPlatformMisc::AddAdditionalRootDirectory(FPaths::Combine(*FPaths::ProjectPersistentDownloadDir(), TEXT("InstalledContent")));
-
-				TArray<FString> PakFolders;
-				PakFolders.Add(InstalledGameContentDir);
-				FCoreDelegates::OnMountAllPakFiles.Execute(PakFolders);
-
-				// Look for any plugins installed during EarlyStartupScreen
-				IPluginManager::Get().RefreshPluginsList();
-				IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreEarlyLoadingScreen);
-			}
-
-			DumpEarlyReads(bDumpEarlyConfigReads, bDumpEarlyPakFileReads, bForceQuitAfterEarlyReads);
-
-			//Reapply CVars after our EarlyLoadScreen
-			if(bWithConfigPatching)
-			{
-				SCOPED_BOOT_TIMING("ReapplyCVarsFromIniAfterEarlyStartupScreen");
-				HandleConfigReload(bWithConfigPatching);
-			}
-
-			//Handle opening shader library after our EarlyLoadScreen
-			{
-				LLM_SCOPE(ELLMTag::Shaders);
-				SCOPED_BOOT_TIMING("FShaderCodeLibrary::OpenLibrary");
-
-				// Open the game library which contains the material shaders.
-				FShaderCodeLibrary::OpenLibrary(FApp::GetProjectName(), FPaths::ProjectContentDir());
-				for (const FString& RootDir : FPlatformMisc::GetAdditionalRootDirectories())
-				{
-					FShaderCodeLibrary::OpenLibrary(FApp::GetProjectName(), FPaths::Combine(RootDir, FApp::GetProjectName(), TEXT("Content")));
-				}
-
-				// Now our shader code main library is opened, kick off the precompile, if already initialized
-				FShaderPipelineCache::OpenPipelineFileCache(GMaxRHIShaderPlatform);
+				return 1;
 			}
 		}
+	}
+#endif // WITH_ENGINE
+
+	return 0;
+}
+
+void FEngineLoop::MountPaksAfterEarlyStartup()
+{
+#if WITH_ENGINE
+	TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager();
+
+	//Now that our EarlyStartupScreen is finished, lets take the necessary steps to mount paks, apply .ini cvars, and open the shader libraries if we installed content we expect to handle
+	//If using a bundle manager, assume its handling all this stuff and that we don't have to do it.
+	if (BundleManager == nullptr || BundleManager->IsNullInterface() || !BundleManager->SupportsEarlyStartupPatching())
+	{
+		// Mount Paks that were installed during EarlyStartupScreen
+		if (FCoreDelegates::OnMountAllPakFiles.IsBound() && FPaths::HasProjectPersistentDownloadDir() )
+		{
+			SCOPED_BOOT_TIMING("MountPaksAfterEarlyStartupScreen");
+
+			FString InstalledGameContentDir = FPaths::Combine(*FPaths::ProjectPersistentDownloadDir(), TEXT("InstalledContent"), FApp::GetProjectName(), TEXT("Content"), TEXT("Paks"));
+			FPlatformMisc::AddAdditionalRootDirectory(FPaths::Combine(*FPaths::ProjectPersistentDownloadDir(), TEXT("InstalledContent")));
+
+			TArray<FString> PakFolders;
+			PakFolders.Add(InstalledGameContentDir);
+			FCoreDelegates::OnMountAllPakFiles.Execute(PakFolders);
+
+			// Look for any plugins installed during EarlyStartupScreen
+			IPluginManager::Get().RefreshPluginsList();
+			IPluginManager::Get().LoadModulesForEnabledPlugins(ELoadingPhase::PreEarlyLoadingScreen);
+		}
+
+		DumpEarlyReads(PreInitContext.bDumpEarlyConfigReads, PreInitContext.bDumpEarlyPakFileReads, PreInitContext.bForceQuitAfterEarlyReads);
+
+		//Reapply CVars after our EarlyLoadScreen
+		if(PreInitContext.bWithConfigPatching)
+		{
+			SCOPED_BOOT_TIMING("ReapplyCVarsFromIniAfterEarlyStartupScreen");
+			HandleConfigReload(PreInitContext.bWithConfigPatching);
+		}
+
+		//Handle opening shader library after our EarlyLoadScreen
+		{
+			LLM_SCOPE(ELLMTag::Shaders);
+			SCOPED_BOOT_TIMING("FShaderCodeLibrary::OpenLibrary");
+
+			// Open the game library which contains the material shaders.
+			FShaderCodeLibrary::OpenLibrary(FApp::GetProjectName(), FPaths::ProjectContentDir());
+			for (const FString& RootDir : FPlatformMisc::GetAdditionalRootDirectories())
+			{
+				FShaderCodeLibrary::OpenLibrary(FApp::GetProjectName(), FPaths::Combine(RootDir, FApp::GetProjectName(), TEXT("Content")));
+			}
+
+			// Now our shader code main library is opened, kick off the precompile, if already initialized
+			FShaderPipelineCache::OpenPipelineFileCache(GMaxRHIShaderPlatform);
+		}
+	}
 #if WITH_EDITOR
-		else if (GAllowCookedDataInEditorBuilds)
+	else if (GAllowCookedDataInEditorBuilds)
+	{
+		//Handle opening shader library after our EarlyLoadScreen
 		{
-			//Handle opening shader library after our EarlyLoadScreen
-			{
-				LLM_SCOPE(ELLMTag::Shaders);
-				SCOPED_BOOT_TIMING("FShaderCodeLibrary::OpenLibrary");
+			LLM_SCOPE(ELLMTag::Shaders);
+			SCOPED_BOOT_TIMING("FShaderCodeLibrary::OpenLibrary");
 
-				// Open the game library which contains the material shaders.
-				FShaderCodeLibrary::OpenLibrary(FApp::GetProjectName(), FPaths::ProjectContentDir());
-			}
+			// Open the game library which contains the material shaders.
+			FShaderCodeLibrary::OpenLibrary(FApp::GetProjectName(), FPaths::ProjectContentDir());
 		}
+	}
 #endif
+#endif // WITH_ENGINE
+}
 		
-		InitGameTextLocalization();
+void FEngineLoop::InitializeGameTextLocalization()
+{
+#if WITH_ENGINE
+	InitGameTextLocalization();
+#else
+	InitEngineTextLocalization();
+	InitGameTextLocalization();
+	FTextLocalizationManager::Get().WaitForAsyncTasks();
+#endif // WITH_ENGINE
+}
 
-		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("Initial UObject load"), STAT_InitialUObjectLoad, STATGROUP_LoadTime);
+int32 FEngineLoop::InitializeAssetRegistryAndUObjectSystem()
+{
+#if WITH_ENGINE
+	check(PreInitContext.SlowTaskPtr);
+	FScopedSlowTask& SlowTask = *PreInitContext.SlowTaskPtr;
 
-		// In order to be able to use short script package names get all script
-		// package names from ini files and register them with FPackageName system.
-		FPackageName::RegisterShortPackageNamesForUObjectModules();
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("Initial UObject load"), STAT_InitialUObjectLoad, STATGROUP_LoadTime);
 
-		SlowTask.EnterProgressFrame(5);
+	// In order to be able to use short script package names get all script
+	// package names from ini files and register them with FPackageName system.
+	FPackageName::RegisterShortPackageNamesForUObjectModules();
+
+	SlowTask.EnterProgressFrame(5);
 
 
-		{
-		    SCOPED_BOOT_TIMING("LoadAssetRegistryModule");
-			UE_SCOPED_ENGINE_ACTIVITY(TEXT("Loading AssetRegistry"));
-			// If we don't do this now and the async loading thread is active, then we will attempt to load this module from a thread
-		    FModuleManager::Get().LoadModule("AssetRegistry");
-		}
+	{
+		SCOPED_BOOT_TIMING("LoadAssetRegistryModule");
+		UE_SCOPED_ENGINE_ACTIVITY(TEXT("Loading AssetRegistry"));
+		// If we don't do this now and the async loading thread is active, then we will attempt to load this module from a thread
+		FModuleManager::Get().LoadModule("AssetRegistry");
+	}
 #if WITH_COREUOBJECT
-		// Initialize the PackageResourceManager, which is needed to load any (non-script) Packages. It is first used in ProcessNewlyLoadedObjects (due to the loading of asset references in Class Default Objects)
-		// It has to be intialized after the AssetRegistryModule; the editor implementations of PackageResourceManager relies on it
-		IPackageResourceManager::Initialize();
+	// Initialize the PackageResourceManager, which is needed to load any (non-script) Packages. It is first used in ProcessNewlyLoadedObjects (due to the loading of asset references in Class Default Objects)
+	// It has to be intialized after the AssetRegistryModule; the editor implementations of PackageResourceManager relies on it
+	IPackageResourceManager::Initialize();
 #endif
 #if WITH_EDITOR
-		// Initialize the BulkDataRegistry, which registers BulkData structs loaded from Packages for later building. It uses the same lifetime as IPackageResourceManager
-		IBulkDataRegistry::Initialize();
+	// Initialize the BulkDataRegistry, which registers BulkData structs loaded from Packages for later building. It uses the same lifetime as IPackageResourceManager
+	IBulkDataRegistry::Initialize();
 #endif
 
-		FEmbeddedCommunication::ForceTick(5);
+	FEmbeddedCommunication::ForceTick(5);
 
-		// for any auto-registered functions that want to wait until main(), run them now
-		// @todo loadtime: this should have phases, so caller can decide when auto-register runs [use plugin phases probably?]
-		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
+	// for any auto-registered functions that want to wait until main(), run them now
+	// @todo loadtime: this should have phases, so caller can decide when auto-register runs [use plugin phases probably?]
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreObjectSystemReady);
 
-		// Make sure all UObject classes are registered and default properties have been initialized
-		{
-			UE_SCOPED_ENGINE_ACTIVITY(TEXT("Initializing UObject Classes"));
-			ProcessNewlyLoadedUObjects();
-		}
+	// Make sure all UObject classes are registered and default properties have been initialized
+	{
+		UE_SCOPED_ENGINE_ACTIVITY(TEXT("Initializing UObject Classes"));
+		ProcessNewlyLoadedUObjects();
+	}
 
 #if WITH_EDITOR
 
-		// To make sure the shader headers are generated correctly, it needs to run after ProcessNewlyLoadedUObjects. ProcessNewlyLoadedUObjects sets up
-		// the DeviceProfileManager, which is necessary to access certain console variables.
-		// Also, the shader header needs to be generated before the call to GEditor->InitEditor because some modules (at least Niagara) will generate
-		// and cache shaders dependencies during plugin loading so I need the shader headers at that moment.
-		if (AllowShaderCompiling())
-		{
-			GenerateShaderHeaders();
-		}
+	// To make sure the shader headers are generated correctly, it needs to run after ProcessNewlyLoadedUObjects. ProcessNewlyLoadedUObjects sets up
+	// the DeviceProfileManager, which is necessary to access certain console variables.
+	// Also, the shader header needs to be generated before the call to GEditor->InitEditor because some modules (at least Niagara) will generate
+	// and cache shaders dependencies during plugin loading so I need the shader headers at that moment.
+	if (AllowShaderCompiling())
+	{
+		GenerateShaderHeaders();
+	}
 
-		if (!UE::Virtualization::ShouldInitializePreSlate())
-		{
-			// Explicit initialization of the virtualization system, after slate has initialized and we can show error dialogs.
-			UE::Virtualization::Initialize(UE::Virtualization::EInitializationFlags::None);
-		}
+	if (!UE::Virtualization::ShouldInitializePreSlate())
+	{
+		// Explicit initialization of the virtualization system, after slate has initialized and we can show error dialogs.
+		UE::Virtualization::Initialize(UE::Virtualization::EInitializationFlags::None);
+	}
 #endif //WITH_EDITOR
 
-		// Ensure game localization has loaded before we continue
-		FTextLocalizationManager::Get().WaitForAsyncTasks();
+	// Ensure game localization has loaded before we continue
+	FTextLocalizationManager::Get().WaitForAsyncTasks();
 
-		FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
+	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::ObjectSystemReady);
 
-		FEmbeddedCommunication::ForceTick(6);
+	FEmbeddedCommunication::ForceTick(6);
 
 #if USE_LOCALIZED_PACKAGE_CACHE
-		{
-			SCOPED_BOOT_TIMING("FPackageLocalizationManager::Get().PerformLazyInitialization()");
-			// CoreUObject is definitely available now, so make sure the package localization cache is available
-			// This may have already been initialized from the CDO creation from ProcessNewlyLoadedUObjects
-			FPackageLocalizationManager::Get().PerformLazyInitialization();
-		}
+	{
+		SCOPED_BOOT_TIMING("FPackageLocalizationManager::Get().PerformLazyInitialization()");
+		// CoreUObject is definitely available now, so make sure the package localization cache is available
+		// This may have already been initialized from the CDO creation from ProcessNewlyLoadedUObjects
+		FPackageLocalizationManager::Get().PerformLazyInitialization();
+	}
 #endif	// USE_LOCALIZED_PACKAGE_CACHE
 
-		{
-			SCOPED_BOOT_TIMING("InitDefaultMaterials etc");
-			// Default materials may have been loaded due to dependencies when loading
-			// classes and class default objects. If not, do so now.
-			UMaterialInterface::InitDefaultMaterials();
-			UMaterialInterface::AssertDefaultMaterialsExist();
-			UMaterialInterface::AssertDefaultMaterialsPostLoaded();
-		}
+	{
+		SCOPED_BOOT_TIMING("InitDefaultMaterials etc");
+		// Default materials may have been loaded due to dependencies when loading
+		// classes and class default objects. If not, do so now.
+		UMaterialInterface::InitDefaultMaterials();
+		UMaterialInterface::AssertDefaultMaterialsExist();
+		UMaterialInterface::AssertDefaultMaterialsPostLoaded();
 	}
 
 	{
@@ -3780,6 +3861,15 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 
 	FEmbeddedCommunication::ForceTick(7);
+#endif
+	return 0;
+}
+
+int32 FEngineLoop::LoadCoreAndPreLoadingScreenModules()
+{
+#if WITH_ENGINE
+	check(PreInitContext.SlowTaskPtr);
+	FScopedSlowTask& SlowTask = *PreInitContext.SlowTaskPtr;
 
 	SlowTask.EnterProgressFrame(10);
 
@@ -3803,6 +3893,16 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 			return 1;
 		}
 	}
+#endif
+
+	return 0;
+}
+
+int32 FEngineLoop::InitializeMoviePlayerAndRenderThread()
+{
+#if WITH_ENGINE
+	check(PreInitContext.SlowTaskPtr);
+	FScopedSlowTask& SlowTask = *PreInitContext.SlowTaskPtr;
 
 #if !UE_SERVER
     //See if we have an engine loading PreLoadScreen registered, if not try to play an engine loading movie as a backup.
@@ -3894,6 +3994,13 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 	FAnimationUtils::PreloadCompressionSettings();
 #endif
 	
+#endif // WITH_ENGINE
+	return 0;
+}
+
+int32 FEngineLoop::ProcessRemainingStartupModules()
+{
+#if WITH_ENGINE
 	{
 		SCOPED_BOOT_TIMING("LoadStartupModules");
 		if (!LoadStartupModules())
@@ -3929,7 +4036,21 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 		SetIsServerForOnlineSubsystemsDelegate(FQueryIsRunningServer::CreateStatic(&IsServerDelegateForOSS));
 	}
 
-	SlowTask.EnterProgressFrame(5);
+	PreInitContext.SlowTaskPtr->EnterProgressFrame(5);
+#endif
+	return 0;
+}
+
+int32 FEngineLoop::HandleCommandletExecution(FScopeCycleCounter& CycleCount_AfterStats, bool& bExecutedCommandlet)
+{
+	bExecutedCommandlet = false;
+
+#if WITH_ENGINE
+	bool bHasEditorToken = PreInitContext.bHasEditorToken;
+	bool bIsRegularClient = PreInitContext.bIsRegularClient;
+	bool bIsPossiblyUnrecognizedCommandlet = PreInitContext.bIsPossiblyUnrecognizedCommandlet;
+	const FString& Token = PreInitContext.Token;
+	const TCHAR* CommandletCommandLine = *PreInitContext.CommandletCommandLine;
 
 	if (!bHasEditorToken && !IsRunningDedicatedServer())
 	{
@@ -3959,6 +4080,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 			}
 
 #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_UNIX
+			extern bool GIsConsoleExecutable;
 			if (GIsConsoleExecutable)
 			{
 				if (GLogConsole != nullptr && GLogConsole->IsAttached())
@@ -4262,6 +4384,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			// We're ready to exit!
+			bExecutedCommandlet = true;
 			return ErrorLevel;
 		}
 		else
@@ -4280,7 +4403,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 	}
+#endif // WITH_ENGINE
 
+	return 0;
+}
+
+int32 FEngineLoop::FinalizePreInit()
+{
+#if WITH_ENGINE
 	// exit if wanted.
 	if( IsEngineExitRequested() )
 	{
@@ -4356,9 +4486,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE::RenderCommandPipe::Initialize();
 
 #else // WITH_ENGINE
-	InitEngineTextLocalization();
-	InitGameTextLocalization();
-	FTextLocalizationManager::Get().WaitForAsyncTasks();
 #if USE_LOCALIZED_PACKAGE_CACHE
 	{
 		SCOPED_BOOT_TIMING("FPackageLocalizationManager::Get().InitializeFromDefaultCache");
@@ -4385,13 +4512,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		RHIUnitTests->RunAllTests();
 	}
-#endif //(!UE_BUILD_SHIPPING)
+#endif
 
 	FEmbeddedCommunication::ForceTick(9);
 
-	PreInitContext.Cleanup();
-
-	// Note we still have 20% remaining on the slow task: this will be used by the Editor/Engine initialization next
 	return 0;
 }
 
@@ -4407,21 +4531,15 @@ int32 FEngineLoop::PreInit(const TCHAR* CmdLine)
 
 	FBootProfiling::InitCounters();
 
-	const int32 rv1 = PreInitPreStartupScreen(CmdLine);
-	if (rv1 != 0)
+	int32 Return = PreInitPreStartupScreen(CmdLine);
+	if (Return == 0)
 	{
-		PreInitContext.Cleanup();
-		return rv1;
+		Return = PreInitPostStartupScreen(CmdLine);
 	}
 
-	const int32 rv2 = PreInitPostStartupScreen(CmdLine);
-	if (rv2 != 0)
-	{
-		PreInitContext.Cleanup();
-		return rv2;
-	}
+	PreInitContext.Cleanup();
 
-	return 0;
+	return Return;
 }
 
 bool FEngineLoop::LoadCoreModules()

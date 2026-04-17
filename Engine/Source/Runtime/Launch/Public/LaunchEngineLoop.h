@@ -188,6 +188,19 @@ protected:
 
 private:
 
+	// PreInitPostStartupScreen helper functions, splitting up the monolithic function into more manageable functions
+	// note that currently these names are not fully accurate, as there is additional functionality in them, but this is a
+	// starting point for more refactoring and splitting
+	void InitializeConsoleExecutable();
+	int32 InitializeStartupGraphicsAndModules();
+	void MountPaksAfterEarlyStartup();
+	void InitializeGameTextLocalization();
+	int32 InitializeAssetRegistryAndUObjectSystem();
+	int32 LoadCoreAndPreLoadingScreenModules();
+	int32 InitializeMoviePlayerAndRenderThread();
+	int32 ProcessRemainingStartupModules();
+	int32 HandleCommandletExecution(class FScopeCycleCounter& CycleCount_AfterStats, bool& bExecutedCommandlet);
+	int32 FinalizePreInit();
 
 #if WITH_ENGINE
 
