@@ -78,8 +78,6 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseButtonUp(SWidget& OwnerWi
 			TransactionResult = INDEX_NONE;
 		}
 
-		StrongTrimFade->PostEditChange();
-
 		FadeInteractionTypeAndIndex.Key = EFadeInteractionType::None;
 		FadeInteractionTypeAndIndex.Value = 0;
 
@@ -94,9 +92,7 @@ FReply FWaveformTransformationTrimFadeRenderer::OnMouseMove(SWidget& OwnerWidget
 	check(StrongTrimFade);
 	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && FadeInteractionTypeAndIndex.Key != EFadeInteractionType::None)
 	{
-		SetPropertyValueDependingOnInteractionType(MouseEvent, MyGeometry);
-
-		StrongTrimFade->PostEditChange();
+		SetPropertyValueDependingOnInteractionType(MouseEvent, MyGeometry, EPropertyChangeType::Interactive);
 
 		return FReply::Handled().CaptureMouse(OwnerWidget.AsShared());
 	}
@@ -121,7 +117,7 @@ void FWaveformTransformationTrimFadeRenderer::SetWaveformTransformation(TObjectP
 		});
 }
 
-void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry)
+void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry, const EPropertyChangeType::Type ChangeType)
 {
 	check(StrongFade);
 	check(StrongTrimFade);
@@ -139,6 +135,8 @@ void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInterac
 		check(StrongFade->GetFadeRegions()[FadeInteractionTypeAndIndex.Value].FadeIn);
 		check(StrongFade->GetFadeRegions()[FadeInteractionTypeAndIndex.Value].FadeOut);
 
+		FProperty* Property = nullptr;
+
 		switch (FadeInteractionTypeAndIndex.Key)
 		{
 		case FWaveformTransformationFadeRenderer::EFadeInteractionType::None:
@@ -146,7 +144,8 @@ void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInterac
 		case FWaveformTransformationFadeRenderer::EFadeInteractionType::ScrubbingFadeInStart:
 		{
 			StrongTrimFade->StartTime = FMath::Min(SelectedTime, StrongTrimFade->EndTime);
-
+			Property = UWaveformTransformationTrimFade::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, StartTime));
+			
 			break;
 		}
 		case FWaveformTransformationFadeRenderer::EFadeInteractionType::ScrubbingFadeInEnd:
@@ -154,6 +153,7 @@ void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInterac
 			float StartFadeDurationValue = 0;
 			StartFadeDurationValue = FMath::Clamp(SelectedTime - (FadeRegions[FadeInteractionTypeAndIndex.Value].FadeInStartX / PixelsPerFrame) / StrongFade->GetSampleRate(), 0.f, MaxDuration);
 			StrongFade->GetFadeRegions()[FadeInteractionTypeAndIndex.Value].FadeIn->Duration = StartFadeDurationValue;
+			Property = UWaveformTransformationTrimFade::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, FadeTransformation));
 
 			break;
 		}
@@ -163,12 +163,14 @@ void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInterac
 			const float diff = ((FadeRegions[FadeInteractionTypeAndIndex.Value].FadeOutEndX / PixelsPerFrame) / StrongFade->GetSampleRate()) - SelectedTime;
 			EndFadeDurationValue = FMath::Clamp(diff, 0.f, MaxDuration);
 			StrongFade->GetFadeRegions()[FadeInteractionTypeAndIndex.Value].FadeOut->Duration = EndFadeDurationValue;
+			Property = UWaveformTransformationTrimFade::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, FadeTransformation));
 
 			break;
 		}
 		case FWaveformTransformationFadeRenderer::EFadeInteractionType::ScrubbingFadeOutEnd:
 		{
 			StrongTrimFade->EndTime = FMath::Max(SelectedTime, StrongTrimFade->StartTime);
+			Property = UWaveformTransformationTrimFade::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UWaveformTransformationTrimFade, EndTime));
 
 			break;
 		}
@@ -178,6 +180,12 @@ void FWaveformTransformationTrimFadeRenderer::SetPropertyValueDependingOnInterac
 			break;
 		default:
 			break;
+		}
+
+		if (Property)
+		{
+			FPropertyChangedEvent PropertyChangedEvent(Property, ChangeType);
+			StrongTrimFade->PostEditChangeProperty(PropertyChangedEvent);
 		}
 	}
 }
