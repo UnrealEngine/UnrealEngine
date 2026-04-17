@@ -71,6 +71,7 @@ void FPVMaterialSettings::SetBranchUVMaterial(FManagedArrayCollection& Collectio
 	const auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(Collection);
 	const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
 	const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
+	const auto BudDevelopmentAttribute = PV::FBudDevelopmentAttribute::GetAttribute(Collection);
 
 	BranchUVData.Init(FBranchUVData(), BranchFacade.GetElementCount());
 	
@@ -86,13 +87,14 @@ void FPVMaterialSettings::SetBranchUVMaterial(FManagedArrayCollection& Collectio
 	for (int32 PointIndex = 0; PointIndex < PointFacade.GetElementCount(); PointIndex++)
 	{
 		TArray<int> BudDevelopment = PointFacade.GetBudDevelopment(PointIndex);
+		const PV::FBudDevelopmentView BudDevelopmentView(BudDevelopment);
+		
 		float PScale = PointFacade.GetPointScale(PointIndex);
 
-		check(BudDevelopment.Num() > 2);
-		MinAge = FMath::Min(MinAge, BudDevelopment[2]);
+		MinAge = FMath::Min(MinAge, BudDevelopmentView.BranchAge);
 		MinPScale = FMath::Min(MinPScale, PScale);
 
-		MaxAge = FMath::Max(MaxAge, BudDevelopment[2]);
+		MaxAge = FMath::Max(MaxAge, BudDevelopmentView.BranchAge);
 		MaxPScale = FMath::Max(MaxPScale, PScale);
 	}
 	
@@ -105,25 +107,24 @@ void FPVMaterialSettings::SetBranchUVMaterial(FManagedArrayCollection& Collectio
 
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); BranchIndex++)
 	{
-		const auto& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-		check(BranchPoints.Num() > 0);
-		int32 BranchRootPoint = BranchPoints[0];
-
 		float BranchMaterialVal = 0;
 
 		const int32 GenerationNumber = PV::Facades::FTreeFacade::GetGenerationNumberFromSourceBud(Collection, BranchIndex);
-	
-		TArray<int> BudDevelopment = PointFacade.GetBudDevelopment(BranchRootPoint);
-		float PScale = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
-		check(BudDevelopment.Num() > 2);
+
+		TArray<int32> BudDevelopment = PV::AttributesHelper::GetBudDevelopment(
+			BudDevelopmentAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
 		
+		const PV::FBudDevelopmentView BudDevelopmentView(BudDevelopment);
+
+		float PScale = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
+
 		if (MaterialMode == EUVMaterialMode::Generation)
 		{
 			BranchMaterialVal = GetMaterialValue(GenerationNumber, MinGeneration, MaxGeneration, MinGeneration, MaxGeneration);
 		}
 		else if (MaterialMode == EUVMaterialMode::Age)
 		{
-			BranchMaterialVal = GetMaterialValue(BudDevelopment[2], MinAge, MaxAge, MaxGeneration, MinGeneration);
+			BranchMaterialVal = GetMaterialValue(BudDevelopmentView.BranchAge, MinAge, MaxAge, MaxGeneration, MinGeneration);
 		}
 		else if (MaterialMode == EUVMaterialMode::Radius)
 		{

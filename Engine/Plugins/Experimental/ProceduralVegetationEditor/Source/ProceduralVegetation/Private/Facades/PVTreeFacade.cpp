@@ -148,17 +148,14 @@ namespace PV::Facades
 
 	int32 FTreeFacade::GetGenerationNumberFromSourceBud(const FManagedArrayCollection& Collection, int32 BranchIndex)
 	{
-		const FBranchFacade BranchFacade(Collection);
-		const FPointFacade PointFacade(Collection);
-		
-		const auto& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-		check(BranchPoints.Num() > 0);
-		const int32 BranchRootPoint = BranchPoints[0];
+		const auto BudDevelopmentAttribute = PV::FBudDevelopmentAttribute::GetAttribute(Collection);
+		const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
+		const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
 
-		TArray<int32> BudDevelopment = PointFacade.GetBudDevelopment(BranchRootPoint);
-		check(BudDevelopment.Num() > 0);
-	
-		return BudDevelopment[0];
+		TArray<int32> BudDevelopment = PV::AttributesHelper::GetBudDevelopment(
+			BudDevelopmentAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
+
+		return FBudDevelopmentView(BudDevelopment).Generation;
 	}
 
 	TArray<float> FTreeFacade::GetVisualizationValues(const FManagedArrayCollection& Collection, ESkeletonVisualizationModes VisualizationMode)

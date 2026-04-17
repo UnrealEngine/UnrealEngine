@@ -354,6 +354,7 @@ namespace PV::Utilities
 		const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(OutCollection);
 		const auto BudDirectionAttribute = PV::FBudDirectionAttribute::GetAttribute(OutCollection);
 		const auto PointPositionAttribute = PV::FPointPositionAttribute::GetAttribute(OutCollection);
+		const auto BudDevelopmentAttribute = PV::FBudDevelopmentAttribute::GetAttribute(OutCollection);
 		
 		const int32 CurrentBranchPointIndex = BranchPointsAttribute.IsValidIndex(BranchIndex)
 			? BranchPointsAttribute[BranchIndex].IndexOfByKey(CurrentPointIndex)
@@ -401,8 +402,11 @@ namespace PV::Utilities
 		const TArray<float>& NextPointBudLightDetected = PointFacade.GetBudLightDetected(NextPointIndex);
 		const TArray<float> BudLightDetected = LerpArrayElements(CurrentPointBudLightDetected, NextPointBudLightDetected, Alpha);
 
-		const TArray<int>& CurrentPointBudDevelopment = PointFacade.GetBudDevelopment(CurrentPointIndex);
-		const TArray<int>& NextPointBudDevelopment = PointFacade.GetBudDevelopment(NextPointIndex);
+		const TArray<int>& CurrentPointBudDevelopment = AttributesHelper::GetBudDevelopment(BudDevelopmentAttribute, BranchPointsAttribute,BranchParentNumberAttribute,
+			BranchIndex, CurrentBranchPointIndex);
+		
+		const TArray<int>& NextPointBudDevelopment = AttributesHelper::GetBudDevelopment(BudDevelopmentAttribute, BranchPointsAttribute,BranchParentNumberAttribute,
+			BranchIndex, NextBranchPointIndex);
 		const TArray<int> BudDevelopment = LerpArrayElements(CurrentPointBudDevelopment, NextPointBudDevelopment, Alpha);
 
 		const TArray<float>& CurrentPointBudLateralMeristem = PointFacade.GetBudLateralMeristem(CurrentPointIndex);

@@ -28,6 +28,7 @@ namespace PV::AttributesHelper
 		int32 BranchPointIndex
 	);
 
+	
 	// Returns the bud directions for the given branch point. For non-trunk branches, the 0th
 	// branch ring is the fused point shared with the parent; the frame is recomputed by rotating
 	// the first child point's axillary and up vectors through the dihedral from apical_next to dir,
@@ -41,6 +42,16 @@ namespace PV::AttributesHelper
 		const int32 BranchPointIndex
 	);
 
+	// Returns the BudDevelopment data for a branch point, correctly handling the fused root point.
+	// For non-trunk branches, BranchPointIndex 0 is shared with the parent and retains the parent's
+	// BudDevelopment. This helper redirects to BranchPoints[1] (the first owned child point) instead.
+	TArray<int32> GetBudDevelopment(
+		PV::FBudDevelopmentAttributeConstView BudDevelopmentAttribute,
+		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		int32 BranchIndex,
+		int32 BranchPointIndex
+	);
 	struct FComputeBudNumbersAttributes
 	{
 		FPointBudNumberAttributeView PointBudNumber;
