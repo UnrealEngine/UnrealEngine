@@ -211,8 +211,8 @@ namespace Private
 
 			if constexpr (EnumHasAnyFlags(Features, EPixelProcessorFeatures::ProjectionPlanar))
 			{
-				const float FadeStartCos = FMath::Cos(FadeStart);
-				Context.FadeEndCos = FMath::Cos(FadeEnd);
+				const float FadeStartCos = FMath::Max(0.0f, FMath::Cos(FadeStart));
+				Context.FadeEndCos = FMath::Max(0.0f, FMath::Cos(FadeEnd));
 
 				const float FadeCosRangeSafeDiv =
 					FMath::IsNearlyZero(FadeStartCos - Context.FadeEndCos, UE_KINDA_SMALL_NUMBER)
