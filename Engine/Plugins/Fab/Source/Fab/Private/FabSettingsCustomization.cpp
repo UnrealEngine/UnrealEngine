@@ -11,6 +11,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 
 #include "PropertyEditing.h"
 
@@ -24,7 +25,6 @@ TSharedRef<IDetailCustomization> FFabSettingsCustomization::MakeInstance()
 void FFabSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	IDetailCategoryBuilder& GeneralCategory = DetailBuilder.EditCategory("General");
-	IDetailCategoryBuilder& FormatsCategory = DetailBuilder.EditCategory("ProductFormats");
 
 	// General section modifications
 
@@ -32,14 +32,19 @@ void FFabSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 
 #if PLATFORM_MAC
 	// On Mac, WebKit is always natively rendered, so hide this Windows-only setting
-	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UFabSettings, bEnableNativeRendering));
+	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UFabSettings, ExperienceMode));
 #endif
+
+	// Hide the default ExperienceMode row so we can add it with custom description text
+	DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UFabSettings, ExperienceMode));
+
 	TArray<TSharedRef<IPropertyHandle>> GeneralProperties;
 	GeneralCategory.GetDefaultProperties(GeneralProperties);
 	for (const TSharedRef<IPropertyHandle>& PropertyHandle : GeneralProperties)
 	{
-		// Skip the already customized NonEditableString property
-		if (PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UFabSettings, CacheDirectorySize))
+		// Skip properties we customize manually
+		if (PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UFabSettings, CacheDirectorySize)
+			|| PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UFabSettings, ExperienceMode))
 		{
 			continue;
 		}
@@ -47,6 +52,39 @@ void FFabSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 		// Add the property
 		GeneralCategory.AddProperty(PropertyHandle);
 	}
+
+#if !PLATFORM_MAC
+	{
+		const TSharedRef<IPropertyHandle> ExperienceModeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UFabSettings, ExperienceMode));
+
+		GeneralCategory.AddCustomRow(FText::FromString("Experience mode"))
+		.NameContent()
+		[
+			ExperienceModeHandle->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0.f, 8.f, 0.f, 0.f)
+			[
+				ExperienceModeHandle->CreatePropertyValueWidget()
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0.f, 8.f, 0.f, 8.f)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(
+					TEXT("Standard (default): Balanced plugin behavior. Supports docked and floating windows, with up to 4 open tabs.\n\n")
+					TEXT("Performance: Optimized for handling a higher number of simultaneous tabs. Available in floating window mode only.")))
+				.AutoWrapText(true)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+		];
+	}
+#endif
 
 	const TSharedRef<IPropertyHandle> CacheSizeStringHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UFabSettings, CacheDirectorySize));
 	GeneralCategory.AddCustomRow(CacheSizeStringHandle->GetPropertyDisplayName())
@@ -79,24 +117,6 @@ void FFabSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 			]
 		]
 	];
-
-	// Product format section modifications
-
-	// DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(UFabSettings, ProductFormatsSectionSubText));
-	// const TSharedRef<IPropertyHandle> ProductFormatSubTextHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UFabSettings, ProductFormatsSectionSubText));
-	// FormatsCategory.AddCustomRow(ProductFormatSubTextHandle->GetPropertyDisplayName())
-	// .WholeRowContent()
-	// [
-	// 	SNew(SHorizontalBox)
-	// 	+ SHorizontalBox::Slot()
-	// 	.HAlign(HAlign_Fill)
-	// 	.FillWidth(1.0f)
-	// 	[
-	// 		SNew(STextBlock)
-	// 		.Text(FText::FromString("The preferred format will always be selected, if not available, the best available format for the product will be chosen."))
-	// 	]
-	// ]
-	// .ValueContent();
 }
 
 FReply FFabSettingsCustomization::OnButtonClick()
