@@ -5457,10 +5457,7 @@ class AUTORTFM_DISABLE FInterpreter
 		TArrayView<FValueOperand> Arguments = GetOperands(Op.Arguments);
 
 		Task = &VTask::New(Context, NextPC, State.Frame, Task, Parent);
-		if (Op.bAddToTaskGroup)
-		{
-			Task->AddToTaskGroup(Context);
-		}
+		Task->AddToTaskGroup(Context);
 
 		DEF(Op.Dest, *Task);
 
@@ -5498,39 +5495,28 @@ class AUTORTFM_DISABLE FInterpreter
 				YIELD();
 			}
 
-			Result = GetOperand(Op.ThunkArg);
+			Result = GetOperand(Op.Value);
 			Task->Result.SetTransactionally(Context, Result);
 
 			// Communicate the result to the parent task, if there is one.
-			if (Op.ThunkParam.Index < FRegisterIndex::UNINITIALIZED)
+			if (Op.Write.Index < FRegisterIndex::UNINITIALIZED)
 			{
-				if (State.Registers[Op.ThunkParam.Index].Get(Context).IsUninitialized())
+				if (State.Registers[Op.Write.Index].Get(Context).IsUninitialized())
 				{
-					State.Registers[Op.ThunkParam.Index].SetTrailed(Context, _FailureContext->Trail, Result);
+					State.Registers[Op.Write.Index].SetTrailed(Context, _FailureContext->Trail, Result);
 
 					// Write the task's next jump target (for early-escape support), if there is one.
-					if (Op.SwitchIndex.Index < FRegisterIndex::UNINITIALIZED)
+					if (Op.Switch.Index < FRegisterIndex::UNINITIALIZED)
 					{
-						V_DIE_UNLESS(State.Registers[Op.SwitchIndex.Index].Get(Context).IsUninitialized());
-						State.Registers[Op.SwitchIndex.Index].SetTrailed(Context, _FailureContext->Trail, GetOperand(Op.SwitchIndexValue));
+						V_DIE_UNLESS(State.Registers[Op.Switch.Index].Get(Context).IsUninitialized());
+						State.Registers[Op.Switch.Index].SetTrailed(Context, _FailureContext->Trail, GetOperand(Op.Which));
 					}
 				}
 			}
 			if (Op.Signal.IsRegister())
 			{
 				VSemaphore& Semaphore = GetOperand(Op.Signal).StaticCast<VSemaphore>();
-
-				bool bSignal;
-				if (Op.bResetSignal)
-				{
-					bSignal = 0 != Semaphore.ResetCount();
-				}
-				else
-				{
-					bSignal = 0 == Semaphore.IncrementCount(1);
-				}
-
-				if (bSignal)
+				if (Semaphore.IncrementCount(1) == 0)
 				{
 					V_DIE_UNLESS(Semaphore.Await.Get());
 					SignaledTask = Semaphore.Await.Get();
