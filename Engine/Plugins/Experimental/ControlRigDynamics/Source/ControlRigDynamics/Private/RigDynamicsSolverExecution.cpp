@@ -157,14 +157,19 @@ FRigUnit_StepDynamicsSolver_Execute()
 				const AActor* OwningActorPtr = OwningSceneComponent ? OwningSceneComponent->GetOwner() : nullptr;
 
 				Solver->StepSimulation(
-					ExecuteContext, Hierarchy, *SolverComponent, OwningActorPtr, DeltaTimeOverride, Alpha);
+					ExecuteContext, Hierarchy, *SolverComponent, OwningActorPtr,
+					DeltaTimeOverride, Alpha, bTrackVelocitiesDuringPassThrough);
 
-				int32 VisualizationOverride = CVarControlRigDynamicsVisualizationOverride.GetValueOnAnyThread();
-				if (VisualizationOverride == 1 || 
-					(VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
+				if (Alpha > 0.0f)
 				{
-					Solver->Draw(
-						ExecuteContext.GetDrawInterface(), Hierarchy, ExecuteContext.GetWorld(), VisualizationSettings);
+					int32 VisualizationOverride = CVarControlRigDynamicsVisualizationOverride.GetValueOnAnyThread();
+					if (VisualizationOverride == 1 || 
+						(VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
+					{
+						Solver->Draw(
+							ExecuteContext.GetDrawInterface(), Hierarchy, 
+							ExecuteContext.GetWorld(), VisualizationSettings);
+					}
 				}
 			}
 		}

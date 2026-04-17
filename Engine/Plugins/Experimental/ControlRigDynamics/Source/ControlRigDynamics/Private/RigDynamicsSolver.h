@@ -29,7 +29,7 @@ public:
 	// This will initialise/create the simulation and then create everything we need in it. 
 	void Instantiate(
 		const FRigVMExecuteContext&        ExecuteContext, 
-		URigHierarchy&                     Hierarchy,
+		const URigHierarchy&               Hierarchy,
 		const FRigDynamicsSolverComponent& SolverComponent);
 
 	// Integrates the simulation forwards.
@@ -37,12 +37,13 @@ public:
 	// If it is zero, then delta time is taken from the execute context
 	// If it is negative, then the simulation isn't stepped.
 	void StepSimulation(
-		const FRigVMExecuteContext&        ExecuteContext, 
+		const FRigVMExecuteContext&        ExecuteContext,
 		URigHierarchy&                     Hierarchy,
 		const FRigDynamicsSolverComponent& SolverComponent,
 		const AActor*                      OwningActorPtr,
-		const float                        DeltaTimeOverride, 
-		const float                        Alpha);
+		const float                        DeltaTimeOverride,
+		const float                        Alpha,
+		const bool                         bTrackVelocitiesDuringPassThrough);
 
 	// Draws shapes etc 
 	void Draw(
@@ -64,19 +65,36 @@ private:
 	// Returns the index into ComponentInfos/Particles for the parent of the given particle, or INDEX_NONE
 	int32 GetParentParticleIndexSlow(int32 ParticleIndex, const URigHierarchy& Hierarchy);
 
-	// This will prepare things - e.g. read from the hierarchy target positions etc
+	// This will prepare things - e.g. read from the hierarchy target positions etc. Requires
+	// DeltaTime > 0.
 	void UpdatePreDynamics(
-		URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float DeltaTime);
+		const URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float DeltaTime);
 
 	// This will read back from the simulation into the hierarchy
 	void UpdatePostDynamics(URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent, float Alpha);
 
+	// Lightweight position tracking for pass-through mode (Alpha <= 0). Snaps particles to their
+	// hierarchy targets so that implicit Verlet velocities remain valid for smooth resume. Requires
+	// DeltaTime > 0.
+	void TrackParticlePositions(const URigHierarchy& Hierarchy, float DeltaTime);
+
+	// Snaps all particles to the current animation pose with zero velocity. Used when resuming
+	// from a non-tracking pass-through, or after a teleport. Assumes the simulation space state
+	// has already been reset/updated for coordinate conversion.
+	void ResetPoseFromAnimation(const URigHierarchy& Hierarchy);
+
+	// Computes the component and simulation-space transforms from the solver settings and calls
+	// OutState.Update(). When DeltaTime > 0, velocities and accelerations are derived from the
+	// position change. When DeltaTime == 0, only the transforms are set. When bReset is true,
+	// the state is fully reset (zeroing velocities/accelerations) - used after teleports or when
+	// resuming from a pass-through that wasn't tracking.
 	static void UpdateSimulationSpaceStateTransforms(
 		const FRigVMExecuteContext&          ExecuteContext,
-		URigHierarchy&                       Hierarchy,
+		const URigHierarchy&                 Hierarchy,
 		const FRigDynamicsSolverComponent&   SolverComponent,
 		float                                DeltaTime,
-		FRigDynamicsSimulationSpaceState&    OutState);
+		FRigDynamicsSimulationSpaceState&    OutState,
+		bool                                 bReset = false);
 
 private:
 
@@ -86,6 +104,11 @@ private:
 	// Instantiation can be explicit, or triggered automatically on the StepSimulation call - track
 	// whether it is needed.
 	bool bNeedToInstantiate = true;
+
+	// When true, the simulation state will be snapped to the current animation pose with zero
+	// velocity on the next step. Cheaper than a full re-instantiation. Set when resuming from a
+	// non-tracking pass-through, and will also be used for teleport handling.
+	bool bNeedToResetPose = false;
 
 	// Each array here here is paired with the relevant one in the simulation state. Infos contain
 	// data that refers to control rig, and is used to process inputs. The simulation state data are
