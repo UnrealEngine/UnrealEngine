@@ -846,6 +846,7 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 , bShouldTick(true)
 , bHasEverBeenInitialized(false)
 , bAllowLumenPrimitiveTrackingInPreviewWorld(false)
+, bIsThePostGCDelegateRegistered(false)
 , bIsBeingCleanedUp(false)
 , ActiveLevelCollectionIndex(INDEX_NONE)
 , AudioDeviceHandle()
@@ -1757,6 +1758,13 @@ void UWorld::PostLoad()
 	// Initially set up the parameter collection list. This may be run again in UWorld::InitWorld but it's required here for some editor and streaming cases
 	SetupParameterCollectionInstances();
 
+	// Make sure the OnPostGC callback is registed for all worlds to avoid leaking items in the ParameterCollectionInstances array. Also done in InitWorld so all types of worlds (loaded & created) are covered. 
+	if (!bIsThePostGCDelegateRegistered)
+	{
+		bIsThePostGCDelegateRegistered = true;
+		FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UWorld::OnPostGC);
+	}
+
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
@@ -2429,7 +2437,12 @@ void UWorld::InitWorld(const InitializationValues IVS)
 	ResetCleanedUpState();
 #endif
 
-	FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UWorld::OnPostGC);
+	// Make sure the OnPostGC callback is registed for all worlds to avoid leaking items in the ParameterCollectionInstances array. Also done in PostLoad so all types of worlds (loaded & created) are covered. 
+	if (!bIsThePostGCDelegateRegistered)
+	{
+		bIsThePostGCDelegateRegistered = true;
+		FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UWorld::OnPostGC);
+	}
 
 	InitializeSubsystems();
 
