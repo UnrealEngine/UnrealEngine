@@ -439,22 +439,59 @@ private:
 struct FHierarchyElementViewModel;
 struct FHierarchySectionViewModel;
 
+/** Entry wrapping a dragged element view model with computed context about its role in a multi-drag set. */
+struct FDraggedElementEntry
+{
+	TWeakPtr<FHierarchyElementViewModel> Element;
+	/** True if this element is a descendant of another element in the same drag set.
+	 *  When true, drop execution should skip this entry -- the parent's drop already includes it. */
+	bool bIsContainedInAnotherDraggedElement = false;
+};
+
+/** Context for a hierarchy drag-and-drop operation. Wraps the set of dragged elements with computed hierarchy metadata. */
+struct FDataHierarchyDragDropContext
+{
+	FDataHierarchyDragDropContext() = default;
+	UE_API ~FDataHierarchyDragDropContext();
+	UE_API explicit FDataHierarchyDragDropContext(const TArray<FDraggedElementEntry>& InEntries);
+	UE_API explicit FDataHierarchyDragDropContext(TArray<FDraggedElementEntry>&& InEntries);
+
+	/** All dragged element entries, including those contained in other dragged elements. */
+	UE_API const TArray<FDraggedElementEntry>& GetEntries() const;
+
+	/** Returns only top-level entries (not contained in another dragged element). */
+	UE_API TArray<FDraggedElementEntry> GetTopLevelEntries() const;
+	/** Returns the number of top-level dragged elements. */
+	UE_API int32 GetTopLevelCount() const;
+
+	/** Returns the first/primary dragged element. */
+	UE_API TWeakPtr<FHierarchyElementViewModel> GetPrimaryElement() const;
+
+	UE_API int32 Num() const;
+	UE_API bool IsEmpty() const;
+private:
+	TArray<FDraggedElementEntry> Entries;
+};
+
 /** Inherit from this to allow UI customization for your drag & drop operation by overriding CreateCustomDecorator. */
 class FHierarchyDragDropOp : public FDragDropOperation
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FHierarchyDragDropOp, FDragDropOperation)
 
-	UE_API FHierarchyDragDropOp(TSharedPtr<FHierarchyElementViewModel> InDraggedElementViewModel);
+	UE_API FHierarchyDragDropOp(const FDataHierarchyDragDropContext& InDragContext);
 
 	virtual void Construct() override { FDragDropOperation::Construct(); }
 	UE_API virtual TSharedPtr<SWidget> GetDefaultDecorator() const override final;
 	
 	/** Override this custom decorator function to provide custom widget visuals. If not specified, you can still use Label and Description. */
 	virtual TSharedRef<SWidget> CreateCustomDecorator() const { return SNullWidget::NullWidget; }
-	
-	TWeakPtr<FHierarchyElementViewModel> GetDraggedElement() { return DraggedElement; }
-	
+
+	/** Returns the first/primary dragged element. */
+	TWeakPtr<FHierarchyElementViewModel> GetDraggedElement() const { return DragContext.GetPrimaryElement(); }
+	/** Returns the full drag context. */
+	const FDataHierarchyDragDropContext& GetDragContext() const { return DragContext; }
+
 	void SetLabel(FText InText) { Label = InText; }
 	FText GetLabel() const { return Label; }
 
@@ -464,8 +501,8 @@ public:
 	void SetFromSourceList(bool bInFromSourceList) { bFromSourceList = bInFromSourceList; }
 	bool GetIsFromSourceList() const { return bFromSourceList; }
 protected:
-	TWeakPtr<FHierarchyElementViewModel> DraggedElement;
-	
+	FDataHierarchyDragDropContext DragContext;
+
 	/** Label will be displayed if no custom decorator has been specified. */
 	FText Label;
 	/** Useful for runtime tweaking of the tooltip based on what we are hovering. Always displayed if not-empty */
@@ -600,10 +637,12 @@ public:
 	
 	/** The class used for creating sections. You can subclass UHierarchySection to add new properties. */
 	UE_API virtual TSubclassOf<UHierarchySection> GetSectionDataClass() const;
-	/** Function to implement drag drop ops. FHierarchyDragDropOp is a default implementation for a single hierarchy element. Inherit from it and override CreateCustomDecorator for custom UI. */
-	UE_API virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(TSharedRef<FHierarchyElementViewModel> Item);
+	/** Function to implement drag drop ops. FHierarchyDragDropOp is a default implementation. Inherit from it and override CreateCustomDecorator for custom UI. */
+	UE_API virtual TSharedRef<FHierarchyDragDropOp> CreateDragDropOp(const FDataHierarchyDragDropContext& DragContext);
 	/** This needs to return true if you want the details panel to show up. */
 	virtual bool SupportsDetailsPanel() { return true; }
+	/** If true, selecting multiple elements will show a multi-object details panel. If false, only the last selected element is shown. */
+	virtual bool SupportsMultiEditInDetailsPanel() { return true; }
 
 	/** If false, disables source item functionality (left panel). */
 	virtual bool SupportsSourcePanel() const { return true; }
@@ -921,8 +960,6 @@ struct FHierarchyElementViewModel : TSharedFromThis<FHierarchyElementViewModel>,
 
 	/** Override this to register dynamic context menu entries when right clicking a single hierarchy item */
 	virtual void AppendDynamicContextMenuForSingleElement(UToolMenu* ToolMenu) {}
-	
-	UE_API FReply OnDragDetected(const FGeometry& Geometry, const FPointerEvent& PointerEvent, bool bIsSource);
 
 	FSimpleDelegate& GetOnRequestRename() { return OnRequestRenameDelegate; }
 	FOnSynced& GetOnSynced() { return OnSyncedDelegate; }
@@ -1149,9 +1186,9 @@ class FSectionDragDropOp : public FHierarchyDragDropOp
 public:
 	DRAG_DROP_OPERATOR_TYPE(FSectionDragDropOp, FHierarchyDragDropOp)
 
-	FSectionDragDropOp(TSharedPtr<FHierarchySectionViewModel> SectionViewModel) : FHierarchyDragDropOp(SectionViewModel) {}
-	
-	TWeakPtr<FHierarchySectionViewModel> GetDraggedSection() const { return StaticCastSharedPtr<FHierarchySectionViewModel>(DraggedElement.Pin()); }
+	FSectionDragDropOp(TSharedPtr<FHierarchySectionViewModel> SectionViewModel) : FHierarchyDragDropOp(FDataHierarchyDragDropContext({FDraggedElementEntry{SectionViewModel}})) {}
+
+	TWeakPtr<FHierarchySectionViewModel> GetDraggedSection() const { return StaticCastSharedPtr<FHierarchySectionViewModel>(GetDraggedElement().Pin()); }
 private:
 	UE_API virtual TSharedRef<SWidget> CreateCustomDecorator() const override;
 };
