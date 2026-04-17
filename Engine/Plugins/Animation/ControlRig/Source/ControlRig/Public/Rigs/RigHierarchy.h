@@ -4866,6 +4866,11 @@ private:
 	// the component storage.
 	TArray<FInstancedStruct> ElementComponents;
 
+	// Batch heads (OwnedInstances > 1) removed from Elements via RemoveElement.
+	// These own contiguous memory blocks that can't be freed at removal time because
+	// sibling elements in the same batch may still be live. Freed during Reset_Impl.
+	TArray<FRigBaseElement*> OrphanedBatchHeads;
+
 	// A quick-lookup cache for elements' children. Each element that has a ChildCacheIndex
 	// not equal to INDEX_NONE is an index into the offset and count cache below, which in
 	// turn contains an offset into the ChildElementCache, which stores consecutive runs of
