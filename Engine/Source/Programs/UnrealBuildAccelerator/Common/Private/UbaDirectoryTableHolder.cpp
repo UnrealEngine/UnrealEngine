@@ -12,15 +12,6 @@ namespace uba
 {
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	u32 DefaultDirAttributes()
-	{
-		#if PLATFORM_WINDOWS
-		return FILE_ATTRIBUTE_DIRECTORY;
-		#else
-		return S_IFDIR;
-		#endif
-	}
-
 	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirPath, const tchar*& outLastSlash, StringView filePath)
 	{
 		StringView dirPath = filePath.GetPath();
@@ -162,7 +153,7 @@ namespace uba
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
-		return RegisterCreateFileForWrite(key, fixedFilePath, 0, 0, 0, true, true);
+		return RegisterCreateFileForWrite(key, fixedFilePath, 0, 0, DefaultAttributes(), true, true);
 	}
 
 	void DirectoryTableHolder::RegisterDeleteFile(const tchar* filePath)
@@ -178,7 +169,7 @@ namespace uba
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedDirPath;
 		auto dirKey = GetKeyAndFixedName(fixedDirPath, directoryPath);
-		if (!RegisterCreateFileForWrite(dirKey, fixedDirPath, 0, 0, 0, true, true))
+		if (!RegisterCreateFileForWrite(dirKey, fixedDirPath, 0, 0, DefaultDirAttributes(), true, true))
 			return false;
 		WriteDirectoryEntries(dirKey, fixedDirPath);
 		return true;
@@ -215,6 +206,11 @@ namespace uba
 	{
 		overlay.size = 0;
 		overlay.lookup.clear();
+		overlay.roots.clear();
+		overlay.createdDirectories.clear();
+		overlay.removedDirectories.clear();
+		overlay.deletedFiles.clear();
+		overlay.symlinks.clear();
 		if (!dataSize)
 			return;
 		EnsureOverlayMemory(overlay, dataSize);
@@ -567,7 +563,7 @@ namespace uba
 		else
 		{
 			// TODO: Do we need more code here?
-			UBA_ASSERT(attributes != 0);
+			UBA_ASSERTF(attributes != 0, TC("Registering file %.*s with no attributes set (Needs to be set from the outside when not writing to disk)"), filePath.count, filePath.data);
 			volumeSerial = 1;
 			fileIndex = ++m_fileIndexCounter;
 		}

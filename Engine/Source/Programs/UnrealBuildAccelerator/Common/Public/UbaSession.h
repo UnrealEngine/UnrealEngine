@@ -471,6 +471,10 @@ namespace uba
 		ProcessImpl& process;
 		StringKey fromKey;
 		StringBuffer<> fromName;
+		u64 fileSize = 0;
+		u64 lastWriteTime = 0;
+		u32 fileAttributes = 0;
+
 		StringKey toKey;
 		StringBuffer<> toName;
 	};

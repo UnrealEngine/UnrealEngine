@@ -575,7 +575,13 @@ namespace uba
 			//m_logger.Warning(TC("No casfile found for %s"), fileName.data);
 			out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
 			out.mappedFileTableSize = GetFileMappingSize();
-			out.fileName.Append(fileName);
+
+			SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
+			auto findIt = process.m_shared.writtenFiles.find(fileNameKey);
+			if (findIt != process.m_shared.writtenFiles.end())
+				out.fileName.Append(findIt->second.backedName);
+			else
+				out.fileName.Append(fileName);
 			return true;
 		}
 
@@ -732,7 +738,12 @@ namespace uba
 
 		SCOPED_READ_LOCK(overlay.lock, lock);
 
-		UBA_ASSERTF(overlay.removedDirectories.empty(), TC("Removing directories from remote not implemented."));
+		for (auto& removedDir : overlay.removedDirectories)
+		{
+			if (!shouldSend(removedDir))
+				continue;
+			//UBA_ASSERTF(false, TC("Removing directories from remote not implemented. (%s)"), removedDir.c_str());
+		}
 
 		for (auto& createdDir : overlay.createdDirectories)
 		{
@@ -870,7 +881,7 @@ namespace uba
 			sendDelete = m_outputFiles.erase(msg.fileName.data) == 0 && sendDelete;
 		}
 
-		bool isTemp = StartsWith(msg.fileName.data, m_tempPath.data);
+		bool isTemp = msg.fileName.StartsWith(m_tempPath.data);
 		if (isTemp)
 			sendDelete = false;
 
@@ -878,22 +889,9 @@ namespace uba
 
 		RegisterOverlayDelete(overlay, msg.fileNameKey, msg.fileName);
 
-		if (!sendDelete)
-		{
-			out.directoryTableSize = GetDirectoryTableSize(&overlay);
+		if (sendDelete)
+			overlay.deletedFiles.insert(msg.fileName.ToString());
 
-			if (isTemp && (!m_allowMemoryMaps || !msg.process.m_startInfo.rules->KeepInMemory(msg.fileName, m_tempPath, true, true)))
-			{
-				out.result = uba::DeleteFileW(msg.fileName.data);
-				out.errorCode = GetLastError();
-				return true;
-			}
-			out.result = true;
-			out.errorCode = ERROR_SUCCESS;
-			return true;
-		}
-
-		overlay.deletedFiles.insert(msg.fileName.ToString());
 		out.result = true;
 		out.errorCode = ERROR_SUCCESS;
 		out.directoryTableSize = GetDirectoryTableSize(&overlay);
@@ -902,43 +900,41 @@ namespace uba
 
 	bool SessionClient::CopyFile(CopyFileResponse& out, const CopyFileMessage& msg)
 	{
-		SCOPED_FUTEX(m_outputFilesLock, lock);
-		auto findIt = m_outputFiles.find(msg.fromName.data);
-		if (findIt == m_outputFiles.end())
+		StringView fromName = msg.fromName;
+		StringView toName = msg.toName;
+		auto& process = msg.process;
+		auto& shared = process.m_shared;
+		//auto& overlay = shared.overlay;
+		auto& writtenFiles = shared.writtenFiles;(void)writtenFiles;
+
 		{
-			lock.Leave();
-
-			StackBinaryWriter<1024> writer;
-			NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_CopyFile, writer);
-			writer.WriteStringKey(msg.fromKey);
-			writer.WriteString(msg.fromName);
-			writer.WriteStringKey(msg.toKey);
-			writer.WriteString(msg.toName);
-			StackBinaryReader<SendMaxSize> reader;
-			if (!networkMsg.Send(reader, Stats().copyFileMsg))
-				return false;
-			out.fromName.Append(msg.fromName);
-			out.toName.Append(msg.toName);
-			out.closeId = ~0u;
-			out.errorCode = reader.ReadU32();
-			if (!out.errorCode)
-				if (!SendUpdateDirectoryTable(reader.Reset()))
-					return false;
-			out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
-			return true;
+			SCOPED_FUTEX(shared.writtenFilesLock, lock);
+			UBA_ASSERTF(writtenFiles.find(msg.toKey) == writtenFiles.end(), TC("Not implemented, please fix"));
+			auto findIt = writtenFiles.find(msg.fromKey);
+			if (findIt != writtenFiles.end())
+				out.fromName.Clear().Append(findIt->second.backedName);
 		}
-		lock.Leave();
-
-		out.fromName.Append(findIt->second);
+		if (!out.fromName.count)
+		{
+			CreateFileMessage readMsg { msg.process };
+			readMsg.fileName.Append(msg.fromName);
+			readMsg.fileNameKey = msg.fromKey;
+			readMsg.access = FileAccess_Read;
+			CreateFileResponse readOut;
+			if (!CreateFile(readOut, readMsg))
+				return false;
+			out.fromName.Append(readOut.fileName);
+		}
 
 		CreateFileMessage writeMsg { msg.process };
-		writeMsg.fileName.Append(msg.toName.data);
+		writeMsg.fileName.Append(msg.toName);
 		writeMsg.fileNameKey = msg.toKey;
 		writeMsg.access = FileAccess_Write;
 		CreateFileResponse writeOut;
 		if (!CreateFile(writeOut, writeMsg))
 			return false;
 
+		out.directoryTableSize = writeOut.directoryTableSize;
 		out.toName.Append(writeOut.fileName);
 		out.closeId = writeOut.closeId;
 		return true;
@@ -946,14 +942,16 @@ namespace uba
 
 	bool SessionClient::MoveFile(MoveFileResponse& out, const MoveFileMessage& msg)
 	{
-		const tchar* fromName = msg.fromName.data;
-		const tchar* toName = msg.toName.data;
+		StringView fromName = msg.fromName;
+		StringView toName = msg.toName;
 		auto& process = msg.process;
 		auto& shared = process.m_shared;
+		auto& overlay = shared.overlay;
+		auto& writtenFiles = shared.writtenFiles;
 
 		{
 			SCOPED_FUTEX(shared.writtenFilesLock, lock);
-			auto& writtenFiles = shared.writtenFiles;
+			UBA_ASSERTF(writtenFiles.find(msg.toKey) == writtenFiles.end(), TC("Not implemented, please fix"));
 			auto findIt = writtenFiles.find(msg.fromKey);
 			if (findIt != writtenFiles.end())
 			{
@@ -968,47 +966,37 @@ namespace uba
 
 				toFile = findIt->second; // Copy all state first and then fixup
 				toFile.key = msg.toKey;
-				toFile.name = toName;
+				toFile.name = toName.ToString();
 				toFile.ownerId = process.m_id;
 				writtenFiles.erase(findIt);
 			}
-			else if (!msg.fromName.StartsWith(m_tempPath) || !msg.toName.StartsWith(m_tempPath))
+			else if (!fromName.StartsWith(m_tempPath) || !toName.StartsWith(m_tempPath))
 			{
-				UBA_ASSERTF(false, TC("TODO: Moving file %s to %s not owned by client. Need to tell server"), fromName, toName);
+				UBA_ASSERTF(false, TC("TODO: Moving file %s to %s not owned by client. Need to tell server"), fromName.data, toName.data);
 				// TODO: Need to tell server 
 			}
 		}
 
-		RegisterOverlayCreateOrWrite(shared.overlay, msg.toKey, msg.toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes);
-		RegisterOverlayDelete(shared.overlay, msg.fromKey, msg.fromName);
+		RegisterOverlayCreateOrWrite(overlay, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes);
+		RegisterOverlayDelete(overlay, msg.fromKey, fromName);
+		out.directoryTableSize = GetDirectoryTableSize(&overlay);
 
-		out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
-
-		bool sendMove = true;
 		{
 			SCOPED_FUTEX(m_outputFilesLock, lock);
-			auto findIt = m_outputFiles.find(fromName);
+			auto findIt = m_outputFiles.find(fromName.data);
 			if (findIt != m_outputFiles.end())
 			{
-				auto insres = m_outputFiles.try_emplace(toName);
-				insres.first->second = findIt->second;
+				if (!toName.StartsWith(m_tempPath.data))
+				{
+					auto insres = m_outputFiles.try_emplace(toName.ToString());
+					insres.first->second = findIt->second;
+				}
 				m_outputFiles.erase(findIt);
-				sendMove = false;
 			}
 		}
 
-		if (!sendMove)
-		{
-			out.result = true;
-			out.errorCode = ERROR_SUCCESS;
-			return true;
-		}
-
-		// TODO: This should be done by server?
-
-		out.result = uba::MoveFileExW(fromName, toName, 0);
-		out.errorCode = GetLastError();
-
+		out.result = true;
+		out.errorCode = ERROR_SUCCESS;
 		return true;
 	}
 

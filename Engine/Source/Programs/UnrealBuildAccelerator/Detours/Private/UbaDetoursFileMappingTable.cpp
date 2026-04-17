@@ -153,6 +153,7 @@ namespace uba
 	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 fileSize, u64 lastWriteTime, u32 attributes, bool success)
 	{
 		UBA_ASSERT(fileSize != InvalidValue);
+		UBA_ASSERTF(attributes || deleteOnClose, TC("UpdateCloseHandle for file %s with attributes that are 0"), handleName);
 
 		DirTableSize directoryTableSize;
 		{
@@ -401,6 +402,15 @@ namespace uba
 			return false;
 		out = findIt->second;
 		return true;
+	}
+
+	bool Rpc_GetEntryInformation(DirectoryTable::EntryInformation& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
+	{
+		DirTableOffset dirTableOffset;
+		if (!Rpc_GetEntryOffset(dirTableOffset, entryNameKey, entryName, checkIfDir))
+			return false;
+		g_directoryTable.GetEntryInformation(out, dirTableOffset);
+		return out.attributes != 0;
 	}
 
 	void Rpc_GetFullFileName(const tchar*& path, u64& pathLen, StringBufferBase& tempBuf, bool useVirtualName, const tchar* const* loaderPaths)

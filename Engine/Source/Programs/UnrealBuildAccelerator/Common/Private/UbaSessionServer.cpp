@@ -1596,7 +1596,7 @@ namespace uba
 			StringKey fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(fileName) : ToStringKey(fileName);
 			RegisterDeleteFile(fileNameKey, fileName);
 		}
-		else if (GetLastError() == ERROR_FILE_NOT_FOUND)
+		else if (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND)
 			res = true;
 		writer.WriteBool(res);
 		return true;
@@ -1644,7 +1644,7 @@ namespace uba
 		if (res)
 		{
 			StringKey createdDirKey = CaseInsensitiveFs ? ToStringKeyLower(createdDir) : ToStringKey(createdDir);
-			RegisterCreateFileForWrite(createdDirKey, createdDir, 0, 0, 0, true, true);
+			RegisterCreateFileForWrite(createdDirKey, createdDir, 0, 0, DefaultDirAttributes(), true, true);
 		}
 		else if (GetLastError() == ERROR_ALREADY_EXISTS)
 			res = true;

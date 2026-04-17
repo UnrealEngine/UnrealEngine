@@ -1145,6 +1145,10 @@ namespace uba
 		CopyFileMessage msg{ *this };
 		msg.fromKey = reader.ReadStringKey();
 		reader.ReadString(msg.fromName);
+		msg.fileSize = reader.ReadU64();
+		msg.lastWriteTime = reader.ReadU64();
+		msg.fileAttributes = reader.ReadU32();
+
 		msg.toKey = reader.ReadStringKey();
 		reader.ReadString(msg.toName);
 		CopyFileResponse response;
@@ -1926,7 +1930,7 @@ namespace uba
 				continue;
 			if (m_startInfo.rules->IsInvisible(file))
 				continue;
-			m_session.RegisterCreateFileForWrite(StringKeyZero, kv.second.name, 0, 0, 0, true, true); // Files that were written directly to disk like Default.rc2.res.obj
+			m_session.RegisterCreateFileForWrite(StringKeyZero, file, kv.second.memoryWritten, kv.second.lastWriteTime, kv.second.attributes, true, true); // Files that were written directly to disk like Default.rc2.res.obj
 		}
 
 		// We want file count to match number of files.. and it is actually fine that count is 0
