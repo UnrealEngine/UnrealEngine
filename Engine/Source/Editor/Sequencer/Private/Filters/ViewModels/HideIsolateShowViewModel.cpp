@@ -68,12 +68,12 @@ bool FHideIsolateShowViewModel::AreFiltersMuted() const
 
 bool FHideIsolateShowViewModel::HasIsolatedTracks() const
 {
-	return IsolateFilter->GetIsolatedTracks().Num() > 0;
+	return IsolateFilter->GetIsolatedTrackPaths().Num() > 0;
 }
 
 bool FHideIsolateShowViewModel::HasHiddenTracks() const
 {
-	return IsolateFilter->GetHiddenTracks().Num() > 0;
+	return IsolateFilter->GetHiddenTrackPaths().Num() > 0;
 }
 
 FText FHideIsolateShowViewModel::GetHideTracksButtonTooltipText() const
