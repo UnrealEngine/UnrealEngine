@@ -111,6 +111,7 @@
 #include "Materials/MaterialExpressionDotProduct.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionExternalCodeBase.h"
+#include "Materials/MaterialExpressionPrimitiveData.h"
 #include "Materials/MaterialExpressionCloudLayer.h"
 #include "Materials/MaterialExpressionCustomOutput.h"
 #include "Materials/MaterialExpressionEyeAdaptation.h"
@@ -10361,6 +10362,50 @@ int32 UMaterialExpressionLightVector::Compile(class FMaterialCompiler* Compiler,
 void UMaterialExpressionLightVector::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Light Vector"));
+}
+#endif // WITH_EDITOR
+
+///////////////////////////////////////////////////////////////////////////////
+// UMaterialExpressionPrimitiveData
+///////////////////////////////////////////////////////////////////////////////
+
+TArray<FString> UMaterialExpressionPrimitiveData::GetPrimitiveProperties() const
+{
+	TArray<FString> Options;
+	Options.Reserve(ExternalCodeIdentifiers.Num());
+	for (FName const& Identifier : ExternalCodeIdentifiers)
+	{
+		Options.Add(Identifier.ToString());
+	}
+	return Options;
+}
+
+#if WITH_EDITOR
+void UMaterialExpressionPrimitiveData::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Default to the first available identifier when none is set (e.g. freshly placed node).
+	// For loaded assets SelectedPrimitiveProperty is deserialized after this, so this only applies to new instances.
+	if (SelectedPrimitiveProperty.IsNone() && ExternalCodeIdentifiers.Num() > 0)
+	{
+		SelectedPrimitiveProperty = ExternalCodeIdentifiers[0];
+	}
+}
+
+int32 UMaterialExpressionPrimitiveData::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	const int32 IdentifierIndex = ExternalCodeIdentifiers.IndexOfByKey(SelectedPrimitiveProperty);
+	if (IdentifierIndex == INDEX_NONE)
+	{
+		return Compiler->Errorf(TEXT("PrimitiveData: identifier '%s' not found in BaseMaterialExpressions.ini"), *SelectedPrimitiveProperty.ToString());
+	}
+	return Super::Compile(Compiler, IdentifierIndex);
+}
+
+void UMaterialExpressionPrimitiveData::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(SelectedPrimitiveProperty.IsNone() ? TEXT("Primitive Data") : SelectedPrimitiveProperty.ToString());
 }
 #endif // WITH_EDITOR
 

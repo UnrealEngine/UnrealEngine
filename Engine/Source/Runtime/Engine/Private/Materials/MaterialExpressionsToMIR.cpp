@@ -153,6 +153,7 @@
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceFadeAmount.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
+#include "Materials/MaterialExpressionPrimitiveData.h"
 #include "Materials/MaterialExpressionPixelDepth.h"
 #include "Materials/MaterialExpressionPixelNormalWS.h"
 #include "Materials/MaterialExpressionPower.h"
@@ -1106,6 +1107,17 @@ void UMaterialExpressionSquareRoot::Build(MIR::FEmitter& Em)
 void UMaterialExpressionExternalCodeBase::Build(MIR::FEmitter& Em)
 {
 	BuildMaterialExpressionExternalCodeBase(Em, *this);
+}
+
+void UMaterialExpressionPrimitiveData::Build(MIR::FEmitter& Em)
+{
+	const int32 IdentifierIndex = ExternalCodeIdentifiers.IndexOfByKey(SelectedPrimitiveProperty);
+	if (IdentifierIndex == INDEX_NONE)
+	{
+		Em.Errorf(TEXT("PrimitiveData: identifier '%s' not found in BaseMaterialExpressions.ini"), *SelectedPrimitiveProperty.ToString());
+		return;
+	}
+	Em.OutputsWithComponentMask(Em.Extern<MIR::FExternFromMaterialDecl>({ SelectedPrimitiveProperty }));
 }
 
 /* Binary Operators */
