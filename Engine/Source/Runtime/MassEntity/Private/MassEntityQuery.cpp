@@ -467,7 +467,10 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			bDone = true;
 		}
 
-		if (ArchetypeData.GetNumEntities() > 0)
+		// Execution is guarded on non-empty archetypes, but the advancement block below must run
+		// unconditionally so the do...while loop makes progress past empty archetypes.
+		const int32 NumEntities = ArchetypeData.GetNumEntities();
+		if (NumEntities > 0)
 		{
 			if (ExecutionContext.HasChunkQueueFunc())
 			{
@@ -495,9 +498,10 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			}
 		}
 
-		if (ArchetypeData.GetNumEntities() == 0 || Limiter.ChunkIndex >= ArchetypeData.GetChunkCount())
+		// First disjunct: the archetype was empty and skipped above, so advance past it.
+		// Second disjunct: all chunks in the archetype were processed, move to the next.
+		if (NumEntities == 0 || Limiter.ChunkIndex >= ArchetypeData.GetChunkCount())
 		{
-			// all chunks in the archetype were processed, so move to the next
 			Limiter.ChunkIndex = 0;
 			if (++Limiter.ArchetypeIndex >= NumArchetypes)
 			{
