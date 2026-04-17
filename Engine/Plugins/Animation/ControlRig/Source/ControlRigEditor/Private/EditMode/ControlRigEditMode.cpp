@@ -222,9 +222,9 @@ FControlRigEditMode::FControlRigEditMode()
 	StoredPose = NewObject<UControlRigPoseAsset>(GetTransientPackage(), NAME_None);
 	DetailKeyFrameCache = MakeShared<FDetailKeyFrameCacheAndHandler>();
 
-	UControlRigEditModeSettings* Settings = GetMutableSettings();
-	bShowControlsAsOverlay = Settings->bShowControlsAsOverlay;
+	bShowControlsAsOverlay = IsControlsAsOverlayEnabled();
 
+	UControlRigEditModeSettings* Settings = GetMutableSettings();
 	Settings->GizmoScaleDelegate.AddLambda([this](float GizmoScale)
 	{
 		if (FEditorModeTools* ModeTools = GetModeManager())
@@ -989,7 +989,7 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 	DragToolHandler.Render3DDragTool(View, PDI);
 
 	const UControlRigEditModeSettings* EditModeSettings = GetSettings();
-	if (EditModeSettings->bHideControlShapes)
+	if (!IsDisplayControlsEnabled())
 	{
 		return;
 	}
@@ -1127,7 +1127,9 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					});
 			}
 
-			if (bIsEditorWorld && (EditModeSettings->bDisplayNulls || ControlRig->IsConstructionModeEnabled()))
+			const float AxisScale = GetAxesOnSelectionScale();
+
+			if (bIsEditorWorld && (IsDisplayNullsEnabled() || ControlRig->IsConstructionModeEnabled()))
 			{
 				TArray<FTransform> SpaceTransforms;
 				TArray<FTransform> SelectedSpaceTransforms;
@@ -1144,21 +1146,14 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					return true;
 				});
 
-				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SpaceTransforms, EditModeSettings->AxisScale);
-				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SelectedSpaceTransforms, FLinearColor(1.0f, 0.34f, 0.0f, 1.0f), EditModeSettings->AxisScale);
+				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SpaceTransforms, AxisScale);
+				ControlRig->DrawInterface.DrawAxes(FTransform::Identity, SelectedSpaceTransforms, FLinearColor(1.0f, 0.34f, 0.0f, 1.0f), AxisScale);
 			}
-	
-			const UControlRigEditorSettings* EditorSettings = GetDefault<UControlRigEditorSettings>();
-			const bool bDisplayAxesOnSelection = bIsAssetEditor ? 
-				EditorSettings->bDisplayAxesOnSelection :
-				bIsEditorWorld && EditModeSettings->bDisplayAxesOnSelection;
 
-			const float AxisScale = bIsAssetEditor ?
-				EditorSettings->AxisScale :
-				EditModeSettings->AxisScale;
-				
+			const bool bDisplayAxesOnSelection = IsDisplayAxesOnSelectionEnabled();
+
 			if (PDI &&
-				bDisplayAxesOnSelection && 
+				bDisplayAxesOnSelection &&
 				AxisScale > SMALL_NUMBER)
 			{
 				TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
@@ -1178,10 +1173,10 @@ void FControlRigEditMode::Render(const FSceneView* View, FViewport* Viewport, FP
 			// temporary implementation to draw sockets in 3D
 			if (PDI &&
 				bIsEditorWorld &&
-				(EditModeSettings->bDisplaySockets || ControlRig->IsConstructionModeEnabled()) &&
-				EditModeSettings->AxisScale > SMALL_NUMBER)
+				(IsDisplaySocketsEnabled() || ControlRig->IsConstructionModeEnabled()) &&
+				AxisScale > SMALL_NUMBER)
 			{
-				const float Scale = EditModeSettings->AxisScale;
+				const float Scale = AxisScale;
 				PDI->AddReserveLines(SDPG_Foreground, Hierarchy->Num(ERigElementType::Socket) * 3);
 				static const FLinearColor SocketColor = FControlRigEditorStyle::Get().SocketUserInterfaceColor;
 
@@ -1938,7 +1933,7 @@ bool FControlRigEditMode::BoxSelect(FBox& InBox, bool InSelect)
 {
 	const UControlRigEditModeSettings* Settings = GetSettings();
 	FLevelEditorViewportClient* LevelViewportClient = GCurrentLevelEditingViewportClient;
-	if (LevelViewportClient->IsInGameView() == true || Settings->bHideControlShapes)
+	if (LevelViewportClient->IsInGameView() == true || !IsDisplayControlsEnabled())
 	{
 		return  FEdMode::BoxSelect(InBox, InSelect);
 	}
@@ -2002,7 +1997,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 	const bool bAreTopBottomMalformed = InFrustum.Planes[0].IsNearlyZero() && InFrustum.Planes[2].IsNearlyZero();
 	const bool bAreRightLeftMalformed = InFrustum.Planes[1].IsNearlyZero() && InFrustum.Planes[3].IsNearlyZero();
 	const bool bMalformedFrustum = bAreTopBottomMalformed || bAreRightLeftMalformed;
-	if (bMalformedFrustum || InViewportClient->IsInGameView() == true || Settings->bHideControlShapes)
+	if (bMalformedFrustum || InViewportClient->IsInGameView() == true || !IsDisplayControlsEnabled())
 	{
 		return Settings->bOnlySelectRigControls;
 	}
@@ -2108,7 +2103,7 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 		{
 			if(UControlRig* ControlRig = WeakControlRig.Get())
 			{
-				if (Settings->bDisplayNulls || ControlRig->IsConstructionModeEnabled())
+				if (IsDisplayNullsEnabled() || ControlRig->IsConstructionModeEnabled())
 				{
 					if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 					{
@@ -2121,7 +2116,8 @@ bool FControlRigEditMode::FrustumSelect(const FConvexVolume& InFrustum, FEditorV
 							const FVector Origin = Transform.GetLocation();
 							const float MaxScale = Transform.GetMaximumAxisScale();
 
-							if(InFrustum.IntersectSphere(Origin, MaxScale * Settings->AxisScale))
+							const float AxisScale = GetAxesOnSelectionScale();
+							if(InFrustum.IntersectSphere(Origin, MaxScale * AxisScale))
 							{
 								bSomethingSelected = true;
 								SetRigElementSelection(ControlRig, ERigElementType::Null, Nulls[Index]->GetFName(), true);
@@ -3607,8 +3603,7 @@ void FControlRigEditMode::SelectAnimLayerWeightChannel()
 void FControlRigEditMode::OpenTabMenu()
 {
 	using namespace UE::ControlRigBlutility;
-	using namespace UE::ControlRigEditor;
-	
+		
 	if (!SupportUtilityActions())
 	{
 		return OpenSpacePickerWidget();
@@ -3642,6 +3637,7 @@ void FControlRigEditMode::OpenTabMenu()
 
 	// add space picker widget
 	{
+		using namespace UE::ControlRigEditor;
 		if (const TSharedPtr<SRigSpacePickerMenuEntry> SpacePickerMenuEntry = GetSpacePickerManager().CreateSpacePickerMenuEntry())
 		{
 			MenuBuilder.BeginSection("SpacePicker", LOCTEXT("SpacePicker", "Switch Space"));
@@ -3761,9 +3757,7 @@ void FControlRigEditMode::ToggleManipulators()
 	}
 	else
 	{
-		UControlRigEditModeSettings* Settings = GetMutableSettings();
-		Settings->bHideControlShapes = !Settings->bHideControlShapes;
-		Settings->SaveConfig();
+		ToggleDisplayControlsEnabled();
 	}
 }
 
@@ -3771,7 +3765,7 @@ void FControlRigEditMode::ToggleModuleManipulators()
 {
 	const UControlRigEditModeSettings* Settings = GetSettings();
 
-	if (!AreEditingControlRigDirectly() && !Settings->bHideControlShapes)
+	if (!AreEditingControlRigDirectly() && IsDisplayControlsEnabled())
 	{
 		for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
 		{
@@ -3814,12 +3808,11 @@ void FControlRigEditMode::ToggleModuleManipulators()
 
 void FControlRigEditMode::ToggleAllManipulators()
 {	
-	UControlRigEditModeSettings* Settings = GetMutableSettings();
-	Settings->bHideControlShapes = !Settings->bHideControlShapes;
-	Settings->SaveConfig();
+	ToggleDisplayControlsEnabled();
 
 	//turn on all if in level editor in case any where off
-	if (!AreEditingControlRigDirectly() && Settings->bHideControlShapes)
+	if (!AreEditingControlRigDirectly() && 
+		IsDisplayControlsEnabled())
 	{
 		for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
 		{
@@ -3839,13 +3832,69 @@ void FControlRigEditMode::ToggleAllManipulators()
 	}
 }
 
+bool FControlRigEditMode::IsDisplayControlsEnabled() const
+{
+	return !GetDefault<UControlRigEditModeSettings>()->bHideControlShapes;
+}
+
+void FControlRigEditMode::ToggleDisplayControlsEnabled()
+{
+	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+	Settings->bHideControlShapes = !Settings->bHideControlShapes;
+	Settings->SaveConfig();
+}
+
+bool FControlRigEditMode::IsControlsAsOverlayEnabled() const
+{
+	return GetDefault<UControlRigEditModeSettings>()->bShowControlsAsOverlay;
+}
+
 void FControlRigEditMode::ToggleControlsAsOverlay()
 {
-	UControlRigEditModeSettings* Settings = GetMutableSettings();
+	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
 	Settings->bShowControlsAsOverlay = !Settings->bShowControlsAsOverlay;
 	Settings->SaveConfig();
+}
 
-	OnSettingsChanged(Settings);
+bool FControlRigEditMode::IsDisplayNullsEnabled() const
+{
+	return GetDefault<UControlRigEditModeSettings>()->bDisplayNulls;
+}
+
+void FControlRigEditMode::ToggleDisplayNulls()
+{
+	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+	Settings->bDisplayNulls = !Settings->bDisplayNulls;
+	Settings->SaveConfig();
+}
+
+bool FControlRigEditMode::IsDisplaySocketsEnabled() const
+{
+	return GetDefault<UControlRigEditModeSettings>()->bDisplaySockets;
+}
+
+void FControlRigEditMode::ToggleDisplaySockets()
+{
+	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+	Settings->bDisplaySockets = !Settings->bDisplaySockets;
+	Settings->SaveConfig();
+}
+
+bool FControlRigEditMode::IsDisplayAxesOnSelectionEnabled() const
+{
+	return GetDefault<UControlRigEditModeSettings>()->bDisplayAxesOnSelection;
+}
+
+void FControlRigEditMode::ToggleDisplayAxesOnSelection()
+{
+	UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
+	Settings->bDisplayAxesOnSelection = !Settings->bDisplayAxesOnSelection;
+	Settings->SaveConfig();
+}
+
+float FControlRigEditMode::GetAxesOnSelectionScale() const
+{
+	return GetDefault<UControlRigEditModeSettings>()->AxisScale;
 }
 
 bool FControlRigEditMode::AreControlsVisible() const
@@ -3869,8 +3918,7 @@ bool FControlRigEditMode::AreControlsVisible() const
 		return true;
 	}
 	
-	const UControlRigEditModeSettings* Settings = GetSettings();
-	return !Settings->bHideControlShapes;
+	return IsDisplayControlsEnabled();
 }
 
 TArray<FRigElementKey> FControlRigEditMode::GetRigElementsForSettingTransforms(UControlRig* ControlRig, bool bSelectionOnly, bool bIncludeChannels)
@@ -5152,8 +5200,7 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 		case ERigHierarchyNotification::ControlSettingChanged:
 		case ERigHierarchyNotification::ControlVisibilityChanged:
 		case ERigHierarchyNotification::ControlShapeTransformChanged:
-		{
-			const UControlRigEditModeSettings* Settings = GetSettings();
+		{			
 			const FRigElementKey Key = InElement->GetKey();
 			UControlRig* ControlRig = InHierarchy->GetTypedOuter<UControlRig>();
 			if (Key.Type == ERigElementType::Control)
@@ -5163,7 +5210,8 @@ void FControlRigEditMode::OnHierarchyModified(ERigHierarchyNotification InNotif,
 					if (AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig,Key.Name))
 					{
 						// try to lazily apply the changes to the actor
-						if (ShapeActor->UpdateControlSettings(InNotif, ControlRig, ControlElement, Settings->bHideControlShapes, !AreEditingControlRigDirectly()))
+						const bool bHideManipulators = !IsDisplayControlsEnabled();
+						if (ShapeActor->UpdateControlSettings(InNotif, ControlRig, ControlElement, bHideManipulators, !AreEditingControlRigDirectly()))
 						{
 							break;
 						}
@@ -5518,9 +5566,9 @@ void FControlRigEditMode::OnSettingsChanged(const UControlRigEditModeSettings* I
 	}
 	
 	// check if the settings for xray rendering are different for any of the control shape actors
-	if(bShowControlsAsOverlay != InSettings->bShowControlsAsOverlay)
+	if(bShowControlsAsOverlay != IsControlsAsOverlayEnabled())
 	{
-		bShowControlsAsOverlay = InSettings->bShowControlsAsOverlay;
+		bShowControlsAsOverlay = IsControlsAsOverlayEnabled();
 		for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
 		{
 			if (UControlRig* RuntimeControlRig = RuntimeRigPtr.Get())

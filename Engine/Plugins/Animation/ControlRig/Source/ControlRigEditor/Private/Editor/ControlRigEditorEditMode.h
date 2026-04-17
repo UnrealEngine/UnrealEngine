@@ -25,6 +25,23 @@ public:
 	/* FControlRigEditMode interface */
 	virtual bool HandleBeginTransform(const FEditorViewportClient* InViewportClient) override;
 
+	virtual bool IsDisplayControlsEnabled() const override;
+	virtual void ToggleDisplayControlsEnabled() override;;
+
+	virtual bool IsControlsAsOverlayEnabled() const override;;
+	virtual void ToggleControlsAsOverlay() override;;
+
+	virtual bool IsDisplayNullsEnabled() const override;;
+	virtual void ToggleDisplayNulls() override;;
+
+	virtual bool IsDisplaySocketsEnabled() const override;;
+	virtual void ToggleDisplaySockets() override;
+
+	virtual bool IsDisplayAxesOnSelectionEnabled() const override;;
+	virtual void ToggleDisplayAxesOnSelection() override;;
+
+	virtual float GetAxesOnSelectionScale() const override;;
+
 	/** If set to true the edit mode will additionally render all bones */
 	bool bDrawHierarchyBones = false;
 

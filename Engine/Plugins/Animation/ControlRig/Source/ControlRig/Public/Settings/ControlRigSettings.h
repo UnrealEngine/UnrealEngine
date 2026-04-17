@@ -205,6 +205,22 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Outliner)
 	bool bFocusOnSelection;
 
+	/** Whether to show all nulls in the hierarchy */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	bool bDisplayNulls = false;
+
+	/** Should we show sockets in the viewport */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
+	bool bDisplaySockets = false;
+
+	/** When true, controls are hidden in editor */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings", meta = (EditCondition = "!bHideControlShapes"))
+	bool bHideControlShapes = false;
+
+	/** Determines if controls should be rendered on top of other controls */
+	UPROPERTY(config, EditAnywhere, Category = "Animation Settings", meta = (EditCondition = "!bHideControlShapes"))
+	bool bShowControlsAsOverlay = false;
+
 	/** Should we show axes for the selected elements */
 	UPROPERTY(config, EditAnywhere, Category = "Animation Settings")
 	bool bDisplayAxesOnSelection = true;
