@@ -24,7 +24,6 @@
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendGraph.h"
 #include "MetasoundFrontendModuleRegistrationMacros.h"
-#include "MetasoundFrontendNodeUpdateTransform.h"
 #include "MetasoundFrontendPages.h"
 #include "MetasoundFrontendProxyDataCache.h"
 #include "MetasoundFrontendRegistryTransaction.h"
@@ -1002,50 +1001,63 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return ModuleName;
 	}
 
-	bool FNodeClassRegistry::IsCustomNodeUpdateTransformWellFormed(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, const TSharedRef<const FBaseNodeUpdateTransform>& InTransform)
+	bool FNodeClassRegistry::RegisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeClassKey, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform)
 	{
-		// Cannot register multiple node transforms for the same key
-		if (CustomNodeUpdateTransforms.Find(FMajorNodeUpdateTransformKey(InClassName, InMajorVersion)))
+		if (IsNodeRegistered(InNodeClassKey))
 		{
-			return false;
-		}
-		// A custom version update must transform to an entirely new node class or the next major version increment of the same node class
-		const FNodeClassRegistryKey& NewNodeClassKey = InTransform->GetNewNodeClassKey();
-		return (InClassName != NewNodeClassKey.ClassName) || (NewNodeClassKey.Version.Major == InMajorVersion + 1);
-	}
-	
-	void FNodeClassRegistry::RegisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion, const TSharedRef<const FBaseNodeUpdateTransform>& InTransform)
-	{
-		if (ensureMsgf(IsCustomNodeUpdateTransformWellFormed(ClassName, MajorVersion, InTransform),
-			TEXT("MetaSound custom major node update transform for class name %s version %i could not be registered. Transform already already exists and or is invalid (does not transform to an entirely new node class or the next major version increment of the same node class)."), *ClassName.ToString(), MajorVersion))
-		{
-			UE_LOG(LogMetaSound, Verbose, TEXT("Registering custom node update transform for %s v%d"), *ClassName.ToString(), MajorVersion);
-			const FMajorNodeUpdateTransformKey TransformKey(ClassName, MajorVersion);
 			UE::TScopeLock Lock(RegistryMapsCriticalSection);
-			CustomNodeUpdateTransforms.Add(TransformKey, InTransform);
+			NodeUpdateTransforms.Add(InNodeClassKey, InNodeUpdateTransform);
+			return true;
 		}
+		UE_LOGF(LogMetaSound, Error, "Invalid attempt to register node update transform for node key %ls that is not registered.", *InNodeClassKey.ToString());
+		return false;
 	}
-	
-	const TSharedPtr<const FBaseNodeUpdateTransform> FNodeClassRegistry::FindCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion) const
+
+	bool FNodeClassRegistry::RegisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeClassKeys, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform)
 	{
-		const FMajorNodeUpdateTransformKey TransformKey(ClassName, MajorVersion);
-		const TSharedRef<const FBaseNodeUpdateTransform, ESPMode::ThreadSafe>* NodeUpdateTransform = CustomNodeUpdateTransforms.Find(TransformKey);
+		bool bSuccess = true;
+		UE::TScopeLock Lock(RegistryMapsCriticalSection);
+		for (const FNodeClassRegistryKey& Key : InNodeClassKeys)
+		{
+			if (IsNodeRegistered(Key))
+			{
+				NodeUpdateTransforms.Add(Key, InNodeUpdateTransform);
+			}
+			else
+			{
+				bSuccess = false;
+				UE_LOGF(LogMetaSound, Error, "Invalid attempt to register node update transform for node key %ls that is not registered.", *Key.ToString());
+			}
+		}
+		return bSuccess;
+	}
+
+	bool FNodeClassRegistry::UnregisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey)
+	{
+		UE::TScopeLock Lock(RegistryMapsCriticalSection);
+		return NodeUpdateTransforms.Remove(InNodeUpdateTransformKey) > 0;
+	}
+
+	bool FNodeClassRegistry::UnregisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys)
+	{
+		bool bSuccess = true;
+		UE::TScopeLock Lock(RegistryMapsCriticalSection);
+		for (const FNodeClassRegistryKey& Key : InNodeUpdateTransformKeys)
+		{
+			bSuccess &= NodeUpdateTransforms.Remove(Key) > 0;
+		}
+		return bSuccess;
+	}
+
+	TSharedPtr<const INodeUpdateTransform> FNodeClassRegistry::FindNodeUpdateTransform(const FNodeClassRegistryKey& InUpdateKey) const
+	{
+		const TSharedRef<const INodeUpdateTransform, ESPMode::ThreadSafe>* NodeUpdateTransform = NodeUpdateTransforms.Find(InUpdateKey);
 		if (NodeUpdateTransform)
 		{
 			return *NodeUpdateTransform;
 		}
 		return nullptr;
 	}
-
-
-	bool FNodeClassRegistry::UnregisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion)
-	{
-		UE_LOG(LogMetaSound, Verbose, TEXT("Unregistering custom node update transform for %s v%d"), *ClassName.ToString(), MajorVersion);
-		const FMajorNodeUpdateTransformKey TransformKey(ClassName, MajorVersion);
-		UE::TScopeLock Lock(RegistryMapsCriticalSection);
-		return CustomNodeUpdateTransforms.Remove(TransformKey) > 0;
-	}
-
 #endif // WITH_EDITORONLY_DATA
 
 	FNodeClassRegistryKey FNodeClassRegistry::RegisterNodeTemplate(TUniquePtr<INodeTemplateRegistryEntry>&& InEntry)
