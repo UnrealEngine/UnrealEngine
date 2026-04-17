@@ -37,6 +37,9 @@ private:
 	void ShowManualEditPanel(UPCGGraph* InGraph);
 	void HideManualEditPanel();
 
+	/** Removes the panel overlay and clears transient editing flags, but preserves TrackedPCGComponent so the panel can reappear if a new node is marked. */
+	void DismissManualEditPanel();
+
 	TSharedPtr<SPCGManualEditPanel> ManualEditPanel;
 	TSharedPtr<SWidget> ManualEditOverlayWidget;
 	TWeakPtr<SLevelViewport> OverlayViewport;

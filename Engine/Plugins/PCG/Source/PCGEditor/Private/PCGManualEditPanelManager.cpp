@@ -138,7 +138,8 @@ void FPCGManualEditPanelManager::UpdateManualEditPanelVisibility()
 
 	if (!bPanelShouldBeVisible)
 	{
-		HideManualEditPanel();
+		// Dismiss the panel but preserve TrackedPCGComponent so the panel can reappear immediately when a new mark is added.
+		DismissManualEditPanel();
 		return;
 	}
 
@@ -281,6 +282,12 @@ void FPCGManualEditPanelManager::ShowManualEditPanel(UPCGGraph* InGraph)
 
 void FPCGManualEditPanelManager::HideManualEditPanel()
 {
+	DismissManualEditPanel();
+	TrackedPCGComponent.Reset();
+}
+
+void FPCGManualEditPanelManager::DismissManualEditPanel()
+{
 	if (ManualEditOverlayWidget.IsValid())
 	{
 		TSharedPtr<SLevelViewport> Viewport = OverlayViewport.Pin();
@@ -309,7 +316,11 @@ void FPCGManualEditPanelManager::HideManualEditPanel()
 		}
 	}
 
+	if (FPCGComponentVisualizer* Visualizer = PCG::ManualEditPanel::FindPCGComponentVisualizer())
+	{
+		Visualizer->ClearActiveSelection();
+	}
+
 	ManualEditPanel.Reset();
 	ManualEditOverlayWidget.Reset();
-	TrackedPCGComponent.Reset();
 }
