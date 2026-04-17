@@ -759,10 +759,7 @@ FTransform URootMotionModifier_Blueprintable::ProcessRootMotion(const FTransform
 	check(IsInGameThread()); // checking since BP_ProcessRootMotion is not threadsafe
 	if (const UMotionWarpingBaseAdapter* Adapter = GetOwnerAdapter())
 	{
-		if (const ACharacter* CharacterOwner = Cast<ACharacter>(Adapter->GetActor()))
-		{
-			return BP_ProcessRootMotion(CharacterOwner, InRootMotion, DeltaSeconds);
-		}
+		return BP_ProcessRootMotion(Adapter->GetActor(), Adapter->GetMesh(), InRootMotion, DeltaSeconds);
 	}
 
 	return InRootMotion;

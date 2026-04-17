@@ -537,7 +537,7 @@ public:
 	virtual FTransform ProcessRootMotion(const FTransform& InRootMotion, float DeltaSeconds) override;
 
 	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, meta=(DisplayName = "Process Root Motion"), Category = "Settings")
-	UE_API FTransform BP_ProcessRootMotion(const ACharacter* CharacterOwner, const FTransform& InRootMotion, float DeltaSeconds) const;
+	UE_API FTransform BP_ProcessRootMotion(const AActor* Actor, const USkeletalMeshComponent* Mesh, const FTransform& InRootMotion, float DeltaSeconds) const;
 };
 
 #undef UE_API
