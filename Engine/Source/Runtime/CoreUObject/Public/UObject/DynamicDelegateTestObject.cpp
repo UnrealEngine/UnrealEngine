@@ -33,6 +33,9 @@ bool bGBoolOut = false;
 TWeakObjectPtr<UDynamicDelegateTestObject> GWeakObjPtrArg = nullptr;
 TWeakObjectPtr<UDynamicDelegateTestObject> GWeakObjPtrOut = nullptr;
 
+UObject* GRawObjPtrArg = nullptr;
+UObject* GRawObjPtrOut = nullptr;
+
 int32   GIntRet = 99;
 FString GStrRet = "World";
 
@@ -68,6 +71,9 @@ TSet<int32> GIntSetOut = { 4, 5, 6 };
 
 TOptional<int32> GOptionalIntArg = 42;
 TOptional<int32> GOptionalIntOut = 99;
+
+TSoftClassPtr<UObject> GSoftClassPtrArg;
+TSoftClassPtr<UObject> GSoftClassPtrOut;
 
 UDynamicDelegateTestObject::UDynamicDelegateTestObject()
 {
@@ -637,11 +643,21 @@ void UDynamicDelegateTestObject::FuncOptionalInt(TOptional<int32> OptionalInt)
 {
 	CHECK(GCalledFunctionName.IsEmpty());
 	GCalledFunctionName = "FuncOptionalInt";
-	CHECK(OptionalInt.IsSet() == GOptionalIntArg.IsSet());
-	if (OptionalInt.IsSet())
-	{
-		CHECK(OptionalInt.GetValue() == GOptionalIntArg.GetValue());
-	}
+	CHECK(OptionalInt == GOptionalIntArg);
+}
+
+void UDynamicDelegateTestObject::FuncSoftClassPtr(TSoftClassPtr<UObject> SoftClassPtr)
+{
+	CHECK(GCalledFunctionName.IsEmpty());
+	GCalledFunctionName = "FuncSoftClassPtr";
+	CHECK(SoftClassPtr == GSoftClassPtrArg);
+}
+
+void UDynamicDelegateTestObject::FuncRawObjPtr(UObject* RawObjPtr)
+{
+	CHECK(GCalledFunctionName.IsEmpty());
+	GCalledFunctionName = "FuncRawObjPtr";
+	CHECK(RawObjPtr == GRawObjPtrArg);
 }
 
 void UDynamicDelegateTestObject::FuncOutFloat(float& Float)
@@ -732,12 +748,24 @@ void UDynamicDelegateTestObject::FuncOutOptionalInt(TOptional<int32>& OptionalIn
 {
 	CHECK(GCalledFunctionName.IsEmpty());
 	GCalledFunctionName = "FuncOutOptionalInt";
-	CHECK(OptionalInt.IsSet() == GOptionalIntArg.IsSet());
-	if (OptionalInt.IsSet())
-	{
-		CHECK(OptionalInt.GetValue() == GOptionalIntArg.GetValue());
-	}
+	CHECK(OptionalInt == GOptionalIntArg);
 	OptionalInt = GOptionalIntOut;
+}
+
+void UDynamicDelegateTestObject::FuncOutSoftClassPtr(TSoftClassPtr<UObject>& SoftClassPtr)
+{
+	CHECK(GCalledFunctionName.IsEmpty());
+	GCalledFunctionName = "FuncOutSoftClassPtr";
+	CHECK(SoftClassPtr == GSoftClassPtrArg);
+	SoftClassPtr = GSoftClassPtrOut;
+}
+
+void UDynamicDelegateTestObject::FuncOutRawObjPtr(UObject*& RawObjPtr)
+{
+	CHECK(GCalledFunctionName.IsEmpty());
+	GCalledFunctionName = "FuncOutRawObjPtr";
+	CHECK(RawObjPtr == GRawObjPtrArg);
+	RawObjPtr = GRawObjPtrOut;
 }
 
 // Helper function to wrap the syntactic comparison differences of different property types.
@@ -855,24 +883,28 @@ void UDynamicDelegateTestObject::RunTests()
 	UDynamicDelegateTestObject* TestOut = NewObject<UDynamicDelegateTestObject>();
 
 	// Update ptr args, because they can't be given a reasonable default as a global
-	TGuardValue<const UDynamicDelegateTestObject*>          PtrArgGuard(GPtrArg, this);
-	TGuardValue<TWeakObjectPtr<UDynamicDelegateTestObject>> WeakPtrArgGuard(GWeakObjPtrArg, this);
-	TGuardValue<const UDynamicDelegateTestObject*>          OutPtrArgGuard(GPtrOut, TestOut);
-	TGuardValue<TWeakObjectPtr<UDynamicDelegateTestObject>> WeakPtrOutGuard(GWeakObjPtrOut, TestOut);
+	TGuardValue<const UDynamicDelegateTestObject*>          PtrArgGuard         (GPtrArg, this);
+	TGuardValue<const UDynamicDelegateTestObject*>          OutPtrArgGuard      (GPtrOut, TestOut);
+	TGuardValue<TWeakObjectPtr<UDynamicDelegateTestObject>> WeakPtrArgGuard     (GWeakObjPtrArg, this);
+	TGuardValue<TWeakObjectPtr<UDynamicDelegateTestObject>> WeakPtrOutGuard     (GWeakObjPtrOut, TestOut);
+	TGuardValue<TSoftClassPtr<UObject>>                     SoftClassPtrArgGuard(GSoftClassPtrArg, UDynamicDelegateTestObject::StaticClass());
+	TGuardValue<TSoftClassPtr<UObject>>                     SoftClassPtrOutGuard(GSoftClassPtrOut, UObject::StaticClass());
+	TGuardValue<UObject*>                                   RawObjPtrArgGuard   (GRawObjPtrArg, this);
+	TGuardValue<UObject*>                                   RawObjPtrOrgGuard   (GRawObjPtrOut, TestOut);
 
 	// 0 param function
 	{
 		// 0 arg payload
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0::FDelegate, 0, &UDynamicDelegateTestObject::Func0, ());
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::Func0, ());
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::Func0, ());
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0::FDelegate, 0, &UDynamicDelegateTestObject::Func0,      ());
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0,                     0, &UDynamicDelegateTestObject::Func0,      ());
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0,            1, &UDynamicDelegateTestObject::Func0,      ());
 		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0::FDelegate, 0, &UDynamicDelegateTestObject::ConstFunc0, ());
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::ConstFunc0, ());
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::ConstFunc0, ());
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0,                     0, &UDynamicDelegateTestObject::ConstFunc0, ());
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0,            1, &UDynamicDelegateTestObject::ConstFunc0, ());
 
-		BIND_CALL_CHECK_DELEGATE_RETVAL(GIntRet, FTestDynamicDelegateRetInt0, 0, &UDynamicDelegateTestObject::FuncRetInt0, ());
+		BIND_CALL_CHECK_DELEGATE_RETVAL(GIntRet, FTestDynamicDelegateRetInt0, 0, &UDynamicDelegateTestObject::FuncRetInt0,      ());
 		BIND_CALL_CHECK_DELEGATE_RETVAL(GIntRet, FTestDynamicDelegateRetInt0, 0, &UDynamicDelegateTestObject::ConstFuncRetInt0, ());
-		BIND_CALL_CHECK_DELEGATE_RETVAL(GStrRet, FTestDynamicDelegateRetStr0, 0, &UDynamicDelegateTestObject::FuncRetStr0, ());
+		BIND_CALL_CHECK_DELEGATE_RETVAL(GStrRet, FTestDynamicDelegateRetStr0, 0, &UDynamicDelegateTestObject::FuncRetStr0,      ());
 		BIND_CALL_CHECK_DELEGATE_RETVAL(GStrRet, FTestDynamicDelegateRetStr0, 0, &UDynamicDelegateTestObject::ConstFuncRetStr0, ());
 	}
 
@@ -1457,62 +1489,70 @@ void UDynamicDelegateTestObject::RunTests()
 #if defined(UE_USE_DYNAMIC_DELEGATE_PAYLOADS) && UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 	// Additional property type payload tests — unicast
 	{
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncFloat,       (), GFloatArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncDouble,      (), GDoubleArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncByte,        (), GByteArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncInt64,       (), GInt64Arg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncText,        (), GTextArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncStruct,      (), GStructArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncVector,      (), GVectorArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncIntArray,    (), GIntArrayArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncScopedEnum,  (), GScopedEnumArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncIntSet,      (), GIntSetArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncOptionalInt, (), GOptionalIntArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncFloat,        (), GFloatArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncDouble,       (), GDoubleArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncByte,         (), GByteArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncInt64,        (), GInt64Arg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncText,         (), GTextArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncStruct,       (), GStructArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncVector,       (), GVectorArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncIntArray,     (), GIntArrayArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncScopedEnum,   (), GScopedEnumArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncIntSet,       (), GIntSetArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncOptionalInt,  (), GOptionalIntArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncSoftClassPtr, (), GSoftClassPtrArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicDelegate0, 0, &UDynamicDelegateTestObject::FuncRawObjPtr,    (), GRawObjPtrArg);
 	}
 
 	// Additional property type payload tests — multicast
 	{
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncFloat,       (), GFloatArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncDouble,      (), GDoubleArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncByte,        (), GByteArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncInt64,       (), GInt64Arg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncText,        (), GTextArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncStruct,      (), GStructArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncVector,      (), GVectorArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncIntArray,    (), GIntArrayArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncScopedEnum,  (), GScopedEnumArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncIntSet,      (), GIntSetArg);
-		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncOptionalInt, (), GOptionalIntArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncFloat,        (), GFloatArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncDouble,       (), GDoubleArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncByte,         (), GByteArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncInt64,        (), GInt64Arg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncText,         (), GTextArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncStruct,       (), GStructArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncVector,       (), GVectorArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncIntArray,     (), GIntArrayArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncScopedEnum,   (), GScopedEnumArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncIntSet,       (), GIntSetArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncOptionalInt,  (), GOptionalIntArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncSoftClassPtr, (), GSoftClassPtrArg);
+		BIND_CALL_CHECK_DELEGATE(FTestDynamicMulticastDelegate0, 1, &UDynamicDelegateTestObject::FuncRawObjPtr,    (), GRawObjPtrArg);
 	}
 
 	// Additional property type out-parameter tests — unicast
 	{
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutFloat,       0, &UDynamicDelegateTestObject::FuncOutFloat,       (GFloatArg),       (GFloatOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutDouble,      0, &UDynamicDelegateTestObject::FuncOutDouble,      (GDoubleArg),      (GDoubleOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutByte,        0, &UDynamicDelegateTestObject::FuncOutByte,        (GByteArg),        (GByteOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutInt64,       0, &UDynamicDelegateTestObject::FuncOutInt64,       (GInt64Arg),       (GInt64Out));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutText,        0, &UDynamicDelegateTestObject::FuncOutText,        (GTextArg),        (GTextOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutStruct,      0, &UDynamicDelegateTestObject::FuncOutStruct,      (GStructArg),      (GStructOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutVector,      0, &UDynamicDelegateTestObject::FuncOutVector,      (GVectorArg),      (GVectorOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutScopedEnum,  0, &UDynamicDelegateTestObject::FuncOutScopedEnum,  (GScopedEnumArg),  (GScopedEnumOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutIntArray,    0, &UDynamicDelegateTestObject::FuncOutIntArray,    (GIntArrayArg),    (GIntArrayOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutIntSet,      0, &UDynamicDelegateTestObject::FuncOutIntSet,      (GIntSetArg),      (GIntSetOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutOptionalInt, 0, &UDynamicDelegateTestObject::FuncOutOptionalInt, (GOptionalIntArg), (GOptionalIntOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutFloat,        0, &UDynamicDelegateTestObject::FuncOutFloat,        (GFloatArg),        (GFloatOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutDouble,       0, &UDynamicDelegateTestObject::FuncOutDouble,       (GDoubleArg),       (GDoubleOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutByte,         0, &UDynamicDelegateTestObject::FuncOutByte,         (GByteArg),         (GByteOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutInt64,        0, &UDynamicDelegateTestObject::FuncOutInt64,        (GInt64Arg),        (GInt64Out));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutText,         0, &UDynamicDelegateTestObject::FuncOutText,         (GTextArg),         (GTextOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutStruct,       0, &UDynamicDelegateTestObject::FuncOutStruct,       (GStructArg),       (GStructOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutVector,       0, &UDynamicDelegateTestObject::FuncOutVector,       (GVectorArg),       (GVectorOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutScopedEnum,   0, &UDynamicDelegateTestObject::FuncOutScopedEnum,   (GScopedEnumArg),   (GScopedEnumOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutIntArray,     0, &UDynamicDelegateTestObject::FuncOutIntArray,     (GIntArrayArg),     (GIntArrayOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutIntSet,       0, &UDynamicDelegateTestObject::FuncOutIntSet,       (GIntSetArg),       (GIntSetOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutOptionalInt,  0, &UDynamicDelegateTestObject::FuncOutOptionalInt,  (GOptionalIntArg),  (GOptionalIntOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutSoftClassPtr, 0, &UDynamicDelegateTestObject::FuncOutSoftClassPtr, (GSoftClassPtrArg), (GSoftClassPtrOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOutRawObjPtr,    0, &UDynamicDelegateTestObject::FuncOutRawObjPtr,    (GRawObjPtrArg),    (GRawObjPtrOut));
 	}
 
 	// Additional property type out-parameter tests — multicast
 	{
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutFloat,       1, &UDynamicDelegateTestObject::FuncOutFloat,       (GFloatArg),       (GFloatOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutDouble,      1, &UDynamicDelegateTestObject::FuncOutDouble,      (GDoubleArg),      (GDoubleOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutByte,        1, &UDynamicDelegateTestObject::FuncOutByte,        (GByteArg),        (GByteOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutInt64,       1, &UDynamicDelegateTestObject::FuncOutInt64,       (GInt64Arg),       (GInt64Out));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutText,        1, &UDynamicDelegateTestObject::FuncOutText,        (GTextArg),        (GTextOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutStruct,      1, &UDynamicDelegateTestObject::FuncOutStruct,      (GStructArg),      (GStructOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutVector,      1, &UDynamicDelegateTestObject::FuncOutVector,      (GVectorArg),      (GVectorOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutScopedEnum,  1, &UDynamicDelegateTestObject::FuncOutScopedEnum,  (GScopedEnumArg),  (GScopedEnumOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutIntArray,    1, &UDynamicDelegateTestObject::FuncOutIntArray,    (GIntArrayArg),    (GIntArrayOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutIntSet,      1, &UDynamicDelegateTestObject::FuncOutIntSet,      (GIntSetArg),      (GIntSetOut));
-		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutOptionalInt, 1, &UDynamicDelegateTestObject::FuncOutOptionalInt, (GOptionalIntArg), (GOptionalIntOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutFloat,        1, &UDynamicDelegateTestObject::FuncOutFloat,        (GFloatArg),        (GFloatOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutDouble,       1, &UDynamicDelegateTestObject::FuncOutDouble,       (GDoubleArg),       (GDoubleOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutByte,         1, &UDynamicDelegateTestObject::FuncOutByte,         (GByteArg),         (GByteOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutInt64,        1, &UDynamicDelegateTestObject::FuncOutInt64,        (GInt64Arg),        (GInt64Out));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutText,         1, &UDynamicDelegateTestObject::FuncOutText,         (GTextArg),         (GTextOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutStruct,       1, &UDynamicDelegateTestObject::FuncOutStruct,       (GStructArg),       (GStructOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutVector,       1, &UDynamicDelegateTestObject::FuncOutVector,       (GVectorArg),       (GVectorOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutScopedEnum,   1, &UDynamicDelegateTestObject::FuncOutScopedEnum,   (GScopedEnumArg),   (GScopedEnumOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutIntArray,     1, &UDynamicDelegateTestObject::FuncOutIntArray,     (GIntArrayArg),     (GIntArrayOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutIntSet,       1, &UDynamicDelegateTestObject::FuncOutIntSet,       (GIntSetArg),       (GIntSetOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutOptionalInt,  1, &UDynamicDelegateTestObject::FuncOutOptionalInt,  (GOptionalIntArg),  (GOptionalIntOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutSoftClassPtr, 1, &UDynamicDelegateTestObject::FuncOutSoftClassPtr, (GSoftClassPtrArg), (GSoftClassPtrOut));
+		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOutRawObjPtr,    1, &UDynamicDelegateTestObject::FuncOutRawObjPtr,    (GRawObjPtrArg),    (GRawObjPtrOut));
 	}
 #endif
 }

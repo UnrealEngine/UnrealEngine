@@ -98,54 +98,62 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_SixParams  (FTestDynamicMulticastDelegateOut6
 // Only single arguments supported at the moment- we need to add UHT support for proper variadic dynamic delegates to get full combination testsing, like:
 // UDELEGATE()
 // using FTestDynamicDelegateRetStr6 = TDynamicDelegate<void(int Int, FString Str, const UDynamicDelegateTestObject* Ptr, FName Name, bool bBool, TWeakObjectPtr<UDynamicDelegateTestObject> WeakPtr)>;
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateFloat,        float,              Float);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateDouble,       double,             Double);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateByte,         uint8,              Byte);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateInt64,        int64,              Int64);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateText,         FText,              Text);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateStruct,       FTestPayloadStruct, Struct);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateVector,       FVector,            Vector);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateIntArray,     TArray<int32>,      IntArray);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateScopedEnum,   ETestScopedEnum,    Enum);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateIntSet,       TSet<int32>,        IntSet);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOptionalInt,  TOptional<int32>,   OptionalInt);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateFloat,        float,                  Float);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateDouble,       double,                 Double);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateByte,         uint8,                  Byte);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateInt64,        int64,                  Int64);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateText,         FText,                  Text);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateStruct,       FTestPayloadStruct,     Struct);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateVector,       FVector,                Vector);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateIntArray,     TArray<int32>,          IntArray);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateScopedEnum,   ETestScopedEnum,        Enum);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateIntSet,       TSet<int32>,            IntSet);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOptionalInt,  TOptional<int32>,       OptionalInt);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateSoftClassPtr, TSoftClassPtr<UObject>, SoftClassPtr);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateRawObjPtr,    UObject*,               RawObjPtr);
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateFloat,       float,              Float);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateDouble,      double,             Double);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateByte,        uint8,              Byte);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateInt64,       int64,              Int64);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateText,        FText,              Text);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateStruct,      FTestPayloadStruct, Struct);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateVector,      FVector,            Vector);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateIntArray,    TArray<int32>,      IntArray);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateScopedEnum,  ETestScopedEnum,    Enum);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateIntSet,      TSet<int32>,        IntSet);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOptionalInt, TOptional<int32>,   OptionalInt);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateFloat,        float,                  Float);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateDouble,       double,                 Double);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateByte,         uint8,                  Byte);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateInt64,        int64,                  Int64);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateText,         FText,                  Text);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateStruct,       FTestPayloadStruct,     Struct);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateVector,       FVector,                Vector);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateIntArray,     TArray<int32>,          IntArray);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateScopedEnum,   ETestScopedEnum,        Enum);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateIntSet,       TSet<int32>,            IntSet);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOptionalInt,  TOptional<int32>,       OptionalInt);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateSoftClassPtr, TSoftClassPtr<UObject>, SoftClassPtr);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateRawObjPtr,    UObject*,               RawObjPtr);
 
 // Out-parameter delegates for additional property types
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutFloat,       float&,              Float);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutDouble,      double&,             Double);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutByte,        uint8&,              Byte);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutInt64,       int64&,              Int64);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutText,        FText&,              Text);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutStruct,      FTestPayloadStruct&, Struct);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutVector,      FVector&,            Vector);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutScopedEnum,  ETestScopedEnum&,    Enum);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutIntArray,    TArray<int32>&,      IntArray);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutIntSet,      TSet<int32>&,        IntSet);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutOptionalInt, TOptional<int32>&,   OptionalInt);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutFloat,        float&,                  Float);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutDouble,       double&,                 Double);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutByte,         uint8&,                  Byte);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutInt64,        int64&,                  Int64);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutText,         FText&,                  Text);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutStruct,       FTestPayloadStruct&,     Struct);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutVector,       FVector&,                Vector);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutScopedEnum,   ETestScopedEnum&,        Enum);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutIntArray,     TArray<int32>&,          IntArray);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutIntSet,       TSet<int32>&,            IntSet);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutOptionalInt,  TOptional<int32>&,       OptionalInt);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutSoftClassPtr, TSoftClassPtr<UObject>&, SoftClassPtr);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FTestDynamicDelegateOutRawObjPtr,    UObject*&,               RawObjPtr);
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutFloat,       float&,              Float);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutDouble,      double&,             Double);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutByte,        uint8&,              Byte);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutInt64,       int64&,              Int64);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutText,        FText&,              Text);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutStruct,      FTestPayloadStruct&, Struct);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutVector,      FVector&,            Vector);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutScopedEnum,  ETestScopedEnum&,    Enum);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutIntArray,    TArray<int32>&,      IntArray);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutIntSet,      TSet<int32>&,        IntSet);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutOptionalInt, TOptional<int32>&,   OptionalInt);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutFloat,        float&,                  Float);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutDouble,       double&,                 Double);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutByte,         uint8&,                  Byte);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutInt64,        int64&,                  Int64);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutText,         FText&,                  Text);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutStruct,       FTestPayloadStruct&,     Struct);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutVector,       FVector&,                Vector);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutScopedEnum,   ETestScopedEnum&,        Enum);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutIntArray,     TArray<int32>&,          IntArray);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutIntSet,       TSet<int32>&,            IntSet);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutOptionalInt,  TOptional<int32>&,       OptionalInt);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutSoftClassPtr, TSoftClassPtr<UObject>&, SoftClassPtr);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTestDynamicMulticastDelegateOutRawObjPtr,    UObject*&,               RawObjPtr);
 
 UCLASS()
 class UDynamicDelegateTestObject : public UObject
@@ -237,6 +245,8 @@ public:
 	UFUNCTION() void FuncScopedEnum(ETestScopedEnum Enum);
 	UFUNCTION() void FuncIntSet(TSet<int32> IntSet);
 	UFUNCTION() void FuncOptionalInt(TOptional<int32> OptionalInt);
+	UFUNCTION() void FuncSoftClassPtr(TSoftClassPtr<UObject> SoftClassPtr);
+	UFUNCTION() void FuncRawObjPtr(UObject* RawObjPtr);
 
 	// Out-parameter functions for additional property types
 	UFUNCTION() void FuncOutFloat(float& Float);
@@ -250,6 +260,8 @@ public:
 	UFUNCTION() void FuncOutIntArray(TArray<int32>& IntArray);
 	UFUNCTION() void FuncOutIntSet(TSet<int32>& IntSet);
 	UFUNCTION() void FuncOutOptionalInt(TOptional<int32>& OptionalInt);
+	UFUNCTION() void FuncOutSoftClassPtr(TSoftClassPtr<UObject>& SoftClassPtr);
+	UFUNCTION() void FuncOutRawObjPtr(UObject*& RawObjPtr);
 
 	void RunTests();
 };
