@@ -12,7 +12,9 @@
 
 #define UE_API DATAFLOWEDITOR_API
 
+class FCanvas;
 class FDocumentTracker;
+class FSceneView;
 class IDetailsView;
 class FTabManager;
 class FTabInfo;
@@ -148,6 +150,9 @@ public:
 	void FindAllVariableNodeInGraph(UEdGraph* EdGraph, FName VariableName, TArray<UDataflowEdNode*>& OutEdNodes);
 
 	UE_API const FString& GetDebugDrawOverlayString() const;
+
+	/** Draw property name labels at gizmo origins for the currently selected node. Call from viewport DrawCanvas. */
+	UE_API void DrawPropertyGizmoLabels(FCanvas* Canvas, const FSceneView* SceneView) const;
 
 	UE_API void OnConstructionViewModeChanged(const UE::Dataflow::IDataflowConstructionViewMode* NewConstructionViewMode);
 	
