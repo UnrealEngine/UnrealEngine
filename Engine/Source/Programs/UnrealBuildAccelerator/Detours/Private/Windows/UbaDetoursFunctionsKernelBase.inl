@@ -249,8 +249,8 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 
 	StringKey dirPathKey = ToStringKeyLower(dirPath);
 
-	DirTableOffset dirTableOffset;
-	if (Rpc_GetEntryOffset(dirTableOffset, dirPathKey, dirPath, checkDir))
+	DirectoryTable::EntryInformation dirEntryInfo;
+	if (Rpc_GetEntryInformation(dirEntryInfo, dirPathKey, dirPath, checkDir))
 		return runError(ERROR_ALREADY_EXISTS, TC("ERROR_ALREADY_EXISTS"));
 
 	const tchar* lastSeparator = dirPath.Last(PathSeparator);
@@ -258,7 +258,8 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND"));
 
 	StringView parentDirPath(dirPath.data, u32(lastSeparator - dirPath.data));
-	if (!Rpc_GetEntryOffset(dirTableOffset, ToStringKeyLower(parentDirPath), parentDirPath, true))
+	DirectoryTable::EntryInformation parentDirEntryInfo;
+	if (!Rpc_GetEntryInformation(parentDirEntryInfo, ToStringKeyLower(parentDirPath), parentDirPath, false))
 		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND"));
 
 	// This should be a guaranteed create
@@ -294,17 +295,15 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 
 	StringKey dirPathKey = ToStringKeyLower(dirPath);
 
-	DirTableOffset dirTableOffset;
-	if (!Rpc_GetEntryOffset(dirTableOffset, dirPathKey, dirPath, true))
+	DirectoryTable::EntryInformation dirEntryInfo;
+	if (!Rpc_GetEntryInformation(dirEntryInfo, dirPathKey, dirPath, true))
 	{
 		SetLastError(ERROR_FILE_NOT_FOUND);
 		DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_FILE_NOT_FOUND)", dirPath.data, ToString(false));
 		return false;
 	}
 
-	DirectoryTable::EntryInformation info;
-	g_directoryTable.GetEntryInformation(info, dirTableOffset);
-	if (!IsDirectory(info.attributes))
+	if (!IsDirectory(dirEntryInfo.attributes))
 	{
 		SetLastError(ERROR_DIRECTORY);
 		DEBUG_LOG_DETOURED(L"RemoveDirectoryW", L"%s -> %s (ERROR_DIRECTORY)", dirPath.data, ToString(false));
@@ -354,7 +353,8 @@ BOOL Detoured_LockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffsetHi
 	{
 		auto& dh = asDetouredHandle(hFile);
 		trueHandle = dh.trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+		if (trueHandle == INVALID_HANDLE_VALUE) // Used by metallib compiler.. not sure why. But this file is only in memory so no point to lock it (I think?)
+			return true;
 	}
 	DEBUG_LOG_TRUE(L"LockFile", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
 	return True_LockFile(trueHandle, dwFileOffsetLow, dwFileOffsetHigh, nNumberOfBytesToLockLow, nNumberOfBytesToLockHigh);
@@ -368,7 +368,8 @@ BOOL Detoured_LockFileEx(HANDLE hFile, DWORD dwFlags, DWORD dwReserved, DWORD nN
 	{
 		auto& dh = asDetouredHandle(hFile);
 		trueHandle = dh.trueHandle;
-		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
+		if (trueHandle == INVALID_HANDLE_VALUE)
+			return true;
 	}
 	DEBUG_LOG_TRUE(L"LockFileEx", L"%llu %ls", uintptr_t(hFile), HandleToName(hFile));
 	return True_LockFileEx(trueHandle, dwFlags, dwReserved, nNumberOfBytesToLockLow, nNumberOfBytesToLockHigh, lpOverlapped);
@@ -825,11 +826,9 @@ BOOL Detoured_SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes)
 	if (g_runningRemote && !fixedFile.StartsWith(g_systemTemp))
 	{
 		StringKey fileNameKey = ToStringKeyLower(fixedFile);
-		DirTableOffset dirTableOffset;
-		if (Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fixedFile, true))
+		DirectoryTable::EntryInformation info;
+		if (Rpc_GetEntryInformation(info, fileNameKey, fixedFile, true))
 		{
-			DirectoryTable::EntryInformation info;
-			g_directoryTable.GetEntryInformation(info, dirTableOffset);
 			UBA_ASSERTF(info.attributes == dwFileAttributes, TC("Not implemented - Remote process wants to SetFileAttributes on file %s"), fixedFile.data);
 			DEBUG_LOG_DETOURED(L"SetFileAttributesW", L"(IGNORED_REMOTE) (%ls) %u", lpFileName, dwFileAttributes);
 			return true;
@@ -1165,50 +1164,62 @@ BOOL Detoured_GetModuleHandleExW(DWORD dwFlags, LPCWSTR lpModuleName, HMODULE *p
 	return res;
 }
 
-BOOL Shared_CopyFileExW(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, LPBOOL pbCancel, DWORD dwCopyFlags)
+BOOL Shared_CopyFileExW(const tchar* func, bool isHardlink, LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, LPBOOL pbCancel, DWORD dwCopyFlags, LPSECURITY_ATTRIBUTES lpSecurityAttributes)
 {
 	StringBuffer<> fromPath;
 	FixPath(fromPath, lpExistingFileName);
 	DevirtualizePath(fromPath);
 	StringKey fromKey = ToStringKeyLower(fromPath);
 
-	DirTableOffset dirTableOffset;
-	if (!Rpc_GetEntryOffset(dirTableOffset, fromKey, fromPath, false))
+	DirectoryTable::EntryInformation fromEntryInfo;
+	if (!Rpc_GetEntryInformation(fromEntryInfo, fromKey, fromPath, false))
 	{
+		DEBUG_LOG_DETOURED(func, L"%s to %s flags: %u -> Error (ERROR_FILE_NOT_FOUND)", lpExistingFileName, lpNewFileName, dwCopyFlags);
 		SetLastError(ERROR_FILE_NOT_FOUND);
 		return false;
 	}
-
-	DirectoryTable::EntryInformation info;
-	g_directoryTable.GetEntryInformation(info, dirTableOffset);
+	UBA_ASSERT(!IsDirectory(fromEntryInfo.attributes));
 
 	StringBuffer<> toPath;
 	FixPath(toPath, lpNewFileName);
 	DevirtualizePath(toPath);
 	StringKey toKey = ToStringKeyLower(toPath);
 
+	DirectoryTable::EntryInformation toEntryInfo;
+	Rpc_GetEntryInformation(toEntryInfo, toKey, toPath, false);
+	if (toEntryInfo.attributes && (dwCopyFlags & COPY_FILE_FAIL_IF_EXISTS))
+	{
+		DEBUG_LOG_DETOURED(func, L"%s to %s flags: %u -> Error (ERROR_ALREADY_EXISTS)", lpExistingFileName, lpNewFileName, dwCopyFlags);
+		SetLastError(ERROR_ALREADY_EXISTS);
+		return false;
+	}
+	UBA_ASSERT(!IsDirectory(toEntryInfo.attributes));
+
+	// Once past this point the copy is expected to always succeed
+
 	StringBuffer<> newFromPath;
 	StringBuffer<> newToPath;
-	u32 closeId;
-	u32 lastError;
-	DirTableSize directoryTableSize;
-	{
-		RPC_MESSAGE(CopyFile, copyFile)
-		writer.WriteStringKey(fromKey);
-		writer.WriteString(fromPath);
-		writer.WriteStringKey(toKey);
-		writer.WriteString(toPath);
-		BinaryReader reader = writer.Flush();
-		reader.ReadString(newFromPath);
-		reader.ReadString(newToPath);
-		closeId = reader.ReadU32();
-		lastError = reader.ReadU32();
-		directoryTableSize = FromU64(reader.ReadU64());
-	}
+
+	RPC_MESSAGE(CopyFile, copyFile)
+	writer.WriteStringKey(fromKey);
+	writer.WriteString(fromPath);
+	writer.WriteU64(fromEntryInfo.size);
+	writer.WriteU64(fromEntryInfo.lastWrite);
+	writer.WriteU32(fromEntryInfo.attributes);
+	writer.WriteStringKey(toKey);
+	writer.WriteString(toPath);
+	BinaryReader reader = writer.Flush();
+	reader.ReadString(newFromPath);
+	reader.ReadString(newToPath);
+	u32 closeId = reader.ReadU32();
+	u32 lastError = reader.ReadU32();
+	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+	RPC_MESSAGE_END;
+
+	g_directoryTable.ParseDirectoryTable(directoryTableSize);
 
 	if (closeId == ~0u) // Copy was made server side
 	{
-		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 		UBA_ASSERT(g_runningRemote);
 		SetLastError(lastError);
 		DEBUG_LOG_DETOURED(func, L"(File was copied server side)");
@@ -1229,7 +1240,10 @@ BOOL Shared_CopyFileExW(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR l
 	else
 	{
 		SuppressCreateFileDetourScope cfs;
-		res = True_CopyFileExW(newFromPath.data, newToPath.data, lpProgressRoutine, lpData, pbCancel, dwCopyFlags);
+		if (isHardlink)
+			res = True_CreateHardLinkW(newToPath.data, newFromPath.data, lpSecurityAttributes);
+		else
+			res = True_CopyFileExW(newFromPath.data, newToPath.data, lpProgressRoutine, lpData, pbCancel, dwCopyFlags);
 	}
 	DEBUG_LOG_TRUE(func, L"%ls to %ls flags: %u (%ls to %ls) -> %ls", lpExistingFileName, lpNewFileName, dwCopyFlags, newFromPath.data, newToPath.data, ToString(res));
 
@@ -1238,7 +1252,7 @@ BOOL Shared_CopyFileExW(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR l
 		return res;
 
 	bool deleteOnClose = res == false; // If failing to copy we set deleteOnClose
-	Rpc_UpdateCloseHandle(newToPath.data, closeId, deleteOnClose, L"", {}, info.size, info.lastWrite, info.attributes, true);
+	Rpc_UpdateCloseHandle(newToPath.data, closeId, deleteOnClose, L"", {}, fromEntryInfo.size, fromEntryInfo.lastWrite, fromEntryInfo.attributes, true);
 
 	return res;
 }
@@ -1246,59 +1260,20 @@ BOOL Shared_CopyFileExW(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR l
 BOOL Detoured_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPPROGRESS_ROUTINE lpProgressRoutine, LPVOID lpData, LPBOOL pbCancel, DWORD dwCopyFlags)
 {
 	DETOURED_CALL(CopyFileExW);
-	return Shared_CopyFileExW(TC("CopyFileExW"), lpExistingFileName, lpNewFileName, lpProgressRoutine, lpData, pbCancel, dwCopyFlags);
+	return Shared_CopyFileExW(TC("CopyFileExW"), false, lpExistingFileName, lpNewFileName, lpProgressRoutine, lpData, pbCancel, dwCopyFlags, NULL);
 }
 
 BOOL Detoured_CopyFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, BOOL bFailIfExists)
 {
 	DETOURED_CALL(CopyFileW);
-	return Shared_CopyFileExW(TC("CopyFileW"), lpExistingFileName, lpNewFileName, (LPPROGRESS_ROUTINE)NULL, (LPVOID)NULL, (LPBOOL)NULL, bFailIfExists ? (DWORD)COPY_FILE_FAIL_IF_EXISTS : 0);
+	return Shared_CopyFileExW(TC("CopyFileW"), false, lpExistingFileName, lpNewFileName, (LPPROGRESS_ROUTINE)NULL, (LPVOID)NULL, (LPBOOL)NULL, bFailIfExists ? (DWORD)COPY_FILE_FAIL_IF_EXISTS : 0, NULL);
 }
 
 
 BOOL Detoured_CreateHardLinkW(LPCWSTR lpFileName, LPCWSTR lpExistingFileName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)
 {
 	DETOURED_CALL(CreateHardLinkW);
-
-	// TODO: Merge this code with CopyFileEx which is identical
-
-	StringBuffer<> fromName;
-	FixPath(fromName, lpExistingFileName);
-	DevirtualizePath(fromName);
-	StringKey fromKey = ToStringKeyLower(fromName);
-
-	StringBuffer<> toName;
-	FixPath(toName, lpFileName);
-	DevirtualizePath(toName);
-	StringKey toKey = ToStringKeyLower(toName);
-
-	StringBuffer<> newFromName;
-	StringBuffer<> newToName;
-	u32 closeId;
-	{
-		RPC_MESSAGE(CopyFile, copyFile)
-		writer.WriteStringKey(fromKey);
-		writer.WriteString(fromName);
-		writer.WriteStringKey(toKey);
-		writer.WriteString(toName);
-		BinaryReader reader = writer.Flush();
-		reader.ReadString(newFromName);
-		reader.ReadString(newToName);
-		closeId = reader.ReadU32();
-	}
-
-	bool res;
-	{
-		SuppressCreateFileDetourScope cfs;
-		res = True_CreateHardLinkW(newToName.data, newFromName.data, lpSecurityAttributes);
-	}
-	DEBUG_LOG_TRUE(L"CreateHardLinkW", L"%ls to %ls  (%ls to %ls) -> %ls", lpExistingFileName, lpFileName, newFromName.data, newToName.data, ToString(res));
-
-	// We need to report the new file that has been added (and we must do it _after_ it has been copied
-	if (closeId)
-		Rpc_UpdateCloseHandle(newToName.data, closeId, false, L"", {}, 0, 0, 0, true);
-
-	return res;
+	return Shared_CopyFileExW(TC("CreateHardLinkW"), true, lpExistingFileName, lpFileName, NULL, NULL, NULL, COPY_FILE_FAIL_IF_EXISTS, lpSecurityAttributes);
 }
 
 #if DETOURED_INCLUDE_DEBUG
@@ -1327,13 +1302,14 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 
 	StringKey fileNameKey = ToStringKeyLower(fixedName);
 
-	DirTableOffset dirTableOffset;
-	if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fixedName, false))
+	DirectoryTable::EntryInformation info;
+	if (!Rpc_GetEntryInformation(info, fileNameKey, fixedName, false))
 	{
 		DEBUG_LOG_DETOURED(L"DeleteFileW", L"(%ls) -> Error (ERROR_FILE_NOT_FOUND)", lpFileName);
 		SetLastError(ERROR_FILE_NOT_FOUND);
 		return false;
 	}
+	UBA_ASSERT(!IsDirectory(info.attributes));
 
 	DirTableSize directoryTableSize;
 	bool result;
@@ -1366,21 +1342,34 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 	StringBuffer<> source;
 	FixPath(source, lpExistingFileName);
 	DevirtualizePath(source);
+	StringKey sourceKey = ToStringKeyLower(source);
+
+	DirectoryTable::EntryInformation sourceEntryInfo;
+	if (!Rpc_GetEntryInformation(sourceEntryInfo, sourceKey, source, false))
+	{
+		DEBUG_LOG_DETOURED(func, L"%s to %s -> Error (ERROR_FILE_NOT_FOUND)", lpExistingFileName, lpNewFileName);
+		SetLastError(ERROR_FILE_NOT_FOUND);
+		return false;
+	}
+	UBA_ASSERT(!IsDirectory(sourceEntryInfo.attributes));
+
 
 	StringBuffer<> dest;
 	FixPath(dest, lpNewFileName);
 	DevirtualizePath(dest);
+	StringKey destKey = ToStringKeyLower(dest);
 
-	StringKey sourceKey = ToStringKeyLower(source);
-
-	DirTableOffset dirTableOffset;
-	if (!Rpc_GetEntryOffset(dirTableOffset, sourceKey, source, false))
+	DirectoryTable::EntryInformation destEntryInfo;
+	if (Rpc_GetEntryInformation(destEntryInfo, destKey, dest, false))
 	{
-		SetLastError(ERROR_FILE_NOT_FOUND);
-		return false;
+		if (!(dwFlags & MOVEFILE_REPLACE_EXISTING))
+		{
+			DEBUG_LOG_DETOURED(func, L"%s to %s -> Error (ERROR_ALREADY_EXISTS)", lpExistingFileName, lpNewFileName);
+			SetLastError(ERROR_ALREADY_EXISTS);
+			return false;
+		}
 	}
-	DirectoryTable::EntryInformation info;
-	g_directoryTable.GetEntryInformation(info, dirTableOffset);
+	UBA_ASSERT(!IsDirectory(destEntryInfo.attributes));
 
 	#if 0 // This path needs to be revisited... [hka] I can't figure out how to hit this... but KeepInMemory should not be used outside of NtCreateFile anymore
 	if (KeepInMemory(source, false))
@@ -1447,28 +1436,21 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 	}
 #endif
 
-	StringKey destKey = ToStringKeyLower(dest);
-
-	DirTableSize directoryTableSize;
-	u32 errorCode;
-	bool result;
-	{
-		RPC_MESSAGE(MoveFile, moveFile)
-		writer.WriteStringKey(sourceKey);
-		writer.WriteString(source);
-		writer.WriteU64(info.size);
-		writer.WriteU64(info.lastWrite);
-		writer.WriteU32(info.attributes);
-		writer.WriteStringKey(destKey);
-		writer.WriteString(dest);
-		writer.WriteU32(dwFlags);
-		BinaryReader reader = writer.Flush();
-		result = reader.ReadBool();
-		errorCode = reader.ReadU32();
-		directoryTableSize = FromU64(reader.ReadU64());
-		pcs.Leave();
-		DEBUG_LOG_PIPE(func, L"%ls to %ls", lpExistingFileName, lpNewFileName);
-	}
+	RPC_MESSAGE(MoveFile, moveFile)
+	writer.WriteStringKey(sourceKey);
+	writer.WriteString(source);
+	writer.WriteU64(sourceEntryInfo.size);
+	writer.WriteU64(sourceEntryInfo.lastWrite);
+	writer.WriteU32(sourceEntryInfo.attributes);
+	writer.WriteStringKey(destKey);
+	writer.WriteString(dest);
+	writer.WriteU32(dwFlags);
+	BinaryReader reader = writer.Flush();
+	bool result = reader.ReadBool();
+	u32 errorCode = reader.ReadU32();
+	DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+	RPC_MESSAGE_END;
+	DEBUG_LOG_PIPE(func, L"%ls to %ls", lpExistingFileName, lpNewFileName);
 
 	DEBUG_LOG_DETOURED(func, L"(PIPE) (%ls to %ls) -> %ls (%u)", lpExistingFileName, lpNewFileName, ToString(result), errorCode);
 

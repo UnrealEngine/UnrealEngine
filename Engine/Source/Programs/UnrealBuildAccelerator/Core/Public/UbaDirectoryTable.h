@@ -106,11 +106,11 @@ namespace uba
 
 		struct EntryInformation
 		{
-			u32 attributes;
-			u32 volumeSerial;
-			u64 fileIndex;
-			u64 size;
-			u64 lastWrite;
+			u32 attributes = 0;
+			u32 volumeSerial = 0;
+			u64 fileIndex = 0;
+			u64 size = 0;
+			u64 lastWrite = 0;
 		};
 
 		inline u32 GetAttributes(DirTableOffset tableOffset);
@@ -603,7 +603,12 @@ namespace uba
 	{
 		SCOPED_WRITE_LOCK(dir.lock, lock);
 		PopulateDirectoryNoLock(hasher, dir);
-		return dir.files.find(fileNameKey) != dir.files.end();
+		auto findIt = dir.files.find(fileNameKey);
+		if (findIt == dir.files.end())
+			return false;
+		EntryInformation info;
+		GetEntryInformation(info, findIt->second);
+		return info.attributes != 0;
 	}
 
 	template<typename Func>

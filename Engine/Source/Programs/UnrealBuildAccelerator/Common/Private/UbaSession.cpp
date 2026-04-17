@@ -38,7 +38,6 @@ extern char **environ;
 namespace uba
 {
 	bool g_dummy;
-	u32 DefaultDirAttributes();
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -2810,22 +2809,19 @@ namespace uba
 					return false;
 		}
 
-		if (!rules.IsInvisible(activeFile.name))
+		UBA_ASSERT(fileSize != InvalidValue);
+		if (!msg.newName.IsEmpty())
 		{
-			UBA_ASSERT(fileSize != InvalidValue);
-			if (!msg.newName.IsEmpty())
-			{
-				RegisterOverlayDelete(shared.overlay, activeFile.nameKey, activeFile.name);
-				RegisterOverlayCreateOrWrite(shared.overlay, msg.newNameKey, msg.newName, fileSize, lastWriteTime, attributes);
-				//TraceWrittenFile(msg.process.m_id, msg.newName, fileSize);
-			}
-			else if (msg.deleteOnClose)
-				RegisterOverlayDelete(shared.overlay, activeFile.nameKey, activeFile.name);
-			else
-			{
-				RegisterOverlayCreateOrWrite(shared.overlay, activeFile.nameKey, activeFile.name, fileSize, lastWriteTime, attributes);
-				//TraceWrittenFile(msg.process.m_id, activeFile.name, fileSize);
-			}
+			RegisterOverlayDelete(shared.overlay, activeFile.nameKey, activeFile.name);
+			RegisterOverlayCreateOrWrite(shared.overlay, msg.newNameKey, msg.newName, fileSize, lastWriteTime, attributes);
+			//TraceWrittenFile(msg.process.m_id, msg.newName, fileSize);
+		}
+		else if (msg.deleteOnClose)
+			RegisterOverlayDelete(shared.overlay, activeFile.nameKey, activeFile.name);
+		else
+		{
+			RegisterOverlayCreateOrWrite(shared.overlay, activeFile.nameKey, activeFile.name, fileSize, lastWriteTime, attributes);
+			//TraceWrittenFile(msg.process.m_id, activeFile.name, fileSize);
 		}
 
 		out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);

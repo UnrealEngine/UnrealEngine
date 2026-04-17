@@ -949,6 +949,16 @@ namespace uba
 #endif
 	}
 
+	u32 DefaultDirAttributes()
+	{
+#if PLATFORM_WINDOWS
+		return FILE_ATTRIBUTE_DIRECTORY;
+#else
+		return S_IFDIR | S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH
+#endif
+	}
+
+
 	bool CreateHardLinkW(const tchar* newFileName, const tchar* existingFileName)
 	{
 #if PLATFORM_WINDOWS

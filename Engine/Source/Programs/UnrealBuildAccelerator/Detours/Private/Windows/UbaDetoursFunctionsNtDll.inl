@@ -1458,7 +1458,10 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	// All NtCreateFile that needs existing file is checked first
 	if (CreateDisposition == FILE_OPEN || CreateDisposition == FILE_OVERWRITE)
 	{
-		if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fileName, false))
+		DirectoryTable::EntryInformation entryInfo;
+		if (Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fileName, false))
+			g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);
+		if (!entryInfo.attributes)
 		{
 			IoStatusBlock->Status = STATUS_OBJECT_NAME_NOT_FOUND;
 			IoStatusBlock->Information = FILE_DOES_NOT_EXIST;
@@ -1477,8 +1480,12 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		if (insres.second)
 			if (g_directoryTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
 				Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
-		DirTableOffset dirTableOffset2;
-		if (!g_directoryTable.GetLatestOffset(dirTableOffset2, dir))
+		DirTableOffset parentDirTableOffset;
+
+		DirectoryTable::EntryInformation parentEntryInfo;
+		if (g_directoryTable.GetLatestOffset(parentDirTableOffset, dir))
+			g_directoryTable.GetEntryInformation(parentEntryInfo, parentDirTableOffset);
+		if (parentEntryInfo.attributes == 0)
 		{
 			IoStatusBlock->Status = STATUS_OBJECT_PATH_NOT_FOUND;
 			IoStatusBlock->Information = FILE_DOES_NOT_EXIST;
@@ -2006,6 +2013,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	{
 		if (closeId)
 		{
+			UBA_ASSERTF(false, TC("We should never end up here.. previous directory table checking should prevent that: %s. This would likely be a race condition between multiple processes"), tempFileName.data);
 			info.lastDesiredAccess = lastDesiredAccess;
 			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, 0, 0, false);
 		}

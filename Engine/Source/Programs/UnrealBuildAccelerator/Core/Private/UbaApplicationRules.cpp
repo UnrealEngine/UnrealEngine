@@ -713,7 +713,31 @@ namespace uba
 
 		virtual bool IsInvisible(const StringView& fileName) const override
 		{
-			return fileName.EndsWith(TCV(".tmp")) || fileName.EndsWith(TCV(".out"));
+			return fileName.EndsWith(TCV(".tmp")) || fileName.EndsWith(TCV(".out")) || fileName.EndsWith(TCV(".metallib")) || fileName.EndsWith(TCV(".metal"));;
+		}
+	};
+
+	class ApplicationRulesMetalExe : public ApplicationRules
+	{
+		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
+		{
+			return fileName.EndsWith(TCV(".metal"));
+		}
+		virtual bool IsInvisible(const StringView& fileName) const override
+		{
+			return fileName.EndsWith(TCV(".metal"));
+		}
+	};
+
+	class ApplicationRulesMetalLibExe : public ApplicationRules
+	{
+		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
+		{
+			return fileName.EndsWith(TCV(".metallib"));
+		}
+		virtual bool IsInvisible(const StringView& fileName) const override
+		{
+			return fileName.EndsWith(TCV(".metallib"));
 		}
 	};
 
@@ -833,6 +857,8 @@ namespace uba
 			{ ApplicationHash(TC("pgocvt.exe")),				new ApplicationRulesLinkExe() },
 			{ ApplicationHash(TC("pgomgr.exe")),				new ApplicationRulesVcLink() },
 			{ ApplicationHash(TC("icx.exe")),					new ApplicationRulesIcxExe() },
+			{ ApplicationHash(TC("metal.exe")),					new ApplicationRulesMetalExe() },
+			{ ApplicationHash(TC("metallib.exe")),				new ApplicationRulesMetalLibExe() },
 			//{ L"MSBuild.dll"),				new ApplicationRules() },
 			//{ L"BreakpadSymbolEncoder.exe"),	new ApplicationRulesClang() },
 			//{ L"cmd.exe"),		new ApplicationRules() },

@@ -166,6 +166,38 @@ int wmain(int argc, wchar_t* argv[])
 
 			if (!CopyFile(L"FileW2", L"FileWF", false))
 				return LogError(L"Failed to copy file from FileW2 to FileWF");
+			if (DeleteFile(L"FileW"))
+				return LogError(L"Should fail to delete FileW");
+		}
+
+		{
+			wchar_t fileW[512];
+			GetTempPath(512, fileW);
+			wcscat_s(fileW, 1024, L"FileW");
+
+			wchar_t fileW2[512];
+			GetTempPath(512, fileW2);
+			wcscat_s(fileW2, 1024, L"FileW2");
+
+			wchar_t fileWF[512];
+			GetTempPath(512, fileWF);
+			wcscat_s(fileWF, 1024, L"FileWF");
+
+			HANDLE fh = CreateFileW(fileW, GENERIC_WRITE, FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, 0, NULL);
+			if (fh == INVALID_HANDLE_VALUE)
+				return LogError(L"Failed to create file File");
+			CloseHandle(fh);
+			if (!MoveFile(fileW, fileW2))
+				return LogError(L"Failed to move file from FileW to FileW2");
+
+			if (!CopyFile(fileW2, fileWF, false))
+				return LogError(L"Failed to copy file from FileW2 to FileWF");
+			if (!DeleteFile(fileW2))
+				return LogError(L"Failed to delete FileW2");
+			if (!DeleteFile(fileWF))
+				return LogError(L"Failed to delete FileWF");
+			if (DeleteFile(fileW))
+				return LogError(L"Should fail to delete FileW");
 		}
 
 		{
