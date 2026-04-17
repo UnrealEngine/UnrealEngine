@@ -26,6 +26,18 @@ public:
 	TObjectPtr<UAnimSequenceTransformProviderData> BakedAnimRootProvider;
 };
 
+/** Build output for the collection pipeline itself (not per-item). */
+USTRUCT()
+struct FMetaHumanCrowdCollectionBuildOutput
+{
+	GENERATED_BODY()
+
+public:
+	/** If true, body geometry has been merged onto clothing meshes during the collection build. */
+	UPROPERTY()
+	bool bBodyGeometryMergedOntoClothing = false;
+};
+
 USTRUCT(BlueprintType)
 struct FMetaHumanCrowdClothingAssemblyOutput
 {
@@ -50,6 +62,11 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TObjectPtr<class USkeletalMesh> BodyMesh;
+
+	/** If false, BodyMesh is a non-rendering stand-in (e.g. hidden body after body-merge-onto-clothing)
+	 * and should not be added as a visible mesh component. It still exists for leader-pose purposes. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	bool bBodyMeshVisible = true;
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TArray<FMetaHumanCrowdClothingAssemblyOutput> Clothing;

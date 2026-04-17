@@ -4,6 +4,7 @@
 
 #include "Item/MetaHumanCrowdOutfitPipeline.h"
 #include "Item/MetaHumanOutfitPipeline.h"
+#include "Item/MetaHumanOutfitEditorPipeline.h"
 #include "MetaHumanCrowdEditorLog.h"
 #include "Logging/StructuredLog.h"
 #include "MetaHumanCrowdEditorUtilities.h"
@@ -21,6 +22,7 @@
 #include "DerivedDataRequestOwner.h"
 #include "DerivedDataRequestTypes.h"
 #include "DerivedDataValueId.h"
+#include "Engine/Texture2D.h"
 #include "Serialization/MemoryReader.h"
 #include "IO/IoHash.h"
 #include "MeshDescription.h"
@@ -279,6 +281,19 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 	OutfitBuiltData.DefaultUnpackSubfolder = FString::Format(TEXT("Outfits/{0}"), { LoadedAsset->GetName() });
 
 	FMetaHumanCrowdOutfitBuildOutput& OutfitBuildOutput = OutfitBuiltData.BuildOutput.InitializeAs<FMetaHumanCrowdOutfitBuildOutput>();
+
+	// Fetch the body hidden face map from the source outfit's editor pipeline
+	if (RuntimePipeline->SourceOutfitItem)
+	{
+		const UMetaHumanOutfitEditorPipeline* SourceEditorPipeline = Cast<UMetaHumanOutfitEditorPipeline>(
+			RuntimePipeline->SourceOutfitItem->GetEditorPipeline());
+		if (SourceEditorPipeline
+			&& SourceEditorPipeline->BodyHiddenFaceMapTexture.Texture
+			&& SourceEditorPipeline->BodyHiddenFaceMapTexture.Texture->Source.IsValid())
+		{
+			OutfitBuildOutput.BodyHiddenFaceMap = SourceEditorPipeline->BodyHiddenFaceMapTexture;
+		}
+	}
 
 	UChaosOutfitAsset* FittedOutfit = NewObject<UChaosOutfitAsset>();
 	FittedOutfit->SetDataflow(OutfitResizeDataflowAsset);
