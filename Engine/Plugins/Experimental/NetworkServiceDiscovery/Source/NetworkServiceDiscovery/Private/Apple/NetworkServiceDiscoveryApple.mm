@@ -222,6 +222,21 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 			inet_ntop(AF_INET, &Addr4->sin_addr, AddrBuf, sizeof(AddrBuf));
 			NSString* Str = [NSString stringWithUTF8String:AddrBuf];
 
+			// Deprioritize APIPA/link-local addresses (169.254.x.x) — save as fallback
+			// but prefer other candidates. These are auto-assigned when DHCP fails and
+			// are often unreliable, but may be the only option (e.g. crossover cable).
+			uint32_t addr = ntohl(Addr4->sin_addr.s_addr);
+			if ((addr & 0xFFFF0000) == 0xA9FE0000) // 169.254.0.0/16
+			{
+				UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv4 %s — deferred (link-local/APIPA)"),
+					*FString(Str));
+				if (FallbackAddrStr == nil)
+				{
+					FallbackAddrStr = Str;
+				}
+				continue;
+			}
+
 			bool bRoutable = CanRouteToAddress(SockAddr, AddrLen);
 			UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Candidate IPv4 %s — %s"),
 				*FString(Str), bRoutable ? TEXT("routable") : TEXT("not routable"));
@@ -295,7 +310,14 @@ static bool CanRouteToAddress(const struct sockaddr* Addr, socklen_t AddrLen)
 		}
 	}
 
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Apple: Resolved service '%s' -> %s:%d"), *Info.ServiceName, *Info.Address, Info.Port);
+	if (Info.Address.Contains(TEXT(":")))
+	{
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Resolved service '%ls' -> [%ls]:%d", *Info.ServiceName, *Info.Address, Info.Port);
+	}
+	else
+	{
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Apple: Resolved service '%ls' -> %ls:%d", *Info.ServiceName, *Info.Address, Info.Port);
+	}
 
 	// Remove from resolving list
 	[ResolvingServices removeObject:Service];

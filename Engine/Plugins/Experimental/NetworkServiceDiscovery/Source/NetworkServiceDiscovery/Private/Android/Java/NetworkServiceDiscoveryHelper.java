@@ -349,7 +349,7 @@ public class NetworkServiceDiscoveryHelper
 		{
 			if (host instanceof Inet6Address && host.isLinkLocalAddress())
 			{
-				Log.d(TAG, "Skipping IPv6 " + host.getHostAddress() + " — link-local (pre-API 34)");
+				Log.d(TAG, "Skipping IPv6 " + host.getHostAddress() + " - link-local (pre-API 34)");
 				return null;
 			}
 			String addrType = (host instanceof Inet6Address) ? "IPv6" : "IPv4";
@@ -377,7 +377,8 @@ public class NetworkServiceDiscoveryHelper
 			Log.d(TAG, "  " + addrType + " " + addr.getHostAddress() + (linkLocal ? " (link-local)" : ""));
 		}
 
-		// Second pass: pick the first viable address
+		// Second pass: pick the first viable address, deferring link-local as fallback
+		InetAddress fallback = null;
 		for (InetAddress candidate : addresses)
 		{
 			// Skip IPv6 link-local addresses
@@ -386,10 +387,22 @@ public class NetworkServiceDiscoveryHelper
 				continue;
 			}
 
+			// Deprioritize IPv4 link-local/APIPA (169.254.x.x) - save as fallback
+			// but prefer other candidates. These may be the only option (e.g. crossover cable).
+			if (candidate instanceof Inet4Address && candidate.isLinkLocalAddress())
+			{
+				Log.d(TAG, "Deferring IPv4 " + candidate.getHostAddress() + " - link-local/APIPA");
+				if (fallback == null)
+				{
+					fallback = candidate;
+				}
+				continue;
+			}
+
 			// Skip IPv4 candidates if the device has no routable IPv4
 			if (candidate instanceof Inet4Address && !bHasRoutableIPv4)
 			{
-				Log.d(TAG, "Skipping IPv4 " + candidate.getHostAddress() + " — device has no routable IPv4");
+				Log.d(TAG, "Skipping IPv4 " + candidate.getHostAddress() + " - device has no routable IPv4");
 				continue;
 			}
 
@@ -398,7 +411,14 @@ public class NetworkServiceDiscoveryHelper
 			return candidate;
 		}
 
-		// No viable address found — fall back to legacy single-address API
+		// No preferred address found - try deferred APIPA fallback
+		if (fallback != null)
+		{
+			Log.w(TAG, "No preferred address found, falling back to " + fallback.getHostAddress());
+			return fallback;
+		}
+
+		// No viable address found at all - fall back to legacy single-address API
 		Log.w(TAG, "No viable address found, falling back to " + info.getHost());
 		return info.getHost();
 	}
