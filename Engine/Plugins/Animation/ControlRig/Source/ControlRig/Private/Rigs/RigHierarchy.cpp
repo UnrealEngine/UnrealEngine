@@ -839,7 +839,17 @@ void URigHierarchy::Reset_Impl(bool bResetElements)
 				false /* don't clear element storage */,
 				false /* don't destroy metadata */);
 		}
-		
+
+		// Free batch blocks whose head was removed from Elements by RemoveElement.
+		for (FRigBaseElement* OrphanedHead : OrphanedBatchHeads)
+		{
+			DestroyElement(OrphanedHead,
+				false /* don't clear components */,
+				false /* don't clear element storage */,
+				false /* don't destroy metadata */);
+		}
+		OrphanedBatchHeads.Reset();
+
 		Elements.Reset();
 		ElementsPerType.Reset();
 		const UEnum* ElementTypeEnum = StaticEnum<ERigElementType>();
