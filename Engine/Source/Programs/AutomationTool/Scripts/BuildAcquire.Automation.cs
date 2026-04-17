@@ -166,6 +166,7 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 		DownloadServer = ParseParam("DownloadServer");
 		DownloadGame = ParseParam("DownloadGame");
 		BuildPlatform = ParseParamValue("BuildPlatform");
+		SkipContentInStaged = ParseParam("SkipContentInStaged");
 		DownloadBuild = DownloadClient || DownloadServer || DownloadGame || (!String.IsNullOrEmpty(BuildPlatform) && !DownloadSnapshot && BuildType != BuildTypeEnum.Unspecified);
 
 		Stream = ParseParamValue("Stream");
@@ -335,11 +336,24 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 
 			if (!DryRun)
 			{
-				CloudStorageService.DownloadBuild(Build.BucketId, Build.BuildId, FinalDownloadDir, downloadOptions: new CloudBuildDownloadOptions
+				List<string> ExcludeFiles = null;
+				if(SkipContentInStaged)
+				{
+					ExcludeFiles =
+					[
+						"*.pak",
+						"*.utoc",
+						"*.ucas",
+						"*.uregs"
+					];
+				}
+
+				CloudStorageService.DownloadBuildEx(Build.BucketId, Build.BuildId, FinalDownloadDir, downloadOptions: new CloudBuildDownloadOptions
 				{
 					AssumeHttp2 = true,
 					BoostWorkers = true
-				});
+				}, 
+				includeFiles: null, excludeFiles: ExcludeFiles);
 
 				foreach (FindBuildResponse OverlayBuild in OverlayBuilds)
 				{
@@ -533,6 +547,7 @@ class BuildAcquire : BuildCommand, IProjectParamsHelpers
 	bool DownloadGame;
 	bool DownloadSnapshot;
 	bool ClosestSnapshot;
+	bool SkipContentInStaged;
 
 	bool SyncUGS;
 	bool DownloadBuild;
