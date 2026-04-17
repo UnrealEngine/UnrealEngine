@@ -32,20 +32,12 @@ namespace UE::RigVMEditor
 			return FResult();
 		}
 
-		const FSlateRect WorkAreaRect = FSlateApplicationBase::Get().GetPreferredWorkArea();
-		const FVector2D WorkAreaSize = WorkAreaRect.GetSize();
-
-		const double WindowWidth = FMath::Min(480.0f, WorkAreaSize.X); 
-		const double WindowHeight = FMath::Min(640.0f, WorkAreaSize.Y);
-		const FVector2D WindowSize = FVector2D(WindowWidth, WindowHeight);
-
-		const FVector2D WindowPosition = WorkAreaRect.GetTopLeft() + (WorkAreaSize - WindowSize) / 2.0f;
+		const FVector2D WindowSize(480.0, 640.0);
 
 		const TSharedRef<SWindow> Window = SNew(SWindow)
 			.Title(DialogTitle)
 			.SizingRule(ESizingRule::UserSized)
-			.AutoCenter(EAutoCenter::None)
-			.ScreenPosition(WindowPosition)
+			.AutoCenter(EAutoCenter::PreferredWorkArea)
 			.ClientSize(WindowSize);
 
 		FResult Result;
