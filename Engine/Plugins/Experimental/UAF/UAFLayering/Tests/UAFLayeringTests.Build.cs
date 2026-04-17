@@ -17,7 +17,9 @@ public class UAFLayeringTests : TestModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			// Any private dependencies to link against
 			new string[] {
-				"UAFLayering"
+				"UAFLayering",
+				"UAF",
+				"UAFAnimGraph"
 			}			
 		);
 	}
