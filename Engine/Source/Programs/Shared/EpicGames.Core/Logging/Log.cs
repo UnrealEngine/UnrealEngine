@@ -282,9 +282,10 @@ namespace EpicGames.Core
 		/// </summary>
 		/// <param name="name">Identifier for the writer</param>
 		/// <param name="outputFile">The file to write to</param>
-		public static void AddFileWriter(string name, FileReference outputFile)
+		/// <param name="allowNumericalSuffix">Whether to allow numerical suffixes for a log file if it's already in use</param>
+		public static void AddFileWriter(string name, FileReference outputFile, bool allowNumericalSuffix = false)
 		{
-			s_defaultLogger.AddFileWriter(name, outputFile);
+			s_defaultLogger.AddFileWriter(name, outputFile, allowNumericalSuffix);
 		}
 
 		/// <summary>
@@ -936,6 +937,11 @@ namespace EpicGames.Core
 		private readonly Lock _syncObject = new();
 
 		/// <summary>
+		/// Prevents mutexes for log files from being GCed and released.
+		/// </summary>
+		private static readonly ConcurrentDictionary<FileReference, IDisposable> s_logMutexes = [];
+
+		/// <summary>
 		/// Minimum level for outputting messages
 		/// </summary>
 		public LogLevel OutputLevel
@@ -1194,8 +1200,13 @@ namespace EpicGames.Core
 			}
 		}
 
-		public void AddFileWriter(string name, FileReference outputFile)
+		public void AddFileWriter(string name, FileReference outputFile, bool allowNumericalSuffix = false)
 		{
+			if (allowNumericalSuffix)
+			{
+				outputFile = GetFreeLogFile(outputFile);
+			}
+
 			this.LogInformation("Log file: {OutputFile}", outputFile);
 			Core.Log.BackupLogFile(outputFile);
 			Core.Log.BackupLogFile(outputFile.ChangeExtension(".json"));
@@ -1441,6 +1452,38 @@ namespace EpicGames.Core
 				_statusMessageStack.Pop();
 			}
 		}
+
+#pragma warning disable CA2000 // Dispose objects before losing scope - mutexes are added to a static collection
+		private static FileReference GetFreeLogFile(FileReference baseLogFile)
+		{
+			static string GetMutexName(FileReference logFile) =>
+				$"Global\\EpicGames_Log_{Sha1Hash.Compute(Encoding.Default.GetBytes(logFile.FullName))}";
+
+			FileReference baseLogFileWithoutExt = baseLogFile.ChangeExtension(null);
+			string mutexName = GetMutexName(baseLogFileWithoutExt);
+			if (SingleInstanceMutex.TryAcquire(mutexName, out IDisposable? mutex))
+			{
+				s_logMutexes[baseLogFileWithoutExt] = mutex;
+				return baseLogFile;
+			}
+
+			int suffix = 1;
+			const int MaxConcurrencyLimit = 256;
+			while (suffix < MaxConcurrencyLimit)
+			{
+				FileReference suffixedLogFileWithoutExt = baseLogFileWithoutExt + $"_{suffix}";
+				mutexName = GetMutexName(suffixedLogFileWithoutExt);
+				if (SingleInstanceMutex.TryAcquire(mutexName, out mutex))
+				{
+					s_logMutexes[suffixedLogFileWithoutExt] = mutex;
+					return suffixedLogFileWithoutExt.ChangeExtension(baseLogFile.GetExtension());
+				}
+				suffix += 1;
+			}
+
+			throw new Exception($"Could not open a log file for '{baseLogFile}' after trying {MaxConcurrencyLimit} paths");
+		}
+#pragma warning restore CA2000
 
 		/// <summary>
 		/// Update the status text. For internal use only; does not modify the StatusMessageStack objects.
