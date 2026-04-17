@@ -79,6 +79,107 @@ static void FlushAsyncOperations(const TCHAR* Context)
 #endif
 }
 
+static void LoadObject(TArray<UObject*>& Out, FStringView AssetString)
+{
+	int32 CommaIndex;
+	while (AssetString.FindChar(',', CommaIndex))
+	{
+		FSoftObjectPath AssetPath(AssetString.Left(CommaIndex)); 
+		UObject* Object = AssetPath.TryLoad();
+		checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(AssetString.Left(CommaIndex)));
+		Out.Add(Object);
+		AssetString.RightChopInline(CommaIndex + 1);
+	}
+
+	FSoftObjectPath AssetPath(AssetString);
+	UObject* Object = AssetPath.TryLoad();
+	checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(AssetString));
+	Out.Add(Object);
+}
+
+static void LoadObjectsTest(TArray<UObject*>& Out)
+{
+	using namespace PlainProps::UE;
+	Out.Append(CreateTestAssets());
+}
+
+static void LoadObjectsAll(TArray<UObject*>& Out, bool bMapsOnly=false)
+{
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Loading asset registry...");
+
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
+	AssetRegistryModule.Get().SearchAllAssets(true);
+
+	TArray<FAssetData> Assets;
+
+	if (bMapsOnly)
+	{
+		// find all .umaps in asset registry
+		UE_LOGFMT(LogPlainPropsEngine, Display, "Gathering all maps...");
+		AssetRegistryModule.Get().GetAssetsByClass(FTopLevelAssetPath("/Script/Engine", "World"), /* out */ Assets, true);
+		UE_LOGFMT(LogPlainPropsEngine, Display, "Loading all {Assets} maps...", Assets.Num());
+	}
+	else
+	{
+		// find all .uassets and .umaps in asset registry
+		UE_LOGFMT(LogPlainPropsEngine, Display, "Gathering all assets...");
+		AssetRegistryModule.Get().GetAllAssets(Assets, true);
+		UE_LOGFMT(LogPlainPropsEngine, Display, "Loading all {Assets} assets...", Assets.Num());
+	}
+
+	for (FAssetData& Map : Assets)
+	{
+		FSoftObjectPath AssetPath = Map.GetSoftObjectPath();
+		AssetPath.LoadAsync({});
+	}
+
+	FlushAsyncOperations(TEXT("InitialFlush"));
+}
+
+static TArray<UObject*> LoadObjects(FStringView Params)
+{
+	TArray<UObject*> Objects;
+
+	// E.g.
+	// -load=/BRRoot/BRRoot.BRRoot,/Game/Maps/FrontEnd
+	// -load=maps
+	// -load=all
+
+	if (int32 Index = Params.Find(TEXT("-load=")); Index == INDEX_NONE)
+	{
+		return Objects;
+	}
+	else
+	{
+		Params.RightChopInline(Index + 6);
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(LoadAssets);
+
+	const TCHAR* It = Params.GetData();
+	FStringView AssetString(It, FAsciiSet::FindFirstOrEnd(It, FAsciiSet(" ")) - It);
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Loading {AssetString}...", AssetString);
+
+	if (AssetString == TEXT("maps"))
+	{
+		LoadObjectsAll(Objects, true);
+	}
+	else if (AssetString == TEXT("all"))
+	{
+		LoadObjectsAll(Objects);
+	}
+	else if (AssetString == TEXT("test"))
+	{
+		LoadObjectsTest(Objects);
+	}
+	else
+	{
+		LoadObject(Objects, AssetString);
+	}
+
+	return Objects;
+}
+
 static FName GenerateDroppedPackageName(FName Name, int32 NewNumber = INDEX_NONE)
 {
 	if (NewNumber == INDEX_NONE)
@@ -236,73 +337,7 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	using namespace PlainProps;
 	using namespace PlainProps::UE;
 
-	TArray<UObject*> Objects;
-	if (int32 LoadIdx = Params.Find("-load="); LoadIdx != INDEX_NONE)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(LoadAssets);
-		// E.g.
-		// -load=/BRRoot/BRRoot.BRRoot,/Game/Maps/FrontEnd
-		// -load=maps
-		// -load=all
-
-		const TCHAR* It = &Params[LoadIdx + 6];
-		FStringView AssetString(It, FAsciiSet::FindFirstOrEnd(It, FAsciiSet(" ")) - It);
-		UE_LOGFMT(LogPlainPropsEngine, Display, "Loading {AssetString}...", AssetString);
-
-		const bool bLoadMaps = AssetString == TEXT("maps");
-		if (bLoadMaps || AssetString == TEXT("all"))
-		{
-			UE_LOGFMT(LogPlainPropsEngine, Display, "Loading asset registry...");
-			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
-			AssetRegistryModule.Get().SearchAllAssets(true);
-
-			TArray<FAssetData> Assets;
-
-			if (bLoadMaps)
-			{
-				// find all .umaps in asset registry
-				UE_LOGFMT(LogPlainPropsEngine, Display, "Gathering all maps...");
-				AssetRegistryModule.Get().GetAssetsByClass(FTopLevelAssetPath("/Script/Engine", "World"), /* out */ Assets, true);
-				UE_LOGFMT(LogPlainPropsEngine, Display, "Loading all {Assets} maps...", Assets.Num());
-			}
-			else
-			{
-				// find all .uassets and .umaps in asset registry
-				UE_LOGFMT(LogPlainPropsEngine, Display, "Gathering all assets...");
-				AssetRegistryModule.Get().GetAllAssets(Assets, true);
-				UE_LOGFMT(LogPlainPropsEngine, Display, "Loading all {Assets} assets...", Assets.Num());
-			}
-
-			for (FAssetData& Map : Assets)
-			{
-				FSoftObjectPath AssetPath = Map.GetSoftObjectPath();
-				AssetPath.LoadAsync({});
-			}
-		}
-		else if (AssetString == TEXT("test"))
-		{
-			Objects.Append(CreateTestAssets());
-		}
-		else
-		{
-			int32 CommaIndex;
-			while (AssetString.FindChar(',', CommaIndex))
-			{
-				FSoftObjectPath AssetPath(AssetString.Left(CommaIndex)); 
-				UObject* Object = AssetPath.TryLoad();
-				checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(AssetString.Left(CommaIndex)));
-				Objects.Add(Object);
-				AssetString.RightChopInline(CommaIndex + 1);
-			}
-
-			FSoftObjectPath AssetPath(AssetString);
-			UObject* Object = AssetPath.TryLoad();
-			checkf(Object, TEXT("Failed to load %s (%s)"), *AssetPath.ToString(), *FString(AssetString));
-			Objects.Add(Object);
-		}
-	}
-
-	FlushAsyncOperations(TEXT("InitialFlush"));
+	TArray<UObject*> Objects = LoadObjects(Params);
 
 	UE_LOGFMT(LogPlainPropsEngine, Display, "Init worlds ...");
 	InitWorlds();
