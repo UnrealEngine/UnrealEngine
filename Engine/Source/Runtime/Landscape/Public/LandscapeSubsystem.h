@@ -128,6 +128,10 @@ public:
 
 	void OnLevelRemovedFromWorld(ULevel* InLevel, UWorld* InWorld);
 
+#if UE_ENABLE_DEBUG_DRAWING
+	bool AnyViewShowCollisions() const { return bAnyViewShowCollisions; }  //! Returns true if any view has view collisions enabled.
+#endif // UE_ENABLE_DEBUG_DRAWING
+
 #if WITH_EDITOR
 	LANDSCAPE_API void BuildAll(UE::Landscape::EBuildFlags InBuildFlags);
 
@@ -177,7 +181,6 @@ public:
 		return OnLandscapeProxyMaterialChangedDelegate;
 	}
 
-	bool AnyViewShowCollisions() const { return bAnyViewShowCollisions; }  //! Returns true if any view has view collisions enabled.
 	FDateTime GetAppCurrentDateTime();
 
 	TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> CreateTrackedNaniteBuildState(ALandscapeProxy* LandscapeProxy, int32 InLODToExport, const TArray<ULandscapeComponent*>& InComponentsToExport);
@@ -275,6 +278,8 @@ private:
 	FLandscapeTextureStreamingManager* TextureStreamingManager = nullptr;
 	FLandscapeGrassMapsBuilder* GrassMapsBuilder = nullptr;
 
+	int32 LastVisualTickFrameNumber = -1;
+
 #if WITH_EDITORONLY_DATA
 	mutable FOnHeightmapStreamedDelegate OnHeightmapStreamedDelegate;
 	mutable FOnLandscapeProxyComponentDataChanged OnLandscapeProxyComponentDataChangedDelegate;
@@ -282,9 +287,7 @@ private:
 
 	class FLandscapePhysicalMaterialBuilder* PhysicalMaterialBuilder = nullptr;
 	FLandscapeNotificationManager* NotificationManager = nullptr;
-	bool bAnyViewShowCollisions = false;
 	FDateTime AppCurrentDateTime; // Represents FDateTime::Now(), at the beginning of the frame (useful to get a human-readable date/time that is fixed during the frame)
-	int32 LastTickFrameNumber = -1;
 
 	// A list of graph events that track the status of 
 	TArray<FGraphEventRef> NaniteFinalizeBuildEvents;
@@ -296,5 +299,9 @@ private:
 
 #endif // WITH_EDITORONLY_DATA
 	
+#if UE_ENABLE_DEBUG_DRAWING
+	bool bAnyViewShowCollisions = false;
+#endif // UE_ENABLE_DEBUG_DRAWING
+
 	FDelegateHandle OnScalabilityChangedHandle;
 };
