@@ -58,6 +58,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	bool bGenerateNaniteMeshes = true;
 
+	/** Whether to remove hidden body geometry according to the hidden face maps of the clothing items */
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	bool bApplyHiddenFaceMaps = true;
+
 	/**
 	 * The skeleton to bind all meshes to.
 	 *
