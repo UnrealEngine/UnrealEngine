@@ -26,6 +26,12 @@
 #include "MovieSceneAnimInertialDeadBlendTransitionSection.h"
 #include "RootMotionTargetDecorationEditor.h"
 #include "RootMotionSettingsDecorationEditor.h"
+#include "MovieSceneMirroringDecoration.h"
+#include "Animation/MirrorDataTable.h"
+#include "PropertyCustomizationHelpers.h"
+#include "ScopedTransaction.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "Widgets/Layout/SBox.h"
 #include "Channels/BuiltInChannelEditors.h"
 #include "MVVM/AnimationMixerTrackModel.h"
 #include "Systems/MovieSceneAnimMixerSystem.h"
@@ -202,6 +208,68 @@ namespace UE::MovieScene
 		return FTransform::Identity;
 	}
 
+	// Decoration editor for UMovieSceneMirroringDecoration. Provides an icon and an
+	// asset picker dropdown in the outliner for selecting the MirrorDataTable.
+	class FMirroringDecorationEditor : public ISequencerDecorationEditor
+	{
+	public:
+		virtual UClass* GetDecorationClass() const override { return UMovieSceneMirroringDecoration::StaticClass(); }
+
+		virtual const FSlateBrush* GetIconBrush() const override
+		{
+			return FAppStyle::GetBrush("ClassIcon.MirrorDataTable");
+		}
+
+		virtual FSlateIcon GetMenuIcon() const override
+		{
+			return FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.MirrorDataTable");
+		}
+
+		virtual TSharedPtr<SWidget> CreateOutlinerWidget(UObject& Decoration, TWeakPtr<ISequencer> Sequencer) override
+		{
+			UMovieSceneMirroringDecoration* MirrorDecoration = Cast<UMovieSceneMirroringDecoration>(&Decoration);
+			if (!MirrorDecoration)
+			{
+				return nullptr;
+			}
+
+			TWeakObjectPtr<UMovieSceneMirroringDecoration> WeakDecoration(MirrorDecoration);
+			return SNew(SBox)
+				.MinDesiredWidth(100.0f)
+				.MaxDesiredWidth(200.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SObjectPropertyEntryBox)
+						.AllowedClass(UMirrorDataTable::StaticClass())
+						.ObjectPath_Lambda([WeakDecoration]()
+						{
+							if (UMovieSceneMirroringDecoration* Dec = WeakDecoration.Get())
+							{
+								return Dec->MirrorDataTable ? Dec->MirrorDataTable->GetPathName() : FString();
+							}
+							return FString();
+						})
+						.OnObjectChanged_Lambda([WeakDecoration, Sequencer](const FAssetData& AssetData)
+						{
+							UMovieSceneMirroringDecoration* Dec = WeakDecoration.Get();
+							if (!Dec)
+							{
+								return;
+							}
+							FScopedTransaction Transaction(NSLOCTEXT("MirroringDecoration", "SetMirrorTable", "Set Mirror Data Table"));
+							Dec->Modify();
+							Dec->MirrorDataTable = Cast<UMirrorDataTable>(AssetData.GetAsset());
+							if (TSharedPtr<ISequencer> PinnedSequencer = Sequencer.Pin())
+							{
+								PinnedSequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+							}
+						})
+						.DisplayBrowse(false)
+						.DisplayThumbnail(false)
+				];
+		}
+	};
+
 	FLazyName SequencerModuleName("Sequencer");
 
 	void FMovieSceneAnimMixerEditorModule::StartupModule()
@@ -273,6 +341,9 @@ namespace UE::MovieScene
 		LayerWeightDecorationEditor = MakeUnique<UE::Sequencer::FLayerWeightDecorationEditor>();
 		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), LayerWeightDecorationEditor.Get());
 
+		MirroringDecorationEditor = MakeUnique<FMirroringDecorationEditor>();
+		IModularFeatures::Get().RegisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), MirroringDecorationEditor.Get());
+
 		// Register decoration menu providers
 		MaskDecorationMenuProvider = MakeUnique<FMaskDecorationMenuProvider>();
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneDecorationMenuProvider::GetModularFeatureName(), MaskDecorationMenuProvider.Get());
@@ -303,6 +374,10 @@ namespace UE::MovieScene
 		if (LayerWeightDecorationEditor)
 		{
 			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), LayerWeightDecorationEditor.Get());
+		}
+		if (MirroringDecorationEditor)
+		{
+			IModularFeatures::Get().UnregisterModularFeature(ISequencerDecorationEditor::GetModularFeatureName(), MirroringDecorationEditor.Get());
 		}
 
 		// Unregister decoration menu providers

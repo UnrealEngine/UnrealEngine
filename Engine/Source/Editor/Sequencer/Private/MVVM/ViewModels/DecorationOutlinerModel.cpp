@@ -453,6 +453,22 @@ TSharedPtr<SWidget> FDecorationOutlinerModel::CreateOutlinerViewForColumn(const 
 				InParams.Editor
 			);
 	}
+	if (InColumnName == FCommonOutlinerNames::Edit)
+	{
+		if (UObject* Decoration = WeakDecoration.Get())
+		{
+			if (ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass()))
+			{
+				TSharedPtr<FSequenceModel> SequenceModel = FindAncestorOfType<FSequenceModel>();
+				TWeakPtr<ISequencer> Sequencer = SequenceModel ? SequenceModel->GetSequencer() : nullptr;
+				TSharedPtr<SWidget> Widget = DecorationEditor->CreateOutlinerWidget(*Decoration, Sequencer);
+				if (Widget)
+				{
+					return Widget;
+				}
+			}
+		}
+	}
 	if (TrackEditor)
 	{
 		const FBuildColumnWidgetParams Params(SharedThis(this), InParams);
