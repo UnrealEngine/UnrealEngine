@@ -34,7 +34,7 @@ void UWaveformTransformationBase::PostEditChangeProperty(FPropertyChangedEvent& 
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	constexpr bool bMarkFileDirty = true;
+	const bool bMarkFileDirty = (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive);
 	OnTransformationChanged.ExecuteIfBound(bMarkFileDirty);
 }
 
