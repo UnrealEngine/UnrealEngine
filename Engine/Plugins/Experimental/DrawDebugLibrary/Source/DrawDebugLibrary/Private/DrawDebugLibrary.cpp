@@ -2463,6 +2463,36 @@ void UDrawDebugLibrary::DrawDebugPoseFromArrayViews(const FDebugDrawer& Drawer, 
 	}
 }
 
+void UDrawDebugLibrary::DrawDebugCurvesFromSkeletalMeshComponent(
+	const FDebugDrawer& Drawer,
+	const USkeletalMeshComponent* SkeletalMeshComponent,
+	const FVector& Location,
+	const FRotator& Rotation,
+	const FDrawDebugLineStyle& LineStyle,
+	const bool bDepthTest,
+	const FDrawDebugStringSettings& Settings)
+{
+	if (!SkeletalMeshComponent) { return; }
+
+	const FBlendedHeapCurve& Curves = SkeletalMeshComponent->GetAnimCurves();
+
+	FString CurveString;
+
+	Curves.ForEachElement([&CurveString](const UE::Anim::FCurveElement& InCurveElement)
+	{
+		CurveString = CurveString + FString::Printf(TEXT("%s: % 6.3f\n"), *InCurveElement.Name.ToString(), InCurveElement.Value);
+	});
+
+	DrawDebugStringView(
+		Drawer,
+		CurveString,
+		Location,
+		Rotation,
+		LineStyle,
+		bDepthTest,
+		Settings);
+}
+
 void UDrawDebugLibrary::DrawDebugStaticMeshBoundingBox(const FDebugDrawer& Drawer, const UStaticMesh* StaticMesh, const FVector& Location, const FRotator& Rotation, const FDrawDebugLineStyle& LineStyle, const bool bDepthTest)
 {
 	if (StaticMesh)
