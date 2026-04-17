@@ -347,6 +347,10 @@ EShaderCodeResourceBindingType ParseShaderResourceBindingType(const TCHAR* Shade
 	{
 		BindingType = bIsRWResource ? EShaderCodeResourceBindingType::RWTexture2DArray : EShaderCodeResourceBindingType::Texture2DArray;
 	}
+	else if (ShaderTypeLength == 18 && FCString::Strncmp(ComparedShaderType, TEXT("Texture2DMultiView"), ShaderTypeLength) == 0)
+	{
+		BindingType = bIsRWResource ? EShaderCodeResourceBindingType::RWTexture2DMultiView : EShaderCodeResourceBindingType::Texture2DMultiView;
+	}
 	else if (!bIsRWResource && ShaderTypeLength == 11 && FCString::Strncmp(ComparedShaderType, TEXT("Texture2DMS"), ShaderTypeLength) == 0)
 	{
 		BindingType = EShaderCodeResourceBindingType::Texture2DMS;
@@ -734,6 +738,7 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 				else if (
 					BindingType == EShaderCodeResourceBindingType::Texture2D ||
 					BindingType == EShaderCodeResourceBindingType::Texture2DArray ||
+					BindingType == EShaderCodeResourceBindingType::Texture2DMultiView ||
 					BindingType == EShaderCodeResourceBindingType::Texture2DMS ||
 					BindingType == EShaderCodeResourceBindingType::Texture3D ||
 					BindingType == EShaderCodeResourceBindingType::TextureCube ||
@@ -771,6 +776,7 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 				else if (
 					BindingType == EShaderCodeResourceBindingType::RWTexture2D ||
 					BindingType == EShaderCodeResourceBindingType::RWTexture2DArray ||
+					BindingType == EShaderCodeResourceBindingType::RWTexture2DMultiView ||
 					BindingType == EShaderCodeResourceBindingType::RWTexture3D ||
 					BindingType == EShaderCodeResourceBindingType::RWTextureCube ||
 					BindingType == EShaderCodeResourceBindingType::RWTextureMetadata ||

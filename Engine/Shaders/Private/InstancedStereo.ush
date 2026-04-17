@@ -14,6 +14,15 @@
 // see GenerateInstancedStereoCode()
 #include "/Engine/Generated/GeneratedInstancedStereo.ush"
 
+// Define Texture2DMultiView if it hasn't already been defined in an automatically generated uniform buffer header
+#ifndef Texture2DMultiView
+	#if MOBILE_MULTI_VIEW
+	#define Texture2DMultiView Texture2DArray
+	#else
+	#define Texture2DMultiView Texture2D
+	#endif
+#endif
+
 void FinalizeViewState(inout ViewState InOutView)
 {
 	InOutView.WorldToClip = MakeDFInverseMatrix(InOutView.ViewOriginHigh, InOutView.RelativeWorldToClip);

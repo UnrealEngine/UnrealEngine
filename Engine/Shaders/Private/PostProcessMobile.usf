@@ -9,13 +9,7 @@
 #include "PostprocessHistogramCommon.ush"
 #include "ScreenPass.ush"
 
-#if MOBILE_MULTI_VIEW
-#define MultiViewTexture2D Texture2DArray<float4>
-#else
-#define MultiViewTexture2D Texture2D<float4>
-#endif
-
-MultiViewTexture2D SceneColorTexture;
+Texture2DMultiView SceneColorTexture;
 SamplerState SceneColorSampler;
 
 Texture2D LastFrameSceneColorTexture;
@@ -33,13 +27,13 @@ SamplerState DofDownSampler;
 Texture2D DofBlurTexture;
 SamplerState DofBlurSampler;
 
-MultiViewTexture2D BloomDownSourceTexture;
+Texture2DMultiView BloomDownSourceTexture;
 SamplerState BloomDownSourceSampler;
 
-MultiViewTexture2D BloomUpSourceATexture;
+Texture2DMultiView BloomUpSourceATexture;
 SamplerState BloomUpSourceASampler;
 
-MultiViewTexture2D BloomUpSourceBTexture;
+Texture2DMultiView BloomUpSourceBTexture;
 SamplerState BloomUpSourceBSampler;
 
 Texture2D SunAlphaTexture;
@@ -48,10 +42,10 @@ SamplerState SunAlphaSampler;
 Texture2D SunBlurTexture;
 SamplerState SunBlurSampler;
 
-MultiViewTexture2D BloomSetup_BloomTexture;
+Texture2DMultiView BloomSetup_BloomTexture;
 SamplerState BloomSetup_BloomSampler;
 
-MultiViewTexture2D BloomUpTexture;
+Texture2DMultiView BloomUpTexture;
 SamplerState BloomUpSampler;
 
 Texture2D SunMergeTexture;
@@ -138,7 +132,7 @@ half2 SunConstDepthMaskScaleBias()
 	return half2(Scale,-DepthMin * Scale);
 }
 
-half4 SampleMultiViewTexture(MultiViewTexture2D Texture, SamplerState Sampler, float2 SceneUV, float ArrayIndex)
+half4 SampleMultiViewTexture(Texture2DMultiView Texture, SamplerState Sampler, float2 SceneUV, float ArrayIndex)
 {
 #if MOBILE_MULTI_VIEW
 	return Texture.Sample(Sampler, float3(SceneUV.xy,ArrayIndex));
