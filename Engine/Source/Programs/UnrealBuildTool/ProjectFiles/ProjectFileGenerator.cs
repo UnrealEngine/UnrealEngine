@@ -1529,6 +1529,7 @@ namespace UnrealBuildTool
 				// the targets so that we can extra the compiler defines, include paths, etc.
 				if (!GenerateIntelliSenseData(Arguments, IntelliSenseTargetFiles, Logger))
 				{
+					Logger.LogError("Generating IntelliSense data for {ProjectName} failed, please see above for additional details.", PrimaryProjectName);
 					bSuccess = false;
 				}
 
@@ -2660,7 +2661,7 @@ namespace UnrealBuildTool
 						}
 						catch (Exception Ex)
 						{
-							Logger.LogWarning("Exception while creating build target for {Target}: {Ex}", CurTarget.Name, Ex.ToString());
+							Logger.LogError("Exception while creating build target for {Target}: {Ex}", CurTarget.Name, Ex.ToString());
 							success = false;
 						}
 						
