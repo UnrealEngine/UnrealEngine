@@ -6,7 +6,7 @@
 #include "UnrealWidget.h"
 
 FMutableMeshViewportClient::FMutableMeshViewportClient(const TSharedRef<FAdvancedPreviewScene>& InPreviewScene)
-: FEditorViewportClient(&GLevelEditorModeTools(), &InPreviewScene.Get())
+	: FEditorViewportClient(nullptr, &InPreviewScene.Get())
 {
 	// Remove the initial gizmo
 	Widget->SetDefaultVisibility(false);

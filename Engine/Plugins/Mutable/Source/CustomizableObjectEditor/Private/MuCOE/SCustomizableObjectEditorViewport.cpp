@@ -61,7 +61,13 @@ void SCustomizableObjectEditorViewport::Construct(const FArguments& InArgs,
 
 TSharedRef<FEditorViewportClient> SCustomizableObjectEditorViewport::MakeEditorViewportClient()
 {
-	LevelViewportClient = MakeShareable(new FCustomizableObjectEditorViewportClient(TabBodyPtr.Pin()->WeakEditor, PreviewScenePtr.Pin().Get(), SharedThis(this)));
+	FEditorModeTools* ModeTools = nullptr;
+	if (TSharedPtr<ICustomizableObjectInstanceEditor> Editor = TabBodyPtr.Pin()->WeakEditor.Pin())
+	{
+		ModeTools = Editor->GetEditorModeTools();
+	}
+
+	LevelViewportClient = MakeShareable(new FCustomizableObjectEditorViewportClient(TabBodyPtr.Pin()->WeakEditor, ModeTools, PreviewScenePtr.Pin().Get(), SharedThis(this)));
 
 	LevelViewportClient->ViewportType = LVT_Perspective;
 	LevelViewportClient->bSetListenerPosition = false;

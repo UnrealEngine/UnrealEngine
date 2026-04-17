@@ -264,6 +264,10 @@ void FCustomizableObjectInstanceEditor::InitCustomizableObjectInstanceEditor( co
 	
 	TextureAnalyzer = SNew(SCustomizableObjecEditorTextureAnalyzer).CustomizableObjectInstanceEditor(this).CustomizableObjectEditor(nullptr);
 
+	// Create EditorModeManager before viewport construction so viewport clients
+	// receive the editor's ModeTools instead of creating their own.
+	CreateEditorModeManager();
+
 	Viewport = SNew(SCustomizableObjectEditorViewportTabBody)
 		.CustomizableObjectEditor(SharedThis(this));
 	
@@ -521,6 +525,10 @@ FLinearColor FCustomizableObjectInstanceEditor::GetWorldCentricTabColorScale() c
 	return FLinearColor( 0.3f, 0.2f, 0.5f, 0.5f );
 }
 
+FEditorModeTools* FCustomizableObjectInstanceEditor::GetEditorModeTools()
+{
+	return EditorModeManager.IsValid() ? EditorModeManager.Get() : nullptr;
+}
 
 void FCustomizableObjectInstanceEditor::RefreshTool()
 {
