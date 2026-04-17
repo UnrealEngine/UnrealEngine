@@ -860,17 +860,36 @@ void FPCGComponentVisualizer::EndEditing()
 	ActiveKeyBindings.Empty();
 	ClearActiveSelection();
 
-	// Clear only transient manual editing flags, preserve persistent bMarkedForManualEditing
-	if (ActiveEditingNode.IsValid())
+	// Clear transient manual editing flags on all nodes via the graph..
+	bool bAnyFlagCleared = false;
+	if (const UPCGComponent* Component = LastPCGComponent.Get())
 	{
-		if (UPCGSettingsInterface* Settings = ActiveEditingNode->GetSettingsInterface())
+		if (const UPCGGraph* PCGGraph = Component->GetGraph())
 		{
-			Settings->bTemporaryManualEditingEnabled = false;
+			for (UPCGNode* Node : PCGGraph->GetNodes())
+			{
+				if (UPCGSettingsInterface* Settings = Node ? Node->GetSettingsInterface() : nullptr)
+				{
+					if (Settings->bTemporaryManualEditingEnabled)
+					{
+						Settings->bTemporaryManualEditingEnabled = false;
+						Node->OnNodeChangedDelegate.Broadcast(Node, EPCGChangeType::Cosmetic);
+						bAnyFlagCleared = true;
+					}
+				}
+			}
 		}
-
-		// Broadcast through the PCGNode to trigger a full node reconstruct. The editor graph node is not available here.
-		ActiveEditingNode->OnNodeChangedDelegate.Broadcast(ActiveEditingNode.Get(), EPCGChangeType::Cosmetic);
 	}
+
+	// Only notify the panel manager if temp nodes were actually cleared. Avoid disrupting the panel's active node state during normal editing.
+	if (bAnyFlagCleared)
+	{
+		if (FPCGEditorModule* EditorModule = FModuleManager::GetModulePtr<FPCGEditorModule>("PCGEditor"))
+		{
+			EditorModule->UpdateManualEditPanelVisibility();
+		}
+	}
+
 	ActiveEditingNode.Reset();
 	CachedDeltaContext.Reset();
 
