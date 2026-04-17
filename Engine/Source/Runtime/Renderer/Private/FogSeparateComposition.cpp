@@ -147,9 +147,10 @@ class FSSSUpsampleSceneColorCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(int32, SrcMipLevel)
 		SHADER_PARAMETER(float, UpsampleBlurFactor)
-		SHADER_PARAMETER(FIntPoint, SrcMipResolution)
-		SHADER_PARAMETER(FIntPoint, DstMipResolution)
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTexture)
+		SHADER_PARAMETER(FIntPoint, SourceTextureToFilterMipResolution)
+		SHADER_PARAMETER(FVector2f, SourceTextureToFilterMipResolutionInv)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTextureToFilter)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTextureToAdd)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SourceSampler)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutTextureMipColor)
 	END_SHADER_PARAMETER_STRUCT()
@@ -170,7 +171,7 @@ IMPLEMENT_GLOBAL_SHADER(FSSSUpsampleSceneColorCS, "/Engine/Private/FogSeparateCo
 static void AddUpsampleSceneColorPass(FRDGBuilder& GraphBuilder, FSSSUpsampleSceneColorCS::FParameters* PassParameters)
 {
 	FIntVector NumGroups = FIntVector::DivideAndRoundUp(
-		FIntVector(PassParameters->DstMipResolution.X, PassParameters->DstMipResolution.Y, 1),
+		FIntVector(PassParameters->SourceTextureToFilterMipResolution.X, PassParameters->SourceTextureToFilterMipResolution.Y, 1),
 		FIntVector(FSSSUpsampleSceneColorCS::ThreadGroupSize, FSSSUpsampleSceneColorCS::ThreadGroupSize, 1));
 
 	FSSSUpsampleSceneColorCS::FPermutationDomain PermutationVector;
@@ -185,7 +186,7 @@ static void AddUpsampleSceneColorPass(FRDGBuilder& GraphBuilder, FSSSUpsampleSce
 //////////////////////////////////////////////////////////////////////////
 
 
-void GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMipChainParameters& Parameters)
+FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMipChainParameters& Parameters)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "FSSS::GenerateMipChain");
 
@@ -195,6 +196,8 @@ void GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMipChainPara
 	check(MipCount <= 32);
 	FIntPoint MipResolutions[32];
 
+
+	// Generate the mip chain.
 	FIntPoint DstMipResolution = FIntPoint::ZeroValue;
 	FIntPoint SrcMipResolution = FIntPoint(SourceTexture->Desc.GetSize().X, SourceTexture->Desc.GetSize().Y);
 	for (uint32 DstMipLevel = 1; DstMipLevel < MipCount; ++DstMipLevel)
@@ -219,25 +222,48 @@ void GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMipChainPara
 	}
 	MipResolutions[MipCount - 1] = SrcMipResolution;
 
-	for (int32 DstMipLevel = MipCount - 2; DstMipLevel >= 0; --DstMipLevel)
+
+
+	// Create the blur desstination texture.
+	FRDGTextureDesc TextureDesc = SourceTexture->Desc;
+	TextureDesc.Flags |= ETextureCreateFlags::UAV;
+	TextureDesc.ClearValue = FClearValueBinding::None;
+	FRDGTextureRef DestinationTextureWithMipChain = GraphBuilder.CreateTexture(TextureDesc, TEXT("FSSSBlurredMipChain"));
+
+
+
+	// Generate the blured scene texture mips. The first upsampling pass for the lowest mip is only a copy.
+	const int32 LastMipId = MipCount - 1;
+	for (int32 DstMipLevel = LastMipId; DstMipLevel >= 0; --DstMipLevel)
 	{
 		const int32 SrcMipLevel = DstMipLevel + 1;
-		SrcMipResolution = MipResolutions[SrcMipLevel];
-		DstMipResolution = MipResolutions[DstMipLevel];
+		FIntPoint PreviousLevelSourceTextureToAddMipResolution	= MipResolutions[SrcMipLevel];
+		FIntPoint SourceTextureToFilterMipResolution			= MipResolutions[DstMipLevel];
 
-		FSSSUpsampleSceneColorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSSUpsampleSceneColorCS::FParameters>();
+		FSSSUpsampleSceneColorCS::FParameters* PassParameters	= GraphBuilder.AllocParameters<FSSSUpsampleSceneColorCS::FParameters>();
 		PassParameters->SrcMipLevel = SrcMipLevel;
-		PassParameters->SrcMipResolution = SrcMipResolution;
-		PassParameters->DstMipResolution = DstMipResolution;
-		PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
+		PassParameters->SourceTextureToFilterMipResolution = SourceTextureToFilterMipResolution;
+		PassParameters->SourceTextureToFilterMipResolutionInv = FVector2f::One() / FVector2f(SourceTextureToFilterMipResolution);
 		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 
-		PassParameters->SourceTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SourceTexture, SrcMipLevel));
-		PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(SourceTexture, DstMipLevel));
-		AddUpsampleSceneColorPass(GraphBuilder, PassParameters);
+		if(DstMipLevel == LastMipId)
+		{
+			// For the first upsample pass, we cannot add any previous mip.
+			PassParameters->UpsampleBlurFactor = 0.0f;
+			PassParameters->SourceTextureToAdd = GraphBuilder.CreateSRV(GSystemTextures.GetBlackDummy(GraphBuilder));
+		}
+		else
+		{
+			PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
+			PassParameters->SourceTextureToAdd = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(	DestinationTextureWithMipChain,		SrcMipLevel));
+		}
 
-		SrcMipResolution = DstMipResolution;
+		PassParameters->SourceTextureToFilter	= GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(	SourceTexture,						DstMipLevel));
+		PassParameters->OutTextureMipColor		= GraphBuilder.CreateUAV(FRDGTextureUAVDesc(					DestinationTextureWithMipChain,		DstMipLevel));
+		AddUpsampleSceneColorPass(GraphBuilder, PassParameters);
 	}
+
+	return DestinationTextureWithMipChain;
 }
 
 

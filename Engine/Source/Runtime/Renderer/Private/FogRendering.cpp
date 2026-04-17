@@ -874,7 +874,7 @@ void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // F
 				BlurMipChainParameters.TextureWithMipChain = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
 				BlurMipChainParameters.UpsampleBlurFactor = HFog.FSSSBlurControl;
 				// BlurMipChainParameters.BlurMaxExposedLuminance
-				GenerateFSSSBlurMipChain(GraphBuilder, BlurMipChainParameters);
+				FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0 = GenerateFSSSBlurMipChain(GraphBuilder, BlurMipChainParameters);
 			}
 		}
 	}

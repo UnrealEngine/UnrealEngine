@@ -22,7 +22,7 @@ struct FFogSSSBlurMipChainParameters
 	float UpsampleBlurFactor = 0.8f;
 };
 
-void GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMipChainParameters& Parameters);
+FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMipChainParameters& Parameters);
 
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSSSGlobalParameters,)
