@@ -64,8 +64,9 @@ public:
 	UE_API virtual void SetOwnerVisibility(bool bVisible) const override;
 	UE_API virtual FTransform GetWorldTransform() const override;
 	UE_API virtual bool HitTestComponent(const FRay& WorldRay, FHitResult& OutHit) const override;
-	
-	
+
+	const TArray<TWeakObjectPtr<MeshPartition::UMeshProviderModifier>>& GetBaseSections() const { return BaseSections; }
+
 private:
 	Geometry::FDynamicMesh3 BuildMergedMesh();
 	void SplitMeshesToSections(const Geometry::FDynamicMesh3& InMesh);

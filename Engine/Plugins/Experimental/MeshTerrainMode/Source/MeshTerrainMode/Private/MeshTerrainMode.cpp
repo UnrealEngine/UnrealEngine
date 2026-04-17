@@ -28,6 +28,8 @@
 #include "Scene/LevelObjectsObserver.h"
 #include "UnrealEdGlobals.h" // GUnrealEd
 #include "Algo/RemoveIf.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Framework/Notifications/NotificationManager.h"
 
 #include "Features/IModularFeatures.h"
 #include "MeshTerrainModeToolExtensions.h"
@@ -156,6 +158,10 @@
 #include "MeshPartitionMultiSectionToolTarget.h"
 #include "MeshPartitionSectionToolTarget.h"
 #include "MeshPartitionToolTarget.h"
+#include "Modifiers/MeshPartitionMeshProvider.h"
+#include "MeshPartitionMultiSectionToolTarget.h"
+#include "MeshPartitionSectionToolTarget.h"
+#include "MeshPartitionToolTarget.h"
 
 #include "MeshPartitionConvertTool.h"
 #include "MeshPartitionCreateMeshTool.h"
@@ -167,6 +173,9 @@
 #include "MeshPartitionPlaceModifierTool.h"
 #include "MeshPartitionSplitTool.h"
 #include "MeshPartitionStitchTool.h"
+#include "Modifiers/MeshPartitionEditableModifierBase.h"
+#include "SingleSelectionTool.h"
+#include "Submodes/Submode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshTerrainMode)
 
@@ -742,7 +751,7 @@ void UMeshTerrainMode::Enter()
 			ToolIdentifier,
 			SculptBrushToolBuilder,
 			// ExecuteAction
-			[ToolIdentifier, BrushID](UInteractiveToolManager* ToolManager, EToolSide ToolSide)
+			[this, ToolIdentifier, BrushID](UInteractiveToolManager* ToolManager, EToolSide ToolSide)
 			{
 				if (ToolManager)
 				{
@@ -751,6 +760,7 @@ void UMeshTerrainMode::Enter()
 					{
 						ToolManager->SelectActiveToolType(EToolSide::Left, ToolIdentifier);
 						BrushTool->SetActiveBrushType(BrushID);
+						LastToolIdentifier = ToolIdentifier;
 						return true;
 					}
 				}
@@ -1735,6 +1745,11 @@ void UMeshTerrainMode::Exit()
 	// re-enable HitProxy rendering
 	GetInteractiveToolsContext()->SetEnableRenderingDuringHitProxyPass(true);
 
+	// Clear last-tool state so we don't hold stale references across mode re-entry.
+	LastTargetComponents.Empty();
+	LastToolIdentifier.Empty();
+	LastSubmodeName = NAME_None;
+
 	// Call base Exit method to ensure proper cleanup
 	UEdMode::Exit();
 }
@@ -2245,6 +2260,73 @@ void UMeshTerrainMode::OnToolStarted(UInteractiveToolManager* Manager, UInteract
 		                                            GetToolName(*Tool));
 	}
 
+	// Track the last target+tool for the relaunch hotkey.
+	// We check the tool's actual target rather than the editor selection to ensure
+	// the tool is genuinely operating on the target.
+	if (USingleSelectionTool* const SingleSelectionTool = Cast<USingleSelectionTool>(Tool))
+	{
+		UToolTarget* const Target = SingleSelectionTool->GetTarget();
+
+		// Helper to record state common to all target types.
+		const auto RecordLastTool = [this, Manager](TArray<TWeakObjectPtr<USceneComponent>>&& Components)
+		{
+			LastTargetComponents = MoveTemp(Components);
+			LastToolIdentifier = Manager->GetActiveToolName(EToolSide::Mouse);
+			if (const FMeshTerrainModeToolkit* const ModeToolkit = static_cast<FMeshTerrainModeToolkit*>(Toolkit.Get()))
+			{
+				LastSubmodeName = ModeToolkit->ActiveSubmode ? ModeToolkit->ActiveSubmode->GetName() : NAME_None;
+			}
+		};
+
+		if (const UE::MeshPartition::UModifierToolTarget* const ModifierTarget =
+				Cast<UE::MeshPartition::UModifierToolTarget>(Target))
+		{
+			UE::MeshPartition::UEditableModifierBase* const Modifier =
+				Cast<UE::MeshPartition::UEditableModifierBase>(ModifierTarget->GetOwnerSceneComponent());
+			if (Modifier)
+			{
+				RecordLastTool({ Modifier });
+			}
+		}
+		else if (const UE::MeshPartition::UMultiSectionToolTarget* const MultiTarget =
+					 Cast<UE::MeshPartition::UMultiSectionToolTarget>(Target))
+		{
+			TArray<TWeakObjectPtr<USceneComponent>> Components;
+			for (const TWeakObjectPtr<UE::MeshPartition::UMeshProviderModifier>& Section : MultiTarget->GetBaseSections())
+			{
+				if (Section.IsValid())
+				{
+					Components.Add(Section.Get());
+				}
+			}
+			if (!Components.IsEmpty())
+			{
+				RecordLastTool(MoveTemp(Components));
+			}
+		}
+		else if (const UE::MeshPartition::USectionToolTarget* const SectionTarget =
+					 Cast<UE::MeshPartition::USectionToolTarget>(Target))
+		{
+			if (USceneComponent* const OwnerComponent = Cast<USceneComponent>(SectionTarget->GetOwnerComponent()))
+			{
+				UE::MeshPartition::UMeshProviderModifier* const BaseSection =
+					Cast<UE::MeshPartition::UMeshProviderModifier>(OwnerComponent->GetAttachParent());
+				if (BaseSection)
+				{
+					RecordLastTool({ BaseSection });
+				}
+			}
+		}
+		else if (const UE::MeshPartition::UMeshPartitionToolTarget* const PartitionTarget =
+					 Cast<UE::MeshPartition::UMeshPartitionToolTarget>(Target))
+		{
+			if (USceneComponent* const EditorComponent = PartitionTarget->GetOwnerSceneComponent())
+			{
+				RecordLastTool({ EditorComponent });
+			}
+		}
+	}
+
 	UContextObjectStore* ContextStore = GetInteractiveToolsContext()->ToolManager->GetContextObjectStore();
 	UToolsContextCursorAPI* ToolsContextCursorAPI = ContextStore->FindContext<UToolsContextCursorAPI>();
 	if (ToolsContextCursorAPI)
@@ -2339,6 +2421,15 @@ void UMeshTerrainMode::BindCommands()
 		FGetActionCheckState(),
 		FIsActionButtonVisible(),
 		EUIActionRepeatMode::RepeatDisabled);
+
+	// Relaunch last tool. Hotkey is unbound by default - this is an advanced workflow
+	// and users can assign their preferred binding through Editor Preferences.
+	CommandList->MapAction(
+		ToolManagerCommands.RelaunchLastTool,
+		FExecuteAction::CreateLambda([this]() { ExecuteRelaunchLastTool(); }),
+		FCanExecuteAction::CreateLambda([this]() {
+			return !LastTargetComponents.IsEmpty() && !LastToolIdentifier.IsEmpty();
+		}));
 }
 
 
@@ -2383,6 +2474,115 @@ void UMeshTerrainMode::CancelActiveToolActionOrTool()
 
 	const EToolShutdownType ShutdownType = GetInteractiveToolsContext()->CanCancelActiveTool() ? EToolShutdownType::Cancel : EToolShutdownType::Completed;
 	GetInteractiveToolsContext()->EndTool(ShutdownType);
+}
+
+void UMeshTerrainMode::ExecuteRelaunchLastTool()
+{
+	if (LastTargetComponents.IsEmpty() || LastToolIdentifier.IsEmpty())
+	{
+		return;
+	}
+
+	UEditorInteractiveToolsContext* const ToolsContext = GetInteractiveToolsContext();
+	if (!ToolsContext || !ToolsContext->ToolManager)
+	{
+		return;
+	}
+
+	// Don't interrupt an active tool - the user should accept/cancel it first.
+	if (ToolsContext->ToolManager->HasAnyActiveTool())
+	{
+		FNotificationInfo NotifyInfo(LOCTEXT("RelaunchToolBusy", "Accept or cancel the current tool before relaunching"));
+		FSlateNotificationManager::Get().AddNotification(NotifyInfo);
+		return;
+	}
+
+	// Don't start tools during undo/redo, PIE/SIE, or while the user is mid-drag.
+	if (GIsTransacting || !ShouldToolStartBeAllowed(LastToolIdentifier))
+	{
+		return;
+	}
+	if (ToolsContext->InputRouter && ToolsContext->InputRouter->HasActiveMouseCapture())
+	{
+		return;
+	}
+
+	// Prune dead weak pointers.
+	LastTargetComponents.RemoveAll([](const TWeakObjectPtr<USceneComponent>& Ptr) { return !Ptr.IsValid(); });
+	if (LastTargetComponents.IsEmpty())
+	{
+		FNotificationInfo NotifyInfo(LOCTEXT("RelaunchToolTargetsGone", "Last target(s) no longer exist"));
+		FSlateNotificationManager::Get().AddNotification(NotifyInfo);
+		LastToolIdentifier.Empty();
+		LastSubmodeName = NAME_None;
+		return;
+	}
+
+	// If the single target is an editable modifier, check that it still supports tool editing.
+	if (LastTargetComponents.Num() == 1)
+	{
+		if (UE::MeshPartition::UEditableModifierBase* const Modifier =
+				Cast<UE::MeshPartition::UEditableModifierBase>(LastTargetComponents[0].Get()))
+		{
+			if (!Modifier->SupportsToolEditing())
+			{
+				FNotificationInfo NotifyInfo(LOCTEXT("RelaunchToolNotEditable", "Last modifier no longer supports tool editing"));
+				FSlateNotificationManager::Get().AddNotification(NotifyInfo);
+				return;
+			}
+		}
+	}
+
+	// Verify all targets are still part of valid actors in the world.
+	for (const TWeakObjectPtr<USceneComponent>& ComponentPtr : LastTargetComponents)
+	{
+		const AActor* const OwnerActor = ComponentPtr->GetOwner();
+		if (!OwnerActor || OwnerActor->GetWorld() != GetWorld())
+		{
+			FNotificationInfo NotifyInfo(LOCTEXT("RelaunchToolInvalidOwner", "Last target is no longer in the current level"));
+			FSlateNotificationManager::Get().AddNotification(NotifyInfo);
+			LastTargetComponents.Empty();
+			LastToolIdentifier.Empty();
+			LastSubmodeName = NAME_None;
+			return;
+		}
+	}
+
+	// Restore the submode that was active when the tool was last used, so that
+	// overlay widgets (e.g. QuickSettings) are configured correctly for the tool.
+	if (!LastSubmodeName.IsNone())
+	{
+		if (FMeshTerrainModeToolkit* const ModeToolkit = static_cast<FMeshTerrainModeToolkit*>(Toolkit.Get()))
+		{
+			const FName ActiveName = ModeToolkit->ActiveSubmode ? ModeToolkit->ActiveSubmode->GetName() : NAME_None;
+			if (ActiveName != LastSubmodeName)
+			{
+				if (const TSharedPtr<UE::MeshTerrain::FSubmode>* const FoundSubmode = ModeToolkit->Submodes.Find(LastSubmodeName))
+				{
+					ModeToolkit->ActivateSubmode(*FoundSubmode);
+				}
+			}
+		}
+	}
+
+	// Select the target component(s) in the editor.
+	GEditor->SelectNone(/*bNoteSelectionChange=*/false, /*bDeselectBSPSurfs=*/true);
+	for (int32 ComponentIndex = 0; ComponentIndex < LastTargetComponents.Num(); ++ComponentIndex)
+	{
+		const bool bNotify = (ComponentIndex == LastTargetComponents.Num() - 1);
+		GEditor->SelectComponent(LastTargetComponents[ComponentIndex].Get(), /*bInSelected=*/true, bNotify);
+	}
+
+	// Start the tool.
+	if (ToolsContext->ToolManager->CanActivateTool(EToolSide::Mouse, LastToolIdentifier))
+	{
+		ToolsContext->StartTool(LastToolIdentifier);
+	}
+	else
+	{
+		FNotificationInfo NotifyInfo(LOCTEXT("RelaunchToolCannotActivate", "Cannot start the last tool on this target"));
+		FSlateNotificationManager::Get().AddNotification(NotifyInfo);
+	}
 }
 
 void UMeshTerrainMode::OnEscapeKey()

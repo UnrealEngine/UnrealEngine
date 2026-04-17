@@ -272,6 +272,8 @@ public:
 	TSharedPtr<FUICommandInfo> BeginAddLatticeModifierTool;
 	TSharedPtr<FUICommandInfo> BeginAddSplineRemeshModifierTool;
 
+	TSharedPtr<FUICommandInfo> RelaunchLastTool;
+
 	// Submodes
 	TSharedPtr<FUICommandInfo> EnterShapesSubmode;
 	TSharedPtr<FUICommandInfo> EnterCreateSubmode;

@@ -191,6 +191,16 @@ protected:
 	// tracking of unlocked stuff
 	static FDelegateHandle GlobalModelingWorldTeardownEventHandle;
 	
+	/** Re-select the last target(s) and restart the last tool. */
+	void ExecuteRelaunchLastTool();
+
+	/** Last-tool state for "Relaunch Last Tool" hotkey.
+	    1 UEditableModifierBase (modifier), N UMeshProviderModifiers (base sections),
+	    or 1 UMeshPartitionEditorComponent (whole mesh partition). */
+	TArray<TWeakObjectPtr<USceneComponent>> LastTargetComponents;
+	FString LastToolIdentifier;
+	FName LastSubmodeName;
+
 private:
 	bool bIsToolActive = false;
 
