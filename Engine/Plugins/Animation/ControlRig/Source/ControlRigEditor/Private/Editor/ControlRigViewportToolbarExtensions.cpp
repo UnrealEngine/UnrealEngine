@@ -307,6 +307,7 @@ void CreateAxisOnSelectionMenu(UToolMenu* AnimationShowFlagsSubmenu, FToolMenuSe
 			FToolMenuExecuteAction::CreateLambda([Settings,Context](const FToolMenuContext& InContext)
 			{
 				Settings->bDisplayAxesOnSelection = !Settings->bDisplayAxesOnSelection;
+				Settings->SaveConfig();
 				UControlRigEditModeSettings::OnSettingsChange.Broadcast(Settings);
 				if (Context)
 				{
@@ -354,6 +355,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName In
 							[Settings, Context]() -> void
 							{
 								Settings->bDisplayHierarchy = !Settings->bDisplayHierarchy;
+								Settings->SaveConfig();
 								UControlRigEditModeSettings::OnSettingsChange.Broadcast(Settings);
 								if (Context)
 								{
@@ -385,6 +387,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName In
 							[Settings, Context]() -> void
 							{
 								Settings->bShowControlsAsOverlay = !Settings->bShowControlsAsOverlay;
+								Settings->SaveConfig();
 								UControlRigEditModeSettings::OnSettingsChange.Broadcast(Settings);
 								if (Context)
 								{
@@ -416,6 +419,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName In
 							[Settings, Context]() -> void
 							{
 								Settings->bHideControlShapes = !Settings->bHideControlShapes;
+								Settings->SaveConfig();
 								UControlRigEditModeSettings::OnSettingsChange.Broadcast(Settings);
 								if (Context)
 								{
@@ -447,6 +451,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName In
 							[Settings, Context]() -> void
 							{
 								Settings->bDisplayNulls = !Settings->bDisplayNulls;
+								Settings->SaveConfig();
 								UControlRigEditModeSettings::OnSettingsChange.Broadcast(Settings);
 								if (Context)
 								{
@@ -478,6 +483,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName In
 							[Settings, Context]() -> void
 							{
 								Settings->bShowAllProxyControls = !Settings->bShowAllProxyControls;
+								Settings->SaveConfig();
 								UControlRigEditModeSettings::OnSettingsChange.Broadcast(Settings);
 								if (Context)
 								{
@@ -509,6 +515,7 @@ void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName In
 							[Settings, Context]() -> void
 							{
 								Settings->bDisplaySockets = !Settings->bDisplaySockets;
+								Settings->SaveConfig();
 								UControlRigEditModeSettings::OnSettingsChange.Broadcast(Settings);
 								if (Context)
 								{

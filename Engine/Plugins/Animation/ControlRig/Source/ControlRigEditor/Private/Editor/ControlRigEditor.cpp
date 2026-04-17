@@ -1032,8 +1032,8 @@ void FControlRigBaseEditor::SetEventQueueImpl(TArray<FName> InEventQueue, bool b
 	{
 		EditMode->RecreateControlShapeActors();
 
-		UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();
-		Settings->bDisplayNulls = IsConstructionModeEnabled();
+		UControlRigEditorSettings* EditorSettings = GetMutableDefault<UControlRigEditorSettings>();
+		EditorSettings->bDisplayNulls = IsConstructionModeEnabled();
 	}
 
 	if (PreviousSelection.Num() > 0)
@@ -3041,9 +3041,7 @@ void FControlRigBaseEditor::HandleToggleControlsAsOverlay()
 {
 	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
-		EditMode->bShowControlsAsOverlay = !EditMode->bShowControlsAsOverlay;
-		EditMode->UpdateSelectabilityOnSkeletalMeshes(GetControlRig(), !EditMode->bShowControlsAsOverlay);
-		EditMode->RequestToRecreateControlShapeActors();
+		EditMode->ToggleControlsAsOverlay();
 	}
 }
 
@@ -3179,19 +3177,15 @@ bool FControlRigBaseEditor::IsToolbarDrawNullsEnabled() const
 
 bool FControlRigBaseEditor::GetToolbarDrawNulls() const
 {
-	if (const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>())
-	{
-		return Settings->bDisplayNulls;
-	}
-	return false;
+	const FControlRigEditMode* EditMode = GetEditMode();
+	return EditMode ? EditMode->IsDisplayNullsEnabled() : false;
 }
 
 void FControlRigBaseEditor::HandleToggleToolbarDrawNulls()
 {
-	if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
+	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
-		Settings->bDisplayNulls = !Settings->bDisplayNulls;
-		Settings->SaveConfig();
+		EditMode->ToggleDisplayNulls();
 	}
 }
 
@@ -3209,19 +3203,15 @@ bool FControlRigBaseEditor::IsToolbarDrawSocketsEnabled() const
 
 bool FControlRigBaseEditor::GetToolbarDrawSockets() const
 {
-	if (const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>())
-	{
-		return Settings->bDisplaySockets;
-	}
-	return false;
+	const FControlRigEditMode* EditMode = GetEditMode();
+	return EditMode ? EditMode->IsDisplaySocketsEnabled() : false;
 }
 
 void FControlRigBaseEditor::HandleToggleToolbarDrawSockets()
 {
-	if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
+	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
-		Settings->bDisplaySockets = !Settings->bDisplaySockets;
-		Settings->SaveConfig();
+		EditMode->ToggleDisplaySockets();
 	}
 }
 

@@ -318,13 +318,26 @@ protected:
 	UE_API virtual bool HandleEndTransform(FEditorViewportClient* InViewportClient);
 
 public:
+	UE_API virtual bool IsDisplayControlsEnabled() const;
+	UE_API virtual void ToggleDisplayControlsEnabled();
 
-	/** Toggle controls as overlay*/
-	UE_API void ToggleControlsAsOverlay();
+	UE_API virtual bool IsControlsAsOverlayEnabled() const;
+	UE_API virtual void ToggleControlsAsOverlay();
+
+	UE_API virtual bool IsDisplayNullsEnabled() const;
+	UE_API virtual void ToggleDisplayNulls();
+
+	UE_API virtual bool IsDisplaySocketsEnabled() const;
+	UE_API virtual void ToggleDisplaySockets();
+
+	UE_API virtual bool IsDisplayAxesOnSelectionEnabled() const;
+	UE_API virtual void ToggleDisplayAxesOnSelection();
+
+	UE_API virtual float GetAxesOnSelectionScale() const;
 
 	/** Toggles visibility of acive control rig shapes inside the selected module in the viewport */
 	UE_API void ToggleModuleManipulators();
-	
+
 	/** Clear Selection*/
 	UE_API void ClearSelection();
 
