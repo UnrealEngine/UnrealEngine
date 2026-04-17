@@ -1403,6 +1403,9 @@ private:
 	/** Whether FLumenSceneData::bTrackAllPrimitives can be set even if the world is a preview world. Used to make asset editor preview viewports work with Lumen. */
 	uint8 bAllowLumenPrimitiveTrackingInPreviewWorld : 1;
 
+	/** Whether PostGC was registered. It can happen in PostLoad for loaded levels or InitWorld for Persistent levels that were loaded or created at runtime			*/
+	uint8 bIsThePostGCDelegateRegistered : 1;
+	
 	/** Indicates that the world is in the process of being cleaned up */
 	bool bIsBeingCleanedUp;
 	
