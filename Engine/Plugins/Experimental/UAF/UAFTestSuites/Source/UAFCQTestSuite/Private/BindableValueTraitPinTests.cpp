@@ -115,6 +115,17 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 	// GetDefaultValue. With GENERATE_TRAIT_LATENT_PROPERTIES, the trait system
 	// decomposes FBindableBool into a ConstantValue sub-pin for the literal
 	// bool value.
+	//
+	// Covers both directions of propagation that the controller supports:
+	//  - sub-pin SetPinDefaultValue: writes the sub-pin's stored default
+	//  - parent SetPinDefaultValue with the full FBindableBool text: decomposes
+	//    into sub-pins (RigVMController.cpp SetPinDefaultValue / IsStruct branch).
+	//    This is the path the editor customization drives via NotifyPostChange
+	//    on the parent property handle.
+	// The opposite direction -- sub-pin write aggregating back into the parent's
+	// stored DefaultValue -- is not supported by RigVM for structs with native
+	// ExportTextItem/ImportTextItem (RigVMPin.cpp GetDefaultValue short-circuits
+	// to the verbatim stored DefaultValue), so it is intentionally not asserted.
 	TEST_METHOD(FBindableBool_RoundTripThroughController)
 	{
 		TestCommandBuilder
@@ -182,24 +193,27 @@ TEST_CLASS(FBindableValueTraitPinTests, "Animation.UAF.Functional")
 				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(ConstantValuePin->GetPinPath(), ExpectedText)));
 				ASSERT_THAT(IsTrue(ConstantValuePin->GetDefaultValue() == ExpectedText));
 			})
-			.Then(TEXT("Verify parent pin text reflects sub-pin changes"), [&]()
+			.Then(TEXT("Set parent pin default and verify sub-pin reflects change"), [&]()
 			{
 				URigVMNode* StackNode = ControllerGraph->FindNodeByName(FName(*TraitStackNodeName));
-
-				// Set ConstantValue to True so the parent pin text changes
-				const FString ConstantValuePath = FString::Printf(TEXT("%s.%s.%s"), *TestTraitName, *BoolPinName, *ConstantValueName);
-				URigVMPin* ConstantValuePin = StackNode->FindPin(ConstantValuePath);
-				ASSERT_THAT(IsNotNull(ConstantValuePin));
-				Controller->SetPinDefaultValue(ConstantValuePin->GetPinPath(), TEXT("True"));
+				ASSERT_THAT(IsNotNull(StackNode));
 
 				const FString BoolPinPath = FString::Printf(TEXT("%s.%s"), *TestTraitName, *BoolPinName);
 				URigVMPin* BoolPin = StackNode->FindPin(BoolPinPath);
 				ASSERT_THAT(IsNotNull(BoolPin));
 
-				const FString ParentValue = BoolPin->GetDefaultValue();
-				UE_LOG(LogTemp, Display, TEXT("DIAG: ParentValue = '%s'"), *ParentValue);
-				UE_LOG(LogTemp, Display, TEXT("DIAG: ConstantValue after set = '%s'"), *ConstantValuePin->GetDefaultValue());
-				ASSERT_THAT(IsTrue(ParentValue.Contains(TEXT("True"))));
+				// The production path (UAFBindableValueCustomization) mutates raw data and
+				// fires NotifyPostChange on the parent property handle, which routes back
+				// to the controller as a parent-pin SetPinDefaultValue with the full
+				// FBindableBool text. SetPinDefaultValue's IsStruct branch decomposes
+				// that text and writes each member into its sub-pin.
+				const FString FullText = TEXT("(ConstantValue=True,__Binding=())");
+				ASSERT_THAT(IsTrue(Controller->SetPinDefaultValue(BoolPin->GetPinPath(), FullText)));
+
+				const FString ConstantValuePath = FString::Printf(TEXT("%s.%s.%s"), *TestTraitName, *BoolPinName, *ConstantValueName);
+				URigVMPin* ConstantValuePin = StackNode->FindPin(ConstantValuePath);
+				ASSERT_THAT(IsNotNull(ConstantValuePin));
+				ASSERT_THAT(IsTrue(ConstantValuePin->GetDefaultValue() == TEXT("True")));
 			});
 	}
 
