@@ -850,6 +850,26 @@ struct FComponentAllocator
 	int32 AllocatedFloat4s = 0;
 };
 
+// Allocates bool values as single bits, packed 32 per uint32 component slot.
+struct FBoolBitAllocator
+{
+	uint32 CurrentComponent = 0;
+	uint32 CurrentBit = 32; // Forces allocation of first component slot on first call.
+
+	// Returns a packed bit offset encoding: component_slot * 32 + bit_position.
+	uint32 Allocate(FComponentAllocator& ComponentAllocator)
+	{
+		if (CurrentBit >= 32)
+		{
+			CurrentComponent = ComponentAllocator.BestComponentOffset(MIR::FType::MakeFloatScalar().GetPrimitive());
+			CurrentBit = 0;
+		}
+		uint32 PackedOffset = CurrentComponent * 32 + CurrentBit;
+		CurrentBit++;
+		return PackedOffset;
+	}
+};
+
 // Gets the primitive type for a preshader value, taking into account the uniform component counts override table.
 static MIR::FPrimitive GetPrimitive(const FMaterialIRPreshader* Preshader, const TArray<uint8>& UniformComponentCounts, int32 PreshaderIndex)
 {
@@ -869,6 +889,7 @@ static MIR::FPrimitive GetPrimitive(const FMaterialIRPreshader* Preshader, const
 void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderOut, FMaterialIRModule* Module, FMaterialInsights* Insights)
 {
 	// One is added to Remap offsets during processing, so zero represents uninitialized, then subtracted after processing is finished.
+	// Note: for bool scalar values, the offset is a packed bit offset (component * 32 + bit) rather than a component offset.
 	TArray<uint16> Remap;
 	Remap.SetNumZeroed(ValueInfos.Num());
 
@@ -929,6 +950,7 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 
 	FComponentAllocator OutAllocator;
 	FComponentAllocator TempAllocator;
+	FBoolBitAllocator   BoolAllocator;
 
 	// Helper to allocate a single PreshaderOut value in the OutAllocator.
 	auto AllocatePreshaderOut = [&](int32 PreshaderIndex)
@@ -946,10 +968,19 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 		{
 			MIR::FPrimitive PrimitiveType = GetPrimitive(this, UniformComponentCounts, PreshaderIndex);
 
-			uint32 GlobalComponentOffset = OutAllocator.BestComponentOffset(PrimitiveType);
-			check(GlobalComponentOffset < UINT16_MAX);
+			// Component offset for non-bools; packed bit offset (component * 32 + bit) for bools (e.g. 132 = component 4 bit 4).
+			int32 GlobalComponentOrBitOffset;
+			if (PrimitiveType.IsBoolScalar())
+			{
+				GlobalComponentOrBitOffset = BoolAllocator.Allocate(OutAllocator);
+			}
+			else
+			{
+				GlobalComponentOrBitOffset = OutAllocator.BestComponentOffset(PrimitiveType);
+			}
+			check(GlobalComponentOrBitOffset < UINT16_MAX);
 
-			Remap[PreshaderIndex] = (uint16)GlobalComponentOffset + 1;		// Add one!
+			Remap[PreshaderIndex] = (uint16)GlobalComponentOrBitOffset + 1;		// Add one!
 		}
 	};
 
@@ -1034,6 +1065,10 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 			{
 				// Allocate a temporary location.
 				MIR::FPrimitive PrimitiveType = GetPrimitive(this, UniformComponentCounts, PreshaderIndex);
+
+				// Bool parameters must always be PreshaderOut (the preshader has no bool bytecode ops),
+				// so they should never need a temporary location.
+				checkf(!PrimitiveType.IsBoolScalar(), TEXT("Bool FPrimitiveUniform reached temporary allocation — expected PreshaderOut."));
 				int32 GlobalComponentOffset = TempAllocator.BestComponentOffset(PrimitiveType) + UniformBufferWords;
 				check(GlobalComponentOffset < UINT16_MAX);
 
@@ -1132,17 +1167,30 @@ void FMaterialIRPreshader::PreshaderFixup(UE::Shader::FPreshaderData& PreshaderO
 				MIR::FPrimitive PrimitiveType = GetPrimitive(this, UniformComponentCounts, PreshaderIndex);
 
 				FMaterialInsights::FUniformParameterAllocationInsight ParamInsight;
-				ParamInsight.BufferSlotIndex = GlobalComponentOffset / 4;
-				ParamInsight.BufferSlotOffset = GlobalComponentOffset % 4;
 				ParamInsight.ComponentsCount = PrimitiveType.NumComponents();
 				ParamInsight.ParameterName = FName(PrimitiveUniform->Name);
 
-				switch (PrimitiveType.ScalarKind)
+				if (PrimitiveType.IsBoolean())
 				{
-					case MIR::EScalarKind::Integer:    ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Int; break;
-					case MIR::EScalarKind::Float:  ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Float; break;
-					case MIR::EScalarKind::Double: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_LWC; break;
-					default: UE_MIR_UNREACHABLE();
+					// Bool offsets are bit-packed: component_slot * 32 + bit_position.
+					uint32 ComponentSlot = GlobalComponentOffset / 32;
+					ParamInsight.BufferSlotIndex = ComponentSlot / 4;
+					ParamInsight.BufferSlotOffset = ComponentSlot % 4;
+					ParamInsight.BitOffset = GlobalComponentOffset % 32;
+					ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Bool;
+				}
+				else
+				{
+					ParamInsight.BufferSlotIndex = GlobalComponentOffset / 4;
+					ParamInsight.BufferSlotOffset = GlobalComponentOffset % 4;
+
+					switch (PrimitiveType.ScalarKind)
+					{
+						case MIR::EScalarKind::Integer:    ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Int; break;
+						case MIR::EScalarKind::Float:  ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_Float; break;
+						case MIR::EScalarKind::Double: ParamInsight.ComponentType = FMaterialInsights::FUniformBufferSlotComponentType::CT_LWC; break;
+						default: UE_MIR_UNREACHABLE();
+					}
 				}
 
 				Insights->UniformParameterAllocationInsights.Push(ParamInsight);

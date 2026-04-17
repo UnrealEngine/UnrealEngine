@@ -183,17 +183,6 @@ inline FMaterialParameterInfo::FMaterialParameterInfo(const struct FMemoryImageM
 // Backwards compat
 using FHashedMaterialParameterInfo = FMemoryImageMaterialParameterInfo;
 
-// Controls how a parameter value is stored and resolved during material translation. 
-UENUM()
-enum class EMaterialParameterStorageMode : uint8
-{
-	/** Value is resolved at translate time as a compile-time constant. */
-	Constant,
-	
-	/** Value is stored as a uniform parameter and resolved at runtime. */
-	Uniform,
-};
-
 UENUM()
 enum class EMaterialParameterType : uint8
 {

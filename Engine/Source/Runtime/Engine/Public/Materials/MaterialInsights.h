@@ -33,6 +33,7 @@ struct FMaterialInsights
 
 	enum FUniformBufferSlotComponentType {
 		CT_Unused,
+		CT_Bool,
 		CT_Int,
 		CT_Float,
 		CT_LWC,
@@ -49,6 +50,7 @@ struct FMaterialInsights
 		uint16 BufferSlotIndex;								///< Index of the preshader buffer constant float4 slot (e.g. PreshaderBuffer[0])
 		uint16 BufferSlotOffset;							///< First component of the float4 above (e.g. 0 for .x, 1 for .y, etc)
 		uint16 ComponentsCount;								///< Number of components stored, same for the Uniform and the Parameter
+		uint16 BitOffset;									///< Valid for bool parameters: bit position within the uint32 component
 		FUniformBufferSlotComponentType ComponentType : 8;  ///< Parameter component type
 		FName ParameterName;								///< The parameter name
 	};

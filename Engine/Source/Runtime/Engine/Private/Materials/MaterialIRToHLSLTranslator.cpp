@@ -715,8 +715,20 @@ struct FEntryPointCodeGen
 
 		check(PrimitiveType.IsScalar() || PrimitiveType.IsRowVector()); // no matrices yet
 
+		if (PrimitiveType.IsBoolean())
+		{
+			// Bool uniforms are bit-packed: offset = component_slot * 32 + bit_position.
+			uint32 ComponentSlot = GlobalComponentOffset / 32;
+			uint32 BitOffset = GlobalComponentOffset % 32;
+			uint32 RegisterIndex = ComponentSlot / 4;
+			uint32 RegisterOffset = ComponentSlot % 4;
+
+			Printer << TEXTVIEW("UnpackUniform_bool(asuint(")
+				<< GetMaterialUBName() << TEXTVIEW(".PreshaderBuffer[") << RegisterIndex
+				<< TEXTVIEW("][") << RegisterOffset << TEXTVIEW("]), ") << BitOffset << TEXTVIEW(")");
+		}
 		// LWC parameters are handled differently, they have their own dedicated function.
-		if (PrimitiveType.IsDouble())
+		else if (PrimitiveType.IsDouble())
 		{
 			// For double uniform parameters, we need to get the analysis component count, because it affects the stride
 			// between the high and low portion in the DF format.  We can be lazier for float vectors below, because

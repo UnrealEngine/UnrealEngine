@@ -3599,18 +3599,27 @@ static void EmitDebugInfoComment(const FMaterialInsights& Insights, FString& Sha
 		for (auto& ParamInsight : Insights.UniformParameterAllocationInsights)
 		{
 			ShaderCode.Appendf(TEXT(" - UniformBuffer[%d]."), ParamInsight.BufferSlotIndex);
-			for (uint32 i = 0; i < ParamInsight.ComponentsCount; ++i)
+
+			if (ParamInsight.ComponentType == FMaterialInsights::FUniformBufferSlotComponentType::CT_Bool)
 			{
-				check(ParamInsight.BufferSlotOffset + i < 4);
-				ShaderCode.AppendChar(TEXT("xyzw")[ParamInsight.BufferSlotOffset + i]);
+				ShaderCode.AppendChar(TEXT("xyzw")[ParamInsight.BufferSlotOffset]);
+				ShaderCode.Appendf(TEXT(" (bit %d) = %s\n"), ParamInsight.BitOffset, *ParamInsight.ParameterName.ToString());
 			}
-			ShaderCode.Appendf(TEXT(" = %s."), *ParamInsight.ParameterName.ToString());
-			for (uint32 i = 0; i < ParamInsight.ComponentsCount; ++i)
+			else
 			{
-				check(i < 4);
-				ShaderCode.AppendChar(TEXT("xyzw")[i]);
+				for (uint32 i = 0; i < ParamInsight.ComponentsCount; ++i)
+				{
+					check(ParamInsight.BufferSlotOffset + i < 4);
+					ShaderCode.AppendChar(TEXT("xyzw")[ParamInsight.BufferSlotOffset + i]);
+				}
+				ShaderCode.Appendf(TEXT(" = %s."), *ParamInsight.ParameterName.ToString());
+				for (uint32 i = 0; i < ParamInsight.ComponentsCount; ++i)
+				{
+					check(i < 4);
+					ShaderCode.AppendChar(TEXT("xyzw")[i]);
+				}
+				ShaderCode.AppendChar('\n');
 			}
-			ShaderCode.AppendChar('\n');
 		}
 	}
 

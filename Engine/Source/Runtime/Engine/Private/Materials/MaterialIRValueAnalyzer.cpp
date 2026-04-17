@@ -257,9 +257,13 @@ static void PrimitiveUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FP
 	{
 		MaterialParameterType = EMaterialParameterType::DoubleVector;
 	}
+	else if (PrimitiveUniform->Type == MIR::FType::MakeBoolScalar())
+	{
+		MaterialParameterType = EMaterialParameterType::StaticSwitch;
+	}
 	else
 	{
-		Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Primitive uniforms can currently only be of these types: float, float4 or double4. Specified type is '%s'."), *PrimitiveUniform->Type.GetSpelling()));
+		Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Primitive uniforms can currently only be of these types: float, float4, double4 or bool. Specified type is '%s'."), *PrimitiveUniform->Type.GetSpelling()));
 		return;
 	}
 
@@ -277,7 +281,8 @@ static void PrimitiveUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FP
 	 
 	// Add the parameter evaluation to the uniform data.  Note that we don't know the used component count until the entire
 	// tree has been processed, so the final component count is filled in during fixup.
-	UniformExpressionSet.AddNumericParameterEvaluation(PrimitiveUniform->Analysis_UniformIndex, PreshaderIndex, MaterialParameterType == EMaterialParameterType::Scalar ? 1 : 4);
+	int32 ComponentCount = (MaterialParameterType == EMaterialParameterType::Vector || MaterialParameterType == EMaterialParameterType::DoubleVector) ? 4 : 1;
+	UniformExpressionSet.AddNumericParameterEvaluation(PrimitiveUniform->Analysis_UniformIndex, PreshaderIndex, ComponentCount);
 }
 
 static int32 RegisterTextureUniform(FMaterialIRValueAnalyzer& Analyzer, FName Name, UObject* TextureObject, EMaterialValueType TextureValueType, int32 VTLayerIndex)

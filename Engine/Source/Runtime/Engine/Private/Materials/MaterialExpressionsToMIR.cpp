@@ -604,12 +604,28 @@ void UMaterialExpressionChannelMaskParameter::Build(MIR::FEmitter& Em)
 	Em.Output(0, Em.Dot(Em.CastToFloat(Em.Input(&Input), 4), Value));
 }
 
+static MIR::FValueRef BuildBoolParameterValue(MIR::FEmitter& Em, UMaterialExpressionStaticBoolParameter* Expr)
+{
+	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, Expr);
+	if (Em.IsInvalid())
+	{
+		return Em.Poison();
+	}
+
+	check(Metadata.Value.Type == EMaterialParameterType::StaticSwitch);
+
+	if (Expr->DynamicBranch)
+	{
+		MIR::FValueRef DefaultValue = Em.ConstantBool(Metadata.Value.Bool[0]);
+		return Em.NamedPrimitiveUniform(Expr->GetParameterName(), DefaultValue);
+	}
+
+	return Em.ConstantBool(Metadata.Value.Bool[0]);
+}
+
 void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Em)
 {
-	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
-	UE_MIR_CHECKPOINT(Em);
-
-	Em.Output(0, Em.ConstantBool(Metadata.Value.Bool[0]));
+	Em.Output(0, BuildBoolParameterValue(Em, this));
 }
 
 void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
@@ -650,30 +666,21 @@ void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 
 void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 {
-	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, this);
-	UE_MIR_CHECKPOINT(Em);
-
-	check(Metadata.Value.Type == EMaterialParameterType::StaticSwitch);
-
-	// Make sure both input pins are always connected to some expression even if we don't build one.
 	MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
 	MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
 
+	MIR::FValueRef Condition = BuildBoolParameterValue(Em, this);
+	UE_MIR_CHECKPOINT(Em);
+
 	MIR::FValueRef Result;
-	if (Storage == EMaterialParameterStorageMode::Uniform)
+	if (Condition->IsConstant())
 	{
-		MIR::FValueRef TrueValue = Em.Input(&A);
-		MIR::FValueRef FalseValue = Em.Input(&B);
-		UE_MIR_CHECKPOINT(Em);
-
-		MIR::FValueRef DefaultCondition = Em.ConstantFloat(Metadata.Value.Bool[0] ? 1.0f : 0.0f);
-		MIR::FValueRef Condition = Em.NamedPrimitiveUniform(GetParameterName(), DefaultCondition);
-
-		Result = Em.Branch(Condition, TrueValue, FalseValue);
+		bool bValue = Em.ToConstantBool(Condition);
+		Result = Em.Input(bValue ? &A : &B);
 	}
 	else
 	{
-		Result = Em.Input(Metadata.Value.Bool[0] ? &A : &B);
+		Result = Em.Branch(Condition, Em.Input(&A), Em.Input(&B));
 	}
 
 	Em.Output(0, Result);
