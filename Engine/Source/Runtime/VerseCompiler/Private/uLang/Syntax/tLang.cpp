@@ -1916,6 +1916,7 @@ namespace Verse
     {
         Node::~Node()
         {
+            ULANG_ASSERTF(_RefCount == 0, "Shared pointer being destructed still has references!");
             Empty();
 
             if (_MappedAstNode)
@@ -2928,31 +2929,31 @@ namespace Verse
 
         // If any of these types change size, we should be sure to update the
         // cloning functions to do the appropriate things.
-        static_assert(sizeof(Node) == 168);
-        static_assert(sizeof(Clause) == 176);
-        static_assert(sizeof(CAtom) == 184);
-        static_assert(sizeof(Snippet) == 200);
-        static_assert(sizeof(Module) == 200);
-        static_assert(sizeof(Package) == 304);
-        static_assert(sizeof(Project) == 200);
-        static_assert(sizeof(Definition) == 168);
-        static_assert(sizeof(Assignment) == 168);
-        static_assert(sizeof(FlowIf) == 168);
-        static_assert(sizeof(BinaryOpLogicalOr) == 168);
-        static_assert(sizeof(BinaryOpLogicalAnd) == 168);
-        static_assert(sizeof(PrefixOpLogicalNot) == 168);
-        static_assert(sizeof(BinaryOpCompare) == 168);
-        static_assert(sizeof(TypeSpec) == 192);
-        static_assert(sizeof(BinaryOp) == 168);
-        static_assert(sizeof(BinaryOpRange) == 168);
-        static_assert(sizeof(BinaryOpArrow) == 168);
-        static_assert(sizeof(PrePostCall) == 168);
-        static_assert(sizeof(Lambda) == 168);
-        static_assert(sizeof(Control) == 176);
-        static_assert(sizeof(Macro) == 168);
-        static_assert(sizeof(Parens) == 176);
-        static_assert(sizeof(ParseError) == 176);
-        static_assert(sizeof(Escape) == 168);
+        static_assert(sizeof(Node) == 144);
+        static_assert(sizeof(Clause) == 152);
+        static_assert(sizeof(CAtom) == 160);
+        static_assert(sizeof(Snippet) == 176);
+        static_assert(sizeof(Module) == 176);
+        static_assert(sizeof(Package) == 280);
+        static_assert(sizeof(Project) == 176);
+        static_assert(sizeof(Definition) == 144);
+        static_assert(sizeof(Assignment) == 144);
+        static_assert(sizeof(FlowIf) == 144);
+        static_assert(sizeof(BinaryOpLogicalOr) == 144);
+        static_assert(sizeof(BinaryOpLogicalAnd) == 144);
+        static_assert(sizeof(PrefixOpLogicalNot) == 144);
+        static_assert(sizeof(BinaryOpCompare) == 144);
+        static_assert(sizeof(TypeSpec) == 168);
+        static_assert(sizeof(BinaryOp) == 144);
+        static_assert(sizeof(BinaryOpRange) == 144);
+        static_assert(sizeof(BinaryOpArrow) == 144);
+        static_assert(sizeof(PrePostCall) == 144);
+        static_assert(sizeof(Lambda) == 144);
+        static_assert(sizeof(Control) == 152);
+        static_assert(sizeof(Macro) == 144);
+        static_assert(sizeof(Parens) == 152);
+        static_assert(sizeof(ParseError) == 152);
+        static_assert(sizeof(Escape) == 144);
 
     } // namespace Vst
 
