@@ -413,47 +413,55 @@ void UBaseBrushTool::SetBrushEnabled(bool bIsEnabled)
 
 void UBaseBrushTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 {
+	constexpr EToolActionKeyRepeatMode KeyRepeatOnBrushAdjust = EToolActionKeyRepeatMode::Enabled;
+
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 10,
 		TEXT("BrushIncreaseSize"), 
 		LOCTEXT("BrushIncreaseSize", "Increase Brush Size"),
 		LOCTEXT("BrushIncreaseSizeTooltip", "Press this key to increase brush radius by a percentage of its current size."),
 		EModifierKey::None, EKeys::RightBracket,
-		[this]() { IncreaseBrushSizeAction(); });
+		[this]() { IncreaseBrushSizeAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 11,
 		TEXT("BrushDecreaseSize"), 
 		LOCTEXT("BrushDecreaseSize", "Decrease Brush Size"),
 		LOCTEXT("BrushDecreaseSizeTooltip", "Press this key to decrease brush radius by a percentage of its current size."),
 		EModifierKey::None, EKeys::LeftBracket,
-		[this]() { DecreaseBrushSizeAction(); });
+		[this]() { DecreaseBrushSizeAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 12,
 		TEXT("BrushIncreaseFalloff"),
 		LOCTEXT("BrushIncreaseFalloff", "Increase Brush Falloff"),
 		LOCTEXT("BrushIncreaseFalloffTooltip", "Press this key to increase brush falloff by a fixed increment."),
 		EModifierKey::Shift | EModifierKey::Control, EKeys::RightBracket,
-		[this]() { IncreaseBrushFalloffAction(); });
+		[this]() { IncreaseBrushFalloffAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 13,
 		TEXT("BrushDecreaseFalloff"),
 		LOCTEXT("BrushDecreaseFalloff", "Decrease Brush Falloff"),
 		LOCTEXT("BrushDecreaseFalloffTooltip", "Press this key to decrease brush falloff by a fixed increment."),
 		EModifierKey::Shift | EModifierKey::Control, EKeys::LeftBracket,
-		[this]() { DecreaseBrushFalloffAction(); });
+		[this]() { DecreaseBrushFalloffAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 14,
 		TEXT("BrushIncreaseStrength"),
 		LOCTEXT("BrushIncreaseStrength", "Increase Brush Strength"),
 		LOCTEXT("BrushIncreaseStrengthTooltip", "Press this key to increase brush strength by a fixed increment."),
 		EModifierKey::Control, EKeys::RightBracket,
-		[this]() { IncreaseBrushStrengthAction(); });
+		[this]() { IncreaseBrushStrengthAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 15,
 		TEXT("BrushDecreaseStrength"),
 		LOCTEXT("BrushDecreaseStrength", "Decrease Brush Strength"),
 		LOCTEXT("BrushDecreaseStrengthTooltip", "Press this key to decrease brush strength by a fixed increment."),
 		EModifierKey::Control, EKeys::LeftBracket,
-		[this]() { DecreaseBrushStrengthAction(); });
+		[this]() { DecreaseBrushStrengthAction(); },
+		KeyRepeatOnBrushAdjust);
 }
 
 
