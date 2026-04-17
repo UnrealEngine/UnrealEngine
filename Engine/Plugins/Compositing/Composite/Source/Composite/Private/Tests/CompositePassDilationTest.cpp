@@ -91,7 +91,7 @@ void RunAndSample(
 	UploadVerticalStrip(GraphBuilder, InputTex, bInvertedAlpha, Tag);
 
 	FPassInputArray Inputs;
-	FPassInput& In = Inputs.GetArray().AddDefaulted_GetRef();
+	FPassInput& In = Inputs.GetInputs().AddDefaulted_GetRef();
 	In.Texture              = FScreenPassTexture{ InputTex, PixelRect };
 	In.Metadata.Filter      = SF_Point;
 	In.Metadata.bInvertedAlpha = bInvertedAlpha;
