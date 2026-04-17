@@ -20,7 +20,14 @@ namespace PV::AttributesHelper
 		int32 BranchPointIndex
 	);
 
-	
+	float GetBranchPointScale(
+		PV::FPointScaleAttributeConstView PointScaleAttribute,
+		const TArray<int32>& LocalBranchPoints,
+		PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+		int32 BranchIndex,
+		int32 BranchPointIndex
+	);
+
 	// Returns the bud directions for the given branch point. For non-trunk branches, the 0th
 	// branch ring is the fused point shared with the parent; the frame is recomputed by rotating
 	// the first child point's axillary and up vectors through the dihedral from apical_next to dir,
