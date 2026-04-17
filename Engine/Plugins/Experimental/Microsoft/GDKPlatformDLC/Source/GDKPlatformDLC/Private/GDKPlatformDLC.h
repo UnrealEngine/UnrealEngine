@@ -102,6 +102,8 @@ private:
 		FString                           PackageName;
 		FString                           MountPath;
 		FGDKPlatformDLC*                  Owner = nullptr;
+		bool                              bAllowPurchasePrompt = false;
+		bool                              bIsPurchased = false;
 		bool                              bIsAgeRestricted = false;
 		FName                             DLCName;
 		XPackageMountHandle               DLCHandle = nullptr;
@@ -109,6 +111,7 @@ private:
 		XTaskQueueRegistrationToken       PackageLicenseLostToken = {};
 		TSharedPtr<class IPlugin>         DLCPlugin;
 		FString                           DLCPluginFilePath;
+		FGDKAsyncTaskMonitor              DownloadAsyncTask;
 		XPackageInstallationMonitorHandle InstallationMonitorHandle = nullptr;
 		XTaskQueueRegistrationToken       InstallationProgressToken = {};
 		std::atomic<uint64>               CachedInstalledBytes = 0;
@@ -122,35 +125,52 @@ private:
 		FContext Context;
 	};
 	TArray<TSharedPtr<FPackageData>> AllPackages;
+	TArray<const char*>              AllStoreIds; // points to StoreId in AllPackages 
 	TMap<FName, FString>             DLCNameToStoreIdMap;
 	TMap<FName, FString>             DLCNameToPluginNameMap;
 	mutable FCriticalSection         PackageDataLock;
 	XTaskQueueRegistrationToken      PackageInstalledToken;
 	std::atomic<bool>                bIsInitialized;
 
-	void AsyncInitDLC(const XPackageDetails& Details, bool bMount);
+	void AsyncInitDLC(const XPackageDetails& Details, bool bMount, bool bNotify);
 	TSharedPtr<FPackageData> FindDLC( FName DLCName );
 	TSharedPtr<const FPackageData> FindDLC( FName DLCName ) const;
+	TSharedPtr<FPackageData> FindDLCByStoreId( const char* StoreId );
 
 	// DLC processing
 	enum class EProcessingState : uint8
 	{
 		Idle,
+		QueryingProducts,
+
+		Purchase_ShowingPurchaseUI,
+		Purchase_QueryingProduct,
+		Purchase_DownloadRequested,
+		Purchase_Completed,
+
 		Mount_AcquiringLicense,
 		Mount_MountingPackage,
 		Mount_CachingData,
 		Mount_MountingPlugin,
 		Mount_Completed,
+
 		Destroying,
 	};
 	std::atomic<EProcessingState>    ProcessingState = EProcessingState::Idle;
+	bool                             bPendingProductsRequery = false;
 	TArray<TSharedPtr<FPackageData>> PendingPackages;
 	TArray<TSharedPtr<FPackageData>> LostLicensePackages;
 	TSharedPtr<FPackageData>         CurrentProcessingPackage;
 	FGDKAsyncTaskMonitor             CurrentProcessingAsyncTask;
 
 	bool AddToPendingPackages( TSharedPtr<FPackageData> Package );
+	void AsyncQueryingProducts_GameThread();
 	void BeginProcessingPackage_GameThread( TSharedPtr<FPackageData> Package );
+
+	void Purchase_AsyncShowPurchaseUI_GameThread( TSharedPtr<FPackageData> Package );
+	void Purchase_AsyncQueryingProduct_GameThread( TSharedPtr<FPackageData> Package );
+	void Purchase_Completed_GameThread( TSharedPtr<FPackageData> Package );
+
 	void Mount_AsyncAcquireLicense_GameThread( TSharedPtr<FPackageData> Package );
 	void Mount_AsyncMountPackage_GameThread( TSharedPtr<FPackageData> Package );
 	void Mount_CachePackageData_BackgroundThread( TSharedPtr<FPackageData> Package );
@@ -158,11 +178,14 @@ private:
 	void Mount_Completed_GameThread( TSharedPtr<FPackageData> Package );
 	void LicenseLost_GameThread( TSharedPtr<FPackageData> Package );
 
+	bool AsyncDownloadPackage( TSharedPtr<FPackageData> Package );
+
 	// store
 	XStoreContextHandle CurrentStoreContext;
 	FGDKUserHandle      CurrentStoreUser;
 	FPlatformUserId     CurrentStoreUserId;
 	bool EnsureValidStoreContext();
+	bool ProcessQueryProductsResult(XAsyncBlock* Block);
 	static void OnPackageLicenseLost(void* Context);
 	static void OnInstallationProgressChanged(void* Context, XPackageInstallationMonitorHandle Monitor);
 
