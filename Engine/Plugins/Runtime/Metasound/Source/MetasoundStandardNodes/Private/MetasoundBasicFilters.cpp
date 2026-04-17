@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CoreMinimal.h"
 #include "Internationalization/Text.h"
 
 #include "MetasoundEnumRegistrationMacro.h"
@@ -584,7 +583,7 @@ namespace Metasound
 
 	void FOnePoleLowPassFilterOperator::Execute()
 	{
-		float ClampedFreq = FMath::Clamp(0.0f, *Frequency, SampleRate);
+		float ClampedFreq = FMath::Clamp(*Frequency, 0.0f, SampleRate);
 		OnePoleLowPassFilter.StartFrequencyInterpolation(ClampedFreq, AudioInput->Num());
 		OnePoleLowPassFilter.ProcessAudioBuffer(AudioInput->GetData(), AudioOutput->GetData(), AudioInput->Num());
 		OnePoleLowPassFilter.StopFrequencyInterpolation();
@@ -719,7 +718,7 @@ namespace Metasound
 
 	void FOnePoleHighPassFilterOperator::Execute()
 	{
-		float ClampedFreq = FMath::Clamp(0.0f, *Frequency, SampleRate);
+		float ClampedFreq = FMath::Clamp(*Frequency, 0.0f, SampleRate);
 		OnePoleHighPassFilter.StartFrequencyInterpolation(ClampedFreq, BlockSize);
 		OnePoleHighPassFilter.ProcessAudioBuffer(AudioInput->GetData(), AudioOutput->GetData(), AudioInput->Num());
 		OnePoleHighPassFilter.StopFrequencyInterpolation();
@@ -818,7 +817,7 @@ namespace Metasound
 		{
 			FNodeClassMetadata Info;
 			Info.ClassName = { StandardNodes::Namespace, TEXT("Biquad Filter"), StandardNodes::AudioVariant };
-			Info.MajorVersion = 1;
+			Info.MajorVersion = 2;
 			Info.MinorVersion = 0;
 			Info.DisplayName = METASOUND_LOCTEXT("Metasound_BiquadFilterNodeDisplayName", "Biquad Filter");
 			Info.Description = METASOUND_LOCTEXT("Biquad_Filter_NodeDescription", "Biquad filter");
@@ -856,7 +855,10 @@ namespace Metasound
 			FInputVertexInterface(
 				TInputDataVertex<FAudioBuffer>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamAudioInput)),
 				TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamCutoffFrequency), 20000.f),
-				TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamBandwidth), 1.f),
+				// This bandwidth is equivalent to a Q factor of 1/sqrt(2), 
+				// and results in a gradual attenuation of filtered frequencies without added resonance around the cutoff frequency 
+				// See https://ccrma.stanford.edu/software/stk/classstk_1_1BiQuad.html
+				TInputDataVertex<float>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamBandwidth), 1.89997f),
 				TInputDataVertex<float>(METASOUND_GET_PARAM_NAME(ParamGainDb), GainPinMetaData, 0.f),
 				TInputDataVertex<FEnumEBiquadFilterType>(METASOUND_GET_PARAM_NAME_AND_METADATA(ParamFilterType))
 			),
