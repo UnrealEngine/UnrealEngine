@@ -3,7 +3,7 @@
 <head>
 	<meta charset="UTF-8"/>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-	<title>Document</title>
+	<title>Fab Plugin</title>
 	<script>
 		(async () => {
 			if (window.ue) {
@@ -15,8 +15,11 @@
 			}
 			
 			setTimeout(async () => {
-				if (window.ue) {
-					window.location.replace(await window.ue.fab.geturl());
+				const url = await window.ue?.fab?.geturl?.();
+				if (url) {
+					window.location.replace(url);
+				} else {
+					console.error('Fab: bridge object (window.ue.fab) not available after 500ms');
 				}
 			}, 500);
 		})();

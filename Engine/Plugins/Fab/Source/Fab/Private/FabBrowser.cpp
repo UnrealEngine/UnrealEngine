@@ -62,6 +62,7 @@ TSharedPtr<FTabManager> FFabBrowser::TabManager;
 bool FFabBrowser::bIsShuttingDown = false;
 
 const FText FFabBrowser::FabLabel           = LOCTEXT("Fab.Label", "Fab");
+const FText FFabBrowser::FabDefaultTabTitle = LOCTEXT("Fab.DefaultTabTitle", "Fab Plugin");
 const FText FFabBrowser::FabTooltip         = LOCTEXT("Fab.Tooltip", "Get content from Fab");
 const FName FFabBrowser::FabMenuIconName    = TEXT("Fab.MenuIcon");
 const FName FFabBrowser::FabAssetIconName   = TEXT("Fab.AssetIcon");
@@ -76,6 +77,8 @@ static const FName HostTabId(TEXT("FabBrowser.Host"));
 class FFabWindowMoveMessageHandler final : public IWindowsMessageHandler
 {
 public:
+	virtual ~FFabWindowMoveMessageHandler() = default;
+
 	TFunction<void()> OnMoveEnded;
 
 	virtual bool ProcessMessage(HWND, uint32 msg, WPARAM, LPARAM, int32&) override
@@ -349,7 +352,7 @@ void FFabBrowser::CreateNewFabTab(const FString& Url)
 	CreateNativeFabTab(Url);
 #else
 	// On Windows, respect the user's rendering mode preference
-	if (FabPluginSettings->bEnableNativeRendering)
+	if (FabPluginSettings->ExperienceMode == EFabExperienceMode::Performance)
 	{
 		CreateNativeFabTab(Url);
 	}
@@ -384,7 +387,7 @@ void FFabBrowser::CreateNativeFabTab(const FString& Url)
 	const TSharedRef<SDockTab> DockTab =
 		SNew(SDockTab)
 		.TabRole(DocumentTab)
-		.Label(FabLabel)
+		.Label(FabDefaultTabTitle)
 		.OnTabClosed_Lambda([TabId](TSharedRef<SDockTab> Tab) { HandleTabClosed(Tab, TabId); });
 
 	// Pre-register the tab context so HandleTabClosed can find and mark it
@@ -465,6 +468,7 @@ void FFabBrowser::CreateOsrFabTab(const FString& Url)
 			const TSharedRef<SDockTab> DockTab =
 				SNew(SDockTab)
 				.TabRole(ETabRole::NomadTab)
+				.Label(FabDefaultTabTitle)
 				.OnTabClosed_Lambda([TabId](TSharedRef<SDockTab> Tab) { HandleTabClosed(Tab, TabId); })
 				.OnTabActivated_Static(&FFabBrowser::HandleTabActivated, TabId);
 
@@ -472,7 +476,7 @@ void FFabBrowser::CreateOsrFabTab(const FString& Url)
 			return DockTab;
 		})
 	)
-	.SetDisplayName(FText::FromName(TabId))
+	.SetDisplayName(FabDefaultTabTitle)
 	.SetMenuType(ETabSpawnerMenuType::Hidden);
 
 	FGlobalTabmanager::Get()->TryInvokeTab(TabId);
@@ -831,7 +835,7 @@ void FFabBrowser::HandleTabClosed(TSharedRef<SDockTab> ClosedTab, FName TabId)
 
 	// Unbind JS bridge and clear browser callbacks synchronously
 	// to prevent stale events during the 1.5s delay
-	if (Context->WebBrowserInstance)
+	if (Context->WebBrowserInstance && IsValid(Context->JavascriptApi))
 	{
 		Context->WebBrowserInstance->UnbindUObject(TEXT("fab"), Cast<UObject>(Context->JavascriptApi), true);
 	}
@@ -862,11 +866,11 @@ void FFabBrowser::HandleTabClosed(TSharedRef<SDockTab> ClosedTab, FName TabId)
 	// causing access to stale static data.
 	if (bIsShuttingDown)
 	{
-		if (Context->JavascriptApi)
+		if (IsValid(Context->JavascriptApi))
 		{
 			Context->JavascriptApi->RemoveFromRoot();
-			Context->JavascriptApi = nullptr;
 		}
+		Context->JavascriptApi = nullptr;
 
 		Context->WebBrowserInstance.Reset();
 		Context->WebBrowserWindow.Reset();
@@ -895,11 +899,11 @@ void FFabBrowser::HandleTabClosed(TSharedRef<SDockTab> ClosedTab, FName TabId)
 				return;
 			}
 
-			if (DeferredContext->JavascriptApi)
+			if (IsValid(DeferredContext->JavascriptApi))
 			{
 				DeferredContext->JavascriptApi->RemoveFromRoot();
-				DeferredContext->JavascriptApi = nullptr;
 			}
+			DeferredContext->JavascriptApi = nullptr;
 
 			DeferredContext->WebBrowserInstance.Reset();
 			DeferredContext->WebBrowserWindow.Reset();
@@ -994,11 +998,11 @@ void FFabBrowser::Shutdown()
 			else
 			{
 				// Tab slate object already gone; do direct cleanup
-				if (Context->JavascriptApi)
+				if (IsValid(Context->JavascriptApi))
 				{
 					Context->JavascriptApi->RemoveFromRoot();
-					Context->JavascriptApi = nullptr;
 				}
+				Context->JavascriptApi = nullptr;
 				Context->WebBrowserInstance.Reset();
 				Context->WebBrowserWindow.Reset();
 			}
@@ -1013,11 +1017,11 @@ void FFabBrowser::Shutdown()
 	{
 		FFabBrowserTabContext& Context = Pair.Value;
 
-		if (Context.JavascriptApi)
+		if (IsValid(Context.JavascriptApi))
 		{
 			Context.JavascriptApi->RemoveFromRoot();
-			Context.JavascriptApi = nullptr;
 		}
+		Context.JavascriptApi = nullptr;
 
 		Context.WebBrowserInstance.Reset();
 		Context.WebBrowserWindow.Reset();

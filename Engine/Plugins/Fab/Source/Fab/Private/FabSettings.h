@@ -25,6 +25,13 @@ enum class EFabPreferredFormats : uint8
 };
 
 UENUM()
+enum class EFabExperienceMode : uint8
+{
+	Standard UMETA(DisplayName = "Standard"),
+	Performance UMETA(DisplayName = "Performance"),
+};
+
+UENUM()
 enum class EFabPreferredQualityTier : uint8
 {
 	Low UMETA(DisplayName = "low"),
@@ -53,9 +60,9 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=Frontend, meta=(DevOnly=true))
 	FString CustomAuthToken;
 
-	/** Enables native rendering mode (Windows only; Mac always uses native rendering with WebKit) */
+	/** Experience mode: Standard uses OSR rendering, Performance uses native rendering (Windows only; Mac always uses native rendering with WebKit) */
 	UPROPERTY(config, EditAnywhere, Category=General)
-	bool bEnableNativeRendering = false;
+	EFabExperienceMode ExperienceMode = EFabExperienceMode::Standard;
 
 	/** Enable chrome debug options - default is false */
 	UPROPERTY(config, EditAnywhere, Category = General)
