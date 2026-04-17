@@ -183,7 +183,6 @@ namespace PV::Facades
 				{
 					VisualizationValues.SetNum(BudDirectionAttribute.Num());
 					const float WeightAbscissionThreshold = 1 - AbscissionSenescenseAttribute[0].GravitationalAbscissionFactor;
-					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 
 					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
@@ -204,7 +203,7 @@ namespace PV::Facades
 							BirthParentChildDot - GravityParentChildDot
 						);
 						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
-						const int32 StartIndex = bHasFusedPoints && !bIsTrunk ? 1 : 0;
+						const int32 StartIndex = bIsTrunk ? 0 : 1;
 						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
 						{
 							VisualizationValues[BranchPoints[BranchPointIndex]] = GravitationalPressure;
@@ -273,7 +272,6 @@ namespace PV::Facades
 					VisualizationValues.SetNum(BudDevelopmentAttribute.Num());
 					const float LightAbscissionMin = AbscissionSenescenseAttribute[0].LightAbscissionMin;
 					const float LightAbscissionMax = AbscissionSenescenseAttribute[0].LightAbscissionMax;
-					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 
 					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
@@ -294,7 +292,7 @@ namespace PV::Facades
 							LightSenescence
 						);
 						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
-						const int32 StartIndex = bHasFusedPoints && !bIsTrunk ? 1 : 0;
+						const int32 StartIndex = bIsTrunk ? 0 : 1;
 						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
 						{
 							VisualizationValues[BranchPoints[BranchPointIndex]] = LightSenescenceValue;
@@ -312,7 +310,6 @@ namespace PV::Facades
 				if (PV::ValidateAttributeCollection(BranchPointsAttribute, BudLightDetectedAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
 				{
 					VisualizationValues.SetNum(BudLightDetectedAttribute.Num());
-					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
 						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
@@ -323,7 +320,7 @@ namespace PV::Facades
 
 						const float LightDetected = BudLightDetectedAttribute[BranchPoints[1]].Branch;
 						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
-						const int32 StartIndex = bHasFusedPoints && !bIsTrunk ? 1 : 0;
+						const int32 StartIndex = bIsTrunk ? 0 : 1;
 						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
 						{
 							VisualizationValues[BranchPoints[BranchPointIndex]] = LightDetected;
@@ -374,7 +371,6 @@ namespace PV::Facades
 					VisualizationValues.SetNum(BudDevelopmentAttribute.Num());
 					const float AgeAbscissionMin = AbscissionSenescenseAttribute[0].AgeAbscissionMin;
 					const float AgeAbscissionMax = AbscissionSenescenseAttribute[0].AgeAbscissionMax;
-					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 
 					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
@@ -395,7 +391,7 @@ namespace PV::Facades
 							AgeSenescence
 						);
 						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
-						const int32 StartIndex = bHasFusedPoints && !bIsTrunk ? 1 : 0;
+						const int32 StartIndex = bIsTrunk ? 0 : 1;
 						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
 						{
 							VisualizationValues[BranchPoints[BranchPointIndex]] = AgeSenescenceValue;
@@ -529,12 +525,11 @@ namespace PV::Facades
 				{
 					VisualizationValues.SetNum(PointPositionAttribute.Num());
 
-					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 					for (int32 BranchIndex = 0; BranchIndex < BranchParentsAttribute.Num(); ++BranchIndex)
 					{
 						const int32 GenerationNumber = BranchParentsAttribute[BranchIndex].Num();
 						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
-						const int32 StartIndex = bHasFusedPoints && !bIsTrunk ? 1 : 0;
+						const int32 StartIndex = bIsTrunk ? 0 : 1;
 
 						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
 						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)

@@ -635,63 +635,6 @@ PV_ATTRIBUTES_TEST(ComputeBudDirections)
 	return true;
 }
 
-PV_ATTRIBUTES_TEST(SplitFusedPoints)
-{
-	const TSharedRef<FManagedArrayCollection> Collection = PVMockTreeCollection::CreateCollection(false);
-
-	const bool bSplitFusedPointsResult = PV::AttributesHelper::SplitFusedPoints(*Collection);
-	UTEST_TRUE("SplitFusedPointsSucceeded", bSplitFusedPointsResult);
-
-	PV::FPointPositionAttributeConstView PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(*Collection);
-	UTEST_TRUE("HasAttribute", PointPositionAttribute.IsValid());
-	UTEST_TRUE("Has 15 elements", PointPositionAttribute.Num() == 15);
-
-	PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::FindAttribute(*Collection);
-	UTEST_TRUE("HasAttribute", PointLengthFromRootAttribute.IsValid());
-	UTEST_TRUE("Has 15 elements", PointLengthFromRootAttribute.Num() == 15);
-
-	const PV::FPointLengthFromSeedAttributeView PointLengthFromSeedAttribute = PV::FPointLengthFromSeedAttribute::FindAttribute(*Collection);
-	UTEST_TRUE("HasAttribute", PointLengthFromSeedAttribute.IsValid());
-	UTEST_TRUE("Has 15 elements", PointLengthFromSeedAttribute.Num() == 15);
-
-	const PV::FBranchPointsAttributeView BranchPointsAttribute = PV::FBranchPointsAttribute::FindAttribute(*Collection);
-	UTEST_TRUE("HasAttribute", BranchPointsAttribute.IsValid());
-	UTEST_TRUE("Has 4 elements", BranchPointsAttribute.Num() == 4);
-
-	const int32 Branch0_OldRootPointIndex = 0;
-	const int32 Branch1_OldRootPointIndex = 2;
-	const int32 Branch2_OldRootPointIndex = 8;
-	const int32 Branch3_OldRootPointIndex = 3;
-
-	const int32 Branch0_NewRootPointIndex = BranchPointsAttribute[0][0];
-	const int32 Branch1_NewRootPointIndex = BranchPointsAttribute[1][0];
-	const int32 Branch2_NewRootPointIndex = BranchPointsAttribute[2][0];
-	const int32 Branch3_NewRootPointIndex = BranchPointsAttribute[3][0];
-
-	UTEST_TRUE("Branch0_HasSamePointIndex",  Branch0_NewRootPointIndex == Branch0_OldRootPointIndex);
-	UTEST_TRUE("Branch1_HasUniqePointIndex", Branch1_NewRootPointIndex != Branch1_OldRootPointIndex && Branch1_NewRootPointIndex > 11);
-	UTEST_TRUE("Branch2_HasUniqePointIndex", Branch2_NewRootPointIndex != Branch2_OldRootPointIndex && Branch2_NewRootPointIndex > 11);
-	UTEST_TRUE("Branch3_HasUniqePointIndex", Branch3_NewRootPointIndex != Branch3_OldRootPointIndex && Branch3_NewRootPointIndex > 11);
-
-	UTEST_EQUAL("Branch0_NewPointPositionIsSame", PointPositionAttribute[Branch0_NewRootPointIndex], PointPositionAttribute[Branch0_OldRootPointIndex]);
-	UTEST_EQUAL("Branch1_NewPointPositionIsSame", PointPositionAttribute[Branch1_NewRootPointIndex], PointPositionAttribute[Branch1_OldRootPointIndex]);
-	UTEST_EQUAL("Branch2_NewPointPositionIsSame", PointPositionAttribute[Branch2_NewRootPointIndex], PointPositionAttribute[Branch2_OldRootPointIndex]);
-	UTEST_EQUAL("Branch3_NewPointPositionIsSame", PointPositionAttribute[Branch3_NewRootPointIndex], PointPositionAttribute[Branch3_OldRootPointIndex]);
-
-	UTEST_EQUAL("Branch0_NewPointLengthFromRootIsSame", PointLengthFromRootAttribute[Branch0_NewRootPointIndex], PointLengthFromRootAttribute[Branch0_OldRootPointIndex]);
-	UTEST_EQUAL("Branch1_NewPointLengthFromRootIsSame", PointLengthFromRootAttribute[Branch1_NewRootPointIndex], PointLengthFromRootAttribute[Branch1_OldRootPointIndex]);
-	UTEST_EQUAL("Branch2_NewPointLengthFromRootIsSame", PointLengthFromRootAttribute[Branch2_NewRootPointIndex], PointLengthFromRootAttribute[Branch2_OldRootPointIndex]);
-	UTEST_EQUAL("Branch3_NewPointLengthFromRootIsSame", PointLengthFromRootAttribute[Branch3_NewRootPointIndex], PointLengthFromRootAttribute[Branch3_OldRootPointIndex]);
-
-	UTEST_EQUAL("Branch0_NewPointLengthFromSeedIsSame", PointLengthFromSeedAttribute[Branch0_NewRootPointIndex], PointLengthFromSeedAttribute[Branch0_OldRootPointIndex]);
-	UTEST_EQUAL("Branch1_NewPointLengthFromSeedIsSame", PointLengthFromSeedAttribute[Branch1_NewRootPointIndex], PointLengthFromSeedAttribute[Branch1_OldRootPointIndex]);
-	UTEST_EQUAL("Branch2_NewPointLengthFromSeedIsSame", PointLengthFromSeedAttribute[Branch2_NewRootPointIndex], PointLengthFromSeedAttribute[Branch2_OldRootPointIndex]);
-	UTEST_EQUAL("Branch3_NewPointLengthFromSeedIsSame", PointLengthFromSeedAttribute[Branch3_NewRootPointIndex], PointLengthFromSeedAttribute[Branch3_OldRootPointIndex]);
-
-	return true;
-}
-
-
 PV_ATTRIBUTES_TEST(ComputeSmoothedPointScales)
 {
 	// Branch 0 (points 0-5) of the mock tree is used to cover all scenarios:
@@ -760,7 +703,7 @@ PV_ATTRIBUTES_TEST(ComputeSmoothedPointScales)
 	UTEST_TRUE("MonotonicTaper_P4_P5", PointScaleAttribute[5] <= PointScaleAttribute[4]);
 
 	// --- Fused-point regression ---
-	// When bHasFusedPoints is true, BranchPoints[0] of a child branch is the same point as
+	// We are using fused points so BranchPoints[0] of a child branch is the same point as
 	// the parent branch's attachment point. bShouldSkipFirstPoint / StartIndex=1 is supposed
 	// to protect it. The bug was that the initial backfill loop (triggered when the first own
 	// point of the child has scale 0) started at j=0 instead of j=StartIndex, so it would
@@ -775,7 +718,7 @@ PV_ATTRIBUTES_TEST(ComputeSmoothedPointScales)
 	// Setting point 7 (Branch1's BranchPoints[1]) to 0 forces the backfill path.
 	// With the old bug the backfill would start at j=0 and clobber point 2 with point 8's scale.
 	{
-		const TSharedRef<FManagedArrayCollection> FusedCollection = PVMockTreeCollection::CreateCollection(false);
+		const TSharedRef<FManagedArrayCollection> FusedCollection = PVMockTreeCollection::CreateCollection();
 
 		PV::FPointScaleAttributeView FusedScaleAttr = PV::FPointScaleAttribute::FindAttribute(*FusedCollection);
 		PV::FPointLengthFromRootAttributeConstView FusedLFRAttr = PV::FPointLengthFromRootAttribute::FindAttribute(*FusedCollection);

@@ -16,7 +16,8 @@ void FPVRotateBranches::ApplyRotateBranches(const FPVRotateBranchesParams& InRot
 	}
 
 	PV::FBudDevelopmentAttributeConstView BudDevelopmentAttribute = PV::FBudDevelopmentAttribute::FindAttribute(OutCollection);
-	if (!PV::ValidateAttributeCollection(BudDevelopmentAttribute))
+	PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute = PV::FPointLengthFromRootAttribute::FindAttribute(OutCollection);
+	if (!PV::ValidateAttributeCollection(BudDevelopmentAttribute, PointLengthFromRootAttribute))
 	{
 		return;
 	}
@@ -70,7 +71,7 @@ void FPVRotateBranches::ApplyRotateBranches(const FPVRotateBranchesParams& InRot
 				}
 
 				const float PlantGradient = PointPlantGradientAttribute[Params.ParentPointIndex];
-				const float BranchGradient = PV::AttributesHelper::GetBranchPointBranchGradient(Attributes.PointLengthFromRoot, Attributes.BranchPoints, PointState.PrevBranchIndex, PointState.PrevBranchPointIndex);
+				const float BranchGradient = PV::AttributesHelper::GetBranchPointBranchGradient(PointLengthFromRootAttribute, Attributes.BranchPoints, PointState.PrevBranchIndex, PointState.PrevBranchPointIndex);
 				const float PlantGradientMultiplier = InRotateBranchesParams.PlantGradientMultiplier.EditorCurveData.Eval(1.f - PlantGradient);
 				const float BranchGradientMultiplier = InRotateBranchesParams.BranchGradientMultiplier.EditorCurveData.Eval(1.f - BranchGradient);
 

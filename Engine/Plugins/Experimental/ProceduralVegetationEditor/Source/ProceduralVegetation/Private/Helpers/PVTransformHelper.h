@@ -8,39 +8,24 @@ namespace PV::Transform
 {
 /*
 * Attributes required to traverse a tree and rotate the points around its parent point.
-* Attributes named as Optional are not required to peform this operation, but if present will
-* be updated to reflect the point transformations.
 */
 struct FRotateBranchPointsAttributeCollection
 {
 	PV::FPointPositionAttributeView PointPosition;
 	PV::FBudDirectionAttributeView BudDirection;
-	PV::FPointLengthFromRootAttributeConstView PointLengthFromRoot;
 	PV::FBranchChildrenAttributeConstView BranchChildren;
 	PV::FBranchParentNumberAttributeConstView BranchParentNumber;
 	PV::FBranchNumberAttributeConstView BranchNumber;
 	PV::FBranchPointsAttributeConstView BranchPoints;
 
-	PV::FFoliagePivotPointAttributeView OptionalFoliagePivotPoint;
-	PV::FFoliageUpVectorAttributeView OptionalFoliageUpVector;
-	PV::FFoliageNormalVectorAttributeView OptionalFoliageNormalVector;
-	PV::FFoliageLengthFromRootAttributeConstView OptionalFoliageLengthFromRoot;
-	PV::FBranchFoliageIDsAttributeConstView OptionalBranchFoliageIDs;
-
 	FRotateBranchPointsAttributeCollection() = default;
 	FRotateBranchPointsAttributeCollection(FManagedArrayCollection& Collection)
 		: PointPosition(PV::FPointPositionAttribute::FindAttribute(Collection))
 		, BudDirection(PV::FBudDirectionAttribute::FindAttribute(Collection))
-		, PointLengthFromRoot(PV::FPointLengthFromRootAttribute::FindAttribute(Collection))
 		, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(Collection))
 		, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(Collection))
 		, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(Collection))
 		, BranchPoints(PV::FBranchPointsAttribute::FindAttribute(Collection))
-		, OptionalFoliagePivotPoint(PV::FFoliagePivotPointAttribute::FindAttribute(Collection))
-		, OptionalFoliageUpVector(PV::FFoliageUpVectorAttribute::FindAttribute(Collection))
-		, OptionalFoliageNormalVector(PV::FFoliageNormalVectorAttribute::FindAttribute(Collection))
-		, OptionalFoliageLengthFromRoot(PV::FFoliageLengthFromRootAttribute::FindAttribute(Collection))
-		, OptionalBranchFoliageIDs(PV::FBranchFoliageIDsAttribute::FindAttribute(Collection))
 	{
 	}
 
@@ -48,7 +33,6 @@ struct FRotateBranchPointsAttributeCollection
 	{
 		return PointPosition
 			&& BudDirection
-			&& PointLengthFromRoot
 			&& BranchChildren
 			&& BranchParentNumber
 			&& BranchNumber
@@ -59,45 +43,27 @@ struct FRotateBranchPointsAttributeCollection
 struct FTransformPointAttributeCollection
 {
 	PV::FPointPositionAttributeView PointPosition;
-	PV::FBudDirectionAttributeView OptionalBudDirection;
-	PV::FBranchPointsAttributeConstView OptionalBranchPoints;
-	PV::FPointLengthFromRootAttributeConstView OptionalPointLengthFromRoot;
-	PV::FFoliagePivotPointAttributeView OptionalFoliagePivotPoint;
-	PV::FFoliageUpVectorAttributeView OptionalFoliageUpVector;
-	PV::FFoliageNormalVectorAttributeView OptionalFoliageNormalVector;
-	PV::FFoliageLengthFromRootAttributeConstView OptionalFoliageLengthFromRoot;
-	PV::FBranchFoliageIDsAttributeConstView OptionalBranchFoliageIDs;
+	PV::FBudDirectionAttributeView BudDirection;
 
 	FTransformPointAttributeCollection() = default;
 	FTransformPointAttributeCollection(FManagedArrayCollection& Collection)
 		: PointPosition(PV::FPointPositionAttribute::FindAttribute(Collection))
-		, OptionalBudDirection(PV::FBudDirectionAttribute::FindAttribute(Collection))
-		, OptionalBranchPoints(PV::FBranchPointsAttribute::FindAttribute(Collection))
-		, OptionalPointLengthFromRoot(PV::FPointLengthFromRootAttribute::FindAttribute(Collection))
-		, OptionalFoliagePivotPoint(PV::FFoliagePivotPointAttribute::FindAttribute(Collection))
-		, OptionalFoliageUpVector(PV::FFoliageUpVectorAttribute::FindAttribute(Collection))
-		, OptionalFoliageNormalVector(PV::FFoliageNormalVectorAttribute::FindAttribute(Collection))
-		, OptionalFoliageLengthFromRoot(PV::FFoliageLengthFromRootAttribute::FindAttribute(Collection))
-		, OptionalBranchFoliageIDs(PV::FBranchFoliageIDsAttribute::FindAttribute(Collection))
+		, BudDirection(PV::FBudDirectionAttribute::FindAttribute(Collection))
 	{
 	}
 
 	FTransformPointAttributeCollection(const FRotateBranchPointsAttributeCollection& Other)
 		: PointPosition(Other.PointPosition)
-		, OptionalBudDirection(Other.BudDirection)
-		, OptionalBranchPoints(Other.BranchPoints)
-		, OptionalPointLengthFromRoot(Other.PointLengthFromRoot)
-		, OptionalFoliagePivotPoint(Other.OptionalFoliagePivotPoint)
-		, OptionalFoliageUpVector(Other.OptionalFoliageUpVector)
-		, OptionalFoliageNormalVector(Other.OptionalFoliageNormalVector)
-		, OptionalFoliageLengthFromRoot(Other.OptionalFoliageLengthFromRoot)
-		, OptionalBranchFoliageIDs(Other.OptionalBranchFoliageIDs)
+		, BudDirection(Other.BudDirection)
 	{
 	}
 
-	bool IsValid() const
+	FTransformPointAttributeCollection(
+		PV::FPointPositionAttributeView InPointPositionAttribute, 
+		PV::FBudDirectionAttributeView InBudDirectionAttribute)
+		: PointPosition(InPointPositionAttribute)
+		, BudDirection(InBudDirectionAttribute)
 	{
-		return PointPosition.IsValid();
 	}
 };
 
@@ -178,7 +144,6 @@ inline bool RecursiveRotateBranchPoints(
 		Attributes.BranchParentNumber,
 		Attributes.BranchNumber,
 		Attributes.BranchPoints,
-		Attributes.PointLengthFromRoot,
 		BranchIndex,
 		DefaultPointState,
 		[&](const FRecursiveWalkBranchPointsParams& InParams, FPointState& PointState)

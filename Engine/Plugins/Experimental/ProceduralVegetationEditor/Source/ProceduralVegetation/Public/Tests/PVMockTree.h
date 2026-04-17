@@ -122,7 +122,7 @@ namespace PVMockTreeCollection
 
 	PROCEDURALVEGETATION_API extern CompareResult Compare(const FManagedArrayCollection& Collection, bool bCheckPointPositions);
 
-	PROCEDURALVEGETATION_API extern TSharedRef<FManagedArrayCollection> CreateCollection(bool bSplitPoints = true);
+	PROCEDURALVEGETATION_API extern TSharedRef<FManagedArrayCollection> CreateCollection();
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

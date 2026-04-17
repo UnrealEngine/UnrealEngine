@@ -46,9 +46,6 @@ struct FPVImportStaticMeshDebugParams
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "DebugSettings")
-	bool bUseSplitPoints = false;
-
-	UPROPERTY(EditAnywhere, Category = "DebugSettings")
 	EPVImportStaticMeshDebugState DebugState = EPVImportStaticMeshDebugState::None;
 };
 

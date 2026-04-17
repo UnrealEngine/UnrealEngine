@@ -70,12 +70,12 @@ PVMockTreeCollection::CompareResult PVMockTreeCollection::Compare(const FManaged
 	return CompareResult::Success;
 }
 
-TSharedRef<FManagedArrayCollection> PVMockTreeCollection::CreateCollection(bool bSplitPoints)
+TSharedRef<FManagedArrayCollection> PVMockTreeCollection::CreateCollection()
 {
 	const FPVBranchHierarchyDescription BranchHierarchy = PV::ImportHelper::CreateBranchHierarchyFromPoints(PVMockTree::Points, PVMockTree::PointsRadii, PVMockTree::BranchPointIndices);
 
 	TSharedRef<FManagedArrayCollection> OutCollection = MakeShared<FManagedArrayCollection>();
-	const bool bResult = PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(*OutCollection, BranchHierarchy, bSplitPoints);
+	const bool bResult = PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(*OutCollection, BranchHierarchy);
 	check(bResult != false); // Mock tree is staticly defined to always be valid, so it should always return valid growth data
 
 	return OutCollection;

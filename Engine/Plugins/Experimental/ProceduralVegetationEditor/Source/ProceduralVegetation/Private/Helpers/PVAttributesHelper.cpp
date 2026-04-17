@@ -309,7 +309,6 @@ void PV::AttributesHelper::ComputeBudDevelopment(const FComputeBudDevelopmentAtt
 	ForEachUniquePointOnBranches(
 		InAttributes.BranchPoints,
 		InAttributes.BranchParentNumber,
-		InAttributes.BranchNumber,
 		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex)
 		{
 			const float Gradient = InAttributes.PointPlantGradient[PointIndex];
@@ -327,7 +326,6 @@ void PV::AttributesHelper::ComputeBudDevelopment(const FComputeBudDevelopmentAtt
 	ForEachUniquePointOnBranches(
 		InAttributes.BranchPoints,
 		InAttributes.BranchParentNumber,
-		InAttributes.BranchNumber,
 		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex)
 		{
 			const bool bIsRootBranch = GetBranchParentIndex(InAttributes.BranchParentNumber, BranchNumberToIndex, BranchIndex) == INDEX_NONE;
@@ -349,7 +347,6 @@ void PV::AttributesHelper::ComputeBudDirections(const FComputeBudDirectionsAttri
 	ForEachUniquePointOnBranches(
 		InAttributes.BranchPoints,
 		InAttributes.BranchParentNumber,
-		InAttributes.BranchNumber,
 		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex)
 		{
 			const TArray<int32>& BranchPoints = InAttributes.BranchPoints[BranchIndex];
@@ -389,7 +386,6 @@ void PV::AttributesHelper::ComputeBudDirections(const FComputeBudDirectionsAttri
 		InAttributes.BranchParentNumber,
 		InAttributes.BranchNumber,
 		InAttributes.BranchPoints,
-		InAttributes.PointLengthFromRoot,
 		FWalkPlantPointsState(),
 		[&](const FRecursiveWalkBranchPointsParams& Params, FWalkPlantPointsState& State)->EForEachResult
 		{
@@ -634,7 +630,6 @@ void PV::AttributesHelper::ComputePointMainTrunkGradient(const FComputePointMain
 			InAttributes.BranchPlantNumber, 
 			InAttributes.BranchPoints, 
 			InAttributes.BranchParentNumber, 
-			InAttributes.BranchNumber,
 			PlantNumber,
 			[&](int32 BranchIndex, int32 PointIndex)
 			{
@@ -728,7 +723,6 @@ void PV::AttributesHelper::ComputeBudStatus(const FComputeBudStatusAttributes& I
 	ForEachUniquePointOnBranches(
 		InAttributes.BranchPoints,
 		InAttributes.BranchParentNumber,
-		InAttributes.BranchNumber,
 		[&](int32 BranchIndex, int32 BranchPointIndex, int32 PointIndex)->EForEachResult
 		{
 			PV::FBudStatusView BudStatusView = InAttributes.BudStatus[PointIndex];
@@ -767,7 +761,6 @@ void PV::AttributesHelper::ComputeBudStatus(const FComputeBudStatusAttributes& I
 					InAttributes.BranchParentNumber,
 					BranchNumberToIndex,
 					InAttributes.BranchPoints,
-					InAttributes.PointLengthFromRoot,
 					BranchIndex, 
 					BranchPointIndex
 				).Num();
@@ -897,8 +890,6 @@ void PV::AttributesHelper::ComputeSmoothedPointScales(const FComputeSmoothedPoin
 
 	using namespace PV::PlantTraversalHelper;
 
-	const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(InAttributes.BranchPoints, InAttributes.BranchParentNumber, InAttributes.BranchNumber);
-
 	RecursiveWalkBranches<int32>(
 		InAttributes.BranchParentNumber,
 		InAttributes.BranchChildren,
@@ -908,9 +899,8 @@ void PV::AttributesHelper::ComputeSmoothedPointScales(const FComputeSmoothedPoin
 		{
 			const TArray<int32>& BranchPoints = InAttributes.BranchPoints[BranchIndex];
 			const bool bIsRootBranch = ParentBranch == INDEX_NONE;
-			const bool bShouldSkipFirstPoint = bHasFusedPoints && !bIsRootBranch;
 
-			int32 StartIndex = bShouldSkipFirstPoint ? 1 : 0;
+			int32 StartIndex = bIsRootBranch ? 0 : 1;
 
 			float CurrentPointScale = InAttributes.PointScale[BranchPoints[StartIndex]];
 			float CurrentLengthFromRoot = InAttributes.PointLengthFromRoot[BranchPoints[StartIndex]];
@@ -994,81 +984,6 @@ void PV::AttributesHelper::ComputeSmoothedPointScales(const FComputeSmoothedPoin
 	);
 }
 
-bool PV::AttributesHelper::SplitFusedPoints(FSplitFusedPointsAttributes InAttributes)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(SplitFusedPoints);
-
-	if (!InAttributes.IsValid())
-	{
-		return false;
-	}
-
-	if (!PV::PlantTraversalHelper::HasFusedPoints(InAttributes.BranchPoints, InAttributes.BranchParentNumber, InAttributes.BranchNumber))
-	{
-		return false;
-	}
-
-	const int32* MaxBudNumber = Algo::MaxElement(InAttributes.PointBudNumber.Get());
-	check(MaxBudNumber != nullptr);
-
-	int32 NewBudNumber = *MaxBudNumber + 1;
-
-	for (int32 i = 0; i < InAttributes.BranchPoints.Num(); ++i)
-	{
-		const int32 BranchIndex = i;
-		if (InAttributes.BranchParentNumber[BranchIndex] == 0)
-		{
-			continue;
-		}
-
-		const int32 NumPoints = InAttributes.PointPosition.Num();
-		InAttributes.PointPosition.AddElements(1);
-
-		TArray<int32>& BranchPoints = InAttributes.BranchPoints[BranchIndex];
-		const int32 PrevPointIndex = BranchPoints[0];
-		const int32 NewPointIndex = NumPoints;
-
-		BranchPoints[0] = NewPointIndex;
-
-		InAttributes.PointPosition.ModifyAt(NewPointIndex) = InAttributes.PointPosition[PrevPointIndex];
-		InAttributes.PointLengthFromRoot.ModifyAt(NewPointIndex) = InAttributes.PointLengthFromRoot[PrevPointIndex];
-		InAttributes.PointLengthFromSeed.ModifyAt(NewPointIndex) = InAttributes.PointLengthFromSeed[PrevPointIndex];
-		if (InAttributes.PointScaleGradient.IsValid())
-		{
-			InAttributes.PointScaleGradient.ModifyAt(NewPointIndex) = InAttributes.PointScaleGradient[PrevPointIndex];
-		}
-		if (InAttributes.PointHullGradient.IsValid())
-		{
-			InAttributes.PointHullGradient.ModifyAt(NewPointIndex) = InAttributes.PointHullGradient[PrevPointIndex];
-		}
-		if (InAttributes.PointMainTrunkGradient.IsValid())
-		{
-			InAttributes.PointMainTrunkGradient.ModifyAt(NewPointIndex) = InAttributes.PointMainTrunkGradient[PrevPointIndex];
-		}
-		if (InAttributes.PointGroundGradient.IsValid())
-		{
-			InAttributes.PointGroundGradient.ModifyAt(NewPointIndex) = InAttributes.PointGroundGradient[PrevPointIndex];
-		}
-		InAttributes.PointScale.ModifyAt(NewPointIndex) = InAttributes.PointScale[PrevPointIndex];
-		InAttributes.BudDirection.ModifyAt(NewPointIndex).Array = InAttributes.BudDirection[PrevPointIndex].Array;
-		InAttributes.BudStatus.ModifyAt(NewPointIndex).Array = InAttributes.BudStatus[PrevPointIndex].Array;
-		InAttributes.BudLateralMeristem.ModifyAt(NewPointIndex).Array = InAttributes.BudLateralMeristem[PrevPointIndex].Array;
-		InAttributes.BudHormoneLevels.ModifyAt(NewPointIndex).Array = InAttributes.BudHormoneLevels[PrevPointIndex].Array;
-		if (InAttributes.PointPlantGradient.IsValid())
-		{
-			InAttributes.PointPlantGradient.ModifyAt(NewPointIndex) = InAttributes.PointPlantGradient[PrevPointIndex];
-		}
-		InAttributes.PointBudNumber.ModifyAt(NewPointIndex) = NewBudNumber;
-		InAttributes.PointNjordPixelIndex.ModifyAt(NewPointIndex) = InAttributes.PointNjordPixelIndex[PrevPointIndex];
-		InAttributes.BudLightDetected.ModifyAt(NewPointIndex).Array = InAttributes.BudLightDetected[PrevPointIndex].Array;
-		InAttributes.BudDevelopment.ModifyAt(NewPointIndex).Array = InAttributes.BudDevelopment[PrevPointIndex].Array;
-
-		NewBudNumber++;
-	}
-
-	return true;
-}
-
 bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrowthDataAttributes& InAttributes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RecomputeAllGrowthDataAttributes);
@@ -1102,7 +1017,6 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 	ComputeBudDirections({
 		InAttributes.BudDirection,
 		InAttributes.PointPosition,
-		InAttributes.PointLengthFromRoot,
 		InAttributes.BranchChildren,
 		InAttributes.BranchParentNumber,
 		InAttributes.BranchNumber,
@@ -1178,7 +1092,6 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 			InAttributes.BranchPoints,
 			InAttributes.BranchParentNumber,
 			InAttributes.BranchPlantNumber,
-			InAttributes.BranchNumber,
 			InAttributes.BudDevelopment
 		});
 	}
@@ -1202,8 +1115,7 @@ bool PV::AttributesHelper::RecomputeAllGrowthDataAttributes(const FRecomputeGrow
 		InAttributes.BranchPoints,
 		InAttributes.BranchParentNumber,
 		InAttributes.BranchNumber,
-		InAttributes.BranchChildren,
-		InAttributes.PointLengthFromRoot
+		InAttributes.BranchChildren
 	});
 
 	return true;
