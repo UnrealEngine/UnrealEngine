@@ -369,7 +369,12 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			{
 				const FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[ArchetypeIndex];
 				FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-				
+
+				if (ArchetypeData.GetNumEntities() == 0)
+				{
+					continue;
+				}
+
 				if (ExecutionContext.HasChunkQueueFunc())
 				{
 					for (int32 ChunkIndex = 0; ChunkIndex < ArchetypeData.GetChunkCount(); ChunkIndex++)
@@ -462,32 +467,35 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 			bDone = true;
 		}
 
-		if (ExecutionContext.HasChunkQueueFunc())
+		if (ArchetypeData.GetNumEntities() > 0)
 		{
-			const int32 MaxChunkIndex = FMath::Min(ArchetypeData.GetChunkCount(), Limiter.MaxChunkIndex);
-			Limiter.ChunkIndex = Limiter.ChunkIndex >= MaxChunkIndex ? 0 : FMath::Max(0, Limiter.ChunkIndex);
-			for (; Limiter.ChunkIndex < MaxChunkIndex && Limiter.EntityCountRemaining > 0; Limiter.ChunkIndex++)
+			if (ExecutionContext.HasChunkQueueFunc())
 			{
-				const FMassArchetypeEntityCollection::FArchetypeEntityRange Range = FMassArchetypeEntityCollection::FArchetypeEntityRange(Limiter.ChunkIndex);
-				Limiter.EntityCountRemaining -= ArchetypeData.CalculateRangeLength(Range);
-				ExecutionContext.QueueChunkChecked({
-					.SourceQuery = this,
-					.Archetype = &ArchetypeData,
-					.EntityRange = Range,
-					.ExecuteFunction = &ExecuteFunction,
-					.Filter = &ExecutionFilter,
-					.RequirementMapping = &ArchetypeFragmentMapping[ArchetypeIndex] });
+				const int32 MaxChunkIndex = FMath::Min(ArchetypeData.GetChunkCount(), Limiter.MaxChunkIndex);
+				Limiter.ChunkIndex = Limiter.ChunkIndex >= MaxChunkIndex ? 0 : FMath::Max(0, Limiter.ChunkIndex);
+				for (; Limiter.ChunkIndex < MaxChunkIndex && Limiter.EntityCountRemaining > 0; Limiter.ChunkIndex++)
+				{
+					const FMassArchetypeEntityCollection::FArchetypeEntityRange Range = FMassArchetypeEntityCollection::FArchetypeEntityRange(Limiter.ChunkIndex);
+					Limiter.EntityCountRemaining -= ArchetypeData.CalculateRangeLength(Range);
+					ExecutionContext.QueueChunkChecked({
+						.SourceQuery = this,
+						.Archetype = &ArchetypeData,
+						.EntityRange = Range,
+						.ExecuteFunction = &ExecuteFunction,
+						.Filter = &ExecutionFilter,
+						.RequirementMapping = &ArchetypeFragmentMapping[ArchetypeIndex] });
+				}
+			}
+			else
+			{
+				UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
+
+				ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ExecutionFilter, &Limiter);
+				ExecutionContext.ClearFragmentViews(*this);
 			}
 		}
-		else
-		{
-			UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
 
-			ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ExecutionFilter, &Limiter);
-			ExecutionContext.ClearFragmentViews(*this);
-		}
-		
-		if (Limiter.ChunkIndex >= ArchetypeData.GetChunkCount())
+		if (ArchetypeData.GetNumEntities() == 0 || Limiter.ChunkIndex >= ArchetypeData.GetChunkCount())
 		{
 			// all chunks in the archetype were processed, so move to the next
 			Limiter.ChunkIndex = 0;
@@ -616,6 +624,10 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 			{
 				FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[ArchetypeIndex];
 				FMassArchetypeData& ArchetypeRef = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
+				if (ArchetypeRef.GetNumEntities() == 0)
+				{
+					continue;
+				}
 				const FMassArchetypeEntityCollection AsEntityCollection(ArchetypeHandle);
 				for (const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange : AsEntityCollection.GetRanges())
 				{
