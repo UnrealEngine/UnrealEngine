@@ -134,6 +134,13 @@ namespace UE::CoreUObject::Private
 		ECVF_Default
 	);
 
+	static bool GLeakDetectorRunGCTwice = true;
+	static FAutoConsoleVariableRef CVarLeakDetectorRunGCTwice(TEXT("PluginManager.RunGarbageCollectTwice"),
+		GLeakDetectorRunGCTwice,
+		TEXT("Runs GC twice so the first one clears objects from unmounted plugins ")
+		TEXT("and second one clears any residue from running clear inside BeginDestroy."),
+		ECVF_Default);
+
 	DEFINE_LOG_CATEGORY_STATIC(PluginHandlerLog, Log, All);
 
 	PluginHandler GPluginHandler;
@@ -343,6 +350,12 @@ namespace UE::CoreUObject::Private
 		{
 			DeferredGCDelegate = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float){
 				const bool bPerformFullPurge = true;
+				if (GLeakDetectorRunGCTwice)
+				{
+					// Run GC twice, first time to destroy objects holding StreambleHandles 
+					// and second time to clear stale objects inside StreamableManager
+					CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
+				}
 				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, bPerformFullPurge);
 				HandlePossibleAssetLeaks(DeferredPluginsToGC);
 				DeferredPluginsToGC.Empty();
