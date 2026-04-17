@@ -160,8 +160,11 @@ namespace UE::Audio::Insights
 		void CleanUpOldWidgets(const TArray<FSignalFlowEntryKey>& NodeKeysToRemove);
 		
 		void MaintainOldViewportPosition(const FVector2D& OriginalSize, const FGraphLimits& NewGraphWidthLimits, const TArray<struct TreeDepthPair>& NewTreeDepthOrder);
-		float CalculateGraphSizeIncreaseAtLeft(const FGraphLimits& NewGraphWidthLimits) const;
-		float CalculateGraphSizeIncreaseAtBottom(const TArray<TreeDepthPair>& NewTreeDepthOrder, const float OriginalGraphHeight, const float OriginalViewportPosY) const;
+
+		FVector2D ComputeNodePositionInGraph(const SSignalFlowGraphNode& Node) const;
+
+		void UpdateContentPadding(const FGraphLimits& GraphWidthLimits, const TArray<struct TreeDepthPair>& TreeDepthOrder);
+		FVector2D GetRawContentSize(const FGraphLimits& GraphWidthLimits, const TArray<struct TreeDepthPair>& TreeDepthOrder) const;
 
 		void CreateGraphNode(const TSharedPtr<ISignalFlowNode>& Node, const float MinXPos, const float MaxXPos, const int32 DepthTracker, TArray<FSignalFlowEntryKey>& OutRemainingNodeKeys);
 
@@ -238,6 +241,11 @@ namespace UE::Audio::Insights
 		float ZoomScaleFactor = 1.0f;
 		float WireSplineAmplitudePowerFactor = 0.4f;
 		float WireSplineThicknessScalarMax = 14.0f;
+
+		// Dynamic padding (in unzoomed graph space) applied symmetrically to inflate desired size
+		// so there is always enough scroll range for MaintainOldViewportPosition to work
+		// even when the graph content is smaller than the viewport.
+		FVector2D ContentPadding = FVector2D::ZeroVector;
 
 		bool bNeedsRefresh = false;
 		bool bAnimateZoom = false;
