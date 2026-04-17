@@ -486,19 +486,43 @@ public:
 
 	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
 	 * @param AttributeName Name of the attribute to retrieve
-     * @param OutValue (reference) Retrieved attribute value if found, otherwise is set to DefaultValue
+     * @param OutValue (reference) Retrieved attribute value if found
 	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
 	 * @return Whether or not the atttribute was successfully retrieved
 	*/
 	UFUNCTION(BlueprintCallable, Category=CustomAttributes)
 	ENGINE_API bool GetFloatAttribute_Ref(const FName& BoneName, const FName& AttributeName, UPARAM(ref) float& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
 
+	/**
+	 * Get vector type attribute value.
+
+	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
+	 * @param AttributeName Name of the attribute to retrieve
+	 * @param OutValue (reference) Retrieved attribute value if found
+	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
+	 * @return Whether or not the atttribute was successfully retrieved
+	*/
+	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
+	ENGINE_API bool GetVectorAttribute_Ref(const FName& BoneName, const FName& AttributeName, UPARAM(ref) FVector& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
+
+	/**
+	 * Get quaternion type attribute value.
+
+	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
+	 * @param AttributeName Name of the attribute to retrieve
+	 * @param OutValue (reference) Retrieved attribute value if found
+	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
+	 * @return Whether or not the atttribute was successfully retrieved
+	*/
+	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
+	ENGINE_API bool GetQuaternionAttribute_Ref(const FName& BoneName, const FName& AttributeName, UPARAM(ref) FQuat& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
+
 	/** 
 	 * Get FTransform type attribute value.
 
 	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
 	 * @param AttributeName Name of the attribute to retrieve
-     * @param OutValue (reference) Retrieved attribute value if found, otherwise is set to DefaultValue
+     * @param OutValue (reference) Retrieved attribute value if found
 	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
 	 * @return Whether or not the atttribute was successfully retrieved
 	*/
@@ -510,7 +534,7 @@ public:
 
 	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
 	 * @param AttributeName Name of the attribute to retrieve
-     * @param OutValue (reference) Retrieved attribute value if found, otherwise is set to DefaultValue
+     * @param OutValue (reference) Retrieved attribute value if found
 	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
 	 * @return Whether or not the atttribute was successfully retrieved
 	*/
@@ -522,7 +546,7 @@ public:
 
 	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
 	 * @param AttributeName Name of the attribute to retrieve
-     * @param OutValue (reference) Retrieved attribute value if found, otherwise is set to DefaultValue
+     * @param OutValue (reference) Retrieved attribute value if found
 	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
 	 * @return Whether or not the atttribute was successfully retrieved
 	*/
@@ -542,6 +566,32 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
 	ENGINE_API bool GetFloatAttribute(const FName& BoneName, const FName& AttributeName, float DefaultValue, float& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
 	
+	/**
+	 * Get vector type attribute value.
+
+	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
+	 * @param AttributeName Name of the attribute to retrieve
+	 * @param DefaultValue In case the attribute could not be found
+	 * @param OutValue Retrieved attribute value if found, otherwise is set to DefaultValue
+	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
+	 * @return Whether or not the atttribute was successfully retrieved
+	*/
+	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
+	ENGINE_API bool GetVectorAttribute(const FName& BoneName, const FName& AttributeName, FVector DefaultValue, FVector& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
+
+	/**
+	 * Get quaternion type attribute value.
+
+	 * @param BoneName Name of the bone to retrieve try and retrieve the attribute from
+	 * @param AttributeName Name of the attribute to retrieve
+	 * @param DefaultValue In case the attribute could not be found
+	 * @param OutValue Retrieved attribute value if found, otherwise is set to DefaultValue
+	 * @param LookupType Determines how the attribute is retrieved from the specified BoneName (see ECustomBoneAttributeLookup)
+	 * @return Whether or not the atttribute was successfully retrieved
+	*/
+	UFUNCTION(BlueprintCallable, Category = CustomAttributes)
+	ENGINE_API bool GetQuaternionAttribute(const FName& BoneName, const FName& AttributeName, FQuat DefaultValue, FQuat& OutValue, ECustomBoneAttributeLookup LookupType = ECustomBoneAttributeLookup::BoneOnly);
+
 	/**
 	 * Get FTransform type attribute value.
 
