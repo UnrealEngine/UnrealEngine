@@ -89,6 +89,13 @@ void ProcessClick(FEditorViewportClient* InEditorViewportClient, const FViewport
 	{
 		UE::Editor::ViewportSelectionUtilities::ClickLevelSocket(InEditorViewportClient, InHitProxy, InViewportClick);
 	}
+	else if (InViewportClick.GetKey() == EKeys::LeftMouseButton
+			 && !InViewportClick.IsControlDown() 
+			 && !InViewportClick.IsShiftDown()
+		     && !InViewportClick.IsAltDown())
+	{
+		UE::Editor::ViewportSelectionUtilities::ClickBackdrop(InEditorViewportClient, InViewportClick);
+	}
 }
 }
 

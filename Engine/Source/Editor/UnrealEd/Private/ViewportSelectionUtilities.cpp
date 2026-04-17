@@ -132,7 +132,7 @@ bool ClickElement(FEditorViewportClient* InViewportClient, const FTypedElementHa
 		if (const FTypedElementHandle ResolvedElement =
 				ElementSelectionSet->GetSelectionElement(InHitElement, SelectionMethod))
 		{
-			bHandledClick = true;
+			
 
 			const FTypedElementSelectionOptions SelectionOptions =
 				FTypedElementSelectionOptions().SetAllowHidden(true).SetWarnIfLocked(true)
@@ -142,6 +142,7 @@ bool ClickElement(FEditorViewportClient* InViewportClient, const FTypedElementHa
 
 			if (ElementSelectionSet->CanSelectElement(ResolvedElement, SelectionOptions))
 			{
+				bHandledClick = true;
 				const FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "ClickingOnElements", "Clicking on Elements"));
 
 				const bool bAllowSelectionModifiers =
