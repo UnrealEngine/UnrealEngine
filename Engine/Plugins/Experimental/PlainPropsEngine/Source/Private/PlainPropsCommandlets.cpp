@@ -304,6 +304,8 @@ static void InitWorlds()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(InitWorlds);
 
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Init worlds...");
+
 	// Code inspired by UCookOnTheFlyServer::ValidateSourcePackage
 	FWorldInitializationValues IVS;
 	IVS.AllowAudioPlayback(false);
@@ -339,7 +341,6 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 
 	TArray<UObject*> Objects = LoadObjects(Params);
 
-	UE_LOGFMT(LogPlainPropsEngine, Display, "Init worlds ...");
 	InitWorlds();
 
 	EBindMode Mode = EBindMode::All;
