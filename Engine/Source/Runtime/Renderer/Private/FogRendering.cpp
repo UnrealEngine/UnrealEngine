@@ -303,13 +303,13 @@ class FRenderSeparateCompositionTexturesCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FExpFogCommonParameters, FogCommon)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HalfResDitheredDepth)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, FogSeparateCompositionDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, FogTexture0UAV)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float2>, FogTexture1UAV)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, InputSceneColorTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSceneColorTextureSampler)
-		SHADER_PARAMETER(FVector2f, ViewHalfResolution)
-		SHADER_PARAMETER(FVector2f, ViewHalfResolutionRectMin)
+		SHADER_PARAMETER(FVector2f, FogSeparateCompositionViewResolution)
+		SHADER_PARAMETER(FVector2f, FogSeparateCompositionViewRectMin)
 		SHADER_PARAMETER(float, FogSeparateCompositionResolutionDivider)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -803,13 +803,13 @@ void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
 					LightShaftParameters,
 					PassParameters->FogCommon);
 
-				PassParameters->HalfResDitheredDepth = FogSeparateCompositionViewResourcesIt.ResolutionDivider == 2 ? SceneTextures.DitheredHalfResDepth : SceneTextures.Depth.Resolve;
+				PassParameters->FogSeparateCompositionDepth = FogSeparateCompositionViewResourcesIt.ResolutionDivider == 2 ? SceneTextures.DitheredHalfResDepth : SceneTextures.Depth.Resolve;
 				PassParameters->FogTexture0UAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0));
 				PassParameters->FogTexture1UAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture1));
 				PassParameters->InputSceneColorTexture = ViewFSSSInputSceneColorTexture;
 				PassParameters->InputSceneColorTextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-				PassParameters->ViewHalfResolution = FVector2f(FogViewExtent.X, FogViewExtent.Y);
-				PassParameters->ViewHalfResolutionRectMin = FVector2f(FogSeparateCompositionViewResourcesIt.ViewRect.Min.X, FogSeparateCompositionViewResourcesIt.ViewRect.Min.Y);
+				PassParameters->FogSeparateCompositionViewResolution = FVector2f(FogViewExtent.X, FogViewExtent.Y);
+				PassParameters->FogSeparateCompositionViewRectMin = FVector2f(FogSeparateCompositionViewResourcesIt.ViewRect.Min.X, FogSeparateCompositionViewResourcesIt.ViewRect.Min.Y);
 				PassParameters->FogSeparateCompositionResolutionDivider = float(FogSeparateCompositionViewResourcesIt.ResolutionDivider);
 				FIntVector NumGroups = FIntVector::DivideAndRoundUp(FIntVector(FogViewExtent.X, FogViewExtent.Y, 1), FIntVector(FRenderSeparateCompositionTexturesCS::ThreadGroupSize, FRenderSeparateCompositionTexturesCS::ThreadGroupSize, 1));
 
