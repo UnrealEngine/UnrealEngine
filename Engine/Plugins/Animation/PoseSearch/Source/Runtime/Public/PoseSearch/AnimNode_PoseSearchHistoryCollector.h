@@ -125,9 +125,6 @@ public:
 	UE::PoseSearch::FPoseHistory& GetPoseHistory() { check(PoseHistoryPtr.IsValid()); return *PoseHistoryPtr.Get(); }
 	
 	FPoseHistoryReference GetPoseHistoryReference() const { check(PoseHistoryPtr.IsValid()); return FPoseHistoryReference {PoseHistoryPtr}; }
-	
-	UE_DEPRECATED(5.6, "Use this::IPoseHistory::GenerateTrajectory interface instead")
-	UE_API void GenerateTrajectory(const UAnimInstance* InAnimInstance);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
