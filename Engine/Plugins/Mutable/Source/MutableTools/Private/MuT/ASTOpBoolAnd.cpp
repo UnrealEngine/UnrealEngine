@@ -209,9 +209,9 @@ namespace UE::Mutable::Private
 		else if (B->GetOpType() == EOpType::BO_AND)
 		{
 			const ASTOpBoolAnd* TypedB = static_cast<const ASTOpBoolAnd*>(B.child().get());
-			if (TypedB->B.child() == A.child()
+			if (TypedB->A.child() == A.child()
 				||
-				TypedB->B.child() == B.child())
+				TypedB->B.child() == A.child())
 			{
 				Result = B.child();
 				bChanged = true;
