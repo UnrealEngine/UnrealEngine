@@ -438,6 +438,13 @@ namespace UE
 		TEXT("When enabled, IDOs of subobjects will be outered to the parent object's IDO")
 	);
 
+	bool bEnableIDOsForNonPlaceholderTypes = false;
+	FAutoConsoleVariableRef EnableIDOsForNonPlaceholderTypesCVar(
+		TEXT("IDO.EnableIDOsForNonPlaceholderTypes"),
+		bEnableIDOsForNonPlaceholderTypes,
+		TEXT("When disabled, only placeholders will have IDOs")
+	);
+
 	FAutoConsoleCommand EnableIDOUnknownsCommand(
 		TEXT("IDO.Unknowns.Enable"),
 		TEXT("Use this command to toggle IDO.Unknowns.* on or off, or to report their current state."),
@@ -470,6 +477,7 @@ namespace UE
 		EnableIDOPlaceholderObjectsCVar->Set(bEnabled);
 		EnableFullIDOInherritanceCVar->Set(bEnabled);
 		EnableIDOOuterChainCVar->Set(bEnabled);
+		EnableIDOsForNonPlaceholderTypesCVar->Set(bEnabled);
 	}
 
 	static bool AreAllIDOFeaturesEnabled()
@@ -486,7 +494,8 @@ namespace UE
 			bEnableIDOArchetypeChain &&
 			bEnableIDOPlaceholderObjects &&
 			bEnableFullIDOInherritance &&
-			bEnableIDOOuterChain;
+			bEnableIDOOuterChain &&
+			bEnableIDOsForNonPlaceholderTypes;
 	}
 
 	FAutoConsoleCommand EnableAllIDOFeaturesCommand(
@@ -706,6 +715,11 @@ namespace UE
 		return bEnableIDOOuterChain;
 	}
 
+	bool IsInstanceDataObjectsForNonPlaceholderTypesEnabled()
+	{
+		return bEnableIDOsForNonPlaceholderTypes;
+	}
+
 	static const UObject* GetBlueprintGeneratedObject(const UObject* InObject)
 	{
 		const UObject* Current = InObject;
@@ -747,6 +761,11 @@ namespace UE
 		if (FPropertyBagRepository::IsPropertyBagPlaceholderObject(InObject))
 		{
 			return true;
+		}
+		else if (!IsInstanceDataObjectsForNonPlaceholderTypesEnabled())
+		{
+			// non placeholders only get IDOs if the feature flag allows
+			return false;
 		}
 
 		// Assume that if this object has an IDO that it's enabled. This assumption is important for objects

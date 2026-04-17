@@ -41,6 +41,8 @@ UE_API bool IsInstanceDataObjectArchetypeChainEnabled();
 UE_API bool IsInstanceDataObjectPlaceholderObjectSupportEnabled();
 /** Query if InstanceDataObjects of subobjects should be outered to the parent object's IDO */
 UE_API bool IsInstanceDataObjectOuterChainEnabled();
+/** Query if InstanceDataObjects can be created for objects that aren't placeholders */
+UE_API bool IsInstanceDataObjectsForNonPlaceholderTypesEnabled();
 
 UE_API bool StructContainsLooseProperties(const UStruct* Struct);
 UE_API bool StructIsInstanceDataObjectStruct(const UStruct* Struct);
