@@ -1774,8 +1774,13 @@ void IControlRigEditorAssetInterface::PostRename(UObject* OldOuter, const FName 
 	// update the rig module identifier after renaming the asset
 	if(IsControlRigModule())
 	{
-		const FString OldNameSpace = GetRigModuleSettings().Identifier.Name; 
-		GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(GetObject()->GetName())).ToString();
+		const FString OldNameSpace = GetRigModuleSettings().Identifier.Name;
+		// Use the RuntimeAsset's name (the user-facing top-level asset),
+		// not the EditorAsset's name (sub-object with _EditorOnly suffix)
+		if (TScriptInterface<IControlRigRuntimeAssetInterface> RuntimeAsset = GetRuntimeAssetInterface())
+		{
+			GetRigModuleSettings().Identifier.Name = URigHierarchy::GetSanitizedName(FRigName(RuntimeAsset.GetObject()->GetName())).ToString();
+		}
 		UpdateConnectionMapAfterRename(OldNameSpace);
 	}
 }
@@ -3255,6 +3260,12 @@ void UControlRigEditorAsset::PreSave(FObjectPreSaveContext SaveContext)
 {
 	URigVMEditorAsset::PreSave(SaveContext);
 	IControlRigEditorAssetInterface::PreSave(SaveContext);
+}
+
+void UControlRigEditorAsset::PostRename(UObject* OldOuter, const FName OldName)
+{
+	URigVMEditorAsset::PostRename(OldOuter, OldName);
+	IControlRigEditorAssetInterface::PostRename(OldOuter, OldName);
 }
 
 void UControlRigEditorAsset::SetHierarchy(TObjectPtr<URigHierarchy> InHierarchy)

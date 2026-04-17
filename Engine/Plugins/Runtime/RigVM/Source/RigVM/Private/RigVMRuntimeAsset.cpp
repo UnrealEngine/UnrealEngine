@@ -168,8 +168,20 @@ void URigVMRuntimeAsset::PostRename(UObject* OldOuter, const FName OldName)
 	PreRenameOldAssetPath = FString::Printf(TEXT("%s.%s"), *OldOuter->GetPathName(), *OldName.ToString());
 	PreRenameNewAssetPath = GetPathName();
 
-	const FString NewEditorAssetName = FString::Printf(TEXT("%s_EditorOnly"), *GetName());
-	EditorAsset->Rename(*NewEditorAssetName, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+	if (EditorAsset)
+	{
+		const FString OldEditorAssetName = EditorAsset->GetName();
+		const FString NewEditorAssetName = FString::Printf(TEXT("%s_EditorOnly"), *GetName());
+
+		EditorAsset->Rename(*NewEditorAssetName, this, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+
+		// When moving (name unchanged), Rename() returns early without calling PostRename.
+		// Call it directly to ensure EditorAsset processes the path change.
+		if (OldEditorAssetName == NewEditorAssetName)
+		{
+			EditorAsset->PostRename(this, EditorAsset->GetFName());
+		}
+	}
 
 	// Clear after EditorAsset has used them
 	PreRenameOldAssetPath.Empty();

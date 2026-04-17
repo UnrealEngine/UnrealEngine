@@ -454,6 +454,7 @@ public:
 protected:
 	
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	
 	// IControlRigEditorAssetInterface Overrides Begins
 	virtual FControlRigAssetStrongReference GetControlRigAssetReference() const override { return FControlRigAssetStrongReference(GetRuntimeAsset()); }
