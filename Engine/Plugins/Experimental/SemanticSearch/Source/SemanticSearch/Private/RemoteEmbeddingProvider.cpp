@@ -136,8 +136,8 @@ void FThrottledRequestQueue::OnRequestComplete()
 
 uint32 FRemoteEmbeddingConfig::GetHash() const
 {
-	uint32 Hash = GetTypeHash(EmbeddingModelVersion);
-	Hash = HashCombine(Hash, GetTypeHash(EmbeddingDimension));
+	uint32 Hash = FCrc::StrCrc32(*EmbeddingModelVersion);
+	Hash = HashCombine(Hash, ::GetTypeHash(EmbeddingDimension));
 	return Hash;
 }
 
