@@ -237,7 +237,6 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 	for (int32 DstMipLevel = LastMipId; DstMipLevel >= 0; --DstMipLevel)
 	{
 		const int32 SrcMipLevel = DstMipLevel + 1;
-		FIntPoint PreviousLevelSourceTextureToAddMipResolution	= MipResolutions[SrcMipLevel];
 		FIntPoint SourceTextureToFilterMipResolution			= MipResolutions[DstMipLevel];
 
 		FSSSUpsampleSceneColorCS::FParameters* PassParameters	= GraphBuilder.AllocParameters<FSSSUpsampleSceneColorCS::FParameters>();
