@@ -1057,7 +1057,7 @@ UMetaHumanCrowdGroomEditorPipeline::UMetaHumanCrowdGroomEditorPipeline()
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
 	Specification->BuildInputStruct = FMetaHumanCrowdGroomBuildInput::StaticStruct();
 
-	CardsMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/MetaHumanCrowd/Materials/MI_Hair_Instanced.MI_Hair_Instanced")));
+	CardsMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/" UE_PLUGIN_NAME "/Materials/MI_Hair_Instanced.MI_Hair_Instanced")));
 	CardConversionParams.TargetBoneName = FName("head");
 	CardConversionParams.ExcludedMaterialSlotNames = { FName("eyelashes_shader_shader") };
 }
