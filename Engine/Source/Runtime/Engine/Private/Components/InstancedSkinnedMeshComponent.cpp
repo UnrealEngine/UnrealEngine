@@ -279,6 +279,16 @@ void UInstancedSkinnedMeshComponent::BeginDestroy()
 void UInstancedSkinnedMeshComponent::OnRegister()
 {
 	Super::OnRegister();
+
+	// Propagate the current number of instances to the manager. Because of the various ways
+	// instance data can be populated (property copy from archetype, ApplyInheritedPerInstanceData,
+	// etc.) the manager's count can get out of sync with InstanceData. Reset if mismatched.
+	// Skip for GPU-only mode: InstanceData is empty and the manager is driven by GPU-side data.
+	if (!bIsInstanceDataGPUOnly && InstanceDataManager.GetMaxInstanceIndex() != InstanceData.Num())
+	{
+		InstanceDataManager.Reset(InstanceData.Num());
+		InstanceDataManager.ClearChangeTracking();
+	}
 }
 
 void UInstancedSkinnedMeshComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -1214,6 +1224,17 @@ void UInstancedSkinnedMeshComponent::ApplyComponentInstanceData(struct FInstance
 	PrimitiveBoundsOverride = InstancedMeshData->PrimitiveBoundsOverride;
 	bIsInstanceDataGPUOnly = InstancedMeshData->bIsInstanceDataGPUOnly;
 	NumInstancesGPUOnly = InstancedMeshData->NumInstancesGPUOnly;
+
+	// Sync the instance data manager after instance data may have changed via ApplyInheritedPerInstanceData.
+	// Without this, the manager's instance count can be stale, causing incorrect tracking of subsequent
+	// Add/Remove operations. Mirrors what UInstancedStaticMeshComponent does with Invalidate().
+	// Skip for GPU-only mode: InstanceData is empty and the manager is driven by GPU-side data.
+	if (!bIsInstanceDataGPUOnly)
+	{
+		InstanceDataManager.Reset(InstanceData.Num());
+		InstanceDataManager.ClearChangeTracking();
+	}
+	MarkRenderStateDirty();
 #endif
 }
 
