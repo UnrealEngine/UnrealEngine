@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "GameplayCueToolset.generated.h"
 
@@ -64,7 +64,7 @@ public:
 	 *   Pass an empty string to return all tags under the "GameplayCue" root.
 	 * @return A sorted list of fully-qualified gameplay cue tag names.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayCues")
+	UFUNCTION(BlueprintCallable, Category = "GameplayCues")
 	static TArray<FString> ListCues(const FString& ParentTag);
 
 	/**
@@ -73,7 +73,7 @@ public:
 	 * @return The cue's notify asset path and type ("Static", "Actor", or "None").
 	 *   Raises a script error if the tag does not exist.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayCues")
+	UFUNCTION(BlueprintCallable, Category = "GameplayCues")
 	static FGameplayCueInfo GetCueInfo(const FString& CueTag);
 
 	/**
@@ -87,7 +87,7 @@ public:
 	 * @return True if the cue was dispatched. Raises a script error if no actor is selected
 	 *   or the tag does not exist.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayCues")
+	UFUNCTION(BlueprintCallable, Category = "GameplayCues")
 	static bool ExecuteCueOnSelectedActor(
 		const FString& CueTag, float NormalizedMagnitude, FVector Location, FVector Normal);
 
@@ -97,7 +97,7 @@ public:
 	 *   Pass an empty string to return all notify assets in the project.
 	 * @return A list of notify descriptors, sorted by cue tag.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayCues")
+	UFUNCTION(BlueprintCallable, Category = "GameplayCues")
 	static TArray<FGameplayCueNotifyInfo> FindCueNotifyAssets(const FString& ParentTag);
 
 	/**
@@ -111,7 +111,7 @@ public:
 	 *   If false, creates a GameplayCueNotify_Static (instant effect, no spawned actor).
 	 * @return The object path of the created asset, or an empty string on failure.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayCues")
+	UFUNCTION(BlueprintCallable, Category = "GameplayCues")
 	static FString CreateCueNotifyAsset(
 		const FString& CueTag, const FString& PackagePath,
 		const FString& AssetName, bool bIsActor);
@@ -124,7 +124,7 @@ public:
 	 * @param Comment An optional developer comment describing the cue's purpose.
 	 * @return True if the tag was added successfully.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayCues")
+	UFUNCTION(BlueprintCallable, Category = "GameplayCues")
 	static bool AddCueTag(const FString& CueTag, const FString& Comment);
 
 	/**
@@ -133,7 +133,7 @@ public:
 	 * @param CueTag The fully-qualified cue tag to remove (e.g. "GameplayCue.Character.Death").
 	 * @return True if the tag was removed successfully.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayCues")
+	UFUNCTION(BlueprintCallable, Category = "GameplayCues")
 	static bool RemoveCueTag(const FString& CueTag);
 
 	/**
@@ -141,9 +141,8 @@ public:
 	 * Tags without notifies produce no visible effect when triggered at runtime.
 	 * @return A sorted list of gameplay cue tag names with no associated notify assets.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "GameplayCues")
+	UFUNCTION(BlueprintCallable, Category = "GameplayCues")
 	static TArray<FString> FindCueTagsWithoutNotifies();
 
-private:
 	friend class FGameplayCueToolsetSpec;
 };

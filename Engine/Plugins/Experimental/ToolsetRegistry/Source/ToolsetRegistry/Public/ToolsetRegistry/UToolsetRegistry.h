@@ -2,13 +2,21 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Templates/SubclassOf.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "UToolsetRegistry.generated.h"
 
 #define UE_API TOOLSETREGISTRY_API
+
+// This is the common base class for Toolsets defined as UObjects.
+// UFunctions that define tools in this class should be static functions.
+UCLASS(BlueprintType, Abstract, MinimalAPI)
+class UToolsetDefinition : public UObject
+{
+	GENERATED_BODY()
+};
 
 // Blueprint-accessible wrapper to allow queries against the AI Toolset Registry.
 UCLASS(MinimalAPI)

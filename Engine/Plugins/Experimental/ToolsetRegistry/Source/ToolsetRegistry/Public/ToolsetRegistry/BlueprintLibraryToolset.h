@@ -2,37 +2,38 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
+
 #include "Async/Future.h"
 #include "Containers/Map.h"
+#include "Containers/UnrealString.h"
 #include "Dom/JsonObject.h"
 #include "Templates/SharedPointer.h"
-#include "Templates/SubclassOf.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/Class.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #include "ToolsetRegistry/Toolset.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
+
+#define UE_API TOOLSETREGISTRY_API
 
 namespace UE::ToolsetRegistry
 {
 	class FObjectFunctionToolCall;
 
-	// Wraps a UToolsetDefinition for use as a Toolset.
-	class FFunctionLibraryToolset : public FToolset
+	// Wraps a Blueprint Function Library for use as a Toolset.
+	class FBlueprintLibraryToolset : public FToolset
 	{
 	public:
+		UE_API FBlueprintLibraryToolset(UClass* LibraryClass);
 
-		explicit FFunctionLibraryToolset(TSubclassOf<UToolsetDefinition> LibraryClass);
-
-		//~ Begin FToolset API
 		// Executes a tool with the given name and JSON input, returning a future with the JSON
 		// output.
-		virtual TFuture<TValueOrError<FString, FString>> ExecuteTool(
+		UE_API virtual TFuture<TValueOrError<FString, FString>> ExecuteTool(
 			const FString& ToolName, const FString& JsonInput) override;
 
 		// Returns the JSON schema for the toolset
-		virtual FString GetToolsetJsonSchema() const override;
+		UE_API virtual FString GetToolsetJsonSchema() const override;
 
 		// Returns the name of the toolset
 		virtual FString GetToolsetName() const override
@@ -41,11 +42,14 @@ namespace UE::ToolsetRegistry
 		}
 
 		// Returns the version of the toolset
-		virtual FString GetToolsetVersion() const override;
+		virtual FString GetToolsetVersion() const override
+		{
+			// TODO: Investigate some way for toolset to provide a version string.
+			return FString("1.0");
+		}
 
 		// Returns the UClass that backs this toolset.
 		virtual UClass* GetToolsetClass() const override { return ToolsetClass.Get(); }
-		//~End FToolset API
 
 		// Returns the description of the toolset from the class's metadata.
 		virtual FString GetToolsetDescription() const override
@@ -58,13 +62,13 @@ namespace UE::ToolsetRegistry
 			return FString();
 		}
 
-		TArray<FString> GetToolNames() const;
+		UE_API TArray<FString> GetToolNames() const;
 
 		// Whether the toolset has a valid set of tools.
-		bool HasValidTools() const;
+		UE_API bool HasValidTools() const;
 
 		// Get qualified name for toolset class.
-		static FString GetToolsetClassName(const UClass* InClass);
+		UE_API static FString GetToolsetClassName(UClass* InClass);
 
 	private:
 		// The wrapped toolset function library
@@ -84,3 +88,5 @@ namespace UE::ToolsetRegistry
 		void GenerateToolCallObjects();
 	};
 }
+
+#undef UE_API

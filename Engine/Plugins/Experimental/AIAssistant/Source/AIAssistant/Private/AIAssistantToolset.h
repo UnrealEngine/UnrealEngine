@@ -4,7 +4,7 @@
 
 #include "Engine/DeveloperSettings.h"
 
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #include "AIAssistantToolset.generated.h"
 
@@ -78,16 +78,15 @@ UCLASS(BlueprintType, Hidden)
 class UAIAssistantToolset : public UToolsetDefinition
 {
 	GENERATED_BODY()
-
 public:
 	/// Returns important information about the current project and/or current user.
-	UFUNCTION(meta = (AICallable), Category = "AI Assistant")
+	UFUNCTION(BlueprintCallable, Category = "AI Assistant")
 	static FAIAssistantContext GetProjectContext();
 
 	/// Returns information about the part of the unreal UI that the assistant is docked into.
 	/// For example, if the assistant is docked with a Blueprint asset editor, this returns
 	/// the Blueprint asset that is being edited, which graph is in focus, etc.  If the assistant
 	/// is closed or not docked to an asset editor, this information will be empty.
-	UFUNCTION(meta = (AICallable), Category = "AI Assistant")
+	UFUNCTION(BlueprintCallable, Category = "AI Assistant")
 	static FAIAssistantDockContext GetDockedContext();
 };

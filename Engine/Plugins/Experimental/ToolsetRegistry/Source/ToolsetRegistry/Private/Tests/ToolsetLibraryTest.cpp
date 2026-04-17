@@ -5,7 +5,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "Animation/AnimNode_Root.h"
-#include "Tests/FunctionLibraryToolsetTest.h"
+#include "Tests/BlueprintLibraryToolsetTest.h"
 #include "ToolsetJsonTest.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"

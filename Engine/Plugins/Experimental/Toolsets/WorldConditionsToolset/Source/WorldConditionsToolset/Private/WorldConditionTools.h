@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 #include "WorldConditionTools.generated.h"
 
 struct FInstancedStruct;
@@ -20,7 +20,7 @@ public:
 	 * @param QueryDefinition The query definition to describe.
 	 * @return Text description of all conditions in the query.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "WorldConditions")
+	UFUNCTION(BlueprintCallable, Category = "WorldConditions")
 	static FText GetQueryDescription(const FWorldConditionQueryDefinition& QueryDefinition);
 
 	/**
@@ -29,6 +29,6 @@ public:
 	 * @param Condition The instanced struct holding the world condition.
 	 * @return Text description of the condition, or empty if invalid.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "WorldConditions")
+	UFUNCTION(BlueprintCallable, Category = "WorldConditions")
 	static FText GetConditionDescription(const FInstancedStruct& Condition);
 };
