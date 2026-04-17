@@ -81,7 +81,6 @@ namespace uba
 		if (it == m_lookup.end())
 			return;
 		FileInfo& sourceInfo = it->second;
-		sourceInfo.deleted = deleted;
 		sourceInfo.lastDesiredAccess = 0;
 	}
 

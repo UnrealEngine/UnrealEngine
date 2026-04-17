@@ -954,7 +954,7 @@ namespace uba
 #if PLATFORM_WINDOWS
 		return FILE_ATTRIBUTE_DIRECTORY;
 #else
-		return S_IFDIR | S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH
+		return S_IFDIR | S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
 #endif
 	}
 

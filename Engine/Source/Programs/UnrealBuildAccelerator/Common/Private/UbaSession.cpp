@@ -3027,8 +3027,10 @@ namespace uba
 		
 		RegisterOverlayCreateOrWrite(overlay, msg.nameKey, msg.name, 0, 0, DefaultDirAttributes());
 
-		SCOPED_WRITE_LOCK(overlay.lock, lock);
 		TString dirPath = msg.name.ToString();
+		UBA_ASSERT(!dirPath.empty());
+
+		SCOPED_WRITE_LOCK(overlay.lock, lock);
 		if (!overlay.removedDirectories.erase(dirPath))
 			overlay.createdDirectories.insert(dirPath);
 		lock.Leave();

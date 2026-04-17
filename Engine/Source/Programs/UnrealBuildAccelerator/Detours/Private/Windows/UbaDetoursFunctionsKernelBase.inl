@@ -222,7 +222,12 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 	DETOURED_CALL(CreateDirectoryW);
 
 	StringBuffer<> dirPath;
-	FixPath(dirPath, lpPathName);
+	if (!FixPath(dirPath, lpPathName))
+	{
+		SetLastError(ERROR_INVALID_NAME);
+		DEBUG_LOG_DETOURED(L"CreateDirectoryW", L"%s -> %s (ERROR_INVALID_NAME)", lpPathName, ToString(false));
+		return false;
+	}
 
 	if (IsTrackingInput() && dirPath.EndsWith(TCV("__pycache__"))) // If we are populating cache we need to make sure not to use pycache
 	{
@@ -255,7 +260,7 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 
 	const tchar* lastSeparator = dirPath.Last(PathSeparator);
 	if (!lastSeparator)
-		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND"));
+		return runError(ERROR_PATH_NOT_FOUND, TC("ERROR_PATH_NOT_FOUND???"));
 
 	StringView parentDirPath(dirPath.data, u32(lastSeparator - dirPath.data));
 	DirectoryTable::EntryInformation parentDirEntryInfo;
@@ -1384,7 +1389,6 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 
 		if (g_allowOutputFiles && g_rules->IsOutputFile(dest, g_systemTemp))
 		{
-			sourceInfo.deleted = true;
 			UBA_ASSERT(!sourceInfo.memoryFile->isLocalOnly);
 			dest.MakeLower();
 			StringKey destKey = ToStringKey(dest);
@@ -1431,7 +1435,6 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 			toWrite -= written;
 		}
 		SetLastError(ERROR_SUCCESS);
-		sourceInfo.deleted = true;
 		return true;
 	}
 #endif
