@@ -33,7 +33,9 @@ class _P4Result(object):
 
         ret = self._result.get(str.encode(key))
         if ret == None: raise AttributeError(key)
-        return ret.decode(errors="replace")
+        if isinstance(ret, bytes):
+            return ret.decode(errors="replace")
+        return ret
 
 #-------------------------------------------------------------------------------
 class _P4Command(object):
