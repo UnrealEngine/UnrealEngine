@@ -19,6 +19,18 @@
 #include "Engine/GameViewportClient.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Streaming/SimpleStreamableAssetManager.h"
+#if !UE_BUILD_SHIPPING
+#include "FastGeoPhysicsBodyInstanceOwner.h"
+#include "FastGeoSurrogateComponent.h"
+#include "FastGeoSurrogateBodyInstanceIndex.h"
+#include "FastGeoStaticMeshComponent.h"
+#include "FastGeoInstancedStaticMeshComponent.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "GameFramework/PlayerController.h"
+#include "DrawDebugHelpers.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "FastGeoWorldSubsystem"
 
@@ -82,6 +94,13 @@ namespace FastGeo
 			}
 		})
 	);
+
+	static bool GDebugTraceHUD = false;
+	static FAutoConsoleVariableRef CVarDebugTraceHUD(
+		TEXT("FastGeo.Debug.TraceHUD"),
+		GDebugTraceHUD,
+		TEXT("When enabled, performs a line trace from the camera and displays FastGeo component/container info on screen."),
+		ECVF_Default);
 #endif
 
 }
@@ -861,6 +880,13 @@ void UFastGeoWorldSubsystem::Tick(float DeltaTime)
 		}
 	}
 #endif
+
+#if !UE_BUILD_SHIPPING
+	if (FastGeo::GDebugTraceHUD)
+	{
+		TickDebugTraceHUD();
+	}
+#endif
 }
 
 TStatId UFastGeoWorldSubsystem::GetStatId() const
@@ -1042,5 +1068,394 @@ void UFastGeoWorldSubsystem::PushAsyncDestroyPhysicsStateJobs(UFastGeoContainer*
 {
 	FastGeo->OnDestroyPhysicsStateBegin_GameThread();
 }
+
+#if !UE_BUILD_SHIPPING
+void UFastGeoWorldSubsystem::TickDebugTraceHUD()
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	if (!PC || !GEngine)
+	{
+		return;
+	}
+
+	auto DebugPrint = [](const FColor& Color, const FString& Msg)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 0.0f, Color, Msg, false);
+	};
+
+	FVector ViewLocation;
+	FRotator ViewRotation;
+	PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
+	constexpr float TraceDistance = 50000.0f;
+	const FVector TraceEnd = ViewLocation + ViewRotation.Vector() * TraceDistance;
+
+	FHitResult HitResult;
+	FCollisionQueryParams QueryParams;
+	QueryParams.bTraceComplex = true;
+	QueryParams.bReturnPhysicalMaterial = true;
+	if (!World->LineTraceSingleByChannel(HitResult, ViewLocation, TraceEnd, ECC_Visibility, QueryParams))
+	{
+		DebugPrint(FColor::Yellow, TEXT("[FastGeo Trace] No hit"));
+		return;
+	}
+
+	DrawDebugSphere(World, HitResult.ImpactPoint, 25.0f, 12, FColor::Green, false, 0.0f);
+
+	const FFastGeoPhysicsBodyInstanceOwner* FastGeoOwner = FFastGeoPhysicsBodyInstanceOwner::FromHitResult(HitResult);
+	if (!FastGeoOwner)
+	{
+		UPrimitiveComponent* HitComp = HitResult.GetComponent();
+		AActor* HitActor = HitComp ? HitComp->GetOwner() : nullptr;
+		DebugPrint(FColor::Yellow, FString::Printf(TEXT("[FastGeo Trace] Not FastGeo -- Actor: %s  Component: %s"), *GetNameSafe(HitActor), *GetNameSafe(HitComp)));
+		return;
+	}
+	FFastGeoComponent* FastGeoComponent = FastGeoOwner->GetOwnerComponent();
+	if (!FastGeoComponent)
+	{
+		DebugPrint(FColor::Red, TEXT("[FastGeo Trace] Null FastGeo component"));
+		return;
+	}
+
+	UFastGeoContainer* FastGeoContainer = FastGeoOwner->GetOwnerContainer();
+	if (!FastGeoContainer)
+	{
+		DebugPrint(FColor::Red, TEXT("[FastGeo Trace] Null FastGeo container"));
+		return;
+	}
+
+	auto GetComponentType = [](FFastGeoComponent& Component) -> const TCHAR*
+	{
+		if (Component.IsA<FFastGeoInstancedStaticMeshComponent>())
+		{
+			return TEXT("FastGeoInstancedStaticMesh");
+		}
+		if (Component.IsA<FFastGeoStaticMeshComponentBase>())
+		{
+			return TEXT("FastGeoStaticMesh");
+		}
+		return TEXT("FastGeoComponent");
+	};
+
+	auto GetComponentStaticMesh = [](FFastGeoComponent& Component) -> FString
+	{
+		if (FFastGeoStaticMeshComponentBase* SM = Component.CastTo<FFastGeoStaticMeshComponentBase>())
+		{
+			if (UStaticMesh* Mesh = SM->GetStaticMesh())
+			{
+				return Mesh->GetName();
+			}
+		}
+		return TEXT("None");
+	};
+
+	auto GetComponentSurrogateName = [](FFastGeoComponent& Component) -> FString
+	{
+		if (FFastGeoPrimitiveComponent* PrimComp = Component.CastTo<FFastGeoPrimitiveComponent>())
+		{
+			if (UFastGeoSurrogateComponent* Surrogate = PrimComp->GetSurrogateComponent())
+			{
+				if (AActor* Owner = Surrogate->GetOwner())
+				{
+					return FString::Printf(TEXT("%s.%s"), *Owner->GetName(), *Surrogate->GetName());
+				}
+				return Surrogate->GetName();
+			}
+		}
+		return TEXT("None");
+	};
+
+	// Builds a compact summary: "Block: Ch1, Ch2 | Overlap: Ch3"
+	auto FormatCollisionResponses = [](const FCollisionResponseContainer& Responses) -> FString
+	{
+		UEnum* ChannelEnum = StaticEnum<ECollisionChannel>();
+		FString BlockChannels, OverlapChannels;
+		for (int32 i = 0; i < ECC_MAX; ++i)
+		{
+			ECollisionResponse Response = Responses.GetResponse((ECollisionChannel)i);
+			if (Response == ECR_Block)
+			{
+				if (BlockChannels.Len() > 0)
+				{
+					BlockChannels += TEXT(", ");
+				}
+				BlockChannels += ChannelEnum->GetNameStringByValue(i);
+			}
+			else if (Response == ECR_Overlap)
+			{
+				if (OverlapChannels.Len() > 0)
+				{
+					OverlapChannels += TEXT(", ");
+				}
+				OverlapChannels += ChannelEnum->GetNameStringByValue(i);
+			}
+		}
+
+		constexpr int32 MaxResponseLen = 200;
+		if (BlockChannels.Len() > MaxResponseLen)
+		{
+			BlockChannels.LeftInline(MaxResponseLen);
+			BlockChannels += TEXT("...");
+		}
+		if (OverlapChannels.Len() > MaxResponseLen)
+		{
+			OverlapChannels.LeftInline(MaxResponseLen);
+			OverlapChannels += TEXT("...");
+		}
+
+		FString Result;
+		if (BlockChannels.Len() > 0)
+		{
+			Result += FString::Printf(TEXT("Block: %s"), *BlockChannels);
+		}
+		if (OverlapChannels.Len() > 0)
+		{
+			if (Result.Len() > 0)
+			{
+				Result += TEXT(" | ");
+			}
+			Result += FString::Printf(TEXT("Overlap: %s"), *OverlapChannels);
+		}
+		return Result.Len() > 0 ? Result : TEXT("(all Ignore)");
+	};
+
+	// Helper to get enum display name for ECollisionEnabled::Type
+	auto GetCollisionEnabledName = [](ECollisionEnabled::Type CollisionEnabled) -> FString
+	{
+		return StaticEnum<ECollisionEnabled::Type>()->GetNameStringByValue(static_cast<__underlying_type(ECollisionEnabled::Type)>(CollisionEnabled));
+	};
+
+	// Helper to get enum display name for ECollisionChannel
+	auto GetCollisionChannelName = [](ECollisionChannel Channel) -> FString
+	{
+		return StaticEnum<ECollisionChannel>()->GetNameStringByValue(Channel);
+	};
+
+	// Color scheme:
+	// White      - top-level header
+	// Purple     - hit result details (impact, normal, phys material)
+	// Hot pink   - level section
+	// Emerald    - surrogate section
+	// Orange     - physics sub-sections (collision, responses, walkable)
+	// Red        - mismatches / errors
+	// Yellow     - IPhysicsBodyInstanceOwner section
+	// Light blue - container section (header, labels, other components)
+	// Cyan       - hit component data
+	const FColor LevelColor(255, 100, 180);
+	const FColor SurrogateColor(0, 200, 120);
+
+	DebugPrint(FColor::White, TEXT("[FastGeo Trace]"));
+
+	// Hit result details
+	DebugPrint(FColor::Purple, TEXT("  [HitResult]"));
+	DebugPrint(FColor::Purple, FString::Printf(TEXT("    ImpactPoint: %s"), *HitResult.ImpactPoint.ToString()));
+	DebugPrint(FColor::Purple, FString::Printf(TEXT("    ImpactNormal: %s"), *HitResult.ImpactNormal.ToString()));
+	DebugPrint(FColor::Purple, FString::Printf(TEXT("    PhysicalMaterial: %s"), HitResult.PhysMaterial.IsValid() ? *HitResult.PhysMaterial->GetName() : TEXT("None")));
+	DebugPrint(FColor::Purple, FString::Printf(TEXT("    Distance: %.1f"), HitResult.Distance));
+
+	// Level / Cell
+	const ULevel* Level = FastGeoContainer->GetLevel();
+	if (Level)
+	{
+		DebugPrint(LevelColor, TEXT("  [Level]"));
+		UWorld* LevelWorld = Level->GetWorld();
+		DebugPrint(LevelColor, FString::Printf(TEXT("    Name: %s.%s"), LevelWorld ? *LevelWorld->GetName() : TEXT("None"), *Level->GetName()));
+
+		if (const IWorldPartitionCell* Cell = Level->GetWorldPartitionRuntimeCell())
+		{
+			DebugPrint(LevelColor, FString::Printf(TEXT("    Cell: %s (%s)"), *Cell->GetDebugName(), *Cell->GetLevelPackageName().ToString()));
+		}
+	}
+
+	// Capture surrogate values (if surrogate was hit) for comparison against the owner physics properties below.
+	bool bHasSurrogate = false;
+	UBodySetup* SurrogateBodySetup = nullptr;
+	ECollisionEnabled::Type SurrogateCollisionEnabled = ECollisionEnabled::NoCollision;
+	ECollisionChannel SurrogateObjectType = ECC_WorldStatic;
+	FName SurrogateCollisionProfile;
+	FCollisionResponseContainer SurrogateResponses;
+
+	// Surrogate section (only when a surrogate component was hit)
+	if (const UFastGeoSurrogateComponent* SurrogateComponent = Cast<UFastGeoSurrogateComponent>(HitResult.GetComponent()))
+	{
+		FString SurrogateName = SurrogateComponent->GetName();
+		if (AActor* SurrogateActor = SurrogateComponent->GetOwner())
+		{
+			SurrogateName = FString::Printf(TEXT("%s.%s"), *SurrogateActor->GetName(), *SurrogateName);
+		}
+		DebugPrint(SurrogateColor, TEXT("  [Surrogate]"));
+		DebugPrint(SurrogateColor, FString::Printf(TEXT("    Name: %s"), *SurrogateName));
+		DebugPrint(SurrogateColor, FString::Printf(TEXT("    Transform: %s"), *SurrogateComponent->GetComponentTransform().ToString()));
+
+		if (FBodyInstance* BodyInstance = SurrogateComponent->GetBodyInstance(NAME_None, true, HitResult.Item))
+		{
+			const char* DebugName = "None";
+#if USE_BODYINSTANCE_DEBUG_NAMES
+			if (BodyInstance->CharDebugName.IsValid())
+			{
+				DebugName = BodyInstance->CharDebugName->GetData();
+			}
+#endif
+			const int32 DecodedIndex = FFastGeoSurrogateBodyInstanceIndex::Decode(HitResult.Item);
+			DebugPrint(SurrogateColor, FString::Printf(TEXT("    BodyInstance (0x%08X -> idx:%d): %hs"), HitResult.Item, DecodedIndex, DebugName));
+
+			bHasSurrogate = true;
+			SurrogateBodySetup = BodyInstance->GetBodySetup();
+			SurrogateCollisionEnabled = SurrogateComponent->GetCollisionEnabled();
+			SurrogateObjectType = SurrogateComponent->GetCollisionObjectType();
+			SurrogateCollisionProfile = BodyInstance->GetCollisionProfileName();
+			SurrogateResponses = BodyInstance->GetResponseToChannels();
+
+			// Surrogate physics properties
+			DebugPrint(FColor::Orange, TEXT("    [Physics]"));
+			DebugPrint(FColor::Orange, FString::Printf(TEXT("      BodySetup: %s (%p)"), SurrogateBodySetup ? *SurrogateBodySetup->GetName() : TEXT("None"), SurrogateBodySetup));
+			DebugPrint(FColor::Orange, FString::Printf(TEXT("      CollisionEnabled: %s"), *GetCollisionEnabledName(SurrogateCollisionEnabled)));
+			DebugPrint(FColor::Orange, FString::Printf(TEXT("      ObjectType: %s"), *GetCollisionChannelName(SurrogateObjectType)));
+			DebugPrint(FColor::Orange, FString::Printf(TEXT("      CollisionProfile: %s"), *SurrogateCollisionProfile.ToString()));
+			DebugPrint(FColor::Orange, FString::Printf(TEXT("      Responses: %s"), *FormatCollisionResponses(SurrogateResponses)));
+
+			// Character movement properties
+			const TCHAR* StepUpStr = (SurrogateComponent->CanCharacterStepUpOn == ECB_Yes) ? TEXT("Yes") : (SurrogateComponent->CanCharacterStepUpOn == ECB_No) ? TEXT("No") : TEXT("Owner");
+			DebugPrint(FColor::Orange, FString::Printf(TEXT("      CanCharacterStepUpOn: %s"), StepUpStr));
+
+			const FWalkableSlopeOverride& SlopeOverride = BodyInstance->GetWalkableSlopeOverride();
+			DebugPrint(FColor::Orange, FString::Printf(TEXT("      WalkableSlope: %s (Angle: %.1f)"), *StaticEnum<EWalkableSlopeBehavior>()->GetNameStringByValue(SlopeOverride.GetWalkableSlopeBehavior()), SlopeOverride.GetWalkableSlopeAngle()));
+		}
+	}
+
+	// IPhysicsBodyInstanceOwner properties
+	DebugPrint(FColor::Yellow, TEXT("  [BodyInstanceOwner]"));
+	DebugPrint(FColor::Yellow, FString::Printf(TEXT("    Transform: %s"), *FastGeoOwner->GetPhysicsOwnerTransform().ToString()));
+	DebugPrint(FColor::Yellow, FString::Printf(TEXT("    IsWorldGeometry: %s"), FastGeoOwner->IsPhysicsObjectWorldGeometry() ? TEXT("true") : TEXT("false")));
+	DebugPrint(FColor::Yellow, FString::Printf(TEXT("    IsStaticPhysics: %s"), FastGeoOwner->IsStaticPhysics() ? TEXT("true") : TEXT("false")));
+
+	// Physics sub-section. When a surrogate was hit, only show BodySetup + any mismatched properties (in red);
+	// otherwise show the full set of owner physics properties.
+	DebugPrint(FColor::Orange, TEXT("    [Physics]"));
+	UBodySetup* OwnerBodySetup = FastGeoOwner->GetPhysicsBodySetup();
+	DebugPrint(FColor::Orange, FString::Printf(TEXT("      BodySetup: %s (%p)"), OwnerBodySetup ? *OwnerBodySetup->GetName() : TEXT("None"), OwnerBodySetup));
+
+	ECollisionEnabled::Type OwnerCollisionEnabled = FastGeoOwner->GetCollisionEnabled();
+	ECollisionChannel OwnerObjectType = FastGeoOwner->GetCollisionObjectType();
+	FBodyInstance* OwnerBodyInstance = FastGeoOwner->GetBodyInstance();
+
+	if (bHasSurrogate)
+	{
+		if (SurrogateBodySetup != OwnerBodySetup)
+		{
+			DebugPrint(FColor::Red, FString::Printf(TEXT("      MISMATCH BodySetup: Surrogate=%s (%p) vs Owner=%s (%p)"),
+				SurrogateBodySetup ? *SurrogateBodySetup->GetName() : TEXT("None"), SurrogateBodySetup,
+				OwnerBodySetup ? *OwnerBodySetup->GetName() : TEXT("None"), OwnerBodySetup));
+		}
+		if (SurrogateCollisionEnabled != OwnerCollisionEnabled)
+		{
+			DebugPrint(FColor::Red, FString::Printf(TEXT("      MISMATCH CollisionEnabled: Surrogate=%s vs Owner=%s"), *GetCollisionEnabledName(SurrogateCollisionEnabled), *GetCollisionEnabledName(OwnerCollisionEnabled)));
+		}
+		if (SurrogateObjectType != OwnerObjectType)
+		{
+			DebugPrint(FColor::Red, FString::Printf(TEXT("      MISMATCH ObjectType: Surrogate=%s vs Owner=%s"), *GetCollisionChannelName(SurrogateObjectType), *GetCollisionChannelName(OwnerObjectType)));
+		}
+		if (OwnerBodyInstance)
+		{
+			const FName OwnerCollisionProfile = OwnerBodyInstance->GetCollisionProfileName();
+			if (SurrogateCollisionProfile != OwnerCollisionProfile)
+			{
+				DebugPrint(FColor::Red, FString::Printf(TEXT("      MISMATCH CollisionProfile: Surrogate=%s vs Owner=%s"), *SurrogateCollisionProfile.ToString(), *OwnerCollisionProfile.ToString()));
+			}
+
+			const FCollisionResponseContainer& OwnerResponses = OwnerBodyInstance->GetResponseToChannels();
+			UEnum* ChannelEnum = StaticEnum<ECollisionChannel>();
+			UEnum* ResponseEnum = StaticEnum<ECollisionResponse>();
+			TArray<FString> DivergentChannels;
+			for (int32 i = 0; i < ECC_MAX; ++i)
+			{
+				// Skip deprecated/hidden channels: their response slots are not reliably initialized
+				// and produce noise (e.g. ECC_OverlapAll_Deprecated).
+				const FString ChannelName = ChannelEnum->GetNameStringByValue(i);
+				if (ChannelName.IsEmpty() || ChannelName.Contains(TEXT("Deprecated"))
+#if WITH_EDITOR
+					|| ChannelEnum->HasMetaData(TEXT("Hidden"), ChannelEnum->GetIndexByValue(i))
+#endif
+				)
+				{
+					continue;
+				}
+
+				const ECollisionResponse S = SurrogateResponses.GetResponse((ECollisionChannel)i);
+				const ECollisionResponse O = OwnerResponses.GetResponse((ECollisionChannel)i);
+				if (S != O)
+				{
+					DivergentChannels.Add(FString::Printf(TEXT("%s[S:%s,O:%s]"),
+						*ChannelName,
+						*ResponseEnum->GetNameStringByValue(S),
+						*ResponseEnum->GetNameStringByValue(O)));
+				}
+			}
+			if (DivergentChannels.Num() > 0)
+			{
+				DebugPrint(FColor::Red, FString::Printf(TEXT("      MISMATCH Responses (%d channel%s): %s"),
+					DivergentChannels.Num(),
+					DivergentChannels.Num() == 1 ? TEXT("") : TEXT("s"),
+					*FString::Join(DivergentChannels, TEXT(", "))));
+			}
+		}
+	}
+	else
+	{
+		// No surrogate was hit: show full owner physics properties.
+		DebugPrint(FColor::Orange, FString::Printf(TEXT("      CollisionEnabled: %s"), *GetCollisionEnabledName(OwnerCollisionEnabled)));
+		DebugPrint(FColor::Orange, FString::Printf(TEXT("      ObjectType: %s"), *GetCollisionChannelName(OwnerObjectType)));
+		if (OwnerBodyInstance)
+		{
+			DebugPrint(FColor::Orange, FString::Printf(TEXT("      CollisionProfile: %s"), *OwnerBodyInstance->GetCollisionProfileName().ToString()));
+			DebugPrint(FColor::Orange, FString::Printf(TEXT("      Responses: %s"), *FormatCollisionResponses(OwnerBodyInstance->GetResponseToChannels())));
+		}
+	}
+
+	// Container + Components
+	const FColor ContainerColor(100, 200, 255);
+	DebugPrint(ContainerColor, TEXT("  [Container]"));
+	DebugPrint(ContainerColor, FString::Printf(TEXT("    Name: %s (%p)"), *FastGeoContainer->GetName(), FastGeoContainer));
+	DebugPrint(ContainerColor, TEXT("    Hit Component:"));
+	DebugPrint(FColor::Cyan, FString::Printf(TEXT("      %s (%p) Index=%d StaticMesh=%s Surrogate=%s"), GetComponentType(*FastGeoComponent), FastGeoComponent, FastGeoComponent->GetComponentIndex(), *GetComponentStaticMesh(*FastGeoComponent), *GetComponentSurrogateName(*FastGeoComponent)));
+
+	// Count other components first to display the header with total count.
+	int32 OtherCount = 0;
+	FastGeoContainer->ForEachComponentCluster([&OtherCount, FastGeoComponent](const FFastGeoComponentCluster& Cluster)
+	{
+		Cluster.ForEachComponent<const FFastGeoComponent>([&OtherCount, FastGeoComponent](const FFastGeoComponent& Component)
+		{
+			if (Component.GetComponentIndex() != FastGeoComponent->GetComponentIndex())
+			{
+				++OtherCount;
+			}
+		});
+	});
+
+	if (OtherCount > 0)
+	{
+		DebugPrint(ContainerColor, FString::Printf(TEXT("    Other Components: (%d)"), OtherCount));
+
+		constexpr int32 MaxOtherComponents = 50;
+		int32 PrintedCount = 0;
+		FastGeoContainer->ForEachComponentCluster([&](FFastGeoComponentCluster& Cluster)
+		{
+			Cluster.ForEachComponent<FFastGeoComponent>([&](FFastGeoComponent& Component)
+			{
+				if (Component.GetComponentIndex() != FastGeoComponent->GetComponentIndex() && PrintedCount < MaxOtherComponents)
+				{
+					++PrintedCount;
+					DebugPrint(ContainerColor, FString::Printf(TEXT("      %s (%p) Index=%d StaticMesh=%s Surrogate=%s"), GetComponentType(Component), &Component, Component.GetComponentIndex(), *GetComponentStaticMesh(Component), *GetComponentSurrogateName(Component)));
+				}
+			});
+		});
+
+		if (OtherCount > MaxOtherComponents)
+		{
+			DebugPrint(ContainerColor, FString::Printf(TEXT("      ... %d more components not shown"), OtherCount - MaxOtherComponents));
+		}
+	}
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE
