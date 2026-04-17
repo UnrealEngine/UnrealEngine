@@ -13,8 +13,8 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "MovieSceneAnimMixerEditorStyle.h"
 #include "ScopedTransaction.h"
-#include "Styling/AppStyle.h"
 #include "Rendering/SlateRenderer.h"
 #include "TimeToPixel.h"
 
@@ -33,6 +33,11 @@ FAnimTransitionSectionInterface::FAnimTransitionSectionInterface(UMovieSceneSect
 UMovieSceneSection* FAnimTransitionSectionInterface::GetSectionObject()
 {
 	return SectionPtr.Get();
+}
+
+const FSlateBrush* FAnimTransitionSectionInterface::GetIconBrush() const
+{
+	return FMovieSceneAnimMixerEditorStyle::Get().GetBrush("Tracks.Transition");
 }
 
 FText FAnimTransitionSectionInterface::GetSectionTitle() const
@@ -258,7 +263,9 @@ void FAnimTransitionSectionInterface::BuildSectionContextMenu(FMenuBuilder& Menu
 		MenuBuilder.AddSubMenu(
 			LOCTEXT("ChangeTransitionType_Label", "Change Transition Type"),
 			LOCTEXT("ChangeTransitionType_Tooltip", "Change the type of this transition"),
-			FNewMenuDelegate::CreateSP(this, &FAnimTransitionSectionInterface::PopulateChangeTypeMenu)
+			FNewMenuDelegate::CreateSP(this, &FAnimTransitionSectionInterface::PopulateChangeTypeMenu),
+			/*bInOpenSubMenuOnClick=*/ false,
+			FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.Transition")
 		);
 	}
 	MenuBuilder.EndSection();
@@ -301,7 +308,7 @@ void FAnimTransitionSectionInterface::PopulateChangeTypeMenu(FMenuBuilder& MenuB
 		MenuBuilder.AddMenuEntry(
 			DisplayName,
 			FText::Format(LOCTEXT("ChangeToType_Tooltip", "Change to {0}"), DisplayName),
-			FSlateIcon(),
+			FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.Transition"),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &FAnimTransitionSectionInterface::ChangeTransitionType, TransitionClass),
 				FCanExecuteAction::CreateLambda([bIsCurrentType] { return !bIsCurrentType; }),

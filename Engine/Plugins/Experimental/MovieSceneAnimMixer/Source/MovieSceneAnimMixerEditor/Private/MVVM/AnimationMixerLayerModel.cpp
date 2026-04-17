@@ -3,6 +3,7 @@
 #include "MVVM/AnimationMixerLayerModel.h"
 #include "MVVM/AnimationMixerTrackModel.h"
 #include "MVVM/AnimationMixerLayoutHelpers.h"
+#include "MovieSceneAnimMixerEditorStyle.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include "MovieSceneAnimTransitionSectionBase.h"
@@ -602,7 +603,7 @@ FSlateFontInfo FAnimationMixerLayerModel::GetLabelFont() const
 
 const FSlateBrush* FAnimationMixerLayerModel::GetIconBrush() const
 {
-	return TrackEditor ? TrackEditor->GetIconBrush() : nullptr;
+	return FMovieSceneAnimMixerEditorStyle::Get().GetBrush("Tracks.MixLayer");
 }
 
 FText FAnimationMixerLayerModel::GetLabel() const

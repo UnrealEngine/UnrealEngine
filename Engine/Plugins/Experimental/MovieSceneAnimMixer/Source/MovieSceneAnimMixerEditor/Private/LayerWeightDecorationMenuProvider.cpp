@@ -8,6 +8,7 @@
 #include "Decorations/MovieSceneDecorationContainer.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ScopedTransaction.h"
+#include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "LayerWeightDecorationMenuProvider"
 
@@ -22,7 +23,7 @@ void FLayerWeightDecorationMenuProvider::PopulateAddDecorationMenu(FMenuBuilder&
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("LayerWeightDecoration", "Layer Weight"),
 		LOCTEXT("LayerWeightDecorationTooltip", "Add a keyframeable weight channel to this layer."),
-		FSlateIcon(),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Weight"),
 		FUIAction(FExecuteAction::CreateRaw(this, &FLayerWeightDecorationMenuProvider::OnAddLayerWeight, DecorationContainer, InSequencer))
 	);
 }

@@ -61,6 +61,7 @@ public:
 	UE_API TSharedRef<SWidget> BuildAddDecorationSubMenu(TSharedPtr<FEditorViewModel> EditorViewModel) const;
 	virtual TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
 	UE_API virtual FText GetLabel() const override;
+	UE_API virtual const FSlateBrush* GetIconBrush() const override;
 
 	/* ISectionOwnerExtension */
 	UE_API virtual FViewModelChildren GetSectionModels() override;

@@ -6,6 +6,7 @@
 #include "Channels/MovieSceneChannelHandle.h"
 #include "Curves/KeyHandle.h"
 #include "Features/IModularFeatures.h"
+#include "Textures/SlateIcon.h"
 
 class FMenuBuilder;
 class ISequencer;
@@ -13,6 +14,7 @@ class ISequencerSection;
 class SWidget;
 class UMovieSceneSection;
 class UMovieSceneTrack;
+struct FSlateBrush;
 
 namespace UE::Sequencer { class FViewModel; }
 
@@ -98,6 +100,16 @@ public:
 		TWeakPtr<ISequencer> Sequencer,
 		const FGuid& ObjectBindingID,
 		TSharedPtr<UE::Sequencer::FViewModel> ChannelGroupModel) { return nullptr; }
+
+	/**
+	 * @return An icon brush for this decoration's outliner row, or nullptr for no icon
+	 */
+	virtual const FSlateBrush* GetIconBrush() const { return nullptr; }
+
+	/**
+	 * @return An icon for this decoration's entry in add-modifier menus. Defaults to empty.
+	 */
+	virtual FSlateIcon GetMenuIcon() const { return FSlateIcon(); }
 
 	/**
 	 * Add or update a key on a decoration-owned channel. Called when the standard

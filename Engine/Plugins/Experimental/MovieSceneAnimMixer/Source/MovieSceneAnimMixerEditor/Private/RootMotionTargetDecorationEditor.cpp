@@ -2,6 +2,7 @@
 
 #include "RootMotionTargetDecorationEditor.h"
 
+#include "MovieSceneAnimMixerEditorStyle.h"
 #include "MovieSceneRootMotionSection.h"
 #include "MovieSceneRootMotionTargetDecoration.h"
 #include "SequencerSectionPainter.h"
@@ -51,6 +52,16 @@ int32 FRootMotionTargetSectionInterface::OnPaintSection(FSequencerSectionPainter
 UClass* FRootMotionTargetDecorationEditor::GetDecorationClass() const
 {
 	return UMovieSceneRootMotionTargetDecoration::StaticClass();
+}
+
+const FSlateBrush* FRootMotionTargetDecorationEditor::GetIconBrush() const
+{
+	return FMovieSceneAnimMixerEditorStyle::Get().GetBrush("Tracks.RootMotionTarget");
+}
+
+FSlateIcon FRootMotionTargetDecorationEditor::GetMenuIcon() const
+{
+	return FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.RootMotionTarget");
 }
 
 TSharedPtr<ISequencerSection> FRootMotionTargetDecorationEditor::MakeSectionInterface(

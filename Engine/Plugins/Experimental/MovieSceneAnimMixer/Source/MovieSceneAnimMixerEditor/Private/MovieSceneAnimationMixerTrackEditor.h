@@ -36,6 +36,7 @@ public:
 	}
 
 	virtual bool ShouldShowLegacyBoneMatching() const override { return false; }
+	virtual const FSlateBrush* GetIconBrush() const override;
 
 	virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override;
 	virtual FMargin GetContentPadding() const override;

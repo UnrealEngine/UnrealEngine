@@ -2,6 +2,7 @@
 
 #include "MovieSceneAnimationMixerTrackEditor.h"
 #include "MixerLinkedAnimTrackProvider.h"
+#include "MovieSceneAnimMixerEditorStyle.h"
 #include "IMovieSceneLinkedAnimTrackProvider.h"
 
 #include "AnimMixerTrailHierarchy.h"
@@ -228,6 +229,11 @@ private:
 	FGuid ObjectBinding;
 };
 
+const FSlateBrush* FAnimMixerAnimationSection::GetIconBrush() const
+{
+	return FMovieSceneAnimMixerEditorStyle::Get().GetBrush("Tracks.SkelAnim");
+}
+
 int32 FAnimMixerAnimationSection::OnPaintSection(FSequencerSectionPainter& Painter) const
 {
 	// Check if we're in section outliner mode (layer expanded, each section on its own row)
@@ -313,7 +319,9 @@ void FAnimMixerAnimationSection::BuildSectionContextMenu(FMenuBuilder& MenuBuild
 				MenuBuilder.AddSubMenu(
 					LOCTEXT("CreateTransition_Label", "Create Transition To..."),
 					LOCTEXT("CreateTransition_Tooltip", "Create a transition between this section and an overlapping section"),
-					FNewMenuDelegate::CreateSP(this, &FAnimMixerAnimationSection::PopulateCreateTransitionMenu)
+					FNewMenuDelegate::CreateSP(this, &FAnimMixerAnimationSection::PopulateCreateTransitionMenu),
+					/*bInOpenSubMenuOnClick=*/ false,
+					FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.Transition")
 				);
 			}
 		}
@@ -428,7 +436,7 @@ void FAnimMixerAnimationSection::PopulateTransitionTypeMenu(FMenuBuilder& MenuBu
 		MenuBuilder.AddMenuEntry(
 			DisplayName,
 			FText::Format(LOCTEXT("CreateTransitionOfType_Tooltip", "Create a {0} transition"), DisplayName),
-			FSlateIcon(),
+			FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.Transition"),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &FAnimMixerAnimationSection::CreateTransitionToSection, FromSection, ToSection, TransitionClass)
 			)
@@ -591,7 +599,7 @@ void FAnimationMixerTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBuilder
 			NAME_None,
 			EUserInterfaceActionType::None,
 			false,
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Tracks.Animation")
+			FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.AnimMixer")
 		);
 	}
 }
@@ -768,7 +776,7 @@ bool FAnimationMixerTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> Type
 
 const FSlateBrush* FAnimationMixerTrackEditor::GetIconBrush() const
 {
-	return FAppStyle::GetBrush("Sequencer.Tracks.Animation");
+	return FMovieSceneAnimMixerEditorStyle::Get().GetBrush("Tracks.AnimMixer");
 }
 
 TSubclassOf<UMovieSceneCommonAnimationTrack> FAnimationMixerTrackEditor::GetTrackClass() const
@@ -942,7 +950,7 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("AddLayer", "Layer"),
 				LOCTEXT("AddLayer_Tooltip", "Add an empty layer at the end of the track"),
-				FSlateIcon(),
+				FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.MixLayer"),
 				FUIAction(FExecuteAction::CreateLambda([WeakViewModel, WeakEditor]()
 				{
 					TViewModelPtr<ITrackExtension>           Track     = WeakViewModel.ImplicitPin();
@@ -978,7 +986,7 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("InsertLayerAbove", "Insert Layer Above"),
 				LOCTEXT("InsertLayerAbove_Tooltip", "Insert a new empty layer above this one"),
-				FSlateIcon(),
+				FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.MixLayer"),
 				FUIAction(FExecuteAction::CreateLambda([WeakViewModel, WeakEditor, CurrentLayerIndex]()
 				{
 					TViewModelPtr<ITrackRowExtension>        LayerExt  = WeakViewModel.ImplicitPin();
@@ -1001,7 +1009,7 @@ TSharedRef<SWidget> FAnimationMixerTrackEditor::BuildAddSectionSubMenu(TWeakView
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("InsertLayerBelow", "Insert Layer Below"),
 				LOCTEXT("InsertLayerBelow_Tooltip", "Insert a new empty layer below this one"),
-				FSlateIcon(),
+				FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.MixLayer"),
 				FUIAction(FExecuteAction::CreateLambda([WeakViewModel, WeakEditor, CurrentLayerIndex]()
 				{
 					TViewModelPtr<ITrackRowExtension>        LayerExt  = WeakViewModel.ImplicitPin();

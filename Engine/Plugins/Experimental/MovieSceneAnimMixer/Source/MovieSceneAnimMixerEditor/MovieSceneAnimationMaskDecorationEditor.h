@@ -38,6 +38,7 @@ class FMovieSceneAnimationMaskDecorationEditor : public ISequencerDecorationEdit
 {
 public:
 	virtual UClass* GetDecorationClass() const override;
+	virtual const FSlateBrush* GetIconBrush() const override;
 
 	virtual TSharedPtr<ISequencerSection> MakeSectionInterface(UMovieSceneSection& Section, UMovieSceneTrack& OwningTrack, FGuid ObjectBinding) override;
 
