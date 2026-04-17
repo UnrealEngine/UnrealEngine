@@ -11,6 +11,17 @@
 #include "Templates/Tuple.h"
 #include "Templates/UniquePtr.h"
 
+FScopedSelectionChangedEventSuppressor::FScopedSelectionChangedEventSuppressor(FCurveEditorSelection& InSelection)
+	: Selection(InSelection)
+{
+	Selection.IncrementOnSelectionChangedSuppressionCount();
+}
+
+FScopedSelectionChangedEventSuppressor::~FScopedSelectionChangedEventSuppressor()
+{
+	Selection.DecrementOnSelectionChangedSuppressionCount();
+}
+
 FCurveEditorSelection::FCurveEditorSelection()
 {
 	SerialNumber = 0;
@@ -48,8 +59,19 @@ void FCurveEditorSelection::AddInternal(
 	{
 		SelectedKeys.Add(Key, PointType);
 	}
-	
-	PostChangesMade();
+
+	/**
+	 * Honor bIncrementSerialNumber.
+	 * AddInternal is used by paths that may batch many selection mutations together.
+	 * This parameter already exists to let callers opt out of per-call PostChangesMade(),
+	 * but this function previously ignored it and always broadcasted anyway.
+	 * Guarding PostChangesMade() here restores the intended behavior: callers can defer
+	 * serial-number bumps / selection-changed broadcasts until the full batch is complete.
+	 */
+	if (bIncrementSerialNumber)
+	{
+		PostChangesMade();
+	}
 }
 
 void FCurveEditorSelection::PostChangesMade()
@@ -75,7 +97,6 @@ int32 FCurveEditorSelection::Count() const
 
 bool FCurveEditorSelection::IsSelected(FCurvePointHandle InHandle) const
 {
-	const FKeyHandleSet* SelectedKeys = CurveToSelectedKeys.Find(InHandle.CurveID);
 	return Contains(InHandle.CurveID, InHandle.KeyHandle, InHandle.PointType);
 }
 

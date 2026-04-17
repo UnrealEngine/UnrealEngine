@@ -13,6 +13,11 @@
 namespace UE::Sequencer::ToolableTimeline
 {
 
+bool FToolableTimelineKeySelection::AreSelectedKeySetsEqual(const TSet<FSequencerSelectedKey>& InA, const TSet<FSequencerSelectedKey>& InB)
+{
+	return InA.Num() == InB.Num() && InA.Includes(InB);
+}
+
 FToolableTimelineKeySelection::FToolableTimelineKeySelection(FToolableTimeline& InTimeline)
 	: Timeline(InTimeline)
 {
@@ -63,22 +68,30 @@ void FToolableTimelineKeySelection::HandleSequencerKeySelectionChanged()
 
 	const TSet<FSequencerSelectedKey> NewSelectedKeys = BuildSelectedKeysFromSequencer();
 
-	if (NewSelectedKeys.Num() == SelectedKeys.Num() && NewSelectedKeys.Includes(SelectedKeys))
+	if (AreSelectedKeySetsEqual(NewSelectedKeys, SelectedKeys))
 	{
 		return;
 	}
 
 	SelectedKeys = NewSelectedKeys;
 
-	ClearHoveredKeys(false);
-	ClearSelectionPreview();
+	const bool bHadHoveredKeys = !HoveredKeys.IsEmpty();
+	const bool bHadPreview = !SelectionPreview.IsEmpty();
+
+	HoveredKeys.Reset();
+	SelectionPreview.Reset();
+
+	if (bHadHoveredKeys || bHadPreview)
+	{
+		Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	}
 
 	SyncKeySelectionToCurveEditor();
 }
 
 void FToolableTimelineKeySelection::HandleCurveEditorKeySelectionChanged()
 {
-	if (bSyncDisabled || !IsSimpleView())
+	if (bSyncDisabled || bIgnoreCurveEditorSelectionChanged || !IsSimpleView())
 	{
 		return;
 	}
@@ -86,15 +99,23 @@ void FToolableTimelineKeySelection::HandleCurveEditorKeySelectionChanged()
 
 	const TSet<FSequencerSelectedKey> NewSelectedKeys = BuildSelectedKeysFromCurveEditor();
 
-	if (NewSelectedKeys.Num() == SelectedKeys.Num() && NewSelectedKeys.Includes(SelectedKeys))
+	if (AreSelectedKeySetsEqual(NewSelectedKeys, SelectedKeys))
 	{
 		return;
 	}
 
 	SelectedKeys = NewSelectedKeys;
 
-	ClearHoveredKeys(false);
-	ClearSelectionPreview();
+	const bool bHadHoveredKeys = !HoveredKeys.IsEmpty();
+	const bool bHadPreview = !SelectionPreview.IsEmpty();
+
+	HoveredKeys.Reset();
+	SelectionPreview.Reset();
+
+	if (bHadHoveredKeys || bHadPreview)
+	{
+		Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+	}
 
 	SyncKeySelectionToSequencer();
 }
@@ -171,18 +192,6 @@ TSet<FSequencerSelectedKey> FToolableTimelineKeySelection::BuildSelectedKeysFrom
 	return OutKeys;
 }
 
-bool FToolableTimelineKeySelection::IsSequencerSelectionEqualToSelectedKeys() const
-{
-	const TSet<FSequencerSelectedKey> ExistingKeys = BuildSelectedKeysFromSequencer();
-	return ExistingKeys.Num() == SelectedKeys.Num() && ExistingKeys.Includes(SelectedKeys);
-}
-
-bool FToolableTimelineKeySelection::IsCurveEditorSelectionEqualToSelectedKeys() const
-{
-	const TSet<FSequencerSelectedKey> ExistingKeys = BuildSelectedKeysFromCurveEditor();
-	return ExistingKeys.Num() == SelectedKeys.Num() && ExistingKeys.Includes(SelectedKeys);
-}
-
 bool FToolableTimelineKeySelection::IsSelectionPreviewEqual(const TMap<FKeyHandle, ESelectionPreviewState>& InPreview) const
 {
 	if (SelectionPreview.Num() != InPreview.Num())
@@ -233,7 +242,7 @@ bool FToolableTimelineKeySelection::ClearSelectedKeys(const bool bInSync)
 
 bool FToolableTimelineKeySelection::SetSelectedKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInSync)
 {
-	if (SelectedKeys.Num() == InKeys.Num() && SelectedKeys.Includes(InKeys))
+	if (AreSelectedKeySetsEqual(SelectedKeys, InKeys))
 	{
 		return false;
 	}
@@ -305,7 +314,7 @@ bool FToolableTimelineKeySelection::ClearHoveredKeys(const bool bInSync)
 
 bool FToolableTimelineKeySelection::SetHoveredKeys(const TSet<FSequencerSelectedKey>& InKeys)
 {
-	if (HoveredKeys.Num() == InKeys.Num() && HoveredKeys.Includes(InKeys))
+	if (AreSelectedKeySetsEqual(HoveredKeys, InKeys))
 	{
 		return false;
 	}
@@ -319,34 +328,52 @@ bool FToolableTimelineKeySelection::SetHoveredKeys(const TSet<FSequencerSelected
 
 bool FToolableTimelineKeySelection::ClearSelectedAndHoveredKeys(const bool bInSync)
 {
-	bool bChanged = false;
+	const bool bSelectedChanged = !SelectedKeys.IsEmpty();
+	const bool bHoveredChanged = !HoveredKeys.IsEmpty();
+	const bool bPreviewChanged = !SelectionPreview.IsEmpty();
 
-	bChanged |= ClearSelectedKeys(false);
-	bChanged |= ClearHoveredKeys(false);
-	bChanged |= ClearSelectionPreview();
+	if (!bSelectedChanged && !bHoveredChanged && !bPreviewChanged)
+	{
+		return false;
+	}
 
-	if (bChanged && bInSync)
+	SelectedKeys.Reset();
+	HoveredKeys.Reset();
+	SelectionPreview.Reset();
+
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+
+	if (bInSync)
 	{
 		SyncSelectionToSequencerAndCurveEditor();
 	}
 
-	return bChanged;
+	return true;
 }
 
 bool FToolableTimelineKeySelection::SetSelectedAndHoveredKeys(const TSet<FSequencerSelectedKey>& InSelectedKeys, const bool bInSync)
 {
-	bool bChanged = false;
+	const bool bSelectedChanged = !AreSelectedKeySetsEqual(SelectedKeys, InSelectedKeys);
+	const bool bHoveredChanged = !AreSelectedKeySetsEqual(HoveredKeys, InSelectedKeys);
+	const bool bPreviewChanged = !SelectionPreview.IsEmpty();
 
-	bChanged |= SetSelectedKeys(InSelectedKeys, false);
-	bChanged |= SetHoveredKeys(InSelectedKeys);
-	bChanged |= ClearSelectionPreview();
+	if (!bSelectedChanged && !bHoveredChanged && !bPreviewChanged)
+	{
+		return false;
+	}
 
-	if (bChanged && bInSync)
+	SelectedKeys = InSelectedKeys;
+	HoveredKeys = InSelectedKeys;
+	SelectionPreview.Reset();
+
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+
+	if (bInSync)
 	{
 		SyncSelectionToSequencerAndCurveEditor();
 	}
 
-	return bChanged;
+	return true;
 }
 
 bool FToolableTimelineKeySelection::HasAnyPreviewSelectedKeys() const
@@ -384,12 +411,20 @@ bool FToolableTimelineKeySelection::SetSelectionPreview(const TMap<FKeyHandle, E
 
 bool FToolableTimelineKeySelection::ResetHoveredKeysAndSelectionPreview()
 {
-	bool bChanged = false;
+	const bool bHoveredChanged = !HoveredKeys.IsEmpty();
+	const bool bPreviewChanged = !SelectionPreview.IsEmpty();
 
-	bChanged |= ClearHoveredKeys(false);
-	bChanged |= ClearSelectionPreview();
+	if (!bHoveredChanged && !bPreviewChanged)
+	{
+		return false;
+	}
 
-	return bChanged;
+	HoveredKeys.Reset();
+	SelectionPreview.Reset();
+
+	Timeline.GetTimeSliderController()->InvalidateKeyRendererCache();
+
+	return true;
 }
 
 bool FToolableTimelineKeySelection::IsKeySelected(const FSequencerSelectedKey& InKey) const
@@ -496,11 +531,6 @@ void FToolableTimelineKeySelection::SyncKeySelectionToSequencer()
 	}
 	TGuardValue<bool> Guard(bSyncDisabled, true);
 
-	if (IsSequencerSelectionEqualToSelectedKeys())
-	{
-		return;
-	}
-
 	const TSharedPtr<FSequencer> Sequencer = Timeline.GetSequencer();
 	if (!Sequencer.IsValid())
 	{
@@ -509,15 +539,19 @@ void FToolableTimelineKeySelection::SyncKeySelectionToSequencer()
 
 	FKeySelection& KeySelection = Sequencer->GetSelection().KeySelection;
 
-	KeySelection.Empty();
+	FKeySelection NewSelection;
 
 	for (const FSequencerSelectedKey& SelectedKey : SelectedKeys)
 	{
 		if (const TSharedPtr<FChannelModel> ChannelModel = SelectedKey.WeakChannel.Pin())
 		{
-			KeySelection.Select(ChannelModel, SelectedKey.KeyHandle);
+			NewSelection.Select(ChannelModel, SelectedKey.KeyHandle);
 		}
 	}
+
+	const FSelectionEventSuppressor SuppressEvents(&Sequencer->GetSelection());
+
+	KeySelection.ReplaceWith(MoveTemp(NewSelection));
 }
 
 void FToolableTimelineKeySelection::SyncKeySelectionToCurveEditor()
@@ -527,11 +561,6 @@ void FToolableTimelineKeySelection::SyncKeySelectionToCurveEditor()
 		return;
 	}
 	TGuardValue<bool> Guard(bSyncDisabled, true);
-
-	if (IsCurveEditorSelectionEqualToSelectedKeys())
-	{
-		return;
-	}
 
 	const TSharedPtr<ISequencer> Sequencer = Timeline.GetSequencer();
 	if (!Sequencer.IsValid())
@@ -551,9 +580,40 @@ void FToolableTimelineKeySelection::SyncKeySelectionToCurveEditor()
 		CurveEditorKeySelectionChangedDelegate = CurveEditor->GetSelection().OnSelectionChanged().AddRaw(this, &FToolableTimelineKeySelection::HandleCurveEditorKeySelectionChanged);
 	}
 
+	TMap<TSharedPtr<FChannelModel>, TArray<FKeyHandle>> SelectedKeysByChannel;
+	SelectedKeysByChannel.Reserve(SelectedKeys.Num());
+
+	for (const FSequencerSelectedKey& SelectedKey : SelectedKeys)
+	{
+		const TSharedPtr<FChannelModel> ChannelModel = SelectedKey.WeakChannel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		TArray<FKeyHandle>& Handles = SelectedKeysByChannel.FindOrAdd(ChannelModel);
+		Handles.Add(SelectedKey.KeyHandle);
+	}
+
 	FCurveEditorSelection& CurveEditorSelection = CurveEditor->GetSelection();
 
+	// Suspend Curve Editor model broadcasts while we mutate key selection so Sequencer's
+	// deferred curve-tree/outliner sync does not re-enter us mid-update.
+	CurveEditor->SuspendBroadcast();
+	ON_SCOPE_EXIT
+	{
+		CurveEditor->ResumeBroadcast();
+	};
+
+	const FScopedIgnoreCurveEditorSelectionChanged IgnoreCurveEditorSelectionChanged(*this);
+	const FScopedSelectionChangedEventSuppressor SuppressEvents(CurveEditorSelection);
+
 	CurveEditorSelection.Clear();
+
+	if (SelectedKeysByChannel.IsEmpty())
+	{
+		return;
+	}
 
 	for (const TPair<FCurveModelID, TUniquePtr<FCurveModel>>& Pair : CurveEditor->GetCurves())
 	{
@@ -569,85 +629,15 @@ void FToolableTimelineKeySelection::SyncKeySelectionToCurveEditor()
 			continue;
 		}
 
-		for (const FSequencerSelectedKey& SelectedKey : SelectedKeys)
-		{
-			if (SelectedKey.WeakChannel.Pin() != ChannelModel)
-			{
-				continue;
-			}
-
-			CurveEditorSelection.Add(FCurvePointHandle(Pair.Key, ECurvePointType::Key, SelectedKey.KeyHandle));
-		}
-	}
-}
-
-#if 1==2
-void FToolableTimelineKeySelection::SyncRangeSelectionToCurveEditor(const TRange<FFrameNumber>& InRange)
-{
-	if (bSyncDisabled || !IsSimpleView())
-	{
-		return;
-	}
-	TGuardValue<bool> Guard(bSyncDisabled, true);
-
-	if (!FToolableTimelineBaseTool::IsValidToolRange(InRange))
-	{
-		return;
-	}
-
-	const TSharedPtr<ISequencer> Sequencer = Timeline.GetSequencer();
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*Sequencer);
-	if (!CurveEditor.IsValid())
-	{
-		return;
-	}
-
-	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline.GetTimeSliderController();
-	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
-
-	const double MinTime = InRange.GetLowerBoundValue() / TickResolution;
-	const double MaxTime = InRange.GetUpperBoundValue() / TickResolution;
-	const TRange<double> SecondsRange(MinTime, MaxTime);
-
-	FCurveEditorSelection& CurveEditorSelection = CurveEditor->GetSelection();
-	CurveEditorSelection.Clear();
-
-	for (const TPair<FCurveModelID, TUniquePtr<FCurveModel>>& Pair : CurveEditor->GetCurves())
-	{
-		FCurveModel* const CurveModel = Pair.Value.Get();
-		if (!CurveModel)
+		const TArray<FKeyHandle>* SelectedHandles = SelectedKeysByChannel.Find(ChannelModel);
+		if (!SelectedHandles)
 		{
 			continue;
 		}
 
-		TArray<FKeyHandle> KeyHandles;
-		CurveModel->GetKeys(
-			SecondsRange.GetLowerBoundValue(),
-			SecondsRange.GetUpperBoundValue(),
-			TNumericLimits<double>::Lowest(),
-			TNumericLimits<double>::Max(),
-			KeyHandles
-		);
-
-		TArray<FKeyPosition> KeyPositions;
-		KeyPositions.SetNumUninitialized(KeyHandles.Num());
-		CurveModel->GetKeyPositions(KeyHandles, KeyPositions);
-
-		for (int32 KeyIndex = 0; KeyIndex < KeyHandles.Num(); ++KeyIndex)
-		{
-			if (SecondsRange.Contains(KeyPositions[KeyIndex].InputValue))
-			{
-				CurveEditorSelection.Add(FCurvePointHandle(Pair.Key, ECurvePointType::Key, KeyHandles[KeyIndex]));
-			}
-		}
+		CurveEditorSelection.Add(Pair.Key, ECurvePointType::Key, *SelectedHandles);
 	}
 }
-#endif
 
 void FToolableTimelineKeySelection::SyncSelectionToSequencerAndCurveEditor()
 {
