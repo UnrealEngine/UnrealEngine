@@ -37,16 +37,16 @@ public:
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Snap Settings", meta = (ToolTip = "When snapping, also snap scale"))
 	bool bSnapScale = false;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Bake")
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Bake")
 	EBakingKeySettings BakingKeySettings = EBakingKeySettings::KeysOnly;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Bake", meta = (ClampMin = "1", UIMin = "1", EditCondition = "BakingKeySettings == EBakingKeySettings::AllFrames"))
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Bake", meta = (ClampMin = "1", UIMin = "1", EditCondition = "BakingKeySettings == EBakingKeySettings::AllFrames"))
 	int32 FrameIncrement = 1;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Bake", meta = (EditCondition = "BakingKeySettings == EBakingKeySettings::AllFrames"))
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Bake", meta = (EditCondition = "BakingKeySettings == EBakingKeySettings::AllFrames"))
 	bool bReduceKeys = false;
 
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Bake", meta = (EditCondition = "BakingKeySettings == EBakingKeySettings::AllFrames || bReduceKeys"))
+	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Bake", meta = (EditCondition = "BakingKeySettings == EBakingKeySettings::AllFrames || bReduceKeys"))
 	float Tolerance = 0.001f;
 
 protected:
