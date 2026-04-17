@@ -10,6 +10,7 @@
 #include "ISequencer.h"
 #include "MovieScene.h"
 #include "MovieSceneAnimationMaskDecoration.h"
+#include "MovieSceneAnimMixerEditorStyle.h"
 #include "MovieSceneAnimMixerMaskSection.h"
 #include "ScopedTransaction.h"
 #include "SequencerSettings.h"
@@ -36,7 +37,9 @@ void FMaskDecorationMenuProvider::PopulateAddDecorationMenu(FMenuBuilder& MenuBu
 	MenuBuilder.AddSubMenu(
 		LOCTEXT("MaskDecoration", "Mask"),
 		LOCTEXT("MaskDecorationTooltip", "Add a mask from the selected asset."),
-		FNewMenuDelegate::CreateRaw(this, &FMaskDecorationMenuProvider::PopulateMaskSubmenu, BoundObject, DecorationContainer, InSequencer)
+		FNewMenuDelegate::CreateRaw(this, &FMaskDecorationMenuProvider::PopulateMaskSubmenu, BoundObject, DecorationContainer, InSequencer),
+		/*bInOpenSubMenuOnClick=*/ false,
+		FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.Masking")
 	);
 }
 
@@ -118,7 +121,7 @@ void FMaskDecorationMenuProvider::PopulateMaskSubmenu(
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("CreateNewBlendMask", "Create New Blend Mask"),
 		LOCTEXT("CreateNewBlendMaskTooltip", "Create a new blend mask asset."),
-		FSlateIcon(),
+		FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.Masking"),
 		FUIAction(FExecuteAction::CreateRaw(this, &FMaskDecorationMenuProvider::OnCreateNewBlendMask, DecorationContainer, InSequencer))
 	);
 
