@@ -143,7 +143,4 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUpdateSettings, const UControlRigEditModeSettings*);
 	static FOnUpdateSettings OnSettingsChange;
-	
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPropertyChanged, const UControlRigEditModeSettings*, const FPropertyChangedEvent&);
-	static FOnPropertyChanged OnPropertyChanged;
 };

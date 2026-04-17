@@ -7,7 +7,6 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigEditModeSettings)
 
 UControlRigEditModeSettings::FOnUpdateSettings UControlRigEditModeSettings::OnSettingsChange;
-UControlRigEditModeSettings::FOnPropertyChanged UControlRigEditModeSettings::OnPropertyChanged;
 
 void UControlRigEditModeSettings::PreEditChange(FProperty* PropertyAboutToChange)
 {
@@ -29,7 +28,6 @@ void UControlRigEditModeSettings::PostEditChangeProperty(struct FPropertyChanged
 		SaveConfig();
 	}
 	OnSettingsChange.Broadcast(this);
-	OnPropertyChanged.Broadcast(this, PropertyChangedEvent);
 }
 
 #if WITH_EDITOR
@@ -37,7 +35,6 @@ void UControlRigEditModeSettings::PostEditUndo()
 {
 	GizmoScaleDelegate.Broadcast(GizmoScale);
 	OnSettingsChange.Broadcast(this);
-	OnPropertyChanged.Broadcast(this, nullptr);
 }
 #endif
 

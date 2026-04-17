@@ -517,7 +517,7 @@ void FControlRigEditMode::Enter()
 	//set up gizmo scale to what we had last and save what it was.
 	PreviousGizmoScale = GetModeManager()->GetWidgetScale();
 	
-	if (const UControlRigEditModeSettings* Settings = GetSettings())
+	if (UControlRigEditModeSettings* Settings = GetMutableSettings())
 	{
 		GetModeManager()->SetWidgetScale(Settings->GizmoScale);
 
@@ -525,9 +525,9 @@ void FControlRigEditMode::Enter()
 		{
 			Settings->OnSettingsChange.AddSP(this, &FControlRigEditMode::OnSettingsChanged);
 		}
-		if (!Settings->OnPropertyChanged.IsBoundToObject(this))
+		if (!Settings->OnSettingChanged().IsBoundToObject(this))
 		{
-			Settings->OnPropertyChanged.AddSP(this, &FControlRigEditMode::OnSettingsPropertyChanged);
+			Settings->OnSettingChanged().AddSP(this, &FControlRigEditMode::OnSettingsPropertyChanged);
 		}
 	}
 
@@ -683,10 +683,10 @@ void FControlRigEditMode::Exit()
 	//make sure the widget is reset
 	ResetControlShapeSize();
 
-	if (const UControlRigEditModeSettings* Settings = GetSettings())
+	if (UControlRigEditModeSettings* Settings = GetMutableSettings())
 	{
 		Settings->OnSettingsChange.RemoveAll(this);
-		Settings->OnPropertyChanged.RemoveAll(this);
+		Settings->OnSettingChanged().RemoveAll(this);
 	}
 	
 	// Call parent implementation
@@ -5532,9 +5532,10 @@ void FControlRigEditMode::OnSettingsChanged(const UControlRigEditModeSettings* I
 	}
 }
 
-void FControlRigEditMode::OnSettingsPropertyChanged(const UControlRigEditModeSettings* InSettings, const FPropertyChangedEvent& PropertyChangedEvent)
+void FControlRigEditMode::OnSettingsPropertyChanged(UObject* InObject, FPropertyChangedEvent& PropertyChangedEvent)
 {
-	if (!InSettings)
+	UControlRigEditModeSettings* Settings = Cast<UControlRigEditModeSettings>(InObject);
+	if (!Settings)
 	{
 		return;
 	}
@@ -5551,7 +5552,7 @@ void FControlRigEditMode::OnSettingsPropertyChanged(const UControlRigEditModeSet
 					{
 						if (ShapeActor)
 						{
-							ShapeActor->SetHoveredColor(InSettings->HoveredColor);
+							ShapeActor->SetHoveredColor(Settings->HoveredColor);
 						}
 					}
 				}
