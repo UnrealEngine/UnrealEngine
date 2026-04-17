@@ -3,7 +3,10 @@
 #pragma once
 
 #include "Commandlets/Commandlet.h"
+#include "Containers/Set.h"
+#include "Containers/UnrealString.h"
 #include "Misc/Crc.h"
+#include "UObject/NameTypes.h"
 #include "GameFeatureVersePathMapperCommandlet.generated.h"
 
 class FAssetRegistryState;
@@ -124,12 +127,14 @@ namespace GameFeatureVersePathMapper
 	 * Build a FGameFeatureVersePathLookup that can be used to map Verse paths to Game Feature URIs
 	 * @Param TargetPlatform If set, uses the corresponding platform config
 	 * @Param DevAR If set, use the specified development asset registry state instead of the global asset registry
+	 * @Param ReferencedPackageNames With DevAR: if non-null, only enumerate UGameFeatureData whose package is in this set (from ReferencedSet.txt)
 	 * @Return false if there is an error or a cyclic dependency is discovered
 	 */
 	GAMEFEATURES_API TOptional<FGameFeatureVersePathLookup> BuildLookup(
-		const ITargetPlatform* TargetPlatform = nullptr, 
-		const FAssetRegistryState* DevAR = nullptr, 
-		EBuildLookupOptions Options = EBuildLookupOptions::None);
+		const ITargetPlatform* TargetPlatform = nullptr,
+		const FAssetRegistryState* DevAR = nullptr,
+		EBuildLookupOptions Options = EBuildLookupOptions::None,
+		const TSet<FName>* ReferencedPackageNames = nullptr);
 }
 
 UCLASS(config = Editor)
