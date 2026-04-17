@@ -43,7 +43,6 @@ namespace UnrealBuildTool.Rules
 					"Chaos",
 					"Core",
 					"CoreUObject",
-					"DataflowAssetTools",
 					"DataflowCore",
 					"DataflowEngine",
 					"DataflowEnginePlugin",

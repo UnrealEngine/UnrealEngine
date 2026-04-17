@@ -2,7 +2,6 @@
 
 #include "MutableDataflowEditorModule.h"
 
-#include "Dataflow/ColorScheme.h"
 #include "Dataflow/DataflowAnyTypeRegistry.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowCore.h"

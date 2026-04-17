@@ -244,6 +244,7 @@ FReply SDataflowAdvancedPreviewDetailsTab::AddProfileButtonClick()
 FReply SDataflowAdvancedPreviewDetailsTab::RemoveOrResetProfileButtonClick()
 {
 	const FPreviewSceneProfile& CurrentProfile = DefaultSettings->Profiles[ProfileIndex];
+
 	
 	const FScopedTransaction Transaction(
 		CurrentProfile.bIsEngineDefaultProfile 

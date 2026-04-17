@@ -28,7 +28,6 @@ public class ChaosClothAssetUsdDataflowNodes : ModuleRules
 				"DataflowCore",
 				"DataflowEditor",
 				"DataflowEngine",
-				"DataflowNodes",
 				"DesktopWidgets",  // For SFilePathPicker
 				"Engine",
 				"MeshDescription",
