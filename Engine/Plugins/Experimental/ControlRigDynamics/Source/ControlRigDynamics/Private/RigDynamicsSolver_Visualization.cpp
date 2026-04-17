@@ -86,7 +86,7 @@ void FRigDynamicsSolver::Draw(
 
 			FTransform ParticleComponentTM = Hierarchy.GetGlobalTransform(ParticleOwnerComponents[Index].GetElementKey());
 			ParticleComponentTM.SetTranslation(
-				SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(FVector(Particle.Position)));
+				SimulationSpaceState.ConvertSimSpacePositionToComponentSpace(Particle.Position));
 			DI->DrawSphere(
 				ParticleComponentTM,
 				FTransform(),			

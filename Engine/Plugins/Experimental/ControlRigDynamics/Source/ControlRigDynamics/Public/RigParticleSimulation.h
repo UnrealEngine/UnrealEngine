@@ -11,10 +11,10 @@
 // Uncomment to use single-precision (float) vectors/transforms in the simulation. By default the
 // simulation uses the engine's FVector/FTransform (double).
 //
-// However, note that profiling indicates only the tiniest improvement through using floats, even
-// when multiple iterations are used.
+// However, note that profiling indicates only a small improvement (5%) through using floats, even
+// when multiple iterations/complex setups are used.
 
-// #define CONTROLRIGDYNAMICS_SINGLEPRECISION
+//  #define CONTROLRIGDYNAMICS_SINGLEPRECISION
 
 //======================================================================================================================
 // This should be kept completely independent of control rig etc
@@ -527,6 +527,23 @@ inline void UpdateCollider(FSimulationState& State, int32 Index, const FSimTrans
 	RigParticleSimulation::FCollider& Collider = State.Colliders[Index];
 	Collider.PreviousTM = Collider.TargetTM;
 	Collider.TargetTM = TM;
+}
+
+//======================================================================================================================
+inline void UpdateParticle(
+	FSimulationState& State,
+	const int32       Index,
+	const float       InMass,
+	const float       InGravityMultiplier,
+	const float       InRadius)
+{
+	check(State.ParticleInfos.IsValidIndex(Index) && State.Particles.IsValidIndex(Index) && 
+		State.ParticleColliders.IsValidIndex(Index));
+	FParticleInfo& Info = State.ParticleInfos[Index];
+	Info.GravityMultiplier = InGravityMultiplier;
+	State.Particles[Index].InvMass = (Info.MovementType == ERigParticleSimulationMovementType::Simulated) ?
+		1.0f / FMath::Max(InMass, KINDA_SMALL_NUMBER) : 0.0f;
+	State.ParticleColliders[Index].Radius = InRadius;
 }
 
 }
