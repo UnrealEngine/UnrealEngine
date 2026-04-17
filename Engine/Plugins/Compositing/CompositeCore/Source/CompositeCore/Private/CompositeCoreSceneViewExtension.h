@@ -44,8 +44,8 @@ namespace UE
 			/** Destructor */
 			~FScopedExternalTextureMap();
 
-			/** Get the map of key indices to pass input textures. */
-			const TSortedMap<int32, UE::CompositeCore::FPassInput>& Get() const
+			/** Get the map of ResourceId to pass input textures. */
+			const TSortedMap<UE::CompositeCore::ResourceId, UE::CompositeCore::FPassInput>& Get() const
 			{
 				return Textures;
 			}
@@ -54,7 +54,7 @@ namespace UE
 			/** Host graph builder */
 			FRDGBuilder& GraphBuilder;
 			/** Map of pass input external textures. */
-			TSortedMap<int32, UE::CompositeCore::FPassInput> Textures;
+			TSortedMap<UE::CompositeCore::ResourceId, UE::CompositeCore::FPassInput> Textures;
 			/** List of textures marked for internal access for external restoration upon destruction. */
 			TArray<FRDGViewableResource*, SceneRenderingAllocator> RestoreToExternal;
 		};

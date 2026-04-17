@@ -33,21 +33,59 @@ namespace UE
 	namespace CompositeCore
 	{
 		/** Texture encoding type, used for scene color. (HDR is not currently supported.) */
-		enum class EEncoding : uint32
+		enum class EEncoding : uint8
 		{
 			Linear = 0,
 			Gamma = 1,
 			sRGB = 2,
 		};
 
-		/** Type used to identify passes, textures or built-in renderer sources/targets. */
-		using ResourceId = uint32;
-		/** Built-in custom render pass identifier. */
-		static constexpr ResourceId BUILT_IN_CRP_ID = 1;
-		/** Built-in empty/black identifier. */
-		static constexpr ResourceId BUILT_IN_EMPTY_ID = 2;
-		/** First identifier of the external texture inputs, see ExternalInputs on FRenderWork. */
-		static constexpr ResourceId EXTERNAL_RANGE_START_ID = 100;
+		/**
+		 * Strongly-typed identifier for passes, textures, or built-in renderer sources/targets.
+		 *
+		 * Values in [0, ExternalRangeStart) are reserved for built-in identifiers.
+		 * Values >= ExternalRangeStart are allocated sequentially for user-declared external textures;
+		 * the underlying index is offset so that ExternalInputs[0] corresponds to ExternalRangeStart.
+		 *
+		 * Underlying type is uint32 and values are stable; enumerators must not be renumbered since
+		 * they may be referenced from serialized state or by external plugins.
+		 */
+		enum class ResourceId : uint32
+		{
+			/** Sentinel value; not a valid resource. */
+			None = 0,
+			/** Built-in custom render pass identifier. */
+			BuiltInCRP = 1,
+			/** Built-in empty/black identifier. */
+			BuiltInEmpty = 2,
+			/** First identifier of the external texture inputs, see ExternalInputs on FRenderWork. */
+			ExternalRangeStart = 100,
+		};
+
+		/**
+		 * Builds a ResourceId that identifies the external texture at the given array index in
+		 * FRenderWork::ExternalInputs. This is the only supported way to construct an external
+		 * ResourceId; callers should never compute one from raw integer arithmetic.
+		 */
+		constexpr ResourceId MakeExternalResourceId(int32 ExternalIndex)
+		{
+			return static_cast<ResourceId>(static_cast<uint32>(ResourceId::ExternalRangeStart) + static_cast<uint32>(ExternalIndex));
+		}
+
+		/**
+		 * If Id refers to an external texture (i.e., Id >= ExternalRangeStart), returns the
+		 * corresponding array index into FRenderWork::ExternalInputs. Returns an unset optional
+		 * for built-in identifiers (None, BuiltInCRP, BuiltInEmpty).
+		 */
+		constexpr TOptional<int32> TryGetExternalIndex(ResourceId Id)
+		{
+			const uint32 Raw = static_cast<uint32>(Id);
+			const uint32 Start = static_cast<uint32>(ResourceId::ExternalRangeStart);
+			return (Raw >= Start) ? TOptional<int32>(static_cast<int32>(Raw - Start)) : TOptional<int32>();
+		}
+
+		/** Returns the underlying integer value for a ResourceId; use for logging only. */
+		constexpr uint32 ToIndex(ResourceId Id) { return static_cast<uint32>(Id); }
 
 		/** Texture resource metadata. */
 		struct FResourceMetadata
@@ -100,17 +138,33 @@ namespace UE
 		struct FPassExternalResourceDesc
 		{
 			/** External resource identifier. */
-			ResourceId Id = 0;
+			ResourceId Id = ResourceId::None;
 		};
 
 		/** Pass input declaration, referring to internal textures, external textures or the output of another pass proxy. */
 		using FPassInputDecl = TVariant<FPassInternalResourceDesc, FPassExternalResourceDesc, const FCompositeCorePassProxy*>;
-		
+
 		/** Array of pass input declarations. */
 		using FPassInputDeclArray = TArray<FPassInputDecl>;
 
 		/** Returns a default input array declaring one internal texture resource. */
 		UE_API FPassInputDeclArray GetDefaultInputDeclArray();
+
+		/**
+		 * Factory helpers for building FPassInputDecl values.
+		 *
+		 * These are preferred over direct variant construction (TInPlaceType<...> / .Set<T>(...))
+		 * because they communicate intent and keep call sites terse.
+		 */
+
+		/** Build an input declaration referencing an internal post-processing texture by index. */
+		UE_API FPassInputDecl MakeInternalInput(int32 Index = 0, bool bOriginalCopyBeforePasses = false);
+
+		/** Build an input declaration referencing an external texture by ResourceId. */
+		UE_API FPassInputDecl MakeExternalInput(ResourceId Id);
+
+		/** Build an input declaration referencing the output of another pass proxy. */
+		UE_API FPassInputDecl MakePassInput(const FCompositeCorePassProxy* Pass);
 
 		/** External texture resource and its accompanying metadata. */
 		struct FExternalTexture
@@ -135,7 +189,12 @@ namespace UE
 		/** Pass texture input definition. */
 		using FPassInput = FPassTexture;
 
-		/** Resolved pass inputs. */
+		/**
+		 * Resolved pass inputs handed to FCompositeCorePassProxy::Add at render time.
+		 *
+		 * Render-thread, frame-scoped. Inputs are resolved from declared inputs (internal textures,
+		 * external textures, or previous pass outputs) by the scene view extension before dispatch.
+		 */
 		struct FPassInputArray
 		{
 			/** Default constructor */
@@ -164,7 +223,7 @@ namespace UE
 			{
 				return Inputs[Index];
 			}
-			
+
 			/** Tests if index is valid, i.e. greater than or equal to zero, and less than the number of elements in the array. */
 			bool IsValidIndex(int32 Index) const
 			{
@@ -174,11 +233,11 @@ namespace UE
 			/** Number of pass inputs */
 			int32 Num() const { return Inputs.Num(); }
 
-			/** Input array getter. */
-			TArray<UE::CompositeCore::FPassInput>& GetArray() { return Inputs; }
+			/** Mutable access to the underlying input array. Prefer the subscript operator for read-only access. */
+			TArray<UE::CompositeCore::FPassInput>& GetInputs() { return Inputs; }
 
-			/** Input array const getter. */
-			const TArray<UE::CompositeCore::FPassInput>& GetArray() const { return Inputs; }
+			/** Read-only view of the underlying input array. */
+			TConstArrayView<UE::CompositeCore::FPassInput> GetInputs() const { return Inputs; }
 
 			/** Conversion function to engine post-process (material) inputs. */
 			UE_API FPostProcessMaterialInputs ToPostProcessInputs(FRDGBuilder& GraphBuilder, FSceneTextureShaderParameters SceneTextures) const;
@@ -191,7 +250,11 @@ namespace UE
 			TArray<UE::CompositeCore::FPassInput> Inputs;
 		};
 
-		/** Pass parameter information. */
+		/**
+		 * Per-dispatch pass parameter information.
+		 *
+		 * Render-thread, frame-scoped; passed by value/const-ref into FCompositeCorePassProxy::Add.
+		 */
 		struct FPassContext
 		{
 			/** The uniform buffer containing all scene textures. */
@@ -199,10 +262,10 @@ namespace UE
 
 			/** Active post-processing output view rectangle. */
 			FIntRect OutputViewRect = {};
-			
-			/** Post-processiong location. */
+
+			/** Post-processing location in the scene view extension pipeline. */
 			ISceneViewExtension::EPostProcessingPass Location = ISceneViewExtension::EPostProcessingPass::BeforeDOF;
-			
+
 			/** Is the current pass expected to output scene color? */
 			bool bOutputSceneColor = false;
 		};
@@ -210,23 +273,31 @@ namespace UE
 		/** Options to control the built-in custom render pass. */
 		struct FBuiltInRenderPassOptions final
 		{
-			/** Constructor. */
+			/** Constructor. DilationSize is initialized from the CompositeCore.Debug.DilationSize CVar. */
 			UE_API FBuiltInRenderPassOptions();
 
 			/** Custom user flags value used to alter materials in the composite render pass. */
 			TOptional<int32> ViewUserFlagsOverride;
 
 			/** Enables the development shader debug feature that routes the Base Color output to Emissive for the separate render. Non-shipping PC build only. */
-			bool bEnableUnlitViewmode;
+			bool bEnableUnlitViewmode = true;
 
-			/** Dilation kernel radius (0 = no-op, 1 = 3×3 neighborhood, 2 = 5×5 neighborhood). Clamped to [0, 2]. */
-			int32 DilationSize;
+			/** Dilation kernel radius (0 = no-op, 1 = 3×3 neighborhood, 2 = 5×5 neighborhood). Clamped to [0, 2]. Default comes from CompositeCore.Debug.DilationSize. */
+			int32 DilationSize = 1;
 
 			/** Opacify to extract the solid colors behind translucent alpha holdout masks. */
-			bool bOpacifyOutput;
+			bool bOpacifyOutput = true;
 		};
 
-		/** Render-thread struct for scene view extension render work per frame. */
+		/**
+		 * Render-thread struct for scene view extension render work per frame.
+		 *
+		 * Populated on the game thread (typically via UCompositeCoreSubsystem::SetRenderWork)
+		 * and handed off via move. After handoff the struct is treated as immutable on the
+		 * render thread for the duration of the frame. All FCompositeCorePassProxy pointers
+		 * referenced by PreprocessingPasses and FramePasses must be allocated from FrameAllocator
+		 * and must not outlive it.
+		 */
 		struct FRenderWork final
 		{
 			/** Default frame work. */
@@ -238,16 +309,16 @@ namespace UE
 			/** Returns true if there are no active work passes. */
 			bool IsEmpty() const;
 
-			/** Array of user-defined external input texture overrides, where indices map to ResourceId. */
+			/** Array of user-defined external input texture overrides, where array index + ResourceId::ExternalRangeStart maps to the ResourceId. */
 			TArray<FExternalTexture, SceneRenderingAllocator> ExternalInputs;
 
-			/** Array of pre-processing passes applied on specific texture resources at the start of rendering. */
+			/** Pre-processing passes applied on specific texture resources at the start of rendering. Passes within a value array execute strictly in array order. */
 			TSortedMap<ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
 
-			/** Post-processing passes at the specified locations. */
+			/** Post-processing passes at the specified pipeline locations. Passes within a value array execute strictly in array order; producers are responsible for emitting a valid order. */
 			TSortedMap<ISceneViewExtension::EPostProcessingPass, TArray<const FCompositeCorePassProxy*>> FramePasses;
 
-			/** Proxy allocator. */
+			/** Proxy allocator. Owns the lifetime of all FCompositeCorePassProxy pointers in this struct. */
 			TUniquePtr<FSceneRenderingBulkObjectAllocator> FrameAllocator;
 
 			/** Optional main render mode override */
@@ -259,6 +330,40 @@ namespace UE
 			/** List of scene captures to render-update this frame. */
 			TArray<TWeakObjectPtr<USceneCaptureComponent2D>, SceneRenderingAllocator> SceneCapturesUpdateQueue;
 		};
+
+		/**
+		 * Static metadata describing the shape of a pass type.
+		 *
+		 * Surfaced by FCompositeCorePassProxy::GetTypeDescriptor. Intended to let tooling
+		 * (future graph UI, validation, serialization) reason about a pass without dispatching it.
+		 *
+		 * This struct is intentionally not final: new descriptor fields may be added in the future
+		 * (e.g., acceptable input variant kinds per slot, output slot metadata) without breaking
+		 * existing consumers.
+		 */
+		struct FPassTypeDescriptor
+		{
+			/** Unique type name; matches FCompositeCorePassProxy::GetTypeName. */
+			FName TypeName;
+
+			/**
+			 * Stable names for declared input slots, in declaration order.
+			 *
+			 * These are the identity used when a graph UI, inspector, or serialized asset needs
+			 * to reference a specific input independent of its array index. If left empty, tooling
+			 * should synthesize fallback names ("Input0", "Input1", ...) from GetNumDeclaredInputs.
+			 */
+			TArray<FName> InputSlotNames;
+
+			/**
+			 * Fixed input count, if the pass accepts exactly this many inputs (e.g., two-input merge).
+			 * Unset means the pass accepts a variable number of inputs.
+			 */
+			TOptional<int32> FixedInputCount;
+
+			/** True if the pass can accept more than FixedInputCount inputs (variadic). */
+			bool bSupportsVariadicInputs = false;
+		};
 	}
 }
 
@@ -266,17 +371,26 @@ namespace UE
 class FCompositeCorePassProxy
 {
 public:
-	/** Default constructor. */
+	/** Default constructor. Intended for use by subclasses that populate declared inputs later. */
 	FCompositeCorePassProxy() = default;
 
-	/** Constructor. */
+	/** Constructor taking the pass's declared inputs. */
 	UE_API FCompositeCorePassProxy(UE::CompositeCore::FPassInputDeclArray InPassDeclaredInputs);
 
 	/** Virtual destructor */
 	virtual ~FCompositeCorePassProxy() = default;
 
 	/** Bare-bones RTTI method to allow users to differentiate / downcast the composite core pass they're interested in. */
-	virtual const FName& GetTypeName() const PURE_VIRTUAL(FCompositeCorePassProxy::GetTypeName, static FName Name; return Name;);
+	virtual const FName& GetTypeName() const = 0;
+
+	/**
+	 * Returns static metadata about this pass type.
+	 *
+	 * The default implementation synthesizes a descriptor from GetTypeName() and the currently
+	 * declared inputs (with fallback slot names "Input0", "Input1", ...). Subclasses should
+	 * override this to provide meaningful slot names and arity hints that tooling can rely on.
+	 */
+	UE_API virtual UE::CompositeCore::FPassTypeDescriptor GetTypeDescriptor() const;
 
 	/** Render-thread add pass method to override. */
 	virtual UE::CompositeCore::FPassTexture Add(
@@ -298,28 +412,36 @@ public:
 		return PassDeclaredInputs[InputIndex];
 	}
 
-	/** Get pass input at specified index. */
-	UE::CompositeCore::FPassInputDecl& GetDeclaredInput(int32 InputIndex)
+	/**
+	 * Replaces the declared input at the specified index.
+	 *
+	 * The index must be in range [0, GetNumDeclaredInputs()). This intentionally does not resize
+	 * the declared-input array — arity is fixed at construction time. Used by layer-traversal
+	 * code to back-patch a declared input after its source pass has been constructed.
+	 */
+	UE_API void SetDeclaredInput(int32 InputIndex, UE::CompositeCore::FPassInputDecl InInput);
+
+	/** Get declared primary output pass override. */
+	const TOptional<UE::CompositeCore::ResourceId>& GetDeclaredPrimaryOutputOverride() const
 	{
-		return PassDeclaredInputs[InputIndex];
+		return PassDeclaredPrimaryOutputOverride;
 	}
 
-	/** Get declared output pass override. */
-	const TOptional<UE::CompositeCore::ResourceId>& GetDeclaredOutputOverride() const
+	/**
+	 * Declares that the primary output of this pass should be written to the given external resource.
+	 *
+	 * "Primary" is used intentionally to leave semantic room for secondary/additional outputs
+	 * without a breaking rename in a future revision.
+	 */
+	void DeclarePrimaryOutputOverride(UE::CompositeCore::ResourceId InExternalId)
 	{
-		return PassDeclaredOutputOverride;
+		PassDeclaredPrimaryOutputOverride = InExternalId;
 	}
 
-	/** Declare output pass override. */
-	void DeclareOutputOverride(UE::CompositeCore::ResourceId InExternalId)
+	/** Resets the declared primary output override. */
+	void ResetPrimaryOutputOverride()
 	{
-		PassDeclaredOutputOverride = InExternalId;
-	}
-
-	/** Reset output pass override. */
-	void ResetOutputOverride()
-	{
-		PassDeclaredOutputOverride.Reset();
+		PassDeclaredPrimaryOutputOverride.Reset();
 	}
 
 	/** Convenience function to create an output render target with the specified resolution. */
@@ -328,18 +450,31 @@ public:
 
 protected:
 
-	/** Ensure that the received inputs match the declared inputs. */
+	/**
+	 * Ensures that the received inputs are compatible with the declared inputs and the type descriptor.
+	 *
+	 * Returns false if the input count violates the descriptor's FixedInputCount (when set and
+	 * bSupportsVariadicInputs is false). Otherwise requires Inputs.Num() >= max(1, declared count).
+	 */
 	UE_API bool ValidateInputs(const UE::CompositeCore::FPassInputArray& Inputs) const;
 
 	/** List of pass input types. */
 	UE::CompositeCore::FPassInputDeclArray PassDeclaredInputs;
 
-	/** Optional declared output pass override. */
-	TOptional<UE::CompositeCore::ResourceId> PassDeclaredOutputOverride;
+	/** Optional declared primary output pass override. */
+	TOptional<UE::CompositeCore::ResourceId> PassDeclaredPrimaryOutputOverride;
 };
 
-/** Use this macro to implement the RTTI method for composite render passes. Should only be used on final classes (e.g. if C derives from B which derives from A, we won't be able
-  *  to query a C* for whether it's a "B", in other words, A and B should be abstract and C, final) */
+/**
+ * Use this macro to implement the RTTI method for composite render passes.
+ *
+ * Should only be used on final classes (e.g. if C derives from B which derives from A, we won't
+ * be able to query a C* for whether it's a "B"; in other words, A and B should be abstract and C,
+ * final).
+ *
+ * Expands to an override of GetTypeName() plus a static GetTypeNameStatic() accessor usable for
+ * type comparison without an instance.
+ */
 #define IMPLEMENT_COMPOSITE_PASS(TypeName) const FName& GetTypeName() const override { return GetTypeNameStatic(); } \
 	static const FName& GetTypeNameStatic() { static FName Name(TEXT(#TypeName)); return Name; }
 

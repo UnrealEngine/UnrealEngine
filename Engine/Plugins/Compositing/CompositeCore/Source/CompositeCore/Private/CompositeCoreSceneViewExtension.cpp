@@ -151,7 +151,7 @@ void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCor
 					{
 						if (FTextureResource* TexResource = ExternalTexture->GetResource())
 						{
-							const int32 MapIndex = UE::CompositeCore::EXTERNAL_RANGE_START_ID + Index;
+							const UE::CompositeCore::ResourceId MapIndex = UE::CompositeCore::MakeExternalResourceId(Index);
 
 							UE::CompositeCore::FExternalRenderTarget& Target = SVE->ExternalInputs_RenderThread.Add(MapIndex);
 							Target.RenderTarget = CreateRenderTarget(TexResource->GetTextureRHI(), ExternalInput.Metadata.DebugName);
@@ -399,7 +399,7 @@ void FCompositeCoreSceneViewExtension::PrePostProcessPass_RenderThread(FRDGBuild
 
 		// Set the composite render target as the pass input
 		FPassInputArray PassInputs;
-		FPassInput& PassInput = PassInputs.GetArray().AddDefaulted_GetRef();
+		FPassInput& PassInput = PassInputs.GetInputs().AddDefaulted_GetRef();
 		PassInput.Texture = FScreenPassTexture{ GraphBuilder.RegisterExternalTexture(*CompositeRenderPassPtr) };
 
 		// Apply FXAA, with additional fwd/inv display transform passes
@@ -474,7 +474,7 @@ void FCompositeCoreSceneViewExtension::ApplyPreprocessing(FRDGBuilder& GraphBuil
 
 		// Setup pass inputs
 		FPassInputArray PassInputs;
-		PassInputs.GetArray().SetNum(kPostProcessMaterialInputCountMax);
+		PassInputs.GetInputs().SetNum(kPostProcessMaterialInputCountMax);
 		PassInputs[0] = *ExternalTexture;
 		// Empty textures for the other inputs
 		for (int32 Index = 1; Index < kPostProcessMaterialInputCountMax; ++Index)
@@ -499,12 +499,12 @@ UE::CompositeCore::FScopedExternalTextureMap::FScopedExternalTextureMap(const FC
 	Textures.Reserve(2 + SVE.ExternalInputs_RenderThread.Num());
 
 	{
-		FPassInput& Resource = Textures.Add(BUILT_IN_EMPTY_ID);
+		FPassInput& Resource = Textures.Add(ResourceId::BuiltInEmpty);
 		Resource.Texture = FScreenPassTexture{ GSystemTextures.GetBlackDummy(GraphBuilder) };
 	}
 
 	{
-		FPassInput& Resource = Textures.Add(BUILT_IN_CRP_ID);
+		FPassInput& Resource = Textures.Add(ResourceId::BuiltInCRP);
 
 		const TRefCountPtr<IPooledRenderTarget>* CompositeRenderPassPtr = SVE.CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
 		if (CompositeRenderPassPtr != nullptr)
@@ -630,7 +630,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPassesRecursive(
 				const ResourceId DeclaredExternalId = Desc.Id;
 
 				const FPassInput* SliceInput = InExternalTextures.Get().Find(DeclaredExternalId);
-				if (ensureMsgf(SliceInput, TEXT("Invalid external input: %d"), DeclaredExternalId))
+				if (ensureMsgf(SliceInput, TEXT("Invalid external input: %u"), UE::CompositeCore::ToIndex(DeclaredExternalId)))
 				{
 					PassInputs[InputIndex] = *SliceInput;
 				}
@@ -669,7 +669,7 @@ bool FCompositeCoreSceneViewExtension::ApplyPassesRecursive(
 			}
 		}
 
-		const TOptional<UE::CompositeCore::ResourceId>& OverrrideOutput = Pass->GetDeclaredOutputOverride();
+		const TOptional<UE::CompositeCore::ResourceId>& OverrrideOutput = Pass->GetDeclaredPrimaryOutputOverride();
 
 		if (OverrrideOutput.IsSet())
 		{

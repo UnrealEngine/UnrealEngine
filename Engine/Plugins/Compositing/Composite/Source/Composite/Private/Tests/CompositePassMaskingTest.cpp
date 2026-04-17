@@ -201,12 +201,12 @@ bool FCompositeMaskingPassTest::RunTest(const FString& Parameter)
 
 				FPassInputArray Inputs;
 				{
-					FPassInput& InMain = Inputs.GetArray().AddDefaulted_GetRef();
+					FPassInput& InMain = Inputs.GetInputs().AddDefaulted_GetRef();
 					InMain.Texture         = FScreenPassTexture{ InputTexture, PixelRect };
 					InMain.Metadata.Filter = SF_Point;
 				}
 				{
-					FPassInput& InMask = Inputs.GetArray().AddDefaulted_GetRef();
+					FPassInput& InMask = Inputs.GetInputs().AddDefaulted_GetRef();
 					InMask.Texture         = FScreenPassTexture{ MaskTexture, PixelRect };
 					InMask.Metadata.Filter = SF_Point;
 				}
