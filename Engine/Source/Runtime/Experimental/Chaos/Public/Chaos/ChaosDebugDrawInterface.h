@@ -3,7 +3,9 @@
 
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "Math/Color.h"
 #include "Math/MathFwd.h"
+#include "Misc/AssertionMacros.h"
 
 namespace Chaos
 {
@@ -24,6 +26,19 @@ namespace Chaos
 			virtual int32 GetMaxTriangleIndex() const = 0;
 			virtual bool IsValidTriangle(int32 TriangleIndex) const = 0;
 			virtual FIntVector3 GetTriangle(int32 TriangleIndex) const = 0;
+
+			virtual bool HasVertexColor() const { return false; }
+
+			/** Non-virtual wrapper. Derived classes override GetVertexColorImpl below. */
+			FColor GetVertexColor(int32 VertexIndex) const
+			{
+				checkSlow(HasVertexColor());
+				return GetVertexColorImpl(VertexIndex);
+			}
+
+		protected:
+			/** Override in derived classes that supply per-vertex colors. Only called when HasVertexColor() returns true. */
+			virtual FColor GetVertexColorImpl(int32 VertexIndex) const { return FColor::White; }
 		};
 
 		virtual ~IDebugDrawInterface() = default;
