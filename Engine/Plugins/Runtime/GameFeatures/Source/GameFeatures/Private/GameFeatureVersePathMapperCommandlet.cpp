@@ -36,6 +36,12 @@ namespace GameFeatureVersePathMapper
 	{
 		FString DevARPath;
 
+		/**
+		 * From -ReferencedSet=path. Non-empty enables DevAR row filtering against the cook's ReferencedSet.txt
+		 * (written by JoinCookOutputs). Legacy callers that don't pass the flag run unfiltered.
+		 */
+		FString ReferencedSetPath;
+
 		FString OutputPath;
 
 		const ITargetPlatform* TargetPlatform = nullptr;
@@ -96,6 +102,20 @@ namespace GameFeatureVersePathMapper
 			if (FParse::Bool(CmdLineParams, TEXT("-SkipDynamicCookPlugins="), bSkipDynamicCooked))
 			{
 				Args.bWithDynamicCookPlugins = !bSkipDynamicCooked;
+			}
+
+			FString ReferencedSetFilename;
+			if (FParse::Value(CmdLineParams, TEXT("-ReferencedSet="), ReferencedSetFilename))
+			{
+				if (IFileManager::Get().FileExists(*ReferencedSetFilename))
+				{
+					Args.ReferencedSetPath = MoveTemp(ReferencedSetFilename);
+				}
+				else
+				{
+					UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "-ReferencedSet did not specify a valid path.");
+					return {};
+				}
 			}
 
 			return Args;
@@ -287,8 +307,72 @@ namespace GameFeatureVersePathMapper
 		return {};
 	}
 
+	/**
+	 * ReferencedSet.txt v1 contract (written by UCookOnTheFlyServer::WriteReferencedSet / JoinCookOutputs):
+	 *   - Line 1: # Version 1 header.
+	 *   - Subsequent lines: one package path per line; comments may begin with `#`; blank lines are ignored.
+	 * FName comparison is case-insensitive, so package names stored in the set match AssetData.PackageName
+	 * regardless of the cooker's case normalization.
+	 */
+	static bool TryLoadReferencedSetFromFile(const FString& FilePath, TSet<FName>& OutReferencedPackages)
+	{
+		TArray<FString> LoadedLines;
+		if (!FFileHelper::LoadFileToStringArray(LoadedLines, *FilePath))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to read ReferencedSet file '{Path}'", FilePath);
+			return false;
+		}
+		if (LoadedLines.IsEmpty())
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "ReferencedSet file '{Path}' is empty.", FilePath);
+			return false;
+		}
+
+		// First non-empty line must be the recognized version header; anything else indicates a format
+		// we don't understand yet and we refuse to silently misinterpret the body.
+		bool bHeaderValidated = false;
+		for (const FString& Line : LoadedLines)
+		{
+			const FStringView Trimmed = FStringView(Line).TrimStartAndEnd();
+			if (Trimmed.IsEmpty())
+			{
+				continue;
+			}
+			if (!Trimmed.StartsWith(TEXTVIEW("# Version 1")))
+			{
+				UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "ReferencedSet file '{Path}' has unexpected header '{Line}'; expected '# Version 1'.", ("Path", FilePath), ("Line", FString(Trimmed)));
+				return false;
+			}
+			bHeaderValidated = true;
+			break;
+		}
+		if (!bHeaderValidated)
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "ReferencedSet file '{Path}' contained no header line.", FilePath);
+			return false;
+		}
+
+		for (const FString& Line : LoadedLines)
+		{
+			const FStringView Trimmed = FStringView(Line).TrimStartAndEnd();
+			if (Trimmed.IsEmpty() || Trimmed.StartsWith(TEXT('#')))
+			{
+				continue;
+			}
+			OutReferencedPackages.Add(FName(Trimmed));
+		}
+
+		if (OutReferencedPackages.IsEmpty())
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "ReferencedSet file '{Path}' contained no package lines.", FilePath);
+			return false;
+		}
+
+		return true;
+	}
+
 	template<class EnumeratorFunc>
-	static TMap<FString, int32> FindGFPChunksImpl(const EnumeratorFunc& Enumerator)
+	static TMap<FString, int32> FindGFPChunksImpl(const EnumeratorFunc& Enumerator, const TSet<FName>* ReferencedPackageNames)
 	{
 		const IAssetRegistry& AR = IAssetRegistry::GetChecked();
 
@@ -306,7 +390,7 @@ namespace GameFeatureVersePathMapper
 		TMap<FString, int32> GFPChunks;
 
 		FNameBuilder PackagePathBuilder;
-		auto FindGFDChunks = [&PackagePathBuilder, &GFPChunks](const FAssetData& AssetData) -> bool
+		auto FindGFDChunks = [&PackagePathBuilder, &GFPChunks, ReferencedPackageNames](const FAssetData& AssetData) -> bool
 		{
 			int32 ChunkId = -1;
 			if (AssetData.GetChunkIDs().Num() > 0)
@@ -322,6 +406,19 @@ namespace GameFeatureVersePathMapper
 			{
 				// Ignore "Developers" data
 				return true;
+			}
+			// DevAR produced by a prior incremental cook may still contain UGameFeatureData rows for
+			// plugins that have since been disabled or removed. BuildLookup resolves each row to a
+			// plugin via IPluginManager::FindPlugin and emits errors for rows whose plugin no longer
+			// exists. ReferencedSet (written by this cook's JoinCookOutputs) is the authoritative list
+			// of packages actually referenced by the cook session, so we intersect the DevAR
+			// enumeration against it to drop stale rows.
+			if (ReferencedPackageNames)
+			{
+				if (!ReferencedPackageNames->Contains(AssetData.PackageName))
+				{
+					return true;
+				}
 			}
 			FStringView PackageRoot = FPathViews::GetMountPointNameFromPath(PackagePathBuilder);
 			GFPChunks.Emplace(PackageRoot, ChunkId);
@@ -358,14 +455,14 @@ namespace GameFeatureVersePathMapper
 		return GFPChunks;
 	}
 
-	static TMap<FString, int32> FindGFPChunks(const FAssetRegistryState& DevAR)
+	static TMap<FString, int32> FindGFPChunks(const FAssetRegistryState& DevAR, const TSet<FName>* ReferencedPackageNames)
 	{
 		return FindGFPChunksImpl([&DevAR](const FARCompiledFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback)
 		{
 			DevAR.EnumerateAssets(Filter, {}, Callback, 
 				UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnmountedPaths | 
 				UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnfilteredArAssets);
-		});
+		}, ReferencedPackageNames);
 	}
 
 	static TMap<FString, int32> FindGFPChunks()
@@ -374,7 +471,7 @@ namespace GameFeatureVersePathMapper
 		return FindGFPChunksImpl([&AR](const FARCompiledFilter& Filter, TFunctionRef<bool(const FAssetData&)> Callback)
 		{
 			AR.EnumerateAssets(Filter, Callback, UE::AssetRegistry::EEnumerateAssetsFlags::AllowUnmountedPaths);
-		});
+		}, nullptr);
 	}
 
 	TArray<FDLCInfo> FindGFPToDLC(const ITargetPlatform* TargetPlatform)
@@ -538,10 +635,11 @@ namespace GameFeatureVersePathMapper
 	TOptional<FGameFeatureVersePathLookup> BuildLookup(
 		const ITargetPlatform* TargetPlatform /*= nullptr*/,
 		const FAssetRegistryState* DevAR /*= nullptr*/,
-		EBuildLookupOptions Options /*= EBuildLookupOptions::None*/)
+		EBuildLookupOptions Options /*= EBuildLookupOptions::None*/,
+		const TSet<FName>* ReferencedPackageNames /*= nullptr*/)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE_STR("GameFeatureVersePathMapper::BuildLookup");
-		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR) : FindGFPChunks();
+		const TMap<FString, int32> GFPChunks = DevAR ? FindGFPChunks(*DevAR, ReferencedPackageNames) : FindGFPChunks();
 		const TArray<FDLCInfo> DLCInfos = FindGFPToDLC(TargetPlatform);
 		IPluginManager& PluginMan = IPluginManager::Get();
 
@@ -814,17 +912,42 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 	const GameFeatureVersePathMapper::FArgs& Args = MaybeArgs.GetValue();
 
 	FString DevArPath = GameFeatureVersePathMapper::GetDevARPath(Args);
-	if (DevArPath.IsEmpty() && !FPaths::FileExists(DevArPath))
+
+	// If no DevAR path was provided, run against the global asset registry (BuildLookup supports DevAR=nullptr).
+	// Filtering has nothing to filter in that mode, so we force it off regardless of the opt-in flag.
+	FAssetRegistryState DevAR;
+	const FAssetRegistryState* DevARPtr = nullptr;
+	if (!DevArPath.IsEmpty())
 	{
-		UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find development asset registry at '{Path}'", DevArPath);
-		return 1;
+		if (!FPaths::FileExists(DevArPath))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Could not find development asset registry at '{Path}'", DevArPath);
+			return 1;
+		}
+		if (!FAssetRegistryState::LoadFromDisk(*DevArPath, FAssetRegistryLoadOptions(), DevAR))
+		{
+			UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to load development asset registry from {Path}", DevArPath);
+			return 1;
+		}
+		DevARPtr = &DevAR;
+	}
+	else
+	{
+		UE_LOGFMT(LogGameFeatureVersePathMapper, Display, "No -DevAR= provided; using the global asset registry.");
 	}
 
-	FAssetRegistryState DevAR;
-	if (!FAssetRegistryState::LoadFromDisk(*DevArPath, FAssetRegistryLoadOptions(), DevAR))
+	// Filtering is opt-in: callers enable it by passing -ReferencedSet=path.
+	// Absent the flag, the commandlet runs unfiltered.
+	TSet<FName> ReferencedPackages;
+	const TSet<FName>* ReferencedPackageNamesPtr = nullptr;
+	if (!Args.ReferencedSetPath.IsEmpty() && DevARPtr)
 	{
-		UE_LOGFMT(LogGameFeatureVersePathMapper, Error, "Failed to load development asset registry from {Path}", DevArPath);
-		return 1;
+		if (!GameFeatureVersePathMapper::TryLoadReferencedSetFromFile(Args.ReferencedSetPath, ReferencedPackages))
+		{
+			return 1;
+		}
+		ReferencedPackageNamesPtr = &ReferencedPackages;
+		UE_LOGFMT(LogGameFeatureVersePathMapper, Display, "Filtering DevAR GFP enumeration using ReferencedSet '{Path}' ({Count} packages)", ("Path", Args.ReferencedSetPath), ("Count", ReferencedPackages.Num()));
 	}
 
 	GameFeatureVersePathMapper::EBuildLookupOptions BuildOptions = GameFeatureVersePathMapper::EBuildLookupOptions::None;
@@ -832,7 +955,7 @@ int32 UGameFeatureVersePathMapperCommandlet::Main(const FString& CmdLineParams)
 	{
 		BuildOptions |= GameFeatureVersePathMapper::EBuildLookupOptions::WithDynamicCookPlugins;
 	}
-	TOptional<GameFeatureVersePathMapper::FGameFeatureVersePathLookup> MaybeLookup = GameFeatureVersePathMapper::BuildLookup(Args.TargetPlatform, &DevAR, BuildOptions);
+	TOptional<GameFeatureVersePathMapper::FGameFeatureVersePathLookup> MaybeLookup = GameFeatureVersePathMapper::BuildLookup(Args.TargetPlatform, DevARPtr, BuildOptions, ReferencedPackageNamesPtr);
 	if (!MaybeLookup)
 	{
 		// BuildLookup will emit errors
