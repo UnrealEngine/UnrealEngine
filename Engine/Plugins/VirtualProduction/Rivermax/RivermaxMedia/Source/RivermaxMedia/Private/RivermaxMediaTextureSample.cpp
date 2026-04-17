@@ -19,6 +19,17 @@ FRivermaxMediaTextureSample::FRivermaxMediaTextureSample()
 FRivermaxMediaTextureSample::~FRivermaxMediaTextureSample()
 {
 	FGenericPlatformProcess::ReturnSynchEventToPool(SampleReceivedEvent);
+
+	if (GPUBuffer.IsValid() && LockedMemory.load(std::memory_order_acquire) != nullptr)
+	{
+		TRefCountPtr<FRDGPooledBuffer> BufferRef = GPUBuffer;
+		ENQUEUE_RENDER_COMMAND(FRivermaxUnlockBuffer)(
+			[BufferRef](FRHICommandListImmediate& RHICmdList)
+			{
+				RHICmdList.UnlockBuffer(BufferRef->GetRHI());
+			});
+		FlushRenderingCommands();
+	}
 }
 const FMatrix& FRivermaxMediaTextureSample::GetYUVToRGBMatrix() const
 {
@@ -56,18 +67,33 @@ void FRivermaxMediaTextureSample::InitializeGPUBuffer(const FIntPoint& InResolut
 	const FSourceBufferDesc BufferDescription = GetBufferDescription(InResolution, InSampleFormat);
 
 	FRDGBufferDesc RDGBufferDesc = FRDGBufferDesc::CreateStructuredDesc(BufferDescription.BytesPerElement, BufferDescription.NumberOfElements);
-	
+
+	if (bSupportsGPUDirect)
 	{
-		// Required to share resource across different graphics API (DX, Cuda)
+		// Required to share resource across different graphics API (DX, Cuda) for GPU-direct RDMA writes
 		RDGBufferDesc.Usage |= EBufferUsageFlags::Shared;
+	}
+	else
+	{
+		// Non-GPU-direct: allocate in host-visible memory (HOST_VISIBLE|HOST_COHERENT on Vulkan, upload heap on D3D12)
+		// so both CPU (ProcessSRD via LockBuffer PersistentMapping) and GPU (shader via RegisterExternalBuffer) can access it
+		// without any staging copies or vkCmdCopyBuffer passes.
+		RDGBufferDesc.Usage |= EBufferUsageFlags::Dynamic;
 	}
 
 	InputFormat = InSampleFormat;
 	ENQUEUE_RENDER_COMMAND(FRivermaxMediaTextureSample)(
-	[SharedThis = StaticCastSharedRef<FRivermaxMediaTextureSample>(AsShared()), RDGBufferDesc](FRHICommandListImmediate& CommandList)
+	[SharedThis = StaticCastSharedRef<FRivermaxMediaTextureSample>(AsShared()), RDGBufferDesc, bSupportsGPUDirect](FRHICommandListImmediate& CommandList)
 	{
 		SharedThis->GPUBuffer = AllocatePooledBuffer(RDGBufferDesc, TEXT("RmaxInput Buffer"));
 
+		if (!bSupportsGPUDirect)
+		{
+			// Permanently lock the Dynamic (host-visible) buffer once at allocation time.
+			// The buffer is intentionally never unlocked. ProcessSRD will write directly to LockedMemory on the Rivermax receive thread, eliminating the intermediate CPU copy.
+			const uint32 BufferSize = SharedThis->GPUBuffer->GetSize();
+			SharedThis->LockedMemory = CommandList.LockBuffer(SharedThis->GPUBuffer->GetRHI(), 0, BufferSize, EResourceLockMode::RLM_WriteOnly_NoOverwrite);
+		}
 	});
 }
 
@@ -78,7 +104,13 @@ bool FRivermaxMediaTextureSample::IsCacheable() const
 
 uint8* FRivermaxMediaTextureSample::GetVideoBufferRawPtr(uint32 VideoBufferSize)
 {
-	return reinterpret_cast<uint8*>(GetOrRequestBuffer(VideoBufferSize));
+	// For non-GPU-direct Dynamic buffers, LockedMemory is permanently mapped at buffer init.
+	void* Ptr = LockedMemory.load(std::memory_order_acquire);
+	if (Ptr)
+	{
+		return reinterpret_cast<uint8*>(Ptr);
+	}
+	return nullptr;
 }
 
 void FRivermaxMediaTextureSample::SetReceptionState(ESampleState NewState)
