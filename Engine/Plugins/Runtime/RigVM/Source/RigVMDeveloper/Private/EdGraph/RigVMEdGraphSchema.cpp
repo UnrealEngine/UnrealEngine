@@ -408,10 +408,17 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToExposedPin::PerformAction(UEdGr
 
 	Controller->OpenUndoBracket(TEXT("Promote to Exposed Pin"));
 
+	// Graph functions don't really support IO pins, so if we are exposing an IO pin, we will assume it is an input
+	ERigVMPinDirection Direction = ModelPin->GetDirection();
+	if (Direction == ERigVMPinDirection::IO)
+	{
+		Direction = ERigVMPinDirection::Input;
+	}
+	
 	UObject* CPPTypeObject = ModelPin->GetCPPTypeObject();
 	const FString PinName = Controller->AddExposedPin(
 		*ModelPin->GetName(),
-		ModelPin->GetDirection(),
+		Direction,
 		ModelPin->GetCPPType(),
 		CPPTypeObject ? (FName)*CPPTypeObject->GetPathName() : NAME_None,
 		ModelPin->GetDefaultValue(),
@@ -422,7 +429,7 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToExposedPin::PerformAction(UEdGr
 	UEdGraphNode* Result = nullptr;
 	if(!PinName.IsEmpty())
 	{
-		if (ModelPin->GetDirection() == ERigVMPinDirection::Input)
+		if (Direction == ERigVMPinDirection::Input)
 		{
 			if (FSlateApplication::Get().GetModifierKeys().IsShiftDown())
 			{
@@ -440,18 +447,11 @@ UEdGraphNode* FRigVMEdGraphSchemaAction_PromoteToExposedPin::PerformAction(UEdGr
 				Result = RigGraph->FindNodeForModelNodeName(Model->GetEntryNode()->GetFName());
 			}
 		}
-		else if(ModelPin->GetDirection() == ERigVMPinDirection::Output)
+		else if(Direction == ERigVMPinDirection::Output)
 		{
 			Controller->AddLink(ModelPin, Model->GetReturnNode()->FindPin(PinName), true);
 			Result = RigGraph->FindNodeForModelNodeName(Model->GetReturnNode()->GetFName());
 		}
-		else if (ModelPin->GetDirection() == ERigVMPinDirection::IO)
-		{
-			const URigVMFunctionEntryNode* EntryNode = Model->GetEntryNode();
-			Controller->AddLink(EntryNode->FindPin(PinName), ModelPin, true);
-			Controller->AddLink(ModelPin, Model->GetReturnNode()->FindPin(PinName), true);
-			Result = RigGraph->FindNodeForModelNodeName(EntryNode->GetFName());
-		}		
 	}
 
 	Controller->CloseUndoBracket();
