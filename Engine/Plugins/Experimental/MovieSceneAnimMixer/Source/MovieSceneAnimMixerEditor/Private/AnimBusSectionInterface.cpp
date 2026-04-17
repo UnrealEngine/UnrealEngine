@@ -7,6 +7,7 @@
 #include "ISequencer.h"
 #include "MovieSceneAnimBusSection.h"
 #include "MovieSceneAnimationMixerTrack.h"
+#include "MovieSceneAnimMixerEditorStyle.h"
 #include "MovieSceneSequence.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -26,6 +27,11 @@ FAnimBusSectionInterface::FAnimBusSectionInterface(UMovieSceneSection& InSection
 	, WeakSequencer(InSequencer)
 	, ObjectBindingId(InObjectBinding)
 {
+}
+
+const FSlateBrush* FAnimBusSectionInterface::GetIconBrush() const
+{
+	return FMovieSceneAnimMixerEditorStyle::Get().GetBrush("Tracks.Bus");
 }
 
 FText FAnimBusSectionInterface::GetSectionTitle() const

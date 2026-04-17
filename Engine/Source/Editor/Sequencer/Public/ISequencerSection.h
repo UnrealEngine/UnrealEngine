@@ -188,6 +188,11 @@ public:
 	virtual FText GetSectionTitle() const { return FText(); }
 
 	/**
+	 * @return An icon brush for the section's outliner row, or nullptr for no icon
+	 */
+	virtual const FSlateBrush* GetIconBrush() const { return nullptr; }
+
+	/**
 	 * @return The ToolTip for the section in the section view. By default, the section title
 	 */
 	virtual FText GetSectionToolTip() const { return GetSectionTitle(); }

@@ -9,6 +9,7 @@
 #include "Decorations/MovieSceneDecorationContainerCustomization.h"
 #include "IMovieSceneModule.h"
 #include "ISequencer.h"
+#include "ISequencerDecorationEditor.h"
 #include "EntitySystem/IMovieSceneBlenderSystemSupport.h"
 #include "EntitySystem/MovieSceneBlenderSystem.h"
 #include "FrameNumberDetailsCustomization.h"
@@ -1264,12 +1265,19 @@ void SequencerHelpers::BuildDecorationMenu(
 			IMovieSceneSectionProviderDecoration* SectionProvider = ExistingDecoration ? Cast<IMovieSceneSectionProviderDecoration>(ExistingDecoration->Get()) : nullptr;
 			const bool bSupportsMultipleSections = SectionProvider ? SectionProvider->SupportsMultipleSections() : false;
 
+			// Let a registered decoration editor supply an icon for the menu entry.
+			FSlateIcon MenuIcon;
+			if (ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(DecorationClass))
+			{
+				MenuIcon = DecorationEditor->GetMenuIcon();
+			}
+
 			if (!ExistingDecoration)
 			{
 				MenuBuilder.AddMenuEntry(
 					DecorationClass->GetDisplayNameText(),
 					DecorationClass->GetToolTipText(),
-					FSlateIcon(),
+					MenuIcon,
 					FUIAction(FExecuteAction::CreateLambda([DecorationContainer, DecorationClass]()
 					{
 						FScopedTransaction Transaction(
@@ -1288,7 +1296,7 @@ void SequencerHelpers::BuildDecorationMenu(
 				MenuBuilder.AddMenuEntry(
 					DecorationClass->GetDisplayNameText(),
 					DecorationClass->GetToolTipText(),
-					FSlateIcon(),
+					MenuIcon,
 					FUIAction(FExecuteAction::CreateLambda([DecorationContainer, DecorationClass, SectionProvider, InSequencer]()
 					{
 						FScopedTransaction Transaction(

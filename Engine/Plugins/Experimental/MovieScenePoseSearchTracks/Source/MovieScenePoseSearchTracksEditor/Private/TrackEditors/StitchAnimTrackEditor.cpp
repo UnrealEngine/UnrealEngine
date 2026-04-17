@@ -10,6 +10,7 @@
 #include "Engine/SCS_Node.h"
 #include "MVVM/ViewModels/ViewDensity.h"
 #include "SequencerSectionPainter.h"
+#include "MovieScenePoseSearchTracksEditorStyle.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -186,6 +187,11 @@ UMovieSceneSection* FStitchAnimSection::GetSectionObject()
 	return &Section;
 }
 
+const FSlateBrush* FStitchAnimSection::GetIconBrush() const
+{
+	return FMovieScenePoseSearchTracksEditorStyle::Get().GetBrush("Tracks.Stitch");
+}
+
 FText FStitchAnimSection::GetSectionTitle() const
 {
 	if (Section.StitchDatabase != nullptr)
@@ -326,7 +332,9 @@ void FStitchAnimTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBuilder& Me
 
 				MenuBuilder.AddSubMenu(
 					LOCTEXT("AddStitchAnimation", "Stitch Animation"), NSLOCTEXT("Sequencer", "AddStitchAnimationTooltip", "Adds a stitch animation track."),
-					FNewMenuDelegate::CreateRaw(this, &FStitchAnimTrackEditor::AddAnimationSubMenu, ObjectBindings, Skeleton, Track, SectionCallback)
+					FNewMenuDelegate::CreateRaw(this, &FStitchAnimTrackEditor::AddAnimationSubMenu, ObjectBindings, Skeleton, Track, SectionCallback),
+					/*bInOpenSubMenuOnClick=*/ false,
+					FSlateIcon(FMovieScenePoseSearchTracksEditorStyle::Get().GetStyleSetName(), "Tracks.Stitch")
 				);
 			}
 		}
@@ -552,7 +560,9 @@ void FStitchAnimTrackEditor::PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder,
 		FNewMenuDelegate::CreateLambda([this, ObjectBindings, Skeleton, Track, SectionCallback](FMenuBuilder& SubMenuBuilder)
 		{
 			AddAnimationSubMenu(SubMenuBuilder, ObjectBindings, Skeleton, Track, SectionCallback);
-		})
+		}),
+		/*bInOpenSubMenuOnClick=*/ false,
+		FSlateIcon(FMovieScenePoseSearchTracksEditorStyle::Get().GetStyleSetName(), "Tracks.Stitch")
 	);
 }
 

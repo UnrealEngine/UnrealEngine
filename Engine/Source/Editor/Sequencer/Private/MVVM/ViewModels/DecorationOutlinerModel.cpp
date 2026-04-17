@@ -470,6 +470,18 @@ FText FDecorationOutlinerModel::GetLabel() const
 	return FText::GetEmpty();
 }
 
+const FSlateBrush* FDecorationOutlinerModel::GetIconBrush() const
+{
+	if (UObject* Decoration = WeakDecoration.Get())
+	{
+		if (ISequencerDecorationEditor* DecorationEditor = ISequencerDecorationEditor::FindDecorationEditor(Decoration->GetClass()))
+		{
+			return DecorationEditor->GetIconBrush();
+		}
+	}
+	return nullptr;
+}
+
 FViewModelChildren FDecorationOutlinerModel::GetSectionModels()
 {
 	return GetChildrenForList(&SectionModelList);

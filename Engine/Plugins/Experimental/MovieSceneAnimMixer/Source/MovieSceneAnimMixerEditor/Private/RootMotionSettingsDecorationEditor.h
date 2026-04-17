@@ -20,6 +20,8 @@ class FRootMotionSettingsDecorationEditor : public ISequencerDecorationEditor
 {
 public:
 	virtual UClass* GetDecorationClass() const override;
+	virtual const FSlateBrush* GetIconBrush() const override;
+	virtual FSlateIcon GetMenuIcon() const override;
 
 	virtual void OnSectionInterfaceCreated(
 		UMovieSceneSection& Section,

@@ -28,6 +28,7 @@ public:
 
 	//~ ISequencerSection interface
 	virtual UMovieSceneSection* GetSectionObject() override;
+	virtual const FSlateBrush* GetIconBrush() const override;
 	virtual FText GetSectionTitle() const override;
 	virtual FText GetSectionToolTip() const override;
 	virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override;
