@@ -153,6 +153,11 @@ void UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets(
 					ItemUnpackBase = UnpackFolder / Item.Value.DefaultUnpackSubfolder;
 				}
 			}
+			else if (Item.Key == FMetaHumanPaletteItemPath::Collection)
+			{
+				// The collection's own assets unpack to a subfolder called Collection by default
+				ItemUnpackBase = UnpackFolder / TEXT("Collection");
+			}
 			else
 			{
 				const FString ItemSubfolder = Item.Key.GetPathEntry(Item.Key.GetNumPathEntries() - 1).ToAssetNameString();
