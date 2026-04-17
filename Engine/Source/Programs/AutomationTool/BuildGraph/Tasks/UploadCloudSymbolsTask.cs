@@ -330,13 +330,13 @@ namespace AutomationTool.Tasks
 			switch (extension)
 			{
 				case ".pdb":
-					return ExtractModuleInformationPdb(stream);
+					return ExtractModuleInformationPdb(moduleName, stream);
 				default:
 					throw new NotImplementedException($"Unhandled extension type: {extension}");
 			}
 		}
 
-		private static (string pdbGuid, int pdbAge) ExtractModuleInformationPdb(Stream stream)
+		private static (string pdbGuid, int pdbAge) ExtractModuleInformationPdb(string moduleName, Stream stream)
 		{
 			// the pdb format is somewhat documented here: 
 			// https://llvm.org/docs/PDB/MsfFile.html
@@ -493,6 +493,9 @@ namespace AutomationTool.Tasks
 			{
 				throw new Exception("No PDBInfoStream found, was this really a pdb?");
 			}
+
+			string pdbIdentifier = $"{pdbGuid.Value.ToString("N").ToUpperInvariant()}{pdbAge.Value:X}";
+			Logger.LogInformation("Calculated PDB identifier for '{ModuleName}': {PDBIdentifier}", moduleName, pdbIdentifier);
 
 			return (pdbGuid.Value.ToString("N").ToUpperInvariant(), pdbAge.Value);
 		}
