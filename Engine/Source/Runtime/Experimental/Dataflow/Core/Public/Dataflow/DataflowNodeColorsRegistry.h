@@ -9,11 +9,19 @@
 
 struct FDataflowNode;
 struct FDataflowConnection;
-	
+
 class FLazySingleton;
 
 namespace UE::Dataflow
 {
+	/** Default color scheme for Dataflow nodes before any category-specific overrides are registered. */
+	struct FColorScheme
+	{
+		static inline const FLinearColor Asset = FColor(180, 120, 110);
+		static inline const FLinearColor NodeHeader = FColor(180, 120, 110);
+		static inline const FLinearColor NodeBody = FColor(18, 12, 11, 127);
+	};
+
 	//
 	// Registry for custom Node colors
 	//

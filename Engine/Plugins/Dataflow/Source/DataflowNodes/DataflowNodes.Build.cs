@@ -16,7 +16,6 @@ namespace UnrealBuildTool.Rules
 					"DataflowCore",
 					"DataflowEngine",
 					"DataflowEnginePlugin",
-					"DataflowAssetTools",
 					"Engine",
 					"MeshConversion",
 					"MeshDescription",

@@ -19,7 +19,6 @@ public class ChaosOutfitAssetDataflowNodes : ModuleRules
 				"ChaosClothAssetEngine",
 				"ChaosOutfitAssetEngine",
 				"DataflowCore",
-				"DataflowNodes",
 				"Engine",
 				"MeshResizingCore",
 			}
