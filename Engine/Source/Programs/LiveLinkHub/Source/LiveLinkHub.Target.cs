@@ -71,6 +71,7 @@ public class LiveLinkHubTarget : TargetRules
 			"MediaFrameworkUtilities",
 			"AjaMedia",
 			"BlackmagicMedia",
+			"NDIMedia",
 
 			"TimedDataMonitor"
 		});
