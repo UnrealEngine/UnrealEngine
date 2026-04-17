@@ -7,6 +7,8 @@
 #include "LayerWeightDecorationEditor.h"
 #include "LayerWeightDecorationMenuProvider.h"
 #include "IMovieSceneRootMotionOffsetProvider.h"
+#include "IMovieSceneEditingContextLayerResolver.h"
+#include "MovieSceneAnimationMixerLayer.h"
 #include "AnimMixerTargetMenuProviders.h"
 #include "AnimBusTargetMenuProvider.h"
 #include "AnimBusSectionMenuProvider.h"
@@ -175,6 +177,28 @@ inline bool EvaluateChannel(const FMovieSceneBoneMatchChannel* InChannel, FFrame
 
 namespace UE::MovieScene
 {
+	static bool LayerHasRootMotionSettings(const UMovieSceneAnimationMixerLayer* Layer)
+	{
+		if (Layer->HasChildTrack())
+		{
+			if (const UMovieSceneTrack* Track = Layer->GetChildTrack())
+			{
+				if (Track->FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
+				{
+					return true;
+				}
+			}
+		}
+		for (const UMovieSceneSection* Section : Layer->GetSections())
+		{
+			if (Section && Section->FindDecoration<UMovieSceneRootMotionSettingsDecoration>())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	FTransform FAnimMixerRootMotionOffsetProvider::GetRootMotionOffset(const UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) const
 	{
 		if (!Linker || !AnimatedObject)
@@ -269,6 +293,74 @@ namespace UE::MovieScene
 				];
 		}
 	};
+
+	FTransform FAnimMixerRootMotionOffsetProvider::GetRootMotionOffset(
+		const UMovieSceneEntitySystemLinker* Linker,
+		UObject* AnimatedObject,
+		const UObject* EditingContext) const
+	{
+		if (!EditingContext)
+		{
+			return GetRootMotionOffset(Linker, AnimatedObject);
+		}
+
+		if (!Linker || !AnimatedObject)
+		{
+			return FTransform::Identity;
+		}
+
+		const UMovieSceneAnimMixerSystem* AnimMixerSystem = Linker->FindSystem<UMovieSceneAnimMixerSystem>();
+		if (!AnimMixerSystem)
+		{
+			return FTransform::Identity;
+		}
+
+		// Find root motion data for this animated object (same lookup as the 2-arg version)
+		TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = AnimMixerSystem->FindRootMotion(FObjectKey(AnimatedObject));
+		if (!RootMotionData)
+		{
+			if (const AActor* Actor = Cast<AActor>(AnimatedObject))
+			{
+				if (USceneComponent* RootComponent = Actor->GetRootComponent())
+				{
+					RootMotionData = AnimMixerSystem->FindRootMotion(FObjectKey(RootComponent));
+				}
+			}
+		}
+		if (!RootMotionData)
+		{
+			return FTransform::Identity;
+		}
+
+		// Resolve the editing context to a mixer layer. If the layer has no root
+		// motion settings, this context did not produce root motion and the offset
+		// should be Identity. If it has root motion settings, return the total
+		// applied offset.
+		TArray<IMovieSceneEditingContextLayerResolver*> Resolvers =
+			IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneEditingContextLayerResolver>(
+				IMovieSceneEditingContextLayerResolver::GetModularFeatureName());
+		for (IMovieSceneEditingContextLayerResolver* Resolver : Resolvers)
+		{
+			if (!Resolver)
+			{
+				continue;
+			}
+			if (UObject* ResolvedLayerObj = Resolver->ResolveEditingContextToMixerLayer(Linker, EditingContext))
+			{
+				if (UMovieSceneAnimationMixerLayer* ResolvedLayer = Cast<UMovieSceneAnimationMixerLayer>(ResolvedLayerObj))
+				{
+					if (!LayerHasRootMotionSettings(ResolvedLayer))
+					{
+						return FTransform::Identity;
+					}
+					return RootMotionData->AppliedRootMotionOffset;
+				}
+			}
+		}
+
+		// No layer resolved (non-mixer CR or resolver not available) -- return total offset
+		return RootMotionData->AppliedRootMotionOffset;
+	}
 
 	FLazyName SequencerModuleName("Sequencer");
 

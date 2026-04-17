@@ -47,6 +47,11 @@
 			"Name" : "MovieSceneMixedControlRig",
 			"Type" : "Runtime",
 			"LoadingPhase" : "Default"
+		},
+		{
+			"Name" : "MovieSceneMixedControlRigEditor",
+			"Type" : "Editor",
+			"LoadingPhase" : "Default"
 		}
 	]
 }

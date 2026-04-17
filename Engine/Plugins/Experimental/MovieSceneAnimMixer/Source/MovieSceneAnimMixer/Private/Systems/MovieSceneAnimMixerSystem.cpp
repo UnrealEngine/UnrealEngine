@@ -1426,6 +1426,31 @@ TSharedPtr<FMovieSceneMixerRootMotionComponentData> UMovieSceneAnimMixerSystem::
 	return nullptr;
 }
 
+UMovieSceneAnimationMixerLayer* UMovieSceneAnimMixerSystem::FindMixerLayer(
+	TFunctionRef<bool(UMovieSceneAnimationMixerLayer*)> Predicate) const
+{
+	for (const auto& [Key, Mixer] : Mixers)
+	{
+		if (!Mixer)
+		{
+			continue;
+		}
+		UMovieSceneAnimationMixerTrack* MixerTrack = Mixer->OwnerTrack.Get();
+		if (!MixerTrack)
+		{
+			continue;
+		}
+		for (UMovieSceneAnimationMixerLayer* Layer : MixerTrack->GetLayers())
+		{
+			if (Layer && Predicate(Layer))
+			{
+				return Layer;
+			}
+		}
+	}
+	return nullptr;
+}
+
 void UMovieSceneAnimMixerSystem::AssignRootMotion(FObjectKey InObject, TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion)
 {
 	if (RootMotion)
