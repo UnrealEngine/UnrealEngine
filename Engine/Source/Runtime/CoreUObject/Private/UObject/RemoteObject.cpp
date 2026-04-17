@@ -1236,7 +1236,11 @@ FRemoteObjectId FRemoteObjectId::Generate(UObjectBase* InObject, const TCHAR* In
 	}
 	else
 	{
+#if UE_AUTORTFM
 		Result = FRemoteObjectId(FRemoteServerId(ERemoteServerIdConstants::Asset), GenerateSerialNumberFromPathName(InObject, InName, InOuterPathName));
+#else
+		Result = FRemoteObjectId::Generate(ERemoteServerIdConstants::Asset);
+#endif
 	}
 
 	UE_LOGF(LogRemoteObject, Verbose, "FRemoteObjectId::Generate: Object=%ls RemoteId=%ls", *GetUObjectBasePathNameSafe(InObject, InName, InOuterPathName), *Result.ToString(ERemoteIdToStringVerbosity::Id));
