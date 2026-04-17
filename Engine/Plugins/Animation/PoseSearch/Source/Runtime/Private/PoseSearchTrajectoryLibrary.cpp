@@ -192,38 +192,6 @@ FVector FPoseSearchTrajectoryData::StepCharacterMovementGroundPrediction(
 	return OutVelocity;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
-	FPoseSearchQueryTrajectory& Trajectory,
-	const FPoseSearchTrajectoryData& TrajectoryData,	// Unused parameter
-	FVector DefaultPosition, FQuat DefaultFacing,
-	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	float DeltaTime)
-{
-	InitTrajectorySamples(
-		Trajectory,
-		DefaultPosition,
-		DefaultFacing,
-		TrajectoryDataSampling,
-		DeltaTime);
-}
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(
-	FPoseSearchQueryTrajectory& Trajectory,
-	FVector DefaultPosition, FQuat DefaultFacing,
-	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	float DeltaTime)
-{
-	FTransformTrajectory TransformTrajectory = Trajectory;
-	InitTrajectorySamples(TransformTrajectory, DefaultPosition, DefaultFacing, TrajectoryDataSampling, DeltaTime);
-	Trajectory = TransformTrajectory;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(FTransformTrajectory& Trajectory, FVector DefaultPosition, FQuat DefaultFacing, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling, float DeltaTime)
 {
 	const int32 NumHistorySamples = TrajectoryDataSampling.NumHistorySamples;
@@ -256,8 +224,6 @@ void UPoseSearchTrajectoryLibrary::InitTrajectorySamples(FTransformTrajectory& T
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 // Deprecated
 void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
 	FTransformTrajectory& Trajectory,
@@ -269,51 +235,6 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
 {
 	UpdateHistory_TransformHistory(Trajectory, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, DeltaTime);
 }
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
-	FPoseSearchQueryTrajectory& Trajectory,
-	const FPoseSearchTrajectoryData& TrajectoryData,	// Unused parameter
-	FVector CurrentPosition,
-	FVector CurrentVelocity,
-	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	float DeltaTime)
-{
-	UpdateHistory_TransformHistory(
-		Trajectory,
-		CurrentPosition,
-		CurrentVelocity,
-		TrajectoryDataSampling,
-		DeltaTime);
-}
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
-	FPoseSearchQueryTrajectory& Trajectory,
-	FVector CurrentPosition,
-	FVector CurrentVelocity, 
-	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	float DeltaTime)
-{
-	FTransformTrajectory TransformTrajectory = Trajectory;
-	UpdateHistory_TransformHistory(TransformTrajectory, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, DeltaTime);
-	Trajectory = TransformTrajectory;
-}
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(
-	FPoseSearchQueryTrajectory& Trajectory,
-	const FPoseSearchTrajectoryData& TrajectoryData,
-	const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived,
-	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
-	float DeltaTime)
-{
-	FTransformTrajectory TransformTrajectory = Trajectory;
-	UpdatePrediction_SimulateCharacterMovement(TransformTrajectory, TrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, DeltaTime);
-	Trajectory = TransformTrajectory;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(FTransformTrajectory& Trajectory,
                                                                   FVector CurrentPosition,
@@ -692,32 +613,6 @@ void UPoseSearchTrajectoryLibrary::UpdatePrediction_SimulateMontage(const UObjec
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTrajectory(
-	const UObject* Context, 
-	UPARAM(ref)	const FPoseSearchTrajectoryData& InTrajectoryData,
-	float InDeltaTime,
-	UPARAM(ref) FPoseSearchQueryTrajectory& InOutTrajectory,
-	UPARAM(ref) float& InOutDesiredControllerYawLastUpdate,
-	FPoseSearchQueryTrajectory& OutTrajectory,
-	float InHistorySamplingInterval,
-	int32 InTrajectoryHistoryCount,
-	float InPredictionSamplingInterval,
-	int32 InTrajectoryPredictionCount)
-{
-	FTransformTrajectory InOutTransformTrajectory = InOutTrajectory;
-	FTransformTrajectory OutTransformTrajectory;
-	
-	PoseSearchGenerateTransformTrajectory(Context, InTrajectoryData, InDeltaTime, InOutTransformTrajectory, InOutDesiredControllerYawLastUpdate,
-		OutTransformTrajectory, InHistorySamplingInterval, InTrajectoryHistoryCount, InPredictionSamplingInterval, InTrajectoryPredictionCount);
-
-	OutTrajectory = OutTransformTrajectory;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectory(const UObject* InContext, const FPoseSearchTrajectoryData& InTrajectoryData,
 	float InDeltaTime, FTransformTrajectory& InOutTrajectory, float& InOutDesiredControllerYawLastUpdate, FTransformTrajectory& OutTrajectory,
 	float InHistorySamplingInterval, int32 InTrajectoryHistoryCount, float InPredictionSamplingInterval, int32 InTrajectoryPredictionCount)
@@ -830,59 +725,6 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGeneratePredictorTransformTrajector
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::PoseSearchGeneratePredictorTrajectory(
-	UObject* InPredictor,	// must implement IPoseSearchTrajectoryPredictorInterface
-	UPARAM(ref)	const FPoseSearchTrajectoryData& InTrajectoryData,
-	float InDeltaTime,
-	UPARAM(ref) FPoseSearchQueryTrajectory& InOutTrajectory,
-	UPARAM(ref) float& InOutDesiredControllerYawLastUpdate,
-	FPoseSearchQueryTrajectory& OutTrajectory,
-	float InHistorySamplingInterval,
-	int32 InTrajectoryHistoryCount,
-	float InPredictionSamplingInterval,
-	int32 InTrajectoryPredictionCount)
-{
-	IPoseSearchTrajectoryPredictorInterface* predictor = Cast<IPoseSearchTrajectoryPredictorInterface>(InPredictor);
-	if (predictor != nullptr)
-	{
-		PoseSearchGenerateTrajectoryWithPredictor(InPredictor,
-			InDeltaTime,
-			InOutTrajectory,
-			InOutDesiredControllerYawLastUpdate,
-			OutTrajectory,
-			InHistorySamplingInterval,
-			InTrajectoryHistoryCount,
-			InPredictionSamplingInterval,
-			InTrajectoryPredictionCount);
-	}
-}
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTrajectoryWithPredictor(
-	TScriptInterface<IPoseSearchTrajectoryPredictorInterface> InPredictor,	// must implement IPoseSearchTrajectoryPredictorInterface
-	float InDeltaTime,
-	UPARAM(ref) FPoseSearchQueryTrajectory& InOutTrajectory,
-	UPARAM(ref) float& InOutDesiredControllerYawLastUpdate,
-	FPoseSearchQueryTrajectory& OutTrajectory,
-	float InHistorySamplingInterval,
-	int32 InTrajectoryHistoryCount,
-	float InPredictionSamplingInterval,
-	int32 InTrajectoryPredictionCount)
-{
-	FTransformTrajectory InOutTransformTrajectory = InOutTrajectory;
-	FTransformTrajectory OutTransformTrajectory;
-	
-	PoseSearchGenerateTransformTrajectoryWithPredictor(InPredictor, InDeltaTime, InOutTransformTrajectory, InOutDesiredControllerYawLastUpdate,
-		OutTransformTrajectory, InHistorySamplingInterval, InTrajectoryHistoryCount, InPredictionSamplingInterval, InTrajectoryPredictionCount);
-
-	OutTrajectory = OutTransformTrajectory;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectoryWithPredictor(TScriptInterface<IPoseSearchTrajectoryPredictorInterface> InPredictor,
 	float InDeltaTime, FTransformTrajectory& InOutTrajectory, float& InOutDesiredControllerYawLastUpdate, FTransformTrajectory& OutTrajectory,
 	float InHistorySamplingInterval, int32 InTrajectoryHistoryCount, float InPredictionSamplingInterval, int32 InTrajectoryPredictionCount)
@@ -952,24 +794,6 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGenerateTransformTrajectoryWithPred
 	OutTrajectory = InOutTrajectory;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::HandleTrajectoryWorldCollisions(const UObject* WorldContextObject, const UAnimInstance* AnimInstance, UPARAM(ref) const FPoseSearchQueryTrajectory& InTrajectory, bool bApplyGravity, float FloorCollisionsOffset, FPoseSearchQueryTrajectory& OutTrajectory, FPoseSearchTrajectory_WorldCollisionResults& CollisionResult,
-                                                                   ETraceTypeQuery TraceChannel, bool bTraceComplex, const TArray<AActor*>& ActorsToIgnore, EDrawDebugTrace::Type DrawDebugType, bool bIgnoreSelf, float MaxObstacleHeight, FLinearColor TraceColor, FLinearColor TraceHitColor, float DrawTime)
-{
-	FTransformTrajectory InTransformTrajectory = InTrajectory;
-	FTransformTrajectory OutTransformTrajectory;
-	
-	HandleTransformTrajectoryWorldCollisions(WorldContextObject, AnimInstance, InTransformTrajectory, bApplyGravity, 
-        FloorCollisionsOffset, OutTransformTrajectory, CollisionResult, TraceChannel, bTraceComplex, ActorsToIgnore, 
-        DrawDebugType, bIgnoreSelf, MaxObstacleHeight, TraceColor, TraceHitColor, DrawTime);
-
-	OutTrajectory = OutTransformTrajectory;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void UPoseSearchTrajectoryLibrary::HandleTransformTrajectoryWorldCollisions(const UObject* WorldContextObject, const UAnimInstance* AnimInstance,
 	const FTransformTrajectory& InTrajectory, bool bApplyGravity, float FloorCollisionsOffset, FTransformTrajectory& OutTrajectory,
 	FPoseSearchTrajectory_WorldCollisionResults& CollisionResult, ETraceTypeQuery TraceChannel, bool bTraceComplex,
@@ -994,25 +818,6 @@ void UPoseSearchTrajectoryLibrary::HandleTransformTrajectoryWorldCollisions(cons
 		FloorCollisionsOffset, OutTrajectory, CollisionResult, TraceChannel, bTraceComplex, ActorsToIgnore, 
 		DrawDebugType, bIgnoreSelf, MaxObstacleHeight, TraceColor, TraceHitColor, DrawTime);
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::HandleTrajectoryWorldCollisionsWithGravity(const UObject* WorldContextObject,
-                                                                              UPARAM(ref) const FPoseSearchQueryTrajectory& InTrajectory, FVector StartingVelocity, bool bApplyGravity, FVector GravityAccel, float FloorCollisionsOffset, FPoseSearchQueryTrajectory& OutTrajectory, FPoseSearchTrajectory_WorldCollisionResults& CollisionResult,
-                                                                              ETraceTypeQuery TraceChannel, bool bTraceComplex, const TArray<AActor*>& ActorsToIgnore, EDrawDebugTrace::Type DrawDebugType, bool bIgnoreSelf, float MaxObstacleHeight, FLinearColor TraceColor, FLinearColor TraceHitColor, float DrawTime)
-{
-	FTransformTrajectory InTransformTrajectory = InTrajectory;
-	FTransformTrajectory OutTransformTrajectory;
-	
-	HandleTransformTrajectoryWorldCollisionsWithGravity(WorldContextObject, InTransformTrajectory, StartingVelocity, bApplyGravity, GravityAccel, 
-		FloorCollisionsOffset, OutTransformTrajectory, CollisionResult, TraceChannel, bTraceComplex, ActorsToIgnore, 
-		DrawDebugType, bIgnoreSelf, MaxObstacleHeight, TraceColor, TraceHitColor, DrawTime);
-
-	OutTrajectory = OutTransformTrajectory;
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UPoseSearchTrajectoryLibrary::HandleTransformTrajectoryWorldCollisionsWithGravity(const UObject* WorldContextObject,
 	const FTransformTrajectory& InTrajectory, FVector StartingVelocity, bool bApplyGravity, FVector GravityAccel, float FloorCollisionsOffset,
@@ -1113,40 +918,6 @@ void UPoseSearchTrajectoryLibrary::HandleTransformTrajectoryWorldCollisionsWithG
 
 	CollisionResult.LandSpeed = InitialVelocityZ + GravityZ * CollisionResult.TimeToLand;
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::GetTrajectorySampleAtTime(UPARAM(ref) const FPoseSearchQueryTrajectory& InTrajectory, float Time, FPoseSearchQueryTrajectorySample& OutTrajectorySample, bool bExtrapolate)
-{
-	OutTrajectorySample = InTrajectory.GetSampleAtTime(Time, bExtrapolate);
-}
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::GetTrajectoryVelocity(UPARAM(ref) const FPoseSearchQueryTrajectory& InTrajectory, float Time1, float Time2, FVector& OutVelocity, bool bExtrapolate)
-{
-	GetTransformTrajectoryVelocity(FTransformTrajectory(InTrajectory), Time1, Time2, OutVelocity, bExtrapolate);
-}
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::GetTrajectoryAngularVelocity(const FPoseSearchQueryTrajectory& InTrajectory, float Time1, float Time2, FVector& OutAngularVelocity, bool bExtrapolate /*= false*/)
-{
-	GetTransformTrajectoryAngularVelocity(FTransformTrajectory(InTrajectory), Time1, Time2, OutAngularVelocity, bExtrapolate);
-}
-
-// Deprecated
-FTransform UPoseSearchTrajectoryLibrary::GetTransform(const FPoseSearchQueryTrajectorySample& InTrajectorySample)
-{
-	return InTrajectorySample.GetTransform();
-}
-
-// Deprecated
-void UPoseSearchTrajectoryLibrary::DrawTrajectory(const UObject* WorldContextObject, const FPoseSearchQueryTrajectory& InTrajectory, const float DebugThickness, float HeightOffset)
-{
-	DrawTransformTrajectory(WorldContextObject, FTransformTrajectory(InTrajectory), DebugThickness, HeightOffset);
-}
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UPoseSearchTrajectoryLibrary::GetTransformTrajectorySampleAtTime(const FTransformTrajectory& InTrajectory, float Time,
 	FTransformTrajectorySample& OutTrajectorySample, bool bExtrapolate)
