@@ -17,7 +17,14 @@ struct FRigDynamicsSimulationSpaceState
 public:
 	// If DeltaTime > 0 then this does a full update, calculating new velocities etc. If DeltaTime
 	// <= 0 then this just updates the current position and orientation - no changes to velocity etc.
-	void Update(const FTransform& InComponentTM, const FTransform& InSimulationSpaceTM, float DeltaTime);
+	// Settings is used to detect discontinuous simulation-space movement (teleports); when one is
+	// detected the newly-computed velocities/accelerations are zeroed and UpdatesSinceReset is
+	// reset so the following frame's acceleration is also suppressed via bAccelerationsValid.
+	void Update(
+		const FRigDynamicsSimulationSpaceSettings& Settings,
+		const FTransform& InComponentTM,
+		const FTransform& InSimulationSpaceTM,
+		float DeltaTime);
 
 	// This sets the position/orientation, and resets everything else.
 	void Reset(const FTransform& InComponentTM, const FTransform& InSimulationSpaceTM);
@@ -45,6 +52,24 @@ public:
 
 	// Convert a transform from world space into simulation space (rotation + translation, no scale).
 	RigParticleSimulation::FSimTransform ConvertWorldSpaceTransformToSimSpace(const FTransform& WorldSpaceTransform) const;
+
+	// World-space linear velocity of the simulation space as computed by the most recent Update().
+	// Zero on a frame where a teleport was detected.
+	const FVector& GetLinearVelocity() const { return LinearVelocity; }
+
+	// World-space angular velocity (rad/s) of the simulation space as computed by the most recent Update().
+	const FVector& GetAngularVelocity() const { return AngularVelocity; }
+
+	// World-space linear acceleration of the simulation space as computed by the most recent Update().
+	const FVector& GetLinearAcceleration() const { return LinearAcceleration; }
+
+	// World-space angular acceleration (rad/s/s) of the simulation space as computed by the most recent Update().
+	const FVector& GetAngularAcceleration() const { return AngularAcceleration; }
+
+	// True if the most recent Update() call (with DeltaTime > 0) detected a teleport via the
+	// thresholds on FRigDynamicsSimulationSpaceSettings. Updates with DeltaTime <= 0 leave this
+	// value unchanged. Reset() clears it.
+	bool WasTeleportDetectedInLastUpdate() const { return bTeleportDetectedInLastUpdate; }
 
 private:
 
@@ -83,6 +108,9 @@ private:
 	// On the next update (with a non-zero delta time), the velocity is correct (acceleration will be zero)
 	// On the next update, the acceleration will be correct
 	int64 UpdatesSinceReset = 0;
+
+	// Set by Update() when teleport thresholds are tripped; updated only when DeltaTime > 0.
+	bool bTeleportDetectedInLastUpdate = false;
 };
 
 //======================================================================================================================

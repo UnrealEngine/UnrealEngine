@@ -69,8 +69,65 @@ namespace FPerlinHelpers
 }
 
 //======================================================================================================================
+// Returns true if the movement between the stored SimulationSpaceTM and the incoming TM (and the
+// just-computed accelerations) crosses any of the teleport thresholds. Threshold values of 0.0f
+// disable that individual check.
+static bool IsSimulationSpaceTeleport(
+	const FRigDynamicsSimulationSpaceSettings& Settings,
+	const FTransform&                          OldSimulationSpaceTM,
+	const FTransform&                          NewSimulationSpaceTM,
+	const FVector&                             NewLinearAcceleration,
+	const FVector&                             NewAngularAcceleration)
+{
+	if (Settings.PositionChangeThresholdForTeleport > 0.0f)
+	{
+		const double DeltaPosSq =
+			(NewSimulationSpaceTM.GetTranslation() - OldSimulationSpaceTM.GetTranslation()).SizeSquared();
+		const double Threshold = double(Settings.PositionChangeThresholdForTeleport);
+		if (DeltaPosSq > Threshold * Threshold)
+		{
+			return true;
+		}
+	}
+
+	if (Settings.OrientationChangeThresholdForTeleport > 0.0f)
+	{
+		const float DeltaAngleDeg = FMath::RadiansToDegrees(
+			NewSimulationSpaceTM.GetRotation().AngularDistance(OldSimulationSpaceTM.GetRotation()));
+		if (DeltaAngleDeg > Settings.OrientationChangeThresholdForTeleport)
+		{
+			return true;
+		}
+	}
+
+	if (Settings.LinearAccelerationThresholdForTeleport > 0.0f)
+	{
+		const double Threshold = double(Settings.LinearAccelerationThresholdForTeleport);
+		if (NewLinearAcceleration.SizeSquared() > Threshold * Threshold)
+		{
+			return true;
+		}
+	}
+
+	if (Settings.AngularAccelerationThresholdForTeleport > 0.0f)
+	{
+		// Threshold is authored in deg/s/s; stored angular acceleration is rad/s/s
+		const float ThresholdRad = FMath::DegreesToRadians(Settings.AngularAccelerationThresholdForTeleport);
+		if (NewAngularAcceleration.SizeSquared() > double(ThresholdRad) * double(ThresholdRad))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+//======================================================================================================================
 void FRigDynamicsSimulationSpaceState::Update(
-	const FTransform& InComponentTM, const FTransform& InSimulationSpaceTM, float InDeltaTime)
+	const FRigDynamicsSimulationSpaceSettings& Settings,
+	const FTransform& InComponentTM,
+	const FTransform& InSimulationSpaceTM,
+	float InDeltaTime)
 {
 	if (InDeltaTime > 0.0f)
 	{
@@ -79,27 +136,44 @@ void FRigDynamicsSimulationSpaceState::Update(
 		FVector NewAngularVelocity = UE::PhysicsControl::CalculateAngularVelocity(
 			SimulationSpaceTM.GetRotation(), InSimulationSpaceTM.GetRotation(), InDeltaTime);
 
-		if (UpdatesSinceReset == 0)
+		FVector NewLinearAcceleration = FVector::ZeroVector;
+		FVector NewAngularAcceleration = FVector::ZeroVector;
+		if (UpdatesSinceReset > 0)
 		{
+			NewLinearAcceleration = (NewLinearVelocity - LinearVelocity) / InDeltaTime;
+			NewAngularAcceleration = (NewAngularVelocity - AngularVelocity) / InDeltaTime;
+		}
+
+		const bool bTeleport = IsSimulationSpaceTeleport(
+			Settings, SimulationSpaceTM, InSimulationSpaceTM, NewLinearAcceleration, NewAngularAcceleration);
+		bTeleportDetectedInLastUpdate = bTeleport;
+
+		if (bTeleport)
+		{
+			// Suppress bogus motion this frame. Zeroing velocity means CalculateMotion injects no
+			// ether-drag / Coriolis / centrifugal for this frame. Resetting UpdatesSinceReset to 0
+			// means the next Update's acceleration will be forced to zero, and CalculateMotion will
+			// mark bAccelerationsValid = false (needs >= 2) for one more frame.
+			LinearVelocity = FVector::ZeroVector;
+			AngularVelocity = FVector::ZeroVector;
 			LinearAcceleration = FVector::ZeroVector;
 			AngularAcceleration = FVector::ZeroVector;
+			UpdatesSinceReset = 0;
 		}
 		else
 		{
-			LinearAcceleration = (NewLinearVelocity - LinearVelocity) / InDeltaTime;
-			AngularAcceleration = (NewAngularVelocity - AngularVelocity) / InDeltaTime;
+			LinearVelocity = NewLinearVelocity;
+			AngularVelocity = NewAngularVelocity;
+			LinearAcceleration = NewLinearAcceleration;
+			AngularAcceleration = NewAngularAcceleration;
+			++UpdatesSinceReset;
 		}
-
-		LinearVelocity = NewLinearVelocity;
-		AngularVelocity = NewAngularVelocity;
 
 		PrevPrevSimulationSpaceTM = PrevSimulationSpaceTM;
 		PrevSimulationSpaceTM = SimulationSpaceTM;
 
 		PrevDeltaTime = DeltaTime;
 		DeltaTime = InDeltaTime;
-
-		++UpdatesSinceReset;
 	}
 
 	// If delta time is zero just update the transform and don't worry too much about velocities being off.
@@ -145,8 +219,6 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 	// Apply Z scale
 	WorldLinVel.Z *= Settings.VelocityScaleZ;
 	WorldLinAccel.Z *= Settings.VelocityScaleZ;
-
-	// TODO Need to handle teleport
 
 	// Clamp
 	if (Settings.bClampLinearVelocity)
