@@ -158,9 +158,9 @@ TAutoConsoleVariable<bool> CVarMutableHighPriorityLoading(
 	true,
 	TEXT("If enabled, the request to load additional assets will have high priority."));
 
-TAutoConsoleVariable<bool> CVarReuseLiveInstanceCacheBetweenUpdates (
-	TEXT("mutable.ReuseLiveInstanceCacheBetweenUpdates"),
-	false,
+TAutoConsoleVariable<bool> CVarRollbackReuseProgramCacheBetweenUpdates (
+	TEXT("Mutable.Rollback.ReuseProgramCacheBetweenUpdates"),
+	true,
 	TEXT("If set to true, the program cache will be kept untouched between calls to the BeginUpdate_mutableThread. If set to false, then the LiveInstance program cache will be fully cleared between calls to the mentioned method."),	
 	ECVF_Default
 );
@@ -1978,7 +1978,7 @@ namespace impl
 		check(OperationData->LiveInstance);
 		
 		// Prevent the usage of the already cached elements by fully clearing the cache.
-		if (!CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread())
+		if (!CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread())
 		{
 			OperationData->LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 		}
@@ -2400,7 +2400,7 @@ namespace impl
 		if (LiveInstance && MutableSystem)
 		{
 			const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
-			const bool bFreeCache = !CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread();
+			const bool bFreeCache = !CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread();
 			MutableSystem->EndUpdate(LiveInstance.ToSharedRef(), bClearRoms, bFreeCache);
 		}
 		

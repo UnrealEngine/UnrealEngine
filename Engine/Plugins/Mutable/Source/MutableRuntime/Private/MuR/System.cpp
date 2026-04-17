@@ -391,16 +391,7 @@ namespace UE::Mutable::Private
 		UE::Tasks::ETaskPriority::Inherit,
 		UE::Tasks::EExtendedTaskPriority::Inline);
 	}
-
-
-	// Temporarily make the Image DescCache clear at every image because otherwise it makes some textures 
-	// not evaluate their layout and be of size 0 and 0 lods, making them incorrectly evaluate MipsToSkip
-	static TAutoConsoleVariable<int32> CVarClearImageDescCache(
-		TEXT("mutable.ClearImageDescCache"),
-		1,
-		TEXT("If different than 0, clear the image desc cache at every image."),
-		ECVF_Scalability);
-
+	
 	
 	FExtendedImageDesc FSystem::GetImageDescInline(const TSharedRef<FLiveInstance>& LiveInstance, const FImageId& ImageId)
 	{
@@ -418,13 +409,6 @@ namespace UE::Mutable::Private
 
 		const UE::Mutable::Private::FModel* Model = LiveInstance->Model.Get();
 		const UE::Mutable::Private::FProgram& Program = Model->GetProgram();
-
-		// TODO: It should be possible to reuse this data if cleared in the correct places only, together with HeapImageDesc.
-		int32 VarValue = CVarClearImageDescCache.GetValueOnAnyThread();
-		if (VarValue != 0)
-		{
-			LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
-		}
 
 		UE::Mutable::Private::EOpType OpType = Program.GetOpType(RootAddress);
 		if (GetOpDataType(OpType) == EDataType::Image)
@@ -447,6 +431,8 @@ namespace UE::Mutable::Private
 			Runner->StartRun(bForceInlineExecution);
 
 			Result = Runner->GetImageDescResult(RootAddress);
+			
+			LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
 		}
 		
 		return Result;
@@ -495,14 +481,6 @@ namespace UE::Mutable::Private
 		UE::Tasks::FTask RunnerTask = UE::Tasks::Launch(TEXT("FSystem::GetImageDesc"),
 		[Context, System = this, LiveInstance, RootAddress, ExecutionOptions]()
 		{
-				
-			// TODO: It should be possible to reuse this data if cleared in the correct places only, together with HeapImageDesc.
-			int32 VarValue = CVarClearImageDescCache.GetValueOnAnyThread();
-			if (VarValue != 0)
-			{
-				LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
-			}
-
 			// GetImageDesc may call normal execution paths where meshes are computed.
 			Context->Runner = CodeRunner::Create(
 			LiveInstance,
@@ -526,6 +504,8 @@ namespace UE::Mutable::Private
 		{
 			FExtendedImageDesc Result = Context->Runner->LoadImageDesc(FCacheAddress(RootAddress, 0, ExecutionOptions, FScheduledOp::EType::ImageDesc));
 
+			LiveInstance->Cache->Clear(FProgramCache::EClearFlags::ImageDesc);
+				
 			return Result;
 		},
 		UE::Tasks::Prerequisites(RunnerTask),

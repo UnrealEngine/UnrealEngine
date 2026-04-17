@@ -33,7 +33,7 @@ static TAutoConsoleVariable<bool> CVarEnableMutableTaskLowPriority(
 
 TAutoConsoleVariable<bool> CVarEnableParallelUpdates(
 	TEXT("mutable.EnableParallelUpdates"),
-	false,
+	true,
 	TEXT("Allow initial generation, Mips and LODs to be run in parallel."),
 	ECVF_Scalability);
 

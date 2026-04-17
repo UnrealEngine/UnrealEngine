@@ -42,7 +42,7 @@ extern TAutoConsoleVariable<bool> CVarEnableReleaseMeshResources;
 
 extern TAutoConsoleVariable<bool> CVarFixLowPriorityTasksOverlap;
 
-extern TAutoConsoleVariable<bool> CVarReuseLiveInstanceCacheBetweenUpdates;
+extern TAutoConsoleVariable<bool> CVarRollbackReuseProgramCacheBetweenUpdates;
 
 
 UENUM(BlueprintType)
