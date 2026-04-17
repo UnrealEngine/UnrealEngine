@@ -4751,17 +4751,6 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 	return bSuccess;
 }
 
-void UCookOnTheFlyServer::DumpCrashContext(FCrashContextExtendedWriter& Writer)
-{
-#if WITH_ADDITIONAL_CRASH_CONTEXTS
-	FName PackageName = UE::Cook::GetCookActivePackageName();
-	if (!PackageName.IsNone())
-	{
-		Writer.AddString(TEXT("ActivePackage"), *WriteToString<256>(PackageName));
-	}
-#endif
-}
-
 void UCookOnTheFlyServer::ProcessUnsolicitedPackages(TArray<FName>* OutDiscoveredPackageNames,
 	TMap<FName, UE::Cook::FInstigator>* OutInstigators)
 {
@@ -6123,9 +6112,6 @@ void UCookOnTheFlyServer::Initialize( ECookMode::Type DesiredCookMode, ECookInit
 	}
 
 	GetTargetPlatformManager()->GetOnTargetPlatformsInvalidatedDelegate().AddUObject(this, &UCookOnTheFlyServer::OnTargetPlatformsInvalidated);
-#if WITH_ADDITIONAL_CRASH_CONTEXTS
-	FGenericCrashContext::OnAdditionalCrashContextDelegate().AddUObject(this, &UCookOnTheFlyServer::DumpCrashContext);
-#endif
 
 	UE::CookAssetRegistryAccessTracker::FCookAssetRegistryAccessTracker::Get().Init();
 }
