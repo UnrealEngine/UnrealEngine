@@ -18,6 +18,7 @@ enum class EPCGMetadataTypes : uint8;
 struct FPCGPreconfiguredInfo;
 struct FPCGStack;
 
+class IPCGDynamicPinsProvider;
 class IPCGSettingsDefaultValueProvider;
 class UPCGGraph;
 class UPCGGraphInterface;
@@ -25,6 +26,8 @@ class UPCGNode;
 class UPCGPin;
 class UPCGSettings;
 class UToolMenu;
+
+enum class EPCGPinDirection : uint8;
 
 UCLASS()
 class UPCGEditorGraphNodeBase : public UEdGraphNode
@@ -59,6 +62,16 @@ public:
 	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	// ~End UEdGraphNode interface
 
+	bool CanUserAddRemoveDynamicPins(EPCGPinDirection Direction) const;
+	void OnUserAddDynamicPin(EPCGPinDirection Direction);
+	bool CanUserRemoveDynamicPin(UEdGraphPin* InPinToRemove, EPCGPinDirection Direction) const;
+	void OnUserRemoveDynamicPin(UEdGraphPin* InRemovedPin, EPCGPinDirection Direction);
+
+	// @todo_pcg: Supports the dynamic pin providers only, not the soon to be deprecated PCGSettingsWithDynamicInputs.
+	bool CanUserRenameDynamicPin(UEdGraphPin* InPin) const;
+	void OnUserRenameDynamicPin(UEdGraphPin* InPin, FName NewLabel);
+
+	// @todo_pcg: To be removed with deprecated PCGSettingsWithDynamicInputs
 	void OnUserAddDynamicInputPin();
 	bool CanUserRemoveDynamicInputPin(UEdGraphPin* InPinToRemove) const;
 	void OnUserRemoveDynamicInputPin(UEdGraphPin* InRemovedPin);
@@ -84,7 +97,7 @@ public:
 	void SetTriggeredGPUReadback(bool bInTriggeredGPUReadback) { bTriggeredGPUReadback = bInTriggeredGPUReadback; }
 	bool GetTriggeredGPUReadback() const { return bTriggeredGPUReadback; }
 
-	void SetAppliedDataOverrides(bool bInAppliedDataOverrides) { bAppliedDataOverrides = bInAppliedDataOverrides; }
+	void SetAppliedDataOverrides(const bool bInAppliedDataOverrides) { bAppliedDataOverrides = bInAppliedDataOverrides; }
 	bool GetAppliedDataOverrides() const { return bAppliedDataOverrides; }
 
 	/** Increase deferred reconstruct counter, calls to ReconstructNode will flag reconstruct to happen when count hits zero */
@@ -101,8 +114,6 @@ public:
 	EPCGChangeType UpdateGPUVisualization(const IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected);
 
 	EPCGChangeType UpdateOverrideVisualization(const IPCGGraphExecutionSource* InSourceBeingDebugged, const FPCGStack* InStackBeingInspected);
-
-	bool CanUserAddRemoveDynamicInputPins() const;
 
 	/** The settings support default value inline constants. */
 	bool IsSettingsDefaultValuesEnabled() const;
@@ -157,9 +168,13 @@ public:
 
 	UPCGSettings* GetSettings() const;
 	IPCGSettingsDefaultValueProvider* GetDefaultValueInterface() const;
+	IPCGDynamicPinsProvider* GetDynamicPinsInterface() const;
 
 	DECLARE_DELEGATE(FOnPCGEditorGraphNodeChanged);
 	FOnPCGEditorGraphNodeChanged OnNodeChangedDelegate;
+
+	DECLARE_DELEGATE_OneParam(FOnRequestPinRename, UEdGraphPin*);
+	FOnRequestPinRename OnRequestPinRenameDelegate;
 
 	/** Returns the cached wire color for the given pin. Recomputes on first call after any graph change. */
 	FLinearColor GetCachedPinColor(const UPCGPin* PCGPin) const;

@@ -5,6 +5,7 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGCustomVersion.h"
+#include "PCGDynamicPins.h"
 #include "PCGEdge.h"
 #include "PCGGraph.h"
 #include "PCGModule.h"
@@ -1054,18 +1055,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return LegacyResult;
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	if (HasDynamicPins() && InPin->IsOutputPin())
-	{
-		const UPCGNode* Node = Cast<const UPCGNode>(GetOuter());
-		const UPCGPin* FirstPin = Node && !Node->GetInputPins().IsEmpty() ? Node->GetInputPins()[0] : nullptr;
-		
-		if (FirstPin != nullptr && !FirstPin->Properties.IsAdvancedPin() && !FirstPin->Properties.IsDatalessPin())
-		{
-			const FPCGDataTypeIdentifier InputTypeUnion = GetTypeUnionIDOfIncidentEdges(FirstPin->Properties.Label);
-			return InputTypeUnion.IsValid() ? InputTypeUnion : InPin->Properties.AllowedTypes;
-		}
-	}
 
 	return InPin->Properties.AllowedTypes;
 }
