@@ -8,6 +8,7 @@
 #include "ControlRigBlueprintLegacy.h"
 #include "ControlRigGizmoActor.h"
 #include "Preferences/PersonaOptions.h"
+#include "Settings/ControlRigSettings.h"
 #include "SkeletalDebugRendering.h"
 
 void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
@@ -287,4 +288,69 @@ bool FControlRigEditorEditMode::HandleBeginTransform(const FEditorViewportClient
 	}
 	
 	return bResult;
+}
+
+bool FControlRigEditorEditMode::IsDisplayControlsEnabled() const
+{
+	return !GetDefault<UControlRigEditorSettings>()->bHideControlShapes;
+}
+
+void FControlRigEditorEditMode::ToggleDisplayControlsEnabled()
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	Settings->bHideControlShapes = !Settings->bHideControlShapes;
+	Settings->SaveConfig();
+}
+
+bool FControlRigEditorEditMode::IsControlsAsOverlayEnabled() const
+{
+	return GetDefault<UControlRigEditorSettings>()->bShowControlsAsOverlay;
+}
+
+void FControlRigEditorEditMode::ToggleControlsAsOverlay()
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	Settings->bShowControlsAsOverlay = !Settings->bShowControlsAsOverlay;
+	Settings->SaveConfig();
+}
+
+bool FControlRigEditorEditMode::IsDisplayNullsEnabled() const
+{
+	return GetDefault<UControlRigEditorSettings>()->bDisplayNulls;
+}
+
+void FControlRigEditorEditMode::ToggleDisplayNulls()
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	Settings->bDisplayNulls = !Settings->bDisplayNulls;
+	Settings->SaveConfig();
+}
+
+bool FControlRigEditorEditMode::IsDisplaySocketsEnabled() const
+{
+	return GetDefault<UControlRigEditorSettings>()->bDisplaySockets;
+}
+
+void FControlRigEditorEditMode::ToggleDisplaySockets()
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	Settings->bDisplaySockets = !Settings->bDisplaySockets;
+	Settings->SaveConfig();
+}
+
+bool FControlRigEditorEditMode::IsDisplayAxesOnSelectionEnabled() const
+{
+	return GetDefault<UControlRigEditorSettings>()->bDisplayAxesOnSelection;
+}
+
+void FControlRigEditorEditMode::ToggleDisplayAxesOnSelection()
+{
+	UControlRigEditorSettings* Settings = GetMutableDefault<UControlRigEditorSettings>();
+	Settings->bDisplayAxesOnSelection = !Settings->bDisplayAxesOnSelection;
+	Settings->SaveConfig();
+}
+
+float FControlRigEditorEditMode::GetAxesOnSelectionScale() const
+{
+	return GetDefault<UControlRigEditorSettings>()->AxisScale;
 }
