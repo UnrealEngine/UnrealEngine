@@ -70,9 +70,10 @@ static TAutoConsoleVariable<int32> CVarVirtualTextures(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarMobileVirtualTextures(
+	FCVarDeprecationArgs{ TEXT("5.8"), EShadowCVarBehavior::Assert, TEXT("Use r.VirtualTextures instead")},
 	TEXT("r.Mobile.VirtualTextures"),
 	0,
-	TEXT("Enable virtual texture suppport on mobile platforms.\nAlso requires r.VirtualTextures enabled."),
+	TEXT("[DEPRECATED] Enable virtual texture suppport on mobile platforms."),
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
@@ -502,23 +503,7 @@ bool UTexture::IsPostLoadThreadSafe() const
 
 /*static*/ bool UTexture::IsVirtualTexturingEnabled( const ITargetPlatformSettings * TargetPlatform /*= nullptr*/ )
 {
-	// Check the host platform config.
-	if (!UseVirtualTexturing(GMaxRHIShaderPlatform))
-	{
-		return false;
-	}
-
-	// Check the target platform config.	
-	// Optionally could do: if ! TargetPlatform , TargetPlatform = CurrentRunning ?
-	if (TargetPlatform != nullptr)
-	{
-		if (!UseVirtualTexturing(TargetPlatform))
-		{
-			return false;
-		}
-	}
-
-	return true;
+	return UseVirtualTexturing(TargetPlatform);
 }
 
 #if WITH_EDITOR

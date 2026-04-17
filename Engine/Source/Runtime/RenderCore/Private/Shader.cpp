@@ -2681,28 +2681,17 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 	}
 
 	{
-		static const auto CVarVirtualTextureLightmaps = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VirtualTexturedLightmaps"));
-		const bool VTLightmaps = CVarVirtualTextureLightmaps && CVarVirtualTextureLightmaps->GetValueOnAnyThread() != 0;
-
-		static const auto CVarVirtualTexture = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VirtualTextures"));
-		bool VTTextures = CVarVirtualTexture && CVarVirtualTexture->GetValueOnAnyThread() != 0;
+		const bool VTLightmaps = UseVirtualTextureLightmap(Platform, TargetPlatform);
+		const bool VTTextures = UseVirtualTexturing(TargetPlatform);
 
 		static const auto CVarVTAnisotropic = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VT.AnisotropicFiltering"));
 		int32 VTFiltering = CVarVTAnisotropic && CVarVTAnisotropic->GetValueOnAnyThread() != 0 ? 1 : 0;
 
 		if (IsMobilePlatform(Platform) && VTTextures)
 		{
-			static FShaderPlatformCachedIniValue<bool> MobileVirtualTexturesIniValue(TEXT("r.Mobile.VirtualTextures"));
-			VTTextures = (MobileVirtualTexturesIniValue.Get(Platform) != false);
-
-			if (VTTextures)
-			{
-				static FShaderPlatformCachedIniValue<bool> CVarVTMobileManualTrilinearFiltering(TEXT("r.VT.Mobile.ManualTrilinearFiltering"));
-				VTFiltering += (CVarVTMobileManualTrilinearFiltering.Get(Platform) ? 2 : 0);
-			}
+			static FShaderPlatformCachedIniValue<bool> CVarVTMobileManualTrilinearFiltering(TEXT("r.VT.Mobile.ManualTrilinearFiltering"));
+			VTFiltering += (CVarVTMobileManualTrilinearFiltering.Get(Platform) ? 2 : 0);
 		}
-
-		const bool VTSupported = UseVirtualTexturing(Platform, TargetPlatform);
 
 		KeyGen.AppendSeparator();
 		KeyGen.Append(TEXT("VT"));
@@ -2711,7 +2700,7 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 		KeyGen.AppendDebugText(TEXT("-"));
 		KeyGen.Append(VTTextures);
 		KeyGen.AppendDebugText(TEXT("-"));
-		KeyGen.Append(VTSupported);
+		KeyGen.Append(VTTextures); // Field repeated to maintain KeyGen layout and avoid unwanted global invalidation.
 		KeyGen.AppendDebugText(TEXT("-"));
 		KeyGen.Append(VTFiltering);
 	}

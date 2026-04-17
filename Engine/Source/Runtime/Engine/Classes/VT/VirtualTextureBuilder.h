@@ -54,7 +54,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Texture)
 	TObjectPtr<class UVirtualTexture2D> Texture;
 
-	/** The (embedded) texture asset for mobile rendering, only if virtual texture support on Mobile is enabled and if RVT support on mobile is enabled in the project settings (see r.Mobile.VirtualTextures). Use Build Virtual Textures or the Build button in the Runtime Virtual Texture Component to create/update it. */
+	/** The (embedded) texture asset for mobile rendering. Use Build Virtual Textures or the Build button in the Runtime Virtual Texture Component to create/update it. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Texture, meta = (EditCondition=bSeparateTextureForMobile))
 	TObjectPtr<class UVirtualTexture2D> TextureMobile;
 
@@ -65,7 +65,7 @@ public:
 	/** Virtual texture for a specific shading path */
 	ENGINE_API UVirtualTexture2D* GetVirtualTexture(EShadingPath ShadingPath) const;
 
-	/** Whether to use a separate texture for Mobile rendering, only if virtual texture support on Mobile is enabled and if RVT support on mobile is enabled in the project settings (see r.Mobile.VirtualTextures). A separate texture will be built using mobile preview editor mode. Use this in case there is too much discrepancy between the RVT used for desktop vs. mobile. */
+	/** Whether to use a separate texture for Mobile rendering. A separate texture will be built using mobile preview editor mode. Use this in case there is too much discrepancy between the RVT used for desktop vs. mobile. */
 	UPROPERTY(EditAnywhere, Category = Texture)
 	bool bSeparateTextureForMobile = false;
 
@@ -78,8 +78,5 @@ protected:
 	//~ Begin UObject Interface
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PostLoad() override;
-#if WITH_EDITOR
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
-#endif // WITH_EDITOR
 	//~ End UObject Interface
 };
