@@ -314,4 +314,46 @@ static FAutoConsoleCommand TestEmbeddingCommand(
 	})
 );
 
+// SemanticSearch.ShowAssetCaption <asset object path>
+static FAutoConsoleCommand ShowAssetCaptionCommand(
+	TEXT("SemanticSearch.ShowAssetCaption"),
+	TEXT("Print the indexed caption + keywords for an asset. Usage: SemanticSearch.ShowAssetCaption <asset object path>"),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		if (Args.Num() != 1)
+		{
+			UE_LOGF(LogSemanticSearch, Warning, "Usage: SemanticSearch.ShowAssetCaption <asset object path>");
+			return;
+		}
+
+		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+		const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(Args[0]));
+		if (!AssetData.IsValid())
+		{
+			UE_LOGF(LogSemanticSearch, Warning, "Asset not found: %ls", *Args[0]);
+			return;
+		}
+
+		const bool bDispatched = FAssetProcessorManager::Get().GetIndexingData(AssetData,
+			[AssetPath = Args[0]](FAssetIndexingResult&& Result, FString&& Error) mutable
+			{
+				if (!Error.IsEmpty())
+				{
+					UE_LOGF(LogSemanticSearch, Warning, "No indexed caption for %ls (%ls)", *AssetPath, *Error);
+					return;
+				}
+				UE_LOGF(LogSemanticSearch, Log, "Caption: %ls", Result.Caption.IsEmpty() ? TEXT("<empty>") : *Result.Caption);
+				if (Result.Keywords.Num() > 0)
+				{
+					UE_LOGF(LogSemanticSearch, Log, "Keywords: %ls", *FString::Join(Result.Keywords, TEXT(", ")));
+				}
+			}, /*bBuildOnMiss=*/false);
+
+		if (!bDispatched)
+		{
+			UE_LOGF(LogSemanticSearch, Warning, "No processor for asset type '%ls'", *AssetData.AssetClassPath.ToString());
+		}
+	})
+);
+
 }
