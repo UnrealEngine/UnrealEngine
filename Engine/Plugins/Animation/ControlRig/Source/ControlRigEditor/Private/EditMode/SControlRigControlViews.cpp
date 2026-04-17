@@ -190,6 +190,7 @@ bool SControlRigPoseView::bIsMirror = false;
 bool SControlRigPoseView::bIsAdditive = false;
 float SControlRigPoseView::bDynamicMin = 0.0;
 float SControlRigPoseView::bDynamicMax = 1.0;
+float SControlRigPoseView::SplitterSlotValues[3] = {0.33f, 0.33f, 0.33f};
 
 void SControlRigPoseView::Construct(const FArguments& InArgs)
 {
@@ -232,10 +233,11 @@ void SControlRigPoseView::Construct(const FArguments& InArgs)
 			.FillHeight(1)
 			.Padding(0, 0, 0, 4)
 			[
-			SNew(SSplitter)
+			SAssignNew(PoseSplitter, SSplitter)
+				.OnSplitterFinishedResizing(this, &SControlRigPoseView::OnSplitterFinishedResizing)
 
 				+ SSplitter::Slot()
-				.Value(0.33f)
+				.Value(SplitterSlotValues[0])
 				[
 					SNew(SBorder)
 					.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
@@ -280,7 +282,7 @@ void SControlRigPoseView::Construct(const FArguments& InArgs)
 				]
 
 			+ SSplitter::Slot()
-				.Value(0.33f)
+				.Value(SplitterSlotValues[1])
 				[
 					SNew(SBorder)
 					.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
@@ -450,7 +452,7 @@ void SControlRigPoseView::Construct(const FArguments& InArgs)
 					]
 				]
 			+ SSplitter::Slot()
-				.Value(0.33f)
+				.Value(SplitterSlotValues[2])
 				[
 					MirrorDetailsView.ToSharedRef()
 				]
@@ -908,6 +910,17 @@ void SControlRigPoseView::UpdateStatusBlocks()
 	if (TextStatusBlock2.IsValid())
 	{
 		TextStatusBlock2->SetText(StatusText2);
+	}
+}
+
+void SControlRigPoseView::OnSplitterFinishedResizing()
+{
+	if (PoseSplitter.IsValid())
+	{
+		for (int32 SlotIndex = 0; SlotIndex < 3; ++SlotIndex)
+		{
+			SplitterSlotValues[SlotIndex] = PoseSplitter->SlotAt(SlotIndex).GetSizeValue();
+		}
 	}
 }
 

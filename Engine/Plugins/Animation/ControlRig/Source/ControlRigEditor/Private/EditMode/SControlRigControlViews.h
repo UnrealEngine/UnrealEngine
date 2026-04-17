@@ -74,6 +74,10 @@ private:
 	static bool bIsAdditive;
 	static float bDynamicMin;
 	static float bDynamicMax;
+	static float SplitterSlotValues[3];
+
+	void OnSplitterFinishedResizing();
+	TSharedPtr<SSplitter> PoseSplitter;
 
 	float PoseBlendValue;
 	bool bIsBlending;
