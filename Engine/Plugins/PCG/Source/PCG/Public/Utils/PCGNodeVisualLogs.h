@@ -26,6 +26,11 @@ struct FPCGNodeLogEntry
 	{
 	}
 
+	bool operator==(const FPCGNodeLogEntry& Other) const
+	{
+		return Verbosity == Other.Verbosity && Message.EqualTo(Other.Message);
+	}
+
 	FText Message;
 	ELogVerbosity::Type Verbosity;
 };
