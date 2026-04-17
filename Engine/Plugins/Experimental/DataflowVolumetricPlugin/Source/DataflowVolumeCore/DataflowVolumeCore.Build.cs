@@ -27,7 +27,6 @@ namespace UnrealBuildTool.Rules
 					"DataflowCore",
 					"DataflowEngine",
 					"DataflowEnginePlugin",
-					"DataflowNodes",
 					"GeometryCollectionEngine",
 					"GeometryCore",
 					"Voronoi",

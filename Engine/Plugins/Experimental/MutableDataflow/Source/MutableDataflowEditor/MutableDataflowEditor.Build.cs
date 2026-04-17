@@ -24,7 +24,6 @@ namespace UnrealBuildTool.Rules
 					"DataflowCore",
 					"DataflowEditor",
 					"DataflowEngine",
-					"DataflowNodes",
 				});
 		}
 	}
