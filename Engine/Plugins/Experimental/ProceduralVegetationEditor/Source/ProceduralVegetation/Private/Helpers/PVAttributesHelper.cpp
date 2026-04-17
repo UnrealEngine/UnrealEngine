@@ -126,6 +126,40 @@ TArray<FVector3f> PV::AttributesHelper::GetBudDirection(
 	return BudDirectionAttribute.IsValidIndex(PointIndex) ? BudDirectionAttribute[PointIndex].Array : TBudDirectionView<FVector3f>::DefaultData;
 }
 
+TArray<int32> PV::AttributesHelper::GetBudDevelopment(
+	PV::FBudDevelopmentAttributeConstView BudDevelopmentAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	const int32 BranchIndex,
+	const int32 BranchPointIndex)
+{
+	if (!BranchPointsAttribute.IsValidIndex(BranchIndex))
+		return FBudDevelopmentView::DefaultData;
+
+	const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+	const bool bIsTrunk = BranchParentNumberAttribute.IsValidIndex(BranchIndex) && BranchParentNumberAttribute[BranchIndex] == 0;
+	const bool bBranchFusedPoint = !bIsTrunk && BranchPointIndex == 0;
+
+	if (bBranchFusedPoint)
+	{
+		if (ensure(BranchPoints.IsValidIndex(1)))
+		{
+			const int32 FirstOwnedPointIndex = BranchPoints[1];
+			
+			return BudDevelopmentAttribute.IsValidIndex(FirstOwnedPointIndex)
+				? BudDevelopmentAttribute[FirstOwnedPointIndex].Array
+				: FBudDevelopmentView::DefaultData;
+		}
+	}
+
+	if (!BranchPoints.IsValidIndex(BranchPointIndex))
+		return FBudDevelopmentView::DefaultData;
+
+	const int32 PointIndex = BranchPoints[BranchPointIndex];
+	
+	return BudDevelopmentAttribute.IsValidIndex(PointIndex) ? BudDevelopmentAttribute[PointIndex].Array : FBudDevelopmentView::DefaultData;
+}
+
 void PV::AttributesHelper::ComputeBudNumbers(const FComputeBudNumbersAttributes& InAttributes)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeBudNumbers);
