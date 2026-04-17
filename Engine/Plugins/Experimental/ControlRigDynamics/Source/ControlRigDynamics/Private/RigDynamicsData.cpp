@@ -99,6 +99,11 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data)
 		Ar << Data.SpaceBone;
 		Ar << Data.Colliders;
 	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::ResetDetection)
+	{
+		Ar << Data.PositionThresholdForReset;
+		Ar << Data.KinematicSpeedThresholdForReset;
+	}
 	return Ar;
 }
 

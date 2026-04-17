@@ -26,6 +26,7 @@ struct FRigDynamicsObjectVersion
 		SimulationSpace,
 		ConeLimits,
 		AngleLimit,
+		ResetDetection,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

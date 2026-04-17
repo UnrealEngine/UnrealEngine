@@ -349,10 +349,10 @@ struct FRigUnit_HierarchyGetDynamicsSolverNumConstraintSubIterations : public FR
 	int32 NumConstraintSubIterations = 0;
 };
 
-// Retrieves the simulation space data that were generated during the simulation step, so the values
-// returned will relate to the previous update if the solver has not yet been stepped.
-USTRUCT(meta = (DisplayName = "Get Dynamics Solver Space Data", Keywords = "Debug"))
-struct FRigUnit_GetDynamicsSolverSpaceData : public FRigUnit_DynamicsBase
+// Retrieves the data that were generated during the simulation step, so the values returned will
+// relate to the previous update if the solver has not yet been stepped.
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Data", Keywords = "Debug"))
+struct FRigUnit_GetDynamicsSolverData : public FRigUnit_DynamicsBase
 {
 	GENERATED_BODY()
 
@@ -366,23 +366,33 @@ struct FRigUnit_GetDynamicsSolverSpaceData : public FRigUnit_DynamicsBase
 
 	// The linear velocity of the simulation space (in world space)
 	UPROPERTY(meta = (Output))
-	FVector LinearVelocity = FVector::ZeroVector;
+	FVector SimulationSpaceLinearVelocity = FVector::ZeroVector;
 
 	// The angular velocity of the simulation space (in world space)
 	UPROPERTY(meta = (Output))
-	FVector AngularVelocity = FVector::ZeroVector;
+	FVector SimulationSpaceAngularVelocity = FVector::ZeroVector;
 
 	// The linear acceleration of the simulation space (in world space)
 	UPROPERTY(meta = (Output))
-	FVector LinearAcceleration = FVector::ZeroVector;
+	FVector SimulationSpaceLinearAcceleration = FVector::ZeroVector;
 
 	// The angular acceleration of the simulation space (in world space)
 	UPROPERTY(meta = (Output))
-	FVector AngularAcceleration = FVector::ZeroVector;
+	FVector SimulationSpaceAngularAcceleration = FVector::ZeroVector;
 
 	// Whether or not a teleport was detected
 	UPROPERTY(meta = (Output))
 	bool bTeleportDetected = false;
+
+	// True if the most recent step reset all particle velocities because a kinematic particle's
+	// sim-space target speed exceeded KinematicSpeedThresholdForReset.
+	UPROPERTY(meta = (Output))
+	bool bKinematicSpeedResetTriggered = false;
+
+	// True if the most recent step snapped the simulation back to the animation pose because a
+	// particle's sim-space distance from the origin exceeded PositionThresholdForReset.
+	UPROPERTY(meta = (Output))
+	bool bPositionResetTriggered = false;
 };
 
 
