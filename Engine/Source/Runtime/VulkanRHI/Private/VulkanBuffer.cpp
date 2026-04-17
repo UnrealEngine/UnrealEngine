@@ -112,6 +112,12 @@ VkBufferUsageFlags FVulkanBuffer::UEToVKBufferUsageFlags(FVulkanDevice& InDevice
 			OutVkUsage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 
 			TranslateFlag(BUF_AccelerationStructure, 0, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+
+			// Add storage bit for when we bind hit groups in FVulkanRayTracingGeometry::SetupHitGroupSystemParameters
+			if (EnumHasAnyFlags(InUEUsage, BUF_VertexBuffer | BUF_IndexBuffer) && !EnumHasAnyFlags(InUEUsage, BUF_AccelerationStructure))
+			{
+				OutVkUsage |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+			}
 		}
 
 		// For descriptors buffers
