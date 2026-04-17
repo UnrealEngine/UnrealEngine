@@ -18,7 +18,8 @@ UPlayMoverMontageCallbackProxy* UPlayMoverMontageCallbackProxy::CreateProxyObjec
 	class UAnimMontage* MontageToPlay,
 	float PlayRate,
 	float StartingPosition,
-	FName StartingSection)
+	FName StartingSection,
+	bool bShouldStopAllMontages)
 {
 	USkeletalMeshComponent* SkelMeshComp = nullptr; 
 	
@@ -34,7 +35,7 @@ UPlayMoverMontageCallbackProxy* UPlayMoverMontageCallbackProxy::CreateProxyObjec
 
 	UPlayMoverMontageCallbackProxy* Proxy = NewObject<UPlayMoverMontageCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
-	Proxy->PlayMoverMontage(InMoverComponent, SkelMeshComp, MontageToPlay, PlayRate, StartingPosition, StartingSection);
+	Proxy->PlayMoverMontage(InMoverComponent, SkelMeshComp, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages);
 
 	return Proxy;
 }
@@ -46,12 +47,16 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 	UAnimMontage* MontageToPlay,
 	float PlayRate,
 	float StartingPosition,
-	FName StartingSection)
+	FName StartingSection,
+	bool bShouldStopAllMontages)
 {
-	bool bDidPlay = PlayMontage(InSkeletalMeshComponent, MontageToPlay, PlayRate, StartingPosition, StartingSection);
+	bool bDidPlay = PlayMontage(InSkeletalMeshComponent, MontageToPlay, PlayRate, StartingPosition, StartingSection, bShouldStopAllMontages);
 
 	if (bDidPlay && PlayRate != 0.f && MontageToPlay->HasRootMotion())
 	{
+		// Only one montage layered move can be active at a time, so cancel any others.  This will NOT cancel the skeletal mesh counterparts.
+		InMoverComponent->CancelFeaturesWithTag(Mover_AnimRootMotion_Montage, /* bExactMatch? */false);
+
 		if (UAnimInstance* AnimInstance = InSkeletalMeshComponent->GetAnimInstance())
 		{
 			if (FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveInstanceForMontage(MontageToPlay))

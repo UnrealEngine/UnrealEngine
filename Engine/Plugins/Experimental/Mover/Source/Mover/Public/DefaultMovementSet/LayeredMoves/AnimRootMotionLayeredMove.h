@@ -5,12 +5,18 @@
 
 #include "LayeredMove.h"
 #include "DefaultMovementSet/LayeredMoves/MontageStateProvider.h"
+#include "NativeGameplayTags.h"
 #include "AnimRootMotionLayeredMove.generated.h"
 
 #define UE_API MOVER_API
 
 class UAnimMontage;
 
+UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_AnimRootMotion_Montage);
+
+#if !UE_BUILD_SHIPPING
+extern UE_API FAutoConsoleVariable CVarLogAnimRootMotionSteps;
+#endif
 
 /** Anim Root Motion Move: handles root motion from a montage played on the primary visual component (skeletal mesh). 
  * In this method, root motion is extracted independently from anim playback. The move will end itself if the animation
@@ -29,6 +35,8 @@ struct FLayeredMove_AnimRootMotion : public FLayeredMove_MontageStateProvider
 
 	// Generate a movement 
 	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+
+	UE_API bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
