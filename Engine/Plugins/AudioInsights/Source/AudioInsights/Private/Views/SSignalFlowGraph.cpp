@@ -91,12 +91,12 @@ namespace UE::Audio::Insights
 		CreateSendLabels();
 		CleanUpOldWidgets(RemainingNodeKeys);
 
-		if (GraphJustification.Get() == ESignalFlowJustification::Center)
-		{
-			MaintainOldViewportPosition(OriginalSize, NewGraphWidthLimits, NewTreeDepthOrder);
-		}
+		UpdateContentPadding(NewGraphWidthLimits, NewTreeDepthOrder);
+
+		MaintainOldViewportPosition(OriginalSize, NewGraphWidthLimits, NewTreeDepthOrder);
 
 		CachedGraphWidthLimits = NewGraphWidthLimits;
+		CachedTreeDepthPairs = NewTreeDepthOrder;
 	}
 
 	void SSignalFlowGraph::ResetGraph()
@@ -108,6 +108,9 @@ namespace UE::Audio::Insights
 
 		NodeWidgets.Reset();
 		DummyToRealConnectionKeys.Reset();
+		CachedGraphWidthLimits = FGraphLimits();
+		CachedTreeDepthPairs.Reset();
+		ContentPadding = FVector2D::ZeroVector;
 
 #if MUTE_SOLO_ENABLED
 		ClearDirectlySoloedSubmixTracker();
@@ -230,6 +233,20 @@ namespace UE::Audio::Insights
 
 				HorizontalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewScrollOffset.X, 0.0f, HorizontalScrollBoxPinned->GetScrollOffsetOfEnd() * ZoomScaleRatio));
 				VerticalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewScrollOffset.Y, 0.0f, VerticalScrollBoxPinned->GetScrollOffsetOfEnd() * ZoomScaleRatio));
+
+				// Update padding after scroll correction so the desired size stays valid
+				// for the next layout pass at the new zoom level. Compensate scroll offset
+				// for the node position shift caused by the padding change.
+				if (!FMath::IsNearlyEqual(ZoomScaleFactor, OldZoomScaleFactor))
+				{
+					const FVector2D OldPadding = ContentPadding;
+					UpdateContentPadding(CachedGraphWidthLimits, CachedTreeDepthPairs);
+
+					const FVector2D PaddingShift = (ContentPadding - OldPadding) * ZoomScaleFactor;
+
+					HorizontalScrollBoxPinned->SetScrollOffset(HorizontalScrollBoxPinned->GetScrollOffset() + PaddingShift.X);
+					VerticalScrollBoxPinned->SetScrollOffset(VerticalScrollBoxPinned->GetScrollOffset() + PaddingShift.Y);
+				}
 			}
 
 			return FReply::Handled();
@@ -629,34 +646,10 @@ namespace UE::Audio::Insights
 
 	FVector2D SSignalFlowGraph::ComputeDesiredSize(float InLayoutScaleMultiplier) const
 	{
-		using namespace SSignalFlowGraphStyle;
+		const FVector2D RawContentSize = GetRawContentSize(CachedGraphWidthLimits, CachedTreeDepthPairs);
+		const FVector2D PaddedSize = RawContentSize + (ContentPadding * 2.0f);
 
-		float GraphWidth = 0.0f;
-		float GraphHeight = 0.0f;
-
-		const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
-		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
-
-		for (const auto& [Key, NodeWidget] : NodeWidgets)
-		{
-			if (!NodeWidget.IsValid())
-			{
-				continue;
-			}
-
-			if (Orientation == Orient_Vertical)
-			{
-				GraphWidth = FMath::Max(GraphWidth, (NodeWidget->GetXPos() + 1) * NodeGraphSlotWidth);
-				GraphHeight = FMath::Max(GraphHeight, (NodeWidget->GetYPos() + 1) * NodeGraphSlotHeight);
-			}
-			else
-			{
-				GraphWidth = FMath::Max(GraphWidth, (NodeWidget->GetYPos() + 1) * NodeGraphSlotWidth);
-				GraphHeight = FMath::Max(GraphHeight, (NodeWidget->GetXPos() + 1) * NodeGraphSlotHeight);
-			}
-		}
-
-		return FVector2D{ GraphWidth, GraphHeight } * InLayoutScaleMultiplier * ZoomScaleFactor;
+		return PaddedSize * InLayoutScaleMultiplier * ZoomScaleFactor;
 	}
 
 	SSignalFlowGraph::FGraphLimits SSignalFlowGraph::GetGraphWidthLimits() const
@@ -845,121 +838,132 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	FVector2D SSignalFlowGraph::ComputeNodePositionInGraph(const SSignalFlowGraphNode& Node) const
+	{
+		const FVector2D NodeSize = Node.GetDesiredSize();
+		const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
+		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
+		const float XCenter = ((NodeGraphSlotWidth - NodeSize.X) * 0.5f) + ContentPadding.X;
+		const float YCenter = ((NodeGraphSlotHeight - NodeSize.Y) * 0.5f) + ContentPadding.Y;
+
+		if (Orientation == EOrientation::Orient_Vertical)
+		{
+			return FVector2D(
+				(Node.GetXPos() * NodeGraphSlotWidth) + XCenter,
+				(Node.GetYPos() * NodeGraphSlotHeight) + YCenter
+			);
+		}
+
+		return FVector2D(
+			(Node.GetYPos() * NodeGraphSlotWidth) + XCenter,
+			(Node.GetXPos() * NodeGraphSlotHeight) + YCenter
+		);
+	}
+
 	void SSignalFlowGraph::MaintainOldViewportPosition(const FVector2D& OriginalSize, const SSignalFlowGraph::FGraphLimits& NewGraphWidthLimits, const TArray<TreeDepthPair>& NewTreeDepthOrder)
 	{
-		using namespace SSignalFlowGraphStyle;
-
-		// When the graph changes, we want to try and maintain the current viewport position as much as possible.
-		// XPos is assigned when generating the order of nodes, and can be positive or negative
-		// YPos is assigned via treedepth, and can only be positive
-
-		// We maintain the position with the following:
-		// New Position = Old Postion + Total Size Increase - Size Increase Beyond Old Postion
-		// (i.e. Old Postion + Size Increase Before Old Postion)
-
 		const TSharedPtr<SSignalFlowScrollBox> HorizontalScrollBoxPinned = HorizontalScrollBox.Get().Pin();
 		const TSharedPtr<SSignalFlowScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
 
-		if (HorizontalScrollBoxPinned.IsValid() && VerticalScrollBoxPinned.IsValid() && CachedGraphWidthLimits.IsValid())
+		if (!HorizontalScrollBoxPinned.IsValid() || !VerticalScrollBoxPinned.IsValid())
 		{
-			constexpr float LayoutScaleMultiplier = 1.0f;
-
-			// Get the total increase/decrease in size of the graph
-			const FVector2D NewDesiredSize = ComputeDesiredSize(LayoutScaleMultiplier);
-			const FVector2D TotalSizeDiff = NewDesiredSize - OriginalSize;
-			
-			// Get the old position (top left corner) of the viewport
-			const FVector2D OldViewportPosInGraph(HorizontalScrollBoxPinned->GetScrollOffset(), VerticalScrollBoxPinned->GetScrollOffset());
-			
-			const float IncreaseAtLeft = CalculateGraphSizeIncreaseAtLeft(NewGraphWidthLimits);
-
-			const float IncreaseAtBottom = CalculateGraphSizeIncreaseAtBottom
-			(
-				NewTreeDepthOrder, 
-				Orientation == EOrientation::Orient_Vertical ? OriginalSize.Y : OriginalSize.X,
-				Orientation == EOrientation::Orient_Vertical ? OldViewportPosInGraph.Y : OldViewportPosInGraph.X
-			);
-
-			const float XOffset = Orientation == EOrientation::Orient_Vertical ? IncreaseAtLeft : TotalSizeDiff.X - IncreaseAtBottom;
-			const float YOffset = Orientation == EOrientation::Orient_Vertical ? TotalSizeDiff.Y - IncreaseAtBottom : IncreaseAtLeft;
-
-			const FVector2D NewDesiredPos(OldViewportPosInGraph.X + XOffset, OldViewportPosInGraph.Y + YOffset);
-
-			const FVector2D CurrentScrollOffsetOfEnd(HorizontalScrollBoxPinned->GetScrollOffsetOfEnd(), VerticalScrollBoxPinned->GetScrollOffsetOfEnd());
-			const FVector2D MaxScrollOffset = NewDesiredSize - (OriginalSize - CurrentScrollOffsetOfEnd);
-
-			HorizontalScrollBoxPinned->ResetAnimatingScroll();
-			VerticalScrollBoxPinned->ResetAnimatingScroll();
-
-			HorizontalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewDesiredPos.X, 0.0f, FMath::Max(MaxScrollOffset.X, 0.0f)));
-			VerticalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewDesiredPos.Y, 0.0f, FMath::Max(MaxScrollOffset.Y, 0.0f)));
+			return;
 		}
 
-		CachedTreeDepthPairs = NewTreeDepthOrder;
-	}
+		// Find the focused node to track. Its old cached position (from the previous layout pass)
+		// and new position (from the just-updated XPos/YPos + ContentPadding) tell us exactly
+		// how far the viewport needs to scroll to keep it in place.
+		TSharedPtr<SSignalFlowGraphNode>* FocusedNodeWidget = nullptr;
 
-	float SSignalFlowGraph::CalculateGraphSizeIncreaseAtLeft(const FGraphLimits& NewGraphWidthLimits) const
-	{
-		using namespace SSignalFlowGraphStyle;
-
-		if (!CachedGraphWidthLimits.IsValid() || !NewGraphWidthLimits.IsValid())
+		if (SelectedItem.Get().IsValid())
 		{
-			return 0.0f;
+			FocusedNodeWidget = NodeWidgets.Find(SelectedItem.Get()->GetSignalFlowEntryKey());
 		}
 
-		const float MinXPosDiff = NewGraphWidthLimits.MinPos - CachedGraphWidthLimits.MinPos;
-		const float TotalXShift = MinXPosDiff * -1.0f;
-
-		if (GetGraphOrientation() == EOrientation::Orient_Horizontal)
+		if (FocusedNodeWidget == nullptr || !FocusedNodeWidget->IsValid())
 		{
-			const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
-			return TotalXShift * NodeGraphSlotHeight * ZoomScaleFactor;
-		}
-		else
-		{
-			const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
-			return TotalXShift * NodeGraphSlotWidth * ZoomScaleFactor;
-		}
-	}
-
-	float SSignalFlowGraph::CalculateGraphSizeIncreaseAtBottom(const TArray<TreeDepthPair>& NewTreeDepthOrder, const float OriginalGraphHeight, const float OriginalViewportPosY) const
-	{
-		using namespace SSignalFlowGraphStyle;
-		if (CachedTreeDepthPairs.IsEmpty())
-		{
-			return 0.0f;
-		}
-
-		// The original YPos of the viewport = viewport pos in original as percentage X the original number of tree depths
-		int32 OriginalYPos = FMath::IsNearlyZero(OriginalGraphHeight) ? 0 : static_cast<int32>(FMath::Floor((OriginalViewportPosY / OriginalGraphHeight) * CachedTreeDepthPairs.Num()));
-		OriginalYPos = FMath::Clamp(OriginalYPos, 0, CachedTreeDepthPairs.Num() - 1);
-
-		const TreeDepthPair OldViewportCenterTreeDepth = CachedTreeDepthPairs[OriginalYPos];
-
-		// Locate where the original tree depth is in the new structure.
-		int32 NewYPos = 0;
-		for (const TreeDepthPair& NewTreeDepth : NewTreeDepthOrder)
-		{
-			if (OldViewportCenterTreeDepth >= NewTreeDepth)
+			if (ActiveAudioDeviceEntry.Get().IsValid())
 			{
-				break;
+				FocusedNodeWidget = NodeWidgets.Find(ActiveAudioDeviceEntry.Get()->GetSignalFlowEntryKey());
 			}
-
-			NewYPos++;
 		}
 
-		// Calculate how much the graph has increased below the original viewport (positive increase)
-		const int32 YPosDiffAtBottom = FMath::Max(NewYPos - OriginalYPos, 0);
-
-		if (GetGraphOrientation() == EOrientation::Orient_Horizontal)
+		if (FocusedNodeWidget == nullptr || !FocusedNodeWidget->IsValid())
 		{
-			const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
-			return YPosDiffAtBottom * NodeGraphSlotWidth * ZoomScaleFactor;
+			return;
 		}
-		else
+
+		// Old position: cached from the last layout pass (includes old ContentPadding)
+		const FVector2D OldNodePos = (*FocusedNodeWidget)->GetCachedPositionInGraph();
+
+		// New position: computed from the just-updated XPos/YPos and current ContentPadding
+		const FVector2D NewNodePos = ComputeNodePositionInGraph(**FocusedNodeWidget);
+
+		const FVector2D Offset = (NewNodePos - OldNodePos) * ZoomScaleFactor;
+
+		const FVector2D OldScrollOffset(HorizontalScrollBoxPinned->GetScrollOffset(), VerticalScrollBoxPinned->GetScrollOffset());
+		const FVector2D NewDesiredPos = OldScrollOffset + Offset;
+
+		// Clamp to valid scroll range
+		constexpr float LayoutScaleMultiplier = 1.0f;
+		const FVector2D NewRawContentSize = GetRawContentSize(NewGraphWidthLimits, NewTreeDepthOrder);
+		const FVector2D NewDesiredSize = (NewRawContentSize + (ContentPadding * 2.0f)) * LayoutScaleMultiplier * ZoomScaleFactor;
+		const FVector2D CurrentScrollOffsetOfEnd(HorizontalScrollBoxPinned->GetScrollOffsetOfEnd(), VerticalScrollBoxPinned->GetScrollOffsetOfEnd());
+		const FVector2D MaxScrollOffset = NewDesiredSize - (OriginalSize - CurrentScrollOffsetOfEnd);
+
+		HorizontalScrollBoxPinned->ResetAnimatingScroll();
+		VerticalScrollBoxPinned->ResetAnimatingScroll();
+
+		HorizontalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewDesiredPos.X, 0.0f, FMath::Max(MaxScrollOffset.X, 0.0f)));
+		VerticalScrollBoxPinned->SetScrollOffset(FMath::Clamp(NewDesiredPos.Y, 0.0f, FMath::Max(MaxScrollOffset.Y, 0.0f)));
+	}
+
+	FVector2D SSignalFlowGraph::GetRawContentSize(const FGraphLimits& GraphWidthLimits, const TArray<TreeDepthPair>& TreeDepthOrder) const
+	{
+		if (!GraphWidthLimits.IsValid())
 		{
-			const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
-			return YPosDiffAtBottom * NodeGraphSlotHeight * ZoomScaleFactor;
+			return FVector2D::ZeroVector;
+		}
+
+		const float XExtent = GraphWidthLimits.MaxPos - GraphWidthLimits.MinPos + 1.0f;
+		const float YExtent = static_cast<float>(TreeDepthOrder.Num());
+
+		const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
+		const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
+
+		if (Orientation == Orient_Vertical)
+		{
+			return FVector2D(XExtent * NodeGraphSlotWidth, YExtent * NodeGraphSlotHeight);
+		}
+
+		return FVector2D(YExtent * NodeGraphSlotWidth, XExtent * NodeGraphSlotHeight);
+	}
+
+	void SSignalFlowGraph::UpdateContentPadding(const FGraphLimits& GraphWidthLimits, const TArray<TreeDepthPair>& TreeDepthOrder)
+	{
+		const TSharedPtr<SScrollBox> VerticalScrollBoxPinned = VerticalScrollBox.Get().Pin();
+		if (!VerticalScrollBoxPinned.IsValid())
+		{
+			return;
+		}
+
+		const FVector2D ViewportSize = VerticalScrollBoxPinned->GetPaintSpaceGeometry().GetLocalSize();
+		if (ViewportSize.IsNearlyZero())
+		{
+			return;
+		}
+
+		const FVector2D RawContentSize = GetRawContentSize(GraphWidthLimits, TreeDepthOrder);
+
+		// Target: DesiredSize >= 2 * ViewportSize on each axis.
+		// DesiredSize = (RawSize + 2 * Padding) * ZoomScaleFactor
+		// Solving: Padding >= ViewportSize / ZoomScaleFactor - RawSize * 0.5
+		if (ensure(!FMath::IsNearlyZero(ZoomScaleFactor)))
+		{
+			const float PaddingX = FMath::Max(0.0f, (ViewportSize.X / ZoomScaleFactor) - (RawContentSize.X * 0.5f));
+			const float PaddingY = FMath::Max(0.0f, (ViewportSize.Y / ZoomScaleFactor) - (RawContentSize.Y * 0.5f));
+
+			ContentPadding = FVector2D(PaddingX, PaddingY);
 		}
 	}
 
@@ -1039,29 +1043,7 @@ namespace UE::Audio::Insights
 				const TSharedPtr<SSignalFlowGraphNode>* Node = NodeWidgets.Find(EntryKey);
 				if (Node && Node->IsValid())
 				{
-					const FVector2D NodeSize = (*Node)->GetDesiredSize();
-					const float NodeGraphSlotWidth = GetNodeGraphSlotWidth();
-					const float NodeGraphSlotHeight = GetNodeGraphSlotHeight();
-
-					const float XOffset = (NodeGraphSlotWidth - NodeSize.X) / 2.0f;
-					const float YOffset = (NodeGraphSlotHeight - NodeSize.Y) / 2.0f;
-
-					if (Orientation == EOrientation::Orient_Vertical)
-					{
-						const float XPos = ((*Node)->GetXPos() * NodeGraphSlotWidth) + XOffset;
-						const float YPos = (*Node)->GetYPos() * NodeGraphSlotHeight + YOffset;
-
-						const FVector2D NodePosition = { XPos, YPos };
-						return NodePosition;
-					}
-					else
-					{
-						const float XPos = ((*Node)->GetYPos() * NodeGraphSlotWidth) + XOffset;
-						const float YPos = (*Node)->GetXPos() * NodeGraphSlotHeight + YOffset;
-
-						const FVector2D NodePosition = { XPos, YPos };
-						return NodePosition;
-					}
+					return ComputeNodePositionInGraph(**Node);
 				}
 
 				return FVector2D::ZeroVector;
