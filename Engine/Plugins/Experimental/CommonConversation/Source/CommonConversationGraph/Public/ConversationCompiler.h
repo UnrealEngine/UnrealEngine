@@ -35,6 +35,23 @@ private:
 
 	// Skips over knots.
 	static UE_API void ForeachConnectedOutgoingConversationNode(UEdGraphPin* Pin, TFunctionRef<void(UConversationGraphNode*)> Predicate);
+
+	/**
+	 * Functions similarly to ForeachConnectedOutgoingConversationNode but visits nodes based on their left to right order
+	 * 
+	 * Knots are visited in depth-first order such that a graph like the following results in the order A B C D
+	 * 
+	 *            *
+	 *           /|\
+	 *          / | \
+	 *         *  C  D
+	 *        / \
+	 *       /   \
+	 *      /     \
+	 *     /       \
+	 *    A         B
+	 */
+	static UE_API void ForeachConnectedOutgoingConversationNodeSorted(UEdGraphPin* Pin, TFunctionRef<void(UConversationGraphNode*)> Predicate);
 };
 
 #undef UE_API

@@ -20,6 +20,19 @@ namespace ConversationInstanceCVars
 		ECVF_Default);
 }
 
+namespace UE::ConversationCommon::Private
+{
+	static EConversationNodeBranchOrder FindBranchOrderFromChoice(const FConversationContext& Context, const FConversationChoiceReference& PreviousNode)
+	{
+		if (const UConversationTaskNode* ConversationNode = Cast<UConversationTaskNode>(PreviousNode.NodeReference.TryToResolve(Context)))
+		{
+			return ConversationNode->BranchOrder;
+		}
+
+		return EConversationNodeBranchOrder::Random;
+	}
+}
+
 //@TODO: CONVERSATION: Assert or otherwise guard all the Server* functions to only execute on the authority
 
 //////////////////////////////////////////////////////////////////////
@@ -112,7 +125,7 @@ void UConversationInstance::ServerStartConversation(const FGameplayTag& EntryPoi
 		}
 		else
 		{
-			const int32 StartingIndex = ConversationRNG.RandRange(0, LegalStartingPoints.Num() - 1);
+			const int32 StartingIndex = ChooseBranchIndex(EConversationNodeBranchOrder::Random, LegalStartingPoints.Num());
 			
 			FConversationBranchPoint StartingPoint;
 			StartingPoint.ClientChoice.ChoiceReference = FConversationChoiceReference(LegalStartingPoints[StartingIndex]);
@@ -287,11 +300,12 @@ void UConversationInstance::ServerAdvanceConversation(const FAdvanceConversation
 		else
 		{
 			const FConversationChoiceReference& PreviousNode = GetCurrentChoiceReference();
-			const int32 StartingIndex = ConversationRNG.RandRange(0, ValidDestinations.Num() - 1);
+			const EConversationNodeBranchOrder BranchOrder = UE::ConversationCommon::Private::FindBranchOrderFromChoice(ServerContext, PreviousNode);
+			const int32 StartingIndex = ChooseBranchIndex(BranchOrder, ValidDestinations.Num());
 			const FConversationBranchPoint& TargetChoice = ValidDestinations[StartingIndex];
 			
-			UE_LOGF(LogCommonConversationRuntime, Verbose, "Chosing destination index %d to %ls (of %d legal branches) from %ls",
-				StartingIndex, *TargetChoice.ClientChoice.ChoiceReference.ToString(), ValidDestinations.Num(), *PreviousNode.ToString());
+			UE_LOGF(LogCommonConversationRuntime, Verbose, "Chosing destination index %d to %ls (of %d legal branches) from %ls using order %ls",
+				StartingIndex, *TargetChoice.ClientChoice.ChoiceReference.ToString(), ValidDestinations.Num(), *PreviousNode.ToString(), *UEnum::GetValueAsString(BranchOrder));
 
 			ModifyCurrentConversationNode(TargetChoice);
 		}
@@ -623,6 +637,20 @@ void UConversationInstance::ProcessCurrentConversationNode()
 		UE_LOGF(LogCommonConversationRuntime, Error, "Ended up with no task node with ID %ls, aborting conversation", *GetCurrentChoiceReference().ToString());
 
 		ServerAbortConversation();
+	}
+}
+
+int32 UConversationInstance::ChooseBranchIndex(EConversationNodeBranchOrder BranchOrder, int32 NumBranchIndices)
+{
+	switch (BranchOrder)
+	{
+	case EConversationNodeBranchOrder::LeftToRight:
+		return 0;
+	case EConversationNodeBranchOrder::RightToLeft:
+		return FMath::Max(NumBranchIndices - 1, 0);
+	case EConversationNodeBranchOrder::Random:
+	default:
+		return ConversationRNG.RandRange(0, NumBranchIndices - 1);
 	}
 }
 
