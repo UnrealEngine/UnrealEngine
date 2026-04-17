@@ -614,7 +614,8 @@ namespace EpicGames.UHT.Types
 			bool results = base.ResolveSelf(phase);
 
 			// If true, we need to echo the default values into the meta data
-			bool storeCppDefaultValueInMetaData = FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.Exec);
+			bool storeCppDefaultValueInMetaData = 
+				FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintCallable | EFunctionFlags.Exec) || MetaData.ContainsKey("AICallable");
 
 			switch (phase)
 			{

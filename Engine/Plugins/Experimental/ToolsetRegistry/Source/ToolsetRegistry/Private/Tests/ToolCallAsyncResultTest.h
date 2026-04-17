@@ -17,7 +17,7 @@
 #include "ToolsetRegistry/ToolCallAsyncResultFutureHandler.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
-#include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "ToolCallAsyncResultTest.generated.h"
 

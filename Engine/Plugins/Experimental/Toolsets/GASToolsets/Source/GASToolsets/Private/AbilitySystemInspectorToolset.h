@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "AbilitySystemInspectorToolset.generated.h"
 
@@ -98,7 +98,7 @@ public:
 	 * @return A list of attribute values sorted by full name.
 	 *   Raises a script error if Actor is null or has no ASC.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "AbilitySystem")
+	UFUNCTION(meta = (AICallable), Category = "AbilitySystem")
 	static TArray<FRuntimeAttributeValue> GetAttributeValues(AActor* Actor);
 
 	/**
@@ -108,7 +108,7 @@ public:
 	 * @return A list of active effect summaries sorted by effect name.
 	 *   Raises a script error if Actor is null or has no ASC.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "AbilitySystem")
+	UFUNCTION(meta = (AICallable), Category = "AbilitySystem")
 	static TArray<FActiveEffectInfo> GetActiveEffects(AActor* Actor);
 
 	/**
@@ -117,7 +117,7 @@ public:
 	 * @return A list of granted ability summaries sorted by ability name.
 	 *   Raises a script error if Actor is null or has no ASC.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "AbilitySystem")
+	UFUNCTION(meta = (AICallable), Category = "AbilitySystem")
 	static TArray<FGrantedAbilityInfo> GetGrantedAbilities(AActor* Actor);
 
 	/**
@@ -127,7 +127,7 @@ public:
 	 * @return A sorted list of gameplay tag name strings.
 	 *   Raises a script error if Actor is null or has no ASC.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "AbilitySystem")
+	UFUNCTION(meta = (AICallable), Category = "AbilitySystem")
 	static TArray<FString> GetActiveTags(AActor* Actor);
 
 	friend class FAbilitySystemInspectorToolsetSpec;
