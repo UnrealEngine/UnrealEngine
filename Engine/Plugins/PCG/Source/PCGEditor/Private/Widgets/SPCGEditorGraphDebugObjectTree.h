@@ -10,6 +10,7 @@
 #include "ToolMenus.h"
 #include "GameFramework/Actor.h"
 #include "Misc/Optional.h"
+#include "UObject/ObjectKey.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -106,12 +107,14 @@ public:
 		const UPCGGraph* InPCGGraph,
 		const FPCGStack& InPCGStack,
 		bool bInIsDebuggable,
-		bool bInHasInspectionData)
+		bool bInHasInspectionData,
+		bool bInUseHierarchicalLabel)
 		: FPCGEditorGraphDebugObjectItem(bInHasInspectionData)
 		, PCGSource(InSource)
 		, PCGGraph(InPCGGraph)
 		, PCGStack(InPCGStack)
 		, bIsDebuggable(bInIsDebuggable)
+		, bUseHierarchicalLabel(bInUseHierarchicalLabel)
 	{}
 
 	virtual FString GetLabel(bool bForSorting = false) const override;
@@ -128,6 +131,7 @@ protected:
 
 	FPCGStack PCGStack;
 	bool bIsDebuggable = false;
+	bool bUseHierarchicalLabel = false;
 	TOptional<FString> LabelOverride;
 };
 
@@ -290,18 +294,43 @@ private:
 	void SortTreeItems(bool bIsAscending = true, bool bIsRecursive = true);
 	void RestoreTreeState();
 
-	void AddStacksToTree(
-		const TArray<FPCGStackSharedPtr>& Stacks,
-		TMap<UObject*, FPCGEditorGraphDebugObjectItemPtr>& InOutOwnerItems,
-		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem);
-	void AddStacksToTree(
-		const TArray<FPCGStack>& Stacks,
-		TMap<UObject*, FPCGEditorGraphDebugObjectItemPtr>& InOutOwnerItems,
-		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem);
-	void AddStackToTree(const FPCGStack& Stack,
-		const UPCGGraph* GraphBeingEdited,
-		TMap<UObject*, FPCGEditorGraphDebugObjectItemPtr>& InOutOwnerItems,
-		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr>& InOutStackToItem);
+	/** Key for looking up source items by original owner, grid size, and grid coordinates. */
+	struct FSourceItemKey
+	{
+		TObjectKey<UObject> OriginalOwner;
+		uint32 GridSize = 0;
+		FIntVector GridCoords = FIntVector::ZeroValue;
+
+		friend bool operator==(const FSourceItemKey& A, const FSourceItemKey& B)
+		{
+			return A.OriginalOwner == B.OriginalOwner && A.GridSize == B.GridSize && A.GridCoords == B.GridCoords;
+		}
+
+		friend uint32 GetTypeHash(const FSourceItemKey& Key)
+		{
+			return HashCombine(GetTypeHash(Key.OriginalOwner), HashCombine(GetTypeHash(Key.GridSize), GetTypeHash(Key.GridCoords)));
+		}
+	};
+
+	/** Accumulated state used while building the tree in RefreshTree/AddStackToTree. Tracks owner items,
+	 *  stack-to-item mappings, and per-actor grid size information needed for hierarchical grid nesting. */
+	struct FHierarchyContext
+	{
+		/** When true, sources are grouped by original actor with grid nesting. When false, flat view with partition actors. */
+		bool bHierarchical = true;
+		/** Maps owner to root tree item. In hierarchical mode, keyed by original owner. In legacy mode, keyed by direct actor (including PAs). */
+		TMap<TObjectKey<UObject>, FPCGEditorGraphDebugObjectItemPtr> OwnerItems;
+		/** Maps stack to tree item. */
+		TMap<const FPCGStack, FPCGEditorGraphDebugObjectItemPtr> StackToItem;
+		/** Maps (OriginalOwner, GridSize, GridCoords) to source tree item for parent lookup. Hierarchical mode only. */
+		TMap<FSourceItemKey, FPCGEditorGraphDebugObjectItemPtr> SourceItems;
+		/** Sorted (ascending) grid sizes per original owner. Pre-collected before processing stacks. Hierarchical mode only. */
+		TMap<TObjectKey<UObject>, TArray<uint32>> OwnerGridSizes;
+	};
+
+	void AddStacksToTree(const TArray<FPCGStackSharedPtr>& Stacks, FHierarchyContext& InOutContext);
+	void AddStacksToTree(const TArray<FPCGStack>& Stacks, FHierarchyContext& InOutContext);
+	void AddStackToTree(const FPCGStack& Stack, const UPCGGraph* GraphBeingEdited, FHierarchyContext& InOutContext);
 
 	void OnEditorSelectionChanged(UObject* InObject);
 
@@ -321,7 +350,7 @@ private:
 	void ExpandAndSelectDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem);
 
 	/** Expand the given row and select the next occurrence of the current graph. */
-	void ExpandAndSelectFirstLeafDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem);
+	void ExpandAndSelectFirstGraphDebugObject(const FPCGEditorGraphDebugObjectItemPtr& InItem);
 	
 	TSharedRef<SWidget> OpenFilterMenu();
 	const FSlateBrush* GetFilterBadgeIcon() const;
@@ -341,6 +370,8 @@ private:
 	ECheckBoxState IsShowingOnlyErrorsAndWarnings() const;
 	void ToggleShowDownstream();
 	ECheckBoxState IsShowingDownstream() const;
+	void ToggleHierarchicalView();
+	ECheckBoxState IsUsingHierarchicalView() const;
 
 	TWeakPtr<FPCGEditor> PCGEditor;
 
@@ -375,4 +406,7 @@ private:
 
 	/** Controls whether downstream graphs are going to be shown. */
 	bool bShowDownstream = true;
+
+	/** Controls whether sources are grouped by original actor with nested grid hierarchy or shown flat with partition actors. */
+	bool bUseHierarchicalView = false;
 };
