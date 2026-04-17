@@ -95,6 +95,19 @@ static FName GenerateDroppedPackageName(FName Name, int32 NewNumber = INDEX_NONE
 	return FName(Name, NewNumber + 1);
 }
 
+static void BindCustoms(PlainProps::UE::EBindMode Mode, PlainProps::UE::EBatchType BatchType)
+{
+	UE_LOGFMT(LogPlainPropsEngine, Display, "Binding types to PlainProps schemas...");
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(BindAllTypes);
+	SchemaBindAllTypes(Mode, BatchType);
+	CustomBindEngineTypes(Mode);
+	CustomBindAnimationTypes(Mode);
+	CustomBindNiagaraTypes(Mode);
+	CustomBindBlueprintTypes(Mode);
+	CustomBindTestTypes(Mode);
+}
+
 // Code inspired by UPackageTools::ReloadPackages
 static void DropPackages(TArray<UPackage*>&& Packages, int32 NewNumber)
 {
@@ -310,16 +323,7 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 		BatchType = EBatchType::Linker;
 	}
 
-	UE_LOGFMT(LogPlainPropsEngine, Display, "Binding types to PlainProps schemas...");
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(BindAllTypes);
-		SchemaBindAllTypes(Mode, BatchType);
-		CustomBindEngineTypes(Mode);
-		CustomBindAnimationTypes(Mode);
-		CustomBindNiagaraTypes(Mode);
-		CustomBindBlueprintTypes(Mode);
-		CustomBindTestTypes(Mode);
-	}
+	BindCustoms(Mode, BatchType);
 
 	// Default roundtrip options
 	ERoundtrip Options = ERoundtrip::PP | ERoundtrip::UPS | ERoundtrip::TPS;
@@ -348,14 +352,14 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 	}
 
 	UE_LOGFMT(LogPlainPropsEngine, Display, "Starting roundtrip test...");
-	
+
 	// Roundtrip
 	if (BatchType == EBatchType::Linker)
 	{
 		RoundtripViaLinkerBatch(Objects, Options, LinkerDiffFilter, DropPackages);
 	}
 	else
-	{ 
+	{
 		RoundtripViaPlainBatch(Objects, Options);
 	}
 	
