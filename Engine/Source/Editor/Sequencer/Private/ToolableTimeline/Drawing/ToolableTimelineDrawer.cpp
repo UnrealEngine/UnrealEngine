@@ -142,11 +142,11 @@ int32 DrawBackground(FMouseDrawInputData& MouseDrawInput)
 	const FVector2f LabelAreaPosition = FVector2f(0.f, 0.f);
 
 	FSlateDrawElement::MakeBox(
-		MouseDrawInput.DrawElements, 
-		MouseDrawInput.LayerId, 
-		MouseDrawInput.Geometry.ToPaintGeometry(LabelAreaSize, FSlateLayoutTransform(LabelAreaPosition)), 
-		WhiteBrush, 
-		MouseDrawInput.DrawEffects, 
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.LayerId,
+		MouseDrawInput.Geometry.ToPaintGeometry(LabelAreaSize, FSlateLayoutTransform(LabelAreaPosition)),
+		WhiteBrush,
+		MouseDrawInput.DrawEffects,
 		TimelineSettings.Settings.LabelBackgroundColor
 	);
 
@@ -158,21 +158,97 @@ int32 DrawBackground(FMouseDrawInputData& MouseDrawInput)
 
 	const float PixelsPerFrame = MouseDrawInput.CalculatePixelsPerFrame();
 
+	// Draw key/frame area background
 	if (PixelsPerFrame >= Constants::MinPixelsPerFrameBackgroundLine)
 	{
-		// Draw key area background
 		FVector2f KeyAreaSize;
 		FVector2f KeyAreaPosition;
 		GetFrameAreaGeometry(MouseDrawInput, FMargin(Constants::FrameAreaPadding), KeyAreaSize, KeyAreaPosition);
 
-		FSlateDrawElement::MakeBox(
-			MouseDrawInput.DrawElements, 
-			MouseDrawInput.LayerId, 
-			MouseDrawInput.Geometry.ToPaintGeometry(KeyAreaSize, FSlateLayoutTransform(KeyAreaPosition)), 
-			WhiteBrush, 
-			MouseDrawInput.DrawEffects, 
-			TimelineSettings.Settings.FrameBackgroundColor
-		);
+		const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
+		const FAnimatedRange ViewRange = TimeSliderController->GetViewRange();
+		const int32 GridColorBlockSize = FMath::Max(1, TimelineSettings.Settings.GridColorBlockSize);
+
+		const double ViewStartSeconds = ViewRange.GetLowerBoundValue();
+		const double ViewEndSeconds = ViewRange.GetUpperBoundValue();
+
+		const int32 StartFrame = FMath::FloorToInt(ViewStartSeconds * DisplayRate.AsDecimal());
+		const int32 EndFrame = FMath::CeilToInt(ViewEndSeconds * DisplayRate.AsDecimal());
+		const int32 FrameWidth = EndFrame - StartFrame;
+
+		if (TimelineSettings.Settings.bUseGridColorBlocks
+			&& PixelsPerFrame > 1.0f
+			&& FrameWidth < 6000)
+		{
+			const int32 CurrentBlockStartFrame =
+				FMath::FloorToInt(static_cast<double>(StartFrame) / GridColorBlockSize) * GridColorBlockSize;
+
+			for (int32 CurrentFrame = CurrentBlockStartFrame; CurrentFrame < EndFrame; CurrentFrame += GridColorBlockSize)
+			{
+				const int32 NextBlockFrame = CurrentFrame + GridColorBlockSize;
+
+				const double BlockStartTime = CurrentFrame / DisplayRate.AsDecimal();
+				const double BlockEndTime = NextBlockFrame / DisplayRate.AsDecimal();
+
+				const float FrameStartPx = MouseDrawInput.RangeToScreen.InputToLocalX(BlockStartTime);
+				const float FrameEndPx = MouseDrawInput.RangeToScreen.InputToLocalX(BlockEndTime);
+				const float BlockWidthPx = FrameEndPx - FrameStartPx;
+
+				if (BlockWidthPx <= 0.f)
+				{
+					continue;
+				}
+
+				FVector2f BlockSize;
+				FVector2f BlockPosition;
+
+				switch (TimelineSettings.Settings.LabelVerticalAlignment)
+				{
+				default:
+				case VAlign_Top:
+					BlockSize = FVector2f(BlockWidthPx, FrameHeight - Constants::FrameAreaDoublePadding);
+					BlockPosition = FVector2f(FrameStartPx, MajorTickSize + Constants::FrameAreaPadding);
+					break;
+
+				case VAlign_Bottom:
+					BlockSize = FVector2f(BlockWidthPx, FrameHeight - Constants::FrameAreaDoublePadding);
+					BlockPosition = FVector2f(FrameStartPx, Constants::FrameAreaPadding);
+					break;
+
+				case VAlign_Fill:
+				case VAlign_Center:
+					BlockSize = FVector2f(BlockWidthPx, LocalSize.Y - Constants::FrameAreaDoublePadding);
+					BlockPosition = FVector2f(FrameStartPx, Constants::FrameAreaPadding);
+					break;
+				}
+
+				const int32 BlockIndex = CurrentFrame / GridColorBlockSize;
+				const bool bUseAlternateColor = (BlockIndex % 2) != 0;
+				const FLinearColor FrameBlockColor = bUseAlternateColor
+					? TimelineSettings.Settings.GridBlockAlternateColor
+					: TimelineSettings.Settings.GridBlockColor;
+
+				FSlateDrawElement::MakeBox(
+					MouseDrawInput.DrawElements,
+					MouseDrawInput.LayerId,
+					MouseDrawInput.Geometry.ToPaintGeometry(BlockSize, FSlateLayoutTransform(BlockPosition)),
+					WhiteBrush,
+					MouseDrawInput.DrawEffects,
+					FrameBlockColor
+				);
+			}
+		}
+		else
+		{
+			FSlateDrawElement::MakeBox(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(KeyAreaSize, FSlateLayoutTransform(KeyAreaPosition)),
+				WhiteBrush,
+				MouseDrawInput.DrawEffects,
+				TimelineSettings.Settings.FrameBackgroundColor
+			);
+		}
 	}
 
 	if (PixelsPerFrame < Constants::MinPixelsPerFrameBackgroundLine)
@@ -209,12 +285,14 @@ int32 DrawBackground(FMouseDrawInputData& MouseDrawInput)
 			FrameAreaLineStart = FVector2f(FrameLinePx, MajorTickSize);
 			FrameAreaLineEnd = FVector2f(FrameLinePx, LocalSize.Y);
 			break;
+
 		case VAlign_Bottom:
 			LabelAreaLineStart = FVector2f(FrameLinePx, FrameHeight);
 			LabelAreaLineEnd = FVector2f(FrameLinePx, FrameHeight + MajorTickSize);
 			FrameAreaLineStart = FVector2f(FrameLinePx, 0.f);
 			FrameAreaLineEnd = FVector2f(FrameLinePx, FrameHeight);
 			break;
+
 		case VAlign_Fill:
 		case VAlign_Center:
 			LabelAreaLineStart = FVector2f(FrameLinePx, 0.f);
@@ -445,85 +523,6 @@ int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderControl
 	}
 
 	return MouseDrawInput.LayerId;
-}
-
-int32 DrawColorBlocks(FMouseDrawInputData& MouseDrawInput, const float InTickSize)
-{
-	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
-	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
-	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
-	const FAnimatedRange ViewRange = TimeSliderController->GetViewRange();
-
-	const FVector2D LocalSize = MouseDrawInput.Geometry.GetLocalSize();
-	const float FrameHeight = LocalSize.Y - InTickSize;
-	const int32 GridColorBlockSize = FMath::Max(1, TimelineSettings.Settings.GridColorBlockSize);
-
-	// Determine the frame range to draw based on the view range
-	const double ViewStartSeconds = ViewRange.GetLowerBoundValue();
-	const double ViewEndSeconds = ViewRange.GetUpperBoundValue();
-
-	const int32 StartFrame = FMath::FloorToInt(ViewStartSeconds * DisplayRate.AsDecimal());
-	const int32 EndFrame = FMath::CeilToInt(ViewEndSeconds * DisplayRate.AsDecimal());
-	const int32 FrameWidth = EndFrame - StartFrame;
-
-	// Skip drawing to prevent the UI from locking up when there are too many frames in view to draw individually (e.g. zoomed out far)
-	const float PixelsPerFrame = MouseDrawInput.RangeToScreen.InputToLocalX(1.0 / DisplayRate.AsDecimal())
-		- MouseDrawInput.RangeToScreen.InputToLocalX(0);
-	if (PixelsPerFrame > 1.0f && FrameWidth < 6000)
-	{
-		// We jump by GridColorBlockSize to draw one large box for the whole group
-		const int32 CurrentBlockStartFrame = FMath::FloorToInt(static_cast<double>(StartFrame) / GridColorBlockSize) * GridColorBlockSize;
-		for (int32 CurrentFrame = CurrentBlockStartFrame; CurrentFrame < EndFrame; CurrentFrame += GridColorBlockSize)
-		{
-			const int32 NextBlockFrame = CurrentFrame + GridColorBlockSize;
-
-			// Convert frame numbers back to time for positioning
-			const double BlockStartTime = CurrentFrame / DisplayRate.AsDecimal();
-			const double BlockEndTime = NextBlockFrame / DisplayRate.AsDecimal();
-
-			const float FrameStartPx = MouseDrawInput.RangeToScreen.InputToLocalX(BlockStartTime);
-			const float FrameEndPx = MouseDrawInput.RangeToScreen.InputToLocalX(BlockEndTime);
-			const float BlockWidthPx = FrameEndPx - FrameStartPx;
-
-			FVector2f BlockSize;
-			FVector2f BlockPosition;
-
-			switch (TimelineSettings.Settings.LabelVerticalAlignment)
-			{
-			default:
-			case VAlign_Top:
-				BlockSize = FVector2f(BlockWidthPx, FrameHeight - Constants::FrameAreaDoublePadding);
-				BlockPosition = FVector2f(FrameStartPx, InTickSize + Constants::FrameAreaPadding);
-				break;
-			case VAlign_Bottom:
-				BlockSize = FVector2f(BlockWidthPx, FrameHeight - Constants::FrameAreaDoublePadding);
-				BlockPosition = FVector2f(FrameStartPx, Constants::FrameAreaPadding);
-				break;
-			case VAlign_Fill:
-            case VAlign_Center:
-				BlockSize = FVector2f(BlockWidthPx, LocalSize.Y - Constants::FrameAreaDoublePadding);
-				BlockPosition = FVector2f(FrameStartPx, Constants::FrameAreaPadding);
-				break;
-			}
-
-			// Determine color based on block index
-			const int32 BlockIndex = CurrentFrame / GridColorBlockSize;
-			const bool bUseAlternateColor = (BlockIndex % 2) != 0;
-			const FLinearColor FrameBlockColor = bUseAlternateColor
-				? TimelineSettings.Settings.GridBlockAlternateColor : TimelineSettings.Settings.GridBlockColor;
-
-			FSlateDrawElement::MakeBox(
-				MouseDrawInput.DrawElements, 
-				MouseDrawInput.LayerId, 
-				MouseDrawInput.Geometry.ToPaintGeometry(BlockSize, FSlateLayoutTransform(BlockPosition)), 
-				FAppStyle::GetBrush(TEXT("WhiteBrush")), 
-				MouseDrawInput.DrawEffects, 
-				FrameBlockColor
-			);
-	    }
-	}
-
-	return MouseDrawInput.IncrementDrawLayer().LayerId;
 }
 
 int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
