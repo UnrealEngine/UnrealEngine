@@ -63,24 +63,24 @@ SamplerState SrcCloudViewSampler;
 #endif
 
 #if RENDER_FOG_COMP_TEXTURE_CS
-Texture2D<float> HalfResDitheredDepth;
+Texture2D<float> FogSeparateCompositionDepth;
 RWTexture2D<float4> FogTexture0UAV;
 RWTexture2D<float2> FogTexture1UAV;
-float2 ViewHalfResolution;
-float2 ViewHalfResolutionRectMin;
+float2 FogSeparateCompositionViewResolution;
+float2 FogSeparateCompositionViewRectMin;
 float FogSeparateCompositionResolutionDivider;
 Texture2D<float4> InputSceneColorTexture;
 SamplerState InputSceneColorTextureSampler;
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void RenderSeparateCompositionTexturesCS(uint3 ThreadId : SV_DispatchThreadID)
 {
-	if (any(ThreadId.xy > ViewHalfResolution))
+	if (any(ThreadId.xy > FogSeparateCompositionViewResolution))
 	{
 		return;
 	}
-	float4 SVPos			= float4((float2(ThreadId.xy) + 0.5f) * FogSeparateCompositionResolutionDivider + View.ViewRectMinAndSize.xy, 0.0f, 1.0f) + float4(0.5f, 0.5f, 0.0, 0.0);
+	float4 SVPos			= float4((float2(ThreadId.xy) + 0.5f) * FogSeparateCompositionResolutionDivider + FogSeparateCompositionViewRectMin.xy, 0.0f, 1.0f) + float4(0.5f, 0.5f, 0.0, 0.0);
 	float2 TexCoord			= (float2(ThreadId.xy) + 0.5f) * View.BufferSizeAndInvSize.zw;
-	float2 TexCoordSceneTex	= (float2(ViewHalfResolutionRectMin + ThreadId.xy) * FogSeparateCompositionResolutionDivider + 0.5f) * View.BufferSizeAndInvSize.zw;
+	float2 TexCoordSceneTex	= (float2(FogSeparateCompositionViewRectMin + ThreadId.xy) * FogSeparateCompositionResolutionDivider + 0.5f) * View.BufferSizeAndInvSize.zw;
 	float4 ScreenPosition	= SvPositionToScreenPosition(float4(SVPos.xy, 0.5, 1));
 	float3 ScreenVector		= ScreenVectorFromScreenRect(float4(ScreenPosition.xy, 1, 0));
 	float4 OutColor			= float4(0.0f, 0.0f, 0.0f, 1.0f);
@@ -99,7 +99,7 @@ void ExponentialPixelMain(
 	float DeviceZ;
 #if RENDER_FOG_COMP_TEXTURE_CS
 
-	DeviceZ = HalfResDitheredDepth[ThreadId.xy + ViewHalfResolutionRectMin];
+	DeviceZ = FogSeparateCompositionDepth[ThreadId.xy + FogSeparateCompositionViewRectMin];
 	SceneDepth = ConvertFromDeviceZ(DeviceZ);
 
 #else // RENDER_FOG_COMP_TEXTURE_CS
