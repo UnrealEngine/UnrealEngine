@@ -27,16 +27,16 @@ class UE_API UMetaHumanCalibrationSelector : public UObject
 public:
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, BlueprintPure = false, Category = "MetaHuman Calibration")
-	UCameraCalibration* SelectCalibration(UFootageCaptureData* InCaptureData, const TArray<UCameraCalibration*>& InCameraCalibrations) const;
+	UCameraCalibration* SelectCalibration(UFootageCaptureData* CaptureData, const TArray<UCameraCalibration*>& CameraCalibrations) const;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, BlueprintPure = false, Category = "MetaHuman Calibration")
-	TArray<UCameraCalibration*> OrderCalibrations(UFootageCaptureData* InCaptureData, const TArray<UCameraCalibration*>& InCameraCalibrations) const;
+	TArray<UCameraCalibration*> OrderCalibrations(UFootageCaptureData* CaptureData, const TArray<UCameraCalibration*>& CameraCalibrations) const;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "MetaHuman Calibration")
 	TSubclassOf<UMetaHumanCalibrationSelectorSettings> GetSettingsClass() const;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Calibration")
-	void SetSettings(UMetaHumanCalibrationSelectorSettings* InSettings) { Settings = MoveTemp(InSettings); }
+	void SetSettings(UMetaHumanCalibrationSelectorSettings* Settings) { SelectorSettings = MoveTemp(Settings); }
 
 protected:
 
@@ -51,16 +51,16 @@ public:
 
 	template<typename T = UMetaHumanCalibrationSelectorSettings>
 		requires UE::CDerivedFrom<T, UMetaHumanCalibrationSelectorSettings>
-	const T* GetSettings() const { return Cast<T>(Settings); }
+	const T* GetSettings() const { return Cast<T>(SelectorSettings); }
 
 	template<typename T = UMetaHumanCalibrationSelectorSettings>
 		requires UE::CDerivedFrom<T, UMetaHumanCalibrationSelectorSettings>
-	T* GetSettings() { return Cast<T>(Settings); }
+	T* GetSettings() { return Cast<T>(SelectorSettings); }
 
 private:
 
 	UPROPERTY()
-	TObjectPtr<UMetaHumanCalibrationSelectorSettings> Settings;
+	TObjectPtr<UMetaHumanCalibrationSelectorSettings> SelectorSettings;
 };
 
 #undef UE_API
