@@ -16,6 +16,7 @@
 #include "ComponentReregisterContext.h"
 #include "CanvasTypes.h"
 #include "TileMapEditing/TileMapEditorSettings.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "UnrealWidget.h"
 
 #define LOCTEXT_NAMESPACE "TileMapEditor"
@@ -80,10 +81,8 @@ void FTileMapEditorViewportClient::DrawBoundsAsText(FViewport& InViewport, FScen
 	UPaperTileMap* TileMap = GetTileMapBeingEdited();
 	FBoxSphereBounds Bounds = TileMap->GetRenderBounds();
 
-	const FText DisplaySizeText = FText::Format(LOCTEXT("BoundsSize", "Approx. Size: {0}x{1}x{2}"),
-		FText::AsNumber((int32)(Bounds.BoxExtent.X * 2.0f), &NoDigitGroupingFormat),
-		FText::AsNumber((int32)(Bounds.BoxExtent.Y * 2.0f), &NoDigitGroupingFormat),
-		FText::AsNumber((int32)(Bounds.BoxExtent.Z * 2.0f), &NoDigitGroupingFormat));
+	const FText DisplaySizeText = FText::Format(LOCTEXT("BoundsSize", "Approx. Size: {0}"),
+		AxisDisplayInfo::FormatSpatialExtentText(Bounds.BoxExtent * 2.0f));
 
 	Canvas.DrawShadowedString(
 		6,

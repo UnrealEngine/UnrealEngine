@@ -1822,7 +1822,8 @@ uint32 SWorldPartitionEditorGrid2D::PaintTextInfo(const FGeometry& AllottedGeome
 	const FVector WorldBoundsExtentInKM = (WorldBounds.GetExtent() * 2.0f) / 100000.0f;
 	if (TextWorldBoundsInKMWidget.IsValid())
 	{
-		TextWorldBoundsInKMWidget->SetText(FText::FromString(FString::Printf(TEXT("%.2fx%.2fx%.2f km"), WorldBoundsExtentInKM.X, WorldBoundsExtentInKM.Y, WorldBoundsExtentInKM.Z)));
+		const FIntVector4 Swizzle = AxisDisplayInfo::GetTransformAxisSwizzle();
+		TextWorldBoundsInKMWidget->SetText(FText::FromString(FString::Printf(TEXT("%.2fx%.2fx%.2f km"), WorldBoundsExtentInKM[Swizzle[0]], WorldBoundsExtentInKM[Swizzle[1]], WorldBoundsExtentInKM[Swizzle[2]])));
 	}
 
 	// Show profiling

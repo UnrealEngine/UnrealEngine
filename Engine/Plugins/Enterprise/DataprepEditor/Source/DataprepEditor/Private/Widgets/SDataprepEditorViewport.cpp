@@ -26,6 +26,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MeshDescription.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ScopedSlowTask.h"
 #include "SEditorViewportToolBarMenu.h"
@@ -660,12 +661,9 @@ void SDataprepEditorViewport::UpdateOverlayText()
 	TextItems.Add(FOverlayTextItem(
 		FText::Format(LOCTEXT("Vertices_F", "#Vertices: {0}"), FText::AsNumber(VerticesCount))));
 
-	FVector SceneExtents = SceneBounds.GetExtent();
 	TextItems.Add(FOverlayTextItem(
-		FText::Format(LOCTEXT( "ApproxSize_F", "Approx Size: {0}x{1}x{2}"),
-		FText::AsNumber(int32(SceneExtents.X * 2.0f)), // x2 as artists wanted length not radius
-		FText::AsNumber(int32(SceneExtents.Y * 2.0f)),
-		FText::AsNumber(int32(SceneExtents.Z * 2.0f)))));
+		FText::Format(LOCTEXT( "ApproxSize_F", "Approx Size: {0}"),
+		AxisDisplayInfo::FormatSpatialExtentText(SceneBounds.GetExtent() * 2.0f))));
 	
 	OverlayTextVerticalBox->ClearChildren();
 

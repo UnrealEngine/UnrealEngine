@@ -74,6 +74,30 @@ namespace AxisDisplayInfo
 	 * { 1, 2, 0, 3 } would map position 0 to fetch Y, position 1 to fetch Z, etc
 	 */
 	CORE_API FIntVector4 GetTransformAxisSwizzle();
+
+	/**
+	 * Formats a spatial extent vector as a swizzled "NxNxN" FString.
+	 * Components are reordered according to the current display coordinate system
+	 * and rounded to the nearest integer.
+	 *
+	 * Intended for asset registry tags and other non-UI string formatting.
+	 *
+	 * @param Extent The spatial extent vector (full size, not half-extents)
+	 * @return A string in the format "NxNxN" with axes in display order
+	 */
+	CORE_API FString FormatSpatialExtent(const FVector& Extent);
+
+	/**
+	 * Formats a spatial extent vector as a swizzled "NxNxN" FText.
+	 * Components are reordered according to the current display coordinate system
+	 * and rounded to the nearest integer, with locale-aware number formatting.
+	 *
+	 * Intended for viewport overlays and other UI text.
+	 *
+	 * @param Extent The spatial extent vector (full size, not half-extents)
+	 * @return A formatted FText in the format "NxNxN" with axes in display order
+	 */
+	CORE_API FText FormatSpatialExtentText(const FVector& Extent);
 };
 
 class IAxisDisplayInfo : public IModularFeature

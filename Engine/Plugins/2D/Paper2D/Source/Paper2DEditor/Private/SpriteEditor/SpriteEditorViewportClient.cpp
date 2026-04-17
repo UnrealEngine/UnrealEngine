@@ -21,6 +21,7 @@
 #include "ContentBrowserModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CanvasTypes.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "PaperEditorShared/SocketEditing.h"
 
 #include "PaperEditorShared/SpriteGeometryEditMode.h"
@@ -460,10 +461,8 @@ void FSpriteEditorViewportClient::DrawBoundsAsText(FViewport& InViewport, FScene
 	UPaperSprite* Sprite = GetSpriteBeingEdited();
 	FBoxSphereBounds Bounds = Sprite->GetRenderBounds();
 
-	const FText DisplaySizeText = FText::Format(LOCTEXT("BoundsSize", "Approx. Size: {0}x{1}x{2}"),
-		FText::AsNumber((int32)(Bounds.BoxExtent.X * 2.0f), &NoDigitGroupingFormat),
-		FText::AsNumber((int32)(Bounds.BoxExtent.Y * 2.0f), &NoDigitGroupingFormat),
-		FText::AsNumber((int32)(Bounds.BoxExtent.Z * 2.0f), &NoDigitGroupingFormat));
+	const FText DisplaySizeText = FText::Format(LOCTEXT("BoundsSize", "Approx. Size: {0}"),
+		AxisDisplayInfo::FormatSpatialExtentText(Bounds.BoxExtent * 2.0f));
 
 	Canvas.DrawShadowedString(
 		6,

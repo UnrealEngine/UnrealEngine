@@ -21,6 +21,7 @@
 #include "IContentBrowserSingleton.h"
 #include "InputKeyEventArgs.h"
 #include "MaterialDomain.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/PackageName.h"
 #include "Misc/ConfigCacheIni.h"
@@ -2190,10 +2191,8 @@ FText FCustomizableObjectEditorViewportClient::GetMeshInfoText() const
 			TextValue = MergeLine(TextValue, FText::Format(LOCTEXT("ReferenceTransform", "Reference: {0}"), GetDisplayTransform(ReferenceTransform)));
 		}
 
-		TextValue = MergeLine(TextValue, FText::Format(LOCTEXT("ApproximateSize", "Approximate Size: {0}x{1}x{2}"),
-			FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.X * 2.0f)),
-			FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.Y * 2.0f)),
-			FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.Z * 2.0f))));
+		TextValue = MergeLine(TextValue, FText::Format(LOCTEXT("ApproximateSize", "Approximate Size: {0}"),
+			AxisDisplayInfo::FormatSpatialExtentText(PreviewMeshComponent->Bounds.BoxExtent * 2.0f)));
 
 		uint32 NumNotiesWithErrors = PreviewMeshComponent->AnimNotifyErrors.Num();
 		for (uint32 i = 0; i < NumNotiesWithErrors; ++i)

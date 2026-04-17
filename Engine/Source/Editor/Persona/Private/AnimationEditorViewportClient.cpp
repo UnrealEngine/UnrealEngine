@@ -26,6 +26,7 @@
 
 #include "SEditorViewport.h"
 #include "CanvasTypes.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "AnimPreviewInstance.h"
 #include "ScopedTransaction.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -1401,10 +1402,8 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 				TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("ReferenceTransform", "Reference: {0}"), GetDisplayTransform(ReferenceTransform)));
 			}
 
-			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("ApproximateSize", "Approximate Size: {0}x{1}x{2}"),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.X * 2.0f)),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.Y * 2.0f)),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.Z * 2.0f))));
+			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("ApproximateSize", "Approximate Size: {0}"),
+				AxisDisplayInfo::FormatSpatialExtentText(PreviewMeshComponent->Bounds.BoxExtent * 2.0f)));
 
 			uint32 NumNotiesWithErrors = PreviewMeshComponent->AnimNotifyErrors.Num();
 			for (uint32 i = 0; i < NumNotiesWithErrors; ++i)
@@ -1446,11 +1445,9 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 			// UV Channels
 			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("UVChannelsFormat", "UV Channels: {0}"), FText::AsNumber(LODData.GetNumTexCoords())));
 			
-			// Approx Size 
-			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("ApproxSize", "Approx Size: {0}x{1}x{2}"),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.X * 2.0f)),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.Y * 2.0f)),
-				FText::AsNumber(FMath::RoundToInt(PreviewMeshComponent->Bounds.BoxExtent.Z * 2.0f))));
+			// Approx Size
+			TextValue = ConcatenateLine(TextValue, FText::Format(LOCTEXT("ApproxSize", "Approx Size: {0}"),
+				AxisDisplayInfo::FormatSpatialExtentText(PreviewMeshComponent->Bounds.BoxExtent * 2.0f)));
 		}
 
 		// In case a skin weight profile is currently being previewed show the number of override skin weights it stores

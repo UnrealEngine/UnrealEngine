@@ -87,6 +87,7 @@
 #include "Streaming/UVChannelDensity.h"
 #include "Logging/MessageLog.h"
 #include "Logging/StructuredLog.h"
+#include "Misc/AxisDisplayInfo.h"
 #include "Misc/UObjectToken.h"
 #include "Streaming/StaticMeshUpdate.h"
 #include "Streaming/TextureStreamingHelpers.h"
@@ -6273,7 +6274,7 @@ void UStaticMesh::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	{
 		Bounds = GetRenderData()->Bounds;
 	}
-	const FString ApproxSizeStr = FString::Printf(TEXT("%" INT64_FMT "x%" INT64_FMT "x%" INT64_FMT), FMath::RoundToInt(Bounds.BoxExtent.X * 2.0f), FMath::RoundToInt(Bounds.BoxExtent.Y * 2.0f), FMath::RoundToInt(Bounds.BoxExtent.Z * 2.0f));
+	const FString ApproxSizeStr = AxisDisplayInfo::FormatSpatialExtent(Bounds.BoxExtent * 2.0f);
 
 	// Get name of default collision profile
 	FName DefaultCollisionName = NAME_None;
