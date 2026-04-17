@@ -224,12 +224,28 @@ public:
 
 	void ClearChunkFilter()
 	{
-		ChunkCondition.Reset();
+		ExecutionFilter.ChunkCondition.Reset();
 	}
 
 	bool HasChunkFilter() const
 	{
-		return bool(ChunkCondition);
+		return ExecutionFilter.HasChunkCondition();
+	}
+
+	/** Sets a per-entity filter that will be evaluated in batch for each chunk. */
+	void SetEntityFilter(const FMassEntityFilterFunction& InFunction)
+	{
+		ExecutionFilter.EntityFilter = InFunction;
+	}
+
+	void ClearEntityFilter()
+	{
+		ExecutionFilter.EntityFilter.Reset();
+	}
+
+	bool HasEntityFilter() const
+	{
+		return ExecutionFilter.HasEntityFilter();
 	}
 
 	UE_API void GroupBy(UE::Mass::FArchetypeGroupType GroupType);
@@ -304,12 +320,7 @@ private:
 	 */
 	uint64 CalculateArchetypeHash_Internal(TFunctionRef<uint32(const FMassArchetypeData*)> HashValueGetter);
 
-	/** 
-	 * This function represents a condition that will be called for every chunk to be processed before the actual 
-	 * execution function is called. The chunk fragment requirements are already bound and ready to be used by the time 
-	 * ChunkCondition is executed.
-	 */
-	FMassChunkConditionFunction ChunkCondition;
+	FMassQueryExecutionFilter ExecutionFilter;
 
 	uint32 EntitySubsystemHash = 0;
 	uint32 LastUpdatedArchetypeDataVersion = 0;
@@ -432,7 +443,7 @@ void FMassEntityQuery::SetArchetypeMatchOverride(const T& Context)
 inline void FMassEntityQuery::SetChunkFilter(const FMassChunkConditionFunction& InFunction)
 {
 	checkf(!HasChunkFilter(), TEXT("Chunk filter needs to be cleared before setting a new one."));
-	ChunkCondition = InFunction;
+	ExecutionFilter.ChunkCondition = InFunction;
 }
 
 inline bool FMassEntityQuery::IsGrouping() const

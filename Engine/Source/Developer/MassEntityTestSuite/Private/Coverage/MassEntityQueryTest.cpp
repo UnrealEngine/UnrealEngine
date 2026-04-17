@@ -202,6 +202,396 @@ struct FQuery_ChunkFilter_WithCollections : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FQuery_ChunkFilter_WithCollections, "System.Mass.Coverage.Query.ChunkFilter.WithCollections");
+
+// ---------------------------------------------------------------------------
+// Entity filter tests (FMassQueryExecutionFilter::EntityFilter via TBitArray)
+// ---------------------------------------------------------------------------
+
+/** Entity filter: pass even-indexed entities only, verify count and fragment data consistency. */
+struct FQuery_EntityFilter_Basic : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		const UScriptStruct* Types[] = { FTestFragment_Int::StaticStruct() };
+		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(MakeArrayView(Types));
+
+		const int32 EntitiesPerChunk = EntityManager->DebugGetArchetypeEntitiesCountPerChunk(Archetype);
+		const int32 TotalEntities = EntitiesPerChunk * 2;
+		TArray<FMassEntityHandle> AllEntities;
+		EntityManager->BatchCreateEntities(Archetype, TotalEntities, AllEntities);
+
+		// Write a unique value per entity so we can verify fragment data is bound correctly
+		FMassEntityQuery SetupQuery(EntityManager);
+		SetupQuery.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadWrite);
+		{
+			FMassExecutionContext SetupCtx(*EntityManager);
+			SetupQuery.ForEachEntityChunk(SetupCtx, [](FMassExecutionContext& Context)
+			{
+				TArrayView<FTestFragment_Int> Ints = Context.GetMutableFragmentView<FTestFragment_Int>();
+				for (int32 EntityIdx = 0; EntityIdx < Context.GetNumEntities(); ++EntityIdx)
+				{
+					Ints[EntityIdx].Value = Context.GetEntity(EntityIdx).Index;
+				}
+			});
+		}
+
+		// Build passing set: even-indexed entities in AllEntities
+		TSet<FMassEntityHandle> PassingSet;
+		for (int32 EntityIdx = 0; EntityIdx < AllEntities.Num(); EntityIdx += 2)
+		{
+			PassingSet.Add(AllEntities[EntityIdx]);
+		}
+
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+		Query.SetEntityFilter([&PassingSet](TConstArrayView<FMassEntityHandle> Entities, FMassEntityFilterBitArray& OutPasses)
+		{
+			for (int32 EntityIdx = 0; EntityIdx < Entities.Num(); ++EntityIdx)
+			{
+				if (PassingSet.Contains(Entities[EntityIdx]))
+				{
+					OutPasses[EntityIdx] = true;
+				}
+			}
+		});
+
+		AITEST_TRUE("HasEntityFilter returns true after SetEntityFilter", Query.HasEntityFilter());
+
+		int32 VisitedCount = 0;
+		bool bFragmentsCorrect = true;
+		{
+			FMassExecutionContext Context(*EntityManager);
+			Query.ForEachEntityChunk(Context, [&VisitedCount, &bFragmentsCorrect, &PassingSet](FMassExecutionContext& Ctx)
+			{
+				TConstArrayView<FTestFragment_Int> Ints = Ctx.GetFragmentView<FTestFragment_Int>();
+				for (int32 EntityIdx = 0; EntityIdx < Ctx.GetNumEntities(); ++EntityIdx)
+				{
+					const FMassEntityHandle Entity = Ctx.GetEntity(EntityIdx);
+					if (!PassingSet.Contains(Entity))
+					{
+						bFragmentsCorrect = false;
+					}
+					if (Ints[EntityIdx].Value != Entity.Index)
+					{
+						bFragmentsCorrect = false;
+					}
+					++VisitedCount;
+				}
+			});
+		}
+
+		AITEST_EQUAL("Visited count equals passing set size", VisitedCount, PassingSet.Num());
+		AITEST_TRUE("All visited entities were in passing set with correct fragment data", bFragmentsCorrect);
+
+		Query.ClearEntityFilter();
+		AITEST_FALSE("HasEntityFilter returns false after ClearEntityFilter", Query.HasEntityFilter());
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQuery_EntityFilter_Basic, "System.Mass.Coverage.Query.EntityFilter.Basic");
+
+/** Entity filter that rejects all entities - verify zero executions. */
+struct FQuery_EntityFilter_RejectAll : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		const int32 EntitiesPerChunk = EntityManager->DebugGetArchetypeEntitiesCountPerChunk(FloatsArchetype);
+		TArray<FMassEntityHandle> AllEntities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, EntitiesPerChunk, AllEntities);
+
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
+		// Filter sets no bits - all entities excluded
+		Query.SetEntityFilter([](TConstArrayView<FMassEntityHandle>, FMassEntityFilterBitArray&) {});
+
+		int32 VisitedCount = 0;
+		{
+			FMassExecutionContext Context(*EntityManager);
+			Query.ForEachEntityChunk(Context, [&VisitedCount](FMassExecutionContext& Ctx)
+			{
+				VisitedCount += Ctx.GetNumEntities();
+			});
+		}
+
+		AITEST_EQUAL("Zero entities visited when filter rejects all", VisitedCount, 0);
+
+		Query.ClearEntityFilter();
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQuery_EntityFilter_RejectAll, "System.Mass.Coverage.Query.EntityFilter.RejectAll");
+
+/** Entity filter that accepts all entities - verify same count as unfiltered. */
+struct FQuery_EntityFilter_AcceptAll : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		const int32 EntitiesPerChunk = EntityManager->DebugGetArchetypeEntitiesCountPerChunk(FloatsArchetype);
+		const int32 TotalEntities = EntitiesPerChunk * 3;
+		TArray<FMassEntityHandle> AllEntities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, TotalEntities, AllEntities);
+
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
+
+		// Unfiltered count
+		int32 UnfilteredCount = 0;
+		{
+			FMassExecutionContext Context(*EntityManager);
+			Query.ForEachEntityChunk(Context, [&UnfilteredCount](FMassExecutionContext& Ctx)
+			{
+				UnfilteredCount += Ctx.GetNumEntities();
+			});
+		}
+
+		// Filtered with all-pass: set every bit
+		Query.SetEntityFilter([](TConstArrayView<FMassEntityHandle> Entities, FMassEntityFilterBitArray& OutPasses)
+		{
+			for (int32 EntityIdx = 0; EntityIdx < Entities.Num(); ++EntityIdx)
+			{
+				OutPasses[EntityIdx] = true;
+			}
+		});
+
+		int32 FilteredCount = 0;
+		{
+			FMassExecutionContext Context(*EntityManager);
+			Query.ForEachEntityChunk(Context, [&FilteredCount](FMassExecutionContext& Ctx)
+			{
+				FilteredCount += Ctx.GetNumEntities();
+			});
+		}
+
+		AITEST_EQUAL("Filtered accept-all count matches unfiltered", FilteredCount, UnfilteredCount);
+		AITEST_EQUAL("Count matches total entities", FilteredCount, TotalEntities);
+
+		Query.ClearEntityFilter();
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQuery_EntityFilter_AcceptAll, "System.Mass.Coverage.Query.EntityFilter.AcceptAll");
+
+/** Non-contiguous passing entities produce correct sub-range callback count. */
+struct FQuery_EntityFilter_SubRanges : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		const UScriptStruct* Types[] = { FTestFragment_Int::StaticStruct() };
+		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(MakeArrayView(Types));
+
+		const int32 EntitiesPerChunk = EntityManager->DebugGetArchetypeEntitiesCountPerChunk(Archetype);
+		AITEST_TRUE("Test requires at least 10 entities per chunk", EntitiesPerChunk >= 10);
+
+		TArray<FMassEntityHandle> AllEntities;
+		EntityManager->BatchCreateEntities(Archetype, 10, AllEntities);
+
+		// Pass entities at creation indices {0,1,2, 6,7, 9} - three contiguous sub-ranges
+		TSet<FMassEntityHandle> PassingSet;
+		for (int32 Idx : {0, 1, 2, 6, 7, 9})
+		{
+			PassingSet.Add(AllEntities[Idx]);
+		}
+
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+		Query.SetEntityFilter([&PassingSet](TConstArrayView<FMassEntityHandle> Entities, FMassEntityFilterBitArray& OutPasses)
+		{
+			for (int32 EntityIdx = 0; EntityIdx < Entities.Num(); ++EntityIdx)
+			{
+				if (PassingSet.Contains(Entities[EntityIdx]))
+				{
+					OutPasses[EntityIdx] = true;
+				}
+			}
+		});
+
+		int32 InvocationCount = 0;
+		int32 TotalVisited = 0;
+		{
+			FMassExecutionContext Context(*EntityManager);
+			Query.ForEachEntityChunk(Context, [&InvocationCount, &TotalVisited](FMassExecutionContext& Ctx)
+			{
+				++InvocationCount;
+				TotalVisited += Ctx.GetNumEntities();
+			});
+		}
+
+		AITEST_EQUAL("Total passing entities visited", TotalVisited, 6);
+		AITEST_EQUAL("Three contiguous sub-ranges produce three callback invocations", InvocationCount, 3);
+
+		Query.ClearEntityFilter();
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQuery_EntityFilter_SubRanges, "System.Mass.Coverage.Query.EntityFilter.SubRanges");
+
+/** Entity filter with a run spanning the TBitArray word boundary (bit 31-32).
+ *  Verifies that the word scanner correctly extends runs across words instead of splitting them. */
+struct FQuery_EntityFilter_WordBoundary : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		const UScriptStruct* Types[] = { FTestFragment_Int::StaticStruct() };
+		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(MakeArrayView(Types));
+
+		const int32 EntitiesPerChunk = EntityManager->DebugGetArchetypeEntitiesCountPerChunk(Archetype);
+		AITEST_TRUE("Test requires at least 40 entities per chunk", EntitiesPerChunk >= 40);
+
+		TArray<FMassEntityHandle> AllEntities;
+		EntityManager->BatchCreateEntities(Archetype, 40, AllEntities);
+
+		// Pass entities at indices 30-33: a run of 4 that spans the word boundary (word 0 bits 30-31, word 1 bits 0-1)
+		TSet<FMassEntityHandle> PassingSet;
+		for (int32 Idx = 30; Idx <= 33; ++Idx)
+		{
+			PassingSet.Add(AllEntities[Idx]);
+		}
+
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+		Query.SetEntityFilter([&PassingSet](TConstArrayView<FMassEntityHandle> Entities, FMassEntityFilterBitArray& OutPasses)
+		{
+			for (int32 EntityIdx = 0; EntityIdx < Entities.Num(); ++EntityIdx)
+			{
+				if (PassingSet.Contains(Entities[EntityIdx]))
+				{
+					OutPasses[EntityIdx] = true;
+				}
+			}
+		});
+
+		int32 InvocationCount = 0;
+		int32 TotalVisited = 0;
+		{
+			FMassExecutionContext Context(*EntityManager);
+			Query.ForEachEntityChunk(Context, [&InvocationCount, &TotalVisited](FMassExecutionContext& Ctx)
+			{
+				++InvocationCount;
+				TotalVisited += Ctx.GetNumEntities();
+			});
+		}
+
+		AITEST_EQUAL("Total passing entities", TotalVisited, 4);
+		AITEST_EQUAL("Cross-word run produces a single callback invocation", InvocationCount, 1);
+
+		Query.ClearEntityFilter();
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQuery_EntityFilter_WordBoundary, "System.Mass.Coverage.Query.EntityFilter.WordBoundary");
+
+/** Combined ChunkCondition + EntityFilter - chunk rejection prevents entity filter invocation. */
+struct FQuery_EntityFilter_WithChunkFilter : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		const UScriptStruct* Types[] = { FTestFragment_Int::StaticStruct(), FTestChunkFragment_Int::StaticStruct() };
+		const FMassArchetypeHandle Archetype = EntityManager->CreateArchetype(MakeArrayView(Types));
+
+		const int32 EntitiesPerChunk = EntityManager->DebugGetArchetypeEntitiesCountPerChunk(Archetype);
+		const int32 TotalEntities = EntitiesPerChunk * 2;
+		TArray<FMassEntityHandle> AllEntities;
+		EntityManager->BatchCreateEntities(Archetype, TotalEntities, AllEntities);
+
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly);
+		Query.AddChunkRequirement<FTestChunkFragment_Int>(EMassFragmentAccess::ReadWrite);
+
+		// Set chunk 0 value=0, chunk 1 value=1
+		{
+			int32 ChunkIdx = 0;
+			FMassExecutionContext SetupCtx(*EntityManager);
+			Query.ForEachEntityChunk(SetupCtx, [&ChunkIdx](FMassExecutionContext& Ctx)
+			{
+				Ctx.GetMutableChunkFragment<FTestChunkFragment_Int>().Value = ChunkIdx++;
+			});
+		}
+
+		// Chunk filter: reject chunk 0 (Value==0)
+		Query.SetChunkFilter([](const FMassExecutionContext& Ctx) -> bool
+		{
+			return Ctx.GetChunkFragment<FTestChunkFragment_Int>().Value > 0;
+		});
+
+		// Entity filter: accept all (set every bit). Count invocations to verify it is NOT called for rejected chunks.
+		int32 EntityFilterCallCount = 0;
+		Query.SetEntityFilter([&EntityFilterCallCount](TConstArrayView<FMassEntityHandle> Entities, FMassEntityFilterBitArray& OutPasses)
+		{
+			++EntityFilterCallCount;
+			for (int32 EntityIdx = 0; EntityIdx < Entities.Num(); ++EntityIdx)
+			{
+				OutPasses[EntityIdx] = true;
+			}
+		});
+
+		int32 VisitedCount = 0;
+		{
+			FMassExecutionContext Context(*EntityManager);
+			Query.ForEachEntityChunk(Context, [&VisitedCount](FMassExecutionContext& Ctx)
+			{
+				VisitedCount += Ctx.GetNumEntities();
+			});
+		}
+
+		// Only chunk 1 passes chunk filter. Entity filter accepts all within that chunk.
+		AITEST_EQUAL("Only chunk-1 entities visited", VisitedCount, EntitiesPerChunk);
+		AITEST_EQUAL("Entity filter called only once (for the passing chunk)", EntityFilterCallCount, 1);
+
+		Query.ClearChunkFilter();
+		Query.ClearEntityFilter();
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQuery_EntityFilter_WithChunkFilter, "System.Mass.Coverage.Query.EntityFilter.WithChunkFilter");
+
+/** Single entity passing - boundary case for the TBitArray word scanning. */
+struct FQuery_EntityFilter_SingleEntity : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		CA_ASSUME(EntityManager);
+
+		TArray<FMassEntityHandle> AllEntities;
+		EntityManager->BatchCreateEntities(FloatsArchetype, 1, AllEntities);
+
+		FMassEntityQuery Query(EntityManager);
+		Query.AddRequirement<FTestFragment_Float>(EMassFragmentAccess::ReadOnly);
+
+		// Accept the single entity
+		Query.SetEntityFilter([](TConstArrayView<FMassEntityHandle>, FMassEntityFilterBitArray& OutPasses)
+		{
+			OutPasses[0] = true;
+		});
+
+		int32 VisitedCount = 0;
+		{
+			FMassExecutionContext Context(*EntityManager);
+			Query.ForEachEntityChunk(Context, [&VisitedCount](FMassExecutionContext& Ctx)
+			{
+				VisitedCount += Ctx.GetNumEntities();
+			});
+		}
+
+		AITEST_EQUAL("Single entity visited", VisitedCount, 1);
+
+		Query.ClearEntityFilter();
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FQuery_EntityFilter_SingleEntity, "System.Mass.Coverage.Query.EntityFilter.SingleEntity");
+
 #endif // WITH_MASSENTITY_DEBUG
 } // UE::Mass::Test::Coverage
 

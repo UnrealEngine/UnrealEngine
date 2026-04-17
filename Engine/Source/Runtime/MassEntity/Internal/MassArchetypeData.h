@@ -588,12 +588,12 @@ public:
 	uint32 GetArchetypeVersion() const;
 
 	void ExecuteFunction(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping
-		, FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, const FMassChunkConditionFunction& ChunkCondition);
+		, FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, const FMassQueryExecutionFilter& Filter = {});
 	void ExecuteFunction(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping
-		, const FMassChunkConditionFunction& ChunkCondition, UE::Mass::FExecutionLimiter* ExecutionLimiter = nullptr);
+		, const FMassQueryExecutionFilter& Filter = {}, UE::Mass::FExecutionLimiter* ExecutionLimiter = nullptr);
 
 	void ExecutionFunctionForChunk(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping
-		, const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange, const FMassChunkConditionFunction& ChunkCondition = FMassChunkConditionFunction());
+		, const FMassArchetypeEntityCollection::FArchetypeEntityRange& EntityRange, const FMassQueryExecutionFilter& Filter = {});
 
 	/**
 	 * Compacts entities to fill up chunks as much as possible
@@ -844,6 +844,21 @@ protected:
 	FMassArchetypeChunk& GetOrAddChunk(const FMassArchetypeSharedFragmentValues& SharedFragmentValues, int32& OutAbsoluteIndex, int32& OutIndexWithinChunk);
 	
 private:
+	/** Handles per-chunk bind/check/execute for a single subchunk range.
+	 *  Returns the number of entities actually executed (for limiter budget).
+	 *  @param InOutPrevSharedHash non-null = hash-optimize shared binding; null = always bind. */
+	int32 ExecuteForSubchunk(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function
+		, const FMassQueryRequirementIndicesMapping& RequirementMapping
+		, int32 ChunkIndex, int32 SubchunkStart, int32 SubchunkLength
+		, const FMassQueryExecutionFilter& Filter, uint32* InOutPrevSharedHash);
+
+	/** Evaluates EntityFilter, finds contiguous runs of passing entities, executes each.
+	 *  Returns total passing entity count. */
+	int32 ExecuteFilteredSubranges(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function
+		, const FMassFragmentIndicesMapping& EntityFragmentsMapping
+		, FMassArchetypeChunk& Chunk, int32 SubchunkStart, int32 SubchunkLength
+		, const FMassEntityFilterFunction& EntityFilter);
+
 	int32 AddEntityInternal(FMassEntityHandle Entity, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues);
 	void RemoveEntityInternal(const int32 AbsoluteIndex);
 };

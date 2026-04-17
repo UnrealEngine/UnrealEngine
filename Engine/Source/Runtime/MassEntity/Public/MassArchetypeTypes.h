@@ -6,6 +6,7 @@
 #include "UObject/Class.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Containers/ArrayView.h"
+#include "Containers/BitArray.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Containers/StridedView.h"
 #include "Containers/UnrealString.h"
@@ -31,6 +32,12 @@ struct FMassChunkProcessingQueueParams;
 using FMassEntityExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/, int32 /*EntityIndex*/) >;
 using FMassExecuteFunction = TFunction< void(FMassExecutionContext& /*ExecutionContext*/) >;
 using FMassChunkConditionFunction = TFunction< bool(const FMassExecutionContext& /*ExecutionContext*/) >;
+/** Per-entity filter evaluated in batch. Called once per subrange with entity handles and a pre-initialized (all false)
+ *  bit array. The implementer sets bits for entities to include: OutPasses[i] = true. Bits left unset exclude the entity.
+ *  Word-aligned storage enables fast scanning via CountTrailingZeros to skip blocks of excluded entities.
+ *  Uses TInlineAllocator<16> for 512 entities inline (covers most chunk sizes without heap allocation). */
+using FMassEntityFilterBitArray = TBitArray< TInlineAllocator<16> >;
+using FMassEntityFilterFunction = TFunction< void(TConstArrayView<FMassEntityHandle> /*Entities*/, FMassEntityFilterBitArray& /*OutPasses*/) >;
 using FMassQueueChunkFunction = TFunction< void(FMassChunkProcessingQueueParams&&) >;
 
 //-----------------------------------------------------------------------------
@@ -379,6 +386,23 @@ struct FMassQueryRequirementIndicesMapping
 	}
 };
 
+/** Bundles chunk-level and entity-level filtering for query execution.
+ *  ChunkCondition gates entire chunks. EntityFilter gates individual entities within passing chunks. */
+struct FMassQueryExecutionFilter
+{
+	FMassChunkConditionFunction ChunkCondition;
+	FMassEntityFilterFunction EntityFilter;
+
+	bool HasChunkCondition() const
+	{
+		return bool(ChunkCondition);
+	}
+	bool HasEntityFilter() const
+	{
+		return bool(EntityFilter);
+	}
+};
+
 struct FMassChunkProcessingQueueParams
 {
 	FMassExecutionContext* SourceContext = nullptr;
@@ -386,7 +410,7 @@ struct FMassChunkProcessingQueueParams
 	FMassArchetypeData* Archetype = nullptr;
 	const FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange;
 	const FMassExecuteFunction* ExecuteFunction = nullptr;
-	const FMassChunkConditionFunction* ChunkCondition = nullptr;
+	const FMassQueryExecutionFilter* Filter = nullptr;
 	const FMassQueryRequirementIndicesMapping* RequirementMapping = nullptr;
 	bool bParallelExecution = false;
 };

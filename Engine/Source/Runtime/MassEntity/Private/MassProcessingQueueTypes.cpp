@@ -506,7 +506,7 @@ namespace UE::Mass
 				*Chunk->Params.ExecuteFunction,
 				Chunk->Params.RequirementMapping ? *Chunk->Params.RequirementMapping : EmptyMapping,
 				Chunk->Params.EntityRange,
-				*Chunk->Params.ChunkCondition);
+				Chunk->Params.Filter ? *Chunk->Params.Filter : FMassQueryExecutionFilter{});
 		}
 		else
 		{
@@ -521,7 +521,7 @@ namespace UE::Mass
 				*Chunk->Params.ExecuteFunction,
 				Chunk->Params.RequirementMapping ? *Chunk->Params.RequirementMapping : EmptyMapping,
 				Chunk->Params.EntityRange,
-				*Chunk->Params.ChunkCondition);
+				Chunk->Params.Filter ? *Chunk->Params.Filter : FMassQueryExecutionFilter{});
 
 			// @todo: this is pointless and just prevents an ensure in the context destructor...
 			// there's nothing inherently unsafe about a context being destroyed while it had a query on the stack

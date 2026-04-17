@@ -293,7 +293,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 						.Archetype = &ArchetypeData,
 						.EntityRange = Range,
 						.ExecuteFunction = &ExecuteFunction,
-						.ChunkCondition = &ChunkCondition,
+						.Filter = &ExecutionFilter,
 						.RequirementMapping = nullptr,
 						.bParallelExecution = false});
 				}
@@ -303,7 +303,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 				ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction
 					, EmptyMapping
 					, ExecutionContext.GetEntityCollection().GetRanges()
-					, ChunkCondition);
+					, ExecutionFilter);
 			}
 		}
 	}
@@ -344,7 +344,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 						.Archetype = &ArchetypeData,
 						.EntityRange = Range,
 						.ExecuteFunction = &ExecuteFunction,
-						.ChunkCondition = &ChunkCondition,
+						.Filter = &ExecutionFilter,
 						.RequirementMapping = &GetRequirementsMappingForArchetype(ArchetypeHandle),
 						.bParallelExecution = false });
 				}
@@ -354,7 +354,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 				ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction
 					, GetRequirementsMappingForArchetype(ArchetypeHandle)
 					, ExecutionContext.GetEntityCollection().GetRanges()
-					, ChunkCondition);
+					, ExecutionFilter);
 			}
 			
 		}
@@ -379,7 +379,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 							.Archetype = &ArchetypeData,
 							.EntityRange = FMassArchetypeEntityCollection::FArchetypeEntityRange(ChunkIndex),
 							.ExecuteFunction = &ExecuteFunction,
-							.ChunkCondition = &ChunkCondition,
+							.Filter = &ExecutionFilter,
 							.RequirementMapping = &ArchetypeFragmentMapping[ArchetypeIndex] });
 					}
 				}
@@ -387,7 +387,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 				{
 					UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
 
-					ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ChunkCondition);
+					ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ExecutionFilter);
 					ExecutionContext.ClearFragmentViews(*this);
 				}
 			}
@@ -475,7 +475,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 					.Archetype = &ArchetypeData,
 					.EntityRange = Range,
 					.ExecuteFunction = &ExecuteFunction,
-					.ChunkCondition = &ChunkCondition,
+					.Filter = &ExecutionFilter,
 					.RequirementMapping = &ArchetypeFragmentMapping[ArchetypeIndex] });
 			}
 		}
@@ -483,7 +483,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassExecutionContext& ExecutionContex
 		{
 			UE_TRACE_SCOPED_MASS_QUERY_FOR_EACH_REPORT_ARCHETYPE(ArchetypeData)
 
-			ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ChunkCondition, &Limiter);
+			ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ExecutionFilter, &Limiter);
 			ExecutionContext.ClearFragmentViews(*this);
 		}
 		
@@ -640,7 +640,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 					.Archetype = &Job.Archetype,
 					.EntityRange = Job.EntityRange,
 					.ExecuteFunction = &ExecuteFunction,
-					.ChunkCondition = &ChunkCondition,
+					.Filter = &ExecutionFilter,
 					.RequirementMapping = RequirementMapping,
 					.bParallelExecution = true});
 			}
@@ -677,7 +677,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 					Jobs[JobIndex].Archetype.ExecutionFunctionForChunk(LocalExecutionContext, ExecuteFunction
 						, Jobs[JobIndex].ArchetypeIndex != INDEX_NONE ? ArchetypeFragmentMapping[Jobs[JobIndex].ArchetypeIndex] : FMassQueryRequirementIndicesMapping()
 						, Jobs[JobIndex].EntityRange
-						, ChunkCondition);
+						, ExecutionFilter);
 					LocalExecutionContext.PopQuery(*this);
 				}, ParallelForFlags);
 
@@ -695,7 +695,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 					Jobs[JobIndex].Archetype.ExecutionFunctionForChunk(LocalExecutionContext, ExecuteFunction
 						, Jobs[JobIndex].ArchetypeIndex != INDEX_NONE ? ArchetypeFragmentMapping[Jobs[JobIndex].ArchetypeIndex] : FMassQueryRequirementIndicesMapping()
 						, Jobs[JobIndex].EntityRange
-						, ChunkCondition);
+						, ExecutionFilter);
 					LocalExecutionContext.PopQuery(*this);
 				}, ParallelForFlags);
 		}
