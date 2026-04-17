@@ -9,6 +9,7 @@
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "IO/IoHash.h"
 #include "Logging/LogMacros.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "RenderCommandFence.h"
 #include "SkinningDefinitions.h"
 #include "UObject/ObjectPtr.h"
@@ -443,6 +444,12 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	bool bAffectDistanceFieldLighting = true;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bRenderStatic : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	FBodyInstance BodyInstance;
 
 	UPROPERTY()
 	FBox PrimitiveBoundsOverride;
