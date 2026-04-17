@@ -2230,35 +2230,20 @@ float FKSphylElem::GetClosestPointAndNormal(const FVector& WorldPosition, const 
 
 void FKTaperedCapsuleElem::ScaleElem(FVector DeltaSize, float MinSize)
 {
-	float DeltaRadius = DeltaSize.Y;
-	float DeltaWidth = 0.f;
-	if (IsExtruded())
-	{
-		DeltaWidth = DeltaSize.X;
-	}
-	else
-	{
-		if (FMath::Abs(DeltaSize.X) > FMath::Abs(DeltaRadius))
-		{
-			DeltaRadius = DeltaSize.X;
-		}
-	}
+	float DeltaRadius0 = DeltaSize.X;
+	float DeltaRadius1 = DeltaSize.Y;
 
-	const float DeltaHeight = DeltaSize.Z;
-	const float NewRadius0 = FMath::Max(Radius0 + DeltaRadius, MinSize);
-	const float NewRadius1 = FMath::Max(Radius1 + DeltaRadius, MinSize);
+	float DeltaHeight = DeltaSize.Z;
+	float NewRadius0 = FMath::Max(Radius0 + DeltaRadius0, MinSize);
+	float NewRadius1 = FMath::Max(Radius1 + DeltaRadius1, MinSize);
 	float NewLength = Length + DeltaHeight;
 
-	NewLength += ((Radius1 - NewRadius1) + (Radius0 - NewRadius0)) * .5f;
+	NewLength += ((Radius1 - NewRadius1) + (Radius0 - NewRadius0)) * 0.5f;
 	NewLength = FMath::Max(0.f, NewLength);
 
 	Radius0 = NewRadius0;
 	Radius1 = NewRadius1;
 	Length = NewLength;
-	if (IsExtruded())
-	{
-		Width = FMath::Max(MinSize, Width + DeltaWidth);
-	}
 }
 
 FKTaperedCapsuleElem FKTaperedCapsuleElem::GetFinalScaled(const FVector& Scale3D, const FTransform& RelativeTM) const
