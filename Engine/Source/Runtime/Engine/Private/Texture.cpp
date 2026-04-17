@@ -70,7 +70,7 @@ static TAutoConsoleVariable<int32> CVarVirtualTextures(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly);
 
 static TAutoConsoleVariable<int32> CVarMobileVirtualTextures(
-	FCVarDeprecationArgs{ TEXT("5.8"), EShadowCVarBehavior::Assert, TEXT("Use r.VirtualTextures instead")},
+	FCVarDeprecationArgs{ TEXT("5.8"), EShadowCVarBehavior::Ensure, TEXT("Use r.VirtualTextures in platform specific engine.ini files instead")},
 	TEXT("r.Mobile.VirtualTextures"),
 	0,
 	TEXT("[DEPRECATED] Enable virtual texture suppport on mobile platforms."),
