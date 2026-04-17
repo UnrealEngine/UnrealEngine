@@ -12,6 +12,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimRootMotionLayeredMove)
 
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Mover_AnimRootMotion_Montage, "Mover.AnimRootMotion.Montage", "Signifies an association with root motion that comes via a montage");
+
 #if !UE_BUILD_SHIPPING
 FAutoConsoleVariable CVarLogAnimRootMotionSteps(
 	TEXT("mover.debug.LogAnimRootMotionSteps"),
@@ -111,6 +113,14 @@ bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimSta
 #endif // !UE_BUILD_SHIPPING
 
 	return true;
+}
+
+bool FLayeredMove_AnimRootMotion::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
+{
+	static const FGameplayTag MontageAttributeTag = Mover_AnimRootMotion_Montage.GetTag();
+	const bool bFoundMatch = bExactMatch ? MontageAttributeTag.MatchesTagExact(TagToFind) : MontageAttributeTag.MatchesTag(TagToFind);
+
+	return bFoundMatch || Super::HasGameplayTag(TagToFind, bExactMatch);
 }
 
 FLayeredMoveBase* FLayeredMove_AnimRootMotion::Clone() const
