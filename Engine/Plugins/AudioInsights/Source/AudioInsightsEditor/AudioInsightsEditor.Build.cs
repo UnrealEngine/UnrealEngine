@@ -30,6 +30,7 @@ public class AudioInsightsEditor : ModuleRules
 				"Engine",
 				"InputCore",
 				"OutputLog",
+				"Projects",
 				"SignalProcessing",
 				"Slate",
 				"SlateCore",

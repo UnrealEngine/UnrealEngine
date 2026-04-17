@@ -2,7 +2,7 @@
 #pragma once 
 
 #include "AudioInsightsEditorDashboardFactory.h"
-#include "AudioInsightsTraceModule.h"
+#include "Features/IPluginsEditorFeature.h"
 #include "Framework/Docking/TabManager.h"
 #include "IAudioInsightsEditorModule.h"
 #include "Templates/SharedPointer.h"
@@ -41,12 +41,18 @@ namespace UE::Audio::Insights
 
 	private:
 		void RegisterMenus();
+
 		TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args);
+
+		void OnModularFeatureRegistered(const FName& Name, IModularFeature* ModularFeature);
+		void OnModularFeatureUnregistered(const FName& Name, IModularFeature* ModularFeature);
 		
 		inline static const FName AudioInsightsEditorModuleName = "AudioInsightsEditor";
 
 		TSharedPtr<FEditorDashboardFactory> DashboardFactory;
 		
 		FVirtualLoopsDebugDraw VirtualLoopsDebugDraw;
+
+		TSharedPtr<FPluginTemplateDescription> AudioInsightsPluginTemplateDescription;
 	};
 } // namespace UE::Audio::Insights
