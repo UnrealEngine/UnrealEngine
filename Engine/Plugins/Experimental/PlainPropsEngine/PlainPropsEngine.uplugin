@@ -14,7 +14,7 @@
 		{
 			"Name": "PlainPropsEngine",
 			"Type": "Runtime",
-			"LoadingPhase": "PreLoadingScreen",
+			"LoadingPhase": "EarliestPossible",
 			"PlatformAllowList": [ "Win64" ]
 		}
 	],
