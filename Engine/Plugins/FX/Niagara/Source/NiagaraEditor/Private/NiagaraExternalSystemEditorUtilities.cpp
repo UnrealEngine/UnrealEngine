@@ -576,11 +576,12 @@ FNiagaraEmitterHandle* FNiagaraExt_StackItemReference::GetEmitter(FNiagaraExtern
 
 UNiagaraStackScriptItemGroup* FNiagaraExt_StackItemReference::GetScript(FNiagaraExternalEditContext& Context, bool bRequired)const
 {
-	// Check if cached script is still valid
-	if(CachedScript.IsValid())
+	// Check if cached script is still valid and hasn't been finalized (which happens when the owning context is destroyed)
+	if(CachedScript.IsValid() && !CachedScript->IsFinalized())
 	{
 		return CachedScript.Get();
 	}
+	CachedScript = nullptr;
 
 	if (ScriptName != NAME_None)
 	{
@@ -625,11 +626,12 @@ UNiagaraStackScriptItemGroup* FNiagaraExt_StackItemReference::GetScript(FNiagara
 
 UNiagaraStackModuleItem* FNiagaraExt_StackItemReference::GetModule(FNiagaraExternalEditContext& Context, bool bRequired)const
 {
-	// Check if cached module is still valid
-	if(CachedModule.IsValid())
+	// Check if cached module is still valid and hasn't been finalized (which happens when the owning context is destroyed)
+	if(CachedModule.IsValid() && !CachedModule->IsFinalized())
 	{
 		return CachedModule.Get();
 	}
+	CachedModule = nullptr;
 
 	if (ModuleName != NAME_None)
 	{
@@ -1201,8 +1203,12 @@ void UNiagaraExternalEditUtilities::GetSystemTopology(UNiagaraSystem* System, FN
 	UserParamStore.GetUserParameters(UserVariables);
 
 	OutTopology.UserVariables.Reset(UserVariables.Num());
-	for (const FNiagaraVariable& Var : UserVariables)
+	for (FNiagaraVariable Var : UserVariables)
 	{
+		// GetUserParameters returns short redirect keys without the "User." namespace prefix.
+		// RedirectUserVariable resolves to the canonical full-name variable so names round-trip correctly.
+		UserParamStore.RedirectUserVariable(Var);
+
 		FNiagaraExt_UserVariable& NewVarInfo = OutTopology.UserVariables.AddDefaulted_GetRef();
 		NewVarInfo.Name = Var.GetName();
 		NewVarInfo.Type = Var.GetType();
@@ -1335,8 +1341,12 @@ void UNiagaraExternalEditUtilities::GetUserVariables(UNiagaraSystem* System, FNi
 	UserParamStore.GetUserParameters(UserVariables);
 
 	OutVariables.UserVariables.Reset(UserVariables.Num());
-	for (const FNiagaraVariable& Var : UserVariables)
+	for (FNiagaraVariable Var : UserVariables)
 	{
+		// GetUserParameters returns short redirect keys without the "User." namespace prefix.
+		// RedirectUserVariable resolves to the canonical full-name variable so names round-trip correctly.
+		UserParamStore.RedirectUserVariable(Var);
+
 		FNiagaraExt_UserVariable& NewVarData = OutVariables.UserVariables.AddDefaulted_GetRef();
 		NewVarData.Name = Var.GetName();
 		NewVarData.Type = Var.GetType();
@@ -1711,7 +1721,7 @@ void UNiagaraExternalEditUtilities::AddModule(const FNiagaraExt_StackItemReferen
 		return;
 	}
 
-	UNiagaraStackModuleItem* PreviousModule = NewModuleLocationRef.GetModule(Context);
+	UNiagaraStackModuleItem* PreviousModule = NewModuleLocationRef.GetModule(Context, /*bRequired=*/false);
 	UNiagaraNodeOutput* TargetOutputNode = ScriptItem->GetScriptOutputNode();
 	int32 TargetIndex = INDEX_NONE;
 	if (PreviousModule)
