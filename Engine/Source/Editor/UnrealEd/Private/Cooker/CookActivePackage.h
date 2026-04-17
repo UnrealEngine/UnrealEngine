@@ -9,13 +9,13 @@
 namespace UE::Cook
 {
 
-/** Get the active cook package name for the current thread. Thread-safe (thread_local). */
-FName GetCookActivePackageName();
-
 /**
  * RAII scope that sets the active cook package for crash-context diagnostics and package access tracking.
  * Thread-safe and task-friendly:
- * - Crash context uses a thread_local FName propagated to child tasks via FInheritedContextExtension.
+ * - Active package is stored in a global TStripedMap (ThreadId -> FName) so crash reporting works
+ *   even when the crash handler runs on a different thread.
+ * - Propagated to child tasks via FInheritedContextExtension (getter/setter go through the map,
+ *   so child tasks are also visible in crash context).
  * - Package access tracking uses FPackageAccessRefScope which is already thread_local and InheritedContext-aware.
  */
 struct FScopedCookActivePackage
