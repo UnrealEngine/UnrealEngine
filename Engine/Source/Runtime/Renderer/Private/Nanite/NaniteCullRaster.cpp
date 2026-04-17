@@ -6008,6 +6008,7 @@ FBinningData FRenderer::AddPass_Rasterize(
 	checkSlow(DoesPlatformSupportNanite(GMaxRHIShaderPlatform));
 
 	LLM_SCOPE_BYTAG(Nanite);
+	RDG_EVENT_SCOPE(GraphBuilder, "Rasterize");
 
 	const ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
 	const ERasterHardwarePath HardwarePath = GetRasterHardwarePath(Scene.GetShaderPlatform(), SharedContext.Pipeline);
