@@ -86,12 +86,12 @@ void UText3DComponent::PostLoad()
 	Super::PostLoad();
 	RefreshTypeface();
 
-	// Never perform immediate blocking builds in PostLoad
-	const bool bBlockingBuild = false;
-	RequestUpdate(EText3DRendererFlags::All, bBlockingBuild);
+	// Never perform immediate updates in PostLoad
+	const bool bImmediateUpdate = false;
+	RequestUpdate(EText3DRendererFlags::All, bImmediateUpdate);
 }
 
-void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, TOptional<bool> bInBlockingBuild)
+void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediateUpdate)
 {
 	if (InFlags != EText3DRendererFlags::None && !IsTemplate(RF_ClassDefaultObject))
 	{
@@ -99,8 +99,7 @@ void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, TOptional<boo
 		{
 			if (UText3DBuildSystem* const BuildSystem = UText3DBuildSystem::Get(this))
 			{
-				const bool bBlockingBuild = bInBlockingBuild.Get(bUseBlockingBuild);
-				BuildSystem->RequestTextBuild(this, InFlags, bBlockingBuild);
+				BuildSystem->RequestTextBuild(this, InFlags, bInImmediateUpdate);
 			}
 		}
 		else

@@ -378,6 +378,12 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 
 	const FGlyphMeshParameters& GlyphMeshParameters = *GeometryExtension->GetGlyphMeshParameters();
 
+	if (EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
+	{
+		// Call build glyph meshes for blocking builds (Incremental builds already call this in the build system)
+		TextSubsystem->ProcessBuildGlyphMeshes();	
+	}
+
 	CharacterIndex = 0;
 
 	for (TConstEnumerateRef<FGlyphLine> GlyphLine : EnumerateRange(GlyphText->Lines))
