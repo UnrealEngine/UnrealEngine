@@ -298,9 +298,20 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	bool bMultiBoneSolve = true;
 	
 	// Regularization additive constant for stabilizing multibone solve, the higher the body bones will stay at original position
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0.001"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features", meta=(ClampMin = "0.000001"))
 	double MultiBoneRegularization = 0.001;
 
+	// Add Props damping as a parameter for optimization
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping")
+	bool bSolveWithPropDamping = true;
+	
+	// Props damping change range is [+-]PropDampingRange*(1+PropVelocity)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping", meta=(ClampMin = "0.0001", ClampMax = "10"))
+	double PropDampingRange = 1;
+	
+	// Regularization additive constant for stabilizing prop bone position, the higher the prop bones will stay at original position
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Damping", meta=(ClampMin = "0.000001"))
+	double PropBoneRegularization = 0.01;
 		
 	// Add Props scale as a parameter for optimization
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling")
@@ -314,10 +325,6 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling", meta=(ClampMin = "0", ClampMax = "10"))
 	double PropScalarRange = 0.25;
 	
-	// Regularization additive constant for stabilizing prop bone position, the higher the prop bones will stay at original position
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling", meta=(ClampMin = "0.001"))
-	double PropScalarBoneRegularization = 1;
-	
 	// Regularization additive constant for stabilizing prop bone scalar, the higher the prop bones will stay at original Propscalar set in PinPropBone Settings 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling", meta=(ClampMin = "0.001"))
 	double PropScalarDamping = 500;
@@ -325,6 +332,10 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	// Enable Collison push out for Ikgoals and Props
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
 	bool bEnableIntersectPushOut = true;
+	
+	// Iteration count for the intersect push-out loop
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0", ClampMax = "10"))
+	int32 IntersectPushOutIter = 1;
 	
 	// Target mesh physics asset for Intersect push out
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
@@ -425,7 +436,10 @@ private:
 		FTransform TargetLocalRefTfm;
 		FQuat RefRotDelta;
 		
-		double PropScalar;
+		FVector CachePrevSourcePropLocation = FVector::ZeroVector;
+		
+		double PropScalar = 1.0;
+		FVector PropVelocity = FVector::ZeroVector;;
 	};
 	
 	void InitializePinData(const FIKRetargetProcessor& Processor);

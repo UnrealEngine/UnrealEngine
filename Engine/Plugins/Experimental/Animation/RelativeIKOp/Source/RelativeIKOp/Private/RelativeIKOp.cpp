@@ -807,6 +807,9 @@ void FIKRetargetRelativeIKOp::InitializePinData(const FIKRetargetProcessor& Proc
 		PinData.SourceBone = SourceBoneName;
 		PinData.TargetBone = TargetBoneName;
 		PinData.PropScalar = PinBoneInfo.PropScalar;
+		PinData.PropVelocity = FVector::ZeroVector;
+		
+		PinData.CachePrevSourcePropLocation = FVector::ZeroVector;
 		
 		PinData.SourceTargetOffsetTfm = PropBoneRefPoseGlobal.GetRelativeTransform(TargetBoneRefPoseGlobal);
 		PinData.SourceLocalRefTfm = PropBoneParentRefPoseGlobal.GetRelativeTransform(PropBoneRefPoseGlobal);
@@ -842,7 +845,6 @@ void FIKRetargetRelativeIKOp::CachePinBoneTransforms(
 	const TArray<FTransform>& InSourceGlobalPose,
 	TArray<FTransform>& OutTargetGlobalPose)
 {
-	CachePinTargetPropTransforms.SetNumZeroed(CachePinSourcePropBones.Num());
 	for (FRelativeIKPinBoneData& PinData : CachePinBoneData)
 	{
 		FName SourcePropBone = PinData.SourceBone;
@@ -859,12 +861,16 @@ void FIKRetargetRelativeIKOp::CachePinBoneTransforms(
 			continue;
 		}
 		
+		int32 SourceBoneIdx = CacheSourceSkelIndices[SourcePropBone];
 		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetPropBone];
 		FTransform OutGlobalTransform = ComputePinBoneTransform(PinData, Processor, InSourceGlobalPose, OutTargetGlobalPose);
 		if (!Settings.bSolveWithPropScale)
 		{
 			PinData.PropScalar = Settings.PinPropBones[CachePropId2PinTargetPropSettingId[CachePropIdx]].PropScalar;
 		}
+		const FTransform& SourceTransform = InSourceGlobalPose[SourceBoneIdx]; 
+		PinData.PropVelocity = SourceTransform.GetTranslation() - PinData.CachePrevSourcePropLocation;
+		PinData.CachePrevSourcePropLocation = SourceTransform.GetTranslation();
 		OutGlobalTransform.SetScale3D(FVector(PinData.PropScalar));
 		OutTargetGlobalPose[TargetBoneIdx] = OutGlobalTransform;
 		CachePinTargetPropTransforms[CachePropIdx] = OutGlobalTransform;
@@ -1036,6 +1042,11 @@ void FIKRetargetRelativeIKOp::ApplyMatrixBodyPairTargets(
 	TArray<FName> OutBoneNames;
 	TArray<FVector> OutBoneLocations;
 	
+	TArray<int32> PropIndexMap;
+	TArray<FName> PropBoneNames;
+	PropIndexMap.Reserve(CachePinSourcePropBones.Num());
+	PropBoneNames.Reserve(CachePinSourcePropBones.Num());
+	
 	OutIndexMap.Reserve(CacheSourceBodyEffectVertIdx.Num());
 	OutBoneNames.Reserve(CacheSourceBodyEffectVertIdx.Num());
 	OutBoneLocations.Reserve(CacheSourceBodyEffectVertIdx.Num());
@@ -1057,9 +1068,17 @@ void FIKRetargetRelativeIKOp::ApplyMatrixBodyPairTargets(
 		int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
 		const FTransform& TargetBonePose = TargetPose[TargetBoneIdx];
 		
+		int32 OutBoneIdx = OutIndexMap.Num();
 		OutIndexMap.Add(EffectIdx);
 		OutBoneNames.Add(SourceBoneName);
 		OutBoneLocations.Add(TargetBonePose.GetLocation());
+		
+		int32 PinPropIdx = CachePinSourcePropBones.Find(SourceBoneName);
+		if (PinPropIdx != INDEX_NONE && CachePropId2PinBoneDataId[PinPropIdx] != INDEX_NONE)
+		{
+			PropIndexMap.Add(OutBoneIdx);
+			PropBoneNames.Add(SourceBoneName);
+		}
 	}
 	
 	// TODO: We need to move all processing to be "output-oriented" (effectors) when we generalize solver!
@@ -1097,27 +1116,63 @@ void FIKRetargetRelativeIKOp::ApplyMatrixBodyPairTargets(
 		ComputeWeightMatrixRow(BaseWeightMatrix, RowIdx, OutBoneNames, EffectIndices);
 		BaseWeightMatrix(RowIdx, RowIdx) = BaseWeights(RowIdx) + Settings.MultiBoneRegularization;
 	}
+	if (Settings.bSolveWithPropDamping)
+	{
+		for (int32 PIdx = 0; PIdx < PropIndexMap.Num(); ++PIdx)
+		{
+			int32 RowIdx = PropIndexMap[PIdx];
+			BaseWeightMatrix(RowIdx, RowIdx) += Settings.PropBoneRegularization-Settings.MultiBoneRegularization;
+		}
+	}
 	
 	Eigen::MatrixXd SolvedOffset(OutIndexMap.Num(), 3);
 	if (FMath::IsNearlyZero(DeltaWeights.maxCoeff()))
 	{
 		// Eigen::ColPivHouseholderQR<Eigen::MatrixXd> qr = BaseWeightMatrix.colPivHouseholderQr();
-		// Eigen::LLT<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.llt();
-		Eigen::JacobiSVD<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.jacobiSvd(Eigen::ComputeThinU | Eigen::ComputeThinV);
+		Eigen::LLT<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.llt();
+		// Eigen::JacobiSVD<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.jacobiSvd(Eigen::ComputeThinU | Eigen::ComputeThinV);
 		SolvedOffset = MatrixSolver.solve(OffsetMatrix);
 	}
 	else
 	{
 		// TODO: Generalize for partial conditions on any/all coordinate sets
-		// Eigen::LLT<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.llt();
-		Eigen::JacobiSVD<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.jacobiSvd(Eigen::ComputeThinU | Eigen::ComputeThinV);
+		Eigen::LLT<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.llt();
+		// Eigen::JacobiSVD<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.jacobiSvd(Eigen::ComputeThinU | Eigen::ComputeThinV);
 		SolvedOffset.leftCols<2>() = MatrixSolver.solve(OffsetMatrix.leftCols<2>());
 		
 		//TODO: This is kinda a nasty eigen op, could alternatively build this up in since update matrix by add/solve/subtract
 		Eigen::MatrixXd UpdatedWeights = BaseWeightMatrix + DeltaWeights.col(2).asDiagonal().toDenseMatrix();
-		// MatrixSolver = UpdatedWeights.llt();
-		MatrixSolver = UpdatedWeights.jacobiSvd(Eigen::ComputeThinU | Eigen::ComputeThinV);
+		MatrixSolver = UpdatedWeights.llt();
+		// MatrixSolver = UpdatedWeights.jacobiSvd(Eigen::ComputeThinU | Eigen::ComputeThinV);
 		SolvedOffset.rightCols<1>() = MatrixSolver.solve(OffsetMatrix.rightCols<1>());
+	}
+	
+	if (Settings.bSolveWithPropDamping)
+	{
+		for (int32 PIdx = 0; PIdx < PropIndexMap.Num(); ++PIdx)
+		{
+			int32 OutBoneIdx = PropIndexMap[PIdx];
+			FName SourceBoneName = PropBoneNames[PIdx];
+			int32 CachePropIdx = CachePinSourcePropBones.Find(SourceBoneName);
+			
+			Eigen::Vector3d PropOffset = SolvedOffset.row(OutBoneIdx);
+			FVector3d PropVelocity = CachePinBoneData[CachePropId2PinBoneDataId[CachePropIdx]].PropVelocity;
+			for (int32 d=0; d<3; ++d)
+			{
+				PropOffset(d) = FMath::Clamp(PropOffset(d),-Settings.PropDampingRange*(1+FMath::Abs(PropVelocity[d])), Settings.PropDampingRange*(1+FMath::Abs(PropVelocity[d])));
+			}
+			
+			OffsetMatrix -= BaseWeightMatrix.col(OutBoneIdx)*PropOffset.transpose();
+			OffsetMatrix.row(OutBoneIdx) = PropOffset;
+			
+			BaseWeightMatrix.row(OutBoneIdx).setZero();
+			BaseWeightMatrix.col(OutBoneIdx).setZero();
+			BaseWeightMatrix(OutBoneIdx,OutBoneIdx) = 1.0;
+		}
+		
+		//Solve again for fixed prop offset
+		Eigen::LLT<Eigen::MatrixXd> MatrixSolver = BaseWeightMatrix.llt();
+		SolvedOffset = MatrixSolver.solve(OffsetMatrix);
 	}
 	
 	for (int32 RowIdx = 0; RowIdx < OutIndexMap.Num(); ++RowIdx)
@@ -1258,9 +1313,12 @@ void FIKRetargetRelativeIKOp::ApplyMatrixBodyPairTargetsWithPropScale(
 		int32 RowIdx = 3*OutIndexMap.Num() + ScalarIdx;
 		WeightMatrix(RowIdx, RowIdx) = Settings.PropScalarDamping;
 		int32 OutBoneIdx = ScalarIndexMap[ScalarIdx];
-		WeightMatrix(3*OutBoneIdx+0, 3*OutBoneIdx+0) += Settings.PropScalarBoneRegularization-Settings.MultiBoneRegularization;
-		WeightMatrix(3*OutBoneIdx+1, 3*OutBoneIdx+1) += Settings.PropScalarBoneRegularization-Settings.MultiBoneRegularization;
-		WeightMatrix(3*OutBoneIdx+2, 3*OutBoneIdx+2) += Settings.PropScalarBoneRegularization-Settings.MultiBoneRegularization;
+		if (Settings.bSolveWithPropDamping)
+		{
+			WeightMatrix(3*OutBoneIdx+0, 3*OutBoneIdx+0) += Settings.PropBoneRegularization-Settings.MultiBoneRegularization;
+			WeightMatrix(3*OutBoneIdx+1, 3*OutBoneIdx+1) += Settings.PropBoneRegularization-Settings.MultiBoneRegularization;
+			WeightMatrix(3*OutBoneIdx+2, 3*OutBoneIdx+2) += Settings.PropBoneRegularization-Settings.MultiBoneRegularization;
+		}
 		int32 EffectIdx = OutIndexMap[OutBoneIdx];
 		TArray<int32>& EffectIndices = CacheSourceBodyEffectVertIdx[EffectIdx];
 		FVector ScalarOffsetLoc = FVector::ZeroVector;
@@ -1391,10 +1449,12 @@ void FIKRetargetRelativeIKOp::ApplyMatrixBodyPairTargetsWithPropScale(
 		// PropScalar += SolvedOffset(RowIdx);
 		CachePinTargetPropTransforms[CachePropIdx].SetScale3D(FVector(PropScalar));
 		
+		OffsetMatrix -= WeightMatrix.col(RowIdx)*(PropScalar-1);
+		OffsetMatrix(RowIdx) = PropScalar-1;
+		
 		WeightMatrix.row(RowIdx).setZero();
 		WeightMatrix.col(RowIdx).setZero();
 		WeightMatrix(RowIdx,RowIdx) = 1.0;
-		OffsetMatrix(RowIdx) = PropScalar-1;
 	}
 	
 	//Solve again for fixed prop scalar
@@ -1536,170 +1596,173 @@ void FIKRetargetRelativeIKOp::ApplyIntersectPushOut(
 	}
 	
 	GluedBodyDelta.SetNumZeroed(GluedBodies.Num());
-	for (int32 GlueBodyIdx=0; GlueBodyIdx<GluedBodies.Num(); ++GlueBodyIdx)
+	for (int32 IterCount = 0; IterCount<Settings.IntersectPushOutIter; ++IterCount)
 	{
-		const TArray<int32>& GluedBody = GluedBodies[GlueBodyIdx];
-		FVector& IntersectDelta = GluedBodyDelta[GlueBodyIdx];
-		for (int32 IkGoalIdx: GluedBody)
+		for (int32 GlueBodyIdx=0; GlueBodyIdx<GluedBodies.Num(); ++GlueBodyIdx)
 		{
-			int32 CollisionProxyIndex = IKGoalCollisionIdx[IkGoalIdx];
-			FName SourceBoneName = IKGoalSourceNames[IkGoalIdx];
-			FName TargetBoneName = ApplyBodyMap(SourceBoneName);
-			int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
-			const FTransform& TargetBonePose = TargetPose[TargetBoneIdx];
-			
-			FVector UpdateDelta = FVector::ZeroVector;
-			if (CollisionProxyIndex == INDEX_NONE) // Props
+			const TArray<int32>& GluedBody = GluedBodies[GlueBodyIdx];
+			FVector& IntersectDelta = GluedBodyDelta[GlueBodyIdx];
+			for (int32 IkGoalIdx: GluedBody)
 			{
-				int32 PinPropIdx = CachePinSourcePropBones.Find(SourceBoneName);
-				if (!Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset || !Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset->GetPhysicsAsset())
+				int32 CollisionProxyIndex = IKGoalCollisionIdx[IkGoalIdx];
+				FName SourceBoneName = IKGoalSourceNames[IkGoalIdx];
+				FName TargetBoneName = ApplyBodyMap(SourceBoneName);
+				int32 TargetBoneIdx = CacheTargetSkelIndices[TargetBoneName];
+				const FTransform& TargetBonePose = TargetPose[TargetBoneIdx];
+				
+				FVector UpdateDelta = FVector::ZeroVector;
+				if (CollisionProxyIndex == INDEX_NONE) // Props
 				{
-					continue;
-				}
-				FTransform CollisionProxyTfm = CachePinTargetPropTransforms[PinPropIdx];
-				CollisionProxyTfm.SetTranslation(CollisionProxyTfm.GetTranslation()+IntersectDelta);
-				const UPhysicsAsset* PropPhysicsAsset = Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset->GetPhysicsAsset();
-				const FTransform PropAttachTransform = OffsetTransformsForSourceBones(SourceBoneName);
-				const UAnimSequence* PropAnimation = Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropAnimSequence;
-				if (PropAnimation)
-				{
-					float TestPropAnimLength = PropAnimation->GetPlayLength();
-					float TestPropPlayhead = FMath::Max(FMath::Fmod(AnimSeqPlayHead, TestPropAnimLength), 0.0f);
-					if (TestPropPlayhead<0.f)
+					int32 PinPropIdx = CachePinSourcePropBones.Find(SourceBoneName);
+					if (!Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset || !Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset->GetPhysicsAsset())
 					{
 						continue;
 					}
-					TArray<FName> OutPropBones;
-					TArray<FTransform> OutPropPose;
-					GetAnimSeqFramePose(PropAnimation, TestPropPlayhead, OutPropBones, OutPropPose);
-					FTransform UpdateTfm = CollisionProxyTfm;
-					for (int32 PropBodyIdx=0; PropBodyIdx<PropPhysicsAsset->SkeletalBodySetups.Num(); ++PropBodyIdx)
+					FTransform CollisionProxyTfm = CachePinTargetPropTransforms[PinPropIdx];
+					CollisionProxyTfm.SetTranslation(CollisionProxyTfm.GetTranslation()+IntersectDelta);
+					const UPhysicsAsset* PropPhysicsAsset = Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropSkeletalMeshAsset->GetPhysicsAsset();
+					const FTransform PropAttachTransform = OffsetTransformsForSourceBones(SourceBoneName);
+					const UAnimSequence* PropAnimation = Settings.PinPropBones[CachePropId2PinBoneDataId[PinPropIdx]].PropAnimSequence;
+					if (PropAnimation)
 					{
-						const FKAggregateGeom* CollisionProxyAggGeom = &PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->AggGeom;
-						const FName PropBoneName = PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->BoneName;
-						int32 OutPropBonesIdx = OutPropBones.Find(PropBoneName);
-						if (OutPropBonesIdx == INDEX_NONE)
+						float TestPropAnimLength = PropAnimation->GetPlayLength();
+						float TestPropPlayhead = FMath::Max(FMath::Fmod(AnimSeqPlayHead, TestPropAnimLength), 0.0f);
+						if (TestPropPlayhead<0.f)
 						{
 							continue;
 						}
-						FTransform PropBoneTfm = OutPropPose[OutPropBonesIdx];
-						for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
+						TArray<FName> OutPropBones;
+						TArray<FTransform> OutPropPose;
+						GetAnimSeqFramePose(PropAnimation, TestPropPlayhead, OutPropBones, OutPropPose);
+						FTransform UpdateTfm = CollisionProxyTfm;
+						for (int32 PropBodyIdx=0; PropBodyIdx<PropPhysicsAsset->SkeletalBodySetups.Num(); ++PropBodyIdx)
 						{
-							FName BodyName = Settings.IntersectBodies[j];
-							if (!CacheTargetSkelIndices.Contains(BodyName))
+							const FKAggregateGeom* CollisionProxyAggGeom = &PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->AggGeom;
+							const FName PropBoneName = PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->BoneName;
+							int32 OutPropBonesIdx = OutPropBones.Find(PropBoneName);
+							if (OutPropBonesIdx == INDEX_NONE)
 							{
 								continue;
 							}
-							int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
-							if (BodyPoseIdx == INDEX_NONE)
+							FTransform PropBoneTfm = OutPropPose[OutPropBonesIdx];
+							for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
 							{
-								continue;
-							}
-		
-							FTransform BodyTfm = TargetPose[BodyPoseIdx];
-							const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
-							if (!BodyAggGeom)
-							{
-								continue;
-							}
+								FName BodyName = Settings.IntersectBodies[j];
+								if (!CacheTargetSkelIndices.Contains(BodyName))
+								{
+									continue;
+								}
+								int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
+								if (BodyPoseIdx == INDEX_NONE)
+								{
+									continue;
+								}
+			
+								FTransform BodyTfm = TargetPose[BodyPoseIdx];
+								const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
+								if (!BodyAggGeom)
+								{
+									continue;
+								}
 
-							FVector DeltaDir = FVector::ZeroVector;
-							double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PropAttachTransform*PropBoneTfm*UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
-							if (Dist > 0.0)
+								FVector DeltaDir = FVector::ZeroVector;
+								double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PropAttachTransform*PropBoneTfm*UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
+								if (Dist > 0.0)
+								{
+									UpdateDelta += Dist * DeltaDir;
+									UpdateTfm.SetTranslation(CollisionProxyTfm.GetTranslation() + UpdateDelta);
+								}
+							}
+						}
+					}
+					else
+					{
+						FTransform UpdateTfm = CollisionProxyTfm;
+						for (int32 PropBodyIdx=0; PropBodyIdx<PropPhysicsAsset->SkeletalBodySetups.Num(); ++PropBodyIdx)
+						{
+							const FKAggregateGeom* CollisionProxyAggGeom = &PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->AggGeom;
+							for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
 							{
-								UpdateDelta += Dist * DeltaDir;
-								UpdateTfm.SetTranslation(CollisionProxyTfm.GetTranslation() + UpdateDelta);
+								FName BodyName = Settings.IntersectBodies[j];
+								if (!CacheTargetSkelIndices.Contains(BodyName))
+								{
+									continue;
+								}
+								int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
+								if (BodyPoseIdx == INDEX_NONE)
+								{
+									continue;
+								}
+			
+								FTransform BodyTfm = TargetPose[BodyPoseIdx];
+								const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
+								if (!BodyAggGeom)
+								{
+									continue;
+								}
+
+								FVector DeltaDir = FVector::ZeroVector;
+								double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PropAttachTransform*UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
+								if (Dist > 0.0)
+								{
+									UpdateDelta += Dist * DeltaDir;
+									UpdateTfm.SetTranslation(CollisionProxyTfm.GetTranslation() + UpdateDelta);
+								}
 							}
 						}
 					}
 				}
 				else
 				{
+					FIKRigGoal* IKGoal = OutIKGoals.FindByPredicate([TargetBoneName](const FIKRigGoal& Other){return Other.BoneName == TargetBoneName;});
+					FVector CompGoalShapeLoc = GoalLocBlendCompSpace(IKGoal, TargetBonePose)+IntersectDelta;
+					FTransform CollisionProxyTfm = FTransform(TargetBonePose.Rotator(), CompGoalShapeLoc, TargetBonePose.GetScale3D());
+					const FKAggregateGeom* CollisionProxyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, TargetBoneName);
+					
 					FTransform UpdateTfm = CollisionProxyTfm;
-					for (int32 PropBodyIdx=0; PropBodyIdx<PropPhysicsAsset->SkeletalBodySetups.Num(); ++PropBodyIdx)
+					for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
 					{
-						const FKAggregateGeom* CollisionProxyAggGeom = &PropPhysicsAsset->SkeletalBodySetups[PropBodyIdx]->AggGeom;
-						for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
+						FName BodyName = Settings.IntersectBodies[j];
+						if (!CacheTargetSkelIndices.Contains(BodyName))
 						{
-							FName BodyName = Settings.IntersectBodies[j];
-							if (!CacheTargetSkelIndices.Contains(BodyName))
-							{
-								continue;
-							}
-							int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
-							if (BodyPoseIdx == INDEX_NONE)
-							{
-								continue;
-							}
-		
-							FTransform BodyTfm = TargetPose[BodyPoseIdx];
-							const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
-							if (!BodyAggGeom)
-							{
-								continue;
-							}
+							continue;
+						}
+						int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
+						if (BodyPoseIdx == INDEX_NONE)
+						{
+							continue;
+						}
+			
+						int32 BodyPhysIdx = TargetIntersectPhysicsAsset->FindBodyIndex(BodyName);
+						if (BodyPhysIdx == INDEX_NONE)
+						{
+							continue;
+						}
 
-							FVector DeltaDir = FVector::ZeroVector;
-							double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(PropAttachTransform*UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
-							if (Dist > 0.0)
-							{
-								UpdateDelta += Dist * DeltaDir;
-								UpdateTfm.SetTranslation(CollisionProxyTfm.GetTranslation() + UpdateDelta);
-							}
+						// Allow CollisionProxyIndex = -1 to skip collision-enabled check (for prop capsules)
+						if (CollisionProxyIndex != INDEX_NONE && !TargetIntersectPhysicsAsset->IsCollisionEnabled(CollisionProxyIndex, BodyPhysIdx))
+						{
+							continue;
+						}
+			
+						FTransform BodyTfm = TargetPose[BodyPoseIdx];
+						const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
+						if (!BodyAggGeom)
+						{
+							continue;
+						}
+
+						FVector DeltaDir = FVector::ZeroVector;
+						double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
+						if (Dist > 0.0)
+						{
+							UpdateDelta += Dist * DeltaDir;
+							UpdateTfm.SetTranslation(CollisionProxyTfm.GetTranslation() + UpdateDelta);
 						}
 					}
 				}
+				IntersectDelta += UpdateDelta;
 			}
-			else
-			{
-				FIKRigGoal* IKGoal = OutIKGoals.FindByPredicate([TargetBoneName](const FIKRigGoal& Other){return Other.BoneName == TargetBoneName;});
-				FVector CompGoalShapeLoc = GoalLocBlendCompSpace(IKGoal, TargetBonePose)+IntersectDelta;
-				FTransform CollisionProxyTfm = FTransform(TargetBonePose.Rotator(), CompGoalShapeLoc, TargetBonePose.GetScale3D());
-				const FKAggregateGeom* CollisionProxyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, TargetBoneName);
-				
-				FTransform UpdateTfm = CollisionProxyTfm;
-				for (int j = 0; j < Settings.IntersectBodies.Num(); ++j)
-				{
-					FName BodyName = Settings.IntersectBodies[j];
-					if (!CacheTargetSkelIndices.Contains(BodyName))
-					{
-						continue;
-					}
-					int32 BodyPoseIdx = CacheTargetSkelIndices[BodyName];
-					if (BodyPoseIdx == INDEX_NONE)
-					{
-						continue;
-					}
-		
-					int32 BodyPhysIdx = TargetIntersectPhysicsAsset->FindBodyIndex(BodyName);
-					if (BodyPhysIdx == INDEX_NONE)
-					{
-						continue;
-					}
-
-					// Allow CollisionProxyIndex = -1 to skip collision-enabled check (for prop capsules)
-					if (CollisionProxyIndex != INDEX_NONE && !TargetIntersectPhysicsAsset->IsCollisionEnabled(CollisionProxyIndex, BodyPhysIdx))
-					{
-						continue;
-					}
-		
-					FTransform BodyTfm = TargetPose[BodyPoseIdx];
-					const FKAggregateGeom* BodyAggGeom = FPhysShapeUtils::FindBodyAggGeom(TargetIntersectPhysicsAsset, BodyName);
-					if (!BodyAggGeom)
-					{
-						continue;
-					}
-
-					FVector DeltaDir = FVector::ZeroVector;
-					double Dist = FBodyIntersectUtils::CalcIntersectionPairDelta(UpdateTfm, CollisionProxyAggGeom, BodyTfm, BodyAggGeom, DeltaDir);
-					if (Dist > 0.0)
-					{
-						UpdateDelta += Dist * DeltaDir;
-						UpdateTfm.SetTranslation(CollisionProxyTfm.GetTranslation() + UpdateDelta);
-					}
-				}
-			}
-			IntersectDelta += UpdateDelta;
 		}
 	}
 	
@@ -2756,7 +2819,7 @@ void FIKRetargetRelativeIKOp::UpdateCachePropNotifyInfo(URelativePropsBakeAnimNo
 		// Keep track of prop attach bones for post-solve pin/update
 		CachePinSourcePropBones.AddUnique(PropBone);
 	}
-	
+	CachePinTargetPropTransforms.SetNumZeroed(CachePinSourcePropBones.Num());
 	CachePropId2PinTargetPropSettingId.Init(INDEX_NONE, CachePinSourcePropBones.Num());
 	CachePropId2PinBoneDataId.Init(INDEX_NONE, CachePinSourcePropBones.Num());
 	int32 PinBoneId = 0;
@@ -2777,10 +2840,14 @@ void FIKRetargetRelativeIKOp::UpdateCachePropNotifyInfo(URelativePropsBakeAnimNo
 			if (CachePropIdx != INDEX_NONE)
 			{
 				CachePropId2PinBoneDataId[CachePropIdx] = PinBoneId;
+				
+				//Zero PinBoneData Cache
+				CachePinBoneData[PinBoneId].CachePrevSourcePropLocation = FVector::ZeroVector;
 			}
 			PinBoneId++;
 		}
 	}
+	
 }
 
 
