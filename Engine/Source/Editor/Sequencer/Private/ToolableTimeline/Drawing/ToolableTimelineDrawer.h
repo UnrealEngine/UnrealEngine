@@ -45,8 +45,6 @@ int32 DrawBackground(FMouseDrawInputData& MouseDrawInput);
 
 int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderController::FDrawTickArgs& InArgs);
 
-int32 DrawColorBlocks(FMouseDrawInputData& MouseDrawInput, const float InTickSize);
-
 int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
 	, const FKeyRenderer& InKeyRenderer
 	, TOptional<FToolableTimelineKeyViewCacheState>& InViewCache

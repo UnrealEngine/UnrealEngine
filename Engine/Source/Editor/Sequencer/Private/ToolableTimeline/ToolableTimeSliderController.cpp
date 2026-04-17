@@ -126,20 +126,7 @@ int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabel
 	Drawing::DrawBackground(MouseDrawInput);
 
 	// draw tick marks
-	float MajorTickHeight = 9.f;
-
-	const float TickSize = Drawing::CalculateTickSize(MouseDrawInput);
-
-	const TViewModelPtr<FSequenceModel> RootSequenceModel = GetRootSequenceModel();
-	if (const TViewModelPtr<IClockExtension> Clock = RootSequenceModel.ImplicitCast())
-	{
-		MajorTickHeight = Clock->GetCustomMajorTickSize(Sequencer);
-	}
-
-	if (TimelineSettings.Settings.bUseGridColorBlocks)
-	{
-		MouseDrawInput.LayerId = Drawing::DrawColorBlocks(MouseDrawInput, TickSize);
-	}
+	float MajorTickHeight = Drawing::CalculateTickSize(MouseDrawInput);
 
 	FDrawTickArgs DrawTickArgs;
 	DrawTickArgs.AllottedGeometry = MouseDrawInput.Geometry;
