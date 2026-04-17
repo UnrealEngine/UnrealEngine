@@ -1805,20 +1805,22 @@ void UMeshSculptToolBase::RegisterActions(FInteractiveToolActionSet& ActionSet)
 		EModifierKey::None, EKeys::Q,
 		[this]() { PreviousBrushModeAction(); });
 
-
+	constexpr EToolActionKeyRepeatMode KeyRepeatOnBrushAdjust = EToolActionKeyRepeatMode::Enabled;
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 60,
 		TEXT("SculptIncreaseSpeed"),
 		LOCTEXT("SculptIncreaseSpeed", "Increase Speed"),
 		LOCTEXT("SculptIncreaseSpeedTooltip", "Increase Brush Speed"),
 		EModifierKey::None, EKeys::E,
-		[this]() { IncreaseBrushSpeedAction(); });
+		[this]() { IncreaseBrushSpeedAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 61,
 		TEXT("SculptDecreaseSpeed"),
 		LOCTEXT("SculptDecreaseSpeed", "Decrease Speed"),
 		LOCTEXT("SculptDecreaseSpeedTooltip", "Decrease Brush Speed"),
 		EModifierKey::None, EKeys::W,
-		[this]() { DecreaseBrushSpeedAction(); });
+		[this]() { DecreaseBrushSpeedAction(); },
+		KeyRepeatOnBrushAdjust);
 
 
 
@@ -1827,56 +1829,64 @@ void UMeshSculptToolBase::RegisterActions(FInteractiveToolActionSet& ActionSet)
 		LOCTEXT("SculptIncreaseSize", "Increase Size"),
 		LOCTEXT("SculptIncreaseSizeTooltip", "Increase Brush Size"),
 		EModifierKey::None, EKeys::D,
-		[this]() { IncreaseBrushRadiusAction(); });
+		[this]() { IncreaseBrushRadiusAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 51,
 		TEXT("SculptDecreaseSize"),
 		LOCTEXT("SculptDecreaseSize", "Decrease Size"),
 		LOCTEXT("SculptDecreaseSizeTooltip", "Decrease Brush Size"),
 		EModifierKey::None, EKeys::S,
-		[this]() { DecreaseBrushRadiusAction(); });
+		[this]() { DecreaseBrushRadiusAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 52,
 		TEXT("SculptIncreaseSizeSmallStep"),
 		LOCTEXT("SculptIncreaseSize", "Increase Size"),
 		LOCTEXT("SculptIncreaseSizeTooltip", "Increase Brush Size"),
 		EModifierKey::Shift, EKeys::D,
-		[this]() { IncreaseBrushRadiusSmallStepAction(); });
+		[this]() { IncreaseBrushRadiusSmallStepAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 53,
 		TEXT("SculptDecreaseSizeSmallStemp"),
 		LOCTEXT("SculptDecreaseSize", "Decrease Size"),
 		LOCTEXT("SculptDecreaseSizeTooltip", "Decrease Brush Size"),
 		EModifierKey::Shift, EKeys::S,
-		[this]() { DecreaseBrushRadiusSmallStepAction(); });
+		[this]() { DecreaseBrushRadiusSmallStepAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::IncreaseBrushSize,
 		TEXT("SculptIncreaseRadius"),
 		LOCTEXT("SculptIncreaseRadius", "Increase Radius"),
 		LOCTEXT("SculptIncreaseRadiusTooltip", "Increase Brush Radius"),
 		EModifierKey::None, EKeys::RightBracket,
-		[this]() { IncreaseBrushRadiusAction(); });
+		[this]() { IncreaseBrushRadiusAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::DecreaseBrushSize,
 		TEXT("SculptDecreaseRadius"),
 		LOCTEXT("SculptDecreaseRadius", "Decrease Radius"),
 		LOCTEXT("SculptDecreaseRadiusTooltip", "Decrease Brush Radius"),
 		EModifierKey::None, EKeys::LeftBracket,
-		[this]() { DecreaseBrushRadiusAction(); });
+		[this]() { DecreaseBrushRadiusAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 54,
 		TEXT("SculptIncreaseRadiusSmallStep"),
 		LOCTEXT("SculptIncreaseRadius", "Increase Radius"),
 		LOCTEXT("SculptIncreaseRadiusTooltip", "Increase Brush Radius"),
 		EModifierKey::Shift, EKeys::RightBracket,
-		[this]() { IncreaseBrushRadiusSmallStepAction(); });
+		[this]() { IncreaseBrushRadiusSmallStepAction(); },
+		KeyRepeatOnBrushAdjust);
 
 	ActionSet.RegisterAction(this, (int32)EStandardToolActions::BaseClientDefinedActionID + 55,
 		TEXT("SculptDecreaseRadiusSmallStemp"),
 		LOCTEXT("SculptDecreaseRadius", "Decrease Radius"),
 		LOCTEXT("SculptDecreaseRadiusTooltip", "Decrease Brush Radius"),
 		EModifierKey::Shift, EKeys::LeftBracket,
-		[this]() { DecreaseBrushRadiusSmallStepAction(); });
+		[this]() { DecreaseBrushRadiusSmallStepAction(); },
+		KeyRepeatOnBrushAdjust);
 
 
 

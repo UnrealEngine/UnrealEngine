@@ -219,7 +219,10 @@ void TInteractiveToolCommands<CommandContextType>::BindCommandsForCurrentTool(TS
 		{
 			UICommandList->MapAction(
 				ActionCommand.UICommand,
-				FExecuteAction::CreateUObject(Tool, &UInteractiveTool::ExecuteAction, ActionCommand.ToolAction.ActionID));
+				FExecuteAction::CreateUObject(Tool, &UInteractiveTool::ExecuteAction, ActionCommand.ToolAction.ActionID),
+				(ActionCommand.ToolAction.KeyRepeatMode == EToolActionKeyRepeatMode::Enabled)
+					? EUIActionRepeatMode::RepeatEnabled
+					: EUIActionRepeatMode::RepeatDisabled);
 			//FCanExecuteAction::CreateRaw(this, &FEdModeFoliage::CurrentToolUsesBrush));
 		}
 	}
