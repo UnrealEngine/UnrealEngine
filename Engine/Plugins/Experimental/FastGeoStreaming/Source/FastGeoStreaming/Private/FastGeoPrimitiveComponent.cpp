@@ -983,6 +983,13 @@ void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsStateEnd_GameThread()
 
 UFastGeoSurrogateComponent* FFastGeoPrimitiveComponent::GetSurrogateComponent() const
 {
+	// Components with collision disabled are not assigned a surrogate descriptor
+	// index during cook-time transformation (see FastGeoWorldPartitionRuntimeCellTransformer).
+	if (SurrogateComponentDescriptorIndex == INDEX_NONE)
+	{
+		return nullptr;
+	}
+
 	if (UFastGeoContainer* Container = GetOwnerContainer(); ensure(Container))
 	{
 		if (Container->IsUsingSurrogateComponents())
