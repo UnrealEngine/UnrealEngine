@@ -41,7 +41,11 @@
 #include "UObject/OverridableManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
-#define PP_WITH_ENGINE_HOOKS 0
+#if __has_include("Serialization/SerializationHooksInternal.h")
+#	define PP_WITH_ENGINE_HOOKS 1
+#else
+#	define PP_WITH_ENGINE_HOOKS 0
+#endif
 
 namespace PlainProps::UE
 {
