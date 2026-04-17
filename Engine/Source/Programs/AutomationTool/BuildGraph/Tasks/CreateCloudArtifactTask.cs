@@ -120,10 +120,22 @@ namespace AutomationTool.Tasks
 		public string Files { get; set; } = null!;
 
 		/// <summary>
-		/// Files to include in the symbols artifact.
+		/// Files to include in the symbols build part.
 		/// </summary>
 		[TaskParameter(ValidationType = TaskParameterValidationType.FileSpec, Optional = true)]
 		public string? SymbolFiles { get; set; } = null;
+
+		/// <summary>
+		/// Files to include in the Metadata build part.
+		/// </summary>
+		[TaskParameter(ValidationType = TaskParameterValidationType.FileSpec, Optional = true)]
+		public string? MetadataFiles { get; set; } = null;
+
+				/// <summary>
+		/// Files to include in the SensitiveMetadata build part.
+		/// </summary>
+		[TaskParameter(ValidationType = TaskParameterValidationType.FileSpec, Optional = true)]
+		public string? SensitiveMetadataFiles { get; set; } = null;
 
 		/// <summary>
 		/// Other metadata for the artifact, separated by semicolons. Use key=value for each field.
@@ -177,6 +189,14 @@ namespace AutomationTool.Tasks
 		/// Enable to create an Unreal Insights trace of the upload process
 		/// </summary>
 		public bool EnableTracing { get; set; } = true;
+
+		/// <summary>
+		/// A string of build parts.
+		/// Format : buildPartName=#tagSetOfFiles
+		/// Separator: ';'
+		/// </summary>
+		[TaskParameter(Optional = true)]
+		public string AdditionalBuildParts { get; set; } = null!;
 	}
 
 	/// <summary>
@@ -535,6 +555,7 @@ namespace AutomationTool.Tasks
 
 						if (!String.IsNullOrEmpty(_parameters.SymbolFiles))
 						{
+							Logger.LogInformation("Writing Symbols part");
 							writer.WriteObjectStart("symbols");
 							{
 								writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
@@ -542,6 +563,48 @@ namespace AutomationTool.Tasks
 									filter: fileName => _supportedSymbolsExtensions.Contains(Path.GetExtension(fileName).ToLowerInvariant()));
 							}
 							writer.WriteObjectEnd();
+						}
+						if (!String.IsNullOrEmpty(_parameters.MetadataFiles))
+						{
+							Logger.LogInformation("Writing Metadata part");
+							writer.WriteObjectStart("metadata");
+							{
+								writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+								WriteFilesArray(_parameters.MetadataFiles!);
+							}
+							writer.WriteObjectEnd();
+						}
+						if (!String.IsNullOrEmpty(_parameters.SensitiveMetadataFiles))
+						{
+							Logger.LogInformation("Writing Sensitive Metadata part");
+							writer.WriteObjectStart("sensitiveMetadata");
+							{
+								writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+								WriteFilesArray(_parameters.SensitiveMetadataFiles!);
+							}
+							writer.WriteObjectEnd();
+						}
+						if(!String.IsNullOrEmpty(_parameters.AdditionalBuildParts))
+						{
+							foreach(string combinedBuildPart in SplitDelimitedList(_parameters.AdditionalBuildParts))
+							{								
+								string[] separatedBuildPart = combinedBuildPart.Split('=',StringSplitOptions.RemoveEmptyEntries);								
+								if(separatedBuildPart.Count()==2)
+								{
+									Logger.LogInformation("Writing {separatedBuildPart[0]} part",separatedBuildPart[0]);
+									writer.WriteObjectStart(separatedBuildPart[0]);
+									{
+										writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+										WriteFilesArray(separatedBuildPart[1]);
+									}
+									writer.WriteObjectEnd();
+								}
+								else
+								{
+									Logger.LogError("Additonal buildpart was specified but contained an invalid partName:partFiles pair. It included {combinedBuildPart}", combinedBuildPart);
+									throw new AutomationException("buildPart Syntax is incorrect");
+								}
+							}
 						}
 					}
 					writer.WriteObjectEnd();
