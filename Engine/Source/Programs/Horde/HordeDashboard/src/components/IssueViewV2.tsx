@@ -1190,6 +1190,305 @@ const StreamCanvas: React.FC = () => {
 }
 
 
+// ----- AutoRCA: build-health-rca artifact viewer -------------------------------
+//
+// Renders the RCA envelope produced by HordeRemoteAiWorker (ResultWriter.cs).
+// Shown as a second top-level tab on an issue when an artifact of type
+// `build-health-rca` exists for that issue (key `issue:{id}`).
+//
+
+// ----- Types -----
+// Only the fields we actually render are modeled; everything's optional so
+// older or partial envelopes still show what they have.
+interface RcaFinding { type: string; detail: string; }
+interface RcaArtifactEvent { severity?: string; line?: number; message?: string; }
+interface RcaArtifactLog { source?: string; events?: RcaArtifactEvent[]; commitOrder?: number; }
+interface RcaAiMetrics { model?: string; inputTokens?: number; outputTokens?: number; }
+interface RcaEvidence { spansAnalyzed?: number; suspectCLs?: number; transitionWindows?: number; artifactsDownloaded?: number; parsedErrors?: number; parsedWarnings?: number; }
+interface RcaSuspect { commitId?: string; authorId?: string; confidence?: number; whySuspect?: string; briefReason?: string; description?: string; }
+interface RcaPayload {
+   confidence?: number;
+   analysisStage?: string;
+   pipelineVersion?: string;
+   reasonMarkdown?: string;
+   reasoning?: string;
+   findings?: RcaFinding[];
+   suspects?: RcaSuspect[];
+   artifactLogs?: RcaArtifactLog[];
+   aiMetrics?: RcaAiMetrics;
+   evidence?: RcaEvidence;
+}
+interface RcaEnvelope {
+   startedAtUtc?: string;
+   completedAtUtc?: string;
+   telemetry?: { [k: string]: unknown };
+   payload?: RcaPayload;
+}
+
+// ----- Colors -----
+// Theme-aware palette. Dark uses the VS Code colors from RemoteAiView; light
+// remaps to Fluent values. Status colors route through dashboard.getStatusColors()
+// so errors/warnings match user preferences and the rest of Horde.
+type AutoRcaColors = ReturnType<typeof autoRcaColors>;
+function autoRcaColors() {
+   const dark = dashboard.darktheme;
+   const status = dashboard.getStatusColors();
+   return {
+      text: dark ? "#d4d4d4" : "#323130",
+      subtext: dark ? "#858585" : "#605e5c",
+      chipBg: dark ? "#252526" : "#f3f2f1",
+      chipBorder: dark ? "#3c3c3c" : "#edebe9",
+      rowBorder: dark ? "#2a2a2a" : "#edebe9",
+      codeBg: dark ? "#1e1e1e" : "#faf9f8",
+      success: status.get(StatusColor.Success) ?? (dark ? "#48940f" : "#52C705"),
+      warning: status.get(StatusColor.Warnings) ?? (dark ? "#d6b445" : "#EDC74A"),
+      failure: status.get(StatusColor.Failure) ?? (dark ? "#c44525" : "#DE4522"),
+   };
+}
+
+// error/suspect/action route through dashboard status colors; timeline/impact
+// are purely categorical (not success/failure signals) so they keep distinct
+// hues. Unknown types fall back to subtext grey.
+const findingColor = (type: string, c: AutoRcaColors): string => ({
+   error: c.failure,
+   suspect: c.warning,
+   action: c.success,
+   timeline: "#569cd6",
+   impact: "#c586c0",
+} as Record<string, string>)[type] ?? c.subtext;
+
+const confidenceColor = (confidence: number, c: AutoRcaColors): string =>
+   confidence >= 0.8 ? c.success : confidence >= 0.5 ? c.warning : c.failure;
+
+const severityColor = (severity: string | undefined, c: AutoRcaColors): string =>
+   severity === "error" ? c.failure : severity === "warning" ? c.warning : c.subtext;
+
+// ----- Leaf components -----
+
+const ConfidenceBadge: React.FC<{ confidence: number }> = ({ confidence }) => {
+   const c = autoRcaColors();
+   const color = confidenceColor(confidence, c);
+   return <Stack horizontal verticalAlign="center" style={{
+      display: "inline-flex", gap: 10, padding: "8px 16px", borderRadius: 6,
+      background: c.chipBg, border: `2px solid ${color}`,
+   }}>
+      <Text style={{ fontSize: 28, fontWeight: 700, color, fontFamily: "monospace", lineHeight: 1 }}>{Math.round(confidence * 100)}%</Text>
+      <Text style={{ fontSize: 14, color: c.text, fontWeight: 500 }}>confidence</Text>
+   </Stack>;
+};
+
+const FindingsList: React.FC<{ findings: RcaFinding[] }> = ({ findings }) => {
+   const c = autoRcaColors();
+   return <Stack tokens={{ childrenGap: 4 }}>
+      {findings.map((f, i) =>
+         <Stack horizontal tokens={{ childrenGap: 8 }} key={i} verticalAlign="center" style={{ padding: "4px 0" }}>
+            <Text style={{
+               fontSize: 12, fontWeight: 600, padding: "1px 6px", borderRadius: 3,
+               background: c.chipBg, color: findingColor(f.type, c),
+               minWidth: 60, textAlign: "center", textTransform: "uppercase", flexShrink: 0,
+               fontFamily: "monospace",
+            }}>{f.type}</Text>
+            <Text style={{ fontSize: 14, color: c.text, lineHeight: 1.4 }}>{f.detail}</Text>
+         </Stack>
+      )}
+   </Stack>;
+};
+
+const SuspectsTable: React.FC<{ suspects: RcaSuspect[] }> = ({ suspects }) => {
+   const c = autoRcaColors();
+   const th: React.CSSProperties = { textAlign: "left", padding: "4px 8px", color: c.subtext, fontWeight: 600 };
+   const td: React.CSSProperties = { padding: "4px 8px", color: c.text };
+   return <div style={{ overflowX: "auto" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
+         <thead>
+            <tr style={{ borderBottom: `1px solid ${c.chipBorder}` }}>
+               <th style={th}>CL</th><th style={th}>Author</th><th style={th}>Confidence</th><th style={th}>Reason</th>
+            </tr>
+         </thead>
+         <tbody>
+            {suspects.map((s, i) =>
+               <tr key={i} style={{ borderBottom: `1px solid ${c.rowBorder}` }}>
+                  <td style={{ ...td, fontFamily: "monospace" }}>{s.commitId}</td>
+                  <td style={td}>{s.authorId}</td>
+                  <td style={{ ...td, color: s.confidence != null ? confidenceColor(s.confidence, c) : c.subtext }}>
+                     {s.confidence != null ? `${Math.round(s.confidence * 100)}%` : "-"}
+                  </td>
+                  <td style={td}>{s.whySuspect ?? s.briefReason ?? s.description ?? ""}</td>
+               </tr>
+            )}
+         </tbody>
+      </table>
+   </div>;
+};
+
+// 2-column key/value grid used by the Evidence tab sections.
+const KvSection: React.FC<{ title: string, rows: [string, string | number | undefined][] }> = ({ title, rows }) => {
+   const c = autoRcaColors();
+   return <Stack tokens={{ childrenGap: 8 }}>
+      <Text style={{ fontSize: 13, fontWeight: 600, color: c.text }}>{title}</Text>
+      <div style={{ display: "grid", gridTemplateColumns: "180px 1fr", gap: "4px 12px" }}>
+         {rows.filter(([, v]) => v !== undefined).map(([label, value]) =>
+            <React.Fragment key={label}>
+               <Text style={{ fontSize: 11, color: c.subtext, fontWeight: 600 }}>{label}</Text>
+               <Text style={{ fontSize: 12, color: c.text, fontFamily: "monospace" }}>{value}</Text>
+            </React.Fragment>
+         )}
+      </div>
+   </Stack>;
+};
+
+// ----- Subpivot panels -----
+
+const AutoRcaOverview: React.FC<{ env: RcaEnvelope }> = ({ env }) => {
+   const p = env.payload ?? {};
+   const findings = p.findings ?? [];
+   const c = autoRcaColors();
+   return <Stack tokens={{ childrenGap: 14 }}>
+      {p.confidence !== undefined && <Stack horizontal tokens={{ childrenGap: 14 }} verticalAlign="center">
+         <ConfidenceBadge confidence={p.confidence} />
+         <Text style={{ fontSize: 14, color: c.text, fontStyle: "italic" }}>AI can be wrong — we're working on making it better.</Text>
+      </Stack>}
+      {findings.length > 0
+         ? <FindingsList findings={findings} />
+         : <Text style={{ color: c.subtext }}>No findings available.</Text>}
+   </Stack>;
+};
+
+const AutoRcaAnalysis: React.FC<{ env: RcaEnvelope }> = ({ env }) => (
+   <Markdown styles={{ root: { paddingRight: 12, th: { fontSize: 12 } } }}>
+      {env.payload?.reasonMarkdown ?? env.payload?.reasoning ?? "_No analysis available._"}
+   </Markdown>
+);
+
+const AutoRcaEvidence: React.FC<{ env: RcaEnvelope }> = ({ env }) => {
+   const p = env.payload ?? {};
+   const ev = p.evidence ?? {};
+   const ai = p.aiMetrics ?? {};
+   const tel = env.telemetry ?? {};
+   const c = autoRcaColors();
+
+   const duration = (env.startedAtUtc && env.completedAtUtc)
+      ? Math.round((new Date(env.completedAtUtc).getTime() - new Date(env.startedAtUtc).getTime()) / 1000)
+      : undefined;
+
+   const chip = (label: string) =>
+      <Text style={{ fontSize: 12, padding: "2px 8px", borderRadius: 3, background: c.chipBg, color: c.text }}>{label}</Text>;
+
+   // telemetry entries come in two shapes: bare number (seconds) or
+   // { seconds, ops } — normalize both to a "<n>s" or "<n>s / <ops> ops" string.
+   const telRows: [string, string | undefined][] = Object.entries(tel).map(([k, v]) => {
+      if (typeof v === "number") return [k, `${v}s`];
+      if (v && typeof v === "object" && "seconds" in (v as object)) {
+         const o = v as { seconds?: number; ops?: number };
+         return [k, `${o.seconds ?? 0}s / ${o.ops ?? 0} ops`];
+      }
+      return [k, undefined];
+   });
+
+   const hasChips = p.analysisStage || p.pipelineVersion || duration !== undefined;
+
+   return <Stack tokens={{ childrenGap: 18 }}>
+      {hasChips && <Stack horizontal tokens={{ childrenGap: 10 }} verticalAlign="center" wrap>
+         {p.analysisStage && chip(p.analysisStage)}
+         {p.pipelineVersion && <Text style={{ fontSize: 12, color: c.subtext, fontFamily: "monospace" }}>{p.pipelineVersion}</Text>}
+         {duration !== undefined && chip(`${duration}s`)}
+      </Stack>}
+
+      {p.suspects && p.suspects.length > 0 && <Stack tokens={{ childrenGap: 8 }}>
+         <Text style={{ fontSize: 13, fontWeight: 600, color: c.text }}>Suspects ({p.suspects.length})</Text>
+         <SuspectsTable suspects={p.suspects} />
+      </Stack>}
+
+      <KvSection title="Evidence" rows={[
+         ["Spans analyzed", ev.spansAnalyzed],
+         ["Suspect CLs", ev.suspectCLs?.toLocaleString()],
+         ["Transition windows", ev.transitionWindows],
+         ["Artifacts downloaded", ev.artifactsDownloaded],
+         ["Parsed errors", ev.parsedErrors],
+         ["Parsed warnings", ev.parsedWarnings],
+      ]} />
+
+      <KvSection title="AI Metrics" rows={[
+         ["Model", ai.model],
+         ["Input tokens", ai.inputTokens?.toLocaleString()],
+         ["Output tokens", ai.outputTokens?.toLocaleString()],
+      ]} />
+
+      <KvSection title="Telemetry" rows={telRows} />
+   </Stack>;
+};
+
+const AutoRcaArtifactLogs: React.FC<{ env: RcaEnvelope }> = ({ env }) => {
+   const logs = env.payload?.artifactLogs ?? [];
+   const c = autoRcaColors();
+   if (logs.length === 0) {
+      return <Text style={{ color: c.subtext }}>No artifact logs in this envelope.</Text>;
+   }
+   const totalEvents = logs.reduce((s, l) => s + (l.events?.length ?? 0), 0);
+   // Each source is grouped by a 3px left accent bar (no card fill) with
+   // generous inter-source spacing — gives visual separation without the
+   // heavy-card look.
+   return <Stack tokens={{ childrenGap: 28 }}>
+      <Text style={{ fontSize: 11, color: c.subtext }}>{logs.length} sources, {totalEvents} events total</Text>
+      {logs.map((log, i) =>
+         <Stack key={i} horizontal tokens={{ childrenGap: 12 }}>
+            <Stack style={{ width: 3, flexShrink: 0, background: c.chipBorder, borderRadius: 2 }} />
+            <Stack tokens={{ childrenGap: 10 }} style={{ flex: 1, minWidth: 0 }}>
+               <Stack horizontal tokens={{ childrenGap: 10 }} verticalAlign="center" wrap>
+                  {log.commitOrder && <Text style={{ fontSize: 13, fontWeight: 600, color: c.text, fontFamily: "monospace" }}>CL {log.commitOrder}</Text>}
+                  <Text style={{ fontSize: 11, color: c.subtext, fontFamily: "monospace", wordBreak: "break-all", flex: 1 }}>{log.source}</Text>
+               </Stack>
+               <Stack tokens={{ childrenGap: 8 }}>
+                  {log.events?.map((ev, j) =>
+                     <Stack horizontal tokens={{ childrenGap: 10 }} key={j} verticalAlign="start">
+                        <Text style={{
+                           fontSize: 11, fontWeight: 600, color: severityColor(ev.severity, c),
+                           fontFamily: "monospace", width: 68, flexShrink: 0,
+                           textTransform: "uppercase", letterSpacing: 0.5,
+                        }}>{ev.severity ?? "info"}</Text>
+                        <Text style={{
+                           fontSize: 11, color: c.text, fontFamily: "monospace",
+                           whiteSpace: "pre-wrap", wordBreak: "break-word", lineHeight: 1.5, flex: 1,
+                        }}>{ev.message}</Text>
+                     </Stack>
+                  )}
+               </Stack>
+            </Stack>
+         </Stack>
+      )}
+   </Stack>;
+};
+
+const AutoRcaRaw: React.FC<{ raw: string }> = ({ raw }) => {
+   const c = autoRcaColors();
+   return <pre style={{
+      background: c.codeBg, border: `1px solid ${c.chipBorder}`, borderRadius: 4, padding: 12,
+      fontSize: 11, lineHeight: 1.5, color: c.text, margin: 0,
+      whiteSpace: "pre-wrap", wordBreak: "break-word",
+   }}>{raw}</pre>;
+};
+
+// ----- Pivot scaffolding -----
+// Each subpivot panel has its own scroll surface with a viewport-relative
+// height so it sits inside the visible area regardless of parent flex
+// chain (Fluent's Pivot doesn't propagate height reliably). The offset
+// reserves page chrome above+below the scroll box; tune if content clips.
+const AUTO_RCA_SCROLL_HEIGHT = "calc(100vh - 320px)";
+const AutoRcaScroll: React.FC<{ children: React.ReactNode }> = ({ children }) =>
+   <div style={{ height: AUTO_RCA_SCROLL_HEIGHT, overflowY: "auto", paddingTop: 8, paddingRight: 12 }}>{children}</div>;
+
+const AutoRcaSubPivot: React.FC<{ env: RcaEnvelope, raw: string }> = ({ env, raw }) => (
+   <Pivot>
+      <PivotItem headerText="Overview" itemKey="overview"><AutoRcaScroll><AutoRcaOverview env={env} /></AutoRcaScroll></PivotItem>
+      <PivotItem headerText="Analysis" itemKey="analysis"><AutoRcaScroll><AutoRcaAnalysis env={env} /></AutoRcaScroll></PivotItem>
+      <PivotItem headerText="Evidence" itemKey="evidence"><AutoRcaScroll><AutoRcaEvidence env={env} /></AutoRcaScroll></PivotItem>
+      <PivotItem headerText="Artifact Logs" itemKey="artifactLogs"><AutoRcaScroll><AutoRcaArtifactLogs env={env} /></AutoRcaScroll></PivotItem>
+      <PivotItem headerText="Raw JSON" itemKey="raw"><AutoRcaScroll><AutoRcaRaw raw={raw} /></AutoRcaScroll></PivotItem>
+   </Pivot>
+);
+
+// ----- end AutoRCA ------------------------------------------------------------
+
 type SummaryItem = {
    title: string;
    text: string;
@@ -1641,28 +1940,76 @@ const StepPanel: React.FC<{ streamId: string, hstep: GetIssueStepResponse }> = o
 const IssuePanelNew: React.FC = () => {
 
    useEffect(() => {
-
-      return () => {
-         details.clear();
-      };
-
-
+      return () => { details.clear(); };
    }, []);
+
+   const [activeTab, setActiveTab] = useState("summary");
+   const [rcaArtifactId, setRcaArtifactId] = useState<string>();
+   const [rcaEnvelope, setRcaEnvelope] = useState<RcaEnvelope>();
+   const [rcaRaw, setRcaRaw] = useState<string>();
+   const [rcaError, setRcaError] = useState<string>();
+   const [rcaLoading, setRcaLoading] = useState(false);
+
    const issue = details.issue!;
+
+   const issueId = issue?.id;
+   useEffect(() => {
+      if (!issueId) return;
+      let cancelled = false;
+      backend.getJobArtifactsV2(undefined, [`issue:${issueId}`])
+         .then(resp => {
+            if (cancelled) return;
+            const rca = (resp.artifacts ?? []).find(a => a.type === "build-health-rca");
+            if (rca) setRcaArtifactId(rca.id);
+         })
+         .catch(() => { /* best-effort probe; absence just hides the tab */ });
+      return () => { cancelled = true; };
+   }, [issueId]);
 
    if (!issue) {
       return null;
    }
 
+   const onTabClick = (item?: PivotItem) => {
+      const key = item?.props.itemKey ?? "summary";
+      setActiveTab(key);
+      if (key !== "autorca") return;
+      if (!rcaArtifactId || rcaEnvelope !== undefined || rcaLoading || rcaError) return;
+      setRcaLoading(true);
+      backend.getArtifactV2(rcaArtifactId, "result.json")
+         .then(data => {
+            setRcaEnvelope(data as RcaEnvelope);
+            setRcaRaw(JSON.stringify(data, null, 2));
+         })
+         .catch(e => setRcaError(String(e)))
+         .finally(() => setRcaLoading(false));
+   };
 
+   // Summary content is kept mounted via CSS display toggle so StreamCanvas
+   // doesn't re-mount on tab switch (re-mounting its parent flex chain made
+   // the canvas pop from its 50px placeholder up to its real size). AutoRCA
+   // is conditionally rendered — it has its own internal height logic
+   // (AutoRcaScroll maxHeight) which works from a stable fresh mount.
+   const summaryVis = activeTab === "summary" ? undefined : "none";
    return <Stack style={{ paddingLeft: 12 + 8, paddingRight: 12 + 8, paddingTop: 8, height: "100%" }} tokens={{ childrenGap: 12 }}>
-      <IssueSummaryPanel />
-      <Stack style={{ flexGrow: 1, flexShrink: 0 }}>
+      <Pivot onLinkClick={onTabClick} selectedKey={activeTab}>
+         <PivotItem headerText="Summary" itemKey="summary" />
+         {!!rcaArtifactId && <PivotItem headerText="AutoRCA" itemKey="autorca" />}
+      </Pivot>
+      <Stack style={{ display: summaryVis, flexGrow: 0, flexShrink: 0 }}>
+         <IssueSummaryPanel />
+      </Stack>
+      <Stack style={{ display: summaryVis, flexGrow: 1, flexShrink: 0 }}>
          <StreamCanvas />
       </Stack>
-   </Stack>
+      {activeTab === "autorca" && <Stack>
+         {rcaLoading && <Spinner size={SpinnerSize.small} label="Loading RCA envelope..." />}
+         {!!rcaError && <Text>Error loading RCA artifact: {rcaError}</Text>}
+         {!!rcaEnvelope && !!rcaRaw && <AutoRcaSubPivot env={rcaEnvelope} raw={rcaRaw} />}
+      </Stack>}
+   </Stack>;
 
-}
+};
 
 const IssueCommandBar: React.FC = () => {
 
