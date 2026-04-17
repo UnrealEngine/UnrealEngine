@@ -332,7 +332,7 @@ void UMeshPaintVirtualTexture::BeginCacheForCookedPlatformData(const ITargetPlat
 	// Even though we skip the cook of this object for non VT platforms in URuntimeVirtualTexture::Serialize()
 	// we still load the object at cook time and kick off the DDC build. This will trigger an error in the texture DDC code.
 	// Either we need to make the DDC code more robust for non VT platforms or we can skip the process here...
-	if (!UseVirtualTexturing(GMaxRHIShaderPlatform, TargetPlatform))
+	if (!UseVirtualTexturing(TargetPlatform))
 	{
 		return;
 	}
@@ -342,7 +342,7 @@ void UMeshPaintVirtualTexture::BeginCacheForCookedPlatformData(const ITargetPlat
 
 bool UMeshPaintVirtualTexture::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
 {
-	if (!UseVirtualTexturing(GMaxRHIShaderPlatform, TargetPlatform))
+	if (!UseVirtualTexturing(TargetPlatform))
 	{
 		return true;
 	}
@@ -352,7 +352,7 @@ bool UMeshPaintVirtualTexture::IsCachedCookedPlatformDataLoaded(const ITargetPla
 
 void UMeshPaintVirtualTexture::ClearCachedCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
-	if (!UseVirtualTexturing(GMaxRHIShaderPlatform, TargetPlatform))
+	if (!UseVirtualTexturing(TargetPlatform))
 	{
 		return;
 	}

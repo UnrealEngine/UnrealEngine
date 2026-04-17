@@ -1194,59 +1194,36 @@ RENDERCORE_API void QuantizeSceneBufferSize(const FIntPoint& InBufferSize, FIntP
 
 RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform InShaderPlatform)
 {
-	static FShaderPlatformCachedIniValue<bool> VirtualTexturesIniValue(TEXT("r.VirtualTextures"));
-	if (!VirtualTexturesIniValue.Get(InShaderPlatform))
-	{
-		return false;
-	}
-
-	if (IsMobilePlatform(InShaderPlatform))
-	{
-		// We treat r.Mobile.VirtualTextures as per project, and _not_ per platform.
-		// To change virtual texture support per platform use r.VirtualTextures.
-		// This makes management simpler and avoids a case where virtual texture support for platforms that support both desktop and mobile renderers could diverge.
-		// The values can't diverge per platform because we only cook one version of the texture resources.
-		static const auto CVarMobileVirtualTextures = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Mobile.VirtualTextures"));
-		static  bool bMobileVirtualTextures = CVarMobileVirtualTextures->GetValueOnAnyThread() != 0;
-		if (!bMobileVirtualTextures)
-		{
-			return false;
-		}
-	}
-
-	return true;
+	// Use FTargetPlatformCachedIniValue because the setting affects texture builds and must match across the target's shader platforms.
+	static FTargetPlatformCachedIniValue<int32> PerTargetCVar(TEXT("r.VirtualTextures"));
+	return PerTargetCVar.Get(InShaderPlatform) != 0;
 }
 
 RENDERCORE_API bool UseVirtualTexturing(const ITargetPlatformSettings* InTargetPlatform)
 {
 	if (InTargetPlatform != nullptr)
 	{	
-		TArray<FName> ShaderFormats;
-		InTargetPlatform->GetAllTargetedShaderFormats(ShaderFormats);
-		
-		for (FName ShaderFormat : ShaderFormats)
-		{
-			const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(ShaderFormat);
-			if (!UseVirtualTexturing(ShaderPlatform))
-			{
-				return false;
-			}
-		}
+		static FTargetPlatformCachedIniValue<int32> PerTargetCVar(TEXT("r.VirtualTextures"));
+		return PerTargetCVar.Get(FName(InTargetPlatform->IniPlatformName())) != 0;
 	}
-
-	return true;
+	return UseVirtualTexturing(GMaxRHIShaderPlatform);
 }
 
 RENDERCORE_API bool UseVirtualTexturing(const FStaticShaderPlatform InShaderPlatform, const ITargetPlatformSettings* InTargetPlatform)
 {
-	return UseVirtualTexturing(InShaderPlatform) && UseVirtualTexturing(InTargetPlatform);
+	return InTargetPlatform != nullptr ? UseVirtualTexturing(InTargetPlatform) : UseVirtualTexturing(InShaderPlatform);
 }
 
-
-RENDERCORE_API bool UseVirtualTextureLightmap(const FStaticShaderPlatform InShaderPlatform, const ITargetPlatformSettings* TargetPlatform)
+RENDERCORE_API bool UseVirtualTextureLightmap(const FStaticShaderPlatform InShaderPlatform, const ITargetPlatformSettings* InTargetPlatform)
 {
-	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.VirtualTexturedLightmaps"));
-	return (PerPlatformCVar.Get(InShaderPlatform) != 0) && UseVirtualTexturing(InShaderPlatform, TargetPlatform);
+	static FTargetPlatformCachedIniValue<int32> PerTargetCVar(TEXT("r.VirtualTexturedLightmaps"));
+
+	if (InTargetPlatform != nullptr)
+	{
+		return UseVirtualTexturing(InTargetPlatform) && PerTargetCVar.Get(FName(InTargetPlatform->IniPlatformName())) != 0;
+	}
+
+	return UseVirtualTexturing(InShaderPlatform) && PerTargetCVar.Get(InShaderPlatform) != 0;
 }
 
 RENDERCORE_API bool UseNaniteLandscapeMesh(EShaderPlatform ShaderPlatform)

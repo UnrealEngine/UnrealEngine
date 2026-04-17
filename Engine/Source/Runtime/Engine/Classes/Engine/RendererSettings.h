@@ -344,12 +344,8 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired=true))
 	bool bMobileAllowDitheredLODTransition;
 
-	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
-		EditCondition = "bVirtualTextures",
-		ConsoleVariable = "r.Mobile.VirtualTextures", DisplayName = "Enable virtual texture support on Mobile",
-		ToolTip = "Whether to support virtual textures on mobile. Requires general virtual texturing option enabled as well. Changing this setting requires restarting the editor.",
-		ConfigRestartRequired = true))
-	uint32 bMobileVirtualTextures : 1;
+	UPROPERTY()
+	uint32 bMobileVirtualTextures_DEPRECATED : 1; // Deprecated: override bVirtualTextures in per platform .ini files instead.
 
 	UPROPERTY(config, EditAnywhere, Category = Materials, meta = (
 		ConsoleVariable = "r.DiscardUnusedQuality", DisplayName = "Game Discards Unused Material Quality Levels",
@@ -395,7 +391,7 @@ class URendererSettings : public UDeveloperSettings
 	 */
 	UPROPERTY(config, EditAnywhere, Category = VirtualTextures, meta = (
 		ConsoleVariable = "r.VirtualTextures", DisplayName = "Enable virtual texture support",
-		ToolTip = "When enabled, textures can be streamed using the virtual texture system. Changing this setting requires restarting the editor.",
+		ToolTip = "When enabled, textures can be streamed using the virtual texture system. Can be overridden per platform in the <Platform>Engine.ini files. Changing this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	uint32 bVirtualTextures : 1;
 
