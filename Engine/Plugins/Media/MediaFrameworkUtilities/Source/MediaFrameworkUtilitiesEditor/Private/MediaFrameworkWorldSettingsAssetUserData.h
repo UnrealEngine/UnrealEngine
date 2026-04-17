@@ -169,6 +169,14 @@ public:
 namespace UE::MediaFrameworkWorldSettings::Helpers
 {
 	/**
+	 * Gets whether there is output info of any type for the specified media output in the capture settings
+	 * @param InSettings The capture settings to search in
+	 * @param InMediaOutput The media output to look for references for
+	 * @return true if there is valid output info for the media output; otherwise, false
+	 */
+	bool HasAnyOutputInfoForMediaOutput(UMediaFrameworkWorldSettingsAssetUserData* InSettings, UMediaOutput* InMediaOutput);
+	
+	/**
 	 * Finds the first capture output info of a specific type in the capture settings that reference the specified media output
 	 * @tparam TOutputInfo The type of capture output info to search for
 	 * @param InSettings The capture settings to search in
