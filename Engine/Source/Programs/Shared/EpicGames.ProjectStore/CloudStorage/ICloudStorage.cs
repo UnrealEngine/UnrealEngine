@@ -286,6 +286,20 @@ namespace EpicGames.ProjectStore
 		Task DownloadBuildAsync(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
+		/// Download a build using all the required fields. Ex: Pass file patterns as strings directly to <paramref name="includeFiles"/> and <paramref name="excludeFiles"/> params. 
+		/// </summary>
+		/// <param name="bucketId">The bucket</param>
+		/// <param name="buildId">The id of the build</param>
+		/// <param name="outputDir">The directory to write the build to</param>
+		/// <param name="includeFiles">List of file patterns of files to download, if specified only files matching these patterns are downloaded</param>
+		/// <param name="excludeFiles">List of file patterns to exclude. If combined with include files these apply after the include files</param>
+		/// <param name="downloadOptions">Advanced options for reconfiguring the download</param>
+		/// <param name="progress">Progress reporting</param>
+		/// <param name="optionsOverride">Optional per invocation overrides of options</param>
+		/// <param name="cancellationToken">A cancellation token</param>
+		Task DownloadBuildAsyncEx(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<string>? includeFiles = null, List<string>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
 		/// Download a build using all the required fields
 		/// </summary>
 		/// <param name="bucketId">The bucket</param>
@@ -299,6 +313,21 @@ namespace EpicGames.ProjectStore
 		/// <param name="cancellationToken">A cancellation token</param>
 		/// <returns></returns>
 		void DownloadBuild(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
+
+		/// <summary>
+		/// Download a build using all the required fields. Ex: Pass file patterns as strings directly to <paramref name="includeFiles"/> and <paramref name="excludeFiles"/> params. 
+		/// </summary>
+		/// <param name="bucketId">The bucket</param>
+		/// <param name="buildId">The id of the build</param>
+		/// <param name="outputDir">The directory to write the build to</param>
+		/// <param name="includeFiles">List of file patterns of files to download, if specified only files matching these patterns are downloaded</param>
+		/// <param name="excludeFiles">List of file patterns to exclude. If combined with include files these apply after the include files</param>
+		/// <param name="downloadOptions">Advanced options for reconfiguring the download</param>
+		/// <param name="progress">Progress reporting</param>
+		/// <param name="optionsOverride">Optional per invocation overrides of options</param>
+		/// <param name="cancellationToken">A cancellation token</param>
+		/// <returns></returns>
+		void DownloadBuildEx(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<string>? includeFiles = null, List<string>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Download a build using a single uri value that encodes everything needed to locate the build

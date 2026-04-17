@@ -83,6 +83,11 @@ void FBuildSyncLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchP
 		return BuildInfo->IsConnected() && !BuildInfo->IsRefreshing() && !GIsEditor;
 	};
 
+	auto IsSkipContentInStageEnabled = [this]()
+	{
+		return GetBuildType() == TEXT("staged-build");
+	};
+
 	AddDefaultHeading(ProfileTreeData)
 		.AddWidget( LOCTEXT("ConnectionLabel", "Connection"),
 			{
@@ -96,6 +101,15 @@ void FBuildSyncLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchP
 				.IsEnabled = IsEnabledAndReady,
 			},
 			CreateBuildTypeSelectionWidget()
+		)
+		.AddBoolean(LOCTEXT("SkipContentLabel", "Skip Content"), 
+			{
+				.GetValue = [this]() { return GetConfigBool(EConfig::PerProfile, TEXT("SkipContentInStaged")); },
+				.SetValue = [this](bool bEnable){ SetConfigBool(EConfig::PerProfile, TEXT("SkipContentInStaged"), bEnable); },
+				.IsVisible = IsSkipContentInStageEnabled,
+				.IsEnabled = IsEnabledAndReady,
+			},
+			LOCTEXT("SkipContentDescription", "Download staged build without cooked content")
 		)
 		.AddWidget( LOCTEXT("BuildLabel", "Build"),
 			{
@@ -823,6 +837,12 @@ void FBuildSyncLaunchExtensionInstance::CustomizeUATCommandLine( FString& InOutC
 	if (!DestinationDirectory.IsEmpty())
 	{
 		CommandLine += FString::Printf(TEXT(" -stagingdirectory=\"%s\""), *DestinationDirectory);
+	}
+
+	const bool bSkipContent = GetConfigBool(EConfig::PerProfile, TEXT("SkipContentInStaged"));
+	if (bSkipContent)
+	{
+		CommandLine += TEXT(" -SkipContentInStaged");
 	}
 
 	InOutCommandLine += CommandLine;
