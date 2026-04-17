@@ -34,7 +34,7 @@ namespace UE::MetaHuman::Private
 	static const FName OutfitResize_ResizableOutfitPropertyName("ResizableOutfit");
 
 	// Bump this GUID whenever the outfit fitting logic changes in a way that invalidates cached results.
-	static const FGuid OutfitFittingDDCVersion(0x8A3F7B12, 0x4C5E9D01, 0x6B2A8F34, 0x2E9C4A17);
+	static const FGuid OutfitFittingDDCVersion(0x9B4F8C23, 0x5D6FA012, 0x7C3B9045, 0x3FAD5B28);
 
 	static UE::DerivedData::FCacheKey MakeOutfitFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,
@@ -86,8 +86,11 @@ namespace UE::MetaHuman::Private
 
 	static void SerializeOutfitMeshDescriptions(
 		FArchive& Ar,
-		TArray<FMeshDescription>& MeshDescriptions)
+		TArray<FMeshDescription>& MeshDescriptions,
+		FReferenceSkeleton& RefSkeleton)
 	{
+		Ar << RefSkeleton;
+
 		int32 NumLODs = MeshDescriptions.Num();
 		Ar << NumLODs;
 
@@ -102,9 +105,11 @@ namespace UE::MetaHuman::Private
 		}
 	}
 
-	// Serializes the MeshDescriptions from a fitted outfit skeletal mesh into the DDC.
+	// Serializes the MeshDescriptions and RefSkeleton from a fitted outfit skeletal mesh into the DDC.
 	// MeshDescriptions are the source-level geometry representation; the FSkeletalMeshModel
 	// (ImportedModel) can be rebuilt from them via InitializeSkeletalMeshFromMeshDescriptions.
+	// The RefSkeleton is cached because the fitted outfit's bone poses may differ from the
+	// original OutfitAsset's RefSkeleton (different character proportions after fitting).
 	static void StoreOutfitMeshDescriptionsInDDC(
 		const UE::DerivedData::FCacheKey& CacheKey,
 		const USkeletalMesh* OutfitMesh,
@@ -133,7 +138,8 @@ namespace UE::MetaHuman::Private
 			}
 		}
 
-		SerializeOutfitMeshDescriptions(Ar, MeshDescriptions);
+		FReferenceSkeleton RefSkeleton = OutfitMesh->GetRefSkeleton();
+		SerializeOutfitMeshDescriptions(Ar, MeshDescriptions, RefSkeleton);
 
 		FCacheRecordBuilder RecordBuilder(CacheKey);
 		FValue Value = FValue::Compress(FSharedBuffer::MakeView(SerializedData.GetData(), SerializedData.Num()));
@@ -149,9 +155,10 @@ namespace UE::MetaHuman::Private
 		RequestOwner.Wait();
 	}
 
-	// Attempts to load cached MeshDescriptions from the DDC and rebuild a full USkeletalMesh
-	// from them via InitializeSkeletalMeshFromMeshDescriptions. Non-geometry properties
-	// (skeleton) are taken from the source assets rather than being cached.
+	// Attempts to load cached MeshDescriptions and RefSkeleton from the DDC and rebuild a
+	// full USkeletalMesh from them via InitializeSkeletalMeshFromMeshDescriptions. Materials
+	// are taken from the source OutfitAsset; the RefSkeleton comes from the cache since the
+	// fitting process may adjust bone poses to match the target body proportions.
 	static bool TryLoadOutfitMeshFromDDC(
 		const UE::DerivedData::FCacheKey& CacheKey,
 		USkeletalMesh* OutfitMesh,
@@ -197,7 +204,8 @@ namespace UE::MetaHuman::Private
 		FMemoryReaderView Ar(CachedData.GetView(), /*bIsPersistent=*/ true);
 
 		TArray<FMeshDescription> MeshDescriptions;
-		SerializeOutfitMeshDescriptions(Ar, MeshDescriptions);
+		FReferenceSkeleton CachedRefSkeleton;
+		SerializeOutfitMeshDescriptions(Ar, MeshDescriptions, CachedRefSkeleton);
 
 		const int32 NumLODs = MeshDescriptions.Num();
 
@@ -215,8 +223,11 @@ namespace UE::MetaHuman::Private
 		Params.bRecomputeNormals = false;
 		Params.bRecomputeTangents = false;
 
+		// Use the RefSkeleton that was cached alongside the MeshDescriptions. This is the
+		// fitted outfit's RefSkeleton, which may differ from OutfitAsset->GetRefSkeleton()
+		// when the fitting process adjusts bone poses to match the target body proportions.
 		if (!FStaticToSkeletalMeshConverter::InitializeSkeletalMeshFromMeshDescriptions(
-			OutfitMesh, MeshDescriptionPtrs, OutfitAsset->GetRefSkeleton(), Params))
+			OutfitMesh, MeshDescriptionPtrs, CachedRefSkeleton, Params))
 		{
 			UE_LOGFMT(LogMetaHumanCrowdEditor, Warning, "TryLoadOutfitMeshFromDDC: Failed - InitializeSkeletalMeshFromMeshDescriptions returned false (NumLODs={NumLODs}, Outfit={Outfit})",
 				NumLODs, OutfitAsset->GetPathName());
