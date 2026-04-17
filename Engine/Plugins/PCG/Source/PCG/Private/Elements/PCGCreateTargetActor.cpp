@@ -350,15 +350,19 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	check(Settings);
 
 	// Early out if the template actor isn't valid
-	if (!Settings->TemplateActorClass || Settings->TemplateActorClass->HasAnyClassFlags(CLASS_Abstract) || !Settings->TemplateActorClass->GetDefaultObject()->IsA<AActor>())
+	const TSubclassOf<AActor> TemplateActorClass = Settings->OverrideTemplateActorClass ? Settings->OverrideTemplateActorClass : Settings->TemplateActorClass;
+
+	if (!TemplateActorClass || TemplateActorClass->HasAnyClassFlags(CLASS_Abstract) || !TemplateActorClass->GetDefaultObject()->IsA<AActor>())
 	{
-		const FText ClassName = Settings->TemplateActorClass ? FText::FromString(Settings->TemplateActorClass->GetFName().ToString()) : FText::FromName(NAME_None);
+		const FText ClassName = TemplateActorClass ? FText::FromString(TemplateActorClass->GetFName().ToString()) : FText::FromName(NAME_None);
 		PCGE_LOG(Error, GraphAndLog, FText::Format(LOCTEXT("InvalidTemplateActorClass", "Invalid template actor class '{0}'"), ClassName));
 		return true;
 	}
 
-	if (!ensure(!Settings->TemplateActor || Settings->TemplateActor->IsA(Settings->TemplateActorClass)))
+	if (Settings->TemplateActor && !TemplateActorClass->IsChildOf(Settings->TemplateActor->GetClass()))
 	{
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidTemplateActor", "Template actor class ({0}) is not a child class of template actor class ({1})"), 
+			FText::FromString(TemplateActorClass->GetName()), FText::FromString(Settings->TemplateActor->GetClass()->GetName())));
 		return true;
 	}
 
@@ -373,15 +377,54 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 
 	IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
 	const bool bHasAuthority = !ExecutionSource || ExecutionSource->GetExecutionState().HasAuthority();
-	const bool bSpawnedActorRequiresAuthority = CastChecked<AActor>(Settings->TemplateActorClass->GetDefaultObject())->GetIsReplicated();
+	const bool bSpawnedActorRequiresAuthority = CastChecked<AActor>(TemplateActorClass->GetDefaultObject())->GetIsReplicated();
 
 	if (!bHasAuthority && bSpawnedActorRequiresAuthority)
 	{
 		return true;
 	}
 
-	// Spawn actor
-	AActor* TemplateActor = Settings->TemplateActor.Get();
+	// Mimic Spawn Actor node.
+	AActor* TemplateActor = nullptr;
+	// We can use the template actor as-is if the classes matches perfectly.
+	const bool bClassMismatch = Settings->TemplateActor && TemplateActorClass != Settings->TemplateActor->GetClass();
+
+	if (Settings->TemplateActor && !bClassMismatch)
+	{
+		if (Settings->PropertyOverrideDescriptions.IsEmpty())
+		{
+			TemplateActor = Settings->TemplateActor;
+		}
+		else
+		{
+			TemplateActor = DuplicateObject(Settings->TemplateActor, GetTransientPackage());
+		}
+	}
+	else
+	{
+		if (Settings->PropertyOverrideDescriptions.IsEmpty() && !bClassMismatch)
+		{
+			TemplateActor = Cast<AActor>(TemplateActorClass->GetDefaultObject());
+		}
+		else
+		{
+			TemplateActor = NewObject<AActor>(GetTransientPackage(), TemplateActorClass, NAME_None, RF_ArchetypeObject);
+
+			// If we have a class mismatch, copy the properties from the template actor.
+			if (bClassMismatch)
+			{
+				UEngine::CopyPropertiesForUnrelatedObjects(Settings->TemplateActor, TemplateActor);
+			}
+		}
+	}
+
+	check(TemplateActor);
+	
+	if (!Settings->PropertyOverrideDescriptions.IsEmpty())
+	{
+		// Apply property overrides to the Template actor
+		PCGObjectPropertyOverrideHelpers::ApplyOverridesFromParams(Settings->PropertyOverrideDescriptions, TemplateActor, PCGCreateTargetActorConstants::ActorPropertyOverridesLabel, Context);
+	}
 
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.Template = TemplateActor;
@@ -394,7 +437,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 		Transform = Settings->ActorPivot;
 	}
 
-	UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(TargetWorldObject->GetWorld(), Settings->TemplateActorClass, Transform, SpawnParams);
+	UPCGActorHelpers::FSpawnDefaultActorParams SpawnDefaultActorParams(TargetWorldObject->GetWorld(), TemplateActorClass, Transform, SpawnParams);
 	SpawnDefaultActorParams.bIsRuntime = (ExecutionSource && ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem());
 #if WITH_EDITOR
 	SpawnDefaultActorParams.bIsPreviewActor = (ExecutionSource && ExecutionSource->GetExecutionState().IsInPreviewMode());
@@ -408,7 +451,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	int32 HLODLayerCrc = 0;
 	if (TargetActor)
 	{
-		AActor* TemplateActorOrDefault = TemplateActor ? TemplateActor : Cast<AActor>(Settings->TemplateActorClass->GetDefaultObject());
+		AActor* TemplateActorOrDefault = TemplateActor ? TemplateActor : Cast<AActor>(TemplateActorClass->GetDefaultObject());
 		SpawnDefaultActorParams.HLODLayer = PCGHLODHelpers::GetHLODLayerAndCrc(Context, Settings->HLODSettings, TargetActor, TemplateActorOrDefault, HLODLayerCrc);
 	}
 #endif
@@ -506,9 +549,6 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 
 		// Always attach if root actor is provided
 		PCGHelpers::AttachToParent(GeneratedActor, TargetActor, Settings->RootActor.Get() ? EPCGAttachOptions::Attached : Settings->AttachOptions, Context);
-
-		// Apply property overrides to the GeneratedActor
-		PCGObjectPropertyOverrideHelpers::ApplyOverridesFromParams(Settings->PropertyOverrideDescriptions, GeneratedActor, PCGCreateTargetActorConstants::ActorPropertyOverridesLabel, Context);
 
 		// Finally add tags
 		GeneratedActor->Tags.Add(PCGHelpers::DefaultPCGActorTag);
