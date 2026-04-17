@@ -98,6 +98,13 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bDeleteActorsBeforeGeneration = false;
+	
+	/** 
+	 * Override the template actor class to spawn. If there is an actor template, it will only be valid if the override class is a child class (or the exact class) of the template actor.
+	 * If it is not, the node will fail.
+	 */
+	UPROPERTY(meta = (PCG_Overridable))
+	TSubclassOf<AActor> OverrideTemplateActorClass;
 
 	PCG_API void SetTemplateActorClass(const TSubclassOf<AActor>& InTemplateActorClass);
 	PCG_API void SetAllowTemplateActorEditing(bool bInAllowTemplateActorEditing);
