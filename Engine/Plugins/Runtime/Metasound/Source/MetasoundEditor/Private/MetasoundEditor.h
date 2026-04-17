@@ -125,7 +125,7 @@ namespace Metasound::Editor
 	class FEditor : public IMetasoundEditor, public FNotifyHook, public FEditorUndoClient, public FTickableEditorObject
 	{
 	public:
-		static const FName EditorName;
+		static const FLazyName EditorName;
 
 		FEditor();
 		virtual ~FEditor();

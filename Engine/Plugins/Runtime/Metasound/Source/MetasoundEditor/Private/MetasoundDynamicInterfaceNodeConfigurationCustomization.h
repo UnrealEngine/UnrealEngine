@@ -10,7 +10,7 @@ namespace Metasound::Editor
 	 *  Displays sub-interface instance counts as clamped spinboxes
 	 *  and variant type selections as combo box dropdowns.
 	 *  Sub-interface names and variant names are shown as read-only labels. */
-	class FDynamicInterfaceNodeConfigurationCustomization : public FMetaSoundNodeConfigurationDataDetails
+	class FDynamicInterfaceNodeConfigurationCustomization : public FMetaSoundNodeConfigurationCustomization
 	{
 	public:
 		FDynamicInterfaceNodeConfigurationCustomization(TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode);
