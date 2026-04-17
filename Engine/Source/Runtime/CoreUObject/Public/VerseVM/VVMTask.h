@@ -274,13 +274,6 @@ struct VSemaphore : VCell
 		return Count;
 	}
 
-	AUTORTFM_DISABLE int32 ResetCount()
-	{
-		int32 OldCount = Count;
-		AutoRTFM::Assign(Count, 0);
-		return OldCount;
-	}
-
 private:
 	VSemaphore(FAllocationContext Context)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
