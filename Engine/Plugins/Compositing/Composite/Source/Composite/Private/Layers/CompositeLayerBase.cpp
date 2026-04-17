@@ -163,21 +163,15 @@ UE::CompositeCore::FPassInputDecl UCompositeLayerBase::GetDefaultSecondInput(con
 {
 	using namespace UE::CompositeCore;
 
-	UE::CompositeCore::FPassInputDecl InputDecl;
-
 	if (InContext.bIsFirstPass)
 	{
 		// Force an empty previous texture on the first pass
-		FPassExternalResourceDesc Desc1;
-		Desc1.Id = BUILT_IN_EMPTY_ID;
-		InputDecl.Set<FPassExternalResourceDesc>(Desc1);
+		return MakeExternalInput(ResourceId::BuiltInEmpty);
 	}
 	else
 	{
-		InputDecl.Set<FPassInternalResourceDesc>({});
+		return MakeInternalInput();
 	}
-
-	return InputDecl;
 }
 
 void UCompositeLayerBase::ConditionalOnEndOfFrameUpdate(UWorld* InWorld)

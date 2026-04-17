@@ -155,7 +155,7 @@ bool FCompositeTranslucencyPassTest::RunTest(const FString& Parameter)
 
 				FPassInputArray Inputs;
 				{
-					FPassInput& In = Inputs.GetArray().AddDefaulted_GetRef();
+					FPassInput& In = Inputs.GetInputs().AddDefaulted_GetRef();
 					In.Texture         = FScreenPassTexture{ InputTexture, PixelRect };
 					In.Metadata.Filter = SF_Point;
 				}

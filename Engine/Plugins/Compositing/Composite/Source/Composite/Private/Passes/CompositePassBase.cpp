@@ -19,7 +19,7 @@ UE::CompositeCore::ResourceId FCompositeTraversalContext::FindOrCreateExternalTe
 		TextureIndex = ExternalTextures.Num() - 1;
 	}
 
-	return UE::CompositeCore::EXTERNAL_RANGE_START_ID + TextureIndex;
+	return UE::CompositeCore::MakeExternalResourceId(TextureIndex);
 }
 
 const TArray<UE::CompositeCore::FExternalTexture>& FCompositeTraversalContext::GetExternalTextures() const

@@ -209,7 +209,7 @@ namespace UE
 						// This is where we connect to the previous SSR input work branch.
 						// Input0 will be merged on top of Input1, the previous proxy's output.
 						const int32 NumInputs = BranchedLayerProxies[0]->GetNumDeclaredInputs();
-						BranchedLayerProxies[0]->GetDeclaredInput(NumInputs-1).Set<const FCompositeCorePassProxy*>(LayerProxies[BranchSourceIndex]);
+						BranchedLayerProxies[0]->SetDeclaredInput(NumInputs-1, UE::CompositeCore::MakePassInput(LayerProxies[BranchSourceIndex]));
 					}
 
 					RenderWork.FramePasses.Emplace(ISceneViewExtension::EPostProcessingPass::SSRInput, LayerProxies);
