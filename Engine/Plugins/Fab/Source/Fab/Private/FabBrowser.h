@@ -82,6 +82,7 @@ private:
 	static bool bIsShuttingDown;
 
 	static const FText FabLabel;
+	static const FText FabDefaultTabTitle;
 	static const FText FabTooltip;
 	static const FName FabMenuIconName;
 	static const FName FabAssetIconName;

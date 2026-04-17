@@ -15,6 +15,8 @@
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeStaticMeshFactoryNode.h"
 #include "InterchangeStaticMeshLodDataNode.h"
+
+#include "Engine/StaticMesh.h"
 #include "InterchangeTextureFactoryNode.h"
 
 #include "Dom/JsonObject.h"
