@@ -6643,7 +6643,7 @@ FTransform FControlRigEditMode::GetHostingSceneComponentTransform(const UControl
 					{
 						continue;
 					}
-					FTransform Offset = Provider->GetRootMotionOffset(EntityLinker, HostingComponent);
+					FTransform Offset = Provider->GetRootMotionOffset(EntityLinker, HostingComponent, ControlRig);
 					if (!Offset.Equals(FTransform::Identity))
 					{
 						Result = Offset.Inverse() * Result;

@@ -254,6 +254,10 @@ public:
 	MOVIESCENEANIMMIXER_API TSharedPtr<FMovieSceneMixerRootMotionComponentData> FindRootMotion(FObjectKey InObject) const;
 	void AssignRootMotion(FObjectKey InObjectKey, TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotion);
 
+	// Iterate all mixer layers known to this system and return the first one matching the predicate.
+	MOVIESCENEANIMMIXER_API UMovieSceneAnimationMixerLayer* FindMixerLayer(
+		TFunctionRef<bool(UMovieSceneAnimationMixerLayer*)> Predicate) const;
+
 	void PreInitializeAllRootMotion();
 	void InitializeAllRootMotion();
 

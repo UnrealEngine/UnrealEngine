@@ -19,6 +19,14 @@ public:
 	// or Identity if this provider doesn't handle the object.
 	virtual FTransform GetRootMotionOffset(const UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) const = 0;
 
+	// Returns the root motion offset for a specific editing context (e.g. a UControlRig
+	// on a particular mixer layer). When EditingContext is non-null, the provider may
+	// return a per-layer offset rather than the total. Default delegates to the 2-arg version.
+	virtual FTransform GetRootMotionOffset(const UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject, const UObject* EditingContext) const
+	{
+		return GetRootMotionOffset(Linker, AnimatedObject);
+	}
+
 	// Recalculates the initial actor transform baseline after the user manually
 	// changes the transform.
 	virtual void UpdateRootMotionOffset(UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) {}
