@@ -4770,6 +4770,8 @@ private:
 	TArray<UObject*> EditorLoadedAssets;
 	TArray<UPackage*> EditorCompletedUPackages;
 #endif
+	/** [GAME THREAD] Packages that have completed loading, for OnPackageLoadCompleted broadcast (all builds) */
+	TArray<UPackage*> CompletedUPackagesForBroadcast;
 	TArray<UObject*> HotfixableLoadedAssets;
 	/** [ASYNC/GAME THREAD] Packages to be cleaned up from async thread */
 	TMpscQueue<FAsyncPackage2*> DeferredCleanupPackages;
@@ -10859,6 +10861,9 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 					// In the editor we need to find any assets and packages and add them to list for later callback
 					EditorCompletedUPackages.Add(Package->LinkerRoot);
 #endif
+					// Track completed packages for OnPackageLoadCompleted broadcast (all builds)
+					CompletedUPackagesForBroadcast.Add(Package->LinkerRoot);
+
 					UE_MT_SCOPED_READ_ACCESS(Package->ConstructedObjectsAccessDetector);
 					for (UObject* Object : Package->ConstructedObjects)
 					{
@@ -12566,6 +12571,23 @@ void FAsyncLoadingThread2::ConditionalProcessCallbacks()
 		}
 	}
 #endif
+
+	// Broadcast OnPackageLoadCompleted for all completed packages (available in all builds)
+	while (!CompletedUPackagesForBroadcast.IsEmpty() && FCoreUObjectDelegates::OnPackageLoadCompleted.IsBound())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::ConditionalProcessPackageLoadCompletedCallbacks);
+
+		TArray<UPackage*> LocalCompletedUPackages;
+		Swap(LocalCompletedUPackages, CompletedUPackagesForBroadcast);
+
+		for (UPackage* CompletedPackage : LocalCompletedUPackages)
+		{
+			if (CompletedPackage)
+			{
+				FCoreUObjectDelegates::OnPackageLoadCompleted.Broadcast(CompletedPackage);
+			}
+		}
+	}
 
 	while (!HotfixableLoadedAssets.IsEmpty())
 	{

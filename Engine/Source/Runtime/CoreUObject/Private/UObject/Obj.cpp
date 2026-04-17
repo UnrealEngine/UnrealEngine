@@ -83,6 +83,9 @@
 #include "UObject/PropertyBagRepository.h"
 #include "AutoRTFM.h"
 #include "VerseVM/VVMVerseClass.h"
+#if (!UE_BUILD_SHIPPING || defined(UE_ENABLE_ASSET_READ_LOGGER))
+#include "Misc/AssetReadLogger.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogObj);
 
@@ -5881,6 +5884,11 @@ void InitUObject()
 	// Object initialization.
 	StaticUObjectInit();
 
+#if (!UE_BUILD_SHIPPING || defined(UE_ENABLE_ASSET_READ_LOGGER))
+	// Initialize asset read logger if enabled via command line
+	FAssetReadLogger::Get().Initialize();
+#endif
+
 	FOverridableManager::Create();
 #if WITH_EDITORONLY_DATA
 	UE::FPropertyBagRepository::Get();
@@ -5951,6 +5959,11 @@ void StaticExit()
 	{
 		return;
 	}
+
+#if (!UE_BUILD_SHIPPING || defined(UE_ENABLE_ASSET_READ_LOGGER))
+	// Shutdown asset read logger and write output file
+	FAssetReadLogger::Get().Shutdown();
+#endif
 
 	// Delete all linkers are pending destroy
 	DeleteLoaders();

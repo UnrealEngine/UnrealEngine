@@ -192,6 +192,7 @@ FCoreUObjectDelegates::FCompiledInUObjectsRemovedDelegate FCoreUObjectDelegates:
 FCoreUObjectDelegates::FIsPackageOKToSaveDelegate FCoreUObjectDelegates::IsPackageOKToSaveDelegate;
 FCoreUObjectDelegates::FOnPostInitSparseClassData FCoreUObjectDelegates::OnPostInitSparseClassData;
 FCoreUObjectDelegates::FOnHotfixableAssetLoaded FCoreUObjectDelegates::OnHotfixableAssetLoaded;
+FCoreUObjectDelegates::FOnPackageLoadCompleted FCoreUObjectDelegates::OnPackageLoadCompleted;
 FCoreUObjectDelegates::FOnPackageReloaded FCoreUObjectDelegates::OnPackageReloaded;
 FCoreUObjectDelegates::FNetworkFileRequestPackageReload FCoreUObjectDelegates::NetworkFileRequestPackageReload;
 #if WITH_EDITOR
@@ -1776,6 +1777,7 @@ UPackage* LoadPackageInternal(UPackage* InOuter, const FPackagePath& PackagePath
 			Result = FindObjectFast<UPackage>(nullptr, NewPackageName.PackageName);
 		}
 	}
+
 	return Result;
 }
 
