@@ -62,7 +62,7 @@ public:
 	TEXT3D_API UText3DComponent* GetText3DComponent() const;
 
 protected:
-	void RequestUpdate(EText3DRendererFlags InFlags, TOptional<bool> bInBlockingBuild = {}) const;
+	void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediateUpdate=false) const;
 
 private:
 	uint16 UpdatePriority = 0;

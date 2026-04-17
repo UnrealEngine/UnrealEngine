@@ -65,17 +65,22 @@ UText3DBuildSystem* UText3DBuildSystem::Get(TNotNull<const UText3DComponent*> In
 	return nullptr;
 }
 
-void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponent, EText3DRendererFlags InFlags, bool bInBlockingBuild)
+void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponent, EText3DRendererFlags InFlags, bool bInImmediateUpdate)
 {
 	if (InFlags == EText3DRendererFlags::None)
 	{
 		return;
 	}
 
+	// Determine whether to use blocking build
+	// For immediate builds, always use blocking builds.
+	// For non-immediate blocking builds, determine this by what the component says. 
+	const bool bUseBlockingBuild = bInImmediateUpdate || InComponent->GetUseBlockingBuild();
+
 	UE::Text3D::FScopedLog ScopedLog;
 	UE_LOGF(LogText3D, VeryVerbose, "%lsRequesting %ls text build for component '%ls'. Flags %0.2d"
 		, ScopedLog.GetLogPrefix()
-		, bInBlockingBuild ? TEXT("BLOCKING") : TEXT("incremental")
+		, bUseBlockingBuild ? TEXT("BLOCKING") : TEXT("incremental")
 		, *InComponent->GetReadableName()
 		, static_cast<int32>(InFlags));
 
@@ -86,11 +91,11 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 			return InBuilder.GetComponent() == InComponent && !InBuilder.IsComplete();
 		};
 
-	// Always allow if build is incremental. If blocking ensure the flags are exactly equal. If there's another flag, it can't be used.
+	// Always allow if build is not immediate. If immediate, ensure the flags are exactly equal. If there's another flag, it can't be used.
 	auto AreBuilderFlagsCompatible = 
-		[InFlags, bInBlockingBuild](const UE::Text3D::FTextBuilder& InBuilder)->bool
+		[InFlags, bInImmediateUpdate](const UE::Text3D::FTextBuilder& InBuilder)->bool
 		{
-			return !bInBlockingBuild || InBuilder.GetFlags() == InFlags;
+			return !bInImmediateUpdate || InBuilder.GetFlags() == InFlags;
 		};
 
 	// Cancel builders in progress if flags overlap. There could still be builders that haven't yet started where we could queue in our request.
@@ -139,24 +144,21 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 		}
 	}
 
-	if (Builder)
-	{
-		Builder->PrepareFlags(InFlags);
-	}
-	else
+	if (!Builder)
 	{
 		Builder = &QueuedBuilders.Emplace_GetRef(InComponent);
-		Builder->PrepareFlags(InFlags);
-
 		UE_LOGF(LogText3D, VeryVerbose, "%lsNo candidate text builder was found. Queueing a new builder '%ls'"
 			, UE::Text3D::FScopedLog().GetLogPrefix()
 			, *Builder->GetDebugName());
 	}
 
+	Builder->PrepareFlags(InFlags);
+	Builder->SetUseBlockingBuild(bUseBlockingBuild);
+
 	ConditionallyRegisterDelegates();
 	SetTickableTickType(ETickableTickType::Always);
 
-	if (bInBlockingBuild)
+	if (bInImmediateUpdate)
 	{
 		const uint64 StartCycles = FPlatformTime::Cycles64();
 		Builder->BlockingBuild();
@@ -234,7 +236,7 @@ void UText3DBuildSystem::IncrementalTextBuild()
 
 	const uint64 CurrentCycles = FPlatformTime::Cycles64();
 
-	UE::Text3D::FTextBuilder::FIncrementalBuildParams Params;
+	UE::Text3D::FTextBuilder::FUpdateParams Params;
 	if (UE::Text3D::Private::CVarEnableBuildTimeBudget.GetValueOnGameThread())
 	{
 		Params.BudgetEnd = CurrentCycles + FPlatformTime::SecondsToCycles64(UE::Text3D::Private::CVarBuildTimeBudget.GetValueOnGameThread());
@@ -255,9 +257,10 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	const int32 GlyphMeshBuildCount = TextSubsystem->GetQueuedGlyphMeshBuildCount();
 
 	// Update all the builders that are preparing
+	// Queued blocking text builders are also handled here.
 	for (UE::Text3D::FTextBuilder& Builder : TextBuilders)
 	{
-		Builder.IncrementalBuild(Params);
+		Builder.Update(Params);
 	}
 
 	Params.TempMaxUpdatePhase.Reset();
@@ -278,7 +281,7 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	// Update all the builders with no phase limit
 	for (UE::Text3D::FTextBuilder& Builder : TextBuilders)
 	{
-		Builder.IncrementalBuild(Params);
+		Builder.Update(Params);
 	}
 }
 

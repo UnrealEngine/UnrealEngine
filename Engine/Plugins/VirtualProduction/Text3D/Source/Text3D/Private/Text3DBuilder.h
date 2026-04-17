@@ -90,11 +90,20 @@ public:
 	/** Returns true if the builder has completed building the component */
 	bool IsComplete() const;
 
+	bool GetUseBlockingBuild() const
+	{
+		return bUseBlockingBuild;
+	}
+
+	void SetUseBlockingBuild(bool bInUseBlockingBuild)
+	{
+		bUseBlockingBuild = bInUseBlockingBuild;
+	}
+
 	/** Fully starts / resumes and finishes the build */
 	void BlockingBuild();
 
-	/** Incrementally builds the component every call with a budget end and update phase */
-	struct FIncrementalBuildParams
+	struct FUpdateParams
 	{
 		/** If set, the cycle that the build should stop when past it. If unset, no budget end (analogous to a blocking build) */
 		TOptional<uint64> BudgetEnd;
@@ -105,7 +114,8 @@ public:
 		/** Whether the build time has been exceeded already. Updated by the incremental build calls when this happens. Any non-starving incremental build will be skipped */
 		mutable bool bBuildTimeExceeded = false;
 	};
-	void IncrementalBuild(const FIncrementalBuildParams& InParams);
+	/** Builds the component every call with a budget end and update phase */
+	void Update(const FUpdateParams& InParams);
 
 	/** Cancels the build */
 	void CancelBuild();
@@ -189,6 +199,9 @@ private:
 	 * Set to a new value every incremental update call.
 	 */
 	TOptional<EBuildPhase> TempPhaseLimit;
+
+	/** Whether blocking build is used for this builder */
+	bool bUseBlockingBuild = false;
 
 	/** Whether budget check should be skipped to avoid querying cycles when unnecessary. Resets every IsWithinBudget() call */
 	mutable bool bSkipNextBudgetCheck = false;

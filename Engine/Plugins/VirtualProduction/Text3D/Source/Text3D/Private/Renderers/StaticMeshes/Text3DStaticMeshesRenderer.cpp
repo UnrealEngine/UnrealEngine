@@ -357,7 +357,11 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 	const int32 RemainingCharacterCount = CharacterMeshes.Num() - InCount;
 
 	const UText3DComponent* TextComponent = GetText3DComponent();
-	AActor* Actor = TextComponent->GetOwner();
+	AActor* const Actor = TextComponent->GetOwner();
+	if (!Actor)
+	{
+		return;
+	}
 
 	if (RemainingCharacterCount > 0)
 	{
@@ -368,6 +372,8 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 		{
 			if (UStaticMeshComponent* MeshComponent = CharacterMeshes[CharacterIndex])
 			{
+				// Prevent the component from auto registering once removed from the active meshes
+				MeshComponent->bAutoRegister = false;
 				MeshComponent->DetachFromComponent(DetachmentRule);
 				if (MeshComponent->IsRegistered())
 				{
@@ -412,6 +418,8 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 
 			if (MeshComponent)
 			{
+				// Re-allow the component to auto register (pooled components have this changed to off)
+				MeshComponent->bAutoRegister = true;
 				Actor->AddOwnedComponent(MeshComponent);
 				CharacterMeshes.Add(MeshComponent);
 				MeshComponent->RegisterComponent();
@@ -514,16 +522,14 @@ void UText3DStaticMeshesRenderer::PostRename(UObject* InOldOuter, const FName In
 	Super::PostRename(InOldOuter, InOldName);
 
 	// Renderer's managed components are not outered to the Text3D Component directly,
-	// Use a temp outer to trigger a refresh on the components cached owner
-	UObject* const TempOuter = GetTransientPackage();
-
-	auto RenameComponent = [TempOuter, this](UActorComponent* InComponent)
+	// Use the renderer's old outer to trigger a refresh on the components cached owner.
+	// The renderer's old outer gives the only remaining context to the 'old actor' (if it was outered to one), which would allow these components to be removed themselves from it.
+	auto RenameComponent = [InOldOuter, this](UActorComponent* InComponent)
 		{
 			if (InComponent)
 			{
 				// Force trigger PostRename on the components as its one of the few places where the cached owner is updated
-				InComponent->PostRename(TempOuter, InComponent->GetFName());
-				InComponent->PostRename(this, InComponent->GetFName());
+				InComponent->PostRename(InOldOuter, InComponent->GetFName());
 			}
 		};
 

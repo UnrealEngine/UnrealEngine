@@ -4,11 +4,11 @@
 
 #include "Text3DComponent.h"
 
-void UText3DExtensionBase::RequestUpdate(EText3DRendererFlags InFlags, TOptional<bool> bInBlockingBuild) const
+void UText3DExtensionBase::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediateUpdate) const
 {
 	if (UText3DComponent* Text3DComponent = GetText3DComponent())
 	{
-		Text3DComponent->RequestUpdate(InFlags, bInBlockingBuild);
+		Text3DComponent->RequestUpdate(InFlags, bInImmediateUpdate);
 	}
 }
 
