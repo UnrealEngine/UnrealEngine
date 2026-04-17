@@ -109,7 +109,8 @@ FTedsOutlinerMode::FTedsOutlinerMode(const FTedsOutlinerParams& InParams)
 		}
 	}
 	OnInitializeViewMenuExtender = InParams.OnInitializeViewMenuExtender;
-	
+	OnItemDoubleClickDelegate = InParams.OnItemDoubleClick;
+
 	TedsOutlinerImpl->IsItemCompatible().BindLambda([](const ISceneOutlinerTreeItem& Item)
 	{
 		return Item.IsA<FTedsOutlinerTreeItem>();
@@ -196,6 +197,16 @@ void FTedsOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
 {
 	if (Item->CanInteract())
 	{
+		if (const FTedsOutlinerTreeItem* TedsItem = Item->CastTo<FTedsOutlinerTreeItem>())
+		{
+			if (OnItemDoubleClickDelegate.IsBound() &&
+				OnItemDoubleClickDelegate.Execute(TedsItem->GetRowHandle()).IsEventHandled())
+			{
+				return;
+			}
+		}
+
+		// Default case: Frame cameras to selection
 		if (UTypedElementSelectionSet* SelectionSet = TedsOutlinerImpl->GetSelectionSet())
 		{
 			constexpr bool bActiveViewportOnly = false;

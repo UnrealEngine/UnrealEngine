@@ -86,6 +86,8 @@ protected:
 	
 	// Delegate for extending the View Menu with options (World picker, frame on selection, etc.)
 	FOnExtendViewMenu OnInitializeViewMenuExtender;
+	// Delegate called before the default double-click behavior. Return true if handled.
+	FOnOutlinerItemDoubleClick OnItemDoubleClickDelegate;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
 };
