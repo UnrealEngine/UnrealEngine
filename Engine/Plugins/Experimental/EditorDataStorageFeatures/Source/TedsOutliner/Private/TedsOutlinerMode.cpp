@@ -128,7 +128,18 @@ FTedsOutlinerMode::~FTedsOutlinerMode()
 
 void FTedsOutlinerMode::Rebuild()
 {
+	TedsOutlinerItemCount = 0;
 	Hierarchy = CreateHierarchy();
+}
+
+void FTedsOutlinerMode::OnItemAdded(FSceneOutlinerTreeItemPtr Item)
+{
+	++TedsOutlinerItemCount;
+}
+
+void FTedsOutlinerMode::OnItemRemoved(FSceneOutlinerTreeItemPtr Item)
+{
+	--TedsOutlinerItemCount;
 }
 
 void FTedsOutlinerMode::OnSelectionChanged()
@@ -510,6 +521,64 @@ void FTedsOutlinerMode::OnToggleCollapseOutlinerTreeOnNewSelection()
 bool FTedsOutlinerMode::CollapseOutlinerTreeOnNewSelection() const
 {
 	return bCollapseOutlinerTreeOnNewSelection;
+}
+
+FText FTedsOutlinerMode::GetStatusText() const
+{
+	static const FText ShowingAllObjectsFmt = LOCTEXT("ShowingAllObjectsFmt", "{Count} {Count}|plural(one=Object,other=Objects)");
+	static const FText ShowingAllObjectsSelectedFmt = LOCTEXT("ShowingAllObjectsSelectedFmt", "{Count} {Count}|plural(one=Object,other=Objects) ({Selected} selected)");
+	static const FText ShowingNoObjectsFmt = LOCTEXT("ShowingNoObjectsFmt", "No matching objects ({0} total)");
+	static const FText ShowingOnlySomeObjectsSelectedFmt = LOCTEXT("ShowingOnlySomeObjectsSelectedFmt", "Showing {Current} of {Total} {Total}|plural(one=Object,other=Objects) ({Selected} selected)");
+	static const FText ShowingOnlySomeObjectsFmt = LOCTEXT("ShowingOnlySomeObjectsFmt", "Showing {Current} of {Total} {Total}|plural(one=Object,other=Objects)");
+
+	const int32 TotalCount = TedsOutlinerImpl->GetTotalRowCount();
+	const int32 CurrentCount = TedsOutlinerItemCount;
+	const int32 SelectedItemCount = SceneOutliner->GetSelection().Num();
+	const bool bIsTextFilterActive = SceneOutliner->IsTextFilterActive();
+
+	if (!bIsTextFilterActive)
+	{
+		if (SelectedItemCount == 0)
+		{
+			return FText::FormatNamed(ShowingAllObjectsFmt,
+				TEXT("Count"), FText::AsNumber(CurrentCount));
+		}
+		return FText::FormatNamed(ShowingAllObjectsSelectedFmt,
+			TEXT("Count"), FText::AsNumber(CurrentCount),
+			TEXT("Selected"), FText::AsNumber(SelectedItemCount));
+	}
+	if (CurrentCount == 0)
+	{
+		return FText::Format(ShowingNoObjectsFmt,
+			FText::AsNumber(TotalCount));
+	}
+	if (SelectedItemCount != 0)
+	{
+		return FText::FormatNamed(ShowingOnlySomeObjectsSelectedFmt,
+			TEXT("Current"), FText::AsNumber(CurrentCount),
+			TEXT("Total"), FText::AsNumber(TotalCount),
+			TEXT("Selected"), FText::AsNumber(SelectedItemCount));
+	}
+
+	return FText::FormatNamed(ShowingOnlySomeObjectsFmt,
+		TEXT("Current"), FText::AsNumber(CurrentCount),
+		TEXT("Total"), FText::AsNumber(TotalCount));
+
+}
+
+FSlateColor FTedsOutlinerMode::GetStatusTextColor() const
+{
+	const bool bIsTextFilterActive = SceneOutliner->IsTextFilterActive();
+	if (!bIsTextFilterActive)
+	{
+		return FSlateColor::UseForeground();
+	}
+	const int32 CurrentCount = TedsOutlinerItemCount;
+	if (CurrentCount == 0)
+	{
+		return FAppStyle::Get().GetSlateColor("Colors.AccentRed");
+	}
+	return FAppStyle::Get().GetSlateColor("Colors.AccentGreen");
 }
 	
 } // namespace UE::Editor::Outliner

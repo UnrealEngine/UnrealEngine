@@ -7,6 +7,7 @@
 #include "ISceneOutlinerMode.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
@@ -271,6 +272,8 @@ public:
 	void SortItems(TArray<FSceneOutlinerTreeItemPtr>& Items, EColumnSortMode::Type Direction) const;
 
 	UE_API DataStorage::RowHandle GetOutlinerRowHandle() const;
+	
+	UE_API int32 GetTotalRowCount() const;
 
 protected:
 	
@@ -383,6 +386,9 @@ protected:
 
 	// If true, parent nodes will remain visible if a child passes all filters even if the parent fails a filter
 	bool bForceShowParents = true;
+
+	// Rows that are force-shown as parents in the tree because bForceShowParents=true, but do not themselves match the active filter (not in FinalCombinedRowNode).
+	FRowHandleArray ForceShownParentRows;
 	
 	// Ticker for selection updates so we don't fire the delegate multiple times in one frame for multi select
 	FTSTicker::FDelegateHandle TickerHandle;

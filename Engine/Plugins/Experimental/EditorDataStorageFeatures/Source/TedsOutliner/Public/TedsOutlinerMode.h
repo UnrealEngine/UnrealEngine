@@ -43,7 +43,14 @@ public:
 	UE_API virtual bool ShowViewButton() const override;
 	UE_API virtual void InitializeViewMenuExtender(TSharedPtr<FExtender> Extender) override;
 	UE_API virtual bool ShowFilterOptions() const override;
+	UE_API virtual void OnItemAdded(FSceneOutlinerTreeItemPtr Item) override;
+	UE_API virtual void OnItemRemoved(FSceneOutlinerTreeItemPtr Item) override;
+	UE_API virtual FText GetStatusText() const override;
+	UE_API virtual FSlateColor GetStatusTextColor() const override;
+	virtual bool ShowStatusBar() const override { return true; }
 	/* end ISceneOutlinerMode interface */
+
+	UE_API int32 GetFilteredRowCount() const { return TedsOutlinerItemCount; }
 
 protected:
 	
@@ -90,6 +97,9 @@ protected:
 	FOnOutlinerItemDoubleClick OnItemDoubleClickDelegate;
 	// The actual model for the TEDS Outliner
 	TSharedPtr<FTedsOutlinerImpl> TedsOutlinerImpl;
+
+	// Number of items currently visible in the tree (reduced by text filter)
+	int32 TedsOutlinerItemCount = 0;
 };
 } // namespace UE::Editor::Outliner
 
