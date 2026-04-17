@@ -32,7 +32,6 @@ void USemanticSearchSettings::PostEditChangeProperty(FPropertyChangedEvent& Prop
 		&& PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(USemanticSearchSettings, IndexedPaths))
 	{
 		UE::SemanticSearch::FAssetProcessorManager::Get().InvalidateSupportedAssetCount();
-		UE::SemanticSearch::Private::FSemanticSearchModule::Get().IndexAllAssets(/*bForceBuild=*/true);
 	}
 }
 
