@@ -147,6 +147,8 @@ public:
 	bool ExperimentalToolsEnabled() const;
 	
 private:
+	friend class UMeshTerrainMode;
+
 	const static TArray<FName> PaletteNames_Standard;
 
 	bool bInActiveTool = false;
