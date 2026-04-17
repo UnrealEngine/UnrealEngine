@@ -9,6 +9,7 @@
 #include "ISequencer.h"
 #include "MovieSceneAnimBusSection.h"
 #include "MovieSceneAnimationMixerTrack.h"
+#include "MovieSceneAnimMixerEditorStyle.h"
 #include "MovieSceneSequence.h"
 #include "ScopedTransaction.h"
 #include "Systems/MovieSceneAnimMixerSystem.h"
@@ -156,7 +157,7 @@ void FAnimBusSectionMenuProvider::PopulateAddMixerItemMenu(
 					bWouldCycle
 						? FText::Format(LOCTEXT("BusSectionCycleTooltip", "Cannot read from bus '{0}': would create a dependency cycle."), FText::FromName(BusName))
 						: FText::Format(LOCTEXT("BusSectionEntryTooltip", "Read from bus '{0}'."), FText::FromName(BusName)),
-					FSlateIcon(),
+					FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.Bus"),
 					FUIAction(
 						FExecuteAction::CreateLambda([CreateBusSection, BusName]() { CreateBusSection(BusName); }),
 						FCanExecuteAction::CreateLambda([bWouldCycle]() { return !bWouldCycle; }))
@@ -187,7 +188,9 @@ void FAnimBusSectionMenuProvider::PopulateAddMixerItemMenu(
 				LOCTEXT("NewBusLabel", "New Bus..."),
 				/*bNoIndent=*/ true
 			);
-		})
+		}),
+		/*bInOpenSubMenuOnClick=*/ false,
+		FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.Bus")
 	);
 }
 

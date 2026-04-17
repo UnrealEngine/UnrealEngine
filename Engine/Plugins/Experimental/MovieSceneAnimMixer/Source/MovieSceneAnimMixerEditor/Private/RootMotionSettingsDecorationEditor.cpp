@@ -2,6 +2,7 @@
 
 #include "RootMotionSettingsDecorationEditor.h"
 
+#include "MovieSceneAnimMixerEditorStyle.h"
 #include "AnimMixerBakeEvaluation.h"
 #include "AnimMixerBoneMatching.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
@@ -49,6 +50,16 @@ static bool HasOverlappingReferenceSections(UMovieSceneSection* Section)
 UClass* FRootMotionSettingsDecorationEditor::GetDecorationClass() const
 {
 	return UMovieSceneRootMotionSettingsDecoration::StaticClass();
+}
+
+const FSlateBrush* FRootMotionSettingsDecorationEditor::GetIconBrush() const
+{
+	return FMovieSceneAnimMixerEditorStyle::Get().GetBrush("Tracks.RootMotionSettings");
+}
+
+FSlateIcon FRootMotionSettingsDecorationEditor::GetMenuIcon() const
+{
+	return FSlateIcon(FMovieSceneAnimMixerEditorStyle::Get().GetStyleSetName(), "Tracks.RootMotionSettings");
 }
 
 void FRootMotionSettingsDecorationEditor::OnSectionInterfaceCreated(

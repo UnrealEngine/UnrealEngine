@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sequencer/ControlRigParameterTrackEditor.h"
+#include "Styling/SlateStyleRegistry.h"
 #include "Sequencer/MovieSceneControlRigSystem.h"
 #include "Baker/SequencerBakerSubsystem.h"
 #include "Baker/SequencerBaker.h"
@@ -832,6 +833,13 @@ bool FControlRigParameterTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack>
 	return Type == UMovieSceneControlRigParameterTrack::StaticClass();
 }
 
+
+const FSlateBrush* FControlRigParameterTrackEditor::GetIconBrush() const
+{
+	static const FName StyleSetName(TEXT("ControlRigEditorStyle"));
+	const ISlateStyle* Style = FSlateStyleRegistry::FindSlateStyle(StyleSetName);
+	return Style ? Style->GetOptionalBrush(TEXT("ClassIcon.ControlRigBlueprint")) : nullptr;
+}
 
 TSharedRef<ISequencerSection> FControlRigParameterTrackEditor::MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding)
 {
@@ -1847,6 +1855,9 @@ void FControlRigParameterTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBu
 		UObject* BoundObject = nullptr;
 		USkeleton* Skeleton = AcquireSkeletonFromObjectGuid(ObjectBindings[0], &BoundObject, ParentSequencer);
 
+		static const FName ControlRigStyleName(TEXT("ControlRigEditorStyle"));
+		const FSlateIcon ControlRigIcon(ControlRigStyleName, "ClassIcon.ControlRigBlueprint");
+
 		if (AActor* BoundActor = Cast<AActor>(BoundObject))
 		{
 			if (UControlRigComponent* ControlRigComponent = BoundActor->FindComponentByClass<UControlRigComponent>())
@@ -1854,7 +1865,7 @@ void FControlRigParameterTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBu
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("AddControlRigTrack", "Add Control Rig Track"),
 					LOCTEXT("AddControlRigTrackTooltip", "Adds an animation Control Rig track"),
-					FSlateIcon(),
+					ControlRigIcon,
 					FUIAction(
 						FExecuteAction::CreateSP(this, &FControlRigParameterTrackEditor::AddControlRigFromComponent, ObjectBindings[0]),
 						FCanExecuteAction()
@@ -1871,7 +1882,9 @@ void FControlRigParameterTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBu
 			MenuBuilder.AddSubMenu(
 				LOCTEXT("ControlRigText", "Control Rig"),
 				FText(),
-				FNewMenuDelegate::CreateSP(this, &FControlRigParameterTrackEditor::HandleAddTrackSubMenu, ObjectBindings, Track, InTrackCreationCallback));
+				FNewMenuDelegate::CreateSP(this, &FControlRigParameterTrackEditor::HandleAddTrackSubMenu, ObjectBindings, Track, InTrackCreationCallback),
+				/*bInOpenSubMenuOnClick=*/ false,
+				ControlRigIcon);
 		}
 	}
 }
@@ -2074,13 +2087,16 @@ void FControlRigParameterTrackEditor::PopulateAddMixerItemMenu(FMenuBuilder& Men
 	};
 
 	// Wrap the control rig menu in a submenu with mixer-specific track creation
+	static const FName ControlRigStyleName(TEXT("ControlRigEditorStyle"));
 	MenuBuilder.AddSubMenu(
 		LOCTEXT("AddControlRig", "Control Rig"),
 		LOCTEXT("AddControlRigTooltip", "Adds a control rig track with FK Control Rig option and asset picker"),
 		FNewMenuDelegate::CreateLambda([this, ObjectBindings, Track, TrackCreationCallback](FMenuBuilder& SubMenuBuilder)
 		{
 			HandleAddTrackSubMenu(SubMenuBuilder, ObjectBindings, Track, TrackCreationCallback);
-		})
+		}),
+		/*bInOpenSubMenuOnClick=*/ false,
+		FSlateIcon(ControlRigStyleName, "ClassIcon.ControlRigBlueprint")
 	);
 }
 

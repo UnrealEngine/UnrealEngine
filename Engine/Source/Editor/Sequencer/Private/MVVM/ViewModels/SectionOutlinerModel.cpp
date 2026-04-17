@@ -424,7 +424,18 @@ FSlateFontInfo FSectionOutlinerModel::GetLabelFont() const
 
 const FSlateBrush* FSectionOutlinerModel::GetIconBrush() const
 {
-	return nullptr;
+	if (TSharedPtr<FSectionModel> SectionModel = WeakSectionModel.Pin())
+	{
+		if (TSharedPtr<ISequencerSection> SectionInterface = SectionModel->GetSectionInterface())
+		{
+			if (const FSlateBrush* Brush = SectionInterface->GetIconBrush())
+			{
+				return Brush;
+			}
+		}
+	}
+	// Fall back to the track editor's icon when the section doesn't provide its own
+	return TrackEditor ? TrackEditor->GetIconBrush() : nullptr;
 }
 
 /*-----------------------------------------------------------------------------

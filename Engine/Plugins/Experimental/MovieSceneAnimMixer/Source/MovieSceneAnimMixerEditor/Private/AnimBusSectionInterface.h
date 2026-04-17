@@ -23,6 +23,7 @@ class FAnimBusSectionInterface
 public:
 	FAnimBusSectionInterface(UMovieSceneSection& InSection, UMovieSceneTrack& InTrack, FGuid InObjectBinding, TWeakPtr<ISequencer> InSequencer);
 
+	virtual const FSlateBrush* GetIconBrush() const override;
 	virtual FText GetSectionTitle() const override;
 	virtual FText GetSectionToolTip() const override;
 	virtual bool SectionIsResizable() const override { return true; }
