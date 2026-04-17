@@ -163,7 +163,7 @@ protected:
 		, const TRange<FFrameNumber>& InScrubRange) const;
 	FFrameTime ResolveAndUpdateScrubTime(const FMouseInputData& InMouseInput);
 
-	static TOptional<FFrameTime> GetSelectedHoveredKeyTime(const FToolableTimeline& InTimeline);
+	static TOptional<FFrameTime> GetFirstSelectedHoveredKeyTime(const FToolableTimeline& InTimeline);
 
 	TSharedPtr<IToolableTimelineToolFactory> FindToolFactoryToActivate(const FMouseInputData& InMouseInput);
 
@@ -256,6 +256,7 @@ private:
 	/** Hit targets for hovering and drag. */
 	TOptional<FResolvedDragTarget> HoverTarget;
 	TOptional<FResolvedDragTarget> ActiveDragTarget;
+	TOptional<FFrameTime> LastCommittedScrubTime;
 
 	TOptional<FToolableTimelineScrubDragOperation> ScrubDragOperation;
 	TOptional<FToolableTimelineMarkDragOperation> MarkDragOperation;

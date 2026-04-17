@@ -569,6 +569,8 @@ FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
 
 	if (bAnyMouseButtonUp && bHasControllerDrag)
 	{
+		UpdateScrubHoveredKeys();
+
 		if (MarkDragOperation.IsSet() && ActiveDragTarget.IsSet() && ActiveDragTarget->IsMark())
 		{
 			const FVector2D AccumulatedDelta = MarkDragOperation->GetAccumulatedLocalDelta();
@@ -683,9 +685,11 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 		LastMousePosition = InPointerEvent.GetScreenSpacePosition();
 
 		const FFrameTime ScrubTime = ResolveAndUpdateScrubTime(MouseInput);
-		CommitScrubPosition(ScrubTime, /*bIsScrubbing=*/true, /*bEvaluate=*/!bMiddleMouseDown);
-
-		UpdateScrubHoveredKeys();
+		if (!LastCommittedScrubTime.IsSet() || LastCommittedScrubTime.GetValue() != ScrubTime)
+		{
+			CommitScrubPosition(ScrubTime, /*bIsScrubbing=*/true, /*bEvaluate=*/!bMiddleMouseDown);
+			LastCommittedScrubTime = ScrubTime;
+		}
 
 		return FReply::Handled()
 			.CaptureMouse(MouseInput.OwnerWidget)
@@ -717,12 +721,19 @@ FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
 	}
 
 	// 3) Only do hover/hit test when not actively dragging
-	HoverTarget = ResolveDragTarget(MouseInput, bInFromTimeSlider, /*bInUseMouseDownPosition=*/false);
-	HoverMarkIndex = HoverTarget.IsSet() ? HoverTarget->MarkIndex : INDEX_NONE;
+	const bool bIsDragging = MouseDragType != DRAG_NONE
+		|| MarkDragOperation.IsSet()
+		|| ScrubDragOperation.IsSet();
 
-	TSet<FSequencerSelectedKey> NewHoveredKeys;
-	GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), NewHoveredKeys);
-	Timeline.GetKeySelection().SetHoveredKeys(NewHoveredKeys);
+	if (!bIsDragging)
+	{
+		HoverTarget = ResolveDragTarget(MouseInput, bInFromTimeSlider, /*bInUseMouseDownPosition=*/false);
+		HoverMarkIndex = HoverTarget.IsSet() ? HoverTarget->MarkIndex : INDEX_NONE;
+
+		TSet<FSequencerSelectedKey> NewHoveredKeys;
+		GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), NewHoveredKeys);
+		Timeline.GetKeySelection().SetHoveredKeys(NewHoveredKeys);
+	}
 
 	// 4) Give the active tool a chance to handle the event first
 	if (ActiveTool.IsValid())
@@ -1200,6 +1211,7 @@ void FToolableTimeSliderController::ResetInput()
 
 	ActiveDragTarget.Reset();
 	HoverTarget.Reset();
+	LastCommittedScrubTime.Reset();
 
 	ResetPendingToolActivation();
 
@@ -1468,7 +1480,7 @@ FFrameTime FToolableTimeSliderController::ResolveAndUpdateScrubTime(const FMouse
 {
 	const TRange<FFrameNumber> ScrubRange = GetPlayheadScrubRange();
 
-	if (const TOptional<FFrameTime> SelectedKeyTime = GetSelectedHoveredKeyTime(Timeline))
+	if (const TOptional<FFrameTime> SelectedKeyTime = GetFirstSelectedHoveredKeyTime(Timeline))
 	{
 		FFrameTime ScrubTime = SelectedKeyTime.GetValue();
 
@@ -1515,7 +1527,7 @@ FFrameTime FToolableTimeSliderController::ResolveAndUpdateScrubTime(const FMouse
 	return ScrubTime;
 }
 
-TOptional<FFrameTime> FToolableTimeSliderController::GetSelectedHoveredKeyTime(const FToolableTimeline& InTimeline)
+TOptional<FFrameTime> FToolableTimeSliderController::GetFirstSelectedHoveredKeyTime(const FToolableTimeline& InTimeline)
 {
 	const FToolableTimelineKeySelection& KeySelection = InTimeline.GetKeySelection();
 
@@ -1525,38 +1537,34 @@ TOptional<FFrameTime> FToolableTimeSliderController::GetSelectedHoveredKeyTime(c
 		return TOptional<FFrameTime>();
 	}
 
+	const FSequencerSelectedKey& FirstHoveredKey = *HoveredKeys.CreateConstIterator();
 	const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
 
-	for (const FSequencerSelectedKey& HoveredKey : HoveredKeys)
+	if (!SelectedKeys.Contains(FirstHoveredKey))
 	{
-		if (!SelectedKeys.Contains(HoveredKey))
-		{
-			continue;
-		}
-
-		const TViewModelPtr<FChannelModel> ChannelModel = HoveredKey.WeakChannel.Pin();
-		if (!ChannelModel.IsValid())
-		{
-			continue;
-		}
-
-		const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
-		if (!KeyArea.IsValid())
-		{
-			continue;
-		}
-
-		TArray<FKeyHandle> KeyHandles;
-		KeyHandles.Add(HoveredKey.KeyHandle);
-
-		TArray<FFrameNumber> KeyTimes;
-		KeyTimes.SetNumUninitialized(1);
-		KeyArea->GetKeyTimes(KeyHandles, KeyTimes);
-
-		return FFrameTime(KeyTimes[0]);
+		return TOptional<FFrameTime>();
 	}
 
-	return TOptional<FFrameTime>();
+	const TViewModelPtr<FChannelModel> ChannelModel = FirstHoveredKey.WeakChannel.Pin();
+	if (!ChannelModel.IsValid())
+	{
+		return TOptional<FFrameTime>();
+	}
+
+	const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
+	if (!KeyArea.IsValid())
+	{
+		return TOptional<FFrameTime>();
+	}
+
+	TArray<FKeyHandle> KeyHandles;
+	KeyHandles.Add(FirstHoveredKey.KeyHandle);
+
+	TArray<FFrameNumber> KeyTimes;
+	KeyTimes.SetNumUninitialized(1);
+	KeyArea->GetKeyTimes(KeyHandles, KeyTimes);
+
+	return FFrameTime(KeyTimes[0]);
 }
 
 TSharedPtr<IToolableTimelineToolFactory> FToolableTimeSliderController::FindToolFactoryToActivate(const FMouseInputData& InMouseInput)
