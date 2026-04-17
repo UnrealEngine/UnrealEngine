@@ -134,6 +134,7 @@ namespace UE::MassEngine::Mesh
 		StaticMeshSceneProxyDesc.bRenderCustomDepth = MeshFragment.RenderCustomDepth;
 		StaticMeshSceneProxyDesc.CustomDepthStencilValue = (int32)MeshFragment.CustomDepthStencilValue;
 		StaticMeshSceneProxyDesc.LightingChannels = MeshFragment.LightingChannels;
+		StaticMeshSceneProxyDesc.bVisibleInReflections = MeshFragment.VisibleInReflections;
 
 		if (MeshFragment.NeverDistanceCull)
 		{

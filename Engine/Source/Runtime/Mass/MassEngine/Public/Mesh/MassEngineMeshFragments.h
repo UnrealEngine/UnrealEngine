@@ -72,6 +72,8 @@ struct FMassVisualizationMeshFragment : public FMassConstSharedFragment
 	uint8 CastContactShadow : 1 = false;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	uint8 RenderCustomDepth : 1 = false;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	uint8 VisibleInReflections : 1 = true;
 };
 
 /**
