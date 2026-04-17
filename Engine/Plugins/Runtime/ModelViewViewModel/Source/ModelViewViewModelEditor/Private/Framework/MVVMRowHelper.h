@@ -6,7 +6,6 @@
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MVVMPropertyPath.h"
-#include "MVVMRowHelper.generated.h"
 
 class FBlueprintEditor;
 class FDragDropEvent;
@@ -19,30 +18,8 @@ class UMVVMWidgetBlueprintExtension_View;
 
 namespace UE::MVVM { struct FBindingEntry; }
 
-
 namespace UE::MVVM::BindingEntry
 {
-
-USTRUCT()
-struct FBindingClipboardData
-{
-	UPROPERTY()
-	TObjectPtr<UWidgetBlueprint> Blueprint = nullptr;
-
-	using Type = TVariant<FMVVMBlueprintViewBinding, UMVVMBlueprintViewCondition*, UMVVMBlueprintViewEvent*>;
-	TArray<Type> Items;
-
-	/* 
-	* When copy/pasting the following import objects are the target outer chain when importing condition and event objects.
-	*/
-	UPROPERTY()
-	TObjectPtr<UWidgetBlueprint> ImportBlueprint = nullptr;
-	UPROPERTY()
-	TObjectPtr<UMVVMBlueprintView> ImportView = nullptr;
-	UPROPERTY()
-	TObjectPtr<UMVVMWidgetBlueprintExtension_View> ImportExtensionView = nullptr;
-};
-
 
 DECLARE_DELEGATE_OneParam(FOnContextMenuEntryCallback, TConstArrayView<const TSharedPtr<FBindingEntry>> /*Entries*/);
 
