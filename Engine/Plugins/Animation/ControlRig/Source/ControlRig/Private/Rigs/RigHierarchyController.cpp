@@ -3059,7 +3059,12 @@ bool URigHierarchyController::RemoveElement(FRigBaseElement* InElement)
 
 	// make sure this element is part of this hierarchy
 	ensure(Hierarchy->FindChecked(InElement->Key) == InElement);
-	ensure(InElement->OwnedInstances == 1);
+
+	// OwnedInstances may be 0 (batch member) or >1 (batch head) for elements allocated in
+	// bulk by CopyHierarchy. Logical removal is allowed for all; memory is reclaimed later:
+	//   == 1 : destroyed immediately after removal.
+	//   == 0 : freed when the batch head is destroyed.
+	//   >  1 : tracked in OrphanedBatchHeads, freed during Reset_Impl.
 
 	// deselect if needed
 	if(InElement->IsSelected())
@@ -3167,8 +3172,17 @@ bool URigHierarchyController::RemoveElement(FRigBaseElement* InElement)
 
 	if (InElement->OwnedInstances == 1)
 	{
+		// Individually-allocated element — destroy and free immediately.
 		Hierarchy->DestroyElement(InElement);
 	}
+	else if (InElement->OwnedInstances > 1)
+	{
+		// Batch head removed from Elements. Track it so Reset_Impl can free the block
+		// once all sibling batch members are also torn down.
+		Hierarchy->OrphanedBatchHeads.Add(InElement);
+	}
+	// OwnedInstances == 0: non-owning batch member. Memory is owned by the batch head
+	// (still in Elements or in OrphanedBatchHeads) and will be freed via its DestroyElement.
 
 	Hierarchy->EnsureCacheValidity();
 
