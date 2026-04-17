@@ -146,6 +146,7 @@
 #include "Conditions/MovieSceneDirectorBlueprintConditionCustomization.h"
 #include "Conditions/MovieScenePlatformConditionCustomization.h"
 #include "IMovieSceneRootMotionOffsetProvider.h"
+#include "IMovieSceneEditingContextLayerResolver.h"
 #include "Systems/MovieSceneSkeletalAnimationSystem.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 
@@ -154,6 +155,12 @@
 FName IMovieSceneRootMotionOffsetProvider::GetModularFeatureName()
 {
 	static FName Name(TEXT("MovieSceneRootMotionOffsetProvider"));
+	return Name;
+}
+
+FName IMovieSceneEditingContextLayerResolver::GetModularFeatureName()
+{
+	static FName Name(TEXT("MovieSceneEditingContextLayerResolver"));
 	return Name;
 }
 
