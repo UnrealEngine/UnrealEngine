@@ -50,11 +50,32 @@
 namespace PlainProps::UE
 {
 
-static FString GetSavePackageFilename(UPackage* Package)
+static FString GetSavePackageFilename(UPackage* Package, const TCHAR* SubDir=TEXT("PlainProps"))
 {
+	FString PackageName = Package->GetName();
+	check(PackageName.Len() > 0);
+
+	FStringView MountView(PackageName);
+	if (MountView[0] == '/')
+	{
+		MountView.RightChopInline(1);
+	}
+
+	FStringView PathView;
+	if (int32 SplitIndex; MountView.FindChar('/', SplitIndex))
+	{
+		PathView = MountView.Mid(SplitIndex + 1);
+		MountView = MountView.Left(SplitIndex);
+	}
+	check(!PathView.IsEmpty());
+
+	if (MountView == TEXT("Game"))
+	{
+		MountView = FApp::GetProjectName();
+	}
+
 	const FString& Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
-	FString SaveFilename = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("PlainProps"), Package->GetName() + Extension);
-	return SaveFilename;
+	return FPaths::Combine(*FPaths::ProjectSavedDir(), SubDir, MountView, TEXT("Content"), PathView) + Extension;
 }
 
 struct FMemoryPropertyBatch
