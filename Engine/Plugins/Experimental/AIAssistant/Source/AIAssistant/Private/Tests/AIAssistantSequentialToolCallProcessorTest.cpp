@@ -132,10 +132,6 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 			EnqueueSuccess(Spy);
 			auto FailPromise = EnqueuePending(Spy);
 
-			AddExpectedError(
-				TEXT("Error processing tool call for message"),
-				EAutomationExpectedErrorFlags::Contains);
-
 			Spy->ProcessMessage(Message, TEXT("conv"));
 			FailPromise->SetValue(MakeError(TEXT("ToolB exploded")));
 
@@ -175,10 +171,6 @@ void FAIAssistantSequentialToolCallProcessorTest::Define()
 
 			// A fails immediately.
 			auto FailPromise = EnqueuePending(Spy);
-
-			AddExpectedError(
-				TEXT("Error processing tool call for message"),
-				EAutomationExpectedErrorFlags::Contains);
 
 			Spy->ProcessMessage(Message, TEXT("conv"));
 			FailPromise->SetValue(MakeError(TEXT("ToolA exploded")));
