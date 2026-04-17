@@ -77,7 +77,7 @@ protected:
 	TPair<EFadeInteractionType, int32> FadeInteractionTypeAndIndex = TPair<EFadeInteractionType, int32>(EFadeInteractionType::None, 0);
 
 	TPair<EFadeInteractionType, int32> GetInteractionTypeAndIndexFromCursorPosition(const FVector2D& InLocalCursorPosition, const FKey MouseButton, const FGeometry& WidgetGeometry) const;
-	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry);
+	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry, const EPropertyChangeType::Type ChangeType = EPropertyChangeType::ValueSet);
 	void ShowSelectFadeModeMenuAtCursor(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	const FSlateIcon GetFadeModeIcon(const EWaveEditorTransformationFadeMode& FadeMode) const;
 

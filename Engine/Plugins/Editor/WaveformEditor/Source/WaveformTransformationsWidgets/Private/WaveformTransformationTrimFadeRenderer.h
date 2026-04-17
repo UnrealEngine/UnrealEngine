@@ -21,7 +21,7 @@ public:
 
 private:
 
-	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry);
+	void SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry, const EPropertyChangeType::Type ChangeType = EPropertyChangeType::ValueSet);
 
 	TStrongObjectPtr<UWaveformTransformationTrimFade> StrongTrimFade = nullptr;
 };

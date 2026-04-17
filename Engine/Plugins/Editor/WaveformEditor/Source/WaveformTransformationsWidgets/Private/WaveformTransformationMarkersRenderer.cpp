@@ -325,10 +325,7 @@ void FWaveformTransformationMarkerRenderer::Tick(const FGeometry& AllottedGeomet
 		}
 	}
 
-	if (StrongMarkersTransformation->AdjustLoopPreviewIfNotAligned())
-	{
-		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(true);
-	}
+	StrongMarkersTransformation->AdjustLoopPreviewIfNotAligned();
 
 	//Invalidate Marker pointer if it has been removed from the array
 	if (!bIsMarkerInInteractionRangeValid)
@@ -377,12 +374,13 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonDown(SWidget& OwnerWi
 
 FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (MarkersArray == nullptr || MarkerInteractionType == EMarkerInteractionType::None)
+	check(StrongMarkersTransformation);
+
+	if (MarkersArray == nullptr)
 	{
 		return FReply::Unhandled();
 	}
 
-	check(StrongMarkersTransformation);
 	bool bHasTransformationChanged = false;
 
 	if (MarkersArray->SelectedCue == INDEX_NONE)
@@ -411,7 +409,7 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidg
 
 		MarkerInteractionType = EMarkerInteractionType::None;
 		
-		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(false);
+		StrongMarkersTransformation->OnTransformationChanged.ExecuteIfBound(bHasTransformationChanged);
 		
 		return FReply::Handled().ReleaseMouseCapture();
 	}

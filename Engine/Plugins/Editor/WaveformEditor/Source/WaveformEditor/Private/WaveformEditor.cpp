@@ -2,6 +2,7 @@
 
 #include "WaveformEditor.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "AudioDevice.h"
 #include "AudioWidgetsStyle.h"
 #include "AssetDefinitionRegistry.h"
@@ -20,6 +21,7 @@
 #include "ToolMenus.h"
 #include "TransformedWaveformView.h"
 #include "TransformedWaveformViewFactory.h"
+#include "UObject/AssetRegistryTagsContext.h"
 #include "WaveformAudioAnalysisFunctions.h"
 #include "WaveformEditorCommands.h"
 #include "WaveformEditorDetailsCustomization.h"
@@ -762,7 +764,7 @@ void FWaveformEditor::SkipToNextZeroCrossing()
 {
 	check(SoundWave != nullptr);
 
-	TArray<float> PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
+	const TArray<float>& PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
 	const int64 StartFrame = WaveformView.ViewWidget->GetPlayheadFramePosition();
 
 	float EndTime = TransformationChainConfig.EndTime;
@@ -812,7 +814,8 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 	bool bWasAlreadyDirty = SoundWave->GetPackage()->IsDirty();
 	
 	//Update the content browser asset state to dirty
-	NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, Transformations));
+	const EPropertyChangeType::Type ChangeType = bMarkDirty ? EPropertyChangeType::ValueSet : EPropertyChangeType::Interactive;
+	NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, Transformations), ChangeType);
 	TransformationChainConfig = SoundWave->UpdateTransformations();
 
 	FProperty* TransformationsProperty = FindFProperty<FProperty>(USoundWave::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundWave, Transformations));
@@ -822,7 +825,7 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 	PropertyChain.AddHead(TransformationsProperty);
 	PropertyChain.SetActivePropertyNode(TransformationsProperty);
 
-	FPropertyChangedEvent PropertyChangedEvent(TransformationsProperty, EPropertyChangeType::ValueSet);
+	FPropertyChangedEvent PropertyChangedEvent(TransformationsProperty, ChangeType);
 
 	NotifyPostChange(PropertyChangedEvent, &PropertyChain);
 
@@ -861,7 +864,11 @@ void FWaveformEditor::NotifySoundWavePostEditChangeProperty(const FName& Propert
 
 	FPropertyChangedEvent PropertyChangedEvent(Property, PropertyChangeType);
 	SoundWave->PostEditChangeProperty(PropertyChangedEvent);
-	SoundWave->MarkPackageDirty();
+
+	if (PropertyChangeType != EPropertyChangeType::Interactive)
+	{
+		SoundWave->MarkPackageDirty();
+	}
 }
 
 void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
@@ -871,7 +878,7 @@ void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modificat
 	check(MarkersTransformation);
 	check(MarkersTransformation->Markers);
 
-	TArray<float> PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
+	const TArray<float>& PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
 	check(PCMArray.Num() > 0);
 
 	const UWaveformEditorTransformationsSettings* TransformationsSettings = GetWaveformEditorTransformationsSettings();
@@ -1940,7 +1947,7 @@ void FWaveformEditor::UpdateSoundWaveProperties()
 	check(SoundWave);
 	check(WaveformView.DataProvider);
 
-	const TArray<float> TransformedPCMData = WaveformView.DataProvider->GetTransformedPCMData();
+	const TArray<float>& TransformedPCMData = WaveformView.DataProvider->GetTransformedPCMData();
 	const uint32 SampleRate = TransformationChainConfig.SampleRate != 0 ?
 		TransformationChainConfig.SampleRate : SoundWave->GetImportedSampleRate();
 	
@@ -1959,8 +1966,9 @@ void FWaveformEditor::UpdateSoundWaveProperties()
 
 	SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
 
-	// Update SoundWave tooltip values to show new loudness values in the content browser when hovering over the sound
-	NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, LUFS));
+	// Refresh the asset registry tags so the content browser tooltip displays updated metadata.
+	// This avoids PostEditChangeProperty which would trigger an unnecessary derived data rebuild.
+	IAssetRegistry::GetChecked().AssetUpdateTags(SoundWave, EAssetRegistryTagsCaller::FullUpdate);
 }
 #endif //WITH_EDITOR
 

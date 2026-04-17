@@ -544,9 +544,7 @@ FReply FWaveformTransformationFadeRenderer::OnMouseMove(SWidget& OwnerWidget, co
 	check(StrongFade);
 	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) && FadeInteractionTypeAndIndex.Key != EFadeInteractionType::None)
 	{
-		SetPropertyValueDependingOnInteractionType(MouseEvent, MyGeometry);
-
-		StrongFade->PostEditChange();
+		SetPropertyValueDependingOnInteractionType(MouseEvent, MyGeometry, EPropertyChangeType::Interactive);
 
 		return FReply::Handled().CaptureMouse(OwnerWidget.AsShared());
 	}
@@ -567,18 +565,16 @@ FReply FWaveformTransformationFadeRenderer::OnMouseButtonUp(SWidget& OwnerWidget
 			TransactionResult = INDEX_NONE;
 		}
 
-		StrongFade->PostEditChange();
-
 		FadeInteractionTypeAndIndex.Key = EFadeInteractionType::None;
 		FadeInteractionTypeAndIndex.Value = 0;
-		
+
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 
 	return FReply::Unhandled();
 }
 
-void FWaveformTransformationFadeRenderer::SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry)
+void FWaveformTransformationFadeRenderer::SetPropertyValueDependingOnInteractionType(const FPointerEvent& MouseEvent, const FGeometry& WidgetGeometry, const EPropertyChangeType::Type ChangeType)
 {
 	check(StrongFade);
 	check(PixelsPerFrame > 0.0);
@@ -589,12 +585,13 @@ void FWaveformTransformationFadeRenderer::SetPropertyValueDependingOnInteraction
 	const double SelectedTime = ConvertXRatioToTime(LocalCursorXRatio);
 	const float NumFrames = TransformationWaveInfo.TotalNumSamples / TransformationWaveInfo.NumChannels;
 	const float MaxDuration = NumFrames / StrongFade->GetSampleRate();
-	int64 FrameOffset = 0;
 
 	if (StrongFade->GetFadeRegions().IsValidIndex(FadeInteractionTypeAndIndex.Value))
 	{
 		check(StrongFade->GetFadeRegions()[FadeInteractionTypeAndIndex.Value].FadeIn);
 		check(StrongFade->GetFadeRegions()[FadeInteractionTypeAndIndex.Value].FadeOut);
+
+		FProperty* Property = nullptr;
 
 		switch (FadeInteractionTypeAndIndex.Key)
 		{
@@ -603,6 +600,7 @@ void FWaveformTransformationFadeRenderer::SetPropertyValueDependingOnInteraction
 		case FWaveformTransformationFadeRenderer::EFadeInteractionType::ScrubbingFadeInStart:
 		{
 			StrongFade->GetFadeRegions()[FadeInteractionTypeAndIndex.Value].FadeIn->FrameOffset = FMath::FloorToInt64(LocalCursorPosition.X / PixelsPerFrame);
+			Property = UWaveformTransformationFade::StaticClass()->FindPropertyByName(UWaveformTransformationFade::GetFadeRegionsPropertyName());
 
 			break;
 		}
@@ -611,6 +609,7 @@ void FWaveformTransformationFadeRenderer::SetPropertyValueDependingOnInteraction
 			float StartFadeDurationValue = 0;
 			StartFadeDurationValue = FMath::Clamp(SelectedTime - (FadeRegions[FadeInteractionTypeAndIndex.Value].FadeInStartX / PixelsPerFrame) / StrongFade->GetSampleRate(), 0.f, MaxDuration);
 			StrongFade->GetFadeRegions()[FadeInteractionTypeAndIndex.Value].FadeIn->Duration = StartFadeDurationValue;
+			Property = UWaveformTransformationFade::StaticClass()->FindPropertyByName(UWaveformTransformationFade::GetFadeRegionsPropertyName());
 
 			break;
 		}
@@ -620,12 +619,14 @@ void FWaveformTransformationFadeRenderer::SetPropertyValueDependingOnInteraction
 			const float diff = ((FadeRegions[FadeInteractionTypeAndIndex.Value].FadeOutEndX / PixelsPerFrame) / StrongFade->GetSampleRate()) - SelectedTime;
 			EndFadeDurationValue = FMath::Clamp(diff, 0.f, MaxDuration);
 			StrongFade->GetFadeRegions()[FadeInteractionTypeAndIndex.Value].FadeOut->Duration = EndFadeDurationValue;
+			Property = UWaveformTransformationFade::StaticClass()->FindPropertyByName(UWaveformTransformationFade::GetFadeRegionsPropertyName());
 
 			break;
 		}
 		case FWaveformTransformationFadeRenderer::EFadeInteractionType::ScrubbingFadeOutEnd:
 		{
 			StrongFade->GetFadeRegions()[FadeInteractionTypeAndIndex.Value].FadeOut->FrameOffset = FMath::FloorToInt64(NumFrames - LocalCursorPosition.X / PixelsPerFrame);
+			Property = UWaveformTransformationFade::StaticClass()->FindPropertyByName(UWaveformTransformationFade::GetFadeRegionsPropertyName());
 
 			break;
 		}
@@ -635,6 +636,12 @@ void FWaveformTransformationFadeRenderer::SetPropertyValueDependingOnInteraction
 			break;
 		default:
 			break;
+		}
+
+		if (Property)
+		{
+			FPropertyChangedEvent PropertyChangedEvent(Property, ChangeType);
+			StrongFade->PostEditChangeProperty(PropertyChangedEvent);
 		}
 	}
 }

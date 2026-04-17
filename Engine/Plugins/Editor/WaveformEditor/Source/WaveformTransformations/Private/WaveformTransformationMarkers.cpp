@@ -632,15 +632,6 @@ void UWaveformTransformationMarkers::SetLoopPreviewing()
 	{
 		bTransformationChanged = ResetLoopPreviewing();
 	}
-
-	if (bTransformationChanged)
-	{
-		OnTransformationChanged.ExecuteIfBound(true);
-	}
-	else if (bTransformationChangedWithoutMarkingDirty)
-	{
-		OnTransformationChanged.ExecuteIfBound(false);
-	}
 }
 
 bool UWaveformTransformationMarkers::ResetLoopPreviewing()
