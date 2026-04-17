@@ -23,7 +23,7 @@ namespace Metasound::Editor
 	FDynamicInterfaceNodeConfigurationCustomization::FDynamicInterfaceNodeConfigurationCustomization(
 		TSharedPtr<IPropertyHandle> InStructProperty,
 		TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
-		: FMetaSoundNodeConfigurationDataDetails(InStructProperty, InNode)
+		: FMetaSoundNodeConfigurationCustomization(InStructProperty, InNode)
 	{
 		CacheClassInterfaceDescriptions();
 	}

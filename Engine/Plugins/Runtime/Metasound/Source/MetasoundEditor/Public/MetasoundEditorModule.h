@@ -51,11 +51,11 @@ namespace Metasound::Editor
 		const FSlateColor& GetPageExecutingColor();
 	} // namespace Style
 
-	class FMetaSoundNodeConfigurationDataDetails;
+		class FMetaSoundNodeConfigurationCustomization;
 
 	using EAssetScanStatus = Metasound::Engine::EAssetScanStatus;
 	using EAssetPrimeStatus = Metasound::Engine::ENodeClassRegistryPrimeStatus;
-	using FCreateNodeConfigurationDetails = TFunction<TSharedRef<FMetaSoundNodeConfigurationDataDetails>(
+		using FCreateNodeConfigurationDetails = TFunction<TSharedRef<FMetaSoundNodeConfigurationCustomization>(
 		TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)>;
 
 	struct FCreateGraphNodeVisualizationWidgetParams
@@ -70,7 +70,7 @@ namespace Metasound::Editor
 	{
 	public:
 		/** Module name constant for use with FModuleManager. */
-		UE_API static const FName ModuleName;
+		static constexpr FLazyName ModuleName = "MetaSoundEditor";
 
 		UE_DEPRECATED(5.3, "IsExplicitProxyClass is deprecated, use Metasound::Frontend::FDataTypeRegistryInfo::bIsExplicit")
 		virtual bool IsExplicitProxyClass(const UClass& InClass) const = 0;

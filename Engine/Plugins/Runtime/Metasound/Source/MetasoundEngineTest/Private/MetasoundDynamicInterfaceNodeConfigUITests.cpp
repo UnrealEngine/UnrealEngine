@@ -10,6 +10,7 @@
 #include "IDriverElement.h"
 #include "IDriverSequence.h"
 #include "LocateBy.h"
+#include "Metasound.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundDynamicInterfaceNodeConfiguration.h"
 #include "MetasoundBuilderSubsystem.h"
@@ -24,7 +25,6 @@
 #include "MetasoundNodeInterface.h"
 #include "MetasoundNodeRegistrationMacro.h"
 #include "MetasoundPrimitives.h"
-#include "MetasoundSource.h"
 #include "MetasoundVertex.h"
 #include "IMetasoundEditor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -134,21 +134,21 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 	static const FString TypeComboBoxTag = TEXT("Variant.Type");
 
 	// -----------------------------------------------------------------------
-	// Test context: creates a MetaSound source, adds the test node,
+	// Test context: creates a MetaSound patch, adds the test node,
 	// and opens the MetaSound editor.
 	// -----------------------------------------------------------------------
 	struct FTestContext
 	{
-		UMetaSoundSource* Source = nullptr;
-		UMetaSoundSourceBuilder* Builder = nullptr;
+		UMetaSoundPatch* Patch = nullptr;
+		UMetaSoundPatchBuilder* Builder = nullptr;
 		FMetaSoundNodeHandle NodeHandle;
 		FGuid NodeID;
 		IMetasoundEditor* Editor = nullptr;
 
-		// Package that owns the Source asset (kept alive for the duration of the test).
+		// Package that owns the Patch asset (kept alive for the duration of the test).
 		UPackage* AssetPackage = nullptr;
 
-		bool IsValid() const { return Source != nullptr && Builder != nullptr && Editor != nullptr; }
+		bool IsValid() const { return Patch != nullptr && Builder != nullptr && Editor != nullptr; }
 		bool HasBuilder() const { return Builder != nullptr && NodeID.IsValid(); }
 
 		void Cleanup()
@@ -160,9 +160,9 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 			}
 
 			// Finish building in the builder registry so the builder is deregistered.
-			if (Source)
+			if (Patch)
 			{
-				TScriptInterface<IMetaSoundDocumentInterface> DocInterface(Source);
+				TScriptInterface<IMetaSoundDocumentInterface> DocInterface(Patch);
 				if (Frontend::IDocumentBuilderRegistry* Registry = Frontend::IDocumentBuilderRegistry::Get())
 				{
 					const FMetasoundFrontendDocument& Doc = DocInterface->GetConstDocument();
@@ -171,7 +171,7 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 				}
 			}
 
-			Source = nullptr;
+			Patch = nullptr;
 			Builder = nullptr;
 			AssetPackage = nullptr;
 		}
@@ -183,19 +183,10 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 	{
 		FTestContext Context;
 
-		FMetaSoundBuilderNodeOutputHandle OnPlay;
-		FMetaSoundBuilderNodeInputHandle OnFinished;
-		TArray<FMetaSoundBuilderNodeInputHandle> AudioOuts;
 		EMetaSoundBuilderResult Result;
-
-		Context.Builder = UMetaSoundBuilderSubsystem::GetChecked().CreateSourceBuilder(
+		Context.Builder = UMetaSoundBuilderSubsystem::GetChecked().CreatePatchBuilder(
 			"BaseNodeConfigUITest",
-			OnPlay,
-			OnFinished,
-			AudioOuts,
-			Result,
-			EMetaSoundOutputAudioFormat::Mono,
-			true);
+			Result);
 
 		if (!Context.Builder || Result != EMetaSoundBuilderResult::Succeeded)
 		{
@@ -212,8 +203,8 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 		return Context;
 	}
 
-	// Creates a builder, adds the test node, builds a source asset, and opens
-	// the MetaSound editor. The resulting Source lives in a dedicated UPackage
+	// Creates a builder, adds the test node, builds a patch asset, and opens
+	// the MetaSound editor. The resulting asset lives in a dedicated UPackage
 	// so that UObject::IsAsset() returns true — a requirement for the editor's
 	// FDocumentBuilderRegistry::FindOrBeginBuilding call.
 	//
@@ -222,19 +213,10 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 	{
 		FTestContext Context;
 
-		FMetaSoundBuilderNodeOutputHandle OnPlay;
-		FMetaSoundBuilderNodeInputHandle OnFinished;
-		TArray<FMetaSoundBuilderNodeInputHandle> AudioOuts;
 		EMetaSoundBuilderResult Result;
-
-		Context.Builder = UMetaSoundBuilderSubsystem::GetChecked().CreateSourceBuilder(
+		Context.Builder = UMetaSoundBuilderSubsystem::GetChecked().CreatePatchBuilder(
 			"BaseNodeConfigUITest",
-			OnPlay,
-			OnFinished,
-			AudioOuts,
-			Result,
-			EMetaSoundOutputAudioFormat::Mono,
-			true);
+			Result);
 
 		if (!Context.Builder || Result != EMetaSoundBuilderResult::Succeeded)
 		{
@@ -281,19 +263,19 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 			return Context;
 		}
 
-		// Create the UMetaSoundSource in this package with RF_Public (NOT RF_Transient)
+		// Create the UMetaSoundPatch in this package with RF_Public (NOT RF_Transient)
 		// so that IsAsset() returns true.
-		const FName AssetName = TEXT("BaseNodeConfigUITestSource");
-		Context.Source = NewObject<UMetaSoundSource>(Context.AssetPackage, AssetName, RF_Public);
-		if (!Context.Source)
+		const FName AssetName = TEXT("BaseNodeConfigUITestPatch");
+		Context.Patch = NewObject<UMetaSoundPatch>(Context.AssetPackage, AssetName, RF_Public);
+		if (!Context.Patch)
 		{
 			return Context;
 		}
 
-		// Build the builder's document into the existing source object.
+		// Build the builder's document into the existing patch object.
 		FMetaSoundBuilderOptions Options;
 		Options.Name = AssetName;
-		Options.ExistingMetaSound = Context.Source;
+		Options.ExistingMetaSound = Context.Patch;
 		Options.bForceUniqueClassName = true;
 		Options.bAddToRegistry = true;
 		Context.Builder->Build(Options);
@@ -306,9 +288,9 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		if (AssetEditorSubsystem)
 		{
-			AssetEditorSubsystem->OpenEditorForAsset(Context.Source);
+			AssetEditorSubsystem->OpenEditorForAsset(Context.Patch);
 
-			TArray<IAssetEditorInstance*> Editors = AssetEditorSubsystem->FindEditorsForAsset(Context.Source);
+			TArray<IAssetEditorInstance*> Editors = AssetEditorSubsystem->FindEditorsForAsset(Context.Patch);
 			for (IAssetEditorInstance* EditorInstance : Editors)
 			{
 				// Verify this is actually the MetaSound editor before casting.
@@ -330,12 +312,12 @@ namespace Metasound::Test::DynamicInterfaceNodeConfigUITests
 	// -----------------------------------------------------------------------
 	static UMetasoundEditorGraphNode* FindEditorGraphNode(const FTestContext& Context)
 	{
-		if (!Context.Source)
+		if (!Context.Patch)
 		{
 			return nullptr;
 		}
 
-		FMetasoundAssetBase* AssetBase = static_cast<FMetasoundAssetBase*>(Context.Source);
+		FMetasoundAssetBase* AssetBase = static_cast<FMetasoundAssetBase*>(Context.Patch);
 		UEdGraph* Graph = AssetBase->GetGraph();
 		if (!Graph)
 		{
@@ -406,7 +388,7 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 	}
 
 	// -------------------------------------------------------------------
-	// Test: The test node can be added to a MetaSound source and the
+	// Test: The test node can be added to a MetaSound patch and the
 	// MetaSound editor opens without errors.
 	// -------------------------------------------------------------------
 	TEST_METHOD(TestNode_EditorOpens_Successfully)
@@ -423,7 +405,7 @@ TEST_CLASS(MetasoundDynamicInterfaceNodeConfigUITests, "Audio.Metasound.DynamicI
 			})
 			.Then(TEXT("Verify editor shows the correct asset"), [this]()
 			{
-				ASSERT_THAT(AreEqual(Context.Editor->GetMetasoundObject(), static_cast<UObject*>(Context.Source)));
+				ASSERT_THAT(AreEqual(Context.Editor->GetMetasoundObject(), static_cast<UObject*>(Context.Patch)));
 			});
 	}
 

@@ -349,11 +349,7 @@ TEST_CLASS(MetasoundClassInterfaceSubInterfaceTests, "Audio.Metasound.DynamicInt
 		for (const auto& [Num, ExpectedInputs, ExpectedOutputs] : TArray<TTuple<uint32, int32, int32>>{
 			{1, 2, 1}, {2, 3, 2}, {4, 5, 4}, {8, 9, 8}})
 		{
-			FSubInterfaceConfiguration Config;
-			Config.SubInterfaceName = SubInterfaceTestNode::ChannelsSubInterfaceName;
-			Config.Num = Num;
-
-			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ Config }, {});
+			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ { SubInterfaceTestNode::ChannelsSubInterfaceName, Num } }, {});
 			ASSERT_THAT(AreEqual(VertexInterface.GetInputInterface().Num(), ExpectedInputs));
 			ASSERT_THAT(AreEqual(VertexInterface.GetOutputInterface().Num(), ExpectedOutputs));
 		}
@@ -365,11 +361,7 @@ TEST_CLASS(MetasoundClassInterfaceSubInterfaceTests, "Audio.Metasound.DynamicInt
 	{
 		FClassInterface ClassInterface = SubInterfaceTestNode::CreateTestClassInterface();
 
-		FSubInterfaceConfiguration Config;
-		Config.SubInterfaceName = SubInterfaceTestNode::ChannelsSubInterfaceName;
-		Config.Num = 3;
-
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ Config }, {});
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ { SubInterfaceTestNode::ChannelsSubInterfaceName, 3 } }, {});
 
 		int32 InputInstanceCount = 0;
 		VertexInterface.GetInputInterface().ForEachSubInterfaceInstance(
@@ -408,11 +400,7 @@ TEST_CLASS(MetasoundSubInterfaceVertexDataTests, "Audio.Metasound.DynamicInterfa
 
 		for (uint32 NumInstances : { 1u, 2u, 4u, 8u })
 		{
-			FSubInterfaceConfiguration Config;
-			Config.SubInterfaceName = SubInterfaceTestNode::ChannelsSubInterfaceName;
-			Config.Num = NumInstances;
-
-			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ Config }, {});
+			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ { SubInterfaceTestNode::ChannelsSubInterfaceName, NumInstances } }, {});
 
 			// Input side: verify count and bind
 			FInputVertexInterfaceData InputData(VertexInterface.GetInputInterface());
@@ -470,11 +458,7 @@ TEST_CLASS(MetasoundClassInterfaceVariantTests, "Audio.Metasound.DynamicInterfac
 	{
 		FClassInterface ClassInterface = VariantTestNode::CreateTestClassInterface();
 
-		FVariantConfiguration Config;
-		Config.VariantName = VariantTestNode::ValueVariantName;
-		Config.DataType = GetMetasoundDataTypeName<float>();
-
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({}, { Config });
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({}, { { VariantTestNode::ValueVariantName, GetMetasoundDataTypeName<float>() } });
 
 		ASSERT_THAT(AreEqual(VertexInterface.GetInputInterface().Num(), 1));
 		ASSERT_THAT(AreEqual(VertexInterface.GetOutputInterface().Num(), 1));
@@ -494,11 +478,7 @@ TEST_CLASS(MetasoundClassInterfaceVariantTests, "Audio.Metasound.DynamicInterfac
 	{
 		FClassInterface ClassInterface = VariantTestNode::CreateTestClassInterface();
 
-		FVariantConfiguration Config;
-		Config.VariantName = VariantTestNode::ValueVariantName;
-		Config.DataType = GetMetasoundDataTypeName<int32>();
-
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({}, { Config });
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({}, { { VariantTestNode::ValueVariantName, GetMetasoundDataTypeName<int32>() } });
 
 		const FInputDataVertex* InputVertex = VertexInterface.GetInputInterface().Find(VariantTestNode::ValueInputName);
 		ASSERT_THAT(IsNotNull(InputVertex));
@@ -515,7 +495,7 @@ TEST_CLASS(MetasoundClassInterfaceVariantTests, "Audio.Metasound.DynamicInterfac
 
 		// Empty variant config — variant vertex type is unresolved (None)
 		// until a variant selection is explicitly provided.
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({}, {});
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface();
 
 		const FInputDataVertex* InputVertex = VertexInterface.GetInputInterface().Find(VariantTestNode::ValueInputName);
 		ASSERT_THAT(IsNotNull(InputVertex));
@@ -552,15 +532,9 @@ TEST_CLASS(MetasoundClassInterfaceCombinedTests, "Audio.Metasound.DynamicInterfa
 	{
 		FClassInterface ClassInterface = CombinedTestNode::CreateTestClassInterface();
 
-		FSubInterfaceConfiguration SubConfig;
-		SubConfig.SubInterfaceName = CombinedTestNode::ChannelsSubInterfaceName;
-		SubConfig.Num = 3;
-
-		FVariantConfiguration VariantConfig;
-		VariantConfig.VariantName = CombinedTestNode::TypeVariantName;
-		VariantConfig.DataType = GetMetasoundDataTypeName<float>();
-
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ SubConfig }, { VariantConfig });
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(
+			{ { CombinedTestNode::ChannelsSubInterfaceName, 3 } },
+			{ { CombinedTestNode::TypeVariantName, GetMetasoundDataTypeName<float>() } });
 
 		// 3 sub-interface instances, each with 1 input and 1 output
 		ASSERT_THAT(AreEqual(VertexInterface.GetInputInterface().Num(), 3));
@@ -571,15 +545,9 @@ TEST_CLASS(MetasoundClassInterfaceCombinedTests, "Audio.Metasound.DynamicInterfa
 	{
 		FClassInterface ClassInterface = CombinedTestNode::CreateTestClassInterface();
 
-		FSubInterfaceConfiguration SubConfig;
-		SubConfig.SubInterfaceName = CombinedTestNode::ChannelsSubInterfaceName;
-		SubConfig.Num = 2;
-
-		FVariantConfiguration VariantConfig;
-		VariantConfig.VariantName = CombinedTestNode::TypeVariantName;
-		VariantConfig.DataType = GetMetasoundDataTypeName<int32>();
-
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ SubConfig }, { VariantConfig });
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(
+			{ { CombinedTestNode::ChannelsSubInterfaceName, 2 } },
+			{ { CombinedTestNode::TypeVariantName, GetMetasoundDataTypeName<int32>() } });
 
 		// All input vertices should be int32 (from variant config)
 		for (const FInputDataVertex& Vertex : VertexInterface.GetInputInterface())
@@ -598,15 +566,9 @@ TEST_CLASS(MetasoundClassInterfaceCombinedTests, "Audio.Metasound.DynamicInterfa
 	{
 		FClassInterface ClassInterface = CombinedTestNode::CreateTestClassInterface();
 
-		FSubInterfaceConfiguration SubConfig;
-		SubConfig.SubInterfaceName = CombinedTestNode::ChannelsSubInterfaceName;
-		SubConfig.Num = 3;
-
-		FVariantConfiguration VariantConfig;
-		VariantConfig.VariantName = CombinedTestNode::TypeVariantName;
-		VariantConfig.DataType = GetMetasoundDataTypeName<float>();
-
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ SubConfig }, { VariantConfig });
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(
+			{ { CombinedTestNode::ChannelsSubInterfaceName, 3 } },
+			{ { CombinedTestNode::TypeVariantName, GetMetasoundDataTypeName<float>() } });
 
 		int32 InputInstanceCount = 0;
 		VertexInterface.GetInputInterface().ForEachSubInterfaceInstance(
@@ -633,15 +595,9 @@ TEST_CLASS(MetasoundClassInterfaceCombinedTests, "Audio.Metasound.DynamicInterfa
 	{
 		FClassInterface ClassInterface = CombinedTestNode::CreateTestClassInterface();
 
-		FSubInterfaceConfiguration SubConfig;
-		SubConfig.SubInterfaceName = CombinedTestNode::ChannelsSubInterfaceName;
-		SubConfig.Num = 2;
-
-		FVariantConfiguration VariantConfig;
-		VariantConfig.VariantName = CombinedTestNode::TypeVariantName;
-		VariantConfig.DataType = GetMetasoundDataTypeName<float>();
-
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ SubConfig }, { VariantConfig });
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(
+			{ { CombinedTestNode::ChannelsSubInterfaceName, 2 } },
+			{ { CombinedTestNode::TypeVariantName, GetMetasoundDataTypeName<float>() } });
 		FInputVertexInterfaceData InputData(VertexInterface.GetInputInterface());
 
 		ASSERT_THAT(AreEqual(InputData.GetNumSubInterfaceInstances(CombinedTestNode::ChannelsSubInterfaceName), 2u));
@@ -666,15 +622,9 @@ TEST_CLASS(MetasoundClassInterfaceCombinedTests, "Audio.Metasound.DynamicInterfa
 
 		// Config A: 2 instances, float type
 		{
-			FSubInterfaceConfiguration SubConfig;
-			SubConfig.SubInterfaceName = CombinedTestNode::ChannelsSubInterfaceName;
-			SubConfig.Num = 2;
-
-			FVariantConfiguration VariantConfig;
-			VariantConfig.VariantName = CombinedTestNode::TypeVariantName;
-			VariantConfig.DataType = GetMetasoundDataTypeName<float>();
-
-			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ SubConfig }, { VariantConfig });
+			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(
+				{ { CombinedTestNode::ChannelsSubInterfaceName, 2 } },
+				{ { CombinedTestNode::TypeVariantName, GetMetasoundDataTypeName<float>() } });
 			ASSERT_THAT(AreEqual(VertexInterface.GetInputInterface().Num(), 2));
 			for (const FInputDataVertex& Vertex : VertexInterface.GetInputInterface())
 			{
@@ -684,15 +634,9 @@ TEST_CLASS(MetasoundClassInterfaceCombinedTests, "Audio.Metasound.DynamicInterfa
 
 		// Config B: 4 instances, int32 type -- changed independently
 		{
-			FSubInterfaceConfiguration SubConfig;
-			SubConfig.SubInterfaceName = CombinedTestNode::ChannelsSubInterfaceName;
-			SubConfig.Num = 4;
-
-			FVariantConfiguration VariantConfig;
-			VariantConfig.VariantName = CombinedTestNode::TypeVariantName;
-			VariantConfig.DataType = GetMetasoundDataTypeName<int32>();
-
-			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ SubConfig }, { VariantConfig });
+			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(
+				{ { CombinedTestNode::ChannelsSubInterfaceName, 4 } },
+				{ { CombinedTestNode::TypeVariantName, GetMetasoundDataTypeName<int32>() } });
 			ASSERT_THAT(AreEqual(VertexInterface.GetInputInterface().Num(), 4));
 			for (const FInputDataVertex& Vertex : VertexInterface.GetInputInterface())
 			{
@@ -702,15 +646,9 @@ TEST_CLASS(MetasoundClassInterfaceCombinedTests, "Audio.Metasound.DynamicInterfa
 
 		// Config C: 2 instances, int32 type -- only count changed from B
 		{
-			FSubInterfaceConfiguration SubConfig;
-			SubConfig.SubInterfaceName = CombinedTestNode::ChannelsSubInterfaceName;
-			SubConfig.Num = 2;
-
-			FVariantConfiguration VariantConfig;
-			VariantConfig.VariantName = CombinedTestNode::TypeVariantName;
-			VariantConfig.DataType = GetMetasoundDataTypeName<int32>();
-
-			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ SubConfig }, { VariantConfig });
+			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(
+				{ { CombinedTestNode::ChannelsSubInterfaceName, 2 } },
+				{ { CombinedTestNode::TypeVariantName, GetMetasoundDataTypeName<int32>() } });
 			ASSERT_THAT(AreEqual(VertexInterface.GetInputInterface().Num(), 2));
 			for (const FInputDataVertex& Vertex : VertexInterface.GetInputInterface())
 			{
@@ -744,7 +682,7 @@ TEST_CLASS(MetasoundClassInterfaceConversionTests, "Audio.Metasound.DynamicInter
 		ASSERT_THAT(AreEqual(ClassInterface.GetVariantDescriptions().Num(), 0));
 
 		// Round-trip: should produce equivalent vertex interface
-		FVertexInterface RoundTripped = ClassInterface.CreateVertexInterface({}, {});
+		FVertexInterface RoundTripped = ClassInterface.CreateVertexInterface();
 		ASSERT_THAT(IsTrue(RoundTripped == VertexInterface));
 	}
 
@@ -756,9 +694,9 @@ TEST_CLASS(MetasoundClassInterfaceConversionTests, "Audio.Metasound.DynamicInter
 		ASSERT_THAT(AreEqual(Copy.GetSubInterfaceDescriptions().Num(), 1));
 
 		FVertexInterface OriginalVI = Original.CreateVertexInterface(
-			{ FSubInterfaceConfiguration{"Channels", 2} }, {});
+			{ { FName("Channels"), 2u } }, {});
 		FVertexInterface CopyVI = Copy.CreateVertexInterface(
-			{ FSubInterfaceConfiguration{"Channels", 2} }, {});
+			{ { FName("Channels"), 2u } }, {});
 
 		ASSERT_THAT(IsTrue(OriginalVI == CopyVI));
 	}
@@ -769,7 +707,7 @@ TEST_CLASS(MetasoundClassInterfaceConversionTests, "Audio.Metasound.DynamicInter
 
 		// Explicit conversion should produce the default-configured interface
 		FVertexInterface Implicit = FVertexInterface(ClassInterface);
-		FVertexInterface Explicit = ClassInterface.CreateVertexInterface({}, {});
+		FVertexInterface Explicit = ClassInterface.CreateVertexInterface();
 
 		ASSERT_THAT(IsTrue(Implicit == Explicit));
 	}
@@ -787,7 +725,7 @@ TEST_CLASS(MetasoundClassInterfaceConversionTests, "Audio.Metasound.DynamicInter
 		ASSERT_THAT(AreEqual(ClassInterface.GetSubInterfaceDescriptions().Num(), 0));
 		ASSERT_THAT(AreEqual(ClassInterface.GetVariantDescriptions().Num(), 0));
 
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({}, {});
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface();
 		ASSERT_THAT(AreEqual(VertexInterface.GetInputInterface().Num(), 1));
 		ASSERT_THAT(AreEqual(VertexInterface.GetOutputInterface().Num(), 1));
 
@@ -1282,11 +1220,7 @@ TEST_CLASS(MetasoundGraphBuilderParityTests, "Audio.Metasound.DynamicInterfaceNo
 		//
 		// For now, verify the FClassInterface path does preserve metadata:
 		FClassInterface ClassInterface = SerializeTestNode::CreateTestClassInterface();
-		FSubInterfaceConfiguration Config;
-		Config.SubInterfaceName = SerializeTestNode::ChannelsSubInterfaceName;
-		Config.Num = 2;
-
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ Config }, {});
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface({ { SerializeTestNode::ChannelsSubInterfaceName, 2 } }, {});
 
 		// FClassInterface::CreateVertexInterface preserves prototype metadata.
 		// The prototype was created with FDataVertexMetadata{INVTEXT("Audio output")}.

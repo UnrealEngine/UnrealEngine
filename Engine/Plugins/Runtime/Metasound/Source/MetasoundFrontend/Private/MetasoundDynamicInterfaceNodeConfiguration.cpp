@@ -25,31 +25,7 @@ TInstancedStruct<FMetasoundFrontendClassInterface> FMetaSoundDynamicInterfaceNod
 
 	if (ClassInterface.ContainsSubInterfaces() || ClassInterface.ContainsVariants())
 	{
-		// Convert TMap storage to arrays for CreateVertexInterface
-		TArray<FSubInterfaceConfiguration> SubConfigs;
-		for (const auto& Pair : SubInterfaceCounts)
-		{
-			SubConfigs.Add({ Pair.Key, Pair.Value });
-		}
-
-		// If no sub-interface configuration is provided, use defaults from the
-		// class interface descriptions. This matches the fallback behavior in
-		// CreateConfiguredVertexInterface (MetasoundFrontendGraphBuilder.cpp).
-		if (SubConfigs.IsEmpty() && ClassInterface.ContainsSubInterfaces())
-		{
-			for (const FSubInterfaceDescription& Desc : ClassInterface.GetSubInterfaceDescriptions())
-			{
-				SubConfigs.Add({ Desc.SubInterfaceName, Desc.NumDefault });
-			}
-		}
-
-		TArray<FVariantConfiguration> VarConfigs;
-		for (const auto& Pair : VariantSelections)
-		{
-			VarConfigs.Add({ Pair.Key, Pair.Value });
-		}
-
-		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(SubConfigs, VarConfigs);
+		FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(SubInterfaceCounts, VariantSelections);
 		return TInstancedStruct<FMetasoundFrontendClassInterface>::Make(FMetasoundFrontendClassInterface::GenerateClassInterface(VertexInterface));
 	}
 
