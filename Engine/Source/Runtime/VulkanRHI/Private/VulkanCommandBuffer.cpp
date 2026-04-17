@@ -162,19 +162,35 @@ void FVulkanCommandBuffer::BeginRenderPass(const FVulkanBeginRenderPassInfo& Beg
 	State = EState::IsInsideRenderPass;
 }
 
-void FVulkanCommandBuffer::BeginDynamicRendering(const VkRenderingInfo& RenderingInfo)
+void FVulkanCommandBuffer::BeginDynamicRendering(const VkRenderingInfo& RenderingInfo, FVulkanQueryPool* OptionalQueryPool)
 {
 	check(GetCommandBufferType() != EVulkanCommandBufferType::Secondary);
 
 	VulkanRHI::vkCmdBeginRenderingKHR(CommandBufferHandle, &RenderingInfo);
 
+	if (OptionalQueryPool)
+	{
+		check(GetCommandBufferType() == EVulkanCommandBufferType::Parallel);
+		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(0, UINT64_MAX);
+		const uint32 IndexInPool = OptionalQueryPool->ReserveQuery(&Event.GPUTimestampTOP);
+		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
+	}
+
 	LastDynamicRenderingFlags = RenderingInfo.flags;
 	State = EState::IsInsideRenderPass;
 }
 
-void FVulkanCommandBuffer::EndDynamicRendering()
+void FVulkanCommandBuffer::EndDynamicRendering(FVulkanQueryPool* OptionalQueryPool)
 {
 	check(GetCommandBufferType() != EVulkanCommandBufferType::Secondary);
+
+	if (OptionalQueryPool)
+	{
+		check(GetCommandBufferType() == EVulkanCommandBufferType::Parallel);
+		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>(0);
+		const uint32 IndexInPool = OptionalQueryPool->ReserveQuery(&Event.GPUTimestampBOP);
+		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
+	}
 
 	// vkCmdEndRendering2KHR is provided by VK_EXT_fragment_density_map_offset to attach the offset info struct
 	if (Device.GetOptionalExtensions().HasEXTFragmentDensityMapOffset && GRHISupportsVariableRateShadingImageOffsets)

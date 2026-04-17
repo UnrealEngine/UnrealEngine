@@ -48,13 +48,20 @@ void FVulkanContextCommon::EndPayload()
 			{
 				checkSlow(!CommandBuffer->IsSubmitted() && CommandBuffer->HasBegun());
 
-				const bool bIsPrimaryCommandBuffer = (CommandBuffer->GetCommandBufferType() != EVulkanCommandBufferType::Secondary);
-				if (!CommandBuffer->IsOutsideRenderPass() && bIsPrimaryCommandBuffer)
+				const bool bIsPrimaryCommandBuffer = (CommandBuffer->GetCommandBufferType() == EVulkanCommandBufferType::Primary);
+				const bool bIsParallelCommandBuffer = (CommandBuffer->GetCommandBufferType() == EVulkanCommandBufferType::Parallel);
+
+				// Only record begin/end timestamps on primary command buffers
+				FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries && (bIsPrimaryCommandBuffer || bIsParallelCommandBuffer)
+					? GetCurrentTimestampQueryPool(*Payload)
+					: nullptr;
+
+				if (!CommandBuffer->IsOutsideRenderPass() && (bIsPrimaryCommandBuffer || bIsParallelCommandBuffer))
 				{
 					if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
 					{
 						UE_LOGF(LogVulkanRHI, Warning, "Forcing EndDynamicRendering() for submission");
-						CommandBuffer->EndDynamicRendering();
+						CommandBuffer->EndDynamicRendering(bIsParallelCommandBuffer ? OptionalTimestampQueryPool : nullptr);
 					}
 					else
 					{
@@ -63,18 +70,13 @@ void FVulkanContextCommon::EndPayload()
 					}
 				}
 
-				// Only record begin/end timestamps on primary command buffers
-				FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries && bIsPrimaryCommandBuffer
-					? GetCurrentTimestampQueryPool(*Payload)
-					: nullptr;
-
-				CommandBuffer->End(OptionalTimestampQueryPool);
+				CommandBuffer->End(bIsPrimaryCommandBuffer ? OptionalTimestampQueryPool : nullptr);
 			}
 		}
 	}
 }
 
-void FVulkanContextCommon::AppendParallelRenderPayload(FVulkanPayload* ParallelRenderingPayload)
+void FVulkanContextCommon::AppendParallelRenderPayload(FVulkanPayload* ParallelRenderingPayload, VkRenderingInfo* NeedsResumeInfo)
 {
 	check(Device.GetOptionalExtensions().HasKHRDynamicRendering);
 	check(ParallelRenderingPayload->CommandBuffers.IsEmpty() ||
@@ -82,7 +84,17 @@ void FVulkanContextCommon::AppendParallelRenderPayload(FVulkanPayload* ParallelR
 
 	EndPayload();
 	Payloads.Add(ParallelRenderingPayload);
-	PrepareNewCommandBuffer(*ParallelRenderingPayload);
+
+	// Close the last suspended render pass with an empty call, do not use any timestamps or work tracking
+	if (NeedsResumeInfo)
+	{
+		PrepareNewCommandBuffer(GetPayload(EPhase::Execute), false);
+		GetCommandBuffer().BeginDynamicRendering(*NeedsResumeInfo, nullptr);
+		GetCommandBuffer().EndDynamicRendering(nullptr);
+		GetCommandBuffer().End(nullptr);
+	}
+
+	PrepareNewCommandBuffer(GetPayload(EPhase::Execute));
 	CurrentPhase = EPhase::Execute;
 }
 
@@ -179,7 +191,7 @@ void FVulkanContextCommon::FreeUnusedCmdBuffers(bool bTrimMemory)
 #endif
 }
 
-void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload)
+void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload, bool bAllowTimestamp)
 {
 	FScopeLock ScopeLock(&Pool.CS);
 
@@ -208,9 +220,9 @@ void FVulkanContextCommon::PrepareNewCommandBuffer(FVulkanPayload& Payload)
 	Payload.CommandBuffers.Add(NewCommandBuffer);
 
 	// Only record begin/end timestamps on primary command buffers
-	const bool bIsPrimaryCommandBuffer = (NewCommandBuffer->GetCommandBufferType() != EVulkanCommandBufferType::Secondary);
+	const bool bIsPrimaryCommandBuffer = (NewCommandBuffer->GetCommandBufferType() == EVulkanCommandBufferType::Primary);
 	
-	FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries && bIsPrimaryCommandBuffer
+	FVulkanQueryPool* OptionalTimestampQueryPool = bAllowTimestamp && GRHIGlobals.SupportsTimestampRenderQueries && bIsPrimaryCommandBuffer
 		? GetCurrentTimestampQueryPool(Payload)
 		: nullptr;
 
@@ -609,17 +621,11 @@ void FVulkanCommandListContext::RHIEndParallelRenderPass()
 
 			// If the parallel pass has a single payload, it's possible we leave things in a suspended state
 			const bool bNeedsResume = VKHasAllFlags(MergedPayload->CommandBuffers.Last()->LastDynamicRenderingFlags, VK_RENDERING_SUSPENDING_BIT);
+			CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo.flags = VK_RENDERING_RESUMING_BIT;
+			VkRenderingInfo* NeedsResumeInfo = bNeedsResume ? &CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo : nullptr;
 
 			// Insert all the parallel payloads
-			AppendParallelRenderPayload(MergedPayload);
-
-			// Close the last suspended render pass
-			if (bNeedsResume)
-			{
-				CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo.flags = VK_RENDERING_RESUMING_BIT;
-				GetCommandBuffer().BeginDynamicRendering(CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo);
-				GetCommandBuffer().EndDynamicRendering();
-			}
+			AppendParallelRenderPayload(MergedPayload, NeedsResumeInfo);
 		}
 		else
 		{
