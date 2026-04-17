@@ -56,6 +56,12 @@ public:
 	// (or tracking pass-through). Used by inspection nodes.
 	const FRigDynamicsSimulationSpaceState& GetSimulationSpaceState() const { return SimulationSpaceState; }
 
+	// True if KinematicSpeedThresholdForReset tripped during the most recent full StepSimulation.
+	bool WasKinematicSpeedResetInLastStep() const { return bKinematicSpeedResetInLastStep; }
+
+	// True if PositionThresholdForReset tripped during the most recent full StepSimulation.
+	bool WasPositionResetInLastStep() const { return bPositionResetInLastStep; }
+
 private:
 	// Returns the index into ComponentInfos/Particles for the given element, or INDEX_NONE
 	int32 GetParticleIndexSlow(const FRigBaseElement& Element, const URigHierarchy& Hierarchy);
@@ -83,9 +89,17 @@ private:
 	void TrackParticlePositions(const URigHierarchy& Hierarchy, float DeltaTime);
 
 	// Snaps all particles to the current animation pose with zero velocity. Used when resuming
-	// from a non-tracking pass-through, or after a teleport. Assumes the simulation space state
+	// from a non-tracking pass-through, or after a reset. Assumes the simulation space state
 	// has already been reset/updated for coordinate conversion.
 	void ResetPoseFromAnimation(const URigHierarchy& Hierarchy);
+
+	// True if any particle with InvMass == 0 has Info.TargetVelocity.Size() > Threshold.
+	// Short-circuits on first match. Caller should only invoke when Threshold > 0.
+	bool AnyKinematicExceedsSpeed(float Threshold) const;
+
+	// True if any particle's simulation-space distance from the origin exceeds Threshold.
+	// Short-circuits on first match. Caller should only invoke when Threshold > 0.
+	bool AnyParticleExceedsDistanceFromOrigin(float Threshold) const;
 
 	// Computes the component and simulation-space transforms from the solver settings and calls
 	// OutState.Update(). When DeltaTime > 0, velocities and accelerations are derived from the
@@ -113,6 +127,11 @@ private:
 	// velocity on the next step. Cheaper than a full re-instantiation. Set when resuming from a
 	// non-tracking pass-through, and will also be used for teleport handling.
 	bool bNeedToResetPose = false;
+
+	// Observation flags set by the most recent full StepSimulation, cleared at the start of each.
+	// Exposed read-only via the Was*InLastStep accessors and surfaced through the Get-data node.
+	bool bKinematicSpeedResetInLastStep = false;
+	bool bPositionResetInLastStep = false;
 
 	// Each array here here is paired with the relevant one in the simulation state. Infos contain
 	// data that refers to control rig, and is used to process inputs. The simulation state data are

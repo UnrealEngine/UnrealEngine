@@ -183,6 +183,18 @@ struct FRigDynamicsSolverSettings
 	// should result in better matching of the simulation and the bone positions.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings)
 	bool bSetBonePositions = false;
+
+	// If any object in the simulation exceeds this distance (typically in cm) from the simulation
+	// origin, we will reset the pose and velocity of the entire simulation. This is to detect
+	// problems/explosions. Disabled when the value is zero.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
+	float PositionThresholdForReset = 0;
+
+	// If any kinematic object in the simulation exceeds this speed (typically in cm/s), we will
+	// reset the velocities of all objects in the simulation.This is to detect problems - for
+	// example if the target animation has teleports etc. Disabled when the value is zero.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
+	float KinematicSpeedThresholdForReset = 10000.0f;
 };
 
 //======================================================================================================================

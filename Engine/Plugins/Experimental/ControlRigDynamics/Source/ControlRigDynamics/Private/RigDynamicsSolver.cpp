@@ -779,6 +779,41 @@ void FRigDynamicsSolver::ResetPoseFromAnimation(const URigHierarchy& Hierarchy)
 }
 
 //======================================================================================================================
+bool FRigDynamicsSolver::AnyKinematicExceedsSpeed(const float Threshold) const
+{
+	const double ThresholdSq = double(Threshold) * double(Threshold);
+	for (int32 Index = 0; Index < SimulationState.Particles.Num(); ++Index)
+	{
+		const RigParticleSimulation::FParticle& Particle = SimulationState.Particles[Index];
+		if (Particle.InvMass != 0.0f)
+		{
+			continue;
+		}
+		const RigParticleSimulation::FParticleInfo& Info = SimulationState.ParticleInfos[Index];
+		if (double(Info.TargetVelocity.SizeSquared()) > ThresholdSq)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+//======================================================================================================================
+bool FRigDynamicsSolver::AnyParticleExceedsDistanceFromOrigin(const float Threshold) const
+{
+	const double ThresholdSq = double(Threshold) * double(Threshold);
+	for (int32 Index = 0; Index < SimulationState.Particles.Num(); ++Index)
+	{
+		const RigParticleSimulation::FParticle& Particle = SimulationState.Particles[Index];
+		if (double(Particle.Position.SizeSquared()) > ThresholdSq)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+//======================================================================================================================
 void FRigDynamicsSolver::TrackParticlePositions(const URigHierarchy& Hierarchy, const float DeltaTime)
 {
 	// We're an internal function and will only be called if DeltaTime > 0
@@ -914,6 +949,9 @@ void FRigDynamicsSolver::StepSimulation(
 	}
 
 	// Full simulation path
+	bKinematicSpeedResetInLastStep = false;
+	bPositionResetInLastStep = false;
+
 	if (bNeedToInstantiate)
 	{
 		Instantiate(ExecuteContext, Hierarchy, SolverComponent);
@@ -946,7 +984,26 @@ void FRigDynamicsSolver::StepSimulation(
 	{
 		UpdatePreDynamics(Hierarchy, SolverComponent, DeltaTime);
 
+		// Pre-step reset: if any kinematic particle's sim-space target speed has spiked (e.g. from
+		// an animation teleport), zero every particle's velocity so the spike doesn't propagate
+		// into the dynamic neighbours via the constraint solver.
+		if (SolverSettings.KinematicSpeedThresholdForReset > 0.0f &&
+			AnyKinematicExceedsSpeed(SolverSettings.KinematicSpeedThresholdForReset))
+		{
+			ResetPoseFromAnimation(Hierarchy);
+			bKinematicSpeedResetInLastStep = true;
+		}
+
 		RigParticleSimulation::Simulate(SimulationState, ParticleSolverSettings, SimulationSpaceMotion, DeltaTime);
+
+		// Post-step reset: if any particle has blown out past the distance threshold, snap the
+		// whole simulation back to the animation pose with zero velocity before the writeback.
+		if (SolverSettings.PositionThresholdForReset > 0.0f &&
+			AnyParticleExceedsDistanceFromOrigin(SolverSettings.PositionThresholdForReset))
+		{
+			ResetPoseFromAnimation(Hierarchy);
+			bPositionResetInLastStep = true;
+		}
 	}
 
 	UpdatePostDynamics(Hierarchy, SolverComponent, Alpha);
