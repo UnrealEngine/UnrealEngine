@@ -1893,7 +1893,57 @@ namespace UE { namespace TasksTests
 		// Restore original worker count
 		LowLevelTasks::FScheduler::Get().RestartWorkers();
 	}
-	
+
+	// StressTest RestartWorkers while a standby worker is actively executing tasks.
+	// ConditionalStandby is called after each task execution in StandbyLoop.
+	// The race: a standby worker can push itself onto the standby stack (via CAS)
+	// after StartShutdown has drained the stack but before it does StandbyState = StackMask.
+	// The worker blocks on Event->Wait() with nobody to wake it, and StopWorkers hangs on Join().
+	TEST_CASE_NAMED(FConditionalStandbyShutdownRace, "System::Core::Async::Tasks::ConditionalStandbyShutdownRace", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		for (int32 Index = 0; Index < 100; ++Index)
+		{
+			// Single foreground worker so oversubscription reliably creates a standby worker.
+			LowLevelTasks::FScheduler::Get().RestartWorkers(1, 0);
+
+			UE::FManualResetEvent BlockerReady;
+			UE::FManualResetEvent BlockerRelease;
+
+			// Block the only normal worker and hold oversubscription open.
+			// This forces creation of a standby worker that must handle subsequent tasks.
+			FTask Blocker = Launch(TEXT("Blocker"),
+				[&]()
+				{
+					LowLevelTasks::FOversubscriptionScope _;
+					BlockerReady.Notify();
+					BlockerRelease.Wait();
+					// Scope ends here: oversubscription decrements.
+					// The standby worker's next ConditionalStandby will enter
+					// the while loop (activeCount > ThreadCount + 0).
+				});
+
+			// Wait for oversubscription to be active and the standby worker to exist.
+			BlockerReady.Wait();
+
+			// Feed tasks for the standby worker. After each execution it calls
+			// ConditionalStandby. Once oversubscription ends, that call will
+			// try to push itself onto the standby stack.
+			for (int32 i = 0; i < 8; ++i)
+			{
+				Launch(TEXT("StandbyWork"), []() {});
+			}
+
+			// Release the blocker (ends oversubscription) and immediately restart.
+			// The standby worker may be mid-ConditionalStandby when StartShutdown runs.
+			BlockerRelease.Notify();
+			LowLevelTasks::FScheduler::Get().RestartWorkers(0, 4);
+
+			Blocker.Wait();
+		}
+
+		LowLevelTasks::FScheduler::Get().RestartWorkers();
+	}
+
 	// This test will force the scheduling of a background task from the normal task which exercise some code in the scheduler
 	// to send the task to the global queue and always wake up a worker since background tasks can't run on normal threads.
 	TEST_CASE_NAMED(FTaskGraphBackgroundWithNormalAsPrereq, "System::Core::Async::Tasks::BackgroundWithNormalAsPrereq", "[.][ApplicationContextMask][EngineFilter]")
