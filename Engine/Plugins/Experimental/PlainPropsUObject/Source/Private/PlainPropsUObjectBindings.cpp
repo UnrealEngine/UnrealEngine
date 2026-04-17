@@ -4523,16 +4523,16 @@ static const UStruct* GetSuperToBind(const UStruct* Struct)
 	return nullptr;
 }
 
-void BindStruct(FBindId Id, const UStruct* Struct)
+static bool BindStructOnly(FBindId Id, const UStruct* Struct)
 {
 	if (GUE.Customs.FindStruct(Id))
 	{
-		return;
+		return false;
 	}
 
 	if (GUE.Schemas.FindStruct(Id))
 	{
-		return;
+		return false;
 	}
 
 	FPropertyBinder Binder(Id, GetOccupancy(Struct));
@@ -4558,11 +4558,24 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 	GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
 	GUE.Metadatas.BindMetadata(Id, Binder.GetMembersFlags());
 	GUE.DynamicIds.AddStruct(Struct, Id);
-	
+
+	return true;
+}
+
+static void BindStructDefaults(FBindId Id, const UStruct* Struct)
+{
 	// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers 
 	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
 	{
 		GUE.Defaults.Bind(Id, static_cast<const UScriptStruct*>(Struct));
+	}
+}
+
+void BindStruct(FBindId Id, const UStruct* Struct)
+{
+	if (BindStructOnly(Id, Struct))
+	{
+		BindStructDefaults(Id, Struct);
 	}
 }
 
