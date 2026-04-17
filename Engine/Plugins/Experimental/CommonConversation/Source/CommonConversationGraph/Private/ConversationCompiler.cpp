@@ -37,6 +37,17 @@ enum class EConversationCompilerVersion
 	LatestVersion = VersionPlusOne - 1
 };
 
+namespace UE::CommonConversationGraph::Private
+{
+	static int32 GetNodeXLocation(const UEdGraphPin* Pin)
+	{
+		check(Pin);
+		const UEdGraphNode* Node = Pin->GetOwningNode();
+		check(Node);
+		return Node->NodePosX;
+	}
+}
+
 //@TODO: CONVERSATION: Push this into the engine, and update UAssetToolsImpl::CreateUniqueAssetName, FBlueprintEditorUtils::FindUniqueKismetName, FNiagaraUtilities::GetUniqueName, etc... to use it
 struct FUniqueNameGenerator
 {
@@ -260,7 +271,7 @@ void FConversationCompiler::RebuildBank(UConversationDatabase* ConversationAsset
 			UEdGraphPin* OutputPin = EdNode->GetOutputPin();
 			check(OutputPin);
 
-			ForeachConnectedOutgoingConversationNode(OutputPin, [RuntimeNodeWithLinks](UConversationGraphNode* RemoteNode)
+			ForeachConnectedOutgoingConversationNodeSorted(OutputPin, [RuntimeNodeWithLinks](UConversationGraphNode* RemoteNode)
 			{
 				RuntimeNodeWithLinks->OutputConnections.Add(RemoteNode->NodeGuid);
 				if (UConversationNodeWithLinks* ChildNodeWithLinks = Cast<UConversationNodeWithLinks>(RemoteNode->NodeInstance))
@@ -370,6 +381,24 @@ void FConversationCompiler::RebuildBank(UConversationDatabase* ConversationAsset
 void FConversationCompiler::ForeachConnectedOutgoingConversationNode(UEdGraphPin* Pin, TFunctionRef<void(UConversationGraphNode*)> Predicate)
 {
 	for (UEdGraphPin* RemotePin : Pin->LinkedTo)
+	{
+		if (UConversationGraphNode_Knot* Knot = Cast<UConversationGraphNode_Knot>(RemotePin->GetOwningNode()))
+		{
+			ForeachConnectedOutgoingConversationNode(Knot->GetOutputPin(), Predicate);
+		}
+		else if (UConversationGraphNode* RemoteNode = Cast<UConversationGraphNode>(RemotePin->GetOwningNode()))
+		{
+			Predicate(RemoteNode);
+		}
+	}
+}
+
+void FConversationCompiler::ForeachConnectedOutgoingConversationNodeSorted(UEdGraphPin* Pin, TFunctionRef<void(UConversationGraphNode*)> Predicate)
+{
+	TArray<UEdGraphPin*> SortedPins = Pin->LinkedTo;
+	Algo::SortBy(SortedPins, UE::CommonConversationGraph::Private::GetNodeXLocation);
+
+	for (UEdGraphPin* RemotePin : SortedPins)
 	{
 		if (UConversationGraphNode_Knot* Knot = Cast<UConversationGraphNode_Knot>(RemotePin->GetOwningNode()))
 		{

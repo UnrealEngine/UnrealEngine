@@ -16,6 +16,7 @@ class UConversationDatabase;
 class UConversationInstance;
 class UConversationNodeWithLinks;
 class UConversationParticipantComponent;
+enum class EConversationNodeBranchOrder : uint8;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAllParticipantsNotifiedOfStartEvent, UConversationInstance*, ConversationInstance);
 
@@ -136,6 +137,9 @@ private:
 	UE_API void OnCurrentConversationNodeModified();
 
 	UE_API void ProcessCurrentConversationNode();
+
+	// Chooses the next branch index. Called when the conversation advanced and the user did not select a choice
+	UE_API int32 ChooseBranchIndex(EConversationNodeBranchOrder BranchOrder, int32 NumBranchIndices);
 #endif //WITH_SERVER_CODE
 
 protected:
