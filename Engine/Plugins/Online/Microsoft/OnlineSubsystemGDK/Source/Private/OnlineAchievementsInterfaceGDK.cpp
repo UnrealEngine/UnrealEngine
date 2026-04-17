@@ -40,9 +40,16 @@ FOnlineAchievementsGDK::~FOnlineAchievementsGDK()
 
 bool FOnlineAchievementsGDK::LoadAndInitFromJsonConfig(const TCHAR* JsonConfigName)
 {
-	// Load our Achievement Mapping configs
-	const FString BaseDir = FPaths::ProjectDir() / TEXT("Platforms/GDK/Config/OSS/");
-	const FString JsonConfigFilename = BaseDir / JsonConfigName;
+	// check legacy path first
+	FString JsonConfigFilename = FPaths::ProjectDir() / TEXT("Platforms/GDK/Config/OSS") / JsonConfigName;
+	if (!FPaths::FileExists(JsonConfigFilename))
+	{
+		JsonConfigFilename = FPaths::ProjectDir() / TEXT("Config/Xbl") / JsonConfigName;
+	}
+	else if (ensureMsgf(!FPaths::FileExists(FPaths::ProjectDir() / TEXT("Config/Xbl") / JsonConfigName), TEXT("%s file found in both deprecated Platforms/GDK/Config/OSS and new Config/Xbl paths - remove the deprecated one"), JsonConfigName))
+	{
+		UE_LOG_ONLINE_ACHIEVEMENTS(Warning, TEXT("FOnlineAchievementsGDK: Platforms/GDK/Config/OSS/ path for %s is deprecated - move it to Config/Xbl/"), JsonConfigName);
+	}
 
 	FString JsonText;
 
