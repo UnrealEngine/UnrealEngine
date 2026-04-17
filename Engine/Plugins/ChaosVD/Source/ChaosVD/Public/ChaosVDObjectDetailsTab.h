@@ -39,6 +39,9 @@ public:
 	template<typename TStruct>
 	void SetStructToInspect(TStruct* NewStruct);
 
+	/** Updates the label shown on the docked tab header */
+	CHAOSVD_API void UpdateTabLabel(const FText& NewLabel);
+
 protected:
 
 	CHAOSVD_API virtual TSharedRef<SDockTab> HandleTabSpawnRequest(const FSpawnTabArgs& Args) override;
@@ -54,6 +57,8 @@ protected:
 	float SavedSplitSize = 0.2f;
 
 	TSet<TWeakObjectPtr<const UStruct>> UnsupportedStructs;
+
+	TWeakPtr<SDockTab> SpawnedTab;
 };
 
 template <typename TStruct>
