@@ -361,4 +361,10 @@ private:
 	bool bIsEnabledCache;
 	/** Whether or not the axis display coordinate system is LeftUpForward  */
 	bool bIsAxisDisplayLeftUpForward;
+	/** Cached LUF display euler (Left, Up, Forward) in degrees. Avoids re-deriving from
+	 *  quat via ToLUFEuler which has an Asin singularity at Up=+/- 90 deg */
+	TOptional<FVector> CachedLUFDisplayEuler;
+	/** Captured in OnSetTransform after writing a rotation. On subsequent CacheDetails calls,
+	 *  compared against the stored quat to detect external changes (gizmo, undo) vs UI writes. */
+	TOptional<FQuat> ExpectedRotationQuat;
 };
