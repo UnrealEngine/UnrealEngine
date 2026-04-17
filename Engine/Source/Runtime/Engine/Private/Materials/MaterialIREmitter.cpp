@@ -1884,6 +1884,7 @@ static FValueRef TrySimplifyOperator(FEmitter& Emitter, EOperator& Op, FValueRef
 			if (A->Type.GetPrimitive().IsScalar())
 			{
 				Op = UO_Abs;
+				return Emitter.Abs(A);
 			}
 			break;
 
@@ -2749,7 +2750,7 @@ static void MarkUniformIfSupportedPreshaderOperator(FOperator& Proto)
 // 	op(v, w) == [op(v_0, w_0), ..., op(v_n, w_n)]
 static bool IsComponentwiseOperator(EOperator Op)
 {
-	return Op != BO_Dot && Op != BO_Cross && Op != BO_MatrixMultiply;
+	return Op != BO_Dot && Op != BO_Cross && Op != BO_MatrixMultiply && Op != UO_Length;
 }
 
 // Tries to fold the operator by applying the operator componentwise on arguments components.
