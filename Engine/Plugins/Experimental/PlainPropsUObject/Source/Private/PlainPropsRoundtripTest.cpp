@@ -50,6 +50,13 @@
 namespace PlainProps::UE
 {
 
+static FString GetSavePackageFilename(UPackage* Package)
+{
+	const FString& Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
+	FString SaveFilename = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("PlainProps"), Package->GetName() + Extension);
+	return SaveFilename;
+}
+
 struct FMemoryPropertyBatch
 {
 	TArray<FText> Texts; // Tricky to serialize intrusively
@@ -1383,13 +1390,6 @@ static UPackage* UnpinPackage(UPackage* Package)
 	return Package;
 }
 
-static FString GetPackageSaveFilename(UPackage* Package)
-{
-	const FString& Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
-	FString SaveFilename = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("PlainProps"), Package->GetName() + Extension);
-	return SaveFilename;
-}
-
 struct FPlainPropsLinkerSandbox
 {
 	static constexpr uint32 LoadFlags = (LOAD_Async | LOAD_NoVerify | LOAD_SkipLoadImportedPackages);
@@ -1566,7 +1566,7 @@ struct FPlainPropsLinkerSandbox
 		SavedPackage.PackageName = PackageName;
 		SavedPackage.PackagePath = !LinkerSave.LinkerRoot->GetLoadedPath().IsEmpty() ?
 			LinkerSave.LinkerRoot->GetLoadedPath() :
-			FPackagePath::FromLocalPath(GetPackageSaveFilename(LinkerSave.LinkerRoot));
+			FPackagePath::FromLocalPath(GetSavePackageFilename(LinkerSave.LinkerRoot));
 		SavedPackage.PlainPropsData = MoveTemp(StableData);
 		SavedPackage.Texts = Properties.GrabTexts();
 	}
@@ -1801,12 +1801,6 @@ TSharedPtr<FPlainPropsLinkerSandbox::FPackageStoreBackend> FPlainPropsLinkerSand
 #endif
 
 ////////////////////////////////////////////////////////////////////////////////
-
-static FString GetSavePackageFilename(UPackage* Package)
-{
-	const FString& Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
-	return FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("PlainProps"), Package->GetName() + Extension);
-}
 
 static bool IsNativeCDO(UObject* Object)
 {
