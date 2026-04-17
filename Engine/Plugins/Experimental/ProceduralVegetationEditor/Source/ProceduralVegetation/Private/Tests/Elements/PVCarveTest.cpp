@@ -124,7 +124,7 @@ PV_CARVE_TEST(DeepHierarchyCarve)
 	Hierarchy.RootBranchIndex = 0;
 
 	FManagedArrayCollection SourceCollection;
-	const bool bOk = PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(SourceCollection, Hierarchy, /*bSplitPoints=*/false);
+	const bool bOk = PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(SourceCollection, Hierarchy);
 	UTEST_TRUE("GenerateGrowthDataFromBranchHierarchy succeeded", bOk);
 
 	// Carve 75% from top: cuts the trunk at ~z=100, so B1 and all descendants should be removed

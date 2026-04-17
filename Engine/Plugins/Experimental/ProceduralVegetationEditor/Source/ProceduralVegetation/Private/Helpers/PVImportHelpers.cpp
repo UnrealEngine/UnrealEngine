@@ -1339,7 +1339,7 @@ void PV::ImportHelper::FuseCollinearBranches(FPVBranchHierarchyDescription& InOu
 	}
 }
 
-bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayCollection& OutCollection, TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies, bool bSplitPoints)
+bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayCollection& OutCollection, TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies)
 {
 	using namespace PV::AttributesHelper;
 
@@ -1396,18 +1396,13 @@ bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(FManagedArrayColl
 
 	RecomputeAllGrowthDataAttributes(GrowthDataAttributes);
 
-	if (bSplitPoints)
-	{
-		SplitFusedPoints(OutCollection); // NOTE: Important that this is done last as the compute steps assumes fused points
-	}
-
 	return true;
 }
 
-bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(FManagedArrayCollection& OutCollection, const FPVBranchHierarchyDescription& InBranchHierarchy, bool bSplitPoints)
+bool PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(FManagedArrayCollection& OutCollection, const FPVBranchHierarchyDescription& InBranchHierarchy)
 {
 	TArrayView<const FPVBranchHierarchyDescription> BranchHierarchyArrayView(&InBranchHierarchy, 1);
-	return GenerateGrowthDataFromBranchHierarchies(OutCollection, BranchHierarchyArrayView, bSplitPoints);
+	return GenerateGrowthDataFromBranchHierarchies(OutCollection, BranchHierarchyArrayView);
 }
 
 void PV::ImportHelper::DistToBranch(const FVector3f& Point, const TArray<FVector3f>& Points, const TArray<int32>& BranchPointIndices, FVector3f& OutClosestPoint, float& OutDistSquared, int32& OutPointIndex)

@@ -29,32 +29,16 @@ void PV::SimplifyPlantSkeleton(FManagedArrayCollection& InOutCollection, float S
 	}
 
 	const FBranchNumberToIndexTable BranchNumberToIndex(BranchNumberAttribute);
-	const bool bHasFusedPoints = HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberToIndex);
 	const auto GetNumAxillaryBranches = [&](int32 BranchIndex, int32 BranchPointIndex)
 	{
-		if (bHasFusedPoints)
-		{
-			return GetBranchPointChildBranchIndices_FusedPoints(
-				BranchChildrenAttribute,
-				BranchParentNumberAttribute,
-				BranchNumberToIndex,
-				BranchPointsAttribute,
-				BranchIndex,
-				BranchPointIndex
-			).Num();
-		}
-		else
-		{
-			return GetBranchPointChildBranchIndices_SplitPoints(
-				BranchChildrenAttribute,
-				BranchParentNumberAttribute,
-				BranchNumberToIndex,
-				BranchPointsAttribute,
-				PointLengthFromRootAttribute,
-				BranchIndex,
-				BranchPointIndex
-			).Num();
-		}
+		return GetBranchPointChildBranchIndices(
+			BranchChildrenAttribute,
+			BranchParentNumberAttribute,
+			BranchNumberToIndex,
+			BranchPointsAttribute,
+			BranchIndex,
+			BranchPointIndex
+		).Num();
 	};
 
 	TArray<bool> PointsToRemove;
