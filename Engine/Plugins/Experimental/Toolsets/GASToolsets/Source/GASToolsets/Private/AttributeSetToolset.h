@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "AttributeSetToolset.generated.h"
 
@@ -57,7 +57,7 @@ public:
 	 * Covers both native C++ subclasses and Blueprint subclasses discovered via the asset registry.
 	 * @return A list of attribute set descriptors sorted by class name.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "AttributeSets")
+	UFUNCTION(meta = (AICallable), Category = "AttributeSets")
 	static TArray<FAttributeSetClassInfo> FindAttributeSetClasses();
 
 	/**
@@ -66,7 +66,7 @@ public:
 	 *   Raises a script error if the class is not found or is not an AttributeSet subclass.
 	 * @return A list of attribute descriptors defined on the class.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "AttributeSets")
+	UFUNCTION(meta = (AICallable), Category = "AttributeSets")
 	static TArray<FGameplayAttributeInfo> ListAttributes(const FString& ClassName);
 
 	friend class FAttributeSetToolsetSpec;

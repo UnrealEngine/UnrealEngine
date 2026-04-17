@@ -12,6 +12,7 @@
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 #include "ToolsetRegistry/ToolsetRegistry.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 #define LOCTEXT_NAMESPACE "FNiagaraAIAssistantToolsModule"
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "NiagaraAIAssistantToolsCommon.h"
 #include "NiagaraAIAssistantToolset.generated.h"
 

@@ -53,7 +53,7 @@ public:
 	 * Returns information about a UEnum and all its values.
 	 * ALWAYS call this when working with a UEnum type to see valid values.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "")
+	UFUNCTION(meta = (AICallable), Category = "")
 	static FString UEnum_Info(UEnum* Enum);
 
 	/**
@@ -62,7 +62,7 @@ public:
 	 *
 	 * ALWAYS call this when searching for Niagara assets to know where to look.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Asset Discovery")
+	UFUNCTION(meta = (AICallable), Category = "Asset Discovery")
 	static TArray<FNiagaraAIAssistantAssetDiscoveryGroup> GetAssetDiscoveryInfo();
 };
 
