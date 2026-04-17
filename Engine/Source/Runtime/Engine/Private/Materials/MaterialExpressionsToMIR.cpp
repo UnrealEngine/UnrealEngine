@@ -469,6 +469,7 @@ void UMaterialExpressionConstant4Vector::Build(MIR::FEmitter& Em)
 	{
 		Em.Output(i + 1, Em.Subscript(Value, i));
 	}
+	Em.Output(5, Em.Swizzle(Value, MIR::FSwizzleMask::XYZ()));
 }
 
 void UMaterialExpressionGenericConstant::Build(MIR::FEmitter& Em)
