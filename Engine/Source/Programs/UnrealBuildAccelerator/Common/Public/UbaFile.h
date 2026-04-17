@@ -91,6 +91,7 @@ namespace uba
 	u32 GetFileAttributesW(const tchar* fileName);
 	bool IsReadOnly(u32 attributes);
 	u32 DefaultAttributes(bool execute = false);
+	u32 DefaultDirAttributes();
 	bool CreateHardLinkW(const tchar* newFileName, const tchar* existingFileName);
 	u32 GetFullPathNameW(const tchar* fileName, u32 nBufferLength, tchar* lpBuffer, tchar** lpFilePart);
 	bool SearchPathW(const tchar* a, const tchar* b, const tchar* c, u32 d, tchar* e, tchar** f);

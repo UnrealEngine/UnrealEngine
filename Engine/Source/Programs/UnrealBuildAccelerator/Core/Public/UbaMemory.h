@@ -76,9 +76,9 @@ namespace uba
 
 	template<class T> using Function = std::function<T>;
 
-	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
+	template<typename Key, typename Value, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<>>
 	using UnorderedMap = std::unordered_map<Key, Value, Hash, EqualTo, Allocator<std::pair<const Key, Value>>>;
-	template<typename Key, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<Key>>
+	template<typename Key, typename Hash = std::hash<Key>, typename EqualTo = std::equal_to<>>
 	using UnorderedSet = std::unordered_set<Key, Hash, EqualTo, Allocator<Key>>;
 	template<typename Key, typename Value, typename Less = std::less<Key>>
 	using MultiMap = std::multimap<Key, Value, Less, Allocator<std::pair<const Key, Value>>>;
@@ -86,9 +86,9 @@ namespace uba
 	using Vector = std::vector<Value, Alloc>;
 	template<typename Value, typename Alloc = Allocator<Value>>
 	using List = std::list<Value, Alloc>;
-	template<typename Key, typename Value, typename Less = std::less<Key>>
+	template<typename Key, typename Value, typename Less = std::less<>>
 	using Map = std::map<Key, Value, Less, Allocator<std::pair<const Key, Value>>>;
-	template<typename Key, typename Less = std::less<Key>>
+	template<typename Key, typename Less = std::less<>>
 	using Set = std::set<Key, Less, Allocator<Key>>;
 
 	struct MemoryBlock

@@ -63,16 +63,6 @@ namespace uba
 		BinaryReader reader(writerMem, 0, writer.GetPosition());
 		ParseCallstack(sb, reader);
 
-		if (g_assertHandler)
-		{
-			g_assertHandler(sb.data, sb.count, g_assertHandlerUserData);
-			return;
-		}
-
-		TFputs(sb.data, stdout);
-		TFputs(TC("\n"), stdout);
-		fflush(stdout);
-
 #if PLATFORM_WINDOWS
 	#if UBA_ASSERT_MESSAGEBOX
 		int ret = MessageBoxW(GetConsoleWindow(), sb.data, TC("Assert"), MB_ABORTRETRYIGNORE);
@@ -89,14 +79,25 @@ namespace uba
 		if (IsDebuggerPresent())
 			DebugBreak();
 	#endif
+#endif
 
+		if (g_assertHandler)
+		{
+			g_assertHandler(sb.data, sb.count, g_assertHandlerUserData);
+			return;
+		}
 
+		TFputs(sb.data, stdout);
+		TFputs(TC("\n"), stdout);
+		fflush(stdout);
+
+		if (!allowTerminate)
+			return;
+#if PLATFORM_WINDOWS
 		// *(int*)nullptr = 42; // Use this to force a crashdump instead of exiting
-		if (allowTerminate)
-			ExitProcess(terminateCode);
+		ExitProcess(terminateCode);
 #else
-		if (allowTerminate)
-			_Exit(-1);
+		_Exit(-1);
 #endif
 	}
 
