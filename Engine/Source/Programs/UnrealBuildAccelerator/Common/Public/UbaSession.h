@@ -155,7 +155,7 @@ namespace uba
 		void ThreadGcFileMappings();
 
 		virtual bool PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir);
-		virtual void* GetProcessEnvironmentVariables();
+		virtual Vector<tchar>& GetProcessEnvironmentVariables();
 		virtual void PrintSessionStats(Logger& logger);
 
 		bool RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize);
@@ -213,6 +213,10 @@ namespace uba
 		struct RootsEntry { Vector<u8> memory; RootPaths roots; Vector<TString> locals; Vector<TString> vfs; Futex lock; bool handled = false; };
 		const RootsEntry* GetRootsEntry(RootsHandle rootsHandle);
 		void PopulateRootsEntry(RootsEntry& entry, const void* rootsData, uba::u64 rootsDataSize);
+
+		u32 PopTempDirectory(TString& out);
+		void PushTempDirectory(u32 id);
+		void ClearTempDirectory(u32 id);
 
 		bool ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize);
 		bool DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint);
@@ -375,6 +379,10 @@ namespace uba
 		Thread m_semaphoreServiceThread;
 		SemaphoreServiceInfo* m_semaphoreServiceInfo;
 		#endif
+
+		Futex m_availableTempDirectoriesLock;
+		List<u32> m_availableTempDirectories;
+		u32 m_availableTempDirectoriesMax = 0;
 
 		DependencyCrawler m_dependencyCrawler;
 

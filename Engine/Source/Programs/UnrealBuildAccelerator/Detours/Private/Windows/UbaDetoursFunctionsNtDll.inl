@@ -2001,7 +2001,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	{
 		if (closeId)
 		{
-			UBA_ASSERTF(false, TC("We should never end up here.. previous directory table checking should prevent that: %s. This would likely be a race condition between multiple processes"), tempFileName.data);
+			UBA_ASSERTF(false, TC("We should never end up here.. previous directory table checking should prevent that: %s. This would likely be a race condition between multiple processes (%s)"), tempFileName.data, ToString(res).data);
 			info.lastDesiredAccess = lastDesiredAccess;
 			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, 0, 0, false);
 		}
@@ -2588,6 +2588,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 			u64 size;
 			Rpc_CreateFileW(ToView(fi.originalName), fi.fileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo->closeId, true);
 		}
+		fo->newName.clear();
 	}
 
 	if (!fo->newName.empty())
@@ -2599,7 +2600,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 			Rpc_CreateFileW(ToView(fi.originalName), fi.fileNameKey, AccessFlag_Write, temp, sizeof_array(temp), size, fo->closeId, true);
 		}
 
-		UBA_ASSERT(!fo->deleteOnClose);
+		UBA_ASSERTF(!fo->deleteOnClose, TC("DeleteOnClose for file rename not implemented (%s -> %s)"), fi.originalName, fo->newName.c_str());
 		// It might be that same process will open it again, so we will need to update the mapping table
 		StringBuffer<> fixedNewName;
 		FixPath(fixedNewName, fo->newName.c_str());
@@ -2614,7 +2615,6 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		if (!g_runningRemote)
 			newInfo.name = newInfo.originalName;
 		newInfo.fileNameKey = fileNameKey;
-		UBA_ASSERT(!fo->deleteOnClose);
 		u32 refCount = fi.refCount;
 		fi = {};
 		fi.refCount = refCount;

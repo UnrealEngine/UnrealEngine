@@ -317,6 +317,8 @@ namespace uba
 			return false;
 		FileInformation fileInfo;
 		fileInfo.attributes = DefaultDirAttributes();
+		fileInfo.index = ++m_fileIndexCounter;
+		fileInfo.volumeSerialNumber = 1;
 		return WriteOverlayEntry(overlay, dirPath, fileInfo); // Add non rooted dir
 	}
 
@@ -339,6 +341,7 @@ namespace uba
 		fi.size = InvalidValue; // TODO: This is very wrong
 		fi.attributes = DefaultAttributes();
 		fi.index = ++m_fileIndexCounter;
+		fi.volumeSerialNumber = 1;
 		return WriteOverlayEntry(overlay, filePath, fi);
 	}
 

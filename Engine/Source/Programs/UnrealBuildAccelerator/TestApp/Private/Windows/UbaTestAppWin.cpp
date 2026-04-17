@@ -345,7 +345,7 @@ int wmain(int argc, wchar_t* argv[])
 					break;
 				wchar_t temp[512];
 				GetTempPath(512, temp);
-				if (GetFileAttributesW(L"temp") == INVALID_FILE_ATTRIBUTES)
+				if (GetFileAttributesW(temp) == INVALID_FILE_ATTRIBUTES)
 					return LogError(L"Temp should exist");
 			}
 		}

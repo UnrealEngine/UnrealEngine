@@ -232,7 +232,7 @@ namespace uba
 		}
 	}
 
-	bool ProcessImpl::Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async, void* userDataOverride)
+	bool ProcessImpl::Start(const ProcessStartInfo& startInfo, bool runningRemote, Vector<tchar>& environment, bool async, void* userDataOverride)
 	{
 		m_startTime = GetTime();
 
@@ -280,10 +280,6 @@ namespace uba
 		else if (!m_shared.overlay.handle.IsValid())
 			m_session.CreateOverlay(m_shared.overlay);
 
-		// This is a little bit hacky but we only need this dir and not its parents. So we write only a dir entry with no children or parents
-		if (m_runningRemote && !m_parentProcess)
-			m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_session.m_tempPath).RemoveSuffix(1));
-
 		if (!m_startInfo.overlayFilesStr.empty())
 		{
 			UBA_ASSERT(!m_parentProcess);
@@ -313,9 +309,17 @@ namespace uba
 
 		m_session.ProcessAdded(*this, 0);
 
+		// This is a little bit hacky but we only need this dir and not its parents. So we write only a dir entry with no children or parents
+		if (!m_parentProcess)
+		{
+			m_shared.m_tempPathId = m_session.PopTempDirectory(m_shared.m_tempPath);
+			m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_session.m_tempPath).RemoveSuffix(1)); // For some reason if this is not registered ShaderCompileWorker with ios target will fail
+			m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_shared.m_tempPath).RemoveSuffix(1));
+		}
+
 		if (async)
 		{
-			m_session.m_processMessageThreads.AddWork([this, environment](const WorkContext& context)
+			m_session.m_processMessageThreads.AddWork([this, &environment](const WorkContext& context)
 				{
 					m_messageThread = context.thread;
 					ThreadRun(environment);
@@ -622,7 +626,7 @@ namespace uba
 		m_writeEvent.Set();
 	}
 
-	void ProcessImpl::ThreadRun(void* environment)
+	void ProcessImpl::ThreadRun(Vector<tchar>& environment)
 	{
 		KernelStatsScope kernelStatsScope(m_kernelStats);
 		StorageStatsScope storageStatsScope(m_storageStats);
@@ -752,6 +756,7 @@ namespace uba
 				exitCode = UBA_EXIT_CODE(1);
 
 			bool isChild = m_parentProcess != nullptr;
+
 			if (cancelled || isChild)
 				break;
 
@@ -839,6 +844,9 @@ namespace uba
 				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, memoryHandle, TC(""));
 			m_shared.sharedMemoryHandles.clear();
 			m_session.DestroyOverlay(m_shared.overlay);
+
+			m_session.PushTempDirectory(m_shared.m_tempPathId);
+			m_shared.m_tempPathId = ~0u;
 		}
 
 		UBA_ASSERT(m_refCount);
@@ -1348,9 +1356,9 @@ namespace uba
 
 			// This is an attempt to reduce size because we hit message max size (65536). Will need to split up in multiple messages eventually
 			StringView fileName(wf.name);
-			bool isInTemp = fileName.StartsWith(m_session.m_tempPath);
+			bool isInTemp = fileName.StartsWith(m_shared.m_tempPath);
 			if (isInTemp)
-				fileName = fileName.Skip(m_session.m_tempPath.count);
+				fileName = fileName.Skip(u32(m_shared.m_tempPath.size()));
 			w->WriteStringKey(kv.first);
 			w->WriteBool(isInTemp);
 			w->WriteString(fileName);
@@ -1814,12 +1822,12 @@ namespace uba
 
 		// Clean up temp, since the reset overlay will forget about all temp files anyway there is no point keeping them
 		// And this will also prevent collisions of files.
-		//DeleteAllFiles(m_session.m_logger, m_session.m_tempPath.data, false);
+		m_session.ClearTempDirectory(m_shared.m_tempPathId);
 
 		// Rewrite overlay.. and let reused process recreate dir table
 		m_session.ResetOverlay(m_shared.overlay, nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
-		if (m_runningRemote)
-			m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_session.m_tempPath).RemoveSuffix(1));
+		m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_session.m_tempPath).RemoveSuffix(1));
+		m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_shared.m_tempPath).RemoveSuffix(1));
 		writer.WriteString(nextProcess.arguments);
 		writer.WriteString(nextProcess.workingDir);
 		writer.WriteString(nextProcess.description);
@@ -1929,7 +1937,7 @@ namespace uba
 			if (m_runningRemote)
 				continue;
 			StringView file(kv.second.name);
-			if (file.StartsWith(m_session.m_tempPath) && !m_startInfo.rules->KeepTempOutputFile(file))
+			if (file.StartsWith(m_shared.m_tempPath) && !m_startInfo.rules->KeepTempOutputFile(file))
 				continue;
 			if (m_startInfo.rules->IsInvisible(file))
 				continue;
@@ -1995,7 +2003,7 @@ namespace uba
 #endif
 
 
-	u32 ProcessImpl::InternalCreateProcess(void* environment, FileMappingHandle communicationHandle, u64 communicationOffset)
+	u32 ProcessImpl::InternalCreateProcess(Vector<tchar>& environment, FileMappingHandle communicationHandle, u64 communicationOffset)
 	{
 		SCOPED_FUTEX(m_initLock, initLock);
 		Logger& logger = m_session.m_logger;
@@ -2130,6 +2138,20 @@ namespace uba
 			else
 				creationFlags |= CREATE_NO_WINDOW;
 
+			// Create environment specifically for this process
+
+			StringBuffer<> temp;
+			temp.Append("TMP=").Append(m_shared.m_tempPath).Append('\0');
+			temp.Append("TEMP=").Append(m_shared.m_tempPath).Append('\0');
+			temp.Append('\0');
+
+			u32 oldEnd = u32(environment.size()-1); // Skip last double termination
+			Vector<tchar> newEnvironment;
+			newEnvironment.reserve(oldEnd + temp.count);
+			memcpy(newEnvironment.data(), environment.data(), oldEnd*sizeof(tchar)); // skip the last termination
+			memcpy(newEnvironment.data() + oldEnd, temp.data, temp.count*sizeof(tchar));
+
+
 			u32 retryCount = 0;
 			while (true)
 			{
@@ -2140,7 +2162,7 @@ namespace uba
 
 				if (m_detourEnabled)
 				{
-					if (DetourCreateProcessWithDlls(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, environment, workingDir, &si, &processInfo, dllCount, dlls, NULL))
+					if (DetourCreateProcessWithDlls(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo, dllCount, dlls, NULL))
 					{
 						DisableProcessPowerThrottling(processInfo.hProcess);
 						break;
@@ -2173,7 +2195,7 @@ namespace uba
 					si.hStdOutput = writePipe;
 					si.dwFlags |= STARTF_USESTDHANDLES;
 
-					if (CreateProcessW(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, TRUE, creationFlags, environment, workingDir, &si, &processInfo))
+					if (CreateProcessW(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, TRUE, creationFlags, newEnvironment.data(), workingDir, &si, &processInfo))
 					{
 						DisableProcessPowerThrottling(processInfo.hProcess);
 
@@ -2474,6 +2496,7 @@ namespace uba
 			TString ldLibraryPath;
 			TString detoursVar;
 			TString processVar;
+			TString tempVar;
 
 			#if UBA_USE_NATIVE_MAC_SEMAPHORES
 			TString sessionId;
@@ -2482,13 +2505,19 @@ namespace uba
 
 			Vector<const char*> envvars;
 
-			const char* it = (const char*)environment;
+			const tchar* it = (const tchar*)environment.data();
 			while (*it)
 			{
 				const char* s = it;
 				envvars.push_back(s);
 				it += TStrlen(s) + 1;
 			}
+
+			StringBuffer<1024> temp; // Reused over and over again, make sure to clear after use
+
+			tempVar = temp.Append("TMPDIR=").Append(m_shared.m_tempPath).ToStringAndClear();
+			envvars.push_back(tempVar.data());
+
 
 			int outPipe[2] = { -1, -1 };
 			int errPipe[2] = { -1, -1 };
@@ -2499,8 +2528,6 @@ namespace uba
 			{
 				auto& t = m_session.m_detoursLibrary[IsLinux][IsArmBinary];
 				StringView detoursLib(t.data(), u32(t.size()));
-
-				StringBuffer<1024> temp;
 
 				if (detoursLib.count)
 				{

@@ -71,7 +71,7 @@ namespace uba
 
 		struct PipeReader;
 
-		bool Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async, void* userDataOverride);
+		bool Start(const ProcessStartInfo& startInfo, bool runningRemote, Vector<tchar>& environment, bool async, void* userDataOverride);
 
 		bool IsActive();
 		bool IsCancelled();
@@ -80,7 +80,7 @@ namespace uba
 		bool WaitForRead();
 		void SetWritten();
 
-		void ThreadRun(void* environment);
+		void ThreadRun(Vector<tchar>& environment);
 		void ThreadExit();
 
 		bool HandleMessage(BinaryReader& reader, BinaryWriter& writer);
@@ -105,7 +105,7 @@ namespace uba
 		bool PollStdPipes(PipeReader& outReader, PipeReader& errReader, int timeoutMs = -1);
 		#endif
 
-		u32 InternalCreateProcess(void* environment, FileMappingHandle communicationHandle, u64 communicationOffset);
+		u32 InternalCreateProcess(Vector<tchar>& environment, FileMappingHandle communicationHandle, u64 communicationOffset);
 		u32	InternalExitProcess(bool cancel);
 		void InternalLogLine(bool printInSession, TString&& line, LogEntryType logType);
 		void InternalDestroyEvents();
@@ -153,6 +153,8 @@ namespace uba
 			OverflowedWrittenFilesMessage* firstOverflowMessage = nullptr;
 			UnorderedSet<SharedMemoryHandle> sharedMemoryHandles; // Track created memory handles. entries can be transferred to WrittenFiles
 			DirectoryTableOverlay overlay;
+			TString m_tempPath;
+			u32 m_tempPathId = ~0u;
 		};
 
 		u32 m_nativeProcessId = 0;

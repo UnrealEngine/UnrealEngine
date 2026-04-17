@@ -3425,7 +3425,6 @@ namespace uba
 		SuppressDetourScope s;
 
 		g_systemTemp.Append(getenv("TMPDIR"));
-		//g_systemTemp.Append("/tmp/");
 
 		#if PLATFORM_LINUX
 		#define DETOURED_FUNCTION(func) \
