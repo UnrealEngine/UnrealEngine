@@ -6,6 +6,7 @@
 #include "RewindDebuggerEngineEditorBridge.h"
 #include "RewindDebuggerModule.h"
 #include "RewindDebuggerRemoteSessionsHandler.h"
+#include "RewindDebuggerSettings.h"
 #include "RewindDebuggerStyle.h"
 #include "SessionInfo.h"
 
@@ -172,9 +173,13 @@ bool FDebuggerRecordingControls::ConnectToLiveSession_DirectInternal(const FGuid
 
 bool FDebuggerRecordingControls::IsRecordingAvailableForSessionInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const
 {
-	return (InSessionInfo->BuildTargetType == EBuildTargetType::Editor
-			&& (FRewindDebugger::Instance()->IsPIEStarted()))
-		|| InSessionInfo->BuildTargetType != EBuildTargetType::Editor;
+	if (InSessionInfo->BuildTargetType != EBuildTargetType::Editor)
+	{
+		return true;
+	}
+
+	return FRewindDebugger::Instance()->IsPIEStarted()
+		|| URewindDebuggerSettings::Get().bAllowRecordingWithoutPIE;
 }
 
 bool FDebuggerRecordingControls::ShouldFilterOutSessionInternal(const TSharedRef<TraceBasedDebuggers::FSessionInfo>& InSessionInfo) const

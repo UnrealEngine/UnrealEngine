@@ -113,6 +113,10 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category = Other)
 	bool bShouldAutoRecordOnPIE;
 
+	/** If enabled, allow recording in the editor even when PIE is not running */
+	UPROPERTY(EditAnywhere, Config, Category = Other)
+	bool bAllowRecordingWithoutPIE;
+
 	/** Playback speed multiplier */
 	UPROPERTY(EditAnywhere, Config, Category = Other)
 	float PlaybackRate = 1.0;

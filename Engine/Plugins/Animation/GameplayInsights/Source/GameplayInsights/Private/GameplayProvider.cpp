@@ -803,10 +803,29 @@ void FGameplayProvider::AppendRecordingInfo(uint64 InWorldId, double InProfileTi
 		if (WorldInfos.IsValidIndex(*WorldIndex))
 		{
 			// We should put each world into its own timeline in the future, to support frame stepping in sync with server frames
-			if (WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::Standalone
-				|| WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::Client
-				|| (TargetType == EBuildTargetType::Server
-					&& WorldInfos[*WorldIndex].NetMode == FWorldInfo::ENetMode::DedicatedServer))
+
+			// Determine whether any PIE world is present in this session.
+			// WorldInfos is grow-only, so PIE world entries persist for the duration of the recording session once seen.
+			// This means the Editor world remains suppressed for the rest of a session that started during PIE, which is acceptable
+			// since recordings are typically scoped to a single context (editor-only or PIE, not both in sequence).
+			const bool bAnyPIEWorld = WorldInfos.ContainsByPredicate([](const FWorldInfo& W)
+			{
+				return W.Type == FWorldInfo::EType::PIE;
+			});
+
+			const FWorldInfo& WI = WorldInfos[*WorldIndex];
+			const bool bIsPIEOrGame = WI.Type == FWorldInfo::EType::PIE || WI.Type == FWorldInfo::EType::Game;
+			const bool bIsEditor    = WI.Type == FWorldInfo::EType::Editor;
+
+			// Accept PIE/Game worlds with appropriate net modes, and the Editor world when no PIE session is active.
+			// Note: ListenServer is intentionally excluded (pre-existing limitation).
+			const bool bShouldRecord =
+				   (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::Standalone)
+				|| (bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::Client)
+				|| (TargetType == EBuildTargetType::Server && bIsPIEOrGame && WI.NetMode == FWorldInfo::ENetMode::DedicatedServer)
+				|| (bIsEditor && !bAnyPIEWorld);
+
+			if (bShouldRecord)
 			{
 				FRecordingInfoMessage NewRecordingInfo;
 				NewRecordingInfo.WorldId = InWorldId;

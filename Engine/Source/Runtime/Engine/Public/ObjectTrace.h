@@ -162,8 +162,11 @@ struct FObjectTrace
 #define TRACE_OBJECT_LIFETIME_END(Object) \
 	if (CAN_TRACE_OBJECT(Object)) { FObjectTrace::OutputObjectLifetimeEnd(Object); }
 
+// Intentionally unfiltered — symmetric with TRACE_INSTANCE, which also bypasses CAN_TRACE_OBJECT.
+// Instance lifetime end must always be emitted when a corresponding TRACE_INSTANCE was emitted,
+// regardless of filter state, to avoid dangling open lifetimes in the trace.
 #define TRACE_INSTANCE_LIFETIME_END(OuterObject, InstanceId) \
-	if (CAN_TRACE_OBJECT(OuterObject)) { FObjectTrace::OutputInstanceLifetimeEnd(OuterObject, InstanceId); }
+	FObjectTrace::OutputInstanceLifetimeEnd(OuterObject, InstanceId);
 
 #define TRACE_PAWN_POSSESS(Controller, Pawn)\
 	if (CAN_TRACE_OBJECT(Controller) && (Pawn==nullptr || (CAN_TRACE_OBJECT(Pawn)))) { FObjectTrace::OutputPawnPossess(Controller, Pawn); }

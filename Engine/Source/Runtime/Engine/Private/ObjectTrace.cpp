@@ -186,7 +186,10 @@ static FDelegateHandle WorldTickStartHandle;
 
 static void TickObjectTraceWorldSubsystem(UWorld* InWorld, ELevelTick InTickType, float InDeltaSeconds)
 {
-	if (InTickType == LEVELTICK_All)
+	// LEVELTICK_All is used by game and PIE worlds.
+	// The Editor world ticks with LEVELTICK_ViewportsOnly (realtime viewport) — accept that too so the
+	// editor world can emit RecordingInfo events for RewindDebugger recording outside of PIE.
+	if (InTickType == LEVELTICK_All || InTickType == LEVELTICK_ViewportsOnly)
 	{
 		if (!InWorld->IsPaused())
 		{
