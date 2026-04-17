@@ -19,6 +19,7 @@
 #include "Animation/AnimCurveUtils.h"
 #include "Animation/AnimBlueprintGeneratedClass.h"
 #include "Animation/AnimRootMotionProvider.h"
+#include "Animation/BuiltInAttributeTypes.h"
 
 #include "PoseSearch/PoseSearchHistory.h"
 #include "PoseSearch/PoseHistoryProvider.h"
@@ -554,20 +555,21 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 	PoseState.DeltaTime = DeltaTime;
 
-	// Write Anim Notifies and Anim Notify States
+	// Write Anim Notifies
 
 	AnimNotifyEvents.Reset();
 
-	for (const TPair<FName, TObjectPtr<UAnimNotify>>& AttributeAnimNotify : AnimNotifyMap)
+	for (const FAnimGenControllerAnimNotifyOutput& AnimNotifyOutput : AnimNotifyOutputs)
 	{
-		if (!AttributeAnimNotify.Value) { continue; }
+		if (!AnimNotifyOutput.AnimNotify) { continue; }
+		if (AnimNotifyOutput.AutoEncoderAttributeName == NAME_None) { continue; }
 
-		const int32 AttributeIdx = AutoEncoder->FindAttributeIndex(AttributeAnimNotify.Key);
+		const int32 AttributeIdx = AutoEncoder->FindAttributeIndex(AnimNotifyOutput.AutoEncoderAttributeName);
 		if (AttributeIdx == INDEX_NONE)
 		{
 			Context.LogMessage(EMessageSeverity::Warning, FText::Format(
 				LOCTEXT("AttributeAnimNotifyMapAttributeNotFoundWarning", "Cannot create Anim Notify from channel '{0}' - not found in AutoEncoder."),
-				FText::FromString(AttributeAnimNotify.Key.ToString())));
+				FText::FromString(AnimNotifyOutput.AutoEncoderAttributeName.ToString())));
 			continue;
 		}
 
@@ -575,7 +577,7 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		{
 			Context.LogMessage(EMessageSeverity::Warning, FText::Format(
 				LOCTEXT("AttributeAnimNotifyMapAttributeWrongTypeWarning", "Cannot create Anim Notify from channel '{0}' - channel is not Event type."),
-				FText::FromString(AttributeAnimNotify.Key.ToString())));
+				FText::FromString(AnimNotifyOutput.AutoEncoderAttributeName.ToString())));
 			continue;
 		}
 
@@ -594,34 +596,39 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 		if (bPrevTimeUntilEventKnown &&
 			bCurrTimeUntilEventKnown &&
-			PrevTimeUntilEvent > 0.0f &&
-			CurrTimeUntilEvent < 0.0f &&
+			PrevTimeUntilEvent > AnimNotifyOutput.Apprehension &&
+			CurrTimeUntilEvent < AnimNotifyOutput.Apprehension &&
 			FMath::Abs(PrevTimeUntilEvent - CurrTimeUntilEvent) < 0.1f)
 		{
 			FAnimNotifyEvent& NotifyEvent = AnimNotifyEvents.AddDefaulted_GetRef();
-			NotifyEvent.Notify = AttributeAnimNotify.Value;
-			NotifyEvent.NotifyName = AutoEncoder->GetAttributeName(AttributeIdx);
+			NotifyEvent.Notify = AnimNotifyOutput.AnimNotify;
+			NotifyEvent.NotifyName = AnimNotifyOutput.AutoEncoderAttributeName;
 		}
 	}
 
-	for (const TPair<FName, TObjectPtr<UAnimNotifyState>>& AttributeAnimNotifyState : AnimNotifyStateMap)
-	{
-		if (!AttributeAnimNotifyState.Value) { continue; }
+	// Write Anim Notify States
 
-		const int32 AttributeIdx = AutoEncoder->FindAttributeIndex(AttributeAnimNotifyState.Key);
+	for (const FAnimGenControllerAnimNotifyStateOutput& AnimNotifyStateOutput : AnimNotifyStateOutputs)
+	{
+		if (!AnimNotifyStateOutput.AnimNotifyState) { continue; }
+		if (AnimNotifyStateOutput.AutoEncoderAttributeName == NAME_None) { continue; }
+
+		const int32 AttributeIdx = AutoEncoder->FindAttributeIndex(AnimNotifyStateOutput.AutoEncoderAttributeName);
 		if (AttributeIdx == INDEX_NONE)
 		{
 			Context.LogMessage(EMessageSeverity::Warning, FText::Format(
 				LOCTEXT("AttributeAnimNotifyStateMapAttributeNotFoundWarning", "Cannot create Anim Notify State from channel '{0}' - not found in AutoEncoder."),
-				FText::FromString(AttributeAnimNotifyState.Key.ToString())));
+				FText::FromString(AnimNotifyStateOutput.AutoEncoderAttributeName.ToString())));
 			continue;
 		}
 
-		if (AutoEncoder->GetAttributeType(AttributeIdx) != EAnimDatabaseAttributeType::Bool)
+		const EAnimDatabaseAttributeType Type = AutoEncoder->GetAttributeType(AttributeIdx);
+
+		if (!AnimNotifyStateOutput.bOutputAutoEncoderAttributeActive && Type != EAnimDatabaseAttributeType::Bool && Type != EAnimDatabaseAttributeType::Float)
 		{
 			Context.LogMessage(EMessageSeverity::Warning, FText::Format(
-				LOCTEXT("AttributeAnimNotifyStateMapAttributeWrongTypeWarning", "Cannot create Anim Notify State from channel '{0}' - channel is not Bool type."),
-				FText::FromString(AttributeAnimNotifyState.Key.ToString())));
+				LOCTEXT("AttributeAnimNotifyStateMapAttributeWrongTypeWarning", "Cannot create Anim Notify State from channel '{0}' - channel is not Bool or Float type."),
+				FText::FromString(AnimNotifyStateOutput.AutoEncoderAttributeName.ToString())));
 			continue;
 		}
 
@@ -630,13 +637,17 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 			continue;
 		}
 
-		if (PoseState.CurrPoseData->AttributeData.GetBool(0, AttributeIdx))
+		if (AnimNotifyStateOutput.bOutputAutoEncoderAttributeActive ||
+			(Type == EAnimDatabaseAttributeType::Bool && PoseState.CurrPoseData->AttributeData.GetBool(0, AttributeIdx)) ||
+			(Type == EAnimDatabaseAttributeType::Float && PoseState.CurrPoseData->AttributeData.GetFloat(0, AttributeIdx) != 0.0f))
 		{
 			FAnimNotifyEvent& NotifyEvent = AnimNotifyEvents.AddDefaulted_GetRef();
-			NotifyEvent.NotifyStateClass = AttributeAnimNotifyState.Value;
-			NotifyEvent.NotifyName = AutoEncoder->GetAttributeName(AttributeIdx);
+			NotifyEvent.NotifyStateClass = AnimNotifyStateOutput.AnimNotifyState;
+			NotifyEvent.NotifyName = AnimNotifyStateOutput.AutoEncoderAttributeName;
 		}
 	}
+
+	// Add Notifies and States to the AnimInstance
 
 	AnimNotifyEventReferences.Reset();
 	const int32 AnimNotifyEventNum = AnimNotifyEvents.Num();
@@ -702,31 +713,41 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 		}
 	}
 
-	// Output Additional bone transforms
+	// Output additional bones
 
-	for (const TPair<FName, FName>& AttributeTransform : BoneTransformMap)
+	for (const FAnimGenControllerBoneOutput& BoneOutput : BoneOutputs)
 	{
-		const int32 AttributeIdx = ActiveController->AutoEncoder->FindAttributeIndex(AttributeTransform.Key);
+		if (BoneOutput.AutoEncoderAttributeName == NAME_None || BoneOutput.OutputBoneName == NAME_None)
+		{
+			continue;
+		}
+
+		const int32 AttributeIdx = ActiveController->AutoEncoder->FindAttributeIndex(BoneOutput.AutoEncoderAttributeName);
 
 		if (AttributeIdx == INDEX_NONE)
 		{
 			Output.LogMessage(EMessageSeverity::Warning, FText::Format(
-				LOCTEXT("AttributeTransformMapAttributeNotFoundWarning", "Cannot create transform from attribute '{0}' - not found in AutoEncoder."),
-				FText::FromString(AttributeTransform.Key.ToString())));
+				LOCTEXT("AttributeTransformMapAttributeNotFoundWarning", "Cannot set bone from attribute '{0}' - not found in AutoEncoder."),
+				FText::FromString(BoneOutput.AutoEncoderAttributeName.ToString())));
 			continue;
 		}
 
-		if (ActiveController->AutoEncoder->GetAttributeType(AttributeIdx) != EAnimDatabaseAttributeType::Transform)
+		const EAnimDatabaseAttributeType Type = ActiveController->AutoEncoder->GetAttributeType(AttributeIdx);
+
+		if (Type != EAnimDatabaseAttributeType::Transform &&
+			Type != EAnimDatabaseAttributeType::Location &&
+			Type != EAnimDatabaseAttributeType::Rotation &&
+			Type != EAnimDatabaseAttributeType::Scale)
 		{
 			Output.LogMessage(EMessageSeverity::Warning, FText::Format(
-				LOCTEXT("AttributeTransformMapAttributeWrongTypeWarning", "Cannot create transform from attribute '{0}' - attribute is not Transform type."),
-				FText::FromString(AttributeTransform.Key.ToString())));
+				LOCTEXT("AttributeTransformMapAttributeWrongTypeWarning", "Cannot set bone from attribute '{0}' - attribute is not Transform, Location, Rotation, or Scale type."),
+				FText::FromString(BoneOutput.AutoEncoderAttributeName.ToString())));
 			continue;
 		}
 
 		if (PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx))
 		{
-			const int32 PoseBoneIndex = BoneContainer.GetPoseBoneIndexForBoneName(AttributeTransform.Value);
+			const int32 PoseBoneIndex = BoneContainer.GetPoseBoneIndexForBoneName(BoneOutput.OutputBoneName);
 			
 			if (PoseBoneIndex != INDEX_NONE)
 			{
@@ -734,12 +755,39 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 
 				if (CompactBoneIndex.IsValid() && CompactBoneIndex >= 0 && CompactBoneIndex < CompactBones.Num())
 				{
-					const FTransform3f BoneTransform = PoseState.CurrPoseData->AttributeData.GetTransform(0, AttributeIdx);
+					switch (Type)
+					{
+					case EAnimDatabaseAttributeType::Transform:
+					{
+						const FTransform3f BoneTransform = PoseState.CurrPoseData->AttributeData.GetTransform(0, AttributeIdx);
 
-					CompactBones[CompactBoneIndex.GetInt()] = FTransform(
-						((FQuat)BoneTransform.GetRotation()).GetNormalized(),
-						(FVector)BoneTransform.GetLocation(),
-						(FVector)BoneTransform.GetScale3D());
+						CompactBones[CompactBoneIndex.GetInt()] = FTransform(
+							((FQuat)BoneTransform.GetRotation()).GetNormalized(),
+							(FVector)BoneTransform.GetLocation(),
+							(FVector)BoneTransform.GetScale3D());
+						break;
+					}
+					case EAnimDatabaseAttributeType::Location:
+					{
+						CompactBones[CompactBoneIndex.GetInt()].SetLocation((FVector)PoseState.CurrPoseData->AttributeData.GetLocation(0, AttributeIdx));
+						break;
+					}
+					case EAnimDatabaseAttributeType::Rotation:
+					{
+						CompactBones[CompactBoneIndex.GetInt()].SetRotation(((FQuat)PoseState.CurrPoseData->AttributeData.GetRotation(0, AttributeIdx)).GetNormalized());
+						break;
+					}
+					case EAnimDatabaseAttributeType::Scale:
+					{
+						CompactBones[CompactBoneIndex.GetInt()].SetScale3D((FVector)PoseState.CurrPoseData->AttributeData.GetScale(0, AttributeIdx));
+						break;
+					}
+					default:
+					{
+						checkNoEntry();
+					}
+					}
+
 				}
 			}
 		}
@@ -749,33 +797,180 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 
 	OutputCurves.Reset();
 
-	for (const TPair<FName, FName>& AttributeCurve : CurveMap)
+	for (const FAnimGenControllerCurveOutput& CurveOutput : CurveOutputs)
 	{
-		const int32 AttributeIdx = ActiveController->AutoEncoder->FindAttributeIndex(AttributeCurve.Key);
+		if (CurveOutput.AutoEncoderAttributeName == NAME_None || CurveOutput.OutputCurveName == NAME_None)
+		{
+			continue;
+		}
+
+		const int32 AttributeIdx = ActiveController->AutoEncoder->FindAttributeIndex(CurveOutput.AutoEncoderAttributeName);
 
 		if (AttributeIdx == INDEX_NONE)
 		{
 			Output.LogMessage(EMessageSeverity::Warning, FText::Format(
 				LOCTEXT("AttributeCurveMapAttributeNotFoundWarning", "Cannot create curve from attribute '{0}' - not found in AutoEncoder."),
-				FText::FromString(AttributeCurve.Key.ToString())));
+				FText::FromString(CurveOutput.AutoEncoderAttributeName.ToString())));
 			continue;
 		}
 
-		if (ActiveController->AutoEncoder->GetAttributeType(AttributeIdx) != EAnimDatabaseAttributeType::Float)
+		const EAnimDatabaseAttributeType Type = ActiveController->AutoEncoder->GetAttributeType(AttributeIdx);
+
+		if (!CurveOutput.bOutputAutoEncoderAttributeActive &&
+			Type != EAnimDatabaseAttributeType::Float &&
+			Type != EAnimDatabaseAttributeType::Angle &&
+			Type != EAnimDatabaseAttributeType::Bool)
 		{
 			Output.LogMessage(EMessageSeverity::Warning, FText::Format(
-				LOCTEXT("AttributeCurveMapAttributeWrongTypeWarning", "Cannot create curve from attribute '{0}' - attribute is not Float type."),
-				FText::FromString(AttributeCurve.Key.ToString())));
+				LOCTEXT("AttributeCurveMapAttributeWrongTypeWarning", "Cannot create curve from attribute '{0}' - attribute is not Float, Angle, or Bool type."),
+				FText::FromString(CurveOutput.AutoEncoderAttributeName.ToString())));
 			continue;
 		}
 
-		if (PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx))
+		if (CurveOutput.bOutputAutoEncoderAttributeActive)
 		{
-			OutputCurves.Add({ AttributeCurve.Value, PoseState.CurrPoseData->AttributeData.GetFloat(0, AttributeIdx) });
+			OutputCurves.Add({ CurveOutput.OutputCurveName, PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx) ? 1.0f : 0.0f });
+		}
+		else
+		{
+			if (PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx))
+			{
+				switch (Type)
+				{
+				case EAnimDatabaseAttributeType::Float: { OutputCurves.Add({ CurveOutput.OutputCurveName, PoseState.CurrPoseData->AttributeData.GetFloat(0, AttributeIdx) }); break; }
+				case EAnimDatabaseAttributeType::Bool: { OutputCurves.Add({ CurveOutput.OutputCurveName, PoseState.CurrPoseData->AttributeData.GetBool(0, AttributeIdx) ? 1.0f : 0.0f }); break; }
+				case EAnimDatabaseAttributeType::Angle: { OutputCurves.Add({ CurveOutput.OutputCurveName, FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngle(0, AttributeIdx)) }); break; }
+				default: { checkNoEntry(); }
+				}
+			}
 		}
 	}
 
 	UE::Anim::FCurveUtils::BuildUnsorted(Output.Curve, OutputCurves);
+
+	// Output Additional Attributes
+
+	for (const FAnimGenControllerAttributeOutput& AttributeOutput : AttributeOutputs)
+	{
+		if (AttributeOutput.AutoEncoderAttributeName == NAME_None ||
+			AttributeOutput.OutputBoneName == NAME_None ||
+			AttributeOutput.OutputAttributeName == NAME_None)
+		{
+			continue;
+		}
+
+		const int32 AttributeIdx = ActiveController->AutoEncoder->FindAttributeIndex(AttributeOutput.AutoEncoderAttributeName);
+
+		if (AttributeIdx == INDEX_NONE)
+		{
+			Output.LogMessage(EMessageSeverity::Warning, FText::Format(
+				LOCTEXT("AttributeAttributeMapAttributeNotFoundWarning", "Cannot create attribute from attribute '{0}' - not found in AutoEncoder."),
+				FText::FromString(AttributeOutput.AutoEncoderAttributeName.ToString())));
+			continue;
+		}
+
+		const int32 PoseBoneIndex = BoneContainer.GetPoseBoneIndexForBoneName(AttributeOutput.OutputBoneName);
+
+		if (PoseBoneIndex != INDEX_NONE)
+		{
+			const FCompactPoseBoneIndex CompactBoneIndex = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(PoseBoneIndex));
+
+			if (CompactBoneIndex.IsValid() && CompactBoneIndex >= 0 && CompactBoneIndex < CompactBones.Num())
+			{
+				UE::Anim::FAttributeId AttributeId(AttributeOutput.OutputAttributeName, CompactBoneIndex);
+
+				if (AttributeOutput.bOutputAutoEncoderAttributeActive)
+				{
+					FIntegerAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FIntegerAnimationAttribute>(AttributeId);
+					Attr->Value = PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx) ? 1 : 0;
+					break;
+				}
+				else if (PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx))
+				{
+					const EAnimDatabaseAttributeType Type = ActiveController->AutoEncoder->GetAttributeType(AttributeIdx);
+
+					switch (Type)
+					{
+					case EAnimDatabaseAttributeType::Null: { break; }
+					case EAnimDatabaseAttributeType::Bool:
+					{
+						FIntegerAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FIntegerAnimationAttribute>(AttributeId);
+						Attr->Value = PoseState.CurrPoseData->AttributeData.GetBool(0, AttributeIdx) ? 1 : 0;
+						break;
+					}
+					case EAnimDatabaseAttributeType::Float:
+					{
+						FFloatAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FFloatAnimationAttribute>(AttributeId);
+						Attr->Value = PoseState.CurrPoseData->AttributeData.GetFloat(0, AttributeIdx);
+						break;
+					}
+					case EAnimDatabaseAttributeType::Location:
+					{
+						FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
+						Attr->Value = (FVector)PoseState.CurrPoseData->AttributeData.GetLocation(0, AttributeIdx);
+						break;
+					}
+					case EAnimDatabaseAttributeType::Rotation:
+					{
+						FQuaternionAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FQuaternionAnimationAttribute>(AttributeId);
+						Attr->Value = ((FQuat)PoseState.CurrPoseData->AttributeData.GetRotation(0, AttributeIdx)).GetNormalized();
+						break;
+					}
+					case EAnimDatabaseAttributeType::Scale:
+					{
+						FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
+						Attr->Value = (FVector)PoseState.CurrPoseData->AttributeData.GetScale(0, AttributeIdx);
+						break;
+					}
+					case EAnimDatabaseAttributeType::LinearVelocity:
+					{
+						FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
+						Attr->Value = (FVector)PoseState.CurrPoseData->AttributeData.GetLinearVelocity(0, AttributeIdx);
+						break;
+					}
+					case EAnimDatabaseAttributeType::AngularVelocity:
+					{
+						FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
+						Attr->Value = (FVector)FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngularVelocity(0, AttributeIdx));
+						break;
+					}
+					case EAnimDatabaseAttributeType::ScalarVelocity:
+					{
+						FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
+						Attr->Value = (FVector)PoseState.CurrPoseData->AttributeData.GetScalarVelocity(0, AttributeIdx);
+						break;
+					}
+					case EAnimDatabaseAttributeType::Direction:
+					{
+						FVectorAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FVectorAnimationAttribute>(AttributeId);
+						Attr->Value = ((FVector)PoseState.CurrPoseData->AttributeData.GetDirection(0, AttributeIdx)).GetSafeNormal();
+						break;
+					}
+					case EAnimDatabaseAttributeType::Transform:
+					{
+						FTransformAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FTransformAnimationAttribute>(AttributeId);
+
+						const FTransform3f Transform = PoseState.CurrPoseData->AttributeData.GetTransform(0, AttributeIdx);
+
+						Attr->Value = FTransform(
+							((FQuat)Transform.GetRotation()).GetNormalized(),
+							(FVector)Transform.GetLocation(),
+							(FVector)Transform.GetScale3D());
+
+						break;
+					}
+					case EAnimDatabaseAttributeType::Angle:
+					{
+						FFloatAnimationAttribute* Attr = Output.CustomAttributes.FindOrAdd<FFloatAnimationAttribute>(AttributeId);
+						Attr->Value = FMath::RadiansToDegrees(PoseState.CurrPoseData->AttributeData.GetAngle(0, AttributeIdx));
+						break;
+					}
+					default: {}
+					}
+				}
+			}
+		}
+	}
 
 	// Write Root Motion Attribute
 
