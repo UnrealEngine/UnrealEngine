@@ -310,7 +310,7 @@ void FPCGPointDeletionViewportExtension::HandleDeletePressed()
 
 		Collection->Add(NewKey, TInstancedStruct<FPCGPointDeletionDelta>::Make(MoveTemp(DeletionDelta)));
 
-		PCG::DeltaViewportExtension::MarkComponentDirty(PCGComponent, DataContainer);
+		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(PCGComponent, DataContainer);
 
 		if (CachedCallbacks.ClearSelection)
 		{
