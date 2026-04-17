@@ -736,10 +736,11 @@ FThreadLocalData::~FThreadLocalData()
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-UE_AUTORTFM_NOAUTORTFM
 FWaitState Wait(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext)
 {
 	using namespace Private;
+
+	AutoRTFM::UnreachableIfClosed();
 
 	// A failure of this assertion is either an error in a callback, because callbacks may not call into ParkingLot,
 	// or a dependency on ParkingLot from within the memory allocator used by ParkingLot.
@@ -884,9 +885,10 @@ static void WaitForTime(void* WaitTime, FPlatformManualResetEvent& Event)
 	Event.WaitFor(*(FMonotonicTimeSpan*)WaitTime);
 }
 
-UE_AUTORTFM_NOAUTORTFM
 FWaitState WaitFor(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext, FMonotonicTimeSpan WaitTime)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	check(!WaitTime.IsNaN());
 	return TimedWait(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext, WaitForTime, &WaitTime);
 }
@@ -896,17 +898,19 @@ static void WaitUntilTime(void* WaitTime, FPlatformManualResetEvent& Event)
 	Event.WaitUntil(*(FMonotonicTimePoint*)WaitTime);
 }
 
-UE_AUTORTFM_NOAUTORTFM
 FWaitState WaitUntil(const void* Address, bool (*CanWait)(void*), void* CanWaitContext, void (*BeforeWait)(void*), void* BeforeWaitContext, FMonotonicTimePoint WaitTime)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	check(!WaitTime.IsNaN());
 	return TimedWait(Address, CanWait, CanWaitContext, BeforeWait, BeforeWaitContext, WaitUntilTime, &WaitTime);
 }
 
-UE_AUTORTFM_NOAUTORTFM
 void WakeOne(const void* Address, uint64 (*OnWakeState)(void*, FWakeState), void* OnWakeStateContext)
 {
 	using namespace Private;
+
+	AutoRTFM::UnreachableIfClosed();
 
 	// A failure of this assertion is either an error in a callback, because callbacks may not call into ParkingLot,
 	// or a dependency on ParkingLot from within the memory allocator used by ParkingLot.
@@ -961,10 +965,11 @@ FWakeState WakeOne(const void* Address)
 	return OutState;
 }
 
-UE_AUTORTFM_NOAUTORTFM
 uint32 WakeMultiple(const void* const Address, const uint32 WakeCount)
 {
 	using namespace Private;
+
+	AutoRTFM::UnreachableIfClosed();
 
 	// A failure of this assertion is either an error in a callback, because callbacks may not call into ParkingLot,
 	// or a dependency on ParkingLot from within the memory allocator used by ParkingLot.

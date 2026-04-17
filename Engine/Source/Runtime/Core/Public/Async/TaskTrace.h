@@ -40,7 +40,7 @@ namespace TaskTrace
 
 	inline constexpr uint32 TaskTraceVersion = 1;
 
-	FId TASK_CORE_API GenerateTaskId();
+	AUTORTFM_OPEN FId TASK_CORE_API GenerateTaskId();
 
 	void TASK_CORE_API Init();
 	void TASK_CORE_API Created(FId TaskId, uint64 TaskSize); // optional, used only if a task was created but not launched immediately

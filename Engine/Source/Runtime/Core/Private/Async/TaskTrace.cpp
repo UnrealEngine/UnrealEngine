@@ -72,7 +72,6 @@ namespace TaskTrace
 		UE_TRACE_EVENT_FIELD(uint64, Timestamp)
 	UE_TRACE_EVENT_END()
 
-	UE_AUTORTFM_ALWAYS_OPEN
 	FId GenerateTaskId()
 	{
 		static std::atomic<FId> UId{ 0 };
