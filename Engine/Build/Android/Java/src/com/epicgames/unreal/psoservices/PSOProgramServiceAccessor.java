@@ -136,9 +136,12 @@ public class PSOProgramServiceAccessor
 					try
 					{
 						ProgramServiceAccessorlock.readLock().lock();
-						if (ServiceID >= 0 && ServiceID < _PSOProgramServiceAccessor.ServiceInstances.length)
+						// ServiceInstances is nulled by StopServices() during shutdown; a response
+						// message that was already queued can reach here after the write lock is released.
+						OGLServiceInstance[] Instances = _PSOProgramServiceAccessor.ServiceInstances;
+						if (Instances != null && ServiceID >= 0 && ServiceID < Instances.length)
 						{
-							_PSOProgramServiceAccessor.ServiceInstances[ServiceID].PendingJobs.decrementAndGet();
+							Instances[ServiceID].PendingJobs.decrementAndGet();
 						}
 					}
 					finally
