@@ -2727,6 +2727,11 @@ private:
 		EOp Op;
 	};
 
+	/**
+	 * Helper function to process level commands during scene update, only process command with the given EOp.
+	 */
+	void ProcessLevelCommands(FLevelCommand::EOp OpToProcess);
+
 	FScenePrimitiveUpdates PrimitiveUpdates;
 	TArray<FLevelCommand> LevelCommands;
 
