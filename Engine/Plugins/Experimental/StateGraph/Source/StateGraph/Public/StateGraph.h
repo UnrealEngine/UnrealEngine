@@ -422,6 +422,14 @@ protected:
 	FDateTime CompletedTime = 0.f;
 	double Timeout = 0.f;
 	TMap<FName, FStateGraphNodeRef> Nodes;
+	/**
+	 * When true, suppresses the Log-verbosity "Starting node" / "Completed node" lines for this state graph's nodes.
+	 * Set per state graph via ini, e.g. to silence the SaveDataCache graph:
+	 *   [StateGraph.SaveDataCache]
+	 *   bSilenceNodeLogs=true
+	 * The section name matches the state graph's ConfigSectionName ("StateGraph.<Name>").
+	 */
+	bool bSilenceNodeLogs = false;
 	bool bRunning = false;
 	bool bRunAgain = false;
 	FTSTicker::FDelegateHandle TimeoutTicker;

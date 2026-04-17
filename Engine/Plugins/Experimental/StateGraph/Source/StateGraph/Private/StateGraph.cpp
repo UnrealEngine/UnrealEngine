@@ -99,7 +99,10 @@ void FStateGraphNode::Complete()
 		StartTime = CompletedTime;
 	}
 
-	UE_LOGF(LogStateGraph, Log, "[%ls] Completed node (Duration=%.3f Timeout=%.3f)", *LogName, GetDuration(), Timeout);
+	{
+		const FStateGraphPtr StateGraphPtr = StateGraphWeakPtr.Pin();
+		UE_CLOGF(!StateGraphPtr.IsValid() || !StateGraphPtr->bSilenceNodeLogs, LogStateGraph, Log, "[%ls] Completed node (Duration=%.3f Timeout=%.3f)", *LogName, GetDuration(), Timeout);
+	}
 
 	// Keep a reference to check if the node is destroyed during external functions.
 	FStateGraphNodeWeakPtr StateGraphNodeWeakPtr(AsWeak());
@@ -213,6 +216,8 @@ FStateGraph::FStateGraph(FName InName, const FString& InContextName) :
 	}
 
 	UE_LOGF(LogStateGraph, VeryVerbose, "[%ls] Created state graph", *LogName);
+
+	UpdateConfig();
 }
 
 FStateGraph::~FStateGraph()
@@ -449,7 +454,7 @@ void FStateGraph::Run()
 				break;
 			}
 
-			UE_LOGF(LogStateGraph, Log, "[%ls] Starting node", *(*Node)->LogName);
+			UE_CLOGF(!bSilenceNodeLogs, LogStateGraph, Log, "[%ls] Starting node", *(*Node)->LogName);
 			(*Node)->SetStatus(FStateGraphNode::EStatus::Started);
 
 			if (!StateGraphWeakPtr.IsValid())
@@ -739,6 +744,9 @@ void FStateGraph::UpdateConfig()
 	double RequestedTimeout = 0.;
 	GConfig->GetDouble(*ConfigSectionName, TEXT("Timeout"), RequestedTimeout, GEngineIni);
 	SetTimeout(RequestedTimeout);
+
+	// Read per-state-graph log silencing flag. See FStateGraph::bSilenceNodeLogs in StateGraph.h for the ini syntax.
+	GConfig->GetBool(*ConfigSectionName, TEXT("bSilenceNodeLogs"), bSilenceNodeLogs, GEngineIni);
 }
 
 void FStateGraph::OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionNames)
