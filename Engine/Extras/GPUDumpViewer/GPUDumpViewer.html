@@ -29,6 +29,9 @@ var g_descs = {};
 
 var g_view = null;
 
+// Pipeline filter: 'all', 'graphics', 'asynccompute'
+var g_pipeline_filter = 'all';
+
 
 // -------------------------------------------------------------------- GLOBALS
 
@@ -721,6 +724,42 @@ function analyses_passes()
 }
 
 
+// -------------------------------------------------------------------- PIPELINE FILTER
+
+function get_pass_pipeline(pass_data)
+{
+	if (pass_data['Pipeline'])
+	{
+		return pass_data['Pipeline'].toLowerCase() === 'asynccompute' ? 'asynccompute' : 'graphics';
+	}
+
+	// Fallback: check FlagAsyncCompute or IsAsyncCompute
+	if (pass_data['FlagAsyncCompute'] || pass_data['IsAsyncCompute'])
+	{
+		return 'asynccompute';
+	}
+	return 'graphics';
+}
+
+function is_pass_visible_by_pipeline(pass_data)
+{
+	if (g_pipeline_filter === 'all') return true;
+	return get_pass_pipeline(pass_data) === g_pipeline_filter;
+}
+
+function set_pipeline_filter(filter)
+{
+	g_pipeline_filter = filter;
+
+	document.querySelectorAll('.pipe-filter-btn').forEach(function(btn) {
+		btn.classList.remove('active');
+	});
+	document.getElementById('pipe_' + filter).classList.add('active');
+
+	// Refresh the pass hierarchy display
+	display_pass_hierarchy();
+}
+
 // -------------------------------------------------------------------- DISPLAY PASS
 
 function display_pass_hierarchy()
@@ -764,7 +803,10 @@ function display_pass_hierarchy()
 
 		var has_input_or_outputs = pass_data['InputResources'].length > 0 || pass_data['OutputResources'].length > 0;
 
-		if (show_pass && show_resource && has_input_or_outputs)
+		// Check pipeline filter
+		var show_pipeline = is_pass_visible_by_pipeline(pass_data);
+
+		if (show_pass && show_resource && has_input_or_outputs && show_pipeline)
 		{
 			var shared_scope = 0;
 			for (var i = 0; i < Math.min(parent_event_scopes.length, pass_event_scopes.length); i++)
@@ -6051,7 +6093,8 @@ function onresize_body()
 	}
 
 	{
-		const search_h = (30 + 2 * 5) * 2;
+		// Height for pipeline filter buttons (25px) + two search inputs (30px each) + padding
+		const search_h = 25 + (30 + 2 * 5) * 2;
 
 		document.getElementById('pass_hierarchy').style.width = `${body_left_width - k_style_padding_size * 2}px`;
 		document.getElementById('pass_hierarchy').style.height = `${body_height - search_h - k_style_padding_size * 2 - k_style_scroll_width}px`;
@@ -6794,6 +6837,36 @@ input::placeholder
 	color: var(--button-txt-color-hover);
 }
 
+/* Pipeline filter buttons */
+.pipe-filter
+{
+	display: flex;
+	align-items: center;
+}
+
+.pipe-filter-btn
+{
+	padding: 3px 8px;
+	margin-right: 4px;
+	border: 1px solid var(--border-color);
+	border-radius: 3px;
+	background: var(--button-bg-color);
+	color: var(--button-txt-color);
+	cursor: pointer;
+	font-size: 11px;
+}
+
+.pipe-filter-btn:hover
+{
+	background: var(--button-bg-color-hover);
+}
+
+.pipe-filter-btn.active
+{
+	background: var(--button-bg-color-selected);
+	color: var(--button-txt-color-selected);
+}
+
 </style>
 
 
@@ -6809,7 +6882,13 @@ input::placeholder
 		<tr>
 			<td valign="top" id="onresize_body_left">
 				<div class="main_div">
-					<div id="pass_hierarchy_search" style="padding: 5px; height: 70px;">
+					<div id="pass_hierarchy_search" style="padding: 5px; height: 100px;">
+						<div class="pipe-filter" style="margin-bottom: 8px;">
+							<span style="margin-right: 8px; font-size: 11px; color: #888;">Pipeline:</span>
+							<button id="pipe_all" class="pipe-filter-btn active" onclick="set_pipeline_filter('all');">All</button>
+							<button id="pipe_graphics" class="pipe-filter-btn" onclick="set_pipeline_filter('graphics');">Graphics</button>
+							<button id="pipe_asynccompute" class="pipe-filter-btn" onclick="set_pipeline_filter('asynccompute');">Async</button>
+						</div>
 						<input type="search" id="pass_search_input" oninput="display_pass_hierarchy();" onchange="display_pass_hierarchy();" style="width: 100%;" placeholder="Search pass..." />
 						<input type="search" id="resource_search_input" oninput="display_pass_hierarchy();" onchange="display_pass_hierarchy();" style="width: 100%; margin-top: 10px;" placeholder="Search resource..." />
 					</div>

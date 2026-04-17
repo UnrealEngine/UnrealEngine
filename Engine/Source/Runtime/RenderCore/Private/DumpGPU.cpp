@@ -2842,6 +2842,15 @@ void FRDGBuilder::DumpResourcePassOutputs(const FRDGPass* Pass)
 		JsonObject->SetArrayField(TEXT("InputResources"), InputResourceNames);
 		JsonObject->SetArrayField(TEXT("OutputResources"), OutputResourceNames);
 
+		// Pipeline information for Graphics vs Async Compute pipe visualization
+		JsonObject->SetStringField(TEXT("Pipeline"), Pass->GetPipeline() == ERHIPipeline::AsyncCompute ? TEXT("AsyncCompute") : TEXT("Graphics"));
+		JsonObject->SetBoolField(TEXT("IsAsyncCompute"), Pass->IsAsyncCompute());
+		if (Pass->IsAsyncCompute())
+		{
+			JsonObject->SetBoolField(TEXT("IsAsyncComputeBegin"), Pass->IsAsyncComputeBegin());
+			JsonObject->SetBoolField(TEXT("IsAsyncComputeEnd"), Pass->IsAsyncComputeEnd());
+		}
+
 		ResourceDumpContext->DumpJsonToFile(JsonObject, FString(FRDGResourceDumpContext::kBaseDir) / TEXT("Passes.json"), FILEWRITE_Append);
 	}
 
