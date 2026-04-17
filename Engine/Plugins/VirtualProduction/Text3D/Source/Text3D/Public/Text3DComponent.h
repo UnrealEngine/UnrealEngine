@@ -280,7 +280,7 @@ public:
 		return Statistics;
 	}
 
-	TEXT3D_API void RequestUpdate(EText3DRendererFlags InFlags, TOptional<bool> bInBlockingBuild = {});
+	TEXT3D_API void RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediateUpdate=false);
 
 	int32 GetTypeFaceIndex() const;
 
@@ -427,12 +427,22 @@ public:
 	/** Called when the build is cancelled */
 	void CancelBuild();
 
+	/** 
+	 * Determines whether text3d is using blocking builds.
+	 * If true, the builds are blocking (non-incrementally). Otherwise builds are done incrementally. 
+	 * When true, this does not mean that the build will be executed immediately, just that when it does execute, it will be performed non-incrementally (i.e. finish in that same frame).
+	 */
 	UFUNCTION(BlueprintPure, BlueprintGetter, Category = "Text3D")
 	bool GetUseBlockingBuild() const
 	{
 		return bUseBlockingBuild;
 	}
 
+	/** 
+	 * Set whether to use blocking builds.
+	 * If true, the builds are blocking (non-incrementally). Otherwise builds are done incrementally. 
+	 * When true, this does not mean that the build will be executed immediately, just that when it does execute, it will be performed non-incrementally (i.e. finish in that same frame).
+	 */
 	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Text3D")
 	TEXT3D_API void SetUseBlockingBuild(bool bInUseBlockingBuild);
 
@@ -529,7 +539,11 @@ protected:
 	UPROPERTY(EditAnywhere, Getter="GetEnforceUpperCase", Setter="SetEnforceUpperCase", BlueprintSetter="SetEnforceUpperCase", BlueprintGetter="GetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))
 	bool bEnforceUpperCase = false;
 
-	/** Whether to use blocking builds for text by default. Can be overriden by the RequestUpdate call */
+	/** 
+	 * Whether to use blocking builds for text by default.
+	 * If true, the builds are blocking (non-incrementally). Otherwise builds are done incrementally. 
+	 * When true, this does not mean that the build will be executed immediately, just that when it does execute, it will be performed non-incrementally (i.e. finish in that same frame).
+	 */
 	UPROPERTY(EditAnywhere, Getter="GetUseBlockingBuild", BlueprintGetter="GetUseBlockingBuild", Setter="SetUseBlockingBuild", BlueprintSetter="SetUseBlockingBuild", Category="Text", meta=(AllowPrivateAccess="true"))
 	bool bUseBlockingBuild = false;
 
@@ -558,8 +572,15 @@ protected:
 	TObjectPtr<UText3DRenderingExtensionBase> RenderingExtension;
 
 private:
+	/** 
+	 * SkipUCSModifiedProperties is used for TextRenderer because it gets incorrectly marked as 'UCS Modified'
+	 * When reconstructing an actor bp, DuplicatedObject first gets renamed to TransientPackage, 
+	 * and FComponentPropertyReader should 'patch in' the new duplicate object.
+	 * However, this reader ignores properties that are marked 'UCS Modified'. This metadata skips this property from being added to that UCS Modified list.
+	 * @see FActorComponentInstanceData::ApplyToComponent
+	 */
 	/** Active renderer in charge of generating text geometry */
-	UPROPERTY(VisibleAnywhere, Instanced, NoClear, Category="Text", meta=(AllowPrivateAccess="true", NoResetToDefault))
+	UPROPERTY(VisibleAnywhere, Instanced, NoClear, Category="Text", meta=(AllowPrivateAccess="true", NoResetToDefault, SkipUCSModifiedProperties))
 	TObjectPtr<UText3DRendererBase> TextRenderer;
 
 	UPROPERTY(BlueprintAssignable, Category=Events, meta=(AllowPrivateAccess="true", DisplayName="On Text Generated"))

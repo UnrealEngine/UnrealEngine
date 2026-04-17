@@ -85,13 +85,14 @@ void FTextBuilder::BlockingBuild()
 	FScopedLog ScopedLog;
 	UE_LOGF(LogText3D, VeryVerbose, "%lsPerforming BLOCKING build for '%ls'...", ScopedLog.GetLogPrefix(), *GetDebugName());
 
+	bUseBlockingBuild = true;
 	StarvedFrames = 0;
 	BudgetEnd.Reset();
 	TempPhaseLimit.Reset();
 	BuildInternal();
 }
 
-void FTextBuilder::IncrementalBuild(const FIncrementalBuildParams& InParams)
+void FTextBuilder::Update(const FUpdateParams& InParams)
 {
 	if (IsComplete())
 	{
@@ -101,6 +102,12 @@ void FTextBuilder::IncrementalBuild(const FIncrementalBuildParams& InParams)
 	if (Flags == EText3DRendererFlags::None)
 	{
 		Finish();
+		return;
+	}
+
+	if (GetUseBlockingBuild())
+	{
+		BlockingBuild();
 		return;
 	}
 
