@@ -104,6 +104,10 @@ public:
 #endif
 
 private:
+#if !UE_BUILD_SHIPPING
+	void TickDebugTraceHUD();
+#endif
+
 	void OnUpdateLevelStreaming();
 	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
 	void OnLevelStreamingStateChanged(UWorld* World, const ULevelStreaming* StreamingLevel, ULevel* LevelIfLoaded, ELevelStreamingState PrevState, ELevelStreamingState NewState);

@@ -57,6 +57,7 @@ public:
 	void SetCustomPrimitiveData(TConstArrayView<float> InCustomPrimitiveData);
 	void UpdateVisibility();
 	EComponentMobility::Type GetMobility() const;
+	UFastGeoSurrogateComponent* GetSurrogateComponent() const;
 
 	//~ Begin IPrimitiveComponent interface
 	virtual bool IsRenderStateDirty() const override;
@@ -205,7 +206,6 @@ protected:
 	// Used by OnComponentPSOPrecacheCompleted to know this component needs a recreate when PSO completes.
 	bool bCreatedWithPSOFallbackMaterial = false;
 #endif
-	UFastGeoSurrogateComponent* GetSurrogateComponent() const;
 
 private:
 	bool UsePSOPrecacheFallbackMaterial() const;
