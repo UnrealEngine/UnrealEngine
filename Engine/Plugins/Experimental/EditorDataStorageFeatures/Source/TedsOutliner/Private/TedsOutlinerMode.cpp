@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
+#include "Framework/Commands/GenericCommands.h"
 #include "FolderTreeItem.h"
 #include "DragAndDrop/TedsDragDropOp.h"
 #include "DragAndDrop/TedsDragDropOpUtility.h"
@@ -460,6 +461,48 @@ bool FTedsOutlinerMode::ShowFilterOptions() const
 	// Use the same bool as ShowViewButton so we can have any show filters appear in the settings menu, it is better
 	// to give an empty ShowOptionsFilters in the params if you do not want to show any settings.
 	return bShowViewButton;
+}
+
+void FTedsOutlinerMode::BindCommands(const TSharedRef<FUICommandList>& OutCommandList)
+{
+	OutCommandList->MapAction(
+		FGenericCommands::Get().Rename,
+		FExecuteAction::CreateRaw(this, &FTedsOutlinerMode::OnExecuteRename),
+		FCanExecuteAction::CreateRaw(this, &FTedsOutlinerMode::CanExecuteRename));
+}
+
+void FTedsOutlinerMode::OnExecuteRename()
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num() == 1)
+	{
+		FSceneOutlinerTreeItemPtr ItemToRename = Selection.SelectedItems[0].Pin();
+
+		if (ItemToRename.IsValid() && CanRenameItem(*ItemToRename) && ItemToRename->CanInteract())
+		{
+			SceneOutliner->SetPendingRenameItem(ItemToRename);
+			SceneOutliner->ScrollItemIntoView(ItemToRename);
+		}
+	}
+}
+
+bool FTedsOutlinerMode::CanExecuteRename()
+{
+	const FSceneOutlinerItemSelection& Selection = SceneOutliner->GetSelection();
+	if (Selection.Num() == 1)
+	{
+		FSceneOutlinerTreeItemPtr ItemToRename = Selection.SelectedItems[0].Pin();
+		return ItemToRename.IsValid() && CanRenameItem(*ItemToRename) && ItemToRename->CanInteract();
+	}
+	return false;
+}
+
+bool FTedsOutlinerMode::CanRenameItem(const ISceneOutlinerTreeItem& Item) const
+{
+	// Ideally we would verify that the rename request event will do something, i.e. that the
+	//  label widget's TEDS row for this item has a FWidgetEnterEditModeColumn. However we currently
+	//  add the column right before binding to this event, so this check should be sufficient.
+	return Item.RenameRequestEvent.IsBound();
 }
 
 struct FTedsOutlinerModeConfig* FTedsOutlinerMode::GetMutableConfig()

@@ -48,6 +48,8 @@ public:
 	UE_API virtual FText GetStatusText() const override;
 	UE_API virtual FSlateColor GetStatusTextColor() const override;
 	virtual bool ShowStatusBar() const override { return true; }
+	UE_API virtual void BindCommands(const TSharedRef<FUICommandList>& OutCommandList) override;
+	UE_API virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
 	/* end ISceneOutlinerMode interface */
 
 	UE_API int32 GetFilteredRowCount() const { return TedsOutlinerItemCount; }
@@ -82,6 +84,10 @@ private:
 
 	/** Save the config for this TedsOutliner */
 	void SaveConfig();
+
+	// Bound to the rename command.
+	bool CanExecuteRename();
+	void OnExecuteRename();
 
 protected:
 	bool bShowViewButton = false;
