@@ -6,6 +6,7 @@
 #include "StatusBarSubsystem.h"
 #include "ToolHostCustomizationAPI.h" // FAcceptCancelButtonOverrideParams
 #include "Widgets/ModelingQuickSettingsWidget.h"
+#include "Overlay/DragBoxPosition.h"
 
 class IAssetViewport;
 class SEditableTextBox;
@@ -201,7 +202,8 @@ private:
 
 	TSharedPtr<SWidget> MakeToolShutdownButtons();
 
-	FVector2f GetDetailsAlignmentOffset() const;
+	FToolWidget_DragBoxPosition GetDetailsOverlayPosition() const;
+	FToolWidget_DragBoxPosition GetQuickSettingsOverlayPosition() const;
 
 	void MakeDetailsOverlayWidget();
 
@@ -210,6 +212,7 @@ private:
 	void MakeSectionedDetailsOverlayWidget();
 	
 	void UpdateDetailsOverlayWidgetPosition() const;
+	void UpdateQuickSettingsOverlayWidgetPosition() const;
 	TSharedPtr<UE::ToolWidgets::SDraggableBoxOverlay> DetailsOverlayWidget;
 	bool bShowDetailsOverlayWidget = true;
 
@@ -271,6 +274,8 @@ private:
 	 *  Updates the mesh element selection colors based off of the current editor preference for it
 	 */
 	void UpdateSelectionColors(UObject* Obj, FPropertyChangedEvent& ChangeEvent) const;
+	
+	void UpdateOverlayWidgets(UObject* Obj, FPropertyChangedEvent& ChangeEvent) const;
 
 	TSharedPtr<FEditablePalette> FavoritesPalette;
 

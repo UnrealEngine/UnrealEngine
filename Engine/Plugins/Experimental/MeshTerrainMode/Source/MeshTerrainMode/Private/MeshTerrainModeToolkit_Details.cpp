@@ -2,6 +2,7 @@
 
 #include "MeshTerrainModeToolkit.h"
 #include "MeshTerrainModeStyle.h"
+#include "MeshTerrainModeSettings.h"
 
 #include "Overlay/SDraggableBoxOverlay.h"
 #include "Widgets/Layout/SBackgroundBlur.h"
@@ -24,7 +25,7 @@ TEXT("MeshTerrainMode.DetailsViewConstructionType"),
 0,
 TEXT("0 - using existing details view ; 1 - building from scratch"));
 
-FVector2f FMeshTerrainModeToolkit::GetDetailsAlignmentOffset() const
+FToolWidget_DragBoxPosition FMeshTerrainModeToolkit::GetDetailsOverlayPosition() const
 {
 	TSharedPtr<UE::ToolWidgets::SDraggableBoxOverlay> OverlayWidget;
 	TSharedPtr<SWidget> PaletteWidget;
@@ -39,14 +40,21 @@ FVector2f FMeshTerrainModeToolkit::GetDetailsAlignmentOffset() const
 		PaletteWidget = SubmodePalette;
 	}
 
-	FVector2f AlignmentOffset = FVector2f::ZeroVector;
+	FVector2f AlignmentOffset(0.f, 0.f);
 	if (OverlayWidget.IsValid())
 	{
 		AlignmentOffset = OverlayWidget->GetBoxAlignmentOffset();
 		const float SubmodePaletteWidth = PaletteWidget->GetPaintSpaceGeometry().GetLocalSize().X + (2 * SubmodePalettePadding);
 		AlignmentOffset.X += SubmodePaletteWidth;
 	}
-	return AlignmentOffset;
+	
+	FToolWidget_DragBoxPosition OverlayPosition{ AlignmentOffset, HAlign_Left, VAlign_Top };
+	UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+	if (UISettings->DetailsOverlayPosition != FToolWidget_DragBoxPosition())
+	{
+		OverlayPosition = UISettings->DetailsOverlayPosition;
+	}
+	return OverlayPosition;
 }
 
 void FMeshTerrainModeToolkit::MakeDetailsOverlayWidget()
@@ -63,89 +71,86 @@ void FMeshTerrainModeToolkit::MakeDetailsOverlayWidget()
 
 void FMeshTerrainModeToolkit::MakeFullDetailsOverlayWidget()
 {
+	FToolWidget_DragBoxPosition OverlayPosition = GetDetailsOverlayPosition();
 	const FSlateBrush* OverlayBrush = FMeshTerrainModeStyle::Get()->GetBrush("MeshTerrainMode.OpaqueOverlayBrushNoOutline");
 	const FSlateBrush* OverlayBackgroundBrush = FMeshTerrainModeStyle::Get()->GetBrush("MeshTerrainMode.TransparentBackgroundBrush");
 	static const FSlateFontInfo TitleFont = FCoreStyle::GetDefaultFontStyle("Bold", 12);
 
 	SAssignNew(DetailsOverlayWidget, UE::ToolWidgets::SDraggableBoxOverlay)
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Top)
-		.InitialAlignmentOffset(GetDetailsAlignmentOffset())
+		.HAlign(OverlayPosition.HAlign)
+		.VAlign(OverlayPosition.VAlign)
+		.InitialAlignmentOffset(OverlayPosition.RelativeOffset)
+		.OnUserDraggedToNewPosition_Lambda([this]()
+			{
+				UMeshTerrainModeCustomizationSettings* UISettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+				UISettings->DetailsOverlayPosition = DetailsOverlayWidget->GetDragBoxPosition();
+				UISettings->SaveConfig();
+			})
 		.Visibility(EVisibility::SelfHitTestInvisible)
 		.Content()
 		[
-			SNew(SBackgroundBlur)
-			.BlurStrength(2.0f)
-			.Content()
+			SNew(SBorder)
+			.BorderImage(OverlayBrush)
+			.Padding(2.f, 4.f, 2.f, 2.f)
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Bottom)
 			[
-				SNew(SBorder)
-				.BorderImage(OverlayBackgroundBrush)
-				.Padding(8.0f)
+				SNew(SBox)
+				.WidthOverride(300.f)
+				.MaxDesiredHeight(400.f)
 				[
-					SNew(SBorder)
-					.BorderImage(OverlayBrush)
-					.Padding(2.f, 4.f, 2.f, 2.f)
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Bottom)
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0.f, 0.f, 0.f, 2.f)
 					[
-						SNew(SBox)
-						.WidthOverride(300.f)
-						.MaxDesiredHeight(400.f)
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(8.f, 0.f, 0.f, 4.f)
+						.VAlign(VAlign_Bottom)
+						[
+							SNew(SImage)
+							.Image_Lambda([this]()
+							{
+								return ActiveToolIcon;
+							})
+							.DesiredSizeOverride(FVector2D(16.f))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.0f)
+						.Padding(8.f, 0.f, 0.f, 0.f)
+						.VAlign(VAlign_Bottom)
+						.HAlign(HAlign_Left)
+						[
+							SNew(STextBlock)
+							.Font(TitleFont)
+							.Text_Lambda([this]()
+							{
+								return ActiveToolName;
+							})
+						]
+					]
+					+ SVerticalBox::Slot()
+					.FillHeight(1.0f)
+					[
+						SNew(SScrollBox)
+						.Orientation(Orient_Vertical)
+						.ConsumeMouseWheel(EConsumeMouseWheel::Always)
+						+ SScrollBox::Slot()
 						[
 							SNew(SVerticalBox)
 							+ SVerticalBox::Slot()
 							.AutoHeight()
-							.Padding(0.f, 0.f, 0.f, 2.f)
+							.Padding(8.f, 0.f, 0.f, 0.f)
 							[
-								SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.Padding(8.f, 0.f, 0.f, 4.f)
-								.VAlign(VAlign_Bottom)
-								[
-									SNew(SImage)
-									.Image_Lambda([this]()
-									{
-										return ActiveToolIcon;
-									})
-									.DesiredSizeOverride(FVector2D(16.f))
-									.ColorAndOpacity(FSlateColor::UseForeground())
-								]
-								+ SHorizontalBox::Slot()
-								.FillWidth(1.0f)
-								.Padding(8.f, 0.f, 0.f, 0.f)
-								.VAlign(VAlign_Bottom)
-								.HAlign(HAlign_Left)
-								[
-									SNew(STextBlock)
-									.Font(TitleFont)
-									.Text_Lambda([this]()
-									{
-										return ActiveToolName;
-									})
-								]
+								ToolWarningArea.ToSharedRef()
 							]
 							+ SVerticalBox::Slot()
-							.FillHeight(1.0f)
+							.AutoHeight()
 							[
-								SNew(SScrollBox)
-								.Orientation(Orient_Vertical)
-								.ConsumeMouseWheel(EConsumeMouseWheel::Always)
-								+ SScrollBox::Slot()
-								[
-									SNew(SVerticalBox)
-									+ SVerticalBox::Slot()
-									.AutoHeight()
-									.Padding(8.f, 0.f, 0.f, 0.f)
-									[
-										ToolWarningArea.ToSharedRef()
-									]
-									+ SVerticalBox::Slot()
-									.AutoHeight()
-									[
-										ModeDetailsView.ToSharedRef()
-									]
-								]
+								ModeDetailsView.ToSharedRef()
 							]
 						]
 					]
@@ -156,16 +161,17 @@ void FMeshTerrainModeToolkit::MakeFullDetailsOverlayWidget()
 
 void FMeshTerrainModeToolkit::UpdateDetailsOverlayWidgetPosition() const
 {
-	// Offset the details panel to align it to the right of the tool palette
 	if (DetailsOverlayWidget.IsValid())
 	{
-		const FVector2f AlignmentOffset = GetDetailsAlignmentOffset();
-		DetailsOverlayWidget->SetBoxAlignmentOffset(AlignmentOffset, false);
+		const FToolWidget_DragBoxPosition OverlayPosition = GetDetailsOverlayPosition();
+		DetailsOverlayWidget->RestoreFromDragBoxPosition(OverlayPosition);
 	}
 }
 
 void FMeshTerrainModeToolkit::MakeSectionedDetailsOverlayWidget()
 {
+	FToolWidget_DragBoxPosition OverlayPosition = GetDetailsOverlayPosition();
+	
 	const TSharedPtr<SWidget> CloseButton =
 		SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
@@ -191,9 +197,9 @@ void FMeshTerrainModeToolkit::MakeSectionedDetailsOverlayWidget()
 	SAssignNew(DetailsOverlayWidget, UE::ToolWidgets::SDraggableBoxOverlay)
 		.IsDraggable(false)
 		.Cursor(EMouseCursor::Default)
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Top)
-		.InitialAlignmentOffset(GetDetailsAlignmentOffset())
+		.HAlign(OverlayPosition.HAlign)
+		.VAlign(OverlayPosition.VAlign)
+		.InitialAlignmentOffset(OverlayPosition.RelativeOffset)
 		.Visibility(EVisibility::SelfHitTestInvisible)
 		.Content()
 		[
