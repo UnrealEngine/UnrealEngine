@@ -29,12 +29,12 @@ public:
 	/**  */
 	void Shutdown();
 
-	TSet<FSequencerSelectedKey> GetSelectedKeys() const;
+	const TSet<FSequencerSelectedKey>& GetSelectedKeys() const;
 	bool ClearSelectedKeys(const bool bInSync = true);
 	bool SetSelectedKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInSync = true);
 	bool AddSelectedKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInSync = true);
 
-	TSet<FSequencerSelectedKey> GetHoveredKeys() const;
+	const TSet<FSequencerSelectedKey>& GetHoveredKeys() const;
 	bool ClearHoveredKeys(const bool bInSync = true);
 	bool SetHoveredKeys(const TSet<FSequencerSelectedKey>& InKeys);
 
