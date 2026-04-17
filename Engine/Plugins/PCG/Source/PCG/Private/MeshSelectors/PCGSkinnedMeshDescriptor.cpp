@@ -11,8 +11,8 @@ FPCGSoftSkinnedMeshComponentDescriptor::FPCGSoftSkinnedMeshComponentDescriptor()
 	// Override defaults from base class
 	ComponentClass = UInstancedSkinnedMeshComponent::StaticClass();
 	Mobility = EComponentMobility::Static;
+	BodyInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	// TODO: bGenerateOverlapEvents = 0;
-	// TODO: BodyInstance.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 }
 
 FPCGSoftSkinnedMeshComponentDescriptor::FPCGSoftSkinnedMeshComponentDescriptor(const FSkinnedMeshComponentDescriptor& Other)
