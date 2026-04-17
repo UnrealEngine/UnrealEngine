@@ -183,7 +183,7 @@ namespace UE::Mutable::Private
 		}
 		else
 		{
-			const FText Message = LOCTEXT("CONodeSkeletalMeshMerge_NoInputConnectedWarning","No connections could be found to the Base Skeletal Mesh input pin.");
+			const FText Message = LOCTEXT("CONodeSkeletalMeshMerge_BaseMeshConnectionNotFoundWarning","No connections could be found to the Base Skeletal Mesh input pin.");
 			GenerationContext.Log(Message, Node, EMessageSeverity::Warning);
 		}
 		
@@ -195,7 +195,7 @@ namespace UE::Mutable::Private
 		}
 		else
 		{
-			const FText Message = LOCTEXT("CONodeSkeletalMeshMerge_NoInputConnectedWarning","No connections could be found to the To Add Skeletal Mesh input pin.");
+			const FText Message = LOCTEXT("CONodeSkeletalMeshMerge_ToAddMeshConnectionNotFoundWarning","No connections could be found to the To Add Skeletal Mesh input pin.");
 			GenerationContext.Log(Message, Node, EMessageSeverity::Warning);
 		}
 		
