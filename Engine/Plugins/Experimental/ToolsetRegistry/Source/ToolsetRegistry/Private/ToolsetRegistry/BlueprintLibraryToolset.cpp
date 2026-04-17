@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ToolsetRegistry/FunctionLibraryToolset.h"
+#include "ToolsetRegistry/BlueprintLibraryToolset.h"
 
 #include "Async/Future.h"
 #include "Containers/UnrealString.h"
@@ -10,46 +10,30 @@
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ObjectFunctionToolCall.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
 #include "ToolsetRegistry/ToolsetJson.h"
 #include "ToolsetRegistry/ValueOrErrorFuture.h"
 
 namespace UE::ToolsetRegistry
 {
+	namespace
+	{
+	}
 
-	FFunctionLibraryToolset::FFunctionLibraryToolset(TSubclassOf<UToolsetDefinition> LibraryClass) :
+	FBlueprintLibraryToolset::FBlueprintLibraryToolset(UClass* LibraryClass) :
 		ToolsetClass(LibraryClass)
 	{
 		GenerateToolCallObjects();
 		ToolsetName = ToolsetClass.Pin()
-			? FFunctionLibraryToolset::GetToolsetClassName(LibraryClass) : FString();
+			? FBlueprintLibraryToolset::GetToolsetClassName(LibraryClass) : FString();
 	}
 
-	FString FFunctionLibraryToolset::GetToolsetJsonSchema() const
+	FString FBlueprintLibraryToolset::GetToolsetJsonSchema() const
 	{
 		TSharedPtr<FJsonObject> Schema = GenerateSchema();
-		return UE::ToolsetRegistry::Internal::JsonToString(Schema.ToSharedRef());
+		return UE::ToolsetRegistry ::Internal::JsonToString(Schema.ToSharedRef());
 	}
 
-	FString FFunctionLibraryToolset::GetToolsetVersion() const
-	{
-		static const FString UnknownVersion(TEXT("Unknown"));
-		TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
-		if (!Toolset)
-		{
-			return UnknownVersion;
-		}
-
-		const UToolsetDefinition* ToolsetInterface = Cast<UToolsetDefinition>(Toolset.Get()->GetDefaultObject());
-		if (!ensure(ToolsetInterface))
-		{
-			return UnknownVersion;
-		}
-
-		return ToolsetInterface->GetToolsetVersion();
-	}
-
-	TSharedPtr<FJsonObject> FFunctionLibraryToolset::GenerateSchema() const
+	TSharedPtr<FJsonObject> FBlueprintLibraryToolset::GenerateSchema() const
 	{
 		TSharedPtr<FJsonObject> Schema = MakeShared<FJsonObject>();
 		check(Schema);
@@ -66,17 +50,17 @@ namespace UE::ToolsetRegistry
 				const UFunction* const Function = ToolCall->GetFunction();
 				check(Function);
 
-				const TSharedPtr<FJsonObject> ToolEntry =
+				TSharedPtr<FJsonObject> ToolEntry =
 					UE::ToolsetRegistry::Internal::ToolsetJson::StructToJsonSchema(Function);
 
 				// Modify tool name from "ClassName.FunctionName" to "ToolsetName.FunctionName".
-				const FString ToolName = ToolEntry->GetStringField(TEXT("name"));
+				FString ToolName = ToolEntry->GetStringField(TEXT("name"));
 				int32 LastDotIndex;
 				// Assert if there is no dot, that would mean schema generation has failed catastrophically.
 				if (ensure(ToolName.FindLastChar('.', LastDotIndex)))
 				{
-					const FString FunctionName = ToolName.RightChop(LastDotIndex + 1);
-					const FString NewToolName = GetToolsetName() + TEXT(".") + FunctionName;
+					FString FunctionName = ToolName.RightChop(LastDotIndex + 1);
+					FString NewToolName = GetToolsetName() + "." + FunctionName;
 					ToolEntry->SetStringField(TEXT("name"), *NewToolName);
 				}
 
@@ -87,13 +71,12 @@ namespace UE::ToolsetRegistry
 		return Schema;
 	}
 
-	void FFunctionLibraryToolset::GenerateToolCallObjects()
+	void FBlueprintLibraryToolset::GenerateToolCallObjects()
 	{
 		if (!Tools.IsEmpty())
 		{
 			Tools.Empty();
 		}
-
 		TStrongObjectPtr<UClass> Toolset = ToolsetClass.Pin();
 		if (!Toolset)
 		{
@@ -105,27 +88,32 @@ namespace UE::ToolsetRegistry
 			TObjectPtr<UFunction> Function = *FuncIt;
 			if (Function)
 			{
-				const TValueOrError<bool, FString> IsCallableOrError = UToolsetDefinition::IsFunctionAICallable(Function);
-				if (IsCallableOrError.HasValue())
+				bool bValidFunction = true;
+
+				// Skip functions marked as for internal use only.
+				if (Function->HasMetaData(TEXT("BlueprintInternalUseOnly")))
 				{
-					if (IsCallableOrError.GetValue())
-					{
-						Tools.Add(
-							Function->GetName(),
-							FObjectFunctionToolCall::Create(
-								TNotNull<UObject*>(Toolset.Get()), TNotNull<UFunction*>(Function)));
-					}
+					bValidFunction = false;
 				}
-				else
+
+				// Skip functions unless they are public and static.
+				if (!Function->HasAllFunctionFlags(FUNC_Public | FUNC_Static))
 				{
-					UE_LOG(LogToolsetRegistry, Error, TEXT("UFunction '%ls' %ls and will not be added as a Tool."),
-						*Function->GetPathName(), IsCallableOrError.HasError() ? *IsCallableOrError.GetError() : TEXT("has an unknown error"));
+					bValidFunction = false;
+				}
+
+				if (bValidFunction)
+				{
+					Tools.Add(
+						Function->GetName(),
+						FObjectFunctionToolCall::Create(
+							TNotNull<UObject*>(Toolset.Get()), TNotNull<UFunction*>(Function)));
 				}
 			}
 		}
 	}
 
-	TFuture<TValueOrError<FString, FString>> FFunctionLibraryToolset::ExecuteTool(
+	TFuture<TValueOrError<FString, FString>> FBlueprintLibraryToolset::ExecuteTool(
 		const FString& ToolName, const FString& JsonInput)
 	{
 		using namespace UE::ToolsetRegistry::Internal;
@@ -151,10 +139,10 @@ namespace UE::ToolsetRegistry
 
 		// Capture script errors raised by the tool during execution. Note: script errors raised by
 		// tools running outside of the game thread will not be captured correctly.
-		TSharedPtr<FToolCallExceptionHandler> ExceptionHandler = MakeShared<FToolCallExceptionHandler>();
+		auto ExceptionHandler = MakeShared<FToolCallExceptionHandler>();
 		ensureAlways(IsInGameThread());
 
-		const FString ToolNameCopy = ToolName;
+		FString ToolNameCopy = ToolName;
 		return ToolCall->Execute(JsonParams, ExceptionHandler).Next(
 			[
 				Toolset,  // Capture to keep alive.
@@ -190,29 +178,29 @@ namespace UE::ToolsetRegistry
 
 	}
 
-	TArray<FString> FFunctionLibraryToolset::GetToolNames() const
+	TArray<FString> FBlueprintLibraryToolset::GetToolNames() const
 	{
 		TArray<FString> ToolNames;
 		Tools.GenerateKeyArray(ToolNames);
 		return ToolNames;
 	}
 
-	bool FFunctionLibraryToolset::HasValidTools() const
+	bool FBlueprintLibraryToolset::HasValidTools() const
 	{
 		return !Tools.IsEmpty();
 	}
 
-	/*static*/ FString FFunctionLibraryToolset::GetToolsetClassName(const UClass* InClass)
+	/*static*/ FString FBlueprintLibraryToolset::GetToolsetClassName(UClass* InClass)
 	{
 		FString Name;
 		if (InClass == nullptr)
 		{
 			return Name;
 		}
-		const FString ClassName = InClass->GetName();
+		FString ClassName = InClass->GetName();
 		Name = ClassName;
 		check(InClass->GetOuter());
-		const FString PackageName = InClass->GetOuter()->GetName();
+		FString PackageName = InClass->GetOuter()->GetName();
 		int32 LastSlashIndex;
 		FString QualifierName;
 		if (ensure(PackageName.FindLastChar('/', LastSlashIndex)))
@@ -239,7 +227,7 @@ namespace UE::ToolsetRegistry
 				QualifierName = FString::Join(PackageParts, TEXT("."));
 			}
 
-			Name = QualifierName + TEXT(".") + ClassName;
+			Name = QualifierName + "." + ClassName;
 		}
 		return Name;
 	}

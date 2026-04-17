@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/ToolsetDefinition.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/Widget.h"
 #include "Components/PanelWidget.h"
@@ -179,7 +179,7 @@ public:
 	 * @param ParentClass The parent UUserWidget class. Get this from GetWidgetBlueprintInfo on the source blueprint.
 	 * @param RootWidgetClass The root widget class. Get this from GetWidgets Info.RootWidgetClass. Pass null to use the inherited root from the parent class — required for blueprints with BindWidget properties on the parent.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Creation")
 	static UWidgetBlueprint* CreateWidgetBlueprint(
 		const FString& FolderPath,
 		const FString& AssetName,
@@ -194,7 +194,7 @@ public:
 	 * @param ParentWidget The panel widget to add to. Pass null to add to root, or to make this widget the root if the tree is empty.
 	 * @param ChildIndex Position in parent's child list (0 = first child). -1 (default) appends to end.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Creation")
 	static FUMGWidgetInfo AddWidget(
 		UWidgetBlueprint* WidgetBlueprint,
 		TSubclassOf<UWidget> WidgetClass,
@@ -203,7 +203,7 @@ public:
 		int32 ChildIndex = -1);
 
 	/** Sets content for a named slot. Returns full widget info including Slot pointer. */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Creation")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Creation")
 	static FUMGWidgetInfo SetNamedSlotContent(
 		UWidgetBlueprint* WidgetBlueprint,
 		UWidget* HostWidget,
@@ -220,19 +220,19 @@ public:
 	 * Use ObjectTools.list_properties on each returned Widget and Slot to get property names before calling set_properties.
 	 * @param WidgetBlueprint The widget blueprint asset (e.g. "/Game/UI/WBP_MyWidget"), excluding the "_C" suffix.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Query")
 	static FUMGWidgetTreeInfo GetWidgets(UWidgetBlueprint* WidgetBlueprint);
 
 	/** Returns named slot bindings (separate from tree hierarchy). */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Query")
 	static TArray<FUMGNamedSlotEntry> GetNamedSlots(UWidgetBlueprint* WidgetBlueprint);
 
 	/** Lists widget blueprints in a content folder. */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Query")
 	static TArray<FSoftObjectPath> ListWidgetBlueprints(const FString& FolderPath);
 
 	/** Lists available widget classes, optionally filtered by name substring. */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Query")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Query")
 	static TArray<FUMGWidgetClassEntry> ListWidgetClasses(const FString& Filter = TEXT(""));
 
 	// ---- Modification ----
@@ -241,23 +241,23 @@ public:
 	 * Moves a widget to a new parent panel at the specified position. Returns updated widget info with new Slot.
 	 * @param ChildIndex Position in new parent's child list (0 = first child). -1 (default) appends to end.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Modification")
 	static FUMGWidgetInfo MoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, UPanelWidget* NewParent, int32 ChildIndex = -1);
 
 	/** Removes a widget and its children from the tree. */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Modification")
 	static bool RemoveWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget);
 
 	/** Renames a widget. Returns updated widget info or empty on failure. */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Modification")
 	static FUMGWidgetInfo RenameWidget(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, FName NewName);
 
 	/** Sets the bIsVariable flag with GUID management. */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Modification")
 	static bool SetWidgetAsVariable(UWidgetBlueprint* WidgetBlueprint, UWidget* Widget, bool bIsVariable);
 
 	/** Reparents a widget blueprint to a new parent class. Returns the blueprint or nullptr. */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Modification")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Modification")
 	static UWidgetBlueprint* ReparentWidgetBlueprint(
 		UWidgetBlueprint* WidgetBlueprint,
 		TSubclassOf<UUserWidget> NewParentClass);
@@ -269,6 +269,6 @@ public:
 	 * Errors include missing BindWidget bindings, type mismatches, and graph errors.
 	 * Call after all widgets and properties are set. Save separately via AssetTools.save_asset.
 	 */
-	UFUNCTION(meta = (AICallable), Category = "UMG|Lifecycle")
+	UFUNCTION(BlueprintCallable, Category = "UMG|Lifecycle")
 	static bool CompileWidgetBlueprint(UWidgetBlueprint* WidgetBlueprint);
 };
