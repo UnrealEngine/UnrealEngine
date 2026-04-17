@@ -359,6 +359,15 @@ void FWaitingQueue::ConditionalStandby(FWaitEvent* Node)
 		CheckStandbyState(NewState);
 		if (StandbyState.compare_exchange_weak(LocalState, NewState))
 		{
+			// After pushing ourselves onto the standby stack, recheck shutdown.
+			// StartShutdown drains the stack then does a plain StandbyState = StackMask.
+			// If we pushed after the drain but before that store, nobody will trigger
+			// our event and StopWorkers will deadlock on Thread->Join().
+			if (bIsShuttingDown.load(std::memory_order_acquire))
+			{
+				Node->Event->Trigger();
+				return;
+			}
 			WAITINGQUEUE_EVENT_SCOPE(Standby);
 			EnterWait(Node);
 		}
@@ -389,6 +398,13 @@ bool FWaitingQueue::CommitStandby(FWaitEvent* Node, FOutOfWork& OutOfWork)
 		CheckStandbyState(NewState);
 		if (StandbyState.compare_exchange_strong(LocalState, NewState))
 		{
+			// Same shutdown race as ConditionalStandby — recheck after pushing onto the stack.
+			if (bIsShuttingDown.load(std::memory_order_acquire))
+			{
+				Node->Event->Trigger();
+				OutOfWork.Stop();
+				return true;
+			}
 			// fallthrough to the end of the function where we wait
 		}
 		else
