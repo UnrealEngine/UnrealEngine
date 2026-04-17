@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -31,7 +31,7 @@ struct FNewSandboxArgs
 		check(!MetaData.Name.IsEmpty());
 	}
 	
-	explicit FNewSandboxArgs(FFileSandboxCore_SandboxMetaData MetaData) : MetaData(MoveTemp(MetaData))
+	explicit FNewSandboxArgs(FFileSandboxCore_SandboxMetaData InMetaData) : MetaData(MoveTemp(InMetaData))
 	{
 		check(!MetaData.Name.IsEmpty());
 	}
