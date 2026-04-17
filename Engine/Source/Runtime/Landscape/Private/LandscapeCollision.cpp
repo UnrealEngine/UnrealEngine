@@ -558,7 +558,7 @@ void ULandscapeHeightfieldCollisionComponent::ApplyWorldOffset(const FVector& In
 	}
 }
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_EDITORONLY_DATA
+#if UE_ENABLE_DEBUG_DRAWING
 FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy()
 {
 	class FLandscapeHeightfieldCollisionComponentSceneProxy final : public FPrimitiveSceneProxy
@@ -827,11 +827,12 @@ FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy(
 			break;
 
 		case EHeightfieldSource::Editor:
+#if WITH_EDITOR
 			if (HeightfieldRef->EditorHeightfieldGeometry.IsValid())
 			{
 				LocalHeightfield = HeightfieldRef->EditorHeightfieldGeometry.GetReference();
 			}
-
+#endif // WITH_EDITOR
 			WireframeColor = FColor(157, 223, 149, 255);
 			break;
 
@@ -847,7 +848,7 @@ FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy(
 
 	return Proxy;
 }
-#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && WITH_EDITORONLY_DATA
+#endif // UE_ENABLE_DEBUG_DRAWING
 
 void ULandscapeHeightfieldCollisionComponent::CreateCollisionObject()
 {
