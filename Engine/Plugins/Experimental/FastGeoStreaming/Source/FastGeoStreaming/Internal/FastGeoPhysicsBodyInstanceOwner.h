@@ -7,6 +7,8 @@
 
 class FFastGeoPrimitiveComponent;
 class UFastGeoContainer;
+struct FHitResult;
+struct FOverlapResult;
 
 class FFastGeoPhysicsBodyInstanceOwner : public FChaosUserDefinedEntity, public IPhysicsBodyInstanceOwner
 {
@@ -16,6 +18,12 @@ public:
 
 	/** Returns the IPhysicsBodyInstanceOwner based on the provided FChaosUserDefinedEntity */
 	static IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwner(FChaosUserDefinedEntity* InUserDefinedEntity);
+
+	/** Returns the typed FFastGeoPhysicsBodyInstanceOwner from a hit result, or nullptr if the hit did not involve FastGeo geometry or the physics object/owner references are no longer valid. */
+	static FASTGEOSTREAMING_API const FFastGeoPhysicsBodyInstanceOwner* FromHitResult(const FHitResult& HitResult);
+
+	/** Returns the typed FFastGeoPhysicsBodyInstanceOwner from an overlap result, or nullptr if the overlap did not involve FastGeo geometry or the physics object/owner references are no longer valid. */
+	static FASTGEOSTREAMING_API const FFastGeoPhysicsBodyInstanceOwner* FromOverlapResult(const FOverlapResult& OverlapResult);
 
 	//~ Begin FChaosUserDefinedEntity interface
 	TWeakObjectPtr<UObject> GetOwnerObject() override;
@@ -49,7 +57,12 @@ public:
 	virtual const FWalkableSlopeOverride& GetWalkableSlopeOverride() const override;
 	//~ End IPhysicsBodyInstanceOwner interface
 
+	FFastGeoPrimitiveComponent* GetOwnerComponent() const { check(OwnerContainer.IsValid()); return OwnerComponent; }
+	UFastGeoContainer* GetOwnerContainer() const { check(OwnerContainer.IsValid()); return OwnerContainer.Get(); }
+
 private:
+	static const FFastGeoPhysicsBodyInstanceOwner* FromPhysicsObject(Chaos::FConstPhysicsObjectHandle PhysicsObject);
+
 	void Uninitialize();
 	void Initialize(FFastGeoPrimitiveComponent* InOwner);
 
