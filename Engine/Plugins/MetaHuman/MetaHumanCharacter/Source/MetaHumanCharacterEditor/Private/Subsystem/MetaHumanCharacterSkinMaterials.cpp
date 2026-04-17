@@ -227,7 +227,7 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadMate
 		.EyeLeft = GetMaterialByName(EyeLeftSlotName),
 		.EyeRight = GetMaterialByName(EyeRightSlotName),
 		.EyeShell = GetMaterialByName(EyeShellSlotName),
-		.LacrimalFluid = GetMaterialByName(SalivaSlotName),
+		.LacrimalFluid = GetMaterialByName(EyeEdgeSlotName),
 		.Teeth = GetMaterialByName(TeethSlotName),
 		.Eyelashes = GetMaterialByName(EyelashesSlotName),
 		.EyelashesHiLods = GetMaterialByName(EyelashesHiLodSlotName),
