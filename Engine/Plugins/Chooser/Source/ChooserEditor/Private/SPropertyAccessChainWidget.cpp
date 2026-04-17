@@ -163,7 +163,10 @@ void CreatePropertyAccessMenus(const FString& TypeFilter, FOnAddBinding OnAddBin
 		else if (const FContextObjectTypeStruct* StructType = ContextStruct.GetPtr<FContextObjectTypeStruct>())
 		{
 			Struct = StructType->Struct;
-			bAllowBindRoot = TypeFilter == "struct" || (Struct->GetPrefixCPP() + Struct->GetName()) == TypeFilter;
+			if (Struct)
+			{
+				bAllowBindRoot = TypeFilter == "struct" || (Struct->GetPrefixCPP() + Struct->GetName()) == TypeFilter;
+			}
 		}
 		else
 		{
