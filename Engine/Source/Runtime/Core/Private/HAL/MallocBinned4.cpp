@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/MallocBinned4.h"
+#include "AutoRTFM.h"
 #include "Templates/Function.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "Stats/Stats.h"
@@ -544,6 +545,8 @@ FORCEINLINE static bool MB4UseSmallAlloc(SIZE_T Size, uint32 Alignment)
 
 void* FMallocBinned4::Malloc(SIZE_T Size, uint32 Alignment)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	// Only allocate from the small pools if the size is small enough and the alignment isn't crazy large.
 	// With large alignments, we'll waste a lot of memory allocating an entire page, but such alignments are highly unlikely in practice.
 	bool bUseSmallPool = MB4UseSmallAlloc(Size, Alignment);
@@ -678,6 +681,8 @@ void* FMallocBinned4::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 
 void* FMallocBinned4::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	if (NewSize == 0)
 	{
 		FMallocBinned4::Free(Ptr);
@@ -776,6 +781,8 @@ void* FMallocBinned4::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 void FMallocBinned4::Free(void* Ptr)
 {
 	NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned4_FreeExternal);
+
+	AutoRTFM::UnreachableIfClosed();
 
 	const uint8 Entry = GetSmallBinEntry(Ptr);
 	if (Entry != UnregisteredBlock)

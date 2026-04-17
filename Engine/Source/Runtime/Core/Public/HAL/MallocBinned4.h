@@ -4,7 +4,6 @@
 
 #include "CoreTypes.h"
 #include "Async/UniqueLock.h"
-#include "AutoRTFM.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/CachedOSVeryLargePageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
@@ -261,13 +260,10 @@ public:
 	// FMalloc interface.
 	virtual bool IsInternallyThreadSafe() const override;
 
-	UE_AUTORTFM_NOAUTORTFM
 	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override;
 
-	UE_AUTORTFM_NOAUTORTFM
 	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override;
 
-	UE_AUTORTFM_NOAUTORTFM
 	virtual void Free(void* Ptr) override;
 
 	inline bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const

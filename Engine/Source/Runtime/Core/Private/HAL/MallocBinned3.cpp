@@ -596,6 +596,8 @@ bool FMallocBinned3::IsInternallyThreadSafe() const
 
 void* FMallocBinned3::Malloc(SIZE_T Size, uint32 Alignment)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	// Fast path: Allocate from the small pools if the size is small enough and the alignment <= binned3 min alignment.
 	//            Larger alignments can waste a lot of memory allocating an entire page, so some smaller alignments are 
 	//			  handled in the fallback path if less than a predefined max small pool alignment. 
@@ -836,6 +838,8 @@ void* FMallocBinned3::MallocNoTLS(SIZE_T Size, uint32 Alignment)
 
 void* FMallocBinned3::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	const uint64 PoolIndex = PoolIndexFromPtr(Ptr);
 	if (NewSize == 0)
 	{
@@ -909,6 +913,8 @@ void* FMallocBinned3::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 
 void FMallocBinned3::FreeExternal(void* Ptr, uint64 PoolIndex)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned3_FreeExternal);
 
 	if (PoolIndex < UE_MB3_SMALL_POOL_COUNT)

@@ -5,7 +5,6 @@
 #include "CoreTypes.h"
 
 #if PLATFORM_HAS_FPlatformVirtualMemoryBlock
-#include "AutoRTFM.h"
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -234,15 +233,12 @@ public:
 	// FMalloc interface.
 	virtual bool IsInternallyThreadSafe() const override;
 
-	UE_AUTORTFM_NOAUTORTFM
 	virtual void* Malloc(SIZE_T Size, uint32 Alignment) override;
 
 	void* MallocNoTLS(SIZE_T Size, uint32 Alignment);
 
-	UE_AUTORTFM_NOAUTORTFM
 	virtual void* Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment) override;
 
-	UE_AUTORTFM_NOAUTORTFM
 	FORCEINLINE virtual void Free(void* Ptr) override
 	{
 		FreeExternal(Ptr, PoolIndexFromPtr(Ptr));

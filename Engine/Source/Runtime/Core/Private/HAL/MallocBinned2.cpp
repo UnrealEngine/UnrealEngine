@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HAL/MallocBinned2.h"
+#include "AutoRTFM.h"
 #include "Logging/LogVerbosity.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/Function.h"
@@ -569,6 +570,8 @@ FORCEINLINE static bool UseSmallAlloc(SIZE_T Size, uint32 Alignment)
 
 void* FMallocBinned2::Malloc(SIZE_T Size, uint32 Alignment)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	// Only allocate from the small pools if the size is small enough and the alignment isn't crazy large.
 	// With large alignments, we'll waste a lot of memory allocating an entire page, but such alignments are highly unlikely in practice.
 	bool bUseSmallPool = UseSmallAlloc(Size, Alignment);
@@ -763,6 +766,8 @@ void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 
 void* FMallocBinned2::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	if (NewSize == 0)
 	{
 		FMallocBinned2::Free(Ptr);
@@ -861,6 +866,8 @@ void* FMallocBinned2::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 void FMallocBinned2::Free(void* Ptr)
 {
 	NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned2_FreeExternal);
+
+	AutoRTFM::UnreachableIfClosed();
 
 	if (!IsOSAllocation(Ptr))
 	{
