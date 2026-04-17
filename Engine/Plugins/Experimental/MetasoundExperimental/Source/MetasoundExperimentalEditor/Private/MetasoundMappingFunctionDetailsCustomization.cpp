@@ -16,7 +16,7 @@
 #define LOCTEXT_NAMESPACE "MetasoundExperimentalEditor"
 
 FMappingFunctionNodeConfigurationCustomization::FMappingFunctionNodeConfigurationCustomization(TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
-	: Metasound::Editor::FMetaSoundNodeConfigurationDataDetails(InStructProperty, InNode)
+	: Metasound::Editor::FMetaSoundNodeConfigurationCustomization(InStructProperty, InNode)
 {
 	if (InStructProperty && InStructProperty->IsValidHandle())
 	{
@@ -281,7 +281,7 @@ void FMappingFunctionNodeConfigurationCustomization::OnChildRowAdded(IDetailProp
 	ChildHandle->SetOnPropertyValueChangedWithData(OnValueChangedDelegate);
 
 	// Add base class on value changed
-	Metasound::Editor::FMetaSoundNodeConfigurationDataDetails::OnChildRowAdded(ChildRow);
+	Metasound::Editor::FMetaSoundNodeConfigurationCustomization::OnChildRowAdded(ChildRow);
 
 	// Make sure we update the mapping function data since we added some default keys
 	UpdateMappingFunctionData();

@@ -20,7 +20,7 @@ namespace MetasoundExampleNodeDetailsCustomizationPrivate
 }
 
 FExampleWidgetNodeConfigurationCustomization::FExampleWidgetNodeConfigurationCustomization(TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
-	: Metasound::Editor::FMetaSoundNodeConfigurationDataDetails(InStructProperty, InNode)
+	: Metasound::Editor::FMetaSoundNodeConfigurationCustomization(InStructProperty, InNode)
 {
 	if (InStructProperty && InStructProperty->IsValidHandle())
 	{
@@ -81,7 +81,7 @@ void FExampleWidgetNodeConfigurationCustomization::OnChildRowAdded(IDetailProper
 	ChildHandle->SetOnPropertyValueChangedWithData(OnValueChangedDelegate);
 
 	// Add base class on value changed
-	Metasound::Editor::FMetaSoundNodeConfigurationDataDetails::OnChildRowAdded(ChildRow);
+	Metasound::Editor::FMetaSoundNodeConfigurationCustomization::OnChildRowAdded(ChildRow);
 }
 
 void FExampleWidgetNodeConfigurationCustomization::OnChildPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent)

@@ -94,10 +94,10 @@ namespace Metasound
 				TConstArrayView<VertexType> ClassVertices;
 
 				const FVariantSchema* VariantSchema = nullptr;
-				TConstArrayView<FVariantConfiguration> VariantConfigs;
+				const TMap<FName, FName>* VariantSelectionsMap = nullptr;
 
 				const FSubInterfaceSchema* SubInterfaceSchema = nullptr;
-				TConstArrayView<FSubInterfaceConfiguration> SubInterfaceConfigs;
+				const TMap<FName, uint32>* SubInterfaceCountsMap = nullptr;
 			};
 
 			/** In order to create the vertex interface, the subinterface and variant
@@ -134,15 +134,16 @@ namespace Metasound
 
 				// If there are variants, initialize variants before expanding
 				// subinterfaces instances.
-				if (InBuildParams.VariantSchema)
+				if (InBuildParams.VariantSchema && InBuildParams.VariantSelectionsMap)
 				{
-					ApplyVariantConfigurations(InBuildParams.VertexDirection, *InBuildParams.VariantSchema, InBuildParams.VariantConfigs);
+					ApplyVariantConfigurations(InBuildParams.VertexDirection, *InBuildParams.VariantSchema, *InBuildParams.VariantSelectionsMap);
 				}
 
-				// Build sub interfaces 
+				// Build sub interfaces
 				if (InBuildParams.SubInterfaceSchema)
 				{
-					BuildSubInterfaces(*InBuildParams.SubInterfaceSchema, InBuildParams.SubInterfaceConfigs);
+					
+					BuildSubInterfaces(*InBuildParams.SubInterfaceSchema, InBuildParams.SubInterfaceCountsMap);
 				}
 			}
 
@@ -176,32 +177,25 @@ namespace Metasound
 				}
 			}
 
-			void ApplyVariantConfigurations(EVertexDirection InVertexDirection, const FVariantSchema& InVariantSchema, TConstArrayView<FVariantConfiguration> InVariantConfigs)
+			void ApplyVariantConfigurations(EVertexDirection InVertexDirection, const FVariantSchema& InVariantSchema, const TMap<FName, FName>& InVariantSelections)
 			{
-				for (const FVariantConfiguration& VariantConfig : InVariantConfigs)
+				for (int32 VariantIndex = 0; VariantIndex < InVariantSchema.Variants.Num(); VariantIndex++)
 				{
-					auto HasSameVariantName = [&VariantConfig](const FVariantDescription& InVariant)
-					{ 
-						return InVariant.VariantName == VariantConfig.VariantName; 
-					};
+					const FVariantDescription& VariantDescription = InVariantSchema.Variants[VariantIndex];
 
-					// Find the index of variant. The index can be used to filter
-					// the values in VertexKeyToVariantIndex in order to find the 
-					// actual vertices which are variants. 
-					const int32 VariantIndex = InVariantSchema.Variants.IndexOfByPredicate(HasSameVariantName);
-					if (INDEX_NONE == VariantIndex)
+					const FName* SelectedDataType = InVariantSelections.Find(VariantDescription.VariantName);
+					if (!SelectedDataType)
 					{
-						UE_LOGF(LogMetaSound, Error, "Failed to find variant description in class interface for variant configuration %ls", *VariantConfig.VariantName.ToString());
+						// No selection provided for this variant — leave unresolved.
 						continue;
 					}
 
 					// Make sure the configured data type is actually part of the
 					// supported set of datatypes
-					const FVariantDescription& VariantDescription = InVariantSchema.Variants[VariantIndex];
-					const int32 DataTypeIndex = VariantDescription.DataTypes.IndexOfByKey(VariantConfig.DataType);
+					const int32 DataTypeIndex = VariantDescription.DataTypes.IndexOfByKey(*SelectedDataType);
 					if (INDEX_NONE == DataTypeIndex)
 					{
-						UE_LOGF(LogMetaSound, Error, "Cannot configure variant %ls with data type %ls because it is not a supported data type of the variant", *VariantConfig.VariantName.ToString(), *VariantConfig.DataType.ToString());
+						UE_LOGF(LogMetaSound, Error, "Cannot configure variant %ls with data type %ls because it is not a supported data type of the variant", *VariantDescription.VariantName.ToString(), *SelectedDataType->ToString());
 						continue;
 					}
 
@@ -215,27 +209,27 @@ namespace Metasound
 							{
 								auto HasSameVertexName = [&VertexKeyIndexPair](const VertexType& InVertex)
 								{
-									return InVertex.VertexName == VertexKeyIndexPair.Key.Name; 
+									return InVertex.VertexName == VertexKeyIndexPair.Key.Name;
 								};
 								VertexType* Vertex = Vertices.FindByPredicate(HasSameVertexName);
 
 								if (nullptr == Vertex)
 								{
-									// Vertices in the VariantSchema should always exist by now. 
-									UE_LOGF(LogMetaSound, Error, "Failed to find vertex %ls when configuring variant %ls", *VertexKeyIndexPair.Key.Name.ToString(), *VariantConfig.VariantName.ToString());
+									// Vertices in the VariantSchema should always exist by now.
+									UE_LOGF(LogMetaSound, Error, "Failed to find vertex %ls when configuring variant %ls", *VertexKeyIndexPair.Key.Name.ToString(), *VariantDescription.VariantName.ToString());
 									continue;
 								}
 								else if (Vertex->DataTypeName != GVariantDataTypeName)
 								{
-									// We shouldn't be configuration a variant vertex twice. 
-									UE_LOGF(LogMetaSound, Error, "While attempting to configure variant vertex %ls, the vertex is already configured to datatype %ls when configuring variant %ls", *Vertex->VertexName.ToString(), *Vertex->DataTypeName.ToString(), *VariantConfig.VariantName.ToString());
+									// We shouldn't be configuration a variant vertex twice.
+									UE_LOGF(LogMetaSound, Error, "While attempting to configure variant vertex %ls, the vertex is already configured to datatype %ls when configuring variant %ls", *Vertex->VertexName.ToString(), *Vertex->DataTypeName.ToString(), *VariantDescription.VariantName.ToString());
 									continue;
 								}
 
 								// Set the configured data type.
-								Vertex->DataTypeName = VariantConfig.DataType;
+								Vertex->DataTypeName = *SelectedDataType;
 
-								// Input vertices need to also have their default 
+								// Input vertices need to also have their default
 								// literals updated along with the data type.
 								if constexpr (std::is_base_of_v<FInputDataVertex, VertexType>)
 								{
@@ -254,7 +248,7 @@ namespace Metasound
 				}
 			}
 
-			void BuildSubInterfaces(const FSubInterfaceSchema& InSubInterfaceSchema, TConstArrayView<FSubInterfaceConfiguration> InSubInterfaceConfigs)
+			void BuildSubInterfaces(const FSubInterfaceSchema& InSubInterfaceSchema, const TMap<FName, uint32>* InSubInterfaceCounts)
 			{
 				if (SubInterfaces.Num() == 0)
 				{
@@ -267,25 +261,21 @@ namespace Metasound
 
 					// Find the description associated with the layout
 					const FSubInterfaceDescription* Description = Algo::FindBy(
-							InSubInterfaceSchema.SubInterfaces, 
-							Layout.SubInterfaceName, 
+							InSubInterfaceSchema.SubInterfaces,
+							Layout.SubInterfaceName,
 							[](const FSubInterfaceDescription& InDesc) { return InDesc.SubInterfaceName; });
 
 					if (ensureMsgf(Description, TEXT("Missing sub interface description %s"), *Layout.SubInterfaceName.ToString()))
 					{
-						// Determine number of sub interface instances. 
+						// Determine number of sub interface instances.
 						uint32 Num = Description->NumDefault;
 
-						const FSubInterfaceConfiguration* Config = Algo::FindBy(
-								InSubInterfaceConfigs, 
-								Layout.SubInterfaceName, 
-								[](const FSubInterfaceConfiguration& InConfig) { return InConfig.SubInterfaceName; });
-
-						// It's not required to have a configuration because the
-						// sub interface description provides NumDefault.
-						if (Config)
+						if (InSubInterfaceCounts)
 						{
-							Num = FMath::Clamp(Config->Num, Description->Min, Description->Max);
+							if (const uint32* ConfiguredNum = InSubInterfaceCounts->Find(Layout.SubInterfaceName))
+							{
+								Num = FMath::Clamp(*ConfiguredNum, Description->Min, Description->Max);
+							}
 						}
 
 						// Construct sub interface instances
@@ -888,7 +878,41 @@ namespace Metasound
 
 	FClassInterface::operator FVertexInterface() const
 	{
-		return CreateVertexInterface({}, {});
+		return CreateVertexInterface();
+	}
+
+	FVertexInterface FClassInterface::CreateVertexInterface() const
+	{
+		using namespace VertexPrivate;
+
+		FVertexInterface Interface{
+			FInputVertexInterface{},
+			FOutputVertexInterface{},
+			FEnvironmentVertexInterface{EnvironmentVariables}};
+
+		{
+			FInputInterfaceConfigurationBuilder::FBuildParams Params
+			{
+				.VertexDirection = EVertexDirection::Input,
+				.ClassVertices  = Inputs,
+				.VariantSchema = VariantSchema.Get(),
+				.SubInterfaceSchema = SubInterfaceSchema.Get(),
+			};
+			FInputInterfaceConfigurationBuilder(Interface.GetInputInterface()).Build(Params);
+		}
+
+		{
+			FOutputInterfaceConfigurationBuilder::FBuildParams Params
+			{
+				.VertexDirection = EVertexDirection::Output,
+				.ClassVertices = Outputs,
+				.VariantSchema = VariantSchema.Get(),
+				.SubInterfaceSchema = SubInterfaceSchema.Get(),
+			};
+			FOutputInterfaceConfigurationBuilder(Interface.GetOutputInterface()).Build(Params);
+		}
+
+		return Interface;
 	}
 
 	FClassInterface::FClassInterface(const VertexPrivate::FClassInterfaceData& InClassInterfaceData)
@@ -912,7 +936,7 @@ namespace Metasound
 		}
 	}
 
-	FVertexInterface FClassInterface::CreateVertexInterface(TConstArrayView<FSubInterfaceConfiguration> InSubInterfaceConfigurations, TConstArrayView<FVariantConfiguration> InVariantConfigurations) const
+	FVertexInterface FClassInterface::CreateVertexInterface(const TMap<FName, uint32>& InSubInterfaceCounts, const TMap<FName, FName>& InVariantSelections) const
 	{
 		using namespace VertexPrivate;
 
@@ -922,15 +946,15 @@ namespace Metasound
 			FEnvironmentVertexInterface{EnvironmentVariables}};
 
 		{
-			// Build the inputs 
+			// Build the inputs
 			FInputInterfaceConfigurationBuilder::FBuildParams Params
 			{
 				.VertexDirection = EVertexDirection::Input,
 				.ClassVertices  = Inputs,
 				.VariantSchema = VariantSchema.Get(),
-				.VariantConfigs = InVariantConfigurations,
+				.VariantSelectionsMap = &InVariantSelections,
 				.SubInterfaceSchema = SubInterfaceSchema.Get(),
-				.SubInterfaceConfigs = InSubInterfaceConfigurations
+				.SubInterfaceCountsMap = &InSubInterfaceCounts
 			};
 
 			// Build the interface in-place
@@ -938,15 +962,15 @@ namespace Metasound
 		}
 
 		{
-			// Build the outputs 
+			// Build the outputs
 			FOutputInterfaceConfigurationBuilder::FBuildParams Params
 			{
 				.VertexDirection = EVertexDirection::Output,
-				.ClassVertices=Outputs,
+				.ClassVertices = Outputs,
 				.VariantSchema = VariantSchema.Get(),
-				.VariantConfigs = InVariantConfigurations,
+				.VariantSelectionsMap = &InVariantSelections,
 				.SubInterfaceSchema = SubInterfaceSchema.Get(),
-				.SubInterfaceConfigs = InSubInterfaceConfigurations
+				.SubInterfaceCountsMap = &InSubInterfaceCounts
 			};
 
 			// Build the interface in-place

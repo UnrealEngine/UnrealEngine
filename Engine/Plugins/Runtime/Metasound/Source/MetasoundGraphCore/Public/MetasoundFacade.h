@@ -144,7 +144,7 @@ namespace Metasound
 
 	private:
 		FORCENOINLINE FNodeFacade(const FVertexName& InInstanceName, const FGuid& InInstanceID, const FNodeClassMetadata& InNodeInfo, FFactory::FCreateOperatorFunction InCreate)
-		: FBasicNode(FNodeData(InInstanceName, InInstanceID, InNodeInfo.DefaultInterface.CreateVertexInterface({}, {})), MakeShared<FNodeClassMetadata>(InNodeInfo))
+		: FBasicNode(FNodeData(InInstanceName, InInstanceID, InNodeInfo.DefaultInterface.CreateVertexInterface()), MakeShared<FNodeClassMetadata>(InNodeInfo))
 		, Factory(MakeShared<FFactory, ESPMode::ThreadSafe>(InCreate))
 		{
 		}

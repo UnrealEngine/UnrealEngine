@@ -305,34 +305,28 @@ namespace Metasound::Frontend
 			check(ClassInterface.ContainsSubInterfaces() || ClassInterface.ContainsVariants());
 
 			// Extract configuration from the node's FMetaSoundDynamicInterfaceNodeConfiguration
-			TArray<FSubInterfaceConfiguration> SubConfigs;
-			TArray<FVariantConfiguration> VarConfigs;
+			TMap<FName, uint32> SubInterfaceCounts;
+			TMap<FName, FName> VariantSelections;
 
 			if (InNode.Configuration.IsValid())
 			{
 				if (const FMetaSoundDynamicInterfaceNodeConfiguration* BaseConfig = InNode.Configuration.GetPtr<FMetaSoundDynamicInterfaceNodeConfiguration>())
 				{
-					for (const auto& Pair : BaseConfig->SubInterfaceCounts)
-					{
-						SubConfigs.Add({ Pair.Key, Pair.Value });
-					}
-					for (const auto& Pair : BaseConfig->VariantSelections)
-					{
-						VarConfigs.Add({ Pair.Key, Pair.Value });
-					}
+					SubInterfaceCounts = BaseConfig->SubInterfaceCounts;
+					VariantSelections = BaseConfig->VariantSelections;
 				}
 			}
 
 			// If no sub-interface configuration is provided, use defaults from the class interface
-			if (SubConfigs.IsEmpty() && ClassInterface.ContainsSubInterfaces())
+			if (SubInterfaceCounts.IsEmpty() && ClassInterface.ContainsSubInterfaces())
 			{
 				for (const FSubInterfaceDescription& Desc : ClassInterface.GetSubInterfaceDescriptions())
 				{
-					SubConfigs.Add({ Desc.SubInterfaceName, Desc.NumDefault });
+					SubInterfaceCounts.Add(Desc.SubInterfaceName, Desc.NumDefault);
 				}
 			}
 
-			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(SubConfigs, VarConfigs);
+			FVertexInterface VertexInterface = ClassInterface.CreateVertexInterface(SubInterfaceCounts, VariantSelections);
 
 			VertexInterface.GetEnvironmentInterface() = CreateEnvironmentVertexInterface(InNode.Interface);
 

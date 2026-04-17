@@ -1167,7 +1167,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								// User custom registered details
 								(*CreateDetailsFunc)(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node)) :
 								// Default details
-								MakeShared<FMetaSoundNodeConfigurationDataDetails>(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node));
+								MakeShared<FMetaSoundNodeConfigurationCustomization>(ConfigurationHandle, TWeakObjectPtr<UMetasoundEditorGraphNode>(Node));
 
 							InDetailLayout.EditCategory("General").AddCustomBuilder(DataDetailsBuilder);
 						}

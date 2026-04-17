@@ -3,7 +3,7 @@
 
 #include "MetasoundNodeConfigurationCustomization.h"
 
-class FGranularNodeConfigurationCustomization : public Metasound::Editor::FMetaSoundNodeConfigurationDataDetails
+class FGranularNodeConfigurationCustomization : public Metasound::Editor::FMetaSoundNodeConfigurationCustomization
 {
 public:
 	FGranularNodeConfigurationCustomization(TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode);

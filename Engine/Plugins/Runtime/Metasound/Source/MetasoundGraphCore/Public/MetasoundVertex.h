@@ -26,12 +26,6 @@ namespace Metasound
 		TArray<FName> DataTypes; //< Array of supported data types.
 	};
 
-	/** Configures a variant to be a specific data type. */
-	struct FVariantConfiguration
-	{
-		FName VariantName;
-		FName DataType; 
-	};
 
 	namespace VertexPrivate
 	{
@@ -847,13 +841,6 @@ namespace Metasound
 		uint32 NumDefault; 	//< Default number of instances of the sub interface if desired num is unspecified. 
 	};
 
-	/** A sub interface configuration is used to create a FVertexInterface from 
-	 * a FClassInterface. */
-	struct FSubInterfaceConfiguration
-	{
-		FName SubInterfaceName;
-		uint32 Num;
-	};
 
 
 	/** The data type name used for a variant vertex which has not been given
@@ -1189,8 +1176,11 @@ namespace Metasound
 		UE_INTERNAL
 		UE_API FClassInterface(const VertexPrivate::FClassInterfaceData& InClassInterfaceData);
 
+		/** Create a FVertexInterface with default configuration (no sub-interface or variant overrides). */
+		UE_API FVertexInterface CreateVertexInterface() const;
+
 		/** Create a FVertexInterface with the given configuration. */
-		UE_API FVertexInterface CreateVertexInterface(TConstArrayView<FSubInterfaceConfiguration> InSubInterfaceConfigurations, TConstArrayView<FVariantConfiguration> InVariantConfigurations) const;
+		UE_API FVertexInterface CreateVertexInterface(const TMap<FName, uint32>& InSubInterfaceCounts, const TMap<FName, FName>& InVariantSelections) const;
 
 		/** Return any sub interfaces on this class interface. */
 		UE_API TConstArrayView<FSubInterfaceDescription> GetSubInterfaceDescriptions() const;

@@ -92,8 +92,6 @@ DEFINE_LOG_CATEGORY(LogMetasoundEditor);
 
 namespace Metasound::Editor
 {
-	const FName IMetasoundEditorModule::ModuleName = "MetaSoundEditor";
-
 	EAssetPrimeStatus IMetasoundEditorModule::GetAssetRegistryPrimeStatus() const
 	{
 		return EAssetPrimeStatus::NotRequested;

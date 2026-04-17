@@ -1179,7 +1179,7 @@ namespace Metasound
 			return { };
 		}
 
-		const FName FEditor::EditorName = IMetasoundEditorModule::ModuleName;
+		const FLazyName FEditor::EditorName = IMetasoundEditorModule::ModuleName;
 
 		FEditor::FEditor()
 		: GraphConnectionManager(MakeUnique<FGraphConnectionManager>())
