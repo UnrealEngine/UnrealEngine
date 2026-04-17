@@ -340,14 +340,14 @@ int32 FMassDebuggerArchetypeData::GetTotalBitsUsedCount() const
 }
 
 //----------------------------------------------------------------------//
-// FMassDebuggerFragmentData
+// FMassDebuggerElementData
 //----------------------------------------------------------------------//
-FMassDebuggerFragmentData::FMassDebuggerFragmentData(TNotNull<const UScriptStruct*> InFragment)
-	: Fragment(InFragment)
+FMassDebuggerElementData::FMassDebuggerElementData(TNotNull<const UScriptStruct*> InElement)
+	: Type(InElement)
 {
-	if (Fragment.IsValid())
+	if (Type.IsValid())
 	{
-		Name = Fragment.Pin()->GetDisplayNameText();
+		Name = Type.Pin()->GetDisplayNameText();
 	}
 	else
 	{
@@ -440,8 +440,6 @@ FMassDebuggerModel::FMassDebuggerModel()
 #endif // WITH_MASSENTITY_DEBUG
 }
 
-// disabling to avoid reporting CachedProcessors deprecation
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FMassDebuggerModel::~FMassDebuggerModel()
 {
 #if WITH_MASSENTITY_DEBUG
@@ -451,7 +449,6 @@ FMassDebuggerModel::~FMassDebuggerModel()
 	}
 #endif // WITH_MASSENTITY_DEBUG
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FMassDebuggerModel::SetEnvironment(const TSharedPtr<FMassDebuggerEnvironment>& Item)
 {
@@ -482,7 +479,7 @@ void FMassDebuggerModel::RefreshAll()
 		TArray<TNotNull<const UMassCompositeProcessor*>> CompositeProcessors;
 		CacheProcessorsData(TransientArchetypesMap, CompositeProcessors);
 		CacheProcessingGraphs(CompositeProcessors);
-		CacheFragmentData();
+		CacheElementData();
 		CacheTagData();
 		ClearArchetypeSelection();
 
@@ -663,9 +660,9 @@ void FMassDebuggerModel::CacheProcessingGraphs(TConstArrayView<TNotNull<const UM
 	}
 }
 
-void FMassDebuggerModel::CacheFragmentData(
-	TArray<TSharedPtr<FMassDebuggerFragmentData>>& OutData,
-	const TConstArrayView<TWeakObjectPtr<const UScriptStruct>>& FragmentTypes,
+void FMassDebuggerModel::CacheElementData(
+	TArray<TSharedPtr<FMassDebuggerElementData>>& OutData,
+	const TConstArrayView<TWeakObjectPtr<const UScriptStruct>>& ElementTypes,
 	bool bAppend
 )
 {
@@ -675,88 +672,114 @@ void FMassDebuggerModel::CacheFragmentData(
 	}
 
 #if WITH_MASSENTITY_DEBUG
-	TMap<const UScriptStruct*, TSharedPtr<FMassDebuggerFragmentData>> TempFragmentDataMap;
+	TMap<const UScriptStruct*, TSharedPtr<FMassDebuggerElementData>> TempElementDataMap;
 
-	for (const TWeakObjectPtr<const UScriptStruct>& WeakStruct : FragmentTypes)
+	for (const TWeakObjectPtr<const UScriptStruct>& WeakStruct : ElementTypes)
 	{
 		if (WeakStruct.IsValid())
 		{
-			TempFragmentDataMap.Add(WeakStruct.Get(), MakeShared<FMassDebuggerFragmentData>(WeakStruct.Get()));
+			TempElementDataMap.Add(WeakStruct.Get(), MakeShared<FMassDebuggerElementData>(WeakStruct.Get()));
 		}
 	}
 
 	if (IsCurrentEnvironmentValid())
 	{
 		const FMassEntityManager& EntityManager = *Environment->GetEntityManager();
-		EntityManager.ForEachArchetype(0, TNumericLimits<int32>::Max(), [this, &TempFragmentDataMap](const FMassEntityManager& EntityManager, const FMassArchetypeHandle& ArchetypeHandle)
+		EntityManager.ForEachArchetype(0, TNumericLimits<int32>::Max(), [this, &TempElementDataMap](const FMassEntityManager& EntityManager, const FMassArchetypeHandle& ArchetypeHandle)
 		{
 			const int32 NumEntitiesInArchetype = EntityManager.DebugGetArchetypeEntitiesCount(ArchetypeHandle);
 
-			EntityManager.ForEachArchetypeFragmentType(ArchetypeHandle, [this, &TempFragmentDataMap, &ArchetypeHandle, NumEntitiesInArchetype](const UScriptStruct* FragmentStruct)
+			// ForEachArchetypeElementType iterates the full composition bitset (fragments, tags,
+			// chunk fragments, shared fragments, const shared fragments), unlike ForEachArchetypeFragmentType
+			// which only walks FragmentConfigs and skips the others.
+			EntityManager.ForEachArchetypeElementType(ArchetypeHandle, [this, &TempElementDataMap, &ArchetypeHandle, NumEntitiesInArchetype](const UScriptStruct* ElementStruct) -> bool
 			{
-				if (FragmentStruct)
+				if (ElementStruct)
 				{
-					TSharedPtr<FMassDebuggerFragmentData>* FragmentEntry = TempFragmentDataMap.Find(FragmentStruct);
+					TSharedPtr<FMassDebuggerElementData>* Entry = TempElementDataMap.Find(ElementStruct);
 
-					if (FragmentEntry && (*FragmentEntry))
+					if (Entry && (*Entry))
 					{
-						(*FragmentEntry)->Archetypes.AddUnique(ArchetypeHandle);
-						(*FragmentEntry)->NumEntities += NumEntitiesInArchetype;
+						(*Entry)->Archetypes.AddUnique(ArchetypeHandle);
+						(*Entry)->NumEntities += NumEntitiesInArchetype;
 					}
 				}
+				return true;
 			});
 		});
 	}
 
-	OutData.Reserve(TempFragmentDataMap.Num());
-	for (auto const& [FragmentStruct, FragmentData] : TempFragmentDataMap)
+	OutData.Reserve(TempElementDataMap.Num());
+	for (auto const& [Type, ElementData] : TempElementDataMap)
 	{
-		OutData.Add(FragmentData);
+		OutData.Add(ElementData);
 	}
 
 	if (IsCurrentEnvironmentValid())
 	{
-		TWeakPtr<const FMassEntityManager> EntityManager = Environment->GetEntityManager().ToWeakPtr();
-		for (TSharedPtr<FMassDebuggerFragmentData>& FragmentData : OutData)
+		const TWeakPtr<const FMassEntityManager> EntityManager = Environment->GetEntityManager().ToWeakPtr();
+		for (const TSharedPtr<FMassDebuggerElementData>& ElementData : OutData)
 		{
-			FragmentData->EntityManager = EntityManager;
+			ElementData->EntityManager = EntityManager;
 		}
 	}
 
-	static auto SortPredicate = [](const TSharedPtr<FMassDebuggerFragmentData>& A, const TSharedPtr<FMassDebuggerFragmentData>& B)
-	{
-		return A->Name.CompareTo(B->Name) <= 0;
-	};
-	OutData.Sort(SortPredicate);
+	// Sorting is deferred to the caller (CacheElementData) which re-sorts after disambiguation.
 #endif
 }
 
-void FMassDebuggerModel::CacheFragmentData()
+void FMassDebuggerModel::CacheElementData()
 {
 #if WITH_MASSENTITY_DEBUG
-	CacheFragmentData(CachedFragmentData, FMassFragmentBitSet::DebugGetAllStructTypes(), false);
-	CacheFragmentData(CachedFragmentData, FMassChunkFragmentBitSet::DebugGetAllStructTypes(), true);
-	CacheFragmentData(CachedFragmentData, FMassSharedFragmentBitSet::DebugGetAllStructTypes(), true);
-	CacheFragmentData(CachedFragmentData, FMassConstSharedFragmentBitSet::DebugGetAllStructTypes(), true);
-	FragmentNames.Reset();
-	FragmentMap.Reset();
+	// One call is sufficient — all Mass bitset types share FElementBitSetBase's StructTracker.
+	CacheElementData(CachedElementData, FMassElementBitSet::DebugGetAllStructTypes(), false);
 
-	for (TSharedPtr<FMassDebuggerFragmentData>& Fragment : CachedFragmentData)
+	// Disambiguate entries whose GetDisplayNameText() collides, then re-sort.
+	// Must happen before building ElementMap so keys match TriggerName values from the dropdowns.
 	{
-		FragmentNames.Add(MakeShared<FString>(Fragment->Name.ToString()));
-		FragmentMap.Add(Fragment->Name.ToString(), Fragment);
+		TMap<FString, int32> NameCounts;
+		for (const TSharedPtr<FMassDebuggerElementData>& ElementData : CachedElementData)
+		{
+			NameCounts.FindOrAdd(ElementData->Name.ToString())++;
+		}
+		for (const TSharedPtr<FMassDebuggerElementData>& ElementData : CachedElementData)
+		{
+			const UScriptStruct* Struct = ElementData->Type.Get();
+			if (Struct && NameCounts.FindRef(ElementData->Name.ToString()) > 1)
+			{
+				ElementData->Name = FText::FromString(FString::Printf(TEXT("%s (%s)"), *ElementData->Name.ToString(), *Struct->GetName()));
+			}
+		}
+		// Re-sort after names have changed so the dropdown remains alphabetical.
+		CachedElementData.Sort([](const TSharedPtr<FMassDebuggerElementData>& A, const TSharedPtr<FMassDebuggerElementData>& B)
+		{
+			return A->Name.CompareTo(B->Name) < 0;
+		});
+	}
+
+	FragmentNames.Reset();
+	ElementMap.Reset();
+
+	for (TSharedPtr<FMassDebuggerElementData>& ElementData : CachedElementData)
+	{
+		const FString Name = ElementData->Name.ToString();
+		ElementMap.Add(Name, ElementData);
+		if (!UE::Mass::IsA<FMassTag>(ElementData->Type.Get()))
+		{
+			FragmentNames.Add(MakeShared<FString>(Name));
+		}
 	}
 #endif
 }
 
-TSharedPtr<FMassDebuggerFragmentData> FMassDebuggerModel::FindFragmentData(const UScriptStruct* FragmentType)
+TSharedPtr<FMassDebuggerElementData> FMassDebuggerModel::FindElementData(const UScriptStruct* ElementType)
 {
 #if WITH_MASSENTITY_DEBUG
-	for (TSharedPtr<FMassDebuggerFragmentData>& FragmentDataPtr : CachedFragmentData)
+	for (TSharedPtr<FMassDebuggerElementData>& ElementData : CachedElementData)
 	{
-		if (FragmentDataPtr->Fragment.Get() == FragmentType)
+		if (ElementData->Type.Get() == ElementType)
 		{
-			return FragmentDataPtr;
+			return ElementData;
 		}
 	}
 #endif
@@ -766,14 +789,15 @@ TSharedPtr<FMassDebuggerFragmentData> FMassDebuggerModel::FindFragmentData(const
 void FMassDebuggerModel::CacheTagData()
 {
 #if WITH_MASSENTITY_DEBUG
-	CacheFragmentData(CachedTagData, FMassTagBitSet::DebugGetAllStructTypes(), false);
 	TagNames.Reset();
-	TagMap.Reset();
 
-	for (TSharedPtr<FMassDebuggerFragmentData>& Tag : CachedTagData)
+	// Derived from CachedElementData so names are disambiguated and match ElementMap keys.
+	for (TSharedPtr<FMassDebuggerElementData>& ElementData : CachedElementData)
 	{
-		TagNames.Add(MakeShared<FString>(Tag->Name.ToString()));
-		TagMap.Add(Tag->Name.ToString(), Tag);
+		if (UE::Mass::IsA<FMassTag>(ElementData->Type.Get()))
+		{
+			TagNames.Add(MakeShared<FString>(ElementData->Name.ToString()));
+		}
 	}
 #endif
 }
@@ -971,11 +995,35 @@ void FMassDebuggerBreakpointData::ReconcileDataFromNames(FMassDebuggerModel& Mod
 	case UE::Mass::Debug::FBreakpoint::ETriggerType::TagAdd:
 	case UE::Mass::Debug::FBreakpoint::ETriggerType::TagRemove:
 	{
-		if (TWeakPtr<FMassDebuggerFragmentData>* Found = Model.FragmentMap.Find(TriggerName))
+		TWeakPtr<FMassDebuggerElementData>* Found = Model.ElementMap.Find(TriggerName);
+		if (!Found)
 		{
-			if ((TriggerFragment = (*Found).Pin()))
+			// Backward compat: TriggerName may be a raw display name from a breakpoint
+			// saved before disambiguation suffixes were added. Search by display text
+			// and update TriggerName so subsequent lookups and re-serialization use the
+			// current disambiguated key.
+			for (auto& [Key, Value] : Model.ElementMap)
 			{
-				if (const UScriptStruct* Fragment = TriggerFragment->Fragment.Get())
+				if (TSharedPtr<FMassDebuggerElementData> Pinned = Value.Pin())
+				{
+					if (const UScriptStruct* Struct = Pinned->Type.Get())
+					{
+						if (Struct->GetDisplayNameText().ToString() == TriggerName)
+						{
+							UE_LOGF(LogMass, Log, "Breakpoint backward compat: remapped TriggerName '%ls' -> '%ls'", *TriggerName, *Key);
+							Found = &Value;
+							TriggerName = Key;
+							break;
+						}
+					}
+				}
+			}
+		}
+		if (Found)
+		{
+			if ((TriggerElement = (*Found).Pin()))
+			{
+				if (const UScriptStruct* Fragment = TriggerElement->Type.Get())
 				{
 					BreakpointInstance.Trigger.Set<TObjectKey<const UScriptStruct>>(Fragment);
 				}
@@ -1031,9 +1079,9 @@ void FMassDebuggerBreakpointData::ReconcileDataFromEngineBreakpoint(FMassDebugge
 			const UScriptStruct* StructType = BreakpointInstance.Trigger.Get<TObjectKey<const UScriptStruct>>().ResolveObjectPtr();
 			if (StructType)
 			{
-				if ((TriggerFragment = Model.FindFragmentData(StructType)))
+				if ((TriggerElement = Model.FindElementData(StructType)))
 				{
-					TriggerName = TriggerFragment->Name.ToString();
+					TriggerName = TriggerElement->Name.ToString();
 				}
 			}
 		}
@@ -1108,9 +1156,9 @@ TSharedPtr<FJsonObject> FMassDebuggerBreakpointData::SerializeToJson() const
 	case UE::Mass::Debug::FBreakpoint::ETriggerType::FragmentRemove:
 	case UE::Mass::Debug::FBreakpoint::ETriggerType::TagAdd:
 	case UE::Mass::Debug::FBreakpoint::ETriggerType::TagRemove:
-		if (TriggerFragment.IsValid())
+		if (TriggerElement.IsValid())
 		{
-			JsonObject->SetStringField(TEXT("FragmentName"),TriggerFragment->Name.ToString());
+			JsonObject->SetStringField(TEXT("FragmentName"),TriggerElement->Name.ToString());
 		}
 		else
 		{
@@ -1169,7 +1217,7 @@ bool FMassDebuggerBreakpointData::DeserializeFromJson(const TSharedPtr<FJsonObje
 	}
 
 	TriggerProcessor.Reset();
-	TriggerFragment.Reset();
+	TriggerElement.Reset();
 
 	switch (BreakpointInstance.TriggerType)
 	{
@@ -1427,7 +1475,7 @@ TWeakPtr<SMassEntitiesView> FMassDebuggerModel::ShowEntitiesView(int32 Index)
 {
 	if (DebuggerWindow.IsValid())
 	{
-		DebuggerWindow.Pin()->ShowEntitesView();
+		DebuggerWindow.Pin()->ShowEntitiesView();
 	}
 
 	check(Index < MaxEntityViewCount);
@@ -1553,15 +1601,15 @@ void FMassDebuggerModel::OnBreakpointsChanged()
 #endif //WITH_MASSENTITY_DEBUG
 }
 
-void FMassDebuggerModel::SelectFragment(FName InFragementName)
+void FMassDebuggerModel::SelectElement(const FName InElementName)
 {
-	SelectedFragmentName = InFragementName;
-	OnFragmentSelectedDelegate.Broadcast(SelectedFragmentName);
+	SelectedElementName = InElementName;
+	OnElementSelectedDelegate.Broadcast(SelectedElementName);
 }
 
-FName FMassDebuggerModel::GetSelectedFragment()
+FName FMassDebuggerModel::GetSelectedElement()
 {
-	return SelectedFragmentName;
+	return SelectedElementName;
 }
 
 void FMassDebuggerModel::LoadQueriesFromDisk()
@@ -1742,6 +1790,7 @@ namespace UE::MassDebugger
 	void FEditableQuery::InitFromEntityQuery(const FMassEntityQuery& InQuery, FMassDebuggerModel& DebuggerModel)
 	{
 		FragmentRequirements.Reset();
+		TagRequirements.Reset();
 
 		for (const FMassFragmentRequirementDescription& Desc : InQuery.GetFragmentRequirements())
 		{
@@ -1757,9 +1806,13 @@ namespace UE::MassDebugger
 		const FMassTagBitSet& OptionalTags = InQuery.GetRequiredOptionalTags();
 		const FMassTagBitSet& NoneTags = InQuery.GetRequiredNoneTags();
 
-		for (const TSharedPtr<FMassDebuggerFragmentData>& TagData : DebuggerModel.CachedTagData)
+		for (const TSharedPtr<FMassDebuggerElementData>& ElementData : DebuggerModel.CachedElementData)
 		{
-			const UScriptStruct* StructType = TagData->Fragment.Get();
+			const UScriptStruct* StructType = ElementData->Type.Get();
+			if (!UE::Mass::IsA<FMassTag>(StructType))
+			{
+				continue;
+			}
 			EMassFragmentPresence Presence = EMassFragmentPresence::All;
 
 			if (AllTags.Contains(StructType))
@@ -1786,6 +1839,7 @@ namespace UE::MassDebugger
 			TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
 			Entry->StructType = StructType;
 			Entry->Presence = Presence;
+			Entry->bShowAccessMode = false;
 			TagRequirements.Add(Entry);
 		}
 	}

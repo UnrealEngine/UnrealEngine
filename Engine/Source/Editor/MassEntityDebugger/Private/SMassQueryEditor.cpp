@@ -25,23 +25,23 @@ namespace UE::MassDebugger
 
 		if (TSharedPtr<FMassDebuggerModel> Model = DebuggerModel.Pin())
 		{
-			Model->CacheFragmentData();
+			Model->CacheElementData();
 			Model->CacheTagData();
 
-			for (const TSharedPtr<FMassDebuggerFragmentData>& FragData : Model->CachedFragmentData)
+			for (const TSharedPtr<FMassDebuggerElementData>& ElementData : Model->CachedElementData)
 			{
-				if (FragData->Fragment.IsValid())
+				if (ElementData->Type.IsValid())
 				{
-					int32 Index = AvailableFragmentNames.Add(MakeShared<FString>(FragData->Fragment->GetName()));
-					FragmentNamesToTypes.Add(*AvailableFragmentNames[Index], FragData->Fragment);
-				}
-			}
-			for (const TSharedPtr<FMassDebuggerFragmentData>& TagData : Model->CachedTagData)
-			{
-				if (TagData->Fragment.IsValid())
-				{
-					int32 Index = AvailableTagNames.Add(MakeShared<FString>(TagData->Fragment->GetName()));
-					TagNamesToTypes.Add(*AvailableTagNames[Index], TagData->Fragment);
+					if (UE::Mass::IsA<FMassTag>(ElementData->Type.Get()))
+					{
+						const int32 Index = AvailableTagNames.Add(MakeShared<FString>(ElementData->Type->GetName()));
+						TagNamesToTypes.Add(*AvailableTagNames[Index], ElementData->Type);
+					}
+					else
+					{
+						const int32 Index = AvailableFragmentNames.Add(MakeShared<FString>(ElementData->Type->GetName()));
+						FragmentNamesToTypes.Add(*AvailableFragmentNames[Index], ElementData->Type);
+					}
 				}
 			}
 		}

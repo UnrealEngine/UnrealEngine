@@ -202,22 +202,22 @@ public:
 #endif // WITH_MASSENTITY_DEBUG	
 };
 
-struct FMassDebuggerFragmentData
+struct FMassDebuggerElementData
 {
-	FMassDebuggerFragmentData(TNotNull<const UScriptStruct*> InFragment);
+	FMassDebuggerElementData(TNotNull<const UScriptStruct*> InElement);
 
-	bool operator==(const FMassDebuggerFragmentData& Other) const
+	bool operator==(const FMassDebuggerElementData& Other) const
 	{
-		return Fragment == Other.Fragment;
+		return Type == Other.Type;
 	}
 
-	friend uint32 GetTypeHash(const FMassDebuggerFragmentData& Item)
+	friend uint32 GetTypeHash(const FMassDebuggerElementData& Item)
 	{
-		return GetTypeHash(Item.Fragment);
+		return GetTypeHash(Item.Type);
 	}
 
 	FText Name;
-	TWeakObjectPtr<const UScriptStruct> Fragment;
+	TWeakObjectPtr<const UScriptStruct> Type;
 	TWeakPtr<const FMassEntityManager> EntityManager;
 	TArray<FMassArchetypeHandle> Archetypes;
 	TArray<TWeakObjectPtr<UMassProcessor>> Processors;
@@ -240,7 +240,7 @@ struct FMassDebuggerBreakpointData
 	UE::Mass::Debug::FBreakpoint BreakpointInstance;
 	FString TriggerName;
 	FString FilterName;
-	TSharedPtr<FMassDebuggerFragmentData> TriggerFragment;
+	TSharedPtr<FMassDebuggerElementData> TriggerElement;
 	TSharedPtr<FMassDebuggerProcessorData> TriggerProcessor;
 	TSharedPtr<UE::MassDebugger::FEditableQuery> FilterQuery;
 };
@@ -291,7 +291,7 @@ struct FMassDebuggerModel
 	DECLARE_MULTICAST_DELEGATE(FOnRefresh);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnProcessorsSelected, TConstArrayView<TSharedPtr<FMassDebuggerProcessorData>>, ESelectInfo::Type);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnArchetypesSelected, TConstArrayView<TSharedPtr<FMassDebuggerArchetypeData>>, ESelectInfo::Type);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFragmentSelected, FName FragmentName);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnElementSelected, FName ElementName);
 	DECLARE_MULTICAST_DELEGATE(FOnQueriesChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnBreakpointsChanged);
 
@@ -319,16 +319,17 @@ struct FMassDebuggerModel
 	void CacheProcessorsData(const TMap<FMassArchetypeHandle, TSharedPtr<FMassDebuggerArchetypeData>>& InTransientArchetypesMap, TArray<TNotNull<const UMassCompositeProcessor*>>& OutCompositeProcessors);
 	void CacheProcessingGraphs(TConstArrayView<TNotNull<const UMassCompositeProcessor*>> InCompositeProcessors);
 
-	void CacheFragmentData(
-		TArray<TSharedPtr<FMassDebuggerFragmentData>>& OutData,
-		const TConstArrayView<TWeakObjectPtr<const UScriptStruct>>& FragmentTypes,
+	void CacheElementData(
+		TArray<TSharedPtr<FMassDebuggerElementData>>& OutData,
+		const TConstArrayView<TWeakObjectPtr<const UScriptStruct>>& ElementTypes,
 		bool bAppend
 	);
-	void CacheFragmentData();
-	TSharedPtr<FMassDebuggerFragmentData> FindFragmentData(const UScriptStruct* FragmentType);
+	void CacheElementData();
+	TSharedPtr<FMassDebuggerElementData> FindElementData(const UScriptStruct* ElementType);
 
+	/** Must be called after CacheElementData() since it derives TagNames from CachedElementData. */
 	void CacheTagData();
-	
+
 	void LoadBreakpointsFromDisk();
 	void SaveBreakpointsToDisk();
 	void CreateBreakpoint();
@@ -376,7 +377,7 @@ public:
 	FOnRefresh OnRefreshDelegate;
 	FOnProcessorsSelected OnProcessorsSelectedDelegate;
 	FOnArchetypesSelected OnArchetypesSelectedDelegate;
-	FOnFragmentSelected OnFragmentSelectedDelegate;
+	FOnElementSelected OnElementSelectedDelegate;
 	FOnBreakpointsChanged OnEditorBreakpointsChangedDelegate;
 	FOnQueriesChanged OnQueriesChangedDelegate;
 
@@ -394,8 +395,7 @@ public:
 	};
 
 	TArray<TSharedPtr<UE::MassDebugger::FEditableQuery>> QueryList;
-	TArray<TSharedPtr<FMassDebuggerFragmentData>> CachedTagData;
-	TArray<TSharedPtr<FMassDebuggerFragmentData>> CachedFragmentData;
+	TArray<TSharedPtr<FMassDebuggerElementData>> CachedElementData;
 	TArray<TSharedPtr<FProcessorCollection>> CachedProcessorCollections;
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> SelectedProcessors;
 	TArray<TSharedPtr<FMassDebuggerArchetypeData>> CachedAllArchetypes;
@@ -408,9 +408,8 @@ public:
 	TArray<TSharedPtr<FString>> ProcessorNames;
 	TMap<FString, TWeakPtr<FMassDebuggerProcessorData>> ProcessorMap;
 	TArray<TSharedPtr<FString>> FragmentNames;
-	TMap<FString, TWeakPtr<FMassDebuggerFragmentData>> FragmentMap;
+	TMap<FString, TWeakPtr<FMassDebuggerElementData>> ElementMap;
 	TArray<TSharedPtr<FString>> TagNames;
-	TMap<FString, TWeakPtr<FMassDebuggerFragmentData>> TagMap;
 	TArray<TSharedPtr<FString>> QueryNames;
 	TMap<FString, TWeakPtr<UE::MassDebugger::FEditableQuery>> QueryMap;
 
@@ -423,17 +422,13 @@ public:
 	FDelegateHandle OnEntitySelectedHandle;
 	FDelegateHandle OnBreakpointsChangedHandle;
 
-	void SelectFragment(FName InFragementName);
-	FName GetSelectedFragment();
+	void SelectElement(FName InElementName);
+	FName GetSelectedElement();
 
-protected:	
+protected:
 	TArray<TSharedPtr<FMassDebuggerProcessorData>> AllCachedProcessors;
 	TArray<TWeakPtr<SMassEntitiesView>> EntityViews;
 	TWeakPtr<UE::MassDebugger::SQueryEditorView> QueryEditorView;
-	FName SelectedFragmentName;
-
-public:
-	UE_DEPRECATED(5.6, "CachedProcessors property is now deprecated. Use CachedProcessorCollections instead. ")
-	TArray<TSharedPtr<FMassDebuggerProcessorData>> CachedProcessors;
+	FName SelectedElementName;
 };
 

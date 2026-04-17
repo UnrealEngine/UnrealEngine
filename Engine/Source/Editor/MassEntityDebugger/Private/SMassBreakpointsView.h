@@ -12,7 +12,7 @@
 class SSearchableComboBox;
 struct FMassDebuggerModel;
 struct FMassDebuggerProcessorData;
-struct FMassDebuggerFragmentData;
+struct FMassDebuggerElementData;
 struct FMassDebuggerBreakpointData;
 
 class SMassBreakpointsView : public SMassDebuggerViewBase

@@ -25,14 +25,14 @@ private:
 	FReply HandleSelectProcessorClicked();
 	FReply HandleOpenSourceLocationClicked();
 	FReply HandleShowEntitiesClicked();
-	void HandleFragmentSelected(FName SelectedFragment);
-	bool bIsExpandedText;
-	bool bIsExpandedGraph;
+	void HandleElementSelected(FName SelectedFragment);
+	bool bIsExpandedText = false;
+	bool bIsExpandedGraph = false;
 	TSharedPtr<SBox> TextBoxContainer;
 	TSharedPtr<SBox> GraphBoxContainer;
 	TSharedPtr<SBorder> Border;
 	TSharedPtr<FMassDebuggerProcessorData> ProcessorData;
 	TSharedPtr<FMassDebuggerModel> DebuggerModel;
 	const FSlateBrush* GetBorderByFragmentSelection();
-	FDelegateHandle OnFragmentSelectChangeHandle;
+	FDelegateHandle OnElementSelectionChangedHandle;
 };

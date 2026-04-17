@@ -18,7 +18,7 @@ SMassProcessorWidget::~SMassProcessorWidget()
 {
 	if (DebuggerModel.IsValid())
 	{
-		DebuggerModel->OnFragmentSelectedDelegate.Remove(OnFragmentSelectChangeHandle);
+		DebuggerModel->OnElementSelectedDelegate.Remove(OnElementSelectionChangedHandle);
 	}
 }
 
@@ -27,7 +27,7 @@ void SMassProcessorWidget::Construct(const FArguments& InArgs, TSharedPtr<FMassD
 	ProcessorData = InDebuggerProcessorData;
 	DebuggerModel = InDebuggerModel;
 
-	OnFragmentSelectChangeHandle = DebuggerModel->OnFragmentSelectedDelegate.AddSP(this, &SMassProcessorWidget::HandleFragmentSelected);
+	OnElementSelectionChangedHandle = DebuggerModel->OnElementSelectedDelegate.AddSP(this, &SMassProcessorWidget::HandleElementSelected);
 
 	bIsExpandedText = false;
 	bIsExpandedGraph = false;
@@ -221,7 +221,7 @@ FReply SMassProcessorWidget::HandleShowEntitiesClicked()
 	return FReply::Handled();
 }
 
-void SMassProcessorWidget::HandleFragmentSelected(FName SelectedFragment)
+void SMassProcessorWidget::HandleElementSelected(FName SelectedFragment)
 {
 	Border->SetBorderImage(GetBorderByFragmentSelection());
 }
@@ -252,7 +252,7 @@ const FSlateBrush* SMassProcessorWidget::GetBorderByFragmentSelection()
 	
 	if (DebuggerModel.IsValid())
 	{
-		SelectedFragment = DebuggerModel->GetSelectedFragment();
+		SelectedFragment = DebuggerModel->GetSelectedElement();
 	}
 
 	auto HasSelectedBit = [&SelectedFragment](const auto& Bitset) -> bool {
