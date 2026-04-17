@@ -8,33 +8,65 @@
 #include "IOS/IOSSystemIncludes.h"
 #endif
 
+#include "Logging/StructuredLog.h"
+#include "CoreGlobals.h"
+
 uint32 FApplePlatformTLS::GetCurrentThreadId()
 {
 	return (uint32)pthread_mach_thread_np(pthread_self());
 }
 
+#if WITH_EXTENDED_TLS
+
+#include "Templates/UnrealTemplate.h"
+
+#include <AtomicQueue.h>
+
+namespace ApplePlatformTLS_Private
+{
+	void OnThreadExit(void* TlsValue)
+	{
+		if (TlsValue)
+		{
+			FGenericPlatformTLS::GetSingleton().FreeThreadStorage((void**)TlsValue);
+		}
+	}
+
+	void** AllocThreadStorage()
+	{
+		void** ThreadStorage = FGenericPlatformTLS::GetSingleton().AllocThreadStorage();
+		pthread_setspecific(GetPrimarySlot(), ThreadStorage);
+		return ThreadStorage;
+	}
+
+	uint32 GetPrimarySlot()
+	{
+		static pthread_key_t Key = [] {
+			pthread_key_t K;
+			int Result = pthread_key_create(&K, &OnThreadExit);
+			check(Result == 0);
+			return K;
+		}();
+		return Key;
+	}
+}
+
 uint32 FApplePlatformTLS::AllocTlsSlot()
 {
-	// allocate a per-thread mem slot
-	pthread_key_t SlotKey = 0;
-	if (pthread_key_create(&SlotKey, NULL) != 0)
+	uint32 Result;
+	if (GetSingleton().TryAllocSlot(Result))
 	{
-		SlotKey = InvalidTlsSlot;  // matches the Windows TlsAlloc() retval.
+		return Result;
 	}
-	return SlotKey;
-}
-
-void FApplePlatformTLS::SetTlsValue(uint32 SlotIndex, void* Value)
-{
-	pthread_setspecific((pthread_key_t)SlotIndex, Value);
-}
-
-void* FApplePlatformTLS::GetTlsValue(uint32 SlotIndex)
-{
-	return pthread_getspecific((pthread_key_t)SlotIndex);
+	UE_LOGFMT(LogCore, Fatal, "Maximum number of TlsSlots (PLATFORM_MAX_NUM_TLS_SLOTS == {MaxSlots}) exceeded when calling AllocTlsSlot.",
+			  GenericPlatformTLS_Private::MaxSlots);
 }
 
 void FApplePlatformTLS::FreeTlsSlot(uint32 SlotIndex)
 {
-	pthread_key_delete((pthread_key_t)SlotIndex);
+	checkf(SlotIndex < GenericPlatformTLS_Private::MaxSlots, TEXT("Invalid TLS slot index %u"), SlotIndex);
+
+	GetSingleton().FreeSlot(SlotIndex);
 }
+
+#endif

@@ -3,6 +3,13 @@
 // UE4-adapted version of https://github.com/max0x7ba/atomic_queue
 // Copyright (c) 2019 Maxim Egorushkin. MIT License. See the full licence in file LICENSE.
 
+#if PLATFORM_WINDOWS
+#pragma push_macro("min")
+#pragma push_macro("max")
+#undef min
+#undef max
+#endif
+
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
@@ -152,13 +159,13 @@ namespace atomic_queue {
 			b.tail_.store(t, std::memory_order_relaxed);
 		}
 
-		template<class T, T NIL>
+		template<class T, T NILVALUE>
 		static T do_pop_atomic(std::atomic<T>& q_element) noexcept {
 			if (Derived::spsc_) {
 				for (;;) {
 					T element = q_element.load(std::memory_order_relaxed);
-					if (LIKELY(element != NIL)) {
-						q_element.store(NIL, std::memory_order_release);
+					if (LIKELY(element != NILVALUE)) {
+						q_element.store(NILVALUE, std::memory_order_release);
 						return element;
 					}
 					if (Derived::maximize_throughput_)
@@ -167,31 +174,30 @@ namespace atomic_queue {
 			}
 			else {
 				for (;;) {
-					T element = q_element.exchange(NIL, std::memory_order_release); // (2) The store to wait for.
-					if (LIKELY(element != NIL))
+					T element = q_element.exchange(NILVALUE, std::memory_order_release); // (2) The store to wait for.
+					if (LIKELY(element != NILVALUE))
 						return element;
 					// Do speculative loads while busy-waiting to avoid broadcasting RFO messages.
 					do
 						spin_loop_pause();
-					while (Derived::maximize_throughput_ && q_element.load(std::memory_order_relaxed) == NIL);
+					while (Derived::maximize_throughput_ && q_element.load(std::memory_order_relaxed) == NILVALUE);
 				}
 			}
 		}
 
-		template<class T, T NIL>
+		template<class T, T NILVALUE>
 		static void do_push_atomic(T element, std::atomic<T>& q_element) noexcept {
-			assert(element != NIL);
 			if (Derived::spsc_) {
-				while (UNLIKELY(q_element.load(std::memory_order_relaxed) != NIL))
+				while (UNLIKELY(q_element.load(std::memory_order_relaxed) != NILVALUE))
 					if (Derived::maximize_throughput_)
 						spin_loop_pause();
 				q_element.store(element, std::memory_order_release);
 			}
 			else {
-				for (T expected = NIL; UNLIKELY(!q_element.compare_exchange_strong(expected, element, std::memory_order_release, std::memory_order_relaxed)); expected = NIL) {
+				for (T expected = NILVALUE; UNLIKELY(!q_element.compare_exchange_strong(expected, element, std::memory_order_release, std::memory_order_relaxed)); expected = NILVALUE) {
 					do
 						spin_loop_pause(); // (1) Wait for store (2) to complete.
-					while (Derived::maximize_throughput_ && q_element.load(std::memory_order_relaxed) != NIL);
+					while (Derived::maximize_throughput_ && q_element.load(std::memory_order_relaxed) != NILVALUE);
 				}
 			}
 		}
@@ -330,9 +336,9 @@ namespace atomic_queue {
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	template<class T, unsigned SIZE, T NIL = T{}, bool MINIMIZE_CONTENTION = true, bool MAXIMIZE_THROUGHPUT = true, bool TOTAL_ORDER = false, bool SPSC = false >
-	class AtomicQueue : public AtomicQueueCommon<AtomicQueue<T, SIZE, NIL, MINIMIZE_CONTENTION, MAXIMIZE_THROUGHPUT, TOTAL_ORDER, SPSC>> {
-		using Base = AtomicQueueCommon<AtomicQueue<T, SIZE, NIL, MINIMIZE_CONTENTION, MAXIMIZE_THROUGHPUT, TOTAL_ORDER, SPSC>>;
+	template<class T, unsigned SIZE, T NILVALUE = T{}, bool MINIMIZE_CONTENTION = true, bool MAXIMIZE_THROUGHPUT = true, bool TOTAL_ORDER = false, bool SPSC = false >
+	class AtomicQueue : public AtomicQueueCommon<AtomicQueue<T, SIZE, NILVALUE, MINIMIZE_CONTENTION, MAXIMIZE_THROUGHPUT, TOTAL_ORDER, SPSC>> {
+		using Base = AtomicQueueCommon<AtomicQueue<T, SIZE, NILVALUE, MINIMIZE_CONTENTION, MAXIMIZE_THROUGHPUT, TOTAL_ORDER, SPSC>>;
 		friend Base;
 
 		static constexpr unsigned size_ = MINIMIZE_CONTENTION ? details::round_up_to_power_of_2(SIZE) : SIZE;
@@ -341,26 +347,27 @@ namespace atomic_queue {
 		static constexpr bool spsc_ = SPSC;
 		static constexpr bool maximize_throughput_ = MAXIMIZE_THROUGHPUT;
 
-		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<T> elements_[size_] = {}; // Empty elements are NIL.
+		alignas(PLATFORM_CACHE_LINE_SIZE) std::atomic<T> elements_[size_] = {}; // Empty elements are NILVALUE.
 
 		T do_pop(unsigned tail) noexcept {
 			std::atomic<T>& q_element = details::map<SHUFFLE_BITS>(elements_, tail % size_);
-			return Base::template do_pop_atomic<T, NIL>(q_element);
+			return Base::template do_pop_atomic<T, NILVALUE>(q_element);
 		}
 
 		void do_push(T element, unsigned head) noexcept {
 			std::atomic<T>& q_element = details::map<SHUFFLE_BITS>(elements_, head % size_);
-			Base::template do_push_atomic<T, NIL>(element, q_element);
+			Base::template do_push_atomic<T, NILVALUE>(element, q_element);
 		}
 
 	public:
 		using value_type = T;
 
+		static_assert(std::atomic<T>::is_always_lock_free); // This queue is for atomic elements only. AtomicQueue2 is for non-atomic ones.
+		
 		AtomicQueue() noexcept {
-			assert(std::atomic<T>{NIL}.is_lock_free()); // This queue is for atomic elements only. AtomicQueue2 is for non-atomic ones.
-			if (T{} != NIL)
+			if (T{} != NILVALUE)
 				for (auto& element : elements_)
-					element.store(NIL, std::memory_order_relaxed);
+					element.store(NILVALUE, std::memory_order_relaxed);
 		}
 
 		AtomicQueue(AtomicQueue const&) = delete;
@@ -405,10 +412,10 @@ namespace atomic_queue {
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	template<class T, class A = std::allocator<T>, T NIL = T{}, bool MAXIMIZE_THROUGHPUT = true, bool TOTAL_ORDER = false, bool SPSC = false >
-	class AtomicQueueB : public AtomicQueueCommon<AtomicQueueB<T, A, NIL, MAXIMIZE_THROUGHPUT, TOTAL_ORDER, SPSC>>,
+	template<class T, class A = std::allocator<T>, T NILVALUE = T{}, bool MAXIMIZE_THROUGHPUT = true, bool TOTAL_ORDER = false, bool SPSC = false >
+	class AtomicQueueB : public AtomicQueueCommon<AtomicQueueB<T, A, NILVALUE, MAXIMIZE_THROUGHPUT, TOTAL_ORDER, SPSC>>,
 		private std::allocator_traits<A>::template rebind_alloc<std::atomic<T>> {
-		using Base = AtomicQueueCommon<AtomicQueueB<T, A, NIL, MAXIMIZE_THROUGHPUT, TOTAL_ORDER, SPSC>>;
+		using Base = AtomicQueueCommon<AtomicQueueB<T, A, NILVALUE, MAXIMIZE_THROUGHPUT, TOTAL_ORDER, SPSC>>;
 		friend Base;
 
 		static constexpr bool total_order_ = TOTAL_ORDER;
@@ -430,12 +437,12 @@ namespace atomic_queue {
 
 		T do_pop(unsigned tail) noexcept {
 			std::atomic<T>& q_element = details::map<SHUFFLE_BITS>(elements_, tail & (size_ - 1));
-			return Base::template do_pop_atomic<T, NIL>(q_element);
+			return Base::template do_pop_atomic<T, NILVALUE>(q_element);
 		}
 
 		void do_push(T element, unsigned head) noexcept {
 			std::atomic<T>& q_element = details::map<SHUFFLE_BITS>(elements_, head & (size_ - 1));
-			Base::template do_push_atomic<T, NIL>(element, q_element);
+			Base::template do_push_atomic<T, NILVALUE>(element, q_element);
 		}
 
 	public:
@@ -443,12 +450,13 @@ namespace atomic_queue {
 
 		// The special member functions are not thread-safe.
 
+		static_assert(std::atomic<T>::is_always_lock_free); // This queue is for atomic elements only. AtomicQueueB2 is for non-atomic ones.
+			
 		AtomicQueueB(unsigned size)
-			: size_(std::max(details::round_up_to_power_of_2(size), 1u << (SHUFFLE_BITS * 2)))
+		: size_(std::max(details::round_up_to_power_of_2(size), 1u << (SHUFFLE_BITS * 2)))
 			, elements_(AllocatorElements::allocate(size_)) {
-			assert(std::atomic<T>{NIL}.is_lock_free()); // This queue is for atomic elements only. AtomicQueueB2 is for non-atomic ones.
 			for (auto p = elements_, q = elements_ + size_; p < q; ++p)
-				p->store(NIL, std::memory_order_relaxed);
+				p->store(NILVALUE, std::memory_order_relaxed);
 		}
 
 		AtomicQueueB(AtomicQueueB&& b) noexcept
@@ -606,3 +614,8 @@ namespace atomic_queue {
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace atomic_queue
+
+#if PLATFORM_WINDOWS
+#pragma pop_macro("min")
+#pragma pop_macro("max")
+#endif

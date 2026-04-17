@@ -6596,6 +6596,15 @@ namespace UnrealBuildTool
 				GlobalCompileEnvironment.Definitions.Add("WITH_LIVE_CODING=0");
 			}
 
+			if (Rules.bWithExtendedTLS)
+			{
+				GlobalCompileEnvironment.Definitions.Add("WITH_EXTENDED_TLS=1");
+			}
+			else
+			{
+				GlobalCompileEnvironment.Definitions.Add("WITH_EXTENDED_TLS=0");
+			}
+
 			// Whether C++20 modules are enabled
 			if (Rules.bEnableCppModules)
 			{

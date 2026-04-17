@@ -6,23 +6,15 @@
 #include "GenericPlatform/GenericPlatformTLS.h"
 #include "Windows/WindowsSystemIncludes.h"
 
-#if WITH_EDITOR
-
 #include "Misc/AssertionMacros.h"
 
-// Custom cross-platform dynamic TLS implementation because we hit Windows TLS slot limit (1088). compile-time defined limits for the maximum
-// number of TLS slots and the maximum number of threads that use TLS. No dynamic memory allocation. Lock-free.
-// Getting and setting a slot value is fast but has an additional indirection compared with OS TLS.
-// Memory footprint is (roughly): MaxSlots * 4B + MaxThreads * 4B + MaxSlots * MaxThreads * 8B
+#if WITH_EXTENDED_TLS
 
+// Implements the dynamic TLS system outlined in GenericPlatformTLS for Windows
 namespace WindowsPlatformTLS_Private
 {
-	inline constexpr uint32 MaxSlots = WINDOWS_MAX_NUM_TLS_SLOTS; // how many slots are available
-	inline constexpr uint32 MaxThreads = WINDOWS_MAX_NUM_THREADS_WITH_TLS_SLOTS; // how many threads can use TLS
-
 	// a single OS TLS slot that is used to store the thread storage
-	CORE_API extern uint32 PrimarySlot;
-
+	CORE_API uint32 GetPrimarySlot();
 	CORE_API void** AllocThreadStorage();
 }
 
@@ -49,13 +41,13 @@ struct FWindowsPlatformTLS
 	 *
 	 * @return The index of the allocated slot.
 	 */
-#if WITH_EDITOR
+#if WITH_EXTENDED_TLS
 	CORE_API static uint32 AllocTlsSlot();
 #else
 	UE_FORCEINLINE_HINT static uint32 AllocTlsSlot()
 	{
 		return Windows::TlsAlloc();
-}
+	}
 
 #endif
 
@@ -64,7 +56,7 @@ struct FWindowsPlatformTLS
 	 *
 	 * @param SlotIndex the TLS index to store it in
 	 */
-#if WITH_EDITOR
+#if WITH_EXTENDED_TLS
 	CORE_API static void FreeTlsSlot(uint32 SlotIndex);
 #else
 	UE_FORCEINLINE_HINT static void FreeTlsSlot(uint32 SlotIndex)
@@ -81,12 +73,12 @@ struct FWindowsPlatformTLS
 	 */
 	static inline void SetTlsValue(uint32 SlotIndex, void* Value)
 	{
-#if WITH_EDITOR
+#if WITH_EXTENDED_TLS
+		checkf(SlotIndex < GenericPlatformTLS_Private::MaxSlots, TEXT("Invalid slot index %u"), SlotIndex);
+
 		using namespace WindowsPlatformTLS_Private;
 
-		checkf(SlotIndex < MaxSlots, TEXT("Invalid slot index %u"), SlotIndex);
-
-		void** ThreadStorage = (void**)Windows::FlsGetValue(PrimarySlot);
+		void** ThreadStorage = (void**)Windows::FlsGetValue(GetPrimarySlot());
 		if (ThreadStorage == 0)
 		{
 			ThreadStorage = AllocThreadStorage();
@@ -105,12 +97,10 @@ struct FWindowsPlatformTLS
 	 */
 	static inline void* GetTlsValue(uint32 SlotIndex)
 	{
-#if WITH_EDITOR
-		using namespace WindowsPlatformTLS_Private;
-
-		checkf(SlotIndex < MaxSlots, TEXT("Invalid slot index %u"), SlotIndex);
+#if WITH_EXTENDED_TLS
+		checkf(SlotIndex < GenericPlatformTLS_Private::MaxSlots, TEXT("Invalid slot index %u"), SlotIndex);
 	
-		void** ThreadStorage = (void**)Windows::FlsGetValue(PrimarySlot);
+		void** ThreadStorage = (void**)Windows::FlsGetValue(WindowsPlatformTLS_Private::GetPrimarySlot());
 		return ThreadStorage ? ThreadStorage[SlotIndex] : nullptr;
 #else
 		return Windows::TlsGetValue(SlotIndex);

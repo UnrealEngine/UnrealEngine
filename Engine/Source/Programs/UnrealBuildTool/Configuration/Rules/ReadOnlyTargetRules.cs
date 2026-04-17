@@ -250,6 +250,8 @@ namespace UnrealBuildTool
 
 		public bool bWithLiveCoding => Inner.bWithLiveCoding;
 
+		public bool bWithExtendedTLS => Inner.bWithExtendedTLS;
+
 		public bool bUseDebugLiveCodingConsole => Inner.bUseDebugLiveCodingConsole;
 
 		public bool bWithFixedTimeStepSupport => Inner.bWithFixedTimeStepSupport;
