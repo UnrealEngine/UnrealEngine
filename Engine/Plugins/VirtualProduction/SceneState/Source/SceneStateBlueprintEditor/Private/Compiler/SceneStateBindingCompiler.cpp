@@ -237,7 +237,9 @@ void FBindingCompiler::AddEventHandlerBindingDescs()
 		const FSceneStateEventHandler& EventHandler = TemplateData->EventHandlers[EventHandlerIndex];
 
 		const USceneStateEventSchemaObject* EventSchema = EventHandler.GetEventSchemaHandle().GetEventSchema();
-		if (!EventSchema)
+
+		// Only event schemas with a valid struct are bindable
+		if (!EventSchema || !EventSchema->Struct)
 		{
 			continue;
 		}
