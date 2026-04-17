@@ -147,7 +147,7 @@ namespace Impl
 			constexpr uint32 LODMask = 0xFFFFFFFF;
 			
 			// Prevent the usage of the already cached elements by fully clearing the cache.
-			if (!CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread())
+			if (!CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread())
 			{
 				LiveInstance->Cache->Clear(UE::Mutable::Private::FProgramCache::EClearFlags::Full);
 			}
@@ -206,7 +206,7 @@ namespace Impl
 					{
 						MUTABLE_CPUPROFILER_SCOPE(EndUpdate);
 						const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
-						const bool bFreeCache = !CVarReuseLiveInstanceCacheBetweenUpdates.GetValueOnAnyThread();
+						const bool bFreeCache = !CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread();
 						System->EndUpdate(OperationData->UpdateContext->LiveInstance, bClearRoms, bFreeCache);
 					}
 
