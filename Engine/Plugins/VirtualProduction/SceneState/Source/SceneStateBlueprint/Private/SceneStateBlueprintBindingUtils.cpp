@@ -61,7 +61,8 @@ void GetStateBindingDescs(const USceneStateMachineStateNode* InStateNode, TArray
 	// Add the State Event Handlers as Bindable Sources
 	for (const FSceneStateEventHandler& EventHandler : InStateNode->GetEventHandlers())
 	{
-		if (const USceneStateEventSchemaObject* EventSchema = EventHandler.GetEventSchemaHandle().GetEventSchema())
+		const USceneStateEventSchemaObject* EventSchema = EventHandler.GetEventSchemaHandle().GetEventSchema();
+		if (EventSchema && EventSchema->Struct)
 		{
 			FSceneStateBindingDesc BindingDesc;
 			BindingDesc.ID = EventHandler.GetHandlerId();
@@ -383,7 +384,8 @@ bool FindBindingDescById(const USceneStateBlueprint& InBlueprint, const FGuid& I
 							continue;
 						}
 
-						if (const USceneStateEventSchemaObject* EventSchema = EventHandler.GetEventSchemaHandle().GetEventSchema())
+						const USceneStateEventSchemaObject* EventSchema = EventHandler.GetEventSchemaHandle().GetEventSchema();
+						if (EventSchema && EventSchema->Struct)
 						{
 							OutBindingDesc = TInstancedStruct<FSceneStateBindingDesc>::Make();
 

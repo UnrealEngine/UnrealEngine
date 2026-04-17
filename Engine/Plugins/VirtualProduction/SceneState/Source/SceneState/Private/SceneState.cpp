@@ -282,12 +282,21 @@ void FSceneState::InstanceTaskObjects(UObject* InOuter, TConstArrayView<FStructV
 		Source.GetScriptStruct()->Visit(const_cast<uint8*>(Source.GetMemory()),
 			[&InDuplicationFunc, InOuter, Target](const FPropertyVisitorContext& InContext)->EPropertyVisitorControlFlow
 			{
-				const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InContext.Path.Top().Property);
-				if (!ObjectProperty)
+				const FProperty* const Property = InContext.Path.Top().Property;
+				if  (!Property)
 				{
-					return EPropertyVisitorControlFlow::StepInto;
+					return EPropertyVisitorControlFlow::StepOver;
 				}
 
+				const FObjectProperty* const ObjectProperty = CastField<FObjectProperty>(Property);
+				if (!ObjectProperty)
+				{
+					return Property->IsA<FObjectPropertyBase>()
+						? EPropertyVisitorControlFlow::StepOver // step over for other object property types (e.g. soft/weak).
+						: EPropertyVisitorControlFlow::StepInto;
+				}
+
+				// TODO: There could be potential cases where a property isn't marked as an instanced reference, that we'd want to duplicate.
 				if (!ObjectProperty->HasAnyPropertyFlags(CPF_InstancedReference))
 				{
 					return EPropertyVisitorControlFlow::StepOver;
