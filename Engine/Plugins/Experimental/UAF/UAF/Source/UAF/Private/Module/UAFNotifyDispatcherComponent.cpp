@@ -6,7 +6,7 @@
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Module/AnimNextModuleInstance.h"
-#include "Module/AnimNextSkeletalMeshComponentReferenceComponent.h"
+#include "Graph/UAFSystemOutputComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFNotifyDispatcherComponent)
 
@@ -14,8 +14,8 @@ void FUAFNotifyDispatcherComponent::OnBindToInstance()
 {
 	// Default to the current host's skeletal mesh component, if any
 	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
-	const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetOrAddComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
-	SkeletalMeshComponent = ComponentReference.GetComponent();
+	const FUAFSystemOutputComponent& ComponentReference = ModuleInstance.GetOrAddComponent<FUAFSystemOutputComponent>();
+	SkeletalMeshComponent = ComponentReference.GetSkeletalMeshComponent();
 	NotifyQueue.PredictedLODLevel = SkeletalMeshComponent ? SkeletalMeshComponent->GetPredictedLODLevel() : 0;
 }
 
