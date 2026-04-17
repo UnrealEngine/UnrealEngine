@@ -7,9 +7,11 @@
 #include "BaseGizmos/TransformProxy.h"
 #include "Dataflow/DataflowEdNode.h"
 #include "Dataflow/DataflowNode.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "InteractiveGizmoManager.h"
 #include "InteractiveToolManager.h"
-//#include "EditConditionEvaluator.h"
+#include "SceneView.h"
 #include "UObject/Class.h"
 #include "UObject/UnrealType.h"
 
@@ -50,20 +52,36 @@ void UDataflowPropertyGizmoManager::Setup(UInteractiveToolManager* InToolManager
 			continue;
 		}
 
-		if (!IsPropertyEditable(Property, ScriptStruct, NodeMemory))
+		if (!IsPropertyEditable(*DataflowNode, *Property))
 		{
 			continue;
 		}
 
+		// set a potential new entry
+		const int32 EntryIndex = TransformProxies.Num();
+		FPropertyGizmoEntry Entry;
+		Entry.Property = Property;
+		Entry.ArrayIndex = EntryIndex;
+
 		const FString GizmoTypeStr = Property->GetMetaData(TEXT("GizmoType"));
-		const ETransformGizmoSubElements SubElements = GizmoTypeStringToSubElements(GizmoTypeStr);
+		Entry.GizmoType = GizmoTypeFromString(GizmoTypeStr);
+		const ETransformGizmoSubElements SubElements = GizmoTypeToSubElements(Entry.GizmoType);
 		if (SubElements == ETransformGizmoSubElements::None)
 		{
 			continue;
 		}
 
-		const FTransform InitialTransform = ReadPropertyAsTransform(Property, NodeMemory);
-		const int32 EntryIndex = TransformProxies.Num();
+		Entry.PositionProperty = nullptr;
+		if (Entry.GizmoType != EGizmoType::Transform && Entry.GizmoType != EGizmoType::Translate)
+		{
+			const FString GizmoPositionStr = Property->GetMetaData(TEXT("GizmoPosition"));
+			if (!GizmoPositionStr.IsEmpty())
+			{
+				Entry.PositionProperty = ScriptStruct->FindPropertyByName(FName(GizmoPositionStr));
+			}
+		}
+
+		const FTransform InitialTransform = ReadPropertyAsTransform(Entry, NodeMemory);
 
 		UTransformProxy* Proxy = NewObject<UTransformProxy>(this);
 		Proxy->SetTransform(InitialTransform);
@@ -80,7 +98,7 @@ void UDataflowPropertyGizmoManager::Setup(UInteractiveToolManager* InToolManager
 		Gizmo->CurrentCoordinateSystem = EToolContextCoordinateSystem::Local;
 		TransformGizmos.Add(Gizmo);
 
-		PropertyEntries.Add({ Property, EntryIndex });
+		PropertyEntries.Add(Entry);
 	}
 }
 
@@ -109,6 +127,19 @@ void UDataflowPropertyGizmoManager::Teardown(UInteractiveToolManager* InToolMana
 // Sync from external property changes
 //------------------------------------------------------------------------------
 
+void UDataflowPropertyGizmoManager::RefreshGizmo(const FPropertyGizmoEntry& Entry, const TSharedPtr<const FDataflowNode>& Node)
+{
+	if (TransformGizmos.IsValidIndex(Entry.ArrayIndex) && TransformGizmos[Entry.ArrayIndex]
+		&& TransformProxies.IsValidIndex(Entry.ArrayIndex) && TransformProxies[Entry.ArrayIndex])
+	{
+		const FTransform NewTransform = ReadPropertyAsTransform(Entry, Node.Get());
+		TransformProxies[Entry.ArrayIndex]->SetTransform(NewTransform);
+		TransformGizmos[Entry.ArrayIndex]->SetVisibility(true);
+		TransformGizmos[Entry.ArrayIndex]->ActiveGizmoMode = EToolContextTransformGizmoMode::Combined;
+		TransformGizmos[Entry.ArrayIndex]->ReinitializeGizmoTransform(NewTransform, /*bKeepGizmoUnscaled=*/true);
+	}
+}
+
 void UDataflowPropertyGizmoManager::SyncGizmosFromNodeProperties()
 {
 	const UDataflowEdNode* EdNode = TrackedEdNode.Get();
@@ -123,19 +154,9 @@ void UDataflowPropertyGizmoManager::SyncGizmosFromNodeProperties()
 		return;
 	}
 
-	const void* NodeMemory = DataflowNode.Get();
-
 	for (const FPropertyGizmoEntry& Entry : PropertyEntries)
 	{
-		if (TransformGizmos.IsValidIndex(Entry.ArrayIndex) && TransformGizmos[Entry.ArrayIndex]
-			&& TransformProxies.IsValidIndex(Entry.ArrayIndex) && TransformProxies[Entry.ArrayIndex])
-		{
-			const FTransform NewTransform = ReadPropertyAsTransform(Entry.Property, NodeMemory);
-			TransformProxies[Entry.ArrayIndex]->SetTransform(NewTransform);
-			TransformGizmos[Entry.ArrayIndex]->SetVisibility(true);
-			TransformGizmos[Entry.ArrayIndex]->ActiveGizmoMode = EToolContextTransformGizmoMode::Combined;
-			TransformGizmos[Entry.ArrayIndex]->ReinitializeGizmoTransform(NewTransform, /*bKeepGizmoUnscaled=*/true);
-		}
+		RefreshGizmo(Entry, DataflowNode);
 	}
 }
 
@@ -161,7 +182,17 @@ void UDataflowPropertyGizmoManager::OnEndTransformEdit(UTransformProxy* Proxy)
 		if (TransformProxies.IsValidIndex(Entry.ArrayIndex) && TransformProxies[Entry.ArrayIndex] == Proxy)
 		{
 			EdNode->Modify();
-			WriteTransformToProperty(Entry.Property, DataflowNode.Get(), Proxy->GetTransform());
+			WriteTransformToProperty(Entry, DataflowNode.Get(), Proxy->GetTransform());
+
+			// make sure we update the dependent gizmos 
+			for (const FPropertyGizmoEntry& DependentEntry : PropertyEntries)
+			{
+				if (DependentEntry.PositionProperty == Entry.Property)
+				{
+					RefreshGizmo(DependentEntry, DataflowNode);
+				}
+			}
+
 			DataflowNode->Invalidate();
 			break;
 		}
@@ -169,10 +200,25 @@ void UDataflowPropertyGizmoManager::OnEndTransformEdit(UTransformProxy* Proxy)
 }
 
 //------------------------------------------------------------------------------
-// Property ↔ FTransform conversion helpers
+// Property/FTransform conversion helpers
 //------------------------------------------------------------------------------
+FTransform UDataflowPropertyGizmoManager::ReadPropertyAsTransform(const FPropertyGizmoEntry& Entry, const void* NodeMemory) const
+{
+	FTransform Transform = ReadPropertyAsTransform(Entry.Property, Entry.GizmoType, NodeMemory);
 
-FTransform UDataflowPropertyGizmoManager::ReadPropertyAsTransform(const FProperty* Property, const void* NodeMemory) const
+	if (Entry.PositionProperty && Entry.GizmoType != EGizmoType::Transform && Entry.GizmoType != EGizmoType::Translate)
+	{
+		FPropertyGizmoEntry PositionEntry{ Entry };
+		PositionEntry.Property = Entry.PositionProperty;
+		PositionEntry.PositionProperty = nullptr;
+		PositionEntry.GizmoType = EGizmoType::Translate;
+		FTransform PositionTransform = ReadPropertyAsTransform(PositionEntry, NodeMemory);
+		Transform.SetTranslation(PositionTransform.GetTranslation());
+	}
+	return Transform;
+}
+
+FTransform UDataflowPropertyGizmoManager::ReadPropertyAsTransform(const FProperty* Property, const EGizmoType GizmoType, const void* NodeMemory) const
 {
 	if (const FStructProperty* StructProp = CastField<const FStructProperty>(Property))
 	{
@@ -180,111 +226,269 @@ FTransform UDataflowPropertyGizmoManager::ReadPropertyAsTransform(const FPropert
 
 		if (StructProp->Struct == TBaseStructure<FTransform>::Get())
 		{
-			return *static_cast<const FTransform*>(PropAddr);
+			const FTransform Value = *static_cast<const FTransform*>(PropAddr);
+			if (GizmoType == EGizmoType::Transform)
+			{
+				return Value;
+			}
+			else if (GizmoType == EGizmoType::Translate)
+			{
+				return FTransform(FQuat::Identity, Value.GetTranslation(), FVector::OneVector);
+			}
+			else if (GizmoType == EGizmoType::Rotate)
+			{
+				return FTransform(Value.GetRotation(), FVector::ZeroVector, FVector::OneVector);
+			}
+			else if (GizmoType == EGizmoType::Scale)
+			{
+				return FTransform(FQuat::Identity, FVector::ZeroVector, Value.GetScale3D());
+			}
 		}
 		if (StructProp->Struct == TBaseStructure<FVector>::Get())
 		{
-			return FTransform(*static_cast<const FVector*>(PropAddr));
+			const FVector Value = *static_cast<const FVector*>(PropAddr);
+			if (GizmoType == EGizmoType::Translate)
+			{
+				return FTransform(FQuat::Identity, Value, FVector::OneVector);
+			}
+			else if (GizmoType == EGizmoType::Rotate)
+			{
+				return FTransform(FQuat::MakeFromEuler(Value), FVector::ZeroVector, FVector::OneVector);
+			}
+			else if (GizmoType == EGizmoType::Scale)
+			{
+				return FTransform(FQuat::Identity, FVector::ZeroVector, Value);
+			}
 		}
 		if (StructProp->Struct == TVariantStructure<FVector3f>::Get())
 		{
-			const FVector3f V = *static_cast<const FVector3f*>(PropAddr);
-			return FTransform(FVector(V.X, V.Y, V.Z));
+			const FVector Value = FVector(*static_cast<const FVector3f*>(PropAddr));
+			if (GizmoType == EGizmoType::Translate)
+			{
+				return FTransform(FQuat::Identity, Value, FVector::OneVector);
+			}
+			else if (GizmoType == EGizmoType::Rotate)
+			{
+				return FTransform(FQuat::MakeFromEuler(Value), FVector::ZeroVector, FVector::OneVector);
+			}
+			else if (GizmoType == EGizmoType::Scale)
+			{
+				return FTransform(FQuat::Identity, FVector::ZeroVector, Value);
+			}
 		}
 		if (StructProp->Struct == TBaseStructure<FQuat>::Get())
 		{
-			return FTransform(*static_cast<const FQuat*>(PropAddr));
+			if (GizmoType == EGizmoType::Rotate)
+			{
+				return FTransform(*static_cast<const FQuat*>(PropAddr));
+			}
 		}
 		if (StructProp->Struct == TBaseStructure<FRotator>::Get())
 		{
-			return FTransform(static_cast<const FRotator*>(PropAddr)->Quaternion());
+			if (GizmoType == EGizmoType::Rotate)
+			{
+				return FTransform(static_cast<const FRotator*>(PropAddr)->Quaternion());
+			}
 		}
 	}
 	else if (const FFloatProperty* FloatProp = CastField<const FFloatProperty>(Property))
 	{
-		const float Scale = *FloatProp->ContainerPtrToValuePtr<float>(NodeMemory);
-		return FTransform(FQuat::Identity, FVector::ZeroVector, FVector(Scale));
+		if (GizmoType == EGizmoType::Scale)
+		{
+			const float Scale = *FloatProp->ContainerPtrToValuePtr<float>(NodeMemory);
+			return FTransform(FQuat::Identity, FVector::ZeroVector, FVector(Scale));
+		}
 	}
 	else if (const FDoubleProperty* DoubleProp = CastField<const FDoubleProperty>(Property))
 	{
-		const double Scale = *DoubleProp->ContainerPtrToValuePtr<double>(NodeMemory);
-		return FTransform(FQuat::Identity, FVector::ZeroVector, FVector(Scale));
+		if (GizmoType == EGizmoType::Scale)
+		{
+			const double Scale = *DoubleProp->ContainerPtrToValuePtr<double>(NodeMemory);
+			return FTransform(FQuat::Identity, FVector::ZeroVector, FVector(Scale));
+		}
 	}
-
 	return FTransform::Identity;
 }
 
-void UDataflowPropertyGizmoManager::WriteTransformToProperty(const FProperty* Property, void* NodeMemory, const FTransform& NewTransform) const
+void UDataflowPropertyGizmoManager::WriteTransformToProperty(const FPropertyGizmoEntry& Entry, void* NodeMemory, const FTransform& NewTransform) const
 {
-	if (const FStructProperty* StructProp = CastField<const FStructProperty>(Property))
+	if (const FStructProperty* StructProp = CastField<const FStructProperty>(Entry.Property))
 	{
 		void* PropAddr = StructProp->ContainerPtrToValuePtr<void>(NodeMemory);
 
 		if (StructProp->Struct == TBaseStructure<FTransform>::Get())
 		{
-			*static_cast<FTransform*>(PropAddr) = NewTransform;
+			FTransform& ValueToSet = *static_cast<FTransform*>(PropAddr);
+			if (Entry.GizmoType == EGizmoType::Transform)
+			{
+				ValueToSet = NewTransform;
+			}
+			else if (Entry.GizmoType == EGizmoType::Translate)
+			{
+				ValueToSet.SetTranslation(NewTransform.GetTranslation());
+			}
+			else if (Entry.GizmoType == EGizmoType::Rotate)
+			{
+				ValueToSet.SetRotation(NewTransform.GetRotation());
+			}
+			else if (Entry.GizmoType == EGizmoType::Scale)
+			{
+				ValueToSet.SetScale3D(NewTransform.GetScale3D());
+			}
 		}
 		else if (StructProp->Struct == TBaseStructure<FVector>::Get())
 		{
-			*static_cast<FVector*>(PropAddr) = NewTransform.GetTranslation();
+			FVector& ValueToSet = *static_cast<FVector*>(PropAddr);
+			if (Entry.GizmoType == EGizmoType::Translate)
+			{
+				ValueToSet = NewTransform.GetTranslation();
+			}
+			else if (Entry.GizmoType == EGizmoType::Rotate)
+			{
+				ValueToSet = NewTransform.GetRotation().Rotator().Euler();
+			}
+			else if (Entry.GizmoType == EGizmoType::Scale)
+			{
+				ValueToSet = NewTransform.GetScale3D();
+			}
 		}
 		else if (StructProp->Struct == TVariantStructure<FVector3f>::Get())
 		{
-			const FVector T = NewTransform.GetTranslation();
-			*static_cast<FVector3f*>(PropAddr) = FVector3f(T.X, T.Y, T.Z);
+			FVector3f& ValueToSet = *static_cast<FVector3f*>(PropAddr);
+			if (Entry.GizmoType == EGizmoType::Translate)
+			{
+				ValueToSet = FVector3f(NewTransform.GetTranslation());
+			}
+			if (Entry.GizmoType == EGizmoType::Rotate)
+			{
+				ValueToSet = FVector3f(NewTransform.GetRotation().Rotator().Euler());
+			}
+			if (Entry.GizmoType == EGizmoType::Scale)
+			{
+				ValueToSet = FVector3f(NewTransform.GetScale3D());
+			}
 		}
 		else if (StructProp->Struct == TBaseStructure<FQuat>::Get())
 		{
-			*static_cast<FQuat*>(PropAddr) = NewTransform.GetRotation();
+			if (Entry.GizmoType == EGizmoType::Rotate)
+			{
+				*static_cast<FQuat*>(PropAddr) = NewTransform.GetRotation();
+			}
 		}
 		else if (StructProp->Struct == TBaseStructure<FRotator>::Get())
 		{
-			*static_cast<FRotator*>(PropAddr) = NewTransform.GetRotation().Rotator();
+			if (Entry.GizmoType == EGizmoType::Rotate)
+			{
+				*static_cast<FRotator*>(PropAddr) = NewTransform.GetRotation().Rotator();
+			}
 		}
 	}
-	else if (const FFloatProperty* FloatProp = CastField<const FFloatProperty>(Property))
+	else if (const FFloatProperty* FloatProp = CastField<const FFloatProperty>(Entry.Property))
 	{
-		*FloatProp->ContainerPtrToValuePtr<float>(NodeMemory) = (float)NewTransform.GetScale3D().X;
+		if (Entry.GizmoType == EGizmoType::Scale)
+		{
+			*FloatProp->ContainerPtrToValuePtr<float>(NodeMemory) = (float)NewTransform.GetScale3D().X;
+		}
 	}
-	else if (const FDoubleProperty* DoubleProp = CastField<const FDoubleProperty>(Property))
+	else if (const FDoubleProperty* DoubleProp = CastField<const FDoubleProperty>(Entry.Property))
 	{
-		*DoubleProp->ContainerPtrToValuePtr<double>(NodeMemory) = NewTransform.GetScale3D().X;
+		if (Entry.GizmoType == EGizmoType::Scale)
+		{
+			*DoubleProp->ContainerPtrToValuePtr<double>(NodeMemory) = NewTransform.GetScale3D().X;
+		}
 	}
 }
 
 //------------------------------------------------------------------------------
-// Sub-element mapping
+// Canvas text overlay
 //------------------------------------------------------------------------------
 
-bool UDataflowPropertyGizmoManager::IsPropertyEditable(
-	const FProperty* Property,
-	const UScriptStruct* ScriptStruct,
-	const void* NodeMemory)
+void UDataflowPropertyGizmoManager::DrawPropertyLabels(FCanvas* Canvas, const FSceneView* SceneView) const
 {
+#if WITH_EDITOR
+	if (!Canvas || !SceneView)
+	{
+		return;
+	}
+	const float DPIScale = Canvas->GetDPIScale();
+	for (const FPropertyGizmoEntry& Entry : PropertyEntries)
+	{
+		if (!TransformProxies.IsValidIndex(Entry.ArrayIndex) || !TransformProxies[Entry.ArrayIndex])
+		{
+			continue;
+		}
+		const FVector Origin = TransformProxies[Entry.ArrayIndex]->GetTransform().GetTranslation();
+		FVector2D PixelLocation;
+		if (SceneView->WorldToPixel(Origin, PixelLocation))
+		{
+			const FString LabelText = Entry.Property->GetDisplayNameText().ToString();
+			FCanvasTextItem TextItem(PixelLocation / DPIScale, FText::FromString(LabelText), GEngine->GetSmallFont(), FLinearColor::White);
+			TextItem.Scale = FVector2D::UnitVector;
+			TextItem.EnableShadow(FLinearColor::Black);
+			TextItem.Draw(Canvas);
+		}
+	}
+#endif
+}
+
+/*static*/ bool UDataflowPropertyGizmoManager::IsPropertyEditable(const FDataflowNode& DataflowNode, const FProperty& Property)
+{
+	// connected inputs are not be hand editable, because they are driven by upstreamn node output
+	if (const FDataflowInput* Input = DataflowNode.FindInput(Property.GetFName()))
+	{
+		if (Input->IsConnected())
+		{
+			return false;
+		}
+	}
+
 	// Todo(Dataflow) add support for reading EditCondition
 	return true; //  return EditConditionEvaluator::IsPropertyEditable(Property, ScriptStruct, NodeMemory);
 }
 
-ETransformGizmoSubElements UDataflowPropertyGizmoManager::GizmoTypeStringToSubElements(const FString& GizmoTypeStr)
+/*static*/ UDataflowPropertyGizmoManager::EGizmoType UDataflowPropertyGizmoManager::GizmoTypeFromString(const FString& GizmoTypeStr)
 {
 	if (GizmoTypeStr == TEXT("Translate"))
 	{
+		return EGizmoType::Translate;
+	}
+	if (GizmoTypeStr == TEXT("Rotate"))
+	{
+		return EGizmoType::Rotate;
+	}
+	if (GizmoTypeStr == TEXT("Scale"))
+	{
+		return EGizmoType::Scale;
+	}
+	if (GizmoTypeStr == TEXT("Transform"))
+	{
+		return EGizmoType::Transform;
+	}
+	return EGizmoType::None;
+}
+
+/*static*/ ETransformGizmoSubElements UDataflowPropertyGizmoManager::GizmoTypeToSubElements(const EGizmoType GizmoType)
+{
+	switch (GizmoType)
+	{
+	case EGizmoType::Translate:
+	{
 		return ETransformGizmoSubElements::TranslateAllAxes | ETransformGizmoSubElements::TranslateAllPlanes;
 	}
-	//if (GizmoTypeStr == TEXT("Rotate"))
-	//{
-	//	return ETransformGizmoSubElements::RotateAllAxes | ETransformGizmoSubElements::FreeRotate;
-	//}
-	//if (GizmoTypeStr == TEXT("Scale"))
-	//{
-	//	return ETransformGizmoSubElements::ScaleAllAxes | ETransformGizmoSubElements::ScaleAllPlanes | ETransformGizmoSubElements::ScaleUniform;
-	//}
-	if (GizmoTypeStr == TEXT("Transform"))
+	case EGizmoType::Rotate:
+	{
+		return ETransformGizmoSubElements::RotateAllAxes | ETransformGizmoSubElements::FreeRotate;
+	}
+	case EGizmoType::Scale:
+	{
+		return ETransformGizmoSubElements::ScaleAllAxes | ETransformGizmoSubElements::ScaleAllPlanes | ETransformGizmoSubElements::ScaleUniform;
+	}
+	case EGizmoType::Transform:
 	{
 		return ETransformGizmoSubElements::TranslateAllAxes | ETransformGizmoSubElements::TranslateAllPlanes
 			| ETransformGizmoSubElements::RotateAllAxes
 			| ETransformGizmoSubElements::ScaleAllAxes | ETransformGizmoSubElements::ScaleAllPlanes | ETransformGizmoSubElements::ScaleUniform;
 	}
-
+	}
 	return ETransformGizmoSubElements::None;
 }

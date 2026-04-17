@@ -3457,6 +3457,14 @@ const FString& FDataflowEditorToolkit::GetDebugDrawOverlayString() const
 	return DebugDrawOverlayString;
 }
 
+void FDataflowEditorToolkit::DrawPropertyGizmoLabels(FCanvas* Canvas, const FSceneView* SceneView) const
+{
+	if (PropertyGizmoManager)
+	{
+		PropertyGizmoManager->DrawPropertyLabels(Canvas, SceneView);
+	}
+}
+
 void FDataflowEditorToolkit::OnConstructionViewModeChanged(const UE::Dataflow::IDataflowConstructionViewMode* NewConstructionViewMode)
 {
 	UpdateGizmos();

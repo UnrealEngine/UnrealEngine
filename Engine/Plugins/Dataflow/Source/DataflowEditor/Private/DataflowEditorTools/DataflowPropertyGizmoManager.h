@@ -8,6 +8,10 @@
 
 #define UE_API DATAFLOWEDITOR_API
 
+struct FDataflowNode;
+
+class FCanvas;
+class FSceneView;
 class UCombinedTransformGizmo;
 class UDataflowEdNode;
 class UInteractiveToolManager;
@@ -32,6 +36,15 @@ class UDataflowPropertyGizmoManager : public UObject
 {
 	GENERATED_BODY()
 
+	enum class EGizmoType
+	{
+		None,
+		Translate,
+		Rotate,
+		Scale,
+		Transform,
+	};
+
 public:
 
 	/** Create gizmos for all GizmoType-annotated properties on the given node. Call when a node is selected. */
@@ -46,20 +59,29 @@ public:
 
 	bool HasActiveGizmos() const { return TransformProxies.Num() > 0; }
 
+	/** Draw the property name as a text overlay at each gizmo's world-space origin. Call from viewport DrawCanvas. */
+	UE_API void DrawPropertyLabels(FCanvas* Canvas, const FSceneView* SceneView) const;
+
 private:
 
 	/** Parallel-array entry tying a reflected property to its gizmo/proxy indices. */
 	struct FPropertyGizmoEntry
 	{
+		EGizmoType GizmoType = EGizmoType::None;
 		FProperty* Property = nullptr;
+		FProperty* PositionProperty = nullptr;
 		int32 ArrayIndex = INDEX_NONE;
 	};
 
-	FTransform ReadPropertyAsTransform(const FProperty* Property, const void* NodeMemory) const;
-	void WriteTransformToProperty(const FProperty* Property, void* NodeMemory, const FTransform& NewTransform) const;
+	FTransform ReadPropertyAsTransform(const FPropertyGizmoEntry& Entry, const void* NodeMemory) const;
+	FTransform ReadPropertyAsTransform(const FProperty* Property, const EGizmoType GizmoType, const void* NodeMemory) const;
+	void WriteTransformToProperty(const FPropertyGizmoEntry& Entry, void* NodeMemory, const FTransform& NewTransform) const;
 
-	static ETransformGizmoSubElements GizmoTypeStringToSubElements(const FString& GizmoTypeStr);
-	static bool IsPropertyEditable(const FProperty* Property, const UScriptStruct* ScriptStruct, const void* NodeMemory);
+	void RefreshGizmo(const FPropertyGizmoEntry& Entry, const TSharedPtr<const FDataflowNode>& Node);
+
+	static EGizmoType GizmoTypeFromString(const FString& GizmoTypeStr);
+	static ETransformGizmoSubElements GizmoTypeToSubElements(const EGizmoType GizmoTypeStr);
+	static bool IsPropertyEditable(const FDataflowNode& DataflowNode, const FProperty& Property);
 
 	void OnEndTransformEdit(UTransformProxy* Proxy);
 
