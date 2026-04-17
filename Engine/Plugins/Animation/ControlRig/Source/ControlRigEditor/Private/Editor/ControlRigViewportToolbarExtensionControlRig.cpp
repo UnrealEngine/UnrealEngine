@@ -6,10 +6,10 @@
 #include "BlueprintEditor.h"
 #include "ControlRigContextMenuContext.h"
 #include "ControlRigEditorStyle.h"
+#include "EditMode/ControlRigEditModeSettings.h"
 #include "Editor/ControlRigEditor.h"
 #include "Editor/ControlRigEditorCommands.h"
 #include "Editor/ControlRigNewEditor.h"
-#include "SEditorViewport.h"
 #include "Settings/ControlRigSettings.h"
 #include "Templates/SharedPointer.h"
 #include "ToolMenu.h"
@@ -61,6 +61,52 @@ namespace UE::ControlRigEditor
 					]
 				];
 		}
+		
+		/** Creates a widget to edit hovered alpha value in editor */
+		TSharedRef<SWidget> MakeHoveredAlphaWidget()
+		{
+			FProperty* HoveredProperty =
+				UControlRigEditModeSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, HoveredColor));
+			
+			auto UpdateAlpha = [HoveredProperty](const float Value, EPropertyChangeType::Type ChangeType)
+			{
+				if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
+				{
+					Settings->HoveredColor.A = FMath::Clamp(Value, 0.f, 1.f);
+					FPropertyChangedEvent Event(HoveredProperty, ChangeType);
+					Settings->OnSettingChanged().Broadcast(Settings, Event);
+				}
+			};
+			
+			return 
+				SNew(SBox)
+				.HAlign(HAlign_Right)
+				[
+					SNew(SBox)
+					.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+					.WidthOverride(100.0f)
+					[
+						SNew(SNumericEntryBox<float>)
+						.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+						.AllowSpin(true)
+						.MinSliderValue(0.0f)
+						.MaxSliderValue(1.0f)
+						.Value_Lambda([]()
+						{
+							const UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();		
+							return Settings ? Settings->HoveredColor.A : 0.f;
+						})
+						.OnValueChanged_Lambda([UpdateAlpha](float Value)
+						{
+							UpdateAlpha(Value, EPropertyChangeType::Interactive);
+						})
+						.OnValueCommitted_Lambda([UpdateAlpha](float Value, ETextCommit::Type)
+						{
+							UpdateAlpha(Value, EPropertyChangeType::ValueSet);
+						})
+					]
+				];
+		}
 
 		/** Adds the control rig sub menu to the toolbar */
 		FToolMenuEntry CreateControlRigEntry(const IControlRigEditorAssetInterface& Asset)
@@ -93,6 +139,14 @@ namespace UE::ControlRigEditor
 							"AxesScale",
 							MakeAxisScaleWidget(),
 							LOCTEXT("ControlRigAxesScale", "Axes Scale")));
+							
+						constexpr bool bNoIndent = false, bSearchable = true, bNoPadding = false;
+						ControlRigSection.AddEntry(FToolMenuEntry::InitWidget(
+							"Hovered Alpha",
+							MakeHoveredAlphaWidget(),
+							LOCTEXT("ControlRigHoveredAlpha", "Hovered Alpha"),
+							bNoIndent, bSearchable, bNoPadding,
+							LOCTEXT("ControlRigEditorHoveredAlphaToolTip", "Alpha value for hovered color.")));
 
 						// Entries for Modular Rigs
 						if (WeakAsset.IsValid() && WeakAsset.Get()->IsModularRig())

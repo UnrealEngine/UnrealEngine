@@ -13,9 +13,9 @@
 #include "ILevelEditor.h"
 #include "InteractiveToolManager.h"
 #include "EditorModeManager.h"
-#include "SEditorViewport.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
+#include "Widgets/Input/SNumericEntryBox.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigViewportToolbar"
 
@@ -24,6 +24,51 @@ namespace UE::ControlRig::Private
 
 const FName ControlRigOwnerName = "ControlRigViewportToolbar";
 
+TSharedRef<SWidget> MakeHoveredAlphaWidget()
+{
+	FProperty* HoveredProperty =
+		UControlRigEditModeSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UControlRigEditModeSettings, HoveredColor));
+		
+	auto UpdateAlpha = [HoveredProperty](const float Value, EPropertyChangeType::Type ChangeType)
+	{
+		if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
+		{
+			Settings->HoveredColor.A = FMath::Clamp(Value, 0.f, 1.f);
+			FPropertyChangedEvent Event(HoveredProperty, ChangeType);
+			Settings->OnSettingChanged().Broadcast(Settings, Event);
+		}
+	};
+	
+	return 
+		SNew(SBox)
+		.HAlign(HAlign_Right)
+		[
+			SNew(SBox)
+			.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
+			.WidthOverride(100.0f)
+			[
+				SNew(SNumericEntryBox<float>)
+				.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+				.AllowSpin(true)
+				.MinSliderValue(0.0f)
+				.MaxSliderValue(1.0f)
+				.Value_Lambda([]()
+				{
+					const UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>();		
+					return Settings ? Settings->HoveredColor.A : 0.f;
+				})
+				.OnValueChanged_Lambda([UpdateAlpha](float Value)
+				{
+					UpdateAlpha(Value, EPropertyChangeType::Interactive);
+				})
+				.OnValueCommitted_Lambda([UpdateAlpha](float Value, ETextCommit::Type)
+				{
+					UpdateAlpha(Value, EPropertyChangeType::ValueSet);
+				})
+			]
+		];
+}
+	
 } // namespace UE::ControlRig::Private
 
 
@@ -488,6 +533,18 @@ void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(const FName In
 							EUserInterfaceActionType::ToggleButton
 						);
 						UnnamedSection.AddEntry(Entry);
+					}
+					
+					{
+						UnnamedSection.AddSeparator("SliderSection");
+						
+						constexpr bool bNoIndent = false, bSearchable = true, bNoPadding = false;
+						UnnamedSection.AddEntry(FToolMenuEntry::InitWidget(
+						"Hovered Alpha",
+						Private::MakeHoveredAlphaWidget(),
+						LOCTEXT("ControlRigHoveredAlpha", "Hovered Alpha"),
+						bNoIndent, bSearchable, bNoPadding,
+						LOCTEXT("ControlRigHoveredAlphaToolTip", "Alpha value for hovered color.")));
 					}
 				}
 			}
