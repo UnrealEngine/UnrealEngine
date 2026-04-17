@@ -152,9 +152,22 @@ namespace EpicGames.ProjectStore
 		}
 
 		/// <inheritdoc />
+		public Task DownloadBuildAsyncEx(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<string>? includeFiles = null, List<string>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
+		{
+			NamespaceId? ns = _options.Value.NamespaceId != null ? new NamespaceId(_options.Value.NamespaceId) : null;
+			return DownloadBuildAsync(ns, bucketId, buildId, outputDir, includeFiles, excludeFiles, downloadOptions, progress, optionsOverride, cancellationToken);
+		}
+
+		/// <inheritdoc />
 		public void DownloadBuild(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles = null, List<FilePattern>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
 			DownloadBuildAsync(bucketId, buildId, outputDir, includeFiles, excludeFiles, downloadOptions, progress, optionsOverride, cancellationToken).Wait(cancellationToken);
+		}
+
+		/// <inheritdoc />
+		public void DownloadBuildEx(StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<string>? includeFiles = null, List<string>? excludeFiles = null, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
+		{
+			DownloadBuildAsyncEx(bucketId, buildId, outputDir, includeFiles, excludeFiles, downloadOptions, progress, optionsOverride, cancellationToken).Wait(cancellationToken);
 		}
 
 		/// <inheritdoc />
@@ -181,6 +194,15 @@ namespace EpicGames.ProjectStore
 
 		private async Task DownloadBuildAsync(NamespaceId? namespaceId, StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, List<FilePattern>? includeFiles, List<FilePattern>? excludeFiles, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
 		{
+			// Since wildcard options essentially boil down to a string, we transform the File Pattern list(s) here to string list/enumerable
+			await DownloadBuildAsync(namespaceId, bucketId, buildId, outputDir, 
+						includeFiles?.Select(p => ToZenWildcard(outputDir, p)), 
+						excludeFiles?.Select(p => ToZenWildcard(outputDir, p)), 
+						downloadOptions, progress, optionsOverride, cancellationToken);
+		}
+
+		private async Task DownloadBuildAsync(NamespaceId? namespaceId, StringId bucketId, CbObjectId buildId, DirectoryReference outputDir, IEnumerable<string>? includeFiles, IEnumerable<string>? excludeFiles, CloudBuildDownloadOptions? downloadOptions = null, IProgress<(float, string)>? progress = null, CloudBuildOptionsOverride? optionsOverride = null, CancellationToken cancellationToken = default)
+		{
 			NamespaceId? ns = optionsOverride?.NamespaceId ?? namespaceId;
 			if (ns == null)
 			{
@@ -191,13 +213,13 @@ namespace EpicGames.ProjectStore
 			string boostWorkerMemoryOption = downloadOptions?.BoostWorkerMemory ?? false ? "--boost-worker-memory" : "";
 			string allowMultipartOption = downloadOptions?.AllowMultipart != null ? $"--allow-multipart={downloadOptions.AllowMultipart}" : "";
 			string append = downloadOptions?.Append ?? false ? "--append=true" : String.Empty;
-			string clean = downloadOptions?.Clean ?? false ? "--clean" : ""; 
+			string clean = downloadOptions?.Clean ?? false ? "--clean" : "";
 			// trace file option needs to be passed before other arguments including the verbs
 			string traceOption = downloadOptions?.TraceFile != null ? $"--tracefile={downloadOptions.TraceFile.FullName} " : "";
 			string zenFolderPath = downloadOptions?.ZenStateFolder != null ? $"--zen-folder-path={downloadOptions.ZenStateFolder.FullName} " : "";
 
-			string wildcardOption = includeFiles == null ? "" : $"--wildcard \"{String.Join(';', includeFiles.Select(p => ToZenWildcard(outputDir, p)))}\"";
-			string excludeOption = excludeFiles == null ? "" : $"--exclude-wildcard \"{String.Join(';', excludeFiles.Select(p => ToZenWildcard(outputDir, p)))}\"";
+			string wildcardOption = includeFiles == null ? "" : $"--wildcard \"{String.Join(';', includeFiles)}\"";
+			string excludeOption = excludeFiles == null ? "" : $"--exclude-wildcard \"{String.Join(';', excludeFiles)}\"";
 			// pass the access token via environment variable to avoid showing it on the cli
 			string cmdline = $"{traceOption}builds download {_options.Value.GetHostCliArgs(optionsOverride)} --namespace {ns} --bucket {bucketId} {wildcardOption} {excludeOption} {allowMultipartOption} {append} {clean} {http2Options} {boostWorkersOption} {boostWorkerMemoryOption} {zenFolderPath} \"{outputDir}\" {buildId}";
 
