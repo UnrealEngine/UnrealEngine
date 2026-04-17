@@ -38,7 +38,7 @@ public:
 	// The strength which we drive towards the target length. This is the oscillation frequency, so
 	// low values will be soft and springy, but values significantly above 1/timestep will track
 	// the target very accurately.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard", Units = "Hertz"))
 	float Strength = 2.0f;
 
 	// DampingRatio for the constraint
@@ -46,7 +46,7 @@ public:
 	float DampingRatio = 1.0f;
 
 	// Additional damping for the constraint
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard", Units = "Hertz"))
 	float ExtraDamping = 0.0f;
 
 	// The target length will be calculated automatically, multiplied by this
@@ -54,7 +54,7 @@ public:
 	float LengthMultiplier = 1.0f;
 
 	// This will be added on to the target length after the automatic/multiplication
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (Units = "Centimeters"))
 	float ExtraLength = 0.0f;
 
 	UE_API virtual void Save(FArchive& Ar) override;

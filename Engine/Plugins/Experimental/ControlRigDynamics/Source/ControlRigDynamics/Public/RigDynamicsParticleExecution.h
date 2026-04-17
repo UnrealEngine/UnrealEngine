@@ -105,7 +105,7 @@ struct FRigUnit_HierarchySetDynamicsParticleMass : public FRigUnit_DynamicsBaseM
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The mass of the Dynamics Particle
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, Units = "Kilograms"))
 	float Mass = RigDynamicsDefaultParticleMass;
 };
 
@@ -125,7 +125,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleMass : public FRigUnit_DynamicsBase
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The mass of the Dynamics Particle
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Kilograms"))
 	float Mass = RigDynamicsDefaultParticleMass;
 };
 
@@ -145,7 +145,7 @@ struct FRigUnit_HierarchySetDynamicsParticleRadius : public FRigUnit_DynamicsBas
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The radius of the Dynamics Particle, used for collision
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, Units = "Centimeters"))
 	float Radius = RigDynamicsDefaultParticleRadius;
 };
 
@@ -165,7 +165,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleRadius : public FRigUnit_DynamicsBas
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The radius of the Dynamics Particle, used for collision
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Centimeters"))
 	float Radius = RigDynamicsDefaultParticleRadius;
 };
 
@@ -265,7 +265,7 @@ struct FRigUnit_HierarchySetDynamicsParticleStrength : public FRigUnit_DynamicsB
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The strength which drives towards the target (oscillation frequency)
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
 	float Strength = 2.0f;
 };
 
@@ -285,7 +285,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleStrength : public FRigUnit_DynamicsB
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// The strength which drives towards the target (oscillation frequency)
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Hertz"))
 	float Strength = 0.0f;
 };
 
@@ -345,7 +345,7 @@ struct FRigUnit_HierarchySetDynamicsParticleExtraDamping : public FRigUnit_Dynam
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// Extra damping for the particle
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
 	float ExtraDamping = 0.0f;
 };
 
@@ -365,7 +365,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleExtraDamping : public FRigUnit_Dynam
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
 
 	// Extra damping for the particle
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Hertz"))
 	float ExtraDamping = 0.0f;
 };
 
@@ -467,7 +467,7 @@ struct FRigUnit_HierarchySetDynamicsParticleAngleLimit : public FRigUnit_Dynamic
 	// This applies a soft constraint to make this particle align with the target direction from its
 	// parent, to within this angle (in degrees). This effectively gives us a limit on the deviation
 	// from the target pose.
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Degrees"))
 	float AngleLimit = 0.0f;
 };
 
@@ -489,7 +489,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleAngleLimit : public FRigUnit_Dynamic
 	// This applies a soft constraint to make this particle align with the target direction from its
 	// parent, to within this angle (in degrees). This effectively gives us a limit on the deviation
 	// from the target pose.
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Degrees"))
 	float AngleLimit = 0.0f;
 };
 
@@ -511,7 +511,7 @@ struct FRigUnit_HierarchySetDynamicsParticleAngleLimitStrength : public FRigUnit
 	// The strength of the angle limit constraint (oscillation frequency). High values impose the
 	// limit more rigidly, low values allow soft/springy deviation before settling. Zero disables
 	// the angle limit.
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
 	float AngleLimitStrength = 0.0f;
 };
 
@@ -533,7 +533,7 @@ struct FRigUnit_HierarchyGetDynamicsParticleAngleLimitStrength : public FRigUnit
 	// The strength of the angle limit constraint (oscillation frequency). High values impose the
 	// limit more rigidly, low values allow soft/springy deviation before settling. Zero disables
 	// the angle limit.
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Hertz"))
 	float AngleLimitStrength = 0.0f;
 };
 

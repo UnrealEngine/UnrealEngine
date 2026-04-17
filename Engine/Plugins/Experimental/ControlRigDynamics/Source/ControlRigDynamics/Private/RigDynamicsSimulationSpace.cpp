@@ -227,7 +227,8 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 	}
 	if (Settings.bClampAngularVelocity)
 	{
-		WorldAngVel = WorldAngVel.GetClampedToMaxSize(Settings.MaxAngularVelocity);
+		// Stored angular velocity is rad/s; MaxAngularVelocity is authored in deg/s.
+		WorldAngVel = WorldAngVel.GetClampedToMaxSize(FMath::DegreesToRadians(Settings.MaxAngularVelocity));
 	}
 	if (Settings.bClampLinearAcceleration)
 	{
@@ -235,7 +236,8 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 	}
 	if (Settings.bClampAngularAcceleration)
 	{
-		WorldAngAccel = WorldAngAccel.GetClampedToMaxSize(Settings.MaxAngularAcceleration);
+		// Stored angular acceleration is rad/s/s; MaxAngularAcceleration is authored in deg/s/s.
+		WorldAngAccel = WorldAngAccel.GetClampedToMaxSize(FMath::DegreesToRadians(Settings.MaxAngularAcceleration));
 	}
 
 	// Add external velocities

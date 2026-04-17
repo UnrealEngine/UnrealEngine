@@ -21,11 +21,11 @@ struct FRigDynamicsParticleProperties
 	friend FArchive& operator <<(FArchive& Ar, FRigDynamicsParticleProperties& Data);
 
 	// The radius of the particle, used for collision
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", Units = "Centimeters"))
 	float Radius = RigDynamicsDefaultParticleRadius;
 
 	// The mass of the particle, affecting how it will respond to constraints (and external forces etc)
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0001"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0001", Units = "Kilograms"))
 	float Mass = RigDynamicsDefaultParticleMass;
 
 	// How the particle moves
@@ -39,7 +39,7 @@ struct FRigDynamicsParticleProperties
 	// The strength which we drive towards the target (when simulated). This is the oscillation
 	// frequency, so low values will be soft and springy, but values significantly above
 	// 1/timestep will track the target very accurately.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", Units = "Hertz"))
 	float Strength = 2.0f;
 
 	// DampingRatio for the particle
@@ -47,7 +47,7 @@ struct FRigDynamicsParticleProperties
 	float DampingRatio = 0.5f;
 
 	// Additional damping for the particle
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", Units = "Hertz"))
 	float ExtraDamping = 0.0f;
 
 	// If TargetVelocityInfluence = 1 then the target's velocity will be used for damping. If 0 then the
@@ -62,13 +62,13 @@ struct FRigDynamicsParticleProperties
 
 	// Constrains this particle to align with the target direction from its parent, to within this
 	// angle (in degrees). This effectively gives us a limit on the deviation from the target pose.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", Units = "Degrees"))
 	float AngleLimit = 0.0f;
 
 	// The strength of the angle limit constraint (oscillation frequency). High values impose the
 	// limit more rigidly, low values allow soft/springy deviation before settling. Zero disables
 	// the angle limit.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", Units = "Hertz"))
 	float AngleLimitStrength = 0.0f;
 
 	// A list of colliders we shouldn't collide with
