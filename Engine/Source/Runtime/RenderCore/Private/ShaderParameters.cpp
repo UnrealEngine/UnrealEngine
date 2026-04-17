@@ -470,6 +470,13 @@ static FString CreateHLSLUniformBufferDeclaration(const TCHAR* UniformBufferName
 		// Type declarations are common between all UB generated code.
 		Builder.Append(Decl.ResourceDecls);
 
+		// Allow Texture2DMultiView to represent either a Texture2D or Texture2DArray depending on whether shaders were compiled to use mobile multi-view (VK_KHR_multiview)
+		Builder.Append(TEXT("#if MOBILE_MULTI_VIEW\n"));
+		Builder.Append(TEXT("#define Texture2DMultiView Texture2DArray\n"));
+		Builder.Append(TEXT("#else\n"));
+		Builder.Append(TEXT("#define Texture2DMultiView Texture2D\n"));
+		Builder.Append(TEXT("#endif\n"));
+
 		if (bBindlessAccessible)
 		{
 			Builder.Append(TEXT("#if !(UE_BINDLESS_ENABLED && SUPPORTS_BINDLESS_UNIFORM_BUFFER)\n"));
