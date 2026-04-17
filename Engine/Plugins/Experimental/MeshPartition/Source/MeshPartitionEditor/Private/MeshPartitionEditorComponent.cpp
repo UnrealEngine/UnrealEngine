@@ -1842,11 +1842,11 @@ void UMeshPartitionEditorComponent::SetPauseTransformerPipeline(const bool bInSh
 			FActionableMessage ActionableMessage;
 		
 			ActionableMessage.bForceExpand = true;
-			ActionableMessage.Message = LOCTEXT("MegaMeshTransformerPipelinePaused.Message", "MegaMesh: Automatic nanite conversion is temporarily disabled");
-			ActionableMessage.Tooltip = LOCTEXT("MegaMeshTransformerPipelinePaused.Tooltip",
-												"Automatic conversion of Preview section meshes to Nanite is temporarily paused to allow faster iteration times at the cost of some rendering performance.\n"
+			ActionableMessage.Message = LOCTEXT("MeshPartitionTransformerPipelinePaused.Message", "MeshPartition: the transformer pipeline is temporarily disabled");
+			ActionableMessage.Tooltip = LOCTEXT("MeshPartitionTransformerPipelinePaused.Tooltip",
+												"The transformer pipeline is temporarily disabled; features like creating nanite static mesh are temporarily paused to allow faster iteration times at the cost of some rendering performance.\n"
 												"While paused, nanite tessellation may not be visible on the surface of the mesh.\n"
-												"To unpause, unselect everything or select any actor not related to the MegaMesh system.");
+												"To unpause, unselect everything or select any actor not related to the MeshPartition system.");
 		
 			ActionableMessageSubsystem->SetActionableMessage(MegaMeshMessageProvider, ActionableMessage);
 		}
