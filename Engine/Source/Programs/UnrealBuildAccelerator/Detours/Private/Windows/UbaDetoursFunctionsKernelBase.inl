@@ -2507,7 +2507,7 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 			buffer.data[0] = ToUpper(buffer.data[0]);
 			if (dwFlags == 2)
 				buffer.Prepend(AsView(L"\\??\\"));
-			UBA_ASSERT(requiredBufferSize == buffer.count);
+			UBA_ASSERTF(requiredBufferSize == buffer.count, TC("Length mismatch %u vs %u (%s)"), requiredBufferSize, buffer.count, buffer.data);
 
 			memcpy(lpszFilePath, buffer.data, (buffer.count + 1) * sizeof(tchar));
 			DEBUG_LOG_DETOURED(L"GetFinalPathNameByHandleW", L"%llu (%u) (%ls) -> Success", uintptr_t(hFile), dwFlags, lpszFilePath);

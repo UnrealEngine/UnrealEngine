@@ -499,10 +499,10 @@ namespace uba
 		return true;
 	}
 
-	void* SessionClient::GetProcessEnvironmentVariables()
+	Vector<tchar>& SessionClient::GetProcessEnvironmentVariables()
 	{
 		UBA_ASSERT(!m_environmentVariables.empty());
-		return m_environmentVariables.data();
+		return m_environmentVariables;
 	}
 
 	bool SessionClient::WriteBinFile(StringBufferBase& out, const StringView& binaryName, const CasKey& casKey, const KeyToString& applicationDir, u32 fileAttributes)
@@ -1487,15 +1487,7 @@ namespace uba
 			m_environmentVariables.insert(m_environmentVariables.end(), tempStr.begin(), tempStr.end());
 			m_environmentVariables.push_back(0);
 		}
-
-		#if PLATFORM_WINDOWS
-		AddEnvironmentVariableNoLock(TCV("TEMP"), m_tempPath);
-		AddEnvironmentVariableNoLock(TCV("TMP"), m_tempPath);
 		//AddEnvironmentVariableNoLock(TCV("WINEDEBUG"), TCV("+process"));
-		#else
-		AddEnvironmentVariableNoLock(TCV("TMPDIR"), m_tempPath);
-		#endif
-
 		StringBuffer<> v;
 		for (auto& var : m_localEnvironmentVariables)
 		{
@@ -2137,7 +2129,7 @@ namespace uba
 						startInfo.logFile = logFile.data;
 					}
 
-					void* env = GetProcessEnvironmentVariables();
+					Vector<tchar>& env = GetProcessEnvironmentVariables();
 
 					bool detourEnabled = !StringView(startInfo.applicationStr).GetFileName().Contains(TCV("ubatest.exe"));
 
