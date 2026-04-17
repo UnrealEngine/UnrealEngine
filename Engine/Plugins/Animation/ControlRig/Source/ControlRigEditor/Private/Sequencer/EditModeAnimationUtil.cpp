@@ -328,13 +328,17 @@ FDirectControl::~FDirectControl()
 	UnBind();
 }
 
-void FDirectControl::Bind(FEditorModeTools* InModeTools)
+void FDirectControl::Bind(const FEditorModeTools* InModeTools)
 {
 	UnBind();
 
-	if (InModeTools)
+	const UModeManagerInteractiveToolsContext* ToolsContext = InModeTools ? InModeTools->GetInteractiveToolsContext() : nullptr;
+	UEditorTransformGizmoContextObject* GizmoContext = ToolsContext && ToolsContext->ContextObjectStore ?
+		ToolsContext->ContextObjectStore->FindContext<UEditorTransformGizmoContextObject>() : nullptr;
+	
+	if (GizmoContext)
 	{
-		WeakModeTools = InModeTools->AsWeak();
+		WeakContext = GizmoContext;
 		BindGizmo(FindGizmo());
 
 		if (!GizmoChangeHandle.IsValid())
@@ -360,44 +364,30 @@ void FDirectControl::Bind(FEditorModeTools* InModeTools)
 		
 		if (!GizmoCreatedHandle.IsValid())
 		{
-			if (const UModeManagerInteractiveToolsContext* ToolsContext = InModeTools->GetInteractiveToolsContext())
+			GizmoCreatedHandle = GizmoContext->OnGizmoCreatedDelegate().AddLambda([this](UTransformGizmo* InTransformGizmo)
 			{
-				UEditorTransformGizmoContextObject* GizmoContext = ToolsContext->ContextObjectStore ?
-					ToolsContext->ContextObjectStore->FindContext<UEditorTransformGizmoContextObject>() : nullptr;
-				if (GizmoContext)
-				{			
-					GizmoCreatedHandle = GizmoContext->OnGizmoCreatedDelegate().AddLambda([this](UTransformGizmo* InTransformGizmo)
-					{
-						if (UTransformGizmo* Gizmo = FindGizmo())
-						{
-							Gizmo->OnPreCanInteract().Remove(PreInteractionHandle);
-							Gizmo->OnPostInteraction().Remove(PostInteractionHandle);
-							PostInteractionHandle.Reset();
-							PreInteractionHandle.Reset();
-						}
-						Reset();
-							
-						BindGizmo(InTransformGizmo);
-					});
+				if (UTransformGizmo* Gizmo = FindGizmo())
+				{
+					Gizmo->OnPreCanInteract().Remove(PreInteractionHandle);
+					Gizmo->OnPostInteraction().Remove(PostInteractionHandle);
+					PostInteractionHandle.Reset();
+					PreInteractionHandle.Reset();
 				}
-			}
+				Reset();
+					
+				BindGizmo(InTransformGizmo);
+			});
 		}
 	}
 }
 
 void FDirectControl::UnBind()
-{	
+{
 	if (GizmoCreatedHandle.IsValid())
 	{
-		const FEditorModeTools* ModeTools = GetModeTools();
-		if (const UModeManagerInteractiveToolsContext* ToolsContext = ModeTools ? ModeTools->GetInteractiveToolsContext() : nullptr)
+		if (UEditorTransformGizmoContextObject* GizmoContext = WeakContext.Get())
 		{
-			UEditorTransformGizmoContextObject* GizmoContext = ToolsContext->ContextObjectStore ?
-				ToolsContext->ContextObjectStore->FindContext<UEditorTransformGizmoContextObject>() : nullptr;
-			if (GizmoContext)
-			{
-				GizmoContext->OnGizmoCreatedDelegate().Remove(GizmoCreatedHandle);
-			}
+			GizmoContext->OnGizmoCreatedDelegate().Remove(GizmoCreatedHandle);
 		}
 		GizmoCreatedHandle.Reset();
 	}
@@ -412,7 +402,7 @@ void FDirectControl::UnBind()
 	
 	HitProxyFilterFunction.Reset();	
 	SequencerFunction.Reset();
-	WeakModeTools.Reset();
+	WeakContext.Reset();
 	Reset();
 }
 	
@@ -638,13 +628,16 @@ bool FDirectControl::IsHitProxyValidForSelection(HHitProxy* InHitProxy) const
 	
 FEditorModeTools* FDirectControl::GetModeTools() const
 {
-	const TSharedPtr<FEditorModeTools>& ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr;
-	return ModeTools.Get();
+	if (UEditorTransformGizmoContextObject* Context = WeakContext.IsValid() ? WeakContext.Get() : nullptr)
+	{
+		return Context->GetModeTools();	
+	}
+	return nullptr;
 }
 	
 FEditorViewportClient* FDirectControl::GetViewportClient() const
 {
-	if (const TSharedPtr<FEditorModeTools>& ModeTools = WeakModeTools.IsValid() ? WeakModeTools.Pin() : nullptr)
+	if (const FEditorModeTools* ModeTools = GetModeTools())
 	{
 		return ModeTools->GetFocusedViewportClient();
 	}

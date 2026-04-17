@@ -11,6 +11,7 @@
 
 #define UE_API CONTROLRIGEDITOR_API
 
+class UEditorTransformGizmoContextObject;
 struct FGizmoInteractionDescription;
 class UTransformGizmo;
 enum EInputEvent : int;
@@ -184,8 +185,8 @@ struct FDirectControl
 {
 	~FDirectControl();
 	
-	// Binds to the given editor mode tools (stores a weak reference and attaches to gizmo's interaction delegates).
-	void Bind(FEditorModeTools* InModeTools);
+	// Binds to the given editor mode tools (stores a weak reference to the gizmo context).
+	void Bind(const FEditorModeTools* InModeTools);
 	
 	// Removes all delegates and resets all states.
 	void UnBind();
@@ -240,8 +241,8 @@ private:
 	// Returns true if the hit proxy represents a selectable element.
 	bool IsHitProxyValidForSelection(HHitProxy* InHitProxy) const;
 	
-	// Weak pointer to the editor mode tools this struct is currently bound to.
-	TWeakPtr<FEditorModeTools> WeakModeTools = nullptr;
+	// Weak pointer to the gizmo context.
+	TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakContext = nullptr;
 	
 	// Delegate handle for the transform gizmo's OnPreCanInteract event, used to trigger selection before the gizmo begins interacting.
 	FDelegateHandle PreInteractionHandle;
