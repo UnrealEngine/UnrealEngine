@@ -988,6 +988,105 @@ namespace UE { namespace TasksTests
 			}
 		}
 	}
+
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+
+	// Validates that unmapping a file view (or unloading a DLL) cleans up shadow
+	// state so that reuse of the same virtual address range doesn't produce false
+	// positive race reports. See UE-368317.
+	//
+	// Strategy:
+	//   1. Map a pagefile-backed view and write to it (creates shadow entries).
+	//   2. Unmap the view — our NtUnmapViewOfSection hook should clean shadow.
+	//   3. Reclaim the same VA with VirtualAlloc.
+	//   4. Write to the fresh allocation from a new thread.
+	//   5. Verify no false positive race between the old and new accesses.
+	//
+	// Steps 1-5 are retried a few times because reclaiming the exact VA is
+	// best-effort; the test is inconclusive (not failing) if it never succeeds.
+	TEST_CASE_NAMED(FRaceDetectorUnmapViewShadowCleanupTest, "System::Core::Sanitizer::RaceDetector::UnmapViewShadowCleanup", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+		FThreadRaceCollector Collector;
+
+		constexpr SIZE_T MappingSize = 65536;
+		constexpr int32 MaxAttempts = 10;
+		bool bTestExecuted = false;
+
+		for (int32 Attempt = 0; Attempt < MaxAttempts && !bTestExecuted; ++Attempt)
+		{
+			Collector.Reset();
+
+			// Create a pagefile-backed file mapping.
+			HANDLE FileMapping = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)MappingSize, NULL);
+			CHECK(FileMapping != NULL);
+
+			void* MappedView = MapViewOfFile(FileMapping, FILE_MAP_ALL_ACCESS, 0, 0, MappingSize);
+			CHECK(MappedView != nullptr);
+
+			int32* MappedPtr = (int32*)MappedView;
+
+			// Write from a background thread with detection ON to create shadow entries.
+			ToggleRaceDetection(true);
+
+			std::atomic<bool> Ready = false;
+			std::thread WriterA([MappedPtr, &Ready]() {
+				*MappedPtr = 42;
+
+				Ready.store(true, std::memory_order_relaxed);
+			});
+
+			// Don't wait right now, it would be a barrier and would prevent the race from happening.
+			ON_SCOPE_EXIT { WriterA.join(); };
+
+			// Wait until ready without any barrier
+			while (!Ready.load(std::memory_order_relaxed))
+			{
+			}
+
+			// Unmap. Our NtUnmapViewOfSection hook should clean the shadow.
+			void* OldAddr = MappedView;
+			UnmapViewOfFile(MappedView);
+			CloseHandle(FileMapping);
+
+			// Try to reclaim the exact same virtual address.
+			void* NewAlloc = VirtualAlloc(OldAddr, MappingSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+			if (NewAlloc != OldAddr)
+			{
+				if (NewAlloc)
+				{
+					VirtualFree(NewAlloc, 0, MEM_RELEASE);
+				}
+				continue; // Retry with a fresh mapping.
+			}
+
+			bTestExecuted = true;
+
+			int32* NewPtr = (int32*)NewAlloc;
+			std::thread WriterB([NewPtr]() {
+				*NewPtr = 99;
+			});
+			WriterB.join();
+
+			ToggleRaceDetection(false);
+
+			check(!Collector.Contains(NewPtr));
+
+			VirtualFree(NewAlloc, 0, MEM_RELEASE);
+		}
+
+		if (!bTestExecuted)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("UnmapViewShadowCleanup: Could not reclaim VA after %d attempts - test inconclusive"), MaxAttempts);
+		}
+	}
+	
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif // PLATFORM_WINDOWS
+
 }}
 
 #endif // WITH_TESTS
