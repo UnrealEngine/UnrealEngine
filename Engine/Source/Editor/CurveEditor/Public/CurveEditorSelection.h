@@ -18,10 +18,15 @@
 #define UE_API CURVEEDITOR_API
 
 class FCurveEditor;
-namespace UE::CurveEditor::KeySelection { class FAddInternal; }
-namespace UE::CurveEditor::KeySelection { class FSetSerialNumber; }
-namespace UE::CurveEditor::KeySelection { class FIncrementOnSelectionChangedSuppressionCount; }
-namespace UE::CurveEditor::KeySelection { class FDecrementOnSelectionChangedSuppressionCount; }
+struct FCurveEditorSelection;
+
+namespace UE::CurveEditor::KeySelection
+{
+	class FAddInternal;
+	class FSetSerialNumber;
+	class FIncrementOnSelectionChangedSuppressionCount;
+	class FDecrementOnSelectionChangedSuppressionCount;
+}
 
 struct FCurvePointHandle;
 
@@ -85,6 +90,15 @@ private:
 	TMap<FKeyHandle, ECurvePointType> HandleToPointType;
 };
 
+class FScopedSelectionChangedEventSuppressor
+{
+public:
+	UE_API explicit FScopedSelectionChangedEventSuppressor(FCurveEditorSelection& InSelection);
+	UE_API ~FScopedSelectionChangedEventSuppressor();
+
+private:
+	FCurveEditorSelection& Selection;
+};
 
 /**
  * Class responsible for tracking selections of keys.
@@ -96,7 +110,8 @@ struct FCurveEditorSelection
 	friend UE::CurveEditor::KeySelection::FSetSerialNumber;
 	friend UE::CurveEditor::KeySelection::FIncrementOnSelectionChangedSuppressionCount;
 	friend UE::CurveEditor::KeySelection::FDecrementOnSelectionChangedSuppressionCount;
-	
+	friend FScopedSelectionChangedEventSuppressor;
+
 	/**
 	 * Default constructor
 	 */

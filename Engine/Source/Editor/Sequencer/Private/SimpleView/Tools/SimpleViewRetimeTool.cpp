@@ -763,8 +763,6 @@ void FSimpleViewRetimeTool::OnDragEnd(const bool bInCommit)
 		UpdateSelectionFromToolRange();
 	}
 
-	Timeline->SyncSelectionToSequencerAndCurveEditor();
-
 	ResetDragOperation();
 }
 
@@ -1132,14 +1130,10 @@ void FSimpleViewRetimeTool::UpdateInitialRangeCreationWhileDragging(const FMouse
 	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
 	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
 
-	// Fixed side is the original start anchor for this initial-range creation.
+	// Fixed side is the original start anchor for this initial-range creation
 	const FFrameTime FixedTickTime = AnchorStartTimes[0];
 
-	// IMPORTANT:
-	// Use the drag op's accumulated dragged time rather than recomputing directly
-	// from the current mouse event. This keeps initial range creation tied to the
-	// actual drag state and avoids the "one snapped frame then stuck" behavior.
-	const FFrameTime DraggedTickTime = MouseDownOp->GetAccumulatedTickTime(InMouseInput, /*bInSnapEnabled=*/true);
+	const FFrameTime DraggedTickTime = MouseDownOp->GetAccumulatedTickTime(InMouseInput, /*bInSnapEnabled=*/false);
 
 	const FFrameNumber FixedDisplayFrame =
 		FFrameRate::TransformTime(FixedTickTime, TickResolution, DisplayRate).FloorToFrame();
@@ -1627,9 +1621,7 @@ void FSimpleViewRetimeTool::UpdateSelectionFromToolRange()
 	const TSet<FSequencerSelectedKey> RangeKeys = GetToolRangeKeys();
 
 	FToolableTimelineKeySelection& KeySelection = Timeline->GetKeySelection();
-	KeySelection.ResetHoveredKeysAndSelectionPreview();
-	KeySelection.SetSelectedKeys(RangeKeys);
-	KeySelection.SetHoveredKeys(RangeKeys);
+	KeySelection.SetSelectedAndHoveredKeys(RangeKeys, /*bInSync=*/false);
 
 	Timeline->SyncSelectionToSequencerAndCurveEditor();
 }

@@ -18,6 +18,8 @@ struct FMouseInputData;
 class FToolableTimelineKeySelection : public IKeyRendererInterface
 {
 public:
+	static bool AreSelectedKeySetsEqual(const TSet<FSequencerSelectedKey>& InA, const TSet<FSequencerSelectedKey>& InB);
+
 	explicit FToolableTimelineKeySelection(FToolableTimeline& InTimeline);
 	virtual ~FToolableTimelineKeySelection() override;
 
@@ -68,14 +70,36 @@ public:
 	//~ End IKeyRendererInterface
 
 private:
+	class FScopedIgnoreCurveEditorSelectionChanged
+	{
+	public:
+		explicit FScopedIgnoreCurveEditorSelectionChanged(FToolableTimelineKeySelection& InOwner)
+			: Owner(InOwner)
+		{
+			++Owner.IgnoreCurveEditorSelectionChangedCount;
+			Owner.bIgnoreCurveEditorSelectionChanged = true;
+		}
+
+		~FScopedIgnoreCurveEditorSelectionChanged()
+		{
+			const int32 NewCount = --Owner.IgnoreCurveEditorSelectionChangedCount;
+			check(NewCount >= 0);
+
+			if (NewCount == 0)
+			{
+				Owner.bIgnoreCurveEditorSelectionChanged = false;
+			}
+		}
+
+	private:
+		FToolableTimelineKeySelection& Owner;
+	};
+
 	void HandleSequencerKeySelectionChanged();
 	void HandleCurveEditorKeySelectionChanged();
 
 	TSet<FSequencerSelectedKey> BuildSelectedKeysFromSequencer() const;
 	TSet<FSequencerSelectedKey> BuildSelectedKeysFromCurveEditor() const;
-
-	bool IsSequencerSelectionEqualToSelectedKeys() const;
-	bool IsCurveEditorSelectionEqualToSelectedKeys() const;
 
 	bool IsSelectionPreviewEqual(const TMap<FKeyHandle, ESelectionPreviewState>& InPreview) const;
 
@@ -83,13 +107,14 @@ private:
 
 	void SyncKeySelectionToSequencer();
 	void SyncKeySelectionToCurveEditor();
-	//void SyncRangeSelectionToCurveEditor(const TRange<FFrameNumber>& InRange);
 
 	bool IsSimpleView() const;
 
 	FToolableTimeline& Timeline;
 
 	bool bSyncDisabled = false;
+	bool bIgnoreCurveEditorSelectionChanged = false;
+	int32 IgnoreCurveEditorSelectionChangedCount = 0;
 
 	TSet<FSequencerSelectedKey> SelectedKeys;
 	TSet<FSequencerSelectedKey> HoveredKeys;
