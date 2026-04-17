@@ -17,6 +17,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Async/HelperFunctions.h"
 
 #define LOCTEXT_NAMESPACE "CaptureManagerIngestBlueprint"
@@ -113,6 +114,18 @@ UFootageCaptureData* IngestFromMetadata(
 		return FootageCaptureData;
 	}
 
+	// Clean up the conversion directory on any failure path. The directory is
+	// only kept when ingest succeeds (FootageCaptureData is non-null).
+	ON_SCOPE_EXIT
+	{
+		if (!FootageCaptureData)
+		{
+			constexpr bool bRequireExists = false;
+			constexpr bool bRecursive = true;
+			IFileManager::Get().DeleteDirectory(*TakeConversionDirectory, bRequireExists, bRecursive);
+		}
+	};
+
 	FCaptureDataConverterParams ConverterParams;
 	ConverterParams.TakeMetadata = InMetadata;
 	ConverterParams.TakeName = InMetadata.Slate + TEXT("_") + FString::FromInt(InMetadata.TakeNumber);
@@ -176,9 +189,6 @@ UFootageCaptureData* IngestFromMetadata(
 
 	if (InStopToken.IsSet() && InStopToken->IsStopRequested())
 	{
-		constexpr bool bRequireExists = false;
-		constexpr bool bRecursive = true;
-		IFileManager::Get().DeleteDirectory(*TakeConversionDirectory, bRequireExists, bRecursive);
 		OutErrorMessage = LOCTEXT("IngestCanceled", "Ingest was canceled");
 		return FootageCaptureData;
 	}
@@ -220,9 +230,6 @@ UFootageCaptureData* IngestFromMetadata(
 							LOCTEXT("AssetsAlreadyExist", "Assets already exist at '{0}'."),
 							FText::FromString(CreateAssetsData.PackagePath)
 						);
-						constexpr bool bRequireExists = false;
-						constexpr bool bRecursive = true;
-						IFileManager::Get().DeleteDirectory(*ConverterParams.TakeOutputDirectory, bRequireExists, bRecursive);
 						return;
 					}
 				}
