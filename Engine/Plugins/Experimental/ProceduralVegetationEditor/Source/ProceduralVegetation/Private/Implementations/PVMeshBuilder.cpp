@@ -1243,7 +1243,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		const float LengthFromRoot = PointFacade.GetLengthFromRoot(PointIndex);
 		const FVector3f& PointPosition = PointPositionAttribute[PointIndex];
 
-		const float PointScale = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, BranchPointIndex);
+		const float PointScale = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, PrimitivePoints, BranchParentNumberAttribute, BranchIndex, BranchPointIndex);
 		
 		const auto [TextureCoordV, TextureCoordUOffset, NewRange] =
 			ComputePointUVData(PointIndex, BranchPointIndex, bPrimitiveIsTrunk, PrimitivePoints, PointFacade, PointPositionAttribute.ManagedArray->GetConstArray(), PointScale);
