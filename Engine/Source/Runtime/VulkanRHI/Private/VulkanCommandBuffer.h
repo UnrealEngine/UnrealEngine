@@ -126,8 +126,8 @@ public:
 	void EndRenderPass();
 
 	// Begin/End calls for when using VK_KHR_dynamic_rendering
-	void BeginDynamicRendering(const VkRenderingInfo& RenderingInfo);
-	void EndDynamicRendering();
+	void BeginDynamicRendering(const VkRenderingInfo& RenderingInfo, FVulkanQueryPool* OptionalQueryPool);
+	void EndDynamicRendering(FVulkanQueryPool* OptionalQueryPool);
 
 	// Flags used with the last dynamic rendering pass
 	VkRenderingFlags LastDynamicRenderingFlags = 0;

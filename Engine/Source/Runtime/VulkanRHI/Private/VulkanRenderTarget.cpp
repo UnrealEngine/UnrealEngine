@@ -629,14 +629,14 @@ void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InI
 		if (bIsParallelRenderPass)
 		{
 			check(CurrentParallelRenderPassInfo->DynamicRenderingInfo);
-			GetCommandBuffer().BeginDynamicRendering(CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo);
+			GetCommandBuffer().BeginDynamicRendering(CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo, nullptr);
 			RenderArea = CurrentParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo.renderArea;
 		}
 		else
 		{
 			FVulkanDynamicRenderingInfo DynamicRenderingInfo;
 			FillDynamicRenderingInfo(InInfo, DynamicRenderingInfo);
-			GetCommandBuffer().BeginDynamicRendering(DynamicRenderingInfo.RenderingInfo);
+			GetCommandBuffer().BeginDynamicRendering(DynamicRenderingInfo.RenderingInfo, nullptr);
 			RenderArea = DynamicRenderingInfo.RenderingInfo.renderArea;
 		}
 
@@ -671,7 +671,7 @@ void FVulkanCommandListContext::RHIEndRenderPass()
 {
 	if (Device.GetOptionalExtensions().HasKHRDynamicRendering)
 	{
-		GetCommandBuffer().EndDynamicRendering();
+		GetCommandBuffer().EndDynamicRendering(nullptr);
 	}
 	else
 	{

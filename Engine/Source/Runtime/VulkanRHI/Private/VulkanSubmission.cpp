@@ -267,7 +267,11 @@ FDynamicRHI::FRHIFinalizeContextsResult FVulkanDynamicRHI::RHIFinalizeContexts(F
 				// Handle finalizing of parallel render pass contexts.
 				if (Device->GetOptionalExtensions().HasKHRDynamicRendering)
 				{
-					Context->GetCommandBuffer().EndDynamicRendering();
+					FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries 
+						? Context->GetCurrentTimestampQueryPool()
+						: nullptr;
+
+					Context->GetCommandBuffer().EndDynamicRendering(OptionalTimestampQueryPool);
 				}
 
 				FScopeLock Lock(&GSecondaryPayloadsCS);
@@ -308,17 +312,21 @@ IRHICommandContext* FVulkanDynamicRHI::RHIGetParallelCommandContext(FRHIParallel
 	{
 		check(VulkanParallelRenderPassInfo->DynamicRenderingInfo);
 
+		FVulkanQueryPool* OptionalTimestampQueryPool = GRHIGlobals.SupportsTimestampRenderQueries
+			? ParallelCommandContext->GetCurrentTimestampQueryPool()
+			: nullptr;
+
 		const int32 ContextIndex = VulkanParallelRenderPassInfo->NumParallelContexts++;
 		if (ContextIndex < 2)
 		{
 			// Make sure to create bookends (first context who only suspends, last context who only resumes)
 			VkRenderingInfo RenderingInfo = VulkanParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo;
 			RenderingInfo.flags = (ContextIndex == 0) ? VK_RENDERING_SUSPENDING_BIT : VK_RENDERING_RESUMING_BIT;
-			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(RenderingInfo);
+			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(RenderingInfo, OptionalTimestampQueryPool);
 		}
 		else
 		{
-			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(VulkanParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo);
+			ParallelCommandContext->GetCommandBuffer().BeginDynamicRendering(VulkanParallelRenderPassInfo->DynamicRenderingInfo->RenderingInfo, OptionalTimestampQueryPool);
 		}
 	}
 

@@ -213,12 +213,12 @@ public:
 protected:
 
 	// End the current payload, insert the parallel rendering work, and leave context with a valid payload
-	void AppendParallelRenderPayload(FVulkanPayload* ParallelRenderingPayload);
+	void AppendParallelRenderPayload(FVulkanPayload* ParallelRenderingPayload, VkRenderingInfo* NeedsResumeInfo);
 
 private:
 
 	FVulkanQueryPool* GetCurrentTimestampQueryPool(FVulkanPayload& Payload);
-	void PrepareNewCommandBuffer(FVulkanPayload& Payload);
+	void PrepareNewCommandBuffer(FVulkanPayload& Payload, bool bAllowTimestamp=true);
 	void NewPayload();
 	void EndPayload();
 
@@ -232,6 +232,8 @@ private:
 
 	// Sync point signaled when the current context is finalized
 	FVulkanSyncPointRef ContextSyncPoint;
+
+	friend class FVulkanDynamicRHI;
 };
 
 
