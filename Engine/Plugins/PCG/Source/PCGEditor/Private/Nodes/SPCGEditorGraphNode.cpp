@@ -12,7 +12,6 @@
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "PCGEditorStyle.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
-#include "Pins/SPCGEditorGraphNodePin.h"
 #include "Pins/SPCGEditorGraphPinBool.h"
 #include "Pins/SPCGEditorGraphPinNumSlider.h"
 #include "Pins/SPCGEditorGraphPinString.h"
@@ -54,7 +53,6 @@ void SPCGEditorGraphNode::Construct(const FArguments& InArgs, UPCGEditorGraphNod
 	if (InNode)
 	{
 		InNode->OnNodeChangedDelegate.BindSP(this, &SPCGEditorGraphNode::OnNodeChanged);
-		InNode->OnRequestPinRenameDelegate.BindSP(this, &SPCGEditorGraphNode::OnRequestPinRename);
 	}
 
 	// Create GPU transfer indicator widgets once and reuse them across GetOverlayWidgets() calls. A stable widget pointer is required so that Slate can match the widget seen
@@ -72,101 +70,34 @@ void SPCGEditorGraphNode::Construct(const FArguments& InArgs, UPCGEditorGraphNod
 	UpdateGraphNode();
 }
 
-void SPCGEditorGraphNode::CreateDynamicPinButton(EPCGPinDirection Direction)
+void SPCGEditorGraphNode::CreateAddPinButtonWidget()
 {
-	const bool bIsInput = (Direction == EPCGPinDirection::Input);
-	const FText TooltipText = bIsInput ? LOCTEXT("AddInputPinTooltip", "Add a dynamic input pin") : LOCTEXT("AddOutputPinTooltip", "Add a dynamic output pin");
+	// Add Pin Button (+) Source Reference: Engine\Source\Editor\GraphEditor\Private\KismetNodes\SGraphNodeK2Sequence.cpp
+	const TSharedPtr<SWidget> AddPinButton = AddPinButtonContent(LOCTEXT("AddSourcePin", "Add Pin"), LOCTEXT("AddSourcePinTooltip", "Add a dynamic source input pin"));
 
-	// Cannot use AddPinButtonContent() because it hardcodes OnAddPin (input-only).
-	const TSharedRef<SWidget> Icon = SNew(SImage).Image(FAppStyle::GetBrush(TEXT("Icons.PlusCircle")));
-	const TSharedRef<SWidget> Text = SNew(STextBlock).Text(LOCTEXT("AddPin", "Add Pin")).ColorAndOpacity(FLinearColor::White);
-
-	// Icon on the pin side, text on the inner side.
-	TSharedRef<SHorizontalBox> ButtonContent = SNew(SHorizontalBox);
-
-	ButtonContent->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		[
-			bIsInput ? Icon : Text
-		];
-
-	ButtonContent->AddSlot()
-		.AutoWidth()
-		.VAlign(VAlign_Center)
-		.Padding(bIsInput ? FMargin(0, 0, 7, 0) : FMargin(7, 0, 0, 0))
-		[
-			bIsInput ? Text : Icon
-		];
-
-	TSharedRef<SButton> AddPinButton = SNew(SButton)
-		.ContentPadding(0)
-		.ButtonStyle(FAppStyle::Get(), "NoBorder")
-		.OnClicked_Lambda([this, Direction]() { return OnAddDynamicPin(Direction); })
-		.IsEnabled(this, &SGraphNode::IsNodeEditable)
-		.ToolTipText(TooltipText)
-		.Visibility_Lambda([this, Direction]() { return IsDynamicPinButtonVisible(Direction); })
-		[
-			ButtonContent
-		];
-
-	AddPinButton->SetCursor(EMouseCursor::Hand);
-
-	FMargin AddPinPadding = bIsInput ? Settings->GetInputPinPadding() : Settings->GetOutputPinPadding();
+	FMargin AddPinPadding = Settings->GetInputPinPadding();
 	AddPinPadding.Top += 6.0f;
 
-	TSharedPtr<SVerticalBox> TargetBox = bIsInput ? LeftNodeBox : RightNodeBox;
-	TargetBox->AddSlot()
+	check(PCGEditorGraphNode->GetPCGNode());
+	const UPCGSettingsWithDynamicInputs* NodeSettings = CastChecked<UPCGSettingsWithDynamicInputs>(PCGEditorGraphNode->GetPCGNode()->GetSettings());
+
+	const int32 Index = NodeSettings->GetStaticInputPinNum() + NodeSettings->GetDynamicInputPinNum();
+	LeftNodeBox->InsertSlot(Index)
 		.AutoHeight()
 		.VAlign(VAlign_Bottom)
 		.Padding(AddPinPadding)
 		[
-			AddPinButton
+			AddPinButton.ToSharedRef()
 		];
-}
-
-FReply SPCGEditorGraphNode::OnAddDynamicPin(const EPCGPinDirection Direction)
-{
-	check(PCGEditorGraphNode);
-	PCGEditorGraphNode->OnUserAddDynamicPin(Direction);
-	return FReply::Handled();
-}
-
-EVisibility SPCGEditorGraphNode::IsDynamicPinButtonVisible(const EPCGPinDirection Direction) const
-{
-	if (!PCGEditorGraphNode || !PCGEditorGraphNode->IsNodeEnabled() || SGraphNode::IsAddPinButtonVisible() != EVisibility::Visible)
-	{
-		return EVisibility::Hidden;
-	}
-
-	const bool bCanAdd = PCGEditorGraphNode->CanUserAddRemoveDynamicPins(Direction);
-
-	return bCanAdd ? EVisibility::Visible : EVisibility::Hidden;
-}
-
-void SPCGEditorGraphNode::OnRequestPinRename(UEdGraphPin* InPin)
-{
-	if (const TSharedPtr<SGraphPin> PinWidget = FindWidgetForPin(InPin))
-	{
-		if (SPCGEditorGraphNodePin* PCGPin = static_cast<SPCGEditorGraphNodePin*>(PinWidget.Get()))
-		{
-			PCGPin->EnterLabelEditMode();
-		}
-	}
 }
 
 void SPCGEditorGraphNode::UpdateGraphNode()
 {
 	SGraphNode::UpdateGraphNode();
 
-	if (PCGEditorGraphNode->CanUserAddRemoveDynamicPins(EPCGPinDirection::Input))
+	if (PCGEditorGraphNode->CanUserAddRemoveDynamicInputPins())
 	{
-		CreateDynamicPinButton(EPCGPinDirection::Input);
-	}
-
-	if (PCGEditorGraphNode->CanUserAddRemoveDynamicPins(EPCGPinDirection::Output))
-	{
-		CreateDynamicPinButton(EPCGPinDirection::Output);
+		CreateAddPinButtonWidget();
 	}
 }
 
@@ -210,10 +141,7 @@ TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) c
 	const UPCGNode* PCGNode = PCGEditorGraphNode ? PCGEditorGraphNode->GetPCGNode() : nullptr;
 	UPCGSettings* NodeSettings = PCGNode ? PCGNode->GetSettings() : nullptr;
 
-	const bool bIsRenameable = PCGEditorGraphNode && PCGEditorGraphNode->CanUserRenameDynamicPin(InPin);
-
-	// Renameable dynamic pins always use the base pin widget so that the inline rename label is available.
-	if (!bIsRenameable && InPin && NodeSettings && NodeSettings->Implements<UPCGSettingsDefaultValueProvider>())
+	if (InPin && NodeSettings && NodeSettings->Implements<UPCGSettingsDefaultValueProvider>())
 	{
 		const IPCGSettingsDefaultValueProvider* DefaultValueInterface = CastChecked<IPCGSettingsDefaultValueProvider>(NodeSettings);
 		const bool bDefaultIsEnabled = DefaultValueInterface->DefaultValuesAreEnabled();
@@ -285,18 +213,26 @@ TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) c
 		}
 	}
 
-	return SNew(SPCGEditorGraphNodePin, InPin)
-		.IsRenameable(bIsRenameable);
+	return SNew(SPCGEditorGraphNodePin, InPin);
 }
 
 EVisibility SPCGEditorGraphNode::IsAddPinButtonVisible() const
 {
-	return IsDynamicPinButtonVisible(EPCGPinDirection::Input);
+	if (PCGEditorGraphNode && PCGEditorGraphNode->IsNodeEnabled() && PCGEditorGraphNode->CanUserAddRemoveDynamicInputPins() && SGraphNode::IsAddPinButtonVisible() == EVisibility::Visible)
+	{
+		return EVisibility::Visible;
+	}
+	
+	return EVisibility::Hidden;
 }
 
 FReply SPCGEditorGraphNode::OnAddPin()
 {
-	return OnAddDynamicPin(EPCGPinDirection::Input);
+	check(PCGEditorGraphNode);
+
+	PCGEditorGraphNode->OnUserAddDynamicInputPin();
+	
+	return FReply::Handled();
 }
 
 void SPCGEditorGraphNode::CreateBelowPinControls(const TSharedPtr<SVerticalBox> MainBox)
@@ -423,7 +359,7 @@ TArray<FOverlayWidgetInfo> SPCGEditorGraphNode::GetOverlayWidgets(bool bSelected
 void SPCGEditorGraphNode::GetOverlayBrushes(bool bSelected, const FVector2f& WidgetSize, TArray<FOverlayBrushInfo>& Brushes) const
 {
 	check(PCGEditorGraphNode);
-
+	
 	// Reserve space already occupied by overlay widgets on the same side so brushes stack below them.
 	float YOffsetLeft = PCGEditorGraphNode->GetTriggeredGPUReadback() ? PCGEditorGraphNode::OverlayIconSize : 0.0f;
 	// Start lower down to be clear of the HiGen grid label and the upload widget (both on the right edge).

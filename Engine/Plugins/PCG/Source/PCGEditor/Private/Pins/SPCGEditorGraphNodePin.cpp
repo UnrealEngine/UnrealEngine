@@ -3,7 +3,6 @@
 #include "SPCGEditorGraphNodePin.h"
 
 #include "PCGEditorStyle.h"
-#include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "PCGModule.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
@@ -86,30 +85,12 @@ void SPCGEditorGraphNodePin::Construct(const FArguments& InArgs, UEdGraphPin* In
 			.Image(this, &SPCGEditorGraphNodePin::GetPinStatusIcon)
 		];
 
-	TSharedRef<SWidget> LabelWidget = SNullWidget::NullWidget;
-
-	if (InArgs._IsRenameable)
-	{
-		SAssignNew(InlineEditableLabel, SInlineEditableTextBlock)
-			.Text(GetPinLabel())
-			.Style(FPCGEditorStyle::Get(), "PCG.Node.NodeTitleInlineEditableText")
-			.Visibility(InArgs._ShowLabel ? EVisibility::Visible : EVisibility::Collapsed)
-			.ColorAndOpacity(PinTextColor)
-			.OnVerifyTextChanged(this, &SPCGEditorGraphNodePin::OnVerifyPinLabelChanged)
-			.OnTextCommitted(this, &SPCGEditorGraphNodePin::OnPinLabelCommitted)
-			.IsReadOnly(false)
-			.MultiLine(false);
-
-		LabelWidget = InlineEditableLabel.ToSharedRef();
-	}
-	else
-	{
-		LabelWidget = SNew(STextBlock)
-			.Text(GetPinLabel())
-			.TextStyle(FAppStyle::Get(), InArgs._PinLabelStyle)
-			.Visibility(InArgs._ShowLabel ? EVisibility::Visible : EVisibility::Collapsed)
-			.ColorAndOpacity(PinTextColor);
-	}
+	TSharedRef<SWidget> LabelWidget =
+		SNew(STextBlock)
+		.Text(GetPinLabel())
+		.TextStyle(FAppStyle::Get(), InArgs._PinLabelStyle)
+		.Visibility(InArgs._ShowLabel ? EVisibility::Visible : EVisibility::Collapsed)
+		.ColorAndOpacity(PinTextColor);
 
 	// Create the widget used for the pin body (status indicator, label, and value)
 	LabelAndValue =
@@ -431,73 +412,4 @@ bool SPCGEditorGraphNodePin::SetPinDefaultValue(const FString& NewValue)
 	OnModifyDelegate.ExecuteIfBound();
 
 	return true;
-}
-
-void SPCGEditorGraphNodePin::EnterLabelEditMode()
-{
-	if (InlineEditableLabel.IsValid())
-	{
-		InlineEditableLabel->EnterEditingMode();
-	}
-}
-
-bool SPCGEditorGraphNodePin::OnVerifyPinLabelChanged(const FText& InText, FText& OutErrorMessage)
-{
-	const FString NewName = InText.ToString();
-
-	if (NewName.IsEmpty())
-	{
-		OutErrorMessage = NSLOCTEXT("PCGGraphEditor", "EmptyPinName", "Pin name cannot be empty.");
-		return false;
-	}
-
-	// Reject invalid characters using UE's standard name validation
-	if (!FName::IsValidXName(NewName, INVALID_OBJECTNAME_CHARACTERS, &OutErrorMessage))
-	{
-		return false;
-	}
-
-	// Reject duplicates among sibling pins in the same direction
-	if (const UEdGraphPin* Pin = GetPinObj())
-	{
-		if (const UEdGraphNode* Node = Pin->GetOwningNode())
-		{
-			const FName NewLabel(*NewName);
-			for (const UEdGraphPin* OtherPin : Node->GetAllPins())
-			{
-				if (OtherPin != Pin && OtherPin->Direction == Pin->Direction && OtherPin->PinName == NewLabel)
-				{
-					OutErrorMessage = NSLOCTEXT("PCGGraphEditor", "DuplicatePinName", "A pin with this name already exists.");
-					return false;
-				}
-			}
-		}
-	}
-
-	return true;
-}
-
-void SPCGEditorGraphNodePin::OnPinLabelCommitted(const FText& InText, ETextCommit::Type CommitType)
-{
-	if (CommitType == ETextCommit::OnCleared)
-	{
-		return;
-	}
-
-	UEdGraphPin* Pin = GetPinObj();
-	if (!Pin || InText.IsEmpty())
-	{
-		return;
-	}
-
-	const FName NewLabel(*InText.ToString());
-	if (NewLabel == Pin->PinName)
-	{
-		return;
-	}
-
-	if (UPCGEditorGraphNodeBase* EditorNode = Cast<UPCGEditorGraphNodeBase>(Pin->GetOwningNode()))
-	{
-		EditorNode->OnUserRenameDynamicPin(Pin, NewLabel);
-	}
 }
