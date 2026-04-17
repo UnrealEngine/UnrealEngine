@@ -62,7 +62,9 @@ struct FBatchDDCEntry
 	DerivedData::FCacheKey CacheKey;
 };
 
-class FSemanticSearchBuildCacheTask : public DerivedData::FRequestOwner
+class FSemanticSearchBuildCacheTask
+	: public DerivedData::FRequestOwner
+	, public TSharedFromThis<FSemanticSearchBuildCacheTask>
 {
 public:
 	// InKey must not be empty — passing an empty key will crash. Use GenerateCacheKey and validate before calling.

@@ -103,7 +103,7 @@ void FSemanticSearchBuildCacheTask::GetEmbeddingData(TUniqueFunction<void(FEmbed
 	Request.Policy = GetCachePolicy();
 
 	FRequestBarrier Barrier(*this);
-	GetCache().GetChunks({ Request }, *this, [this, bBuildOnMiss](FCacheGetChunkResponse&& Response) mutable
+	GetCache().GetChunks({ Request }, *this, [this, bBuildOnMiss, SelfKeepAlive = AsShared()](FCacheGetChunkResponse&& Response) mutable
 		{
 			if (Response.Status == EStatus::Ok && Response.RawData.GetSize() > 0)
 			{
@@ -158,7 +158,7 @@ void FSemanticSearchBuildCacheTask::GetCaptionData(TUniqueFunction<void(FCaption
 	Request.Policy = GetCachePolicy();
 
 	FRequestBarrier Barrier(*this);
-	GetCache().GetChunks({ Request }, *this, [this](FCacheGetChunkResponse&& Response) mutable
+	GetCache().GetChunks({ Request }, *this, [this, SelfKeepAlive = AsShared()](FCacheGetChunkResponse&& Response) mutable
 		{
 			if (Response.Status == EStatus::Ok && Response.RawData.GetSize() > 0)
 			{
@@ -212,7 +212,7 @@ void FSemanticSearchBuildCacheTask::GetQuantizedEmbeddingData(
 
 	FRequestBarrier Barrier(*this);
 	GetCache().GetChunks({ Request }, *this,
-		[this, CodebookHash, bBuildOnMiss](FCacheGetChunkResponse&& Response) mutable
+		[this, CodebookHash, bBuildOnMiss, SelfKeepAlive = AsShared()](FCacheGetChunkResponse&& Response) mutable
 		{
 			if (Response.Status == EStatus::Ok && Response.RawData.GetSize() > 0)
 			{
@@ -256,7 +256,7 @@ void FSemanticSearchBuildCacheTask::GetRecordData(
 
 	FRequestBarrier Barrier(*this);
 	GetCache().Get({ Request }, *this,
-		[this, bBuildOnMiss](FCacheGetResponse&& Response) mutable
+		[this, bBuildOnMiss, SelfKeepAlive = AsShared()](FCacheGetResponse&& Response) mutable
 		{
 			if (Response.Status == EStatus::Ok)
 			{
@@ -323,7 +323,7 @@ void FSemanticSearchBuildCacheTask::CacheData()
 	Request.Policy = GetCachePolicy() | ECachePolicy::SkipData;
 
 	FRequestBarrier Barrier(*this);
-	GetCache().Get({ Request }, *this, [this](FCacheGetResponse&& Response) mutable
+	GetCache().Get({ Request }, *this, [this, SelfKeepAlive = AsShared()](FCacheGetResponse&& Response) mutable
 		{
 			if (Response.Status != EStatus::Ok && Response.Status != EStatus::Canceled)
 			{
@@ -393,20 +393,20 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 		bIsBuildingDerivedData = true;
 	}
 
-	AssetProcessor->GenerateCaptionRequest(Asset, false, *this, [this](bool bHasGeneratedRequest, FCaptionRequest&& CaptionRequest, FString&& ErrorMessage)
+	AssetProcessor->GenerateCaptionRequest(Asset, false, *this, [this, SelfKeepAlive = AsShared()](bool bHasGeneratedRequest, FCaptionRequest&& CaptionRequest, FString&& ErrorMessage)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData::CaptionRequestReady");
 			if (bHasGeneratedRequest)
 			{
 				if (TSharedPtr<IEmbeddingProvider> EmbeddingProvider = FSemanticSearchModule::Get().GetEmbeddingProvider())
 				{
-					EmbeddingProvider->GenerateCaptionAsync(MoveTemp(CaptionRequest), [this, EmbeddingProvider](FCaptionResponse&& Caption)
+					EmbeddingProvider->GenerateCaptionAsync(MoveTemp(CaptionRequest), [this, EmbeddingProvider, SelfKeepAlive = AsShared()](FCaptionResponse&& Caption)
 						{
 							TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData::CaptionResponseReceived");
 							if (Caption.ErrorMessage.IsEmpty())
 							{
 								FString CaptionString = Caption.Caption;
-								EmbeddingProvider->GenerateEmbeddingAsync(CaptionString, [this, UsedCaption = MoveTemp(Caption)](FEmbeddingResponse&& Embedding) mutable
+								EmbeddingProvider->GenerateEmbeddingAsync(CaptionString, [this, UsedCaption = MoveTemp(Caption), SelfKeepAlive = AsShared()](FEmbeddingResponse&& Embedding) mutable
 									{
 										TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildDerivedData::EmbeddingResponseReceived");
 										if (Embedding.ErrorMessage.IsEmpty())
@@ -762,7 +762,10 @@ void FSemanticSearchBuildCacheTask::BuildQuantizedDerivedData(const FIoHash& Cod
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SemanticSearch::BuildQuantizedDerivedData");
 
 	// Get the float embedding (DDC hit in most cases, or triggers full BuildDerivedData if bBuildOnMiss)
-	GetEmbeddingData([this, CodebookHash](FEmbeddingDerivedData&& EmbeddingData, FString&& Error)
+	// SelfKeepAlive: BroadcastQueuedQuantizedRequest below can release the last strong ref (held by
+	// BatchGetQuantizedRecordData's fallback BatchState) and self-destruct this FRequestOwner mid-callback
+	// while an HTTP LaunchTask barrier on *this is still live up the stack.
+	GetEmbeddingData([this, CodebookHash, SelfKeepAlive = AsShared()](FEmbeddingDerivedData&& EmbeddingData, FString&& Error)
 		{
 			if (!Error.IsEmpty() || EmbeddingData.Embedding.IsEmpty())
 			{
@@ -771,8 +774,10 @@ void FSemanticSearchBuildCacheTask::BuildQuantizedDerivedData(const FIoHash& Cod
 			}
 
 			// Quantize on the consumer thread to avoid racing with index mutations (Need to revisit the pattern for that one)
+			// SelfKeepAlive pins `this` until after the FRequestBarrier below exits — broadcasting can release the last
+			// strong ref (held by batch state) and self-destruct this FRequestOwner mid-callback otherwise.
 			FHybridSearchIndex::Get().QuantizeAsync(MoveTemp(EmbeddingData.Embedding),
-				[this, CodebookHash](TArray<uint8>&& QuantizedCodes, bool bSuccess)
+				[this, CodebookHash, SelfKeepAlive = AsShared()](TArray<uint8>&& QuantizedCodes, bool bSuccess)
 				{
 					if (!bSuccess || QuantizedCodes.IsEmpty())
 					{

@@ -49,6 +49,9 @@ namespace UE::SemanticSearch
 		/** Retrain the current quantized index from scratch (new codebook). No-op for flat index. */
 		virtual void RetrainIndex() = 0;
 
+		/** Cancel all in-flight indexing tasks, drop the job queue, and dismiss progress UI. */
+		virtual void CancelIndexing() = 0;
+
 		/**
 		 * Perform a hybrid search asynchronously via the index command queue.
 		 * The callback is invoked on the game thread with the results.

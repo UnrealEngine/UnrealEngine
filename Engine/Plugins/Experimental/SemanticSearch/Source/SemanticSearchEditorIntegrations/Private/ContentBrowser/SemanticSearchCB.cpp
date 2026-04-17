@@ -84,7 +84,7 @@ namespace Private
 
 			if (ActiveQuery.IsEmpty())
 			{
-				PublishPassThrough(Items);
+				PublishIndexedMembers(Items);
 			}
 			else if (bHasActiveResults)
 			{
@@ -114,6 +114,7 @@ namespace Private
 		{
 			++ActiveEpoch;
 			bHasInFlightRequest = false;
+			InFlightPassThroughBatches = 0;
 			CurrentItems.Reset();
 			LastMatchedItems.Reset();
 			bHasActiveResults = false;
@@ -137,7 +138,8 @@ namespace Private
 			FSemanticSearchIndexStats Stats = FHybridSearchIndex::Get().GetCachedIndexStats();
 			if (Stats.VectorCount == 0)
 			{
-				bHasInFlightRequest = false;
+				UE_LOGF(LogSemanticSearchCB, Warning, "Find Similar: index is empty, nothing to compare against (%ls)", *AssetPath);
+				FinalizeEmptyResults();
 				return;
 			}
 
@@ -150,7 +152,7 @@ namespace Private
 
 			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
 			FHybridSearchIndex::Get().ExtractEmbeddingsAsync({ AssetID },
-				[WeakSelf, Epoch](TArray<int64>&& IDs, TArray<float>&& Vectors, int32 Dimension) mutable
+				[WeakSelf, Epoch, AssetPath](TArray<int64>&& IDs, TArray<float>&& Vectors, int32 Dimension) mutable
 				{
 					TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
 					if (!Self || Self->ActiveEpoch != Epoch)
@@ -160,13 +162,25 @@ namespace Private
 
 					if (IDs.IsEmpty() || Vectors.IsEmpty())
 					{
-						Self->bHasInFlightRequest = false;
+						UE_LOGF(LogSemanticSearchCB, Warning, "Find Similar: '%ls' is not in the semantic index — returning no results", *AssetPath);
+						Self->FinalizeEmptyResults();
 						return;
 					}
 
 					TArray<float> Embedding(Vectors.GetData(), Dimension);
 					Self->OnQueryEmbeddingReady(MoveTemp(Embedding), Epoch);
 				});
+		}
+
+		// Route a "no matches" outcome through the same path PublishScores uses for
+		// zero-match hybrid searches: keep bHasInFlightRequest=true and mark results
+		// active so OnItemsAvailable finalizes on the next tick.  Skipping this
+		// leaves the CB stuck on "Applying filter…" forever.
+		void FinalizeEmptyResults()
+		{
+			LastMatchedItems.Reset();
+			bHasActiveResults = true;
+			bHasInFlightRequest = true;
 		}
 
 		void SubmitQueryAsync(FString QueryText)
@@ -321,27 +335,107 @@ namespace Private
 			PublishResults(MakeArrayView(LastMatchedItems));
 		}
 
-		// When no query is active, pass through the current batch of items.
-		void PublishPassThrough(TArrayView<const TSharedPtr<FAssetViewItem>> Items)
+		// When AI mode is on but no search query is set, still gate the asset view by index
+		// membership: publish folders immediately, and publish assets only if ContainsAsync
+		// reports them as present in the semantic index.  Without this the CB would otherwise
+		// show everything — including unindexed assets — and "Find Similar" on those would
+		// silently return no results.
+		void PublishIndexedMembers(TArrayView<const TSharedPtr<FAssetViewItem>> Items)
 		{
-			TArray<TSharedPtr<FAssetViewItem>> PassedItems;
-			PassedItems.Reserve(Items.Num());
+			TArray<TSharedPtr<FAssetViewItem>> FoldersAndFailed;
+			TArray<int64> IDs;
+			TMap<int64, TSharedPtr<FAssetViewItem>> IDToItem;
+			FoldersAndFailed.Reserve(Items.Num());
+			IDs.Reserve(Items.Num());
+
 			for (const TSharedPtr<FAssetViewItem>& Item : Items)
 			{
-				FAssetData AssetData;
 				const FContentBrowserItem& ItemRef = Item->GetItem();
-				if (ItemRef.IsFolder() || ItemRef.Legacy_TryGetAssetData(AssetData))
+				if (ItemRef.IsFolder())
 				{
-					PassedItems.Add(Item);
+					FoldersAndFailed.Add(Item);
+					continue;
 				}
+
+				FAssetData AssetData;
+				if (!ItemRef.Legacy_TryGetAssetData(AssetData))
+				{
+					continue;
+				}
+
+				const int64 ID = GetAssetIndexID(AssetData);
+				IDs.Add(ID);
+				IDToItem.Add(ID, Item);
 			}
-			PublishResults(MakeArrayView(PassedItems));
+
+			// Folders are always visible so the user can keep navigating.
+			if (!FoldersAndFailed.IsEmpty())
+			{
+				PublishResults(MakeArrayView(FoldersAndFailed));
+			}
+
+			if (IDs.IsEmpty())
+			{
+				return;
+			}
+
+			++InFlightPassThroughBatches;
+			bHasInFlightRequest = true;
+
+			const uint32 Epoch = ActiveEpoch;
+			TWeakPtr<FSemanticSearchAssetViewOverride> WeakSelf = AsShared();
+			FHybridSearchIndex::Get().ContainsAsync(MoveTemp(IDs),
+				[WeakSelf, Epoch, IDToItem = MoveTemp(IDToItem)](TSet<int64>&& Present) mutable
+				{
+					TSharedPtr<FSemanticSearchAssetViewOverride> Self = WeakSelf.Pin();
+					if (!Self || Self->ActiveEpoch != Epoch)
+					{
+						return;
+					}
+
+					TArray<TSharedPtr<FAssetViewItem>> Matched;
+					Matched.Reserve(Present.Num());
+					for (int64 ID : Present)
+					{
+						if (TSharedPtr<FAssetViewItem>* ItemPtr = IDToItem.Find(ID))
+						{
+							Matched.Add(*ItemPtr);
+						}
+					}
+
+					const bool bIsLastBatch = (--Self->InFlightPassThroughBatches <= 0);
+					if (bIsLastBatch)
+					{
+						Self->InFlightPassThroughBatches = 0;
+					}
+
+					if (!Matched.IsEmpty())
+					{
+						if (bIsLastBatch)
+						{
+							Self->bHasInFlightRequest = false;
+						}
+						Self->PublishResults(MakeArrayView(Matched));
+					}
+					else if (bIsLastBatch)
+					{
+						// Last batch came back with no matches and nothing queued to publish.
+						// Keep bHasInFlightRequest=true for one more filter tick so
+						// SAssetView::Tick re-enters its filter block — that's the only
+						// path that resets InitialNumAmortizedTasks, which is what clears
+						// the "Applying filter…" text.  Next tick hits the finalize branch
+						// in OnItemsAvailable, flips bHasInFlightRequest=false, and the CB
+						// settles into an empty-results state.
+						Self->bHasActiveResults = true;
+					}
+				});
 		}
 
 		FText ActiveQuery;
 		TArray<TSharedPtr<FAssetViewItem>> CurrentItems;
 		TArray<TSharedPtr<FAssetViewItem>> LastMatchedItems;
 		uint32 ActiveEpoch = 0;
+		int32 InFlightPassThroughBatches = 0;
 		bool bHasInFlightRequest = false;
 		bool bHasActiveResults = false;
 		bool bIsSimilaritySearch = false;
@@ -453,6 +547,13 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 					auto IsNotIndexing = []() -> bool
 					{
 						return !UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats().bIsIndexing;
+					};
+
+					auto IndexingVisibility = []() -> EVisibility
+					{
+						return UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats().bIsIndexing
+							? EVisibility::Visible
+							: EVisibility::Collapsed;
 					};
 
 					auto MakeRefreshButton = [](const FSlateBrush* Icon) -> TSharedRef<SWidget>
@@ -660,6 +761,29 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 										[
 											MakeRefreshButton(RefreshIcon)
 										]
+									]
+								]
+
+								// Cancel indexing button (only visible while indexing) — rightmost slot
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								.Padding(4.f, 0.f, 0.f, 0.f)
+								[
+									SNew(SButton)
+									.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
+									.ContentPadding(FMargin(2.f, 0.f))
+									.ToolTipText(NSLOCTEXT("SemanticSearch", "CancelIndexingTooltip", "Cancel all in-flight indexing tasks and clear the queue"))
+									.Visibility_Lambda(IndexingVisibility)
+									.OnClicked_Lambda([]()
+									{
+										UE::SemanticSearch::ISemanticSearchModule::Get().CancelIndexing();
+										return FReply::Handled();
+									})
+									[
+										SNew(SImage)
+										.Image(FAppStyle::GetBrush("Icons.X"))
+										.DesiredSizeOverride(FVector2D(12.f, 12.f))
 									]
 								]
 							],

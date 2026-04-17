@@ -37,12 +37,12 @@ public:
 	virtual void SwitchIndexType(ESemanticSearchIndexType NewType) override;
 	virtual void IndexAllAssets(bool bForceBuild = false) override;
 	virtual void RetrainIndex() override;
+	virtual void CancelIndexing() override;
 	virtual void SearchAsync(const FString& QueryText, TConstArrayView<float> QueryEmbedding,
 		int32 K, TConstArrayView<int64> IDFilter,
 		TFunction<void(TArray<FHybridSearchResult>&&)> Callback) override;
 
 private:
-	void CancelIndexing();
 	void SwitchToFlatIndex();
 	void SwitchToQuantizedIndex(ESemanticSearchIndexType NewType, bool bForceTrain = false);
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
