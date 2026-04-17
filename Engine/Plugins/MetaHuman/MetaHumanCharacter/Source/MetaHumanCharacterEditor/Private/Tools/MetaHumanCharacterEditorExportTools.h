@@ -139,23 +139,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Materials Export Options", meta = (ContentDir))
 	FDirectoryPath ProjectPath{ TEXT("/Game/MetaHumans") };
 
-	UPROPERTY(EditAnywhere, Category = "Materials Export Options", DisplayName = "External Path (Textures)")
-	FDirectoryPath ExternalPathForTextures;
-
-	UPROPERTY(EditAnywhere, Category = "Materials")
-	bool bMaterialInstances = true;
-
+	/** If true the exported materials will be applied as override materials on MetaHumanCharacter asset */
 	UPROPERTY(EditAnywhere, Category = "Materials", DisplayName = "Apply as Overrides")
 	bool bMaterialsApplyAsOverrides = true;
-
-	UPROPERTY(EditAnywhere, Category = "Textures")
-	bool bUnbakedTextures = false;
-
-	UPROPERTY(EditAnywhere, Category = "Textures", DisplayName = "Apply as Overrides")
-	bool bTexturesApplyAsOverrides = false;
-
-	UPROPERTY(EditAnywhere, Category = "Advanced")
-	bool bAnimatedMapsAsDeltas = false;
 };
 
 UCLASS()
@@ -164,10 +150,15 @@ class UMetaHumanCharacterEditorMaterialsExportTool : public UMetaHumanCharacterE
 	GENERATED_BODY()
 
 protected:
-
 	//~Begin UMetaHumanCharacterEditorExportToolBase interface
 	virtual UInteractiveToolPropertySet* CreateExportProperties() override;
 	virtual FText GetExportToolDisplayName() const override;
 	virtual FText GetExportButtonText() const override;
+	//~End UMetaHumanCharacterEditorExportToolBase interface
+
+public:
+	//~Begin UMetaHumanCharacterEditorExportToolBase interface
+	virtual bool CanExport(FText& OutErrorMsg) const override;
+	virtual void Export() const override;
 	//~End UMetaHumanCharacterEditorExportToolBase interface
 };
