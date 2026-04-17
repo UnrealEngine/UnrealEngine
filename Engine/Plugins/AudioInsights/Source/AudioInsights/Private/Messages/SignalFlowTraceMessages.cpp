@@ -118,6 +118,16 @@ namespace UE::Audio::Insights
 		return FSignalFlowMessagePrivate::MakeSendWriteHandler("SoundToBusSend");
 	}
 
+	FCacheWriteHandler FBusPatchWriterConnectedMessage::GetCacheWriteHandler() const
+	{
+		return FSignalFlowMessagePrivate::MakeSendWriteHandler("BusPatchWriterConnected");
+	}
+
+	FCacheWriteHandler FBusPatchReaderConnectedMessage::GetCacheWriteHandler() const
+	{
+		return FSignalFlowMessagePrivate::MakeSendWriteHandler("BusPatchReaderConnected");
+	}
+
 	FCacheWriteHandler FSoundToSubmixSendMessage::GetCacheWriteHandler() const
 	{
 		return FSignalFlowMessagePrivate::MakeSendWriteHandler("SoundToSubmixSend");

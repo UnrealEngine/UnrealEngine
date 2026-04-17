@@ -70,6 +70,7 @@ namespace UE::Audio::Insights
 
 		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::SoundSource, SenderID }); }
 		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::BusPatchWriterConnected; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FBusPatchReaderConnectedMessage : public FSignalFlowSendMessageBase
@@ -82,6 +83,7 @@ namespace UE::Audio::Insights
 
 		virtual uint64 GetID() const override { return GetTypeHash(FSignalFlowEntryKey{ DeviceId, ESignalFlowEntryType::AudioBus, SenderID }); }
 		virtual const FName GetMessageName() const override { return SignalFlowMessageNames::BusPatchReaderConnected; }
+		virtual FCacheWriteHandler GetCacheWriteHandler() const override;
 	};
 
 	struct FSoundToSubmixSendMessage : public FSignalFlowSendMessageBase
