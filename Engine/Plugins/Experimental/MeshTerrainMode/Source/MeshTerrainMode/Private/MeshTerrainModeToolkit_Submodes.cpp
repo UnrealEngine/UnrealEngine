@@ -4,6 +4,7 @@
 #include "InteractiveToolQueryInterfaces.h"
 #include "MeshTerrainModeToolkit.h"
 #include "MeshTerrainModeStyle.h"
+#include "MeshTerrainModeSettings.h"
 
 #include "Submodes/CreateSubmode.h"
 #include "Submodes/EditSubmode.h"
@@ -241,13 +242,37 @@ void FMeshTerrainModeToolkit::DeactivateSubmode()
 	}
 }
 
+FToolWidget_DragBoxPosition FMeshTerrainModeToolkit::GetQuickSettingsOverlayPosition() const
+{
+	FToolWidget_DragBoxPosition OverlayPosition
+	{
+		FVector2f(0.0f, 16.0f),
+		HAlign_Center,
+		VAlign_Bottom,
+	};
+	UMeshTerrainModeCustomizationSettings* CustomizationSettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+	if (CustomizationSettings->QuickSettingsOverlayPosition != FToolWidget_DragBoxPosition())
+	{
+		OverlayPosition = CustomizationSettings->QuickSettingsOverlayPosition;
+	}
+	return OverlayPosition;
+}
+
 void FMeshTerrainModeToolkit::MakeQuickSettingsOverlayWidget()
 {
+	FToolWidget_DragBoxPosition OverlayPosition = GetQuickSettingsOverlayPosition();
 	SAssignNew(QuickSettingsOverlayWidget, UE::ToolWidgets::SDraggableBoxOverlay)
-		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Bottom)
-		.IsDraggable(false)
-		.InitialAlignmentOffset(FVector2f(0.0f, 16.0f))
+		.HAlign(OverlayPosition.HAlign)
+		.VAlign(OverlayPosition.VAlign)
+		.IsDraggable(true)
+		.DragOverridesCenterAlignment(true)
+		.OnUserDraggedToNewPosition_Lambda([this]()
+			{
+				UMeshTerrainModeCustomizationSettings* CustomizationSettings = GetMutableDefault<UMeshTerrainModeCustomizationSettings>();
+				CustomizationSettings->QuickSettingsOverlayPosition = QuickSettingsOverlayWidget->GetDragBoxPosition();
+				CustomizationSettings->SaveConfig();
+			})
+		.InitialAlignmentOffset(OverlayPosition.RelativeOffset)
 		.Cursor(EMouseCursor::Default)
 		.Visibility(EVisibility::SelfHitTestInvisible)
 		.Content()
@@ -287,11 +312,21 @@ void FMeshTerrainModeToolkit::RebuildQuickSettingsWidget(UInteractiveTool* Tool)
 	// add the QuickSettings widget to the viewport
 	if (QuickSettingsOverlayWidget.IsValid())
 	{
+		UpdateQuickSettingsOverlayWidgetPosition();
 		GetToolkitHost()->RemoveViewportOverlayWidget(QuickSettingsOverlayWidget.ToSharedRef());
 		if (bShowQuickSettingsOverlayWidget)
 		{
 			GetToolkitHost()->AddViewportOverlayWidget(QuickSettingsOverlayWidget.ToSharedRef());
 		}
+	}
+}
+	
+void FMeshTerrainModeToolkit::UpdateQuickSettingsOverlayWidgetPosition() const
+{
+	if (QuickSettingsOverlayWidget.IsValid())
+	{
+		const FToolWidget_DragBoxPosition OverlayPosition = GetQuickSettingsOverlayPosition();
+		QuickSettingsOverlayWidget->RestoreFromDragBoxPosition(OverlayPosition);
 	}
 }
 
