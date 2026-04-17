@@ -43,6 +43,7 @@
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 	#include "Concepts/Arithmetic.h"
+	#include "Concepts/TSoftClassPtr.h"
 	#include "Concepts/TWeakObjectPtr.h"
 	#include "Concepts/UEnum.h"
 	#include "Concepts/UnscopedEnum.h"
@@ -116,8 +117,13 @@ namespace UE::Core::Private
 	// - Numeric types.
 	// - void (only for return types, not parameters, but C++ will stop you having a void parameter before getting here)
 	// - Strings and FNames.
+	// - FText
+	// - UStructs
+	// - UEnums
+	// - TOptional, TArray, TSet, TMap
 	template <typename WeakPtrType, UE::CUObject T>        struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T*>          { using Type = TImplicitWeakObjectPtr<T, WeakPtrType>; };
 	template <typename WeakPtrType, UE::CArithmetic T>     struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
+	template <typename WeakPtrType, UE::CTSoftClassPtr T>  struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
 	template <typename WeakPtrType, UE::CTWeakObjectPtr T> struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, T>           { using Type = T; };
 	template <typename WeakPtrType>                        struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, void>        { using Type = void; };
 	template <typename WeakPtrType>                        struct TDynamicDelegateParamPayloadCaptureType<WeakPtrType, FAnsiString> { using Type = FAnsiString; };
