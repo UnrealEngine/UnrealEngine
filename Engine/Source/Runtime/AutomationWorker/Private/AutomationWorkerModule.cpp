@@ -45,12 +45,23 @@ void FAutomationWorkerModule::StartupModule()
 
 	FAutomationTestFramework::Get().PreTestingEvent.AddRaw(this, &FAutomationWorkerModule::HandlePreTestingEvent);
 	FAutomationTestFramework::Get().PostTestingEvent.AddRaw(this, &FAutomationWorkerModule::HandlePostTestingEvent);
+	FAutomationTestFramework::Get().OnAfterAllTestsEvent.AddRaw(this, &FAutomationWorkerModule::OnAllAutomationTestsComplete);
 }
 
 void FAutomationWorkerModule::ShutdownModule()
 {
+	// Cleanup cancels any in-flight flow and abandons the OnExecutorTestComplete delegate
+	// bound via CreateRaw(this, ...). Without this, a late delegate fire after module unload
+	// would be a use-after-free on the destroyed worker.
+	if (CurrentExecutor.IsValid())
+	{
+		CurrentExecutor->Cleanup();
+		CurrentExecutor.Reset();
+	}
+
 	FAutomationTestFramework::Get().PreTestingEvent.RemoveAll(this);
 	FAutomationTestFramework::Get().PostTestingEvent.RemoveAll(this);
+	FAutomationTestFramework::Get().OnAfterAllTestsEvent.RemoveAll(this);
 }
 
 bool FAutomationWorkerModule::SupportsDynamicReloading()
@@ -64,32 +75,41 @@ bool FAutomationWorkerModule::SupportsDynamicReloading()
 
 void FAutomationWorkerModule::Tick()
 {
-	//execute latent commands from the previous frame.  Gives the rest of the engine a turn to tick before closing the test
-	bool bAllLatentCommandsComplete  = ExecuteLatentCommands();
-	if (bAllLatentCommandsComplete)
+	// Executor-owned tests self-tick via FTSTicker and report completion through
+	// OnExecutorTestComplete. Skip the regular latent/network pump only while an
+	// executor test is actively executing — once the executor reports completion
+	// (GIsAutomationTesting=false), regular tests between dispatches can drain
+	// their latent commands normally.
+	const bool bExecutorDrivingTest = CurrentExecutor.IsValid() && GIsAutomationTesting;
+	if (!bExecutorDrivingTest)
 	{
-		//if we were running the latent commands as a result of executing a network command, report that we are now done
-		if (bExecutingNetworkCommandResults)
+		//execute latent commands from the previous frame.  Gives the rest of the engine a turn to tick before closing the test
+		bool bAllLatentCommandsComplete  = ExecuteLatentCommands();
+		if (bAllLatentCommandsComplete)
 		{
-			ReportNetworkCommandComplete();
-			bExecutingNetworkCommandResults = false;
-		}
-
-		//if the controller has requested the next network command be executed
-		if (bExecuteNextNetworkCommand)
-		{
-			//execute network commands if there are any queued up and our role is appropriate
-			bool bAllNetworkCommandsComplete = ExecuteNetworkCommands();
-			if (bAllNetworkCommandsComplete)
+			//if we were running the latent commands as a result of executing a network command, report that we are now done
+			if (bExecutingNetworkCommandResults)
 			{
-				ReportTestComplete();
+				ReportNetworkCommandComplete();
+				bExecutingNetworkCommandResults = false;
 			}
 
-			//we've now executed a network command which may have enqueued further latent actions
-			bExecutingNetworkCommandResults = true;
+			//if the controller has requested the next network command be executed
+			if (bExecuteNextNetworkCommand)
+			{
+				//execute network commands if there are any queued up and our role is appropriate
+				bool bAllNetworkCommandsComplete = ExecuteNetworkCommands();
+				if (bAllNetworkCommandsComplete)
+				{
+					ReportTestComplete();
+				}
 
-			//do not execute anything else until expressly told to by the controller
-			bExecuteNextNetworkCommand = false;
+				//we've now executed a network command which may have enqueued further latent actions
+				bExecutingNetworkCommandResults = true;
+
+				//do not execute anything else until expressly told to by the controller
+				bExecuteNextNetworkCommand = false;
+			}
 		}
 	}
 
@@ -183,16 +203,72 @@ void FAutomationWorkerModule::ReportNetworkCommandComplete()
 	}
 }
 
+// Send the results to the controller
+void FAutomationWorkerModule::SendTestResultReply(bool bSuccess, const FAutomationTestExecutionInfo& ExecutionInfo)
+{
+	FAutomationWorkerRunTestsReply* Message = FMessageEndpoint::MakeMessage<FAutomationWorkerRunTestsReply>();
+
+	Message->TestName = TestName;
+	Message->ExecutionCount = ExecutionCount;
+	Message->State = bSuccess ? EAutomationState::Success : EAutomationState::Fail;
+	Message->Duration = ExecutionInfo.Duration;
+	// Prune log entries if it is a success to reduce foot print.
+	if (bPruneLogsOnSuccess && bSuccess)
+	{
+		Message->Entries = ExecutionInfo.GetEntries().FilterByPredicate([](const FAutomationExecutionEntry& Entry)
+		{
+			return Entry.Event.Type != EAutomationEventType::Info || Entry.Event.Context != TEXT("log");
+		});
+	}
+	else
+	{
+		Message->Entries = ExecutionInfo.GetEntries();
+	}
+	Message->WarningTotal = ExecutionInfo.GetWarningTotal();
+	Message->ErrorTotal = ExecutionInfo.GetErrorTotal();
+
+	// sending though the endpoint will free Message memory, so analytics need to be sent first
+	if (bSendAnalytics)
+	{
+		if (!FAutomationAnalytics::IsInitialized())
+		{
+			FAutomationAnalytics::Initialize();
+		}
+		FAutomationAnalytics::FireEvent_AutomationTestResults(Message, BeautifiedTestName);
+		TArray<FString> AnalyticsItemsCopy = ExecutionInfo.AnalyticsItems;
+		SendAnalyticsEvents(AnalyticsItemsCopy);
+	}
+
+	if (ExecutionInfo.TelemetryItems.Num() > 0)
+	{
+		HandleTelemetryData(ExecutionInfo.TelemetryStorage, FullTestPath, ExecutionInfo.TelemetryItems);
+	}
+
+	SendMessage(Message, Message->StaticStruct(), TestRequesterAddress);
+}
+
+// Reset local state
+void FAutomationWorkerModule::ResetTestState()
+{
+	TestRequesterAddress.Invalidate();
+	ExecutionCount = INDEX_NONE;
+	TestName.Empty();
+	FullTestPath.Empty();
+	BeautifiedTestName.Empty();
+	bExecuteNextNetworkCommand = false;
+	bExecutingNetworkCommandResults = false;
+	StopTestEvent.Unbind();
+}
+
 void FAutomationWorkerModule::ReportTestComplete()
 {
 	if (GIsAutomationTesting)
 	{
 		//see if there are any more network commands left to execute
-		bool bAllLatentCommandsComplete = FAutomationTestFramework::Get().ExecuteLatentCommands();
+		FAutomationTestFramework::Get().ExecuteLatentCommands();
 
 		//structure to track error/warning/log messages
 		FAutomationTestExecutionInfo ExecutionInfo;
-
 		bool bSuccess = FAutomationTestFramework::Get().StopTest(ExecutionInfo);
 
 		if (StopTestEvent.IsBound())
@@ -201,49 +277,36 @@ void FAutomationWorkerModule::ReportTestComplete()
 		}
 		else
 		{
-			// send the results to the controller
-			FAutomationWorkerRunTestsReply* Message = FMessageEndpoint::MakeMessage<FAutomationWorkerRunTestsReply>();
-
-			Message->TestName = TestName;
-			Message->ExecutionCount = ExecutionCount;
-			Message->State = bSuccess ? EAutomationState::Success : EAutomationState::Fail;
-			Message->Duration = ExecutionInfo.Duration;
-			// Prune log entries if it is a success to reduce foot print.
-			Message->Entries = bPruneLogsOnSuccess && bSuccess ?
-				ExecutionInfo.GetEntries().FilterByPredicate([](const FAutomationExecutionEntry& Entry) { return Entry.Event.Context != TEXT("log") || Entry.Event.Type != EAutomationEventType::Info ; }) : ExecutionInfo.GetEntries();
-			Message->WarningTotal = ExecutionInfo.GetWarningTotal();
-			Message->ErrorTotal = ExecutionInfo.GetErrorTotal();
-
-			// sending though the endpoint will free Message memory, so analytics need to be sent first
-			if (bSendAnalytics)
-			{
-				if (!FAutomationAnalytics::IsInitialized())
-				{
-					FAutomationAnalytics::Initialize();
-				}
-				FAutomationAnalytics::FireEvent_AutomationTestResults(Message, BeautifiedTestName);
-				SendAnalyticsEvents(ExecutionInfo.AnalyticsItems);
-			}
-
-			if (ExecutionInfo.TelemetryItems.Num() > 0)
-			{
-				HandleTelemetryData(ExecutionInfo.TelemetryStorage, FullTestPath, ExecutionInfo.TelemetryItems);
-			}
-
-			SendMessage(Message, Message->StaticStruct(), TestRequesterAddress);
+			SendTestResultReply(bSuccess, ExecutionInfo);
 		}
 
-
-		// reset local state
-		TestRequesterAddress.Invalidate();
-		ExecutionCount = INDEX_NONE;
-		TestName.Empty();
-		FullTestPath.Empty();
-		BeautifiedTestName.Empty();
-		StopTestEvent.Unbind();
+		ResetTestState();
 	}
 }
 
+void FAutomationWorkerModule::OnExecutorTestComplete(const FString& InFullTestPath, const FAutomationTestExecutionInfo& ExecutionInfo)
+{
+	if (GIsAutomationTesting)
+	{
+		SendTestResultReply(ExecutionInfo.bSuccessful, ExecutionInfo);
+		ResetTestState();
+		GIsAutomationTesting = false;
+	}
+}
+
+void FAutomationWorkerModule::OnAllAutomationTestsComplete()
+{
+	if (CurrentExecutor.IsValid())
+	{
+		CurrentExecutor->Cleanup();
+		CurrentExecutor.Reset();
+		// Executor Cleanup abandons any in-flight OnComplete (per interface contract). Clear
+		// worker-side state too so a subsequent RunTests request isn't rejected by the
+		// "worker is already running" guard in HandleRunTestsMessage.
+		ResetTestState();
+		GIsAutomationTesting = false;
+	}
+}
 
 void FAutomationWorkerModule::SendTests( const FMessageAddress& ControllerAddress )
 {
@@ -649,6 +712,33 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 		return;
 	}
 
+	// Check if a registered executor owns this test. Executors own their own discovery
+	// and may report tests that aren't in the singleton map, so check this before
+	// CanRunTestInEnvironment (which rejects anything not in the map).
+	TSharedPtr<IAutomationTestExecutor> Executor = FAutomationTestFramework::Get().FindExecutorFor(Message.FullTestPath);
+	if (Executor.IsValid())
+	{
+		ExecutionCount = Message.ExecutionCount;
+		TestName = Message.TestName;
+		BeautifiedTestName = Message.BeautifiedTestName;
+		FullTestPath = Message.FullTestPath;
+		bSendAnalytics = Message.bSendAnalytics;
+		bPruneLogsOnSuccess = Message.bPruneLogsOnSuccess;
+		TestRequesterAddress = Context->GetSender();
+		ActiveScreenshotComparisonId = FGuid();
+
+		bExecuteNextNetworkCommand = true;
+		bExecutingNetworkCommandResults = false;
+
+		TriggerSectionNotifications();
+
+		GIsAutomationTesting = true;
+		CurrentExecutor = Executor;
+		Executor->ExecuteTest(Message.FullTestPath,
+			FOnExecutorTestComplete::CreateRaw(this, &FAutomationWorkerModule::OnExecutorTestComplete));
+		return;
+	}
+
 	// Do we need to skip the test
 	FString SkipReason;
 	bool bWarn(false);
@@ -695,6 +785,13 @@ void FAutomationWorkerModule::HandleRunTestsMessage( const FAutomationWorkerRunT
 
 	// Track active section
 	TriggerSectionNotifications();
+
+	// Non-executor test dispatched — release any previous executor so it can drop its state
+	if (CurrentExecutor.IsValid())
+	{
+		CurrentExecutor->Cleanup();
+		CurrentExecutor.Reset();
+	}
 
 	FAutomationTestFramework::Get().StartTestByName(Message.TestName, Message.RoleIndex, Message.FullTestPath);
 }
@@ -776,6 +873,15 @@ void FAutomationWorkerModule::TriggerSectionNotifications()
 void FAutomationWorkerModule::HandleStopTestsMessage(const FAutomationWorkerStopTests& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
 	UE_LOGF(LogAutomationWorker, Log, "Received StopTests from %ls", *Context->GetSender().ToString());
+
+	if (CurrentExecutor.IsValid())
+	{
+		CurrentExecutor->Cleanup();
+		CurrentExecutor.Reset();
+		ResetTestState();
+		GIsAutomationTesting = false;
+		return;
+	}
 
 	if (GIsAutomationTesting)
 	{

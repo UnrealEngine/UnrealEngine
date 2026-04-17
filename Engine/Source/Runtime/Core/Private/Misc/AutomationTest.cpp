@@ -748,6 +748,57 @@ void FAutomationTestFramework::DequeueAllCommands()
 	}
 }
 
+void FAutomationTestFramework::RegisterExecutor(TSharedRef<IAutomationTestExecutor> Executor)
+{
+	TWeakPtr<IAutomationTestExecutor> WeakExecutor = Executor;
+
+	// Dedup and prune expired weak refs so re-registrations don't grow the array.
+	for (int32 Index = RegisteredExecutors.Num() - 1; Index >= 0; --Index)
+	{
+		TSharedPtr<IAutomationTestExecutor> Existing = RegisteredExecutors[Index].Pin();
+		if (!Existing.IsValid())
+		{
+			RegisteredExecutors.RemoveAtSwap(Index);
+		}
+		else if (Existing == Executor)
+		{
+			return;
+		}
+	}
+
+	RegisteredExecutors.Add(WeakExecutor);
+
+	for (TMap<FString, TWeakPtr<IAutomationTestExecutor>>::TIterator It = TestPathToExecutor.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	TArray<FAutomationTestInfo> ExecutorTests;
+	Executor->GetTests(ExecutorTests);
+	for (const FAutomationTestInfo& TestInfo : ExecutorTests)
+	{
+		TestPathToExecutor.Add(TestInfo.GetFullTestPath(), WeakExecutor);
+	}
+}
+
+TSharedPtr<IAutomationTestExecutor> FAutomationTestFramework::FindExecutorFor(const FString& FullTestPath)
+{
+	TWeakPtr<IAutomationTestExecutor>* WeakPtr = TestPathToExecutor.Find(FullTestPath);
+	if (WeakPtr)
+	{
+		TSharedPtr<IAutomationTestExecutor> Executor = WeakPtr->Pin();
+		if (Executor.IsValid())
+		{
+			return Executor;
+		}
+		TestPathToExecutor.Remove(FullTestPath);
+	}
+	return nullptr;
+}
+
 void FAutomationTestFramework::LoadTestModules( )
 {
 	const bool bRunningEditor = GIsEditor && !IsRunningCommandlet();
@@ -886,6 +937,16 @@ void FAutomationTestFramework::GetValidTestNames( TArray<FAutomationTestInfo>& T
 			}
 
 			TestInfo.Append(TestsToAdd);
+		}
+	}
+
+	// Append tests from registered executors (skip expired weak refs; pruning happens on registration)
+	for (const TWeakPtr<IAutomationTestExecutor>& WeakExecutor : RegisteredExecutors)
+	{
+		TSharedPtr<IAutomationTestExecutor> Executor = WeakExecutor.Pin();
+		if (Executor.IsValid())
+		{
+			Executor->GetTests(TestInfo);
 		}
 	}
 }

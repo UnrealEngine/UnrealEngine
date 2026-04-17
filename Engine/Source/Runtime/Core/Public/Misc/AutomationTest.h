@@ -942,6 +942,30 @@ DECLARE_DELEGATE_OneParam(FBeforeTagMappingConfigSaved, const FString& /*ConfigP
 
 DECLARE_DELEGATE_OneParam(FAfterTagMappingConfigSaved, const FString& /*ConfigPath*/);
 
+/** Fires on the game thread when an IAutomationTestExecutor finishes a test. */
+DECLARE_DELEGATE_TwoParams(FOnExecutorTestComplete, const FString& /*FullTestPath*/, const FAutomationTestExecutionInfo& /*Results*/);
+
+/**
+ * Custom test executor that owns discovery and execution for a set of tests. Register
+ * via FAutomationTestFramework::RegisterExecutor. Executors drive their own async work.
+ * All methods are called on the game thread. Executor lifetime must exceed any in-flight
+ * flow — call Cleanup() before destruction.
+ */
+class IAutomationTestExecutor
+{
+public:
+	virtual ~IAutomationTestExecutor() = default;
+
+	/** Append tests owned by this executor. Must be stable across calls and must not mutate framework state. */
+	virtual void GetTests(TArray<FAutomationTestInfo>& OutTests) const = 0;
+
+	/** Run FullTestPath; invoke OnComplete exactly once when done. Only one call is active at a time. */
+	virtual void ExecuteTest(const FString& FullTestPath, FOnExecutorTestComplete OnComplete) = 0;
+
+	/** Release any state the executor is holding. Any in-flight OnComplete is abandoned. Executor stays reusable. */
+	virtual void Cleanup() = 0;
+};
+
 
 /** Class representing the main framework for running automation tests */
 class FAutomationTestFramework
@@ -1147,6 +1171,14 @@ public:
 	 * Dequeue all latent and network commands
 	 */
 	CORE_API void DequeueAllCommands();
+
+	/** Register an executor. Framework holds a weak ref; caller owns lifetime via TSharedRef. Idempotent.
+	 *  GetTests is called once at registration to build the dispatch map — register after the executor's
+	 *  test set is finalized, or re-register to refresh the cache. */
+	CORE_API void RegisterExecutor(TSharedRef<IAutomationTestExecutor> Executor);
+
+	/** Return the executor owning FullTestPath, or nullptr. Prunes expired weak refs on miss. */
+	CORE_API TSharedPtr<IAutomationTestExecutor> FindExecutorFor(const FString& FullTestPath);
 
 	/**
 	 * Whether there is no latent command in queue
@@ -1537,6 +1569,12 @@ private:
 
 	TMap<FString, FOnTestSectionEvent> OnEnteringTestSectionEvent;
 	TMap<FString, FOnTestSectionEvent> OnLeavingTestSectionEvent;
+
+	/** Registered executors — weak refs for GetTests queries during discovery */
+	TArray<TWeakPtr<IAutomationTestExecutor>> RegisteredExecutors;
+
+	/** Cached map: FullTestPath -> executor that owns it. Built from GetTests on registration. */
+	TMap<FString, TWeakPtr<IAutomationTestExecutor>> TestPathToExecutor;
 
 	/**
 	 * Evaluate whether a tag string matches the pattern string

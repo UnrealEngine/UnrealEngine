@@ -200,4 +200,12 @@ private:
 
 	/** Tracking of the active screenshot comparison ID **/
 	FGuid ActiveScreenshotComparisonId;
+
+	/** Current or most-recent executor. Cleanup() is called on non-executor dispatch, stop, or all-complete. */
+	TSharedPtr<IAutomationTestExecutor> CurrentExecutor;
+
+	void SendTestResultReply(bool bSuccess, const FAutomationTestExecutionInfo& ExecutionInfo);
+	void ResetTestState();
+	void OnExecutorTestComplete(const FString& InFullTestPath, const FAutomationTestExecutionInfo& Results);
+	void OnAllAutomationTestsComplete();
 };
