@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Styling/StyleColors.h"
+
+#include "Application/SlateApplicationBase.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonWriter.h"
 #include "Misc/FileHelper.h"
@@ -70,10 +72,10 @@ const FSlateColor FStyleColors::Success = EStyleColor::Success;
 
 USlateThemeManager::USlateThemeManager()
 {
-	InitalizeDefaults();
+	InitializeDefaults();
 }
 
-void USlateThemeManager::InitalizeDefaults()
+void USlateThemeManager::InitializeDefaults()
 {
 	// This loads defaults for a dark theme
 
@@ -229,6 +231,11 @@ void USlateThemeManager::ApplyTheme(FGuid ThemeId)
 
 		// Apply the new colors. Note that if the incoming theme is the same as the current theme we still apply the colors as they may have been overwritten by defaults
 		FMemory::Memcpy(ActiveColors.StyleColors, CurrentTheme->LoadedDefaultColors.GetData(), sizeof(FLinearColor)*CurrentTheme->LoadedDefaultColors.Num());
+
+		if (FSlateApplicationBase::IsInitialized())
+		{
+			FSlateApplicationBase::Get().InvalidateAllWidgets(false /*bClearResourcesImmediately*/);
+		}
 	}
 	OnThemeChanged().Broadcast(CurrentThemeId); 
 }
@@ -302,6 +309,24 @@ void USlateThemeManager::SetCurrentThemeDisplayName(FText NewDisplayName)
 void USlateThemeManager::ResetActiveColorToDefault(EStyleColor Color)
 {
 	ActiveColors.StyleColors[(int32)Color] = GetCurrentTheme().LoadedDefaultColors[(int32)Color];
+
+	if (FSlateApplicationBase::IsInitialized())
+	{
+		FSlateApplicationBase::Get().InvalidateAllWidgets(false /*bClearResourcesImmediately*/);
+	}
+}
+
+void USlateThemeManager::ResetColorsToDefault()
+{
+	for (int32 ColorIndex = 0; ColorIndex < (int32)EStyleColor::MAX; ++ColorIndex)
+	{
+		ActiveColors.StyleColors[ColorIndex] = GetCurrentTheme().LoadedDefaultColors[ColorIndex];
+	}
+
+	if (FSlateApplicationBase::IsInitialized())
+	{
+		FSlateApplicationBase::Get().InvalidateAllWidgets(false /*bClearResourcesImmediately*/);
+	}
 }
 
 void USlateThemeManager::ValidateActiveTheme()

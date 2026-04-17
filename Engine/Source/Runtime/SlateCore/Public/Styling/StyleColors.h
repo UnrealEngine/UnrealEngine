@@ -166,7 +166,16 @@ public:
 	/**
 	 * Initializes default colors
 	 */
-	SLATECORE_API void InitalizeDefaults();
+	UE_DEPRECATED(5.8, "Use the properly spelled version InitializeDefaults")
+	void InitalizeDefaults()
+	{
+		InitializeDefaults();
+	}
+
+	/**
+	 * Initializes default colors
+	 */
+	SLATECORE_API void InitializeDefaults();
 
 	/**
 	 * Sets a default color to be used as a fallback if no theme is loaded
@@ -265,9 +274,14 @@ public:
 	const TArray<FStyleTheme>& GetThemes() const { return Themes; }
 
 	/**
-	 * Resets an active color to the default color for the curerent theme
+	 * Resets an active color to the default color for the current theme
 	 */
 	SLATECORE_API void ResetActiveColorToDefault(EStyleColor Color);
+
+	/**
+	 * Resets the colors to the default color for the current theme
+	 */
+	SLATECORE_API void ResetColorsToDefault();
 
 	/**
 	 * Validate that there is an active loaded theme
