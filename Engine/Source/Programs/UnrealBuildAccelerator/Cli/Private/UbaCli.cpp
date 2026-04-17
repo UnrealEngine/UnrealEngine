@@ -1163,8 +1163,10 @@ namespace uba
 
 			if (!IsAbsolutePath(application.c_str()) && !isSpeedTest)
 			{
+				StringBuffer<> ubaCliPath;
+				GetDirectoryOfCurrentModule(logger, ubaCliPath);
 				StringBuffer<> fullApplicationName;
-				if (!SearchPathForFile(logger, fullApplicationName, application.c_str(), currentDir, {}))
+				if (!SearchPathForFile(logger, fullApplicationName, application.c_str(), currentDir, ubaCliPath))
 					return logger.Error(TC("Failed to find full path to %s"), application.c_str());
 				application = fullApplicationName.data;
 			}

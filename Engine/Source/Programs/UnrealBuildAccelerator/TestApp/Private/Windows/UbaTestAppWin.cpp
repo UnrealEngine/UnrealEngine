@@ -175,6 +175,18 @@ int wmain(int argc, wchar_t* argv[])
 			GetTempPath(512, fileW);
 			wcscat_s(fileW, 1024, L"FileW");
 
+			if (GetFileAttributesW(L"fileW") != INVALID_FILE_ATTRIBUTES)
+				return LogError(L"FileW Should not exist in temp yet");
+
+			wchar_t tempPath[512];
+			GetTempPath(512, tempPath);
+			if (CreateDirectory(tempPath, NULL))
+				return LogError(L"Should not be able to create temp path");
+			if (GetLastError() != ERROR_ALREADY_EXISTS)
+				return LogError(L"Temp path should already exist");
+
+
+
 			wchar_t fileW2[512];
 			GetTempPath(512, fileW2);
 			wcscat_s(fileW2, 1024, L"FileW2");
@@ -321,15 +333,21 @@ int wmain(int argc, wchar_t* argv[])
 		}
 		else if (wcscmp(arg, L"-reuse") == 0)
 		{
-			if (detoursHandle)
+			if (!detoursHandle)
 				return LogError(L"Did not find UbaDetours.dll in process!!!\n");
 
 			wchar_t arguments[1024];
 			if (requestNextProcess(0, arguments, sizeof(arguments)))
 				return LogError(L"Didn't expect another process");
 			while (true)
+			{
 				if (requestNextProcess(0, arguments, sizeof(arguments)))
 					break;
+				wchar_t temp[512];
+				GetTempPath(512, temp);
+				if (GetFileAttributesW(L"temp") == INVALID_FILE_ATTRIBUTES)
+					return LogError(L"Temp should exist");
+			}
 		}
 		else if (wcsncmp(arg, L"-file=", 6) == 0)
 		{
@@ -376,6 +394,14 @@ int wmain(int argc, wchar_t* argv[])
 			const wchar_t* str = arg + 19;
 			DWORD attr = GetFileAttributesW(str);
 			return attr == INVALID_FILE_ATTRIBUTES ? 255 : attr;
+		}
+		else if (wcscmp(arg, L"-createTempPath") == 0)
+		{
+			wchar_t tempPath[512];
+			GetTempPath(512, tempPath);
+			if (CreateDirectory(tempPath, NULL))
+				return 0;
+			return GetLastError();
 		}
 		else if (wcsncmp(arg, L"-stdout=", 8) == 0)
 		{

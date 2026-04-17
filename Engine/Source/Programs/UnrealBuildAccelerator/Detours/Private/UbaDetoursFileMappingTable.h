@@ -42,9 +42,6 @@ namespace uba
 		// If this is true, fileMapMem will be deleted when
 		bool freeFileMapOnClose = false;
 
-		// Only used by remote builds since directory table might not contain local temporary files
-		bool deleted = false;
-
 		// Is set to true once file has been tracked to prevent tracking same file multiple times
 		bool tracked = false;
 

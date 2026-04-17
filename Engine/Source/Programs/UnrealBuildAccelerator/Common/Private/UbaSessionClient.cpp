@@ -756,7 +756,7 @@ namespace uba
 			if (!msg.Send(reader, Stats().createDirMsg))
 				return false;
 			if (!reader.ReadBool())
-				return m_logger.Warning(TC("Failed to create %s on server side"), createdDir.c_str());
+				return m_logger.Warning(TC("Failed to create directory %s on server side"), createdDir.c_str());
 		}
 
 		for (auto& deletedFile : overlay.deletedFiles)
@@ -770,7 +770,7 @@ namespace uba
 			if (!networkMsg.Send(reader, Stats().deleteFileMsg))
 				return false;
 			if (!reader.ReadBool())
-				return m_logger.Warning(TC("Failed to delete %s on server side"), deletedFile.c_str());
+				return m_logger.Warning(TC("Failed to delete file %s on server side"), deletedFile.c_str());
 		}
 
 		for (auto& symlink : overlay.symlinks)

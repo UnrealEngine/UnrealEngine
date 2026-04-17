@@ -310,6 +310,16 @@ namespace uba
 		return WriteOverlayEntry(overlay, dirKey, filePath, ToView(lastSlash+1), fileInfo, !m_runningRemote);
 	}
 
+	bool DirectoryTableHolder::RegisterNonRootedDir(DirectoryTableOverlay& overlay, StringView dirPath)
+	{
+		UBA_ASSERT(dirPath.Last() != PathSeparator);
+		if (!WriteOverlayDirInLookup(overlay, dirPath.GetPath())) // Create parent dir without any roots
+			return false;
+		FileInformation fileInfo;
+		fileInfo.attributes = DefaultDirAttributes();
+		return WriteOverlayEntry(overlay, dirPath, fileInfo); // Add non rooted dir
+	}
+
 	bool DirectoryTableHolder::PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const Function<bool(FileInformation&, StringKey)>& getFileInformation)
 	{
 		StringKey dirKey;
@@ -423,7 +433,7 @@ namespace uba
 		writer.WriteFileAttributes(DefaultDirAttributes());
 		writer.WriteVolumeSerial(0);
 		writer.WriteFileIndex(++m_fileIndexCounter);
-		writer.Write7BitEncoded(0); // Count
+		writer.Write7BitEncoded(0); // File count
 		u64 written = writer.GetPosition();
 		if (!EnsureOverlayMemory(overlay, written + 8))
 			return false;
