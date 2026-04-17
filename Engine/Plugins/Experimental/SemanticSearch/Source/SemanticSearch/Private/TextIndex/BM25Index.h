@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "Serialization/Archive.h"
 
@@ -15,6 +16,17 @@ struct FBM25Result
 {
 	int64 ID = -1;
 	float Score = 0.0f;
+};
+
+struct FPostingEntry
+{
+	int64 DocID;
+	uint8 TermFreq;  // capped at 255
+
+	friend FArchive& operator<<(FArchive& Ar, FPostingEntry& Entry)
+	{
+		return Ar << Entry.DocID << Entry.TermFreq;
+	}
 };
 
 /**
@@ -51,10 +63,7 @@ public:
 	/** Check if a document is already indexed. */
 	bool Contains(int64 ID) const;
 
-	/** Update a document's path tokens without touching caption/keyword tokens. */
-	bool Update(int64 ID, FStringView OldPath, FStringView NewPath);
-
-	/** Serialize the index to an archive. */
+	/** Serialize the index to an archive. Compacts before writing. */
 	void Serialize(FArchive& Ar);
 
 	/** Deserialize a BM25 index from an archive. Returns null on version mismatch or corrupt data. */
@@ -63,17 +72,28 @@ public:
 	/** Estimate the memory footprint of this index in bytes. */
 	int64 EstimateMemoryBytes() const;
 
-private:
-	struct FPostingEntry
-	{
-		int64 DocID;
-		uint8 TermFreq;  // capped at 255
+	/**
+	 * Compact the index: encode all staging posting lists into a consolidated
+	 * byte buffer with frequency grouping + delta + varint encoding.
+	 * Purges RemovedIDs. Call after bulk indexing completes.
+	 */
+	void Compact();
 
-		friend FArchive& operator<<(FArchive& Ar, FPostingEntry& Entry)
-		{
-			return Ar << Entry.DocID << Entry.TermFreq;
-		}
+	/** True if the index has been compacted and staging is empty. */
+	bool IsCompacted() const;
+
+private:
+	struct FPostingListRef
+	{
+		uint32 Offset;  // byte offset into PostingData
+		uint32 Length;   // byte length of encoded posting list
 	};
+
+	/** Decode a compacted posting list, appending entries to OutEntries. */
+	static void DecodePostingList(const uint8* Data, uint32 Length, TArray<FPostingEntry>& OutEntries);
+
+	/** Get the combined (compacted + staging) posting list for a token hash. */
+	void GetMergedPostingList(uint32 TokenHash, TArray<FPostingEntry>& OutEntries) const;
 
 	/** Score a single document against query tokens. */
 	float ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenHashes) const;
@@ -81,14 +101,18 @@ private:
 	static constexpr float K1 = 1.5f;
 	static constexpr float B = 0.75f;
 
-	// Inverted index: token hash → posting list
-	TMap<uint32, TArray<FPostingEntry>> PostingLists;
+	// --- Compacted data (read-only after Compact()) ---
+	TArray<uint8> PostingData;
+	TMap<uint32, FPostingListRef> PostingIndex;
+
+	// --- Staging (mutable, used during indexing and for post-compact edits) ---
+	TMap<uint32, TArray<FPostingEntry>> StagingPostings;
+
+	// --- Lazy-delete set (filtered during search, purged on Compact) ---
+	TSet<int64> RemovedIDs;
 
 	// Per-document: doc length (token count)
 	TMap<int64, uint16> DocLengths;
-
-	// Per-document: which token hashes it contains (for removal)
-	TMap<int64, TArray<uint32>> DocTokens;
 
 	// Global stats
 	int64 TotalTokenCount = 0;

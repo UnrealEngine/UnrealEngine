@@ -67,12 +67,6 @@ struct FMutationRemoveId
 	int64 AssetId;
 };
 
-struct FMutationUpdate
-{
-	FAssetData Asset;
-	FString OldAssetPath;
-};
-
 struct FMutationSetVectorIndex
 {
 	TSharedPtr<IVectorIndex> NewVectorIndex;
@@ -95,7 +89,6 @@ using FPendingMutation = TVariant<
 	FMutationRemoveAsset,
 	FMutationRemovePath,
 	FMutationRemoveId,
-	FMutationUpdate,
 	FMutationSetVectorIndex,
 	FMutationClearBM25,
 	FMutationResetBM25AndFailed,
@@ -273,14 +266,6 @@ void FHybridSearchIndex::RemoveById(int64 AssetId)
 {
 	QueueData->PendingMutations.Enqueue(
 		FPendingMutation(TInPlaceType<FMutationRemoveId>{}, AssetId));
-	EnsureProcessingTask();
-}
-
-void FHybridSearchIndex::Update(FAssetData NewAsset, FString OldAssetPath)
-{
-	QueueData->PendingMutations.Enqueue(
-		FPendingMutation(TInPlaceType<FMutationUpdate>{},
-			MoveTemp(NewAsset), MoveTemp(OldAssetPath)));
 	EnsureProcessingTask();
 }
 
@@ -550,10 +535,6 @@ void FHybridSearchIndex::ProcessCommandBatch()
 				{
 					// Defer saves to run after all other mutations in this batch
 					DeferredSaves.Add(MoveTemp(*SaveCmd));
-				}
-				else if (FMutationUpdate* UpdateCmd = MutationCommand.TryGet<FMutationUpdate>())
-				{
-					UpdateDirect(UpdateCmd->Asset, UpdateCmd->OldAssetPath);
 				}
 				else if (FMutationRemoveAsset* RemoveAsset = MutationCommand.TryGet<FMutationRemoveAsset>())
 				{
@@ -1000,26 +981,6 @@ bool FHybridSearchIndex::Contains(const FAssetData& Asset) const
 	return bInVector && BM25Index->Contains(ID);
 }
 
-bool FHybridSearchIndex::UpdateDirect(const FAssetData& NewAsset, FStringView OldAssetPath)
-{
-	const int64 OldID = GetAssetIndexID(OldAssetPath);
-	const int64 NewID = GetAssetIndexID(NewAsset);
-
-	bool bUpdated = false;
-
-	if (VectorIndex)
-	{
-		bUpdated = VectorIndex->Update(OldID, NewID);
-	}
-
-	if (IsHybridEnabled())
-	{
-		BM25Index->Update(OldID, OldAssetPath, NewAsset.GetObjectPathString());
-	}
-
-	return bUpdated;
-}
-
 TArray<FHybridSearchResult> FHybridSearchIndex::SearchDirect(
 	FStringView QueryText,
 	TConstArrayView<float> QueryEmbedding,
@@ -1127,14 +1088,7 @@ FString FHybridSearchIndex::GetCodebookPath(ESemanticSearchIndexType Type)
 	{
 		return FString();
 	}
-
-	TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("SemanticSearch"));
-	if (Plugin.IsValid())
-	{
-		return Plugin->GetBaseDir() / TEXT("Resources") / Filename;
-	}
-	// Fallback: hardcoded relative to plugin base dir
-	return FPaths::EngineConfigDir() / TEXT("SemanticSearch") / Filename;
+	return FPaths::ProjectConfigDir() / TEXT("SemanticSearch") / Filename;
 }
 
 bool FHybridSearchIndex::SaveToFileDirect(const FString& FilePath, TMap<int64, FIoHash>& PackageHashes) const

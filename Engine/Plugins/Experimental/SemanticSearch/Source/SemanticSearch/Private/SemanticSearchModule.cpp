@@ -423,7 +423,7 @@ void FSemanticSearchModule::OnAssetRenamed(const FAssetData& NewAssetData, const
 		// Also trigger indexing as a fallback for assets not yet indexed.
 		UE_LOGF(LogSemanticSearch, Log, "OnAssetRenamed: enqueuing update for %ls -> %ls",
 			*OldObjectPath, *NewAssetData.GetObjectPathString());
-		FHybridSearchIndex::Get().Update(FAssetData(NewAssetData), FString(OldObjectPath));
+		FHybridSearchIndex::Get().RemoveByPath(FString(OldObjectPath));
 		TriggerIndexing(NewAssetData, Settings && Settings->bAutoIndexOnSave);
 	}
 	else if (bOldInFolder)

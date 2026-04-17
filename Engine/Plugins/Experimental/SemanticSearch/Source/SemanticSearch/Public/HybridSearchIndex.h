@@ -98,9 +98,6 @@ public:
 	/** Remove by pre-computed ID. */
 	SEMANTICSEARCH_API void RemoveById(int64 AssetId);
 
-	/** Update an asset's ID after a rename. Re-keys vector data and swaps path tokens in BM25. */
-	SEMANTICSEARCH_API void Update(FAssetData NewAsset, FString OldAssetPath);
-
 	/** Replace the vector index. Used during index type switching. */
 	SEMANTICSEARCH_API void SetVectorIndex(TSharedPtr<IVectorIndex> NewIndex);
 
@@ -241,8 +238,6 @@ private:
 	void RemoveDirect(FStringView AssetPath);
 	void RemoveDirect(int64 AssetID);
 	void RemoveDirect(TConstArrayView<int64> IDs);
-
-	bool UpdateDirect(const FAssetData& NewAsset, FStringView OldAssetPath);
 
 	void SetVectorIndexDirect(TSharedPtr<IVectorIndex> NewIndex);
 
