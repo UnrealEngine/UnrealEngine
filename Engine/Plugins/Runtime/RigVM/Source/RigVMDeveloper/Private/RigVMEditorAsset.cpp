@@ -1871,6 +1871,7 @@ void IRigVMEditorAssetInterface::RecompileVM()
 		// 			TEXT("Compilation successful: %s."), *GetObject()->GetName());
 		
 		InitializeArchetypeInstances();
+		UpdateSupportedEventNames();
 
 		bVMRecompilationRequired = false;
 		VMCompiledEvent.Broadcast(GetObject(), VM, *Context);
