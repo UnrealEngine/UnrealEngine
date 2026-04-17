@@ -4436,7 +4436,16 @@ void AActor::PostActorConstruction()
 
 	if (bActorsInitialized)
 	{
-		PreInitializeComponents();
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+		if (!GetWorld()->IsActorTickAndUserCallbacksEnabled())
+		{
+			AActor::PreInitializeComponents();
+		}
+		else
+#endif
+		{
+			PreInitializeComponents();
+		}
 	}
 
 	// If this is dynamically spawned replicated actor, defer calls to BeginPlay and UpdateOverlaps until replicated properties are deserialized
@@ -4497,7 +4506,17 @@ void AActor::PostActorConstruction()
 
 		if (IsValidChecked(this))
 		{
-			PostInitializeComponents();
+#if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
+			if (!GetWorld()->IsActorTickAndUserCallbacksEnabled())
+			{
+				AActor::PostInitializeComponents();
+			}
+			else
+#endif
+			{
+				PostInitializeComponents();
+			}
+			
 			if (IsValidChecked(this))
 			{
 				if (!bActorInitialized)
