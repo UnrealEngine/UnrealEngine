@@ -1402,6 +1402,11 @@ void FCustomizableInstanceDetails::OnFloatParameterChanged(float Value, FString 
 
 void FCustomizableInstanceDetails::OnFloatParameterSliderBegin()
 {
+	if (bUpdatingSlider)
+	{
+		return;
+	}
+
 	BeginTransaction(LOCTEXT("OnFloatParameterSliderBegin", "Set Float Slider"));
 	bUpdatingSlider = true;
 }
@@ -1409,6 +1414,11 @@ void FCustomizableInstanceDetails::OnFloatParameterSliderBegin()
 
 void FCustomizableInstanceDetails::OnFloatParameterSliderEnd()
 {
+	if (!bUpdatingSlider)
+	{
+		return;
+	}
+
 	EndTransaction();
 	bUpdatingSlider = false;
 }
