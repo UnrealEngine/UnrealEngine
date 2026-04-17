@@ -1083,7 +1083,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 	MapPlantIndicesToBranchHierarchies(PlantMapping, DynamicMeshBranchHierarchies, BranchHierarchiesToPlantIndices);
 
 	// TODO: It would probably be faster to combine all the outputs of the PlantCollections
-	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(Output.CombinedPlantCollection, BranchHierarchyDescriptions, InDebugParams.bUseSplitPoints))
+	if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchies(Output.CombinedPlantCollection, BranchHierarchyDescriptions))
 	{
 		return EImportResult::FailedToGenerateGrowthData;
 	}
@@ -1097,7 +1097,7 @@ PV::Texture2DImport::EImportResult PV::Texture2DImport::ImportGrowthDataFromText
 			continue;
 		}
 
-		if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(Output.PlantCollections[PlantIndex], BranchHierarchyDescriptions[i], InDebugParams.bUseSplitPoints))
+		if (!PV::ImportHelper::GenerateGrowthDataFromBranchHierarchy(Output.PlantCollections[PlantIndex], BranchHierarchyDescriptions[i]))
 		{
 			return EImportResult::FailedToGenerateGrowthData;
 		}

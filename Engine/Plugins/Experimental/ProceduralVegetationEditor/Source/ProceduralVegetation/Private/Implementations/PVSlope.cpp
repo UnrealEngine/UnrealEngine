@@ -22,7 +22,6 @@ namespace PVSlope
 		PV::FBranchNumberAttributeConstView BranchNumberAttribute,
 		PV::FBranchPointsAttributeConstView BranchPointsAttribute,
 		PV::FPointPositionAttributeConstView PointPositionAttribute,
-		PV::FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		int32 TrunkIndex)
 	{
 		using namespace PV::PlantTraversalHelper;
@@ -41,7 +40,6 @@ namespace PVSlope
 			BranchParentNumberAttribute,
 			BranchNumberAttribute,
 			BranchPointsAttribute,
-			PointLengthFromRootAttribute,
 			TrunkIndex,
 			[&](const FRecursiveWalkBranchPointsParams& Params)->EForEachResult
 			{
@@ -83,7 +81,6 @@ void FPVSlope::ApplySlope(const FPVSlopeParams& InSlopeParams, FManagedArrayColl
 			Attributes.BranchNumber,
 			Attributes.BranchPoints,
 			Attributes.PointPosition,
-			Attributes.PointLengthFromRoot,
 			TrunkIndex
 		);
 		const FVector3f TrunkPosition = Attributes.PointPosition[CurrentBranchPoints[0]];

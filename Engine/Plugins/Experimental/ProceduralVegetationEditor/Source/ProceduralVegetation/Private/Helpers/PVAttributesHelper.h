@@ -196,7 +196,6 @@ namespace PV::AttributesHelper
 	{
 		PV::FBudDirectionAttributeView BudDirection;
 		PV::FPointPositionAttributeConstView PointPosition;
-		PV::FPointLengthFromRootAttributeConstView PointLengthFromRoot;
 		PV::FBranchChildrenAttributeConstView BranchChildren;
 		PV::FBranchParentNumberAttributeConstView BranchParentNumber;
 		PV::FBranchNumberAttributeConstView BranchNumber;
@@ -205,14 +204,12 @@ namespace PV::AttributesHelper
 		FComputeBudDirectionsAttributes(
 			PV::FBudDirectionAttributeView InBudDirection,
 			PV::FPointPositionAttributeConstView InPointPosition,
-			PV::FPointLengthFromRootAttributeConstView InPointLengthFromRoot,
 			PV::FBranchChildrenAttributeConstView InBranchChildren,
 			PV::FBranchParentNumberAttributeConstView InBranchParentNumber,
 			PV::FBranchNumberAttributeConstView InBranchNumber,
 			PV::FBranchPointsAttributeConstView InBranchPoints)
 			: BudDirection(InBudDirection)
 			, PointPosition(InPointPosition)
-			, PointLengthFromRoot(InPointLengthFromRoot)
 			, BranchChildren(InBranchChildren)
 			, BranchParentNumber(InBranchParentNumber)
 			, BranchNumber(InBranchNumber)
@@ -222,7 +219,6 @@ namespace PV::AttributesHelper
 		FComputeBudDirectionsAttributes(FManagedArrayCollection& InCollection)
 			: BudDirection(PV::FBudDirectionAttribute::FindAttribute(InCollection))
 			, PointPosition(PV::FPointPositionAttribute::FindAttribute(InCollection))
-			, PointLengthFromRoot(PV::FPointLengthFromRootAttribute::FindAttribute(InCollection))
 			, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(InCollection))
 			, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(InCollection))
 			, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(InCollection))
@@ -231,7 +227,7 @@ namespace PV::AttributesHelper
 
 		bool IsValid() const
 		{
-			return ValidateAttributeCollection(BudDirection, PointPosition, PointLengthFromRoot, BranchChildren, BranchParentNumber, BranchNumber, BranchPoints);
+			return ValidateAttributeCollection(BudDirection, PointPosition, BranchChildren, BranchParentNumber, BranchNumber, BranchPoints);
 		}
 	};
 
@@ -381,7 +377,6 @@ namespace PV::AttributesHelper
 		PV::FBranchPointsAttributeConstView BranchPoints;
 		PV::FBranchParentNumberAttributeConstView BranchParentNumber;
 		PV::FBranchPlantNumberAttributeConstView BranchPlantNumber;
-		PV::FBranchNumberAttributeConstView BranchNumber;
 		PV::FBudDevelopmentAttributeConstView BudDevelopment;
 
 		FComputePointMainTrunkGradientAttributes(
@@ -390,14 +385,12 @@ namespace PV::AttributesHelper
 			PV::FBranchPointsAttributeConstView InBranchPoints,
 			PV::FBranchParentNumberAttributeConstView InBranchParentNumber,
 			PV::FBranchPlantNumberAttributeConstView InBranchPlantNumber,
-			PV::FBranchNumberAttributeConstView InBranchNumber,
 			PV::FBudDevelopmentAttributeConstView InBudDevelopment)
 			: PointMainTrunkGradient(InPointMainTrunkGradient)
 			, PointPosition(InPointPosition)
 			, BranchPoints(InBranchPoints)
 			, BranchParentNumber(InBranchParentNumber)
 			, BranchPlantNumber(InBranchPlantNumber)
-			, BranchNumber(InBranchNumber)
 			, BudDevelopment(InBudDevelopment)
 		{
 		}
@@ -408,14 +401,13 @@ namespace PV::AttributesHelper
 			, BranchPoints(PV::FBranchPointsAttribute::FindAttribute(InCollection))
 			, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(InCollection))
 			, BranchPlantNumber(PV::FBranchPlantNumberAttribute::FindAttribute(InCollection))
-			, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(InCollection))
 			, BudDevelopment(PV::FBudDevelopmentAttribute::FindAttribute(InCollection))
 		{
 		}
 
 		bool IsValid() const
 		{
-			return ValidateAttributeCollection(PointMainTrunkGradient, PointPosition, BranchPoints, BranchParentNumber, BranchPlantNumber, BranchNumber, BudDevelopment);
+			return ValidateAttributeCollection(PointMainTrunkGradient, PointPosition, BranchPoints, BranchParentNumber, BranchPlantNumber, BudDevelopment);
 		}
 	};
 
@@ -428,20 +420,17 @@ namespace PV::AttributesHelper
 		PV::FBranchParentNumberAttributeConstView BranchParentNumber;
 		PV::FBranchNumberAttributeConstView BranchNumber;
 		PV::FBranchChildrenAttributeConstView BranchChildren;
-		PV::FPointLengthFromRootAttributeConstView PointLengthFromRoot;
 
 		FComputeBudStatusAttributes(PV::FBudStatusAttributeView InBudStatus,
 			PV::FBranchPointsAttributeConstView InBranchPoints,
 			PV::FBranchParentNumberAttributeConstView InBranchParentNumber,
 			PV::FBranchNumberAttributeConstView InBranchNumber,
-			PV::FBranchChildrenAttributeConstView InBranchChildren,
-			PV::FPointLengthFromRootAttributeConstView InPointLengthFromRoot)
+			PV::FBranchChildrenAttributeConstView InBranchChildren)
 			: BudStatus(InBudStatus)
 			, BranchPoints(InBranchPoints)
 			, BranchParentNumber(InBranchParentNumber)
 			, BranchNumber(InBranchNumber)
 			, BranchChildren(InBranchChildren)
-			, PointLengthFromRoot(InPointLengthFromRoot)
 		{
 		}
 
@@ -450,14 +439,13 @@ namespace PV::AttributesHelper
 			, BranchPoints(PV::FBranchPointsAttribute::FindAttribute(InCollection))
 			, BranchParentNumber(PV::FBranchParentNumberAttribute::FindAttribute(InCollection))
 			, BranchNumber(PV::FBranchNumberAttribute::FindAttribute(InCollection))
-			, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(InCollection))
-			, PointLengthFromRoot(PV::FPointLengthFromRootAttribute::FindAttribute(InCollection))		
+			, BranchChildren(PV::FBranchChildrenAttribute::FindAttribute(InCollection))		
 		{
 		}
 
 		bool IsValid() const
 		{
-			return ValidateAttributeCollection(BudStatus, BranchPoints, BranchParentNumber, BranchNumber, BranchChildren, PointLengthFromRoot);
+			return ValidateAttributeCollection(BudStatus, BranchPoints, BranchParentNumber, BranchNumber, BranchChildren);
 		}
 	};
 
@@ -603,81 +591,6 @@ namespace PV::AttributesHelper
 	// Smooths the existing point scales across the branch hierarchy and writes the results back to the PointScale attribute.
 	// Expects the PointScale attribute to already contain valid scale values prior to calling this function.
 	void ComputeSmoothedPointScales(const FComputeSmoothedPointScalesAttributes& InAttributes);
-
-	struct FSplitFusedPointsAttributes
-	{
-		FBranchParentNumberAttributeConstView BranchParentNumber;
-		FBranchNumberAttributeConstView BranchNumber;
-		FBranchPointsAttributeView BranchPoints;
-
-		FPointPositionAttributeAccessor PointPosition;
-		FPointLengthFromRootAttributeAccessor PointLengthFromRoot;
-		FPointLengthFromSeedAttributeAccessor PointLengthFromSeed;
-		FPointScaleGradientAttributeAccessor PointScaleGradient;
-		FPointHullGradientAttributeAccessor PointHullGradient;
-		FPointMainTrunkGradientAttributeAccessor PointMainTrunkGradient;
-		FPointGroundGradientAttributeAccessor PointGroundGradient;
-		FPointScaleAttributeAccessor PointScale;
-		FBudDirectionAttributeAccessor BudDirection;
-		FBudStatusAttributeAccessor BudStatus;
-		FBudLateralMeristemAttributeAccessor BudLateralMeristem;
-		FBudHormoneLevelsAttributeAccessor BudHormoneLevels;
-		FPointPlantGradientAttributeAccessor PointPlantGradient;
-		FPointBudNumberAttributeAccessor PointBudNumber;
-		FPointNjordPixelIndexAttributeAccessor PointNjordPixelIndex;
-		FBudLightDetectedAttributeAccessor BudLightDetected;
-		FBudDevelopmentAttributeAccessor BudDevelopment;
-
-		FSplitFusedPointsAttributes(FSplitFusedPointsAttributes&&) = default;
-		FSplitFusedPointsAttributes(FManagedArrayCollection& InCollection)
-			: BranchParentNumber(FBranchParentNumberAttribute::FindAttribute(InCollection))
-			, BranchNumber(FBranchNumberAttribute::FindAttribute(InCollection))
-			, BranchPoints(FBranchPointsAttribute::FindAttribute(InCollection))
-			, PointPosition(InCollection)
-			, PointLengthFromRoot(InCollection)
-			, PointLengthFromSeed(InCollection)
-			, PointScaleGradient(InCollection)
-			, PointHullGradient(InCollection)
-			, PointMainTrunkGradient(InCollection)
-			, PointGroundGradient(InCollection)
-			, PointScale(InCollection)
-			, BudDirection(InCollection)
-			, BudStatus(InCollection)
-			, BudLateralMeristem(InCollection)
-			, BudHormoneLevels(InCollection)
-			, PointPlantGradient(InCollection)
-			, PointBudNumber(InCollection)
-			, PointNjordPixelIndex(InCollection)
-			, BudLightDetected(InCollection)
-			, BudDevelopment(InCollection)
-		{}
-
-		bool IsValid() const
-		{
-			return ValidateAttributeCollection(
-				BranchParentNumber,
-				BranchNumber,
-				BranchPoints,
-				PointPosition.GetConstView(),
-				PointLengthFromRoot.GetConstView(),
-				PointLengthFromSeed.GetConstView(),
-				PointScale.GetConstView(),
-				BudDirection.GetConstView(),
-				BudStatus.GetConstView(),
-				BudLateralMeristem.GetConstView(),
-				BudHormoneLevels.GetConstView(),
-				PointBudNumber.GetConstView(),
-				PointNjordPixelIndex.GetConstView(),
-				BudLightDetected.GetConstView(),
-				BudDevelopment.GetConstView()
-			);
-		}
-	};
-
-	// Converts a growth data collection with fused points to a split points collection.
-	// Will not validate that the input collection has fused points.
-	// NOTE: Assumes input collection is valid growth data.
-	bool SplitFusedPoints(FSplitFusedPointsAttributes InAttributes);
 
 	struct FRecomputeGrowthDataAttributes
 	{
