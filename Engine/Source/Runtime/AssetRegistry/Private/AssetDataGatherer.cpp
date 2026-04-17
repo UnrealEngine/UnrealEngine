@@ -4409,6 +4409,11 @@ bool FAssetDataGatherer::ShouldBackgroundGatherThreadPauseGathering(bool& bOutGa
 
 UE::AssetRegistry::Impl::EGatherStatus FAssetDataGatherer::TryTickOnBackgroundThread()
 {
+	// TickOnBackgroundThread calls this->GetAndTrimSearchResults, which enters ResultsLock and might enter TickLock,
+	// so assert that we are not already holding them.
+	CHECK_IS_NOT_LOCKED_CURRENT_THREAD(TickLock);
+	CHECK_IS_NOT_LOCKED_CURRENT_THREAD(ResultsLock);
+
 	UE::AssetRegistry::Impl::EGatherStatus Status = UE::AssetRegistry::Impl::EGatherStatus::Complete;
 	if (!IsGatherOnGameThreadOnly() && (IsProcessingPaused.load(std::memory_order_relaxed) == 0))
 	{
@@ -5192,6 +5197,7 @@ void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& 
 	// GetPackageResults takes its own lock.
 	GetPackageResults(InOutResults);
 
+	bool bNeedsShrink = false;
 	{
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
 
@@ -5216,10 +5222,20 @@ void FAssetDataGatherer::GetAndTrimSearchResults(UE::AssetDataGather::FResults& 
 		if (bLocalIsComplete && !bIsComplete)
 		{
 			bIsComplete = true;
-			Shrink();
+			bNeedsShrink = true;
 		}
 		OutContext.bIsSearching = !bLocalIsComplete;
 		OutContext.bAbleToProgress = !bIsIdle;
+	}
+
+	if (bNeedsShrink)
+	{
+		CHECK_IS_NOT_LOCKED_CURRENT_THREAD(TickLock);
+		CHECK_IS_NOT_LOCKED_CURRENT_THREAD(ResultsLock);
+		FScopedGatheringPause ScopedPause(*this);
+		FGathererScopeLock RunScopeLock(&TickLock);
+		FGathererScopeLock ResultsScopeLock(&ResultsLock);
+		Shrink();
 	}
 
 	if (GatheredResultsEvent.IsBound())
@@ -6083,6 +6099,7 @@ SIZE_T FAssetDataGatherer::GetAllocatedSize() const
 
 void FAssetDataGatherer::Shrink()
 {
+	CHECK_IS_LOCKED_CURRENT_THREAD(TickLock);
 	CHECK_IS_LOCKED_CURRENT_THREAD(ResultsLock);
 	FilesToSearch->Shrink();
 	AssetResults.Shrink();
