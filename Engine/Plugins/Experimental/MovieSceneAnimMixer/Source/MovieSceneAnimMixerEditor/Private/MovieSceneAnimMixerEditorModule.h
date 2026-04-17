@@ -62,6 +62,7 @@ namespace UE::MovieScene
 		TUniquePtr<UE::Sequencer::FRootMotionSettingsDecorationEditor> RootMotionSettingsDecorationEditor;
 		TUniquePtr<Sequencer::FMovieSceneAnimationMaskDecorationEditor> AnimMaskingDecorationEditor;
 		TUniquePtr<UE::Sequencer::FLayerWeightDecorationEditor> LayerWeightDecorationEditor;
+		TUniquePtr<ISequencerDecorationEditor> MirroringDecorationEditor;
 
 		// Decoration menu providers
 		TUniquePtr<FMaskDecorationMenuProvider> MaskDecorationMenuProvider;
