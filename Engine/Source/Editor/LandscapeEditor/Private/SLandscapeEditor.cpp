@@ -356,6 +356,11 @@ void FLandscapeToolKit::OnChangeTool(FName ToolName)
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
 	{
+		// If re-selecting the same tool as the one that's currently active, activate the NoTool mode, to "exit" the current tool :
+		if (LandscapeEdMode->CurrentTool && LandscapeEdMode->CurrentTool->GetToolName() == ToolName)
+		{
+			ToolName = UE::Landscape::Editor::Private::Tool::NoTool;
+		}
 		LandscapeEdMode->SetCurrentTool(ToolName);
 	}
 }
