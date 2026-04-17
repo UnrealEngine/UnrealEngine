@@ -162,7 +162,6 @@ void FModuleManager::WarnIfItWasntSafeToLoadHere(const FName InModuleName)
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 FModuleManager::ModuleInfoPtr FModuleManager::FindModule(FName InModuleName)
 {
 	FModuleManager::ModuleInfoPtr Result = nullptr;

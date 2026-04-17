@@ -83,9 +83,9 @@ static TFGetModuleInformation	FGetModuleInformation;
 FString GetRemoteStorage(const FString& DownstreamStorage);
 FString GetSymbolSearchPath();
 HMODULE* GetProcessModules(HANDLE ProcessHandle);
-void LoadSymbolsForModule(HMODULE ModuleHandle, const FString& RemoteStorage);
+AUTORTFM_OPEN void LoadSymbolsForModule(HMODULE ModuleHandle, const FString& RemoteStorage);
 void LoadSymbolsForProcessModules(const FString &RemoteStorage);
-void LoadSymbolsForModuleByAddress(uint64 Address, const FString& RemoteStorage, bool bShouldReloadModuleMissingSymbols);
+AUTORTFM_OPEN void LoadSymbolsForModuleByAddress(uint64 Address, const FString& RemoteStorage, bool bShouldReloadModuleMissingSymbols);
 
 struct FWindowsThreadContextWrapper
 {
@@ -122,7 +122,7 @@ static constexpr ULONG GMaxCallstackDepth = 128;
 
 #endif
 
-UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, void* Context )
+void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, void* Context )
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
@@ -143,7 +143,7 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICH
 	}
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, void* ProgramCounter, void* Context )
+void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, void* ProgramCounter, void* Context )
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
@@ -151,7 +151,7 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICH
 	FGenericPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, ProgramCounter, Context);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN TArray<FProgramCounterSymbolInfo> FWindowsPlatformStackWalk::GetStack(int32 IgnoreCount, int32 MaxDepth, void* Context)
+TArray<FProgramCounterSymbolInfo> FWindowsPlatformStackWalk::GetStack(int32 IgnoreCount, int32 MaxDepth, void* Context)
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
@@ -165,7 +165,7 @@ UE_AUTORTFM_ALWAYS_OPEN TArray<FProgramCounterSymbolInfo> FWindowsPlatformStackW
 	return FGenericPlatformStackWalk::GetStack(IgnoreCount, MaxDepth, Context);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ThreadStackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 ThreadId)
+void FWindowsPlatformStackWalk::ThreadStackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 ThreadId)
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
@@ -299,7 +299,7 @@ void FWindowsPlatformStackWalk::CaptureStackTraceByProcess(uint64* OutBacktrace,
 	CaptureStackTraceExternalProcess(OutBacktrace, MaxDepth, reinterpret_cast<PCONTEXT>(InContext), reinterpret_cast<HANDLE>(InThreadHandle), OutDepth);	
 }
 
-UE_AUTORTFM_ALWAYS_OPEN uint32 FWindowsPlatformStackWalk::CaptureThreadStackBackTrace(uint64 ThreadId, uint64* BackTrace, uint32 MaxDepth, void* Context)
+uint32 FWindowsPlatformStackWalk::CaptureThreadStackBackTrace(uint64 ThreadId, uint64* BackTrace, uint32 MaxDepth, void* Context)
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
@@ -369,7 +369,7 @@ UE_AUTORTFM_ALWAYS_OPEN uint32 FWindowsPlatformStackWalk::CaptureThreadStackBack
  * @param	MaxDepth			Entries in BackTrace array
  * @param	Context				Optional thread context information (FWindowsThreadContextWrapper instance)
  */
-UE_AUTORTFM_ALWAYS_OPEN uint32 FWindowsPlatformStackWalk::CaptureStackBackTrace( uint64* BackTrace, uint32 MaxDepth, void* Context )
+uint32 FWindowsPlatformStackWalk::CaptureStackBackTrace( uint64* BackTrace, uint32 MaxDepth, void* Context )
 {
 	// Make sure we have place to store the information before we go through the process of raising
 	// an exception and handling it.
@@ -434,13 +434,13 @@ UE_AUTORTFM_ALWAYS_OPEN uint32 FWindowsPlatformStackWalk::CaptureStackBackTrace(
 	return Depth;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ProgramCounterToSymbolInfo( uint64 ProgramCounter, FProgramCounterSymbolInfo& OutSymbolInfo)
+void FWindowsPlatformStackWalk::ProgramCounterToSymbolInfo( uint64 ProgramCounter, FProgramCounterSymbolInfo& OutSymbolInfo)
 {
 	const bool bIncludeInlineFrames = false;
 	EnumerateSymbolInfosForProgramCounter(ProgramCounter, bIncludeInlineFrames, [&OutSymbolInfo](FProgramCounterSymbolInfo& SymbolInfo) { OutSymbolInfo = SymbolInfo; });
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::EnumerateSymbolInfosForProgramCounter(uint64 ProgramCounter, bool bIncludeInlineFrames, TFunctionRef<void (FProgramCounterSymbolInfo& OutSymbolInfo)> Callback)
+void FWindowsPlatformStackWalk::EnumerateSymbolInfosForProgramCounter(uint64 ProgramCounter, bool bIncludeInlineFrames, TFunctionRef<void (FProgramCounterSymbolInfo& OutSymbolInfo)> Callback)
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
@@ -537,7 +537,7 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::EnumerateSymbolInfosForP
 	Callback(SymbolInfo);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ProgramCounterToSymbolInfoEx(uint64 ProgramCounter, FProgramCounterSymbolInfoEx& OutSymbolInfoEx)
+void FWindowsPlatformStackWalk::ProgramCounterToSymbolInfoEx(uint64 ProgramCounter, FProgramCounterSymbolInfoEx& OutSymbolInfoEx)
 {
 	FProgramCounterSymbolInfo SymbolInfo;
 	ProgramCounterToSymbolInfo(ProgramCounter, SymbolInfo);
@@ -679,7 +679,7 @@ bool FWindowsPlatformStackWalk::UploadLocalSymbols()
 	return true;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void LoadSymbolsForModule(HMODULE ModuleHandle, const FString& RemoteStorage)
+void LoadSymbolsForModule(HMODULE ModuleHandle, const FString& RemoteStorage)
 {
 	HANDLE ProcessHandle = GProcessHandle;
 
@@ -760,7 +760,7 @@ void LoadSymbolsForProcessModules(const FString &RemoteStorage)
 	FMemory::Free(ModuleHandlePointer);
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void LoadSymbolsForModuleByAddress(uint64 Address, const FString& RemoteStorage, bool bShouldReloadModuleMissingDebugSymbols)
+void LoadSymbolsForModuleByAddress(uint64 Address, const FString& RemoteStorage, bool bShouldReloadModuleMissingDebugSymbols)
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
@@ -808,7 +808,7 @@ int32 FWindowsPlatformStackWalk::GetProcessModuleCount()
 	return ModuleCount;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN int32 FWindowsPlatformStackWalk::GetProcessModuleSignatures(FStackWalkModuleInfo *ModuleSignatures, const int32 ModuleSignaturesSize)
+int32 FWindowsPlatformStackWalk::GetProcessModuleSignatures(FStackWalkModuleInfo *ModuleSignatures, const int32 ModuleSignaturesSize)
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
@@ -998,7 +998,7 @@ FString GetSymbolSearchPath()
 /**
  * Initializes the symbol engine if needed.
  */
-UE_AUTORTFM_ALWAYS_OPEN bool FWindowsPlatformStackWalk::InitStackWalkingInternal(void* Process, bool bForceReinitOnProcessMismatch)
+bool FWindowsPlatformStackWalk::InitStackWalkingInternal(void* Process, bool bForceReinitOnProcessMismatch)
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
@@ -1158,7 +1158,7 @@ void FWindowsPlatformStackWalk::RegisterOnModulesChanged()
 	FModuleManager::Get().OnModulesChanged().AddStatic( &OnModulesChanged );
 }
 
-UE_AUTORTFM_ALWAYS_OPEN bool FWindowsPlatformStackWalk::GetFunctionDefinitionLocation(const FString& FunctionSymbolName, const FString& FunctionModuleName, FString& OutPathname, uint32& OutLineNumber, uint32& OutColumnNumber)
+bool FWindowsPlatformStackWalk::GetFunctionDefinitionLocation(const FString& FunctionSymbolName, const FString& FunctionModuleName, FString& OutPathname, uint32& OutLineNumber, uint32& OutColumnNumber)
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 

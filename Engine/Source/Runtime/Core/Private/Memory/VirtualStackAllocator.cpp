@@ -29,11 +29,12 @@ FScopedStackAllocatorBookmark::~FScopedStackAllocatorBookmark()
     }
 }
 
-UE_AUTORTFM_NOAUTORTFM // Virtual stacks should be created outside of the AutoRTFM transaction.
 FVirtualStackAllocator::FVirtualStackAllocator(size_t RequestedStackSize, EVirtualStackAllocatorDecommitMode Mode)
     : PageSize(FPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment()),
 	DecommitMode(Mode)
 {
+	AutoRTFM::UnreachableIfClosed();
+
     TotalReservationSize = Align(RequestedStackSize, PageSize);
     
 	if (TotalReservationSize > 0)
@@ -49,9 +50,10 @@ FVirtualStackAllocator::FVirtualStackAllocator(size_t RequestedStackSize, EVirtu
 	}
 }
 
-UE_AUTORTFM_NOAUTORTFM // Virtual stacks should be destroyed outside of the AutoRTFM transaction.
 FVirtualStackAllocator::~FVirtualStackAllocator()
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	check(GetAllocatedBytes() == 0);
 	if (NextUncommittedPage != nullptr)
 	{
@@ -106,7 +108,6 @@ void* FVirtualStackAllocator::Allocate(size_t Size, size_t Alignment)
     return AllocationStart;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN // VirtualMemory, NextUncommittedPage and RecentHighWaterMark must never be modified from the closed in AutoRTFM.
 void FVirtualStackAllocator::DecommitUnusedPages()
 {
 	// We can only decommit unused pages when the allocator is empty.

@@ -269,7 +269,7 @@ public:
 	 * Returns the current text revision number. This value can be cached when caching information from the text localization manager.
 	 * If the revision does not match, cached information may be invalid and should be recached.
 	 */
-	CORE_API uint16 GetTextRevision() const;
+	AUTORTFM_OPEN CORE_API uint16 GetTextRevision() const;
 
 	/**
 	 * Attempts to find a local revision history for the given text ID.
@@ -282,7 +282,7 @@ public:
 	 * Get both the global and local revision for the given text ID.
 	 * @see GetTextRevision and GetLocalRevisionForTextId.
 	 */
-	CORE_API void GetTextRevisions(const FTextId& InTextId, uint16& OutGlobalTextRevision, uint16& OutLocalTextRevision) const;
+	AUTORTFM_OPEN CORE_API void GetTextRevisions(const FTextId& InTextId, uint16& OutGlobalTextRevision, uint16& OutLocalTextRevision) const;
 
 #if WITH_EDITOR
 	/**

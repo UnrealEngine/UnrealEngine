@@ -122,7 +122,7 @@ private:
 	}
 
 	// Frees unused pages according to the current decommit mode
-	void DecommitUnusedPages();
+	AUTORTFM_OPEN void DecommitUnusedPages();
 
 	// VirtualMemory, NextUncommittedPage and RecentHighWaterMark must never be modified from the closed in AutoRTFM.
     FPlatformMemory::FPlatformVirtualMemoryBlock VirtualMemory;

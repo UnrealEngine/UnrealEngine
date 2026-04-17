@@ -2054,7 +2054,6 @@ namespace GenericPlatformMisc
 	bool GEnsureSettingsEverUpdated = false;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 bool FGenericPlatformMisc::IsEnsureAllowed()
 {
 	// not all targets call FEngineLoop::Tick() or we might be here early

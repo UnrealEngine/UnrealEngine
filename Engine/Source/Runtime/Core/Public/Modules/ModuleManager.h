@@ -692,7 +692,7 @@ private:
 	static CORE_API void WarnIfItWasntSafeToLoadHere(const FName InModuleName);
 
 	/** Thread safe module finding routine. */
-	CORE_API ModuleInfoPtr FindModule(FName InModuleName);
+	AUTORTFM_OPEN CORE_API ModuleInfoPtr FindModule(FName InModuleName);
 	CORE_API ModuleInfoRef FindModuleChecked(FName InModuleName);
 
 	UE_FORCEINLINE_HINT TSharedPtr<const FModuleInfo, ESPMode::ThreadSafe> FindModule(FName InModuleName) const

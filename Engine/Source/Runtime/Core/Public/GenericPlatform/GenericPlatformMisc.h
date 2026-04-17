@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/Defines.h"
 #include "Containers/StringFwd.h"
 #include "CoreFwd.h"
 #include "CoreTypes.h"
@@ -1478,9 +1479,9 @@ public:
 	 * @return ensure is allowed
 	 */
 #if DO_ENSURE
-	static CORE_API bool IsEnsureAllowed();
+	AUTORTFM_OPEN static CORE_API bool IsEnsureAllowed();
 #else
-	static bool IsEnsureAllowed() { return true; }
+	AUTORTFM_OPEN static bool IsEnsureAllowed() { return true; }
 #endif // DO_ENSURE
 
 	/**

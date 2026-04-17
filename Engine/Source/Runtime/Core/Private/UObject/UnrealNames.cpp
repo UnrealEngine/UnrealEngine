@@ -1782,7 +1782,7 @@ public:
 	TArray<const FNameEntry*> DebugDump() const;
 
 #if UE_TRACE_ENABLED
-	UE::Trace::FEventRef32 Trace(const FNameEntryId& EntryId);
+	AUTORTFM_OPEN UE::Trace::FEventRef32 Trace(const FNameEntryId& EntryId);
 	UE::Trace::FEventRef32 TraceDefinition(const FNameEntryId& EntryId) const;
 	void RetraceAll() const;
 #endif
@@ -2096,7 +2096,6 @@ uint32 FNamePool::NumSlots() const
 }
 
 #if UE_TRACE_ENABLED
-UE_AUTORTFM_ALWAYS_OPEN
 UE::Trace::FEventRef32 FNamePool::Trace(const FNameEntryId& EntryId)
 {
 	const FNameEntryHandle Handle(EntryId);
