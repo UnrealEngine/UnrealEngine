@@ -177,7 +177,7 @@ FRigUnit_StepDynamicsSolver_Execute()
 }
 
 //======================================================================================================================
-FRigUnit_GetDynamicsSolverSpaceData_Execute()
+FRigUnit_GetDynamicsSolverData_Execute()
 {
 	if (!ExecuteContext.Hierarchy)
 	{
@@ -189,11 +189,13 @@ FRigUnit_GetDynamicsSolverSpaceData_Execute()
 		if (const FRigDynamicsSolver* Solver = SolverComponent->GetDynamicsSolver())
 		{
 			const FRigDynamicsSimulationSpaceState& State = Solver->GetSimulationSpaceState();
-			LinearVelocity = State.GetLinearVelocity();
-			AngularVelocity = State.GetAngularVelocity();
-			LinearAcceleration = State.GetLinearAcceleration();
-			AngularAcceleration = State.GetAngularAcceleration();
+			SimulationSpaceLinearVelocity = State.GetLinearVelocity();
+			SimulationSpaceAngularVelocity = State.GetAngularVelocity();
+			SimulationSpaceLinearAcceleration = State.GetLinearAcceleration();
+			SimulationSpaceAngularAcceleration = State.GetAngularAcceleration();
 			bTeleportDetected = State.WasTeleportDetectedInLastUpdate();
+			bKinematicSpeedResetTriggered = Solver->WasKinematicSpeedResetInLastStep();
+			bPositionResetTriggered = Solver->WasPositionResetInLastStep();
 		}
 	}
 }
