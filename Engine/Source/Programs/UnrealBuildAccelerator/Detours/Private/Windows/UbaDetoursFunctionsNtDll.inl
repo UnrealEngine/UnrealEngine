@@ -1638,7 +1638,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	auto insres = g_mappedFileTable.m_lookup.try_emplace(fileNameKey);
 	FileInfo& info = insres.first->second;
 	UBA_ASSERT(!info.recursiveCall || !isWrite);
-	u32 lastDesiredAccess = info.lastDesiredAccess;
+	u32 lastDesiredAccess = info.lastDesiredAccess; // TODO: REVISIT lastDesiredAccess.. I don't like this one.. with overlays maybe it should simply be removed
 	if (insres.second || info.recursiveCall)
 	{
 		u64 size = InvalidValue;
@@ -1662,7 +1662,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		if (isWrite)
 		{
 			//bool lastWasWrite = IsContentWrite(info.lastDesiredAccess, 0);
-			bool shouldReport = true;//!lastWasWrite || info.deleted || isDeleteOnClose;
+			bool shouldReport = true;//!lastWasWrite || isDeleteOnClose;
 			shouldReport = shouldReport && !keepInMemory;
 
 			if (info.isFileMap)
@@ -1676,7 +1676,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			if (shouldReport)
 			{
 				u64 size = InvalidValue;
-				info.deleted = false;
 				wchar_t newFileName[1024];
 				u8 access = GetFileAccessFlags(DesiredAccess, CreateDisposition);
 				Rpc_CreateFileW(fileName, fileNameKey, access, newFileName, sizeof_array(newFileName), size, closeId, false);
@@ -1689,10 +1688,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				lpFileName = info.name;
 			info.lastDesiredAccess |= DesiredAccess;
 		}
-		else if (info.deleted)
-		{
-			lpFileName = L"";
-		}
 		else
 		{
 			if (IsFreeableMemoryHandle(info.name))
@@ -1701,14 +1696,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		}
 	}
 
-	if (!*lpFileName)
-	{
-		DEBUG_LOG_DETOURED(funcName, L"(deleted) not found (%ls)", fileName.data);
-		//UBA_ASSERTF(dwFlagsAndAttributes != FILE_FLAG_BACKUP_SEMANTICS, L"Not finding %ls", fileName);
-		//SetLastError(ERROR_FILE_NOT_FOUND);
-		return STATUS_OBJECT_NAME_NOT_FOUND;
-	}
-
+	UBA_ASSERT(*lpFileName);
 
 	auto TrackFileInput = [&]()
 		{
@@ -2306,7 +2294,7 @@ NTSTATUS NTAPI Detoured_NtFsControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC
 	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
 
 	auto res = True_NtFsControlFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, FsControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
-	DEBUG_LOG_DETOURED(L"NtFsControlFile", L"(0x%x) %llu (%s) -> %s", FsControlCode, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	DEBUG_LOG_TRUE(L"NtFsControlFile", L"(0x%x) %llu (%s) -> %s", FsControlCode, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
 	return res;
 }
 
@@ -2583,7 +2571,6 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 				u32 refCount = fi.refCount;
 				fi = {};
 				fi.refCount = refCount;
-				fi.deleted = true;
 				fo->ownsFileInfo = false;
 				fo->newName.clear();
 			}
@@ -2631,7 +2618,6 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		u32 refCount = fi.refCount;
 		fi = {};
 		fi.refCount = refCount;
-		fi.deleted = true;
 		fo->ownsFileInfo = false;
 		//fo->newName.clear(); // Don't remove newName here since we might want to enter the update close
 	}

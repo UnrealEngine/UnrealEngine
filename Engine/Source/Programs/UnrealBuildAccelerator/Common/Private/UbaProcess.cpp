@@ -278,13 +278,11 @@ namespace uba
 		if (m_parentProcess)
 			m_waitForParent.Create(EventResetType_Manual);
 		else if (!m_shared.overlay.handle.IsValid())
-		{
 			m_session.CreateOverlay(m_shared.overlay);
 
-			// This is a little bit hacky but we only need this dir and not its parents. So we write only a dir entry with no children or parents
-			if (m_runningRemote)
-				m_session.WriteOverlayDirInLookup(m_shared.overlay, ToView(m_session.m_tempPath).RemoveSuffix(1));
-		}
+		// This is a little bit hacky but we only need this dir and not its parents. So we write only a dir entry with no children or parents
+		if (m_runningRemote && !m_parentProcess)
+			m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_session.m_tempPath).RemoveSuffix(1));
 
 		if (!m_startInfo.overlayFilesStr.empty())
 		{
@@ -1814,9 +1812,14 @@ namespace uba
 		m_startTime = GetTime();
 		++m_session.m_reuseCount;
 
+		// Clean up temp, since the reset overlay will forget about all temp files anyway there is no point keeping them
+		// And this will also prevent collisions of files.
+		//DeleteAllFiles(m_session.m_logger, m_session.m_tempPath.data, false);
+
 		// Rewrite overlay.. and let reused process recreate dir table
 		m_session.ResetOverlay(m_shared.overlay, nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
-
+		if (m_runningRemote)
+			m_session.RegisterNonRootedDir(m_shared.overlay, ToView(m_session.m_tempPath).RemoveSuffix(1));
 		writer.WriteString(nextProcess.arguments);
 		writer.WriteString(nextProcess.workingDir);
 		writer.WriteString(nextProcess.description);

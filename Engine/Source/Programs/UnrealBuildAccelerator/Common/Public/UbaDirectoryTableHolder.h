@@ -59,6 +59,7 @@ namespace uba
 
 		bool RegisterOverlayCreateOrWrite(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath, u64 fileSize, u64 lastWriteTime, u32 attributes);
 		bool RegisterOverlayDelete(DirectoryTableOverlay& overlay, StringKey filePathKey, StringView filePath);
+		bool RegisterNonRootedDir(DirectoryTableOverlay& overlay, StringView dirPath); // Will not register parent dirs recursively
 
 		bool PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView filePath, const Function<bool(FileInformation& out, StringKey)>& getFileInformation);
 		bool AddOverlayFile(DirectoryTableOverlay& overlay, StringView filePath);

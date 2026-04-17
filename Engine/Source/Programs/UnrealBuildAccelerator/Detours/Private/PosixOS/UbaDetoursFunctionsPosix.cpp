@@ -533,11 +533,10 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 			prevFileName = info.name;
 			//UBA_ASSERT(!info.isFileMap);
 			bool isTruncating = (flags & O_TRUNC) != 0;
-			bool shouldReport = !(info.lastDesiredAccess & AccessFlag_Write) || info.deleted || isTruncating;
+			bool shouldReport = !(info.lastDesiredAccess & AccessFlag_Write) || isTruncating;
 			shouldReport = shouldReport && !keepInMemory;
 			if (shouldReport)
 			{
-				info.deleted = false;
 				char newFileName[1024];
 				Rpc_CreateFileW(fileName, fileNameKey, u8(desiredAccess), newFileName, sizeof_array(newFileName), size, closeId, false);
 				info.name = g_memoryBlock.Strdup(newFileName);
@@ -546,10 +545,6 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 			if (desiredAccess == 0 || info.lastDesiredAccess == 0)
 				realFileName = info.name;
 			info.lastDesiredAccess |= desiredAccess;
-		}
-		else if (info.deleted)
-		{
-			realFileName = "";
 		}
 		else
 		{
