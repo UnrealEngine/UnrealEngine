@@ -89,6 +89,15 @@ void UMediaFrameworkWorldSettingsAssetUserData::Serialize(FArchive& Ar)
 	}
 }
 
+bool UE::MediaFrameworkWorldSettings::Helpers::HasAnyOutputInfoForMediaOutput(UMediaFrameworkWorldSettingsAssetUserData* InSettings, UMediaOutput* InMediaOutput)
+{
+	return
+		FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(InSettings, InMediaOutput) ||
+		FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(InSettings, InMediaOutput) ||
+		FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(InSettings, InMediaOutput) ||
+		FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(InSettings, InMediaOutput);
+}
+
 namespace UE::MediaFrameworkWorldSettings::Helpers
 {
 	template <>

@@ -10,6 +10,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UICommandList.h"
 #include "IAssetTools.h"
+#include "MediaOutput.h"
 #include "Kismet2/SClassPickerDialog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FeedbackContext.h"
@@ -21,10 +22,94 @@
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
 #include "ToolMenus.h"
+#include "AssetEditor/MediaProfileEditorUserSettings.h"
+#include "Profile/MediaProfilePlaybackManager.h"
+#include "Styling/SlateIconFinder.h"
 
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "MediaProfileEditor"
+
+namespace UE::MediaProfileMenuEntry::Private
+{
+	bool IsMediaCapturing(int32 InMediaOutputIndex)
+	{
+		UMediaProfile* CurrentMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+		if (!CurrentMediaProfile)
+		{
+			return false;
+		}
+		
+		return CurrentMediaProfile->GetPlaybackManager()->IsOutputCapturingFromIndex(InMediaOutputIndex);
+	}
+	
+	void ToggleMediaCapture(int32 InMediaOutputIndex)
+	{
+		UMediaProfileEditorCaptureSettings* CaptureSettings = GetMutableDefault<UMediaProfileEditorCaptureSettings>();
+		UMediaProfile* CurrentMediaProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
+		if (!CaptureSettings || !CurrentMediaProfile)
+		{
+			return;
+		}
+
+		UMediaOutput* MediaOutput = CurrentMediaProfile->GetMediaOutput(InMediaOutputIndex);
+		if (!MediaOutput)
+		{
+			return;
+		}
+
+		UMediaProfilePlaybackManager* PlaybackManager = CurrentMediaProfile->GetPlaybackManager();
+		if (!PlaybackManager)
+		{
+			return;
+		}
+
+		using namespace UE::MediaFrameworkWorldSettings::Helpers;
+
+		if (!PlaybackManager->IsOutputCapturing(MediaOutput))
+		{
+			if (FMediaFrameworkCaptureCurrentViewportOutputInfo* CurrentViewportOutputInfo =
+				FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(CaptureSettings, MediaOutput))
+			{
+				PlaybackManager->OpenActiveViewportOutput(MediaOutput, CurrentViewportOutputInfo->CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+			}
+
+			if (FMediaFrameworkCaptureCameraViewportCameraOutputInfo* ViewportCapture =
+				FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(CaptureSettings, MediaOutput))
+			{
+				// Make sure there is a managed viewport before starting the capture
+				TSharedPtr<FViewportClient> ViewportClient = PlaybackManager->GetOrCreateManagedViewport(MediaOutput, ViewportCapture->ViewMode);
+				if (ViewportClient.IsValid())
+				{
+					PlaybackManager->OpenManagedViewportOutput(MediaOutput, ViewportCapture->CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+				}
+			}
+
+			if (FMediaFrameworkCaptureRenderTargetCameraOutputInfo* RenderTargetCapture =
+				FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, MediaOutput))
+			{
+				PlaybackManager->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture->RenderTarget, RenderTargetCapture->CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
+			}
+
+			if (FMediaFrameworkCaptureMediaTextureOutputInfo* MediaTextureCapture =
+				FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, MediaOutput))
+			{
+				// For media texture capture, if the media texture is from a media profile source, make sure the source is open before starting capture
+				int32 MediaSourceIndex = INDEX_NONE;
+				if (PlaybackManager->IsValidSourceMediaTexture(MediaTextureCapture->MediaTexture, MediaSourceIndex))
+				{
+					PlaybackManager->OpenSourceFromIndex(MediaSourceIndex, CurrentMediaProfile);
+				}
+				
+				PlaybackManager->OpenMediaTextureOutput(MediaOutput, MediaTextureCapture->MediaTexture, MediaTextureCapture->CaptureOptions, MediaTextureCapture->Transform, CaptureSettings->bAutoRestartCaptureOnChange);
+			}
+		}
+		else
+		{
+			PlaybackManager->CloseOutputFromIndex(InMediaOutputIndex);
+		}
+	}
+}
 
 struct FMediaProfileMenuEntryImpl
 {
@@ -155,7 +240,7 @@ struct FMediaProfileMenuEntryImpl
 		MenuBuilder.BeginSection("Profile", LOCTEXT("NewMediaProfileSection", "New"));
 		{
 			MenuBuilder.AddMenuEntry(
-				LOCTEXT("CreateMenuLabel", "New Empty Media Profile"),
+				LOCTEXT("CreateMenuLabel", "Create Media Profile"),
 				LOCTEXT("CreateMenuTooltip", "Create a new Media Profile asset."),
 				FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::GetStyleSetName(), TEXT("ClassIcon.MediaProfile")),
 				FUIAction(
@@ -180,6 +265,8 @@ struct FMediaProfileMenuEntryImpl
 			);
 		}
 		MenuBuilder.EndSection();
+
+		AddCaptureEntries(MenuBuilder);
 
 		return MenuBuilder.MakeWidget();
 	}
@@ -211,6 +298,41 @@ struct FMediaProfileMenuEntryImpl
 			true,
 			false
 		);
+	}
+	
+	void AddCaptureEntries(FMenuBuilder& MenuBuilder)
+	{
+		UMediaProfileEditorCaptureSettings* CaptureSettings = GetMutableDefault<UMediaProfileEditorCaptureSettings>();
+		UMediaProfile* CurrentMediaProfile = GetCurrentProfile();
+		if (!CaptureSettings || !CurrentMediaProfile)
+		{
+			return;
+		}
+
+		MenuBuilder.BeginSection("Capture", LOCTEXT("CaptureSection", "Capture"));
+		{
+			const int32 NumOutputs = CurrentMediaProfile->NumMediaOutputs();
+			for (int32 Index = 0; Index < NumOutputs; ++Index)
+			{
+				if (UMediaOutput* MediaOutput = CurrentMediaProfile->GetMediaOutput(Index))
+				{
+					if (UE::MediaFrameworkWorldSettings::Helpers::HasAnyOutputInfoForMediaOutput(CaptureSettings, MediaOutput))
+					{
+						MenuBuilder.AddMenuEntry(
+							FText::FromString(CurrentMediaProfile->GetLabelForMediaOutput(Index)),
+							FText::GetEmpty(),
+							FSlateIconFinder::FindIconForClass(MediaOutput->GetClass()),
+							FUIAction(
+								FExecuteAction::CreateStatic(&UE::MediaProfileMenuEntry::Private::ToggleMediaCapture, Index),
+								FCanExecuteAction(),
+								FIsActionChecked::CreateStatic(&UE::MediaProfileMenuEntry::Private::IsMediaCapturing, Index)),
+							NAME_None,
+							EUserInterfaceActionType::ToggleButton);
+					}
+				}
+			}
+		}
+		MenuBuilder.EndSection();
 	}
 
 public:
