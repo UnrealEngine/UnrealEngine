@@ -683,9 +683,11 @@ void URigVMBlueprint::PostRename(UObject* OldOuter, const FName OldName)
 	const FString OldAssetPath = FString::Printf(TEXT("%s.%s"), *OldOuter->GetPathName(), *OldName.ToString());
 
 	const FString NewFunctionHostPath = FSoftObjectPath(GetRigVMGraphFunctionHost().GetObject()).ToString();
-	const FString NewFunctionLibraryPath = FSoftObjectPath(GetRigVMClient()->GetFunctionLibrary()).GetSubPathString();
+	const FString NewFunctionLibraryPath = FSoftObjectPath(GetRigVMClient()->GetFunctionLibrary()).ToString();
 	const FString OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
-	const FString OldFunctionLibraryPath = NewFunctionLibraryPath.Replace(*NewAssetPath, *OldAssetPath);
+	const FString OldFunctionLibraryPath = NewFunctionLibraryPath
+		.Replace(*NewAssetPath, *OldAssetPath)
+		.Replace(*GetFName().ToString(), *OldName.ToString());
 	ReplaceFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
 }
 
