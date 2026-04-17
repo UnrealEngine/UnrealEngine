@@ -171,8 +171,18 @@ struct FTriggerStateTracker
 	void SetMappingTriggerApplied(bool bNewVal) { bMappingTriggerApplied = bNewVal; }
 	bool GetMappingTriggerApplied() const { return bMappingTriggerApplied; }
 
-	bool operator>=(const FTriggerStateTracker& Other) const { return GetState() >= Other.GetState(); }
-	bool operator< (const FTriggerStateTracker& Other) const { return GetState() <  Other.GetState(); }
+	bool operator>=(const FTriggerStateTracker& Other) const
+	{
+		ETriggerState State = GetState();
+		ETriggerState OtherState = Other.GetState();
+		return Tie(State, bEvaluatedTriggers) >= Tie(OtherState, Other.bEvaluatedTriggers);
+	}
+	bool operator< (const FTriggerStateTracker& Other) const
+	{
+		ETriggerState State = GetState();
+		ETriggerState OtherState = Other.GetState();
+		return Tie(State, bEvaluatedTriggers) < Tie(OtherState, Other.bEvaluatedTriggers);
+	}
 
 	// TODO: Hacky. This is the state we should return if we have evaluated no valid triggers. Set during action evaluation based on final ModifiedValue.
 	void SetStateForNoTriggers(ETriggerState State);

@@ -597,6 +597,82 @@ bool FInputTriggerChordsPressedTriggersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerChordsMultiMappingTest, "Input.Triggers.Chords.MultiMapping", BasicTriggerTestFlags)
+
+bool FInputTriggerChordsMultiMappingTest::RunTest(const FString& Parameters)
+{
+	// Regression test for UE-305754: when an Input Action has multiple mappings in the
+	// same IMC, a sibling mapping without triggers must not bleed its state into a
+	// mapping that carries an IMC-level chord trigger. Before the fix, the sibling's
+	// empty TriggerStateTracker could win the per-action FMath::Max merge (state tied
+	// at None, but bEvaluatedTriggers not compared), and its bMappingTriggerApplied=false
+	// was unconditionally written to the action-level tracker after the merge. That
+	// dropped the chord block and let the action-level Pressed trigger fire on the
+	// chorded key alone.
+
+	FName BaseAction = TEXT("BaseAction");
+	FName ChordingAction = TEXT("ChordingAction");
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	FName Context = TEXT("Context");
+	AND(AnInputContextIsAppliedToAPlayer(Data, Context, 1));
+
+	AND(AnInputAction(Data, BaseAction, EInputActionValueType::Boolean));
+	AND(UInputAction* ChordingActionPtr = AnInputAction(Data, ChordingAction, EInputActionValueType::Boolean));
+
+	// Chord key
+	AND(AnActionIsMappedToAKey(Data, Context, ChordingAction, TestKey2));
+
+	// Two mappings for BaseAction: TestKey is chord-gated, TestKey3 is the "bleed" sibling with no IMC triggers.
+	// Order matters for the repro — the unchorded sibling must be processed after the chorded mapping.
+	AND(AnActionIsMappedToAKey(Data, Context, BaseAction, TestKey));
+	AND(AnActionIsMappedToAKey(Data, Context, BaseAction, TestKey3));
+
+	// Action-level Pressed trigger on BaseAction (the thing that incorrectly fires with the bug)
+	AND(ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerPressed>(), BaseAction));
+
+	// IMC-level chord trigger, applied only to the TestKey mapping
+	UInputTriggerChordAction* ChordTrigger = NewObject<UInputTriggerChordAction>();
+	ChordTrigger->ChordAction = ChordingActionPtr;
+	AND(ATriggerIsAppliedToAnActionMapping(Data, ChordTrigger, Context, BaseAction, TestKey));
+
+	TRIGGER_SUBTEST("Pressing chorded key alone does not fire the action (sibling mapping must not drop the chord block)")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data));
+		THEN(!PressingKeyTriggersAction(Data, BaseAction));
+	}
+
+	AKeyIsReleased(Data, TestKey);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("Chord key + chorded key fires the action")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey2));
+		AND(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, BaseAction));
+	}
+
+	AKeyIsReleased(Data, TestKey);
+	AKeyIsReleased(Data, TestKey2);
+	InputIsTicked(Data);
+
+	TRIGGER_SUBTEST("Pressing the unchorded sibling key still triggers the action")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey3));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, BaseAction));
+	}
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerTouchBooleanReleasedTest, "Input.Triggers.Touch.BooleanReleased", BasicTriggerTestFlags)
 
 bool FInputTriggerTouchBooleanReleasedTest::RunTest(const FString& Parameters)
