@@ -88,9 +88,16 @@ struct FRigUnit_StepDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 	float DeltaTimeOverride = 0.0f;
 
 	// How much of the simulation is combined with the input bone. This currently happens in
-	// component space. Note that the simulation will continue to run, even if alpha = 0
+	// component space. When alpha <= zero, the simulation is bypassed entirely (pass-through).
 	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
 	float Alpha = 1.0f;
+
+	// When true and Alpha is zero, the solver tracks particle positions each frame so that
+	// velocities are valid when Alpha increases (smooth resume). This has a small cost. When false
+	// and Alpha is zero, the pass-through is near-zero cost but the simulation re-initializes with
+	// zero velocity when Alpha increases.
+	UPROPERTY(meta = (Input))
+	bool bTrackVelocitiesDuringPassThrough = true;
 
 	// Settings that specify how the solver state should be visualized during/after the step
 	UPROPERTY(meta = (Input))
