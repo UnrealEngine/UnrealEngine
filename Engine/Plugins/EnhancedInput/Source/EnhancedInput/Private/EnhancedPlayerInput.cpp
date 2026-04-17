@@ -220,8 +220,7 @@ void UEnhancedPlayerInput::ProcessActionMappingEvent(
 
 	// Reset action data on the first event processed for the action this tick.
 	bool bResetActionData = !ActionsWithEventsThisTick.Contains(Action);
-	bool bMappingTriggersApplied = false;
-	
+
 	// If the key state is changing or the key is actuated and being held (and not coming back up this tick) recalculate its value and resulting trigger state.
 	if (KeyEvent != EKeyEvent::None || bHasAlwaysTickTrigger)
 	{
@@ -240,7 +239,7 @@ void UEnhancedPlayerInput::ProcessActionMappingEvent(
 		ETriggerState CalcedState = TriggerStateTracker.EvaluateTriggers(this, Triggers, ModifiedValue, DeltaTime);
 		// Do this only for no triggers?
 		TriggerStateTracker.SetStateForNoTriggers(ModifiedValue.IsNonZero() ? ETriggerState::Triggered : ETriggerState::None);	
-		bMappingTriggersApplied = Triggers.Num() > 0;
+		TriggerStateTracker.SetMappingTriggerApplied(Triggers.Num() > 0);
 
 		const EInputActionAccumulationBehavior AccumulationBehavior = ActionData.GetSourceAction()->AccumulationBehavior;
 
@@ -280,7 +279,6 @@ void UEnhancedPlayerInput::ProcessActionMappingEvent(
 
 	// Retain the most interesting/triggered tracker.
 	ActionData.TriggerStateTracker = FMath::Max(ActionData.TriggerStateTracker, TriggerStateTracker);
-	ActionData.TriggerStateTracker.SetMappingTriggerApplied(bMappingTriggersApplied);
 }
 
 void UEnhancedPlayerInput::InjectInputForAction(TObjectPtr<const UInputAction> Action, FInputActionValue RawValue, const TArray<UInputModifier*>& Modifiers, const TArray<UInputTrigger*>& Triggers)
