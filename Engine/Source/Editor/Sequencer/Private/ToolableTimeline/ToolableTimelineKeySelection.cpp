@@ -216,7 +216,7 @@ bool FToolableTimelineKeySelection::HasAnySelectedKeys() const
 	return !SelectedKeys.IsEmpty();
 }
 
-TSet<FSequencerSelectedKey> FToolableTimelineKeySelection::GetSelectedKeys() const
+const TSet<FSequencerSelectedKey>& FToolableTimelineKeySelection::GetSelectedKeys() const
 {
 	return SelectedKeys;
 }
@@ -288,7 +288,7 @@ bool FToolableTimelineKeySelection::HasAnyHoveredKeys() const
 	return !HoveredKeys.IsEmpty();
 }
 
-TSet<FSequencerSelectedKey> FToolableTimelineKeySelection::GetHoveredKeys() const
+const TSet<FSequencerSelectedKey>& FToolableTimelineKeySelection::GetHoveredKeys() const
 {
 	return HoveredKeys;
 }
@@ -493,16 +493,14 @@ bool FToolableTimelineKeySelection::SelectKeys(const TSet<FSequencerSelectedKey>
 	{
 		if (bInAddToSelection)
 		{
-			AddSelectedKeys(InKeys, false);
+			bSelectionChanged |= AddSelectedKeys(InKeys, false);
 		}
 		else
 		{
-			SetSelectedKeys(InKeys, false);
+			bSelectionChanged |= SetSelectedKeys(InKeys, false);
 		}
 
-		SetHoveredKeys(InKeys);
-
-		bSelectionChanged = true;
+		bSelectionChanged |= SetHoveredKeys(InKeys);
 	}
 
 	if (bSelectionChanged)
