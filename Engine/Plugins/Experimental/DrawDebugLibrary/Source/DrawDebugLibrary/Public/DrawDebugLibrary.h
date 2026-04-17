@@ -1143,6 +1143,17 @@ public: // Poses / Skeletons
 	static UE_API void DrawDebugPose(const FDebugDrawer& Drawer, const TArray<FVector>& BoneLocations, const TArray<FVector>& BoneLinearVelocities, const FTransform& RelativeTransform = FTransform(), const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const float DrawVelocityLineScale = 1.0f);
 	static UE_API void DrawDebugPoseFromArrayViews(const FDebugDrawer& Drawer, const TArrayView<const FVector> BoneLocations, const TArrayView<const FVector> BoneLinearVelocities, const FTransform& RelativeTransform = FTransform(), const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), const bool bDepthTest = true, const float DrawVelocityLineScale = 1.0f);
 
+	/** Draws all of the active curve values from a skeletal mesh component */
+	UFUNCTION(BlueprintCallable, Category = "Draw Debug Library", meta = (DevelopmentOnly, AutoCreateRefTerm = "Location, Rotation, LineStyle, Settings"))
+	static UE_API void DrawDebugCurvesFromSkeletalMeshComponent(
+		const FDebugDrawer& Drawer,
+		const USkeletalMeshComponent* SkeletalMeshComponent,
+		const FVector& Location, 
+		const FRotator& Rotation, 
+		const FDrawDebugLineStyle& LineStyle = FDrawDebugLineStyle(), 
+		const bool bDepthTest = true,
+		const FDrawDebugStringSettings& Settings = FDrawDebugStringSettings());
+
 public: // Objects
 
 	/** Debug Draw the bounding box of a static mesh */
