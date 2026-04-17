@@ -36,64 +36,140 @@ template<class NodeType, bool AllowNull, class AllocatorType, typename... Alloca
 struct TNodePtrG final
 {
 private:
-    struct CSharedMixAccessor : uLang::CSharedMix { using uLang::CSharedMix::SharedThis; };
-    // Store as non-const internally so TSPtrG's Deallocate works with void*.
+    // Store as non-const internally so Deallocate works with void*.
     // Const-correctness is enforced through the public interface (operator->, operator*, Get).
     using TMutableNodeType = std::remove_const_t<NodeType>;
-    using TPayload = uLang::TSPtrG<TMutableNodeType, AllowNull, AllocatorType, AllocatorArgsType...>;
+    static_assert(std::is_empty_v<AllocatorType>, "TNodePtrG only supports stateless allocators");
 
-    TPayload Payload;
+    TMutableNodeType* _Object;
 
-    // Private constructor from raw TSPtrG — only for internal factory methods (New, MakeSharedFromThis)
-    explicit TNodePtrG(TPayload&& InPayload) : Payload(uLang::Move(InPayload)) {}
+    // Construct from raw pointer, incrementing its reference count.
+    // Used only by New() and MakeSharedFromThis().
+    explicit TNodePtrG(TMutableNodeType* InObject) : _Object(InObject)
+    {
+        if (InObject) { InObject->Reference(); }
+    }
+
+    void ReleaseObject()
+    {
+        if (_Object->Dereference())
+        {
+            _Object->~TMutableNodeType();
+            AllocatorType::Deallocate(_Object);
+        }
+    }
 
     template<class OtherNodeType, bool OtherAllowNull, class OtherAllocatorType, typename... OtherAllocatorArgsType>
     friend struct TNodePtrG;
 
 public:
-    // Construct from another TNodePtrG with convertible type
+    // Copy construction
+    TNodePtrG(const TNodePtrG& Other) : _Object(Other._Object) { if (_Object) { _Object->Reference(); } }
     template<class OtherNodeType, bool OtherAllowNull>
         requires (std::is_convertible_v<OtherNodeType*, NodeType*> && (AllowNull || !OtherAllowNull))
-    TNodePtrG(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other) : Payload(Other.Payload) {}
+    TNodePtrG(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other)
+        : _Object(Other._Object) { if (_Object) { _Object->Reference(); } }
 
+    // Move construction
+    TNodePtrG(TNodePtrG&& Other) : _Object(Other._Object) { Other._Object = nullptr; }
     template<class OtherNodeType, bool OtherAllowNull>
         requires (std::is_convertible_v<OtherNodeType*, NodeType*> && (AllowNull || !OtherAllowNull))
-    TNodePtrG(TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>&& Other) : Payload(uLang::Move(Other.Payload)) {}
+    TNodePtrG(TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>&& Other)
+        : _Object(Other._Object) { Other._Object = nullptr; }
 
-    // Default construction (only for AllowNull=true)
-    TNodePtrG() : Payload(nullptr) { static_assert(AllowNull, "Cannot default-construct a non-null TNodePtrG."); }
-    TNodePtrG(uLang::NullPtrType) : Payload(nullptr) { static_assert(AllowNull, "Cannot construct a non-null TNodePtrG from nullptr."); }
+    // Default / nullptr construction (only for AllowNull=true)
+    TNodePtrG() : _Object(nullptr) { static_assert(AllowNull, "Cannot default-construct a non-null TNodePtrG."); }
+    TNodePtrG(uLang::NullPtrType) : _Object(nullptr) { static_assert(AllowNull, "Cannot construct a non-null TNodePtrG from nullptr."); }
+
+    ~TNodePtrG() { if (_Object) { ReleaseObject(); } }
+
+    // Factory methods
+    template <typename... CtorArgsType>
+    static TNodePtrG New(CtorArgsType&&... CtorArgs)
+    {
+        TMutableNodeType* Object = new(AllocatorType{}) TMutableNodeType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...);
+        ULANG_ASSERT(Object);
+        return TNodePtrG(Object);
+    }
 
     template <typename... CtorArgsType>
-    static TNodePtrG New(CtorArgsType&&... CtorArgs) { return TNodePtrG(TPayload::New(uLang::ForwardArg<CtorArgsType>(CtorArgs)...)); }
+    TNodePtrG& SetNew(CtorArgsType&&... CtorArgs)
+    {
+        if (_Object) { ReleaseObject(); }
+        TMutableNodeType* Object = new(AllocatorType{}) TMutableNodeType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...);
+        ULANG_ASSERT(Object);
+        Object->Reference();
+        _Object = Object;
+        return *this;
+    }
 
-    template <typename... CtorArgsType>
-    TNodePtrG& SetNew(CtorArgsType&&... CtorArgs) { Payload.SetNew(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); return *this; }
+    static TNodePtrG MakeSharedFromThis(const NodeType* const Node)
+    {
+        ULANG_ASSERTF(AllowNull || Node, "MakeSharedFromThis cannot create a non-null TNodePtrG from nullptr");
+        ULANG_ASSERTF(!Node || Node->GetRefCount() > 0, "MakeSharedFromThis called on a Node that is not already managed by a TNodePtrG");
+        return TNodePtrG(const_cast<TMutableNodeType*>(Node));
+    }
 
-    static TNodePtrG MakeSharedFromThis(const NodeType* const Node) { return TNodePtrG(CSharedMixAccessor::SharedThis(const_cast<NodeType*>(Node))); }
-
-    // Assignment from TNodePtrG
+    // Copy assignment
+    TNodePtrG& operator=(const TNodePtrG& Other)
+    {
+        if (_Object != Other._Object)
+        {
+            if (Other._Object) { Other._Object->Reference(); }
+            if (_Object) { ReleaseObject(); }
+            _Object = Other._Object;
+        }
+        return *this;
+    }
     template<class OtherNodeType, bool OtherAllowNull>
         requires (std::is_convertible_v<OtherNodeType*, NodeType*> && (AllowNull || !OtherAllowNull))
-    TNodePtrG& operator=(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other) { Payload = Other.Payload; return *this; }
+    TNodePtrG& operator=(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other)
+    {
+        if (_Object != Other._Object)
+        {
+            if (Other._Object) { Other._Object->Reference(); }
+            if (_Object) { ReleaseObject(); }
+            _Object = Other._Object;
+        }
+        return *this;
+    }
+
+    // Move assignment
+    TNodePtrG& operator=(TNodePtrG&& Other)
+    {
+        if (this != &Other)
+        {
+            if (_Object) { ReleaseObject(); }
+            _Object = Other._Object;
+            Other._Object = nullptr;
+        }
+        return *this;
+    }
+
     template<class OtherNodeType, bool OtherAllowNull>
         requires (std::is_convertible_v<OtherNodeType*, NodeType*> && (AllowNull || !OtherAllowNull))
-    TNodePtrG& operator=(TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>&& Other) { Payload = uLang::Move(Other.Payload); return *this; }
+    TNodePtrG& operator=(TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>&& Other)
+    {
+        if (_Object) { ReleaseObject(); }
+        _Object = Other._Object;
+        Other._Object = nullptr;
+        return *this;
+    }
 
-    // Assignment from nullptr (only for AllowNull=true)
-    TNodePtrG& operator=(uLang::NullPtrType) { static_assert(AllowNull, "Cannot assign null to non-null TNodePtrG."); Payload = nullptr; return *this; }
+    // Nullptr assignment (only for AllowNull=true)
+    TNodePtrG& operator=(uLang::NullPtrType) { static_assert(AllowNull, "Cannot assign null to non-null TNodePtrG."); if (_Object) { ReleaseObject(); _Object = nullptr; } return *this; }
 
-    // Forwarded accessors
-    NodeType* operator->() const { return Payload.Get(); }
-    NodeType& operator*() const { return *Payload; }
-    NodeType* Get() const { return Payload.Get(); }
-    operator NodeType* () const { return Payload.Get(); }
-    void Reset() { Payload.Reset(); }
-    bool IsValid() const { return Payload.IsValid(); }
+    // Accessors
+    NodeType* operator->() const { ULANG_ASSERT(AllowNull || _Object); return _Object; }
+    NodeType& operator*() const { ULANG_ASSERT(_Object); return *static_cast<NodeType*>(_Object); }
+    NodeType* Get() const { ULANG_ASSERT(AllowNull || _Object); return _Object; }
+    operator NodeType* () const { return _Object; }
+    void Reset() { if (_Object) { ReleaseObject(); _Object = nullptr; } }
+    bool IsValid() const { return _Object != nullptr; }
 
     // Bool / validation
-    operator bool() const { return Payload.IsValid(); }
-    bool operator!() const { return !Payload.IsValid(); }
+    operator bool() const { return _Object != nullptr; }
+    bool operator!() const { return _Object == nullptr; }
 
     // Type cast (reinterpret the pointer to a different node type)
     template<class OtherNodeType>
@@ -105,30 +181,31 @@ public:
     TNodePtrG<NodeType, false, AllocatorType, AllocatorArgsType...>& AsRef()
     {
         static_assert(AllowNull, "Unnecessary AsRef on non-null TNodePtrG!");
-        ULANG_ASSERTF(Payload.Get(), "Converting null TNodePtr to TNodeRef!");
+        ULANG_ASSERTF(_Object, "Converting null TNodePtr to TNodeRef!");
         return reinterpret_cast<TNodePtrG<NodeType, false, AllocatorType, AllocatorArgsType...>&>(*this);
     }
+
     const TNodePtrG<NodeType, false, AllocatorType, AllocatorArgsType...>& AsRef() const
     {
         static_assert(AllowNull, "Unnecessary AsRef on non-null TNodePtrG!");
-        ULANG_ASSERTF(Payload.Get(), "Converting null TNodePtr to TNodeRef!");
+        ULANG_ASSERTF(_Object, "Converting null TNodePtr to TNodeRef!");
         return reinterpret_cast<const TNodePtrG<NodeType, false, AllocatorType, AllocatorArgsType...>&>(*this);
     }
 
     // Comparison operators
-    bool operator==(uLang::NullPtrType) const { return Payload.Get() == nullptr; }
-    bool operator!=(uLang::NullPtrType) const { return Payload.Get() != nullptr; }
-    bool operator==(NodeType* Other) const { return Payload.Get() == Other; }
-    bool operator!=(NodeType* Other) const { return Payload.Get() != Other; }
-    bool operator==(const TNodePtrG& Other) const { return Payload.Get() == Other.Payload.Get(); }
-    bool operator!=(const TNodePtrG& Other) const { return Payload.Get() != Other.Payload.Get(); }
+    bool operator==(uLang::NullPtrType) const { return _Object == nullptr; }
+    bool operator!=(uLang::NullPtrType) const { return _Object != nullptr; }
+    bool operator==(NodeType* Other) const { return _Object == Other; }
+    bool operator!=(NodeType* Other) const { return _Object != Other; }
+    bool operator==(const TNodePtrG& Other) const { return _Object == Other._Object; }
+    bool operator!=(const TNodePtrG& Other) const { return _Object != Other._Object; }
     template<class OtherNodeType, bool OtherAllowNull>
-    bool operator==(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other) const { return Payload.Get() == Other.Get(); }
+    bool operator==(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other) const { return _Object == Other._Object; }
     template<class OtherNodeType, bool OtherAllowNull>
-    bool operator!=(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other) const { return Payload.Get() != Other.Get(); }
+    bool operator!=(const TNodePtrG<OtherNodeType, OtherAllowNull, AllocatorType, AllocatorArgsType...>& Other) const { return _Object != Other._Object; }
 
     // Swap support
-    friend void Swap(TNodePtrG& A, TNodePtrG& B) { uLang::Swap(A.Payload, B.Payload); }
+    friend void Swap(TNodePtrG& A, TNodePtrG& B) { uLang::Swap(A._Object, B._Object); }
 };
 
 /// Non-nullable shared reference to a Vst node. Guarantees the pointee is always valid.
@@ -252,7 +329,7 @@ namespace Vst
         return NodeInfos[static_cast<uint8_t>(TypeOfNode)].ChildDeletionBehavior;
     }
 
-    struct Node : public CSharedMix
+    struct Node
     {
         using NodeArray = LArray<TNodeRef<Node>>;
 
@@ -269,6 +346,11 @@ namespace Vst
             , _MappedAstNode(nullptr)
             , _Tile(nullptr)
         {}
+
+        Node(const Node&) = delete;
+        Node& operator=(const Node&) = delete;
+
+        uint32_t GetRefCount() const { return _RefCount; }
 
         Node(NodeType in_type) : Node()
         {
@@ -845,8 +927,20 @@ namespace Vst
         uint8_t _Tag;
         /** Runtime type information about this node */
         NodeType _Type;
+        mutable uint32_t _RefCount = 0;
         mutable const uLang::CAstNode* _MappedAstNode;
         FTile* _Tile;
+
+    private:
+        template<class OtherNodeType, bool OtherAllowNull, class OtherAllocatorType, typename... OtherAllocatorArgsType>
+        friend struct TNodePtrG;
+
+        void Reference() const { ++_RefCount; }
+        bool Dereference() const
+        {
+            ULANG_ASSERTF(_RefCount > 0, "Tried to dereference an object that has no references!");
+            return (--_RefCount == 0);
+        }
     };  // Node
 
     using NodeArray = Node::NodeArray;
