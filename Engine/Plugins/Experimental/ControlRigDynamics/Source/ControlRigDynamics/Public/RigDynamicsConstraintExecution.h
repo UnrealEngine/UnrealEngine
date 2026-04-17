@@ -52,7 +52,7 @@ struct FRigUnit_SpawnDynamicsConstraint : public FRigUnit_DynamicsBaseMutable
 	// The strength which we drive towards the target length. This is the oscillation frequency, so
 	// low values will be soft and springy, but values significantly above 1/timestep will track
 	// the target very accurately.
-	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard", Units = "Hertz"))
 	float Strength = 2.0f;
 
 	// DampingRatio for the constraint
@@ -60,7 +60,7 @@ struct FRigUnit_SpawnDynamicsConstraint : public FRigUnit_DynamicsBaseMutable
 	float DampingRatio = 1.0f;
 
 	// Additional damping for the constraint
-	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard", Units = "Hertz"))
 	float ExtraDamping = 0.0f;
 
 	// The target length will be calculated automatically, multiplied by this
@@ -92,7 +92,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintStrength : public FRigUnit_Dynamic
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
 	// The strength which drives towards the target length (oscillation frequency)
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
 	float Strength = 2.0f;
 };
 
@@ -112,7 +112,7 @@ struct FRigUnit_HierarchyGetDynamicsConstraintStrength : public FRigUnit_Dynamic
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
 	// The strength which drives towards the target length (oscillation frequency)
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Hertz"))
 	float Strength = 0.0f;
 };
 
@@ -172,7 +172,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintExtraDamping : public FRigUnit_Dyn
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
 	// Additional damping for the constraint
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
 	float ExtraDamping = 0.0f;
 };
 
@@ -192,7 +192,7 @@ struct FRigUnit_HierarchyGetDynamicsConstraintExtraDamping : public FRigUnit_Dyn
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
 	// Additional damping for the constraint
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Hertz"))
 	float ExtraDamping = 0.0f;
 };
 
@@ -252,7 +252,7 @@ struct FRigUnit_HierarchySetDynamicsConstraintExtraLength : public FRigUnit_Dyna
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
 	// Added on to the target length after the automatic/multiplication
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, Units = "Centimeters"))
 	float ExtraLength = 0.0f;
 };
 
@@ -272,7 +272,7 @@ struct FRigUnit_HierarchyGetDynamicsConstraintExtraLength : public FRigUnit_Dyna
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
 
 	// Added on to the target length after the automatic/multiplication
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Centimeters"))
 	float ExtraLength = 0.0f;
 };
 

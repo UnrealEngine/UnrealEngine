@@ -190,9 +190,11 @@ FRigUnit_GetDynamicsSolverData_Execute()
 		{
 			const FRigDynamicsSimulationSpaceState& State = Solver->GetSimulationSpaceState();
 			SimulationSpaceLinearVelocity = State.GetLinearVelocity();
-			SimulationSpaceAngularVelocity = State.GetAngularVelocity();
+			// State stores angular values in rad/s and rad/s/s; expose to users in deg/s and deg/s/s
+			// to match the user-facing authoring conventions elsewhere in the plugin.
+			SimulationSpaceAngularVelocity = FMath::RadiansToDegrees(State.GetAngularVelocity());
 			SimulationSpaceLinearAcceleration = State.GetLinearAcceleration();
-			SimulationSpaceAngularAcceleration = State.GetAngularAcceleration();
+			SimulationSpaceAngularAcceleration = FMath::RadiansToDegrees(State.GetAngularAcceleration());
 			bTeleportDetected = State.WasTeleportDetectedInLastUpdate();
 			bKinematicSpeedResetTriggered = Solver->WasKinematicSpeedResetInLastStep();
 			bPositionResetTriggered = Solver->WasPositionResetInLastStep();

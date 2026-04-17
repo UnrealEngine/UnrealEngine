@@ -52,7 +52,7 @@ struct FRigUnit_SpawnDynamicsConeLimit : public FRigUnit_DynamicsBaseMutable
 	// The strength which we drive towards the target limit (when outside). This is the oscillation
 	// frequency, so low values will be soft and springy, but values significantly above 1/timestep
 	// will impose the limit strongly.
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
 	float Strength = 10.0f;
 
 	// DampingRatio for the cone limit
@@ -60,7 +60,7 @@ struct FRigUnit_SpawnDynamicsConeLimit : public FRigUnit_DynamicsBaseMutable
 	float DampingRatio = 1.0f;
 
 	// The (full) cone angle in degrees
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Degrees"))
 	float Angle = 0.0f;
 
 	// The Dynamics Cone Limit component key that was created
@@ -84,7 +84,7 @@ struct FRigUnit_HierarchySetDynamicsConeLimitStrength : public FRigUnit_Dynamics
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
 
 	// The strength which enforces the limit (oscillation frequency)
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
 	float Strength = 10.0f;
 };
 
@@ -104,7 +104,7 @@ struct FRigUnit_HierarchyGetDynamicsConeLimitStrength : public FRigUnit_Dynamics
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
 
 	// The strength which enforces the limit (oscillation frequency)
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Hertz"))
 	float Strength = 0.0f;
 };
 
@@ -164,7 +164,7 @@ struct FRigUnit_HierarchySetDynamicsConeLimitAngle : public FRigUnit_DynamicsBas
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
 
 	// The (full) cone angle in degrees
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Degrees"))
 	float Angle = 0.0f;
 };
 
@@ -184,7 +184,7 @@ struct FRigUnit_HierarchyGetDynamicsConeLimitAngle : public FRigUnit_DynamicsBas
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConeLimitComponent::GetDefaultName());
 
 	// The (full) cone angle in degrees
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Degrees"))
 	float Angle = 0.0f;
 };
 

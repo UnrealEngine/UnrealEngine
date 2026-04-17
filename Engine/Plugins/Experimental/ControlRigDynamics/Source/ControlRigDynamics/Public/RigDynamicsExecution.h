@@ -9,18 +9,18 @@
 #define UE_API CONTROLRIGDYNAMICS_API
 
 //======================================================================================================================
-// Base struct for all other mutable dynamics nodes
+// Base struct for all mutable dynamics nodes
 //======================================================================================================================
-USTRUCT(meta = (Category = "RigDynamics", NodeColor = "0.6 1.0 0.3", Keywords = "Dynamics", DocumentationPolicy = "Strict"))
+USTRUCT(meta = (Category = "RigDynamics", NodeColor = "1.0 0.9 0.0", Keywords = "Dynamics", DocumentationPolicy = "Strict"))
 struct FRigUnit_DynamicsBaseMutable : public FRigUnitMutable
 {
 	GENERATED_BODY()
 };
 
 //======================================================================================================================
-// Base struct for all other non-mutable dynamics nodes
+// Base struct for all non-mutable dynamics nodes
 //======================================================================================================================
-USTRUCT(meta = (Category = "RigDynamics", NodeColor = "0.6 1.0 0.3", Keywords = "Dynamics", DocumentationPolicy = "Strict"))
+USTRUCT(meta = (Category = "RigDynamics", NodeColor = "1.0 0.9 0.0", Keywords = "Dynamics", DocumentationPolicy = "Strict"))
 struct FRigUnit_DynamicsBase : public FRigUnit
 {
 	GENERATED_BODY()

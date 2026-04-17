@@ -84,7 +84,7 @@ struct FRigUnit_StepDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 
 	// If this is zero, then the execute context time will be used. If this is positive then it will
 	// override the delta time. A negative value will prevent the solver from stepping.
-	UPROPERTY(meta = (Input))
+	UPROPERTY(meta = (Input, Units = "Seconds"))
 	float DeltaTimeOverride = 0.0f;
 
 	// How much of the simulation is combined with the input bone. This currently happens in
@@ -205,7 +205,7 @@ struct FRigUnit_HierarchySetDynamicsSolverMaxTimeStep : public FRigUnit_Dynamics
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
 	// The maximum timestep of any step
-	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Seconds"))
 	float MaxTimeStep = 1.0f;
 };
 
@@ -225,7 +225,7 @@ struct FRigUnit_HierarchyGetDynamicsSolverMaxTimeStep : public FRigUnit_Dynamics
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
 	// The maximum timestep of any step
-	UPROPERTY(meta = (Output))
+	UPROPERTY(meta = (Output, Units = "Seconds"))
 	float MaxTimeStep = 0.0f;
 };
 
@@ -364,19 +364,19 @@ struct FRigUnit_GetDynamicsSolverData : public FRigUnit_DynamicsBase
 	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
 
-	// The linear velocity of the simulation space (in world space)
+	// The linear velocity of the simulation space, in world space (cm/s).
 	UPROPERTY(meta = (Output))
 	FVector SimulationSpaceLinearVelocity = FVector::ZeroVector;
 
-	// The angular velocity of the simulation space (in world space)
+	// The angular velocity of the simulation space, in world space (deg/s).
 	UPROPERTY(meta = (Output))
 	FVector SimulationSpaceAngularVelocity = FVector::ZeroVector;
 
-	// The linear acceleration of the simulation space (in world space)
+	// The linear acceleration of the simulation space, in world space (cm/s/s).
 	UPROPERTY(meta = (Output))
 	FVector SimulationSpaceLinearAcceleration = FVector::ZeroVector;
 
-	// The angular acceleration of the simulation space (in world space)
+	// The angular acceleration of the simulation space, in world space (deg/s/s).
 	UPROPERTY(meta = (Output))
 	FVector SimulationSpaceAngularAcceleration = FVector::ZeroVector;
 
