@@ -2,6 +2,9 @@
 
 #include "Filters/Filters/SequencerTrackFilter_HideIsolate.h"
 #include "Filters/SequencerTrackFilterCommands.h"
+#include "MVVM/Extensions/IObjectBindingExtension.h"
+#include "MVVM/Extensions/ITrackExtension.h"
+#include "MVVM/Extensions/ITrackRowExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
@@ -11,6 +14,127 @@
 using namespace UE::Sequencer;
 
 #define LOCTEXT_NAMESPACE "SequencerTrackFilter_HideIsolate"
+
+namespace UE::Sequencer::HideIsolateShow
+{
+
+/**
+ * Returns the nearest stable outliner ancestor for a node.
+ *
+ * The returned node is used as the persistent root for hide/isolate storage.
+ * We intentionally stop at object binding, track row, or track because those
+ * identities are stable across outliner rebuilds, while children beneath them
+ * may be rebuilt or reordered.
+ *
+ * More specific nodes such as category or channel entries are preserved through
+ * the relative suffix stored by BuildPersistentFilterPath().
+ *
+ * If no stable ancestor is found, the original node is returned so we preserve
+ * as much specificity as possible rather than collapsing to an unrelated parent.
+ */
+static TViewModelPtr<IOutlinerExtension> GetStableRootNode(const TViewModelPtr<IOutlinerExtension>& InNode)
+{
+	if (!InNode.IsValid())
+	{
+		return nullptr;
+	}
+
+	for (FViewModelPtr Node = InNode.AsModel(); Node; Node = Node->GetParent())
+	{
+		if (Node->IsA<IObjectBindingExtension>()
+			|| Node->IsA<ITrackExtension>()
+			|| Node->IsA<ITrackRowExtension>())
+		{
+			return Node.ImplicitCast();
+		}
+	}
+
+	return InNode;
+}
+
+/**
+ * Builds the persistent hide/isolate identity for an outliner node.
+ *
+ * The identity is split into:
+ * - StableRootPath: path of the nearest rebuild-stable ancestor
+ * - RelativeSuffix: exact suffix from that stable root down to the selected node
+ *
+ * This allows the filter to survive UI rebuilds while still distinguishing nodes such as:
+ * - Transform
+ * - Location
+ * - Location.X
+ *
+ * If the full path does not share the stable root as a prefix, we fall back to
+ * storing the full path in RelativeSuffix so we preserve the node identity
+ * instead of collapsing it.
+ */
+static FSequencerFilterPersistentPath BuildPersistentFilterPath(const TViewModelPtr<IOutlinerExtension>& InNode)
+{
+	if (!InNode.IsValid())
+	{
+		return FSequencerFilterPersistentPath();
+	}
+
+	const TViewModelPtr<IOutlinerExtension> StableRootNode = GetStableRootNode(InNode);
+
+	const FString FullPath = IOutlinerExtension::GetPathName(InNode);
+	const FString StableRootPath = IOutlinerExtension::GetPathName(StableRootNode);
+
+	FString RelativeSuffix;
+	if (!StableRootPath.IsEmpty() && FullPath.StartsWith(StableRootPath))
+	{
+		RelativeSuffix = FullPath.Mid(StableRootPath.Len());
+	}
+	else
+	{
+		// Fallback if the exact full path does not share the expected prefix.
+		// This still preserves the full node identity instead of collapsing it.
+		RelativeSuffix = FullPath;
+	}
+
+	return FSequencerFilterPersistentPath(StableRootPath, RelativeSuffix);
+}
+
+/**
+ * Rebuilds a cache of live outliner nodes from stored persistent paths.
+ *
+ * For each current outliner node, we recompute the same persistent identity and
+ * match it against the stored set. This remaps persisted hide/isolate state
+ * back onto the rebuilt UI tree after outliner refreshes or structural changes.
+ *
+ * Because the persistent identity includes both a stable root and an exact
+ * relative suffix, this preserves channel/category specificity such as
+ * Location.X rather than collapsing everything back to the parent track.
+ */
+static void RebuildTrackCacheFromPaths(const FSequencerTrackFilter_HideIsolate& InFilter
+	, const TSet<FSequencerFilterPersistentPath>& InStoredPaths
+	, TSet<TWeakViewModelPtr<IOutlinerExtension>>& OutCache)
+{
+	OutCache.Empty();
+
+	const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = InFilter.GetSequencer().GetViewModel();
+	if (!SequencerViewModel.IsValid())
+	{
+		return;
+	}
+
+	const FViewModelPtr RootModel = SequencerViewModel->GetRootModel();
+	if (!RootModel.IsValid())
+	{
+		return;
+	}
+
+	for (const TViewModelPtr<IOutlinerExtension>& Node : RootModel->GetDescendantsOfType<IOutlinerExtension>())
+	{
+		const FSequencerFilterPersistentPath PersistentPath = BuildPersistentFilterPath(Node);
+		if (InStoredPaths.Contains(PersistentPath))
+		{
+			OutCache.Add(Node);
+		}
+	}
+}
+
+}
 
 FSequencerTrackFilter_HideIsolate::FSequencerTrackFilter_HideIsolate(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
 	: FSequencerTrackFilter(InFilterInterface, MoveTemp(InCategory))
@@ -67,15 +191,36 @@ void FSequencerTrackFilter_HideIsolate::ResetFilter()
 	HiddenTracks.Empty();
 	IsolatedTracks.Empty();
 
+	bHiddenTracksCacheDirty = true;
+	bIsolatedTracksCacheDirty = true;
+
 	BroadcastChangedEvent();
 }
 
 const TSet<TWeakViewModelPtr<IOutlinerExtension>>& FSequencerTrackFilter_HideIsolate::GetHiddenTracks() const
 {
-	return HiddenTracks;
+	if (bHiddenTracksCacheDirty)
+	{
+		RebuildHiddenTracksCache();
+	}
+	return CachedHiddenTracks;
 }
 
 const TSet<TWeakViewModelPtr<IOutlinerExtension>>& FSequencerTrackFilter_HideIsolate::GetIsolatedTracks() const
+{
+	if (bIsolatedTracksCacheDirty)
+	{
+		RebuildIsolatedTracksCache();
+	}
+	return CachedIsolatedTracks;
+}
+
+const TSet<FSequencerFilterPersistentPath>& FSequencerTrackFilter_HideIsolate::GetHiddenTrackPaths() const
+{
+	return HiddenTracks;
+}
+
+const TSet<FSequencerFilterPersistentPath>& FSequencerTrackFilter_HideIsolate::GetIsolatedTrackPaths() const
 {
 	return IsolatedTracks;
 }
@@ -88,31 +233,23 @@ void FSequencerTrackFilter_HideIsolate::HideTracks(const TSet<TWeakViewModelPtr<
 	}
 
 	const TSharedPtr<FSequencerSelection>& Selection = GetSequencer().GetViewModel()->GetSelection();
-	{
-		const FSelectionEventSuppressor SelectionChange = Selection->SuppressEvents();
-		const auto MarkHidden = [this, &Selection](const TViewModelPtr<IOutlinerExtension>& InViewModel)
-		{
-			HiddenTracks.Add(InViewModel);
-		
-			// Conceptually, it does not make sense for an item to stay selected when the user has actively hidden it.
-			// If we didn't remove it from selection, USequencerSettings::bIsolateCurveEditorToSelection would cause the Curve Editor to be blank.
-			Selection->Outliner.Deselect(InViewModel);
-		};
-	
-		for (const TWeakViewModelPtr<IOutlinerExtension>& TrackModekWeak : InTracks)
-		{
-			if (const TViewModelPtr<IOutlinerExtension> TrackModel = TrackModekWeak.Pin())
-			{
-				MarkHidden(TrackModel);
+	const FSelectionEventSuppressor SelectionChange = Selection->SuppressEvents();
 
-				for (const TViewModelPtr<IOutlinerExtension>& ChildNode : TrackModel.AsModel()->GetDescendantsOfType<IOutlinerExtension>())
-				{
-					MarkHidden(ChildNode);
-				}
+	for (const TWeakViewModelPtr<IOutlinerExtension>& WeakTrack : InTracks)
+	{
+		if (const TViewModelPtr<IOutlinerExtension> TrackModel = WeakTrack.Pin())
+		{
+			if (const FSequencerFilterPersistentPath PersistentPath = HideIsolateShow::BuildPersistentFilterPath(TrackModel))
+			{
+				HiddenTracks.Add(PersistentPath);
 			}
+
+			Selection->Outliner.Deselect(TrackModel);
 		}
 	}
-	
+
+	bHiddenTracksCacheDirty = true;
+
 	BroadcastChangedEvent();
 }
 
@@ -122,9 +259,14 @@ void FSequencerTrackFilter_HideIsolate::UnhideTracks(const TSet<TWeakViewModelPt
 	{
 		if (const TViewModelPtr<IOutlinerExtension> TrackModel = TrackModekWeak.Pin())
 		{
-			HiddenTracks.Remove(TrackModel);
+			if (const FSequencerFilterPersistentPath PersistentPath = HideIsolateShow::BuildPersistentFilterPath(TrackModel))
+			{
+				HiddenTracks.Remove(PersistentPath);
+			}
 		}
 	}
+
+	bHiddenTracksCacheDirty = true;
 
 	BroadcastChangedEvent();
 }
@@ -140,9 +282,14 @@ void FSequencerTrackFilter_HideIsolate::IsolateTracks(const TSet<TWeakViewModelP
 	{
 		if (const TViewModelPtr<IOutlinerExtension> TrackModel = TrackModekWeak.Pin())
 		{
-			IsolatedTracks.Add(TrackModel);
+			if (const FSequencerFilterPersistentPath PersistentPath = HideIsolateShow::BuildPersistentFilterPath(TrackModel))
+			{
+				IsolatedTracks.Add(PersistentPath);
+			}
 		}
 	}
+
+	bIsolatedTracksCacheDirty = true;
 
 	BroadcastChangedEvent();
 }
@@ -153,9 +300,14 @@ void FSequencerTrackFilter_HideIsolate::UnisolateTracks(const TSet<TWeakViewMode
 	{
 		if (const TViewModelPtr<IOutlinerExtension> TrackModel = TrackModekWeak.Pin())
 		{
-			IsolatedTracks.Remove(TrackModel);
+			if (const FSequencerFilterPersistentPath PersistentPath = HideIsolateShow::BuildPersistentFilterPath(TrackModel))
+			{
+				IsolatedTracks.Remove(PersistentPath);
+			}
 		}
 	}
+
+	bIsolatedTracksCacheDirty = true;
 
 	BroadcastChangedEvent();
 }
@@ -230,6 +382,9 @@ void FSequencerTrackFilter_HideIsolate::ShowAllTracks()
 	HiddenTracks.Empty();
 	IsolatedTracks.Empty();
 
+	bHiddenTracksCacheDirty = true;
+	bIsolatedTracksCacheDirty = true;
+
 	BroadcastChangedEvent();
 }
 
@@ -250,14 +405,17 @@ bool FSequencerTrackFilter_HideIsolate::HasHiddenOrIsolatedTracks() const
 
 bool FSequencerTrackFilter_HideIsolate::IsTrackHidden(const TViewModelPtr<IOutlinerExtension>& InTrack) const
 {
-	if (HiddenTracks.Contains(InTrack))
+	const FSequencerFilterPersistentPath PersistentTrackPath = HideIsolateShow::BuildPersistentFilterPath(InTrack);
+
+	if (HiddenTracks.Contains(PersistentTrackPath))
 	{
 		return true;
 	}
 
 	for (const TViewModelPtr<IOutlinerExtension>& ParentNode : InTrack.AsModel()->GetAncestorsOfType<IOutlinerExtension>())
 	{
-		if (HiddenTracks.Contains(ParentNode))
+		const FSequencerFilterPersistentPath ParentNodePath = HideIsolateShow::BuildPersistentFilterPath(ParentNode);
+		if (HiddenTracks.Contains(ParentNodePath))
 		{
 			return true;
 		}
@@ -268,14 +426,17 @@ bool FSequencerTrackFilter_HideIsolate::IsTrackHidden(const TViewModelPtr<IOutli
 
 bool FSequencerTrackFilter_HideIsolate::IsTrackIsolated(const TViewModelPtr<IOutlinerExtension>& InTrack) const
 {
-	if (IsolatedTracks.Contains(InTrack))
+	const FSequencerFilterPersistentPath PersistentTrackPath = HideIsolateShow::BuildPersistentFilterPath(InTrack);
+
+	if (IsolatedTracks.Contains(PersistentTrackPath))
 	{
 		return true;
 	}
 
 	for (const TViewModelPtr<IOutlinerExtension>& ParentNode : InTrack.AsModel()->GetAncestorsOfType<IOutlinerExtension>())
 	{
-		if (IsolatedTracks.Contains(ParentNode))
+		const FSequencerFilterPersistentPath ParentNodePath = HideIsolateShow::BuildPersistentFilterPath(ParentNode);
+		if (IsolatedTracks.Contains(ParentNodePath))
 		{
 			return true;
 		}
@@ -287,6 +448,7 @@ bool FSequencerTrackFilter_HideIsolate::IsTrackIsolated(const TViewModelPtr<IOut
 void FSequencerTrackFilter_HideIsolate::EmptyHiddenTracks(const bool bInBroadcastChange)
 {
 	HiddenTracks.Empty();
+	bHiddenTracksCacheDirty = true;
 
 	if (bInBroadcastChange)
 	{
@@ -297,6 +459,7 @@ void FSequencerTrackFilter_HideIsolate::EmptyHiddenTracks(const bool bInBroadcas
 void FSequencerTrackFilter_HideIsolate::EmptyIsolatedTracks(const bool bInBroadcastChange)
 {
 	IsolatedTracks.Empty();
+	bIsolatedTracksCacheDirty = true;
 
 	if (bInBroadcastChange)
 	{
@@ -334,30 +497,65 @@ bool FSequencerTrackFilter_HideIsolate::PassesFilter(FSequencerTrackFilterType I
 
 	const bool bHasHiddenTracks = !HiddenTracks.IsEmpty();
 	const bool bContainsHiddenTrack = IsTrackHidden(Track);
+
 	const bool bHasIsolatedTracks = !IsolatedTracks.IsEmpty();
 	const bool bContainsIsolatedTrack = IsTrackIsolated(Track);
-
-	const bool bIsHidden = bHasHiddenTracks && bContainsHiddenTrack;
-	const bool bIsIsolated = bHasIsolatedTracks && bContainsIsolatedTrack;
+	const bool bHasIsolatedDescendant = HasIsolatedDescendant(Track);
 
 	// Can hide isolated tracks, but CANNOT isolate hidden tracks
-
-	if (bIsHidden)
+	if (bHasHiddenTracks && bContainsHiddenTrack)
 	{
 		return false; // Filter out
 	}
 
-	if (bIsIsolated)
+	if (!bHasIsolatedTracks)
 	{
-		return !bIsHidden; // Filter in if not hidden
+		return true;
 	}
 
-	return !bHasIsolatedTracks; // Filter out if there are isolated tracks and this isn't one
+	return bContainsIsolatedTrack || bHasIsolatedDescendant;
 }
 
 bool FSequencerTrackFilter_HideIsolate::IsActive() const
 {
 	return HasHiddenOrIsolatedTracks();
+}
+
+bool FSequencerTrackFilter_HideIsolate::HasIsolatedDescendant(const TViewModelPtr<IOutlinerExtension>& InTrack) const
+{
+	if (!InTrack.IsValid())
+	{
+		return false;
+	}
+
+	const TSet<FSequencerFilterPersistentPath>& IsolatedTrackPaths = GetIsolatedTrackPaths();
+	if (IsolatedTrackPaths.IsEmpty())
+	{
+		return false;
+	}
+
+	for (const TViewModelPtr<IOutlinerExtension>& Descendant : InTrack.AsModel()->GetDescendantsOfType<IOutlinerExtension>())
+	{
+		const FSequencerFilterPersistentPath DescendantPath = HideIsolateShow::BuildPersistentFilterPath(Descendant);
+		if (IsolatedTrackPaths.Contains(DescendantPath))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FSequencerTrackFilter_HideIsolate::RebuildHiddenTracksCache() const
+{
+	HideIsolateShow::RebuildTrackCacheFromPaths(*this, HiddenTracks, CachedHiddenTracks);
+	bHiddenTracksCacheDirty = false;
+}
+
+void FSequencerTrackFilter_HideIsolate::RebuildIsolatedTracksCache() const
+{
+	HideIsolateShow::RebuildTrackCacheFromPaths(*this, IsolatedTracks, CachedIsolatedTracks);
+	bIsolatedTracksCacheDirty = false;
 }
 
 #undef LOCTEXT_NAMESPACE

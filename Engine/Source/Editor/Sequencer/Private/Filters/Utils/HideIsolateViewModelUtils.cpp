@@ -50,7 +50,7 @@ FText MakeHiddenTracksCountText(const FSequencerTrackFilter_HideIsolate& InFilte
 {
 	return FText::Format(
 		LOCTEXT("HiddenTracksSummary", "{0} hidden tracks"), 
-		InFilter.GetHiddenTracks().Num()
+		InFilter.GetHiddenTrackPaths().Num()
 		);
 }
 
@@ -69,7 +69,7 @@ FText MakeIsolatedTracksCountText(const FSequencerTrackFilter_HideIsolate& InFil
 {
 	return FText::Format(
 		LOCTEXT("IsolatedTracksSummary", "{0} isolated tracks"), 
-		InFilter.GetHiddenTracks().Num()
+		InFilter.GetIsolatedTrackPaths().Num()
 		);
 }
 
