@@ -20,6 +20,15 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "PlatformDLCModule.h"
 
+THIRD_PARTY_INCLUDES_START
+#include <XGameUI.h>
+THIRD_PARTY_INCLUDES_END
+
+// when this is 1 the code will show a normal message box instead of opening the real purchase UI, for debugging purposes
+#if !defined(GDK_DLC_MOCK_PURCHASE_UI)
+#define GDK_DLC_MOCK_PURCHASE_UI 0
+#endif
+
 
 FGDKPlatformDLC::FGDKPlatformDLC()
 	: bIsInitialized(false)
@@ -73,6 +82,8 @@ void FGDKPlatformDLC::Initialize()
 
 				TSharedPtr<FPackageData> Package = AllPackages.Add_GetRef(MakeShared<FPackageData>(this, FName(*DLCName), StoreId));
 				Package->Context.Package = Package;
+
+				AllStoreIds.Add(Package->StoreId);
 			}
 		}
 	}
@@ -109,7 +120,7 @@ void FGDKPlatformDLC::Initialize()
 	auto EnumeratePackageCallback = [](void* Context, const XPackageDetails* Details)
 	{
 		FGDKPlatformDLC* This = (FGDKPlatformDLC*)Context;
-		This->AsyncInitDLC(*Details, This->bAutoMountExistingDLC);
+		This->AsyncInitDLC(*Details, This->bAutoMountExistingDLC, false);
 		return true;
 	};
 	XPackageEnumeratePackages( XPackageKind::Content, XPackageEnumerationScope::ThisOnly, this, EnumeratePackageCallback );
@@ -118,18 +129,29 @@ void FGDKPlatformDLC::Initialize()
 	auto PackageInstalledCallback = [](void* Context, const XPackageDetails* Details)
 	{
 		FGDKPlatformDLC* This = (FGDKPlatformDLC*)Context;
-		This->AsyncInitDLC(*Details, This->bAutoMountDLC);
+		This->AsyncInitDLC(*Details, This->bAutoMountDLC, true);
 	};
 	XPackageRegisterPackageInstalled(FGDKAsyncTaskQueue::GetGenericQueue(), this, PackageInstalledCallback, &PackageInstalledToken);
+
+	// start out by querying the store to find out which DLC we already own
+	if (AllPackages.Num() > 0)
+	{
+		bPendingProductsRequery = true;
+		AddToTicker();
+	}
 
 	bIsInitialized = true;
 }
 
 void FGDKPlatformDLC::Shutdown()
 {
-	// try to stop any current processing task
+	// try to stop any current processing tasks
 	ProcessingState = EProcessingState::Destroying;
 	CurrentProcessingAsyncTask.TryCancel(true);
+	for (TSharedPtr<FPackageData>& Package : AllPackages)
+	{
+		Package->DownloadAsyncTask.TryCancel(true);
+	}
 	PendingPackages.Reset();
 	LostLicensePackages.Reset();
 	CurrentProcessingPackage.Reset();
@@ -162,7 +184,15 @@ bool FGDKPlatformDLC::Tick( float DeltaSeconds )
 			FScopeLock Lock(&PackageDataLock);
 
 			check(!CurrentProcessingPackage.IsValid());
-			if (PendingPackages.Num() > 0)
+
+			if (bPendingProductsRequery)
+			{
+				bPendingProductsRequery = false;
+				ProcessingState = EProcessingState::QueryingProducts;
+				AsyncQueryingProducts_GameThread();
+				break;
+			}
+			else if (PendingPackages.Num() > 0)
 			{
 				// get the next package to mount
 				CurrentProcessingPackage = PendingPackages.Pop();
@@ -184,6 +214,14 @@ bool FGDKPlatformDLC::Tick( float DeltaSeconds )
 		}
 		break;
 
+		case EProcessingState::QueryingProducts:
+		{
+			// nothing to do while this is in progress
+		}
+		break;
+
+		case EProcessingState::Purchase_QueryingProduct:
+		case EProcessingState::Purchase_ShowingPurchaseUI:
 		case EProcessingState::Mount_AcquiringLicense:
 		case EProcessingState::Mount_MountingPackage:
 		case EProcessingState::Mount_CachingData:
@@ -200,6 +238,20 @@ bool FGDKPlatformDLC::Tick( float DeltaSeconds )
 			CurrentProcessingPackage.Reset();
 		}
 		break;
+
+		case EProcessingState::Purchase_Completed:
+		{
+			Purchase_Completed_GameThread(CurrentProcessingPackage);
+			CurrentProcessingPackage.Reset();
+		}
+		break;
+
+		case EProcessingState::Purchase_DownloadRequested:
+		{
+			ProcessingState = EProcessingState::Idle;
+			CurrentProcessingPackage.Reset();
+		}
+		break;
 	}
 
 	// keep ticking
@@ -207,31 +259,25 @@ bool FGDKPlatformDLC::Tick( float DeltaSeconds )
 }
 
 
-void FGDKPlatformDLC::AsyncInitDLC(const XPackageDetails& Details, bool bMount)
+void FGDKPlatformDLC::AsyncInitDLC(const XPackageDetails& Details, bool bMount, bool bNotify)
 {
-	UE_CLOGF(Details.installing, LogPlatformDLC, Error, "package %ls is still installing - intelligent delivery is not supported for DLC at the moment", UTF8_TO_TCHAR(Details.packageIdentifier) );
+	UE_CLOG(Details.installing, LogPlatformDLC, Error, TEXT("package %hs is still installing - intelligent delivery is not supported for DLC at the moment"), Details.packageIdentifier );
 
-	TSharedPtr<FPackageData> Package;
+	TSharedPtr<FPackageData> Package = FindDLCByStoreId( Details.storeId );
+	if (!Package.IsValid())
+	{
+		UE_LOGF(LogPlatformDLC, Warning, "Ignoring DLC with StoreId %ls because it isn't referenced in DLCPackages config array", UTF8_TO_TCHAR(Details.storeId));
+		return;
+	}
+
+	UE_LOG(LogPlatformDLC, Log, TEXT("Downloaded package %hs for DLC %s"), Details.packageIdentifier, *Package->DLCName.ToString() );
 	{
 		FScopeLock Lock(&PackageDataLock);
-
-		// find the package by store id
-		for (const TSharedPtr<FPackageData>& ExistingPackage : AllPackages)
-		{
-			if (FCStringAnsi::Strcmp(ExistingPackage->StoreId, Details.storeId) == 0)
-			{
-				Package = ExistingPackage;
-				break;
-			}
-		}
-
-		if (!Package.IsValid())
-		{
-			UE_LOGF(LogPlatformDLC, Warning, "Ignoring DLC with StoreId %ls because it isn't referenced in DLCPackages config array", UTF8_TO_TCHAR(Details.storeId));
-			return;
-		}
-
 		Package->OnDownloaded(Details);
+	}
+
+	if (bNotify)
+	{
 		PostNotification(Package->DLCName, ENotification::Downloaded, true);
 	}
 
@@ -251,6 +297,44 @@ bool FGDKPlatformDLC::AddToPendingPackages( TSharedPtr<FPackageData> Package )
 	return true;
 }
 
+
+void FGDKPlatformDLC::AsyncQueryingProducts_GameThread()
+{
+	check(ProcessingState == EProcessingState::QueryingProducts);
+
+	if (!EnsureValidStoreContext())
+	{
+		ProcessingState = EProcessingState::Idle;
+		return;
+	}
+
+	HRESULT hResult = AsyncGDKTask(
+		CurrentProcessingAsyncTask,
+		[this](XAsyncBlock* Block)
+		{
+			const char** StoreIds = AllStoreIds.GetData();
+			return XStoreQueryProductsAsync(CurrentStoreContext, XStoreProductKind::Durable, StoreIds, AllStoreIds.Num(), nullptr, 0, Block);
+		},
+		[this](XAsyncBlock* Block)
+		{
+			// early out if the DLC system is being destroyed
+			bool bCancel = (ProcessingState == EProcessingState::Destroying);
+			if (bCancel)
+			{
+				return;
+			}
+
+			ProcessQueryProductsResult(Block);
+			ProcessingState = EProcessingState::Idle;
+		}
+	);
+
+	if (FAILED(hResult))
+	{
+		ProcessingState = EProcessingState::Idle;
+		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to start querying DLC products: 0x%X"), hResult);
+	}
+}
 
 void FGDKPlatformDLC::BeginProcessingPackage_GameThread( TSharedPtr<FPackageData> Package )
 {
@@ -278,11 +362,160 @@ void FGDKPlatformDLC::BeginProcessingPackage_GameThread( TSharedPtr<FPackageData
 		return;
 	}
 
+	// purchase before downloading
+	if (Package->DownloadState == EDownloadState::NotDownloaded && !Package->bIsPurchased && Package->bAllowPurchasePrompt)
+	{
+		ProcessingState = EProcessingState::Purchase_ShowingPurchaseUI;
+		Purchase_AsyncShowPurchaseUI_GameThread(Package);
+		return;
+	}
+
 	// start the mounting process by getting a license
 	ProcessingState = EProcessingState::Mount_AcquiringLicense;
 	Mount_AsyncAcquireLicense_GameThread(Package);
 }
 
+
+
+void FGDKPlatformDLC::Purchase_AsyncShowPurchaseUI_GameThread( TSharedPtr<FPackageData> Package )
+{
+	check(ProcessingState == EProcessingState::Purchase_ShowingPurchaseUI);
+
+	if (!EnsureValidStoreContext())
+	{
+		Package->LicenseState = ELicenseState::Unlicensed;
+		ProcessingState = EProcessingState::Purchase_Completed;
+		return;
+	}
+
+	HRESULT hResult = AsyncGDKTask(
+		CurrentProcessingAsyncTask,
+		[Package, this](XAsyncBlock* Block)
+		{
+#if GDK_DLC_MOCK_PURCHASE_UI && !UE_BUILD_SHIPPING
+			return XGameUiShowMessageDialogAsync(Block, "Mock purchase dialog", Package->StoreId, "OK", "Cancel", nullptr, XGameUiMessageDialogButton::First, XGameUiMessageDialogButton::Second);
+#else
+			return XStoreShowPurchaseUIAsync(CurrentStoreContext, Package->StoreId, nullptr, nullptr, Block);
+#endif
+		},
+		[Package, this](XAsyncBlock* Block)
+		{
+			// early out if the DLC system is being destroyed
+			bool bCancel = (ProcessingState == EProcessingState::Destroying);
+			if (bCancel)
+			{
+				return;
+			}	
+		
+#if GDK_DLC_MOCK_PURCHASE_UI && !UE_BUILD_SHIPPING
+			XGameUiMessageDialogButton MockButton;
+			HRESULT hResult = XGameUiShowMessageDialogResult(Block, &MockButton);
+			if (SUCCEEDED(hResult) && MockButton != XGameUiMessageDialogButton::First)
+			{
+				hResult = E_ABORT;
+			}
+#else
+			HRESULT hResult = XStoreShowPurchaseUIResult(Block);
+#endif
+			if (SUCCEEDED(hResult))
+			{
+				ProcessingState = EProcessingState::Purchase_QueryingProduct;
+				Purchase_AsyncQueryingProduct_GameThread(Package);
+			}
+			else
+			{
+				Package->LicenseState = ELicenseState::Unlicensed;
+				ProcessingState = EProcessingState::Purchase_Completed;
+				UE_LOG(LogPlatformDLC, Error, TEXT("Failed to purchase DLC %s : 0x%X"), *Package->DLCName.ToString(), hResult);
+			}
+		}
+	);
+
+
+	if (FAILED(hResult))
+	{
+		Package->LicenseState = ELicenseState::Unlicensed;
+		ProcessingState = EProcessingState::Purchase_Completed;
+		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to open store UI page for DLC %s : 0x%X"), *Package->DLCName.ToString(), hResult);
+	}
+}
+
+void FGDKPlatformDLC::Purchase_AsyncQueryingProduct_GameThread( TSharedPtr<FPackageData> Package )
+{
+	check(ProcessingState == EProcessingState::Purchase_QueryingProduct);
+
+	if (!EnsureValidStoreContext())
+	{
+		ProcessingState = EProcessingState::Purchase_Completed;
+		return;
+	}
+
+	HRESULT hResult = AsyncGDKTask(
+		CurrentProcessingAsyncTask,
+		[this, Package](XAsyncBlock* Block)
+		{
+			const char* StoreIds[] = { Package->StoreId };
+			return XStoreQueryProductsAsync(CurrentStoreContext, XStoreProductKind::Durable, StoreIds, 1, nullptr, 0, Block);
+		},
+		[this, Package](XAsyncBlock* Block)
+		{
+			// early out if the DLC system is being destroyed
+			if (ProcessingState == EProcessingState::Destroying)
+			{
+				return;
+			}
+
+			if (!ProcessQueryProductsResult(Block))
+			{
+				ProcessingState = EProcessingState::Purchase_Completed;
+				return;
+			}
+
+			if (!Package->bIsPurchased)
+			{
+				PostNotification(Package->DLCName, ENotification::Entitlement, false);
+				UE_LOG(LogPlatformDLC, Error, TEXT("DLC %s not in user collection after purchase"), *Package->DLCName.ToString());
+				ProcessingState = EProcessingState::Purchase_Completed;
+				return;
+			}
+
+			PostNotification(Package->DLCName, ENotification::Entitlement, true);
+			if (Package->DownloadState == EDownloadState::Downloaded)
+			{
+				ProcessingState = EProcessingState::Mount_AcquiringLicense;
+				Mount_AsyncAcquireLicense_GameThread(Package);
+			}
+			else if (AsyncDownloadPackage(Package))
+			{
+				ProcessingState = EProcessingState::Purchase_DownloadRequested;
+			}
+			else
+			{
+				ProcessingState = EProcessingState::Purchase_Completed;
+			}
+		}
+	);
+
+	if (FAILED(hResult))
+	{
+		ProcessingState = EProcessingState::Purchase_Completed;
+		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to start querying DLC product for %s: 0x%X"), *Package->DLCName.ToString(), hResult);
+	}
+}
+
+void FGDKPlatformDLC::Purchase_Completed_GameThread( TSharedPtr<FPackageData> Package )
+{
+	if (Package->DownloadState == EDownloadState::NotDownloaded) // this means we came here via Download()
+	{
+		PostNotification(Package->DLCName, ENotification::Downloaded, false);
+	}
+	else // ... otherwise we must have come here via Mount()
+	{
+		PostNotification(Package->DLCName, ENotification::Mounted, false);
+	}
+
+	ProcessingState = EProcessingState::Idle;
+}
 
 
 
@@ -339,7 +572,6 @@ void FGDKPlatformDLC::Mount_AsyncAcquireLicense_GameThread( TSharedPtr<FPackageD
 			if (SUCCEEDED(hResult) && XStoreIsLicenseValid(Package->DLCLicense) )
 			{
 				Package->LicenseState = ELicenseState::Licensed;
-				PostNotification(Package->DLCName, ENotification::Entitlement, true); // @todo: this should be sent after a successful purchase (once that code is written), not here
 
 				// register for a callback when the license is lost
 				hResult = XStoreRegisterPackageLicenseLost(Package->DLCLicense, FGDKAsyncTaskQueue::GetGenericQueue(), &Package->Context, &FGDKPlatformDLC::OnPackageLicenseLost, &Package->PackageLicenseLostToken );
@@ -359,9 +591,18 @@ void FGDKPlatformDLC::Mount_AsyncAcquireLicense_GameThread( TSharedPtr<FPackageD
 				Package->DLCLicense = nullptr;
 			}
 
-			Package->LicenseState = ELicenseState::Unlicensed;
-			ProcessingState = EProcessingState::Mount_Completed;
-			UE_LOGF(LogPlatformDLC, Error, "Failed to get valid license for package %ls : 0x%X", *Package->PackageName, hResult);
+			if (Package->bAllowPurchasePrompt)
+			{
+				ProcessingState = EProcessingState::Purchase_ShowingPurchaseUI;
+				Purchase_AsyncShowPurchaseUI_GameThread(Package);
+				UE_LOGF(LogPlatformDLC, Log, "Failed to get valid license for package %ls : 0x%X ... starting purchase", *Package->PackageName, hResult);
+			}
+			else
+			{
+				Package->LicenseState = ELicenseState::Unlicensed;
+				ProcessingState = EProcessingState::Mount_Completed;
+				UE_LOGF(LogPlatformDLC, Error, "Failed to get valid license for package %ls : 0x%X", *Package->PackageName, hResult);
+			}
 		}
 	);
 
@@ -712,6 +953,9 @@ void FGDKPlatformDLC::SetStoreUser( FPlatformUserId PlatformUserId )
 			XStoreCloseContextHandle(CurrentStoreContext);
 			CurrentStoreContext = nullptr;
 		}
+
+		bPendingProductsRequery = true;
+		AddToTicker();
 	}
 }
 
@@ -727,6 +971,41 @@ bool FGDKPlatformDLC::EnsureValidStoreContext()
 			UE_LOGF(LogPlatformDLC, Error, "Failed to create store context for user %ls : 0x%X", *LexToString(CurrentStoreUser), hResult);
 			return false;
 		}
+	}
+
+	return (CurrentStoreContext != nullptr);
+}
+
+
+bool FGDKPlatformDLC::ProcessQueryProductsResult(XAsyncBlock* Block)
+{
+	XStoreProductQueryHandle QueryHandle = nullptr;
+	HRESULT hResult = XStoreQueryProductsResult(Block, &QueryHandle);
+	if (FAILED(hResult))
+	{
+		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to query DLC products: 0x%X"), hResult);
+		return false;
+	}
+
+	auto EnumeratePackageCallback = [](const XStoreProduct* Product, void* Context)
+	{
+		FGDKPlatformDLC* This = (FGDKPlatformDLC*)Context;
+
+		TSharedPtr<FPackageData> Package = This->FindDLCByStoreId( Product->storeId );
+		if (Package.IsValid())
+		{
+			Package->bIsPurchased = Product->isInUserCollection; // @todo: do we need to enumerate Product->skus ?
+			UE_LOG(LogPlatformDLC, Log, TEXT("found available DLC product %-32hs %18hs : %s"), Product->title, Product->storeId, Product->isInUserCollection?TEXT("owned"):TEXT("not owned"));
+		}
+		return true;
+	};
+
+	hResult = XStoreEnumerateProductsQuery(QueryHandle, this, EnumeratePackageCallback);
+	XStoreCloseProductsQueryHandle(QueryHandle);
+	if (FAILED(hResult))
+	{
+		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to enumerate DLC products: 0x%X"), hResult);
+		return false;
 	}
 
 	return true;
@@ -753,6 +1032,19 @@ TSharedPtr<const FGDKPlatformDLC::FPackageData> FGDKPlatformDLC::FindDLC( FName 
 {
 	TSharedPtr<FPackageData> Result = const_cast<FGDKPlatformDLC*>(this)->FindDLC(DLCName);
 	return Result;
+}
+
+TSharedPtr<FGDKPlatformDLC::FPackageData> FGDKPlatformDLC::FindDLCByStoreId( const char* StoreId )
+{
+	for (const TSharedPtr<FPackageData>& Package : AllPackages)
+	{
+		if (FCStringAnsi::Strcmp(Package->StoreId, StoreId) == 0)
+		{
+			return Package;
+		}
+	}
+
+	return nullptr;
 }
 
 bool FGDKPlatformDLC::IsInitialized() const
@@ -793,6 +1085,7 @@ bool FGDKPlatformDLC::Mount( FName DLCName )
 		return false;
 	}
 
+	Package->bAllowPurchasePrompt = true;
 	return AddToPendingPackages(Package);
 }
 
@@ -808,8 +1101,8 @@ bool FGDKPlatformDLC::GetDownloadSize( FName DLCName, uint64& OutCurrentInstallS
 		return false;
 	}
 
-	// CachedTotalBytes is 0 before a download has started, and UINT64_MAX until the GDK resolves the package size
-	if (Package->CachedTotalBytes == 0 || Package->CachedTotalBytes == UINT64_MAX)
+	// CachedInstalledBytes is 0 before a download has started, and CachedTotalBytes is UINT64_MAX until the GDK resolves the package size
+	if (Package->CachedInstalledBytes == 0 && Package->CachedTotalBytes == UINT64_MAX)
 	{
 		return false;
 	}
@@ -845,7 +1138,7 @@ TArray<FName> FGDKPlatformDLC::GetMountedDLCNames() const
 	TArray<FName> DLCNames;
 	for (const FName& DLCName : GetAllDLCNames())
 	{
-		if (IsMounted(DLCName) && HasEntitlement(DLCName))
+		if (IsMounted(DLCName))
 		{
 			DLCNames.Add(DLCName);
 		}
@@ -1040,7 +1333,15 @@ bool FGDKPlatformDLC::Download( FName DLCName )
 	if (Package->DownloadState == EDownloadState::Downloaded)
 	{
 		PostNotification(DLCName, ENotification::Downloaded, true);
-		return true;
+		if (bAutoMountDLC)
+		{
+			Package->bAllowPurchasePrompt = true;
+			return AddToPendingPackages(Package);
+		}
+		else
+		{
+			return true;
+		}
 	}
 
 	if (Package->DownloadState == EDownloadState::Downloading)
@@ -1054,8 +1355,22 @@ bool FGDKPlatformDLC::Download( FName DLCName )
 		return false;
 	}
 
+	if (!Package->bIsPurchased)
+	{
+		Package->bAllowPurchasePrompt = true;
+		return AddToPendingPackages(Package);
+	}
+	else
+	{
+		return AsyncDownloadPackage(Package);
+	}
+}
+
+bool FGDKPlatformDLC::AsyncDownloadPackage( TSharedPtr<FPackageData> Package )
+{
 	// kick off the async download
 	HRESULT hResult = AsyncGDKTask(
+		Package->DownloadAsyncTask,
 		[this, Package]( XAsyncBlock* AsyncBlock )
 		{
 			const char* StoreIds[] = 
@@ -1065,21 +1380,28 @@ bool FGDKPlatformDLC::Download( FName DLCName )
 
 			return XStoreDownloadAndInstallPackagesAsync( CurrentStoreContext, StoreIds, 1, AsyncBlock );
 		},
-		[this, DLCName, Package]( XAsyncBlock* AsyncBlock )
+		[this, Package]( XAsyncBlock* AsyncBlock )
 		{
+			// early out if the DLC system is being destroyed
+			bool bCancel = (ProcessingState == EProcessingState::Destroying);
+			if (bCancel)
+			{
+				return;
+			}
+		
 			HRESULT hResult;
 
 			uint32 NumPackages = 0;
 			hResult = XStoreDownloadAndInstallPackagesResultCount( AsyncBlock, &NumPackages );
 			if (FAILED(hResult) || NumPackages == 0)
 			{
-				UE_LOGF(LogPlatformDLC, Error, "failed to get installing packages count for %ls : 0x%X", *DLCName.ToString(), hResult );
-				PostNotification(DLCName, ENotification::Downloaded, false);
+				UE_LOGF(LogPlatformDLC, Error, "failed to get installing packages count for %ls : 0x%X", *Package->DLCName.ToString(), hResult );
+				PostNotification(Package->DLCName, ENotification::Downloaded, false);
 				return;
 			}
 			if (NumPackages > 1) // download will still trigger XPackageRegisterPackageInstalled
 			{
-				UE_LOGF(LogPlatformDLC, Error, "expected to get 1 package being downloaded for %ls, but got %d. Installation progress will not be tracked", *DLCName.ToString(), NumPackages );
+				UE_LOGF(LogPlatformDLC, Error, "expected to get 1 package being downloaded for %ls, but got %d. Installation progress will not be tracked", *Package->DLCName.ToString(), NumPackages );
 				return;
 			}
 
@@ -1087,13 +1409,13 @@ bool FGDKPlatformDLC::Download( FName DLCName )
 			hResult = XStoreDownloadAndInstallPackagesResult( AsyncBlock, 1, &PackageIdentifier );
 			if (FAILED(hResult))
 			{
-				UE_LOGF(LogPlatformDLC, Error, "failed to get installing package identifier for %ls : 0x%X", *DLCName.ToString(), hResult );
-				PostNotification(DLCName, ENotification::Downloaded, false);
+				UE_LOGF(LogPlatformDLC, Error, "failed to get installing package identifier for %ls : 0x%X", *Package->DLCName.ToString(), hResult );
+				PostNotification(Package->DLCName, ENotification::Downloaded, false);
 				return;
 			}
 
 			// the download was successfully started. we must have a valid license for this before we can mount it
-			UE_LOGF(LogPlatformDLC, Log, "Downloading package %ls for DLC %ls", UTF8_TO_TCHAR(PackageIdentifier), *DLCName.ToString() );
+			UE_LOGF(LogPlatformDLC, Log, "Downloading package %ls for DLC %ls", UTF8_TO_TCHAR(PackageIdentifier), *Package->DLCName.ToString() );
 			{
 				FScopeLock Lock(&PackageDataLock);
 				Package->OnDownloading(PackageIdentifier);
@@ -1161,7 +1483,9 @@ bool FGDKPlatformDLC::Debug_GetPackageDescription( int PackageIndex, FString& Ou
 		DownloadState = LexToString(Package->DownloadState);
 	}
 
-	OutDescription = FString::Printf(TEXT(".......%-30s %-20s %-15s %-15s (%s)"), *Package->DLCName.ToString(), *DownloadState, *LexToString(Package->MountState), *LexToString(Package->LicenseState), *Package->PackageName );
+	FString InUserCollection = Package->bIsPurchased ? TEXT("Purchased") : TEXT("Not Purchased");
+
+	OutDescription = FString::Printf(TEXT(".......%-30s %-20s %-15s %-15s %-15s (%s)"), *Package->DLCName.ToString(), *DownloadState, *InUserCollection, *LexToString(Package->MountState), *LexToString(Package->LicenseState), *Package->PackageName );
 	return true;
 }
 #endif //UE_BUILD_SHIPPING
@@ -1186,7 +1510,7 @@ FString LexToString( FGDKPlatformDLC::ELicenseState LicenseState )
 		case FGDKPlatformDLC::ELicenseState::Unlicensed:            return TEXT("Unlicensed");
 		case FGDKPlatformDLC::ELicenseState::Licensed:              return TEXT("Licensed");
 		case FGDKPlatformDLC::ELicenseState::LicenseLost:           return TEXT("LicenseLost");
-        default:                                                    return TEXT("Invalid");
+		default:                                                    return TEXT("Invalid");
 	}
 }
 
@@ -1194,14 +1518,22 @@ FString LexToString( FGDKPlatformDLC::EProcessingState ProcessingState )
 {
 	switch(ProcessingState)
 	{
-        case FGDKPlatformDLC::EProcessingState::Idle:                     return TEXT("Idle");
-		case FGDKPlatformDLC::EProcessingState::Mount_AcquiringLicense:   return TEXT("Mounting(AcquiringLicense)");
-		case FGDKPlatformDLC::EProcessingState::Mount_MountingPackage:    return TEXT("Mounting(MountingPackage)");
-		case FGDKPlatformDLC::EProcessingState::Mount_CachingData:        return TEXT("Mounting(CachingData)");
-		case FGDKPlatformDLC::EProcessingState::Mount_MountingPlugin:     return TEXT("Mounting(MountingPlugin)");
-        case FGDKPlatformDLC::EProcessingState::Mount_Completed:          return TEXT("Mounting(Completed)");
-		case FGDKPlatformDLC::EProcessingState::Destroying:               return TEXT("Destroying");
-        default:                                                          return TEXT("Invalid");
+		case FGDKPlatformDLC::EProcessingState::Idle:                        return TEXT("Idle");
+		case FGDKPlatformDLC::EProcessingState::QueryingProducts:            return TEXT("QueryingProducts");
+		
+		case FGDKPlatformDLC::EProcessingState::Purchase_QueryingProduct:    return TEXT("Purchase(QueryingProduct)");
+		case FGDKPlatformDLC::EProcessingState::Purchase_ShowingPurchaseUI:  return TEXT("Purchase(ShowingPurchaseUI)");
+		case FGDKPlatformDLC::EProcessingState::Purchase_DownloadRequested:  return TEXT("Purchase(DownloadRequested)");
+		case FGDKPlatformDLC::EProcessingState::Purchase_Completed:          return TEXT("Purchase(Completed)");
+
+		case FGDKPlatformDLC::EProcessingState::Mount_AcquiringLicense:      return TEXT("Mounting(AcquiringLicense)");
+		case FGDKPlatformDLC::EProcessingState::Mount_MountingPackage:       return TEXT("Mounting(MountingPackage)");
+		case FGDKPlatformDLC::EProcessingState::Mount_CachingData:           return TEXT("Mounting(CachingData)");
+		case FGDKPlatformDLC::EProcessingState::Mount_MountingPlugin:        return TEXT("Mounting(MountingPlugin)");
+		case FGDKPlatformDLC::EProcessingState::Mount_Completed:             return TEXT("Mounting(Completed)");
+
+		case FGDKPlatformDLC::EProcessingState::Destroying:                  return TEXT("Destroying");
+		default:                                                             return TEXT("Invalid");
 	}
 }
 
