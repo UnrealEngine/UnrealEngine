@@ -66,5 +66,5 @@ public:
 
 	/* Whether the GDK runtime will be initialized on startup or the first time is is needed. Note: Enabling the GDK OSS plugin will override this and force initialization on startup */
 	UPROPERTY(EditAnywhere, Config, Category=Features, Meta=(DisplayName="Lazy Runtime initialize"))
-	bool bLazyInitialize = false;
+	bool bLazyInitialize = true;
 };
