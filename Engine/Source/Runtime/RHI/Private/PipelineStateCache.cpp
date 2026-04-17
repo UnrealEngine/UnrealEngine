@@ -8,6 +8,7 @@ PipelineStateCache.cpp: Pipeline state cache implementation.
 #include "Async/AsyncWork.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Deque.h"
+#include "Misc/QueuedThreadPool.h"
 #include "PipelineFileCache.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/App.h"
@@ -540,6 +541,7 @@ public:
 	FPSOQueuedThreadPoolWrapper(FQueuedThreadPool* InWrappedQueuedThreadPool)
 		: FQueuedThreadPoolWrapper(InWrappedQueuedThreadPool)
 	{}
+
 protected:
 
 	virtual bool CanSchedule(EQueuedWorkPriority QueuePriority) const override
@@ -567,13 +569,14 @@ public:
 		if (PSOPrecompileCompileThreadPool.load() == nullptr)
 		{
 			FScopeLock lock(&LockCS);
+			check(!bHasShutdown);
 			if (PSOPrecompileCompileThreadPool.load() == nullptr)
 			{
 				check(UsePool());
 
-				FQueuedThreadPool* PSOPrecompileCompileThreadPoolLocal = FPSOQueuedThreadPoolWrapper::Allocate();
-				PSOPrecompileCompileThreadPoolLocal->Create(GetDesiredPoolSize(), 512 * 1024, (EThreadPriority)GPSOPrecompileThreadPoolThreadPriority, TEXT("PSOPrecompilePool"));
-				PSOPrecompileCompileThreadPool = new FPSOQueuedThreadPoolWrapper(PSOPrecompileCompileThreadPoolLocal);
+				PSOInnerThreadPool = FPSOQueuedThreadPoolWrapper::Allocate();
+				PSOInnerThreadPool->Create(GetDesiredPoolSize(), 512 * 1024, (EThreadPriority)GPSOPrecompileThreadPoolThreadPriority, TEXT("PSOPrecompilePool"));
+				PSOPrecompileCompileThreadPool = new FPSOQueuedThreadPoolWrapper(PSOInnerThreadPool);
 			}
 		}
 		return *PSOPrecompileCompileThreadPool;
@@ -581,10 +584,17 @@ public:
 
 	void ShutdownThreadPool()
 	{
+		FScopeLock Lock(&LockCS);
 		FQueuedThreadPool* LocalPool = PSOPrecompileCompileThreadPool.exchange(nullptr);
+		bHasShutdown = true;
 		if (LocalPool != nullptr)
 		{
 			delete LocalPool;
+		}
+		if (PSOInnerThreadPool != nullptr)
+		{
+			delete PSOInnerThreadPool;
+			PSOInnerThreadPool = nullptr;
 		}
 	}
 
@@ -610,6 +620,8 @@ public:
 
 private:
 	FCriticalSection LockCS;
+	FQueuedThreadPool* PSOInnerThreadPool = nullptr;
+	bool bHasShutdown = false;
 	std::atomic<FQueuedThreadPool*> PSOPrecompileCompileThreadPool {};
 };
 
