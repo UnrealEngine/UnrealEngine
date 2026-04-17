@@ -27,6 +27,7 @@ class UEdGraph;
 class UEdGraphNode;
 class UEdGraphNode_Comment;
 class UK2Node;
+class UK2Node_CreateDelegate;
 class UObject;
 struct FFrame;
 
@@ -617,6 +618,31 @@ public:
 	static FString GetNodeCategory(const UK2Node* Node);
 
 	/// end UK2Node extension/script methods
+
+	/// begin UK2Node_CreateDelegate extension/script methods
+
+	/**
+	 * Sets the selected function on a Create Event node (the dropdown value).
+	 * Use ListCompatibleFunctionsForDelegate to find valid function names.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static void SetCreateDelegateFunction(UK2Node_CreateDelegate* Node, FName FunctionName);
+
+	/**
+	 * Returns the selected function name on a Create Event node (the dropdown value).
+	 * Returns NAME_None if no function is selected.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static FName GetCreateDelegateFunction(const UK2Node_CreateDelegate* Node);
+
+	/**
+	 * Lists functions compatible with the delegate signature of a Create Event node.
+	 * Returns an empty array if the node's delegate output pin is not yet connected.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Graph Editing", meta = (ScriptMethod))
+	static TArray<FName> ListCompatibleFunctionsForDelegate(const UK2Node_CreateDelegate* Node);
+
+	/// end UK2Node_CreateDelegate extension/script methods
 
 	/// begin UK2Node_IfThenElse textension/script methods:
 
