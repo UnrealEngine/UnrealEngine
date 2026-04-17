@@ -69,7 +69,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	
 	BranchFacade.RecomputeBranchChildren();
 	
-	AddPointsToSkeleton(OutGeometryCollection);
+	AddPointsToSkeleton(OutGeometryCollection, MeshBuilderParams.SkeletonResolution);
 	ApplyNoiseToSkeleton(OutGeometryCollection, MeshBuilderParams);
 
 	PV::AttributesHelper::ComputeLengthFromRoot(OutGeometryCollection);
@@ -231,7 +231,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	OutGeometryCollection.UpdateBoundingBox();
 }
 
-void FPVMeshBuilder::AddPointsToSkeleton(FManagedArrayCollection& OutCollection)
+void FPVMeshBuilder::AddPointsToSkeleton(FManagedArrayCollection& OutCollection, int32 SkeletonResolution)
 {
 	PV::Facades::FBranchFacade BranchFacade(OutCollection);
 	PV::Facades::FPointFacade PointFacade(OutCollection);
@@ -273,7 +273,7 @@ void FPVMeshBuilder::AddPointsToSkeleton(FManagedArrayCollection& OutCollection)
 		return;
 	}
 	
-	const float DivisionUnitLength = LongestBranchLength / 50.0f;
+	const float DivisionUnitLength = LongestBranchLength / (10.0f * static_cast<float>(SkeletonResolution));
 	
 	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; BranchIndex++)
 	{

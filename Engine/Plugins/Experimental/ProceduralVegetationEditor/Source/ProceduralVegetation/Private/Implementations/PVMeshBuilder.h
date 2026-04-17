@@ -70,6 +70,12 @@ struct FPVMeshBuilderParams
 	UPROPERTY(EditAnywhere, Category="Materials" , meta = (PCG_NotOverridable))
 	FPVMaterialSettings MaterialSettings;
 
+	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Skeletal Resolution",
+		meta=(ClampMin=1, ClampMax=100, UIMin=1, UIMax=100, Tooltip=
+			"Number of segments the longest branch is divided into for skeleton interpolation.\n\nHigher values add more interpolated points for smoother branch curvature at the cost of vertex count."
+		))
+	int32 SkeletonResolution = 10;
+	
 	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Point Removal",
 		meta=(ClampMin=0.0f, ClampMax=0.1f, UIMin=0.0f, UIMax=0.1f, Tooltip=
 			"Removes small points to simplify the mesh.\n\nPoints are used to define the tree structure and used as basis for generating the mesh. This does not remove points but reduces the points considered for mesh generation. The impact is dependent on Hull, Main Trunk, Ground and Scale Retention settings."
@@ -343,7 +349,7 @@ struct FPVMeshBuilder
 	static void GenerateGeometryCollection(const FManagedArrayCollection& InSkeletonCollection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
 	                                       FGeometryCollection& OutGeometryCollection);
 
-	static void AddPointsToSkeleton(FManagedArrayCollection& OutCollection);
+	static void AddPointsToSkeleton(FManagedArrayCollection& OutCollection, int32 SkeletonResolution);
 
 	static void ApplyNoiseToSkeleton(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams);
 
