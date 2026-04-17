@@ -697,13 +697,16 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 
 #if WITH_EDITOR
 	AppCurrentDateTime = FDateTime::Now();
-	uint32 FrameNumber = World->Scene->GetFrameNumber();
-	const bool bIsTimeOnlyTick = (FrameNumber == LastTickFrameNumber);
+#endif // WITH_EDITOR
 
+	uint32 VisualFrameNumber = (World->Scene != nullptr) ? World->Scene->GetFrameNumber() : LastVisualTickFrameNumber;
+	const bool bIsVisualTimeOnlyTick = (VisualFrameNumber == LastVisualTickFrameNumber);
+
+#if UE_ENABLE_DEBUG_DRAWING
 	ILandscapeModule& LandscapeModule = FModuleManager::GetModuleChecked<ILandscapeModule>("Landscape");
 	// Check if we need to start or stop creating Collision SceneProxies. Don't do this on time-only ticks as the viewport (therefore the scenes) are not drawn in that case, which would lead to wrongly
 	//  assume that no view needed collision this frame
-	if (!bIsTimeOnlyTick)
+	if (!bIsVisualTimeOnlyTick)
 	{
 		int32 NumViewsWithShowCollision = LandscapeModule.GetLandscapeSceneViewExtension()->GetNumViewsWithShowCollision();
 		const bool bNewShowCollisions = NumViewsWithShowCollision > 0;
@@ -718,7 +721,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 			}
 		}
 	}
-#endif // WITH_EDITOR
+#endif // UE_ENABLE_DEBUG_DRAWING
 	
 	// Double check requested textures are in the right state
 	TextureStreamingManager->CheckRequestedTextures();
@@ -902,6 +905,8 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 	
 	ALandscapeProxy::DebugDrawExclusionBoxes(World);
 
+	LastVisualTickFrameNumber = VisualFrameNumber;
+
 #if WITH_EDITOR
 	if (GIsEditor && !World->IsPlayInEditor())
 	{
@@ -926,7 +931,6 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 		}
 	}
 
-	LastTickFrameNumber = FrameNumber;
 
 	UActionableMessageSubsystem* ActionableMessageSubsystem = World->GetSubsystem<UActionableMessageSubsystem>();
 	
