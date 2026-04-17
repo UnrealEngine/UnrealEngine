@@ -3,6 +3,7 @@
 #include "CaptureManagerFindTakes.h"
 
 #include "CaptureManagerFileExtensions.h"
+#include "CaptureManagerTakeMetadata.h"
 #include "HAL/FileManager.h"
 #include "Logging/LogMacros.h"
 #include "Misc/Paths.h"
@@ -14,7 +15,6 @@ namespace UE::CaptureManager::FindTakes::Private
 
 constexpr int32 MaxRecursionDepth = 64;
 
-constexpr const TCHAR* ExtCptake = TEXT("cptake");
 constexpr const TCHAR* CalibJson = TEXT("calib.json");
 
 static FString GetExtensionLower(const TCHAR* InPath)
@@ -78,7 +78,7 @@ static FCaptureManagerTakeDirectoryInfo InventoryDirectory(const FString& InDire
 				{
 					Result.CalibrationFiles.Add(FString(InFilePath));
 				}
-				else if (Ext == ExtCptake)
+				else if (Ext == FTakeMetadata::FileExtension)
 				{
 					Result.bIsTakeArchive = true;
 				}
