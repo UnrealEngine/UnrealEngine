@@ -112,6 +112,15 @@ private:
 
 	void BuildDerivedData();
 	void BuildQuantizedDerivedData(const FIoHash& CodebookHash, bool bBuildOnMiss);
+
+	/** Like GetCaptionData, but skips the DDC lookup. Use when a prior batch Get has already confirmed a miss. */
+	void BuildCaptionData(TUniqueFunction<void(FCaptionDerivedData&&, FString&&)>&& InOnDataAvailable);
+
+	/** Like GetRecordData, but skips the DDC lookup. Use when a prior batch Get has already confirmed a miss. */
+	void BuildRecordData(TUniqueFunction<void(FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>&& InOnDataAvailable);
+
+	/** Like GetQuantizedEmbeddingData, but skips the DDC lookup. Use when a prior batch Get has already confirmed a miss. */
+	void BuildQuantizedEmbeddingData(const FIoHash& CodebookHash, TUniqueFunction<void(FQuantizedEmbeddingDerivedData&&, FString&&)>&& InOnDataAvailable);
 	void BroadcastQueuedRequests(FEmbeddingDerivedData&& EmbeddingData, FCaptionDerivedData&& CaptionData, FString&& ErrorMessage);
 	void BroadcastQueuedCaptionRequest(FCaptionDerivedData&& CaptionData, FString&& ErrorMessage);
 	void BroadcastQueuedEmbeddingRequest(FEmbeddingDerivedData&& EmbeddingData, FString&& ErrorMessage);
