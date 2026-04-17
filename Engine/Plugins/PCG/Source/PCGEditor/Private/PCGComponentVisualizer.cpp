@@ -682,7 +682,7 @@ bool FPCGComponentVisualizer::VisProxyHandleClick(FEditorViewportClient* InViewp
 					SetupGizmo(GizmoManager, SourceTransform);
 				}
 
-				PCG::DeltaViewportExtension::MarkComponentDirty(MutablePCGComponent, DataContainer);
+				PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(MutablePCGComponent, DataContainer);
 
 				RefreshKeyBindings(AltDragExtension);
 
@@ -1007,7 +1007,7 @@ void FPCGComponentVisualizer::OnGizmoReleased(const FTransform& FinalTransform)
 		if (Selection->ActiveExtension->ApplyGizmoTransform(FinalTransform, *DeltaInstancedStruct, Selection->SelectedElementIndex))
 		{
 			EditTarget->bModified = true;
-			PCG::DeltaViewportExtension::MarkComponentDirty(LastPCGComponent.Get(), DataContainer);
+			PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), DataContainer);
 		}
 	}
 }
@@ -1036,7 +1036,7 @@ void FPCGComponentVisualizer::RestoreDelta(const FPCGDeltaKey& Key)
 			ResetGizmo();
 		}
 
-		PCG::DeltaViewportExtension::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
 	}
 }
 
@@ -1087,7 +1087,7 @@ void FPCGComponentVisualizer::RestoreAllDeltas()
 			}
 		}
 
-		PCG::DeltaViewportExtension::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
 	}
 }
 
@@ -1166,7 +1166,7 @@ void FPCGComponentVisualizer::RemoveAllDeltas()
 		FScopedTransaction Transaction(LOCTEXT("RemoveAllElements", "PCG Manual Edit: Remove All Elements"));
 
 		CachedDeltaContext.DataContainer->Remove(CachedDeltaContext.StorageKey);
-		PCG::DeltaViewportExtension::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
+		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), CachedDeltaContext.DataContainer);
 		CachedDeltaContext.Reset();
 	}
 
@@ -1194,7 +1194,7 @@ void FPCGComponentVisualizer::RemoveSelectedDeltas()
 		EditTarget.Reset();
 		ClearActiveSelection();
 
-		PCG::DeltaViewportExtension::MarkComponentDirty(LastPCGComponent.Get(), DataContainer);
+		PCG::DeltaViewportExtension::Helpers::MarkComponentDirty(LastPCGComponent.Get(), DataContainer);
 	}
 }
 
