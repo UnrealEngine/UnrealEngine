@@ -178,7 +178,7 @@ void UMeshProviderModifier::SetMesh(FDynamicMesh3&& InDynamicMesh, bool bEmitCha
 
 double UMeshProviderModifier::GetComplexity() const
 {
-	const FDynamicMesh3* Mesh = MeshComponent->GetMesh();
+	const FDynamicMesh3* Mesh = MeshComponent ? MeshComponent->GetMesh() : nullptr;
 
 	if (Mesh == nullptr)
 	{
