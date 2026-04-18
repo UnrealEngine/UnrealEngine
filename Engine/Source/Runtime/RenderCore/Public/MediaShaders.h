@@ -87,7 +87,7 @@ namespace MediaShaders
 
 	/**
 	 * Returns the shader-side EOTF value for a given encoding.
-	 * Accounts for runtime CVars (e.g. Media.HLG.ApplyOOTF) that remap encodings to
+	 * Accounts for runtime CVars (e.g. r.Media.HLG.ApplyOOTF) that remap encodings to
 	 * shader-only variants. Must be called on the render thread.
 	 */
 	RENDERCORE_API uint32 GetMediaShaderEOTF_RenderThread(UE::Color::EEncoding Encoding);

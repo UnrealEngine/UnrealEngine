@@ -9,7 +9,7 @@
 #include "ColorManagement/ColorSpace.h"
 
 static TAutoConsoleVariable<bool> CVarMediaHLGApplyOOTF(
-	TEXT("Media.HLG.ApplyOOTF"),
+	TEXT("r.Media.HLG.ApplyOOTF"),
 	false,
 	TEXT("When enabled, applies the HLG OOTF (scene-to-display mapping) during media texture decoding.\n")
 	TEXT("This produces display-referred output matching PQ brightness levels.\n")
