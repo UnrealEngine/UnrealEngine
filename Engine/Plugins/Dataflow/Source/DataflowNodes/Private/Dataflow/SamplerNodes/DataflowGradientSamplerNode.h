@@ -4,12 +4,13 @@
 
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
+#include "Curves/LinearColorRamp.h"
 
 #include "DataflowGradientSamplerNode.generated.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowLinearGradientFloatSampler : public FDataflowFloatSamplerBase
 {
 	GENERATED_BODY();
@@ -43,7 +44,7 @@ public:
 /**
  * Output a linear gradient sampler 
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowLinearGradientFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
@@ -64,7 +65,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowLinearGradientFromBoxFloatSampler : public FDataflowFloatSamplerBase
 {
 	GENERATED_BODY();
@@ -83,20 +84,16 @@ public:
 	FTransform Transform = FTransform::Identity;
 
 	// Axis of the box to use for the gradient
-	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = Gradient)
 	TEnumAsByte<EAxis::Type> Axis = EAxis::Z;
 
-	// Value defined at min point along the axis
-	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
-	float StartValue = 0.0;
-
-	// Value defined at max point along the axis
-	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
-	float EndValue = 1.0;
-
 	// If true generated value will be clamped beyond end and start point, otherwise, they will be extrapolated
-	UPROPERTY(EditAnywhere, Category = Gradient, meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = Gradient)
 	bool bClamp = true;
+
+	// Ramp representing the values for the gradient, since the values are float, it will read the R channel of the colors
+	UPROPERTY(EditAnywhere, Category = Gradient)
+	FLinearColorRamp ColorRamp;
 
 private:
 	void ComputePoints(FVector& StartPoint, FVector& EndPoint) const;
@@ -105,7 +102,7 @@ private:
 /**
  * Output a linear gradient sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowLinearGradientFromBoxFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
@@ -126,7 +123,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowRadialGradientFloatSampler : public FDataflowFloatSamplerBase
 {
 	GENERATED_BODY();
@@ -160,7 +157,7 @@ public:
 /**
  * Output a radial gradient sampler
  */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowRadialGradientFloatSamplerNode : public FDataflowNode
 {
 	GENERATED_BODY()
