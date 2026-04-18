@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Templates/UnrealTypeTraits.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "UObject/Class.h"
 
 #include <type_traits>
@@ -127,8 +128,7 @@ public:
 	}
 
 	/** Construct from another TSubScriptStructOf, only if types are compatible. */
-	template <typename U>
-		requires (UE::CConvertibleTo<U*, T*>)
+	template <UE::CPointerConvertibleTo<T> U>
 	UE_REWRITE TSubScriptStructOf(const TSubScriptStructOf<U>& Other)
 		: FSubScriptStructOf(Other.Get())
 	{
@@ -136,8 +136,7 @@ public:
 	}
 
 	/** Assign from another TSubScriptStructOf, only if types are compatible. */
-	template <typename U>
-		requires (UE::CConvertibleTo<U*, T*>)
+	template <UE::CPointerConvertibleTo<T> U>
 	UE_REWRITE TSubScriptStructOf& operator=(const TSubScriptStructOf<U>& From)
 	{
 		IWYU_MARKUP_IMPLICIT_CAST(U, T);

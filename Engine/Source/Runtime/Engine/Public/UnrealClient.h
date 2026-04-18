@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Concepts/PointerConvertibleTo.h"
 #include "InputKeyEventArgs.h"
 #include "ColorManagement/ColorSpace.h"
 #include "Engine/EngineBaseTypes.h"
@@ -444,8 +445,6 @@ public:
 	// Constructor.
 	ENGINE_API FViewport(const TStrongPtrVariant<FViewportClient>& Client);
 
-	ENGINE_API FViewport(const TSharedPtr<FViewportClient>& Client);
-
 	UE_DEPRECATED(5.8, "Use FViewport(TStrongPtrVariant<FViewportClient>) instead")
 	ENGINE_API FViewport(FViewportClient* const Client);
 
@@ -683,23 +682,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 **/
 	ENGINE_API virtual void SetViewportClient(const TStrongPtrVariant<FViewportClient>& InViewportClient);
 
-	UE_REWRITE void SetViewportClient(const TSharedPtr<FViewportClient>& InViewportClient)
-	{
-		SetViewportClient(TStrongPtrVariant<FViewportClient>(InViewportClient));
-	}
-
-	UE_REWRITE void SetViewportClient(TSharedPtr<FViewportClient>&& InViewportClient)
-	{
-		SetViewportClient(TStrongPtrVariant<FViewportClient>(MoveTemp(InViewportClient)));
-	}
-
 	UE_REWRITE void SetViewportClient(TYPE_OF_NULLPTR InViewportClient)
 	{
 		SetViewportClient(TStrongPtrVariant<FViewportClient>(nullptr));
 	}
 
-	template<typename ClientType>
-	requires UE::CConvertibleTo<ClientType*, FViewportClient*> && (!UE::CUObject<ClientType>)
+	template<UE::CPointerConvertibleTo<FViewportClient> ClientType>
+	requires (!UE::CUObject<ClientType>)
 	UE_DEPRECATED(5.8, "Use SetViewportClient(const TStrongPtrVariant<FViewportClient>&) instead")
 	void SetViewportClient(ClientType* InViewportClient)
 	{

@@ -38,11 +38,6 @@ FSceneViewport::FSceneViewport(const TStrongPtrVariant<FViewportClient>& InClien
 {
 }
 
-FSceneViewport::FSceneViewport(const TSharedPtr<FViewportClient>& Client, const TSharedPtr<SViewport>& Widget)
-	: FSceneViewport(Client, Client.Get(), Widget)
-{
-}
-
 FSceneViewport::FSceneViewport(FViewportClient* const InClient, const TSharedPtr<SViewport>& Widget)
 	: FSceneViewport(nullptr, InClient, Widget)
 {

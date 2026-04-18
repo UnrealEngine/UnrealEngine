@@ -1508,11 +1508,6 @@ FViewport::FViewport(const TStrongPtrVariant<FViewportClient>& Client)
 {
 }
 
-FViewport::FViewport(const TSharedPtr<FViewportClient>& Client)
-	: FViewport(Client, Client.Get())
-{
-}
-
 FViewport::FViewport(FViewportClient* const Client)
 	: FViewport(nullptr, Client)
 {
@@ -2576,11 +2571,6 @@ float FCommonViewportClient::GetDPIDerivedResolutionFraction() const
 
 FDummyViewport::FDummyViewport(const TStrongPtrVariant<FViewportClient>& InClient)
 	: FDummyViewport(InClient, InClient.Get())
-{
-}
-
-FDummyViewport::FDummyViewport(const TSharedPtr<FViewportClient>& Client)
-	: FDummyViewport(Client, Client.Get())
 {
 }
 

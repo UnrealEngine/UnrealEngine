@@ -34,8 +34,6 @@ class FSceneViewport : public FViewport, public ISlateViewport
 public:
 	ENGINE_API FSceneViewport(const TStrongPtrVariant<FViewportClient>& Client, const TSharedPtr<SViewport>& Widget);
 
-	ENGINE_API FSceneViewport(const TSharedPtr<FViewportClient>& Client, const TSharedPtr<SViewport>& Widget);
-
 	UE_DEPRECATED(5.8, "Use FSceneViewport(TStrongPtrVariant<FViewportClient>, ...) instead")
 	ENGINE_API FSceneViewport(FViewportClient* const Client, const TSharedPtr<SViewport>& Widget);
 
