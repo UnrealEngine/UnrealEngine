@@ -196,14 +196,14 @@ struct TPyObjectIterator
 		}
 
 		FPersistentThreadSafeObjectIterator& Iter = *InSelf->Iterator;
-		if (*Iter)
+		if (Iter)
 		{
 			PyObject* PyIterObj = SelfType::GetIterValue(InSelf);
 			do
 			{
 				++Iter;
 			}
-			while (*Iter && !SelfType::PassesFilter(InSelf));
+			while (Iter && !SelfType::PassesFilter(InSelf));
 			return PyIterObj;
 		}
 
