@@ -110,6 +110,7 @@ private:
 	// Currently we don't support serialization for this storage
 	TVariant<FDataflowFloatSampler, FDataflowVectorSampler> Storage;
 };
+
 template <>
 struct FDataflowConverter<FDataflowSamplerTypesStorage>
 {
@@ -152,6 +153,7 @@ struct FDataflowSamplerTypes : public FDataflowAnyType
 	UPROPERTY()
 	FDataflowSamplerTypesStorage Value;
 };
+
 namespace UE::Dataflow
 {
 	void RegisterSamplerTypes();

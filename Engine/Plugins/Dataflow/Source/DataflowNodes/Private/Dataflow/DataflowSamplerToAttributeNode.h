@@ -6,6 +6,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
 #include "Dataflow/SamplerNodes/DataflowSamplerTypes.h"
+#include "Dataflow/DataflowSelection.h"
 
 #include "DataflowSamplerToAttributeNode.generated.h"
 
@@ -13,7 +14,7 @@
 * Use a foat sampler to generate the value of an attribute
 * DEPRECATED 5.8 - use FDataflowSamplerToAttributeNode instead
 */
-USTRUCT(meta = (Deprecated = "5.8"))
+USTRUCT(meta = (Icon = "Icons.EyeDropper", Deprecated = "5.8"))
 struct FDataflowFloatSamplerToAttributeNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -48,7 +49,7 @@ private:
 /**
 * Use a float or vector sampler to generate the value of an attribute
 */
-USTRUCT()
+USTRUCT(meta = (Icon = "Icons.EyeDropper"))
 struct FDataflowSamplerToAttributeNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -80,6 +81,21 @@ private:
 	/** Vertex group to use */
 	UPROPERTY(EditAnywhere, Category = Target)
 	FScalarVertexPropertyGroup VertexGroup;
+
+	/** Select vertices to sample value on them */
+	UPROPERTY(meta = (DataflowInput))
+	FDataflowVertexSelection VertexSelection;
+
+	UPROPERTY(EditAnywhere, Category = Selection)
+	bool bUseDefaultValue = false;
+
+	/** This value gets assigned to the non-selected vertices, when the input sampler is a FloatSampler */
+	UPROPERTY(EditAnywhere, Category = Selection, meta = (EditCondition = bUseDefaultValue))
+	float DefaultValue = 0.f;
+
+	/** This value gets assigned to the non-selected vertices, when the input sampler is a VectorSampler */
+	UPROPERTY(EditAnywhere, Category = Selection, meta = (EditCondition = bUseDefaultValue))
+	FVector DefaultVectorValue = FVector::ZeroVector;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 	virtual FAttributeKey GetVertexAttributeToVisualize(UE::Dataflow::FContext& Context, const FName OutputName, const FName RenderGroup) const override;
