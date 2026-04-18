@@ -2,8 +2,9 @@
 
 #include "Graph/MovieGraphTmvEncoderNode.h"
 
-#include "Encoder/TmvMediaEncoderOptions.h"
+#include "ApvMediaTmvEncoderOptions.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
+#include "Graph/MovieGraphFilenameResolveParams.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphOCIOHelper.h"
 #include "Graph/MovieGraphPipeline.h"
@@ -16,12 +17,13 @@
 #include "SampleConverter/TmvMediaFrameMipImageBuffer.h"
 #include "SampleConverter/TmvMediaFrameMipPixelDataBuffer.h"
 #include "Styling/AppStyle.h"
+#include "Transcoder/TmvMediaContainerTranscodeMuxer.h"
+#include "Transcoder/TmvMediaFileSequenceTranscodeMuxer.h"
 #include "Transcoder/TmvMediaFrameConverter.h"
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Transcoder/TmvMediaFrameProducer.h"
 #include "Transcoder/TmvMediaTmvFrameEncoder.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
-#include "Transcoder/TmvMediaTranscodeMuxer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphTmvEncoderNode)
 
@@ -33,9 +35,9 @@ namespace UE::TmvMediaUtils::Encoder
 		{
 			return false;
 		}
-		
+
 		FImageView Mip0View = InMip0->GetImageView();	// make view before moving the pointer.
-		
+
 		InFrameMips.MipBuffers.Reset();
 		InFrameMips.MipBuffers.Add(MakeShared<FTmvMediaFrameMipPixelDataBuffer>(MoveTemp(InMip0), 0));
 
@@ -51,13 +53,13 @@ namespace UE::TmvMediaUtils::Encoder
 			{
 				int32 MipSizeX = FMath::Max(PreviousMipView.SizeX/2, 1);
 				int32 MipSizeY = FMath::Max(PreviousMipView.SizeY/2, 1);
-			
+
 				TSharedPtr<FImage> NewMip = MakeShared<FImage>(MipSizeX, MipSizeY, 1, Mip0View.Format, Mip0View.GammaSpace);
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(TmvMediaTranscode::GenerateMip);
 					FImageCore::ResizeImage(PreviousMipView, *NewMip);
 				}
-				int32 MipLevel = InFrameMips.MipBuffers.Num();			
+				int32 MipLevel = InFrameMips.MipBuffers.Num();
 				InFrameMips.MipBuffers.Add(MakeShared<FTmvMediaFrameMipImageBuffer>(NewMip, MipLevel));
 
 				PreviousMipView = *NewMip;
@@ -68,29 +70,21 @@ namespace UE::TmvMediaUtils::Encoder
 				}
 			}
 		}
-		
+
 		return true;
 	}
 }
 
 UMovieGraphTmvEncoderNode::UMovieGraphTmvEncoderNode()
 {
-	// todo: Revisit this when tmv container is supported. For now, use file sequence format.
-	FileNameFormat = TEXT("{sequence_name}.{layer_name}.{frame_number}");
+	FileNameFormat = TEXT("{sequence_name}.{layer_name}");
 }
 
 #if WITH_EDITOR
 FText UMovieGraphTmvEncoderNode::GetNodeTitle(const bool bGetDescriptive) const
 {
-	static const FText NodeNameNone = NSLOCTEXT("MovieGraphNodes", "NodeName_Tmv_None", "TMV Movie");
-	static const FText NodeNameFormat = NSLOCTEXT("MovieGraphNodes", "NodeName_Tmv_Format", "TMV Movie ({0})");
-
-	if (TmvEncoderOptions.IsValid())
-	{
-		return FText::Format(NodeNameFormat, FText::FromName(TmvEncoderOptions.Get().GetEncoderName()));
-	}
-	
-	return NodeNameNone;
+	static const FText NodeName = NSLOCTEXT("MovieGraphNodes", "NodeName_ApvTmv", "APV TMV");
+	return NodeName;
 }
 
 FText UMovieGraphTmvEncoderNode::GetMenuCategory() const
@@ -122,8 +116,38 @@ void UMovieGraphTmvEncoderNode::PostEditChangeProperty(FPropertyChangedEvent& Pr
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, TmvEncoderOptions))
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMovieGraphTmvEncoderNode, OutputFormat))
 	{
+		static const FString FrameNumberToken = TEXT("{frame_number}");
+
+		if (OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
+		{
+			// Remove {frame_number} and its preceding separator (., -, _) if present anywhere in the format.
+			const int32 TokenIndex = FileNameFormat.Find(FrameNumberToken);
+			if (TokenIndex != INDEX_NONE)
+			{
+				int32 RemoveStart = TokenIndex;
+				// Also remove a preceding separator character if present.
+				if (RemoveStart > 0)
+				{
+					const TCHAR PrecedingChar = FileNameFormat[RemoveStart - 1];
+					if (PrecedingChar == TEXT('.') || PrecedingChar == TEXT('-') || PrecedingChar == TEXT('_'))
+					{
+						RemoveStart--;
+					}
+				}
+				FileNameFormat.RemoveAt(RemoveStart, TokenIndex - RemoveStart + FrameNumberToken.Len());
+			}
+		}
+		else
+		{
+			// Append .{frame_number} if the token is not already present.
+			if (!FileNameFormat.Contains(FrameNumberToken))
+			{
+				FileNameFormat += TEXT(".{frame_number}");
+			}
+		}
+
 		OnNodeChangedDelegate.Broadcast(this);
 	}
 }
@@ -140,36 +164,95 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphTmvEncoderNode::Initi
 	const UMovieGraphTmvEncoderNode* EvaluatedNode = Cast<UMovieGraphTmvEncoderNode>(
 		InInitializationContext.EvaluatedConfig->GetSettingForBranch(GetClass(), FName(InInitializationContext.PassData->Key.RootBranchName), bIncludeCDOs, bExactMatch));
 	checkf(EvaluatedNode, TEXT("TMV Encoder node could not be found in the graph in branch [%s]."), *InInitializationContext.PassData->Key.RootBranchName.ToString());
-	
+
 	const FFrameRate SourceFrameRate = InInitializationContext.Pipeline->GetDataSourceInstance()->GetDisplayRate();
 	const FFrameRate EffectiveFrameRate = UMovieGraphBlueprintLibrary::GetEffectiveFrameRate(OutputSetting, SourceFrameRate);
 
 	TUniquePtr<FTmvCodecWriter> NewWriter = MakeUnique<FTmvCodecWriter>();
-	
+
 	FTmvMediaTranscodeJobSettings JobSettings;
 
-	// todo: probably need to rework this.
 	JobSettings.OutputPath.Path = FPaths::GetPath(InInitializationContext.FileName);
-	JobSettings.OutputBaseName = FPaths::GetBaseFilename(InInitializationContext.FileName);
-	if (!JobSettings.OutputBaseName.EndsWith(TEXT(".")))
+
+	if (EvaluatedNode->OutputFormat == ETmvMediaTranscodeOutputFormat::FileSequence)
 	{
-		JobSettings.OutputBaseName += TEXT(".");
+		// For file sequence, resolve the filename format ourselves, preserving {frame_number} as a literal token
+		// so the transcode pipeline's MakeFrameFilename can resolve it with the correct separator and placement.
+		// The MRG base class strips {frame_number} before resolution, but we need it for per-frame file naming.
+		const TMap<FString, FString> FormatOverrides = {
+			{TEXT("camera_name"), InInitializationContext.PassData->Key.CameraName},
+			{TEXT("render_pass"), InInitializationContext.PassData->Key.RendererName},
+			{TEXT("frame_number"), TEXT("{frame_number}")},
+			{TEXT("frame_number_rel"), TEXT("{frame_number}")},
+			{TEXT("frame_number_shot"), TEXT("{frame_number}")},
+			{TEXT("frame_number_shot_rel"), TEXT("{frame_number}")},
+		};
+
+		FMovieGraphFilenameResolveParams ResolveParams = FMovieGraphFilenameResolveParams::MakeResolveParams(
+			InInitializationContext.PassData->Key, InInitializationContext.Pipeline,
+			InInitializationContext.EvaluatedConfig, *InInitializationContext.TraversalContext, FormatOverrides);
+		ResolveParams.FileNameOverride = EvaluatedNode->FileNameFormat;
+
+		FMovieGraphResolveArgs ResolveArgs;
+		JobSettings.OutputBaseName = UMovieGraphBlueprintLibrary::ResolveFormatArguments(EvaluatedNode->FileNameFormat, ResolveParams, ResolveArgs);
 	}
+	else
+	{
+		JobSettings.OutputBaseName = FPaths::GetBaseFilename(InInitializationContext.FileName);
+	}
+
 	JobSettings.ZeroPadFrameNumbers = OutputSetting->ZeroPadFrameNumbers;
 	JobSettings.FrameRate = EffectiveFrameRate;
 	JobSettings.bEnableMipMapping = true;
+	JobSettings.OutputFormat = EvaluatedNode->OutputFormat;
+
+	if (EvaluatedNode->OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
+	{
+		JobSettings.Muxer.Name = TEXT("Tmv");
+	}
+
+	// Construct APV encoder options from the flat node properties.
+	TInstancedStruct<FTmvMediaEncoderOptions> ApvOptions;
+	ApvOptions.InitializeAs<FApvMediaTmvEncoderOptions>();
+	FApvMediaTmvEncoderOptions& Options = ApvOptions.GetMutable<FApvMediaTmvEncoderOptions>();
+	Options.TileSize = EvaluatedNode->TileSize;
+	Options.Profile = EvaluatedNode->Profile;
+	Options.Band = EvaluatedNode->Band;
+	Options.Preset = EvaluatedNode->Preset;
+	Options.NumThreads = EvaluatedNode->NumThreads;
+	Options.bEnableColorManagement = EvaluatedNode->bEnableColorManagement;
+	Options.DestinationColorSpace = EvaluatedNode->DestinationColorSpace;
+	Options.DestinationEncoding = EvaluatedNode->DestinationEncoding;
+	Options.YuvMatrix = EvaluatedNode->YuvMatrix;
+	Options.YuvMatrixRange = EvaluatedNode->YuvMatrixRange;
 
 	NewWriter->TranscodeJob.Reset(NewObject<UTmvMediaTranscodeJob>(GetTransientPackage(), NAME_None));
 	NewWriter->TranscodeJob->Settings = JobSettings;
-	NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaFrameProducer>(NewWriter->TranscodeJob.Get(), NAME_None)); // Use a dummy frame producer.
+	UTmvMediaFrameProducer* FrameProducer = NewObject<UTmvMediaFrameProducer>(NewWriter->TranscodeJob.Get(), NAME_None);
+	{
+		// Set the frame rate on the dummy frame producer so the container muxer gets the correct timescale.
+		FTmvMediaFrameProducerTrackInfo TrackInfo;
+		TrackInfo.FrameRate = EffectiveFrameRate;
+		FrameProducer->SetVideoTrackInfo(TrackInfo);
+	}
+	NewWriter->TranscodeJob->AddStage(FrameProducer);
 	NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaFrameConverter>(NewWriter->TranscodeJob.Get(), NAME_None));
 	NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaTmvFrameEncoder>(NewWriter->TranscodeJob.Get(), NAME_None));
-	NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaTranscodeMuxer>(NewWriter->TranscodeJob.Get(), NAME_None));
-	NewWriter->TranscodeJob->GetStage<UTmvMediaFrameEncoder>()->SetEncoderOptions(EvaluatedNode->TmvEncoderOptions);
+
+	if (EvaluatedNode->OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
+	{
+		NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaContainerTranscodeMuxer>(NewWriter->TranscodeJob.Get(), NAME_None));
+	}
+	else
+	{
+		NewWriter->TranscodeJob->AddStage(NewObject<UTmvMediaFileSequenceTranscodeMuxer>(NewWriter->TranscodeJob.Get(), NAME_None));
+	}
+
+	NewWriter->TranscodeJob->GetStage<UTmvMediaFrameEncoder>()->SetEncoderOptions(ApvOptions);
 	NewWriter->TranscodeJob->Start(FApp::GetCurrentTime());
 
 	CachedPipeline = InInitializationContext.Pipeline;
-	
+
 	return NewWriter;
 }
 
@@ -195,9 +278,9 @@ void UMovieGraphTmvEncoderNode::WriteFrame_EncodeThread(MovieRenderGraph::IVideo
 	bIncludeCDOs = true;
 	const UMovieGraphGlobalOutputSettingNode* OutputSettingNode =
 		InEvaluatedConfig->GetSettingForBranch<UMovieGraphGlobalOutputSettingNode>(GlobalsPinName, bIncludeCDOs, bExactMatch);
-	
+
 	const UE::MovieGraph::FMovieGraphSampleState* GraphPayload = InPixelData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
-	
+
 	TArray<FPixelPreProcessor> PixelPreProcessors;
 
 	// Run OCIO before quantizing. For highest accuracy, OCIO should run on the non-quantized pixel data.
@@ -239,12 +322,13 @@ void UMovieGraphTmvEncoderNode::WriteFrame_EncodeThread(MovieRenderGraph::IVideo
 		// PreProcessors are assumed to be valid.
 		PreProcessor(PixelData);
 	}
-	
+
 	if (UTmvMediaFrameConverter* FrameConverter = CodecWriter->TranscodeJob->GetStage<UTmvMediaFrameConverter>())
 	{
 		TUniquePtr<FTmvMediaFrameMips> FrameMips = MakeUnique<FTmvMediaFrameMips>();
 
 		FrameMips->TimeInfo.FrameIndex = 0;
+		
 		if (const UE::MovieGraph::FMovieGraphSampleState* Payload = InPixelData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>())
 		{
 			FrameMips->TimeInfo.FrameIndex = Payload->TraversalContext.Time.RootFrameNumber.Value;
@@ -252,6 +336,7 @@ void UMovieGraphTmvEncoderNode::WriteFrame_EncodeThread(MovieRenderGraph::IVideo
 
 		FrameMips->TimeInfo.FrameDuration = FTimespan::FromSeconds(CodecWriter->TranscodeJob->Settings.FrameRate.AsInterval());
 		FrameMips->TimeInfo.FrameTime = FrameMips->TimeInfo.FrameDuration * FrameMips->TimeInfo.FrameIndex;
+		FrameMips->TimeInfo.FrameIndexNoOffset = FrameMips->TimeInfo.FrameIndex;
 		UE::TmvMediaUtils::Encoder::InitFrameMips(*FrameMips, MoveTemp(QuantizedPixelData), CodecWriter->TranscodeJob->Settings.bEnableMipMapping);
 		FrameConverter->ReceiveMips(CodecWriter->TranscodeJob.Get(), MoveTemp(FrameMips));
 	}
@@ -278,13 +363,11 @@ void UMovieGraphTmvEncoderNode::Finalize_EncodeThread(MovieRenderGraph::IVideoCo
 
 const TCHAR* UMovieGraphTmvEncoderNode::GetFilenameExtension() const
 {
-	if (TmvEncoderOptions.IsValid())
+	if (OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
 	{
-		FileExtension = TmvEncoderOptions.Get().GetFileSequenceExtension();
-		return *FileExtension;
+		return TEXT("tmv");
 	}
-
-	return TEXT("tmv");
+	return TEXT("apv1");
 }
 
 bool UMovieGraphTmvEncoderNode::IsAudioSupported() const
@@ -310,16 +393,7 @@ void UMovieGraphTmvEncoderNode::InjectNodesPostEvaluation(const FName& InBranchN
 		BurnInNode->bOverride_LayerNameFormat = true;
 		BurnInNode->bOverride_BurnInClass = true;
 		BurnInNode->bOverride_bCompositeOntoFinalImage = true;
-		
-		if (TmvEncoderOptions.IsValid())
-		{
-			BurnInNode->OutputName = FString::Printf(TEXT("TMV(%s)"), *TmvEncoderOptions.Get().GetEncoderName().ToString());
-		}
-		else
-		{
-			BurnInNode->OutputName = TEXT("TMV");
-		}
-
+		BurnInNode->OutputName = TEXT("TMV");
 		BurnInNode->FileNameFormat = BurnInFileNameFormat;
 		BurnInNode->OutputRestriction = FSoftClassPath(GetClass());
 		BurnInNode->LayerNameFormat = TEXT("");	// Unused

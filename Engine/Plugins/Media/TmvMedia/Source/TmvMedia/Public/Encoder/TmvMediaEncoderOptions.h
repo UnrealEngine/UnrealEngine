@@ -20,7 +20,7 @@ enum class ETmvMediaEncoderEncoding : uint8
 	/** sRGB encoding */
 	sRGB = 2,
 	/** ST2084/PQ encoding */
-	ST2084 = 3,
+	ST2084 = 3 UMETA(DisplayName="PQ (ST2084)"),
 	/** SLog3 encoding */
 	SLog3 = 12,
 	/** Hybrid Log Gamma encoding - Rec. ITU-R BT.2100-3 */

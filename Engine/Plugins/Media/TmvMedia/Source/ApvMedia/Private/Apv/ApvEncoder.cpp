@@ -106,7 +106,7 @@ namespace UE::ApvMedia
 		PrimaryFrameParams.tile_w = Align(InOptions.TileSize.X, OAPV_MB_W);
 		PrimaryFrameParams.tile_h = Align(InOptions.TileSize.Y, OAPV_MB_H);
 		PrimaryFrameParams.profile_idc = GetProfileIdc(InOptions.Profile);
-		PrimaryFrameParams.band_idc = FMath::Clamp(InOptions.Band, 0, 3);
+		PrimaryFrameParams.band_idc = FMath::Clamp(static_cast<std::underlying_type_t<EApvMediaBand>>(InOptions.Band), 0, 3);
 		PrimaryFrameParams.preset = GetPreset(InOptions.Preset);
 
 		// Note: frame rate is not stored by OpenApv frame header.
