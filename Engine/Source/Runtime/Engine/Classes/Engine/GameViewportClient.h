@@ -183,13 +183,11 @@ public:
 	ENGINE_API virtual TOptional<bool> QueryShowFocus(const EFocusCause InFocusCause) const override;
 	ENGINE_API virtual void LostFocus(FViewport* Viewport) override;
 	ENGINE_API virtual void ReceivedFocus(FViewport* Viewport) override;
-	ENGINE_API virtual bool IsFocused(FViewport* Viewport) override;
 	ENGINE_API virtual void Activated(FViewport* InViewport, const FWindowActivateEvent& InActivateEvent) override;
 	ENGINE_API virtual void Deactivated(FViewport* InViewport, const FWindowActivateEvent& InActivateEvent) override;
 	ENGINE_API virtual bool IsInPermanentCapture() override;
 	ENGINE_API virtual bool WindowCloseRequested() override;
 	ENGINE_API virtual void CloseRequested(FViewport* Viewport) override;
-	virtual bool RequiresHitProxyStorage() override { return 0; }
 	ENGINE_API virtual bool IsOrtho() const override;
 	ENGINE_API virtual void MouseEnter(FViewport* Viewport, int32 x, int32 y) override;
 	ENGINE_API virtual void MouseLeave(FViewport* Viewport) override;
@@ -645,9 +643,6 @@ public:
 	 * @return @true if this viewport is currently being used for simulate in editors
 	 */
 	ENGINE_API bool IsSimulateInEditorViewport() const;
-
-	/** FViewport interface */
-	virtual bool ShouldDPIScaleSceneCanvas() const override { return false; }
 
 	ENGINE_API bool GetUseMouseForTouch() const;
 

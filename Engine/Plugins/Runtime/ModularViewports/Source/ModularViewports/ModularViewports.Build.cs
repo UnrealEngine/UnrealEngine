@@ -8,11 +8,13 @@ namespace UnrealBuildTool.Rules
 		{
 			PublicDependencyModuleNames.AddRange([
 				"Core",
+				"Engine",
 			]);
 
 			PrivateDependencyModuleNames.AddRange([
+				"ApplicationCore",
 				"CoreUObject",
-				"Engine",
+				"InputCore",
 				"RenderCore",
 				"Renderer",
 				"RHI",
