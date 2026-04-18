@@ -20,6 +20,12 @@ namespace UnrealBuildTool.Rules
 					"TmvMedia",
 				}
 			);
+
+			// Todo: other platforms
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				PrivateDependencyModuleNames.Add("ApvMedia");
+			}
 		}
 	}
 }

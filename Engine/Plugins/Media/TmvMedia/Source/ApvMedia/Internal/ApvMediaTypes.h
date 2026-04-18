@@ -2,11 +2,7 @@
 
 #pragma once
 
-#include "ApvMediaTmvEncoderFactory.h"
-#include "Encoder/TmvMediaEncoderOptions.h"
-#include "Misc/FrameRate.h"
-
-#include "ApvMediaTmvEncoderOptions.generated.h"
+#include "ApvMediaTypes.generated.h"
 
 /**
  * List of color/chroma image buffer formats used by OpenApv.
@@ -23,7 +19,7 @@ enum class EApvMediaChromaFormat : uint8
 	/** 4 components YUV 444 + alpha */
 	YCbCrA4444 = 4,
 	/** 3 components YUV 422 with UV in the same memory plane. */
-	YCbCr422_P2 = 5	
+	YCbCr422_P2 = 5
 };
 
 /** Optimization level control presets */
@@ -64,14 +60,30 @@ enum class EApvMediaBitDepth : uint8
 	BitDepth_12 = 12,
 };
 
-/** 
+/**
+ * 	 Determines the max coded data rate (higher band leads to higher bit rate).
+ */
+UENUM()
+enum class EApvMediaBand : uint8
+{
+	/** Lowest coded bit rate */
+	Band0 = 0 UMETA(DisplayName = "0"),
+	/** Low coded bit rate (~150% of lowest) */
+	Band1 = 1 UMETA(DisplayName = "1"),
+	/** Medium coded bit rate (~200% of lowest) */
+	Band2 = 2 UMETA(DisplayName = "2"),
+	/** Highest coded bit rate (~300% of lowest) */
+	Band3 = 3 UMETA(DisplayName = "3"),
+};
+
+/**
  * Color transfer functions defined in OpenApv.
- * Reference: Rec H.273 https://www.itu.int/rec/T-REC-H.273 
+ * Reference: Rec H.273 https://www.itu.int/rec/T-REC-H.273
  */
 UENUM()
 enum class EApvMediaColorTransfer : uint8
 {
-	Reserved0 = 0 UMETA(Hidden), 
+	Reserved0 = 0 UMETA(Hidden),
 	Bt709 = 1,
 	Unspecified = 2,
 	Reserved3 = 3 UMETA(Hidden),
@@ -94,7 +106,7 @@ enum class EApvMediaColorTransfer : uint8
 
 /**
  * Color primaries defined in OpenApv.
- * Reference: Rec H.273 https://www.itu.int/rec/T-REC-H.273  
+ * Reference: Rec H.273 https://www.itu.int/rec/T-REC-H.273
  */
 UENUM()
 enum class EApvMediaColorSpace : uint8
@@ -114,9 +126,9 @@ enum class EApvMediaColorSpace : uint8
 	Smpte432 = 12,
 };
 
-/** 
+/**
  * YUV color matrices defined in OpenApv.
- * Reference: Rec H.273 https://www.itu.int/rec/T-REC-H.273 
+ * Reference: Rec H.273 https://www.itu.int/rec/T-REC-H.273
  */
 UENUM()
 enum class EApvMediaColorMatrix : uint8
@@ -138,10 +150,10 @@ enum class EApvMediaColorMatrix : uint8
 	Ictcp = 14,
 };
 
-/** 
+/**
  * YUV color matrix ranges defined in OpenApv.
  * Specifies the scaling and offset applied in association with the YUV matrix coefficients.
- * Reference: Rec H.273 https://www.itu.int/rec/T-REC-H.273 
+ * Reference: Rec H.273 https://www.itu.int/rec/T-REC-H.273
  */
 UENUM()
 enum class EApvMediaColorMatrixRange : uint8
@@ -269,74 +281,3 @@ namespace UE::ApvMedia
 		return 1;
 	}
 }
-
-/**
- * OpenApv Tmv Encoder options.
- */
-USTRUCT(DisplayName = "OpenApv Tmv Encoder Options")
-struct FApvMediaTmvEncoderOptions : public FTmvMediaEncoderOptions
-{
-	GENERATED_BODY()
-
-	FApvMediaTmvEncoderOptions()
-	{
-		// Select commonly used color settings by default.
-		bEnableColorManagement = true;
-		DestinationColorSpace = ETextureColorSpace::TCS_sRGB;
-		DestinationEncoding = ETmvMediaEncoderEncoding::sRGB;
-		YuvMatrix = ETmvMediaEncoderColorMatrix::Rec709;
-		YuvMatrixRange = ETmvMediaEncoderColorMatrixRange::Limited;
-	}
-	
-	virtual ~FApvMediaTmvEncoderOptions() override = default;
-
-	//~ Begin FTmvMediaEncoderOptions
-	virtual FName GetEncoderName() const override { return FApvMediaTmvEncoderFactory::EncoderName;}
-	virtual FString GetFileSequenceExtension() const override { return TEXT("apv1"); }
-	virtual uint32 GetCodecFourCC() const override;
-	//~ End FTmvMediaEncoderOptions
-
-	/** Get currently configured color/chromat format. */
-	EApvMediaChromaFormat GetChromaFormat() const
-	{
-		return  UE::ApvMedia::GetChromaFormat(Profile);
-	}
-
-	/** Get currently configured bit depth */
-	int8 GetBitDepth() const
-	{
-		return  UE::ApvMedia::GetBitDepth(Profile);
-	}
-	
-	/** Dimensions of a tile in pixels. */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0.0"))
-	FIntPoint TileSize = FIntPoint(256, 256);
-	
-	/**
-	 * Specify the color/chroma profile, includes bitdepth.
-	 * Input video will be converted to the given profile.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Settings")
-	EApvMediaProfile Profile = EApvMediaProfile::YCbCr422_10;
-
-	/**
-	 * Coded data rate band Setting.
-	 * If the bitrate is not specified otherwise, this determines the max coded data rate (higher band leads to higher bit rate).
-	 */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", ClampMax = "3", UIMin = "0", UIMax = "3"))
-	int Band = 2;
-
-	// todo: bitrate/quality specification: low, standard, high, ultra. (Family parameter)
-
-	/**
-	 * Specify the encoding optimization level. 
-	 */
-	UPROPERTY(EditAnywhere, Category = "Settings")
-	EApvMediaPreset Preset = EApvMediaPreset::Medium;
-	
-	/**
-	 * Number of worker thread to encode tiles (0 = automatically use the available number of cores).
-	 */
-	UPROPERTY(EditAnywhere, Category = "Advanced", meta = (ClampMin = "0.0"))
-	int32 NumThreads = 0;
-};
