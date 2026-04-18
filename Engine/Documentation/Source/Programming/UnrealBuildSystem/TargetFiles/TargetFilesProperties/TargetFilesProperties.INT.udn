@@ -312,6 +312,8 @@ $ bUseDebugLiveCodingConsole (Boolean): Whether to enable support for live codin
 
 $ bWithFixedTimeStepSupport (Boolean): Whether to enable the support for FixedTimeStep in the engine
 
+$ bWithExtendedTLS (Boolean): Whether to enable support for the extended tls system
+
 $ bUseLoggingInShipping (Boolean): Whether to turn on logging for test/shipping builds.
 
 $ bUseConsoleInShipping (Boolean): Whether to turn on console for shipping builds.

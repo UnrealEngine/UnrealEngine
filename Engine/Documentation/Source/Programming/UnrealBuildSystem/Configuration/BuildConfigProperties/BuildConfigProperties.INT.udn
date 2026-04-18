@@ -107,6 +107,8 @@ $ bWithLiveCoding : Whether to enable support for live coding
 
 $ bUseDebugLiveCodingConsole : Whether to enable support for live coding
 
+$ bWithExtendedTLS : Whether to enable support for the extended tls system
+
 $ bUseSparseSetStrictMode : If enabled sparse set will have additional runtime checks against usage that conflicts with compact sets. This can be used to catch
 
 $ bUseCompactSetAsDefault : By default TSparseSet is used as the underlying TSet container. Use this flag to change that to use TCompactSet instead.
@@ -284,10 +286,6 @@ $ TempDirectory : If set TMP\TEMP will be overidden to this directory, each proc
 $ bDeleteTempDirectory : If set the application temp directory will be deleted on exit, only when running with a single instance mutex.
 
 $ bUseIpv6 : Whether telemetry/horde should use ipv6 or not. If network does not support ipv6 then using ipv6 can cause multi-second stalls
-
-$ BaseLogFileName : Specifies the file to use for logging.
-
-$ IWYUBaseLogFileName : Specifies the file to use for logging.
 
 $ bStripSymbols : Whether to strip symbols or not (implied by Shipping config).
 
