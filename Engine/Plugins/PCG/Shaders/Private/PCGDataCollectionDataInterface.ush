@@ -25,6 +25,13 @@ RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 // Multiplier that can be configured on output pins.
 uint {DataInterfaceName}_ElementCountMultiplier;
 
+// Union of EPCGPointNativeProperties bits across ALL output data items. Non-zero bit = that property is N-slot (fully allocated)
+// in at least one data item. Set from C++ at dispatch time; cheaper to read than querying the buffer header per-thread.
+// Consequence for multi-data: if a property is N-slot in any data item, the preamble does per-element copies for ALL data
+// items, including those where the property is CVR - those writes are redundant but harmless (all hit slot 0 via bAllocated clamping).
+// todo_pcg: could be moved into the per-data GPU buffer header, making it truly per-data and eliminating redundant preamble copies.
+uint {DataInterfaceName}_AllocatedNativePropertiesMask;
+
 StructuredBuffer<int> {DataInterfaceName}_GraphToBufferAttributeId;
 
 int {DataInterfaceName}_FirstRemappedAttributeId;
@@ -51,6 +58,14 @@ struct FPCGAttributeHeader_{DataInterfaceName}
 uint GetElementCountMultiplier_{DataInterfaceName}()
 {
 	return {DataInterfaceName}_ElementCountMultiplier;
+}
+
+// Returns the union of EPCGPointNativeProperties bits across all output data items. Non-zero bit = that property is N-slot
+// (fully allocated) in at least one data item. Used in the processor preamble to branch between CVR (write at element 0)
+// and N-slot (write per-element) copies. See comment on the uniform above for multi-data implications.
+uint GetAllocatedNativePropertiesMask_{DataInterfaceName}()
+{
+	return {DataInterfaceName}_AllocatedNativePropertiesMask;
 }
 
 // #################### HEADER READERS ##########################
@@ -708,19 +723,9 @@ void RemovePoint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 	SetDensity_{DataInterfaceName}(InDataIndex, InElementIndex, PCG_INVALID_DENSITY);
 }
 
-// Initialize a single point with default values.
-void InitializePoint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+// Zero-initialize all metadata (user-defined) attributes for a single element.
+void InitializeMetadata_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 {
-	SetPosition_{DataInterfaceName}(InDataIndex, InElementIndex, 0.0f);
-	SetRotation_{DataInterfaceName}(InDataIndex, InElementIndex, float4(0.0f, 0.0f, 0.0f, 1.0f));
-	SetScale_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
-	SetBoundsMin_{DataInterfaceName}(InDataIndex, InElementIndex, -50.0f);
-	SetBoundsMax_{DataInterfaceName}(InDataIndex, InElementIndex, 50.0f);
-	SetColor_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
-	SetDensity_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
-	SetSeed_{DataInterfaceName}(InDataIndex, InElementIndex, 42);
-	SetSteepness_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
-	
 	int NumAttributesRemaining = (int)GetDataNumAttributesInternal_{DataInterfaceName}(InDataIndex);
 
 	for (int AttributeId = PCG_NUM_RESERVED_ATTRS; AttributeId < PCG_MAX_NUM_ATTRS; ++AttributeId)
@@ -748,4 +753,19 @@ void InitializePoint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
 			break;
 		}
 	}
+}
+
+// Initialize a single point with default values (native properties + metadata attributes).
+void InitializePoint_{DataInterfaceName}(uint InDataIndex, uint InElementIndex)
+{
+	SetPosition_{DataInterfaceName}(InDataIndex, InElementIndex, 0.0f);
+	SetRotation_{DataInterfaceName}(InDataIndex, InElementIndex, float4(0.0f, 0.0f, 0.0f, 1.0f));
+	SetScale_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
+	SetBoundsMin_{DataInterfaceName}(InDataIndex, InElementIndex, -50.0f);
+	SetBoundsMax_{DataInterfaceName}(InDataIndex, InElementIndex, 50.0f);
+	SetColor_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
+	SetDensity_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
+	SetSeed_{DataInterfaceName}(InDataIndex, InElementIndex, 42);
+	SetSteepness_{DataInterfaceName}(InDataIndex, InElementIndex, 1.0f);
+	InitializeMetadata_{DataInterfaceName}(InDataIndex, InElementIndex);
 }

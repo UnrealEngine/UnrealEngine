@@ -190,7 +190,7 @@ bool FPCGCustomHLSLInferredAttributeTypesTest::RunTest(const FString& Parameters
     // No CreatedKernelAttributeKeys — all attributes are inferred from the HLSL Set calls.
     UPCGCustomHLSLSettings* HLSLSettings = nullptr;
     UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
-    HLSLSettings->KernelType = EPCGKernelType::PointProcessor;
+    HLSLSettings->SetKernelType(EPCGKernelType::PointProcessor);
     HLSLSettings->SetSourceText(
         TEXT("Out_SetBool(Out_DataIndex, ElementIndex, 'AttrBool', true);\n")
         TEXT("Out_SetInt(Out_DataIndex, ElementIndex, 'AttrInt', 7);\n")

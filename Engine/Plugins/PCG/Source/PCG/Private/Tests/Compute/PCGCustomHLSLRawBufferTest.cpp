@@ -16,7 +16,7 @@ namespace PCGCustomHLSLRawBufferTestHelpers
 	/** Configure a CustomHLSL node as a Custom kernel with a single raw buffer output pin and fixed element count. */
 	void SetupRawBufferOutputNode(UPCGCustomHLSLSettings* Settings, int32 NumElements)
 	{
-		Settings->KernelType = EPCGKernelType::Custom;
+		Settings->SetKernelType(EPCGKernelType::Custom);
 		Settings->DispatchThreadCount = EPCGDispatchThreadCount::Fixed;
 		Settings->FixedThreadCount = NumElements;
 		Settings->InputPins.Empty();
@@ -181,7 +181,7 @@ bool FPCGCustomHLSLRawBufferChainTest::RunTest(const FString& Parameters)
 	// Node B: read from raw buffer input, double the value, write to raw buffer output.
 	UPCGCustomHLSLSettings* SettingsB = nullptr;
 	UPCGNode* NodeB = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(SettingsB);
-	SettingsB->KernelType = EPCGKernelType::Custom;
+	SettingsB->SetKernelType(EPCGKernelType::Custom);
 	SettingsB->DispatchThreadCount = EPCGDispatchThreadCount::Fixed;
 	SettingsB->FixedThreadCount = NumElements;
 

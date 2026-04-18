@@ -1228,7 +1228,7 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 				}
 			}
 
-			Properties.bShowPropertiesGPU = !IsTextureKernel();
+			Properties.bShowPropertiesGPU = true;
 		}
 
 		// Enforce single data on pin types that don't support a dynamic number of data.
@@ -1276,6 +1276,9 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		// Static initialization to zero is allowed for pins that the kernel is not controlling, and is not currently implemented for textures.
 		Properties.PropertiesGPU.bShowInitializeToZeroSetting = !bInitModeDrivenByKernel
 			&& (!!(Properties.AllowedTypes & EPCGDataType::Point) || !!(Properties.AllowedTypes & EPCGDataType::Param));
+
+		// Auto-initialize output from input is only relevant for the primary output pin of processors and generators.
+		Properties.PropertiesGPU.bShowAutoInitializeOutput = bInitModeDrivenByKernel;
 
 		// Show the legacy "Attributes to Create" array only when the user has explicitly opted in.
 		Properties.PropertiesGPU.bShowCreatedAttributesSettings = bPerPinAttributeCreationSettings;
