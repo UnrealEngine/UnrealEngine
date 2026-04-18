@@ -135,7 +135,7 @@ static void StepParticleTarget(
 	// Lerp + normalize is a good approximation of Slerp for the small inter-substep angles
 	const FSimVector InterpDir =
 		FMath::Lerp(InPrevTargetDirectionFromParent, InTargetDirectionFromParent, InStepAlpha);
-	const float InterpLen = InterpDir.Size();
+	const FSimScalar InterpLen = InterpDir.Size();
 	ParticleTarget.TargetDirectionFromParent =
 		(InterpLen > KINDA_SMALL_NUMBER) ? InterpDir * (1.0f / InterpLen) : FSimVector::ZeroVector;
 	ParticleTarget.Lambda = FSimVector::ZeroVector;
@@ -183,7 +183,7 @@ static void SolveTargetConstraint(
 	if (Alpha > KINDA_SMALL_NUMBER && ParentParticlePtr)
 	{
 		const FSimVector Delta = Particle.Position - ParentParticlePtr->Position;
-		const float DeltaLen = Delta.Size();
+		const FSimScalar DeltaLen = Delta.Size();
 		if (DeltaLen > KINDA_SMALL_NUMBER
 			&& !ParticleTarget.TargetDirectionFromParent.IsNearlyZero(KINDA_SMALL_NUMBER))
 		{
@@ -260,7 +260,7 @@ static void SolveTargetAngleConstraint(
 	}
 
 	const FSimVector Delta = Particle.Position - ParentParticlePtr->Position;
-	const float DeltaLen = Delta.Size();
+	const FSimScalar DeltaLen = Delta.Size();
 	if (DeltaLen < KINDA_SMALL_NUMBER)
 	{
 		return;
@@ -269,8 +269,9 @@ static void SolveTargetAngleConstraint(
 	const FSimVector CurrentDir = Delta * (1.0f / DeltaLen);
 	const FSimVector& TargetDir = ParticleTarget.TargetDirectionFromParent;
 
-	const float CosTheta = FMath::Clamp(
-		(float)FSimVector::DotProduct(CurrentDir, TargetDir), -1.0f + KINDA_SMALL_NUMBER, 1.0f);
+	const FSimScalar CosTheta = FMath::Clamp(
+		FSimVector::DotProduct(CurrentDir, TargetDir),
+		FSimScalar(-1.0f + KINDA_SMALL_NUMBER), FSimScalar(1.0f - KINDA_SMALL_NUMBER));
 
 	// Equivalent to Theta <= AngleLimit
 	if (CosTheta >= ParticleTarget.CosAngleLimit)
@@ -280,7 +281,7 @@ static void SolveTargetAngleConstraint(
 
 	// Rotation axis to bring CurrentDir toward TargetDir
 	FSimVector Axis = FSimVector::CrossProduct(CurrentDir, TargetDir);
-	const float AxisLen = Axis.Size();
+	const FSimScalar AxisLen = Axis.Size();
 	if (AxisLen < KINDA_SMALL_NUMBER)
 	{
 		return;
@@ -294,9 +295,9 @@ static void SolveTargetAngleConstraint(
 	// We avoid trig on the excess angle via the subtraction identities:
 	//   cos(Theta - Limit) = cosTheta * cosLimit + sinTheta * sinLimit
 	//   sin(Theta - Limit) = sinTheta * cosLimit - cosTheta * sinLimit
-	const float SinTheta = FMath::Sqrt(1.0f - CosTheta * CosTheta);
-	const float CosExcess = CosTheta * ParticleTarget.CosAngleLimit + SinTheta * ParticleTarget.SinAngleLimit;
-	const float SinExcess = SinTheta * ParticleTarget.CosAngleLimit - CosTheta * ParticleTarget.SinAngleLimit;
+	const FSimScalar SinTheta = FMath::Sqrt(1.0f - CosTheta * CosTheta);
+	const FSimScalar CosExcess = CosTheta * ParticleTarget.CosAngleLimit + SinTheta * ParticleTarget.SinAngleLimit;
+	const FSimScalar SinExcess = SinTheta * ParticleTarget.CosAngleLimit - CosTheta * ParticleTarget.SinAngleLimit;
 	const FSimVector NewDelta = Delta * CosExcess + FSimVector::CrossProduct(Axis, Delta) * SinExcess;
 
 	// Scale the correction by a compliance-derived factor. When compliance is 0 (very high
@@ -337,7 +338,7 @@ static void SolveHardDistanceConstraint(
 		}
 
 		const FSimVector Delta = ChildParticle.Position - ParentParticle.Position;
-		const float DeltaLen = Delta.Size();
+		const FSimScalar DeltaLen = Delta.Size();
 		if (DeltaLen < KINDA_SMALL_NUMBER)
 		{
 			return;
@@ -349,7 +350,7 @@ static void SolveHardDistanceConstraint(
 	else
 	{
 		const FSimVector Delta = ChildParticle.Position - ParentParticle.Position;
-		FSimScalar DeltaLen = Delta.Size();
+		const FSimScalar DeltaLen = Delta.Size();
 		if (DeltaLen < KINDA_SMALL_NUMBER)
 		{
 			return;
@@ -388,14 +389,14 @@ static void SolveSoftDistanceConstraint(
 	}
 
 	const FSimVector Delta = ChildParticle.Position - ParentParticle.Position;
-	const float DeltaLen = Delta.Size();
+	const FSimScalar DeltaLen = Delta.Size();
 	if (DeltaLen < KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
 
 	const FSimVector N = Delta * (1.0f / DeltaLen);
-	const float C = DeltaLen - Constraint.TargetDistance; // constraint error
+	const FSimScalar C = DeltaLen - Constraint.TargetDistance; // constraint error
 
 	// A = alpha~ in the Mueller paper
 	const float A = Constraint.Compliance * FMath::Square(InvDeltaTime);
@@ -407,12 +408,12 @@ static void SolveSoftDistanceConstraint(
 	const FSimVector RelVelocity =
 		(ChildParticle.Position - ChildParticle.PrevPosition
 			- ParentParticle.Position + ParentParticle.PrevPosition) * InvDeltaTime;
-	const float dCdt = N.Dot(RelVelocity);
+	const FSimScalar dCdt = N.Dot(RelVelocity);
 
 	// Solve
-	const float Num = -C - A * Constraint.Lambda - G * dCdt * DeltaTime;
+	const FSimScalar Num = -C - A * Constraint.Lambda - G * dCdt * DeltaTime;
 	const float Denom = (1.0f + G) * InvMassSum + A;
-	const float DeltaLambda = Num / Denom;
+	const FSimScalar DeltaLambda = Num / Denom;
 
 	Constraint.Lambda += DeltaLambda;
 
@@ -447,8 +448,8 @@ static void SolveConeLimit(
 	// Bone directions: incoming (grandparent->parent), outgoing (parent->child)
 	const FSimVector D1 = ParentParticle.Position - GrandparentParticle.Position;
 	const FSimVector D2 = ChildParticle.Position - ParentParticle.Position;
-	const float R1 = D1.Size();
-	const float R2 = D2.Size();
+	const FSimScalar R1 = D1.Size();
+	const FSimScalar R2 = D2.Size();
 
 	if (R1 < KINDA_SMALL_NUMBER || R2 < KINDA_SMALL_NUMBER)
 	{
@@ -458,24 +459,25 @@ static void SolveConeLimit(
 	const FSimVector N1 = D1 * (1.0f / R1);
 	const FSimVector N2 = D2 * (1.0f / R2);
 
-	const float CosTheta = FMath::Clamp(
-		(float)FSimVector::DotProduct(N1, N2), -1.0f + KINDA_SMALL_NUMBER, 1.0f - KINDA_SMALL_NUMBER);
-	const float SinTheta = FMath::Sqrt(1.0f - CosTheta * CosTheta);
+	const FSimScalar CosTheta = FMath::Clamp(
+		FSimVector::DotProduct(N1, N2),
+		FSimScalar(-1.0f + KINDA_SMALL_NUMBER), FSimScalar(1.0f - KINDA_SMALL_NUMBER));
+	const FSimScalar SinTheta = FMath::Sqrt(1.0f - CosTheta * CosTheta);
 
 	if (SinTheta < KINDA_SMALL_NUMBER)
 	{
 		return; // Degenerate: nearly straight or fully folded
 	}
 
-	const float Theta = FMath::Acos(CosTheta);
-	const float C = Theta - ConeLimit.Angle;
+	const FSimScalar Theta = FMath::Acos(CosTheta);
+	const FSimScalar C = Theta - ConeLimit.Angle;
 
 	if (C <= 0.0f)
 	{
 		return; // Within the limit
 	}
 
-	const float InvSinTheta = 1.0f / SinTheta;
+	const FSimScalar InvSinTheta = 1.0f / SinTheta;
 
 	// Gradients of theta w.r.t. each particle position. These sum to zero, preserving centre
 	// of mass when corrections are applied with inverse-mass weighting.
@@ -484,7 +486,7 @@ static void SolveConeLimit(
 	const FSimVector GradP = -(GradG + GradK);
 
 	// Weighted sum of squared gradient norms
-	const float W = InvMassG * GradG.SizeSquared()
+	const FSimScalar W = InvMassG * GradG.SizeSquared()
 		+ InvMassP * GradP.SizeSquared()
 		+ InvMassK * GradK.SizeSquared();
 
@@ -503,13 +505,13 @@ static void SolveConeLimit(
 	const FSimVector VelG = (GrandparentParticle.Position - GrandparentParticle.PrevPosition) * InvDeltaTime;
 	const FSimVector VelP = (ParentParticle.Position - ParentParticle.PrevPosition) * InvDeltaTime;
 	const FSimVector VelK = (ChildParticle.Position - ChildParticle.PrevPosition) * InvDeltaTime;
-	const float dCdt = 
+	const FSimScalar dCdt =
 		FSimVector::DotProduct(GradG, VelG) + FSimVector::DotProduct(GradP, VelP) + FSimVector::DotProduct(GradK, VelK);
 
 	// Solve
-	const float Num = -C - A * ConeLimit.Lambda - G * dCdt * DeltaTime;
-	const float Denom = (1.0f + G) * W + A;
-	const float DeltaLambda = Num / Denom;
+	const FSimScalar Num = -C - A * ConeLimit.Lambda - G * dCdt * DeltaTime;
+	const FSimScalar Denom = (1.0f + G) * W + A;
+	const FSimScalar DeltaLambda = Num / Denom;
 
 	ConeLimit.Lambda += DeltaLambda;
 
@@ -637,15 +639,15 @@ static void SolveContactConstraint(
 	}
 
 	const FSimVector Delta = Particle.Position - SegmentPoint;
-	const float DeltaLenSq = Delta.SizeSquared();
+	const FSimScalar DeltaLenSq = Delta.SizeSquared();
 	if (DeltaLenSq > FMath::Square(MinDistance) || DeltaLenSq < KINDA_SMALL_NUMBER)
 	{
 		return;
 	}
 
-	const float DeltaLen = FMath::Sqrt(DeltaLenSq);
+	const FSimScalar DeltaLen = FMath::Sqrt(DeltaLenSq);
 	const FSimVector N = Delta * (1.0f / DeltaLen);
-	const float C = MinDistance - DeltaLen;
+	const FSimScalar C = MinDistance - DeltaLen;
 
 	Particle.Position += N * C;
 }
