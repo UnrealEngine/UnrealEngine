@@ -39,6 +39,11 @@ TSharedPtr<ITmvMediaEncoder, ESPMode::ThreadSafe> FApvMediaTmvEncoderFactory::Cr
 	return nullptr;
 }
 
+FName FApvMediaTmvEncoderOptions::GetEncoderName() const
+{
+	return FApvMediaTmvEncoderFactory::EncoderName;
+}
+
 uint32 FApvMediaTmvEncoderOptions::GetCodecFourCC() const
 {
 	// FOURCC 'apv1'
