@@ -9,7 +9,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Kismet/KismetSystemLibrary.h"
 
-#include "ToolsetRegistry/BlueprintLibraryToolset.h"
+#include "ToolsetRegistry/FunctionLibraryToolset.h"
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
@@ -25,7 +25,7 @@ FAgentSkillDetails UAgentSkill::GetDetails() const
 	{
 		UClass* ToolsetClass = Toolset.Get();
 		FString ToolsetName =
-			UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(ToolsetClass);
+			UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass);
 		SkillDetails.Toolsets.Add(ToolsetName);
 	}
 	return SkillDetails;

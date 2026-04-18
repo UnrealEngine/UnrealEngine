@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "GameFeaturesToolset.generated.h"
 
@@ -20,7 +20,7 @@ public:
 	/// Returns the names of all Game Feature Plugins currently known to the plugin manager.
 	/// A plugin is considered a Game Feature Plugin if it declares "GameFeatures" as a dependency.
 	/// @return A sorted list of plugin names.
-	UFUNCTION(BlueprintCallable, Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
 	static TArray<FString> ListGameFeatures();
 
 	/// Finds and loads the UGameFeatureData asset for the named Game Feature Plugin.
@@ -28,21 +28,21 @@ public:
 	/// @return The plugin's GameFeatureData asset.
 	///   Raises a script error if the plugin does not exist, is not a Game Feature Plugin,
 	///   or the data asset cannot be loaded.
-	UFUNCTION(BlueprintCallable, Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
 	static UGameFeatureData* FindGameFeatureData(const FString& PluginName);
 
 	/// Returns the plugin name associated with a GameFeatureData asset.
 	/// @param Data The GameFeatureData asset to query.
 	/// @return The plugin name string.
 	///   Raises a script error if Data is null.
-	UFUNCTION(BlueprintCallable, Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
 	static FString GetPluginName(UGameFeatureData* Data);
 
 	/// Returns all GameFeatureActions defined in a GameFeatureData asset.
 	/// @param Data The GameFeatureData asset to query.
 	/// @return The list of actions.
 	///   Raises a script error if Data is null.
-	UFUNCTION(BlueprintCallable, Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
 	static TArray<UGameFeatureAction*> GetActions(UGameFeatureData* Data);
 
 	/// Creates a new Game Feature Plugin with the given name and description.
@@ -54,7 +54,7 @@ public:
 	/// @param Description An optional description for the plugin.
 	/// @return The newly created GameFeatureData asset.
 	///   Raises a script error if the plugin already exists or any creation step fails.
-	UFUNCTION(BlueprintCallable, Category = "GameFeatures")
+	UFUNCTION(meta = (AICallable), Category = "GameFeatures")
 	static UGameFeatureData* CreateGameFeaturePlugin(
 		const FString& PluginName, const FString& Description);
 };
