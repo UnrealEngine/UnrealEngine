@@ -452,8 +452,10 @@ void Chaos::ComputeWeakConstraintsColoring(const TArray<TArray<int32>>& Indices,
 	Chaos::ComputeWeakConstraintsColoring(Indices, SecondIndices, (int32)InParticles.Size(), ConstraintsPerColor);
 }
 
-// Non-template verify helper (particles are unused in verification)
-static bool VerifyWeakConstraintsColoringByCount(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const TArray<TArray<int32>>& ConstraintsPerColor)
+// Non-template verify helper (particles are unused in verification).
+// bSeparateRanges=true when Indices and SecondIndices index into different particle ranges
+// (cross-asset), so particle 0 in each range is a different particle.
+static bool VerifyWeakConstraintsColoringByCount(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, const TArray<TArray<int32>>& ConstraintsPerColor, bool bSeparateRanges)
 {
 	TArray<bool> ConstraintIsIncluded;
 	ConstraintIsIncluded.Init(false, Indices.Num());
@@ -474,6 +476,8 @@ static bool VerifyWeakConstraintsColoringByCount(const TArray<TArray<int32>>& In
 	for (int32 ColorIndex = 0; ColorIndex < ConstraintsPerColor.Num(); ColorIndex++)
 	{
 		TSet<int32> CoveredParticles;
+		TSet<int32> CoveredSecondParticles;
+		TSet<int32>& SecondSet = bSeparateRanges ? CoveredSecondParticles : CoveredParticles;
 		for (int32 ConstraintIdx = 0; ConstraintIdx < ConstraintsPerColor[ColorIndex].Num(); ConstraintIdx++)
 		{
 			for (int32 Node : Indices[ConstraintsPerColor[ColorIndex][ConstraintIdx]])
@@ -488,11 +492,11 @@ static bool VerifyWeakConstraintsColoringByCount(const TArray<TArray<int32>>& In
 			{
 				for (int32 Node : SecondIndices[ConstraintsPerColor[ColorIndex][ConstraintIdx]])
 				{
-					if (CoveredParticles.Contains(Node))
+					if (SecondSet.Contains(Node))
 					{
 						return false;
 					}
-					CoveredParticles.Emplace(Node);
+					SecondSet.Emplace(Node);
 				}
 			}
 		}
@@ -590,7 +594,7 @@ void Chaos::ComputeWeakConstraintsColoring(const TArray<TArray<int32>>& Indices,
 		ConstraintsPerColor[ConstraintColors[ConstraintIndex]].Emplace(ConstraintIndex);
 	}
 
-	checkSlow(VerifyWeakConstraintsColoringByCount(Indices, SecondIndices, ConstraintsPerColor));
+	checkSlow(VerifyWeakConstraintsColoringByCount(Indices, SecondIndices, ConstraintsPerColor, /*bSeparateRanges =*/ false));
 }
 
 void Chaos::ComputeWeakConstraintsColoring(const TArray<TArray<int32>>& Indices, const TArray<TArray<int32>>& SecondIndices, int32 NumParticles, int32 NumSecondParticles, TArray<TArray<int32>>& ConstraintsPerColor)
@@ -685,7 +689,7 @@ void Chaos::ComputeWeakConstraintsColoring(const TArray<TArray<int32>>& Indices,
 		ConstraintsPerColor[ConstraintColors[ConstraintIndex]].Emplace(ConstraintIndex);
 	}
 
-	checkSlow(VerifyWeakConstraintsColoringByCount(Indices, SecondIndices, ConstraintsPerColor));
+	checkSlow(VerifyWeakConstraintsColoringByCount(Indices, SecondIndices, ConstraintsPerColor, /*bSeparateRanges =*/ true));
 }
 
 // ComputeNodalColoringImpl (TVec4 graph)
