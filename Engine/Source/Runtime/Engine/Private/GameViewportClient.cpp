@@ -891,11 +891,10 @@ bool UGameViewportClient::InputChar(FViewport* InViewport, int32 ControllerId, T
 		return bResult;
 	}
 
-	// route to subsystems that care
-	if (!bResult && InViewport->IsSlateViewport() && InViewport->IsPlayInEditorViewport())
+	// fall back to default behavior
+	if (!bResult)
 	{
-		// Absorb all keys so game input events are not routed to the Slate editor frame
-		bResult = true;
+		bResult = Super::InputChar(InViewport, ControllerId, Character);
 	}
 
 	return bResult;
@@ -2541,11 +2540,6 @@ void UGameViewportClient::ReceivedFocus(FViewport* InViewport)
 		GEngine->GetAudioDeviceManager()->SetActiveDevice(AudioDevice.GetDeviceID());
 		bHasAudioFocus = true;
 	}
-}
-
-bool UGameViewportClient::IsFocused(FViewport* InViewport)
-{
-	return InViewport->HasFocus() || InViewport->HasMouseCapture();
 }
 
 void UGameViewportClient::Activated(FViewport* InViewport, const FWindowActivateEvent& InActivateEvent)

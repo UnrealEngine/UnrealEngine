@@ -1,11 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Camera/CameraViewportClient.h"
+#include "ViewportFunctions.h"
 #include "CanvasTypes.h"
-#include "EngineModule.h"
-#include "LegacyScreenPercentageDriver.h"
 #include "UnrealClient.h"
-#include "Framework/Application/SlateApplication.h"
 #include "SceneView.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
@@ -16,6 +14,8 @@
 
 namespace UE::CameraViewportClient
 {
+	using namespace UE::Engine;
+
 	namespace
 	{
 		void CalculateProjectionData(const FViewport& Viewport, const UCameraComponent& Camera, FSceneViewProjectionData& OutProjectionData)
@@ -61,16 +61,7 @@ namespace UE::CameraViewportClient
 
 		TUniquePtr<FSceneViewFamilyContext> BuildViewFamily(const FViewport& Viewport, FSceneViewStateReference& ViewState, const UWorld& World, const UCameraComponent& Camera)
 		{
-			TUniquePtr<FSceneViewFamilyContext> ViewFamily = MakeUnique<FSceneViewFamilyContext>(
-				FSceneViewFamily::ConstructionValues(
-					&Viewport,
-					World.Scene,
-					ESFIM_Game
-				)
-				.SetRealtimeUpdate(true)
-				.SetRequireMobileMultiView(false)
-			);
-			EngineShowFlagOverride(ESFIM_Game, ViewFamily->ViewMode, ViewFamily->EngineShowFlags, false);
+			TUniquePtr<FSceneViewFamilyContext> ViewFamily = MakeGameplayViewFamily(Viewport, World);
 
 			FSceneViewInitOptions ViewInitOptions;
 
@@ -98,23 +89,7 @@ namespace UE::CameraViewportClient
 			View->OverridePostProcessSettings(Camera.PostProcessSettings, Camera.PostProcessBlendWeight);
 			View->EndFinalPostprocessSettings(ViewInitOptions);
 
-			ViewFamily->bIsHDR = Viewport.IsHDRViewport();
-
 			return ViewFamily;
-		}
-
-		void RenderViewFamily(TUniquePtr<FSceneViewFamilyContext>&& ViewFamily, FCanvas& Canvas)
-		{
-			if (ViewFamily->GetScreenPercentageInterface() == nullptr)
-			{
-				ViewFamily->SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(*ViewFamily, 1.0));
-			}
-			GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.Get());
-
-			if (FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender())
-			{
-				Canvas.Flush_GameThread();
-			}
 		}
 	}
 }
@@ -160,6 +135,7 @@ namespace UE
 	void FCameraViewportClient::Draw(FViewport* Viewport, FCanvas* Canvas)
 	{
 		using namespace CameraViewportClient;
+		using namespace UE::Engine;
 
 		check(Viewport);
 		check(Canvas);
@@ -179,32 +155,7 @@ namespace UE
 
 		TUniquePtr<FSceneViewFamilyContext> ViewFamily = BuildViewFamily(*Viewport, ViewState, *World, *Camera);
 		AddStreamingViewInfo(*World, *ViewFamily->Views[0]);
-		RenderViewFamily(MoveTemp(ViewFamily), *Canvas);
+		TryRenderViewFamily(*ViewFamily, *Canvas);
 	}
 
-	bool FCameraViewportClient::InputChar(FViewport* const Viewport, const int32 ControllerId, const TCHAR Character)
-	{
-		// Absorb all keys so game input events are not routed to the Slate editor frame
-		return Viewport->IsSlateViewport() && Viewport->IsPlayInEditorViewport();
-	}
-
-	bool FCameraViewportClient::IsFocused(FViewport* Viewport)
-	{
-		return Viewport->HasFocus() || Viewport->HasMouseCapture();
-	}
-
-	bool FCameraViewportClient::RequiresHitProxyStorage()
-	{
-		return false;
-	}
-
-	bool FCameraViewportClient::CaptureMouseOnLaunch()
-	{
-		return false;
-	}
-
-	bool FCameraViewportClient::ShouldDPIScaleSceneCanvas() const
-	{
-		return false;
-	}
 }
