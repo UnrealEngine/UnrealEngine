@@ -430,14 +430,6 @@ namespace UE::Mass
 	{
 		CHECK_THREAD_CONSISTENCY(bInlineExecution);
 		LOG_PROC_WORKER(TEXT("Creating FProcessorWorker (%p): bInlineExecution: %s"), this, bInlineExecution ? TEXT("true") : TEXT("false"));
-		
-		const int32 CurProcessorWorkerCount = ++OwningQueue.ProcessorWorkerCount;
-#if WITH_MASSENTITY_DEBUG
-		if (CurProcessorWorkerCount > OwningQueue.MaxUsedProcessorWorkers)
-		{
-			OwningQueue.MaxUsedProcessorWorkers = CurProcessorWorkerCount;
-		}
-#endif
 	}
 
 	FProcessorWorker::~FProcessorWorker()
@@ -449,7 +441,6 @@ namespace UE::Mass
 	void FProcessorWorker::Cleanup()
 	{
 		OwningQueue.ReturnCommandBufferToPool(CommandBuffer);
-		--OwningQueue.ProcessorWorkerCount;
 	}
 
 	FChunkWorker::FChunkWorker(FProcessingQueue& InQueue, FQueuedChunk* InChunk, bool bInUseContextCommandBuffer)
@@ -471,7 +462,6 @@ namespace UE::Mass
 		{
 			OwningQueue.ReturnCommandBufferToPool(CommandBuffer);
 		}
-		OwningQueue.ReleaseChunkWorkerSlot();
 	}
 
 	TSharedPtr<FMassCommandBuffer>& FChunkWorker::GetOrCreateCommandBuffer()
@@ -544,7 +534,7 @@ namespace UE::Mass
 				return;
 			}
 		}
-		checkf(false, TEXT("Query not found"));
+		checkf(false, TEXT("Query not found! Processor attempting to run a query it doesn't own."));
 	}
 
 	void FProcessorWorker::ExecuteProcessor()
@@ -650,34 +640,51 @@ namespace UE::Mass
 
 			TArray<FQueuedChunk>& Queue = RunningProcessor->ChunkQueue;
 			const bool bRunInline = bInlineExecution || (!RunningProcessor->ChunkQueue[0].Params.bParallelExecution);
-			
+
+			// Create listener before the dispatch loop so we don't miss completions that occur during dispatch
+			FChangeListener ChangeListener(OwningQueue.QueueChangeTracker);
+#if !UE_BUILD_SHIPPING
+			int32 StallCount = 0;
+#endif
+
 			while (!Pending.IsEmpty())
 			{
+				bool bAnyDispatched = false;
 				for (int32 PendingIndex = Pending.Num() - 1; PendingIndex >= 0; --PendingIndex)
 				{
 					int32 ChunkIndex = Pending[PendingIndex];
 					FQueuedChunk& QueuedChunk = Queue[ChunkIndex];
 
-					OwningQueue.ReserveChunkWorkerSlot();
-
 					if (OwningQueue.TryActivateChunk(QueuedChunk, DirectContentionIndex))
 					{
 						Pending.RemoveAtSwap(PendingIndex, EAllowShrinking::No);
 						QueuedChunk.State = FQueuedChunk::EState::Running;
-						// the chunk worker will release the chunk worker slot on completion
 						OwningQueue.MakeChunkWorker(&QueuedChunk, bRunInline);
+						bAnyDispatched = true;
 					}
-					else
-					{
-						// chunk has active contention, release our worker slot and move on
-						OwningQueue.ReleaseChunkWorkerSlot();
-					}
+				}
+
+				// If a full pass activated nothing, all remaining chunks contended
+				// so wait for a chunk to complete (which might free contention) before retrying
+				if (!Pending.IsEmpty() && !bAnyDispatched)
+				{
+#if !UE_BUILD_SHIPPING
+					constexpr int32 StallWarningInterval = 100;
+					UE_CLOG(++StallCount % StallWarningInterval == 0, LogMass, Warning,
+						TEXT("ProcessChunks waiting on contention for %d consecutive iterations with %d chunks still pending - possible deadlock. Proc=%p"),
+						StallCount, Pending.Num(), RunningProcessor);
+#endif
+					ChangeListener.WaitForChange();
 				}
 			}
 
-			// wait for all chunks to finish processing
-			FChangeListener RemainingChunks(ChunksRemaining);
-			RemainingChunks.WaitForValue(0);
+			// Wait on all async chunk tasks
+			for (UE::Tasks::FTask& Task : RunningProcessor->DispatchedChunkTasks)
+			{
+				Task.Wait();
+			}
+			RunningProcessor->DispatchedChunkTasks.Reset();
+
 			RunningProcessor->ChunkQueue.Reset();
 		}
 
@@ -722,27 +729,19 @@ namespace UE::Mass
 		bool ChunkQueued = true;
 		// chunk queueing is serial, but chunk completion can happen concurrently so we track completion atomically
 		++ChunksRemaining;
-		if (GlobalChunkContentionIndex != INDEX_NONE && OwningQueue.TryReserveChunkWorkerSlot())
+		if (GlobalChunkContentionIndex != INDEX_NONE)
 		{
 			// bHasGlobalChunkLock implies inline execution
-			// @todo: start processing chunks here immediately for all execution modes
-
 			if (OwningQueue.TryActivateChunk(QueuedChunk, QueuedChunk.QueryInfo->ChunkContentionIndex))
 			{
 				QueuedChunk.State = FQueuedChunk::EState::Running;
 
-				// the chunk worker will release the chunk worker slot on completion
 				// MakeChunkWorker with bInline = true will not return until the chunk is processed
 				OwningQueue.MakeChunkWorker(&QueuedChunk, true /*bInline*/);
 
 				// the chunk will be processed inline above so it's safe to remove it from the queue immediately
 				Queue.RemoveAt(Queue.Num() - 1, 1, EAllowShrinking::No);
 				ChunkQueued = false;
-			}
-			else
-			{
-				// chunk has active contention, release our worker slot and move on
-				OwningQueue.ReleaseChunkWorkerSlot();
 			}
 		}
 
