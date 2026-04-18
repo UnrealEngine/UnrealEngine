@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "MockToolsetDefinition.generated.h"
 
@@ -16,10 +16,10 @@ class UMockToolsetDefinition : public UToolsetDefinition
 
 public:
 	/** Greets a person by name */
-	UFUNCTION()
+	UFUNCTION(meta = (AICallable))
 	static FString Greet(const FString& Name);
 
 	/** Adds two numbers together */
-	UFUNCTION()
+	UFUNCTION(meta = (AICallable))
 	static int32 Add(int32 A, int32 B);
 };

@@ -12,9 +12,9 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
-#include "ToolsetRegistry/BlueprintLibraryToolset.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 #include "Mocks/MockToolsetDefinition.h"
 #endif
 
@@ -30,7 +30,6 @@ static const FString LoadToolsetToolName = TEXT("load_toolset");
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AI.ModelContextProtocol.ToolsetRegistry", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
-	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> MockToolset;
 	bool bSavedDeferredToolLoading = false;
 
 	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString(), TOptional<float> ActivityTimeout = {})
@@ -187,11 +186,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				UE::ModelContextProtocol::bDeferredToolLoading = bDeferred;
 
 				// Register mock toolset with ToolsetRegistry.
-				if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr)
-				{
-					MockToolset = MakeShared<UE::ToolsetRegistry::FBlueprintLibraryToolset>(UMockToolsetDefinition::StaticClass());
-					ToolsetRegistrySubsystem->ToolsetRegistry.RegisterToolset(MockToolset);
-				}
+				UToolsetRegistry::RegisterToolsetClass(UMockToolsetDefinition::StaticClass());
 
 				// Trigger adapter re-registration so the mock toolset's tools are available via IModelContextProtocolTool.
 				IModelContextProtocolModule::GetChecked().RefreshTools();
@@ -202,14 +197,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				// Restore deferred loading mode.
 				UE::ModelContextProtocol::bDeferredToolLoading = bSavedDeferredToolLoading;
 
-				if (MockToolset.IsValid())
-				{
-					if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr)
-					{
-						ToolsetRegistrySubsystem->ToolsetRegistry.UnregisterToolset(MockToolset);
-					}
-					MockToolset.Reset();
-				}
+				UToolsetRegistry::UnregisterToolsetClass(UMockToolsetDefinition::StaticClass());
 
 				// Re-sync MCP module tools with the restored CVar state.
 				IModelContextProtocolModule::GetChecked().RefreshTools();

@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
 
-#include "ToolsetRegistry/UToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "AgentSkill.generated.h"
 
@@ -74,16 +74,16 @@ public:
 	/**
 	 * Gets a summary of all AgentSkills in the project.
 	 * @return A dictionary where the key is the Skill path and the value is a description.
-	 */ 
-	UFUNCTION(BlueprintCallable, Category="Agent Skill")
+	 */
+	UFUNCTION(meta = (AICallable), Category="Agent Skill")
 	static TMap<FString, FString> ListSkills();
 
-	/** 
+	/**
 	 * Returns detailed information about a specific set of AgentSkills.
 	 * @param SkillPaths A list of paths to the AgentSkills to retrieve.
 	 * @return A dictionary where the key is the Skill path and the value is detailed info.
-	 */	
-	UFUNCTION(BlueprintCallable, Category = "Agent Skill")
+	 */
+	UFUNCTION(meta = (AICallable), Category = "Agent Skill")
 	static TMap<FString, FAgentSkillDetails> GetSkills(const TArray<FString>& SkillPaths);
 
 	/**
@@ -95,7 +95,7 @@ public:
 	 * @param Details Detailed information about how to use the skill.
 	 * @return The path for the created Skill class. Empty if unsuccessful.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Agent Skill")
+	UFUNCTION(meta = (AICallable), Category = "Agent Skill")
 	static FString CreateSkill(
 		const FString& FolderPath, const FString& AssetName, const FString& Description, const FAgentSkillDetails& Details);
 
@@ -107,7 +107,7 @@ public:
 	 * @param Details Detailed information about how to use the skill.
 	 * @return True if the skill was updated.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Agent Skill")
+	UFUNCTION(meta = (AICallable), Category = "Agent Skill")
 	static bool UpdateSkill(
 		const FString& SkillPath, const FString& Description, const FAgentSkillDetails& Details);
 };

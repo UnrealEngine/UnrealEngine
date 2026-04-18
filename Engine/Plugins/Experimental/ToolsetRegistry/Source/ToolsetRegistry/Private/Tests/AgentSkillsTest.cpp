@@ -20,7 +20,7 @@
 
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/AgentSkill.h"
-#include "ToolsetRegistry/BlueprintLibraryToolset.h"
+#include "ToolsetRegistry/FunctionLibraryToolset.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -45,7 +45,7 @@ void FAgentSkillSpec::Define()
 		FAgentSkillDetails Details;
 		Details.Instructions = DefaultInstructions;
 		Details.Toolsets.Add(
-			UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(
+			UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(
 				UAgentSkillToolset::StaticClass()));
 		SkillPath = UAgentSkillToolset::CreateSkill(
 			MountPoint, FString(TEXT("Test")), DefaultDescription, Details);
@@ -181,7 +181,7 @@ void FAgentSkillSpec::Define()
 			TestEqual("Details", Details->Instructions, AgentSkill->Instructions);
 			TestEqual("Details", Details->Toolsets.Num(), AgentSkill->Toolsets.Num());
 			TestEqual("Details", Details->Toolsets[0],
-				UE::ToolsetRegistry::FBlueprintLibraryToolset::GetToolsetClassName(
+				UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(
 					AgentSkill->Toolsets[0].Get()));
 		}
 	});

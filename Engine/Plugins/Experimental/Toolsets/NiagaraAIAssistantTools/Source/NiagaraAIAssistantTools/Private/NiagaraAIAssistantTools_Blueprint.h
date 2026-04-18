@@ -38,8 +38,8 @@ public:
 	 *
 	 * @return The toolset prompt string
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Prompt")
-	FString GetToolsetPrompt()const;
+	UFUNCTION(meta = (AIIgnore), Category = "Prompt")
+	FString GetToolsetPrompt() const;
 
 	/**
 	 * Creates a Blueprint actor wrapper around a Niagara System.
@@ -52,7 +52,7 @@ public:
 	 * @param ParentClass The parent Actor class for the Blueprint (e.g., AActor)
 	 * @return The newly created Blueprint actor asset
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Util")
+	UFUNCTION(meta = (AICallable), Category = "Util")
 	static UBlueprint* ConstructNiagaraBPWrapperFromSystem(const FString& NewAssetPath, UNiagaraSystem* System, UClass* ParentClass);
 
 	/**
@@ -66,7 +66,7 @@ public:
 	 * @param ParentClass The parent Actor class for the Blueprint (e.g., AActor)
 	 * @return The newly created Blueprint actor asset
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Util")
+	UFUNCTION(meta = (AICallable), Category = "Util")
 	static UBlueprint* ConstructNiagaraBPWrapperFromComponent(const FString& NewAssetPath, UNiagaraComponent* Component, UClass* ParentClass);
 
 
