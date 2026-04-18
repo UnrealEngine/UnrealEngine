@@ -188,7 +188,7 @@ struct FRigDynamicsSolverSettings
 	// origin, we will reset the pose and velocity of the entire simulation. This is to detect
 	// problems/explosions. Disabled when the value is zero.
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", Units = "Centimeters"))
-	float PositionThresholdForReset = 0;
+	float PositionThresholdForReset = 0.0f;
 
 	// If any kinematic object in the simulation exceeds this speed (typically in cm/s), we will
 	// reset the velocities of all objects in the simulation.This is to detect problems - for
