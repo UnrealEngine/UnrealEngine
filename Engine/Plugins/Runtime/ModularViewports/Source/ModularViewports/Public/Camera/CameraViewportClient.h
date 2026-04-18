@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ViewportClient.h"
+#include "GameplayViewportClient.h"
 #include "SceneView.h"
 #include "UObject/GCObject.h"
 #include "SceneTypes.h"
@@ -16,7 +16,7 @@ class FSceneViewFamilyContext;
 namespace UE
 {
 	/** A Viewport Client that renders a single UCameraComponent. */
-	class FCameraViewportClient : public FCommonViewportClient, public FGCObject
+	class FCameraViewportClient : public FGameplayViewportClient, public FGCObject
 	{
 		TWeakObjectPtr<UCameraComponent> Camera;
 		TWeakObjectPtr<UWorld> ViewStateWorld;
@@ -44,11 +44,6 @@ namespace UE
 		// FViewportClient interface
 		UE_API virtual UWorld* GetWorld() const override;
 		UE_API virtual void Draw(FViewport* Viewport, FCanvas* Canvas) override;
-		UE_API virtual bool InputChar(FViewport* const Viewport, const int32 ControllerId, const TCHAR Character) override;
-		UE_API virtual bool IsFocused(FViewport* Viewport) override;
-		UE_API virtual bool RequiresHitProxyStorage() override;
-		UE_API virtual bool CaptureMouseOnLaunch() override;
-		UE_API virtual bool ShouldDPIScaleSceneCanvas() const override;
 		// ~FViewportClient interface
 	};
 }

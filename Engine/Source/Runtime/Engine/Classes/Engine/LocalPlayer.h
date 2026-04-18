@@ -424,6 +424,25 @@ public:
 		int32 StereoViewIndex = INDEX_NONE);
 
 	/**
+	 * Calculate the view init settings for drawing from this view actor
+	 *
+	 * @param	OutInitOptions - output view struct. Not every field is initialized, some of them are only filled in by CalcSceneView
+	 * @param	Viewport - current client viewport
+	 * @param	InOrigin - normalized (0-1) upper-left corner of the viewport sub-region to use instead of this player's Origin
+	 * @param	InSize - normalized (0-1) dimensions of the viewport sub-region to use instead of this player's Size
+	 * @param	ViewDrawer - optional drawing in the view
+	 * @param	StereoViewIndex - index of the view when using stereoscopy
+	 * @return	true if the view options were filled in. false in various fail conditions.
+	 */
+	ENGINE_API bool CalcSceneViewInitOptions(
+		FSceneViewInitOptions& OutInitOptions,
+		FViewport* Viewport,
+		FVector2D InOrigin,
+		FVector2D InSize,
+		FViewElementDrawer* ViewDrawer = nullptr,
+		int32 StereoViewIndex = INDEX_NONE);
+
+	/**
 	 * Calculate the view settings for drawing from this view actor
 	 *
 	 * @param	View - output view struct
@@ -438,6 +457,26 @@ public:
 		FRotator& OutViewRotation,
 		FViewport* Viewport,
 		class FViewElementDrawer* ViewDrawer = NULL,
+		int32 StereoViewIndex = INDEX_NONE);
+
+	/**
+	 * Calculate the view settings for drawing from this view actor
+	 *
+	 * @param	OutViewLocation - output actor location
+	 * @param	OutViewRotation - output actor rotation
+	 * @param	Viewport - current client viewport
+	 * @param	InOrigin - normalized (0-1) upper-left corner of the viewport sub-region to use instead of this player's Origin
+	 * @param	InSize - normalized (0-1) dimensions of the viewport sub-region to use instead of this player's Size
+	 * @param	ViewDrawer - optional drawing in the view
+	 * @param	StereoViewIndex - index of the view when using stereoscopy
+	 */
+	ENGINE_API FSceneView* CalcSceneView(FSceneViewFamily* ViewFamily,
+		FVector& OutViewLocation,
+		FRotator& OutViewRotation,
+		FViewport* Viewport,
+		FVector2D InOrigin,
+		FVector2D InSize,
+		FViewElementDrawer* ViewDrawer = nullptr,
 		int32 StereoViewIndex = INDEX_NONE);
 
 	/**
@@ -611,6 +650,18 @@ public:
 	 * @return  False if there is no viewport, or if the Actor is null
 	 */
 	ENGINE_API virtual bool GetProjectionData(FViewport* Viewport, FSceneViewProjectionData& ProjectionData, int32 StereoViewIndex = INDEX_NONE) const;
+
+	/**
+	 * Helper function for deriving various bits of data needed for projection
+	 *
+	 * @param	Viewport				The ViewClient's viewport
+	 * @param	ProjectionData			The structure to be filled with projection data
+     * @param	StereoViewIndex		    The index of the view when using stereoscopy
+	 * @param	InOrigin				Normalized (0-1) upper-left corner of the viewport sub-region to use instead of this player's Origin
+	 * @param	InSize					Normalized (0-1) dimensions of the viewport sub-region to use instead of this player's Size
+	 * @return  False if there is no viewport, or if the Actor is null
+	 */
+	ENGINE_API bool GetProjectionData(FViewport* Viewport, FSceneViewProjectionData& ProjectionData, int32 StereoViewIndex, FVector2D InOrigin, FVector2D InSize) const;
 
 	/**
 	 * Determines whether this player is the first and primary player on their machine.

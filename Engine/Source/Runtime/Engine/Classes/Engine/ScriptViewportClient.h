@@ -10,11 +10,11 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
-#include "ViewportClient.h"
+#include "GameplayViewportClient.h"
 #include "ScriptViewportClient.generated.h"
 
 UCLASS(transient)
-class UScriptViewportClient : public UObject, public FCommonViewportClient
+class UScriptViewportClient : public UObject, public FGameplayViewportClient
 {
 	GENERATED_UCLASS_BODY()
 
