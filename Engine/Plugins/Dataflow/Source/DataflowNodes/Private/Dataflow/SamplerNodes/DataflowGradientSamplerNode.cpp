@@ -104,34 +104,42 @@ void FDataflowLinearGradientFromBoxFloatSampler::ComputePoints(FVector& StartPoi
 
 FBox FDataflowLinearGradientFromBoxFloatSampler::GetRenderBounds() const
 {
-	FVector StartPoint;
-	FVector EndPoint;
+	FVector Min = Box.Min;
+	FVector Max = Box.Max;
+	FVector Center = 0.5 * (Min + Max);
+	FVector Extent = 0.5 * (Max - Min);
 
-	ComputePoints(StartPoint, EndPoint);
-
-	FBox BoundBox;
-
-	BoundBox += FVector(StartPoint);
-	BoundBox += FVector(EndPoint);
-
-	return BoundBox;
+	return FBox(Center - 1.2f * Extent, Center + 1.2f * Extent);	
 }
 
 void FDataflowLinearGradientFromBoxFloatSampler::Sample(TArrayView<const FVector3f> Positions, TArrayView<float> OutValues) const
 {
-	FVector StartPoint;
-	FVector EndPoint;
+	for (int32 Idx = 0; Idx < OutValues.Num(); Idx++)
+	{
+		OutValues[Idx] = 0.f;
+	}
 
-	ComputePoints(StartPoint, EndPoint);
+	if (Positions.Num() == OutValues.Num())
+	{
+		FVector StartPoint, EndPoint;
 
-	FDataflowLinearGradientFloatSampler RegularGradientSampler;
-	RegularGradientSampler.StartPoint = FVector3f(StartPoint);
-	RegularGradientSampler.StartValue = StartValue;
-	RegularGradientSampler.EndPoint = FVector3f(EndPoint);
-	RegularGradientSampler.EndValue= EndValue;
-	RegularGradientSampler.bClamp = bClamp;
+		ComputePoints(StartPoint, EndPoint);
 
-	RegularGradientSampler.Sample(Positions, OutValues);
+		FDataflowLinearGradientFloatSampler RegularGradientSampler;
+		RegularGradientSampler.StartPoint = FVector3f(StartPoint);
+		RegularGradientSampler.StartPoint = FVector3f(StartPoint);
+		RegularGradientSampler.StartValue = 0.f;
+		RegularGradientSampler.EndPoint = FVector3f(EndPoint);
+		RegularGradientSampler.EndValue = 1.f;
+		RegularGradientSampler.bClamp = bClamp;
+
+		RegularGradientSampler.Sample(Positions, OutValues);
+
+		for (int32 Idx = 0; Idx < OutValues.Num(); Idx++)
+		{
+			OutValues[Idx] = ColorRamp.GetLinearColorValue(OutValues[Idx]).R;
+		}
+	}
 }
 
 FDataflowLinearGradientFromBoxFloatSamplerNode::FDataflowLinearGradientFromBoxFloatSamplerNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -140,10 +148,11 @@ FDataflowLinearGradientFromBoxFloatSamplerNode::FDataflowLinearGradientFromBoxFl
 	RegisterInputConnection(&Gradient.Box, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, Box));
 	RegisterInputConnection(&Gradient.Axis, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, Axis));
 	RegisterInputConnection(&Gradient.Transform, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, Transform));
-	RegisterInputConnection(&Gradient.StartValue, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, StartValue));
-	RegisterInputConnection(&Gradient.EndValue, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, EndValue));
-	RegisterInputConnection(&Gradient.bClamp, GET_MEMBER_NAME_CHECKED(FDataflowLinearGradientFromBoxFloatSampler, bClamp));
 	RegisterOutputConnection(&Sampler);
+
+	constexpr bool bOnlyRGB = true;
+	Gradient.ColorRamp.SetColorAtTime(0.0f, FLinearColor::Black, bOnlyRGB);
+	Gradient.ColorRamp.SetColorAtTime(1.0f, FLinearColor::White, bOnlyRGB);
 }
 
 void FDataflowLinearGradientFromBoxFloatSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -152,11 +161,9 @@ void FDataflowLinearGradientFromBoxFloatSamplerNode::Evaluate(UE::Dataflow::FCon
 	{
 		TSharedRef<FDataflowLinearGradientFromBoxFloatSampler> Impl = MakeShared<FDataflowLinearGradientFromBoxFloatSampler>(Gradient);
 		Impl->Box = GetValue(Context, &Gradient.Box);
-		Impl->Axis = GetValue(Context, &Gradient.Axis);
 		Impl->Transform = GetValue(Context, &Gradient.Transform);
-		Impl->StartValue= GetValue(Context, &Gradient.StartValue);
-		Impl->EndValue = GetValue(Context, &Gradient.EndValue);
-		Impl->bClamp = GetValue(Context, &Gradient.bClamp);
+		Impl->ColorRamp = Gradient.ColorRamp;
+		Impl->bClamp = Gradient.bClamp;
 
 		FDataflowFloatSampler OutSampler(Impl.ToSharedPtr());
 		SetValue(Context, OutSampler, &Sampler);

@@ -101,6 +101,7 @@ FDataflowSamplerToAttributeNode::FDataflowSamplerToAttributeNode(const UE::Dataf
 	RegisterInputConnection(&Collection);
 	RegisterInputConnection(&Sampler);
 	RegisterInputConnection(&AttributeName);
+	RegisterInputConnection(&VertexSelection);
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&AttributeName, &AttributeName);
 }
@@ -131,85 +132,113 @@ void FDataflowSamplerToAttributeNode::Evaluate(UE::Dataflow::FContext& Context, 
 			}
 
 			const TManagedArray<FVector3f>* VertexAttribute = InCollection.FindAttribute<FVector3f>(FGeometryCollection::VertexPositionAttribute, InVertexGroupName);
-			if (!VertexAttribute)
+			
+			TArray<FVector3f> VerticesInCollectionSpace;
+			if (VertexAttribute)
+			{
+				GeometryCollection::Facades::FCollectionMeshFacade MeshFacade(InCollection);
+				MeshFacade.GetVerticesInCollectionSpace(VerticesInCollectionSpace);
+			}
+			else
 			{
 				// cannot really include cloth here so we need to directly search for the vertex position attribute in the render vertices ( eventually we may converge to use only geometry collections )
 				VertexAttribute = InCollection.FindAttribute<FVector3f>("RenderPosition", InVertexGroupName);
+			
+				if (!VertexAttribute)
+				{
+					// cannot really include cloth here so we need to directly search for the vertex position  attribute in the render vertices ( eventually we may converge to use only geometry collections )
+					VertexAttribute = InCollection.FindAttribute<FVector3f>("SimPosition3D", InVertexGroupName);
+				}
+				if (!VertexAttribute)
+				{
+					Context.Error(LOCTEXT("NoVertexPosition_Msg", "No vertex position could be found in this collection, no data will be set and the attribute will be inititialized to zeros"), this, Out);
+
+					SafeForwardInput(Context, &Collection, &Collection);
+					return;
+				}
+
+				VerticesInCollectionSpace = VertexAttribute->GetConstArray();
 			}
-			if (!VertexAttribute)
-			{
-				// cannot really include cloth here so we need to directly search for the vertex position  attribute in the render vertices ( eventually we may converge to use only geometry collections )
-				VertexAttribute = InCollection.FindAttribute<FVector3f>("SimPosition3D", InVertexGroupName);
-			}
-			if (!VertexAttribute)
-			{
-				Context.Warning(LOCTEXT("NoVertexPosition_Msg", "No vertex position could be found in this collection, no data will be set and the attribute will be inititialized to zeros"));
-			}
+
+			const FDataflowVertexSelection& InVertexSelection = GetValue(Context, &VertexSelection);
+			const bool bIsValidSelection = InVertexSelection.IsValidForCollection(InCollection);
 
 			if (const FDataflowFloatSampler* InFloatSampler = GetValue(Context, &Sampler).TryGet <FDataflowFloatSampler>())
 			{
+				TArray<float> SampledValues;
+				SampledValues.SetNum(InCollection.NumElements(InVertexGroupName));
+
+				InFloatSampler->Sample(VerticesInCollectionSpace, SampledValues);
+
 				if (!bSaveAsColor)
 				{
 					TManagedArray<float>& TargetAttribute = InCollection.AddAttribute<float>(InAttributeName, InVertexGroupName);
-					TargetAttribute.Fill(0);
 
-					if (VertexAttribute)
+					for (int32 Idx = 0; Idx < TargetAttribute.Num(); ++Idx)
 					{
-						TArrayView<float> Values = MakeArrayView<float>(TargetAttribute.GetData(), TargetAttribute.Num());
-						InFloatSampler->Sample(VertexAttribute->GetConstArray(), Values);
+						if (!bIsValidSelection || InVertexSelection.IsSelected(Idx))
+						{
+							TargetAttribute[Idx] = SampledValues[Idx];
+						}
+						else if (bUseDefaultValue)
+						{
+							TargetAttribute[Idx] = DefaultValue;
+						}
 					}
 				}
 				else
 				{
 					TManagedArray<FLinearColor>& TargetAttribute = InCollection.AddAttribute<FLinearColor>(InAttributeName, InVertexGroupName);
-					TargetAttribute.Fill(FLinearColor(FVector::ZeroVector));
 
-					if (VertexAttribute)
+					for (int32 Idx = 0; Idx < TargetAttribute.Num(); ++Idx)
 					{
-						TArrayView<FLinearColor> Values = MakeArrayView<FLinearColor>(TargetAttribute.GetData(), TargetAttribute.Num());
-
-						TArray<float> SampledValues;
-						SampledValues.SetNum(Values.Num());
-
-						InFloatSampler->Sample(VertexAttribute->GetConstArray(), SampledValues);
-
-						for (int32 Idx = 0; Idx < SampledValues.Num(); ++Idx)
+						if (!bIsValidSelection || InVertexSelection.IsSelected(Idx))
 						{
-							Values[Idx] = FLinearColor(SampledValues[Idx], SampledValues[Idx], SampledValues[Idx]);
+							TargetAttribute[Idx] = FLinearColor(FVector3f(SampledValues[Idx]));
+						}
+						else if (bUseDefaultValue)
+						{
+							TargetAttribute[Idx] = FLinearColor(FVector3f(DefaultValue));
 						}
 					}
 				}
 			}
 			else if (const FDataflowVectorSampler* InVectorSampler = GetValue(Context, &Sampler).TryGet<FDataflowVectorSampler>())
 			{
+				TArray<FVector3f> SampledValues;
+				SampledValues.SetNum(InCollection.NumElements(InVertexGroupName));
+
+				InVectorSampler->Sample(VerticesInCollectionSpace, SampledValues);
+
 				if (!bSaveAsColor)
 				{
 					TManagedArray<FVector3f>& TargetAttribute = InCollection.AddAttribute<FVector3f>(InAttributeName, InVertexGroupName);
-					TargetAttribute.Fill(FVector3f::ZeroVector);
 
-					if (VertexAttribute)
+					for (int32 Idx = 0; Idx < TargetAttribute.Num(); ++Idx)
 					{
-						TArrayView<FVector3f> Values = MakeArrayView<FVector3f>(TargetAttribute.GetData(), TargetAttribute.Num());
-						InVectorSampler->Sample(VertexAttribute->GetConstArray(), Values);
+						if (!bIsValidSelection || InVertexSelection.IsSelected(Idx))
+						{
+							TargetAttribute[Idx] = SampledValues[Idx];
+						}
+						else if (bUseDefaultValue)
+						{
+							TargetAttribute[Idx] = FVector3f(DefaultVectorValue);
+						}
 					}
 				}
 				else
 				{
 					TManagedArray<FLinearColor>& TargetAttribute = InCollection.AddAttribute<FLinearColor>(InAttributeName, InVertexGroupName);
-					TargetAttribute.Fill(FLinearColor(FVector::ZeroVector));
 
-					if (VertexAttribute)
+					for (int32 Idx = 0; Idx < TargetAttribute.Num(); ++Idx)
 					{
-						TArrayView<FLinearColor> Values = MakeArrayView<FLinearColor>(TargetAttribute.GetData(), TargetAttribute.Num());
-
-						TArray<FVector3f> SampledValues;
-						SampledValues.SetNum(Values.Num());
-
-						InVectorSampler->Sample(VertexAttribute->GetConstArray(), SampledValues);
-
-						for (int32 Idx = 0; Idx < SampledValues.Num(); ++Idx)
+						if (!bIsValidSelection || InVertexSelection.IsSelected(Idx))
 						{
-							Values[Idx] = FLinearColor(SampledValues[Idx]);
+							TargetAttribute[Idx] = FLinearColor(SampledValues[Idx]);
+						}
+						else if (bUseDefaultValue)
+						{
+							TargetAttribute[Idx] = FLinearColor(DefaultVectorValue);
 						}
 					}
 				}
