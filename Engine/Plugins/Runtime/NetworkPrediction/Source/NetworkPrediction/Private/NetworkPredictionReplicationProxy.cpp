@@ -32,7 +32,7 @@ bool FReplicationProxy::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool&
 	}
 	else
 	{
-		UE_LOGF(LogNetworkPrediction, Warning, "NetSerializeFunc not set for FReplicationProxy %d. This may occur as replication begins if using Iris, but should subside once the object's net role is established.", ReplicationTarget);
+		UE_LOGF(LogNetworkPrediction, Verbose, "NetSerializeFunc not set for FReplicationProxy %d. This may occur as replication begins if using Iris, but should subside once the object's net role is established.", ReplicationTarget);
 	}
 
 	bOutSuccess = false;
