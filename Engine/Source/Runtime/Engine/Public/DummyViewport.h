@@ -13,8 +13,6 @@ class FDummyViewport : public FViewport
 public:
 	ENGINE_API FDummyViewport(const TStrongPtrVariant<FViewportClient>& Client);
 
-	ENGINE_API FDummyViewport(const TSharedPtr<FViewportClient>& Client);
-
 	UE_DEPRECATED(5.8, "Use FDummyViewport(TStrongPtrVariant<FViewportClient>) instead")
 	ENGINE_API FDummyViewport(FViewportClient* const Client);
 

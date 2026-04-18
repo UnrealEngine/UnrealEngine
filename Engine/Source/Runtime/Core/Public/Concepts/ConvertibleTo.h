@@ -57,7 +57,7 @@ namespace UE::Private::ConvertibleTo
 			// Conversion to void is always possible unless it's a function pointer
 			else if (std::is_void_v<ToType>)
 			{
-				return !std::is_function_v<From>;
+				return !std::is_function_v<FromType>;
 			}
 			// Fall back to the regular convertibility test, checking for complete types
 			else 
