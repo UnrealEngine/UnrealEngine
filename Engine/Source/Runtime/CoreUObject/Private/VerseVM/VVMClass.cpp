@@ -307,6 +307,28 @@ VNativeConstructorWrapper& VClass::NewNativeStruct(FAllocationContext Context)
 	return VNativeConstructorWrapper::New(Context, *this, NewObject);
 }
 
+namespace
+{
+// Generate a unique FName the like MakeUniqueObjectName, but consistent across content worker and server.
+// Does not try to support all the options or behaviors of MakeUniqueObjectName- just enough to let Verse
+// packages compiled on the server match Verse packages compiled in the content worker.
+FName MakeUniqueObjectNameForDefaultSubObject(UObject* Parent, UClass* Class)
+{
+	FName BaseName = Class->GetFName();
+
+	FName TestName;
+	UObject* ExistingObject;
+	do
+	{
+		int32 NameNumber = UpdateSuffixForNextNewObject(Parent, Class, [](int32& Index) { ++Index; });
+		TestName = FName(BaseName, NameNumber);
+		ExistingObject = StaticFindObjectFastInternal(nullptr, Parent, TestName);
+	}
+	while (ExistingObject);
+	return TestName;
+}
+} // namespace
+
 FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype)
 {
 	V_DIE_IF(IsStruct());
@@ -315,10 +337,20 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 	UObject* const Outer = verse::GetInstantiationOuter();
 	EObjectFlags const SetFlags = FInstantiationScope::Context.Flags;
 
+	FName Name = NAME_None;
+	if (EnumHasAnyFlags(SetFlags, RF_DefaultSubObject) || FInstantiationScope::Context.bModuleTopLevel)
+	{
+		// Most CDO and module subobjects will be renamed to something based on their containing field,
+		// to make them more robust against source changes like reordering definitions.
+		// However, this renaming does not catch all subobjects, and this cannot be changed without
+		// breaking assets in the wild, so the default name must also be chosen consistently.
+		Name = MakeUniqueObjectNameForDefaultSubObject(Outer, Class);
+	}
+
 	VNativeConstructorWrapper* Result = nullptr;
 	UObject* Object = nullptr;
 	auto NewUObject = [&] AUTORTFM_ENABLE {
-		Object = StaticAllocateObject(Class, Outer, NAME_None, SetFlags);
+		Object = StaticAllocateObject(Class, Outer, Name, SetFlags);
 
 		// Blueprint classes (like prefabs), as well as CDO subobjects, use instancing to initialize their properties.
 		bool bInstanceSubobjects = false;
