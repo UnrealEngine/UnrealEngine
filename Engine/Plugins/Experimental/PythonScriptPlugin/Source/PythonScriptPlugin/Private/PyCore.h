@@ -151,7 +151,7 @@ struct TPyObjectIterator
 		InSelf->IteratorFilter = InIteratorFilter;
 
 		FPersistentThreadSafeObjectIterator& Iter = *InSelf->Iterator;
-		while (*Iter && !SelfType::PassesFilter(InSelf))
+		while (Iter && !SelfType::PassesFilter(InSelf))
 		{
 			++Iter;
 		}
