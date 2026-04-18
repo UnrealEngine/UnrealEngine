@@ -105,7 +105,7 @@ FDirectionalLightRenderState::FDirectionalLightRenderState(UDirectionalLightComp
 	
 	if (DirectionalLightComponent->IsUsedAsAtmosphereSunLight())
 	{
-		for (USkyAtmosphereComponent* SkyAtmosphere : TObjectRange<USkyAtmosphereComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (USkyAtmosphereComponent* SkyAtmosphere : TObjectRange<USkyAtmosphereComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 			if (SkyAtmosphere->GetWorld() == DirectionalLightComponent->GetWorld())
 			{

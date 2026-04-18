@@ -181,7 +181,7 @@ static void FoliageCVarSinkFunction()
 		CachedFoliageDensityScale = FoliageDensityScale;
 		FoliageDensityScale = FMath::Clamp(FoliageDensityScale, 0.0f, 1.0f);
 
-		for (auto* Component : TObjectRange<UHierarchicalInstancedStaticMeshComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (auto* Component : TObjectRange<UHierarchicalInstancedStaticMeshComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 #if WITH_EDITOR
 			if (Component->bCanEnableDensityScaling)

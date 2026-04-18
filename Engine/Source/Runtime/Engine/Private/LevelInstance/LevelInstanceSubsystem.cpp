@@ -2588,7 +2588,7 @@ bool ULevelInstanceSubsystem::EditLevelInstanceInternal(ILevelInstanceInterface*
 
 void ULevelInstanceSubsystem::ResetLoadersForWorldAsset(const FString& WorldAsset)
 {
-	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject, true); It; ++It)
+	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject); It; ++It)
 	{
 		UWorld* CurrentWorld = *It;
 		if (IsValid(CurrentWorld))
@@ -2731,7 +2731,7 @@ bool ULevelInstanceSubsystem::CommitLevelInstanceInternal(TUniquePtr<FLevelInsta
 
 	TMap<ULevelInstanceSubsystem*, TArray<FLevelInstanceID>> LevelInstancesToUpdate;
 	// Gather list to update
-	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject, true); It; ++It)
+	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject); It; ++It)
 	{
 		UWorld* CurrentWorld = *It;
 		if (IsValid(CurrentWorld))
@@ -3265,7 +3265,7 @@ void ULevelInstanceSubsystem::UpdateLevelInstancesFromPropertyOverrideAsset(cons
 
 	TArray<TPair<ULevelInstanceSubsystem*, FLevelInstanceID>> LevelInstancesToUpdate;
 	// Gather list to update
-	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject, true); It; ++It)
+	for (TObjectIterator<UWorld> It(RF_ClassDefaultObject | RF_ArchetypeObject); It; ++It)
 	{
 		UWorld* CurrentWorld = *It;
 		if (IsValid(CurrentWorld))

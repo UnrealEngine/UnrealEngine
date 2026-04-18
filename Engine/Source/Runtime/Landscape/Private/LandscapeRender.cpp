@@ -72,7 +72,7 @@ IMPLEMENT_TYPE_LAYOUT(FLandscapeVertexFactoryPixelShaderParameters);
 
 static void OnCVarNeedingRenderStateInvalidationChanged(IConsoleVariable* CVar)
 {
-	for (ULandscapeComponent* LandscapeComponent : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (ULandscapeComponent* LandscapeComponent : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		LandscapeComponent->MarkRenderStateDirty();
 	}
@@ -80,7 +80,7 @@ static void OnCVarNeedingRenderStateInvalidationChanged(IConsoleVariable* CVar)
 
 static void InvalidateRenderStateForLandscapeNaniteComponents(IConsoleVariable* CVar)
 {
-	for (ULandscapeNaniteComponent* LandscapeComponent : TObjectRange<ULandscapeNaniteComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (ULandscapeNaniteComponent* LandscapeComponent : TObjectRange<ULandscapeNaniteComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		LandscapeComponent->MarkRenderStateDirty();
 	}

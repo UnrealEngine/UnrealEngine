@@ -1383,6 +1383,22 @@ public:
 		}
 
 		/**
+		 * Dereferences the iterator with an ordinary name for clarity in derived classes
+		 *
+		 * @return	the UObject at the iterator
+		 */
+		UE_FORCEINLINE_HINT UObject* GetRawObject() const
+		{
+			FUObjectItem* ObjectItem = GetObject();
+			return ObjectItem ? (UObject*)ObjectItem->GetObject() : nullptr;
+		}
+
+		UE_REWRITE bool IsValid() const
+		{
+			return !!CurrentObject;
+		}
+
+		/**
 		 * Iterator advance
 		 */
 		UE_FORCEINLINE_HINT void operator++()
@@ -1394,14 +1410,14 @@ public:
 		bool operator!=(const TIterator& Rhs) const { return Index != Rhs.Index; }
 
 		/** Conversion to "bool" returning true if the iterator is valid. */
-		UE_FORCEINLINE_HINT explicit operator bool() const
+		UE_REWRITE explicit operator bool() const
 		{ 
-			return !!CurrentObject;
+			return IsValid();
 		}
 		/** inverse of the "bool" operator */
-		UE_FORCEINLINE_HINT bool operator !() const 
+		UE_REWRITE bool operator !() const 
 		{
-			return !(bool)*this;
+			return !IsValid();
 		}
 
 		UE_FORCEINLINE_HINT int32 GetIndex() const
@@ -1414,7 +1430,7 @@ public:
 		/**
 		 * Dereferences the iterator with an ordinary name for clarity in derived classes
 		 *
-		 * @return	the UObject at the iterator
+		 * @return	the FUObjectItem at the iterator
 		 */
 		UE_FORCEINLINE_HINT FUObjectItem* GetObject() const
 		{ 

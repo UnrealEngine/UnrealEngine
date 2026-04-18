@@ -1526,7 +1526,7 @@ void UGeometryCollection::RebuildRenderData()
 
 void UGeometryCollection::PropagateMarkDirtyToComponents() const
 {
-	for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, false, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage, EObjectIteratorFlags::ExactClass); It; ++It)
 	{
 		if (It->RestCollection == this)
 		{
@@ -1538,7 +1538,7 @@ void UGeometryCollection::PropagateMarkDirtyToComponents() const
 
 void  UGeometryCollection::PropagateTransformUpdateToComponents() const
 {
-	for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, false, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage, EObjectIteratorFlags::ExactClass); It; ++It)
 	{
 		if (It->RestCollection == this)
 		{

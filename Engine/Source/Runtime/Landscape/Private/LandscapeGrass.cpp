@@ -303,7 +303,7 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 		TSet<FName> UniqueGrassNames;
 
 		// Gather all data first : 
-		for (TObjectIterator<const ULandscapeComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<const ULandscapeComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			const ULandscapeComponent* Component = *It;
 			if (Component->GrassData->HasValidData() && (bIncludeEmpty || !Component->GrassData->HeightWeightData.IsEmpty()))
@@ -1011,7 +1011,7 @@ static void GrassCVarSinkFunction()
 		CachedDetailMode = DetailMode;
 		CachedNaniteEnabled = NaniteEnabled;
 
-		for (UWorld* World : TObjectRange<UWorld>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (UWorld* World : TObjectRange<UWorld>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 			if (!World->bIsTearingDown)
 			{
@@ -1596,7 +1596,7 @@ void ULandscapeGrassType::PostEditChangeProperty(FPropertyChangedEvent& Property
 	// Look for landscape components using this grass type, and clear their grass type caches
 	if (GIsEditor)
 	{
-		for (TObjectIterator<ALandscapeProxy> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<ALandscapeProxy> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
 			ALandscapeProxy* Proxy = *It;
 			if (Proxy->GetWorld() && !Proxy->GetWorld()->IsPlayInEditor())
@@ -3440,7 +3440,7 @@ FAsyncGrassTask::~FAsyncGrassTask()
 
 static void FlushGrass(const TArray<FString>& Args)
 {
-	for (ALandscapeProxy* Landscape : TObjectRange<ALandscapeProxy>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (ALandscapeProxy* Landscape : TObjectRange<ALandscapeProxy>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		Landscape->FlushGrassComponents();
 	}
@@ -3448,7 +3448,7 @@ static void FlushGrass(const TArray<FString>& Args)
 
 static void FlushGrassPIE(const TArray<FString>& Args)
 {
-	for (ALandscapeProxy* Landscape : TObjectRange<ALandscapeProxy>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (ALandscapeProxy* Landscape : TObjectRange<ALandscapeProxy>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		Landscape->FlushGrassComponents(nullptr, false);
 	}

@@ -235,7 +235,7 @@ namespace FoliageUtil
 			CachedCullDistanceScale = CullDistanceScale;
 			CullDistanceScale = FMath::Clamp(CullDistanceScale, 0.0f, 1.0f);
 
-			for (const AInstancedFoliageActor* IFA : TObjectRange<AInstancedFoliageActor>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+			for (const AInstancedFoliageActor* IFA : TObjectRange<AInstancedFoliageActor>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 			{
 				for (const TPair<UFoliageType*, TUniqueObj<FFoliageInfo>>& Pair : IFA->GetFoliageInfos())
 				{
@@ -1041,7 +1041,7 @@ void UFoliageType::PostEditChangeProperty(struct FPropertyChangedEvent& Property
 	// Notify any currently-loaded InstancedFoliageActors
 	if (IsFoliageReallocationRequiredForPropertyChange(PropertyChangedEvent.Property))
 	{
-		for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFalgs */ EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** InternalExcludeFalgs */ EInternalObjectFlags::Garbage); It; ++It)
 		{
 			if (It->GetWorld() != nullptr)
 			{
@@ -1057,7 +1057,7 @@ void UFoliageType::PreEditChange(FProperty* PropertyAboutToChange)
 
 	if (IsSourcePropertyChange(PropertyAboutToChange))
 	{
-		for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFalgs */ EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** InternalExcludeFalgs */ EInternalObjectFlags::Garbage); It; ++It)
 		{
 			It->NotifyFoliageTypeWillChange(this);
 		}

@@ -3695,11 +3695,11 @@ void UGeometryCollectionComponent::UnregisterCustomRenderer()
 
 void UGeometryCollectionComponent::ReregisterAllCustomRenderers()
 {
-	for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 	{
 		It->UnregisterCustomRenderer();
 	}
-	for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 	{
 		It->RegisterCustomRenderer();
 		It->RefreshCustomRenderer();
@@ -5196,7 +5196,7 @@ FGeometryCollectionEdit::FGeometryCollectionEdit(UGeometryCollectionComponent* I
 
 	if (bPropagateToAllMatchingComponents)
 	{
-		for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, false, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage, EObjectIteratorFlags::ExactClass); It; ++It)
 		{
 			if (It->RestCollection == Component->RestCollection)
 			{
@@ -5242,7 +5242,7 @@ FGeometryCollectionEdit::~FGeometryCollectionEdit()
 
 		if (bPropagateToAllMatchingComponents)
 		{
-			for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, false, EInternalObjectFlags::Garbage); It; ++It)
+			for (TObjectIterator<UGeometryCollectionComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage, EObjectIteratorFlags::ExactClass); It; ++It)
 			{
 				if (It->RestCollection == Component->RestCollection)
 				{

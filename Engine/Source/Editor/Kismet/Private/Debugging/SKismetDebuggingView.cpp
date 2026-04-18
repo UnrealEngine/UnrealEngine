@@ -429,7 +429,7 @@ void SKismetDebuggingView::Tick(const FGeometry& AllottedGeometry, const double 
 
 	const auto TryAddBlueprintToNewRootSet = [&NewRootSet](UBlueprint* InBlueprint)
 	{
-		for (FThreadSafeObjectIterator Iter(InBlueprint->GeneratedClass, /*bOnlyGCedObjects =*/ false, /*AdditionalExclusionFlags =*/ RF_ArchetypeObject | RF_ClassDefaultObject); Iter; ++Iter)
+		for (FThreadSafeObjectIterator Iter(InBlueprint->GeneratedClass, /*AdditionalExclusionFlags =*/ RF_ArchetypeObject | RF_ClassDefaultObject, EInternalObjectFlags::None, EObjectIteratorFlags::ExactClass); Iter; ++Iter)
 		{
 			UObject* Instance = *Iter;
 			if (!Instance)
@@ -460,7 +460,7 @@ void SKismetDebuggingView::Tick(const FGeometry& AllottedGeometry, const double 
 		else
 		{
 			// Show all blueprint objects with watches
-			for (FThreadSafeObjectIterator BlueprintIter(UBlueprint::StaticClass(), /*bOnlyGCedObjects =*/ false, /*AdditionalExclusionFlags =*/ RF_ArchetypeObject | RF_ClassDefaultObject); BlueprintIter; ++BlueprintIter)
+			for (FThreadSafeObjectIterator BlueprintIter(UBlueprint::StaticClass(), /*AdditionalExclusionFlags =*/ RF_ArchetypeObject | RF_ClassDefaultObject, EInternalObjectFlags::None, EObjectIteratorFlags::ExactClass); BlueprintIter; ++BlueprintIter)
 			{
 				UBlueprint* Blueprint = Cast<UBlueprint>(*BlueprintIter);
 				if (Blueprint && FKismetDebugUtilities::BlueprintHasPinWatches(Blueprint))

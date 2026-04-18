@@ -10485,7 +10485,7 @@ namespace
 	template <typename TObject, bool bIsFind, typename FindExisting>
 	void FindOrUpdateNodes(FBlueprintEditorUtils::FOnNodeFoundOrUpdated InOnNodeFoundOrUpdated, FindExisting InFindExisting)
 	{
-		for (TObjectIterator<UK2Node> It(RF_Transient | RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UK2Node> It(RF_Transient | RF_ClassDefaultObject, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UK2Node* Node = *It;
 

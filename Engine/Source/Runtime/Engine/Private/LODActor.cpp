@@ -1343,7 +1343,7 @@ void ALODActor::OnCVarsChanged()
 	{
 		CachedMaximumAllowedHLODLevel = MaximumAllowedHLODLevel;
 
-		for (ALODActor* Actor : TObjectRange<ALODActor>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (ALODActor* Actor : TObjectRange<ALODActor>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 			Actor->UpdateRegistrationToMatchMaximumLODLevel();
 		}
@@ -1378,7 +1378,7 @@ void ALODActor::OnCVarsChanged()
 	{
 		CachedDistances = HLODDistances;
 		const int32 NumDistances = CachedDistances.Num();
-		for (ALODActor* Actor : TObjectRange<ALODActor>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (ALODActor* Actor : TObjectRange<ALODActor>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 			Actor->UpdateOverrideTransitionDistance();
 		}

@@ -515,7 +515,7 @@ void UExporter::EmitEndObject( FOutputDevice& Ar )
 FExportObjectInnerContext::FExportObjectInnerContext()
 {
 	// For each object . . .
-	for (UObject* InnerObj : TObjectRange<UObject>(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage))
+	for (UObject* InnerObj : TObjectRange<UObject>(RF_ClassDefaultObject, EInternalObjectFlags::Garbage))
 	{
 		AddObjectToInnerMap(InnerObj);
 	}
@@ -525,7 +525,7 @@ FExportObjectInnerContext::FExportObjectInnerContext()
 FExportObjectInnerContext::FExportObjectInnerContext(const TArray<UObject*>& ObjsToIgnore)
 {
 	// For each object . . .
-	for (UObject* InnerObj : TObjectRange<UObject>(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage))
+	for (UObject* InnerObj : TObjectRange<UObject>(RF_ClassDefaultObject, EInternalObjectFlags::Garbage))
 	{
 		if (!ObjsToIgnore.Contains(InnerObj))
 		{

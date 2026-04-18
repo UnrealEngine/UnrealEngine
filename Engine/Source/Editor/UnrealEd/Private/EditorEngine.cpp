@@ -6714,7 +6714,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		// Update any PerPlatformConfig class defaults or instances
 		for (FThreadSafeObjectIterator ObjIterator(UObject::StaticClass(), RF_NoFlags); ObjIterator; ++ObjIterator)
 		{
-			if ((*ObjIterator) && ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
+			if (ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
 			{
 				ObjIterator->LoadConfig();
 			}

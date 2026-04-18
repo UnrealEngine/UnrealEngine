@@ -308,7 +308,7 @@ void FLandscapeModule::OnUpdatePhysicalMaterial(Chaos::FMaterialHandle InHandle)
 		{
 			// Just rebuild all collision components' render states when the Chaos material changes, this is just for debug purposes anyway : 
 			for (ULandscapeHeightfieldCollisionComponent* LandscapeHeightfieldCollisionComponent 
-				: TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, /*bIncludeDerivedClasses = */true, EInternalObjectFlags::Garbage))
+				: TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 			{
 				LandscapeHeightfieldCollisionComponent->MarkRenderStateDirty();
 			}

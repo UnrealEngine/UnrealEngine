@@ -143,7 +143,7 @@ public:
 		else
 #endif
 		{
-			for (FThreadSafeObjectIterator ObjIter(UObject::StaticClass(), false, RF_NoFlags, EInternalObjectFlags::Garbage); ObjIter; ++ObjIter)
+			for (FThreadSafeObjectIterator ObjIter(UObject::StaticClass(), RF_NoFlags, EInternalObjectFlags::Garbage); ObjIter; ++ObjIter)
 			{
 				UObject* PotentialReferencer = *ObjIter;
 				Operation(PotentialReferencer);

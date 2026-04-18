@@ -6729,7 +6729,7 @@ bool UEngine::HandleKismetEventCommand(UWorld* InWorld, const TCHAR* Cmd, FOutpu
 		// GUObjectArray lock, like FlushAsyncLoading.
 		int32 NumInstanceCallsSucceeded = 0;
 		TArray<UObject*> CandidateObjects;
-		for (TObjectIterator<UObject> It(EObjectFlags::RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UObject> It(EObjectFlags::RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UObject* const Obj = *It;
 
@@ -17686,7 +17686,7 @@ bool UEngine::CommitMapChange( FWorldContext &Context )
 		if (Context.PendingLevelStreamingStatusUpdates.Num() > 0)
 		{
 			// Iterating over GCed ULevels. A TObjectIterator<ULevel> can not do this.
-			for (TObjectIterator<UObject> It(true); It; ++It)
+			for (TObjectIterator<UObject> It(EObjectIteratorFlags::OnlyGCedObjects); It; ++It)
 			{
 				ULevel* Level = Cast<ULevel>(*It);
 				if ( Level )

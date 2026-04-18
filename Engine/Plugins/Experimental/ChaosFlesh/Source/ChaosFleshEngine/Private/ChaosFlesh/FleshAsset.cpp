@@ -674,7 +674,7 @@ void UFleshAsset::PostEditUndo()
 
 void UFleshAsset::PropagateTransformUpdateToComponents() const
 {
-	for (TObjectIterator<UFleshComponent> It(RF_ClassDefaultObject, false, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UFleshComponent> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage, EObjectIteratorFlags::ExactClass); It; ++It)
 	{
 		if (It->GetRestCollection() == this)
 		{

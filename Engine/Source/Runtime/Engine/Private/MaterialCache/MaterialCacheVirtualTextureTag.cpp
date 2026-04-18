@@ -38,7 +38,7 @@ void UMaterialCacheVirtualTextureTag::PostEditChangeProperty(FPropertyChangedEve
 	
 	// Since the tag layout has changed, recreating the allocation isn't enough
 	// We need to invalidate the entire resource, and recreate the proxy associations
-	for (TObjectIterator<UMaterialCacheVirtualTexture> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UMaterialCacheVirtualTexture> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 	{
 		It->UpdateResource();
 	}

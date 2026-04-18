@@ -15,10 +15,8 @@ static void ISMPoolComponent_EnableTicksForPoolManagedComponents(IConsoleVariabl
 	//exclude CDOs & garbage
 	constexpr EObjectFlags ExclusionFlags = RF_ClassDefaultObject;
 	constexpr EInternalObjectFlags InternalExclusionFlags = EInternalObjectFlags::Garbage;
-	
-	constexpr bool bIncludeDerivedClasses = true;
 
-	for (TObjectIterator<UISMPoolComponent> It(ExclusionFlags, bIncludeDerivedClasses, InternalExclusionFlags); It; ++It)
+	for (TObjectIterator<UISMPoolComponent> It(ExclusionFlags, InternalExclusionFlags); It; ++It)
 	{
 		//non-pool managed components don't need their tick re-enabling
 		It->EnableComponentTickIfPoolManagementEnabled();

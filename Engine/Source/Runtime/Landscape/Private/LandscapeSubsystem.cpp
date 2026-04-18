@@ -454,7 +454,7 @@ void ULandscapeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	
 	OnScalabilityChangedHandle = Scalability::OnScalabilitySettingsChanged.AddLambda([](const Scalability::FQualityLevels& QualityLevels)
     {
-    	for (auto* LandscapeComponent : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+    	for (auto* LandscapeComponent : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
     	{
     		LandscapeComponent->MarkRenderStateDirty();
     	}
@@ -715,7 +715,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
         
 		if (bShowCollisionChanged)
 		{
-			for (ULandscapeHeightfieldCollisionComponent* LandscapeHeightfieldCollisionComponent : TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+			for (ULandscapeHeightfieldCollisionComponent* LandscapeHeightfieldCollisionComponent : TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 			{
 				LandscapeHeightfieldCollisionComponent->MarkRenderStateDirty();
 			}

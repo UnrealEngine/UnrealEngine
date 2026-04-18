@@ -2550,7 +2550,7 @@ void FRigVMEditorModule::PreChange(const UUserDefinedStruct* Changed, FStructure
 		});
 	
 	// in the future we could only invalidate caches on affected rig instances, it shouldn't make too much of a difference though
-	for (TObjectIterator<URigVMHost> It(RF_Transient | RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<URigVMHost> It(RF_Transient | RF_ClassDefaultObject, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
 	{
 		URigVMHost* Host = *It;
 		// rebuild property list and property path list
@@ -2568,7 +2568,7 @@ void FRigVMEditorModule::PostChange(const UUserDefinedStruct* Changed, FStructur
 	TArray<FRigVMEditorAssetInterfacePtr> BlueprintsToRefresh;
 	TArray<UEdGraph*> EdGraphsToRefresh;
 
-	for (TObjectIterator<URigVMPin> It(RF_Transient | RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<URigVMPin> It(RF_Transient | RF_ClassDefaultObject, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
 	{
 		const URigVMPin* Pin = *It;
 		// GetCPPTypeObject also makes sure the pin's type information is update to date

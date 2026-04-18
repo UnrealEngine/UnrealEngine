@@ -85,7 +85,7 @@ void UMaterialParameterCollection::PostLoad()
 
 void UMaterialParameterCollection::SetupWorldParameterCollectionInstances()
 {
-	for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 	{
 		UWorld* CurrentWorld = *It;
 		ULevel* Level = CurrentWorld->PersistentLevel;
@@ -270,7 +270,7 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 
 		// If this collection is the base of another collection, the other collection must be updated.
 		TArray<UMaterialParameterCollection*> DerivedCollections;
-		for (TObjectIterator<UMaterialParameterCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UMaterialParameterCollection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UMaterialParameterCollection* Collection = *It;
 			if (Collection != this && Collection->UpdateOverrides(this))
@@ -285,7 +285,7 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 			FMaterialUpdateContext UpdateContext;
 
 			// Go through all materials in memory and recompile them if they use this material parameter collection
-			for (TObjectIterator<UMaterial> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+			for (TObjectIterator<UMaterial> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 			{
 				UMaterial* CurrentMaterial = *It;
 
@@ -328,7 +328,7 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 			}
 
 			// Recreate all uniform buffers based on this collection
-			for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+			for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 			{
 				UWorld* CurrentWorld = *It;
 				CurrentWorld->UpdateParameterCollectionInstances(true, true);
@@ -346,7 +346,7 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 	else
 	{
 		// If this collection is the base of another collection, the other collection must be updated.
-		for (TObjectIterator<UMaterialParameterCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UMaterialParameterCollection> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UMaterialParameterCollection* Collection = *It;
 			if (Collection != this)
@@ -356,7 +356,7 @@ void UMaterialParameterCollection::PostEditChangeProperty(FPropertyChangedEvent&
 		}
 
 		// We didn't need to recreate the uniform buffer, just update its contents
-		for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UWorld> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UWorld* CurrentWorld = *It;
 			CurrentWorld->UpdateParameterCollectionInstances(true, false);

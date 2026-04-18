@@ -194,7 +194,7 @@ struct FUserDefinedStructureCompilerInner
 			Struct->CollectBytecodeAndPropertyReferencedObjects();
 		}
 
-		for (UBlueprint* Blueprint : TObjectRange<UBlueprint>(RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage))
+		for (UBlueprint* Blueprint : TObjectRange<UBlueprint>(RF_ClassDefaultObject, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage))
 		{
 			if (Blueprint && !BlueprintsToRecompile.Contains(Blueprint))
 			{

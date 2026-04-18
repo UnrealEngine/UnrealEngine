@@ -941,7 +941,7 @@ void SFoliagePalette::OnExternalContentResolved(const FGuid& Identifier, const F
 
 		if (ModifiedFoliageTypes.Num() > 0)
 		{
-			for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** bIncludeDerivedClasses */ true, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
+			for (TObjectIterator<AInstancedFoliageActor> It(RF_ClassDefaultObject, /** InternalExcludeFlags */ EInternalObjectFlags::Garbage); It; ++It)
 			{
 				if (It->GetWorld() != nullptr)
 				{

@@ -87,7 +87,7 @@ static void HLODRuntimeSubsystemCVarSinkFunction()
 
 	// Update the static cached value and every subsystem instance
 	FHLODRuntimeSubsystem::bWarmupEnabled = bNewWarmupEnabled;
-	for (UWorldPartitionHLODRuntimeSubsystem* HLODRuntimeSubsystem : TObjectRange<UWorldPartitionHLODRuntimeSubsystem>(RF_ClassDefaultObject | RF_ArchetypeObject, false, EInternalObjectFlags::Garbage))
+	for (UWorldPartitionHLODRuntimeSubsystem* HLODRuntimeSubsystem : TObjectRange<UWorldPartitionHLODRuntimeSubsystem>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage, EObjectIteratorFlags::ExactClass))
 	{
 		HLODRuntimeSubsystem->OnCVarsChanged();
 	}

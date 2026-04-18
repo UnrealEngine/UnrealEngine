@@ -1226,7 +1226,7 @@ void UMovieSceneControlRigParameterSection::HandleOverrideAssetsChanged(UControl
 
 void UMovieSceneControlRigParameterSection::UpdateOverrideAssetDelegates()
 {
-	for (TObjectIterator<UControlRigOverrideAsset> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UControlRigOverrideAsset> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 	{
 		It->OnChanged().RemoveAll(this);
 	}

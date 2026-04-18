@@ -53,7 +53,7 @@ private:
 
 public:
 	TAllFieldsIterator(EObjectFlags AdditionalExclusionFlags = RF_ClassDefaultObject, EInternalObjectFlags InternalExclusionFlags = EInternalObjectFlags::None)
-		: StructIterator(AdditionalExclusionFlags, /*bIncludeDerivedClasses =*/ true, InternalExclusionFlags)
+		: StructIterator(AdditionalExclusionFlags, InternalExclusionFlags)
 		, FieldIterator(nullptr)
 	{
 		// Currently 3 would be enough (the current field + its inners which is 2 max for FMapProperty) but we keep one extra as slack

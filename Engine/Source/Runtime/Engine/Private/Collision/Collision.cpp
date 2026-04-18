@@ -943,7 +943,7 @@ namespace CollisionResponseConsoleCommands
 		FCollisionResponseTemplate Template;
 		if (UCollisionProfile::Get()->GetProfileTemplate(ProfileToCheck, Template))
 		{
-			for (TObjectIterator<UPrimitiveComponent> Iter(RF_NoFlags, /*bIncludeDerivedClasses*/ true, /*ExclusionFlags*/ EInternalObjectFlags::None); Iter; ++Iter)
+			for (TObjectIterator<UPrimitiveComponent> Iter(RF_NoFlags, /*ExclusionFlags*/ EInternalObjectFlags::None); Iter; ++Iter)
 			{
 				UPrimitiveComponent* Comp = *Iter;
 				
@@ -1167,7 +1167,7 @@ namespace CollisionResponseConsoleCommands
 
 		// Look at all components and check collision complexity
 		TSet<UPrimitiveComponent*> Results;
-		for (TObjectIterator<UPrimitiveComponent> Iter(RF_NoFlags, /*bIncludeDerivedClasses*/ true, /*ExclusionFlags*/ EInternalObjectFlags::None); Iter; ++Iter)
+		for (TObjectIterator<UPrimitiveComponent> Iter(RF_NoFlags, /*ExclusionFlags*/ EInternalObjectFlags::None); Iter; ++Iter)
 		{
 			UPrimitiveComponent* Comp = *Iter;
 			if (Comp)

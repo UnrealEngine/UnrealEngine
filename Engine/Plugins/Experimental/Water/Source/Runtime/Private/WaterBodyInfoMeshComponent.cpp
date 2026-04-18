@@ -13,7 +13,7 @@
 
 void OnCVarWaterInfoSceneProxiesValueChanged(IConsoleVariable*)
 {
-	for (UWaterBodyInfoMeshComponent* WaterBodyInfoMeshComponent : TObjectRange<UWaterBodyInfoMeshComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (UWaterBodyInfoMeshComponent* WaterBodyInfoMeshComponent : TObjectRange<UWaterBodyInfoMeshComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		WaterBodyInfoMeshComponent->MarkRenderStateDirty();
 	}

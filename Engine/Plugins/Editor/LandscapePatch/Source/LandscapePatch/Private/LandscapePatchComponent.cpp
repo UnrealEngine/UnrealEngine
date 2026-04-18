@@ -69,7 +69,6 @@ namespace LandscapePatchComponentLocals
 		// Iterate through all patches
 		for (TObjectIterator<ULandscapePatchComponent> It(
 			/*AdditionalExclusionFlags = */RF_ClassDefaultObject,
-			/*bIncludeDerivedClasses = */true,
 			/*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
 			ULandscapePatchComponent* Patch = *It;

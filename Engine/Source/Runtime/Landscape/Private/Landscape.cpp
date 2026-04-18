@@ -156,7 +156,7 @@ static void PrintNumLandscapeShadows()
 {
 	int32 NumComponents = 0;
 	int32 NumShadowCasters = 0;
-	for (TObjectIterator<ULandscapeComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<ULandscapeComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 	{
 		ULandscapeComponent* LC = *It;
 		NumComponents++;
@@ -2314,7 +2314,7 @@ static void OnStaticMeshLODDistanceScaleChanged()
 	{
 		LastValue = CVarStaticMeshLODDistanceScale.GetValueOnAnyThread();
 
-		for (auto* LandscapeComponent : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+		for (auto* LandscapeComponent : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 		{
 			LandscapeComponent->MarkRenderStateDirty();
 		}
@@ -5996,7 +5996,7 @@ void ULandscapeInfo::DirtyRuntimeVirtualTextureForLandscapeArea(int32 X1, int32 
 	// Find matching runtime virtual texture components and invalidate dirty region.
 	if (RuntimeVirtualTextures.Num() > 0)
 	{
-		for (TObjectIterator<URuntimeVirtualTextureComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<URuntimeVirtualTextureComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
 			if (It->GetVirtualTexture() != nullptr && RuntimeVirtualTextures.Contains(It->GetVirtualTexture()))
 			{

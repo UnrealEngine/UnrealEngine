@@ -148,7 +148,7 @@ bool CheckStaticMeshesForLightmapUVVersionUpgrade(const UWorld* World)
 {
 	TSet<UStaticMesh*> StaticMeshesToUpgradeLightmapUVVersion;
 			
-	for (const UStaticMeshComponent* Component : TObjectRange<UStaticMeshComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (const UStaticMeshComponent* Component : TObjectRange<UStaticMeshComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		if (Component->GetWorld() == World &&
 			Component->HasValidSettingsForStaticLighting(false) &&
@@ -240,7 +240,7 @@ void UGPULightmassSubsystem::Launch()
 				int32 NumPrimitiveComponents = 0;
 				int32 NumLightComponents = 0;
 
-				for (UPrimitiveComponent* Component : TObjectRange<UPrimitiveComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+				for (UPrimitiveComponent* Component : TObjectRange<UPrimitiveComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 				{
 					if (Component->HasValidSettingsForStaticLighting(false))
 					{
@@ -248,7 +248,7 @@ void UGPULightmassSubsystem::Launch()
 					}
 				}
 
-				for (ULightComponentBase* Component : TObjectRange<ULightComponentBase>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+				for (ULightComponentBase* Component : TObjectRange<ULightComponentBase>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 				{
 					if (Component->bAffectsWorld && Component->HasStaticShadowing())
 					{
@@ -259,7 +259,7 @@ void UGPULightmassSubsystem::Launch()
 				FScopedSlowTask SubSlowTask(NumPrimitiveComponents + NumLightComponents, LOCTEXT("RegisteringComponentsWithStaticLightingSystem", "Registering components with static lighting system"));
 				SubSlowTask.MakeDialog();
 
-				for (UPrimitiveComponent* Component : TObjectRange<UPrimitiveComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+				for (UPrimitiveComponent* Component : TObjectRange<UPrimitiveComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 				{
 					if (Component->HasValidSettingsForStaticLighting(false))
 					{
@@ -269,7 +269,7 @@ void UGPULightmassSubsystem::Launch()
 					}
 				}
 
-				for (ULightComponentBase* Component : TObjectRange<ULightComponentBase>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+				for (ULightComponentBase* Component : TObjectRange<ULightComponentBase>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 				{
 					if (Component->bAffectsWorld && Component->HasStaticShadowing())
 					{
@@ -316,12 +316,12 @@ void UGPULightmassSubsystem::Stop()
 			int32 NumPrimitiveComponents = 0;
 			int32 NumLightComponents = 0;
 
-			for (UPrimitiveComponent* Component : TObjectRange<UPrimitiveComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+			for (UPrimitiveComponent* Component : TObjectRange<UPrimitiveComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 			{
 				NumPrimitiveComponents++;
 			}
 
-			for (ULightComponentBase* Component : TObjectRange<ULightComponentBase>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+			for (ULightComponentBase* Component : TObjectRange<ULightComponentBase>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 			{
 				NumLightComponents++;
 			}
@@ -329,19 +329,19 @@ void UGPULightmassSubsystem::Stop()
 			FScopedSlowTask SubSlowTask(NumPrimitiveComponents + NumLightComponents, LOCTEXT("UnregisteringComponentsWithStaticLightingSystem", "Unregistering components with static lighting system"));
 
 			// Unregister all landscapes first to prevent grass picking up landscape lightmaps
-			for (ULandscapeComponent* Component : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+			for (ULandscapeComponent* Component : TObjectRange<ULandscapeComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 			{
 				FStaticLightingSystemInterface::OnPrimitiveComponentUnregistered.Broadcast(Component);
 			}
 
-			for (UPrimitiveComponent* Component : TObjectRange<UPrimitiveComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+			for (UPrimitiveComponent* Component : TObjectRange<UPrimitiveComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 			{
 				FStaticLightingSystemInterface::OnPrimitiveComponentUnregistered.Broadcast(Component);
 
 				SubSlowTask.EnterProgressFrame(1, LOCTEXT("UnregisteringComponentsWithStaticLightingSystem", "Unregistering components with static lighting system"));
 			}
 
-			for (ULightComponentBase* Component : TObjectRange<ULightComponentBase>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+			for (ULightComponentBase* Component : TObjectRange<ULightComponentBase>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 			{
 				FStaticLightingSystemInterface::OnLightComponentUnregistered.Broadcast(Component);
 

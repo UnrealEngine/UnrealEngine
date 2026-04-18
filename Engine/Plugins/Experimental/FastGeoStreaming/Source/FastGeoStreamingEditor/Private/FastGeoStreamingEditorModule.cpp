@@ -39,7 +39,7 @@ void FFastGeoStreamingEditorModule::ShutdownModule()
 
 void FFastGeoStreamingEditorModule::OnEditorSelectionChanged(UObject* /*ChangedObject*/)
 {
-	for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, /*bIncludeDerivedClasses=*/true, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 	{
 		It->ForEachComponentCluster([](FFastGeoComponentCluster& Cluster)
 		{

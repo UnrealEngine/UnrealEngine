@@ -52,7 +52,7 @@ TAutoConsoleVariable<int32> CVarWaterInfoRenderTargetResolutionMax(
 
 void OnWaterInfoRenderTargetResolutionMaxChanged_Callback(IConsoleVariable*)
 {
-	for (AWaterZone* WaterZoneActor : TObjectRange<AWaterZone>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
+	for (AWaterZone* WaterZoneActor : TObjectRange<AWaterZone>(RF_ClassDefaultObject | RF_ArchetypeObject, EInternalObjectFlags::Garbage))
 	{
 		if (WaterZoneActor)
 		{

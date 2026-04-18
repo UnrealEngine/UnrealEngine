@@ -399,7 +399,7 @@ void Validate()
 	int32 ErrorCount = 0;
 	{
 		FObjectReverseLookupCache<UStaticMesh, IStaticMeshComponent> TempLookup;
-		for (TComponentInterfaceIterator<IStaticMeshComponent> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TComponentInterfaceIterator<IStaticMeshComponent> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			if (It->GetStaticMesh())
 			{
@@ -412,7 +412,7 @@ void Validate()
 	// Scan and compare USkinnedAsset -> ISkinnedMeshComponent
 	{
 		FObjectReverseLookupCache<USkinnedAsset, ISkinnedMeshComponent> TempLookup;
-		for (TComponentInterfaceIterator<ISkinnedMeshComponent> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TComponentInterfaceIterator<ISkinnedMeshComponent> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			if (It->GetSkinnedAsset())
 			{
@@ -425,7 +425,7 @@ void Validate()
 	// Scan and compare UTexture -> UMaterialInterface
 	{
 		FObjectReverseLookupCache<UTexture, UMaterialInterface> TempLookup;
-		for (TObjectIterator<UMaterialInterface> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TObjectIterator<UMaterialInterface> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			TSet<UTexture*> ReferencedTextures;
 			GetReferencedTextures(*It, ReferencedTextures);
@@ -437,7 +437,7 @@ void Validate()
 	// Scan and compare UTextureCollection -> UMaterialInterface
 	{
 		FObjectReverseLookupCache<UTextureCollection, UMaterialInterface> TempLookup;
-		for (TObjectIterator<UMaterialInterface> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TObjectIterator<UMaterialInterface> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			TSet<UTextureCollection*> ReferencedTextureCollections;
 			GetReferencedTextureCollections(*It, ReferencedTextureCollections);
@@ -449,7 +449,7 @@ void Validate()
 	// Scan and compare UTexture -> UTexture
 	{
 		FObjectReverseLookupCache<UTexture, UTexture> TempLookup;
-		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			UTexture* Texture = *It;
 			if (Texture->GetCompositeTexture() != nullptr && Texture->GetCompositeTexture() != Texture)
@@ -463,7 +463,7 @@ void Validate()
 	// Scan and compare UMaterialInterface -> UPrimitiveComponent
 	{
 		FObjectReverseLookupCache<UMaterialInterface, IPrimitiveComponent> TempLookup;
-		for (TComponentInterfaceIterator<IPrimitiveComponent> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TComponentInterfaceIterator<IPrimitiveComponent> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			IPrimitiveComponent* Component = *It;
 			if (Component->IsRenderStateCreated() && Component->GetSceneProxy() && !Component->IsRenderStateDirty())
@@ -479,7 +479,7 @@ void Validate()
 	// Scan and compare UMaterialInterface -> UMaterialInterface
 	{
 		FObjectReverseLookupCache<UMaterialInterface, UMaterialInstance> TempLookup;
-		for (TObjectIterator<UMaterialInstance> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TObjectIterator<UMaterialInstance> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			if (It->Parent)
 			{
@@ -567,7 +567,7 @@ namespace ObjectCacheContextImpl {
 		}
 
 		TSet<UMaterialInterface*> AffectedMaterials;
-		for (TObjectIterator<UMaterialInstance> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TObjectIterator<UMaterialInstance> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			UMaterialInstance* MaterialInstance = *It;
 			UMaterial* BaseMaterial = MaterialInstance->GetMaterial();
@@ -678,7 +678,7 @@ namespace ObjectCacheContextImpl {
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GetTextureAffectedByTexture_Iteration);
 
-		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			UTexture* Texture = *It;
 
@@ -703,7 +703,7 @@ TObjectCacheIterator<IPrimitiveComponent> FObjectCacheContext::GetPrimitiveCompo
 
 		TArray<IPrimitiveComponent*> Array;
 		Array.Reserve(4096);
-		for (TComponentInterfaceIterator<IPrimitiveComponent> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TComponentInterfaceIterator<IPrimitiveComponent> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			Array.Add(*It);
 		}
@@ -800,7 +800,7 @@ TObjectCacheIterator<UComponentType> FObjectCacheContext::TComponentTypeCache<UC
 
 		TArray<UComponentType*> Array;
 		Array.Reserve(4096);
-		for (ObjectIteratorType It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (ObjectIteratorType It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			Array.Add(*It);
 		}
@@ -1005,7 +1005,7 @@ TObjectCacheIterator<UMaterialInterface> FObjectCacheContext::GetMaterialsAffect
 
 		TMap<TObjectKey<UTexture>, TSet<UMaterialInterface*>> TempMap;
 		TempMap.Reserve(8192);
-		for (TObjectIterator<UMaterialInterface> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TObjectIterator<UMaterialInterface> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			UMaterialInterface* MaterialInterface = *It;
 			for (UTexture* Texture : GetUsedTextures(MaterialInterface))
@@ -1056,7 +1056,7 @@ TObjectCacheIterator<UMaterialInterface> FObjectCacheContext::GetMaterialsAffect
 
 		TMap<TObjectKey<UTextureCollection>, TSet<UMaterialInterface*>> TempMap;
 		TempMap.Reserve(8192);
-		for (TObjectIterator<UMaterialInterface> It(RF_ClassDefaultObject, true /*bIncludeDerivedClasses*/, GetObjectCacheInternalFlagsExclusion()); It; ++It)
+		for (TObjectIterator<UMaterialInterface> It(RF_ClassDefaultObject, GetObjectCacheInternalFlagsExclusion()); It; ++It)
 		{
 			UMaterialInterface* MaterialInterface = *It;
 			for (UTextureCollection* TextureCollection : GetUsedTextureCollections(MaterialInterface))

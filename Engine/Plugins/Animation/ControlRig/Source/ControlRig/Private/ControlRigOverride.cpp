@@ -18,7 +18,7 @@
 TAutoConsoleVariable<bool> CVarControlRigEnableOverrides(TEXT("ControlRig.Overrides"), false, TEXT("Enables overrides for use in Control Rig"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 {
-	for (TObjectIterator<UControlRigOverrideAsset> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+	for (TObjectIterator<UControlRigOverrideAsset> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 	{
 		UControlRigOverrideAsset* Override = *It;
 		if(IsValid(Override))
@@ -1703,7 +1703,7 @@ void UControlRigOverrideAsset::PostTransacted(const FTransactionObjectEvent& Tra
 
 	if(TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo)
 	{
-		for (TObjectIterator<UControlRig> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		for (TObjectIterator<UControlRig> It(RF_ClassDefaultObject, EInternalObjectFlags::Garbage); It; ++It)
 		{
 			UControlRig* ControlRig = *It;
 			if(IsValid(ControlRig))

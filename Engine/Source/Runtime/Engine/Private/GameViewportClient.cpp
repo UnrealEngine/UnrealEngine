@@ -4314,7 +4314,7 @@ bool UGameViewportClient::HandleDisplayAllLocationCommand( const TCHAR* Cmd, FOu
 		{
 			// add all un-GCable things immediately as that list is static
 			// so then we only have to iterate over dynamic things each frame
-			for (TObjectIterator<UObject> It(true); It; ++It)
+			for (TObjectIterator<UObject> It(EObjectIteratorFlags::OnlyGCedObjects); It; ++It)
 			{
 				if (!GUObjectArray.IsDisregardForGC(*It))
 				{
@@ -4346,7 +4346,7 @@ bool UGameViewportClient::HandleDisplayAllRotationCommand( const TCHAR* Cmd, FOu
 		{
 			// add all un-GCable things immediately as that list is static
 			// so then we only have to iterate over dynamic things each frame
-			for (TObjectIterator<UObject> It(true); It; ++It)
+			for (TObjectIterator<UObject> It(EObjectIteratorFlags::OnlyGCedObjects); It; ++It)
 			{
 				if (!GUObjectArray.IsDisregardForGC(*It))
 				{
