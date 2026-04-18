@@ -88,7 +88,8 @@ namespace UE::Mass
 		for (FQueuedProcessor& QueuedProcessor : ProcessorQueue)
 		{
 			QueuedProcessor.PrepareForExecute();
-			if (QueuedProcessor.bRequiresGameThread || !MASS_DO_PARALLEL)
+#if MASS_DO_PARALLEL
+			if (QueuedProcessor.bRequiresGameThread)
 			{
 				MainThreadProcessorCount++;
 				RemainingMainThreadProcessorIndices.Add(QueueIndex++);
@@ -97,6 +98,10 @@ namespace UE::Mass
 			{
 				RemainingProcessorIndices.Add(QueueIndex++);
 			}
+#else
+			MainThreadProcessorCount++;
+			RemainingMainThreadProcessorIndices.Add(QueueIndex++);
+#endif
 		}
 
 		PendingMainThreadProcessorCount.store(MainThreadProcessorCount);
