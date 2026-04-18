@@ -78,8 +78,7 @@ void FDataflowAbsSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 {
 	if (Out->IsA(&Sampler))
 	{
-		const FDataflowFloatSampler* FloatSampler = GetValue(Context, &Sampler).TryGet <FDataflowFloatSampler>();
-		if (FloatSampler)
+		if (const FDataflowFloatSampler* FloatSampler = GetValue(Context, &Sampler).TryGet <FDataflowFloatSampler>())
 		{
 			TSharedRef<FDataflowAbsFloatSampler> Impl = MakeShared<FDataflowAbsFloatSampler>();
 
@@ -90,9 +89,7 @@ void FDataflowAbsSamplerNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 			SetValue(Context, OutSampler, &Sampler);
 			return;
 		}
-
-		const FDataflowVectorSampler* VectorSampler = GetValue(Context, &Sampler).TryGet<FDataflowVectorSampler>();
-		if (VectorSampler)
+		else if (const FDataflowVectorSampler* VectorSampler = GetValue(Context, &Sampler).TryGet<FDataflowVectorSampler>())
 		{
 			TSharedRef<FDataflowAbsVectorSampler> Impl = MakeShared<FDataflowAbsVectorSampler>();
 		

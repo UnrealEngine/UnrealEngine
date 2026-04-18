@@ -7,9 +7,6 @@
 
 #include "DataflowNormalizeSamplerNode.generated.h"
 
-/***********************************************************************************************************************
- * No Input Sampler nodes
- ***********************************************************************************************************************/
 USTRUCT()
 struct FDataflowNormalizeFloatSampler : public FDataflowFloatSamplerBase
 {
