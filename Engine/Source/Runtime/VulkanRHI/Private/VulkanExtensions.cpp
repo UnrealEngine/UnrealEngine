@@ -75,10 +75,10 @@ TAutoConsoleVariable<int32> GVulkanAllowSync2BarriersCVar(
 
 TAutoConsoleVariable<int32> GVulkanAllowDynamicRenderingCVar(
 	TEXT("r.Vulkan.AllowDynamicRendering"),
-	0,
+	1,
 	TEXT("Enables the use of VK_KHR_dynamic_rendering to remove the need for render passes. \n")
-	TEXT("0: Do not enable support for dynamic rendering (default)\n")
-	TEXT("1: Enable dynamic rendering"),
+	TEXT("0: Do not enable support for dynamic rendering\n")
+	TEXT("1: Enable dynamic rendering (default)"),
 	ECVF_ReadOnly
 );
 
