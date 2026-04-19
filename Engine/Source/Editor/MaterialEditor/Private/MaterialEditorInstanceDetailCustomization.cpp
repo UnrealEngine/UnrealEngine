@@ -45,6 +45,7 @@
 #include "Editor.h"
 #include "MaterialEditorValidation.h"
 #include "SWarningOrErrorBox.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SToolTip.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
@@ -95,12 +96,30 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 		if (bWarn)
 		{
 			// Insert optional validation warning row at the top of the category.
+			const bool bHasHyperlink = ValidationContext.HyperlinkAction.IsBound();
+			const FSimpleDelegate HyperlinkAction = ValidationContext.HyperlinkAction;
+			const FText  HyperlinkText = ValidationContext.HyperlinkText;
 			GroupsCategory.AddCustomRow(LOCTEXT("ValidationWarningRow", "Validation Warning"))
 			.WholeRowContent()
 			[
 				SNew(SWarningOrErrorBox)
-				.Visibility(EVisibility::Visible)
 				.Message(ValidationContext.Message)
+				[
+					SNew(SButton)
+					.ContentPadding(FMargin(4.0, 6.0))
+					.ToolTipText(HyperlinkText)
+					.Visibility(bHasHyperlink ? EVisibility::Visible : EVisibility::Collapsed)
+					.OnClicked_Lambda([HyperlinkAction]()
+					{
+						HyperlinkAction.ExecuteIfBound();
+						return FReply::Handled();
+					})
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.Search"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
 			];
 		}
 	}

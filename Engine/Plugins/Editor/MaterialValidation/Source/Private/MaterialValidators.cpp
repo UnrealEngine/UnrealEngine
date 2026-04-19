@@ -16,6 +16,7 @@
 #include "MaterialValidationConfig.h"
 #include "MaterialValidationGroup.h"
 #include "MaterialValidationLibrary.h"
+#include "MaterialValidationSimilarityBrowser.h"
 #include "Misc/DataValidation.h"
 #include "Misc/PackageName.h"
 #include "SourceControlOperations.h"
@@ -251,9 +252,21 @@ bool UMaterialEditorValidator_Permutation::Validate(UMaterialInterface* InMateri
 			const int32 NumShaders = bHasStaticPermutation ? UMaterialEditingLibrary::GetNumShaderTypes(MaterialInstance) : UMaterialEditingLibrary::GetNumShaderTypes(BaseMaterial);
 
 			InContext.Message = FText::Format(
-				LOCTEXT("MaterialEditorValidation_Warn", "This material instance creates a new permutation of Base Material '{0}'.\nA permutation of this material is likely to generate {1} unique shaders.\nCan you use an existing permutation instead?"),
+				LOCTEXT("MaterialEditorValidation_Warn", "This material instance creates a new permutation of Base Material '{0}'. It generates {1} shaders. Can you use or match an existing permutation?"),
 				FText::FromString(BaseMaterial->GetName()),
 				FText::AsNumber(NumShaders));
+
+			TWeakObjectPtr<const UMaterialValidationGroup> WeakGroup(Group);
+			FSoftObjectPath BaseMaterialPath(BaseMaterial);
+			TWeakObjectPtr<UMaterialInstanceConstant> WeakInstance(MaterialInstance);
+			InContext.HyperlinkText = LOCTEXT("MaterialEditorValidation_FindSimilar", "Find similar instances...");
+			InContext.HyperlinkAction = FSimpleDelegate::CreateLambda([WeakGroup, BaseMaterialPath, WeakInstance]()
+			{
+				if (WeakGroup.IsValid() && WeakInstance.IsValid())
+				{
+					SMaterialInstanceSimilarityBrowser::CreateWindow(WeakGroup.Get(), BaseMaterialPath, WeakInstance.Get());
+				}
+			});
 
 			return false;
 		}
