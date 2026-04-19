@@ -32,7 +32,7 @@ UCinePrestreamingRecorderSetting::UCinePrestreamingRecorderSetting()
 	ShowFlagsToDisable.Add("ShowFlag.Atmosphere");
 	ShowFlagsToDisable.Add("ShowFlag.VolumetricFog");
 	ShowFlagsToDisable.Add("ShowFlag.VolumetricLightmap");
-	ShowFlagsToDisable.Add("ShowFlag.LumenGlobalIllumiination");
+	ShowFlagsToDisable.Add("ShowFlag.LumenGlobalIllumination");
 	ShowFlagsToDisable.Add("ShowFlag.LumenReflections");
 	ShowFlagsToDisable.Add("ShowFlag.AmbientOcclusion");
 	ShowFlagsToDisable.Add("ShowFlag.DistanceFieldAO");
@@ -212,7 +212,7 @@ void UCinePrestreamingRecorderSetting::CreateAssetsFromData()
 
 		// If they don't specify a shot, take it out of the format string to avoid having a folder named "no shot"
 		TSharedPtr<MoviePipeline::FCameraCutSubSectionHierarchyNode> Node = ShotInfo.SubSectionHierarchy;
-		if (!Node->GetParent().IsValid())
+		if (!Node.IsValid() || !Node->GetParent().IsValid())
 		{
 			FormatOverrides.Add(TEXT("shot_name"), TEXT(""));
 		}
@@ -223,7 +223,10 @@ void UCinePrestreamingRecorderSetting::CreateAssetsFromData()
 		GetPipeline()->ResolveFilenameFormatArguments(FileNameFormatString, FormatOverrides, FinalFilePath, FinalFormatArgs, &Segment.OutputState);
 
 		// Remove the final "." ResolveFilenameFormatArgs adds
-		FinalFilePath.LeftChopInline(1);
+		if (FinalFilePath.EndsWith(TEXT(".")))
+		{
+			FinalFilePath.LeftChopInline(1);
+		}
 		FPaths::NormalizeDirectoryName(FinalFilePath);
 
 		// Look to see if we already have a output file to append this to.
@@ -245,7 +248,7 @@ void UCinePrestreamingRecorderSetting::CreateAssetsFromData()
 			OutputSegment->ShotIndex = Segment.OutputState.ShotIndex;
 
 			// We only use the leafmost moviescene as that's the one that actually gets modified.
-			OutputSegment->MovieScene = Node->MovieScene.Get();
+			OutputSegment->MovieScene = Node.IsValid() ? Node->MovieScene.Get() : nullptr;
 			OutputSegment->Range = UE::MovieScene::ConvertToDiscreteRange(ShotInfo.OuterToInnerTransform.ComputeTraversedHull(ShotInfo.TotalOutputRangeRoot));
 		}
 
@@ -357,8 +360,8 @@ void UCinePrestreamingRecorderSetting::CreateAssetsFromData()
 		FMoviePipelineCinePrestreamingGeneratedData NewData;
 		NewData.StreamingData = DataTarget;
 
-		ULevelSequence* LevelSequence = Segment.MovieScene->GetTypedOuter<ULevelSequence>();
-		NewData.AssetName = LevelSequence->GetName() + TEXT("_PreStream");
+		ULevelSequence* LevelSequence = Segment.MovieScene ? Segment.MovieScene->GetTypedOuter<ULevelSequence>() : nullptr;
+		NewData.AssetName = LevelSequence ? LevelSequence->GetName() + TEXT("_PreStream") : TEXT("PreStream");
 		NewData.PackagePath = Segment.FilePath;
 		NewData.MovieScene = Segment.MovieScene;
 		NewData.Range = Segment.Range;
@@ -369,8 +372,10 @@ void UCinePrestreamingRecorderSetting::CreateAssetsFromData()
 	// before modifying the target sequence, as saving duplicates them
 	// into a package (which will modify GeneratedData to point to the new one)
 #if WITH_EDITOR
-	UCinePrestreamingEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UCinePrestreamingEditorSubsystem>();
-	Subsystem->CreatePackagesFromGeneratedData(/*InOut*/GeneratedData);
+	if (UCinePrestreamingEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UCinePrestreamingEditorSubsystem>())
+	{
+		Subsystem->CreatePackagesFromGeneratedData(/*InOut*/GeneratedData);
+	}
 #endif
 	if (bModifyTargetSequence)
 	{
@@ -385,6 +390,11 @@ void UCinePrestreamingRecorderSetting::ModifyTargetSequences(const TArray<FMovie
 {
 	for (const FMoviePipelineCinePrestreamingGeneratedData& Data : InData)
 	{
+		if (!Data.MovieScene)
+		{
+			continue;
+		}
+
 		const bool bReadOnly = Data.MovieScene->IsReadOnly();
 		Data.MovieScene->SetReadOnly(false);
 
@@ -406,8 +416,7 @@ void UCinePrestreamingRecorderSetting::ModifyTargetSequences(const TArray<FMovie
 		PrestreamingTrack->AddSection(*Section);
 
 		Section->SetPrestreamingAsset(Data.StreamingData);
-		TRange<FFrameNumber> SectionRange = Data.Range;
-		Section->SetRange(SectionRange);
+		Section->SetRange(Data.Range);
 		Data.MovieScene->SetReadOnly(bReadOnly);
 	}
 }

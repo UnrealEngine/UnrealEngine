@@ -10,7 +10,7 @@ class FMenuBuilder;
 class UMovieSceneCinePrestreamingSection;
 
 /**
- * A sequencer track editor for data layer tracks.
+ * A sequencer track editor for cinematic prestreaming tracks.
  */
 class FCinePrestreamingTrackEditor
 	: public FMovieSceneTrackEditor
@@ -31,15 +31,15 @@ protected:
 	TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
 
 private:
-	/** Adds a new section which spans the length of the owning movie scene with the specified desired state. */
-	UMovieSceneCinePrestreamingSection* AddNewSection(UMovieScene* MovieScene, UMovieSceneTrack* DataLayerTrack /*, EDataLayerState DesiredState*/);
+	/** Adds a new section which spans the length of the owning movie scene. */
+	UMovieSceneCinePrestreamingSection* AddNewSection(UMovieScene* MovieScene, UMovieSceneTrack* PrestreamingTrack);
 
 	/** Handles when the add track menu item is activated. */
 	void HandleAddTrack();
 
-	/** Builds the add data layer menu which is displayed on the track. */
-	TSharedRef<SWidget> BuildAddDataLayerMenu(UMovieSceneTrack* DataLayerTrack);
+	/** Builds the add prestreaming menu which is displayed on the track. */
+	TSharedRef<SWidget> BuildAddPrestreamingMenu(UMovieSceneTrack* PrestreamingTrack);
 
-	/** Called to add a new section with a desired state. */
-	void HandleAddNewSection(UMovieSceneTrack* DataLayerTrack/*, EDataLayerState DesiredState*/);
+	/** Called to add a new section. */
+	void HandleAddNewSection(UMovieSceneTrack* PrestreamingTrack);
 };
