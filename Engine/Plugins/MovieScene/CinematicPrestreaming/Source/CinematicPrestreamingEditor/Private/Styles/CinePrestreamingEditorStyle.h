@@ -24,7 +24,7 @@ public:
 		const FVector2D Icon48x48(48.0f, 48.0f);
 		const FVector2D Icon64x64(64.0f, 64.0f);
 
-		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/CinematicPrestreaming/Content"));
+		SetContentRoot(FPaths::EnginePluginsDir() / TEXT("MovieScene/CinematicPrestreaming/Resources"));
 
 		Set("Sequencer.Tracks.CinePrestreaming_16", new IMAGE_BRUSH_SVG("CinePrestreaming_16", Icon16x16));
 		Set("Sequencer.Tracks.CinePrestreaming_64", new IMAGE_BRUSH_SVG("CinePrestreaming_64", Icon64x64));
