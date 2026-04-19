@@ -30,22 +30,22 @@ struct FChaosVDMetricsSettings
 	GENERATED_BODY()
 
 	UPROPERTY()
-	float SimpleMinThreshold;
+	float SimpleMinThreshold = 0.0f;
 
 	UPROPERTY()
-	float SimpleMaxThreshold;
+	float SimpleMaxThreshold = 0.0f;
 
 	UPROPERTY()
-	float ComplexMinThreshold;
+	float ComplexMinThreshold = 0.0f;
 
 	UPROPERTY()
-	float ComplexMaxThreshold;
+	float ComplexMaxThreshold = 0.0f;
 
 	UPROPERTY()
-	float AllMinThreshold;
+	float AllMinThreshold = 0.0f;
 
 	UPROPERTY()
-	float AllMaxThreshold;
+	float AllMaxThreshold = 0.0f;
 
 	double GetMinThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity);
 	void SetMinThreshold(ChaosVDCollisionComplexityFilteringOptions Complexity, double InMin);
