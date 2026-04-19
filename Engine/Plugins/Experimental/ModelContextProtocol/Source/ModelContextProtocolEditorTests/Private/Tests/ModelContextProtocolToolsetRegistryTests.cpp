@@ -132,10 +132,15 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AI.ModelContextPro
 		CallParams->SetObjectField(TEXT("arguments"), ToolArguments);
 
 		TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(100), CallParams);
-		// tools/call returns an SSE stream; use a short activity timeout since the tool completes synchronously.
-		SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
+		// tools/call returns an SSE stream with Connection: keep-alive and no Content-Length
+		// (MultipleWriteStream responses skip Content-Length; see HttpConnectionResponseWriteContext.cpp).
+		// MCP clients are expected to close the stream after matching the response request id, but
+		// FHttpRequest has no such knowledge -- it waits for its activity timeout, firing the callback
+		// with bConnected=false while Response still holds the full SSE payload. Use a short activity
+		// timeout to finish the test quickly and only assert on the payload, never on bConnected.
+		SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool /*bConnected*/)
 		{
-			if (TestTrue("Should connect for load_toolset", bConnected) && TestTrue("Should have response", Response.IsValid()))
+			if (TestTrue("Should have response for load_toolset", Response.IsValid()))
 			{
 				TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 				if (JsonResponse.IsValid())
