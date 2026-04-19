@@ -67,7 +67,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Prestreaming)
 	int32 StartFrameOffset = 0;
 
-	/** If If MovieScene.PreStream.QualityLevel is less than this then discard this section at runtime. */
+	/** If MovieScene.PreStream.QualityLevel is less than this then discard this section at runtime. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Prestreaming, AdvancedDisplay)
 	int32 QualityLevel = 0;
 

@@ -92,13 +92,6 @@ struct FCinePrestreamingSection
 
 	FText GetEvalOffsetText() const
 	{
-		// UMovieSceneCinePrestreamingSection* Section = WeakSection.Get();
-		// if (Section)
-		// {
-		// 	const FFrameTime OffsetTime = Section->GetOffsetTime().Get(FFrameTime());
-		// 	return FText::Format(LOCTEXT("EvaluationOffsetFormatString", "(Evaluation Offset: {0} Frames)"), OffsetTime.FrameNumber.Value);
-		// }
-
 		return FText();
 	}
 
@@ -189,7 +182,7 @@ TSharedPtr<SWidget> FCinePrestreamingTrackEditor::BuildOutlinerEditWidget(const 
 {
 	return UE::Sequencer::MakeAddButton(
 		LOCTEXT("AddCinePrestreaming_ButtonLabel", "Cinematic Prestreaming"),
-		FOnGetContent::CreateSP(this, &FCinePrestreamingTrackEditor::BuildAddDataLayerMenu, Track),
+		FOnGetContent::CreateSP(this, &FCinePrestreamingTrackEditor::BuildAddPrestreamingMenu, Track),
 		Params.ViewModel);
 }
 
@@ -202,7 +195,6 @@ UMovieSceneCinePrestreamingSection* FCinePrestreamingTrackEditor::AddNewSection(
 
 	UMovieSceneCinePrestreamingSection* PrestreamingSection = CastChecked<UMovieSceneCinePrestreamingSection>(PrestreamingTrack->CreateNewSection());
 
-	TRange<FFrameNumber> SectionRange = MovieScene->GetPlaybackRange();
 	PrestreamingSection->InitialPlacement(PrestreamingTrack->GetAllSections(), MovieScene->GetPlaybackRange().GetLowerBoundValue(), DiscreteSize(MovieScene->GetPlaybackRange()), true);
 	PrestreamingTrack->AddSection(*PrestreamingSection);
 
@@ -217,7 +209,7 @@ void FCinePrestreamingTrackEditor::HandleAddTrack()
 		return;
 	}
 
-	const FScopedTransaction Transaction(LOCTEXT("AddDataLayerTrack_Transaction", "Add Cinematic Prestreaming Track"));
+	const FScopedTransaction Transaction(LOCTEXT("AddCinePrestreamingTrack_Transaction", "Add Cinematic Prestreaming Track"));
 	FocusedMovieScene->Modify();
 
 	UMovieSceneCinePrestreamingTrack* NewTrack = FocusedMovieScene->AddTrack<UMovieSceneCinePrestreamingTrack>();
@@ -230,7 +222,7 @@ void FCinePrestreamingTrackEditor::HandleAddTrack()
 	}
 }
 
-TSharedRef<SWidget> FCinePrestreamingTrackEditor::BuildAddDataLayerMenu(UMovieSceneTrack* PrestreamingTrack)
+TSharedRef<SWidget> FCinePrestreamingTrackEditor::BuildAddPrestreamingMenu(UMovieSceneTrack* PrestreamingTrack)
 {
 	FMenuBuilder MenuBuilder(true, nullptr);
 
