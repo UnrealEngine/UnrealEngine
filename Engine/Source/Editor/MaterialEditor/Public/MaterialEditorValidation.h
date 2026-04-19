@@ -13,6 +13,8 @@ class UMaterialInterface;
 struct FMaterialEditorValidatorContext
 {
 	FText Message;
+	FText HyperlinkText;
+	FSimpleDelegate HyperlinkAction;
 };
 
 /** Base interface for validators that can be registered with the UMaterialEditorValidationSubsystem. */

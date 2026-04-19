@@ -147,7 +147,7 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	static void GetMaterialProperties(FMaterialDatabaseAssetHierarchyInfo const& InInfo, TArray<FMaterialDatabaseAssetPropertyDesc>& OutProperties);
 	
 	/**
-	 * Get all the material property values for a material instance in a material hierarchy
+	 * Get all the material property values for a material instance in a material hierarchy.
 	 *
 	 * @param	InInfo			The full hierarchy info. This is typically resolved by first calling GetMaterialHierarchyInfo().
 	 * @param	InMaterialIndex	The index of the material instance in the hierarchy. The instances are in the order defined by FMaterialDatabaseAssetHierarchyInfo::MaterialPaths.
@@ -155,6 +155,16 @@ class UMaterialValidationLibrary : public UBlueprintFunctionLibrary
 	 */
 	UFUNCTION(BlueprintCallable, Category = Material)
 	static void GetMaterialPropertyValues(FMaterialDatabaseAssetHierarchyInfo const& InInfo, int32 InMaterialIndex, TArray<FMaterialDatabaseAssetPropertyValue>& OutValues);
+
+	/**
+	 * Get all the currently edited material property values for a live, possibly unsaved, material instance object.
+	 * The property layout (switch and mask names) is taken from InInfo and must be for the same base material.
+	 *
+	 * @param	InInfo				The full hierarchy info for the base material (from GetMaterialHierarchyInfo()).
+	 * @param	InMaterialInstance	The material instance object to read values from.
+	 * @param	OutValues			Returns an array of property values, one for each of the material properties as returned by GetProperties().
+	 */
+	static void GetMaterialPropertyValues(FMaterialDatabaseAssetHierarchyInfo const& InInfo, UMaterialInstanceConstant* InMaterialInstance, TArray<FMaterialDatabaseAssetPropertyValue>& OutValues);
 
 	/**
 	 * Get the diff between two versions of a UMaterialValidationGroup for a single base material.

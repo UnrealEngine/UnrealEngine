@@ -880,8 +880,7 @@ static UMaterialInstanceConstant* CreateMaterialInstance(UMaterial& InBaseMateri
 	return MaterialInstance;
 }
 
-} //namespace MaterialValidationLibrary
-
+} // namespace MaterialValidationLibrary
 
 UMaterialValidationLibrary::UMaterialValidationLibrary(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -1456,8 +1455,7 @@ void UMaterialValidationLibrary::GetMaterialHierarchyInfo(UMaterialValidationGro
 namespace MaterialValidationLibrary {
 
 /**
- * Enumeration of all of the UMaterialInstance base properties.
- * Aside from PermutationHash (kept in same enum for simplicity) these are the property overrides that trigger static permutations.
+ * Enumeration of all of the UMaterialInstance base properties. These are the property overrides that trigger static permutations.
  */
 enum class EMaterialInstanceStaticProperties : int32
 {
@@ -1582,7 +1580,7 @@ static_assert(UE_ARRAY_COUNT(UsageFlagPropertyIds) == MATUSAGE_MAX, "UsageFlagPr
 
 static int32 GetPropertyCount(FMaterialDatabaseAssetHierarchyInfo const& InInfo)
 {
-	return UE_ARRAY_COUNT(MaterialValidationLibrary::StaticPropertyInfos) + MATUSAGE_MAX + InInfo.StaticSwitchNames.Num() + InInfo.ComponentMaskNames.Num();
+	return UE_ARRAY_COUNT(StaticPropertyInfos) + MATUSAGE_MAX + InInfo.StaticSwitchNames.Num() + InInfo.ComponentMaskNames.Num();
 }
 
 /** Read a single bit from a packed uint32 array (1 bit per element). Returns false if the index is out of range. */
@@ -1612,6 +1610,129 @@ static FString FormatComponentMask(uint32 InValue)
 	return *RGBA;
 }
 
+
+/** Get all the material property values for a material instance in a material hierarchy. */
+static void GetPropertyValuesFromAssetData(
+	FMaterialDatabaseAssetHierarchyInfo const& InInfo,
+	FMaterialValidationAssetData_MaterialInstance const& AssetData,
+	TArray<FMaterialDatabaseAssetPropertyValue>& OutValues)
+{
+	const int32 PropertyCount = MaterialValidationLibrary::GetPropertyCount(InInfo);
+	OutValues.Reset(PropertyCount);
+
+	for (FMaterialInstanceStaticPropertyInfo const& PropInfo : StaticPropertyInfos)
+	{
+		OutValues.Add({
+			.Value = PropInfo.GetPropertyValueAsStringFunction(AssetData.StaticProperties),
+			.bIsModifiedFromParent = PropInfo.GetIsPropertyModifiedFunction(AssetData.StaticPropertyOverrideFlags) });
+	}
+
+	for (int32 Index = 0; Index < MATUSAGE_MAX; ++Index)
+	{
+		const bool bValue = (AssetData.StaticProperties.UsageFlags & (1u << Index)) != 0;
+		const bool bModified = (AssetData.StaticPropertyOverrideFlags.Override_UsageFlags & (1u << Index)) != 0;
+		OutValues.Add({ .Value = bValue ? TEXT("1") : TEXT("0"), .bIsModifiedFromParent = bModified });
+	}
+
+	for (int32 Index = 0; Index < InInfo.StaticSwitchNames.Num(); ++Index)
+	{
+		const uint32 BitArrayIndex = (uint32)Index / 32;
+		const uint32 BitIndex = (uint32)Index % 32;
+
+		if (ensure(AssetData.StaticSwitchOverrideValues.IsValidIndex(BitArrayIndex) && AssetData.StaticSwitchOverrideMask.IsValidIndex(BitArrayIndex)))
+		{
+			const bool bValue = (AssetData.StaticSwitchOverrideValues[BitArrayIndex] & (1u << BitIndex)) != 0;
+			const bool bModified = (AssetData.StaticSwitchOverrideMask[BitArrayIndex] & (1u << BitIndex)) != 0;
+			OutValues.Add({ .Value = bValue ? TEXT("1") : TEXT("0"), .bIsModifiedFromParent = bModified });
+		}
+		else
+		{
+			// Mismatch possibly caused by add/removal of parameters since database build.
+			OutValues.Add({ .Value = TEXT("?"), .bIsModifiedFromParent = false });
+		}
+	}
+
+	for (int32 Index = 0; Index < InInfo.ComponentMaskNames.Num(); ++Index)
+	{
+		const uint32 BitArrayIndex = Index / 8;
+		const uint32 BitIndex = (Index * 4) % 32;
+
+		if (ensure(AssetData.ComponentMaskOverrideValues.IsValidIndex(BitArrayIndex) && AssetData.ComponentMaskOverrideMask.IsValidIndex(BitArrayIndex)))
+		{
+			const uint32 Value = (AssetData.ComponentMaskOverrideValues[BitArrayIndex] >> BitIndex) & 0xf;
+			const bool bModified = ((AssetData.ComponentMaskOverrideMask[BitArrayIndex] >> BitIndex) & 0xf) != 0;
+			OutValues.Add({ .Value = MaterialValidationLibrary::FormatComponentMask(Value), .bIsModifiedFromParent = bModified });
+		}
+		else
+		{
+			// Mismatch possibly caused by add/removal of parameters since database build.
+			OutValues.Add({ .Value = TEXT("?"), .bIsModifiedFromParent = false });
+		}
+	}
+}
+
+} // namespace MaterialValidationLibrary
+
+void UMaterialValidationLibrary::GetMaterialProperties(FMaterialDatabaseAssetHierarchyInfo const& InInfo, TArray<FMaterialDatabaseAssetPropertyDesc>& OutProperties)
+{
+	const int32 PropertyCount = MaterialValidationLibrary::GetPropertyCount(InInfo);
+	OutProperties.Reset(PropertyCount);
+
+	for (MaterialValidationLibrary::FMaterialInstanceStaticPropertyInfo const& StaticPropertyInfo : MaterialValidationLibrary::StaticPropertyInfos)
+	{
+		OutProperties.Add({ .Id = StaticPropertyInfo.PropertyId, .Name = StaticPropertyInfo.PropertyName, .Category = EMaterialPropertyCategory::StaticProperty });
+	}
+	for (int32 Index = 0; Index < MATUSAGE_MAX; ++Index)
+	{
+		OutProperties.Add({ .Id = MaterialValidationLibrary::UsageFlagPropertyIds[Index], .Name = FName(*UMaterialInterface::GetUsageName((EMaterialUsage)Index)), .Category = EMaterialPropertyCategory::UsageFlag});
+	}
+	for (const FName Name : InInfo.StaticSwitchNames)
+	{
+		OutProperties.Add({ .Id = Name, .Name = Name, .Category = EMaterialPropertyCategory::StaticSwitch});
+	}
+	for (const FName Name : InInfo.ComponentMaskNames)
+	{
+		OutProperties.Add({ .Id = Name, .Name = Name, .Category = EMaterialPropertyCategory::ComponentMask });
+	}
+}
+	
+void UMaterialValidationLibrary::GetMaterialPropertyValues(FMaterialDatabaseAssetHierarchyInfo const& InInfo, int32 InMaterialIndex, TArray<FMaterialDatabaseAssetPropertyValue>& OutValues)
+{
+	if (!ensure(InInfo.MaterialAssetDatas.IsValidIndex(InMaterialIndex)))
+	{
+		OutValues.Reset();
+		return;
+	}
+
+	MaterialValidationLibrary::GetPropertyValuesFromAssetData(InInfo, InInfo.MaterialAssetDatas[InMaterialIndex], OutValues);
+}
+
+void UMaterialValidationLibrary::GetMaterialPropertyValues(FMaterialDatabaseAssetHierarchyInfo const& InInfo, UMaterialInstanceConstant* InMaterialInstance, TArray<FMaterialDatabaseAssetPropertyValue>& OutValues)
+{
+	OutValues.Reset();
+
+	if (InMaterialInstance == nullptr)
+	{
+		return;
+	}
+
+	UMaterial* const BaseMaterial = InMaterialInstance->GetMaterial();
+	if (BaseMaterial == nullptr)
+	{
+		return;
+	}
+
+	MaterialValidationLibrary::FMaterialPermutationData PermutationData;
+	MaterialValidationLibrary::BuildPermutationData(*BaseMaterial, PermutationData);
+
+	FMaterialValidationAssetData_MaterialInstance AssetData;
+	MaterialValidationLibrary::GetAssetData(*InMaterialInstance, PermutationData, AssetData);
+
+	MaterialValidationLibrary::GetPropertyValuesFromAssetData(InInfo, AssetData, OutValues);
+}
+
+namespace MaterialValidationLibrary {
+
 /** String shown to indicate that a material instance property is being inherited from its parent. */
 static const TCHAR* GInheritedValueString = TEXT("[Inherited]");
 
@@ -1630,7 +1751,7 @@ static void BuildStaticPropertyDiff(
 	FStaticPermutationProperties const& InNew,
 	TArray<FMaterialInstancePropertyDiff>& InOutDiffs)
 {
-	for (MaterialValidationLibrary::FMaterialInstanceStaticPropertyInfo const& StaticPropertyInfo : MaterialValidationLibrary::StaticPropertyInfos)
+	for (MaterialValidationLibrary::FMaterialInstanceStaticPropertyInfo const& StaticPropertyInfo : StaticPropertyInfos)
 	{
 		AddDiffIfChanged(
 			StaticPropertyInfo.PropertyName,
@@ -1649,7 +1770,7 @@ static void BuildStaticPropertyDiff(
 	FStaticPermutationPropertyOverrideFlags const& InNewOverrideFlags,
 	TArray<FMaterialInstancePropertyDiff>& InOutDiffs)
 {
-	for (MaterialValidationLibrary::FMaterialInstanceStaticPropertyInfo const& StaticPropertyInfo : MaterialValidationLibrary::StaticPropertyInfos)
+	for (MaterialValidationLibrary::FMaterialInstanceStaticPropertyInfo const& StaticPropertyInfo : StaticPropertyInfos)
 	{
 		const bool bOldInherited = !StaticPropertyInfo.GetIsPropertyModifiedFunction(InOldOverrideFlags);
 		const bool bNewInherited = !StaticPropertyInfo.GetIsPropertyModifiedFunction(InNewOverrideFlags);
@@ -1825,93 +1946,7 @@ static void BuildInstancePropertyDiff(
 	}
 }
 
-} // MaterialValidationLibrary
-
-void UMaterialValidationLibrary::GetMaterialProperties(FMaterialDatabaseAssetHierarchyInfo const& InInfo, TArray<FMaterialDatabaseAssetPropertyDesc>& OutProperties)
-{
-	const int32 PropertyCount = MaterialValidationLibrary::GetPropertyCount(InInfo);
-	OutProperties.Reset(PropertyCount);
-
-	for (MaterialValidationLibrary::FMaterialInstanceStaticPropertyInfo const& StaticPropertyInfo : MaterialValidationLibrary::StaticPropertyInfos)
-	{
-		OutProperties.Add({ .Id = StaticPropertyInfo.PropertyId, .Name = StaticPropertyInfo.PropertyName, .Category = EMaterialPropertyCategory::StaticProperty });
-	}
-	for (int32 Index = 0; Index < MATUSAGE_MAX; ++Index)
-	{
-		OutProperties.Add({ .Id = MaterialValidationLibrary::UsageFlagPropertyIds[Index], .Name = FName(*UMaterialInterface::GetUsageName((EMaterialUsage)Index)), .Category = EMaterialPropertyCategory::UsageFlag});
-	}
-	for (const FName Name : InInfo.StaticSwitchNames)
-	{
-		OutProperties.Add({ .Id = Name, .Name = Name, .Category = EMaterialPropertyCategory::StaticSwitch});
-	}
-	for (const FName Name : InInfo.ComponentMaskNames)
-	{
-		OutProperties.Add({ .Id = Name, .Name = Name, .Category = EMaterialPropertyCategory::ComponentMask });
-	}
-}
-	
-void UMaterialValidationLibrary::GetMaterialPropertyValues(FMaterialDatabaseAssetHierarchyInfo const& InInfo, int32 InMaterialIndex, TArray<FMaterialDatabaseAssetPropertyValue>& OutValues)
-{
-	const int32 PropertyCount = MaterialValidationLibrary::GetPropertyCount(InInfo);
-	OutValues.Reset(PropertyCount);
-
-	if (!ensure(InInfo.MaterialAssetDatas.IsValidIndex(InMaterialIndex)))
-	{
-		return;
-	}
-
-	FMaterialValidationAssetData_MaterialInstance const& AssetData = InInfo.MaterialAssetDatas[InMaterialIndex];
-
-	for (MaterialValidationLibrary::FMaterialInstanceStaticPropertyInfo const& StaticPropertyInfo : MaterialValidationLibrary::StaticPropertyInfos)
-	{
-		OutValues.Add({
-			.Value = StaticPropertyInfo.GetPropertyValueAsStringFunction(AssetData.StaticProperties),
-			.bIsModifiedFromParent = StaticPropertyInfo.GetIsPropertyModifiedFunction(AssetData.StaticPropertyOverrideFlags) });
-	}
-	
-	for (int32 Index = 0; Index < MATUSAGE_MAX; ++Index)
-	{
-		const bool bValue = (AssetData.StaticProperties.UsageFlags & (1u << Index)) != 0;
-		const bool bModified = (AssetData.StaticPropertyOverrideFlags.Override_UsageFlags & (1u << Index)) != 0;
-		OutValues.Add({	.Value = bValue ? TEXT("1") : TEXT("0"), .bIsModifiedFromParent = bModified});
-	}
-
-	for (int32 Index = 0; Index < InInfo.StaticSwitchNames.Num(); ++Index)
-	{
-		const uint32 BitArrayIndex = (uint32)Index / 32;
-		const uint32 BitIndex = (uint32)Index % 32;
-		
-		if (ensure(AssetData.StaticSwitchOverrideValues.IsValidIndex(BitArrayIndex) && AssetData.StaticSwitchOverrideMask.IsValidIndex(BitArrayIndex)))
-		{
-			const bool bValue = (AssetData.StaticSwitchOverrideValues[BitArrayIndex] & (1u << BitIndex)) != 0;
-			const bool bModified = (AssetData.StaticSwitchOverrideMask[BitArrayIndex] & (1u << BitIndex)) != 0;
-			OutValues.Add({ .Value = bValue ? TEXT("1") : TEXT("0"), .bIsModifiedFromParent = bModified });
-		}
-		else
-		{
-			// Mismatch possibly caused by add/removal of parameters since database build.
-			OutValues.Add({ .Value = TEXT("?"), .bIsModifiedFromParent = false });
-		}
-	}
-
-	for (int32 Index = 0; Index < InInfo.ComponentMaskNames.Num(); ++Index)
-	{
-		const uint32 BitArrayIndex = Index / 8;
-		const uint32 BitIndex = (Index * 4) % 32;
-
-		if (ensure(AssetData.ComponentMaskOverrideValues.IsValidIndex(BitArrayIndex) && AssetData.ComponentMaskOverrideMask.IsValidIndex(BitArrayIndex)))
-		{
-			const uint32 Value = (AssetData.ComponentMaskOverrideValues[BitArrayIndex] >> BitIndex) & 0xf;
-			const bool bModified = ((AssetData.ComponentMaskOverrideMask[BitArrayIndex] >> BitIndex) & 0xf) != 0;
-			OutValues.Add({ .Value = MaterialValidationLibrary::FormatComponentMask(Value), .bIsModifiedFromParent = bModified});
-		}
-		else
-		{
-			// Mismatch possibly caused by add/removal of parameters since database build.
-			OutValues.Add({ .Value = TEXT("?"), .bIsModifiedFromParent = false });
-		}
-	}
-}
+} // namespace MaterialValidationLibrary
 
 void UMaterialValidationLibrary::GetMaterialValidationDescDiff(
 	UMaterialValidationGroup const* InGroupOld,
