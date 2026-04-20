@@ -7,7 +7,7 @@ using EpicGames.Analytics.Generated;
 using EpicGames.Analytics.PerformanceTrends;
 using Microsoft.Extensions.Logging;
 
-namespace HordeServer.LicenseePromotionCandidate.PerformanceTrends
+namespace HordeServer.PerformanceTrends
 {
 
 	/// <summary>

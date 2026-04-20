@@ -2,7 +2,6 @@
 
 using System.Text.Json;
 using EpicGames.Horde.Secrets;
-using HordeServer.LicenseePromotionCandidate.Analytics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;

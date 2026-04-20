@@ -2,7 +2,7 @@
 
 using EpicGames.Analytics.PerformanceTrends;
 
-namespace HordeServer.LicenseePromotionCandidate.PerformanceTrends
+namespace HordeServer.PerformanceTrends
 {
 	/// <summary>
 	/// Interface for the Performance Trends service used for handling requests for performance trend data.
