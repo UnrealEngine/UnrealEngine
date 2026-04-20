@@ -4,7 +4,7 @@
 
 #include "TerminalBuffer.h"
 
-// ── Sequence accumulator caps ──
+// -- Sequence accumulator caps --
 // These limits prevent unbounded memory growth from pathological input.
 // Input exceeding a cap is silently discarded; the sequence still terminates normally.
 
@@ -227,7 +227,7 @@ void FVTParser::Parse(const uint8* Data, int32 Length)
 
 void FVTParser::ProcessCodepoint(uint32 Codepoint)
 {
-	// ── "Anywhere" transitions  - highest priority, override all states ──
+	// -- "Anywhere" transitions  - highest priority, override all states --
 
 	if (Codepoint == 0x1B) // ESC  - abort any sequence, begin new escape
 	{
@@ -278,7 +278,7 @@ void FVTParser::ProcessCodepoint(uint32 Codepoint)
 		}
 	}
 
-	// ── State-specific dispatch ──
+	// -- State-specific dispatch --
 
 	switch (State)
 	{
@@ -299,7 +299,7 @@ void FVTParser::ProcessCodepoint(uint32 Codepoint)
 	}
 }
 
-// ── Ground ──
+// -- Ground --
 
 void FVTParser::HandleGround(uint32 Codepoint)
 {
@@ -333,7 +333,7 @@ void FVTParser::HandleGround(uint32 Codepoint)
 	}
 }
 
-// ── Escape ──
+// -- Escape --
 
 void FVTParser::HandleEscape(uint32 Codepoint)
 {
@@ -344,7 +344,7 @@ void FVTParser::HandleEscape(uint32 Codepoint)
 		return;
 	}
 
-	// Intermediate bytes (0x20-0x2F) → collect, transition to EscapeIntermediate.
+	// Intermediate bytes (0x20-0x2F) -> collect, transition to EscapeIntermediate.
 	if (Codepoint >= 0x20 && Codepoint <= 0x2F)
 	{
 		EscapeIntermediateChars.Empty();
@@ -447,7 +447,7 @@ void FVTParser::HandleEscape(uint32 Codepoint)
 	}
 }
 
-// ── EscapeIntermediate ──
+// -- EscapeIntermediate --
 
 void FVTParser::HandleEscapeIntermediate(uint32 Codepoint)
 {
@@ -482,7 +482,7 @@ void FVTParser::HandleEscapeIntermediate(uint32 Codepoint)
 	State = EParserState::Ground;
 }
 
-// ── CSI Entry ──
+// -- CSI Entry --
 
 void FVTParser::HandleCSIEntry(uint32 Codepoint)
 {
@@ -543,7 +543,7 @@ void FVTParser::HandleCSIEntry(uint32 Codepoint)
 	}
 }
 
-// ── CSI Param ──
+// -- CSI Param --
 
 void FVTParser::HandleCSIParam(uint32 Codepoint)
 {
@@ -617,7 +617,7 @@ void FVTParser::HandleCSIParam(uint32 Codepoint)
 	// DEL (0x7F)  - ignore.
 }
 
-// ── CSI Intermediate ──
+// -- CSI Intermediate --
 
 void FVTParser::HandleCSIIntermediate(uint32 Codepoint)
 {
@@ -638,7 +638,7 @@ void FVTParser::HandleCSIIntermediate(uint32 Codepoint)
 		return;
 	}
 
-	// Parameter bytes (0x30-0x3F) after intermediates = error → CSIIgnore.
+	// Parameter bytes (0x30-0x3F) after intermediates = error -> CSIIgnore.
 	if (Codepoint >= 0x30 && Codepoint <= 0x3F)
 	{
 		State = EParserState::CSIIgnore;
@@ -656,7 +656,7 @@ void FVTParser::HandleCSIIntermediate(uint32 Codepoint)
 	// DEL (0x7F)  - ignore.
 }
 
-// ── CSI Ignore ──
+// -- CSI Ignore --
 
 void FVTParser::HandleCSIIgnore(uint32 Codepoint)
 {
@@ -683,7 +683,7 @@ void FVTParser::HandleCSIIgnore(uint32 Codepoint)
 	// DEL (0x7F)  - ignore.
 }
 
-// ── OSC String ──
+// -- OSC String --
 
 void FVTParser::HandleOSCString(uint32 Codepoint)
 {
@@ -718,7 +718,7 @@ void FVTParser::HandleOSCString(uint32 Codepoint)
 	}
 }
 
-// ── DCS Entry ──
+// -- DCS Entry --
 
 void FVTParser::HandleDCSEntry(uint32 Codepoint)
 {
@@ -747,7 +747,7 @@ void FVTParser::HandleDCSEntry(uint32 Codepoint)
 		return;
 	}
 
-	// Colon (0x3A)  - error → DCSIgnore.
+	// Colon (0x3A)  - error -> DCSIgnore.
 	if (Codepoint == 0x3A)
 	{
 		State = EParserState::DCSIgnore;
@@ -772,7 +772,7 @@ void FVTParser::HandleDCSEntry(uint32 Codepoint)
 	// DEL (0x7F)  - ignore.
 }
 
-// ── DCS Param ──
+// -- DCS Param --
 
 void FVTParser::HandleDCSParam(uint32 Codepoint)
 {
@@ -803,14 +803,14 @@ void FVTParser::HandleDCSParam(uint32 Codepoint)
 		return;
 	}
 
-	// Colon (0x3A)  - error → DCSIgnore.
+	// Colon (0x3A)  - error -> DCSIgnore.
 	if (Codepoint == 0x3A)
 	{
 		State = EParserState::DCSIgnore;
 		return;
 	}
 
-	// Private marker bytes (0x3C-0x3F) after initial position = error → DCSIgnore.
+	// Private marker bytes (0x3C-0x3F) after initial position = error -> DCSIgnore.
 	if (Codepoint >= 0x3C && Codepoint <= 0x3F)
 	{
 		State = EParserState::DCSIgnore;
@@ -848,7 +848,7 @@ void FVTParser::HandleDCSParam(uint32 Codepoint)
 	// DEL (0x7F)  - ignore.
 }
 
-// ── DCS Intermediate ──
+// -- DCS Intermediate --
 
 void FVTParser::HandleDCSIntermediate(uint32 Codepoint)
 {
@@ -868,7 +868,7 @@ void FVTParser::HandleDCSIntermediate(uint32 Codepoint)
 		return;
 	}
 
-	// Parameter bytes (0x30-0x3F) after intermediates = error → DCSIgnore.
+	// Parameter bytes (0x30-0x3F) after intermediates = error -> DCSIgnore.
 	if (Codepoint >= 0x30 && Codepoint <= 0x3F)
 	{
 		State = EParserState::DCSIgnore;
@@ -885,7 +885,7 @@ void FVTParser::HandleDCSIntermediate(uint32 Codepoint)
 	// DEL (0x7F)  - ignore.
 }
 
-// ── DCS Passthrough ──
+// -- DCS Passthrough --
 
 void FVTParser::HandleDCSPassthrough(uint32 Codepoint)
 {
@@ -897,7 +897,7 @@ void FVTParser::HandleDCSPassthrough(uint32 Codepoint)
 	// All other bytes (0x00-0x7E)  - silently consume.
 }
 
-// ── DCS Ignore ──
+// -- DCS Ignore --
 
 void FVTParser::HandleDCSIgnore(uint32 Codepoint)
 {
@@ -905,7 +905,7 @@ void FVTParser::HandleDCSIgnore(uint32 Codepoint)
 	// C0 controls are ignored. All other bytes (0x20-0x7F) are ignored.
 }
 
-// ── SOS/PM/APC String ──
+// -- SOS/PM/APC String --
 
 void FVTParser::HandleSOSPMAPCString(uint32 Codepoint)
 {
@@ -913,7 +913,7 @@ void FVTParser::HandleSOSPMAPCString(uint32 Codepoint)
 	// (ESC triggers Escape state, then '\' = ST; or 8-bit 0x9C = ST).
 }
 
-// ── Escape Sequence Dispatch (with intermediates) ──
+// -- Escape Sequence Dispatch (with intermediates) --
 
 void FVTParser::ExecuteEscapeSequence(uint32 FinalByte)
 {
@@ -923,7 +923,7 @@ void FVTParser::ExecuteEscapeSequence(uint32 FinalByte)
 	// (ESC ( B, ESC ) 0, etc.) which we silently ignore for now.
 }
 
-// ── CSI Dispatch ──
+// -- CSI Dispatch --
 
 void FVTParser::ExecuteCSI(uint32 FinalByte)
 {
@@ -1238,7 +1238,7 @@ void FVTParser::ExecuteCSI(uint32 FinalByte)
 	}
 }
 
-// ── SGR (Select Graphic Rendition) ──
+// -- SGR (Select Graphic Rendition) --
 
 void FVTParser::ExecuteSGR()
 {
@@ -1352,7 +1352,7 @@ void FVTParser::ExecuteSGR()
 	}
 }
 
-// ── Private Mode (CSI ? / CSI > / etc.) ──
+// -- Private Mode (CSI ? / CSI > / etc.) --
 
 void FVTParser::ExecutePrivateMode(uint32 FinalByte)
 {
@@ -1407,7 +1407,7 @@ void FVTParser::ExecutePrivateMode(uint32 FinalByte)
 	}
 }
 
-// ── OSC Dispatch ──
+// -- OSC Dispatch --
 
 void FVTParser::ExecuteOSC()
 {
@@ -1432,7 +1432,7 @@ void FVTParser::ExecuteOSC()
 	}
 }
 
-// ── Character Output ──
+// -- Character Output --
 
 bool FVTParser::IsZeroWidthCodepoint(uint32 Codepoint)
 {

@@ -2,6 +2,7 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "ITerminalSession.h"
 #include "STerminal.h"
 #include "TerminalBuffer.h"
 #include "VTParser.h"
@@ -12,7 +13,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-// ── Helpers ──
+// -- Helpers --
 
 /** Feed a string as UTF-8 bytes into the parser. */
 static void ParseTerminalString(FVTParser& Parser, const FString& Text)
@@ -21,12 +22,41 @@ static void ParseTerminalString(FVTParser& Parser, const FString& Text)
 	Parser.Parse(reinterpret_cast<const uint8*>(Utf8.Get()), Utf8.Length());
 }
 
-/** Synthesize a keyboard event. */
-static FKeyEvent MakeKeyEvent(FKey Key, bool bShift = false, bool bCtrl = false)
+/** Synthesize a keyboard event.
+ *  Only the LEFT modifier side is set to avoid the AltGr pattern (LeftCtrl + RightAlt on Windows)
+ *  being accidentally triggered when both bCtrl and bAlt are true. */
+static FKeyEvent MakeKeyEvent(FKey Key, bool bShift = false, bool bCtrl = false, bool bAlt = false, bool bCmd = false)
 {
-	FModifierKeysState Modifiers(bShift, bShift, bCtrl, bCtrl, false, false, false, false, false);
+	FModifierKeysState Modifiers(bShift, false, bCtrl, false, bAlt, false, bCmd, false, false);
 	return FKeyEvent(Key, Modifiers, 0, false, 0, 0);
 }
+
+/** Synthesize a keyboard event with the platform's copy/paste modifier held (Cmd on macOS, Ctrl elsewhere). */
+static FKeyEvent MakeCopyPasteKeyEvent(FKey Key)
+{
+#if PLATFORM_MAC
+	return MakeKeyEvent(Key, /*bShift*/ false, /*bCtrl*/ false, /*bAlt*/ false, /*bCmd*/ true);
+#else
+	return MakeKeyEvent(Key, /*bShift*/ false, /*bCtrl*/ true);
+#endif
+}
+
+/** Minimal recording ITerminalSession implementation for widget-level tests. */
+class FFakeTerminalSession : public ITerminalSession
+{
+public:
+	TArray<uint8> WrittenBytes;
+
+	virtual bool Create(const FString&, const FString&, int32, int32) override { return true; }
+	virtual void Shutdown() override {}
+	virtual void WriteInput(TArrayView<const uint8> Data) override
+	{
+		WrittenBytes.Append(Data.GetData(), Data.Num());
+	}
+	virtual void Resize(int32, int32) override {}
+	virtual TArray<uint8> ConsumeOutput() override { return {}; }
+	virtual bool IsRunning() const override { return true; }
+};
 
 /** Shared empty button set for synthesized pointer events. Static to avoid dangling references  - FPointerEvent stores a const TSet<FKey>& internally. */
 static const TSet<FKey> EmptyPressedButtons;
@@ -59,7 +89,7 @@ static FPointerEvent MakeWheelEvent(float WheelDelta, bool bCtrl = false)
 		Modifiers);
 }
 
-// ── Spec ──
+// -- Spec --
 
 BEGIN_DEFINE_SPEC(FSTerminalSpec, "Terminal.STerminal",
 	EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
@@ -116,9 +146,9 @@ void FSTerminalSpec::Define()
 		Terminal.Reset();
 	});
 
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 	// Foundational: coordinate mapping and buffer math
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 
 	Describe("Buffer Coordinate Mapping", [this]()
 	{
@@ -204,9 +234,9 @@ void FSTerminalSpec::Define()
 		});
 	});
 
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 	// Selection state: querying, text extraction, clearing
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 
 	Describe("IsCellSelected", [this]()
 	{
@@ -343,9 +373,9 @@ void FSTerminalSpec::Define()
 		});
 	});
 
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 	// Click selection: single, double (word), triple (line)
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 
 	Describe("Single Click", [this]()
 	{
@@ -417,9 +447,9 @@ void FSTerminalSpec::Define()
 		});
 	});
 
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 	// Drag selection
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 
 	Describe("Drag Selection", [this]()
 	{
@@ -459,9 +489,9 @@ void FSTerminalSpec::Define()
 		});
 	});
 
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 	// Drag auto-scroll (dragging above/below viewport)
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 
 	Describe("Drag Auto-Scroll", [this]()
 	{
@@ -582,9 +612,9 @@ void FSTerminalSpec::Define()
 		});
 	});
 
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 	// Keyboard selection (Shift+Arrow)
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 
 	Describe("Shift+Arrow Keyboard Selection", [this]()
 	{
@@ -721,9 +751,9 @@ void FSTerminalSpec::Define()
 		});
 	});
 
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 	// Mouse wheel scrolling
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 
 	Describe("Mouse Wheel Scrolling", [this]()
 	{
@@ -776,9 +806,9 @@ void FSTerminalSpec::Define()
 		});
 	});
 
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 	// Widget lifecycle: focus
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 
 	Describe("Focus", [this]()
 	{
@@ -803,9 +833,9 @@ void FSTerminalSpec::Define()
 		});
 	});
 
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 	// Alternate buffer scrolling
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 
 	Describe("Alternate Buffer Scrolling", [this]()
 	{
@@ -834,9 +864,9 @@ void FSTerminalSpec::Define()
 		});
 	});
 
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 	// Mouse tracking
-	// ═══════════════════════════════════════════════════════════════
+	// ===============================================================
 
 	Describe("Mouse Tracking", [this]()
 	{
@@ -862,6 +892,212 @@ void FSTerminalSpec::Define()
 			Terminal->OnMouseWheel(Geometry, MakeWheelEvent(1.0f));
 
 			TestTrue(TEXT("scrolled up"), Terminal->ScrollOffset > 0);
+		});
+	});
+
+	Describe("Keyboard Input", [this]()
+	{
+		It("should copy the selection on the platform copy shortcut instead of sending ETX", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+
+			WriteText(TEXT("Hello"));
+			const int32 AbsoluteRow = Terminal->Buffer.GetAbsoluteRow(0, 0);
+			Terminal->SelectionAnchor = FIntPoint(0, AbsoluteRow);
+			Terminal->SelectionActive = FIntPoint(4, AbsoluteRow);
+			Terminal->bHasSelection = true;
+
+			const FGeometry Geometry = MakeGeometry();
+			Terminal->OnKeyDown(Geometry, MakeCopyPasteKeyEvent(EKeys::C));
+
+			TestFalse(TEXT("selection cleared"), Terminal->bHasSelection);
+			TestEqual(TEXT("no bytes sent to the shell"), FakeSession->WrittenBytes.Num(), 0);
+
+			FString ClipboardText;
+			FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+			TestEqual(TEXT("clipboard roundtrip"), ClipboardText, FString(TEXT("Hello")));
+		});
+
+		It("should send ETX on Ctrl+C when there is no selection", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+
+			const FGeometry Geometry = MakeGeometry();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::C, /*bShift*/ false, /*bCtrl*/ true));
+
+			TestEqual(TEXT("byte count"), FakeSession->WrittenBytes.Num(), 1);
+			if (FakeSession->WrittenBytes.Num() == 1)
+			{
+				TestEqual(TEXT("ETX"), FakeSession->WrittenBytes[0], static_cast<uint8>(0x03));
+			}
+		});
+
+#if PLATFORM_MAC
+		It("should send ETX on Ctrl+C even with a selection (copy is Cmd+C on macOS)", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+
+			WriteText(TEXT("Hello"));
+			const int32 AbsoluteRow = Terminal->Buffer.GetAbsoluteRow(0, 0);
+			Terminal->SelectionAnchor = FIntPoint(0, AbsoluteRow);
+			Terminal->SelectionActive = FIntPoint(4, AbsoluteRow);
+			Terminal->bHasSelection = true;
+
+			const FGeometry Geometry = MakeGeometry();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::C, /*bShift*/ false, /*bCtrl*/ true));
+
+			TestEqual(TEXT("byte count"), FakeSession->WrittenBytes.Num(), 1);
+			if (FakeSession->WrittenBytes.Num() == 1)
+			{
+				TestEqual(TEXT("ETX"), FakeSession->WrittenBytes[0], static_cast<uint8>(0x03));
+			}
+			TestTrue(TEXT("selection preserved"), Terminal->bHasSelection);
+		});
+#endif
+
+		It("should send 0x0F to the shell when Ctrl+O is pressed", [this]()
+		{
+			// This is the originally reported regression: Ctrl+O (nano's Write Out) must reach the PTY.
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+
+			const FGeometry Geometry = MakeGeometry();
+			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::O, false, true));
+
+			TestEqual(TEXT("byte count"), FakeSession->WrittenBytes.Num(), 1);
+			if (FakeSession->WrittenBytes.Num() == 1)
+			{
+				TestEqual(TEXT("SI (Ctrl+O)"), FakeSession->WrittenBytes[0], static_cast<uint8>(0x0F));
+			}
+		});
+
+		It("should consume unmapped modified keys without writing to the session", [this]()
+		{
+			const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+			Terminal->Session = FakeSession;
+
+			const FGeometry Geometry = MakeGeometry();
+			const FReply Reply = Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Gamepad_FaceButton_Bottom, false, true));
+
+			TestTrue(TEXT("reply is handled"), Reply.IsEventHandled());
+			TestEqual(TEXT("no bytes written"), FakeSession->WrittenBytes.Num(), 0);
+		});
+	});
+
+	Describe("Shortcut Handlers", [this]()
+	{
+		Describe("HandleShiftArrowSelection", [this]()
+		{
+			It("should handle Shift+Up by starting a selection at the cursor", [this]()
+			{
+				TestFalse(TEXT("no selection initially"), Terminal->bHasSelection);
+
+				const TOptional<FReply> Reply = Terminal->HandleShiftArrowSelection(MakeKeyEvent(EKeys::Up, /*bShift*/ true));
+
+				TestTrue(TEXT("reply set"), Reply.IsSet());
+				TestTrue(TEXT("selection started"), Terminal->bHasSelection);
+			});
+
+			It("should decline non-arrow keys", [this]()
+			{
+				const TOptional<FReply> Reply = Terminal->HandleShiftArrowSelection(MakeKeyEvent(EKeys::A, /*bShift*/ true));
+				TestFalse(TEXT("reply unset"), Reply.IsSet());
+			});
+
+			It("should decline when Ctrl is also held", [this]()
+			{
+				const TOptional<FReply> Reply = Terminal->HandleShiftArrowSelection(MakeKeyEvent(EKeys::Up, /*bShift*/ true, /*bCtrl*/ true));
+				TestFalse(TEXT("reply unset"), Reply.IsSet());
+			});
+		});
+
+		Describe("HandleCopyShortcut", [this]()
+		{
+			It("should copy the selection and clear it when the copy modifier is held", [this]()
+			{
+				WriteText(TEXT("World"));
+				const int32 AbsoluteRow = Terminal->Buffer.GetAbsoluteRow(0, 0);
+				Terminal->SelectionAnchor = FIntPoint(0, AbsoluteRow);
+				Terminal->SelectionActive = FIntPoint(4, AbsoluteRow);
+				Terminal->bHasSelection = true;
+
+				const TOptional<FReply> Reply = Terminal->HandleCopyShortcut(MakeKeyEvent(EKeys::C), /*bCopyPasteModifier*/ true);
+
+				TestTrue(TEXT("reply set"), Reply.IsSet());
+				TestFalse(TEXT("selection cleared"), Terminal->bHasSelection);
+
+				FString ClipboardText;
+				FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+				TestEqual(TEXT("clipboard roundtrip"), ClipboardText, FString(TEXT("World")));
+			});
+
+			It("should decline without a selection so the translator can send ETX", [this]()
+			{
+				TestFalse(TEXT("no selection"), Terminal->bHasSelection);
+
+				const TOptional<FReply> Reply = Terminal->HandleCopyShortcut(MakeKeyEvent(EKeys::C), /*bCopyPasteModifier*/ true);
+				TestFalse(TEXT("reply unset"), Reply.IsSet());
+			});
+
+			It("should decline when the copy modifier is not held", [this]()
+			{
+				Terminal->bHasSelection = true;
+				const TOptional<FReply> Reply = Terminal->HandleCopyShortcut(MakeKeyEvent(EKeys::C), /*bCopyPasteModifier*/ false);
+				TestFalse(TEXT("reply unset"), Reply.IsSet());
+			});
+
+			It("should decline for keys other than C", [this]()
+			{
+				Terminal->bHasSelection = true;
+				const TOptional<FReply> Reply = Terminal->HandleCopyShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
+				TestFalse(TEXT("reply unset"), Reply.IsSet());
+			});
+		});
+
+		Describe("HandlePasteShortcut", [this]()
+		{
+			It("should write clipboard contents to the session when the paste modifier is held", [this]()
+			{
+				const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+				Terminal->Session = FakeSession;
+
+				FPlatformApplicationMisc::ClipboardCopy(TEXT("paste me"));
+
+				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
+
+				TestTrue(TEXT("reply set"), Reply.IsSet());
+				TestTrue(TEXT("some bytes written"), FakeSession->WrittenBytes.Num() > 0);
+			});
+
+			It("should wrap the paste in bracketed-paste markers when enabled", [this]()
+			{
+				const TSharedRef<FFakeTerminalSession> FakeSession = MakeShared<FFakeTerminalSession>();
+				Terminal->Session = FakeSession;
+				Terminal->Parser.bBracketedPaste = true;
+
+				FPlatformApplicationMisc::ClipboardCopy(TEXT("x"));
+
+				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ true);
+
+				TestTrue(TEXT("reply set"), Reply.IsSet());
+				const TArray<uint8> Expected = { 0x1B, '[', '2', '0', '0', '~', 'x', 0x1B, '[', '2', '0', '1', '~' };
+				TestEqual(TEXT("byte sequence"), FakeSession->WrittenBytes, Expected);
+			});
+
+			It("should decline when the paste modifier is not held", [this]()
+			{
+				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::V), /*bCopyPasteModifier*/ false);
+				TestFalse(TEXT("reply unset"), Reply.IsSet());
+			});
+
+			It("should decline for keys other than V", [this]()
+			{
+				const TOptional<FReply> Reply = Terminal->HandlePasteShortcut(MakeKeyEvent(EKeys::C), /*bCopyPasteModifier*/ true);
+				TestFalse(TEXT("reply unset"), Reply.IsSet());
+			});
 		});
 	});
 }

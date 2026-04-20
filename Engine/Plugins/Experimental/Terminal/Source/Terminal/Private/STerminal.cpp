@@ -3,6 +3,7 @@
 #include "STerminal.h"
 
 #include "ITerminalSession.h"
+#include "TerminalKeyTranslator.h"
 #include "TerminalSettings.h"
 #include "TerminalSubsystem.h"
 #include "TerminalUtilities.h"
@@ -553,91 +554,148 @@ FReply STerminal::OnKeyChar(const FGeometry& MyGeometry, const FCharacterEvent& 
 	return FReply::Handled();
 }
 
-FReply STerminal::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+TOptional<FReply> STerminal::HandleShiftArrowSelection(const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();
-	const bool bCtrl = InKeyEvent.IsControlDown();
-	const bool bShift = InKeyEvent.IsShiftDown();
-
-	// Shift+Arrow: start or extend selection from the cursor position.
-	// This is handled before the session check because selection does not
-	// require a shell session.
-	if (bShift && !bCtrl && (Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right))
+	const bool bArrow = Key == EKeys::Up || Key == EKeys::Down || Key == EKeys::Left || Key == EKeys::Right;
+	if (!bArrow || !InKeyEvent.IsShiftDown() || InKeyEvent.IsControlDown())
 	{
-		if (!bHasSelection)
-		{
-			// Start selection at cursor (cursor row is in viewport-local space with ScrollOffset=0).
-			const int32 CursorAbsoluteRow = Buffer.GetAbsoluteRow(Buffer.Cursor.Row, 0);
-			SelectionAnchor = FIntPoint(Buffer.Cursor.Column, CursorAbsoluteRow);
-			SelectionActive = SelectionAnchor;
-			bHasSelection = true;
-		}
+		return {};
+	}
 
-		if (Key == EKeys::Up)
-		{
-			if (SelectionActive.Y > 0)
-			{
-				SelectionActive.Y -= 1;
-				const int32 TopVisibleRow = Buffer.GetAbsoluteRow(0, ScrollOffset);
-				if (SelectionActive.Y < TopVisibleRow)
-				{
-					ScrollOffset = FMath::Min(ScrollOffset + 1, Buffer.GetScrollbackLength());
-					UpdateScrollBar();
-				}
-			}
-		}
-		else if (Key == EKeys::Down)
-		{
-			if (SelectionActive.Y < Buffer.GetTotalRows() - 1)
-			{
-				SelectionActive.Y += 1;
-				const int32 BottomVisibleRow = Buffer.GetAbsoluteRow(ViewportRows - 1, ScrollOffset);
-				if (SelectionActive.Y > BottomVisibleRow)
-				{
-					ScrollOffset = FMath::Max(ScrollOffset - 1, 0);
-					UpdateScrollBar();
-				}
-			}
-		}
-		else if (Key == EKeys::Left)
-		{
-			if (SelectionActive.X > 0)
-			{
-				SelectionActive.X -= 1;
-			}
-			else if (SelectionActive.Y > 0)
-			{
-				SelectionActive.Y -= 1;
-				SelectionActive.X = Buffer.GetColumns() - 1;
-				const int32 TopVisibleRow = Buffer.GetAbsoluteRow(0, ScrollOffset);
-				if (SelectionActive.Y < TopVisibleRow)
-				{
-					ScrollOffset = FMath::Min(ScrollOffset + 1, Buffer.GetScrollbackLength());
-					UpdateScrollBar();
-				}
-			}
-		}
-		else if (Key == EKeys::Right)
-		{
-			if (SelectionActive.X < Buffer.GetColumns() - 1)
-			{
-				SelectionActive.X += 1;
-			}
-			else if (SelectionActive.Y < Buffer.GetTotalRows() - 1)
-			{
-				SelectionActive.Y += 1;
-				SelectionActive.X = 0;
-				const int32 BottomVisibleRow = Buffer.GetAbsoluteRow(ViewportRows - 1, ScrollOffset);
-				if (SelectionActive.Y > BottomVisibleRow)
-				{
-					ScrollOffset = FMath::Max(ScrollOffset - 1, 0);
-					UpdateScrollBar();
-				}
-			}
-		}
+	if (!bHasSelection)
+	{
+		// Start selection at cursor (cursor row is in viewport-local space with ScrollOffset=0).
+		const int32 CursorAbsoluteRow = Buffer.GetAbsoluteRow(Buffer.Cursor.Row, 0);
+		SelectionAnchor = FIntPoint(Buffer.Cursor.Column, CursorAbsoluteRow);
+		SelectionActive = SelectionAnchor;
+		bHasSelection = true;
+	}
 
-		Invalidate(EInvalidateWidgetReason::Paint);
-		return FReply::Handled();
+	if (Key == EKeys::Up)
+	{
+		if (SelectionActive.Y > 0)
+		{
+			SelectionActive.Y -= 1;
+			const int32 TopVisibleRow = Buffer.GetAbsoluteRow(0, ScrollOffset);
+			if (SelectionActive.Y < TopVisibleRow)
+			{
+				ScrollOffset = FMath::Min(ScrollOffset + 1, Buffer.GetScrollbackLength());
+				UpdateScrollBar();
+			}
+		}
+	}
+	else if (Key == EKeys::Down)
+	{
+		if (SelectionActive.Y < Buffer.GetTotalRows() - 1)
+		{
+			SelectionActive.Y += 1;
+			const int32 BottomVisibleRow = Buffer.GetAbsoluteRow(ViewportRows - 1, ScrollOffset);
+			if (SelectionActive.Y > BottomVisibleRow)
+			{
+				ScrollOffset = FMath::Max(ScrollOffset - 1, 0);
+				UpdateScrollBar();
+			}
+		}
+	}
+	else if (Key == EKeys::Left)
+	{
+		if (SelectionActive.X > 0)
+		{
+			SelectionActive.X -= 1;
+		}
+		else if (SelectionActive.Y > 0)
+		{
+			SelectionActive.Y -= 1;
+			SelectionActive.X = Buffer.GetColumns() - 1;
+			const int32 TopVisibleRow = Buffer.GetAbsoluteRow(0, ScrollOffset);
+			if (SelectionActive.Y < TopVisibleRow)
+			{
+				ScrollOffset = FMath::Min(ScrollOffset + 1, Buffer.GetScrollbackLength());
+				UpdateScrollBar();
+			}
+		}
+	}
+	else // EKeys::Right
+	{
+		if (SelectionActive.X < Buffer.GetColumns() - 1)
+		{
+			SelectionActive.X += 1;
+		}
+		else if (SelectionActive.Y < Buffer.GetTotalRows() - 1)
+		{
+			SelectionActive.Y += 1;
+			SelectionActive.X = 0;
+			const int32 BottomVisibleRow = Buffer.GetAbsoluteRow(ViewportRows - 1, ScrollOffset);
+			if (SelectionActive.Y > BottomVisibleRow)
+			{
+				ScrollOffset = FMath::Max(ScrollOffset - 1, 0);
+				UpdateScrollBar();
+			}
+		}
+	}
+
+	Invalidate(EInvalidateWidgetReason::Paint);
+	return FReply::Handled();
+}
+
+TOptional<FReply> STerminal::HandleCopyShortcut(const FKeyEvent& InKeyEvent, bool bCopyPasteModifier)
+{
+	// Only consume the event when there is a selection to copy. Without a selection on Ctrl+C we fall
+	// through so the translator sends ETX (interrupt) to the shell.
+	if (!bCopyPasteModifier || InKeyEvent.GetKey() != EKeys::C || !bHasSelection)
+	{
+		return {};
+	}
+
+	FString SelectedText = GetSelectedText();
+	SelectedText.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
+	SelectedText.ReplaceInline(TEXT("\r"), TEXT("\n"));
+	SelectedText.ReplaceInline(TEXT("\n"), LINE_TERMINATOR);
+	FPlatformApplicationMisc::ClipboardCopy(*SelectedText);
+	ClearSelection();
+	return FReply::Handled();
+}
+
+TOptional<FReply> STerminal::HandlePasteShortcut(const FKeyEvent& InKeyEvent, bool bCopyPasteModifier)
+{
+	if (!bCopyPasteModifier || InKeyEvent.GetKey() != EKeys::V)
+	{
+		return {};
+	}
+
+	FString ClipboardText;
+	FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+	if (!ClipboardText.IsEmpty())
+	{
+		ClipboardText.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
+		ClipboardText.ReplaceInline(TEXT("\r"), TEXT("\n"));
+		const FUtf8String ClipboardUtf8(ClipboardText);
+		TArray<uint8> UTF8Data;
+		if (Parser.bBracketedPaste)
+		{
+			static const uint8 BracketOpen[] = { 0x1B, '[', '2', '0', '0', '~' };
+			UTF8Data.Append(BracketOpen, UE_ARRAY_COUNT(BracketOpen));
+		}
+		UTF8Data.Append(reinterpret_cast<const uint8*>(*ClipboardUtf8), ClipboardUtf8.Len());
+		if (Parser.bBracketedPaste)
+		{
+			static const uint8 BracketClose[] = { 0x1B, '[', '2', '0', '1', '~' };
+			UTF8Data.Append(BracketClose, UE_ARRAY_COUNT(BracketClose));
+		}
+		Session->WriteInput(UTF8Data);
+		ScrollOffset = 0;
+		UpdateScrollBar();
+	}
+	return FReply::Handled();
+}
+
+FReply STerminal::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	// Shift+Arrow selection runs before the session check: it does not need a live shell.
+	if (TOptional<FReply> SelectionReply = HandleShiftArrowSelection(InKeyEvent))
+	{
+		return *SelectionReply;
 	}
 
 	if (!Session.IsValid())
@@ -645,154 +703,39 @@ FReply STerminal::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyE
 		return FReply::Unhandled();
 	}
 
-	TArray<uint8> SequenceData;
+	// Copy/paste use Cmd on macOS (iTerm2/Terminal.app convention) and Ctrl everywhere else.
+	// The PTY-directed translator below is unaffected: Cmd is never forwarded to the shell on macOS.
+#if PLATFORM_MAC
+	const bool bCopyPasteModifier = InKeyEvent.IsCommandDown();
+#else
+	const bool bCopyPasteModifier = InKeyEvent.IsControlDown();
+#endif
 
-	auto WriteSequence = [&SequenceData](const char* Sequence)
+	if (TOptional<FReply> CopyReply = HandleCopyShortcut(InKeyEvent, bCopyPasteModifier))
 	{
-		const int32 Length = FCStringAnsi::Strlen(Sequence);
-		SequenceData.Append(reinterpret_cast<const uint8*>(Sequence), Length);
-	};
+		return *CopyReply;
+	}
+	if (TOptional<FReply> PasteReply = HandlePasteShortcut(InKeyEvent, bCopyPasteModifier))
+	{
+		return *PasteReply;
+	}
 
-	// Ctrl+C: copy if selection, otherwise send interrupt.
-	if (bCtrl && Key == EKeys::C)
-	{
-		if (bHasSelection)
-		{
-			FString SelectedText = GetSelectedText();
-			SelectedText.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
-			SelectedText.ReplaceInline(TEXT("\r"), TEXT("\n"));
-			SelectedText.ReplaceInline(TEXT("\n"), LINE_TERMINATOR);
-			FPlatformApplicationMisc::ClipboardCopy(*SelectedText);
-			ClearSelection();
-			return FReply::Handled();
-		}
-		SequenceData.Add(0x03); // ETX
-	}
-	else if (bCtrl && Key == EKeys::V)
-	{
-		FString ClipboardText;
-		FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
-		if (!ClipboardText.IsEmpty())
-		{
-			ClipboardText.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
-			ClipboardText.ReplaceInline(TEXT("\r"), TEXT("\n"));
-			const FUtf8String ClipboardUtf8(ClipboardText);
-			TArray<uint8> UTF8Data;
-			if (Parser.bBracketedPaste)
-			{
-				static const uint8 BracketOpen[] = { 0x1B, '[', '2', '0', '0', '~' };
-				UTF8Data.Append(BracketOpen, UE_ARRAY_COUNT(BracketOpen));
-			}
-			UTF8Data.Append(reinterpret_cast<const uint8*>(*ClipboardUtf8), ClipboardUtf8.Len());
-			if (Parser.bBracketedPaste)
-			{
-				static const uint8 BracketClose[] = { 0x1B, '[', '2', '0', '1', '~' };
-				UTF8Data.Append(BracketClose, UE_ARRAY_COUNT(BracketClose));
-			}
-			Session->WriteInput(UTF8Data);
-			ScrollOffset = 0;
-			UpdateScrollBar();
-		}
-		return FReply::Handled();
-	}
-	else if (bCtrl && Key == EKeys::D)
-	{
-		SequenceData.Add(0x04); // EOT
-	}
-	else if (bCtrl && Key == EKeys::Z)
-	{
-		SequenceData.Add(0x1A); // SUB
-	}
-	else if (bCtrl && Key == EKeys::L)
-	{
-		SequenceData.Add(0x0C); // FF (clear screen)
-	}
-	else if (Key == EKeys::Enter)
-	{
-		SequenceData.Add(0x0D); // CR
-	}
-	else if (Key == EKeys::Tab)
-	{
-		SequenceData.Add(0x09); // HT
-	}
-	else if (Key == EKeys::Escape)
-	{
-		SequenceData.Add(0x1B); // ESC
-	}
-	else if (Key == EKeys::BackSpace)
-	{
-		SequenceData.Add(0x7F); // DEL (most terminals send DEL for backspace)
-	}
-	else if (Key == EKeys::Up)
-	{
-		WriteSequence(Parser.bApplicationCursorKeys ? "\x1BOA" : "\x1B[A");
-	}
-	else if (Key == EKeys::Down)
-	{
-		WriteSequence(Parser.bApplicationCursorKeys ? "\x1BOB" : "\x1B[B");
-	}
-	else if (Key == EKeys::Right)
-	{
-		WriteSequence(Parser.bApplicationCursorKeys ? "\x1BOC" : "\x1B[C");
-	}
-	else if (Key == EKeys::Left)
-	{
-		WriteSequence(Parser.bApplicationCursorKeys ? "\x1BOD" : "\x1B[D");
-	}
-	else if (Key == EKeys::Home)
-	{
-		WriteSequence(Parser.bApplicationCursorKeys ? "\x1BOH" : "\x1B[H");
-	}
-	else if (Key == EKeys::End)
-	{
-		WriteSequence(Parser.bApplicationCursorKeys ? "\x1BOF" : "\x1B[F");
-	}
-	else if (Key == EKeys::Insert)
-	{
-		WriteSequence("\x1B[2~");
-	}
-	else if (Key == EKeys::Delete)
-	{
-		WriteSequence("\x1B[3~");
-	}
-	else if (Key == EKeys::PageUp)
-	{
-		WriteSequence("\x1B[5~");
-	}
-	else if (Key == EKeys::PageDown)
-	{
-		WriteSequence("\x1B[6~");
-	}
-	else if (Key == EKeys::F1) { WriteSequence("\x1BOP"); }
-	else if (Key == EKeys::F2) { WriteSequence("\x1BOQ"); }
-	else if (Key == EKeys::F3) { WriteSequence("\x1BOR"); }
-	else if (Key == EKeys::F4) { WriteSequence("\x1BOS"); }
-	else if (Key == EKeys::F5) { WriteSequence("\x1B[15~"); }
-	else if (Key == EKeys::F6) { WriteSequence("\x1B[17~"); }
-	else if (Key == EKeys::F7) { WriteSequence("\x1B[18~"); }
-	else if (Key == EKeys::F8) { WriteSequence("\x1B[19~"); }
-	else if (Key == EKeys::F9) { WriteSequence("\x1B[20~"); }
-	else if (Key == EKeys::F10) { WriteSequence("\x1B[21~"); }
-	else if (Key == EKeys::F11) { WriteSequence("\x1B[23~"); }
-	else if (Key == EKeys::F12) { WriteSequence("\x1B[24~"); }
-	else
-	{
-		// Consume all unrecognized keys so the editor does not process them
-		// as shortcuts (e.g., 'f' triggering viewport focus. Printable characters
-		// will arrive via OnKeyChar; modifier-only presses are harmlessly consumed
-		// since the terminal ignores them. When no session is active, the early
-		// return above already lets everything propagate.
-		return FReply::Handled();
-	}
+	UE::Terminal::FKeyTranslationOptions TranslationOptions;
+	TranslationOptions.bApplicationCursorKeys = Parser.bApplicationCursorKeys;
+	const TArray<uint8> SequenceData = UE::Terminal::TranslateKeyToBytes(InKeyEvent, TranslationOptions);
 
 	if (SequenceData.Num() > 0)
 	{
-		UE_LOGF(LogTerminal, VeryVerbose, "OnKeyDown: %ls (%d bytes).", *Key.ToString(), SequenceData.Num());
+		UE_LOGF(LogTerminal, VeryVerbose, "OnKeyDown: %ls (%d bytes).", *InKeyEvent.GetKey().ToString(), SequenceData.Num());
 		Session->WriteInput(SequenceData);
 		ScrollOffset = 0;
 		UpdateScrollBar();
 	}
 
+	// Consume the event regardless. Printable characters arrive via OnKeyChar; modifier-only
+	// presses are harmlessly consumed. Letting them bubble would let the editor hijack single-letter
+	// shortcuts (e.g. 'f' for viewport focus) while the terminal has focus. When no session is active,
+	// the early return above already lets events propagate.
 	return FReply::Handled();
 }
 
