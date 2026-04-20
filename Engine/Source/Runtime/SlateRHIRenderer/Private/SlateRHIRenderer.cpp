@@ -820,6 +820,11 @@ void FSlateRHIRenderer::OnWindowDestroyed(const TSharedRef<SWindow>& InWindow)
 		delete ViewportInfo;
 
 		WindowToViewportInfo.Remove(&InWindow.Get());
+
+		// Final flush to ensure any in-flight RHI present commands for this viewport have completed
+		// before the caller destroys the native window. On Wayland, SDL_DestroyWindow immediately
+		// invalidates the wl_surface, and any subsequent Vulkan present to that surface will crash.
+		FlushRenderingCommands();
 	}
 }
 

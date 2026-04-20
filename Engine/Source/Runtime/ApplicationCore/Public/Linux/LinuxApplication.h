@@ -101,6 +101,8 @@ public:
 
 	virtual bool IsCursorDirectlyOverSlateWindow() const override;
 
+	virtual bool RequiresPerWindowTooltips() const override { return true; }
+
  	virtual TSharedPtr<FGenericWindow> GetWindowUnderCursor() override;
 
 	/** Returns true if this application is foreground */
