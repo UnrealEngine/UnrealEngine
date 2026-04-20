@@ -4582,11 +4582,12 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 
 static EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 {
+	EPropertyFlags Common = CPF_SkipSerialization | CPF_Deprecated;
 	switch (Mode)
 	{
-	case EBindMode::Source:		return CPF_Transient | CPF_Deprecated | CPF_SkipSerialization;
-	case EBindMode::Runtime:	return CPF_Transient | CPF_Deprecated | CPF_SkipSerialization | CPF_EditorOnly;
-	default:					return CPF_None;
+	case EBindMode::Source:		return Common | CPF_Transient;
+	case EBindMode::Runtime:	return Common | CPF_Transient | CPF_EditorOnly;
+	default:					return Common;
 	}
 }
 
