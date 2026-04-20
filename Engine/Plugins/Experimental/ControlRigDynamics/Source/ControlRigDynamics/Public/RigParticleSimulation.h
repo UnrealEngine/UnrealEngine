@@ -490,7 +490,7 @@ inline void UpdateSoftDistanceConstraint(
 {
 	check(State.SoftDistanceConstraintInfos.IsValidIndex(Index));
 	const FSoftDistanceConstraintInfo& Info = State.SoftDistanceConstraintInfos[Index];
-	check(State.Particles.IsValidIndex(Info.ParentIndex) && State.Particles.IsValidIndex(Info.ChildIndex));
+	check(State.ParticleInfos.IsValidIndex(Info.ParentIndex) && State.ParticleInfos.IsValidIndex(Info.ChildIndex));
 	const FSimVector& ParentPos = State.ParticleInfos[Info.ParentIndex].TargetPosition;
 	const FSimVector& ChildPos = State.ParticleInfos[Info.ChildIndex].TargetPosition;
 	FSoftDistanceConstraint& Constraint = State.SoftDistanceConstraints[Index];

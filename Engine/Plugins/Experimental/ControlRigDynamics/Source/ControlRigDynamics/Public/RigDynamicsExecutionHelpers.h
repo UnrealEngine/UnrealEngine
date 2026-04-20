@@ -122,7 +122,9 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 		ParticleProperties.GravityMultiplier = 0.0f;
 	}
 
-	// An array of root bones. Each one of these will start a chain, which includes all its children/descendants
+	// An array of root bones. Each one of these will start a chain, which includes all its
+	// children/descendants. If a bone is reachable from more than one root (e.g. one root is an
+	// ancestor of another), it will only have a single particle created for it.
 	UPROPERTY(meta = (Input, BoneName))
 	TArray<FRigElementKey> RootBones;
 
@@ -131,7 +133,8 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> ChainTerminatorBones;
 
-	// Additional bones to be included
+	// Additional bones to be included. Duplicates (bones already covered by RootBones or another
+	// ExtraBones entry) are ignored.
 	UPROPERTY(meta = (Input))
 	TArray<FRigElementKey> ExtraBones;
 
