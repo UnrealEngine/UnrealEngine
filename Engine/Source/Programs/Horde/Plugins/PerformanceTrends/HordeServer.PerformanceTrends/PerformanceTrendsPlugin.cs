@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.PerformanceTrends;
 using HordeServer.Analytics;
-using HordeServer.LicenseePromotionCandidate.Analytics;
-using HordeServer.LicenseePromotionCandidate.PerformanceTrends;
+using HordeServer.PerformanceTrends;
 using HordeServer.Plugins;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +35,8 @@ namespace HordeServer
 			serviceCollection.AddSingleton<IAuthenticationProvider, DatabricksTokenProvider<PerformanceTrendsConfig>>();
 
 			serviceCollection.AddSingleton<IPerformanceSummaryTrendHandler, KeyStatsPerformanceSummaryHandler>();
+
+			serviceCollection.AddSingleton<IPerformanceBudgetCollection, PerformanceBudgetCollection>();
 
 			serviceCollection.AddHttpClient();
 		}

@@ -3,11 +3,10 @@
 using System.Data.Odbc;
 using EpicGames.Analytics.PerformanceTrends;
 using HordeServer.Analytics;
-using HordeServer.LicenseePromotionCandidate.Analytics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace HordeServer.LicenseePromotionCandidate.PerformanceTrends
+namespace HordeServer.PerformanceTrends
 {
 	/// <summary>
 	/// Horde Performance Trends service used for handling requests for performance trend data, and delegating them to the corresponding handlers.

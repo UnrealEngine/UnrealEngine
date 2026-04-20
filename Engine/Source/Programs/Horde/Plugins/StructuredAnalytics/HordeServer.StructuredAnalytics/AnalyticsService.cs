@@ -3,12 +3,11 @@
 using System.Data.Odbc;
 using Dapper;
 using EpicGames.Analytics.Generated;
-using HordeServer.Analytics;
 using HordeServer.Jobs;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace HordeServer.LicenseePromotionCandidate.Analytics
+namespace HordeServer.Analytics
 {
 	/// <summary>
 	/// Service responsible for obtaining analytics data.

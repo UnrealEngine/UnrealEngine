@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using HordeServer.Analytics;
-using HordeServer.LicenseePromotionCandidate.Analytics;
 using HordeServer.Plugins;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;

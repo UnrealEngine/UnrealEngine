@@ -2,9 +2,13 @@
 
 using EpicGames.Analytics;
 using EpicGames.Analytics.PerformanceTrends;
-using HordeServer.LicenseePromotionCandidate.PerformanceTrends;
+using EpicGames.Horde.PerformanceTrends;
+using HordeServer.PerformanceTrends;
 using HordeServer.PerformanceTrends.Responses;
+using HordeServer.Streams;
+using HordeServer.Users;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
@@ -13,13 +17,25 @@ namespace HordeServer.Epic.EpicSandbox.Tests.PerformanceTrends
 	public class PerformanceTrendsControllerTests
 	{
 		private Mock<IPerformanceTrendsService> _mockService = null!;
+		private Mock<IPerformanceBudgetCollection> _mockBudgetCollection = null!;
+		private Mock<IUserCollection> _mockUserCollection = null!;
+		private Mock<IOptionsSnapshot<BuildConfig>> _mockBuildConfig = null!;
 		private PerformanceTrendsController _controller = null!;
 
 		[TestInitialize]
 		public void Setup()
 		{
 			_mockService = new Mock<IPerformanceTrendsService>();
-			_controller = new PerformanceTrendsController(_mockService.Object);
+			_mockBudgetCollection = new Mock<IPerformanceBudgetCollection>();
+			_mockUserCollection = new Mock<IUserCollection>();
+			_mockBuildConfig = new Mock<IOptionsSnapshot<BuildConfig>>();
+			_mockBuildConfig.Setup(x => x.Value).Returns(new BuildConfig());
+
+			_controller = new PerformanceTrendsController(
+				_mockService.Object,
+				_mockBudgetCollection.Object,
+				_mockUserCollection.Object,
+				_mockBuildConfig.Object);
 		}
 
 		#region -- GetPerformanceMetricsAsync Tests --

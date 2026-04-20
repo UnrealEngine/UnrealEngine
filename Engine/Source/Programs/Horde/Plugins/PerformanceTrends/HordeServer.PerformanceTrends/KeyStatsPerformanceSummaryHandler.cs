@@ -10,7 +10,7 @@ using EpicGames.Analytics.PerformanceTrends;
 using HordeServer.Analytics;
 using Microsoft.Extensions.Logging;
 
-namespace HordeServer.LicenseePromotionCandidate.PerformanceTrends
+namespace HordeServer.PerformanceTrends
 {
 	/// <summary>
 	/// Summary Handler for the KeyStats type.

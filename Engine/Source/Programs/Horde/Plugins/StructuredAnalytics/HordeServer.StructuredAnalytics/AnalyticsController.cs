@@ -5,7 +5,7 @@ using HordeServer.Utilities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace HordeServer.LicenseePromotionCandidate.Analytics
+namespace HordeServer.Analytics
 {
 	/// <summary>
 	/// Analytics Controller
