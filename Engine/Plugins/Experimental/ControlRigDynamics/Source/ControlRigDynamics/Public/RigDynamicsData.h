@@ -328,6 +328,23 @@ struct FRigDynamicsSimulationSpaceSettings
 };
 
 //======================================================================================================================
+// Selects which particle property to display numerically next to each particle in the debug draw.
+UENUM()
+enum class ERigDynamicsParticleValueDisplay : uint8
+{
+	None,
+	Radius,
+	Mass,
+	GravityMultiplier,
+	Strength,
+	DampingRatio,
+	ExtraDamping,
+	TargetMode,
+	AngleLimit,
+	AngleLimitStrength,
+};
+
+//======================================================================================================================
 USTRUCT(BlueprintType)
 struct FRigDynamicsVisualizationSettings
 {
@@ -350,6 +367,28 @@ struct FRigDynamicsVisualizationSettings
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
 	bool bShowColliders = true;
+
+	// Show the auto-generated skeletal distance constraints between each particle and its parent.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
+	bool bShowSkeletalConstraints = false;
+
+	// Show user-defined hard distance constraints.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
+	bool bShowHardConstraints = false;
+
+	// Show user-defined soft distance constraints.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
+	bool bShowSoftConstraints = false;
+
+	// Show the per-particle angle-limit cones. Cone apex is at the parent particle, axis along the
+	// target direction, length = current bone length. White when the simulated direction is within
+	// the limit, red when it has swung outside.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
+	bool bShowAngleLimits = false;
+
+	// When not None, the selected particle property is drawn as text next to each particle.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Visualization)
+	ERigDynamicsParticleValueDisplay ParticleValueDisplay = ERigDynamicsParticleValueDisplay::None;
 };
 
 //======================================================================================================================
