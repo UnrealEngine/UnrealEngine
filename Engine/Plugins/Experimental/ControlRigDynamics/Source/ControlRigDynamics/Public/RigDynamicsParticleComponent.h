@@ -71,6 +71,10 @@ struct FRigDynamicsParticleProperties
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", Units = "Hertz"))
 	float AngleLimitStrength = 0.0f;
 
+	// If false, this particle ignores all colliders regardless of NoCollisionColliders. 
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
+	bool bCollideWithColliders = true;
+
 	// A list of colliders we shouldn't collide with
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
 	TArray<FRigComponentKey> NoCollisionColliders;

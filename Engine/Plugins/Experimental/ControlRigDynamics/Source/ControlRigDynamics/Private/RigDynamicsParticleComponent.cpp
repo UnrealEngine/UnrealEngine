@@ -38,6 +38,10 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsParticleProperties& Data)
 	{
 		Ar << Data.CollisionParticles;
 	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::CollideWithColliders)
+	{
+		Ar << Data.bCollideWithColliders;
+	}
 	return Ar;
 }
 
