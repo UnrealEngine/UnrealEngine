@@ -135,6 +135,8 @@ private:
 	/** NetDriver level early address resolution (may pass work on to NetConnection level address resolution) */
 	TPimplPtr<UE::Net::Private::FNetConnectionAddressResolution> Resolver;
 
+	/** If address resolution has results ready, assigns the resolved socket and RemoteAddr. Returns true if socket was assigned. */
+	UE_API bool TryConsumeAddressResolution(const TCHAR* LogSuffix = TEXT(""));
 
 protected:
 	/**
