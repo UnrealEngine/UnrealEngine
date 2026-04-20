@@ -41,7 +41,7 @@ struct BaseKeyFuncs
 	typedef typename TCallTraits<InKeyType>::ParamType KeyInitType;
 	typedef typename TCallTraits<ElementType>::ParamType ElementInitType;
 
-	enum { bAllowDuplicateKeys = bInAllowDuplicateKeys };
+	static inline constexpr bool bAllowDuplicateKeys = bInAllowDuplicateKeys;
 };
 
 /**
