@@ -66,7 +66,7 @@ void AMetaHumanCharacterEditorActor::ReinitAnimation()
 		IKRetargeter = LoadObject<UIKRetargeter>(nullptr, TEXT("/" UE_PLUGIN_NAME "/Animation/Retargeting/RTG_MH_IKRig"));
 	}
 
-	const bool bIsCharacterRigged = Character->HasFaceDNA();
+	const bool bIsCharacterRigged = Character->HasFaceDNA() || bOverrideRiggedState;
 
 	if (bIsCharacterRigged)
 	{
@@ -312,4 +312,10 @@ void AMetaHumanCharacterEditorActor::SetOverlayForActor(bool bOverlayInFront)
 			}
 		}
 	}
+}
+
+void AMetaHumanCharacterEditorActor::SetOverrideRiggedState(bool bOverrideRigged)
+{
+	bOverrideRiggedState = bOverrideRigged;
+	ReinitAnimation();
 }

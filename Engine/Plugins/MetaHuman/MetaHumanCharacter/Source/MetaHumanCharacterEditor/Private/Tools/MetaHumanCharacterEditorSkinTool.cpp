@@ -497,6 +497,12 @@ void UMetaHumanCharacterEditorSkinTool::Setup()
 	FaceTextureIndexProperty->SetMetaData("UIMax", FString::FromInt(Subsystem->GetMaxHighFrequencyIndex() - 1));
 	FaceTextureIndexProperty->SetMetaData("ClampMax", FString::FromInt(Subsystem->GetMaxHighFrequencyIndex() - 1));
 
+	SkinToolProperties->WatchProperty(SkinToolProperties->bShowHands,
+		[this](bool bInShowHands)
+		{
+			SetShowHandsPose(bInShowHands);
+		});
+
 	// Updates the cached parameters of all property watchers to avoid triggering the update functions when the tool starts
 	SkinToolProperties->SilentUpdateWatched();
 
@@ -548,6 +554,8 @@ void UMetaHumanCharacterEditorSkinTool::Shutdown(EToolShutdownType InShutdownTyp
 				MoveTemp(CommandChange), CommandChangeDescription);
 		}
 	}
+
+	SetShowHandsPose(false);
 }
 
 void UMetaHumanCharacterEditorSkinTool::UpdateSkinState() const
@@ -559,6 +567,14 @@ void UMetaHumanCharacterEditorSkinTool::UpdateSkinState() const
 	SkinToolProperties->CopyTo(NewSettings);
 
 	UMetaHumanCharacterEditorSubsystem::Get()->ApplySkinSettings(Character, NewSettings);
+}
+
+void UMetaHumanCharacterEditorSkinTool::SetShowHandsPose(bool bShowHandsPose)
+{
+	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	check(Character);
+
+	UMetaHumanCharacterEditorSubsystem::Get()->SetShowHandsPose(Character, bShowHandsPose);
 }
 
 const FText UMetaHumanCharacterEditorSkinTool::GetCommandChangeDescription() const

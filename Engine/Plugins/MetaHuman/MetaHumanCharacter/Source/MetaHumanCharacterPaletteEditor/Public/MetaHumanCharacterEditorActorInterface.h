@@ -200,4 +200,8 @@ public:
 	virtual void SetShowBinormalsOnBody(const bool InShowBinormals) = 0;
 
 	virtual void SetOverlayForActor(bool bOverlayInFront) = 0;
+
+	/** Overrides the rigged state so that animation can be enabled regardless of whether the character has face DNA. */
+	virtual void SetOverrideRiggedState(bool bOverrideRigged) = 0;
+
 };

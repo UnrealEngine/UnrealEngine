@@ -346,8 +346,17 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorSkinToolView::CreateSkinToolViewHan
 	FProperty* ToenailRoughnessProperty = FMetaHumanCharacterSkinProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterSkinProperties, ToenailRoughness));
 
 	const void* SkinPropertiesDefault = &SkinToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorSkinToolProperties>()->Skin;
+	const void* SkinToolPropertiesDefault = SkinToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorSkinToolProperties>();
+	FProperty* ShowHandsProperty = UMetaHumanCharacterEditorSkinToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorSkinToolProperties, bShowHands));
+
 	TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox)
 		.IsEnabled(this, &SMetaHumanCharacterEditorSkinToolView::IsSkinEditEnabled);
+
+	VerticalBox->AddSlot()
+		.AutoHeight()
+		[
+			CreatePropertyCheckBoxWidget(ShowHandsProperty->GetDisplayNameText(), ShowHandsProperty, SkinToolProperties, SkinToolPropertiesDefault)
+		];
 
 	VerticalBox->AddSlot()
 		.AutoHeight()
