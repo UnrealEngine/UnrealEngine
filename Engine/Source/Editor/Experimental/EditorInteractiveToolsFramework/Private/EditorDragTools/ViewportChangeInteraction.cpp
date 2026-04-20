@@ -85,7 +85,7 @@ void UViewportChangeInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	}
 }
 
-void UViewportChangeInteraction::OnDrag(const FInputDeviceRay& InDragPos)
+void UViewportChangeInteraction::OnDrag(const FDragArgs& InDrag)
 {
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{

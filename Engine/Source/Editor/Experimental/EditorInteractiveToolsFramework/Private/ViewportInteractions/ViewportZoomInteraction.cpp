@@ -69,9 +69,9 @@ UViewportZoomInteraction::UViewportZoomInteraction()
 		OnDragEnd(InDragEndPos);
 	};
 
-	MultiButtonClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
+	MultiButtonClickDragBehavior->OnDragFunc = [this](const IViewportClickDragBehaviorTarget::FDragArgs& InDrag)
 	{
-		OnClickDrag(InDragPos);
+		OnClickDrag(InDrag.Ray);
 	};
 
 	MultiButtonClickDragBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);

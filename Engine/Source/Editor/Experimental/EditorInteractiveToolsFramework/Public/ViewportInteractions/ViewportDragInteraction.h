@@ -33,7 +33,7 @@ public:
 	//~ Begin IViewportClickDragBehaviorTarget
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
 	UE_API virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override;
-	UE_API virtual void OnDrag(const FInputDeviceRay& InDragPos) override;
+	UE_API virtual void OnDrag(const FDragArgs& InDrag) override;
 	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
 	virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override {}
 	UE_API virtual void OnEndCapture(EEndCaptureReason InReason) override;
@@ -53,8 +53,6 @@ protected:
 	TWeakObjectPtr<UViewportClickDragBehavior> ViewportClickDragBehavior;
 
 	bool bIsDragging;
-	int32 MouseX;
-	int32 MouseY;
 };
 
 #undef UE_API

@@ -24,7 +24,7 @@ public:
 	//~ Begin IViewportClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
 	virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
-	virtual void OnDrag(const FInputDeviceRay& InDragPos) override;
+	virtual void OnDrag(const FDragArgs& InDrag) override;
 	virtual void OnDragEnd(const FInputDeviceRay& InReleasePos) override;
 	//~ End IViewportClickDragBehaviorTarget
 

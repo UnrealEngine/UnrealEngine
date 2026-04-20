@@ -152,7 +152,7 @@ void UMeasureToolInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	}
 }
 
-void UMeasureToolInteraction::OnDrag(const FInputDeviceRay& InDragPos)
+void UMeasureToolInteraction::OnDrag(const FDragArgs& InDrag)
 {
 	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
 	{

@@ -22,6 +22,12 @@ public:
 		/** Canceled by the system. */
 		Forced
 	};
+	
+	struct FDragArgs
+	{
+		FInputDeviceRay Ray;
+		FVector2D ScreenDelta;
+	};
 
 	virtual ~IViewportClickDragBehaviorTarget() = default;
 
@@ -48,7 +54,7 @@ public:
 	 * Notify Target that input position has changed
 	 * @param DragPos device position/ray at click point
 	 */
-	virtual void OnDrag(const FInputDeviceRay& DragPos) = 0;
+	virtual void OnDrag(const FDragArgs& InDrag) = 0;
 
 	/**
 	 * Notify Target that drag has ended
@@ -209,7 +215,7 @@ public:
 	};
 
 	/** lambda implementation of OnClickDrag */
-	TUniqueFunction<void(const FInputDeviceRay& PressPos)> OnClickDragFunc = [](const FInputDeviceRay&)
+	TUniqueFunction<void(const FDragArgs& PressPos)> OnDragFunc = [](const FDragArgs&)
 	{
 	};
 
@@ -238,9 +244,9 @@ public:
 		OnDragStartFunc(InDragStartPos);
 	}
 
-	virtual void OnDrag(const FInputDeviceRay& DragPos) override
+	virtual void OnDrag(const FDragArgs& DragPos) override
 	{
-		OnClickDragFunc(DragPos);
+		OnDragFunc(DragPos);
 	}
 
 	virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override
