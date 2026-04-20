@@ -86,7 +86,7 @@ public:
 	using ParamsType = FPCGDefaultExecutionSourceParams;
 
 	PCG_API UPCGDefaultExecutionSource();
-	PCG_API ~UPCGDefaultExecutionSource();
+	PCG_API virtual void BeginDestroy() override;
 
 	PCG_API void Initialize(const ParamsType& InParams);
 
@@ -111,8 +111,8 @@ public:
 
 	PCG_API void Sunset();
 
-	FPCGTaskId GetCurrentGenerationTask() const {return CurrentGenerationTask;};
-	
+	FPCGTaskId GetCurrentGenerationTask() const { return CurrentGenerationTask; }
+
 protected:
 	FPCGTaskId CurrentGenerationTask = InvalidPCGTaskId;
 	
