@@ -220,6 +220,25 @@ const TArray<TWeakObjectPtr<const UScriptStruct>>& FTedsOutlinerColumnDescriptio
 	return Columns;
 }
 
+TArray<TWeakObjectPtr<const UScriptStruct>> FTedsOutlinerColumnDescription::GetEffectiveColumns() const
+{
+	if (ExcludedColumns.IsEmpty())
+	{
+		return Columns;
+	}
+
+	TArray<TWeakObjectPtr<const UScriptStruct>> Result;
+	Result.Reserve(Columns.Num());
+	for (const TWeakObjectPtr<const UScriptStruct>& Column : Columns)
+	{
+		if (!ExcludedColumns.Contains(Column))
+		{
+			Result.Add(Column);
+		}
+	}
+	return Result;
+}
+
 const FTedsOutlinerColumnParams* FTedsOutlinerColumnDescription::FindColumnParams(const TWeakObjectPtr<const UScriptStruct>& InColumn) const
 {
 	return ColumnParams.Find(InColumn);
@@ -233,6 +252,33 @@ const TArray<TSharedPtr<FColumnMetaData>>& FTedsOutlinerColumnDescription::GetCo
 FMetaData FTedsOutlinerColumnDescription::GetGenericMetaData() const
 {
 	return GenericMetaData;
+}
+
+bool FTedsOutlinerColumnDescription::ExcludeColumns(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InColumns)
+{
+	bool bChanged = false;
+	for (const TWeakObjectPtr<const UScriptStruct>& Column : InColumns)
+	{
+		bool bAlreadyExcluded = false;
+		ExcludedColumns.Add(Column, &bAlreadyExcluded);
+		bChanged |= !bAlreadyExcluded;
+	}
+	return bChanged;
+}
+
+bool FTedsOutlinerColumnDescription::IncludeColumns(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InColumns)
+{
+	bool bChanged = false;
+	for (const TWeakObjectPtr<const UScriptStruct>& Column : InColumns)
+	{
+		bChanged |= (ExcludedColumns.Remove(Column) > 0);
+	}
+	return bChanged;
+}
+
+const TSet<TWeakObjectPtr<const UScriptStruct>>& FTedsOutlinerColumnDescription::GetExcludedColumns() const
+{
+	return ExcludedColumns;
 }
 
 FTedsOutlinerParams::FTedsOutlinerParams(SSceneOutliner* InSceneOutliner)
@@ -666,10 +712,10 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 	
 	DataStorage::FColumnsMetaDataView MetaDataView(ColumnDescription.GetColumnMetaData());
 	
-	AddedColumns.Reset(ColumnDescription.GetColumns().Num());
-	
 	TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes =
-		TableViewerUtils::CreateVerifiedColumnTypeArray(ColumnDescription.GetColumns());
+		TableViewerUtils::CreateVerifiedColumnTypeArray(ColumnDescription.GetEffectiveColumns());
+
+	AddedColumns.Reset(ColumnTypes.Num());
 
 	// Sort by before/after before passing here
 	TMap<TWeakObjectPtr<const UScriptStruct>, uint8> OrderedColumnMap;
@@ -846,6 +892,16 @@ void FTedsOutlinerImpl::OnSelectionChangedHandler(const UTypedElementSelectionSe
 DataStorage::RowHandle FTedsOutlinerImpl::GetOutlinerRowHandle() const
 {
 	return OutlinerRowHandle;
+}
+
+void FTedsOutlinerImpl::IncludeExcludeColumns(const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> IncludedColumns, const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ExcludedColumns)
+{
+	const bool bIncludedColumns = CreationParams.ColumnDescription.IncludeColumns(IncludedColumns);
+	const bool bExcludedColumns = CreationParams.ColumnDescription.ExcludeColumns(ExcludedColumns);
+	if (bIncludedColumns || bExcludedColumns)
+	{
+		RegenerateColumns(CreationParams.ColumnDescription);
+	}
 }
 
 int32 FTedsOutlinerImpl::GetTotalRowCount() const

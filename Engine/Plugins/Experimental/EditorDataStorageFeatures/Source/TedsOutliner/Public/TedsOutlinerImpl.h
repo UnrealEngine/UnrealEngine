@@ -111,9 +111,21 @@ struct FTedsOutlinerColumnDescription
 		const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumns, const FMetaData& InGenericMetaData);
 
 	const TArray<TWeakObjectPtr<const UScriptStruct>>& GetColumns() const;
+
+	// Returns GetColumns() with ExcludedColumns filtered out.
+	TEDSOUTLINER_API TArray<TWeakObjectPtr<const UScriptStruct>> GetEffectiveColumns() const;
+
 	const FTedsOutlinerColumnParams* FindColumnParams(const TWeakObjectPtr<const UScriptStruct>& InColumn) const;
 	const TArray<TSharedPtr<FColumnMetaData>>& GetColumnMetaData() const;
 	FMetaData GetGenericMetaData() const;
+
+	// Mark columns as excluded.
+	TEDSOUTLINER_API bool ExcludeColumns(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InColumns);
+
+	// Re-include columns that were previously excluded.
+	TEDSOUTLINER_API bool IncludeColumns(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InColumns);
+
+	const TSet<TWeakObjectPtr<const UScriptStruct>>& GetExcludedColumns() const;
 
 protected:
 	// Columns to display in the Outliner
@@ -124,6 +136,9 @@ protected:
 	TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
 	// Generic meta data for the TEDS (i.e. GenericMetaData.AddOrSetMutableData("bAllowSorting", false))
 	FMetaData GenericMetaData;
+	// Columns currently suppressed. Honored by FTedsOutlinerImpl::RegenerateColumns; the Columns
+	// array and ColumnParams map are never mutated when a column is excluded.
+	TSet<TWeakObjectPtr<const UScriptStruct>> ExcludedColumns;
 };
 
 struct FTedsOutlinerParams
@@ -272,7 +287,10 @@ public:
 	void SortItems(TArray<FSceneOutlinerTreeItemPtr>& Items, EColumnSortMode::Type Direction) const;
 
 	UE_API DataStorage::RowHandle GetOutlinerRowHandle() const;
-	
+
+	// Exclude and include one or more columns from this outliner.
+	UE_API void IncludeExcludeColumns(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> IncludedColumns, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ExcludedColumns);
+
 	UE_API int32 GetTotalRowCount() const;
 
 protected:
