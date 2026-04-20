@@ -10,6 +10,9 @@
 #include "SceneRendering.h"
 #include "SystemTextures.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/VolumeTexture.h"
+#include "TextureResource.h"
+#include "Engine/Engine.h"
 
 static int32 GHairLUTIncidentAngleCount = 64;
 static int32 GHairLUTRoughnessCount = 64;
@@ -27,6 +30,8 @@ static bool IsHairMobilePlatform(EShaderPlatform Platform)
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
+#if WITH_EDITOR
+
 class FHairLUTCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FHairLUTCS);
@@ -41,7 +46,8 @@ class FHairLUTCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, ThetaCount)
 		SHADER_PARAMETER(uint32, SampleCountScale)
 		SHADER_PARAMETER(FIntVector, OutputResolution)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, OutputColor)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, Out3D)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D, Out2D)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
@@ -55,32 +61,56 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FHairLUTCS, "/Engine/Private/HairStrands/HairStrandsLUT.usf", "MainCS", SF_Compute);
 
-static FRDGTextureRef AddHairLUTPass(
+static FRDGTextureRef GenerateHairLUTPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FHairLUTType LUTType)
 {
-	const FIntVector OutputResolution(GHairLUTIncidentAngleCount, GHairLUTRoughnessCount, GHairLUTAbsorptionCount);
+	// Ensure HairLUTAbsorptionCount is a square so we can output a tiled version (i.e. Out2DTexture) 
+	// for saving and imported the 3D texture as a 2D texture
+	const uint32 HairLUTAbsorptionCountSqrt = FMath::Max(1u, FMath::Floor(FMath::Sqrt(float(GHairLUTAbsorptionCount))));
+	const uint32 HairLUTAbsorptionCount = HairLUTAbsorptionCountSqrt * HairLUTAbsorptionCountSqrt;
+	const FIntVector OutResolution(GHairLUTIncidentAngleCount, GHairLUTRoughnessCount, HairLUTAbsorptionCount);
 
-	FRDGTextureDesc OutputDesc;
-	OutputDesc.Dimension = ETextureDimension::Texture3D;
-	OutputDesc.Extent.X = OutputResolution.X;
-	OutputDesc.Extent.Y = OutputResolution.Y;
-	OutputDesc.Depth = OutputResolution.Z;
-	OutputDesc.Format = PF_FloatRGBA;
-	OutputDesc.NumMips = 1;
-	OutputDesc.Flags = TexCreate_ShaderResource | TexCreate_UAV;
-	FRDGTextureRef HairLUTTexture = GraphBuilder.CreateTexture(OutputDesc, 
-		 LUTType == FHairLUTType::HairLUTType_DualScattering ? TEXT("Hair.LUT(DualScattering)") : 
-		(LUTType == FHairLUTType::HairLUTType_MeanEnergy ? TEXT("Hair.LUT(MeanEnergy)") : TEXT("Hair.LUT(Coverage)")));
+	// 3D LUT output
+	FRDGTextureRef Out3DTexture = nullptr;
+	{
+		FRDGTextureDesc Desc;
+		Desc.Dimension = ETextureDimension::Texture3D;
+		Desc.Extent.X = OutResolution.X;
+		Desc.Extent.Y = OutResolution.Y;
+		Desc.Depth = OutResolution.Z;
+		Desc.Format = PF_FloatRGBA;
+		Desc.NumMips = 1;
+		Desc.Flags = TexCreate_ShaderResource | TexCreate_UAV;
+		Out3DTexture = GraphBuilder.CreateTexture(Desc, 
+			 LUTType == FHairLUTType::HairLUTType_DualScattering ? TEXT("Hair.LUT(DualScattering)") : 
+			(LUTType == FHairLUTType::HairLUTType_MeanEnergy ? TEXT("Hair.LUT(DirectionalAlbedo)") : TEXT("Hair.LUT(Coverage)")));
+	}
+
+	// 2D output - Tiled version of the 3D texture for exporting purpose
+	FRDGTextureRef Out2DTexture = nullptr;
+	{
+		const uint32 TileScale = HairLUTAbsorptionCountSqrt;
+		FRDGTextureDesc Desc;
+		Desc.Dimension = ETextureDimension::Texture2D;
+		Desc.Extent.X = OutResolution.X * TileScale;
+		Desc.Extent.Y = OutResolution.Y * TileScale;
+		Desc.Depth = 1;
+		Desc.Format = PF_FloatRGBA;
+		Desc.NumMips = 1;
+		Desc.Flags = TexCreate_ShaderResource | TexCreate_UAV;
+		Out2DTexture = GraphBuilder.CreateTexture(Desc, TEXT("Hair.TransientOutput"));
+	}
 
 	FHairLUTCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairLUTCS::FParameters>();
-	Parameters->OutputColor = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(HairLUTTexture, 0));
-	Parameters->ThetaCount = OutputResolution.X;
-	Parameters->RoughnessCount = OutputResolution.Y;
-	Parameters->AbsorptionCount = OutputResolution.Z;
+	Parameters->Out3D = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Out3DTexture, 0));
+	Parameters->Out2D = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Out2DTexture, 0));
+	Parameters->ThetaCount = OutResolution.X;
+	Parameters->RoughnessCount = OutResolution.Y;
+	Parameters->AbsorptionCount = OutResolution.Z;
 	Parameters->SampleCountScale = GHairLUTSampleCountScale;
-	Parameters->OutputResolution = OutputResolution;
+	Parameters->OutputResolution = OutResolution;
 
 	FHairLUTCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FHairLUTCS::FLUTType>(LUTType);
@@ -92,10 +122,11 @@ static FRDGTextureRef AddHairLUTPass(
 		ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
 		ComputeShader,
 		Parameters,
-		FComputeShaderUtils::GetGroupCount(OutputResolution, FIntVector(FComputeShaderUtils::kGolden2DGroupSize)));
+		FComputeShaderUtils::GetGroupCount(OutResolution, FIntVector(FComputeShaderUtils::kGolden2DGroupSize)));
 
-	return HairLUTTexture;
+	return Out3DTexture;
 }
+#endif // WITH_EDITOR
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
@@ -252,6 +283,7 @@ float GetHairAvgRadius(uint32 InCount, float InCoverage)
 
 /////////////////////////////////////////////////////////////////////////////////////////
 
+#if WITH_EDITOR
 class FHairCoverageLUTCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FHairCoverageLUTCS);
@@ -278,7 +310,7 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FHairCoverageLUTCS, "/Engine/Private/HairStrands/HairStrandsLUT.usf", "MainCS", SF_Compute);
 
-static FRDGTextureRef AddHairCoverageLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& View)
+static FRDGTextureRef GenerateHairCoverageLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 {
 	// Create buffer with upload data
 	FIntPoint OutputResolution(FHairCountToCoverageData::HairCount, FHairCountToCoverageData::HairRadiusCount);
@@ -329,6 +361,39 @@ static FRDGTextureRef AddHairCoverageLUTPass(FRDGBuilder& GraphBuilder, const FV
 
 	return HairLUTTexture;
 }
+#endif // WITH_EDITOR
+
+// Returns the RHI texture from a UVolumeTexture if it's loaded and has a valid resource.
+static FRHITexture* GetVolumeTextureRHI(UVolumeTexture* Texture)
+{
+	if (Texture)
+	{
+		if (const FTextureResource* Resource = Texture->GetResource())
+		{
+			if (Resource->TextureRHI)
+			{
+				return Resource->TextureRHI;
+			}
+		}
+	}
+	return nullptr;
+}
+
+// Returns the RHI texture from a UTexture2D if it's loaded and has a valid resource.
+static FRHITexture* GetTexture2DRHI(UTexture2D* Texture)
+{
+	if (Texture)
+	{
+		if (const FTextureResource* Resource = Texture->GetResource())
+		{
+			if (Resource->TextureRHI)
+			{
+				return Resource->TextureRHI;
+			}
+		}
+	}
+	return nullptr;
+}
 
 static FRDGTextureRef InternalGetHairLUT(FRDGBuilder& GraphBuilder, const FViewInfo& View, FHairLUTType Type, bool bRegister)
 {
@@ -341,44 +406,76 @@ static FRDGTextureRef InternalGetHairLUT(FRDGBuilder& GraphBuilder, const FViewI
 		return Out;
 	}
 
+	#if WITH_EDITOR
+	static bool bForceGPUGeneration = false;
+	if (bForceGPUGeneration)
+	{
+		FRDGTextureRef HairLUT0 = GenerateHairLUTPass(GraphBuilder, View, HairLUTType_DualScattering);
+		FRDGTextureRef HairLUT1 = GenerateHairLUTPass(GraphBuilder, View, HairLUTType_MeanEnergy);
+		FRDGTextureRef HairLUT2 = GenerateHairCoverageLUTPass(GraphBuilder, View);
+
+		GSystemTextures.HairLUT0 = ConvertToExternalAccessTexture(GraphBuilder, HairLUT0);
+		GSystemTextures.HairLUT1 = ConvertToExternalAccessTexture(GraphBuilder, HairLUT1);
+		GSystemTextures.HairLUT2 = ConvertToExternalAccessTexture(GraphBuilder, HairLUT2);
+	}
+	#endif
+
 	if (Type == FHairLUTType::HairLUTType_DualScattering)
 	{
-		const bool bNeedUpdate = GSystemTextures.HairLUT0.GetReference() == nullptr || GSystemTextures.HairLUT0.GetReference()->GetRHI()->GetSizeXYZ() != FIntVector(GHairLUTIncidentAngleCount, GHairLUTRoughnessCount, GHairLUTAbsorptionCount);
-		if (bNeedUpdate)
+		if (GEngine)
 		{
-			Out = AddHairLUTPass(GraphBuilder, View, HairLUTType_DualScattering);
-			GSystemTextures.HairLUT0 = ConvertToExternalAccessTexture(GraphBuilder, Out);
+			if (FRHITexture* AssetRHI = GetVolumeTextureRHI(GEngine->HairDualScatteringTexture))
+			{
+				if (GSystemTextures.HairLUT0 == nullptr || GSystemTextures.HairLUT0->GetRHI() != AssetRHI)
+				{
+					GSystemTextures.HairLUT0 = CreateRenderTarget(AssetRHI, TEXT("Hair.LUT(DualScattering)"));
+				}
+			}
 		}
-		else if (bRegister)
+		if (bRegister)
 		{
-			Out = GraphBuilder.RegisterExternalTexture(GSystemTextures.HairLUT0, TEXT("Hair.LUT(DualScattering)"), ERDGTextureFlags::SkipTracking);
+			Out = GSystemTextures.HairLUT0 ? GraphBuilder.RegisterExternalTexture(GSystemTextures.HairLUT0, ERDGTextureFlags::SkipTracking) : GSystemTextures.GetBlackDummy(GraphBuilder);
 		}
+		
+		return Out;
 	}
 	else if (Type == FHairLUTType::HairLUTType_MeanEnergy)
 	{
-		const bool bNeedUpdate = GSystemTextures.HairLUT1.GetReference() == nullptr || GSystemTextures.HairLUT1.GetReference()->GetRHI()->GetSizeXYZ() != FIntVector(GHairLUTIncidentAngleCount, GHairLUTRoughnessCount, GHairLUTAbsorptionCount);
-		if (bNeedUpdate)
+		if (GEngine)
 		{
-			Out = AddHairLUTPass(GraphBuilder, View, HairLUTType_MeanEnergy);
-			GSystemTextures.HairLUT1 = ConvertToExternalAccessTexture(GraphBuilder, Out);
+			if (FRHITexture* AssetRHI = GetVolumeTextureRHI(GEngine->HairDirectionalAlbedoTexture))
+			{
+				if (GSystemTextures.HairLUT1 == nullptr || GSystemTextures.HairLUT1->GetRHI() != AssetRHI)
+				{
+					GSystemTextures.HairLUT1 = CreateRenderTarget(AssetRHI, TEXT("Hair.LUT(DirectionalAlbedo)"));
+				}
+			}
 		}
-		else if (bRegister)
+		if (bRegister)
 		{
-			Out = GraphBuilder.RegisterExternalTexture(GSystemTextures.HairLUT1, TEXT("Hair.LUT(MeanEnergy)"), ERDGTextureFlags::SkipTracking);
+			Out = GSystemTextures.HairLUT1 ? GraphBuilder.RegisterExternalTexture(GSystemTextures.HairLUT1, ERDGTextureFlags::SkipTracking) : GSystemTextures.GetBlackDummy(GraphBuilder);
 		}
+
+		return Out;
 	}
 	else if (Type == FHairLUTType::HairLUTType_Coverage)
 	{
-		const bool bNeedUpdate = GSystemTextures.HairLUT2.GetReference() == nullptr || GSystemTextures.HairLUT2.GetReference()->GetRHI()->GetSizeXYZ() != FIntVector(FHairCountToCoverageData::HairCount, FHairCountToCoverageData::HairRadiusCount, 1);
-		if (bNeedUpdate)
+		if (GEngine)
 		{
-			Out = AddHairCoverageLUTPass(GraphBuilder, View);
-			GSystemTextures.HairLUT2 = ConvertToExternalAccessTexture(GraphBuilder, Out);
+			if (FRHITexture* AssetRHI = GetTexture2DRHI(GEngine->HairCoverageTexture))
+			{
+				if (GSystemTextures.HairLUT2 == nullptr || GSystemTextures.HairLUT2->GetRHI() != AssetRHI)
+				{
+					GSystemTextures.HairLUT2 = CreateRenderTarget(AssetRHI, TEXT("Hair.LUT(Coverage)"));
+				}
+			}
 		}
-		else if (bRegister)
+		if (bRegister)
 		{
-			Out = GraphBuilder.RegisterExternalTexture(GSystemTextures.HairLUT2, TEXT("Hair.LUT(Coverage)"), ERDGTextureFlags::SkipTracking);
+			Out = GSystemTextures.HairLUT2 ? GraphBuilder.RegisterExternalTexture(GSystemTextures.HairLUT2, ERDGTextureFlags::SkipTracking) : GSystemTextures.GetBlackDummy(GraphBuilder);
 		}
+
+		return Out;
 	}
 
 	return Out;

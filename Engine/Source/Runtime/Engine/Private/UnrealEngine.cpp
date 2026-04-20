@@ -3969,6 +3969,22 @@ void UEngine::LoadGlintTextures()
 	}
 }
 
+void UEngine::LoadHairLUTTextures()
+{
+	if (HairDualScatteringTexture == nullptr && HairDualScatteringTextureName.IsValid())
+	{
+		LoadEngineTexture(HairDualScatteringTexture, *HairDualScatteringTextureName.ToString());
+	}
+	if (HairDirectionalAlbedoTexture == nullptr && HairDirectionalAlbedoTextureName.IsValid())
+	{
+		LoadEngineTexture(HairDirectionalAlbedoTexture, *HairDirectionalAlbedoTextureName.ToString());
+	}
+	if (HairCoverageTexture == nullptr && HairCoverageTextureName.IsValid())
+	{
+		LoadEngineTexture(HairCoverageTexture, *HairCoverageTextureName.ToString());
+	}
+}
+
 void UEngine::LoadSimpleVolumeTextures()
 {
 	if (SimpleVolumeTexture == nullptr && SimpleVolumeTextureName.IsValid())

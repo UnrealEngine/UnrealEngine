@@ -976,8 +976,7 @@ class FDeferredLightPS : public FGlobalShader
 
 	static bool SupportsHairComplexTransmittance(EShaderPlatform InPlatform)
 	{
-		// For now disable complex transmittance on certain platform as HairLUT is incorrectly populated.
-		return IsHairStrandsSupported(EHairStrandsShaderType::All, InPlatform) && !FDataDrivenShaderPlatformInfo::GetIsLanguageNintendo(InPlatform);
+		return IsHairStrandsSupported(EHairStrandsShaderType::All, InPlatform);
 	}
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
