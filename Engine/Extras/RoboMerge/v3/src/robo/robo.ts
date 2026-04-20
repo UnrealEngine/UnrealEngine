@@ -34,6 +34,7 @@ import { doDBPersistedMessagesHousekeeping } from './persistedmessages';
 
 // Begin by intializing our logger and version reader
 const roboStartupLogger = new ContextualLogger('Robo Startup')
+const slackSocketLogger = new ContextualLogger('Slack Socket')
 VersionReader.init(roboStartupLogger)
 
 const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
@@ -683,7 +684,7 @@ async function main(logger: ContextualLogger) {
 			sendMessage,
 			botToken: RoboArgs.vault.slackTokens?.bot,
 			slackDomain: args.slackDomain,
-			logger
+			logger: slackSocketLogger
 		})
 		socket.start()
 	}
