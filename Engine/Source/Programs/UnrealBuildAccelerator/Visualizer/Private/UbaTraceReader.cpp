@@ -243,6 +243,9 @@ namespace uba
 		if (!m_memoryBegin)
 			return true;
 
+		bool hasLock = false;
+		auto lg = MakeGuard([&]() { if (hasLock) m_memoryFutex.Leave(); });
+
 		while (true)
 		{
 			u32 pos = u32(m_memoryEnd - m_memoryBegin);
@@ -256,7 +259,12 @@ namespace uba
 			u64 remotePos = reader.ReadU32();(void)remotePos;
 			u32 left = u32(reader.GetLeft());
 
-			SCOPED_FUTEX(m_memoryFutex, lock);
+			if (!hasLock)
+			{
+				m_memoryFutex.Enter();
+				hasLock = true;
+			}
+
 			reader.ReadBytes(m_memoryEnd, left);
 			pos += left;
 			m_memoryEnd += left;
