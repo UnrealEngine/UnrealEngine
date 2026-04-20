@@ -111,7 +111,8 @@ void UNetworkPredictionWorldManager::OnWorldPreTick_Internal(float InDeltaSecond
 void UNetworkPredictionWorldManager::ReconcileSimulationsPostNetworkUpdate()
 {
 	UWorld* World = GetWorld();
-	if (World->GetNetMode() != NM_Client)
+
+	if (World->GetNetMode() != NM_Client || World->IsPlayingReplay())
 	{
 		return;
 	}
