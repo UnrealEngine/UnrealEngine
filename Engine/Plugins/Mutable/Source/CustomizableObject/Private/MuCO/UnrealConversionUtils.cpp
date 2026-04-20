@@ -2,8 +2,6 @@
 
 #include "MuCO/UnrealConversionUtils.h"
 
-#include "MuCO/CustomizableObjectInstance.h"
-#include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
 #include "MuCO/CustomizableObjectSystemPrivate.h"
@@ -227,7 +225,7 @@ namespace UnrealConversionUtils
 		}
 	}
 
-	void SetupRenderSections(
+	bool SetupRenderSections(
 		FSkeletalMeshLODRenderData& LODResource,
 		const UE::Mutable::Private::FMesh* InMutableMesh,
 		const FReferenceSkeleton& InRefSkeleton,
@@ -237,6 +235,14 @@ namespace UnrealConversionUtils
 	{
 		check(InMutableMesh);
 
+		const int32 SurfaceCount = InMutableMesh->GetSurfaceCount();
+		if (SurfaceCount != LODResource.RenderSections.Num())
+		{
+			UE_LOGF(LogMutable, Error, "The amount of surfaces of the Mutable Mesh differs with the amount of RenderSections of the provided LODResource.");
+			checkNoEntry();
+			return false;
+		}
+		
 		const UE::Mutable::Private::FMeshBufferSet& MutableMeshVertexBuffers = InMutableMesh->GetVertexBuffers();
 
 		// Find the number of influences from this mesh
@@ -249,8 +255,7 @@ namespace UnrealConversionUtils
 			MutableMeshVertexBuffers.GetChannel(boneIndexBuffer, boneIndexChannel,
 				nullptr, nullptr, nullptr, &NumBoneInfluences, nullptr);
 		}
-
-		const int32 SurfaceCount = InMutableMesh->GetSurfaceCount();
+		
 		for (int32 SurfaceIndex = 0; SurfaceIndex < SurfaceCount; ++SurfaceIndex)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(SetupRenderSections);
@@ -308,6 +313,8 @@ namespace UnrealConversionUtils
 				Section.BoneMap.Init(0, BoneCount);
 			}
 		}
+		
+		return true;
 	}
 
 

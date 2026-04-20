@@ -65,8 +65,9 @@ namespace UnrealConversionUtils
 	 * @param InBoneMap - Bones to be set as part of the sections.
 	 * @param InFirstBoneMapIndex - Index to the first BoneMap bone that belongs to this LODResource.
 	 * @param SectionMetadata - Section metadata for each surface in InMutableMesh. 
+	 * @return True if the operation was succesfull, false otherwise.
 	 */
-	CUSTOMIZABLEOBJECT_API void SetupRenderSections(
+	CUSTOMIZABLEOBJECT_API bool SetupRenderSections(
 		FSkeletalMeshLODRenderData& LODResource,
 		const UE::Mutable::Private::FMesh* InMutableMesh,
 		const FReferenceSkeleton& InRefSkeleton,
