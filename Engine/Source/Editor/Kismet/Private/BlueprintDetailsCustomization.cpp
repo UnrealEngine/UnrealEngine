@@ -7428,12 +7428,18 @@ void FBlueprintComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailLa
 					.OnTextCommitted(this, &FBlueprintComponentDetails::OnVariableCategoryTextCommitted, CachedNodePtr->GetVariableName())
 					.OnVerifyTextChanged_Lambda([&](const FText& InNewText, FText& OutErrorMessage) -> bool
 					{
+						UBlueprint* MyBlueprint = GetBlueprintObj();
+						if (!MyBlueprint)
+						{
+							// Probably during shutdown, just ignore the change
+							return false;
+						}
 						if (InNewText.IsEmpty())
 						{
 							OutErrorMessage = LOCTEXT("CategoryEmpty", "Cannot add a category with an empty string.");
 							return false;
 						}
-						if (InNewText.EqualTo(FText::FromString(GetBlueprintObj()->GetName())))
+						if (InNewText.EqualTo(FText::FromString(MyBlueprint->GetName())))
 						{
 							OutErrorMessage = LOCTEXT("CategoryEqualsBlueprintName", "Cannot add a category with the same name as the blueprint.");
 							return false;
