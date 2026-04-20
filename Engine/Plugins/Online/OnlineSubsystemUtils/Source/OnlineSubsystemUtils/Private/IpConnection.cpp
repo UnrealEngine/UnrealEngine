@@ -203,45 +203,24 @@ void UIpConnection::Tick(float DeltaSeconds)
 	}
 
 
-	ECheckAddressResolutionResult CheckResult = Resolver->CheckAddressResolution();
-
-	if (CheckResult == ECheckAddressResolutionResult::TryFirstAddress || CheckResult == ECheckAddressResolutionResult::TryNextAddress)
+	if (!TryConsumeAddressResolution())
 	{
-		SetSocket_Local(Resolver->GetResolutionSocket());
-
-		RemoteAddr = Resolver->GetRemoteAddr();
-
-		// Reset any timers
-		LastReceiveTime = Driver->GetElapsedTime();
-		LastReceiveRealtime = FPlatformTime::Seconds();
-		LastGoodPacketRealtime = FPlatformTime::Seconds();
-
-		// Reinit the buffer
-		InitSendBuffer();
-
-		// Resend initial packets again (only need to do this if this connection does not have packethandlers)
-		// Otherwise most packethandlers will do retry (the stateless handshake being one example)
-		if (CheckResult == ECheckAddressResolutionResult::TryNextAddress && !Handler.IsValid())
+		// TryConsumeAddressResolution only advances the state machine from TryNextAddress
+		// (via HasPendingAddressResults guard), never from Connected/Error (safe to call again).
+		ECheckAddressResolutionResult CheckResult = Resolver->CheckAddressResolution();
+		if (CheckResult == ECheckAddressResolutionResult::Connected)
 		{
-			FWorldContext* WorldContext = GEngine->GetWorldContextFromPendingNetGameNetDriver(Driver);
-			if (WorldContext != nullptr && WorldContext->PendingNetGame != nullptr)
-			{
-				WorldContext->PendingNetGame->SendInitialJoin();
-			}
-		}
-	}
-	else if (CheckResult == ECheckAddressResolutionResult::Connected)
-	{
-		UIpNetDriver* IpDriver = Cast<UIpNetDriver>(Driver);
+			UIpNetDriver* IpDriver = Cast<UIpNetDriver>(Driver);
 
-		// Set the right object now that we have a connection
-		IpDriver->SetSocketAndLocalAddress(Resolver->GetResolutionSocket());
-	}
-	else if (CheckResult == ECheckAddressResolutionResult::Error)
-	{
-		// Host name resolution just now failed.
-		SetConnectionState(USOCK_Closed);
-		Close(ENetCloseResult::AddressResolutionFailed);
+			// Set the right object now that we have a connection
+			IpDriver->SetSocketAndLocalAddress(Resolver->GetResolutionSocket());
+		}
+		else if (CheckResult == ECheckAddressResolutionResult::Error)
+		{
+			// Host name resolution just now failed.
+			SetConnectionState(USOCK_Closed);
+			Close(ENetCloseResult::AddressResolutionFailed);
+		}
 	}
 
 	// Deferred cleanup of old sockets also waits until packets are received on the new socket (which happens after restart handshake process),
@@ -315,6 +294,53 @@ void UIpConnection::CleanUp()
 
 	DeferredCleanupSockets.Empty();
 	SocketPrivate.Reset();
+}
+
+bool UIpConnection::TryConsumeAddressResolution(const TCHAR* LogSuffix)
+{
+	using namespace UE::Net::Private;
+
+	// Only call CheckAddressResolution() when we know there are pending results (TryNextAddress state).
+	// It returns the current ResolutionState and transitions to the next, so calling it here would
+	// consume Error/Connected before the caller can observe and handle them via their own call.
+	if (!Resolver->HasPendingAddressResults())
+	{
+		return false;
+	}
+
+	ECheckAddressResolutionResult CheckResult = Resolver->CheckAddressResolution();
+
+	if (CheckResult == ECheckAddressResolutionResult::TryFirstAddress || CheckResult == ECheckAddressResolutionResult::TryNextAddress)
+	{
+		SetSocket_Local(Resolver->GetResolutionSocket());
+		RemoteAddr = Resolver->GetRemoteAddr();
+
+		UE_LOGF(LogNet, Log, "Address resolution complete, connection socket assigned (resolved address: %ls)%ls",
+			*LowLevelGetRemoteAddress(true), LogSuffix);
+
+		// Reset any timers
+		LastReceiveTime = Driver->GetElapsedTime();
+		LastReceiveRealtime = FPlatformTime::Seconds();
+		LastGoodPacketRealtime = FPlatformTime::Seconds();
+
+		// Reinit the buffer
+		InitSendBuffer();
+
+		// Resend initial packets again (only need to do this if this connection does not have packethandlers)
+		// Otherwise most packethandlers will do retry (the stateless handshake being one example)
+		if (CheckResult == ECheckAddressResolutionResult::TryNextAddress && !Handler.IsValid())
+		{
+			FWorldContext* WorldContext = GEngine->GetWorldContextFromPendingNetGameNetDriver(Driver);
+			if (WorldContext != nullptr && WorldContext->PendingNetGame != nullptr)
+			{
+				WorldContext->PendingNetGame->SendInitialJoin();
+			}
+		}
+
+		return true;
+	}
+
+	return false;
 }
 
 void UIpConnection::SetSocket_Local(const TSharedPtr<FSocket>& InSocket)

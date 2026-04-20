@@ -996,7 +996,11 @@ bool UIpNetDriver::InitConnect( FNetworkNotify* InNotify, const FURL& ConnectURL
 
 	ServerConnection->InitLocalConnection(this, SocketPrivate.Get(), ConnectURL, USOCK_Pending);
 
-	Resolver->InitConnect(ServerConnection, SocketSubsystem, GetSocket(), ConnectURL);
+	if (!Resolver->InitConnect(ServerConnection, SocketSubsystem, GetSocket(), ConnectURL))
+	{
+		Error = TEXT("Address resolution failed during InitConnect");
+		return false;
+	}
 
 	UIpConnection* IpServerConnection = Cast<UIpConnection>(ServerConnection);
 
@@ -1311,6 +1315,7 @@ FSocket* UIpNetDriver::GetSocket()
 
 	if (IpServerConnection != nullptr && FNetDriverAddressResolution::GetConnectionResolver(IpServerConnection)->IsAddressResolutionEnabled())
 	{
+		// Null here triggers the SocketNotReady path in handshake
 		return IpServerConnection->GetSocket();
 	}
 
