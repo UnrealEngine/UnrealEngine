@@ -9,6 +9,8 @@ import { GraphBot } from './graphbot';
 import { RoboMerge } from './robo';
 import { roboAnalytics } from './roboanalytics';
 import { RoboArgs } from './roboargs';
+import { SlackInteractivePayload } from './slack';
+import { dispatchSlackInteractivePayload, SlackDispatchContext } from './slack-actions';
 import { Status } from './status';
 import { trackChange } from './trackchange';
 import { getPreview } from './preview'
@@ -68,6 +70,8 @@ export class IPC {
 			case 'forceBranchmapUpdate': return this.forceBranchmapUpdate(msg.args![0] as string)
 			case 'preview': return this.preview(msg.args![0] as string, msg.args![1] as (string|undefined))
 
+			case 'slackForward': return this.slackForward(msg.args![0] as string | undefined, msg.args![1] as string)
+
 			case 'doNodeOp': return this.doOperation(
 				msg.args![0] as string,
 				msg.args![1] as string, 
@@ -117,6 +121,42 @@ export class IPC {
 		}
 
 		return { ...OPERATION_SUCCESS, data: status }
+	}
+
+	// Handles a Slack interactive payload that arrived at a peer instance and was
+	// forwarded via POST /slack/forward. The watchdog's RoboServer hands the raw
+	// request body here so dispatch runs inside the child process, where the Slack
+	// context (app token, bot token, slackDomain) is already configured.
+	private async slackForward(authHeader: string | undefined, rawBody: string): Promise<OperationReturnType> {
+		if (!RoboArgs.hasSocketMode) {
+			return { statusCode: 404, message: 'Slack forward not enabled on this instance' }
+		}
+		const expected = `Bearer ${RoboArgs.vault.slackAppToken}`
+		if (!authHeader || authHeader !== expected) {
+			this.ipcLogger.warn('Slack forward: unauthorized request')
+			return { statusCode: 401, message: 'Unauthorized' }
+		}
+		if (!rawBody) {
+			return { statusCode: 400, message: 'Missing payload' }
+		}
+		let payload: SlackInteractivePayload
+		try {
+			payload = JSON.parse(rawBody)
+		}
+		catch {
+			return { statusCode: 400, message: 'Invalid JSON payload' }
+		}
+
+		const dispatchContext: SlackDispatchContext = {
+			sendMessage: (msg, args) => this.handle({name: msg, args}),
+			botToken: RoboArgs.vault.slackTokens?.bot,
+			slackDomain: RoboArgs.args.slackDomain,
+			logger: this.ipcLogger
+		}
+
+		this.ipcLogger.info(`Slack forward: received ${payload.type} from peer`)
+		const result = await dispatchSlackInteractivePayload(payload, dispatchContext)
+		return { statusCode: result?.statusCode ?? 200, message: result?.message ?? '' }
 	}
 
 	private sendTestDirectMessage(user: string): OperationReturnType {
