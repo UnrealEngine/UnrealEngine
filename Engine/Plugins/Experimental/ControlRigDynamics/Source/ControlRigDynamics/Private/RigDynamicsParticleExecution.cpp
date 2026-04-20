@@ -143,6 +143,9 @@ IMPLEMENT_GET_DYNAMICS_PARTICLE(DampingRatio)
 IMPLEMENT_SET_DYNAMICS_PARTICLE(ExtraDamping)
 IMPLEMENT_GET_DYNAMICS_PARTICLE(ExtraDamping)
 //======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(Drag)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(Drag)
+//======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_PARTICLE(TargetVelocityInfluence)
 IMPLEMENT_GET_DYNAMICS_PARTICLE(TargetVelocityInfluence)
 //======================================================================================================================

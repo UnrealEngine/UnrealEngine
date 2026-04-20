@@ -95,6 +95,7 @@ FRigUnit_SpawnDynamicsSolver_Execute()
 				Component->Colliders = Colliders;
 				Component->Settings = Settings;
 				Component->SimulationSpaceSettings = SimulationSpaceSettings;
+				Component->DragSettings = DragSettings;
 			}
 		}
 	}

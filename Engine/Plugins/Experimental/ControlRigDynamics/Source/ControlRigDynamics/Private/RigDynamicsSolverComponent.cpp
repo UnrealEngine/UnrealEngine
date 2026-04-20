@@ -23,6 +23,10 @@ void FRigDynamicsSolverComponent::Serialize(FArchive& Ar)
 	{
 		Ar << SimulationSpaceSettings;
 	}
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) >= FRigDynamicsObjectVersion::DragSettings)
+	{
+		Ar << DragSettings;
+	}
 }
 
 //======================================================================================================================

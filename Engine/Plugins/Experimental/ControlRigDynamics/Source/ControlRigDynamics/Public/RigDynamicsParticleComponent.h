@@ -50,6 +50,12 @@ struct FRigDynamicsParticleProperties
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", Units = "Hertz"))
 	float ExtraDamping = 0.0f;
 
+	// Ether drag (1/time). Particle velocity in simulation space is relaxed toward the local ether
+	// (world-at-rest, plus any simulation-space motion scaled by the solver's linear/angular drag
+	// multipliers). For unit mass the relaxation timescale is 1/Drag; lighter particles damp faster.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics, meta = (ClampMin = "0.0", Units = "Hertz"))
+	float Drag = 0.0f;
+
 	// If TargetVelocityInfluence = 1 then the target's velocity will be used for damping. If 0 then the
 	// damping is in simulation space.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Dynamics)
