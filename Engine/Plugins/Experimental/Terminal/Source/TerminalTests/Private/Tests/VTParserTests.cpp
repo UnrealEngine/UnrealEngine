@@ -7,7 +7,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-// ── Helpers ──
+// -- Helpers --
 
 /** Feed a raw byte sequence into the parser. */
 static void ParseBytes(FVTParser& Parser, TArrayView<const uint8> Bytes)
@@ -43,7 +43,7 @@ static FString GetRowText(FTerminalBuffer& Buffer, int32 ViewportRow)
 	return Buffer.GetTextInRange(AbsoluteRow, 0, AbsoluteRow, Buffer.GetColumns() - 1);
 }
 
-// ── Spec ──
+// -- Spec --
 
 BEGIN_DEFINE_SPEC(FVTParserSpec, "Terminal.VTParser",
 	EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
@@ -69,7 +69,7 @@ void FVTParserSpec::Define()
 		Buffer.Reset();
 	});
 
-	// ── A. Plain Text & C0 Controls ──
+	// -- A. Plain Text & C0 Controls --
 
 	Describe("Plain Text & C0 Controls", [this]()
 	{
@@ -149,7 +149,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── B. CSI Cursor Movement ──
+	// -- B. CSI Cursor Movement --
 
 	Describe("CSI Cursor Movement", [this]()
 	{
@@ -242,7 +242,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── C. CSI Erase ──
+	// -- C. CSI Erase --
 
 	Describe("CSI Erase", [this]()
 	{
@@ -312,7 +312,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── D. CSI Insert/Delete ──
+	// -- D. CSI Insert/Delete --
 
 	Describe("CSI Insert/Delete", [this]()
 	{
@@ -370,7 +370,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── E. Scroll ──
+	// -- E. Scroll --
 
 	Describe("Scroll", [this]()
 	{
@@ -402,7 +402,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── F. SGR  - Select Graphic Rendition ──
+	// -- F. SGR  - Select Graphic Rendition --
 
 	Describe("SGR", [this]()
 	{
@@ -563,7 +563,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── G. Scroll Region  - DECSTBM ──
+	// -- G. Scroll Region  - DECSTBM --
 
 	Describe("DECSTBM Scroll Region", [this]()
 	{
@@ -612,7 +612,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── H. DEC Private Modes  - DECSET/DECRST ──
+	// -- H. DEC Private Modes  - DECSET/DECRST --
 
 	Describe("DEC Private Modes", [this]()
 	{
@@ -702,7 +702,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── I. OSC  - Operating System Command ──
+	// -- I. OSC  - Operating System Command --
 
 	Describe("OSC", [this]()
 	{
@@ -725,7 +725,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── J. Device Status Report / Device Attributes ──
+	// -- J. Device Status Report / Device Attributes --
 
 	Describe("Device Status Report", [this]()
 	{
@@ -753,7 +753,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── K. Escape Sequences ──
+	// -- K. Escape Sequences --
 
 	Describe("Escape Sequences", [this]()
 	{
@@ -809,7 +809,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── L. UTF-8 Decoding ──
+	// -- L. UTF-8 Decoding --
 
 	Describe("UTF-8 Decoding", [this]()
 	{
@@ -854,7 +854,7 @@ void FVTParserSpec::Define()
 		});
 	});
 
-	// ── M. Parser State Machine Resilience ──
+	// -- M. Parser State Machine Resilience --
 
 	Describe("Parser State Machine Resilience", [this]()
 	{
