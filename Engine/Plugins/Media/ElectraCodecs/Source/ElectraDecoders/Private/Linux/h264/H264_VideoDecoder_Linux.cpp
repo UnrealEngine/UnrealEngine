@@ -16,42 +16,30 @@ public:
 	virtual ~FH264VideoDecoderFactoryLinux()
 	{}
 
-	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
 	{
-		// Encoder? Not supported here!
-		if (bInEncoder)
-		{
-			return 0;
-		}
+		IElectraVideoDecoderH264_Linux::GetConfigurationOptions(OutOptions);
+	}
 
+	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
+	{
 		// Codec available?
 		if (!ILibavDecoderH264::IsAvailable())
 		{
 			return 0;
 		}
-
-		// Get properties that cannot be passed with the codec string alone.
-		uint32 Width = (uint32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("width"), 0);
-		uint32 Height = (uint32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("height"), 0);
-		//int64 bps = ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("bitrate"), 0);
-		double fps = ElectraDecodersUtil::GetVariantValueSafeDouble(InOptions, TEXT("fps"), 0.0);
-
-		ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
-		// Codec?
-		if (ElectraDecodersUtil::ParseCodecH264(ci, InCodecFormat))
-		{
-			// Ok.
-		}
-		// Mime type?
-		else if (ElectraDecodersUtil::ParseMimeTypeWithCodec(ci, InCodecFormat))
-		{
-			// Note: This should ideally have the resolution.
-		}
-		else
+		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Video || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
 		{
 			return 0;
 		}
-
+		if (InCodecFormat.FourCC != ElectraDecodersUtil::Make4CC('a','v','c','1') && InCodecFormat.FourCC != ElectraDecodersUtil::Make4CC('a','v','c','3'))
+		{
+			return 0;
+		}
+		const Electra::FCodecTypeFormat::FVideo& vid = InCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
+		const uint32 Width = (uint32)vid.Width;
+		const uint32 Height = (uint32)vid.Height;
+		const double fps = vid.FrameRate.IsValid() ? vid.FrameRate.AsDecimal() : 0.0;
 		// Check if supported.
 		TArray<IElectraVideoDecoderH264_Linux::FSupportedConfiguration> Configs;
 		IElectraVideoDecoderH264_Linux::PlatformGetSupportedConfigurations(Configs);
@@ -59,9 +47,9 @@ public:
 		for(int32 i=0; i<Configs.Num(); ++i)
 		{
 			const IElectraVideoDecoderH264_Linux::FSupportedConfiguration& Cfg = Configs[i];
-			if (Cfg.Profile == ci.Profile)
+			if (Cfg.Profile == vid.Profile.Profile)
 			{
-				if (ci.Level > Cfg.Level)
+				if (vid.Profile.Level > Cfg.Level)
 				{
 					continue;
 				}
@@ -81,20 +69,14 @@ public:
 				break;
 			}
 		}
-
 		return bSupported ? 1 : 0;
 	}
 
-
-	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override
 	{
-		IElectraVideoDecoderH264_Linux::GetConfigurationOptions(OutOptions);
+		return InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>() ? IElectraVideoDecoderH264_Linux::Create(InCodecFormat, InAdditionalOptions) : TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe>();
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
-	{
-		return IElectraVideoDecoderH264_Linux::Create(InOptions);
-	}
 
 	const IProviderInformation& GetProviderInformation() const override
 	{ return *this; }

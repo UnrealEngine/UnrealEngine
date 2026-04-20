@@ -5,6 +5,7 @@
 #include "ElectraDecodersUtils.h"
 #include "Utils/Google/ElectraUtilsVPxVideo.h"
 #include "Utils/Google/ElectraBitstreamProcessorVPx.h"
+#include "Utils/ElectraCodecFormatUtils.h"
 
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputVideo.h"
@@ -103,8 +104,7 @@ public:
 class FElectraVideoDecoderVPx_Android : public IElectraVideoDecoderVPx_Android
 {
 public:
-	FElectraVideoDecoderVPx_Android(const TMap<FString, FVariant>& InOptions);
-
+	FElectraVideoDecoderVPx_Android(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraVideoDecoderVPx_Android();
 
 	IElectraDecoder::EType GetType() const override
@@ -128,7 +128,7 @@ public:
 	{
 		TMap<FString, FVariant> DecoderFeatures;
 		GetFeatures(DecoderFeatures);
-		return FElectraDecoderBitstreamProcessorVPx::Create(DecoderFeatures, InitialCreationOptions);
+		return FElectraDecoderBitstreamProcessorVPx::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 	}
 
 	void Suspend() override;
@@ -211,6 +211,7 @@ private:
 	IElectraDecoder::FError LastError;
 	FInitialMaxValues InitialMaxValues;
 	ECodec ActiveCodec = ECodec::VP9;
+	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
 
 	FElectraDecodersPlatformResources::IDecoderResourceInstance* ResourceInstance = nullptr;
@@ -273,47 +274,38 @@ void IElectraVideoDecoderVPx_Android::GetConfigurationOptions(TMap<FString, FVar
 	OutOptions.Emplace(IElectraDecoderFeature::SupportsDroppingOutput, FVariant(true));
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderVPx_Android::Create(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderVPx_Android::Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	TSharedPtr<FElectraVideoDecoderVPx_Android, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderVPx_Android>(InOptions);
+	TSharedPtr<FElectraVideoDecoderVPx_Android, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderVPx_Android>(InCodecFormat, InAdditionalOptions);
 	return New;
 }
 
 
-FElectraVideoDecoderVPx_Android::FElectraVideoDecoderVPx_Android(const TMap<FString, FVariant>& InOptions)
-	: InitialCreationOptions(InOptions)
+FElectraVideoDecoderVPx_Android::FElectraVideoDecoderVPx_Android(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
+	: InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	ResourceInstance = FElectraDecodersPlatformResources::CreateResourceInstance(ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, FElectraDecodersPlatformResources::OptionKeyOutputTexturePoolID().ToString(), 0));
-
-	uint32 Codec4CC = (uint32) ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("codec_4cc"), 0);
-	ActiveCodec = Codec4CC == 'vp09' ? ECodec::VP9 : ECodec::VP8;
+	ResourceInstance = FElectraDecodersPlatformResources::CreateResourceInstance(ElectraDecodersUtil::GetVariantValueSafeI64(InitialCreationOptions, FElectraDecodersPlatformResources::OptionKeyOutputTexturePoolID().ToString(), 0));
 
 	NativeDecoderID = ++NextNativeDecoderID;
 	DecoderCreatedAtResumeCount = 0;
 	CurrentResumeCount = 0;
 
+	ActiveCodec = InitialCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('v','p','0','9') ? ECodec::VP9 : ECodec::VP8;
+
 	// Get the maximum values if provided.
-	InitialMaxValues.Width = (int32) Align(ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("max_width"), 0), 16);
-	InitialMaxValues.Height = (int32) Align(ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("max_height"), 0), 16);
-	const FVariant* Var = InOptions.Find(TEXT("max_codecprofile"));
-	if (Var)
+	InitialMaxValues.Width = (int32) Align(ElectraDecodersUtil::GetVariantValueSafeI64(InitialCreationOptions, TEXT("max_width"), 0), 16);
+	InitialMaxValues.Height = (int32) Align(ElectraDecodersUtil::GetVariantValueSafeI64(InitialCreationOptions, TEXT("max_height"), 0), 16);
+	const FVariant* Var = InitialCreationOptions.Find(TEXT("max_codecprofile"));
+	if (Var && Var->GetType() == EVariantTypes::String)
 	{
-		ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
-		if (ActiveCodec == ECodec::VP9)
+		Electra::FCodecTypeFormat ctf;
+		ctf.RFC6381 = Var->GetValue<FString>();
+		if (FElectraCodecFormatUtilsModularFeature::SetupCodecTypeFormat(ctf))
 		{
-			if (Var->GetType() == EVariantTypes::String && ElectraDecodersUtil::ParseCodecVP9(ci, Var->GetValue<FString>(), ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$vpcC_box"))))
-			{
-				InitialMaxValues.Profile = (uint32) ci.Profile;
-				InitialMaxValues.Level = (uint32) ci.Level;
-			}
-		}
-		else
-		{
-			if (Var->GetType() == EVariantTypes::String && ElectraDecodersUtil::ParseCodecVP8(ci, Var->GetValue<FString>(), ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$vpcC_box"))))
-			{
-				InitialMaxValues.Profile = (uint32) ci.Profile;
-				InitialMaxValues.Level = (uint32) ci.Level;
-			}
+			const Electra::FCodecTypeFormat::FVideo& vid = ctf.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
+			InitialMaxValues.Profile = vid.Profile.Profile;
+			InitialMaxValues.Level = vid.Profile.Level;
 		}
 	}
 }

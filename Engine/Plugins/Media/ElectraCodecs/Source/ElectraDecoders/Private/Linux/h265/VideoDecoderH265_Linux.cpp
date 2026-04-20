@@ -91,8 +91,7 @@ public:
 class FElectraVideoDecoderH265_Linux : public IElectraVideoDecoderH265_Linux, public ILibavDecoderVideoResourceAllocator
 {
 public:
-	FElectraVideoDecoderH265_Linux(const TMap<FString, FVariant>& InOptions);
-
+	FElectraVideoDecoderH265_Linux(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraVideoDecoderH265_Linux();
 
 	IElectraDecoder::EType GetType() const override
@@ -116,7 +115,7 @@ public:
 	{
 		TMap<FString, FVariant> DecoderFeatures;
 		GetFeatures(DecoderFeatures);
-		return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCreationOptions);
+		return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 	}
 
 	void Suspend() override;
@@ -155,6 +154,7 @@ private:
 	};
 	EConvertResult ConvertDecoderOutput(const ILibavDecoderVideoCommon::FOutputInfo& OutInfo);
 
+	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
 
 	IElectraDecoder::FError LastError;
@@ -204,15 +204,16 @@ void IElectraVideoDecoderH265_Linux::GetConfigurationOptions(TMap<FString, FVari
 	OutOptions.Emplace(IElectraDecoderFeature::SupportsDroppingOutput, FVariant(true));
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Linux::Create(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Linux::Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	TSharedPtr<FElectraVideoDecoderH265_Linux, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_Linux>(InOptions);
+	TSharedPtr<FElectraVideoDecoderH265_Linux, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_Linux>(InCodecFormat, InAdditionalOptions);
 	return New;
 }
 
-FElectraVideoDecoderH265_Linux::FElectraVideoDecoderH265_Linux(const TMap<FString, FVariant>& InOptions)
+FElectraVideoDecoderH265_Linux::FElectraVideoDecoderH265_Linux(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
+	: InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	InitialCreationOptions = InOptions;
 }
 
 FElectraVideoDecoderH265_Linux::~FElectraVideoDecoderH265_Linux()

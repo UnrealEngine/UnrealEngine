@@ -126,7 +126,7 @@ FElectraDecoderBitstreamProcessorAV1::~FElectraDecoderBitstreamProcessorAV1()
 {
 }
 
-FElectraDecoderBitstreamProcessorAV1::FElectraDecoderBitstreamProcessorAV1(const TMap<FString, FVariant>& InDecoderParams, const TMap<FString, FVariant>& InFormatParams)
+FElectraDecoderBitstreamProcessorAV1::FElectraDecoderBitstreamProcessorAV1(const TMap<FString, FVariant>& InDecoderParams, const Electra::FCodecTypeFormat& InInitialCodecFormat, const TMap<FString, FVariant>& InAdditionalFormatParams)
 {
 	Impl = MakePimpl<FImpl>();
 }
@@ -139,12 +139,6 @@ bool FElectraDecoderBitstreamProcessorAV1::WillModifyBitstreamInPlace()
 void FElectraDecoderBitstreamProcessorAV1::Clear()
 {
 	Impl->Clear();
-}
-
-IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorAV1::GetCSDFromConfigurationRecord(TArray<uint8>& OutCSD, const TMap<FString, FVariant>& InParamsWithDCRorCSD)
-{
-	OutCSD.Empty();
-	return EProcessResult::Ok;
 }
 
 IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorAV1::ProcessInputForDecoding(TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>& OutBSI, FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)

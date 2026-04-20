@@ -72,14 +72,25 @@ namespace Electra
 			uint32 Width = 0;
 			uint32 Height = 0;
 			uint32 BitDepth = 0;
+			uint32 AspectRatioW = 1;
+			uint32 AspectRatioH = 1;
 			FProfile Profile;
 			TOptional<FColorInfo> OptColorInfo;
 		};
 		struct FAudio
 		{
+			struct FMPEGObjectType
+			{
+				uint32 ObjectType = 0;
+				uint32 AudioObjectType = 0;
+				uint8 MPEG = 0;
+				uint8 Layer = 0;
+			};
+
 			uint32 NumChannels = 0;
 			uint32 ChannelConfiguration = 0;
 			uint32 SampleRate = 0;
+			TVariant<FEmptyVariantState, FMPEGObjectType> ObjectType;
 		};
 		struct FSubtitle
 		{
@@ -122,7 +133,7 @@ namespace Electra
 			}
 
 		};
-		TVariant<FVideo,FAudio,FSubtitle,FTMCDTimecode> Properties;
+		TVariant<FEmptyVariantState,FVideo,FAudio,FSubtitle,FTMCDTimecode> Properties;
 		BCP47::FLanguageTag LanguageTag;
 		FString HumanReadableFormatInfo;
 		FString RFC6381;

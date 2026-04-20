@@ -8,7 +8,7 @@ class IElectraVideoDecoderH264_Android : public IElectraDecoder
 {
 public:
 	static void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions);
-	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const TMap<FString, FVariant>& InOptions);
+	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 
 	virtual ~IElectraVideoDecoderH264_Android() = default;
 };

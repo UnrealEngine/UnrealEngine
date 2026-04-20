@@ -5,16 +5,16 @@
 #include "CoreTypes.h"
 #include "Containers/Map.h"
 #include "Misc/Variant.h"
-#include "Misc/TVariant.h"
-#include "ElectraDecodersTypes.h"
-#include "Utils/Google/ElectraUtilsVPxVideo.h"
-#include "Utils/AOMedia/ElectraUtilsAV1Video.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
-#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
+#include "CodecTypeFormat.h"
 
 
 namespace ElectraDecodersUtil
 {
+	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
+	{
+		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
+	}
+
 	// Advance a pointer by a number of bytes.
 	template <typename T, typename C>
 	inline T AdvancePointer(T pPointer, C numBytes)
@@ -51,56 +51,11 @@ namespace ElectraDecodersUtil
 		return rev;
 	}
 
-	struct FMimeTypeCodecInfo
-	{
-		FString RFC6381;
-		FString Codec;
-		uint32 Codec4CC = 0;
-	};
+	ELECTRADECODERS_API	bool PrepareCodecTypeFormat(Electra::FCodecTypeFormat& InOutCodecTypeFormat);
 
-	struct FMimeTypeVideoCodecInfo : public FMimeTypeCodecInfo
-	{
-		int32 Profile = 0;
-		int32 Level = 0;
-		int32 ProfileSpace = 0;
-		uint32 CompatibilityFlags = 0;
-		uint64 Constraints = 0;
-		int32 Tier = 0;
-		int32 NumBitsLuma = 0;
-		TVariant<VPxVideo::FVPCodecConfigurationRecord::FColorInfo, AV1Video::FAV1CodecConfigurationRecord::FColorInfo> Extras;
-	};
-
-
-	struct FMimeTypeAudioCodecInfo : public FMimeTypeCodecInfo
-	{
-		int32 ObjectType = 0;
-		int32 Profile = 0;
-		uint32 ChannelConfiguration = 0;
-		int32 NumberOfChannels = 0;
-	};
-
-	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-	{
-		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-	}
-
-	bool ELECTRADECODERS_API ParseMimeTypeWithCodec(FMimeTypeVideoCodecInfo& OutInfo, const FString& InMimeType);
-	bool ELECTRADECODERS_API ParseMimeTypeWithCodec(FMimeTypeAudioCodecInfo& OutInfo, const FString& InMimeType);
-
-
-	bool ELECTRADECODERS_API ParseCodecMP4A(FMimeTypeAudioCodecInfo& OutInfo, const FString& InCodecFormat);
-
-	bool ELECTRADECODERS_API ParseCodecH264(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecFormat);
-	bool ELECTRADECODERS_API ParseCodecH265(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecFormat);
-	bool ELECTRADECODERS_API ParseCodecVP8(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecFormat, const TArray<uint8>& InvpcCBox);
-	bool ELECTRADECODERS_API ParseCodecVP9(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecFormat, const TArray<uint8>& InvpcCBox);
-	bool ELECTRADECODERS_API ParseCodecAV1(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecFormat, const TArray<uint8>& Inav1CBox, const TArray<uint8>& IncolrBox);
-
-
-	int64 ELECTRADECODERS_API GetVariantValueSafeI64(const TMap<FString, FVariant>& InFromMap, const FString& InName, int64 InDefaultValue=0);
-	uint64 ELECTRADECODERS_API GetVariantValueSafeU64(const TMap<FString, FVariant>& InFromMap, const FString& InName, uint64 InDefaultValue=0);
-	double ELECTRADECODERS_API GetVariantValueSafeDouble(const TMap<FString, FVariant>& InFromMap, const FString& InName, double InDefaultValue=0.0);
-
-	TArray<uint8> ELECTRADECODERS_API GetVariantValueUInt8Array(const TMap<FString, FVariant>& InFromMap, const FString& InName);
-	FString ELECTRADECODERS_API GetVariantValueFString(const TMap<FString, FVariant>& InFromMap, const FString& InName);
+	ELECTRADECODERS_API int64  GetVariantValueSafeI64(const TMap<FString, FVariant>& InFromMap, const FString& InName, int64 InDefaultValue=0);
+	ELECTRADECODERS_API uint64 GetVariantValueSafeU64(const TMap<FString, FVariant>& InFromMap, const FString& InName, uint64 InDefaultValue=0);
+	ELECTRADECODERS_API double GetVariantValueSafeDouble(const TMap<FString, FVariant>& InFromMap, const FString& InName, double InDefaultValue=0.0);
+	ELECTRADECODERS_API TArray<uint8> GetVariantValueUInt8Array(const TMap<FString, FVariant>& InFromMap, const FString& InName);
+	ELECTRADECODERS_API FString GetVariantValueFString(const TMap<FString, FVariant>& InFromMap, const FString& InName);
 }

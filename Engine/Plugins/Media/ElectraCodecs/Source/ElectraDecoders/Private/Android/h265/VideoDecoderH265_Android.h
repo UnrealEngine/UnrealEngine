@@ -25,7 +25,7 @@ public:
 	static void PlatformGetSupportedConfigurations(TArray<FSupportedConfiguration>& OutSupportedConfigurations);
 
 	static void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions);
-	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const TMap<FString, FVariant>& InOptions);
+	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 
 	virtual ~IElectraVideoDecoderH265_Android() = default;
 };

@@ -204,8 +204,7 @@ public:
 		OutOptions.Emplace(IElectraDecoderFeature::IsAdaptive, FVariant(false));
 	}
 
-	FVideoDecoderAV1Electra(const TMap<FString, FVariant>& InOptions);
-
+	FVideoDecoderAV1Electra(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FVideoDecoderAV1Electra();
 
 	IElectraDecoder::EType GetType() const override
@@ -229,7 +228,7 @@ public:
 	{
 		TMap<FString, FVariant> DecoderFeatures;
 		GetFeatures(DecoderFeatures);
-		return FElectraDecoderBitstreamProcessorAV1::Create(DecoderFeatures, InitialCreationOptions);
+		return FElectraDecoderBitstreamProcessorAV1::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 	}
 
 	void Suspend() override
@@ -277,6 +276,7 @@ private:
 	EConvertResult ConvertDecoderOutput(Dav1dPicture* InDecodedImage);
 	bool ConvertDecodedImageToNV12orP010(FVideoDecoderOutputAV1Electra* InNewOutput, const Dav1dPicture* InDecodedImage, void* PlatformDevice, int32 PlatformDeviceVersion) const;
 
+	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
 
 	TQueue<TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe>, EQueueMode::Spsc> PendingDecoderInput;
@@ -284,7 +284,6 @@ private:
 	TSharedPtr<FVideoDecoderOutputAV1Electra, ESPMode::ThreadSafe> CurrentOutput;
 	IElectraDecoder::FError LastError;
 	EDecodeState DecodeState = EDecodeState::Decoding;
-	uint32 Codec4CC = 0;
 
 	struct FDecoderStruct
 	{
@@ -314,7 +313,7 @@ public:
 
 	FAV1VideoDecoderElectraFactory()
 	{
-		LibVersion = ANSI_TO_TCHAR(dav1d_version()); 
+		LibVersion = ANSI_TO_TCHAR(dav1d_version());
 	}
 
 	void GetListOfFactories(TArray<TWeakPtr<IElectraCodecFactory, ESPMode::ThreadSafe>>& OutCodecFactories) override
@@ -322,32 +321,30 @@ public:
 		OutCodecFactories.Add(AsShared());
 	}
 
-	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
-	{
-		if (bInEncoder)
-		{
-			return 0;
-		}
-		if (InCodecFormat.StartsWith(TEXT("av01"), ESearchCase::IgnoreCase))
-		{
-			ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
-			if (ElectraDecodersUtil::ParseCodecAV1(ci, InCodecFormat, ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$av1C_box")), ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$colr_box"))))
-			{
-				return ci.NumBitsLuma == 8 || ci.NumBitsLuma == 10 || ci.NumBitsLuma == 12 ? 1 : 0;
-			}
-		}
-		return 0;
-	}
-
 	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
 	{
 		FVideoDecoderAV1Electra::GetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
+	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
 	{
-		return MakeShared<FVideoDecoderAV1Electra, ESPMode::ThreadSafe>(InOptions);
+		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Video || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+		{
+			return 0;
+		}
+		const Electra::FCodecTypeFormat::FVideo& vi = InCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
+		if (InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('a','v','0','1'))
+		{
+			return vi.BitDepth == 8 || vi.BitDepth == 10 || vi.BitDepth == 12 ? 1 : 0;
+		}
+		return 0;
 	}
+
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override
+	{
+		return InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>() ? MakeShared<FVideoDecoderAV1Electra, ESPMode::ThreadSafe>(InCodecFormat, InAdditionalOptions) : TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe>();
+	}
+
 
 	const IProviderInformation& GetProviderInformation() const override
 	{ return *this; }
@@ -398,14 +395,15 @@ void FElectraMediaAV1Decoder::Shutdown()
 /*********************************************************************************************************************/
 #if WITH_LIBDAV1D_AV1_DECODER
 
-FVideoDecoderAV1Electra::FVideoDecoderAV1Electra(const TMap<FString, FVariant>& InOptions)
-	: InitialCreationOptions(InOptions)
+FVideoDecoderAV1Electra::FVideoDecoderAV1Electra(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
+	: InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
+	const Electra::FCodecTypeFormat::FVideo& vid(InitialCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
 
-	MaxWidth = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_width"), 1920), 2);
-	MaxHeight = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_height"), 1080), 2);
-	MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_output_buffers"), 5);
+	MaxWidth = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_width"), 1920), 2);
+	MaxHeight = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_height"), 1080), 2);
+	MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_output_buffers"), 5);
 #if ELECTRA_MEDIAGPUBUFFER_DX12
 	MaxOutputBuffers += kElectraDecoderPipelineExtraFrames;
 #endif

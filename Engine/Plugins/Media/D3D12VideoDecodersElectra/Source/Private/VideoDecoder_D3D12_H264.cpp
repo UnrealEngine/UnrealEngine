@@ -61,7 +61,7 @@ TSharedPtr<IElectraDecoderBitstreamProcessor, ESPMode::ThreadSafe> FD3D12VideoDe
 {
 	TMap<FString, FVariant> DecoderFeatures;
 	GetFeatures(DecoderFeatures);
-	return FElectraDecoderBitstreamProcessorH264::Create(DecoderFeatures, InitialCreationOptions);
+	return FElectraDecoderBitstreamProcessorH264::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 }
 
 
