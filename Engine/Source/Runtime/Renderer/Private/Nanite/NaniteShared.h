@@ -566,7 +566,7 @@ public:
 		OutEnvironment.SetDefine(TEXT("USE_SPLINE_MESH_SCENE_RESOURCES"), UseSplineMeshSceneResources(Parameters.Platform));
 
 		const bool bBindless =	UseNaniteBindlessRasterization(Parameters.Platform) &&
-								(NaniteBindlessPixelProgrammableSupported() || !IsPixelProgrammable(Parameters.MaterialParameters));
+								(FShaderPlatformConfig::GetEnableNaniteBindlessPixelProgrammable(Parameters.Platform) || !IsPixelProgrammable(Parameters.MaterialParameters));
 		
 		OutEnvironment.SetDefine(TEXT("SUPPORTS_BINDLESS_UNIFORM_BUFFER"), bBindless);
 	}
