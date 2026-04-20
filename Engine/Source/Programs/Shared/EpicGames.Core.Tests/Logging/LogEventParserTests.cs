@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Core.Tests;
+namespace EpicGames.Core.Tests.Logging;
 
 [TestClass]
 public class LogEventParserTests

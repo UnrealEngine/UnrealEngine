@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Core.Tests
+namespace EpicGames.Core.Tests.Logging
 {
 	[TestClass]
 	public class LogValueTests

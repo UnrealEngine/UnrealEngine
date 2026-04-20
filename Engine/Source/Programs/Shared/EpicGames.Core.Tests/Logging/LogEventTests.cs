@@ -8,7 +8,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Core.Tests
+namespace EpicGames.Core.Tests.Logging
 {
 	[TestClass]
 	public class LogEventTests
