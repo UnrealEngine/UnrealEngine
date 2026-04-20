@@ -36,6 +36,8 @@ public class VirtualCamera : ModuleRules
 				"Slate",
 				"AdvancedWidgets",
 				"MovieSceneTracks",
+				"AnimationCore",  // FTransformFilter, FFilterOptionPerAxis - ClearVCamConstraintBakeTracks
+				"Constraints",    // UTickableParentConstraint, FConstraintAndActiveChannel
 			}
 		);
 		
