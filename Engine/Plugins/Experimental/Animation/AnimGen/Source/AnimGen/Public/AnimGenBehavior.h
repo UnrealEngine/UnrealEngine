@@ -315,6 +315,50 @@ public:
 #endif
 };
 
+/** Behavior that allows a user to optionally provide controls to another Behavior. */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Optional Behavior"))
+class UAnimGenBehavior_Optional : public UAnimGenBehavior
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Sub-behavior */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimGenBehavior> Behavior;
+
+	/** Size to encode the sub-behaviors controls to */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (UIMin = "1", ClampMin = "1"))
+	int32 EncodingSize = 128;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual FAnimGenControlSchemaElement SpecifyControl_Implementation(FAnimGenControlSchema& InControlSchema) const override;
+
+	UE_API virtual void MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const override;
+
+	UE_API virtual void DrawDebugControl_Implementation(
+		const FDebugDrawer& Drawer,
+		const FAnimGenControlObject& InControlObject,
+		const FAnimGenControlObjectElement InControlObjectElement,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) const override;
+
+#endif
+};
+
 /** Behavior that encodes the controls of some sub-behavior. */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Encoded Behavior"))
 class UAnimGenBehavior_Encoded : public UAnimGenBehavior
@@ -496,6 +540,23 @@ public:
 		UPARAM(ref) FAnimGenControlObject& InControlObject,
 		const FName Behavior,
 		const FAnimGenControlObjectElement& BehaviorControlElement);
+
+	/** Make a valid control object element for the Optional Behavior */
+	UFUNCTION(BlueprintPure, Category = "AnimGen")
+	static UE_API FAnimGenControlObjectElement MakeValidOptionalBehaviorControl(
+		UPARAM(ref) FAnimGenControlObject& InControlObject,
+		const FAnimGenControlObjectElement& BehaviorControlElement);
+
+	/** Make a null control object element for the Optional Behavior */
+	UFUNCTION(BlueprintPure, Category = "AnimGen")
+	static UE_API FAnimGenControlObjectElement MakeNullOptionalBehaviorControl(
+		UPARAM(ref) FAnimGenControlObject& InControlObject);
+
+	UFUNCTION(BlueprintPure, Category = "AnimGen")
+	static UE_API FAnimGenControlObjectElement MakeValidOptionalBehaviorControlOnCondition(
+		UPARAM(ref) FAnimGenControlObject& InControlObject,
+		const FAnimGenControlObjectElement& BehaviorControlElement,
+		const bool bCondition);
 
 	/** Make a control object element for the Encoded Behavior */
 	UFUNCTION(BlueprintPure, Category = "AnimGen")

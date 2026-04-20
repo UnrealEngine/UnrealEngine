@@ -714,7 +714,7 @@ namespace UE::AnimGen::Editor
 	{
 		FAutoEncoderTrainingModel() = default;
 		FAutoEncoderTrainingModel(TWeakPtr<FAutoEncoderToolkit> InToolkit) : Toolkit(InToolkit) {}
-		virtual ~FAutoEncoderTrainingModel() { if (IsTraining()) { Stop(); } }
+		virtual ~FAutoEncoderTrainingModel() { if (IsTraining()) { StopTraining(); } }
 
 		virtual bool IsEmpty() const override
 		{
@@ -726,9 +726,7 @@ namespace UE::AnimGen::Editor
 			return false;
 		}
 
-		virtual void Retrain() override { StartTraining(); }
-
-		void StartTraining()
+		virtual void StartTraining() override
 		{
 			if (IsTraining()) { return; }
 
@@ -1259,7 +1257,7 @@ namespace UE::AnimGen::Editor
 			}
 		}
 
-		virtual void Stop() override
+		virtual void StopTraining() override
 		{
 			if (!IsTraining()) { return; }
 
@@ -1308,7 +1306,9 @@ namespace UE::AnimGen::Editor
 
 		virtual bool IsTraining() const override { return bTrainingRunning; }
 
-		virtual ETrainingStatus GetTrainingStatus() const override
+		virtual int32 GetProgressBarNum() const override { return 1; }
+
+		virtual ETrainingStatus GetTrainingStatus(const int32 ProgressBarIdx) const override
 		{
 			if (IsTraining() && Iteration == 0)
 			{
@@ -1333,22 +1333,22 @@ namespace UE::AnimGen::Editor
 			return ErrorMessage;
 		}
 
-		virtual int32 GetIterationNum() const override
+		virtual int32 GetIterationNum(const int32 ProgressBarIdx) const override
 		{
 			return Iteration;
 		}
 
-		virtual int32 GetMaxIterationNum() const override
+		virtual int32 GetMaxIterationNum(const int32 ProgressBarIdx) const override
 		{
 			return MaxIterations;
 		}
 
-		virtual float GetTrainingLoss() const override
+		virtual float GetTrainingLoss(const int32 ProgressBarIdx) const override
 		{
 			return IsTraining() ? ((float)TrainProcessControls.View[TrainControlLoss]) / 100000.0f : 0.0f;
 		}
 
-		TOptional<FTimespan> GetEstimateTimeRemaining() const
+		virtual TOptional<FTimespan> GetEstimateTimeRemaining(const int32 ProgressBarIdx) const override
 		{
 			if (StartTrainingTimeIteration != -1 && Iteration > StartTrainingTimeIteration + 250)
 			{

@@ -707,7 +707,7 @@ namespace UE::AnimGen::Editor
 	{
 		FControllerTrainingModel() = default;
 		FControllerTrainingModel(TWeakPtr<FControllerToolkit> InToolkit) : Toolkit(InToolkit) {}
-		virtual ~FControllerTrainingModel() { if (IsTraining()) { Stop(); } }
+		virtual ~FControllerTrainingModel() { if (IsTraining()) { StopTraining(); } }
 
 		virtual bool IsEmpty() const override
 		{
@@ -719,9 +719,7 @@ namespace UE::AnimGen::Editor
 			return false;
 		}
 
-		virtual void Retrain() override { StartTraining(); }
-
-		void StartTraining()
+		virtual void StartTraining() override
 		{
 			if (IsTraining()) { return; }
 
@@ -1496,9 +1494,12 @@ namespace UE::AnimGen::Editor
 
 				// Reset Iterations
 
-				MaxIterations = Controller->TrainingSettings->NumberOfIterations + Controller->TrainingSettings->NumberOfDistillationIterations;
-				Iteration = 0;
+				MaxTrainingIterations = Controller->TrainingSettings->NumberOfIterations;
+				MaxDistillIterations = Controller->TrainingSettings->NumberOfDistillationIterations;
+				TrainingIteration = 0;
+				DistillIteration = 0;
 				StartTrainingTimeIteration = -1;
+				StartDistillTimeIteration = -1;
 
 				// Launch Training Process
 
@@ -1518,15 +1519,19 @@ namespace UE::AnimGen::Editor
 					CommandLineArguments,
 					SubprocessFlags);
 
-				ProgressNotification = FSlateNotificationManager::Get().StartProgressNotification(
+				TrainingProgressNotification = FSlateNotificationManager::Get().StartProgressNotification(
 					FText::Format(LOCTEXT("ControllerProgressTrainingMessage", "Training {0}"), FText::FromString(Controller->GetName())),
-					MaxIterations);
+					MaxTrainingIterations);
+
+				DistillProgressNotification = FSlateNotificationManager::Get().StartProgressNotification(
+					FText::Format(LOCTEXT("ControllerProgressDistillingMessage", "Distilling {0}"), FText::FromString(Controller->GetName())),
+					MaxDistillIterations);
 
 				bTrainingRunning = true;
 			}
 		}
 
-		virtual void Stop() override
+		virtual void StopTraining() override
 		{
 			if (!IsTraining()) { return; }
 
@@ -1555,10 +1560,14 @@ namespace UE::AnimGen::Editor
 		{
 			bTrainingRunning = false;
 			TrainProcess.Terminate();
-			if (ProgressNotification.IsValid()) { FSlateNotificationManager::Get().CancelProgressNotification(ProgressNotification); }
-			ProgressNotification.Reset();
-			MaxIterations = 0;
-			Iteration = 0;
+			if (TrainingProgressNotification.IsValid()) { FSlateNotificationManager::Get().CancelProgressNotification(TrainingProgressNotification); }
+			if (DistillProgressNotification.IsValid()) { FSlateNotificationManager::Get().CancelProgressNotification(DistillProgressNotification); }
+			TrainingProgressNotification.Reset();
+			DistillProgressNotification.Reset();
+			MaxTrainingIterations = 0;
+			MaxDistillIterations = 0;
+			TrainingIteration = 0;
+			DistillIteration = 0;
 
 			Learning::SharedMemory::Deallocate(TrainProcessControls);
 
@@ -1577,13 +1586,22 @@ namespace UE::AnimGen::Editor
 
 		virtual bool IsTraining() const override { return bTrainingRunning; }
 
-		virtual ETrainingStatus GetTrainingStatus() const override
+		virtual int32 GetProgressBarNum() const override { return 2; }
+
+		virtual FText GetProcessName(const int32 ProgressBarIdx) const override
 		{
-			if (IsTraining() && Iteration == 0)
+			return ProgressBarIdx == 0 ? LOCTEXT("TrainingProcess", "Training") : LOCTEXT("DistillingProcess", "Distilling");
+		}
+
+		virtual ETrainingStatus GetTrainingStatus(const int32 ProgressBarIdx) const override
+		{
+			const int32 CurrentIteration = GetIterationNum(ProgressBarIdx);
+
+			if (IsTraining() && CurrentIteration == 0)
 			{
 				return ETrainingStatus::Preparing;
 			}
-			else if (IsTraining() && Iteration > 0)
+			else if (IsTraining() && CurrentIteration > 0)
 			{
 				return ETrainingStatus::Training;
 			}
@@ -1602,28 +1620,34 @@ namespace UE::AnimGen::Editor
 			return ErrorMessage;
 		}
 
-		virtual int32 GetIterationNum() const override
+		virtual int32 GetIterationNum(const int32 ProgressBarIdx) const override
 		{
-			return Iteration;
+			return ProgressBarIdx == 0 ? TrainingIteration : DistillIteration;
 		}
 
-		virtual int32 GetMaxIterationNum() const override
+		virtual int32 GetMaxIterationNum(const int32 ProgressBarIdx) const override
 		{
-			return MaxIterations;
+			return ProgressBarIdx == 0 ? MaxTrainingIterations : MaxDistillIterations;
 		}
 
-		virtual float GetTrainingLoss() const override
+		virtual float GetTrainingLoss(const int32 ProgressBarIdx) const override
 		{
-			return IsTraining() ? ((float)TrainProcessControls.View[TrainControlLoss]) / 100000.0f : 0.0f;
+			const int32 ControlIdx = ProgressBarIdx == 0 ? TrainControlTrainingLoss : TrainControlDistillLoss;
+			return IsTraining() ? ((float)TrainProcessControls.View[ControlIdx]) / 100000.0f : 0.0f;
 		}
 
-		TOptional<FTimespan> GetEstimateTimeRemaining() const
+		virtual TOptional<FTimespan> GetEstimateTimeRemaining(const int32 ProgressBarIdx) const override
 		{
-			if (StartTrainingTimeIteration != -1 && Iteration > StartTrainingTimeIteration + 250)
+			const FDateTime StartTime = ProgressBarIdx == 0 ? StartTrainingTime : StartDistillTime;
+			const int32 StartTimeIteration = ProgressBarIdx == 0 ? StartTrainingTimeIteration : StartDistillTimeIteration;
+			const int32 CurrentIteration = GetIterationNum(ProgressBarIdx);
+			const int32 MaxIterations = GetMaxIterationNum(ProgressBarIdx);
+
+			if (StartTimeIteration != -1 && CurrentIteration > StartTimeIteration + 250)
 			{
-				const FTimespan ElapsedTime = FDateTime::Now() - StartTrainingTime;
-				const int32 ElapsedIteration = Iteration - StartTrainingTimeIteration;
-				const int32 RemainingIteration = MaxIterations - Iteration;
+				const FTimespan ElapsedTime = FDateTime::Now() - StartTime;
+				const int32 ElapsedIteration = CurrentIteration - StartTimeIteration;
+				const int32 RemainingIteration = MaxIterations - CurrentIteration;
 				const float IterationRatio = (float)RemainingIteration / (float)ElapsedIteration;
 				return IterationRatio * ElapsedTime;
 			}
@@ -1641,21 +1665,33 @@ namespace UE::AnimGen::Editor
 
 				if (TrainProcess.Update())
 				{
-					Iteration = TrainProcessControls.View[TrainControlIteration];
+					TrainingIteration = TrainProcessControls.View[TrainControlTrainingIteration];
+					DistillIteration = TrainProcessControls.View[TrainControlDistillIteration];
 
 					// Update Estimated Time
 
-					if (Iteration > 250 && StartTrainingTimeIteration == -1)
+					if (TrainingIteration > 250 && StartTrainingTimeIteration == -1)
 					{
-						StartTrainingTimeIteration = Iteration;
+						StartTrainingTimeIteration = TrainingIteration;
 						StartTrainingTime = FDateTime::Now();
+					}
+
+					if (DistillIteration > 250 && StartDistillTimeIteration == -1)
+					{
+						StartDistillTimeIteration = DistillIteration;
+						StartDistillTime = FDateTime::Now();
 					}
 
 					// Update Progress Notification
 
-					if (ProgressNotification.IsValid())
+					if (TrainingProgressNotification.IsValid())
 					{
-						FSlateNotificationManager::Get().UpdateProgressNotification(ProgressNotification, Iteration + 1);
+						FSlateNotificationManager::Get().UpdateProgressNotification(TrainingProgressNotification, TrainingIteration + 1);
+					}
+
+					if (DistillProgressNotification.IsValid())
+					{
+						FSlateNotificationManager::Get().UpdateProgressNotification(DistillProgressNotification, DistillIteration + 1);
 					}
 
 					// Update Networks
@@ -1688,11 +1724,13 @@ namespace UE::AnimGen::Editor
 		}
 
 		static constexpr int32 TrainControlExit = 0;
-		static constexpr int32 TrainControlIteration = 1;
-		static constexpr int32 TrainControlLoss = 2;
-		static constexpr int32 TrainControlControlEncoderNetworkUpdate = 3;
-		static constexpr int32 TrainControlLODNetworkUpdate = 4;
-		static constexpr int32 TrainControlNum = 5;
+		static constexpr int32 TrainControlTrainingIteration = 1;
+		static constexpr int32 TrainControlDistillIteration = 2;
+		static constexpr int32 TrainControlTrainingLoss = 3;
+		static constexpr int32 TrainControlDistillLoss = 4;
+		static constexpr int32 TrainControlControlEncoderNetworkUpdate = 5;
+		static constexpr int32 TrainControlLODNetworkUpdate = 6;
+		static constexpr int32 TrainControlNum = 7;
 
 		TWeakPtr<FControllerToolkit> Toolkit;
 
@@ -1712,12 +1750,17 @@ namespace UE::AnimGen::Editor
 
 		bool bTrainingRunning = false;
 		Learning::FSubprocess TrainProcess;
-		int32 Iteration = 0;
-		int32 MaxIterations = 0;
+		int32 TrainingIteration = 0;
+		int32 DistillIteration = 0;
+		int32 MaxTrainingIterations = 0;
+		int32 MaxDistillIterations = 0;
 		FText ErrorMessage;
-		FProgressNotificationHandle ProgressNotification;
+		FProgressNotificationHandle TrainingProgressNotification;
+		FProgressNotificationHandle DistillProgressNotification;
 		int32 StartTrainingTimeIteration = -1;
+		int32 StartDistillTimeIteration = -1;
 		FDateTime StartTrainingTime;
+		FDateTime StartDistillTime;
 	};
 
 	static const FName ControllerTabAssetDetails(TEXT("AnimGenEditorControllerAssetDetailsTabID"));
