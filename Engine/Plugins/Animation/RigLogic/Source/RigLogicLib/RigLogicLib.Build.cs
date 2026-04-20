@@ -26,19 +26,20 @@ namespace UnrealBuildTool.Rules
 
 			Type = ModuleType.CPlusPlus;
 
-			PrivateDefinitions.Add("RL_BUILD_WITH_XYZ_ROTATION_ORDER=1");
+			PrivateDefinitions.Add("RL_BUILD_WITH_XYZ_ROTATION_ORDER");
 
 			if (Target.LinkType != TargetLinkType.Monolithic)
 			{
-				PrivateDefinitions.Add("RL_BUILD_SHARED=1");
-				PublicDefinitions.Add("RL_SHARED=1");
+				PrivateDefinitions.Add("RL_BUILD_SHARED");
+				PublicDefinitions.Add("RL_SHARED");
 			}
 
 			if (Target.Platform == UnrealTargetPlatform.Win64)
 			{
+				PrivateDefinitions.Add("RL_BUILD_WITH_HALF_FLOATS");
 				PrivateDefinitions.Add("TRIMD_CUSTOM_WINDOWS_H=\"WindowsPlatformUE.h\"");
 				PrivateDefinitions.Add("TRIO_CUSTOM_WINDOWS_H=\"WindowsPlatformUE.h\"");
-				PrivateDefinitions.Add("TRIO_WINDOWS_FILE_MAPPING_AVAILABLE=1");
+				PrivateDefinitions.Add("TRIO_WINDOWS_FILE_MAPPING_AVAILABLE");
 				if (Target.Architecture == UnrealArch.Arm64 || Target.Architecture == UnrealArch.Arm64ec)
 				{
 					PrivateDefinitions.Add("RL_BUILD_WITH_NEON");
@@ -47,18 +48,19 @@ namespace UnrealBuildTool.Rules
 
 			if (Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64)
 			{
-				PrivateDefinitions.Add("TRIO_MREMAP_AVAILABLE=1");
+				PrivateDefinitions.Add("TRIO_MREMAP_AVAILABLE");
 			}
 
 			if (Target.Platform == UnrealTargetPlatform.Linux ||
 					Target.Platform == UnrealTargetPlatform.LinuxArm64 ||
 					Target.Platform == UnrealTargetPlatform.Mac)
 			{
-				PrivateDefinitions.Add("TRIO_MMAP_AVAILABLE=1");
+				PrivateDefinitions.Add("RL_BUILD_WITH_HALF_FLOATS");
+				PrivateDefinitions.Add("TRIO_MMAP_AVAILABLE");
 			}
 
-			PrivateDefinitions.Add("RL_AUTODETECT_SSE=1");
-			PrivateDefinitions.Add("RL_AUTODETECT_HALF_FLOATS=1");
+			PrivateDefinitions.Add("RL_AUTODETECT_SSE");
+			PrivateDefinitions.Add("RL_AUTODETECT_HALF_FLOATS");
 		}
 	}
 }
