@@ -1043,9 +1043,14 @@ void FPCGEditor::BindCommands()
 		FGetActionCheckState::CreateSP(this, &FPCGEditor::GetMarkForViewportEditingCheckState));
 
 	GraphEditorCommands->MapAction(
-		PCGEditorCommands.AddSourcePin,
-		FExecuteAction::CreateSP(this, &FPCGEditor::OnAddDynamicInputPin),
-		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanAddDynamicInputPin));
+		PCGEditorCommands.AddInputPin,
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnAddDynamicPin, EPCGPinDirection::Input),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanAddDynamicPin, EPCGPinDirection::Input));
+
+	GraphEditorCommands->MapAction(
+		PCGEditorCommands.AddOutputPin,
+		FExecuteAction::CreateSP(this, &FPCGEditor::OnAddDynamicPin, EPCGPinDirection::Output),
+		FCanExecuteAction::CreateSP(this, &FPCGEditor::CanAddDynamicPin, EPCGPinDirection::Output));
 
 	GraphEditorCommands->MapAction(
 		PCGEditorCommands.RenameNode,
@@ -1561,7 +1566,7 @@ bool FPCGEditor::CanCollapseNodesInSubgraph(bool bCollapseToEmbeddedSubgraph) co
 	return false;
 }
 
-void FPCGEditor::OnAddDynamicInputPin()
+void FPCGEditor::OnAddDynamicPin(const EPCGPinDirection Direction)
 {
 	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
 	check(FocusedGraphWidget.IsValid());
@@ -1570,15 +1575,15 @@ void FPCGEditor::OnAddDynamicInputPin()
 
 	if (!ensure(SelectedNodes.Num() == 1))
 	{
-		UE_LOGF(LogPCGEditor, Warning, "Attempting to add new input pin to multiple nodes.");
+		UE_LOGF(LogPCGEditor, Warning, "Attempting to add new dynamic pin to multiple nodes.");
 		return;
 	}
 
 	UPCGEditorGraphNodeBase* Node = CastChecked<UPCGEditorGraphNodeBase>(*SelectedNodes.CreateConstIterator());
-	Node->OnUserAddDynamicInputPin();
+	Node->OnUserAddDynamicPin(Direction);
 }
 
-bool FPCGEditor::CanAddDynamicInputPin() const
+bool FPCGEditor::CanAddDynamicPin(const EPCGPinDirection Direction) const
 {
 	TSharedPtr<SGraphEditor> FocusedGraphWidget = GetFocusedGraphEditorWidget();
 	check(FocusedGraphWidget.IsValid());
@@ -1590,7 +1595,7 @@ bool FPCGEditor::CanAddDynamicInputPin() const
 	}
 
 	const UPCGEditorGraphNodeBase* Node = Cast<const UPCGEditorGraphNodeBase>(*SelectedNodes.CreateConstIterator());
-	return (Node && Node->CanUserAddRemoveDynamicInputPins());
+	return Node && Node->CanUserAddRemoveDynamicPins(Direction);
 }
 
 void FPCGEditor::OnRenameNode()
