@@ -1006,7 +1006,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 			'swarm tag sanitized')
 	})();
 
-	await import('./changelistparsers/customtestparser');
+	await import('./changelistparsers/customtestparser.js');
 	(() => {
 		testName = 'custom parser '
 		const parser = parseDescription('roger.rabbit\nRemaining description\nto be parsed', {...defaultArgs, parser: 'testcustomparser'})

@@ -1,13 +1,16 @@
 {
   "compilerOptions": {
-    "moduleResolution": "node",
+    "moduleResolution": "node16",
     "types": ["node"],
     "lib": ["esnext"],
     "target": "esnext",
-    "module": "commonjs",
+    "module": "node16",
 
+    "rootDir": "./src",
     "outDir": "./dist",
-    "baseUrl": "./src",
+    "paths": {
+      "common/*": ["./src/common/*"]
+    },
 
     "inlineSources": true,
     "inlineSourceMap": true,
