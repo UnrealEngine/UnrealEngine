@@ -213,6 +213,7 @@ FRigUnit_SpawnDynamicsChains_Execute()
 	const FRichCurve* StrengthCurve           = ChainCurves.StrengthMultiplier.GetRichCurveConst();
 	const FRichCurve* DampingRatioCurve       = ChainCurves.DampingRatioMultiplier.GetRichCurveConst();
 	const FRichCurve* ExtraDampingCurve       = ChainCurves.ExtraDampingMultiplier.GetRichCurveConst();
+	const FRichCurve* DragCurve               = ChainCurves.DragMultiplier.GetRichCurveConst();
 	const FRichCurve* TargetModeCurve         = ChainCurves.TargetModeMultiplier.GetRichCurveConst();
 	const FRichCurve* AngleLimitCurve         = ChainCurves.AngleLimitMultiplier.GetRichCurveConst();
 	const FRichCurve* AngleLimitStrengthCurve = ChainCurves.AngleLimitStrengthMultiplier.GetRichCurveConst();
@@ -236,6 +237,7 @@ FRigUnit_SpawnDynamicsChains_Execute()
 				Component->ParticleProperties.Strength           *= StrengthCurve->Eval(ChainPos, 1.0f);
 				Component->ParticleProperties.DampingRatio       *= DampingRatioCurve->Eval(ChainPos, 1.0f);
 				Component->ParticleProperties.ExtraDamping       *= ExtraDampingCurve->Eval(ChainPos, 1.0f);
+				Component->ParticleProperties.Drag               *= DragCurve->Eval(ChainPos, 1.0f);
 				Component->ParticleProperties.TargetMode         *= TargetModeCurve->Eval(ChainPos, 1.0f);
 				Component->ParticleProperties.AngleLimit         *= FMath::Clamp(
 					AngleLimitCurve->Eval(ChainPos, 1.0f), 0.0f, 180.0f);

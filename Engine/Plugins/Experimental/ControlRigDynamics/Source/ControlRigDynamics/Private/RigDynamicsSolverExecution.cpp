@@ -207,6 +207,12 @@ FRigUnit_GetDynamicsSolverData_Execute()
 IMPLEMENT_SET_DYNAMICS_SOLVER(Settings)
 IMPLEMENT_GET_DYNAMICS_SOLVER(Settings)
 //======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER(SimulationSpaceSettings)
+IMPLEMENT_GET_DYNAMICS_SOLVER(SimulationSpaceSettings)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER(DragSettings)
+IMPLEMENT_GET_DYNAMICS_SOLVER(DragSettings)
+//======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_SOLVER_SETTING(Gravity)
 IMPLEMENT_GET_DYNAMICS_SOLVER_SETTING(Gravity)
 //======================================================================================================================

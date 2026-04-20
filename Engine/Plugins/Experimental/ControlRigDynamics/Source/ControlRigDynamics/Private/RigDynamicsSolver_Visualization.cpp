@@ -28,6 +28,7 @@ namespace RigDynamicsSolverDraw
 		case ERigDynamicsParticleValueDisplay::Strength:           return Props.Strength;
 		case ERigDynamicsParticleValueDisplay::DampingRatio:       return Props.DampingRatio;
 		case ERigDynamicsParticleValueDisplay::ExtraDamping:       return Props.ExtraDamping;
+		case ERigDynamicsParticleValueDisplay::Drag:               return Props.Drag;
 		case ERigDynamicsParticleValueDisplay::TargetMode:         return Props.TargetMode;
 		case ERigDynamicsParticleValueDisplay::AngleLimit:         return Props.AngleLimit;
 		case ERigDynamicsParticleValueDisplay::AngleLimitStrength: return Props.AngleLimitStrength;
