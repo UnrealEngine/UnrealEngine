@@ -13,6 +13,8 @@
 #include "Engine/StaticMesh.h"
 #include "UObject/Package.h"
 #include "EngineLogs.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeRWLock.h"
 
 class USkinnedMeshComponent;
 struct FSkinnedMeshSceneProxyDesc;
@@ -115,18 +117,37 @@ namespace Nanite
 	inline bool ShouldLogMaterialWarning(const FString& MaterialName, const FString& MeshName)
 	{
 		constexpr uint32 MaxEntries = 4096;
+		static FRWLock RWLock;
 		static TSet<uint64> WarnedCombinations;
-		if (WarnedCombinations.Num() >= MaxEntries)
-		{
-			WarnedCombinations.Reset();
-		}
+
+		// Hash outside the lock — pure computation, no shared state.
 		FXxHash64Builder HashBuilder;
 		HashBuilder.Update(MaterialName.GetCharArray().GetData(), MaterialName.GetCharArray().Num() * sizeof(FString::ElementType));
 		HashBuilder.Update(MeshName.GetCharArray().GetData(), MeshName.GetCharArray().Num() * sizeof(FString::ElementType));
 		const uint64 Hash = HashBuilder.Finalize().Hash;
-		bool bAlreadyInSet = false;
-		WarnedCombinations.Add(Hash, &bAlreadyInSet);
-		return !bAlreadyInSet;
+
+		// Fast path: read lock to check if we already warned (common case).
+		{
+			FReadScopeLock ReadLock(RWLock);
+			if (WarnedCombinations.Contains(Hash))
+			{
+				return false;
+			}
+		}
+
+		// Slow path: write lock to insert.
+		{
+			FWriteScopeLock WriteLock(RWLock);
+
+			// Re-check under write lock — another thread may have inserted between our read and write.
+			bool bAlreadyInSet = false;
+			if (WarnedCombinations.Num() >= MaxEntries)
+			{
+				WarnedCombinations.Reset();
+			}
+			WarnedCombinations.Add(Hash, &bAlreadyInSet);
+			return !bAlreadyInSet;
+		}
 	}
 #endif //!(UE_BUILD_SHIPPING) || WITH_EDITOR
 
@@ -318,7 +339,7 @@ namespace Nanite
 						{
 							UE_LOGF(
 								LogStaticMesh, Warning,
-								"1 Invalid material [%ls] used on Nanite static mesh [%ls]. Only opaque or masked blend modes are currently supported, [%ls] blend mode was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)",
+								"Invalid material [%ls] used on Nanite static mesh [%ls]. Only opaque or masked blend modes are currently supported, [%ls] blend mode was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)",
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*BlendModeName
@@ -342,7 +363,7 @@ namespace Nanite
 						{
 							UE_LOGF(
 								LogStaticMesh, Warning,
-								"2 Invalid material [%ls] used on Nanite static mesh [%ls]. The SingleLayerWater shading model is currently not supported, [%ls] shading model was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)",
+								"Invalid material [%ls] used on Nanite static mesh [%ls]. The SingleLayerWater shading model is currently not supported, [%ls] shading model was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)",
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*ShadingModelString
