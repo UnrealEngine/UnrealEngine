@@ -122,9 +122,6 @@ private:
 	
 	static void OpenCOIE(const TArray<FString>& Arguments);
 
-	// Used to ask the user if they want to recompile uncompiled PIE COs
-	void OnPreBeginPIE(const bool bIsSimulatingInEditor);
-
 	/** Register the COI factory */
 	void RegisterFactory();
 
