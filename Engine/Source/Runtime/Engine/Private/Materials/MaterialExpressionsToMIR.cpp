@@ -5260,13 +5260,6 @@ void UMaterialExpressionThinTranslucentMaterialOutput::Build(MIR::FEmitter& Em)
 	Em.SetCustomOutputs(TEXTVIEW("ThinTranslucentMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
-void UMaterialExpressionVolumetricAdvancedMaterialInput::Build(MIR::FEmitter& Em)
-{
-	FValueRef VolumeSampleConservativeDensity = Em.Extern<MIR::FExternFromMaterialDecl>({ TEXT("GetVolumeSampleConservativeDensity") });
-	Em.Output(0, Em.CastToFloat(VolumeSampleConservativeDensity, 3));
-	Em.Output(1, VolumeSampleConservativeDensity);
-}
-
 void UMaterialExpressionVolumetricAdvancedMaterialOutput::Build(MIR::FEmitter& Em)
 {
 	FValueRef OutputValues[] =

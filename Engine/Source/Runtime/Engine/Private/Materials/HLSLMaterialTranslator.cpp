@@ -12488,11 +12488,6 @@ int32 FHLSLMaterialTranslator::GetCloudSampleShadowSampleDistance()
 	return AddExternalCodeChunk(TEXT("GetCloudSampleShadowSampleDistance"));
 }
 
-int32 FHLSLMaterialTranslator::GetVolumeSampleConservativeDensity()
-{
-	return AddExternalCodeChunk(TEXT("GetVolumeSampleConservativeDensity"));
-}
-
 int32 FHLSLMaterialTranslator::GetCloudEmptySpaceSkippingSphereCenterWorldPosition()
 {
 	return AddExternalCodeChunk(TEXT("GetCloudEmptySpaceSkippingSphereCenterWorldPosition"));

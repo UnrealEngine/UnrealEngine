@@ -8,14 +8,12 @@
 #include "MaterialExpressionVolumetricAdvancedMaterialInput.generated.h"
 
 UCLASS()
-class UMaterialExpressionVolumetricAdvancedMaterialInput : public UMaterialExpression
+class UMaterialExpressionVolumetricAdvancedMaterialInput : public UMaterialExpressionExternalCodeBase
 {
 	GENERATED_UCLASS_BODY()
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
-	virtual void Build(MIR::FEmitter& Emitter) override;
-	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
 #endif
 	//~ End UMaterialExpression Interface

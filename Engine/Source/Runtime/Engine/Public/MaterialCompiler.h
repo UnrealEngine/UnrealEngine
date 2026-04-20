@@ -657,7 +657,9 @@ public:
 	virtual int32 GetCloudSampleAltitudeInLayer() = 0;
 	virtual int32 GetCloudSampleNormAltitudeInLayer() = 0;
 	virtual int32 GetCloudSampleShadowSampleDistance() = 0;
-	virtual int32 GetVolumeSampleConservativeDensity() = 0;
+	
+	UE_DEPRECATED(5.9, "Now implemented with ExternalCode().")
+	virtual int32 GetVolumeSampleConservativeDensity() final { return INDEX_NONE; }
 
 	virtual int32 GetCloudEmptySpaceSkippingSphereCenterWorldPosition() = 0;
 	virtual int32 GetCloudEmptySpaceSkippingSphereRadius() = 0;
@@ -1328,11 +1330,6 @@ public:
 	virtual int32 GetCloudSampleShadowSampleDistance() override
 	{
 		return Compiler->GetCloudSampleShadowSampleDistance();
-	}
-
-	virtual int32 GetVolumeSampleConservativeDensity() override
-	{
-		return Compiler->GetVolumeSampleConservativeDensity();
 	}
 
 	virtual int32 GetCloudEmptySpaceSkippingSphereCenterWorldPosition() override

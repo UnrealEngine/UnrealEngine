@@ -21546,20 +21546,6 @@ UMaterialExpressionVolumetricAdvancedMaterialInput::UMaterialExpressionVolumetri
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionVolumetricAdvancedMaterialInput::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	if (OutputIndex == 0)
-	{
-		return Compiler->ForceCast(Compiler->GetVolumeSampleConservativeDensity(), MCT_Float3);
-	}
-	else if (OutputIndex == 1)
-	{
-		return Compiler->GetVolumeSampleConservativeDensity();
-	}
-
-	return Compiler->Errorf(TEXT("Invalid input parameter"));
-}
-
 void UMaterialExpressionVolumetricAdvancedMaterialInput::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Volumetric Advanced Input"));
