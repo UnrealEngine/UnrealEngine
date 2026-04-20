@@ -476,6 +476,7 @@ void UProductionSettings::PostEditChangeProperty(struct FPropertyChangedEvent& P
 			// Make sure the production name is unique
 			const int32 ArrayIndex = PropertyChangedEvent.GetArrayIndex(PropertyChangedEvent.MemberProperty->GetFName().ToString());
 			Productions[ArrayIndex].ProductionName = GetUniqueProductionName();
+			OnProductionCreatedDynamic.Broadcast(Productions[ArrayIndex]);
 		}
 		else
 		{
@@ -577,6 +578,7 @@ void UProductionSettings::AddProduction(const FCinematicProduction& ProductionTo
 	UE::CineAssemblyToolsAnalytics::RecordEvent_CreateProduction();
 
 	ProductionListChangedDelegate.Broadcast();
+	OnProductionCreatedDynamic.Broadcast(ProductionToAdd);
 }
 
 void UProductionSettings::DuplicateProduction(FGuid ProductionID)
@@ -600,6 +602,7 @@ void UProductionSettings::DuplicateProduction(FGuid ProductionID)
 		UpdateConfig();
 
 		ProductionListChangedDelegate.Broadcast();
+		OnProductionCreatedDynamic.Broadcast(DuplicateProduction);
 	}
 }
 
@@ -620,6 +623,12 @@ void UProductionSettings::UpdateConfig()
 		// Try again to update the config file
 		TryUpdateDefaultConfigFile();
 	}
+}
+
+void UProductionSettings::NotifySettingsChange(const FCinematicProduction& Production)
+{
+	UpdateConfig();
+	OnProductionSettingsChangedDynamic.Broadcast(Production);
 }
 
 void UProductionSettings::ReloadProductionsExtendedData()
@@ -692,6 +701,8 @@ void UProductionSettings::HandleProductionsChangeChainProperty(const TDoubleLink
 			FScopedModifyProductionExtendedData ModifyGuard(Productions[ProductionIndex]);
 		}
 	}
+
+	OnProductionSettingsChangedDynamic.Broadcast(Productions[ProductionIndex]);
 }
 
 void UProductionSettings::DeleteProduction(FGuid ProductionID)
@@ -733,7 +744,7 @@ void UProductionSettings::RenameProduction(FGuid ProductionID, FString NewName)
 	{
 		Production->ProductionName = NewName;
 		SetActiveProductionName();
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 	}
 }
 
@@ -806,6 +817,17 @@ void UProductionSettings::SetActiveProduction(FGuid ProductionID)
 	ApplyProjectOverrides();
 
 	ActiveProductionChangedDelegate.Broadcast();
+
+	if (const FCinematicProduction* NewActiveProduction = GetActiveProductionPtr())
+	{
+		OnActiveProductionSetDynamic.Broadcast(*NewActiveProduction, true);
+	}
+	else
+	{
+		static FCinematicProduction InvalidProduction;
+		InvalidProduction.ProductionID.Invalidate();
+		OnActiveProductionSetDynamic.Broadcast(InvalidProduction, false);
+	}
 }
 
 bool UProductionSettings::IsActiveProduction(FGuid ProductionID) const
@@ -879,7 +901,7 @@ void UProductionSettings::SetDisplayRate(FGuid ProductionID, FFrameRate DisplayR
 			OverrideDefaultStartTime();
 		}
 
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 	}
 }
 
@@ -894,7 +916,7 @@ void UProductionSettings::SetStartFrame(FGuid ProductionID, int32 StartFrame)
 			OverrideDefaultStartTime();
 		}
 
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 	}
 }
 
@@ -909,7 +931,7 @@ void UProductionSettings::SetSubsequencePriority(FGuid ProductionID, ESubsequenc
 			OverrideSubsequenceHierarchicalBias();
 		}
 
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 	}
 }
 
@@ -918,7 +940,7 @@ void UProductionSettings::AddNamespaceToDenyList(FGuid ProductionID, const FStri
 	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->NamingTokenNamespaceDenyList.Add(Namespace);
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 	}
 }
 
@@ -927,7 +949,7 @@ void UProductionSettings::RemoveNamespaceFromDenyList(FGuid ProductionID, const 
 	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->NamingTokenNamespaceDenyList.Remove(Namespace);
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 	}
 }
 
@@ -959,7 +981,7 @@ void UProductionSettings::AddAssetNaming(FGuid ProductionID, const UClass* Asset
 			AssetTools.RegisterDefaultAssetNameForClass(AssetClass, DefaultName);
 		}
 
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 
 		UE::CineAssemblyToolsAnalytics::RecordEvent_ProductionAddAssetNaming();
 	}
@@ -990,7 +1012,7 @@ void UProductionSettings::RemoveAssetNaming(FGuid ProductionID, const UClass* As
 			}
 		}
 
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 	}
 }
 
@@ -1003,7 +1025,7 @@ void UProductionSettings::AddTemplateFolder(FGuid ProductionID, const FString& P
 		NewTemplate.bCreateIfMissing = bCreateIfMissing;
 
 		Production->TemplateFolders.Add(MoveTemp(NewTemplate));
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 	}
 }
 
@@ -1017,7 +1039,7 @@ void UProductionSettings::RemoveTemplateFolder(FGuid ProductionID, const FString
 			Production->TemplateFolders.RemoveAt(IndexToDelete);
 		}
 
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 	}
 }
 
@@ -1027,7 +1049,7 @@ void UProductionSettings::SetTemplateFolderHierarchy(FGuid ProductionID, const T
 	{
 		Production->TemplateFolders = TemplateHierarchy;
 
-		UpdateConfig();
+		NotifySettingsChange(*Production);
 	}
 }
 
