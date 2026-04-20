@@ -8,6 +8,8 @@
 
 #define UE_API MESHPARTITIONMODELINGTOOLSET_API
 
+class UPreviewGeometry;
+
 namespace UE::Geometry
 {
 	class FDynamicMesh3;
@@ -43,6 +45,7 @@ class UConvertTool : public USingleSelectionMeshEditingTool
 	GENERATED_BODY()
 public:
 	UE_API virtual void Setup() override;
+	UE_API virtual void OnTick(float DeltaTime) override;
 
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
@@ -53,11 +56,20 @@ protected:
 
 	UE_API TArray<TUniquePtr<Geometry::FDynamicMesh3>> SplitMesh(const Geometry::FDynamicMesh3& InMesh) const;
 
+	UE_API FIntVector GetClampedSectionLayout() const;
+	UE_API void CreateOrUpdatePreviewGeometry();
+
 	UPROPERTY()
 	TObjectPtr<MeshPartition::USplitProperties> SplitProperties;
 
 	UPROPERTY()
 	TObjectPtr<MeshPartition::UCreateProperties> CreateProperties;
+
+	UPROPERTY()
+	TObjectPtr<UPreviewGeometry> PreviewGeometry;
+
+	FBox SplitBounds;
+	bool bPreviewGeometryNeedsUpdate = false;
 };
 } // namespace UE::MeshPartition
 

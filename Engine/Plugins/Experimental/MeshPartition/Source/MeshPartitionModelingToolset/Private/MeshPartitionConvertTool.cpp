@@ -10,7 +10,9 @@
 #include "MeshPartitionCommonProperties.h"
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionModelingToolsetModule.h"
+#include "MeshPartitionPreviewUtils.h"
 #include "ModelingToolTargetUtil.h"
+#include "Drawing/PreviewGeometryActor.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicMeshTriangleAttribute.h"
 #include "Operations/MeshPlaneCut.h"
@@ -57,6 +59,11 @@ void UConvertTool::Setup()
 	AddToolPropertySource(SplitProperties);
 	SplitProperties->RestoreProperties(this);
 
+	SplitProperties->WatchProperty(SplitProperties->SectionLayout, [this](FIntVector SectionLayout)
+	{
+		bPreviewGeometryNeedsUpdate = true;
+	});
+
 	CreateProperties = NewObject<MeshPartition::UCreateProperties>(this);
 	AddToolPropertySource(CreateProperties);
 	CreateProperties->RestoreProperties(this);
@@ -67,6 +74,42 @@ void UConvertTool::Setup()
 			LOCTEXT("MeshPartition_WorldPartitionRequired", "Mesh Partition requires World Partition to be enabled."),
 			EToolMessageLevel::UserError);
 	}
+
+	if (USceneComponent* TargetComponent = UE::ToolTarget::GetTargetSceneComponent(Target))
+	{
+		PreviewGeometry = NewObject<UPreviewGeometry>(this);
+		PreviewGeometry->CreateInWorld(TargetComponent->GetWorld(), TargetComponent->GetComponentTransform());
+		SplitBounds = FBox(UE::ToolTarget::GetDynamicMeshCopy(Target).GetBounds());
+		CreateOrUpdatePreviewGeometry();
+	}
+}
+
+void UConvertTool::OnTick(float DeltaTime)
+{
+	if (PreviewGeometry)
+	{
+		if (bPreviewGeometryNeedsUpdate)
+		{
+			CreateOrUpdatePreviewGeometry();
+			bPreviewGeometryNeedsUpdate = false;
+		}
+		
+		// make sure the preview transform continues to match the target
+		if (USceneComponent* TargetComponent = UE::ToolTarget::GetTargetSceneComponent(Target))
+		{
+			PreviewGeometry->SetTransform(TargetComponent->GetComponentTransform());
+		}
+	}
+}
+
+FIntVector UConvertTool::GetClampedSectionLayout() const
+{
+	return SplitProperties->SectionLayout.ComponentMax(FIntVector(1));
+}
+
+void UConvertTool::CreateOrUpdatePreviewGeometry()
+{
+	CreatePreviewGridLines(SplitBounds, GetClampedSectionLayout(), TEXT("ConvertSectionLines"), PreviewGeometry);
 }
 
 bool UConvertTool::CanAccept() const
@@ -117,7 +160,7 @@ void UConvertTool::Shutdown(EToolShutdownType InShutdownType)
 		}
 
 		TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
-		if (SplitProperties->NumberOfSectionsPerSide >= 2)
+		if (GetClampedSectionLayout().GetMax() > 1)
 		{
 			SplitMeshes = SplitMesh(UE::ToolTarget::GetDynamicMeshCopy(Target));
 		}
@@ -154,6 +197,11 @@ void UConvertTool::Shutdown(EToolShutdownType InShutdownType)
 	
 	SplitProperties->SaveProperties(this);
 	CreateProperties->SaveProperties(this);
+
+	if (PreviewGeometry)
+	{
+		PreviewGeometry->Disconnect();
+	}
 }
 
 TArray<TUniquePtr<FDynamicMesh3>> MeshPartition::UConvertTool::SplitMesh(const FDynamicMesh3& InMesh) const
@@ -164,10 +212,7 @@ TArray<TUniquePtr<FDynamicMesh3>> MeshPartition::UConvertTool::SplitMesh(const F
 	int32 MaxSubObjectID = -1;
 	const FBox MeshBounds3d = FBox(EditMesh.GetBounds());
 	const FVector MeshBoundsSize = MeshBounds3d.GetSize();
-	const int32 SectionSide = SplitProperties->NumberOfSectionsPerSide;
-	check(SectionSide > 0);
-	FVector3d SliceNormal(1.0, 0.0, 0.0);
-	FVector3d SliceOffset(MeshBoundsSize.X / SectionSide, 0.f, 0.f);
+	const FIntVector Layout = GetClampedSectionLayout();
 
 	// Setup the dynamic mesh with attributes needed by FMeshPlaneCut and Geometry::FDynamicMeshEditor::SplitMesh
 	EditMesh.EnableAttributes();
@@ -175,31 +220,29 @@ TArray<TUniquePtr<FDynamicMesh3>> MeshPartition::UConvertTool::SplitMesh(const F
 	SubObjectIDs->Initialize(0);
 	EditMesh.Attributes()->AttachAttribute(TEXT("ObjectIndexAttribute"), SubObjectIDs);
 
-	for (FVector3d SlicePos = MeshBounds3d.Min + SliceOffset; SlicePos.X < MeshBounds3d.Max.X; SlicePos += SliceOffset)
+	// Per-axis plane cuts. Skip any axis with only one section, or with near-zero extent
+	const FVector3d AxisNormals[3] = { FVector3d(1.0, 0.0, 0.0), FVector3d(0.0, 1.0, 0.0), FVector3d(0.0, 0.0, 1.0) };
+	for (int32 Axis = 0; Axis < 3; ++Axis)
 	{
-		// We need to retrieve the new MaxSubObjectID after each cut.
-		for (int32 TID : EditMesh.TriangleIndicesItr())
+		if (Layout[Axis] <= 1 || MeshBoundsSize[Axis] <= UE_DOUBLE_SMALL_NUMBER)
 		{
-			MaxSubObjectID = FMath::Max(MaxSubObjectID, SubObjectIDs->GetValue(TID));
+			continue;
 		}
 
-		FMeshPlaneCut Cut(&EditMesh, SlicePos, SliceNormal);
-		Cut.CutWithoutDelete(true, 0, SubObjectIDs, MaxSubObjectID + 1);
-	}
+		FVector3d SliceOffset = FVector3d::ZeroVector;
+		SliceOffset[Axis] = MeshBoundsSize[Axis] / Layout[Axis];
 
-	SliceOffset = FVector3d(0.f, MeshBoundsSize.Y / SectionSide, 0.f);
-	SliceNormal = FVector3d(0.0, 1.0, 0.0);
-
-	for (FVector3d SlicePos = MeshBounds3d.Min + SliceOffset; SlicePos.Y < MeshBounds3d.Max.Y; SlicePos += SliceOffset)
-	{
-		// We need to retrieve the new MaxSubObjectID after each cut.
-		for (int32 TID : EditMesh.TriangleIndicesItr())
+		for (FVector3d SlicePos = MeshBounds3d.Min + SliceOffset; SlicePos[Axis] < MeshBounds3d.Max[Axis]; SlicePos += SliceOffset)
 		{
-			MaxSubObjectID = FMath::Max(MaxSubObjectID, SubObjectIDs->GetValue(TID));
-		}
+			// We need to retrieve the new MaxSubObjectID after each cut.
+			for (int32 TID : EditMesh.TriangleIndicesItr())
+			{
+				MaxSubObjectID = FMath::Max(MaxSubObjectID, SubObjectIDs->GetValue(TID));
+			}
 
-		FMeshPlaneCut Cut(&EditMesh, SlicePos, SliceNormal);
-		Cut.CutWithoutDelete(true, 0, SubObjectIDs, MaxSubObjectID + 1);
+			FMeshPlaneCut Cut(&EditMesh, SlicePos, AxisNormals[Axis]);
+			Cut.CutWithoutDelete(true, 0, SubObjectIDs, MaxSubObjectID + 1);
+		}
 	}
 
 	constexpr bool bSplitIfSingle = true;
