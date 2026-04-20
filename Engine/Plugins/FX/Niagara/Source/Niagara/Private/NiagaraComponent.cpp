@@ -59,6 +59,16 @@ DEFINE_RENDER_COMMAND_PIPE(NiagaraDynamicData, ERenderCommandPipeFlags::None);
 
 namespace NiagaraComponentPrivate
 {
+#if WITH_EDITOR
+	float bFakePSODelay = 0.0f;
+	static FAutoConsoleVariableRef CFakePSODelay(
+		TEXT("fx.Niagara.bFakePSODelay"),
+		bFakePSODelay,
+		TEXT("When > 0.0f we use this to fake PSO delay."),
+		ECVF_Default
+	);
+#endif
+
 	bool bDestroyAllComponentsThatCantRender = false;
 	static FAutoConsoleVariableRef CVarRollback_DestroyAllComponentsThatCantRender(
 		TEXT("fx.Niagara.Rollback.DestroyAllComponentsThatCantRender"),
@@ -2503,6 +2513,22 @@ FPrimitiveSceneProxy* UNiagaraComponent::CreateSceneProxy()
 				}
 			});
 		}
+
+	#if WITH_EDITOR
+		if (NiagaraComponentPrivate::bFakePSODelay > 0.0f)
+		{
+			if (PSOFakeDelayStart.IsSet() == false)
+			{
+				PSOFakeDelayStart = FPlatformTime::Seconds();
+				return nullptr;
+			}
+			const double PSOElapsed = FPlatformTime::Seconds() - PSOFakeDelayStart.GetValue();
+			if (float(PSOElapsed) < NiagaraComponentPrivate::bFakePSODelay)
+			{
+				return nullptr;
+			}
+		}
+	#endif
 
 		if (IsPSOPrecaching() && SystemInstanceController.IsValid())
 		{

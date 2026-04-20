@@ -126,6 +126,10 @@ private:
 	FOnSynchronizedWithAssetParameters OnSynchronizedWithAssetParametersDelegate;
 #endif
 
+#if WITH_EDITOR
+	TOptional<double> PSOFakeDelayStart;
+#endif
+
 	/**
 	When true, this component's system will be force to update via a slower "solo" path rather than the more optimal batched path with other instances of the same system.
 	*/
