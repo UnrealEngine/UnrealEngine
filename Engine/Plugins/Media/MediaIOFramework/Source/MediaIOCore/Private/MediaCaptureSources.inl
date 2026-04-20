@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/RendererSettings.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Math/IntPoint.h"
 #include "MediaCapture.h"
 #include "MediaIOCoreModule.h"
@@ -14,6 +15,7 @@
 #include "Slate/SceneViewport.h"
 #include "TextureResource.h"
 #include "UObject/WeakObjectPtr.h"
+#include "ViewportClient.h"
 
 namespace UE::MediaCapture::Private
 {
@@ -170,6 +172,8 @@ namespace UE::MediaCapture::Private
 		
 		virtual void ResizeSourceBuffer(FIntPoint Size) {}
 		virtual void ResetSourceBufferSize(bool bFlushRenderingCommands) {}
+		virtual void ApplyShowFlagChanges() {}
+		virtual void RestoreShowFlags() {}
 		virtual bool ValidateSource(const FIntPoint& DesiredSize, const EPixelFormat DesiredPixelFormat, const bool bCurrentlyCapturing) = 0;
 		virtual bool PostInitialize() = 0;
 		virtual EMediaCaptureSourceType GetSourceType() = 0;
@@ -206,6 +210,11 @@ namespace UE::MediaCapture::Private
 		/** Allows the capture source to add its own render passes to the media capture render pipeline */
 		virtual void AddPasses(FRenderPipeline& Pipeline) { }
 
+		virtual TSharedPtr<SWindow> GetTargetWindow() const
+		{
+			return nullptr;
+		}
+
 	public:
 		TWeakObjectPtr<UMediaCapture> MediaCapture;
 		FMediaCaptureOptions CaptureOptions;
@@ -218,6 +227,10 @@ namespace UE::MediaCapture::Private
 			: FCaptureSource(InMediaCapture, MoveTemp(InCaptureOptions))
 			, WeakViewport(InSceneViewport)
 		{
+			if (TSharedPtr<SViewport> ViewportWidget = InSceneViewport->GetViewportWidget().Pin())
+			{
+				TargetWindow = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.ToSharedRef());
+			}
 		}
 
 		virtual ECaptureType GetCaptureType() const override
@@ -242,8 +255,43 @@ namespace UE::MediaCapture::Private
 				{
 					MediaCapture->ResetFixedViewportSize(SceneViewport, bFlushRenderingCommands);
 				}
-			}				
+			}
 		}
+
+#if WITH_EDITOR
+		virtual void ApplyShowFlagChanges() override
+		{
+			if (!CaptureOptions.bDisableEditorSpritesDuringCapture)
+			{
+				return;
+			}
+
+			if (TSharedPtr<FSceneViewport> SceneViewport = WeakViewport.Pin())
+			{
+				if (FEngineShowFlags* ShowFlags = SceneViewport->GetClient()->GetEngineShowFlags())
+				{
+					bOriginalBillboardSprites = ShowFlags->BillboardSprites != 0;
+					ShowFlags->SetBillboardSprites(false);
+				}
+			}
+		}
+
+		virtual void RestoreShowFlags() override
+		{
+			if (!CaptureOptions.bDisableEditorSpritesDuringCapture)
+			{
+				return;
+			}
+
+			if (TSharedPtr<FSceneViewport> SceneViewport = WeakViewport.Pin())
+			{
+				if (FEngineShowFlags* ShowFlags = SceneViewport->GetClient()->GetEngineShowFlags())
+				{
+					ShowFlags->SetBillboardSprites(bOriginalBillboardSprites);
+				}
+			}
+		}
+#endif
 
 		virtual void ResizeSourceBuffer(FIntPoint Size) override
 		{
@@ -322,8 +370,17 @@ namespace UE::MediaCapture::Private
 		{
 			return WeakViewport.IsValid();
 		}
+
+		virtual TSharedPtr<SWindow> GetTargetWindow() const override
+		{
+			return TargetWindow.Pin();
+		}
 		
 		TWeakPtr<FSceneViewport> WeakViewport;
+		TWeakPtr<SWindow> TargetWindow;
+#if WITH_EDITOR
+		bool bOriginalBillboardSprites = true;
+#endif
 	};
 
 	class FRHIResourceCaptureSource : public FCaptureSource

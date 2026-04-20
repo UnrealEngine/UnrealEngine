@@ -9,6 +9,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineModule.h"
 #include "Engine/RendererSettings.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/ThreadManager.h"
 #include "MediaCaptureHelper.h"
 #include "MediaCaptureRenderPass.h"
@@ -25,6 +26,7 @@
 #include "RendererInterface.h"
 #include "RenderGraphResources.h"
 #include "ScreenPass.h"
+#include "Slate/SlateViewportProvider.h"
 #include "Slate/SceneViewport.h"
 #include "TextureResource.h"
 #include "ProfilingDebugging/ScopedTimers.h"
@@ -75,7 +77,6 @@ FAutoConsoleCommand FMediaIOSetErrorState
 			bSimulateError = true;
 		})
 );
-
 
 DECLARE_GPU_STAT(MediaCapture_ProcessCapture);
 DECLARE_CYCLE_STAT(TEXT("MediaCapture RenderThread LockResource"), STAT_MediaCapture_RenderThread_LockResource, STATGROUP_Media);
@@ -322,6 +323,13 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 
 	DesiredCaptureOptions = InSource->CaptureOptions;
 
+	// BackBufferReady captures the final composited frame including UI, so alpha is not meaningful.
+	// Force it to one to avoid outputting garbage alpha values.
+	if (DesiredCaptureOptions.CapturePhase == EMediaCapturePhase::BackBufferReady)
+	{
+		DesiredCaptureOptions.bForceAlphaToOneOnConversion = true;
+	}
+
 	if (!ValidateMediaOutput())
 	{
 		MediaCaptureDetails::ShowSlateNotification();
@@ -372,10 +380,11 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 	{
 		//no lock required the command on the render thread is not active yet
 		CaptureSource = MoveTemp(InSource);
+		CaptureSource->ApplyShowFlagChanges();
 
 		CaptureSource->AddPasses(*CaptureRenderPipeline);
 		
-		if (DesiredCaptureOptions.CapturePhase != EMediaCapturePhase::EndFrame)
+		if (DesiredCaptureOptions.CapturePhase != EMediaCapturePhase::EndFrame && DesiredCaptureOptions.CapturePhase != EMediaCapturePhase::BackBufferReady)
 		{
 			/** If we are running with color conversion, we need our extension to be executed before the OCIO extension is applied to the viewport. */
 			const int32 Priority =  DesiredCaptureOptions.ColorConversionSettings.IsValid() ? OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 : 0;
@@ -407,6 +416,14 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 
 		if (CaptureSource->GetCaptureType() == UE::MediaCapture::Private::ECaptureType::Immediate)
 		{
+			if (DesiredCaptureOptions.CapturePhase == EMediaCapturePhase::BackBufferReady)
+			{
+				if (FSlateApplication::Get().GetRenderer())
+				{
+					FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddUObject(this, &UMediaCapture::OnBackBufferReadyToPresent);
+				}
+			}
+
 			// Immediate capture requires us to prepare frame info in OnBeginFrame
 			FCoreDelegates::OnBeginFrame.AddUObject(this, &UMediaCapture::OnBeginFrame_GameThread);
 
@@ -649,6 +666,14 @@ void UMediaCapture::StopCapture_Callback(bool bAllowPendingFrameToBeProcess, FSi
 	}
 	else
 	{
+		if (FSlateApplication::IsInitialized())
+		{
+			if (FSlateApplication::Get().GetRenderer())
+			{
+				FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().RemoveAll(this);
+			}
+		}
+
 		if (FrameManager)
 		{
 			FrameManager->ForEachFrame([](const TSharedPtr<UE::MediaCaptureData::FFrame> InFrame)
@@ -1121,6 +1146,19 @@ void UMediaCapture::WaitForPendingTasks()
 	}
 
 	WaitForAllExperimentalSchedulingTasksToComplete();
+}
+
+void UMediaCapture::OnBackBufferReadyToPresent(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider)
+{
+	if (GetState() != EMediaCaptureState::Stopped)
+	{
+		if (CaptureSource->GetTargetWindow().Get() == &SlateWindow)
+		{
+			FRDGBuilder GraphBuilder(FRHICommandListImmediate::Get());
+			TryCaptureImmediate_RenderThread(GraphBuilder, ViewportProvider.GetBackBufferResource());
+			GraphBuilder.Execute();
+		}
+	}
 }
 
 void UMediaCapture::ProcessCapture_GameThread()
@@ -1846,6 +1884,7 @@ void UMediaCapture::PostCaptureCleanup()
 
 	if (CaptureSource)
 	{
+		CaptureSource->RestoreShowFlags();
 		constexpr bool bFlushRenderingCommands = false;
 		CaptureSource->ResetSourceBufferSize(bFlushRenderingCommands);
 		CaptureSource.Reset();
