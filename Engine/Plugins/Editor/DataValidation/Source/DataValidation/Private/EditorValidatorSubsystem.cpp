@@ -44,222 +44,6 @@
 
 DEFINE_LOG_CATEGORY(LogContentValidation);
 
-namespace UE::DataValidation
-{
-	static int32 AssetValidationBatchSize = 50;
-	static FAutoConsoleVariableRef CVarAssetValidationBatchSize(
-		TEXT("EditorValidator.AssetValidationBatchSize"),
-		AssetValidationBatchSize,
-		TEXT("Controls number of assets per batch. Affects number of assets preloaded at a time, and number of assets unloaded at a time"));
-
-	static bool bEnablePreloadingAssets = false;
-	static FAutoConsoleVariableRef CVarEnablePreloadingAssets(
-		TEXT("EditorValidator.EnablePreloadingAssets"),
-		bEnablePreloadingAssets,
-		TEXT("Enables preloading assets during validation to improve performance"));
-
-	static int32 MaxAssetBatchPreloads = 20;
-	static FAutoConsoleVariableRef CVarMaxAssetBatchPreloads(
-		TEXT("EditorValidator.MaxAssetBatchPreloads"),
-		MaxAssetBatchPreloads,
-		TEXT("Number of asset batches to preload at a time"));
-
-	void LogLoadingAsset(const FAssetData& AssetData, bool bUnloadAssetsLoadedForValidation)
-	{
-		UE_LOGFMT(LogContentValidation, Log, "Loading asset {Asset} for validation. After the validation we will {Action}unload it",
-			("Asset", AssetData.ToSoftObjectPath()), ("Action", bUnloadAssetsLoadedForValidation ? TEXT("") : TEXT("not ")));
-	};
-
-	struct FAssetToValidate
-	{
-		const FAssetData* Data = nullptr;
-		bool bWasAlreadyLoaded = false;
-	};
-
-	struct FValidationAssetRange
-	{
-		FValidationAssetRange(const TSet<FAssetData>& InAllAssets, const FValidateAssetsSettings& InSettings,
-			TFunctionRef<bool(const FAssetData& Data)> InShouldSkipAsset, TFunction<void()> InOnAssetsLoaded)
-			: OnAssetsLoaded(InOnAssetsLoaded)
-			, BatchSize(FMath::Max(1, AssetValidationBatchSize))
-			, bPreloadAssets(bEnablePreloadingAssets && !InSettings.bCaptureAssetLoadLogs)
-		{
-			Assets.Reserve(FMath::Clamp(InAllAssets.Num(), 0, InSettings.MaxAssetsToValidate));
-			for (const FAssetData& Data : InAllAssets)
-			{
-				if (Assets.Num() >= InSettings.MaxAssetsToValidate)
-				{
-					break;
-				}
-
-				ensure(Data.IsValid());
-
-				bool bAlreadyLoaded = Data.FastGetAsset(false) != nullptr;
-
-				if (InShouldSkipAsset(Data) || (!InSettings.bLoadAssetsForValidation && !bAlreadyLoaded))
-				{
-					++NumSkipped;
-					continue;
-				}
-
-				Assets.Add({ &Data, bAlreadyLoaded });
-			}
-
-			// Kick off the first set of preloads
-			if (bPreloadAssets)
-			{
-				int32 NumBatches = FMath::CeilToInt32(static_cast<float>(Assets.Num()) / BatchSize);
-				int32 InitialPreloads = FMath::Clamp(MaxAssetBatchPreloads, 1, NumBatches);
-				for (int32 i = 0; i < InitialPreloads; ++i)
-				{
-					StartNextPreloadBatch();
-				}
-			}
-		}
-
-		~FValidationAssetRange()
-		{
-			// Flush any remaining async loads before unloading
-			for (const TArray<int32>& Batch : BatchRequestIds)
-			{
-				FlushAsyncLoading(Batch);
-			}
-
-			UnloadTrackedPackages();
-		}
-
-		int32 GetNumSkipped() const { return NumSkipped; }
-
-		void TrackPackageForUnload(UPackage* Package)
-		{
-			if (Package)
-			{
-				PackagesToUnload.Emplace(Package);
-			}
-		}
-
-		struct FIterator
-		{
-			FValidationAssetRange& Owner;
-			int32 Index = 0;
-
-			FAssetToValidate operator*() const { return Owner.Assets[Index]; }
-
-			FIterator& operator++()
-			{
-				++Index;
-				Owner.OnAssetConsumed();
-				return *this;
-			}
-
-			bool operator!=(const FIterator& Other) const { return Index != Other.Index; }
-		};
-
-		FIterator begin()
-		{
-			ensureMsgf(!bBeginCalled, TEXT("FValidationAssetRange does not support multiple iterations"));
-			bBeginCalled = true;
-
-			EnsureCurrentBatchReady();
-
-			return { *this, 0 };
-		}
-
-		FIterator end() { return { *this, Assets.Num() }; }
-
-	private:
-		void UnloadTrackedPackages()
-		{
-			if (PackagesToUnload.IsEmpty())
-			{
-				return;
-			}
-				
-			TArray<UPackage*> LocalPackages;
-			CopyFromWeakArray(LocalPackages, PackagesToUnload);
-			UPackageTools::UnloadPackages(LocalPackages);
-
-			// Remove entries that were successfully unloaded
-			// Keep entries still held alive by other preload handles and we'll try
-			// again in the next batch boundary
-			PackagesToUnload.RemoveAll([](const TWeakObjectPtr<UPackage>& Ptr) { return !Ptr.IsValid(); });
-		}
-
-		void StartNextPreloadBatch()
-		{
-			TArray<int32> RequestIds;
-			RequestIds.Reserve(BatchSize);
-			while (PrefetchIdx < Assets.Num() && RequestIds.Num() < BatchSize)
-			{
-				const FAssetToValidate& Asset = Assets[PrefetchIdx++];
-				if (Asset.bWasAlreadyLoaded)
-				{
-					continue;
-				}
-
-				int32 RequestId = LoadPackageAsync(Asset.Data->PackageName.ToString());
-				RequestIds.Add(RequestId);
-			}
-
-			if (RequestIds.IsEmpty())
-			{
-				return;
-			}
-
-			BatchRequestIds.Add(MoveTemp(RequestIds));
-		}
-
-		void EnsureCurrentBatchReady()
-		{
-			if (!bPreloadAssets || bWaitedForCurrentBatch)
-			{
-				return;
-			}
-
-			if (CurrentBatch < BatchRequestIds.Num())
-			{
-				FlushAsyncLoading(BatchRequestIds[CurrentBatch]);
-				OnAssetsLoaded();
-				bWaitedForCurrentBatch = true;
-			}
-		}
-
-		void OnAssetConsumed()
-		{
-			if (++AssetsConsumedInBatch < BatchSize)
-			{
-				return;
-			}
-
-			if (bPreloadAssets)
-			{
-				++CurrentBatch;
-				bWaitedForCurrentBatch = false;
-
-				// Start the next batch in line
-				StartNextPreloadBatch();
-				EnsureCurrentBatchReady();
-			}
-
-			UnloadTrackedPackages();
-			AssetsConsumedInBatch = 0;
-		}
-
-		TFunction<void()> OnAssetsLoaded;
-		TArray<FAssetToValidate> Assets;
-		TArray<TArray<int32>> BatchRequestIds;
-		TArray<TWeakObjectPtr<UPackage>> PackagesToUnload;		
-		int32 NumSkipped = 0;
-		int32 BatchSize = 1;
-		int32 PrefetchIdx = 0;
-		int32 CurrentBatch = 0;
-		int32 AssetsConsumedInBatch = 0;
-		bool bPreloadAssets;
-		bool bBeginCalled = false;
-		bool bWaitedForCurrentBatch = false;
-	};
-} // namespace UE::DataValidation
-
 FValidateAssetsSettings::FValidateAssetsSettings()
 	: ShowMessageLogSeverity(EMessageSeverity::Warning)
 	, MessageLogName(UE::DataValidation::MessageLogName)
@@ -838,41 +622,46 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 	}
 	
 	EDataValidationResult Result = EDataValidationResult::NotValidated;
+	// Loaded assets ought to have the standalone flag and so not be garbage collected, but keep weak pointers here for memory safety
+	TArray<TWeakObjectPtr<UPackage>> PackagesToUnload;	
 
 	const bool bLoadExternalObjects = InSettings.bLoadExternalObjectsForValidation && InSettings.bLoadAssetsForValidation;
 
-	auto ShouldSkipAsset = [&InSettings, this](const FAssetData& Data) -> bool
-	{
-		if (Data.HasAnyPackageFlags(PKG_Cooked))
-		{
-			return true;
-		}
-
-		if (InSettings.bSkipExcludedDirectories && IsPathExcludedFromValidation(Data.PackageName.ToString()))
-		{
-			return true;
-		}
-
-		return false;
-	};
-
-	auto OnAssetsLoaded = [&InSettings, this]()
-	{
-		WaitForAssetCompilationIfNecessary(InSettings.ValidationUsecase, !InSettings.bSilent);
-	};
-
-	UE::DataValidation::FValidationAssetRange ValidationRange(AssetDataList, InSettings, ShouldSkipAsset, OnAssetsLoaded);
-
-	OutResults.NumSkipped += ValidationRange.GetNumSkipped();
-
 	// Now add to map or update as needed
-	for (UE::DataValidation::FAssetToValidate Asset : ValidationRange)
+	for (const FAssetData& Data : AssetDataList)
 	{
-		const FAssetData& Data = *Asset.Data;
+		ensure(Data.IsValid());
 
 		if (!InSettings.bSilent)
 		{
 			SlowTask.EnterProgressFrame(1.0f, FText::Format(LOCTEXT("DataValidation.ValidatingFilename", "Validating {0}"), FText::FromString(IAssetTools::Get().GetUserFacingFullName(Data))));
+		}
+		
+		if (OutResults.NumChecked >= InSettings.MaxAssetsToValidate)
+		{
+			OutResults.bAssetLimitReached = true;
+			DataValidationLog.Info(FText::Format(LOCTEXT("DataValidation.MaxAssetCountReached", "MaxAssetsToValidate count {0} reached."), InSettings.MaxAssetsToValidate));
+			break;
+		}
+
+		if (Data.HasAnyPackageFlags(PKG_Cooked))
+		{
+			++OutResults.NumSkipped;
+			continue;
+		}
+
+		// Check exclusion path
+		if (InSettings.bSkipExcludedDirectories && IsPathExcludedFromValidation(Data.PackageName.ToString()))
+		{
+			++OutResults.NumSkipped;
+			continue;
+		}
+
+		const bool bLoadAsset = false;
+		if (!InSettings.bLoadAssetsForValidation && !Data.FastGetAsset(bLoadAsset))
+		{
+			++OutResults.NumSkipped;
+			continue;
 		}
 
 		DataValidationLog.Info()
@@ -897,23 +686,27 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 			}
 		}
 
-		bool bWasLoadedForValidation = !Asset.bWasAlreadyLoaded;
-		FDataValidationContext ValidationContext(bWasLoadedForValidation, InSettings.ValidationUsecase, ValidationExternalObjects, InSettings.MessageLogName);
+		FDataValidationContext ValidationContext(false, InSettings.ValidationUsecase, ValidationExternalObjects, InSettings.MessageLogName);
 		EDataValidationResult AssetResult = EDataValidationResult::NotValidated;
 		if (!LoadedAsset)
 		{
-			UE::DataValidation::LogLoadingAsset(Data, InSettings.bUnloadAssetsLoadedForValidation);
+			UE_LOG(LogContentValidation, Log, TEXT("Loading asset %s for validation. After the validation we will %sunload it"), *Data.ToSoftObjectPath().ToString(), InSettings.bUnloadAssetsLoadedForValidation ? TEXT("") : TEXT("not "));
 			UE::DataValidation::FScopedLogMessageGatherer LogGatherer(InSettings.bCaptureAssetLoadLogs);
 			UE_LOG_CONTEXT("AssetBeingValidated", Data.GetSoftObjectPath());
 			
 			// Don't pass the flag to load all external objects. Later we'll load external objects which are also part of the to-validate
 			// set if the settings allow for it.
-			LoadedAsset = Data.GetAsset();
+			LoadedAsset = Data.GetAsset(); 
 
-			bWasLoadedForValidation = true;
+			ValidationContext.MarkAssetLoadedForValidation();
+
+			if (InSettings.bUnloadAssetsLoadedForValidation && LoadedAsset)
+			{
+				PackagesToUnload.Emplace(LoadedAsset->GetPackage());
+			}
 
 			WaitForAssetCompilationIfNecessary(InSettings.ValidationUsecase);
-
+			
 			// Associate any load errors with this asset in the message log
 			TArray<FString> Warnings;
 			TArray<FString> Errors;
@@ -934,16 +727,6 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 					->AddToken(FAssetDataToken::Create(Data))
 					->AddText(LOCTEXT("DataValidation.LoadErrors", "Errors loading asset {0}"), FText::FromStringView(Buffer.ToView()));
 				AssetResult = EDataValidationResult::Invalid;
-			}
-		}
-
-		if (bWasLoadedForValidation)
-		{
-			ValidationContext.MarkAssetLoadedForValidation();
-
-			if (InSettings.bUnloadAssetsLoadedForValidation)
-			{
-				ValidationRange.TrackPackageForUnload(LoadedAsset ? LoadedAsset->GetPackage() : nullptr);
 			}
 		}
 
@@ -1066,26 +849,13 @@ EDataValidationResult UEditorValidatorSubsystem::ValidateAssetsInternal(
 		DataValidationLog.Flush();
 		
 		Result = CombineDataValidationResults(Result, AssetResult);
-	}
 
-	if (OutResults.NumChecked >= InSettings.MaxAssetsToValidate)
-	{
-		OutResults.bAssetLimitReached = true;
-		DataValidationLog.Info(FText::Format(LOCTEXT("DataValidation.MaxAssetCountReached", "MaxAssetsToValidate count {0} reached."), InSettings.MaxAssetsToValidate));
-	}
-
-	int32 NumProcessed = ValidationRange.GetNumSkipped() + OutResults.NumChecked;
-	if (OutResults.bAssetLimitReached)
-	{
-		ensureMsgf(NumProcessed <= AssetDataList.Num(),
-			TEXT("Processed more assets than expected: %d skipped + %d checked > %d total"),
-			ValidationRange.GetNumSkipped(), OutResults.NumChecked, AssetDataList.Num());
-	}
-	else
-	{
-		ensureMsgf(NumProcessed == AssetDataList.Num(),
-			TEXT("Not all assets were processed: %d skipped + %d checked != %d total"),
-			ValidationRange.GetNumSkipped(), OutResults.NumChecked, AssetDataList.Num());
+		if (PackagesToUnload.Num() > 0)
+		{
+			TArray<UPackage*> LocalPackages;
+			CopyFromWeakArray(LocalPackages, PackagesToUnload);
+			UPackageTools::UnloadPackages(LocalPackages);
+		}
 	}
 
 	ForEachEnabledValidator([&](UEditorValidatorBase* Validator)
