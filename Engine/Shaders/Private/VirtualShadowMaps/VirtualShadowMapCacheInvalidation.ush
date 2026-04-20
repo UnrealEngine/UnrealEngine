@@ -26,12 +26,10 @@ bool IsValidInstanceAndCastShadows(FInstanceSceneData InstanceSceneData)
 		return false;
 	}
 
-	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceSceneData.PrimitiveId);
-	const bool bCastShadows = (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS) != 0U;
-	const bool bForceHidden = (PrimitiveData.VisibilityFlags & PRIMITIVE_VISIBILITY_FLAG_FORCE_HIDDEN) != 0u;
+	const bool bCastShadows = (GetPrimitiveData(InstanceSceneData.PrimitiveId).Flags & PRIMITIVE_SCENE_DATA_FLAG_CAST_SHADOWS) != 0U;
 
 	// TODO: test the flag on the instance instead once it is updated correctly InstanceSceneData.CastShadows
-	return bCastShadows && !bForceHidden;
+	return bCastShadows;
 }
 
 bool IsValidInstanceAndCastShadows(uint InstanceId)

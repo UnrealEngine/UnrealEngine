@@ -432,11 +432,10 @@ void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementat
 void FVirtualShadowMapArrayCacheManager::FShadowInvalidatingInstancesImplementation::AddInstanceRange(FPersistentPrimitiveIndex PersistentPrimitiveIndex, uint32 InstanceSceneDataOffset, uint32 NumInstanceSceneDataEntries)
 {
 	PrimitiveInstancesToInvalidate.Add(FVirtualShadowMapInstanceRange{
-		.PersistentPrimitiveIndex = PersistentPrimitiveIndex,
-		.InstanceSceneDataOffset = int32(InstanceSceneDataOffset),
-		.NumInstanceSceneDataEntries = int32(NumInstanceSceneDataEntries),
-		.bMarkAsDynamic = false
-	});
+		PersistentPrimitiveIndex,
+		int32(InstanceSceneDataOffset),
+		int32(NumInstanceSceneDataEntries),
+		true});
 }
 
 static uint32 EncodeInstanceInvalidationPayload(int32 VirtualShadowMapId, uint32 Flags = VSM_INVALIDATION_PAYLOAD_FLAG_NONE)
@@ -555,7 +554,7 @@ void FVirtualShadowMapArrayCacheManager::FInvalidatingPrimitiveCollector::AddInv
 	}
 
 	const FPrimitiveFlagsCompact PrimitiveFlagsCompact = Scene.PrimitiveFlagsCompact[PrimitiveID];
-	if (!PrimitiveFlagsCompact.bCastDynamicShadow || PrimitiveFlagsCompact.bIsForceHidden)
+	if (!PrimitiveFlagsCompact.bCastDynamicShadow)
 	{
 		return;
 	}
@@ -1215,15 +1214,6 @@ bool FVirtualShadowMapArrayCacheManager::IsHZBDataAvailable()
 {
 	// NOTE: HZB can be used/valid even when physical page caching is disabled
 	return HZBPhysicalPagePoolArray && PrevBuffers.PageTable && PrevBuffers.PageFlags;
-}
-
-UE::Renderer::Private::IShadowInvalidatingInstances* FVirtualShadowMapArrayCacheManager::GetInvalidatingInstancesInterface()
-{ 
-	if (IsCacheDataAvailable())
-	{
-		return &ShadowInvalidatingInstancesImplementation; 
-	}
-	return nullptr;
 }
 
 FRDGBufferRef FVirtualShadowMapArrayCacheManager::UploadCachePrimitiveAsDynamic(FRDGBuilder& GraphBuilder) const
