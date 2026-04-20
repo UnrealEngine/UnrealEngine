@@ -251,15 +251,8 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	if (UTextureRenderTarget2D* RenderTarget = Cast<UTextureRenderTarget2D>(Texture))
 	{
 		UPCGRenderTargetData* RenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(Context);
-		RenderTargetData->Initialize(RenderTarget, Context->Transform, Settings->bSkipReadbackToCPU);
+		RenderTargetData->InitializeRenderTarget(RenderTarget, Context->Transform);
 		BaseTextureData = RenderTargetData;
-
-#if WITH_EDITOR
-		if (!Settings->bSkipReadbackToCPU && Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
-		{
-			Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
-		}
-#endif // WITH_EDITOR
 	}
 	else
 	{
@@ -290,14 +283,7 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 			const bool bForceEditorOnlyCPUSampling = false;
 #endif
 
-#if WITH_EDITOR
-			if (!Settings->bSkipReadbackToCPU && Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
-			{
-				Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
-			}
-#endif
-
-			if (!TextureData->Initialize(Texture, TextureArrayIndex, Context->Transform, bForceEditorOnlyCPUSampling, Settings->bSkipReadbackToCPU))
+			if (!TextureData->Initialize(Texture, TextureArrayIndex, Context->Transform, bForceEditorOnlyCPUSampling))
 			{
 				// Initialization not complete. Could be waiting on async texture processing or for GPU readback. Sleep until next frame.
 				Context->bIsPaused = true;

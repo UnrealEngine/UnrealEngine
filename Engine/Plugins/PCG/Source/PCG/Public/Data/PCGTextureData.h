@@ -10,6 +10,8 @@
 #include "RendererInterface.h"
 #include "RHI.h"
 
+#include <atomic>
+
 #include "PCGTextureData.generated.h"
 
 #define UE_API PCG_API
@@ -93,12 +95,19 @@ public:
 
 	UE_API virtual bool IsValid() const;
 
+	/** Returns true if the readback process has concluded (success, failure, or not needed). */
+	bool IsReadbackComplete() const { return bIsReadbackComplete; }
+
+	/** Trigger async readback if needed. Returns true if CPU data is available now. */
+	UE_API bool RequestCPUReadback() const;
+
 	virtual UTexture* GetTexture() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTexture, return nullptr;)
 	virtual FTextureRHIRef GetTextureRHI() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTextureResource, return nullptr;);
 	virtual EPCGTextureResourceType GetTextureResourceType() const PURE_VIRTUAL(UPCGTexture2DSingleBaseData::GetTextureResourceType, return EPCGTextureResourceType::Invalid;);
 	virtual int GetTextureSlice() const { return 0; }
 
 protected:
+	virtual bool RequestCPUReadback() PURE_VIRTUAL(UPCGTexture2DSingleBaseData::RequestCPUReadback, return false;);
 	UE_API const UPCGBasePointData* CreateBasePointData(FPCGContext* Context, TSubclassOf<UPCGBasePointData> PointDataClass) const;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -158,8 +167,11 @@ protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	int32 Width = 0;
 
-	UPROPERTY()
-	bool bSkipReadbackToCPU = false;
+	/** Whether an async readback has been dispatched. */
+	bool bReadbackInitiated = false;
+
+	/** True once the readback process has concluded (success, failure, or not needed). */
+	std::atomic<bool> bIsReadbackComplete = false;
 
 	/** Used to make sure errors are only logged once when trying to sample points from a data which hasn't been read back into a CPU buffer. */
 	mutable bool bEmittedNoReadbackDataError = false;
@@ -172,6 +184,10 @@ public:
 	virtual FIntPoint GetTextureSize() const { return GetResolution(); }
 	UE_DEPRECATED(5.8, "Use GetFormat instead")
 	EPixelFormat GetTextureFormat() const { return Format; }
+
+protected:
+	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred.")
+	bool bSkipReadbackToCPU = false;
 };
 
 USTRUCT(meta = (PCG_DataTypeDisplayName = "Texture 2D"))
@@ -189,11 +205,21 @@ class UPCGTextureData : public UPCGTexture2DSingleBaseData // Texture2D
 
 public:
 	/**
-	 * Initialize this data. Can depend on async texture operations / async GPU readbacks. Should be polled until it returns true signaling completion,
-	 * and then IsInitialized() is used to verify the initialization was successful and data is ready to use.
+	 * Initialize this data. CPU readback is always deferred, it will be triggered lazily when a downstream consumer needs CPU data.
+	 * Can depend on async texture operations. Should be polled until it returns true signaling completion,
+	 * and then IsSuccessfullyInitialized() is used to verify the initialization was successful and data is ready to use.
 	 */
-	PCG_API bool Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly = false, bool bInSkipReadbackToCPU = false);
-	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform, bool bInSkipReadbackToCPU = false);
+	PCG_API bool Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly = false);
+	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform);
+
+	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred. Use the overload without bSkipReadbackToCPU.")
+	PCG_API bool Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool bCreateCPUDuplicateEditorOnly, bool bInSkipReadbackToCPU);
+	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred. Use the overload without bSkipReadbackToCPU.")
+	PCG_API bool Initialize(TRefCountPtr<IPooledRenderTarget> InTextureHandle, uint32 InTextureIndex, const FTransform& InTransform, bool bInSkipReadbackToCPU);
+
+	//~Begin UPCGTexture2DSingleBaseData interface
+	UE_API virtual bool RequestCPUReadback() override;
+	//~End UPCGTexture2DSingleBaseData interface
 
 	/** Data is successfully initialized and is ready to use. */
 	bool IsSuccessfullyInitialized() const { return bSuccessfullyInitialized; }
@@ -223,18 +249,21 @@ protected:
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;
 	//~End UPCGSpatialData interface
 
-	void InitializeInternal(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool* bOutInitializeDone, bool bCreateCPUDuplicateEditorOnly, bool bInSkipReadbackToCPU);
+	void InitializeInternal(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, bool* bOutInitializeDone, bool bCreateCPUDuplicateEditorOnly);
 
 private:
-	/** Attempts to initialize the UPCGTextureData from a CPU-accessible texture. Returns true if CPU initialization succeeds. */
-	TOptional<bool> InitializeFromCPUTexture();
+	/** Attempts to populate ColorData directly from a CPU-accessible texture. Unset while waiting, true on success, false if path does not apply. */
+	TOptional<bool> TryReadbackFromCPUTexture();
 
-	/** Attempts to read back from a GPU-accessible texture. Returns true if GPU texture readback can be dispatched. */
-	bool ReadbackFromGPUTexture();
+	/** Dispatch async GPU readback to populate ColorData. Returns false if readback is in-flight. */
+	bool DispatchReadbackFromGPU();
 
 #if WITH_EDITOR
-	/** Attempts to initialize the UPCGTextureData from a GPU-accessible texture, but with CPU-accessible memory. Returns true if initialization succeeds. */
-	TOptional<bool> InitializeGPUTextureFromCPU();
+	/** Attempts to populate ColorData from a CPU-accessible texture (or its duplicate) via direct BulkData access. Unset while waiting, true on success, false if path does not apply. */
+	TOptional<bool> TryReadbackFromTextureBulkData();
+
+	/** Sets up the CPU-accessible duplicate texture used by bCreateCPUDuplicateEditorOnly. Returns true when prep is complete. */
+	bool PrepareCPUDuplicateTexture();
 #endif
 
 public:
@@ -258,23 +287,12 @@ public:
 
 	bool bReadbackFromGPUInitiated = false;
 
-	// Added to help deprecation in 5.5. To be removed when the deprecated Initialized function is removed.
-	TFunction<void()> PostInitializeCallback;
-
 protected:
 	/** The type of underlying resource that this texture data represents. */
 	UPROPERTY()
 	EPCGTextureResourceType ResourceType = EPCGTextureResourceType::TextureObject;
 
 	bool bUpdatedReadbackTextureResource = false;
-
-public:
-	UE_DEPRECATED(5.5, "Will be removed. Poll the alternate Initialize API until it returns true instead of passing in a callback.")
-	PCG_API void Initialize(UTexture* InTexture, uint32 InTextureIndex, const FTransform& InTransform, const TFunction<void()>& InPostInitializeCallback, bool bCreateCPUDuplicateEditorOnly = false);
-
-	UE_DEPRECATED(5.6, "Internal object state removed from blueprint.")
-	UPROPERTY()
-	bool bReadbackFromGPUInitiated_DEPRECATED = false;
 };
 
 // Deprecated section

@@ -10,11 +10,18 @@
 
 PCG_DEFINE_TYPE_INFO(FPCGDataTypeInfoRenderTarget2D, UPCGRenderTargetData)
 
-void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
+namespace PCGRenderTargetDataHelpers
+{
+	static bool IsReadbackSupported(ETextureRenderTargetFormat InFormat)
+	{
+		return InFormat == RTF_RGBA16f || InFormat == RTF_RGBA32f || InFormat == RTF_RGBA8 || InFormat == RTF_RGB10A2;
+	}
+}
+
+void UPCGRenderTargetData::InitializeRenderTarget(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInTakeOwnershipOfRenderTarget)
 {
 	RenderTarget = InRenderTarget;
 	Transform = InTransform;
-	bSkipReadbackToCPU = bInSkipReadbackToCPU;
 	bOwnsRenderTarget = bInTakeOwnershipOfRenderTarget;
 
 	ColorData.Reset();
@@ -28,23 +35,12 @@ void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, co
 		const FTextureRHIRef InitRHI = GetTextureRHI();
 		NumMips = InitRHI ? InitRHI->GetDesc().NumMips : 0;
 
-		if (!bSkipReadbackToCPU)
+		if (!PCGRenderTargetDataHelpers::IsReadbackSupported(RenderTarget->RenderTargetFormat))
 		{
-			if (FTextureRenderTargetResource* RTResource = RenderTarget->GameThread_GetRenderTargetResource())
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(UPCGRenderTargetData::Initialize::ReadData);
-				ETextureRenderTargetFormat RenderTargetFormat = RenderTarget->RenderTargetFormat;
-				if ((RenderTargetFormat == RTF_RGBA16f) || (RenderTargetFormat == RTF_RGBA32f) || (RenderTargetFormat == RTF_RGBA8) || (RenderTargetFormat == RTF_RGB10A2))
-				{
-					const FIntRect Rect = FIntRect(0, 0, RenderTarget->SizeX, RenderTarget->SizeY);
-					const FReadSurfaceDataFlags ReadPixelFlags(RCM_MinMax);
-					RTResource->ReadLinearColorPixels(ColorData, ReadPixelFlags, Rect);
-				}
-				else
-				{
-					UE_LOGF(LogPCG, Warning, "Could not CPU-initialize UPCGRenderTargetData with render target format '%ls'.", *UEnum::GetValueAsString(RenderTargetFormat));
-				}
-			}
+			UE_LOGF(LogPCG, Warning, "UPCGRenderTargetData initialized with render target format '%ls' which does not support CPU readback. Sampling from CPU will return empty data.", *UEnum::GetValueAsString(RenderTarget->RenderTargetFormat));
+
+			// Mark CPU data as "done" even though we have none. Consumers should stop waiting for readback and treat this as unsamplable (IsValid will return false because ColorData is empty).
+			bIsReadbackComplete = true;
 		}
 
 		// Never take resource ownership on assets.
@@ -58,6 +54,47 @@ void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, co
 	Bounds += FVector(-1.0f, -1.0f, 0.0f);
 	Bounds += FVector(1.0f, 1.0f, 0.0f);
 	Bounds = Bounds.TransformBy(Transform);
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU, bool bInTakeOwnershipOfRenderTarget)
+{
+	InitializeRenderTarget(InRenderTarget, InTransform, bInTakeOwnershipOfRenderTarget);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UPCGRenderTargetData::RequestCPUReadback()
+{
+	check(IsInGameThread());
+
+	if (IsReadbackComplete())
+	{
+		return true;
+	}
+
+	if (!RenderTarget)
+	{
+		bIsReadbackComplete = true;
+		return true;
+	}
+
+	if (!PCGRenderTargetDataHelpers::IsReadbackSupported(RenderTarget->RenderTargetFormat))
+	{
+		UE_LOGF(LogPCG, Error, "UPCGRenderTargetData::RequestCPUReadback called on a render target with unsupported format '%ls'.", *UEnum::GetValueAsString(RenderTarget->RenderTargetFormat));
+		bIsReadbackComplete = true;
+		return true;
+	}
+
+	if (FTextureRenderTargetResource* RTResource = RenderTarget->GameThread_GetRenderTargetResource())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGRenderTargetData::RequestCPUReadback);
+		const FIntRect Rect = FIntRect(0, 0, RenderTarget->SizeX, RenderTarget->SizeY);
+		const FReadSurfaceDataFlags ReadPixelFlags(RCM_MinMax);
+		RTResource->ReadLinearColorPixels(ColorData, ReadPixelFlags, Rect);
+	}
+
+	bIsReadbackComplete = true;
+	return true;
 }
 
 void UPCGRenderTargetData::ReleaseTransientResources(const TCHAR* InReason)

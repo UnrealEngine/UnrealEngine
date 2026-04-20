@@ -407,6 +407,7 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool IsPassthrough(const UPCGSettings* InSettings) const override { return true; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 };
 
 /**
@@ -427,6 +428,7 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual bool IsPassthrough(const UPCGSettings* InSettings) const override { return true; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 
 private:
 	TWeakObjectPtr<const UPCGGraphInterface> GraphOverride;
@@ -483,6 +485,7 @@ protected:
 	virtual void AbortInternal(FPCGContext* Context) const override;
 	virtual bool IsCancellable() const override { return false; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return bSupportBasePointDataInput; }
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 
 #if WITH_EDITOR
 	virtual bool ShouldLog() const override { return false; }

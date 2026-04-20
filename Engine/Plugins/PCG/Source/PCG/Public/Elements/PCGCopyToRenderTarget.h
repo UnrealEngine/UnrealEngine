@@ -74,4 +74,5 @@ public:
 protected:
 	virtual bool PrepareDataInternal(FPCGContext* Context) const override;
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 };

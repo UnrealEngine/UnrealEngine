@@ -67,6 +67,7 @@ public:
 
 protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 
 	bool ReadbackInputTexture(FPCGSaveTextureToAssetContext* InContext) const;
 };

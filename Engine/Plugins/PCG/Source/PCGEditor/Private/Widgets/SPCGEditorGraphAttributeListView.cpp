@@ -11,6 +11,7 @@
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Data/PCGTextureData.h"
 #include "Elements/IO/PCGSaveAssetElement.h"
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
@@ -770,6 +771,10 @@ bool SPCGEditorGraphAttributeListView::ReadbackGPUData() const
 				// Poll all readbacks to progress them (don't early out if one is not ready).
 				bAllDataReady &= Proxy->GetCPUData(/*InContext=*/nullptr).bComplete;
 			}
+			else if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(InspectionData->TaggedData[DataIndex].Data))
+			{
+				bAllDataReady &= TextureData->RequestCPUReadback();
+			}
 		}
 	}
 
@@ -1002,6 +1007,14 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 		}
 
 		PCGData = Result.TaggedData.Data;
+	}
+	else if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(PCGData))
+	{
+		if (!TextureData->RequestCPUReadback())
+		{
+			bNeedsRefresh = true;
+			return;
+		}
 	}
 
 	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();
@@ -1322,6 +1335,14 @@ void SPCGEditorGraphAttributeListView::RefreshViewport()
 		}
 
 		Data = Result.TaggedData.Data;
+	}
+	else if (const UPCGTexture2DSingleBaseData* TextureData = Cast<UPCGTexture2DSingleBaseData>(Data))
+	{
+		if (!TextureData->RequestCPUReadback())
+		{
+			bViewportNeedsRefresh = true;
+			return;
+		}
 	}
 
 	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();

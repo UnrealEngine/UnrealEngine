@@ -38,6 +38,7 @@ public:
 	virtual UTexture* GetTexture() const override;
 	virtual FTextureRHIRef GetTextureRHI() const override;
 	virtual EPCGTextureResourceType GetTextureResourceType() const override { return EPCGTextureResourceType::TextureObject; }
+	PCG_API virtual bool RequestCPUReadback() override;
 	//~End UPCGTexture2DSingleBaseData interface
 
 	//~Begin UPCGSpatialData interface
@@ -47,11 +48,17 @@ protected:
 
 public:
 	UFUNCTION(BlueprintCallable, Category = RenderTarget)
-	PCG_API void Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU = false, bool bInTakeOwnershipOfRenderTarget = false);
+	PCG_API void InitializeRenderTarget(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInTakeOwnershipOfRenderTarget = false);
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
 	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
 	bool bOwnsRenderTarget = false;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred. Use InitializeRenderTarget instead.")
+	UFUNCTION(BlueprintCallable, Category = RenderTarget, meta = (DeprecatedFunction, DeprecationMessage = "bSkipReadbackToCPU has been removed. CPU readback is now always deferred. Use InitializeRenderTarget instead."))
+	PCG_API void Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU, bool bInTakeOwnershipOfRenderTarget);
 };
