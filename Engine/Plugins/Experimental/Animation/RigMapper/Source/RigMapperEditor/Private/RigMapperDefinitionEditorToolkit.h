@@ -62,8 +62,7 @@ private:
 
 	UE_API bool HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
 	UE_API void HandleNodePropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
-	UE_API void HandleRigMapperDefinitionLoaded();
-	UE_API void HandleRigMapperDefinitionUpdated();
+	UE_API void HandleGraphStructureUpdated();
 	UE_API void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
 	
 	UE_API void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs);

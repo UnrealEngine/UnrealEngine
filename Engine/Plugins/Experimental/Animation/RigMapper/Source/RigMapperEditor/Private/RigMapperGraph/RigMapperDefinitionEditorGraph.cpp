@@ -88,7 +88,7 @@ void URigMapperDefinitionEditorGraph::ConstructNodes()
 	Definition->Features.GetFeatureNames(FeatureNames);
 	for (const FString& Feature : FeatureNames)
 	{
-		if (!FeatureNodes.Contains(Feature))
+		if (!WSNodes.Contains(Feature) && !SDKNodes.Contains(Feature) && !MathNodes.Contains(Feature))
 		{
 			ConstructGraphNodesRec(Definition, Feature, false);
 		}
@@ -126,7 +126,9 @@ TArray<URigMapperDefinitionEditorGraphNode*> URigMapperDefinitionEditorGraph::Ge
 	};
 
 	AddNodesByNameFromMap(Inputs, InputNodes);
-	AddNodesByNameFromMap(Features, FeatureNodes);
+	AddNodesByNameFromMap(Features, SDKNodes);
+	AddNodesByNameFromMap(Features, WSNodes);
+	AddNodesByNameFromMap(Features, MathNodes);
 	AddNodesByNameFromMap(Outputs, OutputNodes);
 	AddNodesByNameFromMap(NullOutputs, NullOutputNodes);
 
@@ -135,7 +137,15 @@ TArray<URigMapperDefinitionEditorGraphNode*> URigMapperDefinitionEditorGraph::Ge
 
 URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::FindFeatureNodeByName(const FString& InNodeName)
 {
-	if (URigMapperDefinitionEditorGraphNode* FoundNode = FeatureNodes.FindRef(InNodeName))
+	if (URigMapperDefinitionEditorGraphNode* FoundNode = WSNodes.FindRef(InNodeName))
+	{
+		return FoundNode;
+	}
+	if (URigMapperDefinitionEditorGraphNode* FoundNode = SDKNodes.FindRef(InNodeName))
+	{
+		return FoundNode;
+	}
+	if (URigMapperDefinitionEditorGraphNode* FoundNode = MathNodes.FindRef(InNodeName))
 	{
 		return FoundNode;
 	}
@@ -159,17 +169,60 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::FindOutput
 	return nullptr;
 }
 
+TArray<FString> URigMapperDefinitionEditorGraph::GetNodesByType(ERigMapperFeatureType InNodeType) const
+{
+	TArray<FString> OutNodeNames;
+	switch (InNodeType)
+	{
+	case ERigMapperFeatureType::Input:
+		InputNodes.GenerateKeyArray(OutNodeNames);
+		break;
+	case ERigMapperFeatureType::WeightedSum:
+		WSNodes.GenerateKeyArray(OutNodeNames);
+		break;
+	case ERigMapperFeatureType::SDK:
+		SDKNodes.GenerateKeyArray(OutNodeNames);
+		break;
+	case ERigMapperFeatureType::Multiply:
+		MathNodes.GenerateKeyArray(OutNodeNames);
+		break;
+	case ERigMapperFeatureType::Output:
+		OutputNodes.GenerateKeyArray(OutNodeNames);
+		break;
+	case ERigMapperFeatureType::NullOutput:
+		NullOutputNodes.GenerateKeyArray(OutNodeNames);
+		break;
+	default:
+		break;
+	}
+	return OutNodeNames;
+}
+
 bool URigMapperDefinitionEditorGraph::UpdateNodeNameInMap(const FString& InOldName, const FString& InNewName, const ERigMapperFeatureType InNodeType)
 {
 	switch (InNodeType)
 	{
 	case ERigMapperFeatureType::WeightedSum:
-	case ERigMapperFeatureType::SDK:
-	case ERigMapperFeatureType::Multiply:
-		if (URigMapperDefinitionEditorGraphNode* FoundNode = FeatureNodes.FindRef(InOldName))
+		if (URigMapperDefinitionEditorGraphNode* FoundNode = WSNodes.FindRef(InOldName))
 		{
-			FeatureNodes.Add(InNewName, FoundNode);
-			FeatureNodes.Remove(InOldName);
+			WSNodes.Add(InNewName, FoundNode);
+			WSNodes.Remove(InOldName);
+			return true;
+		}
+		break;
+	case ERigMapperFeatureType::SDK:
+		if (URigMapperDefinitionEditorGraphNode* FoundNode = SDKNodes.FindRef(InOldName))
+		{
+			SDKNodes.Add(InNewName, FoundNode);
+			SDKNodes.Remove(InOldName);
+			return true;
+		}
+		break;
+	case ERigMapperFeatureType::Multiply:
+		if (URigMapperDefinitionEditorGraphNode* FoundNode = MathNodes.FindRef(InOldName))
+		{
+			MathNodes.Add(InNewName, FoundNode);
+			MathNodes.Remove(InOldName);
 			return true;
 		}
 		break;
@@ -208,9 +261,13 @@ bool URigMapperDefinitionEditorGraph::RemoveNodeFromMap(const FString& InNodeNam
 	switch (InNodeType)
 	{
 	case ERigMapperFeatureType::WeightedSum:
+		WSNodes.Remove(InNodeName);
+		break;
 	case ERigMapperFeatureType::SDK:
+		SDKNodes.Remove(InNodeName);
+		break;
 	case ERigMapperFeatureType::Multiply:
-		FeatureNodes.Remove(InNodeName);
+		MathNodes.Remove(InNodeName);
 		break;
 	case ERigMapperFeatureType::Input:
 		InputNodes.Remove(InNodeName);
@@ -230,7 +287,9 @@ bool URigMapperDefinitionEditorGraph::RemoveNodeFromMap(const FString& InNodeNam
 void URigMapperDefinitionEditorGraph::RebuildNodeMaps()
 {
 	InputNodes.Reset();
-	FeatureNodes.Reset();
+	SDKNodes.Reset();
+	WSNodes.Reset();
+	MathNodes.Reset();
 	OutputNodes.Reset();
 	NullOutputNodes.Reset();
 	for (UEdGraphNode* Node : Nodes)
@@ -317,21 +376,28 @@ FVector2D URigMapperDefinitionEditorGraph::GetNextNodeSlotPositionFromNode(const
 
 void URigMapperDefinitionEditorGraph::AddNodeToMap(const ERigMapperFeatureType NodeType, const FString& NodeName, URigMapperDefinitionEditorGraphNode* Node)
 {
-	if (NodeType == ERigMapperFeatureType::Input)
+	switch (NodeType)
 	{
+	case ERigMapperFeatureType::WeightedSum:
+		WSNodes.Add(NodeName, Node);
+		break;
+	case ERigMapperFeatureType::SDK:
+		SDKNodes.Add(NodeName, Node);
+		break;
+	case ERigMapperFeatureType::Multiply:
+		MathNodes.Add(NodeName, Node);
+		break;
+	case ERigMapperFeatureType::Input:
 		InputNodes.Add(NodeName, Node);
-	}
-	else if (NodeType == ERigMapperFeatureType::Output)
-	{
+		break;
+	case ERigMapperFeatureType::Output:
 		OutputNodes.Add(NodeName, Node);
-	}
-	else if (NodeType == ERigMapperFeatureType::NullOutput)
-	{
+		break;
+	case ERigMapperFeatureType::NullOutput:
 		NullOutputNodes.Add(NodeName, Node);
-	}
-	else
-	{
-		FeatureNodes.Add(NodeName, Node);
+		break;
+	default:
+		break;
 	}
 }
 
@@ -343,7 +409,15 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::ConstructG
 		URigMapperDefinitionEditorGraphNode** ExistingNode = InputNodes.Find(NodeName);
 		if (!ExistingNode)
 		{
-			ExistingNode = FeatureNodes.Find(NodeName);
+			ExistingNode = WSNodes.Find(NodeName);
+		}
+		if (!ExistingNode)
+		{
+			ExistingNode = SDKNodes.Find(NodeName);
+		}
+		if (!ExistingNode)
+		{
+			ExistingNode = MathNodes.Find(NodeName);
 		}
 		if (ExistingNode)
 		{
@@ -491,9 +565,11 @@ void URigMapperDefinitionEditorGraph::GetExistingNodeNames(const ERigMapperFeatu
 	}
 	else
 	{
-		OutExistingNames.Reserve(InputNodes.Num() + FeatureNodes.Num());
+		OutExistingNames.Reserve(InputNodes.Num() + WSNodes.Num() + SDKNodes.Num() + MathNodes.Num());
 		for (const TPair<FString, URigMapperDefinitionEditorGraphNode*>& Pair : InputNodes) { OutExistingNames.Add(Pair.Key); }
-		for (const TPair<FString, URigMapperDefinitionEditorGraphNode*>& Pair : FeatureNodes) { OutExistingNames.Add(Pair.Key); }
+		for (const TPair<FString, URigMapperDefinitionEditorGraphNode*>& Pair : WSNodes) { OutExistingNames.Add(Pair.Key); }
+		for (const TPair<FString, URigMapperDefinitionEditorGraphNode*>& Pair : SDKNodes) { OutExistingNames.Add(Pair.Key); }
+		for (const TPair<FString, URigMapperDefinitionEditorGraphNode*>& Pair : MathNodes) { OutExistingNames.Add(Pair.Key); }
 	}
 }
 
@@ -721,32 +797,27 @@ void URigMapperDefinitionEditorGraph::LayoutNodes() const
 	}
 
 	// Layout nodes not related to any output
-	for (const TPair<FString, URigMapperDefinitionEditorGraphNode*>& Node : FeatureNodes)
-	{
-		if (!LayedOutNodes.Contains(Node.Value))
+	auto LayoutOrphanNodes = [this, &LayedOutNodes, &PosY, InputsMaxWidth, SubGraphMarginY](const TMap<FString, URigMapperDefinitionEditorGraphNode*>& NodeMap, double OverridePosX = -1.0)
 		{
-			LayoutNodeRec(Node.Value, InputsMaxWidth, PosY, LayedOutNodes);
-			PosY = Node.Value->NodePosY + Node.Value->GetDimensions().Y + Node.Value->GetMargin().Y + SubGraphMarginY;
-		}
-	}
-	for (const TPair<FString, URigMapperDefinitionEditorGraphNode*>& Node : InputNodes)
-	{
-		if (!LayedOutNodes.Contains(Node.Value))
-		{
-			LayoutNodeRec(Node.Value, InputsMaxWidth, PosY, LayedOutNodes);
-			PosY = Node.Value->NodePosY + Node.Value->GetDimensions().Y + Node.Value->GetMargin().Y + SubGraphMarginY;
-		}
-	}
+			for (const TPair<FString, URigMapperDefinitionEditorGraphNode*>& Node : NodeMap)
+			{
+				if (!LayedOutNodes.Contains(Node.Value))
+				{
+					if (OverridePosX >= 0.0)
+					{
+						Node.Value->NodePosX = OverridePosX;
+					}
+					LayoutNodeRec(Node.Value, InputsMaxWidth, PosY, LayedOutNodes);
+					PosY = Node.Value->NodePosY + Node.Value->GetDimensions().Y + Node.Value->GetMargin().Y + SubGraphMarginY;
+				}
+			}
+		};
 
-	for (const TPair<FString, URigMapperDefinitionEditorGraphNode*>& Node : NullOutputNodes)
-	{
-		if (!LayedOutNodes.Contains(Node.Value))
-		{
-			Node.Value->NodePosX = MaxPosX + OutputMarginX;
-			LayoutNodeRec(Node.Value, InputsMaxWidth, PosY, LayedOutNodes);
-			PosY = Node.Value->NodePosY + Node.Value->GetDimensions().Y + Node.Value->GetMargin().Y + SubGraphMarginY;
-		}
-	}
+	LayoutOrphanNodes(SDKNodes);
+	LayoutOrphanNodes(WSNodes);
+	LayoutOrphanNodes(MathNodes);
+	LayoutOrphanNodes(InputNodes);
+	LayoutOrphanNodes(NullOutputNodes, MaxPosX + OutputMarginX);
 }
 
 void URigMapperDefinitionEditorGraph::RemoveAllNodes()
@@ -760,7 +831,9 @@ void URigMapperDefinitionEditorGraph::RemoveAllNodes()
 
 	Nodes.Reset();
 	InputNodes.Reset();
-	FeatureNodes.Reset();
+	SDKNodes.Reset();
+	WSNodes.Reset();
+	MathNodes.Reset();
 	OutputNodes.Reset();
 	NullOutputNodes.Reset();
 }

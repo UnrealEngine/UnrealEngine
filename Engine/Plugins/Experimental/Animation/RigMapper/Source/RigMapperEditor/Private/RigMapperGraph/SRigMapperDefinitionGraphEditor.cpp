@@ -55,24 +55,8 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 		});
 	// GraphEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &SPhysicsAssetGraph::HandleNodeDoubleClicked);	
 
-	URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(InDefinition->EditorGraph);
-	if (!Graph)
-	{
-		Graph = NewObject<URigMapperDefinitionEditorGraph>(InDefinition, NAME_None, RF_Transactional);
-		InDefinition->EditorGraph = Graph;
-		InDefinition->MarkPackageDirty();
-		Graph->Initialize(InDefinition);
-		Graph->RebuildGraph();
-		Graph->LayoutNodes();
-	}
-	else
-	{
-		Graph->Initialize(InDefinition);
-		Graph->RebuildNodeMaps();
-		Graph->NotifyGraphChanged();
-	}
-
-	GraphObj = Graph;
+	GraphObj = Cast<URigMapperDefinitionEditorGraph>(InDefinition->EditorGraph);
+	check(GraphObj);
 	GraphObj->AddToRoot();
 	BindCommands();
 
@@ -311,6 +295,12 @@ void SRigMapperDefinitionGraphEditor::BindCommands()
 		FGenericCommands::Get().Delete,
 		FExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes),
 		FCanExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::CanDeleteNodes));
+
+	//CommandList.MapAction(
+	//	FGraphEditorCommands::Get().FindReferences,
+	//	FExecuteAction::CreateSP(this, &SRigMapperDefinitionGraphEditor::OnToggleFocusMode),
+	//	FCanExecuteAction(),
+	//	FIsActionChecked::CreateSP(this, &SRigMapperDefinitionGraphEditor::IsFocusModeActive));
 }
 
 void SRigMapperDefinitionGraphEditor::OnDeleteSelectedNodes()

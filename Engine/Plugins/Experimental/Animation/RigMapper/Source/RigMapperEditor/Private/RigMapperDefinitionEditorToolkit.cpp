@@ -35,6 +35,25 @@ const TMap<FName, ERigMapperFeatureType> FRigMapperDefinitionEditorToolkit::Prop
 void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefinition, EToolkitMode::Type InMode, TSharedPtr<IToolkitHost> InToolkitHost)
 {
 	Definition = InDefinition;
+	if (Definition)
+	{
+		URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
+		if (!Graph)
+		{
+			Graph = NewObject<URigMapperDefinitionEditorGraph>(Definition, NAME_None, RF_Transactional);
+			Definition->EditorGraph = Graph;
+			Definition->MarkPackageDirty();
+			Graph->Initialize(Definition);
+			Graph->RebuildGraph();
+			Graph->LayoutNodes();
+		}
+		else
+		{
+			Graph->Initialize(Definition);
+			Graph->RebuildNodeMaps();
+		}
+	}
+	
 	// todo
 	// GEditor->GetEditorSubsystem<UImportSubsystem>()->OnAssetPostImport.AddSP(this, &FSimpleAssetEditor::HandleAssetPostImport);
 	// FCoreUObjectDelegates::OnObjectsReplaced.AddSP(this, &FSimpleAssetEditor::OnObjectsReplaced);
@@ -87,15 +106,11 @@ void FRigMapperDefinitionEditorToolkit::OnClose()
 	if (Definition)
 	{
 		// Sync graph state back to Definition before closing
-		if (GraphEditor)
+		if (URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph))
 		{
-			if (URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(GraphEditor->GetEditorGraphObject()))
-			{
-				Graph->ApplyToDefinition();
-			}
+			Graph->ApplyToDefinition();
+			Graph->OnGraphStructureUpdated.RemoveAll(this);
 		}
-		Definition->OnRigMapperDefinitionCreated.RemoveAll(this);
-		Definition->OnRigMapperDefinitionUpdated.RemoveAll(this);
 	}
 	if (DetailsView)
 	{
@@ -169,16 +184,16 @@ void FRigMapperDefinitionEditorToolkit::SaveAsset_Execute()
 
 TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnGraphTab(const FSpawnTabArgs& SpawnTabArgs)
 {
+	check(Definition);
 	// todo: search and replace (easy rename inputs, outputs and features)
 	// todo: error log
 	GraphEditor = SNew(SRigMapperDefinitionGraphEditor, Definition);
 
 	GraphEditor->OnSelectionChanged.BindRaw(this, &FRigMapperDefinitionEditorToolkit::HandleGraphSelectionChanged);
-
-	if (Definition)
+	if (URigMapperDefinitionEditorGraph* Graph =
+		Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph))
 	{
-		Definition->OnRigMapperDefinitionCreated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleRigMapperDefinitionLoaded);
-		Definition->OnRigMapperDefinitionUpdated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleRigMapperDefinitionUpdated);
+		Graph->OnGraphStructureUpdated.AddRaw(this, &FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated);
 	}
 	GraphTab = SNew(SDockTab)
 	.TabColorScale(GetTabColorScale())
@@ -190,23 +205,8 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnGraphTab(const FSpa
 	return GraphTab.ToSharedRef();
 }
 
-void FRigMapperDefinitionEditorToolkit::HandleRigMapperDefinitionLoaded()
-{
-	if (GraphEditor)
-	{
-		GraphEditor->RebuildGraph();
-	}
-	if (StructureView)
-	{
-		StructureView->RebuildTree();
-	}
-	if (DetailsView)
-	{
-		DetailsView->SetObject(nullptr);
-	}
-}
 
-void FRigMapperDefinitionEditorToolkit::HandleRigMapperDefinitionUpdated()
+void FRigMapperDefinitionEditorToolkit::HandleGraphStructureUpdated()
 {
 	if (StructureView)
 	{
@@ -259,7 +259,9 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnDetailsTab(const FS
 
 TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnStructureTab(const FSpawnTabArgs& SpawnTabArgs)
 {
-	StructureView = SNew(SRigMapperDefinitionStructureView, Definition);
+	check(Definition);
+	URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
+	StructureView = SNew(SRigMapperDefinitionStructureView, Graph);
 	StructureView->OnSelectionChanged.BindRaw(this, &FRigMapperDefinitionEditorToolkit::HandleStructureSelectionChanged);
 		
 	TSharedRef<SDockTab> DockTab = SNew(SDockTab)

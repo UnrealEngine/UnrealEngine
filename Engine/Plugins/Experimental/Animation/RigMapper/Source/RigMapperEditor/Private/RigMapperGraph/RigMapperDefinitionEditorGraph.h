@@ -48,6 +48,8 @@ public:
 	UE_API URigMapperDefinitionEditorGraphNode* FindFeatureNodeByName(const FString& InNodeName);
 	/** Retrieves first output node that matches the InNodeName (assumes output node names are unique and includes nulloutput nodes) */
 	UE_API URigMapperDefinitionEditorGraphNode* FindOutputNodeByName(const FString& InNodeName);
+	/** Retrieves all names of requested type nodes */
+	UE_API TArray<FString> GetNodesByType(ERigMapperFeatureType InNodeType) const;
 	/** Updates the key in the node map when the node is renamed (assumes new name is unique) */
 	UE_API bool UpdateNodeNameInMap(const FString& InOldName, const FString& InNewName, const ERigMapperFeatureType InNodeType);
 	/** Removes node from the map when deleted */
@@ -74,7 +76,9 @@ private:
 private:
 	TWeakObjectPtr<URigMapperDefinition> WeakDefinition;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> InputNodes;
-	TMap<FString, URigMapperDefinitionEditorGraphNode*> FeatureNodes;
+	TMap<FString, URigMapperDefinitionEditorGraphNode*> SDKNodes;
+	TMap<FString, URigMapperDefinitionEditorGraphNode*> WSNodes;
+	TMap<FString, URigMapperDefinitionEditorGraphNode*> MathNodes;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> OutputNodes;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> NullOutputNodes;
 
