@@ -44,10 +44,16 @@ public:
 	FString GetRendererSubName() const { return GetRendererSubNameImpl(); }
 	
 	/**
-	 * Create a new (or gets an exists) camera source for this render node instance, or nullptr if this node uses
+	 * Create a new camera source for this render node instance, or nullptr if this node uses
 	 * default sequence cameras. Called on non-CDO instances.
 	 */
-	TSharedPtr<FMovieGraphRenderCameraSource> GetOrCreateRenderCameraSource(const UMovieGraphPipeline* InPipeline) { return GetOrCreateRenderCameraSourceImpl(InPipeline); }
+	TSharedPtr<FMovieGraphRenderCameraSource> CreateRenderCameraSource(const UMovieGraphPipeline* InPipeline, const UMovieGraphEvaluatedConfig* EvaluatedConfig) { return CreateRenderCameraSourceImpl(InPipeline, EvaluatedConfig); }
+
+	/**
+	 * Gets an existing camera source for this render node instance, or nullptr if this node uses
+	 * default sequence cameras. Called on non-CDO instances.
+	 */
+	TSharedPtr<FMovieGraphRenderCameraSource> GetRenderCameraSource() const { return GetRenderCameraSourceImpl(); }
 
 	/**
 	 * Collects custom camera sources from all active pass instances into InOutSources.
@@ -139,7 +145,8 @@ protected:
 	virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const {}
 	virtual int32 GetNumSceneViewsRenderedImpl() const { return 0; }
 	virtual TArray<FSoftClassPath> GetOutputTypeRestrictionsImpl() const { return {}; } 
-	virtual TSharedPtr<FMovieGraphRenderCameraSource> GetOrCreateRenderCameraSourceImpl(const UMovieGraphPipeline* InMovieGraphPipeline) { return nullptr; }
+	virtual TSharedPtr<FMovieGraphRenderCameraSource> CreateRenderCameraSourceImpl(const UMovieGraphPipeline* InMovieGraphPipeline, const UMovieGraphEvaluatedConfig* InEvaluatedConfig) { return nullptr; }
+	virtual TSharedPtr<FMovieGraphRenderCameraSource> GetRenderCameraSourceImpl() const { return nullptr; }
 	virtual void GatherRenderCameraSourcesImpl(TArray<TSharedRef<FMovieGraphRenderCameraSource>>& InOutSources) const {};
 };
 

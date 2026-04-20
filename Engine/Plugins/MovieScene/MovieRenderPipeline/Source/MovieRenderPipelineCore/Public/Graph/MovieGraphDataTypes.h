@@ -516,6 +516,27 @@ namespace UE::MovieGraph
 		TMap<FString, FString> AdditionalFileMetadata;
 
 		/**
+		 * Additional key/value pairs for filename format token substitution. Keys are token names without braces (e.g. "camera_name").
+		 * Use this when token values are only known at render time and GetFormatResolveArgs() cannot be used at that point.
+		 */
+		TMap<FString, FString> AdditionalFormatArgs;
+
+		/**
+		 * By default, MRG injects a {camera_name} token before {frame_number} when rendering multiple cameras
+		 * (if one is not already present in the filename format string).
+		 *
+		 * If set, and {camera_name} is not already in the filename format string, these tokens are always injected instead of {camera_name},
+		 * even when only one camera is active. Tokens already present in the format string are skipped.
+		 *
+		 * Example with CameraNameTokenOverrides = {t_1}, {t_2}:
+		 *   {layer_name}.{frame_number}
+		 *     -> {layer_name}.{t_1},{t_2}.{frame_number}
+		 *   {t_2}.{layer_name}.{frame_number}
+		 *     -> {t_2}.{layer_name}.{t_1}.{frame_number}  ({t_2} already present, skipped)
+		 */
+		TArray<FString> CameraNameTokenOverrides;
+
+		/**
 		 * For multi-layer output formats, setting this allows the layer name to be explicitly specified. Normally the layer name will be
 		 * procedurally generated from multiple data sources to avoid collision with other layer names, but there are scenarios where specifying an
 		 * exact layer name may be needed.
