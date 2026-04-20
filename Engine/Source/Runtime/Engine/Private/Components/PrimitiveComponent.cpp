@@ -1324,6 +1324,13 @@ void UPrimitiveComponent::Serialize(FArchive& Ar)
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 #endif
+
+	if (Ar.IsLoading())
+	{
+		//Reset the CPD arrays in Serialize to avoid a race condition between PostLoad (Game thread) and FObjectInitializer::InitProperties (async loading thread)
+		ResetCustomPrimitiveData();
+	}
+
 }
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -1827,8 +1834,6 @@ void UPrimitiveComponent::PostLoad()
 		SetLightmapType(ELightmapType::Default);
 	}
 
-	// Setup the default here
-	ResetCustomPrimitiveData();
 }
 
 void UPrimitiveComponent::PostDuplicate(bool bDuplicateForPIE)
