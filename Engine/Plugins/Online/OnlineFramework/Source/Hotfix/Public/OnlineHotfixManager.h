@@ -495,6 +495,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Hotfix")
 	UE_API virtual void StartHotfixProcess();
 
+	/** Called when the hotfix process is skipped entirely. */
+	UE_API virtual void OnHotfixProcessSkipped();
+
 	/** Array of objects that we're forcing to remain resident because we've applied live hotfixes and won't get an
 	    opportunity to reapply changes if the object is evicted from memory. */
 	UPROPERTY(Transient)

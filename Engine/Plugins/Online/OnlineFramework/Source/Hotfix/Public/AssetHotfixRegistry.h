@@ -6,13 +6,13 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
+#include "Misc/ConfigCacheIni.h"
 #include "UObject/NameTypes.h"
 
 #include "AssetHotfixRegistry.generated.h"
 
 #define UE_API HOTFIX_API
 
-class FConfigSection;
 class UOnlineHotfixManager;
 
 UENUM(MinimalAPI)
@@ -55,7 +55,7 @@ struct FPendingAssetHotfixEntries
 struct FAssetHotfixRegistry
 {
 	UE_API void Reset();
-	UE_API TArray<FName> ParseAndStoreHotfixEntries(FName SourceTag, const FConfigSection& AssetHotfixSection);
+	UE_API TArray<FName> ParseAndStoreHotfixEntries(FName SourceTag, const FConfigSectionMap& AssetHotfixSection);
 	UE_API TArray<FName> ParseAndStoreFromRawIniData(FName SourceTag, const FString& IniData);
 	UE_API const FPendingAssetHotfixEntries* FindHotfixesForAsset(FName AssetPath) const;
 	UE_API void StoreHotfixEntry(FName AssetPath, FPendingAssetHotfix Hotfix);

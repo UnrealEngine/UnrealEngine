@@ -14,7 +14,7 @@ void FAssetHotfixRegistry::Reset()
 	PendingAssetHotfixes.Empty();
 }
 
-TArray<FName> FAssetHotfixRegistry::ParseAndStoreHotfixEntries(FName SourceTag, const FConfigSection& AssetHotfixSection)
+TArray<FName> FAssetHotfixRegistry::ParseAndStoreHotfixEntries(FName SourceTag, const FConfigSectionMap& AssetHotfixSection)
 {
 	// The contents here are adapted from UOnlineHotfixManager::PatchAssetsFromIniFiles()
 	// The main difference being that we store the hotfixes instead of loading the asset and hotfixing immediately
@@ -22,7 +22,7 @@ TArray<FName> FAssetHotfixRegistry::ParseAndStoreHotfixEntries(FName SourceTag, 
 	TArray<FName> AffectedPaths;
 	int32 TotalPatchableAssets = 0;
 	const UEnum* EnumPtr = StaticEnum<EHotfixOperation>();
-	for (FConfigSection::TConstIterator It(AssetHotfixSection); It; ++It)
+	for (FConfigSectionMap::TConstIterator It(AssetHotfixSection); It; ++It)
 	{
 		++TotalPatchableAssets;
 		FString DataLine(*It.Value().GetValue());
