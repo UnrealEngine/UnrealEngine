@@ -20,6 +20,10 @@ class UProductionFunctionLibrary : public UBlueprintFunctionLibrary
 
 public:
 
+	/** Returns the Production Settings object */
+	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
+	static UProductionSettings* GetProductionSettings();
+
 	/** Returns an array of all available Cinematic Productions */
 	UFUNCTION(BlueprintPure, Category = "Cine Assembly Tools")
 	static const TArray<FCinematicProduction> GetAllProductions();

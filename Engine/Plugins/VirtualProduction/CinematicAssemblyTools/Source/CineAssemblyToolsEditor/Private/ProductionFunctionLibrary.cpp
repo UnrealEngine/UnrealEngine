@@ -11,6 +11,11 @@
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
 
+UProductionSettings* UProductionFunctionLibrary::GetProductionSettings()
+{
+	return GetMutableDefault<UProductionSettings>();
+}
+
 const TArray<FCinematicProduction> UProductionFunctionLibrary::GetAllProductions()
 {
 	const UProductionSettings* const ProductionSettings = GetDefault<UProductionSettings>();
