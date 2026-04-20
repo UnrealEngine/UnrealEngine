@@ -947,6 +947,12 @@ FString UMovieGraphImageSequenceOutputNode_MultiLayerEXR::ResolveOutputFilename(
 	FMovieGraphResolveArgs& OutResolveArgs,
 	FString& OutFrameTemplatedFilename) const
 {
+	if (!ensure(InRawFrameData))
+	{
+		return FString();
+	}
+	CA_ASSUME(InRawFrameData != nullptr);
+
 	const TCHAR* Extension = TEXT("exr");
 
 	constexpr bool bIncludeCDOs = true;
@@ -965,7 +971,7 @@ FString UMovieGraphImageSequenceOutputNode_MultiLayerEXR::ResolveOutputFilename(
 	constexpr bool bIncludeCameraName = false;
 	UE::MoviePipeline::ValidateOutputFormatString(FileNameFormatString, bIncludeRenderPass, bTestFrameNumber, bIncludeCameraName);
 
-	const TUniquePtr<FImagePixelData>* ImageData = InRawFrameData ? InRawFrameData->ImageOutputData.Find(InRenderDataIdentifier) : nullptr;
+	const TUniquePtr<FImagePixelData>* ImageData = InRawFrameData->ImageOutputData.Find(InRenderDataIdentifier);
 	const UE::MovieGraph::FMovieGraphSampleState* Payload = ImageData ? (*ImageData)->GetPayload<UE::MovieGraph::FMovieGraphSampleState>() : nullptr;
 	
 	// Create specific data that needs to override 
