@@ -75,6 +75,13 @@ private:
 	void WritePackageSummary();
 	void WriteCustomVersions();
 	void WritePackageMetadata();
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// Writes __LinkerNameTable and __LinkerImportTable into the package summary.
+	// In this configuration the live object graph contains placeholder stubs for
+	// imports, so the linker tables are the only reliable source for the full set
+	// of names and external references stored in the binary.
+	void WriteLinkerTables();
+#endif
 
 	bool IsDeltaEncoding() const;
 
