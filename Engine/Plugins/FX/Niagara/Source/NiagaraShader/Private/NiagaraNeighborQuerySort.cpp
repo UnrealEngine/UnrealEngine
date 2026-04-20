@@ -22,6 +22,7 @@ class FNiagaraNeighborQueryHistogramCS : public FGlobalShader
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("NEIGHBOR_QUERY_HISTOGRAM_CS"), 1);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("NQ_DIST_BITS"), NiagaraNeighborQuerySort::NQDistBits);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -116,6 +117,7 @@ class FNiagaraNeighborQueryScatterCS : public FGlobalShader
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("NEIGHBOR_QUERY_SCATTER_CS"), 1);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("NQ_DIST_BITS"), NiagaraNeighborQuerySort::NQDistBits);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )

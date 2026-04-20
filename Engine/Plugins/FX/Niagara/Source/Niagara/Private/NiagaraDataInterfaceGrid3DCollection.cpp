@@ -402,8 +402,9 @@ void UNiagaraDataInterfaceGrid3DCollection::GetFeedback(UNiagaraSystem* Asset, U
 	{
 		OutWarnings.Emplace(LOCTEXT("Grid3DZeroAttrs", "Zero attributes defined on grid"),
 			LOCTEXT("Grid3DZeroAttrsFmt", "Zero attributes defined on grid"),
-			FNiagaraDataInterfaceFix());		
+			FNiagaraDataInterfaceFix());
 	}
+
 }
 #endif
 #if WITH_EDITORONLY_DATA
@@ -4181,19 +4182,14 @@ void FNiagaraDataInterfaceProxyGrid3DCollectionProxy::PreStage(const FNDIGpuComp
 			ProxyData->DestinationData &&
 			(ElementCount.X != ProxyData->NumCells.X || ElementCount.Y != ProxyData->NumCells.Y || ElementCount.Z != ProxyData->NumCells.Z))
 		{
-			// In single-buffer mode (DestinationData == CurrentData, i.e. when only GetOutputGrid* + Set* are used),
-			// clearing the destination would destroy the only copy of the data. Skip the clear and warn instead.
-			if (ProxyData->DestinationData == ProxyData->CurrentData)
-			{
-				static bool bWarnedSingleBufferClear = false;
-				if (!bWarnedSingleBufferClear)
-				{
-					bWarnedSingleBufferClear = true;
-					UE_LOGF(LogNiagara, Warning, "Grid3DCollection: ClearBeforeNonIterationStage skipped in single-buffer mode. "
-						"Clearing the destination buffer would destroy in-place data. Disable ClearBeforeNonIterationStage on the DI to suppress this warning.");
-				}
-			}
-			else
+			// When the grid is in single-buffer mode (DestinationData == CurrentData), clearing
+			// the destination would destroy the only copy of the data. This happens when the grid
+			// is an output but not an input for a stage (e.g. only GetOutputGrid* + Set* are used,
+			// no read functions), so BeginSimulate receives RequiresBuffering=false and reuses the
+			// same buffer for both read and write. Skip the clear in this case.
+			// #todo(dmp): surface this as a per-instance editor warning in GetFeedback so users
+			// know ClearBeforeNonIterationStage has no effect when the grid is in single-buffer mode.
+			if (ProxyData->DestinationData != ProxyData->CurrentData)
 			{
 				AddClearUAVPass(GraphBuilder, ProxyData->DestinationData->GetOrCreateUAV(GraphBuilder), FVector4f(ForceInitToZero));
 			}

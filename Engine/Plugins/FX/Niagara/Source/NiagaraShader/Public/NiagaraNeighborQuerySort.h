@@ -10,6 +10,18 @@ class FRDGBuilder;
 // Called from PostStage after the output stage has written cell assignments.
 namespace NiagaraNeighborQuerySort
 {
+	// Number of low bits in the combined sort key reserved for quantized distance-to-cell-center.
+	// The remaining (32 - NQDistBits) high bits hold the cell ID.
+	// Set to 0 to disable intra-cell distance sorting (full 32-bit cell ID, no distance packing).
+	// Must agree with NQ_DIST_BITS in NiagaraDataInterfaceNeighborQuery.ush — both are fed from
+	// this constant via ModifyCompilationEnvironment / GetParameterDefinitionHLSL.
+	static constexpr uint32 NQDistBits = 0;
+	// Max valid cell count. Stored as uint64 so 2^32 is representable without overflow.
+	// When NQDistBits==0 the raw cell ID is the sort key, so one value is lost to the
+	// NEIGHBORQUERY_INVALID_CELL sentinel (0xFFFFFFFF). When NQDistBits>0 the dist cap
+	// (NQ_DIST_MAX = 2^N-2) ensures no valid combined key reaches 0xFFFFFFFF.
+	static constexpr uint64 NQMaxSortCells = (uint64(1) << (32u - NQDistBits)) - uint64(NQDistBits == 0);
+
 	// Pass 2: Build histogram — count particles per cell
 	NIAGARASHADER_API void Histogram(FRDGBuilder& GraphBuilder, FRDGBufferSRVRef CellIdSRV, FRDGBufferUAVRef CellCountUAV, uint32 NumSlots);
 
