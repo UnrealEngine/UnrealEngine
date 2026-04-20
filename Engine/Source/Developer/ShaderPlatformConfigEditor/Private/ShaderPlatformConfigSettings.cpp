@@ -3,7 +3,21 @@
 #include "ShaderPlatformConfigSettings.h"
 
 #include "DataDrivenShaderPlatformInfo.h"
+#include "RHI.h"
 #include "RHIStrings.h"
+#include "ShaderPlatformConfig.h"
+
+inline ERHIBindlessConfiguration RHIBindlessConfigurationFromSetting(EBindlessConfigurationSetting InSetting)
+{
+	switch (InSetting)
+	{
+	default:
+	case EBindlessConfigurationSetting::Disabled:   return ERHIBindlessConfiguration::Disabled;
+	case EBindlessConfigurationSetting::RayTracing: return ERHIBindlessConfiguration::RayTracing;
+	case EBindlessConfigurationSetting::Minimal:    return ERHIBindlessConfiguration::Minimal;
+	case EBindlessConfigurationSetting::All:        return ERHIBindlessConfiguration::All;
+	}
+}
 
 UShaderPlatformConfigSettings::UShaderPlatformConfigSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -28,14 +42,9 @@ bool UShaderPlatformConfigSettings::CanEditBindlessConfiguration() const
 	return FDataDrivenShaderPlatformInfo::GetSupportsBindless(ShaderPlatform);
 }
 
-TArray<FString> UShaderPlatformConfigSettings::GetBindlessConfigurationOptions() const
+bool UShaderPlatformConfigSettings::IsBindlessEnabledForGraphics() const
 {
-	TArray<FString> Result;
-	Result.Emplace(GetBindlessConfigurationString(ERHIBindlessConfiguration::Disabled));
-	Result.Emplace(GetBindlessConfigurationString(ERHIBindlessConfiguration::RayTracing));
-	Result.Emplace(GetBindlessConfigurationString(ERHIBindlessConfiguration::Minimal));
-	Result.Emplace(GetBindlessConfigurationString(ERHIBindlessConfiguration::All));
-	return Result;
+	return IsBindlessEnabledForAnyGraphics(RHIBindlessConfigurationFromSetting(BindlessConfiguration));
 }
 
 void UShaderPlatformConfigSettings::SetConfiguration(EShaderPlatform InShaderPlatform, const TCHAR* InConfigSection)

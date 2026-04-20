@@ -1379,27 +1379,6 @@ bool NaniteVoxelsSupported()
 	return bAllowNaniteFoliage || bAllowVoxels;
 }
 
-bool NaniteBindlessShadingSupported()
-{
-	static const auto AllowBindlessShading = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowBindlessShading"));
-	static const bool bAllowBindlessShading = (AllowBindlessShading && AllowBindlessShading->GetValueOnAnyThread() != 0);
-	return bAllowBindlessShading;
-}
-
-bool NaniteBindlessRasterizationSupported()
-{
-	static const auto AllowBindlessRasterization = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowBindlessRasterization"));
-	static const bool bAllowBindlessRasterization = (AllowBindlessRasterization && AllowBindlessRasterization->GetValueOnAnyThread() != 0);
-	return bAllowBindlessRasterization;
-}
-
-bool NaniteBindlessPixelProgrammableSupported()
-{
-	static const auto AllowBindlessPixelProgrammable = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Nanite.AllowBindlessPixelProgrammable"));
-	static const bool bAllowBindlessPixelProgrammable = (AllowBindlessPixelProgrammable && AllowBindlessPixelProgrammable->GetValueOnAnyThread() != 0);
-	return bAllowBindlessPixelProgrammable && NaniteBindlessRasterizationSupported();
-}
-
 static bool BindlessConfigSupportsNanite(EShaderPlatform Platform)
 {
 	const ERHIBindlessConfiguration BindlessConfiguration = FShaderPlatformConfig::GetBindlessConfiguration(Platform);
@@ -1408,12 +1387,12 @@ static bool BindlessConfigSupportsNanite(EShaderPlatform Platform)
 
 bool UseNaniteBindlessShading(EShaderPlatform Platform)
 {
-	return BindlessConfigSupportsNanite(Platform) && NaniteBindlessShadingSupported();
+	return BindlessConfigSupportsNanite(Platform) && FShaderPlatformConfig::GetEnableNaniteBindlessShading(Platform);
 }
 
 bool UseNaniteBindlessRasterization(EShaderPlatform Platform)
 {
-	return BindlessConfigSupportsNanite(Platform) && NaniteBindlessRasterizationSupported();
+	return BindlessConfigSupportsNanite(Platform) && FShaderPlatformConfig::GetEnableNaniteBindlessRasterization(Platform);
 }
 
 bool UseNaniteTessellation()

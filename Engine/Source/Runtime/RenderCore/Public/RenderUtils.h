@@ -425,9 +425,6 @@ RENDERCORE_API bool NaniteSplineMeshesSupported();
 RENDERCORE_API bool NaniteSkinnedMeshesSupported();
 RENDERCORE_API bool NaniteAssembliesSupported();
 RENDERCORE_API bool NaniteVoxelsSupported();
-RENDERCORE_API bool NaniteBindlessShadingSupported();
-RENDERCORE_API bool NaniteBindlessRasterizationSupported();
-RENDERCORE_API bool NaniteBindlessPixelProgrammableSupported();
 
 RENDERCORE_API bool UseNaniteBindlessShading(EShaderPlatform Platform);
 RENDERCORE_API bool UseNaniteBindlessRasterization(EShaderPlatform Platform);

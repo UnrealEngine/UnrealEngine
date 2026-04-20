@@ -34,12 +34,6 @@ enum class EDefaultGraphicsRHI : uint8
 	DefaultGraphicsRHI_Vulkan = 3 UMETA(DisplayName = "Vulkan"),
 };
 
-UENUM()
-enum class EBindlessConfigurationSetting
-{
-	Disabled = 0 UMETA(DisplayName = "Disabled")
-};
-
 /**
  * Implements the settings for the Windows target platform. The first instance of this class is initialized in
  * WindowsTargetPlatform, really early during the startup sequence before the CDO has been constructed, so its config 
