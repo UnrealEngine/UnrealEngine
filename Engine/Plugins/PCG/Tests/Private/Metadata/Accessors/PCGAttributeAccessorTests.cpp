@@ -25,6 +25,7 @@
 //  - GetWithConstructibleType:          Get/Set with constructible type conversion (float<->double) using AllowConstructible flag
 //  - GetWithBroadcastableType:          Get/Set with broadcastable type conversion (float->FVector/FString) using AllowBroadcast flag
 //  - GetWithBroadcastAndConstructibleType: Get/Set with double->FVector4 conversion using AllowBroadcastAndConstructible flag
+//  - SetRangeOfValuesIntoSingleContainer: SetRange of scalar values into array/set container with AllowRangeOfValuesIntoSingleContainer flag
 //  - SoftObjectPathToStringWithStrictType: FSoftObjectPath/FSoftClassPath to FString conversion with StrictType flag
 //  - CopyToSameType:                     CopyTo copies values between same-type accessors (float, vector, string)
 //  - CopyToPartialRange:                 CopyTo copies a sub-range leaving untouched entries at their defaults
@@ -892,6 +893,106 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribu
 			const double SourceDouble = DoubleAttribute->GetValueFromItemKey(MetadataEntryRange[i]);
 			REQUIRE_EQUAL(OutVector4s[i], FVector4(SourceDouble, SourceDouble, SourceDouble, SourceDouble));
 		}
+	}
+}
+
+// Tests that SetRange with AllowRangeOfValuesIntoSingleContainer writes multiple scalar values into a single array or set container attribute.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SetRangeOfValuesIntoSingleContainer", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+
+	// Single point with a single metadata entry
+	PointData->SetNumPoints(1);
+	TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+	MetadataEntryRange[0] = PointData->Metadata->AddEntry();
+
+	constexpr int32 NumValues = 8;
+	FRandomStream RandomStream(42);
+	TArray<float> InFloats;
+	InFloats.SetNum(NumValues);
+	for (int32 i = 0; i < NumValues; ++i)
+	{
+		InFloats[i] = RandomStream.FRand() * 100.0f;
+	}
+
+	SECTION("SetRange of floats into TArray<float> accessor succeeds")
+	{
+		FPCGMetadataAttributeBase* ArrayAttribute = PointData->Metadata->CreateAttribute<TArray<float>>(TEXT("ArrayFloatAttribute"), TArray<float>{});
+		TUniquePtr<IPCGAttributeAccessor> ArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(ArrayAttribute, PointData->Metadata);
+		REQUIRE(ArrayAccessor);
+
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		REQUIRE_EQUAL(Keys->GetNum(), 1);
+
+		REQUIRE(ArrayAccessor->SetRange(TArrayView<const float>(InFloats), 0, *Keys, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer));
+
+		// Read back via GetRange with TConstArrayView<float>
+		TConstArrayView<float> OutArrayView;
+		TUniquePtr<const IPCGAttributeAccessorKeys> ConstKeys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(ConstKeys);
+		REQUIRE(ArrayAccessor->GetRange(MakeArrayView(&OutArrayView, 1), 0, *ConstKeys));
+
+		REQUIRE_EQUAL(OutArrayView.Num(), NumValues);
+		for (int32 i = 0; i < NumValues; ++i)
+		{
+			REQUIRE_EQUAL(OutArrayView[i], InFloats[i]);
+		}
+	}
+
+	SECTION("SetRange of floats into TArray<float> accessor without flag fails")
+	{
+		FPCGMetadataAttributeBase* ArrayAttribute = PointData->Metadata->CreateAttribute<TArray<float>>(TEXT("ArrayFloatAttribute"), TArray<float>{});
+		TUniquePtr<IPCGAttributeAccessor> ArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(ArrayAttribute, PointData->Metadata);
+		REQUIRE(ArrayAccessor);
+
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+
+		REQUIRE_FALSE(ArrayAccessor->SetRange(TArrayView<const float>(InFloats), 0, *Keys));
+	}
+
+	SECTION("SetRange of floats into TSet<float> accessor succeeds")
+	{
+		FPCGMetadataAttributeBase* SetAttribute = PointData->Metadata->CreateAttribute<TSet<float>>(TEXT("SetFloatAttribute"), TSet<float>{});
+		TUniquePtr<IPCGAttributeAccessor> SetAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SetAttribute, PointData->Metadata);
+		REQUIRE(SetAccessor);
+
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		REQUIRE_EQUAL(Keys->GetNum(), 1);
+
+		REQUIRE(SetAccessor->SetRange(TArrayView<const float>(InFloats), 0, *Keys, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer));
+
+		// Read back via GetRange with TScriptSetWrapper<float>
+		PCG::TScriptSetWrapper<float> OutSetWrapper;
+		TUniquePtr<const IPCGAttributeAccessorKeys> ConstKeys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(ConstKeys);
+		REQUIRE(SetAccessor->GetRange(MakeArrayView(&OutSetWrapper, 1), 0, *ConstKeys));
+
+		REQUIRE_EQUAL(OutSetWrapper.Num(), NumValues);
+		for (int32 i = 0; i < NumValues; ++i)
+		{
+			REQUIRE(OutSetWrapper.Contains(InFloats[i]));
+		}
+	}
+
+	SECTION("SetRange fails when Keys has more than one entry")
+	{
+		FPCGMetadataAttributeBase* ArrayAttribute = PointData->Metadata->CreateAttribute<TArray<float>>(TEXT("ArrayFloatAttribute"), TArray<float>{});
+		TUniquePtr<IPCGAttributeAccessor> ArrayAccessor = PCGAttributeAccessorHelpers::CreateAccessor(ArrayAttribute, PointData->Metadata);
+		REQUIRE(ArrayAccessor);
+
+		// Add a second point so Keys has 2 entries
+		PointData->SetNumPoints(2);
+		TPCGValueRange<int64> EntryRange = PointData->GetMetadataEntryValueRange();
+		EntryRange[1] = PointData->Metadata->AddEntry();
+
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		REQUIRE_EQUAL(Keys->GetNum(), 2);
+
+		REQUIRE_FALSE(ArrayAccessor->SetRange(TArrayView<const float>(InFloats), 0, *Keys, EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer));
 	}
 }
 
