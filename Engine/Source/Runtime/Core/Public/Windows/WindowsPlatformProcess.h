@@ -155,6 +155,10 @@ public:
 	static CORE_API const TCHAR* ComputerName();
 	static CORE_API const TCHAR* UserName(bool bOnlyAlphaNumeric = true);
 	static CORE_API void SetCurrentWorkingDirectoryToBaseDir();
+#if WITH_LOW_LEVEL_TESTS
+	/** Test-only: overwrite GBaseDirectory so we can force paths that would normally fail. Not thread safe. */
+	static CORE_API void SetBaseDirForTesting(const TCHAR* InBaseDir);
+#endif
 	static CORE_API FString GetCurrentWorkingDirectory();
 	static CORE_API const FString ShaderWorkingDir();
 	static CORE_API const TCHAR* ExecutablePath();

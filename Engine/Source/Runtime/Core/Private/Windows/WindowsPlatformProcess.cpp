@@ -1314,13 +1314,14 @@ FProcHandle FWindowsPlatformProcess::CreateElevatedProcess(const TCHAR* URL, con
 	return FProcHandle{};
 }
 
+static TCHAR GBaseDirectory[512] = TEXT("");
+
 const TCHAR* FWindowsPlatformProcess::BaseDir()
 {
-	static TCHAR Result[512]=TEXT("");
-	if( !Result[0] )
+	if( !GBaseDirectory[0] )
 	{
 #if WINDOWS_ALLOW_BASEDIR_OVERRIDE
-		// Normally the BaseDir is determined from the path of the running process module, 
+		// Normally the BaseDir is determined from the path of the running process module,
 		// but for debugging, particularly client or server, it can be useful to point the
 		// code at an existing cooked directory. If using -BaseFromWorkingDir set the
 		// workingdir in your debugger to the <path>/Project/Binaries/Win64 of your cooked
@@ -1336,19 +1337,19 @@ const TCHAR* FWindowsPlatformProcess::BaseDir()
 			{
 				BaseArg += TEXT('/');
 			}
-			FCString::Strcpy(Result, *BaseArg);
+			FCString::Strcpy(GBaseDirectory, *BaseArg);
 		}
 		else if (FCString::Stristr(::GetCommandLineW(), TEXT("-BaseFromWorkingDir")))
 		{
-			::GetCurrentDirectory(512, Result);
+			::GetCurrentDirectory(512, GBaseDirectory);
 
-			FString TempResult(Result);
+			FString TempResult(GBaseDirectory);
 			TempResult = TempResult.Replace(TEXT("\\"), TEXT("/"));
 			if (!TempResult.EndsWith(TEXT("/")))
 			{
 				TempResult += TEXT('/');
 			}
-			FCString::Strcpy(Result, *TempResult);
+			FCString::Strcpy(GBaseDirectory, *TempResult);
 		}
 		else
 #endif // WINDOWS_ALLOW_BASEDIR_OVERRIDE
@@ -1359,26 +1360,26 @@ const TCHAR* FWindowsPlatformProcess::BaseDir()
 			{
 				hCurrentModule = hInstance;
 			}
-			GetModuleFileName(hCurrentModule, Result, UE_ARRAY_COUNT(Result));
-			FString TempResult(Result);
+			GetModuleFileName(hCurrentModule, GBaseDirectory, UE_ARRAY_COUNT(GBaseDirectory));
+			FString TempResult(GBaseDirectory);
 			TempResult = TempResult.Replace(TEXT("\\"), TEXT("/"));
 
-			FCString::Strcpy(Result, *TempResult);
-			int32 StringLength = FCString::Strlen(Result);
+			FCString::Strcpy(GBaseDirectory, *TempResult);
+			int32 StringLength = FCString::Strlen(GBaseDirectory);
 			if (StringLength > 0)
 			{
 				--StringLength;
 				for (; StringLength > 0; StringLength--)
 				{
-					if (Result[StringLength - 1] == TEXT('/') || Result[StringLength - 1] == TEXT('\\'))
+					if (GBaseDirectory[StringLength - 1] == TEXT('/') || GBaseDirectory[StringLength - 1] == TEXT('\\'))
 					{
 						break;
 					}
 				}
 			}
-			Result[StringLength] = TCHAR('\0');
+			GBaseDirectory[StringLength] = TCHAR('\0');
 
-			FString CollapseResult(Result);
+			FString CollapseResult(GBaseDirectory);
 #ifdef UE_RELATIVE_BASE_DIR
 			// this may have been defined at compile time because we are in Restricted, but then we have been staged as a program, and then remapped out of Restricted
 			// so if we are already in a Binaries/Win64 directory
@@ -1388,11 +1389,18 @@ const TCHAR* FWindowsPlatformProcess::BaseDir()
 			}
 #endif
 			FPaths::CollapseRelativeDirectories(CollapseResult);
-			FCString::Strcpy(Result, *CollapseResult);
+			FCString::Strcpy(GBaseDirectory, *CollapseResult);
 		}
 	}
-	return Result;
+	return GBaseDirectory;
 }
+
+#if WITH_LOW_LEVEL_TESTS
+void FWindowsPlatformProcess::SetBaseDirForTesting(const TCHAR* InBaseDir)
+{
+	FCString::Strncpy(GBaseDirectory, InBaseDir, UE_ARRAY_COUNT(GBaseDirectory));
+}
+#endif
 
 const TCHAR* FWindowsPlatformProcess::UserDir()
 {
