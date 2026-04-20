@@ -67,5 +67,6 @@ AAvaViewportDataActor* UAvaViewportDataSubsystem::GetDataActor()
 bool UAvaViewportDataSubsystem::DoesSupportWorldType(const EWorldType::Type InWorldType) const
 {
 	return InWorldType == EWorldType::Editor
-		|| InWorldType == EWorldType::Inactive;
+		|| InWorldType == EWorldType::Inactive
+		|| InWorldType == EWorldType::PIE;
 }
