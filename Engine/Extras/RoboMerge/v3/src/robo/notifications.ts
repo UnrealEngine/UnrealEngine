@@ -492,7 +492,7 @@ export class SlackMessages {
 export function makeClLink(cl: number, alias?: string) {
 	const swarmLink = `<https://p4-swarm.companyname.net/changes/${cl}|${alias ? alias : cl}>`
 	const trackUrl = RoboArgs.externalUrl ? `${RoboArgs.externalUrl}/trackchange/${cl}` : null
-	return trackUrl ? `${swarmLink} (<${trackUrl}|track change>)` : swarmLink
+	return trackUrl ? `${swarmLink} (<${trackUrl}|Track changes>)` : swarmLink
 }
 
 export class BotNotifications implements BotEventHandler {
