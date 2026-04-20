@@ -328,6 +328,9 @@ private:
 	UPROPERTY(EditAnywhere, Category="Misc Settings", meta=(PCG_Overridable))
 	int32 RandomSeed = 123456;
 	
+	UPROPERTY(EditAnywhere, Category="VectorSettings")
+	FPVFoliageDistributionVectorSettings VectorSettings;
+	
 	UPROPERTY(EditAnywhere, Category="ConditionSettings", meta = (PCG_Overridable, ShowOnlyInnerProperties))
 	FPVFoliageDistributionConditions Conditions;
 };
