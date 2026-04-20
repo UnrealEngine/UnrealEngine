@@ -7,6 +7,7 @@
 #include "UObject/ObjectPtr.h"
 #include "LevelSequenceVCamLibrary.generated.h"
 
+class AActor;
 class UCameraComponent;
 class ULevelSequence;
 class UObject;
@@ -38,6 +39,18 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Virtual Camera | Level Sequence", meta = (WorldContext = "WorldContextObject"))
 	static bool HasAnyCameraCutsInLevelSequence(ULevelSequence* Sequence);
+
+	/**
+	 * Removes baked transform keys that fight a parent constraint on a VCam binding.
+	 * Sets the section's TransformMask to match the constraint's TransformFilter so only
+	 * constrained axes are evaluated. Must be called again if TransformFilter changes.
+	 *
+	 * @param Sequence    The level sequence to operate on.
+	 * @param VCamActor   The VCam actor to clean up. Pass nullptr to process all bindings with constraint channels.
+	 * @return            Number of sections cleared.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Virtual Camera | Level Sequence")
+	static int32 ClearVCamConstraintBakeTracks(ULevelSequence* Sequence, AActor* VCamActor);
 
 	/**
 	 * Gets all cameras currently spawned by the active level sequence.
