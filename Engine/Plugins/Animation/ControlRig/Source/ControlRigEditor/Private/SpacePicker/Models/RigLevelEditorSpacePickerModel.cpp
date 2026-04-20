@@ -73,7 +73,6 @@ namespace UE::ControlRigEditor
 			FScopedRestoreControlSelection(UControlRig& InControlRig, const URigHierarchy& InHierarchy)
 				: ControlRig(InControlRig)
 			{
-				ControlRig.Modify();
 				SelectedControls = InHierarchy.GetSelectedKeys(ERigElementType::Control);
 			}
 
