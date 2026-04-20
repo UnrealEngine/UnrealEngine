@@ -48,6 +48,7 @@ enum class ESCCModification
 	Modified,
 	Added,
 	Removed,
+	NotInDepot
 };
 
 USTRUCT(meta = (DisplayName = "Revision Control Status"))
@@ -93,6 +94,26 @@ struct FSCCUserInfo
 
 	UPROPERTY()
 	FString Name;
+};
+
+/**
+ * Tag added to a package row when an SCC status update is required for this file.
+ * Removed at the start of the next update cycle so that OnAdd fires again.
+ */
+USTRUCT(meta = (DisplayName = "SCC status update required"))
+struct FSCCStatusUpdateRequiredTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
+ * Tag added to a package row when an SCC status update has completed for this file.
+ * Removed at the start of the next update cycle so that OnAdd fires again.
+ */
+USTRUCT(meta = (DisplayName = "SCC status update ended"))
+struct FSCCStatusUpdateEndedTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
 };
 
 USTRUCT(meta = (DisplayName = "Locked by others"))

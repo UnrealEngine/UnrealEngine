@@ -63,6 +63,18 @@ struct FTypedElementPackagePathColumn final : public FEditorDataStorageColumn
 	FString Path;
 };
 
+/**
+ * Column that stores the fully normalized file path of a package as seen by the operating system.
+ */
+USTRUCT(meta = (DisplayName = "Package file path on disk"))
+struct FTypedElementPackageFilePathOnDiskColumn final : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (Searchable))
+	FString FilePathOnDisk;
+};
+
 inline uint32 GetTypeHash(const FTypedElementPackagePathColumn& InStruct)
 {
 	return GetTypeHash(InStruct.Path);
