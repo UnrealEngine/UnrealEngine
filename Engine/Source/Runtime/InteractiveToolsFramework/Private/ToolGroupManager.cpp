@@ -216,9 +216,9 @@ void UToolGroupManager::ReleaseAllFeaturesForGroup(FEnabledToolGroupState& State
 
 void UToolGroupManager::RegisterGroupTools(const FToolGroup& ToolGroup, FEnabledToolGroupState& State, UInteractiveToolManager& ToolManager)
 {
-	ToolGroup.EnumerateTools([&ToolManager, &State](const FTool& Tool)
+	ToolGroup.EnumerateTools([&](const FTool& Tool)
 	{
-		if (!Tool.BuilderFactory)
+		if (!Tool.BuilderClass)
 		{
 			return true;
 		}
@@ -226,8 +226,8 @@ void UToolGroupManager::RegisterGroupTools(const FToolGroup& ToolGroup, FEnabled
 		// If/when namespacing is added later, compute ToolTypeId here and store that.
 		const FString ToolTypeId = Tool.Name;
 
-		UInteractiveToolBuilder* Builder = Tool.BuilderFactory(&ToolManager);
-		if (!ensureMsgf(Builder, TEXT("Failed to instantiate tool builder for ToolTypeId '%s'"), *ToolTypeId))
+		UInteractiveToolBuilder* Builder = NewObject<UInteractiveToolBuilder>(&ToolManager, Tool.BuilderClass);
+		if (!ensureMsgf(Builder, TEXT("Failed to allocate tool builder for ToolTypeId '%s' (%s)"), *ToolTypeId, *GetNameSafe(Tool.BuilderClass)))
 		{
 			return true; // continue enumeration but skip this tool
 		}
