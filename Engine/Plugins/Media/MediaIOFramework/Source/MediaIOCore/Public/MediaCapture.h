@@ -35,6 +35,8 @@ class FRHIGPUTextureReadback;
 class FRHIGPUBufferReadback;
 class FRDGBuilder;
 class UMediaCapture;
+class SWindow;
+class ISlateViewportProvider;
 
 namespace UE::MediaCaptureData
 {
@@ -146,6 +148,7 @@ enum class EMediaCapturePhase : uint8
 	AfterToneMap,
 	AfterFXAA,
 	PostRender,
+	BackBufferReady,
 	EndFrame
 };
 
@@ -229,6 +232,13 @@ public:
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="MediaCapture")
 	bool bForceAlphaToOneOnConversion;
+
+	/**
+	 * When enabled, editor-only overlays such as actor sprites (player start, light icons, etc.)
+	 * are hidden during capture. Has no effect in non-editor builds.
+	 */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category="MediaCapture")
+	bool bDisableEditorSpritesDuringCapture = true;
 
 	/**
 	 * Whether to apply a linear to sRGB conversion to the texture before outputting. 
@@ -695,59 +705,60 @@ protected:
 	UE_API bool UseExperimentalScheduling() const;
 
 private:
-	UE_API void InitializeOutputResources(int32 InNumberOfBuffers);
+	void InitializeOutputResources(int32 InNumberOfBuffers);
 	
-	UE_API void OnBeginFrame_GameThread();
-	UE_API void OnEndFrame_GameThread();
-	UE_API void OnViewportRendered_GameThread(FViewport* Viewport);
-	UE_API void CacheMediaOutput(EMediaCaptureSourceType InSourceType);
-	UE_API void CacheOutputOptions();
-	UE_API FIntPoint GetOutputSize() const;
-	UE_API EPixelFormat GetOutputPixelFormat() const;
-	UE_API EMediaCaptureResourceType GetOutputResourceType() const;
-	UE_API FRDGBufferDesc GetOutputBufferDescription() const;
-	UE_API FRDGTextureDesc GetOutputTextureDescription() const;
-	UE_API void BroadcastStateChanged();
-	UE_API void WaitForPendingTasks();
+	void OnBeginFrame_GameThread();
+	void OnEndFrame_GameThread();
+	void OnViewportRendered_GameThread(FViewport* Viewport);
+	void CacheMediaOutput(EMediaCaptureSourceType InSourceType);
+	void CacheOutputOptions();
+	FIntPoint GetOutputSize() const;
+	EPixelFormat GetOutputPixelFormat() const;
+	EMediaCaptureResourceType GetOutputResourceType() const;
+	FRDGBufferDesc GetOutputBufferDescription() const;
+	FRDGTextureDesc GetOutputTextureDescription() const;
+	void BroadcastStateChanged();
+	void WaitForPendingTasks();
+	void OnBackBufferReadyToPresent(SWindow& SlateWindow, ISlateViewportProvider& ViewportProvider);
 	
-	UE_API void WaitForSingleExperimentalSchedulingTaskToComplete();
-	UE_API void WaitForAllExperimentalSchedulingTasksToComplete();
+	void WaitForSingleExperimentalSchedulingTaskToComplete();
+	void WaitForAllExperimentalSchedulingTasksToComplete();
 	
-	UE_API bool CaptureImmediate_RenderThread(const UE::MediaCaptureData::FCaptureFrameArgs& Args);
+	bool CaptureImmediate_RenderThread(const UE::MediaCaptureData::FCaptureFrameArgs& Args);
 	// Capture pipeline stuff
-	UE_API void ProcessCapture_GameThread();
-	UE_API void PrepareAndDispatchCapture_GameThread(const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CapturingFrame);
+	void ProcessCapture_GameThread();
+	void PrepareAndDispatchCapture_GameThread(const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CapturingFrame);
 	
-	UE_API bool ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CapturingFrame, UE::MediaCaptureData::FCaptureFrameArgs Args);
-	UE_API bool ProcessReadyFrame_RenderThread(FRHICommandListImmediate& RHICmdList, UMediaCapture* InMediaCapture, const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& ReadyFrame);
+	bool ProcessCapture_RenderThread(const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CapturingFrame, UE::MediaCaptureData::FCaptureFrameArgs Args);
+	bool ProcessReadyFrame_RenderThread(FRHICommandListImmediate& RHICmdList, UMediaCapture* InMediaCapture, const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& ReadyFrame);
 	
-	UE_API void InitializeSyncHandlers_RenderThread();
-	UE_API void InitializeCaptureFrame(const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CaptureFrame);
+	void InitializeSyncHandlers_RenderThread();
+	void InitializeCaptureFrame(const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CaptureFrame);
 
 	struct FMediaCaptureSyncData;
 	/** Return a sync handler if there is a free one available. */
-	UE_API TSharedPtr<FMediaCaptureSyncData> GetAvailableSyncHandler() const;
+	TSharedPtr<FMediaCaptureSyncData> GetAvailableSyncHandler() const;
 
 	/** Print the state (Ready/Capturing) of all capture frames. */
-	UE_API void PrintFrameState();
+	void PrintFrameState();
 
 	/** Common path used by the different capture methods (Scene viewport, render target) to start doing a media capture. */
-	UE_API bool StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCaptureSource> InSource);
+	bool StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCaptureSource> InSource);
 
 	/** Common path used by the different capture methods (Scene viewport, render target) to update the capture source. */
-	UE_API bool UpdateSource(TSharedPtr<UE::MediaCapture::Private::FCaptureSource> InCaptureSource);
+	bool UpdateSource(TSharedPtr<UE::MediaCapture::Private::FCaptureSource> InCaptureSource);
 
 	/**
 	 * When using anythread capture, the capture callback will be called directly after readback is complete, meaning there will be minimal delay.
 	 * When not using it, the capture callback will be called on the render thread which can introduce a delay.
 	 */
-	UE_API bool UseAnyThreadCapture() const;
+	bool UseAnyThreadCapture() const;
 
 	/** Caches game thread dependent frame data for use by Capture Immediate. */
 	void AddFrameInfoForCaptureImmediate(const uint64 FrameNumber);
 
 	/** Returns bytes per pixel based on pixel format */
-	static UE_API int32 GetBytesPerPixel(EPixelFormat InPixelFormat);
+	static int32 GetBytesPerPixel(EPixelFormat InPixelFormat);
 
 	/** Cleanup config and resources after StopCaptureImpl is invoked. */
 	void PostCaptureCleanup();
