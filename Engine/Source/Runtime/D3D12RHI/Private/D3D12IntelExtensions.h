@@ -43,6 +43,7 @@ THIRD_PARTY_INCLUDES_END
 	void DestroyIntelExtensionsContext(INTCExtensionContext* IntelExtensionContext);
 
 	bool EnableIntelAtomic64Support(INTCExtensionContext* IntelExtensionContext, INTCExtensionInfo& INTCExtensionInfo);
+	bool TryCheckIntelAsyncCompute(ID3D12Device* Device, uint32 DeviceId, bool &bOutSupported);
 	void EnableIntelAppDiscovery(uint32 DeviceId);
 
 #if INTEL_GPU_CRASH_DUMPS

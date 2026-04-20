@@ -1448,10 +1448,23 @@ void FD3D12Adapter::InitializeDevices()
 			}
 			else if (IsRHIDeviceIntel())
 			{
-				// Unknown/Arc
-				if ((GRHIGlobals.GpuInfo.AdapterGeneration == 0) || (GRHIGlobals.GpuInfo.AdapterGeneration >= 100))
+#if INTEL_EXTENSIONS
+				bool bOutSupported{};
+				if (TryCheckIntelAsyncCompute(RootDevice, GRHIDeviceId, bOutSupported))
 				{
-					GSupportsEfficientAsyncCompute = true;
+					if (bOutSupported)
+					{
+						GSupportsEfficientAsyncCompute = true;
+					}
+				}
+				else
+#endif
+				{
+					// Unknown/Arc
+					if ((GRHIGlobals.GpuInfo.AdapterGeneration == 0) || (GRHIGlobals.GpuInfo.AdapterGeneration >= 100))
+					{
+						GSupportsEfficientAsyncCompute = true;
+					}
 				}
 			}
 #if PLATFORM_WINDOWS
