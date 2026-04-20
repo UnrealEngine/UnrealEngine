@@ -396,6 +396,14 @@ namespace Metasound::Frontend
 					return CreateOutputNodeVertexInterface(InContext, InNode, InClassInterface, *InOwningGraphClassOutput);
 				}
 
+				case EMetasoundFrontendClassType::Graph:
+				{
+					// This should only be used to support subgraphs. Subgraphs
+					// are not registered node classes and therefore cannot be
+					// looked up in the INodeClassRegistry (see "default:" case implementation below)
+					return CreateFlatVertexInterface(InContext, InNode, InClassInterface);
+				}
+
 				default:
 				{
 					const FNodeClassRegistryKey NodeClassKey(InClass.Metadata);
