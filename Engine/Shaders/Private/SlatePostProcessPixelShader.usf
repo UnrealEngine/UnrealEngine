@@ -132,6 +132,7 @@ void UpsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0
 	Color0 = GetRoundedBoxElementColorInternal(LocalSize, Map(UV, float2(0,0), ShaderParams.zw, float2(0,0),float2(1,1)), Thickness, CornerRadii, FillColor, FillColor);
 
 #if UPSAMPLE_OUTPUT_FORMAT != UPSAMPLE_OUTPUT_FORMAT_SDR
+#if UPSAMPLE_OUTPUT_FORMAT == UPSAMPLE_OUTPUT_FORMAT_HDR_SCRGB
 	static const float3x3 XYZ_2_sRGB_MAT =
 	{
 		 3.2409699419, -1.5373831776, -0.4986107603,
@@ -146,18 +147,14 @@ void UpsampleMain(in noperspective float4 InUVAndScreenPos : TEXCOORD0
 		0.0000000, 0.0280728, 1.0608437
 	};
 
-
-	static const float ScRGBScaleFactor = 80.0f; // used to convert between ScRGB and nits
-	Color0.xyz *= ScRGBScaleFactor;
-
-#if UPSAMPLE_OUTPUT_FORMAT == UPSAMPLE_OUTPUT_FORMAT_HDR_SCRGB
 	const float3x3 Rec2020_2_sRGB = mul(XYZ_2_sRGB_MAT, Rec2020_2_XYZ_MAT);
-	Color0.xyz = mul(Rec2020_2_sRGB, Color0.xyz) / ScRGBScaleFactor;
+	Color0.rgb = mul(Rec2020_2_sRGB, Color0.rgb);
 #else
-	Color0.xyz = LinearToST2084(Color0.xyz);
+	Color0.rgb *= UE_SCRGB_WHITE_NITS / UE_PQ_WHITE_NITS;
+	Color0.rgb = LinearToST2084Normalized(Color0.rgb);
 #endif
 
-	// Erase the data that was previously in the UI now that the background blur is done
-	Color1 = float4(0, 0, 0, 0);
+	// Pass UI alpha to RT1 so the blend state can partially preserve the HDR scene at rounded corners
+	Color1 = float4(0, 0, 0, Color0.a);
 #endif
 }

@@ -497,7 +497,7 @@ static void SetBlendState(FRHICommandList& RHICmdList, FGraphicsPipelineStateIni
 		break;
 	case SE_BLEND_TranslucentAlphaOnlyWriteAlpha:
 	case SE_BLEND_AlphaBlend:
-		GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_InverseDestAlpha, BF_One>::GetRHI();
+		GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 		break;
 	case SE_BLEND_RGBA_MASK_END:
 	case SE_BLEND_RGBA_MASK_START:

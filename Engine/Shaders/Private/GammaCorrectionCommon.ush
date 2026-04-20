@@ -127,6 +127,7 @@ aces100nitFitInverse(float3 FilmColor)
 	return inverse;
 }
 
+static const float UE_SCRGB_WHITE_NITS = 80.; // ScRGB D65 white luminance (cd/m^2)
 static const float UE_PQ_WHITE_NITS = 10000.;
 
 //

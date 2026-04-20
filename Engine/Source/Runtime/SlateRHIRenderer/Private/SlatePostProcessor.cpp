@@ -345,7 +345,15 @@ void AddSlatePostProcessUpsamplePass(FRDGBuilder& GraphBuilder, const FSlatePost
 	PassParameters->ShaderParams = FVector4f(InputParameters.ViewportSize, InputParameters.UVViewportSize);
 	PassParameters->ShaderParams2 = Inputs.CornerRadius;
 
-	FRHIBlendState* BlendState = Inputs.CornerRadius == FVector4f::Zero() ? TStaticBlendState<>::GetRHI() : TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
+	// RT0: overwrite when no rounded corners (skip dst read), alpha blend otherwise
+	// RT1: punch out UI render target by (1 - src.a)
+	FRHIBlendState* const BlendState = (Inputs.CornerRadius == FVector4f::Zero())
+		? TStaticBlendState<
+			CW_RGBA, BO_Add, BF_One, BF_Zero, BO_Add, BF_One, BF_Zero,
+			CW_RGBA, BO_Add, BF_Zero, BF_Zero, BO_Add, BF_Zero, BF_Zero>::GetRHI()
+		: TStaticBlendState<
+			CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha,
+			CW_RGBA, BO_Add, BF_Zero, BF_InverseSourceAlpha, BO_Add, BF_Zero, BF_InverseSourceAlpha>::GetRHI();
 
 	FScreenPassPipelineState PipelineState(VertexShader, PixelShader, BlendState);
 	GetSlateClippingPipelineState(Inputs.ClippingOp, PipelineState.DepthStencilState, PipelineState.StencilRef);

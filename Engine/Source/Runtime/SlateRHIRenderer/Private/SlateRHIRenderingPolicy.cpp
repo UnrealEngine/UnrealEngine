@@ -552,7 +552,7 @@ FRHIBlendState* GetMaterialBlendState(FSlateShaderResource* TextureMaskResource,
 	if (TextureMaskResource && IsOpaqueOrMaskedBlendMode(*Material))
 	{
 		// Font materials require some form of translucent blending
-		return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_InverseDestAlpha, BF_One>::GetRHI();
+		return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 	}
 	else
 	{
@@ -564,7 +564,7 @@ FRHIBlendState* GetMaterialBlendState(FSlateShaderResource* TextureMaskResource,
 		case BLEND_Masked:
 			return TStaticBlendState<>::GetRHI();
 		case BLEND_Translucent:
-			return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_InverseDestAlpha, BF_One>::GetRHI();
+			return TStaticBlendState<CW_RGBA, BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 		case BLEND_Additive:
 			// Add to the existing scene color
 			return TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();

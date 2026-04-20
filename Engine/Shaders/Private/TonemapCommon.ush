@@ -322,8 +322,6 @@ static const bool UE_ACES_STRETCH_BLACK = true; // stretch black luminance to a 
 static const bool UE_ACES_D60_SIM = false;
 static const bool UE_ACES_LEGAL_RANGE = false;
 
-static const float UE_SCRGB_WHITE_NITS = 80.0; // ScRGB D65 white luminance (cd/m^2)
-
 #if USE_ACES_2
 float3 ACESOutputTransform(
 	float3 SceneReferredLinearColor,

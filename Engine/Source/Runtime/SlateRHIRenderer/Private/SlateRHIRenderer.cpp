@@ -831,14 +831,10 @@ bool SupportsCompositeUIWithSceneHDR(const EShaderPlatform Platform)
 
 bool CompositeUIWithSceneHDR()
 {
-	// Optional off-screen UI composition during HDR rendering
-	static const auto CVarCompositeMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.HDR.UI.CompositeMode"));
-
 	return GRHISupportsHDROutput
 		&& RHISupportsVolumeTextureRendering(GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel))
 		&& SupportsCompositeUIWithSceneHDR(GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel))
-		&& CVarCompositeMode
-		&& CVarCompositeMode->GetValueOnAnyThread() != 0;
+		&& CVarUICompositeMode.GetValueOnAnyThread() != 0;
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FCompositeShaderCommonParameters, )
