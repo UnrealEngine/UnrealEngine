@@ -6,12 +6,14 @@
 #include "Algo/Find.h"
 #include "Algo/MinElement.h"
 #include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
 #include "Async/SharedRecursiveMutex.h"
 #include "Async/UniqueLock.h"
 #include "Containers/Array.h"
 #include "Containers/StaticArray.h"
 #include "DerivedDataBackendInterface.h"
 #include "DerivedDataCache.h"
+#include "DerivedDataCacheMaintainer.h"
 #include "DerivedDataCacheStats.h"
 #include "DerivedDataCacheStore.h"
 #include "DerivedDataCacheUsageStats.h"
@@ -40,11 +42,16 @@ ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ILegacyCacheSt
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FCacheStoreHierarchy final : public ILegacyCacheStore, public ICacheStoreOwner
+class FCacheStoreHierarchy final : public ILegacyCacheStore, public ICacheStoreOwner, public ICacheStoreMaintainer
 {
 public:
-	explicit FCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+	explicit FCacheStoreHierarchy(
+		ICacheStoreOwner*& OutOwner,
+		ICacheStoreMaintainer*& OutMaintainer,
+		TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
 	~FCacheStoreHierarchy() final;
+
+	// ICacheStoreOwner Interface
 
 	void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
 	void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final;
@@ -65,6 +72,13 @@ public:
 	void SetShuttingDown() final { bShuttingDown.store(true, std::memory_order_relaxed); }
 	bool IsShuttingDown() const final { return bShuttingDown.load(std::memory_order_relaxed); }
 	void WaitForIdle() const final;
+
+	// ICacheStoreMaintainer Interface
+
+	bool IsIdle() const final;
+	void BoostPriority() final;
+
+	// ICacheStore Interface
 
 	void Put(
 		TConstArrayView<FCachePutRequest> Requests,
@@ -159,6 +173,9 @@ private:
 	FCacheStats CacheStats;
 	std::atomic<int32> AsyncTaskCounter = 0;
 	std::atomic<bool> bShuttingDown = false;
+
+	TArray<ICacheStoreMaintainer*> CacheStoreMaintainers;
+	mutable FSharedMutex CacheStoreMaintainerMutex;
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -273,10 +290,14 @@ ENUM_CLASS_FLAGS(FCacheStoreHierarchy::ECacheStoreNodeFlags);
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-FCacheStoreHierarchy::FCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
+FCacheStoreHierarchy::FCacheStoreHierarchy(
+	ICacheStoreOwner*& OutOwner,
+	ICacheStoreMaintainer*& OutMaintainer,
+	TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
 {
 	// Assign OutOwner before MemoryCache in case the creator depends on the owner.
 	OutOwner = this;
+	OutMaintainer = this;
 	MemoryCacheCreator(MemoryCache);
 }
 
@@ -379,16 +400,29 @@ bool FCacheStoreHierarchy::HasAllFlags(ECacheStoreFlags Flags) const
 
 void FCacheStoreHierarchy::AddMaintainer(ICacheStoreMaintainer* Maintainer)
 {
-	// All stores are currently created with the graph as their owner.
-	// The graph does not delegate this functionality to the hierarchy.
-	checkNoEntry();
+	TUniqueLock Lock(CacheStoreMaintainerMutex);
+	CacheStoreMaintainers.Add(Maintainer);
 }
 
 void FCacheStoreHierarchy::RemoveMaintainer(ICacheStoreMaintainer* Maintainer)
 {
-	// All stores are currently created with the graph as their owner.
-	// The graph does not delegate this functionality to the hierarchy.
-	checkNoEntry();
+	TUniqueLock Lock(CacheStoreMaintainerMutex);
+	CacheStoreMaintainers.Remove(Maintainer);
+}
+
+bool FCacheStoreHierarchy::IsIdle() const
+{
+	TSharedLock Lock(CacheStoreMaintainerMutex);
+	return Algo::AllOf(CacheStoreMaintainers, &ICacheStoreMaintainer::IsIdle);
+}
+
+void FCacheStoreHierarchy::BoostPriority()
+{
+	TSharedLock Lock(CacheStoreMaintainerMutex);
+	for (ICacheStoreMaintainer* Maintainer : CacheStoreMaintainers)
+	{
+		Maintainer->BoostPriority();
+	}
 }
 
 int32 FCacheStoreHierarchy::AddToAsyncTaskCounter(int32 Value)
@@ -1739,9 +1773,12 @@ uint64 FCacheStoreHierarchy::MeasureLogicalValueSize(const FValue& Value)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
+ILegacyCacheStore* CreateCacheStoreHierarchy(
+	ICacheStoreOwner*& OutOwner,
+	ICacheStoreMaintainer*& OutMaintainer,
+	TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator)
 {
-	return new FCacheStoreHierarchy(OutOwner, MemoryCacheCreator);
+	return new FCacheStoreHierarchy(OutOwner, OutMaintainer, MemoryCacheCreator);
 }
 
 } // UE::DerivedData
