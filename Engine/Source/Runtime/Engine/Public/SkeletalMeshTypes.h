@@ -178,17 +178,7 @@ public:
 		return UnifiedToSkeletonIndex;
 	}
 
-	void RemapVertex(TConstArrayView<uint16> BoneMap, FSoftSkinVertex& Vertex) const
-	{
-		check(IsValid());
-
-		for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
-		{
-			const int32 LocalBoneIndex = Vertex.InfluenceBones[InfluenceIndex];
-			const int32 SkeletonBoneIndex = BoneMap[LocalBoneIndex];
-			Vertex.InfluenceBones[InfluenceIndex] = SkeletonToUnifiedBoneIndex[SkeletonBoneIndex];
-		}
-	}
+	ENGINE_API void RemapVertex(TConstArrayView<uint16> BoneMap, FSoftSkinVertex& Vertex) const;
 
 private:
 	TConstArrayView<uint16> UnifiedToSkeletonIndex;

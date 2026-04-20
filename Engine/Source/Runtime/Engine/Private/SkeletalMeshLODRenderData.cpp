@@ -560,6 +560,71 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	
 	ActiveBoneIndices = InLODModel->ActiveBoneIndices;
 	RequiredBones = InLODModel->RequiredBones;
+
+	if (UnifiedBoneIndices.IsValid())
+	{
+		// With unified bone maps, all sections share the cross-LOD unified BoneMap. This can
+		// introduce bones into this LOD's Section.BoneMap that aren't in RequiredBones (they
+		// came from other LODs or from alternate skin weight profiles, or from Nanite-encoded
+		// vertex references that survive reduction). The invariant Section.BoneMap ⊆ RequiredBones
+		// must hold for ASTP to write transforms for every vertex-referenced bone, otherwise
+		// those slots stay uninitialized and vertices reading them render with garbage transforms.
+		//
+		// Union any unified BoneMap entries that aren't already in RequiredBones, then re-sort.
+		bool bRequiredBonesChanged = false;
+
+		for (const FSkelMeshRenderSection& Section : RenderSections)
+		{
+			for (FBoneIndexType BoneIndex : Section.BoneMap)
+			{
+				if (!RequiredBones.Contains(BoneIndex))
+				{
+					RequiredBones.Add(BoneIndex);
+					ActiveBoneIndices.AddUnique(BoneIndex);
+					bRequiredBonesChanged = true;
+				}
+			}
+		}
+
+		if (bRequiredBonesChanged)
+		{
+			RequiredBones.Sort();
+			ActiveBoneIndices.Sort();
+		}
+	}
+
+	// When a unified bone map is active, every section must share the exact same BoneMap.
+	// That's the defining invariant of unified bone maps — all sections index into one
+	// shared set of bone transforms. If section BoneMaps diverge in size or contents,
+	// vertex bone indices reference different bones depending on which section they're in,
+	// defeating the purpose of unified maps and causing rendering artifacts.
+	if (UnifiedBoneIndices.IsValid() && RenderSections.Num() > 0)
+	{
+		const TArray<FBoneIndexType>& ReferenceBoneMap = RenderSections[0].BoneMap;
+		for (int32 SectionIndex = 1; SectionIndex < RenderSections.Num(); ++SectionIndex)
+		{
+			const TArray<FBoneIndexType>& SectionBoneMap = RenderSections[SectionIndex].BoneMap;
+			if (SectionBoneMap.Num() != ReferenceBoneMap.Num())
+			{
+				UE_LOG(LogSkeletalMesh, Error,
+					TEXT("Unified BoneMap invariant violated: section %d has BoneMap size %d but section 0 has size %d"),
+					SectionIndex, SectionBoneMap.Num(), ReferenceBoneMap.Num());
+				continue;
+			}
+
+			for (int32 BoneMapIndex = 0; BoneMapIndex < SectionBoneMap.Num(); ++BoneMapIndex)
+			{
+				if (SectionBoneMap[BoneMapIndex] != ReferenceBoneMap[BoneMapIndex])
+				{
+					UE_LOG(LogSkeletalMesh, Error,
+						TEXT("Unified BoneMap invariant violated: section %d BoneMap[%d] = %u, but section 0 BoneMap[%d] = %u"),
+						SectionIndex, BoneMapIndex, SectionBoneMap[BoneMapIndex],
+						BoneMapIndex, ReferenceBoneMap[BoneMapIndex]);
+					break; // One error per section is enough.
+				}
+			}
+		}
+	}
 }
 
 #endif // WITH_EDITOR
