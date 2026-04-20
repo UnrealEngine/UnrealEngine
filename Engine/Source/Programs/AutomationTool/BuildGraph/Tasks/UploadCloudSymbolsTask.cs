@@ -368,7 +368,8 @@ namespace AutomationTool.Tasks
 				case 512:
 				case 1024:
 				case 2048:
-				case 4096:
+				case 4096:				
+				case 8192:
 					break;
 				default:
 					throw new Exception($"Unsupported block size: {blockSize}");
