@@ -18,7 +18,7 @@ export class Vault {
             var vaultString = fs.readFileSync(vaultPath + '/vault.json', 'ascii')
         }
         catch (err) {
-            vaultLogger.warn(`Warning, failed to read vault (ok in dev): ${sanitizeError(err)}`)
+            vaultLogger.warn(sanitizeError(`Warning, failed to read vault (ok in dev): ${err}`))
             return
         }
         
