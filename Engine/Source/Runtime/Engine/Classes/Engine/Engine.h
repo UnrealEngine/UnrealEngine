@@ -1527,6 +1527,30 @@ public:
 	UPROPERTY(globalconfig)
 	FSoftObjectPath GlintTexture2Name;
 	
+	/** Hair DualScattering (3D volume texture) */
+	UPROPERTY()
+	TObjectPtr<class UVolumeTexture> HairDualScatteringTexture;
+
+	/** Path of the hair DualScattering volume texture */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath HairDualScatteringTextureName;
+
+	/** Hair Directional Alebdo (3D volume texture) */
+	UPROPERTY()
+	TObjectPtr<class UVolumeTexture> HairDirectionalAlbedoTexture;
+
+	/** Path of the hair Directional Alebdo volume texture */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath HairDirectionalAlbedoTextureName;
+
+	/** Hair Coverage (2D texture) */
+	UPROPERTY()
+	TObjectPtr<class UTexture2D> HairCoverageTexture;
+
+	/** Path of the hair Coverage texture */
+	UPROPERTY(globalconfig)
+	FSoftObjectPath HairCoverageTextureName;
+
 	/** Simple volume LUT texture */
 	UPROPERTY()
 	TObjectPtr<class UVolumeTexture> SimpleVolumeTexture;
@@ -2114,6 +2138,8 @@ public:
 	*/
 	ENGINE_API void LoadGlintTextures();
 
+	/** Delay loading Hair LUT textures until they are needed by the renderer. */
+	ENGINE_API void LoadHairLUTTextures();
 
 	/** Delay loading the SimpleVolume texture until it is needed by the renderer.
 	* This texture is not going to be streamed to be available right away.
