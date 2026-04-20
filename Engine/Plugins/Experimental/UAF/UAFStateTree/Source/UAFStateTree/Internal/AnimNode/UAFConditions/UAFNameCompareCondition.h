@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "AnimNode/UAFConditions/UAFVariableConditionBase.h"
+#include "BindableValue/UAFBindableTypes.h"
+
+#include "UAFNameCompareCondition.generated.h"
+
+namespace UE::UAF::StateTree
+{
+
+// Compares a bindable name value against a constant or bound value.
+USTRUCT(MinimalAPI, DisplayName = "UAF Name Compare")
+struct FUAFNameCompareCondition : public FUAFVariableConditionBase
+{
+	GENERATED_BODY()
+
+	FUAFNameCompareCondition() = default;
+
+	bool TestCondition_Internal(FUAFAssetInstance* Instance) const;
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+#if WITH_EDITOR
+	virtual EDataValidationResult Compile(UE::StateTree::ICompileNodeContext& CompileContext) override;
+
+	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView,
+		const IStateTreeBindingLookup& BindingLookup,
+		EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
+#endif
+
+	UPROPERTY(EditAnywhere, Category = Default, meta = (RequireBinding))
+	FBindableName Value;
+
+	UPROPERTY(EditAnywhere, Category = Default)
+	FBindableName CompareValue;
+
+	UPROPERTY(EditAnywhere, Category = Default)
+	EUAFEqualityOperator Operator = EUAFEqualityOperator::Equal;
+};
+
+} // namespace UE::UAF::StateTree

@@ -9,16 +9,18 @@ public class UAFStateTreeTests : TestModuleRules
 		bAllowUETypesInNamespaces = true;
 		
 		PrivateIncludePaths.AddRange(
-			// Any private include paths
 			new string[] {
-			}	
+				System.IO.Path.Combine(PluginDirectory, "Source/UAFStateTree/Private"),
+			}
 		);
 		
 		PrivateDependencyModuleNames.AddRange(
-			// Any private dependencies to link against
 			new string[] {
-				"UAFStateTree"
-			}			
+				"UAF",
+				"UAFAnimGraph",
+				"UAFStateTree",
+				"StateTreeModule"
+			}
 		);
 	}
 }

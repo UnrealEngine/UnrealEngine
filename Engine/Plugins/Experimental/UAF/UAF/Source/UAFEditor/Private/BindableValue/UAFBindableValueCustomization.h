@@ -14,9 +14,10 @@ namespace UE::UAF::Editor
  * Property type customization for FBindableValueBase subclasses
  * (FBindableBool, FBindableFloat, FBindableDouble, etc.).
  *
- * Places the constant-value widget and the SVariablePickerCombo side-by-side
- * in the value content area. Reads/writes FBindableValueBase::Binding directly
- * via EnumerateRawData — Binding has bare UPROPERTY() (no EditAnywhere) so it
+ * Lays out the constant-value widget and an SComboButton that opens an
+ * SVariablePicker (Variables | Functions tabs) side-by-side in the value
+ * content area. Reads/writes FBindableValueBase::Binding directly via
+ * EnumerateRawData -- Binding is a plain TUniquePtr (not a UPROPERTY) so it
  * never appears in the property tree and cannot be reached via GetChildHandle.
  */
 class FBindableValueCustomization : public IPropertyTypeCustomization
@@ -35,9 +36,13 @@ public:
 private:
 	TSharedPtr<IPropertyHandle> PropertyHandle;
 	TSharedPtr<IPropertyHandle> ConstantValueHandle;
+	TSharedPtr<IPropertyUtilities> PropertyUtilities;
 	const UScriptStruct* ResolvedStructClass = nullptr;
 	bool bIsBindableStruct = false;
 	bool bIsBindableTransform = false;
+
+	// Set from the "RequireBinding" UPROPERTY meta tag; hides the constant value widget and forces the user to pick a binding.
+	bool bRequireBinding = false;
 
 	bool bIsContextSensitive = true;
 	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> FilterAssets;

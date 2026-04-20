@@ -14,11 +14,9 @@
 
 #include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
-#include "AnimNextRigVMAssetEditorData.h"
 #include "Common/SRigVMFunctionPicker.h"
 #include "Variables/SVariablePicker.h"
 #include "UncookedOnlyUtils.h"
-#include "Variables/SVariablePickerCombo.h"
 #include "Variables/VariablePickerArgs.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/AnimNextSoftVariableReference.h"
@@ -108,11 +106,16 @@ FAnimNextParamType GetBindableParamType(const UScriptStruct* BindableStruct, TSh
 			InPropertyHandle->EnumerateRawData(
 				[&EnumClass](void* RawData, const int32, const int32) -> bool
 				{
+					if (RawData == nullptr)
+					{
+						return true;
+					}
 					const FBindableEnum* Bindable = static_cast<const FBindableEnum*>(RawData);
 					EnumClass = Bindable->GetEnumClass();
 					return false; // first instance only
 				});
 		}
+
 		if (EnumClass)
 		{
 			return FAnimNextParamType(EValueType::Enum, EContainerType::None, EnumClass);
@@ -128,6 +131,10 @@ FAnimNextParamType GetBindableParamType(const UScriptStruct* BindableStruct, TSh
 			InPropertyHandle->EnumerateRawData(
 				[&InnerStruct](void* RawData, const int32, const int32) -> bool
 				{
+					if (RawData == nullptr)
+					{
+						return true;
+					}
 					const FBindableStruct* Bindable = static_cast<const FBindableStruct*>(RawData);
 					// Prefer StructClass (explicit type restriction) over ConstantValue's runtime type
 					if (Bindable->GetStructClass())
@@ -156,6 +163,10 @@ FAnimNextParamType GetBindableParamType(const UScriptStruct* BindableStruct, TSh
 			InPropertyHandle->EnumerateRawData(
 				[&ObjClass](void* RawData, const int32, const int32) -> bool
 				{
+					if (RawData == nullptr)
+					{
+						return true;
+					}
 					ObjClass = static_cast<const FBindableObject*>(RawData)->GetObjectClass();
 					return false;
 				});
@@ -169,8 +180,7 @@ FAnimNextParamType GetBindableParamType(const UScriptStruct* BindableStruct, TSh
 
 /**
  * Returns true if the function is bindable: 0 caller-provided inputs, exactly 1 output.
- * (0 caller-provided inputs, at least 1 output).
- * Input variable arguments (bIsInputVariable) are excluded — they are read
+ * Input variable arguments (bIsInputVariable) are excluded -- they are read
  * from system variable storage by the wrapper event, not provided by the caller.
  */
 bool IsFunctionBindable(const FRigVMGraphFunctionHeader& InHeader)
@@ -201,7 +211,7 @@ bool IsFunctionBindable(const FRigVMGraphFunctionHeader& InHeader)
 
 /**
  * Returns true if the function is bindable and its return type is compatible
- * with InTargetType (supporting promotion/demotion with data loss, e.g. float↔double).
+ * with InTargetType (supporting promotion/demotion with data loss, e.g. float<->double).
  */
 bool IsFunctionCompatibleWithBindableType(const FRigVMGraphFunctionHeader& InHeader, const FAnimNextParamType& InTargetType)
 {
@@ -249,7 +259,7 @@ EFunctionBindingStatus ValidateFunctionBinding(
 	else
 	{
 		// No asset context (e.g. chooser table) -- search all public exports.
-		for (const auto& Pair : PublicExports)
+		for (const TPair<FAssetData, FRigVMGraphFunctionHeaderArray>& Pair : PublicExports)
 		{
 			AllHeaders.Headers.Append(Pair.Value.Headers);
 		}
@@ -293,6 +303,7 @@ void FBindableValueCustomization::CustomizeHeader(
 	IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
 	PropertyHandle = InPropertyHandle;
+	PropertyUtilities = InCustomizationUtils.GetPropertyUtilities();
 
 	const FProperty*       Property    = PropertyHandle->GetProperty();
 	const FStructProperty* StructProp  = CastField<FStructProperty>(Property);
@@ -304,7 +315,7 @@ void FBindableValueCustomization::CustomizeHeader(
 	const UScriptStruct* BindableStruct = StructProp->Struct;
 
 	// For FBindableStruct: read StructClass and auto-initialize ConstantValue via the property system.
-	// We must NOT modify raw data directly — use copy+export+SetValueFromFormattedString so that
+	// We must NOT modify raw data directly -- use copy+export+SetValueFromFormattedString so that
 	// undo, dirty marking, and OnPropertyChanged callbacks all fire correctly.
 	if (BindableStruct == FBindableStruct::StaticStruct())
 	{
@@ -313,6 +324,10 @@ void FBindableValueCustomization::CustomizeHeader(
 		PropertyHandle->EnumerateConstRawData(
 			[this, &bNeedsInitialization](const void* RawData, const int32, const int32) -> bool
 			{
+				if (RawData == nullptr)
+				{
+					return true;
+				}
 				const FBindableStruct* Bindable = static_cast<const FBindableStruct*>(RawData);
 				if (Bindable->GetStructClass())
 				{
@@ -332,6 +347,10 @@ void FBindableValueCustomization::CustomizeHeader(
 			PropertyHandle->EnumerateConstRawData(
 				[&TextValue, BindableStruct, ResolvedClass = ResolvedStructClass](const void* RawData, const int32, const int32) -> bool
 				{
+					if (RawData == nullptr)
+					{
+						return true;
+					}
 					const int32 StructSize = BindableStruct->GetStructureSize();
 
 					TArray<uint8> CopyBuf;
@@ -358,6 +377,8 @@ void FBindableValueCustomization::CustomizeHeader(
 		}
 	}
 
+	bRequireBinding = PropertyHandle->HasMetaData(TEXT("RequireBinding"));
+
 	const FAnimNextParamType TargetParamType = GetBindableParamType(BindableStruct, PropertyHandle);
 
 	// -----------------------------------------------------------------------
@@ -369,10 +390,14 @@ void FBindableValueCustomization::CustomizeHeader(
 	{
 		bool bResult = false;
 		Handle->EnumerateConstRawData([&bResult](const void* RawData, const int32, const int32) -> bool
-		{
-			bResult = static_cast<const FBindableValueBase*>(RawData)->HasBinding();
-			return false; // first only
-		});
+			{
+				if (RawData != nullptr)
+				{
+					bResult = static_cast<const FBindableValueBase*>(RawData)->HasBinding();
+					return false; // first only
+				}
+				return true;
+			});
 		return bResult;
 	};
 
@@ -385,6 +410,10 @@ void FBindableValueCustomization::CustomizeHeader(
 		Handle->EnumerateRawData(
 			[](void* RawData, const int32, const int32) -> bool
 			{
+				if (RawData == nullptr)
+				{
+					return true;
+				}
 				static_cast<FBindableValueBase*>(RawData)->ClearBinding();
 				return true;
 			});
@@ -397,7 +426,7 @@ void FBindableValueCustomization::CustomizeHeader(
 
 	{
 		TArray<TWeakObjectPtr<UObject>> Objects;
-		if (const TSharedPtr<IPropertyUtilities> PropertyUtilities = InCustomizationUtils.GetPropertyUtilities())
+		if (PropertyUtilities.IsValid())
 		{
 			Objects = PropertyUtilities->GetSelectedObjects();
 		}
@@ -464,6 +493,10 @@ void FBindableValueCustomization::CustomizeHeader(
 		Handle->EnumerateRawData(
 			[&InBinding](void* RawData, const int32, const int32) -> bool
 			{
+				if (RawData == nullptr)
+				{
+					return true;
+				}
 				static_cast<FBindableValueBase*>(RawData)->SetBinding(InBinding);
 				return true;
 			});
@@ -472,12 +505,41 @@ void FBindableValueCustomization::CustomizeHeader(
 
 	// Write a Variable binding.
 	PickerArgs.OnVariablePicked = FOnVariablePicked::CreateLambda(
-		[this, SetBindingDirect](const FAnimNextSoftVariableReference& SoftRef, const FAnimNextParamType& /*Type*/)
+		[this, SetBindingDirect, BindableStruct](const FAnimNextSoftVariableReference& SoftRef, const FAnimNextParamType& Type)
 		{
+			// For FBindableEnum, update EnumClass on the raw data BEFORE the notify from
+			// SetBindingDirect fires. This way any owner-level sync (e.g.
+			// FUAFEnumCompareCondition::PostEditNodeChangeChainProperty) sees the new
+			// enum class when it runs off our NotifyPostChange.
+			if (BindableStruct == FBindableEnum::StaticStruct() && Type.IsValid())
+			{
+				UEnum* PickedEnum = const_cast<UEnum*>(Cast<UEnum>(Type.GetValueTypeObject()));
+				if (PickedEnum)
+				{
+					PropertyHandle->EnumerateRawData(
+						[PickedEnum](void* RawData, const int32, const int32) -> bool
+						{
+							if (RawData == nullptr)
+							{
+								return true;
+							}
+							static_cast<FBindableEnum*>(RawData)->SetEnumClass(PickedEnum);
+							return true;
+						});
+				}
+			}
+
 			FUAFPropertyBinding NewBinding;
 			NewBinding.SourceType     = EUAFBindingSourceType::Variable;
 			NewBinding.SourceVariable = FAnimNextVariableReference(SoftRef);
 			SetBindingDirect(PropertyHandle, NewBinding);
+
+			// Rebuild details panel so siblings whose EnumClass was synced by the
+			// owner's PostEditNodeChangeChainProperty pick up the new combo enum.
+			if (BindableStruct == FBindableEnum::StaticStruct() && PropertyUtilities.IsValid())
+			{
+				PropertyUtilities->ForceRefresh();
+			}
 		});
 
 	// Write a SubProperty binding.
@@ -555,7 +617,7 @@ void FBindableValueCustomization::CustomizeHeader(
 	}
 
 	// -----------------------------------------------------------------------
-	// Build row: [ConstantValue (greyed when bound)] [SVariablePickerCombo] [×]
+	// Build row: [ConstantValue (greyed when bound)] [SComboButton + SVariablePicker] [x]
 	// -----------------------------------------------------------------------
 
 	ConstantValueHandle = PropertyHandle->GetChildHandle(FName("ConstantValue"));
@@ -589,6 +651,10 @@ void FBindableValueCustomization::CustomizeHeader(
 		{
 			PropertyHandle->EnumerateRawData([&EnumClass](void* RawData, const int32, const int32) -> bool
 			{
+				if (RawData == nullptr)
+				{
+					return true;
+				}
 				EnumClass = static_cast<const FBindableEnum*>(RawData)->GetEnumClass();
 				return false;
 			});
@@ -596,7 +662,13 @@ void FBindableValueCustomization::CustomizeHeader(
 
 		if (EnumClass)
 		{
+			// ContentPadding + Font match the tight vertical size and text size of the
+			// generic UENUM property editor row (e.g. EUAFEqualityOperator) so sibling
+			// rows align. SEnumComboBox otherwise defaults to the 10pt Slate font,
+			// which is larger than the 9pt PropertyWindow.NormalFont used by details.
 			ConstantWidget = SNew(SEnumComboBox, EnumClass)
+				.ContentPadding(FMargin(2.f, 0.f))
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 				.CurrentValue_Lambda([Handle = ConstantValueHandle]() -> int32
 				{
 					int32 Value = 0;
@@ -613,6 +685,10 @@ void FBindableValueCustomization::CustomizeHeader(
 					Handle->EnumerateConstRawData(
 						[&TextValue, NewValue, StructType](const void* RawData, const int32, const int32) -> bool
 						{
+							if (RawData == nullptr)
+							{
+								return true;
+							}
 							const int32 StructSize = StructType->GetStructureSize();
 
 							TArray<uint8> CopyBuf;
@@ -641,6 +717,10 @@ void FBindableValueCustomization::CustomizeHeader(
 			UClass* ObjClass = nullptr;
 			PropertyHandle->EnumerateRawData([&ObjClass](void* RawData, const int32, const int32) -> bool
 			{
+				if (RawData == nullptr)
+				{
+					return true;
+				}
 				ObjClass = static_cast<const FBindableObject*>(RawData)->GetObjectClass();
 				return false;
 			});
@@ -678,6 +758,10 @@ void FBindableValueCustomization::CustomizeHeader(
 	PropertyHandle->EnumerateConstRawData(
 		[&CachedFunctionStatus, &CachedFunctionDisplayName, TargetParamType, WeakAsset = CurrentRigVMAsset](const void* RawData, const int32, const int32) -> bool
 		{
+			if (RawData == nullptr)
+			{
+				return true;
+			}
 			const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
 			if (const FUAFPropertyBinding* Binding = Base->GetBinding())
 			{
@@ -701,12 +785,13 @@ void FBindableValueCustomization::CustomizeHeader(
 	[
 		SNew(SHorizontalBox)
 
-		// Constant value editor — greyed out when a binding is active.
+		// Constant value editor -- hidden when binding is required, greyed out when bound.
 		+ SHorizontalBox::Slot()
-		.FillWidth(1.f)
+		.FillWidth(bRequireBinding ? 0.f : 1.f)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SBox)
+			.Visibility(bRequireBinding ? EVisibility::Collapsed : EVisibility::Visible)
 			.IsEnabled_Lambda([HasBinding]() -> bool
 			{
 				return !HasBinding();
@@ -717,18 +802,28 @@ void FBindableValueCustomization::CustomizeHeader(
 		]
 
 		// Binding picker combo (tabbed: Variables | Functions).
+		// When binding is required, fills the full width with the standard combo style.
+		// When optional, uses a compact borderless style pushed to the right.
 		+ SHorizontalBox::Slot()
-		.AutoWidth()
+		.FillWidth(1.f)
 		.VAlign(VAlign_Center)
-		.Padding(4.f, 0.f, 0.f, 0.f)
+		.Padding(bRequireBinding ? 0.f : 4.f, 0.f, 0.f, 0.f)
 		[
-			SNew(SComboButton)
+			SNew(SBox)
+			.HAlign(bRequireBinding ? HAlign_Fill : HAlign_Right)
+			[
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), bRequireBinding ? "ComboButton" : "SimpleComboButton")
 			.ToolTipText_Lambda([Handle = PropertyHandle]() -> FText
 			{
 				FText Result;
 				Handle->EnumerateConstRawData(
 					[&Result](const void* RawData, const int32, const int32) -> bool
 					{
+						if (RawData == nullptr)
+						{
+							return true;
+						}
 						const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
 						if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
 						{
@@ -761,12 +856,17 @@ void FBindableValueCustomization::CustomizeHeader(
 						Handle->EnumerateConstRawData(
 							[&bIsFunctionBinding](const void* RawData, const int32, const int32) -> bool
 							{
-								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-								if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
+								if (RawData != nullptr)
 								{
-									bIsFunctionBinding = PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->SourceFunction.IsNone();
+									const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
+									if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
+									{
+										bIsFunctionBinding = PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->
+											SourceFunction.IsNone();
+									}
+									return false;
 								}
-								return false;
+								return true;
 							});
 						if (bIsFunctionBinding)
 						{
@@ -785,6 +885,10 @@ void FBindableValueCustomization::CustomizeHeader(
 						Handle->EnumerateConstRawData(
 							[&bIsFunctionBinding](const void* RawData, const int32, const int32) -> bool
 							{
+								if (RawData == nullptr)
+								{
+									return true;
+								}
 								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
 								if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
 								{
@@ -814,6 +918,10 @@ void FBindableValueCustomization::CustomizeHeader(
 						Handle->EnumerateConstRawData(
 							[&Result, CachedFunctionStatus, CachedFunctionDisplayName](const void* RawData, const int32, const int32) -> bool
 							{
+								if (RawData == nullptr)
+								{
+									return true;
+								}
 								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
 								if (const FUAFPropertyBinding* Binding = Base->GetBinding())
 								{
@@ -928,9 +1036,10 @@ void FBindableValueCustomization::CustomizeHeader(
 						]
 					];
 			})
+			]
 		]
 
-		// Clear button — only visible when a binding is active.
+		// Clear button -- only visible when a binding is active.
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
@@ -939,8 +1048,12 @@ void FBindableValueCustomization::CustomizeHeader(
 			SNew(SButton)
 			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 			.ToolTipText(LOCTEXT("ClearBindingTooltip", "Clear Binding"))
-			.Visibility_Lambda([HasBinding]() -> EVisibility
+			.Visibility_Lambda([HasBinding, bRequireBinding = bRequireBinding]() -> EVisibility
 			{
+				if (bRequireBinding)
+				{
+					return EVisibility::Collapsed;
+				}
 				return HasBinding() ? EVisibility::Visible : EVisibility::Collapsed;
 			})
 			.OnClicked_Lambda([Handle = PropertyHandle, ClearBindingDirect]() -> FReply
@@ -957,13 +1070,16 @@ void FBindableValueCustomization::CustomizeHeader(
 	];
 
 	// Right-click "Clear Binding" context menu action on the detail row.
-	InHeaderRow.AddCustomContextMenuAction(
-		FUIAction(
-			FExecuteAction::CreateLambda([Handle = PropertyHandle, ClearBindingDirect]() { ClearBindingDirect(Handle); }),
-			FCanExecuteAction::CreateLambda([HasBinding]() { return HasBinding(); })),
-		LOCTEXT("ClearBindingAction",        "Clear Binding"),
-		LOCTEXT("ClearBindingActionTooltip", "Remove the variable binding from this property"),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.X"));
+	if (!bRequireBinding)
+	{
+		InHeaderRow.AddCustomContextMenuAction(
+			FUIAction(
+				FExecuteAction::CreateLambda([Handle = PropertyHandle, ClearBindingDirect]() { ClearBindingDirect(Handle); }),
+				FCanExecuteAction::CreateLambda([HasBinding]() { return HasBinding(); })),
+			LOCTEXT("ClearBindingAction",        "Clear Binding"),
+			LOCTEXT("ClearBindingActionTooltip", "Remove the variable binding from this property"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.X"));
+	}
 }
 
 void FBindableValueCustomization::CustomizeChildren(
@@ -971,6 +1087,12 @@ void FBindableValueCustomization::CustomizeChildren(
 	IDetailChildrenBuilder&          ChildBuilder,
 	IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
+	// When binding is mandatory, there are no constant-value children to expose.
+	if (bRequireBinding)
+	{
+		return;
+	}
+
 	// For FBindableStruct with a known StructClass, expose the inner struct fields directly as children.
 	if (bIsBindableStruct && ResolvedStructClass && ConstantValueHandle.IsValid())
 	{
@@ -980,6 +1102,10 @@ void FBindableValueCustomization::CustomizeChildren(
 			bool bResult = false;
 			Handle->EnumerateConstRawData([&bResult](const void* RawData, const int32, const int32) -> bool
 			{
+				if (RawData == nullptr)
+				{
+					return true;
+				}
 				bResult = static_cast<const FBindableValueBase*>(RawData)->HasBinding();
 				return false;
 			});
@@ -1006,6 +1132,10 @@ void FBindableValueCustomization::CustomizeChildren(
 			bool bResult = false;
 			Handle->EnumerateConstRawData([&bResult](const void* RawData, const int32, const int32) -> bool
 			{
+				if (RawData == nullptr)
+				{
+					return true;
+				}
 				bResult = static_cast<const FBindableValueBase*>(RawData)->HasBinding();
 				return false;
 			});

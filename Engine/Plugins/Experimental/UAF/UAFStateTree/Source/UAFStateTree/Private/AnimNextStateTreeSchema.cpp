@@ -12,7 +12,7 @@
 #include "Subsystems/WorldSubsystem.h"
 #include "GameFramework/Actor.h"
 #include "UAFStateTreeContext.h"
-#include "AnimNode/UAFStateTreeNodeConditions.h"
+#include "AnimNode/UAFConditions/UAFVariableConditionBase.h"
 #include "Conditions/AnimNextStateTreeRigVMConditionBase.h"
 
 const FName UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName("ExecutionContext");
