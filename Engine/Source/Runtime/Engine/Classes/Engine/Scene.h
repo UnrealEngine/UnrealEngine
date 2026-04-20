@@ -1298,8 +1298,9 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_ScreenSpaceReflectionMaxRoughness:1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
-	uint8 bOverride_ScreenSpaceReflectionRoughnessScale:1; // TODO: look useless...
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
+	uint8 bOverride_ScreenSpaceReflectionRoughnessScale:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_UserFlags:1;
@@ -1311,19 +1312,24 @@ struct FPostProcessSettings
 	UPROPERTY()
 	uint32 bOverride_ReflectionsType_DEPRECATED : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsMaxRoughness : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsMaxBounces : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsSamplesPerPixel : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsShadows : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingReflectionsTranslucency : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
@@ -1416,13 +1422,16 @@ struct FPostProcessSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_LumenSurfaceCacheResolution : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingGI : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingGIMaxBounces : 1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
+	UE_DEPRECATED(5.8, "Field will be removed")
+	UPROPERTY()
 	uint32 bOverride_RayTracingGISamplesPerPixel : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (PinHiddenByDefault, InlineEditConditionToggle))
