@@ -34,10 +34,10 @@ void FMovieGraphImagePassBase::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> 
 	// This is a pointer to the UMovieGraphPipeline's renderer which is valid throughout the entire render.
 	WeakGraphRenderer = InRenderer;
 
-	// Fetch (or lazily create) the camera source from InLayer.RenderPassNode.
+	// Fetch the camera source from InLayer.RenderPassNode.
 	if (ensureMsgf(InLayer.RenderPassNode.IsValid(), TEXT("FMovieGraphImagePassBase::Setup called with an invalid RenderPassNode.")))
 	{
-		RenderCameraSource = InLayer.RenderPassNode.Get()->GetOrCreateRenderCameraSource(InRenderer->GetOwningGraph());
+		RenderCameraSource = InLayer.RenderPassNode.Get()->GetRenderCameraSource();
 	}
 }
 

@@ -54,7 +54,7 @@ void FAccumulationDOFModule::StartupModule()
 		}
 
 		const TSharedPtr<const FMovieGraphRenderCameraSource> CameraSource = InContext.LayerData.RenderPassNode.IsValid()
-			? InContext.LayerData.RenderPassNode->GetOrCreateRenderCameraSource(InContext.Renderer->GetOwningGraph())
+			? InContext.LayerData.RenderPassNode->GetRenderCameraSource()
 			: nullptr;
 
 		const UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = InContext.Renderer->GetCameraInfo(InContext.LayerData.CameraIndex, CameraSource.Get());
