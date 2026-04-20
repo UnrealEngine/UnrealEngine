@@ -75,10 +75,6 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "!bExcludeSelectedGrassTypes"))
 	bool bOutputDataForEachSelectedGrassType = false;
 
-	/** Skip CPU readback of emitted textures during initialization of the texture datas. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	bool bSkipReadbackToCPU = false;
-
 	/** Generate a landscape height texture. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	bool bGenerateHeightMap = false;
@@ -93,6 +89,12 @@ public:
 	/** Use the Landscape Grass Type asset's names, rather than the grass names to sample the grass maps. Mostly there for deprecation purposes : it used to be that these were the only way to address grass maps, but that is not the case anymore : the grass input's name in the Landscape Grass Output material expression is what drives the grass maps, so they should be used from now on (for example, the material can now use the same Landscape Grass Type asset for 2 different grass maps, so addressing them by asset name is not sufficient to differentiate them). */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay)
 	bool bTagDataWithLandscapeGrassTypeAssetNames = false;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecatedMessage = "bSkipReadbackToCPU has been removed. CPU readback is now always deferred."))
+	bool bSkipReadbackToCPU = false;
 };
 
 struct FPCGGenerateLandscapeTexturesContext : public FPCGContext

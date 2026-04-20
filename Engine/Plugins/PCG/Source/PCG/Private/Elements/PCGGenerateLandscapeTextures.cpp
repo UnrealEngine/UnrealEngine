@@ -1155,7 +1155,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 	if (Context->OutputTextureData->HeightMapHandle)
 	{
 		check(Context->HeightTextureData);
-		bAllTexturesInitialized &= Context->HeightTextureData->Initialize(Context->OutputTextureData->HeightMapHandle, /*TextureIndex=*/0, Context->OutputTextureTransform, Settings->bSkipReadbackToCPU);
+		bAllTexturesInitialized &= Context->HeightTextureData->Initialize(Context->OutputTextureData->HeightMapHandle, /*TextureIndex=*/0, Context->OutputTextureTransform);
 	}
 
 	if (Context->OutputTextureData->GrassMapHandle)
@@ -1183,8 +1183,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 					bAllTexturesInitialized &= TextureData->Initialize(
 						Context->OutputTextureData->GrassMapHandle,
 						/*TextureIndex=*/DataIndex,
-						Context->OutputTextureTransform,
-						Settings->bSkipReadbackToCPU);
+						Context->OutputTextureTransform);
 				}
 				else
 				{
@@ -1197,8 +1196,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 					bAllTexturesInitialized &= TextureData->Initialize(
 						Context->BlackTexture,
 						/*TextureIndex=*/0,
-						Context->OutputTextureTransform,
-						Settings->bSkipReadbackToCPU);
+						Context->OutputTextureTransform);
 				}
 			}
 		}
@@ -1206,8 +1204,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 
 	if (!bAllTexturesInitialized)
 	{
-		// Initialization not complete. Could be waiting on async texture processing or for GPU readback. Sleep until next frame.
-		// TODO: Ideally we do lazy readback on texture data in the future so we don't have to read it back to CPU unless it's needed.
+		// Initialization not complete. Could be waiting on async texture processing. Sleep until next frame.
 		Context->bIsPaused = true;
 		FPCGModule::GetPCGModuleChecked().ExecuteNextTick([ContextHandle = Context->GetOrCreateHandle()]()
 		{
@@ -1220,16 +1217,6 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 
 		return false;
 	}
-
-#if WITH_EDITOR
-	if ((Context->HeightTextureData || Context->GrassMapTextureArrayData || !Context->GrassMapTextureDatas.IsEmpty()) && !Settings->bSkipReadbackToCPU)
-	{
-		if (!Settings->bSkipReadbackToCPU && Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
-		{
-			Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
-		}
-	}
-#endif // WITH_EDITOR
 
 	// 5. Emit texture data objects.
 	if (Context->HeightTextureData)

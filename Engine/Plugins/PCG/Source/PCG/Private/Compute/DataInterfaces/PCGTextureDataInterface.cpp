@@ -616,7 +616,7 @@ void FPCGTextureDataProviderProxy::ExportTextureUAVs(const TArray<TRefCountPtr<I
 
 				UPCGTextureData* ExportedData = NewObject<UPCGTextureData>();
 				ExportedData->TexelSize = TexelSize.GetMin();
-				ExportedData->Initialize(ExportedTextures[TextureDataIndex], TextureInfo.SliceIndex, TextureTransform, /*bInSkipReadbackToCPU=*/true);
+				ExportedData->Initialize(ExportedTextures[TextureDataIndex], TextureInfo.SliceIndex, TextureTransform);
 
 				// @todo_pcg: Binding is doing a lot of work. Could store a context handle in the data provider instead?
 				Binding->ReceiveDataFromGPU_GameThread(ExportedData, DataProvider->GetProducerSettings(), ExportMode, OutputPinLabel, OutputPinLabelAlias, PinDesc->GetDataDescriptions()[TextureDataIndex]);
