@@ -119,6 +119,13 @@ struct FTmvMediaTranscodeJobSettings
 	UPROPERTY(EditAnywhere, Category = "Input Sequence", meta = (EditCondition = "InputSource ==  ETmvMediaTranscodeInputSource::MediaSource", EditConditionHides))
 	TSoftObjectPtr<UMediaSource> InputMediaSource;
 
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", AdvancedDisplay, meta = (InlineEditConditionToggle))
+	bool bEnableStartTimecodeOverride = false;
+
+	/** Specify a start time code for the input sequence. This will override the start time code from the input media. */
+	UPROPERTY(EditAnywhere, Category = "Input Sequence", AdvancedDisplay, meta = (EditCondition = "bEnableStartTimecodeOverride"))
+	FTimecode StartTimecodeOverride;
+
 	/** Select the output format. */
 	UPROPERTY(EditAnywhere, Category = "Output Sequence", meta = (SegmentedDisplay))
 	ETmvMediaTranscodeOutputFormat OutputFormat = ETmvMediaTranscodeOutputFormat::FileSequence;
@@ -148,18 +155,6 @@ struct FTmvMediaTranscodeJobSettings
 	 */
 	UPROPERTY(EditAnywhere, Category = "Output Sequence", meta = (EditCondition = "bMakeOutputAsset", EditConditionHides, ContentDir))
 	FDirectoryPath OutputAssetDirectory;
-
-	/** todo - Enable specification of the transcoding range. */
-	//UPROPERTY(EditAnywhere, Category = "Output Sequence")
-	//bool bSpecifyTimeRange = false;
-	
-	/** todo - Specify the start time (at the source frame rate) for the encoding job. */
-	//UPROPERTY(EditAnywhere, Category = "Output Sequence", meta = (EditCondition = "bSpecifyTimeRange", EditConditionHides))
-	//FTimecode StartTime;
-
-	/** todo - Specify the end time (at the source frame rate) for the encoding job. */
-	//UPROPERTY(EditAnywhere, Category = "Output Sequence", meta = (EditCondition = "bSpecifyTimeRange", EditConditionHides))
-	//FTimecode EndFrame;
 
 	/**
 	 * If checked, mip maps will be generated and encoded in the final destination.

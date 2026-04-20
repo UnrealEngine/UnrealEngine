@@ -32,10 +32,15 @@ public:
 	virtual ETmvMediaContainerResult SeekToSample(int32 InTrackIndex, uint32 InSampleNumber) override;
 	virtual void Close() override;
 	virtual FString GetLastError() const override;
+	virtual TOptional<FString> GetStartTimecode() const override;
+	virtual TOptional<FString> GetStartTimecodeRate() const override;
 
 private:
 	/** Parse the box tree from loaded root boxes and build tracks. */
 	ETmvMediaContainerResult ParseContainer();
+
+	/** Extract start timecode from tmcd tracks or udta metadata. */
+	void ParseStartTimecode(const TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>& InMoovTree);
 
 	/** Populate an FTmvMediaDemuxerSample from the current iterator position. Optionally reads sample data. */
 	ETmvMediaContainerResult PopulateSampleFromIterator(
@@ -62,6 +67,12 @@ private:
 
 	/** Movie duration from mvhd. */
 	MP4Utilities::FFractionalTime MovieDuration;
+
+	/** Parsed start timecode string (e.g., "01:00:00:00"), if available. */
+	TOptional<FString> StartTimecodeString;
+
+	/** Parsed start timecode frame rate string (e.g., "30000/1001"), if available. */
+	TOptional<FString> StartTimecodeRateString;
 
 	/** Last error message. */
 	FString LastError;

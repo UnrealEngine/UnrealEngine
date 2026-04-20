@@ -149,6 +149,11 @@ FVariant FImgMediaPlayer::GetMediaInfo(FName InfoName) const
 			Variant = TileNum;
 		}
 	}
+	// Delegate remaining queries to the reader (e.g., container metadata like timecode).
+	else if (Loader.IsValid() && Loader->IsReaderValid())
+	{
+		Variant = Loader->GetReader()->GetMediaInfo(InfoName);
+	}
 
 	return Variant;
 }

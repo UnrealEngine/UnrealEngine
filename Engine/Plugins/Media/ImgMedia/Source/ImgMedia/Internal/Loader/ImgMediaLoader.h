@@ -191,6 +191,15 @@ public:
 	void GetPendingTimeRanges(TRangeSet<FTimespan>& OutRangeSet) const;
 
 	/**
+	* Returns true if the reader is valid.
+	* Used to validate if it is safe to call GetReader().
+	*/
+	bool IsReaderValid() const
+	{
+		return Reader.IsValid();
+	}
+
+	/**
 	 * Get the image reader object used by this loader.
 	 *
 	 * @return The image reader.
