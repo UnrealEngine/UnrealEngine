@@ -355,13 +355,15 @@ struct FSimulationSpaceMotion
 // InMass                    - particle mass (used with movement type to compute InvMass)
 // InGravityMultiplier       - scales solver gravity for this particle
 // InRadius                  - collision radius
+// bInCollideWithColliders   - false disables collider contacts for this particle
 //======================================================================================================================
 UE_API void UpdateParticle(
 	FSimulationState&                  State,
 	int32                              Index,
 	float                              InMass,
 	float                              InGravityMultiplier,
-	float                              InRadius);
+	float                              InRadius,
+	bool                               bInCollideWithColliders);
 
 //======================================================================================================================
 // Updates a single particle's target position and properties for the current frame. Should be
@@ -535,15 +537,17 @@ inline void UpdateParticle(
 	const int32       Index,
 	const float       InMass,
 	const float       InGravityMultiplier,
-	const float       InRadius)
+	const float       InRadius,
+	const bool        bInCollideWithColliders)
 {
-	check(State.ParticleInfos.IsValidIndex(Index) && State.Particles.IsValidIndex(Index) && 
+	check(State.ParticleInfos.IsValidIndex(Index) && State.Particles.IsValidIndex(Index) &&
 		State.ParticleColliders.IsValidIndex(Index));
 	FParticleInfo& Info = State.ParticleInfos[Index];
 	Info.GravityMultiplier = InGravityMultiplier;
 	State.Particles[Index].InvMass = (Info.MovementType == ERigParticleSimulationMovementType::Simulated) ?
 		1.0f / FMath::Max(InMass, KINDA_SMALL_NUMBER) : 0.0f;
 	State.ParticleColliders[Index].Radius = InRadius;
+	State.ParticleColliders[Index].bCollideWithColliders = bInCollideWithColliders;
 }
 
 }
