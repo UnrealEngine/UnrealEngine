@@ -14,9 +14,11 @@
 #include "LiveLinkHubLog.h"
 #include "LiveLinkHub/ILiveLinkRecordingSession.h"
 #include "LiveLinkHub/LiveLinkHubSessionExtraData.h"
+#include "LiveLinkHubModule.h"
 #include "LiveLinkSourceSettings.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Recording/LiveLinkHubRecordingController.h"
+#include "Recording/LiveLinkHubRecordingMountManager.h"
 #include "Settings/LiveLinkHubSettings.h"
 
 #define LOCTEXT_NAMESPACE "LiveLinkHub.SessionManager"
@@ -221,6 +223,22 @@ public:
 
 		LiveLinkHubSessionData->ProcessId = FPlatformProcess::GetCurrentProcessId();
 
+		// Save recording mount point state
+		if (FLiveLinkHubRecordingMountManager* MountManager = LiveLinkHubModule.GetRecordingMountManager())
+		{
+			LiveLinkHubSessionData->bUseCustomRecordingDirectory = MountManager->IsCustomDirectoryMounted();
+			if (MountManager->IsCustomDirectoryMounted())
+			{
+				LiveLinkHubSessionData->CustomRecordingDirectory = MountManager->GetMountedDirectory();
+				LiveLinkHubSessionData->CustomRecordingMountPoint = MountManager->GetMountPoint();
+			}
+			else
+			{
+				LiveLinkHubSessionData->CustomRecordingDirectory.Empty();
+				LiveLinkHubSessionData->CustomRecordingMountPoint.Empty();
+			}
+		}
+
 		if (SavePath.IsEmpty())
 		{
 			// This means we're saving the current session.
@@ -357,6 +375,30 @@ public:
 			ULiveLinkHubSessionExtraData* ExtraData = SessionData->GetExtraData(ExtraDataClass);
 			// Might be null.
 			Handler->OnExtraDataSessionLoaded(ExtraData);
+		}
+
+		// Restore recording mount point
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+		{
+			if (SessionData->bUseCustomRecordingDirectory && !SessionData->CustomRecordingDirectory.IsEmpty())
+			{
+				FString OutMountPoint;
+				FText ErrorText;
+				if (!MountManager->MountCustomDirectory(SessionData->CustomRecordingDirectory, OutMountPoint, ErrorText))
+				{
+					UE_LOGF(LogLiveLinkHub, Warning, "Failed to restore custom recording directory '%ls': %ls",
+						*SessionData->CustomRecordingDirectory, *ErrorText.ToString());
+					// Clear the flag so we fall back to default directory
+					SessionData->bUseCustomRecordingDirectory = false;
+				}
+			}
+			else
+			{
+				// Ensure any existing mount point is cleaned up
+				FText ErrorText;
+				MountManager->UnmountCustomDirectory(ErrorText);
+			}
 		}
 
 		OnActiveSessionChangedDelegate.Broadcast(CurrentSessionPtr.ToSharedRef());
@@ -557,6 +599,14 @@ private:
 	/** Clear the hub data contained in the current session, resetting the hub to its default state. */
 	void ClearSession(bool bWaitForSourceRemoval = false)
 	{
+		// Unmount any custom recording directory
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+		{
+			FText ErrorText;
+			MountManager->UnmountCustomDirectory(ErrorText);
+		}
+
 		FLiveLinkHubClient* LiveLinkHubClient = static_cast<FLiveLinkHubClient*>(&IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName));
 		check(LiveLinkHubClient);
 		

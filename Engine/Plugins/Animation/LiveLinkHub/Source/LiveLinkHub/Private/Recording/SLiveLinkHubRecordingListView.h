@@ -7,18 +7,26 @@
 #include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
 #include "Delegates/DelegateCombinations.h"
+#include "DesktopPlatformModule.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IContentBrowserSingleton.h"
+#include "IDesktopPlatform.h"
 #include "Implementations/LiveLinkUAssetRecording.h"
+#include "LiveLinkHubLog.h"
 #include "LiveLinkHubModule.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "ObjectTools.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
+#include "Recording/LiveLinkHubRecordingController.h"
+#include "Recording/LiveLinkHubRecordingMountManager.h"
 #include "Recording/LiveLinkRecording.h"
+#include "Session/LiveLinkHubSessionManager.h"
+#include "Session/LiveLinkHubSessionData.h"
 #include "UObject/SavePackage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
@@ -64,19 +72,52 @@ public:
 	void Construct(const FArguments& InArgs)
 	{
 		OnImportRecordingDelegate = InArgs._OnImportRecording;
-		
+
 		ChildSlot
 		[
-			SNew(SWidgetSwitcher)
-			.WidgetIndex_Lambda([this]() { return GetRecordingPickerVisibility() == EVisibility::Visible ? 0 : 1; })
-			+ SWidgetSwitcher::Slot()
-			.VAlign(VAlign_Fill)
+			SNew(SVerticalBox)
+			// Top toolbar with folder picker button
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4.0f, 4.0f)
 			[
-				SAssignNew(BoxWidget, SBox)
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
 				[
-					CreateRecordingPicker()
+					SNew(SButton)
+					.Text(LOCTEXT("ChooseRecordingFolderButton", "Choose Recording Folder..."))
+					.ToolTipText(LOCTEXT("ChooseRecordingFolderTooltip", "Select a custom folder for saving recordings"))
+					.OnClicked(this, &SLiveLinkHubRecordingListView::OnChooseRecordingFolder)
+					.IsEnabled(this, &SLiveLinkHubRecordingListView::CanChangeMountPoint)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+					.Text(LOCTEXT("ResetRecordingFolderButton", "Reset to Default"))
+					.ToolTipText(LOCTEXT("ResetRecordingFolderTooltip", "Reset to the default project content folder"))
+					.OnClicked(this, &SLiveLinkHubRecordingListView::OnResetRecordingFolder)
+					.IsEnabled(this, &SLiveLinkHubRecordingListView::CanResetMountPoint)
 				]
 			]
+			// Main content area with switcher
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SNew(SWidgetSwitcher)
+				.WidgetIndex_Lambda([this]() { return GetRecordingPickerVisibility() == EVisibility::Visible ? 0 : 1; })
+				+ SWidgetSwitcher::Slot()
+				.VAlign(VAlign_Fill)
+				[
+					SAssignNew(BoxWidget, SBox)
+					[
+						CreateRecordingPicker()
+					]
+				]
 			+ SWidgetSwitcher::Slot()
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Center)
@@ -101,11 +142,7 @@ public:
 					[
 						SNew(SButton)
 						.Text(LOCTEXT("RecordingsFolderButton", "Open Recordings Folder"))
-						.OnClicked_Lambda([]()
-						{
-							FPlatformProcess::ExploreFolder(*FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir()));
-							return FReply::Handled();
-						})
+						.OnClicked(this, &SLiveLinkHubRecordingListView::OnOpenRecordingsFolder)
 					]
 					+ SHorizontalBox::Slot()
 					.Padding(FMargin(4.0, 2.0))
@@ -113,13 +150,33 @@ public:
 					[
 						SNew(SButton)
 						.Text(LOCTEXT("RefreshRecordingsButton", "Refresh Recordings"))
-						.OnClicked_Lambda([]()
-						{
-							const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-							AssetRegistryModule.Get().ScanPathsSynchronous({ TEXT("/Game") }, true);
-							return FReply::Handled();
-						})
+						.OnClicked(this, &SLiveLinkHubRecordingListView::OnRefreshRecordings)
 					]
+				]
+			]
+		]
+		// Bottom status bar showing current recording path
+		+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4.0f, 2.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("RecordingPathLabel", "Recording Path: "))
+					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(this, &SLiveLinkHubRecordingListView::GetCurrentRecordingPath)
+					.Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				]
 			]
 		];
@@ -140,7 +197,12 @@ private:
 			&& (InAssetData.AssetClassPath == ULiveLinkUAssetRecording::StaticClass()->GetClassPathName()
 				|| InAssetData.AssetClassPath == ULiveLinkRecording::StaticClass()->GetClassPathName()))
 		{
-			bAssetsAvailableCached = true;
+			// Only update cache if the asset is in the current mount point
+			if (!ShouldFilterAsset(InAssetData))
+			{
+				bAssetsAvailableCached = true;
+				RefreshAssetViewDelegate.ExecuteIfBound(true);
+			}
 		}
 	}
 
@@ -151,7 +213,6 @@ private:
 			&& (InAssetData.AssetClassPath == ULiveLinkUAssetRecording::StaticClass()->GetClassPathName()
 				|| InAssetData.AssetClassPath == ULiveLinkRecording::StaticClass()->GetClassPathName()))
 		{
-			// Let the cache recalculate.
 			bAssetsAvailableCached.Reset();
 		}
 	}
@@ -167,9 +228,20 @@ private:
 			FARFilter Filter = MakeAssetFilter();
 			AssetRegistryModule.Get().GetAssets(MoveTemp(Filter), AssetDataArray);
 
-			bAssetsAvailableCached = AssetDataArray.Num() > 0;
+			// Filter to only count assets in the current mount point
+			const FString MountPoint = GetRecordingMountPoint();
+			int32 ValidAssetCount = 0;
+			for (const FAssetData& AssetData : AssetDataArray)
+			{
+				if (AssetData.PackageName.ToString().StartsWith(MountPoint))
+				{
+					ValidAssetCount++;
+				}
+			}
+
+			bAssetsAvailableCached = ValidAssetCount > 0;
 		}
-		
+
 		return bAssetsAvailableCached.GetValue() ? EVisibility::Visible : EVisibility::Hidden;
 	}
 
@@ -278,6 +350,7 @@ private:
 			AssetPickerConfig.Filter = MakeAssetFilter();
 			AssetPickerConfig.OnAssetDoubleClicked = FOnAssetSelected::CreateRaw(this, &SLiveLinkHubRecordingListView::OnImportRecording);
 			AssetPickerConfig.OnGetAssetContextMenu = FOnGetAssetContextMenu::CreateRaw(this, &SLiveLinkHubRecordingListView::GetAssetContextMenu);
+			AssetPickerConfig.OnShouldFilterAsset = FOnShouldFilterAsset::CreateRaw(this, &SLiveLinkHubRecordingListView::ShouldFilterAsset);
 			AssetPickerConfig.RefreshAssetViewDelegates.Add(&RefreshAssetViewDelegate);
 
 			if (AssetData.IsSet())
@@ -311,6 +384,14 @@ private:
 		// There shouldn't be recordings that exist in memory but not on disk. Necessary to properly register deleted assets.
 		Filter.bIncludeOnlyOnDiskAssets = true;
 		return Filter;
+	}
+
+	/** Filter out assets not in the current mount point. */
+	bool ShouldFilterAsset(const FAssetData& AssetData) const
+	{
+		const FString MountPoint = GetRecordingMountPoint();
+		const FString PackagePath = AssetData.PackageName.ToString();
+		return !PackagePath.StartsWith(MountPoint);
 	}
 
 	TSharedPtr<SWidget> GetAssetContextMenu(const TArray<FAssetData>& SelectedAssets)
@@ -527,10 +608,10 @@ private:
 			LOCTEXT("RefreshRecordingsTooltip", "Rescan the directory list."),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Refresh"),
 			FUIAction(
-				FExecuteAction::CreateLambda([] ()
+				FExecuteAction::CreateLambda([this] ()
 				{
 					const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-					AssetRegistryModule.Get().ScanPathsSynchronous({ TEXT("/Game") }, true);
+					AssetRegistryModule.Get().ScanPathsSynchronous({ GetRecordingMountPoint() }, true);
 				}))
 			);
 		}
@@ -544,7 +625,205 @@ private:
 	{
 		return LOCTEXT("NoRecordings_Warning", "No recordings found. Press Record to create a new recording.");
 	}
-	
+
+	/** Get the current recording mount point (custom or default /Game) */
+	FString GetRecordingMountPoint() const
+	{
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = HubModule.GetSessionManager())
+		{
+			if (TSharedPtr<ILiveLinkHubSession> Session = SessionManager->GetCurrentSession())
+			{
+				if (ULiveLinkHubSessionData* SessionData = Cast<ULiveLinkHubSessionData>(Session->GetSessionData()))
+				{
+					if (SessionData->bUseCustomRecordingDirectory && !SessionData->CustomRecordingMountPoint.IsEmpty())
+					{
+						return SessionData->CustomRecordingMountPoint;
+					}
+				}
+			}
+		}
+		return TEXT("/Game");
+	}
+
+	/** Get the current recording directory as text for display */
+	FText GetCurrentRecordingPath() const
+	{
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+		{
+			if (MountManager->IsCustomDirectoryMounted())
+			{
+				return FText::FromString(MountManager->GetMountedDirectory());
+			}
+		}
+
+		// Default: project content directory
+		return FText::FromString(FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir()));
+	}
+
+	/** Check if a custom folder is currently active */
+	bool IsCustomFolderActive() const
+	{
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+		{
+			return MountManager->IsCustomDirectoryMounted();
+		}
+		return false;
+	}
+
+	/** Check if the mount point can be changed (not during playback or recording) */
+	bool CanChangeMountPoint() const
+	{
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (TSharedPtr<FLiveLinkHubPlaybackController> PlaybackController = HubModule.GetPlaybackController())
+		{
+			if (PlaybackController->IsInPlayback())
+			{
+				return false;
+			}
+		}
+		if (TSharedPtr<FLiveLinkHubRecordingController> RecordingController = HubModule.GetRecordingController())
+		{
+			if (RecordingController->IsRecording())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Check if the mount point can be reset (custom folder active and not during playback or recording) */
+	bool CanResetMountPoint() const
+	{
+		return IsCustomFolderActive() && CanChangeMountPoint();
+	}
+
+	/** Choose a custom recording folder */
+	FReply OnChooseRecordingFolder()
+	{
+		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
+		if (!DesktopPlatform)
+		{
+			return FReply::Handled();
+		}
+
+		FString SelectedFolder;
+		const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
+		if (DesktopPlatform->OpenDirectoryDialog(ParentWindowHandle, TEXT("Choose Recording Folder"), FPaths::ProjectContentDir(), SelectedFolder))
+		{
+			const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+			if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+			{
+				FString OutMountPoint;
+				FText ErrorText;
+				if (MountManager->MountCustomDirectory(SelectedFolder, OutMountPoint, ErrorText))
+				{
+					// Update session data
+					if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = HubModule.GetSessionManager())
+					{
+						if (TSharedPtr<ILiveLinkHubSession> Session = SessionManager->GetCurrentSession())
+						{
+							if (ULiveLinkHubSessionData* SessionData = Cast<ULiveLinkHubSessionData>(Session->GetSessionData()))
+							{
+								SessionData->bUseCustomRecordingDirectory = true;
+								SessionData->CustomRecordingDirectory = SelectedFolder;
+								SessionData->CustomRecordingMountPoint = OutMountPoint;
+							}
+						}
+					}
+
+					// Scan the new mount point for existing recordings
+					IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+					AssetRegistry.ScanPathsSynchronous({ OutMountPoint }, true);
+
+					// Trigger asset refresh
+					RefreshAssetViewDelegate.ExecuteIfBound(true);
+
+					// Clear the assets cache to force re-evaluation
+					bAssetsAvailableCached.Reset();
+				}
+				else
+				{
+					UE_LOGF(LogLiveLinkHub, Warning, "Failed to mount custom recording directory: %ls", *ErrorText.ToString());
+				}
+			}
+		}
+
+		return FReply::Handled();
+	}
+
+	/** Reset to default recording folder */
+	FReply OnResetRecordingFolder()
+	{
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+		{
+			FText ErrorText;
+			if (MountManager->UnmountCustomDirectory(ErrorText))
+			{
+				// Update session data
+				if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = HubModule.GetSessionManager())
+				{
+					if (TSharedPtr<ILiveLinkHubSession> Session = SessionManager->GetCurrentSession())
+					{
+						if (ULiveLinkHubSessionData* SessionData = Cast<ULiveLinkHubSessionData>(Session->GetSessionData()))
+						{
+							SessionData->bUseCustomRecordingDirectory = false;
+							SessionData->CustomRecordingDirectory.Empty();
+							SessionData->CustomRecordingMountPoint.Empty();
+						}
+					}
+				}
+
+				// Scan the default /Game mount point for existing recordings
+				IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+				AssetRegistry.ScanPathsSynchronous({ TEXT("/Game") }, true);
+
+				// Trigger asset refresh
+				RefreshAssetViewDelegate.ExecuteIfBound(true);
+
+				// Clear the assets cache to force re-evaluation
+				bAssetsAvailableCached.Reset();
+			}
+			else
+			{
+				UE_LOGF(LogLiveLinkHub, Warning, "Failed to unmount custom recording directory: %ls", *ErrorText.ToString());
+			}
+		}
+
+		return FReply::Handled();
+	}
+
+	/** Open the current recordings folder in explorer */
+	FReply OnOpenRecordingsFolder()
+	{
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (FLiveLinkHubRecordingMountManager* MountManager = HubModule.GetRecordingMountManager())
+		{
+			if (MountManager->IsCustomDirectoryMounted())
+			{
+				FPlatformProcess::ExploreFolder(*MountManager->GetMountedDirectory());
+				return FReply::Handled();
+			}
+		}
+
+		// Default: open project content directory
+		FPlatformProcess::ExploreFolder(*FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir()));
+		return FReply::Handled();
+	}
+
+	/** Refresh recordings by rescanning the current mount point */
+	FReply OnRefreshRecordings()
+	{
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		AssetRegistryModule.Get().ScanPathsSynchronous({ GetRecordingMountPoint() }, true);
+		RefreshAssetViewDelegate.ExecuteIfBound(true);
+		bAssetsAvailableCached.Reset();
+		return FReply::Handled();
+	}
+
 private:
 	/** Delegate used for noticing the hub that a recording was selected for playback. */
 	FOnImportRecording OnImportRecordingDelegate;

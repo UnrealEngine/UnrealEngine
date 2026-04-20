@@ -11,6 +11,7 @@ class FLiveLinkHubPlaybackController;
 class FLiveLinkHubProvider;
 class FLiveLinkHubRecordingController;
 class FLiveLinkHubRecordingListController;
+class FLiveLinkHubRecordingMountManager;
 class FLiveLinkHubSubjectController;
 class FUICommandList;
 class ILiveLinkHubSessionManager;
@@ -37,6 +38,8 @@ public:
 	TSharedPtr<FLiveLinkHubSubjectController> GetSubjectController() const;
 	/** Get the subject controller. */
     TSharedPtr<ILiveLinkHubSessionManager> GetSessionManager() const;
+	/** Get the recording mount manager. */
+	FLiveLinkHubRecordingMountManager* GetRecordingMountManager() const;
 
 private:
 	/** LiveLinkHub object responsible for initializing the different controllers. */
@@ -44,6 +47,9 @@ private:
 
 	/** Utility object used to tick LiveLink outside of the game thread. */
 	FLiveLinkHubTicker Ticker;
+
+	/** Manages custom mount points for recording directories. */
+	TUniquePtr<FLiveLinkHubRecordingMountManager> RecordingMountManager;
 
 	/** Config-driven. True in LiveLink Hub standalone application, false in UE. */
 	bool bUseSubjectSettingsDetailsCustomization = false;

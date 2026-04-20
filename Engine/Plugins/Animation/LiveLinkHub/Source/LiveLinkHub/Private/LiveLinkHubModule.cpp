@@ -15,6 +15,7 @@
 #include "PropertyEditorModule.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkHubRecordingController.h"
+#include "Recording/LiveLinkHubRecordingMountManager.h"
 #include "Settings/LiveLinkHubSettings.h"
 #include "Settings/LiveLinkHubClientTextFilterCustomization.h"
 #include "Settings/LiveLinkHubSettingsCustomization.h"
@@ -49,6 +50,8 @@ void FLiveLinkHubModule::StartupModule()
 		LiveLinkHub = MakeShared<FLiveLinkHub>();
 		LiveLinkHub->Initialize(Ticker);
 		LiveLinkHub->OnFrameReceived().BindRaw(&Ticker, &FLiveLinkHubTicker::TriggerUpdate);
+
+		RecordingMountManager = MakeUnique<FLiveLinkHubRecordingMountManager>();
 	}
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
@@ -92,6 +95,7 @@ void FLiveLinkHubModule::ShutdownModule()
 		Ticker.Stop();
 		Ticker.Exit();
 
+		RecordingMountManager.Reset();
 		LiveLinkHub.Reset();
 	}
 }
@@ -129,6 +133,11 @@ TSharedPtr<FLiveLinkHubSubjectController> FLiveLinkHubModule::GetSubjectControll
 TSharedPtr<ILiveLinkHubSessionManager> FLiveLinkHubModule::GetSessionManager() const
 {
 	return LiveLinkHub ? LiveLinkHub->SessionManager : nullptr;
+}
+
+FLiveLinkHubRecordingMountManager* FLiveLinkHubModule::GetRecordingMountManager() const
+{
+	return RecordingMountManager.Get();
 }
 
 IMPLEMENT_MODULE(FLiveLinkHubModule, LiveLinkHub);

@@ -50,6 +50,18 @@ public:
 	UPROPERTY()
 	int32 RecordingTakeNumber;
 
+	/** Whether to use a custom recording directory instead of the default project content folder */
+	UPROPERTY()
+	bool bUseCustomRecordingDirectory = false;
+
+	/** Custom recording directory absolute path (only used if bUseCustomRecordingDirectory is true) */
+	UPROPERTY()
+	FString CustomRecordingDirectory;
+
+	/** Mount point for custom recording directory (e.g., /Game/LiveLinkRecordings_eeaf31) */
+	UPROPERTY()
+	FString CustomRecordingMountPoint;
+
 	/** If the hub should be a hub or a spoke. Hubs can only connect to UE instances, while spokes can connect to other hubs. */
 	UPROPERTY()
 	ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::Hub;
