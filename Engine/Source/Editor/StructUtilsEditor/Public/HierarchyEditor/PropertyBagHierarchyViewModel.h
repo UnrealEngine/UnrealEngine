@@ -75,35 +75,41 @@ struct FPropertyBagPropertyMetadata_Numeric : public FPropertyBagPropertyMetadat
 {
 	GENERATED_BODY()
 	
+	static constexpr float DefaultClampMin = 0.f;
+	static constexpr float DefaultClampMax = 10.f;
+	static constexpr float DefaultUIMin = 0.f;
+	static constexpr float DefaultUIMax = 10.f;
+	static constexpr EUnit DefaultUnit = EUnit::Unspecified;
+	
 	UPROPERTY()
 	bool bUseClampMin = false;
 	
 	UPROPERTY(EditAnywhere, Category="Numeric", meta=(EditCondition="bUseClampMin"))
-	float ClampMin = 0.f;
+	float ClampMin = DefaultClampMin;
 
 	UPROPERTY()
 	bool bUseClampMax = false;
 	
 	UPROPERTY(EditAnywhere, Category="Numeric", meta=(EditCondition="bUseClampMax"))
-	float ClampMax = 10.f;
+	float ClampMax = DefaultClampMax;
 	
 	UPROPERTY()
 	bool bUseUIMin = false;
 	
 	UPROPERTY(EditAnywhere, Category="Numeric", meta=(EditCondition="bUseUIMin"))
-	float UIMin = 0.f;
+	float UIMin = DefaultUIMin;
 	
 	UPROPERTY()
 	bool bUseUIMax = false;
 	
 	UPROPERTY(EditAnywhere, Category="Numeric", meta=(EditCondition="bUseUIMax"))
-	float UIMax = 10.f;
+	float UIMax = DefaultUIMax;
 	
 	UPROPERTY()
 	bool bUseUnit = false;
 	
 	UPROPERTY(EditAnywhere, Category="Numeric", meta=(EditCondition="bUseUnit"))
-	EUnit Unit = EUnit::Unspecified;
+	EUnit Unit = DefaultUnit;
 	
 	virtual void PostEditChange(const FPropertyChangedEvent& PropertyChangedEvent, TSharedPtr<FPropertyBagHierarchyPropertyViewModel> PropertyViewModel) override;
 };

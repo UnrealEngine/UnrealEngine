@@ -94,159 +94,112 @@ void FPropertyBagPropertyMetadata_Numeric::PostEditChange(const FPropertyChanged
 			return;
 		}
 		
-		if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FPropertyBagPropertyMetadata_Numeric, bUseClampMin))
+		// Struct used for the transaction session name for different property type.
+		struct SessionName
 		{
-			UE::StructUtils::ApplyChangesToSinglePropertyDesc(
-				LOCTEXT("ChangedUseClampMin", "Changed Use Clamp Min"),
-				*PropertyDesc,
-				ViewModel->GetPropertyBagHandle(),
-				[bUseClampMin = bUseClampMin, ClampMin = ClampMin](FPropertyBagPropertyDesc& Desc)
-					{
-						if (bUseClampMin)
-						{
-							Desc.SetMetaData(UE::StructUtils::Metadata::Specifiers::ClampMinName, FString::SanitizeFloat(ClampMin));
-						}
-						else
-						{
-							Desc.RemoveMetadata(UE::StructUtils::Metadata::Specifiers::ClampMinName);
-						}
-					});
-		}
+			FText UsePropSessionName;
+			FText PropSessionName;
+		};
+		SessionName ClampMinSessionName{LOCTEXT("ChangedUseClampMin", "Changed Use Clamp Min"), LOCTEXT("ChangedClampMin", "Changed Clamp Min")};
+		SessionName ClampMaxSessionName{LOCTEXT("ChangedUseClampMax", "Changed Use Clamp Max"), LOCTEXT("ChangedClampMax", "Changed Clamp Max")};
+		SessionName UIMinSessionName{LOCTEXT("ChangedUseUIMin", "Changed Use UI Min"), LOCTEXT("ChangedUIMin", "Changed UI Min")};
+		SessionName UIMaxSessionName{LOCTEXT("ChangedUseUIMax", "Changed Use UI Max"), LOCTEXT("ChangedUIMax", "Changed UI Max")};
+		SessionName UnitSessionName{LOCTEXT("ChangedUseUnit", "Changed Use Unit"), LOCTEXT("ChangedUnit", "Changed Unit")};
 		
+		// Generic function to treat a property change event. 
+		TSharedPtr<IPropertyHandle> PropertyHandle = ViewModel->GetPropertyBagHandle();
+		auto TreatPropertyChange = [ChangeType = PropertyChangedEvent.ChangeType, &PropertyHandle, PropertyDesc, this]<typename PropType>(const SessionName& InSessionName, bool bUsePropValue, PropType (FPropertyBagPropertyMetadata_Numeric::*PropMemberPtr) , const PropType& PropDefaultValue, const FName& PropName, const auto& SanitizePropertyFunc)
+			{
+				static_assert(std::is_invocable_v<decltype(SanitizePropertyFunc), PropType>);
+				static_assert(std::is_same_v<decltype(SanitizePropertyFunc(std::declval<PropType>())), FString>);
+
+				// Case where the user toggle the UseCustomValue checkbox.
+				if (ChangeType == EPropertyChangeType::ToggleEditable)
+				{
+					// Back to default value if we are not using a custom value.
+					if (!bUsePropValue)
+					{
+						this->*PropMemberPtr = PropDefaultValue;
+					}
+					UE::StructUtils::ApplyChangesToSinglePropertyDesc(
+						InSessionName.UsePropSessionName,
+						*PropertyDesc,
+						PropertyHandle,
+						[&SanitizePropertyFunc, bUsePropValue, PropValue = this->*PropMemberPtr, PropName](FPropertyBagPropertyDesc& Desc)
+							{
+								if (bUsePropValue)
+								{
+									Desc.SetMetaData(PropName, SanitizePropertyFunc(PropValue));
+								}
+								else
+								{
+									Desc.RemoveMetadata(PropName);
+								}
+							});
+				}
+				else // Modified the value per se.
+				{
+					UE::StructUtils::ApplyChangesToSinglePropertyDesc(
+						InSessionName.PropSessionName,
+						*PropertyDesc,
+						PropertyHandle,
+						[&SanitizePropertyFunc, PropValue = this->*PropMemberPtr, PropName](FPropertyBagPropertyDesc& Desc)
+							{
+								Desc.SetMetaData(PropName, SanitizePropertyFunc(PropValue));
+							});
+				}
+			};
+
+		auto SanitizeFloatFunc = [](float InFloat) -> FString {return FString::SanitizeFloat(InFloat);};
+		auto SanitizeUnitFunc = [](EUnit InUnit) -> FString {return FUnitConversion::GetUnitDisplayString(InUnit);};
 		if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FPropertyBagPropertyMetadata_Numeric, ClampMin))
 		{
-			UE::StructUtils::ApplyChangesToSinglePropertyDesc(
-				LOCTEXT("ChangedClampMin", "Changed Clamp Min"),
-				*PropertyDesc,
-				ViewModel->GetPropertyBagHandle(),
-				[ClampMin = ClampMin](FPropertyBagPropertyDesc& Desc)
-					{
-						Desc.SetMetaData(UE::StructUtils::Metadata::Specifiers::ClampMinName, FString::SanitizeFloat(ClampMin));
-					});
+			TreatPropertyChange(ClampMinSessionName, 
+				bUseClampMin, 
+				&FPropertyBagPropertyMetadata_Numeric::ClampMin, 
+				DefaultClampMin,
+				UE::StructUtils::Metadata::Specifiers::ClampMinName,
+				SanitizeFloatFunc);
 		}
-		
-		if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FPropertyBagPropertyMetadata_Numeric, bUseClampMax))
-		{
-			UE::StructUtils::ApplyChangesToSinglePropertyDesc(
-				LOCTEXT("ChangedUseClampMax", "Changed Use Clamp Max"),
-				*PropertyDesc,
-				ViewModel->GetPropertyBagHandle(),
-				[bUseClampMax = bUseClampMax, ClampMax = ClampMax](FPropertyBagPropertyDesc& Desc)
-					{
-						if (bUseClampMax)
-						{
-							Desc.SetMetaData(UE::StructUtils::Metadata::Specifiers::ClampMaxName, FString::SanitizeFloat(ClampMax));
-						}
-						else
-						{
-							Desc.RemoveMetadata(UE::StructUtils::Metadata::Specifiers::ClampMaxName);
-						}
-					});
-		}
-		
+
 		if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FPropertyBagPropertyMetadata_Numeric, ClampMax))
 		{
-			UE::StructUtils::ApplyChangesToSinglePropertyDesc(
-				LOCTEXT("ChangedClampMax", "Changed Clamp Max"),
-				*PropertyDesc,
-				ViewModel->GetPropertyBagHandle(),
-				[ClampMax = ClampMax](FPropertyBagPropertyDesc& Desc)
-					{
-						Desc.SetMetaData(UE::StructUtils::Metadata::Specifiers::ClampMaxName, FString::SanitizeFloat(ClampMax));
-					});
+			TreatPropertyChange(ClampMaxSessionName, 
+				bUseClampMax, 
+				&FPropertyBagPropertyMetadata_Numeric::ClampMax,
+				DefaultClampMax,
+				UE::StructUtils::Metadata::Specifiers::ClampMaxName,
+				SanitizeFloatFunc);
 		}
-		
-		if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FPropertyBagPropertyMetadata_Numeric, bUseUIMin))
-		{
-			UE::StructUtils::ApplyChangesToSinglePropertyDesc(
-				LOCTEXT("ChangedUseUIMin", "Changed Use UI Min"),
-				*PropertyDesc,
-				ViewModel->GetPropertyBagHandle(),
-				[bUseUIMin = bUseUIMin, UIMin = UIMin](FPropertyBagPropertyDesc& Desc)
-					{
-						if (bUseUIMin)
-						{
-							Desc.SetMetaData(UE::StructUtils::Metadata::Specifiers::UIMinName, FString::SanitizeFloat(UIMin));
-						}
-						else
-						{
-							Desc.RemoveMetadata(UE::StructUtils::Metadata::Specifiers::UIMinName);
-						}
-					});
-		}
-		
+
 		if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FPropertyBagPropertyMetadata_Numeric, UIMin))
 		{
-			UE::StructUtils::ApplyChangesToSinglePropertyDesc(
-				LOCTEXT("ChangedUIMin", "Changed UI Min"),
-				*PropertyDesc,
-				ViewModel->GetPropertyBagHandle(),
-				[UIMin = UIMin](FPropertyBagPropertyDesc& Desc)
-					{
-						Desc.SetMetaData(UE::StructUtils::Metadata::Specifiers::UIMinName, FString::SanitizeFloat(UIMin));
-					});
+			TreatPropertyChange(UIMinSessionName, 
+				bUseUIMin, 
+				&FPropertyBagPropertyMetadata_Numeric::UIMin, 
+				DefaultUIMin,
+				UE::StructUtils::Metadata::Specifiers::UIMinName,
+				SanitizeFloatFunc);
 		}
-		
-		if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FPropertyBagPropertyMetadata_Numeric, bUseUIMax))
-		{
-			UE::StructUtils::ApplyChangesToSinglePropertyDesc(
-				LOCTEXT("ChangedUseUIMax", "Changed Use UI Max"),
-				*PropertyDesc,
-				ViewModel->GetPropertyBagHandle(),
-				[bUseUIMax = bUseUIMax, UIMax = UIMax](FPropertyBagPropertyDesc& Desc)
-					{
-						if (bUseUIMax)
-						{
-							Desc.SetMetaData(UE::StructUtils::Metadata::Specifiers::UIMaxName, FString::SanitizeFloat(UIMax));
-						}
-						else
-						{
-							Desc.RemoveMetadata(UE::StructUtils::Metadata::Specifiers::UIMaxName);
-						}
-					});
-		}
-		
+
 		if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FPropertyBagPropertyMetadata_Numeric, UIMax))
 		{
-			UE::StructUtils::ApplyChangesToSinglePropertyDesc(
-				LOCTEXT("ChangedUIMax", "Changed UI Max"),
-				*PropertyDesc,
-				ViewModel->GetPropertyBagHandle(),
-				[UIMax = UIMax](FPropertyBagPropertyDesc& Desc)
-					{
-						Desc.SetMetaData(UE::StructUtils::Metadata::Specifiers::UIMaxName, FString::SanitizeFloat(UIMax));
-					});
+			TreatPropertyChange(UIMaxSessionName, 
+				bUseUIMax, 
+				&FPropertyBagPropertyMetadata_Numeric::UIMax,
+				DefaultUIMax,
+				UE::StructUtils::Metadata::Specifiers::UIMaxName,
+				SanitizeFloatFunc);
 		}
-		
-		if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FPropertyBagPropertyMetadata_Numeric, bUseUnit))
-		{
-			UE::StructUtils::ApplyChangesToSinglePropertyDesc(
-				LOCTEXT("ChangedUseUnit", "Changed Use Unit"),
-				*PropertyDesc,
-				ViewModel->GetPropertyBagHandle(),
-				[bUseUnits = bUseUnit, Unit = Unit](FPropertyBagPropertyDesc& Desc)
-					{
-						if (bUseUnits)
-						{
-							Desc.SetMetaData(UE::StructUtils::Metadata::Specifiers::UnitsName, FUnitConversion::GetUnitDisplayString(Unit));
-						}
-						else
-						{
-							Desc.RemoveMetadata(UE::StructUtils::Metadata::Specifiers::UnitsName);
-						}
-					});
-		}
-		
+
 		if (PropertyChangedEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FPropertyBagPropertyMetadata_Numeric, Unit))
 		{
-			UE::StructUtils::ApplyChangesToSinglePropertyDesc(
-				LOCTEXT("ChangedUnit", "Changed Unit"),
-				*PropertyDesc,
-				ViewModel->GetPropertyBagHandle(),
-				[Unit = Unit](FPropertyBagPropertyDesc& Desc)
-					{
-						Desc.SetMetaData(UE::StructUtils::Metadata::Specifiers::UnitsName, FUnitConversion::GetUnitDisplayString(Unit));
-					});
+			TreatPropertyChange(UnitSessionName, 
+				bUseUnit, 
+				&FPropertyBagPropertyMetadata_Numeric::Unit,
+				DefaultUnit,
+				UE::StructUtils::Metadata::Specifiers::UnitsName,
+				SanitizeUnitFunc);
 		}
 	}
 }
