@@ -1804,7 +1804,7 @@ private:
 
 		if (Num > PrefetchAhead)
 		{
-			FMemory::Memzero(Metadatas + ValidatedBatchSize, PrefetchAhead * sizeof(FReferenceMetadata));
+			FMemory::Memzero(Metadatas + Num, PrefetchAhead * sizeof(FReferenceMetadata));
 
 			for (uint32 Idx = 0; Idx < PrefetchAhead; ++Idx)
 			{
