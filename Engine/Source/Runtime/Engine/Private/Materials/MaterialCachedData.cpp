@@ -834,66 +834,25 @@ void FMaterialCachedExpressionData::DoPostAnalyzeChecks(const UMaterial& BaseMat
 	static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.PedanticErrorChecksEnabled"));
 	const bool bPedanticErrorChecksEnabled = CVar && CVar->GetBool();
 
+	// This should be extended if more Post Analyze checks get added
+	if (!bPedanticErrorChecksEnabled)
+	{
+		return;
+	}
+
 	for (const FParsedExpressionData& ParameterData : ParsedExpressions)
 	{
-		// Legacy materials may have a static switch with MaterialAttributes on one branch
-		// and a non-MaterialAttributes value (e.g. scalar constant) on the other.
-		// During translation, the non-MaterialAttributes branch gets broadcast to ALL material properties, causing
-		// IsMaterialPropertyUsed() to report them as used, which leads to wrong shader parameters.
-		// To fix this, detect the mismatch here and conservatively mark all properties as connected for those legacy materials.
+		if (ParameterData.ParameterIdx == INDEX_NONE)
 		{
-			auto MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch = [&](const FExpressionInput& InputA, const FExpressionInput& InputB)
-			{
-				const FExpressionInput TracedA = InputA.GetTracedInput();
-				const FExpressionInput TracedB = InputB.GetTracedInput();
-
-				if (!TracedA.IsConnected() || !TracedB.IsConnected())
-				{
-					return;
-				}
-
-				const bool bAIsMaterialAttributes = TracedA.Expression->IsResultMaterialAttributes(TracedA.OutputIndex);
-				const bool bBIsMaterialAttributes = TracedB.Expression->IsResultMaterialAttributes(TracedB.OutputIndex);
-				const bool bAIsSubstrateAttributes = TracedA.Expression->IsResultSubstrateMaterial(TracedA.OutputIndex);
-				const bool bBIsSubstrateAttributes = TracedB.Expression->IsResultSubstrateMaterial(TracedB.OutputIndex);
-
-				if (bAIsMaterialAttributes != bBIsMaterialAttributes)
-				{
-					for (int32 PropertyIndex = 0; PropertyIndex < MP_MaterialAttributes; ++PropertyIndex)
-					{
-						// Substrate specific property handled separately.
-						if (PropertyIndex != MP_FrontMaterial || bAIsSubstrateAttributes != bBIsSubstrateAttributes)
-						{
-							SetPropertyConnected((EMaterialProperty)PropertyIndex);
-						}
-					}
-				}
-			};
-
-			if (UMaterialExpressionStaticSwitch* StaticSwitch = Cast<UMaterialExpressionStaticSwitch>(ParameterData.Expression))
-			{
-				MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch(StaticSwitch->A, StaticSwitch->B);
-			}
-			else if (UMaterialExpressionStaticSwitchParameter* StaticSwitchParam = Cast<UMaterialExpressionStaticSwitchParameter>(ParameterData.Expression))
-			{
-				MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch(StaticSwitchParam->A, StaticSwitchParam->B);
-			}
+			continue;
 		}
 
-		if (bPedanticErrorChecksEnabled)
-		{
-			if (ParameterData.ParameterIdx == INDEX_NONE)
-			{
-				continue;
-			}
+		const bool bEqualValues = CheckDuplicateParameterValuesEqual(ParameterData.ParameterIdx, ParameterData.ParameterMeta);
+		const FString CurrentParamValueText = GetParameterValueAsText(ParameterData.ParameterMeta);
 
-			const bool bEqualValues = CheckDuplicateParameterValuesEqual(ParameterData.ParameterIdx, ParameterData.ParameterMeta);
-			const FString CurrentParamValueText = GetParameterValueAsText(ParameterData.ParameterMeta);
-
-			FParamExpressionsValues& ParamExpressionsValues = ParameterExpressionsAndValues.FindOrAdd(ParameterData.ParameterName);
-			ParamExpressionsValues.ExpressionsValues.AddUnique({ ParameterData.Expression,  CurrentParamValueText });
-			ParamExpressionsValues.bHasDuplicatesWithDifferentValues |= !bEqualValues;
-		}
+		FParamExpressionsValues& ParamExpressionsValues = ParameterExpressionsAndValues.FindOrAdd(ParameterData.ParameterName);
+		ParamExpressionsValues.ExpressionsValues.AddUnique({ ParameterData.Expression,  CurrentParamValueText });
+		ParamExpressionsValues.bHasDuplicatesWithDifferentValues |= !bEqualValues;
 	}
 }
 #endif

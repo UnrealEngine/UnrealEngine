@@ -8656,6 +8656,31 @@ EMaterialValueType UMaterialExpressionStaticSwitchParameter::GetOutputValueType(
 	return GetCompositeOutput(OutputIndex);
 }
 
+// Helper: Legacy materials may have a static switch with MaterialAttributes on one branch and a
+// non-MaterialAttributes value (e.g. scalar constant) on the other. The UI now prevents creating
+// such connections, but they can still exist in serialized data. The non-material attributes is 
+// evaluated to a MA instance with that value set to each attribute blindly, causing some attributes 
+// to mistakenly be considered connected, which leads to invalid shader layouts.
+// Instead, when we detect this mismatch, compile the default expression for all attributes, except BaseColor,
+// to mantain functionality for existing materials with this issue.
+static int32 CompileStaticSwitchBranch(FExpressionInput& ActiveInput, UMaterialExpression* SwitchExpression, int32 OutputIndex, FMaterialCompiler* Compiler)
+{
+	const FExpressionInput TracedActive = ActiveInput.GetTracedInput();
+	const bool bIsResultMaterialAttributes = SwitchExpression->IsResultMaterialAttributes(OutputIndex);
+	if (bIsResultMaterialAttributes && TracedActive.IsConnected())
+	{
+		const bool bIsTracedNotMA = !TracedActive.Expression->IsResultMaterialAttributes(TracedActive.OutputIndex);
+		const FGuid MaterialAttribute = Compiler->GetMaterialAttribute();
+		const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(Compiler->GetMaterialAttribute());
+
+		if (bIsTracedNotMA && MaterialAttribute.IsValid() && Property != EMaterialProperty::MP_BaseColor)
+		{
+			return FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, MaterialAttribute);
+		}
+	}
+	return ActiveInput.Compile(Compiler);
+}
+
 FExpressionInput* UMaterialExpressionStaticSwitchParameter::GetEffectiveInput(class FMaterialCompiler* Compiler)
 {
 	bool bSucceeded;
@@ -8694,11 +8719,11 @@ int32 UMaterialExpressionStaticSwitchParameter::Compile(class FMaterialCompiler*
 		{
 			if (DefaultValue)
 			{
-				return A.Compile(Compiler);
+				return CompileStaticSwitchBranch(A, this, OutputIndex, Compiler);
 			}
 			else
 			{
-				return B.Compile(Compiler);
+				return CompileStaticSwitchBranch(B, this, OutputIndex, Compiler);
 			}
 		}
 	}
@@ -8706,7 +8731,7 @@ int32 UMaterialExpressionStaticSwitchParameter::Compile(class FMaterialCompiler*
 	FExpressionInput* EffectiveInput = GetEffectiveInput(Compiler);
 	if (EffectiveInput)
 	{
-		return EffectiveInput->Compile(Compiler);			
+		return CompileStaticSwitchBranch(*EffectiveInput, this, OutputIndex, Compiler);
 	}
 	return INDEX_NONE;
 }
@@ -8925,7 +8950,8 @@ int32 UMaterialExpressionStaticSwitch::Compile(class FMaterialCompiler* Compiler
 		}
 	}
 
-	return bValue ? A.Compile(Compiler) : B.Compile(Compiler);
+	FExpressionInput& ActiveInput = bValue ? A : B;
+	return CompileStaticSwitchBranch(ActiveInput, this, OutputIndex, Compiler);
 }
 
 void UMaterialExpressionStaticSwitch::GetCaption(TArray<FString>& OutCaptions) const
