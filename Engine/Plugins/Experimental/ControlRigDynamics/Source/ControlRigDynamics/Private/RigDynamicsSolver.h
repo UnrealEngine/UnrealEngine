@@ -45,7 +45,7 @@ public:
 		const float                        Alpha,
 		const bool                         bTrackVelocitiesDuringPassThrough);
 
-	// Draws shapes etc
+	// Draws shapes etc.
 	void Draw(
 		FRigVMDrawInterface*                     DI,
 		const URigHierarchy&                     Hierarchy,
@@ -92,6 +92,46 @@ private:
 	// from a non-tracking pass-through, or after a reset. Assumes the simulation space state
 	// has already been reset/updated for coordinate conversion.
 	void ResetPoseFromAnimation(const URigHierarchy& Hierarchy);
+
+	// Instantiate helpers, called by Instantiate() in order.
+	void InstantiateColliders(
+		const URigHierarchy& Hierarchy,
+		const FRigDynamicsSolverComponent& SolverComponent,
+		const FRigDynamicsSimulationSpaceState& SpaceState);
+
+	void InstantiateParticles(
+		const URigHierarchy& Hierarchy,
+		const FRigDynamicsSolverComponent& SolverComponent,
+		const FRigDynamicsSimulationSpaceState& SpaceState);
+
+	// Resolves each particle's parent particle index (walking the hierarchy), sets NumChildren
+	// and bParentParticleIsDirectParent on the parent info, and forces root-most particles to
+	// kinematic. Runs before SortParticles.
+	void ComputeParticleParents(const URigHierarchy& Hierarchy);
+
+	// Root-to-leaf BFS sort of particles, with remapping of the solver-owned parallel arrays
+	// (ParticleTargetTMs, ParticleOwnerComponents). Constraint / cone-limit / collision indices
+	// inside SimulationState are remapped by SortParticlesRootToLeaf itself.
+	void SortParticles();
+
+	// Post-sort: auto-disables collision between a particle and any collider on the same element
+	// or the parent element, and resolves the user-specified particle-to-particle collision pairs.
+	void SetParticlesNoCollision(const URigHierarchy& Hierarchy);
+
+	// Creates one skeletal distance constraint per non-root particle (between the particle and
+	// its parent particle). Constraint indices are in post-sort order.
+	void InstantiateSkeletalConstraints(const URigHierarchy& Hierarchy);
+
+	// Creates user-defined hard and soft distance constraints from the solver component.
+	void InstantiateDistanceConstraints(
+		const URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent);
+
+	// Creates user-defined cone limits from the solver component.
+	void InstantiateConeLimits(
+		const URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent);
+
+	// Sorts cone limits by child index (root-to-leaf) for better iterative convergence.
+	void SortConeLimits();
 
 	// True if any particle with InvMass == 0 has Info.TargetVelocity.Size() > Threshold.
 	// Short-circuits on first match. Caller should only invoke when Threshold > 0.

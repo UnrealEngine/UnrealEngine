@@ -167,7 +167,7 @@ FRigUnit_StepDynamicsSolver_Execute()
 						(VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
 					{
 						Solver->Draw(
-							ExecuteContext.GetDrawInterface(), Hierarchy, 
+							ExecuteContext.GetDrawInterface(), Hierarchy,
 							ExecuteContext.GetWorld(), VisualizationSettings);
 					}
 				}

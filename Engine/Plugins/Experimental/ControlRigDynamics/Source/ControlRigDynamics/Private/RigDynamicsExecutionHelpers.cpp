@@ -15,6 +15,112 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigDynamicsExecutionHelpers)
 
 //======================================================================================================================
+// Returns a parallel array of [0,1] chain positions for each bone in BoneKeys: 0 at chain roots,
+// 1 at leaves, monotonically increasing parent->child, linear along the longest root-to-leaf path
+// in each connected sub-forest. "Parent" means the nearest ancestor bone that is also in BoneKeys.
+static TArray<float> ComputeBoneChainPositions(
+	const URigHierarchy& Hierarchy, const TArray<FRigElementKey>& BoneKeys)
+{
+	const int32 NumBones = BoneKeys.Num();
+
+	TArray<float> ChainPositions;
+	ChainPositions.SetNumZeroed(NumBones);
+	if (NumBones == 0)
+	{
+		return ChainPositions;
+	}
+
+	// 1. Map bone key -> index in BoneKeys.
+	TMap<FRigElementKey, int32> IndexInSet;
+	IndexInSet.Reserve(NumBones);
+	for (int32 Index = 0; Index < NumBones; ++Index)
+	{
+		IndexInSet.Add(BoneKeys[Index], Index);
+	}
+
+	// 2. Resolve each bone's parent within the set by walking up the hierarchy.
+	TArray<int32> ParentIndices;
+	ParentIndices.Init(INDEX_NONE, NumBones);
+	for (int32 Index = 0; Index < NumBones; ++Index)
+	{
+		const FRigBaseElement* Element = Hierarchy.Find(BoneKeys[Index]);
+		const FRigBaseElement* Ancestor = Element ? Hierarchy.GetFirstParent(Element) : nullptr;
+		while (Ancestor)
+		{
+			if (const int32* Found = IndexInSet.Find(Ancestor->GetKey()))
+			{
+				ParentIndices[Index] = *Found;
+				break;
+			}
+			Ancestor = Hierarchy.GetFirstParent(Ancestor);
+		}
+	}
+
+	// 3. Build children adjacency list.
+	TArray<TArray<int32>> ChildrenIndices;
+	ChildrenIndices.SetNum(NumBones);
+	for (int32 Index = 0; Index < NumBones; ++Index)
+	{
+		const int32 Parent = ParentIndices[Index];
+		if (Parent != INDEX_NONE)
+		{
+			ChildrenIndices[Parent].Add(Index);
+		}
+	}
+
+	// 4. BFS from every root to produce a root-to-leaf topological order.
+	TArray<int32> TopoOrder;
+	TopoOrder.Reserve(NumBones);
+	for (int32 Index = 0; Index < NumBones; ++Index)
+	{
+		if (ParentIndices[Index] == INDEX_NONE)
+		{
+			TopoOrder.Add(Index);
+		}
+	}
+	for (int32 Head = 0; Head < TopoOrder.Num(); ++Head)
+	{
+		const int32 Node = TopoOrder[Head];
+		for (int32 Child : ChildrenIndices[Node])
+		{
+			TopoOrder.Add(Child);
+		}
+	}
+	check(TopoOrder.Num() == NumBones);
+
+	// 5. Forward pass: depth from the chain root.
+	TArray<int32> Depth;
+	Depth.SetNumZeroed(NumBones);
+	for (int32 Index : TopoOrder)
+	{
+		const int32 Parent = ParentIndices[Index];
+		Depth[Index] = (Parent == INDEX_NONE) ? 0 : Depth[Parent] + 1;
+	}
+
+	// 6. Reverse pass: max distance from each bone down to any leaf in its subtree.
+	TArray<int32> MaxToLeaf;
+	MaxToLeaf.SetNumZeroed(NumBones);
+	for (int32 OrderPos = TopoOrder.Num() - 1; OrderPos >= 0; --OrderPos)
+	{
+		const int32 Index = TopoOrder[OrderPos];
+		const int32 Parent = ParentIndices[Index];
+		if (Parent != INDEX_NONE)
+		{
+			MaxToLeaf[Parent] = FMath::Max(MaxToLeaf[Parent], MaxToLeaf[Index] + 1);
+		}
+	}
+
+	// 7. Normalize by the length of the longest root-to-leaf path passing through each bone.
+	for (int32 Index = 0; Index < NumBones; ++Index)
+	{
+		const int32 Total = Depth[Index] + MaxToLeaf[Index];
+		ChainPositions[Index] = (Total > 0) ? (float(Depth[Index]) / float(Total)) : 0.0f;
+	}
+
+	return ChainPositions;
+}
+
+//======================================================================================================================
 FRigUnit_SpawnDynamicsChains_Execute()
 {
 	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
@@ -95,8 +201,24 @@ FRigUnit_SpawnDynamicsChains_Execute()
 
 	// Now we have ParticleElementKeys
 
-	for (const FRigElementKey& ElementKey : ParticleElementKeys)
+	// Compute along-chain position for each bone in ParticleElementKeys: 0 at chain roots, 1 at
+	// leaves, monotonically increasing parent->child. Parallel to ParticleElementKeys. Used to
+	// evaluate per-particle multiplier curves below.
+	const TArray<float> ChainPositions = ComputeBoneChainPositions(Hierarchy, ParticleElementKeys);
+
+	const FRichCurve* RadiusCurve             = ChainCurves.RadiusMultiplier.GetRichCurveConst();
+	const FRichCurve* MassCurve               = ChainCurves.MassMultiplier.GetRichCurveConst();
+	const FRichCurve* GravityCurve            = ChainCurves.GravityMultiplier.GetRichCurveConst();
+	const FRichCurve* StrengthCurve           = ChainCurves.StrengthMultiplier.GetRichCurveConst();
+	const FRichCurve* DampingRatioCurve       = ChainCurves.DampingRatioMultiplier.GetRichCurveConst();
+	const FRichCurve* ExtraDampingCurve       = ChainCurves.ExtraDampingMultiplier.GetRichCurveConst();
+	const FRichCurve* TargetModeCurve         = ChainCurves.TargetModeMultiplier.GetRichCurveConst();
+	const FRichCurve* AngleLimitCurve         = ChainCurves.AngleLimitMultiplier.GetRichCurveConst();
+	const FRichCurve* AngleLimitStrengthCurve = ChainCurves.AngleLimitStrengthMultiplier.GetRichCurveConst();
+
+	for (int32 ParticleIndex = 0; ParticleIndex < ParticleElementKeys.Num(); ++ParticleIndex)
 	{
+		const FRigElementKey& ElementKey = ParticleElementKeys[ParticleIndex];
 		FRigComponentKey DynamicsParticleComponentKey = Controller->AddComponent(
 			FRigDynamicsParticleComponent::StaticStruct(), FRigDynamicsParticleComponent::GetDefaultName(), ElementKey);
 		if (DynamicsParticleComponentKey.IsValid())
@@ -105,6 +227,18 @@ FRigUnit_SpawnDynamicsChains_Execute()
 				GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
 			{
 				Component->ParticleProperties = ParticleProperties;
+
+				const float ChainPos = ChainPositions[ParticleIndex];
+				Component->ParticleProperties.Radius             *= RadiusCurve->Eval(ChainPos, 1.0f);
+				Component->ParticleProperties.Mass               *= MassCurve->Eval(ChainPos, 1.0f);
+				Component->ParticleProperties.GravityMultiplier  *= GravityCurve->Eval(ChainPos, 1.0f);
+				Component->ParticleProperties.Strength           *= StrengthCurve->Eval(ChainPos, 1.0f);
+				Component->ParticleProperties.DampingRatio       *= DampingRatioCurve->Eval(ChainPos, 1.0f);
+				Component->ParticleProperties.ExtraDamping       *= ExtraDampingCurve->Eval(ChainPos, 1.0f);
+				Component->ParticleProperties.TargetMode         *= TargetModeCurve->Eval(ChainPos, 1.0f);
+				Component->ParticleProperties.AngleLimit         *= FMath::Clamp(
+					AngleLimitCurve->Eval(ChainPos, 1.0f), 0.0f, 180.0f);
+				Component->ParticleProperties.AngleLimitStrength *= AngleLimitStrengthCurve->Eval(ChainPos, 1.0f);
 			}
 
 			if (SolverComponent)

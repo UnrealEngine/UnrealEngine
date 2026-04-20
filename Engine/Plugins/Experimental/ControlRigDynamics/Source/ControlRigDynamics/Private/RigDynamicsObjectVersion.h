@@ -27,6 +27,9 @@ struct FRigDynamicsObjectVersion
 		ConeLimits,
 		AngleLimit,
 		ResetDetection,
+		ParticleValueDisplay,
+		ConstraintVisualization,
+		AngleLimitVisualization,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,
