@@ -2012,25 +2012,45 @@ bool BuildComputeShaderRootSignature(const TConstArrayView<uint8>& ShaderCode, D
 
 //--------------------------------------------------------------------------------------------------
 // BuildGraphicsShaderRootSignature -- Build a serialized root signature from multiple UE shader blobs.
-// Merges resource counts across all active stages (VS, PS, GS, MS, AS).
+// Calls QuantizeBoundShaderStateCommon per-stage with correct per-stage shader visibility,
+// matching the runtime GetRootSignature path so compiled PSDBs are cache-compatible.
 // Can be called without an initialized D3D12 RHI.
 //--------------------------------------------------------------------------------------------------
 
-bool BuildGraphicsShaderRootSignature(const TConstArrayView<TConstArrayView<uint8>> ShaderBlobs,
-	D3D12_RESOURCE_BINDING_TIER ResourceBindingTier, TRefCountPtr<ID3DBlob>& OutRootSigBlob)
+bool BuildGraphicsShaderRootSignature(const TArray<uint8> ShaderBlobs[SF_NumGraphicsFrequencies],
+	D3D12_RESOURCE_BINDING_TIER ResourceBindingTier, bool bHasInputLayout, TRefCountPtr<ID3DBlob>& OutRootSigBlob)
 {
-	if (ShaderBlobs.IsEmpty())
+	struct FStageInfo { EShaderFrequency Freq; EShaderVisibility Visibility; bool bAllowUAVs; };
+	const FStageInfo StageInfos[] =
 	{
-		return false;
-	}
+		{ SF_Vertex,        SV_Vertex,        true  },
+		{ SF_Pixel,         SV_Pixel,         true  },
+		{ SF_Geometry,      SV_Geometry,      false },
+		{ SF_Mesh,          SV_Mesh,          true  },
+		{ SF_Amplification, SV_Amplification, true  },
+	};
 
-	// Merge FShaderCodePackedResourceCounts across all active shader stages.
-	// The root signature must cover the union of all resources required by any stage.
-	FShaderCodePackedResourceCounts MergedCounts = {};
+	// Force-enable globals that affect root sig flag generation in tool context
+	// (these are normally set during RHI/device init). Save and restore to avoid
+	// leaking state into other code paths.
+	const bool bPrevRootConstants = GRHISupportsShaderRootConstants;
+	const bool bPrevMeshShaders   = GRHISupportsMeshShadersTier0;
+	GRHISupportsShaderRootConstants = true;
+	GRHISupportsMeshShadersTier0    = true;
+	ON_SCOPE_EXIT
+	{
+		GRHISupportsShaderRootConstants = bPrevRootConstants;
+		GRHISupportsMeshShadersTier0    = bPrevMeshShaders;
+	};
+
+	FD3D12QuantizedBoundShaderState QBSS{};
+	QBSS.bAllowIAInputLayout = bHasInputLayout;
+
 	bool bFoundAny = false;
 
-	for (const TConstArrayView<uint8>& ShaderCode : ShaderBlobs)
+	for (const FStageInfo& Stage : StageInfos)
 	{
+		const TArray<uint8>& ShaderCode = ShaderBlobs[Stage.Freq];
 		if (ShaderCode.IsEmpty())
 		{
 			continue;
@@ -2045,12 +2065,21 @@ bool BuildGraphicsShaderRootSignature(const TConstArrayView<TConstArrayView<uint
 			continue;
 		}
 
-		// Merge by taking the max of each resource count across stages
-		MergedCounts.NumSamplers = FMath::Max(MergedCounts.NumSamplers, PackedCounts->NumSamplers);
-		MergedCounts.NumSRVs     = FMath::Max(MergedCounts.NumSRVs,     PackedCounts->NumSRVs);
-		MergedCounts.NumCBs      = FMath::Max(MergedCounts.NumCBs,      PackedCounts->NumCBs);
-		MergedCounts.NumUAVs     = FMath::Max(MergedCounts.NumUAVs,     PackedCounts->NumUAVs);
-		MergedCounts.UsageFlags |= PackedCounts->UsageFlags;
+		FD3D12ShaderData TempShaderData;
+		TempShaderData.ResourceCounts = *PackedCounts;
+
+#if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
+		// Extract vendor extensions (AGS/NV intrinsics) -- required for correct root sig layout
+		int32 VendorExtensionTableSize = 0;
+		auto* VendorExtensionData = CodeReader.FindOptionalDataAndSize(FShaderCodeVendorExtension::Key, VendorExtensionTableSize);
+		if (VendorExtensionData && VendorExtensionTableSize > 0)
+		{
+			FBufferReader VendorAr((void*)VendorExtensionData, VendorExtensionTableSize, false);
+			VendorAr << TempShaderData.VendorExtensions;
+		}
+#endif
+
+		QuantizeBoundShaderStateCommon(QBSS, &TempShaderData, ResourceBindingTier, Stage.Visibility, Stage.bAllowUAVs);
 		bFoundAny = true;
 	}
 
@@ -2059,20 +2088,6 @@ bool BuildGraphicsShaderRootSignature(const TConstArrayView<TConstArrayView<uint
 		UE_LOGF(LogD3D12RHI, Warning, "BuildGraphicsShaderRootSignature: No resource counts found in any shader stage.");
 		return false;
 	}
-
-	// Build quantized bound shader state from merged resource counts -- same path as compute
-	GRHISupportsShaderRootConstants = true;
-
-	FD3D12ShaderData TempShaderData;
-	TempShaderData.ResourceCounts = MergedCounts;
-	// NOTE: VendorExtensions (AGS/NV intrinsics) are not yet extracted from graphics shader stages
-	// and are therefore not forwarded to QuantizeBoundShaderStateCommon. Graphics PSOs that rely on
-	// vendor intrinsics will get a root signature without the extra descriptor space those require.
-	// This is acceptable for the current ASD tool scope -- support can be added when needed.
-
-	FD3D12QuantizedBoundShaderState QBSS{};
-	// Use SV_All visibility so the root signature covers all stages
-	QuantizeBoundShaderStateCommon(QBSS, &TempShaderData, ResourceBindingTier, SV_All, true /*bAllowUAVs*/);
 
 	FD3D12RootSignatureDesc RootSigDesc(QBSS, ResourceBindingTier);
 

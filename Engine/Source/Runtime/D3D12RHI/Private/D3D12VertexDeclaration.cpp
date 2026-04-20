@@ -5,6 +5,68 @@
 	=============================================================================*/
 
 #include "D3D12RHIPrivate.h"
+#include "D3D12ShaderUtils.h"
+#include "Algo/Sort.h"
+
+void TranslateVertexDeclaration(const FVertexDeclarationElementList& Elements, TArray<D3D12_INPUT_ELEMENT_DESC>& OutElements)
+{
+	OutElements.Reset(Elements.Num());
+
+	for (const FVertexElement& Element : Elements)
+	{
+		D3D12_INPUT_ELEMENT_DESC D3DElement = {};
+		D3DElement.InputSlot         = Element.StreamIndex;
+		D3DElement.AlignedByteOffset = Element.Offset;
+
+		switch (Element.Type)
+		{
+		case VET_Float1:       D3DElement.Format = DXGI_FORMAT_R32_FLOAT;            break;
+		case VET_Float2:       D3DElement.Format = DXGI_FORMAT_R32G32_FLOAT;         break;
+		case VET_Float3:       D3DElement.Format = DXGI_FORMAT_R32G32B32_FLOAT;      break;
+		case VET_Float4:       D3DElement.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;   break;
+		case VET_PackedNormal: D3DElement.Format = DXGI_FORMAT_R8G8B8A8_SNORM;       break; // TODO: uint32 doesn't work because D3D12 squishes it to 0 in the IA-VS conversion
+		case VET_UByte4:       D3DElement.Format = DXGI_FORMAT_R8G8B8A8_UINT;        break; // TODO: SINT, blendindices
+		case VET_UByte4N:      D3DElement.Format = DXGI_FORMAT_R8G8B8A8_UNORM;       break;
+		case VET_Color:        D3DElement.Format = DXGI_FORMAT_B8G8R8A8_UNORM;       break;
+		case VET_Short2:       D3DElement.Format = DXGI_FORMAT_R16G16_SINT;           break;
+		case VET_Short4:       D3DElement.Format = DXGI_FORMAT_R16G16B16A16_SINT;    break;
+		case VET_Short2N:      D3DElement.Format = DXGI_FORMAT_R16G16_SNORM;          break;
+		case VET_Half2:        D3DElement.Format = DXGI_FORMAT_R16G16_FLOAT;          break;
+		case VET_Half4:        D3DElement.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;   break;
+		case VET_Short4N:      D3DElement.Format = DXGI_FORMAT_R16G16B16A16_SNORM;   break;
+		case VET_UShort2:      D3DElement.Format = DXGI_FORMAT_R16G16_UINT;           break;
+		case VET_UShort4:      D3DElement.Format = DXGI_FORMAT_R16G16B16A16_UINT;    break;
+		case VET_UShort2N:     D3DElement.Format = DXGI_FORMAT_R16G16_UNORM;          break;
+		case VET_UShort4N:     D3DElement.Format = DXGI_FORMAT_R16G16B16A16_UNORM;   break;
+		case VET_URGB10A2N:    D3DElement.Format = DXGI_FORMAT_R10G10B10A2_UNORM;    break;
+		case VET_UInt:         D3DElement.Format = DXGI_FORMAT_R32_UINT;              break;
+		default: UE_LOGF(LogD3D12RHI, Fatal, "Unknown RHI vertex element type %u", (uint8)Element.Type); break;
+		}
+
+		// SemanticName assigned after sorting/hashing so the pointer value is not hashed
+		D3DElement.SemanticIndex        = Element.AttributeIndex;
+		D3DElement.InputSlotClass       = Element.bUseInstanceIndex
+			? D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA
+			: D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
+		D3DElement.InstanceDataStepRate = Element.bUseInstanceIndex ? 1u : 0u;
+
+		OutElements.Add(D3DElement);
+	}
+
+	// Sort by (InputSlot, AlignedByteOffset, SemanticIndex) -- canonical ordering for hashing and comparison
+	Algo::Sort(OutElements, [](const D3D12_INPUT_ELEMENT_DESC& A, const D3D12_INPUT_ELEMENT_DESC& B)
+	{
+		if (A.InputSlot != B.InputSlot)                  { return A.InputSlot < B.InputSlot; }
+		if (A.AlignedByteOffset != B.AlignedByteOffset)  { return A.AlignedByteOffset < B.AlignedByteOffset; }
+		return A.SemanticIndex < B.SemanticIndex;
+	});
+
+	// Assign SemanticName after sorting -- constant string, same for all elements
+	for (D3D12_INPUT_ELEMENT_DESC& Elem : OutElements)
+	{
+		Elem.SemanticName = "ATTRIBUTE";
+	}
+}
 
 /**
  * Key used to look up vertex declarations in the cache.
@@ -24,90 +86,31 @@ struct FD3D12VertexDeclarationKey
 	/** Initialization constructor. */
 	explicit FD3D12VertexDeclarationKey(const FVertexDeclarationElementList& InElements)
 	{
-		uint16 UsedStreamsMask = 0;
 		FMemory::Memzero(StreamStrides);
 
-		for (int32 ElementIndex = 0; ElementIndex < InElements.Num(); ElementIndex++)
+		// Build the sorted + named element array via the shared translation function.
+		// This keeps the VET->DXGI_FORMAT mapping in one place (TranslateVertexDeclaration).
+		TArray<D3D12_INPUT_ELEMENT_DESC> TranslatedElements;
+		TranslateVertexDeclaration(InElements, TranslatedElements);
+		VertexElements = TranslatedElements;
+
+		// Collect per-stream strides (not part of the PSO hash, needed for IASetVertexBuffers)
+		for (const FVertexElement& Element : InElements)
 		{
-			const FVertexElement& Element = InElements[ElementIndex];
-			D3D12_INPUT_ELEMENT_DESC D3DElement = { 0 };
-			D3DElement.InputSlot = Element.StreamIndex;
-			D3DElement.AlignedByteOffset = Element.Offset;
-			switch (Element.Type)
-			{
-			case VET_Float1:		D3DElement.Format = DXGI_FORMAT_R32_FLOAT; break;
-			case VET_Float2:		D3DElement.Format = DXGI_FORMAT_R32G32_FLOAT; break;
-			case VET_Float3:		D3DElement.Format = DXGI_FORMAT_R32G32B32_FLOAT; break;
-			case VET_Float4:		D3DElement.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; break;
-			case VET_PackedNormal:	D3DElement.Format = DXGI_FORMAT_R8G8B8A8_SNORM; break; //TODO: uint32 doesn't work because D3D12  squishes it to 0 in the IA-VS conversion
-			case VET_UByte4:		D3DElement.Format = DXGI_FORMAT_R8G8B8A8_UINT; break; //TODO: SINT, blendindices
-			case VET_UByte4N:		D3DElement.Format = DXGI_FORMAT_R8G8B8A8_UNORM; break;
-			case VET_Color:			D3DElement.Format = DXGI_FORMAT_B8G8R8A8_UNORM; break;
-			case VET_Short2:		D3DElement.Format = DXGI_FORMAT_R16G16_SINT; break;
-			case VET_Short4:		D3DElement.Format = DXGI_FORMAT_R16G16B16A16_SINT; break;
-			case VET_Short2N:		D3DElement.Format = DXGI_FORMAT_R16G16_SNORM; break;
-			case VET_Half2:			D3DElement.Format = DXGI_FORMAT_R16G16_FLOAT; break;
-			case VET_Half4:			D3DElement.Format = DXGI_FORMAT_R16G16B16A16_FLOAT; break;
-			case VET_Short4N:		D3DElement.Format = DXGI_FORMAT_R16G16B16A16_SNORM; break;
-			case VET_UShort2:		D3DElement.Format = DXGI_FORMAT_R16G16_UINT; break;
-			case VET_UShort4:		D3DElement.Format = DXGI_FORMAT_R16G16B16A16_UINT; break;
-			case VET_UShort2N:		D3DElement.Format = DXGI_FORMAT_R16G16_UNORM; break;
-			case VET_UShort4N:		D3DElement.Format = DXGI_FORMAT_R16G16B16A16_UNORM; break;
-			case VET_URGB10A2N:		D3DElement.Format = DXGI_FORMAT_R10G10B10A2_UNORM; break;
-			case VET_UInt:			D3DElement.Format = DXGI_FORMAT_R32_UINT; break;
-			default: UE_LOGF(LogD3D12RHI, Fatal, "Unknown RHI vertex element type %u", (uint8)InElements[ElementIndex].Type);
-			};
-
-			// We don't assign D3DElement.SemanticName here, because it's a constant string and we don't want to hash pointers. For best debugging experience,
-			// we want to get a consistent hash value across sessions. Therefore it's assigned below, after hashing.
-			D3DElement.SemanticIndex = Element.AttributeIndex;
-			D3DElement.InputSlotClass = Element.bUseInstanceIndex ? D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA : D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA;
-
-			// This is a divisor to apply to the instance index used to read from this stream.
-			D3DElement.InstanceDataStepRate = Element.bUseInstanceIndex ? 1 : 0;
-
-			if ((UsedStreamsMask & 1 << Element.StreamIndex) != 0)
+			if (StreamStrides[Element.StreamIndex] != 0)
 			{
 				ensure(StreamStrides[Element.StreamIndex] == Element.Stride);
 			}
-			else
-			{
-				UsedStreamsMask = UsedStreamsMask | (1 << Element.StreamIndex);
-				StreamStrides[Element.StreamIndex] = Element.Stride;
-			}
-
-			VertexElements.Add(D3DElement);
+			StreamStrides[Element.StreamIndex] = Element.Stride;
 		}
 
-		// Sort by stream then offset.
-		struct FCompareDesc
-		{
-			FORCEINLINE bool operator()(const D3D12_INPUT_ELEMENT_DESC& A, const D3D12_INPUT_ELEMENT_DESC &B) const
-			{
-				if (A.InputSlot != B.InputSlot)
-				{
-					return A.InputSlot < B.InputSlot;
-				}
-				if (A.AlignedByteOffset != B.AlignedByteOffset)
-				{
-					return A.AlignedByteOffset < B.AlignedByteOffset;
-				}
-				return A.SemanticIndex < B.SemanticIndex;
-			}
-		};
-		Algo::Sort(VertexElements, FCompareDesc());
-
-		// Hash once.
-		Hash = FCrc::MemCrc_DEPRECATED(VertexElements.GetData(), VertexElements.Num()*sizeof(D3D12_INPUT_ELEMENT_DESC));
+		// Hash with SemanticName = nullptr (pointer-independent hash, consistent across sessions)
+		for (D3D12_INPUT_ELEMENT_DESC& Elem : VertexElements) { Elem.SemanticName = nullptr; }
+		Hash          = FCrc::MemCrc_DEPRECATED(VertexElements.GetData(), VertexElements.Num() * sizeof(D3D12_INPUT_ELEMENT_DESC));
 		HashNoStrides = Hash;
-
-		Hash = FCrc::MemCrc_DEPRECATED(StreamStrides, sizeof(StreamStrides), Hash);
-
-		// Assign all the SemanticName after hashing. It's a constant string, always the same, so no need to hash the data.
-		for (int32 ElementIndex = 0; ElementIndex < VertexElements.Num(); ElementIndex++)
-		{
-			VertexElements[ElementIndex].SemanticName = "ATTRIBUTE";
-		}
+		Hash          = FCrc::MemCrc_DEPRECATED(StreamStrides, sizeof(StreamStrides), Hash);
+		// Restore SemanticName after hashing
+		for (D3D12_INPUT_ELEMENT_DESC& Elem : VertexElements) { Elem.SemanticName = "ATTRIBUTE"; }
 	}
 };
 
