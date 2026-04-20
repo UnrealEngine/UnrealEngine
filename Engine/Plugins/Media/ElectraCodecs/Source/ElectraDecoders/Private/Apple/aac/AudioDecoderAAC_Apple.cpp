@@ -73,8 +73,7 @@ public:
 class FElectraAudioDecoderAAC_Apple : public IElectraAudioDecoderAAC_Apple
 {
 public:
-	FElectraAudioDecoderAAC_Apple(const TMap<FString, FVariant>& InOptions);
-
+	FElectraAudioDecoderAAC_Apple(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraAudioDecoderAAC_Apple();
 
 	IElectraDecoder::EType GetType() const override
@@ -267,17 +266,23 @@ void IElectraAudioDecoderAAC_Apple::GetConfigurationOptions(TMap<FString, FVaria
 {
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_Apple::Create(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_Apple::Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	TSharedPtr<FElectraAudioDecoderAAC_Apple, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_Apple>(InOptions);
+	TSharedPtr<FElectraAudioDecoderAAC_Apple, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_Apple>(InCodecFormat, InAdditionalOptions);
 	return New;
 }
 
 
-FElectraAudioDecoderAAC_Apple::FElectraAudioDecoderAAC_Apple(const TMap<FString, FVariant>& InOptions)
+FElectraAudioDecoderAAC_Apple::FElectraAudioDecoderAAC_Apple(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	// If there is codec specific data set we create a config record from it now.
-	ConfigRecord = GetCSDFromOptions(InOptions);
+	if (InCodecFormat.CSD.Num())
+	{
+		TSharedPtr<ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord, ESPMode::ThreadSafe> NewConfigRecord = MakeShared<ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord, ESPMode::ThreadSafe>();
+		if (NewConfigRecord->Parse(InCodecFormat.CSD))
+		{
+			ConfigRecord = MoveTemp(NewConfigRecord);
+		}
+	}
 
 	PCMBufferSize = 2048 * FElectraAudioDecoderOutputAAC_Apple::kMaxChannels * sizeof(float);
 	// We accumulate output from at least two blocks before passing them out, so the buffer size must be larger than for just a single block.

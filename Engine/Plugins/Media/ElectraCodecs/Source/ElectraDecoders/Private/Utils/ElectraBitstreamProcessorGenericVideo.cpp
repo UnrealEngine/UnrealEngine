@@ -144,13 +144,30 @@ FElectraDecoderBitstreamProcessorGenericVideo::~FElectraDecoderBitstreamProcesso
 {
 }
 
-FElectraDecoderBitstreamProcessorGenericVideo::FElectraDecoderBitstreamProcessorGenericVideo(const TMap<FString, FVariant>& InDecoderParams, const TMap<FString, FVariant>& InFormatParams)
+FElectraDecoderBitstreamProcessorGenericVideo::FElectraDecoderBitstreamProcessorGenericVideo(const TMap<FString, FVariant>& InDecoderParams, const Electra::FCodecTypeFormat& InInitialCodecFormat, const TMap<FString, FVariant>& InAdditionalFormatParams)
 {
 	Impl = MakePimpl<FImpl>();
-	Impl->SetColorimetryFromCOLRBox(ElectraDecodersUtil::GetVariantValueUInt8Array(InFormatParams, TEXT("$colr_box")));
-	Impl->SetMasteringDisplayColorVolumeFromMDCVBox(ElectraDecodersUtil::GetVariantValueUInt8Array(InFormatParams, TEXT("$mdcv_box")));
-	Impl->SetContentLightLevelFromCOLLBox(ElectraDecodersUtil::GetVariantValueUInt8Array(InFormatParams, TEXT("$coll_box")));
-	Impl->SetContentLightLevelInfoFromCLLIBox(ElectraDecodersUtil::GetVariantValueUInt8Array(InFormatParams, TEXT("$clli_box")));
+
+	const TArray<uint8>* colr_Box = InInitialCodecFormat.ExtraBoxes.Find(ElectraDecodersUtil::Make4CC('c','o','l','r'));
+	const TArray<uint8>* mdcv_Box = InInitialCodecFormat.ExtraBoxes.Find(ElectraDecodersUtil::Make4CC('m','d','c','v'));
+	const TArray<uint8>* coll_Box = InInitialCodecFormat.ExtraBoxes.Find(ElectraDecodersUtil::Make4CC('c','o','l','l'));
+	const TArray<uint8>* clli_Box = InInitialCodecFormat.ExtraBoxes.Find(ElectraDecodersUtil::Make4CC('c','l','l','i'));
+	if (colr_Box)
+	{
+		Impl->SetColorimetryFromCOLRBox(*colr_Box);
+	}
+	if (mdcv_Box)
+	{
+		Impl->SetMasteringDisplayColorVolumeFromMDCVBox(*mdcv_Box);
+	}
+	if (coll_Box)
+	{
+		Impl->SetContentLightLevelFromCOLLBox(*coll_Box);
+	}
+	if (clli_Box)
+	{
+		Impl->SetContentLightLevelInfoFromCLLIBox(*clli_Box);
+	}
 }
 
 bool FElectraDecoderBitstreamProcessorGenericVideo::WillModifyBitstreamInPlace()
@@ -163,12 +180,6 @@ void FElectraDecoderBitstreamProcessorGenericVideo::Clear()
 	// This only clears the flags that we did not send the color parameters yet.
 	// The actual parameters are left unchanged as they are one-time init on construction only.
 	Impl->Clear();
-}
-
-IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorGenericVideo::GetCSDFromConfigurationRecord(TArray<uint8>& OutCSD, const TMap<FString, FVariant>& InParamsWithDCRorCSD)
-{
-	OutCSD.Empty();
-	return EProcessResult::Ok;
 }
 
 IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorGenericVideo::ProcessInputForDecoding(TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>& OutBSI, FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)

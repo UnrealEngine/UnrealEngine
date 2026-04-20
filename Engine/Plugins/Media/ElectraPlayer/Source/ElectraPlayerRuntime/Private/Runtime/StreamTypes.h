@@ -65,6 +65,7 @@ namespace Electra
 			Clear();
 		}
 		explicit FStreamCodecInformation(const FCodecTypeFormat& InFromCodecTypeFormat);
+		FCodecTypeFormat ToCodecTypeFormat() const;
 
 		enum class ECodec
 		{

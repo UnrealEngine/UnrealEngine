@@ -11,6 +11,7 @@
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoder.h"
 #include "IElectraDecoderOutputAudio.h"
+#include "ElectraDecodersModule.h"
 #include "ElectraDecodersUtils.h"
 #include "Utilities/ElectraBitstream.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
@@ -106,8 +107,7 @@ public:
 	{
 	}
 
-	FElectraMP3Decoder(const TMap<FString, FVariant>& InOptions);
-
+	FElectraMP3Decoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraMP3Decoder();
 
 	IElectraDecoder::EType GetType() const override
@@ -177,7 +177,6 @@ private:
 	void* DecoderHandle = nullptr;
 #endif
 
-	uint32 Codec4CC = 0;
 	TSharedPtr<FElectraAudioDecoderOutputMP3_Common, ESPMode::ThreadSafe> CurrentOutput;
 	bool bFlushPending = false;
 
@@ -212,25 +211,29 @@ public:
 		OutCodecFactories.Add(AsShared());
 	}
 
-	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
 	{
-		// Quick check if this is an ask for an encoder or for a 4CC we do not support.
-		if (bInEncoder || !Permitted4CCs.Contains(InCodecFormat))
+		FElectraMP3Decoder::GetConfigurationOptions(OutOptions);
+	}
+
+	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
+	{
+		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Audio || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
+		{
+			return 0;
+		}
+		if (!Permitted4CCs.Contains(InCodecFormat.RFC6381))
 		{
 			return 0;
 		}
 		return 5;
 	}
 
-	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override
 	{
-		FElectraMP3Decoder::GetConfigurationOptions(OutOptions);
+		return InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FAudio>() ? MakeShared<FElectraMP3Decoder, ESPMode::ThreadSafe>(InCodecFormat, InAdditionalOptions) : TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe>();
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
-	{
-		return MakeShared<FElectraMP3Decoder, ESPMode::ThreadSafe>(InOptions);
-	}
 
 	const IProviderInformation& GetProviderInformation() const override
 	{ return *this; }
@@ -285,10 +288,10 @@ TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FElectraMediaMP3Decoder::C
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-FElectraMP3Decoder::FElectraMP3Decoder(const TMap<FString, FVariant>& InOptions)
+FElectraMP3Decoder::FElectraMP3Decoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
 }
+
 
 FElectraMP3Decoder::~FElectraMP3Decoder()
 {

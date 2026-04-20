@@ -332,7 +332,7 @@ public:
 class FD3D12VideoDecoder : public IElectraDecoder
 {
 public:
-	static bool D3D12VIDEODECODERSELECTRA_API CheckPlatformDecodeCapabilities(D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT& InOutDecodeSupport, const ElectraDecodersUtil::FMimeTypeVideoCodecInfo& InCodecInfo, const TMap<FString, FVariant>& InOptions);
+	static bool D3D12VIDEODECODERSELECTRA_API CheckPlatformDecodeCapabilities(D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT& InOutDecodeSupport,  const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InOptions);
 	FD3D12VideoDecoder(const FCodecFormatHelper::FCodecInfo& InCodecInfo, const D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT& InDecodeSupport, const TMap<FString, FVariant>& InOptions, const TRefCountPtr<ID3D12Device>& InD3D12Device, const TRefCountPtr<ID3D12VideoDevice>& InVideoDevice, uint32 InVideoDeviceNodeIndex);
 	virtual ~FD3D12VideoDecoder();
 protected:
@@ -461,6 +461,7 @@ protected:
 
 	FCodecFormatHelper::FCodecInfo CodecInfo;
 	D3D12_FEATURE_DATA_VIDEO_DECODE_SUPPORT DecodeSupport;
+	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
 	TRefCountPtr<ID3D12Device> D3D12Device;
 	TRefCountPtr<ID3D12VideoDevice> VideoDevice;

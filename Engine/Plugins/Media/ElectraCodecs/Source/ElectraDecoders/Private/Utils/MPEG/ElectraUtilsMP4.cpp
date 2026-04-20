@@ -14,19 +14,6 @@ namespace ElectraDecodersUtil
 	{
 		bool GetTrackFormatInfo(FString& OutMessage, Electra::FCodecTypeFormat& OutCodecInfo, Electra::FDRMTypeFormat& OutDRMInfo, Electra::FDecoderInformation& OutDecoderInfo, const TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe>& InTrack, uint32 InTrackID, bool bInCheckIfDecodable)
 		{
-			IElectraCodecFormatUtilsModularFeature* CodecFormatUtils = nullptr;
-			{
-				IModularFeatures::FScopedLockModularFeatureList ScopedLockModularFeatureList;
-				TArray<IElectraCodecFormatUtilsModularFeature*> FormatUtils = IModularFeatures::Get().GetModularFeatureImplementations<IElectraCodecFormatUtilsModularFeature>(IElectraCodecFormatUtilsModularFeature::GetModularFeatureName());
-				CodecFormatUtils = !FormatUtils.IsEmpty() ? FormatUtils[0] : nullptr;
-			}
-
-			if (!CodecFormatUtils)
-			{
-				OutMessage = TEXT("No registered IElectraCodecFormatUtilsModularFeature found. Unable to determine codecs, ignoring track.");
-				return false;
-			}
-
 			IElectraCodecFactoryModule* CodecFactoryModule = nullptr;
 			if (bInCheckIfDecodable)
 			{
@@ -218,7 +205,7 @@ namespace ElectraDecodersUtil
 					{
 						OutCodecInfo.ExtraBoxes.Emplace(Ch->GetType(), Ch->GetBoxData());
 					}
-					if (!CodecFormatUtils->PrepareCodecTypeFormat(OutCodecInfo, IElectraCodecFormatUtilsModularFeature::FCodecTypeFormatParams()))
+					if (!ElectraDecodersUtil::PrepareCodecTypeFormat(OutCodecInfo))
 					{
 						OutMessage = FString::Printf(TEXT("Failed to prepare the codec format type, ignoring track #%u."), InTrackID);
 						return false;
@@ -268,7 +255,7 @@ namespace ElectraDecodersUtil
 				{
 					OutCodecInfo.ExtraBoxes.Emplace(Ch->GetType(), Ch->GetBoxData());
 				}
-				if (!CodecFormatUtils->PrepareCodecTypeFormat(OutCodecInfo, IElectraCodecFormatUtilsModularFeature::FCodecTypeFormatParams()))
+				if (!ElectraDecodersUtil::PrepareCodecTypeFormat(OutCodecInfo))
 				{
 					OutMessage = FString::Printf(TEXT("Failed to prepare the codec format type, ignoring track #%u."), InTrackID);
 					return false;
@@ -312,7 +299,7 @@ namespace ElectraDecodersUtil
 				{
 					OutCodecInfo.ExtraBoxes.Emplace(Ch->GetType(), Ch->GetBoxData());
 				}
-				if (!CodecFormatUtils->PrepareCodecTypeFormat(OutCodecInfo, IElectraCodecFormatUtilsModularFeature::FCodecTypeFormatParams()))
+				if (!ElectraDecodersUtil::PrepareCodecTypeFormat(OutCodecInfo))
 				{
 					OutMessage = FString::Printf( TEXT("Failed to prepare the codec format type, ignoring track #%u."), InTrackID);
 					return false;

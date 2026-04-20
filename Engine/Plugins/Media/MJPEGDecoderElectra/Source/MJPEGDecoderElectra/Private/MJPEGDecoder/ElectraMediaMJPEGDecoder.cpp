@@ -218,8 +218,7 @@ public:
 		OutOptions.Emplace(IElectraDecoderFeature::IsAdaptive, FVariant(true));
 	}
 
-	FVideoDecoderMJPEGElectra(const TMap<FString, FVariant>& InOptions);
-
+	FVideoDecoderMJPEGElectra(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FVideoDecoderMJPEGElectra();
 
 	IElectraDecoder::EType GetType() const override
@@ -257,9 +256,10 @@ private:
 	int32 DisplayHeight = 0;
 	int32 AspectW = 0;
 	int32 AspectH = 0;
-	uint32 Codec4CC = 0;
 
 	IElectraDecoder::FError LastError;
+	Electra::FCodecTypeFormat InitialCodecFormat;
+	TMap<FString, FVariant> InitialCreationOptions;
 
 	TSharedPtr<FVideoDecoderOutputMJPEGElectra, ESPMode::ThreadSafe> CurrentOutput;
 	bool bFlushPending = false;
@@ -281,37 +281,45 @@ public:
 		OutCodecFactories.Add(AsShared());
 	}
 
-	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
 	{
-		if (bInEncoder || !Permitted4CCs.Contains(InCodecFormat))
+		FVideoDecoderMJPEGElectra::GetConfigurationOptions(OutOptions);
+	}
+
+	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
+	{
+		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Video || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
 		{
 			return 0;
 		}
-		switch((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0))
+		switch(InCodecFormat.FourCC)
 		{
 			case ElectraDecodersUtil::Make4CC('j','p','e','g'):
 			{
-				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("MotionJPEG"))));
-				break;
+				if (InCodecFormat.HumanReadableFormatInfo.IsEmpty())
+				{
+					OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("MotionJPEG"))));
+				}
+				else
+				{
+					OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, InCodecFormat.HumanReadableFormatInfo);
+				}
+				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::IsEveryFrameKeyframe, FVariant(true));
+				return 1;
 			}
 			default:
 			{
 				break;
 			}
 		}
-		OutFormatInfo.Emplace(IElectraDecoderFormatInfo::IsEveryFrameKeyframe, FVariant(true));
-		return 1;
+		return 0;
 	}
 
-	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override
 	{
-		FVideoDecoderMJPEGElectra::GetConfigurationOptions(OutOptions);
+		return InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>() ? MakeShared<FVideoDecoderMJPEGElectra, ESPMode::ThreadSafe>(InCodecFormat, InAdditionalOptions) : TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe>();
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
-	{
-		return MakeShared<FVideoDecoderMJPEGElectra, ESPMode::ThreadSafe>(InOptions);
-	}
 
 	const IProviderInformation& GetProviderInformation() const override
 	{ return *this; }
@@ -325,10 +333,8 @@ public:
 	{ return(FString()); }
 
 	static TSharedPtr<FMJPEGVideoDecoderElectraFactory, ESPMode::ThreadSafe> Self;
-	static TArray<FString> Permitted4CCs;
 };
 TSharedPtr<FMJPEGVideoDecoderElectraFactory, ESPMode::ThreadSafe> FMJPEGVideoDecoderElectraFactory::Self;
-TArray<FString> FMJPEGVideoDecoderElectraFactory::Permitted4CCs = { TEXT("jpeg") };
 
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
@@ -356,13 +362,15 @@ void FElectraMediaMJPEGDecoder::Shutdown()
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-FVideoDecoderMJPEGElectra::FVideoDecoderMJPEGElectra(const TMap<FString, FVariant>& InOptions)
+FVideoDecoderMJPEGElectra::FVideoDecoderMJPEGElectra(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
+	: InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	DisplayWidth = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("width"), 0);
-	DisplayHeight = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("height"), 0);
-	AspectW = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("aspect_w"), 0);
-	AspectH = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("aspect_h"), 0);
-	Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
+	const Electra::FCodecTypeFormat::FVideo& vid(InitialCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
+	DisplayWidth = (int32) vid.Width;
+	DisplayHeight = (int32) vid.Height;
+	AspectW = (int32) vid.AspectRatioW;
+	AspectH = (int32) vid.AspectRatioH;
 }
 
 FVideoDecoderMJPEGElectra::~FVideoDecoderMJPEGElectra()
@@ -473,9 +481,9 @@ IElectraDecoder::EDecoderError FVideoDecoderMJPEGElectra::DecodeAccessUnit(const
 		NewOutput->Buffers[0].BufferFormat = EPixelFormat::PF_B8G8R8A8;
 		NewOutput->Buffers[0].BufferEncoding = EElectraTextureSamplePixelEncoding::Native;
 		NewOutput->Buffers[0].Pitch = DecodedWidth * 4;
-		NewOutput->Codec4CC = Codec4CC;
+		NewOutput->Codec4CC = InitialCodecFormat.FourCC;
 		NewOutput->ExtraValues.Emplace(TEXT("codec"), FVariant(TEXT("mjpg")));
-		NewOutput->ExtraValues.Emplace(TEXT("codec_4cc"), FVariant(Codec4CC));
+		NewOutput->ExtraValues.Emplace(TEXT("codec_4cc"), FVariant(InitialCodecFormat.FourCC));
 
 		CurrentOutput = MoveTemp(NewOutput);
 	}

@@ -20,6 +20,7 @@
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utils/VideoDecoderHelpers.h"
+#include "ElectraDecodersUtils.h"
 
 #include "RtpDecoderCpuBuffer.h"
 
@@ -233,8 +234,7 @@ void FRtpDecoder::Stop()
 	CodecSpecificData.Append(InPictureParameterSet);
 
 	CodecOptions.Empty();
-
-	FString CodecFormat;
+	CodecTypeFormat = {};
 
 	// Convert Annex B style codec specific data to an avcC configuration record
 	ElectraDecodersUtil::MPEG::H264::FAVCDecoderConfigurationRecord AvcConfigurationRecord;
@@ -252,34 +252,23 @@ void FRtpDecoder::Stop()
 		// 'avc1' is a flavour of H.264 where the Sequence and Picture parameter sets are stored 'out of band'
 		// This means they are stored separately from the main H.264 bitstream, which is the case when streaming with RTSP.
 		// In RTSP these parameter sets are provided within the SDP (Session Description Protocol) data when the connection handshake occurs.
-		CodecFormat = AvcConfigurationRecord.GetCodecSpecifierRFC6381(TEXT("avc1"));
-
-		const TArray<TArray<uint8>>& SequenceParameterSets = AvcConfigurationRecord.GetSequenceParameterSets();
-		if (!SequenceParameterSets.IsEmpty())
+		CodecTypeFormat.RFC6381 = AvcConfigurationRecord.GetCodecSpecifierRFC6381(TEXT("avc1"));
+		CodecTypeFormat.DCR = AvcConfigurationRecord.GetRawData();
+		if (!ElectraDecodersUtil::PrepareCodecTypeFormat(CodecTypeFormat) || !CodecTypeFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
 		{
-			int32 MaxWidth = 0;
-			int32 MaxHeight = 0;
-			for (const TArray<uint8>& CurrentSequenceParameterSet : SequenceParameterSets)
-			{
-				ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet ParsedSequenceParameterSet;
-				if (ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(ParsedSequenceParameterSet, CurrentSequenceParameterSet))
-				{
-					MaxWidth = FMath::Max(MaxWidth, ParsedSequenceParameterSet.GetWidth());
-					MaxHeight = FMath::Max(MaxHeight, ParsedSequenceParameterSet.GetHeight());
-				}
-				else
-				{
-					UE_LOGF(LogRtspMedia, Error, "Failed to parse sequence parameter set");
-					return false;
-				}
-			}
-			CodecOptions.Emplace("max_width", FVariant(static_cast<int64>(MaxWidth)));
-			CodecOptions.Emplace("max_height", FVariant(static_cast<int64>(MaxHeight)));
-			UE_LOGF(LogRtspMedia, Verbose, "Determined max image dimensions for decoder from SPS. MaxWidth: %d MaxHeight %d", MaxWidth, MaxHeight);
+			UE_LOGF(LogRtspMedia, Error, "Failed to prepare codec type format from H.264 configuration");
+			return false;
+		}
+		const Electra::FCodecTypeFormat::FVideo& vid(CodecTypeFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
+		if (vid.Width && vid.Height)
+		{
+			CodecOptions.Emplace("max_width", FVariant(static_cast<int64>(vid.Width)));
+			CodecOptions.Emplace("max_height", FVariant(static_cast<int64>(vid.Height)));
+			UE_LOGF(LogRtspMedia, Verbose, "Determined max image dimensions for decoder from SPS. MaxWidth: %d MaxHeight %d", vid.Width, vid.Height);
 		}
 		else
 		{
-			UE_LOGF(LogRtspMedia, Error, "Zero sequence parameter sets available within H.264 configuration");
+			UE_LOGF(LogRtspMedia, Error, "No or invalid sequence parameter sets within H.264 configuration");
 			return false;
 		}
 	}
@@ -313,32 +302,32 @@ void FRtpDecoder::Stop()
 	// 2: constraint flags
 	// 3: level_idc
 
-	if (CodecFormat.IsEmpty())
+	if (CodecTypeFormat.Type == Electra::FCodecTypeFormat::EType::Invalid)
 	{
 		UE_LOGF(LogRtspMedia, Error, "CodecFormat was empty when preparing to create decoder");
 		return false;
 	}
 	
 	TMap<FString, FVariant> FormatInfo;
-	CodecFactory = FactoryModule->GetBestFactoryForFormat(FormatInfo, CodecFormat, false, CodecOptions);
+	CodecFactory = FactoryModule->GetBestDecoderFactoryForFormat(FormatInfo, CodecTypeFormat, CodecOptions);
 	if (CodecFactory)
 	{
 		if (ElectraDecoder.IsValid())
 		{
 			ElectraDecoder->Close();
 		}
-		
-		ElectraDecoder = CodecFactory->CreateDecoderForFormat(CodecFormat, CodecOptions);
+
+		ElectraDecoder = CodecFactory->CreateDecoder(CodecTypeFormat, CodecOptions);
 
 		if (!ElectraDecoder.IsValid())
 		{
-			UE_LOGF(LogRtspMedia, Error, "Failed to create decoder for format: %ls", *CodecFormat);
+			UE_LOGF(LogRtspMedia, Error, "Failed to create decoder for format: %ls", *CodecTypeFormat.RFC6381);
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOGF(LogRtspMedia, Error, "Failed to create codec factory for unsupported format: %ls", *CodecFormat);
+		UE_LOGF(LogRtspMedia, Error, "Failed to create codec factory for unsupported format: %ls", *CodecTypeFormat.RFC6381);
 		return false;
 	}
 

@@ -199,7 +199,7 @@ FElectraDecoderBitstreamProcessorH265::~FElectraDecoderBitstreamProcessorH265()
 {
 }
 
-FElectraDecoderBitstreamProcessorH265::FElectraDecoderBitstreamProcessorH265(const TMap<FString, FVariant>& InDecoderParams, const TMap<FString, FVariant>& InFormatParams)
+FElectraDecoderBitstreamProcessorH265::FElectraDecoderBitstreamProcessorH265(const TMap<FString, FVariant>& InDecoderParams, const Electra::FCodecTypeFormat& InInitialCodecFormat, const TMap<FString, FVariant>& InAdditionalFormatParams)
 {
 	Impl = MakePimpl<FImpl>();
 
@@ -217,13 +217,6 @@ bool FElectraDecoderBitstreamProcessorH265::WillModifyBitstreamInPlace()
 void FElectraDecoderBitstreamProcessorH265::Clear()
 {
 	Impl->Clear();
-}
-
-IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorH265::GetCSDFromConfigurationRecord(TArray<uint8>& OutCSD, const TMap<FString, FVariant>& InParamsWithDCRorCSD)
-{
-check(!"TODO");
-	OutCSD.Empty();
-	return EProcessResult::Ok;
 }
 
 IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProcessorH265::ProcessInputForDecoding(TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>& OutBSI, FElectraDecoderInputAccessUnit& InOutAccessUnit, const TMap<FString, FVariant>& InAccessUnitSidebandData)
