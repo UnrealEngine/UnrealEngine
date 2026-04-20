@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Internationalization/Internationalization.h"
 #include "Internationalization/Text.h"
 #include "Misc/DateTime.h"
 
@@ -18,19 +19,20 @@ namespace UE::AnimGen::Editor
 
 	struct ITrainingModel
 	{
-		virtual void Retrain() {}
-		virtual void FineTune() {}
-		virtual void Distill() {}
-		virtual void Stop() {}
 		virtual bool IsEmpty() const { return true; }
+
+		virtual void StartTraining() {}
+		virtual void StopTraining() {}
 		virtual bool IsTraining() const { return false; }
-		virtual bool SupportsDistill() const { return false; }
-		virtual bool SupportsFinetune() const { return false; }
-		virtual int32 GetIterationNum() const { return 0; }
-		virtual int32 GetMaxIterationNum() const { return 0; }
-		virtual ETrainingStatus GetTrainingStatus() const { return ETrainingStatus::NotStarted; }
-		virtual float GetTrainingLoss() const { return 0.0f; }
+
+		virtual int32 GetProgressBarNum() const { return 0; }
+		virtual FText GetProcessName(const int32 ProgressBarIdx) const { return NSLOCTEXT("AnimGenTraining", "TrainingProcess", "Training"); }
+		virtual int32 GetIterationNum(const int32 ProgressBarIdx) const { return 0; }
+		virtual int32 GetMaxIterationNum(const int32 ProgressBarIdx) const { return 0; }
+		virtual ETrainingStatus GetTrainingStatus(const int32 ProgressBarIdx) const { return ETrainingStatus::NotStarted; }
+		virtual float GetTrainingLoss(const int32 ProgressBarIdx) const { return 0.0f; }
+		virtual TOptional<FTimespan> GetEstimateTimeRemaining(const int32 ProgressBarIdx) const { return TOptional<FTimespan>(); };
+
 		virtual FText GetErrorMessage() const { return FText(); }
-		virtual TOptional<FTimespan> GetEstimateTimeRemaining() const { return TOptional<FTimespan>(); };
 	};
 }

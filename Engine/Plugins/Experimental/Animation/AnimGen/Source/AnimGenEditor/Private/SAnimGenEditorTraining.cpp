@@ -16,100 +16,81 @@ namespace UE::AnimGen::Editor
 	{
 		TrainingModel = InTrainingModel;
 
-		ChildSlot
-		[
-			SNew(SVerticalBox)
-				+SVerticalBox::Slot()
-				.Padding(10.0f, 10.0f)
-				.MaxHeight(30.0f)
-				[
-					SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						.Padding(10.0f, 0.0f)
-						.AutoWidth()
-						[
-							SNew(SButton)
-								.Text(LOCTEXT("Retrain", "Retrain"))
-								.IsEnabled_Lambda([this]() { return TrainingModel.IsValid() ? !TrainingModel.Pin()->IsTraining() : false;  })
-								.OnClicked_Lambda([this]() { if (TrainingModel.IsValid()) { TrainingModel.Pin()->Retrain(); return FReply::Handled(); } return FReply::Unhandled(); })
-						]
-						+ SHorizontalBox::Slot()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						.Padding(10.0f, 0.0f)
-						.AutoWidth()
-						[
-							SNew(SButton)
-								.Text(LOCTEXT("FineTune", "Fine Tune"))
-								.Visibility_Lambda([this]() { return TrainingModel.Pin()->SupportsFinetune() ? EVisibility::Visible : EVisibility::Collapsed; })
-								.IsEnabled_Lambda([this]() { return TrainingModel.IsValid() ? !TrainingModel.Pin()->IsTraining() && !TrainingModel.Pin()->IsEmpty() : false;  })
-								.OnClicked_Lambda([this]() { if (TrainingModel.IsValid()) { TrainingModel.Pin()->FineTune(); return FReply::Handled(); } return FReply::Unhandled(); })
-						]
-						+ SHorizontalBox::Slot()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						.Padding(10.0f, 0.0f)
-						.AutoWidth()
-						[
-							SNew(SButton)
-								.Text(LOCTEXT("Distill", "Distill"))
-								.Visibility_Lambda([this]() { return TrainingModel.Pin()->SupportsDistill() ? EVisibility::Visible : EVisibility::Collapsed; })
-								.IsEnabled_Lambda([this]() { return TrainingModel.IsValid() ? !TrainingModel.Pin()->IsTraining() && TrainingModel.Pin()->SupportsDistill() : false;  })
-								.OnClicked_Lambda([this]() { if (TrainingModel.IsValid()) { TrainingModel.Pin()->Distill(); return FReply::Handled(); } return FReply::Unhandled(); })
-						]
-						+ SHorizontalBox::Slot()
-						.HAlign(HAlign_Left)
-						.VAlign(VAlign_Center)
-						.Padding(10.0f, 0.0f)
-						.AutoWidth()
-						[
-							SNew(SButton)
-								.Text(LOCTEXT("Stop", "Stop"))
-								.IsEnabled_Lambda([this]() { return TrainingModel.IsValid() ? TrainingModel.Pin()->IsTraining() : false;  })
-								.OnClicked_Lambda([this]() { if (TrainingModel.IsValid()) { TrainingModel.Pin()->Stop(); return FReply::Handled(); } return FReply::Unhandled(); })
-						]
+		TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.Padding(10.0f, 10.0f)
+			.MaxHeight(30.0f)
+			[
+				SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.Padding(10.0f, 0.0f)
+					.AutoWidth()
+					[
+						SNew(SButton)
+							.Text(LOCTEXT("Train", "Train"))
+							.IsEnabled_Lambda([this]() { return TrainingModel.IsValid() ? !TrainingModel.Pin()->IsTraining() : false;  })
+							.OnClicked_Lambda([this]() { if (TrainingModel.IsValid()) { TrainingModel.Pin()->StartTraining(); return FReply::Handled(); } return FReply::Unhandled(); })
+					]
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.Padding(10.0f, 0.0f)
+					.AutoWidth()
+					[
+						SNew(SButton)
+							.Text(LOCTEXT("Cancel", "Cancel"))
+							.IsEnabled_Lambda([this]() { return TrainingModel.IsValid() ? TrainingModel.Pin()->IsTraining() : false;  })
+							.OnClicked_Lambda([this]() { if (TrainingModel.IsValid()) { TrainingModel.Pin()->StopTraining(); return FReply::Handled(); } return FReply::Unhandled(); })
+					]
 
-				]
-				+SVerticalBox::Slot()
+			];
+
+		const int32 ProgressBarNum = TrainingModel.IsValid() ? TrainingModel.Pin()->GetProgressBarNum() : 0;
+
+		for (int32 ProgressBarIdx = 0; ProgressBarIdx < ProgressBarNum; ProgressBarIdx++)
+		{
+			VerticalBox->AddSlot()
 				.Padding(10.0f, 10.0f)
 				.MaxHeight(20.0f)
 				[
 					SNew(SProgressBar)
-						.Percent_Lambda([this]()
-							{ 
+						.Percent_Lambda([this, ProgressBarIdx]()
+							{
 								if (TrainingModel.IsValid())
 								{
-									const int32 Iteration = TrainingModel.Pin()->GetIterationNum();
-									const int32 MaxIteration = TrainingModel.Pin()->GetMaxIterationNum();
+									const int32 Iteration = TrainingModel.Pin()->GetIterationNum(ProgressBarIdx);
+									const int32 MaxIteration = TrainingModel.Pin()->GetMaxIterationNum(ProgressBarIdx);
 									return MaxIteration > 1 ? TOptional<float>((float)Iteration / (MaxIteration - 1)) : TOptional<float>(0.0f);
 								}
 
 								return TOptional<float>(0.0f);
 							})
-				]
-				+SVerticalBox::Slot()
+				];
+
+			VerticalBox->AddSlot()
 				.Padding(10.0f, 10.0f)
 				.MaxHeight(30.0f)
 				[
-					SNew(STextBlock).Text_Lambda([this]()
+					SNew(STextBlock).Text_Lambda([this, ProgressBarIdx]()
 						{
 							if (TrainingModel.IsValid())
 							{
 								const TSharedPtr<ITrainingModel> Model = TrainingModel.Pin();
 
-								FText ErrorMessage = Model->GetErrorMessage();
+								const FText Name = Model->GetProcessName(ProgressBarIdx);
+								const FText ErrorMessage = Model->GetErrorMessage();
 
 								if (!ErrorMessage.IsEmpty()) { return ErrorMessage; }
 
-								switch (Model->GetTrainingStatus())
+								switch (Model->GetTrainingStatus(ProgressBarIdx))
 								{
-								case ETrainingStatus::NotStarted: return LOCTEXT("NotStartedStatus", "Status: Training not started.");
-								case ETrainingStatus::Preparing: return LOCTEXT("PreparingStatus", "Status: Preparing training...");
+								case ETrainingStatus::NotStarted: return FText::Format(LOCTEXT("NotStartedStatus", "Status: {0} not started."), Name);
+								case ETrainingStatus::Preparing: return FText::Format(LOCTEXT("PreparingStatus", "Status: Waiting..."), Name);
 								case ETrainingStatus::Training:
 								{
-									TOptional<FTimespan> RemainingTime = Model->GetEstimateTimeRemaining();
+									TOptional<FTimespan> RemainingTime = Model->GetEstimateTimeRemaining(ProgressBarIdx);
 
 									FText TimeRemainingText;
 									if (RemainingTime.IsSet())
@@ -133,13 +114,14 @@ namespace UE::AnimGen::Editor
 									IterationFormatOptions.SetMinimumIntegralDigits(7);
 									IterationFormatOptions.SetUseGrouping(false);
 
-									return FText::Format(LOCTEXT("TrainingStatus", "Status: Training iteration {0} of {1}, loss {2}{3}"),
-										FText::AsNumber(Model->GetIterationNum(), &IterationFormatOptions),
-										FText::AsNumber(Model->GetMaxIterationNum(), &IterationFormatOptions),
-										FText::AsNumber(Model->GetTrainingLoss(), &LossFormatOptions),
+									return FText::Format(LOCTEXT("TrainingStatus", "Status: {0} iteration {1} of {2}, loss {3}{4}"),
+										Name,
+										FText::AsNumber(Model->GetIterationNum(ProgressBarIdx), &IterationFormatOptions),
+										FText::AsNumber(Model->GetMaxIterationNum(ProgressBarIdx), &IterationFormatOptions),
+										FText::AsNumber(Model->GetTrainingLoss(ProgressBarIdx), &LossFormatOptions),
 										TimeRemainingText);
 								}
-								case ETrainingStatus::Done: return LOCTEXT("DoneStatus", "Status: Training complete.");
+								case ETrainingStatus::Done: return FText::Format(LOCTEXT("DoneStatus", "Status: {0} complete."), Name);
 								default: return LOCTEXT("ErrorStatus", "Error");
 								}
 							}
@@ -148,8 +130,14 @@ namespace UE::AnimGen::Editor
 								return FText();
 							}
 						})
-				]
-		];
+				];
+		}
+
+
+		ChildSlot
+			[
+				StaticCastSharedRef<SWidget>(VerticalBox)
+			];
 
 	}
 }
