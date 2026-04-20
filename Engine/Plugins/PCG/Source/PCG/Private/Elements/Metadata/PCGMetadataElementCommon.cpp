@@ -65,25 +65,19 @@ namespace PCGMetadataElementCommon
 			checkNoEntry();
 			return false;
 		}
-
-		// Early out - contrary to ApplyOnAccessorRange, having a zero count here is not an error
-		if (Count == 0)
+		
+		const int32 NumberOfIterations = (Count + Params.ChunkSize - 1) / Params.ChunkSize;
+		
+		for (int32 i = 0; i < NumberOfIterations; ++i)
 		{
-			return true;
-		}
-
-		auto Operation = [&Params, Count](auto Dummy)
-		{
-			using OutputType = decltype(Dummy);
-
-			auto SetToAccessor = [&Params](const TArrayView<OutputType>& View, const int32 Start, const int32 Range)
+			const int32 StartIndex = i * Params.ChunkSize;
+			const int32 Range = FMath::Min(Count - StartIndex, Params.ChunkSize);
+			if (!Params.InAccessor->CopyTo(*Params.InKeys, *Params.OutAccessor, *Params.OutKeys, StartIndex, Range, Params.Flags))
 			{
-				Params.OutAccessor->SetRange<OutputType>(View, Start, *Params.OutKeys, Params.Flags);
-			};
-
-			return PCGMetadataElementCommon::ApplyOnAccessorRange<OutputType>(*Params.InKeys, *Params.InAccessor, SetToAccessor, Params.Flags, Params.ChunkSize, Count);
-		};
-
-		return PCGMetadataAttribute::CallbackWithRightType(Params.OutAccessor->GetUnderlyingType(), Operation);
+				return false;
+			}
+		}
+		
+		return true;
 	}
 }

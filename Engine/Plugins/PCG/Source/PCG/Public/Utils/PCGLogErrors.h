@@ -63,17 +63,18 @@ namespace PCGLog
 		PCG_API void LogFailToCreateAccessorError(const FPCGAttributePropertySelector& Selector, const FPCGContext* InContext = nullptr);
 		PCG_API void LogInvalidMetadataDomain(const FPCGAttributePropertySelector& Selector, const FPCGContext* InContext = nullptr);
 		PCG_API void LogInvalidMetadata(const FPCGContext* InContext = nullptr);
+		PCG_API void LogFailToCreateAttributeError(const FPCGMetadataAttributeDesc& Desc, const FPCGContext* InContext = nullptr);
 
 		template <typename T>
 		void LogFailToCreateAttributeError(const FText& AttributeName, const FPCGContext* InContext = nullptr)
 		{
-			PCGLog::LogErrorOnGraph(FText::Format(Format::CreateAttributeFailure, AttributeName, PCG::Private::GetTypeNameText<T>()), InContext);
+			LogFailToCreateAttributeError(PCG::Private::MakeAttributeDesc<T>(FName(AttributeName.ToString())), InContext);
 		}
 
 		template <typename T>
 		void LogFailToCreateAttributeError(FName AttributeName, const FPCGContext* InContext = nullptr)
 		{
-			LogFailToCreateAttributeError<T>(FText::FromName(AttributeName), InContext);
+			LogFailToCreateAttributeError(PCG::Private::MakeAttributeDesc<T>(AttributeName), InContext);
 		}
 
 		PCG_API void LogFailToGetAttributeError(const FText& AttributeName, const FPCGContext* InContext = nullptr);
