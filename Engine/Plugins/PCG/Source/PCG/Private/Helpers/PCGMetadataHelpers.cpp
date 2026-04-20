@@ -160,12 +160,8 @@ namespace PCGMetadataHelpers
 
 		bool bSuccess = false;
 
-		for (const auto& SelectorTuple : AttributeSelectorsWithOutputType)
+		for (const auto& [InputSource, OutputTarget, RequestedOutputType] : AttributeSelectorsWithOutputType)
 		{
-			const FPCGAttributePropertyInputSelector& InputSource = SelectorTuple.Get<0>();
-			const FPCGAttributePropertyOutputSelector& OutputTarget = SelectorTuple.Get<1>();
-			const EPCGMetadataTypes RequestedOutputType = SelectorTuple.Get<2>();
-
 			const FPCGAttributeIdentifier LocalSourceAttribute = FPCGAttributeIdentifier(InputSource.GetName(), SourceData->GetMetadataDomainIDFromSelector(InputSource));
 			const FPCGAttributeIdentifier LocalDestinationAttribute = FPCGAttributeIdentifier(OutputTarget.GetName(), TargetData->GetMetadataDomainIDFromSelector(OutputTarget));
 
@@ -296,51 +292,55 @@ namespace PCGMetadataHelpers
 					PCGLog::Metadata::LogFailToCreateAccessorError(InputSource, OptionalContext);
 					continue;
 				}
-
-				const uint16 OutputType = bOutputTypeCast ? static_cast<uint16>(RequestedOutputType) : InputAccessor->GetUnderlyingType();
-
-				if (bOutputTypeCast && InputAccessor->GetUnderlyingType() == OutputType && bSameOrigin && LocalSourceAttribute == LocalDestinationAttribute)
+				
+				FPCGMetadataAttributeDesc OutputDesc{};
+				if (bOutputTypeCast)
+				{
+					OutputDesc.ValueType = RequestedOutputType;
+				}
+				else
+				{
+					OutputDesc = InputAccessor->GetUnderlyingDesc();
+				}
+				
+				if (bOutputTypeCast && InputAccessor->GetUnderlyingDesc().IsSameType(OutputDesc) && bSameOrigin && LocalSourceAttribute == LocalDestinationAttribute)
 				{
 					// Nothing to do if we try to cast an attribute on itself with the same type
 					continue;
 				}
 
 				// If we have a cast, make sure it is valid
-				if (bOutputTypeCast && !PCG::Private::IsBroadcastableOrConstructible(InputAccessor->GetUnderlyingType(), OutputType))
+				if (bOutputTypeCast && !PCG::Private::IsBroadcastableOrConstructible(InputAccessor->GetUnderlyingDesc(), OutputDesc))
 				{
-					PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("CastInvalid", "Cannot convert InputAttribute '{0}' of type {1} into {2}"), InputSource.GetDisplayText(), PCG::Private::GetTypeNameText(InputAccessor->GetUnderlyingType()), PCG::Private::GetTypeNameText(OutputType)), OptionalContext);
+					PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("CastInvalid", "Cannot convert InputAttribute '{0}' of type {1} into {2}"), InputSource.GetDisplayText(), InputAccessor->GetUnderlyingDesc().GetTypeText(), OutputDesc.GetTypeText()), OptionalContext);
 					continue;
 				}
 
 				// If the target is an attribute, only create a new one if the attribute we don't have any extra.
 				// If it has any extra, it will try to write to it.
+				bool bShouldCopyDefaultValue = false;
 				if (!bOutputHasAnyExtra && bTargetIsAttribute)
 				{
-					auto CreateAttribute = [TargetMetadata, &OutputTarget, &InputAccessor, OptionalContext](auto Dummy) -> bool
+					FPCGMetadataDomain* TargetMetadataDomain = TargetMetadata->GetMetadataDomainFromSelector(OutputTarget);
+					if (!TargetMetadataDomain)
 					{
-						using AttributeType = decltype(Dummy);
-						AttributeType DefaultValue{};
-						if (!InputAccessor->Get(DefaultValue, FPCGAttributeAccessorKeysEntries(PCGInvalidEntryKey), EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible))
-						{
-							// It's OK to fail getting the default value, if for example the input accessor is a property. In that case, just fallback on 0.
-							DefaultValue = PCG::Private::MetadataTraits<AttributeType>::ZeroValue();
-						}
-
-						if (!PCGMetadataElementCommon::ClearOrCreateAttribute<AttributeType>(TargetMetadata, OutputTarget, std::move(DefaultValue)))
-						{
-							PCGLog::Metadata::LogFailToCreateAttributeError<AttributeType>(OutputTarget.GetDisplayText(), OptionalContext);
-							return false;
-						}
-						else
-						{
-							return true;
-						}
-					};
-
-					if (!PCGMetadataAttribute::CallbackWithRightType(OutputType, CreateAttribute))
-					{
+						PCGLog::Metadata::LogInvalidMetadataDomain(OutputTarget, OptionalContext);
 						continue;
 					}
+
+					OutputDesc.Name = OutputTarget.GetAttributeName();
+					if (TargetMetadataDomain->HasAttribute(OutputDesc.Name))
+					{
+						TargetMetadataDomain->DeleteAttribute(OutputDesc.Name);
+					}
+					
+					if (!TargetMetadataDomain->CreateAttribute(OutputDesc))
+					{
+						PCGLog::Metadata::LogFailToCreateAttributeError(OutputDesc, OptionalContext);
+						continue;
+					}
+
+					bShouldCopyDefaultValue = true;
 				}
 
 				TUniquePtr<IPCGAttributeAccessor> OutputAccessor = PCGAttributeAccessorHelpers::CreateAccessor(TargetData, OutputTarget);
@@ -359,21 +359,33 @@ namespace PCGMetadataHelpers
 				}
 
 				// Final verification (if not already done), if we can put the value of input into output
-				if (!bOutputTypeCast && !PCG::Private::IsBroadcastableOrConstructible(OutputType, OutputAccessor->GetUnderlyingType()))
+				if (!bOutputTypeCast && !PCG::Private::IsBroadcastableOrConstructible(OutputDesc, OutputAccessor->GetUnderlyingDesc()))
 				{
-					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("CannotConvertTypes", "Cannot convert input type {0} into output type {1}"), PCG::Private::GetTypeNameText(OutputType), PCG::Private::GetTypeNameText(OutputAccessor->GetUnderlyingType())), OptionalContext);
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("CannotConvertTypes", "Cannot convert input type {0} into output type {1}"), OutputDesc.GetTypeText(), OutputAccessor->GetUnderlyingDesc().GetTypeText()), OptionalContext);
 					continue;
 				}
 
 				// At this point, we are ready.
 				PCGMetadataElementCommon::FCopyFromAccessorToAccessorParams Params;
-				Params.InKeys = InputKeys.Get();
 				Params.InAccessor = InputAccessor.Get();
-				Params.OutKeys = OutputKeys.Get();
 				Params.OutAccessor = OutputAccessor.Get();
 				Params.IterationCount = PCGMetadataElementCommon::FCopyFromAccessorToAccessorParams::Out;
-				Params.Flags = EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible;
 
+				// Do a simple copy of the default value, if it is possible and needed. It is OK to fail if the input accessor is a property for example.
+				if (bShouldCopyDefaultValue)
+				{
+					FPCGAttributeAccessorKeysEntries DefaultEntryKeys{PCGInvalidEntryKey};
+					Params.InKeys = &DefaultEntryKeys;
+					Params.OutKeys = &DefaultEntryKeys;
+					Params.Flags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible | EPCGAttributeAccessorFlags::AllowSetDefaultValue;
+
+					PCGMetadataElementCommon::CopyFromAccessorToAccessor(Params);
+				}
+
+				// Then do the real copy
+				Params.InKeys = InputKeys.Get();
+				Params.OutKeys = OutputKeys.Get();
+				Params.Flags = EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible;
 				if (!PCGMetadataElementCommon::CopyFromAccessorToAccessor(Params))
 				{
 					PCGLog::LogWarningOnGraph(LOCTEXT("ErrorGettingSettingValues", "Error while getting/setting values"), OptionalContext);

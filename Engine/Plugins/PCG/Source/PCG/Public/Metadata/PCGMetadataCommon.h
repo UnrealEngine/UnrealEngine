@@ -315,6 +315,8 @@ struct FPCGMetadataAttributeDesc
 
 	/** Returns the string representing the type of this descriptor. */
 	PCG_API FString GetTypeString() const;
+	
+	FText GetTypeText() const { return FText::FromString(GetTypeString()); }
 
 	/** Create a descriptor from a Property. */
 	static PCG_API FPCGMetadataAttributeDesc CreateFromProperty(const FProperty* InProperty);

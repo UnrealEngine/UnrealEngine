@@ -112,6 +112,11 @@ namespace PCGLog::Metadata
 		LogErrorOnGraph(Format::InvalidMetadata, InContext);
 	}
 
+	void LogFailToCreateAttributeError(const FPCGMetadataAttributeDesc& AttributeDesc, const FPCGContext* InContext)
+	{
+		LogErrorOnGraph(FText::Format(Format::CreateAttributeFailure, FText::FromName(AttributeDesc.Name), AttributeDesc.GetTypeText()), InContext);
+	}
+
 	void LogInvalidMetadataDomain(const FPCGAttributePropertySelector& Selector, const FPCGContext* InContext)
 	{
 		LogErrorOnGraph(FText::Format(Format::InvalidMetadataDomain, FText::FromName(Selector.GetDomainName())), InContext);
