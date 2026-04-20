@@ -5,6 +5,7 @@
 #include "MediaIOCorePlayerBase.h"
 #include "NDIMediaAPI.h"
 #include "UObject/ObjectKey.h"
+#include "ColorManagement/ColorSpace.h"
 
 class FNDIMediaAudioSamplePool;
 class FNDIMediaBinarySamplePool;
@@ -65,10 +66,19 @@ private:
 	/** Callback handler for audio frame reception. */
 	void HandleAudioFrameReceived(FNDIStreamReceiver* InReceiver, const NDIlib_audio_frame_v2_t& InAudioFrame, const FTimespan& InTime);
 
+	/** Callback handler for metadata reception. */
+	void HandleMetaDataReceived(FNDIStreamReceiver* InReceiver, FString InData, bool bInAttachedToVideoFrame);
+
 	void VerifyFrameDropCount();
 
 	/** Update the color settings resulting from Ndi setting + media source overrides. */
 	void UpdateNdiColorSettings();
+
+	/** Parse and apply stream color metadata received from NDI. */
+	void ApplyNdiColorMetadata(const FString& InData);
+
+	/** Clear stream-derived color metadata. */
+	void ClearNdiColorMetadata();
 
 private:
 	/** Keep track of the options (media source) object this player was opened with to filter global events. */
@@ -118,8 +128,19 @@ private:
 	/** Handles for the receiver delegates */ 
 	FDelegateHandle VideoReceivedHandle;
 	FDelegateHandle AudioReceivedHandle;
+	FDelegateHandle MetadataReceivedHandle;
 	FDelegateHandle ConnectedHandle;
 	FDelegateHandle DisconnectedHandle;
+
+	/** Protects stream color metadata values when metadata is received from another thread. */
+	mutable FCriticalSection MetadataColorSyncContext;
+
+	/** Latest stream-derived color metadata interpreted from NDI metadata packets. */
+	UE::Color::EEncoding StreamEncodingOverride = UE::Color::EEncoding::None;
+	TOptional<UE::Color::FColorSpace> StreamColorSpaceOverride;
+
+	/** Last metadata blob fed to ApplyNdiColorMetadata; used to skip re-parsing identical frame-attached metadata. */
+	FString LastAppliedMetadata;
 
 	/** Media Sample pools */
 	TUniquePtr<FNDIMediaTextureSamplePool> TextureSamplePool;
