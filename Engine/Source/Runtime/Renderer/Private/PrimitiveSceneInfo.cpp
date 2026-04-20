@@ -188,7 +188,6 @@ FPrimitiveFlagsCompact::FPrimitiveFlagsCompact(const FPrimitiveSceneProxy* Proxy
 	, bIsNaniteMesh(Proxy->IsNaniteMesh())
 	, bIsAlwaysVisible(Proxy->IsAlwaysVisible())
 	, bSupportsGPUScene(Proxy->SupportsGPUScene())
-	, bIsForceHidden(Proxy->IsForceHidden())
 {}
 
 FPrimitiveSceneInfoCompact::FPrimitiveSceneInfoCompact(FPrimitiveSceneInfo* InPrimitiveSceneInfo) :
