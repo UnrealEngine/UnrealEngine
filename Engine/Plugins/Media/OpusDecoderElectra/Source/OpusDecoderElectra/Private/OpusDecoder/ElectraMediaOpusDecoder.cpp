@@ -101,8 +101,7 @@ public:
 	{
 	}
 
-	FElectraOpusDecoder(const TMap<FString, FVariant>& InOptions);
-
+	FElectraOpusDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraOpusDecoder();
 
 	IElectraDecoder::EType GetType() const override
@@ -167,11 +166,6 @@ private:
 		}
 	};
 
-	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-	{
-		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-	}
-
 	int32 OpusSamplingRate() const
 	{
 		if (DOpsConfig.SampleRate <= 0 || DOpsConfig.SampleRate > 24000)
@@ -207,7 +201,6 @@ private:
 
 	OpusMSDecoder* DecoderHandle = nullptr;
 
-	uint32 Codec4CC = 0;
 	TSharedPtr<FElectraAudioDecoderOutputOpus_Common, ESPMode::ThreadSafe> CurrentOutput;
 	int32 RemainingPreSkip = -1;
 	bool bFlushPending = false;
@@ -241,26 +234,33 @@ public:
 		OutCodecFactories.Add(AsShared());
 	}
 
-	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
-	{
-		// Quick check if this is an ask for an encoder or for a 4CC we do not support.
-		if (bInEncoder || !Permitted4CCs.Contains(InCodecFormat))
-		{
-			return 0;
-		}
-		OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Opus"))));
-		return 5;
-	}
-
 	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
 	{
 		FElectraOpusDecoder::GetConfigurationOptions(OutOptions);
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
+	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
 	{
-		return MakeShared<FElectraOpusDecoder, ESPMode::ThreadSafe>(InOptions);
+		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Audio || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
+		{
+			return 0;
+		}
+		if (!InCodecFormat.RFC6381.Equals(TEXT("Opus"), ESearchCase::IgnoreCase))
+		{
+			return 0;
+		}
+		if (InCodecFormat.HumanReadableFormatInfo.IsEmpty())
+		{
+			OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Opus"))));
+		}
+		return 5;
 	}
+
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override
+	{
+		return InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FAudio>() ? MakeShared<FElectraOpusDecoder, ESPMode::ThreadSafe>(InCodecFormat, InAdditionalOptions) : TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe>();
+	}
+
 
 	const IProviderInformation& GetProviderInformation() const override
 	{ return *this; }
@@ -276,10 +276,8 @@ public:
 	FString LibName;
 	FString LibVersion;
 	static TSharedPtr<FElectraCommonAudioOpusDecoderFactory, ESPMode::ThreadSafe> Self;
-	static TArray<FString> Permitted4CCs;
 };
 TSharedPtr<FElectraCommonAudioOpusDecoderFactory, ESPMode::ThreadSafe> FElectraCommonAudioOpusDecoderFactory::Self;
-TArray<FString> FElectraCommonAudioOpusDecoderFactory::Permitted4CCs = { TEXT("Opus") };
 
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
@@ -312,9 +310,16 @@ TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FElectraMediaOpusDecoder::
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-FElectraOpusDecoder::FElectraOpusDecoder(const TMap<FString, FVariant>& InOptions)
+FElectraOpusDecoder::FElectraOpusDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
+	if (InCodecFormat.DCR.Num())
+	{
+		bHaveParseddOps = Parse_dOps(DOpsConfig, InCodecFormat.DCR, false);
+	}
+	if (!bHaveParseddOps && InCodecFormat.ExtraBoxes.Contains(MP4Utilities::MakeBoxAtom('d','O','p','s')))
+	{
+		bHaveParseddOps = Parse_dOps(DOpsConfig, InCodecFormat.ExtraBoxes[MP4Utilities::MakeBoxAtom('d','O','p','s')], false);
+	}
 }
 
 FElectraOpusDecoder::~FElectraOpusDecoder()
@@ -487,9 +492,10 @@ IElectraDecoder::ECSDCompatibility FElectraOpusDecoder::IsCompatibleWith(const T
 	{
 		return IElectraDecoder::ECSDCompatibility::Compatible;
 	}
-	TArray<uint8> SidebandData = ElectraDecodersUtil::GetVariantValueUInt8Array(CSDAndAdditionalOptions, TEXT("csd"));
+	TArray<uint8> DCR = ElectraDecodersUtil::GetVariantValueUInt8Array(CSDAndAdditionalOptions, TEXT("dcr"));
+	TArray<uint8> CSD = ElectraDecodersUtil::GetVariantValueUInt8Array(CSDAndAdditionalOptions, TEXT("csd"));
 	FDOpsConfig cfg;
-	if (!Parse_dOps(cfg, SidebandData, false))
+	if (!Parse_dOps(cfg, DCR.Num() ? DCR : CSD, false))
 	{
 		return IElectraDecoder::ECSDCompatibility::DrainAndReset;
 	}
@@ -713,11 +719,18 @@ IElectraDecoder::EDecoderError FElectraOpusDecoder::DecodeAccessUnit(const FInpu
 		// Parse the codec specific information
 		if (!bHaveParseddOps)
 		{
-			if (!Parse_dOps(DOpsConfig, ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("$dOps_box")), true))
+			if (InAdditionalOptions.Contains(TEXT("dcr")))
+			{
+				bHaveParseddOps = Parse_dOps(DOpsConfig, ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("dcr")), true);
+			}
+			if (!bHaveParseddOps && InAdditionalOptions.Contains(TEXT("dOps")))
+			{
+				bHaveParseddOps = Parse_dOps(DOpsConfig, ElectraDecodersUtil::GetVariantValueUInt8Array(InAdditionalOptions, TEXT("dOps")), true);
+			}
+			if (!bHaveParseddOps)
 			{
 				return IElectraDecoder::EDecoderError::Error;
 			}
-			bHaveParseddOps = true;
 		}
 		// Set up the channel map accordingly.
 		if (!SetupChannelMap())

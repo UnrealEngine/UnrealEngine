@@ -476,8 +476,7 @@ public:
 		OutOptions.Emplace(IElectraDecoderFeature::IsAdaptive, FVariant(true));
 	}
 
-	FVideoDecoderNVDECElectra(CUcontext InCudaContext, const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions);
-
+	FVideoDecoderNVDECElectra(CUcontext InCudaContext, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FVideoDecoderNVDECElectra();
 
 	IElectraDecoder::EType GetType() const override
@@ -501,30 +500,30 @@ public:
 	{
 		TMap<FString, FVariant> DecoderFeatures;
 		GetFeatures(DecoderFeatures);
-		switch(Codec4CC)
+		switch(InitialCodecFormat.FourCC)
 		{
 			case ElectraDecodersUtil::Make4CC('a','v','c','1'):
 			case ElectraDecodersUtil::Make4CC('a','v','c','3'):
 			{
-				return FElectraDecoderBitstreamProcessorH264::Create(DecoderFeatures, InitialCreationOptions);
+				return FElectraDecoderBitstreamProcessorH264::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 			}
 			case ElectraDecodersUtil::Make4CC('h','v','c','1'):
 			case ElectraDecodersUtil::Make4CC('h','e','v','1'):
 			{
-				return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCreationOptions);
+				return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 			}
 			case ElectraDecodersUtil::Make4CC('v','p','0','8'):
 			case ElectraDecodersUtil::Make4CC('v','p','0','9'):
 			{
-				return FElectraDecoderBitstreamProcessorVPx::Create(DecoderFeatures, InitialCreationOptions);
+				return FElectraDecoderBitstreamProcessorVPx::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 			}
 			case ElectraDecodersUtil::Make4CC('a','v','0','1'):
 			{
-				return FElectraDecoderBitstreamProcessorAV1::Create(DecoderFeatures, InitialCreationOptions);
+				return FElectraDecoderBitstreamProcessorAV1::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 			}
 			default:
 			{
-				return FElectraDecoderBitstreamProcessorGenericVideo::Create(DecoderFeatures, InitialCreationOptions);
+				return FElectraDecoderBitstreamProcessorGenericVideo::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 			}
 		}
 	}
@@ -589,6 +588,7 @@ private:
 	bool ConvertDecodedImageToNV12orP010(FVideoDecoderOutputNVDECElectra* InNewOutput, const FOutputInfo& InFormat, CUdeviceptr InDeviceSrcFrame, unsigned int InSrcPitch);
 
 	FDecoderStruct Decoder;
+	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
 	TArray<TSharedPtr<FDecoderInput, ESPMode::NotThreadSafe>> InDecoderInput;
 	TMap<int, FPendingInput> PendingInput;
@@ -597,7 +597,6 @@ private:
 	FString CodecName;
 	EDecodeState DecodeState = EDecodeState::Decoding;
 	bool bFlushOutput = false;
-	uint32 Codec4CC = 0;
 	uint32 MaxWidth;
 	uint32 MaxHeight;
 	uint32 MaxOutputBuffers;
@@ -637,13 +636,14 @@ public:
 		OutCodecFactories.Add(AsShared());
 	}
 
-	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
+	{
+		FVideoDecoderNVDECElectra::GetConfigurationOptions(OutOptions);
+	}
+
+	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
 	{
 		if (bDisableNVDEC)
-		{
-			return 0;
-		}
-		if (bInEncoder)
 		{
 			return 0;
 		}
@@ -651,19 +651,22 @@ public:
 		{
 			return 0;
 		}
+		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Video || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+		{
+			return 0;
+		}
+		const Electra::FCodecTypeFormat::FVideo& vi = InCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
 
-		uint32 Width = (uint32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("width"), 0);
-		uint32 Height = (uint32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("height"), 0);
-		double fps = ElectraDecodersUtil::GetVariantValueSafeDouble(InOptions, TEXT("fps"), 0.0);
+		uint32 Width = vi.Width;
+		uint32 Height = vi.Height;
 
 		// Check the codecs that NVDEC might support.
-		ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
 		CUVIDDECODECAPS decCaps;
 		FMemory::Memzero(decCaps);
-		if (ElectraDecodersUtil::ParseCodecH264(ci, InCodecFormat))
+		if (InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('a','v','c','1') || InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('a','v','c','3'))
 		{
 			// We only handle 8 bit here, so at most high profile
-			if (ci.Profile > 100)
+			if (vi.Profile.Profile > 100)
 			{
 				return 0;
 			}
@@ -671,77 +674,68 @@ public:
 			decCaps.eChromaFormat = cudaVideoChromaFormat_420;
 			decCaps.nBitDepthMinus8 = 0;
 		}
-		else if (ElectraDecodersUtil::ParseCodecH265(ci, InCodecFormat))
+		else if (InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('h','v','c','1') || InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('h','e','v','1'))
 		{
-			ElectraDecodersUtil::MPEG::H265::FHEVCDecoderConfigurationRecord DCR;
-			if (DCR.Parse(ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("dcr"))))
-			{
-				// Only 4:2:0
-				if (DCR.GetChromaFormat() != 1)
-				{
-					return 0;
-				}
-				ci.Profile = DCR.GetGeneralProfileIDC();
-				ci.Level = DCR.GetGeneralLevelIDC();
-				ci.NumBitsLuma = 8 + DCR.GetBitDepthLumaMinus8();
-			}
 			// For best compatibility with slightly older GPUs we only support Main and Main10 profile
-			if (ci.Profile != 1 && ci.Profile != 2)
+			if (vi.Profile.Profile != 1 && vi.Profile.Profile != 2)
 			{
 				return 0;
 			}
 			// Level 6.0 is already quite large and at the moment also the highest supported one.
-			if (ci.Level > 180)
+			if (vi.Profile.Level > 180)
 			{
 				return 0;
 			}
-			if (ci.NumBitsLuma > 10)
+			if (vi.BitDepth > 10)
 			{
 				return 0;
 			}
 			decCaps.eCodecType = cudaVideoCodec_HEVC;
 			decCaps.eChromaFormat = cudaVideoChromaFormat_420;
-			decCaps.nBitDepthMinus8 = ci.NumBitsLuma ? ci.NumBitsLuma - 8 : 0;
+			decCaps.nBitDepthMinus8 = vi.BitDepth ? vi.BitDepth - 8 : 0;
 		}
-		else if (ElectraDecodersUtil::ParseCodecAV1(ci, InCodecFormat, ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$av1C_box")), ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$colr_box"))))
+		else if (InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('a','v','0','1'))
 		{
 			// Only profile 0 is supported at the moment
-			if (ci.Profile > 0)
+			if (vi.Profile.Profile > 0)
 			{
 				return 0;
 			}
 			// Up to level 6.0
-			if (ci.Level > 16)
+			if (vi.Profile.Level > 16)
 			{
 				return 0;
 			}
 			decCaps.eCodecType = cudaVideoCodec_AV1;
 			decCaps.eChromaFormat = cudaVideoChromaFormat_420;
-			decCaps.nBitDepthMinus8 = ci.NumBitsLuma ? ci.NumBitsLuma - 8 : 0;
+			decCaps.nBitDepthMinus8 = vi.BitDepth ? vi.BitDepth - 8 : 0;
 		}
-		else if (ElectraDecodersUtil::ParseCodecVP9(ci, InCodecFormat, ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$vpcC_box"))))
+		else if (InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('v','p','0','9'))
 		{
-			check(ci.Extras.IsType<ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo>());
-			const ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo& Col = ci.Extras.Get<ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo>();
+			// We do need the color info here. If it is not present we return;
+			if (!vi.OptColorInfo.IsSet())
+			{
+				return 0;
+			}
 			// Only 4:2:0 chroma subsampling
-			if (Col.chromaSubsampling != 0 && Col.chromaSubsampling != 1)
+			if (vi.OptColorInfo.GetValue().chromaSubsampling != 0 && vi.OptColorInfo.GetValue().chromaSubsampling != 1)
 			{
 				return 0;
 			}
 			// Only profile 0 and 2
-			if (ci.Profile != 0 && ci.Profile != 2)
+			if (vi.Profile.Profile != 0 && vi.Profile.Profile != 2)
 			{
 				return 0;
 			}
 			decCaps.eCodecType = cudaVideoCodec_VP9;
 			decCaps.eChromaFormat = cudaVideoChromaFormat_420;
-			decCaps.nBitDepthMinus8 = ci.NumBitsLuma ? ci.NumBitsLuma - 8 : 0;
+			decCaps.nBitDepthMinus8 = vi.BitDepth ? vi.BitDepth - 8 : 0;
 		}
-		else if (ElectraDecodersUtil::ParseCodecVP8(ci, InCodecFormat, ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$vpcC_box"))))
+		else if (InCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('v','p','0','8'))
 		{
 			decCaps.eCodecType = cudaVideoCodec_VP8;
 			decCaps.eChromaFormat = cudaVideoChromaFormat_420;
-			decCaps.nBitDepthMinus8 = ci.NumBitsLuma ? ci.NumBitsLuma - 8 : 0;
+			decCaps.nBitDepthMinus8 = vi.BitDepth ? vi.BitDepth - 8 : 0;
 		}
 		else
 		{
@@ -775,7 +769,7 @@ public:
 					(Height && (Height < decCaps.nMinHeight || Height > decCaps.nMaxHeight)) ||
 					((Width >> 4) * (Height >> 4) > decCaps.nMaxMBCount))
 				{
-					UE_LOGF(LogNVDECElectraDecoder, VeryVerbose, "NVDEC does not support decoding of \"%ls\" at %u*%u on your GPU", *ci.RFC6381, Width, Height);
+					UE_LOGF(LogNVDECElectraDecoder, VeryVerbose, "NVDEC does not support decoding of \"%ls\" at %u*%u on your GPU", *InCodecFormat.RFC6381, Width, Height);
 					return 0;
 				}
 				// Vendor GPU accelerated decoding to return a large confidence score that should cause this to be used.
@@ -783,26 +777,22 @@ public:
 			}
 			else
 			{
-				UE_LOGF(LogNVDECElectraDecoder, VeryVerbose, "NVDEC does not support decoding of \"%ls\" on your GPU", *ci.RFC6381);
+				UE_LOGF(LogNVDECElectraDecoder, VeryVerbose, "NVDEC does not support decoding of \"%ls\" on your GPU", *InCodecFormat.RFC6381);
 			}
 		}
 		return 0;
 	}
 
-	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
-	{
-		FVideoDecoderNVDECElectra::GetConfigurationOptions(OutOptions);
-	}
-
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override
 	{
 		if (bDisableNVDEC)
 		{
 			return nullptr;
 		}
 		UE_LOGF(LogNVDECElectraDecoder, Verbose, "Created an NVDEC decoder.");
-		return MakeShared<FVideoDecoderNVDECElectra, ESPMode::ThreadSafe>(CudaContext, InCodecFormat, InOptions);
+		return InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>() ? MakeShared<FVideoDecoderNVDECElectra, ESPMode::ThreadSafe>(CudaContext, InCodecFormat, InAdditionalOptions) : TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe>();
 	}
+
 
 	const IProviderInformation& GetProviderInformation() const override
 	{ return *this; }
@@ -910,25 +900,52 @@ void FElectraMediaNVDECDecoder::Shutdown()
 /*********************************************************************************************************************/
 #if ELECTRA_DECODER_HAVE_NVDEC
 
-FVideoDecoderNVDECElectra::FVideoDecoderNVDECElectra(CUcontext InCudaContext, const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions)
+FVideoDecoderNVDECElectra::FVideoDecoderNVDECElectra(CUcontext InCudaContext, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 	: FNVDECMethods(InCudaContext)
-	, InitialCreationOptions(InOptions)
+	, InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
-	if (ElectraDecodersUtil::ParseCodecH264(ci, InCodecFormat) ||
-		ElectraDecodersUtil::ParseCodecH265(ci, InCodecFormat) ||
-		ElectraDecodersUtil::ParseCodecAV1(ci, InCodecFormat, ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$av1C_box")), ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$colr_box"))) ||
-		ElectraDecodersUtil::ParseCodecVP9(ci, InCodecFormat, ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$vpcC_box"))) ||
-		ElectraDecodersUtil::ParseCodecVP8(ci, InCodecFormat, ElectraDecodersUtil::GetVariantValueUInt8Array(InOptions, TEXT("$vpcC_box"))))
+	//const Electra::FCodecTypeFormat::FVideo& vid(InitialCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
+	switch(InitialCodecFormat.FourCC)
 	{
-		Codec4CC = ci.Codec4CC;
-		CodecName = ci.Codec;
+		case ElectraDecodersUtil::Make4CC('a','v','c','1'):
+		case ElectraDecodersUtil::Make4CC('a','v','c','3'):
+		{
+			CodecName = TEXT("AVC");
+			break;
+		}
+		case ElectraDecodersUtil::Make4CC('h','e','v','1'):
+		case ElectraDecodersUtil::Make4CC('h','v','c','1'):
+		{
+			CodecName = TEXT("HEVC");
+			break;
+		}
+		case ElectraDecodersUtil::Make4CC('v','p','0','8'):
+		{
+			CodecName = TEXT("VP8");
+			break;
+		}
+		case ElectraDecodersUtil::Make4CC('v','p','0','9'):
+		{
+			CodecName = TEXT("VP9");
+			break;
+		}
+		case ElectraDecodersUtil::Make4CC('a','v','0','1'):
+		{
+			CodecName = TEXT("AV1");
+			break;
+		}
+		default:
+		{
+			CodecName = TEXT("unknown");
+			break;
+		}
 	}
-
-	MaxWidth = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_width"), 1920), 16);
-	MaxHeight = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_height"), 1080), 16);
-	MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("max_output_buffers"), 5);
+	MaxWidth = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_width"), 1920), 16);
+	MaxHeight = (uint32)Align(ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_height"), 1080), 16);
+	MaxOutputBuffers = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InitialCreationOptions, TEXT("max_output_buffers"), 5);
 }
+
 
 FVideoDecoderNVDECElectra::~FVideoDecoderNVDECElectra()
 {
@@ -1177,7 +1194,7 @@ TSharedPtr<IElectraDecoderOutput, ESPMode::ThreadSafe> FVideoDecoderNVDECElectra
 bool FVideoDecoderNVDECElectra::InternalDecoderCreate(const FInputAccessUnit& InInputAccessUnit, const TMap<FString, FVariant>& InAdditionalOptions)
 {
 	CUVIDPARSERPARAMS pp {};
-	switch(Codec4CC)
+	switch(InitialCodecFormat.FourCC)
 	{
 		case ElectraDecodersUtil::Make4CC('a','v','c','1'):
 		case ElectraDecodersUtil::Make4CC('a','v','c','3'):
@@ -1519,7 +1536,7 @@ FVideoDecoderNVDECElectra::EConvertResult FVideoDecoderNVDECElectra::ConvertDeco
 	{
 		// It is possible that with VP9 we get more than one output corresponding to the same
 		// input access unit (and thus PTS) if the AU contains a superframe.
-		if (Codec4CC == ElectraDecodersUtil::Make4CC('v','p','0','9'))
+		if (InitialCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('v','p','0','9'))
 		{
 			// We cannot return more than one frame to the upper level and thus need to ignore this frame.
 			return EConvertResult::Success;
@@ -1554,7 +1571,7 @@ FVideoDecoderNVDECElectra::EConvertResult FVideoDecoderNVDECElectra::ConvertDeco
 	NewOutput->NumBits = InOutputInfo.Format.bit_depth_luma_minus8 + 8;
 	NewOutput->AspectW = InOutputInfo.Format.display_aspect_ratio.x;
 	NewOutput->AspectH = InOutputInfo.Format.display_aspect_ratio.y;
-	NewOutput->Codec4CC = Codec4CC;
+	NewOutput->Codec4CC = InitialCodecFormat.FourCC;
 
 	// Map the frame.
 	CUVIDPROCPARAMS videoProcessingParameters {};

@@ -17,6 +17,7 @@
 #include "Utilities/StringHelpers.h"
 #include "Utils/MPEG/ElectraUtilsMPEGAudio.h"
 #include "Utils/AudioChannelMapper.h"
+#include "MP4Utilities.h"
 
 // Error codes must be in the 1000-1999 range. 1-999 is reserved for the decoder implementation.
 #define ERRCODE_AUDIO_INTERNAL_COULD_NOT_CREATE_DECODER			1001
@@ -49,7 +50,7 @@ public:
 	FAudioDecoderImpl();
 	virtual ~FAudioDecoderImpl();
 
-	static TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetDecoderFactory(FString& OutFormat, TMap<FString, FVariant>& OutAddtlCfg, const FStreamCodecInformation& InCodecInfo, TSharedPtrTS<FAccessUnit::CodecData> InCodecData);
+	static TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetDecoderFactory(TMap<FString, FVariant>& OutAddtlCfg, const FCodecTypeFormat& InCodecTypeFormat);
 
 	void SetPlayerSessionServices(IPlayerSessionServices* SessionServices) override;
 	void Open(TSharedPtrTS<FAccessUnit::CodecData> InCodecData) override;
@@ -216,9 +217,9 @@ ENUM_CLASS_FLAGS(FAudioDecoderImpl::EAUChangeFlags);
 
 bool IAudioDecoder::CanDecodeStream(const FStreamCodecInformation& InCodecInfo)
 {
+	Electra::FCodecTypeFormat ctf = InCodecInfo.ToCodecTypeFormat();
 	TMap<FString, FVariant> AddtlCfg;
-	FString Format;
-	return FAudioDecoderImpl::GetDecoderFactory(Format, AddtlCfg, InCodecInfo, nullptr).IsValid();
+	return FAudioDecoderImpl::GetDecoderFactory(AddtlCfg, ctf).IsValid();
 }
 
 IAudioDecoder* IAudioDecoder::Create()
@@ -230,42 +231,15 @@ IAudioDecoder* IAudioDecoder::Create()
 /***************************************************************************************************************************************************/
 /***************************************************************************************************************************************************/
 
-TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FAudioDecoderImpl::GetDecoderFactory(FString& OutFormat, TMap<FString, FVariant>& OutAddtlCfg, const FStreamCodecInformation& InCodecInfo, TSharedPtrTS<FAccessUnit::CodecData> InCodecData)
+TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FAudioDecoderImpl::GetDecoderFactory(TMap<FString, FVariant>& OutAddtlCfg, const FCodecTypeFormat& InCodecTypeFormat)
 {
-	check(InCodecInfo.IsAudioCodec());
-	if (!InCodecInfo.IsAudioCodec())
+	IElectraCodecFactoryModule* FactoryModule = static_cast<IElectraCodecFactoryModule*>(FModuleManager::Get().GetModule(TEXT("ElectraCodecFactory")));
+	if (!FactoryModule || !InCodecTypeFormat.Properties.IsType<FCodecTypeFormat::FAudio>())
 	{
 		return nullptr;
 	}
-
-	IElectraCodecFactoryModule* FactoryModule = static_cast<IElectraCodecFactoryModule*>(FModuleManager::Get().GetModule(TEXT("ElectraCodecFactory")));
-	check(FactoryModule);
-
-	OutAddtlCfg.Add(TEXT("channel_configuration"), FVariant((uint32) InCodecInfo.GetChannelConfiguration()));
-	OutAddtlCfg.Add(TEXT("num_channels"), FVariant((int32) InCodecInfo.GetNumberOfChannels()));
-	OutAddtlCfg.Add(TEXT("sample_rate"), FVariant((int32)InCodecInfo.GetSamplingRate()));
-	if (InCodecData.IsValid() && InCodecData->CodecSpecificData.Num())
-	{
-		OutAddtlCfg.Add(TEXT("csd"), FVariant(InCodecData->CodecSpecificData));
-	}
-	else
-	{
-		OutAddtlCfg.Add(TEXT("csd"), FVariant(InCodecInfo.GetCodecSpecificData()));
-	}
-	if (InCodecData.IsValid() && InCodecData->RawCSD.Num())
-	{
-		OutAddtlCfg.Add(TEXT("dcr"), FVariant(InCodecData->RawCSD));
-	}
-	OutFormat = InCodecInfo.GetCodecSpecifierRFC6381();
-	if (OutFormat.Len() == 0)
-	{
-		OutFormat = InCodecInfo.GetMimeTypeWithCodecAndFeatures();
-	}
-	OutAddtlCfg.Add(TEXT("codec_name"), FVariant(OutFormat));
-	OutAddtlCfg.Add(TEXT("codec_4cc"), FVariant((uint32)InCodecInfo.GetCodec4CC()));
-	InCodecInfo.GetExtras().ConvertTo(OutAddtlCfg, TEXT("$"));
-	TMap<FString, FVariant> FormatInfo;
-	return FactoryModule->GetBestFactoryForFormat(FormatInfo, OutFormat, false, OutAddtlCfg);
+	TMap<FString, FVariant> NoAdditionalOptions;
+	return FactoryModule->GetBestDecoderFactoryForFormat(OutAddtlCfg, InCodecTypeFormat, NoAdditionalOptions);
 }
 
 
@@ -483,9 +457,18 @@ bool FAudioDecoderImpl::InternalDecoderCreate()
 		return PostError(0, TEXT("No CSD to create audio decoder with"), ERRCODE_AUDIO_INTERNAL_COULD_NOT_CREATE_DECODER);
 	}
 
+	FCodecTypeFormat CodecTypeFormat = CurrentCodecData->ParsedInfo.ToCodecTypeFormat();
+	if (CodecTypeFormat.DCR.IsEmpty() && CurrentCodecData->RawCSD.Num())
+	{
+		CodecTypeFormat.DCR = CurrentCodecData->RawCSD;
+	}
+	if (CodecTypeFormat.CSD.IsEmpty() && CurrentCodecData->CodecSpecificData.Num())
+	{
+		CodecTypeFormat.CSD = CurrentCodecData->CodecSpecificData;
+	}
+
 	TMap<FString, FVariant> AddtlCfg;
-	FString Format;
-	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> Factory = GetDecoderFactory(Format, AddtlCfg, CurrentCodecData->ParsedInfo, CurrentCodecData);
+	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> Factory = GetDecoderFactory(AddtlCfg, CodecTypeFormat);
 	if (!Factory.IsValid())
 	{
 		return PostError(-2, TEXT("No decoder factory found to create an audio decoder"), ERRCODE_AUDIO_INTERNAL_COULD_NOT_CREATE_DECODER);
@@ -495,7 +478,7 @@ bool FAudioDecoderImpl::InternalDecoderCreate()
 		SessionServices->GetMediaInfoDictionary().Set(MediaInfoAudioDecoderProvider, FVariantValue(Factory->GetProviderInformation().GetName()));
 	}
 
-	DecoderInstance = Factory->CreateDecoderForFormat(Format, AddtlCfg);
+	DecoderInstance = Factory->CreateDecoder(CodecTypeFormat, AddtlCfg);
 	if (!DecoderInstance.IsValid() || DecoderInstance->GetError().IsSet())
 	{
 		InternalDecoderDestroy();
@@ -678,8 +661,30 @@ FAudioDecoderImpl::EAUChangeFlags FAudioDecoderImpl::GetAndPrepareInputAU()
 				{
 					CurrentCodecData = CurrentAccessUnit->AccessUnit->AUCodecData;
 					CSDOptions.Empty();
-					CSDOptions.Emplace(TEXT("csd"), FVariant(CurrentCodecData->CodecSpecificData));
-					CurrentCodecData->ParsedInfo.GetExtras().ConvertTo(CSDOptions, TEXT("$"));
+					// Prepare the codec type format structure.
+					FCodecTypeFormat ctf = CurrentCodecData->ParsedInfo.ToCodecTypeFormat();
+					if (CurrentCodecData->RawCSD.Num())
+					{
+						ctf.DCR = CurrentCodecData->RawCSD;
+					}
+					if (CurrentCodecData->CodecSpecificData.Num())
+					{
+						ctf.CSD = CurrentCodecData->CodecSpecificData;
+					}
+					// Get CSD options from codec type format
+					if (ctf.DCR.Num())
+					{
+						CSDOptions.Emplace(TEXT("dcr"), FVariant(ctf.DCR));
+					}
+					if (ctf.CSD.Num())
+					{
+						CSDOptions.Emplace(TEXT("csd"), FVariant(ctf.CSD));
+					}
+					for(auto &It : ctf.ExtraBoxes)
+					{
+						FString BoxName = MP4Utilities::Printable4CC(It.Key);
+						CSDOptions.Emplace(BoxName, It.Value);
+					}
 				}
 
 				// The very first access unit can't have differences to the one before so we clear the flags.
@@ -702,9 +707,30 @@ IElectraDecoder::ECSDCompatibility FAudioDecoderImpl::IsCompatibleWith()
 		TMap<FString, FVariant> TestCSDOptions;
 		if (CurrentAccessUnit->AccessUnit->AUCodecData.IsValid())
 		{
-			TestCSDOptions.Emplace(TEXT("csd"), FVariant(CurrentAccessUnit->AccessUnit->AUCodecData->CodecSpecificData));
-			TestCSDOptions.Emplace(TEXT("dcr"), FVariant(CurrentAccessUnit->AccessUnit->AUCodecData->RawCSD));
-			CurrentAccessUnit->AccessUnit->AUCodecData->ParsedInfo.GetExtras().ConvertTo(TestCSDOptions, TEXT("$"));
+			// Prepare the codec type format structure.
+			FCodecTypeFormat ctf = CurrentAccessUnit->AccessUnit->AUCodecData->ParsedInfo.ToCodecTypeFormat();
+			if (CurrentAccessUnit->AccessUnit->AUCodecData->RawCSD.Num())
+			{
+				ctf.DCR = CurrentAccessUnit->AccessUnit->AUCodecData->RawCSD;
+			}
+			if (CurrentAccessUnit->AccessUnit->AUCodecData->CodecSpecificData.Num())
+			{
+				ctf.CSD = CurrentAccessUnit->AccessUnit->AUCodecData->CodecSpecificData;
+			}
+			// Get CSD options from codec type format
+			if (ctf.DCR.Num())
+			{
+				TestCSDOptions.Emplace(TEXT("dcr"), FVariant(ctf.DCR));
+			}
+			if (ctf.CSD.Num())
+			{
+				TestCSDOptions.Emplace(TEXT("csd"), FVariant(ctf.CSD));
+			}
+			for(auto &It : ctf.ExtraBoxes)
+			{
+				FString BoxName = MP4Utilities::Printable4CC(It.Key);
+				TestCSDOptions.Emplace(BoxName, It.Value);
+			}
 			Compatibility = DecoderInstance->IsCompatibleWith(TestCSDOptions);
 		}
 	}

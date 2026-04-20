@@ -230,8 +230,7 @@ public:
 		OutOptions.Emplace(IElectraDecoderFeature::IsAdaptive, FVariant(true));
 	}
 
-	FVideoDecoderAPVElectra(const TMap<FString, FVariant>& InOptions);
-
+	FVideoDecoderAPVElectra(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FVideoDecoderAPVElectra();
 
 	IElectraDecoder::EType GetType() const override
@@ -257,7 +256,7 @@ public:
 	{
 		TMap<FString, FVariant> DecoderFeatures;
 		GetFeatures(DecoderFeatures);
-		return FElectraDecoderBitstreamProcessorAPV::Create(DecoderFeatures, InitialCreationOptions);
+		return FElectraDecoderBitstreamProcessorAPV::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 	}
 
 	void Suspend() override
@@ -271,11 +270,10 @@ private:
 	int32 CreateDecoder();
 	void DestroyDecoder();
 
+	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
-
 	int32 AspectW = 0;
 	int32 AspectH = 0;
-	uint32 Codec4CC = 0;
 
 	IElectraDecoder::FError LastError;
 
@@ -309,37 +307,45 @@ public:
 		OutCodecFactories.Add(AsShared());
 	}
 
-	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
 	{
-		if (bInEncoder || !Permitted4CCs.Contains(InCodecFormat))
+		FVideoDecoderAPVElectra::GetConfigurationOptions(OutOptions);
+	}
+
+	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
+	{
+		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Video || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
 		{
 			return 0;
 		}
-		switch((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0))
+		switch(InCodecFormat.FourCC)
 		{
 			case ElectraDecodersUtil::Make4CC('a','p','v','1'):
 			{
-				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Advanced Professional Video (APV)"))));
-				break;
+				if (InCodecFormat.HumanReadableFormatInfo.IsEmpty())
+				{
+					OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Advanced Professional Video (APV)"))));
+				}
+				else
+				{
+					OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, InCodecFormat.HumanReadableFormatInfo);
+				}
+				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::IsEveryFrameKeyframe, FVariant(true));
+				return 1;
 			}
 			default:
 			{
 				break;
 			}
 		}
-		OutFormatInfo.Emplace(IElectraDecoderFormatInfo::IsEveryFrameKeyframe, FVariant(true));
-		return 1;
+		return 0;
 	}
 
-	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override
 	{
-		FVideoDecoderAPVElectra::GetConfigurationOptions(OutOptions);
+		return InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>() ? MakeShared<FVideoDecoderAPVElectra, ESPMode::ThreadSafe>(InCodecFormat, InAdditionalOptions) : TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe>();
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
-	{
-		return MakeShared<FVideoDecoderAPVElectra, ESPMode::ThreadSafe>(InOptions);
-	}
 
 	const IProviderInformation& GetProviderInformation() const override
 	{ return *this; }
@@ -356,10 +362,8 @@ public:
 	FString Version;
 
 	static TSharedPtr<FAPVVideoDecoderElectraFactory, ESPMode::ThreadSafe> Self;
-	static TArray<FString> Permitted4CCs;
 };
 TSharedPtr<FAPVVideoDecoderElectraFactory, ESPMode::ThreadSafe> FAPVVideoDecoderElectraFactory::Self;
-TArray<FString> FAPVVideoDecoderElectraFactory::Permitted4CCs = { TEXT("apv1") };
 
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
@@ -387,12 +391,16 @@ void FElectraMediaAPVDecoder::Shutdown()
 /*********************************************************************************************************************/
 /*********************************************************************************************************************/
 
-FVideoDecoderAPVElectra::FVideoDecoderAPVElectra(const TMap<FString, FVariant>& InOptions)
-	: InitialCreationOptions(InOptions)
+FVideoDecoderAPVElectra::FVideoDecoderAPVElectra(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
+	: InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	AspectW = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("aspect_w"), 0);
-	AspectH = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("aspect_h"), 0);
-	Codec4CC = (uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0);
+	if (InitialCodecFormat.Type == Electra::FCodecTypeFormat::EType::Video && InitialCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+	{
+		const Electra::FCodecTypeFormat::FVideo& vid(InitialCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
+		AspectW = (int32) vid.AspectRatioW;
+		AspectH = (int32) vid.AspectRatioH;
+	}
 }
 
 FVideoDecoderAPVElectra::~FVideoDecoderAPVElectra()
@@ -649,9 +657,9 @@ IElectraDecoder::EDecoderError FVideoDecoderAPVElectra::DecodeAccessUnit(const F
 		NewOutput->Buffers[0].BufferEncoding = EElectraTextureSamplePixelEncoding::Native;
 		NewOutput->Buffers[0].Pitch = OutputW * sizeof(uint16);
 
-		NewOutput->Codec4CC = Codec4CC;
+		NewOutput->Codec4CC = InitialCodecFormat.FourCC;
 		NewOutput->ExtraValues.Emplace(TEXT("codec"), FVariant(TEXT("apv")));
-		NewOutput->ExtraValues.Emplace(TEXT("codec_4cc"), FVariant(Codec4CC));
+		NewOutput->ExtraValues.Emplace(TEXT("codec_4cc"), FVariant(InitialCodecFormat.FourCC));
 
 		CurrentOutput = MoveTemp(NewOutput);
 	}

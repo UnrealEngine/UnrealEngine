@@ -359,7 +359,15 @@ static bool ParseCodecRFC_AVC(Electra::FCodecTypeFormat& InOut)
 		return false;
 	}
 	InOut.Type = Electra::FCodecTypeFormat::EType::Video;
+	if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+	{
+		InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
+	}
 	uint32 Codec4CC = rfc[3] == TCHAR('1') ? Make4CC('a','v','c','1') : Make4CC('a','v','c','3');
+	if (InOut.FourCC == 0)
+	{
+		InOut.FourCC = Codec4CC;
+	}
 	if (InOut.MimeType.IsEmpty())
 	{
 		InOut.MimeType = TEXT("video/H264");
@@ -404,14 +412,9 @@ static bool ParseCodecRFC_AVC(Electra::FCodecTypeFormat& InOut)
 		{
 			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from RFC6381 \"%ls\"", InOut.FourCC, Codec4CC, *InOut.RFC6381);
 		}
-		// Update the info only if no explicit or different 4CC is set.
-		if (InOut.FourCC == 0 || InOut.FourCC == Codec4CC)
+		if (InOut.FourCC == Codec4CC)
 		{
 			InOut.FourCC = Codec4CC;
-			if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
-			{
-				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
-			}
 			Electra::FCodecTypeFormat::FVideo& vid(InOut.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
 			vid.Profile = pl;
 		}
@@ -433,7 +436,15 @@ static bool ParseCodecRFC_HEVC(Electra::FCodecTypeFormat& InOut)
 		return false;
 	}
 	InOut.Type = Electra::FCodecTypeFormat::EType::Video;
+	if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+	{
+		InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
+	}
 	uint32 Codec4CC = rfc.StartsWith(TEXT("hev")) ? Make4CC('h','e','v','1') : Make4CC('h','v','c','1');
+	if (InOut.FourCC == 0)
+	{
+		InOut.FourCC = Codec4CC;
+	}
 	if (InOut.MimeType.IsEmpty())
 	{
 		InOut.MimeType = TEXT("video/H265");
@@ -511,14 +522,9 @@ static bool ParseCodecRFC_HEVC(Electra::FCodecTypeFormat& InOut)
 		{
 			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from RFC6381 \"%ls\"", InOut.FourCC, Codec4CC, *InOut.RFC6381);
 		}
-		// Update the info only if no explicit or different 4CC is set.
-		if (InOut.FourCC == 0 || InOut.FourCC == Codec4CC)
+		if (InOut.FourCC == Codec4CC)
 		{
 			InOut.FourCC = Codec4CC;
-			if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
-			{
-				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
-			}
 			Electra::FCodecTypeFormat::FVideo& vid(InOut.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
 			vid.Profile = pl;
 		}
@@ -539,7 +545,15 @@ static bool ParseCodecRFC_VPx(Electra::FCodecTypeFormat& InOut)
 		return false;
 	}
 	InOut.Type = Electra::FCodecTypeFormat::EType::Video;
+	if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+	{
+		InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
+	}
 	uint32 Codec4CC = (rfc.StartsWith(TEXT("vp08")) || rfc.StartsWith(TEXT("vp8"))) ? Make4CC('v','p','0','8') : Make4CC('v','p','0','9');
+	if (InOut.FourCC == 0)
+	{
+		InOut.FourCC = Codec4CC;
+	}
 	if (InOut.FourCC && InOut.FourCC != Codec4CC)
 	{
 		UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from RFC6381 \"%ls\"", InOut.FourCC, Codec4CC, *InOut.RFC6381);
@@ -579,10 +593,6 @@ static bool ParseCodecRFC_VPx(Electra::FCodecTypeFormat& InOut)
 				return false;
 			}
 
-			if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
-			{
-				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
-			}
 			Electra::FCodecTypeFormat::FVideo& vid(InOut.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
 			pl.Profile = Components[0];
 			pl.Level = Components[1];
@@ -621,15 +631,23 @@ static bool ParseCodecRFC_AV1(Electra::FCodecTypeFormat& InOut)
 		return false;
 	}
 	InOut.Type = Electra::FCodecTypeFormat::EType::Video;
-	if (InOut.MimeType.IsEmpty())
+	if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
 	{
-		InOut.MimeType = TEXT("video/AV1");
+		InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
 	}
 	const uint32 Codec4CC = Make4CC('a','v','0','1');
+	if (InOut.FourCC == 0)
+	{
+		InOut.FourCC = Codec4CC;
+	}
 	if (InOut.FourCC && InOut.FourCC != Codec4CC)
 	{
 		UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from RFC6381 \"%ls\"", InOut.FourCC, Codec4CC, *InOut.RFC6381);
 		InOut.FourCC = Codec4CC;
+	}
+	if (InOut.MimeType.IsEmpty())
+	{
+		InOut.MimeType = TEXT("video/AV1");
 	}
 	if (rfc.Len() > 4)
 	{
@@ -761,10 +779,6 @@ static bool ParseCodecRFC_AV1(Electra::FCodecTypeFormat& InOut)
 			return false;
 		}
 
-		if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
-		{
-			InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
-		}
 		Electra::FCodecTypeFormat::FVideo& vid(InOut.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
 		vid.Profile = pl;
 		vid.BitDepth = NumBitsLuma;
@@ -826,12 +840,18 @@ static bool ParseCodecRFC_MP4A(Electra::FCodecTypeFormat& InOut)
 		return false;
 	}
 	InOut.Type = Electra::FCodecTypeFormat::EType::Audio;
+	if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
+	{
+		InOut.Properties.Emplace<Electra::FCodecTypeFormat::FAudio>();
+	}
+	Electra::FCodecTypeFormat::FAudio& aud(InOut.Properties.Get<Electra::FCodecTypeFormat::FAudio>());
+
 	TArray<FString> Parts;
 	rfc.ParseIntoArray(Parts, TEXT("."));
-	uint32 Codec4CC = 0;
+	uint32 Codec4CC = Make4CC('m','p','4','a');
 	int32 AudioObjectType = 0;
-	int32 Layer = 0;
 	int32 Mpeg = 0;
+	int32 Layer = 0;
 	if (Parts.Num() > 1)
 	{
 		int32 OTI = 0;
@@ -911,17 +931,25 @@ static bool ParseCodecRFC_MP4A(Electra::FCodecTypeFormat& InOut)
 				return false;
 			}
 		}
+		if (!aud.ObjectType.IsType<Electra::FCodecTypeFormat::FAudio::FMPEGObjectType>())
+		{
+			aud.ObjectType.Emplace<Electra::FCodecTypeFormat::FAudio::FMPEGObjectType>();
+		}
+		Electra::FCodecTypeFormat::FAudio::FMPEGObjectType& OT(aud.ObjectType.Get<Electra::FCodecTypeFormat::FAudio::FMPEGObjectType>());
+		OT.ObjectType = (uint32) OTI;
+		OT.AudioObjectType = (uint32)AudioObjectType;
+		OT.MPEG = Mpeg;
+		OT.Layer = Layer;
 	}
 
+	if (InOut.FourCC == 0)
+	{
+		InOut.FourCC = Codec4CC;
+	}
 	if (InOut.FourCC && Codec4CC && InOut.FourCC != Codec4CC)
 	{
 		UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from RFC6381 \"%ls\"", InOut.FourCC, Codec4CC, *InOut.RFC6381);
 		InOut.FourCC = Codec4CC;
-	}
-
-	if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
-	{
-		InOut.Properties.Emplace<Electra::FCodecTypeFormat::FAudio>();
 	}
 
 	MakeHumanReadableRFC_MP4A(InOut, AudioObjectType, Mpeg, Layer);
@@ -955,7 +983,6 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 		{
 			bOk = ParseCodecRFC_AV1(InOut);
 		}
-
 		else if (InOut.RFC6381.StartsWith(CodecPrefix_MP4A))
 		{
 			bOk = ParseCodecRFC_MP4A(InOut);
@@ -967,6 +994,7 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 			{
 				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FAudio>();
 			}
+			InOut.FourCC = Make4CC('O','p','u','s');
 			InOut.HumanReadableFormatInfo = TEXT("Opus");
 		}
 		else if (InOut.RFC6381.StartsWith(CodecPrefix_Flac))
@@ -976,6 +1004,7 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 			{
 				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FAudio>();
 			}
+			InOut.FourCC = Make4CC('f','L','a','C');
 			InOut.HumanReadableFormatInfo = TEXT("Free Lossless Audio Codec (FLAC)");
 		}
 		else if (InOut.RFC6381.StartsWith(CodecPrefix_WebVTT))
@@ -985,6 +1014,7 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 			{
 				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
 			}
+			InOut.FourCC = Make4CC('w','v','t','t');
 			InOut.HumanReadableFormatInfo = TEXT("WebVTT");
 		}
 		else if (InOut.RFC6381.StartsWith(CodecPrefix_TTML))
@@ -994,6 +1024,7 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 			{
 				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
 			}
+			InOut.FourCC = Make4CC('s','t','p','p');
 			InOut.HumanReadableFormatInfo = TEXT("Timed Text (TTML)");
 		}
 		else if (InOut.RFC6381.StartsWith(CodecPrefix_TX3G))
@@ -1003,6 +1034,7 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 			{
 				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FSubtitle>();
 			}
+			InOut.FourCC = Make4CC('t','x','3','g');
 			InOut.HumanReadableFormatInfo = TEXT("Timed Text (TX3G)");
 		}
 	}
@@ -1013,6 +1045,14 @@ static bool DetermineCodecTypeFromRFC(Electra::FCodecTypeFormat& InOut)
 static int32 DetermineCodecTypeFromDCR_avcc(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* avcC_Box = InOut.ExtraBoxes.Find(Make4CC('a','v','c','C'));
+	// Check if in absence of the codec format box a codec specific DCR is provided.
+	bool bFromDCR = false;
+	if (!avcC_Box && InOut.DCR.Num() && (InOut.FourCC == Make4CC('a','v','c','1') || InOut.FourCC == Make4CC('a','v','c','3')))
+	{
+		InOut.ExtraBoxes.Emplace(Make4CC('a','v','c','C'), InOut.DCR);
+		avcC_Box = InOut.ExtraBoxes.Find(Make4CC('a','v','c','C'));
+		bFromDCR = true;
+	}
 	if (avcC_Box)
 	{
 		if (InOut.MimeType.IsEmpty())
@@ -1027,13 +1067,6 @@ static int32 DetermineCodecTypeFromDCR_avcc(Electra::FCodecTypeFormat& InOut)
 			if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
 			{
 				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
-			}
-
-			ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet sps0;
-			bool bSps0Ok = false;
-			if (!dcr.GetSequenceParameterSets().IsEmpty())
-			{
-				bSps0Ok = ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(sps0, dcr.GetSequenceParameterSets()[0]);
 			}
 			Electra::FCodecTypeFormat::FVideo& vid(InOut.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
 			if ((vid.Profile.Profile && vid.Profile.Profile != dcr.GetAVCProfileIndication()) ||
@@ -1053,44 +1086,57 @@ static int32 DetermineCodecTypeFromDCR_avcc(Electra::FCodecTypeFormat& InOut)
 			InOut.FourCC = FourCC;
 
 			vid.BitDepth = dcr.GetBitDepthLuma();
-			if (bSps0Ok)
+
+			uint32 MaxWidth = 0;
+			uint32 MaxHeight = 0;
+			FFrameRate MaxResoFPS(0, 0);
+			for(int32 i=0,iMax=dcr.GetSequenceParameterSets().Num(); i<iMax; ++i)
 			{
-				int32 w, h;
-				sps0.GetDisplaySize(w, h);
-				// Check dimensions
-				if ((vid.Width && vid.Width != w) ||
-					(vid.Height && vid.Height != h))
+				ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet sps;
+				if (ElectraDecodersUtil::MPEG::H264::ParseSequenceParameterSet(sps, dcr.GetSequenceParameterSets()[i]))
 				{
-					UE_LOGF(LogElectraFormatUtils, Log, "Dimensions were set as %u*%u but given as %d*%d by the SPS", vid.Width, vid.Height, w, h);
-					vid.Width = w > 0 ? (uint32)w : vid.Width;
-					vid.Height = h > 0 ? (uint32)h : vid.Height;
-				}
-				else if ((!vid.Width && w) || (!vid.Height && h))
-				{
-					vid.Width = (uint32)w;
-					vid.Height = (uint32)h;
-				}
-				// Check timing
-				ElectraDecodersUtil::FFractionalValue vuiTiming = sps0.GetTiming();
-				if (vuiTiming.Num && vuiTiming.Denom)
-				{
-					double fps = (double)vuiTiming.Num / vuiTiming.Denom;
-					double cfps = vid.FrameRate.IsValid() ? vid.FrameRate.AsDecimal() : 0.0;
-					double r = cfps / fps;
-					// There is no guarantee that the VUI timing in the SPS is correct if the timing is conveyed in the stream in SEI messages.
-					if ((r < 1.2 && r > 0.8) || (cfps == 0.0 && fps <= 240.0))
+					uint32 w, h;
+					sps.GetDisplaySize(w, h);
+					if (w > MaxWidth || h > MaxHeight)
 					{
-						vid.FrameRate.Numerator = (int32)vuiTiming.Num;
-						vid.FrameRate.Denominator = (int32)vuiTiming.Denom;
+						MaxWidth = w > MaxWidth ? w : MaxWidth;
+						MaxHeight = h > MaxHeight ? h : MaxHeight;
+
+						ElectraDecodersUtil::FFractionalValue vuiTiming = sps.GetTiming();
+						if (vuiTiming.Num && vuiTiming.Denom)
+						{
+							double fps = (double)vuiTiming.Num / vuiTiming.Denom;
+							double cfps = MaxResoFPS.IsValid() ? MaxResoFPS.AsDecimal() : 0.0;
+							double r = cfps / fps;
+							// There is no guarantee that the VUI timing in the SPS is correct if the timing is conveyed in the stream in SEI messages.
+							if ((r < 1.2 && r > 0.8) || (cfps == 0.0 && fps <= 240.0))
+							{
+								MaxResoFPS.Numerator = (int32)vuiTiming.Num;
+								MaxResoFPS.Denominator = (int32)vuiTiming.Denom;
+							}
+						}
 					}
 				}
 			}
+			// Check dimensions
+			if ((vid.Width && vid.Width != MaxWidth) || (vid.Height && vid.Height != MaxHeight))
+			{
+				UE_LOGF(LogElectraFormatUtils, Log, "Dimensions were set as %u*%u but given as %d*%d by the SPS", vid.Width, vid.Height, MaxWidth, MaxHeight);
+				vid.Width = MaxWidth > 0 ? MaxWidth : vid.Width;
+				vid.Height = MaxHeight > 0 ? MaxHeight : vid.Height;
+			}
+			else if ((!vid.Width && MaxWidth) || (!vid.Height && MaxHeight))
+			{
+				vid.Width = MaxWidth;
+				vid.Height = MaxHeight;
+			}
+			vid.FrameRate = MaxResoFPS;
 
 			InOut.RFC6381 = dcr.GetCodecSpecifierRFC6381(FourCC == Make4CC('a','v','c','1') ? TEXT("avc1") : TEXT("avc3"));
 			InOut.HumanReadableFormatInfo = FString::Printf(TEXT("AVC, %s"), *ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet::GetFormatInfo(vid.Profile.Profile, vid.Profile.Level, (uint32)vid.Profile.Constraints));
 			return 1;
 		}
-		return -1;
+		return bFromDCR ? 0 : -1;
 	}
 	return 0;
 }
@@ -1098,6 +1144,14 @@ static int32 DetermineCodecTypeFromDCR_avcc(Electra::FCodecTypeFormat& InOut)
 static int32 DetermineCodecTypeFromDCR_hvcc(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* hvcC_Box = InOut.ExtraBoxes.Find(Make4CC('h','v','c','C'));
+	// Check if in absence of the codec format box a codec specific DCR is provided.
+	bool bFromDCR = false;
+	if (!hvcC_Box && InOut.DCR.Num() && (InOut.FourCC == Make4CC('h','v','c','1') || InOut.FourCC == Make4CC('h','e','v','1')))
+	{
+		InOut.ExtraBoxes.Emplace(Make4CC('h','v','c','C'), InOut.DCR);
+		hvcC_Box = InOut.ExtraBoxes.Find(Make4CC('h','v','c','C'));
+		bFromDCR = true;
+	}
 	if (hvcC_Box)
 	{
 		if (InOut.MimeType.IsEmpty())
@@ -1112,13 +1166,6 @@ static int32 DetermineCodecTypeFromDCR_hvcc(Electra::FCodecTypeFormat& InOut)
 			if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
 			{
 				InOut.Properties.Emplace<Electra::FCodecTypeFormat::FVideo>();
-			}
-
-			ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet sps0;
-			bool bSps0Ok = false;
-			if (!dcr.GetSequenceParameterSets().IsEmpty())
-			{
-				bSps0Ok = ElectraDecodersUtil::MPEG::H265::ParseSequenceParameterSet(sps0, dcr.GetSequenceParameterSets()[0]);
 			}
 			Electra::FCodecTypeFormat::FVideo& vid(InOut.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
 			if ((vid.Profile.Profile && vid.Profile.Profile != dcr.GetGeneralProfileIDC()) ||
@@ -1141,44 +1188,57 @@ static int32 DetermineCodecTypeFromDCR_hvcc(Electra::FCodecTypeFormat& InOut)
 			InOut.FourCC = FourCC;
 
 			vid.BitDepth = 8 + dcr.GetBitDepthLumaMinus8();
-			if (bSps0Ok)
+
+			uint32 MaxWidth = 0;
+			uint32 MaxHeight = 0;
+			FFrameRate MaxResoFPS(0, 0);
+			for(int32 i=0,iMax=dcr.GetSequenceParameterSets().Num(); i<iMax; ++i)
 			{
-				uint32 w, h;
-				sps0.GetDisplaySize(w, h);
-				// Check dimensions
-				if ((vid.Width && vid.Width != w) ||
-					(vid.Height && vid.Height != h))
+				ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet sps;
+				if (ElectraDecodersUtil::MPEG::H265::ParseSequenceParameterSet(sps, dcr.GetSequenceParameterSets()[i]))
 				{
-					UE_LOGF(LogElectraFormatUtils, Log, "Dimensions were set as %u*%u but given as %d*%d by the SPS", vid.Width, vid.Height, w, h);
-					vid.Width = w > 0 ? w : vid.Width;
-					vid.Height = h > 0 ? h : vid.Height;
-				}
-				else if ((!vid.Width && w) || (!vid.Height && h))
-				{
-					vid.Width = w;
-					vid.Height = h;
-				}
-				// Check timing
-				ElectraDecodersUtil::FFractionalValue vuiTiming = sps0.GetTiming();
-				if (vuiTiming.Num && vuiTiming.Denom)
-				{
-					double fps = (double)vuiTiming.Num / vuiTiming.Denom;
-					double cfps = vid.FrameRate.IsValid() ? vid.FrameRate.AsDecimal() : 0.0;
-					double r = cfps / fps;
-					// There is no guarantee that the VUI timing in the SPS is correct if the timing is conveyed in the stream in SEI messages.
-					if ((r < 1.2 && r > 0.8) || (cfps == 0.0 && fps <= 240.0))
+					uint32 w, h;
+					sps.GetDisplaySize(w, h);
+					if (w > MaxWidth || h > MaxHeight)
 					{
-						vid.FrameRate.Numerator = (int32)vuiTiming.Num;
-						vid.FrameRate.Denominator = (int32)vuiTiming.Denom;
+						MaxWidth = w > MaxWidth ? w : MaxWidth;
+						MaxHeight = h > MaxHeight ? h : MaxHeight;
+
+						ElectraDecodersUtil::FFractionalValue vuiTiming = sps.GetTiming();
+						if (vuiTiming.Num && vuiTiming.Denom)
+						{
+							double fps = (double)vuiTiming.Num / vuiTiming.Denom;
+							double cfps = MaxResoFPS.IsValid() ? MaxResoFPS.AsDecimal() : 0.0;
+							double r = cfps / fps;
+							// There is no guarantee that the VUI timing in the SPS is correct if the timing is conveyed in the stream in SEI messages.
+							if ((r < 1.2 && r > 0.8) || (cfps == 0.0 && fps <= 240.0))
+							{
+								MaxResoFPS.Numerator = (int32)vuiTiming.Num;
+								MaxResoFPS.Denominator = (int32)vuiTiming.Denom;
+							}
+						}
 					}
 				}
 			}
+			// Check dimensions
+			if ((vid.Width && vid.Width != MaxWidth) || (vid.Height && vid.Height != MaxHeight))
+			{
+				UE_LOGF(LogElectraFormatUtils, Log, "Dimensions were set as %u*%u but given as %d*%d by the SPS", vid.Width, vid.Height, MaxWidth, MaxHeight);
+				vid.Width = MaxWidth > 0 ? MaxWidth : vid.Width;
+				vid.Height = MaxHeight > 0 ? MaxHeight : vid.Height;
+			}
+			else if ((!vid.Width && MaxWidth) || (!vid.Height && MaxHeight))
+			{
+				vid.Width = MaxWidth;
+				vid.Height = MaxHeight;
+			}
+			vid.FrameRate = MaxResoFPS;
 
 			InOut.RFC6381 = dcr.GetCodecSpecifierRFC6381(FourCC == Make4CC('h','e','v','1') ? TEXT("hev1") : TEXT("hvc1"));
 			InOut.HumanReadableFormatInfo = FString::Printf(TEXT("HEVC, %s"), *ElectraDecodersUtil::MPEG::H265::FSequenceParameterSet::GetFormatInfo(vid.Profile.Profile, vid.Profile.Level, (uint32)vid.Profile.Constraints));
 			return 1;
 		}
-		return -1;
+		return bFromDCR ? 0 : -1;
 	}
 	return 0;
 }
@@ -1186,6 +1246,17 @@ static int32 DetermineCodecTypeFromDCR_hvcc(Electra::FCodecTypeFormat& InOut)
 static int32 DetermineCodecTypeFromDCR_vpcc(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* vpcC_Box = InOut.ExtraBoxes.Find(Make4CC('v','p','c','C'));
+	int32 DataOffset = 4;
+	// Check if in absence of the codec format box a codec specific DCR is provided.
+	bool bFromDCR = false;
+	if (!vpcC_Box && InOut.DCR.Num() > 4 && (InOut.FourCC == Make4CC('v','p','0','8') || InOut.FourCC == Make4CC('v','p','0','9')))
+	{
+		// Check if the DCR which should be a VPCodecConfigurationRecord is accidentally wrapped in an mp4 full box.
+		DataOffset = (InOut.DCR.Num() > 8 && (InOut.DCR[0] == 0 || InOut.DCR[0] == 1) && (InOut.DCR[1] == 0 && InOut.DCR[2] == 0 && InOut.DCR[3] == 0)) ? 4 : 0;
+		InOut.ExtraBoxes.Emplace(Make4CC('v','p','c','C'), InOut.DCR);
+		vpcC_Box = InOut.ExtraBoxes.Find(Make4CC('v','p','c','C'));
+		bFromDCR = true;
+	}
 	if (vpcC_Box && vpcC_Box->Num() > 4)
 	{
 		if (InOut.MimeType.IsEmpty())
@@ -1193,8 +1264,8 @@ static int32 DetermineCodecTypeFromDCR_vpcc(Electra::FCodecTypeFormat& InOut)
 			InOut.MimeType = InOut.FourCC == Make4CC('v','p','0','8') ?	TEXT("video/VP8") : TEXT("video/VP9");
 		}
 		ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord dcr;
-		// The VPCodecConfigurationBox is a full box, so we need to skip the first 4 bytes.
-		auto BoxData = MakeConstArrayView<const uint8>(vpcC_Box->GetData() + 4, vpcC_Box->Num() - 4);
+		// If provided in the `vpcC` box, which is a full box, we need to skip the first 4 bytes.
+		auto BoxData = MakeConstArrayView<const uint8>(vpcC_Box->GetData() + DataOffset, vpcC_Box->Num() - DataOffset);
 		if (dcr.Parse(InOut.FourCC == Make4CC('v','p','0','8') ? 8 : 9, BoxData))
 		{
 			InOut.DCR = BoxData;
@@ -1233,7 +1304,7 @@ static int32 DetermineCodecTypeFromDCR_vpcc(Electra::FCodecTypeFormat& InOut)
 			InOut.HumanReadableFormatInfo = FString::Printf(TEXT("VP%d, Profile %u, level %u.%u"), InOut.FourCC == Make4CC('v','p','0','8') ? 8 : 9, vid.Profile.Profile, vid.Profile.Level / 10, vid.Profile.Level % 10);
 			return 1;
 		}
-		return -1;
+		return bFromDCR ? 0 : -1;
 	}
 	return 0;
 }
@@ -1241,6 +1312,14 @@ static int32 DetermineCodecTypeFromDCR_vpcc(Electra::FCodecTypeFormat& InOut)
 static int32 DetermineCodecTypeFromDCR_av1c(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* av1C_Box = InOut.ExtraBoxes.Find(Make4CC('a','v','1','C'));
+	// Check if in absence of the codec format box a codec specific DCR is provided.
+	bool bFromDCR = false;
+	if (!av1C_Box && InOut.DCR.Num() && InOut.FourCC == Make4CC('a','v','0','1'))
+	{
+		InOut.ExtraBoxes.Emplace(Make4CC('a','v','1','C'), InOut.DCR);
+		av1C_Box = InOut.ExtraBoxes.Find(Make4CC('a','v','1','C'));
+		bFromDCR = true;
+	}
 	if (av1C_Box && av1C_Box->Num() > 4)
 	{
 		if (InOut.MimeType.IsEmpty())
@@ -1372,7 +1451,7 @@ static int32 DetermineCodecTypeFromDCR_av1c(Electra::FCodecTypeFormat& InOut)
 			InOut.HumanReadableFormatInfo = dcr.GetFormatInfo();
 			return 1;
 		}
-		return -1;
+		return bFromDCR ? 0 : -1;
 	}
 	return 0;
 }
@@ -1397,6 +1476,14 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 			}
 		}
 	}
+	// Check if in absence of the codec format box a codec specific DCR is provided.
+	bool bFromDCR = false;
+	if (!esds_Box && InOut.DCR.Num() && InOut.FourCC == Make4CC('m','p','4','a'))
+	{
+		InOut.ExtraBoxes.Emplace(Make4CC('e','s','d','s'), InOut.DCR);
+		esds_Box = InOut.ExtraBoxes.Find(Make4CC('e','s','d','s'));
+		bFromDCR = true;
+	}
 
 	if (esds_Box && esds_Box->Num() > 4)
 	{
@@ -1405,7 +1492,7 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 		auto BoxData = MakeConstArrayView<const uint8>(esds_Box->GetData() + 4, esds_Box->Num() - 4);
 		if (!esds.Parse(BoxData))
 		{
-			return -1;
+			return bFromDCR ? 0 : -1;
 		}
 		if (esds.GetStreamType() != ElectraDecodersUtil::MPEG::FESDescriptor::FStreamType::AudioStream)
 		{
@@ -1417,10 +1504,14 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 		}
 		Electra::FCodecTypeFormat::FAudio& aud(InOut.Properties.Get<Electra::FCodecTypeFormat::FAudio>());
 
+		if (!aud.ObjectType.IsType<Electra::FCodecTypeFormat::FAudio::FMPEGObjectType>())
+		{
+			aud.ObjectType.Emplace<Electra::FCodecTypeFormat::FAudio::FMPEGObjectType>();
+		}
+		Electra::FCodecTypeFormat::FAudio::FMPEGObjectType& OT(aud.ObjectType.Get<Electra::FCodecTypeFormat::FAudio::FMPEGObjectType>());
+
 		uint32 FourCC = 0;
-		int32 AudioObjectType = 0;
-		int32 Layer = 0;
-		int32 Mpeg = 0;
+		OT.ObjectType = (uint32) esds.GetObjectTypeID();
 		switch(esds.GetObjectTypeID())
 		{
 			// ISO/IEC 14496-3
@@ -1447,8 +1538,8 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 				{
 					aud.SampleRate = SmpRate;
 				}
-				AudioObjectType = dcr.ExtAOT ? dcr.ExtAOT : dcr.AOT;
-				switch(AudioObjectType)
+				OT.AudioObjectType = dcr.ExtAOT ? dcr.ExtAOT : dcr.AOT;
+				switch(OT.AudioObjectType)
 				{
 					case 2:		// AAC-LC
 					case 5:		// SBR
@@ -1470,8 +1561,8 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 						{
 							InOut.MimeType = TEXT("audio/mpeg");
 						}
-						Layer = AudioObjectType - 31;
-						Mpeg = 1;
+						OT.Layer = OT.AudioObjectType - 31;
+						OT.MPEG = 1;
 						break;
 					}
 					default:
@@ -1486,7 +1577,7 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 			case ElectraDecodersUtil::MPEG::FESDescriptor::FObjectTypeID::MPEG2_AAC_LC:
 			{
 				FourCC = Make4CC('m','p','4','a');
-				AudioObjectType = 2;
+				OT.AudioObjectType = 2;
 				if (InOut.MimeType.IsEmpty())
 				{
 					InOut.MimeType = TEXT("audio/mp4a");
@@ -1499,7 +1590,7 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 			// ISO/IEC 11172-3
 			case ElectraDecodersUtil::MPEG::FESDescriptor::FObjectTypeID::MPEG1_Audio:
 			{
-				Mpeg = esds.GetObjectTypeID() == ElectraDecodersUtil::MPEG::FESDescriptor::FObjectTypeID::MPEG1_Audio ? 1 : 2;
+				OT.MPEG = esds.GetObjectTypeID() == ElectraDecodersUtil::MPEG::FESDescriptor::FObjectTypeID::MPEG1_Audio ? 1 : 2;
 				FourCC = Make4CC('m','p','g','a');
 				if (InOut.MimeType.IsEmpty())
 				{
@@ -1515,12 +1606,16 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 		}
 
 		InOut.Type = Electra::FCodecTypeFormat::EType::Audio;
+		if (InOut.FourCC == 0)
+		{
+			InOut.FourCC = FourCC;
+		}
 		if (InOut.FourCC && InOut.FourCC != FourCC)
 		{
 			UE_LOGF(LogElectraFormatUtils, Log, "FourCC was set as %08x but identifed as %08x from FESDescriptor", InOut.FourCC, FourCC);
 		}
 		InOut.FourCC = FourCC;
-		MakeHumanReadableRFC_MP4A(InOut, AudioObjectType, Mpeg, Layer);
+		MakeHumanReadableRFC_MP4A(InOut, OT.AudioObjectType, OT.MPEG, OT.Layer);
 		return 1;
 	}
 	return 0;
@@ -1529,6 +1624,17 @@ static int32 DetermineCodecTypeFromDCR_mp4a(Electra::FCodecTypeFormat& InOut)
 static int32 DetermineCodecTypeFromDCR_Opus(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* dOps_Box = InOut.ExtraBoxes.Find(Make4CC('d','O','p','s'));
+	// Check if in absence of the codec format box a codec specific DCR is provided.
+	if (!dOps_Box && InOut.DCR.Num() && InOut.FourCC == Make4CC('O','p','u','s'))
+	{
+		// Check if the DCR _could_ be an OpusSpecificBox
+		if ((InOut.DCR.Num() == 11 && InOut.DCR[0] == 0 && InOut.DCR[10] == 0) ||
+			(InOut.DCR.Num() > 11 && InOut.DCR[0] == 0 && InOut.DCR.Num() == 11+InOut.DCR[10]))
+		{
+			InOut.ExtraBoxes.Emplace(Make4CC('d','O','p','s'), InOut.DCR);
+			dOps_Box = InOut.ExtraBoxes.Find(Make4CC('d','O','p','s'));
+		}
+	}
 	if (dOps_Box)
 	{
 		if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
@@ -1552,14 +1658,39 @@ static int32 DetermineCodecTypeFromDCR_Opus(Electra::FCodecTypeFormat& InOut)
 static int32 DetermineCodecTypeFromDCR_Flac(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* dfLa_Box = InOut.ExtraBoxes.Find(Make4CC('d','f','L','a'));
+	int32 DataOffset = 4;
+	// Check if in absence of the codec format box a codec specific DCR is provided.
+	if (!dfLa_Box && InOut.DCR.Num() > 4 && InOut.FourCC == Make4CC('f','L','a','C'))
+	{
+		// Check if the DCR which should be a FLACSpecificBox is accidentally wrapped in an mp4 full box.
+		DataOffset = (InOut.DCR.Num() > 4 && InOut.DCR[0] == 0  && (InOut.DCR[1] == 0 && InOut.DCR[2] == 0 && InOut.DCR[3] == 0)) ? 4 : 0;
+		// Try to validate the DCR as valid Flac metadata
+		auto BoxData = MakeConstArrayView<const uint8>(InOut.DCR.GetData() + DataOffset, InOut.DCR.Num() - DataOffset);
+		int32 LenToGo = BoxData.Num();
+		int32 Off = 0;
+		while(LenToGo > 0)
+		{
+			uint8 BlockType = BoxData[Off] & 0x7f;
+			bool bIsLast = (BoxData[Off] & 0x80) != 0;
+			int32 Len = (int32)((((uint32)BoxData[Off+1] << 16) | ((uint32)BoxData[Off+2] << 8) | (uint32)BoxData[Off+3]) + 4);
+			if (LenToGo - Len < 0)
+			{
+				return 0;
+			}
+			LenToGo -= Len;
+			Off += Len;
+		}
+		InOut.ExtraBoxes.Emplace(Make4CC('d','f','L','a'), InOut.DCR);
+		dfLa_Box = InOut.ExtraBoxes.Find(Make4CC('d','f','L','a'));
+	}
 	if (dfLa_Box)
 	{
 		if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FAudio>())
 		{
 			InOut.Properties.Emplace<Electra::FCodecTypeFormat::FAudio>();
 		}
-		// The FLACSpecificBox is a full box, so we need to skip the first 4 bytes.
-		auto BoxData = MakeConstArrayView<const uint8>(dfLa_Box->GetData() + 4, dfLa_Box->Num() - 4);
+		// If provided in the `dfLa` box, which is a full box, we need to skip the first 4 bytes.
+		auto BoxData = MakeConstArrayView<const uint8>(dfLa_Box->GetData() + DataOffset, dfLa_Box->Num() - DataOffset);
 		InOut.DCR = BoxData;
 		InOut.RFC6381 = TEXT("flac");
 		InOut.Type = Electra::FCodecTypeFormat::EType::Audio;
@@ -1577,6 +1708,14 @@ static int32 DetermineCodecTypeFromDCR_Flac(Electra::FCodecTypeFormat& InOut)
 static int32 DetermineCodecTypeFromDCR_tx3g(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* tx3g_Box = InOut.ExtraBoxes.Find(Make4CC('t','x','3','g'));
+	// Check if in absence of the codec format box a codec specific DCR is provided.
+	if (!tx3g_Box && InOut.DCR.Num() && InOut.FourCC == Make4CC('t','x','3','g'))
+	{
+		// We cannot validate if the DCR is valid for tx3g. We have to assume that it is
+		// based on the fact that the codec 4cc says it is so.
+		InOut.ExtraBoxes.Emplace(Make4CC('t','x','3','g'), InOut.DCR);
+		tx3g_Box = InOut.ExtraBoxes.Find(Make4CC('t','x','3','g'));
+	}
 	if (tx3g_Box)
 	{
 		if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FSubtitle>())
@@ -1601,6 +1740,14 @@ static int32 DetermineCodecTypeFromDCR_tx3g(Electra::FCodecTypeFormat& InOut)
 static int32 DetermineCodecTypeFromDCR_wvtt(Electra::FCodecTypeFormat& InOut)
 {
 	const TArray<uint8>* wvtt_Box = InOut.ExtraBoxes.Find(Make4CC('w','v','t','t'));
+	// Check if in absence of the codec format box a codec specific DCR is provided.
+	if (!wvtt_Box && InOut.DCR.Num() && InOut.FourCC == Make4CC('w','v','t','t'))
+	{
+		// We cannot validate if the DCR is valid for WebVTT. We have to assume that it is
+		// based on the fact that the codec 4cc says it is so.
+		InOut.ExtraBoxes.Emplace(Make4CC('w','v','t','t'), InOut.DCR);
+		wvtt_Box = InOut.ExtraBoxes.Find(Make4CC('w','v','t','t'));
+	}
 	if (wvtt_Box)
 	{
 		if (!InOut.Properties.IsType<Electra::FCodecTypeFormat::FSubtitle>())
@@ -1747,13 +1894,23 @@ static bool DetermineKeyframeMode(Electra::FCodecTypeFormat& InOut)
 }
 
 
-
-
-bool FElectraCodecFormatUtilsModularFeature::PrepareCodecTypeFormat(Electra::FCodecTypeFormat& InOutCodecTypeFormat, const FCodecTypeFormatParams& InCodecTypeFormatParams)
+bool FElectraCodecFormatUtilsModularFeature::SetupCodecTypeFormat(Electra::FCodecTypeFormat& InOutCodecTypeFormat, const FCodecTypeFormatParams& InCodecTypeFormatParams)
 {
 	RemapLegacyFourCC(InOutCodecTypeFormat);
 	SetDefaultMimeTypeAndRFC6381For4CC(InOutCodecTypeFormat);
 	DetermineCodecTypeFromMimeType(InOutCodecTypeFormat);
 	bool bOk = DetermineCodecTypeFromRFC(InOutCodecTypeFormat) && DetermineCodecTypeFromDCR(InOutCodecTypeFormat) && ProcessExtraBoxes(InOutCodecTypeFormat) && DetermineKeyframeMode(InOutCodecTypeFormat);
 	return bOk;
+}
+
+bool FElectraCodecFormatUtilsModularFeature::SetupCodecTypeFormat(Electra::FCodecTypeFormat& InOutCodecTypeFormat)
+{
+	return SetupCodecTypeFormat(InOutCodecTypeFormat, FCodecTypeFormatParams());
+}
+
+
+
+bool FElectraCodecFormatUtilsModularFeature::PrepareCodecTypeFormat(Electra::FCodecTypeFormat& InOutCodecTypeFormat, const FCodecTypeFormatParams& InCodecTypeFormatParams)
+{
+	return SetupCodecTypeFormat(InOutCodecTypeFormat, InCodecTypeFormatParams);
 }

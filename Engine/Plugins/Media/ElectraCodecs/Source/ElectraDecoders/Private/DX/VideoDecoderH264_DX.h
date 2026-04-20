@@ -42,9 +42,9 @@ public:
 	static FError PlatformCreateMFDecoderTransform(IPlatformHandle** OutPlatformHandle, const TMap<FString, FVariant>& InOptions);
 	static void PlatformReleaseMFDecoderTransform(IPlatformHandle** OutPlatformHandle);
 
-	
-	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const TMap<FString, FVariant>& InOptions);
 
+	static TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
+	
 	virtual ~IElectraVideoDecoderH264_DX() = default;
 };
 

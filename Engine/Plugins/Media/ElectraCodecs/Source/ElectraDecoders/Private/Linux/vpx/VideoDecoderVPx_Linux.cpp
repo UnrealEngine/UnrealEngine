@@ -92,8 +92,7 @@ public:
 class FElectraVideoDecoderVPx_Linux : public IElectraVideoDecoderVPx_Linux, public ILibavDecoderVideoResourceAllocator
 {
 public:
-	FElectraVideoDecoderVPx_Linux(const TMap<FString, FVariant>& InOptions);
-
+	FElectraVideoDecoderVPx_Linux(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraVideoDecoderVPx_Linux();
 
 	IElectraDecoder::EType GetType() const override
@@ -117,7 +116,7 @@ public:
 	{
 		TMap<FString, FVariant> DecoderFeatures;
 		GetFeatures(DecoderFeatures);
-		return FElectraDecoderBitstreamProcessorVPx::Create(DecoderFeatures, InitialCreationOptions);
+		return FElectraDecoderBitstreamProcessorVPx::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 	}
 
 	void Suspend() override;
@@ -160,6 +159,7 @@ private:
 	EConvertResult ConvertDecoderOutput(const ILibavDecoderVideoCommon::FOutputInfo& OutInfo);
 
 	ECodec ActiveCodec = ECodec::VP9;
+	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
 
 	IElectraDecoder::FError LastError;
@@ -181,18 +181,17 @@ void IElectraVideoDecoderVPx_Linux::GetConfigurationOptions(TMap<FString, FVaria
 	OutOptions.Emplace(IElectraDecoderFeature::SupportsDroppingOutput, FVariant(true));
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderVPx_Linux::Create(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderVPx_Linux::Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	TSharedPtr<FElectraVideoDecoderVPx_Linux, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderVPx_Linux>(InOptions);
+	TSharedPtr<FElectraVideoDecoderVPx_Linux, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderVPx_Linux>(InCodecFormat, InAdditionalOptions);
 	return New;
 }
 
-FElectraVideoDecoderVPx_Linux::FElectraVideoDecoderVPx_Linux(const TMap<FString, FVariant>& InOptions)
+FElectraVideoDecoderVPx_Linux::FElectraVideoDecoderVPx_Linux(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
+	: InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	InitialCreationOptions = InOptions;
-
-	uint32 Codec4CC = (uint32) ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("codec_4cc"), 0);
-	ActiveCodec = Codec4CC == 'vp09' ? ECodec::VP9 : ECodec::VP8;
+	ActiveCodec = InitialCodecFormat.FourCC == ElectraDecodersUtil::Make4CC('v','p','0','9') ? ECodec::VP9 : ECodec::VP8;
 }
 
 FElectraVideoDecoderVPx_Linux::~FElectraVideoDecoderVPx_Linux()

@@ -11,6 +11,7 @@
 #include "Containers/Queue.h"
 #include "CoreMinimal.h"
 #include "ElectraDecodersPlatformResources.h"
+#include "CodecTypeFormat.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
 #include "MediaSamples.h"
@@ -98,6 +99,7 @@ private:
 	// Decoding Configuration
 	TArray<uint8> SequenceParameterSet;
 	TArray<uint8> PictureParameterSet;
+	Electra::FCodecTypeFormat CodecTypeFormat;
 	TMap<FString, FVariant> CodecOptions;
 	int64 MaxFragmentBufferSize = RtspMedia::Default::MaxFragmentBufferSizeBytes;
 	int64 DecoderBufferSize = RtspMedia::Default::DecoderBufferSize;

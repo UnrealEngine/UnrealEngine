@@ -2,12 +2,13 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/PimplPtr.h"
 #include "Containers/Map.h"
 #include "Misc/Timespan.h"
 #include "Misc/Variant.h"
+#include "CodecTypeFormat.h"
 
 
 class IElectraDecoderOutput
@@ -84,15 +85,6 @@ public:
 	 * Clears the processor. Must be called when seeking or flushing.
 	 */
 	virtual void Clear() = 0;
-
-	/**
-	 * Returns codec specific data (CSD) from a decoder configuration record (DCR).
-	 * DCR is provided in a container like ISO/IEC 14496-12 but some decoders need to be given the
-	 * encapsulated CSD. If the DCR cannot be parsed `Error` is returned.
-	 * Otherwise, if there is no DCR present in the parameter map (which _could_ be an error on your end if DCR should be there)
-	 * `Ok` is returned with the (possibly emptry) CSD.
-	 */
-	virtual EProcessResult GetCSDFromConfigurationRecord(TArray<uint8>& OutCSD, const TMap<FString, FVariant>& InParamsWithDCRorCSD) = 0;
 
 	/**
 	 * Processes the bitstream and places sideband information in the provided IElectraDecoderBitstreamInfo for use

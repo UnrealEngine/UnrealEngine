@@ -52,7 +52,7 @@ public:
 	FVideoDecoderImpl();
 	virtual ~FVideoDecoderImpl();
 
-	static TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetDecoderFactory(FString& OutFormat, TMap<FString, FVariant>& OutAddtlCfg, const FStreamCodecInformation& InCodecInfo, TSharedPtrTS<FAccessUnit::CodecData> InCodecData);
+	static TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetDecoderFactory(TMap<FString, FVariant>& OutAddtlCfg, const FCodecTypeFormat& InCodecTypeFormat);
 
 	void SetPlayerSessionServices(IPlayerSessionServices* SessionServices) override;
 	void Open(TSharedPtrTS<FAccessUnit::CodecData> InCodecData, FParamDict&& InAdditionalOptions, const FStreamCodecInformation* InMaxStreamConfiguration) override;
@@ -156,6 +156,7 @@ private:
 	bool CheckBackgrounding();
 
 private:
+	FCodecTypeFormat														InitialCodecTypeFormat;
 	TSharedPtrTS<FAccessUnit::CodecData>									InitialCodecSpecificData;
 	FParamDict																InitialAdditionalOptions;
 	TOptional<FStreamCodecInformation>										InitialMaxStreamProperties;
@@ -210,7 +211,6 @@ private:
 
 	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe>					DecoderFactory;
 	TMap<FString, FVariant>													DecoderFactoryAddtlCfg;
-	FString																	DecoderFormat;
 
 	FElectraDecodersPlatformResources::IDecoderPlatformResource*			DecoderPlatformResource = nullptr;
 
@@ -239,9 +239,9 @@ ENUM_CLASS_FLAGS(FVideoDecoderImpl::EAUChangeFlags);
 
 bool IVideoDecoder::CanDecodeStream(const FStreamCodecInformation& InCodecInfo)
 {
+	Electra::FCodecTypeFormat ctf = InCodecInfo.ToCodecTypeFormat();
 	TMap<FString, FVariant> AddtlCfg;
-	FString Format;
-	return FVideoDecoderImpl::GetDecoderFactory(Format, AddtlCfg, InCodecInfo, nullptr).IsValid();
+	return FVideoDecoderImpl::GetDecoderFactory(AddtlCfg, ctf).IsValid();
 }
 
 IVideoDecoder* IVideoDecoder::Create()
@@ -253,62 +253,15 @@ IVideoDecoder* IVideoDecoder::Create()
 /***************************************************************************************************************************************************/
 /***************************************************************************************************************************************************/
 
-TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FVideoDecoderImpl::GetDecoderFactory(FString& OutFormat, TMap<FString, FVariant>& OutAddtlCfg, const FStreamCodecInformation& InCodecInfo, TSharedPtrTS<FAccessUnit::CodecData> InCodecData)
+TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FVideoDecoderImpl::GetDecoderFactory(TMap<FString, FVariant>& OutAddtlCfg, const FCodecTypeFormat& InCodecTypeFormat)
 {
-	check(InCodecInfo.IsVideoCodec());
-	if (!InCodecInfo.IsVideoCodec())
+	IElectraCodecFactoryModule* FactoryModule = static_cast<IElectraCodecFactoryModule*>(FModuleManager::Get().GetModule(TEXT("ElectraCodecFactory")));
+	if (!FactoryModule || !InCodecTypeFormat.Properties.IsType<FCodecTypeFormat::FVideo>())
 	{
 		return nullptr;
 	}
-
-	IElectraCodecFactoryModule* FactoryModule = static_cast<IElectraCodecFactoryModule*>(FModuleManager::Get().GetModule(TEXT("ElectraCodecFactory")));
-	check(FactoryModule);
-
-	OutAddtlCfg.Add(TEXT("width"), FVariant((uint32)InCodecInfo.GetResolution().Width));
-	OutAddtlCfg.Add(TEXT("height"), FVariant((uint32)InCodecInfo.GetResolution().Height));
-	OutAddtlCfg.Add(TEXT("bitrate"), FVariant((int64)InCodecInfo.GetBitrate()));
-	Electra::FTimeFraction Framerate = InCodecInfo.GetFrameRate();
-	if (Framerate.IsValid())
-	{
-		OutAddtlCfg.Add(TEXT("fps"), FVariant((double)Framerate.GetAsDouble()));
-		OutAddtlCfg.Add(TEXT("fps_n"), FVariant((int64)Framerate.GetNumerator()));
-		OutAddtlCfg.Add(TEXT("fps_d"), FVariant((uint32)Framerate.GetDenominator()));
-	}
-	else
-	{
-		OutAddtlCfg.Add(TEXT("fps"), FVariant((double)0.0));
-		OutAddtlCfg.Add(TEXT("fps_n"), FVariant((int64)0));
-		OutAddtlCfg.Add(TEXT("fps_d"), FVariant((uint32)1));
-	}
-
-	OutAddtlCfg.Add(TEXT("aspect_w"), FVariant((uint32)InCodecInfo.GetAspectRatio().Width));
-	OutAddtlCfg.Add(TEXT("aspect_h"), FVariant((uint32)InCodecInfo.GetAspectRatio().Height));
-	if (InCodecData.IsValid() && InCodecData->CodecSpecificData.Num())
-	{
-		OutAddtlCfg.Add(TEXT("csd"), FVariant(InCodecData->CodecSpecificData));
-	}
-	else if (InCodecInfo.GetCodecSpecificData().Num())
-	{
-		OutAddtlCfg.Add(TEXT("csd"), FVariant(InCodecInfo.GetCodecSpecificData()));
-	}
-	if (InCodecData.IsValid() && InCodecData->RawCSD.Num())
-	{
-		OutAddtlCfg.Add(TEXT("dcr"), FVariant(InCodecData->RawCSD));
-	}
-	else if (InCodecInfo.GetDecoderConfigRecord().Num())
-	{
-		OutAddtlCfg.Add(TEXT("dcr"), FVariant(InCodecInfo.GetDecoderConfigRecord()));
-	}
-	OutFormat = InCodecInfo.GetCodecSpecifierRFC6381();
-	if (OutFormat.Len() == 0)
-	{
-		OutFormat = InCodecInfo.GetMimeTypeWithCodecAndFeatures();
-	}
-	OutAddtlCfg.Add(TEXT("codec_name"), FVariant(OutFormat));
-	OutAddtlCfg.Add(TEXT("codec_4cc"), FVariant((uint32) InCodecInfo.GetCodec4CC()));
-	InCodecInfo.GetExtras().ConvertTo(OutAddtlCfg, TEXT("$"));
-	TMap<FString, FVariant> FormatInfo;
-	return FactoryModule->GetBestFactoryForFormat(FormatInfo, OutFormat, false, OutAddtlCfg);
+	TMap<FString, FVariant> NoAdditionalOptions;
+	return FactoryModule->GetBestDecoderFactoryForFormat(OutAddtlCfg, InCodecTypeFormat, NoAdditionalOptions);
 }
 
 
@@ -575,7 +528,7 @@ bool FVideoDecoderImpl::InternalDecoderCreate()
 	TMap<FString, FVariant> DecoderCreateCfg(DecoderFactoryAddtlCfg);
 	InitialAdditionalOptions.ConvertKeysStartingWithTo(DecoderCreateCfg, TEXT("output_texturepool_id"), FString());
 
-	DecoderInstance = DecoderFactory->CreateDecoderForFormat(DecoderFormat, DecoderCreateCfg);
+	DecoderInstance = DecoderFactory->CreateDecoder(InitialCodecTypeFormat, DecoderCreateCfg);
 	if (!DecoderInstance.IsValid() || DecoderInstance->GetError().IsSet())
 	{
 		InternalDecoderDestroy();
@@ -1458,7 +1411,16 @@ void FVideoDecoderImpl::WorkerThread()
 	check(InitialCodecSpecificData.IsValid());
 	if (InitialCodecSpecificData.IsValid())
 	{
-		DecoderFactory = GetDecoderFactory(DecoderFormat, DecoderFactoryAddtlCfg, InitialCodecSpecificData->ParsedInfo, InitialCodecSpecificData);
+		InitialCodecTypeFormat = InitialCodecSpecificData->ParsedInfo.ToCodecTypeFormat();
+		if (InitialCodecTypeFormat.DCR.IsEmpty() && InitialCodecSpecificData->RawCSD.Num())
+		{
+			InitialCodecTypeFormat.DCR = InitialCodecSpecificData->RawCSD;
+		}
+		if (InitialCodecTypeFormat.CSD.IsEmpty() && InitialCodecSpecificData->CodecSpecificData.Num())
+		{
+			InitialCodecTypeFormat.CSD = InitialCodecSpecificData->CodecSpecificData;
+		}
+		DecoderFactory = GetDecoderFactory(DecoderFactoryAddtlCfg, InitialCodecTypeFormat);
 		if (InitialMaxStreamProperties.IsSet())
 		{
 			DecoderFactoryAddtlCfg.Add(TEXT("max_width"), FVariant((uint32)InitialMaxStreamProperties.GetValue().GetResolution().Width));

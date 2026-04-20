@@ -5,6 +5,7 @@
 #include "ElectraDecodersUtils.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 #include "Utils/MPEG/ElectraBitstreamProcessor_H265.h"
+#include "Utils/ElectraCodecFormatUtils.h"
 
 #include "IElectraDecoderFeaturesAndOptions.h"
 #include "IElectraDecoderOutputVideo.h"
@@ -103,8 +104,7 @@ public:
 class FElectraVideoDecoderH265_Android : public IElectraVideoDecoderH265_Android
 {
 public:
-	FElectraVideoDecoderH265_Android(const TMap<FString, FVariant>& InOptions);
-
+	FElectraVideoDecoderH265_Android(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraVideoDecoderH265_Android();
 
 	IElectraDecoder::EType GetType() const override
@@ -128,7 +128,7 @@ public:
 	{
 		TMap<FString, FVariant> DecoderFeatures;
 		GetFeatures(DecoderFeatures);
-		return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCreationOptions);
+		return FElectraDecoderBitstreamProcessorH265::Create(DecoderFeatures, InitialCodecFormat, InitialCreationOptions);
 	}
 
 	void Suspend() override;
@@ -206,6 +206,7 @@ private:
 
 	IElectraDecoder::FError LastError;
 	FInitialMaxValues InitialMaxValues;
+	Electra::FCodecTypeFormat InitialCodecFormat;
 	TMap<FString, FVariant> InitialCreationOptions;
 
 	FElectraDecodersPlatformResources::IDecoderResourceInstance* ResourceInstance = nullptr;
@@ -270,33 +271,36 @@ void IElectraVideoDecoderH265_Android::GetConfigurationOptions(TMap<FString, FVa
 	OutOptions.Emplace(IElectraDecoderFeature::SupportsDroppingOutput, FVariant(true));
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Android::Create(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraVideoDecoderH265_Android::Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	TSharedPtr<FElectraVideoDecoderH265_Android, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_Android>(InOptions);
+	TSharedPtr<FElectraVideoDecoderH265_Android, ESPMode::ThreadSafe> New = MakeShared<FElectraVideoDecoderH265_Android>(InCodecFormat, InAdditionalOptions);
 	return New;
 }
 
 
-FElectraVideoDecoderH265_Android::FElectraVideoDecoderH265_Android(const TMap<FString, FVariant>& InOptions)
-	: InitialCreationOptions(InOptions)
+FElectraVideoDecoderH265_Android::FElectraVideoDecoderH265_Android(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
+	: InitialCodecFormat(InCodecFormat)
+	, InitialCreationOptions(InAdditionalOptions)
 {
-	ResourceInstance = FElectraDecodersPlatformResources::CreateResourceInstance(ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, FElectraDecodersPlatformResources::OptionKeyOutputTexturePoolID().ToString(), 0));
+	ResourceInstance = FElectraDecodersPlatformResources::CreateResourceInstance(ElectraDecodersUtil::GetVariantValueSafeI64(InitialCreationOptions, FElectraDecodersPlatformResources::OptionKeyOutputTexturePoolID().ToString(), 0));
 
 	NativeDecoderID = ++NextNativeDecoderID;
 	DecoderCreatedAtResumeCount = 0;
 	CurrentResumeCount = 0;
 
 	// Get the maximum values if provided.
-	InitialMaxValues.Width = (int32) Align(ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("max_width"), 0), 16);
-	InitialMaxValues.Height = (int32) Align(ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("max_height"), 0), 16);
-	const FVariant* Var = InOptions.Find(TEXT("max_codecprofile"));
-	if (Var)
+	InitialMaxValues.Width = (int32) Align(ElectraDecodersUtil::GetVariantValueSafeI64(InitialCreationOptions, TEXT("max_width"), 0), 16);
+	InitialMaxValues.Height = (int32) Align(ElectraDecodersUtil::GetVariantValueSafeI64(InitialCreationOptions, TEXT("max_height"), 0), 16);
+	const FVariant* Var = InitialCreationOptions.Find(TEXT("max_codecprofile"));
+	if (Var && Var->GetType() == EVariantTypes::String)
 	{
-		ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
-		if (Var->GetType() == EVariantTypes::String && ElectraDecodersUtil::ParseCodecH265(ci, Var->GetValue<FString>()))
+		Electra::FCodecTypeFormat ctf;
+		ctf.RFC6381 = Var->GetValue<FString>();
+		if (FElectraCodecFormatUtilsModularFeature::SetupCodecTypeFormat(ctf))
 		{
-			InitialMaxValues.Profile = (uint32) ci.Profile;
-			InitialMaxValues.Level = (uint32) ci.Level;
+			const Electra::FCodecTypeFormat::FVideo& vid = ctf.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
+			InitialMaxValues.Profile = vid.Profile.Profile;
+			InitialMaxValues.Level = vid.Profile.Level;
 		}
 	}
 }

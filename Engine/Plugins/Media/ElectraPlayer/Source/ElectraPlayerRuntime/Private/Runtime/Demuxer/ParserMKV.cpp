@@ -3224,6 +3224,7 @@ namespace Electra
 			OutCodecInformation.SetMimeType(TEXT("audio/mp4"));
 			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
 			OutCodecInformation.SetCodec4CC(Utils::Make4CC('O','p','u','s'));
+			OutCodecInformation.SetDecoderConfigRecord(OpusHead);
 			OutCodecInformation.SetCodecSpecificData(OpusHead);
 			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
 			OutCodecInformation.SetCodecSpecifierRFC6381(TEXT("Opus"));
@@ -3274,11 +3275,14 @@ namespace Electra
 			OutCodecInformation.SetMimeType(TEXT("audio/mp4"));
 			OutCodecInformation.SetCodec(FStreamCodecInformation::ECodec::Audio4CC);
 			OutCodecInformation.SetCodec4CC(Utils::Make4CC('f','L','a','C'));
-			OutCodecInformation.SetCodecSpecificData(FlacHead);
 			OutCodecInformation.SetStreamLanguageTag(InFromTrack->GetLanguageTag());
 			OutCodecInformation.SetCodecSpecifierRFC6381(TEXT("flac"));
 			OutCodecInformation.SetSamplingRate(Audio->GetOutputSampleRate());
 			OutCodecInformation.SetNumberOfChannels(Audio->GetNumberOfChannels());
+			// Set the header as decoder config record and codec specific data, which requires removal of the full box bytes.
+			FlacHead.RemoveAt(0, 4);
+			OutCodecInformation.SetDecoderConfigRecord(FlacHead);
+			OutCodecInformation.SetCodecSpecificData(FlacHead);
 			// If there is no default duration set we try to calculate it from the sample rate.
 			if (InFromTrack->GetDefaultDurationNanos() == 0)
 			{

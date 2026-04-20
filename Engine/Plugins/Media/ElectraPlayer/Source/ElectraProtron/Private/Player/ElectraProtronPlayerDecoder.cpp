@@ -1160,10 +1160,6 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 	{
 		check(ci.Type == Electra::FCodecTypeFormat::EType::Video);
 		const Electra::FCodecTypeFormat::FVideo& vi(ci.Properties.Get<Electra::FCodecTypeFormat::FVideo>());
-		DecoderCfgParams.Add(TEXT("width"), FVariant((uint32) vi.Width));
-		DecoderCfgParams.Add(TEXT("height"), FVariant((uint32) vi.Height));
-		DecoderCfgParams.Add(TEXT("max_width"), FVariant((uint32) vi.Width));
-		DecoderCfgParams.Add(TEXT("max_height"), FVariant((uint32) vi.Height));
 		uint32 kNumBufs = Params.SampleQueueInterface->GetMaxVideoFramesToCache() > 0 ? (uint32)Params.SampleQueueInterface->GetMaxVideoFramesToCache() : 8U;
 		// To support playback ranges with GOP codecs we need additional buffers when looping from the range end to its start
 		// since it is possible that we need to decode-discard frames prior to the range. Although these won't be used for display they
@@ -1173,28 +1169,10 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 			kNumBufs += 5;
 		}
 		DecoderCfgParams.Add(TEXT("max_output_buffers"), FVariant(kNumBufs));
-		if (vi.FrameRate.IsValid())
-		{
-			DecoderCfgParams.Add(TEXT("fps"), FVariant((double)vi.FrameRate.AsDecimal()));
-			DecoderCfgParams.Add(TEXT("fps_n"), FVariant((int64)vi.FrameRate.Numerator));
-			DecoderCfgParams.Add(TEXT("fps_d"), FVariant((uint32)vi.FrameRate.Denominator));
-		}
-		else
-		{
-			DecoderCfgParams.Add(TEXT("fps"), FVariant((double)0.0));
-			DecoderCfgParams.Add(TEXT("fps_n"), FVariant((int64)0));
-			DecoderCfgParams.Add(TEXT("fps_d"), FVariant((uint32)1));
-		}
+		DecoderCfgParams.Add(TEXT("max_width"), FVariant((uint32) vi.Width));
+		DecoderCfgParams.Add(TEXT("max_height"), FVariant((uint32) vi.Height));
 	}
-	else if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Audio))
-	{
-		check(ci.Type == Electra::FCodecTypeFormat::EType::Audio);
-		const Electra::FCodecTypeFormat::FAudio& ai(ci.Properties.Get<Electra::FCodecTypeFormat::FAudio>());
-		DecoderCfgParams.Add(TEXT("channel_configuration"), FVariant((uint32) ai.ChannelConfiguration));
-		DecoderCfgParams.Add(TEXT("num_channels"), FVariant((int32) ai.NumChannels));
-		DecoderCfgParams.Add(TEXT("sample_rate"), FVariant((int32) ai.SampleRate));
-	}
-
+	// Remember the CSD/DCR so it can be passed into the decode call more easily.
 	if (ci.DCR.Num())
 	{
 		CurrentCodecSpecificData.Add(TEXT("dcr"), FVariant(ci.DCR));
@@ -1203,26 +1181,21 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 	{
 		CurrentCodecSpecificData.Add(TEXT("csd"), FVariant(ci.CSD));
 	}
-
-	FString DecoderFormat = ci.RFC6381;
-	DecoderCfgParams.Add(TEXT("codec_name"), FVariant(DecoderFormat));
-	DecoderCfgParams.Add(TEXT("codec_4cc"), FVariant((uint32) ci.FourCC));
 	// Add the extra boxes found in the sample description.
 	for(auto& boxIt : ci.ExtraBoxes)
 	{
-		FString BoxName = FString::Printf(TEXT("$%s_box"), *MP4Utilities::Printable4CC(boxIt.Key));
+		FString BoxName = FString::Printf(TEXT("%s"), *MP4Utilities::Printable4CC(boxIt.Key));
 		CurrentCodecSpecificData.Add(BoxName, FVariant(boxIt.Value));
 	}
-	DecoderCfgParams.Append(CurrentCodecSpecificData);
 
 	// Try to find a decoder factory for the format.
 	// This should succeed since we already checked the supported formats earlier.
 	TMap<FString, FVariant> FormatInfo;
-	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> DecoderFactory = FactoryModule->GetBestFactoryForFormat(FormatInfo, DecoderFormat, false, DecoderCfgParams);
+	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> DecoderFactory = FactoryModule->GetBestDecoderFactoryForFormat(FormatInfo, ci, DecoderCfgParams);
 	check(DecoderFactory.IsValid());
 	if (!DecoderFactory.IsValid())
 	{
-		LastErrorMessage = FString::Printf(TEXT("No decoder factory found for format \"%s\"."), *DecoderFormat);
+		LastErrorMessage = FString::Printf(TEXT("No decoder factory found for format \"%s\"."), *ci.RFC6381);
 		return false;
 	}
 
@@ -1235,12 +1208,12 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::CreateDecoder()
 	}
 
 	// Create a decoder instance.
-	DecoderInstance = DecoderFactory->CreateDecoderForFormat(DecoderFormat, DecoderCfgParams);
+	DecoderInstance = DecoderFactory->CreateDecoder(ci, DecoderCfgParams);
 	if (!DecoderInstance.IsValid())
 	{
 		FElectraDecodersPlatformResources::ReleasePlatformVideoResource(this, DecoderPlatformResource);
 		DecoderPlatformResource = nullptr;
-		LastErrorMessage = FString::Printf(TEXT("Failed to create decoder for format \"%s\"."), *DecoderFormat);
+		LastErrorMessage = FString::Printf(TEXT("Failed to create decoder for format \"%s\"."), *ci.RFC6381);
 		return false;
 	}
 	if (DecoderInstance->GetError().IsSet())

@@ -6,9 +6,17 @@
 #include "Utilities/Utilities.h"
 #include "ElectraDecodersUtils.h"
 
+#include "Misc/TVariant.h"
+#include "CodecTypeFormat.h"
+#include "MP4Utilities.h"
+#include "Utils/Google/ElectraUtilsVPxVideo.h"
+#include "Utils/AOMedia/ElectraUtilsAV1Video.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
+#include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
 
 namespace Electra
 {
+
 	namespace
 	{
 		FString Printable4CC(const uint32 In4CC)
@@ -32,6 +40,90 @@ namespace Electra
 		}
 	}
 
+
+	FCodecTypeFormat FStreamCodecInformation::ToCodecTypeFormat() const
+	{
+		FCodecTypeFormat fmt;
+		auto SetCommon = [&](FCodecTypeFormat& InOut) -> void
+		{
+			InOut.LanguageTag = StreamLanguageTag;
+			InOut.HumanReadableFormatInfo = GetHumanReadableCodecName();
+			InOut.RFC6381 = GetCodecSpecifierRFC6381();
+			InOut.MimeType = GetMimeType();
+
+			TMap<FString, FVariant> Boxes;
+			GetExtras().ConvertTo(Boxes, FString());
+			for(auto &It : Boxes)
+			{
+				if (It.Key.EndsWith(TEXT("_box")) && It.Value.GetType() == EVariantTypes::ByteArray)
+				{
+					TArray<uint8> BoxData = It.Value.GetValue<TArray<uint8>>();
+					if (BoxData.Num())
+					{
+						FString BoxName(It.Key);
+						BoxName.LeftChopInline(4);
+						if (BoxName.Len() == 4)
+						{
+							uint32 Box4CC = ElectraDecodersUtil::Make4CC((uint8)BoxName[0], (uint8)BoxName[1], (uint8)BoxName[2], (uint8)BoxName[3]);
+							fmt.ExtraBoxes.Add(Box4CC, BoxData);
+						}
+					}
+				}
+			}
+			InOut.DCR = DCR;
+			InOut.CSD = CSD;
+			InOut.FourCC = GetCodec4CC();
+			InOut.Bitrate = InOut.AverageBitrate = GetBitrate();
+		};
+		switch(GetStreamType())
+		{
+			case EStreamType::Video:
+			{
+				fmt.Type = FCodecTypeFormat::EType::Video;
+				fmt.Properties.Emplace<FCodecTypeFormat::FVideo>();
+				FCodecTypeFormat::FVideo& vid = fmt.Properties.Get<FCodecTypeFormat::FVideo>();
+				vid.Width = (uint32) Resolution.Width;
+				vid.Height = (uint32) Resolution.Height;
+				vid.BitDepth = 0;
+				vid.AspectRatioW = AspectRatio.IsSet() ? (uint32) AspectRatio.Width : 1U;
+				vid.AspectRatioH = AspectRatio.IsSet() ? (uint32) AspectRatio.Height : 1U;
+				vid.Profile.Tier = (uint32) GetProfileTier();
+				vid.Profile.ProfileSpace = (uint32) GetProfileSpace();
+				vid.Profile.Profile = (uint32) GetProfile();
+				vid.Profile.Level = (uint32) GetProfileLevel();
+				vid.Profile.Constraints = GetProfileConstraints();
+				vid.Profile.CompatibilityFlags = GetProfileCompatibilityFlags();
+				vid.FrameRate.Numerator = (int32) FrameRate.GetNumerator();
+				vid.FrameRate.Denominator = (int32) FrameRate.GetDenominator();
+				SetCommon(fmt);
+				if (!fmt.FourCC && GetCodec() == ECodec::H264)
+				{
+					fmt.FourCC = ElectraDecodersUtil::Make4CC('a','v','c','1');
+				}
+				else if (!fmt.FourCC && GetCodec() == ECodec::H265)
+				{
+					fmt.FourCC = ElectraDecodersUtil::Make4CC('h','v','c','1');
+				}
+				break;
+			}
+			case EStreamType::Audio:
+			{
+				fmt.Type = FCodecTypeFormat::EType::Audio;
+				fmt.Properties.Emplace<FCodecTypeFormat::FAudio>();
+				FCodecTypeFormat::FAudio& aud = fmt.Properties.Get<FCodecTypeFormat::FAudio>();
+				aud.NumChannels = (uint32) GetNumberOfChannels();
+				aud.ChannelConfiguration = GetChannelConfiguration();
+				aud.SampleRate = (uint32) GetSamplingRate();
+				SetCommon(fmt);
+				if (!fmt.FourCC && GetCodec() == ECodec::AAC)
+				{
+					fmt.FourCC = ElectraDecodersUtil::Make4CC('m','p','4','a');
+				}
+				break;
+			}
+		}
+		return fmt;
+	}
 
 
 	FStreamCodecInformation::FStreamCodecInformation(const FCodecTypeFormat& InFromCodecTypeFormat)
@@ -76,7 +168,7 @@ namespace Electra
 
 				SetResolution(FResolution((int32)cvid.Width, (int32)cvid.Height));
 				SetFrameRate(FTimeFraction(cvid.FrameRate.Numerator, cvid.FrameRate.Denominator));
-				SetAspectRatio(FAspectRatio(1, 1));
+				SetAspectRatio(FAspectRatio(cvid.AspectRatioW, cvid.AspectRatioH));
 
 				SetProfileTier((int32) cvid.Profile.Tier);
 				SetProfileSpace((int32) cvid.Profile.ProfileSpace);
@@ -210,326 +302,140 @@ namespace Electra
 
 	bool FStreamCodecInformation::ParseFromRFC6381(const FString& CodecOTI)
 	{
-		if (CodecOTI.StartsWith(TEXT("avc")))
+		FCodecTypeFormat fmt;
+		fmt.RFC6381 = CodecOTI;
+		fmt.DCR = DCR;
+		TMap<FString, FVariant> Boxes;
+		GetExtras().ConvertTo(Boxes, FString());
+		for(auto &It : Boxes)
 		{
-			// avc1 and avc3 (inband SPS/PPS) are recognized.
-			StreamType = EStreamType::Video;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::H264;
-			Codec4CC = ElectraDecodersUtil::Make4CC('a','v','c','1');
-			if (CodecOTI.Len() > 3)
+			if (It.Key.EndsWith(TEXT("_box")) && It.Value.GetType() == EVariantTypes::ByteArray)
 			{
-				// avc 1 or 3 only.
-				if (CodecOTI[3] != TCHAR('1') && CodecOTI[3] != TCHAR('3'))
+				TArray<uint8> BoxData = It.Value.GetValue<TArray<uint8>>();
+				if (BoxData.Num())
 				{
-					return false;
-				}
-				Codec4CC = CodecOTI[3] == TCHAR('1') ? ElectraDecodersUtil::Make4CC('a','v','c','1') : ElectraDecodersUtil::Make4CC('a','v','c','3');
-
-				// Profile and level follow?
-				if (CodecOTI.Len() > 5 && CodecOTI[4] == TCHAR('.'))
-				{
-					int32 DotPos;
-					CodecOTI.FindLastChar(TCHAR('.'), DotPos);
-
-					FString Temp;
-					int32 TempValue;
-					// We recognize the expected format avcC.xxyyzz and for legacy reasons also avcC.xxx.zz
-					if (CodecOTI.Len() == 11 && DotPos == 4)
+					FString BoxName(It.Key);
+					BoxName.LeftChopInline(4);
+					if (BoxName.Len() == 4)
 					{
-						Temp = CodecOTI.Mid(5, 2);
-						LexFromStringHex(TempValue, *Temp);
-						SetProfile(TempValue);
-						Temp = CodecOTI.Mid(7, 2);
-						LexFromStringHex(TempValue, *Temp);
-						SetProfileConstraints(TempValue);
-						Temp = CodecOTI.Mid(9, 2);
-						LexFromStringHex(TempValue, *Temp);
-						SetProfileLevel(TempValue);
-					}
-					else if (DotPos != INDEX_NONE)
-					{
-						Temp = CodecOTI.Mid(5, DotPos-5);
-						LexFromString(TempValue, *Temp);
-						SetProfile(TempValue);
-						Temp = CodecOTI.Mid(DotPos+1);
-						LexFromString(TempValue, *Temp);
-						SetProfileLevel(TempValue);
-						// Change the string to the expected format.
-						SetCodecSpecifierRFC6381(FString::Printf(TEXT("avc%c.%02x00%02x"), CodecOTI[3], GetProfile(), GetProfileLevel()));
-					}
-					else
-					{
-						return false;
+						uint32 Box4CC = ElectraDecodersUtil::Make4CC((uint8)BoxName[0], (uint8)BoxName[1], (uint8)BoxName[2], (uint8)BoxName[3]);
+						fmt.ExtraBoxes.Add(Box4CC, BoxData);
 					}
 				}
 			}
-			return true;
 		}
-		else if (CodecOTI.StartsWith(TEXT("hvc")) || CodecOTI.StartsWith(TEXT("hev")))
-		{
-			FString oti = CodecOTI;
-			FString Temp;
-			// hvc1 and hev1 (inband VPS/SPS/PPS) are recognized.
-			StreamType = EStreamType::Video;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::H265;
-			Codec4CC = CodecOTI.StartsWith(TEXT("hvc")) ? ElectraDecodersUtil::Make4CC('h','v','c','1') : ElectraDecodersUtil::Make4CC('h','e','v','1');
-			int32 DotPos;
-			if (oti.FindChar(TCHAR('.'), DotPos))
-			{
-				int32 general_profile_space = 0;
-				int32 general_tier_flag = 0;
-				int32 general_profile_idc = 0;
-				int32 general_level_idc = 0;
-				uint32 general_profile_compatibility_flag = 0;
-				uint64 contraint_flags = 0;
-				oti.RightChopInline(DotPos + 1);
-				// optional general_profile_space
-				if (oti[0] == TCHAR('A') || oti[0] == TCHAR('B') || oti[0] == TCHAR('C'))
-				{
-					general_profile_space = oti[0] - TCHAR('A') + 1;
-					oti.RightChopInline(1);
-				}
-				else if (oti[0] == TCHAR('a') || oti[0] == TCHAR('b') || oti[0] == TCHAR('c'))
-				{
-					general_profile_space = oti[0] - TCHAR('a') + 1;
-					oti.RightChopInline(1);
-				}
-				// general_profile_idc
-				if (oti.FindChar(TCHAR('.'), DotPos))
-				{
-					Temp = oti.Left(DotPos);
-					oti.RightChopInline(DotPos + 1);
-					LexFromString(general_profile_idc, *Temp);
-				}
-				// general_profile_compatibility_flags
-				if (oti.FindChar(TCHAR('.'), DotPos))
-				{
-					Temp = oti.Left(DotPos);
-					oti.RightChopInline(DotPos + 1);
-					LexFromString(general_profile_compatibility_flag, *Temp);
-				}
-				// general_tier_flag
-				if (oti[0] != TCHAR('L') && oti[0] != TCHAR('H') && oti[0] != TCHAR('l') && oti[0] != TCHAR('h'))
-				{
-					return false;
-				}
-				else if (oti[0] == TCHAR('H') || oti[0] == TCHAR('h'))
-				{
-					general_tier_flag = 1;
-				}
-				oti.RightChopInline(1);
-				// constraint_flags
-				FString ConstraintFlags;
-				if (oti.FindChar(TCHAR('.'), DotPos))
-				{
-					ConstraintFlags = oti.Mid(DotPos + 1);
-					oti.LeftInline(DotPos);
-					ConstraintFlags.ReplaceInline(TEXT("."), TEXT(""));
-					ConstraintFlags += TEXT("000000000000");
-					ConstraintFlags.LeftInline(12);
-					LexFromStringHexU64(contraint_flags, *ConstraintFlags);
-				}
-				// general_level_idc
-				LexFromString(general_level_idc, *oti);
-				SetProfileSpace(general_profile_space);
-				SetProfileCompatibilityFlags(Utils::BitReverse32(general_profile_compatibility_flag));
-				SetProfileTier(general_tier_flag);
-				SetProfile(general_profile_idc);
-				SetProfileLevel(general_level_idc);
-				SetProfileConstraints(contraint_flags);
-				return true;
-			}
-			return false;
-		}
-		else if (CodecOTI.StartsWith(TEXT("dvh1")) || CodecOTI.StartsWith(TEXT("dvhe")))
-		{
-			// Dolby Vision only recognized as a generic Video 4CC for now.
-			StreamType = EStreamType::Video;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::Video4CC;
-			Codec4CC = CodecOTI[3] == TCHAR('1') ? ElectraDecodersUtil::Make4CC('d','v','h','1') : ElectraDecodersUtil::Make4CC('d','v','h','e');
-			return true;
-		}
-		else if (CodecOTI.StartsWith(TEXT("mp4a")))
-		{
-			StreamType = EStreamType::Audio;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::AAC;
-			Codec4CC = ElectraDecodersUtil::Make4CC('m','p','4','a');
-			// Object and profile follow?
-			if (CodecOTI.Len() > 6 && CodecOTI[4] == TCHAR('.'))
-			{
-				// mp4a.40.d and mp4a.6b are recognized.
-				FString OT, Profile;
-				int32 DotPos = CodecOTI.Find(TEXT("."), ESearchCase::CaseSensitive, ESearchDir::FromStart, 5);
-				OT = CodecOTI.Mid(5, DotPos != INDEX_NONE ? DotPos - 5 : DotPos);
-				Profile = CodecOTI.Mid(DotPos != INDEX_NONE ? DotPos + 1 : DotPos);
-				if (OT.Equals(TEXT("40")))
-				{
-					int32 ProfileValue = 0;
-					LexFromString(ProfileValue, *Profile);
-					SetProfile(ProfileValue);
-					// AAC-LC, AAC-HE (SBR), AAC-HEv2 (PS), MP3
-					if (!(ProfileValue == 2 || ProfileValue == 5 || ProfileValue == 29 || ProfileValue == 34))
-					{
-						return false;
-					}
-					if (ProfileValue == 34)
-					{
-						Codec = ECodec::Audio4CC;
-						Codec4CC = ElectraDecodersUtil::Make4CC('m','p','g','a');
-						MimeType = TEXT("audio/mpeg");
-						SetProfile(1);
-						SetProfileLevel(3);
-					}
-				}
-				else if (OT.Equals(TEXT("6b"), ESearchCase::IgnoreCase))
-				{
-					Codec = ECodec::Audio4CC;
-					Codec4CC = ElectraDecodersUtil::Make4CC('m','p','g','a');
-					MimeType = TEXT("audio/mpeg");
-					SetProfile(1);
-					SetProfileLevel(3);
-				}
-				else
-				{
-					return false;
-				}
-			}
-			return true;
-		}
-		else if (CodecOTI.StartsWith(TEXT("ec-3")) || CodecOTI.StartsWith(TEXT("ec+3")) || CodecOTI.StartsWith(TEXT("ec3")) || CodecOTI.StartsWith(TEXT("eac3")))
-		{
-			StreamType = EStreamType::Audio;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::EAC3;
-			// Presently not supported.
-			return false;
-		}
-		else if (CodecOTI.StartsWith(TEXT("ac-3")) || CodecOTI.StartsWith(TEXT("ac3")))
-		{
-			StreamType = EStreamType::Audio;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::AC3;
-			// Presently not supported.
-			return false;
-		}
-		else if (CodecOTI.Equals(TEXT("opus"), ESearchCase::IgnoreCase))
-		{
-			StreamType = EStreamType::Audio;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::Audio4CC;
-			Codec4CC = ElectraDecodersUtil::Make4CC('O','p','u','s');
-			return true;
-		}
-		else if (CodecOTI.StartsWith(TEXT("vp08")))
-		{
-			ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
-			if (ElectraDecodersUtil::ParseCodecVP8(ci, CodecOTI, Extras.GetValue(StreamCodecInformationOptions::VPccBox).SafeGetArray()))
-			{
-				StreamType = EStreamType::Video;
-				CodecSpecifier = CodecOTI;
-				Codec = ECodec::Video4CC;
-				Codec4CC = ElectraDecodersUtil::Make4CC('v','p','0','8');
-				SetProfile(ci.Profile);
-				SetProfileLevel(ci.Level);
-				SetCodecSpecifierRFC6381(FString::Printf(TEXT("vp08.%02d.%02d.%02d"), ci.Profile, ci.Level, ci.NumBitsLuma));
-				return true;
-			}
-			return false;
-		}
-		else if (CodecOTI.Equals(TEXT("vp8")))
-		{
-			StreamType = EStreamType::Video;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::Video4CC;
-			Codec4CC = ElectraDecodersUtil::Make4CC('v','p','0','8');
-			SetCodecSpecifierRFC6381(FString::Printf(TEXT("vp08.%02d.%02d.%02d"), 0, 0, 8));
-			return true;
-		}
-		else if (CodecOTI.StartsWith(TEXT("vp09")))
-		{
-			ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
-			if (ElectraDecodersUtil::ParseCodecVP9(ci, CodecOTI, Extras.GetValue(StreamCodecInformationOptions::VPccBox).SafeGetArray()))
-			{
-				check(ci.Extras.IsType<ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo>());
-				const ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo& Col = ci.Extras.Get<ElectraDecodersUtil::VPxVideo::FVPCodecConfigurationRecord::FColorInfo>();
-				StreamType = EStreamType::Video;
-				CodecSpecifier = CodecOTI;
-				Codec = ECodec::Video4CC;
-				Codec4CC = ElectraDecodersUtil::Make4CC('v','p','0','9');
-				SetProfile(ci.Profile);
-				SetProfileLevel(ci.Level);
-				check(!ci.RFC6381.IsEmpty());
-				SetCodecSpecifierRFC6381(ci.RFC6381);
-				return true;
-			}
-			return false;
-		}
-		else if (CodecOTI.Equals(TEXT("vp9")))
-		{
-			StreamType = EStreamType::Video;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::Video4CC;
-			Codec4CC = ElectraDecodersUtil::Make4CC('v','p','0','9');
-			SetCodecSpecifierRFC6381(FString::Printf(TEXT("vp09.%02d.%02d.%02d"), 0, 0, 8));
-			return true;
-		}
-		else if (CodecOTI.StartsWith(TEXT("av01")))
-		{
-			ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
-			if (ElectraDecodersUtil::ParseCodecAV1(ci, CodecOTI, Extras.GetValue(StreamCodecInformationOptions::AV1cBox).SafeGetArray(), Extras.GetValue(StreamCodecInformationOptions::ColrBox).SafeGetArray()))
-			{
-				check(ci.Extras.IsType<ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord::FColorInfo>());
-				const ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord::FColorInfo& Col = ci.Extras.Get<ElectraDecodersUtil::AV1Video::FAV1CodecConfigurationRecord::FColorInfo>();
-				StreamType = EStreamType::Video;
-				CodecSpecifier = CodecOTI;
-				Codec = ECodec::Video4CC;
-				Codec4CC = ElectraDecodersUtil::Make4CC('a','v','0','1');
-				SetProfile(ci.Profile);
-				SetProfileTier(ci.Tier);
-				SetProfileLevel(ci.Level);
-				check(!ci.RFC6381.IsEmpty());
-				SetCodecSpecifierRFC6381(ci.RFC6381);
-				return true;
-			}
-			return false;
-		}
-		else if (CodecOTI.Equals(TEXT("wvtt")))
-		{
-			StreamType = EStreamType::Subtitle;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::WebVTT;
-			Codec4CC = ElectraDecodersUtil::Make4CC('w','v','t','t');
-			return true;
-		}
-		// This is indicating one of the many TTML variants (eg. IMSC1, SMPTE-TT, EBU-TT) and profiles (eg. stpp.ttml.im1t)
-		//	See: https://www.w3.org/TR/ttml-profile-registry/#registry-profile-designator-specifications
-		else if (CodecOTI.StartsWith(TEXT("stpp")))
-		{
-			StreamType = EStreamType::Subtitle;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::TTML;
-			Codec4CC = ElectraDecodersUtil::Make4CC('s','t','p','p');
-			return true;
-		}
-		else if (CodecOTI.Equals(TEXT("tx3g")))
-		{
-			StreamType = EStreamType::Subtitle;
-			CodecSpecifier = CodecOTI;
-			Codec = ECodec::TX3G;
-			Codec4CC = ElectraDecodersUtil::Make4CC('t','x','3','g');
-			return true;
-		}
-		else
+		if (!ElectraDecodersUtil::PrepareCodecTypeFormat(fmt))
 		{
 			StreamType = EStreamType::Unsupported;
 			CodecSpecifier = CodecOTI;
 			Codec = ECodec::Unknown;
 			return false;
 		}
+		SetMimeType(fmt.MimeType);
+		SetCodec4CC(fmt.FourCC);
+		SetCodecSpecifierRFC6381(fmt.RFC6381);
+		SetCodecSpecificData(fmt.CSD);
+		switch(fmt.Type)
+		{
+			case FCodecTypeFormat::EType::Video:
+			{
+				SetStreamType(EStreamType::Video);
+				if (fmt.FourCC == ElectraDecodersUtil::Make4CC('a','v','c','1') || fmt.FourCC == ElectraDecodersUtil::Make4CC('a','v','c','3'))
+				{
+					SetCodec(ECodec::H264);
+				}
+				else if (fmt.FourCC == ElectraDecodersUtil::Make4CC('h','v','c','1') || fmt.FourCC == ElectraDecodersUtil::Make4CC('h','e','v','1'))
+				{
+					SetCodec(ECodec::H265);
+				}
+				else
+				{
+					SetCodec(ECodec::Video4CC);
+				}
+				const FCodecTypeFormat::FVideo& cvid = fmt.Properties.Get<FCodecTypeFormat::FVideo>();
+				SetResolution(FResolution((int32)cvid.Width, (int32)cvid.Height));
+				SetFrameRate(FTimeFraction(cvid.FrameRate.Numerator, cvid.FrameRate.Denominator));
+				SetAspectRatio(FAspectRatio(cvid.AspectRatioW, cvid.AspectRatioH));
+				SetProfileTier((int32) cvid.Profile.Tier);
+				SetProfileSpace((int32) cvid.Profile.ProfileSpace);
+				SetProfile((int32) cvid.Profile.Profile);
+				SetProfileLevel((int32) cvid.Profile.Level);
+				SetProfileConstraints(cvid.Profile.Constraints);
+				SetProfileCompatibilityFlags((uint32) cvid.Profile.CompatibilityFlags);
+				SetHumanReadableCodecName(fmt.HumanReadableFormatInfo);
+				break;
+			}
+			case FCodecTypeFormat::EType::Audio:
+			{
+				SetStreamType(EStreamType::Audio);
+				if (fmt.FourCC == ElectraDecodersUtil::Make4CC('m','p','4','a'))
+				{
+					SetCodec(ECodec::AAC);
+				}
+				else if (fmt.FourCC == ElectraDecodersUtil::Make4CC('e','c','-','3'))
+				{
+					SetCodec(ECodec::EAC3);
+				}
+				else if (fmt.FourCC == ElectraDecodersUtil::Make4CC('a','c','-','3'))
+				{
+					SetCodec(ECodec::AC3);
+				}
+				else
+				{
+					SetCodec(ECodec::Audio4CC);
+				}
+				const FCodecTypeFormat::FAudio& caud = fmt.Properties.Get<FCodecTypeFormat::FAudio>();
+				SetSamplingRate((int32) caud.SampleRate);
+				SetNumberOfChannels((int32) caud.NumChannels);
+				SetChannelConfiguration(caud.ChannelConfiguration);
+				if (caud.ObjectType.IsType<FCodecTypeFormat::FAudio::FMPEGObjectType>())
+				{
+					const FCodecTypeFormat::FAudio::FMPEGObjectType& ot(caud.ObjectType.Get<FCodecTypeFormat::FAudio::FMPEGObjectType>());
+					if (ot.MPEG == 0)
+					{
+						SetProfile(ot.AudioObjectType);
+					}
+					else
+					{
+						SetProfile(1);
+						SetProfileLevel(ot.Layer);
+					}
+				}
+				SetHumanReadableCodecName(fmt.HumanReadableFormatInfo);
+				break;
+			}
+			case FCodecTypeFormat::EType::Subtitle:
+			{
+				SetStreamType(EStreamType::Subtitle);
+				if (fmt.FourCC == ElectraDecodersUtil::Make4CC('w','v','t','t'))
+				{
+					SetCodec(ECodec::WebVTT);
+				}
+				else if (fmt.FourCC == ElectraDecodersUtil::Make4CC('s','t','p','p') || fmt.FourCC == ElectraDecodersUtil::Make4CC('t','t','m','l'))
+				{
+					SetCodec(ECodec::TTML);
+				}
+				else if (fmt.FourCC == ElectraDecodersUtil::Make4CC('t','x','3','g'))
+				{
+					SetCodec(ECodec::TX3G);
+				}
+				else
+				{
+					SetCodec(ECodec::OtherSubtitle);
+				}
+				//const FCodecTypeFormat::FSubtitle& csub = fmt.Properties.Get<FCodecTypeFormat::FSubtitle>();
+				SetHumanReadableCodecName(fmt.HumanReadableFormatInfo);
+				break;
+			}
+			default:
+			{
+				StreamType = EStreamType::Unsupported;
+				CodecSpecifier = CodecOTI;
+				Codec = ECodec::Unknown;
+				return false;
+			}
+		}
+		return true;
 	}
 
 	void FStreamCodecInformation::UpdateFromExtraBoxes()

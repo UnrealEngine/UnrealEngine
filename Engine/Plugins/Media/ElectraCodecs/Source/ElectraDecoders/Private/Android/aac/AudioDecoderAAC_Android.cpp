@@ -84,8 +84,7 @@ public:
 class FElectraAudioDecoderAAC_Android : public IElectraAudioDecoderAAC_Android
 {
 public:
-	FElectraAudioDecoderAAC_Android(const TMap<FString, FVariant>& InOptions);
-
+	FElectraAudioDecoderAAC_Android(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraAudioDecoderAAC_Android();
 
 	IElectraDecoder::EType GetType() const override
@@ -179,17 +178,23 @@ void IElectraAudioDecoderAAC_Android::GetConfigurationOptions(TMap<FString, FVar
 {
 }
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_Android::Create(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_Android::Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	TSharedPtr<FElectraAudioDecoderAAC_Android, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_Android>(InOptions);
+	TSharedPtr<FElectraAudioDecoderAAC_Android, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_Android>(InCodecFormat, InAdditionalOptions);
 	return New;
 }
 
 
-FElectraAudioDecoderAAC_Android::FElectraAudioDecoderAAC_Android(const TMap<FString, FVariant>& InOptions)
+FElectraAudioDecoderAAC_Android::FElectraAudioDecoderAAC_Android(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	// If there is codec specific data set we create a config record from it now.
-	ConfigRecord = GetCSDFromOptions(InOptions);
+	if (InCodecFormat.CSD.Num())
+	{
+		TSharedPtr<ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord, ESPMode::ThreadSafe> NewConfigRecord = MakeShared<ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord, ESPMode::ThreadSafe>();
+		if (NewConfigRecord->Parse(InCodecFormat.CSD))
+		{
+			ConfigRecord = MoveTemp(NewConfigRecord);
+		}
+	}
 }
 
 

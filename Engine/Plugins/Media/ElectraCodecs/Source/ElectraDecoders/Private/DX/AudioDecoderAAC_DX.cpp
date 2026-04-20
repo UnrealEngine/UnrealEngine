@@ -75,8 +75,7 @@ public:
 class FElectraAudioDecoderAAC_DX : public IElectraAudioDecoderAAC_DX
 {
 public:
-	FElectraAudioDecoderAAC_DX(const TMap<FString, FVariant>& InOptions);
-
+	FElectraAudioDecoderAAC_DX(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions);
 	virtual ~FElectraAudioDecoderAAC_DX();
 
 	IElectraDecoder::EType GetType() const override
@@ -255,17 +254,23 @@ void IElectraAudioDecoderAAC_DX::GetConfigurationOptions(TMap<FString, FVariant>
 }
 
 
-TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_DX::Create(const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> IElectraAudioDecoderAAC_DX::Create(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	TSharedPtr<FElectraAudioDecoderAAC_DX, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_DX>(InOptions);
+	TSharedPtr<FElectraAudioDecoderAAC_DX, ESPMode::ThreadSafe> New = MakeShared<FElectraAudioDecoderAAC_DX>(InCodecFormat, InAdditionalOptions);
 	return New;
 }
 
 
-FElectraAudioDecoderAAC_DX::FElectraAudioDecoderAAC_DX(const TMap<FString, FVariant>& InOptions)
+FElectraAudioDecoderAAC_DX::FElectraAudioDecoderAAC_DX(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions)
 {
-	// If there is codec specific data set we create a config record from it now.
-	ConfigRecord = GetCSDFromOptions(InOptions);
+	if (InCodecFormat.CSD.Num())
+	{
+		TSharedPtr<ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord, ESPMode::ThreadSafe> NewConfigRecord = MakeShared<ElectraDecodersUtil::MPEG::FAACDecoderConfigurationRecord, ESPMode::ThreadSafe>();
+		if (NewConfigRecord->ParseFrom(InCodecFormat.CSD.GetData(), InCodecFormat.CSD.Num()))
+		{
+			ConfigRecord = MoveTemp(NewConfigRecord);
+		}
+	}
 }
 
 

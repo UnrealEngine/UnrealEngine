@@ -9,6 +9,7 @@
 #include "ElectraDecodersPlatformResources.h"
 #include "ElectraDecodersUtils.h"
 #include "IElectraDecoderFeaturesAndOptions.h"
+#include "ElectraDecodersModule.h"
 
 /*********************************************************************************************************************/
 #include COMPILED_PLATFORM_HEADER(PlatformHeaders_Video_DX.h)
@@ -33,35 +34,26 @@ public:
 	virtual ~FH265VideoDecoderFactoryWindows()
 	{}
 
-	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
 	{
-		// Encoder? Not supported here!
-		if (bInEncoder)
+		IElectraVideoDecoderH265_DX::PlatformGetConfigurationOptions(OutOptions);
+	}
+
+	int32 SupportsDecoding(TMap<FString, FVariant>& OutFormatInfo, const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) const override
+	{
+		if (InCodecFormat.Type != Electra::FCodecTypeFormat::EType::Video || !InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>())
+		{
+			return 0;
+		}
+		if (InCodecFormat.FourCC != ElectraDecodersUtil::Make4CC('h','v','c','1') && InCodecFormat.FourCC != ElectraDecodersUtil::Make4CC('h','e','v','1'))
 		{
 			return 0;
 		}
 
-		// Get properties that cannot be passed with the codec string alone.
-		int32 Width = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("width"), 0);
-		int32 Height = (int32)ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("height"), 0);
-		//int64 bps = ElectraDecodersUtil::GetVariantValueSafeI64(InOptions, TEXT("bitrate"), 0);
-		double fps = ElectraDecodersUtil::GetVariantValueSafeDouble(InOptions, TEXT("fps"), 0.0);
-
-		ElectraDecodersUtil::FMimeTypeVideoCodecInfo ci;
-		// Codec?
-		if (ElectraDecodersUtil::ParseCodecH265(ci, InCodecFormat))
-		{
-			// Ok.
-		}
-		// Mime type?
-		else if (ElectraDecodersUtil::ParseMimeTypeWithCodec(ci, InCodecFormat))
-		{
-			// Note: This should ideally have the resolution.
-		}
-		else
-		{
-			return 0;
-		}
+		const Electra::FCodecTypeFormat::FVideo& vi = InCodecFormat.Properties.Get<Electra::FCodecTypeFormat::FVideo>();
+		int32 Width = (int32)vi.Width;
+		int32 Height = (int32)vi.Height;
+		double fps = vi.FrameRate.IsValid() ? vi.FrameRate.AsDecimal() : 0.0;
 
 		// Check if supported.
 		TArray<IElectraVideoDecoderH265_DX::FSupportedConfiguration> Configs;
@@ -70,9 +62,9 @@ public:
 		for(int32 i=0; i<Configs.Num(); ++i)
 		{
 			const IElectraVideoDecoderH265_DX::FSupportedConfiguration& Cfg = Configs[i];
-			if (Cfg.Profile == ci.Profile)
+			if (Cfg.Profile == vi.Profile.Profile)
 			{
-				if (ci.Level > Cfg.Level)
+				if (vi.Profile.Level > (uint32)Cfg.Level)
 				{
 					continue;
 				}
@@ -92,20 +84,14 @@ public:
 				break;
 			}
 		}
-
 		return bSupported ? 1 : 0;
 	}
 
-
-	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
+	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoder(const Electra::FCodecTypeFormat& InCodecFormat, const TMap<FString, FVariant>& InAdditionalOptions) override
 	{
-		IElectraVideoDecoderH265_DX::PlatformGetConfigurationOptions(OutOptions);
+		return InCodecFormat.Properties.IsType<Electra::FCodecTypeFormat::FVideo>() ? IElectraVideoDecoderH265_DX::Create(InCodecFormat, InAdditionalOptions) : TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe>();
 	}
 
-	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions) override
-	{
-		return IElectraVideoDecoderH265_DX::Create(InOptions);
-	}
 
 	const IProviderInformation& GetProviderInformation() const override
 	{ return *this; }
