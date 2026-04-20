@@ -352,6 +352,7 @@ public:
 	FRigVMDrawContainer& GetDrawContainer() { return DrawContainer; };
 
 	UE_API void DrawIntoPDI(FPrimitiveDrawInterface* PDI, const FTransform& InTransform);
+	UE_API void DrawIntoCanvas(class FCanvas* Canvas, const class FSceneView* View, const FTransform& InTransform);
 
 	UE_API virtual USceneComponent* GetOwningSceneComponent(); 
 
