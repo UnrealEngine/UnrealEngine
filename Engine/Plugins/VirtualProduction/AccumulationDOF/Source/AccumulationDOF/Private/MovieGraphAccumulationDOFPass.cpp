@@ -587,6 +587,14 @@ void FMovieGraphAccumulationDOFPass::RenderSingleApertureSample(
 	FCanvas Canvas = FCanvas(RenderTargetResource, nullptr, GraphRenderer->GetWorld(), GraphRenderer->GetWorld()->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, 1.0f);
 	GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.ToSharedPtr().Get());
 
+	// Transition the pooled view RT from RTV to SRV so AccumulateExternalSample can sample
+	// it. Matches FMovieGraphDeferredPass::Render().
+	ENQUEUE_RENDER_COMMAND(TransitionApertureSampleRTToSRV)(
+		[RenderTargetResource](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			RHICmdList.Transition(FRHITransitionInfo(RenderTargetResource->GetRenderTargetTexture(), ERHIAccess::RTV, ERHIAccess::SRVGraphicsPixel));
+		});
+
 	// Capture SceneFringeIntensity from first sample
 	if (SampleIndex == 0 && CaptureExtension.IsValid())
 	{
@@ -721,6 +729,16 @@ void FMovieGraphAccumulationDOFPass::RenderInjectionAndSubmit(
 	// Render injection
 	FCanvas Canvas = FCanvas(RenderTargetResource, nullptr, GraphRenderer->GetWorld(), GraphRenderer->GetWorld()->GetFeatureLevel(), FCanvas::CDM_DeferDrawing, 1.0f);
 	GetRendererModule().BeginRenderingViewFamily(&Canvas, ViewFamily.ToSharedPtr().Get());
+
+	// Transition the render target from RTV to SRV so the surface reader can safely
+	// read back the injection result. Without this, the GPU may read stale cache data
+	// on RHI backends with explicit state tracking. This matches the transition done
+	// by FMovieGraphDeferredPass::Render after BeginRenderingViewFamily.
+	ENQUEUE_RENDER_COMMAND(TransitionInjectionRTToSRV)(
+		[RenderTargetResource](FRHICommandListImmediate& RHICmdList) mutable
+		{
+			RHICmdList.Transition(FRHITransitionInfo(RenderTargetResource->GetRenderTargetTexture(), ERHIAccess::RTV, ERHIAccess::SRVGraphicsPixel));
+		});
 
 	InjectionExtension.Reset();
 
