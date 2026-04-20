@@ -727,8 +727,27 @@ private:
 
 					if (UnifiedBoneIndices.IsValid())
 					{
+						const FBoneIndexType PreRemapBoneIndex = BoneIndex;
+						const FBoneIndexType PreRemapLocalIndex = SoftVertex.InfluenceBones[Influence];
+						const uint16 InfluenceWeight = SoftVertex.InfluenceWeights[Influence];
+
 						// Remap the skeleton index into unified bone index space.
-						BoneIndex = UnifiedBoneIndices.GetSkeletonToUnifiedIndex(BoneIndex);
+						BoneIndex = UnifiedBoneIndices.GetSkeletonToUnifiedIndex(PreRemapBoneIndex);
+
+						if (BoneIndex == INVALID_BONE_INDEX && InfluenceWeight != 0)
+						{
+							UE_LOG(LogSkeletalMesh, Error,
+								TEXT("Nanite ISKM encode: skeleton bone %u (from Section.BoneMap[%u]) has no unified mapping "
+									 "but vertex has non-zero weight %u. Nanite vertex would reference an invalid transform slot. "
+									 "Falling back to bone 0 (root) with zero weight for this influence."),
+								(uint32)PreRemapBoneIndex,
+								(uint32)PreRemapLocalIndex,
+								(uint32)InfluenceWeight);
+							BoneIndex = 0;
+							InputMeshData.Vertices.BoneIndices[Influence][Section.BaseVertexIndex + VertIndex] = 0;
+							InputMeshData.Vertices.BoneWeights[Influence][Section.BaseVertexIndex + VertIndex] = 0;
+							continue;
+						}
 					}
 
 					InputMeshData.Vertices.BoneIndices[Influence][Section.BaseVertexIndex + VertIndex] = BoneIndex;

@@ -15,6 +15,8 @@
 #include "SkeletalMeshAttributes.h"
 
 #if WITH_EDITOR
+#include "MeshUtilities.h"
+#include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/CookStats.h"
 #include "DerivedDataCacheInterface.h"
 #include "IMeshBuilderModule.h"
@@ -208,6 +210,52 @@ void VerifyAllLodSkeletalMeshModelIntegrity(USkinnedAsset* Owner)
 	}
 }
 
+void FSkeletalMeshUnifiedBoneIndices::RemapVertex(TConstArrayView<uint16> BoneMap, FSoftSkinVertex& Vertex) const
+{
+	check(IsValid());
+
+	for (int32 InfluenceIndex = 0; InfluenceIndex < MAX_TOTAL_INFLUENCES; ++InfluenceIndex)
+	{
+		const int32 LocalBoneIndex = Vertex.InfluenceBones[InfluenceIndex];
+		if (LocalBoneIndex >= BoneMap.Num())
+		{
+			UE_LOG(LogSkeletalMesh, Error,
+				TEXT("RemapVertex: LocalBoneIndex %d >= BoneMap.Num() %d (influence %d, weight %d). "
+					 "Vertex references a BoneMap slot that doesn't exist — likely bone reduction "
+					 "shrunk the BoneMap without remapping all vertex indices."),
+				LocalBoneIndex, BoneMap.Num(), InfluenceIndex, (int32)Vertex.InfluenceWeights[InfluenceIndex]);
+			Vertex.InfluenceBones[InfluenceIndex] = 0;
+			Vertex.InfluenceWeights[InfluenceIndex] = 0;
+			continue;
+		}
+
+		const int32 SkeletonBoneIndex = BoneMap[LocalBoneIndex];
+		if (SkeletonBoneIndex >= SkeletonToUnifiedBoneIndex.Num())
+		{
+			UE_LOG(LogSkeletalMesh, Error,
+				TEXT("RemapVertex: SkeletonBoneIndex %d >= SkeletonToUnifiedBoneIndex.Num() %d"),
+				SkeletonBoneIndex, SkeletonToUnifiedBoneIndex.Num());
+			Vertex.InfluenceBones[InfluenceIndex] = 0;
+			Vertex.InfluenceWeights[InfluenceIndex] = 0;
+			continue;
+		}
+
+		const uint16 UnifiedIndex = SkeletonToUnifiedBoneIndex[SkeletonBoneIndex];
+		if (UnifiedIndex == 0xFFFF && Vertex.InfluenceWeights[InfluenceIndex] != 0)
+		{
+			UE_LOG(LogSkeletalMesh, Error,
+				TEXT("RemapVertex: skeleton bone %d (from BoneMap[%d]) has no unified mapping "
+					 "but vertex has non-zero weight %d — vertex references a bone not in the unified map."),
+				SkeletonBoneIndex, LocalBoneIndex, (int32)Vertex.InfluenceWeights[InfluenceIndex]);
+			Vertex.InfluenceBones[InfluenceIndex] = 0;
+			Vertex.InfluenceWeights[InfluenceIndex] = 0;
+			continue;
+		}
+
+		Vertex.InfluenceBones[InfluenceIndex] = UnifiedIndex;
+	}
+}
+
 inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 {
 	FSkeletalMeshModel* SkelMeshModel = Owner->GetImportedModel();
@@ -232,19 +280,59 @@ inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 	{
 		USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Owner);
 
+		IMeshUtilities& MeshUtilities = FModuleManager::Get().LoadModuleChecked<IMeshUtilities>("MeshUtilities");
+
 		for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 		{
+			// Get the per-LOD reparent map from bone reduction. A bone can be removed from LOD N
+			// but kept by LOD 0 — each LOD's reduction only applies to its own vertex data, so we
+			// query per-LOD and only add reparent targets when processing that specific LOD.
+			TMap<uint16, uint16> BonesToReplace;
+			if (SkelMesh)
+			{
+				MeshUtilities.GetBoneReductionData(SkelMesh, LODIndex, BonesToReplace);
+			}
+
+			// Add a bone to the unified map, and if reduction would remove it on this LOD, also add
+			// the reparent target (the bone that vertex weights get redirected to). Without this the
+			// reparent target would be missing from the unified map if no MeshDescription vertex
+			// directly referenced it, causing post-reduction Section.BoneMap entries to have no
+			// corresponding unified slot.
+			auto AddBoneAndReparentTarget = [&UnifiedBoneMap, &BonesToReplace](int32 BoneIndex)
+			{
+				if (BoneIndex == INDEX_NONE)
+				{
+					return;
+				}
+				UnifiedBoneMap.AddUnique((FBoneIndexType)BoneIndex);
+				if (const uint16* ReparentTarget = BonesToReplace.Find((uint16)BoneIndex))
+				{
+					UnifiedBoneMap.AddUnique(*ReparentTarget);
+				}
+			};
+
 			// For LODs that have a MeshDescription, read bone indices from it rather than
-			// from the ImportedModel's section bone maps, which may be stale from a previous
-			// build.
+			// from the ImportedModel's section bone maps, which may be stale from a previous build.
 			const FMeshDescription* MeshDescription = SkelMesh ? SkelMesh->GetMeshDescription(LODIndex) : nullptr;
 			if (MeshDescription)
 			{
 				const FSkeletalMeshConstAttributes MeshAttributes(*MeshDescription);
-				const FSkinWeightsVertexAttributesConstRef VertexSkinWeights = MeshAttributes.GetVertexSkinWeights();
 
-				if (VertexSkinWeights.IsValid())
+				// Iterate all skin weight profiles, not just the default. Alternate skin weight
+				// profiles can reference additional bones that the base weights don't, and those
+				// bones end up in the post-reduction Section.BoneMap via the chunk builder
+				// (see FSkeletalMeshTools "Add the alternate bones").
+				TArray<FName> ProfileNames = MeshAttributes.GetSkinWeightProfileNames();
+				ProfileNames.AddUnique(NAME_None); // Ensure the default profile is always included.
+
+				for (const FName ProfileName : ProfileNames)
 				{
+					const FSkinWeightsVertexAttributesConstRef VertexSkinWeights = MeshAttributes.GetVertexSkinWeights(ProfileName);
+					if (!VertexSkinWeights.IsValid())
+					{
+						continue;
+					}
+
 					for (const FVertexID VertexID : MeshDescription->Vertices().GetElementIDs())
 					{
 						const FVertexBoneWeightsConst BoneWeights = VertexSkinWeights.Get(VertexID);
@@ -252,9 +340,7 @@ inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 						{
 							if (BoneWeights[InfluenceIndex].GetWeight() > 0.0f)
 							{
-								// The bone index added here is an index into the ref skeleton, 
-								// which matches the behavior of the non-MeshDescription path below.
-								UnifiedBoneMap.AddUnique(BoneWeights[InfluenceIndex].GetBoneIndex());
+								AddBoneAndReparentTarget(BoneWeights[InfluenceIndex].GetBoneIndex());
 							}
 						}
 					}
@@ -267,7 +353,10 @@ inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
 				const FSkeletalMeshLODModel& LOD = SkelMeshModel->LODModels[LODIndex];
 				for (const FSkelMeshSection& Section : LOD.Sections)
 				{
-					UnifiedBoneMap.Append(Section.BoneMap);
+					for (FBoneIndexType BoneIndex : Section.BoneMap)
+					{
+						AddBoneAndReparentTarget(BoneIndex);
+					}
 				}
 			}
 		}
