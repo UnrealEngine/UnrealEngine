@@ -6,7 +6,6 @@
 
 #include "AutoRTFM/Defines.h"
 #include "Templates/UnrealTypeTraits.h"
-#include "DataStorage/Queries/Description.h"
 #include "DataStorage/Queries/Types.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"

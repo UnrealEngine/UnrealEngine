@@ -610,6 +610,10 @@ namespace UE::Editor::DataStorage::Queries
 
 	FConditions operator&&(const FConditions& Lhs, FColumnBase Rhs)
 	{
+		if (Lhs.IsEmpty())
+		{
+			return FConditions(Rhs);
+		}
 		FConditions Result = Lhs;
 		Result.Columns[Result.ColumnCount] = Rhs.TypeInfo;
 		Result.Identifiers[Result.ColumnCount++] = Rhs.Identifier;
@@ -668,6 +672,10 @@ namespace UE::Editor::DataStorage::Queries
 
 	FConditions operator||(const FConditions& Lhs, FColumnBase Rhs)
 	{
+		if (Lhs.IsEmpty())
+		{
+			return FConditions(Rhs);
+		}
 		FConditions Result = Lhs;
 		Result.Columns[Result.ColumnCount] = Rhs.TypeInfo;
 		Result.Identifiers[Result.ColumnCount++] = Rhs.Identifier;

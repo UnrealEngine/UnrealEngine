@@ -2,12 +2,13 @@
 
 #include "Queries/TypedElementExtendedQueryStore.h"
 
+#include "DataStorage/Debug/Log.h"
+#include "DataStorage/Queries/Conditions.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassProcessor.h"
-#include "TypedElementDatabaseEnvironment.h"
-#include "DataStorage/Debug/Log.h"
 #include "Misc/OutputDevice.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
+#include "TypedElementDatabaseEnvironment.h"
 
 namespace UE::Editor::DataStorage
 {
@@ -163,6 +164,7 @@ namespace UE::Editor::DataStorage
 		bContinueSetup = bContinueSetup && SetupHierarchyDependencies(StoredQuery.Description, Environment);
 		bContinueSetup = bContinueSetup && SetupSelectedColumns(StoredQuery.Description, NativeQuery);
 		bContinueSetup = bContinueSetup && SetupChunkFilters(Result, StoredQuery.Description, Environment, NativeQuery);
+		bContinueSetup = bContinueSetup && SetupFromTables(StoredQuery.Description, Environment);
 		bContinueSetup = bContinueSetup && SetupConditions(StoredQuery.Description, Environment, NativeQuery);
 		bContinueSetup = bContinueSetup && SetupDependencies(StoredQuery.Description, NativeQuery);
 		bContinueSetup = bContinueSetup && SetupTickGroupDefaults(StoredQuery.Description);
@@ -941,6 +943,64 @@ namespace UE::Editor::DataStorage
 			checkf(false, TEXT("Unexpected query action: %i."), static_cast<int32>(Query.Action));
 			return false;
 		}
+	}
+
+	bool FExtendedQueryStore::SetupFromTables(FQueryDescription& Query, FEnvironment& Environment)
+	{
+		using namespace UE::Editor::DataStorage::Queries;
+
+		if (Query.FromTables.IsEmpty())
+		{
+			return true;
+		}
+
+		const FTableManager& TableManager = Environment.GetTableManager();
+		const bool bBooleanConditionsUsed = Query.Conditions.IsSet();
+		FConditions TableCondition;
+
+		auto AddTag = [bBooleanConditionsUsed, &TableCondition, &Query](const UScriptStruct* Tag)
+		{
+			if (bBooleanConditionsUsed)
+			{
+				TableCondition = TableCondition || TColumn(Tag);
+			}
+			else
+			{
+				Query.ConditionTypes.Add(FQueryDescription::EOperatorType::SimpleAny);
+				Query.ConditionOperators.AddZeroed_GetRef().Type = Tag;
+			}
+		};
+
+		for (const FQueryDescription::FFromTable& Entry : Query.FromTables)
+		{
+			TableHandle Handle = TableManager.Find(Entry.Name);
+			if (Handle == InvalidTableHandle)
+			{
+				UE_LOGF(LogEditorDataStorage, Error,
+					"SetupFromTables: table '%ls' could not be found and the query will not be registered.",
+					*Entry.Name.ToString());
+				return false;
+			}
+
+			AddTag(TableManager.GetTagForTable(Handle));
+
+			if (Entry.Scope == FQueryDescription::ETableScope::IncludeParents)
+			{
+				TableHandle ParentHandle = TableManager.GetInfo(Handle).Parent;
+				while (ParentHandle != InvalidTableHandle)
+				{
+					AddTag(TableManager.GetTagForTable(ParentHandle));
+					ParentHandle = TableManager.GetInfo(ParentHandle).Parent;
+				}
+			}
+		}
+
+		if (bBooleanConditionsUsed)
+		{
+			*Query.Conditions = *Query.Conditions && TableCondition;
+		}
+
+		return true;
 	}
 
 	bool FExtendedQueryStore::SetupConditions(FQueryDescription& Query, FEnvironment& Environment, FMassEntityQuery& NativeQuery)

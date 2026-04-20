@@ -69,6 +69,18 @@ namespace UE::Editor::DataStorage
 			FName MatchValue;
 		};
 
+		enum class ETableScope : uint8
+		{
+			SelfOnly,		 //< Only include the specified table in the query.
+			IncludeParents,  //< Include the specified table and all of its parent tables in the query.
+		};
+
+		struct FFromTable
+		{
+			FName Name;
+			ETableScope Scope;
+		};
+
 		/**
 		 * Specifies the role a row plays in a relation.
 		 */
@@ -192,6 +204,7 @@ namespace UE::Editor::DataStorage
 		TArray<FValueTagData> ValueTags;
 
 		TOptional<UE::Editor::DataStorage::Queries::FConditions> Conditions;
+		TArray<FFromTable> FromTables;
 
 		TArray<TWeakObjectPtr<const UClass>, TInlineAllocator<NumInlineDependencies>> DependencyTypes;
 		TArray<EQueryDependencyFlags, TInlineAllocator<NumInlineDependencies>> DependencyFlags;

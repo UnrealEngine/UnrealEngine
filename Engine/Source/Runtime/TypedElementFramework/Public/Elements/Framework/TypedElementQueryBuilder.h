@@ -4,6 +4,7 @@
 
 #include "AutoRTFM/Defines.h"
 #include "DataStorage/CommonTypes.h"
+#include "DataStorage/Queries/Description.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -111,6 +112,8 @@ namespace UE::Editor::DataStorage::Queries
 	TYPEDELEMENTFRAMEWORK_API const UScriptStruct* operator""_Type(const char* Name, std::size_t NameSize);
 	TYPEDELEMENTFRAMEWORK_API const UScriptStruct* operator""_TypeOptional(const char* Name, std::size_t NameSize);
 
+	class FQueryConditionQuery;
+
 	enum class EOptional
 	{
 		No,
@@ -123,6 +126,7 @@ namespace UE::Editor::DataStorage::Queries
 		friend class Select;
 		friend class FSimpleQuery;
 		friend class FQueryConditionQuery;
+		friend class FFromCondition;
 	public:
 		template<typename... TargetTypes>
 		FDependency& ReadOnly();
@@ -199,6 +203,7 @@ namespace UE::Editor::DataStorage::Queries
 	public:
 		friend class Count;
 		friend class Select;
+		friend class FFromCondition;
 
 		TYPEDELEMENTFRAMEWORK_API FDependency DependsOn();
 		TYPEDELEMENTFRAMEWORK_API FQueryDescription&& Compile();
@@ -325,6 +330,26 @@ namespace UE::Editor::DataStorage::Queries
 
 	private:
 		TYPEDELEMENTFRAMEWORK_API explicit FSimpleQuery(FQueryDescription* Query);
+
+		FQueryDescription* Query;
+	};
+
+	class FFromCondition final
+	{
+		friend class Select;
+		friend class Count;
+
+	public:
+		TYPEDELEMENTFRAMEWORK_API FFromCondition& From(FName TableName,
+			FQueryDescription::ETableScope Action = FQueryDescription::ETableScope::SelfOnly);
+
+		TYPEDELEMENTFRAMEWORK_API FSimpleQuery Where();
+		TYPEDELEMENTFRAMEWORK_API FQueryConditionQuery Where(Queries::FConditions Condition);
+		TYPEDELEMENTFRAMEWORK_API FDependency DependsOn();
+		TYPEDELEMENTFRAMEWORK_API FQueryDescription&& Compile();
+
+	private:
+		TYPEDELEMENTFRAMEWORK_API explicit FFromCondition(FQueryDescription* Query);
 
 		FQueryDescription* Query;
 	};
@@ -459,11 +484,12 @@ namespace UE::Editor::DataStorage::Queries
 		const Dependency& GetCachedDependency() const;
 	};
 
-	class FQueryConditionQuery
+	class FQueryConditionQuery final
 	{
 	public:
 		friend class Count;
 		friend class Select;
+		friend class FFromCondition;
 
 		TYPEDELEMENTFRAMEWORK_API FDependency DependsOn();
 		TYPEDELEMENTFRAMEWORK_API FQueryDescription&& Compile();
@@ -527,14 +553,15 @@ namespace UE::Editor::DataStorage::Queries
 		template<TDynamicColumnTemplate Target>
 		Select& ReadWrite();
 
-		// Query Condition API
-		TYPEDELEMENTFRAMEWORK_API FQueryConditionQuery Where(Queries::FConditions Condition);
+		TYPEDELEMENTFRAMEWORK_API FFromCondition From(FName TableName,
+			FQueryDescription::ETableScope Action = FQueryDescription::ETableScope::SelfOnly);
 		TYPEDELEMENTFRAMEWORK_API FQueryConditionQuery Where(Queries::FQueryExpression Expression);
 
-		TYPEDELEMENTFRAMEWORK_API FQueryDescription&& Compile();
 		TYPEDELEMENTFRAMEWORK_API FSimpleQuery Where();
+		TYPEDELEMENTFRAMEWORK_API FQueryConditionQuery Where(Queries::FConditions Condition);
 		TYPEDELEMENTFRAMEWORK_API FDependency DependsOn();
 		TYPEDELEMENTFRAMEWORK_API Select& AccessesHierarchy(const FName& HierarchyName);
+		TYPEDELEMENTFRAMEWORK_API FQueryDescription&& Compile();
 
 	private:
 		FQueryDescription Query;
@@ -546,8 +573,13 @@ namespace UE::Editor::DataStorage::Queries
 	public:
 		TYPEDELEMENTFRAMEWORK_API Count();
 
+		TYPEDELEMENTFRAMEWORK_API FFromCondition From(FName TableName,
+			FQueryDescription::ETableScope Action = FQueryDescription::ETableScope::SelfOnly);
+
 		TYPEDELEMENTFRAMEWORK_API FSimpleQuery Where();
+		TYPEDELEMENTFRAMEWORK_API FQueryConditionQuery Where(Queries::FConditions Condition);
 		TYPEDELEMENTFRAMEWORK_API FDependency DependsOn();
+		TYPEDELEMENTFRAMEWORK_API FQueryDescription&& Compile();
 
 	private:
 		FQueryDescription Query;

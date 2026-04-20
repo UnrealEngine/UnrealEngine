@@ -12,6 +12,35 @@
 
 namespace UE::Editor::DataStorage::Queries
 {
+	void CompactQuery(FQueryDescription& Query)
+	{
+		Query.Callback.BeforeGroups.Shrink();
+		Query.Callback.AfterGroups.Shrink();
+		Query.SelectionTypes.Shrink();
+		Query.SelectionAccessTypes.Shrink();
+		for (FColumnMetaData& Metadata : Query.SelectionMetaData)
+		{
+			Metadata.Shrink();
+		}
+		Query.SelectionMetaData.Shrink();
+		Query.ConditionTypes.Shrink();
+		Query.ConditionOperators.Shrink();
+		Query.DynamicConditionDescriptions.Shrink();
+		Query.DynamicConditionOperations.Shrink();
+		Query.DynamicSelectionAccessTypes.Shrink();
+		Query.DynamicSelectionMetaData.Shrink();
+		Query.DynamicSelectionTypes.Shrink();
+		Query.FromTables.Shrink();
+		Query.RelationConditions.Shrink();
+		Query.DescendantOfConditions.Shrink();
+		Query.AncestorOfConditions.Shrink();
+		Query.DependencyTypes.Shrink();
+		Query.DependencyFlags.Shrink();
+		Query.CachedDependencies.Shrink();
+		Query.Subqueries.Shrink();
+		Query.MetaData.Shrink();
+	}
+
 	const UScriptStruct* Type(FTopLevelAssetPath Name)
 	{
 		const UScriptStruct* StructInfo = TypeOptional(Name);
@@ -109,6 +138,7 @@ namespace UE::Editor::DataStorage::Queries
 
 	FQueryDescription&& FDependency::Compile()
 	{
+		CompactQuery(*Query);
 		return MoveTemp(*Query);
 	}
 
@@ -501,30 +531,7 @@ namespace UE::Editor::DataStorage::Queries
 
 	FQueryDescription&& FSimpleQuery::Compile()
 	{
-		Query->Callback.BeforeGroups.Shrink();
-		Query->Callback.AfterGroups.Shrink();
-		Query->SelectionTypes.Shrink();
-		Query->SelectionAccessTypes.Shrink();
-		for (FColumnMetaData& Metadata : Query->SelectionMetaData)
-		{
-			Metadata.Shrink();
-		}
-		Query->SelectionMetaData.Shrink();
-		Query->ConditionTypes.Shrink();
-		Query->ConditionOperators.Shrink();
-		Query->DynamicConditionDescriptions.Shrink();
-		Query->DynamicConditionOperations.Shrink();
-		Query->DynamicSelectionAccessTypes.Shrink();
-		Query->DynamicSelectionMetaData.Shrink();
-		Query->DynamicSelectionTypes.Shrink();
-		Query->DependencyTypes.Shrink();
-		Query->DependencyFlags.Shrink();
-		Query->CachedDependencies.Shrink();
-		Query->Subqueries.Shrink();
-		Query->MetaData.Shrink();
-		Query->RelationConditions.Shrink();
-		Query->DescendantOfConditions.Shrink();
-		Query->AncestorOfConditions.Shrink();
+		CompactQuery(*Query);
 		return MoveTemp(*Query);
 	}
 
@@ -648,6 +655,44 @@ namespace UE::Editor::DataStorage::Queries
 
 
 	/**
+	 * FFromCondition
+	 */
+
+	FFromCondition::FFromCondition(FQueryDescription* Query)
+		: Query(Query)
+	{
+	}
+
+	FFromCondition& FFromCondition::From(FName TableName, FQueryDescription::ETableScope Action)
+	{
+		Query->FromTables.Emplace(FQueryDescription::FFromTable{ TableName, Action });
+		return *this;
+	}
+
+	FSimpleQuery FFromCondition::Where()
+	{
+		return FSimpleQuery{ Query };
+	}
+
+	FQueryConditionQuery FFromCondition::Where(Queries::FConditions Condition)
+	{
+		Query->Conditions.Emplace(MoveTemp(Condition));
+		return FQueryConditionQuery(Query);
+	}
+
+	FDependency FFromCondition::DependsOn()
+	{
+		return FDependency{ Query };
+	}
+
+	FQueryDescription&& FFromCondition::Compile()
+	{
+		CompactQuery(*Query);
+		return MoveTemp(*Query);
+	}
+
+
+	/**
 	 * Select
 	 */
 
@@ -658,6 +703,7 @@ namespace UE::Editor::DataStorage::Queries
 
 	FQueryDescription&& FQueryConditionQuery::Compile()
 	{
+		CompactQuery(*Query);
 		return MoveTemp(*Query);
 	}
 
@@ -671,7 +717,13 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		Query.Action = FQueryDescription::EActionType::Select;
 	}
-	
+
+	FFromCondition Select::From(FName TableName, FQueryDescription::ETableScope Action)
+	{
+		Query.FromTables.Emplace(FQueryDescription::FFromTable{ TableName, Action });
+		return FFromCondition{ &Query };
+	}
+
 	Select& Select::ReadOnly(const UScriptStruct* Target)
 	{
 		checkf(Target, TEXT("The Select section in the Typed Elements query builder doesn't support nullptrs as Read-Only input."));
@@ -801,6 +853,7 @@ namespace UE::Editor::DataStorage::Queries
 
 	FQueryDescription&& Select::Compile()
 	{
+		CompactQuery(Query);
 		return MoveTemp(Query);
 	}
 
@@ -814,14 +867,32 @@ namespace UE::Editor::DataStorage::Queries
 		Query.Action = FQueryDescription::EActionType::Count;
 	}
 
+	FFromCondition Count::From(FName TableName, FQueryDescription::ETableScope Action)
+	{
+		Query.FromTables.Emplace(FQueryDescription::FFromTable{ TableName, Action });
+		return FFromCondition{ &Query };
+	}
+
 	FSimpleQuery Count::Where()
 	{
 		return FSimpleQuery{ &Query };
 	}
 
+	FQueryConditionQuery Count::Where(Queries::FConditions Condition)
+	{
+		Query.Conditions.Emplace(MoveTemp(Condition));
+		return FQueryConditionQuery(&Query);
+	}
+
 	FDependency Count::DependsOn()
 	{
 		return FDependency{ &Query };
+	}
+
+	FQueryDescription&& Count::Compile()
+	{
+		CompactQuery(Query);
+		return MoveTemp(Query);
 	}
 	
 	/**
@@ -1282,6 +1353,7 @@ namespace UE::Editor::DataStorage::Queries
 		Destination.DependencyFlags.Append(Source.DependencyFlags);
 		Destination.CachedDependencies.Append(Source.CachedDependencies);
 		Destination.Subqueries.Append(Source.Subqueries);
+		Destination.FromTables.Append(Source.FromTables);
 
 		// Merge the Select() portion of the queries
 		Private::MergeSelect(Destination, Source);

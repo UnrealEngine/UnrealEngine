@@ -53,9 +53,38 @@ namespace Queries
 			: FColumnBase(ColumnTypeInfo, Identifier)
 		{
 		}
+
+		explicit TColumn(TWeakObjectPtr<UScriptStruct> ColumnTypeInfo) : FColumnBase(ColumnTypeInfo, NAME_None) {}
+		explicit TColumn(TWeakObjectPtr<UScriptStruct> ColumnTypeInfo, const FName& Identifier)
+			: FColumnBase(ColumnTypeInfo, Identifier)
+		{
+		}
+
+		explicit TColumn(const UScriptStruct* ColumnTypeInfo) : FColumnBase(ColumnTypeInfo, NAME_None) {}
+		explicit TColumn(const UScriptStruct* ColumnTypeInfo, const FName& Identifier)
+			: FColumnBase(ColumnTypeInfo, Identifier)
+		{
+		}
+
+		explicit TColumn(UScriptStruct* ColumnTypeInfo) : FColumnBase(ColumnTypeInfo, NAME_None) {}
+		explicit TColumn(UScriptStruct* ColumnTypeInfo, const FName& Identifier)
+			: FColumnBase(ColumnTypeInfo, Identifier)
+		{
+		}
+
+		// Prevent the most vexing parse by rejecting other raw pointers.
+		// UScriptStruct-derived pointers are excluded so they fall through to the UScriptStruct* constructor via base conversion.
+		template<typename T> requires (!std::is_base_of_v<UScriptStruct, T>)
+		TColumn(T*) = delete;
 	};
 	TColumn(TWeakObjectPtr<const UScriptStruct>) -> TColumn<void>;
 	TColumn(TWeakObjectPtr<const UScriptStruct>, const FName&) -> TColumn<void>;
+	TColumn(TWeakObjectPtr<UScriptStruct>) -> TColumn<void>;
+	TColumn(TWeakObjectPtr<UScriptStruct>, const FName&) -> TColumn<void>;
+	TColumn(const UScriptStruct*) -> TColumn<void>;
+	TColumn(const UScriptStruct*, const FName&) -> TColumn<void>;
+	TColumn(UScriptStruct*) -> TColumn<void>;
+	TColumn(UScriptStruct*, const FName&) -> TColumn<void>;
 
 	template<typename T>
 	concept TColumnDescType = std::is_base_of_v<FColumnBase, T>;
