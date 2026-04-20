@@ -41,6 +41,9 @@ public:
 
 	UPROPERTY()
 	bool bGenerateNaniteMeshes = false;
+
+	UPROPERTY()
+	TObjectPtr<UDataflow> OutfitResizeDataflowAsset;
 };
 
 UCLASS(EditInlineNew)

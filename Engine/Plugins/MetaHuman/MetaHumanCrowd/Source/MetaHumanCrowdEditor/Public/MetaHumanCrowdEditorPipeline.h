@@ -8,6 +8,7 @@
 
 class USkeleton;
 class UMetaHumanCrowdAnimationConfig;
+class UDataflow;
 
 UCLASS(EditInlineNew)
 class UMetaHumanCrowdEditorPipeline : public UMetaHumanCollectionEditorPipeline
@@ -61,6 +62,10 @@ public:
 	/** Whether to remove hidden body geometry according to the hidden face maps of the clothing items */
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	bool bApplyHiddenFaceMaps = true;
+
+	/** The dataflow asset used to resize outfits to fit different body proportions */
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	TObjectPtr<UDataflow> OutfitResizeDataflowAsset;
 
 	/**
 	 * The skeleton to bind all meshes to.

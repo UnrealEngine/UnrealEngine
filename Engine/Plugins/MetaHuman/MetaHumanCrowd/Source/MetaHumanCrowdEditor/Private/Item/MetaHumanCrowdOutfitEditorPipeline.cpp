@@ -36,7 +36,7 @@ namespace UE::MetaHuman::Private
 	static const FName OutfitResize_ResizableOutfitPropertyName("ResizableOutfit");
 
 	// Bump this GUID whenever the outfit fitting logic changes in a way that invalidates cached results.
-	static const FGuid OutfitFittingDDCVersion(0x9B4F8C23, 0x5D6FA012, 0x7C3B9045, 0x3FAD5B28);
+	static const FGuid OutfitFittingDDCVersion(0xD67F5912, 0xC8C147C6, 0xA95BC9BA, 0xAF10CD7A);
 
 	static UE::DerivedData::FCacheKey MakeOutfitFittingCacheKey(
 		const FString& TargetMeshDerivedDataKey,
@@ -89,7 +89,9 @@ namespace UE::MetaHuman::Private
 	static void SerializeOutfitMeshDescriptions(
 		FArchive& Ar,
 		TArray<FMeshDescription>& MeshDescriptions,
-		FReferenceSkeleton& RefSkeleton)
+		FReferenceSkeleton& RefSkeleton,
+		TArray<int32>& MaterialIndexMapping,
+		TArray<FName>& MaterialSlotNames)
 	{
 		Ar << RefSkeleton;
 
@@ -105,16 +107,27 @@ namespace UE::MetaHuman::Private
 		{
 			Ar << MeshDescriptions[LODIndex];
 		}
+
+		Ar << MaterialIndexMapping;
+		Ar << MaterialSlotNames;
 	}
 
-	// Serializes the MeshDescriptions and RefSkeleton from a fitted outfit skeletal mesh into the DDC.
+	// Serializes the MeshDescriptions, RefSkeleton, and a material index mapping from a
+	// fitted outfit skeletal mesh into the DDC.
+	//
 	// MeshDescriptions are the source-level geometry representation; the FSkeletalMeshModel
 	// (ImportedModel) can be rebuilt from them via InitializeSkeletalMeshFromMeshDescriptions.
 	// The RefSkeleton is cached because the fitted outfit's bone poses may differ from the
 	// original OutfitAsset's RefSkeleton (different character proportions after fitting).
+	//
+	// The material index mapping records which entries in OutfitAsset->GetMaterials() correspond
+	// to the fitted mesh's material slots. The fitted mesh's materials are a subset of the
+	// OutfitAsset's full material list (which contains materials for all body shapes), so we
+	// store indices rather than serializing material object references.
 	static void StoreOutfitMeshDescriptionsInDDC(
 		const UE::DerivedData::FCacheKey& CacheKey,
 		const USkeletalMesh* OutfitMesh,
+		const UChaosOutfitAsset* OutfitAsset,
 		const USkeletalMesh* TargetBodyMesh)
 	{
 		using namespace UE::DerivedData;
@@ -140,8 +153,34 @@ namespace UE::MetaHuman::Private
 			}
 		}
 
+		// Build a mapping from the fitted mesh's material indices to OutfitAsset's material
+		// indices. The fitted mesh only contains materials for one body shape, while the
+		// OutfitAsset contains materials for all body shapes. We match by material object
+		// pointer since slot names are not unique across body shapes.
+		const TArray<FSkeletalMaterial>& FittedMaterials = OutfitMesh->GetMaterials();
+		const TArray<FSkeletalMaterial>& AssetMaterials = OutfitAsset->GetMaterials();
+
+		TArray<int32> MaterialIndexMapping;
+		TArray<FName> MaterialSlotNames;
+		MaterialIndexMapping.Reserve(FittedMaterials.Num());
+		MaterialSlotNames.Reserve(FittedMaterials.Num());
+		for (int32 FittedIdx = 0; FittedIdx < FittedMaterials.Num(); ++FittedIdx)
+		{
+			int32 MappedIndex = INDEX_NONE;
+			for (int32 AssetIdx = 0; AssetIdx < AssetMaterials.Num(); ++AssetIdx)
+			{
+				if (AssetMaterials[AssetIdx].MaterialInterface == FittedMaterials[FittedIdx].MaterialInterface)
+				{
+					MappedIndex = AssetIdx;
+					break;
+				}
+			}
+			MaterialIndexMapping.Add(MappedIndex);
+			MaterialSlotNames.Add(FittedMaterials[FittedIdx].MaterialSlotName);
+		}
+
 		FReferenceSkeleton RefSkeleton = OutfitMesh->GetRefSkeleton();
-		SerializeOutfitMeshDescriptions(Ar, MeshDescriptions, RefSkeleton);
+		SerializeOutfitMeshDescriptions(Ar, MeshDescriptions, RefSkeleton, MaterialIndexMapping, MaterialSlotNames);
 
 		FCacheRecordBuilder RecordBuilder(CacheKey);
 		FValue Value = FValue::Compress(FSharedBuffer::MakeView(SerializedData.GetData(), SerializedData.Num()));
@@ -157,10 +196,11 @@ namespace UE::MetaHuman::Private
 		RequestOwner.Wait();
 	}
 
-	// Attempts to load cached MeshDescriptions and RefSkeleton from the DDC and rebuild a
-	// full USkeletalMesh from them via InitializeSkeletalMeshFromMeshDescriptions. Materials
-	// are taken from the source OutfitAsset; the RefSkeleton comes from the cache since the
-	// fitting process may adjust bone poses to match the target body proportions.
+	// Attempts to load cached MeshDescriptions, RefSkeleton, and material index mapping from
+	// the DDC and rebuild a full USkeletalMesh from them via InitializeSkeletalMeshFromMeshDescriptions.
+	// Materials are reconstructed from OutfitAsset->GetMaterials() using the cached index mapping.
+	// The RefSkeleton comes from the cache since the fitting process may adjust bone poses
+	// to match the target body proportions.
 	static bool TryLoadOutfitMeshFromDDC(
 		const UE::DerivedData::FCacheKey& CacheKey,
 		USkeletalMesh* OutfitMesh,
@@ -207,9 +247,43 @@ namespace UE::MetaHuman::Private
 
 		TArray<FMeshDescription> MeshDescriptions;
 		FReferenceSkeleton CachedRefSkeleton;
-		SerializeOutfitMeshDescriptions(Ar, MeshDescriptions, CachedRefSkeleton);
+		TArray<int32> MaterialIndexMapping;
+		TArray<FName> CachedMaterialSlotNames;
+		SerializeOutfitMeshDescriptions(Ar, MeshDescriptions, CachedRefSkeleton, MaterialIndexMapping, CachedMaterialSlotNames);
 
 		const int32 NumLODs = MeshDescriptions.Num();
+
+		// Reconstruct the fitted mesh's material list from the cached index mapping.
+		// The mapping records which entries in OutfitAsset->GetMaterials() correspond to
+		// each material slot in the fitted mesh (which is a body shape-specific subset).
+		const TArray<FSkeletalMaterial>& AssetMaterials = OutfitAsset->GetMaterials();
+		TArray<FSkeletalMaterial> FittedMaterials;
+		FittedMaterials.Reserve(MaterialIndexMapping.Num());
+		for (int32 MappingIdx = 0; MappingIdx < MaterialIndexMapping.Num(); ++MappingIdx)
+		{
+			const int32 AssetIndex = MaterialIndexMapping[MappingIdx];
+			if (!AssetMaterials.IsValidIndex(AssetIndex))
+			{
+				UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+					"TryLoadOutfitMeshFromDDC: Cached material index {Index} out of range (asset has {Count} materials) - cache is stale",
+					AssetIndex, AssetMaterials.Num());
+				return false;
+			}
+
+			const FName ExpectedSlotName = CachedMaterialSlotNames.IsValidIndex(MappingIdx)
+				? CachedMaterialSlotNames[MappingIdx]
+				: NAME_None;
+			const FName ActualSlotName = AssetMaterials[AssetIndex].MaterialSlotName;
+			if (ExpectedSlotName != ActualSlotName)
+			{
+				UE_LOGFMT(LogMetaHumanCrowdEditor, Error,
+					"TryLoadOutfitMeshFromDDC: Material slot name mismatch at index {Index}: cached={Cached}, asset={Asset} - cache is stale",
+					AssetIndex, ExpectedSlotName, ActualSlotName);
+				return false;
+			}
+
+			FittedMaterials.Add(AssetMaterials[AssetIndex]);
+		}
 
 		// Build the skeletal mesh from the cached MeshDescriptions, using the same path
 		// as the cache-miss flow (ExportToSkeletalMesh -> InitializeSkeletalMeshFromMeshDescriptions).
@@ -221,7 +295,7 @@ namespace UE::MetaHuman::Private
 		}
 
 		FStaticToSkeletalMeshConverter::FInitializationParams Params;
-		Params.Materials = OutfitAsset->GetMaterials();
+		Params.Materials = FittedMaterials;
 		Params.bRecomputeNormals = false;
 		Params.bRecomputeTangents = false;
 
@@ -296,7 +370,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 	}
 
 	UChaosOutfitAsset* FittedOutfit = NewObject<UChaosOutfitAsset>();
-	FittedOutfit->SetDataflow(OutfitResizeDataflowAsset);
+	FittedOutfit->SetDataflow(OutfitBuildInput.OutfitResizeDataflowAsset);
 
 	for (const TPair<FMetaHumanPaletteItemKey, FMetaHumanCrowdOutfitFitTarget>& Pair : OutfitBuildInput.FitTargets)
 	{
@@ -315,7 +389,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 		// skip DDC entirely and always rebuild.
 		const FString TargetMeshDerivedDataKey = Pair.Value.MergedHeadAndBodyMesh->GetDerivedDataKey();
 
-		const UPackage* DataflowPackage = OutfitResizeDataflowAsset ? OutfitResizeDataflowAsset->GetPackage() : nullptr;
+		const UPackage* DataflowPackage = OutfitBuildInput.OutfitResizeDataflowAsset ? OutfitBuildInput.OutfitResizeDataflowAsset->GetPackage() : nullptr;
 		const bool bDataflowPackageDirty = DataflowPackage && DataflowPackage->IsDirty();
 		const FIoHash DataflowPackageSavedHash = DataflowPackage ? DataflowPackage->GetSavedHash() : FIoHash();
 		const bool bUseDDC = !bDataflowPackageDirty;
@@ -378,7 +452,7 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 				// bone removal, Nanite, etc.) so those settings can change without invalidating the cache.
 				if (bUseDDC)
 				{
-					UE::MetaHuman::Private::StoreOutfitMeshDescriptionsInDDC(CacheKey, OutfitMesh, Pair.Value.MergedHeadAndBodyMesh);
+					UE::MetaHuman::Private::StoreOutfitMeshDescriptionsInDDC(CacheKey, OutfitMesh, OutfitAsset, Pair.Value.MergedHeadAndBodyMesh);
 				}
 			}
 
