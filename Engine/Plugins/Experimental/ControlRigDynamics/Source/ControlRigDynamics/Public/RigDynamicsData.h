@@ -30,7 +30,7 @@ struct FRigDynamicsColliderBox
 	FTransform TM;
 
 	// These are the full extents of the box in each axis
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape, meta = (ClampMin = "0.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape, meta = (ClampMin = "0.0", Units = "Centimeters"))
 	FVector Extents = FVector::OneVector * RigDynamicsDefaultColliderSize;
 };
 
@@ -83,7 +83,7 @@ struct FRigDynamicsColliderPlane
 	FTransform TM;
 
 	// Extents of the plane
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape, meta = (ClampMin = "0.0"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Shape, meta = (ClampMin = "0.0", Units = "Centimeters"))
 	FVector2D Extents = FVector2D(RigDynamicsDefaultColliderSize * 10.0f);
 };
 
@@ -187,13 +187,13 @@ struct FRigDynamicsSolverSettings
 	// If any object in the simulation exceeds this distance (typically in cm) from the simulation
 	// origin, we will reset the pose and velocity of the entire simulation. This is to detect
 	// problems/explosions. Disabled when the value is zero.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", Units = "Centimeters"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", Units = "Centimeters"))
 	float PositionThresholdForReset = 0.0f;
 
 	// If any kinematic object in the simulation exceeds this speed (typically in cm/s), we will
 	// reset the velocities of all objects in the simulation.This is to detect problems - for
 	// example if the target animation has teleports etc. Disabled when the value is zero.
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", Units = "CentimetersPerSecond"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverSettings, meta = (ClampMin = "0.0", Units = "CentimetersPerSecond"))
 	float KinematicSpeedThresholdForReset = 10000.0f;
 };
 
@@ -263,7 +263,7 @@ struct FRigDynamicsSimulationSpaceSettings
 
 	// If the linear acceleration is above this threshold, the movement is treated as a teleport.
 	// The calculated accelerations and velocities will be set to zero, without resetting the
-	// simulation state. A value of zero will disable this detection. Note: Not implemented yet
+	// simulation state. A value of zero will disable this detection.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0"))
 	float LinearAccelerationThresholdForTeleport = 100000.0f;
 
@@ -275,13 +275,13 @@ struct FRigDynamicsSimulationSpaceSettings
 
 	// If the linear position change is above this threshold, the movement is treated as a teleport.
 	// The calculated accelerations and velocities will be set to zero, without resetting the
-	// simulation state. A value of zero will disable this detection. Note: Not implemented yet
+	// simulation state. A value of zero will disable this detection.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", Units = "Centimeters"))
 	float PositionChangeThresholdForTeleport = 100.0f;
 
 	// If the angular change (degrees) is above this threshold, the movement is treated as a
 	// teleport. The calculated accelerations and velocities will be set to zero, without resetting
-	// the simulation state. A value of zero will disable this detection. Note: Not implemented yet
+	// the simulation state. A value of zero will disable this detection.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", Units = "Degrees"))
 	float OrientationChangeThresholdForTeleport = 30.0f;
 
