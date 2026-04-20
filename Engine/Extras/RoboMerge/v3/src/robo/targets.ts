@@ -303,7 +303,11 @@ export class DescriptionParser {
 					// can be recursive
 					// for now, run parse line
 					for (const macro of macroLines) {
-						const macroResult = tokenizeLine(macro) as Token_Command[]
+						const macroResult = tokenizeLine(macro)
+						if (!Array.isArray(macroResult)) {
+							this.errors.push(`Invalid macro '${tokenCommand.param}': line '${macro}' is not a valid robomerge directive`)
+							return
+						}
 						for (const expanded of macroResult) {
 							if (expanded.bot === undefined) {
 								this.errors.push(`Invalid macro '${tokenCommand.param}'`)
@@ -347,6 +351,21 @@ export class DescriptionParser {
 }
 
 export const descriptionParsers = new Map<string, typeof DescriptionParser>()
+
+/** Validate a macros block. Returns one error string per malformed macro line. */
+export function validateMacros(macros: {[name: string]: string[]}): string[] {
+	const errors: string[] = []
+	for (const name of Object.keys(macros)) {
+		const lines = macros[name]
+		for (const line of lines) {
+			const result = tokenizeLine(line)
+			if (!Array.isArray(result)) {
+				errors.push(`Macro '${name}' has invalid line '${line}': not a robomerge directive`)
+			}
+		}
+	}
+	return errors
+}
 
 export function parseDescription(desc: string,
 	args: {

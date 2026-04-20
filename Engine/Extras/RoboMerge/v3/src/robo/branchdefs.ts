@@ -3,7 +3,7 @@
 import { setDifference, setIntersection } from '../common/helper'
 import { PerforceContext } from '../common/perforce'
 import { ContextualLogger } from '../common/logger'
-import { changelistFilters } from './targets'
+import { changelistFilters, validateMacros } from './targets'
 
 const jsonlint: any = require('jsonlint-mod')
 
@@ -378,6 +378,11 @@ export class BranchDefs {
 					}
 					if (!macrosLower) {
 						validationErrors.push(`Invalid macro property: '${value}'`)
+						return {branchGraphDef: null, config: defaultConfigForWholeBot, validationErrors, validationWarnings}
+					}
+					const macroLineErrors = validateMacros(macrosLower)
+					if (macroLineErrors.length > 0) {
+						validationErrors.push(...macroLineErrors)
 						return {branchGraphDef: null, config: defaultConfigForWholeBot, validationErrors, validationWarnings}
 					}
 					value = macrosLower
