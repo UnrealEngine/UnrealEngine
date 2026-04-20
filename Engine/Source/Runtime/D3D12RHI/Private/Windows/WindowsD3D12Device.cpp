@@ -309,7 +309,7 @@ bool EnableIntelAtomic64Support(INTCExtensionContext* IntelExtensionContext, INT
 {
 	if (IntelExtensionContext)
 	{
-		INTC_D3D12_FEATURE_DATA_D3D12_OPTIONS1 INTCFeatureSupportData;;
+		INTC_D3D12_FEATURE_DATA_D3D12_OPTIONS1 INTCFeatureSupportData;
 		const HRESULT hrCheck = INTC_D3D12_CheckFeatureSupport(IntelExtensionContext, INTC_D3D12_FEATURE_D3D12_OPTIONS1, &INTCFeatureSupportData, sizeof(INTCFeatureSupportData));
 
 		if (SUCCEEDED(hrCheck))
@@ -344,6 +344,34 @@ bool EnableIntelAtomic64Support(INTCExtensionContext* IntelExtensionContext, INT
 	return GDX12INTCAtomicUInt64Emulation;
 }
 
+bool TryCheckIntelAsyncCompute(ID3D12Device* Device, uint32 DeviceId, bool& bOutSupported)
+{
+	bool bSuccess = false;
+
+	if (UE::RHICore::AllowVendorDevice())
+	{
+		INTCExtensionInfo INTCExtensionInfo{};
+		if (INTCExtensionContext* IntelExtensionContext = CreateIntelExtensionsContext(Device, INTCExtensionInfo, DeviceId))
+		{
+			INTC_D3D12_FEATURE_DATA_D3D12_OPTIONS3 INTCFeatureSupportData;
+			const HRESULT hr = INTC_D3D12_CheckFeatureSupport(IntelExtensionContext, INTC_D3D12_FEATURE_D3D12_OPTIONS3, &INTCFeatureSupportData, sizeof(INTCFeatureSupportData));
+			bSuccess = SUCCEEDED(hr);
+			if (bSuccess)
+			{
+				UE_LOGF(LogD3D12RHI, Log, "Intel Extensions AsyncCompute=%d.", INTCFeatureSupportData.AsyncCompute);
+				bOutSupported = INTCFeatureSupportData.AsyncCompute != 0;
+			}
+			else
+			{
+				UE_LOGF(LogD3D12RHI, Log, "Failed to check for Intel Extensions AsyncCompute: 0x%08X", hr);
+			}
+			DestroyIntelExtensionsContext(IntelExtensionContext);
+		}
+	}
+
+	return bSuccess;
+}
+
 void EnableIntelAppDiscovery(uint32 DeviceId)
 {
 	if (FAILED(INTC_LoadExtensionsLibrary(false, (uint32)EGpuVendorId::Intel, DeviceId)))
@@ -373,7 +401,7 @@ static bool CheckDeviceForEmulatedAtomic64Support(IDXGIAdapter* Adapter, ID3D12D
 		INTCExtensionInfo INTCExtensionInfo{};
 		if (INTCExtensionContext* IntelExtensionContext = CreateIntelExtensionsContext(Device, INTCExtensionInfo, AdapterDesc.DeviceId))
 		{
-			INTC_D3D12_FEATURE_DATA_D3D12_OPTIONS1 INTCFeatureSupportData;;
+			INTC_D3D12_FEATURE_DATA_D3D12_OPTIONS1 INTCFeatureSupportData;
 			const HRESULT hr = INTC_D3D12_CheckFeatureSupport(IntelExtensionContext, INTC_D3D12_FEATURE_D3D12_OPTIONS1, &INTCFeatureSupportData, sizeof(INTCFeatureSupportData));
 			if (SUCCEEDED(hr))
 			{
