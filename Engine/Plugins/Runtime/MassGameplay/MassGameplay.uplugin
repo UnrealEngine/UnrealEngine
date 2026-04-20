@@ -49,6 +49,10 @@
 			"Type": "Runtime"
 		},
 		{
+			"Name": "MassCharacterTrajectory",
+			"Type": "Runtime"
+		},
+		{
 			"Name": "MassReplication",
 			"Type": "Runtime"
 		},
@@ -82,6 +86,10 @@
 	"Plugins": [
 		{
 			"Name": "ZoneGraph",
+			"Enabled": true
+		},
+		{
+			"Name": "PoseSearch",
 			"Enabled": true
 		},
 		{
