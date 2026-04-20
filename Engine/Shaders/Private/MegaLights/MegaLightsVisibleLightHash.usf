@@ -4,9 +4,11 @@
 #include "MegaLightsTileClassification.ush"
 #include "MegaLights.ush"
 #include "MegaLightsVolume.ush"
+#include "MegaLightsVisibility.ush"
 
 RWStructuredBuffer<uint> RWVisibleLightHash;
 RWStructuredBuffer<uint> RWVisibleLightMaskHash;
+RWStructuredBuffer<uint> RWHiddenLightHash;
 
 #ifdef VisibleLightHashCS
 
@@ -20,7 +22,8 @@ uint2 SampleViewMin;
 uint2 SampleViewSize;
 
 groupshared uint SharedVisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
-groupshared uint SharedVisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE];
+groupshared uint SharedVisibleLightMaskHash[VISIBLE_LIGHT_MASK_HASH_SIZE];
+groupshared uint SharedHiddenLightHash[HIDDEN_LIGHT_HASH_SIZE];
 
 /**
  * Run one group per visible light list tile in order to prepare visible light list for light guiding in the next frame
@@ -44,17 +47,36 @@ void VisibleLightHashCS(
 	if (LinearThreadIndex < VISIBLE_LIGHT_HASH_SIZE)
 	{
 		SharedVisibleLightHash[LinearThreadIndex] = 0;
+	}
+
+	if (LinearThreadIndex < VISIBLE_LIGHT_MASK_HASH_SIZE)
+	{
 		SharedVisibleLightMaskHash[LinearThreadIndex] = 0;
+	}
+
+	if (LinearThreadIndex < HIDDEN_LIGHT_HASH_SIZE)
+	{
+		SharedHiddenLightHash[LinearThreadIndex] = 0;
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
 	uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
-	uint VisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE];
 	for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 	{
 		VisibleLightHash[IndexInHash] = 0;
+	}
+
+	uint VisibleLightMaskHash[VISIBLE_LIGHT_MASK_HASH_SIZE];
+	for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_MASK_HASH_SIZE; ++IndexInHash)
+	{
 		VisibleLightMaskHash[IndexInHash] = 0;
+	}
+
+	uint HiddenLightHash[HIDDEN_LIGHT_HASH_SIZE];
+	for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
+	{
+		HiddenLightHash[IndexInHash] = 0;
 	}
 
 	const uint2 DownsampledTileSize = uint2(VISIBLE_LIGHT_HASH_TILE_SIZE, VISIBLE_LIGHT_HASH_TILE_SIZE) / GetDownsampleFactor();
@@ -72,36 +94,22 @@ void VisibleLightHashCS(
 			uint2 SampleCoord = TileSampleCoord + GroupThreadId.xy * uint2(NumSamplesPerThreadX, NumSamplesPerThreadY) + uint2(SampleOffsetX, SampleOffsetY);
 			if (all(SampleCoord < TileSampleCoordMax))
 			{
-				FLightSample LightSample = UnpackLightSample(LightSamples[SampleCoord]);
-				if (LightSample.bVisible)
+				const FLightSample LightSample = UnpackLightSample(LightSamples[SampleCoord]);
+
+				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX && LightSample.Weight > 0.0)
 				{
-					uint Hash = PCGHash(LightSample.LocalLightIndex);
+					const uint LightHash = XXHash32(LightSample.LocalLightIndex);
 
-					// Mark light
-					{
-						uint WrappedLocalLightIndex = Hash % (4 * 32);
-						uint DWORDIndex = WrappedLocalLightIndex / 32;
-						uint BitMask = 1u << (WrappedLocalLightIndex % 32);
-						VisibleLightHash[DWORDIndex] |= BitMask;
-
-						WrappedLocalLightIndex = (Hash >> 8) % (4 * 32);
-						DWORDIndex = WrappedLocalLightIndex / 32;
-						BitMask = 1u << (WrappedLocalLightIndex % 32);
-						VisibleLightHash[DWORDIndex] |= BitMask;
-					}
-
-					// Mark light mask
+					if (LightSample.bVisible)
 					{
 						FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
 
-						uint2 RandomCoord;
-						RandomCoord.x = LightSampleRay.UV.x > 0.5f ? 1 : 0;
-						RandomCoord.y = LightSampleRay.UV.y > 0.5f ? 1 : 0;
-
-						uint WrappedLocalLightIndex = (Hash >> 16) % 32;
-						uint DWORDIndex = WrappedLocalLightIndex / 8;
-						uint BitMask = 1u << (4 * (WrappedLocalLightIndex % 8) + RandomCoord.x + 2 * RandomCoord.y);
-						VisibleLightMaskHash[DWORDIndex] |= BitMask;
+						MarkVisibleLight(VisibleLightHash, LightHash);
+						MarkVisibleLightMaskHash(VisibleLightMaskHash, LightSampleRay, LightHash);
+					}
+					else
+					{
+						MarkHiddenLight(HiddenLightHash, LightHash);
 					}
 				}
 			}
@@ -111,23 +119,51 @@ void VisibleLightHashCS(
 	for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 	{
 		VisibleLightHash[IndexInHash] = WaveActiveBitOr(VisibleLightHash[IndexInHash]);
+	}
+
+	for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_MASK_HASH_SIZE; ++IndexInHash)
+	{
 		VisibleLightMaskHash[IndexInHash] = WaveActiveBitOr(VisibleLightMaskHash[IndexInHash]);
+	}
+
+	for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
+	{
+		HiddenLightHash[IndexInHash] = WaveActiveBitOr(HiddenLightHash[IndexInHash]);
 	}
 
 	uint LaneIndex = WavePrefixCountBits(true);
 	if (LaneIndex < VISIBLE_LIGHT_HASH_SIZE)
 	{
 		InterlockedOr(SharedVisibleLightHash[LaneIndex], VisibleLightHash[LaneIndex]);
+	}
+
+	if (LaneIndex < VISIBLE_LIGHT_MASK_HASH_SIZE)
+	{
 		InterlockedOr(SharedVisibleLightMaskHash[LaneIndex], VisibleLightMaskHash[LaneIndex]);
+	}
+
+	if (LaneIndex < HIDDEN_LIGHT_HASH_SIZE)
+	{
+		InterlockedOr(SharedHiddenLightHash[LaneIndex], HiddenLightHash[LaneIndex]);
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
+	const uint LinearTileCoord = TileCoord.y * VisibleLightHashViewSizeInTiles.x + TileCoord.x;
+
 	if (LinearThreadIndex < VISIBLE_LIGHT_HASH_SIZE)
 	{
-		const uint HashBufferBase = VISIBLE_LIGHT_HASH_SIZE * (TileCoord.y * VisibleLightHashViewSizeInTiles.x + TileCoord.x);
-		RWVisibleLightHash[HashBufferBase + LinearThreadIndex] = SharedVisibleLightHash[LinearThreadIndex];
-		RWVisibleLightMaskHash[HashBufferBase + LinearThreadIndex] = SharedVisibleLightMaskHash[LinearThreadIndex];
+		RWVisibleLightHash[LinearTileCoord * VISIBLE_LIGHT_HASH_SIZE + LinearThreadIndex] = SharedVisibleLightHash[LinearThreadIndex];
+	}
+
+	if (LinearThreadIndex < VISIBLE_LIGHT_MASK_HASH_SIZE)
+	{
+		RWVisibleLightMaskHash[LinearTileCoord * VISIBLE_LIGHT_MASK_HASH_SIZE + LinearThreadIndex] = SharedVisibleLightMaskHash[LinearThreadIndex];
+	}
+
+	if (LinearThreadIndex < HIDDEN_LIGHT_HASH_SIZE)
+	{
+		RWHiddenLightHash[LinearTileCoord * HIDDEN_LIGHT_HASH_SIZE + LinearThreadIndex] = SharedHiddenLightHash[LinearThreadIndex];
 	}
 }
 
@@ -156,6 +192,12 @@ void VolumeVisibleLightHashCS(
 		VisibleLightHash[IndexInHash] = 0;
 	}
 
+	uint HiddenLightHash[HIDDEN_LIGHT_HASH_SIZE];
+	for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
+	{
+		HiddenLightHash[IndexInHash] = 0;
+	}
+
 	const uint3 NumSamplesPerTile = (VolumeVisibleLightHashTileSize * uint3(NUM_SAMPLES_PER_VOXEL_3D_X, NUM_SAMPLES_PER_VOXEL_3D_Y, NUM_SAMPLES_PER_VOXEL_3D_Z)) >> VolumeDownsampleFactorMultShift;
 
 	const uint3 TileCoord = DispatchThreadId.xyz;
@@ -176,29 +218,25 @@ void VolumeVisibleLightHashCS(
 				{
 					FLightSample LightSample = UnpackLightSample(LightSamples[SampleCoord]);
 
-#if !TRANSLUCENCY_LIGHTING_VOLUME
-					// Unified volume reuses tracing between volumetric fog and translucency
-					if (!LightSample.bCastVolumetricShadow)
+					if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX && LightSample.Weight > 0.0)
 					{
-						LightSample.bVisible = true;
-					}
-#endif
-
-					if (LightSample.bVisible)
-					{
-						uint Hash = PCGHash(LightSample.LocalLightIndex);
-
-						// Mark light
+					#if !TRANSLUCENCY_LIGHTING_VOLUME
+						// Unified volume reuses tracing between volumetric fog and translucency
+						if (!LightSample.bCastVolumetricShadow)
 						{
-							uint WrappedLocalLightIndex = Hash % (4 * 32);
-							uint DWORDIndex = WrappedLocalLightIndex / 32;
-							uint BitMask = 1u << (WrappedLocalLightIndex % 32);
-							VisibleLightHash[DWORDIndex] |= BitMask;
+							LightSample.bVisible = true;
+						}
+					#endif
 
-							WrappedLocalLightIndex = (Hash >> 8) % (4 * 32);
-							DWORDIndex = WrappedLocalLightIndex / 32;
-							BitMask = 1u << (WrappedLocalLightIndex % 32);
-							VisibleLightHash[DWORDIndex] |= BitMask;
+						const uint LightHash = XXHash32(LightSample.LocalLightIndex);
+
+						if (LightSample.bVisible)
+						{
+							MarkVisibleLight(VisibleLightHash, LightHash);
+						}
+						else
+						{
+							MarkHiddenLight(HiddenLightHash, LightHash);
 						}
 					}
 				}
@@ -206,11 +244,16 @@ void VolumeVisibleLightHashCS(
 		}
 	}
 
-	const uint HashBufferBase = VISIBLE_LIGHT_HASH_SIZE * ((TileCoord.z * VolumeVisibleLightHashViewSizeInTiles.y + TileCoord.y) * VolumeVisibleLightHashViewSizeInTiles.x + TileCoord.x);
+	const uint LinearTileCoord = (TileCoord.z * VolumeVisibleLightHashViewSizeInTiles.y + TileCoord.y) * VolumeVisibleLightHashViewSizeInTiles.x + TileCoord.x;
 
 	for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 	{
-		RWVisibleLightHash[HashBufferBase + IndexInHash] = VisibleLightHash[IndexInHash];
+		RWVisibleLightHash[LinearTileCoord * VISIBLE_LIGHT_HASH_SIZE + IndexInHash] = VisibleLightHash[IndexInHash];
+	}
+
+	for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
+	{
+		RWHiddenLightHash[LinearTileCoord * HIDDEN_LIGHT_HASH_SIZE + IndexInHash] = HiddenLightHash[IndexInHash];
 	}
 }
 

@@ -521,7 +521,9 @@ private:
 	FIntPoint ViewSizeInTiles;
 	FIntPoint DownsampledViewSizeInTiles;
 
-	uint32 VisibleLightHashBufferSize;
+	uint32 VisibleLightHashBufferSize = 0;
+	uint32 VisibleLightMaskHashBufferSize = 0;
+	uint32 HiddenLightHashBufferSize = 0;
 	FIntPoint VisibleLightHashSizeInTiles;
 	FIntPoint VisibleLightHashViewMinInTiles;
 	FIntPoint VisibleLightHashViewSizeInTiles;
@@ -534,7 +536,8 @@ private:
 	FRDGTextureRef VolumeLightSamples = nullptr;
 	FRDGTextureRef VolumeLightSampleRays = nullptr;
 
-	uint32 VolumeVisibleLightHashBufferSize;
+	uint32 VolumeVisibleLightHashBufferSize = 0;
+	uint32 VolumeHiddenLightHashBufferSize = 0;
 	FIntVector VolumeVisibleLightHashTileSize;
 	FIntVector VolumeVisibleLightHashSizeInTiles;
 	FIntVector VolumeVisibleLightHashViewSizeInTiles;
@@ -548,7 +551,8 @@ private:
 	TArray<FRDGTextureRef, TInlineAllocator<TVC_MAX>> TranslucencyVolumeLightSamples;
 	TArray<FRDGTextureRef, TInlineAllocator<TVC_MAX>> TranslucencyVolumeLightSampleRays;
 
-	uint32 TranslucencyVolumeVisibleLightHashBufferSize;
+	uint32 TranslucencyVolumeVisibleLightHashBufferSize = 0;
+	uint32 TranslucencyVolumeHiddenLightHashBufferSize = 0;
 	FIntVector TranslucencyVolumeVisibleLightHashTileSize;
 	FIntVector TranslucencyVolumeVisibleLightHashSizeInTiles;
 
@@ -580,12 +584,15 @@ private:
 	FRDGTextureRef NumFramesAccumulatedHistory = nullptr;
 	FRDGBufferRef VisibleLightHashHistory = nullptr;
 	FRDGBufferRef VisibleLightMaskHashHistory = nullptr;
+	FRDGBufferRef HiddenLightHashHistory = nullptr;
 
 	FIntVector HistoryVolumeVisibleLightHashViewSizeInTiles = FIntVector::ZeroValue;
 	FRDGBufferRef VolumeVisibleLightHashHistory = nullptr;
+	FRDGBufferRef VolumeHiddenLightHashHistory = nullptr;
 
 	FIntVector HistoryTranslucencyVolumeVisibleLightHashSizeInTiles = FIntVector::ZeroValue;
 	FRDGBufferRef TranslucencyVolumeVisibleLightHashHistory[TVC_MAX] = {};
+	FRDGBufferRef TranslucencyVolumeHiddenLightHashHistory[TVC_MAX] = {};
 
 	// Visualization parameters
 	FRDGTextureRef LightSamplingCostEstimate = nullptr;
@@ -608,10 +615,14 @@ private:
 	FRDGTextureRef VolumeResolvedLighting = nullptr;
 	FRDGBufferRef VisibleLightHash = nullptr;
 	FRDGBufferRef VisibleLightMaskHash = nullptr;
+	FRDGBufferRef HiddenLightHash = nullptr;
 	FRDGBufferRef VolumeVisibleLightHash = nullptr;
+	FRDGBufferRef VolumeHiddenLightHash = nullptr;
 	FRDGTextureRef TranslucencyVolumeResolvedLightingAmbient[TVC_MAX] = {};
 	FRDGTextureRef TranslucencyVolumeResolvedLightingDirectional[TVC_MAX] = {};
+
 	FRDGBufferRef TranslucencyVolumeVisibleLightHash[TVC_MAX] = {};
+	FRDGBufferRef TranslucencyVolumeHiddenLightHash[TVC_MAX] = {};
 
 	MegaLights::FTraceStats VolumeTraceStats;
 };

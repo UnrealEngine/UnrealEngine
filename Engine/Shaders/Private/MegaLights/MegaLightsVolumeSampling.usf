@@ -7,6 +7,7 @@
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"
 #include "MegaLightsEstimateLight.ush"
+#include "MegaLightsVisibility.ush"
 
 uint DebugVisualizeTraces;
 float3 VolumeFrameJitterOffset;
@@ -23,10 +24,12 @@ float LightHiddenPDFWeightForHistoryMiss;
 
 uint IsUnifiedVolume;
 int bGuideByHistory;
+uint bMergeRays;
 
 uint3 VolumeVisibleLightHashTileSize;
 uint3 HistoryVolumeVisibleLightHashViewSizeInTiles;
 StructuredBuffer<uint> VolumeVisibleLightHashHistory;
+StructuredBuffer<uint> VolumeHiddenLightHashHistory;
 
 RWTexture3D<uint> RWVolumeLightSamples;
 RWTexture3D<uint> RWVolumeLightSampleRays;
@@ -58,17 +61,9 @@ void SampleLight(
 	SampleWeight *= SmoothFalloffMask(SampleWeight, VolumeMinSampleWeight);
 
 	bool bWasVisibleInLastFrame = true;
-
-	if (bGuideByHistory)
+	if (bGuideByHistory && SampleWeight > 0.0 && PrevForwardLightIndex >= 0)
 	{
-		if (SampleWeight > 0.0 && PrevForwardLightIndex >= 0)
-		{
-			bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
-		}
-		else
-		{
-			bWasVisibleInLastFrame = false;
-		}
+		bWasVisibleInLastFrame = IsLightVisible(VisibleLightHash, PrevForwardLightIndex);
 	}
 
 	#if DEBUG_MODE
@@ -234,7 +229,7 @@ void VolumeGenerateLightSamplesCS(
 			}*/
 
 			PrevVisibilityTileCoord = clamp(PrevVolumeCoord / VolumeVisibleLightHashTileSize, 0u, HistoryVolumeVisibleLightHashViewSizeInTiles - 1);
-			const uint HistoryBufferBase = VISIBLE_LIGHT_HASH_SIZE * ((PrevVisibilityTileCoord.z * HistoryVolumeVisibleLightHashViewSizeInTiles.y + PrevVisibilityTileCoord.y) * HistoryVolumeVisibleLightHashViewSizeInTiles.x + PrevVisibilityTileCoord.x);
+			const uint PrevVisibilityLinearTileCoord = (PrevVisibilityTileCoord.z * HistoryVolumeVisibleLightHashViewSizeInTiles.y + PrevVisibilityTileCoord.y) * HistoryVolumeVisibleLightHashViewSizeInTiles.x + PrevVisibilityTileCoord.x;
 
 			uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
 			for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
@@ -243,7 +238,7 @@ void VolumeGenerateLightSamplesCS(
 
 				if (bGuideByHistory)
 				{
-					VisibleLightHash[IndexInHash] = VolumeVisibleLightHashHistory[HistoryBufferBase + IndexInHash];
+					VisibleLightHash[IndexInHash] = VolumeVisibleLightHashHistory[PrevVisibilityLinearTileCoord * VISIBLE_LIGHT_HASH_SIZE + IndexInHash];
 				}
 			}
 
@@ -355,9 +350,7 @@ void VolumeGenerateLightSamplesCS(
 				Print(DebugContext, TEXT("Weight sum : "));
 				Print(DebugContext, LightSampler.WeightSum, FontValue);
 				Newline(DebugContext);
-				Print(DebugContext, TEXT("Selected	: "));
-				Newline(DebugContext);
-				Print(DebugContext, TEXT("LightId | Weight"), FontSilver);
+				Print(DebugContext, TEXT("LightId | Weight | History | AsVis | Trace "), FontSilver);
 
 				for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
 				{
@@ -396,6 +389,7 @@ void VolumeGenerateLightSamplesCS(
 					LightSample.Weight = LightSampler.WeightSum / LightSample.Weight;
 
 					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
+					FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 #if TRANSLUCENCY_LIGHTING_VOLUME
 					const bool bCastShadow = UnpackCastShadow(ForwardLightData) && UnpackAffectsTranslucentLighting(ForwardLightData);
@@ -407,18 +401,54 @@ void VolumeGenerateLightSamplesCS(
 					VolumeLightSampleRay.bCompleted = bCastShadow ? false : true;
 					LightSample.bGuidedAsVisible = CandidateLightSample.bLightWasVisible;
 					LightSample.bCastVolumetricShadow = UnpackCastVolumetricShadow(ForwardLightData);
-				}
 
-				#if DEBUG_MODE
-				if (DebugContext.bIsActive)
-				{
-					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
+					const bool bAreaLight = IsAreaLight(LightData);
 
-					Newline(DebugContext);
-					Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
-					Print(DebugContext, LightSample.Weight, FontValue);
+					bool bWasHiddenInLastFrame = true;
+					bool bPenumbra = true;
+
+					if (bGuideByHistory && bHasValidHistory && ForwardLightData.PrevLocalLightIndex >= 0)
+					{
+						if (CandidateLightSample.bLightWasVisible)
+						{
+							bWasHiddenInLastFrame = IsLightHidden(VolumeHiddenLightHashHistory, PrevVisibilityLinearTileCoord, ForwardLightData.PrevLocalLightIndex);
+
+							// If some rays were blocked and some hit the light then we are in a penumbra region
+							bPenumbra = bWasHiddenInLastFrame;
+						}
+						else
+						{
+							bPenumbra = false;
+						}
+					}
+
+					if (bMergeRays && !(bAreaLight && bPenumbra))
+					{
+						// Only check next sample for performance reasons. Sometimes it doesn't merge all the rays but it's rare
+						if (LightSampleIndex + 1 < NUM_SAMPLES_PER_VOXEL_1D)
+						{
+							FCandidateLightSample NextCandidateLightSample = UnpackCandidateLightSample(LightSampler.PackedSamples[LightSampleIndex + 1]);
+							if (NextCandidateLightSample.LocalLightIndex == CandidateLightSample.LocalLightIndex)
+							{
+								LightSample.Weight = 0.0;
+								LightSample.bVisible = false;
+								VolumeLightSampleRay.bCompleted = true;
+							}
+						}
+					}
+
+					#if DEBUG_MODE
+					if (DebugContext.bIsActive)
+					{
+						Newline(DebugContext);
+						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
+						Print(DebugContext, LightSample.Weight, FontValue);
+						Print(DebugContext, bWasHiddenInLastFrame ? 1u : 0u, FontValue, 8);
+						Print(DebugContext, LightSample.bGuidedAsVisible ? 1u : 0u, FontValue, 8);
+						Print(DebugContext, VolumeLightSampleRay.bCompleted ? 0u : 1u, FontValue, 6);
+					}
+					#endif
 				}
-				#endif
 
 				RWVolumeLightSamples[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackLightSample(LightSample);
 				RWVolumeLightSampleRays[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackVolumeLightSampleRay(VolumeLightSampleRay);

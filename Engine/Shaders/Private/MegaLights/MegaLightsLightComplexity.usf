@@ -16,6 +16,7 @@
 
 #include "MegaLightsLightTargetPDF.ush"
 #include "MegaLightsVolume.ush"
+#include "MegaLightsVisibility.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
 #ifndef IS_VISUALIZING_VOLUME
@@ -524,10 +525,10 @@ void MegaLightsSortLightsForDisplayCS(
 		if (PrevForwardLightIndex >= 0)
 		{
 			LightVisibility = 0.0f;
-			LightVisibility += (GetLightVisibility(VisibleLightHash00, PrevForwardLightIndex) ? 1.0f : 0.0f) * VisSampleWeights.x;
-			LightVisibility += (GetLightVisibility(VisibleLightHash10, PrevForwardLightIndex) ? 1.0f : 0.0f) * VisSampleWeights.y;
-			LightVisibility += (GetLightVisibility(VisibleLightHash01, PrevForwardLightIndex) ? 1.0f : 0.0f) * VisSampleWeights.z;
-			LightVisibility += (GetLightVisibility(VisibleLightHash11, PrevForwardLightIndex) ? 1.0f : 0.0f) * VisSampleWeights.w;
+			LightVisibility += (IsLightVisible(VisibleLightHash00, PrevForwardLightIndex) ? 1.0f : 0.0f) * VisSampleWeights.x;
+			LightVisibility += (IsLightVisible(VisibleLightHash10, PrevForwardLightIndex) ? 1.0f : 0.0f) * VisSampleWeights.y;
+			LightVisibility += (IsLightVisible(VisibleLightHash01, PrevForwardLightIndex) ? 1.0f : 0.0f) * VisSampleWeights.z;
+			LightVisibility += (IsLightVisible(VisibleLightHash11, PrevForwardLightIndex) ? 1.0f : 0.0f) * VisSampleWeights.w;
 		}
 
 		StoreSortedLightInfo(CopyIndex, ForwardLightIndex, LightVisibility, LightTargetPDF);

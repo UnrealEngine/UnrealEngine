@@ -52,13 +52,13 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], in
 	{
 		FLightSample LightSample = UnpackLightSample(PackedLightSamples[SampleIndex]);
 
-#if !TRANSLUCENCY_LIGHTING_VOLUME
+	#if !TRANSLUCENCY_LIGHTING_VOLUME
 		// Unified volume reuses tracing between volumetric fog and translucency
 		if (!LightSample.bCastVolumetricShadow)
 		{
 			LightSample.bVisible = true;
 		}
-#endif
+	#endif
 
 		if (LightSample.bVisible)
 		{
@@ -69,30 +69,42 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], in
 
 void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], uint LocalLightIndex, float UpsampleWeight, inout uint NextLocalLightIndex, inout float SampleWeightSum)
 {
+	uint NumMergedSamples = 1;
+
 	for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++SampleIndex)
 	{
 		FLightSample LightSample = UnpackLightSample(PackedLightSamples[SampleIndex]);
 
-#if !TRANSLUCENCY_LIGHTING_VOLUME
+	#if !TRANSLUCENCY_LIGHTING_VOLUME
 		// Unified volume reuses tracing between volumetric fog and translucency
 		if (!LightSample.bCastVolumetricShadow)
 		{
 			LightSample.bVisible = true;
 		}
-#endif
+	#endif
 
-		if (LightSample.bVisible)
+		if (LightSample.LocalLightIndex == LocalLightIndex)
 		{
-			if (LightSample.LocalLightIndex == LocalLightIndex)
+			// Identical rays were skipped by marking such samples as weight=0
+			if (LightSample.Weight == 0.0f)
 			{
-				float ShadingWeight = min(LightSample.Weight, LightSample.bGuidedAsVisible ? MaxShadingWeight : MaxShadingWeightForHiddenLight);
-				SampleWeightSum += ShadingWeight * UpsampleWeight;
+				++NumMergedSamples;
 			}
+			else
+			{
+				if (LightSample.bVisible)
+				{
+					float ShadingWeight = min(LightSample.Weight, LightSample.bGuidedAsVisible ? MaxShadingWeight : MaxShadingWeightForHiddenLight);
+					SampleWeightSum += ShadingWeight * UpsampleWeight * NumMergedSamples;
 
-			if (LightSample.LocalLightIndex > LocalLightIndex)
-			{
-				NextLocalLightIndex = min(NextLocalLightIndex, LightSample.LocalLightIndex);
+					NumMergedSamples = 1;
+				}
 			}
+		}
+
+		if (LightSample.bVisible && LightSample.LocalLightIndex > LocalLightIndex)
+		{
+			NextLocalLightIndex = min(NextLocalLightIndex, LightSample.LocalLightIndex);
 		}
 	}
 }

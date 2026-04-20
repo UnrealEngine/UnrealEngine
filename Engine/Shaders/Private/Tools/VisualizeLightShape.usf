@@ -112,7 +112,7 @@ void VisualizeLightShapePS(
 	// TODO: instanced stereo?
 	ResolvedView = ResolveView();
 
-	float Random = Rand32ToFloat(PCGHash(VSToPS.LightSceneId));
+	float Random = Rand32ToFloat(XXHash32(VSToPS.LightSceneId));
 	float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(SvPosition);
 	float ViewDistance = length(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 	
