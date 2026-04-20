@@ -159,7 +159,7 @@ export abstract class PerforceStatefulBot implements BotIPC {
 			return await this.p4.getChange(changeCl)
 		}
 		catch (err) {
-			return err.toString()
+			return String(err)
 		}
 	}
 

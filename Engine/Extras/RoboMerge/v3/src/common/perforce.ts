@@ -428,7 +428,7 @@ export class ResolveResult {
 		}
 		catch (err) {
 			this.rResultLogger.printException(err, 'Error processing \'resolve -N\' output')
-			this.parsingError = err.toString()
+			this.parsingError = String(err)
 			this.successfullyParsedRemainingConflicts = false
 			return
 		}
@@ -1536,8 +1536,9 @@ export class PerforceContext {
 		try {
 			rawOutput = await this._execP4(roboWorkspace, ['-ztag', 'submit', '-f', 'submitunchanged', '-c', changelist.toString()], {serverAddress: edgeServerAddress})
 		}
-		catch ([errArg, output]) {
-			const err = errArg.toString().trim()
+		catch (caught) {
+			const [errArg, output] = caught as [unknown, string]
+			const err = String(errArg).trim()
 			const out: string = output.trim()
 			if (out.startsWith('Merges still pending --')) {
 				// concurrent edits (try again)
@@ -1748,7 +1749,7 @@ export class PerforceContext {
 			return await this.execAndParse(roboWorkspace, ['resolve', '-n', '-c', changelist.toString()]);
 		}
 		catch (err) {
-			if (err.toString().toLowerCase().includes('no file(s) to resolve')) {
+			if (String(err).toLowerCase().includes('no file(s) to resolve')) {
 				return [];
 			}
 			throw (err);

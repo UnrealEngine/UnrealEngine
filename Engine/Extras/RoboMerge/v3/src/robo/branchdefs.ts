@@ -348,7 +348,7 @@ export class BranchDefs {
 			}
 		}
 		catch (err) {
-			validationErrors.push(err)
+			validationErrors.push(String(err))
 			return {branchGraphDef: null, config: defaultConfigForWholeBot, validationErrors, validationWarnings}
 		}
 

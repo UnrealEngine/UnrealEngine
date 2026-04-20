@@ -29,7 +29,7 @@ export class VersionReader {
             return JSON.parse(versionStr);
         }
         catch (err) {
-            throw new Error(`Please check Robomerge files. Error processing version.json: ${err.toString()}`)
+            throw new Error(`Please check Robomerge files. Error processing version.json: ${String(err)}`)
         }
     }
 
@@ -51,7 +51,7 @@ export class VersionReader {
             return packageSemVer
         }
         catch (err) {
-            throw new Error(`Please check Robomerge files. Error processing package.json: ${err.toString()}`)
+            throw new Error(`Please check Robomerge files. Error processing package.json: ${String(err)}`)
         }
     }
 

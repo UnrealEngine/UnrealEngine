@@ -55,7 +55,7 @@ export async function getPreview(cl: number, singleBot?: string) {
 			graph._initFromBranchDefInternal(result.branchGraphDef)
 		}
 		catch (err) {
-			errors.push(errorPrefix + err.toString())
+			errors.push(errorPrefix + String(err))
 			continue
 		}
 

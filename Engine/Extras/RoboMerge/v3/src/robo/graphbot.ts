@@ -89,7 +89,7 @@ export class GraphBot implements BotEventHandler {
 			graphBot.branchGraph = new BranchGraph(botname)
 			graphBot.branchGraph.config = result.config
 			graphBot.branchGraph._initFromBranchDefInternal(null)
-			error = exc.toString();
+			error = String(exc);
 		}
 
 		// start empty bot on error - can be fixed up by branch definition check-in
@@ -228,7 +228,7 @@ export class GraphBot implements BotEventHandler {
 					node.isActive = false
 				}
 				catch(err) {
-					return [node, err]
+					return [node, err as Error]
 				}
 				node.persistQueuedChanges()
 			}
@@ -305,7 +305,7 @@ export class GraphBot implements BotEventHandler {
 					}
 				}
 				catch (err) {
-					return [bot,err]
+					return [bot, err as Error]
 				}
 				bot.isActive = false
 

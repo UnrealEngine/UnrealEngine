@@ -21,8 +21,9 @@
     "removeComments": false,
     
     "noImplicitAny": true,
-    "strictNullChecks": true,    
+    "strictNullChecks": true,
     "alwaysStrict": true,
+    "useUnknownInCatchVariables": true,
     "forceConsistentCasingInFileNames": true,
     "noFallthroughCasesInSwitch": true,
     "noImplicitReturns": true,

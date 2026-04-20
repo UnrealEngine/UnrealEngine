@@ -224,7 +224,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 		}
 		catch (err) {
-			if (err.message !== "Expected exactly one change. Got 0") {
+			if ((err as Error).message !== "Expected exactly one change. Got 0") {
 				this.nodeBotLogger.printException(err, `${this.fullName} Error while querying P4 for changes`)
 			}
 		}
@@ -994,7 +994,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				})
 			}
 			catch (err) {
-				throw new Error(`Error enumerating stomped revisions in ${targetDepotFilePath}#${targetEndRevNum + 1},#head: ${err.toString()}`)
+				throw new Error(`Error enumerating stomped revisions in ${targetDepotFilePath}#${targetEndRevNum + 1},#head: ${String(err)}`)
 			}
 		}
 

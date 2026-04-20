@@ -249,7 +249,7 @@ export class SlackMessages {
 				return await this.slack.reply(findResult.timestamp, message)
 			}
 			catch (err) {
-				console.error('Error updating message in Slack! ' + err.toString())
+				console.error('Error updating message in Slack! ' + String(err))
 				return undefined
 			}
 		}
@@ -330,7 +330,7 @@ export class SlackMessages {
 				await this.slack.uploadFile(file)
 			}
 			catch (err) {
-				console.error('Error uploading file to Slack! ' + err.toString())
+				console.error('Error uploading file to Slack! ' + String(err))
 				return
 			}
 		}
@@ -402,7 +402,7 @@ export class SlackMessages {
 			await this.slack.update(persistedMessage.timestamp, persistedMessage.messageOpts)
 		}
 		catch (err) {
-			console.error('Error updating message in Slack! ' + err.toString())
+			console.error('Error updating message in Slack! ' + String(err))
 			return
 		}
 

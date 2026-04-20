@@ -55,7 +55,7 @@ export class Badge {
 			}
 			catch (err) {
 				Badge.badgeLogger.printException(err, 'Unexpected badge error')
-				error = err
+				error = String(err)
 			}
 
 			if (!error && (!shouldRetry || !shouldRetry(response as string))) {

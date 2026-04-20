@@ -308,7 +308,7 @@ export class WebServer {
 			})
 
 			response.writeHead(500)
-			response.end(`Error handling not implemented yet: ${err.toString()}\n${err.stack}`)
+			response.end(`Error handling not implemented yet: ${String(err)}\n${(err as Error).stack}`)
 			return
 		}
 
@@ -390,7 +390,7 @@ export class WebServer {
 					}
 
 					response.writeHead(500)
-					response.end(`Internal server error: ${err.toString()}`)
+					response.end(`Internal server error: ${String(err)}`)
 				}
 				return
 			}

@@ -243,7 +243,7 @@ export class IPC {
 		catch (reason) {
 			result = {
 				success: false,
-				message: reason
+				message: String(reason)
 			}
 		}
 
@@ -303,7 +303,7 @@ export class IPC {
 			return { ...OPERATION_SUCCESS, data: result } 
 		}
 		catch (err) {
-			return {statusCode: 400, message: err.toString()}
+			return {statusCode: 400, message: String(err)}
 		}
 		finally {
 			roboAnalytics!.updateActivityCounters(success ? {traces: 1} : {failedTraces: 1})
@@ -376,7 +376,7 @@ export class IPC {
 		catch (err) {
 			return {
 				statusCode: 400,
-				message: err.toString()
+				message: String(err)
 			}
 		}
 	}

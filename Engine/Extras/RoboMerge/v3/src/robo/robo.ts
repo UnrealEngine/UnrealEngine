@@ -555,9 +555,9 @@ if (!args.noIPC) {
 				statusCode: 500,
 				message: 'Internal server error',
 				error: {
-					name: err.name,
-					message: err.message,
-					stack: err.stack
+					name: (err as Error).name,
+					message: (err as Error).message,
+					stack: (err as Error).stack
 				}
 			}
 		}

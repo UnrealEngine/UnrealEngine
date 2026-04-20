@@ -840,7 +840,7 @@ class RoboWebApp implements AppInterface {
 			returnVal = this.functions.sendMessage(msg, args)
 		}
 		catch (err) {
-			captureError(err)
+			captureError(err as Error)
 			returnVal = { statusCode: 500, message: `Error processing request` }
 		}
 
