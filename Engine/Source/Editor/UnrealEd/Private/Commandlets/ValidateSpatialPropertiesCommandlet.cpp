@@ -51,7 +51,7 @@ struct FSourceLocation
 	int32 LineNumber = 0;
 };
 
-struct FPropertyEntry
+struct FValidatedPropertyEntry
 {
 	FString ClassName;
 	FString PropertyName;
@@ -217,7 +217,7 @@ static FString MakeTimestampSuffix()
 
 static void WriteCsv(
 	const FString& FilePath,
-	const TArray<FPropertyEntry>& AllFVector,
+	const TArray<FValidatedPropertyEntry>& AllFVector,
 	const TArray<FPropertyDiagnostic>& Flagged)
 {
 	FString Csv;
@@ -236,7 +236,7 @@ static void WriteCsv(
 
 	Csv += TEXT("\n--- ALREADY HAVE meta=(Spatial) ---\n");
 	Csv += TEXT("Class,Property,VectorType,DisplayName,Category,Module,File,Line\n");
-	for (const FPropertyEntry& PropertyEntry : AllFVector)
+	for (const FValidatedPropertyEntry& PropertyEntry : AllFVector)
 	{
 		if (PropertyEntry.bHasSpatial)
 		{
@@ -250,7 +250,7 @@ static void WriteCsv(
 
 	Csv += TEXT("\n--- ALL VECTOR PROPERTIES ---\n");
 	Csv += TEXT("Class,Property,VectorType,DisplayName,Category,Module,File,Line,HasSpatial,HasMakeEditWidget\n");
-	for (const FPropertyEntry& PropertyEntry : AllFVector)
+	for (const FValidatedPropertyEntry& PropertyEntry : AllFVector)
 	{
 		Csv += FString::Printf(TEXT("%s,%s,%s,\"%s\",\"%s\",%s,%s,%d,%s,%s\n"),
 			*PropertyEntry.ClassName, *PropertyEntry.PropertyName, *PropertyEntry.VectorTypeName,
@@ -266,7 +266,7 @@ static void WriteCsv(
 
 static void WriteHtml(
 	const FString& FilePath,
-	const TArray<FPropertyEntry>& AllFVector,
+	const TArray<FValidatedPropertyEntry>& AllFVector,
 	const TArray<FPropertyDiagnostic>& Flagged,
 	double Duration)
 {
@@ -305,7 +305,7 @@ static void WriteHtml(
 	Html += TEXT("<h1>FVector Missing meta=(Spatial) Report</h1>\n");
 
 	int32 AlreadySpatialCount = 0;
-	for (const FPropertyEntry& PropertyEntry : AllFVector)
+	for (const FValidatedPropertyEntry& PropertyEntry : AllFVector)
 	{
 		if (PropertyEntry.bHasSpatial)
 		{
@@ -367,7 +367,7 @@ static void WriteHtml(
 		Html += FString::Printf(TEXT("<th onclick=\"sortTable(this.closest('table'),%d)\">%s</th>"), i, SpatialCols[i]);
 	}
 	Html += TEXT("</tr></thead>\n<tbody>\n");
-	for (const FPropertyEntry& PropertyEntry : AllFVector)
+	for (const FValidatedPropertyEntry& PropertyEntry : AllFVector)
 	{
 		if (PropertyEntry.bHasSpatial)
 		{
@@ -397,7 +397,7 @@ static void WriteHtml(
 		FlaggedLookup.Add(TPair<FString, FString>(PropertyDiagnostic.ClassName, PropertyDiagnostic.PropertyName), PropertyDiagnostic.Confidence);
 	}
 
-	for (const FPropertyEntry& PropertyEntry : AllFVector)
+	for (const FValidatedPropertyEntry& PropertyEntry : AllFVector)
 	{
 		FString RowStyle;
 		if (PropertyEntry.bHasSpatial)
@@ -460,7 +460,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 	VectorStructTypes.Add(TVariantStructure<FVector2f>::Get(), TEXT("FVector2f"));
 	VectorStructTypes.Add(TVariantStructure<FVector4f>::Get(), TEXT("FVector4f"));
 
-	TArray<FPropertyEntry> AllFVector;
+	TArray<FValidatedPropertyEntry> AllFVector;
 	TSet<TPair<FString, FString>> SeenProperties;
 
 	double Duration = 0.0;
@@ -518,7 +518,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 				}
 				SeenProperties.Add(Key);
 
-				FPropertyEntry Entry;
+				FValidatedPropertyEntry Entry;
 				Entry.ClassName = DeclaringStructName;
 				Entry.PropertyName = PropName;
 				Entry.VectorTypeName = *VectorTypeName;
@@ -547,7 +547,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 
 	TArray<FPropertyDiagnostic> Flagged;
 
-	for (const FPropertyEntry& Entry : AllFVector)
+	for (const FValidatedPropertyEntry& Entry : AllFVector)
 	{
 		if (Entry.bHasSpatial)
 		{
@@ -596,7 +596,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 	{
 		FSourceLocationResolver Resolver;
 
-		for (FPropertyEntry& Entry : AllFVector)
+		for (FValidatedPropertyEntry& Entry : AllFVector)
 		{
 			if (!Entry.OwningStructPath.IsEmpty())
 			{
@@ -606,7 +606,7 @@ int32 UValidateSpatialPropertiesCommandlet::Main(const FString& Params)
 
 		for (FPropertyDiagnostic& Diag : Flagged)
 		{
-			for (const FPropertyEntry& Entry : AllFVector)
+			for (const FValidatedPropertyEntry& Entry : AllFVector)
 			{
 				if (Entry.ClassName == Diag.ClassName && Entry.PropertyName == Diag.PropertyName)
 				{
