@@ -45,9 +45,17 @@ DECLARE_CYCLE_STAT(TEXT("Niagara Manager Wait Pre Garbage Collect [GT]"), STAT_N
 DECLARE_CYCLE_STAT(TEXT("Niagara Manager Refresh Owner Allows Scalability"), STAT_NiagaraWorldManRefreshOwnerAllowsScalability, STATGROUP_Niagara);
 DECLARE_CYCLE_STAT(TEXT("Niagara Manager Tick Parameter Collections [GT]"), STAT_NiagaraWorldManTickParamCollections, STATGROUP_Niagara);
 
-
 namespace NiagaraRollbackCVars
 {
+	//Rollback gate for culling more proxyless systems
+	bool GAggressiveProxylessCulling = true;
+	static FAutoConsoleVariableRef CVarRollback_AggressiveProxylessCulling(
+		TEXT("fx.Niagara.Rollback.AggressiveProxylessCulling"),
+		GAggressiveProxylessCulling,
+		TEXT("When true components without proxies will be more aggresively culled."),
+		ECVF_Default
+	);
+
 	//Rollback gate for new world cleanup flow.
 	//Scheduled for removal in UE-347574
 	bool NewWorldCleanup = true;
@@ -2141,7 +2149,7 @@ void FNiagaraWorldManager::CalculateScalabilityState(UNiagaraSystem* System, con
 		// If we don't have a scene proxy we can not cull against last render time
 		// We also make sure to update the last render time so when the proxy becomes visible we don't get a potential invalid frame before we get data back from the render thread
 		float TimeSinceRendered = 0.0f;
-		if (Component->GetSceneProxy())
+		if (Component->GetSceneProxy() || (NiagaraRollbackCVars::GAggressiveProxylessCulling && !Component->ShouldComponentAddToScene()))
 		{
 			TimeSinceRendered = float(FMath::Max(0.0f, GetWorld()->LastRenderTime - Component->GetLastRenderTime() - World->GetDeltaSeconds() - RenderThreadWorldTimeLag - GLastRenderTimeSafetyBias));
 		}
