@@ -697,7 +697,16 @@ namespace UE::MetaHuman
 
 		// Eyes, TODO: use texture graph to get the actively selected eye textures instead of the default textures
 		const FString EyesNormalTexturePath = DCCRootPath / TEXT("Defaults/Maps/Eyes_Normal.png");
-		bool bResult = WriteToArchive(EyesNormalTexturePath, DCCRootPath / TEXT("Defaults/"), ArchiveWriter, OutputFolder);
+		bool bResult = true;
+		if (FPaths::FileExists(EyesNormalTexturePath))
+		{
+			bResult = WriteToArchive(EyesNormalTexturePath, DCCRootPath / TEXT("Defaults/"), ArchiveWriter, OutputFolder);
+		}
+		else
+		{
+			const FText Message = FText::Format(LOCTEXT("DCCExportWarning_SkippingEyesNormal", "Skipping Eyes_Normal export: file does not exist at '{0}'"), FText::FromString(EyesNormalTexturePath));
+			FMessageLog(UE::MetaHuman::MessageLogName).Warning(Message);
+		}
 
 		// Eyelashes opacity mask based on the character's selected eyelash type
 		if (InMetaHumanCharacter->HeadModelSettings.Eyelashes.Type != EMetaHumanCharacterEyelashesType::None)
