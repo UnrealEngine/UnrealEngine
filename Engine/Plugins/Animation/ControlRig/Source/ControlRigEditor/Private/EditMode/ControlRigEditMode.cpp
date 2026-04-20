@@ -1202,6 +1202,21 @@ void FControlRigEditMode::DrawHUD(FEditorViewportClient* ViewportClient, FViewpo
 {
 	IPersonaEditMode::DrawHUD(ViewportClient, Viewport, View, Canvas);
 	DragToolHandler.RenderDragTool(View, Canvas);
+
+	// Render any text instructions that were queued into the draw interfaces of the active rigs.
+	// These get pushed by rigs via FRigVMDrawInterface::DrawText and can't be drawn via PDI.
+	for (TWeakObjectPtr<UControlRig>& ControlRigPtr : RuntimeControlRigs)
+	{
+		if (UControlRig* ControlRig = ControlRigPtr.Get())
+		{
+			FTransform ComponentTransform = FTransform::Identity;
+			if (!AreEditingControlRigDirectly())
+			{
+				ComponentTransform = GetHostingSceneComponentTransform(ControlRig);
+			}
+			ControlRig->DrawIntoCanvas(Canvas, View, ComponentTransform);
+		}
+	}
 }
 
 bool FControlRigEditMode::StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)

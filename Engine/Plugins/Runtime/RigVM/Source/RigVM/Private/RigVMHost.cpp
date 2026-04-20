@@ -11,6 +11,9 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/ObjectSaveContext.h"
 #include "SceneView.h"
+#include "CanvasItem.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
 #include "Misc/ScopeLock.h"
 
 #if WITH_EDITOR
@@ -1032,11 +1035,60 @@ void URigVMHost::DrawIntoPDI(FPrimitiveDrawInterface* PDI, const FTransform& InT
 				MeshBuilder.Draw(PDI, InstructionTransform.ToMatrixWithScale(), Instruction.MaterialRenderProxy, SDPG_World/*SDPG_Foreground*/);
 				break;
 			}
+			case ERigVMDrawSettings::Text:
+			{
+				// Text is rendered via FCanvas in DrawIntoCanvas, not PDI.
+				break;
+			}
 			default:
 			{
 				break;
 			}
 		}
+	}
+}
+
+void URigVMHost::DrawIntoCanvas(FCanvas* Canvas, const FSceneView* View, const FTransform& InTransform)
+{
+	if (!Canvas || !View)
+	{
+		return;
+	}
+
+	const UFont* Font = GEngine ? GEngine->GetSmallFont() : nullptr;
+	if (!Font)
+	{
+		return;
+	}
+
+	for (const FRigVMDrawInstruction& Instruction : DrawInterface)
+	{
+		if (Instruction.PrimitiveType != ERigVMDrawSettings::Text || !Instruction.IsValid())
+		{
+			continue;
+		}
+
+		const FTransform InstructionTransform = Instruction.Transform * InTransform;
+		const FVector WorldPos = InstructionTransform.TransformPosition(Instruction.Positions[0]);
+
+		// Skip points at or behind the camera. FSceneView::ScreenToPixel silently inverts negative W,
+		// so WorldToPixel alone would produce mirrored screen coordinates for behind-view anchors.
+		const FVector4 ScreenPoint = View->WorldToScreen(WorldPos);
+		if (ScreenPoint.W <= 0.0f)
+		{
+			continue;
+		}
+
+		FVector2D ScreenPos;
+		if (!View->ScreenToPixel(ScreenPoint, ScreenPos))
+		{
+			continue;
+		}
+
+		FCanvasTextItem TextItem(ScreenPos, FText::FromString(Instruction.Text), Font, Instruction.Color);
+		TextItem.Scale = FVector2D(FMath::Max(Instruction.FontScale, 0.0f));
+		TextItem.EnableShadow(FLinearColor::Black);
+		Canvas->DrawItem(TextItem);
 	}
 }
 
