@@ -563,25 +563,35 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 	// EOS_PRESENCE_DATA_MAX_VALUE_LENGTH - length of each value.  Compare updated with this.
 	// EOS_PRESENCE_RICH_TEXT_MAX_VALUE_LENGTH - length of status. Compare updated with this.
 
+	// Capture LocalAccountId and pre-modified mutations before MoveTemp consumes InParams.
+	// We need IncomingMutations to apply to the local cache on every call (not only when
+	// the op is newly created): if this call merges into an already-Queued op via
+	// GetMergeableOp, the op's params absorb the new mutations and ship them over the wire,
+	// but the previous initialization path won't run again - which previously left the local
+	// cache reflecting only the first call's mutations. See FORT-1089793 for the regression
+	// this fixes.
+	const FAccountId LocalAccountId = InParams.LocalAccountId;
+	FPartialUpdatePresence::Params::FMutations IncomingMutations = InParams.Mutations;
+	ModifyPartialPresenceUpdate(IncomingMutations);
+
 	TOnlineAsyncOpRef<FPartialUpdatePresence> Op = GetMergeableOp<FPartialUpdatePresence>(MoveTemp(InParams));
+
+	// Reject logged-out callers before any cache side effects. This check now runs on every
+	// call (not just the init path as before), which is stricter but strictly safer: we never
+	// leak mutations into the local cache for an account that isn't logged in.
+	if (!Services.Get<IAuth>()->IsLoggedIn(LocalAccountId))
+	{
+		Op->SetError(Errors::NotLoggedIn());
+		return Op->GetHandle();
+	}
+
+	// Optimistic cache update + retry cancel: happens for every call, including merged calls,
+	// so the local cache stays in sync with the mutations the op will send on the wire.
+	CancelPresenceRetry(LocalAccountId);
+	ApplyMutationsToCache(LocalAccountId, IncomingMutations);
+
 	if (!Op->IsReady())
 	{
-		// Initialize
-		const FPartialUpdatePresence::Params& Params = Op->GetParams();
-		if (!Services.Get<IAuth>()->IsLoggedIn(Params.LocalAccountId))
-		{
-			Op->SetError(Errors::NotLoggedIn());
-			return Op->GetHandle();
-		}
-
-		FPartialUpdatePresence::Params::FMutations MutationsCopy = Params.Mutations;
-		ModifyPartialPresenceUpdate(MutationsCopy);
-
-		// Optimistic cache update: apply mutations to local cache immediately before enqueue,
-		// so that GetCachedPresence returns up-to-date data even if multiple ops are queued.		
-		CancelPresenceRetry(Params.LocalAccountId);
-		ApplyMutationsToCache(Params.LocalAccountId, MutationsCopy);
-
 		// Don't cache anything from Params as they could be modified by another merge in the meanwhile.
 		Op->Then([this](TOnlineAsyncOp<FPartialUpdatePresence>& InAsyncOp, TPromise<const EOS_Presence_SetPresenceCallbackInfo*>&& Promise) mutable
 			{
@@ -795,8 +805,12 @@ void FPresenceEOS::ApplyMutationsToCache(FAccountId LocalAccountId, const FParti
 {
 	TSharedRef<FUserPresence> LocalUserPresence = FindOrCreatePresence(LocalAccountId, LocalAccountId);
 	TSharedRef<FUserPresence> Updated = ApplyPresenceMutations(*LocalUserPresence, Mutations);
+	const bool bChanged = *LocalUserPresence != *Updated;
 
-	if (*LocalUserPresence != *Updated)
+	UE_LOGF(LogOnlineServices, VeryVerbose, "ApplyMutationsToCache: LocalAccountId=[%ls] Changed=%ls UpdatedProperties=%d RemovedProperties=%d",
+		*ToLogString(LocalAccountId), *::LexToString(bChanged), Mutations.UpdatedProperties.Num(), Mutations.RemovedProperties.Num());
+
+	if (bChanged)
 	{
 		*LocalUserPresence = MoveTemp(*Updated);
 		FPresenceUpdated PresenceUpdatedParams = { LocalAccountId, LocalUserPresence };
