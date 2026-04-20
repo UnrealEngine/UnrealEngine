@@ -272,6 +272,22 @@ void FSubmixEffectReverb::UpdateParameters()
 	}
 }
 
+void USubmixEffectReverbPreset::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// The original default for FSubmixEffectReverbSettings::Gain was 0.0, which silenced the effect entirely —
+	// users would add the reverb preset and hear nothing until manually setting Gain. We want new assets to
+	// default to 1.0 (audible out of the box), but changing the CDO would silently affect existing assets
+	// that relied on the old default without ever serializing the value. RF_NeedLoad is set on any object
+	// being deserialized from disk, so gating here ensures only freshly created assets get the new default;
+	// existing assets are always left exactly as serialized.
+	if (!HasAnyFlags(RF_ClassDefaultObject | RF_NeedLoad))
+	{
+		Settings.Gain = 1.0f;
+	}
+}
+
 void USubmixEffectReverbPreset::SetSettingsWithReverbEffect(const UReverbEffect* InReverbEffect, const float InWetLevel, const float InDryLevel)
 {
 	if (InReverbEffect)
