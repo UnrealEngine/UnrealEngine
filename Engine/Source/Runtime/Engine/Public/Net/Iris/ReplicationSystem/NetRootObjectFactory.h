@@ -5,8 +5,12 @@
 #include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "Iris/Core/NetObjectReference.h"
 #include "UObject/Interface.h"
+#include "UObject/TopLevelAssetPath.h"
+#include "UObject/WeakInterfacePtr.h"
 
 #include "NetRootObjectFactory.generated.h"
+
+class UNetRootObjectFactoryConfig;
 
 namespace UE::Net
 {
@@ -80,6 +84,8 @@ protected:
 	// UNetObjectFactory interface
 	ENGINE_API virtual void OnInit() override;
 
+	ENGINE_API virtual void OnDeinit() override;
+
 	ENGINE_API virtual FInstantiateResult InstantiateReplicatedObjectFromHeader(const FInstantiateContext& Context, const UE::Net::FNetObjectCreationHeader* Header) override;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -105,7 +111,57 @@ protected:
 	/** Fill the basic header info for a given object */
 	ENGINE_API bool FillHeader(UE::Net::FNetRootObjectCreationHeader* RootObjectHeader, UE::Net::FNetRefHandle Handle, const UObject* RootObjectPtr);
 
+	/** Calls LoadFactoryConfig(const UNetRootObjectFactoryConfig* Config) with the UNetRootObjectFactoryConfig CDO. Also calls ReloadDynamicFactoryConfig(). It's called from OnInit and can only be called once. */
+	ENGINE_API virtual void LoadFactoryConfig();
+
+	ENGINE_API void LoadFactoryConfig(const UNetRootObjectFactoryConfig* Config);
+
+	ENGINE_API void ReloadDynamicFactoryConfig();
+
+private:
+	struct FFactoryExtensionInfo
+	{
+		FSoftObjectPtr ObjectClassPath;
+		FTopLevelAssetPath InterfacePath;
+		TWeakObjectPtr<const UClass> ObjectClass;
+		// Extensions need to unload their config to eliminate the strong ref.
+		TStrongObjectPtr<UObject> InterfaceObject;
+		TScriptInterface<INetRootObjectFactoryExtension> Interface;
+		bool bCacheSubclasses = false;
+		bool bIsDynamicallyConfigured = false;
+	};
+
+	// Stripped version of FFactoryExtensionInfo just storing the essentials.
+	struct FCachedFactoryExtensionInfo
+	{
+		FTopLevelAssetPath ObjectClassPath;
+		TScriptInterface<INetRootObjectFactoryExtension> Interface;
+	};
+
+	/**
+	 * This function will validate the object and interface classes if possible. Only when it's possible to perform validation and one of the classes doesn't meet requirements will the function return false. 
+	 * If classes are ok or not yet resolvable the function will return true. If an interface object is created then cached entries will be updated.
+	 */
+	bool ValidateAndUpdateFactoryExtensionInfo(FFactoryExtensionInfo& OutExtensionInfo);
+
+	/** Removes the factory extension info and any cached subclasses for a particular class. */
+	void RemoveDynamicConfigFactoryExtensionInfo(const FTopLevelAssetPath& ObjectClassPath);
+
+	/** Called when FIrisDynamicConfig broadcasts OnIrisDynamicConfigChange */
+	void OnDynamicConfigChange(const TSet<FString>& ModifiedSections);
+
 protected:
 	// Cached class of INetRootObjectFactoryExtension
 	UClass* FactoryExtensionInterfaceClass = nullptr;
+
+	// Intentionally not using UPROPERTY. Interfaces that aren't intended to persist are handled via dynamic config unloads.
+	TArray<FFactoryExtensionInfo> FactoryExtensionInfos;
+	// Set of object classes with a factory extension loaded from UNetRootObjectFactoryConfig
+	TSet<FTopLevelAssetPath> StaticallyConfiguredFactoryExtensionObjectClasses;
+	// Set of object classes with a factory extension that have been configured dynamically
+	TSet<FTopLevelAssetPath> DynamicallyConfiguredFactoryExtensionObjectClasses;
+
+	// Map from subclass path to FCachedFactoryExtensionInfo
+	TMap<FTopLevelAssetPath, FCachedFactoryExtensionInfo> CachedClassesWithFactoryExtension;
 };
+

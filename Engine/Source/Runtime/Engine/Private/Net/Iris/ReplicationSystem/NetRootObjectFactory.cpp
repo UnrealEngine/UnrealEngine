@@ -4,12 +4,15 @@
 
 #include "HAL/IConsoleManager.h"
 
+#include "Iris/Config/IrisDynamicConfig.h"
 #include "Iris/Core/IrisLog.h"
+#include "Iris/Core/IrisLogUtils.h"
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
+#include "Net/Iris/ReplicationSystem/NetRootObjectFactoryConfig.h"
 
 #include "UObject/UObjectGlobals.h"
 
@@ -24,6 +27,10 @@ namespace UE::Net::Private
 		TEXT("net.Iris.DefaultRootObjectNetUpdateFrequency"),
 		DefaultRootObjectNetUpdateFrequency,
 		TEXT("The default net update frequency of objects using the NetRootObjectFactory."));
+
+	static const TCHAR* NetRootObjectFactoryIrisDynamicConfigSection = TEXT("NetRootObjectFactory");
+	static const TCHAR* NetRootObjectFactoryIrisDynamicConfigExtensionsArray = TEXT("FactoryExtensionConfigs");
+	static FIrisLogOnceTracker RootObjectFactory_DynamicConfigErrorTracker;
 }
 
 float UNetRootObjectFactory::GetDefaultNetUpdateFrequency()
@@ -41,6 +48,22 @@ void UNetRootObjectFactory::OnInit()
 	Super::OnInit();
 
 	FactoryExtensionInterfaceClass = UNetRootObjectFactoryExtension::StaticClass();
+
+	LoadFactoryConfig();
+
+	UE::Net::FIrisDynamicConfig::OnIrisDynamicConfigChange().AddUObject(this, &UNetRootObjectFactory::OnDynamicConfigChange);
+}
+
+void UNetRootObjectFactory::OnDeinit()
+{
+	UE::Net::FIrisDynamicConfig::OnIrisDynamicConfigChange().RemoveAll(this);
+
+	FactoryExtensionInfos.Empty();
+	StaticallyConfiguredFactoryExtensionObjectClasses.Empty();
+	DynamicallyConfiguredFactoryExtensionObjectClasses.Empty();
+	CachedClassesWithFactoryExtension.Empty();
+
+	Super::OnDeinit();
 }
 
 UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicatedObjectFromHeader(const FInstantiateContext& Context, const UE::Net::FNetObjectCreationHeader* Header)
@@ -176,7 +199,8 @@ void UNetRootObjectFactory::DetachedFromReplication(const FDetachContext& Contex
 
 TOptional<UNetObjectFactory::FWorldInfoData> UNetRootObjectFactory::GetWorldInfo(const FWorldInfoContext& Context) const
 {
-	// TODO: Could add support for this via the INetRootObjectFactoryExtension.
+	//TODO: Currently the only way to add support for world infos to a class type is to derive from this factory.
+	//		We should offer a faster customization path without forcing users to declare new concrete factories for every class type, for example by adding a new virtual to INetRootObjectFactoryExtension.
 
 	ensureMsgf(false, TEXT("UNetRootObjectFactory::GetWorldInfo does not support object: %s with a world location. Classes that want to support spatial filtering need to implement the function in their own factory."), *GetNameSafe(Context.Instance));
 	return NullOpt;
@@ -184,8 +208,74 @@ TOptional<UNetObjectFactory::FWorldInfoData> UNetRootObjectFactory::GetWorldInfo
 
 void UNetRootObjectFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams)
 {
+	using namespace UE::Net;
+
+	INetRootObjectFactoryExtension* FactoryExtension = nullptr;
+	bool bSearchLoadedExtensionConfigs = true;
+
 	// If the object itself implements INetRootObjectFactoryExtension we get the replication params from there
-	INetRootObjectFactoryExtension* FactoryExtension = static_cast<INetRootObjectFactoryExtension*>(Context.Object->GetInterfaceAddress(FactoryExtensionInterfaceClass));
+	FactoryExtension = static_cast<INetRootObjectFactoryExtension*>(Context.Object->GetInterfaceAddress(FactoryExtensionInterfaceClass));
+
+	// Check if the class or a superclass has configured an interface. We're looking for the closest parent or exact class match.
+	if (!FactoryExtension)
+	{
+		const UClass* ObjectClass = Context.Object->GetClass();
+		UE_ASSUME(ObjectClass != nullptr);
+		const FTopLevelAssetPath ObjectClassPath = ObjectClass->GetClassPathName();
+
+		// Check cached results
+		if (FCachedFactoryExtensionInfo* ExtensionInfo = CachedClassesWithFactoryExtension.Find(ObjectClassPath))
+		{
+			// We have a perfect match
+			bSearchLoadedExtensionConfigs = false;
+			FactoryExtension = ExtensionInfo->Interface.GetInterface();
+		}
+
+		if (bSearchLoadedExtensionConfigs)
+		{
+			FCachedFactoryExtensionInfo ExtensionInfoForCache;
+			const UClass* ClosestClassMatch = nullptr;
+			bool bCacheResult = false;
+			for (TArray<FFactoryExtensionInfo>::TIterator It = FactoryExtensionInfos.CreateIterator(); It; ++It)
+			{
+				FFactoryExtensionInfo& ExtensionInfo = *It;
+				if (!ValidateAndUpdateFactoryExtensionInfo(ExtensionInfo))
+				{
+					// At this point the interface itself should have been found valid but the object class was not previously validated due to not existing at the time. This probably means the provided class path is in fact not a class!
+					It.RemoveCurrentSwap();
+					continue;
+				}
+
+				// We must handle the case where the class isn't known
+				if (const UClass* Class = ExtensionInfo.ObjectClass.Get())
+				{
+					if (ObjectClass->IsChildOf(Class))
+					{
+						// Is this a better match than what we have?
+						if (!ClosestClassMatch || Class->IsChildOf(ClosestClassMatch))
+						{
+							// Note that we don't cache the extension for the class. If a standalone class was used to implement the interface in order to save memory for vtables we should try to minimize the runtime memory footprint too.
+							ClosestClassMatch = Class;
+							FactoryExtension = ExtensionInfo.Interface.GetInterface();
+							bCacheResult = ExtensionInfo.bCacheSubclasses;
+							if (ExtensionInfo.bCacheSubclasses)
+							{
+								ExtensionInfoForCache.ObjectClassPath = Class->GetClassPathName();
+								ExtensionInfoForCache.Interface = ExtensionInfo.Interface;
+							}
+						}
+					}
+				}
+			}
+
+			// If bCacheResult is set it means we found an interface we can use and that we should cache.
+			if (bCacheResult)
+			{
+				// We're assuming this result is the best result. Any other case is likely the cause of missing module dependencies or bad load/unload order. We can't detect such issues.
+				CachedClassesWithFactoryExtension.Emplace(ObjectClassPath, MoveTemp(ExtensionInfoForCache));
+			}
+		}
+	}
 
 	if (FactoryExtension)
 	{
@@ -291,6 +381,228 @@ bool UNetRootObjectFactory::SerializeHeader(const UE::Net::FCreationHeaderContex
 
 	const FNetRootObjectCreationHeader* RootObjectHeader = static_cast<const FNetRootObjectCreationHeader*>(Header);
 	return RootObjectHeader->Serialize(Context);
+}
+
+void UNetRootObjectFactory::LoadFactoryConfig()
+{
+	LoadFactoryConfig(GetDefault<UNetRootObjectFactoryConfig>());
+	ReloadDynamicFactoryConfig();
+}
+
+void UNetRootObjectFactory::LoadFactoryConfig(const UNetRootObjectFactoryConfig* Config)
+{
+	ensure(FactoryExtensionInfos.IsEmpty());
+
+	// Load factory extensions from UNetRootObjectFactoryConfig
+	for (const FNetRootObjectFactoryExtensionConfig& ExtensionConfig : Config->GetFactoryExtensionConfigs())
+	{
+		FFactoryExtensionInfo FactoryExtensionInfo;
+		FactoryExtensionInfo.ObjectClassPath = FSoftObjectPath(ExtensionConfig.ObjectClassName);
+		FactoryExtensionInfo.InterfacePath = FTopLevelAssetPath(ExtensionConfig.InterfaceClassName);
+		FactoryExtensionInfo.bCacheSubclasses = ExtensionConfig.bCacheSubclasses;
+
+		if (ValidateAndUpdateFactoryExtensionInfo(FactoryExtensionInfo))
+		{
+			StaticallyConfiguredFactoryExtensionObjectClasses.Add(FactoryExtensionInfo.ObjectClassPath.GetUniqueID().GetAssetPath());
+			FactoryExtensionInfos.Add(MoveTemp(FactoryExtensionInfo));
+		}
+	}
+}
+
+void UNetRootObjectFactory::ReloadDynamicFactoryConfig()
+{
+	using namespace UE::Net;
+
+	// Reconfigure factory extensions. We support adding new config entries via dynamic config, but not modifying the static configuration.
+	TArray<FString> FactoryExtensionLines;
+	FactoryExtensionLines.Reserve(DynamicallyConfiguredFactoryExtensionObjectClasses.Num());
+	FIrisDynamicConfig::GetArray(Private::NetRootObjectFactoryIrisDynamicConfigSection, Private::NetRootObjectFactoryIrisDynamicConfigExtensionsArray, FactoryExtensionLines);
+	
+	TArray<FFactoryExtensionInfo> NewFactoryExtensions;
+	TSet<FTopLevelAssetPath> NewOrExistingFactoryExtensionObjectClasses;
+
+	if (!FactoryExtensionLines.IsEmpty())
+	{
+		NewFactoryExtensions.Reserve(FactoryExtensionLines.Num());
+
+		auto UnusedStructNameProvider = []{return FString();};
+
+		const UScriptStruct* ExtensionConfigStruct = FNetRootObjectFactoryExtensionConfig::StaticStruct();
+		for (const FString& FactoryExtensionLine : FactoryExtensionLines)
+		{
+			constexpr int32 PortFlags = 0;
+			FNetRootObjectFactoryExtensionConfig ExtensionConfig;
+			if (ExtensionConfigStruct->ImportText(*FactoryExtensionLine, &ExtensionConfig, static_cast<UObject*>(nullptr), PortFlags, static_cast<FOutputDevice*>(nullptr), UnusedStructNameProvider))
+			{
+				FFactoryExtensionInfo FactoryExtensionInfo;
+				FactoryExtensionInfo.ObjectClassPath = FSoftObjectPath(ExtensionConfig.ObjectClassName);
+				FTopLevelAssetPath ObjectClassPath = FactoryExtensionInfo.ObjectClassPath.GetUniqueID().GetAssetPath();
+				// Ignore classes already covered by the static config
+				if (StaticallyConfiguredFactoryExtensionObjectClasses.Find(ObjectClassPath))
+				{
+					if (UE_LOG_ACTIVE(LogIris, Error))
+					{
+						UE_CLOGF(Private::RootObjectFactory_DynamicConfigErrorTracker.ShouldLog(GetTypeHash(ObjectClassPath)), LogIris, Error, "Ignoring user supplied dynamic config entry that clashes with entry loaded from UNetRootObjectFactoryConfig. \"%ls\"", *FactoryExtensionLine);
+					}
+					continue;
+				}
+
+				// Ignore classes already covered by the dynamic config. We don't support configuring the same object class from multiple config sources so we're going to assume the config for the object class is intact.
+				if (DynamicallyConfiguredFactoryExtensionObjectClasses.Find(ObjectClassPath))
+				{
+					NewOrExistingFactoryExtensionObjectClasses.Add(ObjectClassPath);
+					continue;
+				}
+
+				// This is a new config entry.
+				FactoryExtensionInfo.InterfacePath = FTopLevelAssetPath(ExtensionConfig.InterfaceClassName);
+				FactoryExtensionInfo.bCacheSubclasses = ExtensionConfig.bCacheSubclasses;
+				FactoryExtensionInfo.bIsDynamicallyConfigured = true;
+
+				if (ValidateAndUpdateFactoryExtensionInfo(FactoryExtensionInfo))
+				{
+					NewOrExistingFactoryExtensionObjectClasses.Add(ObjectClassPath);
+					NewFactoryExtensions.Add(MoveTemp(FactoryExtensionInfo));
+				}
+			}
+			else
+			{
+				if (UE_LOG_ACTIVE(LogIris, Error))
+				{
+					UE_CLOGF(Private::RootObjectFactory_DynamicConfigErrorTracker.ShouldLog(GetTypeHash(FactoryExtensionLine)), LogIris, Error, "User supplied dynamic config entry could not be parsed as a FNetRootObjectFactoryExtensionConfig: \"%ls\"", *FactoryExtensionLine);
+				}
+			}
+		}
+	}
+
+	// Modify the factory extensions based on which object classes are still configured
+	if (!(DynamicallyConfiguredFactoryExtensionObjectClasses.IsEmpty() && NewOrExistingFactoryExtensionObjectClasses.IsEmpty()))
+	{
+		// Remove unloaded factory extensions
+		{
+			const TSet<FTopLevelAssetPath> ObjectClassesToRemove = DynamicallyConfiguredFactoryExtensionObjectClasses.Difference(NewOrExistingFactoryExtensionObjectClasses);
+			for (const FTopLevelAssetPath& ObjectClass : ObjectClassesToRemove)
+			{
+				RemoveDynamicConfigFactoryExtensionInfo(ObjectClass);
+			}
+		}
+
+		// Add new factory extensions
+		{
+			FactoryExtensionInfos.Append(NewFactoryExtensions);
+		}
+
+		// Update set of dynamically configured factory extension object classes
+		DynamicallyConfiguredFactoryExtensionObjectClasses = MoveTemp(NewOrExistingFactoryExtensionObjectClasses);
+	}
+}
+
+// This function is trying to deal with factory extensions in dynamically loaded and unloaded modules. Classes are allowed to be unloaded without giving us prior notice, but the extension interface configs requires being unloaded by FIrisDynamicConfig or never becoming invalid.
+bool UNetRootObjectFactory::ValidateAndUpdateFactoryExtensionInfo(UNetRootObjectFactory::FFactoryExtensionInfo& OutExtensionInfo)
+{
+	using namespace UE::Net;
+
+	if (!OutExtensionInfo.ObjectClass.IsValid())
+	{
+		if (!OutExtensionInfo.ObjectClassPath.IsValid())
+		{
+			if (UE_LOG_ACTIVE(LogIris, Error))
+			{
+				UE_CLOGF(Private::RootObjectFactory_DynamicConfigErrorTracker.ShouldLog(GetTypeHash(OutExtensionInfo.ObjectClassPath.ToString())), LogIris, Error, "Ignoring NetRootObjectFactoryExtension config entry for invalid class path %ls.", ToCStr(OutExtensionInfo.ObjectClassPath.ToString()));
+			}
+			return false;
+		}
+
+		if (const UObject* ObjectClass = OutExtensionInfo.ObjectClassPath.Get())
+		{
+			if (const UClass* Class = Cast<UClass>(ObjectClass))
+			{
+				OutExtensionInfo.ObjectClass = Class;
+			}
+			else
+			{
+				if (UE_LOG_ACTIVE(LogIris, Error))
+				{
+					UE_CLOGF(Private::RootObjectFactory_DynamicConfigErrorTracker.ShouldLog(GetTypeHash(OutExtensionInfo.ObjectClassPath.ToString())), LogIris, Error, "Object %ls is not a class. Ignoring this NetRootObjectFactoryExtension config entry for class path %ls.", ToCStr(ObjectClass->GetFName().ToString()), ToCStr(OutExtensionInfo.ObjectClassPath.ToString()));
+				}
+				return false;
+			}
+		}
+	}
+
+	if (!OutExtensionInfo.InterfaceObject.IsValid())
+	{
+		if (const UClass* InterfaceClass = Cast<UClass>(StaticFindObject(UClass::StaticClass(), OutExtensionInfo.InterfacePath)))
+		{
+			// Validate that the class actually implements the desired interface
+			if (InterfaceClass->ImplementsInterface(FactoryExtensionInterfaceClass))
+			{
+				UObject* InterfaceObject = NewObject<UObject>(GetTransientPackageAsObject(), InterfaceClass);
+				OutExtensionInfo.InterfaceObject = TStrongObjectPtr<UObject>(InterfaceObject);
+				OutExtensionInfo.Interface = InterfaceObject;
+				return true;
+			}
+			else
+			{
+				if (UE_LOG_ACTIVE(LogIris, Error))
+				{
+					UE_CLOGF(Private::RootObjectFactory_DynamicConfigErrorTracker.ShouldLog(GetTypeHash(InterfaceClass->GetClassPathName())), LogIris, Error, "Interface class %ls for object class %ls does not implement INetRootObjectFactoryExtension. Ignoring this FactoryExtension config entry.", ToCStr(OutExtensionInfo.InterfacePath.ToString()), ToCStr(OutExtensionInfo.ObjectClassPath.ToString()));
+				}
+				return false;
+			}
+		}
+		else
+		{
+			if (UE_LOG_ACTIVE(LogIris, Error))
+			{
+				UE_CLOGF(Private::RootObjectFactory_DynamicConfigErrorTracker.ShouldLog(GetTypeHash(OutExtensionInfo.InterfacePath.ToString())), LogIris, Error, "Interface class %ls for object class %ls could not be found. Ignoring this FactoryExtension config entry.", ToCStr(OutExtensionInfo.InterfacePath.ToString()), ToCStr(OutExtensionInfo.ObjectClassPath.ToString()));
+			}
+			return false;
+		}
+	}
+
+	// At this point the interface is valid and the object class has not been found to be invalid but we may not have had the ability to validate it yet.
+	return true;
+}
+
+void UNetRootObjectFactory::RemoveDynamicConfigFactoryExtensionInfo(const FTopLevelAssetPath& ObjectClassPath)
+{
+	for (TArray<FFactoryExtensionInfo>::TIterator ExtensionIt = FactoryExtensionInfos.CreateIterator(); ExtensionIt; ++ExtensionIt)
+	{
+		const FFactoryExtensionInfo& ExtensionInfo = *ExtensionIt;
+		if (!ExtensionInfo.bIsDynamicallyConfigured)
+		{
+			continue;
+		}
+
+		if (ExtensionInfo.ObjectClassPath.GetUniqueID().GetAssetPath() != ObjectClassPath)
+		{
+			continue;
+		}
+
+		// Remove cached info for subclasses
+		if (ExtensionInfo.bCacheSubclasses)
+		{
+			for (TMap<FTopLevelAssetPath, FCachedFactoryExtensionInfo>::TIterator SubclassIt = CachedClassesWithFactoryExtension.CreateIterator(); SubclassIt; ++SubclassIt)
+			{
+				if (SubclassIt->Value.ObjectClassPath == ObjectClassPath)
+				{
+					SubclassIt.RemoveCurrent();
+				}
+			}
+		}
+
+		ExtensionIt.RemoveCurrentSwap();
+		break;
+	}
+}
+
+void UNetRootObjectFactory::OnDynamicConfigChange(const TSet<FString>& ModifiedSections)
+{
+	if (ModifiedSections.Find(UE::Net::Private::NetRootObjectFactoryIrisDynamicConfigSection))
+	{
+		ReloadDynamicFactoryConfig();
+	}
 }
 
 //------------------------------------------------------------------------
