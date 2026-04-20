@@ -1339,6 +1339,7 @@ namespace UE::Mutable::Private
 
 					Ptr<ASTOp> SurfaceConditionOp = SurfaceData.FinalCondition;
 
+					if(SurfaceConditionOp)
 					{
 						Ptr<ASTOpConditional> op = new ASTOpConditional();
 						op->type = EOpType::IN_CONDITIONAL;
@@ -1346,6 +1347,10 @@ namespace UE::Mutable::Private
 						op->yes = SurfaceOp;
 						op->condition = SurfaceConditionOp;
 						LastCompOp = op;
+					}
+					else
+					{
+						LastCompOp = SurfaceOp;
 					}
 
 					// Add the mesh with its condition
@@ -1472,7 +1477,7 @@ namespace UE::Mutable::Private
 		TArray<TArray<FObjectGenerationResult::FAdditionalComponentData>> MultiAdditionalComponents;
 		OutResult.AdditionalComponents.MultiFind(ThisKey, MultiAdditionalComponents, true);
 
-		if (LastCompOp && !MultiAdditionalComponents.IsEmpty())
+		if (!MultiAdditionalComponents.IsEmpty())
 		{
 			for (TArray<FObjectGenerationResult::FAdditionalComponentData> ThisAdditionalComponents : MultiAdditionalComponents)
 			{
