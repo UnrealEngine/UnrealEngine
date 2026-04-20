@@ -335,6 +335,7 @@ enum class ERigDynamicsParticleValueDisplay : uint8
 	Strength,
 	DampingRatio,
 	ExtraDamping,
+	Drag,
 	TargetMode,
 	AngleLimit,
 	AngleLimitStrength,
