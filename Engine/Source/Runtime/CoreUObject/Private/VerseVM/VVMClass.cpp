@@ -365,7 +365,11 @@ FOpResult VClass::NewUObject(FAllocationContext Context, VArchetype& InArchetype
 			//
 			// TODO: Consider switching back to the Verse constructor for Verse superclasses like entity.
 			// This will require determining which properties the Blueprint subclass may have overridden.
-			bInstanceSubobjects = VerseClass->SolClassFlags & VCLASS_InheritsFromBlueprint;
+			bInstanceSubobjects |= VerseClass->SolClassFlags & VCLASS_InheritsFromBlueprint;
+
+			// The @field attribute currently relies on instancing to initialize OwnedEntities/Components.
+			// TODO: Fix @field to work with bytecode-based construction and remove this.
+			bInstanceSubobjects |= VerseClass->SolClassFlags & VCLASS_HasFieldAttribute;
 		}
 		else
 		{
