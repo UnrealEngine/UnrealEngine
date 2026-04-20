@@ -788,6 +788,7 @@ private:
 	bool bUsesCustomDepth = false;
 	bool bUsesCustomStencil = false;
 	bool bUsesMotionVectorWorldOffset = false;
+	bool bSLWUsesMotionVectorWorldOffset = false;
 	bool bSceneHasSkyMaterial = false;
 	bool bHasSingleLayerWaterMaterial = false;
 	bool bUsesSecondStageDepthPass = false;

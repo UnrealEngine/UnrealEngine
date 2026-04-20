@@ -1085,6 +1085,7 @@ void FViewInfo::Init()
 	bUsesCustomDepth = false;
 	bUsesCustomStencil = false;
 	bUsesMotionVectorWorldOffset = false;
+	bSLWUsesMotionVectorWorldOffset = false;
 
 	// Sky dome, or any emissive, materials can result in high luminance values, e.g. the sun disk. 
 	// This Min here is to we make sure pre-exposed luminance remains within the boundaries of fp10 and not cause NaN on some platforms.
