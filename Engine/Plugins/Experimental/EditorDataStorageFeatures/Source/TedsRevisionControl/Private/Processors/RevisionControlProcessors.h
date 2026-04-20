@@ -37,6 +37,7 @@ private:
 	void RegisterRemoveOverlays(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 	void RegisterGeneralQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage);
 
+	UE::Editor::DataStorage::QueryHandle MonitorNewPackagesHandle = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle FetchUpdates = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle StopFetchUpdates = UE::Editor::DataStorage::InvalidQueryHandle;
 	UE::Editor::DataStorage::QueryHandle ApplyOverlaysObjectToSCC = UE::Editor::DataStorage::InvalidQueryHandle;

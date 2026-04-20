@@ -68,6 +68,10 @@ void URowReferenceWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStor
 	DataStorageUi.RegisterWidgetFactory<FRowReferenceWidgetConstructor>(
 		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "Cell", NAME_None).GeneratePurposeID()),
 		TColumn<FTypedElementRowReferenceColumn>());
+
+	DataStorageUi.RegisterWidgetFactory<FRowReferenceWidgetConstructor>(
+		DataStorageUi.FindPurpose(DataStorageUi.GetGeneralWidgetPurposeID()),
+		TColumn<FTypedElementRowReferenceColumn>());
 }
 
 FRowReferenceWidgetConstructor::FRowReferenceWidgetConstructor()

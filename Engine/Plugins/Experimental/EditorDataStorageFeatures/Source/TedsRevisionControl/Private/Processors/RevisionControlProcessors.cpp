@@ -260,6 +260,9 @@ void URevisionControlDataStorageFactory::RegisterQueries(UE::Editor::DataStorage
 			}
 			else
 			{
+				DataStorage.UnregisterQuery(MonitorNewPackagesHandle);
+				MonitorNewPackagesHandle = InvalidQueryHandle;
+
 				DataStorage.UnregisterQuery(FetchUpdates);
 				FetchUpdates = InvalidQueryHandle;
 				
@@ -337,42 +340,68 @@ void URevisionControlDataStorageFactory::RegisterFetchUpdates(UE::Editor::DataSt
 	
 	FSourceControlFileStatusMonitor& FileStatusMonitor = ISourceControlModule::Get().GetSourceControlFileStatusMonitor();
 
+
+	if (MonitorNewPackagesHandle == InvalidQueryHandle)
+	{
+		MonitorNewPackagesHandle = DataStorage.RegisterQuery(
+			Select(
+				TEXT("Add FSCCStatusUpdateRequiredTag on new Package reference"),
+				FObserver::OnAdd<FTypedElementPackageReference>()
+				.SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle Row, const FTypedElementPackageReference& PackageReference)
+				{
+					Context.AddColumns<FSCCStatusUpdateRequiredTag>(Row);
+				})
+			.Compile());
+	}
+
 	if (FetchUpdates == InvalidQueryHandle)
 	{
 		FetchUpdates = DataStorage.RegisterQuery(
 			Select(
-				TEXT("Gather source control statuses for objects with unresolved package paths"),
-				FObserver::OnAdd<FTypedElementPackageUnresolvedReference>()
+				TEXT("Start monitoring source control statuses when status update is required"),
+				FObserver::OnAdd<FSCCStatusUpdateRequiredTag>()
 					.SetExecutionMode(EExecutionMode::GameThread),
-				[this, &FileStatusMonitor](IQueryContext& Context, const FTypedElementPackageUnresolvedReference& UnresolvedReference)
+				[this, &FileStatusMonitor, &DataStorage](IQueryContext& Context, const FTypedElementPackageReference& PackageReference)
 				{
 					static FSourceControlFileStatusMonitor::FOnSourceControlFileStatus EmptyDelegate{};
-				
-					FileStatusMonitor.StartMonitoringFile(
-						reinterpret_cast<uintptr_t>(this),
-						UnresolvedReference.PathOnDisk,
-						EmptyDelegate
-						
-					);
+
+					if (const FTypedElementPackageFilePathOnDiskColumn* FilePathColumn = DataStorage.GetColumn<FTypedElementPackageFilePathOnDiskColumn>(PackageReference.Row))
+					{
+						// do not monitor file not on disk, they would stay in the monitoring queue forever...
+						// I think there is a use case for adding a file to the FileStatusMonitor before the file
+						// is actually saved on disk see UnsavedAssetsTracker, but in our case, we definitely want
+						// only files that exists.
+						if (FPaths::FileExists(FilePathColumn->FilePathOnDisk))
+						{
+							FileStatusMonitor.StartMonitoringFile(
+								reinterpret_cast<uintptr_t>(this),
+								FilePathColumn->FilePathOnDisk,
+								EmptyDelegate);
+						}
+					}
 				})
 			.Compile());
 	}
 	
+	// When FSCCStatusUpdateEndedTag is added to a package row, the P4 query has completed for that file.
+	// Stop monitoring since we have the SCC data we need.
 	if (StopFetchUpdates == InvalidQueryHandle)
 	{
 		StopFetchUpdates = DataStorage.RegisterQuery(
 			Select(
-				TEXT("Stop monitoring source control statuses for objects with resolved package paths"),
-				FObserver::OnRemove<FTypedElementPackageUnresolvedReference>()
+				TEXT("Stop monitoring source control statuses when SCC sync has completed"),
+				FObserver::OnAdd<FSCCStatusUpdateEndedTag>()
 					.SetExecutionMode(EExecutionMode::GameThread),
-				[this, &FileStatusMonitor](IQueryContext& Context, const FTypedElementPackageUnresolvedReference& UnresolvedReference)
+				[this, &FileStatusMonitor, &DataStorage](IQueryContext& Context, RowHandle PackageRow)
 				{
-					static FSourceControlFileStatusMonitor::FOnSourceControlFileStatus EmptyDelegate{};
-				
-					FileStatusMonitor.StopMonitoringFile(
-						reinterpret_cast<uintptr_t>(this),
-						UnresolvedReference.PathOnDisk
-					);
+					if (const FTypedElementPackageFilePathOnDiskColumn* FilePathColumn = DataStorage.GetColumn<FTypedElementPackageFilePathOnDiskColumn>(PackageRow))
+					{
+						FileStatusMonitor.StopMonitoringFile(
+							reinterpret_cast<uintptr_t>(this),
+							FilePathColumn->FilePathOnDisk
+						);
+					}
 				})
 			.Compile());
 	}

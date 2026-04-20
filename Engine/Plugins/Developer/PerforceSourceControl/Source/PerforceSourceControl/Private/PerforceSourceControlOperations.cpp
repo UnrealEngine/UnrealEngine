@@ -27,6 +27,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementRevisionControlColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
@@ -54,6 +55,98 @@ static FAutoConsoleVariableRef CVarParseIgnores(
 	ECVF_Default
 );
 
+}
+
+namespace PerforceWorkersTedsUtility {
+
+	UE::Editor::DataStorage::ICoreProvider* GetDataStorage() {
+		using namespace UE::Editor::DataStorage;
+		return GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);		
+	}
+	
+	UE::Editor::DataStorage::RowHandle FindPackageRow(UE::Editor::DataStorage::ICoreProvider* DataStorage, const FString& InFilename)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::RevisionControl;
+
+		RowHandle foundRow = InvalidRowHandle;
+		const TableHandle PackageTable = DataStorage->FindTable(PackageTableName);
+		if (PackageTable == InvalidTableHandle)
+		{
+			return foundRow;
+		}
+
+		FString Filename = InFilename;
+		FPaths::NormalizeFilename(Filename);
+		Filename = FPaths::ConvertRelativePathToFull(Filename);
+
+		FMapKey Key = FMapKey(Filename);
+		foundRow = DataStorage->LookupMappedRow(MappingDomain, Key);
+
+		if (!DataStorage->IsRowAvailable(foundRow))
+		{
+			foundRow = InvalidRowHandle;
+		}
+		return foundRow;
+	}
+
+	UE::Editor::DataStorage::RowHandle FindOrAddPackageRow(UE::Editor::DataStorage::ICoreProvider* DataStorage, const FString& InFilename)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::RevisionControl;
+
+		RowHandle r = InvalidRowHandle;
+
+		r = FindPackageRow(DataStorage, InFilename);
+		if (r == InvalidRowHandle)
+		{
+			const TableHandle PackageTable = DataStorage->FindTable(PackageTableName);
+			if (PackageTable == InvalidTableHandle)
+			{
+				return r;
+			}
+
+			FString Filename = InFilename;
+			FPaths::NormalizeFilename(Filename);
+			Filename = FPaths::ConvertRelativePathToFull(Filename);
+
+			FMapKey Key = FMapKey(Filename);
+			RowHandle Row = DataStorage->LookupMappedRow(MappingDomain, Key);
+
+			r = DataStorage->AddRow(PackageTable);
+			DataStorage->MapRow(MappingDomain, Key, Row);
+		}
+		return r;
+	}
+
+	void AddStatusUpdateRequiredTagOnAllReferencesToPackage(const FString& InFilePathOnDisk)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace UE::Editor::DataStorage::Queries;
+
+		if (ICoreProvider* DataStorage = PerforceWorkersTedsUtility::GetDataStorage())
+		{
+			const RowHandle packageRow = PerforceWorkersTedsUtility::FindPackageRow(DataStorage, InFilePathOnDisk);
+			if (packageRow != InvalidRowHandle)
+			{
+				QueryHandle Query = DataStorage->RegisterQuery(
+					Select()
+					.ReadOnly<FTypedElementPackageReference>()
+					.Compile());
+
+				DataStorage->RunQuery(Query, CreateDirectQueryCallbackBinding(
+					[DataStorage, packageRow](IDirectQueryContext& Context, RowHandle Row, const FTypedElementPackageReference& PackageReference)
+					{
+						if (PackageReference.Row == packageRow)
+						{
+							DataStorage->AddColumns<FSCCStatusUpdateRequiredTag>(Row);
+						}
+					}));
+
+				DataStorage->UnregisterQuery(Query);
+			}
+		}
+	}
 }
 
 template<typename Type>
@@ -543,6 +636,12 @@ bool FPerforceCheckOutWorker::UpdateStates() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceCheckOutWorker::UpdateStates);
 
+	using namespace UE::Editor::DataStorage;
+	for (TMap<FString, EPerforceState::Type>::TConstIterator It(OutResults); It; ++It)
+	{
+		PerforceWorkersTedsUtility::AddStatusUpdateRequiredTagOnAllReferencesToPackage(It->Key);
+	}
+
 	// If files have been checkedout directly to a CL, modify the cached state to reflect it.
 	UpdateChangelistState(GetSCCProvider(), InChangelist, OutResults);
 
@@ -926,6 +1025,12 @@ bool FPerforceMarkForAddWorker::Execute(FPerforceSourceControlCommand& InCommand
 bool FPerforceMarkForAddWorker::UpdateStates() const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceMarkForAddWorker::UpdateStates);
+
+	using namespace UE::Editor::DataStorage;
+	for (TMap<FString, EPerforceState::Type>::TConstIterator It(OutResults); It; ++It)
+	{
+		PerforceWorkersTedsUtility::AddStatusUpdateRequiredTagOnAllReferencesToPackage(It->Key);
+	}
 
 	UpdateChangelistState(GetSCCProvider(), InChangelist, OutResults);
 
@@ -1999,7 +2104,7 @@ bool FPerforceUpdateStatusWorker::Execute(FPerforceSourceControlCommand& InComma
 			ERunCommandFlags Flags = ERunCommandFlags::Default;
 #if !NO_LOGGING
 			// FPerforceConnect::RunCommand can log a lot of spam when it comes to fstat which is determintal to editor performance.
-			// So we want to supress that log output unless the user is running with LogSourceControl as verbose.
+			// So we want to suppress that log output unless the user is running with LogSourceControl as verbose.
 			if (LogSourceControl.IsSuppressed(ELogVerbosity::Verbose))
 			{
 				Flags |= ERunCommandFlags::DisableCommandLogging;
@@ -2124,7 +2229,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 		using namespace UE::Editor::DataStorage::Queries;
 		using namespace UE::Editor::RevisionControl;
 
-		ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		ICoreProvider* DataStorage = PerforceWorkersTedsUtility::GetDataStorage();
 		if (!DataStorage)
 		{
 			return;
@@ -2136,28 +2241,14 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 			return;
 		}
 		
+		RowHandle Row = PerforceWorkersTedsUtility::FindOrAddPackageRow(DataStorage, State.GetFilename());
 
-		auto GetPackageRow = [DataStorage, PackageTable](const FString& InFilename) -> RowHandle
-		{
-			FString Filename = InFilename;
-			FPaths::NormalizeFilename(Filename);
-			Filename = FPaths::ConvertRelativePathToFull(Filename);
-			
-			FMapKey Key = FMapKey(Filename);
-			RowHandle Row = DataStorage->LookupMappedRow(MappingDomain, Key);
-
-			if (!DataStorage->IsRowAvailable(Row))
-			{
-				Row = DataStorage->AddRow(PackageTable);
-				DataStorage->MapRow(MappingDomain, Key, Row);
-			}
-			return Row;
-		};
-
-		RowHandle Row = GetPackageRow(State.GetFilename());
+		// Signal that the SCC query completed for this file, regardless of source control status.
+		DataStorage->AddColumns(Row, { FSCCStatusUpdateEndedTag::StaticStruct() });
 
 		if (!State.IsSourceControlled())
 		{
+			DataStorage->AddColumn(Row, FSCCStatusColumn{ .Modification = ESCCModification::NotInDepot });
 			return;
 		}
 		
@@ -2216,6 +2307,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 		SyncTagFromState(State.IsCheckedOut(), FSCCLockedTag::StaticStruct());
 		SyncTagFromState(State.Changelist.IsInitialized(), FSCCInChangelistTag::StaticStruct());
 		SyncTagFromState(State.LocalRevNumber < State.DepotRevNumber, FSCCNotCurrentTag::StaticStruct());
+
 		DataStorage->AddColumns(Row, ToAdd);
 		// Not using batched removal for now because it ensures that all are present
 		for (UScriptStruct* Column : ToRemove)
