@@ -1315,6 +1315,27 @@ namespace Gauntlet
 
 			// Create results from all roles from these artifacts
 			RoleResults = CreateRoleResultsFromArtifacts(InReason, SessionArtifacts);
+
+			if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.EncounteredFatalError))
+			{
+				UnrealRoleResult CrashedRole = RoleResults.FirstOrDefault(R => R.ProcessResult == UnrealProcessResult.EncounteredFatalError);
+				if (CrashedRole != null)
+				{
+					if (CrashedRole.Artifacts.SessionRole.RoleType == UnrealTargetRole.Client)
+					{
+						Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.ClientCrashDetected);
+					}
+					else if (CrashedRole.Artifacts.SessionRole.RoleType == UnrealTargetRole.Server)
+					{
+						Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.ServerCrashDetected);
+					}
+					else if (CrashedRole.Artifacts.SessionRole.RoleType == UnrealTargetRole.Editor)
+					{
+						Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.EditorCrashDetected);
+					}
+				}
+			}
+
 			// Update Test node result from Role processed results when they don't match
 			if (GetTestResult() == TestResult.Passed && RoleResults.Any(R => R.ProcessResult != UnrealProcessResult.ExitOk))
 			{
@@ -1323,11 +1344,15 @@ namespace Gauntlet
 					Horde.UpdateStepMessage(Horde.GauntletHordeStepMessage.TestTimeoutExceeded);
 					SetTestResult(TestResult.TimedOut);
 				}
+				else if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.EncounteredFatalError))
+				{
+					SetTestResult(TestResult.Failed);
+				}
 				else if (!GetCachedConfiguration().IgnoreRoleFailures)
 				{
-                    SetTestResult(TestResult.OperationalException);
-                }
-            }
+					SetTestResult(TestResult.OperationalException);
+				}
+			}
 
 			string Message = string.Empty;
 			ITestReport Report = null;
