@@ -713,9 +713,19 @@ function computeTargetsImpl(
 
 	// send errors if we had any
 	if (status !== 'succeeded') {
-		const sourceNodeDebugName = sourceNode.debugName
-		const errors = unreachable ? unreachable.map((node: Node) => 
-					`Branch '${node.debugName}' is not reachable from '${sourceNodeDebugName}'`) : ['need more info!']
+		const nodeDisplayName = (node: Node) => {
+			const colon = node.debugName.indexOf(':')
+			if (colon >= 0) {
+				const branch = branchGraph.getBranch(node.debugName.slice(colon + 1))
+				if (branch) {
+					return branch.displayName
+				}
+			}
+			return node.debugName
+		}
+		const sourceDisplay = sourceBranch.displayName
+		const errors = unreachable ? unreachable.map((node: Node) =>
+					`Branch '${nodeDisplayName(node)}' is not reachable from '${sourceDisplay}'`) : ['need more info!']
 
 		return { computeResult: null, errors }
 	}
