@@ -589,282 +589,361 @@ namespace UE::Audio::Insights
 		return SNew(SBorder)
 			.BorderImage(&BackgroundColorBrush)
 			[
-				SNew(SHorizontalBox)
-				// Monitoring button
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(3.0f, 0.0f, 5.0f, 0.0f)
+				SNew(SVerticalBox)
+				// Top row: Trace controls, world filter, settings
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
-					MakeTraceModeButton(ETraceMode::Monitoring)
-				]
-				// Separator
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(SBox)
-					.HeightOverride(38.0f)
+					SNew(SHorizontalBox)
+					// Monitoring button
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(3.0f, 0.0f, 5.0f, 0.0f)
 					[
-						SNew(SSeparator)
-						.Orientation(Orient_Vertical)
-						.Thickness(2.0f)
+						MakeTraceModeButton(ETraceMode::Monitoring)
 					]
-				]
-				// Recording button
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(5.0f, 0.0f, 5.0f, 0.0f)
-				[
-					MakeTraceModeButton(ETraceMode::Recording)
-				]
-				// Separator
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(SBox)
-					.HeightOverride(38.0f)
-					[
-						SNew(SSeparator)
-						.Orientation(Orient_Vertical)
-						.Thickness(2.0f)
-					]
-				]
-				// Save cache snapshot button
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(SButton)
-					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-					.ToolTipText(SaveCacheSnapshotTooltipText)
-					.IsEnabled_Lambda([this]()
-					{
-						IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-						return TraceModule.IsTraceAnalysisActive();
-					})
-					.OnClicked_Lambda([]()
-					{
-						IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-						TraceModule.SaveCacheSnapshot();
-
-						ShowNotification(SaveCacheSnapshotNotificationText, SaveCacheSnapshotNotificationSubText);
-
-						return FReply::Handled();
-					})
+					// Separator
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 					[
 						SNew(SBox)
-						.HeightOverride(16.0f)
+						.HeightOverride(38.0f)
 						[
-							SNew(SHorizontalBox)
-							// Save cache snapshot icon
-							+ SHorizontalBox::Slot()
-							.VAlign(VAlign_Center)
-							.AutoWidth()
-							[
-								SNew(SImage)
-								.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Trace.CacheSnapshot"))
-								.ColorAndOpacity(FSlateColor::UseForeground())
-							]
+							SNew(SSeparator)
+							.Orientation(Orient_Vertical)
+							.Thickness(2.0f)
 						]
 					]
-				]
-				// Trace Bookmark Button
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(5.0f, 0.0f, 10.0f, 0.0f)
-				[
-					SNew(SButton)
-					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
-					.ToolTipText(SaveBookmarkTooltipText)
-					.IsEnabled_Lambda([this]()
-					{
-						IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-						return TraceModule.IsTraceAnalysisActive();
-					})
-					.OnClicked_Lambda([this]()
-					{
-						CreateTraceBookmark();
-
-						return FReply::Handled();
-					})
+					// Recording button
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(5.0f, 0.0f, 5.0f, 0.0f)
+					[
+						MakeTraceModeButton(ETraceMode::Recording)
+					]
+					// Separator
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 					[
 						SNew(SBox)
-						.HeightOverride(16.0f)
+						.HeightOverride(38.0f)
 						[
-							SNew(SHorizontalBox)
-							// Save Bookmark icon
-							+ SHorizontalBox::Slot()
-							.VAlign(VAlign_Center)
-							.AutoWidth()
-							[
-								SNew(SImage)
-								.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Trace.Bookmark"))
-								.ColorAndOpacity(FSlateColor::UseForeground())
-							]
+							SNew(SSeparator)
+							.Orientation(Orient_Vertical)
+							.Thickness(2.0f)
 						]
 					]
-				]
-				// Separator
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(SBox)
-					.HeightOverride(38.0f)
+					// Save cache snapshot button
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(12.0f, 0.0f, 0.0f, 0.0f)
 					[
-						SNew(SSeparator)
-						.Orientation(Orient_Vertical)
-						.Thickness(2.0f)
-					]
-				]
-				// Only trace audio channels icon
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(20.0f, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(SImage)
-					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.OnlyTraceAudioChannels"))
-					.ToolTipText(OnlyTraceAudioChannelsTooltipText)
-				]
-				// Only trace audio channels checkbox
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(8.0f, 0.0f, 18.0f, 0.0f)
-				[
-					SNew(SCheckBox)
-					.ToolTipText(OnlyTraceAudioChannelsTooltipText)
-					.IsChecked_Lambda([this]()
-					{
-						return ShouldOnlyTraceAudioChannels() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					})
-					.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) 
-					{ 
-						TObjectPtr<UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetMutableDefault<UAudioInsightsEditorSettings>();
-						if (AudioInsightsEditorSettings)
+						SNew(SButton)
+						.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+						.ToolTipText(SaveCacheSnapshotTooltipText)
+						.IsEnabled_Lambda([this]()
 						{
-							AudioInsightsEditorSettings->bOnlyTraceAudioChannels = NewState == ECheckBoxState::Checked;
-							AudioInsightsEditorSettings->SaveConfig();
-
 							IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
-							TraceModule.OnOnlyTraceAudioChannelsStateChanged(AudioInsightsEditorSettings->bOnlyTraceAudioChannels);
-						}
-					})
-				]
-				// Separator
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-				[
-					SNew(SBox)
-					.HeightOverride(38.0f)
-					[
-						SNew(SSeparator)
-						.Orientation(Orient_Vertical)
-						.Thickness(2.0f)
+							return TraceModule.IsTraceAnalysisActive();
+						})
+						.OnClicked_Lambda([]()
+						{
+							IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+							TraceModule.SaveCacheSnapshot();
+
+							ShowNotification(SaveCacheSnapshotNotificationText, SaveCacheSnapshotNotificationSubText);
+
+							return FReply::Handled();
+						})
+						[
+							SNew(SBox)
+							.HeightOverride(16.0f)
+							[
+								SNew(SHorizontalBox)
+								// Save cache snapshot icon
+								+ SHorizontalBox::Slot()
+								.VAlign(VAlign_Center)
+								.AutoWidth()
+								[
+									SNew(SImage)
+									.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Trace.CacheSnapshot"))
+									.ColorAndOpacity(FSlateColor::UseForeground())
+								]
+							]
+						]
 					]
-				]
-
-				// Cache control: Pause button
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(8.0f, 0.0f, 0.0f, 0.0f)
-				[
-					ToolbarWidgets->MakePauseButtonWidget()
-				]
-
-				// Cache stats
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				[
-					ToolbarWidgets->MakeCacheStatsWidget()
-				]
-
-				// World filter label
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Right)
-				.VAlign(VAlign_Center)
-				.Padding(2.0f, 0.0f)
-				[
-					SNew(STextBlock)
-					.Text(WorldFilterText)
-					.ToolTipText(WorldFilterTooltipText)
-					.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
-				]
-				// World filter combobox
-				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				.Padding(2.0f, 0.0f)
-				[
-					SAssignNew(AudioDeviceComboBox, SComboBox<TSharedPtr<::Audio::FDeviceId>>)
-					.ToolTipText(WorldFilterTooltipText)
-					.OptionsSource(&AudioDeviceIds)
-					.OnGenerateWidget_Lambda([](const TSharedPtr<::Audio::FDeviceId>& WidgetDeviceId)
-					{
-						FText NameText = GetDebugNameFromDeviceId(*WidgetDeviceId);
-						return SNew(STextBlock)
-							.Text(NameText)
-							.Font(IPropertyTypeCustomizationUtils::GetRegularFont());
-					})
-					.OnSelectionChanged_Lambda([this](TSharedPtr<::Audio::FDeviceId> NewDeviceId, ESelectInfo::Type)
-					{
-						if (NewDeviceId.IsValid())
-						{
-							ActiveDeviceId = *NewDeviceId;
-							RefreshDeviceSelector();
-
-							OnActiveAudioDeviceChanged.Broadcast();
-						}
-					})
+					// Trace Bookmark Button
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(5.0f, 0.0f, 10.0f, 0.0f)
 					[
-						SNew(STextBlock)
-						.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
-						.Text_Lambda([this]()
+						SNew(SButton)
+						.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+						.ToolTipText(SaveBookmarkTooltipText)
+						.IsEnabled_Lambda([this]()
 						{
-							return GetDebugNameFromDeviceId(ActiveDeviceId);
+							IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+							return TraceModule.IsTraceAnalysisActive();
+						})
+						.OnClicked_Lambda([this]()
+						{
+							CreateTraceBookmark();
+
+							return FReply::Handled();
+						})
+						[
+							SNew(SBox)
+							.HeightOverride(16.0f)
+							[
+								SNew(SHorizontalBox)
+								// Save Bookmark icon
+								+ SHorizontalBox::Slot()
+								.VAlign(VAlign_Center)
+								.AutoWidth()
+								[
+									SNew(SImage)
+									.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Trace.Bookmark"))
+									.ColorAndOpacity(FSlateColor::UseForeground())
+								]
+							]
+						]
+					]
+					// Separator
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SBox)
+						.HeightOverride(38.0f)
+						[
+							SNew(SSeparator)
+							.Orientation(Orient_Vertical)
+							.Thickness(2.0f)
+						]
+					]
+					// Only trace audio channels icon
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(20.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SImage)
+						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.OnlyTraceAudioChannels"))
+						.ToolTipText(OnlyTraceAudioChannelsTooltipText)
+					]
+					// Only trace audio channels checkbox
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(8.0f, 0.0f, 18.0f, 0.0f)
+					[
+						SNew(SCheckBox)
+						.ToolTipText(OnlyTraceAudioChannelsTooltipText)
+						.IsChecked_Lambda([this]()
+						{
+							return ShouldOnlyTraceAudioChannels() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+						})
+						.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState) 
+						{ 
+							TObjectPtr<UAudioInsightsEditorSettings> AudioInsightsEditorSettings = GetMutableDefault<UAudioInsightsEditorSettings>();
+							if (AudioInsightsEditorSettings)
+							{
+								AudioInsightsEditorSettings->bOnlyTraceAudioChannels = NewState == ECheckBoxState::Checked;
+								AudioInsightsEditorSettings->SaveConfig();
+
+								IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
+								TraceModule.OnOnlyTraceAudioChannelsStateChanged(AudioInsightsEditorSettings->bOnlyTraceAudioChannels);
+							}
 						})
 					]
-				]
 
-				// Editor Preferences
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
-				.HAlign(HAlign_Right)
-				[
-					CreateEditorPreferencesButtonWidget()
-				]
+					// World filter label
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					.Padding(2.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Text(WorldFilterText)
+						.ToolTipText(WorldFilterTooltipText)
+						.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
+					]
+					// World filter combobox
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(2.0f, 0.0f)
+					[
+						SAssignNew(AudioDeviceComboBox, SComboBox<TSharedPtr<::Audio::FDeviceId>>)
+						.ToolTipText(WorldFilterTooltipText)
+						.OptionsSource(&AudioDeviceIds)
+						.OnGenerateWidget_Lambda([](const TSharedPtr<::Audio::FDeviceId>& WidgetDeviceId)
+						{
+							FText NameText = GetDebugNameFromDeviceId(*WidgetDeviceId);
+							return SNew(STextBlock)
+								.Text(NameText)
+								.Font(IPropertyTypeCustomizationUtils::GetRegularFont());
+						})
+						.OnSelectionChanged_Lambda([this](TSharedPtr<::Audio::FDeviceId> NewDeviceId, ESelectInfo::Type)
+						{
+							if (NewDeviceId.IsValid())
+							{
+								ActiveDeviceId = *NewDeviceId;
+								RefreshDeviceSelector();
 
-				// Settings
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.HAlign(HAlign_Right)
+								OnActiveAudioDeviceChanged.Broadcast();
+							}
+						})
+						[
+							SNew(STextBlock)
+							.Font(IPropertyTypeCustomizationUtils::GetRegularFont())
+							.Text_Lambda([this]()
+							{
+								return GetDebugNameFromDeviceId(ActiveDeviceId);
+							})
+						]
+					]
+
+					// Editor Preferences
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(12.0f, 0.0f, 0.0f, 0.0f)
+					.HAlign(HAlign_Right)
+					[
+						CreateEditorPreferencesButtonWidget()
+					]
+
+					// Settings
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.HAlign(HAlign_Right)
+					[
+						ToolbarWidgets->MakeSettingsButtonWidget()
+					]
+				]
+				// Bottom row: Cache controls
+				+ SVerticalBox::Slot()
+				.AutoHeight()
 				[
-					ToolbarWidgets->MakeSettingsButtonWidget()
+					SNew(SHorizontalBox)
+					// Cache label
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(28.0f, 0.0f, 0.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheLabelWidget()
+					]
+					// Cache control: Pause button
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(30.0f, 0.0f, 0.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCachePauseButtonWidget()
+					]
+					// Stop cache button
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(1.0f, 0.0f, 0.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheStopButtonWidget()
+					]
+					// Resume cache button
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(1.0f, 0.0f, 0.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheResumeButtonWidget()
+					]
+					// Current timestamp
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheCurrentTimestampWidget()
+					]
+					// Follow button
+					+ SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheFollowButtonWidget()
+					]
+					// Begin timestamp
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheBeginTimestampWidget()
+					]
+					// Nudge back
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheNudgeBackButtonWidget()
+					]
+					// Timeline ruler
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.FillWidth(1.0f)
+					.Padding(4.0f, 0.0f, 4.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheTimelineRulerWidget()
+					]
+					// Nudge forward
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheNudgeForwardButtonWidget()
+					]
+					// End timestamp
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(4.0f, 0.0f, 60.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheEndTimestampWidget()
+					]
+					// Cache size and duration
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					.Padding(8.0f, 0.0f, 8.0f, 0.0f)
+					[
+						ToolbarWidgets->MakeCacheSizeAndDurationWidget()
+					]
 				]
 			];
 	}
