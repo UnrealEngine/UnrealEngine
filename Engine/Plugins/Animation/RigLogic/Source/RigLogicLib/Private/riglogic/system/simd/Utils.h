@@ -40,7 +40,7 @@ inline ActiveFeatures getActiveFeatures(const Configuration& config) {
         #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
         features.F16C = true;
         #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
-        if (features.F16C) {
+        if (features.F16C && (config.floatingPointType == FloatingPointType::HalfFloat)) {
             result.floatingPointType = FloatingPointType::HalfFloat;
         }
     #endif  // RL_BUILD_WITH_HALF_FLOATS
@@ -59,7 +59,7 @@ inline ActiveFeatures getActiveFeatures(const Configuration& config) {
         #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
         features.F16C = true;
         #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
-        if (features.F16C) {
+        if (features.F16C && (config.floatingPointType == FloatingPointType::HalfFloat)) {
             result.floatingPointType = FloatingPointType::HalfFloat;
         }
     #endif  // RL_BUILD_WITH_HALF_FLOATS
@@ -78,7 +78,7 @@ inline ActiveFeatures getActiveFeatures(const Configuration& config) {
         #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
         features.FP16 = true;
         #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
-        if (features.FP16) {
+        if (features.FP16 && (config.floatingPointType == FloatingPointType::HalfFloat)) {
             result.floatingPointType = FloatingPointType::HalfFloat;
         }
     #endif  // RL_BUILD_WITH_HALF_FLOATS

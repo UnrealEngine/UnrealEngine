@@ -31,17 +31,6 @@ struct ReLUActivationFunction {
     }
 };
 
-template<typename T, typename TF256, typename TF128>
-class ReLULayerEvaluator : public LayerEvaluator<T> {
-public:
-    void calculate(const NeuralNetLayer& layer,
-                   ConstArrayView<float> inputs,
-                   ArrayView<float> outputs,
-                   std::uint16_t lod) const override {
-        calculateBlock4<T, TF256, TF128, ReLUActivationFunction>(layer, inputs, outputs, lod);
-    }
-};
-
 }  // namespace cpu
 
 }  // namespace ml

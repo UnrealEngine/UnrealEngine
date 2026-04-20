@@ -34,14 +34,24 @@ namespace ml {
 
 namespace cpu {
 
-template<typename T, typename TF256, typename TF128>
-struct MatrixOptimizer {
-
-    void operator()(PolyMatrix& mat, ConstArrayView<float> source) {
-        mat.fp.resize<T>(mat.padded.size());
-        bpcm::Optimizer<TF128, TF256::size(), TF128::size(), 1u>::optimize(mat.fp.data<T>(), source.data(), mat.original);
+static void remapSetIndices(Vector<Dependency>& deps, ConstArrayView<std::uint16_t> deletedSets) {
+    for (std::size_t i = deps.size() - 1; i != static_cast<std::size_t>(-1); --i) {
+        if (std::find(deletedSets.begin(), deletedSets.end(), deps[i].opSetIdx) != deletedSets.end()) {
+            deps.erase(extd::advanced(deps.begin(), i));
+        } else {
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ < 7)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wattributes"
+#endif
+            const auto delta =
+                std::count_if(deletedSets.begin(), deletedSets.end(), [&](std::uint16_t d) { return d < deps[i].opSetIdx; });
+#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ < 7)
+    #pragma GCC diagnostic pop
+#endif
+            deps[i].opSetIdx = static_cast<std::uint16_t>(deps[i].opSetIdx - delta);
+        }
     }
-};
+}
 
 static Vector<std::uint16_t> getOperationInputIndices(const dna::Reader* reader,
                                                       std::uint16_t mlTypeIndex,
@@ -87,9 +97,9 @@ static Vector<std::uint16_t> getOperationOutputIndices(const dna::Reader* reader
                     reader->getMLOperationDependencyOperationIndices(mlTypeIndex, depOSI, depOI);
                 assert(dependencyOperationSetIndices.size() == dependencyOperationIndices.size());
                 for (std::size_t i = {}; i < dependencyOperationIndices.size(); ++i) {
-                    const auto si = dependencyOperationSetIndices[i];
-                    const auto oi = dependencyOperationIndices[i];
-                    if ((si == mlOperationSetIndex) && (oi == mlOperationIndex)) {
+                    const auto opSetIdx = dependencyOperationSetIndices[i];
+                    const auto opIdx = dependencyOperationIndices[i];
+                    if ((opSetIdx == mlOperationSetIndex) && (opIdx == mlOperationIndex)) {
                         const auto params = reader->getMLOperationParameters(mlTypeIndex, depOSI, depOI);
                         outputIndices.reserve(outputIndices.size() + params.size());
                         for (auto outputIndex : params) {
@@ -144,12 +154,11 @@ static Vector<float> getDefaultValues(const dna::Reader* reader,
     const auto qwIndex = static_cast<std::uint16_t>(translationType + rotationType - 1);
 
     if (static_cast<RotationType>(rotationType) == RotationType::Quaternions) {
-        // Find only the .w component positions and set them to 1.0
-        for (std::size_t oi = {}; oi < outputControlIndices.size(); ++oi) {
+        for (std::size_t opIdx = {}; opIdx < outputControlIndices.size(); ++opIdx) {
             for (std::size_t ii = {}; ii < mlJointsInputIndices.size(); ++ii) {
-                if (outputControlIndices[oi] == mlJointsInputIndices[ii]) {
+                if (outputControlIndices[opIdx] == mlJointsInputIndices[ii]) {
                     if (mlJointsOutputIndices[ii] % attrCount == qwIndex) {
-                        defaultValues[oi] = 1.0f;
+                        defaultValues[opIdx] = 1.0f;
                     }
                     break;
                 }
@@ -177,98 +186,12 @@ static Vector<LODSpec<std::uint16_t>> populateMLLODs(const dna::Reader* reader,
     return lods;
 }
 
-static Operation::Pointer createWeightedSumOperation(const dna::Reader* reader,
-                                                     std::uint16_t mlTypeIndex,
-                                                     std::uint16_t mlOperationSetIndex,
-                                                     std::uint16_t mlOperationIndex,
-                                                     Vector<Matrix<std::uint16_t>>& bufferSizes,
-                                                     Vector<Matrix<std::uint16_t>>& outputCounts,
-                                                     const Configuration& config,
-                                                     MemoryResource* memRes) {
-    Vector<std::uint16_t> inputOperationSetIndices{memRes};
-    Vector<std::uint16_t> inputOperationIndices{memRes};
-    const auto params = reader->getMLOperationParameters(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
-    const auto outputCount = static_cast<std::uint16_t>(params[0]);
-    const auto weightParams = params.subview(1ul, params.size() - 1ul);
-    const auto dependencyCount = weightParams.size();
-    Vector<float> weights(dependencyCount, 0.0f, memRes);
-    const auto dependencyOperationSetIndices =
-        reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
-    const auto dependencyOperationIndices =
-        reader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
-
-    inputOperationSetIndices.assign(dependencyOperationSetIndices.begin(), dependencyOperationSetIndices.end());
-    inputOperationIndices.assign(dependencyOperationIndices.begin(), dependencyOperationIndices.end());
-    std::memcpy(weights.data(), weightParams.data(), dependencyCount * sizeof(std::uint32_t));
-
-    bufferSizes[mlTypeIndex][mlOperationSetIndex][mlOperationIndex] = outputCount;
-    outputCounts[mlTypeIndex][mlOperationSetIndex][mlOperationIndex] = outputCount;
-
-    using BasePointer = UniqueInstance<Operation>::PointerType;
-    RuntimeTemplateInstantiator instantiator{&config};
-
-    const auto blockSize = outputCount / trimd::F256::size() * trimd::F256::size();
-    switch (blockSize) {
-    case 8:
-        return instantiator.invoke<WeightedSumFactoryTemplate<8>::Inner, BasePointer>(std::move(inputOperationSetIndices),
-                                                                                      std::move(inputOperationIndices),
-                                                                                      std::move(weights),
-                                                                                      outputCount,
-                                                                                      memRes);
-    case 16:
-        return instantiator.invoke<WeightedSumFactoryTemplate<16>::Inner, BasePointer>(std::move(inputOperationSetIndices),
-                                                                                       std::move(inputOperationIndices),
-                                                                                       std::move(weights),
-                                                                                       outputCount,
-                                                                                       memRes);
-    case 24:
-        return instantiator.invoke<WeightedSumFactoryTemplate<24>::Inner, BasePointer>(std::move(inputOperationSetIndices),
-                                                                                       std::move(inputOperationIndices),
-                                                                                       std::move(weights),
-                                                                                       outputCount,
-                                                                                       memRes);
-    case 32:
-        return instantiator.invoke<WeightedSumFactoryTemplate<32>::Inner, BasePointer>(std::move(inputOperationSetIndices),
-                                                                                       std::move(inputOperationIndices),
-                                                                                       std::move(weights),
-                                                                                       outputCount,
-                                                                                       memRes);
-    case 40:
-        return instantiator.invoke<WeightedSumFactoryTemplate<40>::Inner, BasePointer>(std::move(inputOperationSetIndices),
-                                                                                       std::move(inputOperationIndices),
-                                                                                       std::move(weights),
-                                                                                       outputCount,
-                                                                                       memRes);
-    case 48:
-        return instantiator.invoke<WeightedSumFactoryTemplate<48>::Inner, BasePointer>(std::move(inputOperationSetIndices),
-                                                                                       std::move(inputOperationIndices),
-                                                                                       std::move(weights),
-                                                                                       outputCount,
-                                                                                       memRes);
-    case 56:
-        return instantiator.invoke<WeightedSumFactoryTemplate<56>::Inner, BasePointer>(std::move(inputOperationSetIndices),
-                                                                                       std::move(inputOperationIndices),
-                                                                                       std::move(weights),
-                                                                                       outputCount,
-                                                                                       memRes);
-    }
-
-    return instantiator.invoke<WeightedSumFactoryTemplate<64>::Inner, BasePointer>(std::move(inputOperationSetIndices),
-                                                                                   std::move(inputOperationIndices),
-                                                                                   std::move(weights),
-                                                                                   outputCount,
-                                                                                   memRes);
-}
-
-static NeuralNetLayer createLayer(std::uint32_t inputCount,
-                                  std::uint32_t outputCount,
-                                  ConstArrayView<std::uint32_t> lods,
-                                  ConstArrayView<float> weights,
-                                  ConstArrayView<float> biases,
-                                  dna::ActivationFunction activationFunction,
-                                  ConstArrayView<float> activationFunctionParams,
-                                  const Configuration& config,
-                                  MemoryResource* memRes) {
+static NeuralNetLayer createLayerDescriptor(std::uint32_t inputCount,
+                                            std::uint32_t outputCount,
+                                            ConstArrayView<std::uint32_t> lods,
+                                            dna::ActivationFunction activationFunction,
+                                            ConstArrayView<float> activationFunctionParams,
+                                            MemoryResource* memRes) {
     NeuralNetLayer layer{memRes};
 
     layer.weights.original = {outputCount, inputCount};
@@ -277,8 +200,7 @@ static NeuralNetLayer createLayer(std::uint32_t inputCount,
     layer.weights.padded = {layer.weights.original.rows + padding, layer.weights.original.cols};
     layer.weights.rows.reserve(lods.size());
     for (std::size_t lod = {}; lod < lods.size(); ++lod) {
-        const auto rowCount = lods[lod];
-        layer.weights.rows.emplace_back(rowCount,
+        layer.weights.rows.emplace_back(lods[lod],
                                         layer.weights.padded.rows,
                                         static_cast<std::uint32_t>(trimd::F256::size()),
                                         static_cast<std::uint32_t>(trimd::F128::size()));
@@ -287,23 +209,16 @@ static NeuralNetLayer createLayer(std::uint32_t inputCount,
                                          layer.weights.padded.cols - (layer.weights.padded.cols % 4u),
                                          layer.weights.padded.cols - (layer.weights.padded.cols % 8u)};
 
-    layer.biases.original = {static_cast<std::uint32_t>(biases.size()), 1u};
-    layer.biases.padded = {layer.biases.original.rows + padding, layer.biases.original.cols};
-
-    RuntimeTemplateInstantiator instantiator{&config};
-    instantiator.invoke<MatrixOptimizer, void>(layer.weights, weights);
-    instantiator.invoke<MatrixOptimizer, void>(layer.biases, biases);
-
     layer.activationFunction = activationFunction;
     layer.activationFunctionParameters.assign(activationFunctionParams.begin(), activationFunctionParams.end());
     return layer;
 }
 
-static NeuralNet createNeuralNet(const dna::Reader* reader,
-                                 ConstArrayView<std::uint32_t> params,
-                                 const Configuration& config,
-                                 MemoryResource* memRes) {
-    NeuralNet neuralNet{memRes};
+template<typename T, typename TF256, typename TF128>
+static void createNeuralNet(NeuralNet& neuralNet,
+                            const dna::Reader* reader,
+                            ConstArrayView<std::uint32_t> params,
+                            MemoryResource* memRes) {
     const auto neuralNetIndex = static_cast<std::uint16_t>(params[0]);
     const auto layerCount = reader->getNeuralNetworkLayerCount(neuralNetIndex);
     const auto lodCount = reader->getLODCount();
@@ -331,9 +246,12 @@ static NeuralNet createNeuralNet(const dna::Reader* reader,
     }
 
     neuralNet.layers.reserve(layerCount);
+
+    // Build layer descriptors, assign flat-buffer offsets, compute total size.
+    std::size_t totalFlatSize = {};
     for (std::uint16_t layerIdx = {}; layerIdx < layerCount; ++layerIdx) {
-        const auto weights = reader->getNeuralNetworkLayerWeights(neuralNetIndex, layerIdx);
         const auto biases = reader->getNeuralNetworkLayerBiases(neuralNetIndex, layerIdx);
+        const auto weights = reader->getNeuralNetworkLayerWeights(neuralNetIndex, layerIdx);
         const auto activationFunction = reader->getNeuralNetworkLayerActivationFunction(neuralNetIndex, layerIdx);
         const auto activationFunctionParams = reader->getNeuralNetworkLayerActivationFunctionParameters(neuralNetIndex, layerIdx);
         const auto outputCount = static_cast<std::uint16_t>(biases.size());
@@ -346,77 +264,198 @@ static NeuralNet createNeuralNet(const dna::Reader* reader,
                 rowCount = outputCount;
             }
         }
-        const auto layer = createLayer(inputCount,
-                                       outputCount,
-                                       lods,
-                                       weights,
-                                       biases,
-                                       activationFunction,
-                                       activationFunctionParams,
-                                       config,
-                                       memRes);
+        auto layer = createLayerDescriptor(inputCount, outputCount, lods, activationFunction, activationFunctionParams, memRes);
+        layer.weightOffset = totalFlatSize;
+        totalFlatSize += layer.weights.padded.size();
+        layer.biasOffset = totalFlatSize;
+        totalFlatSize += layer.weights.padded.rows;  // bias count = padded output count (same padding as weight rows)
         neuralNet.layers.push_back(std::move(layer));
     }
-    return neuralNet;
+
+    // Allocate the flat buffer once - all layers share this single allocation.
+    neuralNet.flatData.resize<T>(totalFlatSize);
+    T* flat = neuralNet.flatData.template data<T>();
+
+    // Write optimized weight/bias data directly into the flat buffer.
+    for (std::uint16_t layerIdx = {}; layerIdx < layerCount; ++layerIdx) {
+        const auto& layer = neuralNet.layers[layerIdx];
+        const auto weights = reader->getNeuralNetworkLayerWeights(neuralNetIndex, layerIdx);
+        const auto biases = reader->getNeuralNetworkLayerBiases(neuralNetIndex, layerIdx);
+        bpcm::Optimizer<TF128, TF256::size(), TF128::size(), 1u>::optimize(flat + layer.weightOffset,
+                                                                           weights.data(),
+                                                                           layer.weights.original);
+        bpcm::Optimizer<TF128, TF256::size(), TF128::size(), 1u>::optimize(flat + layer.biasOffset,
+                                                                           biases.data(),
+                                                                           Extent{layer.weights.original.rows, 1u});
+    }
 }
 
-static Operation::Pointer createMLPOperation(const dna::Reader* reader,
-                                             std::uint16_t mlTypeIndex,
-                                             std::uint16_t mlOperationSetIndex,
-                                             std::uint16_t mlOperationIndex,
-                                             Vector<Matrix<std::uint16_t>>& bufferSizes,
-                                             Vector<Matrix<std::uint16_t>>& outputCounts,
-                                             const Configuration& config,
-                                             MemoryResource* memRes) {
-    Vector<std::uint16_t> inputOperationSetIndices{memRes};
-    Vector<std::uint16_t> inputOperationIndices{memRes};
-    Vector<std::uint16_t> inputOperationOutputCounts{memRes};
-    const auto dependencyOperationSetIndices =
-        reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
-    const auto dependencyOperationIndices =
-        reader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
-    inputOperationSetIndices.assign(dependencyOperationSetIndices.begin(), dependencyOperationSetIndices.end());
-    inputOperationIndices.assign(dependencyOperationIndices.begin(), dependencyOperationIndices.end());
-    auto inputControlIndices = getOperationInputIndices(reader, mlTypeIndex, mlOperationSetIndex, mlOperationIndex, memRes);
-    auto outputControlIndices = getOperationOutputIndices(reader, mlTypeIndex, mlOperationSetIndex, mlOperationIndex, memRes);
-    const auto params = reader->getMLOperationParameters(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
-    const auto neuralNetIndex = static_cast<std::uint16_t>(params[0]);
-    const auto layerCount = reader->getNeuralNetworkLayerCount(neuralNetIndex);
-    if (layerCount == 0u) {
-        return nullptr;
-    }
-    auto neuralNet = createNeuralNet(reader, params, config, memRes);
+template<typename T, typename TF256, typename TF128>
+struct MLPOperationSetBuilder {
+    OperationSetData operator()(const dna::Reader* reader,
+                                std::uint16_t mlTypeIndex,
+                                std::uint16_t mlOperationSetIndex,
+                                Vector<Matrix<std::uint16_t>>& bufferSizes,
+                                Vector<Matrix<std::uint16_t>>& outputCounts,
+                                MemoryResource* memRes) {
+        OperationSetData data{memRes};
+        data.type = OperationSetType::MLP;
 
-    auto getBufferSize = [&neuralNet]() {
-        std::uint32_t maxOutputCount = neuralNet.layers.empty() ? 0u : neuralNet.layers.front().weights.padded.cols;
-        for (const auto& layer : neuralNet.layers) {
-            maxOutputCount = std::max(maxOutputCount, layer.weights.padded.rows);
+        const auto mlOperationCount = reader->getMLOperationCount(mlTypeIndex, mlOperationSetIndex);
+        for (std::uint16_t opIdx = {}; opIdx < mlOperationCount; ++opIdx) {
+            const auto operationType = reader->getMLOperationType(mlTypeIndex, mlOperationSetIndex, opIdx);
+            if (operationType != dna::MachineLearnedBehaviorOperationType::MLP) {
+                // Placeholder: keep bufferSizes/outputCounts at 0 for non-MLP ops.
+                continue;
+            }
+
+            const auto params = reader->getMLOperationParameters(mlTypeIndex, mlOperationSetIndex, opIdx);
+            const auto neuralNetIndex = static_cast<std::uint16_t>(params[0]);
+            const auto layerCount = reader->getNeuralNetworkLayerCount(neuralNetIndex);
+            if (layerCount == 0u) {
+                continue;
+            }
+
+            MLPOperationData entry{memRes};
+
+            // Cross-set dependencies are stored as packed (opSetIdx, opIdx) dependency pairs.
+            const auto depSetIndices =
+                reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, opIdx);
+            const auto depOpIndices = reader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, opIdx);
+            entry.inputDeps.resize(depSetIndices.size());
+            for (std::size_t di = {}; di < depSetIndices.size(); ++di) {
+                entry.inputDeps[di] = {depSetIndices[di], depOpIndices[di]};
+            }
+
+            entry.inputControlIndices = getOperationInputIndices(reader, mlTypeIndex, mlOperationSetIndex, opIdx, memRes);
+            entry.outputControlIndices = getOperationOutputIndices(reader, mlTypeIndex, mlOperationSetIndex, opIdx, memRes);
+
+            createNeuralNet<T, TF256, TF128>(entry.neuralNet, reader, params, memRes);
+
+            const auto outputCount = static_cast<std::uint16_t>(entry.neuralNet.layers.back().weights.original.rows);
+
+            // Precompute per-LOD output count from last layer's row sizes (avoids chasing 4-pointer deep structure in the hot
+            // loop).
+            const auto& lastRows = entry.neuralNet.layers.back().weights.rows;
+            entry.outputCountsPerLOD.resize(lastRows.size());
+            if (entry.outputControlIndices.empty()) {
+                // Only allow operations in the final operation set to specify the output count per LOD. Not doing this would
+                // require handling on the inputs as well, e.g. limiting the output count of intermediate MLP would require input
+                // count of weighted sum to be limited as well.
+                std::fill(entry.outputCountsPerLOD.begin(), entry.outputCountsPerLOD.end(), outputCount);
+            } else {
+                for (std::size_t li = {}; li < lastRows.size(); ++li) {
+                    entry.outputCountsPerLOD[li] = static_cast<std::uint16_t>(lastRows[li].size);
+                }
+            }
+
+            // Buffer size = 2 x workBufferHalfSize (ping-pong for layer evaluation)
+            std::uint32_t maxSize = entry.neuralNet.layers.empty() ? 0u : entry.neuralNet.layers.front().weights.padded.cols;
+            for (const auto& layer : entry.neuralNet.layers) {
+                maxSize = std::max(maxSize, layer.weights.padded.rows);
+            }
+            bufferSizes[mlTypeIndex][mlOperationSetIndex][opIdx] = static_cast<std::uint16_t>(maxSize * 2u);
+            outputCounts[mlTypeIndex][mlOperationSetIndex][opIdx] = outputCount;
+
+            // Per-dependency output counts (used for gather-from-buffer inputs)
+            entry.outputCounts.resize(entry.inputDeps.size());
+            for (std::size_t di = {}; di < entry.inputDeps.size(); ++di) {
+                entry.outputCounts[di] = outputCounts[mlTypeIndex][entry.inputDeps[di].opSetIdx][entry.inputDeps[di].opIdx];
+            }
+
+            entry.defaultValues = getDefaultValues(reader, entry.outputControlIndices, outputCount, memRes);
+
+            data.mlpOps.push_back(std::move(entry));
         }
-        return static_cast<std::uint16_t>(maxOutputCount * 2);
-    };
-    const auto outputCount = static_cast<std::uint16_t>(neuralNet.layers.back().weights.original.rows);
-    bufferSizes[mlTypeIndex][mlOperationSetIndex][mlOperationIndex] = getBufferSize();
-    outputCounts[mlTypeIndex][mlOperationSetIndex][mlOperationIndex] = outputCount;
-    auto defaultValues = getDefaultValues(reader, outputControlIndices, outputCount, memRes);
-    assert(inputOperationSetIndices.size() == inputOperationIndices.size());
-    inputOperationOutputCounts.resize(inputOperationIndices.size());
-    for (std::size_t i = {}; i < inputOperationIndices.size(); ++i) {
-        const auto depOperationSetIndex = dependencyOperationSetIndices[i];
-        const auto depOperationIndex = dependencyOperationIndices[i];
-        inputOperationOutputCounts[i] = outputCounts[mlTypeIndex][depOperationSetIndex][depOperationIndex];
-    }
 
-    using BasePointer = UniqueInstance<Operation>::PointerType;
-    RuntimeTemplateInstantiator instantiator{&config};
-    return instantiator.invoke<MLPFactoryTemplate, BasePointer>(std::move(neuralNet),
-                                                                std::move(inputOperationSetIndices),
-                                                                std::move(inputOperationIndices),
-                                                                std::move(inputControlIndices),
-                                                                std::move(outputControlIndices),
-                                                                std::move(inputOperationOutputCounts),
-                                                                std::move(defaultValues),
-                                                                memRes);
-}
+        if (data.mlpOps.empty()) {
+            return data;  // empty sentinel - checked by OperationSetData::empty()
+        }
+
+        static constexpr std::uint32_t kNoMask = static_cast<std::uint32_t>(-1);
+        for (const auto& op : data.mlpOps) {
+            if (op.neuralNet.maskIndex != kNoMask) {
+                data.hasMasks = true;
+                break;
+            }
+        }
+
+        return data;
+    }
+};
+
+struct WeightedSumOperationSetBuilder {
+    OperationSetData operator()(const dna::Reader* reader,
+                                std::uint16_t mlTypeIndex,
+                                std::uint16_t mlOperationSetIndex,
+                                Vector<Matrix<std::uint16_t>>& bufferSizes,
+                                Vector<Matrix<std::uint16_t>>& outputCounts,
+                                MemoryResource* memRes) {
+        OperationSetData data{memRes};
+        std::uint16_t maxOutputCount = {};
+
+        const auto mlOperationCount = reader->getMLOperationCount(mlTypeIndex, mlOperationSetIndex);
+        data.wsOps.reserve(mlOperationCount);
+        for (std::uint16_t opIdx = {}; opIdx < mlOperationCount; ++opIdx) {
+            const auto params = reader->getMLOperationParameters(mlTypeIndex, mlOperationSetIndex, opIdx);
+            const auto outputCount = static_cast<std::uint16_t>(params[0]);
+            const auto weightParams = params.subview(1ul, params.size() - 1ul);
+            const auto dependencyCount = weightParams.size();
+
+            WeightedSumOperationData entry{memRes};
+            entry.outputCount = outputCount;
+            entry.weights.resize(dependencyCount, 0.0f);
+            std::memcpy(entry.weights.data(), weightParams.data(), dependencyCount * sizeof(std::uint32_t));
+
+            const auto depSetIndices =
+                reader->getMLOperationDependencyOperationSetIndices(mlTypeIndex, mlOperationSetIndex, opIdx);
+            const auto depOpIndices = reader->getMLOperationDependencyOperationIndices(mlTypeIndex, mlOperationSetIndex, opIdx);
+            entry.inputDeps.resize(depSetIndices.size());
+            for (std::size_t di = {}; di < depSetIndices.size(); ++di) {
+                entry.inputDeps[di] = {depSetIndices[di], depOpIndices[di]};
+            }
+
+            bufferSizes[mlTypeIndex][mlOperationSetIndex][opIdx] = outputCount;
+            outputCounts[mlTypeIndex][mlOperationSetIndex][opIdx] = outputCount;
+            maxOutputCount = std::max(maxOutputCount, outputCount);
+
+            data.wsOps.push_back(std::move(entry));
+        }
+
+        // Select BlockSize = floor(maxOutputCount / F256::size()) * F256::size(), capped at 64.
+        // Encode into type field so OperationSetFactory selects the right WeightedSumOperationSet<BlockSize>.
+        const auto blockSize =
+            std::min<std::size_t>(64ul, static_cast<std::size_t>(maxOutputCount) / trimd::F256::size() * trimd::F256::size());
+        switch (blockSize) {
+        case 8:
+            data.type = OperationSetType::WeightedSum8;
+            break;
+        case 16:
+            data.type = OperationSetType::WeightedSum16;
+            break;
+        case 24:
+            data.type = OperationSetType::WeightedSum24;
+            break;
+        case 32:
+            data.type = OperationSetType::WeightedSum32;
+            break;
+        case 40:
+            data.type = OperationSetType::WeightedSum40;
+            break;
+        case 48:
+            data.type = OperationSetType::WeightedSum48;
+            break;
+        case 56:
+            data.type = OperationSetType::WeightedSum56;
+            break;
+        default:
+            data.type = OperationSetType::WeightedSum64;
+            break;
+        }
+
+        return data;
+    }
+};
 
 MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& config,
                                                          RigMetadata* meta,
@@ -424,7 +463,7 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
                                                          MemoryResource* memRes) {
     RL_UNUSED(meta);
     Matrix<LODSpec<std::uint16_t>> lods{memRes};
-    Vector<Matrix<Operation::Pointer>> mlOperations{memRes};
+    Matrix<OperationSet::Pointer> mlOperations{memRes};
     Vector<Matrix<std::uint16_t>> bufferSizes{memRes};
     Vector<Matrix<std::uint16_t>> outputCounts{memRes};
     auto instanceFactory =
@@ -444,98 +483,97 @@ MachineLearnedBehaviorEvaluator::Pointer Factory::create(const Configuration& co
     bufferSizes.resize(mlTypeCount);
     outputCounts.resize(mlTypeCount);
 
+    RuntimeTemplateInstantiator instantiator{&config};
+    using BasePointer = UniqueInstance<OperationSet>::PointerType;
+
     for (std::uint16_t mlTypeIndex = {}; mlTypeIndex < mlTypeCount; ++mlTypeIndex) {
         lods[mlTypeIndex] = populateMLLODs(reader, mlTypeIndex, memRes);
         const auto mlOperationSetCount = reader->getMLOperationSetCount(mlTypeIndex);
 
-        mlOperations[mlTypeIndex].resize(mlOperationSetCount);
         bufferSizes[mlTypeIndex].resize(mlOperationSetCount);
         outputCounts[mlTypeIndex].resize(mlOperationSetCount);
 
+        // Build OperationSetData for each set (one per mlOperationSetIndex, empty if skipped).
+        Vector<OperationSetData> mlTypeOpSets{memRes};
+        mlTypeOpSets.reserve(mlOperationSetCount);
+
         for (std::uint16_t mlOperationSetIndex = {}; mlOperationSetIndex < mlOperationSetCount; ++mlOperationSetIndex) {
             const auto mlOperationCount = lods[mlTypeIndex][mlOperationSetIndex].count;
-            mlOperations[mlTypeIndex][mlOperationSetIndex].reserve(mlOperationCount);
             bufferSizes[mlTypeIndex][mlOperationSetIndex].resize(mlOperationCount);
             outputCounts[mlTypeIndex][mlOperationSetIndex].resize(mlOperationCount);
 
-            for (std::uint16_t mlOperationIndex = {}; mlOperationIndex < mlOperationCount; ++mlOperationIndex) {
+            if (mlOperationCount == 0u) {
+                mlTypeOpSets.push_back(OperationSetData{memRes});
+                continue;
+            }
 
-                Operation::Pointer operation = nullptr;
-                const auto operationType = reader->getMLOperationType(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
-
-                if (operationType == dna::MachineLearnedBehaviorOperationType::MLP) {
-                    operation = createMLPOperation(reader,
-                                                   mlTypeIndex,
-                                                   mlOperationSetIndex,
-                                                   mlOperationIndex,
-                                                   bufferSizes,
-                                                   outputCounts,
-                                                   config,
-                                                   memRes);
-                } else if (operationType == dna::MachineLearnedBehaviorOperationType::WeightedSum) {
-                    operation = createWeightedSumOperation(reader,
-                                                           mlTypeIndex,
-                                                           mlOperationSetIndex,
-                                                           mlOperationIndex,
-                                                           bufferSizes,
-                                                           outputCounts,
-                                                           config,
-                                                           memRes);
+            // Determine set type from the first non-Gather/Scatter operation.
+            dna::MachineLearnedBehaviorOperationType firstOpType = {};
+            bool found = false;
+            for (std::uint16_t opIdx = {}; opIdx < mlOperationCount && !found; ++opIdx) {
+                const auto mlOpType = reader->getMLOperationType(mlTypeIndex, mlOperationSetIndex, opIdx);
+                if (mlOpType == dna::MachineLearnedBehaviorOperationType::MLP ||
+                    mlOpType == dna::MachineLearnedBehaviorOperationType::WeightedSum) {
+                    firstOpType = mlOpType;
+                    found = true;
                 }
+            }
+            if (!found) {
+                mlTypeOpSets.push_back(OperationSetData{memRes});
+                continue;
+            }
 
-                if (operation != nullptr) {
-                    mlOperations[mlTypeIndex][mlOperationSetIndex].push_back(std::move(operation));
-                }
+            if (firstOpType == dna::MachineLearnedBehaviorOperationType::MLP) {
+                mlTypeOpSets.push_back(instantiator.invoke<MLPOperationSetBuilder, OperationSetData>(reader,
+                                                                                                     mlTypeIndex,
+                                                                                                     mlOperationSetIndex,
+                                                                                                     bufferSizes,
+                                                                                                     outputCounts,
+                                                                                                     memRes));
+            } else {
+                mlTypeOpSets.push_back(WeightedSumOperationSetBuilder()(reader,
+                                                                        mlTypeIndex,
+                                                                        mlOperationSetIndex,
+                                                                        bufferSizes,
+                                                                        outputCounts,
+                                                                        memRes));
             }
         }
 
+        // Remove empty sets and remap cross-set dependency indices.
         Vector<std::uint16_t> deletedOperationSets{memRes};
         if (mlOperationSetCount > 0u) {
-            for (std::uint16_t mlOperationSetIndex = static_cast<std::uint16_t>(mlOperationSetCount - 1);  // -V621
-                 mlOperationSetIndex != static_cast<std::uint16_t>(-1);
-                 --mlOperationSetIndex) {
-                if (mlOperations[mlTypeIndex][mlOperationSetIndex].empty()) {
-                    mlOperations[mlTypeIndex].erase(extd::advanced(mlOperations[mlTypeIndex].begin(), mlOperationSetIndex));
-                    bufferSizes[mlTypeIndex].erase(extd::advanced(bufferSizes[mlTypeIndex].begin(), mlOperationSetIndex));
-                    outputCounts[mlTypeIndex].erase(extd::advanced(outputCounts[mlTypeIndex].begin(), mlOperationSetIndex));
-                    lods[mlTypeIndex].erase(extd::advanced(lods[mlTypeIndex].begin(), mlOperationSetIndex));
-                    deletedOperationSets.push_back(mlOperationSetIndex);
+            for (std::uint16_t opSetIdx = static_cast<std::uint16_t>(mlOperationSetCount - 1);
+                 opSetIdx != static_cast<std::uint16_t>(-1);
+                 --opSetIdx) {
+                if (mlTypeOpSets[opSetIdx].empty()) {
+                    mlTypeOpSets.erase(extd::advanced(mlTypeOpSets.begin(), opSetIdx));
+                    bufferSizes[mlTypeIndex].erase(extd::advanced(bufferSizes[mlTypeIndex].begin(), opSetIdx));
+                    outputCounts[mlTypeIndex].erase(extd::advanced(outputCounts[mlTypeIndex].begin(), opSetIdx));
+                    lods[mlTypeIndex].erase(extd::advanced(lods[mlTypeIndex].begin(), opSetIdx));
+                    deletedOperationSets.push_back(opSetIdx);
                 }
             }
         }
 
-        auto remapIndices = [&deletedOperationSets](Vector<std::uint16_t>& operationSetIndices,
-                                                    Vector<std::uint16_t>& operationIndices) {
-            for (std::size_t i = operationSetIndices.size() - 1; i != static_cast<std::size_t>(-1); --i) {
-                if (std::find(deletedOperationSets.begin(), deletedOperationSets.end(), operationSetIndices[i]) !=
-                    deletedOperationSets.end()) {
-                    operationSetIndices.erase(extd::advanced(operationSetIndices.begin(), i));
-                    operationIndices.erase(extd::advanced(operationIndices.begin(), i));
+        if (!deletedOperationSets.empty()) {
+            for (auto& data : mlTypeOpSets) {
+                if (data.type == OperationSetType::MLP) {
+                    for (auto& op : data.mlpOps) {
+                        remapSetIndices(op.inputDeps, deletedOperationSets);
+                    }
                 } else {
-#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ < 7)
-    #pragma GCC diagnostic push
-    #pragma GCC diagnostic ignored "-Wattributes"
-#endif
-                    const auto delta = std::count_if(deletedOperationSets.begin(),
-                                                     deletedOperationSets.end(),
-                                                     [&](std::uint16_t deleted) { return deleted < operationSetIndices[i]; });
-#if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ < 7)
-    #pragma GCC diagnostic pop
-#endif
-                    operationSetIndices[i] = static_cast<std::uint16_t>(operationSetIndices[i] - delta);
+                    for (auto& op : data.wsOps) {
+                        remapSetIndices(op.inputDeps, deletedOperationSets);
+                    }
                 }
             }
-        };
+        }
 
-        for (std::uint16_t mlOperationSetIndex = {};
-             mlOperationSetIndex < static_cast<std::uint16_t>(mlOperations[mlTypeIndex].size());
-             ++mlOperationSetIndex) {
-            const auto mlOperationCount = lods[mlTypeIndex][mlOperationSetIndex].count;
-            for (std::uint16_t mlOperationIndex = {}; mlOperationIndex < mlOperationCount; ++mlOperationIndex) {
-                auto& operation = mlOperations[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
-                auto base = static_cast<BaseOperation*>(operation.get());
-                remapIndices(base->inputOperationSetIndices, base->inputOperationIndices);
-            }
+        // Construct OperationSet instances from built data.
+        mlOperations[mlTypeIndex].reserve(mlTypeOpSets.size());
+        for (auto& data : mlTypeOpSets) {
+            mlOperations[mlTypeIndex].push_back(instantiator.invoke<OperationSetFactory, BasePointer>(std::move(data), memRes));
         }
     }
 

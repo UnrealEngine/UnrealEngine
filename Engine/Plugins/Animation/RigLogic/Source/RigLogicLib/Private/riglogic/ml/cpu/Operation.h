@@ -3,15 +3,26 @@
 #pragma once
 
 #include "riglogic/TypeDefs.h"
-#include "riglogic/controls/ControlsInputInstance.h"
-#include "riglogic/ml/cpu/CPUMachineLearnedBehaviorOutputInstance.h"
 #include "riglogic/ml/cpu/NeuralNet.h"
+#include "riglogic/ml/cpu/layers/LayerEvaluator.h"
 #include "riglogic/ml/cpu/layers/LeakyReLULayerEvaluator.h"
 #include "riglogic/ml/cpu/layers/LinearLayerEvaluator.h"
 #include "riglogic/ml/cpu/layers/ReLULayerEvaluator.h"
 #include "riglogic/ml/cpu/layers/SigmoidLayerEvaluator.h"
 #include "riglogic/ml/cpu/layers/TanHLayerEvaluator.h"
 #include "riglogic/utils/Extd.h"
+#include "riglogic/utils/Macros.h"
+
+#ifdef _MSC_VER
+    #pragma warning(push)
+    #pragma warning(disable : 4365 4987)
+#endif
+#include <algorithm>
+#include <cassert>
+#include <cstring>
+#ifdef _MSC_VER
+    #pragma warning(pop)
+#endif
 
 namespace rl4 {
 
@@ -19,240 +30,333 @@ namespace ml {
 
 namespace cpu {
 
-enum class OperationType : std::uint16_t {
-    MLP,
-    WeightedSum8 = 8,
-    WeightedSum16 = 16,
-    WeightedSum24 = 24,
-    WeightedSum32 = 32,
-    WeightedSum40 = 40,
-    WeightedSum48 = 48,
-    WeightedSum56 = 56,
-    WeightedSum64 = 64
+enum class OperationSetType : std::uint16_t {
+    MLP = 0,
+    WeightedSum8 = 1,
+    WeightedSum16 = 2,
+    WeightedSum24 = 3,
+    WeightedSum32 = 4,
+    WeightedSum40 = 5,
+    WeightedSum48 = 6,
+    WeightedSum56 = 7,
+    WeightedSum64 = 8,
+    WeightedSum = WeightedSum64  // default alias: largest block size
 };
 
 template<typename Archive>
-void load(Archive& archive, OperationType& value) {
+void load(Archive& archive, OperationSetType& value) {
     std::uint16_t tmp = {};
     archive(tmp);
-    value = static_cast<OperationType>(tmp);
+    value = static_cast<OperationSetType>(tmp);
 }
 
 template<typename Archive>
-void save(Archive& archive, OperationType& value) {
+void save(Archive& archive, OperationSetType& value) {
     archive(static_cast<std::uint16_t>(value));
 }
 
-struct Operation {
-    using Pointer = UniqueInstance<Operation>::PointerType;
+struct OperationSet {
+    using Pointer = UniqueInstance<OperationSet>::PointerType;
 
-    virtual ~Operation();
+    virtual ~OperationSet();
 
-    virtual void execute(std::uint16_t mlTypeIndex,
-                         std::uint16_t mlOperationSetIndex,
-                         std::uint16_t mlOperationIndex,
+    virtual void execute(ConstArrayView<std::uint16_t> activeOpIndices,
                          std::uint16_t lod,
-                         ControlsInputInstance* inputs,
-                         OutputInstance* intermediateOutputs) const = 0;
-    virtual OperationType getOperationType() const = 0;
+                         ConstArrayView<float> masks,
+                         ArrayView<float> inputBuffer,
+                         std::size_t opSetWorkBufferOffset,
+                         ConstArrayView<float*> workBufferPtrs,
+                         ConstArrayView<std::uint16_t> workBufferHalfSizes,
+                         ConstArrayView<std::uint16_t> workBufferOffsetsPerOperationSet) const = 0;
+
+    virtual OperationSetType getType() const = 0;
+
     virtual void load(terse::BinaryInputArchive<BoundedIOStream>& archive) = 0;
     virtual void save(terse::BinaryOutputArchive<BoundedIOStream>& archive) = 0;
 };
 
-struct BaseOperation : Operation {
-    Vector<std::uint16_t> inputOperationSetIndices;
-    Vector<std::uint16_t> inputOperationIndices;
+struct Dependency {
+    std::uint16_t opSetIdx;
+    std::uint16_t opIdx;
 
-    explicit BaseOperation(MemoryResource* memRes) :
-        inputOperationSetIndices{memRes},
-        inputOperationIndices{memRes} {
+    template<class Archive>
+    void serialize(Archive& archive) {
+        archive(opSetIdx, opIdx);
     }
-
-    explicit BaseOperation(Vector<std::uint16_t>&& inputOperationSetIndices_, Vector<std::uint16_t>&& inputOperationIndices_) :
-        inputOperationSetIndices{std::move(inputOperationSetIndices_)},
-        inputOperationIndices{std::move(inputOperationIndices_)} {
-    }
-
-    ~BaseOperation() override;
 };
 
-template<typename T, typename TF256, typename TF128>
-struct MLPOperation : BaseOperation {
+struct MLPOperationData {
     NeuralNet neuralNet;
-    Vector<typename LayerEvaluator<T>::Pointer> layerEvaluators;
+    Vector<Dependency> inputDeps;  // cross-operation-set (opSetIdx, opIdx) pairs; empty if inputs come from controls
     Vector<std::uint16_t> inputControlIndices;
     Vector<std::uint16_t> outputControlIndices;
-    Vector<std::uint16_t> outputCounts;
+    Vector<std::uint16_t> outputCounts;        // per-dep output count for the gather phase
+    Vector<std::uint16_t> outputCountsPerLOD;  // precomputed from layers.back().weights.rows[lod].size
     Vector<float> defaultValues;
 
-    explicit MLPOperation(MemoryResource* memRes) :
-        BaseOperation{memRes},
+    explicit MLPOperationData(MemoryResource* memRes) :
         neuralNet{memRes},
-        layerEvaluators{memRes},
+        inputDeps{memRes},
         inputControlIndices{memRes},
         outputControlIndices{memRes},
         outputCounts{memRes},
+        outputCountsPerLOD{memRes},
         defaultValues{memRes} {
     }
+};
 
-    explicit MLPOperation(NeuralNet&& neuralNet_,
-                          Vector<std::uint16_t>&& inputOperationSetIndices_,
-                          Vector<std::uint16_t>&& inputOperationIndices_,
-                          Vector<std::uint16_t>&& inputControlIndices_,
-                          Vector<std::uint16_t>&& outputControlIndices_,
-                          Vector<std::uint16_t>&& outputCounts_,
-                          Vector<float>&& defaultValues_,
-                          MemoryResource* memRes) :
-        BaseOperation{std::move(inputOperationSetIndices_), std::move(inputOperationIndices_)},
-        neuralNet{std::move(neuralNet_)},
-        layerEvaluators{memRes},
-        inputControlIndices{std::move(inputControlIndices_)},
-        outputControlIndices{std::move(outputControlIndices_)},
-        outputCounts{std::move(outputCounts_)},
-        defaultValues{std::move(defaultValues_)} {
+struct WeightedSumOperationData {
+    Vector<Dependency> inputDeps;  // cross-operation-set (opSetIdx, opIdx) pairs
+    Vector<float> weights;
+    std::uint16_t outputCount;
 
-        createLayerEvaluators();
+    explicit WeightedSumOperationData(MemoryResource* memRes) :
+        inputDeps{memRes},
+        weights{memRes},
+        outputCount{} {
+    }
+};
+
+struct OperationSetData {
+    OperationSetType type;
+    Vector<WeightedSumOperationData> wsOps;
+    Vector<MLPOperationData> mlpOps;
+    bool hasMasks;
+
+    explicit OperationSetData(MemoryResource* memRes) :
+        type{},
+        wsOps{memRes},
+        mlpOps{memRes},
+        hasMasks{false} {
     }
 
-    void execute(std::uint16_t mlTypeIndex,
-                 std::uint16_t mlOperationSetIndex,
-                 std::uint16_t mlOperationIndex,
-                 std::uint16_t lod,
-                 ControlsInputInstance* inputs,
-                 OutputInstance* intermediateOutputs) const override {
-        RL_UNUSED(inputs);
-        assert(!neuralNet.layers.empty());
-        auto buffer = intermediateOutputs->getOutputBuffer(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
-        const auto masks = intermediateOutputs->getMaskBuffer();
-        // getBufferSize for MLP operations finds the largest number of elements that will ever be needed by scanning all
-        // layers of the neural network and also taking into account the number of initial inputs to the neural network.
-        // This number is then multiplied by 2 (doubling the buffer size requirement), making sure that it is always
-        // safe to take half of the current buffer size, where the first half will be given as input buffer, the second
-        // half as output buffer to the inference operation.
-        const auto halfSize = buffer.size() / 2ul;
-        auto layerBuffer1 = buffer.subview(0ul, halfSize);
-        auto layerBuffer2 = buffer.subview(halfSize, halfSize);
-        const float weight = neuralNet.maskIndex != static_cast<std::uint32_t>(-1) ? masks[neuralNet.maskIndex] : 1.0f;
+    bool empty() const {
+        return mlpOps.empty() && wsOps.empty();
+    }
+};
 
-        if (weight == 0.0f) {
-            if (outputControlIndices.empty()) {
-                extd::copy(ConstArrayView<float>(defaultValues), buffer);
-            } else {
-                auto outputBuffer = inputs->getInputBuffer();
-                const auto controlCount = neuralNet.layers.back().weights.rows[lod].size;
-                for (std::size_t i = {}; i < controlCount; ++i) {
-                    outputBuffer[outputControlIndices[i]] = defaultValues[i];
+template<typename T, typename TF256, typename TF128>
+struct MLPOperationSet : OperationSet {
+    Vector<MLPOperationData> ops;
+    Vector<const T*> cachedLayerDataPtrs;
+    bool hasMasks;
+
+    explicit MLPOperationSet(MemoryResource* memRes) :
+        ops{memRes},
+        cachedLayerDataPtrs{memRes},
+        hasMasks{false} {
+    }
+
+    explicit MLPOperationSet(Vector<MLPOperationData>&& ops_, bool hasMasks_, MemoryResource* memRes) :
+        ops{std::move(ops_)},
+        cachedLayerDataPtrs{memRes},
+        hasMasks{hasMasks_} {
+        cachedLayerDataPtrs.reserve(ops.size());
+        for (const auto& op : ops) {
+            cachedLayerDataPtrs.push_back(op.neuralNet.flatData.template data<T>());
+        }
+    }
+
+    void execute(ConstArrayView<std::uint16_t> activeOpIndices,
+                 std::uint16_t lod,
+                 ConstArrayView<float> masks,
+                 ArrayView<float> inputBuffer,
+                 std::size_t opSetWorkBufferOffset,
+                 ConstArrayView<float*> workBufferPtrs,
+                 ConstArrayView<std::uint16_t> workBufferHalfSizes,
+                 ConstArrayView<std::uint16_t> workBufferOffsetsPerOperationSet) const override {
+
+        // workBufferPtrs[opSetWorkBufferOffset + opIdx] gives the ping-pong work buffer for op opIdx in this op-set.
+        // workBufferHalfSizes[opSetWorkBufferOffset + opIdx] = bufferSize/2; the buffer splits into buf1=[ptr,half) and
+        // buf2=[ptr+half,2*half) for ping-pong evaluation across layers - swap after each layer; result = buf1.data() after the
+        // loop. Cross-set deps resolve via workBufferPtrs[workBufferOffsetsPerOperationSet[dep.opSetIdx] + dep.opIdx].
+        float* pInput = inputBuffer.data();
+        for (std::size_t k = {}; k < activeOpIndices.size(); ++k) {
+            const auto opIdx = activeOpIndices[k];
+            const auto& op = ops[opIdx];
+
+            // Prefetch next op's weight blob before mask+gather so the full iteration hides the miss.
+            if (k + 1u < activeOpIndices.size()) {
+                TF256::prefetchT0(cachedLayerDataPtrs[activeOpIndices[k + 1u]]);
+            }
+
+            float* pBuf = workBufferPtrs[opSetWorkBufferOffset + opIdx];
+
+            if (hasMasks) {
+                static constexpr std::uint32_t kNoMask = static_cast<std::uint32_t>(-1);
+                const float weight = (op.neuralNet.maskIndex != kNoMask) ? masks[op.neuralNet.maskIndex] : 1.0f;
+                if (weight == 0.0f) {
+                    if (op.outputControlIndices.empty()) {
+                        std::memcpy(pBuf, op.defaultValues.data(), op.defaultValues.size() * sizeof(float));
+                    } else {
+                        const auto* outIndices = op.outputControlIndices.data();
+                        const auto limit = std::min(op.defaultValues.size(), op.outputControlIndices.size());
+                        for (std::size_t i = {}; i < limit; ++i) {
+                            pInput[outIndices[i]] = op.defaultValues[i];
+                        }
+                    }
+                    continue;
                 }
             }
-            return;
-        }
 
-        if (inputControlIndices.empty()) {
-            assert(inputOperationSetIndices.size() == inputOperationIndices.size());
-            for (std::size_t i = {}, offset = {}; i < inputOperationSetIndices.size(); ++i) {
-                const auto depOpSetIndex = inputOperationSetIndices[i];
-                const auto depOpIndex = inputOperationIndices[i];
-                const auto depOutputCount = outputCounts[i];
-                const auto depBuffer = intermediateOutputs->getOutputBuffer(mlTypeIndex, depOpSetIndex, depOpIndex);
-                extd::copy(depBuffer.first(depOutputCount), buffer.subview(offset, depOutputCount));
-                offset += depOutputCount;
+            // gather
+            if (!op.inputControlIndices.empty()) {
+                const auto count = op.inputControlIndices.size();
+                const auto* inIndices = op.inputControlIndices.data();
+                for (std::size_t i = {}; i < count; ++i) {
+                    pBuf[i] = pInput[inIndices[i]];
+                }
+            } else {
+                // Populate MLP (neural net) inputs from the outputs of all nodes that are dependencies of the MLP
+                for (std::size_t i = {}, offset = {}; i < op.inputDeps.size(); ++i) {
+                    const auto dep = op.inputDeps[i];
+                    const float* depData =
+                        workBufferPtrs[static_cast<std::size_t>(workBufferOffsetsPerOperationSet[dep.opSetIdx]) + dep.opIdx];
+                    const auto count = op.outputCounts[i];
+                    std::memcpy(pBuf + offset, depData, count * sizeof(float));
+                    offset += count;
+                }
             }
-        } else {
-            const auto inputBuffer = inputs->getInputBuffer();
-            for (std::size_t i = {}; i < inputControlIndices.size(); ++i) {
-                buffer[i] = inputBuffer[inputControlIndices[i]];
-            }
-        }
 
-        for (std::size_t layerIndex = {}; layerIndex < neuralNet.layers.size(); ++layerIndex) {
-            layerEvaluators[layerIndex]->calculate(neuralNet.layers[layerIndex], layerBuffer1, layerBuffer2, lod);
-            std::swap(layerBuffer1, layerBuffer2);
-        }
-
-        // The result of the neural network (depending on whether the number of layers is an even or odd number),
-        // will either be in the first half or the second half of the buffer.
-        // If it is in the first half, the following copy should be a noop, while if it is in the second half,
-        // the results should be copied onto the first half region.
-        if (outputControlIndices.empty()) {
-            if (layerBuffer1.data() != buffer.data()) {
-                extd::copy(layerBuffer1, buffer.first(layerBuffer1.size()));
+            // evaluate layers
+            const float* result = pBuf;
+            if (!op.neuralNet.layers.empty()) {
+                const auto halfSize = static_cast<std::size_t>(workBufferHalfSizes[opSetWorkBufferOffset + opIdx]);
+                auto buf1 = ArrayView<float>{pBuf, halfSize};
+                auto buf2 = ArrayView<float>{pBuf + halfSize, halfSize};
+                const T* flatPtr = op.neuralNet.flatData.template data<T>();
+                for (const auto& layer : op.neuralNet.layers) {
+                    const T* weights = flatPtr + layer.weightOffset;
+                    const T* biases = flatPtr + layer.biasOffset;
+                    const float* activationParams = layer.activationFunctionParameters.data();
+                    switch (layer.activationFunction) {
+                    case dna::ActivationFunction::linear:
+                        calculateBlock4<T, TF256, TF128, LinearActivationFunction>(weights,
+                                                                                   biases,
+                                                                                   activationParams,
+                                                                                   layer.weights.cols,
+                                                                                   layer.weights.rows[lod],
+                                                                                   buf1,
+                                                                                   buf2);
+                        break;
+                    case dna::ActivationFunction::relu:
+                        calculateBlock4<T, TF256, TF128, ReLUActivationFunction>(weights,
+                                                                                 biases,
+                                                                                 activationParams,
+                                                                                 layer.weights.cols,
+                                                                                 layer.weights.rows[lod],
+                                                                                 buf1,
+                                                                                 buf2);
+                        break;
+                    case dna::ActivationFunction::leakyrelu:
+                        calculateBlock4<T, TF256, TF128, LeakyReLUActivationFunction>(weights,
+                                                                                      biases,
+                                                                                      activationParams,
+                                                                                      layer.weights.cols,
+                                                                                      layer.weights.rows[lod],
+                                                                                      buf1,
+                                                                                      buf2);
+                        break;
+                    case dna::ActivationFunction::tanh:
+                        calculateBlock4<T, TF256, TF128, TanHActivationFunction>(weights,
+                                                                                 biases,
+                                                                                 activationParams,
+                                                                                 layer.weights.cols,
+                                                                                 layer.weights.rows[lod],
+                                                                                 buf1,
+                                                                                 buf2);
+                        break;
+                    case dna::ActivationFunction::sigmoid:
+                        calculateBlock4<T, TF256, TF128, SigmoidActivationFunction>(weights,
+                                                                                    biases,
+                                                                                    activationParams,
+                                                                                    layer.weights.cols,
+                                                                                    layer.weights.rows[lod],
+                                                                                    buf1,
+                                                                                    buf2);
+                        break;
+                    }
+                    std::swap(buf1, buf2);
+                }
+                result = buf1.data();
             }
-            std::fill(extd::advanced(buffer.begin(), neuralNet.layers.back().weights.original.rows), buffer.end(), 0.0f);
-        } else {
-            auto outputBuffer = inputs->getInputBuffer();
-            const auto controlCount = neuralNet.layers.back().weights.rows[lod].size;
-            for (std::size_t i = {}; i < controlCount; ++i) {
-                outputBuffer[outputControlIndices[i]] = layerBuffer1[i];
+
+            // scatter
+            if (!op.outputControlIndices.empty()) {
+                const auto outputCount = static_cast<std::uint32_t>(op.outputCountsPerLOD[lod]);
+                const auto outIndicesCount = static_cast<std::uint32_t>(op.outputControlIndices.size());
+                const auto limit = std::min(outputCount, outIndicesCount);
+                const auto* outIndices = op.outputControlIndices.data();
+                for (std::uint32_t i = {}; i < limit; ++i) {
+                    pInput[outIndices[i]] = result[i];
+                }
+            } else if (result != pBuf) {
+                // Intermediate dep MLP with an odd layer count: the ping-pong evaluation left the result
+                // in the second half of the work buffer (pBuf+halfSize) rather than pBuf.
+                // Downstream dep gathers always read from workBufferPtrs[dep] = pBuf, so normalize here.
+                const auto outputCount = static_cast<std::size_t>(op.outputCountsPerLOD[lod]);
+                std::memcpy(pBuf, result, outputCount * sizeof(float));
             }
         }
     }
 
-    OperationType getOperationType() const override {
-        return OperationType::MLP;
+    OperationSetType getType() const override {
+        return OperationSetType::MLP;
     }
 
     void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override {
-        archive(neuralNet,
-                inputOperationSetIndices,
-                inputOperationIndices,
-                inputControlIndices,
-                outputControlIndices,
-                outputCounts,
-                defaultValues);
-        createLayerEvaluators();
+        std::uint32_t count = {};
+        archive(count);
+        auto memRes = ops.get_allocator().getMemoryResource();
+        ops.reserve(count);
+        hasMasks = false;
+        for (std::uint32_t i = {}; i < count; ++i) {
+            MLPOperationData entry{memRes};
+            archive(entry.neuralNet,
+                    entry.inputDeps,
+                    entry.inputControlIndices,
+                    entry.outputControlIndices,
+                    entry.outputCounts,
+                    entry.defaultValues);
+            if (!entry.neuralNet.layers.empty()) {
+                const auto& lastRows = entry.neuralNet.layers.back().weights.rows;
+                entry.outputCountsPerLOD.resize(lastRows.size());
+                // Mirror the factory rule: intermediate MLPs (no scatter output) use a fixed count across all LODs so
+                // that dep-gathers and weighted sum reads are consistent with the normalization-fix memcpy.
+                if (entry.outputControlIndices.empty()) {
+                    std::fill(entry.outputCountsPerLOD.begin(),
+                              entry.outputCountsPerLOD.end(),
+                              static_cast<std::uint16_t>(lastRows[0].size));
+                } else {
+                    for (std::size_t li = {}; li < lastRows.size(); ++li) {
+                        entry.outputCountsPerLOD[li] = static_cast<std::uint16_t>(lastRows[li].size);
+                    }
+                }
+            }
+            static constexpr std::uint32_t kNoMask = static_cast<std::uint32_t>(-1);
+            if (entry.neuralNet.maskIndex != kNoMask) {
+                hasMasks = true;
+            }
+            ops.push_back(std::move(entry));
+            cachedLayerDataPtrs.push_back(ops.back().neuralNet.flatData.template data<T>());
+        }
     }
 
     void save(terse::BinaryOutputArchive<BoundedIOStream>& archive) override {
-        archive(neuralNet,
-                inputOperationSetIndices,
-                inputOperationIndices,
-                inputControlIndices,
-                outputControlIndices,
-                outputCounts,
-                defaultValues);
-    }
-
-    void createLayerEvaluators() {
-        auto memRes = layerEvaluators.get_allocator().getMemoryResource();
-
-        layerEvaluators.resize(neuralNet.layers.size());
-
-        for (std::size_t layerIndex = {}; layerIndex < neuralNet.layers.size(); ++layerIndex) {
-            const dna::ActivationFunction activationFunction = neuralNet.layers[layerIndex].activationFunction;
-            switch (activationFunction) {
-            case dna::ActivationFunction::linear: {
-                using LayerFactoryType = UniqueInstance<LinearLayerEvaluator<T, TF256, TF128>, LayerEvaluator<T>>;
-                layerEvaluators[layerIndex] = LayerFactoryType::with(memRes).create();
-                break;
-            }
-            case dna::ActivationFunction::relu: {
-                using LayerFactoryType = UniqueInstance<ReLULayerEvaluator<T, TF256, TF128>, LayerEvaluator<T>>;
-                layerEvaluators[layerIndex] = LayerFactoryType::with(memRes).create();
-                break;
-            }
-            case dna::ActivationFunction::leakyrelu: {
-                using LayerFactoryType = UniqueInstance<LeakyReLULayerEvaluator<T, TF256, TF128>, LayerEvaluator<T>>;
-                layerEvaluators[layerIndex] = LayerFactoryType::with(memRes).create();
-                break;
-            }
-            case dna::ActivationFunction::tanh: {
-                using LayerFactoryType = UniqueInstance<TanHLayerEvaluator<T, TF256, TF128>, LayerEvaluator<T>>;
-                layerEvaluators[layerIndex] = LayerFactoryType::with(memRes).create();
-                break;
-            }
-            case dna::ActivationFunction::sigmoid: {
-                using LayerFactoryType = UniqueInstance<SigmoidLayerEvaluator<T, TF256, TF128>, LayerEvaluator<T>>;
-                layerEvaluators[layerIndex] = LayerFactoryType::with(memRes).create();
-                break;
-            }
-            }
+        archive(static_cast<std::uint32_t>(ops.size()));
+        for (auto& op : ops) {
+            archive(op.neuralNet,
+                    op.inputDeps,
+                    op.inputControlIndices,
+                    op.outputControlIndices,
+                    op.outputCounts,
+                    op.defaultValues);
         }
     }
 };
 
 template<std::size_t Count, std::size_t Index = 0>
 struct InvokeN {
-
     template<typename Fn>
     void operator()(Fn func) {
         func(Index);
@@ -262,7 +366,6 @@ struct InvokeN {
 
 template<std::size_t Count>
 struct InvokeN<Count, Count> {
-
     template<typename Fn>
     void operator()(Fn func) {
         RL_UNUSED(func);
@@ -270,148 +373,164 @@ struct InvokeN<Count, Count> {
 };
 
 template<std::size_t BlockSize, typename TF256, typename TF128>
-struct WeightedSumOperation : BaseOperation {
-    Vector<float> weights;
-    std::uint16_t outputCount;
+struct WeightedSumOperationSet : OperationSet {
+    Vector<WeightedSumOperationData> ops;
 
-    WeightedSumOperation(MemoryResource* memRes) :
-        BaseOperation{memRes},
-        weights{memRes},
-        outputCount{} {
+    explicit WeightedSumOperationSet(MemoryResource* memRes) :
+        ops{memRes} {
     }
 
-    WeightedSumOperation(Vector<std::uint16_t>&& inputOperationSetIndices_,
-                         Vector<std::uint16_t>&& inputOperationIndices_,
-                         Vector<float>&& weights_,
-                         std::uint16_t outputCount_) :
-        BaseOperation{std::move(inputOperationSetIndices_), std::move(inputOperationIndices_)},
-        weights{std::move(weights_)},
-        outputCount{outputCount_} {
+    explicit WeightedSumOperationSet(Vector<WeightedSumOperationData>&& ops_, MemoryResource* /*memRes*/) :
+        ops{std::move(ops_)} {
     }
 
-    void execute(std::uint16_t mlTypeIndex,
-                 std::uint16_t mlOperationSetIndex,
-                 std::uint16_t mlOperationIndex,
+    void execute(ConstArrayView<std::uint16_t> activeOpIndices,
                  std::uint16_t lod,
-                 ControlsInputInstance* inputs,
-                 OutputInstance* intermediateOutputs) const override {
+                 ConstArrayView<float> masks,
+                 ArrayView<float> inputBuffer,
+                 std::size_t opSetWorkBufferOffset,
+                 ConstArrayView<float*> workBufferPtrs,
+                 ConstArrayView<std::uint16_t> workBufferHalfSizes,
+                 ConstArrayView<std::uint16_t> workBufferOffsetsPerOperationSet) const override {
+
+        // workBufferPtrs[opSetWorkBufferOffset + opIdx] is the destination work slot for this op.
+        // Cross-set dep pointers resolve via workBufferPtrs[workBufferOffsetsPerOperationSet[dep.opSetIdx] + dep.opIdx].
+        // Outputs are processed in BlockSize-wide aligned chunks: blockCount = BlockSize / TF256::size() SIMD registers
+        // accumulate weighted dep contributions per chunk; a scalar remainder loop handles the trailing elements.
         RL_UNUSED(lod);
-        RL_UNUSED(inputs);
-
-        auto outputBuffer = intermediateOutputs->getOutputBuffer(mlTypeIndex, mlOperationSetIndex, mlOperationIndex);
-
-        if (inputOperationIndices.empty()) {
-            return;
-        }
-
-        auto ptrOutputBuffer = outputBuffer.data();
+        RL_UNUSED(masks);
+        RL_UNUSED(inputBuffer);
+        RL_UNUSED(workBufferHalfSizes);
 
         constexpr std::size_t blockCount = BlockSize / TF256::size();
-        const auto outputCountAlignedToBlockSize = outputCount - (outputCount % BlockSize);
 
-        for (std::size_t oi = {}; oi < outputCountAlignedToBlockSize; oi += BlockSize) {
-            TF256 sums[blockCount] = {};
-
-            for (std::size_t i = {}; i < inputOperationIndices.size(); ++i) {
-                const auto dependencyInputBuffer =
-                    intermediateOutputs->getOutputBuffer(mlTypeIndex, inputOperationSetIndices[i], inputOperationIndices[i]);
-                const auto ptrDependencyInputBuffer = dependencyInputBuffer.data();
-
-                TF256 blocks[blockCount] = {};
-                InvokeN<blockCount>()([&](std::size_t blockIdx) {
-                    blocks[blockIdx] = TF256::fromUnalignedSource(ptrDependencyInputBuffer + oi + TF256::size() * blockIdx);
-                });
-
-                TF256 weight{weights[i]};
-
-                InvokeN<blockCount>()([&](std::size_t blockIdx) { sums[blockIdx] += blocks[blockIdx] * weight; });
+        for (const auto opIdx : activeOpIndices) {
+            const auto& op = ops[opIdx];
+            if (op.inputDeps.empty()) {
+                continue;
             }
 
-            InvokeN<blockCount>()(
-                [&](std::size_t blockIdx) { sums[blockIdx].unalignedStore(ptrOutputBuffer + oi + TF256::size() * blockIdx); });
-        }
+            float* pBuf = workBufferPtrs[opSetWorkBufferOffset + opIdx];
+            const auto outputCount = static_cast<std::size_t>(op.outputCount);
+            const auto alignedCount = outputCount - (outputCount % BlockSize);
 
-        if (outputCountAlignedToBlockSize != outputCount) {
-            std::fill(extd::advanced(outputBuffer.begin(), outputCountAlignedToBlockSize), outputBuffer.end(), 0.0f);
+            for (std::size_t elem = {}; elem < alignedCount; elem += BlockSize) {
+                TF256 sums[blockCount] = {};
+                for (std::size_t di = {}; di < op.inputDeps.size(); ++di) {
+                    // Populate weighted sum inputs from the buffers of the nodes that are its dependencies
+                    const auto depBufOffset = workBufferOffsetsPerOperationSet[op.inputDeps[di].opSetIdx];
+                    const float* pDepBuf = workBufferPtrs[static_cast<std::size_t>(depBufOffset) + op.inputDeps[di].opIdx];
+                    TF256 blocks[blockCount];
+                    InvokeN<blockCount>()(
+                        [&](std::size_t bi) { blocks[bi] = TF256::fromUnalignedSource(pDepBuf + elem + TF256::size() * bi); });
+                    const TF256 weight{op.weights[di]};
+                    InvokeN<blockCount>()([&](std::size_t bi) { sums[bi] += blocks[bi] * weight; });
+                }
+                InvokeN<blockCount>()([&](std::size_t bi) { sums[bi].unalignedStore(pBuf + elem + TF256::size() * bi); });
+            }
 
-            for (std::size_t i = {}; i < inputOperationIndices.size(); ++i) {
-                const auto dependencyInputBuffer =
-                    intermediateOutputs->getOutputBuffer(mlTypeIndex, inputOperationSetIndices[i], inputOperationIndices[i]);
-                for (std::size_t oi = outputCountAlignedToBlockSize; oi < outputCount; ++oi) {
-                    outputBuffer[oi] += weights[i] * dependencyInputBuffer[oi];
+            if (alignedCount != outputCount) {
+                std::fill(pBuf + alignedCount, pBuf + outputCount, 0.0f);
+                for (std::size_t di = {}; di < op.inputDeps.size(); ++di) {
+                    const float* pDep =
+                        workBufferPtrs[static_cast<std::size_t>(workBufferOffsetsPerOperationSet[op.inputDeps[di].opSetIdx]) +
+                                       op.inputDeps[di].opIdx];
+                    const float w = op.weights[di];
+                    for (std::size_t elem = alignedCount; elem < outputCount; ++elem) {
+                        pBuf[elem] += w * pDep[elem];
+                    }
                 }
             }
         }
     }
 
-    OperationType getOperationType() const override {
-        return static_cast<OperationType>(BlockSize);
+    OperationSetType getType() const override {
+        switch (BlockSize) {
+        case 8:
+            return OperationSetType::WeightedSum8;
+        case 16:
+            return OperationSetType::WeightedSum16;
+        case 24:
+            return OperationSetType::WeightedSum24;
+        case 32:
+            return OperationSetType::WeightedSum32;
+        case 40:
+            return OperationSetType::WeightedSum40;
+        case 48:
+            return OperationSetType::WeightedSum48;
+        case 56:
+            return OperationSetType::WeightedSum56;
+        default:
+            return OperationSetType::WeightedSum64;
+        }
     }
 
     void load(terse::BinaryInputArchive<BoundedIOStream>& archive) override {
-        archive(inputOperationSetIndices, inputOperationIndices, weights, outputCount);
+        std::uint32_t count = {};
+        archive(count);
+        auto memRes = ops.get_allocator().getMemoryResource();
+        ops.reserve(count);
+        for (std::uint32_t i = {}; i < count; ++i) {
+            WeightedSumOperationData entry{memRes};
+            archive(entry.inputDeps, entry.weights, entry.outputCount);
+            ops.push_back(std::move(entry));
+        }
     }
 
     void save(terse::BinaryOutputArchive<BoundedIOStream>& archive) override {
-        archive(inputOperationSetIndices, inputOperationIndices, weights, outputCount);
+        archive(static_cast<std::uint32_t>(ops.size()));
+        for (auto& op : ops) {
+            archive(op.inputDeps, op.weights, op.outputCount);
+        }
     }
 };
 
 template<typename T, typename TF256, typename TF128>
-struct MLPFactoryTemplate {
+struct OperationSetFactory {
+    using BasePointer = UniqueInstance<OperationSet>::PointerType;
 
-    using BasePointer = UniqueInstance<Operation>::PointerType;
+    BasePointer operator()(OperationSetData&& data, MemoryResource* memRes) {
+        switch (data.type) {
+        case (OperationSetType::MLP): {
 
-    BasePointer operator()(MemoryResource* memRes) {
-        auto factory = UniqueInstance<MLPOperation<T, TF256, TF128>, Operation>::with(memRes);
-        return factory.create(memRes);
-    }
-
-    BasePointer operator()(NeuralNet&& neuralNet_,
-                           Vector<std::uint16_t>&& inputOperationSetIndices_,
-                           Vector<std::uint16_t>&& inputOperationIndices_,
-                           Vector<std::uint16_t>&& inputControlIndices_,
-                           Vector<std::uint16_t>&& outputControlIndices_,
-                           Vector<std::uint16_t>&& outputCounts_,
-                           Vector<float>&& defaultValues_,
-                           MemoryResource* memRes) {
-        auto factory = UniqueInstance<MLPOperation<T, TF256, TF128>, Operation>::with(memRes);
-        return factory.create(std::move(neuralNet_),
-                              std::move(inputOperationSetIndices_),
-                              std::move(inputOperationIndices_),
-                              std::move(inputControlIndices_),
-                              std::move(outputControlIndices_),
-                              std::move(outputCounts_),
-                              std::move(defaultValues_),
-                              memRes);
-    }
-};
-
-template<std::size_t BlockSize>
-struct WeightedSumFactoryTemplate {
-
-    template<typename T, typename TF256, typename TF128>
-    struct Inner {
-
-        using BasePointer = UniqueInstance<Operation>::PointerType;
-
-        BasePointer operator()(MemoryResource* memRes) {
-            auto factory = UniqueInstance<WeightedSumOperation<BlockSize, TF256, TF128>, Operation>::with(memRes);
-            return factory.create(memRes);
+            using OpSet = MLPOperationSet<T, TF256, TF128>;
+            return UniqueInstance<OpSet, OperationSet>::with(memRes).create(std::move(data.mlpOps), data.hasMasks, memRes);
         }
-
-        BasePointer operator()(Vector<std::uint16_t>&& inputOperationSetIndices_,
-                               Vector<std::uint16_t>&& inputOperationIndices_,
-                               Vector<float>&& weights_,
-                               std::uint16_t outputCount_,
-                               MemoryResource* memRes) {
-            auto factory = UniqueInstance<WeightedSumOperation<BlockSize, TF256, TF128>, Operation>::with(memRes);
-            return factory.create(std::move(inputOperationSetIndices_),
-                                  std::move(inputOperationIndices_),
-                                  std::move(weights_),
-                                  outputCount_);
+        case OperationSetType::WeightedSum8: {
+            using OpSet = WeightedSumOperationSet<8, TF256, TF128>;
+            return UniqueInstance<OpSet, OperationSet>::with(memRes).create(std::move(data.wsOps), memRes);
         }
-    };
+        case OperationSetType::WeightedSum16: {
+            using OpSet = WeightedSumOperationSet<16, TF256, TF128>;
+            return UniqueInstance<OpSet, OperationSet>::with(memRes).create(std::move(data.wsOps), memRes);
+        }
+        case OperationSetType::WeightedSum24: {
+            using OpSet = WeightedSumOperationSet<24, TF256, TF128>;
+            return UniqueInstance<OpSet, OperationSet>::with(memRes).create(std::move(data.wsOps), memRes);
+        }
+        case OperationSetType::WeightedSum32: {
+            using OpSet = WeightedSumOperationSet<32, TF256, TF128>;
+            return UniqueInstance<OpSet, OperationSet>::with(memRes).create(std::move(data.wsOps), memRes);
+        }
+        case OperationSetType::WeightedSum40: {
+            using OpSet = WeightedSumOperationSet<40, TF256, TF128>;
+            return UniqueInstance<OpSet, OperationSet>::with(memRes).create(std::move(data.wsOps), memRes);
+        }
+        case OperationSetType::WeightedSum48: {
+            using OpSet = WeightedSumOperationSet<48, TF256, TF128>;
+            return UniqueInstance<OpSet, OperationSet>::with(memRes).create(std::move(data.wsOps), memRes);
+        }
+        case OperationSetType::WeightedSum56: {
+            using OpSet = WeightedSumOperationSet<56, TF256, TF128>;
+            return UniqueInstance<OpSet, OperationSet>::with(memRes).create(std::move(data.wsOps), memRes);
+        }
+        case OperationSetType::WeightedSum64:
+        default: {
+            using OpSet = WeightedSumOperationSet<64, TF256, TF128>;
+            return UniqueInstance<OpSet, OperationSet>::with(memRes).create(std::move(data.wsOps), memRes);
+        }
+        }
+    }
 };
 
 }  // namespace cpu

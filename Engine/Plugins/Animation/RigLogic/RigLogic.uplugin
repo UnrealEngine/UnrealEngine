@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
-	"Version": 13.0,
-	"VersionName": "13.0.0",
+	"Version": 13.1,
+	"VersionName": "13.1.2",
 	"FriendlyName": "RigLogic Plugin",
 	"Description": "RigLogic Plugin for Facial Animation",
 	"Category": "Animation",

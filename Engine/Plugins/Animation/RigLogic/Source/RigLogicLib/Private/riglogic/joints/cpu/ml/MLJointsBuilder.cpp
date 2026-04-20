@@ -293,7 +293,16 @@ JointsEvaluator::Pointer MLJointsBuilder::build() {
     const EvaluatorType type =
         (meta->initializationMethod == InitializationMethod::Restore) ? meta->popFrontEvaluator() : EvaluatorType::Auto;
 
-    if ((type == EvaluatorType::Null) || ((type == EvaluatorType::Auto) && (meta->mlTypeCount == 0u))) {
+    const bool isMLDataEmpty = [this]() {
+        assert(inputIndices.size() == outputIndices.size());
+        bool empty = true;
+        for (std::size_t lod = {}; lod < inputIndices.size(); ++lod) {
+            empty = empty && (inputIndices[lod].empty() && outputIndices[lod].empty());
+        }
+        return empty;
+    }();
+
+    if ((type == EvaluatorType::Null) || ((type == EvaluatorType::Auto) && isMLDataEmpty)) {
         meta->pushBackEvaluator(EvaluatorType::Null);
         return UniqueInstance<JointsNullEvaluator, JointsEvaluator>::with(memRes).create();
     }

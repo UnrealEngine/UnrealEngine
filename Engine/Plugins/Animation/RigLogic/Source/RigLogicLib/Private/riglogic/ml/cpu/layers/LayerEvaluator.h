@@ -12,20 +12,6 @@ namespace ml {
 
 namespace cpu {
 
-template<typename T>
-class LayerEvaluator {
-public:
-    using Pointer = typename UniqueInstance<LayerEvaluator>::PointerType;
-
-public:
-    virtual ~LayerEvaluator() = default;
-
-    virtual void calculate(const NeuralNetLayer& layer,
-                           ConstArrayView<float> inputs,
-                           ArrayView<float> outputs,
-                           std::uint16_t lod) const = 0;
-};
-
 template<typename TF128, typename T>
 static FORCE_INLINE void
 processBlocks8x1(const float* inputVectorEndAlignedTo4, const float* inputVectorEnd, const T* weights, TF128& sum1, TF128& sum2) {
@@ -182,28 +168,26 @@ static FORCE_INLINE void processBlocks4x8(const float* inputVectorStart,
     sum1.alignedStore(outbuf);
 }
 
+// Raw-pointer overload: used by the set-based evaluator with pre-resolved pointers.
 template<typename T, typename TF256, typename TF128, template<class...> class TActivationFunction>
-static FORCE_INLINE void calculateBlock4(const NeuralNetLayer& layer,
+static FORCE_INLINE void calculateBlock4(const T* weights,
+                                         const T* biases,
+                                         const float* activationParams,
+                                         const PaddedBlockView& cols,
+                                         const PaddedBlockView& rows,
                                          ConstArrayView<float> inputs,
-                                         ArrayView<float> outputs,
-                                         std::uint16_t lod) {
-    const auto& rowsPerLOD = layer.weights.rows[lod];
-
+                                         ArrayView<float> outputs) {
     float* outputVector = outputs.data();
-    const float* outputVectorEndPaddedToLastFullBlock = outputVector + rowsPerLOD.sizePaddedToLastFullBlock;
-    float* outputVectorEnd = outputVector + rowsPerLOD.size;
+    const float* outputVectorEndPaddedToLastFullBlock = outputVector + rows.sizePaddedToLastFullBlock;
+    float* outputVectorEnd = outputVector + rows.size;
 
     const float* inputVector = inputs.data();
-    const float* inputVectorEndPaddedTo4 = inputVector + layer.weights.cols.sizePaddedToLastFullBlock;
-    const float* inputVectorEndPaddedTo8 = inputVector + layer.weights.cols.sizePaddedToSecondLastFullBlock;
-    const float* inputVectorEnd = inputVector + layer.weights.cols.size;
+    const float* inputVectorEndPaddedTo4 = inputVector + cols.sizePaddedToLastFullBlock;
+    const float* inputVectorEndPaddedTo8 = inputVector + cols.sizePaddedToSecondLastFullBlock;
+    const float* inputVectorEnd = inputVector + cols.size;
 
-    const T* weights = layer.weights.fp.data<T>();
-    const T* biases = layer.biases.fp.data<T>();
-    const float* activationParams = layer.activationFunctionParameters.data();
-
-    const std::size_t fullBlockSize = layer.weights.cols.size * TF256::size();
-    const std::size_t halfBlockSize = layer.weights.cols.size * TF128::size();
+    const std::size_t fullBlockSize = cols.size * TF256::size();
+    const std::size_t halfBlockSize = cols.size * TF128::size();
 
     for (; outputVector < outputVectorEndPaddedToLastFullBlock;
          outputVector += TF256::size(), biases += TF256::size(), weights += fullBlockSize) {

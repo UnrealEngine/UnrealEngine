@@ -47,18 +47,9 @@ struct F128 {
     }
 
     #ifdef TRIMD_ENABLE_F16C
-    static F128 fromAlignedSource(const std::uint16_t* source) {
-        return F128{_mm_cvtph_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(source)))};
-    }
-
-    static F128 fromUnalignedSource(const std::uint16_t* source) {
-        return F128{_mm_cvtph_ps(_mm_loadu_si64(reinterpret_cast<const __m128i*>(source)))};
-    }
-
-    static F128 loadSingleValue(const std::uint16_t* source) {
-        return F128{_mm_cvtph_ps(_mm_loadu_si16(source))};
-    }
-
+    static F128 fromAlignedSource(const std::uint16_t* source);
+    static F128 fromUnalignedSource(const std::uint16_t* source);
+    static F128 loadSingleValue(const std::uint16_t* source);
     #endif  // TRIMD_ENABLE_F16C
 
     template<typename T>
@@ -126,41 +117,10 @@ struct F128 {
     }
 
     #ifdef TRIMD_ENABLE_F16C
-    void alignedLoad(const std::uint16_t* source) {
-        data = _mm_cvtph_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(source)));
-    }
-
-    void unalignedLoad(const std::uint16_t* source) {
-        data = _mm_cvtph_ps(_mm_loadu_si64(reinterpret_cast<const __m128i*>(source)));
-    }
-
-    void alignedStore(std::uint16_t* dest) const {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-            #if !defined(__clang__)
-                #pragma GCC diagnostic ignored "-Wuseless-cast"
-            #endif
-        #endif
-        _mm_storel_epi64(reinterpret_cast<__m128i*>(dest), _mm_cvtps_ph(data, _MM_FROUND_CUR_DIRECTION));
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
-    }
-
-    void unalignedStore(std::uint16_t* dest) const {
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic push
-            #pragma GCC diagnostic ignored "-Wold-style-cast"
-            #if !defined(__clang__)
-                #pragma GCC diagnostic ignored "-Wuseless-cast"
-            #endif
-        #endif
-        _mm_storeu_si64(reinterpret_cast<__m128i*>(dest), _mm_cvtps_ph(data, _MM_FROUND_CUR_DIRECTION));
-        #if defined(__clang__) || defined(__GNUC__)
-            #pragma GCC diagnostic pop
-        #endif
-    }
+    void alignedLoad(const std::uint16_t* source);
+    void unalignedLoad(const std::uint16_t* source);
+    void alignedStore(std::uint16_t* dest) const;
+    void unalignedStore(std::uint16_t* dest) const;
     #endif  // TRIMD_ENABLE_F16C
 
     float sum() const {
@@ -214,6 +174,58 @@ struct F128 {
         return alignof(decltype(data));
     }
 };
+
+    #ifdef TRIMD_ENABLE_F16C
+
+TRIMD_TARGET_F16C inline F128 F128::fromAlignedSource(const std::uint16_t* source) {
+    return F128{_mm_cvtph_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(source)))};
+}
+
+TRIMD_TARGET_F16C inline F128 F128::fromUnalignedSource(const std::uint16_t* source) {
+    return F128{_mm_cvtph_ps(_mm_loadu_si64(reinterpret_cast<const __m128i*>(source)))};
+}
+
+TRIMD_TARGET_F16C inline F128 F128::loadSingleValue(const std::uint16_t* source) {
+    return F128{_mm_cvtph_ps(_mm_loadu_si16(source))};
+}
+
+TRIMD_TARGET_F16C inline void F128::alignedLoad(const std::uint16_t* source) {
+    data = _mm_cvtph_ps(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(source)));
+}
+
+TRIMD_TARGET_F16C inline void F128::unalignedLoad(const std::uint16_t* source) {
+    data = _mm_cvtph_ps(_mm_loadu_si64(reinterpret_cast<const __m128i*>(source)));
+}
+
+TRIMD_TARGET_F16C inline void F128::alignedStore(std::uint16_t* dest) const {
+        #if defined(__clang__) || defined(__GNUC__)
+            #pragma GCC diagnostic push
+            #pragma GCC diagnostic ignored "-Wold-style-cast"
+            #if !defined(__clang__)
+                #pragma GCC diagnostic ignored "-Wuseless-cast"
+            #endif
+        #endif
+    _mm_storel_epi64(reinterpret_cast<__m128i*>(dest), _mm_cvtps_ph(data, _MM_FROUND_CUR_DIRECTION));
+        #if defined(__clang__) || defined(__GNUC__)
+            #pragma GCC diagnostic pop
+        #endif
+}
+
+TRIMD_TARGET_F16C inline void F128::unalignedStore(std::uint16_t* dest) const {
+        #if defined(__clang__) || defined(__GNUC__)
+            #pragma GCC diagnostic push
+            #pragma GCC diagnostic ignored "-Wold-style-cast"
+            #if !defined(__clang__)
+                #pragma GCC diagnostic ignored "-Wuseless-cast"
+            #endif
+        #endif
+    _mm_storeu_si64(reinterpret_cast<__m128i*>(dest), _mm_cvtps_ph(data, _MM_FROUND_CUR_DIRECTION));
+        #if defined(__clang__) || defined(__GNUC__)
+            #pragma GCC diagnostic pop
+        #endif
+}
+
+    #endif  // TRIMD_ENABLE_F16C
 
 inline F128 operator==(const F128& lhs, const F128& rhs) {
     return F128{_mm_cmpeq_ps(lhs.data, rhs.data)};

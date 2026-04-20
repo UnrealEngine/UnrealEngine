@@ -26,7 +26,7 @@ public:
 public:
     Evaluator(const Configuration& config_,
               Matrix<LODSpec<std::uint16_t>>&& lods_,
-              Vector<Matrix<Operation::Pointer>>&& mlOperations_,
+              Matrix<OperationSet::Pointer>&& mlOperations_,
               Vector<Matrix<std::uint16_t>>&& bufferSizes_,
               std::uint32_t meshRegionCount_,
               OutputInstance::Factory instanceFactory_);
@@ -51,7 +51,7 @@ public:
 private:
     const Configuration* config;
     Matrix<LODSpec<std::uint16_t>> lods;
-    Vector<Matrix<Operation::Pointer>> mlOperations;
+    Matrix<OperationSet::Pointer> mlOperations;
     Vector<Matrix<std::uint16_t>> bufferSizes;
     std::uint32_t meshRegionCount;
     OutputInstance::Factory instanceFactory;

@@ -53,7 +53,7 @@ extern const Vector<Matrix<float>> mlbNetBiases;
 
 namespace optimized {
 
-extern const Vector<Matrix<rl4::ml::cpu::OperationType>> mlOperationTypes;
+extern const Vector<Matrix<rl4::ml::cpu::OperationSetType>> mlOperationTypes;
 extern const Matrix<Matrix<std::uint32_t>> mlOperationParameters;
 extern const Vector<AlignedMatrix<float>> mlbNetWeightsFloat;
 extern const Vector<AlignedMatrix<std::uint16_t>> mlbNetWeightsHalfFloat;

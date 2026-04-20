@@ -26,17 +26,19 @@ namespace ml {
 namespace cpu {
 
 template<typename T, typename TF256, typename TF128>
-struct MLPVerifier {
+struct MLPSetVerifier {
 
-    void operator()(const Operation::Pointer& result, std::uint16_t netIndex) {
-        const auto mlp = static_cast<rl4::ml::cpu::MLPOperation<T, TF256, TF128>*>(result.get());
-        ASSERT_EQ(mlp->layerEvaluators.size(), rltests::ml::block4::unoptimized::mlbNetActivationFunctions[netIndex].size());
-        ASSERT_EQ(mlp->neuralNet.layers.size(), rltests::ml::block4::unoptimized::mlbNetActivationFunctions[netIndex].size());
-        for (std::uint16_t layerIndex = {}; layerIndex < mlp->neuralNet.layers.size(); ++layerIndex) {
-            const auto& layer = mlp->neuralNet.layers[layerIndex];
+    void operator()(const OperationSet::Pointer& setPtr, std::uint16_t mlOperationIndex, std::uint16_t netIndex) {
+        const auto* set = static_cast<const MLPOperationSet<T, TF256, TF128>*>(setPtr.get());
+        ASSERT_LT(mlOperationIndex, set->ops.size());
+        const auto& op = set->ops[mlOperationIndex];
+        ASSERT_EQ(op.neuralNet.layers.size(), rltests::ml::block4::unoptimized::mlbNetActivationFunctions[netIndex].size());
+        for (std::uint16_t layerIndex = {}; layerIndex < op.neuralNet.layers.size(); ++layerIndex) {
+            const auto& layer = op.neuralNet.layers[layerIndex];
             using OptimizedValues = typename rltests::ml::block4::optimized::Values<T>;
-            rl4::ConstArrayView<T> weights(layer.weights.fp.template data<T>(), layer.weights.fp.template size<T>());
-            rl4::ConstArrayView<T> biases(layer.biases.fp.template data<T>(), layer.biases.fp.template size<T>());
+            const T* flatPtr = op.neuralNet.flatData.template data<T>();
+            rl4::ConstArrayView<T> weights(flatPtr + layer.weightOffset, layer.weights.padded.size());
+            rl4::ConstArrayView<T> biases(flatPtr + layer.biasOffset, layer.weights.padded.rows);
             ASSERT_EQ(weights, OptimizedValues::weights()[netIndex][layerIndex]);
             ASSERT_EQ(biases, OptimizedValues::biases()[netIndex][layerIndex]);
             ASSERT_EQ(layer.activationFunction,
@@ -67,19 +69,22 @@ struct Evaluator::Accessor {
 
                 const auto mlOperationCount =
                     rltests::ml::block4::optimized::mlOperationTypes[mlTypeIndex][mlOperationSetIndex].size();
-                ASSERT_EQ(result.mlOperations[mlTypeIndex][mlOperationSetIndex].size(), mlOperationCount);
+
+                const auto& opSet = result.mlOperations[mlTypeIndex][mlOperationSetIndex];
+                ASSERT_NE(opSet, nullptr);
 
                 for (std::uint16_t mlOperationIndex = {}; mlOperationIndex < mlOperationCount; ++mlOperationIndex) {
-                    const auto& operation = result.mlOperations[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
-                    const auto type =
+                    const auto expectedType =
                         rltests::ml::block4::optimized::mlOperationTypes[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
-                    ASSERT_EQ(operation->getOperationType(), type);
-                    const auto& params =
-                        rltests::ml::block4::optimized::mlOperationParameters[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
-                    if (operation->getOperationType() == rl4::ml::cpu::OperationType::MLP) {
+                    if (expectedType == rl4::ml::cpu::OperationSetType::MLP) {
+                        ASSERT_EQ(opSet->getType(), rl4::ml::cpu::OperationSetType::MLP);
+                        const auto& params =
+                            rltests::ml::block4::optimized::mlOperationParameters[mlTypeIndex][mlOperationSetIndex][mlOperationIndex];
                         const auto neuralNetIndex = static_cast<std::uint16_t>(params[0]);
                         RuntimeTemplateInstantiator rti{&config};
-                        rti.invoke<MLPVerifier, void>(operation, neuralNetIndex);
+                        rti.invoke<MLPSetVerifier, void>(opSet, mlOperationIndex, neuralNetIndex);
+                    } else {
+                        ASSERT_NE(opSet->getType(), rl4::ml::cpu::OperationSetType::MLP);
                     }
                 }
             }

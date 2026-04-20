@@ -11,6 +11,22 @@
     #define TRIMD_PLATFORM_X86 1
 #endif
 
+#if !defined(TRIMD_TARGET_F16C)
+    #if defined(__clang__) || defined(__GNUC__)
+        #define TRIMD_TARGET_F16C __attribute__((target("f16c")))
+    #else
+        #define TRIMD_TARGET_F16C
+    #endif
+#endif
+
+#if !defined(TRIMD_TARGET_NEON_FP16)
+    #if defined(__clang__) || defined(__GNUC__)
+        #define TRIMD_TARGET_NEON_FP16 __attribute__((target("+fp16")))
+    #else
+        #define TRIMD_TARGET_NEON_FP16
+    #endif
+#endif
+
 namespace trimd {
 
 struct CPUFeatures {
