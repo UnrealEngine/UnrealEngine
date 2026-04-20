@@ -16,6 +16,7 @@
 #include "Apple/PostAppleSystemHeaders.h"
 #include "CoreGlobals.h"
 #include "Misc/ScopeLock.h"
+#include "Templates/UnrealTemplate.h"
 #include "HAL/IConsoleManager.h"
 
 #if PLATFORM_MAC
@@ -33,6 +34,27 @@ static TAutoConsoleVariable<float> CVarApplePlatformThreadCallStackMaxWait(
 	60.0f,
 	TEXT("The number of seconds allowed to spin before killing the process, with the assumption the signal handler has hung."));
 #endif
+
+// Set while a stack walk is in progress on the current thread. Without this guard,
+// a failure inside the stack walker can recurse until the stack is exhausted.
+static thread_local bool GStackWalkInProgress = false;
+
+// Returns true if it is safe to start a stack walk on the current thread. Returns false
+// if one is already in progress (the caller should bail out); in that case, an optional
+// caller-supplied buffer is populated with a short marker so its output path is not
+// left with stale data.
+static bool CanProcessStackWalk(ANSICHAR* HumanReadableString = nullptr, SIZE_T HumanReadableStringSize = 0)
+{
+	if (GStackWalkInProgress)
+	{
+		if (HumanReadableString && HumanReadableStringSize > 0)
+		{
+			FCStringAnsi::Strncpy(HumanReadableString, "[stack walker re-entered; skipping]\n", HumanReadableStringSize);
+		}
+		return false;
+	}
+	return true;
+}
 
 // Internal helper functions not exposed to public
 int32 GetModuleImageSize( const struct mach_header* Header )
@@ -381,6 +403,12 @@ static void RaiseSIGUSR2ForThreadAndWait(uint32 ThreadId)
 
 void FApplePlatformStackWalk::ThreadStackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 ThreadId)
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 // Consider this for iOS
 #if PLATFORM_MAC
 	if (CVarApplePlatformThreadCallStackEnabled.AsVariable()->GetInt())

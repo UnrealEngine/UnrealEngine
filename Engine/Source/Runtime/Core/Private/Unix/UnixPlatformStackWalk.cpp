@@ -15,6 +15,7 @@
 #include "HAL/ExceptionHandling.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Templates/UnrealTemplate.h"
 #include "AutoRTFM.h"
 
 #include <atomic>
@@ -33,6 +34,27 @@ static TAutoConsoleVariable<float> CVarUnixPlatformThreadCallStackMaxWait(
 // When true, thread stack capture timeout should not cause a deliberate crash.
 // Set during crash handling to prevent recursive crashes when gathering all thread stacks.
 bool GUnixStackWalkNoCrashOnTimeout = false;
+
+// Set while a stack walk is in progress on the current thread. Without this guard,
+// a failure inside the stack walker can recurse until the stack is exhausted.
+static thread_local bool GStackWalkInProgress = false;
+
+// Returns true if it is safe to start a stack walk on the current thread. Returns false
+// if one is already in progress (the caller should bail out); in that case, an optional
+// caller-supplied buffer is populated with a short marker so its output path is not
+// left with stale data.
+static bool CanProcessStackWalk(ANSICHAR* HumanReadableString = nullptr, SIZE_T HumanReadableStringSize = 0)
+{
+	if (GStackWalkInProgress)
+	{
+		if (HumanReadableString && HumanReadableStringSize > 0)
+		{
+			FCStringAnsi::Strncpy(HumanReadableString, "[stack walker re-entered; skipping]\n", HumanReadableStringSize);
+		}
+		return false;
+	}
+	return true;
+}
 
 // Init'ed in UnixPlatformMemory. Once this is tested more we can remove this fallback flag
 extern bool CORE_API GFullCrashCallstack;
@@ -669,6 +691,12 @@ bool FUnixPlatformStackWalk::ProgramCounterToHumanReadableString( int32 CurrentC
 
 UE_AUTORTFM_ALWAYS_OPEN void FUnixPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, void* Context )
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	if (Context == nullptr)
 	{
 		FUnixCrashContext CrashContext(ECrashContextType::Crash, TEXT(""));
@@ -684,6 +712,12 @@ UE_AUTORTFM_ALWAYS_OPEN void FUnixPlatformStackWalk::StackWalkAndDump( ANSICHAR*
 
 void FUnixPlatformStackWalk::StackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, void* ProgramCounter, void* Context)
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	FGenericPlatformStackWalk::StackWalkAndDump(HumanReadableString, HumanReadableStringSize, ProgramCounter, Context);
 }
 
@@ -955,6 +989,12 @@ namespace
 
 UE_AUTORTFM_ALWAYS_OPEN void FUnixPlatformStackWalk::ThreadStackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 ThreadId)
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	ThreadStackUserData ThreadCallStack;
 	ThreadCallStack.bCaptureCallStack = true;
 	ThreadCallStack.CallStackSize     = HumanReadableStringSize;
