@@ -504,7 +504,7 @@ void GenerateLightSamplesCS(
 						LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_TRANSMISSION;
 					}
 
-					if (bHasValidHistory && ForwardLightData.PrevLocalLightIndex >= 0)
+					if (bGuideByHistory && bHasValidHistory && ForwardLightData.PrevLocalLightIndex >= 0)
 					{
 						uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, ForwardLightData.PrevLocalLightIndex);
 						LightSample.bGuidedAsVisible = CandidateLightSample.bLightWasVisible;
