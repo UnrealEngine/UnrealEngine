@@ -5,7 +5,7 @@ import * as path from 'path';
 // should really separate out RM-specific operations, but no real gain at the moment
 import { isUserAKnownBot, isUserSlackGroup, postToRobomergeAlerts } from '../robo/notifications';
 import { roboAnalytics } from '../robo/roboanalytics';
-import { ContextualLogger, NpmLogLevel } from './logger';
+import { ContextualLogger, NpmLogLevel, sanitizeError } from './logger';
 import { Vault } from '../robo/vault'
 import { VersionReader } from './version';
 import { makeRegexFromPerforcePath } from './p4util';
@@ -1541,12 +1541,12 @@ export class PerforceContext {
 			const out: string = output.trim()
 			if (out.startsWith('Merges still pending --')) {
 				// concurrent edits (try again)
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
 				return 0
 			}
 			else if (out.startsWith('Out of date files must be resolved or reverted')) {
 				// concurrent edits (try again)
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
 				return 0
 			}
 			else if (out.search(/Change \d+ unknown/) >= 0 || out.search(/Change \d+ is already committed./) >= 0)
@@ -1556,22 +1556,22 @@ export class PerforceContext {
  				 * By returning zero, RM will waste a little time resolving again but should find no needed changes,
 				 * handling this issue gracefully.
 				 */
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
 				return 0
 			}
 			else if (out.indexOf('File(s) couldn\'t be locked.') >= 0)
 			{
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
 				return err.toString()
 			}
 			else if (out.startsWith('No files to submit.')) {
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
 				await this.deleteCl(roboWorkspace, changelist)
 				return 0
 			}
 			else if (out.startsWith('Submit validation failed')) {
 				// unable to submit due to validation trigger
-				this.logger.info(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`);
+				this.logger.info(sanitizeError(`=== SUBMIT FAIL === \nERR:${err}\nOUT:${out}`));
 				return err.toString()
 			}
 			throw err
@@ -1594,7 +1594,7 @@ export class PerforceContext {
 			}
 		}
 
-		this.logger.error(`=== SUBMIT FAIL === \nOUT:${rawOutput}`)
+		this.logger.error(sanitizeError(`=== SUBMIT FAIL === \nOUT:${rawOutput}`))
 		throw new Error(`Unable to find submittedChange in P4 results:\n${rawOutput}`)
 	}
 

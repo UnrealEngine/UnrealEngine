@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import * as fs from 'fs';
-import { ContextualLogger } from '../common/logger';
+import { ContextualLogger, sanitizeError } from '../common/logger';
 
 export class Vault {
 
@@ -18,8 +18,7 @@ export class Vault {
             var vaultString = fs.readFileSync(vaultPath + '/vault.json', 'ascii')
         }
         catch (err) {
-            const errStr = err.toString().replace(/(E|e)(R|r)(R|r)(O|o)(R|r)/,"$1$2$30$5")
-            vaultLogger.warn(`Warning, failed to read vault (ok in dev): ${errStr}`)
+            vaultLogger.warn(`Warning, failed to read vault (ok in dev): ${sanitizeError(err)}`)
             return
         }
         
