@@ -128,7 +128,7 @@ interface BackendFunctions {
 
 export class RoboServer {
 
-	constructor(externalUrl: string, sendMessage: (msg: string, args?: any[]) => any, getLogTail: Function | null, 
+	constructor(externalUrl: string, sendMessage: (msg: string, args?: any[]) => any, getLogTail: Function | null,
 		getLastCrash: Function, stopBot: Function, startBot: Function, behindLoadBalancer?: boolean) {
 		this.server = new WebServer(this.roboserverLogger, behindLoadBalancer)
 		this.functions = {
@@ -440,6 +440,37 @@ class RoboWebApp implements AppInterface {
 	@Handler('GET', '/oktaConfig')
 	async oktaConfig() {
 		return fs.readFileSync('config/okta.cfg.json', 'utf8');
+	}
+
+	// Peer endpoint for Slack interactive payloads that landed on another instance
+	// in the Socket Mode pool. The forwarding instance POSTs the raw Slack payload
+	// here; we proxy it to the child via IPC so dispatch runs in the process that
+	// holds the Slack context. Auth validation happens on the child side against
+	// the app-level token loaded from the vault.
+	@Handler('POST', '/slack/forward')
+	async slackForward(): Promise<any> {
+		const authHeader = this.request.headers?.['authorization']
+		const authStr = Array.isArray(authHeader) ? authHeader[0] : authHeader
+
+		if (!this.request.reqData) {
+			return { statusCode: 400, message: 'Missing payload' }
+		}
+
+		const result = await this.functions.sendMessage('slackForward', [authStr, this.request.reqData])
+
+		// view_submission dispatch may return a response_action JSON payload in
+		// result.message; echo it back as JSON so the caller can relay it to Slack
+		// in the envelope ACK.
+		if (result?.message && typeof result.message === 'string') {
+			try {
+				const parsed = JSON.parse(result.message)
+				if (parsed?.response_action) {
+					return { statusCode: 200, message: JSON.stringify(parsed), headers: [['Content-Type', 'application/json']] }
+				}
+			}
+			catch { /* not JSON — fall through */ }
+		}
+		return { statusCode: result?.statusCode ?? 200, message: result?.message ?? '' }
 	}
 
 	@Handler('GET', '/signInMethod')
