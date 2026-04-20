@@ -2935,6 +2935,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 			IsTranslucencyLightingVolumeUsingBlueNoise() ||
 			GetSubstrateEnabledUseRoughRefraction();
 		GEngine->LoadBlueNoiseTexture(LoadVector2BlueNoiseTexture);
+		GEngine->LoadHairLUTTextures();
 
 		if (Substrate::IsGlintEnabled(ViewInfo->GetShaderPlatform()))
 		{
