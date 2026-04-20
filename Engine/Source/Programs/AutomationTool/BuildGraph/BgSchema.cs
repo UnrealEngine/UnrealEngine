@@ -600,9 +600,9 @@ namespace AutomationTool
 			nodeChoice.Items.Add(CreateSchemaElement("Warning", ScriptSchemaStandardType.Warning));
 			nodeChoice.Items.Add(CreateSchemaElement("Error", ScriptSchemaStandardType.Error));
 			nodeChoice.Items.Add(CreateSchemaElement("Expand", ScriptSchemaStandardType.Expand));
-			nodeChoice.Items.Add(CreateDoElement(ScriptSchemaStandardType.NodeBody));
-			nodeChoice.Items.Add(CreateSwitchElement(ScriptSchemaStandardType.NodeBody));
-			nodeChoice.Items.Add(CreateForEachElement(ScriptSchemaStandardType.NodeBody));
+			nodeChoice.Items.Add(CreateDoElement(ScriptSchemaStandardType.MacroBody));
+			nodeChoice.Items.Add(CreateSwitchElement(ScriptSchemaStandardType.MacroBody));
+			nodeChoice.Items.Add(CreateForEachElement(ScriptSchemaStandardType.MacroBody));
 
 			if (taskNameToType == null)
 			{
@@ -915,9 +915,9 @@ namespace AutomationTool
 			macroChoice.Items.Add(CreateSchemaElement("Node", ScriptSchemaStandardType.Node));
 
 			// Node scope
-			macroChoice.Items.Add(CreateDoElement(ScriptSchemaStandardType.NodeBody));
-			macroChoice.Items.Add(CreateSwitchElement(ScriptSchemaStandardType.NodeBody));
-			macroChoice.Items.Add(CreateForEachElement(ScriptSchemaStandardType.NodeBody));
+			macroChoice.Items.Add(CreateDoElement(ScriptSchemaStandardType.MacroBody));
+			macroChoice.Items.Add(CreateSwitchElement(ScriptSchemaStandardType.MacroBody));
+			macroChoice.Items.Add(CreateForEachElement(ScriptSchemaStandardType.MacroBody));
 			foreach (KeyValuePair<string, XmlSchemaComplexType> pair in taskNameToType.OrderBy(x => x.Key))
 			{
 				macroChoice.Items.Add(CreateSchemaElement(pair.Key, new XmlQualifiedName(pair.Value.Name, NamespaceUri)));
