@@ -35,6 +35,9 @@ DECLARE_DWORD_ACCUMULATOR_STAT(TEXT("Mappings"), STAT_AnimSequenceTransformProvi
 
 DECLARE_MEMORY_STAT(TEXT("Sequence Transform Buffer"), STAT_AnimSequenceTransformProvider_SequenceTransformMemory, STATGROUP_AnimSequenceTransformProvider);
 DECLARE_MEMORY_STAT(TEXT("Retargeting Data Buffer"), STAT_AnimSequenceTransformProvider_RetargetingDataMemory, STATGROUP_AnimSequenceTransformProvider);
+DECLARE_MEMORY_STAT(TEXT("Proxy Data"), STAT_AnimSequenceTransformProvider_ProxyDataMemory, STATGROUP_AnimSequenceTransformProvider);
+DECLARE_MEMORY_STAT(TEXT("Mapping Data"), STAT_AnimSequenceTransformProvider_MappingDataMemory, STATGROUP_AnimSequenceTransformProvider);
+DECLARE_MEMORY_STAT(TEXT("Sequence Data"), STAT_AnimSequenceTransformProvider_SequenceDataMemory, STATGROUP_AnimSequenceTransformProvider);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Active Tracks"), STAT_AnimSequenceTransformProvider_ActiveTracks, STATGROUP_AnimSequenceTransformProvider);
 DECLARE_DWORD_COUNTER_STAT(TEXT("Evaluate Blocks"), STAT_AnimSequenceTransformProvider_EvaluateBlocks, STATGROUP_AnimSequenceTransformProvider);
@@ -108,6 +111,18 @@ static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderHalfPrecision
 	TEXT("Pack sequence transforms as 16-bit floats. Halves sequence buffer memory with minor precision loss.\n")
 	TEXT("Read-only: must be set at startup. Requires shader recompile in editor, cook for client builds."),
 	ECVF_ReadOnly
+);
+
+static TAutoConsoleVariable<bool> CVarAnimSequenceTransformProviderAnimCompactBones(
+	TEXT("r.AnimSequenceTransformProvider.AnimCompactBones"),
+	true,
+	TEXT("Only upload animation bone tracks that are referenced by registered proxies.\n")
+	TEXT("Reduces sequence buffer memory when the skeleton has fewer bones than the source animation."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 FFrameRate GetAnimSequenceSampleRate(const UAnimSequence* AnimSequence)
@@ -365,7 +380,8 @@ void FAnimSequenceTransformProvider::BuildRetargetingTables(
 	FRetargetingTables& RetargetingTables,
 	USkeleton* AnimSkeleton,
 	const USkinnedAsset* MeshAsset,
-	const FBoneTables& BoneTables)
+	const FBoneTables& BoneTables,
+	FAnimCompactBoneTable& AnimCompactBoneTable)
 {
 	const USkeleton* TargetSkeleton = MeshAsset->GetSkeleton();
 	const FReferenceSkeleton& MeshRefSkeleton = MeshAsset->GetRefSkeleton();
@@ -511,10 +527,51 @@ void FAnimSequenceTransformProvider::BuildRetargetingTables(
 		RetargetingTables.Transform.Emplace(Transform);
 		RetargetingTables.CompactToAnim.Emplace(AnimBoneIndex);
 	}
+
+	if (AccumulateAnimCompactBones(RetargetingTables, BoneTables.NumCompactBones, AnimCompactBoneTable))
+	{
+		AnimCompactBoneTablesToUpload.Add(&AnimCompactBoneTable);
+	}
+
+	RetargetingTables.AnimCompactBoneTable = &AnimCompactBoneTable;
+}
+
+bool FAnimSequenceTransformProvider::AccumulateAnimCompactBones(const FRetargetingTables& RetargetingTables, uint32 NumCompactBones, FAnimCompactBoneTable& Remap)
+{
+	if (!CVarAnimSequenceTransformProviderAnimCompactBones.GetValueOnRenderThread())
+	{
+		const bool bWasAlreadyFull = (Remap.NumAnimCompactBones == Remap.NumAnimBones);
+		if (!bWasAlreadyFull)
+		{
+			Remap.UsedAnimBones.Init(true, Remap.NumAnimBones);
+			Remap.bDirty = true;
+			return true;
+		}
+		return false;
+	}
+
+	bool bAddedNewBones = false;
+	for (uint32 CompactBoneIndex = 0; CompactBoneIndex < NumCompactBones; ++CompactBoneIndex)
+	{
+		const uint16 AnimBone = RetargetingTables.CompactToAnim[CompactBoneIndex];
+		if (AnimBone != INVALID_BONE_INDEX && !Remap.UsedAnimBones[AnimBone])
+		{
+			Remap.UsedAnimBones[AnimBone] = true;
+			bAddedNewBones = true;
+		}
+	}
+
+	if (bAddedNewBones)
+	{
+		Remap.bDirty = true;
+	}
+
+	return bAddedNewBones;
 }
 
 void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProviderProxy* Proxy)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceTransformProvider::RegisterProxy);
 	TConstArrayView<FAnimSequenceTransformProviderSequence> ProviderSequences = Proxy->GetSequences();
 	FInstancedSkinningSceneExtensionProxy* ExtensionProxy = Proxy->GetSceneExtensionProxy();
 	const USkinnedAsset* SkinnedAsset = ExtensionProxy->GetSkinnedAsset();
@@ -555,25 +612,45 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 
 			Sequence->RegistryKey            = SequenceRegistryKey;
 			Sequence->Sequence               = AnimSequence;
+			Sequence->Skeleton               = SourceSkeleton;
 			Sequence->PlayLength             = AnimSequence->GetPlayLength();
 			Sequence->SampleRate             = GetAnimSequenceSampleRate(AnimSequence);
 			Sequence->NumFrames              = FMath::Min(Sequence->SampleRate.AsFrameTime(Sequence->PlayLength).RoundToFrame().Value, SKINNING_MAX_KEY_INDEX);
 			Sequence->NumAnimBones           = SourceSkeleton->GetReferenceSkeleton().GetNum();
 			Sequence->NumSampleRateLevels    = GetMaxSampleRateLevels(Sequence->NumFrames);
-			Sequence->CurrentSampleRateLevel = Sequence->NumSampleRateLevels;
-			Sequence->TargetSampleRateLevel  = Sequence->NumSampleRateLevels - 1;
-			Sequence->NextFrameToUpload      = 0;
-			Sequence->FramesRequested.Init(false, Sequence->NumFrames);
-			Sequence->FramesUploaded.Init(false, Sequence->NumFrames);
-			Sequence->NumFramesRequested     = 0;
-			Sequence->NumFramesUploaded      = 0;
+			Sequence->InitUploadState();
+
+			TUniquePtr<FAnimCompactBoneTable>& AnimCompactBoneTable = AnimCompactBoneTableRegistry.FindOrAdd(SourceSkeleton);
+			if (!AnimCompactBoneTable)
+			{
+				AnimCompactBoneTable = MakeUnique<FAnimCompactBoneTable>();
+				AnimCompactBoneTable->Init(Sequence->NumAnimBones);
+			}
+
+			Sequence->AnimCompactBoneTable = AnimCompactBoneTable.Get();
+			AnimCompactBoneTable->ReferencingSequences.Add(Sequence.Get());
+			++AnimCompactBoneTable->RefCount;
 
 			check(!SequencesToUpload.Contains(Sequence.Get()));
 			SequencesToUpload.Add(Sequence.Get());
 
+			TotalSequenceMemory += Sequence->GetAllocatedSize();
 			INC_DWORD_STAT(STAT_AnimSequenceTransformProvider_Sequences);
 		}
 		++Sequence->RefCount;
+
+		if (!Sequence->AnimCompactBoneTable)
+		{
+			TUniquePtr<FAnimCompactBoneTable>& AnimCompactBoneTable = AnimCompactBoneTableRegistry.FindOrAdd(SourceSkeleton);
+			if (!AnimCompactBoneTable)
+			{
+				AnimCompactBoneTable = MakeUnique<FAnimCompactBoneTable>();
+				AnimCompactBoneTable->Init(Sequence->NumAnimBones);
+			}
+			Sequence->AnimCompactBoneTable = AnimCompactBoneTable.Get();
+			AnimCompactBoneTable->ReferencingSequences.Add(Sequence.Get());
+			++AnimCompactBoneTable->RefCount;
+		}
 
 		for (int32 LODIndex = 0; LODIndex < MinLODIndex; ++LODIndex)
 		{
@@ -595,7 +672,8 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 				Mapping->LODIndex        = LODIndex;
 				Mapping->bHasSocketsInBoneMap = ExtensionProxy->HasSocketsInBoneMap();
 				Mapping->NumCompactBones = LOD.BoneTables.NumCompactBones;
-				BuildRetargetingTables(Mapping->RetargetingTables, SourceSkeleton, SkinnedAsset, LOD.BoneTables);
+				BuildRetargetingTables(Mapping->RetargetingTables, SourceSkeleton, SkinnedAsset, LOD.BoneTables, *Sequence->AnimCompactBoneTable);
+				Sequence->AnimCompactBoneTable->ReferencingMappings.Add(Mapping.Get());
 
 				Mapping->InvGlobalRefPoseTransforms.Reserve(Mapping->NumCompactBones);
 				for (uint32 CompactBoneIndex = 0; CompactBoneIndex < Mapping->NumCompactBones; ++CompactBoneIndex)
@@ -607,8 +685,16 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 
 				MappingsToUpload.Add(Mapping.Get());
 
+				TotalMappingMemory += Mapping->GetAllocatedSize();
 				INC_DWORD_STAT(STAT_AnimSequenceTransformProvider_Mappings);
 			}
+
+			if (AccumulateAnimCompactBones(Mapping->RetargetingTables, Mapping->NumCompactBones, *Sequence->AnimCompactBoneTable))
+			{
+				AnimCompactBoneTablesToUpload.Add(Sequence->AnimCompactBoneTable);
+			}
+			Sequence->AnimCompactBoneTable->ReferencingMappings.Add(Mapping.Get());
+
 			++Mapping->RefCount;
 			ProxyUserData->Mappings.AddUnique(Mapping.Get());
 			ProxyUserData->SequenceToMappingTable.Emplace(Mapping.Get());
@@ -666,17 +752,20 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 
 	ExtensionProxy->SetUserData(ProxyUserData);
 
+	TotalProxyMemory += ProxyUserData->GetAllocatedSize();
 	INC_DWORD_STAT(STAT_AnimSequenceTransformProvider_RegisteredProxies);
 }
 
 void FAnimSequenceTransformProvider::UnregisterProxy(FAnimSequenceTransformProviderProxy* Proxy)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceTransformProvider::UnregisterProxy);
 	FInstancedSkinningSceneExtensionProxy* ExtensionProxy = Proxy->GetSceneExtensionProxy();
 
 	FProxyUserData* ProxyUserData = static_cast<FProxyUserData*>(ExtensionProxy->GetUserData());
 	check(ProxyUserData);
 	ExtensionProxy->SetUserData(nullptr);
 
+	TotalProxyMemory -= ProxyUserData->GetAllocatedSize();
 	DEC_DWORD_STAT(STAT_AnimSequenceTransformProvider_RegisteredProxies);
 
 	for (FProxyUserData::FLOD& LOD : ProxyUserData->LODs)
@@ -696,27 +785,6 @@ void FAnimSequenceTransformProvider::UnregisterProxy(FAnimSequenceTransformProvi
 		{
 			BoneHierarchyAllocator.Free(LOD.BoneMapBufferAllocation.Offset, LOD.BoneMapBufferAllocation.Count);
 			LOD.BoneMapBufferAllocation = {};
-		}
-	}
-
-	for (FSequence* Sequence : ProxyUserData->Sequences)
-	{
-		check(Sequence && Sequence->RefCount > 0);
-		--Sequence->RefCount;
-
-		if (Sequence->RefCount == 0)
-		{
-			if (Sequence->BufferAllocation.IsValid())
-			{
-				SequenceTransformAllocator.Free(Sequence->BufferAllocation.Offset, Sequence->BufferAllocation.Count);
-				Sequence->BufferAllocation = {};
-			}
-
-			SequencesToUpload.Remove(Sequence);
-			SequenceRegistry.Remove(Sequence->RegistryKey);
-			Sequence = nullptr;
-
-			DEC_DWORD_STAT(STAT_AnimSequenceTransformProvider_Sequences);
 		}
 	}
 
@@ -745,11 +813,52 @@ void FAnimSequenceTransformProvider::UnregisterProxy(FAnimSequenceTransformProvi
 				Mapping->RetargetingDataBufferAllocation = {};
 			}
 
+			if (Mapping->RetargetingTables.AnimCompactBoneTable)
+			{
+				const_cast<FAnimCompactBoneTable*>(Mapping->RetargetingTables.AnimCompactBoneTable)->ReferencingMappings.Remove(Mapping);
+			}
+
+			TotalMappingMemory -= Mapping->GetAllocatedSize();
 			MappingsToUpload.Remove(Mapping);
 			MappingRegistry.Remove(FMappingRegistryKey(Mapping->SourceSkeleton, Mapping->SkinnedAsset, Mapping->LODIndex, Mapping->bHasSocketsInBoneMap));
 			Mapping = nullptr;
 
 			DEC_DWORD_STAT(STAT_AnimSequenceTransformProvider_Mappings);
+		}
+	}
+
+	for (FSequence* Sequence : ProxyUserData->Sequences)
+	{
+		check(Sequence && Sequence->RefCount > 0);
+		--Sequence->RefCount;
+
+		if (Sequence->RefCount == 0)
+		{
+			if (Sequence->BufferAllocation.IsValid())
+			{
+				SequenceTransformAllocator.Free(Sequence->BufferAllocation.Offset, Sequence->BufferAllocation.Count);
+				Sequence->BufferAllocation = {};
+			}
+
+			if (Sequence->AnimCompactBoneTable)
+			{
+				FAnimCompactBoneTable* AnimCompactBoneTable = Sequence->AnimCompactBoneTable;
+				AnimCompactBoneTable->ReferencingSequences.Remove(Sequence);
+				--AnimCompactBoneTable->RefCount;
+
+				if (AnimCompactBoneTable->RefCount == 0)
+				{
+					AnimCompactBoneTablesToUpload.Remove(AnimCompactBoneTable);
+					AnimCompactBoneTableRegistry.Remove(Sequence->Skeleton);
+				}
+			}
+
+			TotalSequenceMemory -= Sequence->GetAllocatedSize();
+			SequencesToUpload.Remove(Sequence);
+			SequenceRegistry.Remove(Sequence->RegistryKey);
+			Sequence = nullptr;
+
+			DEC_DWORD_STAT(STAT_AnimSequenceTransformProvider_Sequences);
 		}
 	}
 
@@ -844,7 +953,7 @@ struct FAnimSequenceTransformProvider::FDispatchGroup
 	uint32 NextSampleWriteIndex           = 0;
 };
 
-void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& ScatterUploader, int32& NumTotalFramesRequested)
+void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& ScatterUploader, uint32& NumTotalFramesRequested)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceTransformProvider::UploadSequences);
 
@@ -887,11 +996,21 @@ void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& Scatte
 	TArray<FTransform, TMemStackAllocator<>> AnimLocalPoses;
 	uint32 NumSequenceFrameUploads = 0;
 	int32 SequenceIndex = 0;
+	int32 NumActiveSequences = 0;
 
-	const int32 UploadBudget = FMath::Max<int32>(0, CVarAnimSequenceTransformProviderUploadBudget.GetValueOnRenderThread() - NumTotalFramesRequested);
-	const int32 UploadBudgetDivisor = FMath::Max(1, SequencesToUpload.Num());
-	const int32 FramesPerSequence = UploadBudget / UploadBudgetDivisor;
-	int32 NumFramesLeftover       = UploadBudget % UploadBudgetDivisor;
+	const int32 UploadBudget = FMath::Max(0, CVarAnimSequenceTransformProviderUploadBudget.GetValueOnRenderThread() - (int32)NumTotalFramesRequested);
+
+	for (const FSequence* Sequence : SequencesToUpload)
+	{
+		if (Sequence->NumFramesUploaded > 0)
+		{
+			NumActiveSequences++;
+		}
+	}
+
+	const int32 UploadBudgetDivisor = FMath::Max(1, NumActiveSequences);
+	const int32 FramesPerSequence   = UploadBudget / UploadBudgetDivisor;
+	int32 NumFramesLeftover         = UploadBudget % UploadBudgetDivisor;
 
 	TArray<FSequence*> CompletedSequences;
 
@@ -899,23 +1018,27 @@ void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& Scatte
 	{
 		FSequence& Sequence = *SequencePtr;
 
-		int32 NumBudgetFramesToUpload = FramesPerSequence + (NumFramesLeftover > 0 ? 1 : 0);
-		NumFramesLeftover = FMath::Max(NumFramesLeftover - 1, 0);
-
-		while (Sequence.NextFrameToUpload < Sequence.NumFrames && NumBudgetFramesToUpload > 0)
+		// Budget-limited progressive upload. Only for sequences that have been touched by at least one track.
+		if (Sequence.NumFramesUploaded > 0)
 		{
-			const int32 FrameStep = 1u << Sequence.TargetSampleRateLevel;
+			int32 NumBudgetFramesToUpload = FramesPerSequence + (NumFramesLeftover > 0 ? 1 : 0);
+			NumFramesLeftover = FMath::Max(NumFramesLeftover - 1, 0);
 
-			if (Sequence.FramesUploaded[Sequence.NextFrameToUpload] || Sequence.FramesRequested[Sequence.NextFrameToUpload])
+			while (Sequence.NextFrameToUpload < Sequence.NumFrames && NumBudgetFramesToUpload > 0)
 			{
-				Sequence.NextFrameToUpload += FrameStep;
-				continue;
-			}
+				const int32 FrameStep = 1u << Sequence.TargetSampleRateLevel;
 
-			Sequence.FramesRequested[Sequence.NextFrameToUpload] = true;
-			Sequence.NumFramesRequested++;
-			Sequence.NextFrameToUpload += FrameStep;
-			NumBudgetFramesToUpload--;
+				if (Sequence.FramesUploaded[Sequence.NextFrameToUpload] || Sequence.FramesRequested[Sequence.NextFrameToUpload])
+				{
+					Sequence.NextFrameToUpload += FrameStep;
+					continue;
+				}
+
+				Sequence.FramesRequested[Sequence.NextFrameToUpload] = true;
+				Sequence.NumFramesRequested++;
+				Sequence.NextFrameToUpload += FrameStep;
+				NumBudgetFramesToUpload--;
+			}
 		}
 
 		if (Sequence.NextFrameToUpload >= Sequence.NumFrames && Sequence.TargetSampleRateLevel > 0)
@@ -978,14 +1101,15 @@ void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& Scatte
 				}
 
 				const uint32 Float4sPerBone = GetFloat4sPerBone();
-				const uint32 FrameFloat4Offset = Sequence.BufferAllocation.Offset + Sequence.NumAnimBones * FrameIndex * Float4sPerBone;
-				TArrayView<FVector4f> DstFloat4s = ScatterUploader.Add_GetRef<FVector4f>(FrameFloat4Offset, Sequence.NumAnimBones * Float4sPerBone);
+				const uint32 FrameFloat4Offset = Sequence.BufferAllocation.Offset + Sequence.GetNumAnimCompactBones() * FrameIndex * Float4sPerBone;
+				TArrayView<FVector4f> DstFloat4s = ScatterUploader.Add_GetRef<FVector4f>(FrameFloat4Offset, Sequence.GetNumAnimCompactBones() * Float4sPerBone);
 
-				for (uint16 BoneIndex = 0; BoneIndex < Sequence.NumAnimBones; ++BoneIndex)
+				for (uint16 AnimCompactBoneIndex = 0; AnimCompactBoneIndex < Sequence.GetNumAnimCompactBones(); ++AnimCompactBoneIndex)
 				{
+					const uint16 AnimBoneIndex = Sequence.AnimCompactBoneTable->AnimCompactToAnimBone[AnimCompactBoneIndex];
 					FBoneTransformWithUniformScale Transform;
-					Transform.SetTransform(FTransform3f(AnimLocalPoses[BoneIndex]));
-					WriteBoneTransform(DstFloat4s, BoneIndex, Transform);
+					Transform.SetTransform(FTransform3f(AnimLocalPoses[AnimBoneIndex]));
+					WriteBoneTransform(DstFloat4s, AnimCompactBoneIndex, Transform);
 				}
 
 				Sequence.NumFramesUploaded++;
@@ -1017,7 +1141,8 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 	float DeltaTime,
 	TConstArrayView<FSkinningTransformProvider::FProviderIndirection> Indirections,
 	TConstArrayView<FSkinningSceneExtensionProxy*> Proxies,
-	int32& NumTotalFramesRequested,
+	uint32& NumTotalFramesRequested,
+	uint32& NumTotalSequenceTransforms,
 	TConstArrayView<FTrackUpdateRequest> TrackUpdateRequests,
 	FRDGBuffer* LayerHeaderBuffer,
 	FRDGBuffer* SamplePoseBuffer,
@@ -1072,8 +1197,8 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 				int32 KeyIndex0, KeyIndex1;
 				float Alpha;
 				TrackData.Sequence.GetKeyIndicesFromTime(KeyIndex0, KeyIndex1, Alpha, TrackData.Position, TrackData.LoopMode);
-				NumTotalFramesRequested += TrackData.Sequence.RequestFrame(KeyIndex0);
-				NumTotalFramesRequested += TrackData.Sequence.RequestFrame(KeyIndex1);
+				TrackData.Sequence.RequestFrame(KeyIndex0, NumTotalFramesRequested, NumTotalSequenceTransforms);
+				TrackData.Sequence.RequestFrame(KeyIndex1, NumTotalFramesRequested, NumTotalSequenceTransforms);
 
 				UE::HLSL::FSamplePoseData& Sample = SampleUpload[Group.SampleBaseOffset + Group.NextSampleWriteIndex++];
 				Sample.Alpha                            = Alpha;
@@ -1082,7 +1207,7 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 				Sample.SequenceTransformBufferOffset    = TrackData.Sequence.BufferAllocation.Offset;
 				Sample.RetargetingTransformBufferOffset = TrackData.Mapping.RetargetingTransformBufferOffset;
 				Sample.RetargetingDataBufferOffset      = TrackData.Mapping.RetargetingDataBufferAllocation.Offset * sizeof(UE::HLSL::FBoneRetargetingData);
-				Sample.NumAnimBones                     = TrackData.Sequence.NumAnimBones;
+				Sample.NumAnimBones                     = TrackData.NumAnimCompactBones;
 				Sample.Weight                           = PackedData.GetSampleWeight(SampleIndex).GetFloat();
 
 				if (SampleIndex == 0)
@@ -1099,8 +1224,8 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 			int32 KeyIndex0, KeyIndex1;
 			float Alpha;
 			TrackData.Sequence.GetKeyIndicesFromTime(KeyIndex0, KeyIndex1, Alpha, TrackData.Position, TrackData.LoopMode);
-			NumTotalFramesRequested += TrackData.Sequence.RequestFrame(KeyIndex0);
-			NumTotalFramesRequested += TrackData.Sequence.RequestFrame(KeyIndex1);
+			TrackData.Sequence.RequestFrame(KeyIndex0, NumTotalFramesRequested, NumTotalSequenceTransforms);
+			TrackData.Sequence.RequestFrame(KeyIndex1, NumTotalFramesRequested, NumTotalSequenceTransforms);
 
 			UE::HLSL::FSamplePoseData& Sample = SampleUpload[Group.SampleBaseOffset + Group.NextSampleWriteIndex++];
 			Sample.Alpha                            = Alpha;
@@ -1109,7 +1234,7 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 			Sample.SequenceTransformBufferOffset    = TrackData.Sequence.BufferAllocation.Offset;
 			Sample.RetargetingTransformBufferOffset = TrackData.Mapping.RetargetingTransformBufferOffset;
 			Sample.RetargetingDataBufferOffset      = TrackData.Mapping.RetargetingDataBufferAllocation.Offset * sizeof(UE::HLSL::FBoneRetargetingData);
-			Sample.NumAnimBones                     = TrackData.Sequence.NumAnimBones;
+			Sample.NumAnimBones                     = TrackData.NumAnimCompactBones;
 			Sample.Weight                           = 1.0f;
 
 			Result.NumSamples = 1;
@@ -1380,17 +1505,49 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 		return;
 	}
 
-	uint32 NumTotalSequenceTransforms = 0;
+	uint32& NumTotalFramesRequested = *GraphBuilder.AllocPOD<uint32>();
+	NumTotalFramesRequested = 0;
+
+	uint32& NumTotalSequenceTransforms = *GraphBuilder.AllocPOD<uint32>();
+	NumTotalSequenceTransforms = 0;
+
+	uint32 MaxTotalSequenceTransforms = 0;
 	uint32 NumTotalRetargetingDatas = 0;
 	uint32 NumTotalBoneHierarchyElements = 0;
 
-	const uint32 UploadBudget = FMath::Max<int32>(0, CVarAnimSequenceTransformProviderUploadBudget.GetValueOnRenderThread());
+	for (FAnimCompactBoneTable* Table : AnimCompactBoneTablesToUpload)
+	{
+		const uint16 PreviousNumAnimCompactBones = Table->NumAnimCompactBones;
+		Table->Rebuild();
+		Table->bDirty = false;
+
+		MappingsToUpload.Append(Table->ReferencingMappings);
+
+		if (PreviousNumAnimCompactBones != Table->NumAnimCompactBones)
+		{
+			for (FSequence* Sequence : Table->ReferencingSequences)
+			{
+				if (Sequence->BufferAllocation.IsValid())
+				{
+					SequenceTransformAllocator.Free(Sequence->BufferAllocation.Offset, Sequence->BufferAllocation.Count);
+					Sequence->BufferAllocation = FBufferAllocation{};
+					Sequence->InitUploadState();
+				}
+				SequencesToUpload.Add(Sequence);
+			}
+		}
+	}
+	AnimCompactBoneTablesToUpload.Empty();
+
+	SequenceTransformAllocator.Consolidate();
+
 	const uint32 Float4sPerBone = GetFloat4sPerBone();
-	uint32 MaxAnimBones = 0;
+	uint32 MaxAnimCompactBones = 0;
+	uint32 NumTotalRemainingFrames = 0;
 
 	for (FSequence* Sequence : SequencesToUpload)
 	{
-		const int32 NumFloat4s = Sequence->NumAnimBones * Sequence->NumFrames * Float4sPerBone;
+		const int32 NumFloat4s = Sequence->GetNumAnimCompactBones() * Sequence->NumFrames * Float4sPerBone;
 
 		if (!Sequence->BufferAllocation.IsValid())
 		{
@@ -1398,11 +1555,18 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 			Sequence->BufferAllocation.Offset = SequenceTransformAllocator.Allocate(NumFloat4s);
 		}
 
-		NumTotalSequenceTransforms += Sequence->GetFirstMipUploadFloat4s(Float4sPerBone);
-		MaxAnimBones = FMath::Max(MaxAnimBones, (uint32)Sequence->NumAnimBones);
+		MaxTotalSequenceTransforms += Sequence->GetFirstMipUploadTransforms();
+		MaxAnimCompactBones = FMath::Max(MaxAnimCompactBones, (uint32)Sequence->GetNumAnimCompactBones());
+		NumTotalRemainingFrames += Sequence->NumFrames - Sequence->NumFramesUploaded;
 	}
 
-	NumTotalSequenceTransforms += UploadBudget * MaxAnimBones * Float4sPerBone;
+	if (!SequencesToUpload.IsEmpty())
+	{
+		const int32 UploadBudget = FMath::Clamp(CVarAnimSequenceTransformProviderUploadBudget.GetValueOnRenderThread(), 0, (int32)NumTotalRemainingFrames);
+		const int32 NumBudgetTransforms = UploadBudget * MaxAnimCompactBones;
+		MaxTotalSequenceTransforms += NumBudgetTransforms;
+		NumTotalSequenceTransforms += NumBudgetTransforms;
+	}
 
 	for (FMapping* Mapping : MappingsToUpload)
 	{
@@ -1421,31 +1585,25 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 		const uint32 NumTransforms            = Mapping->NumCompactBones * NumRetargetingTransforms + NumInvGlobalRefPoses;
 		const uint32 NumRetargetingDatas      = Mapping->NumCompactBones;
 
-		Mapping->MappingTransformBufferAllocation.Count  = NumTransforms * GetFloat4sPerBone();
-		Mapping->MappingTransformBufferAllocation.Offset = SequenceTransformAllocator.Allocate(NumTransforms * GetFloat4sPerBone());
+		Mapping->MappingTransformBufferAllocation.Count  = NumTransforms * Float4sPerBone;
+		Mapping->MappingTransformBufferAllocation.Offset = SequenceTransformAllocator.Allocate(NumTransforms * Float4sPerBone);
 
 		Mapping->InvGlobalRefPoseTransformBufferOffset = Mapping->MappingTransformBufferAllocation.Offset;
-		Mapping->RetargetingTransformBufferOffset      = Mapping->MappingTransformBufferAllocation.Offset + NumInvGlobalRefPoses * GetFloat4sPerBone();
+		Mapping->RetargetingTransformBufferOffset      = Mapping->MappingTransformBufferAllocation.Offset + NumInvGlobalRefPoses * Float4sPerBone;
 
 		Mapping->RetargetingDataBufferAllocation.Count = NumRetargetingDatas;
 		Mapping->RetargetingDataBufferAllocation.Offset = RetargetingDataAllocator.Allocate(NumRetargetingDatas);
 
-		NumTotalSequenceTransforms += NumTransforms * GetFloat4sPerBone();
+		MaxTotalSequenceTransforms += NumTransforms;
+		NumTotalSequenceTransforms += NumTransforms;
 		NumTotalRetargetingDatas  += NumRetargetingDatas;
 	}
 
-	if (!MappingsToUpload.IsEmpty())
+	if (!MappingsToUpload.IsEmpty() || !ProxyUserDatasToUpload.IsEmpty())
 	{
 		GraphBuilder.AddPostExecuteCallback([this]
 		{
 			MappingsToUpload.Empty();
-		});
-	}
-
-	if (!ProxyUserDatasToUpload.IsEmpty())
-	{
-		GraphBuilder.AddPostExecuteCallback([this]
-		{
 			ProxyUserDatasToUpload.Empty();
 		});
 	}
@@ -1459,9 +1617,6 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 		LOD.BoneMapBufferOffset = LOD.BoneMapBufferAllocation.Offset;
 		NumTotalBoneHierarchyElements += NumBoneMapEntries;
 	}
-
-	int32& NumTotalFramesRequested = *GraphBuilder.AllocPOD<int32>();
-	NumTotalFramesRequested = 0;
 
 	uint32 NumTotalEntries = 0;
 	uint32 NumTotalSamples = 0;
@@ -1491,6 +1646,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 			, Indirections = Context.Indirections
 			, Proxies = Context.Proxies
 			, &NumTotalFramesRequested
+			, &NumTotalSequenceTransforms
 			, TrackUpdateRequests = MoveTemp(TrackUpdateRequests)
 			, LayerHeaderBuffer
 			, SamplePoseBuffer
@@ -1499,7 +1655,7 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 			, &DispatchGroups
 		] (FRHICommandList& RHICmdList) mutable
 	{
-		UploadBlockHeaders(RHICmdList, WorldTime, DeltaTime, Indirections, Proxies, NumTotalFramesRequested, TrackUpdateRequests, LayerHeaderBuffer, SamplePoseBuffer, NumTotalEntries, NumTotalSamples, DispatchGroups);
+		UploadBlockHeaders(RHICmdList, WorldTime, DeltaTime, Indirections, Proxies, NumTotalFramesRequested, NumTotalSequenceTransforms, TrackUpdateRequests, LayerHeaderBuffer, SamplePoseBuffer, NumTotalEntries, NumTotalSamples, DispatchGroups);
 	});
 
 	FRDGBuffer* SequenceTransformBuffer = SequenceTransformPersistentBuffer.ResizeBufferIfNeeded(GraphBuilder, SequenceTransformAllocator.GetMaxSize());
@@ -1509,17 +1665,26 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 	SET_MEMORY_STAT(STAT_AnimSequenceTransformProvider_SequenceTransformMemory, SequenceTransformBuffer->Desc.GetSize());
 	SET_MEMORY_STAT(STAT_AnimSequenceTransformProvider_RetargetingDataMemory, RetargetingDataBuffer->Desc.GetSize());
 
+	SET_MEMORY_STAT(STAT_AnimSequenceTransformProvider_ProxyDataMemory, TotalProxyMemory);
+	SET_MEMORY_STAT(STAT_AnimSequenceTransformProvider_MappingDataMemory, TotalMappingMemory);
+	SET_MEMORY_STAT(STAT_AnimSequenceTransformProvider_SequenceDataMemory, TotalSequenceMemory);
+
 	bool bExecuteScatterUpload = false;
 
-	if (NumTotalSequenceTransforms > 0)
+	if (MaxTotalSequenceTransforms > 0)
 	{
 		Context.ScatterUploadBuilder.AddPrerequisiteTask(ProcessTask);
 
-		Context.ScatterUploadBuilder.AddPass(GraphBuilder, SequenceTransformUploadBuffer, SequenceTransformBuffer, NumTotalSequenceTransforms, sizeof(FVector4f), TEXT("AnimSequenceTransformProvider.Sequences"),
+		Context.ScatterUploadBuilder.AddPass(GraphBuilder, SequenceTransformUploadBuffer, SequenceTransformBuffer, MaxTotalSequenceTransforms * Float4sPerBone, sizeof(FVector4f), TEXT("AnimSequenceTransformProvider.Sequences"),
+			[&NumTotalSequenceTransforms, Float4sPerBone] () -> uint32
+			{
+				return NumTotalSequenceTransforms * Float4sPerBone;
+			},
 			[this, &NumTotalFramesRequested] (FRDGScatterUploader& ScatterUploader)
-		{
-			UploadSequences(ScatterUploader, NumTotalFramesRequested);
-		});
+			{
+				UploadSequences(ScatterUploader, NumTotalFramesRequested);
+			}
+		);
 
 		bExecuteScatterUpload = true;
 	}
@@ -1539,7 +1704,11 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 				{
 					UE::HLSL::FBoneRetargetingData& RetargetingData = DstRetargetingDatas[CompactBoneIndex];
 					RetargetingData.RetargetMode  = Mapping->RetargetingTables.Mode[CompactBoneIndex];
-					RetargetingData.AnimBoneIndex = Mapping->RetargetingTables.CompactToAnim[CompactBoneIndex];
+					const uint16 AnimBone = Mapping->RetargetingTables.CompactToAnim[CompactBoneIndex];
+					const FAnimCompactBoneTable* Table = Mapping->RetargetingTables.AnimCompactBoneTable;
+					RetargetingData.AnimBoneIndex = (AnimBone != INVALID_BONE_INDEX && Table && Table->AnimBoneToAnimCompact.IsValidIndex(AnimBone))
+						? Table->AnimBoneToAnimCompact[AnimBone]
+						: INVALID_BONE_INDEX;
 					RetargetingData.bRequiresRefPoseRetarget = Mapping->RetargetingTables.bRequiresRefPoseRetarget;
 				}
 			}
