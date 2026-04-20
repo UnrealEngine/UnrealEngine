@@ -15,6 +15,7 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/Paths.h"
 #include "Misc/CommandLine.h"
+#include "Templates/UnrealTemplate.h"
 #include "HAL/PlatformProcess.h"
 #include "CoreGlobals.h"
 #include "Misc/ConfigCacheIni.h"
@@ -39,6 +40,27 @@ THIRD_PARTY_INCLUDES_END
 
 //@note Global lock as a tentative fix to narrow down UE-192420
 static UE::FRecursiveWordMutex GStackWalkingLock;
+
+// Set while a stack walk is in progress on the current thread. Without this guard,
+// a failure inside the stack walker can recurse until the stack is exhausted.
+static thread_local bool GStackWalkInProgress = false;
+
+// Returns true if it is safe to start a stack walk on the current thread. Returns false
+// if one is already in progress (the caller should bail out); in that case, an optional
+// caller-supplied buffer is populated with a short marker so its output path is not
+// left with stale data.
+static bool CanProcessStackWalk(ANSICHAR* HumanReadableString = nullptr, SIZE_T HumanReadableStringSize = 0)
+{
+	if (GStackWalkInProgress)
+	{
+		if (HumanReadableString && HumanReadableStringSize > 0)
+		{
+			FCStringAnsi::Strncpy(HumanReadableString, "[stack walker re-entered; skipping]\n", HumanReadableStringSize);
+		}
+		return false;
+	}
+	return true;
+}
 
 /** Whether appInitStackWalking() has been called successfully or not. */
 static bool GStackWalkingInitialized = false;
@@ -124,6 +146,12 @@ static constexpr ULONG GMaxCallstackDepth = 128;
 
 void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, void* Context )
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
 	InitStackWalking();
@@ -145,6 +173,12 @@ void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString,
 
 void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, void* ProgramCounter, void* Context )
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
 	InitStackWalking();
@@ -153,6 +187,12 @@ void FWindowsPlatformStackWalk::StackWalkAndDump( ANSICHAR* HumanReadableString,
 
 TArray<FProgramCounterSymbolInfo> FWindowsPlatformStackWalk::GetStack(int32 IgnoreCount, int32 MaxDepth, void* Context)
 {
+	if (!CanProcessStackWalk())
+	{
+		return TArray<FProgramCounterSymbolInfo>();
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
 	InitStackWalking();
@@ -167,6 +207,12 @@ TArray<FProgramCounterSymbolInfo> FWindowsPlatformStackWalk::GetStack(int32 Igno
 
 void FWindowsPlatformStackWalk::ThreadStackWalkAndDump(ANSICHAR* HumanReadableString, SIZE_T HumanReadableStringSize, int32 IgnoreCount, uint32 ThreadId)
 {
+	if (!CanProcessStackWalk(HumanReadableString, HumanReadableStringSize))
+	{
+		return;
+	}
+	TGuardValue<bool> ReentryGuard(GStackWalkInProgress, true);
+
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
 	InitStackWalking();
