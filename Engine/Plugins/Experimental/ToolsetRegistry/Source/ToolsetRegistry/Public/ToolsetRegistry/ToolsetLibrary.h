@@ -32,7 +32,8 @@ public:
 	 * @return A JSON Schema formatted string that describes the properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static UE_API FString ListStructProperties(UStruct* Struct, bool bUserVisiblePropertiesOnly = true);
+	static UE_API FString ListStructProperties(
+		const UStruct* Struct, bool bUserVisiblePropertiesOnly = true);
 
 	/*
 	 * Returns the values of the requested properties.

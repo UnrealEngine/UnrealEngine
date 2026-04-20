@@ -17,7 +17,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetLibrary)
 
-FString UToolsetLibrary::ListStructProperties(UStruct* Struct, bool bUserVisiblePropertiesOnly)
+FString UToolsetLibrary::ListStructProperties(
+	const UStruct* Struct, bool bUserVisiblePropertiesOnly)
 {
 	if (!Struct)
 	{
