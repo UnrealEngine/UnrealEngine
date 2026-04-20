@@ -30,12 +30,13 @@ float4 FSSSFullResolutionSample(float2 FullResLocalCoord)
 	const float FogTransmittanceMip0 = Data1.y;
 	const float FogCoverageMip0 = saturate(1.0f - FogTransmittanceMip0);
 
-	// When optimising mip level 0 to not be blurred, it is good to stop sampling FSSS at mip1 to maintain a more similar scattering look as to when this optimisation is disabled.
-	const float MinMip = FSSSGlobals.OptimisationSkipMip0 ? 1.0 : 0.0;
+	// When optimise  mip level 0 blurre away to not pay the cost and also have a sharp fog version always available.
+	const float MinBlurMip = 1.0f;
 
-	// We clamp mips to the valid range and we weight by coverage of fog/lfv only, not cloud.
-	// this is to  avoid self blurring of volumetric cloud over infinite depth causing W to tend to infinite, even with light heightfog.
-	const float Mip = FogCoverageMip0 * clamp(FSSSGlobals.FSSSSpreadScale * log2(W / 2), MinMip, FSSSGlobals.FSSSMaxMip);
+	// We clamp mips to the valid range and we weight by coverage of HeightFog+VFog+LFV only, not cloud.
+	// This is to avoid self blurring of volumetric cloud over infinite depth causing W to tend to infinite, even with light heightfog.
+	// This also prevent fog to blur/leak to appear over sharp object at in front of it when no fog is present on them. This automatically fades out the scattering.
+	const float Mip = FogCoverageMip0 * clamp(FSSSGlobals.FSSSSpreadScale * log2(W / 2), MinBlurMip, FSSSGlobals.FSSSMaxMip);
 
 	// This is a custom fade based on W for the clip above to note cause discontinuity.
 	const float FadeBasedOnW = saturate(W);
