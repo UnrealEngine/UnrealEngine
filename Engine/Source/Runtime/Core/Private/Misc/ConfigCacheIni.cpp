@@ -3441,8 +3441,6 @@ FConfigBranch::FConfigBranch()
 	}
 
 	InitFiles();
-
-	InactiveTimer = -1;
 }
 
 FConfigBranch::FConfigBranch(const FConfigFile& ExistingFile)
