@@ -364,6 +364,33 @@ static void ExpandScalabilityCVar(FConfigCacheIni* ConfigSystem, const FString& 
 	}
 }
 
+#if ALLOW_OTHER_PLATFORM_CONFIG
+
+// Find a DP that may be in another platform's config system - we can't call UDeviceProfileManager::Get().FindProfile() here because it may be
+// too early (GIsEditor may not be set, and it will break texture LOD groups)
+static FConfigCacheIni* FindDeviceProfileConfigSystem(const FString& DeviceProfileName, const TCHAR* SectionSuffix)
+{
+	FString SectionName = DeviceProfileName + SectionSuffix;
+	if (GConfig->GetSection(*SectionName, false, GDeviceProfilesIni))
+	{
+		return GConfig;
+	}
+
+	// if GConfig didn't have it, look in other platform config systems for it. this may hitch blocking on the 
+	// config systems to be loaded, but it should only happen when using another platform's DeviceProfile, which is rare
+	for (auto Pair : FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos())
+	{
+		FConfigCacheIni* PlatformSystem = FConfigCacheIni::ForPlatform(Pair.Key);
+		if (PlatformSystem->GetSection(*SectionName, false, GDeviceProfilesIni))
+		{
+			return PlatformSystem;
+		}
+	}
+
+	return nullptr;
+}
+#endif
+
 TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FString& DeviceProfileName, EDeviceProfileMode GatherMode)
 {
 	FConfigCacheIni* ConfigSystem = GConfig;
@@ -373,25 +400,23 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 	TSet<FString> FragmentCVarKeys;
 	TArray<FString> SelectedFragmentCVars;
 	bool bSingleSectionMode = GatherMode == EDeviceProfileMode::DPM_SetCVarsForSingleDP || GatherMode == EDeviceProfileMode::DPM_SetCVarsForSingleFragment;
+	const TCHAR* SectionSuffix = GatherMode == EDeviceProfileMode::DPM_SetCVarsForSingleFragment ? TEXT(" DeviceProfileFragment") : TEXT(" DeviceProfile");
 
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	// allow for a DP to be in another platform's config system - we can't call UDeviceProfileManager::Get().FindProfile() here because it is
+	// too early (GIsEditor may not be set, and it will break texture LOD groups 
+	ConfigSystem = FindDeviceProfileConfigSystem(DeviceProfileName, SectionSuffix);
+
+	checkf(ConfigSystem, TEXT("Unable to find DeviceProfile '%s' for gathering and ALLOW_OTHER_PLATFORM_CONFIG is true. Aborting since it's expected to be found..."), *DeviceProfileName);
+#endif
 
 	EPlatformMemorySizeBucket MemBucket = FPlatformMemory::GetMemorySizeBucket();
 	// if caching (for another platform), then we use the DP's PreviewMemoryBucket, instead of querying for it
 	if (GatherMode == EDeviceProfileMode::DPM_CacheValues || GatherMode == EDeviceProfileMode::DPM_CacheValuesIgnoreMatchingRules )
 	{
 #if ALLOW_OTHER_PLATFORM_CONFIG
-		// caching is not done super early, so we can assume DPs have been found now
+		// @todo: if GetPreviewMemorySizeBucket is not important, we can clean this up a lot
 		UDeviceProfile* Profile = UDeviceProfileManager::Get().FindProfile(DeviceProfileName, true);
-		if (Profile == nullptr)
-		{
-			UE_LOGF(LogDeviceProfileManager, Log, "Unable to find DeviceProfile '%ls' for gathering cvars for caching. Aborting....", *DeviceProfileName);
-			check(Profile);
-			return DeviceProfileCVars;
-		}
-
-		// use the DP's platform's configs, NOT the running platform
-		ConfigSystem = FConfigCacheIni::ForPlatform(*Profile->DeviceType);
-
 		MemBucket = Profile->GetPreviewMemorySizeBucket();
 		if(GatherMode == EDeviceProfileMode::DPM_CacheValues)
 		{
@@ -407,7 +432,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 		// the very first time, this is called to set cvars, we cache the current device's fragments
 		if (PlatformFragmentsSelected.Num() == 0)
 		{
-			PlatformFragmentsSelected = FindMatchingFragments(DeviceProfileName, GConfig);
+			PlatformFragmentsSelected = FindMatchingFragments(DeviceProfileName, ConfigSystem);
 			if(PlatformFragmentsSelected.Num())
 			{
 				// Store the fragment string:
@@ -454,7 +479,6 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 		}
 	}
 
-	const TCHAR* SectionSuffix = GatherMode == EDeviceProfileMode::DPM_SetCVarsForSingleFragment ? TEXT(" DeviceProfileFragment") : TEXT(" DeviceProfile");
 
 	// For each device profile, starting with the selected and working our way up the BaseProfileName tree,
 	FString BaseDeviceProfileName = DeviceProfileName;
@@ -975,18 +999,18 @@ void UDeviceProfileManager::ReapplyDeviceProfile(bool bForceReload, TSet<FString
 
 static void TestProfileForCircularReferences(const FString& ProfileName, const FString& ParentName, const FConfigFile &PlatformConfigFile)
 {
-	TArray<FString> ProfileDependancies;
-	ProfileDependancies.Add(ProfileName);
+	TArray<FString> ProfileDependencies;
+	ProfileDependencies.Add(ProfileName);
 	FString CurrentParent = ParentName;
 	while (!CurrentParent.IsEmpty())
 	{
-		if (ProfileDependancies.FindByPredicate([CurrentParent](const FString& InName) { return InName.Equals(CurrentParent); }))
+		if (ProfileDependencies.FindByPredicate([CurrentParent](const FString& InName) { return InName.Equals(CurrentParent); }))
 		{
 			UE_LOGF(LogDeviceProfileManager, Fatal, "Device Profile %ls has a circular dependency on %ls", *ProfileName, *CurrentParent);
 		}
 		else
 		{
-			ProfileDependancies.Add(CurrentParent);
+			ProfileDependencies.Add(CurrentParent);
 			const FString SectionName = FString::Printf(TEXT("%s %s"), *CurrentParent, *UDeviceProfile::StaticClass()->GetName());
 			CurrentParent.Reset();
 			PlatformConfigFile.GetString(*SectionName, TEXT("BaseProfileName"), CurrentParent);
