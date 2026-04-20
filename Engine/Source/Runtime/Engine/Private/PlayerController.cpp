@@ -6848,6 +6848,9 @@ ANoPawnPlayerController::ANoPawnPlayerController(const FObjectInitializer& Objec
 
 	PrimaryActorTick.bCanEverTick = false;
 
+	// NoPawnPlayerControllers should never affect streaming volumes.
+	bIsUsingStreamingVolumes = false;
+
 	// This controller's updates don't need to be replicated to the client very frequently because
 	// it's only intended to be used by the server for replication, relevancy and establishing the
 	// initial connection on the client.
