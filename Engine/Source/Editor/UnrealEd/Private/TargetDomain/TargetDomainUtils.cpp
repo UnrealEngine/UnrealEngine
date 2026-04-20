@@ -9,6 +9,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Future.h"
 #include "Compression/CompressedBuffer.h"
+#include "Cooker/CookArtifact.h"
 #include "EditorDomain/EditorDomain.h"
 #include "EditorDomain/EditorDomainUtils.h"
 #include "HAL/PlatformFileManager.h"
@@ -271,12 +272,23 @@ bool FEditorDomainOplog::IsValid() const
 	return HttpClient->IsConnected();
 }
 
-void FEditorDomainOplog::CommitPackage(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments)
+void FEditorDomainOplog::CommitPackage(FName PackageName, UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
 {
+	using namespace UE::Cook::Artifact;
+
 	FScopeLock ScopeLock(&Lock);
 
 	FCbPackage Pkg;
 
+	TArray<IPackageWriter::FCommitAttachmentInfo> Attachments;
+	Attachments.Reserve(Context.Entries.Num());
+	for (FAppendPackageMetaDataContext::FEntry& PackageMetaEntry : Context.Entries)
+	{
+		IPackageWriter::FCommitAttachmentInfo& NewAttachment = Attachments.Emplace_GetRef();
+		NewAttachment.Key = PackageMetaEntry.Key;
+		NewAttachment.Value = MoveTemp(PackageMetaEntry.Value);
+		NewAttachment.FieldStorage = PackageMetaEntry.FieldStorage;
+	}
 	TArray<FCbAttachment, TInlineAllocator<2>> CbAttachments;
 	int32 NumAttachments = Attachments.Num();
 	FOplogEntry& Entry = Entries.FindOrAdd(PackageName);
@@ -291,16 +303,21 @@ void FEditorDomainOplog::CommitPackage(FName PackageName, TArrayView<IPackageWri
 		}
 		SortedAttachments.Sort([](const IPackageWriter::FCommitAttachmentInfo& A, const IPackageWriter::FCommitAttachmentInfo& B)
 			{
-				return A.Key.Compare(B.Key, ESearchCase::IgnoreCase) < 0;
+				return A.Key.ToString().Compare(B.Key.ToString(), ESearchCase::IgnoreCase) < 0;
 			});
 		CbAttachments.Reserve(NumAttachments);
 		for (const IPackageWriter::FCommitAttachmentInfo* AttachmentInfo : SortedAttachments)
 		{
+			// All attachment keys are ASCII; convert FName to UTF-8 string view for the HTTP client APIs.
+			const FString KeyStr = AttachmentInfo->Key.ToString();
+			auto KeyConversion = StringCast<UTF8CHAR>(*KeyStr);
+			const FUtf8StringView KeyView(KeyConversion.Get(), KeyConversion.Length());
+
 			const FCbAttachment& CbAttachment = CbAttachments.Add_GetRef(CreateAttachment(AttachmentInfo->Value));
-			check(!IsReservedOplogKey(AttachmentInfo->Key));
+			check(!IsReservedOplogKey(KeyView));
 			Pkg.AddAttachment(CbAttachment);
 			Entry.Attachments.Add(FOplogEntry::FAttachment{
-				UE::FZenStoreHttpClient::FindOrAddAttachmentId(AttachmentInfo->Key), CbAttachment.GetHash() });
+				UE::FZenStoreHttpClient::FindOrAddAttachmentId(KeyView), CbAttachment.GetHash() });
 		}
 	}
 
@@ -463,13 +480,13 @@ void FEditorDomainOplog::GetOplogAttachments(TArrayView<FName> PackageNames,
 	});
 }
 
-void CommitEditorDomainCookAttachments(FName PackageName, TArrayView<IPackageWriter::FCommitAttachmentInfo> Attachments)
+void CommitEditorDomainCookAttachments(FName PackageName, UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
 {
 	if (!GEditorDomainOplog)
 	{
 		return;
 	}
-	GEditorDomainOplog->CommitPackage(PackageName, Attachments);
+	GEditorDomainOplog->CommitPackage(PackageName, Context);
 }
 
 void CookInitialize()

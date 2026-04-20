@@ -2,6 +2,7 @@
 
 #include "Cooker/CookDeterminismManager.h"
 
+#include "Cooker/CookArtifact.h"
 #include "Misc/StringBuilder.h"
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -113,13 +114,13 @@ FString FDeterminismManager::GetCurrentPackageDiagnosticsAsText()
 	return FString(*Logger);
 }
 
-void FDeterminismManager::AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments)
+void FDeterminismManager::AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
 {
 	PackageData.Sort();
 	FCbWriter Writer;
 	if (TrySave(Writer))
 	{
-		OutAttachments.Add(IPackageWriter::FCommitAttachmentInfo{ DeterminismManagerName, Writer.Save().AsObject() });
+		Context.SetAttachment(DeterminismManagerName, Writer.Save().AsObject());
 	}
 }
 

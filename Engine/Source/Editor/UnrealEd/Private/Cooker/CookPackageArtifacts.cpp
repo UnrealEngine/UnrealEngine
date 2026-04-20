@@ -3,6 +3,7 @@
 #include "CookPackageArtifacts.h"
 
 #include "Algo/Sort.h"
+#include "Cooker/CookArtifact.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Cooker/CookAssetRegistryAccessTracker.h"
@@ -1323,33 +1324,31 @@ void FIncrementalCookAttachments::Empty()
 }
 
 template <typename WritableType>
-static void AddAttachment(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments,
+static void AddAttachment(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context,
 	WritableType&& Writable, FUtf8StringView AttachmentKey)
 {
 	FCbWriter Writer;
 	Writer << Writable;
-	IPackageWriter::FCommitAttachmentInfo& Attachment = OutAttachments.Emplace_GetRef();
-	Attachment.Key = AttachmentKey;
-	Attachment.Value = Writer.Save().AsObject();
+	Context.SetAttachment(FName(AttachmentKey), Writer.Save().AsObject(), Artifact::Attachment);
 }
 
-void FIncrementalCookAttachments::AppendCommitAttachments(TArray<IPackageWriter::FCommitAttachmentInfo>& OutAttachments)
+void FIncrementalCookAttachments::AppendCommitAttachments(UE::Cook::Artifact::FAppendPackageMetaDataContext& Context)
 {
 	if (Artifacts.IsValid())
 	{
-		AddAttachment(OutAttachments, Artifacts, PackageArtifactsAttachmentKey);
+		AddAttachment(Context, Artifacts, PackageArtifactsAttachmentKey);
 	}
 	if (!BuildDefinitions.Definitions.IsEmpty())
 	{
-		AddAttachment(OutAttachments, BuildDefinitions, BuildDefinitionsAttachmentKey);
+		AddAttachment(Context, BuildDefinitions, BuildDefinitionsAttachmentKey);
 	}
 	if (!ImportsCheckerData.IsEmpty())
 	{
-		AddAttachment(OutAttachments, ImportsCheckerData, ImportsCheckerAttachmentKey);
+		AddAttachment(Context, ImportsCheckerData, ImportsCheckerAttachmentKey);
 	}
 	if (!LogMessages.IsEmpty())
 	{
-		AddAttachment(OutAttachments, FLogMessagesArray(LogMessages), LogMessagesAttachmentKey);
+		AddAttachment(Context, FLogMessagesArray(LogMessages), LogMessagesAttachmentKey);
 	}
 }
 

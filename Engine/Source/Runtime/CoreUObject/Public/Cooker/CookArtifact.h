@@ -4,16 +4,24 @@
 
 #if WITH_EDITOR
 #include "Containers/Map.h"
+#include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Guid.h"
+#include "Serialization/CompactBinary.h"
+#include "Serialization/CompactBinaryWriter.h"
+#include "Serialization/PackageWriter.h"
 #include "Templates/RefCounting.h"
+#include "Templates/UniquePtr.h"
 
 class ITargetPlatform;
 class UCookOnTheFlyServer;
+class UPackage;
+namespace UE::Cook { class FSaveCookedPackageContext; }
 namespace UE::Cook { class ICookArtifactReader; }
 namespace UE::Cook { class ICookInfo; }
 namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
+namespace UE::TargetDomain { class FEditorDomainOplog; }
 
 namespace UE::Cook
 {
@@ -141,6 +149,56 @@ private:
 	friend UCookOnTheFlyServer;
 };
 
+/**
+ * Context passed to ICookArtifact::AppendPackageMetadata.
+ * Allows artifacts to store data along with the package's op that is recalculated each time the package is incrementally recooked.
+ */
+struct FAppendPackageMetaDataContext
+{
+	friend class UE::TargetDomain::FEditorDomainOplog;
+	friend class UE::Cook::FSaveCookedPackageContext;
+public:
+	const UPackage* Package = nullptr;
+	/**
+	 * Stores a pre-built FCbObject as the attachment for Key. Use this for conditional
+	 * cases where the attachment should only be written when data is available.
+	 */
+	COREUOBJECT_API void SetAttachment(FName Key, FCbObject Value, EFieldStorage InFieldStorage = EFieldStorage::Attachment);
+
+	bool HasEntries() { return !Entries.IsEmpty(); }
+private:
+	struct FEntry
+	{
+		FName Key;
+		FCbObject Value;
+		EFieldStorage FieldStorage;
+	};
+	TArray<FEntry, TInlineAllocator<4>> Entries;
+};
+
+/**
+ * Context passed to ICookArtifact::StoreDataInOplog. Allows artifacts to contribute
+ * global per-cook attachment data without directly accessing the package writer.
+ */
+struct FStoreDataInOplogContext
+{
+	friend UCookOnTheFlyServer;
+public:
+	/**
+	 * Stores a pre-built FCbObject as the attachment for Key.
+	 */
+	COREUOBJECT_API void AppendOp(FName OpName, FCbObject Object);
+
+private:
+
+	struct FEntry
+	{
+		FName Key;
+		FCbObject Value;
+	};
+	TArray<FEntry, TInlineAllocator<4>> Entries;
+};
+
 } // namespace UE::Cook::Artifact
 
 namespace UE::Cook
@@ -205,6 +263,24 @@ public:
 	 * need to prune stale information from packages that were incrementally recooked.
 	 */
 	virtual void UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
+	{
+	}
+
+	/**
+	 * Called once per cooked package. Contribute per-package metadata by calling
+	 * Context.SetAttachment 
+	 */
+	virtual void AppendPackageMetadata(Artifact::FAppendPackageMetaDataContext& Context)
+	{
+	}
+
+	/**
+	 * Called once at the end of a cook session (CookByTheBookFinished). Contribute
+	 * global cook metadata by calling Context.AppendOp
+	 * 
+	 * Allows additional attachments to be added to the oplog.
+	 */
+	virtual void StoreDataInOplog(Artifact::FStoreDataInOplogContext& Context)
 	{
 	}
 };

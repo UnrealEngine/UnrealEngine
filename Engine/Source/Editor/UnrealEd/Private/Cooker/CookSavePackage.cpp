@@ -12,6 +12,7 @@
 #include "Cooker/CookDiagnostics.h"
 #include "Cooker/CookEvents.h"
 #include "Cooker/CookGenerationHelper.h"
+#include "Cooker/CookArtifact.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookLogPrivate.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
@@ -984,16 +985,33 @@ void FSaveCookedPackageContext::RecordCookImportsCheckerData()
 
 TArray<IPackageWriter::FCommitAttachmentInfo> FSaveCookedPackageContext::GetCommitAttachments()
 {
-	TArray<IPackageWriter::FCommitAttachmentInfo> Result;
+	using namespace UE::Cook::Artifact;
+	FAppendPackageMetaDataContext Context;
+	Context.Package = Package;
+
+	for (const TRefCountPtr<UE::Cook::ICookArtifact>& Artifact : COTFS.CookArtifacts)
+	{
+		Artifact->AppendPackageMetadata(Context);
+	}
+
 	if (!COTFS.bLegacyBuildDependencies)
 	{
-		PlatformCookAttachments.AppendCommitAttachments(Result);
+		PlatformCookAttachments.AppendCommitAttachments(Context);
 	}
 	if (CookContext->DeterminismManager)
 	{
-		CookContext->DeterminismManager->AppendCommitAttachments(Result);
+		CookContext->DeterminismManager->AppendCommitAttachments(Context);
 	}
 
+	TArray<IPackageWriter::FCommitAttachmentInfo> Result;
+	Result.Reserve(Context.Entries.Num());
+	for (FAppendPackageMetaDataContext::FEntry& PackageMetaEntry : Context.Entries)
+	{
+		IPackageWriter::FCommitAttachmentInfo& Info = Result.Emplace_GetRef();
+		Info.Key = PackageMetaEntry.Key;
+		Info.Value = MoveTemp(PackageMetaEntry.Value);
+		Info.FieldStorage = PackageMetaEntry.FieldStorage;
+	}
 	return Result;
 }
 
@@ -1030,5 +1048,4 @@ bool FSaveCookedPackageContext::HasSavePackageResult() const
 {
 	return CommitType == EReachability::Runtime;
 }
-
 } // namespace UE::Cook
