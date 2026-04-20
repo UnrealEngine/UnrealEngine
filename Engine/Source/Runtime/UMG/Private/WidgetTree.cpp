@@ -18,6 +18,14 @@ UWidgetTree::UWidgetTree(const FObjectInitializer& ObjectInitializer)
 {
 }
 
+#if WITH_EDITOR
+bool UWidgetTree::IsCapturingAsRootObjectForTransaction() const 
+{ 
+	// Track changes for child UWidgets with this WidgetTree as the outer
+	return true; 
+}
+#endif //WITH_EDITOR
+
 UWorld* UWidgetTree::GetWorld() const
 {
 	// The outer of a widget tree should be a user widget
