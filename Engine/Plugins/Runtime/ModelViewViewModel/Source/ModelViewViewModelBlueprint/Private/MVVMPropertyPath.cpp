@@ -360,12 +360,19 @@ TArray<UE::MVVM::FMVVMConstFieldVariant> FMVVMBlueprintPropertyPath::GetComponen
 
 	for (const FMVVMBlueprintFieldPath& Path : Paths)
 	{
-		if (const FProperty* PropertyPtr = Path.GetField(InSelfContext).GetProperty())
+		const UE::MVVM::FMVVMConstFieldVariant Field = Path.GetField(InSelfContext);
+		if (!Field.IsProperty())
+		{
+			// Pass functions through directly
+			Result.Add(Field);
+			continue;
+		}
+		if (const FProperty* PropertyPtr = Field.GetProperty())
 		{
 			const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(PropertyPtr);
 			if (!ObjectProperty)
 			{
-				Result.Add(Path.GetField(InSelfContext));
+				Result.Add(Field);
 				continue;
 			}
 
@@ -377,7 +384,7 @@ TArray<UE::MVVM::FMVVMConstFieldVariant> FMVVMBlueprintPropertyPath::GetComponen
 			{
 				if (!OwningWidget)
 				{
-					Result.Add(Path.GetField(InSelfContext));
+					Result.Add(Field);
 					continue;
 				}
 
@@ -403,7 +410,7 @@ TArray<UE::MVVM::FMVVMConstFieldVariant> FMVVMBlueprintPropertyPath::GetComponen
 				}
 			}
 		}					
-		Result.Add(Path.GetField(InSelfContext));		
+		Result.Add(Field);		
 	}
 
 	return Result;
