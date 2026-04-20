@@ -14,6 +14,7 @@ class FScene;
 class FStaticMeshBatch;
 class FViewInfo;
 
+class FVertexFactoryType;
 struct FPrimitiveViewRelevance;
 
 enum class EVelocityPass : uint32
@@ -31,6 +32,82 @@ enum class EVelocityPass : uint32
 };
 
 EMeshPass::Type GetMeshPassFromVelocityPass(EVelocityPass VelocityPass);
+
+enum EVelocityPassMode
+{
+	Velocity_Standard,
+	Velocity_ClippedDepth,
+	Velocity_StereoMotionVectors,
+};
+
+class FVelocityVS : public FMeshMaterialShader
+{
+public:
+	DECLARE_SHADER_TYPE(FVelocityVS, MeshMaterial);
+
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+	{
+		return false;
+	}
+
+	FVelocityVS() = default;
+	FVelocityVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FMeshMaterialShader(Initializer)
+	{}
+};
+
+class FVelocityPS : public FMeshMaterialShader
+{
+public:
+	DECLARE_SHADER_TYPE(FVelocityPS, MeshMaterial);
+
+	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
+	{
+		return false;
+	}
+
+	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetRenderTargetOutputFormat(0, PF_A16B16G16R16);
+		OutEnvironment.SetRenderTargetOutputFormat(1, PF_A16B16G16R16);
+
+		// We support velocity on thin translucent only with masking, and only if the material is only made of thin translucent shading model.
+		OutEnvironment.SetDefine(TEXT("VELOCITY_THIN_TRANSLUCENT_MODE"), Parameters.MaterialParameters.ShadingModels.HasOnlyShadingModel(MSM_ThinTranslucent));
+	}
+
+	FVelocityPS() = default;
+	FVelocityPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FMeshMaterialShader(Initializer)
+	{}
+};
+
+bool GetVelocityPassShaders(
+	const FMaterial& Material,
+	const FVertexFactoryType* VertexFactoryType,
+	ERHIFeatureLevel::Type FeatureLevel,
+	EVelocityPassMode PassMode,
+	TShaderRef<FVelocityVS>& VertexShader,
+	TShaderRef<FVelocityPS>& PixelShader);
+
+bool SupportsPixelShaderMotionVectorWorldOffset(EShaderPlatform ShaderPlatform);
+
+/** 
+* Resolves motion vector world offset and writes the merged velocity into an output texture.
+* The SLW variant writes only to pixels that have MVWO data, leaving the rest untouched.
+*
+* @param StandardVelocityTexture  Contains standard velocity
+* @param MVWOOffsetTexture        Contains the MVWO offset
+* @param OutputVelocityTexture    Receives the merged velocity. Only pixels with MVWO data are written.
+*/
+void ResolveSLWMotionVectorWorldOffset(
+	FRDGBuilder& GraphBuilder,
+	TArrayView<FViewInfo> InViews,
+	FRDGTextureRef DepthResolve,
+	FRDGTextureRef StandardVelocityTexture,
+	FRDGTextureRef MVWOOffsetTexture,
+	FRDGTextureRef OutputVelocityTexture,
+	EShaderPlatform ShaderPlatform);
 
 // Group Velocity Rendering accessors, types, etc.
 struct FVelocityRendering

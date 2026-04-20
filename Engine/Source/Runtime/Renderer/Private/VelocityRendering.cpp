@@ -134,35 +134,12 @@ bool SupportsPixelShaderMotionVectorWorldOffset(EShaderPlatform ShaderPlatform)
 	return NeedVelocityDepth(ShaderPlatform) && VelocitySupportsPixelShaderMotionVectorWorldOffset(ShaderPlatform);
 }
 
-class FVelocityVS : public FMeshMaterialShader
-{
-public:
-	DECLARE_SHADER_TYPE(FVelocityVS, MeshMaterial);
-
-	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
-	{
-		return false;
-	}
-
-	FVelocityVS() = default;
-	FVelocityVS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FMeshMaterialShader(Initializer)
-	{}
-};
-
 bool SupportsTranslucentClippedDepth(EShaderPlatform ShaderPlatform)
 {
 	// Translucent clipped depth requires atomics on uint64. So holds the same requirement of Nanite.
 	static FShaderPlatformCachedIniValue<int32> PerPlatformCVar(TEXT("r.Velocity.OutputTranslucentClippedDepth.Supported"));
 	return FDataDrivenShaderPlatformInfo::GetSupportsNanite(ShaderPlatform) && (PerPlatformCVar.Get(ShaderPlatform) != 0);
 }
-
-enum EVelocityPassMode
-{
-	Velocity_Standard,
-	Velocity_ClippedDepth,
-	Velocity_StereoMotionVectors,
-};
 
 // Use template to allow shader pipeline binding for better performance on some platforms
 template <EVelocityPassMode PassMode>
@@ -237,32 +214,6 @@ public:
 	{}
 };
 
-class FVelocityPS : public FMeshMaterialShader
-{
-public:
-	DECLARE_SHADER_TYPE(FVelocityPS, MeshMaterial);
-
-	static bool ShouldCompilePermutation(const FMeshMaterialShaderPermutationParameters& Parameters)
-	{
-		return false;
-	}
-
-	static void ModifyCompilationEnvironment(const FMaterialShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetRenderTargetOutputFormat(0, PF_A16B16G16R16);
-		OutEnvironment.SetRenderTargetOutputFormat(1, PF_A16B16G16R16);
-
-		// We support velocity on thin translucent only with masking, and only if the material is only made of thin translucent shading model.
-		OutEnvironment.SetDefine(TEXT("VELOCITY_THIN_TRANSLUCENT_MODE"), Parameters.MaterialParameters.ShadingModels.HasOnlyShadingModel(MSM_ThinTranslucent));
-	}
-
-	FVelocityPS() = default;
-	FVelocityPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-		: FMeshMaterialShader(Initializer)
-	{}
-};
-
 // Use template to allow shader pipeline binding for better performance on some platforms
 template <EVelocityPassMode PassMode>
 class TVelocityPS : public FVelocityPS
@@ -325,11 +276,17 @@ public:
 	DECLARE_GLOBAL_SHADER(FMotionVectorWorldOffsetVelocityResolveCS);
 	SHADER_USE_PARAMETER_STRUCT(FMotionVectorWorldOffsetVelocityResolveCS, FGlobalShader);
 
+	class FSLWResolve : SHADER_PERMUTATION_BOOL("SLW_RESOLVE");
+	using FPermutationDomain = TShaderPermutationDomain<FSLWResolve>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters,)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, DepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, VelocityTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWMotionVectorWorldOffset)
+		//SLW permutation needs 2 inputs and 1 output
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, MotionVectorWorldOffset)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWOutputVelocity)
 	END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 	static int GetGroupSize()
@@ -700,7 +657,10 @@ void FSceneRenderer::RenderVelocities(
 					PassParameters->VelocityTexture = GraphBuilder.CreateSRV(MotionVectorWorldOffsetTexture);
 					PassParameters->RWMotionVectorWorldOffset = GraphBuilder.CreateUAV(SceneTextures.Velocity);
 
-					TShaderMapRef<SHADER> ComputeShader(View.ShaderMap);
+					FMotionVectorWorldOffsetVelocityResolveCS::FPermutationDomain PermutationVector;
+					PermutationVector.Set<FMotionVectorWorldOffsetVelocityResolveCS::FSLWResolve>(false);
+					TShaderMapRef<FMotionVectorWorldOffsetVelocityResolveCS> ComputeShader(View.ShaderMap, PermutationVector);
+
 					FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), SHADER::GetGroupSize());
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
@@ -732,6 +692,57 @@ void FSceneRenderer::RenderVelocities(
 #endif
 
 
+}
+
+
+void ResolveSLWMotionVectorWorldOffset(
+	FRDGBuilder& GraphBuilder,
+	TArrayView<FViewInfo> InViews,
+	FRDGTextureRef DepthResolve,
+	FRDGTextureRef StandardVelocityTexture,
+	FRDGTextureRef MVWOOffsetTexture,
+	FRDGTextureRef OutputVelocityTexture,
+	EShaderPlatform ShaderPlatform)
+{
+	if (!SupportsPixelShaderMotionVectorWorldOffset(ShaderPlatform)
+		|| !StandardVelocityTexture || !MVWOOffsetTexture || !OutputVelocityTexture)
+	{
+		return;
+	}
+
+	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
+	{
+		FViewInfo& View = InViews[ViewIndex];
+
+		if (!View.ShouldRenderView() || !View.bSLWUsesMotionVectorWorldOffset)
+		{
+			continue;
+		}
+
+		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
+
+		typedef FMotionVectorWorldOffsetVelocityResolveCS SHADER;
+		SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
+		PassParameters->View = View.GetShaderParameters();
+		PassParameters->DepthTexture = GraphBuilder.CreateSRV(DepthResolve);
+		PassParameters->VelocityTexture = GraphBuilder.CreateSRV(StandardVelocityTexture);
+		PassParameters->MotionVectorWorldOffset = GraphBuilder.CreateSRV(MVWOOffsetTexture);
+		PassParameters->RWOutputVelocity = GraphBuilder.CreateUAV(OutputVelocityTexture);
+
+		SHADER::FPermutationDomain PermutationVector;
+		PermutationVector.Set<SHADER::FSLWResolve>(true);
+		TShaderMapRef<SHADER> ComputeShader(View.ShaderMap, PermutationVector);
+
+		FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), SHADER::GetGroupSize());
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("SLWMotionVectorWorldOffsetResolve %dx%d",
+				View.ViewRect.Width(),
+				View.ViewRect.Height()),
+			ComputeShader,
+			PassParameters,
+			GroupCount);
+	}
 }
 
 void FMobileSceneRenderer::RenderVelocityPass(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams)

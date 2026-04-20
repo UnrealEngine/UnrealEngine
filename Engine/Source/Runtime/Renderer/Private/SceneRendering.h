@@ -1475,6 +1475,9 @@ public:
 	/** Whether the view has any materials that uses motion vector offset to apply per pixel modification of velocities*/
 	uint32 bUsesMotionVectorWorldOffset : 1;
 
+	/** Whether the view has any Single Layer Water materials that use motion vector world offset. */
+	uint32 bSLWUsesMotionVectorWorldOffset : 1;
+
 	/** Whether fog should only be computed on rendered opaque pixels or not. */
 	uint32 bFogOnlyOnRenderedOpaque : 1;
 

@@ -1429,6 +1429,7 @@ void FRelevancePacket::Finalize()
 	NaniteCustomDepthInstances.AppendTo(WriteView.NaniteCustomDepthInstances);
 	WriteView.bUsesCustomDepth |= bUsesCustomDepth;
 	WriteView.bUsesMotionVectorWorldOffset |= bUsesMotionVectorWorldOffset;
+	WriteView.bSLWUsesMotionVectorWorldOffset |= bSLWUsesMotionVectorWorldOffset;
 	WriteView.bUsesCustomStencil |= bUsesCustomStencil;
 	WriteView.SubstrateViewData.MaxClosurePerPixel = FMath::Max(WriteView.SubstrateViewData.MaxClosurePerPixel, 8u - FMath::CountLeadingZeros8(SubstrateClosureCountMask));
 	WriteView.SubstrateViewData.MaxBytesPerPixel = FMath::Max(WriteView.SubstrateViewData.MaxBytesPerPixel, SubstrateUintPerPixel * 4u);
@@ -1826,6 +1827,11 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 									{
 										DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SingleLayerWaterPass);
 										DrawCommandPacket.AddCommandsForMesh(PrimitiveIndex, PrimitiveSceneInfo, StaticMeshRelevance, StaticMesh, CullingPayloadFlags, Scene, bCanCache, EMeshPass::SingleLayerWaterDepthPrepass);
+
+										if (PrimitiveSceneProxy->AnyMaterialUsesMotionVectorWorldOffset())
+										{
+											bSLWUsesMotionVectorWorldOffset = true;
+										}
 									}
 								}
 
@@ -2603,6 +2609,11 @@ static void ComputeDynamicMeshRelevance(
 				View.NumVisibleDynamicMeshElements[EMeshPass::SingleLayerWaterPass] += NumElements;
 				PassMask.Set(EMeshPass::SingleLayerWaterDepthPrepass);
 				View.NumVisibleDynamicMeshElements[EMeshPass::SingleLayerWaterDepthPrepass] += NumElements;
+
+				if (MeshBatch.PrimitiveSceneProxy->AnyMaterialUsesMotionVectorWorldOffset())
+				{
+					View.bSLWUsesMotionVectorWorldOffset = true;
+				}
 			}
 		}
 	}
