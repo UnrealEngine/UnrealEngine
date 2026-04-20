@@ -85,9 +85,9 @@ class UEQSRenderingComponent : public UDebugDrawComponent
 	uint32 bDrawOnlyWhenSelected : 1;
 
 	AIMODULE_API void ClearStoredDebugData();
-#if  USE_EQS_DEBUGGER || ENABLE_VISUAL_LOG
+#if USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG
 	AIMODULE_API void StoreDebugData(const EQSDebug::FQueryData& DebugData);
-#endif
+#endif // USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG
 
 protected:
 	AIMODULE_API virtual FBoxSphereBounds CalcBounds(const FTransform &LocalToWorld) const override;

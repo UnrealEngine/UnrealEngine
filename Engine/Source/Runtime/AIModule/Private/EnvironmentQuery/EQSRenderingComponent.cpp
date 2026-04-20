@@ -297,14 +297,14 @@ void UEQSRenderingComponent::ClearStoredDebugData()
 	MarkRenderStateDirty();
 }
 
-#if  USE_EQS_DEBUGGER || ENABLE_VISUAL_LOG
+#if USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG
 void UEQSRenderingComponent::StoreDebugData(const EQSDebug::FQueryData& DebugData)
 {
 	DebugDataSolidSpheres = DebugData.SolidSpheres;
 	DebugDataTexts = DebugData.Texts;
 	MarkRenderStateDirty();
 }
-#endif  // USE_EQS_DEBUGGER || ENABLE_VISUAL_LOG
+#endif // USE_EQS_DEBUGGER || UE_DEBUG_RECORDING_USING_VLOG
 
 FBoxSphereBounds UEQSRenderingComponent::CalcBounds(const FTransform& LocalToWorld) const
 {
