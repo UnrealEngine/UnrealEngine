@@ -111,7 +111,7 @@ public:
 	 * Import a take archive (.cptake). Accepts a directory path or a direct path to the .cptake file.
 	 * Slate, take number, and device info are read from the archive metadata.
 	 *
-	 * @param TakeArchivePath		Path to the take directory or .cptake file. If a directory is given, appends "take.cptake" automatically.
+	 * @param TakeArchivePath		Path to the take directory or .cptake file. If a directory is given, searches for a .cptake file automatically.
 	 * @param Params				Conversion settings (pixel format, rotation, output formats).
 	 * @param OutErrorMessage		Set on failure; describes what went wrong.
 	 */
@@ -126,7 +126,7 @@ public:
 	 * Import a take archive (.cptake) asynchronously. Accepts a directory path or a direct path to the .cptake file.
 	 * Slate, take number, and device info are read from the archive metadata.
 	 *
-	 * @param TakeArchivePath		Path to the take directory or .cptake file. If a directory is given, appends "take.cptake" automatically.
+	 * @param TakeArchivePath		Path to the take directory or .cptake file. If a directory is given, searches for a .cptake file automatically.
 	 * @param Params				Conversion settings (pixel format, rotation, output formats).
 	 * @param OnSuccess				Called on the game thread when the import completes successfully.
 	 * @param OnFailure				Called on the game thread if the import fails.
