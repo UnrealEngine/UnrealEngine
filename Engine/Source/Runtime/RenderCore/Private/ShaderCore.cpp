@@ -29,6 +29,7 @@
 #include "Containers/StripedMap.h"
 #include "Modules/ModuleManager.h"
 #include "RHIShaderFormatDefinitions.inl"
+#include "RHIStrings.h"
 #include "Serialization/MemoryHasher.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/ShaderKeyGenerator.h"
@@ -2485,7 +2486,9 @@ bool ReplaceVirtualFilePathForShaderAutogen(FString& InOutVirtualFilePath, EShad
 	// for examples, if it starts with "/Engine/Generated/ShaderAutogen/" change it to "ShaderAutogen/PCD3D_SM5/"
 	if (!FCString::Strnicmp(*InOutVirtualFilePath, ShaderAutogenStem.GetData(), ShaderAutogenStem.Len()))
 	{
-		check(FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform) || InShaderPlatformName != nullptr);
+		checkf(FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform) || InShaderPlatformName != nullptr,
+			TEXT("ShaderPlatform %d (%s) is not valid in DataDrivenShaderPlatformInfo and no InShaderPlatformName was provided. Path='%s'"),
+			(int32)ShaderPlatform, *LexToString(ShaderPlatform, false), *InOutVirtualFilePath);
 		FName ShaderPlatformName = FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform) ? FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform) : *InShaderPlatformName;
 		TStringBuilder<1024> OutputShaderName;
 
