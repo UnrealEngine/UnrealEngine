@@ -313,18 +313,36 @@ const TCHAR* FRDGEventName::GetTCHAR() const
 
 FString FRDGScope::GetFullPath(FRDGEventName const& PassName)
 {
-	FString Path = PassName.GetTCHAR();
+	FString Path;
 #if RDG_EVENTS
+	TArray<FRDGScope_RHI*, TInlineAllocator<16>> ScopeStack;
 	FRHIBreadcrumb::FBuffer Buffer;
+	int32 TotalLen = 0;
 	for (FRDGScope* Current = Parent; Current; Current = Current->Parent)
 	{
 		if (FRDGScope_RHI* RHIScope = Current->Get<FRDGScope_RHI>())
 		{
-			Path = RHIScope->GetTCHAR(Buffer) / Path;
+			ScopeStack.Add(RHIScope);
+			TotalLen += FCString::Strlen(RHIScope->GetTCHAR(Buffer)) + 1;
 		}
 	}
-#endif // RDG_EVENTS
 
+	if (ScopeStack.Num())
+	{
+		const TCHAR* PassNameStr = PassName.GetTCHAR();
+		Path.Reserve(TotalLen + FCString::Strlen(PassNameStr));
+		for (int32 Index = ScopeStack.Num() - 1; Index >= 0; --Index)
+		{
+			Path += ScopeStack[Index]->GetTCHAR(Buffer);
+			Path.AppendChar(TEXT('/'));
+		}
+		Path += PassNameStr;
+	}
+	else
+#endif // RDG_EVENTS
+	{
+		Path = PassName.GetTCHAR();
+	}
 	return Path;
 }
 
