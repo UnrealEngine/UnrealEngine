@@ -428,9 +428,66 @@ void UAnimGenBehavior_Tagged::DrawDebugControl_Implementation(
 	}
 }
 
+FAnimGenControlSchemaElement UAnimGenBehavior_Optional::SpecifyControl_Implementation(FAnimGenControlSchema& InControlSchema) const
+{
+	return UAnimGenControls::SpecifyOptionalControl(
+		InControlSchema,
+		Behavior ? Behavior->SpecifyControl(InControlSchema) : UAnimGenControls::SpecifyNullControl(InControlSchema),
+		EncodingSize);
+}
+
+void UAnimGenBehavior_Optional::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+{
+	TArray<FAnimGenControlSet> SubControlSets;
+	if (Behavior)
+	{
+		Behavior->MakeControlSets(SubControlSets, InControlObject, InDatabase, InFrameRanges);
+	}
+
+	for (const FAnimGenControlSet& SubControlSet : SubControlSets)
+	{
+		OutControlSets.Add(UAnimGenControls::MakeOptionalValidControlSet(InControlObject, SubControlSet));
+	}
+
+	OutControlSets.Add(UAnimGenControls::MakeOptionalNullControlSet(InControlObject, InFrameRanges));
+}
+
+void UAnimGenBehavior_Optional::DrawDebugControl_Implementation(
+	const FDebugDrawer& Drawer,
+	const FAnimGenControlObject& InControlObject,
+	const FAnimGenControlObjectElement InControlObjectElement,
+	const FAnimDatabasePoseState& InPoseState,
+	const UAnimDatabase* InDatabase,
+	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor) const
+{
+	EAnimGenOptionalControl Option = EAnimGenOptionalControl::Null;
+	FAnimGenControlObjectElement SubControl;
+	UAnimGenControls::GetOptionalControl(Option, SubControl, InControlObject, InControlObjectElement);
+
+	if (Behavior && Option == EAnimGenOptionalControl::Valid)
+	{
+		Behavior->DrawDebugControl(
+			Drawer,
+			InControlObject,
+			SubControl,
+			InPoseState,
+			InDatabase,
+			InAutoEncoder,
+			SequenceIdx,
+			SequenceTime,
+			RangeStart,
+			RangeLength,
+			IdentifierColor);
+	}
+}
+
 FAnimGenControlSchemaElement UAnimGenBehavior_Encoded::SpecifyControl_Implementation(FAnimGenControlSchema& InControlSchema) const
 {
-
 	return UAnimGenControls::SpecifyEncodingControl(
 		InControlSchema,
 		Behavior ? Behavior->SpecifyControl(InControlSchema) : UAnimGenControls::SpecifyNullControl(InControlSchema),
@@ -681,11 +738,32 @@ FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTaggedBehaviorControlF
 		});
 }
 
+FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeValidOptionalBehaviorControl(
+	FAnimGenControlObject& InControlObject,
+	const FAnimGenControlObjectElement& BehaviorControlElement)
+{
+	return UAnimGenControls::MakeOptionalValidControl(InControlObject, BehaviorControlElement);
+}
+
+FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeNullOptionalBehaviorControl(
+	FAnimGenControlObject& InControlObject)
+{
+	return UAnimGenControls::MakeOptionalNullControl(InControlObject);
+}
+
 FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeEncodedBehaviorControl(
 	FAnimGenControlObject& InControlObject,
 	const FAnimGenControlObjectElement& BehaviorControlElement)
 {
 	return UAnimGenControls::MakeEncodingControl(InControlObject, BehaviorControlElement);
+}
+
+FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeValidOptionalBehaviorControlOnCondition(
+	FAnimGenControlObject& InControlObject,
+	const FAnimGenControlObjectElement& BehaviorControlElement,
+	const bool bCondition)
+{
+	return UAnimGenControls::MakeOptionalControlOnCondition(InControlObject, BehaviorControlElement, bCondition);
 }
 
 FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeMultiBehaviorControl(

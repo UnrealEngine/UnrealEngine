@@ -731,11 +731,11 @@ public:
 public:
 
 	/** Current size of the trained encoder in kilobytes */
-	UPROPERTY(VisibleAnywhere, Transient, Category = "Statistics", meta = (ForceUnits = "Kilobytes"))
+	UPROPERTY(VisibleAnywhere, Category = "Statistics", meta = (ForceUnits = "Kilobytes"))
 	int32 EncoderSize = 0;
 
 	/** Current size of the trained decoder in kilobytes */
-	UPROPERTY(VisibleAnywhere, Transient, Category = "Statistics", meta = (ForceUnits = "Kilobytes"))
+	UPROPERTY(VisibleAnywhere, Category = "Statistics", meta = (ForceUnits = "Kilobytes"))
 	int32 DecoderSize = 0;
 
 	/** Current approximate inference time for the encoder in microseconds */

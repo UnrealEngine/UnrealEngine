@@ -148,7 +148,7 @@ struct FAnimNode_AnimGenController : public FAnimNode_Base
 
 	/** Minimum Smoothing time to use - mixes the predicted pose with an integration of the predicted velocity. */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PinShownByDefault, ClampMin = "0.0", UIMin = "0.0"))
-	float MinPoseSmoothingTime = 0.05f;
+	float MinPoseSmoothingTime = 0.1f;
 
 	/** Maximum Smoothing time to use - mixes the predicted pose with an integration of the predicted velocity. */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PinShownByDefault, ClampMin = "0.0", UIMin = "0.0"))
