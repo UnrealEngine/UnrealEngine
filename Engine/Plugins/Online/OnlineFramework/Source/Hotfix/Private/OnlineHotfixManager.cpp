@@ -103,6 +103,13 @@ namespace OnlineHotfixManagerCVars
 		bUseHotfixOnLoad,
 		TEXT("If true, hotfix assets as they are loaded instead of force-loading all hotfixable assets and applying hotfixes eagerly"),
 		ECVF_Default);
+
+	static bool bHotfixOnLoadIncludesOnDiskPluginInis = true;
+	static FAutoConsoleVariableRef HotfixOnLoadIncludesOnDiskPluginInisCVar(
+		TEXT("hotfix.HotfixOnLoadIncludesOnDiskPluginInis"),
+		bHotfixOnLoadIncludesOnDiskPluginInis,
+		TEXT("If true, when the hotfix on load system is active it will also load and apply syntax from on-disk plugin inis"),
+		ECVF_Default);
 }
 
 namespace
@@ -398,6 +405,11 @@ void UOnlineHotfixManager::ConfigureHotfixOnLoad()
 	}
 	OnHotfixableAssetLoadedHandle = FCoreUObjectDelegates::OnHotfixableAssetLoaded.AddUObject(this, &UOnlineHotfixManager::OnHotfixableAssetLoaded);
 	bHotfixOnLoadEnabled = true;
+}
+
+void UOnlineHotfixManager::OnHotfixProcessSkipped()
+{
+	ConfigureHotfixOnLoad();
 }
 
 void UOnlineHotfixManager::TeardownHotfixOnLoad()
@@ -2427,33 +2439,62 @@ void UOnlineHotfixManager::HotfixDynamicBranch(const FName& Tag, const FName& Br
 
 	UE_LOGF(LogHotfixManager, VeryVerbose, "[DynamicHotfixContents] HotfixDynamicBranch: Searching for hotfix for base name: %ls. Result: %ls", *HotfixBaseName, HotfixesForTag ? TEXT("found") : TEXT("not found"));
 
+	TArray<FName> AffectedPaths;
+	const bool bCheckForNewHotfixes = IsHotfixOnLoadEnabled() && Branch == NAME_Game;
+
+	if (OnlineHotfixManagerCVars::bHotfixOnLoadIncludesOnDiskPluginInis && bCheckForNewHotfixes)
+	{
+		// Asset hotfixes in on-disk plugin ini files are not applied until the plugin is activated, which means that they are not picked up within ParseAssetHotfixes().
+		// Instead, identify the hotfixes as the plugin activates and track them now
+		if (FConfigBranch* BranchToHotfix = GConfig->FindBranch(Branch, FString()))
+		{
+			for (const FConfigCommandStream* Layer : BranchToHotfix->DynamicLayers)
+			{
+				if (Layer && Layer->Tag == Tag && !Layer->IsEmpty())
+				{
+					UE_LOGF(LogHotfixManager, VeryVerbose, "HotfixDynamicBranch: searching for [AssetHotfix] entries in local config for plugin %ls", *Tag.ToString());
+
+					const static FString AssetHotfixString = FString(TEXT("AssetHotfix"));
+					if (const FConfigCommandStreamSection* Section = Layer->Find(AssetHotfixString))
+					{
+						TArray<FName> LocalPaths = AssetHotfixRegistry.ParseAndStoreHotfixEntries(Tag, *Section);
+						if (LocalPaths.Num() > 0)
+						{
+							UE_LOGF(LogHotfixManager, Log, "HotfixDynamicBranch: parsed %d [AssetHotfix] entries from local config for plugin %ls", LocalPaths.Num(), *Tag.ToString());
+							AffectedPaths.Append(MoveTemp(LocalPaths));
+						}
+					}
+				}
+			}
+		}
+	}
+
 	if (HotfixesForTag)
 	{
-		TArray<FName> AffectedPaths;
+		FConfigBranch* BranchToHotfix = GConfig->FindBranch(Branch, FString());
 		for (const TPair<FString, FString>& HotfixFilenameAndContents : *HotfixesForTag)
 		{
 			UE_LOGF(LogHotfixManager, Log, "[DynamicHotfixContents] HotfixDynamicBranch: applying hotfix %ls for tag %ls on branch %ls", *HotfixFilenameAndContents.Key, *Tag.ToString(), *Branch.ToString());
 
-			FConfigBranch* BranchToHotfix = GConfig->FindBranch(Branch, FString());
 			if (BranchToHotfix && !BranchToHotfix->AddDynamicLayerStringToHierarchy(HotfixFilenameAndContents.Key, HotfixFilenameAndContents.Value, Tag, DynamicLayerPriority::Hotfix, ModificationTracker))
 			{
 				UE_LOGF(LogHotfixManager, Warning, "[DynamicHotfixContents] HotfixDynamicBranch: failed to apply hotfix");
 			}
 
 			// This specifically checks for 'Game' branch as [AssetHotfix] must be in Game ini files.
-			if (IsHotfixOnLoadEnabled() && Branch == NAME_Game)
+			if (bCheckForNewHotfixes)
 			{
 				AffectedPaths.Append(AssetHotfixRegistry.ParseAndStoreFromRawIniData(Tag, HotfixFilenameAndContents.Value));
 			}
 		}
+	}
 
-		if (AffectedPaths.Num() > 0)
-		{
+	if (AffectedPaths.Num() > 0)
+	{
 #if !UE_BUILD_SHIPPING
-			ValidateHotfixableAssetClasses(AffectedPaths);
+		ValidateHotfixableAssetClasses(AffectedPaths);
 #endif
-			ApplyHotfixesToLoadedAssets(AffectedPaths);
-		}
+		ApplyHotfixesToLoadedAssets(AffectedPaths);
 	}
 }
 

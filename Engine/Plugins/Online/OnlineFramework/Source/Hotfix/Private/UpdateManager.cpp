@@ -430,9 +430,10 @@ void UUpdateManager::StartHotfixCheck()
 	{
 		SetUpdateState(EUpdateState::CheckingForHotfix);
 
+		UOnlineHotfixManager* HotfixManager = GetHotfixManager<UOnlineHotfixManager>();
+
 		if (FLoadingScreenConfig::CheckForHotfixes())
 		{
-			UOnlineHotfixManager* HotfixManager = GetHotfixManager<UOnlineHotfixManager>();
 			HotfixProgressDelegateHandle = HotfixManager->AddOnHotfixProgressDelegate_Handle(FOnHotfixProgressDelegate::CreateUObject(this, &ThisClass::OnHotfixProgress));
 			HotfixProcessedFileDelegateHandle = HotfixManager->AddOnHotfixProcessedFileDelegate_Handle(FOnHotfixProcessedFileDelegate::CreateUObject(this, &ThisClass::OnHotfixProcessedFile));
 			HotfixCompleteDelegateHandle = HotfixManager->AddOnHotfixCompleteDelegate_Handle(FOnHotfixCompleteDelegate::CreateUObject(this, &ThisClass::OnHotfixCheckComplete));
@@ -441,6 +442,11 @@ void UUpdateManager::StartHotfixCheck()
 		}
 		else
 		{
+			if (HotfixManager)
+			{
+				HotfixManager->OnHotfixProcessSkipped();
+			}
+
 			OnHotfixCheckComplete(EHotfixResult::SuccessNoChange);
 		}
 	}
