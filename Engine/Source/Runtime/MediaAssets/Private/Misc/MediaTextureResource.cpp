@@ -17,6 +17,7 @@
 #include "MediaSampleSource.h"
 #include "MediaShaders.h"
 #include "PipelineStateCache.h"
+#include "RenderCaptureInterface.h"
 #include "RenderGraphUtils.h"
 #include "SceneUtils.h"
 #include "Shader.h"
@@ -33,6 +34,15 @@
 #include "HDRHelper.h"
 
 #include "MediaTexture.h"
+
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+static int32 GMediaCaptureTexture = 0;
+static FAutoConsoleVariableRef CVarMediaTextureTriggerCapture(
+	TEXT("r.Media.CaptureTexture"),
+	GMediaCaptureTexture,
+	TEXT("Trigger a GPU capture for the media texture resource update (debug/development builds only).")
+);
+#endif
 
 #if PLATFORM_ANDROID
 # include "Android/AndroidPlatformMisc.h"
@@ -550,6 +560,12 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 			// Valid sample & Sample should be shown
 			//
 
+#if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
+			// Placed inside the UseSample branch to guarantee the capture of a valid frame sample update
+			RenderCaptureInterface::FScopedCapture RenderCapture(GMediaCaptureTexture > 0, &RHICmdList, TEXT("FMediaTextureResource::Render"));
+			GMediaCaptureTexture = 0;
+#endif
+
 			const uint8 TargetNumMips = UE::MediaTexture::Private::CalcGeneratedNumMips(*Sample, bEnableGenMips);
 
 			bool ConvertOrCopyNeeded = false;
@@ -1002,12 +1018,23 @@ bool FMediaTextureResource::RequiresConversion(const TSharedPtr<IMediaTextureSam
 		return true;
 	}
 
-	// Color space different?
+	// Any reason color conversion must run?
 	const UE::Color::FColorSpace& DestinationCS = OverrideColorSpace.IsValid() ? *OverrideColorSpace : UE::Color::FColorSpace::GetWorking();
-	if (Sample->ShouldApplyColorConversion() && !Sample->GetSourceColorSpace().Equals(DestinationCS))
+	if (Sample->ShouldApplyColorConversion())
 	{
-		// Yes! We need to convert...
-		return true;
+		// Color space mismatch with the working color space.
+		if (!Sample->GetSourceColorSpace().Equals(DestinationCS))
+		{
+			return true;
+		}
+
+		// Non-unity HDR nits normalization is applied as a scale on the CSTransform inside
+		// GetColorSpaceConversionMatrixForSample, so the conversion pass must run even when
+		// the color space and encoding would otherwise allow us to skip it.
+		if (Sample->GetHDRNitsNormalizationFactor() != 1.0f)
+		{
+			return true;
+		}
 	}
 
 	// No. Lets check if the encoding type is linear or not...
