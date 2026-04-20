@@ -1090,39 +1090,57 @@ export class BotNotifications implements BotEventHandler {
 		}
 	}
 
-	sendTestMessage(username : string) {
+	async sendTestMessage(username : string) {
 
-		if (this.slackMessages) {
-			let text = `${username}, please resolve the following test message:\n(source CL: 0, conflict CL: 1, shelf CL: 2)`
-
-			// This doesn't need to be a full Blockage -- just enough to generate required info for message
-			const testBlockage: Blockage = {
-				action: {
-					branch: {
-						name: "TARGET_BRANCH",
-					} as Branch,
-				} as MergeAction,
-				failure: {
-					kind: "Merge conflict",
-					description: ""
-				}
-			} as Blockage
-
-			const messageOpts = this.makeSlackDirectMessage(text, 0, 1, "TARGETBRANCH",
-				NodeBot.getBlockageUrls(
-					testBlockage,
-					this.externalRobomergeUrl,
-					"TEST",
-					"SOURCE_BRANCH",
-					"0",
-					false
-				)
-			)
-
-			this.slackMessages.postDM(`${username}@companyname.com`, 0, "TARGETBRANCH", messageOpts, false)
-		}
-		else {
+		if (!this.slackMessages) {
 			this.botNotificationsLogger.error(`Slack not enabled. Unable to send test message to ${username}`)
+			return
+		}
+
+		const hasSocketMode = RoboArgs.hasSocketMode
+		let text = `${username}, please resolve the following test message:\n(source CL: 0, conflict CL: 1, shelf CL: 2)`
+
+		// This doesn't need to be a full Blockage -- just enough to generate required info for message
+		const testBlockage: Blockage = {
+			action: {
+				branch: {
+					name: "TARGET_BRANCH",
+				} as Branch,
+			} as MergeAction,
+			failure: {
+				kind: "Merge conflict",
+				description: ""
+			}
+		} as Blockage
+
+		const blockageUrls = NodeBot.getBlockageUrls(
+			testBlockage,
+			this.externalRobomergeUrl,
+			"TEST",
+			"SOURCE_BRANCH",
+			"0",
+			false,
+			hasSocketMode
+		)
+
+		const messageOpts = this.makeSlackDirectMessage(text, 0, 1, "TARGETBRANCH", blockageUrls)
+
+		// Persist the DM so postButtonReply can find it to thread off of.
+		await this.slackMessages.postDM(`${username}@companyname.com`, 0, "TARGETBRANCH", messageOpts, true)
+
+		// When this instance is part of a Socket Mode pool, also post an interactive
+		// button thread reply. Clicking it exercises the full Socket Mode dispatch path,
+		// including peer-forwarding when the click arrives at another pool member.
+		if (hasSocketMode && messageOpts.channel && blockageUrls.params) {
+			const actionsBlock = this._makeActionsBlock(blockageUrls, "TARGETBRANCH")
+			if (actionsBlock.elements.length > 0) {
+				await this.slackMessages.postButtonReply(0, "TARGETBRANCH", {
+					text: '',
+					channel: messageOpts.channel,
+					mrkdwn: false,
+					blocks: [actionsBlock]
+				})
+			}
 		}
 	}
 
