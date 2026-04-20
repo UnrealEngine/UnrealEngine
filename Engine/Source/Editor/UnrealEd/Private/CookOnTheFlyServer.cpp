@@ -10957,7 +10957,21 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 		CalculateReferencedPlugins(TargetPlatform, CookedPackageNames, CookInfo.ReferencedPlugins.Emplace());
 	}
 
-	FindOrCreatePackageWriter(TargetPlatform).EndCook(CookInfo);
+	ICookedPackageWriter& CookWriter = FindOrCreatePackageWriter(TargetPlatform);
+	// Collect end-of-cook metadata from artifacts and the asset manager.
+	if (!CookInfo.bWorkerOnSharedSandbox)
+	{
+		Artifact::FStoreDataInOplogContext StoreDataContext;
+		for (const TRefCountPtr<ICookArtifact>& Artifact : CookArtifacts)
+		{
+			Artifact->StoreDataInOplog(StoreDataContext);
+		}
+		for (Artifact::FStoreDataInOplogContext::FEntry& AdditionalOp : StoreDataContext.Entries)
+		{
+			CookWriter.AppendOp(AdditionalOp.Key, AdditionalOp.Value);
+		}
+	}
+	CookWriter.EndCook(CookInfo);
 }
 
 void UCookOnTheFlyServer::CalculateReferencedPlugins(const ITargetPlatform* TargetPlatform,

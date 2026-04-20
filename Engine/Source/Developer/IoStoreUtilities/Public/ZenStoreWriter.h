@@ -175,6 +175,7 @@ public:
 	IOSTOREUTILITIES_API virtual EPackageWriterResult BeginCacheForCookedPlatformData(FBeginCacheForCookedPlatformDataInfo& Info) override;
 	IOSTOREUTILITIES_API virtual TFuture<FCbObject> WriteMPCookMessageForPackage(FName PackageName) override;
 	IOSTOREUTILITIES_API virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) override;
+	IOSTOREUTILITIES_API virtual void AppendOp(FName KeyName, FCbObject Payload) override;
 
 	virtual TMap<FName, TRefCountPtr<FPackageHashes>>& GetPackageHashes() override
 	{

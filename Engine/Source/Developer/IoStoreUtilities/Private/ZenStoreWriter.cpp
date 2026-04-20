@@ -9,6 +9,7 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "Async/Async.h"
 #include "Containers/Queue.h"
+#include "Cooker/CookArtifact.h"
 #include "Experimental/ZenProjectStoreWriter.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/FileManager.h"
@@ -807,35 +808,40 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 		const int32 NumAttachments = CommitInfo.Attachments.Num();
 		TArray<FOplogCookInfo::FAttachment> CookInfoAttachments;
 		TArray<FCbAttachment, TInlineAllocator<2>> CbAttachments;
+		TArray<const FCommitAttachmentInfo*, TInlineAllocator<2>> SortedAttachments;
 
 		if (NumAttachments)
 		{
-			TArray<const FCommitAttachmentInfo*, TInlineAllocator<2>> SortedAttachments;
 			SortedAttachments.Reserve(NumAttachments);
-			
-			for (const FCommitAttachmentInfo& AttachmentInfo : CommitInfo.Attachments)
+			for (const FCommitAttachmentInfo& Attachment : CommitInfo.Attachments)
 			{
-				SortedAttachments.Add(&AttachmentInfo);
+				SortedAttachments.Add(&Attachment);
 			}
 
 			SortedAttachments.Sort([](const FCommitAttachmentInfo& A, const FCommitAttachmentInfo& B)
 			{
-				return A.Key.Compare(B.Key, ESearchCase::IgnoreCase) < 0;
+				return A.Key.ToString().Compare(B.Key.ToString(), ESearchCase::IgnoreCase) < 0;
 			});
-			
+
 			CbAttachments.Reserve(NumAttachments);
 			CookInfoAttachments.Reserve(NumAttachments);
-			
-			for (const FCommitAttachmentInfo* AttachmentInfo : SortedAttachments)
+
+			for (const FCommitAttachmentInfo* Attachment : SortedAttachments)
 			{
-				check(!IsReservedOplogKey(AttachmentInfo->Key));
-				const FCbAttachment& CbAttachment = CbAttachments.Add_GetRef(CreateAttachment(AttachmentInfo->Value.GetBuffer().ToShared()));
-				OplogEntry.AddAttachment(CbAttachment);
-				
-				CookInfoAttachments.Add(FOplogCookInfo::FAttachment
+				if (Attachment->FieldStorage == UE::Cook::Artifact::EFieldStorage::Attachment)
 				{
-					UE::FZenStoreHttpClient::FindOrAddAttachmentId(AttachmentInfo->Key), CbAttachment.GetHash()
-				});
+					const FString KeyStr = Attachment->Key.ToString();
+					auto KeyConversion = StringCast<UTF8CHAR>(*KeyStr);
+					const FUtf8StringView KeyView(KeyConversion.Get(), KeyConversion.Length());
+					check(!IsReservedOplogKey(KeyView));
+					const FCbAttachment& CbAttachment = CbAttachments.Add_GetRef(CreateAttachment(Attachment->Value.GetBuffer().ToShared()));
+					OplogEntry.AddAttachment(CbAttachment);
+
+					CookInfoAttachments.Add(FOplogCookInfo::FAttachment
+						{
+							UE::FZenStoreHttpClient::FindOrAddAttachmentId(KeyView), CbAttachment.GetHash()
+						});
+				}
 			}
 		}
 
@@ -958,18 +964,32 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 			OplogEntryDesc.EndArray();
 		}
 
+		if (bComputeValidPackage)
+		{
+			for (const FCommitAttachmentInfo* Attachment : SortedAttachments)
+			{
+				if (Attachment->FieldStorage == UE::Cook::Artifact::EFieldStorage::Inline)
+				{
+					const FString KeyStr = Attachment->Key.ToString();
+					auto KeyConversion = StringCast<UTF8CHAR>(*KeyStr);
+					const FUtf8StringView KeyView(KeyConversion.Get(), KeyConversion.Length());
+
+					OplogEntryDesc << KeyView << Attachment->Value;
+				}
+			}
+		}
+
 		if (bComputeHash)
 		{
 			PackageState->PackageHashes->PackageHash.Set(PkgHashGen);
 		}
 
-		for (int32 Index = 0; Index < NumAttachments; ++Index)
+		for (int32 Index = 0; Index < CbAttachments.Num(); ++Index)
 		{
 			FCbAttachment& CbAttachment = CbAttachments[Index];
 			FOplogCookInfo::FAttachment& CookInfoAttachment = CookInfoAttachments[Index];
 			OplogEntryDesc << CookInfoAttachment.Key << CbAttachment;
 		}
-
 		OplogEntryDesc.EndObject();
 		OplogEntry.SetObject(OplogEntryDesc.Save().AsObject());
 
@@ -1659,6 +1679,31 @@ bool FZenStoreWriter::TryReadMPCookMessageForPackage(FName PackageName, FCbObjec
 	}
 
 	return bOk;
+}
+
+void FZenStoreWriter::AppendOp(FName KeyName, FCbObject Payload)
+{
+	const FString KeyStr = KeyName.ToString();
+	auto KeyConversion = StringCast<UTF8CHAR>(*KeyStr);
+	const FUtf8StringView KeyView(KeyConversion.Get(), KeyConversion.Length());
+
+	FCbPackage Pkg;
+	FCbWriter PackageObj;
+
+	PackageObj.BeginObject();
+	PackageObj << "key" << KeyView;
+
+	const FCbAttachment CbAttachment = CreateAttachment(Payload.GetBuffer().ToShared());
+	Pkg.AddAttachment(CbAttachment);
+	PackageObj << "value" << CbAttachment;
+	PackageObj.EndObject();
+
+	FCbObject Obj = PackageObj.Save().AsObject();
+
+	Pkg.SetObject(Obj);
+
+	TIoStatusOr<uint64> Status = HttpClient->AppendOp(MoveTemp(Pkg));
+	UE_CLOGF(!Status.IsOk(), LogZenStoreWriter, Error, "Failed to append Op '%ls'. Reason: %ls", *KeyStr, *Status.Status().ToString());
 }
 
 FZenStoreWriter::FPendingPackageState& FZenStoreWriter::AddPendingPackage(const FName& PackageName)

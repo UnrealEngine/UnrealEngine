@@ -4,6 +4,7 @@
 
 #include "Async/Future.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "IO/IoDispatcher.h"
@@ -26,10 +27,30 @@ class ICookedPackageWriter;
 class IPackageStoreWriter;
 class UObject;
 namespace UE::Cook { class IDeterminismHelper; }
-namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 struct FPackageStoreEntryResource;
 struct FSavePackageArgs;
 struct FSavePackageResultStruct;
+
+
+namespace UE::Cook::Artifact
+{
+	struct FUpdateOplogPackagesContext;
+
+	enum EFieldStorage : uint8
+	{
+		/**
+		* The bytes of the field will be stored in the compact binary of the package's root entry rather than as a separate attachment.
+		* This is useful for fields used as filters since no additional attachment needs to be fetched, but it makes every read of the oplog more expensive.
+		*/
+		Inline,
+		/**
+		* The bytes of the field will be store in an attachment, and the field on the package's root entry will be an
+		* ObjectAttachment - a 20byte pointer to the attachment that holds the bytes of the field.
+		* This should be the default for most added fields, to keep the oplog entries small.
+		*/
+		Attachment,
+	};
+}
 
 enum class EPackageWriterResult : uint8
 {
@@ -88,8 +109,9 @@ public:
 
 	struct FCommitAttachmentInfo
 	{
-		FUtf8StringView Key;
+		FName Key;
 		FCbObject Value;
+		UE::Cook::Artifact::EFieldStorage FieldStorage;
 	};
 	enum class EWriteOptions
 	{
@@ -554,6 +576,14 @@ public:
 	*	the results before that completes. Non-const so that the cooking process can Move the map of hashes.
 	*/
 	virtual TMap<FName, TRefCountPtr<FPackageHashes>>& GetPackageHashes() = 0;
+
+	/**
+	* Store a value under a given key that can be read during staging and in future incremental cooks.
+	* KeyName must not start with /, which identifies packages, and must not equal any existing special op names.
+	*/
+	virtual void AppendOp(FName KeyName, FCbObject Payload)
+	{
+	}
 };
 
 static inline const ANSICHAR* LexToString(IPackageWriter::FBulkDataInfo::EType Value)

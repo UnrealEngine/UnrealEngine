@@ -12,6 +12,7 @@
 #include "Async/ParallelFor.h"
 #include "Containers/DirectoryTree.h"
 #include "Cooker/CookDependencyContext.h"
+#include "Cooker/CookArtifact.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "DerivedDataBuildDefinition.h"
 #include "DerivedDataCache.h"
@@ -2223,11 +2224,11 @@ bool TrySavePackage(UPackage* Package)
 				nullptr /* GenerationHelper */, false /* bGenerated */, TArray<FName>(), TConstArrayView<UObject*>(),
 				TConstArrayView<UObject*>(), TConstArrayView<UE::SavePackageUtilities::FPreloadDependency>(),
 				TConstArrayView<UE::Cook::FReplicatedLogData>());
-		TArray<IPackageWriter::FCommitAttachmentInfo> Attachments;
-		CookAttachments.AppendCommitAttachments(Attachments);
-		if (!Attachments.IsEmpty())
+		UE::Cook::Artifact::FAppendPackageMetaDataContext Context;
+		CookAttachments.AppendCommitAttachments(Context);
+		if (Context.HasEntries())
 		{
-			UE::TargetDomain::CommitEditorDomainCookAttachments(Package->GetFName(), Attachments);
+			UE::TargetDomain::CommitEditorDomainCookAttachments(Package->GetFName(), Context);
 		}
 	}
 	return true;
