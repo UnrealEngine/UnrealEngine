@@ -1031,7 +1031,8 @@ bool FMediaTextureResource::RequiresConversion(const TSharedPtr<IMediaTextureSam
 		// Non-unity HDR nits normalization is applied as a scale on the CSTransform inside
 		// GetColorSpaceConversionMatrixForSample, so the conversion pass must run even when
 		// the color space and encoding would otherwise allow us to skip it.
-		if (Sample->GetHDRNitsNormalizationFactor() != 1.0f)
+		const float NormalizationFactor = Sample->GetHDRNitsNormalizationFactor();
+		if (!FMath::IsNearlyEqual(NormalizationFactor, 1.0f))
 		{
 			return true;
 		}
@@ -1154,10 +1155,10 @@ void FMediaTextureResource::GetColorSpaceConversionMatrixForSample(const TShared
 		ColorSpaceMtx = UE::Color::Transpose<float>(UE::Color::FColorSpaceTransform(Sample->GetSourceColorSpace(), DestinationCS, Sample->GetChromaticAdapationMethod()));
 	}
 	
-	float NF = Sample->GetHDRNitsNormalizationFactor();
-	if (NF != 1.0f)
+	const float NormalizationFactor = Sample->GetHDRNitsNormalizationFactor();
+	if (!FMath::IsNearlyEqual(NormalizationFactor, 1.0f))
 	{
-		ColorSpaceMtx = ColorSpaceMtx.ApplyScale(NF);
+		ColorSpaceMtx = ColorSpaceMtx.ApplyScale(NormalizationFactor);
 	}
 }
 
