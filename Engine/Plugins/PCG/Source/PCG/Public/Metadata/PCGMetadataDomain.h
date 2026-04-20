@@ -251,27 +251,6 @@ public:
 	*/
 	UE_API FPCGMetadataAttributeBase* CreateAttribute(const FPCGMetadataAttributeDesc& AttributeDesc, bool bAllowsInterpolation = true, bool bOverrideParent = true);
 
-	template<typename T>
-	FPCGMetadataAttributeBase* CreateGenericAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation = true, bool bOverrideParent = false)
-	{
-		return CreateAttribute<T>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
-	}
-	
-	FPCGMetadataAttributeBase* CreateGenericAttribute(const FPCGMetadataAttributeDesc& Desc, bool bAllowsInterpolation = true, bool bOverrideParent = false)
-	{
-		return CreateAttribute(Desc, bAllowsInterpolation, bOverrideParent);
-	}
-	
-	FPCGMetadataAttributeBase* GetMutableGenericAttribute(FName AttributeName)
-	{
-		return GetMutableAttribute(AttributeName);
-	}
-	
-	const FPCGMetadataAttributeBase* GetConstGenericAttribute(FName AttributeName) const
-	{
-		return GetConstAttribute(AttributeName);
-	}
-
 	/**
 	* Find or create an attribute. Follows CreateAttribute signature.
 	* Extra boolean bOverwriteIfTypeMismatch allows to overwrite an existing attribute if the type mismatch.
