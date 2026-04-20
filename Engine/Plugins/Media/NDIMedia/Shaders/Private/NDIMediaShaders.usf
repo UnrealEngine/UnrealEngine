@@ -97,3 +97,36 @@ void NDIMediaUYVYAConvertPS(
 
 	OutColor = float4(ApplyColorProcessing(YUV, NDIMediaUYVYAConvertUB.ColorTransform, NDIMediaUYVYAConvertUB.CSTransform, NDIMediaUYVYAConvertUB.EOTF, NDIMediaUYVYAConvertUB.ToneMapMethod), Alpha);
 }
+
+// Conversion of P216 (Y + UV interleaved, 16-bit 4:2:2) to RGBA.
+void NDIMediaP216ConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	uint2 Pos = uint2(InUV * float2(NDIMediaP216ConvertUB.OutputWidth, NDIMediaP216ConvertUB.OutputHeight));
+	uint2 PosUV = uint2(Pos.x >> 1u, Pos.y);
+
+	float Y = NDIMediaP216ConvertUB.YTexture.Load(uint3(Pos, 0u)).x;
+	float2 UV = NDIMediaP216ConvertUB.UVTexture.Load(uint3(PosUV, 0u)).xy;
+
+	float3 YUV = float3(Y, UV.x, UV.y);
+	OutColor = float4(ApplyColorProcessing(YUV, NDIMediaP216ConvertUB.ColorTransform, NDIMediaP216ConvertUB.CSTransform, NDIMediaP216ConvertUB.EOTF, NDIMediaP216ConvertUB.ToneMapMethod), 1.0f);
+}
+
+// Conversion of PA16 (Y + UV interleaved + A, 16-bit 4:2:2) to RGBA.
+void NDIMediaPA16ConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	uint2 Pos = uint2(InUV * float2(NDIMediaPA16ConvertUB.OutputWidth, NDIMediaPA16ConvertUB.OutputHeight));
+	uint2 PosUV = uint2(Pos.x >> 1u, Pos.y);
+
+	float Y = NDIMediaPA16ConvertUB.YTexture.Load(uint3(Pos, 0u)).x;
+	float2 UV = NDIMediaPA16ConvertUB.UVTexture.Load(uint3(PosUV, 0u)).xy;
+	float Alpha = NDIMediaPA16ConvertUB.AlphaTexture.Load(uint3(Pos, 0u)).x;
+
+	float3 YUV = float3(Y, UV.x, UV.y);
+	OutColor = float4(ApplyColorProcessing(YUV, NDIMediaPA16ConvertUB.ColorTransform, NDIMediaPA16ConvertUB.CSTransform, NDIMediaPA16ConvertUB.EOTF, NDIMediaPA16ConvertUB.ToneMapMethod), Alpha);
+}
