@@ -39,10 +39,10 @@ static TAutoConsoleVariable<float> CVarMegaLightsGuideByHistoryAreaLightHiddenWe
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarMegaLightsSkipDuplicateRays(
-	TEXT("r.MegaLights.SkipDuplicateRays"),
+static TAutoConsoleVariable<bool> CVarMegaLightsMergeRays(
+	TEXT("r.MegaLights.MergeRays"),
 	true,
-	TEXT("Whether to skip tracing identical rays. Those usually happen when tracing multiple rays per pixel and there's a strong point light nearby."),
+	TEXT("Whether to allow to skip tracing similar rays. Either when tracing multiple rays to the same point light or when tracing not in a penumbra region."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -81,9 +81,10 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DownsampledTileData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightHashHistory)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VisibleLightMaskHashHistory)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, HiddenLightHashHistory)
 		SHADER_PARAMETER(float, TransmissionSampleWeight)
 		SHADER_PARAMETER(uint32, bGuideByHistory)
-		SHADER_PARAMETER(uint32, bSkipDuplicateRays)
+		SHADER_PARAMETER(uint32, bMergeRays)
 		SHADER_PARAMETER(uint32, bSupportSoftShadows)
 		SHADER_PARAMETER(float, LightHiddenPDFWeight)
 		SHADER_PARAMETER(float, LightHiddenPDFWeightForHistoryMiss)
@@ -212,6 +213,7 @@ class FVolumeGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsParameters, MegaLightsParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsVolumeParameters, MegaLightsVolumeParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VolumeVisibleLightHashHistory)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VolumeHiddenLightHashHistory)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, RWVolumeLightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, RWVolumeLightSampleRays)
 		SHADER_PARAMETER(FIntVector, HistoryVolumeVisibleLightHashViewSizeInTiles)
@@ -221,6 +223,7 @@ class FVolumeGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, DirectionalLightSampleRatio)
 		SHADER_PARAMETER(float, DirectionalMinSampleClampingWeight)
 		SHADER_PARAMETER(int32, bGuideByHistory)
+		SHADER_PARAMETER(int32, bMergeRays)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FTranslucencyLightingVolume : SHADER_PERMUTATION_BOOL("TRANSLUCENCY_LIGHTING_VOLUME");
@@ -405,9 +408,10 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->DownsampledTileData = GraphBuilder.CreateSRV(DownsampledTileData);
 			PassParameters->VisibleLightHashHistory = GraphBuilder.CreateSRV(VisibleLightHashHistory ? VisibleLightHashHistory : DummyUintStructuredBuffer);
 			PassParameters->VisibleLightMaskHashHistory = GraphBuilder.CreateSRV(VisibleLightMaskHashHistory ? VisibleLightMaskHashHistory : DummyUintStructuredBuffer);
+			PassParameters->HiddenLightHashHistory = GraphBuilder.CreateSRV(HiddenLightHashHistory ? HiddenLightHashHistory : DummyUintStructuredBuffer);
 			PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();
 			PassParameters->bGuideByHistory = VisibleLightHashHistory != nullptr && SceneDepthHistory != nullptr;
-			PassParameters->bSkipDuplicateRays = CVarMegaLightsSkipDuplicateRays.GetValueOnRenderThread() ? 1u : 0u;
+			PassParameters->bMergeRays = CVarMegaLightsMergeRays.GetValueOnRenderThread() ? 1u : 0u;
 			PassParameters->bSupportSoftShadows = MegaLights::UseSoftShadows(InputType) ? 1u : 0u;
 			PassParameters->LightHiddenPDFWeight = CVarMegaLightsGuideByHistoryLightHiddenWeight.GetValueOnRenderThread();
 			PassParameters->LightHiddenPDFWeightForHistoryMiss = CVarMegaLightsGuideByHistoryLightHiddenWeightForHistoryMiss.GetValueOnRenderThread();
@@ -465,6 +469,7 @@ void FMegaLightsViewContext::GenerateVolumeSamples(ERDGPassFlags ComputePassFlag
 			PassParameters->MegaLightsParameters = MegaLightsParameters;
 			PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
 			PassParameters->VolumeVisibleLightHashHistory = GraphBuilder.CreateSRV(VolumeVisibleLightHashHistory ? VolumeVisibleLightHashHistory : DummyUintStructuredBuffer);
+			PassParameters->VolumeHiddenLightHashHistory = GraphBuilder.CreateSRV(VolumeHiddenLightHashHistory ? VolumeHiddenLightHashHistory : DummyUintStructuredBuffer);
 			PassParameters->RWVolumeLightSamples = GraphBuilder.CreateUAV(VolumeLightSamples);
 			PassParameters->RWVolumeLightSampleRays = GraphBuilder.CreateUAV(VolumeLightSampleRays);
 			PassParameters->HistoryVolumeVisibleLightHashViewSizeInTiles = HistoryVolumeVisibleLightHashViewSizeInTiles;
@@ -474,6 +479,7 @@ void FMegaLightsViewContext::GenerateVolumeSamples(ERDGPassFlags ComputePassFlag
 			PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
 			PassParameters->DirectionalMinSampleClampingWeight = CVarMegaLightsDirectionalMinSampleClampingWeight.GetValueOnRenderThread();
 			PassParameters->bGuideByHistory = VolumeVisibleLightHashHistory != nullptr;
+			PassParameters->bMergeRays = CVarMegaLightsMergeRays.GetValueOnRenderThread() ? 1u : 0u;
 
 			FVolumeGenerateLightSamplesCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FVolumeGenerateLightSamplesCS::FTranslucencyLightingVolume>(false);
@@ -518,6 +524,7 @@ void FMegaLightsViewContext::GenerateVolumeSamples(ERDGPassFlags ComputePassFlag
 				PassParameters->MegaLightsVolumeParameters = MegaLightsTranslucencyVolumeParameters;
 				PassParameters->MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = CascadeIndex;
 				PassParameters->VolumeVisibleLightHashHistory = GraphBuilder.CreateSRV(TranslucencyVolumeVisibleLightHashHistory[CascadeIndex] ? TranslucencyVolumeVisibleLightHashHistory[CascadeIndex] : DummyUintStructuredBuffer);
+				PassParameters->VolumeHiddenLightHashHistory = GraphBuilder.CreateSRV(TranslucencyVolumeHiddenLightHashHistory[CascadeIndex] ? TranslucencyVolumeHiddenLightHashHistory[CascadeIndex] : DummyUintStructuredBuffer);
 				PassParameters->RWVolumeLightSamples = GraphBuilder.CreateUAV(TranslucencyVolumeLightSamples[CascadeIndex]);
 				PassParameters->RWVolumeLightSampleRays = GraphBuilder.CreateUAV(TranslucencyVolumeLightSampleRays[CascadeIndex]);
 				PassParameters->HistoryVolumeVisibleLightHashViewSizeInTiles = HistoryTranslucencyVolumeVisibleLightHashSizeInTiles;
@@ -527,6 +534,7 @@ void FMegaLightsViewContext::GenerateVolumeSamples(ERDGPassFlags ComputePassFlag
 				PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();
 				PassParameters->DirectionalMinSampleClampingWeight = CVarMegaLightsDirectionalMinSampleClampingWeight.GetValueOnRenderThread();
 				PassParameters->bGuideByHistory = TranslucencyVolumeVisibleLightHashHistory[CascadeIndex] != nullptr;
+				PassParameters->bMergeRays = CVarMegaLightsMergeRays.GetValueOnRenderThread() ? 1u : 0u;
 
 				FVolumeGenerateLightSamplesCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FVolumeGenerateLightSamplesCS::FTranslucencyLightingVolume>(true);

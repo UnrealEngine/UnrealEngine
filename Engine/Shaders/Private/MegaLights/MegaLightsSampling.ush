@@ -135,3 +135,8 @@ void PrintLightType(inout FDebugContext DebugContext, FDeferredLightData LightDa
 	}
 }
 #endif
+
+bool IsAreaLight(FDeferredLightData LightData)
+{
+	return LightData.SourceRadius > 0.001 || LightData.SourceLength > 0.01f;
+}

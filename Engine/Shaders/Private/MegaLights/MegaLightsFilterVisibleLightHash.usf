@@ -8,29 +8,47 @@
 
 #include "../Common.ush"
 #include "MegaLights.ush"
+#include "MegaLightsVisibility.ush"
 
 RWStructuredBuffer<uint> RWVisibleLightHash;
 RWStructuredBuffer<uint> RWVisibleLightMaskHash;
+RWStructuredBuffer<uint> RWHiddenLightHash;
 
 StructuredBuffer<uint> VisibleLightHashBuffer;
 StructuredBuffer<uint> VisibleLightMaskHashBuffer;
+StructuredBuffer<uint> HiddenLightHashBuffer;
 
 #ifdef FilterVisibleLightHashCS
 
 uint2 VisibleLightHashViewMinInTiles;
 uint2 VisibleLightHashViewSizeInTiles;
 
-void AppendVisibleLightHash(uint2 BaseTileCoord, int2 TileOffset, inout uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], inout uint VisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE])
+void AppendVisibleLightHash(
+	uint2 BaseTileCoord,
+	int2 TileOffset,
+	inout uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE],
+	inout uint VisibleLightMaskHash[VISIBLE_LIGHT_MASK_HASH_SIZE],
+	inout uint HiddenLightHash[HIDDEN_LIGHT_HASH_SIZE])
 {
 	int2 TileCoord = BaseTileCoord + TileOffset;
 
 	if (all(TileCoord >= (int2)VisibleLightHashViewMinInTiles) && all(TileCoord < (int2)(VisibleLightHashViewMinInTiles + VisibleLightHashViewSizeInTiles)))
 	{
-		uint LightHashBufferBase = VISIBLE_LIGHT_HASH_SIZE * (TileCoord.y * VisibleLightHashViewSizeInTiles.x + TileCoord.x);
+		const uint LinearTileCoord = TileCoord.y * VisibleLightHashViewSizeInTiles.x + TileCoord.x;
+
 		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 		{
-			VisibleLightHash[IndexInHash] |= VisibleLightHashBuffer[LightHashBufferBase + IndexInHash];
-			VisibleLightMaskHash[IndexInHash] |= VisibleLightMaskHashBuffer[LightHashBufferBase + IndexInHash];
+			VisibleLightHash[IndexInHash] |= VisibleLightHashBuffer[LinearTileCoord * VISIBLE_LIGHT_HASH_SIZE + IndexInHash];
+		}
+
+		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_MASK_HASH_SIZE; ++IndexInHash)
+		{
+			VisibleLightMaskHash[IndexInHash] |= VisibleLightMaskHashBuffer[LinearTileCoord * VISIBLE_LIGHT_MASK_HASH_SIZE + IndexInHash];
+		}
+
+		for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
+		{
+			HiddenLightHash[IndexInHash] |= HiddenLightHashBuffer[LinearTileCoord * HIDDEN_LIGHT_HASH_SIZE + IndexInHash];
 		}
 	}
 }
@@ -49,24 +67,44 @@ void FilterVisibleLightHashCS(
 	if (all(TileCoord >= VisibleLightHashViewMinInTiles) && all(TileCoord < VisibleLightHashViewMinInTiles + VisibleLightHashViewSizeInTiles))
 	{
 		uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
-		uint VisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE];
 		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 		{
 			VisibleLightHash[IndexInHash] = 0;
+		}
+
+		uint VisibleLightMaskHash[VISIBLE_LIGHT_MASK_HASH_SIZE];
+		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_MASK_HASH_SIZE; ++IndexInHash)
+		{
 			VisibleLightMaskHash[IndexInHash] = 0;
 		}
 
-		AppendVisibleLightHash(TileCoord, int2(0, 0), VisibleLightHash, VisibleLightMaskHash);
-		AppendVisibleLightHash(TileCoord, int2(+1, 0), VisibleLightHash, VisibleLightMaskHash);
-		AppendVisibleLightHash(TileCoord, int2(-1, 0), VisibleLightHash, VisibleLightMaskHash);
-		AppendVisibleLightHash(TileCoord, int2(0, +1), VisibleLightHash, VisibleLightMaskHash);
-		AppendVisibleLightHash(TileCoord, int2(0, -1), VisibleLightHash, VisibleLightMaskHash);
+		uint HiddenLightHash[HIDDEN_LIGHT_HASH_SIZE];
+		for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
+		{
+			HiddenLightHash[IndexInHash] = 0;
+		}
+
+		AppendVisibleLightHash(TileCoord, int2(0, 0), VisibleLightHash, VisibleLightMaskHash, HiddenLightHash);
+		AppendVisibleLightHash(TileCoord, int2(+1, 0), VisibleLightHash, VisibleLightMaskHash, HiddenLightHash);
+		AppendVisibleLightHash(TileCoord, int2(-1, 0), VisibleLightHash, VisibleLightMaskHash, HiddenLightHash);
+		AppendVisibleLightHash(TileCoord, int2(0, +1), VisibleLightHash, VisibleLightMaskHash, HiddenLightHash);
+		AppendVisibleLightHash(TileCoord, int2(0, -1), VisibleLightHash, VisibleLightMaskHash, HiddenLightHash);
+
+		const uint LinearTileCoord = TileCoord.y * VisibleLightHashViewSizeInTiles.x + TileCoord.x;
 
 		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 		{
-			uint LightHashBufferBase = VISIBLE_LIGHT_HASH_SIZE * (TileCoord.y * VisibleLightHashViewSizeInTiles.x + TileCoord.x);
-			RWVisibleLightHash[LightHashBufferBase + IndexInHash] = VisibleLightHash[IndexInHash];
-			RWVisibleLightMaskHash[LightHashBufferBase + IndexInHash] = VisibleLightMaskHash[IndexInHash];
+			RWVisibleLightHash[LinearTileCoord * VISIBLE_LIGHT_HASH_SIZE + IndexInHash] = VisibleLightHash[IndexInHash];
+		}
+
+		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_MASK_HASH_SIZE; ++IndexInHash)
+		{
+			RWVisibleLightMaskHash[LinearTileCoord * VISIBLE_LIGHT_MASK_HASH_SIZE + IndexInHash] = VisibleLightMaskHash[IndexInHash];
+		}
+
+		for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
+		{
+			RWHiddenLightHash[LinearTileCoord * HIDDEN_LIGHT_HASH_SIZE + IndexInHash] = HiddenLightHash[IndexInHash];
 		}
 	}
 }
@@ -77,16 +115,22 @@ void FilterVisibleLightHashCS(
 
 uint3 VolumeVisibleLightHashViewSizeInTiles;
 
-void AppendVisibleLightHash(uint3 BaseVoxelCoord, int3 VoxelOffset, inout uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], inout uint VisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE])
+void AppendVisibleLightHash(uint3 BaseVoxelCoord, int3 VoxelOffset, inout uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], inout uint HiddenLightHash[HIDDEN_LIGHT_HASH_SIZE])
 {
 	int3 VoxelCoord = BaseVoxelCoord + VoxelOffset;
 
 	if (all(VoxelCoord >= 0) && all(VoxelCoord < int3(VolumeVisibleLightHashViewSizeInTiles)))
 	{
-		uint LightHashBufferBase = VISIBLE_LIGHT_HASH_SIZE * ((VoxelCoord.z * VolumeVisibleLightHashViewSizeInTiles.y + VoxelCoord.y) * VolumeVisibleLightHashViewSizeInTiles.x + VoxelCoord.x);
+		const uint LinearTileCoord = (VoxelCoord.z * VolumeVisibleLightHashViewSizeInTiles.y + VoxelCoord.y) * VolumeVisibleLightHashViewSizeInTiles.x + VoxelCoord.x;
+
 		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 		{
-			VisibleLightHash[IndexInHash] |= VisibleLightHashBuffer[LightHashBufferBase + IndexInHash];
+			VisibleLightHash[IndexInHash] |= VisibleLightHashBuffer[LinearTileCoord * VISIBLE_LIGHT_HASH_SIZE + IndexInHash];
+		}
+
+		for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
+		{
+			HiddenLightHash[IndexInHash] |= HiddenLightHashBuffer[LinearTileCoord * HIDDEN_LIGHT_HASH_SIZE + IndexInHash];
 		}
 	}
 }
@@ -105,25 +149,35 @@ void VolumeFilterVisibleLightHashCS(
 	if (all(VoxelCoord < VolumeVisibleLightHashViewSizeInTiles))
 	{
 		uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
-		uint VisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE];
 		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 		{
 			VisibleLightHash[IndexInHash] = 0;
-			VisibleLightMaskHash[IndexInHash] = 0;
 		}
 
-		AppendVisibleLightHash(VoxelCoord, int3(0, 0, 0), VisibleLightHash, VisibleLightMaskHash);
-		AppendVisibleLightHash(VoxelCoord, int3(+1, 0, 0), VisibleLightHash, VisibleLightMaskHash);
-		AppendVisibleLightHash(VoxelCoord, int3(-1, 0, 0), VisibleLightHash, VisibleLightMaskHash);
-		AppendVisibleLightHash(VoxelCoord, int3(0, +1, 0), VisibleLightHash, VisibleLightMaskHash);
-		AppendVisibleLightHash(VoxelCoord, int3(0, -1, 0), VisibleLightHash, VisibleLightMaskHash);
-		AppendVisibleLightHash(VoxelCoord, int3(0, 0, +1), VisibleLightHash, VisibleLightMaskHash);
-		AppendVisibleLightHash(VoxelCoord, int3(0, 0, -1), VisibleLightHash, VisibleLightMaskHash);
+		uint HiddenLightHash[HIDDEN_LIGHT_HASH_SIZE];
+		for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
+		{
+			HiddenLightHash[IndexInHash] = 0;
+		}
+
+		AppendVisibleLightHash(VoxelCoord, int3(0, 0, 0), VisibleLightHash, HiddenLightHash);
+		AppendVisibleLightHash(VoxelCoord, int3(+1, 0, 0), VisibleLightHash, HiddenLightHash);
+		AppendVisibleLightHash(VoxelCoord, int3(-1, 0, 0), VisibleLightHash, HiddenLightHash);
+		AppendVisibleLightHash(VoxelCoord, int3(0, +1, 0), VisibleLightHash, HiddenLightHash);
+		AppendVisibleLightHash(VoxelCoord, int3(0, -1, 0), VisibleLightHash, HiddenLightHash);
+		AppendVisibleLightHash(VoxelCoord, int3(0, 0, +1), VisibleLightHash, HiddenLightHash);
+		AppendVisibleLightHash(VoxelCoord, int3(0, 0, -1), VisibleLightHash, HiddenLightHash);
+
+		const uint LinearTileCoord = (VoxelCoord.z * VolumeVisibleLightHashViewSizeInTiles.y + VoxelCoord.y) * VolumeVisibleLightHashViewSizeInTiles.x + VoxelCoord.x;
 
 		for (uint IndexInHash = 0; IndexInHash < VISIBLE_LIGHT_HASH_SIZE; ++IndexInHash)
 		{
-			uint LightHashBufferBase = VISIBLE_LIGHT_HASH_SIZE * ((VoxelCoord.z * VolumeVisibleLightHashViewSizeInTiles.y + VoxelCoord.y) * VolumeVisibleLightHashViewSizeInTiles.x + VoxelCoord.x);
-			RWVisibleLightHash[LightHashBufferBase + IndexInHash] = VisibleLightHash[IndexInHash];
+			RWVisibleLightHash[LinearTileCoord * VISIBLE_LIGHT_HASH_SIZE + IndexInHash] = VisibleLightHash[IndexInHash];
+		}
+
+		for (uint IndexInHash = 0; IndexInHash < HIDDEN_LIGHT_HASH_SIZE; ++IndexInHash)
+		{
+			RWHiddenLightHash[LinearTileCoord * HIDDEN_LIGHT_HASH_SIZE + IndexInHash] = HiddenLightHash[IndexInHash];
 		}
 	}
 }

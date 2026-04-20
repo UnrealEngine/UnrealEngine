@@ -90,9 +90,8 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			NearFieldMaxTraceDistance,
 			NearFieldMaxTraceDistanceDitherScale);
 
-		const bool bRayEntersSurface = dot(LightSampleTrace.Direction, SceneWorldNormal) < 0.0f;
-		const bool bTransmissionRay = LightSampleRay.IsTransmission() && bRayEntersSurface;
-		const bool bFlipNormalBiasDirection = LightSampleRay.IsTwoSided() && bRayEntersSurface;
+		const bool bTransmissionRay = LightSampleRay.IsTransmission();
+		const bool bFlipNormalBiasDirection = LightSampleRay.IsTwoSided();
 
 		float MaxTraceDistance = LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData);
 
@@ -178,7 +177,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			Payload.SetRandom(0.5f); // Is an actual random number needed?
 
 			// Transmission requires valid hit distance
-			uint RayFlags = LightSampleRay.IsTransmission() && bRayEntersSurface ? 0 : RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;
+			uint RayFlags = LightSampleRay.IsTransmission() ? 0 : RAY_FLAG_SKIP_CLOSEST_HIT_SHADER;
 			RayFlags |= LightingContext.CullingMode;
 			RayFlags |= LightingContext.bAcceptFirstHitAndEndSearch ? RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH : 0;
 
@@ -370,19 +369,9 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 				}
 			}
 
-			if (LightSampleRay.IsTransmission() && !bRayEntersSurface)
-			{
-				LightSampleRay.RayType = LIGHT_SAMPLE_RAY_TYPE_DEFAULT;
-			}
-
 			if (TraceResult.bHit)
 			{
-				LightSample.bVisible = false;
-
-				if (LightSampleRay.IsTransmission() && bRayEntersSurface)
-				{
-					LightSample.bVisible = true;
-				}
+				LightSample.bVisible = LightSampleRay.IsTransmission() ? true : false;
 			}
 
 			RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);

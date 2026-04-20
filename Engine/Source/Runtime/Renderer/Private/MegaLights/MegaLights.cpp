@@ -520,8 +520,12 @@ extern int32 GMegaLightsVisualizeLightComplexityDump;
 namespace MegaLights
 {
 	constexpr int32 TileSize = TILE_SIZE;
-	constexpr int32 VisibleLightHashSize = VISIBLE_LIGHT_HASH_SIZE;
 	constexpr int32 VisibleLightHashTileSize = VISIBLE_LIGHT_HASH_TILE_SIZE;
+
+	// Must match MegaLightsVisibility.ush 
+	constexpr int32 VisibleLightHashSize = 4;
+	constexpr int32 VisibleLightMaskHashSize = 2;
+	constexpr int32 HiddenLightHashSize = 2;
 
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
 	{
@@ -1445,7 +1449,10 @@ void FMegaLightsViewContext::SetupStageOne(
 	VisibleLightHashSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::VisibleLightHashTileSize);
 	VisibleLightHashViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Min, MegaLights::VisibleLightHashTileSize);
 	VisibleLightHashViewSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(View.ViewRect.Size(), MegaLights::VisibleLightHashTileSize);
+
 	VisibleLightHashBufferSize = VisibleLightHashSizeInTiles.X * VisibleLightHashSizeInTiles.Y * MegaLights::VisibleLightHashSize;
+	VisibleLightMaskHashBufferSize = VisibleLightHashSizeInTiles.X * VisibleLightHashSizeInTiles.Y * MegaLights::VisibleLightMaskHashSize;
+	HiddenLightHashBufferSize = VisibleLightHashSizeInTiles.X * VisibleLightHashSizeInTiles.Y * MegaLights::HiddenLightHashSize;
 
 	SetupMegaLightsVolumeData(View, bShouldRenderVolumetricFog, bShouldRenderTranslucencyVolume, VolumeParameters);
 
@@ -1480,11 +1487,14 @@ void FMegaLightsViewContext::SetupStageOne(
 			FMath::DivideAndRoundUp(VolumeBufferSize.X, VolumeVisibleLightHashTileSize.X),
 			FMath::DivideAndRoundUp(VolumeBufferSize.Y, VolumeVisibleLightHashTileSize.Y),
 			FMath::DivideAndRoundUp(VolumeBufferSize.Z, VolumeVisibleLightHashTileSize.Z));
+
 	VolumeVisibleLightHashViewSizeInTiles = FIntVector(
 			FMath::DivideAndRoundUp(VolumeViewSize.X, VolumeVisibleLightHashTileSize.X),
 			FMath::DivideAndRoundUp(VolumeViewSize.Y, VolumeVisibleLightHashTileSize.Y),
 			FMath::DivideAndRoundUp(VolumeViewSize.Z, VolumeVisibleLightHashTileSize.Z));
+
 	VolumeVisibleLightHashBufferSize = VolumeVisibleLightHashSizeInTiles.X * VolumeVisibleLightHashSizeInTiles.Y * VolumeVisibleLightHashSizeInTiles.Z * MegaLights::VisibleLightHashSize;
+	VolumeHiddenLightHashBufferSize = VolumeVisibleLightHashSizeInTiles.X * VolumeVisibleLightHashSizeInTiles.Y * VolumeVisibleLightHashSizeInTiles.Z * MegaLights::HiddenLightHashSize;
 
 	TranslucencyVolumeDownsampleFactor = MegaLightsTranslucencyVolume::GetDownsampleFactor(View.GetShaderPlatform(), bUnifiedVolume);
 	TranslucencyVolumeBufferSize = FIntVector(GetTranslucencyLightingVolumeDim());
@@ -1498,11 +1508,18 @@ void FMegaLightsViewContext::SetupStageOne(
 			FMath::DivideAndRoundUp(TranslucencyVolumeBufferSize.X, TranslucencyVolumeVisibleLightHashTileSize.X),
 			FMath::DivideAndRoundUp(TranslucencyVolumeBufferSize.Y, TranslucencyVolumeVisibleLightHashTileSize.Y),
 			FMath::DivideAndRoundUp(TranslucencyVolumeBufferSize.Z, TranslucencyVolumeVisibleLightHashTileSize.Z));
+
 	TranslucencyVolumeVisibleLightHashBufferSize =
 			TranslucencyVolumeVisibleLightHashSizeInTiles.X *
 			TranslucencyVolumeVisibleLightHashSizeInTiles.Y *
 			TranslucencyVolumeVisibleLightHashSizeInTiles.Z *
 			MegaLights::VisibleLightHashSize;
+
+	TranslucencyVolumeHiddenLightHashBufferSize =
+		TranslucencyVolumeVisibleLightHashSizeInTiles.X *
+		TranslucencyVolumeVisibleLightHashSizeInTiles.Y *
+		TranslucencyVolumeVisibleLightHashSizeInTiles.Z *
+		MegaLights::HiddenLightHashSize;
 
 	bGuideByHistory = CVarMegaLightsGuideByHistory.GetValueOnRenderThread() != 0;
 	bGuideAreaLightsByHistory = CVarMegaLightsGuideByHistory.GetValueOnRenderThread() == 2;
@@ -1562,26 +1579,34 @@ void FMegaLightsViewContext::SetupStageOne(
 
 			if (bGuideByHistory
 				&& MegaLightsViewState.VisibleLightHashHistory
-				&& MegaLightsViewState.VisibleLightMaskHashHistory)
+				&& MegaLightsViewState.VisibleLightMaskHashHistory
+				&& MegaLightsViewState.HiddenLightHashHistory)
 			{
 				VisibleLightHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.VisibleLightHashHistory);
 				VisibleLightMaskHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.VisibleLightMaskHashHistory);
+				HiddenLightHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.HiddenLightHashHistory);
 			}
 
 			if (bVolumeGuideByHistory
-				&& MegaLightsViewState.VolumeVisibleLightHashHistory)
+				&& MegaLightsViewState.VolumeVisibleLightHashHistory
+				&& MegaLightsViewState.VolumeHiddenLightHashHistory)
 			{
 				VolumeVisibleLightHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.VolumeVisibleLightHashHistory);
+				VolumeHiddenLightHashHistory = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.VolumeHiddenLightHashHistory);
 			}
 
 			if (bTranslucencyVolumeGuideByHistory
 				&& MegaLightsViewState.TranslucencyVolume0VisibleLightHashHistory
 				&& MegaLightsViewState.TranslucencyVolume1VisibleLightHashHistory
+				&& MegaLightsViewState.TranslucencyVolume0HiddenLightHashHistory
+				&& MegaLightsViewState.TranslucencyVolume1HiddenLightHashHistory
 				&& TranslucencyVolumeVisibleLightHashBufferSize == MegaLightsViewState.TranslucencyVolume0VisibleLightHashHistory->GetSize() / sizeof(uint32)
 				&& TranslucencyVolumeVisibleLightHashBufferSize == MegaLightsViewState.TranslucencyVolume1VisibleLightHashHistory->GetSize() / sizeof(uint32))
 			{
 				TranslucencyVolumeVisibleLightHashHistory[0] = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.TranslucencyVolume0VisibleLightHashHistory);
 				TranslucencyVolumeVisibleLightHashHistory[1] = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.TranslucencyVolume1VisibleLightHashHistory);
+				TranslucencyVolumeHiddenLightHashHistory[0] = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.TranslucencyVolume0HiddenLightHashHistory);
+				TranslucencyVolumeHiddenLightHashHistory[1] = GraphBuilder.RegisterExternalBuffer(MegaLightsViewState.TranslucencyVolume1HiddenLightHashHistory);
 			}
 		}
 
@@ -1792,6 +1817,7 @@ void FMegaLightsViewContext::SetupStageOne(
 		TranslucencyVolumeResolvedLightingAmbient[i] = nullptr;
 		TranslucencyVolumeResolvedLightingDirectional[i] = nullptr;
 		TranslucencyVolumeVisibleLightHash[i] = nullptr;
+		TranslucencyVolumeHiddenLightHash[i] = nullptr;
 	}
 
 	// Warn about this combination as it is not fully supported
@@ -2132,9 +2158,13 @@ void FMegaLightsViewState::FResources::SafeRelease()
 	NumFramesAccumulatedHistory.SafeRelease();
 	VisibleLightHashHistory.SafeRelease();
 	VisibleLightMaskHashHistory.SafeRelease();
+	HiddenLightHashHistory.SafeRelease();
 	VolumeVisibleLightHashHistory.SafeRelease();
+	VolumeHiddenLightHashHistory.SafeRelease();
 	TranslucencyVolume0VisibleLightHashHistory.SafeRelease();
 	TranslucencyVolume1VisibleLightHashHistory.SafeRelease();
+	TranslucencyVolume0HiddenLightHashHistory.SafeRelease();
+	TranslucencyVolume1HiddenLightHashHistory.SafeRelease();
 	FrozenLightData.SafeRelease();
 	GeneralPurposeState.SafeRelease();
 	if (DumpLightDataReadback)
