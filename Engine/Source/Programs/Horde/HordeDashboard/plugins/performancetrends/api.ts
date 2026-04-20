@@ -3,6 +3,56 @@ import { REASON_REENTRANT_REQUEST, RequestCancellationManager } from "horde/back
 import { MetricConstraint, ISummaryMetricProvider, MetricTypeRegistry } from "./metrictypes/PerformanceTrendsTypes";
 import { GetTestProjectResponse, GetTestProjectPlatformResponse, GetTestProjectCommitResponse } from "./responses/GetTestProjectResponse";
 
+// #region -- Budget Types --
+
+export interface MetricThresholdRequest {
+    testType: string;
+    metricName: string;
+    thresholdValue: number;
+    largerIsWorse: boolean;
+}
+
+export interface PerformanceBudgetAddRequest {
+    name: string;
+    description?: string;
+    streamId: string;
+    testProject: string;
+    platforms?: string[];
+    thresholds: MetricThresholdRequest[];
+}
+
+export interface PerformanceBudgetUpdateRequest {
+    name?: string;
+    description?: string;
+    platforms?: string[];
+    thresholds?: MetricThresholdRequest[];
+}
+
+export interface MetricThresholdResponse {
+    testType: string;
+    metricName: string;
+    thresholdValue: number;
+    largerIsWorse: boolean;
+}
+
+export interface PerformanceBudgetResponse {
+    id: string;
+    name: string;
+    description?: string;
+    owner?: {
+        id: string;
+        name: string;
+        login: string;
+    };
+    streamId: string;
+    testProject: string;
+    platforms?: string[];
+    thresholds: MetricThresholdResponse[];
+    updateTimeUtc: string;
+}
+
+// #endregion -- Budget Types --
+
 let performanceTrendsCancellationManager: RequestCancellationManager = new RequestCancellationManager();
 
 export const DEFAULT_METRIC_COUNT: number = 2000;
@@ -141,3 +191,63 @@ export async function getCommits(testProject: string, testIdentity: string, metr
             throw reason;
         });
 }
+
+// #region -- Budget API --
+
+/**
+ * Creates a new performance budget.
+ * @param request The budget creation request.
+ * @returns The created budget response.
+ */
+export async function createBudget(request: PerformanceBudgetAddRequest): Promise<PerformanceBudgetResponse> {
+    const response = await backend.fetch.post(`/api/v1/buildhealth/performancetrends/budgets`, request);
+    return response.data as PerformanceBudgetResponse;
+}
+
+/**
+ * Gets performance budget groups for a stream with optional filters.
+ * @param streamId The stream ID to get budgets for.
+ * @param testProject Optional test project filter.
+ * @param platform Optional platform filter. Returns budgets that include this platform or have no platform restriction.
+ * @returns List of matching budget groups.
+ */
+export async function getBudgets(streamId: string, testProject?: string, platform?: string): Promise<PerformanceBudgetResponse[]> {
+    const params: Record<string, string> = { streamId };
+
+    if (testProject) params.testProject = testProject;
+    if (platform) params.platform = platform;
+
+    const response = await backend.fetch.get(`/api/v1/buildhealth/performancetrends/budgets`, { params });
+    return response.data as PerformanceBudgetResponse[];
+}
+
+/**
+ * Gets a single performance budget by ID.
+ * @param budgetId The budget ID to get.
+ * @returns The budget response.
+ */
+export async function getBudget(budgetId: string): Promise<PerformanceBudgetResponse> {
+    const response = await backend.fetch.get(`/api/v1/buildhealth/performancetrends/budgets/${budgetId}`);
+    return response.data as PerformanceBudgetResponse;
+}
+
+/**
+ * Updates an existing performance budget.
+ * @param budgetId The budget ID to update.
+ * @param request The update request containing fields to modify.
+ * @returns The updated budget response.
+ */
+export async function updateBudget(budgetId: string, request: PerformanceBudgetUpdateRequest): Promise<PerformanceBudgetResponse> {
+    const response = await backend.fetch.put(`/api/v1/buildhealth/performancetrends/budgets/${budgetId}`, request);
+    return response.data as PerformanceBudgetResponse;
+}
+
+/**
+ * Deletes a performance budget.
+ * @param budgetId The budget ID to delete.
+ */
+export async function deleteBudget(budgetId: string): Promise<void> {
+    await backend.fetch.delete(`/api/v1/buildhealth/performancetrends/budgets/${budgetId}`);
+}
+
+// #endregion -- Budget API --
