@@ -37,8 +37,6 @@ bool UViewportViewAngleInteraction::CanBeActivated() const
 
 void UViewportViewAngleInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("VIEW ANGLE 1"));
-
 	UViewportDragInteraction::OnDragStart(InDragStartPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
@@ -49,8 +47,6 @@ void UViewportViewAngleInteraction::OnDragStart(const FInputDeviceRay& InDragSta
 
 void UViewportViewAngleInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("VIEW ANGLE 0"));
-
 	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())

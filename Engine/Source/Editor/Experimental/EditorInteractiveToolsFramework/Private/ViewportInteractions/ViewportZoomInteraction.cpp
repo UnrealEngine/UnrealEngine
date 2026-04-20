@@ -252,7 +252,7 @@ void UViewportZoomInteraction::OrthographicZoom(bool bInZoomIn, float InZoomMult
 		EditorViewportClient->UpdateLinkedOrthoViewports(bInvalidateViews);
 		EditorViewportClient->Invalidate(true, true);
 
-		UE::Editor::ViewportInteractions::LOG(TEXT("ITF CAMERA ORTHO ZOOM"));
+		UE_LOGF(LogITFViewportInteractions, Verbose, "ITF CAMERA ORTHO ZOOM");
 	}
 }
 
@@ -287,7 +287,7 @@ void UViewportZoomInteraction::PerspectiveZoom(bool bInZoomIn) const
 
 	EditorViewportClient->Invalidate(true, true);
 
-	UE::Editor::ViewportInteractions::LOG(TEXT("ITF CAMERA PERSPECTIVE ZOOM"));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "ITF CAMERA PERSPECTIVE ZOOM");
 }
 
 void UViewportZoomInteraction::MouseWheelZoom(bool bInZoomIn) const
@@ -307,7 +307,7 @@ void UViewportZoomInteraction::MouseWheelZoom(bool bInZoomIn) const
 
 void UViewportZoomInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORTHO ZOOM LMB + RMB 1"));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "ORTHO ZOOM LMB + RMB 1");
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
@@ -320,7 +320,7 @@ void UViewportZoomInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos
 
 void UViewportZoomInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORTHO ZOOM LMB + RMB 0"));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "ORTHO ZOOM LMB + RMB 0");
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{

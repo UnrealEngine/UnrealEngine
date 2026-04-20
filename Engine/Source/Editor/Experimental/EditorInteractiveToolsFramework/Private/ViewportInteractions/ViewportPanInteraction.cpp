@@ -38,8 +38,6 @@ bool UViewportPanInteraction::CanBeActivated() const
 
 void UViewportPanInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("PAN 1"));
-
 	UViewportDragInteraction::OnDragStart(InDragStartPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
@@ -50,8 +48,6 @@ void UViewportPanInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 
 void UViewportPanInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("PAN 0"));
-
 	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
