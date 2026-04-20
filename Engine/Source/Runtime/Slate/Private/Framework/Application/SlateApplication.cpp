@@ -1027,6 +1027,15 @@ void FSlateApplication::InitHighDPI(const bool bForceEnable)
 		if (bEnableHighDPI)
 		{
 			FPlatformApplicationMisc::SetHighDPIMode();
+
+			// If the Slate application already exists, its display metrics cache was
+			// populated before DPI awareness was set and needs to be updated.
+			if (FSlateApplication::IsInitialized())
+			{
+				FDisplayMetrics DisplayMetrics;
+				FSlateApplication::Get().GetDisplayMetrics(DisplayMetrics);
+				FSlateApplication::Get().OnVirtualDesktopSizeChanged(DisplayMetrics);
+			}
 		}
 	}
 }
