@@ -100,11 +100,6 @@ int UseLightFunctionAtlas;
 float TransmissionSampleWeight;
 uint DebugLightId;
 
-float GetLightSampleWeightRatio(FLightSample LightSample)
-{
-	return LightSample.bGuidedAsVisible ? 1.0f / LightSample.Weight : 0.0f;
-}
-
 void FindNextLocalLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], inout uint NextLocalLightIndex)
 {
 	for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++SampleIndex)
@@ -139,14 +134,18 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], ui
 					float ShadingWeight = min(LightSample.Weight, LightSample.bGuidedAsVisible ? MaxShadingWeight : MaxShadingWeightForHiddenLight);
 					SampleWeightSum += ShadingWeight * NumMergedSamples;
 
-					WeightRatioSum += GetLightSampleWeightRatio(LightSample) * NumMergedSamples;
+					if (LightSample.bGuidedAsVisible)
+					{
+						WeightRatioSum += NumMergedSamples / LightSample.Weight;
+					}
+
 					ValidSampleMask |= 1u << SampleIndex;
 					NumMergedSamples = 1;
 				}
 				else
 				{
-					// Decrease confidence on ray miss
-					WeightRatioSum -= GetLightSampleWeightRatio(LightSample) * NumMergedSamples;
+					// Don't count ray misses in the penumbra region towards shading confidence
+					WeightRatioSum -= 1.0 / LightSample.Weight;
 				}
 			}
 		}
