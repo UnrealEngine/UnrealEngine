@@ -25,6 +25,8 @@ struct FSingleLayerWaterPrePassResult
 	FRDGTextureRef RefractionMaskTexture;
 	FRDGTextureRef SceneDepthWithoutWater;
 	TArray<FSingleLayerWaterTileClassification> ViewTileClassification;
+	FRDGTextureRef VelocityPrepassTexture = nullptr;
+	FRDGTextureRef MotionVectorWorldOffsetPrepassTexture = nullptr;
 };
 
 
