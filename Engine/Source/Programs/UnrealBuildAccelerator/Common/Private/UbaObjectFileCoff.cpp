@@ -436,7 +436,8 @@ namespace uba
 			rdataSection.NumberOfRelocations = 0xFFFF;
 
 			// First entry is the overflow header
-			relocations[0].VirtualAddress   = loopbackCount; // actual relocation count
+			// +1 to include this overflow header record itself (per PE/COFF NRELOC_OVFL)
+			relocations[0].VirtualAddress   = loopbackCount + 1;
 			relocations[0].SymbolTableIndex = 0;
 			relocations[0].Type             = 0;
 			++relocations;
