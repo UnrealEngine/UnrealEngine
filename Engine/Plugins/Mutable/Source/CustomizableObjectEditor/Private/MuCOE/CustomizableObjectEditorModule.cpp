@@ -128,7 +128,7 @@ constexpr int32 MaxAccessTimespan = 30;
 
 TAutoConsoleVariable<bool> CVarMutableDerivedDataCacheUsage(
 	TEXT("mutable.DerivedDataCacheUsage"),
-	false,
+	true,
 	TEXT("Derived data cache access for compiled data.")
 	TEXT("true - Allows DDC access according to the DDC policies specified in the plugin settings."),
 	ECVF_Default);

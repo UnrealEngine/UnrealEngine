@@ -206,7 +206,7 @@ namespace Impl
 					{
 						MUTABLE_CPUPROFILER_SCOPE(EndUpdate);
 						const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
-						const bool bFreeCache = !CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread();
+						const bool bFreeCache = true;
 						System->EndUpdate(OperationData->UpdateContext->LiveInstance, bClearRoms, bFreeCache);
 					}
 
