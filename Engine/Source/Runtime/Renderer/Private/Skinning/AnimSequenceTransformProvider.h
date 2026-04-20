@@ -67,6 +67,9 @@ public:
 	};
 
 private:
+	struct FMapping;
+	struct FSequence;
+
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
 	void UploadSequences(FRDGScatterUploader& ScatterUploader, int32& NumTotalFramesRequested);
 
@@ -130,6 +133,7 @@ private:
 		FBoneTables& BoneTables,
 		const USkinnedAsset* SkinnedMesh,
 		const FSkeletalMeshLODRenderData& LODRenderData,
+		TConstArrayView<FBoneIndexType> BoneMap,
 		bool bHasSocketsInBoneMap);
 
 	struct FRetargetingTables
@@ -206,6 +210,20 @@ private:
 		uint32 CurrentSampleRateLevel = 0;
 		uint32 TargetSampleRateLevel = 0;
 		uint32 NextFrameToUpload = 0;
+
+		uint32 GetFloat4sPerBone() const;
+
+		uint32 GetFirstMipUploadFloat4s(uint32 Float4sPerBone) const
+		{
+			if (NumFramesUploaded > 0)
+			{
+				return 0;
+			}
+
+			const uint32 Step = GetSampleStep();
+			const uint32 FirstMipFrames = (NumFrames + Step - 1) / Step;
+			return FirstMipFrames * NumAnimBones * Float4sPerBone;
+		}
 
 		int32 RequestFrame(int32 Index)
 		{
@@ -327,9 +345,9 @@ private:
 	TMap<FMappingRegistryKey, TUniquePtr<FMapping>> MappingRegistry;
 	TMap<FSequenceRegistryKey, TUniquePtr<FSequence>> SequenceRegistry;
 
-	TArray<FSequence*> SequencesToUpload;
-	TArray<FMapping*> MappingsToUpload;
-	TArray<FProxyUserData*> ProxyUserDatasToUpload;
+	TSet<FSequence*> SequencesToUpload;
+	TSet<FMapping*> MappingsToUpload;
+	TSet<FProxyUserData*> ProxyUserDatasToUpload;
 
 	FSpanAllocator SequenceTransformAllocator;
 	FRDGAsyncScatterUploadBuffer SequenceTransformUploadBuffer;
