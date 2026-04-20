@@ -2,10 +2,6 @@
 
 #include "DerivedDataBackendInterface.h"
 
-#include "Algo/AllOf.h"
-#include "Async/SharedLock.h"
-#include "Async/SharedMutex.h"
-#include "Async/UniqueLock.h"
 #include "CoreTypes.h"
 #include "Containers/StringView.h"
 #include "DerivedDataCacheMaintainer.h"
@@ -30,8 +26,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/EngineBuildSettings.h"
-#include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
@@ -58,8 +54,8 @@ namespace UE::DerivedData
 {
 
 ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner& Owner, ILegacyCacheStore* InnerBackend, IMemoryCacheStore* MemoryCache, bool bDeleteInnerCache);
-ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
-ILegacyCacheStore* CreateCacheStoreThrottle(ILegacyCacheStore* InnerCache, uint32 LatencyMS, uint32 MaxBytesPerSecond);
+ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, ICacheStoreMaintainer*& OutMaintainer, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
+ICacheStoreOwner* CreateCacheStoreThrottle(ICacheStoreOwner& OuterOwner, uint32 LatencyMS, uint32 MaxBytesPerSecond);
 ILegacyCacheStore* CreateCacheStoreVerify(ILegacyCacheStore* InnerCache, bool bPutOnError);
 ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner& Owner);
 
@@ -77,10 +73,7 @@ IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* File
  * This class is used to create a singleton that represents the derived data cache hierarchy and all of the wrappers necessary
  * ideally this would be data driven and the backends would be plugins...
  */
-class FDerivedDataBackendGraph
-	: public FDerivedDataBackend
-	, public ICacheStoreOwner
-	, public ICacheStoreMaintainer
+class FDerivedDataBackendGraph : public FDerivedDataBackend
 {
 public:
 	using FParsedNode = ILegacyCacheStore*;
@@ -110,7 +103,6 @@ protected:
 	{
 		ActiveGraphName = GraphNameOrConfig;
 		FParsedNodeMap ParsedNodes;
-		TGuardValue ParsedNodeMapGuard(ActiveParsedNodeMap, &ParsedNodes);
 		return ParseGraph(ActiveGraphName, ParsedNodes) && Hierarchy->HasAllFlags(ECacheStoreFlags::Query | ECacheStoreFlags::Store);
 	}
 
@@ -121,6 +113,7 @@ protected:
 		MemoryCache = nullptr;
 		WritePakCache = nullptr;
 		Hierarchy = nullptr;
+		Maintainer = nullptr;
 		ReadPakCache.Empty();
 		ActiveGraphName.Empty();
 	}
@@ -175,22 +168,38 @@ private:
 			return false;
 		}
 
-		ICacheStoreOwner* NodeOwner = this;
 		FString Entry(StoreConfig);
 		{
 			Entry.TrimStartInline();
 			Entry.RemoveFromStart(TEXT("("));
 			Entry.RemoveFromEnd(TEXT(")"));
 
-			TGuardValue NodeNameGuard(ActiveNodeName, StoreName);
-			TGuardValue NodeConfigGuard(ActiveNodeConfig, Entry);
+			// Check for throttle parameters and create a throttle owner if needed.
+			uint32 LatencyMS = 0;
+			FParse::Value(*Entry, TEXT("LatencyMS="), LatencyMS);
+			uint32 MaxBytesPerSecond = 0;
+			FParse::Value(*Entry, TEXT("MaxBytesPerSecond="), MaxBytesPerSecond);
+
+			ICacheStoreOwner* NodeOwner = Hierarchy;
+			ICacheStoreOwner* ThrottleOwner = nullptr;
+			if (LatencyMS != 0 || MaxBytesPerSecond != 0)
+			{
+				NodeOwner = ThrottleOwner = CreateCacheStoreThrottle(*NodeOwner, LatencyMS, MaxBytesPerSecond);
+			}
+			ON_SCOPE_EXIT
+			{
+				if (ThrottleOwner && !InParsedNodes.Contains(StoreName))
+				{
+					delete ThrottleOwner;
+				}
+			};
 
 			FString	NodeType;
 			if (FParse::Value(*Entry, TEXT("Type="), NodeType))
 			{
 				if (NodeType == TEXT("FileSystem"))
 				{
-					if (ILegacyCacheStore* CacheStore = RedirectOrCreateFileSystemCacheStore(*StoreName, *Entry, InParsedNodes))
+					if (ILegacyCacheStore* CacheStore = RedirectOrCreateFileSystemCacheStore(*StoreName, *Entry, *NodeOwner, InParsedNodes))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -198,7 +207,7 @@ private:
 				}
 				else if (NodeType == TEXT("Memory"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateMemoryCacheStore(*StoreName, *Entry, *this))
+					if (ILegacyCacheStore* CacheStore = CreateMemoryCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -206,7 +215,7 @@ private:
 				}
 				else if (NodeType == TEXT("ReadPak") || NodeType == TEXT("WritePak"))
 				{
-					if (IPakFileCacheStore* PakStore = static_cast<IPakFileCacheStore*>(CreatePakFileCacheStore(*StoreName, *Entry, *this)))
+					if (IPakFileCacheStore* PakStore = static_cast<IPakFileCacheStore*>(CreatePakFileCacheStore(*StoreName, *Entry, *NodeOwner)))
 					{
 						FString PakFilename;
 						FParse::Value(*Entry, TEXT("Filename="), PakFilename);
@@ -234,7 +243,7 @@ private:
 				}
 				else if (NodeType == TEXT("S3"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, *this))
+					if (ILegacyCacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, *NodeOwner))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -242,7 +251,7 @@ private:
 				}
 				else if (NodeType == TEXT("Cloud") || NodeType == TEXT("Http"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, *this))
+					if (ILegacyCacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -250,7 +259,7 @@ private:
 				}
 				else if (NodeType == TEXT("Zen"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, *this))
+					if (ILegacyCacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, *NodeOwner))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -268,7 +277,7 @@ private:
 
 		UE_LOGFMT(LogDerivedDataCache, Verbose, "Parsing cache graph '{Graph}'...", GraphNameOrConfig);
 
-		RootCache = CreateCacheStoreHierarchy(Hierarchy, [this](IMemoryCacheStore*& OutCache) { GetMemoryCache(OutCache); });
+		RootCache = CreateCacheStoreHierarchy(Hierarchy, Maintainer, [this](IMemoryCacheStore*& OutCache) { GetMemoryCache(OutCache); });
 
 		TStringBuilder<256> GraphConfig;
 		if (!TryFindCacheGraphConfig(GraphNameOrConfig, GraphConfig))
@@ -298,7 +307,7 @@ private:
 		return true;
 	}
 
-	ILegacyCacheStore* RedirectOrCreateFileSystemCacheStore(const TCHAR* NodeName, const TCHAR* Config, FParsedNodeMap& InParsedNodes)
+	ILegacyCacheStore* RedirectOrCreateFileSystemCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner& Owner, FParsedNodeMap& InParsedNodes)
 	{
 		FString RedirectionFileName;
 		FString RedirectionKeyName;
@@ -376,7 +385,7 @@ private:
 			}
 		}
 
-		return CreateFileSystemCacheStore(NodeName, Config, *this);
+		return CreateFileSystemCacheStore(NodeName, Config, Owner);
 	}
 
 	void GetMemoryCache(IMemoryCacheStore*& OutCache)
@@ -388,7 +397,8 @@ private:
 		else
 		{
 			// This is unconditionally added to the hierarchy and will be deleted by the hierarchy.
-			CreateMemoryCacheStore(OutCache, TEXT("Memory"), TEXT("-ReadOnly -StopGetStore -NoStats"), *this);
+			check(Hierarchy);
+			CreateMemoryCacheStore(OutCache, TEXT("Memory"), TEXT("-ReadOnly -StopGetStore -NoStats"), *Hierarchy);
 			MemoryCache = OutCache;
 		}
 	}
@@ -418,17 +428,19 @@ protected:
 private:
 	virtual void WaitForQuiescence(bool bShutdown) override
 	{
+		check(Hierarchy);
+
 		if (bShutdown)
 		{
-			SetShuttingDown();
+			Hierarchy->SetShuttingDown();
 		}
 
-		WaitForIdle();
+		Hierarchy->WaitForIdle();
 
 		if (bShutdown)
 		{
 			FString MergePaks;
-			if(WritePakCache && WritePakCache->IsWritable() && FParse::Value(FCommandLine::Get(), TEXT("MergePaks="), MergePaks))
+			if (WritePakCache && WritePakCache->IsWritable() && FParse::Value(FCommandLine::Get(), TEXT("MergePaks="), MergePaks))
 			{
 				TArray<FString> MergePakList;
 				MergePaks.FString::ParseIntoArray(MergePakList, TEXT("+"));
@@ -486,12 +498,20 @@ private:
 
 	virtual void AddToAsyncCompletionCounter(int32 Addend) override
 	{
-		verify(AddToAsyncTaskCounter(Addend) + Addend >= 0);
+		check(Hierarchy);
+		verify(Hierarchy->AddToAsyncTaskCounter(Addend) + Addend >= 0);
 	}
 
 	virtual bool AnyAsyncRequestsRemaining() override
 	{
-		return AddToAsyncTaskCounter(0) > 0;
+		check(Hierarchy);
+		return Hierarchy->AddToAsyncTaskCounter(0) > 0;
+	}
+
+	bool IsShuttingDown() final
+	{
+		check(Hierarchy);
+		return Hierarchy->IsShuttingDown();
 	}
 
 protected:
@@ -512,7 +532,8 @@ protected:
 		IPakFileCacheStore* ReadPak = nullptr;
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(PakFilename))
 		{
-			ReadPak = CreatePakFileCacheStore(TEXT("Mount"), PakFilename, /*bWriting*/ false, /*bCompressed*/ false, *this);
+			check(Hierarchy);
+			ReadPak = CreatePakFileCacheStore(TEXT("Mount"), PakFilename, /*bWriting*/ false, /*bCompressed*/ false, *Hierarchy);
 			ReadPakCache.Add(ReadPak);
 		}
 		else
@@ -530,8 +551,6 @@ protected:
 			IPakFileCacheStore* ReadPak = ReadPakCache[PakIndex];
 			if (ReadPak->GetFilename() == PakFilename)
 			{
-				check(Hierarchy);
-
 				// Wait until all async requests are complete.
 				WaitForQuiescence(false);
 
@@ -569,127 +588,6 @@ private:
 		{
 			RootCache->GatherVerificationStats(OutStats);
 		}
-	}
-
-	void Add(const FSharedString& Name, ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final
-	{
-		check(Hierarchy);
-
-		// Add a throttling layer if parameters are found
-		{
-			uint32 LatencyMS = 0;
-			FParse::Value(*ActiveNodeConfig, TEXT("LatencyMS="), LatencyMS);
-
-			uint32 MaxBytesPerSecond = 0;
-			FParse::Value(*ActiveNodeConfig, TEXT("MaxBytesPerSecond="), MaxBytesPerSecond);
-
-			if (LatencyMS != 0 || MaxBytesPerSecond != 0)
-			{
-				ILegacyCacheStore* ThrottleNode = CreateCacheStoreThrottle(CacheStore, LatencyMS, MaxBytesPerSecond);
-				ThrottleNodes.Add(CacheStore, ThrottleNode);
-				CacheStore = ThrottleNode;
-			}
-		}
-
-		Hierarchy->Add(Name, CacheStore, Flags);
-	}
-
-	void SetFlags(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags) final
-	{
-		check(Hierarchy);
-		if (ILegacyCacheStore* ThrottleNode = ThrottleNodes.FindRef(CacheStore))
-		{
-			Hierarchy->SetFlags(ThrottleNode, Flags);
-		}
-		else
-		{
-			Hierarchy->SetFlags(CacheStore, Flags);
-		}
-	}
-
-	void RemoveNotSafe(ILegacyCacheStore* CacheStore) final
-	{
-		check(Hierarchy);
-		if (ILegacyCacheStore* ThrottleNode = ThrottleNodes.FindRef(CacheStore))
-		{
-			Hierarchy->RemoveNotSafe(ThrottleNode);
-			ThrottleNodes.Remove(CacheStore);
-			delete ThrottleNode;
-		}
-		else
-		{
-			Hierarchy->RemoveNotSafe(CacheStore);
-		}
-	}
-
-	bool HasAllFlags(ECacheStoreFlags Flags) const final
-	{
-		check(Hierarchy);
-		return Hierarchy->HasAllFlags(Flags);
-	}
-
-	void AddMaintainer(ICacheStoreMaintainer* Maintainer) final
-	{
-		TUniqueLock Lock(CacheStoreMaintainerMutex);
-		CacheStoreMaintainers.Add(Maintainer);
-	}
-
-	void RemoveMaintainer(ICacheStoreMaintainer* Maintainer) final
-	{
-		TUniqueLock Lock(CacheStoreMaintainerMutex);
-		CacheStoreMaintainers.Remove(Maintainer);
-	}
-
-	int32 AddToAsyncTaskCounter(int32 Value) final
-	{
-		check(Hierarchy);
-		return Hierarchy->AddToAsyncTaskCounter(Value);
-	}
-
-	ICacheStoreStats* CreateStats(ILegacyCacheStore* CacheStore, ECacheStoreFlags Flags, FStringView Type, FStringView Name, FStringView Path) final
-	{
-		check(Hierarchy);
-		if (ILegacyCacheStore* ThrottleNode = ThrottleNodes.FindRef(CacheStore))
-		{
-			CacheStore = ThrottleNode;
-		}
-		return Hierarchy->CreateStats(CacheStore, Flags, Type, Name, Path);
-	}
-
-	void DestroyStats(ICacheStoreStats* Stats) final
-	{
-		check(Hierarchy);
-		Hierarchy->DestroyStats(Stats);
-	}
-
-	void LegacyResourceStats(TArray<FDerivedDataCacheResourceStat>& OutStats) const final
-	{
-		check(Hierarchy);
-		Hierarchy->LegacyResourceStats(OutStats);
-	}
-
-	void SetShuttingDown() final
-	{
-		check(Hierarchy);
-		Hierarchy->SetShuttingDown();
-	}
-
-	bool IsShuttingDown() final
-	{
-		check(Hierarchy);
-		return Hierarchy->IsShuttingDown();
-	}
-
-	bool IsShuttingDown() const final
-	{
-		check(Hierarchy);
-		return Hierarchy->IsShuttingDown();
-	}
-
-	void WaitForIdle() const final
-	{
-		check(Hierarchy);
-		Hierarchy->WaitForIdle();
 	}
 
 	// ICache Interface
@@ -741,24 +639,8 @@ private:
 
 	ICacheStoreMaintainer& GetMaintainer() final
 	{
-		return *this;
-	}
-
-	// ICacheStoreMaintainer Interface
-
-	bool IsIdle() const final
-	{
-		TSharedLock Lock(CacheStoreMaintainerMutex);
-		return Algo::AllOf(CacheStoreMaintainers, &ICacheStoreMaintainer::IsIdle);
-	}
-
-	void BoostPriority() final
-	{
-		TSharedLock Lock(CacheStoreMaintainerMutex);
-		for (ICacheStoreMaintainer* Maintainer : CacheStoreMaintainers)
-		{
-			Maintainer->BoostPriority();
-		}
+		check(Maintainer);
+		return *Maintainer;
 	}
 
 	FString											ActiveGraphName;
@@ -768,24 +650,16 @@ private:
 	/** Root of the graph */
 	ILegacyCacheStore* RootCache = nullptr;
 
-	TMap<ILegacyCacheStore*, ILegacyCacheStore*> ThrottleNodes;
-
 	/** Instances of backend interfaces which exist in only one copy */
 	IMemoryCacheStore* MemoryCache = nullptr;
 	IPakFileCacheStore* WritePakCache = nullptr;
 	ICacheStoreOwner* Hierarchy = nullptr;
+	ICacheStoreMaintainer* Maintainer = nullptr;
 	/** Support for multiple read only pak files. */
 	TArray<IPakFileCacheStore*> ReadPakCache;
 
 	/** Whether a shared cache is in use */
 	bool bUsingSharedDDC = false;
-
-	FParsedNodeMap* ActiveParsedNodeMap = nullptr;
-	FString ActiveNodeName;
-	FString ActiveNodeConfig;
-
-	TArray<ICacheStoreMaintainer*> CacheStoreMaintainers;
-	mutable FSharedMutex CacheStoreMaintainerMutex;
 };
 
 class FDerivedDataBackendStaticGraph final : public FDerivedDataBackendGraph

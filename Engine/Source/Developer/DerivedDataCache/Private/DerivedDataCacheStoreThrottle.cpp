@@ -4,7 +4,7 @@
 #include "Algo/Transform.h"
 #include "DerivedDataCachePrivate.h"
 #include "DerivedDataCacheRecord.h"
-#include "DerivedDataLegacyCacheStore.h"
+#include "DerivedDataCacheStoreProxy.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -18,20 +18,14 @@ namespace UE::DerivedData
  * 1. Reproduce timings for a remote cache with a local cache, to reduce both network usage and measurement noise.
  * 2. Reproduce HDD latency and throughput even when data is stored on SSD.
  */
-class FCacheStoreThrottle final : public ILegacyCacheStore
+class FCacheStoreThrottle final : public FCacheStoreProxy
 {
 public:
-	FCacheStoreThrottle(ILegacyCacheStore* InInnerCache, uint32 InLatencyMS, uint32 InMaxBytesPerSecond)
-		: InnerCache(InInnerCache)
+	FCacheStoreThrottle(ICacheStoreOwner& InOuterOwner, uint32 InLatencyMS, uint32 InMaxBytesPerSecond)
+		: FCacheStoreProxy(InOuterOwner)
 		, Latency(float(InLatencyMS) / 1000.0f)
 		, MaxBytesPerSecond(InMaxBytesPerSecond)
 	{
-		check(InnerCache);
-	}
-
-	~FCacheStoreThrottle() final
-	{
-		delete InnerCache;
 	}
 
 	void Put(
@@ -51,7 +45,7 @@ public:
 			return {Request.Record.GetKey(), Private::GetCacheRecordCompressedSize(Request.Record)};
 		});
 
-		InnerCache->Put(Requests, Owner,
+		GetInnerStore()->Put(Requests, Owner,
 			[this, RecordSizes = MoveTemp(RecordSizes), State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCachePutResponse&& Response)
 			{
 				const FRecordSize* Size = Algo::FindBy(RecordSizes, Response.Record.GetKey(), &FRecordSize::Key);
@@ -65,7 +59,7 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetComplete&& OnComplete) final
 	{
-		InnerCache->Get(Requests, Owner,
+		GetInnerStore()->Get(Requests, Owner,
 			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetResponse&& Response)
 			{
 				CloseThrottlingScope(State, FThrottlingState(this, Private::GetCacheRecordCompressedSize(Response.Record)));
@@ -90,7 +84,7 @@ public:
 			return {Request.Key, Request.Value.GetData().GetCompressedSize()};
 		});
 
-		InnerCache->PutValue(Requests, Owner,
+		GetInnerStore()->PutValue(Requests, Owner,
 			[this, ValueSizes = MoveTemp(ValueSizes), State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCachePutValueResponse&& Response)
 			{
 				const FValueSize* Size = Algo::FindBy(ValueSizes, Response.Key, &FValueSize::Key);
@@ -104,7 +98,7 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetValueComplete&& OnComplete) final
 	{
-		InnerCache->GetValue(Requests, Owner,
+		GetInnerStore()->GetValue(Requests, Owner,
 			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetValueResponse&& Response)
 			{
 				CloseThrottlingScope(State, FThrottlingState(this, Response.Value.GetData().GetCompressedSize()));
@@ -117,18 +111,17 @@ public:
 		IRequestOwner& Owner,
 		FOnCacheGetChunkComplete&& OnComplete) final
 	{
-		InnerCache->GetChunks(Requests, Owner,
+		GetInnerStore()->GetChunks(Requests, Owner,
 			[this, State = EnterThrottlingScope(), OnComplete = MoveTemp(OnComplete)](FCacheGetChunkResponse&& Response)
 			{
 				CloseThrottlingScope(State, FThrottlingState(this, Response.RawData.GetSize()));
 				OnComplete(MoveTemp(Response));
 			});
-
 	}
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final
 	{
-		InnerCache->LegacyStats(OutNode);
+		GetInnerStore()->LegacyStats(OutNode);
 	}
 
 private:
@@ -175,16 +168,14 @@ private:
 		}
 	}
 
-	/** Backend to use for storage, my responsibilities are about throttling **/
-	ILegacyCacheStore* InnerCache;
 	float Latency;
 	uint32 MaxBytesPerSecond;
 	std::atomic<uint64> TotalBytesTransferred{0};
 };
 
-ILegacyCacheStore* CreateCacheStoreThrottle(ILegacyCacheStore* InnerCache, uint32 LatencyMS, uint32 MaxBytesPerSecond)
+ICacheStoreOwner* CreateCacheStoreThrottle(ICacheStoreOwner& OuterOwner, uint32 LatencyMS, uint32 MaxBytesPerSecond)
 {
-	return new FCacheStoreThrottle(InnerCache, LatencyMS, MaxBytesPerSecond);
+	return new FCacheStoreThrottle(OuterOwner, LatencyMS, MaxBytesPerSecond);
 }
 
 } // UE::DerivedData
