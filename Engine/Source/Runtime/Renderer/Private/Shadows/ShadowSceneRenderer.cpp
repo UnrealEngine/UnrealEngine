@@ -263,7 +263,7 @@ UE::Renderer::Private::IShadowInvalidatingInstances *FShadowSceneRenderer::GetIn
 {
 	// No need to collect invalidations if there is nothing to invalidate.
 	FVirtualShadowMapArrayCacheManager* CacheManager = Scene.GetVirtualShadowMapCache();
-	if (CacheManager)
+	if (CacheManager && CacheManager->IsCacheDataAvailable())
 	{
 		// TODO: Make use of the SceneView parameter to register invalidations for view-dependent shadows appropriately.
 		return CacheManager->GetInvalidatingInstancesInterface();

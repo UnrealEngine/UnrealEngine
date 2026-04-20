@@ -418,8 +418,7 @@ public:
 		return CacheEntries.CreateConstIterator();
 	}
 
-	UE::Renderer::Private::IShadowInvalidatingInstances* GetInvalidatingInstancesInterface();
-
+	UE::Renderer::Private::IShadowInvalidatingInstances *GetInvalidatingInstancesInterface() { return &ShadowInvalidatingInstancesImplementation; }
 	FRDGBufferRef UploadCachePrimitiveAsDynamic(FRDGBuilder& GraphBuilder) const;
 
 	// NOTE: Can move to private after we remove old invalidations path

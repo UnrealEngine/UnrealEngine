@@ -194,9 +194,6 @@ struct FPrimitiveFlagsCompact
 	/** True if the primitive draws only meshes that support GPU-Scene. */
 	uint8 bSupportsGPUScene : 1;
 
-	/** True if the proxy is force hidden. */
-	uint8 bIsForceHidden : 1;
-
 	FPrimitiveFlagsCompact(const FPrimitiveSceneProxy* Proxy);
 };
 
