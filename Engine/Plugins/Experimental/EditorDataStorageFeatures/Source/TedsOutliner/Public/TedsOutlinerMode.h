@@ -43,6 +43,8 @@ public:
 	UE_API virtual bool ShowViewButton() const override;
 	UE_API virtual void InitializeViewMenuExtender(TSharedPtr<FExtender> Extender) override;
 	UE_API virtual bool ShowFilterOptions() const override;
+	UE_API virtual void BindCommands(const TSharedRef<FUICommandList>& OutCommandList) override;
+	UE_API virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
 	/* end ISceneOutlinerMode interface */
 
 protected:
@@ -75,6 +77,10 @@ private:
 
 	/** Save the config for this TedsOutliner */
 	void SaveConfig();
+
+	// Bound to the rename command.
+	bool CanExecuteRename();
+	void OnExecuteRename();
 
 protected:
 	bool bShowViewButton = false;
