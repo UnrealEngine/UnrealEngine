@@ -28,8 +28,6 @@ bool UViewportOrthoPanInteraction::CanBeActivated() const
 
 void UViewportOrthoPanInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORTHO PAN 1"));
-
 	UViewportDragInteraction::OnDragStart(InDragStartPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
@@ -41,8 +39,6 @@ void UViewportOrthoPanInteraction::OnDragStart(const FInputDeviceRay& InDragStar
 
 void UViewportOrthoPanInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORTHO PAN 0"));
-
 	UViewportDragInteraction::OnDragEnd(InDragEndPos);
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())

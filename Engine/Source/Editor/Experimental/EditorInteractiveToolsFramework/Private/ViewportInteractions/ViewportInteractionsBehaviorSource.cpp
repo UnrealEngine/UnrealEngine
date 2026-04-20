@@ -102,17 +102,11 @@ bool CommandMatchesKey(const TSharedPtr<FUICommandInfo>& InCommandInfo, const FK
 	return false;
 }
 
-void LOG(const TCHAR* InMessage)
-{
-	if (IsVerbose())
-	{
-		UE_LOGF(LogTemp, Log, "%ls", InMessage);
-	}
-}
-
 static constexpr int MODIFIERS_PRIORITY = VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY;
 
 } // namespace UE::Editor::ViewportInteractions
+
+DEFINE_LOG_CATEGORY(LogITFViewportInteractions)
 
 UToolsContextCursorAPI* GetCursorAPI(const FEditorViewportClient* InViewportClient)
 {
@@ -397,7 +391,7 @@ UViewportInteraction* UViewportInteractionsBehaviorSource::AddInteraction(const 
 
 	Interaction->Initialize(this);
 
-	UE::Editor::ViewportInteractions::LOG(*FString::Printf(TEXT("Initializing Viewport Interaction \"%s\""), *InInteractionClass->GetName()));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "Initializing Viewport Interaction \"%ls\"", *InInteractionClass->GetName());
 	ViewportInteractions.Add(Interaction->GetInteractionName(), Interaction);
 	
 	for (const FName& GroupName : Interaction->GetInteractionGroups())
@@ -471,7 +465,7 @@ void UViewportInteractionsBehaviorSource::RemoveInteraction(const FName InIntera
 {
 	if (UViewportInteraction* Interaction = ViewportInteractions.FindRef(InInteractionName))
 	{
-		UE::Editor::ViewportInteractions::LOG(*FString::Printf(TEXT("Removing Viewport Interaction \"%s\""), *Interaction->GetInteractionName().ToString()));
+		UE_LOGF(LogITFViewportInteractions, Verbose, "Removing Viewport Interaction \"%ls\"", *Interaction->GetInteractionName().ToString());
 
 		ViewportInteractions.Remove(Interaction->GetInteractionName());
 		

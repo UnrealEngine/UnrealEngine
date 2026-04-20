@@ -42,8 +42,6 @@ bool UViewportOrbitInteraction::CanBeActivated() const
 
 void UViewportOrbitInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORBIT 1"));
-
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
 		BehaviorSource->SetIsMouseLooking(true);
@@ -54,8 +52,6 @@ void UViewportOrbitInteraction::OnDragStart(const FInputDeviceRay& InDragStartPo
 
 void UViewportOrbitInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	UE::Editor::ViewportInteractions::LOG(TEXT("ORBIT 0"));
-
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
 		BehaviorSource->SetIsMouseLooking(false);
