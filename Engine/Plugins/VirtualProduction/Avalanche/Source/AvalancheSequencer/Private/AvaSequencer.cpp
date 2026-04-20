@@ -2209,7 +2209,7 @@ void FAvaSequencer::ExtendSidebarMarkedFramesMenu(FMenuBuilder& OutMenuBuilder)
 
 void FAvaSequencer::OnSequencerClosed(const TSharedRef<ISequencer> InSequencer)
 {
-	if (InSequencer != GetSequencerPtr())
+	if (InSequencer != SequencerWeak)
 	{
 		return;
 	}
@@ -2218,6 +2218,9 @@ void FAvaSequencer::OnSequencerClosed(const TSharedRef<ISequencer> InSequencer)
 	{
 		SequencerAction->OnSequencerClosed();
 	}
+
+	// Reset as the sequencer object might still remain valid, but FAvaSequencer should no longer link to that sequencer weak instance.
+	SequencerWeak.Reset();
 }
 
 const TArray<TWeakObjectPtr<UAvaSequence>>& FAvaSequencer::GetRootSequences() const
