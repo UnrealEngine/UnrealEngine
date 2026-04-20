@@ -2,14 +2,15 @@
 
 #pragma once
 
-#include "CoreTypes.h"
-#include "Misc/FrameRate.h"
-#include "IMediaTextureSample.h"
 #include "Assets/ImgMediaMipMapInfo.h"
+#include "CoreTypes.h"
+#include "IMediaTextureSample.h"
 #include "Math/IntPoint.h"
-#include "Templates/SharedPointer.h"
+#include "Misc/FrameRate.h"
+#include "Misc/Variant.h"
 #include "RHI.h"
 #include "RHIResources.h"
+#include "Templates/SharedPointer.h"
 
 /**
  * Information about an image sequence frame.
@@ -473,6 +474,9 @@ public:
 	 */
 	virtual void OnTick() {};
 
+
+	/** Query media metadata by name. Returns an empty variant if not available. */
+	virtual FVariant GetMediaInfo(FName InfoName) const { return FVariant(); }
 
 public:
 

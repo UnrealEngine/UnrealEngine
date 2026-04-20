@@ -14,6 +14,7 @@
 #include "SampleConverter/TmvMediaTextureSampleConverter.h"
 #include "SampleConverter/TmvMediaFrameMipBufferPool.h"
 #include "Templates/SharedPointer.h"
+#include "MediaPlayer.h"
 #include "Utils/TmvMediaUtils.h"
 
 namespace UE::ImgMedia
@@ -911,6 +912,30 @@ FTmvContainerImgMediaReader::FTmvContainerImgMediaReader(
 	, ContainerFilePath(InContainerFilePath)
 {
 	Demuxer->GetTrackInfo(DemuxerTrackIndex, VideoTrackInfo);
+}
+
+FVariant FTmvContainerImgMediaReader::GetMediaInfo(FName InfoName) const
+{
+	if (Demuxer.IsValid())
+	{
+		if (InfoName == UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve())
+		{
+			TOptional<FString> TC = Demuxer->GetStartTimecode();
+			if (TC.IsSet())
+			{
+				return FVariant(TC.GetValue());
+			}
+		}
+		else if (InfoName == UMediaPlayer::MediaInfoNameStartTimecodeFrameRate.Resolve())
+		{
+			TOptional<FString> Rate = Demuxer->GetStartTimecodeRate();
+			if (Rate.IsSet())
+			{
+				return FVariant(Rate.GetValue());
+			}
+		}
+	}
+	return FVariant();
 }
 
 FTmvContainerImgMediaReader::~FTmvContainerImgMediaReader()

@@ -4,7 +4,9 @@
 
 #include "Containers/ArrayView.h"
 #include "Delegates/Delegate.h"
+#include "Misc/FrameRate.h"
 #include "Misc/Optional.h"
+#include "Misc/Timecode.h"
 #include "Misc/Timespan.h"
 #include "Templates/SharedPointer.h"
 #include "TmvMediaTrackInfo.h"
@@ -143,6 +145,22 @@ public:
 	 * @return Track index (>= 0) on success, or -1 on failure.
 	 */
 	virtual int32 AddTrack(const FTmvMediaMuxerTrackConfig& InTrackConfig) = 0;
+
+	/**
+	 * Whether this muxer supports writing a start timecode into the container.
+	 */
+	virtual bool SupportsStartTimecode() const { return false; }
+
+	/**
+	 * Set the starting timecode to be written into the container.
+	 * Must be called after Configure() and before Start().
+	 * Implementations decide how to represent the timecode in their container format
+	 * (e.g., as a timecode track, user-data metadata, or not at all).
+	 * @param InTimecode The starting timecode.
+	 * @param InFrameRate The frame rate associated with the timecode.
+	 * @return true if the timecode was accepted, false on error.
+	 */
+	virtual bool SetStartTimecode(const FTimecode& InTimecode, const FFrameRate& InFrameRate) { return false; }
 
 	/**
 	 * Start the muxing process.

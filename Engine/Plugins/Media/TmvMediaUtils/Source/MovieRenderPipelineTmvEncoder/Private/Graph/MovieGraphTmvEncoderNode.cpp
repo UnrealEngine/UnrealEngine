@@ -73,6 +73,20 @@ namespace UE::TmvMediaUtils::Encoder
 
 		return true;
 	}
+	
+	/** Determines the time code that the movie should be started at */
+	FTimecode GetStartTimeCode(
+		const FMovieGraphTraversalContext* InTraversalContext,
+		const UMovieGraphGlobalOutputSettingNode* InOutputSetting)
+	{
+		if (InOutputSetting->bOverride_CustomTimecodeStart)
+		{
+			return InOutputSetting->CustomTimecodeStart;
+		}
+		
+		// This is the frame number on the global time, can have overlaps (between encoders) or repeats when using handle frames/slowmo.
+		return InTraversalContext->Time.RootTimeCode;
+	}
 }
 
 UMovieGraphTmvEncoderNode::UMovieGraphTmvEncoderNode()
@@ -209,6 +223,13 @@ TUniquePtr<MovieRenderGraph::IVideoCodecWriter> UMovieGraphTmvEncoderNode::Initi
 	if (EvaluatedNode->OutputFormat == ETmvMediaTranscodeOutputFormat::Container)
 	{
 		JobSettings.Muxer.Name = TEXT("Tmv");
+		static const FTimecode TimeCodeZero = FTimecode();
+		const FTimecode StartTimeCode = UE::TmvMediaUtils::Encoder::GetStartTimeCode(InInitializationContext.TraversalContext, OutputSetting);
+		if (StartTimeCode != TimeCodeZero)
+		{
+			JobSettings.bEnableStartTimecodeOverride = true;
+			JobSettings.StartTimecodeOverride = StartTimeCode;
+		}
 	}
 
 	// Construct APV encoder options from the flat node properties.
@@ -328,15 +349,17 @@ void UMovieGraphTmvEncoderNode::WriteFrame_EncodeThread(MovieRenderGraph::IVideo
 		TUniquePtr<FTmvMediaFrameMips> FrameMips = MakeUnique<FTmvMediaFrameMips>();
 
 		FrameMips->TimeInfo.FrameIndex = 0;
+		FrameMips->TimeInfo.FrameIndexNoOffset = 0;
 		
 		if (const UE::MovieGraph::FMovieGraphSampleState* Payload = InPixelData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>())
 		{
 			FrameMips->TimeInfo.FrameIndex = Payload->TraversalContext.Time.RootFrameNumber.Value;
+			FrameMips->TimeInfo.FrameIndexNoOffset = Payload->TraversalContext.Time.OutputFrameNumber;	// Always relative to zero.
 		}
 
 		FrameMips->TimeInfo.FrameDuration = FTimespan::FromSeconds(CodecWriter->TranscodeJob->Settings.FrameRate.AsInterval());
 		FrameMips->TimeInfo.FrameTime = FrameMips->TimeInfo.FrameDuration * FrameMips->TimeInfo.FrameIndex;
-		FrameMips->TimeInfo.FrameIndexNoOffset = FrameMips->TimeInfo.FrameIndex;
+		
 		UE::TmvMediaUtils::Encoder::InitFrameMips(*FrameMips, MoveTemp(QuantizedPixelData), CodecWriter->TranscodeJob->Settings.bEnableMipMapping);
 		FrameConverter->ReceiveMips(CodecWriter->TranscodeJob.Get(), MoveTemp(FrameMips));
 	}

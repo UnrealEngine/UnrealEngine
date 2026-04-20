@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Misc/Optional.h"
 #include "Misc/Timespan.h"
 #include "Templates/SharedPointer.h"
 #include "TmvMediaTrackInfo.h"
@@ -137,4 +138,16 @@ public:
 	 * Returns a human-readable error message if the last operation failed.
 	 */
 	virtual FString GetLastError() const = 0;
+
+	/**
+	 * Returns the start timecode as a formatted string (e.g., "01:00:00:00"), if available.
+	 * Must be called after Open.
+	 */
+	virtual TOptional<FString> GetStartTimecode() const { return {}; }
+
+	/**
+	 * Returns the start timecode frame rate as a string (e.g., "30000/1001"), if available.
+	 * Must be called after Open.
+	 */
+	virtual TOptional<FString> GetStartTimecodeRate() const { return {}; }
 };

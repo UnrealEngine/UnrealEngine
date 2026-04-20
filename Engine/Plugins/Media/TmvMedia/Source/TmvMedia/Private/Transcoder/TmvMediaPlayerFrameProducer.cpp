@@ -6,6 +6,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "MediaDelegates.h"
 #include "MediaPlayer.h"
+#include "MediaPlaylist.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
 #include "RenderGraphBuilder.h"
@@ -45,6 +46,18 @@ namespace UE::TmvMedia
 			return ToString(InBounds.GetValue());
 		}
 		return TEXT("<open>");
+	}
+	
+	FString GetTimecodeStringFromMediaSource(const UMediaPlayer* InMediaPlayer)
+	{
+		if (UMediaPlaylist* Playlist = InMediaPlayer->GetPlaylist())
+		{
+			if (const UMediaSource* MediaSource = Playlist->Get(InMediaPlayer->GetPlaylistIndex()))
+			{
+				return MediaSource->GetMediaOption(UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve(), FString());
+			}
+		}
+		return FString();
 	}
 }
 
@@ -143,6 +156,9 @@ bool UTmvMediaPlayerFrameProducer::Start(UTmvMediaTranscodeJob* InParentJob)
 	// Environment_Sequencer vs Environment_Preview:
 	// in Environment_Preview, the player will not try to pre-cache as it is not necessary for transcoding.
 	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::Environment(), MediaPlayerOptionValues::Environment_Preview());
+	
+	// Read the time code from the source media if available.
+	Options.InternalCustomOptions.Emplace(MediaPlayerOptionValues::ParseTimecodeInfo(), FVariant());
 	
 	Options.PlayOnOpen = EMediaPlayerOptionBooleanOverride::Disabled;
 	Options.Loop = EMediaPlayerOptionBooleanOverride::Disabled;
@@ -601,6 +617,40 @@ void UTmvMediaPlayerFrameProducer::TryUpdatePlaybackRange()
         FTmvMediaFrameProducerTrackInfo LocalVideoTrackInfo = GetVideoTrackInfo();
 		LocalVideoTrackInfo.Duration =  MediaPlaybackRange.Size<FTimespan>();
         SetVideoTrackInfo(LocalVideoTrackInfo);
+		
+		// Query the start timecode
+		const FVariant Value = MediaPlayer->GetMediaInfo(UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve());
+		const FString TimecodeString = (Value.IsEmpty() || Value.GetType() != EVariantTypes::String)
+			? UE::TmvMedia::GetTimecodeStringFromMediaSource(MediaPlayer.Get())
+			: Value.GetValue<FString>();
+		if (!TimecodeString.IsEmpty())
+		{
+			const TOptional<FTimecode> Timecode = FTimecode::ParseTimecode(*TimecodeString);
+			if (Timecode.IsSet())
+			{
+				SetStartTimecode(Timecode.GetValue());
+				
+				// Read the optional start timecode frame rate.
+				const FVariant TimecodeRate = MediaPlayer->GetMediaInfo(UMediaPlayer::MediaInfoNameStartTimecodeFrameRate.Resolve());
+				if (!TimecodeRate.IsEmpty() && TimecodeRate.GetType() == EVariantTypes::String)
+				{
+					FFrameRate Result;
+					const FString TimecodeRateString = TimecodeRate.GetValue<FString>();
+					if (TryParseString(Result, *TimecodeRateString))
+					{
+						SetStartTimecodeRate(Result);
+					}
+					else
+					{
+						UE_LOGF(LogTmvMedia, Error, "Frame Producer: failed to parse time code rate \"%ls\" from player.", *TimecodeRateString );
+					}
+				}
+			}
+			else
+			{
+				UE_LOGF(LogTmvMedia, Error, "Frame Producer: failed to parse time code \"%ls\" from player.", *TimecodeString );
+			}
+		}
 	}
 }
 
