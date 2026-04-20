@@ -66,7 +66,7 @@ bool FNetworkServiceDiscoveryWindows::LoadDnsApi()
 		p##Name = reinterpret_cast<Fn##Name>(GetProcAddress(hDnsApi, #Name)); \
 		if (!p##Name) \
 		{ \
-			UE_LOGF(LogNetworkServiceDiscovery, Warning, "Windows: dnsapi.dll missing export '%ls' - DNS-SD will not be available", TEXT(#Name)); \
+			UE_LOGF(LogNetworkServiceDiscovery, Log, "Windows: dnsapi.dll missing export '%ls' - DNS-SD will not be available", TEXT(#Name)); \
 			FreeLibrary(hDnsApi); \
 			return false; \
 		}
