@@ -336,6 +336,12 @@ namespace AutomationTool.Tasks
 			}
 		}
 
+		private static int GetBlockCountForLength(int length, int blockSize)
+		{
+			// Ceiling without floating-point imprecision
+			return (length + blockSize - 1) / blockSize;
+		}
+
 		private static (string pdbGuid, int pdbAge) ExtractModuleInformationPdb(string moduleName, Stream stream)
 		{
 			// the pdb format is somewhat documented here: 
@@ -386,10 +392,10 @@ namespace AutomationTool.Tasks
 			}
 
 			// build the stream directory
-			long freeBlockOffset = (long)blockSize * hintBlock;
-			reader.BaseStream.Seek(freeBlockOffset, SeekOrigin.Begin);
+			long streamDirectoryOffset = (long)blockSize * hintBlock;
+			reader.BaseStream.Seek(streamDirectoryOffset, SeekOrigin.Begin);
 			
-			int directoryStreamBlockCount = (int)Math.Ceiling((double)directoryStreamLength / blockSize);
+			int directoryStreamBlockCount = GetBlockCountForLength(directoryStreamLength, blockSize);
 			int[] directoryBlocks = new int[directoryStreamBlockCount];
 			for (int i = 0; i < directoryStreamBlockCount; ++i)
 			{
@@ -397,108 +403,115 @@ namespace AutomationTool.Tasks
 			}
 			
 			byte[] streamDirectory = new byte[directoryStreamBlockCount * blockSize];
-			int streamDirectoryOffset = 0;
+			int streamDirectoryBufferOffset = 0;
 
 			foreach (int directoryBlock in directoryBlocks)
 			{
 				reader.BaseStream.Seek((long)blockSize * directoryBlock, SeekOrigin.Begin);
-				streamDirectoryOffset += reader.Read(streamDirectory, streamDirectoryOffset, blockSize);
+				streamDirectoryBufferOffset += reader.Read(streamDirectory, streamDirectoryBufferOffset, blockSize);
 			}
 			
-			// read the stream directory
+			// Read the stream directory (https://llvm.org/docs/PDB/MsfFile.html#the-stream-directory)
 			using Stream streamDirectoryStream = new MemoryStream(streamDirectory);
 			using BinaryReader streamDirectoryReader = new BinaryReader(streamDirectoryStream);
 			int streamCount = streamDirectoryReader.ReadInt32();
 
-			int[] streamLengths = new int[streamCount];
-			for (int i = 0; i < streamCount; ++i)
+			// PDB info is stored at stream index 1, containing the GUID
+			const int PdbStreamIndex = 1;
+			
+			// Debug info is stored at stream index 3, containing the age
+			// WARNING: The age is also located in the PDB info stream, but in some unknown circumstances it does not match what we expect, so we use this one instead.
+			const int DbiStreamIndex = 3;
+			
+			// We only need to read the stream lengths up to the index of the last stream that we care about.
+			// The lengths are used to calculate the block count for each stream, which can then be used to iterate over the blocks for each stream.
+			const int StreamsLengthsToRead = DbiStreamIndex + 1;
+
+			if (streamCount < StreamsLengthsToRead)
+			{
+				throw new Exception("Not enough streams to read required information");
+			}
+
+			int[] streamLengths = new int[StreamsLengthsToRead];
+
+			for (int i = 0; i < streamLengths.Length; ++i)
 			{
 				streamLengths[i] = streamDirectoryReader.ReadInt32();
 			}
+			
+			// Skip reading the remaining stream lengths
+			streamDirectoryReader.BaseStream.Seek((streamCount - StreamsLengthsToRead) * sizeof(int), SeekOrigin.Current);
 
-			// calculate the blocks for each size
-			List<List<int>> blocks = new List<List<int>>();
-			foreach (int streamLength in streamLengths)
+			// Stream blocks are represented as a 2-dimensional array containing the non-contiguous block indices for each stream index.
+			long streamBlocksStartPosition = streamDirectoryReader.BaseStream.Position;
+
+			Guid pdbGuid;
+			int pdbAge;
+
+			// Read PDB info
 			{
-				List<int> blocklist = new List<int>();
-
-				if (streamLength > 0)
+				int streamBlockCount;
+				
+				// Skip to the blocks for the PDB stream
+				for (int i = 0; i < PdbStreamIndex; ++i)
 				{
-					int streamBlockCount = (int)Math.Ceiling((double)streamLength / blockSize);
-
-					for (int j = 0; j < streamBlockCount; ++j)
-					{
-						blocklist.Add(streamDirectoryReader.ReadInt32());
-					}
+					streamBlockCount = GetBlockCountForLength(streamLengths[i], blockSize);
+					streamDirectoryReader.BaseStream.Seek(streamBlockCount * sizeof(int), SeekOrigin.Current);
 				}
 
-				blocks.Add(blocklist);
-			}
+				int streamLength = streamLengths[PdbStreamIndex];
+				streamBlockCount = GetBlockCountForLength(streamLength, blockSize);
 
-			int? pdbVersion = null;
-			int? pdbSignature = null;
-			int? pdbAge = null;
-			Guid? pdbGuid = null;
-
-			bool infoFound = false;
-			// start reading each stream
-			for (int i = 0; i < streamCount; ++i)
-			{
-				if (infoFound)
+				if (streamBlockCount == 0)
 				{
-					break;
-				}
-
-				int streamLength = streamLengths[i];
-
-				if (streamLength <= 0)
-				{
-					continue;
+					throw new Exception("No blocks found for stream");
 				}
 				
-				byte[] streamBuffer = new byte[streamLength];
-				int destinationIndex = 0;
-
-				List<int> streamBlocks = blocks[i];
-				foreach (int streamBlock in streamBlocks)
-				{
-					reader.BaseStream.Seek(streamBlock * (long)blockSize, SeekOrigin.Begin);
-					destinationIndex += reader.Read(streamBuffer, destinationIndex, Math.Min(blockSize, streamBuffer.Length - destinationIndex));
-				}
-
-				// all blocks are combined into a contiguous stream
-				MemoryStream ms = new MemoryStream(streamBuffer);
-				using BinaryReader streamReader = new BinaryReader(ms);
-				switch (i)
-				{
-					case 1:
-						// PdbInfoStream
-						pdbVersion = streamReader.ReadInt32();
-						pdbSignature = streamReader.ReadInt32();
-						pdbAge = streamReader.ReadInt32();
-
-						pdbGuid = new Guid(streamReader.ReadBytes(16));
-
-						infoFound = true;
-						break;
-
-					case 3:
-						// DBIStream
-						break;
-					default:
-						break;
-				}
+				// We only care about the first block of the stream, since we're just reading the header
+				int firstStreamBlock = streamDirectoryReader.ReadInt32();
+				reader.BaseStream.Seek(firstStreamBlock * (long)blockSize, SeekOrigin.Begin);
+			
+				// Skip to Guid location
+				const int PdbGuidOffset = 12;
+				reader.BaseStream.Seek(PdbGuidOffset, SeekOrigin.Current);
+				pdbGuid = new Guid(reader.ReadBytes(16));
 			}
+			
+			streamDirectoryReader.BaseStream.Seek(streamBlocksStartPosition, SeekOrigin.Begin);
 
-			if (pdbGuid == null || pdbAge == null)
+			// Read Debug info
 			{
-				throw new Exception("No PDBInfoStream found, was this really a pdb?");
-			}
+				int streamBlockCount;
+				
+				// Skip to the blocks for the Debug stream
+				for (int i = 0; i < DbiStreamIndex; ++i)
+				{
+					streamBlockCount = GetBlockCountForLength(streamLengths[i], blockSize);
+					streamDirectoryReader.BaseStream.Seek(streamBlockCount * sizeof(int), SeekOrigin.Current);
+				}
 
-			string pdbIdentifier = $"{pdbGuid.Value.ToString("N").ToUpperInvariant()}{pdbAge.Value:X}";
+				int streamLength = streamLengths[DbiStreamIndex];
+				streamBlockCount = GetBlockCountForLength(streamLength, blockSize);
+
+				if (streamBlockCount == 0)
+				{
+					throw new Exception("No blocks found for stream");
+				}
+				
+				// We only care about the first block of the stream, since we're just reading the header
+				int firstStreamBlock = streamDirectoryReader.ReadInt32();
+				reader.BaseStream.Seek(firstStreamBlock * (long)blockSize, SeekOrigin.Begin);
+
+				// Skip to Age location
+				const int PdbAgeOffset = 8;
+				reader.BaseStream.Seek(PdbAgeOffset, SeekOrigin.Current);
+				pdbAge = reader.ReadInt32();
+			}
+			
+			string pdbIdentifier = $"{pdbGuid.ToString("N").ToUpperInvariant()}{pdbAge:X}";
 			Logger.LogInformation("Calculated PDB identifier for '{ModuleName}': {PDBIdentifier}", moduleName, pdbIdentifier);
 
-			return (pdbGuid.Value.ToString("N").ToUpperInvariant(), pdbAge.Value);
+			return (pdbGuid.ToString("N").ToUpperInvariant(), pdbAge);
 		}
 
 		/// <summary>
