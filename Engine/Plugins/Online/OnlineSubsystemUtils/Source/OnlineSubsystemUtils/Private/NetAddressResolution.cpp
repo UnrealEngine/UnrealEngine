@@ -4,8 +4,8 @@
 #include "NetAddressResolution.h"
 #include "IpConnection.h"
 #include "Sockets.h"
+#include "String/Numeric.h"
 #include "Trace/Trace.inl"
-
 
 // Stats
 DECLARE_CYCLE_STAT(TEXT("IpConnection Address Synthesis"), STAT_IpConnection_AddressSynthesis, STATGROUP_Net);
@@ -22,8 +22,46 @@ TAutoConsoleVariable<FString> CVarNetDebugAddResolverAddress(
 	ECVF_Default | ECVF_Cheat);
 #endif
 
+static bool GNumericIPSyncResolve = true;
+
+static FAutoConsoleVariableRef CVarNetNumericIPSyncResolve(
+	TEXT("net.NumericIPSyncResolve"),
+	GNumericIPSyncResolve,
+	TEXT("When true (default), numeric IPv4 addresses are resolved synchronously in InitConnect, ")
+	TEXT("avoiding the 1-frame async delay that can compound with frame hitches. ")
+	TEXT("When false, all addresses go through the async GetAddressInfoAsync path."));
+
 namespace UE::Net::Private
 {
+
+/** Lightweight check for standard dotted-decimal IPv4 addresses (e.g., "10.0.0.1").
+ *  Only matches the canonical 4-octet form. Shorthand forms like "127.1" are
+ *  intentionally not matched and fall through to the async resolution path. */
+static bool IsNumericIPv4Address(const FString& Host)
+{
+	TArray<FString> Tokens;
+
+	if (Host.ParseIntoArray(Tokens, TEXT("."), false) == 4)
+	{
+		for (const FString& Token : Tokens)
+		{
+			if (!UE::String::IsNumericOnlyDigits(Token))
+			{
+				return false;
+			}
+
+			const int32 Octet = FCString::Atoi(*Token);
+			if (Octet < 0 || Octet > MAX_uint8)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	return false;
+}
 
 /**
  * FNetDriverAddressResolution
@@ -82,7 +120,7 @@ bool FNetDriverAddressResolution::InitBindSockets(FCreateAndBindSocketFunc Creat
 	return true;
 }
 
-void FNetDriverAddressResolution::InitConnect(UNetConnection* ServerConnection, ISocketSubsystem* SocketSubsystem, const FSocket* ActiveSocket,
+bool FNetDriverAddressResolution::InitConnect(UNetConnection* ServerConnection, ISocketSubsystem* SocketSubsystem, const FSocket* ActiveSocket,
 												const FURL& ConnectURL)
 {
 	UIpConnection* IPConnection = CastChecked<UIpConnection>(ServerConnection);
@@ -95,7 +133,7 @@ void FNetDriverAddressResolution::InitConnect(UNetConnection* ServerConnection, 
 		// Create a weakobj so that we can pass the Connection safely to the lambda for later
 		TWeakObjectPtr<UIpConnection> SafeConnectionPtr(IPConnection);
 
-		auto AsyncResolverHandler = [SafeConnectionPtr, SocketSubsystem, DestinationPort](FAddressInfoResult Results)
+		auto AsyncResolverHandler = [SafeConnectionPtr, ConnectURL](FAddressInfoResult Results)
 		{
 			FGCScopeGuard Guard;
 
@@ -108,45 +146,52 @@ void FNetDriverAddressResolution::InitConnect(UNetConnection* ServerConnection, 
 				return;
 			}
 
-
 			UIpConnection* Connection = SafeConnectionPtr.Get();
-			
-			if (Results.ReturnCode == SE_NO_ERROR)
-			{
-				TArray<TSharedRef<FInternetAddr>> AddressResults;
-				for (auto& Result : Results.Results)
-				{
-					AddressResults.Add(Result.Address);
-				}
 
-#if !UE_BUILD_SHIPPING
-				// This is useful for injecting a good result into the array to test the resolution system
-				const FString DebugAddressAddition = CVarNetDebugAddResolverAddress.GetValueOnAnyThread();
-				if (!DebugAddressAddition.IsEmpty())
-				{
-					TSharedPtr<FInternetAddr> SpecialResultAddr = SocketSubsystem->GetAddressFromString(DebugAddressAddition);
-					if (SpecialResultAddr.IsValid())
-					{
-						SpecialResultAddr->SetPort(DestinationPort);
-						AddressResults.Add(SpecialResultAddr.ToSharedRef());
-						UE_LOGF(LogNet, Log, "Added additional result address %ls to resolver list", *SpecialResultAddr->ToString(false));
-					}
-				}
-#endif
-
-				Connection->Resolver->ResolverResults = MoveTemp(AddressResults);
-				Connection->Resolver->ResolutionState = EAddressResolutionState::TryNextAddress;
-			}
-			else
-			{
-				Connection->Resolver->ResolutionState = EAddressResolutionState::Error;
-
-				Connection->Close(ENetCloseResult::AddressResolutionFailed);
-			}
+			Connection->Resolver->ApplyResolutionResults(Results, Connection, ConnectURL);
 		};
 
-		SocketSubsystem->GetAddressInfoAsync(AsyncResolverHandler, *ConnectURL.Host, *FString::Printf(TEXT("%d"), DestinationPort),
-			EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses, NAME_None, ESocketType::SOCKTYPE_Datagram);
+		const bool bIsNumericIPv4 = IsNumericIPv4Address(ConnectURL.Host);
+		const bool bLooksLikeIPv6 = ConnectURL.Host.Contains(TEXT(":"));
+		const TCHAR* AddressType = bIsNumericIPv4 ? TEXT("IPv4") : (bLooksLikeIPv6 ? TEXT("IPv6") : TEXT("Hostname"));
+
+		UE_LOGF(LogNet, Log, "AddressResolution: Begin [Host=%ls] [Port=%d] [Type=%ls]",
+			*ConnectURL.Host, DestinationPort, AddressType);
+
+		if (bIsNumericIPv4 && GNumericIPSyncResolve)
+		{
+			// getaddrinfo() is instant for dotted-decimal IPs (no DNS lookup).
+			// Resolving synchronously avoids the 1-frame async delay that can compound
+			// with frame hitches (GC, asset loading) on the DeferredRetry frame.
+			UE_LOGF(LogNet, Log, "AddressResolution: Numeric IPv4 detected, resolving synchronously [Host=%ls]", *ConnectURL.Host);
+			FAddressInfoResult SyncResult = SocketSubsystem->GetAddressInfo(
+				*ConnectURL.Host, *FString::Printf(TEXT("%d"), DestinationPort),
+				EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses,
+				NAME_None, ESocketType::SOCKTYPE_Datagram);
+
+			if (!IPConnection->Resolver->ApplyResolutionResults(SyncResult, IPConnection, ConnectURL, TEXT(" [Sync]")))
+			{
+				// Connection is already closed by ApplyResolutionResults.
+				return false;
+			}
+
+			// Immediately consume: assign socket and RemoteAddr so BeginHandshaking()
+			// (called later in the same call stack) finds a ready connection.
+			if (!IPConnection->TryConsumeAddressResolution(TEXT(" [Sync]")))
+			{
+				// Socket protocol mismatch or exhausted results.
+				// Close the connection to satisfy the documented postcondition
+				// (mirrors what Tick() does when CheckAddressResolution returns Error).
+				IPConnection->Close(ENetCloseResult::AddressResolutionFailed);
+				return false;
+			}
+		}
+		else
+		{
+			// Async path for hostnames and IPv6
+			SocketSubsystem->GetAddressInfoAsync(AsyncResolverHandler, *ConnectURL.Host, *FString::Printf(TEXT("%d"), DestinationPort),
+				EAddressInfoFlags::AllResultsWithMapping | EAddressInfoFlags::OnlyUsableAddresses, NAME_None, ESocketType::SOCKTYPE_Datagram);
+		}
 	}
 	else
 	{
@@ -160,6 +205,8 @@ void FNetDriverAddressResolution::InitConnect(UNetConnection* ServerConnection, 
 			}
 		}
 	}
+
+	return true;
 }
 
 void FNetDriverAddressResolution::SetRetrieveTimestamp(bool bRetrieveTimestamp)
@@ -179,6 +226,56 @@ FNetConnectionAddressResolution* FNetDriverAddressResolution::GetConnectionResol
 /**
  * FNetConnectionAddressResolution
  */
+
+bool FNetConnectionAddressResolution::ApplyResolutionResults(const FAddressInfoResult& Results, UIpConnection* Connection, const FURL& ConnectURL, const TCHAR* LogSuffix)
+{
+	// Fail-fast: some platforms return SE_NO_ERROR with zero results.
+	// Catch it here rather than deferring to CheckAddressResolution() with an empty array.
+	if (Results.ReturnCode == SE_NO_ERROR && Results.Results.Num() > 0)
+	{
+		TArray<TSharedRef<FInternetAddr>> AddressResults;
+		for (const FAddressInfoResultData& Result : Results.Results)
+		{
+			AddressResults.Add(Result.Address);
+		}
+
+#if !UE_BUILD_SHIPPING
+		// Inject debug address if configured
+		{
+			const FString DebugAddressAddition = CVarNetDebugAddResolverAddress.GetValueOnAnyThread();
+			if (!DebugAddressAddition.IsEmpty())
+			{
+				ISocketSubsystem* SocketSubsystem = Connection->Driver ? Connection->Driver->GetSocketSubsystem() : nullptr;
+				if (SocketSubsystem)
+				{
+					TSharedPtr<FInternetAddr> SpecialResultAddr = SocketSubsystem->GetAddressFromString(DebugAddressAddition);
+					if (SpecialResultAddr.IsValid())
+					{
+						SpecialResultAddr->SetPort(ConnectURL.Port);
+						AddressResults.Add(SpecialResultAddr.ToSharedRef());
+						UE_LOGF(LogNet, Log, "Added additional result address %ls to resolver list", *SpecialResultAddr->ToString(false));
+					}
+				}
+			}
+		}
+#endif // !UE_BUILD_SHIPPING
+
+		ResolverResults = MoveTemp(AddressResults);
+		ResolutionState = EAddressResolutionState::TryNextAddress;
+
+		return true;
+	}
+	else
+	{
+		UE_LOGF(LogNet, Warning, "AddressResolution: Result [Host=%ls] [FAILED] [Error=%d]%ls",
+			*Results.QueryHostName, static_cast<int32>(Results.ReturnCode), LogSuffix);
+
+		ResolutionState = EAddressResolutionState::Error;
+		Connection->Close(ENetCloseResult::AddressResolutionFailed);
+
+		return false;
+	}
+}
 
 bool FNetConnectionAddressResolution::InitLocalConnection(ISocketSubsystem* SocketSubsystem, FSocket* InSocket, const FURL& InURL)
 {
