@@ -6,6 +6,7 @@
 #include "InputBehaviorSet.h"
 #include "InteractiveToolBuilder.h"
 #include "HAL/Platform.h"
+#include "Templates/Function.h"
 
 class UInteractiveToolsContext;
 
@@ -13,11 +14,11 @@ class UInteractiveToolsContext;
 UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
 struct FTool
 {
-	/** ITF Tool Identifier (ToolManager tool type id) */
+	/** Tool identifier string. */
 	FString Name;
 
-	/** Builder class registered with the ToolManager. */
-	TSubclassOf<UInteractiveToolBuilder> BuilderClass;
+	/** Factory that instantiates a fully configured tool builder. */
+	TFunction<UInteractiveToolBuilder*(UObject* Outer)> BuilderFactory;
 };
 /**
  * Declarative description of a ToolGroup.
