@@ -506,10 +506,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// regular reconsiders, make sure edge target is included
 		else if (specifiedTargetBranch && !change.forceCreateAShelf && !change.forceStompChanges) {
 			// new behaviour: make target explicit
-			const bg = this.branchGraph
-			
-			const botNameOrAlias = bg.config.aliases.length > 0 ? bg.config.aliases[0] : bg.botname
-			change.commandOverride = `#robomerge[${botNameOrAlias}] ${specifiedTargetBranch.upperName}`
+			change.commandOverride = `#robomerge[${this.branchGraph.botname}] ${specifiedTargetBranch.upperName}`
 			change.accumulateCommandOverride = true
 		}
 
