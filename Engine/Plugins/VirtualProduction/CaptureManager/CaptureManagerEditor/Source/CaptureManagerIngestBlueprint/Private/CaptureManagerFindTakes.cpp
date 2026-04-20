@@ -50,6 +50,7 @@ static FCaptureManagerTakeDirectoryInfo InventoryDirectory(const FString& InDire
 
 	bool bHasFrameLog = false;
 	bool bHasVideoMetadata = false;
+	int32 CptakeCount = 0;
 
 	IFileManager::Get().IterateDirectory(*InDirectoryPath,
 		[&](const TCHAR* InFilePath, bool bIsDirectory) -> bool
@@ -80,7 +81,7 @@ static FCaptureManagerTakeDirectoryInfo InventoryDirectory(const FString& InDire
 				}
 				else if (Ext == FTakeMetadata::FileExtension)
 				{
-					Result.bIsTakeArchive = true;
+					++CptakeCount;
 				}
 
 				if (CleanFilename == TEXT("frame_log.csv"))
@@ -97,6 +98,14 @@ static FCaptureManagerTakeDirectoryInfo InventoryDirectory(const FString& InDire
 		});
 
 	Result.bIsLiveLinkFace = bHasFrameLog && bHasVideoMetadata;
+	Result.bIsTakeArchive = (CptakeCount == 1);
+
+	if (CptakeCount > 1)
+	{
+		UE_LOG(LogCaptureManagerFindTakes, Warning,
+			TEXT("Directory '%s' contains %d .cptake files; only single-archive directories are supported. Skipping."),
+			*InDirectoryPath, CptakeCount);
+	}
 
 	// Take archives are self-describing - the .cptake manifest is the authoritative
 	// inventory. Media arrays from filesystem scan may not match the manifest, so
