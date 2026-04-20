@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "LearningArray.h"
-
 #include "Containers/Array.h"
 #include "Engine/DataAsset.h"
 #include "GameplayTagContainer.h"
@@ -213,6 +211,8 @@ public:
 
 	/** Marks this asset as modified even during PIE */
 	UE_API void ForceMarkDirty();
+
+	UE_API void AddSchema(const FName& SchemaName, FLearningAgentsSchema NewSchema);
 
 public:
 
