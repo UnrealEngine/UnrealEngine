@@ -37,7 +37,8 @@ public class CaptureManagerEditor : ModuleRules
 			"ImageCore",
 			"NamingTokens",
 			"Projects",
-			"CaptureManagerUnrealEndpoint"
+			"CaptureManagerUnrealEndpoint",
+			"CaptureDataConverter"
 		});
 	}
 }

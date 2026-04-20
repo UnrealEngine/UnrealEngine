@@ -59,7 +59,7 @@ struct FCaptureManagerConversionParams
 	ECaptureManagerPixelFormat PixelFormat = ECaptureManagerPixelFormat::U8_BGRA;
 
 	UPROPERTY(BlueprintReadWrite, Category = Ingest)
-	ECaptureManagerRotation Rotation = ECaptureManagerRotation::None;
+	ECaptureManagerRotation Rotation = ECaptureManagerRotation::Auto;
 
 };
 

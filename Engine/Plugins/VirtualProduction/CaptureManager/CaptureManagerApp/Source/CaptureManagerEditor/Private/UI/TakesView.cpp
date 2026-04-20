@@ -21,6 +21,7 @@
 #include "Ingest/LiveLinkDeviceCapability_Ingest.h"
 #include "Ingest/IngestCapability_Events.h"
 #include "Ingest/IngestCapability_TakeInformation.h"
+#include "CaptureManagerConversionTypes.h"
 
 #define LOCTEXT_NAMESPACE "CaptureManagerPanelViews"
 
@@ -56,7 +57,18 @@ bool EqualTo(const TArray<ElementType>& InFirstArray, const TArray<OtherElementT
 
 	return true;
 }
+
+static EImageRotation ToImageRotation(EMediaOrientation InOrientation)
+{
+	switch (InOrientation)
+	{
+		case EMediaOrientation::CW90:  return EImageRotation::CW_90;
+		case EMediaOrientation::CW180: return EImageRotation::CW_180;
+		case EMediaOrientation::CW270: return EImageRotation::CW_270;
+		default: return EImageRotation::None;
+	}
 }
+} // namespace UE::CaptureManager
 
 static const FText JobPipelineText = LOCTEXT("JobPipelineText", "Pipeline");
 
@@ -363,21 +375,6 @@ FTakesView::FTakesView(TWeakPtr<FCaptureManagerPanelController> InController) :
 	CreateTakesView();
 }
 
-EImageRotation FTakesView::ConvertOrientation(TOptional<FTakeMetadata::FVideo::EOrientation> InOrientation) const
-{
-	switch (InOrientation.Get(FTakeMetadata::FVideo::EOrientation::Original))
-	{
-		case FTakeMetadata::FVideo::EOrientation::CW90:
-			return EImageRotation::CW_270;
-		case FTakeMetadata::FVideo::EOrientation::CW180:
-			return EImageRotation::CW_180;
-		case FTakeMetadata::FVideo::EOrientation::CW270:
-			return EImageRotation::CW_90;
-		case FTakeMetadata::FVideo::EOrientation::Original:
-		default:
-			return EImageRotation::None;
-	}
-}
 
 void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset>>& InTakeAssets, const UIngestJobSettings& InJobSettings)
 {
@@ -397,8 +394,11 @@ void FTakesView::AddTakesToIngestQueue(const TArray<TObjectPtr<UTakeVirtualAsset
 	const FPipelineDetails Pipeline = Controller->GetIngestPipelineManager()->GetSelectedPipeline();
 	for (const TObjectPtr<UTakeVirtualAsset>& TakeAsset : InTakeAssets)
 	{
-		EImageRotation ImageRotationToApply =
-			TakeAsset->Metadata.Video.IsEmpty() ? InJobSettings.ImageRotation : ConvertOrientation(TakeAsset->Metadata.Video[0].Orientation);
+		EImageRotation ImageRotationToApply = InJobSettings.ImageRotation;
+		if (!TakeAsset->Metadata.Video.IsEmpty() && TakeAsset->Metadata.Video[0].Orientation.IsSet())
+		{
+			ImageRotationToApply = ToImageRotation(UE::CaptureManager::ToUprightRotation(TakeAsset->Metadata.Video[0].Orientation.GetValue()));
+		}
 
 		// We convert the UObject based settings into something that the ingest job can truly own
 		FIngestJob::FSettings IngestJobSettings =

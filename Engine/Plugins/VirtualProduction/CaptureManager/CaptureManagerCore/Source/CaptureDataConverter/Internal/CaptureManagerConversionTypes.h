@@ -3,8 +3,11 @@
 #pragma once
 
 #include "MediaSample.h"
+#include "CaptureManagerTakeMetadata.h"
 
 #include "CaptureManagerConversionTypes.generated.h"
+
+#define UE_API CAPTUREDATACONVERTER_API
 
 UENUM(BlueprintType)
 enum class ECaptureManagerPixelFormat : uint8
@@ -30,21 +33,27 @@ enum class ECaptureManagerPixelFormat : uint8
 UENUM(BlueprintType)
 enum class ECaptureManagerRotation : uint8
 {
-	None  = 0	UMETA(DisplayName = "None"),
+	None = 0	UMETA(DisplayName = "None"),
 	CW_90		UMETA(DisplayName = "Clockwise 90°"),
 	CW_180		UMETA(DisplayName = "Clockwise 180°"),
 	CW_270		UMETA(DisplayName = "Clockwise 270°"),
+	Auto = 255	UMETA(DisplayName = "Auto"),
 
-	Default = None	UMETA(DisplayName = "Default (None)"),
+	Default = Auto	UMETA(DisplayName = "Default (Auto)"),
 };
 
 namespace UE::CaptureManager
 {
 
 /** Maps ECaptureManagerPixelFormat to the Core media pipeline type. */
-CAPTUREDATACONVERTER_API EMediaTexturePixelFormat ToMediaPixelFormat(ECaptureManagerPixelFormat InPixelFormat);
+UE_API EMediaTexturePixelFormat ToMediaPixelFormat(ECaptureManagerPixelFormat InPixelFormat);
 
 /** Maps ECaptureManagerRotation to the Core media pipeline type. */
-CAPTUREDATACONVERTER_API EMediaOrientation ToMediaOrientation(ECaptureManagerRotation InRotation);
+UE_API EMediaOrientation ToMediaOrientation(ECaptureManagerRotation InRotation);
+
+/** Converts a sensor capture orientation to the image rotation needed to display it upright. */
+UE_API EMediaOrientation ToUprightRotation(FTakeMetadata::FVideo::EOrientation InOrientation);
 
 } // namespace UE::CaptureManager
+
+#undef UE_API

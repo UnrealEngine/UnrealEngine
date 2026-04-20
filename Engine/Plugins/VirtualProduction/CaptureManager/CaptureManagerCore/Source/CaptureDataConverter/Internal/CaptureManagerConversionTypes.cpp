@@ -33,7 +33,24 @@ EMediaOrientation ToMediaOrientation(ECaptureManagerRotation InRotation)
 		case ECaptureManagerRotation::CW_90:  return EMediaOrientation::CW90;
 		case ECaptureManagerRotation::CW_180: return EMediaOrientation::CW180;
 		case ECaptureManagerRotation::CW_270: return EMediaOrientation::CW270;
-		case ECaptureManagerRotation::None:
+		case ECaptureManagerRotation::None:   return EMediaOrientation::Original;
+		case ECaptureManagerRotation::Auto:
+			ensureMsgf(false, TEXT("ToMediaOrientation does not support Auto"));
+			return EMediaOrientation::Original;
+		default:
+			ensureMsgf(false, TEXT("ToMediaOrientation: unhandled rotation value %d"), static_cast<uint8>(InRotation));
+			return EMediaOrientation::Original;
+	}
+}
+
+EMediaOrientation ToUprightRotation(FTakeMetadata::FVideo::EOrientation InOrientation)
+{
+	switch (InOrientation)
+	{
+		case FTakeMetadata::FVideo::EOrientation::CW90:  return EMediaOrientation::CW270;
+		case FTakeMetadata::FVideo::EOrientation::CW180: return EMediaOrientation::CW180;
+		case FTakeMetadata::FVideo::EOrientation::CW270: return EMediaOrientation::CW90;
+		case FTakeMetadata::FVideo::EOrientation::Original:
 		default:
 			return EMediaOrientation::Original;
 	}
