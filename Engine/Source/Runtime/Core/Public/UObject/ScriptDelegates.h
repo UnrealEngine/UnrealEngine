@@ -731,10 +731,12 @@ public:
 
 		if (bHasPayload)
 		{
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 			const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
 
 			// A payload exists, so the ops must have been registered before the payload was created.
 			checkSlow(Ops);
+#endif
 
 			if (Ar.IsLoading())
 			{
@@ -814,10 +816,12 @@ public:
 		// Serialize payload data
 		auto SerializePayload = [&UnderlyingAr, &D](FStructuredArchiveSlot PayloadSlot)
 		{
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 			const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
 
 			// A payload exists, so the ops must have been registered before the payload was created.
 			checkSlow(Ops);
+#endif
 
 			if (UnderlyingAr.IsLoading())
 			{
