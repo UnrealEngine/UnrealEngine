@@ -557,8 +557,9 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 			if (const FRigDynamicsParticleComponent* PC = GetParticle(Hierarchy, ParticleOwnerComponents[Index]))
 			{
 				RigParticleSimulation::UpdateParticle(
-					SimulationState, Index, PC->ParticleProperties.Mass, 
-					PC->ParticleProperties.GravityMultiplier, PC->ParticleProperties.Radius);
+					SimulationState, Index, PC->ParticleProperties.Mass,
+					PC->ParticleProperties.GravityMultiplier, PC->ParticleProperties.Radius,
+					PC->ParticleProperties.bCollideWithColliders);
 
 				const FTransform TargetTM = GetGlobalTransform(Hierarchy, *PC);
 				ParticleTargetTMs[Index] = TargetTM;

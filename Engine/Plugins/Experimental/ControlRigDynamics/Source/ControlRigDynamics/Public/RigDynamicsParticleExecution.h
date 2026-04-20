@@ -537,4 +537,44 @@ struct FRigUnit_HierarchyGetDynamicsParticleAngleLimitStrength : public FRigUnit
 	float AngleLimitStrength = 0.0f;
 };
 
+//======================================================================================================================
+// Sets whether a Dynamics particle participates in collider contacts
+USTRUCT(meta = (DisplayName = "Set Dynamics Particle Collide With Colliders", Varying))
+struct FRigUnit_HierarchySetDynamicsParticleCollideWithColliders : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// If false, this particle ignores all colliders regardless of NoCollisionColliders.
+	UPROPERTY(meta = (Input))
+	bool bCollideWithColliders = true;
+};
+
+//======================================================================================================================
+// Gets whether a Dynamics particle participates in collider contacts
+USTRUCT(meta = (DisplayName = "Get Dynamics Particle Collide With Colliders", Varying))
+struct FRigUnit_HierarchyGetDynamicsParticleCollideWithColliders : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// If false, this particle ignores all colliders regardless of NoCollisionColliders.
+	UPROPERTY(meta = (Output))
+	bool bCollideWithColliders = true;
+};
+
 #undef UE_API

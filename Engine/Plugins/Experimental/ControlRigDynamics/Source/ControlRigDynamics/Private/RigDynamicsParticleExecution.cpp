@@ -154,3 +154,30 @@ IMPLEMENT_GET_DYNAMICS_PARTICLE(AngleLimit)
 //======================================================================================================================
 IMPLEMENT_SET_DYNAMICS_PARTICLE(AngleLimitStrength)
 IMPLEMENT_GET_DYNAMICS_PARTICLE(AngleLimitStrength)
+
+//======================================================================================================================
+// Written out rather than using the Set/Get macros because the struct name (CollideWithColliders)
+// and the property/pin name (bCollideWithColliders) differ
+//======================================================================================================================
+
+//======================================================================================================================
+FRigUnit_HierarchySetDynamicsParticleCollideWithColliders_Execute()
+{
+	if (!ExecuteContext.Hierarchy) { return; }
+	if (FRigDynamicsParticleComponent* Component =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		Component->ParticleProperties.bCollideWithColliders = bCollideWithColliders;
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyGetDynamicsParticleCollideWithColliders_Execute()
+{
+	if (!ExecuteContext.Hierarchy) { return; }
+	if (const FRigDynamicsParticleComponent* Component =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		bCollideWithColliders = Component->ParticleProperties.bCollideWithColliders;
+	}
+}
