@@ -3,6 +3,7 @@
 #pragma once
 
 #include "LearningAgentsManagerListener.h"
+#include "LearningAgentsRecording.h"
 
 #include "LearningAction.h"
 #include "LearningArray.h"
@@ -152,9 +153,9 @@ protected:
 	 * Defaults to "schema-config.json".
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
-	UE_API void SaveSchemaConfig(const FString& FileName = TEXT("schema-config.json"));
+	UE_API FLearningAgentsSchema SaveSchemaConfig(const FString& FileName = TEXT("schema-config.json"));
 
-// ----- Private Data -----
+// ----- Private -----
 private:
 
 	/** The agent interactor this recorder is associated with. */

@@ -127,7 +127,7 @@ void ULearningAgentsRecording::AppendSchemaFromFile(const FName& SchemaName, con
 			TSharedRef<TJsonWriter<>> ActionWriter = TJsonWriterFactory<>::Create(&NewSchema.ActionSchemaJson);
 			FJsonSerializer::Serialize(ActionJson.ToSharedRef(), ActionWriter);
 
-			Schemas.Add(SchemaName, NewSchema);
+			AddSchema(SchemaName, NewSchema);
 			ForceMarkDirty();
 		}
 		else
@@ -552,4 +552,9 @@ void ULearningAgentsRecording::ForceMarkDirty()
 
 		Package->PackageMarkedDirtyEvent.Broadcast(Package, bIsDirty);
 	}
+}
+
+void ULearningAgentsRecording::AddSchema(const FName& SchemaName, FLearningAgentsSchema NewSchema)
+{
+	Schemas.Add(SchemaName, NewSchema);
 }

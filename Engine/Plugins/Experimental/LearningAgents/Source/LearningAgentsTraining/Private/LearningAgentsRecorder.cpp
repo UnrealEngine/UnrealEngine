@@ -4,12 +4,9 @@
 
 #include "LearningAgentsManager.h"
 #include "LearningAgentsInteractor.h"
-#include "LearningAgentsRecording.h"
 #include "LearningLog.h"
 #include "LearningTrainer.h"
 
-#include "UObject/Package.h"
-#include "Engine/World.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 
@@ -205,8 +202,7 @@ void ULearningAgentsRecorder::SetupRecorder(
 
 	if (bReinitializeRecording)
 	{
-		Recording->Records.Empty();
-		Recording->ForceMarkDirty();
+		Recording->ResetRecording();
 	}
 
 	RecordingDirectory = RecorderPathSettings.IntermediateRelativePath.Path / TEXT("LearningAgents") / RecorderPathSettings.RecordingsSubdirectory;
@@ -230,7 +226,12 @@ void ULearningAgentsRecorder::SetupRecorder(
 			Interactor->GetActionSchemaElement().SchemaElement);
 	}
 
-	SaveSchemaConfig();
+	FLearningAgentsSchema NewSchema = SaveSchemaConfig();
+
+	if (bReinitializeRecording)
+	{
+		Recording->AddSchema(Recording->NewSchemaName, NewSchema);
+	}
 
 	bIsSetup = true;
 
@@ -426,17 +427,35 @@ ULearningAgentsInteractor* ULearningAgentsRecorder::GetInteractor() const
 	return Interactor;
 }
 
-void ULearningAgentsRecorder::SaveSchemaConfig(const FString& FileName)
+FLearningAgentsSchema ULearningAgentsRecorder::SaveSchemaConfig(const FString& FileName)
 {
+	// Save config file
+
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
-	ConfigObject->SetObjectField(TEXT("ObservationSchema"),
-		UE::Learning::Trainer::ConvertObservationSchemaToJSON(Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement));
-	ConfigObject->SetObjectField(TEXT("ActionSchema"),
-		UE::Learning::Trainer::ConvertActionSchemaToJSON(Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement));
+
+	TSharedPtr<FJsonObject> ObservationJson = UE::Learning::Trainer::ConvertObservationSchemaToJSON(
+		Interactor->GetObservationSchema()->ObservationSchema,
+		Interactor->GetObservationSchemaElement().SchemaElement);
+	ConfigObject->SetObjectField(TEXT("ObservationSchema"), ObservationJson);
+
+	TSharedPtr<FJsonObject> ActionJson = UE::Learning::Trainer::ConvertActionSchemaToJSON(
+		Interactor->GetActionSchema()->ActionSchema,
+		Interactor->GetActionSchemaElement().SchemaElement);
+	ConfigObject->SetObjectField(TEXT("ActionSchema"), ActionJson);
 
 	FString ConfigString;
 	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&ConfigString, 0);
 	FJsonSerializer::Serialize(ConfigObject, JsonWriter, true);
 
 	FFileHelper::SaveStringToFile(ConfigString, *(RecordingDirectory / FileName));
+
+	// Return schema
+
+	FLearningAgentsSchema NewSchema;
+	TSharedRef<TJsonWriter<>> ObservationWriter = TJsonWriterFactory<>::Create(&NewSchema.ObservationSchemaJson);
+	FJsonSerializer::Serialize(ObservationJson.ToSharedRef(), ObservationWriter);
+	TSharedRef<TJsonWriter<>> ActionWriter = TJsonWriterFactory<>::Create(&NewSchema.ActionSchemaJson);
+	FJsonSerializer::Serialize(ActionJson.ToSharedRef(), ActionWriter);
+
+	return NewSchema;
 }
