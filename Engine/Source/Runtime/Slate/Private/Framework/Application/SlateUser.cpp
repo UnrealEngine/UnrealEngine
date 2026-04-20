@@ -575,14 +575,15 @@ void FSlateUser::CancelDragDrop()
 	}
 }
 
-void FSlateUser::ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Slate::FDeprecateVector2DParameter& InLocation)
+void FSlateUser::ShowTooltip(const TSharedRef<IToolTip>& InTooltip, const UE::Slate::FDeprecateVector2DParameter& InLocation, TSharedPtr<SWindow> OwnerWindow)
 {
 	CloseTooltip();
 
 	ActiveTooltipInfo.Tooltip = InTooltip;
 
-	// Establish the tooltip content in the window
-	TSharedRef<SWindow> TooltipWindow = GetOrCreateTooltipWindow();	
+	// Establish the tooltip content in the window (per-owner for correct Wayland parenting)
+	TSharedRef<SWindow> TooltipWindow = GetOrCreateTooltipWindow(OwnerWindow);
+	TooltipWindowPtr = TooltipWindow;	
 	TooltipWindow->SetContent(
 		SNew(SWeakWidget)
 		.PossiblyNullContent(InTooltip->AsWidget()));
@@ -605,7 +606,7 @@ void FSlateUser::CloseTooltip()
 {
 	ActiveTooltipInfo.Reset();
 
-	// Hide the tooltip window as well (don't destroy it - we'll reuse it)
+	// Hide the tooltip window (don't destroy it - we'll reuse it for that owner)
 	TSharedPtr<SWindow> TooltipWindow = TooltipWindowPtr.Pin();
 	if (TooltipWindow && TooltipWindow->IsVisible())
 	{
@@ -1046,16 +1047,38 @@ void FSlateUser::LockCursorInternal(const FWidgetPath& WidgetPath)
 	}
 }
 
-TSharedRef<SWindow> FSlateUser::GetOrCreateTooltipWindow()
+TSharedRef<SWindow> FSlateUser::GetOrCreateTooltipWindow(TSharedPtr<SWindow> OwnerWindow)
 {
-	if (TooltipWindowPtr.IsValid())
+	// Look up existing tooltip window for this owner
+	if (OwnerWindow)
 	{
-		return TooltipWindowPtr.Pin().ToSharedRef();
+		TWeakPtr<SWindow>* FoundTooltip = TooltipWindowsByOwner.Find(OwnerWindow);
+		if (FoundTooltip && FoundTooltip->IsValid())
+		{
+			return FoundTooltip->Pin().ToSharedRef();
+		}
+	}
+	else
+	{
+		// No owner — check for a previously created ownerless tooltip
+		TWeakPtr<SWindow> NullKey;
+		TWeakPtr<SWindow>* FoundTooltip = TooltipWindowsByOwner.Find(NullKey);
+		if (FoundTooltip && FoundTooltip->IsValid())
+		{
+			return FoundTooltip->Pin().ToSharedRef();
+		}
 	}
 
-	// If we don't have a window already, make a new one and add it (but don't show it until we've put stuff in)
+	// Create a new tooltip window for this owner
 	TSharedRef<SWindow> NewTooltipWindow = SWindow::MakeToolTipWindow();
-	TooltipWindowPtr = NewTooltipWindow;
+	if (OwnerWindow)
+	{
+		TooltipWindowsByOwner.Add(OwnerWindow, NewTooltipWindow);
+	}
+	else
+	{
+		TooltipWindowsByOwner.Add(nullptr, NewTooltipWindow);
+	}
 	FSlateApplication::Get().AddWindow(NewTooltipWindow, /*bShowImmediately =*/false);
 	return NewTooltipWindow;
 }
@@ -1307,9 +1330,22 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 	{
 		// We're gonna check each widget under the cursor (including disabled widgets) until we find one with a tooltip to show
 		FWidgetPath WidgetsUnderCursor = SlateApp.LocateWindowUnderMouse(GetCursorPosition(), SlateApp.GetInteractiveTopLevelWindows(), /*bIgnoreEnabledStatus =*/true, UserIndex);
-		if (WidgetsUnderCursor.IsValid() && WidgetsUnderCursor.GetWindow() != TooltipWindowPtr.Pin())
+		if (WidgetsUnderCursor.IsValid())
 		{
-			WidgetsToQueryForTooltip = WidgetsUnderCursor;
+			// Don't query tooltip windows themselves for tooltips
+			bool bIsOverTooltipWindow = false;
+			for (const TPair<TWeakPtr<SWindow>, TWeakPtr<SWindow>>& Pair : TooltipWindowsByOwner)
+			{
+				if (WidgetsUnderCursor.GetWindow() == Pair.Value.Pin())
+				{
+					bIsOverTooltipWindow = true;
+					break;
+				}
+			}
+			if (!bIsOverTooltipWindow)
+			{
+				WidgetsToQueryForTooltip = WidgetsUnderCursor;
+			}
 		}
 	}
 
@@ -1366,7 +1402,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 
 	TSharedPtr<SWidget> NewTooltipVisualizer;
 	TSharedPtr<IToolTip> ActiveTooltip = ActiveTooltipInfo.Tooltip.Pin();
-	const bool bTooltipChanged = NewTooltip != ActiveTooltip;
+	bool bTooltipChanged = NewTooltip != ActiveTooltip;
 	if (bTooltipChanged)
 	{
 		// Remove existing tooltip if there is one.
@@ -1525,6 +1561,25 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 	// Update the desired location so that interactive tooltips can continue to target it in future frames even after the mouse moves away
 	ActiveTooltipInfo.DesiredLocation = DesiredLocation;
 
+	// On platforms where tooltips are parented to a specific toplevel window, detect when the
+	// source window changes (e.g. mouse moved from main window to asset browser) and recreate
+	// the tooltip so it belongs to the correct window.
+	if (SlateApp.GetPlatformApplication()->RequiresPerWindowTooltips())
+	{
+		TSharedPtr<SWindow> CurrentSourceWindow = WidgetsToQueryForTooltip.IsValid()
+			? WidgetsToQueryForTooltip.GetWindow() : TSharedPtr<SWindow>();
+		if (CurrentSourceWindow.IsValid() && ActiveTooltipInfo.SourceWindow.IsValid() &&
+			CurrentSourceWindow != ActiveTooltipInfo.SourceWindow.Pin())
+		{
+			ResetTooltipWindow();
+			bTooltipChanged = true;
+		}
+		if (CurrentSourceWindow.IsValid())
+		{
+			ActiveTooltipInfo.SourceWindow = CurrentSourceWindow;
+		}
+	}
+
 	// The tool tip changed...
 	if (bTooltipChanged)
 	{
@@ -1542,7 +1597,7 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 				}
 				else
 				{
-					ShowTooltip(NewTooltip.ToSharedRef(), DesiredLocation);
+					ShowTooltip(NewTooltip.ToSharedRef(), DesiredLocation, WidgetsToQueryForTooltip.GetWindow());
 					ActiveTooltipInfo.SourceWidget = WidgetProvidingNewTooltip;
 				}
 				ActiveTooltip = NewTooltip;
@@ -1602,16 +1657,32 @@ void FSlateUser::UpdateTooltip(const FMenuStack& MenuStack, bool bCanSpawnNewToo
 
 void FSlateUser::ResetTooltipWindow()
 {
-	if (TooltipWindowPtr.IsValid())
+	// Destroy all per-owner tooltip windows
+	for (TPair<TWeakPtr<SWindow>, TWeakPtr<SWindow>>& Pair : TooltipWindowsByOwner)
 	{
-		TooltipWindowPtr.Pin()->RequestDestroyWindow();
-		TooltipWindowPtr.Reset();
+		TSharedPtr<SWindow> Window = Pair.Value.Pin();
+		if (Window)
+		{
+			Window->RequestDestroyWindow();
+		}
 	}
+	TooltipWindowsByOwner.Empty();
+	TooltipWindowPtr.Reset();
 }
 
 bool FSlateUser::IsWindowHousingInteractiveTooltip(const TSharedRef<const SWindow>& WindowToTest) const
 {
-	if (WindowToTest == TooltipWindowPtr.Pin())
+	// Check if this window is ANY of our tooltip windows
+	bool bIsTooltipWindow = false;
+	for (const TPair<TWeakPtr<SWindow>, TWeakPtr<SWindow>>& Pair : TooltipWindowsByOwner)
+	{
+		if (WindowToTest == Pair.Value.Pin())
+		{
+			bIsTooltipWindow = true;
+			break;
+		}
+	}
+	if (bIsTooltipWindow)
 	{
 		const TSharedPtr<IToolTip> ActiveTooltip = ActiveTooltipInfo.Tooltip.Pin();
 		return ActiveTooltip && ActiveTooltip->IsInteractive();
