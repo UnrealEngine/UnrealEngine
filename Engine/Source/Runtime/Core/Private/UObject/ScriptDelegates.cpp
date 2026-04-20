@@ -6,10 +6,11 @@
 
 namespace UE::Core::Private
 {
-	FDelegatePayloadSerializeFunc       GDelegatePayloadSerializeFunc       = nullptr;
-	FDelegatePayloadDeserializeFunc     GDelegatePayloadDeserializeFunc     = nullptr;
-	FDelegatePayloadSerializeSlotFunc   GDelegatePayloadSerializeSlotFunc   = nullptr;
-	FDelegatePayloadDeserializeSlotFunc GDelegatePayloadDeserializeSlotFunc = nullptr;
+	std::atomic<const IDelegatePayloadCoreUObjectOps*>& GetDelegatePayloadCoreUObjectOps()
+	{
+		static std::atomic<const IDelegatePayloadCoreUObjectOps*> Result = nullptr;
+		return Result;
+	}
 }
 
 #endif

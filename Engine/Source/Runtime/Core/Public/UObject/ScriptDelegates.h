@@ -19,6 +19,7 @@
 #include "Templates/UnrealTypeTraits.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/NameTypes.h"
+#include <atomic>
 #include <type_traits>
 
 /* Specifies whether or not dynamic delegates can have payloads. */
@@ -305,21 +306,24 @@ namespace UE::Core::Private
 		return MakeShared<TDynamicDelegatePayload<WeakPtrType, BoundFuncType, TDynamicDelegateParamPayloadCaptureType_T<WeakPtrType, VarTypes>...>>(Forward<VarTypes>(Vars)...);
 	}
 
-	/** Callback function pointers for serializing/deserializing delegate payloads.
-	*  Null until CoreUObject registers them at module startup (Step 4).
-	*  All payload serialization is implemented in CoreUObject — Core only holds
-	*  an opaque IDynamicDelegatePayload handle without knowing the details.
-	*  Payloads are always serialized in binary form, even within structured text
-	*  archives (where they appear as a base-64 blob via FArchiveUObjectFromStructuredArchive). */
-	using FDelegatePayloadSerializeFunc      = void(*)(FArchive& Ar, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload);
-	using FDelegatePayloadDeserializeFunc    = TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>>(*)(FArchive& Ar);
-	using FDelegatePayloadSerializeSlotFunc  = void(*)(FStructuredArchiveSlot Slot, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload);
-	using FDelegatePayloadDeserializeSlotFunc = TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>>(*)(FStructuredArchiveSlot Slot);
+	/** Interface for serializing/deserializing delegate payloads.
+	 *  All payload serialization is implemented in CoreUObject — Core only holds
+	 *  an opaque IDynamicDelegatePayload handle without knowing the details.
+	 *  Payloads are always serialized in binary form, even within structured text
+	 *  archives (where they appear as a base-64 blob via FArchiveUObjectFromStructuredArchive). */
+	struct IDelegatePayloadCoreUObjectOps
+	{
+		virtual void Serialize(FArchive& Ar, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const = 0;
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> Deserialize(FArchive& Ar) const = 0;
+		virtual void SerializeSlot(FStructuredArchiveSlot Slot, const IDynamicDelegatePayload<FWeakObjectPtr>& Payload) const = 0;
+		[[nodiscard]] virtual TSharedPtr<IDynamicDelegatePayload<FWeakObjectPtr>> DeserializeSlot(FStructuredArchiveSlot Slot) const = 0;
 
-	CORE_API extern FDelegatePayloadSerializeFunc       GDelegatePayloadSerializeFunc;
-	CORE_API extern FDelegatePayloadDeserializeFunc     GDelegatePayloadDeserializeFunc;
-	CORE_API extern FDelegatePayloadSerializeSlotFunc   GDelegatePayloadSerializeSlotFunc;
-	CORE_API extern FDelegatePayloadDeserializeSlotFunc GDelegatePayloadDeserializeSlotFunc;
+		virtual ~IDelegatePayloadCoreUObjectOps() = default;
+	};
+
+	// Returns a reference to the registered interface pointer. Null until CoreUObject sets it
+	// during StartupModule.
+	CORE_API std::atomic<const IDelegatePayloadCoreUObjectOps*>& GetDelegatePayloadCoreUObjectOps();
 #endif
 
 	// Describes a type which is constructible with a ForceInit argument.
@@ -727,18 +731,15 @@ public:
 
 		if (bHasPayload)
 		{
+			const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
+
+			// A payload exists, so the ops must have been registered before the payload was created.
+			checkSlow(Ops);
+
 			if (Ar.IsLoading())
 			{
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-				if (ensureMsgf(UE::Core::Private::GDelegatePayloadDeserializeFunc, TEXT("Trying to deserialize a dynamic delegate payload without CoreUObject's deserialize factory being registered")))
-				{
-					D.Payload = UE::Core::Private::GDelegatePayloadDeserializeFunc(Ar);
-				}
-				else
-				{
-					D.Unbind();
-					// TODO: drain payload bytes once FDynamicDelegatePropertyPayload exists (Step 3)
-				}
+				D.Payload = Ops->Deserialize(Ar);
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
 				D.Unbind();
@@ -748,7 +749,9 @@ public:
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 			else
 			{
-				UE::Core::Private::GDelegatePayloadSerializeFunc(Ar, *D.Payload);
+				// D.Payload is non-null (bHasPayload was derived from !!D.Payload), so the ops must have
+				// been registered before the payload was created.
+				Ops->Serialize(Ar, *D.Payload);
 			}
 #endif
 		}
@@ -811,18 +814,15 @@ public:
 		// Serialize payload data
 		auto SerializePayload = [&UnderlyingAr, &D](FStructuredArchiveSlot PayloadSlot)
 		{
+			const UE::Core::Private::IDelegatePayloadCoreUObjectOps* Ops = UE::Core::Private::GetDelegatePayloadCoreUObjectOps().load(std::memory_order_acquire);
+
+			// A payload exists, so the ops must have been registered before the payload was created.
+			checkSlow(Ops);
+
 			if (UnderlyingAr.IsLoading())
 			{
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
-				if (ensureMsgf(UE::Core::Private::GDelegatePayloadDeserializeSlotFunc, TEXT("Trying to deserialize a dynamic delegate payload without CoreUObject's deserialize factory being registered")))
-				{
-					D.Payload = UE::Core::Private::GDelegatePayloadDeserializeSlotFunc(PayloadSlot);
-				}
-				else
-				{
-					D.Unbind();
-					// TODO: drain payload bytes once FDynamicDelegatePropertyPayload exists (Step 3)
-				}
+				D.Payload = Ops->DeserializeSlot(PayloadSlot);
 #else
 				ensureMsgf(false, TEXT("Trying to deserialize a dynamic delegate payload when payloads are disabled"));
 				D.Unbind();
@@ -832,7 +832,7 @@ public:
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
 			else
 			{
-				UE::Core::Private::GDelegatePayloadSerializeSlotFunc(PayloadSlot, *D.Payload);
+				Ops->SerializeSlot(PayloadSlot, *D.Payload);
 			}
 #endif
 		};
