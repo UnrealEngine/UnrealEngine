@@ -241,6 +241,14 @@ namespace UE::Audio::Insights
 				.SetEvenRowBackgroundHoveredBrush(FSlateColorBrush(FStyleColors::SelectHover))
 			);
 
+			/* Cache Control */
+			// Icons
+			Set("AudioInsights.Icon.CacheControls.CachePause", new IMAGE_BRUSH_SVG(TEXT("Icons/CacheControls/CachePause"), Icon20));
+			Set("AudioInsights.Icon.CacheControls.CacheResume", new IMAGE_BRUSH_SVG(TEXT("Icons/CacheControls/CacheResume"), Icon20));
+			Set("AudioInsights.Icon.CacheControls.CacheStop", new IMAGE_BRUSH_SVG(TEXT("Icons/CacheControls/CacheStop"), Icon20));
+			Set("AudioInsights.Icon.CacheControls.CacheNudgeBackward", new IMAGE_BRUSH_SVG(TEXT("Icons/CacheControls/CacheNudgeBackward"), Icon20));
+			Set("AudioInsights.Icon.CacheControls.CacheNudgeForward", new IMAGE_BRUSH_SVG(TEXT("Icons/CacheControls/CacheNudgeForward"), Icon20));
+			Set("AudioInsights.Icon.CacheControls.CacheFollowPlayhead", new IMAGE_BRUSH_SVG(TEXT("Icons/CacheControls/CacheFollowPlayhead"), Icon20));
 
 			/* Sound Dashboard */
 			// Icons

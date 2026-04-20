@@ -211,75 +211,142 @@ namespace UE::Audio::Insights
 
 	TSharedRef<SWidget> FDashboardFactory::MakeMainToolbarWidget()
 	{
-		return SNew(SHorizontalBox)
-			// Save cache snapshot button
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			.Padding(12.0f, 0.0f, 0.0f, 0.0f)
+		return SNew(SVerticalBox)
+			// Top row: Snapshot, bookmark, settings
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				MakeCacheSnapshotButtonWidget()
-			]
-			// Bookmark button
-			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			.Padding(5.0f, 0.0f, 0.0f, 0.0f)
-			[
-				MakeBookmarkButtonWidget()
-			]
-			// Cache toolbar widgets (only visible during live monitoring)
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			[
-				SNew(SBox)
-				.Visibility_Lambda([]()
-				{
-					return IAudioInsightsModule::IsLiveMonitoringSession() ? EVisibility::Visible : EVisibility::Collapsed;
-				})
+				SNew(SHorizontalBox)
+				// Save cache snapshot button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(12.0f, 0.0f, 0.0f, 0.0f)
 				[
-					SNew(SHorizontalBox)
-					// Separator
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-					[
-						SNew(SBox)
-						.HeightOverride(38.0f)
-						[
-							SNew(SSeparator)
-							.Orientation(Orient_Vertical)
-							.Thickness(2.0f)
-						]
-					]
-					// Cache control: Pause button
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Left)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
-					[
-						ToolbarWidgets->MakePauseButtonWidget()
-					]
-					// Cache stats
-					+ SHorizontalBox::Slot()
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						ToolbarWidgets->MakeCacheStatsWidget()
-					]
+					MakeCacheSnapshotButtonWidget()
+				]
+				// Bookmark button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+				[
+					MakeBookmarkButtonWidget()
+				]
+				// Settings
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				[
+					ToolbarWidgets->MakeSettingsButtonWidget()
 				]
 			]
-			// Settings
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.HAlign(HAlign_Right)
+			// Bottom row: Cache controls
+			+ SVerticalBox::Slot()
+			.AutoHeight()
 			[
-				ToolbarWidgets->MakeSettingsButtonWidget()
+				SNew(SHorizontalBox)
+				// Cache label
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(28.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheLabelWidget()
+				]
+				// Cache control: Pause button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(30.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCachePauseButtonWidget()
+				]
+				// Stop cache button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(1.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheStopButtonWidget()
+				]
+				// Resume cache button
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(1.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheResumeButtonWidget()
+				]
+				// Current timestamp
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheCurrentTimestampWidget()
+				]
+				// Follow button
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheFollowButtonWidget()
+				]
+				// Begin timestamp
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheBeginTimestampWidget()
+				]
+				// Nudge back
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheNudgeBackButtonWidget()
+				]
+				// Timeline ruler
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.FillWidth(1.0f)
+				.Padding(4.0f, 0.0f, 4.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheTimelineRulerWidget()
+				]
+				// Nudge forward
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheNudgeForwardButtonWidget()
+				]
+				// End timestamp
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(4.0f, 0.0f, 60.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheEndTimestampWidget()
+				]
+				// Cache size and duration
+				+ SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(8.0f, 0.0f, 8.0f, 0.0f)
+				[
+					ToolbarWidgets->MakeCacheSizeAndDurationWidget()
+				]
 			];
 	}
 
