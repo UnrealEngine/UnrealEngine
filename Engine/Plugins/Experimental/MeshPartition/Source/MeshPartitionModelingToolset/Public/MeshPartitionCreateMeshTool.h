@@ -24,7 +24,6 @@ class UDragAlignmentMechanic;
 
 namespace UE::MeshPartition
 {
-class USplitProperties;
 class UCreateProperties;
 class AMeshPartition;
 
