@@ -2,6 +2,7 @@
 #include "Cache/AudioInsightsCacheManager.h"
 
 #include "AudioInsightsModule.h"
+#include "AudioInsightsSettings.h"
 #if !WITH_EDITOR
 #include "AudioInsightsComponent.h"
 #include "Insights/IInsightsManager.h"
@@ -12,27 +13,34 @@ namespace UE::Audio::Insights
 {
 	namespace CacheManagerPrivate
 	{
-		constexpr uint32 MaxChunkSize = 1 << 20; // 1mB
-		constexpr uint32 NumChunks = 32u; // 32 mB total
+		constexpr uint32 MaxChunkSize = 1 << 20; // 1 MB per chunk
 	}
 
 	FAudioInsightsCacheManager::FAudioInsightsCacheManager()
 		: Allocator(8 << 20) // 8mB for storage of pointers to messages
 	{
-		check(CacheManagerPrivate::NumChunks > 0u);
+		OnCacheSizeSettingsChanged();
 
-		CreateCache();
+		check(NumChunks > 0u);
 
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("FAudioInsightsCacheManager::ProcessPendingMessages"), 0.0f, [this](float DeltaTime)
 		{
 			ProcessPendingMessages(DeltaTime);
 			return true;
 		});
+
+		CacheSettingsChangedHandle = FCacheSettings::OnCacheSizeSettingsChanged.AddRaw(this, &FAudioInsightsCacheManager::OnCacheSizeSettingsChanged);
 	}
 
 	FAudioInsightsCacheManager::~FAudioInsightsCacheManager()
 	{
 		FTSTicker::RemoveTicker(TickerHandle);
+
+		if (CacheSettingsChangedHandle.IsValid())
+		{
+			FCacheSettings::OnCacheSizeSettingsChanged.Remove(CacheSettingsChangedHandle);
+			CacheSettingsChangedHandle.Reset();
+		}
 	}
 
 	void FAudioInsightsCacheManager::AddMessageToCache(TSharedPtr<IAudioCachedMessage> Message)
@@ -49,6 +57,26 @@ namespace UE::Audio::Insights
 		MessageTypeRegistry.Empty();
 
 		CreateCache();
+	}
+
+	// NumChunks = CacheSizeMB since each chunk is 1 MB (MaxChunkSize)
+	void FAudioInsightsCacheManager::OnCacheSizeSettingsChanged()
+	{
+		if (const UAudioInsightsSettings* const Settings = GetDefault<UAudioInsightsSettings>())
+		{
+			// Clamp at runtime since ClampMin/ClampMax metadata only applies in the editor UI
+			const uint32 ClampedCacheSizeMB = FMath::Clamp(Settings->CacheSettings.CacheSizeMB, FCacheSettings::MinCacheSizeMB, FCacheSettings::MaxCacheSizeMB);
+			if (NumChunks != ClampedCacheSizeMB)
+			{
+				NumChunks = ClampedCacheSizeMB;
+			}
+
+			// Reset if size has changed
+			if (Cache.Capacity() != NumChunks)
+			{
+				ClearCache();
+			}
+		}
 	}
 
 	float FAudioInsightsCacheManager::GetCacheDuration() const
@@ -156,7 +184,7 @@ namespace UE::Audio::Insights
 
 	void FAudioInsightsCacheManager::CreateCache()
 	{
-		Cache.ResetCache(Allocator);
+		Cache.ResetCache(Allocator, NumChunks);
 
 		WriteIndex = 0u;
 		StartIndex = 0u;
@@ -184,7 +212,7 @@ namespace UE::Audio::Insights
 				// If our cache is not limited, we may need to reserve more chunks
 				if (NextWriteIndex >= Cache.Capacity())
 				{
-					Cache.ReserveNewChunks(Allocator, CacheManagerPrivate::NumChunks);
+					Cache.ReserveNewChunks(Allocator, NumChunks);
 				}
 
 				WriteIndex = NextWriteIndex;
@@ -245,11 +273,11 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 	}
 
-	void FAudioInsightsCache::ResetCache(TraceServices::FSlabAllocator& Allocator)
+	void FAudioInsightsCache::ResetCache(TraceServices::FSlabAllocator& Allocator, const uint32 InNumChunks)
 	{
 		Cache.Empty();
 
-		ReserveNewChunks(Allocator, CacheManagerPrivate::NumChunks);
+		ReserveNewChunks(Allocator, InNumChunks);
 	}
 
 	void FAudioInsightsCache::ReserveNewChunks(TraceServices::FSlabAllocator& Allocator, const uint32 NumToReserve)

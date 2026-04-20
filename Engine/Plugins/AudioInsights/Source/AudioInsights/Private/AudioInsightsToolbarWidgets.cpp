@@ -17,6 +17,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -52,6 +53,8 @@ namespace UE::Audio::Insights
 		static const FText CacheSettingsHeaderText = LOCTEXT("AudioInsightsToolbar_CacheSettings_HeaderText", "Cache Settings");
 		static const FText CacheSettingsShowStatsText = LOCTEXT("AudioInsightsToolbar_CacheSettings_ShowCacheStats", "Show Cache Stats");
 		static const FText CacheSettingsShowStatsTooltipText = LOCTEXT("AudioInsightsToolbar_CacheSettings_ShowCacheStatsTooltip", "Shows/Hides Cache Stats");
+		static const FText CacheSettingsCacheSizeText = LOCTEXT("AudioInsightsToolbar_CacheSettings_CacheSize", "Cache Size (MB)");
+		static const FText CacheSettingsCacheSizeTooltipText = LOCTEXT("AudioInsightsToolbar_CacheSettings_CacheSizeTooltip", "Maximum cache size in megabytes (default: 32). Changing this value will reset the current cache.");
 
 		static const FText NudgeBackTooltipText = LOCTEXT("AudioInsightsToolbar_NudgeBack_TooltipText", "Nudge cache playhead back");
 		static const FText NudgeForwardTooltipText = LOCTEXT("AudioInsightsToolbar_NudgeForward_TooltipText", "Nudge cache playhead forward");
@@ -448,8 +451,8 @@ namespace UE::Audio::Insights
 				.Text_Lambda([]()
 				{
 					FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
-					const float CacheSizeMb = static_cast<float>(CacheManager.GetUsedCacheSize()) / 1000000.0f;
-					const float MaxCacheSizeMb = static_cast<float>(CacheManager.GetMaxCacheSize()) / 1000000.0f;
+					const float CacheSizeMb = static_cast<float>(CacheManager.GetUsedCacheSize()) / static_cast<float>(1 << 20);
+					const float MaxCacheSizeMb = static_cast<float>(CacheManager.GetMaxCacheSize()) / static_cast<float>(1 << 20);
 
 					return FText::Format(CacheStatsMemoryText
 										, FText::AsNumber(CacheSizeMb, FSlateStyle::Get().GetMemoryFormat())
@@ -665,6 +668,35 @@ namespace UE::Audio::Insights
 					),
 					NAME_None,
 					EUserInterfaceActionType::ToggleButton
+				);
+
+				MenuBuilder.AddWidget(
+					SNew(SBox)
+					.WidthOverride(75.0f)
+					[
+						SNew(SSpinBox<uint32>)
+						.MinValue(8u)
+						.MaxValue(512u)
+						.Value_Lambda([]() -> uint32
+						{
+							if (const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>())
+							{
+								return Settings->CacheSettings.CacheSizeMB;
+							}
+
+							return FCacheSettings::DefaultCacheSizeMB;
+						})
+						.OnValueCommitted_Lambda([](uint32 NewValue, ETextCommit::Type)
+						{
+							if (TObjectPtr<UAudioInsightsSettings> Settings = GetMutableDefault<UAudioInsightsSettings>())
+							{
+								Settings->CacheSettings.CacheSizeMB = NewValue;
+								Settings->SaveCacheSettings();
+							}
+						})
+						.ToolTipText(CacheSettingsCacheSizeTooltipText)
+					],
+					CacheSettingsCacheSizeText
 				);
 			}
 
