@@ -461,7 +461,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 						{
 							// isolated selection only available on main mesh (for now)
 						   const bool bHasSelection = Tool->GetMainMeshSelector()->IsAnyComponentSelected();
-						   const bool bAlreadyIsolatingSelection = Tool->GetSelectionIsolator()->IsSelectionIsolated();
+						   const bool bAlreadyIsolatingSelection = !Tool->GetSelectionIsolator()->CanIsolate();
 						   return bHasSelection ||  bAlreadyIsolatingSelection;
 						}
 						return false;
@@ -470,7 +470,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 					{
 						if (Tool.IsValid())
 						{
-							const bool bAlreadyIsolatingSelection = Tool->GetSelectionIsolator()->IsSelectionIsolated();
+							const bool bAlreadyIsolatingSelection = !Tool->GetSelectionIsolator()->CanIsolate();
 							return bAlreadyIsolatingSelection ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 						}
 						return ECheckBoxState::Unchecked;
@@ -493,7 +493,7 @@ void FSkinWeightDetailCustomization::AddSelectionUI(IDetailLayoutBuilder& Detail
 						SNew(STextBlock)
 						.Text_Lambda([this]()
 						{
-							if (!Tool.IsValid() || Tool->GetSelectionIsolator()->IsSelectionIsolated())
+							if (!Tool.IsValid() || !Tool->GetSelectionIsolator()->CanIsolate())
 							{
 								return LOCTEXT("ShowAllButtonLabel", "Show Full Mesh");
 							}

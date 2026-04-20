@@ -270,96 +270,94 @@ namespace UE::MeshModelingToolsEditorOnly::SelectionUtils
 		UPolygonSelectionMechanic* SelectionMechanic = nullptr;
 	};
 	
-	/** Modes for the scoped retain selection util */
-	enum class EWeightToolScopedRetainSelectionDirection : uint8
+	enum class ESelectionRemapDirection : uint8
 	{
-		RestoreInPartialMesh,
-		RestoreInFullMesh
+		ToBaseMesh,
+		ToSubmesh
 	};
 
-	/** Util to retain the selection when isolating or unisolating the selection */
+	/** Remap a selection using a submesh mapping. */
+	static void RemapSelection(
+		ESelectionRemapDirection Direction,
+		const UE::Geometry::FGeometrySelection& InSelection,
+		UE::Geometry::FGeometrySelection& OutSelection,
+		const UE::Geometry::FDynamicSubmesh3& Submesh)
+	{
+		using namespace UE::Geometry;
+		
+		OutSelection.TopologyType = InSelection.TopologyType;
+		OutSelection.ElementType = InSelection.ElementType;
+
+		if (InSelection.ElementType == EGeometryElementType::Vertex)
+		{
+			Algo::Transform(InSelection.Selection, OutSelection.Selection,
+				[&Submesh, Direction](const uint64 ElementID)
+				{
+					return Direction == ESelectionRemapDirection::ToBaseMesh
+						? Submesh.MapVertexToBaseMesh(ElementID)
+						: Submesh.MapVertexToSubmesh(ElementID);
+				});
+		}
+		else if (InSelection.ElementType == EGeometryElementType::Edge)
+		{
+			for (const uint64 EdgeID : InSelection.Selection)
+			{
+				FMeshTriEdgeID TriEdgeID(EdgeID);
+				TriEdgeID.TriangleID = Direction == ESelectionRemapDirection::ToBaseMesh
+					? Submesh.MapTriangleToBaseMesh(TriEdgeID.TriangleID)
+					: Submesh.MapTriangleToSubmesh(TriEdgeID.TriangleID);
+				OutSelection.Selection.Add(TriEdgeID.Encoded());
+			}
+		}
+		else if (InSelection.ElementType == EGeometryElementType::Face)
+		{
+			Algo::Transform(InSelection.Selection, OutSelection.Selection,
+				[&Submesh, Direction](const uint64 Index)
+				{
+					return Direction == ESelectionRemapDirection::ToBaseMesh
+						? Submesh.MapTriangleToBaseMesh(Index)
+						: Submesh.MapTriangleToSubmesh(Index);
+				});
+		}
+	}
+
+	/**
+	 * Retains the selection across isolation changes.
+	 * Constructor: captures current selection and remaps to full mesh space.
+	 * Destructor: remaps from full mesh space to whatever space the isolator is in at destruction time.
+	 */
 	struct FWeightToolScopedRetainSelection
 		: FNoncopyable
 	{
 		FWeightToolScopedRetainSelection(
-			USkinWeightsPaintTool& WeightTool,
-			const UE::Geometry::FDynamicSubmesh3& Mesh,
-			const EWeightToolScopedRetainSelectionDirection Direction)
+			UWeightToolSelectionIsolator& InIsolator)
+			: Isolator(InIsolator)
 		{
 			using namespace UE::Geometry;
 
+			USkinWeightsPaintTool& WeightTool = InIsolator.GetWeightTool();
 			UToolMeshSelector* MeshSelector = WeightTool.GetMainMeshSelector();
 			SelectionMechanic = MeshSelector ? MeshSelector->GetSelectionMechanic() : nullptr;
 			const USkinWeightsPaintToolProperties* ToolProperties = WeightTool.GetWeightToolProperties();
 
-			if (ensure(ToolProperties && SelectionMechanic))
+			if (ToolProperties && SelectionMechanic)
 			{
 				const EComponentSelectionMode SelectionMode = ToolProperties->ComponentSelectionMode;
 				const EGeometryElementType ElementType = GetGeometryElementTypeFromSelectionMode(SelectionMode);
 
-				UE::Geometry::FGeometrySelection OldSelection;
+				FGeometrySelection CurrentSelection;
+				CurrentSelection.TopologyType = EGeometryTopologyType::Triangle;
+				CurrentSelection.ElementType = ElementType;
+				SelectionMechanic->GetSelection_AsTriangleTopology(CurrentSelection);
 
-				OldSelection.TopologyType = EGeometryTopologyType::Triangle;
-				NewSelection.TopologyType = EGeometryTopologyType::Triangle;
-
-				OldSelection.ElementType = ElementType;
-				NewSelection.ElementType = ElementType;
-
-				SelectionMechanic->GetSelection_AsTriangleTopology(OldSelection);
-
-				if (SelectionMode == EComponentSelectionMode::Vertices)
+				// Remap to full mesh space if currently isolated
+				if (Isolator.IsMeshIsolated())
 				{
-					Algo::Transform(OldSelection.Selection, NewSelection.Selection,
-						[&Mesh, Direction](const uint64 ElementID)
-						{
-							if (Direction == EWeightToolScopedRetainSelectionDirection::RestoreInFullMesh)
-							{
-								return Mesh.MapVertexToBaseMesh(ElementID);
-							}
-							else
-							{
-								return Mesh.MapVertexToSubmesh(ElementID);
-							}
-						});
-				}
-				else if (SelectionMode == EComponentSelectionMode::Edges)
-				{
-					for (const uint64 EdgeID : OldSelection.Selection)
-					{
-						if (Direction == EWeightToolScopedRetainSelectionDirection::RestoreInFullMesh)
-						{
-							UE::Geometry::FMeshTriEdgeID TriEdgeID(EdgeID);							
-							TriEdgeID.TriangleID = Mesh.MapTriangleToBaseMesh(TriEdgeID.TriangleID);
-
-							NewSelection.Selection.Add(TriEdgeID.Encoded());
-						}
-						else
-						{
-							UE::Geometry::FMeshTriEdgeID TriEdgeID(EdgeID);
-							TriEdgeID.TriangleID = Mesh.MapTriangleToSubmesh(TriEdgeID.TriangleID);
-
-							NewSelection.Selection.Add(TriEdgeID.Encoded());
-						}
-					}
-				}
-				else if (SelectionMode == EComponentSelectionMode::Faces)
-				{
-					Algo::Transform(OldSelection.Selection, NewSelection.Selection,
-						[&Mesh, Direction](const uint64 Index)
-						{
-							if (Direction == EWeightToolScopedRetainSelectionDirection::RestoreInFullMesh)
-							{
-								return Mesh.MapTriangleToBaseMesh(Index);
-							}
-							else
-							{
-								return Mesh.MapTriangleToSubmesh(Index);
-							}
-						});
+					RemapSelection(ESelectionRemapDirection::ToBaseMesh, CurrentSelection, FullMeshSelection, Isolator.GetPartialSubmesh());
 				}
 				else
 				{
-					ensureMsgf(0, TEXT("Unhandled selection mode"));
+					FullMeshSelection = MoveTemp(CurrentSelection);
 				}
 			}
 		}
@@ -367,15 +365,24 @@ namespace UE::MeshModelingToolsEditorOnly::SelectionUtils
 		~FWeightToolScopedRetainSelection()
 		{
 			if (SelectionMechanic)
-			{					
-				// Restore selection
-				SelectionMechanic->SetSelection_AsTriangleTopology(NewSelection);
+			{
+				// Remap from full mesh space to current space
+				if (Isolator.IsMeshIsolated())
+				{
+					UE::Geometry::FGeometrySelection RestoredSelection;
+					RemapSelection(ESelectionRemapDirection::ToSubmesh, FullMeshSelection, RestoredSelection, Isolator.GetPartialSubmesh());
+					SelectionMechanic->SetSelection_AsTriangleTopology(RestoredSelection);
+				}
+				else
+				{
+					SelectionMechanic->SetSelection_AsTriangleTopology(FullMeshSelection);
+				}
 			}
 		}
 
 	private:
-		UE::Geometry::FGeometrySelection NewSelection;
-
+		UE::Geometry::FGeometrySelection FullMeshSelection;
+		UWeightToolSelectionIsolator& Isolator;
 		UPolygonSelectionMechanic* SelectionMechanic = nullptr;
 	};
 }
@@ -455,7 +462,13 @@ const FName& CreateNewName()
 	static const FName CreateNew("Create New...");
 	return CreateNew;
 }
-
+	
+const TCHAR* NewProfilePlaceHolderName()
+{
+	static const TCHAR* Name = TEXT("SkinWeightsPaintTool_NewProfilePlaceHolderName");
+	return Name;
+}
+	
 UE::Geometry::FDynamicMeshVertexSkinWeightsAttribute* GetOrCreateSkinWeightsAttribute(FDynamicMesh3& InMesh, const FName InProfileName)
 {
 	using namespace UE::Geometry;
@@ -896,7 +909,7 @@ void UWeightToolTransferManager::TransferWeights()
 	const USkeletalMesh* TargetSkeletalMesh = SkeletalMeshBackedTarget ? SkeletalMeshBackedTarget->GetSkeletalMesh() : nullptr;
 	const bool bSameMesh = SourceSkeletalMesh == TargetSkeletalMesh;
 	const bool bSameLOD = WeightTool->GetEditingLOD() == GetLODId(ToolProperties->SourceLOD);
-	const bool bSameProfile = ToolProperties->GetActiveSkinWeightProfile() == ToolProperties->SourceSkinWeightProfile;
+	const bool bSameProfile = WeightTool->GetActiveSkinWeightProfileName() == ToolProperties->SourceSkinWeightProfile;
 	const bool bVerticesSelectedOnTarget = ToolProperties->EditingMode == EWeightEditMode::Mesh && !WeightTool->GetMainMeshSelector()->GetSelectedVertices().IsEmpty();
 	const bool bVerticesSelectedOnSource = ToolProperties->EditingMode == EWeightEditMode::Mesh && !MeshSelector->GetSelectedVertices().IsEmpty();
 	const bool bHasAnySelectedVertices = bVerticesSelectedOnSource || bVerticesSelectedOnTarget;
@@ -1050,7 +1063,7 @@ void UWeightToolTransferManager::TransferWeightsFromOtherMeshOrSubset()
 		return;
 	}
 
-	const FName TargetProfile = ToolProperties->GetActiveSkinWeightProfile();
+	const FName TargetProfile = WeightTool->GetActiveSkinWeightProfileName();
 	if (!TransferBoneWeights.TransferWeightsToMesh(TargetMesh, TargetProfile))
 	{
 		const FText NotificationText = LOCTEXT("TransferWeightsUnknownIssue", "Transfer weights operation encountered an unknown issue. No weights were transferred.");
@@ -1079,7 +1092,7 @@ void UWeightToolTransferManager::TransferWeightsFromSameMeshAndLOD()
 	const USkinWeightsPaintToolProperties* ToolProperties = WeightTool->GetWeightToolProperties();
 	
 	// get target dynamic mesh
-	const FName TargetProfile = ToolProperties->GetActiveSkinWeightProfile();
+	const FName TargetProfile = WeightTool->GetActiveSkinWeightProfileName();
 	FDynamicMesh3 TargetMesh = WeightTool->GetMesh();
 	
 	const FDynamicMeshAttributeSet* TargetAttributes = TargetMesh.Attributes();
@@ -1178,12 +1191,12 @@ void UWeightToolTransferManager::ApplyTranferredWeightsAsTransaction(
 	const bool bUseSubset = !InVertexSubset.IsEmpty();
 
 	const UWeightToolSelectionIsolator* Isolator = WeightTool->GetSelectionIsolator();
-	const bool bIsSelectionIsolated = Isolator->IsSelectionIsolated();
+	const bool bIsMeshIsolated = Isolator->IsMeshIsolated();
 	
 	// InVertexSubset and Weights.PreChangeWeights/CurrentWeights reflect the current state of the mesh (partial or not) being edited
 	// so the target is one or the other.
 	// the full mesh is still needed to be able to get the original VertexID in order to get the transferred weights.  
-	const FDynamicMesh3& TargetMesh = bIsSelectionIsolated ? Isolator->GetPartialMesh() : InTargetMesh;
+	const FDynamicMesh3& TargetMesh = bIsMeshIsolated ? Isolator->GetPartialMesh() : InTargetMesh;
 
 	int32 NumVertices = bUseSubset ? InVertexSubset.Num() : TargetMesh.MaxVertexID();
 	for (int32 VertexIndex = 0; VertexIndex < NumVertices; ++VertexIndex)
@@ -1223,7 +1236,7 @@ void UWeightToolTransferManager::ApplyTranferredWeightsAsTransaction(
 		}
 
 		// map from partial to cleaned mesh (if isolated) 
-		const int32 FullVertexID = bIsSelectionIsolated ? Isolator->PartialToFullMeshVertexIndex(VertexID) : VertexID;
+		const int32 FullVertexID = bIsMeshIsolated ? Isolator->PartialToFullMeshVertexIndex(VertexID) : VertexID;
 
 
 		// update with new weight
@@ -1250,9 +1263,9 @@ void UWeightToolTransferManager::ApplyTranferredWeightsAsTransaction(
 	ShowEditorMessage(ELogVerbosity::Log, NotificationText);
 }
 
-FName USkinWeightsPaintToolProperties::GetActiveSkinWeightProfile() const
+FName USkinWeightsPaintToolProperties::GetDesiredSkinWeightProfileForTool() const
 {
-	return bShowNewProfileName ? NewSkinWeightProfile : ActiveSkinWeightProfile;
+	return bShowNewProfileName ? NewProfilePlaceHolderName() : SkinWeightProfileOption;
 }
 
 FSkinWeightBrushConfig& USkinWeightsPaintToolProperties::GetBrushConfig()
@@ -1652,6 +1665,11 @@ void FSkinToolWeights::InitializeSkinWeights(
 	}
 }
 
+bool FSkinToolWeights::IsInitialized() const
+{
+	return Tool.IsValid();
+}
+
 void FSkinToolWeights::CreateWeightEditForVertex(
 	const int32 BoneToHoldIndex,
 	const int32 VertexID,
@@ -1816,6 +1834,11 @@ void FSkinToolWeights::CreateWeightEditForVertex(
 
 void FSkinToolWeights::ApplyCurrentWeightsToMesh(FDynamicMesh3& Mesh, TFunction<int32(int32)> WeightsIndexToMeshIndex)
 {
+	if (!IsInitialized())
+	{
+		return;
+	}
+	
 	using namespace UE::Geometry;
 	FDynamicMeshVertexSkinWeightsAttribute* VertexWeightAttrs = Mesh.Attributes()->GetSkinWeightsAttribute(Profile);
 	
@@ -2290,14 +2313,19 @@ void USkinWeightsPaintTool::Setup()
 	WeightToolProperties->WeightTool = this;
 	WeightToolProperties->bSpecifyRadius = true;
 	// watch for skin weight layer changes
-	WeightToolProperties->ActiveSkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
-	int32 WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->ActiveSkinWeightProfile, [this](FName) { OnActiveSkinWeightProfileChanged(); });
+	WeightToolProperties->SkinWeightProfileOption = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
+	int32 WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->SkinWeightProfileOption, [this](FName) { OnActiveSkinWeightProfileChanged(); });
 	WeightToolProperties->SilentUpdateWatcherAtIndex(WatcherIndex);
+	
+	WeightToolProperties->NewSkinWeightProfile = GetValidNewProfileName(WeightToolProperties->NewSkinWeightProfile);
 	WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->NewSkinWeightProfile, [this](FName) { OnNewSkinWeightProfileChanged(); });
 	WeightToolProperties->SilentUpdateWatcherAtIndex(WatcherIndex);
+	
 	WeightToolProperties->SourceSkeletalMesh = nullptr;
     WeightToolProperties->SourcePreviewOffset = FTransform::Identity;
-		
+	
+	ActiveSkinWeightProfileName = WeightToolProperties->GetDesiredSkinWeightProfileForTool();
+	
 	// listen to linear color ramp changes
 	WeightToolProperties->LinearColorRamp.OnColorCurveChangedDelegate.AddUObject(this, &USkinWeightsPaintTool::OnLinearColorRampChanged);
 
@@ -2334,8 +2362,20 @@ void USkinWeightsPaintTool::Setup()
 	SkeletonReader->SetReferenceSkeleton(RefSkeleton);
 	SkeletonReader->SetReadOnly(true);
 	
-	// run all initialization for mesh/weights
-	UpdateCurrentlyEditedMesh(EditedMesh);
+	// run all initialization for mesh/weights.
+	
+	// seed the isolator and initialize on the submesh if default isolation is provided
+	const TArray<int32>& DefaultIsolationTriangles = GetDefaultIsolationTriangles();
+	if (!DefaultIsolationTriangles.IsEmpty())
+	{
+		// Then isolate to external boundary
+		SelectionIsolator->SetTrianglesToIsolate(DefaultIsolationTriangles);
+		SelectionIsolator->UpdateIsolatedSelection();
+	}
+	else
+	{
+		UpdateCurrentlyEditedMesh(EditedMesh);
+	}
 
 	// bind the skeletal mesh editor context
 	if (EditorContext.IsValid())
@@ -2359,27 +2399,6 @@ void USkinWeightsPaintTool::Setup()
 	GetToolManager()->DisplayMessage(
 		LOCTEXT("OnStartSkinWeightsPaint", "Paint per-bone skin weights. [ and ] change brush size, Ctrl to Erase/Subtract, Shift to Smooth"),
 		EToolMessageLevel::UserNotification);
-}
-
-void USkinWeightsPaintTool::Shutdown(EToolShutdownType ShutdownType) 
-{
-	if (ensure(WeightToolProperties))
-	{
-		WeightToolProperties->LinearColorRamp.OnColorCurveChangedDelegate.RemoveAll(this);
-	}
-
-	SkeletonTreeNotifierBindScope.Reset();
-	
-	if (ShutdownType == EToolShutdownType::Accept)
-	{
-		// to force to refresh the tree
-		if (NeedsNotification())
-		{
-			GetNotifier()->Notify({}, ESkeletalMeshNotifyType::BonesAdded);
-		}
-	}
-	
-	Super::Shutdown(ShutdownType);
 }
 
 void USkinWeightsPaintTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
@@ -2414,6 +2433,11 @@ void USkinWeightsPaintTool::Render(IToolsContextRenderAPI* RenderAPI)
 	default:
 		return;
 	}
+}
+
+FName USkinWeightsPaintTool::GetActiveSkinWeightProfileName() const
+{
+	return ActiveSkinWeightProfileName;
 }
 
 namespace SkinWeightsPaintTool::Private
@@ -2657,6 +2681,9 @@ void USkinWeightsPaintTool::OnLinearColorRampChanged(TArray<FRichCurve*> Changed
 
 void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDynamicMesh)
 {
+	// Should always have a valid profile before initialization
+	check(IsProfileValid(GetActiveSkinWeightProfileName()))
+	
 	// update the preview mesh in the viewport
 	PreviewMesh->ReplaceMesh(InDynamicMesh);
 	PreviewMesh->EditMesh([](FDynamicMesh3& Mesh)
@@ -2678,12 +2705,7 @@ void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDyn
 
 	// update weights
 	Weights = FSkinToolWeights();
-	if (!IsProfileValid(WeightToolProperties->GetActiveSkinWeightProfile()))
-	{
-		WeightToolProperties->ActiveSkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
-		WeightToolProperties->bShowNewProfileName = false;
-	}
-	Weights.Profile = WeightToolProperties->GetActiveSkinWeightProfile();
+	Weights.Profile = GetActiveSkinWeightProfileName();
 	Weights.InitializeSkinWeights(this, InDynamicMesh);
 	bVertexColorsNeedUpdated = true;
 	
@@ -3452,32 +3474,41 @@ void USkinWeightsPaintTool::SetFocusInViewport() const
 
 void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 {
-	SkeletonTreeNotifierBindScope.Reset();
-	// shutdown must be performed on full mesh, so end isolated selection
-	if (SelectionIsolator)
-	{
-		SelectionIsolator->RestoreFullMesh();
-	}
-	
-	// save tool properties
-	WeightToolProperties->SaveProperties(this);
-	RemoveToolPropertySource(WeightToolProperties);
-
-	// shutdown polygon selection mechanic
-	if (MeshSelector)
-	{
-		MeshSelector->Shutdown();
-	}
-
-	// apply changes to asset
+	// apply changes to tool target
 	if (ShutdownType == EToolShutdownType::Accept)
 	{
-		// profile to edit
-		const FName ActiveProfile = WeightToolProperties->GetActiveSkinWeightProfile();
-	
-		// apply the currently edited weights to the mesh description
-		Weights.ApplyCurrentWeightsToMesh(EditedMesh);
+		SelectionIsolator->ApplyWeightsToFullMesh();
 
+		bool bAskToSaveNewProfile = false;
+		if (IsProfileValid(NewProfilePlaceHolderName()))
+		{
+			// Rename the new profile to user-supplied name, if a new profile was created 
+			RenameSkinWeightsAttribute(EditedMesh, NewProfilePlaceHolderName(), WeightToolProperties->NewSkinWeightProfile);
+			if (ActiveSkinWeightProfileName == NewProfilePlaceHolderName())
+			{
+				ActiveSkinWeightProfileName = WeightToolProperties->NewSkinWeightProfile;	
+			}
+			else
+			{
+				// User is not editing the new profile when clicking accept, there is a chance that the profile was created unintentionally
+				bAskToSaveNewProfile = true;
+			}
+		}
+		
+		if (bAskToSaveNewProfile)
+		{
+			EAppReturnType::Type Reply = FMessageDialog::Open(EAppMsgType::YesNo,
+					FText::Format(
+						LOCTEXT("Prompt_SkinWeightsPaintTool_SaveNewSkinWeightProfile",
+							"Save new Skin Weight Profile \"{0}\"? \nSelect No to discard it."),
+						FText::FromName(WeightToolProperties->NewSkinWeightProfile)));
+
+			if (Reply == EAppReturnType::No)
+			{
+				EditedMesh.Attributes()->RemoveSkinWeightsAttribute(WeightToolProperties->NewSkinWeightProfile);
+			}
+		}
+		
 		// this block bakes the modified DynamicMeshComponent back into the StaticMeshComponent inside an undo transaction
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("SkinWeightsPaintTool", "Paint Skin Weights"));
 		
@@ -3489,7 +3520,24 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 		// Refresh the skeleton tree
 		GetNotifier()->Notify({}, ESkeletalMeshNotifyType::HierarchyChanged);
 	}
+	
+	SkeletonTreeNotifierBindScope.Reset();
+	
+	if (ensure(WeightToolProperties))
+	{
+		WeightToolProperties->LinearColorRamp.OnColorCurveChangedDelegate.RemoveAll(this);
+	}
 
+	// save tool properties
+	WeightToolProperties->SaveProperties(this);
+	RemoveToolPropertySource(WeightToolProperties);
+
+	// shutdown polygon selection mechanic
+	if (MeshSelector)
+	{
+		MeshSelector->Shutdown();
+	}
+	
 	// restore viewport show flags and preview settings
 	FPreviewProfileController PreviewProfileController;
 	PreviewProfileController.SetActiveProfile(PreviewProfileToRestore);
@@ -3528,6 +3576,16 @@ USkinWeightsPaintToolProperties* USkinWeightsPaintTool::GetWeightToolProperties(
 	return WeightToolProperties;
 }
 
+const TArray<int32>& USkinWeightsPaintTool::GetDefaultIsolationTriangles() const
+{
+	static const TArray<int32> Empty;
+	USkeletalMeshEditorContextObjectBase* Context = GetToolManager()->GetContextObjectStore()->FindContext<USkeletalMeshEditorContextObjectBase>();
+	if (Context)
+	{
+		return Context->GetIsolatedTriangles();
+	}
+	return Empty;
+}
 
 const TSet<int32>& USkinWeightsPaintTool::GetFinalLockedBoneIndices()
 {
@@ -3552,7 +3610,7 @@ bool USkinWeightsPaintTool::IsBypassingAllLocks() const
 
 void USkinWeightsPaintTool::BeginChange()
 {
-	const FName SkinProfile = WeightToolProperties->GetActiveSkinWeightProfile();
+	const FName SkinProfile = GetActiveSkinWeightProfileName();
 	ActiveChange = MakeUnique<FMeshSkinWeightsChange>(SkinProfile);
 }
 
@@ -3596,9 +3654,20 @@ void USkinWeightsPaintTool::ExternalUpdateSkinWeightLayer(const FName InSkinWeig
 		None
 	} State = ESkinWeightChangeState::None;
 	
-	if (InSkinWeightProfile != WeightToolProperties->GetActiveSkinWeightProfile())
+	// Trigger skin weight profile switch to show the correct profile during undo/redo
+	if (InSkinWeightProfile != GetActiveSkinWeightProfileName())
 	{
-		WeightToolProperties->ActiveSkinWeightProfile = InSkinWeightProfile;
+		if (InSkinWeightProfile == NewProfilePlaceHolderName())
+		{
+			WeightToolProperties->SkinWeightProfileOption = CreateNewName();
+			WeightToolProperties->bShowNewProfileName = true;
+		}
+		else
+		{
+			WeightToolProperties->SkinWeightProfileOption = InSkinWeightProfile;
+			WeightToolProperties->bShowNewProfileName = false;
+		}
+		
 		State = ESkinWeightChangeState::SkinProfile;
 	}
 
@@ -4809,58 +4878,93 @@ bool USkinWeightsPaintTool::ShouldProceedWithAllBonesUnlocked()
 
 void USkinWeightsPaintTool::OnActiveSkinWeightProfileChanged()
 {
+	FScopedSuspendIsolation RetainIsolationScope(this);
 
-	WeightToolProperties->bShowNewProfileName = WeightToolProperties->ActiveSkinWeightProfile == CreateNewName();
+	WeightToolProperties->bShowNewProfileName = WeightToolProperties->SkinWeightProfileOption == CreateNewName();
 
-	if (SelectionIsolator->IsSelectionIsolated())
-	{
-		SelectionIsolator->RestoreFullMesh();
-	}
+	FName DesiredSkinWeightProfileName = WeightToolProperties->GetDesiredSkinWeightProfileForTool();
 
-	if (WeightToolProperties->bShowNewProfileName)
-	{
-		if (!IsProfileValid(WeightToolProperties->NewSkinWeightProfile))
-		{
-			GetOrCreateSkinWeightsAttribute(EditedMesh, WeightToolProperties->NewSkinWeightProfile);
-		} 
-	}
+	GetOrCreateSkinWeightsAttribute(EditedMesh, DesiredSkinWeightProfileName);
 	
-	if (!IsProfileValid(WeightToolProperties->GetActiveSkinWeightProfile()))
-	{
-		WeightToolProperties->ActiveSkinWeightProfile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
-		WeightToolProperties->bShowNewProfileName = false;
-	}
+	check(IsProfileValid(DesiredSkinWeightProfileName));
 	
-	if (WeightToolProperties->GetActiveSkinWeightProfile() == Weights.Profile)
+	if ( DesiredSkinWeightProfileName == ActiveSkinWeightProfileName)
 	{
 		return;
 	}
 
-	// apply previous changes
-	Weights.ApplyCurrentWeightsToMesh(EditedMesh);
+	ActiveSkinWeightProfileName = DesiredSkinWeightProfileName;
 
-	// re-init Weights with new skin profile
+	// Re-init Weights with new skin profile
 	Weights = FSkinToolWeights();
-	Weights.Profile = WeightToolProperties->GetActiveSkinWeightProfile();
+	Weights.Profile = ActiveSkinWeightProfileName;
 	Weights.InitializeSkinWeights(this, EditedMesh);
-	bVertexColorsNeedUpdated = true;
+	bVertexColorsNeedUpdated = true;	
 }
 
 void USkinWeightsPaintTool::OnNewSkinWeightProfileChanged()
 {
-	if (WeightToolProperties->bShowNewProfileName && WeightToolProperties->NewSkinWeightProfile != Weights.Profile)
+	// We use NewProfilePlaceHolderName() to address the new profile while the tool is running
+	// and only apply user-supplied new profile name to the mesh during shutdown. 
+	// It is done this way because profile rename does not support yet support undo, while weight edits
+	// can undo across profiles. This is not the most intuitive and could be refactored in the future.
+	
+	// Given this design, here we only need to make sure the new profile name is unique w.r.t 
+	// existing profiles + our new profile placeholder name
+	
+	// Note: it is a bit silly that this might be called twice since we are changing the property
+	// being watched.
+	
+	if (ensure(WeightToolProperties->bShowNewProfileName))
 	{
-		const bool bRenamed = RenameSkinWeightsAttribute(EditedMesh, Weights.Profile, WeightToolProperties->NewSkinWeightProfile);
-		if (ensure(bRenamed))
-		{
-			Weights.Profile = WeightToolProperties->NewSkinWeightProfile;
-		}
+		WeightToolProperties->NewSkinWeightProfile = GetValidNewProfileName(WeightToolProperties->NewSkinWeightProfile);
 	}
 }
 
 bool USkinWeightsPaintTool::IsProfileValid(const FName InProfileName)
 {
 	return EditedMesh.Attributes()->HasSkinWeightsAttribute(InProfileName);
+}
+
+USkinWeightsPaintTool::FScopedSuspendIsolation::FScopedSuspendIsolation(USkinWeightsPaintTool* InTool)
+	: Tool(InTool)
+{
+	// Restore to full mesh to add the new profile and reisolate later to default isolation state
+	if (!Tool->GetSelectionIsolator()->IsMeshIsolated())
+	{
+		// apply previous changes
+		Tool->GetWeights().ApplyCurrentWeightsToMesh(Tool->GetMesh());
+	}
+	else
+	{
+		SavedIsolatedTriangles = Tool->GetSelectionIsolator()->GetIsolatedTriangles();
+		// Restore also applies weights
+		Tool->GetSelectionIsolator()->RestoreFullMesh();
+	}
+}
+
+USkinWeightsPaintTool::FScopedSuspendIsolation::~FScopedSuspendIsolation()
+{
+	if (!SavedIsolatedTriangles.IsEmpty())
+	{
+		// re-isolate to default isolation if present
+		Tool->GetSelectionIsolator()->SetTrianglesToIsolate(SavedIsolatedTriangles);
+		Tool->GetSelectionIsolator()->UpdateIsolatedSelection();
+	}
+}
+
+FName USkinWeightsPaintTool::GetValidNewProfileName(const FName& InProposedName) const
+{
+	FName ValidName = InProposedName;
+	TArray<FName> Profiles;
+	EditedMesh.Attributes()->GetSkinWeightsAttributes().GenerateKeyArray(Profiles);
+		
+	while (Profiles.Contains(ValidName))
+	{
+		ValidName.SetNumber(ValidName.GetNumber() + 1);
+	}	
+	
+	return ValidName;
 }
 
 void USkinWeightsPaintTool::ToggleEditingMode()
@@ -4937,7 +5041,14 @@ void UWeightToolSelectionIsolator::UpdateIsolatedSelection()
 	}
 }
 
-bool UWeightToolSelectionIsolator::IsSelectionIsolated() const
+bool UWeightToolSelectionIsolator::CanIsolate() const
+{
+	// Currently only support isolation when the mesh in default isolation state (either full mesh, or isolated to a set externally provided via context)
+	// It also means it is possible for the isolator to start an isolation while already in a isolated state if the default is not full mesh
+	return CurrentlyIsolatedTriangles.Num() == WeightTool->GetDefaultIsolationTriangles().Num();
+}
+
+bool UWeightToolSelectionIsolator::IsMeshIsolated() const
 {
 	return PartialSubMesh.GetBaseMesh() != nullptr;
 }
@@ -4949,6 +5060,15 @@ void UWeightToolSelectionIsolator::IsolateSelectionAsTransaction()
 	TUniquePtr<FIsolateSelectionChange> ActiveChange = MakeUnique<FIsolateSelectionChange>();
 	ActiveChange->IsolatedTrianglesBefore = GetIsolatedTriangles();
 	WeightTool->GetMainMeshSelector()->GetSelectedTriangles(ActiveChange->IsolatedTrianglesAfter);
+	
+	// Selected triangles are in preview mesh space. If currently isolated, remap to EditedMesh (full mesh) space.
+	if (IsMeshIsolated())
+	{
+		for (int32& TriID : ActiveChange->IsolatedTrianglesAfter)
+		{
+			TriID = PartialSubMesh.MapTriangleToBaseMesh(TriID);
+		}
+	}
 
 	UpdateIsolatedSelection();
 	SetTrianglesToIsolate(ActiveChange->IsolatedTrianglesAfter);
@@ -4965,7 +5085,8 @@ void UWeightToolSelectionIsolator::UnIsolateSelectionAsTransaction()
 
 	TUniquePtr<FIsolateSelectionChange> ActiveChange = MakeUnique<FIsolateSelectionChange>();
 	ActiveChange->IsolatedTrianglesBefore = GetIsolatedTriangles();
-	ActiveChange->IsolatedTrianglesAfter = {};
+	// Restore to default isolation, which is either a valid set or empty(full mesh)
+	ActiveChange->IsolatedTrianglesAfter = WeightTool->GetDefaultIsolationTriangles();
 
 	UpdateIsolatedSelection();
 	SetTrianglesToIsolate(ActiveChange->IsolatedTrianglesAfter);
@@ -4995,7 +5116,7 @@ void UWeightToolSelectionIsolator::RestoreFullMesh()
 {
 	using namespace UE::MeshModelingToolsEditorOnly::SelectionUtils;
 
-	if (!IsSelectionIsolated())
+	if (!IsMeshIsolated())
 	{
 		// nothing hidden
 		return;
@@ -5004,17 +5125,10 @@ void UWeightToolSelectionIsolator::RestoreFullMesh()
 	FDynamicMesh3& FullMesh = WeightTool->GetMesh();
 
 	// apply partial mesh weights to full mesh
-	{
-		auto PartialIndexToFullIndex = [this](int32 PartialIndex)
-			{
-				return PartialSubMesh.MapVertexToBaseMesh(PartialIndex);
-			};
-	
-		WeightTool->GetWeights().ApplyCurrentWeightsToMesh(FullMesh, PartialIndexToFullIndex);
-	}
+	ApplyWeightsToFullMesh();
 
 	// retain selection (a convenience for the user that allows for easily adjusting the isolation by going back/forth as needed)
-	const FWeightToolScopedRetainSelection RetainSeletionScope(*WeightTool, PartialSubMesh, EWeightToolScopedRetainSelectionDirection::RestoreInFullMesh);
+	const FWeightToolScopedRetainSelection RetainSelectionScope(*this);
  
 	// reinitialize with full mesh
 	// this resizes Weights to the full mesh size
@@ -5024,9 +5138,26 @@ void UWeightToolSelectionIsolator::RestoreFullMesh()
 	CurrentlyIsolatedTriangles.Reset();
 }
 
+void UWeightToolSelectionIsolator::ApplyWeightsToFullMesh() const
+{
+	// get the weights
+	FSkinToolWeights& Weights = WeightTool->GetWeights();
+	FDynamicMesh3& FullMesh = WeightTool->GetMesh();
+	
+	if (IsMeshIsolated())
+	{
+		auto PartialToFull = [this](int32 Idx) { return PartialSubMesh.MapVertexToBaseMesh(Idx); };
+		Weights.ApplyCurrentWeightsToMesh(FullMesh, PartialToFull);
+	}
+	else
+	{
+		Weights.ApplyCurrentWeightsToMesh(FullMesh);
+	}
+}
+
 int32 UWeightToolSelectionIsolator::PartialToFullMeshVertexIndex(int32 PartialMeshVertexIndex) const
 {
-	if (!IsSelectionIsolated())
+	if (!IsMeshIsolated())
 	{
 		return PartialMeshVertexIndex;
 	}
@@ -5036,7 +5167,7 @@ int32 UWeightToolSelectionIsolator::PartialToFullMeshVertexIndex(int32 PartialMe
 
 int32 UWeightToolSelectionIsolator::FullToPartialMeshVertexIndex(int32 FullMeshVertexIndex) const
 {
-	if (!IsSelectionIsolated())
+	if (!IsMeshIsolated())
 	{
 		return FullMeshVertexIndex;
 	}
@@ -5047,7 +5178,7 @@ int32 UWeightToolSelectionIsolator::FullToPartialMeshVertexIndex(int32 FullMeshV
 const FDynamicMesh3& UWeightToolSelectionIsolator::GetPartialMesh() const
 {
 	static const FDynamicMesh3 Dummy;
-	return IsSelectionIsolated() ? PartialSubMesh.GetSubmesh() : Dummy;
+	return IsMeshIsolated() ? PartialSubMesh.GetSubmesh() : Dummy;
 }
 
 void UWeightToolSelectionIsolator::CreatePartialMesh()
@@ -5065,21 +5196,14 @@ void UWeightToolSelectionIsolator::CreatePartialMesh()
 		return;
 	}
 
-	// get the weights
-	FSkinToolWeights& Weights = WeightTool->GetWeights();
+	ApplyWeightsToFullMesh();
+	
+	// retain selection — captures in full mesh space, restores in new submesh space
+	const FWeightToolScopedRetainSelection RetainSelectionScope(*this);
 
 	FDynamicMesh3& FullMesh = WeightTool->GetMesh();
-	// apply the current weights to the full mesh 
-	Weights.ApplyCurrentWeightsToMesh(FullMesh);
-	
-	// put into ref pose, BEFORE copying the mesh, so that submesh deformer initializes with vertices in ref pose
-	Weights.Deformer.SetToRefPose(WeightTool);
-
-	// create a partial sub-mesh from a subset of triangles on the dynamic mesh
+	// create a partial sub-mesh from a subset of triangles on the current mesh
 	PartialSubMesh = UE::Geometry::FDynamicSubmesh3(&FullMesh, CurrentlyIsolatedTriangles);
-
-	// retain selection (a convenience for the user that allows for easily adjusting the isolation by going back/forth as needed)
-	const FWeightToolScopedRetainSelection RetainSeletionScope(*WeightTool, PartialSubMesh, EWeightToolScopedRetainSelectionDirection::RestoreInPartialMesh);
 
 	// reinitialize all mesh data structures
 	WeightTool->UpdateCurrentlyEditedMesh(PartialSubMesh.GetSubmesh());

@@ -422,7 +422,53 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 		ModeManagerInteractiveToolsContext->PostBuildViewportInteractions().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::PostBuildViewportInteractions);
 	}
 
+
+	// Pre Editing Cache Tick watchers, can write to Editing Cache
+	GeometrySelectionStateWatcher.Initialize(
+		[this]()
+			{
+				return IsGeometrySelectionActive();
+			},
+		[this](bool InActive)
+			{
+				if (GetCurrentEditingCache())
+				{
+					GetCurrentEditingCache()->ToggleForceEnableDynamicMesh(InActive);
+				}
+				DesiredSkeletonState.bManipulation = !InActive;
+				ToggleGeometrySelectionViewportInteractions(InActive);
+			},
+		IsGeometrySelectionActive());
 	
+	SkeletonStateUpdater.Initialize(
+		[this]()
+			{
+				return GetSkeletonStateFactors();
+			},
+		[this](FSkeletonStateFactors InFactors)
+			{
+				if (GetCurrentEditingCache())
+				{
+					const bool bManipulation = !InFactors.bIsGeometrySelectionActive && InFactors.DesiredSkeletonState.bManipulation;
+					GetCurrentEditingCache()->ToggleBoneManipulation(bManipulation);
+
+					ESkeletonDrawMode SkeletonDrawMode = ESkeletonDrawMode::Hidden; 
+					if (InFactors.DesiredSkeletonState.bVisible)
+					{
+						SkeletonDrawMode = ESkeletonDrawMode::Default;
+						
+						if (InFactors.bIsGeometrySelectionActive)
+						{
+							SkeletonDrawMode = ESkeletonDrawMode::GreyedOut;
+						}
+					}
+					GetCurrentEditingCache()->SetSkeletonDrawMode(SkeletonDrawMode);
+					
+				}
+			},
+		GetSkeletonStateFactors());
+	
+	// Post Editing Cache Tick watchers, only read from the Editing Cache
 	CacheChangeCountWatcher.Initialize(
 		[this]()
 			{
@@ -438,6 +484,25 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 				SelectionTransformTweaker->UpdateSelectionFrameTransform();
 			},
 		0);
+	
+	CacheSkeletonChangeCountWatcher.Initialize(
+	[this]()
+		{
+			if (GetCurrentEditingCache())
+			{
+				return GetCurrentEditingCache()->GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount();
+			}
+			return 0;
+		},
+	[this](int32 SkeletonChangeCount)
+		{
+			if (GetCurrentEditingCache())
+			{
+				SkeletonReader->ExternalUpdate(GetCurrentEditingCache()->GetEditingMeshComponent()->GetRefSkeleton());
+				TypedToolkit.Pin()->RefreshDynamicMeshSkeletonTreeIfNeeded();
+			}
+		},
+	0);
 	
 	SkeletonTreeHostStateUpdater.Initialize(
 		[this]()
@@ -487,68 +552,6 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 			},
 		FSkeletonTreeHostStateFactors());
 	
-	CacheSkeletonChangeCountWatcher.Initialize(
-		[this]()
-			{
-				if (GetCurrentEditingCache())
-				{
-					return GetCurrentEditingCache()->GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount();
-				}
-				return 0;
-			},
-		[this](int32 ChangeCount)
-			{
-				if (GetCurrentEditingCache())
-				{
-					SkeletonReader->ExternalUpdate(GetCurrentEditingCache()->GetEditingMeshComponent()->GetRefSkeleton());
-					GetModeBinding()->GetNotifier()->Notify({}, ESkeletalMeshNotifyType::HierarchyChanged);
-				}
-			},
-		0);
-
-	GeometrySelectionStateWatcher.Initialize(
-		[this]()
-			{
-				return IsGeometrySelectionActive();
-			},
-		[this](bool InActive)
-			{
-				if (GetCurrentEditingCache())
-				{
-					GetCurrentEditingCache()->ToggleForceEnableDynamicMesh(InActive);
-				}
-				DesiredSkeletonState.bManipulation = !InActive;
-				ToggleGeometrySelectionViewportInteractions(InActive);
-			},
-		IsGeometrySelectionActive());
-	
-	SkeletonStateUpdater.Initialize(
-		[this]()
-			{
-				return GetSkeletonStateFactors();
-			},
-		[this](FSkeletonStateFactors InFactors)
-			{
-				if (GetCurrentEditingCache())
-				{
-					const bool bManipulation = !InFactors.bIsGeometrySelectionActive && InFactors.DesiredSkeletonState.bManipulation;
-					GetCurrentEditingCache()->ToggleBoneManipulation(bManipulation);
-
-					ESkeletonDrawMode SkeletonDrawMode = ESkeletonDrawMode::Hidden; 
-					if (InFactors.DesiredSkeletonState.bVisible)
-					{
-						SkeletonDrawMode = ESkeletonDrawMode::Default;
-						
-						if (InFactors.bIsGeometrySelectionActive)
-						{
-							SkeletonDrawMode = ESkeletonDrawMode::GreyedOut;
-						}
-					}
-					GetCurrentEditingCache()->SetSkeletonDrawMode(SkeletonDrawMode);
-					
-				}
-			},
-		GetSkeletonStateFactors());
 }
 
 UDebugSkelMeshComponent* USkeletalMeshModelingToolsEditorMode::GetSkelMeshComponent() const
@@ -1344,8 +1347,8 @@ void USkeletalMeshModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportC
 	}
 
 	CacheChangeCountWatcher.CheckAndUpdate();
-	SkeletonTreeHostStateUpdater.CheckAndUpdate();
 	CacheSkeletonChangeCountWatcher.CheckAndUpdate();
+	SkeletonTreeHostStateUpdater.CheckAndUpdate();
 }
 
 bool USkeletalMeshModelingToolsEditorMode::HandleClick(FEditorViewportClient* InViewportClient, HHitProxy *HitProxy, const FViewportClick &Click)
@@ -1569,6 +1572,8 @@ void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToo
 	if (bApplyChangesToAssetOnToolEnd)
 	{
 		bApplyChangesToAssetOnToolEnd = false;
+		// Unfortunately this is currently a separate transaction because tools construct their own shutdown transaction
+		// in different ways and there isn't a reliable place to inject this transaction into those transactions.
 		FScopedTransaction Transaction(LOCTEXT("ApplyChangesToAssetOnToolEnd","Apply Changes To Skeletal Mesh"));
 		ApplyChanges();
 	}
@@ -1892,6 +1897,8 @@ void USkeletalMeshModelingToolsEditorMode::SetEditorBinding(const TWeakPtr<ISkel
 	SkeletonReader->SetReferenceSkeleton(SkeletalMesh->GetRefSkeleton());
 	SkeletonReader->SetReadOnly(true);
 	
+	SelectedBones = EditorBinding.Pin()->GetSelectedBones();
+	
 	if (USkeletalMeshEditorContextObject* ContextObject = UE::SkeletalMeshEditorUtils::GetEditorContextObject(GetInteractiveToolsContext()))
 	{
 		ContextObject->Init(this);
@@ -1944,6 +1951,11 @@ void USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshChanged()
 	if (EditingMeshComponent->IsExpectingAssetChange())
 	{
 		EditingMeshComponent->ClearExpectAssetChange();
+		
+		// Refresh Skeletal Mesh Skeleton Tree
+		CurrentEditingCache->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+		CurrentEditingCache->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
+		
 		return;
 	}
 
@@ -2037,7 +2049,6 @@ void USkeletalMeshModelingToolsEditorMode::RecreateEditingCache(EMeshLODIdentifi
 		});
 	CurrentEditingCache->Spawn(PreviewWorld, GetSkelMeshComponent(), InLOD, Delegates, GetToolManager()->GetContextTransactionsAPI());
 
-	using namespace UE::SkeletalMeshEditorUtils;
 	EditingCacheNotifierBindScope.Reset(new FSkeletalMeshNotifierBindScope(GetModeBinding()->GetNotifier(), CurrentEditingCache->GetNotifier()));
 
 	CurrentEditingCache->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);

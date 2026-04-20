@@ -51,6 +51,7 @@ public:
 	bool BindToolSkeletonTree(ISkeletalMeshEditingInterface* InTool);
 	void UnbindToolSkeletonTree();
 	
+	void RefreshDynamicMeshSkeletonTreeIfNeeded();
 	void RefreshMorphTargetManager();
 private:
 	void SetupCommands();
@@ -120,4 +121,13 @@ private:
 
 	FUIAction DefaultResetBoneTransformsAction;
 	FUIAction DefaultResetAllBoneTransformsAction;
+	
+	enum ESkeletonTabState
+	{
+		DisplayDefaultSkeletalMeshSkeletonTree,
+		DisplayDynamicMeshSkeletonTree,
+		DisplayToolSkeletonTree,
+	};
+	
+	ESkeletonTabState SkeletonTreeTabState = ESkeletonTabState::DisplayDefaultSkeletalMeshSkeletonTree;
 };
