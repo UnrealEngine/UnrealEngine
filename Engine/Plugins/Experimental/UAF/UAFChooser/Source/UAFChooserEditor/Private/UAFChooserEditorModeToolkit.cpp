@@ -38,6 +38,11 @@ FText FUAFChooserEditorModeToolkit::GetBaseToolkitName() const
 	return LOCTEXT("ToolkitName", "UAF Chooser Mode");
 }
 
+void FUAFChooserEditorModeToolkit::RequestModeUITabs()
+{
+	// No-op, prevent base class tab
+}
+
 
 void FUAFChooserEditorModeToolkit::ShutdownUI()
 {
