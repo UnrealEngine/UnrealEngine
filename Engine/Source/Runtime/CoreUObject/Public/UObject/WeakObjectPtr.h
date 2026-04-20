@@ -325,48 +325,49 @@ public:
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
 	/**
 	* Returns remote Id of the object this pointer is referencing
 	*/
-	UE_FORCEINLINE_HINT FRemoteObjectId GetRemoteId() const
+	UE_REWRITE FRemoteObjectId GetRemoteId() const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		return ObjectRemoteId;
+#else
+		return FRemoteObjectId();
+#endif
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	/**
 	* Returns true if this weak pointer resolves to the specified object
 	*/
 	COREUOBJECT_API bool HasSameObject(const UObject* Other) const;
+#endif
 
 	/**
 	* Returns true if the object this weak pointer represents is owned by another server
 	*/
-	UE_FORCEINLINE_HINT EResidence GetResidence() const
+	UE_REWRITE EResidence GetResidence() const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		return UE::RemoteObject::Handle::GetResidence(ObjectRemoteId);
+#else
+		return EResidence::Local;
+#endif
 	}
 
 	/**
 	* Returns true if the object this weak pointer represents is owned by another server
 	*/
 	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
-	UE_FORCEINLINE_HINT bool IsRemote() const
+	UE_REWRITE bool IsRemote() const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		return GetResidence() == EResidence::Remote;
-	}
 #else
-	UE_FORCEINLINE_HINT EResidence GetResidence() const
-	{
-		return EResidence::Local;
-	}
-
-	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
-	UE_FORCEINLINE_HINT bool IsRemote() const
-	{
 		return false;
+#endif
 	}
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	/** Hash function. */
 	inline uint32 GetTypeHash() const

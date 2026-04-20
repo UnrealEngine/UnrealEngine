@@ -294,12 +294,12 @@ public:
 	{
 		return WeakPtr.HasSameObject(Other);
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	FORCEINLINE auto GetRemoteId() const
 	{
 		return WeakPtr.GetRemoteId();
 	}
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	UE_DEPRECATED(5.8, "Use GetResidence() instead.")
 	[[nodiscard]] FORCEINLINE bool IsRemote() const

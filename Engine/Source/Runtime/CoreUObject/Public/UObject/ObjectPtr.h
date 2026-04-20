@@ -825,12 +825,10 @@ public:
 		return *this;
 	}
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
 	[[nodiscard]] FORCEINLINE FRemoteObjectId GetRemoteId() const
 	{
 		return ObjectPtr.GetRemoteId();
 	}
-#endif
 
 	friend ObjectPtr_Private::Friend;
 	friend struct FObjectPtr;
