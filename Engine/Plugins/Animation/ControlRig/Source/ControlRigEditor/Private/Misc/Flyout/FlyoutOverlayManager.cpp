@@ -124,7 +124,9 @@ void FFlyoutOverlayManager::ShowWidget()
 			{
 				// Don't show the widget while in PIE because it prevents interaction with UMG widgets.
 				const bool bIsPlaying = GEditor && (GEditor->bIsSimulatingInEditor || GEditor->PlayWorld);
-				return !bIsPlaying && bShouldShowWidget ? EVisibility::Visible : EVisibility::Collapsed;
+				// Use SelfHitTestInvisible (not Visible) so the overlay itself doesn't block mouse events in empty
+				// areas of the viewport — only the SDraggableBox child (the actual content) is hit-testable.
+				return !bIsPlaying && bShouldShowWidget ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 			})
 			.Content()
 			[
@@ -193,6 +195,9 @@ TSharedPtr<FFlyoutTemporaryPositionOverride> FFlyoutOverlayManager::TryTemporari
 		return nullptr;
 	}
 
+	// If the widget was hidden, its geometry may be stale from a previous viewport (the widget moved via OnActiveViewportChanged while collapsed
+	// and never repainted in the new viewport). We must defer so that ShowWidget() triggers a repaint and the geometry is updated.
+	const bool bWasAlreadyVisible = IsShowingWidget();
 	ShowWidget();
 	if (!ensure(DragWidget))
 	{
@@ -201,7 +206,7 @@ TSharedPtr<FFlyoutTemporaryPositionOverride> FFlyoutOverlayManager::TryTemporari
 
 	// The widget's size is required in order to center it around the mouse cursor. For that the widget needs to paint at least once.
 	const FVector2f LocalSize = DragWidget->GetTickSpaceGeometry().GetLocalSize();
-	const bool bWasEverTicked = !LocalSize.IsNearlyZero();
+	const bool bWasEverTicked = !LocalSize.IsNearlyZero() && bWasAlreadyVisible;
 	if (!bWasEverTicked)
 	{
 		const TSharedRef<FFlyoutTemporaryPositionOverride> LatentOverride = MakeShared<FFlyoutTemporaryPositionOverride>(
@@ -308,7 +313,10 @@ bool FFlyoutOverlayManager::InternalPositionWidgetAt(const FVector2f& InAbsolute
 	const FSlateLayoutTransform AbsoluteToWidget = DragWidget->GetTickSpaceGeometry().GetAccumulatedLayoutTransform().Inverse();
 
 	// If the cursor is outside of the parent widget (e.g. the viewport), there's no point to continue because
-	const FVector2f LocalNormalizedCursorPosition = AbsoluteToWidget.TransformPoint(InAbsoluteScreenPosition) / LocalSize;
+	// the widget can't be placed there. Use the actual cursor position for this check, not InAbsoluteScreenPosition,
+	// which may already have a centering offset applied that pushes it outside the viewport (e.g. near the left border).
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
+	const FVector2f LocalNormalizedCursorPosition = AbsoluteToWidget.TransformPoint(CursorPos) / LocalSize;
 	const bool bClickedOutsideOfParent = LocalNormalizedCursorPosition.X < 0.f || LocalNormalizedCursorPosition.X > 1.f
 		|| LocalNormalizedCursorPosition.Y < 0.f || LocalNormalizedCursorPosition.Y > 1.f;
 	if (bClickedOutsideOfParent && !bAllowCursorOutsideOfParent)
