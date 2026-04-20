@@ -158,12 +158,25 @@ UFootageCaptureData* IngestFromMetadata(
 		ConverterParams.VideoEncoderConfig = FCaptureManagerEncoderConfig{ EncoderPath, MoveTemp(VideoEncoderCommandPattern) };
 	}
 
+	EMediaOrientation Rotation = EMediaOrientation::Original;
+	if (InParams.Rotation == ECaptureManagerRotation::Auto)
+	{
+		if (!InMetadata.Video.IsEmpty() && InMetadata.Video[0].Orientation.IsSet())
+		{
+			Rotation = UE::CaptureManager::ToUprightRotation(InMetadata.Video[0].Orientation.GetValue());
+		}
+	}
+	else
+	{
+		Rotation = UE::CaptureManager::ToMediaOrientation(InParams.Rotation);
+	}
+
 	FString ImageFormat(Ingest::Private::ToFormatExtension(InParams.ImageFormat));
 	FCaptureConvertVideoOutputParams VideoParams;
 	VideoParams.Format = ImageFormat;
 	VideoParams.ImageFileName = InParams.ImageFilePrefix;
 	VideoParams.OutputPixelFormat = UE::CaptureManager::ToMediaPixelFormat(InParams.PixelFormat);
-	VideoParams.Rotation = UE::CaptureManager::ToMediaOrientation(InParams.Rotation);
+	VideoParams.Rotation = Rotation;
 	ConverterParams.VideoOutputParams = MoveTemp(VideoParams);
 
 	FCaptureConvertAudioOutputParams AudioParams;
@@ -174,7 +187,7 @@ UFootageCaptureData* IngestFromMetadata(
 
 	FCaptureConvertDepthOutputParams DepthParams;
 	DepthParams.ImageFileName = InParams.DepthFilePrefix;
-	DepthParams.Rotation = UE::CaptureManager::ToMediaOrientation(InParams.Rotation);
+	DepthParams.Rotation = Rotation;
 	ConverterParams.DepthOutputParams = MoveTemp(DepthParams);
 
 	FCaptureConvertCalibrationOutputParams CalibrationParams;
