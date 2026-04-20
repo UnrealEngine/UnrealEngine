@@ -232,7 +232,7 @@ bool FPCGDownsampleTextureElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		if (UPCGTextureData* TextureData = Cast<UPCGTextureData>(OutputInfo.OutputData))
 		{
-			bAllInitialized &= TextureData->Initialize(OutputInfo.OutputHandle, /*InTextureIndex=*/0, OutputInfo.Transform, /*bInSkipReadbackToCPU=*/true);
+			bAllInitialized &= TextureData->Initialize(OutputInfo.OutputHandle, /*InTextureIndex=*/0, OutputInfo.Transform);
 		}
 		else if (UPCGTexture2DArrayData* TextureArrayData = Cast<UPCGTexture2DArrayData>(OutputInfo.OutputData))
 		{

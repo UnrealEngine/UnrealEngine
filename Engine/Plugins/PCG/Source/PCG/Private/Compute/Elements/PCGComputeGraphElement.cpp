@@ -101,7 +101,7 @@ FPCGComputeGraphContext::~FPCGComputeGraphContext()
 
 	// Holds UComputeDataProvider objects alive in GC for the duration of the deferred lambda.
 	// Without this, a GC cycle between the destructor (worker thread) and the lambda (game thread)
-	// can collect the providers — making Provider.Get() return a dangling pointer.
+	// can collect the providers, making Provider.Get() return a dangling pointer.
 	struct FProviderGCPinner : public FGCObject
 	{
 		TArray<TObjectPtr<UComputeDataProvider>> Providers;
@@ -861,7 +861,7 @@ void FPCGComputeGraphElement::CollectDebugDataPrepareActions(FPCGComputeGraphCon
 					DataToDebug.DataPendingInit = DuplicateTextureData;
 				}
 
-				return DuplicateTextureData->Initialize(TextureData->GetRefCountedTexture(), TextureData->TextureIndex, TextureData->GetTransform(), /*bInSkipReadbackToCPU=*/false);
+				return DuplicateTextureData->Initialize(TextureData->GetRefCountedTexture(), TextureData->TextureIndex, TextureData->GetTransform());
 			});
 		}
 	};

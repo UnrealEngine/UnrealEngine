@@ -103,8 +103,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
 
-	/** Skip CPU readback during initialization of the render target data. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	// Deprecated section
+	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecatedMessage = "bSkipReadbackToCPU has been removed. CPU readback is now always deferred."))
 	bool bSkipReadbackToCPU = false;
 };
 

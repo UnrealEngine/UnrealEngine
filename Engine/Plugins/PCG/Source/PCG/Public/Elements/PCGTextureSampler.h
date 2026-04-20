@@ -131,10 +131,6 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings|Debug")
 	bool bSynchronousLoad = false;
 
-	/** Skip CPU readback during initialization of the texture data. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-	bool bSkipReadbackToCPU = false;
-
 protected:
 	/** Texture specific parameters */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
@@ -147,6 +143,12 @@ protected:
 #endif
 
 	friend class FPCGTextureSamplerElement;
+
+	// Deprecated section
+public:
+	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecatedMessage = "bSkipReadbackToCPU has been removed. CPU readback is now always deferred."))
+	bool bSkipReadbackToCPU = false;
 };
 
 struct FPCGTextureSamplerContext : public FPCGContext, public IPCGAsyncLoadingContext
