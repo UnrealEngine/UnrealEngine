@@ -425,7 +425,10 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 		{
 			ZeroVulkanStruct(DepthAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO);
 			RenderingInfo.pDepthAttachment = &DepthAttachmentInfo;
-			Texture->GetDepthStencilClearValue(DepthAttachmentInfo.clearValue.depthStencil.depth, DepthAttachmentInfo.clearValue.depthStencil.stencil);
+			if (Texture->HasClearValue())
+			{
+				Texture->GetDepthStencilClearValue(DepthAttachmentInfo.clearValue.depthStencil.depth, DepthAttachmentInfo.clearValue.depthStencil.stencil);
+			}
 
 			// We can't have the final layout be UNDEFINED, but it's possible that we get here from a transient texture
 			// where the stencil was never used yet.  We can set the layout to whatever we want, the next transition will
@@ -456,7 +459,10 @@ void FVulkanCommandListContext::FillDynamicRenderingInfo(const FRHIRenderPassInf
 		{
 			ZeroVulkanStruct(StencilAttachmentInfo, VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO);
 			RenderingInfo.pStencilAttachment = &StencilAttachmentInfo;
-			Texture->GetDepthStencilClearValue(StencilAttachmentInfo.clearValue.depthStencil.depth, StencilAttachmentInfo.clearValue.depthStencil.stencil);
+			if (Texture->HasClearValue())
+			{
+				Texture->GetDepthStencilClearValue(StencilAttachmentInfo.clearValue.depthStencil.depth, StencilAttachmentInfo.clearValue.depthStencil.stencil);
+			}
 
 			if (CurrentStencilLayout != VK_IMAGE_LAYOUT_UNDEFINED)
 			{
