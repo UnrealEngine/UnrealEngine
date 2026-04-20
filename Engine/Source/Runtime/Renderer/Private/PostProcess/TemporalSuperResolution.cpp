@@ -359,6 +359,22 @@ TAutoConsoleVariable<float> CVarTSRThinGeometryCoverageMinKeepLineIntensity(
 	TEXT("The value at which pixels are regarded as intensity lines after Normalization [0,1]. Do not reject on high intensity lines"),
 	ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<float> CVarTSRThinGeometryHighContrastLineFadeRate(
+	TEXT("r.TSR.ThinGeometryDetection.HighContrastLineFadeRate"), 0.1f,
+	TEXT("How quickly reprojected high contrast line markers fade out outside validated thin geometry regions. 0=never, 1=instant (default=0.1)."),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<float> CVarTSRThinGeometryHighContrastLineFadeRateInsideRegion(
+	TEXT("r.TSR.ThinGeometryDetection.HighContrastLineFadeRateInsideRegion"), 0.03f,
+	TEXT("How quickly reprojected high contrast line markers fade out inside validated thin geometry regions. 0=never, 1=instant (default=0.03)."),
+	ECVF_RenderThreadSafe);
+
+TAutoConsoleVariable<float> CVarTSRThinGeometryHighContrastLineWeight(
+	TEXT("r.TSR.ThinGeometryDetection.HighContrastLineWeight"),
+	0.6f,
+	TEXT("Set the detected high contrast line weight to smooth flickering."),
+	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarTSRThinGeometryDetectionWeightRelaxation(
 	TEXT("r.TSR.ThinGeometryDetection.WeightRelaxation"), 1,
 	TEXT("Adaptively trim the history relaxation to avoid ghosting."),
@@ -1073,6 +1089,9 @@ class FTSRDetectThinGeometryCS : public FTSRConvolutionNetworkShader
 		SHADER_PARAMETER(float, ErrorMultiplier)
 		SHADER_PARAMETER(float, MaxRelaxationWeight)
 		SHADER_PARAMETER(float, MinKeepLineIntensity)
+		SHADER_PARAMETER(float, HighContrastLineFadeRateInsideRegion)
+		SHADER_PARAMETER(float, HighContrastLineFadeRate)
+		SHADER_PARAMETER(float, HighContrastLineWeight)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTexture)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, CurrentCoverageTexture)
@@ -2738,6 +2757,9 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			PassParameters->ErrorMultiplier = PassConfig.ThinGeometryErrorMultiplier;
 			PassParameters->MaxRelaxationWeight = FMath::Clamp(CVarTSRThinGeometryCoverageMaxRelaxationWeight.GetValueOnRenderThread(), 0.0f, 1.0f);
 			PassParameters->MinKeepLineIntensity = MinKeepLineIntensity;
+			PassParameters->HighContrastLineFadeRateInsideRegion = FMath::Clamp(CVarTSRThinGeometryHighContrastLineFadeRateInsideRegion.GetValueOnRenderThread(), 0.0f, 1.0f);
+			PassParameters->HighContrastLineFadeRate = FMath::Clamp(CVarTSRThinGeometryHighContrastLineFadeRate.GetValueOnRenderThread(), 0.0f, 1.0f);
+			PassParameters->HighContrastLineWeight = FMath::Clamp(CVarTSRThinGeometryHighContrastLineWeight.GetValueOnRenderThread(), 0.0f, 1.0f);
 			PassParameters->SceneDepthTexture = PassInputs.SceneDepth.Texture;
 			PassParameters->DecimateMaskTexture = DecimateMaskTexture;
 

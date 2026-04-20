@@ -648,13 +648,13 @@ void RejectShadingCS(
 		tsr_tensor_bool IsThinGeometryRegion;
 		#if CONFIG_MOIRE_DETECTION
 			BRANCH
-			if (bApplyThinGeometryRelaxation || !ThinGeometryAffectMoireError)
+			if (bApplyThinGeometryRelaxation || !ThinGeometryAffectMoireError || !bEnableFlickeringHeuristic)
 			{
 				FetchThinGeometryEdge(PixelPos, ThinGeometryRelaxationFactor, IsThinGeometryRegion);
 			}
 	
 			BRANCH
-			if (!ThinGeometryAffectMoireError)
+			if (!ThinGeometryAffectMoireError || !bEnableFlickeringHeuristic)
 			{
 				bApplyThinGeometryRelaxation = AnyThread(AnyComponent(ThinGeometryRelaxationFactor > tsr_tensor_half::Const(0)));
 			}
