@@ -26,11 +26,23 @@ public:
 
 	virtual void GroupNodes(const TArray<FTableTreeNodePtr>& Nodes, FTableTreeNode& ParentGroup, TWeakPtr<FTable> InParentTable, IAsyncOperationProgress& InAsyncOperationProgress) const override;
 
+	bool IsCategoryGrouping() const { return bIsCategoryGrouping; }
+	void SetCategoryGrouping(bool bOnOff);
+
+	bool ShouldHideObjectBaseClass() const { return bShouldHideObjectBaseClass; }
+	void SetShouldHideObjectBaseClass(bool bOnOff) { bShouldHideObjectBaseClass = bOnOff; }
+
+	bool ShouldUpdateSegmentedBarGraph() const { return bShouldUpdateSegmentedBarGraph; }
+	void SetShouldUpdateSegmentedBarGraph(bool bOnOff) { bShouldUpdateSegmentedBarGraph = bOnOff; }
+
 private:
 	void UpdateSegmentedBarGraph(FTableTreeNode& ParentGroup) const;
 
 private:
 	TWeakPtr<SObjectTableTreeView> WeakObjectTableTreeView;
+	bool bIsCategoryGrouping = true;
+	bool bShouldHideObjectBaseClass = true;
+	bool bShouldUpdateSegmentedBarGraph = true;
 };
 
 class FClassObjectGroupNode : public FCustomTableTreeNode
