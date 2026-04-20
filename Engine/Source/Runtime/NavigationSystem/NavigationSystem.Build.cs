@@ -69,6 +69,11 @@ namespace UnrealBuildTool.Rules
                 PublicDefinitions.Add("WITH_NAVMESH_SEGMENT_LINKS=0");
             }
 
+            if (Target.bBuildDeveloperTools)
+            {
+                DynamicallyLoadedModuleNames.Add("NavigationTestSuite");
+            }
+
             if (Target.bBuildEditor == true)
             {
                 // @todo api: Only public because of WITH_EDITOR and UNREALED_API

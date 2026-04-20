@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "NavLinkCustomInterface.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
+#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "NavigationSystem"
 
@@ -37,9 +38,13 @@ FDelegateHandle FNavigationSystemModule::OnPostEngineInitHandle;
 #endif
 
 void FNavigationSystemModule::StartupModule()
-{ 
+{
+#if WITH_UNREAL_DEVELOPER_TOOLS
+	FModuleManager::Get().LoadModule("NavigationTestSuite");
+#endif // WITH_UNREAL_DEVELOPER_TOOLS
+
 	// mz@todo bind to all the delegates in FNavigationSystem
-#if WITH_EDITOR 
+#if WITH_EDITOR
 	OnPreWorldInitializationHandle = FWorldDelegates::OnPreWorldInitialization.AddStatic(&INavLinkCustomInterface::OnPreWorldInitialization);
 	OnPostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddStatic(&ANavMeshBoundsVolume::OnPostEngineInit);
 #endif
