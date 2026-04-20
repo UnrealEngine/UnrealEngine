@@ -1,12 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Data.Odbc;
-using HordeServer.Analytics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace HordeServer.LicenseePromotionCandidate.Analytics
+namespace HordeServer.Analytics
 {
 	/// <summary>
 	/// Interface that describes an authentication provider.

@@ -5,7 +5,7 @@ using System.Data.Odbc;
 using System.Text;
 using EpicGames.Analytics.Generated;
 
-namespace HordeServer.LicenseePromotionCandidate.PerformanceTrends
+namespace HordeServer.PerformanceTrends
 {
 	/// <summary>
 	/// Fluent builder for constructing SQL WHERE clauses with parameterized queries.
