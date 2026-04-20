@@ -406,8 +406,10 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 	// allow for a DP to be in another platform's config system - we can't call UDeviceProfileManager::Get().FindProfile() here because it is
 	// too early (GIsEditor may not be set, and it will break texture LOD groups 
 	ConfigSystem = FindDeviceProfileConfigSystem(DeviceProfileName, SectionSuffix);
-
-	checkf(ConfigSystem, TEXT("Unable to find DeviceProfile '%s' for gathering and ALLOW_OTHER_PLATFORM_CONFIG is true. Aborting since it's expected to be found..."), *DeviceProfileName);
+	if (ConfigSystem == nullptr)
+	{
+		return DeviceProfileCVars;
+	}
 #endif
 
 	EPlatformMemorySizeBucket MemBucket = FPlatformMemory::GetMemorySizeBucket();
