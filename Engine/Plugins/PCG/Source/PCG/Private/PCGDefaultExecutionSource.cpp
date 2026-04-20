@@ -258,9 +258,11 @@ UPCGDefaultExecutionSource::UPCGDefaultExecutionSource()
 	State = MakeUnique<FPCGDefaultExecutionState>(this);
 }
 
-UPCGDefaultExecutionSource::~UPCGDefaultExecutionSource()
+void UPCGDefaultExecutionSource::BeginDestroy()
 {
 	Sunset();
+
+	Super::BeginDestroy();
 }
 
 void UPCGDefaultExecutionSource::Initialize(const ParamsType& InParams)
