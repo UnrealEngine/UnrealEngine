@@ -64,6 +64,7 @@ public:
 	virtual void SetShowBinormalsOnFace(const bool InShowBinormals) override;
 	virtual void SetShowBinormalsOnBody(const bool InShowBinormals) override;
 	virtual void SetOverlayForActor(bool bOverlayInFront) override;
+	virtual void SetOverrideRiggedState(bool bOverrideRigged) override;
 	// End IMetaHumanCharacterEditorActorInterface
 
 protected:
@@ -110,6 +111,9 @@ protected:
 	// How the actor should handle animation
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Animation")
 	EMetaHumanActorDrivingAnimationMode ActorDrivingAnimationMode = EMetaHumanActorDrivingAnimationMode::Manual;
+
+	/** When true, ReinitAnimation treats the character as rigged regardless of whether it has face DNA. */
+	bool bOverrideRiggedState = false;
 
 private:
 	/**

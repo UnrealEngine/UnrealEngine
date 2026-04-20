@@ -312,6 +312,9 @@ struct FMetaHumanCharacterEditorData
 	/* Sets if a pose other than MetaHuman A pose should be evaluated from the body state. Used during the import process. */ 
 	UPROPERTY()
 	bool bEvaluateBodyPose = false;
+
+	// Handle to the ticker that waits for the hands pose animation to complete before focusing the camera
+	TOptional<FTSTicker::FDelegateHandle> ShowHandsPoseTickerHandle;
 	
 	/* Override transforms for drawing debug bones */ 
 	UPROPERTY()
@@ -1845,6 +1848,9 @@ public:
 	
 	/* Sets to evaluate a pose other than MetaHuman A pose from the state */ 
 	void SetEvaluateBodyPose(UMetaHumanCharacter* InMetaHumanCharacter, bool bEvaluateBodyPose);
+
+	/** Enables or disables the show hands pose on the character. */
+	void SetShowHandsPose(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, bool bShowHandsPose);
 
 	/** Returns the face editing mesh for the character. */
 	TNotNull<const USkeletalMesh*> GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const;

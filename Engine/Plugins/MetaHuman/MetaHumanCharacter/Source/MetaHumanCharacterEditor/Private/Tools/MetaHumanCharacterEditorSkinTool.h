@@ -95,6 +95,10 @@ public:
 	// The desired resolutions to use when requesting to download texture sources
 	UPROPERTY(EditAnywhere, Category = "Textures Sources", AdvancedDisplay)
 	FMetaHumanCharacterTextureSourceResolutions DesiredTextureSourcesResolutions;
+
+	/** When enabled, poses the character's hands with an open palm pose so the hand textures and materials can be inspected. */
+	UPROPERTY(EditAnywhere, Category = "Skin")
+	bool bShowHands = false;
 };
 
 /**
@@ -120,6 +124,9 @@ public:
 
 	/** Returns true if the filter indices are valid. */
 	bool IsFilteredFaceTextureIndicesValid() const;
+
+	/** Enables or disables the show hands pose on the character. */
+	void SetShowHandsPose(bool bShowHandsPose);
 
 protected:
 

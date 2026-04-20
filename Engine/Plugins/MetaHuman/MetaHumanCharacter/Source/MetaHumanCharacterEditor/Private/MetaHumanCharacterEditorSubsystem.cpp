@@ -26,6 +26,7 @@
 #include "MetaHumanIdentityParts.h"
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanInvisibleDrivingActor.h"
+#include "Animation/AnimSequence.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCollectionPipeline.h"
@@ -5649,6 +5650,83 @@ void UMetaHumanCharacterEditorSubsystem::SetEvaluateBodyPose(UMetaHumanCharacter
 	check(CharacterDataMap.Contains(InMetaHumanCharacter));
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 	CharacterData->bEvaluateBodyPose = bEvaluateBodyPose;
+}
+
+void UMetaHumanCharacterEditorSubsystem::SetShowHandsPose(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, bool bShowHandsPose)
+{
+	check(CharacterDataMap.Contains(InMetaHumanCharacter));
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+
+	// Cancel any in-flight ticker from a previous call
+	if (CharacterData->ShowHandsPoseTickerHandle.IsSet())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(CharacterData->ShowHandsPoseTickerHandle.GetValue());
+		CharacterData->ShowHandsPoseTickerHandle.Reset();
+	}
+
+	AMetaHumanInvisibleDrivingActor* DrivingActor = GetInvisibleDrivingActor(InMetaHumanCharacter);
+	if (!IsValid(DrivingActor))
+	{
+		return;
+	}
+
+	// Force the preview actor to be in the rigged state so we can pose it
+	ForEachCharacterActor(CharacterData, [bShowHandsPose](TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface)
+						  {
+							  ActorInterface->SetOverrideRiggedState(bShowHandsPose);
+						  });
+
+	if (!bShowHandsPose)
+	{
+		DrivingActor->ResetAnimInstance();
+		return;
+	}
+
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	check(Settings);
+
+	UAnimSequence* PalmPoseAnim = Settings->ShowHandsPose.LoadSynchronous();
+	if (!PalmPoseAnim)
+	{
+		// No valid pose animation — undo the rigged state override and focus on hands immediately
+		ForEachCharacterActor(CharacterData, [](TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface)
+		{
+			ActorInterface->SetOverrideRiggedState(false);
+		});
+		OnCameraFocusRequested(InMetaHumanCharacter).ExecuteIfBound(InMetaHumanCharacter, EMetaHumanCharacterCameraFrame::Hands);
+		return;
+	}
+
+	DrivingActor->InitPreviewAnimInstance();
+	DrivingActor->SetAnimation(nullptr, PalmPoseAnim);
+	DrivingActor->PlayAnimation();
+
+	// Wait until the animation ends to focus the camera on the hands
+	UMetaHumanCharacter* Character = InMetaHumanCharacter;
+	CharacterData->ShowHandsPoseTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(Character,
+		[Character](float DeltaTime) -> bool
+		{
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			if (!Subsystem)
+			{
+				return false;
+			}
+
+			if (AMetaHumanInvisibleDrivingActor* Actor = Subsystem->GetInvisibleDrivingActor(Character))
+			{
+				const float AnimLength = Actor->GetAnimationLength();
+				const float CurrentTime = Actor->GetCurrentPlayTime();
+				if (AnimLength > 0.0f && ((CurrentTime / AnimLength) > 0.99f))
+				{
+					Subsystem->OnCameraFocusRequested(Character).ExecuteIfBound(Character, EMetaHumanCharacterCameraFrame::Hands);
+					return false;
+				}
+
+				return true;
+			}
+
+			return false;
+		}));
 }
 
 TNotNull<const USkeletalMesh*> UMetaHumanCharacterEditorSubsystem::GetFaceEditMesh(TNotNull<const UMetaHumanCharacter*> InCharacter) const
