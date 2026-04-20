@@ -2349,6 +2349,16 @@ UClass* UBlueprint::GetBlueprintParentClassFromAssetTags(const FAssetData& Bluep
 
 #endif
 
+void UBlueprint::BroadcastChanged()
+{
+	if(bBeingCompiled)
+	{
+		return;
+	}
+
+	ChangedEvent.Broadcast(this);
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 TArrayView<const TObjectPtr<UBlueprintExtension>> UBlueprint::GetExtensions() const
