@@ -7,6 +7,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DomainAssetReferenceFilter.h"
 #include "Editor.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/PathViews.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetReferencingPolicySubsystem)
@@ -15,6 +16,13 @@
 
 namespace AssetReferencingPolicySubsystem::Private
 {
+	bool bCheckForIllegalCppRefs = false;
+	static FAutoConsoleVariableRef CVarCheckForIllegalCppRefs(
+		TEXT("AssetReferencingPolicy.CheckForIllegalCppRefs"),
+		bCheckForIllegalCppRefs,
+		TEXT("Error on illegal references to C++ modules when validating asset references.")
+	);
+
 	bool bCheckForMissingHardRefs = false;
 	static FAutoConsoleVariableRef CVarCheckForMissingHardRefs(
 		TEXT("AssetReferencingPolicy.CheckForMissingHardRefs"),
@@ -74,7 +82,7 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 
 	// Check for missing soft or hard references to cinematic and developers content
 	FName PackageFName = InAssetData.PackageName;
-	TArray<FAssetData> AllDependencyAssets;
+	TSet<FAssetData> AllDependencyAssets;
 
 	const UAssetReferencingPolicySettings* Settings = GetDefault<UAssetReferencingPolicySettings>();
 	UE::AssetRegistry::EDependencyQuery QueryFlags = UE::AssetRegistry::EDependencyQuery::NoRequirements;
@@ -86,25 +94,43 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 	}
 
 	auto ValidateDependencies = 
-		[PackageFName, &AssetRegistry, &AllDependencyAssets, &Errors](const UE::AssetRegistry::EDependencyQuery DependenciesQueryFlags, const FText& MissingRefMsg, const bool bReportErrors = true)
+		[PackageFName, &InAssetData, &AssetRegistry, &AllDependencyAssets, &Errors](const UE::AssetRegistry::EDependencyQuery DependenciesQueryFlags, const FText& MissingRefMsg, const FText& UnsavedRefMsg, const bool bReportErrors = true)
 		{
 			TArray<FName> PackageDependencies;
 			AssetRegistry.GetDependencies(PackageFName, PackageDependencies, UE::AssetRegistry::EDependencyCategory::Package, DependenciesQueryFlags);
 			for (FName PackageDependency : PackageDependencies)
 			{
 				FNameBuilder PackageDependencyStr(PackageDependency);
-				if (!FPackageName::IsScriptPackage(PackageDependencyStr.ToView()) && !FPackageName::IsVersePackage(PackageDependencyStr.ToView()))
+				if (FPackageName::IsScriptPackage(PackageDependencyStr))
+				{
+					if (AssetReferencingPolicySubsystem::Private::bCheckForIllegalCppRefs)
+					{
+						AllDependencyAssets.Add(FAssetData(PackageDependencyStr, PackageDependencyStr, UPackage::StaticClass()->GetClassPathName()));
+					}
+				}
+				else if (FPackageName::IsVersePackage(PackageDependencyStr))
+				{
+					// Verse packages can be skipped for now. They will not exist on disk in some cases where the validator is run
+				}
+				else
 				{
 					TArray<FAssetData> DependencyAssets;
 					AssetRegistry.GetAssetsByPackageName(PackageDependency, DependencyAssets, true);
 					if (DependencyAssets.Num() == 0)
 					{
-						if (bReportErrors && PackageDependency != TransientName)
+						if (bReportErrors && PackageDependency != TransientName && !InAssetData.IsRedirector()) // Skip "does not exist" for redirectors as they may redirect to not-loaded plugins
 						{
+							FText ErrorMsg = MissingRefMsg;
+							if (const UPackage* ExistingPackage = FindObjectFast<UPackage>(nullptr, PackageDependency);
+								ExistingPackage && ExistingPackage->HasAnyPackageFlags(PKG_NewlyCreated))
+							{
+								ErrorMsg = UnsavedRefMsg;
+							}
+							
 							Errors.Add(FAssetReferenceError{
 								.Type = EAssetReferenceErrorType::DoesNotExist,
 								.ReferencedAsset = FAssetData(PackageDependency, FName(FPathViews::GetPath(PackageDependencyStr)), FName(), UObject::StaticClass()->GetClassPathName()),
-								.Message = MissingRefMsg,
+								.Message = MoveTemp(ErrorMsg),
 								});
 						}
 					}
@@ -116,8 +142,17 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 			}
 		};
 
-	ValidateDependencies(UE::AssetRegistry::EDependencyQuery::Soft | QueryFlags, LOCTEXT("IllegalReference_MissingSoftRef", "soft references a missing package:"));
-	ValidateDependencies(UE::AssetRegistry::EDependencyQuery::Hard | QueryFlags, LOCTEXT("IllegalReference_MissingHardRef", "hard references a missing package (resave to clear this reference):"), AssetReferencingPolicySubsystem::Private::bCheckForMissingHardRefs);
+	ValidateDependencies(
+		UE::AssetRegistry::EDependencyQuery::Soft | QueryFlags, 
+		LOCTEXT("IllegalReference_MissingSoftRef", "soft references a missing package:"), 
+		LOCTEXT("IllegalReference_UnsavedSoftRef", "soft references an unsaved package:")
+		);
+	ValidateDependencies(
+		UE::AssetRegistry::EDependencyQuery::Hard | QueryFlags, 
+		LOCTEXT("IllegalReference_MissingHardRef", "hard references a missing package (resave to clear this reference):"), 
+		LOCTEXT("IllegalReference_UnsavedHardRef", "hard references an unsaved package:"), 
+		AssetReferencingPolicySubsystem::Private::bCheckForMissingHardRefs
+		);
 
 	// Check for missing external actor references which can manifest as LoadErrors and show as either Hard/Soft/Game/EditorOnly.
 	if (AssetReferencingPolicySubsystem::Private::bCheckForMissingRefsToExternalActors)
@@ -150,17 +185,38 @@ TValueOrError<void, TArray<FAssetReferenceError>> UAssetReferencingPolicySubsyst
 		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor ? GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext) : nullptr;
 		if (ensure(AssetReferenceFilter.IsValid()))
 		{
+			IPluginManager& PluginManager = IPluginManager::Get();
 			const bool bReferenceErrorsAsWarnings = AssetReferenceFilter->DoesAssetDowngradeReferenceErrorsToWarnings(InAssetData);
 			for (const FAssetData& Dependency : AllDependencyAssets)
 			{
 				FText FailureReason;
 				if (!AssetReferenceFilter->PassesFilter(Dependency, &FailureReason))
 				{
+					FText ErrorMsg;
+
+					FNameBuilder DependencyStr(Dependency.PackageName);
+					if (FPackageName::IsScriptPackage(DependencyStr))
+					{
+						const FName ReferencedModuleName(DependencyStr.ToView().RightChop(8));
+						if (TSharedPtr<IPlugin> ReferencedPlugin = PluginManager.GetModuleOwnerPlugin(ReferencedModuleName))
+						{
+							ErrorMsg = FText::Format(
+								LOCTEXT("IllegalReference_AssetFilterFailCpp", "Illegally references C++ code in plugin '{0}'. The module package is '{1}'. {2}"), 
+								FText::FromString(ReferencedPlugin->GetName()), FText::FromStringView(DependencyStr), FailureReason
+								);
+						}
+					}
+
+					if (ErrorMsg.IsEmpty())
+					{
+						ErrorMsg = FText::Format(LOCTEXT("IllegalReference_AssetFilterFail", "Illegal reference: {0}"), FailureReason);
+					}
+
 					Errors.Add(FAssetReferenceError{
 						.bTreatErrorAsWarning = bReferenceErrorsAsWarnings,
 						.Type = EAssetReferenceErrorType::Illegal,
 						.ReferencedAsset = Dependency,
-						.Message = FText::Format(LOCTEXT("IllegalReference_AssetFilterFail", "Illegal reference: {0}"), FailureReason),
+						.Message = MoveTemp(ErrorMsg),
 					});
 				}
 			}
