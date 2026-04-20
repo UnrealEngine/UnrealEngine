@@ -6011,6 +6011,31 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	const bool bStoreDuplicatedVertices = GPUSkinCacheStoreDuplicatedVertices();
 	KeySuffix += bStoreDuplicatedVertices ? TEXT("_SDV_1") : TEXT("_SDV_0");
 
+	// Invalidate the DDC for meshes that use the "Optimize For Instancing" (unified bone map)
+	// path so they rebuild with the unified-bone-map-aware RequiredBones/reparent-target fixes.
+	// Only append when the setting is enabled on any LOD so existing meshes that don't use
+	// unified bone maps keep their current DDC key and aren't forced to rebuild.
+	{
+		bool bAnyLODOptimizeForInstancing = false;
+
+		for (int32 LODIndex = 0; LODIndex < GetLODNum(); ++LODIndex)
+		{
+			if (const FSkeletalMeshLODInfo* LODInfo = GetLODInfo(LODIndex))
+			{
+				if (LODInfo->BuildSettings.bOptimizeForInstancing)
+				{
+					bAnyLODOptimizeForInstancing = true;
+					break;
+				}
+			}
+		}
+
+		if (bAnyLODOptimizeForInstancing)
+		{
+			KeySuffix += TEXT("_UBM_REPARENT_2");
+		}
+	}
+
 #if PLATFORM_CPU_ARM_FAMILY
 	// Separate out arm keys as x64 and arm64 clang do not generate the same data for a given
 	// input. Add the arm specifically so that a) we avoid rebuilding the current DDC and

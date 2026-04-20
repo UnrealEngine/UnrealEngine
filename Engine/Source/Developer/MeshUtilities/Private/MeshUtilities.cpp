@@ -4741,6 +4741,14 @@ bool FMeshUtilities::RemoveBonesFromMesh(USkeletalMesh* SkeletalMesh, int32 LODI
 	return MeshBoneReductionInterface->ReduceBoneCounts(SkeletalMesh, LODIndex, BoneNamesToRemove);
 }
 
+bool FMeshUtilities::GetBoneReductionData(const USkeletalMesh* SkeletalMesh, int32 LODIndex, TMap<uint16, uint16>& OutBonesToReplace) const
+{
+	IMeshBoneReductionModule& MeshBoneReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshBoneReductionModule>("MeshBoneReduction");
+	IMeshBoneReduction* MeshBoneReductionInterface = MeshBoneReductionModule.GetMeshBoneReductionInterface();
+
+	return MeshBoneReductionInterface ? MeshBoneReductionInterface->GetBoneReductionData(SkeletalMesh, LODIndex, OutBonesToReplace) : false;
+}
+
 class FMeshSimplifcationSettingsCustomization : public IDetailCustomization
 {
 public:
