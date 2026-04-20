@@ -315,8 +315,6 @@ void FCustomizableObjectEditorModule::StartupModule()
 		TEXT("mutable.OpenCOIE"),
 		TEXT("Looks for a Customizable Object Instance within the player pawn and opens its Customizable Object Instance Editor. Specify slot ID to control which component is edited."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&FCustomizableObjectEditorModule::OpenCOIE));
-	
-	FEditorDelegates::PreBeginPIE.AddRaw(this, &FCustomizableObjectEditorModule::OnPreBeginPIE);
 }
 
 
@@ -370,7 +368,6 @@ bool FCustomizableObjectEditorModule::HandleSettingsSaved()
 		CompileSettings.bIsMutableEnabled = !CustomizableObjectSettings->bDisableMutableCompileInEditor;
 		CompileSettings.bEnableAutomaticCompilation = CustomizableObjectSettings->bEnableAutomaticCompilation;
 		CompileSettings.bCompileObjectsSynchronously = CustomizableObjectSettings->bCompileObjectsSynchronously;
-		CompileSettings.bCompileRootObjectsOnStartPIE = CustomizableObjectSettings->bCompileRootObjectsOnStartPIE;
 		CompileSettings.EditorDerivedDataCachePolicy = CustomizableObjectSettings->EditorDerivedDataCachePolicy;
 		CompileSettings.CookDerivedDataCachePolicy = CustomizableObjectSettings->CookDerivedDataCachePolicy;
 
@@ -407,7 +404,6 @@ void FCustomizableObjectEditorModule::RegisterSettings()
 				CompileSettings.bIsMutableEnabled = !EditorSettings->bDisableMutableCompileInEditor;
 				CompileSettings.bEnableAutomaticCompilation = EditorSettings->bEnableAutomaticCompilation;
 				CompileSettings.bCompileObjectsSynchronously = EditorSettings->bCompileObjectsSynchronously;
-				CompileSettings.bCompileRootObjectsOnStartPIE = EditorSettings->bCompileRootObjectsOnStartPIE;
 				CompileSettings.EditorDerivedDataCachePolicy = EditorSettings->EditorDerivedDataCachePolicy;
 				CompileSettings.CookDerivedDataCachePolicy = EditorSettings->CookDerivedDataCachePolicy;
 
@@ -1509,65 +1505,6 @@ int32 FCustomizableObjectEditorModule::GetNumCompileRequests()
 bool FCustomizableObjectEditorModule::IsCompiling(const UCustomizableObject& Object) const
 {
 	return Object.GetPrivate()->IsLocked() || Compiler->IsRequestQueued(Object);
-}
-
-
-void FCustomizableObjectEditorModule::OnPreBeginPIE(const bool bIsSimulatingInEditor)
-{
-	if (!UCustomizableObjectSystem::IsActive())
-	{
-		return;
-	}
-
-	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstanceChecked();
-	if (!System->GetPrivate()->EditorSettings.bCompileRootObjectsOnStartPIE)
-	{
-		return;
-	}
-
-	// Find root customizable objects
-	FARFilter AssetRegistryFilter;
-	UE_MUTABLE_GET_CLASSPATHS(AssetRegistryFilter).Add(UE_MUTABLE_TOPLEVELASSETPATH(TEXT("/Script/CustomizableObject"), TEXT("CustomizableObject")));
-	AssetRegistryFilter.TagsAndValues.Add(FName("IsRoot"), FString::FromInt(1));
-
-	TArray<FAssetData> OutAssets;
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	AssetRegistryModule.Get().GetAssets(AssetRegistryFilter, OutAssets);
-
-	TArray<TSharedRef<FCompilationRequest>> Requests;
-	for (const FAssetData& Asset : OutAssets)
-	{
-		// If it is referenced by PIE it should be loaded
-		if (!Asset.IsAssetLoaded())
-		{
-			continue;
-		}
-
-		UCustomizableObject* Object = Cast<UCustomizableObject>(UE::Mutable::Private::LoadObject(Asset));
-		if (!Object || Object->IsCompiled() || Object->GetPrivate()->IsLocked())
-		{
-			continue;
-		}
-
-		// Add uncompiled objects to the objects to cook list
-		TSharedRef<FCompilationRequest> NewRequest = MakeShared<FCompilationRequest>(*Object);
-		NewRequest->SetDerivedDataCachePolicy(GetDerivedDataCachePolicyForEditor());
-		NewRequest->bSilentCompilation = true;
-
-		Requests.Add(NewRequest);
-	}
-
-	if (!Requests.IsEmpty())
-	{
-		const FText Msg = FText::FromString(TEXT("Warning: one or more Customizable Objects used in PIE are uncompiled.\n\nDo you want to compile them?"));
-		if (FMessageDialog::Open(EAppMsgType::OkCancel, Msg) == EAppReturnType::Ok)
-		{
-			for (const TSharedRef<FCompilationRequest>& Request : Requests)
-			{
-				EnqueueCompileRequest(Request);
-			}
-		}
-	}
 }
 
 

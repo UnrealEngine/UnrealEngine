@@ -426,7 +426,6 @@ struct FEditorCompileSettings
 	// Auto Compile 
 	bool bEnableAutomaticCompilation = true;
 	bool bCompileObjectsSynchronously = true;
-	bool bCompileRootObjectsOnStartPIE = false;
 
 	// DDC settings
 	ECustomizableObjectDDCPolicy EditorDerivedDataCachePolicy = ECustomizableObjectDDCPolicy::Default;

@@ -28,10 +28,6 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = AutomaticCompilation)
 	bool bCompileObjectsSynchronously = false;
 
-	/** If true, Root Customizable Objects in memory will be compiled, if needed, before starting a PIE session. */
-	UPROPERTY(config, EditAnywhere, Category = AutomaticCompilation)
-	bool bCompileRootObjectsOnStartPIE = false;
-
 	UPROPERTY(config, EditAnywhere, Category = Developer)
 	bool bEnableDeveloperOptions = false;
 	
