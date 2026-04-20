@@ -68,8 +68,25 @@ TArray<UMovieSceneSection*> UMovieSceneSkeletalAnimationTrack::GetAnimSectionsAt
 
 bool UMovieSceneSkeletalAnimationTrack::ShouldUseRootMotions() const
 {
-	//if we are swapping root bone turn on root motion matching anyway
-	return SwapRootBone != ESwapRootBone::SwapRootBone_None;
+	// Turn on root motion caching if any swap-root-bone target is active, either at the track
+	// level (right-click menu path) or on any individual section (Details-panel path). Without
+	// the per-section check, a Details-panel edit leaves the track-level RootMotionParams cache
+	// empty, so the root bone is extracted from the pose but no motion is applied to the actor.
+	if (SwapRootBone != ESwapRootBone::SwapRootBone_None)
+	{
+		return true;
+	}
+	for (const UMovieSceneSection* Section : AnimationSections)
+	{
+		if (const UMovieSceneSkeletalAnimationSection* AnimSection = Cast<const UMovieSceneSkeletalAnimationSection>(Section))
+		{
+			if (AnimSection->Params.SwapRootBone != ESwapRootBone::SwapRootBone_None)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 /* UMovieSceneTrack interface
