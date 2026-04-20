@@ -283,6 +283,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			OutfitBuildInput.TargetSkeleton = TargetSkeleton;
 			OutfitBuildInput.LODsToKeep = BodyLODsToKeep;
 			OutfitBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
+			OutfitBuildInput.OutfitResizeDataflowAsset = OutfitResizeDataflowAsset;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 
