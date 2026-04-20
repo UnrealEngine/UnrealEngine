@@ -54,6 +54,9 @@ public:
 
 	inline VkSurfaceTransformFlagBitsKHR GetCachedSurfaceTransform() const { return PreTransform; }
 
+	/** Reset the current image index when a present is skipped (e.g. window destroyed). */
+	void ResetCurrentImageIndex() { CurrentImageIndex = -1; }
+
 protected:
 	const VkInstance Instance;
 	FVulkanDevice& Device;

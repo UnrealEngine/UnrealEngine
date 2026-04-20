@@ -1173,6 +1173,15 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 		}
 		break;
 
+	case SDL_EVENT_QUIT:
+		{
+			// SDL sends this when the Wayland display connection is killed (e.g. protocol error)
+			// or when the user requests the application to quit. Request a clean engine exit.
+			UE_LOGF(LogLinuxWindow, Warning, "Received SDL_EVENT_QUIT, requesting engine exit.");
+			FLinuxPlatformMisc::RequestExitWithStatus(true, 0);
+		}
+		break;
+
 	default:
 		UE_LOGF(LogLinuxWindow, Verbose, "Received unknown SDL event type=%d", Event.type);
 		break;

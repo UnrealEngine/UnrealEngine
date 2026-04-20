@@ -32,6 +32,10 @@ struct FLinuxPlatformApplicationMisc : public FGenericPlatformApplicationMisc
 	static APPLICATIONCORE_API void EarlyUnixInitialization(class FString& OutCommandLine);
 	static bool ShouldIncreaseProcessLimits() { return true; }
 
+	/** Queue an SDL window for deferred destruction. The window will be destroyed on the next PumpMessages tick,
+	 *  giving the RHI thread time to finish any in-flight present operations. */
+	static APPLICATIONCORE_API void DeferDestroyWindow(struct SDL_Window* Window);
+
 	// Linux specific
 	/** Informs ApplicationCore that it needs to create Vulkan-compatible windows (mutually exclusive with OpenGL) */
 	static APPLICATIONCORE_API void UsingVulkan();

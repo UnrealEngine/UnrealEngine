@@ -10,6 +10,7 @@
 #include "Unix/UnixApplicationErrorOutputDevice.h"
 #include "Unix/UnixFeedbackContext.h"
 #include "Linux/LinuxApplication.h"
+#include "Misc/ConfigCacheIni.h"
 
 THIRD_PARTY_INCLUDES_START
 	#include <SDL3/SDL.h>
@@ -344,11 +345,47 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		// Furthermore SDL hides the mouse which we prevent by setting SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE
 		SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_CURSOR_VISIBLE, "1"); // When relative mouse mode is active, don't hide cursor.
 
-		// If we're rendering offscreen, use the "dummy" SDL video driver
-		if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) && !getenv("SDL_VIDEODRIVER"))
+		// Check for SDL video driver override. Priority (highest to lowest):
+		// 1. -RenderOffScreen (forces dummy driver)
+		// 2. -sdlvideodriver= command line (ALWAYS wins, even over env vars)
+		// 3. SDL_VIDEO_DRIVER / SDL_VIDEODRIVER environment variable
+		// 4. [Linux.SDL] VideoDriver= INI setting
+		// 5. SDL default (auto-detect)
 		{
-			UE_LOGF(LogInit, Log, "Hinting SDL to use 'dummy' video driver.");
-			SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+			FString VideoDriverOverride;
+			if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
+			{
+				UE_LOGF(LogInit, Log, "Hinting SDL to use 'dummy' video driver for offscreen rendering.");
+				SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+			}
+			else if (FParse::Value(FCommandLine::Get(), TEXT("-sdlvideodriver="), VideoDriverOverride))
+			{
+				// Command line always wins — use SDL_HINT_OVERRIDE to override even env vars.
+				UE_LOGF(LogInit, Log, "Command line override: SDL video driver set to '%ls'", *VideoDriverOverride);
+				SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, TCHAR_TO_UTF8(*VideoDriverOverride), SDL_HINT_OVERRIDE);
+			}
+			else if (!(getenv("SDL_VIDEO_DRIVER") || getenv("SDL_VIDEODRIVER")))
+			{
+				// No command line override and no env var — check INI.
+				if (GConfig)
+				{
+					FString VideoDriverConfig;
+					if (GConfig->GetString(TEXT("Linux.SDL"), TEXT("VideoDriver"), VideoDriverConfig, GEngineIni)
+						&& !VideoDriverConfig.IsEmpty())
+					{
+						UE_LOGF(LogInit, Log, "INI override: SDL video driver set to '%ls'", *VideoDriverConfig);
+						SDL_SetHint(SDL_HINT_VIDEO_DRIVER, TCHAR_TO_UTF8(*VideoDriverConfig));
+					}
+				}
+			}
+		}
+
+		// For editor builds, prevent SDL from requesting the X11 window manager to bypass
+		// compositing. Bypassing is good for fullscreen games (less latency) but breaks
+		// desktop compositors like KDE Plasma, causing rendering glitches in the editor UI.
+		if (GIsEditor && !getenv("SDL_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR"))
+		{
+			SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
 		}
 
 		// do we need SDL_INIT_HAPTIC, SDL_INIT_SENSOR or SDL_INIT_CAMERA here?
@@ -460,6 +497,13 @@ bool FLinuxPlatformApplicationMisc::IsUsingX11()
 	return IsUsingX11;
 }
 
+struct FDeferredDestroyWindow
+{
+	SDL_Window* Window;
+	int32 FramesRemaining;
+};
+static TArray<FDeferredDestroyWindow> GWindowsPendingDestroy;
+
 void FLinuxPlatformApplicationMisc::TearDown()
 {
 	FGenericPlatformApplicationMisc::TearDown();
@@ -467,6 +511,18 @@ void FLinuxPlatformApplicationMisc::TearDown()
 	if (GInitializedSDL)
 	{
 		UE_LOGF(LogInit, Log, "Tearing down SDL.");
+
+		// Flush the deferred destroy queue before SDL_Quit. Windows left in this queue
+		// would be cleaned up by SDL_Quit, but on Wayland this triggers a Mutter bug
+		// (use-after-free in signal handler cleanup during wl_client_destroy).
+		// Explicitly destroying them first lets SDL do an orderly protocol teardown.
+		for (int32 i = GWindowsPendingDestroy.Num() - 1; i >= 0; --i)
+		{
+			UE_LOGF(LogInit, Log, "TearDown: Destroying deferred window %p", GWindowsPendingDestroy[i].Window);
+			SDL_DestroyWindow(GWindowsPendingDestroy[i].Window);
+		}
+		GWindowsPendingDestroy.Empty();
+
 		if (IsUsingX11())
 		{
 			SDL_SetX11ErrorHandler(nullptr, nullptr, nullptr, nullptr);
@@ -536,10 +592,28 @@ bool FLinuxPlatformApplicationMisc::IsThisApplicationForeground()
 	return (LinuxApplication != nullptr) ? LinuxApplication->IsForeground() : true;
 }
 
+void FLinuxPlatformApplicationMisc::DeferDestroyWindow(SDL_Window* Window)
+{
+	// Defer for 3 frames to ensure the RHI thread has fully drained any in-flight
+	// present operations for this window's surface.
+	// :todo: investigate use of sync point instead of fixed 3 frame delay
+	GWindowsPendingDestroy.Add({Window, 3});
+}
+
 void FLinuxPlatformApplicationMisc::PumpMessages( bool bFromMainLoop )
 {
 	if (GInitializedSDL && bFromMainLoop)
 	{
+		// Destroy windows that have been deferred long enough for the RHI thread to drain.
+		for (int32 i = GWindowsPendingDestroy.Num() - 1; i >= 0; --i)
+		{
+			if (--GWindowsPendingDestroy[i].FramesRemaining <= 0)
+			{
+				UE_LOGF(LogLinuxWindow, Verbose, "Deferred SDL_DestroyWindow(%p)", GWindowsPendingDestroy[i].Window);
+				SDL_DestroyWindow(GWindowsPendingDestroy[i].Window);
+				GWindowsPendingDestroy.RemoveAt(i);
+			}
+		}
 		if( LinuxApplication )
 		{
 			LinuxApplication->SaveWindowPropertiesForEventLoop();

@@ -554,6 +554,11 @@ public:
 
 	virtual bool SupportsSystemHelp() const { return false; }
 
+	/** Whether the platform requires a separate tooltip window per toplevel window.
+	 *  On platforms where tooltip popups cannot be re-parented at runtime (e.g. Linux/Wayland),
+	 *  Slate must destroy and recreate the tooltip when the mouse moves to a different toplevel. */
+	virtual bool RequiresPerWindowTooltips() const { return false; }
+
 	virtual void ShowSystemHelp() {}
 
 	virtual bool ApplicationLicenseValid(FPlatformUserId PlatformUser = PLATFORMUSERID_NONE) { return true; }

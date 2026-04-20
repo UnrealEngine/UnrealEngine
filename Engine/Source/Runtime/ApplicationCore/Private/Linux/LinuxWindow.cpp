@@ -118,8 +118,6 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 
 	SDL_PropertiesID Props = SDL_CreateProperties();
 	SDL_SetStringProperty( Props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, TCHAR_TO_ANSI( *Definition->Title ) );
-	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_X_NUMBER, X );
-	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, Y );
 	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, ClientWidth );
 	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, ClientHeight );
 
@@ -152,8 +150,19 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		!Definition->HasSizingFrame && !Definition->IsModalWindow &&
 		!Definition->IsRegularWindow && Definition->SizeWillChangeOften)
 	{
-		// We don't set SDL_PROP_WINDOW_CREATE_TOOLTIP_BOOLEAN to true here because it requires a parent and Slate isn't set up
-		// to provide one for tooltips
+		// Slate doesn't provide a parent for tooltips, but on Wayland we need one so the compositor
+		// can position them. Use the mouse-focused window as the parent for tooltip placement.
+		if (FLinuxPlatformApplicationMisc::IsUsingWayland())
+		{
+			SDL_Window* MouseFocusWindow = SDL_GetMouseFocus();
+			if (MouseFocusWindow)
+			{
+				SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_TOOLTIP_BOOLEAN, true );
+				SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, MouseFocusWindow );
+			}
+		}
+		// Tooltips must not steal focus or grab input.
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, false );
 		bIsTooltipWindow = true;
 		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Tooltip Window ***");
 	}
@@ -165,7 +174,8 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		!bShouldActivate && Definition->SizeWillChangeOften)
 	{
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_UTILITY_BOOLEAN, true );
-		SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );		
+		SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, false );
 		bIsNotificationWindow = true;
 		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Notification Window ***");
 	}
@@ -177,7 +187,7 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		bShouldActivate && !Definition->SizeWillChangeOften)
 	{
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_MODAL_BOOLEAN, true );
-        SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
+		SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
 		bIsNotificationWindow = true;
 		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is another Notification Window ***");
 	}
@@ -203,18 +213,34 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, true );
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true );
 		SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
+
+		// Note that on Wayland, only popup menus can be repositioned, and they are positioned relative to their parents.
+		// Without this adjustment, all popup menus will be spawned at the center of their parent window and cannot be moved.
+		// This means we /must/ set the SDL_PROP_WINDOW_CREATE_MENU_BOOLEAN which sets the SDL_WINDOW_POPUP_MENU flag
+		// on these windows, or menus won't be usable on Wayland.
+		// To make this work, we transparently translate any setting of positions of parent-relative windows from outside
+		// LinuxWindow to parent-relative positions. (i.e. places that use SDL_SetWindowPosition().)
+		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_MENU_BOOLEAN, true );
 		bIsPopupWindow = true;
 		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Popup Menu Window ***");
 	}
 	// Is it a console window?
 	else if( InParent.IsValid() && !Definition->HasOSWindowBorder &&
-		Definition->AcceptsInput && !Definition->IsTopmostWindow && 
+		Definition->AcceptsInput && !Definition->IsTopmostWindow &&
 		!Definition->AppearsInTaskbar && !Definition->HasSizingFrame &&
 		!Definition->IsModalWindow && !Definition->IsRegularWindow &&
 		!bShouldActivate && !Definition->SizeWillChangeOften)
 	{
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_TRANSPARENT_BOOLEAN, true );
 		SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true );
+		// On Wayland, "console" windows (non-activating popups like toolbar dropdowns) must be
+		// created as xdg_popups with a parent, otherwise the compositor places them arbitrarily.
+		// On X11 this isn't needed because any window can be freely positioned.
+		if (FLinuxPlatformApplicationMisc::IsUsingWayland())
+		{
+			SDL_SetPointerProperty( Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, InParent->GetHWnd() );
+			SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_MENU_BOOLEAN, true );
+		}
 		bIsConsoleWindow = true;
 		bIsPopupWindow = true;
 		UE_LOGF(LogLinuxWindowType, Verbose, "*** New Window is a Console Window ***");
@@ -269,8 +295,11 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 			SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_ALWAYS_ON_TOP_BOOLEAN, true );
 		}
 
-		// MODAL and NOTIFICATION windows will already not be shown in the task bar
-		if (!Definition->AppearsInTaskbar && !Definition->IsModalWindow && !bIsNotificationWindow)
+		// MODAL, NOTIFICATION, MENU POPUP, and TOOLTIP windows will already not be shown in the task bar
+		// (Creating windows with SDL_PROP_WINDOW_CREATE(_MENU_BOOLEAN|_TOOLTIP_BOOLEAN) will fail if UTILITY is added.)
+		if (!Definition->AppearsInTaskbar && !Definition->IsModalWindow && !bIsNotificationWindow && 
+			!SDL_GetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_MENU_BOOLEAN, false ) &&
+			!SDL_GetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_TOOLTIP_BOOLEAN, false ))
 		{
 
 			SDL_SetBooleanProperty( Props, SDL_PROP_WINDOW_CREATE_UTILITY_BOOLEAN, true );
@@ -300,8 +329,32 @@ void FLinuxWindow::Initialize( FLinuxApplication* const Application, const TShar
 		SDL_SetHint(SDL_HINT_X11_WINDOW_TYPE, SDLWindowType);
 	}
 
+	// If the props indicate this window is parent-relative, we need to get the offset.
+	int32 ToParentX = 0;
+	int32 ToParentY = 0;
+	SDL_Window* ParentHWnd = InParent.IsValid() ? InParent->GetHWnd() : nullptr;
+	if (!ParentHWnd)
+	{
+		// Tooltips on Wayland have a parent set directly in Props (via SDL_GetMouseFocus)
+		// but InParent is not valid since Slate doesn't provide one.
+		ParentHWnd = static_cast<SDL_Window*>(SDL_GetPointerProperty(Props, SDL_PROP_WINDOW_CREATE_PARENT_POINTER, nullptr));
+	}
+	if (ParentHWnd)
+	{
+		GetParentRelativeOffset(Props, ParentHWnd, ToParentX, ToParentY);
+	}
+	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_X_NUMBER, X + ToParentX);
+	SDL_SetNumberProperty( Props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, Y + ToParentY);
+
 	HWnd = SDL_CreateWindowWithProperties( Props );
 	SDL_DestroyProperties( Props );
+
+	// Window is created hidden — disable Vulkan presenting until Show() is called.
+	// This prevents Vulkan from committing buffers before the shell surface role is assigned.
+	if (HWnd)
+	{
+		SDL_SetBooleanProperty(SDL_GetWindowProperties(HWnd), "UE.window.present_enabled", false);
+	}
 
 	// Restore the X11 Window Type
 	if (SDLWindowType != nullptr)
@@ -467,9 +520,90 @@ SDL_HitTestResult FLinuxWindow::HitTest( SDL_Window *SDLwin, const SDL_Point *po
 	return Results[eventZone];
 }
 
+void FLinuxWindow::ConvertToParentRelativePosition(SDL_Window* ThisWindow, int32& X, int32& Y)
+{
+	if (FLinuxPlatformApplicationMisc::IsUsingWayland())
+	{
+		// On Wayland, popup positions are parent-relative via xdg_positioner.
+		// For popups whose parent is the toplevel window, Slate's coordinates are already
+		// correct because the toplevel's SDL position is forced to (0,0).
+		// For popups whose parent is another popup, we subtract the parent popup's position.
+		if (SDL_GetWindowFlags(ThisWindow) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP))
+		{
+			SDL_Window* Parent = SDL_GetWindowParent(ThisWindow);
+			while (Parent)
+			{
+				int32 ParentX, ParentY;
+				SDL_GetWindowPosition(Parent, &ParentX, &ParentY);
+				X -= ParentX;
+				Y -= ParentY;
+				Parent = SDL_GetWindowParent(Parent);
+			}
+		}
+		return;
+	}
+
+	// On X11, walk the parent chain subtracting each parent-relative ancestor's position.
+	// Only popup menus and tooltips use parent-relative positioning.
+	SDL_Window* Current = ThisWindow;
+	while (SDL_GetWindowFlags(Current) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP))
+	{
+		SDL_Window* Parent = SDL_GetWindowParent(Current);
+		if (!Parent)
+		{
+			break;
+		}
+
+		int32 ParentX, ParentY;
+		SDL_GetWindowPosition(Parent, &ParentX, &ParentY);
+		X -= ParentX;
+		Y -= ParentY;
+		Current = Parent;
+	}
+}
+
+void FLinuxWindow::GetParentRelativeOffset(SDL_PropertiesID Props, SDL_Window* StartParent, int32& X, int32& Y)
+{
+	X = 0;
+	Y = 0;
+
+	// On Wayland, popup positioning is handled by SDL's xdg_positioner — no offset needed here.
+	if (FLinuxPlatformApplicationMisc::IsUsingWayland())
+	{
+		return;
+	}
+
+
+	if (StartParent != nullptr &&
+		(SDL_GetBooleanProperty(Props, SDL_PROP_WINDOW_CREATE_MENU_BOOLEAN, false) ||
+		 SDL_GetBooleanProperty(Props, SDL_PROP_WINDOW_CREATE_TOOLTIP_BOOLEAN, false)))
+	{
+		int32 ParentX, ParentY;
+		SDL_GetWindowPosition(StartParent, &ParentX, &ParentY);
+		X -= ParentX;
+		Y -= ParentY;
+
+		// The parent may also be parent-relative; walk further up the chain.
+		ConvertToParentRelativePosition(StartParent, X, Y);
+	}
+}
+
 /** Native windows should implement MoveWindowTo by relocating the platform-specific window to (X,Y). */
 void FLinuxWindow::MoveWindowTo( int32 X, int32 Y )
 {
+	// On Wayland, toplevel windows are positioned by the compositor — force position to (0,0)
+	// so that SDL's cached position matches the parent-relative coordinate system that
+	// popup positioners expect.
+	if (FLinuxPlatformApplicationMisc::IsUsingWayland() &&
+		!(SDL_GetWindowFlags(HWnd) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)))
+	{
+		SDL_SetWindowPosition(HWnd, 0, 0);
+		return;
+	}
+
+	// NOTE: For SDL parent-relative windows, this modifies X and Y!
+	ConvertToParentRelativePosition(HWnd, X, Y);
+
 	if (UE_USING_BORDERS_AWARE_SDL)
 	{
 		SDL_SetWindowPosition( HWnd, X, Y );
@@ -512,9 +646,18 @@ void FLinuxWindow::Destroy()
 		OwningApplication->RemoveEventWindow( HWnd );
 		OwningApplication->RemoveNotificationWindow( HWnd );
 
-		UE_LOGF(LogLinuxWindow, Verbose, "Destroying SDL Window '%p'\n", HWnd);
+		UE_LOGF(LogLinuxWindow, Verbose, "Deferring SDL_DestroyWindow(%p) to next PumpMessages tick", HWnd);
 
-		SDL_DestroyWindow( HWnd );
+		// Disable presenting so the RHI thread stops using this surface immediately.
+		SDL_SetBooleanProperty(SDL_GetWindowProperties(HWnd), "UE.window.present_enabled", false);
+
+		// Remove the hit test callback to prevent SDL from calling into this (soon deleted) FLinuxWindow
+		// via pointer events dispatched during wl_display_roundtrip on other windows.
+		SDL_SetWindowHitTest(HWnd, nullptr, nullptr);
+
+		// Defer the actual SDL_DestroyWindow to the next PumpMessages tick so the RHI thread
+		// has time to finish any in-flight present operations on this window's surface.
+		FLinuxPlatformApplicationMisc::DeferDestroyWindow(HWnd);
 		HWnd = nullptr;
 	}
 }
@@ -549,6 +692,20 @@ void FLinuxWindow::Show()
 	{
 		bIsVisible = true;
 		SDL_ShowWindow( HWnd );
+
+		// Re-enable presenting now that the surface role is established.
+		// Also mark the window as having an external graphics context so that subsequent
+		// Show/Hide cycles skip SDL's buffer detach+commit (which conflicts with Vulkan presents).
+		if (HWnd)
+		{
+			SDL_SetBooleanProperty(SDL_GetWindowProperties(HWnd), "UE.window.present_enabled", true);
+			// After the first ShowWindow, tell SDL to skip buffer detach+commit on subsequent
+			// show/hide cycles since Vulkan now owns the surface commits.
+			if (FLinuxPlatformApplicationMisc::IsUsingWayland())
+			{
+				SDL_SetBooleanProperty(SDL_GetWindowProperties(HWnd), "UE.wayland.skip_surface_detach", true);
+			}
+		}
 	}
 }
 
@@ -558,9 +715,17 @@ void FLinuxWindow::Hide()
 	if ( bIsVisible )
 	{
 		bIsVisible = false;
+
+		// Signal the RHI thread to stop presenting to this surface.
+		if (HWnd)
+		{
+			SDL_SetBooleanProperty(SDL_GetWindowProperties(HWnd), "UE.window.present_enabled", false);
+		}
+
 		SDL_HideWindow( HWnd );
 	}
 }
+
 
 static void GetBestFullscreenResolution( SDL_HWindow hWnd, int32 *pWidth, int32 *pHeight )
 {
@@ -640,6 +805,9 @@ void FLinuxWindow::ReshapeWindow( int32 NewX, int32 NewY, int32 NewWidth, int32 
 
 		case EWindowMode::Windowed:
 		{
+			// NOTE: For SDL parent-relative windows, this modifies NewX and NewY!
+			ConvertToParentRelativePosition(HWnd, NewX, NewY);
+
 			if (UE_USING_BORDERS_AWARE_SDL == 0 && Definition->HasOSWindowBorder)
 			{
 				// we are passed coordinates of a client area, so account for decorations
@@ -647,7 +815,13 @@ void FLinuxWindow::ReshapeWindow( int32 NewX, int32 NewY, int32 NewWidth, int32 
 				NewX -= LeftBorderWidth;
 				NewY -= TopBorderHeight;
 			}
-			SDL_SetWindowPosition( HWnd, NewX, NewY );
+			// On Wayland, don't set position for toplevel windows — the compositor manages placement.
+			// Setting it would poison SDL's cached position used for popup offset calculations.
+			if (!FLinuxPlatformApplicationMisc::IsUsingWayland() ||
+				(SDL_GetWindowFlags(HWnd) & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)))
+			{
+				SDL_SetWindowPosition( HWnd, NewX, NewY );
+			}
 			SDL_SetWindowSize( HWnd, NewWidth, NewHeight );
 			SDL_SetWindowFullscreen(HWnd, false);
 			SDL_SyncWindow( HWnd );

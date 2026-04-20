@@ -358,9 +358,51 @@ void FVulkanLinuxPlatform::CreateSurface(FVulkanPlatformWindowContext& WindowCon
 {
 	EnsureSDLIsInited();
 
+	UE_LOGF(LogInit, Verbose, "FVulkanLinuxPlatform::CreateSurface: Window=%p, IsValid=%d",
+		WindowContext.GetWindowHandle(), IsWindowValid(WindowContext.GetWindowHandle()) ? 1 : 0);
 	if (SDL_Vulkan_CreateSurface((SDL_Window*)WindowContext.GetWindowHandle(), Instance, VulkanRHI::GetMemoryAllocator(nullptr), OutSurface) == false)
 	{
 		UE_LOGF(LogInit, Error, "Error initializing SDL Vulkan Surface: %s", SDL_GetError());
 		check(0);
 	}
+}
+
+bool FVulkanLinuxPlatform::IsWindowValid(void* WindowHandle)
+{
+	if (!WindowHandle)
+	{
+		return false;
+	}
+
+	SDL_Window* Window = static_cast<SDL_Window*>(WindowHandle);
+
+	// SDL_GetWindowID returns 0 for invalid/destroyed windows.
+	if (SDL_GetWindowID(Window) == 0)
+	{
+		return false;
+	}
+
+	// Check if presenting is disabled for this window. This is set to false during Hide()
+	// and Destroy() to prevent the RHI thread from presenting to a surface that is being
+	// torn down or has had its Wayland role removed.
+	if (!SDL_GetBooleanProperty(SDL_GetWindowProperties(Window), "UE.window.present_enabled", true))
+	{
+		return false;
+	}
+
+	// Also check SDL's own hidden flag — a hidden window has no valid surface role on Wayland.
+	if (SDL_GetWindowFlags(Window) & SDL_WINDOW_HIDDEN)
+	{
+		return false;
+	}
+
+	// On Wayland, the compositor can kill the display connection (e.g. protocol error).
+	// When this happens SDL sends SDL_EVENT_QUIT. Check for it here to break out of
+	// present/acquire loops that would otherwise spin forever on the dead connection.
+	if (SDL_HasEvent(SDL_EVENT_QUIT))
+	{
+		return false;
+	}
+
+	return true;
 }

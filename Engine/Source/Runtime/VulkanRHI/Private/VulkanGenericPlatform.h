@@ -118,6 +118,10 @@ public:
 	// Whether to attempt recreate swapchain when present or acqurire operations fail
 	static bool RecreateSwapchainOnFail() { return true; }
 
+	// Check if a native window handle is still valid for presentation.
+	// Platforms where surfaces can be invalidated externally (e.g. Wayland) should override this.
+	static bool IsWindowValid(void* WindowHandle) { return WindowHandle != nullptr; }
+
 	// Ensure the last frame completed on the GPU
 	static bool RequiresWaitingForFrameCompletionEvent() { return true; }
 

@@ -48,6 +48,9 @@ public:
 
 	static void CreateSurface(FVulkanPlatformWindowContext& WindowContext, VkInstance Instance, VkSurfaceKHR* OutSurface);
 
+	/** Returns false if the native window handle has been destroyed (e.g. Wayland surface invalidated). */
+	static bool IsWindowValid(void* WindowHandle);
+
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR; }
 
 	static bool SupportsASTCTextureFormats() { return PLATFORM_LINUXARM64; }

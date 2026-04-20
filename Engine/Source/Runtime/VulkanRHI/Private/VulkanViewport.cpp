@@ -185,7 +185,13 @@ bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context)
 	// Present the back buffer to the viewport window.
 	auto SwapChainJob = [PresentQueue, Viewport=this]()
 	{
-		// May happend if swapchain was recreated in DoCheckedSwapChainJob()
+		// The swapchain may have been destroyed if the window was closed.
+		if (!Viewport->SwapChain)
+		{
+			return (int32)FVulkanSwapChain::EStatus::Healthy;
+		}
+
+		// May happen if swapchain was recreated in DoCheckedSwapChainJob()
 		if (Viewport->AcquiredImageIndex == -1)
 		{
 			// Skip present silently if image has not been acquired
@@ -201,6 +207,12 @@ bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context)
 
 	while (FVulkanPlatformWindowContext::CanCreateSwapchainOnDemand() && Status < 0 && AttemptsPending > 0)
 	{
+		// Don't attempt to recreate if the window has been destroyed.
+		if (!FVulkanPlatform::IsWindowValid(WindowHandle))
+		{
+			return true;
+		}
+
 		if (Status == (int32)FVulkanSwapChain::EStatus::OutOfDate)
 		{
 			UE_LOGF(LogVulkanRHI, Verbose, "Swapchain is out of date! Trying to recreate the swapchain.");
@@ -230,7 +242,7 @@ bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context)
 
 bool FVulkanViewport::TryAcquireImageIndex()
 {
-	if (SwapChain)
+	if (SwapChain && FVulkanPlatform::IsWindowValid(WindowHandle))
 	{
 		int32 Result = SwapChain->AcquireImageIndex(&AcquiredSemaphore);
 		if (Result >= 0)
@@ -368,6 +380,12 @@ void FVulkanViewport::RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdLi
 
 	RHICmdList.EnqueueLambda([this, PreferredPixelFormat, &WindowContext](FRHICommandListBase& ExecutingCmdList)
 	{
+		// Skip swapchain recreation if the window has been destroyed or is no longer valid.
+		if (!FVulkanPlatform::IsWindowValid(WindowHandle))
+		{
+			return;
+		}
+
 		FVulkanSwapChainRecreateInfo RecreateInfo = { VK_NULL_HANDLE, VK_NULL_HANDLE };
 		DestroySwapchain(&RecreateInfo);
 		PixelFormat = PreferredPixelFormat;
@@ -758,6 +776,12 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 				// failing to do the delayacquire can only happen if we were in this mode to begin with
 				check(GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire);
 
+				// Don't attempt to recreate the swapchain if the window has been destroyed.
+				if (!FVulkanPlatform::IsWindowValid(WindowHandle))
+				{
+					return true;
+				}
+
 				UE_LOGF(LogVulkanRHI, Log, "AcquireNextImage() failed due to the outdated swapchain, not even attempting to present.");
 
 				FVulkanPlatformWindowContext WindowContext(GetWindowHandle());
@@ -799,6 +823,18 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 	bool bResult = false;
 	if (bNeedNativePresent && (!SupportsStandardSwapchain() || GVulkanDelayAcquireImage == EDelayAcquireImageType::DelayAcquire || RHIBackBuffer != nullptr))
 	{
+		// Skip present if the native window has been destroyed. On Wayland, presenting
+		// to a destroyed surface crashes in the driver's wl_proxy_marshal.
+		if (!FVulkanPlatform::IsWindowValid(WindowHandle))
+		{
+			AcquiredImageIndex = -1;
+			if (SwapChain)
+			{
+				SwapChain->ResetCurrentImageIndex();
+			}
+			return false;
+		}
+
 		if (SupportsStandardSwapchain() && !DoCheckedSwapChainJob(Context))
 		{
 			UE_LOGF(LogVulkanRHI, Error, "Swapchain present failed!");
