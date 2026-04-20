@@ -1360,16 +1360,22 @@ bool UPCGBasePointData::ProjectPoint(const FTransform& InTransform, const FBox& 
 	OutPoint.Color = WeightedColor;
 	OutPoint.Steepness = WeightedSteepness;
 
-	if (OutMetadata)
+	// Can only compute the metadata if the output metadata supports elements.
+	if (FPCGMetadataDomain* OutDomain = OutMetadata ? OutMetadata->GetMetadataDomain(PCGMetadataDomainID::Elements) : nullptr)
 	{
 		//TRACE_CPUPROFILER_EVENT_SCOPE(UPCGBasePointData::SamplePoint::SetupMetadata);
-		// Initialise metadata entry for this temporary point
-		OutPoint.MetadataEntry = OutMetadata ? (OutMetadata->HasParent(Metadata) ? OutMetadata->AddEntry(MetadataEntryRange[MaxContributor]) : OutMetadata->AddEntry()) : PCGInvalidEntryKey;
+		// Initialize metadata entry for this temporary point
+		const FPCGMetadataDomain* ThisDomain = ConstMetadata() ? ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Elements) : nullptr;
+		OutPoint.MetadataEntry = OutDomain->HasParent(ThisDomain) ? OutDomain->AddEntry(MetadataEntryRange[MaxContributor]) : OutDomain->AddEntry();
 		
 		if (ContributionsForMetadata.Num() > 1)
 		{
-			OutMetadata->ComputeWeightedAttribute(OutPoint.MetadataEntry, MakeArrayView(ContributionsForMetadata), Metadata);
+			OutDomain->ComputeWeightedAttribute(OutPoint.MetadataEntry, MakeArrayView(ContributionsForMetadata), ThisDomain);
 		}
+	}
+	else
+	{
+		OutPoint.MetadataEntry = PCGInvalidEntryKey;
 	}
 
 	return true;
