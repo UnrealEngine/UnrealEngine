@@ -2,6 +2,7 @@
 
 #include "SBuildActivity.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Internationalization/FastDecimalFormat.h"
 #include "Math/BasicMathExpressionEvaluator.h"
 #include "Math/UnitConversion.h"
@@ -140,6 +141,47 @@ TSharedPtr<SWidget> SBuildActivity::OnGetBuildActivityContextMenuContent()
 		NAME_None,
 		bRecursivelySearchable);
 
+	MenuBuilder.AddSubMenu(
+		LOCTEXT("BuildActivity_Copy", "Copy"),
+		LOCTEXT("BuildActivity_CopyTooltip", "Copy activity information to the clipboard"),
+		FNewMenuDelegate::CreateLambda([this](FMenuBuilder& SubMenuBuilder)
+		{
+			SubMenuBuilder.SetSearchable(false);
+			SubMenuBuilder.AddMenuEntry(
+				LOCTEXT("BuildActivity_CopyName", "Name"),
+				LOCTEXT("BuildActivity_CopyNameTooltip", "Copy the name of the activity to the clipboard"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(this, &SBuildActivity::CopyNameForBuildActivity)
+				),
+				NAME_None,
+				EUserInterfaceActionType::Button
+			);
+
+			SubMenuBuilder.AddMenuEntry(
+				LOCTEXT("BuildActivity_CopyCommit", "Commit"),
+				LOCTEXT("BuildActivity_CopyCommitTooltip", "Copy the commit or changelist number to the clipboard"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(this, &SBuildActivity::CopyCommitForBuildActivity)
+				),
+				NAME_None,
+				EUserInterfaceActionType::Button
+			);
+
+			SubMenuBuilder.AddMenuEntry(
+				LOCTEXT("BuildActivity_CopyDestination", "Destination"),
+				LOCTEXT("BuildActivity_CopyDestinationTooltip", "Copy the destination path or URL to the clipboard"),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateRaw(this, &SBuildActivity::CopyDestinationForBuildActivity)
+				),
+				NAME_None,
+				EUserInterfaceActionType::Button
+			);
+		})
+	);
+
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("BuildActivity_OpenDestination", "Open destination"),
 		LOCTEXT("BuildActivity_OpenDestinationTooltip", "Open the destination directory or page for the activity"),
@@ -263,7 +305,64 @@ void SBuildActivity::RetryBuildActivity()
 	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
 	{
 		AddBuildTransfer(ServiceInstance->RepeatBuildTransfer(SelectedItems[0]->Transfer),
-			SelectedItems[0]->Name, SelectedItems[0]->Platform);
+			SelectedItems[0]->Name, SelectedItems[0]->Platform, SelectedItems[0]->CommitIdentifier);
+	}
+}
+
+void SBuildActivity::CopyNameForBuildActivity() const
+{
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() == 1)
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*SelectedItems[0]->Name);
+	}
+}
+
+void SBuildActivity::CopyCommitForBuildActivity() const
+{
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() == 1)
+	{
+		FPlatformApplicationMisc::ClipboardCopy(*SelectedItems[0]->CommitIdentifier);
+	}
+}
+
+void SBuildActivity::CopyDestinationForBuildActivity() const
+{
+	using namespace UE::Zen::Build;
+
+	TArray<FBuildActivityPtr> SelectedItems = BuildActivityListView->GetSelectedItems();
+	if (SelectedItems.Num() != 1)
+	{
+		return;
+	}
+
+	const TSharedPtr<FBuildActivity>& Item = SelectedItems[0];
+	switch (Item->Transfer.GetType())
+	{
+	case FBuildServiceInstance::FBuildTransfer::EType::Oplog:
+		{
+			const FString Separator(TEXT("/"));
+			FString ProjectId;
+			FString OplogId;
+			if (Item->Transfer.GetDestination().Split(Separator, &ProjectId, &OplogId, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
+			{
+				UE::Zen::FZenLocalServiceRunContext RunContext;
+				uint16 LocalPort = 8558;
+				if (UE::Zen::TryGetLocalServiceRunContext(RunContext))
+				{
+					UE::Zen::IsLocalServiceRunning(*RunContext.GetDataPath(), &LocalPort);
+				}
+				FString Url = FString::Printf(TEXT("http://localhost:%d/dashboard/?page=oplog&project=%s&oplog=%s"), LocalPort, *ProjectId, *OplogId);
+				FPlatformApplicationMisc::ClipboardCopy(*Url);
+			}
+		}
+		break;
+	case FBuildServiceInstance::FBuildTransfer::EType::Files:
+		{
+			FPlatformApplicationMisc::ClipboardCopy(*Item->Transfer.GetDestination());
+		}
+		break;
 	}
 }
 

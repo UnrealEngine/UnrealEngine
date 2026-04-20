@@ -35,9 +35,10 @@ DECLARE_DELEGATE_TwoParams(FPreBuildTransfer, FString& /*HostOverride*/, UE::Zen
 
 DECLARE_DELEGATE_TwoParams(FPreOplogBuildTransfer, FString& /*HostOverride*/, UE::Zen::Build::EBuildTransferRequestFlags& /*RequestFlags*/);
 
-DECLARE_DELEGATE_ThreeParams(FOnBuildTransferStarted, UE::Zen::Build::FBuildServiceInstance::FBuildTransfer /*Transfer*/,
+DECLARE_DELEGATE_FourParams(FOnBuildTransferStarted, UE::Zen::Build::FBuildServiceInstance::FBuildTransfer /*Transfer*/,
 	FStringView /*Name*/,
-	FStringView /*Platform*/);
+	FStringView /*Platform*/,
+	FStringView /*CommitIdentifier*/);
 
 class SBuildSelection : public SCompoundWidget
 {

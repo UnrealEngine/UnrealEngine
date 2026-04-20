@@ -51,6 +51,39 @@ namespace UE::BuildSelection::Internal
 		const FName ColCategory = TEXT("Category");
 		const FName ColCreated = TEXT("Created");
 	}
+
+	static FText FormatRelativeTime(const FDateTime& InTime)
+	{
+		const FTimespan Elapsed = FDateTime::UtcNow() - InTime;
+		const double TotalMinutes = Elapsed.GetTotalMinutes();
+		const double TotalHours = Elapsed.GetTotalHours();
+		const double TotalDays = Elapsed.GetTotalDays();
+
+		if (TotalMinutes < 1.0)
+		{
+			return LOCTEXT("RelativeTime_LessThanAMinute", "less than a minute ago");
+		}
+		else if (TotalMinutes < 60.0)
+		{
+			const int32 Minutes = FMath::FloorToInt32(TotalMinutes);
+			return FText::Format(LOCTEXT("RelativeTime_MinutesAgo", "{0} {0}|plural(one=minute,other=minutes) ago"), Minutes);
+		}
+		else if (TotalHours < 24.0)
+		{
+			const int32 Hours = FMath::FloorToInt32(TotalHours);
+			return FText::Format(LOCTEXT("RelativeTime_HoursAgo", "{0} {0}|plural(one=hour,other=hours) ago"), Hours);
+		}
+		else if (TotalDays < 14.0)
+		{
+			const int32 Days = FMath::FloorToInt32(TotalDays);
+			return FText::Format(LOCTEXT("RelativeTime_DaysAgo", "{0} {0}|plural(one=day,other=days) ago"), Days);
+		}
+		else
+		{
+			const int32 Weeks = FMath::FloorToInt32(TotalDays / 7.0);
+			return FText::Format(LOCTEXT("RelativeTime_WeeksAgo", "{0} {0}|plural(one=week,other=weeks) ago"), Weeks);
+		}
+	}
 }
 
 TPair<FRegexPattern, SBuildSelection::FKnownBuildType> SBuildSelection::MakeKnownBuildTypePattern(const FStringView InPattern, EBuildType Type, FText&& InText, int InDefaultSelectionOrdering)
@@ -1011,7 +1044,8 @@ bool SBuildSelection::DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) con
 		return true;
 	}
 
-	if (FText::AsDateTime(InItem->CreatedAt, EDateTimeStyle::Short, EDateTimeStyle::Short, FString(), FInternationalization::Get().GetCulture(FPlatformMisc::GetDefaultLocale())).ToString().Contains(SelectedTextFilter))
+	if (FText::AsDateTime(InItem->CreatedAt, EDateTimeStyle::Short, EDateTimeStyle::Short, FString(), FInternationalization::Get().GetCulture(FPlatformMisc::GetDefaultLocale())).ToString().Contains(SelectedTextFilter) ||
+		UE::BuildSelection::Internal::FormatRelativeTime(InItem->CreatedAt).ToString().Contains(SelectedTextFilter))
 	{
 		return true;
 	}
@@ -1601,7 +1635,7 @@ bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& Arti
 				TargetPlatformName,
 				HostOverride,
 				RequestFlags);
-		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, Group.DisplayName, ArtifactName);
+		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, Group.DisplayName, ArtifactName, Group.CommitIdentifier);
 	}
 	else
 	{
@@ -1614,6 +1648,7 @@ bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& Arti
 		{
 			DestinationFolder = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
 		}
+		FPaths::MakePlatformFilename(DestinationFolder);
 
 		FString HostOverride;
 		EBuildTransferRequestFlags RequestFlags = EBuildTransferRequestFlags::Scavenge;
@@ -1634,7 +1669,7 @@ bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& Arti
 				HostOverride,
 				RequestFlags);
 		FString BuildTransferName = FString::Printf(TEXT("%s%s"), *Group.DisplayName, DownloadSpecJSONContents.IsEmpty() ? TEXT("") : TEXT("*"));
-		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, BuildTransferName, ArtifactName);
+		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, BuildTransferName, ArtifactName, Group.CommitIdentifier);
 	}
 
 	return true;
@@ -2261,7 +2296,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 						.FillWidth(0.25f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
 					+ SHeaderRow::Column(FBuildGroupIds::ColCreated).DefaultLabel(LOCTEXT("BuildSelection_BuildGroupColCreated", "Created"))
 						.DefaultTooltip(LOCTEXT("BuildSelection_BuildGroupColCreatedTooltip", "When the build was created"))
-						.FillWidth(0.15f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
+						.FillWidth(0.25f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Center).VAlignCell(VAlign_Center)
 						.SortMode(this, &SBuildSelection::GetColumnSortMode, FBuildGroupIds::ColCreated)
 						.OnSort(this, &SBuildSelection::OnColumnSortModeChanged)
 				)
@@ -2459,11 +2494,13 @@ SBuildGroupTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 	{
 		if (BuildGroup->CreatedAt.GetTicks() != 0)
 		{
+			FText RelativeTime = UE::BuildSelection::Internal::FormatRelativeTime(BuildGroup->CreatedAt);
+			FText AbsoluteTime = FText::AsDateTime(BuildGroup->CreatedAt, EDateTimeStyle::Short, EDateTimeStyle::Short, FString(), FInternationalization::Get().GetCulture(FPlatformMisc::GetDefaultLocale()));
 			return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
 				.Padding(1.f,1.f)
 				[
-					SNew(STextBlock).Text(FText::AsDateTime(BuildGroup->CreatedAt, EDateTimeStyle::Short, EDateTimeStyle::Short, FString(), FInternationalization::Get().GetCulture(FPlatformMisc::GetDefaultLocale())))
+					SNew(STextBlock).Text(FText::Format(LOCTEXT("BuildSelection_BuildGroupCreatedFmt", "{0} ({1})"), RelativeTime, AbsoluteTime))
 				];
 		}
 	}

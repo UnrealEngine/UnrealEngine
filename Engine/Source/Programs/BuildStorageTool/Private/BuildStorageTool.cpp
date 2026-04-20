@@ -758,9 +758,9 @@ public:
 								}
 							})
 						.OnBuildTransferStarted_Lambda([this]
-							(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform)
+							(UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer, FStringView Name, FStringView Platform, FStringView CommitIdentifier)
 							{
-								BuildActivity->AddBuildTransfer(Transfer, Name, Platform);
+								BuildActivity->AddBuildTransfer(Transfer, Name, Platform, CommitIdentifier);
 							})
 					]
 
