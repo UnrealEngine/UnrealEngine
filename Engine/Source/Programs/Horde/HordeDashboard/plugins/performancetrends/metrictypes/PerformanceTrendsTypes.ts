@@ -11,9 +11,10 @@ import { IMetricViewGenerator } from "../viewgenerators/PerformanceTrendRenderTy
 export const NO_RESOLVE_TYPE_FOUND: string = "no-resolved-type";
 
 /**
- * Unified metric constraint which defines a summary metric that is validateable, and initializable.
+ * Unified metric constraint which defines a performance trend context that is validateable, and initializable.
+ * All metric types must extend PerformanceTrendContext to participate in the visualization system.
  */
-export type MetricConstraint = ISummaryMetric & IValidatable & IInitializable;
+export type MetricConstraint = PerformanceTrendContext & IValidatable & IInitializable;
 
 // #region -- Metric Registry, Providers, and Factories --
 
@@ -188,7 +189,7 @@ export interface IInitializable {
 /**
  * An interface used to request and retrieve metrics.
  */
-export interface ISummaryMetricProvider<T extends ISummaryMetric> {
+export interface ISummaryMetricProvider<T extends PerformanceTrendContext> {
 
     /**
      * Constructs a summary metric from a raw payload.

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Checkbox, Dialog, DialogType, DirectionalHint, Dropdown, IDropdownOption, Label, PrimaryButton, Spinner, SpinnerSize, Stack, TooltipHost } from "@fluentui/react"
+import { Checkbox, DefaultButton, Dialog, DialogType, DirectionalHint, Dropdown, IDropdownOption, Label, PrimaryButton, Spinner, SpinnerSize, Stack, TooltipHost } from "@fluentui/react"
 import { observer } from "mobx-react-lite";
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getHordeStyling } from "horde/styles/Styles";
 import { TopNav } from "horde/components/TopNav";
 import { Breadcrumbs } from "horde/components/Breadcrumbs";
@@ -26,8 +26,12 @@ import { GroupByOption, PerformanceTrendUIOptionsState } from "./filters/Perform
 import { KeyStatsData } from "./metrictypes/KeyStatsData";
 import { MetricConstraint, NO_RESOLVE_TYPE_FOUND, MetricTypeRegistry, PerformanceTrendContext } from "./metrictypes/PerformanceTrendsTypes";
 import { PerformanceTrendDataHandler, PerformanceTrendFilter } from "./PerformanceTrendsDataHandler";
-import { decodeMetricTypeKey } from "./responses/FilterKeys";
+import { decodeMetricTypeKey, decodeStreamKey, decodePlatformKey } from "./responses/FilterKeys";
 import { IMetricViewGenerator, IMetricDetailedView, IMetricView } from "./viewgenerators/PerformanceTrendRenderTypes";
+import { BudgetModal } from "./components/BudgetModal";
+import { getBudgets, PerformanceBudgetResponse } from "./api";
+import { keyStatsReferenceAdapter } from "./adapters/KeyStatsReferenceAdapter";
+import { MetricReferencePoint } from "./viewgenerators/PerformanceTrendRenderTypes";
 
 // #region -- Visual Components --
 
@@ -40,14 +44,119 @@ function selectDataProviderAndViewGenerator(performanceTrendOptions: Performance
     return MetricTypeRegistry.get(metricType);
 }
 
-const PerformanceTrendSidebar: React.FC<{ performanceTrendOptions: PerformanceTrendOptionsController }> = observer(function ConstructPerformanceTrendsSidebar({ performanceTrendOptions: performanceTrendOptions }) {
+interface PerformanceTrendSidebarProps {
+    performanceTrendOptions: PerformanceTrendOptionsController;
+    onBudgetChange?: (budget: PerformanceBudgetResponse | undefined) => void;
+}
+
+const PerformanceTrendSidebar: React.FC<PerformanceTrendSidebarProps> = observer(function ConstructPerformanceTrendsSidebar({ performanceTrendOptions, onBudgetChange }) {
     const { hordeClasses, modeColors } = getHordeStyling();
 
     // #region -- UI Controls --
 
     const [curveGraphLine, setCurveGraphLine] = useState(() => performanceTrendOptions.uiState.curveGraphLine)
     const [groupByOption, setGroupByOption] = useState<GroupByOption>(() => performanceTrendOptions.uiState.groupByOption);
+    const [showBudgetModal, setShowBudgetModal] = useState(false);
+    const [budgetToEdit, setBudgetToEdit] = useState<PerformanceBudgetResponse | undefined>(undefined);
+    const [availableBudgets, setAvailableBudgets] = useState<PerformanceBudgetResponse[]>([]);
+    const [selectedBudgetId, setSelectedBudgetId] = useState<string | undefined>(undefined);
+    const [loadingBudgets, setLoadingBudgets] = useState(false);
     const { dataProvider, viewGenerator } = selectDataProviderAndViewGenerator(performanceTrendOptions);
+
+    // Get the selected stream, test project, and platforms for fetching budgets
+    const selectedStreamKeys = performanceTrendOptions.state.publishedEnabledStreamKeys;
+    const selectedTestProjects = performanceTrendOptions.state.publishedEnabledProjectKeys;
+    const selectedPlatformKeys = performanceTrendOptions.state.publishedEnabledPlatforms;
+
+    const firstStreamId = useMemo(() => {
+        if (selectedStreamKeys.length === 0) return undefined;
+        const decoded = decodeStreamKey(selectedStreamKeys[0]);
+        return decoded?.stream;
+    }, [selectedStreamKeys]);
+    const firstTestProject = selectedTestProjects[0];
+
+    // Decode selected platforms for client-side filtering
+    const selectedPlatforms = useMemo(() => {
+        const platforms: string[] = [];
+        for (const key of selectedPlatformKeys) {
+            const decoded = decodePlatformKey(key);
+            if (decoded) {
+                platforms.push(decoded.platform);
+            } else {
+                platforms.push(key);
+            }
+        }
+        return platforms;
+    }, [selectedPlatformKeys]);
+
+    // Fetch budgets when stream or test project changes
+    const fetchBudgets = useCallback(async () => {
+        if (!firstStreamId) {
+            setAvailableBudgets([]);
+            setSelectedBudgetId(undefined);
+            return;
+        }
+
+        setLoadingBudgets(true);
+        try {
+            // Fetch all budgets for stream/testProject (no platform filter)
+            // We'll filter client-side based on selected platforms
+            const budgets = await getBudgets(firstStreamId, firstTestProject);
+            setAvailableBudgets(budgets);
+            // Clear selection if current budget is no longer available
+            if (selectedBudgetId && !budgets.some(b => b.id === selectedBudgetId)) {
+                setSelectedBudgetId(undefined);
+            }
+        } catch (error) {
+            console.error('Failed to fetch budgets:', error);
+            setAvailableBudgets([]);
+        } finally {
+            setLoadingBudgets(false);
+        }
+    }, [firstStreamId, firstTestProject, selectedBudgetId]);
+
+    useEffect(() => {
+        fetchBudgets();
+    }, [firstStreamId, firstTestProject]);
+
+    // Filter budgets based on selected platforms and build dropdown options
+    const budgetOptions: IDropdownOption[] = useMemo(() => {
+        const options: IDropdownOption[] = [{ key: '', text: '(No Budget Selected)' }];
+
+        for (const budget of availableBudgets) {
+            // Budget applies if:
+            // 1. No platforms specified (applies to all), OR
+            // 2. At least one selected platform matches the budget's platforms
+            const appliesToAllPlatforms = !budget.platforms || budget.platforms.length === 0;
+            const matchesSelectedPlatforms = selectedPlatforms.length === 0 ||
+                appliesToAllPlatforms ||
+                selectedPlatforms.some(p => budget.platforms?.includes(p));
+
+            if (matchesSelectedPlatforms) {
+                options.push({
+                    key: budget.id,
+                    text: budget.name,
+                    title: budget.description || undefined
+                });
+            }
+        }
+        return options;
+    }, [availableBudgets, selectedPlatforms]);
+
+    // Clear selected budget if it no longer matches the current platform selection
+    useEffect(() => {
+        if (selectedBudgetId && !budgetOptions.some(opt => opt.key === selectedBudgetId)) {
+            setSelectedBudgetId(undefined);
+        }
+    }, [budgetOptions, selectedBudgetId]);
+
+    // Notify parent when selected budget changes
+    useEffect(() => {
+        const selectedBudget = selectedBudgetId
+            ? availableBudgets.find(b => b.id === selectedBudgetId)
+            : undefined;
+        onBudgetChange?.(selectedBudget);
+    }, [selectedBudgetId, availableBudgets, onBudgetChange]);
 
     const groupByOptions: IDropdownOption<GroupByOption>[] = [
         { key: 'platform', text: 'Platform', data: 'platform' },
@@ -90,10 +199,8 @@ const PerformanceTrendSidebar: React.FC<{ performanceTrendOptions: PerformanceTr
                             padding: 8,
                         },
                     }}
+                    tokens={{ childrenGap: 12 }}
                 >
-                    <Stack style={{ paddingTop: 0, paddingBottom: 4 }}>
-                        <Label>Performance Trend Filters</Label>
-                    </Stack>
                     <Stack
                         tokens={{ childrenGap: 12 }}
                         styles={{
@@ -103,6 +210,9 @@ const PerformanceTrendSidebar: React.FC<{ performanceTrendOptions: PerformanceTr
                                 padding: 8,
                             },
                         }}>
+                        <Stack style={{ paddingTop: 0, paddingBottom: 4 }}>
+                            <Label>Performance Trend Filters</Label>
+                        </Stack>
                         <TestProjectDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
                         <TestIdentitiesTypeDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
                         <MetricSummaryTypeDropdownSingle handler={optionsHandler} performanceTrendOptions={performanceTrendOptions} />
@@ -128,6 +238,70 @@ const PerformanceTrendSidebar: React.FC<{ performanceTrendOptions: PerformanceTr
                                     performanceTrendOptions.commitTransactionSession();
                                 });
                             }} />
+                        </TooltipHost>
+                    </Stack>
+                    <Stack
+                        styles={{
+                            root: {
+                                border: `1px solid ${modeColors.content}`,
+                                borderRadius: 4,
+                                padding: 8,
+                            },
+                        }}>
+                        <Stack style={{ paddingTop: 0, paddingBottom: 4 }}>
+                            <Label>Performance Budgets</Label>
+                        </Stack>
+                        <TooltipHost content={
+                            <div style={{ maxWidth: 300 }}>
+                                <div>
+                                    Select a saved performance budget to compare against. Budgets define threshold values for metrics.
+                                </div>
+                            </div>
+                        }
+                            calloutProps={{
+                                directionalHint: DirectionalHint.rightCenter
+                            }}
+                        >
+                            <Dropdown
+                                label="Active Budget"
+                                selectedKey={selectedBudgetId ?? ''}
+                                style={{ paddingBottom: "10px" }}
+                                options={budgetOptions}
+                                onChange={(_, option) => setSelectedBudgetId(option?.key as string || undefined)}
+                                disabled={loadingBudgets || !firstStreamId}
+                                placeholder={loadingBudgets ? "Loading budgets..." : "(No Budget Selected)"}
+                            />
+                        </TooltipHost>
+                        <TooltipHost content={
+                            <div style={{ maxWidth: 300 }}>
+                                <div>
+                                    {selectedBudgetId
+                                        ? "Edit the currently selected performance budget."
+                                        : "Create a new performance budget for the currently selected test types and metrics."}
+                                </div>
+                            </div>
+                        }
+                            calloutProps={{
+                                directionalHint: DirectionalHint.rightCenter
+                            }}
+                        >
+                            <PrimaryButton
+                                text={selectedBudgetId ? "Edit Budget" : "Create Budget"}
+                                iconProps={{ iconName: selectedBudgetId ? 'Edit' : 'Add' }}
+                                onClick={() => {
+                                    if (selectedBudgetId) {
+                                        const budget = availableBudgets.find(b => b.id === selectedBudgetId);
+                                        if (budget) {
+                                            setBudgetToEdit(budget);
+                                            setShowBudgetModal(true);
+                                        }
+                                    } else {
+                                        setBudgetToEdit(undefined);
+                                        setShowBudgetModal(true);
+                                    }
+                                }}
+                                disabled={!selectedBudgetId && (performanceTrendOptions.state.publishedEnabledTestTypeKeys.length === 0 || performanceTrendOptions.state.publishedEnabledStreamKeys.length === 0)}
+                            />
                         </TooltipHost>
                     </Stack>
                     <Stack
@@ -184,6 +358,19 @@ const PerformanceTrendSidebar: React.FC<{ performanceTrendOptions: PerformanceTr
                     </Stack>
                 </Stack>
             </Stack>
+            {showBudgetModal && (
+                <BudgetModal
+                    performanceTrendOptions={performanceTrendOptions}
+                    viewGenerator={viewGenerator}
+                    budgetToEdit={budgetToEdit}
+                    onDismiss={() => {
+                        setShowBudgetModal(false);
+                        setBudgetToEdit(undefined);
+                        // Refresh budgets list after modal closes
+                        fetchBudgets();
+                    }}
+                />
+            )}
         </Stack>
     )
 });
@@ -193,6 +380,7 @@ interface AnalyticsGraphClusterProps {
     viewGenerator: IMetricViewGenerator<MetricConstraint>;
     performanceTrendOptions: PerformanceTrendOptionsController;
     selectionHandler?: MetricSelectionHandler<PerformanceTrendContext>;
+    referencePoint?: MetricReferencePoint<MetricConstraint>;
 }
 
 type MetricDetailModalProps = {
@@ -239,7 +427,7 @@ const MetricDetailModal: React.FC<MetricDetailModalProps> = ({ context, performa
     );
 };
 
-const AnalyticsGraphCluster: React.FC<AnalyticsGraphClusterProps> = observer(({ dataProvider, viewGenerator, performanceTrendOptions, selectionHandler }) => {
+const AnalyticsGraphCluster: React.FC<AnalyticsGraphClusterProps> = observer(({ dataProvider, viewGenerator, performanceTrendOptions, selectionHandler, referencePoint }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const [containerWidth, setContainerWidth] = useState(0);
 
@@ -269,7 +457,7 @@ const AnalyticsGraphCluster: React.FC<AnalyticsGraphClusterProps> = observer(({ 
     //  - We do not know if it will be observed properly (derived components in getViews() impl may not be observed, as an example)
     //  - Any closures within the getViews delegate (where observed views are modulated) outside of the observable section will un-observe parameters
     //  - This is the safest way to guarantee that we perform a redraw
-    const views: IMetricView[] = useMemo(() => viewGenerator.getViews(dataProvider.data, performanceTrendOptions.uiState, selectionHandler), [viewGenerator, dataProvider.data, performanceTrendOptions.uiOptionsChangeVersion]);
+    const views: IMetricView[] = useMemo(() => viewGenerator.getViews(dataProvider.data, performanceTrendOptions.uiState, selectionHandler, referencePoint), [viewGenerator, dataProvider.data, performanceTrendOptions.uiOptionsChangeVersion, referencePoint]);
 
     const columnWidth = containerWidth ? Math.floor((containerWidth - 12) / 2) : 300;
 
@@ -286,7 +474,13 @@ const AnalyticsGraphCluster: React.FC<AnalyticsGraphClusterProps> = observer(({ 
     );
 });
 
-const PerformanceTrendComponent: React.FC<{ performanceTrendOptions: PerformanceTrendOptionsController, filter: PerformanceTrendFilter }> = observer(({ performanceTrendOptions, filter }) => {
+interface PerformanceTrendComponentProps {
+    performanceTrendOptions: PerformanceTrendOptionsController;
+    filter: PerformanceTrendFilter;
+    selectedBudget?: PerformanceBudgetResponse;
+}
+
+const PerformanceTrendComponent: React.FC<PerformanceTrendComponentProps> = observer(({ performanceTrendOptions, filter, selectedBudget }) => {
     const { hordeClasses, modeColors } = getHordeStyling();
     const [selectedMetric, setSelectedMetric] = useState<PerformanceTrendContext[] | null>(null);
     const { dataProvider, viewGenerator } = selectDataProviderAndViewGenerator(performanceTrendOptions);
@@ -294,6 +488,13 @@ const PerformanceTrendComponent: React.FC<{ performanceTrendOptions: Performance
     const handleMetricSelection: MetricSelectionHandler<PerformanceTrendContext> = (context) => {
         setSelectedMetric(context);
     };
+
+    // Convert selected budget to reference point using adapter
+    const referencePoint = useMemo(() => {
+        if (!selectedBudget) return undefined;
+        // Use the adapter to convert budget to strongly-typed reference point
+        return keyStatsReferenceAdapter.fromBudget(selectedBudget);
+    }, [selectedBudget]);
 
     useEffect(() => {
         if (dataProvider) {
@@ -318,7 +519,7 @@ const PerformanceTrendComponent: React.FC<{ performanceTrendOptions: Performance
         </Text>) : (
         <Stack styles={{ root: { width: "100%" } }} tokens={{ childrenGap: 24 }}>
             {selectedMetric && (<MetricDetailModal context={selectedMetric} viewGenerator={viewGenerator} performanceTrendOptions={performanceTrendOptions} onDismiss={() => setSelectedMetric(null)} />)}
-            <AnalyticsGraphCluster dataProvider={dataProvider} viewGenerator={viewGenerator} performanceTrendOptions={performanceTrendOptionsController} selectionHandler={handleMetricSelection} />
+            <AnalyticsGraphCluster dataProvider={dataProvider} viewGenerator={viewGenerator} performanceTrendOptions={performanceTrendOptionsController} selectionHandler={handleMetricSelection} referencePoint={referencePoint} />
             <Stack></Stack>
             {/*<CSVTable dataProvider={dataProvider} columnProvider={dataProvider} />*/}
         </Stack>
@@ -332,6 +533,7 @@ const PerformanceTrendComponent: React.FC<{ performanceTrendOptions: Performance
 export const PerformanceTrendsView: React.FC = observer(() => {
     const { hordeClasses, modeColors } = getHordeStyling();
     const windowSize = useWindowSize();
+    const [selectedBudget, setSelectedBudget] = useState<PerformanceBudgetResponse | undefined>(undefined);
 
     const filter: PerformanceTrendFilter = useMemo(() => {
         return {
@@ -355,6 +557,10 @@ export const PerformanceTrendsView: React.FC = observer(() => {
         performanceTrendOptionsState.publishedEnabledEndCommit
     ]);
 
+    const handleBudgetChange = useCallback((budget: PerformanceBudgetResponse | undefined) => {
+        setSelectedBudget(budget);
+    }, []);
+
     return (
         <Stack className={hordeClasses.horde}>
             <PerformanceTrendUrlSync buildHealthController={performanceTrendOptionsController} handler={optionsHandler} />
@@ -365,7 +571,7 @@ export const PerformanceTrendsView: React.FC = observer(() => {
                 <Stack horizontalAlign="center" grow styles={{ root: { width: "100%", padding: 12, backgroundColor: modeColors.background } }}>
                     <Stack styles={{ root: { width: "100%" } }}>
                         <Stack horizontal styles={{ root: { minHeight: '85vh', maxHeight: '85vh' } }} >
-                            <PerformanceTrendSidebar performanceTrendOptions={performanceTrendOptionsController} />
+                            <PerformanceTrendSidebar performanceTrendOptions={performanceTrendOptionsController} onBudgetChange={handleBudgetChange} />
                             <Stack id="parent-performance-trends" styles={{
                                 root: {
                                     overflowX: "hidden",
@@ -378,7 +584,7 @@ export const PerformanceTrendsView: React.FC = observer(() => {
                                     flex: 1,
                                 }
                             }}>
-                                <PerformanceTrendComponent performanceTrendOptions={performanceTrendOptionsController} filter={filter} />
+                                <PerformanceTrendComponent performanceTrendOptions={performanceTrendOptionsController} filter={filter} selectedBudget={selectedBudget} />
                             </Stack>
                         </Stack>
                     </Stack>

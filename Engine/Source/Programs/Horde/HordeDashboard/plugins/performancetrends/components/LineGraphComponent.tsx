@@ -4,9 +4,39 @@ import React, { useEffect, useRef, useState } from "react";
 import * as d3 from "d3";
 import { getHordeStyling, preloadFonts } from "horde/styles/Styles";
 import { graphColors } from "hordePlugins/analytics/telemetryData";
-import { ISummaryMetric } from "../metrictypes/PerformanceTrendsTypes";
+import { PerformanceTrendContext } from "../metrictypes/PerformanceTrendsTypes";
 
-export type MetricSelectionHandler<T extends ISummaryMetric> = (selectedSeriesElements: T[]) => void
+/**
+ * Muted color palette for reference lines (budgets, thresholds, etc.).
+ * Designed to be visually distinct from data series colors while remaining subtle.
+ * Uses desaturated hues for better differentiation.
+ */
+const referenceLineColors = [
+    "#7c3aed", // violet-600
+    "#0891b2", // cyan-600
+    "#c026d3", // fuchsia-600
+    "#ea580c", // orange-600
+    "#4f46e5", // indigo-600
+    "#0d9488", // teal-600
+    "#db2777", // pink-600
+    "#65a30d", // lime-600
+];
+
+export type MetricSelectionHandler<T extends PerformanceTrendContext> = (selectedSeriesElements: T[]) => void
+
+/**
+ * Represents a horizontal reference line to be drawn on the chart.
+ */
+export interface ReferenceLine {
+    /** The y-axis value at which to draw the line. */
+    value: number;
+    /** Display label for the reference line (shown in legend). */
+    label: string;
+    /** Color of the reference line. Defaults to a red tone. */
+    color?: string;
+    /** Whether to render as a dashed line. Defaults to true. */
+    dashed?: boolean;
+}
 
 const LEGEND_SIZE_DEFAULT: number = 225;
 const DEFAULT_TOOLTIP_WIDTH_ESTIMATE = 200;
@@ -14,7 +44,7 @@ const DEFAULT_TOOLTIP_WIDTH_ESTIMATE = 200;
 /**
  * Properties for the line graph component.
  */
-export interface LineGraphProps<T extends ISummaryMetric> {
+export interface LineGraphProps<T extends PerformanceTrendContext> {
     /**
      * 2d array representing a list of series, each containing it's own numerical data.
      */
@@ -60,12 +90,18 @@ export interface LineGraphProps<T extends ISummaryMetric> {
 
     /**
      * Onclick delegate
-     * @returns 
+     * @returns
      */
     onClick?: MetricSelectionHandler<T>;
+
+    /**
+     * Optional reference lines to draw as horizontal lines on the chart.
+     * Typically used to show budget thresholds or target values.
+     */
+    referenceLines?: ReferenceLine[];
 }
 
-export interface SeriesConfig<T extends ISummaryMetric> {
+export interface SeriesConfig<T extends PerformanceTrendContext> {
     data: T[];
     yAccessor: (item: T) => number;
     label: string;
@@ -77,7 +113,7 @@ export interface SeriesConfig<T extends ISummaryMetric> {
  * @param props The properties to use in constructing the Line Graph.
  * @returns The line graph component.
  */
-export function LineGraph<T extends ISummaryMetric>({ series, xAccessor, yAxisLabel, xAxisLabel, width = 300, height = 150, yAxisZeroScale = false, applyCurveSmoothing = false, onClick = undefined }: LineGraphProps<T>): React.ReactElement {
+export function LineGraph<T extends PerformanceTrendContext>({ series, xAccessor, yAxisLabel, xAxisLabel, width = 300, height = 150, yAxisZeroScale = false, applyCurveSmoothing = false, onClick = undefined, referenceLines = [] }: LineGraphProps<T>): React.ReactElement {
     const { modeColors, _hordeClasses, _detailClasses } = getHordeStyling();
 
     // #region -- Graph Component Refs & State --
@@ -142,6 +178,29 @@ export function LineGraph<T extends ISummaryMetric>({ series, xAccessor, yAxisLa
         row.appendChild(valueEl);
 
         container.appendChild(row);
+    }
+
+    let generateTooltipSubheader = (tooltipContent: HTMLDivElement, text: string) => {
+        let container = tooltipContent.querySelector(
+            ".tooltipContentContainer"
+        ) as HTMLDivElement | null;
+
+        if (!container) {
+            container = document.createElement("div");
+            container.className = "tooltipContentContainer";
+            tooltipContent.appendChild(container);
+        }
+
+        const subheader = document.createElement("div");
+        subheader.className = "tooltipSubheader";
+        subheader.style.marginTop = "8px";
+        subheader.style.marginBottom = "4px";
+        subheader.style.fontWeight = "bold";
+        subheader.style.borderBottom = "1px solid #666";
+        subheader.style.paddingBottom = "2px";
+        subheader.textContent = text;
+
+        container.appendChild(subheader);
     }
 
     // #endregion -- Tool Tip Helpers --
@@ -420,6 +479,29 @@ export function LineGraph<T extends ISummaryMetric>({ series, xAccessor, yAxisLa
 
         // #endregion -- Line Drawing --
 
+        // #region -- Reference Lines --
+
+        referenceLines.forEach((refLine, refIdx) => {
+            const yPos = y(refLine.value);
+            const lineColor = refLine.color ?? referenceLineColors[refIdx % referenceLineColors.length];
+            const isDashed = refLine.dashed !== false; // Default to dashed
+
+            // Only draw if the line is within the visible y-axis range
+            if (yPos >= 0 && yPos <= innerHeight) {
+                g.append("line")
+                    .attr("x1", 0)
+                    .attr("x2", innerWidth)
+                    .attr("y1", yPos)
+                    .attr("y2", yPos)
+                    .attr("stroke", lineColor)
+                    .attr("stroke-width", 1.5)
+                    .attr("stroke-dasharray", isDashed ? "6,4" : "none")
+                    .attr("class", "reference-line");
+            }
+        });
+
+        // #endregion -- Reference Lines --
+
         // #region -- Tooltip & Accessibility Controls --
 
         // Vertical hover line
@@ -548,6 +630,47 @@ export function LineGraph<T extends ISummaryMetric>({ series, xAccessor, yAxisLa
                         .attr("fill", colors[idx]);
                 }
 
+                // Add reference lines to tooltip (always shown at hover position, regardless of data)
+                if (referenceLines.length > 0) {
+                    // Use snapped position if available, otherwise use direct hover position
+                    const xPosForRef = snappedX !== null ? xScale(snappedX) : xScale(hoveredX);
+
+                    // If no data was found at hover position, still show the CL header
+                    if (snappedX === null) {
+                        generateTableTooltipRow(tooltipElement, `(${hoveredX})`, "", modeColors.messageText);
+                    }
+
+                    generateTooltipSubheader(tooltipElement, "Reference");
+
+                    referenceLines.forEach((refLine, refIdx) => {
+                        const refColor = refLine.color ?? referenceLineColors[refIdx % referenceLineColors.length];
+                        const yPos = y(refLine.value);
+
+                        // Add tooltip row for reference line
+                        const refLabel = refLine.label.split('\n')[0]; // Use first line of label
+                        generateTableTooltipRow(tooltipElement, refLabel, refLine.value.toFixed(2), refColor);
+
+                        // Draw highlight dot on reference line at current x position
+                        if (yPos >= 0 && yPos <= innerHeight) {
+                            highlightLayer.append("circle")
+                                .attr("cx", xPosForRef)
+                                .attr("cy", yPos)
+                                .attr("r", 5)
+                                .attr("fill", refColor)
+                                .attr("stroke", "#fff")
+                                .attr("stroke-width", 1);
+                        }
+                    });
+
+                    // Show vertical hover line even if no data at this position
+                    if (snappedX === null) {
+                        hoverLine
+                            .attr("x1", xPosForRef)
+                            .attr("x2", xPosForRef)
+                            .style("opacity", 1);
+                    }
+                }
+
                 // Show vertical line at snapped bucket
                 if (snappedX !== null) {
                     const snappedPixel = xScale(snappedX);
@@ -594,7 +717,7 @@ export function LineGraph<T extends ISummaryMetric>({ series, xAccessor, yAxisLa
 
         // #endregion -- Legend --
 
-    }, [series, width, height, yAxisZeroScale, applyCurveSmoothing]);
+    }, [series, width, height, yAxisZeroScale, applyCurveSmoothing, referenceLines]);
 
     useEffect(() => {
         if (!graphRef.current) {
@@ -674,6 +797,43 @@ export function LineGraph<T extends ISummaryMetric>({ series, xAccessor, yAxisLa
                                         textOverflow: "ellipsis",
                                     }}
                                     title={line}
+                                >
+                                    {line}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                ))}
+                {/* Reference Lines Legend */}
+                {referenceLines.map((refLine, i) => (
+                    <div
+                        key={`ref-${i}`}
+                        style={{
+                            display: "flex",
+                            alignItems: "flex-start",
+                            marginBottom: 6,
+                        }}
+                    >
+                        <div
+                            style={{
+                                width: 20,
+                                height: 0,
+                                borderTop: `2px ${refLine.dashed !== false ? "dashed" : "solid"} ${refLine.color ?? referenceLineColors[i % referenceLineColors.length]}`,
+                                marginTop: 6,
+                                marginRight: 6,
+                                flexShrink: 0,
+                            }}
+                        />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                            {refLine.label.split('\n').map((line, lineIdx) => (
+                                <div
+                                    key={lineIdx}
+                                    style={{
+                                        whiteSpace: "nowrap",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                    }}
+                                    title={lineIdx === 0 ? `${refLine.label}: ${refLine.value}` : line}
                                 >
                                     {line}
                                 </div>

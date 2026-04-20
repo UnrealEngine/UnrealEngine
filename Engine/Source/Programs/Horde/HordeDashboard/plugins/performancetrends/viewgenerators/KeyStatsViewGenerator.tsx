@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { graphColors } from "hordePlugins/analytics/telemetryData";
-import { LineGraph, MetricSelectionHandler, SeriesConfig } from "../components/LineGraphComponent";
+import { LineGraph, MetricSelectionHandler, ReferenceLine, SeriesConfig } from "../components/LineGraphComponent";
 import { KeyStatsData } from "../metrictypes/KeyStatsData";
-import { IMetricDetailedView, IMetricView, IMetricViewGenerator } from "./PerformanceTrendRenderTypes";
+import { IMetricDetailedView, IMetricView, IMetricViewGenerator, MetricReferencePoint, ReferenceThresholds } from "./PerformanceTrendRenderTypes";
 import { GroupByOption, PerformanceTrendUIOptionsState } from "../filters/PerformanceTrendUIOptionsState";
 import { Label } from "@fluentui/react";
 import { KEY_SEPARATOR } from "../responses/FilterKeys";
@@ -50,6 +50,27 @@ function buildYAxisLabel(meta: PropertyMeta): string {
  */
 function getPropertyValue(obj: KeyStatsData, propertyKey: string): number {
     return (obj as unknown as Record<string, number>)[propertyKey];
+}
+
+/**
+ * Build a reference line for a specific property from a reference point.
+ */
+function buildReferenceLine(
+    referencePoint: MetricReferencePoint<KeyStatsData> | undefined,
+    propertyKey: keyof ReferenceThresholds<KeyStatsData>
+): ReferenceLine | undefined {
+    if (!referencePoint) return undefined;
+
+    // Direct strongly-typed property access
+    const threshold = referencePoint.thresholds[propertyKey];
+
+    if (!threshold) return undefined;
+
+    return {
+        value: threshold.thresholdValue,
+        label: `Reference: ${threshold.name}\n(${referencePoint.label})`,
+        dashed: true
+    };
 }
 
 // #endregion -- Helpers --
@@ -121,7 +142,12 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
     /**
      * @inheritdoc
      */
-    getViews(metrics: KeyStatsData[], uiState: PerformanceTrendUIOptionsState, selectionHandler?: MetricSelectionHandler<KeyStatsData>): IMetricView[] {
+    getViews(
+        metrics: KeyStatsData[],
+        uiState: PerformanceTrendUIOptionsState,
+        selectionHandler?: MetricSelectionHandler<KeyStatsData>,
+        referencePoint?: MetricReferencePoint<KeyStatsData>
+    ): IMetricView[] {
 
         const groupBy: GroupByOption = uiState.groupByOption;
         const metricsByGroup = this.groupMetrics(metrics, groupBy);
@@ -210,6 +236,14 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
         const avgHitchesPerMin = hitchesPerMin.length === 0 ? undefined : hitchesPerMin.reduce((s, v) => s + v, 0) / hitchesPerMin.length;
         const avgMemoryUsed = memoryUsedMax.length === 0 ? undefined : memoryUsedMax.reduce((s, v) => s + v, 0) / memoryUsedMax.length;
 
+        // Build reference lines for each property (single threshold per property)
+        const gpuRefLine = buildReferenceLine(referencePoint, 'gpuTimeAvg');
+        const hitchesRefLine = buildReferenceLine(referencePoint, 'hitchesMin');
+        const memoryRefLine = buildReferenceLine(referencePoint, 'physicalUsedMbMax');
+        const gameThreadRefLine = buildReferenceLine(referencePoint, 'gameThreadtimeAvg');
+        const renderThreadRefLine = buildReferenceLine(referencePoint, 'renderThreadtimeAvg');
+        const frametimeRefLine = buildReferenceLine(referencePoint, 'frametimeAvg');
+
         const GpuTimeView = ({ width, height }: { width: number; height: number }) => {
             return (
                 <div>
@@ -227,6 +261,7 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
                         applyCurveSmoothing={uiState.curveGraphLine}
                         onClick={selectionHandler}
                         xAccessor={changelistAccessor}
+                        referenceLines={gpuRefLine ? [gpuRefLine] : undefined}
                     />
                 </div>
             );
@@ -249,12 +284,15 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
                         applyCurveSmoothing={uiState.curveGraphLine}
                         onClick={selectionHandler}
                         xAccessor={changelistAccessor}
+                        referenceLines={hitchesRefLine ? [hitchesRefLine] : undefined}
                     />
                 </div>
             );
         };
 
         const ThreadTimesView = ({ width, height }: { width: number; height: number }) => {
+            // Combine reference lines for all thread timing metrics
+            const threadRefLines = [gameThreadRefLine, renderThreadRefLine, frametimeRefLine].filter((r): r is ReferenceLine => r !== undefined);
             return (
                 <div>
                     <div>
@@ -270,6 +308,7 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
                         applyCurveSmoothing={uiState.curveGraphLine}
                         onClick={selectionHandler}
                         xAccessor={changelistAccessor}
+                        referenceLines={threadRefLines.length > 0 ? threadRefLines : undefined}
                     />
                 </div>
             );
@@ -292,6 +331,7 @@ export class KeyStatsViewGenerator implements IMetricViewGenerator<KeyStatsData>
                         applyCurveSmoothing={uiState.curveGraphLine}
                         onClick={selectionHandler}
                         xAccessor={changelistAccessor}
+                        referenceLines={memoryRefLine ? [memoryRefLine] : undefined}
                     />
                 </div>
             );
