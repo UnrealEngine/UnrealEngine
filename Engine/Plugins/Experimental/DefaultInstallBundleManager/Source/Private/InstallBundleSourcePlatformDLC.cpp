@@ -291,8 +291,9 @@ bool FInstallBundleSourcePlatformDLC::QueryPersistentBundleInfo(FInstallBundleSo
 	{
 		SourceBundleInfo.CurrentInstallSize = CurrentDownloadSize;
 		SourceBundleInfo.FullInstallSize = TotalDownloadSize;
-		SourceBundleInfo.BundleContentState = PlatformDLC->IsMounted(BundleInfo->DLCName) ? EInstallBundleInstallState::UpToDate : EInstallBundleInstallState::NotInstalled;
 	}
+
+	SourceBundleInfo.BundleContentState = PlatformDLC->IsMounted(BundleInfo->DLCName) ? EInstallBundleInstallState::UpToDate : EInstallBundleInstallState::NotInstalled;
 
 	return true;
 }
