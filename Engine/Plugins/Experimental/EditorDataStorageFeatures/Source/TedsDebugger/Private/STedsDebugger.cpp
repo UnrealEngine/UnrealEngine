@@ -17,6 +17,7 @@
 #include "Widgets/SScopeHierarchyTab.h"
 #include "Widgets/STedsDiscoveryDebugger.h"
 #include "Widgets/STedsTableDebugger.h"
+#include "Widgets/STedsBuildingBlocksTab.h"
 
 #define LOCTEXT_NAMESPACE "STedsDebugger"
 
@@ -28,6 +29,7 @@ namespace UE::Editor::DataStorage::Debug
 		const FName TableTabName = TEXT("Tables");
 		const FName DiscoveryTabName = TEXT("Discover");
 		const FName ContextHierarchyTabName = TEXT("Scope Hierarchy");
+		const FName BuildingBlocksTabName = TEXT("Building Blocks");
 	}
 
 enum class EQueryEditorTabs
@@ -58,7 +60,7 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 	RegisterTabSpawners();
 
 	// Setup the default layout
-	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.3")
+	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.4")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
@@ -80,9 +82,10 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorTwo), ETabState::ClosedTab)
 					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorThree), ETabState::ClosedTab)
 					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorFour), ETabState::ClosedTab)
-					->AddTab(Private::TableTabName, ETabState::OpenedTab)
 					->AddTab(Private::DiscoveryTabName, ETabState::OpenedTab)
+					->AddTab(Private::TableTabName, ETabState::OpenedTab)
 					->AddTab(Private::ContextHierarchyTabName, ETabState::OpenedTab)
+					->AddTab(Private::BuildingBlocksTabName, ETabState::OpenedTab)
 					->SetHideTabWell(false)
 					->SetForegroundTab(GetQueryTabName(EQueryEditorTabs::QueryEditorOne))
 			)
@@ -196,6 +199,7 @@ TSharedRef<SDockTab> STedsDebugger::SpawnTableTab(const FSpawnTabArgs& Args)
 		.TabRole(ETabRole::PanelTab)
 		.Label(LOCTEXT("TedsDebugger_TableDisplayName", "Tables"));
 
+	DockTab->SetTabIcon(FAppStyle::GetBrush("LevelEditor.Tabs.Viewports"));
 	DockTab->SetContent(SNew(STableDebuggerTab));
 	return DockTab;
 }
@@ -216,7 +220,19 @@ TSharedRef<SDockTab> STedsDebugger::SpawnContextHierarchyTab(const FSpawnTabArgs
 		.TabRole(ETabRole::PanelTab)
 		.Label(LOCTEXT("TedsDebugger_ContextHierarchyDisplayName", "Scope Hierarchy"));
 
+	DockTab->SetTabIcon(FAppStyle::GetBrush("Icons.ConstraintManager.ParentHierarchy"));
 	DockTab->SetContent(SNew(SScopeHierarchyTab));
+	return DockTab;
+}
+
+TSharedRef<SDockTab> STedsDebugger::SpawnBuildingBlocksTab(const FSpawnTabArgs& Args)
+{
+	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab)
+		.Label(LOCTEXT("TedsDebugger_BuildingBlocksDisplayName", "Building Blocks"));
+
+	DockTab->SetTabIcon(FAppStyle::GetBrush("Icons.box-perspective"));
+	DockTab->SetContent(SNew(SBuildingBlocksTab));
 	return DockTab;
 }
 
@@ -271,7 +287,7 @@ void STedsDebugger::RegisterTabSpawners()
 		.SetGroup(AppMenuGroup)
 		.SetDisplayName(LOCTEXT("TedsDebugger_TableDisplayName", "Tables"))
 		.SetTooltipText(LOCTEXT("TedsDebugger_TableToolTip", "Opens the Tables tab. Contains tooling to inspect tables in the data storage."))
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.TableTreeView"));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Viewports"));
 
 	TabManager->RegisterTabSpawner(
 		Private::DiscoveryTabName,
@@ -287,7 +303,15 @@ void STedsDebugger::RegisterTabSpawners()
 		.SetGroup(AppMenuGroup)
 		.SetDisplayName(LOCTEXT("TedsDebugger_ContextHierarchyDisplayName", "Scope Hierarchy"))
 		.SetTooltipText(LOCTEXT("TedsDebugger_ContextHierarchyToolTip", "Shows the ECP scope row hierarchy and lets you inspect creation callstacks and visible columns."))
-		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Hierarchy"));
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ConstraintManager.ParentHierarchy"));
+
+	TabManager->RegisterTabSpawner(
+		Private::BuildingBlocksTabName,
+		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnBuildingBlocksTab))
+		.SetGroup(AppMenuGroup)
+		.SetDisplayName(LOCTEXT("TedsDebugger_BuildingBlocksDisplayName", "Building Blocks"))
+		.SetTooltipText(LOCTEXT("TedsDebugger_BuildingBlocksToolTip", "Shows all capabilities and column types available as building blocks for TEDS."))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.box-perspective"));
 }
 
 } // namespace UE::Editor::DataStorage::Debug
