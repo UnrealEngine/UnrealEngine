@@ -932,6 +932,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			await this.sourceNode.handleMergeFailure(failure, pending, true)
 		}
 
+		// For user-initiated reconsiders, handlePostIntegrationFailure creates a shelf
+		// which is the desired outcome and not an 'error.
+		if (failure && pending.change.userRequest && pending.newCl > 0) {
+			return new EdgeIntegrationDetails('shelved', pending.newCl)
+		}
+
 		return new EdgeIntegrationDetails('error', `${failure.kind}: ${failure.description}`)
 	}
 
