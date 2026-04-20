@@ -496,28 +496,31 @@ namespace Audio
 
 	void FMixerSourceManager::OnTraceStopped(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)
 	{
-		AudioMixerThreadCommand([this]()
+		FAudioThread::RunCommandOnAudioThread([this]()
 		{
-			const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
-
-			for (auto& [AudioBusKey, AudioBus] : AudioBuses)
+			AudioMixerThreadCommand([this]()
 			{
-				if (AudioBus.IsValid() && AudioBus->bIsEnvelopeFollowing && AudioBusesWithAutoEnvelopeFollowers.Contains(AudioBusKey.ObjectId))
+				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioMixerChannel);
+
+				for (auto& [AudioBusKey, AudioBus] : AudioBuses)
 				{
-					const bool bStopped = AudioBus->StopEnvelopeFollower();
-					if (bChannelEnabled && bStopped)
+					if (AudioBus.IsValid() && AudioBus->bIsEnvelopeFollowing && AudioBusesWithAutoEnvelopeFollowers.Contains(AudioBusKey.ObjectId))
 					{
-						UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
-							<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
-							<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
-							<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
-							<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(false);
+						const bool bStopped = AudioBus->StopEnvelopeFollower();
+						if (bChannelEnabled && bStopped)
+						{
+							UE_TRACE_LOG(Audio, AudioBusEnvelopeFollowerEnabled, AudioMixerChannel)
+								<< AudioBusEnvelopeFollowerEnabled.DeviceId(MixerDevice->DeviceID)
+								<< AudioBusEnvelopeFollowerEnabled.AudioBusId(AudioBusKey.ObjectId)
+								<< AudioBusEnvelopeFollowerEnabled.Timestamp(FPlatformTime::Cycles64())
+								<< AudioBusEnvelopeFollowerEnabled.EnvelopeFollowerEnabled(false);
+						}
 					}
 				}
-			}
 
-			AudioBusesWithAutoEnvelopeFollowers.Reset();
-		}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnTraceStopped()"));
+				AudioBusesWithAutoEnvelopeFollowers.Reset();
+			}, AUDIO_MIXER_THREAD_COMMAND_STRING("OnTraceStopped()"));
+		});
 	}
 
 	void FMixerSourceManager::RegisterAudioBusEnvelopeFollowerCVars()
