@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowObjectInterface.h"
+
+#include "Dataflow/DataflowAttachment.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowCompiler.h"
 #include "Dataflow/DataflowInstance.h"
@@ -60,6 +62,15 @@ namespace UE::Dataflow
 				return EvaluateGraphInternal(Evaluator, DataflowObject, ObjectToUpdate, OnPostEvaluation);
 			}
 			return false;
+		}
+
+		UObject* FindBoundAsset(UObject* Object)
+		{
+			if (UDataflowAttachment* DataflowAttachment = Cast<UDataflowAttachment>(Object))
+			{
+				return DataflowAttachment->GetOuter();
+			}
+			return Object;
 		}
 	}
 }
