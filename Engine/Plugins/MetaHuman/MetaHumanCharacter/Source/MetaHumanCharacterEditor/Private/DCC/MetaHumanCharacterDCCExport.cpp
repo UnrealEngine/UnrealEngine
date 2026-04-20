@@ -213,7 +213,12 @@ namespace UE::MetaHuman
 		else
 		{
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-			FString ToFile = OutputFolder / RelativeFilename;
+			const FString ToFile = OutputFolder / RelativeFilename;
+			const FString ToFileDir = FPaths::GetPath(ToFile);
+			if (!PlatformFile.DirectoryExists(*ToFileDir))
+			{
+				PlatformFile.CreateDirectoryTree(*ToFileDir);
+			}
 			if (!PlatformFile.CopyFile(*ToFile, *Filename))
 			{
 				const FText Message = FText::Format(
