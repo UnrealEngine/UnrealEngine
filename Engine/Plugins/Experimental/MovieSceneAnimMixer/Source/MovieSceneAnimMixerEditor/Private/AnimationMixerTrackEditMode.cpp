@@ -227,7 +227,6 @@ void UAnimationMixerTrackEditMode::Render(const FSceneView* View, FViewport* Vie
 					LastRenderedFrame = CurrentFrame;
 				}
 
-				int32 SectionIndex = 0;
 				for (UMovieSceneSection* Section : Track->GetAllSections())
 				{
 					if (!Section || !Section->IsActive())
@@ -238,7 +237,6 @@ void UAnimationMixerTrackEditMode::Render(const FSceneView* View, FViewport* Vie
 					UMovieSceneRootMotionSettingsDecoration* Decoration = Section->FindDecoration<UMovieSceneRootMotionSettingsDecoration>();
 					if (!Decoration)
 					{
-						++SectionIndex;
 						continue;
 					}
 
@@ -256,7 +254,6 @@ void UAnimationMixerTrackEditMode::Render(const FSceneView* View, FViewport* Vie
 					// Skip sections that aren't showing skeletons and aren't selected
 					if (!Decoration->bShowSkeleton && !bIsSelected)
 					{
-						++SectionIndex;
 						continue;
 					}
 
@@ -274,7 +271,7 @@ void UAnimationMixerTrackEditMode::Render(const FSceneView* View, FViewport* Vie
 
 					if (PDI)
 					{
-						FLinearColor BoneColor = Colors[SectionIndex % 5];
+						FLinearColor BoneColor = Colors[GetTypeHash(Section) % UE_ARRAY_COUNT(Colors)];
 
 						FCachedSectionPose& CachedPose = GetOrEvaluateSectionPose(
 							Section, MixerTrack, SkelMeshComp, EvalFrame);
@@ -346,7 +343,6 @@ void UAnimationMixerTrackEditMode::Render(const FSceneView* View, FViewport* Vie
 						}
 					}
 
-					++SectionIndex;
 				}
 			}
 		}
