@@ -772,15 +772,25 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 					if (IsValid(ScalableNormalsMaterial))
 					{
 						const FMetaHumanCharacterFaceMaterialSet FaceMats = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
-						if (UMaterialInstanceConstant* FaceSkinLOD0 = Cast<UMaterialInstanceConstant>(FaceMats.Skin.FindRef(EMetaHumanCharacterSkinMaterialSlot::LOD0)))
+						if (!FaceMats.Skin.IsEmpty())
 						{
-							FaceSkinLOD0->SetStaticSwitchParameterValueEditorOnly(TEXT("Use Scalable Normals"), true);
-							FaceSkinLOD0->SetStaticSwitchParameterValueEditorOnly(TEXT("Use Micro Skin Details"), false);
+							// Find the highest LOD (lowest enum value) skin material in the map
+							EMetaHumanCharacterSkinMaterialSlot HighestLODSlot = EMetaHumanCharacterSkinMaterialSlot::Count;
+							for (const TPair<EMetaHumanCharacterSkinMaterialSlot, TObjectPtr<class UMaterialInstance>>& SkinMaterial : FaceMats.Skin)
+							{
+								if (SkinMaterial.Key < HighestLODSlot)
+								{
+									HighestLODSlot = SkinMaterial.Key;
+								}
+							}
+							UMaterialInstance* FaceSkinMaterial = CastChecked<UMaterialInstance>(FaceMats.Skin[HighestLODSlot]);
+							FaceSkinMaterial->SetStaticSwitchParameterValueEditorOnly(TEXT("Use Scalable Normals"), true);
+							FaceSkinMaterial->SetStaticSwitchParameterValueEditorOnly(TEXT("Use Micro Skin Details"), false);
 
 							// Copy all parameters from the Scalable Normals group
 							// Uses GetAllParametersOfType to get ALL parameters including inherited ones
 							{
-								FMaterialInstanceParameterUpdateContext UpdateContext(FaceSkinLOD0);
+								FMaterialInstanceParameterUpdateContext UpdateContext(FaceSkinMaterial);
 
 								for (int32 TypeIndex = 0; TypeIndex < NumMaterialParameterTypes; ++TypeIndex)
 								{
@@ -821,7 +831,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 								for (const FTextureDownsizeEntry& TextureToDownsize : TexturesToDownsize)
 								{
 									UTexture* Texture = nullptr;
-									if (FaceSkinLOD0->GetTextureParameterValue(FHashedMaterialParameterInfo(TextureToDownsize.ParameterName), Texture)
+									if (FaceSkinMaterial->GetTextureParameterValue(FHashedMaterialParameterInfo(TextureToDownsize.ParameterName), Texture)
 										&& IsValid(Texture))
 									{
 										Texture->MipGenSettings = TMGS_Blur2;
@@ -835,7 +845,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 						}
 						else
 						{
-							FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("ScalableNormalsFaceMaterialFailed", "Failed to find LOD0 face skin material for scalable normals"));
+							FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("ScalableNormalsFaceMaterialFailed", "Failed to find face skin material for scalable normals"));
 						}
 					}
 				}

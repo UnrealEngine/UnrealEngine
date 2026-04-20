@@ -541,7 +541,7 @@ public:
 	bool bScalableNormals = false;
 
 	/** Scalable normals preset to apply, configured in MetaHuman Character Editor Settings */
-	UPROPERTY(EditAnywhere, Category = "Materials", meta = (GetOptions = GetScalableNormalsTypeOptions, EditConditionHides, EditCondition = bScalableNormals, PipelineDisplay = "Materials"))
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (GetOptions = GetScalableNormalsTypeOptions, EditConditionHides, EditCondition = "bScalableNormals && bBakeMaterials", PipelineDisplay = "Materials"))
 	FName ScalableNormalsType;
 
 	// Material baking options for face and body
