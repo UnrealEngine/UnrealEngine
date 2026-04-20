@@ -1111,9 +1111,9 @@ public:
 		{
 			--FirstScopePageIndex;
 		}
-
 		else
 		{
+			// The first page has Page.BeginTime > Time.
 			return 0;
 		}
 		const FEventScopeEntryPage* ScopePage = DetailLevel.ScopeEntries.GetPage(FirstScopePageIndex);
