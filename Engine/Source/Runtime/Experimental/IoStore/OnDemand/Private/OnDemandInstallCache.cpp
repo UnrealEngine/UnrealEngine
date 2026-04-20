@@ -32,6 +32,8 @@
 #include "Misc/StringBuilder.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
+#include "String/ParseTokens.h"
+#include "String/Split.h"
 #include "Tasks/Task.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 
@@ -81,6 +83,59 @@ namespace CVars
 		GIoStoreOnDemandEnableDefrag,
 		TEXT("Whether to enable defrag when purging")
 	);
+
+	static TAutoConsoleVariable<FString> CVar_IoStoreOnDemandEagerDefragBlockCount(
+		TEXT("iostore.EagerDefragBlockCount"),
+		FString(),
+		TEXT("Format: 'CacheName1=2;CacheName2=3;...'")
+	);
+
+	static const TStaticArray<int32, EOnDemandInstallCasType::Count>& EagerDefragBlockCount()
+	{
+		auto GetFromCVar = []() -> TStaticArray<int32, EOnDemandInstallCasType::Count>
+		{
+			using namespace UE::String;
+
+			TStaticArray<int32, EOnDemandInstallCasType::Count> ReturnValue(InPlace, -1);
+
+			FString Str = CVar_IoStoreOnDemandEagerDefragBlockCount.GetValueOnAnyThread();
+			ParseTokens(Str, TEXT(';'),
+				[&ReturnValue](FStringView Token)
+				{
+					FStringView Key;
+					FStringView Val;
+					if (!SplitFirstChar(Token, TEXT('='), Key, Val))
+					{
+						UE_LOGFMT(LogIoStoreOnDemand, Error, "CVar iostore.EagerDefragBlockCount contains bad token: {Token}, skipping", Token);
+						return;
+					}
+
+					EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+					LexFromString(CasType, Key);
+					if (CasType == EOnDemandInstallCasType::None)
+					{
+						UE_LOGFMT(LogIoStoreOnDemand, Error, "CVar iostore.EagerDefragBlockCount contains unknown EOnDemandInstallCasType: {Key}, skipping", Key);
+						return;
+					}
+
+					int32 Count = 0;
+					if (!LexTryParseString(Count, *TStringBuilder<16>(InPlace, Val))) // Needs a CStr, bleh
+					{
+						UE_LOGFMT(LogIoStoreOnDemand, Error, "CVar iostore.EagerDefragBlockCount contains non-numeric Count value: {Val}, skipping", Val);
+						return;
+					}
+
+					ReturnValue[CasType] = Count;
+				},
+				EParseTokensOptions::SkipEmpty | EParseTokensOptions::Trim
+			);
+
+			return ReturnValue;
+		};
+
+		static const TStaticArray<int32, EOnDemandInstallCasType::Count> Values = GetFromCVar();
+		return Values;
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2637,6 +2692,8 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 {
 	using namespace UE::UnifiedError::IoStoreOnDemand;
 
+	const TStaticArray<int32, EOnDemandInstallCasType::Count>& CVarEagerDefragBlockCountByType = CVars::EagerDefragBlockCount();
+
 	FResult InitResult = MakeValue();
 
 	CacheStates.Empty(Config.CasConfig.Num());
@@ -2676,7 +2733,21 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 		FPathViews::Append(CasDirectory, CacheDirectory, CasConfig.CasSubdirectory);
 
 		CacheState.EagerDefragBlockCount = CasConfig.EagerDefragBlockCount;
+		const int32 CVarEagerDefragBlockCount = CVarEagerDefragBlockCountByType[CasConfig.Type];
+
 		const uint64 MaxBlockCount = CacheState.MaxCacheSize / CasConfig.MaxBlockSize;
+		if (CVarEagerDefragBlockCount >= 0)
+		{
+			if (MaxBlockCount <= CVarEagerDefragBlockCount)
+			{
+				UE_LOGF(LogIoStoreOnDemand, Error, "CAS %ls - CVar iostore.EagerDefragBlockCount must be less than the maximum number of blocks the cache can accomodate. Ignoring CVar value.", LexToString(CasConfig.Type));
+			}
+			else
+			{
+				CacheState.EagerDefragBlockCount = CVarEagerDefragBlockCount;
+			}
+		}
+		
 		if (MaxBlockCount <= CacheState.EagerDefragBlockCount)
 		{
 			UE_LOGF(LogIoStoreOnDemand, Fatal, "Failed to initialize install cache CAS %ls - EagerDefragBlockCount must be less than the maximum number of blocks the cache can accomodate", LexToString(CasConfig.Type));
