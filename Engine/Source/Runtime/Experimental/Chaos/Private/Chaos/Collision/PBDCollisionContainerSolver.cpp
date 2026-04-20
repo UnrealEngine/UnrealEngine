@@ -239,14 +239,6 @@ namespace Chaos
 		// Adjust depth to account for target penetration from user
 		WorldContactDeltaNormal -= ManifoldPoint.TargetPhi;
 
-		FSolverReal SplitImpulseFraction = 0.0f;
-		if (SolverSettings.bUseSplitImpulse && !FMath::IsNearlyZero(WorldContactDeltaNormal))
-		{
-			// SplitImpulseFraction: how much of WorldContactDeltaNormal comes from residual overlap from the previous frame.
-			// Use a momentumless correction for all new overlap, but still add momentum to correct any redisual overlap
-			SplitImpulseFraction = FMath::Clamp(1.0f - (WorldContactResidualPhi / WorldContactDeltaNormal), 0.0f, 1.0f);
-		}
-
 		Solver.InitManifoldPoint(
 			SolverPointIndex,
 			Dt,
@@ -259,10 +251,10 @@ namespace Chaos
 			WorldContactDeltaTangentU,
 			WorldContactDeltaTangentV,
 			WorldContactTargetVelocityNormal,
-			SplitImpulseFraction,
 			ManifoldPoint.Flags.bDisablePositionSolve,
 			ManifoldPoint.Flags.bDisableVelocitySolve,
-			ManifoldPoint.Flags.bDisableFriction
+			ManifoldPoint.Flags.bDisableFriction,
+			SolverSettings.bUseSplitImpulse
 			);
 	}
 

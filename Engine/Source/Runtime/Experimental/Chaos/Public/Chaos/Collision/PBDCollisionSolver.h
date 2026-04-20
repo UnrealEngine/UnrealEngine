@@ -73,8 +73,6 @@ namespace Chaos
 			FSolverReal NetImpulseTangentV;
 			FSolverReal NetSoftPushOutNormal;
 
-			FSolverReal SplitImpulseAlpha;
-
 			// A measure of how much we exceeded the static friction threshold.
 			// Equal to (NormalPushOut / TangentialPushOut) before clamping to the friction cone.
 			// Used to move the static friction anchors to the edge of the cone in Scatter.
@@ -86,7 +84,8 @@ namespace Chaos
 				{
 					uint8 bDisablePositionSolve : 1;	// Disable the position solver step
 					uint8 bDisableVelocitySolve : 1;	// Disable the velocity solver step
-					uint8 bDisableFriction : 1;		// Disable friction
+					uint8 bDisableFriction : 1;			// Disable friction
+					uint8 bSplitImpulse : 1;			// Enable Split Impulse
 				};
 				uint8 Bits;
 			};
@@ -101,7 +100,7 @@ namespace Chaos
 		 * @brief
 		 * @todo(chaos): Make this solver operate on a single contact point rather than all points in a manifold.
 		 * This would be beneficial if we have many contacts with less than 4 points in the manifold. However this
-		 * is dificult to do while we are still supporting non-manifold collisions.
+		 * is difficult to do while we are still supporting non-manifold collisions.
 		*/
 		class FPBDCollisionSolver
 		{
@@ -215,10 +214,10 @@ namespace Chaos
 				const FSolverReal InWorldContactDeltaTangentU,
 				const FSolverReal InWorldContactDeltaTangentV,
 				const FSolverReal InWorldContactVelocityTargetNormal,
-				const FSolverReal InSplitImpulseAlpha = 0.0f,
 				const bool bDisablePositionSolve = false,
 				const bool bDisableVelocitySolve = false,
-				const bool bDisableFriction = false);
+				const bool bDisableFriction = false, 
+				const bool bSplitImpulse = false);
 		
 			/**
 			 * Call once all manifold points have been initialized. Calculate mass properties etc.
@@ -597,10 +596,8 @@ namespace Chaos
 		{
 			FSolverReal PushOutNormal = FSolverReal(0);
 
-			// How much of this position correction should be momentumless?
-			// In SplitImpulse mode, only residual overlap corrections apply momentum.
-			FSolverReal SplitAlpha = ManifoldPoint.SplitImpulseAlpha;
-			FSolverReal SplitAlphaInv = FSolverReal(1) - ManifoldPoint.SplitImpulseAlpha;
+
+			const bool  bSplitImpulse = ManifoldPoint.Flags.bSplitImpulse;
 
 			CalculatePositionCorrectionNormal(
 				Stiffness,
@@ -610,7 +607,7 @@ namespace Chaos
 				PushOutNormal);						// Out
 
 
-			ManifoldPoint.NetPushOutNormal += SplitAlphaInv * PushOutNormal;
+			ManifoldPoint.NetPushOutNormal += bSplitImpulse ? 0.0f : PushOutNormal;
 
 			// Update the particle state based on the pushout
 			if (IsDynamic(0))
@@ -618,16 +615,15 @@ namespace Chaos
 				const FSolverVec3 DX0 = (State.InvMs[0] * PushOutNormal) * ManifoldPoint.ContactNormal;
 				const FSolverVec3 DR0 = ManifoldPoint.ContactNormalAngular0 * PushOutNormal;
 				FConstraintSolverBody& Body0 = SolverBody0();
-				if (SplitAlpha > 0)
+				if (bSplitImpulse)
 				{
-					Body0.ApplyPositionCorrectionDelta(SplitAlpha * DX0);
-					Body0.ApplyRotationCorrectionDelta(SplitAlpha * DR0);
+					Body0.ApplyPositionCorrectionDelta( DX0);
+					Body0.ApplyRotationCorrectionDelta(DR0);
 				}
-
-				if (SplitAlphaInv > 0)
+				else
 				{
-					Body0.ApplyPositionDelta(SplitAlphaInv * DX0);
-					Body0.ApplyRotationDelta(SplitAlphaInv * DR0);
+					Body0.ApplyPositionDelta(DX0);
+					Body0.ApplyRotationDelta(DR0);
 				}
 			}
 			if (IsDynamic(1))
@@ -635,16 +631,15 @@ namespace Chaos
 				const FSolverVec3 DX1 = (State.InvMs[1] * -PushOutNormal) * ManifoldPoint.ContactNormal;
 				const FSolverVec3 DR1 = ManifoldPoint.ContactNormalAngular1 * -PushOutNormal;
 				FConstraintSolverBody& Body1 = SolverBody1();
-				if (SplitAlpha > 0)
+				if (bSplitImpulse)
 				{
-					Body1.ApplyPositionCorrectionDelta(SplitAlpha * DX1);
-					Body1.ApplyRotationCorrectionDelta(SplitAlpha * DR1);
+					Body1.ApplyPositionCorrectionDelta(DX1);
+					Body1.ApplyRotationCorrectionDelta(DR1);
 				}
-
-				if (SplitAlphaInv > 0)
+				else
 				{
-					Body1.ApplyPositionDelta(SplitAlphaInv * DX1);
-					Body1.ApplyRotationDelta(SplitAlphaInv * DR1);
+					Body1.ApplyPositionDelta(DX1);
+					Body1.ApplyRotationDelta(DR1);
 				}
 			}
 		}
@@ -1011,17 +1006,15 @@ namespace Chaos
 			const FSolverReal InWorldContactDeltaTangentU,
 			const FSolverReal InWorldContactDeltaTangentV,
 			const FSolverReal InWorldContactVelocityTargetNormal,
-			const FSolverReal InSplitImpulseAlpha,
 			const bool bDisablePositionSolve,
 			const bool bDisableVelocitySolve,
-			const bool bDisableFriction
+			const bool bDisableFriction,
+			const bool bSplitImpulse
 			)
 		{
 			check(State.ManifoldPoints != nullptr);
 			check(PointIndex >= 0);
 			check(PointIndex < State.NumManifoldPoints);
-			check(InSplitImpulseAlpha >= 0.0f);
-			check(InSplitImpulseAlpha <= 1.0f);
 
 			FPBDCollisionSolverManifoldPoint& ManifoldPoint = State.ManifoldPoints[PointIndex];
 
@@ -1035,7 +1028,6 @@ namespace Chaos
 			ManifoldPoint.ContactDeltaTangentU = InWorldContactDeltaTangentU;
 			ManifoldPoint.ContactDeltaTangentV = InWorldContactDeltaTangentV;
 			ManifoldPoint.ContactTargetVelocityNormal = InWorldContactVelocityTargetNormal;
-			ManifoldPoint.SplitImpulseAlpha = InSplitImpulseAlpha;
 
 			ManifoldPoint.ContactRxNormal0 = FSolverVec3::CrossProduct(InRelativeContactPosition0, InWorldContactNormal);
 			ManifoldPoint.ContactRxTangentU0 = FSolverVec3::CrossProduct(InRelativeContactPosition0, InWorldContactTangentU);
@@ -1057,6 +1049,7 @@ namespace Chaos
 			ManifoldPoint.Flags.bDisablePositionSolve = bDisablePositionSolve;
 			ManifoldPoint.Flags.bDisableVelocitySolve = bDisableVelocitySolve;
 			ManifoldPoint.Flags.bDisableFriction = bDisableFriction;
+			ManifoldPoint.Flags.bSplitImpulse = bSplitImpulse;
 		}
 
 		FORCEINLINE_DEBUGGABLE void FPBDCollisionSolver::FinalizeManifold()
@@ -1178,7 +1171,7 @@ namespace Chaos
 				const bool bShouldSolveNormalVelocity = 
 					(SolverManifoldPoint.NetPushOutNormal > FSolverReal(0)) 
 					|| !!SolverManifoldPoint.Flags.bDisablePositionSolve
-					|| ((SolverManifoldPoint.SplitImpulseAlpha > 0) && (SolverManifoldPoint.ContactDeltaNormal < 0.0f));
+					|| ((SolverManifoldPoint.Flags.bSplitImpulse) && (SolverManifoldPoint.ContactDeltaNormal < 0.0f));
 
 				// Solver for tangential velocity if we have non-zero friction and a position correction
 				// (unless the position solve step is disabled, in which case we assume we want to run the velocity solve)
