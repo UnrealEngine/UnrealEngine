@@ -3928,7 +3928,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		}
 
 		// Set RenderSections
-		UnrealConversionUtils::SetupRenderSections(
+		const bool bWasRenderSectionsSetupSuccessful = UnrealConversionUtils::SetupRenderSections(
 			LODResource,
 			LOD->Mesh.Get(),
 			SkeletalMesh->GetRefSkeleton(),
@@ -3936,6 +3936,11 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 			LOD->FirstBoneMap,
 			MeshSurfacesMetadata);
 
+		if (!bWasRenderSectionsSetupSuccessful)
+		{
+			return false;
+		}
+		
 		// Set SkinWeightProfiles
 		LODResource.SkinWeightProfilesData.Init(&LODResource.SkinWeightVertexBuffer);
 		
