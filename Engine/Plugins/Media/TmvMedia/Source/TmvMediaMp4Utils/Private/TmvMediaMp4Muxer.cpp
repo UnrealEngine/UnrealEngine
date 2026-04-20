@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TmvMediaMp4Muxer.h"
+#include "MP4Utilities.h"
 #include "TmvMediaMp4UtilsLog.h"
 
 namespace UE::TmvMedia
@@ -104,8 +105,31 @@ int32 FTmvMediaMp4Muxer::AddTrack(const FTmvMediaMuxerTrackConfig& InTrackConfig
 		LastError = Mp4Muxer->GetLastError();
 		UE_LOGF(LogTmvMediaMp4Utils, Error, "FTmvMediaMp4Muxer::AddTrack failed: %ls", *LastError);
 	}
+	else if (InTrackConfig.TrackType == ETmvMediaTrackType::Video)
+	{
+		VideoTrackIndices.Add(TrackIndex);
+	}
 
 	return TrackIndex;
+}
+
+bool FTmvMediaMp4Muxer::SupportsStartTimecode() const
+{
+	return true;
+}
+
+bool FTmvMediaMp4Muxer::SetStartTimecode(const FTimecode& InTimecode, const FFrameRate& InFrameRate)
+{
+	if (bStarted)
+	{
+		UE_LOGF(LogTmvMediaMp4Utils, Error, "FTmvMediaMp4Muxer::SetStartTimecode: Cannot set timecode after Start() has been called.");
+		return false;
+	}
+
+	StoredTimecode = InTimecode;
+	StoredFrameRate = InFrameRate;
+	bHasTimecode = true;
+	return true;
 }
 
 ETmvMediaContainerResult FTmvMediaMp4Muxer::Start(FSampleRequestDelegate InSampleRequestDelegate, FStatusDelegate InStatusDelegate)
@@ -116,20 +140,86 @@ ETmvMediaContainerResult FTmvMediaMp4Muxer::Start(FSampleRequestDelegate InSampl
 		return ETmvMediaContainerResult::Fail;
 	}
 
-	// Adapt the MP4 muxer's delegate to the TmvMedia interface delegate.
-	IMP4RawMuxer::FRequestTrackDataDelegate Mp4RequestDelegate;
-	Mp4RequestDelegate.BindLambda([InSampleRequestDelegate](const TArray<IMP4RawMuxer::FSampleRequest>& InMp4Requests)
+	// Create an internal timecode track if SetTimecode() was called.
+	if (bHasTimecode)
 	{
+		IMP4RawMuxer::FTrackSpec TcSpec;
+		TcSpec.SampleEntryFormat = MP4Utilities::MakeBoxAtom('t','m','c','d');
+		TcSpec.bIsAllKeyframes = true;
+		TcSpec.Timescale = static_cast<uint32>(StoredFrameRate.Numerator);
+		TcSpec.ConstantSampleDuration = static_cast<uint32>(StoredFrameRate.Denominator);
+
+		IMP4RawMuxer::FTrackSpec::FTimecode TcProps;
+		TcProps.bDropFrame = StoredTimecode.bDropFrameFormat;
+		TcProps.bMax24Hours = true;
+		TcProps.Timescale = StoredFrameRate.Numerator;
+		TcProps.FrameDuration = StoredFrameRate.Denominator;
+		TcProps.FramesPerSecond = static_cast<int8>(FMath::CeilToInt(static_cast<float>(StoredFrameRate.AsDecimal())));
+		TcSpec.Properties.Emplace<IMP4RawMuxer::FTrackSpec::FTimecode>(MoveTemp(TcProps));
+
+		InternalTimecodeTrackIndex = Mp4Muxer->AddTrack(TcSpec);
+		if (InternalTimecodeTrackIndex >= 0)
+		{
+			// Link all video tracks to the timecode track.
+			for (int32 VideoIdx : VideoTrackIndices)
+			{
+				Mp4Muxer->AddTrackReference(VideoIdx, InternalTimecodeTrackIndex, MP4Utilities::MakeBoxAtom('t','m','c','d'));
+			}
+
+			// Pre-build the timecode sample: 4-byte big-endian frame counter.
+			const uint32 FrameCounter = static_cast<uint32>(StoredTimecode.ToFrameNumber(StoredFrameRate).Value);
+			TimecodeSampleData.SetNumUninitialized(4);
+			TimecodeSampleData[0] = static_cast<uint8>((FrameCounter >> 24) & 0xFF);
+			TimecodeSampleData[1] = static_cast<uint8>((FrameCounter >> 16) & 0xFF);
+			TimecodeSampleData[2] = static_cast<uint8>((FrameCounter >> 8) & 0xFF);
+			TimecodeSampleData[3] = static_cast<uint8>(FrameCounter & 0xFF);
+		}
+	}
+
+	// Adapt the MP4 muxer's delegate to the TmvMedia interface delegate.
+	// If a timecode track was created, its sample requests are handled internally
+	// and not forwarded to the caller.
+	IMP4RawMuxer::FRequestTrackDataDelegate Mp4RequestDelegate;
+	Mp4RequestDelegate.BindSPLambda(this, [this, InSampleRequestDelegate](const TArray<IMP4RawMuxer::FSampleRequest>& InMp4Requests)
+	{
+		// Handle internal timecode track requests.
+		if (InternalTimecodeTrackIndex >= 0 && !bTimecodeSampleDelivered)
+		{
+			for (const IMP4RawMuxer::FSampleRequest& Req : InMp4Requests)
+			{
+				if (Req.TrackIndex == InternalTimecodeTrackIndex)
+				{
+					IMP4RawMuxer::FTrackSample TcSample;
+					TcSample.Data = MakeArrayView(TimecodeSampleData.GetData(), static_cast<int64>(TimecodeSampleData.Num()));
+					TcSample.SampleNumber = 0;
+					TcSample.bIsKeyframe = true;
+					TcSample.bIsFinalSample = true;
+					if (Mp4Muxer->AddTrackSample(InternalTimecodeTrackIndex, TcSample))
+					{
+						bTimecodeSampleDelivered = true;
+					}
+					break;
+				}
+			}
+		}
+
+		// Forward non-timecode requests to the caller.
 		TArray<ITmvMediaMuxer::FSampleRequest> TmvRequests;
 		TmvRequests.Reserve(InMp4Requests.Num());
 		for (const IMP4RawMuxer::FSampleRequest& Mp4Req : InMp4Requests)
 		{
-			ITmvMediaMuxer::FSampleRequest TmvReq;
-			TmvReq.TrackIndex = Mp4Req.TrackIndex;
-			TmvReq.SampleNumber = Mp4Req.SampleNumber;
-			TmvRequests.Add(TmvReq);
+			if (Mp4Req.TrackIndex != InternalTimecodeTrackIndex)
+			{
+				ITmvMediaMuxer::FSampleRequest TmvReq;
+				TmvReq.TrackIndex = Mp4Req.TrackIndex;
+				TmvReq.SampleNumber = Mp4Req.SampleNumber;
+				TmvRequests.Add(TmvReq);
+			}
 		}
-		InSampleRequestDelegate.ExecuteIfBound(TmvRequests);
+		if (TmvRequests.Num() > 0)
+		{
+			InSampleRequestDelegate.ExecuteIfBound(TmvRequests);
+		}
 	});
 
 	IMP4RawMuxer::FStatusDelegate Mp4StatusDelegate;
@@ -148,6 +238,7 @@ ETmvMediaContainerResult FTmvMediaMp4Muxer::Start(FSampleRequestDelegate InSampl
 		return ETmvMediaContainerResult::Fail;
 	}
 
+	bStarted = true;
 	return ETmvMediaContainerResult::Success;
 }
 

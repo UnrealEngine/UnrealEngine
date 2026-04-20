@@ -9,6 +9,7 @@
 #include "Misc/Paths.h"
 #include "TmvMediaLog.h"
 #include "Transcoder/TmvMediaFrameMips.h"
+#include "Transcoder/TmvMediaFrameProducer.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TmvMediaContainerTranscodeMuxer)
@@ -275,6 +276,23 @@ void UTmvMediaContainerTranscodeMuxer::ReceiveAccessUnit(
 				// RequestStop() waits on this before calling Finalize().
 				MuxerFinishedEvent->Trigger();
 			});
+
+			// Pass the source start timecode to the muxer if available and supported.
+			if (Muxer->SupportsStartTimecode())
+			{
+				if (UTmvMediaFrameProducer* Producer = InParentJob->GetStage<UTmvMediaFrameProducer>())
+				{
+					const TOptional<FTimecode> Timecode = InParentJob->Settings.bEnableStartTimecodeOverride
+						? InParentJob->Settings.StartTimecodeOverride : Producer->GetStartTimecode();
+					if (Timecode.IsSet())
+					{
+						// Use the timecode rate if specified, otherwise use the video track's.
+						const FFrameRate TimecodeRate = Producer->GetStartTimecodeRate().IsSet() 
+							? Producer->GetStartTimecodeRate().GetValue() : Producer->GetVideoTrackInfo().FrameRate;
+						Muxer->SetStartTimecode(Timecode.GetValue(), TimecodeRate);
+					}
+				}
+			}
 
 			if (Muxer->Start(SampleRequestDelegate, StatusDelegate) != ETmvMediaContainerResult::Success)
 			{

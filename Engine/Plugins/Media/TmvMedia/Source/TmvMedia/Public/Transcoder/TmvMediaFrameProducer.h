@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Misc/FrameRate.h"
+#include "Misc/Optional.h"
+#include "Misc/Timecode.h"
 #include "Transcoder/TmvMediaTranscodeStage.h"
 #include "TmvMediaFrameProducer.generated.h"
 
@@ -44,12 +46,30 @@ public:
 	/** Set the video track info. */
 	UE_API void SetVideoTrackInfo(const FTmvMediaFrameProducerTrackInfo& InVideoTrackInfo);
 
+	/** Returns the start timecode for the current media, if available. */
+	UE_API TOptional<FTimecode> GetStartTimecode() const;
+
+	/** Returns the start timecode rate for the current media, if available. */
+	UE_API TOptional<FFrameRate> GetStartTimecodeRate() const;
+
+	/** Set the start timecode for the current media. */
+	UE_API void SetStartTimecode(const FTimecode& InStartTimecode);
+	
+	/** Set the start timecode rate for the current media. */
+	UE_API void SetStartTimecodeRate(const FFrameRate& InStartTimecodeRate);
+
 protected:
 	/** Track Info critical section. */
 	mutable FCriticalSection TrackInfoLock;
 
 	/** Information about the currently playing video track. */
 	FTmvMediaFrameProducerTrackInfo VideoTrackInfo;
+	
+	/** The current media's start timecode, if available. */
+	TOptional<FTimecode> StartTimecode;
+	
+	/** The current media's start timecode rate, if available. */
+	TOptional<FFrameRate> StartTimecodeRate;
 };
 
 #undef UE_API

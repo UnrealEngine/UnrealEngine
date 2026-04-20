@@ -53,7 +53,7 @@ public:
 	 */
 	static TSharedPtr<FTmvImgMediaReader> CreateReader(const TSharedRef<FImgMediaLoader>& InLoader, const FString& InMediaFilePath);
 	
-	/** 
+	/**
 	 * Returns the video track info if present, nullptr otherwise.
 	 */
 	virtual const FTmvMediaDemuxerTrackInfo* GetVideoTrackInfo() const
@@ -129,6 +129,10 @@ public:
 		return (VideoTrackInfo.TrackType == ETmvMediaTrackType::Video) ? &VideoTrackInfo : nullptr;
 	}
 	//~ End FTmvImgMediaReader
+
+	//~ Begin IImgMediaReader
+	virtual FVariant GetMediaInfo(FName InfoName) const override;
+	//~ End IImgMediaReader
 
 protected:
 	//~ Begin FTmvImgMediaReader

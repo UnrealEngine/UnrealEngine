@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TmvMediaMp4Demuxer.h"
-#include "TmvMediaMp4UtilsLog.h"
 #include "MP4Boxes.h"
+#include "Misc/FrameRate.h"
+#include "Misc/Timecode.h"
+#include "TmvMediaMp4UtilsLog.h"
 
 namespace UE::TmvMedia
 {
@@ -171,12 +173,18 @@ ETmvMediaContainerResult FTmvMediaMp4Demuxer::ParseContainer()
 		Info.TrackIndex = TrackStates.Num();
 
 		// Determine track type from handler and STSD.
+		// Skip timecode tracks - they are parsed separately for metadata.
 		TSharedPtr<MP4Boxes::FMP4BoxHDLR, ESPMode::ThreadSafe> HdlrBox =
 			TrakBox->FindBoxRecursive<MP4Boxes::FMP4BoxHDLR>(MP4Utilities::MakeBoxAtom('h','d','l','r'));
 		if (HdlrBox.IsValid())
 		{
 			uint32 HandlerType = HdlrBox->GetHandlerType();
-			if (HandlerType == MP4Utilities::MakeBoxAtom('v','i','d','e'))
+			if (HandlerType == MP4Utilities::MakeBoxAtom('t','m','c','d'))
+			{
+				++TrackIndex;
+				continue;
+			}
+			else if (HandlerType == MP4Utilities::MakeBoxAtom('v','i','d','e'))
 			{
 				Info.TrackType = ETmvMediaTrackType::Video;
 			}
@@ -216,7 +224,7 @@ ETmvMediaContainerResult FTmvMediaMp4Demuxer::ParseContainer()
 			TrakBox->FindBoxRecursive<MP4Boxes::FMP4BoxSTSD>(MP4Utilities::MakeBoxAtom('s','t','s','d'));
 		if (StsdBox.IsValid())
 		{
-			// GetSampleType() must be called first — it triggers parsing of STSD children
+			// GetSampleType() must be called first - it triggers parsing of STSD children
 			// into typed sample entry objects (FMP4BoxVisualSampleEntry, etc.).
 			MP4Boxes::FMP4BoxSampleEntry::ESampleType SampleType = StsdBox->GetSampleType();
 
@@ -283,6 +291,9 @@ ETmvMediaContainerResult FTmvMediaMp4Demuxer::ParseContainer()
 		LastError = TEXT("No valid tracks found in container.");
 		return ETmvMediaContainerResult::Fail;
 	}
+
+	// Extract start timecode from tmcd tracks or udta metadata.
+	ParseStartTimecode(MoovTree);
 
 	return ETmvMediaContainerResult::Success;
 }
@@ -451,7 +462,157 @@ void FTmvMediaMp4Demuxer::Close()
 	RootBoxes.Empty();
 	DataReader.Reset();
 	MovieDuration = MP4Utilities::FFractionalTime();
+	StartTimecodeString.Reset();
+	StartTimecodeRateString.Reset();
 	LastError.Empty();
+}
+
+TOptional<FString> FTmvMediaMp4Demuxer::GetStartTimecode() const
+{
+	return StartTimecodeString;
+}
+
+TOptional<FString> FTmvMediaMp4Demuxer::GetStartTimecodeRate() const
+{
+	return StartTimecodeRateString;
+}
+
+void FTmvMediaMp4Demuxer::ParseStartTimecode(const TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>& InMoovTree)
+{
+	if (!InMoovTree.IsValid() || !DataReader.IsValid())
+	{
+		return;
+	}
+
+	// Path A: Look for a tmcd (timecode) track.
+	TArray<TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe>> TrakBoxes;
+	InMoovTree->GetAllBoxInstances<MP4Boxes::FMP4BoxTRAK>(TrakBoxes, MP4Utilities::MakeBoxAtom('t','r','a','k'));
+
+	for (const TSharedPtr<MP4Boxes::FMP4BoxTRAK, ESPMode::ThreadSafe>& TrakBox : TrakBoxes)
+	{
+		TSharedPtr<MP4Boxes::FMP4BoxHDLR, ESPMode::ThreadSafe> HdlrBox =
+			TrakBox->FindBoxRecursive<MP4Boxes::FMP4BoxHDLR>(MP4Utilities::MakeBoxAtom('h','d','l','r'));
+		if (!HdlrBox.IsValid() || HdlrBox->GetHandlerType() != MP4Utilities::MakeBoxAtom('t','m','c','d'))
+		{
+			continue;
+		}
+
+		// Found a tmcd track. Get the sample description.
+		TSharedPtr<MP4Boxes::FMP4BoxSTSD, ESPMode::ThreadSafe> StsdBox =
+			TrakBox->FindBoxRecursive<MP4Boxes::FMP4BoxSTSD>(MP4Utilities::MakeBoxAtom('s','t','s','d'));
+		if (!StsdBox.IsValid() || StsdBox->GetSampleType() != MP4Boxes::FMP4BoxSampleEntry::ESampleType::QTFFTimecode)
+		{
+			continue;
+		}
+
+		TArray<TSharedPtr<MP4Boxes::FMP4BoxQTFFTimecodeSampleEntry, ESPMode::ThreadSafe>> TcEntries;
+		StsdBox->GetSampleDescriptions(TcEntries);
+		if (TcEntries.IsEmpty())
+		{
+			continue;
+		}
+
+		const TSharedPtr<MP4Boxes::FMP4BoxQTFFTimecodeSampleEntry, ESPMode::ThreadSafe>& TcEntry = TcEntries[0];
+		const uint32 TcFlags = TcEntry->GetFlags();
+		const uint32 TcTimescale = TcEntry->GetTimescale();
+		const uint32 TcFrameDuration = TcEntry->GetFrameDuration();
+		const uint32 TcNumFrames = TcEntry->GetNumberOfFrames();
+		const bool bDropFrame = (TcFlags & MP4Boxes::FMP4BoxQTFFTimecodeSampleEntry::EFlags::DropFrame) != 0;
+		const bool bMax24Hour = (TcFlags & MP4Boxes::FMP4BoxQTFFTimecodeSampleEntry::EFlags::Max24Hour) != 0;
+
+		// Build frame rate from the timecode sample description.
+		const FFrameRate FrameRate(TcTimescale, TcFrameDuration);
+
+		// Read the first sample (4-byte big-endian frame counter) from the tmcd track.
+		MP4Boxes::FMP4Track::FFragmentInfo* NoFragments = nullptr;
+		TSharedPtr<MP4Boxes::FMP4Track, ESPMode::ThreadSafe> TcTrack =
+			MP4Boxes::FMP4Track::Create(TrakBox, TSharedPtr<MP4Boxes::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe>());
+		if (!TcTrack.IsValid() || !TcTrack->Prepare(MovieDuration, MovieDuration))
+		{
+			continue;
+		}
+
+		TSharedPtr<MP4Boxes::FMP4Track::FIterator, ESPMode::ThreadSafe> It = TcTrack->CreateIterator();
+		if (!It.IsValid() || !It->IsValid())
+		{
+			continue;
+		}
+
+		const int64 SampleSize = It->GetSampleSize();
+		const int64 SampleFileOffset = It->GetSampleFileOffset();
+		if (SampleSize != 4)
+		{
+			continue;
+		}
+
+		uint32 TimecodeBuffer = 0;
+		const int64 NumRead = DataReader->ReadData(&TimecodeBuffer, SampleSize, SampleFileOffset,
+			MP4Utilities::IMP4DataReaderBase::FCancellationCheckDelegate());
+		if (NumRead != SampleSize)
+		{
+			continue;
+		}
+
+		const uint32 FrameCounter = MP4Utilities::GetFromBigEndian(TimecodeBuffer);
+
+		// Convert frame counter to FTimecode.
+		const double SecondsPerFrame = FrameRate.AsInterval();
+		const FTimecode Timecode = FTimecode::FromFrameNumber(FFrameNumber(static_cast<int32>(FrameCounter)), FrameRate, bDropFrame);
+
+		StartTimecodeString.Emplace(Timecode.ToString());
+		StartTimecodeRateString.Emplace(FString::Printf(TEXT("%u/%u"), TcTimescale, TcFrameDuration));
+		return;
+	}
+
+	// Path B: Fallback to udta metadata ('(c)TIM', '(c)TSC', '(c)TSZ' boxes in moov/udta).
+	TSharedPtr<MP4Boxes::FMP4BoxUDTA, ESPMode::ThreadSafe> UdtaBox =
+		InMoovTree->FindBoxRecursive<MP4Boxes::FMP4BoxUDTA>(MP4Utilities::MakeBoxAtom('u','d','t','a'), 0);
+	if (!UdtaBox.IsValid())
+	{
+		return;
+	}
+
+	auto CTIMBox = UdtaBox->FindBoxRecursive<MP4Boxes::FMP4BoxBase>(MP4Utilities::MakeBoxAtom(0xA9U, 'T', 'I', 'M'), 0);
+	auto CTSCBox = UdtaBox->FindBoxRecursive<MP4Boxes::FMP4BoxBase>(MP4Utilities::MakeBoxAtom(0xA9U, 'T', 'S', 'C'), 0);
+	auto CTSZBox = UdtaBox->FindBoxRecursive<MP4Boxes::FMP4BoxBase>(MP4Utilities::MakeBoxAtom(0xA9U, 'T', 'S', 'Z'), 0);
+	if (!CTIMBox.IsValid() || !CTSCBox.IsValid() || !CTSZBox.IsValid())
+	{
+		return;
+	}
+
+	// Parse Apple-style text data: 2-byte length + 2-byte language + UTF-8 string.
+	auto GetAppleTextValue = [](const TSharedPtr<MP4Boxes::FMP4BoxBase, ESPMode::ThreadSafe>& InBox) -> FString
+	{
+		MP4Utilities::FMP4AtomReader Reader(InBox->GetBoxData());
+		FString Result;
+		uint16 TextLength = 0;
+		uint16 Language = 0;
+		if (Reader.Read(TextLength) && Reader.Read(Language))
+		{
+			int32 BytesToRead = FMath::Min(static_cast<int32>(TextLength), static_cast<int32>(Reader.GetNumBytesRemaining()));
+			if (BytesToRead > 0)
+			{
+				TArray<uint8> TextData;
+				TextData.SetNumUninitialized(BytesToRead);
+				if (Reader.ReadBytes(TextData.GetData(), BytesToRead))
+				{
+					FUTF8ToTCHAR Converter(reinterpret_cast<const ANSICHAR*>(TextData.GetData()), BytesToRead);
+					Result = FString(Converter.Length(), Converter.Get());
+				}
+			}
+		}
+		return Result;
+	};
+
+	const FString TimecodeStr = GetAppleTextValue(CTIMBox);
+	const FString TimescaleStr = GetAppleTextValue(CTSCBox);
+	const FString FrameDurStr = GetAppleTextValue(CTSZBox);
+
+	if (!TimecodeStr.IsEmpty() && !TimescaleStr.IsEmpty() && !FrameDurStr.IsEmpty())
+	{
+		StartTimecodeString.Emplace(TimecodeStr);
+		StartTimecodeRateString.Emplace(FString::Printf(TEXT("%s/%s"), *TimescaleStr, *FrameDurStr));
+	}
 }
 
 FString FTmvMediaMp4Demuxer::GetLastError() const
