@@ -355,7 +355,7 @@ static bool Wayland_GetSystemCursor(SDL_VideoData *vdata, SDL_CursorData *cdata,
     }
     // First, find the appropriate theme based on the current scale...
     SDL_Window *focus = SDL_GetMouse()->focus;
-    if (focus) {
+    if (focus && focus->internal) { // EG FIX
         // TODO: Use the fractional scale once GNOME supports viewports on cursor surfaces.
         scale_factor = SDL_ceil(focus->internal->scale_factor);
     }

@@ -1496,6 +1496,13 @@ static void Wayland_VideoCleanup(SDL_VideoDevice *_this)
 
     Wayland_display_destroy_input(data);
 
+    /* EG BEGIN */
+    // Epic Games: Destroy the transparent hide buffer (and unmap its shm memory)
+    if (data->transparent_buffer.wl_buffer) {
+        Wayland_ReleaseSHMBuffer(&data->transparent_buffer);
+    }
+    /* EG END */
+
     if (data->pointer_constraints) {
         zwp_pointer_constraints_v1_destroy(data->pointer_constraints);
         data->pointer_constraints = NULL;
