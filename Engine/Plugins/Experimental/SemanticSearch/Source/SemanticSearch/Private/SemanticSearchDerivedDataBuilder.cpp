@@ -886,7 +886,9 @@ struct FBatchGetRecordState
 	TArray<FBatchDDCEntry> Entries;
 	TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)> Callback;
 	bool bBuildOnMiss = true;
-	DerivedData::FRequestOwner Owner{DerivedData::EPriority::Low};
+	// One owner per dispatched chunk — sharing a single owner across all chunks serialises begin/end
+	// task bookkeeping inside the DDC request-owner lock and becomes the dominant cost on large batches.
+	TArray<TUniquePtr<DerivedData::FRequestOwner>> ChunkOwners;
 
 	explicit FBatchGetRecordState(
 		TFunction<void(const FAssetData&, FEmbeddingDerivedData&&, FCaptionDerivedData&&, FString&&)>&& InCallback,
@@ -894,7 +896,6 @@ struct FBatchGetRecordState
 		: Callback(MoveTemp(InCallback))
 		, bBuildOnMiss(bInBuildOnMiss)
 	{
-		Owner.KeepAlive();
 	}
 };
 
@@ -980,14 +981,16 @@ void FSemanticSearchBuildCacheTask::BatchGetRecordData(
 			}
 		};
 
-	FRequestBarrier Barrier(BatchState->Owner);
-
 	// Split into chunks of at most MaxDDCBatchSize to avoid Zen server timeouts on large batches.
 	const int32 NumRequests = Requests.Num();
+	BatchState->ChunkOwners.Reserve(FMath::DivideAndRoundUp(NumRequests, MaxDDCBatchSize));
 	for (int32 ChunkStart = 0; ChunkStart < NumRequests; ChunkStart += MaxDDCBatchSize)
 	{
 		const int32 ChunkCount = FMath::Min(MaxDDCBatchSize, NumRequests - ChunkStart);
-		GetCache().Get(MakeArrayView(Requests.GetData() + ChunkStart, ChunkCount), BatchState->Owner, OnResponse);
+		FRequestOwner& ChunkOwner = *BatchState->ChunkOwners.Add_GetRef(MakeUnique<FRequestOwner>(EPriority::Low));
+		ChunkOwner.KeepAlive();
+		FRequestBarrier Barrier(ChunkOwner);
+		GetCache().Get(MakeArrayView(Requests.GetData() + ChunkStart, ChunkCount), ChunkOwner, OnResponse);
 	}
 }
 
@@ -1008,8 +1011,11 @@ struct FBatchGetQuantizedState
 	TFunction<void(const FAssetData&, FCaptionDerivedData&&, FQuantizedEmbeddingDerivedData&&, FString&&)> Callback;
 	bool bBuildOnMiss = true;
 	FIoHash CodebookHash;
-	DerivedData::FRequestOwner BaseOwner{DerivedData::EPriority::Low};
-	DerivedData::FRequestOwner QuantizedOwner{DerivedData::EPriority::Low};
+	// One owner per dispatched chunk per stream — sharing a single owner across all chunks serialises
+	// begin/end task bookkeeping inside the DDC request-owner lock and becomes the dominant cost on
+	// large batches.
+	TArray<TUniquePtr<DerivedData::FRequestOwner>> BaseChunkOwners;
+	TArray<TUniquePtr<DerivedData::FRequestOwner>> QuantizedChunkOwners;
 
 	// Per-asset tracking: atomic counter + partial results
 	struct FPerAssetTracker
@@ -1029,8 +1035,6 @@ struct FBatchGetQuantizedState
 		, bBuildOnMiss(bInBuildOnMiss)
 		, CodebookHash(InCodebookHash)
 	{
-		BaseOwner.KeepAlive();
-		QuantizedOwner.KeepAlive();
 	}
 };
 
@@ -1205,15 +1209,26 @@ void FSemanticSearchBuildCacheTask::BatchGetQuantizedRecordData(
 			TryFireCallback(EntryIndex);
 		};
 
-	FRequestBarrier Barrier(BatchState->BaseOwner);
+	
 	// Split into chunks of at most MaxDDCBatchSize to avoid long timeouts on large batches.
 	const int32 NumBaseRequests = BaseRequests.Num();
 	check(QuantizedRequests.Num() == BaseRequests.Num());
+	const int32 NumChunks = FMath::DivideAndRoundUp(NumBaseRequests, MaxDDCBatchSize);
+	BatchState->BaseChunkOwners.Reserve(NumChunks);
+	BatchState->QuantizedChunkOwners.Reserve(NumChunks);
 	for (int32 ChunkStart = 0; ChunkStart < NumBaseRequests; ChunkStart += MaxDDCBatchSize)
 	{
 		const int32 ChunkCount = FMath::Min(MaxDDCBatchSize, NumBaseRequests - ChunkStart);
-		GetCache().GetChunks(MakeArrayView(BaseRequests.GetData() + ChunkStart, ChunkCount), BatchState->BaseOwner, OnBaseResponse);
-		GetCache().Get(MakeArrayView(QuantizedRequests.GetData() + ChunkStart, ChunkCount), BatchState->BaseOwner, OnQuantizedResponse);
+
+		FRequestOwner& BaseChunkOwner = *BatchState->BaseChunkOwners.Add_GetRef(MakeUnique<FRequestOwner>(EPriority::Low));
+		BaseChunkOwner.KeepAlive();
+		FRequestOwner& QuantizedChunkOwner = *BatchState->QuantizedChunkOwners.Add_GetRef(MakeUnique<FRequestOwner>(EPriority::Low));
+		QuantizedChunkOwner.KeepAlive();
+
+		FRequestBarrier BaseBarrier(BaseChunkOwner);
+		FRequestBarrier QuantizedBarrier(QuantizedChunkOwner);
+		GetCache().GetChunks(MakeArrayView(BaseRequests.GetData() + ChunkStart, ChunkCount), BaseChunkOwner, OnBaseResponse);
+		GetCache().Get(MakeArrayView(QuantizedRequests.GetData() + ChunkStart, ChunkCount), QuantizedChunkOwner, OnQuantizedResponse);
 	}
 
 }
