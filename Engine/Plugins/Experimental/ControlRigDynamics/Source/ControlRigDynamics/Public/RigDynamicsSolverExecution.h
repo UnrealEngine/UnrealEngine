@@ -353,6 +353,87 @@ struct FRigUnit_HierarchyGetDynamicsSolverNumConstraintSubIterations : public FR
 	int32 NumConstraintSubIterations = 0;
 };
 
+//======================================================================================================================
+// Sets the simulation space settings of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Simulation Space Settings", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverSimulationSpaceSettings : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The simulation space settings
+	UPROPERTY(meta = (Input))
+	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+};
+
+//======================================================================================================================
+// Gets the simulation space settings of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Simulation Space Settings", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverSimulationSpaceSettings : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The simulation space settings
+	UPROPERTY(meta = (Output))
+	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+};
+
+//======================================================================================================================
+// Sets the drag settings of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Set Dynamics Solver Drag Settings", Varying))
+struct FRigUnit_HierarchySetDynamicsSolverDragSettings : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The drag settings (ether drag multipliers, external ether velocity, turbulence)
+	UPROPERTY(meta = (Input))
+	FRigDynamicsSimulationDragSettings DragSettings;
+};
+
+//======================================================================================================================
+// Gets the drag settings of a Dynamics solver
+USTRUCT(meta = (DisplayName = "Get Dynamics Solver Drag Settings", Varying))
+struct FRigUnit_HierarchyGetDynamicsSolverDragSettings : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Solver to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT("Root"), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The drag settings (ether drag multipliers, external ether velocity, turbulence)
+	UPROPERTY(meta = (Output))
+	FRigDynamicsSimulationDragSettings DragSettings;
+};
+
+//======================================================================================================================
 // Retrieves the data that were generated during the simulation step, so the values returned will
 // relate to the previous update if the solver has not yet been stepped.
 USTRUCT(meta = (DisplayName = "Get Dynamics Solver Data", Keywords = "Debug"))

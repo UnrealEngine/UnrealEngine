@@ -54,6 +54,7 @@ struct FParticleChainCurves
 		InitFlatOne(StrengthMultiplier);
 		InitFlatOne(DampingRatioMultiplier);
 		InitFlatOne(ExtraDampingMultiplier);
+		InitFlatOne(DragMultiplier);
 		InitFlatOne(TargetModeMultiplier);
 		InitFlatOne(AngleLimitMultiplier);
 		InitFlatOne(AngleLimitStrengthMultiplier);
@@ -88,6 +89,11 @@ struct FParticleChainCurves
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
 		meta = (XAxisName = "Chain Position", YAxisName = "Extra Damping Multiplier"))
 	FRuntimeFloatCurve ExtraDampingMultiplier;
+
+	// Multiplier on ParticleProperties.Drag along each chain.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
+		meta = (XAxisName = "Chain Position", YAxisName = "Drag Multiplier"))
+	FRuntimeFloatCurve DragMultiplier;
 
 	// Multiplier on ParticleProperties.TargetMode along each chain.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
