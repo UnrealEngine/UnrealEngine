@@ -11,7 +11,7 @@
 
 enum class ERigMapperFeatureType : uint8;
 class SSearchBox;
-class URigMapperDefinition;
+class URigMapperDefinitionEditorGraph;
 
 /**
  * 
@@ -28,7 +28,7 @@ public:
 	DECLARE_DELEGATE_FiveParams(FOnSelectionChanged, ESelectInfo::Type, TArray<FString>, TArray<FString>, TArray<FString>, TArray<FString>);
 	
 	/** Constructs this widget with InArgs */
-	UE_API void Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition);
+	UE_API void Construct(const FArguments& InArgs, URigMapperDefinitionEditorGraph* InGraph);
 
 	UE_API bool SelectNode(const FString& NodeName, ERigMapperFeatureType NodeType, bool bSelected);
 	UE_API void RebuildTree();
@@ -66,7 +66,7 @@ private:
 	static UE_API const FString OutputNodeName;
 	static UE_API const FString NullOutputNodeName;
 
-	TObjectPtr<URigMapperDefinition> Definition;
+	TWeakObjectPtr<URigMapperDefinitionEditorGraph> Graph;
 
 	TSharedPtr<STreeView<TSharedPtr<FString>>> TreeView;
 	

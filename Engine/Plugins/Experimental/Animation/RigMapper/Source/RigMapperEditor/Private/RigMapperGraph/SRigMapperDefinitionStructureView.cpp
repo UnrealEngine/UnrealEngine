@@ -3,7 +3,7 @@
 #include "SRigMapperDefinitionStructureView.h"
 
 #include "RigMapperDefinition.h"
-#include "RigMapperDefinitionEditorGraphNode.h"
+#include "RigMapperDefinitionEditorGraph.h"
 #include "SlateOptMacros.h"
 #include "Widgets/Input/SSearchBox.h"
 
@@ -22,9 +22,9 @@ const FString SRigMapperDefinitionStructureView::NullOutputNodeName = LOCTEXT("R
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-void SRigMapperDefinitionStructureView::Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition)
+void SRigMapperDefinitionStructureView::Construct(const FArguments& InArgs, URigMapperDefinitionEditorGraph* InGraph)
 {
-	Definition = InDefinition;
+	Graph = InGraph;
 	GenerateParentNodes();
 	GenerateChildrenNodes();
 
@@ -193,48 +193,54 @@ void SRigMapperDefinitionStructureView::GenerateParentNodes()
 
 void SRigMapperDefinitionStructureView::GenerateChildrenNodes()
 {
-	if (Definition && !ParentsAndChildrenNodes.IsEmpty() && !ParentNodesMapping.IsEmpty())
+	if (Graph.IsValid() && !ParentsAndChildrenNodes.IsEmpty() && !ParentNodesMapping.IsEmpty())
 	{
 		TArray<TSharedPtr<FString>>* InputEntries = GetChildrenNodes(ERigMapperFeatureType::Input);
-		InputEntries->Reset(Definition->Inputs.Num());
-		for (const FString& Input : Definition->Inputs)
+		const TArray<FString>& Inputs = Graph->GetNodesByType(ERigMapperFeatureType::Input);
+		InputEntries->Reset(Inputs.Num());
+		for (const FString& Input : Inputs)
 		{
 			InputEntries->Add(MakeShared<FString>(Input));
 		}
 
 		TArray<TSharedPtr<FString>>* MultiplyEntries = GetChildrenNodes(ERigMapperFeatureType::Multiply);
-		MultiplyEntries->Reset(Definition->Features.Multiply.Num());
-		for (const FRigMapperMultiplyFeature& Feature : Definition->Features.Multiply)
+		const TArray<FString>& MathFeatures = Graph->GetNodesByType(ERigMapperFeatureType::Multiply);
+		MultiplyEntries->Reset(MathFeatures.Num());
+		for (const FString& Feature : MathFeatures)
 		{
-			MultiplyEntries->Add(MakeShared<FString>(Feature.Name));
+			MultiplyEntries->Add(MakeShared<FString>(Feature));
 		}
 
 		TArray<TSharedPtr<FString>>* WsEntries = GetChildrenNodes(ERigMapperFeatureType::WeightedSum);
-		WsEntries->Reset(Definition->Features.WeightedSums.Num());
-		for (const FRigMapperFeature& Feature : Definition->Features.WeightedSums)
+		const TArray<FString>& WsFeatures = Graph->GetNodesByType(ERigMapperFeatureType::WeightedSum);
+		WsEntries->Reset(WsFeatures.Num());
+		for (const FString& Feature : WsFeatures)
 		{
-			WsEntries->Add(MakeShared<FString>(Feature.Name));
+			WsEntries->Add(MakeShared<FString>(Feature));
 		}
 
 		TArray<TSharedPtr<FString>>* SdkEntries = GetChildrenNodes(ERigMapperFeatureType::SDK);
-		SdkEntries->Reset(Definition->Features.SDKs.Num());
-		for (const FRigMapperSdkFeature& Feature : Definition->Features.SDKs)
+		const TArray<FString>& SdkFeatures = Graph->GetNodesByType(ERigMapperFeatureType::SDK);
+		SdkEntries->Reset(SdkFeatures.Num());
+		for (const FString& Feature : SdkFeatures)
 		{
-			SdkEntries->Add(MakeShared<FString>(Feature.Name));
+			SdkEntries->Add(MakeShared<FString>(Feature));
 		}
 
 		TArray<TSharedPtr<FString>>* OutputEntries = GetChildrenNodes(ERigMapperFeatureType::Output);
-		OutputEntries->Reset(Definition->Outputs.Num());
-		for (const TPair<FString, FString>& Output : Definition->Outputs)
+		const TArray<FString>& Outputs = Graph->GetNodesByType(ERigMapperFeatureType::Output);
+		OutputEntries->Reset(Outputs.Num());
+		for (const FString& Feature : Outputs)
 		{
-			OutputEntries->Add(MakeShared<FString>(Output.Key));
+			OutputEntries->Add(MakeShared<FString>(Feature));
 		}
 
 		TArray<TSharedPtr<FString>>* NullOutputEntries = GetChildrenNodes(ERigMapperFeatureType::NullOutput);
-		NullOutputEntries->Reset(Definition->NullOutputs.Num());
-		for (const FString& NullOutput : Definition->NullOutputs)
+		const TArray<FString>& NullOutputs = Graph->GetNodesByType(ERigMapperFeatureType::NullOutput);
+		NullOutputEntries->Reset(NullOutputs.Num());
+		for (const FString& Feature : NullOutputs)
 		{
-			NullOutputEntries->Add(MakeShared<FString>(NullOutput));
+			NullOutputEntries->Add(MakeShared<FString>(Feature));
 		}
 	}
 }
