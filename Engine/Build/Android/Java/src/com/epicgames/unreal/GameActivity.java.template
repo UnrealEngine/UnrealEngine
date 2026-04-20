@@ -1629,9 +1629,8 @@ Trace.endSection();
 		OpenGLDevice = "Adreno (TM) 740";
 		OpenGLDriver = "OpenGL ES 3.2 V@0676.42 (GIT@7b26bdd942, Iab69c31769, 1693222181) (Date:08/28/23)";
 */
-		int initialError = EGL14.eglGetError();
-		EGLErrorStatus = (initialError == EGL14.EGL_SUCCESS) ? "" : "InitialEGLError = " + initialError + " ";
-
+		EGLErrorStatus = "EGLINIT: ";
+		// IMPORTANT: This MUST be the first interaction with egl, eglGetDisplay will initialize the library and block until any other egl initialization has completed.
 		EGLDisplay display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
 		EGLErrorStatus += (display != EGL14.EGL_NO_DISPLAY) ? "" : "eglGetDisplay = " + EGL14.eglGetError() + " ";
 
