@@ -3147,7 +3147,6 @@ FReply FPropertyBagDetails::SummonHierarchyEditor(TSharedPtr<IPropertyHandle> In
 	{
 		Window = SNew(SWindow)
 		.Title(Title)
-		.IsTopmostWindow(true)
 		.ClientSize(FVector2f(750.f, 450.f));
 		
 		PropertyBagHierarchyEditorWindow = Window;
@@ -3184,6 +3183,7 @@ FReply FPropertyBagDetails::SummonHierarchyEditor(TSharedPtr<IPropertyHandle> In
 		FWindowDrawAttentionParameters Parameters;
 		Parameters.RequestType = EWindowDrawAttentionRequestType::Stop;
 		Window->DrawAttention(Parameters);
+		Window->BringToFront(false);
 	}
 	
 	return FReply::Handled();
