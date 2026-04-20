@@ -713,8 +713,7 @@ void FRigDynamicsSolver::UpdatePostDynamics(
 	// twice. The multi-child case below handles this by only setting position, not orientation.
 	for (int32 Index = 0; Index < SimulationState.Particles.Num(); ++Index)
 	{
-		// Clear forces ready for the next update (before any early
-		// continues so it always runs).
+		// Clear forces ready for the next update.
 		SimulationState.ParticleInfos[Index].ExternalForce = FSimVector::ZeroVector;
 
 		const RigParticleSimulation::FParticle& Particle = SimulationState.Particles[Index];
