@@ -2297,8 +2297,13 @@ public:
 	// Used to create any physics engine information for this component 
 	ENGINE_API virtual void BeginPlay() override;
 
-	// Register the component into the network manager
+	// Register the component into the network manager. Triggers initialization only during
+	// seamless travel; normal init uses InitializeComponent instead.
 	virtual void OnRegister() override;
+
+	// Called after all sibling components have registered, ensuring NetworkPhysicsSettingsComponent
+	// data is available. Handles normal spawning, level load, and dynamic component addition.
+	virtual void InitializeComponent() override;
 
 	// Unregister the component from the network manager
 	virtual void OnUnregister() override;
@@ -2748,6 +2753,12 @@ private:
 
 	// Send last N number of states each replication call from server to remote clients. Clamped by NetworkPhysicsComponentConstants::MaxNumberOfElementsToNetwork.
 	uint16 StatesToNetwork = 1;
+
+	// Set by InitializePhysicsReplication when a NetworkPhysicsSettingsComponent was found but
+	// its internal (physics thread) data was not yet initialized, i.e. the settings component
+	// registered after us during seamless travel. Cleared on the first tick to re-send a full
+	// async component update once all sibling components have finished their OnRegister.
+	bool bNeedsFullAsyncComponentUpdate = false;
 
 	// Array of delta sources, used as a base for delta serialization
 	TArray<TUniquePtr<FNetworkPhysicsData>> DeltaSourceInputs;
