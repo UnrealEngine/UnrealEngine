@@ -4,6 +4,7 @@
 #include "PlainPropsInternalPrivateMemberPtr.h"
 #include "PlainPropsUObjectBindingsInternal.h"
 #include "Misc/DefinePrivateMemberPtr.h"
+#include "StructUtils/UserDefinedStruct.h"
 #include "UObject/Class.h"
 #include "UObject/CoreNetTypes.h"
 #include "UObject/LinkerLoad.h"
@@ -12,6 +13,10 @@
 #include "UObject/UnrealType.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyOptional.h"
+
+#if WITH_EDITOR
+#include "StructUtils/UserDefinedStructEditorUtils.h"
+#endif
 
 // Temp hacks. Long-term either add FProperty getters for ctor/dtor/hash function pointers 
 // and delegate APIs for non-intrusive serialization or integrate PlainProps into Core/CoreUObject
@@ -44,6 +49,10 @@ PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FEnumProperty_Private)
 PP_DEFINE_PRIVATE_MEMBER_PTR(FEnumProperty, UnderlyingProp, FNumericProperty*);
 PP_DEFINE_PRIVATE_MEMBER_PTR(FEnumProperty, Enum, TObjectPtr<UEnum>);
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
+
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(UUserDefinedStruct_Private)
+PP_DEFINE_PRIVATE_MEMBER_PTR(UUserDefinedStruct, DefaultStructInstance, FUserStructOnScopeIgnoreDefaults);
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -816,18 +825,32 @@ struct FStructBindingMeta final : ICustomBinding
 			// Todo: non-composable hack, save CDO for UClass after the named and type declared meta properties
 			Dst.AddStruct(MemberIds.Last(), GUE.Structs.ObjectPtr, SaveStruct(&((*Class).*_ClassDefaultObject), GUE.Structs.ObjectPtr, Ctx));
 		}
+		else if (const UUserDefinedStruct* UDS = Cast<UUserDefinedStruct>(&Src))
+		{
+			// Todo: non-composable hack, save DefaultStructInstance for UDS after the named and type declared meta properties
+			if (UDS->Status == UDSS_UpToDate)
+			{
+				const uint8* DefaultInstance = UDS->GetDefaultInstance();
+				check(DefaultInstance);
+				FBindId BindId = GUE.DynamicIds.GetStruct(UDS);
+				Dst.AddStruct(MemberIds.Last(), BindId, SaveStruct(DefaultInstance, BindId, Ctx));
+			}
+		}
 	}
 
 	void Load(UStruct& Dst, FStructLoadView Src) const
 	{
 		using namespace UClass_Private;
+		using namespace UUserDefinedStruct_Private;
 		FMemberLoader Members(Src);
 		// First load the custom base binding members which will construct the FProperties,
 		// then load the named and typed meta properties into them
 		TryLoadSuper(&Dst, Members);
 
 		UClass* Class = Cast<UClass>(&Dst);
-		const int32 NumChildren = MemberIds.Num() - !!Class;
+		UUserDefinedStruct* UDS = Cast<UUserDefinedStruct>(&Dst);
+		const bool bUDS = UDS && (UDS->Status == UDSS_UpToDate); // UDS->Status has already been loaded
+		const int32 NumChildren = MemberIds.Num() - !!Class - bUDS;
 
 		FField* Child = Dst.ChildProperties;
 		for (int32 I = 0; I < NumChildren; ++I)
@@ -837,14 +860,36 @@ struct FStructBindingMeta final : ICustomBinding
 			LoadStruct(Child, Members.GrabStruct());
 			Child = Child->Next;
 		}
-		// Explicitly call Link for all types immediately after loading all named and typed meta properties
+		// Explicitly call Link for all types immediately after loading all named and type-declared meta properties
 		Dst.Link(*Dst.GetLinker(), true);
+
 		if (Class)
 		{
-			// Todo: non-composable hack, load the CDO for UClass after the named and type declared meta properties
-			// Todo: The UClass interface arrray will also need to be loaded at this point in time
+			// Todo: non-composable hack, load the CDO for UClass after the named and type-declared meta properties
+			// Todo: The UClass interface array will also need to be loaded at this point in time
 			check(Members.HasMore());
 			LoadStruct(&((*Class).*_ClassDefaultObject), Members.GrabStruct());
+		}
+		else if (bUDS)
+		{
+			// Todo: non-composable hack, load the DefaultStructInstance for UDS after the named and type-declared meta properties
+			check(Members.HasMore());
+			FUserStructOnScopeIgnoreDefaults& DefaultInstance = (*UDS).*_DefaultStructInstance;
+			check(!DefaultInstance.IsValid());
+			DefaultInstance.Recreate(UDS);
+			LoadStruct(DefaultInstance.GetStructMemory(), Members.GrabStruct());
+			UDS->UpdateStructFlags();
+#if WITH_EDITOR
+			if (UDS->EditorData)
+			{
+				UUserDefinedStructEditorDataBase* UDSEditorData = Cast<UUserDefinedStructEditorDataBase>(UDS->EditorData);
+				if (UDSEditorData)
+				{
+					check(DefaultInstance.IsValid());
+					UDSEditorData->ReinitializeDefaultInstance();
+				}
+			}
+#endif
 		}
 		check(!Members.HasMore());
 	}
@@ -885,6 +930,10 @@ public:
 		}
 		else if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
 		{
+			if (Struct->IsA<UUserDefinedStruct>())
+			{
+				return GUE.Structs.UserDefinedStruct; // Schema based super
+			}
 			return GUE.Structs.ScriptStruct;
 		}
 		return GUE.Structs.Struct;
@@ -903,6 +952,13 @@ public:
 			Members.Emplace(Id);
 			Specs.Emplace(Id);
 			Names.Emplace(GUE.Names.NameMember("ClassDefaultObject"));
+		}
+		else if (Cast<UUserDefinedStruct>(Struct))
+		{
+			// Todo: non-composable hack, declare DefaultStructInstance for UDS in the generic meta binding
+			Members.Emplace(FBindId());
+			Specs.Emplace(SpecDynamicStruct);
+			Names.Emplace(GUE.Names.NameMember("DefaultStructInstance"));
 		}
 	}
 

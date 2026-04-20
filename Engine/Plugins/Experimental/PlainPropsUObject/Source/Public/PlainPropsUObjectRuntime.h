@@ -112,6 +112,7 @@ struct FCommonStructIds
 	FDualStructId				Class;
 	FDualStructId				Function;
 	FDualStructId				ScriptStruct;
+	FDualStructId				UserDefinedStruct;
 	FDualStructId				SoftObjectPath;
 	FDualStructId				ClassPtr;
 	FDualStructId				ObjectPtr;
