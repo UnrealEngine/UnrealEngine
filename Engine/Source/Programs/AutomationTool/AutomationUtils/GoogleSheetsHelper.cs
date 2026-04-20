@@ -28,6 +28,12 @@ namespace SheetsHelper
 		USER_ENTERED
 	}
 
+	public enum EAuthTokenType 
+	{ 
+		UserToken,
+		ServiceAccountToken
+	}
+
 	public class SheetsUtils
 	{
 		private static DateTime QuotaTimeStart = new DateTime(0);
@@ -92,38 +98,62 @@ namespace SheetsHelper
         protected BatchUpdateSpreadsheetRequest UpdateSpreadsheetBatchRequest;
         protected BatchUpdateValuesRequest UpdateValuesBatchRequest;
 		
-        public SpreadSheetWrapper(string AppTitle, string SecretKeyPath, string CredentialPath, string InSpreadsheetID)
+        public SpreadSheetWrapper(string AppTitle, string SecretKeyPath, string CredentialPath, string InSpreadsheetID, EAuthTokenType TokenType = EAuthTokenType.UserToken)
 		{
 			string[] Scopes = { SheetsService.Scope.Spreadsheets };
+
+			if (!File.Exists(SecretKeyPath))
+			{
+				throw new FileNotFoundException($"Google auth credential file not found: {SecretKeyPath}");
+			}
 
 			// Catch any exceptions to report both outer and inner as the Google stuff has a dependency on old Newtonsoft
 			// JSON that has been addressed via a rebinding, but has a habit of coming back and is tricky to solve.
 			try
 			{
-				UserCredential credential = null;
-				using (var stream = new FileStream(SecretKeyPath, FileMode.Open, FileAccess.Read))
+				Console.Write("Using Google Auth Type: '{0}'\n", TokenType);
+
+				switch (TokenType)
 				{
-					Task<UserCredential> Tsk = GoogleWebAuthorizationBroker.AuthorizeAsync(
-						GoogleClientSecrets.Load(stream).Secrets,
-						Scopes,
-						"user",
-						CancellationToken.None,
-						new FileDataStore(CredentialPath, true));
+					case EAuthTokenType.ServiceAccountToken:
+						GoogleCredential ServiceAccount = GoogleCredential.FromFile(SecretKeyPath).CreateScoped(SheetsService.Scope.SpreadsheetsReadonly);
+						// Create Google Sheets API service, using a Service Account token
+						Service = new SheetsService(new BaseClientService.Initializer()
+						{
+							HttpClientInitializer = ServiceAccount,
+							ApplicationName = AppTitle,
+						});
 
-					if (!Tsk.Wait(TimeSpan.FromMinutes(1)))
-					{
-						throw new TimeoutException("Google Sheets authorization timed out after 1 minute");
-					}
+						break;
+					case EAuthTokenType.UserToken:
+						UserCredential UserAccount = null;
+						using (var stream = new FileStream(SecretKeyPath, FileMode.Open, FileAccess.Read))
+						{
+							Task<UserCredential> Tsk = GoogleWebAuthorizationBroker.AuthorizeAsync(
+								GoogleClientSecrets.Load(stream).Secrets,
+								Scopes,
+								"user",
+								CancellationToken.None,
+								new FileDataStore(CredentialPath, true));
 
-					credential = Tsk.Result;
+							if (!Tsk.Wait(TimeSpan.FromMinutes(1)))
+							{
+								throw new TimeoutException("Google Sheets authorization timed out after 1 minute");
+							}
+
+							UserAccount = Tsk.Result;
+
+							// Create Google Sheets API service, using a User token
+							Service = new SheetsService(new BaseClientService.Initializer()
+							{
+								HttpClientInitializer = UserAccount,
+								ApplicationName = AppTitle,
+							});
+						}
+						break;
+					default:
+						throw new NotImplementedException($"Google Sheets authorization method {TokenType.ToString()} does not have an implementation.");
 				}
-
-				// Create Google Sheets API service.
-				Service = new SheetsService(new BaseClientService.Initializer()
-				{
-					HttpClientInitializer = credential,
-					ApplicationName = AppTitle,
-				});
 			}
 			catch (System.Exception ex)
 			{
