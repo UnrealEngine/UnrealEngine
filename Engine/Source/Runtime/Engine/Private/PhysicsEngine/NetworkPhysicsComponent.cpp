@@ -814,6 +814,11 @@ void UNetworkPhysicsComponent::InitPhysics()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickGroup = TG_PostPhysics;
 	bAutoActivate = true;
+
+	// Request InitializeComponent so the normal init path runs after all sibling components have
+	// called their own OnRegister (ensuring NetworkPhysicsSettingsComponent data is available).
+	// The seamless travel case is handled separately in OnRegister via bActorSeamlessTraveled.
+	bWantsInitializeComponent = true;
 	SetIsReplicatedByDefault(true);
 }
 
@@ -821,6 +826,27 @@ void UNetworkPhysicsComponent::OnRegister()
 {
 	Super::OnRegister();
 
+	// During seamless travel the actor skips the normal initialization path, so
+	// InitializeComponent will NOT be called. We must initialize here instead.
+	// For all other cases (normal spawn, level load, dynamic component addition)
+	// we defer to InitializeComponent which runs after all sibling components have
+	// completed their OnRegister, guaranteeing NetworkPhysicsSettingsComponent data
+	// is available when we look for it.
+	if (AActor* Owner = GetOwner())
+	{
+		if (Owner->bActorSeamlessTraveled)
+		{
+			InitializePhysicsReplication();
+		}
+	}
+}
+
+void UNetworkPhysicsComponent::InitializeComponent()
+{
+	Super::InitializeComponent();
+
+	// All sibling components have called OnRegister by the time InitializeComponent runs,
+	// so any NetworkPhysicsSettingsComponent data is guaranteed to be available here.
 	InitializePhysicsReplication();
 }
 
@@ -887,6 +913,23 @@ void UNetworkPhysicsComponent::InitializePhysicsReplication()
 				NetworkPhysicsComponent_Internal->bCompareInputToTriggerRewind = bCompareInputToTriggerRewind;
 				CreateAsyncDataHistory();
 				UpdateAsyncComponent(true);
+
+				// If a NetworkPhysicsSettingsComponent exists but its internal (physics thread) data
+				// is not yet initialized, it means the settings component has not yet called its own
+				// OnRegister (registration order race). The UpdateAsyncComponent call above therefore
+				// could not set the physics thread SettingsComponent pointer. Flag a deferred full
+				// update so it is re-sent on the first tick, by which time all sibling components
+				// will have completed their OnRegister and InitializeInternalSettings will have run.
+				if (AActor* SettingsOwner = GetOwner())
+				{
+					if (UNetworkPhysicsSettingsComponent* SettingsComp = SettingsOwner->FindComponentByClass<UNetworkPhysicsSettingsComponent>())
+					{
+						if (!SettingsComp->GetSettings_Internal().IsValid())
+						{
+							bNeedsFullAsyncComponentUpdate = true;
+						}
+					}
+				}
 
 				/** Run OnInitialize_Internal on the ISimCallbackObject first thing on the next physics thread frame */
 				FAsyncNetworkPhysicsComponent* AsyncNetworkPhysicsComponent = NetworkPhysicsComponent_Internal;
@@ -1053,6 +1096,17 @@ void UNetworkPhysicsComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	UpdateAsyncComponent(false);
+
+	// If InitializePhysicsReplication ran while a sibling NetworkPhysicsSettingsComponent had
+	// not yet called its own OnRegister (registration order race during seamless travel), the
+	// physics thread SettingsComponent pointer was not set. Send a full update now that all
+	// components are guaranteed to have registered.
+	if (bNeedsFullAsyncComponentUpdate)
+	{
+		bNeedsFullAsyncComponentUpdate = false;
+		UpdateAsyncComponent(true);
+	}
+
 	NetworkMarshaledData();
 }
 
