@@ -111,6 +111,19 @@ private:
 	/** Send a mouse event escape sequence to the session when mouse tracking is active. */
 	void SendMouseEvent(int32 Button, int32 Column, int32 Row, bool bRelease);
 
+	/** Shift+Arrow: start or extend the keyboard selection. Returns a handled reply when consumed. */
+	TERMINAL_API TOptional<FReply> HandleShiftArrowSelection(const FKeyEvent& InKeyEvent);
+
+	/** Copy the current selection to the OS clipboard on the platform's copy shortcut.
+	 *  Returns a handled reply when the selection was copied; empty otherwise so the caller can fall
+	 *  through (e.g. sending ETX on Ctrl+C without a selection). */
+	TERMINAL_API TOptional<FReply> HandleCopyShortcut(const FKeyEvent& InKeyEvent, bool bCopyPasteModifier);
+
+	/** Paste the OS clipboard into the session on the platform's paste shortcut, wrapping in bracketed
+	 *  paste sequences when the parser is in bracketed-paste mode. Returns a handled reply when the
+	 *  event matched the paste shortcut; empty otherwise. */
+	TERMINAL_API TOptional<FReply> HandlePasteShortcut(const FKeyEvent& InKeyEvent, bool bCopyPasteModifier);
+
 	/** Core terminal components. */
 	FTerminalBuffer Buffer;
 	FVTParser Parser;
