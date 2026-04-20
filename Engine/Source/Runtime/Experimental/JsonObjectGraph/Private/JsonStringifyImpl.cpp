@@ -721,6 +721,31 @@ void FJsonStringifyImpl::WriteIntrinsicToJson(const void* Value, const FProperty
 		FText ValueAsText = *(FText*)Value;
 		Writer->WriteValueInline(ValueAsText);
 	}
+	else if( const FFloatProperty* AsFloatProperty = CastField<FFloatProperty>(Property))
+	{
+		float ValueAsIntrinsic = *(float*)Value;
+		if(FMath::IsFinite(ValueAsIntrinsic))
+		{
+			Writer->WriteValueInline(ValueAsIntrinsic);
+		}
+		else
+		{
+			Writer->WriteValueInline(TEXT("inf"));
+		}
+
+	}
+	else if( const FDoubleProperty* AsDoubleProperty = CastField<FDoubleProperty>(Property))
+	{
+		double ValueAsIntrinsic = *(double*)Value;
+		if(FMath::IsFinite(ValueAsIntrinsic))
+		{
+			Writer->WriteValueInline(ValueAsIntrinsic);
+		}
+		else
+		{
+			Writer->WriteValueInline(TEXT("inf"));
+		}
+	}
 #define INTRINSIC_TABLE \
 INTRINSIC_ENTRY(FInt8Property, int8) \
 INTRINSIC_ENTRY(FInt16Property, int16) \
@@ -728,9 +753,7 @@ INTRINSIC_ENTRY(FIntProperty, int32) \
 INTRINSIC_ENTRY(FInt64Property, int64) \
 INTRINSIC_ENTRY(FUInt16Property, uint16) \
 INTRINSIC_ENTRY(FUInt32Property, uint32) \
-INTRINSIC_ENTRY(FUInt64Property, uint64) \
-INTRINSIC_ENTRY(FFloatProperty, float) \
-INTRINSIC_ENTRY(FDoubleProperty, double)
+INTRINSIC_ENTRY(FUInt64Property, uint64)
 
 #define INTRINSIC_ENTRY(FPropertyType, intrinsic_type) \
 	else if (const FPropertyType* As##intrinsic_type = CastField<FPropertyType>(Property)) \
