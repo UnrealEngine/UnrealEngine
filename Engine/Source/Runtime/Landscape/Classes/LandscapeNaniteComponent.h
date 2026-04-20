@@ -11,6 +11,8 @@
 
 #include "LandscapeNaniteComponent.generated.h"
 
+#define UE_API LANDSCAPE_API
+
 class ALandscape;
 class ALandscapeProxy;
 class ULandscapeComponent;
@@ -89,10 +91,10 @@ public:
 	virtual void PostLoad() override;
 
 	/** Gets the landscape proxy actor which owns this component */
-	LANDSCAPE_API ALandscapeProxy* GetLandscapeProxy() const;
+	UE_API ALandscapeProxy* GetLandscapeProxy() const;
 						
 	/** Get the landscape actor associated with this component. */
-	LANDSCAPE_API ALandscape* GetLandscapeActor() const;
+	UE_API ALandscape* GetLandscapeActor() const;
 
 	inline const FGuid& GetProxyContentId() const
 	{
@@ -116,16 +118,46 @@ public:
 	virtual bool NeedsLoadForServer() const override { return false; }
 	virtual bool NeedsLoadForTargetPlatform(const class ITargetPlatform* TargetPlatform) const override;
 
-	/** Copy the materials from the source ULandscapeComponents to this ULandscapeNaniteComponent's StaticMesh*/
-	void UpdateMaterials();
 
 	inline const TArray<TObjectPtr<ULandscapeComponent>>& GetSourceLandscapeComponents() const { return SourceLandscapeComponents; }
 	void SetSourceLandscapeComponents(const TArray<ULandscapeComponent*>& InSourceLandscapeComponents);
+
+	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+
+	virtual bool IsHLODRelevant() const override;
+
+#if WITH_EDITOR
+	/**
+	 * Generates the Nanite static mesh, stores the content Id.
+	 * @param Landscape Proxy to generate the mesh for
+	 * @param NewProxyContentId Hash of the content that this mesh corresponds to
+	 *
+	 * @return true if the Nanite mesh creation was successful
+	 */
+	UE_API bool InitializeForLandscape(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex);
+
+	UE_API FGraphEventRef InitializeForLandscapeAsync(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex);
+
+	/** Copy the materials from the source ULandscapeComponents to this ULandscapeNaniteComponent's StaticMesh*/
+	void UpdateMaterials();
+
+	/**
+	 * Ensures the cooked cached platform data of the Nanite static mesh is finished. It is necessary to ensure that StreamablePages are loaded from DDC
+	 * @param Landscape Proxy for this Nanite landscape component
+	 * @param TargetPlatform info about the platform being cooked
+	 *
+	 * @return true if the Nanite mesh creation was successful
+	 */
+	UE_API bool InitializePlatformForLandscape(ALandscapeProxy* Landscape, const ITargetPlatform* TargetPlatform);
+
+	UE_API virtual FBox GetStreamingBounds() const override;
+#endif // WITH_EDITOR
+
 private:
-	
 	/** Collect all the PSO precache data used by the static mesh component */
 	virtual void CollectPSOPrecacheData(const FPSOPrecacheParams& BasePrecachePSOParams, FMaterialInterfacePSOPrecacheParamsList& OutParams) override;
 
+private:
 	/* The landscape proxy identity this Nanite representation was generated for */
 	UPROPERTY()
 	FGuid ProxyContentId;
@@ -136,31 +168,6 @@ private:
 	/** Landscape Components which were used to generate this ULandscapeNaniteComponent*/
 	UPROPERTY()
 	TArray<TObjectPtr<ULandscapeComponent>> SourceLandscapeComponents;
-
-public:
-#if WITH_EDITOR
-	/**
-	 * Generates the Nanite static mesh, stores the content Id.
-	 * @param Landscape Proxy to generate the mesh for
-	 * @param NewProxyContentId Hash of the content that this mesh corresponds to
-	 * 
-	 * @return true if the Nanite mesh creation was successful
-	 */
-	LANDSCAPE_API bool InitializeForLandscape(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex);
-
-	LANDSCAPE_API FGraphEventRef InitializeForLandscapeAsync(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex);
-
-	/**
-	 * Ensures the cooked cached platform data of the Nanite static mesh is finished. It is necessary to ensure that StreamablePages are loaded from DDC
-	 * @param Landscape Proxy for this Nanite landscape component
-	 * @param TargetPlatform info about the platform being cooked
-	 * 
-	 * @return true if the Nanite mesh creation was successful
-	 */
-	LANDSCAPE_API bool InitializePlatformForLandscape(ALandscapeProxy* Landscape, const ITargetPlatform* TargetPlatform);
-#endif
-
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-
-	virtual bool IsHLODRelevant() const override;
 };
+
+#undef UE_API

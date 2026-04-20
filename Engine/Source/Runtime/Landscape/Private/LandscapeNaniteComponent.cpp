@@ -3,6 +3,7 @@
 #include "LandscapeNaniteComponent.h"
 #include "DerivedDataCacheInterface.h"
 #include "LandscapeEdit.h"
+#include "LandscapePrivate.h"
 #include "LandscapeRender.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
@@ -223,6 +224,17 @@ bool ULandscapeNaniteComponent::IsHLODRelevant() const
 {
 	// This component doesn't need to be included in HLOD, as we're already including the non-nanite LS components
 	return false;
+}
+
+void ULandscapeNaniteComponent::SetSourceLandscapeComponents(const TArray<ULandscapeComponent*>& InSourceLandscapeComponents)
+{
+	UE_LOGF(LogLandscape, Display, "SetSourceLandscapeComponents for '%ls' package:'%ls'", *GetLandscapeProxy()->GetActorNameOrLabel(), *GetLandscapeProxy()->GetPackage()->GetName());
+	SourceLandscapeComponents.Reset();
+	Algo::Transform(InSourceLandscapeComponents, SourceLandscapeComponents, [](ULandscapeComponent* Component) {return TObjectPtr<ULandscapeComponent>(Component); });
+
+#if WITH_EDITOR
+	UpdateMaterials();
+#endif // WITH_EDITOR
 }
 
 #if WITH_EDITOR
@@ -609,6 +621,20 @@ FGraphEventRef ULandscapeNaniteComponent::InitializeForLandscapeAsync(ALandscape
 	return StaticMeshBuildCompleteEvent;
 }
 
+bool ULandscapeNaniteComponent::InitializeForLandscape(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex)
+{
+	FGraphEventRef GraphEvent = InitializeForLandscapeAsync(Landscape, NewProxyContentId, InComponentsToExport, InNaniteComponentIndex);
+
+	UWorld* World = Landscape->GetWorld();
+	ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>();
+	check(LandscapeSubsystem);
+	const bool bAllNaniteBuildsDone = LandscapeSubsystem->FinishAllNaniteBuildsInFlightNow(ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::Default);
+	// Not passing ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::AllowCancel, so there should be no way that FinishAllNaniteBuildsInFlightNow returns false :
+	check(bAllNaniteBuildsDone && GraphEvent->IsComplete());
+	
+	return true;
+}
+
 void ULandscapeNaniteComponent::UpdateMaterials()
 {
 	if ( !GetLandscapeActor() || !GetLandscapeActor()->IsNaniteEnabled() || !GetStaticMesh())
@@ -641,7 +667,6 @@ void ULandscapeNaniteComponent::UpdateMaterials()
 	{
 		GetStaticMesh()->SetStaticMaterials(StaticMaterials);
 
-#if WITH_EDITOR
 		bool bRequiresPostEdit = !GetStaticMesh()->HasAnyFlags(RF_NeedPostLoad) && !HasAnyFlags(RF_NeedPostLoad) && !HasAnyFlags(RF_NeedPostLoadSubobjects);
 		if (bRequiresPostEdit)
 		{
@@ -651,35 +676,11 @@ void ULandscapeNaniteComponent::UpdateMaterials()
 			}
 			GetStaticMesh()->PostEditChange();
 		}
-#endif
 	}
-}
-
-void ULandscapeNaniteComponent::SetSourceLandscapeComponents(const TArray<ULandscapeComponent*>& InSourceLandscapeComponents)
-{
-	UE_LOGF(LogLandscape, Display, "SetSourceLandscapeComponents for '%ls' package:'%ls'", *GetLandscapeProxy()->GetActorNameOrLabel(), *GetLandscapeProxy()->GetPackage()->GetName());
-	SourceLandscapeComponents.Reset();
-	Algo::Transform(InSourceLandscapeComponents, SourceLandscapeComponents, [](ULandscapeComponent* Component){return TObjectPtr<ULandscapeComponent>(Component);});
-	UpdateMaterials();
-}
-
-bool ULandscapeNaniteComponent::InitializeForLandscape(ALandscapeProxy* Landscape, const FGuid& NewProxyContentId, const TArray<ULandscapeComponent*>& InComponentsToExport, int32 InNaniteComponentIndex)
-{
-	FGraphEventRef GraphEvent = InitializeForLandscapeAsync(Landscape, NewProxyContentId, InComponentsToExport, InNaniteComponentIndex);
-
-	UWorld* World = Landscape->GetWorld();
-	ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>();
-	check(LandscapeSubsystem);
-	const bool bAllNaniteBuildsDone = LandscapeSubsystem->FinishAllNaniteBuildsInFlightNow(ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::Default);
-	// Not passing ULandscapeSubsystem::EFinishAllNaniteBuildsInFlightFlags::AllowCancel, so there should be no way that FinishAllNaniteBuildsInFlightNow returns false :
-	check(bAllNaniteBuildsDone && GraphEvent->IsComplete());
-	
-	return true;
 }
 
 bool ULandscapeNaniteComponent::InitializePlatformForLandscape(ALandscapeProxy* Landscape, const ITargetPlatform* TargetPlatform)
 {
-	
 	UE_LOGF(LogLandscape, Verbose, "InitializePlatformForLandscape '%ls' package:'%ls'", *Landscape->GetActorNameOrLabel(), *Landscape->GetPackage()->GetName());
 
 	// This is a workaround. IsCachedCookedPlatformDataLoaded needs to return true to ensure that StreamablePages are loaded from DDC
@@ -713,4 +714,18 @@ bool ULandscapeNaniteComponent::InitializePlatformForLandscape(ALandscapeProxy* 
 	return true;
 }
 
-#endif
+FBox ULandscapeNaniteComponent::GetStreamingBounds() const 
+{
+	// Don't let the UStaticMeshComponent compute the streaming bounds, as they include the Nanite skirts if enabled. We don't want those to artificially inflate the streaming bounds
+	FBox StreamingBounds(ForceInit);
+	for (TObjectPtr<ULandscapeComponent> LandscapeComponent : SourceLandscapeComponents)
+	{
+		if (LandscapeComponent != nullptr)
+		{
+			StreamingBounds += LandscapeComponent->GetStreamingBounds();
+		}
+	}
+	return StreamingBounds;
+}
+
+#endif // WITH_EDITOR
