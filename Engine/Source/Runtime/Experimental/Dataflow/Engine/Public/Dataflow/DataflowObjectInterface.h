@@ -15,6 +15,7 @@ namespace UE::Dataflow
 		DATAFLOWENGINE_API void UpdateAssetFromTerminalNodes(FContext& Context, UObject* Asset, bool bUseAllTerminals);
 		DATAFLOWENGINE_API bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, UObject* Owner, FOnPostEvaluationFunction OnPostEvaluation);
 		DATAFLOWENGINE_API bool EvaluateGraphInternal(TSharedRef<IDataflowEvaluator> Evaluator, UDataflow* DataflowObject, UObject* ObjectToUpdate, FOnPostEvaluationFunction OnPostEvaluation);
+		DATAFLOWENGINE_API UObject* FindBoundAsset(UObject* Object);
 	}
 
 	template<class Base = FContextSingle>
@@ -29,6 +30,15 @@ namespace UE::Dataflow
 		{}
 
 		TObjectPtr<UObject> Owner = nullptr;
+
+		/** 
+		* return the asset bound to this context 
+		* This may be the owner but in the case of the use of Dataflow attachement this may be the Outer of the Owner
+		*/
+		UObject* GetBoundAsset() const
+		{
+			return Private::FindBoundAsset(Owner);
+		}
 
 		virtual ~TEngineContext() = default;
 
