@@ -32,6 +32,10 @@ enum class EPCGAttributeAccessorFlags
 	// Only useful for writing to attributes.
 	// USE WITH CAUTION
 	AllowReuseMetadataEntryKey = 1 << 4,
+	
+	// Allow to write multiple values in a single container. This is only used by the Set operation if we try to write a range of value into
+	// a container accessor (array or set). Only if the accessors keys contains a single value.
+	AllowRangeOfValuesIntoSingleContainer = 1 << 5,
 
 	AllowBroadcastAndConstructible = AllowBroadcast | AllowConstructible
 };
@@ -392,6 +396,46 @@ protected:
 		
 		if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid)
 		{
+			// Check the special case where we can convert multi values into a single container
+			if (!!(Flags & EPCGAttributeAccessorFlags::AllowRangeOfValuesIntoSingleContainer) && Index == 0 && Keys.GetNum() == 1 && ReadDesc.IsSingleValue() && (UnderlyingDesc.IsArray() || UnderlyingDesc.IsSet()))
+			{
+				FPCGMetadataAttributeDesc ReadDescAsContainer = ReadDesc;
+				ReadDescAsContainer.ContainerTypes = UnderlyingDesc.ContainerTypes;
+				OpType = PCG::Private::GetOpType(ReadDescAsContainer, UnderlyingDesc, Flags);
+
+				if (OpType == PCG::Private::EPCGAttributeAccessorOperation::SameType)
+				{
+					if (UnderlyingDesc.IsArray())
+					{
+						TTuple<const void*, int32> InValuesAsArray = {InValues.GetData(), InValues.Num()};
+						return SetRange_Internal(
+							PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, MakeArrayView(&InValuesAsArray, 1)},
+							ReadDescAsContainer,
+							1,
+							Index,
+							Keys,
+							Flags,
+							OpType
+						);
+					}
+					else // if (UnderlyingDesc.IsSet())
+					{
+						TArray<const void*> SetValues;
+						SetValues.Reserve(InValues.Num());
+						Algo::Transform(InValues, SetValues, [](const T& Value) -> const T* { return &Value;});
+						return SetRange_Internal(
+							PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, MakeArrayView(&SetValues, 1)},
+							ReadDescAsContainer,
+							1,
+							Index,
+							Keys,
+							Flags,
+							OpType
+						);
+					}
+				}
+			}
+
 			return false;
 		}
 
