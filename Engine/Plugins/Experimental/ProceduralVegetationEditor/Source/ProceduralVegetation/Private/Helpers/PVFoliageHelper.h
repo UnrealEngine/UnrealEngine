@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Misc/EnumRange.h"
+#include "Utils/PVFloatRamp.h"
 
 #include "PVFoliageHelper.generated.h"
 
@@ -93,6 +94,169 @@ struct FPVFoliageDistributionConditions
 	bool GetSettings(const EFoliageDistributionCondition InCondition, FPVFoliageDistributionConditionSettings& OutSettings) const;
 };
 
+UENUM()
+enum class EPVAimVectorBlendAttribute : uint8
+{
+	PlantGradient,
+	BranchGradient,
+	BranchGradientNormalized,
+	WorldUpDot,
+};
+
+UENUM()
+enum class EPVAimVectorType : uint8
+{
+	BranchUpFlatten,
+	AxisFlatten,
+	AxisAim,
+	LightOptimal,
+	LightAvoid,
+};
+
+USTRUCT()
+struct FPVFoliageAimVectorSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings")
+	bool bAffectTip = false;
+
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings")
+	bool bDualVectors = false;
+
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings", meta=(EditCondition="bDualVectors", EditConditionHides))
+	EPVAimVectorBlendAttribute BlendAttribute = EPVAimVectorBlendAttribute::PlantGradient;
+
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings", meta=(EditCondition="bDualVectors", EditConditionHides))
+	EPVAimVectorType AimVector1 = EPVAimVectorType::BranchUpFlatten;
+
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings", meta=(ClampMin=0.0f, ClampMax=1.0f, EditCondition="bDualVectors", EditConditionHides))
+	float Vector1Strength = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings")
+	EPVAimVectorType AimVector2 = EPVAimVectorType::BranchUpFlatten;
+
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings", meta=(ClampMin=0.0f, ClampMax=1.0f))
+	float Vector2Strength = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp AimVectorRamp;
+};
+
+UENUM()
+enum class EPVFaceVectorType : uint8
+{
+	Apical				UMETA(DisplayName="Apical"),
+	Branch				UMETA(DisplayName="Branch"),
+	AxisFlatten			UMETA(DisplayName="Axis Flatten"),
+	AxisAim				UMETA(DisplayName="Axis Aim"),
+	LightOptimal		UMETA(DisplayName="Light Optimal"),
+	LightAvoid			UMETA(DisplayName="Light Avoid"),
+};
+
+USTRUCT()
+struct FPVFoliageFaceVectorSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="FaceVectorSettings")
+	bool bAffectTip = false;
+
+	UPROPERTY(EditAnywhere, Category="FaceVectorSettings")
+	bool bDualVectors = false;
+
+	UPROPERTY(EditAnywhere, Category="FaceVectorSettings", meta=(EditCondition="bDualVectors", EditConditionHides))
+	EPVAimVectorBlendAttribute BlendAttribute = EPVAimVectorBlendAttribute::PlantGradient;
+
+	UPROPERTY(EditAnywhere, Category="FaceVectorSettings", meta=(EditCondition="bDualVectors", EditConditionHides))
+	EPVFaceVectorType FaceVector1 = EPVFaceVectorType::Apical;
+
+	UPROPERTY(EditAnywhere, Category="FaceVectorSettings", meta=(ClampMin=0.0f, ClampMax=1.0f, EditCondition="bDualVectors", EditConditionHides))
+	float Vector1Strength = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="FaceVectorSettings")
+	EPVFaceVectorType FaceVector2 = EPVFaceVectorType::Branch;
+
+	UPROPERTY(EditAnywhere, Category="FaceVectorSettings", meta=(ClampMin=0.0f, ClampMax=1.0f))
+	float Vector2Strength = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category="FaceVectorSettings", meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f))
+	FPVFloatRamp FaceVectorRamp;
+};
+
+USTRUCT()
+struct FPVFoliageDistributionAimVectorSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings")
+	bool bAutoAlignEnd = true;
+
+	UPROPERTY(EditAnywhere, Category="AimVectorSettings")
+	TArray<FPVFoliageAimVectorSettings> AimVectors;
+};
+
+USTRUCT()
+struct FPVFoliageDistributionFaceVectorSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="FaceVectorSettings")
+	bool bAutoAlignEnd = true;
+
+	UPROPERTY(EditAnywhere, Category="FaceVectorSettings")
+	TArray<FPVFoliageFaceVectorSettings> FaceVectors;
+};
+
+UENUM()
+enum class EPVRollPitchYawMode : uint8
+{
+	Roll  UMETA(DisplayName="Roll"),
+	Pitch UMETA(DisplayName="Pitch"),
+	Yaw   UMETA(DisplayName="Yaw"),
+};
+
+USTRUCT()
+struct FPVFoliageRollPitchYawSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="RollPitchYawSettings")
+	EPVRollPitchYawMode Mode = EPVRollPitchYawMode::Roll;
+
+	UPROPERTY(EditAnywhere, Category="RollPitchYawSettings", meta=(ClampMin=-180.0f, ClampMax=180.0f))
+	float MinStrength = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="RollPitchYawSettings", meta=(ClampMin=-180.0f, ClampMax=180.0f))
+	float MaxStrength = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="RollPitchYawSettings")
+	int32 RandomSeed = 0;
+};
+
+USTRUCT()
+struct FPVFoliageDistributionRollPitchYawSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="RollPitchYawSettings")
+	TArray<FPVFoliageRollPitchYawSettings> RollPitchYaw;
+};
+
+USTRUCT()
+struct FPVFoliageDistributionVectorSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Vector Settings")
+	FPVFoliageDistributionAimVectorSettings AimVectorSettings;
+
+	UPROPERTY(EditAnywhere, Category="Vector Settings")
+	FPVFoliageDistributionFaceVectorSettings FaceVectorSettings;
+
+	UPROPERTY(EditAnywhere, Category="Vector Settings")
+	FPVFoliageDistributionRollPitchYawSettings RollPitchYawSettings;
+};
 
 USTRUCT()
 struct FPVFoliageAttributes
