@@ -2400,7 +2400,7 @@ namespace impl
 		if (LiveInstance && MutableSystem)
 		{
 			const bool bClearRoms = UCustomizableObjectSystem::ShouldClearWorkingMemoryOnUpdateEnd();
-			const bool bFreeCache = !CVarRollbackReuseProgramCacheBetweenUpdates.GetValueOnAnyThread();
+			const bool bFreeCache = true;
 			MutableSystem->EndUpdate(LiveInstance.ToSharedRef(), bClearRoms, bFreeCache);
 		}
 		
