@@ -19,6 +19,9 @@ void FShaderPlatformConfig::FPlatformConfig::SetDefaultValues()
 	SubstrateMaxClosuresPerPixel = 8; // Similar to SUBSTRATE_MAX_CLOSURE_COUNT
 
 	BindlessConfiguration = ERHIBindlessConfiguration::Disabled;
+	bEnableNaniteBindlessShading = false;
+	bEnableNaniteBindlessRasterization = false;
+	bEnableNaniteBindlessPixelProgrammable = false;
 }
 
 static void SetupBindlessConfiguration(EShaderPlatform ShaderPlatform, FStringView InString, ERHIBindlessConfiguration& OutBindlessConfiguration)
@@ -62,6 +65,14 @@ void FShaderPlatformConfig::FPlatformConfig::InitializeProperties(const FConfigS
 
 	GET_CONFIG_UINT(SubstrateMaxClosuresPerPixel);
 	GET_CONFIG_BINDLESS_CONFIGURATION(BindlessConfiguration);
+
+	// These Nanite Bindless Shading/Rasterization settings should only be set when Bindless is enabled.
+	if (IsBindlessEnabledForAnyGraphics(BindlessConfiguration))
+	{
+		GET_CONFIG_BOOL(bEnableNaniteBindlessShading);
+		GET_CONFIG_BOOL(bEnableNaniteBindlessRasterization);
+		GET_CONFIG_BOOL(bEnableNaniteBindlessPixelProgrammable);
+	}
 
 #undef GET_CONFIG_BINDLESS_CONFIGURATION
 #undef GET_CONFIG_UINT

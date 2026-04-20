@@ -44,6 +44,24 @@ public:
 			return BindlessConfiguration;
 		}
 
+		/** Whether Nanite bindless shading is enabled for this platform. See UseNaniteBindlessShading(). */
+		bool GetEnableNaniteBindlessShading() const
+		{
+			return bEnableNaniteBindlessShading;
+		}
+
+		/** Whether Nanite bindless rasterization is enabled for this platform. See UseNaniteBindlessRasterization(). */
+		bool GetEnableNaniteBindlessRasterization() const
+		{
+			return bEnableNaniteBindlessRasterization;
+		}
+
+		/** Whether Nanite bindless pixel programmable materials are enabled for this platform. Requires bindless rasterization. See NaniteBindlessPixelProgrammableSupported(). */
+		bool GetEnableNaniteBindlessPixelProgrammable() const
+		{
+			return bEnableNaniteBindlessPixelProgrammable;
+		}
+
 		bool IsValid() const
 		{
 			return bValidShaderPlatform;
@@ -56,6 +74,9 @@ public:
 
 		uint32 SubstrateMaxClosuresPerPixel{};
 		ERHIBindlessConfiguration BindlessConfiguration{};
+		bool bEnableNaniteBindlessShading = false;
+		bool bEnableNaniteBindlessRasterization = false;
+		bool bEnableNaniteBindlessPixelProgrammable = false;
 
 	protected:
 		bool bValidShaderPlatform = false;
@@ -88,6 +109,27 @@ public:
 	{
 		check(IsValid(Platform));
 		return PlatformConfigs[Platform].GetBindlessConfiguration();
+	}
+
+	/** Returns whether Nanite bindless-aware shading is enabled for the given platform. Requires BindlessConfiguration to be Minimal or higher. */
+	static FORCEINLINE_DEBUGGABLE const bool GetEnableNaniteBindlessShading(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return PlatformConfigs[Platform].GetEnableNaniteBindlessShading();
+	}
+
+	/** Returns whether Nanite bindless-aware rasterization is enabled for the given platform. Requires BindlessConfiguration to be Minimal or higher. */
+	static FORCEINLINE_DEBUGGABLE const bool GetEnableNaniteBindlessRasterization(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return PlatformConfigs[Platform].GetEnableNaniteBindlessRasterization();
+	}
+
+	/** Returns whether Nanite bindless-aware pixel programmable materials are enabled for the given platform. Requires BindlessConfiguration to be Minimal or higher. */
+	static FORCEINLINE_DEBUGGABLE const bool GetEnableNaniteBindlessPixelProgrammable(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return PlatformConfigs[Platform].GetEnableNaniteBindlessPixelProgrammable();
 	}
 
 	static FORCEINLINE_DEBUGGABLE const bool IsValid(const FStaticShaderPlatform Platform)
