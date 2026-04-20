@@ -68,7 +68,10 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	RemoveNonBudPoints(BranchFacade, PointFacade);
 	
 	BranchFacade.RecomputeBranchChildren();
-	
+
+	ApplyDaVinciRule(OutGeometryCollection, MeshBuilderParams);
+	ApplyMinRadius(OutGeometryCollection, MeshBuilderParams);
+
 	AddPointsToSkeleton(OutGeometryCollection, MeshBuilderParams.SkeletonResolution);
 	ApplyNoiseToSkeleton(OutGeometryCollection, MeshBuilderParams);
 
@@ -1852,3 +1855,97 @@ bool FPVMeshBuilder::ExtractDisplacementData(const TObjectPtr<UTexture2D>& Textu
 	return false;
 #endif
 }
+
+void FPVMeshBuilder::ApplyDaVinciRule(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams)
+{
+	if (FMath::IsNearlyZero(MeshBuilderParams.DaVinciRuleStrength))
+	{
+		return;
+	}
+
+	auto BranchPointsAttr = PV::FBranchPointsAttribute::FindAttribute(OutCollection);
+	auto BranchPlantNumberAttr = PV::FBranchPlantNumberAttribute::FindAttribute(OutCollection);
+	auto PointScaleAttr = PV::FPointScaleAttribute::FindAttribute(OutCollection);
+	auto BudLateralMeristemAttr = PV::FBudLateralMeristemAttribute::FindAttribute(OutCollection);
+	auto SeedPScaleAttr = PV::FPointSeedPScaleAttribute::FindAttribute(OutCollection);
+
+	if (!BranchPointsAttr.IsValid() || !BranchPlantNumberAttr.IsValid() || !PointScaleAttr.IsValid()
+	|| !BudLateralMeristemAttr.IsValid() || !SeedPScaleAttr.IsValid())
+	{
+		return;
+	}
+
+	const int32 NumBranches = BranchPointsAttr.Num();
+
+	// Build per-plant branch lists and find the per-plant max Davinci pscale
+	TMap<int32, float> PlantMaxDavinci;
+	TMap<int32, TArray<int32>> PlantToBranches;
+	for (int32 BranchIndex = 0; BranchIndex < NumBranches; ++BranchIndex)
+	{
+		const int32 PlantNumber = BranchPlantNumberAttr[BranchIndex];
+		PlantToBranches.FindOrAdd(PlantNumber).Add(BranchIndex);
+		float& MaxDavinci = PlantMaxDavinci.FindOrAdd(PlantNumber);
+		for (const int32 PointIndex : BranchPointsAttr[BranchIndex])
+		{
+		  MaxDavinci = FMath::Max(MaxDavinci, BudLateralMeristemAttr[PointIndex].Davinci);
+		}
+	}
+
+	const float Bias = MeshBuilderParams.DaVinciRuleStrength;
+	for (auto& [PlantNumber, PlantBranches] : PlantToBranches)
+	{
+		const float MaxDavinciPscale = PlantMaxDavinci[PlantNumber];
+		if (FMath::IsNearlyZero(MaxDavinciPscale))
+		{
+			continue;
+		}
+		for (const int32 BranchIndex : PlantBranches)
+		{
+			for (const int32 PointIndex : BranchPointsAttr[BranchIndex])
+			{
+				float DavinciPscale = FMath::GetRangePct(0.0f, MaxDavinciPscale,BudLateralMeristemAttr[PointIndex].Davinci);
+				DavinciPscale *= SeedPScaleAttr[PointIndex];
+				PointScaleAttr[PointIndex] = FMath::Lerp(PointScaleAttr[PointIndex], DavinciPscale * 100, Bias);
+			}
+		}
+	}
+}
+
+void FPVMeshBuilder::ApplyMinRadius(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams)
+{
+	if (FMath::IsNearlyZero(MeshBuilderParams.MinRadius))
+	{
+		return;
+	}
+
+	auto PointScaleAttr = PV::FPointScaleAttribute::FindAttribute(OutCollection);
+	if (!PointScaleAttr.IsValid() || PointScaleAttr.Num() == 0)
+	{
+		return;
+	}
+
+	float AbsMin = TNumericLimits<float>::Max();
+	float AbsMax = TNumericLimits<float>::Lowest();
+	for (int32 i = 0; i < PointScaleAttr.Num(); ++i)
+	{
+		const float Scale = PointScaleAttr[i];
+		AbsMin = FMath::Min(AbsMin, Scale);
+		AbsMax = FMath::Max(AbsMax, Scale);
+	}
+
+	if (FMath::IsNearlyEqual(AbsMin, AbsMax))
+	{
+		return;
+	}
+
+	// Remap the full distribution from [AbsMin, AbsMax] → [MinRadius, AbsMax],
+	// matching the Houdini fit() behaviour: thinnest branch is raised to MinRadius,
+	// thickest branch stays at AbsMax.
+	const float MinRadius = MeshBuilderParams.MinRadius * 100;
+	for (int32 i = 0; i < PointScaleAttr.Num(); ++i)
+	{
+		const float T = FMath::GetRangePct(AbsMin, AbsMax, PointScaleAttr[i]);
+		PointScaleAttr[i] = FMath::Lerp(MinRadius, AbsMax, T);
+	}
+}
+

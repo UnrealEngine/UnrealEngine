@@ -191,6 +191,18 @@ struct FPVMeshBuilderParams
 	UPROPERTY(EditAnywhere, Category="Plant Profile Settings", meta=(Tooltip = "Should the profile be applied to branches or just the trunk"))
 	bool bApplyProfileToBranches = false;
 
+	UPROPERTY(EditAnywhere, Category="Branch Radius Settings", DisplayName="DaVinci Rule Strength",
+		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
+			"Influence of the DaVinci branching rule on branch radii.\n\nAt 0 the existing radius distribution is unchanged. Higher values blend each branch radius toward a value derived from the cross-sectional area conservation law, producing more physically plausible branch tapering."
+		))
+	float DaVinciRuleStrength = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category="Branch Radius Settings", DisplayName="Min Radius",
+		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
+			"Minimum branch radius as a lateral-meristem value.\n\nRemaps the radius distribution so that the thinnest branches are raised to this floor while the thickest remain unchanged. A value of 0 leaves the distribution as-is."
+		))
+	float MinRadius = 0.0f;
+
 	UPROPERTY(EditAnywhere, Category = "Displacement Settings",
 		meta=(Tooltip=
 			"Texture used to drive mesh displacement.\n\nAssigns the texture map that controls displacement. Bright and dark areas in the texture push or pull the mesh surface to create additional geometric detail such as bark roughness, grooves, or ridges.\n\nOnly power of 2 textures with source texture formats (TSF_RGBA32F, TSF_RGBA16F, TSF_BGRA8, TSF_R32F, TSF_R16F, TSF_G8) are supported.\n\nFor formats TSF_RGBA32F, TSF_RGBA16F and TSF_BGRA8 data from R channel is used."
@@ -403,4 +415,8 @@ private:
 
 	static void GetLocalDynamicMeshData(FManagedArrayCollection& Collection, const FManagedArrayCollection& InPlantProfileCollection, const FPVMeshBuilderParams& MeshBuilderParams,
 	                                    TArray<FLocalDynamicMeshData>& MeshesData);
+
+	static void ApplyDaVinciRule(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams);
+
+	static void ApplyMinRadius(FManagedArrayCollection& OutCollection, const FPVMeshBuilderParams& MeshBuilderParams);
 };
