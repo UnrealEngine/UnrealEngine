@@ -690,7 +690,10 @@ void FGDKPlatformDLC::Mount_CachePackageData_BackgroundThread( TSharedPtr<FPacka
 		return;
 	}
 	Package->MountPath = UTF8_TO_TCHAR(MountPath);
-
+	if (!Package->MountPath.EndsWith(TEXT("\\")))
+	{
+		Package->MountPath += TEXT("\\");
+	}
 
 	// load package manifest
 	IGDKPackageManifestModule::Get().LoadManifestFromDLC(Package->DLCHandle, Package->PackageIdentifier, Package->MountPath);
@@ -760,7 +763,8 @@ void FGDKPlatformDLC::Mount_MountPlugin_GameThread( TSharedPtr<FPackageData> Pac
 		if (Package->DLCPlugin->CanContainContent())
 		{
 			FString AssetRegistryFileName = Package->DLCPlugin->GetBaseDir() / TEXT("AssetRegistry.bin");
-			AssetRegistryFileName.ReplaceInline(*Package->MountPath, TEXT("../../..") );
+			FPaths::MakePathRelativeTo(AssetRegistryFileName, *Package->MountPath);
+			AssetRegistryFileName = TEXT("../../..") / AssetRegistryFileName;
 
 			FAssetRegistryState PluginAssetRegistry;
 			if (FAssetRegistryState::LoadFromDisk(*AssetRegistryFileName, FAssetRegistryLoadOptions(), PluginAssetRegistry))
