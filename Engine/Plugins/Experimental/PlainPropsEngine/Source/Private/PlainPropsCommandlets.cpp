@@ -64,7 +64,6 @@ static PlainProps::UE::FLinkerDiffFilter LinkerDiffFilter
 		{"GraphGuid",	"EdGraph"},
 		{"NodeGuid",	"EdGraphNode"},
 	},
-	.IgnoreCastFlags = CASTCLASS_FMulticastInlineDelegateProperty | CASTCLASS_FMulticastSparseDelegateProperty,
 };
 
 static void FlushAsyncOperations(const TCHAR* Context)

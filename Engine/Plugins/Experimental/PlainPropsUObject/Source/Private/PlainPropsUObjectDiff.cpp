@@ -8,6 +8,7 @@
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "UObject/SparseDelegate.h"
 #include "UObject/OverridableManager.h"
 #include "Containers/StringFwd.h"
 #include "StructUtils/InstancedStruct.h"
@@ -20,6 +21,10 @@ PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FOverriddenPropertyNodeIdDiff_Private)
 PP_DEFINE_PRIVATE_MEMBER_PTR(FOverriddenPropertyNodeID, Object, TWeakObjectPtr<const UObject>);
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
+
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FMulticastDelegate_Private)
+PP_DEFINE_PRIVATE_MEMBER_PTR(FMulticastScriptDelegate, InvocationList, FMulticastScriptDelegate::InvocationListType);
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 namespace PlainProps::UE
@@ -503,6 +508,68 @@ bool DiffDelegateProperties(const void* A, const void* B, const FDelegatePropert
 	return false;
 }
 
+bool DiffMulticastInvocationLists(const FMulticastScriptDelegate* A, const FMulticastScriptDelegate* B, const FProperty* Property, FDiffObjectContext& Ctx)
+{
+	using namespace FMulticastDelegate_Private;
+	using FInvocationList = FMulticastScriptDelegate::InvocationListType;
+	using FInvocation = FInvocationList::ElementType;
+	const FInvocationList& ListA = (*A).*_InvocationList;
+	const FInvocationList& ListB = (*B).*_InvocationList;
+
+	if (ListA.Num() + ListB.Num() == 0)
+	{
+		return false;
+	}
+
+	const FInvocation* EndA = ListA.GetData() + ListA.Num();
+	const FInvocation* EndB = ListB.GetData() + ListB.Num();
+	for (const FInvocation* ItA = ListA.GetData(), *ItB = ListB.GetData(); true; ++ItA, ++ItB)
+	{
+		for (; ItA != EndA && ItA->IsCompactable(); ++ItA) {}
+		for (; ItB != EndB && ItB->IsCompactable(); ++ItB) {}
+
+		if (ItA == EndA || ItB == EndB)
+		{
+			if (ItA != EndA || ItB != EndB)
+			{
+				Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+				return true;
+			}
+			return false;
+		}
+
+		if (ItA->GetFunctionName() != ItB->GetFunctionName() ||
+			DiffObjectReferences(ItA->GetUObject(), ItB->GetUObject(), Ctx))
+		{
+			Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+			return true;
+		}
+	}
+}
+
+bool DiffMulticastInlineDelegateProperties(const void* A, const void* B, const FMulticastInlineDelegateProperty* Property, FDiffObjectContext& Ctx)
+{
+	const FMulticastScriptDelegate* DelegateA = static_cast<const FMulticastScriptDelegate*>(A);
+	const FMulticastScriptDelegate* DelegateB = static_cast<const FMulticastScriptDelegate*>(B);
+	return DiffMulticastInvocationLists(DelegateA, DelegateB, Property, Ctx);
+}
+
+bool DiffMulticastSparseDelegateProperties(const void* A, const void* B, const FMulticastSparseDelegateProperty* Property, FDiffObjectContext& Ctx)
+{
+	const FMulticastScriptDelegate* DelegateA = Property->GetMulticastDelegate(A);
+	const FMulticastScriptDelegate* DelegateB = Property->GetMulticastDelegate(B);
+	if (DelegateA && DelegateB)
+	{
+		return DiffMulticastInvocationLists(DelegateA, DelegateB, Property, Ctx);
+	}
+	if (!!DelegateA != !!DelegateB)
+	{
+		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		return true;
+	}
+	return false;
+}
+
 bool DiffFieldPathProperties(const void* A, const void* B, const FFieldPathProperty* Property, FDiffObjectContext& Ctx)
 {
 	using namespace FFieldPath_Private;
@@ -577,6 +644,20 @@ bool DiffProperties(const void* A, const void* B, const FProperty* Property, FDi
 	else if (HasAnyCastClassFlags<CASTCLASS_FDelegateProperty>(Flags))
 	{
 		if (DiffDelegateProperties(A, B, static_cast<const FDelegateProperty*>(Property), Ctx))
+		{
+			return true;
+		}
+	}
+	else if (HasAnyCastClassFlags<CASTCLASS_FMulticastInlineDelegateProperty>(Flags))
+	{
+		if (DiffMulticastInlineDelegateProperties(A, B, static_cast<const FMulticastInlineDelegateProperty*>(Property), Ctx))
+		{
+			return true;
+		}
+	}
+	else if (HasAnyCastClassFlags<CASTCLASS_FMulticastSparseDelegateProperty>(Flags))
+	{
+		if (DiffMulticastSparseDelegateProperties(A, B, static_cast<const FMulticastSparseDelegateProperty*>(Property), Ctx))
 		{
 			return true;
 		}
