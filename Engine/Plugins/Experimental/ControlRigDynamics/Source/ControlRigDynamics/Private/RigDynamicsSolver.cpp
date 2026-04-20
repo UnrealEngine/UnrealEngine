@@ -98,7 +98,27 @@ void FRigDynamicsSolver::Instantiate(
 
 	SimulationState = RigParticleSimulation::FSimulationState();
 
-	// Colliders. Add these first so that they're there ready to set no-collision when we add the particles
+	InstantiateColliders(Hierarchy, SolverComponent, SpaceState);
+	InstantiateParticles(Hierarchy, SolverComponent, SpaceState);
+	ComputeParticleParents(Hierarchy);
+	SortParticles();
+	SetParticlesNoCollision(Hierarchy);
+	InstantiateSkeletalConstraints(Hierarchy);
+	InstantiateDistanceConstraints(Hierarchy, SolverComponent);
+	InstantiateConeLimits(Hierarchy, SolverComponent);
+	SortConeLimits();
+
+	bNeedToInstantiate = false;
+}
+
+//======================================================================================================================
+void FRigDynamicsSolver::InstantiateColliders(
+	const URigHierarchy&                    Hierarchy,
+	const FRigDynamicsSolverComponent&      SolverComponent,
+	const FRigDynamicsSimulationSpaceState& SpaceState)
+{
+	// Bone-attached colliders. Added first so they're there ready to set no-collision when we
+	// add the particles.
 	for (const FRigComponentKey& ColliderComponentKey : SolverComponent.Colliders)
 	{
 		if (const FRigDynamicsColliderComponent* ColliderComponent = GetCollider(Hierarchy, ColliderComponentKey))
@@ -185,14 +205,18 @@ void FRigDynamicsSolver::Instantiate(
 			PlaneCollider.Extents = FSimVector2D(Plane.Extents);
 		}
 	}
+}
 
-	// All the colliders have been added
+//======================================================================================================================
+void FRigDynamicsSolver::InstantiateParticles(
+	const URigHierarchy&                    Hierarchy,
+	const FRigDynamicsSolverComponent&      SolverComponent,
+	const FRigDynamicsSimulationSpaceState& SpaceState)
+{
 	const int32 NumColliders = SimulationState.Colliders.Num();
 
-	// Set up our records based on the solver component data
 	for (const FRigComponentKey& ParticleComponentKey : SolverComponent.Particles)
 	{
-		// Set up the particles. 
 		if (const FRigDynamicsParticleComponent* ParticleComponent = GetParticle(Hierarchy, ParticleComponentKey))
 		{
 			RigParticleSimulation::FParticleInfo& ParticleInfo = SimulationState.ParticleInfos.AddDefaulted_GetRef();
@@ -200,8 +224,7 @@ void FRigDynamicsSolver::Instantiate(
 			RigParticleSimulation::FParticleNoCollision& ParticleNoCollision =
 				SimulationState.ParticleNoCollision.AddDefaulted_GetRef();
 			ParticleNoCollision.NoCollisionColliderIndices.Init(false, NumColliders);
-			RigParticleSimulation::FParticleToParticleCollision& ParticleToParticleCollision =
-				SimulationState.ParticleToParticleCollision.AddDefaulted_GetRef();
+			SimulationState.ParticleToParticleCollision.AddDefaulted();
 			SimulationState.ParticleTargets.AddDefaulted();
 			SimulationState.ParticleColliders.AddDefaulted();
 
@@ -226,7 +249,7 @@ void FRigDynamicsSolver::Instantiate(
 			// Target and collision data etc will be set during the updates, so don't do it here
 
 			// Add the no-collision between particles and colliders
-			for (const FRigComponentKey& NoCollisionColliderKey : 
+			for (const FRigComponentKey& NoCollisionColliderKey :
 				ParticleComponent->ParticleProperties.NoCollisionColliders)
 			{
 				for (int32 ColliderIndex = 0 ; ColliderIndex != ColliderOwnerComponents.Num() ; ++ColliderIndex)
@@ -238,14 +261,16 @@ void FRigDynamicsSolver::Instantiate(
 				}
 			}
 
-			// Particle-to-particle collision is resolved in a second pass below
+			// Particle-to-particle collision pairs are resolved in SetParticlesNoCollision, after
+			// all particles have been added and the sort has happened.
 		}
 	}
+}
 
-	// All the particles have been added
+//======================================================================================================================
+void FRigDynamicsSolver::ComputeParticleParents(const URigHierarchy& Hierarchy)
+{
 	const int32 NumParticles = SimulationState.Particles.Num();
-
-	// Store the parent particle indices - these will be needed for targets and joint limits
 	for (int32 ParticleIndex = 0; ParticleIndex != NumParticles; ++ParticleIndex)
 	{
 		RigParticleSimulation::FParticleInfo& ParticleInfo = SimulationState.ParticleInfos[ParticleIndex];
@@ -260,41 +285,52 @@ void FRigDynamicsSolver::Instantiate(
 		}
 		else
 		{
-			RigParticleSimulation::FParticleInfo& ParentParticleInfo = 
+			RigParticleSimulation::FParticleInfo& ParentParticleInfo =
 				SimulationState.ParticleInfos[ParticleInfo.ParentParticleIndex];
 			++ParentParticleInfo.NumChildren;
 
-			// Check if the parent particle's bone is the direct skeleton
-			// parent (no skipped bones). When true, we can avoid a
-			// GetGlobalTransform on the child in UpdatePostDynamics.
+			// Check if the parent particle's bone is the direct skeleton parent (no skipped
+			// bones). When true, we can avoid a GetGlobalTransform on the child in
+			// UpdatePostDynamics.
 			const FRigBaseElement* ChildElement = ParticleOwnerComponents[ParticleIndex].GetElement(&Hierarchy);
 			const FRigBaseElement* DirectParent = Hierarchy.GetFirstParent(ChildElement);
-			const FRigBaseElement* ParentParticleElement = 
+			const FRigBaseElement* ParentParticleElement =
 				ParticleOwnerComponents[ParticleInfo.ParentParticleIndex].GetElement(&Hierarchy);
 			ParticleInfo.bParentParticleIsDirectParent = (DirectParent == ParentParticleElement);
 		}
 	}
+}
 
-	// Sort particles root-to-leaf. Skeletal constraints created below will inherit this order.
+//======================================================================================================================
+void FRigDynamicsSolver::SortParticles()
+{
+	const int32 NumParticles = SimulationState.Particles.Num();
+
+	// Sort particles root-to-leaf. Skeletal constraints created later will inherit this order.
 	const TArray<int32> SortedOrder = RigParticleSimulation::SortParticlesRootToLeaf(SimulationState);
+
+	TArray<FTransform> TempTMs;              TempTMs.SetNum(NumParticles);
+	TArray<FCachedRigComponent> TempOwners;  TempOwners.SetNum(NumParticles);
+	for (int32 NewIndex = 0; NewIndex < NumParticles; ++NewIndex)
 	{
-		TArray<FTransform> TempTMs;              TempTMs.SetNum(NumParticles);
-		TArray<FCachedRigComponent> TempOwners;  TempOwners.SetNum(NumParticles);
-		for (int32 NewIndex = 0; NewIndex < NumParticles; ++NewIndex)
-		{
-			TempTMs[NewIndex] = MoveTemp(ParticleTargetTMs[SortedOrder[NewIndex]]);
-			TempOwners[NewIndex] = MoveTemp(ParticleOwnerComponents[SortedOrder[NewIndex]]);
-		}
-		ParticleTargetTMs = MoveTemp(TempTMs);
-		ParticleOwnerComponents = MoveTemp(TempOwners);
+		TempTMs[NewIndex] = MoveTemp(ParticleTargetTMs[SortedOrder[NewIndex]]);
+		TempOwners[NewIndex] = MoveTemp(ParticleOwnerComponents[SortedOrder[NewIndex]]);
 	}
+	ParticleTargetTMs = MoveTemp(TempTMs);
+	ParticleOwnerComponents = MoveTemp(TempOwners);
+}
+
+//======================================================================================================================
+void FRigDynamicsSolver::SetParticlesNoCollision(const URigHierarchy& Hierarchy)
+{
+	const int32 NumParticles = SimulationState.Particles.Num();
 
 	for (int32 ParticleIndex = 0; ParticleIndex != NumParticles; ++ParticleIndex)
 	{
 		// Automatically disable collision between particles and colliders, if they are on the
 		// same element (which is generally a bad idea, as colliders don't track the
 		// live/simulated pose)
-		RigParticleSimulation::FParticleNoCollision& ParticleNoCollision = 
+		RigParticleSimulation::FParticleNoCollision& ParticleNoCollision =
 			SimulationState.ParticleNoCollision[ParticleIndex];
 
 		// Don't collide with self (only check component-based colliders which have owner elements)
@@ -349,21 +385,25 @@ void FRigDynamicsSolver::Instantiate(
 			}
 		}
 	}
+}
 
-	// Now the distance constraints, between each particle and a parent (that might not be the
-	// immediate parent).
+//======================================================================================================================
+void FRigDynamicsSolver::InstantiateSkeletalConstraints(const URigHierarchy& Hierarchy)
+{
+	// One constraint per non-root particle, between the particle and its parent (which may not be
+	// the immediate skeleton parent).
+	const int32 NumParticles = SimulationState.Particles.Num();
 	for (int32 ParticleIndex = 0; ParticleIndex != NumParticles; ++ParticleIndex)
 	{
 		const int32 ParentIndex = SimulationState.ParticleInfos[ParticleIndex].ParentParticleIndex;
 
 		if (ParentIndex != INDEX_NONE)
 		{
-			// Make a constraint. 
-			RigParticleSimulation::FHardDistanceConstraintInfo& ConstraintInfo = 
+			RigParticleSimulation::FHardDistanceConstraintInfo& ConstraintInfo =
 				SimulationState.SkeletalConstraintInfos.AddDefaulted_GetRef();
-			RigParticleSimulation::FHardDistanceConstraint& Constraint = 
+			RigParticleSimulation::FHardDistanceConstraint& Constraint =
 				SimulationState.SkeletalConstraints.AddDefaulted_GetRef();
-			// Note that we don't actually need to know the owner (of the child particle), Even if
+			// Note that we don't actually need to know the owner (of the child particle). Even if
 			// we want to update based on the bone lengths changing, we can get that from the
 			// particle positions.
 
@@ -376,11 +416,15 @@ void FRigDynamicsSolver::Instantiate(
 				FSimVector(GetGlobalTransform(Hierarchy, ParticleOwnerComponents[ParentIndex]).GetLocation()));
 		}
 	}
+}
 
-	// User-defined constraints
+//======================================================================================================================
+void FRigDynamicsSolver::InstantiateDistanceConstraints(
+	const URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent)
+{
 	for (const FRigComponentKey& ConstraintComponentKey : SolverComponent.Constraints)
 	{
-		if (const FRigDynamicsConstraintComponent* ConstraintComponent = 
+		if (const FRigDynamicsConstraintComponent* ConstraintComponent =
 			GetConstraint(Hierarchy, ConstraintComponentKey))
 		{
 			int32 ParentIndex = GetParticleIndexSlow(ConstraintComponent->ParentComponentKey);
@@ -395,7 +439,7 @@ void FRigDynamicsSolver::Instantiate(
 			{
 			case ERigParticleSimulationConstraintType::Hard:
 			{
-				RigParticleSimulation::FHardDistanceConstraintInfo& ConstraintInfo = 
+				RigParticleSimulation::FHardDistanceConstraintInfo& ConstraintInfo =
 					SimulationState.HardDistanceConstraintInfos.AddDefaulted_GetRef();
 				SimulationState.HardDistanceConstraints.AddDefaulted();
 				HardDistanceConstraintOwnerComponents.Add(FCachedRigComponent(ConstraintComponentKey, &Hierarchy, true));
@@ -407,7 +451,7 @@ void FRigDynamicsSolver::Instantiate(
 			break;
 			case ERigParticleSimulationConstraintType::Soft:
 			{
-				RigParticleSimulation::FSoftDistanceConstraintInfo& ConstraintInfo = 
+				RigParticleSimulation::FSoftDistanceConstraintInfo& ConstraintInfo =
 					SimulationState.SoftDistanceConstraintInfos.AddDefaulted_GetRef();
 				SimulationState.SoftDistanceConstraints.AddDefaulted();
 				SoftDistanceConstraintOwnerComponents.Add(FCachedRigComponent(ConstraintComponentKey, &Hierarchy, true));
@@ -423,8 +467,12 @@ void FRigDynamicsSolver::Instantiate(
 			}
 		}
 	}
+}
 
-	// User-defined cone limits
+//======================================================================================================================
+void FRigDynamicsSolver::InstantiateConeLimits(
+	const URigHierarchy& Hierarchy, const FRigDynamicsSolverComponent& SolverComponent)
+{
 	for (const FRigComponentKey& ConeLimitComponentKey : SolverComponent.ConeLimits)
 	{
 		if (const FRigDynamicsConeLimitComponent* CC = GetConeLimit(Hierarchy, ConeLimitComponentKey))
@@ -448,41 +496,45 @@ void FRigDynamicsSolver::Instantiate(
 			Info.ChildIndex = ChildIndex;
 		}
 	}
+}
 
+//======================================================================================================================
+void FRigDynamicsSolver::SortConeLimits()
+{
 	// Sort cone limits by child index (root-to-leaf) for better iterative convergence.
-	if (SimulationState.ConeLimits.Num() > 1)
+	if (SimulationState.ConeLimits.Num() <= 1)
 	{
-		const int32 NumConeLimits = SimulationState.ConeLimits.Num();
-		TArray<int32> ConeLimitOrder;
-		ConeLimitOrder.SetNum(NumConeLimits);
-		for (int32 Index = 0; Index < NumConeLimits; ++Index)
-		{
-			ConeLimitOrder[Index] = Index;
-		}
-		ConeLimitOrder.Sort([&](int32 A, int32 B)
-		{
-			return SimulationState.ConeLimitInfos[A].ChildIndex < SimulationState.ConeLimitInfos[B].ChildIndex;
-		});
-
-		TArray<RigParticleSimulation::FConeLimitInfo> TempInfos;
-		TArray<RigParticleSimulation::FConeLimit> TempLimits;
-		TArray<FCachedRigComponent> TempOwners;
-		TempInfos.SetNum(NumConeLimits);
-		TempLimits.SetNum(NumConeLimits);
-		TempOwners.SetNum(NumConeLimits);
-
-		for (int32 Index = 0; Index < NumConeLimits; ++Index)
-		{
-			TempInfos[Index]  = MoveTemp(SimulationState.ConeLimitInfos[ConeLimitOrder[Index]]);
-			TempLimits[Index] = MoveTemp(SimulationState.ConeLimits[ConeLimitOrder[Index]]);
-			TempOwners[Index] = MoveTemp(ConeLimitOwnerComponents[ConeLimitOrder[Index]]);
-		}
-		SimulationState.ConeLimitInfos = MoveTemp(TempInfos);
-		SimulationState.ConeLimits = MoveTemp(TempLimits);
-		ConeLimitOwnerComponents = MoveTemp(TempOwners);
+		return;
 	}
 
-	bNeedToInstantiate = false;
+	const int32 NumConeLimits = SimulationState.ConeLimits.Num();
+	TArray<int32> ConeLimitOrder;
+	ConeLimitOrder.SetNum(NumConeLimits);
+	for (int32 Index = 0; Index < NumConeLimits; ++Index)
+	{
+		ConeLimitOrder[Index] = Index;
+	}
+	ConeLimitOrder.Sort([&](int32 A, int32 B)
+	{
+		return SimulationState.ConeLimitInfos[A].ChildIndex < SimulationState.ConeLimitInfos[B].ChildIndex;
+	});
+
+	TArray<RigParticleSimulation::FConeLimitInfo> TempInfos;
+	TArray<RigParticleSimulation::FConeLimit> TempLimits;
+	TArray<FCachedRigComponent> TempOwners;
+	TempInfos.SetNum(NumConeLimits);
+	TempLimits.SetNum(NumConeLimits);
+	TempOwners.SetNum(NumConeLimits);
+
+	for (int32 Index = 0; Index < NumConeLimits; ++Index)
+	{
+		TempInfos[Index]  = MoveTemp(SimulationState.ConeLimitInfos[ConeLimitOrder[Index]]);
+		TempLimits[Index] = MoveTemp(SimulationState.ConeLimits[ConeLimitOrder[Index]]);
+		TempOwners[Index] = MoveTemp(ConeLimitOwnerComponents[ConeLimitOrder[Index]]);
+	}
+	SimulationState.ConeLimitInfos = MoveTemp(TempInfos);
+	SimulationState.ConeLimits = MoveTemp(TempLimits);
+	ConeLimitOwnerComponents = MoveTemp(TempOwners);
 }
 
 //======================================================================================================================

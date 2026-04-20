@@ -7,6 +7,8 @@
 #include "RigDynamicsParticleComponent.h"
 #include "RigDynamicsColliderComponent.h"
 
+#include "Curves/CurveFloat.h"
+
 #include "RigDynamicsExecutionHelpers.generated.h"
 
 #define UE_API CONTROLRIGDYNAMICS_API
@@ -26,6 +28,82 @@ struct FRigDynamicsColliderCollectionWithKey
 	FRigDynamicsColliderCollection ColliderCollection;
 };
 
+
+//======================================================================================================================
+// Multiplier curves applied to particle properties along each chain. Each curve is evaluated at
+// the particle's normalized along-chain position (0 at the chain root, 1 at the leaf) and
+// multiplies the corresponding field of ParticleProperties. Default is a flat line at 1.0 (no
+// change).
+USTRUCT(BlueprintType)
+struct FParticleChainCurves
+{
+	GENERATED_BODY()
+
+	FParticleChainCurves()
+	{
+		// Default each multiplier curve to a flat line at 1.0 across the 0..1 range.
+		auto InitFlatOne = [](FRuntimeFloatCurve& Curve)
+		{
+			FRichCurve* C = Curve.GetRichCurve();
+			C->AddKey(0.0f, 1.0f);
+			C->AddKey(1.0f, 1.0f);
+		};
+		InitFlatOne(RadiusMultiplier);
+		InitFlatOne(MassMultiplier);
+		InitFlatOne(GravityMultiplier);
+		InitFlatOne(StrengthMultiplier);
+		InitFlatOne(DampingRatioMultiplier);
+		InitFlatOne(ExtraDampingMultiplier);
+		InitFlatOne(TargetModeMultiplier);
+		InitFlatOne(AngleLimitMultiplier);
+		InitFlatOne(AngleLimitStrengthMultiplier);
+	}
+
+	// Multiplier on ParticleProperties.Radius along each chain.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
+		meta = (XAxisName = "Chain Position", YAxisName = "Radius Multiplier"))
+	FRuntimeFloatCurve RadiusMultiplier;
+
+	// Multiplier on ParticleProperties.Mass along each chain.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
+		meta = (XAxisName = "Chain Position", YAxisName = "Mass Multiplier"))
+	FRuntimeFloatCurve MassMultiplier;
+
+	// Multiplier on ParticleProperties.GravityMultiplier along each chain.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
+		meta = (XAxisName = "Chain Position", YAxisName = "Gravity Multiplier"))
+	FRuntimeFloatCurve GravityMultiplier;
+
+	// Multiplier on ParticleProperties.Strength along each chain.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
+		meta = (XAxisName = "Chain Position", YAxisName = "Strength Multiplier"))
+	FRuntimeFloatCurve StrengthMultiplier;
+
+	// Multiplier on ParticleProperties.DampingRatio along each chain.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
+		meta = (XAxisName = "Chain Position", YAxisName = "Damping Ratio Multiplier"))
+	FRuntimeFloatCurve DampingRatioMultiplier;
+
+	// Multiplier on ParticleProperties.ExtraDamping along each chain.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
+		meta = (XAxisName = "Chain Position", YAxisName = "Extra Damping Multiplier"))
+	FRuntimeFloatCurve ExtraDampingMultiplier;
+
+	// Multiplier on ParticleProperties.TargetMode along each chain.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
+		meta = (XAxisName = "Chain Position", YAxisName = "Target Mode Multiplier"))
+	FRuntimeFloatCurve TargetModeMultiplier;
+
+	// Multiplier on ParticleProperties.AngleLimit along each chain.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
+		meta = (XAxisName = "Chain Position", YAxisName = "Angle Limit Multiplier"))
+	FRuntimeFloatCurve AngleLimitMultiplier;
+
+	// Multiplier on ParticleProperties.AngleLimitStrength along each chain.
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = ChainCurves,
+		meta = (XAxisName = "Chain Position", YAxisName = "Angle Limit Strength Multiplier"))
+	FRuntimeFloatCurve AngleLimitStrengthMultiplier;
+};
 
 //======================================================================================================================
 // Spawns a new dynamics chain (or chains)
@@ -60,6 +138,11 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 	// Particle properties
 	UPROPERTY(meta = (Input))
 	FRigDynamicsParticleProperties ParticleProperties;
+
+	// Multiplier curves applied along each chain (evaluated at the particle's normalized along-chain
+	// position). Defaults to flat lines at 1.0 - no change from ParticleProperties.
+	UPROPERTY(meta = (Input))
+	FParticleChainCurves ChainCurves;
 
 	// Additional Colliders that track the incoming animation
 	UPROPERTY(meta = (Input))
