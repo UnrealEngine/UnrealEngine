@@ -109,6 +109,7 @@ class FSSSDownsampleSceneColorCS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, SrcMipResolution)
 		SHADER_PARAMETER(FIntPoint, DstMipResolution)
 		SHADER_PARAMETER(float, BlurMaxExposedLuminance)
+		SHADER_PARAMETER(float, GaussianBlurScale)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, SourceSampler)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutTextureMipColor)
@@ -162,6 +163,7 @@ class FSSSUpsampleSceneColorCS : public FGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<FUpsampleMode>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(float, GaussianBlurScale)
 		SHADER_PARAMETER(float, UpsampleBlurFactor)
 		SHADER_PARAMETER(FIntPoint, SourceTextureToFilterMipResolution)
 		SHADER_PARAMETER(FVector2f, SourceTextureToFilterMipResolutionInv)
@@ -237,6 +239,7 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 		PassParameters->SrcMipResolution = SrcMipResolution;
 		PassParameters->DstMipResolution = DstMipResolution;
 		PassParameters->BlurMaxExposedLuminance = Parameters.BlurMaxExposedLuminance;
+		PassParameters->GaussianBlurScale = Parameters.GaussianBlurScale;
 		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 
 		PassParameters->SourceTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SourceTexture, SrcMipLevel));
@@ -272,9 +275,8 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 		PassParameters->SourceTextureToFilterMipResolution = SourceTextureToFilterMipResolution;
 		PassParameters->SourceTextureToFilterMipResolutionInv = FVector2f::One() / FVector2f(SourceTextureToFilterMipResolution);
 		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-
-		// Unused for "filter only" mode.
-		PassParameters->UpsampleBlurFactor = 0.0;
+		PassParameters->GaussianBlurScale = Parameters.GaussianBlurScale;
+		PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
 
 		PassParameters->SourceTextureToFilter = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SourceTexture, DstMipLevel));
 		PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DestinationTextureWithMipChain, DstMipLevel), ERDGUnorderedAccessViewFlags::SkipBarrier);
@@ -293,6 +295,7 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 		PassParameters->SourceTextureToFilterMipResolution = SourceTextureToFilterMipResolution;
 		PassParameters->SourceTextureToFilterMipResolutionInv = FVector2f::One() / FVector2f(SourceTextureToFilterMipResolution);
 		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		PassParameters->GaussianBlurScale = Parameters.GaussianBlurScale;
 		PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
 
 		PassParameters->SourceTextureToFilter = nullptr;// unused for this mode
@@ -323,6 +326,7 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 		PassParameters->SourceTextureToFilterMipResolution = SourceTextureToFilterMipResolution;
 		PassParameters->SourceTextureToFilterMipResolutionInv = FVector2f::One() / FVector2f(SourceTextureToFilterMipResolution);
 		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		PassParameters->GaussianBlurScale = Parameters.GaussianBlurScale;
 		PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
 
 		if(DstMipLevel == LastMipId)

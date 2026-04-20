@@ -860,7 +860,7 @@ void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // F
 				TAASettings.DownsampleRenderTargetMipLevel = 1;
 				TAASettings.CoCBilateralFilterStrength = 0.0f;
 
-				// We cannot use TAASettings.SetupViewRect since our view is alway at the origin of the FSSS textures.
+				// We cannot use TAASettings.SetupViewRect since our view containing data for FSSS is always at the origin of the FSSS render target.
 				TAASettings.InputViewRect  = View.ViewRect - View.ViewRect.Min;
 				TAASettings.OutputViewRect = View.ViewRect - View.ViewRect.Min;
 
@@ -882,6 +882,7 @@ void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // F
 				FFogSSSBlurMipChainParameters BlurMipChainParameters;
 				BlurMipChainParameters.TextureWithMipChain = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
 				BlurMipChainParameters.UpsampleBlurFactor = HFog.FSSSBlurControl;
+				BlurMipChainParameters.GaussianBlurScale = View.CachedViewUniformShaderParameters->ViewResolutionFraction;
 				BlurMipChainParameters.bMip1HasBeenGenerated = bMip1HasBeenGenerated;
 				// BlurMipChainParameters.BlurMaxExposedLuminance
 				FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0 = GenerateFSSSBlurMipChain(GraphBuilder, BlurMipChainParameters);
