@@ -13,6 +13,7 @@
 #include "CaptureManagerIngestFromMetadata.h"
 #include "CaptureManagerRunIngestAsync.h"
 #include "CaptureManagerTakeMetadata.h"
+#include "HAL/FileManager.h"
 
 #include "Settings/CaptureManagerEditorSettings.h"
 #include "Settings/CaptureManagerEditorTemplateTokens.h"
@@ -161,8 +162,33 @@ static UFootageCaptureData* IngestTakeArchive_Internal(
 
 	if (FPaths::DirectoryExists(TakeMetadataFilePath))
 	{
-		// User passed in a directory rather than a file path
-		TakeMetadataFilePath = FPaths::Combine(TakeMetadataFilePath, "take.cptake");
+		TArray<FString> TakeFiles;
+		IFileManager::Get().FindFiles(
+			TakeFiles,
+			*(FPaths::Combine(TakeMetadataFilePath, TEXT("*.") + FTakeMetadata::FileExtension)),
+			true,
+			false
+		);
+
+		if (TakeFiles.Num() == 0)
+		{
+			OutErrorMessage = FText::Format(
+				LOCTEXT("TakeArchiveNoCptakeInDir", "Directory does not contain a .cptake file: {0}"),
+				FText::FromString(TakeMetadataFilePath)
+			);
+			return nullptr;
+		}
+
+		if (TakeFiles.Num() > 1)
+		{
+			OutErrorMessage = FText::Format(
+				LOCTEXT("TakeArchiveMultipleCptakeInDir", "Directory contains multiple .cptake files: {0}"),
+				FText::FromString(TakeMetadataFilePath)
+			);
+			return nullptr;
+		}
+
+		TakeMetadataFilePath = FPaths::Combine(TakeMetadataFilePath, TakeFiles[0]);
 	}
 
 	if (!FPaths::FileExists(TakeMetadataFilePath))
