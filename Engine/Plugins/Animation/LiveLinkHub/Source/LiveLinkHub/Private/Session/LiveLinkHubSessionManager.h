@@ -403,8 +403,15 @@ public:
 
 		OnActiveSessionChangedDelegate.Broadcast(CurrentSessionPtr.ToSharedRef());
 
-		LiveLinkProvider->UpdateTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings);
-		LiveLinkProvider->UpdateCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings);
+		const ULiveLinkHubTimeAndSyncSettings* Settings = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
+		if (Settings->bUseLiveLinkHubAsTimecodeSource)
+		{
+			LiveLinkProvider->UpdateTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile());
+		}
+		if (Settings->bUseLiveLinkHubAsCustomTimeStepSource)
+		{
+			LiveLinkProvider->UpdateCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile());
+		}
 
 		if (GetDefault<ULiveLinkHubSettings>()->bRemoveInvalidSubjectsAfterLoadingSession)
 		{

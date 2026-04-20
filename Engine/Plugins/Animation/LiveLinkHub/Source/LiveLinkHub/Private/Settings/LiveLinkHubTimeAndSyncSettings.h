@@ -5,43 +5,37 @@
 #include "UObject/Object.h"
 
 #include "Clients/LiveLinkHubProvider.h"
-#include "Engine/Engine.h"
-#include "Engine/EngineCustomTimeStep.h"
-#include "Engine/TimecodeProvider.h"
-#include "Features/IModularFeatures.h"
-#include "ILiveLinkClient.h"
 #include "LiveLinkHub.h"
-#include "LiveLinkHubMessages.h"
-#include "LiveLinkCustomTimeStep.h"
 #include "LiveLinkHubLog.h"
-#include "LiveLinkTimecodeProvider.h"
-#include "Misc/FrameRate.h"
-#include "UnrealEngine.h"
+#include "Settings/LiveLinkHubTimingUtils.h"
 
 #include "LiveLinkHubTimeAndSyncSettings.generated.h"
 
 /**
- * Settings for LiveLinkHub's timecode and genlock.
+ * Settings for LiveLinkHub's timecode and genlock broadcasting.
+ *
+ * Timecode and genlock source configuration is defined in the active MediaProfile.
+ * This class controls whether LiveLinkHub broadcasts those settings to connected clients.
  */
 UCLASS(config=EditorPerProjectUserSettings)
 class ULiveLinkHubTimeAndSyncSettings : public UObject
 {
 	GENERATED_BODY()
 public:
-	UPROPERTY(config, EditAnywhere, Category = "Timecode")
-	FLiveLinkHubTimecodeSettings TimecodeSettings;
-
 	/** Whether the hub should be used as a timecode source for connected clients. */
 	UPROPERTY(config, EditAnywhere, Category = "Timecode", DisplayName = "Enable")
 	bool bUseLiveLinkHubAsTimecodeSource = false;
-
+	
+	UE_DEPRECATED(5.8,"Property will be removed in a future version")
 	/** Custom time step */
-	UPROPERTY(config, EditAnywhere, Category = "Frame Lock")
+	UPROPERTY(config, meta=(DeprecatedProperty, DeprecationMessage="This property is deprecated"))
 	FLiveLinkHubCustomTimeStepSettings CustomTimeStepSettings;
 
 	/** Whether the hub should be used as a CustomTimeStep source for connected clients. */
 	UPROPERTY(config, EditAnywhere, Category = "Frame Lock", DisplayName = "Enable")
 	bool bUseLiveLinkHubAsCustomTimeStepSource = false;
+	
+	
 
 public:
 #if WITH_EDITOR
@@ -50,21 +44,7 @@ public:
 	{
 		const FName PropertyName = (PropertyChangedEvent.MemberProperty != nullptr) ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
 
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkHubTimeAndSyncSettings, TimecodeSettings))
-		{
-			if (bUseLiveLinkHubAsTimecodeSource)
-			{
-				OnToggleTimecodeSettings();
-			}
-		}
-		else if (PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkHubTimeAndSyncSettings, CustomTimeStepSettings))
-		{
-			if (bUseLiveLinkHubAsCustomTimeStepSource)
-			{
-				OnToggleCustomTimeStepSettings();
-			}
-		}
-		else if (PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkHubTimeAndSyncSettings, bUseLiveLinkHubAsTimecodeSource))
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(ULiveLinkHubTimeAndSyncSettings, bUseLiveLinkHubAsTimecodeSource))
 		{
 			OnToggleTimecodeSettings();
 		}
@@ -76,36 +56,6 @@ public:
 	//~ End UObject interface
 #endif
 
-	/** Returns whether the timecode configuration is valid. */
-	bool IsTimecodeProviderValid() const
-	{
-		if (TimecodeSettings.Source == ELiveLinkHubTimecodeSource::UseSubjectName)
-		{
-			ILiveLinkClient* LiveLinkClient = &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
-			return LiveLinkClient->IsSubjectValid(TimecodeSettings.SubjectName);
-		}
-		return true;
-	}
-
-	/** Returns whether the custom time step configuration is valid. */
-	bool IsCustomTimeStepValid() const
-	{
-		ILiveLinkClient* LiveLinkClient = &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
-		return LiveLinkClient->IsSubjectValid(CustomTimeStepSettings.SubjectName);
-	}
-
-	/** Apply this timecode configuration to this instance of Live Link Hub. */
-	void ApplyTimecodeProvider() const
-	{
-		TimecodeSettings.AssignTimecodeSettingsAsProviderToEngine();
-	}
-
-	/** Apply this custom time step configuration to this instance of Live Link Hub. */
-	void ApplyCustomTimeStep() const
-	{
-		CustomTimeStepSettings.AssignCustomTimeStepToEngine();
-	}
-
 	/** Handles broadcasting timecode settings when they're enabled/disabled. */
 	void OnToggleTimecodeSettings()
 	{
@@ -113,19 +63,16 @@ public:
 		{
 			if (bUseLiveLinkHubAsTimecodeSource)
 			{
-				ApplyTimecodeProvider();
-				LiveLinkProvider->UpdateTimecodeSettings(TimecodeSettings);
+				// MediaProfile handles local engine application; we just broadcast to clients.
+				LiveLinkProvider->UpdateTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile());
 			}
 			else
 			{
-				// If we're disabling LLH as a TimecodeProvider, reset the timecode provider on the engine.
-				GEngine->Exec(GEngine->GetCurrentPlayWorld(nullptr), TEXT("TimecodeProvider.reset"));
 				LiveLinkProvider->ResetTimecodeSettings();
 			}
 		}
 	}
 
-private:
 	/** Handles broadcasting custom time step settings when they're enabled/disabled. */
 	void OnToggleCustomTimeStepSettings()
 	{
@@ -133,14 +80,28 @@ private:
 		{
 			if (bUseLiveLinkHubAsCustomTimeStepSource)
 			{
-				ApplyCustomTimeStep();
-				LiveLinkProvider->UpdateCustomTimeStepSettings(CustomTimeStepSettings);
+				// MediaProfile handles local engine application; we just broadcast to clients.
+				LiveLinkProvider->UpdateCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile());
 			}
 			else
 			{
-				// If we're disabling LLH as a CustomTimeStep source, reset the custom time step on the engine.
-				GEngine->Exec(GEngine->GetCurrentPlayWorld(nullptr), TEXT("CustomTimeStep.reset"));
 				LiveLinkProvider->ResetCustomTimeStepSettings();
+			}
+		}
+	}
+
+	/** Broadcasts current timecode settings to all connected clients if broadcasting is enabled. Called when the MediaProfile changes. */
+	void BroadcastCurrentSettings() const
+	{
+		if (const TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider = FLiveLinkHub::Get()->GetLiveLinkProvider())
+		{
+			if (bUseLiveLinkHubAsTimecodeSource)
+			{
+				LiveLinkProvider->UpdateTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile());
+			}
+			if (bUseLiveLinkHubAsCustomTimeStepSource)
+			{
+				LiveLinkProvider->UpdateCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile());
 			}
 		}
 	}
