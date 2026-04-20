@@ -50,7 +50,8 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateAssetViewPreset(
 			auto GroupingByClassCategory = InAvailableGroupings.FindByPredicate(
 				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
 				{
-					return Grouping->Is<FObjectGroupingByClassCategory>();
+					return Grouping->Is<FObjectGroupingByClassCategory>() &&
+						Grouping->As<FObjectGroupingByClassCategory>().IsCategoryGrouping() == true;
 				});
 			if (GroupingByClassCategory)
 			{
@@ -188,15 +189,25 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateClassViewPreset(
 			check(InAvailableGroupings[0]->Is<FTreeNodeGroupingFlat>());
 			InOutCurrentGroupings.Add(InAvailableGroupings[0]);
 
-			auto GroupingByClass = InAvailableGroupings.FindByPredicate(
+			auto GroupingByClassHierarchy = InAvailableGroupings.FindByPredicate(
 				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
 				{
-					return Grouping->Is<FTreeNodeGroupingByUniqueValue>() &&
-						Grouping->As<FTreeNodeGroupingByUniqueValue>().GetColumnId() == FObjectTableColumns::ClassNameColumnId;
+					return Grouping->Is<FObjectGroupingByClassCategory>() &&
+						Grouping->As<FObjectGroupingByClassCategory>().IsCategoryGrouping() == false;
 				});
-			if (GroupingByClass)
+			if (GroupingByClassHierarchy)
 			{
-				InOutCurrentGroupings.Add(*GroupingByClass);
+				InOutCurrentGroupings.Add(*GroupingByClassHierarchy);
+			}
+
+			auto GroupingByObjectName = InAvailableGroupings.FindByPredicate(
+				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
+				{
+					return Grouping->Is<FObjectGroupingByObjectName>();
+				});
+			if (GroupingByObjectName)
+			{
+				InOutCurrentGroupings.Add(*GroupingByObjectName);
 			}
 		}
 		virtual void GetColumnConfigSet(TArray<FTableColumnConfig>& InOutConfigSet) const override
