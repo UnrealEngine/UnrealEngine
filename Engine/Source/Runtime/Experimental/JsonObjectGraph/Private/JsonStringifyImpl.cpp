@@ -27,6 +27,10 @@
 #include "UObject/UObjectThreadContext.h"
 #endif// WITH_EDITORONLY_DATA
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#include "UObject/LinkerLoad.h"
+#endif
+
 namespace UE::Private
 {
 
@@ -1030,6 +1034,9 @@ void FJsonStringifyImpl::WritePackageSummary()
 
 	WriteCustomVersions();
 	WritePackageMetadata();
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	WriteLinkerTables();
+#endif
 }
 
 void FJsonStringifyImpl::WriteCustomVersions()
@@ -1137,6 +1144,86 @@ void FJsonStringifyImpl::WritePackageMetadata()
 	Writer->WriteObjectEnd();
 #endif // WITH_METADATA
 }
+
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+void FJsonStringifyImpl::WriteLinkerTables()
+{
+	if(!RootPackage)
+	{
+		return;
+	}
+
+	FLinkerLoad* Linker = FLinkerLoad::FindExistingLinkerForPackage(RootPackage);
+	if(!Linker)
+	{
+		return;
+	}
+
+	if(CurrentScope)
+	{
+		CurrentScope->Apply();
+	}
+
+	// The ordered list of FName strings baked into the package binary. In
+	// placeholder mode, names that only appear in stream-serialised data are invisible 
+	// in the exported object graph; the raw table makes them auditable.
+	if(Linker->NameMap.Num() > 0)
+	{
+		Writer->WriteIdentifierPrefix(UE_JSON_LINKER_NAME_TABLE_KEY_TCHAR);
+		Writer->WriteArrayStartInline();
+		Writer->WriteLineTerminator();
+		for(FNameEntryId EntryId : Linker->NameMap)
+		{
+			// FName::CreateFromDisplayId is the same conversion FLinkerLoad::operator<<(FName&)
+			// uses when deserialising a name reference: pair the entry id with number 0 (the
+			// per-reference number is stored separately in the binary, not in the table itself).
+			Writer->WriteValueInline(FName::CreateFromDisplayId(EntryId, NAME_NO_NUMBER_INTERNAL).ToString());
+		}
+		Writer->WriteArrayEnd();
+	}
+
+	// Every external object this package depends on, encoded as "uobject:" path
+	// strings using the same convention as live object references in the rest of
+	// the JSON.  In placeholder mode the live graph holds stubs; reading the raw
+	// table lets consumers see the full dependency set without parsing stubs.
+	//
+	// Path resolution: top-level imports (OuterIndex == null) store the full
+	// package path as ObjectName (e.g. "/Script/Engine").  Sub-imports walk the
+	// outer chain through the import map and append each ObjectName with '.',
+	// matching the UObject path convention (e.g. "/Script/Engine.StaticMesh").
+	const TArray<FObjectImport>& ImportMap = Linker->ImportMap;
+	if(ImportMap.Num() > 0)
+	{
+		// Recursive lambda: returns the plain path (no prefix) for import at Idx.
+		const auto BuildPath = [&ImportMap](int32 Idx, auto& Self) -> FString
+		{
+			const FObjectImport& Import = ImportMap[Idx];
+			if(Import.OuterIndex.IsNull())
+			{
+				// Top-level import — ObjectName IS the full package path.
+				return Import.ObjectName.ToString();
+			}
+			if(Import.OuterIndex.IsImport())
+			{
+				return Self(Import.OuterIndex.ToImport(), Self) + TEXT('.') + Import.ObjectName.ToString();
+			}
+			// Outer pointing to an export is unusual for imports; degrade gracefully.
+			return Import.ObjectName.ToString();
+		};
+
+		Writer->WriteIdentifierPrefix(UE_JSON_LINKER_IMPORT_TABLE_KEY_TCHAR);
+		Writer->WriteArrayStartInline();
+		Writer->WriteLineTerminator();
+		for(int32 Idx = 0; Idx < ImportMap.Num(); ++Idx)
+		{
+			TUtf8StringBuilder<256> Ref;
+			Ref << UE_JSON_OBJECT_REF_PREFIX << BuildPath(Idx, BuildPath);
+			Writer->WriteValueInline(Ref.ToView());
+		}
+		Writer->WriteArrayEnd();
+	}
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 bool FJsonStringifyImpl::IsDeltaEncoding() const
 {
