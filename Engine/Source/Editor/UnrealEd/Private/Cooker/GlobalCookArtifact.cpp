@@ -9,6 +9,7 @@
 #include "Cooker/CookArtifactReader.h"
 #include "Cooker/CookPlatformManager.h"
 #include "Cooker/CookTypes.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "HAL/PlatformFileManager.h"
@@ -285,6 +286,30 @@ void FGlobalCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPa
 
 	Generator.RemoveStalePackages(Context.GetOplogPackages());
 	Generator.AddGlobalsToCookedAssetRegistry(COTFS);
+}
+
+void FGlobalCookArtifact::StoreDataInOplog(UE::Cook::Artifact::FStoreDataInOplogContext& Context)
+{
+	if (!COTFS.CookByTheBookOptions)
+	{
+		return;
+	}
+	const TSet<FName>& StartupPackages = COTFS.CookByTheBookOptions->StartupPackages;
+	if (StartupPackages.IsEmpty())
+	{
+		return;
+	}
+
+	FCbWriter Writer;
+	Writer.BeginObject();
+	Writer.BeginArray("StartupPackages");
+	for (const FName& PackageName : StartupPackages)
+	{
+		Writer << PackageName;
+	}
+	Writer.EndArray();
+	Writer.EndObject();
+	Context.AppendOp(TEXT("Cook.StartupPackages"), Writer.Save().AsObject());
 }
 
 } // namespace UE::Cook
