@@ -39,7 +39,7 @@ void UViewportCameraSpeedMouseWheelInteraction::OnMouseWheelScrollUp(const FInpu
 		}
 	}
 
-	UE::Editor::ViewportInteractions::LOG(TEXT("INCREASE CAMERA SPEED"));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "INCREASE CAMERA SPEED");
 	UpdateCameraSpeed(0.1f);
 }
 
@@ -58,7 +58,7 @@ void UViewportCameraSpeedMouseWheelInteraction::OnMouseWheelScrollDown(const FIn
 		}
 	}
 
-	UE::Editor::ViewportInteractions::LOG(TEXT("DECREASE CAMERA SPEED"));
+	UE_LOGF(LogITFViewportInteractions, Verbose, "DECREASE CAMERA SPEED");
 	UpdateCameraSpeed(-0.1f);
 }
 

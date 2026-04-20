@@ -52,9 +52,9 @@ UE_API FOnEditorViewportInteractionsToggleDelegate& OnEditorViewportInteractions
  */
 bool CommandMatchesKey(const TSharedPtr<FUICommandInfo>& InCommandInfo, const FKey& InKeyID);
 
-UE_API void LOG(const TCHAR* InMessage);
-
 } // namespace UE::Editor::ViewportInteractions
+
+DECLARE_LOG_CATEGORY_EXTERN(LogITFViewportInteractions, Log, All);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMouseLookingChanged, bool /* bIsMouseLooking*/)
 
