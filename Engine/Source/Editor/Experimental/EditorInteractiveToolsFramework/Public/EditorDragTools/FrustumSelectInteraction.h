@@ -31,7 +31,7 @@ public:
 	//~ Begin IViewportClickDragBehaviorTarget
 	UE_API virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
 	UE_API virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
-	UE_API virtual void OnDrag(const FInputDeviceRay& InDragPos) override;
+	UE_API virtual void OnDrag(const FDragArgs& InDrag) override;
 	UE_API virtual void OnDragEnd(const FInputDeviceRay& InReleasePos) override;
 	//~ End IViewportClickDragBehaviorTarget
 

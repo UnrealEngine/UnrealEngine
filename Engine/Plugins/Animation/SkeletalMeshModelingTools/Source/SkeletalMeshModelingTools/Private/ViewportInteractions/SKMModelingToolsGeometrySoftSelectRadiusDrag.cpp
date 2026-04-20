@@ -123,9 +123,9 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::OnDragSt
 
 }
 
-void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::OnDrag(const FInputDeviceRay& InDragPos)
+void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::OnDrag(const FDragArgs& InDrag)
 {
-	End = FVector(InDragPos.ScreenPosition.X, InDragPos.ScreenPosition.Y, 0);
+	End = FVector(InDrag.Ray.ScreenPosition.X, InDrag.Ray.ScreenPosition.Y, 0);
 	static double Multiplier = 1;
 	FEditorViewportClient* EditorViewportClient = GetEditorViewportClient();
 

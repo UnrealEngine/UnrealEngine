@@ -8,9 +8,6 @@
 UViewportDragInteraction::UViewportDragInteraction()
 {
 	bIsDragging = false;
-	MouseX = 0;
-	MouseY = 0;
-
 	const FName UniqueName = MakeUniqueObjectName(GetTransientPackageAsObject(), UViewportClickDragBehavior::StaticClass(), *FString::Printf(TEXT("%s_Behavior"), *GetClass()->GetName()));
 
 	UViewportClickDragBehavior* ClickDragBehavior = NewObject<UViewportClickDragBehavior>(GetTransientPackageAsObject(), UniqueName);
@@ -38,9 +35,6 @@ void UViewportDragInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos
 		return;
 	}
 
-	MouseX = static_cast<int32>(InDragStartPos.ScreenPosition.X);
-	MouseY = static_cast<int32>(InDragStartPos.ScreenPosition.Y);
-
 	bIsDragging = true;
 
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
@@ -49,30 +43,18 @@ void UViewportDragInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos
 	}
 }
 
-void UViewportDragInteraction::OnDrag(const FInputDeviceRay& InDragPos)
+void UViewportDragInteraction::OnDrag(const FDragArgs& InDrag)
 {
 	if (!IsEnabled())
 	{
 		return;
 	}
-
-	const int32 ScreenPosX = static_cast<int32>(InDragPos.ScreenPosition.X);
-	const int32 ScreenPosY = static_cast<int32>(InDragPos.ScreenPosition.Y);
-
-	const int32 MouseDeltaX = ScreenPosX - MouseX;
-	const int32 MouseDeltaY = ScreenPosY - MouseY;
-
-	MouseX = ScreenPosX;
-	MouseY = ScreenPosY;
-
-	OnDragDelta(static_cast<float>(MouseDeltaX), static_cast<float>(MouseDeltaY));
+	
+	OnDragDelta(static_cast<float>(InDrag.ScreenDelta.X), static_cast<float>(InDrag.ScreenDelta.Y));
 }
 
 void UViewportDragInteraction::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
-	MouseX = static_cast<int32>(InDragEndPos.ScreenPosition.X);
-	MouseY = static_cast<int32>(InDragEndPos.ScreenPosition.Y);
-
 	bIsDragging = false;
 }
 

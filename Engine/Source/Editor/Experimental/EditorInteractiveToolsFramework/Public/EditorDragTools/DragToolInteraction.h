@@ -73,7 +73,7 @@ public:
 	}
 
 	virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override {}
-	virtual void OnDrag(const FInputDeviceRay& InDragPos) override {}
+	virtual void OnDrag(const FDragArgs& InDrag) override {}
 	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
 	UE_API virtual void OnEndCapture(EEndCaptureReason InReason) override;
 	UE_API virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override;

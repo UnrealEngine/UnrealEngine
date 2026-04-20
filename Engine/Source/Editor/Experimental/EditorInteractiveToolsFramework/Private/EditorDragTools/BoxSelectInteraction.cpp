@@ -140,7 +140,7 @@ void UBoxSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	}
 }
 
-void UBoxSelectInteraction::OnDrag(const FInputDeviceRay& InDragPos)
+void UBoxSelectInteraction::OnDrag(const FDragArgs& InDrag)
 {
 	if (!EditorViewportClientProxy)
 	{

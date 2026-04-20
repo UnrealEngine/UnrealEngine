@@ -176,9 +176,9 @@ void UFrustumSelectInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 	End = Start;
 }
 
-void UFrustumSelectInteraction::OnDrag(const FInputDeviceRay& InDragPos)
+void UFrustumSelectInteraction::OnDrag(const FDragArgs& InDrag)
 {
-	End = FVector(InDragPos.ScreenPosition.X, InDragPos.ScreenPosition.Y, 0);
+	End = FVector(InDrag.Ray.ScreenPosition.X, InDrag.Ray.ScreenPosition.Y, 0);
 }
 
 void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)

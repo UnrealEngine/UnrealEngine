@@ -1572,10 +1572,10 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		OnClickPress(InDragStartPos);
 		OnDragStart(InDragStartPos);
 	};
-	MiddleClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
+	MiddleClickDragBehavior->OnDragFunc = [this](const IViewportClickDragBehaviorTarget::FDragArgs& InDrag)
 	{
 		bIndirectManipulation = true;
-		return OnClickDrag(InDragPos);
+		return OnClickDrag(InDrag.Ray);
 	};
 	MiddleClickDragBehavior->OnDragEndFunc = [this](const FInputDeviceRay& InDragEndPos)
 	{
@@ -1648,10 +1648,10 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		OnClickPress(InDragStartPos);
 		OnDragStart(InDragStartPos);
 	};
-	IndirectClickDragBehavior->OnClickDragFunc = [this](const FInputDeviceRay& InDragPos)
+	IndirectClickDragBehavior->OnDragFunc = [this](const IViewportClickDragBehaviorTarget::FDragArgs& InDrag)
 	{
 		bIndirectManipulation = true;
-		return OnClickDrag(InDragPos);
+		return OnClickDrag(InDrag.Ray);
 	};
 	IndirectClickDragBehavior->OnDragEndFunc = [this](const FInputDeviceRay& InDragEndPos)
 	{
