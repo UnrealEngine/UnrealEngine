@@ -71,9 +71,6 @@ static void StepParticleDynamic(
 		PseudoAccel -= 2.0f * FSimVector::CrossProduct(W, V);
 
 		Acceleration += PseudoAccel * SpaceMovementAmount;
-
-		// External drag force (e.g. wind), mass-dependent: lighter particles are more affected
-		Acceleration += InSpaceMotion.ExternalDragForce * Particle.InvMass;
 	}
 
 	const FSimVector OldPosition = Particle.Position;
@@ -81,32 +78,33 @@ static void StepParticleDynamic(
 		(Particle.Position - Particle.PrevPosition) * InDtRatio + Acceleration * FMath::Square(InDeltaTime);
 	Particle.PrevPosition = OldPosition;
 
-	// Ether drag: blend velocity toward the "ether" (world-at-rest) velocity.
-	// Mass-dependent: lighter particles couple more strongly to the ether, like wind
-	// affecting a feather more than a rock.
-	if (SpaceMovementAmount > KINDA_SMALL_NUMBER)
+	// Ether drag: relax the particle's velocity toward the local ether velocity in simulation
+	// space. The coupling rate is Info.Drag per unit mass, so 1/Drag is the relaxation timescale
+	// for a unit-mass particle; lighter particles (higher InvMass) damp faster.
+	if (Info.Drag > KINDA_SMALL_NUMBER)
 	{
-		const float LinDrag = InSpaceMotion.LinearDragMultiplier;
-		const float AngDrag = InSpaceMotion.AngularDragMultiplier;
+		const FSimVector R = Particle.Position;
 
-		if (LinDrag > KINDA_SMALL_NUMBER || AngDrag > KINDA_SMALL_NUMBER)
-		{
-			const FSimVector R = Particle.Position;
-			const FSimVector& W = InSpaceMotion.AngularVelocity;
-			const FSimVector WxR = FSimVector::CrossProduct(W, R);
+		// Ether velocity is the sum of two contributions:
+		// * Sim-space motion: world-at-rest as seen from the moving frame, scaled by the drag
+		//   multipliers. SpaceMovementAmount deliberately does not apply here - it only gates
+		//   the inertial pseudo-forces above.
+		// * External ether velocity authored by the user (wind / vortex / turbulence), applied
+		//   1:1 without scaling by the drag multipliers.
+		const FSimVector WxR = FSimVector::CrossProduct(InSpaceMotion.AngularVelocity, R);
+		const FSimVector ExtWxR = FSimVector::CrossProduct(InSpaceMotion.ExternalAngularVelocity, R);
 
-			// Ether velocity: what the particle's velocity would be if at rest in the world, scaled
-			// by the linear and angular components
-			const FSimVector ScaledEtherVel = -InSpaceMotion.LinearVelocity * LinDrag - WxR * AngDrag;
-			const FSimVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
+		const FSimVector EtherVel =
+			-InSpaceMotion.LinearVelocity * InSpaceMotion.LinearDragMultiplier
+			- WxR                         * InSpaceMotion.AngularDragMultiplier
+			+ InSpaceMotion.ExternalLinearVelocity
+			+ ExtWxR;
 
-			// Exponential blend: rate depends on InvMass (lighter = faster coupling)
-			// and timestep for frame-rate independence
-			const float DragRate = 1.0f - FMath::Exp(-SpaceMovementAmount * Particle.InvMass * InDeltaTime);
+		const float DragRate = 1.0f - FMath::Exp(-Info.Drag * Particle.InvMass * InDeltaTime);
 
-			const FSimVector NewVel = FMath::Lerp(CurrentVel, ScaledEtherVel, DragRate);
-			Particle.PrevPosition = Particle.Position - NewVel * InDeltaTime;
-		}
+		const FSimVector CurrentVel = (Particle.Position - Particle.PrevPosition) / InDeltaTime;
+		const FSimVector NewVel = FMath::Lerp(CurrentVel, EtherVel, DragRate);
+		Particle.PrevPosition = Particle.Position - NewVel * InDeltaTime;
 	}
 }
 

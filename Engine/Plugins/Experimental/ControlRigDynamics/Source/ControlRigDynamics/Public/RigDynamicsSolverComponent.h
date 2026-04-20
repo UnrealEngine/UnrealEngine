@@ -49,6 +49,9 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Solver)
 	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
 
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Solver)
+	FRigDynamicsSimulationDragSettings DragSettings;
+
 	UE_API virtual void Save(FArchive& Ar) override;
 	UE_API virtual void Load(FArchive& Ar) override;
 

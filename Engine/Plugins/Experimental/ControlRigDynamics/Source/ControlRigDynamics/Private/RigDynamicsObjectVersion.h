@@ -31,6 +31,8 @@ struct FRigDynamicsObjectVersion
 		ConstraintVisualization,
 		AngleLimitVisualization,
 		CollideWithColliders,
+		ParticleDrag,
+		DragSettings,
 
 		// -----<new versions can be added above this line>-----
 		VersionPlusOne,

@@ -370,6 +370,46 @@ struct FRigUnit_HierarchyGetDynamicsParticleExtraDamping : public FRigUnit_Dynam
 };
 
 //======================================================================================================================
+// Sets the ether drag of a Dynamics particle
+USTRUCT(meta = (DisplayName = "Set Dynamics Particle Drag", Varying))
+struct FRigUnit_HierarchySetDynamicsParticleDrag : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// Ether drag (1/time). Zero disables per-particle drag.
+	UPROPERTY(meta = (Input, ClampMin = "0.0", Units = "Hertz"))
+	float Drag = 0.0f;
+};
+
+//======================================================================================================================
+// Gets the ether drag of a Dynamics particle
+USTRUCT(meta = (DisplayName = "Get Dynamics Particle Drag", Varying))
+struct FRigUnit_HierarchyGetDynamicsParticleDrag : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// Ether drag (1/time). Zero means per-particle drag is disabled.
+	UPROPERTY(meta = (Output, Units = "Hertz"))
+	float Drag = 0.0f;
+};
+
+//======================================================================================================================
 // Sets the target velocity influence of a Dynamics particle
 USTRUCT(meta = (DisplayName = "Set Dynamics Particle Target Velocity Influence", Varying))
 struct FRigUnit_HierarchySetDynamicsParticleTargetVelocityInfluence : public FRigUnit_DynamicsBaseMutable

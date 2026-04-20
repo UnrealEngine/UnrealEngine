@@ -160,8 +160,9 @@ FRigUnit_SpawnDynamicsChains_Execute()
 			SolverComponent = GetSolver(*ExecuteContext.Hierarchy, SolverComponentKey);
 			if (SolverComponent)
 			{
-				SolverComponent->Settings = SolverSettings;
-				SolverComponent->SimulationSpaceSettings = SimulationSpaceSettings;
+				SolverComponent->Settings = SolverCreationSettings.SolverSettings;
+				SolverComponent->SimulationSpaceSettings = SolverCreationSettings.SimulationSpaceSettings;
+				SolverComponent->DragSettings = SolverCreationSettings.DragSettings;
 			}
 		}
 	}

@@ -559,7 +559,7 @@ void FRigDynamicsSolver::UpdatePreDynamics(
 				RigParticleSimulation::UpdateParticle(
 					SimulationState, Index, PC->ParticleProperties.Mass,
 					PC->ParticleProperties.GravityMultiplier, PC->ParticleProperties.Radius,
-					PC->ParticleProperties.bCollideWithColliders);
+					PC->ParticleProperties.Drag, PC->ParticleProperties.bCollideWithColliders);
 
 				const FTransform TargetTM = GetGlobalTransform(Hierarchy, *PC);
 				ParticleTargetTMs[Index] = TargetTM;
@@ -983,7 +983,8 @@ void FRigDynamicsSolver::StepSimulation(
 				UpdateSimulationSpaceStateTransforms(
 					ExecuteContext, Hierarchy, SolverComponent, DeltaTime, SimulationSpaceState);
 				SimulationSpaceMotion = SimulationSpaceState.CalculateMotion(
-					SolverComponent.SimulationSpaceSettings, ExecuteContext.GetAbsoluteTime());
+					SolverComponent.SimulationSpaceSettings, SolverComponent.DragSettings,
+					ExecuteContext.GetAbsoluteTime());
 				TrackParticlePositions(Hierarchy, DeltaTime);
 
 				// Tracking maintains valid Verlet velocities, so clear any pending reset that may
@@ -1022,7 +1023,8 @@ void FRigDynamicsSolver::StepSimulation(
 	UpdateSimulationSpaceStateTransforms(ExecuteContext, Hierarchy, SolverComponent, DeltaTime, SimulationSpaceState);
 
 	SimulationSpaceMotion = SimulationSpaceState.CalculateMotion(
-		SolverComponent.SimulationSpaceSettings, ExecuteContext.GetAbsoluteTime());
+		SolverComponent.SimulationSpaceSettings, SolverComponent.DragSettings,
+		ExecuteContext.GetAbsoluteTime());
 
 	const FRigDynamicsSolverSettings& SolverSettings = SolverComponent.Settings;
 	RigParticleSimulation::FSolverSettings ParticleSolverSettings;
