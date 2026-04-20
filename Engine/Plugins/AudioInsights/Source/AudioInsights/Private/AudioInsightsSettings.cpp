@@ -29,6 +29,19 @@ void UAudioInsightsSettings::PostEditChangeChainProperty(FPropertyChangedChainEv
 
 	SavePropertyToConfigFile(ActiveMemberNode->GetValue());
 }
+
+void UAudioInsightsSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// MemberProperty is null when triggered via Reset to Defaults whilst ChangeType is unspecified, so check for both cases
+	if (PropertyChangedEvent.MemberProperty == nullptr ||
+		PropertyChangedEvent.ChangeType == EPropertyChangeType::ResetToDefault ||
+		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAudioInsightsSettings, CacheSettings))
+	{
+		SaveCacheSettings();
+	}
+}
 #endif
 
 void UAudioInsightsSettings::SaveCacheSettings()
@@ -37,6 +50,8 @@ void UAudioInsightsSettings::SaveCacheSettings()
 	ensure(CacheSettingProperty);
 
 	SavePropertyToConfigFile(CacheSettingProperty);
+
+	FCacheSettings::OnCacheSizeSettingsChanged.Broadcast();
 }
 
 void UAudioInsightsSettings::SavePropertyToConfigFile(const FProperty* const PropertyToSave)

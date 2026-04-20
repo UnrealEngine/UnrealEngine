@@ -33,7 +33,7 @@ namespace UE::Audio::Insights
 			return *Cache[Index].Get();
 		}
 
-		void ResetCache(TraceServices::FSlabAllocator& Allocator);
+		void ResetCache(TraceServices::FSlabAllocator& Allocator, const uint32 InNumChunks);
 		void ReserveNewChunks(TraceServices::FSlabAllocator& Allocator, const uint32 NumToReserve);
 
 		UE_API uint32 Capacity() const;
@@ -263,6 +263,7 @@ namespace UE::Audio::Insights
 
 	private:
 		void CreateCache();
+		void OnCacheSizeSettingsChanged();
 
 		void ProcessPendingMessages(float DeltaTime);
 
@@ -272,10 +273,14 @@ namespace UE::Audio::Insights
 		TAnalyzerMessageQueue<TSharedPtr<IAudioCachedMessage>> NewMessageQueue;
 		TMap<FName, TSharedPtr<const IAudioCachedMessage>> MessageTypeRegistry;
 
+		// Number of chunks in the cache. Each chunk is 1 MB, so NumChunks == CacheSizeMB.
+		uint32 NumChunks = 0u;
+
 		uint32 WriteIndex = 0u;
 		uint32 StartIndex = 0u;
 
 		FTSTicker::FDelegateHandle TickerHandle;
+		FDelegateHandle CacheSettingsChangedHandle;
 	};
 } // namespace UE::Audio::Insights
 
