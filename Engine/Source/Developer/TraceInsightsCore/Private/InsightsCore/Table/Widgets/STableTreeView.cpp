@@ -1900,11 +1900,11 @@ void STableTreeView::GroupNodesRec(const TArray<FTableTreeNodePtr>& Nodes, FTabl
 	// Apply current grouping recursively to the (old) group nodes.
 	for (FBaseTreeNodePtr NodePtr : Nodes)
 	{
-		if (NodePtr->IsGroup())
+		if (NodePtr->IsGroup() && NodePtr->Is<FTableTreeNode>())
 		{
 			OldGroupNodes.Add(NodePtr.Get());
 
-			FTableTreeNode& Group = static_cast<FTableTreeNode&>(*NodePtr);
+			FTableTreeNode& Group = NodePtr->As<FTableTreeNode>();
 
 			// Extract child nodes.
 			TArray<FTableTreeNodePtr> ChildNodes;
@@ -1930,16 +1930,18 @@ void STableTreeView::GroupNodesRec(const TArray<FTableTreeNodePtr>& Nodes, FTabl
 		// Apply the next grouping recursively to the new group nodes.
 		for (FBaseTreeNodePtr GroupPtr : ParentGroup.GetChildren())
 		{
-			ensure(GroupPtr->IsGroup());
-			if (!OldGroupNodes.Contains(GroupPtr.Get()))
+			if (GroupPtr->IsGroup() && GroupPtr->Is<FTableTreeNode>())
 			{
-				FTableTreeNode& Group = static_cast<FTableTreeNode&>(*GroupPtr);
+				if (!OldGroupNodes.Contains(GroupPtr.Get()))
+				{
+					FTableTreeNode& Group = GroupPtr->As<FTableTreeNode>();
 
-				// Extract child nodes.
-				TArray<FTableTreeNodePtr> ChildNodes;
-				Group.SwapChildrenFast(reinterpret_cast<TArray<FBaseTreeNodePtr>&>(ChildNodes));
+					// Extract child nodes.
+					TArray<FTableTreeNodePtr> ChildNodes;
+					Group.SwapChildrenFast(reinterpret_cast<TArray<FBaseTreeNodePtr>&>(ChildNodes));
 
-				GroupNodesRec(ChildNodes, Group, GroupingDepth + 1, Groupings);
+					GroupNodesRec(ChildNodes, Group, GroupingDepth + 1, Groupings);
+				}
 			}
 		}
 	}
@@ -1949,9 +1951,11 @@ void STableTreeView::GroupNodesRec(const TArray<FTableTreeNodePtr>& Nodes, FTabl
 		// Expand group nodes.
 		for (FBaseTreeNodePtr GroupPtr : ParentGroup.GetChildren())
 		{
-			ensure(GroupPtr->IsGroup());
-			FTableTreeNodePtr TableTreeGroupPtr = StaticCastSharedPtr<FTableTreeNode>(GroupPtr);
-			TreeView->SetItemExpansion(TableTreeGroupPtr, TableTreeGroupPtr->IsExpanded());
+			if (GroupPtr->IsGroup() && GroupPtr->Is<FTableTreeNode>())
+			{
+				FTableTreeNodePtr TableTreeGroupPtr = StaticCastSharedPtr<FTableTreeNode>(GroupPtr);
+				TreeView->SetItemExpansion(TableTreeGroupPtr, TableTreeGroupPtr->IsExpanded());
+			}
 		}
 	}
 }
