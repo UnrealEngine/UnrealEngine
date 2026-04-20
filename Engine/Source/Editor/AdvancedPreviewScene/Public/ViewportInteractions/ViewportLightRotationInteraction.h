@@ -25,8 +25,11 @@ public:
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
 
 	virtual bool CanBeActivated() const override;
+	virtual void OnDrag(const FDragArgs& InDrag) override;
 	virtual void OnDragDelta(float InMouseDeltaX, float InMouseDeltaY) override;
 
 private:
+	FVector2D ScreenPosition;
+
 	FAdvancedPreviewScene* GetAdvancedPreviewScene() const;
 };

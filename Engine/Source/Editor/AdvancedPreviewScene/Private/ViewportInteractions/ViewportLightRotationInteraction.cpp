@@ -59,9 +59,8 @@ void UViewportLightRotationInteraction::Render(IToolsContextRenderAPI* InRenderA
 	LightLocalToWorld.SetScale3D(FVector(1.0f));
 
 	// Deproject the current mouse position into world space
-	const FVector2D MouseScreenPos(MouseX, MouseY);
 	FVector MouseWorldPos, MouseWorldDir;
-	View->DeprojectFVector2D(MouseScreenPos, MouseWorldPos, MouseWorldDir);
+	View->DeprojectFVector2D(ScreenPosition, MouseWorldPos, MouseWorldDir);
 
 	// Find the closest point to the origin along the ray
 	MouseWorldPos = FMath::ClosestPointOnLine(MouseWorldPos, MouseWorldPos + MouseWorldDir * WORLD_MAX, FVector::ZeroVector);
@@ -94,6 +93,13 @@ bool UViewportLightRotationInteraction::CanBeActivated() const
 		return GetAdvancedPreviewScene() != nullptr;
 	}
 	return false;
+}
+
+void UViewportLightRotationInteraction::OnDrag(const FDragArgs& InDrag)
+{
+	// Cache screen position for the render
+	ScreenPosition = InDrag.Ray.ScreenPosition;
+	Super::OnDrag(InDrag);
 }
 
 void UViewportLightRotationInteraction::OnDragDelta(float InMouseDeltaX, float InMouseDeltaY)

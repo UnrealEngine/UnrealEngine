@@ -221,7 +221,10 @@ void UViewportClickDragBehavior::OnDragStartInternal(const FInputDeviceState& In
 
 void UViewportClickDragBehavior::OnClickDragInternal(const FInputDeviceState& InputState, const FInputCaptureData& Data)
 {
-	Target->OnDrag(GetDeviceRay(InputState));
+	Target->OnDrag({
+		.Ray = GetDeviceRay(InputState),
+		.ScreenDelta = UsesUnboundedCursor() ? InputState.Mouse.UnboundedMouseDelta2D : InputState.Mouse.Delta2D
+	});
 }
 
 void UViewportClickDragBehavior::OnDragEndInternal(const FInputDeviceState& InputState, const FInputCaptureData& Data)
