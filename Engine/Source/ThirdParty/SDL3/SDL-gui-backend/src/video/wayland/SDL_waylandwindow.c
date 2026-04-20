@@ -32,6 +32,7 @@
 #include "SDL_waylandevents_c.h"
 #include "SDL_waylandwindow.h"
 #include "SDL_waylandvideo.h"
+#include "SDL_waylandshmbuffer.h"  // EG ADD
 #include "../../SDL_hints_c.h"
 #include "SDL_waylandcolor.h"
 
@@ -1842,8 +1843,17 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
      *
      * -flibit
      */
-    wl_surface_attach(data->surface, NULL, 0, 0);
-    wl_surface_commit(data->surface);
+    /* EG BEGIN */
+    /* Epic Games: Skip the buffer detach+commit when the caller has indicated that
+     * an external renderer manages surface commits. This prevents a Wayland protocol
+     * violation (xdg_wm_base error 4) when the external renderer has already committed
+     * a buffer to the surface.
+     */
+    if (!SDL_GetBooleanProperty(SDL_GetWindowProperties(window), "UE.wayland.skip_surface_detach", false)) {
+        wl_surface_attach(data->surface, NULL, 0, 0);
+        wl_surface_commit(data->surface);
+    }
+    /* EG END */
 
     // Create the shell surface and map the toplevel/popup
 #ifdef HAVE_LIBDECOR_H
@@ -1879,10 +1889,17 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
     } else
 #endif
     if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL || data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP) {
-        data->shell_surface.xdg.surface = xdg_wm_base_get_xdg_surface(c->shell.xdg, data->surface);
-        xdg_surface_set_user_data(data->shell_surface.xdg.surface, data);
-        xdg_surface_add_listener(data->shell_surface.xdg.surface, &shell_surface_listener_xdg, data);
-        SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER, data->shell_surface.xdg.surface);
+        /* EG BEGIN */
+        /* Epic Games: The xdg_surface may have already been created during window creation
+         * for Vulkan windows (to prevent protocol violations). Skip if already assigned.
+         */
+        if (!data->shell_surface.xdg.surface) {
+            data->shell_surface.xdg.surface = xdg_wm_base_get_xdg_surface(c->shell.xdg, data->surface);
+            xdg_surface_set_user_data(data->shell_surface.xdg.surface, data);
+            xdg_surface_add_listener(data->shell_surface.xdg.surface, &shell_surface_listener_xdg, data);
+            SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER, data->shell_surface.xdg.surface);
+        }
+        /* EG END */
 
         if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP) {
             SDL_Window *parent = window->parent;
@@ -1901,10 +1918,17 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
                 parent_xdg_surface = parent_data->shell_surface.xdg.surface;
             }
 
-            // Set up the positioner for the popup and configure the constraints
+            /* EG BEGIN */
+            // Set up the positioner for the popup and configure the constraints.
+            // Destroy any previous positioner first (Vulkan windows keep roles alive on hide,
+            // so the old positioner may still exist from a previous ShowWindow cycle).
+            if (data->shell_surface.xdg.popup.xdg_positioner) {
+                xdg_positioner_destroy(data->shell_surface.xdg.popup.xdg_positioner);
+            }
+            /* EG END */
             data->shell_surface.xdg.popup.xdg_positioner = xdg_wm_base_create_positioner(c->shell.xdg);
             xdg_positioner_set_anchor(data->shell_surface.xdg.popup.xdg_positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
-            xdg_positioner_set_anchor_rect(data->shell_surface.xdg.popup.xdg_positioner, 0, 0, parent->internal->current.logical_width, parent->internal->current.logical_width);
+            xdg_positioner_set_anchor_rect(data->shell_surface.xdg.popup.xdg_positioner, 0, 0, parent->internal->current.logical_width, parent->internal->current.logical_height);  // EG FIX
             xdg_positioner_set_constraint_adjustment(data->shell_surface.xdg.popup.xdg_positioner,
                                                      XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_X | XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_SLIDE_Y);
             xdg_positioner_set_gravity(data->shell_surface.xdg.popup.xdg_positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
@@ -1921,11 +1945,22 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
             AdjustPopupOffset(window, &position_x, &position_y);
             xdg_positioner_set_offset(data->shell_surface.xdg.popup.xdg_positioner, position_x, position_y);
 
-            // Assign the popup role
-            data->shell_surface.xdg.popup.xdg_popup = xdg_surface_get_popup(data->shell_surface.xdg.surface,
-                                                                                parent_xdg_surface,
-                                                                                data->shell_surface.xdg.popup.xdg_positioner);
-            xdg_popup_add_listener(data->shell_surface.xdg.popup.xdg_popup, &popup_listener_xdg, data);
+            /* EG BEGIN */
+            // Assign the popup role (Epic Games: skip if already assigned — Vulkan windows keep roles on hide)
+            if (!data->shell_surface.xdg.popup.xdg_popup) {
+                data->shell_surface.xdg.popup.xdg_popup = xdg_surface_get_popup(data->shell_surface.xdg.surface,
+                                                                                    parent_xdg_surface,
+                                                                                    data->shell_surface.xdg.popup.xdg_positioner);
+                xdg_popup_add_listener(data->shell_surface.xdg.popup.xdg_popup, &popup_listener_xdg, data);
+            } else {
+                // Reposition the existing popup
+                xdg_popup_reposition(data->shell_surface.xdg.popup.xdg_popup, data->shell_surface.xdg.popup.xdg_positioner, 0);
+
+                // Note: Re-parenting a popup to a different xdg_surface is not possible
+                // in Wayland. Reposition alone can't change the parent. Tooltip re-parenting
+                // across toplevel windows is handled at the Slate level (per-window tooltips).
+            }
+            /* EG END */
 
             if (window->flags & SDL_WINDOW_TOOLTIP) {
                 struct wl_region *region;
@@ -1942,10 +1977,14 @@ void Wayland_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
             SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_XDG_POPUP_POINTER, data->shell_surface.xdg.popup.xdg_popup);
             SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_XDG_POSITIONER_POINTER, data->shell_surface.xdg.popup.xdg_positioner);
         } else {
-            data->shell_surface.xdg.toplevel.xdg_toplevel = xdg_surface_get_toplevel(data->shell_surface.xdg.surface);
+            /* EG BEGIN */
+            /* Epic Games: The toplevel may have been created during window creation for Vulkan. */
+            if (!data->shell_surface.xdg.toplevel.xdg_toplevel) {
+                data->shell_surface.xdg.toplevel.xdg_toplevel = xdg_surface_get_toplevel(data->shell_surface.xdg.surface);
+                xdg_toplevel_add_listener(data->shell_surface.xdg.toplevel.xdg_toplevel, &toplevel_listener_xdg, data);
+            }
             xdg_toplevel_set_app_id(data->shell_surface.xdg.toplevel.xdg_toplevel, data->app_id);
-            xdg_toplevel_add_listener(data->shell_surface.xdg.toplevel.xdg_toplevel, &toplevel_listener_xdg, data);
-
+           /* EG END */
             // Create the window decorations
             if (c->decoration_manager) {
                 data->server_decoration = zxdg_decoration_manager_v1_get_toplevel_decoration(c->decoration_manager, data->shell_surface.xdg.toplevel.xdg_toplevel);
@@ -2132,10 +2171,68 @@ void Wayland_HideWindow(SDL_VideoDevice *_this, SDL_Window *window)
     }
 
     // Be sure to detach after this is done, otherwise ShowWindow crashes!
-    if (wind->shell_surface_type != WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP) {
+    /* EG BEGIN */
+    /* Epic Games: For Vulkan windows whose roles are kept alive, attach a 1x1
+     * transparent buffer instead of NULL. Attaching NULL unmaps the surface permanently
+     * (the compositor ignores all future commits), but a transparent buffer keeps the
+     * surface mapped while making it invisible. Vulkan's next present overwrites it.
+     * For non-Vulkan windows, use the standard NULL detach.
+     */
+    if (window->flags & SDL_WINDOW_VULKAN) {
+        // Create the transparent buffer lazily on first use
+        if (!data->transparent_buffer.wl_buffer) {
+            if (Wayland_AllocSHMBuffer(1, 1, &data->transparent_buffer)) {
+                SDL_memset(data->transparent_buffer.shm_data, 0, data->transparent_buffer.shm_data_size);  // ARGB all zeros = transparent
+            }
+        }
+        if (data->transparent_buffer.wl_buffer) {
+            // Clear the opaque region so the compositor treats the surface as fully
+            // transparent. Without this, the 1x1 buffer renders as a black rectangle.
+            struct wl_region *empty_region = wl_compositor_create_region(data->compositor);
+            wl_surface_set_opaque_region(wind->surface, empty_region);
+            wl_region_destroy(empty_region);
+
+            wl_surface_attach(wind->surface, data->transparent_buffer.wl_buffer, 0, 0);
+            wl_surface_damage_buffer(wind->surface, 0, 0, 1, 1);
+            wl_surface_commit(wind->surface);
+        }
+    } else if (wind->shell_surface_type != WAYLAND_SHELL_SURFACE_TYPE_XDG_POPUP ||
+        SDL_GetBooleanProperty(SDL_GetWindowProperties(window), "UE.wayland.skip_surface_detach", false)) {
+        // For non-popup windows, or popups with an external renderer that committed a buffer,
+        // detach the buffer so the surface is properly unmapped.
         wl_surface_attach(wind->surface, NULL, 0, 0);
         wl_surface_commit(wind->surface);
     }
+
+    /* Epic Games: For Vulkan windows, don't destroy the xdg shell surface roles on hide.
+     * The Vulkan swapchain holds a reference to the wl_surface and may still be presenting
+     * on the RHI thread. Destroying the role while Vulkan is presenting causes a crash.
+     * The roles were assigned during CreateWindow and will be reused on subsequent Show calls.
+     *
+     * For popup/tooltip windows, we keep the roles alive but explicitly transfer keyboard
+     * focus back to the parent so the compositor doesn't hold the grab on the hidden popup.
+     */
+    if (window->flags & SDL_WINDOW_VULKAN) {
+        if (SDL_WINDOW_IS_POPUP(window) && (window->flags & SDL_WINDOW_POPUP_MENU)) {
+            // Transfer keyboard focus back to the parent to avoid the compositor
+            // holding the implicit popup grab on this (now hidden) surface.
+            SDL_Window *new_focus = window->parent;
+            bool set_focus = window == SDL_GetKeyboardFocus();
+            while (SDL_WINDOW_IS_POPUP(new_focus) && (new_focus->is_hiding || new_focus->is_destroying)) {
+                new_focus = new_focus->parent;
+                if (!set_focus) {
+                    set_focus = new_focus == SDL_GetKeyboardFocus();
+                }
+            }
+            SetKeyboardFocus(new_focus, set_focus);
+        }
+
+        wind->show_hide_sync_required = true;
+        struct wl_callback *cb = wl_display_sync(_this->internal->display);
+        wl_callback_add_listener(cb, &show_hide_sync_listener, (void*)((uintptr_t)window->id));
+        return;
+    }
+    /* EG END */
 
     // Clean up the export handle.
     if (wind->exported) {
@@ -2713,6 +2810,41 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
 
     data->hit_test_result = SDL_HITTEST_NORMAL;
 
+    /* EG BEGIN */
+    /* Epic Games: When the window has SDL_WINDOW_VULKAN set, assign the xdg shell surface
+     * role immediately during creation. Vulkan's vkCreateSwapchainKHR commits to the
+     * wl_surface, and without a role assigned this causes a Wayland protocol violation
+     * (xdg_wm_base error 4). We assign just the role here without making the window visible —
+     * ShowWindow will detect the existing role and skip re-creation.
+     *
+     * For libdecor windows, force them to use plain XDG instead — libdecor manages the
+     * entire xdg lifecycle through its frame API and doesn't support pre-creating the surface.
+     */
+    if ((window->flags & SDL_WINDOW_VULKAN) && !custom_surface_role && c->shell.xdg &&
+        !data->shell_surface.xdg.surface) {
+        if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
+            data->shell_surface_type = WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL;
+        }
+
+        /* Create the xdg_surface first — needed for both toplevel and popup. */
+        if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL) {
+            data->shell_surface.xdg.surface = xdg_wm_base_get_xdg_surface(c->shell.xdg, data->surface);
+            xdg_surface_set_user_data(data->shell_surface.xdg.surface, data);
+            xdg_surface_add_listener(data->shell_surface.xdg.surface, &shell_surface_listener_xdg, data);
+            SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER, data->shell_surface.xdg.surface);
+
+            data->shell_surface.xdg.toplevel.xdg_toplevel = xdg_surface_get_toplevel(data->shell_surface.xdg.surface);
+            xdg_toplevel_add_listener(data->shell_surface.xdg.toplevel.xdg_toplevel, &toplevel_listener_xdg, data);
+            SDL_SetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WAYLAND_XDG_TOPLEVEL_POINTER, data->shell_surface.xdg.toplevel.xdg_toplevel);
+
+            wl_surface_commit(data->surface);
+        }
+        /* Popups get their role during ShowWindow — early assignment causes sizing issues
+         * because the window dimensions aren't finalized at creation time.
+         */
+    }
+	/* EG END */
+
     return true;
 }
 
@@ -3104,6 +3236,15 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
         }
 
         if (!(window->flags & SDL_WINDOW_EXTERNAL)) {
+            /* EG BEGIN */
+            /* Epic Games: Detach any attached buffer before destroying the surface.
+             * Without this, Mutter can crash during wl_client_destroy with a
+             * use-after-free when the shared transparent buffer is freed before
+             * the surface's signal handlers are disconnected.
+             */
+            wl_surface_attach(wind->surface, NULL, 0, 0);
+            wl_surface_commit(wind->surface);
+            /* EG END */
             wl_surface_destroy(wind->surface);
         } else {
             Wayland_RemoveWindowDataFromExternalList(wind);

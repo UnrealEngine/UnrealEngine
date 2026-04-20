@@ -28,6 +28,7 @@
 #include "wayland-util.h"
 
 #include "../SDL_sysvideo.h"
+#include "SDL_waylandshmbuffer.h" // EG ADD
 #include "../../core/linux/SDL_dbus.h"
 #include "../../core/linux/SDL_ime.h"
 
@@ -85,6 +86,12 @@ struct SDL_VideoData
     struct frog_color_management_factory_v1 *frog_color_management_factory_v1;
     struct wp_color_manager_v1 *wp_color_manager_v1;
     struct zwp_tablet_manager_v2 *tablet_manager;
+
+    /* EG BEGIN */
+    // Epic Games: 1x1 transparent buffer used to visually hide Vulkan popup surfaces
+    // without unmapping them (which would make them impossible to re-show).
+    struct Wayland_SHMBuffer transparent_buffer;
+    /* EG END */
 
     struct xkb_context *xkb_context;
     struct SDL_WaylandInput *input;
