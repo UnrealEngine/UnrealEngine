@@ -60,14 +60,37 @@ void DownsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 
 #ifdef UPSAMPLECOLORCS
 
-int SrcMipLevel;
+// Must match FogSeparateComposition.ush.
+// Default: filter source + blend with previous mip
+#define MODE_FILTER_AND_BLEND	0
+// Copy source to destination without filtering.
+#define MODE_COPY_ONLY			1
+// Filter one texture into another.
+#define MODE_FILTER_ONLY		2
+// Blend with another texture.
+#define MODE_BLEND_ONLY		3
+
 float UpsampleBlurFactor;
 int2 SourceTextureToFilterMipResolution;
 float2 SourceTextureToFilterMipResolutionInv;
 float BlurMaxExposedLuminance;
+
 SamplerState SourceSampler;
+
+#if PERMUTATION_UPSAMPLE_MODE == MODE_FILTER_AND_BLEND || PERMUTATION_UPSAMPLE_MODE == MODE_FILTER_ONLY || PERMUTATION_UPSAMPLE_MODE == MODE_COPY_ONLY
 Texture2D<float4> SourceTextureToFilter;
-Texture2D<float4> SourceTextureToAdd;
+#endif
+
+#if PERMUTATION_UPSAMPLE_MODE == MODE_BLEND_ONLY
+Texture2D<float4> SourceTextureToBlend;
+int MipLeveltoBlend0;
+int MipLeveltoBlend1;
+#endif
+
+#if PERMUTATION_UPSAMPLE_MODE == MODE_FILTER_AND_BLEND
+Texture2D<float4> SourceTextureToBlendSRV;
+#endif
+
 RWTexture2D<float4> OutTextureMipColor;
 
 
@@ -135,6 +158,22 @@ void UpsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 		return;
 	}
 
+
+#if PERMUTATION_UPSAMPLE_MODE == MODE_COPY_ONLY
+
+	//An optimisation to avoid heavier filtering to full resolution. Only for mip0.
+	OutTextureMipColor[uint2(ThreadId.xy)] = SourceTextureToFilter[uint2(ThreadId.xy)];
+
+#elif PERMUTATION_UPSAMPLE_MODE == MODE_BLEND_ONLY
+
+	// Sample previous mip level to bloom blur.
+	const float4 FilteredTextureCurrentMipLevel = SourceTextureToBlend.Load(int3(ThreadId.xy, MipLeveltoBlend0));
+	const float4 FilteredTexturePreviousMiplevel = SourceTextureToBlend.SampleLevel(SourceSampler, float2(ThreadId.xy + 0.5f) * SourceTextureToFilterMipResolutionInv, MipLeveltoBlend1);
+
+	OutTextureMipColor[uint2(ThreadId.xy)] = lerp(FilteredTextureCurrentMipLevel, FilteredTexturePreviousMiplevel, UpsampleBlurFactor.xxxx);
+
+#elif PERMUTATION_UPSAMPLE_MODE == MODE_FILTER_AND_BLEND || PERMUTATION_UPSAMPLE_MODE == MODE_FILTER_ONLY
+
 	float4 Accumulator = 0.0f;
 
 #if FSSS_FILTER == FSSS_FILTER_1x1
@@ -197,12 +236,25 @@ void UpsampleColorCS(uint3 ThreadId : SV_DispatchThreadID)
 
 #endif
 
+#if PERMUTATION_UPSAMPLE_MODE == MODE_FILTER_AND_BLEND
+
 	// Sample previous mip level to bloom blur.
-	const float4 PreviousMiplevel = SourceTextureToAdd.SampleLevel(SourceSampler, float2(ThreadId.xy + 0.5f) * SourceTextureToFilterMipResolutionInv, 0);
+	const float4 PreviousMiplevel = SourceTextureToBlendSRV.SampleLevel(SourceSampler, float2(ThreadId.xy + 0.5f) * SourceTextureToFilterMipResolutionInv, 0);
 
 	// This is a UAV typed load on OutTextureMipColor. See DoesPlatformSupportFSSS for details.
 	// Do not pollute alpha as it is specific FSSS that should not be blurred.
 	OutTextureMipColor[uint2(ThreadId.xy)] = float4(lerp(Accumulator.rgb, PreviousMiplevel.rgb, UpsampleBlurFactor.xxx).rgb, SourceTextureToFilter[uint2(ThreadId.xy)].a);
+
+#elif PERMUTATION_UPSAMPLE_MODE == MODE_FILTER_ONLY
+
+	// Filter only mode from one texture into another texture of same resolution.
+	OutTextureMipColor[uint2(ThreadId.xy)] = Accumulator;
+
+#else
+#error unkown mode.
+#endif
+
+#endif
 }
 
 #endif // UPSAMPLECOLORCS

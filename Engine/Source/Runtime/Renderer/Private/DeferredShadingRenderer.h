@@ -604,6 +604,7 @@ private:
 
 	void RenderFogScreenSpaceScatteringMipChain(
 		FRDGBuilder& GraphBuilder,
+		FSceneTextures& SceneTextures,
 		TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources);
 
 	void RenderUnderWaterFog(

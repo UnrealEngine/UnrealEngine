@@ -762,30 +762,6 @@ void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
 			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bShouldRenderFogForView && Views.Num() > 1, "View%d - %dx%d", ViewIndex, FogViewExtent.X, FogViewExtent.Y);
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
-			FRDGTextureRef ViewFSSSInputSceneColorTexture = SceneTextures.Color.Target;
-			if (bSceneRequestsFSSS && View.ViewState && CVarFogScreenSpaceScatteringTAA.GetValueOnRenderThread() > 0)
-			{
-				FTAAPassParameters TAASettings(View);
-				TAASettings.SceneDepthTexture = SceneTextures.Depth.Resolve;
-
-				// We need a valid velocity buffer texture. Use black (no velocity) if it's not produced.
-				TAASettings.SceneVelocityTexture = GetIfProduced(SceneTextures.Velocity, GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackDummy));
-				TAASettings.Pass = ETAAPassConfig::Main;		// Reusing main config for now.
-				TAASettings.SceneColorInput = ViewFSSSInputSceneColorTexture;
-				TAASettings.bOutputRenderTargetable = true;
-				TAASettings.CoCBilateralFilterStrength = 0.0f;
-				TAASettings.SetupViewRect(View);
-
-				FTAAOutputs TAAOutputs = AddTemporalAAPass(
-					GraphBuilder,
-					View,
-					TAASettings,
-					View.PrevViewInfo.FSSSHistory,
-					&View.ViewState->PrevFrameViewInfo.FSSSHistory);
-
-				ViewFSSSInputSceneColorTexture = TAAOutputs.SceneColor;
-			}
-
 			{
 				TRDGUniformBufferRef<FFogUniformParameters> FogUniformBuffer = CreateFogUniformBuffer(GraphBuilder, View);
 
@@ -806,7 +782,7 @@ void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
 				PassParameters->FogSeparateCompositionDepth = FogSeparateCompositionViewResourcesIt.ResolutionDivider == 2 ? SceneTextures.DitheredHalfResDepth : SceneTextures.Depth.Resolve;
 				PassParameters->FogTexture0UAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0));
 				PassParameters->FogTexture1UAV = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture1));
-				PassParameters->InputSceneColorTexture = ViewFSSSInputSceneColorTexture;
+				PassParameters->InputSceneColorTexture = SceneTextures.Color.Target;
 				PassParameters->InputSceneColorTextureSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 				PassParameters->FogSeparateCompositionViewResolution = FVector2f(FogViewExtent.X, FogViewExtent.Y);
 				PassParameters->FogSeparateCompositionViewRectMin = FVector2f(FogSeparateCompositionViewResourcesIt.ViewRect.Min.X, FogSeparateCompositionViewResourcesIt.ViewRect.Min.Y);
@@ -847,6 +823,7 @@ void FDeferredShadingSceneRenderer::RenderFogSeparateCompositionTextures(
 
 void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // FSSS
 	FRDGBuilder& GraphBuilder,
+	FSceneTextures& SceneTextures,
 	TArray<FFogSeparateCompositionViewResources>& FogSeparateCompositionViewResources)
 {
 	if (ShouldRenderDeferredFog(Scene))
@@ -866,6 +843,38 @@ void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // F
 
 			FFogSeparateCompositionViewResources& FogSeparateCompositionViewResourcesIt = FogSeparateCompositionViewResources[ViewIndex];
 
+			bool bMip1HasBeenGenerated = false;
+			if (bSceneRequestsFSSS && FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0 && View.ViewState && CVarFogScreenSpaceScatteringTAA.GetValueOnRenderThread() > 0)
+			{
+				FTAAPassParameters TAASettings(View);
+				TAASettings.SceneDepthTexture = SceneTextures.Depth.Resolve;
+			
+				// We need a valid velocity buffer texture. Use black (no velocity) if it's not produced.
+				TAASettings.SceneVelocityTexture = GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackDummy);	// Cannot use velocity since our buffers are not aligned on view rects.
+				TAASettings.Pass = ETAAPassConfig::Main;		// Reusing main config for now.
+				TAASettings.SceneColorInput = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
+				TAASettings.Quality = ETAAQuality::Low;			// This is enough quality wise and the cost can come down form 0.25ms to 0.16ms on some platforms at 4K resolution.
+				TAASettings.bOutputRenderTargetable = true;
+				TAASettings.bDownsample = true;
+				TAASettings.DownsampleRenderTarget = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
+				TAASettings.DownsampleRenderTargetMipLevel = 1;
+				TAASettings.CoCBilateralFilterStrength = 0.0f;
+
+				// We cannot use TAASettings.SetupViewRect since our view is alway at the origin of the FSSS textures.
+				TAASettings.InputViewRect  = View.ViewRect - View.ViewRect.Min;
+				TAASettings.OutputViewRect = View.ViewRect - View.ViewRect.Min;
+
+				FTAAOutputs TAAOutputs = AddTemporalAAPass(
+					GraphBuilder,
+					View,
+					TAASettings,
+					View.PrevViewInfo.FSSSHistory,
+					&View.ViewState->PrevFrameViewInfo.FSSSHistory);
+
+				bMip1HasBeenGenerated = true;
+			}
+
+
 			if (bSceneRequestsFSSS && FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0)
 			{
 				// Now generate the blur mip chain.
@@ -873,6 +882,7 @@ void FDeferredShadingSceneRenderer::RenderFogScreenSpaceScatteringMipChain( // F
 				FFogSSSBlurMipChainParameters BlurMipChainParameters;
 				BlurMipChainParameters.TextureWithMipChain = FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0;
 				BlurMipChainParameters.UpsampleBlurFactor = HFog.FSSSBlurControl;
+				BlurMipChainParameters.bMip1HasBeenGenerated = bMip1HasBeenGenerated;
 				// BlurMipChainParameters.BlurMaxExposedLuminance
 				FogSeparateCompositionViewResourcesIt.FogSeparateCompositionTexture0 = GenerateFSSSBlurMipChain(GraphBuilder, BlurMipChainParameters);
 			}
