@@ -91,6 +91,9 @@ struct FParticleInfo
 	float GravityMultiplier = 1.0f;
 	FSimVector ExternalForce = FSimVector::ZeroVector;
 	ERigParticleSimulationMovementType MovementType = ERigParticleSimulationMovementType::Simulated;
+
+	// Ether drag rate (1/time). Zero disables per-particle drag. See UpdateParticle.
+	float Drag = 0.0f;
 };
 
 //======================================================================================================================
@@ -337,12 +340,15 @@ struct FSimulationSpaceMotion
 	FSimVector LinearAcceleration = FSimVector::ZeroVector;
 	FSimVector AngularAcceleration = FSimVector::ZeroVector;   // rad/s^2
 
-	// Wind-like drag force, applied as mass-dependent acceleration (multiplied by InvMass)
-	FSimVector ExternalDragForce = FSimVector::ZeroVector;
+	// Extra ether velocity in simulation space. Particles with non-zero Drag are pulled toward
+	// ExternalLinearVelocity + (ExternalAngularVelocity x R), in addition to the implicit ether
+	// velocity induced by the simulation space's own motion.
+	FSimVector ExternalLinearVelocity = FSimVector::ZeroVector;
+	FSimVector ExternalAngularVelocity = FSimVector::ZeroVector; // rad/s
 
 	float LinearDragMultiplier = 0.0f;   // Ether coupling for linear frame motion [0,1]
 	float AngularDragMultiplier = 0.0f;  // Ether coupling for angular frame motion [0,1]
-	float SpaceMovementAmount = 0.0f;    // Overall multiplier on all effects [0,1]
+	float SpaceMovementAmount = 0.0f;    // Overall multiplier on inertial pseudo-forces [0,1]
 
 	bool bAccelerationsValid = false;
 };
@@ -355,6 +361,7 @@ struct FSimulationSpaceMotion
 // InMass                    - particle mass (used with movement type to compute InvMass)
 // InGravityMultiplier       - scales solver gravity for this particle
 // InRadius                  - collision radius
+// InDrag                    - ether drag rate in 1/time (zero disables per-particle drag)
 // bInCollideWithColliders   - false disables collider contacts for this particle
 //======================================================================================================================
 UE_API void UpdateParticle(
@@ -363,6 +370,7 @@ UE_API void UpdateParticle(
 	float                              InMass,
 	float                              InGravityMultiplier,
 	float                              InRadius,
+	float                              InDrag,
 	bool                               bInCollideWithColliders);
 
 //======================================================================================================================
@@ -538,12 +546,14 @@ inline void UpdateParticle(
 	const float       InMass,
 	const float       InGravityMultiplier,
 	const float       InRadius,
+	const float       InDrag,
 	const bool        bInCollideWithColliders)
 {
 	check(State.ParticleInfos.IsValidIndex(Index) && State.Particles.IsValidIndex(Index) &&
 		State.ParticleColliders.IsValidIndex(Index));
 	FParticleInfo& Info = State.ParticleInfos[Index];
 	Info.GravityMultiplier = InGravityMultiplier;
+	Info.Drag = InDrag;
 	State.Particles[Index].InvMass = (Info.MovementType == ERigParticleSimulationMovementType::Simulated) ?
 		1.0f / FMath::Max(InMass, KINDA_SMALL_NUMBER) : 0.0f;
 	State.ParticleColliders[Index].Radius = InRadius;

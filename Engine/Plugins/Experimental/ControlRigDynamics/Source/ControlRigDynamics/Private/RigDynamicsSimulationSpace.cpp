@@ -206,21 +206,21 @@ void FRigDynamicsSimulationSpaceState::RecomputeCompositeTransforms()
 
 //======================================================================================================================
 RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::CalculateMotion(
-	const FRigDynamicsSimulationSpaceSettings& Settings, const double AbsoluteTime) const
+	const FRigDynamicsSimulationSpaceSettings& Settings,
+	const FRigDynamicsSimulationDragSettings&  DragSettings,
+	const double AbsoluteTime) const
 {
 	using RigParticleSimulation::FSimVector;
 
-	// Start with world-space velocities and accelerations from the state
+	// Sim-space motion in world coordinates, before transforming to sim space
 	FVector WorldLinVel = LinearVelocity;
 	FVector WorldAngVel = AngularVelocity;
 	FVector WorldLinAccel = LinearAcceleration;
 	FVector WorldAngAccel = AngularAcceleration;
 
-	// Apply Z scale
 	WorldLinVel.Z *= Settings.VelocityScaleZ;
 	WorldLinAccel.Z *= Settings.VelocityScaleZ;
 
-	// Clamp
 	if (Settings.bClampLinearVelocity)
 	{
 		WorldLinVel = WorldLinVel.GetClampedToMaxSize(Settings.MaxLinearVelocity);
@@ -240,45 +240,32 @@ RigParticleSimulation::FSimulationSpaceMotion FRigDynamicsSimulationSpaceState::
 		WorldAngAccel = WorldAngAccel.GetClampedToMaxSize(FMath::DegreesToRadians(Settings.MaxAngularAcceleration));
 	}
 
-	// Add external velocities
-	WorldLinVel += Settings.ExternalLinearVelocity;
-	WorldAngVel += FMath::DegreesToRadians(Settings.ExternalAngularVelocity);
-
-	// Add turbulence
-	if (!Settings.ExternalTurbulenceVelocity.IsNearlyZero())
+	// External ether velocity: user-authored wind / vortex / turbulence. Kept separate from the
+	// sim-space motion above so the drag multipliers only scale the sim-space contribution.
+	FVector WorldExtLinVel = DragSettings.ExternalLinearVelocity;
+	FVector WorldExtAngVel = FMath::DegreesToRadians(DragSettings.ExternalAngularVelocity);
+	if (!DragSettings.ExternalTurbulenceVelocity.IsNearlyZero())
 	{
-		FVector T(
+		const FVector T(
 			FPerlinHelpers::PerlinNoise1D(AbsoluteTime),
 			FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 10.0),
 			FPerlinHelpers::PerlinNoise1D(AbsoluteTime + 20.0));
-		WorldLinVel += T * Settings.ExternalTurbulenceVelocity;
+		WorldExtLinVel += T * DragSettings.ExternalTurbulenceVelocity;
 	}
 
-	// Transform from world space into simulation space
+	// Transform everything into simulation space
 	RigParticleSimulation::FSimulationSpaceMotion Result;
 	Result.LinearVelocity = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldLinVel));
 	Result.AngularVelocity = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldAngVel));
 	Result.LinearAcceleration = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldLinAccel));
 	Result.AngularAcceleration = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldAngAccel));
+	Result.ExternalLinearVelocity = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldExtLinVel));
+	Result.ExternalAngularVelocity = FSimVector(SimulationSpaceTM.InverseTransformVectorNoScale(WorldExtAngVel));
 
 	Result.SpaceMovementAmount = Settings.SpaceMovementAmount;
-	Result.LinearDragMultiplier =
-		FMath::Clamp(Settings.LinearDragMultiplier * Settings.SpaceMovementAmount, 0.0f, 1.0f);
-	Result.AngularDragMultiplier =
-		FMath::Clamp(Settings.AngularDragMultiplier * Settings.SpaceMovementAmount, 0.0f, 1.0f);
+	Result.LinearDragMultiplier = FMath::Clamp(DragSettings.LinearDragMultiplier, 0.0f, 1.0f);
+	Result.AngularDragMultiplier = FMath::Clamp(DragSettings.AngularDragMultiplier, 0.0f, 1.0f);
 	Result.bAccelerationsValid = UpdatesSinceReset >= 2;
-
-	// External drag force: -ExternalLinearDrag * ExternalLinearVelocity (component-wise scaling in
-	// component space, then transformed to sim space). Applied as a mass-dependent force.
-	Result.ExternalDragForce = FSimVector::ZeroVector;
-	if (!Settings.ExternalLinearDrag.IsNearlyZero() && !Settings.ExternalLinearVelocity.IsNearlyZero())
-	{
-		// Per-axis scaling in component space (where the user authors the drag vector)
-		const FVector ExtVelCS = ComponentTM.InverseTransformVectorNoScale(Settings.ExternalLinearVelocity);
-		const FVector DragForceCS = -(Settings.ExternalLinearDrag * ExtVelCS) * Settings.SpaceMovementAmount;
-		Result.ExternalDragForce = FSimVector(
-			SimulationSpaceTM.InverseTransformVectorNoScale(ComponentTM.TransformVectorNoScale(DragForceCS)));
-	}
 
 	return Result;
 }

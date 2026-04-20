@@ -30,9 +30,13 @@ public:
 	void Reset(const FTransform& InComponentTM, const FTransform& InSimulationSpaceTM);
 
 	// Calculates the simulation space motion data from the current state and settings, ready
-	// to be passed to RigParticleSimulation::Simulate.
+	// to be passed to RigParticleSimulation::Simulate. DragSettings provides the drag multipliers
+	// and external ether velocity / turbulence that populate the drag-related fields of
+	// FSimulationSpaceMotion.
 	RigParticleSimulation::FSimulationSpaceMotion CalculateMotion(
-		const FRigDynamicsSimulationSpaceSettings& Settings, double AbsoluteTime) const;
+		const FRigDynamicsSimulationSpaceSettings& Settings,
+		const FRigDynamicsSimulationDragSettings&  DragSettings,
+		double AbsoluteTime) const;
 
 	// Convert a position from component space (where the hierarchy lives) into simulation
 	// space (where particles live). Identity when SimulationSpace=Component.

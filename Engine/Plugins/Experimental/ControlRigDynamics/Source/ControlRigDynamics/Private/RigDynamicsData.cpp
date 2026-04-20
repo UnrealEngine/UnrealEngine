@@ -70,9 +70,31 @@ FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceSettings& Data)
 	Ar << Data.AngularAccelerationThresholdForTeleport;
 	Ar << Data.PositionChangeThresholdForTeleport;
 	Ar << Data.OrientationChangeThresholdForTeleport;
+	if (Ar.CustomVer(FRigDynamicsObjectVersion::GUID) < FRigDynamicsObjectVersion::DragSettings)
+	{
+		// Fields moved to FRigDynamicsSimulationDragSettings. Drain the old bytes so subsequent
+		// reads stay aligned; the values are discarded and the new struct keeps its defaults.
+		float  LegacyLinearDragMultiplier = 0.0f;
+		float  LegacyAngularDragMultiplier = 0.0f;
+		FVector LegacyExternalLinearDrag = FVector::ZeroVector;
+		FVector LegacyExternalLinearVelocity = FVector::ZeroVector;
+		FVector LegacyExternalAngularVelocity = FVector::ZeroVector;
+		FVector LegacyExternalTurbulenceVelocity = FVector::ZeroVector;
+		Ar << LegacyLinearDragMultiplier;
+		Ar << LegacyAngularDragMultiplier;
+		Ar << LegacyExternalLinearDrag;
+		Ar << LegacyExternalLinearVelocity;
+		Ar << LegacyExternalAngularVelocity;
+		Ar << LegacyExternalTurbulenceVelocity;
+	}
+	return Ar;
+}
+
+//======================================================================================================================
+FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationDragSettings& Data)
+{
 	Ar << Data.LinearDragMultiplier;
 	Ar << Data.AngularDragMultiplier;
-	Ar << Data.ExternalLinearDrag;
 	Ar << Data.ExternalLinearVelocity;
 	Ar << Data.ExternalAngularVelocity;
 	Ar << Data.ExternalTurbulenceVelocity;

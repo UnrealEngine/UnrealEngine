@@ -106,6 +106,28 @@ struct FParticleChainCurves
 };
 
 //======================================================================================================================
+// Bundle of settings used when a spawn helper needs to create a new solver. When the helper is
+// pointed at an existing solver (the SolverElementKey/SolverComponentName already resolves to a
+// component) these fields are ignored and the existing solver's settings are preserved.
+USTRUCT(BlueprintType)
+struct FRigDynamicsSolverCreationSettings
+{
+	GENERATED_BODY()
+
+	// Solver settings (gravity, iteration counts, substepping, reset thresholds, ...).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverCreation)
+	FRigDynamicsSolverSettings SolverSettings;
+
+	// Simulation space settings (Z scale, velocity/acceleration clamps, teleport thresholds).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverCreation)
+	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+
+	// Drag settings (ether drag multipliers, external ether velocity, turbulence).
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = SolverCreation)
+	FRigDynamicsSimulationDragSettings DragSettings;
+};
+
+//======================================================================================================================
 // Spawns a new dynamics chain (or chains)
 // Note: This node only runs as part of the construction event.
 USTRUCT(meta = (DisplayName = "Spawn Dynamics Chains", Keywords = "Add,Construction,Create,New,Simulation", Varying))
@@ -157,17 +179,15 @@ struct FRigUnit_SpawnDynamicsChains : public FRigUnit_DynamicsBaseMutable
 	FRigElementKey SolverElementKey = FRigElementKey(TEXT("Root"), ERigElementType::Bone);
 
 	// The name of the solver component. If this refers to a solver component that already exists,
-	// it will be used. Otherwise, a new solver component will be created, using the SolverSettings.
+	// it will be used. Otherwise, a new solver component will be created, using SolverCreationSettings.
 	UPROPERTY(meta = (Input))
 	FName SolverComponentName = FRigDynamicsSolverComponent::GetDefaultName();
 
-	// Solver settings, if creating a solver
+	// Settings applied only when this node creates a new solver component. Ignored when
+	// SolverElementKey/SolverComponentName resolves to an existing solver - that solver keeps its
+	// current settings.
 	UPROPERTY(meta = (Input))
-	FRigDynamicsSolverSettings SolverSettings;
-
-	// Simulation space settings, if creating a solver
-	UPROPERTY(meta = (Input))
-	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
+	FRigDynamicsSolverCreationSettings SolverCreationSettings;
 
 	// The particle component keys that were created
 	UPROPERTY(meta = (Output))

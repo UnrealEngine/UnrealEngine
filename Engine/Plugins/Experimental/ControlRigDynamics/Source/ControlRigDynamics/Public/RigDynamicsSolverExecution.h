@@ -42,6 +42,10 @@ struct FRigUnit_SpawnDynamicsSolver : public FRigUnit_DynamicsBaseMutable
 	UPROPERTY(meta = (Input))
 	FRigDynamicsSimulationSpaceSettings SimulationSpaceSettings;
 
+	// Drag settings (ether drag multipliers, external ether velocity, turbulence)
+	UPROPERTY(meta = (Input))
+	FRigDynamicsSimulationDragSettings DragSettings;
+
 	// The solver component key that was created
 	UPROPERTY(meta = (Output))
 	FRigComponentKey DynamicsSolverComponentKey;

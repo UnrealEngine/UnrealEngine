@@ -284,45 +284,41 @@ struct FRigDynamicsSimulationSpaceSettings
 	// the simulation state. A value of zero will disable this detection.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", Units = "Degrees"))
 	float OrientationChangeThresholdForTeleport = 30.0f;
+};
 
-	// How much of the simulation frame's linear velocity to pass onto the bodies (linear ether
-	// drag). This relies on there being drag authored on the bodies. If set to zero, the only drag
-	// will be from the body's local movement (in the simulation space).
+//======================================================================================================================
+// Drag-related settings applied to the whole simulation. The per-particle Drag field on
+// FRigDynamicsParticleProperties is the coupling rate; these settings describe the ether that the
+// drag pulls particles toward.
+USTRUCT(BlueprintType)
+struct FRigDynamicsSimulationDragSettings
+{
+	GENERATED_BODY()
+
+	// How much of the simulation frame's linear velocity contributes to the ether target that
+	// particles are dragged toward. 0 means the sim-space linear motion does not affect drag. 1
+	// means particles are pulled toward world-at-rest as the space moves.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float LinearDragMultiplier = 1.0f;
 
-	// How much of the simulation frame's angular velocity to pass onto the bodies (angular ether
-	// drag). This relies on there being drag authored on the bodies. If set to zero, the only drag
-	// will be from the body's local movement (in the simulation space).
+	// How much of the simulation frame's angular velocity contributes to the ether target. As for
+	// LinearDragMultiplier but for the rotational part (rotation induced velocity at each particle position).
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings, meta = (ClampMin = "0.0", ClampMax = "1.0"))
 	float AngularDragMultiplier = 1.0f;
 
-	// Additional linear drag from movement of the simulation space, applied to every body in
-	// addition to linear drag specified on them in the physics asset. When combined with
-	// ExternalLinearVelocity, this can be used to add a temporary wind-blown effect without having
-	// to tune linear drag on all the bodies in the physics asset. The result is that each body has
-	// a force equal to -ExternalLinearDrag * ExternalLinearVelocity applied to it, in addition to
-	// all other forces. The vector is in the component's space.
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
-	FVector ExternalLinearDrag = FVector::ZeroVector;
-
-	// Additional velocity that is added to the component velocity so the simulation acts as if the
-	// actor is moving at speed, even when stationary. The vector is in world space. This could be
-	// used for wind effects etc. Typical values are similar to the velocity of the object or
-	// effect, and usually around or less than 1000 for characters/wind.
+	// Extra linear ether velocity in world space. Particles with non-zero Drag are pulled along
+	// with it, giving a wind-like effect. Typical values are similar to the velocity of the object
+	// or effect, and usually around or less than 1000 for characters/wind.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
 	FVector ExternalLinearVelocity = FVector::ZeroVector;
 
-	// Additional angular velocity that is added to the component angular velocity. This can be used
-	// to make the simulation act as if the actor is rotating even when it is not. E.g., to apply
-	// physics to a character on a podium as the camera rotates around it, to emulate the podium
-	// itself rotating. Vector is in world space. Units are deg/s.
+	// Extra angular ether velocity in world space, units deg/s. Produces a linear ether velocity
+	// of (AngVel x R) at each particle's sim-space position, on top of ExternalLinearVelocity.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
 	FVector ExternalAngularVelocity = FVector::ZeroVector;
 
-	// This will treat the external velocity like a wind field and add turbulence to it. Units are
-	// the same as velocity, so this is the approximate magnitude of the turbulence. This will be
-	// added after any clamps etc are applied to the external velocity.
+	// Per-axis magnitude of Perlin turbulence added to ExternalLinearVelocity. Units are the same
+	// as velocity, so this is the approximate magnitude of the turbulence along each component axis.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Settings)
 	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
 };
@@ -394,6 +390,7 @@ struct FRigDynamicsVisualizationSettings
 //======================================================================================================================
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsVisualizationSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationSpaceSettings& Data);
+UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSimulationDragSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsSolverSettings& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderCollection& Data);
 UE_API FArchive& operator <<(FArchive& Ar, FRigDynamicsColliderPlane& Data);
