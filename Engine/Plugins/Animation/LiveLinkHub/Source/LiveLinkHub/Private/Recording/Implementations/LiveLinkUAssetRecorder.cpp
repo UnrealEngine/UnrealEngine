@@ -27,6 +27,8 @@
 #include "Recording/Implementations/LiveLinkUAssetRecording.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkRecording.h"
+#include "Session/LiveLinkHubSessionData.h"
+#include "Session/LiveLinkHubSessionManager.h"
 #include "Settings/LiveLinkHubSettings.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UI/Window/LiveLinkHubWindowController.h"
@@ -41,8 +43,29 @@
 #define LOCTEXT_NAMESPACE "LiveLinkHub.AssetRecorder"
 
 
-namespace UAssetRecorderUtils
+namespace UE::AssetRecorderUtils::Private
 {
+	/** Get the current recording mount point (custom or default /Game) */
+	FString GetRecordingMountPoint()
+	{
+		FString RecordingMountPoint = TEXT("/Game");
+		const FLiveLinkHubModule& HubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
+		if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = HubModule.GetSessionManager())
+		{
+			if (TSharedPtr<ILiveLinkHubSession> Session = SessionManager->GetCurrentSession())
+			{
+				if (ULiveLinkHubSessionData* SessionData = Session->GetSessionData())
+				{
+					if (SessionData->bUseCustomRecordingDirectory && !SessionData->CustomRecordingMountPoint.IsEmpty())
+					{
+						RecordingMountPoint = SessionData->CustomRecordingMountPoint;
+					}
+				}
+			}
+		}
+		return RecordingMountPoint;
+	}
+
 	TOptional<FLiveLinkRecordingStaticDataContainer> CreateStaticDataContainerFromFrameData(const FLiveLinkSubjectKey& SubjectKey)
 	{
 		TOptional<FLiveLinkRecordingStaticDataContainer> StaticDataContainer;
@@ -162,6 +185,9 @@ void FLiveLinkUAssetRecorder::SaveFromExistingRecording(ULiveLinkRecording* InRe
 
 bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const FString& InDefaultName, bool bAlwaysOpenSaveAsDialog) const
 {
+	// Determine the recording mount point (custom or default /Game)
+	const FString RecordingMountPoint = UE::AssetRecorderUtils::Private::GetRecordingMountPoint();
+
 	const FDateTime Today = FDateTime::Now();
 
 	TMap<FString, FStringFormatArg> FormatArgs;
@@ -198,8 +224,8 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const F
 	
 	FString ContentDir;
 
-	ensure(FPackageName::TryConvertLongPackageNameToFilename(FString(TEXT("/Game")), ContentDir));
-	const FString DialogStartPath = FPaths::Combine(TEXT("/Game"), DefaultFolder);
+	ensure(FPackageName::TryConvertLongPackageNameToFilename(RecordingMountPoint, ContentDir));
+	const FString DialogStartPath = FPaths::Combine(RecordingMountPoint, DefaultFolder);
 	const FString AbsoluteFolderPath = FPaths::Combine(ContentDir, DefaultFolder);
 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -214,7 +240,7 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const F
 		}
 
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-		AssetRegistryModule.Get().ScanPathsSynchronous({ TEXT("/Game") }, true);
+		AssetRegistryModule.Get().ScanPathsSynchronous({ RecordingMountPoint }, true);
 	}
 	FString UniquePackageName;
 	FString UniqueAssetName;
@@ -254,7 +280,7 @@ bool FLiveLinkUAssetRecorder::GetSavePresetPackageName(FString& OutName, const F
 	}
 	else
 	{
-		NewPackageName = TEXT("/Game") / UniqueAssetName;
+		NewPackageName = RecordingMountPoint / UniqueAssetName;
 	}
 
 	OutName = MoveTemp(NewPackageName);
@@ -399,7 +425,7 @@ void FLiveLinkUAssetRecorder::RecordInitialStaticData()
 
 	for (const FLiveLinkSubjectKey& Subject : Subjects)
 	{
-		TOptional<FLiveLinkRecordingStaticDataContainer> StaticDataContainer = UAssetRecorderUtils::CreateStaticDataContainerFromFrameData(Subject);
+		TOptional<FLiveLinkRecordingStaticDataContainer> StaticDataContainer = UE::AssetRecorderUtils::Private::CreateStaticDataContainerFromFrameData(Subject);
 		if (StaticDataContainer)
 		{
 			CurrentRecording->StaticData.Add(Subject, MoveTemp(*StaticDataContainer));
@@ -431,7 +457,8 @@ void FLiveLinkUAssetRecorder::OnRecordingSaveThreadFinished_GameThread(FLiveLink
 {
 	// Make sure we see the saved file on disk in the asset registry.
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-	AssetRegistryModule.Get().ScanPathsSynchronous({ TEXT("/Game") }, true);
+	const FString RecordingMountPoint = UE::AssetRecorderUtils::Private::GetRecordingMountPoint();
+	AssetRegistryModule.Get().ScanPathsSynchronous({ RecordingMountPoint }, true);
 	
 	TStrongObjectPtr<ULiveLinkUAssetRecording> Recording = InTask->GetRecording().Pin();
 	if (ensure(Recording.IsValid()))
