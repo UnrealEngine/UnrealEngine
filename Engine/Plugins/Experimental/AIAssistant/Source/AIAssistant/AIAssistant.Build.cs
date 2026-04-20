@@ -17,6 +17,7 @@ public class AIAssistant : ModuleRules
 		
 		PublicIncludePaths.AddRange(
 			new string[] {
+				ModuleDirectory + "/Public",
 			}
 			);
 				
