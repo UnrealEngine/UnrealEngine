@@ -162,6 +162,12 @@ public:
 	// (e.g., when using a fast cook a game might want to allow explicitly loaded game feature plugins)
 	UE_API virtual void ExplicitLoadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate, const bool bActivateGameFeatures);
 
+	// Called by code that explicitly wants to install a specific plugin
+	UE_API virtual void ExplicitInstallGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginInstallComplete& CompleteDelegate);
+
+	// Called by code that explicitly wants to install a specific plugin
+	UE_API virtual void ExplicitInstallGameFeaturePlugins(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsInstalled& CompleteDelegate);
+
 	// Called to determine if async loading is allowed
 	UE_API virtual bool AllowAsyncLoad(FStringView PluginURL) const;
 

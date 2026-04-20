@@ -215,6 +215,7 @@ using FGameFeaturePluginLoadComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginDeactivateComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginUnloadComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginReleaseComplete = FGameFeaturePluginChangeStateComplete;
+using FGameFeaturePluginInstallComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginUninstallComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginTerminateComplete = FGameFeaturePluginChangeStateComplete;
 using FGameFeaturePluginUpdateProtocolComplete = FGameFeaturePluginChangeStateComplete;
@@ -223,6 +224,7 @@ using FMultipleGameFeaturePluginChangeStateComplete = TDelegate<void(const TMap<
 
 using FBuiltInGameFeaturePluginsLoaded = FMultipleGameFeaturePluginChangeStateComplete;
 using FMultipleGameFeaturePluginsLoaded = FMultipleGameFeaturePluginChangeStateComplete;
+using FMultipleGameFeaturePluginsInstalled = FMultipleGameFeaturePluginChangeStateComplete;
 using FMultipleGameFeaturePluginsDeactivate = FMultipleGameFeaturePluginChangeStateComplete;
 using FMultipleGameFeaturePluginsUnload = FMultipleGameFeaturePluginChangeStateComplete;
 using FMultipleGameFeaturePluginsReleased = FMultipleGameFeaturePluginChangeStateComplete;
@@ -657,6 +659,10 @@ public:
 	UE_API void ReleaseGameFeaturePlugin(const FString& PluginURL);
 	UE_API void ReleaseGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginReleaseComplete& CompleteDelegate);
 	UE_API void ReleaseGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsReleased& CompleteDelegate);
+
+	/** Installs the specified plugin if it isn't already */
+	UE_API void InstallGameFeaturePlugin(const FString& PluginURL, const FGameFeatureProtocolOptions& ProtocolOptions, const FGameFeaturePluginInstallComplete& CompleteDelegate);
+	UE_API void InstallGameFeaturePlugin(TConstArrayView<FString> PluginURLs, const FGameFeatureProtocolOptions& ProtocolOptions, const FMultipleGameFeaturePluginsInstalled& CompleteDelegate);
 
 	/** Uninstalls any game data stored for this GameFeaturePlugin and terminates the GameFeaturePlugin.
 		If the given PluginURL is not found this will create a GameFeaturePlugin first and attempt to run it through the uninstall flow.

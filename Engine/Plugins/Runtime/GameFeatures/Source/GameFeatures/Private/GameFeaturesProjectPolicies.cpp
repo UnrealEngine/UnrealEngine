@@ -171,6 +171,16 @@ void UGameFeaturesProjectPolicies::ExplicitLoadGameFeaturePlugin(const FString& 
 	}
 }
 
+void UGameFeaturesProjectPolicies::ExplicitInstallGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginInstallComplete& CompleteDelegate)
+{
+	UGameFeaturesSubsystem::Get().InstallGameFeaturePlugin(PluginURL, FGameFeatureProtocolOptions(), CompleteDelegate);
+}
+
+void UGameFeaturesProjectPolicies::ExplicitInstallGameFeaturePlugins(TConstArrayView<FString> PluginURLs, const FMultipleGameFeaturePluginsInstalled& CompleteDelegate)
+{
+	UGameFeaturesSubsystem::Get().InstallGameFeaturePlugin(PluginURLs, FGameFeatureProtocolOptions(), CompleteDelegate);
+}
+
 bool UGameFeaturesProjectPolicies::AllowAsyncLoad(FStringView /*PluginURL*/) const
 {
 	return !IsRunningCommandlet() || UE::GameFeatures::CVarForceAsyncLoad.GetValueOnGameThread();
