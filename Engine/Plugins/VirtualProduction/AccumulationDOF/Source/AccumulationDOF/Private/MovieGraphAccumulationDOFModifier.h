@@ -31,6 +31,9 @@ struct FMovieGraphAccumulationDOFModifier_ComponentState
 
 	/** The original splat size set on the Accumulation DOF component. */
 	float DOFSplatSize = 0.f;
+
+	/** True if ApplyModifier created this component; UndoModifier will destroy it. */
+	bool bComponentWasAdded = false;
 };
 
 /**

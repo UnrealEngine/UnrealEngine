@@ -23,20 +23,38 @@ void UMovieGraphAccumulationDOFModifier::ApplyModifier(const UWorld* World)
 
 	for (TActorIterator<ACameraActor> It(World); It; ++It)
 	{
-		const ACameraActor* CameraActor = *It;
+		ACameraActor* CameraActor = *It;
 		if (!CameraActor)
 		{
 			continue;
 		}
 
 		UAccumulationDOFComponent* AccumulationDOFComponent = CameraActor->FindComponentByClass<UAccumulationDOFComponent>();
+		bool bComponentWasAdded = false;
+
 		if (!AccumulationDOFComponent)
 		{
-			continue;
+			// Only spawn a component when the modifier is explicitly enabling DOF. Any other case
+			// (no enable override, CameraActorDefault, or CustomValue=false) has nothing to apply.
+			const bool bWantsEnable =
+				bOverride_EnableDOFComponents
+				&& EnableDOFComponents.Type == EMovieGraphAccumulationDOFEnableType::CustomValue
+				&& EnableDOFComponents.Value;
+
+			if (!bWantsEnable)
+			{
+				continue;
+			}
+
+			AccumulationDOFComponent = NewObject<UAccumulationDOFComponent>(CameraActor, NAME_None, RF_Transient);
+			AccumulationDOFComponent->RegisterComponent();
+			bComponentWasAdded = true;
 		}
 
-		// Found an Accumulation DOF component. First, cache its current state.
-		OriginalComponentState.Add(FMovieGraphAccumulationDOFModifier_ComponentState(AccumulationDOFComponent));
+		// First, cache its current state so UndoModifier can revert.
+		FMovieGraphAccumulationDOFModifier_ComponentState CachedState(AccumulationDOFComponent);
+		CachedState.bComponentWasAdded = bComponentWasAdded;
+		OriginalComponentState.Add(CachedState);
 
 		// Second, apply new state.
 		{
@@ -69,6 +87,12 @@ void UMovieGraphAccumulationDOFModifier::UndoModifier()
 	{
 		if (UAccumulationDOFComponent* CachedDOFComponent = ComponentState.DOFComponent.Get())
 		{
+			if (ComponentState.bComponentWasAdded)
+			{
+				CachedDOFComponent->DestroyComponent();
+				continue;
+			}
+
 			if (bOverride_EnableDOFComponents)
 			{
 				CachedDOFComponent->SetActive(ComponentState.bEnableAccumulationDepthOfField);
