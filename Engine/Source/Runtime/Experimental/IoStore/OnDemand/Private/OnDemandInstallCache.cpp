@@ -84,6 +84,17 @@ namespace CVars
 		TEXT("Whether to enable defrag when purging")
 	);
 
+#if DO_ENSURE
+	static bool GIoStoreOnDemandVerifyReferencedChunksOnPurge = true;
+#else
+	static bool GIoStoreOnDemandVerifyReferencedChunksOnPurge = false;
+#endif
+	static FAutoConsoleVariableRef CVar_IoStoreOnDemandVerifyReferencedChunksOnPurge(
+		TEXT("iostore.VerifyReferencedChunksOnPurge"),
+		GIoStoreOnDemandVerifyReferencedChunksOnPurge,
+		TEXT("Verify all referenced chunks are in the cache when purging")
+	);
+
 	static TAutoConsoleVariable<FString> CVar_IoStoreOnDemandEagerDefragBlockCount(
 		TEXT("iostore.EagerDefragBlockCount"),
 		FString(),
@@ -4357,7 +4368,7 @@ FResult FOnDemandInstallCache::InitialVerify()
 }
 
 void FOnDemandInstallCache::AddReferencesToBlocks(
-	const FCacheState& CacheState,
+	const FCacheState& InCacheState,
 	const TArray<FSharedOnDemandContainer>& Containers, 
 	const TArray<TBitArray<>>& ChunkEntryIndices, 
 	FCasBlockInfoMap& BlockInfoMap, 
@@ -4365,7 +4376,6 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 {
 	OutTotalReferencedBytes = 0;
 
-	// TODO: this could use the CAS address to be smaller
 	TSet<FCasAddr> VisitedReferencedChunks;
 	{
 		int32 ReserveSize = 0;
@@ -4399,37 +4409,68 @@ void FOnDemandInstallCache::AddReferencesToBlocks(
 			}
 
 			const uint64 ChunkDiskSize = Entry.GetDiskSize();
+			
+			// TODO: this should only be counted if for InCacheState.Cas.GetType() == GetType(Container->ChunkIds[EntryIndex].GetChunkType())
+			// but GetCasType() is part of FOnDemandContentInstaller. Will need to refactor that first.
 			OutTotalReferencedBytes += ChunkDiskSize;
 
-			if (FCasLocation Loc = CacheState.Cas.FindChunk(Entry.Hash); Loc.IsValid())
+			auto VisitChunk = 
+				[&InCacheState, &BlockInfoMap, &Container, EntryIndex, ChunkDiskSize]
+				(const FCacheState& CacheState, const FOnDemandChunkHash& Hash, bool bSearchPending) -> bool
 			{
-				FCasBlockInfo* BlockInfo = BlockInfoMap.Find(Loc.BlockId);
-				if (!BlockInfo)
+				bool bFound = false;
+				if (FCasLocation Loc = CacheState.Cas.FindChunk(Hash); Loc.IsValid())
 				{
-					UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find CAS block info for referenced chunk, CAS=%ls, ChunkId='%ls', Container='%ls'",
-						LexToString(CacheState.Cas.GetType()), *LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
+					bFound = true;
+					if (&CacheState == &InCacheState)
+					{
+						FCasBlockInfo* BlockInfo = BlockInfoMap.Find(Loc.BlockId);
+						if (!BlockInfo)
+						{
+							UE_LOGF(LogIoStoreOnDemand, Error, "Failed to find CAS block info for referenced chunk, CAS=%ls, ChunkId='%ls', Container='%ls'",
+								LexToString(CacheState.Cas.GetType()), *LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
+						}
+						else
+						{
+							BlockInfo->RefSize += ChunkDiskSize;
+						}
+					}
 				}
-				else
+				else if(bSearchPending)
 				{
-					BlockInfo->RefSize += ChunkDiskSize;
+					// Check pending list
+					TSharedLock SharedLock(CacheState.PendingChunks.SharedMutex);
+					bFound = CacheState.PendingChunks.ContainsChunk(Hash);
 				}
+
+				return bFound;
+			};
+
+			if (CVars::GIoStoreOnDemandVerifyReferencedChunksOnPurge)
+			{
+				bool bFound = false;
+				constexpr bool bSearchPendingTrue = true;
+				for (const FCacheState& CacheState : CacheStates)
+				{
+					bFound = VisitChunk(CacheState, Entry.Hash, bSearchPendingTrue);
+
+					if (bFound)
+					{
+						break;
+					}
+
+				}
+
+				UE_CLOGF(!bFound, LogIoStoreOnDemand, Error, "Failed to find CAS location or pending chunk for chunk reference, CAS=%ls, ChunkId='%ls', Container='%ls'",
+					LexToString(InCacheState.Cas.GetType()), *LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
+
+				ensure(bFound);
 			}
-			// TODO: restore this check, search the other CAS for the chunk
-			// This check is no longer valid with multiple CAS because referenced chunk is likely just in a different CAS
-			//else
-			//{
-			//	// Check pending list
-			//	bool bChunkIsPending = false;
-			//	{
-			//		TSharedLock SharedLock(CacheState.PendingChunks.SharedMutex);
-			//		bChunkIsPending = CacheState.PendingChunks.ContainsChunk(Entry.Hash);
-			//	}
-
-			//	UE_CLOGF(!bChunkIsPending, LogIoStoreOnDemand, Error, "Failed to find CAS location or pending chunk for chunk reference, CAS=%ls, ChunkId='%ls', Container='%ls'",
-			//		LexToString(CacheState.Cas.GetType()), *LexToString(Container->ChunkIds[EntryIndex]), *Container->Name());
-
-			//	ensure(bChunkIsPending);
-			//}
+			else
+			{
+				constexpr bool bSearchPendingFalse = false;
+				VisitChunk(InCacheState, Entry.Hash, bSearchPendingFalse);
+			}
 
 			EntryIndex++;
 		}
@@ -4937,7 +4978,7 @@ FResult FOnDemandInstallCache::Defrag(
 	}
 
 	UE_LOG(LogIoStoreOnDemand, Display, TEXT("Defrag removed %" UINT64_FMT " fragmented bytes of %" UINT64_FMT " total bytes in %i blocks from CAS %s."),
-		BlocksToDefragTotalSize, BlocksToDefragTotalSize, BlocksToDefrag.Num(), LexToString(CacheState.Cas.GetType()));
+		BlocksToDefragFragmentedSize, BlocksToDefragTotalSize, BlocksToDefrag.Num(), LexToString(CacheState.Cas.GetType()));
 
 	if (OutTotalFreedBytes)
 	{
