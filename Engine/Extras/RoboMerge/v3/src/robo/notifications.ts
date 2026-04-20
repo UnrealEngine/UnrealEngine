@@ -489,8 +489,12 @@ export class SlackMessages {
 	}
 }
 
+export function makeSwarmLink(cl: number, alias?: string) {
+	return `<https://p4-swarm.companyname.net/changes/${cl}|${alias ? alias : cl}>`
+}
+
 export function makeClLink(cl: number, alias?: string) {
-	const swarmLink = `<https://p4-swarm.companyname.net/changes/${cl}|${alias ? alias : cl}>`
+	const swarmLink = makeSwarmLink(cl, alias)
 	const trackUrl = RoboArgs.externalUrl ? `${RoboArgs.externalUrl}/trackchange/${cl}` : null
 	return trackUrl ? `${swarmLink} (<${trackUrl}|Track changes>)` : swarmLink
 }
@@ -1009,7 +1013,7 @@ export class BotNotifications implements BotEventHandler {
 			let newClDesc: string | undefined, messageStyle: SlackMessageStyles
 			if (info.resolution === Resolution.RESOLVED) {
 				if (info.resolvingCl) {
-					newClDesc = `${makeClLink(info.cl)} -> ${makeClLink(info.resolvingCl)}`
+					newClDesc = `${makeSwarmLink(info.cl)} -> ${makeClLink(info.resolvingCl)}`
 				}
 				messageStyle = SlackMessageStyles.GOOD
 			}
