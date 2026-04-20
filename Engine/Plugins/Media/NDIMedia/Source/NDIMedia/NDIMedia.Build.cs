@@ -30,6 +30,7 @@ public class NDIMedia : ModuleRules
 				"Slate",
 				"SlateCore",
 				"TimeManagement",
+				"XmlParser",
 			});
 
 		if (Target.bBuildEditor == true)
