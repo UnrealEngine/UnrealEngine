@@ -281,9 +281,9 @@ float ComputeDiffuseTransmission(
 		if (bUseHairVoxel && VisibilityPayload.IsMiss())
 		{
 			const float HairHitT = TraverseHair(PixelCoord, RandSequence, SSSRay.Origin, SSSRay.Direction, /*SSSRay.TMin*/-1, VirtualVoxel.Raytracing_ShadowOcclusionThreshold);
-			if (HairHitT > SSSRay.TMin)
+			if (HairHitT >= -1)
 			{
-				VisibilityPayload.HitT = HairHitT;
+				VisibilityPayload.HitT = min(HairHitT, SSSRay.TMin);
 			}
 		}
 		#endif
