@@ -1723,8 +1723,15 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 	}
 	else if (CurveEditor->GetSettings()->AllowMousePan(MouseEvent))
 	{
+		// Zoom Timeline
+		if (MouseEvent.IsAltDown())
+		{
+			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
+			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_Zoom>(CurveEditor.Get(), SharedThis(this));
+			return FReply::Handled();
+		}
 		// Pan Timeline if we have flexible output bounds
-		if (!bFixedOutputBounds)
+		else if (!bFixedOutputBounds)
 		{
 			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
 			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_PanView>(CurveEditor.Get(), SharedThis(this));
@@ -1756,16 +1763,6 @@ FReply SInteractiveCurveEditorView::OnMouseButtonDown(const FGeometry& MyGeometr
 					// ... and finally, ~FScopedSelectionChange appends its command to the currently open transaction.
 				}
 			}
-		}
-	}
-	else if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
-	{
-		// Zoom Timeline
-		if (MouseEvent.IsAltDown())
-		{
-			DragOperation = FCurveEditorDelayedDrag(MousePixel, MouseEvent.GetEffectingButton());
-			DragOperation->DragImpl = MakeUnique<FCurveEditorDragOperation_Zoom>(CurveEditor.Get(), SharedThis(this));
-			return FReply::Handled();
 		}
 	}
 

@@ -408,6 +408,19 @@ FReply SCurveEditorViewContainer::OnMouseButtonUp(const FGeometry& MyGeometry, c
 	return Reply.ReleaseMouseCapture();
 }
 
+FReply SCurveEditorViewContainer::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (TimeSliderController)
+	{
+		const FReply Reply = TimeSliderController->OnTimeSliderMouseWheel(*this, MyGeometry, MouseEvent);
+		if (Reply.IsEventHandled())
+		{
+			return Reply;
+		}
+	}
+	return FReply::Unhandled();
+}
+
 void SCurveEditorViewContainer::OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
 {
 #if WITH_EDITOR

@@ -38,12 +38,12 @@ bool UCurveEditorSettings::AllowMousePan(const FPointerEvent& MouseEvent) const
 	}
 	else if (PanningMouseButton == ECurveEditorPanningMouseButton::Right)
 	{
-		return MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton) && !MouseEvent.IsAltDown();
+		return MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton);
 	}
 	else if (PanningMouseButton == ECurveEditorPanningMouseButton::RightOrAltMiddle)
 	{
 		if ((MouseEvent.IsMouseButtonDown(EKeys::MiddleMouseButton) && MouseEvent.IsAltDown()) ||
-			(MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton) && !MouseEvent.IsAltDown()))
+			(MouseEvent.IsMouseButtonDown(EKeys::RightMouseButton)))
 		{
 			return true;
 		}
