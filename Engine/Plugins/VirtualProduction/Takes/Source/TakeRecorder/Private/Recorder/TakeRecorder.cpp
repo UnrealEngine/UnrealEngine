@@ -66,6 +66,7 @@
 #include "Widgets/Layout/SBox.h"
 
 #include "Misc/GuardCVar.h"
+#include "Misc/ConfigCacheIni.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorder)
 
@@ -565,6 +566,16 @@ bool UTakeRecorder::Initialize ( ULevelSequence* LevelSequenceBase, UTakeRecorde
 	}
 
 	ensure(SetActiveRecorder(this));
+
+	// Suppress config file I/O during recording to prevent hitches from deferred
+	// layout saves (FTabManager::SavePersistentLayout) and other config writes.
+	// In-memory config updates still work normally; dirty configs are flushed
+	// to disk once when recording stops.
+	GConfig->DisableFileOperations();
+	OnStopCleanup.Add([] {
+		GConfig->EnableFileOperations();
+		GConfig->Flush(false);
+		});
 
 #if WITH_EDITOR
 	TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
