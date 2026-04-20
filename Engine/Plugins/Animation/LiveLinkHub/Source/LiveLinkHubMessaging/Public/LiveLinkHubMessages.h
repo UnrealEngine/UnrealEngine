@@ -10,8 +10,8 @@
 #include "LiveLinkTypes.h"
 #include "Misc/App.h"
 #include "Misc/FrameRate.h"
-
 #include "LiveLinkCustomTimeStep.h"
+#include "TimecodeCustomTimeStep.h"
 
 #include "LiveLinkHubMessages.generated.h"
 
@@ -56,33 +56,70 @@ class ULiveLinkHubCustomTimeStep : public ULiveLinkCustomTimeStep
 	GENERATED_BODY()
 };
 
+UCLASS(Hidden)
+class ULiveLinkHubTimecodeCustomTimeStep : public UTimecodeCustomTimeStep
+{
+	GENERATED_BODY()
+};
+
+/** Kind of custom time step the hub is asking the editor client to apply. */
+UENUM()
+enum class ELiveLinkHubCustomTimeStepKind : uint8
+{
+	/** No hub-owned custom time step should be active. */
+	Reset,
+	/** Client should construct a ULiveLinkHubCustomTimeStep from the LiveLink fields. */
+	LiveLink,
+	/** Client should construct a ULiveLinkHubTimecodeCustomTimeStep from the Timecode fields. */
+	Timecode
+};
+
 USTRUCT()
 struct FLiveLinkHubCustomTimeStepSettings
 {
 	GENERATED_BODY()
 
-	/** If this is true, the engine custom time step will be reset. */
+	/** If this is true, the engine custom time step will be reset. Kept in sync with Kind == Reset. */
 	UPROPERTY()
 	bool bResetCustomTimeStep = false;
 
-	/** Corresponds to the lock step mode in ULiveLinkCustomTimeStep. */
-	UPROPERTY(config, EditAnywhere, Category = "Frame Lock")
+	/** Which concrete custom time step class the receiver should construct. */
+	UPROPERTY()
+	ELiveLinkHubCustomTimeStepKind Kind = ELiveLinkHubCustomTimeStepKind::Reset;
+
+	/** Corresponds to the lock step mode in ULiveLinkCustomTimeStep. Used when Kind == LiveLink. */
+	UPROPERTY()
 	bool bLockStepMode = true;
 
-	/** Corresponds to the frame rate divider in ULiveLinkCustomTimeStep */
-	UPROPERTY(config, EditAnywhere, Category = "Frame Lock", meta = (ClampMin = 1, ClampMax = 256, UIMin = 1, UIMax = 256))
+	/** Corresponds to the frame rate divider in ULiveLinkCustomTimeStep. Used when Kind == LiveLink. */
+	UPROPERTY()
 	uint32 FrameRateDivider = 1;
 
-	/** If we are locking the editor frame rate to the subject then this property holds that subject name. */
-	UPROPERTY(config, EditAnywhere, Category = "Frame Lock")
+	/** If we are locking the editor frame rate to the subject then this property holds that subject name. Used when Kind == LiveLink. */
+	UPROPERTY()
 	FLiveLinkSubjectName SubjectName;
 
-	/** Desired frame rate to lock the editor. This corresponds to the LiveLinkDataRate in ULiveLinkCustomTimeStep */
-	UPROPERTY(config, EditAnywhere, Category = "Frame Lock")
+	/** Desired frame rate to lock the editor. This corresponds to the LiveLinkDataRate in ULiveLinkCustomTimeStep. Used when Kind == LiveLink. */
+	UPROPERTY()
 	FFrameRate CustomTimeStepRate = FFrameRate(60, 1);
+
+	/** Corresponds to bErrorIfFrameAreNotConsecutive in UTimecodeCustomTimeStep. Used when Kind == Timecode. */
+	UPROPERTY()
+	bool bErrorIfFrameAreNotConsecutive = false;
+
+	/** Corresponds to bErrorIfTimecodeProviderChanged in UTimecodeCustomTimeStep. Used when Kind == Timecode. */
+	UPROPERTY()
+	bool bErrorIfTimecodeProviderChanged = false;
+
+	/** Corresponds to MaxDeltaTime in UTimecodeCustomTimeStep. Used when Kind == Timecode. */
+	UPROPERTY()
+	float MaxDeltaTime = 0.5f;
 
 	/** Assign the frame lock settings to the engine. */
 	UE_API void AssignCustomTimeStepToEngine() const;
+
+	/** Create settings from a UEngineCustomTimeStep object. Returns reset settings if the object is null or not a supported type. */
+	static UE_API FLiveLinkHubCustomTimeStepSettings FromCustomTimeStep(const UEngineCustomTimeStep* InCustomTimeStep);
 };
 
 UENUM()
@@ -105,33 +142,33 @@ struct FLiveLinkHubTimecodeSettings
 	GENERATED_BODY()
 
 	/** Source time code value.  If it is not defined then we use the default time code provider in the engine. */
-	UPROPERTY(config, EditAnywhere, Category = "Timecode")
+	UPROPERTY()
 	ELiveLinkHubTimecodeSource Source = ELiveLinkHubTimecodeSource::NotDefined;
 
 	/** Name of the subject to map timecode if Source == ELiveLinkHubTimecodeSource::UseSubjectName */
-	UPROPERTY(config, EditAnywhere, Category = "Timecode")
+	UPROPERTY()
 	FLiveLinkSubjectName SubjectName;
 
 	/** Desired frame rate to set if Source == ELiveLinkHubTimecodeSource::SystemTimeEditor. */
-	UPROPERTY(config, EditAnywhere, Category = "Timecode", meta = (EditCondition = "Source==ELiveLinkHubTimecodeSource::SystemTimeEditor"))
+	UPROPERTY()
 	FFrameRate DesiredFrameRate = FFrameRate(60, 1);
 
 	/**
 	 * Number of frames to subtract from the qualified frame time when GetDelayedQualifiedFrameTime or GetDelayedTimecode is called.
 	 * @see GetDelayedQualifiedFrameTime, GetDelayedTimecode
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Timecode", meta = (ClampMin = "0", UIMin = "0", UIMax = "1200"))
+	UPROPERTY()
 	float FrameDelay = 0.f;
 
 	/** The number of frame to keep in memory. The provider will not be synchronized until the buffer is full at least once. */
-	UPROPERTY(config, EditAnywhere, Category = "Timecode", meta = (ClampMin = "2", UIMin = "2", ClampMax = "10", UIMax = "10"))
+	UPROPERTY()
 	int32 BufferSize = 2;
 
-	/** 
-	 * How timecode should be evaluated. 
+	/**
+	 * How timecode should be evaluated.
 	 * @Note: This will be overridden while a Live Link Hub recording is playing.
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Timecode")
+	UPROPERTY()
 	ELiveLinkTimecodeProviderEvaluationType EvaluationType = ELiveLinkTimecodeProviderEvaluationType::Latest;
 
 	/** If set, this will override the timecode evaluation type. */
@@ -140,6 +177,9 @@ struct FLiveLinkHubTimecodeSettings
 
 	/** Assign the settings to a new timecode provider and override the current engine settings. */
 	UE_API void AssignTimecodeSettingsAsProviderToEngine() const;
+
+	/** Create settings from a UTimecodeProvider object. Returns NotDefined settings if the object is null or not a supported type. */
+	static UE_API FLiveLinkHubTimecodeSettings FromTimecodeProvider(const UTimecodeProvider* InTimecodeProvider);
 };
 
 /** Status of a UE client connected to a live link hub. */

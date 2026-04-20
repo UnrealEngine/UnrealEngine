@@ -36,7 +36,12 @@
 		{
 			"Name": "TimedDataMonitor",
 			"Enabled": true
+		},
+		{
+			"Name": "MediaFrameworkUtilities",
+			"Enabled": true
 		}
+		
 	],
 	"Modules": [
 		{

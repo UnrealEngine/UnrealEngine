@@ -12,6 +12,7 @@
 #include "Misc/FrameRate.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "LiveLinkHubSettings.generated.h"
 
