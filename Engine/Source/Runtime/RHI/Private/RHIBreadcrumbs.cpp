@@ -55,7 +55,7 @@ FRHIBreadcrumbNode::FRHIBreadcrumbNode(FRHIBreadcrumbData const& Data)
 RHI_API FRHIBreadcrumbNode* const FRHIBreadcrumbNode::Sentinel = []()
 {
 	using namespace UE::RHI::Breadcrumbs::Private;
-	static TRHIBreadcrumbDesc<0> StaticData(FRHIBreadcrumbData(TEXT("Sentinel"), __FILE__, __LINE__, RHI_GPU_STAT_ARGS_NONE), nullptr);
+	static TRHIBreadcrumbDesc<0> StaticData(FRHIBreadcrumbData(TEXT("Sentinel"), __FILE__, __LINE__), nullptr);
 	static TRHIBreadcrumb<TRHIBreadcrumbDesc<0>> SentinelNode(StaticData);
 	return &SentinelNode;
 }();

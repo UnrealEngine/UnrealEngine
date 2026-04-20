@@ -46,7 +46,18 @@ void FComputeGraphInstance::DestroyDataProviders()
 	DataProviders.Reset();
 }
 
-bool FComputeGraphInstance::EnqueueWork(UComputeGraph* InComputeGraph, FSceneInterface const* InScene, FName InExecutionGroupName, FName InOwnerName, FSimpleDelegate InFallbackDelegate, UObject* InOwnerPointer, uint8 InGraphSortPriorityOffset)
+bool FComputeGraphInstance::EnqueueWork(
+	UComputeGraph* InComputeGraph,
+	FSceneInterface const* InScene,
+	FName InExecutionGroupName,
+	FName InOwnerName,
+	FSimpleDelegate InFallbackDelegate,
+	UObject* InOwnerPointer,
+	uint8 InGraphSortPriorityOffset
+#if HAS_GPU_STATS
+	, TArray<TPromise<FComputeFrameworkKernelTiming>> InKernelTimingPromises
+#endif
+	)
 {
 	if (InComputeGraph == nullptr || InScene == nullptr)
 	{
@@ -91,11 +102,32 @@ bool FComputeGraphInstance::EnqueueWork(UComputeGraph* InComputeGraph, FSceneInt
 		DataProviderRenderProxies.Add(ProviderProxy);
 	}
 
+#if HAS_GPU_STATS
+	// GPU profiler callbacks only fire at real frame boundaries; in automation tests none exist. Fulfill promises immediately on the game thread
+	// so callers don't wait, and pass an empty array to the render command so no FComputeFrameworkGPUStat objects are created.
+	if (GIsAutomationTesting)
+	{
+		for (TPromise<FComputeFrameworkKernelTiming>& Promise : InKernelTimingPromises)
+		{
+			Promise.SetValue(FComputeFrameworkKernelTiming{});
+		}
+		InKernelTimingPromises.Reset();
+	}
+#endif
+
 	ENQUEUE_RENDER_COMMAND(ComputeFrameworkEnqueueExecutionCommand)(
-		[ComputeGraphWorker, InExecutionGroupName, InOwnerName, SortPriority = InGraphSortPriorityOffset + GraphSortPriority, GraphRenderProxy, MovedDataProviderRenderProxies = MoveTemp(DataProviderRenderProxies), InFallbackDelegate, InOwnerPointer, bEnableRenderCaptures=this->bEnableRenderCaptures](FRHICommandListImmediate& RHICmdList)
+		[ComputeGraphWorker, InExecutionGroupName, InOwnerName, SortPriority = InGraphSortPriorityOffset + GraphSortPriority, GraphRenderProxy, MovedDataProviderRenderProxies = MoveTemp(DataProviderRenderProxies), InFallbackDelegate, InOwnerPointer, bEnableRenderCaptures=this->bEnableRenderCaptures
+#if HAS_GPU_STATS
+		, MovedKernelTimingPromises = MoveTemp(InKernelTimingPromises)
+#endif
+		](FRHICommandListImmediate& RHICmdList) mutable
 		{
 			// Compute graph scheduler will take ownership of the provider proxies.
-			ComputeGraphWorker->Enqueue(InExecutionGroupName, InOwnerName, SortPriority, GraphRenderProxy, MovedDataProviderRenderProxies, InFallbackDelegate, bEnableRenderCaptures, InOwnerPointer);
+			ComputeGraphWorker->Enqueue(InExecutionGroupName, InOwnerName, SortPriority, GraphRenderProxy, MovedDataProviderRenderProxies, InFallbackDelegate, bEnableRenderCaptures
+#if HAS_GPU_STATS
+				, MoveTemp(MovedKernelTimingPromises)
+#endif
+				, InOwnerPointer);
 		});
 
 	return true;

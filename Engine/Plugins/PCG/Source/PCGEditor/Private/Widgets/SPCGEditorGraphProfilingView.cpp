@@ -39,6 +39,7 @@ namespace PCGEditorGraphProfilingView
 	const FName NAME_TotalWallTime = FName(TEXT("Total_WallTime"));
 	const FName NAME_CPUMemoryInMB = FName(TEXT("CPU data size (MB)"));
 	const FName NAME_GPUMemoryInMB = FName(TEXT("GPU data size (MB)"));
+	const FName NAME_GPUTimeMs = FName(TEXT("GPUTime"));
 	const FName NAME_NumberOfTasks = FName(TEXT("NumberOfTasks"));
 
 	/** Labels of the columns */
@@ -55,6 +56,7 @@ namespace PCGEditorGraphProfilingView
 	const FText TEXT_TotalWallTimeLabel = LOCTEXT("TotalWallTimeLabel", "Total WallTime");
 	const FText TEXT_CPUMemoryInMBLabel = LOCTEXT("CPUMemoryInMBLabel", "CPU data (MB)");
 	const FText TEXT_GPUMemoryInMBLabel = LOCTEXT("GPUMemoryInMBLabel", "GPU data (MB)");
+	const FText TEXT_GPUTimeMsLabel = LOCTEXT("GPUTimeMsLabel", "GPU Time (ms)");
 	const FText TEXT_NumberOfTasks = LOCTEXT("NumberOfTasksLabel", "Num Subtasks");
 
 	/** Tooltips */
@@ -70,6 +72,7 @@ namespace PCGEditorGraphProfilingView
 	const FText TEXT_TotalWallTimeTooltip = LOCTEXT("TotalWallTimeTooltip", "Total real time elapsed between the first call until completion, including any wait/sleep time, in ms.");
 	const FText TEXT_CPUMemoryInMBTooltip = LOCTEXT("CPUMemoryInMBTooltip", "Size in MB of newly created CPU system memory data.");
 	const FText TEXT_GPUMemoryInMBTooltip = LOCTEXT("GPUMemoryInMBTooltip", "Size in MB of output data allocated in GPU memory while executing kernels emitted by the node. This memory is freed once any downstream consumers have executed.");
+	const FText TEXT_GPUTimeMsTooltip = LOCTEXT("GPUTimeMsTooltip", "GPU kernel execution time in ms, measured via GPU hardware counters. Only available for GPU nodes in editor builds with GPU stats enabled.");
 	const FText TEXT_NumberOfTasksTooltip = LOCTEXT("NumberOfTasksTooltip", "Number of subtasks executed for this subgraph. It's an approximation to give an order of magnitude. Only show a value for subgraph nodes.");
 }
 
@@ -218,6 +221,10 @@ FText FPCGProfilingListViewItem::GetTextForColumn(FName ColumnId, bool bNoGroupi
 	{
 		return CallTime.OutputGPUMemorySize.IsSet() ? FormatMemoryMB(CallTime.OutputGPUMemorySize.GetValue()) : PCGEditorGraphProfilingView::NoDataAvailableText;
 	}
+	else if (ColumnId == PCGEditorGraphProfilingView::NAME_GPUTimeMs)
+	{
+		return CallTime.GPUTime.IsSet() ? FText::AsNumber(CallTime.GPUTime.GetValue() * 1000.0, NumberFormattingOptions) : PCGEditorGraphProfilingView::NoDataAvailableText;
+	}
 	else if (!bHasCPUTimingData)
 	{
 		return PCGEditorGraphProfilingView::NoDataAvailableText;
@@ -282,7 +289,7 @@ TSharedRef<SWidget> SPCGProfilingListViewItemRow::GenerateWidgetForColumn(const 
 	{
 		ColumnData = InternalItem->GetTextForColumn(ColumnId, /*bNoGrouping=*/false);
 
-		if (!InternalItem->bHasCPUTimingData && !InternalItem->CallTime.OutputCPUMemorySize.IsSet() && !InternalItem->CallTime.OutputGPUMemorySize.IsSet())
+		if (!InternalItem->bHasCPUTimingData && !InternalItem->CallTime.OutputCPUMemorySize.IsSet() && !InternalItem->CallTime.OutputGPUMemorySize.IsSet() && !InternalItem->CallTime.GPUTime.IsSet())
 		{
 			ColumnDataColor = FColor(75, 75, 75);
 		}
@@ -618,6 +625,15 @@ TSharedRef<SHeaderRow> SPCGEditorGraphProfilingView::CreateHeaderRowWidget()
 		.OnSort(this, &SPCGEditorGraphProfilingView::OnSortColumnHeader)
 		.InitialSortMode(EColumnSortMode::Descending)
 		.DefaultTooltip(PCGEditorGraphProfilingView::TEXT_GPUMemoryInMBTooltip)
+		+ SHeaderRow::Column(PCGEditorGraphProfilingView::NAME_GPUTimeMs)
+		.ManualWidth(100.0f)
+		.DefaultLabel(PCGEditorGraphProfilingView::TEXT_GPUTimeMsLabel)
+		.HAlignHeader(HAlign_Center)
+		.HAlignCell(HAlign_Right)
+		.SortMode(this, &SPCGEditorGraphProfilingView::GetColumnSortMode, PCGEditorGraphProfilingView::NAME_GPUTimeMs)
+		.OnSort(this, &SPCGEditorGraphProfilingView::OnSortColumnHeader)
+		.InitialSortMode(EColumnSortMode::Descending)
+		.DefaultTooltip(PCGEditorGraphProfilingView::TEXT_GPUTimeMsTooltip)
 		+ SHeaderRow::Column(PCGEditorGraphProfilingView::NAME_NumberOfTasks)
 		.ManualWidth(110.0f)
 		.DefaultLabel(PCGEditorGraphProfilingView::TEXT_NumberOfTasks)
