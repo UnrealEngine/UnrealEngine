@@ -139,7 +139,7 @@ void FCurveEditorSelection::Add(FCurveModelID CurveID, ECurvePointType PointType
 		const TUniquePtr<FCurveModel> *CurveModel = CurveEditor->GetCurves().Find(CurveID);
 		if (CurveModel && CurveModel->IsValid() && !(*CurveModel)->IsReadOnly())
 		{
-			constexpr bool bIncrementSerialNumber = false;
+			constexpr bool bIncrementSerialNumber = true;
 			AddInternal(CurveID, PointType, Keys, bIncrementSerialNumber);
 		}
 	}
