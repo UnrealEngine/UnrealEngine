@@ -241,6 +241,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
 	UE_API void EarlyOutContextualAnimScene(bool bStopEveryone = false);
 
+	/** Called by early-out notifies to temporarily allow move input during the early-out window. */
+	UE_API void OnEarlyOutWindowEntered();
+
+	/** Called by early-out notifies when the window ends to re-block move input if needed. */
+	UE_API void OnEarlyOutWindowExited();
+
 	UE_API bool IsOwnerLocallyControlled() const;
 
 	UFUNCTION()
@@ -307,6 +313,20 @@ protected:
 	};
 	FCharacterProperties CharacterPropertiesBackup;
 
+	/**
+	 * Tracks whether this component is blocking move input on the PlayerController.
+	 * The PC uses a stack-based counter so we must track our state to avoid mismatched push/pop.
+	 */
+	enum class EMoveInputBlockState : uint8
+	{
+		None,               // Not blocking
+		Blocking,           // Actively blocking (PC stack incremented)
+		TemporarilyAllowed  // In early-out window (PC stack decremented back, will re-block on window end)
+	};
+	EMoveInputBlockState MoveInputBlockState = EMoveInputBlockState::None;
+
+	FTimerHandle IgnoreMoveInputSafetyTimerHandle;
+
 	UE_API void UpdateIKTargets();
 
 	/** 
@@ -336,6 +356,15 @@ protected:
 
 	UE_API void SetMovementState(const FContextualAnimSceneBinding& Binding, const FContextualAnimTrack& AnimTrack);
 	UE_API void RestoreMovementState(const FContextualAnimSceneBinding& Binding);
+
+	UE_API void SetInputState(const FContextualAnimSceneBinding& Binding);
+	UE_API void RestoreInputState(const FContextualAnimSceneBinding& Binding);
+
+	/** Called to block/unblock movement input during scenes. */
+	UE_API virtual void SetIgnoreMoveInput(bool bIgnore);
+
+	void ForceRestoreIgnoreMoveInput();
+	void ResetIgnoreMoveInputSafetyTimer(float Time);
 
 	UFUNCTION()
 	UE_API void OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
@@ -423,6 +452,15 @@ private:
 
 	/** Leaves the scene for all actors in the current bindings, not just the owner. Other participants leave first, then the owner. */
 	void LeaveSceneWithAllActors();
+
+	/** 
+	 * Calculates an adjusted play rate for the server to compensate for network latency during predicted scenes. 
+	 * Returns 1.0 if disabled or ping is unavailable. 
+	 */
+	float CalculatePredictionCatchUpPlayRate(float RemainingAnimDuration) const;
+
+	/** When true, PlayAnimationAndUpdateWarpTargets will compute and apply a catch-up play rate. Consumed on use. */
+	bool bApplyCatchUpPlayRate = false;
 
 	TArray<TWeakObjectPtr<const UAnimMontage>, TInlineAllocator<5>> AnimsPlayed;
 	int32 LoopCounter = 0;

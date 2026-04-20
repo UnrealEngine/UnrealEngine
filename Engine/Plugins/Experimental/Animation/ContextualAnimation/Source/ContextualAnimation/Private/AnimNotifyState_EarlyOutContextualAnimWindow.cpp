@@ -14,6 +14,34 @@ UAnimNotifyState_EarlyOutContextualAnimWindow::UAnimNotifyState_EarlyOutContextu
 
 }
 
+void UAnimNotifyState_EarlyOutContextualAnimWindow::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
+{
+	if (MeshComp)
+	{
+		if (ACharacter* CharacterOwner = Cast<ACharacter>(MeshComp->GetOwner()))
+		{
+			if (UContextualAnimSceneActorComponent* Comp = CharacterOwner->FindComponentByClass<UContextualAnimSceneActorComponent>())
+			{
+				Comp->OnEarlyOutWindowEntered();
+			}
+		}
+	}
+}
+
+void UAnimNotifyState_EarlyOutContextualAnimWindow::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
+{
+	if (MeshComp)
+	{
+		if (ACharacter* CharacterOwner = Cast<ACharacter>(MeshComp->GetOwner()))
+		{
+			if (UContextualAnimSceneActorComponent* Comp = CharacterOwner->FindComponentByClass<UContextualAnimSceneActorComponent>())
+			{
+				Comp->OnEarlyOutWindowExited();
+			}
+		}
+	}
+}
+
 void UAnimNotifyState_EarlyOutContextualAnimWindow::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference)
 {
 	if(MeshComp)

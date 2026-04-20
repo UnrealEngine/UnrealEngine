@@ -11,6 +11,7 @@
 #include "ContextualAnimUtilities.h"
 #include "AnimNotifyState_IKWindow.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerState.h"
 #include "MeshElementCollector.h"
 #include "Net/UnrealNetwork.h"
 #include "Rig/IKRigDataTypes.h"
@@ -44,6 +45,30 @@ namespace ContextualAnimSceneActorComponentCVars
 	static FAutoConsoleVariableRef CVarLocalPrediction(
 		TEXT("a.ContextualAnim.LocalPrediction"), bLocalPrediction,
 		TEXT("When enabled, the local player predicts contextual animation scene starts and transitions without waiting for server confirmation."),
+		ECVF_Default);
+
+	static bool bPredictionCatchUpPlayRate = true;
+	static FAutoConsoleVariableRef CVarPredictionCatchUpPlayRate(
+		TEXT("a.ContextualAnim.PredictionCatchUpPlayRate"), bPredictionCatchUpPlayRate,
+		TEXT("When enabled, the server adjusts montage play rate to compensate for network latency during predicted scenes."),
+		ECVF_Default);
+
+	static float MaxPredictionCatchUpPlayRate = 1.5f;
+	static FAutoConsoleVariableRef CVarMaxPredictionCatchUpPlayRate(
+		TEXT("a.ContextualAnim.MaxPredictionCatchUpPlayRate"), MaxPredictionCatchUpPlayRate,
+		TEXT("Maximum play rate the server will use when catching up to the client's predicted animation."),
+		ECVF_Default);
+
+	static bool bIgnoreMoveInput = true;
+	static FAutoConsoleVariableRef CVarIgnoreMoveInput(
+		TEXT("a.ContextualAnim.IgnoreMoveInput"), bIgnoreMoveInput,
+		TEXT("When enabled, blocks player movement input during contextual animation scenes."),
+		ECVF_Default);
+
+	static float IgnoreMoveInputSafetyTimeoutBuffer = 1.f;
+	static FAutoConsoleVariableRef CVarIgnoreMoveInputSafetyTimeoutBuffer(
+		TEXT("a.ContextualAnim.IgnoreMoveInputSafetyTimeoutBuffer"), IgnoreMoveInputSafetyTimeoutBuffer,
+		TEXT("Extra seconds added to animation duration for the safety timeout that force-restores movement input."),
 		ECVF_Default);
 }
 
@@ -218,7 +243,18 @@ void UContextualAnimSceneActorComponent::PlayAnimationAndUpdateWarpTargets(const
 	UAnimSequenceBase* Animation = Binding.GetAnimation();
 	if (Animation)
 	{
-		PlayAnimation_Internal(*Animation, StartTime);
+		const float PlayRate = bApplyCatchUpPlayRate ? CalculatePredictionCatchUpPlayRate(Animation->GetPlayLength() - StartTime) : 1.f;
+
+		PlayAnimation_Internal(*Animation, StartTime, PlayRate);
+
+		// Reset safety timer for restoring move input.
+		// LeaveScene should always fire, and that would take care of restoring inputs normally. 
+		// But being extra safe here and adding a timeout timer so even if for whatever reason leave scene doesn't fire, we don't block inputs forever
+		// We update the time after playing an animation so we keep the timeout to the minimum.
+		if (MoveInputBlockState == EMoveInputBlockState::Blocking)
+		{
+			ResetIgnoreMoveInputSafetyTimer(Animation->GetPlayLength() - StartTime);
+		}
 
 		if (bSyncPlaybackTime)
 		{
@@ -422,6 +458,8 @@ void UContextualAnimSceneActorComponent::LateJoinScene(const FContextualAnimScen
 
 	SetMovementState(*Binding, *AnimTrack);
 
+	SetInputState(*Binding);
+
 	OnLateJoinScene(*Binding, SectionIdx, AnimSetIdx);
 
 	OnJoinedSceneDelegate.Broadcast(this);
@@ -586,7 +624,6 @@ bool UContextualAnimSceneActorComponent::TransitionContextualAnimScene(FName Sec
 void UContextualAnimSceneActorComponent::HandleTransitionEveryone(int32 NewSectionIdx, int32 NewAnimSetIdx, const TArray<FContextualAnimWarpPoint>& WarpPoints, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets)
 {
 	// Update Bindings internal data and play new animation for the leader first
-	// Note that for now we always transition to the first set in the section. We could run selection criteria here too but keeping it simple for now
 	HandleTransitionSelf(NewSectionIdx, NewAnimSetIdx, WarpPoints, ExternalWarpTargets);
 
 	// And now the same for everyone else
@@ -594,7 +631,7 @@ void UContextualAnimSceneActorComponent::HandleTransitionEveryone(int32 NewSecti
 	{
 		if (Binding.GetActor() != GetOwner())
 		{
-			if(UContextualAnimSceneActorComponent* Comp = Binding.GetSceneActorComponent())
+			if (UContextualAnimSceneActorComponent* Comp = Binding.GetSceneActorComponent())
 			{
 				Comp->HandleTransitionSelf(NewSectionIdx, NewAnimSetIdx, WarpPoints, ExternalWarpTargets);
 			}
@@ -989,7 +1026,10 @@ void UContextualAnimSceneActorComponent::ServerStartContextualAnimScene_WithPred
 	}
 
 	// Start scene on all server-side actors using client-provided data
-	JoinScene(InBindings, WarpPoints, ExternalWarpTargets, IdealStartTime);
+	{
+		TGuardValue<bool> GuardCatchUp(bApplyCatchUpPlayRate, true);
+		JoinScene(InBindings, WarpPoints, ExternalWarpTargets, IdealStartTime);
+	}
 
 	for (const FContextualAnimSceneBinding& Binding : InBindings)
 	{
@@ -1053,7 +1093,10 @@ void UContextualAnimSceneActorComponent::ServerTransitionContextualAnimScene_Wit
 	}
 
 	// Transition all server-side actors using client-provided data.
-	HandleTransitionEveryone(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
+	{
+		TGuardValue<bool> GuardCatchUp(bApplyCatchUpPlayRate, true);
+		HandleTransitionEveryone(SectionIdx, AnimSetIdx, WarpPoints, ExternalWarpTargets);
+	}
 
 	// Replicate to all clients
 	RepTransitionData.Id = Bindings.GetID();
@@ -1099,7 +1142,10 @@ void UContextualAnimSceneActorComponent::ServerTransitionSingleActor_WithPredict
 	OwnerBinding->SetAnimTrack(*AnimTrack);
 	Bindings.UpdateBindingOverridesIfNeeded();
 
-	PlayAnimationAndUpdateWarpTargets(*OwnerBinding, 0.f, false, WarpPoints, ExternalWarpTargets);
+	{
+		TGuardValue<bool> GuardCatchUp(bApplyCatchUpPlayRate, true);
+		PlayAnimationAndUpdateWarpTargets(*OwnerBinding, 0.f, false, WarpPoints, ExternalWarpTargets);
+	}
 	UpdateMovementModeFromTrack(*OwnerBinding, *AnimTrack);
 
 	OnTransitionSingleActor(*OwnerBinding, SectionIdx, AnimSetIdx);
@@ -1439,6 +1485,8 @@ void UContextualAnimSceneActorComponent::JoinScene(const FContextualAnimSceneBin
 		const FContextualAnimTrack& AnimTrack = Bindings.GetAnimTrackFromBinding(*Binding);
 		SetMovementState(*Binding, AnimTrack);
 
+		SetInputState(*Binding);
+
 		OnJoinScene(*Binding);
 
 		OnJoinedSceneDelegate.Broadcast(this);
@@ -1486,6 +1534,8 @@ void UContextualAnimSceneActorComponent::LeaveScene()
 		RestoreCollisionState(*Binding);
 
 		RestoreMovementState(*Binding);
+
+		RestoreInputState(*Binding);
 
 		if (WarpTargetNamesCache.Num() > 0)
 		{
@@ -1687,6 +1737,110 @@ void UContextualAnimSceneActorComponent::RestoreMovementState(const FContextualA
 		if (UPrimitiveComponent* const UpdatedPrimitive = MovementComp->UpdatedPrimitive)
 		{
 			UpdatedPrimitive->SetSimulatePhysics(CharacterPropertiesBackup.bSimulatePhysics);
+		}
+	}
+}
+
+void UContextualAnimSceneActorComponent::SetInputState(const FContextualAnimSceneBinding& Binding)
+{
+	if (ContextualAnimSceneActorComponentCVars::bIgnoreMoveInput)
+	{
+		if (UAnimSequenceBase* Animation = Binding.GetAnimation())
+		{
+			SetIgnoreMoveInput(true);
+			MoveInputBlockState = EMoveInputBlockState::Blocking;
+			ResetIgnoreMoveInputSafetyTimer(Animation->GetPlayLength());
+		}
+	}
+}
+
+void UContextualAnimSceneActorComponent::RestoreInputState(const FContextualAnimSceneBinding& Binding)
+{
+	if (MoveInputBlockState != EMoveInputBlockState::None)
+	{
+		if (MoveInputBlockState == EMoveInputBlockState::Blocking)
+		{
+			SetIgnoreMoveInput(false);
+		}
+		MoveInputBlockState = EMoveInputBlockState::None;
+
+		if (UWorld* World = GetWorld())
+		{
+			if (World->GetTimerManager().IsTimerActive(IgnoreMoveInputSafetyTimerHandle))
+			{
+				World->GetTimerManager().ClearTimer(IgnoreMoveInputSafetyTimerHandle);
+			}
+		}
+	}
+}
+
+void UContextualAnimSceneActorComponent::SetIgnoreMoveInput(bool bIgnore)
+{
+	if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
+	{
+		if (APlayerController* PC = Cast<APlayerController>(Character->GetController()))
+		{
+			PC->SetIgnoreMoveInput(bIgnore);
+		}
+	}
+}
+
+void UContextualAnimSceneActorComponent::ResetIgnoreMoveInputSafetyTimer(float Time)
+{
+	if (UWorld* World = GetWorld())
+	{
+		const float Timeout = Time + ContextualAnimSceneActorComponentCVars::IgnoreMoveInputSafetyTimeoutBuffer;
+		World->GetTimerManager().SetTimer(
+			IgnoreMoveInputSafetyTimerHandle,
+			this,
+			&UContextualAnimSceneActorComponent::ForceRestoreIgnoreMoveInput,
+			Timeout,
+			false);
+	}
+}
+
+void UContextualAnimSceneActorComponent::ForceRestoreIgnoreMoveInput()
+{
+	UE_CLOG(MoveInputBlockState != EMoveInputBlockState::None, LogContextualAnim, Warning,
+		TEXT("ForceRestoreIgnoreMoveInput: Safety timeout fired for %s. Forcing input restore. LeaveScene may not have fired."),
+		*GetNameSafe(GetOwner()));
+
+	if (const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(GetOwner()))
+	{
+		RestoreInputState(*Binding);
+	}
+}
+
+void UContextualAnimSceneActorComponent::OnEarlyOutWindowEntered()
+{
+	if (MoveInputBlockState == EMoveInputBlockState::Blocking)
+	{
+		SetIgnoreMoveInput(false);
+		MoveInputBlockState = EMoveInputBlockState::TemporarilyAllowed;
+
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(IgnoreMoveInputSafetyTimerHandle);
+		}
+	}
+}
+
+void UContextualAnimSceneActorComponent::OnEarlyOutWindowExited()
+{
+	if (MoveInputBlockState == EMoveInputBlockState::TemporarilyAllowed)
+	{
+		SetIgnoreMoveInput(true);
+		MoveInputBlockState = EMoveInputBlockState::Blocking;
+
+		if (UAnimInstance* AnimInstance = OwnerAnimInstance.Get())
+		{
+			if (UAnimMontage* Montage = AnimInstance->GetCurrentActiveMontage())
+			{
+				const float CurrentPosition = AnimInstance->Montage_GetPosition(Montage);
+				const float PlayRate = AnimInstance->Montage_GetPlayRate(Montage);
+				const float RemainingTime = (Montage->GetPlayLength() - CurrentPosition) / FMath::Max(PlayRate, SMALL_NUMBER);
+				ResetIgnoreMoveInputSafetyTimer(RemainingTime);
+			}
 		}
 	}
 }
@@ -1955,4 +2109,44 @@ const FContextualAnimIKTarget& UContextualAnimSceneActorComponent::GetIKTargetBy
 	});
 
 	return IKTargetPtr ? *IKTargetPtr : FContextualAnimIKTarget::InvalidIKTarget;
+}
+
+float UContextualAnimSceneActorComponent::CalculatePredictionCatchUpPlayRate(float RemainingAnimDuration) const
+{
+	if (!ContextualAnimSceneActorComponentCVars::bPredictionCatchUpPlayRate)
+	{
+		return 1.f;
+	}
+
+	if (RemainingAnimDuration <= UE_SMALL_NUMBER)
+	{
+		return 1.f;
+	}
+
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const APlayerState* PS = OwnerPawn ? OwnerPawn->GetPlayerState() : nullptr;
+	if (PS == nullptr)
+	{
+		return 1.f;
+	}
+
+	const float PingSeconds = PS->GetPingInMilliseconds() / 1000.f;
+	if (PingSeconds <= UE_SMALL_NUMBER)
+	{
+		return 1.f;
+	}
+
+	const float AdjustedDuration = RemainingAnimDuration - PingSeconds;
+	if (AdjustedDuration <= UE_SMALL_NUMBER)
+	{
+		// Lag exceeds animation duration, use max allowed rate
+		return ContextualAnimSceneActorComponentCVars::MaxPredictionCatchUpPlayRate;
+	}
+
+	const float CatchUpRate = RemainingAnimDuration / AdjustedDuration;
+
+	UE_LOG(LogContextualAnim, Verbose, TEXT("CalculatePredictionCatchUpPlayRate: Rate: %.3f Ping: %.1fms RemainingDuration: %.3fs Actor: %s"),
+		CatchUpRate, PingSeconds * 1000.f, RemainingAnimDuration, *GetNameSafe(GetOwner()));
+
+	return FMath::Clamp(CatchUpRate, 1.f, ContextualAnimSceneActorComponentCVars::MaxPredictionCatchUpPlayRate);
 }
