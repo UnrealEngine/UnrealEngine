@@ -26,7 +26,7 @@ namespace UE::Editor::RevisionControl::Private
     	TEXT("Automatically query package information and fill information into TEDS")
     );
 
-	static void ResolvePackageReference(IQueryContext& Context, UPackage* Package, const UObject* Object, RowHandle Row, RowHandle PackageRow)
+	static void ResolvePackageReference(IQueryContext& Context, UPackage* Package, const UObject* Object, RowHandle Row, RowHandle PackageRow, const FString& InFullFilePathOnDisk)
 	{
 		FTypedElementPackageReference PackageReference;
 		PackageReference.Row = PackageRow;
@@ -34,12 +34,15 @@ namespace UE::Editor::RevisionControl::Private
 
 		FTypedElementPackagePathColumn PathColumn;
 		FTypedElementPackageLoadedPathColumn LoadedPathColumn;
+		FTypedElementPackageFilePathOnDiskColumn FilePathOnDiskColumn;
 
 		Package->GetPathName(nullptr, PathColumn.Path);
 		LoadedPathColumn.LoadedPath = Package->GetLoadedPath();
+		FilePathOnDiskColumn.FilePathOnDisk = InFullFilePathOnDisk;
 
 		Context.AddColumn(PackageRow, MoveTemp(PathColumn));
 		Context.AddColumn(PackageRow, MoveTemp(LoadedPathColumn));
+		Context.AddColumn(PackageRow, MoveTemp(FilePathOnDiskColumn));
 
 		// If the Package is Transient we can skip finding the primary asset as that will loop over all assets in the package to find nothing
 		if (Package != GetTransientPackage() && !Package->HasAnyFlags(RF_Transient))
@@ -133,7 +136,7 @@ void UTypedElementUObjectPackagePathFactory::RegisterQueries(UE::Editor::DataSto
 					{
 						Context.RemoveColumns(Row, { FTypedElementPackageUnresolvedReference::StaticStruct() });
 
-						UE::Editor::RevisionControl::Private::ResolvePackageReference(Context, Package, ObjectInstance, Row, PackageRow);
+						UE::Editor::RevisionControl::Private::ResolvePackageReference(Context, Package, ObjectInstance, Row, PackageRow, UnresolvedPackageReference.PathOnDisk);
 					}
 				}
 			})
@@ -190,7 +193,7 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(UE::Editor
 					const RowHandle PackageRow = Context.LookupMappedRow(UE::Editor::RevisionControl::MappingDomain, FMapKeyView(FullPackageFilename));
 					if (Context.IsRowAvailable(PackageRow))
 					{
-						UE::Editor::RevisionControl::Private::ResolvePackageReference(Context, Target, ObjectInstance, Row, PackageRow);
+						UE::Editor::RevisionControl::Private::ResolvePackageReference(Context, Target, ObjectInstance, Row, PackageRow, FullPackageFilename);
 					}
 					else
 					{

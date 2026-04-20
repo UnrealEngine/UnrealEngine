@@ -3,6 +3,11 @@
 #include "PerforceSourceControlProvider.h"
 
 #include "Algo/Transform.h"
+#include "DataStorage/Features.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
+#include "Elements/Columns/TypedElementRevisionControlColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "ISourceControlLabel.h"
@@ -17,10 +22,10 @@
 #include "PerforceSourceControlCommand.h"
 #include "PerforceSourceControlLabel.h"
 #include "PerforceSourceControlPrivate.h"
-#include "SPerforceSourceControlSettings.h"
 #include "ScopedSourceControlProgress.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
+#include "SPerforceSourceControlSettings.h"
 
 static FName ProviderName("Perforce");
 
@@ -125,6 +130,8 @@ void FPerforceSourceControlProvider::Close()
 		FWriteScopeLock WriteToStateCacheLock(StateCacheLock);
 		StateCache.Empty();
 	}
+
+	UnregisterTedsQueries();	
 
 	bServerAvailable = false;
 }
@@ -696,6 +703,9 @@ void FPerforceSourceControlProvider::OutputCommandMessages(const FPerforceSource
 void FPerforceSourceControlProvider::Tick()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceSourceControlProvider::Tick);
+	
+	RegisterRemoveStatusUpdateEndedTagQuery();
+	RegisterRemoveStatusUpdateRequiredTagQuery();
 
 	bool bStatesUpdated = false;
 	for (int32 CommandIndex = 0; CommandIndex < CommandQueue.Num(); ++CommandIndex)
@@ -769,6 +779,95 @@ void FPerforceSourceControlProvider::Tick()
 				ElapsedSinceLastComm);
 
 			Close();
+		}
+	}
+}
+
+void FPerforceSourceControlProvider::RegisterRemoveStatusUpdateEndedTagQuery()
+{
+	// FSCCStatusUpdateEndedTag was added per-package-row in UpdateStates().
+	// Activate the cleanup query to remove it on the next tick phase,
+	// after observers have had a chance to react to OnAdd.
+
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (RemoveStatusUpdateEndedTagQuery != InvalidQueryHandle)
+	{
+		return;
+	}
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return;
+	}
+
+	// remove at start of tick phase.
+	RemoveStatusUpdateEndedTagQuery = DataStorage->RegisterQuery(
+		Select(
+			TEXT("Remove FSCCStatusUpdateEndedTag after observers have processed it"),
+			FProcessor(EQueryTickPhase::FrameEnd, DataStorage->GetQueryTickGroupName(EQueryTickGroups::Update))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row)
+			{
+				Context.RemoveColumns<FSCCStatusUpdateEndedTag>(Row);
+			})
+		.Where()
+		.All<FSCCStatusUpdateEndedTag>()
+		.Compile());
+}
+
+void FPerforceSourceControlProvider::RegisterRemoveStatusUpdateRequiredTagQuery()
+{
+	// FSCCStatusUpdateRequiredTag was added per-package-row in UpdateStates().
+	// Activate the cleanup query to remove it on the next tick phase,
+	// after observers have had a chance to react to OnAdd.
+
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	if (RemoveStatusUpdateRequiredTagQuery != InvalidQueryHandle)
+	{
+		return;
+	}
+
+	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	if (!DataStorage)
+	{
+		return;
+	}
+
+	RemoveStatusUpdateRequiredTagQuery = DataStorage->RegisterQuery(
+		Select(
+			TEXT("Remove FSCCStatusUpdateRequiredTag after observers have processed it"),
+			FProcessor(EQueryTickPhase::FrameEnd, DataStorage->GetQueryTickGroupName(EQueryTickGroups::PostUpdate))
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[](IQueryContext& Context, RowHandle Row)
+			{
+				Context.RemoveColumns<FSCCStatusUpdateRequiredTag>(Row);
+			})
+		.Where()
+		.All<FSCCStatusUpdateRequiredTag>()
+		.Compile());
+}
+
+void FPerforceSourceControlProvider::UnregisterTedsQueries()
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+	if (ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		if (RemoveStatusUpdateEndedTagQuery != InvalidQueryHandle)
+		{
+			DataStorage->UnregisterQuery(RemoveStatusUpdateEndedTagQuery);
+			RemoveStatusUpdateEndedTagQuery = InvalidQueryHandle;
+		}
+
+		if (RemoveStatusUpdateRequiredTagQuery != InvalidQueryHandle)
+		{
+			DataStorage->UnregisterQuery(RemoveStatusUpdateRequiredTagQuery);
+			RemoveStatusUpdateRequiredTagQuery = InvalidQueryHandle;
 		}
 	}
 }
