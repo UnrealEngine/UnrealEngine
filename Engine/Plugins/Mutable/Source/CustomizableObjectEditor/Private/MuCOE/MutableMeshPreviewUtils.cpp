@@ -392,7 +392,7 @@ namespace MutableMeshPreviewUtils
 
 			// Load buffer data found on the mutable model onto the out skeletal mesh
 			// It includes vertex and index buffers
-			UnrealConversionUtils::SetupRenderSections(
+			const bool bWasSetupSuccessful = UnrealConversionUtils::SetupRenderSections(
 				LODResource,
 				InMutableMesh,
 				OutSkeletalMesh->GetRefSkeleton(),
@@ -400,6 +400,11 @@ namespace MutableMeshPreviewUtils
 				0,
 				MeshSurfacesMetadata);
 
+			if (!bWasSetupSuccessful)
+			{
+				return false;
+			}
+			
 			UnrealConversionUtils::CopyMutableVertexBuffers(
 				LODResource,
 				InMutableMesh,
