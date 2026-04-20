@@ -402,7 +402,7 @@ T* UGameplayTask::NewTask(UObject& WorldContextObject, FName InstanceName)
 template <class T>
 T* UGameplayTask::NewTask(IGameplayTaskOwnerInterface& TaskOwner, FName InstanceName)
 {
-	T* MyObj = NewObject<T>();
+	T* MyObj = NewObject<T>(Cast<UObject>(&TaskOwner));
 	MyObj->InstanceName = InstanceName;
 	MyObj->InitTask(TaskOwner, TaskOwner.GetGameplayTaskDefaultPriority());
 	return MyObj;

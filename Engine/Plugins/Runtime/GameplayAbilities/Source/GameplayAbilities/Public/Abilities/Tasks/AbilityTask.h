@@ -137,7 +137,7 @@ class UAbilityTask : public UGameplayTask
 	{
 		check(ThisAbility);
 
-		T* MyObj = NewObject<T>();
+		T* MyObj = NewObject<T>(ThisAbility);
 		MyObj->InitTask(*ThisAbility, ThisAbility->GetGameplayTaskDefaultPriority());
 
 		UAbilityTask::DebugRecordAbilityTaskCreatedByAbility(ThisAbility);
