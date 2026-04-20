@@ -194,11 +194,13 @@ bool UWaterSplineComponent::SynchronizeWaterProperties()
 	UWaterSplineMetadata* Metadata = Cast<UWaterSplineMetadata>(GetSplinePointsMetadata());
 	if(Metadata)
 	{
-		Metadata->Fixup(GetNumberOfSplinePoints(), this);
-	
-		for (int32 Point = 0; Point < GetNumberOfSplinePoints(); ++Point)
-		{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const int32 NumSplineCurvesPoints = SplineCurves.Position.Points.Num();
+
+		Metadata->Fixup(NumSplineCurvesPoints, this);
+	
+		for (int32 Point = 0; Point < NumSplineCurvesPoints; ++Point)
+		{
 			if (!SplineCurves.Scale.Points.IsValidIndex(Point))
 			{
 				float Param = GetInputKeyValueAtSplinePoint(Point);
