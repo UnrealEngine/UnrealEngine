@@ -3667,7 +3667,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 							&FogSeparateCompositionViewResources);
 					}
 
-					RenderFogScreenSpaceScatteringMipChain(GraphBuilder, FogSeparateCompositionViewResources);
+					RenderFogScreenSpaceScatteringMipChain(GraphBuilder, SceneTextures, FogSeparateCompositionViewResources);
 				}
 			}
 

@@ -20,6 +20,7 @@ struct FFogSSSBlurMipChainParameters
 
 	float BlurMaxExposedLuminance = 63000.0f;
 	float UpsampleBlurFactor = 0.8f;
+	bool bMip1HasBeenGenerated = false;
 };
 
 FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMipChainParameters& Parameters);
@@ -31,6 +32,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSSSGlobalParameters,)
 	SHADER_PARAMETER(float, FullResToFogResScale)
 	SHADER_PARAMETER(float, FSSSSpreadScale)
 	SHADER_PARAMETER(float, FSSSMaxMip)
+	SHADER_PARAMETER(float, OptimisationSkipMip0)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, FogSeparateCompositionTexture0)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float2>, FogSeparateCompositionTexture1)
 	SHADER_PARAMETER_SAMPLER(SamplerState,			FogSeparateCompositionTexture0Sampler)

@@ -139,7 +139,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 
 		// Inputs
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputSceneColor)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InputSceneColor)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSceneColorSampler)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputSceneMetadata)
 		SHADER_PARAMETER_SAMPLER(SamplerState, InputSceneMetadataSampler)
@@ -652,14 +652,21 @@ FTAAOutputs AddTemporalAAPass(
 
 		if (Inputs.bDownsample)
 		{
-			check(bIsComputePass);
-			const FRDGTextureDesc HalfResSceneColorDesc = FRDGTextureDesc::Create2D(
-				SceneColorDesc.Extent / 2,
-				Inputs.DownsampleOverrideFormat != PF_Unknown ? Inputs.DownsampleOverrideFormat : Inputs.SceneColorInput->Desc.Format,
-				FClearValueBinding::Black,
-				TexCreate_ShaderResource | TexCreate_UAV | GFastVRamConfig.Downsample);
+			if (Inputs.DownsampleRenderTarget)
+			{
+				Outputs.DownsampledSceneColor = Inputs.DownsampleRenderTarget;
+			}
+			else
+			{
+				check(bIsComputePass);
+				const FRDGTextureDesc HalfResSceneColorDesc = FRDGTextureDesc::Create2D(
+					SceneColorDesc.Extent / 2,
+					Inputs.DownsampleOverrideFormat != PF_Unknown ? Inputs.DownsampleOverrideFormat : Inputs.SceneColorInput->Desc.Format,
+					FClearValueBinding::Black,
+					TexCreate_ShaderResource | TexCreate_UAV | GFastVRamConfig.Downsample);
 
-			Outputs.DownsampledSceneColor = GraphBuilder.CreateTexture(HalfResSceneColorDesc, TEXT("SceneColorHalfRes"));
+				Outputs.DownsampledSceneColor = GraphBuilder.CreateTexture(HalfResSceneColorDesc, TEXT("SceneColorHalfRes"));
+			}
 		}
 	}
 
@@ -709,7 +716,7 @@ FTAAOutputs AddTemporalAAPass(
 				1.0f / float(InputExtent.Y));
 			PassParameters->InputMinPixelCoord = PracticableSrcRect.Min;
 			PassParameters->InputMaxPixelCoord = PracticableSrcRect.Max - FIntPoint(1, 1);
-			PassParameters->InputSceneColor = Inputs.SceneColorInput;
+			PassParameters->InputSceneColor = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(Inputs.SceneColorInput, 0));
 			PassParameters->InputSceneColorSampler = TStaticSamplerState<SF_Point>::GetRHI();
 			PassParameters->InputSceneMetadata = Inputs.SceneMetadataInput;
 			PassParameters->InputSceneMetadataSampler = TStaticSamplerState<SF_Point>::GetRHI();
@@ -876,7 +883,16 @@ FTAAOutputs AddTemporalAAPass(
 
 			if (Outputs.DownsampledSceneColor)
 			{
-				PassParameters->OutComputeTexDownsampled = GraphBuilder.CreateUAV(Outputs.DownsampledSceneColor);
+				if (Inputs.DownsampleRenderTarget)
+				{
+					// Use the specified render target and mip level
+					check(Inputs.DownsampleRenderTarget->Desc.NumMips > Inputs.DownsampleRenderTargetMipLevel);
+					PassParameters->OutComputeTexDownsampled = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(Inputs.DownsampleRenderTarget, Inputs.DownsampleRenderTargetMipLevel));
+				}
+				else
+				{
+					PassParameters->OutComputeTexDownsampled = GraphBuilder.CreateUAV(Outputs.DownsampledSceneColor);
+				}
 			}
 		}
 
