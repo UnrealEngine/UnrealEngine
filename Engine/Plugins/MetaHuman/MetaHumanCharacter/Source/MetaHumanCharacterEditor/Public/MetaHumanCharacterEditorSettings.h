@@ -131,6 +131,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Animation")
 	TArray<FSoftObjectPath> TemplateAnimationDataTableAssets;
 
+	UPROPERTY(Config, EditAnywhere, Category = "Animation")
+	TSoftObjectPtr<class UAnimSequence> ShowHandsPose;
+
 	// Where MetaHuman Character presets are going to be searched
 	UPROPERTY(Config, EditAnywhere, Category = "Presets", DisplayName = "Presets Directories", meta = (ContentDir))
 	TArray<FDirectoryPath> PresetsDirectories;
@@ -222,8 +225,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	bool IsValidRenderingQualityProfileIndex(const int32 InIndex) const;
 
-	// If Virtual Texture support is enabled this can be used to enable or disable the use of virtual textures within the MetaHuman Character editor
-	// This option is disabled if Virtual Textures are disabled in the Project Settings
+	// Enable or disable the use of Virtual Textures within the MetaHuman Character editor.
+	// This option is ignored if Virtual Textures are disabled in the Project Settings,
+	// or if Allow Static Lighting is enabled (r.AllowStaticLighting), as MetaHuman materials that have
+	// Virtual Texture support enabled will fail to compile if static lighting is enabled for the project
 	UPROPERTY(Config, EditAnywhere, Category = "Rendering")
 	bool bUseVirtualTextures = true;
 
