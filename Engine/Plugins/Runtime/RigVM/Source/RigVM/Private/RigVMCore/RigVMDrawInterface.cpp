@@ -20,6 +20,22 @@ void FRigVMDrawInterface::DrawInstruction(const FRigVMDrawInstruction& InInstruc
 	Instructions.Add(InInstruction);
 }
 
+void FRigVMDrawInterface::DrawText(const FTransform& WorldOffset, const FVector& Position, const FString& Text, const FLinearColor& Color, float FontScale, float Lifetime)
+{
+	LLM_SCOPE_BYNAME(TEXT("RigVM/Debug"));
+
+	if (!IsEnabled() || Text.IsEmpty())
+	{
+		return;
+	}
+
+	FRigVMDrawInstruction Instruction(ERigVMDrawSettings::Text, Color, 0.f, WorldOffset, SDPG_Foreground, Lifetime);
+	Instruction.Positions.Add(Position);
+	Instruction.Text = Text;
+	Instruction.FontScale = FontScale;
+	Instructions.Add(Instruction);
+}
+
 void FRigVMDrawInterface::DrawPoint(const FTransform& WorldOffset, const FVector& Position, float Size, const FLinearColor& Color, ESceneDepthPriorityGroup DepthPriority, float Lifetime)
 {
 	LLM_SCOPE_BYNAME(TEXT("RigVM/Debug"));
