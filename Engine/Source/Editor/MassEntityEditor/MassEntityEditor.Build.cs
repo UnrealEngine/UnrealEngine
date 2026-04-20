@@ -38,7 +38,6 @@ namespace UnrealBuildTool.Rules
 					"PropertyEditor",
 					"RenderCore",
 					"RewindDebuggerInterface",
-					"RewindDebuggerRuntimeInterface",
 					"Slate",
 					"ToolMenus",
 					"TraceLog",

@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Modules/ModuleInterface.h"
-#include "MassEntityTypes.h"
+#include "Features/IModularFeatures.h"
 #include "MassDebugger.h"
+#include "MassElement.h"
+#include "MassEntityTypes.h"
 #include "MassProcessingTypes.h"
+#include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Relations/MassChildOf.h"
-#include "MassElement.h"
+#include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
+#include "Trace/MassRewindDebuggerIntegration.h"
 
 #define LOCTEXT_NAMESPACE "Mass"
 
@@ -15,6 +18,10 @@ class FMassEntityModule : public IModuleInterface
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+private:
+	//~ RewindDebugger integration
+	TUniquePtr<FMassRewindDebuggerRuntimeExtension> RuntimeExtension;
 };
 
 IMPLEMENT_MODULE(FMassEntityModule, MassEntity)
@@ -31,12 +38,26 @@ void FMassEntityModule::StartupModule()
 	UE_LOGF(LogMass, Log, "MassEntity running in game thread.");
 #endif // MASS_DO_PARALLEL
 
+	RuntimeExtension = MakeUnique<FMassRewindDebuggerRuntimeExtension>();
+
+	IModularFeatures& ModularFeatures = IModularFeatures::Get();
+	ModularFeatures.RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RuntimeExtension.Get());
+
+
 	UE::Mass::Relations::RegisterChildOfRelation();
 	UE::Mass::FElementBitSet::OnModuleInitialized();
 }
 
 void FMassEntityModule::ShutdownModule()
 {
+	// Unregister RewindDebugger integration
+	if (RuntimeExtension.IsValid())
+	{
+		IModularFeatures& ModularFeatures = IModularFeatures::Get();
+		ModularFeatures.UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RuntimeExtension.Get());
+		RuntimeExtension.Reset();
+	}
+
 #if WITH_MASSENTITY_DEBUG
 	FMassDebugger::ShutdownDebugger();
 #endif

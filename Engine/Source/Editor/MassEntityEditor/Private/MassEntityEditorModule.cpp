@@ -7,7 +7,6 @@
 #include "MassEditorStyle.h"
 #include "Modules/ModuleManager.h"
 #include "Trace/MassEntityTrack.h"
-#include "Trace/MassRewindDebuggerIntegration.h"
 #if WITH_UNREAL_DEVELOPER_TOOLS
 #include "Engine/World.h"
 #include "Logging/MessageLog.h"
@@ -43,28 +42,20 @@ void FMassEntityEditorModule::StartupModule()
 #endif // WITH_UNREAL_DEVELOPER_TOOLS
 
 	// RewindDebugger integration
-	RuntimeExtension = MakeUnique<FMassRewindDebuggerRuntimeExtension>();
 	EntityTrackCreator = MakeUnique<Trace::FEntityTrackCreator>();
 
 	IModularFeatures& ModularFeatures = IModularFeatures::Get();
-	ModularFeatures.RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RuntimeExtension.Get());
 	ModularFeatures.RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, EntityTrackCreator.Get());
 }
 
 void FMassEntityEditorModule::ShutdownModule()
 {
-	IModularFeatures& ModularFeatures = IModularFeatures::Get();
-
-	// Unregister RewindDebugger integration
-	if (RuntimeExtension.IsValid())
-	{
-		ModularFeatures.UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, RuntimeExtension.Get());
-	}
 	if (EntityTrackCreator.IsValid())
 	{
+		IModularFeatures& ModularFeatures = IModularFeatures::Get();
 		ModularFeatures.UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, EntityTrackCreator.Get());
 	}
-	RuntimeExtension.Reset();
+
 	EntityTrackCreator.Reset();
 
 	ProcessorClassCache.Reset();

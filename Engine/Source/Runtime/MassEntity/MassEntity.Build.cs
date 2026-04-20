@@ -21,6 +21,12 @@ public class MassEntity : ModuleRules
 			}
 		);
 
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"RewindDebuggerRuntimeInterface",
+			}
+		);
+
 		if (Target.bBuildEditor || Target.bCompileAgainstEditor)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");

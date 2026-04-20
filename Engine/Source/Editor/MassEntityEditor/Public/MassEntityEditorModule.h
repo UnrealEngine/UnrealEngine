@@ -12,7 +12,6 @@ struct FGraphNodeClassHelper;
 struct FGraphPanelNodeFactory;
 class FMassEntitiesTrackCreator;
 class FMassEntityTrackCreator;
-class FMassRewindDebuggerRuntimeExtension;
 class IMassEntityEditor;
 class UWorld;
 namespace UE::Mass::Trace
@@ -57,7 +56,6 @@ protected:
 
 	//~ RewindDebugger integration
 	TUniquePtr<UE::Mass::Trace::FEntityTrackCreator> EntityTrackCreator;
-	TUniquePtr<FMassRewindDebuggerRuntimeExtension> RuntimeExtension;
 };
 
 #undef UE_API
