@@ -29,12 +29,6 @@ static TAutoConsoleVariable<int32> CVarFogScreenSpaceScattering(
 	TEXT("Enabled Fog Screen Space Scattering (FSSS). When 0, it is disabled."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
-static TAutoConsoleVariable<int32> CVarFogScreenSpaceScatteringOptimisationSkipMip0(
-	TEXT("r.Fog.ScreenSpaceScattering.OptimisationSkipMip0"),
-	1,
-	TEXT("Enabled Fog Screen Space Scattering (FSSS) optimisation to skip mip 0. When 0, it is disabled."),
-	ECVF_RenderThreadSafe | ECVF_Scalability);
-
 
 EPixelFormat GetFogSeparateCompositionSceneColorTransmittanceFormat()
 {
@@ -264,10 +258,9 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 #if OPTIMISED_FSSS_FILTERING 
 
 	// First generate all blurred levels without blending with previous mip into a temporary texture.
-	// We want to run it in parallel on GPU using overlapping compute work to avoid long chaing of tiny low occupancy work.
-	// We do not filter the first mip level.
-	const bool bSkipMip0Filtering = CVarFogScreenSpaceScatteringOptimisationSkipMip0.GetValueOnRenderThread() > 0;
-	for (uint32 DstMipLevel = bSkipMip0Filtering ? 1 : 0; DstMipLevel < MipCount; ++DstMipLevel)
+	// We want to run it in parallel on GPU using overlapping compute work to avoid long chain of tiny low occupancy work.
+	// We do not filter the first mip level, so DstMipLevel starts at 1.
+	for (uint32 DstMipLevel = 1; DstMipLevel < MipCount; ++DstMipLevel)
 	{
 		FIntPoint SourceTextureToFilterMipResolution = MipResolutions[DstMipLevel];
 
@@ -287,7 +280,7 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 	// Second run the blending step for all filtered mips back into into the destination SourceTexture.
 	// The last mip level is not blended.
 	const uint32 LastMipId = MipCount - 1;
-	for (uint32 DstMipLevel = bSkipMip0Filtering ? 1 : 0; DstMipLevel < LastMipId; ++DstMipLevel)
+	for (uint32 DstMipLevel = 1; DstMipLevel < LastMipId; ++DstMipLevel)
 	{
 		FIntPoint SourceTextureToFilterMipResolution = MipResolutions[DstMipLevel];
 
@@ -344,7 +337,7 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 
 		// Optimisation to avoid the heavy filtering of mip 0 we we can do without.
 		// The last mip is also just a copy since there is no previous texture filter and blend with.
-		const uint8 UpsamplingMode = DstMipLevel == LastMipId || (DstMipLevel == 0 && CVarFogScreenSpaceScatteringOptimisationSkipMip0.GetValueOnRenderThread() > 0) ? PERMUTATION_UPSAMPLE_MODE_COPY_ONLY : PERMUTATION_UPSAMPLE_MODE_FILTER_AND_BLEND;
+		const uint8 UpsamplingMode = DstMipLevel == LastMipId || (DstMipLevel == 0) ? PERMUTATION_UPSAMPLE_MODE_COPY_ONLY : PERMUTATION_UPSAMPLE_MODE_FILTER_AND_BLEND;
 		AddUpsampleSceneColorPass(GraphBuilder, PassParameters, UpsamplingMode);
 	}
 
@@ -367,7 +360,6 @@ TRDGUniformBufferRef<FSSSGlobalParameters> GetDefaultFSSSGlobalParameters(FRDGBu
 	FSSSGlobals->FullResToFogResScale = 1.0f;
 	FSSSGlobals->FSSSSpreadScale = 1.0f;
 	FSSSGlobals->FSSSMaxMip = 1.0f;
-	FSSSGlobals->OptimisationSkipMip0 = 1.0f;
 
 	FSSSGlobals->FogSeparateCompositionTexture0 = GSystemTextures.GetBlackAlphaOneDummy(GraphBuilder);
 	FSSSGlobals->FogSeparateCompositionTexture1 = GSystemTextures.GetWhiteDummy(GraphBuilder);
@@ -494,7 +486,6 @@ void UpsampleFogSeparateCompositionTextureForView(
 	FSSSGlobals->FullResToFogResScale = 1.0f / float(ResolutionDivider);
 	FSSSGlobals->FSSSSpreadScale = bSceneRequestsFSSS ? FogInfo.FSSSSpreadScale : 0.0f; // Spread of 0 if FSSS is not enabled and mip chain not generated.
 	FSSSGlobals->FSSSMaxMip = FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.NumMips - 1.0f;
-	FSSSGlobals->OptimisationSkipMip0 = CVarFogScreenSpaceScatteringOptimisationSkipMip0.GetValueOnRenderThread() > 0.0f ? 1.0f : 0.0f;
 	FSSSGlobals->FogSeparateCompositionTexture0 = FogSeparateCompositionViewResources.FogSeparateCompositionTexture0;
 	FSSSGlobals->FogSeparateCompositionTexture1 = FogSeparateCompositionViewResources.FogSeparateCompositionTexture1;
 	FSSSGlobals->FogSeparateCompositionTexture0Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
