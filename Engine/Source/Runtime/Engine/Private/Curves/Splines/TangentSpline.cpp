@@ -427,6 +427,14 @@ bool FTangentSpline::Serialize(FArchive& Ar)
 	{
 		// Do not serialize legacy curves, only generate if loading.
 		RebuildLegacyCurves();
+
+		// We want to bump the version when loading a spline while transacting
+		// so that this is detected by various systems that lazily track changes
+		// using the version.
+		if (Ar.IsTransacting())
+		{
+			SetVersion(GetVersion() + 1);
+		}
 	}
 
 	return true;
