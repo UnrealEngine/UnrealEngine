@@ -1,18 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "AudioInsightsToolbarWidgets.h"
 
+#include "AudioInsightsModule.h"
 #include "AudioInsightsSettings.h"
 #include "AudioInsightsStyle.h"
 #include "AudioInsightsTimingViewExtender.h"
+#include "AudioInsightsTraceModule.h"
 #include "Cache/AudioInsightsCacheManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/PlatformTime.h"
 #include "IAudioInsightsModule.h"
 #include "Internationalization/Text.h"
 #include "Settings/CacheSettings.h"
+#include "SSimpleTimeSlider.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -25,16 +30,37 @@ namespace UE::Audio::Insights
 		static const FText CachePauseTooltipText = LOCTEXT("AudioInsightsToolbar_CachePause_TooltipText", "Click to pause monitoring.\n\nDepending on your cache settings, this may also stop the cache collecting data from the current session.");
 		static const FText CacheResumeTooltipText = LOCTEXT("AudioInsightsToolbar_CacheResume_TooltipText", "Click to resume monitoring.");
 
-		static const FText CacheStatsTitleText = LOCTEXT("AudioInsightsToolbar_CacheStats_Title", "Cache Size: ");
+		static const FText FollowEnabledTooltipText = LOCTEXT("AudioInsightsToolbar_FollowEnabled_TooltipText", "Follow Cache Playhead is enabled.\n\nClick to disable. The timeline will stop following the current time.");
+		static const FText FollowDisabledTooltipText = LOCTEXT("AudioInsightsToolbar_FollowDisabled_TooltipText", "Follow Cache Playhead is disabled.\n\nClick to enable. The timeline will auto-scroll to follow the current time when monitoring.");
+
+		static const FText StopCacheTooltipText = LOCTEXT("AudioInsightsToolbar_StopCache_TooltipText", "Click to stop caching and processing new messages.");
+		static const FText StopCacheActiveTooltipText = LOCTEXT("AudioInsightsToolbar_StopCacheActive_TooltipText", "Cache is stopped. No new messages are being cached or processed.");
+		static const FText ResumeCacheTooltipText = LOCTEXT("AudioInsightsToolbar_ResumeCache_TooltipText", "Click to resume caching and processing new messages.");
+
+		static const FText CacheLabelText = LOCTEXT("AudioInsightsToolbar_CacheLabel", "Cache Controls:");
+
+		static const FText CacheSizeTooltipText = LOCTEXT("AudioInsightsToolbar_CacheStats_CacheSizeTooltip", "Cache Size");
 		static const FText CacheStatsMemoryText = LOCTEXT("AudioInsightsToolbar_CacheStats_Memory", "{0} / {1}");
 		static const FText CacheStatsDurationText = LOCTEXT("AudioInsightsToolbar_CacheStats_Duration", " : Duration: ");
 		static const FText CacheStatsDurationValueText = LOCTEXT("AudioInsightsToolbar_CacheStats_DurationValue", "{0}s");
+
+		static const FText CacheStatsTimestampValueText = LOCTEXT("AudioInsightsToolbar_CacheStats_TimestampValue", "{0}");
+		static const FText CacheStatsCurrentTimeTooltipText = LOCTEXT("AudioInsightsToolbar_CacheStats_CurrentTimeTooltip", "Cache Playhead Time");
+		static const FText CacheStatsCacheBeginTimeTooltipText = LOCTEXT("AudioInsightsToolbar_CacheStats_CacheBeginTimeTooltip", "Cache Begin Time");
+		static const FText CacheStatsCacheEndTimeTooltipText = LOCTEXT("AudioInsightsToolbar_CacheStats_CacheEndTimeTooltip", "Cache End Time");
 
 		static const FText CacheSettingsHeaderText = LOCTEXT("AudioInsightsToolbar_CacheSettings_HeaderText", "Cache Settings");
 		static const FText CacheSettingsShowStatsText = LOCTEXT("AudioInsightsToolbar_CacheSettings_ShowCacheStats", "Show Cache Stats");
 		static const FText CacheSettingsShowStatsTooltipText = LOCTEXT("AudioInsightsToolbar_CacheSettings_ShowCacheStatsTooltip", "Shows/Hides Cache Stats");
 
+		static const FText NudgeBackTooltipText = LOCTEXT("AudioInsightsToolbar_NudgeBack_TooltipText", "Nudge cache playhead back");
+		static const FText NudgeForwardTooltipText = LOCTEXT("AudioInsightsToolbar_NudgeForward_TooltipText", "Nudge cache playhead forward");
+
+		static const FText TimelineRulerTooltipText = LOCTEXT("AudioInsightsToolbar_TimelineRuler_TooltipText", "Timeline ruler. Click-drag handle to scrub time. Ctrl+Scroll to zoom. Right-click drag to pan.");
+
 		static const FText SettingsTooltipText = LOCTEXT("AudioInsightsToolbar_Settings_TooltipText", "Settings");
+
+		constexpr double NudgeStepSeconds = 0.5;
 
 	} // namespace ToolbarWidgetsPrivate
 
@@ -50,14 +76,24 @@ namespace UE::Audio::Insights
 
 	void FToolbarWidgets::InitializeDelegates()
 	{
-		FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
+		FTraceModule& TraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
+		OnAnalysisStartingHandle = TraceModule.OnAnalysisStarting.AddRaw(this, &FToolbarWidgets::OnAnalysisStarting);
 
+		FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
 		OnTimingViewTimeMarkerChangedHandle = TimingViewExtender.OnTimingViewTimeMarkerChanged.AddRaw(this, &FToolbarWidgets::OnTimingViewTimeMarkerChanged);
 		OnTimeControlMethodResetHandle = TimingViewExtender.OnTimeControlMethodReset.AddRaw(this, &FToolbarWidgets::OnTimeControlMethodReset);
 	}
 
 	void FToolbarWidgets::DeinitializeDelegates()
 	{
+		FTraceModule& TraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
+
+		if (OnAnalysisStartingHandle.IsValid())
+		{
+			TraceModule.OnAnalysisStarting.Remove(OnAnalysisStartingHandle);
+			OnAnalysisStartingHandle.Reset();
+		}
+
 		FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
 
 		if (OnTimingViewTimeMarkerChangedHandle.IsValid())
@@ -73,22 +109,73 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	double FToolbarWidgets::GetCurrentRelativeTime() const
+	{
+		if (bIsPaused)
+		{
+			return PausedTimeMarker - BeginTimestamp;
+		}
+
+		if (!IAudioInsightsModule::IsLiveMonitoringSession())
+		{
+			return 0.0;
+		}
+
+		return FPlatformTime::Seconds() - GStartTime - BeginTimestamp;
+	}
+
+	void FToolbarWidgets::OnAnalysisStarting(const double Timestamp)
+	{
+#if WITH_EDITOR
+		BeginTimestamp = Timestamp - GStartTime;
+#else
+		BeginTimestamp = 0.0;
+#endif // WITH_EDITOR
+
+		TimelineViewRange = TRange<double>(0.0, 10.0);
+		bTimelineViewRangeSetByUser = false;
+	}
+
 	void FToolbarWidgets::OnTimingViewTimeMarkerChanged(double InTimeMarker)
 	{
+		// Only center the view on the first pause, not during scrubbing
+		if (!bIsPaused)
+		{
+			const double RelativeTime = InTimeMarker - BeginTimestamp;
+			const double HalfViewSize = TimelineViewRange.Size<double>() * 0.5;
+			TimelineViewRange = TRange<double>(RelativeTime - HalfViewSize, RelativeTime + HalfViewSize);
+			bTimelineViewRangeSetByUser = true;
+		}
+
 		bIsPaused = true;
+		PausedTimeMarker = InTimeMarker;
 	}
 
 	void FToolbarWidgets::OnTimeControlMethodReset()
 	{
 		bIsPaused = false;
+		bTimelineAutoScroll = true;
 	}
 
-	TSharedRef<SWidget> FToolbarWidgets::MakePauseButtonWidget()
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheLabelWidget()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		return SNew(STextBlock)
+			.Justification(ETextJustify::Center)
+			.Text(CacheLabelText);
+	}
+
+	TSharedRef<SWidget> FToolbarWidgets::MakeCachePauseButtonWidget()
 	{
 		using namespace ToolbarWidgetsPrivate;
 
 		return SNew(SButton)
 			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.IsEnabled_Lambda([]()
+			{
+				return IAudioInsightsModule::IsLiveMonitoringSession();
+			})
 			.ToolTipText_Lambda([this]()
 			{
 				return bIsPaused ? CacheResumeTooltipText : CachePauseTooltipText;
@@ -119,7 +206,7 @@ namespace UE::Audio::Insights
 					.AutoWidth()
 					[
 						SNew(SImage)
-						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.Pause"))
+						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.CacheControls.CachePause"))
 						.ColorAndOpacity_Lambda([this]()
 						{
 							return bIsPaused ? FStyleColors::AccentBlue : FSlateColor::UseForeground();
@@ -129,7 +216,206 @@ namespace UE::Audio::Insights
 			];
 	}
 
-	TSharedRef<SWidget> FToolbarWidgets::MakeCacheStatsWidget()
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheStopButtonWidget()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.IsEnabled_Lambda([]()
+			{
+				return IAudioInsightsModule::IsLiveMonitoringSession();
+			})
+			.ToolTipText_Lambda([this]()
+			{
+				const ECacheAndProcess Status = IAudioInsightsModule::GetChecked().GetTimingViewExtender().GetMessageCacheAndProcessingStatus();
+				return Status == ECacheAndProcess::None ? StopCacheActiveTooltipText : StopCacheTooltipText;
+			})
+			.OnClicked_Lambda([]()
+			{
+				IAudioInsightsModule::GetChecked().GetTimingViewExtender().StopCachingAndProcessingNewMessages();
+				return FReply::Handled();
+			})
+			[
+				SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.CacheControls.CacheStop"))
+						.ColorAndOpacity_Lambda([]()
+						{
+							const ECacheAndProcess Status = IAudioInsightsModule::GetChecked().GetTimingViewExtender().GetMessageCacheAndProcessingStatus();
+							return Status == ECacheAndProcess::None ? FStyleColors::AccentBlue : FSlateColor::UseForeground();
+						})
+					]
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheResumeButtonWidget()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.IsEnabled_Lambda([]()
+			{
+				return IAudioInsightsModule::IsLiveMonitoringSession();
+			})
+			.ToolTipText(ResumeCacheTooltipText)
+			.OnClicked_Lambda([]()
+			{
+				IAudioInsightsModule::GetChecked().GetTimingViewExtender().ResumeTimeMarker();
+				return FReply::Handled();
+			})
+			[
+				SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.CacheControls.CacheResume"))
+						.ColorAndOpacity_Lambda([]()
+						{
+							const ECacheAndProcess Status = IAudioInsightsModule::GetChecked().GetTimingViewExtender().GetMessageCacheAndProcessingStatus();
+							return Status == ECacheAndProcess::Latest ? FStyleColors::AccentBlue : FSlateColor::UseForeground();
+						})
+					]
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheFollowButtonWidget()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.Visibility_Lambda([]()
+			{
+				return IAudioInsightsModule::IsLiveMonitoringSession() ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			.ToolTipText_Lambda([this]()
+			{
+				return bTimelineAutoScroll ? FollowEnabledTooltipText : FollowDisabledTooltipText;
+			})
+			.OnClicked_Lambda([this]()
+			{
+				bTimelineAutoScroll = !bTimelineAutoScroll;
+
+				return FReply::Handled();
+			})
+			[
+				SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(SImage)
+						.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.CacheControls.CacheFollowPlayhead"))
+						.ColorAndOpacity_Lambda([this]()
+						{
+							return bTimelineAutoScroll ? FStyleColors::AccentBlue : FSlateColor::UseForeground();
+						})
+					]
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheCurrentTimestampWidget()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		return SNew(SBox)
+			.MinDesiredWidth(40.0f)
+			.HAlign(HAlign_Left)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+				.Padding(FMargin(4.0f, 2.0f))
+				[
+					SNew(STextBlock)
+					.Justification(ETextJustify::Center)
+					.ColorAndOpacity(FStyleColors::AccentBlue)
+					.ToolTipText(CacheStatsCurrentTimeTooltipText)
+					.Text_Lambda([this]()
+					{
+						const double CurrentTime = GetCurrentRelativeTime();
+
+						return FText::Format(CacheStatsTimestampValueText
+											, FText::AsNumber(CurrentTime, FSlateStyle::Get().GetShortTimeFormat()));
+					})
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheBeginTimestampWidget()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		return SNew(SBox)
+			.MinDesiredWidth(40.0f)
+			.HAlign(HAlign_Left)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+				.Padding(FMargin(4.0f, 2.0f))
+				[
+					SNew(STextBlock)
+					.Justification(ETextJustify::Center)
+					.ToolTipText(CacheStatsCacheBeginTimeTooltipText)
+					.Text_Lambda([this]()
+					{
+						FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+						const double BeginTime = CacheManager.GetCacheStartTimeStamp() - BeginTimestamp;
+
+						return FText::Format(CacheStatsTimestampValueText
+											, FText::AsNumber(BeginTime, FSlateStyle::Get().GetShortTimeFormat()));
+					})
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheEndTimestampWidget()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		return SNew(SBox)
+			.MinDesiredWidth(40.0f)
+			.HAlign(HAlign_Left)
+			[
+				SNew(SBorder)
+				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+				.Padding(FMargin(4.0f, 2.0f))
+				[
+					SNew(STextBlock)
+					.Justification(ETextJustify::Center)
+					.ToolTipText(CacheStatsCacheEndTimeTooltipText)
+					.Text_Lambda([this]()
+					{
+						FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+						const double EndTime = CacheManager.GetCacheEndTimeStamp() - BeginTimestamp;
+
+						return FText::Format(CacheStatsTimestampValueText
+											, FText::AsNumber(EndTime, FSlateStyle::Get().GetShortTimeFormat()));
+					})
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheSizeAndDurationWidget()
 	{
 		using namespace ToolbarWidgetsPrivate;
 
@@ -137,6 +423,11 @@ namespace UE::Audio::Insights
 
 		const auto CacheStatsVisibilityLambda = []()
 		{
+			if (!IAudioInsightsModule::IsLiveMonitoringSession())
+			{
+				return EVisibility::Collapsed;
+			}
+
 			if (const TObjectPtr<const UAudioInsightsSettings> Settings = GetDefault<UAudioInsightsSettings>())
 			{
 				const FCacheSettings& CacheSettings = Settings->CacheSettings;
@@ -148,23 +439,12 @@ namespace UE::Audio::Insights
 
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
-			.Padding(12.0f, 0.0f, 0.0f, 0.0f)
 			.VAlign(VAlign_Center)
 			.AutoWidth()
 			[
 				SNew(STextBlock)
 				.Justification(ETextJustify::Center)
-				.ColorAndOpacity(CacheStatsColor)
-				.Text(CacheStatsTitleText)
-				.Visibility_Lambda(CacheStatsVisibilityLambda)
-			]
-
-			+ SHorizontalBox::Slot()
-			.VAlign(VAlign_Center)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Justification(ETextJustify::Center)
+				.ToolTipText(CacheSizeTooltipText)
 				.Text_Lambda([]()
 				{
 					FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
@@ -204,6 +484,146 @@ namespace UE::Audio::Insights
 										, FText::AsNumber(CacheDuration, FSlateStyle::Get().GetShortTimeFormat()));
 				})
 				.Visibility_Lambda(CacheStatsVisibilityLambda)
+			];
+	}
+
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheNudgeBackButtonWidget()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(NudgeBackTooltipText)
+			.IsFocusable(false)
+			.OnClicked_Lambda([this]()
+			{
+				FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+				FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
+
+				const double ClampMin = CacheManager.GetCacheStartTimeStamp();
+				const double CurrentTime = bIsPaused ? PausedTimeMarker : CacheManager.GetCacheEndTimeStamp();
+				const double NewTime = FMath::Max(CurrentTime - NudgeStepSeconds, ClampMin);
+
+				TimingViewExtender.PauseTimeMarker(NewTime, ESystemControllingTimeMarker::External);
+
+				return FReply::Handled();
+			})
+			[
+				SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					SNew(SImage)
+					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.CacheControls.CacheNudgeBackward"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheNudgeForwardButtonWidget()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		return SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
+			.ToolTipText(NudgeForwardTooltipText)
+			.IsFocusable(false)
+			.OnClicked_Lambda([this]()
+			{
+				FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+				FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
+
+				const double ClampMax = CacheManager.GetCacheEndTimeStamp();
+				const double CurrentTime = bIsPaused ? PausedTimeMarker : ClampMax;
+				const double NewTime = FMath::Min(CurrentTime + NudgeStepSeconds, ClampMax);
+
+				TimingViewExtender.PauseTimeMarker(NewTime, ESystemControllingTimeMarker::External);
+
+				return FReply::Handled();
+			})
+			[
+				SNew(SBox)
+				.HeightOverride(16.0f)
+				[
+					SNew(SImage)
+					.Image(FSlateStyle::Get().GetBrush("AudioInsights.Icon.CacheControls.CacheNudgeForward"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			];
+	}
+
+	TSharedRef<SWidget> FToolbarWidgets::MakeCacheTimelineRulerWidget()
+	{
+		using namespace ToolbarWidgetsPrivate;
+
+		return SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
+			.ToolTipText(TimelineRulerTooltipText)
+			[
+				SNew(SBox)
+				.HeightOverride(22.0f)
+				[
+					SNew(SSimpleTimeSlider)
+					.DesiredSize(FVector2f(200.0f, 22.0f))
+					.ScrubPosition_Lambda([this]() -> double
+					{
+						return GetCurrentRelativeTime();
+					})
+					.ViewRange_Lambda([this]() -> TRange<double>
+					{
+						if (bTimelineAutoScroll && !bIsPaused)
+						{
+							if (!IAudioInsightsModule::IsLiveMonitoringSession())
+							{
+								const double TraceDuration = IAudioInsightsModule::GetChecked().GetTimingViewExtender().GetCurrentTraceDurationSeconds();
+								return TRange<double>(0.0, FMath::Max(TraceDuration, 1.0));
+							}
+
+							constexpr double DefaultViewWindow = 50.0;
+							const double ViewWindow = bTimelineViewRangeSetByUser
+								? TimelineViewRange.Size<double>()
+								: DefaultViewWindow;
+							const double CurrentTime = GetCurrentRelativeTime();
+							return TRange<double>(CurrentTime - ViewWindow, CurrentTime);
+						}
+
+						return TimelineViewRange;
+					})
+					.ClampRange_Lambda([this]() -> TRange<double>
+					{
+						if (!IAudioInsightsModule::IsLiveMonitoringSession())
+						{
+							const double TraceDuration = IAudioInsightsModule::GetChecked().GetTimingViewExtender().GetCurrentTraceDurationSeconds();
+							return TRange<double>(0.0, FMath::Max(TraceDuration, 1.0));
+						}
+
+						FAudioInsightsCacheManager& CacheManager = IAudioInsightsModule::GetChecked().GetCacheManager();
+						const double ClampMin = CacheManager.GetCacheStartTimeStamp() - BeginTimestamp;
+						const double ClampMax = CacheManager.GetCacheEndTimeStamp() - BeginTimestamp;
+
+						if (ClampMax <= ClampMin)
+						{
+							return TRange<double>(0.0, 1.0);
+						}
+
+						return TRange<double>(ClampMin, ClampMax);
+					})
+					.AllowZoom(true)
+					.AllowPan(true)
+					.ClampRangeHighlightSize(1.0f)
+					.ClampRangeHighlightColor(FLinearColor(0.07f, 0.50f, 0.85f, 0.3f)) // cache region highlight color
+					.OnScrubPositionChanged_Lambda([this](double NewValue, bool /*bIsScrubbing*/)
+					{
+						const double AbsoluteTime = NewValue + BeginTimestamp;
+						FAudioInsightsTimingViewExtender& TimingViewExtender = IAudioInsightsModule::GetChecked().GetTimingViewExtender();
+						TimingViewExtender.PauseTimeMarker(AbsoluteTime, ESystemControllingTimeMarker::External);
+					})
+					.OnViewRangeChanged_Lambda([this](TRange<double> NewRange)
+					{
+						TimelineViewRange = NewRange;
+						bTimelineViewRangeSetByUser = true;
+						bTimelineAutoScroll = false;
+					})
+				]
 			];
 	}
 
