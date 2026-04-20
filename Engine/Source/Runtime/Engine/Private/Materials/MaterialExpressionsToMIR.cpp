@@ -5291,6 +5291,17 @@ void UMaterialExpressionAbsorptionMediumMaterialOutput::Build(MIR::FEmitter& Em)
 	Em.SetCustomOutputs(TEXTVIEW("AbsorptionMediumMaterialOutput"), OutputValues, MIR::EMaterialOutputFrequency::PerPixel);
 }
 
+void UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::Build(MIR::FEmitter& Em)
+{
+	Em.CheckMaterialDomainIsAnyOf({ MD_Volume });
+
+	FValueRef InputValue = Em.CastToFloat(Em.InputDefaultFloat(&ContainsMatter, 1.0f), 1);
+	Em.SetCustomOutputs(TEXTVIEW("VolumetricCloudEmptySpaceSkippingOutput"), { &InputValue, 1 }, MIR::EMaterialOutputFrequency::PerPixel, [](FMaterialIRModule& Module)
+	{
+		Module.AddEnvironmentDefine(TEXT("MATERIAL_VOLUMETRIC_CLOUD_EMPTY_SPACE_SKIPPING_OUTPUT"));
+	});
+}
+
 void UMaterialExpressionDecalDerivative::Build(MIR::FEmitter& Em)
 {
 	Em.CheckMaterialDomainIsAnyOf({ MD_DeferredDecal });
