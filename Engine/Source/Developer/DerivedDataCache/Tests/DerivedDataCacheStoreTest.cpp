@@ -1519,6 +1519,19 @@ TEST_CASE("DerivedData::CacheStore", "[DerivedData]")
 			UE_LOGFMT(LogDerivedDataCache, Display, "Skipping test of Cloud cache store because it could not be created.");
 		}
 	}
+
+	SECTION("Throttle")
+	{
+		FStringView Config = TEXTVIEW("(Throttle=(Type=Memory,LatencyMS=1,MaxBytesPerSecond=1000000000))");
+		TUniquePtr<ICache> Cache(CreateCache(Config));
+		CHECKED_IF(Cache)
+		{
+			TestCacheValues(*Cache);
+			TestCacheRecords(*Cache);
+			TestPartialCacheRecords(*Cache);
+			TestCacheDeterminism(*Cache);
+		}
+	}
 }
 
 // Disabled by default because the determinism tests are not reliable due to the replication delay for the refs.
