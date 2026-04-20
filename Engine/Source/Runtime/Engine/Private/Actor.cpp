@@ -5978,7 +5978,7 @@ void AActor::RegisterAllComponents()
 
 	// 0 - means register all components
 	bool bAllRegistered = IncrementalRegisterComponents(0);
-	check(bAllRegistered);
+	ensureMsgf(bAllRegistered, TEXT("Actor %s RegisterAllComponents failed to register some components."), *this->GetFullName());
 }
 
 namespace UE
