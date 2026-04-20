@@ -26,7 +26,11 @@ namespace UE::EditorPixelStreaming2
 
 		UE_API virtual FString ToString() override;
 
+#if PLATFORM_APPLE
+		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::Default; }
+#else
 		virtual EVideoProducerCapabilities GetCapabilities() { return EVideoProducerCapabilities::ProducesPreprocessedFrames; }
+#endif
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnFrameSizeChanged, TWeakPtr<FIntRect>);
 		FOnFrameSizeChanged OnFrameSizeChanged;
