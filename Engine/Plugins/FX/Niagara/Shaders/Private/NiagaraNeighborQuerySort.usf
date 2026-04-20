@@ -14,6 +14,12 @@
 
 #define NEIGHBORQUERY_INVALID_CELL 0xFFFFFFFF
 
+// NQ_DIST_BITS is set via ModifyCompilationEnvironment from
+// NiagaraNeighborQuerySort::NQDistBits (single source of truth in NiagaraNeighborQuerySort.h).
+// CellIdBuffer slots store (CellId << NQ_DIST_BITS) | QuantizedDistToCenter.
+// The bitonic scatter sorts by this combined key, producing closest-first order
+// within each cell. All cell ID extractions below use >> NQ_DIST_BITS.
+
 //////////////////////////////////////////////////////////////////////////
 // Pass 2: Histogram — count particles per cell
 //////////////////////////////////////////////////////////////////////////
@@ -29,6 +35,9 @@ uint			NumSlots;
 uint			GroupsX;
 
 #ifdef USE_BITONIC_HISTOGRAM
+#if NQ_DIST_BITS > 0
+#error "USE_BITONIC_HISTOGRAM is incompatible with NQ_DIST_BITS > 0 — run detection needs shifted comparisons"
+#endif
 
 groupshared int SortedCellIds[THREADGROUP_SIZE];
 
@@ -160,9 +169,10 @@ void HistogramCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThrea
 		return;
 	}
 
-	int CellId = CellIdBuffer[SlotIndex];
-	if (CellId != (int)NEIGHBORQUERY_INVALID_CELL)
+	int CombinedKey = CellIdBuffer[SlotIndex];
+	if (CombinedKey != (int)NEIGHBORQUERY_INVALID_CELL)
 	{
+		uint CellId = (uint)CombinedKey >> NQ_DIST_BITS;
 		InterlockedAdd(CellCountBuffer[CellId], 1);
 	}
 #endif
@@ -389,36 +399,43 @@ void ScatterCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadI
 	// Sort by cell ID, carrying slot indices as satellite data
 	BitonicSortScatterShared(LocalId);
 
-	// After sort, read back this thread's (potentially moved) cell ID and slot index
+	// After sort, read back this thread's (potentially moved) combined key and slot index.
+	// Extract the true cell ID from the high bits; the low NQ_DIST_BITS bits carry the
+	// quantized distance used to achieve closest-first order within each cell.
 	MyCellId = ScatterSortedCellIds[LocalId];
 	uint MySlotIndex = ScatterSortedSlotIndices[LocalId];
 	bool IsValid = (MyCellId != (int)NEIGHBORQUERY_INVALID_CELL);
+	uint MyExtractedCellId = (uint)MyCellId >> NQ_DIST_BITS;
 
-	// Compute local offset within the run: distance from the run start
+	// Compute local offset within the run: distance from the run start.
+	// Compare extracted cell IDs so all particles in the same NQ cell form one run
+	// regardless of their different QuantizedDist values.
 	uint LocalOffset = 0;
 	if (IsValid)
 	{
-		for (uint j = LocalId; j > 0 && ScatterSortedCellIds[j - 1] == MyCellId; j--)
+		for (uint j = LocalId; j > 0 && ((uint)ScatterSortedCellIds[j - 1] >> NQ_DIST_BITS) == MyExtractedCellId; j--)
 		{
 			LocalOffset++;
 		}
 	}
 
 	// First thread of each run claims a contiguous block via one coalesced atomic
-	// and writes the base position to shared memory for the rest of the run to read
-	bool IsRunStart = IsValid && ((LocalId == 0) || (ScatterSortedCellIds[LocalId - 1] != MyCellId));
+	// and writes the base position to shared memory for the rest of the run to read.
+	bool IsRunStart = IsValid && ((LocalId == 0) || (((uint)ScatterSortedCellIds[LocalId - 1] >> NQ_DIST_BITS) != MyExtractedCellId));
 	if (IsRunStart)
 	{
-		// Count run length forward
+		// Count run length forward (same extracted cell ID)
 		uint RunCount = 1;
-		for (uint k = LocalId + 1; k < THREADGROUP_SIZE && ScatterSortedCellIds[k] == MyCellId; k++)
+		for (uint k = LocalId + 1; k < THREADGROUP_SIZE && ((uint)ScatterSortedCellIds[k] >> NQ_DIST_BITS) == MyExtractedCellId; k++)
 		{
 			RunCount++;
 		}
 
-		// One atomic per unique cell per group — claim a contiguous block
+		// One atomic per unique cell per group — claim a contiguous block.
+		// Particles land in ParticleListBuffer in closest-to-cell-center order
+		// within the block (guaranteed by the combined-key sort above).
 		int WriteBase;
-		InterlockedAdd(CellOffsetBuffer[MyCellId], (int)RunCount, WriteBase);
+		InterlockedAdd(CellOffsetBuffer[MyExtractedCellId], (int)RunCount, WriteBase);
 		RunWriteBase[LocalId] = (uint)WriteBase;
 	}
 	GroupMemoryBarrierWithGroupSync();
@@ -432,7 +449,7 @@ void ScatterCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadI
 		// Write the particle ID index and AcquireTag to the pre-computed position — no atomic needed
 		ParticleListBuffer[WritePos] = bHasPersistentIDBuffers
 			? ParticleIdIndexBuffer[MySlotIndex]
-			: (int)(MySlotIndex / MaxCellsPerParticle);
+			: (int)(MySlotIndex / max(MaxCellsPerParticle, 1u));
 		if (bHasPersistentIDBuffers)
 		{
 			AcquireTagListBuffer[WritePos] = AcquireTagBuffer[MySlotIndex];
@@ -441,20 +458,23 @@ void ScatterCS(uint3 GroupId : SV_GroupID, uint3 GroupThreadId : SV_GroupThreadI
 #else
 	// Direct atomic path: one InterlockedAdd per valid slot.
 	// Simpler, faster when contention is low (sparse grids, many unique cells).
+	// NOTE: this path does NOT preserve closest-first order within cells.
+	//       SDF inner-loop early-exit requires USE_BITONIC_SCATTER (enabled above).
 	if (SlotIndex >= NumSlots)
 	{
 		return;
 	}
 
-	int CellId = CellIdBuffer[SlotIndex];
-	if (CellId != (int)NEIGHBORQUERY_INVALID_CELL)
+	int CombinedKeyDirect = CellIdBuffer[SlotIndex];
+	if (CombinedKeyDirect != (int)NEIGHBORQUERY_INVALID_CELL)
 	{
+		uint CellId = (uint)CombinedKeyDirect >> NQ_DIST_BITS;
 		int WritePos;
 		InterlockedAdd(CellOffsetBuffer[CellId], 1, WritePos);
 
 		ParticleListBuffer[WritePos] = bHasPersistentIDBuffers
 			? ParticleIdIndexBuffer[SlotIndex]
-			: (int)(SlotIndex / MaxCellsPerParticle);
+			: (int)(SlotIndex / max(MaxCellsPerParticle, 1u));
 		if (bHasPersistentIDBuffers)
 		{
 			AcquireTagListBuffer[WritePos] = AcquireTagBuffer[SlotIndex];

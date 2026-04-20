@@ -29,6 +29,7 @@ namespace NDINeighborQueryLocal
 	static const FName AddParticleToNeighborCellsFunctionName(TEXT("AddParticleToNeighborCells"));
 	static const FName GetParticleNeighborCountFunctionName(TEXT("GetParticleNeighborCount"));
 	static const FName GetParticleNeighborFunctionName(TEXT("GetParticleNeighbor"));
+	static const FName UnitToCellCornerFloatIndexFunctionName(TEXT("UnitToCellCornerFloatIndex"));
 }
 
 
@@ -77,8 +78,10 @@ void FNDINeighborQueryInstanceData_RT::ResizeBuffers(FRDGBuilder& GraphBuilder)
 		AllocatedNumSlots = NumSlots;
 	}
 
-	// Release persistent-ID-only buffers when persistent IDs are disabled (mode transition)
-	if (!bUsePersistentIDs)
+	// Release persistent-ID-only buffers when persistent IDs are disabled or count-only mode is active.
+	// In count-only mode only the histogram runs — scatter is skipped, so there is no need to carry
+	// particle indices or acquire tags through the sort, regardless of bUsePersistentIDs.
+	if (!bUsePersistentIDs || bCountOnly)
 	{
 		ParticleIdIndexBuffer.Release();
 		AcquireTagBuffer.Release();
@@ -285,6 +288,22 @@ void UNiagaraDataInterfaceNeighborQuery::GetFunctionsInternal(TArray<FNiagaraFun
 		OutFunctions.Add(Sig);
 	}
 
+	// UnitToCellCornerFloatIndex(Unit) -> Index
+	// Like UnitToFloatIndex but without the -0.5 center offset.
+	// Returns indices where cell boundaries align with integers, suitable for floor()-based cell assignment.
+	// Use with AddParticle (which uses floor) for correct -1 to 0 asymmetric gather in P2G rasterization.
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = UnitToCellCornerFloatIndexFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Unit")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Index")));
+
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		OutFunctions.Add(Sig);
+	}
+
 }
 #endif
 
@@ -384,6 +403,11 @@ void UNiagaraDataInterfaceNeighborQuery::GetParameterDefinitionHLSL(const FNiaga
 {
 	Super::GetParameterDefinitionHLSL(ParamInfo, OutHLSL);
 
+	// Inject NQ_DIST_BITS before the template so the .ush picks up the C++ constant
+	// instead of its fallback default. The #ifndef guard in the .ush prevents redefinition
+	// when multiple NeighborQuery DIs are present in the same shader.
+	OutHLSL += FString::Printf(TEXT("#ifndef NQ_DIST_BITS\n#define NQ_DIST_BITS %u\n#endif\n"), NiagaraNeighborQuerySort::NQDistBits);
+
 	const TMap<FString, FStringFormatArg> TemplateArgs =
 	{
 		{TEXT("ParameterName"), ParamInfo.DataInterfaceHLSLSymbol},
@@ -398,6 +422,25 @@ bool UNiagaraDataInterfaceNeighborQuery::GetFunctionHLSL(const FNiagaraDataInter
 	bool ParentRet = Super::GetFunctionHLSL(ParamInfo, FunctionInfo, FunctionInstanceIndex, OutHLSL);
 	if (ParentRet)
 	{
+		return true;
+	}
+
+	// UnitToCellCornerFloatIndex — like UnitToFloatIndex but without the -0.5 center offset.
+	// Cell boundaries land on integers so floor() gives the correct cell index.
+	if (FunctionInfo.DefinitionName == UnitToCellCornerFloatIndexFunctionName)
+	{
+		static const TCHAR* FormatSample = TEXT(R"(
+			void {FunctionName}(float3 In_Unit, out float3 Out_Index)
+			{
+				Out_Index = In_Unit * {NumCellsName};
+			}
+		)");
+
+		TMap<FString, FStringFormatArg> Args = {
+			{ TEXT("FunctionName"), FunctionInfo.InstanceName },
+			{ TEXT("NumCellsName"), ParamInfo.DataInterfaceHLSLSymbol + UNiagaraDataInterfaceRWBase::NumCellsName },
+		};
+		OutHLSL += FString::Format(FormatSample, Args);
 		return true;
 	}
 
@@ -561,9 +604,27 @@ void UNiagaraDataInterfaceNeighborQuery::SetNumCells(FVectorVMExternalFunctionCo
 		bool bSuccess = (InstData.Get() != nullptr && Context.GetNumInstances() == 1 && NewNumCellsX >= 1 && NewNumCellsY >= 1 && NewNumCellsZ >= 1 && NewMaxCellsPerParticle >= 1);
 
 		const uint64 NumTotalCells = (uint64) NewNumCellsX * NewNumCellsY * NewNumCellsZ;
-		if (NumTotalCells == 0 || NumTotalCells > (uint64)GMaxNiagaraNeighborQueryCells)
+		if (NumTotalCells > NiagaraNeighborQuerySort::NQMaxSortCells)
 		{
-			UE_LOGF(LogNiagara, Error, "NiagaraDataInterfaceNeighborQuery - Invalid NumCells(%dx%dx%d) with total = %llu exceeds the maximum of %d for '%ls'.", NewNumCellsX, NewNumCellsY, NewNumCellsZ, NumTotalCells, GMaxNiagaraNeighborQueryCells, *GetFullNameSafe(this));
+			// The sort key packs CellId into (32 - NQ_DIST_BITS) high bits. If the total
+			// cell count exceeds 1 << (32 - NQ_DIST_BITS) the cell ID overflows into the
+			// distance bits, silently corrupting the histogram and scatter passes.
+			UE_LOGF(LogNiagara, Error,
+				"NiagaraDataInterfaceNeighborQuery - NumCells(%dx%dx%d) total %llu exceeds the sort key limit of %llu (NQ_DIST_BITS=%u). "
+				"Reduce the grid resolution for '%ls'.",
+				NewNumCellsX, NewNumCellsY, NewNumCellsZ, NumTotalCells,
+				NiagaraNeighborQuerySort::NQMaxSortCells,
+				NiagaraNeighborQuerySort::NQDistBits,
+				*GetFullNameSafe(this));
+			bSuccess = false;
+		}
+		else if (NumTotalCells == 0 || NumTotalCells > (uint64)GMaxNiagaraNeighborQueryCells)
+		{
+			UE_LOGF(LogNiagara, Error,
+				"NiagaraDataInterfaceNeighborQuery - Invalid NumCells(%dx%dx%d) with total = %llu exceeds the maximum of %d for '%ls'.",
+				NewNumCellsX, NewNumCellsY, NewNumCellsZ, NumTotalCells,
+				GMaxNiagaraNeighborQueryCells,
+				*GetFullNameSafe(this));
 			bSuccess = false;
 		}
 
@@ -645,6 +706,15 @@ void FNiagaraDataInterfaceProxyNeighborQuery::ResetData(const FNDIGpuComputeRese
 		ProxyData->NumCells.X, ProxyData->NumCells.Y, ProxyData->NumCells.Z,
 		ProxyData->NumParticles, ProxyData->AllocatedNumSlots, ProxyData->AllocatedNumCells, ProxyData->bUsePersistentIDs);
 
+	// Only clear the write-side slot buffers (CellIdBuffer, ParticleIdIndexBuffer, AcquireTagBuffer).
+	// These are written by AddParticle in the output stage; the INVALID_CELL sentinel in CellIdBuffer
+	// ensures unused slots are skipped by the Histogram pass.
+	//
+	// Do NOT clear CellCountBuffer or CellOffsetBuffer here. Those are derived outputs of the sort
+	// passes (Histogram + PrefixSum) and are correctly cleared in PreStage only for the emitter that
+	// owns the write. Clearing them in ResetData is wrong when a read-only emitter has bResetData=true:
+	// that would call ResetData and destroy counts just filled by the writer's PostStage sort passes,
+	// causing the reader to see 0 particle counts (intermittent flicker on reader-emitter resets).
 	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
 	if (ProxyData->CellIdBuffer.IsValid())
 	{
@@ -657,10 +727,6 @@ void FNiagaraDataInterfaceProxyNeighborQuery::ResetData(const FNDIGpuComputeRese
 	if (ProxyData->AcquireTagBuffer.IsValid())
 	{
 		AddClearUAVPass(GraphBuilder, ProxyData->AcquireTagBuffer.GetOrCreateUAV(GraphBuilder), 0);
-	}
-	if (ProxyData->CellCountBuffer.IsValid())
-	{
-		AddClearUAVPass(GraphBuilder, ProxyData->CellCountBuffer.GetOrCreateUAV(GraphBuilder), 0);
 	}
 }
 
@@ -863,8 +929,29 @@ bool UNiagaraDataInterfaceNeighborQuery::CopyToInternal(UNiagaraDataInterface* D
 #if WITH_EDITOR
 void UNiagaraDataInterfaceNeighborQuery::GetFeedback(UNiagaraSystem* InAsset, UNiagaraComponent* InComponent, TArray<FNiagaraDataInterfaceError>& OutErrors, TArray<FNiagaraDataInterfaceFeedback>& OutWarnings, TArray<FNiagaraDataInterfaceFeedback>& OutInfo)
 {
+	using namespace NDINeighborQueryLocal;
+
 	Super::GetFeedback(InAsset, InComponent, OutErrors, OutWarnings, OutInfo);
-	if (!InAsset || !bUsePersistentIDs)
+
+	// Inform the user of the sort key cell-count limit so they know to watch for it at runtime.
+	// (NumCells is set dynamically via SetNumCells, so we can only check the limit here, not the actual value.)
+	if (NiagaraNeighborQuerySort::NQDistBits > 0)
+	{
+		OutInfo.Add(FNiagaraDataInterfaceFeedback(
+			FText::Format(
+				LOCTEXT("SortKeyCellLimitInfo",
+					"Sort key limit: NQ_DIST_BITS={0} — max grid cells = {1} (approx {2}^3). "
+					"Exceeding this will silently corrupt the counting sort. "
+					"Reduce the grid resolution to stay within the limit."),
+				FText::AsNumber(NiagaraNeighborQuerySort::NQDistBits),
+				FText::AsNumber(NiagaraNeighborQuerySort::NQMaxSortCells),
+				FText::AsNumber((uint32)FMath::RoundToInt(FMath::Pow((float)NiagaraNeighborQuerySort::NQMaxSortCells, 1.0f / 3.0f)))),
+			LOCTEXT("SortKeyCellLimitInfoSummary", "Sort key cell-count limit"),
+			FNiagaraDataInterfaceFix()
+		));
+	}
+
+	if (!InAsset)
 	{
 		return;
 	}
@@ -877,8 +964,8 @@ void UNiagaraDataInterfaceNeighborQuery::GetFeedback(UNiagaraSystem* InAsset, UN
 			continue;
 		}
 
-		// Check if this emitter references this DI
-		bool bFound = false;
+		// Find this DI's name and check sim stage metadata in a single pass over scripts
+		FName DIName = NAME_None;
 		TArray<UNiagaraScript*> Scripts;
 		EmitterData->GetScripts(Scripts, false);
 		for (const UNiagaraScript* Script : Scripts)
@@ -887,21 +974,54 @@ void UNiagaraDataInterfaceNeighborQuery::GetFeedback(UNiagaraSystem* InAsset, UN
 			{
 				continue;
 			}
-			for (const FNiagaraScriptDataInterfaceInfo& DIInfo : Script->GetCachedDefaultDataInterfaces())
+
+			// Resolve the DI name if we haven't yet
+			if (DIName.IsNone())
 			{
-				if (DIInfo.DataInterface && DIInfo.DataInterface->Equals(this))
+				for (const FNiagaraScriptDataInterfaceInfo& DIInfo : Script->GetCachedDefaultDataInterfaces())
 				{
-					bFound = true;
-					break;
+					if (DIInfo.DataInterface && DIInfo.DataInterface->GetClass() == GetClass() && DIInfo.DataInterface->Equals(this))
+					{
+						DIName = DIInfo.Name;
+						break;
+					}
 				}
 			}
-			if (bFound)
+
+			// Check sim stage metadata for non-particle-writing stages that output to this DI
+			if (!DIName.IsNone())
 			{
-				break;
+				TConstArrayView<FSimulationStageMetaData> StageMetaData = Script->GetSimulationStageMetaData();
+				for (int32 StageIdx = 1; StageIdx < StageMetaData.Num(); ++StageIdx)
+				{
+					const FSimulationStageMetaData& StageMeta = StageMetaData[StageIdx];
+					if (StageMeta.OutputDestinations.Contains(DIName))
+					{
+						OutWarnings.Add(FNiagaraDataInterfaceFeedback(
+							FText::Format(LOCTEXT("NQNonParticleWriteStage",
+								"NeighborQuery '{0}' is output of simulation stage '{1}' which does not write particles. "
+								"AddParticle uses ExecIndex() for slot addressing, which requires a particle-writing stage. "
+								"Move the AddParticle call into the Particle Update stage or another stage that writes particle attributes."),
+								FText::FromName(DIName),
+								FText::FromName(StageMeta.SimulationStageName)),
+							LOCTEXT("NQNonParticleWriteStageSummary", "NeighborQuery AddParticle should be in a particle-writing stage"),
+							FNiagaraDataInterfaceFix()
+						));
+
+						// #todo(dmp): duplicate error since it doesn't propagate properly
+						UE_LOGF(LogNiagara, Warning, "NiagaraDataInterfaceNeighborQuery - AddParticle should be in a particle-writing stage.  Use at your own risk.'");
+					}
+				}
 			}
 		}
 
-		if (bFound && !EmitterData->RequiresPersistentIDs())
+		if (DIName.IsNone())
+		{
+			continue;
+		}
+
+		// Check persistent ID requirement
+		if (bUsePersistentIDs && !EmitterData->RequiresPersistentIDs())
 		{
 			FNiagaraDataInterfaceFix FixDelegate;
 			FixDelegate.BindLambda([EmitterData]()
