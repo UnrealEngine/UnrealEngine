@@ -18,11 +18,6 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 
-// AssetTools
-//#include "AssetTools.h"
-//#include "AssetToolsModule.h"
-//#include "IAssetTypeActions.h"
-
 // ContentBrowser
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
@@ -47,7 +42,6 @@ namespace UE::Insights::ObjectProfiler
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FEditorAssetInfoProvider::FEditorAssetInfoCategory::FEditorAssetInfoCategory()
-	//: Path(FText::GetEmpty())
 {
 }
 
@@ -58,7 +52,6 @@ FText FEditorAssetInfoProvider::FEditorAssetInfoCategory::GetDisplayName() const
 	if (Def)
 	{
 		return Def->GetAssetDisplayName();
-		//return Path.GetCategoryText();
 	}
 	return FText::GetEmpty();
 }
@@ -80,13 +73,9 @@ const FSlateBrush* FEditorAssetInfoProvider::FEditorAssetInfoCategory::GetIcon()
 {
 	if (Def)
 	{
-		//if (const UClass* Class = FindObject<UClass>(nullptr, *ClassName.ToString()))
 		if (const UClass* Class = FindFirstObject<UClass>(ClassName.ToString()))
 		{
 			return FSlateIconFinder::FindIconBrushForClass(Class);
-
-			//FAssetData AssetData(Class);
-			//return Def->GetIconBrush(AssetData, Class->GetFName());
 		}
 	}
 	return nullptr;
@@ -132,7 +121,7 @@ const IAssetInfoCategory& FEditorAssetInfoProvider::GetClassCategory(FName InCla
 				// TBD: Use category path (with sub-categories)...
 				//Category.Path = CategoryPaths[0]; // TBD: ???
 				//Category.DisplayName = CategoryPaths[0].GetCategoryText();
-				
+
 				// TBD: Maybe we should cache these:
 				//Category.DisplayName = Def->GetAssetDisplayName()
 				//Category.Color = Def->GetAssetColor();
@@ -183,11 +172,39 @@ const FSlateBrush* FEditorAssetInfoProvider::GetIcon(const FAssetData& InAssetDa
 const FSlateBrush* FEditorAssetInfoProvider::GetThumbnail(const FAssetData& InAssetData, const FName InClassName) const
 {
 	const FEditorAssetInfoCategory& Category = static_cast<const FEditorAssetInfoCategory&>(GetClassCategory(InClassName));
+
+	const FSlateBrush* Brush = nullptr;
+
 	if (Category.Def)
 	{
-		return Category.Def->GetThumbnailBrush(InAssetData, InClassName);
+		// Try getting the thumbnail brush unique for the given asset data.
+		Brush = Category.Def->GetThumbnailBrush(InAssetData, InClassName);
+		if (!Brush)
+		{
+			const FName AssetClassName = InAssetData.AssetClassPath.GetAssetName();
+			if (AssetClassName != InClassName)
+			{
+				Brush = Category.Def->GetThumbnailBrush(InAssetData, AssetClassName);
+			}
+		}
+
+		if (!Brush)
+		{
+			// Get the class thumbnail brush.
+			Brush = FSlateIconFinder::FindIconBrushForClass(Category.Def->GetClass());
+		}
 	}
-	return nullptr;
+
+	if (!Brush)
+	{
+		// Get the class thumbnail brush.
+		if (const UClass* Class = FindFirstObject<UClass>(InClassName.ToString()))
+		{
+			Brush = FSlateIconFinder::FindIconBrushForClass(Class);
+		}
+	}
+
+	return Brush;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -199,18 +216,22 @@ bool FEditorAssetInfoProvider::GetAssetData(const FObjectNode& InObjectNode, FAs
 	auto Package = InObjectNode.GetPackage();
 	if (Package)
 	{
-		Path = Package->GetObjectName(); //TBD: GetObjectPath()
+		Path = Package->GetObjectPath();
+		Path += ".";
+		Path += InObjectNode.GetObjectName();
 	}
 	else
 	{
-		Path = InObjectNode.GetObjectName(); //TBD: GetObjectPath()
+		Path = InObjectNode.GetObjectPath();
 	}
 
 	auto Outer = InObjectNode.GetOuter();
 	bool Result = false;
 	do
 	{
-		OutAsset = AssetRegistryModule.Get().GetAssetByObjectPath(Path, false, false);
+		FSoftObjectPath SoftObjectPath(Path);
+
+		OutAsset = AssetRegistryModule.Get().GetAssetByObjectPath(SoftObjectPath, false, false);
 		if (OutAsset.IsValid())
 		{
 			return true;
@@ -224,7 +245,7 @@ bool FEditorAssetInfoProvider::GetAssetData(const FObjectNode& InObjectNode, FAs
 			}
 			else
 			{
-				Path = Outer->GetObjectName(); //TBD: GetObjectPath()
+				Path = Outer->GetObjectPath();
 			}
 			Outer = Outer->GetOuter();
 		}
@@ -331,7 +352,5 @@ TMap<FName, TSet<FActorInfo>> FEditorAssetInfoProvider::MatchNamesToActors(const
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::ObjectProfiler
-
-#undef USE_CONTENT_BROWSER
 
 #endif // UE_INSIGHTS_WITH_EDITOR_ASSET_INFO

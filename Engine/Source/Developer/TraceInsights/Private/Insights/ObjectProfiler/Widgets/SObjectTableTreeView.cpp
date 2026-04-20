@@ -54,15 +54,27 @@ SObjectTableTreeView::SObjectTableTreeView()
 	MaxNodesToExpand = 1000000;
 	MaxDepthToExpand = 100;
 
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Insights.EnableUEFNMode")))
-	{
-		bIsSimplifiedMode = CVar->GetBool();
-	}
-
 #if WITH_EDITOR
 	bHideObjectsWithZeroReferencingActors = true;
 	bCanShowReferencingActors = true;
+#else
+	bShowAdvancedUI = true;
+	bIsViewPresetsDropDownVisible = true;
+	bIsAdvancedFilterConfiguratorVisible = true;
+	bIsHierarchyBreadcrumbTrailVisible = true;
 #endif
+
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Insights.EnableUEFNMode")))
+	{
+		bIsSimplifiedMode = CVar->GetBool();
+		if (bIsSimplifiedMode)
+		{
+			bShowAdvancedUI = false;
+			bIsViewPresetsDropDownVisible = false;
+			bIsAdvancedFilterConfiguratorVisible = false;
+			bIsHierarchyBreadcrumbTrailVisible = false;
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -97,25 +109,26 @@ void SObjectTableTreeView::ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBo
 	//////////////////////////////////////////////////
 	// View Presets
 
-	if (!bIsSimplifiedMode)
-	{
-		TSharedRef<SHorizontalBox> TopLine = SNew(SHorizontalBox);
-		TopLine->AddSlot()
-			.FillWidth(1.0f)
-			.Padding(0.0f, 0.0f, 6.0f, 0.0f)
-			.VAlign(VAlign_Center)
-			[
-				SNew(SBox)
-			];
-		ConstructViewPreset(TopLine, 140.0f);
+	TSharedRef<SHorizontalBox> TopLine = SNew(SHorizontalBox);
+	TopLine->AddSlot()
+		.FillWidth(1.0f)
+		.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SBox)
+		];
+	ConstructViewPreset(TopLine, 140.0f);
 
-		InHostBox->AddSlot()
-			.AutoHeight()
-			.Padding(4.0f, 6.0f, 4.0f, 0.0f)
+	InHostBox->AddSlot()
+		.AutoHeight()
+		.Padding(4.0f, 6.0f, 4.0f, 0.0f)
+		[
+			SNew(SBox)
+			.Visibility_Lambda([this]() { return bIsViewPresetsDropDownVisible ? EVisibility::Visible : EVisibility::Collapsed; })
 			[
 				TopLine
-			];
-	}
+			]
+		];
 
 	//////////////////////////////////////////////////
 	// Filters
@@ -162,7 +175,8 @@ void SObjectTableTreeView::ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBo
 				]
 			]
 
-#if 0 // TODO
+#if 0
+			// Visibility toggle for the Object Details panel
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
@@ -511,148 +525,153 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 		NAME_None,
 		EUserInterfaceActionType::ToggleButton);
 
-	if (bIsSimplifiedMode)
+	if (!bIsSimplifiedMode && bShowAdvancedUI)
 	{
-		return MenuBuilder.MakeWidget();
+		MenuBuilder.AddMenuSeparator();
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ShowOnlyFieldObjects", "Show only the UField objects"),
+			LOCTEXT("ShowOnlyFieldObjects_TT", "Shows only the UField objects (including UStruct objects)."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bShowOnlyFieldObjects = !bShowOnlyFieldObjects;
+						bFilterByClassType = bShowOnlyFieldObjects || bShowOnlyStructObjects || bShowOnlyClassObjects || bShowOnlyFunctionObjects || bShowOnlyPackageObjects;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bShowOnlyFieldObjects;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ShowOnlyStructObjects", "Show only the UStruct objects"),
+			LOCTEXT("ShowOnlyStructObjects_TT", "Shows only the UStruct objects (including UClass and UFunction objects)."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bShowOnlyStructObjects = !bShowOnlyStructObjects;
+						bFilterByClassType = bShowOnlyFieldObjects || bShowOnlyStructObjects || bShowOnlyClassObjects || bShowOnlyFunctionObjects || bShowOnlyPackageObjects;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bShowOnlyStructObjects;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ShowOnlyClassObjects", "Show only the UClass objects"),
+			LOCTEXT("ShowOnlyClassObjects_TT", "Shows only the UClass objects."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bShowOnlyClassObjects = !bShowOnlyClassObjects;
+						bFilterByClassType = bShowOnlyFieldObjects || bShowOnlyStructObjects || bShowOnlyClassObjects || bShowOnlyFunctionObjects || bShowOnlyPackageObjects;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bShowOnlyClassObjects;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ShowOnlyFunctionObjects", "Show only the UFunction objects"),
+			LOCTEXT("ShowOnlyFunctionObjects_TT", "Shows only the UFunction objects."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bShowOnlyFunctionObjects = !bShowOnlyFunctionObjects;
+						bFilterByClassType = bShowOnlyFieldObjects || bShowOnlyStructObjects || bShowOnlyClassObjects || bShowOnlyFunctionObjects || bShowOnlyPackageObjects;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bShowOnlyFunctionObjects;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ShowOnlyPackageObjects", "Show only the UPackage objects"),
+			LOCTEXT("ShowOnlyPackageObjects_TT", "Shows only the UPackage objects."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bShowOnlyPackageObjects = !bShowOnlyPackageObjects;
+						bFilterByClassType = bShowOnlyFieldObjects || bShowOnlyStructObjects || bShowOnlyClassObjects || bShowOnlyFunctionObjects || bShowOnlyPackageObjects;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bShowOnlyPackageObjects;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
 	}
 
-	MenuBuilder.AddMenuSeparator();
+	if (!bIsSimplifiedMode)
+	{
+		MenuBuilder.AddMenuSeparator();
 
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ShowOnlyFieldObjects", "Show only the UField objects"),
-		LOCTEXT("ShowOnlyFieldObjects_TT", "Shows only the UField objects (including UStruct objects)."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					bShowOnlyFieldObjects = !bShowOnlyFieldObjects;
-					bFilterByClassType = bShowOnlyFieldObjects || bShowOnlyStructObjects || bShowOnlyClassObjects || bShowOnlyFunctionObjects || bShowOnlyPackageObjects;
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bShowOnlyFieldObjects;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ShowOnlyStructObjects", "Show only the UStruct objects"),
-		LOCTEXT("ShowOnlyStructObjects_TT", "Shows only the UStruct objects (including UClass and UFunction objects)."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					bShowOnlyStructObjects = !bShowOnlyStructObjects;
-					bFilterByClassType = bShowOnlyFieldObjects || bShowOnlyStructObjects || bShowOnlyClassObjects || bShowOnlyFunctionObjects || bShowOnlyPackageObjects;
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bShowOnlyStructObjects;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ShowOnlyClassObjects", "Show only the UClass objects"),
-		LOCTEXT("ShowOnlyClassObjects_TT", "Shows only the UClass objects."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					bShowOnlyClassObjects = !bShowOnlyClassObjects;
-					bFilterByClassType = bShowOnlyFieldObjects || bShowOnlyStructObjects || bShowOnlyClassObjects || bShowOnlyFunctionObjects || bShowOnlyPackageObjects;
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bShowOnlyClassObjects;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ShowOnlyFunctionObjects", "Show only the UFunction objects"),
-		LOCTEXT("ShowOnlyFunctionObjects_TT", "Shows only the UFunction objects."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					bShowOnlyFunctionObjects = !bShowOnlyFunctionObjects;
-					bFilterByClassType = bShowOnlyFieldObjects || bShowOnlyStructObjects || bShowOnlyClassObjects || bShowOnlyFunctionObjects || bShowOnlyPackageObjects;
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bShowOnlyFunctionObjects;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ShowOnlyPackageObjects", "Show only the UPackage objects"),
-		LOCTEXT("ShowOnlyPackageObjects_TT", "Shows only the UPackage objects."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					bShowOnlyPackageObjects = !bShowOnlyPackageObjects;
-					bFilterByClassType = bShowOnlyFieldObjects || bShowOnlyStructObjects || bShowOnlyClassObjects || bShowOnlyFunctionObjects || bShowOnlyPackageObjects;
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bShowOnlyPackageObjects;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
-
-	MenuBuilder.AddMenuSeparator();
-
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("ShowAdvancedUI", "Show Advanced UI"),
-		LOCTEXT("ShowAdvancedUI_TT", "Shows the advanced UI options (ex.: the advanced filter configurator and the grouping breadcrumb trail)."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					if (bIsAdvancedFilterConfiguratorVisible || bIsHierarchyBreadcrumbTrailVisible)
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ShowAdvancedUI", "Show Advanced UI"),
+			LOCTEXT("ShowAdvancedUI_TT", "Shows the advanced UI options (ex.: the advanced filter configurator and the grouping breadcrumb trail)."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
 					{
-						bIsAdvancedFilterConfiguratorVisible = false;
-						bIsHierarchyBreadcrumbTrailVisible = false;
-					}
-					else
+						if (bShowAdvancedUI)
+						{
+							bShowAdvancedUI = false;
+							bIsViewPresetsDropDownVisible = false;
+							bIsAdvancedFilterConfiguratorVisible = false;
+							bIsHierarchyBreadcrumbTrailVisible = false;
+						}
+						else
+						{
+							bShowAdvancedUI = true;
+							bIsViewPresetsDropDownVisible = true;
+							bIsAdvancedFilterConfiguratorVisible = true;
+							bIsHierarchyBreadcrumbTrailVisible = true;
+						}
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
 					{
-						bIsAdvancedFilterConfiguratorVisible = true;
-						bIsHierarchyBreadcrumbTrailVisible = true;
-					}
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bIsAdvancedFilterConfiguratorVisible || bIsHierarchyBreadcrumbTrailVisible;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
+						return bShowAdvancedUI;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+	}
 
 	MenuBuilder.EndSection();
 
@@ -680,7 +699,18 @@ void SObjectTableTreeView::InternalCreateGroupings()
 
 	int32 Index = 1; // after the Flat ("All") grouping
 
-	AvailableGroupings.Insert(MakeShared<FObjectGroupingByClassCategory>(SharedThis(this)), Index++);
+	auto ClassCategoryGrouping = MakeShared<FObjectGroupingByClassCategory>(SharedThis(this));
+	ClassCategoryGrouping->SetCategoryGrouping(true);
+	ClassCategoryGrouping->SetShouldHideObjectBaseClass(true);
+	ClassCategoryGrouping->SetShouldUpdateSegmentedBarGraph(true);
+	AvailableGroupings.Insert(ClassCategoryGrouping, Index++);
+
+	auto ClassHierrarchyGrouping = MakeShared<FObjectGroupingByClassCategory>(SharedThis(this));
+	ClassHierrarchyGrouping->SetCategoryGrouping(false);
+	ClassHierrarchyGrouping->SetShouldHideObjectBaseClass(true);
+	ClassHierrarchyGrouping->SetShouldUpdateSegmentedBarGraph(false);
+	AvailableGroupings.Insert(ClassHierrarchyGrouping, Index++);
+
 	AvailableGroupings.Insert(MakeShared<FObjectGroupingByObjectName>(), Index++);
 	AvailableGroupings.Insert(MakeShared<FObjectGroupingByOuter>(), Index++);
 }

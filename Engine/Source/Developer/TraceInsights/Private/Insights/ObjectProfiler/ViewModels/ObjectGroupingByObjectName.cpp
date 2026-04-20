@@ -8,6 +8,7 @@
 #include "InsightsCore/Common/AsyncOperationProgress.h"
 
 // TraceInsights
+#include "Insights/InsightsStyle.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler::FObjectNode"
@@ -100,7 +101,9 @@ void FObjectGroupingByObjectName::GroupNodes(
 		{
 			const FText DisplayName = FText::FromString(ObjNode->GetObjectName());
 			auto ObjectGroupNode = MakeShared<FCustomTableTreeNode>(ObjNode->GetParentTable(), DisplayName);
-			ObjectGroupNode->SetColor(FLinearColor(0.9f, 0.9f, 1.0f, 1.0f));
+			ObjectGroupNode->SetColor(FBaseTreeNode::GetDefaultIconColor(false));
+			ObjectGroupNode->SetIconColor(FBaseTreeNode::GetDefaultIconColor(true));
+			ObjectGroupNode->SetIcon(FInsightsStyle::GetBrush("Icons.UObject.Group.TreeItem"));
 
 			for (int32 Index = ObjIndex; Index < ObjEndIndex; ++Index)
 			{

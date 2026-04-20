@@ -82,6 +82,11 @@ public:
 	 */
 	virtual void RebuildTree(bool bResync);
 
+	TSharedPtr<IAssetInfoProvider> GetAssetInfoProvider() const
+	{
+		return WeakAssetInfoProvider.Pin();
+	}
+
 	void SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider)
 	{
 		WeakAssetInfoProvider = InAssetInfoProvider.ToWeakPtr();
@@ -144,8 +149,11 @@ private:
 	bool bShowOnlyFunctionObjects = false; // shows only the UFunction objects
 	bool bShowOnlyPackageObjects = false; // shows only the UPackage objects
 
-	bool bIsSimplifiedMode = false;
 	bool bCanShowReferencingActors = false;
+
+	bool bIsSimplifiedMode = false;
+	bool bShowAdvancedUI = false;
+	bool bIsViewPresetsDropDownVisible = false;
 	bool bIsAdvancedFilterConfiguratorVisible = false;
 	bool bIsHierarchyBreadcrumbTrailVisible = false;
 
