@@ -17,6 +17,7 @@
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "RHIShaderPlatform.h"
 
 namespace
 {
@@ -51,9 +52,29 @@ namespace
 void FGLTFDelayedMaterialTask::Process()
 {
 	const UMaterial* BaseMaterial = Material->GetMaterial();
+	if (!BaseMaterial)
+	{
+		Builder.LogWarning(FString::Printf(
+			TEXT("Material %s does not have a base material. Aborting."),
+			*Material->GetName()));
+		return;
+	}
+
 	if (BaseMaterial->MaterialDomain != MD_Surface)
 	{
-		// TODO: report warning (non-surface materials not supported, will be treated as surface)
+		Builder.LogWarning(FString::Printf(
+			TEXT("Non-surface materials not supported, Material %s will be treated as surface."),
+			*Material->GetName()));
+	}
+
+	// Abort process if the material has no valid resource because no proxy can be created without it
+	// See FExportMaterialProxy constructor which requires a valid resource to proceed
+	if (!Material->GetMaterialResource(GMaxRHIShaderPlatform))
+	{
+		Builder.LogWarning(FString::Printf(
+			TEXT("Cannot bake material %s because it has no valid resource."),
+			*Material->GetName()));
+		return;
 	}
 
 	JsonMaterial->Name = GetMaterialName();
