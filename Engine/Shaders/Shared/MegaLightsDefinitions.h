@@ -34,7 +34,6 @@
 // Limited by PackLightSample and PackCandidateLightSample
 #define MAX_LOCAL_LIGHT_NUM				32768
 #define MAX_LOCAL_LIGHT_INDEX			(MAX_LOCAL_LIGHT_NUM - 1)
-#define VISIBLE_LIGHT_HASH_SIZE			4 // 4 uints
 
 // Keep in sync with FMegaLightsVisualizationData::EModeID
 #define MEGA_LIGHTS_VISUALIZE_OVERVIEW						1

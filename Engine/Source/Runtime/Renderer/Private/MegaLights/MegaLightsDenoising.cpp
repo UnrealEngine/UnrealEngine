@@ -575,31 +575,45 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 		{
 			GraphBuilder.QueueBufferExtraction(VisibleLightHash, &MegaLightsViewState.VisibleLightHashHistory);
 			GraphBuilder.QueueBufferExtraction(VisibleLightMaskHash, &MegaLightsViewState.VisibleLightMaskHashHistory);
+			GraphBuilder.QueueBufferExtraction(HiddenLightHash, &MegaLightsViewState.HiddenLightHashHistory);
 		}
 		else
 		{
 			MegaLightsViewState.VisibleLightHashHistory = nullptr;
 			MegaLightsViewState.VisibleLightMaskHashHistory = nullptr;
+			MegaLightsViewState.HiddenLightHashHistory = nullptr;
 		}
 
-		if (bVolumeGuideByHistory && VolumeVisibleLightHash != nullptr)
+		if (bVolumeGuideByHistory
+			&& VolumeVisibleLightHash != nullptr
+			&& VolumeHiddenLightHash != nullptr)
 		{
 			GraphBuilder.QueueBufferExtraction(VolumeVisibleLightHash, &MegaLightsViewState.VolumeVisibleLightHashHistory);
+			GraphBuilder.QueueBufferExtraction(VolumeHiddenLightHash, &MegaLightsViewState.VolumeHiddenLightHashHistory);
 		}
 		else
 		{
 			MegaLightsViewState.VolumeVisibleLightHashHistory = nullptr;
+			MegaLightsViewState.VolumeHiddenLightHashHistory = nullptr;
 		}
 
-		if (bTranslucencyVolumeGuideByHistory && TranslucencyVolumeVisibleLightHash[0] != nullptr && TranslucencyVolumeVisibleLightHash[1] != nullptr)
+		if (bTranslucencyVolumeGuideByHistory 
+			&& TranslucencyVolumeVisibleLightHash[0] != nullptr 
+			&& TranslucencyVolumeVisibleLightHash[1] != nullptr
+			&& TranslucencyVolumeHiddenLightHash[0] != nullptr
+			&& TranslucencyVolumeHiddenLightHash[1] != nullptr)
 		{
 			GraphBuilder.QueueBufferExtraction(TranslucencyVolumeVisibleLightHash[0], &MegaLightsViewState.TranslucencyVolume0VisibleLightHashHistory);
 			GraphBuilder.QueueBufferExtraction(TranslucencyVolumeVisibleLightHash[1], &MegaLightsViewState.TranslucencyVolume1VisibleLightHashHistory);
+			GraphBuilder.QueueBufferExtraction(TranslucencyVolumeHiddenLightHash[0], &MegaLightsViewState.TranslucencyVolume0HiddenLightHashHistory);
+			GraphBuilder.QueueBufferExtraction(TranslucencyVolumeHiddenLightHash[1], &MegaLightsViewState.TranslucencyVolume1HiddenLightHashHistory);
 		}
 		else
 		{
 			MegaLightsViewState.TranslucencyVolume0VisibleLightHashHistory = nullptr;
 			MegaLightsViewState.TranslucencyVolume1VisibleLightHashHistory = nullptr;
+			MegaLightsViewState.TranslucencyVolume0HiddenLightHashHistory = nullptr;
+			MegaLightsViewState.TranslucencyVolume1HiddenLightHashHistory = nullptr;
 		}
 
 		// Extract Scene Depth/Normal history

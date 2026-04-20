@@ -22,9 +22,13 @@ public:
 		TRefCountPtr<IPooledRenderTarget> NumFramesAccumulatedHistory;
 		TRefCountPtr<FRDGPooledBuffer> VisibleLightHashHistory;
 		TRefCountPtr<FRDGPooledBuffer> VisibleLightMaskHashHistory;
+		TRefCountPtr<FRDGPooledBuffer> HiddenLightHashHistory;
 		TRefCountPtr<FRDGPooledBuffer> VolumeVisibleLightHashHistory;
+		TRefCountPtr<FRDGPooledBuffer> VolumeHiddenLightHashHistory;
 		TRefCountPtr<FRDGPooledBuffer> TranslucencyVolume0VisibleLightHashHistory;
 		TRefCountPtr<FRDGPooledBuffer> TranslucencyVolume1VisibleLightHashHistory;
+		TRefCountPtr<FRDGPooledBuffer> TranslucencyVolume0HiddenLightHashHistory;
+		TRefCountPtr<FRDGPooledBuffer> TranslucencyVolume1HiddenLightHashHistory;
 
 		// Optionally used, default is StochasticLightingViewState.SceneXxxHistory
 		TRefCountPtr<IPooledRenderTarget> SceneDepthHistory;
