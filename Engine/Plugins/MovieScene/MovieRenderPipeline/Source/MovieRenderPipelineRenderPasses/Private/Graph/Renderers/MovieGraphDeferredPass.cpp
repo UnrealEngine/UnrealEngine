@@ -610,9 +610,6 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				// ToDo: If an actor had multiple cine camera components this could be wrong, but Sequencer also can't disambiguate between multiple camera components on a single actor.
 				UE::MoviePipeline::GetMetadataFromCineCamera(!CameraInfo.ViewActor ? nullptr : CameraInfo.ViewActor->GetComponentByClass<UCineCameraComponent>(), MetadataPrefix, SampleState.AdditionalFileMetadata);
 
-				// Additional metadata from render pass
-				GetMetadataFromRenderPass(SampleState.AdditionalFileMetadata);
-
 				// Per-view blended camera metadata (post-process settings reflect the final blended result)
 				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/fstop"), *MetadataPrefix), FString::SanitizeFloat(NewView->FinalPostProcessSettings.DepthOfFieldFstop));
 				SampleState.AdditionalFileMetadata.Add(FString::Printf(TEXT("%s/fov"), *MetadataPrefix), FString::SanitizeFloat(ViewResult.SceneViewInitOptions.FOV));

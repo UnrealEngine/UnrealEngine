@@ -16,6 +16,8 @@ class UMoviePipelineExecutorShot;
 
 struct FMovieGraphTraversalContext;
 
+namespace UE::MovieGraph { struct FMovieGraphSampleState; };
+
 /**
 * This data structure contains a list of key-value pairs (as strings) for both filename resolving, and file metadata.
 * They are stored as two separate arrays (as metadata is often a bit more verbose/human friendly) and it is not required
@@ -75,7 +77,8 @@ struct FMovieGraphFilenameResolveParams
 		const UMovieGraphPipeline* InPipeline,
 		const TObjectPtr<UMovieGraphEvaluatedConfig>& InEvaluatedConfig,
 		const FMovieGraphTraversalContext& InTraversalContext,
-		const TMap<FString, FString>& InAdditionalFormatArgs = {});
+		const TMap<FString, FString>& InAdditionalFormatArgs = {},
+		const UE::MovieGraph::FMovieGraphSampleState* InSamplePayload = nullptr);
 	
 	/**
 	* This is used to fill out tokens related to the render data that the file represents.

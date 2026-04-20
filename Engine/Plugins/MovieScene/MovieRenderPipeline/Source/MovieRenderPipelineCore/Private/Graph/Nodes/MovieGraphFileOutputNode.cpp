@@ -9,6 +9,52 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphFileOutputNode)
 
+namespace UE::MovieGraphFileOutputNode
+{
+	/**
+	 * If {camera_name} is absent, injects the best disambiguating token: custom override tokens from the
+	 * payload, or {camera_name} when multiple cameras are active.
+	 *
+	 * @param InOutFilenameFormatString Format string to modify in place.
+	 * @param InNodeName                Name of the file output node, used for token injection.
+	 * @param InRenderData              Pass data identifying the camera being resolved.
+	 * @param InValidationInfo          Validation info indicating how many cameras are active.
+	 */
+	static void InjectCameraDisambiguationToken(
+		FString& InOutFilenameFormatString,
+		const FName& InNodeName,
+		const FMovieGraphPassData& InRenderData,
+		const UE::MovieGraph::FMovieGraphRenderDataValidationInfo& InValidationInfo)
+	{
+		// If {camera_name} is already in the format string the user explicitly placed it, so leave it as-is.
+		// Otherwise inject whatever token best disambiguates cameras for this pass.
+		if (InOutFilenameFormatString.Contains(TEXT("{camera_name}")))
+		{
+			return;
+		}
+
+		/**
+		 * FMovieGraphSampleState::CameraNameTokenOverrides:
+		 * If set, and {camera_name} is not already in the filename format string, these tokens are always injected instead of {camera_name},
+		 * even when only one camera is active. Tokens already present in the format string are skipped.
+		 * See CameraNameTokenOverrides for an example.
+		 */
+		const UE::MovieGraph::FMovieGraphSampleState* ThisPayload = InRenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
+		if (ThisPayload && !ThisPayload->CameraNameTokenOverrides.IsEmpty())
+		{
+			for (const FString& TokenIt : ThisPayload->CameraNameTokenOverrides)
+			{
+				UE::MoviePipeline::ConformOutputFormatStringToken(InOutFilenameFormatString, *TokenIt, InNodeName, InRenderData.Key.RootBranchName);
+			}
+		}
+		// We only add the camera name token if there are more than one cameras for the active branch
+		else if (InValidationInfo.ActiveCameraCount > 1)
+		{
+			UE::MoviePipeline::ConformOutputFormatStringToken(InOutFilenameFormatString, TEXT("{camera_name}"), InNodeName, InRenderData.Key.RootBranchName);
+		}
+	}
+}
+
 #if WITH_EDITOR
 FText UMovieGraphFileOutputNode::GetBasicConfigShortDisplayName() const
 {
@@ -55,11 +101,8 @@ void UMovieGraphFileOutputNode::DisambiguateFilename(FString& InOutFilenameForma
 		UE::MoviePipeline::ConformOutputFormatStringToken(InOutFilenameFormatString, TEXT("{renderer_sub_name}"), InNodeName, InRenderData.Key.RootBranchName);
 	}
 
-	// We only add the camera name token if there are more than one cameras for the active branch
-	if (ValidationInfo.ActiveCameraCount > 1)
-	{
-		UE::MoviePipeline::ConformOutputFormatStringToken(InOutFilenameFormatString, TEXT("{camera_name}"), InNodeName, InRenderData.Key.RootBranchName);
-	}
+	// Inject {camera_name} or payload override tokens when multiple cameras require disambiguation.
+	UE::MovieGraphFileOutputNode::InjectCameraDisambiguationToken(InOutFilenameFormatString, InNodeName, InRenderData, ValidationInfo);
 }
 
 void UMovieGraphFileOutputNode::DisambiguateFilename(FString& InOutFilenameFormatString, const UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData, const UMovieGraphFileOutputNode* InParentNode, const FMovieGraphPassData& InRenderData)
@@ -200,11 +243,8 @@ void UMovieGraphFileOutputNode::DisambiguateFilename(FString& InOutFilenameForma
 		}
 	}
 
-	// We only add the camera name token if there are more than one cameras for the active branch
-	if (ValidationInfo.ActiveCameraCount > 1)
-	{
-		UE::MoviePipeline::ConformOutputFormatStringToken(InOutFilenameFormatString, TEXT("{camera_name}"), NodeName, InRenderData.Key.RootBranchName);
-	}
+	// Inject {camera_name} or payload override tokens when multiple cameras require disambiguation.
+	UE::MovieGraphFileOutputNode::InjectCameraDisambiguationToken(InOutFilenameFormatString, NodeName, InRenderData, ValidationInfo);
 }
 
 TArray<FMovieGraphPassData> UMovieGraphFileOutputNode::GetCompositedPasses(UE::MovieGraph::FMovieGraphOutputMergerFrame* InRawFrameData)

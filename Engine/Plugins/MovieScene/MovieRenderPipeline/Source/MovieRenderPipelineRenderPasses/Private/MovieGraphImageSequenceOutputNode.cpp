@@ -167,7 +167,8 @@ FString UMovieGraphImageSequenceOutputNode::CreateFileName(
 		InPipeline,
 		InRawFrameData->EvaluatedConfig.Get(),
 		Payload->TraversalContext,
-		AdditionalFormatArgs);
+		AdditionalFormatArgs,
+		Payload);
 
 	// Take our string path from the Output Setting and resolve it.
 	const FString ResolvedFileName = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FileNameFormatString, Params, OutMergedFormatArgs);
@@ -963,6 +964,9 @@ FString UMovieGraphImageSequenceOutputNode_MultiLayerEXR::ResolveOutputFilename(
 	constexpr bool bTestFrameNumber = true;
 	constexpr bool bIncludeCameraName = false;
 	UE::MoviePipeline::ValidateOutputFormatString(FileNameFormatString, bIncludeRenderPass, bTestFrameNumber, bIncludeCameraName);
+
+	const TUniquePtr<FImagePixelData>* ImageData = InRawFrameData ? InRawFrameData->ImageOutputData.Find(InRenderDataIdentifier) : nullptr;
+	const UE::MovieGraph::FMovieGraphSampleState* Payload = ImageData ? (*ImageData)->GetPayload<UE::MovieGraph::FMovieGraphSampleState>() : nullptr;
 	
 	// Create specific data that needs to override 
 	TMap<FString, FString> FormatOverrides;
@@ -975,7 +979,7 @@ FString UMovieGraphImageSequenceOutputNode_MultiLayerEXR::ResolveOutputFilename(
 	// a bit strange. Including the full identifier here is important so all custom metadata is resolved correctly (see
 	// UMovieGraphSetMetadataAttributesNode) when ResolveFilenameFormatArguments() is called.
 	const FMovieGraphFilenameResolveParams Params = FMovieGraphFilenameResolveParams::MakeResolveParams(
-		InRenderDataIdentifier, InPipeline, InRawFrameData->EvaluatedConfig.Get(), InRawFrameData->TraversalContext, FormatOverrides);
+		InRenderDataIdentifier, InPipeline, InRawFrameData->EvaluatedConfig.Get(), InRawFrameData->TraversalContext, FormatOverrides, Payload);
 	
 	const FString FilePathFormatString = OutputSettings->OutputDirectory.Path / FileNameFormatString;
 

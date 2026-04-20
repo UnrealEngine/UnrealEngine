@@ -145,8 +145,8 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 			// Generate setup data for every render node / camera combination
 			for (const TWeakObjectPtr<UMovieGraphRenderPassNode>& RenderNode : BranchRenderer.Value)
 			{
-				// Get or create the custom camera source for this node; null if the node uses default sequence cameras.
-				const TSharedPtr<FMovieGraphRenderCameraSource> RenderCameraSource = RenderNode->GetOrCreateRenderCameraSource(GetOwningGraph());
+				// Create the custom camera source for this node; null if the node uses default sequence cameras.
+				const TSharedPtr<FMovieGraphRenderCameraSource> RenderCameraSource = RenderNode->CreateRenderCameraSource(GetOwningGraph(), EvaluatedConfig);
 				if (RenderCameraSource.IsValid() && !ProcessedCameraSources.Contains(RenderCameraSource))
 				{
 					// Prepare the source for the new frame; must be called before querying camera data.
