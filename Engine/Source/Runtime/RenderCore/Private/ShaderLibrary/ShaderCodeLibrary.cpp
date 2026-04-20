@@ -261,6 +261,15 @@ namespace UE::ShaderLibrary::Private
 		void DumpLibraryContents(const FString& Prefix);
 #endif
 	};
+
+	static bool bUseFixForDeferredShaderLibraryDeletion = true;
+	static FAutoConsoleVariableRef CVarUseFixForDeferredShaderLibraryDeletion(
+		TEXT("r.ShaderCodeLibrary.UseFixForDeferredShaderLibraryDeletion"),
+		bUseFixForDeferredShaderLibraryDeletion,
+		TEXT("Rollback CVar for potential crash fix\n")
+		TEXT(" 1: (default) New code - defers a particular deletion of a shader library to happen on the game thread to prevent FlushRenderingCommands() from being called on a background thread\n")
+		TEXT(" 0: Old code - in this particular case, deletes the shader library directly instead of deferring its deletion"),
+		ECVF_Default);
 } // UE::ShaderLibrary::Private
 
 TSet<UE::ShaderLibrary::Private::FMountedPakFileInfo> UE::ShaderLibrary::Private::FMountedPakFileInfo::KnownPakFiles;
@@ -2948,6 +2957,63 @@ bool FShaderCodeLibraryInternal::MoveShaderMapResourceOwnership(FShaderMapResour
 	return FShaderLibrariesCollection::Impl->MoveShaderMapResourceOwnership(Resource);
 }
 
+// Singleton to defer the release of ShaderLibraryInstance components to the end of a frame.
+class FDeferredShaderLibraryInstanceDeleter
+{
+	FCriticalSection Lock;
+	FDelegateHandle OnEndFrameDelegateHandle;
+	TArray<FShaderLibraryInstancePriorityPair> ComponentsEnqueuedForRelease;
+
+	void OnEndFrame()
+	{
+		checkf(IsInGameThread(), TEXT("Shader library instances must be released on the game thread"));
+		FScopeLock ScopeLock(&Lock);
+
+		// Reset the container. This will flush the delete operations.
+		ComponentsEnqueuedForRelease.Reset();
+
+		// Remove OnEndFrame delegate handle to avoid being invoked in further frames
+		if (OnEndFrameDelegateHandle.IsValid())
+		{
+			if (FCoreDelegates::OnEndFrame.Remove(OnEndFrameDelegateHandle))
+			{
+				OnEndFrameDelegateHandle.Reset();
+			}
+			else
+			{
+				UE_LOGF(LogShaderLibrary, Warning, "Failed to remove `OnEndFrame` delegate to release shader library instances");
+			}
+		}
+	}
+
+	void RegisterDelegate()
+	{
+		if (!OnEndFrameDelegateHandle.IsValid())
+		{
+			OnEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FDeferredShaderLibraryInstanceDeleter::OnEndFrame);
+		}
+	}
+
+	FDeferredShaderLibraryInstanceDeleter() = default;
+
+public:
+	FDeferredShaderLibraryInstanceDeleter(const FDeferredShaderLibraryInstanceDeleter&) = delete;
+	FDeferredShaderLibraryInstanceDeleter& operator = (const FDeferredShaderLibraryInstanceDeleter&) = delete;
+
+	void EnqueueRelease(FShaderLibraryInstancePriorityPair&& Component)
+	{
+		FScopeLock ScopeLock(&Lock);
+		RegisterDelegate();
+		ComponentsEnqueuedForRelease.Add(MoveTemp(Component));
+	}
+
+	static FDeferredShaderLibraryInstanceDeleter& Get()
+	{
+		static FDeferredShaderLibraryInstanceDeleter Instance;
+		return Instance;
+	}
+};
+
 // FNamedShaderLibrary methods
 
 static void LogShaderLibraryInstanceState(const FShaderLibraryInstance* InLibraryInstance, const TCHAR* InLibraryName, const TCHAR* InStateInfo)
@@ -3009,7 +3075,16 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 		if (Component.Value->HasContentFrom(ShaderCodeDir, Library))
 		{
 			// in this context, "false" means "no new library was opened"
-			delete LibraryInstance;
+			if (bUseFixForDeferredShaderLibraryDeletion)
+			{
+				// Defer deletion of the library instance to the game thread - the FShaderLibraryInstance destructor calls FlushRenderingCommands(), which must not run on a background thread.
+				FShaderLibraryInstancePriorityPair Pair(Priority, LibraryInstance);
+				FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Pair));
+			}
+			else
+			{
+				delete LibraryInstance;
+			}
 			return false;
 		}
 	}
@@ -3035,63 +3110,6 @@ bool UE::ShaderLibrary::Private::FNamedShaderLibrary::OpenShaderCode(const FStri
 
 	return true;
 }
-
-// Singleton to defer the release of ShaderLibraryInstance components to the end of a frame.
-class FDeferredShaderLibraryInstanceDeleter
-{
-	FCriticalSection Lock;
-	FDelegateHandle OnEndFrameDelegateHandle;
-	TArray<FShaderLibraryInstancePriorityPair> ComponentsEnqueuedForRelease;
-
-	void OnEndFrame()
-	{
-		checkf(IsInGameThread(), TEXT("Shader library instances must be released on the game thread"));
-		FScopeLock ScopeLock(&Lock);
-
-		// Reset the container. This will flush the delete operations.
-		ComponentsEnqueuedForRelease.Reset();
-
-		// Remove OnEndFrame delegate handle to avoid being invoked in further frames
-		if (OnEndFrameDelegateHandle.IsValid())
-		{
-			if (FCoreDelegates::OnEndFrame.Remove(OnEndFrameDelegateHandle))
-			{
-				OnEndFrameDelegateHandle.Reset();
-			}
-			else
-			{
-				UE_LOGF(LogShaderLibrary, Warning, "Failed to remove `OnEndFrame` delegate to release shader library instances");
-			}
-		}
-	}
-
-	void RegisterDelegate()
-	{
-		if (!OnEndFrameDelegateHandle.IsValid())
-		{
-			OnEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FDeferredShaderLibraryInstanceDeleter::OnEndFrame);
-		}
-	}
-
-	FDeferredShaderLibraryInstanceDeleter() = default;
-
-public:
-	FDeferredShaderLibraryInstanceDeleter(const FDeferredShaderLibraryInstanceDeleter&) = delete;
-	FDeferredShaderLibraryInstanceDeleter& operator = (const FDeferredShaderLibraryInstanceDeleter&) = delete;
-
-	void EnqueueRelease(FShaderLibraryInstancePriorityPair&& Component)
-	{
-		FScopeLock ScopeLock(&Lock);
-		RegisterDelegate();
-		ComponentsEnqueuedForRelease.Add(MoveTemp(Component));
-	}
-
-	static FDeferredShaderLibraryInstanceDeleter& Get()
-	{
-		static FDeferredShaderLibraryInstanceDeleter Instance;
-		return Instance;
-	}
-};
 
 void UE::ShaderLibrary::Private::FNamedShaderLibrary::CloseShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId)
 {
