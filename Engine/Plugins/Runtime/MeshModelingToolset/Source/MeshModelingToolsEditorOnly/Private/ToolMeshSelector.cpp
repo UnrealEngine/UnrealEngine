@@ -98,6 +98,10 @@ void UToolMeshSelector::SetMesh(
 	// secondary triangle buffer used to render face selection
 	PreviewMesh->EnableSecondaryTriangleBuffers([this](const FDynamicMesh3* Mesh, int32 TriangleID)
 		{
+			if (!PolygonSelectionMechanic)
+			{
+				return false;
+			}
 			return PolygonSelectionMechanic->GetActiveSelection().IsSelectedTriangle(Mesh, SelectionTopology.Get(), TriangleID);
 		});
 	// notify preview mesh when triangle selection has been updated
