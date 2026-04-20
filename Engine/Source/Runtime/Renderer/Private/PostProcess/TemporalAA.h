@@ -110,6 +110,11 @@ struct FTAAPassParameters
 	bool bDownsample = false;
 	EPixelFormat DownsampleOverrideFormat = PF_Unknown;
 
+	// Not null if this texture should be used as the half resolution render target when bDownsample=true.
+	FRDGTexture* DownsampleRenderTarget = nullptr;
+	// Mip level to write to when writing to DownsampleRenderTarget.
+	uint8 DownsampleRenderTargetMipLevel = 0;
+
 	// Viewport rectangle of the input and output of TAA at ResolutionDivisor == 1.
 	FIntRect InputViewRect;
 	FIntRect OutputViewRect;

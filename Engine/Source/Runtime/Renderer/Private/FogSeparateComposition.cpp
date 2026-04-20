@@ -29,6 +29,12 @@ static TAutoConsoleVariable<int32> CVarFogScreenSpaceScattering(
 	TEXT("Enabled Fog Screen Space Scattering (FSSS). When 0, it is disabled."),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
+static TAutoConsoleVariable<int32> CVarFogScreenSpaceScatteringOptimisationSkipMip0(
+	TEXT("r.Fog.ScreenSpaceScattering.OptimisationSkipMip0"),
+	1,
+	TEXT("Enabled Fog Screen Space Scattering (FSSS) optimisation to skip mip 0. When 0, it is disabled."),
+	ECVF_RenderThreadSafe | ECVF_Scalability);
+
 
 EPixelFormat GetFogSeparateCompositionSceneColorTransmittanceFormat()
 {
@@ -135,6 +141,16 @@ static void AddDownsampleSceneColorPass(FRDGBuilder& GraphBuilder, FSSSDownsampl
 
 //////////////////////////////////////////////////////////////////////////
 
+// Must match FogSeparateComposition.ush.
+// Default: filter source + blend with previous mip
+#define PERMUTATION_UPSAMPLE_MODE_FILTER_AND_BLEND	0
+// Copy source to destination without filtering.
+#define PERMUTATION_UPSAMPLE_MODE_COPY_ONLY			1
+// Filter one texture into another.
+#define PERMUTATION_UPSAMPLE_MODE_FILTER_ONLY		2
+// Blend with another texture.
+#define PERMUTATION_UPSAMPLE_MODE_BLEND_ONLY		3
+
 class FSSSUpsampleSceneColorCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FSSSUpsampleSceneColorCS);
@@ -142,15 +158,18 @@ class FSSSUpsampleSceneColorCS : public FGlobalShader
 
 	static const uint32 ThreadGroupSize = 8;
 
-	using FPermutationDomain = TShaderPermutationDomain<>;
+	class FUpsampleMode : SHADER_PERMUTATION_INT("PERMUTATION_UPSAMPLE_MODE", 4);
+	using FPermutationDomain = TShaderPermutationDomain<FUpsampleMode>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(int32, SrcMipLevel)
 		SHADER_PARAMETER(float, UpsampleBlurFactor)
 		SHADER_PARAMETER(FIntPoint, SourceTextureToFilterMipResolution)
 		SHADER_PARAMETER(FVector2f, SourceTextureToFilterMipResolutionInv)
+		SHADER_PARAMETER(int32, MipLeveltoBlend0)
+		SHADER_PARAMETER(int32, MipLeveltoBlend1)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTextureToFilter)
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTextureToAdd)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SourceTextureToBlend)			// Used by MODE_BLEND_ONLY that samples a mip level using parameters and needs full resource for global barrier resulting in compute work overlaping on GPU.
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SourceTextureToBlendSRV)	// Use by mode FILTER_AND_BLEND that needs to pointto a particular SRV of the source to filter.
 		SHADER_PARAMETER_SAMPLER(SamplerState, SourceSampler)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, OutTextureMipColor)
 	END_SHADER_PARAMETER_STRUCT()
@@ -168,13 +187,14 @@ public:
 };
 IMPLEMENT_GLOBAL_SHADER(FSSSUpsampleSceneColorCS, "/Engine/Private/FogSeparateComposition.usf", "UpsampleColorCS", SF_Compute);
 
-static void AddUpsampleSceneColorPass(FRDGBuilder& GraphBuilder, FSSSUpsampleSceneColorCS::FParameters* PassParameters)
+static void AddUpsampleSceneColorPass(FRDGBuilder& GraphBuilder, FSSSUpsampleSceneColorCS::FParameters* PassParameters, uint8 UpsamplingMode)
 {
 	FIntVector NumGroups = FIntVector::DivideAndRoundUp(
 		FIntVector(PassParameters->SourceTextureToFilterMipResolution.X, PassParameters->SourceTextureToFilterMipResolution.Y, 1),
 		FIntVector(FSSSUpsampleSceneColorCS::ThreadGroupSize, FSSSUpsampleSceneColorCS::ThreadGroupSize, 1));
 
 	FSSSUpsampleSceneColorCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FSSSUpsampleSceneColorCS::FUpsampleMode>(UpsamplingMode);
 	TShaderMapRef<FSSSUpsampleSceneColorCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform), PermutationVector);
 
 	// Dispatch with GenerateMips: reading from a slice through SRV and writing into lower mip through UAV.
@@ -196,11 +216,18 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 	check(MipCount <= 32);
 	FIntPoint MipResolutions[32];
 
-
 	// Generate the mip chain.
 	FIntPoint DstMipResolution = FIntPoint::ZeroValue;
 	FIntPoint SrcMipResolution = FIntPoint(SourceTexture->Desc.GetSize().X, SourceTexture->Desc.GetSize().Y);
-	for (uint32 DstMipLevel = 1; DstMipLevel < MipCount; ++DstMipLevel)
+
+	if (Parameters.bMip1HasBeenGenerated)
+	{
+		DstMipResolution = FIntPoint(FMath::Max(SrcMipResolution.X / 2, 1), FMath::Max(SrcMipResolution.Y / 2, 1));
+		MipResolutions[0] = SrcMipResolution;
+		SrcMipResolution = DstMipResolution;
+	}
+
+	for (uint32 DstMipLevel = Parameters.bMip1HasBeenGenerated ? 2 : 1; DstMipLevel < MipCount; ++DstMipLevel)
 	{
 		const uint32 SrcMipLevel = DstMipLevel - 1;
 		DstMipResolution = FIntPoint(FMath::Max(SrcMipResolution.X / 2, 1), FMath::Max(SrcMipResolution.Y / 2, 1));
@@ -223,16 +250,69 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 	MipResolutions[MipCount - 1] = SrcMipResolution;
 
 
-
-	// Create the blur desstination texture.
+	// Create the blur destination texture.
 	FRDGTextureDesc TextureDesc = SourceTexture->Desc;
 	TextureDesc.Flags |= ETextureCreateFlags::UAV;
 	TextureDesc.ClearValue = FClearValueBinding::None;
 	FRDGTextureRef DestinationTextureWithMipChain = GraphBuilder.CreateTexture(TextureDesc, TEXT("FSSSBlurredMipChain"));
 
+	// We use the optimise filtering processing all mips in parallel for each steps with overlaping compute work.
+#define OPTIMISED_FSSS_FILTERING 1
+#if OPTIMISED_FSSS_FILTERING 
 
+	// First generate all blurred levels without blending with previous mip into a temporary texture.
+	// We want to run it in parallel on GPU using overlapping compute work to avoid long chaing of tiny low occupancy work.
+	// We do not filter the first mip level.
+	const bool bSkipMip0Filtering = CVarFogScreenSpaceScatteringOptimisationSkipMip0.GetValueOnRenderThread() > 0;
+	for (uint32 DstMipLevel = bSkipMip0Filtering ? 1 : 0; DstMipLevel < MipCount; ++DstMipLevel)
+	{
+		FIntPoint SourceTextureToFilterMipResolution = MipResolutions[DstMipLevel];
 
-	// Generate the blured scene texture mips. The first upsampling pass for the lowest mip is only a copy.
+		FSSSUpsampleSceneColorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSSUpsampleSceneColorCS::FParameters>();
+		PassParameters->SourceTextureToFilterMipResolution = SourceTextureToFilterMipResolution;
+		PassParameters->SourceTextureToFilterMipResolutionInv = FVector2f::One() / FVector2f(SourceTextureToFilterMipResolution);
+		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+
+		// Unused for "filter only" mode.
+		PassParameters->UpsampleBlurFactor = 0.0;
+
+		PassParameters->SourceTextureToFilter = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(SourceTexture, DstMipLevel));
+		PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(DestinationTextureWithMipChain, DstMipLevel), ERDGUnorderedAccessViewFlags::SkipBarrier);
+
+		AddUpsampleSceneColorPass(GraphBuilder, PassParameters, PERMUTATION_UPSAMPLE_MODE_FILTER_ONLY);
+	}
+
+	// Second run the blending step for all filtered mips back into into the destination SourceTexture.
+	// The last mip level is not blended.
+	const uint32 LastMipId = MipCount - 1;
+	for (uint32 DstMipLevel = bSkipMip0Filtering ? 1 : 0; DstMipLevel < LastMipId; ++DstMipLevel)
+	{
+		FIntPoint SourceTextureToFilterMipResolution = MipResolutions[DstMipLevel];
+
+		FSSSUpsampleSceneColorCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSSSUpsampleSceneColorCS::FParameters>();
+		PassParameters->SourceTextureToFilterMipResolution = SourceTextureToFilterMipResolution;
+		PassParameters->SourceTextureToFilterMipResolutionInv = FVector2f::One() / FVector2f(SourceTextureToFilterMipResolution);
+		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
+
+		PassParameters->SourceTextureToFilter = nullptr;// unused for this mode
+
+		PassParameters->SourceTextureToBlend = DestinationTextureWithMipChain;
+		PassParameters->MipLeveltoBlend0 = DstMipLevel;
+		PassParameters->MipLeveltoBlend1 = DstMipLevel+1;
+
+		PassParameters->OutTextureMipColor = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(SourceTexture, DstMipLevel), ERDGUnorderedAccessViewFlags::SkipBarrier); // We blend in all mip level in parallel.
+
+		AddUpsampleSceneColorPass(GraphBuilder, PassParameters, PERMUTATION_UPSAMPLE_MODE_BLEND_ONLY);
+	}
+
+	return SourceTexture;
+
+#else
+
+	// Generate the blurred scene texture mips.
+	// The first upsampling pass for the lowest mip is only a copy.
+	// For the next upsampling passeses, we filter the same mip level texture and blend it with the previous mip to get a more accurate result.
 	const int32 LastMipId = MipCount - 1;
 	for (int32 DstMipLevel = LastMipId; DstMipLevel >= 0; --DstMipLevel)
 	{
@@ -240,29 +320,32 @@ FRDGTextureRef GenerateFSSSBlurMipChain(FRDGBuilder& GraphBuilder, FFogSSSBlurMi
 		FIntPoint SourceTextureToFilterMipResolution			= MipResolutions[DstMipLevel];
 
 		FSSSUpsampleSceneColorCS::FParameters* PassParameters	= GraphBuilder.AllocParameters<FSSSUpsampleSceneColorCS::FParameters>();
-		PassParameters->SrcMipLevel = SrcMipLevel;
 		PassParameters->SourceTextureToFilterMipResolution = SourceTextureToFilterMipResolution;
 		PassParameters->SourceTextureToFilterMipResolutionInv = FVector2f::One() / FVector2f(SourceTextureToFilterMipResolution);
 		PassParameters->SourceSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+		PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
 
 		if(DstMipLevel == LastMipId)
 		{
-			// For the first upsample pass, we cannot add any previous mip.
-			PassParameters->UpsampleBlurFactor = 0.0f;
-			PassParameters->SourceTextureToAdd = GraphBuilder.CreateSRV(GSystemTextures.GetBlackDummy(GraphBuilder));
+			// For the first upsample pass in last mip level, we cannot add any previous mip.
+			PassParameters->SourceTextureToBlendSRV	= GraphBuilder.CreateSRV(GSystemTextures.GetBlackDummy(GraphBuilder));
 		}
 		else
 		{
-			PassParameters->UpsampleBlurFactor = Parameters.UpsampleBlurFactor;
-			PassParameters->SourceTextureToAdd = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(	DestinationTextureWithMipChain,		SrcMipLevel));
+			PassParameters->SourceTextureToBlendSRV	= GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(	DestinationTextureWithMipChain,		SrcMipLevel));
 		}
 
-		PassParameters->SourceTextureToFilter	= GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(	SourceTexture,						DstMipLevel));
-		PassParameters->OutTextureMipColor		= GraphBuilder.CreateUAV(FRDGTextureUAVDesc(					DestinationTextureWithMipChain,		DstMipLevel));
-		AddUpsampleSceneColorPass(GraphBuilder, PassParameters);
+		PassParameters->SourceTextureToFilter		= GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateForMipLevel(	SourceTexture,						DstMipLevel));
+		PassParameters->OutTextureMipColor			= GraphBuilder.CreateUAV(FRDGTextureUAVDesc(					DestinationTextureWithMipChain,		DstMipLevel));
+
+		// Optimisation to avoid the heavy filtering of mip 0 we we can do without.
+		// The last mip is also just a copy since there is no previous texture filter and blend with.
+		const uint8 UpsamplingMode = DstMipLevel == LastMipId || (DstMipLevel == 0 && CVarFogScreenSpaceScatteringOptimisationSkipMip0.GetValueOnRenderThread() > 0) ? PERMUTATION_UPSAMPLE_MODE_COPY_ONLY : PERMUTATION_UPSAMPLE_MODE_FILTER_AND_BLEND;
+		AddUpsampleSceneColorPass(GraphBuilder, PassParameters, UpsamplingMode);
 	}
 
 	return DestinationTextureWithMipChain;
+#endif
 }
 
 
@@ -280,6 +363,7 @@ TRDGUniformBufferRef<FSSSGlobalParameters> GetDefaultFSSSGlobalParameters(FRDGBu
 	FSSSGlobals->FullResToFogResScale = 1.0f;
 	FSSSGlobals->FSSSSpreadScale = 1.0f;
 	FSSSGlobals->FSSSMaxMip = 1.0f;
+	FSSSGlobals->OptimisationSkipMip0 = 1.0f;
 
 	FSSSGlobals->FogSeparateCompositionTexture0 = GSystemTextures.GetBlackAlphaOneDummy(GraphBuilder);
 	FSSSGlobals->FogSeparateCompositionTexture1 = GSystemTextures.GetWhiteDummy(GraphBuilder);
@@ -406,6 +490,7 @@ void UpsampleFogSeparateCompositionTextureForView(
 	FSSSGlobals->FullResToFogResScale = 1.0f / float(ResolutionDivider);
 	FSSSGlobals->FSSSSpreadScale = bSceneRequestsFSSS ? FogInfo.FSSSSpreadScale : 0.0f; // Spread of 0 if FSSS is not enabled and mip chain not generated.
 	FSSSGlobals->FSSSMaxMip = FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.NumMips - 1.0f;
+	FSSSGlobals->OptimisationSkipMip0 = CVarFogScreenSpaceScatteringOptimisationSkipMip0.GetValueOnRenderThread() > 0.0f ? 1.0f : 0.0f;
 	FSSSGlobals->FogSeparateCompositionTexture0 = FogSeparateCompositionViewResources.FogSeparateCompositionTexture0;
 	FSSSGlobals->FogSeparateCompositionTexture1 = FogSeparateCompositionViewResources.FogSeparateCompositionTexture1;
 	FSSSGlobals->FogSeparateCompositionTexture0Sampler = TStaticSamplerState<SF_Trilinear>::GetRHI();
