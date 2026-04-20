@@ -71,7 +71,7 @@ private:
 	struct FSequence;
 
 	void ProvideTransforms(FSkinningTransformProvider::FProviderContext& Context);
-	void UploadSequences(FRDGScatterUploader& ScatterUploader, int32& NumTotalFramesRequested);
+	void UploadSequences(FRDGScatterUploader& ScatterUploader, uint32& NumTotalFramesRequested);
 
 	static void UploadBlockHeaders(
 		FRHICommandList& RHICmdList,
@@ -79,7 +79,8 @@ private:
 		float DeltaTime,
 		TConstArrayView<FSkinningTransformProvider::FProviderIndirection> Indirections,
 		TConstArrayView<FSkinningSceneExtensionProxy*> Proxies,
-		int32& NumTotalFramesRequested,
+		uint32& NumTotalFramesRequested,
+		uint32& NumTotalSequenceTransforms,
 		TConstArrayView<FTrackUpdateRequest> TrackUpdateRequests,
 		FRDGBuffer* LayerHeaderBuffer,
 		FRDGBuffer* SamplePoseBuffer,
@@ -136,6 +137,42 @@ private:
 		TConstArrayView<FBoneIndexType> BoneMap,
 		bool bHasSocketsInBoneMap);
 
+	struct FAnimCompactBoneTable
+	{
+		TBitArray<> UsedAnimBones;
+		TArray<uint16> AnimCompactToAnimBone;
+		TArray<uint16> AnimBoneToAnimCompact;
+		uint16 NumAnimCompactBones = 0;
+		uint16 NumAnimBones = 0;
+		bool bDirty = false;
+		uint32 RefCount = 0;
+		TSet<FMapping*> ReferencingMappings;
+		TSet<FSequence*> ReferencingSequences;
+
+		void Init(uint32 InNumAnimBones)
+		{
+			NumAnimBones = static_cast<uint16>(InNumAnimBones);
+			UsedAnimBones.Init(false, InNumAnimBones);
+			AnimBoneToAnimCompact.SetNumUninitialized(InNumAnimBones);
+			FMemory::Memset(AnimBoneToAnimCompact.GetData(), 0xFF, InNumAnimBones * sizeof(uint16));
+		}
+
+		void Rebuild()
+		{
+			AnimCompactToAnimBone.Reset();
+			FMemory::Memset(AnimBoneToAnimCompact.GetData(), 0xFF, AnimBoneToAnimCompact.Num() * sizeof(uint16));
+
+			for (TConstSetBitIterator<> It(UsedAnimBones); It; ++It)
+			{
+				const uint16 AnimBone = static_cast<uint16>(It.GetIndex());
+				AnimBoneToAnimCompact[AnimBone] = static_cast<uint16>(AnimCompactToAnimBone.Num());
+				AnimCompactToAnimBone.Add(AnimBone);
+			}
+
+			NumAnimCompactBones = static_cast<uint16>(AnimCompactToAnimBone.Num());
+		}
+	};
+
 	struct FRetargetingTables
 	{
 		TArray<EBoneTranslationRetargetingMode::Type> Mode;
@@ -144,13 +181,18 @@ private:
 		TArray<uint16> CompactToAnim;
 		TArray<uint16> AnimToCompact;
 		bool bRequiresRefPoseRetarget = false;
+
+		const FAnimCompactBoneTable* AnimCompactBoneTable = nullptr;
 	};
 
 	void BuildRetargetingTables(
 		FRetargetingTables& RetargetingTables,
 		USkeleton* AnimSkeleton,
 		const USkinnedAsset* MeshAsset,
-		const FBoneTables& BoneTables);
+		const FBoneTables& BoneTables,
+		FAnimCompactBoneTable& AnimCompactBoneTable);
+
+	bool AccumulateAnimCompactBones(const FRetargetingTables& RetargetingTables, uint32 NumCompactBones, FAnimCompactBoneTable& AnimCompactBoneTable);
 
 	struct FBufferAllocation
 	{
@@ -197,6 +239,8 @@ private:
 		FSequenceRegistryKey RegistryKey;
 		FBufferAllocation BufferAllocation;
 		const UAnimSequence* Sequence = nullptr;
+		FAnimCompactBoneTable* AnimCompactBoneTable = nullptr;
+		const USkeleton* Skeleton = nullptr;
 		FFrameRate SampleRate;
 		TBitArray<> FramesRequested;
 		TBitArray<> FramesUploaded;
@@ -213,21 +257,41 @@ private:
 
 		uint32 GetFloat4sPerBone() const;
 
-		uint32 GetFirstMipUploadFloat4s(uint32 Float4sPerBone) const
+		uint64 GetAllocatedSize() const
 		{
-			if (NumFramesUploaded > 0)
+			return FramesRequested.GetAllocatedSize() + FramesUploaded.GetAllocatedSize();
+		}
+
+		void InitUploadState()
+		{
+			FramesUploaded.Init(false, NumFrames);
+			FramesRequested.Init(false, NumFrames);
+			NumFramesUploaded = 0;
+			NumFramesRequested = 0;
+			CurrentSampleRateLevel = NumSampleRateLevels;
+			TargetSampleRateLevel = (NumSampleRateLevels > 0) ? NumSampleRateLevels - 1 : 0;
+			NextFrameToUpload = 0;
+		}
+
+		uint32 GetNumAnimCompactBones() const
+		{
+			return AnimCompactBoneTable ? AnimCompactBoneTable->NumAnimCompactBones : NumAnimBones;
+		}
+
+		uint32 GetFirstMipUploadTransforms() const
+		{
+			if (CurrentSampleRateLevel != NumSampleRateLevels)
 			{
 				return 0;
 			}
 
 			const uint32 Step = GetSampleStep();
 			const uint32 FirstMipFrames = (NumFrames + Step - 1) / Step;
-			return FirstMipFrames * NumAnimBones * Float4sPerBone;
+			return FirstMipFrames * GetNumAnimCompactBones();
 		}
 
-		int32 RequestFrame(int32 Index)
+		int32 RequestFrame(int32 Index, uint32& OutTotalFramesRequested, uint32& OutTotalSequenceTransforms)
 		{
-			// Only request if at the lowest sample rate level (i.e. ignore the budget) and we haven't uploaded it already.
 			if (!FramesUploaded[Index] && CurrentSampleRateLevel == NumSampleRateLevels)
 			{
 				auto Bit = FramesRequested[Index];
@@ -235,6 +299,8 @@ private:
 				{
 					Bit = true;
 					NumFramesRequested++;
+					OutTotalFramesRequested++;
+					OutTotalSequenceTransforms += GetNumAnimCompactBones();
 					return 1;
 				}
 			}
@@ -261,6 +327,16 @@ private:
 		uint32 NumCompactBones = 0;
 		uint32 RefCount = 0;
 		bool bHasSocketsInBoneMap = false;
+
+		uint64 GetAllocatedSize() const
+		{
+			return InvGlobalRefPoseTransforms.GetAllocatedSize()
+				+ RetargetingTables.Mode.GetAllocatedSize()
+				+ RetargetingTables.Transform.GetAllocatedSize()
+				+ RetargetingTables.RefPoseRetargetQuats.GetAllocatedSize()
+				+ RetargetingTables.CompactToAnim.GetAllocatedSize()
+				+ RetargetingTables.AnimToCompact.GetAllocatedSize();
+		}
 	};
 
 	struct FTrackData
@@ -270,6 +346,7 @@ private:
 		uint16 SequenceIndex;
 		float Position;
 		EAnimSequenceTrackLoopMode LoopMode;
+		uint32 NumAnimCompactBones;
 	};
 
 	class FProxyUserData : public FInstancedSkinningSceneExtensionProxyUserData
@@ -308,6 +385,7 @@ private:
 				, .SequenceIndex = InSequenceIndex
 				, .Position = WrappedPosition
 				, .LoopMode = LoopMode
+				, .NumAnimCompactBones = Sequence.GetNumAnimCompactBones()
 			};
 		}
 
@@ -340,13 +418,30 @@ private:
 		TArray<FLOD> LODs;
 		uint32 MinLODLevel = 0;
 		uint32 NumMeshBones = 0;
+
+		uint64 GetAllocatedSize() const
+		{
+			uint64 Size = Sequences.GetAllocatedSize() + Mappings.GetAllocatedSize()
+				+ SequenceToMappingTable.GetAllocatedSize() + BlendProfiles.GetAllocatedSize();
+			for (const FLOD& LOD : LODs)
+			{
+				Size += LOD.BoneTables.MeshToCompact.GetAllocatedSize()
+					+ LOD.BoneTables.CompactToMesh.GetAllocatedSize()
+					+ LOD.BoneTables.CompactToParent.GetAllocatedSize()
+					+ LOD.BoneTables.CompactToTargetSkeleton.GetAllocatedSize()
+					+ LOD.BoneMaskBufferOffsets.GetAllocatedSize();
+			}
+			return Size;
+		}
 	};
 
 	TMap<FMappingRegistryKey, TUniquePtr<FMapping>> MappingRegistry;
 	TMap<FSequenceRegistryKey, TUniquePtr<FSequence>> SequenceRegistry;
+	TMap<const USkeleton*, TUniquePtr<FAnimCompactBoneTable>> AnimCompactBoneTableRegistry;
 
 	TSet<FSequence*> SequencesToUpload;
 	TSet<FMapping*> MappingsToUpload;
+	TSet<FAnimCompactBoneTable*> AnimCompactBoneTablesToUpload;
 	TSet<FProxyUserData*> ProxyUserDatasToUpload;
 
 	FSpanAllocator SequenceTransformAllocator;
@@ -365,6 +460,9 @@ private:
 	TPersistentByteAddressBuffer<float> BoneMaskPersistentBuffer;
 	FRDGAsyncScatterUploadBuffer BoneMaskUploadBuffer;
 
+	uint64 TotalProxyMemory = 0;
+	uint64 TotalMappingMemory = 0;
+	uint64 TotalSequenceMemory = 0;
 	bool bHalfPrecisionSequences = false;
 
 	uint32 GetFloat4sPerBone() const

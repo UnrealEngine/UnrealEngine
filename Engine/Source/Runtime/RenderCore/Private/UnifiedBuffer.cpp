@@ -912,10 +912,16 @@ void FRDGScatterUploadBuffer::Reset()
 	NumBytesPerElement = 0;
 }
 
-void FRDGScatterUploader::Lock(FRHICommandListBase& RHICmdList)
+void FRDGScatterUploader::Lock(FRHICommandListBase& RHICmdList, uint32 ActualMaxScatters)
 {
 	check(State == EState::Empty);
+	check(ActualMaxScatters <= MaxScatters);
 	State = EState::Locked;
+
+	ScatterBytes = ActualMaxScatters * sizeof(uint32);
+	UploadBytes = ActualMaxScatters * NumBytesPerElement;
+	MaxScatters = ActualMaxScatters;
+
 	ScatterData = (uint32*)RHICmdList.LockBuffer(ScatterBuffer, 0, ScatterBytes, RLM_WriteOnly);
 	UploadData = (uint8*)RHICmdList.LockBuffer(UploadBuffer, 0, UploadBytes, RLM_WriteOnly);
 }
@@ -1070,7 +1076,14 @@ UE::Tasks::FTask FRDGScatterUploadBuilder::Execute(FRDGBuilder& GraphBuilder)
 			TRACE_CPUPROFILER_EVENT_SCOPE(FRDGScatterUploadBuilder);
 			for (auto& Pass : Passes)
 			{
-				Pass.Uploader->Lock(RHICmdList);
+				if (Pass.GetMaxScattersFunction)
+				{
+					Pass.Uploader->Lock(RHICmdList, Pass.GetMaxScattersFunction());
+				}
+				else
+				{
+					Pass.Uploader->Lock(RHICmdList);
+				}
 				Pass.Function(*Pass.Uploader);
 				Pass.Uploader->Unlock(RHICmdList);
 			}

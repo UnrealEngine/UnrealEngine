@@ -242,9 +242,9 @@ class FRDGScatterUploadBase
 public:
 	void Add(TArrayView<const uint32> ElementScatterOffsets)
 	{
-		checkSlow(NumScatters + ElementScatterOffsets.Num() <= MaxScatters);
-		checkSlow(ScatterData != nullptr);
-		checkSlow(UploadData != nullptr);
+		check(NumScatters + ElementScatterOffsets.Num() <= MaxScatters);
+		check(ScatterData != nullptr);
+		check(UploadData != nullptr);
 
 		uint32* ScatterWriteData = ScatterData + NumScatters;
 		FMemory::ParallelMemcpy(ScatterWriteData, ElementScatterOffsets.GetData(), ElementScatterOffsets.Num() * ElementScatterOffsets.GetTypeSize(), EMemcpyCachePolicy::StoreUncached);
@@ -259,9 +259,9 @@ public:
 
 	void* Add_GetRef(uint32 Index, uint32 Num = 1)
 	{
-		checkSlow(NumScatters + Num <= MaxScatters);
-		checkSlow(ScatterData != nullptr);
-		checkSlow(UploadData != nullptr);
+		check(NumScatters + Num <= MaxScatters);
+		check(ScatterData != nullptr);
+		check(UploadData != nullptr);
 
 		uint32* ScatterWriteData = ScatterData + NumScatters;
 
@@ -283,9 +283,9 @@ public:
 
 	void* Set_GetRef(uint32 ElementIndex, uint32 ElementScatterOffset, uint32 Num = 1)
 	{
-		checkSlow(ElementIndex + Num <= MaxScatters);
-		checkSlow(ScatterData != nullptr);
-		checkSlow(UploadData != nullptr);
+		check(ElementIndex + Num <= MaxScatters);
+		check(ScatterData != nullptr);
+		check(UploadData != nullptr);
 
 		for (uint32 i = 0; i < Num; i++)
 		{
@@ -305,8 +305,8 @@ public:
 	 */
 	inline void* GetRef(uint32 ElementIndex)
 	{
-		checkSlow(ScatterData != nullptr);
-		checkSlow(UploadData != nullptr);
+		check(ScatterData != nullptr);
+		check(UploadData != nullptr);
 
 		return UploadData + ElementIndex * NumBytesPerElement;
 	}
@@ -325,12 +325,23 @@ class FRDGScatterUploader
 	: public FRDGScatterUploadBase
 {
 public:
-	RENDERCORE_API void Lock(FRHICommandListBase& RHICmdList);
+	RENDERCORE_API void Lock(FRHICommandListBase& RHICmdList, uint32 ActualMaxScatters);
+
+	void Lock(FRHICommandListBase& RHICmdList)
+	{
+		Lock(RHICmdList, MaxScatters);
+	}
+
 	RENDERCORE_API void Unlock(FRHICommandListBase& RHICmdList);
 
 	FRDGViewableResource* GetDstResource() const
 	{
 		return DstResource;
+	}
+
+	uint32 GetMaxScatters() const
+	{
+		return MaxScatters;
 	}
 
 private:
@@ -459,6 +470,23 @@ public:
 		MaxBytes += NumElements * NumBytesPerElement;
 	}
 
+	/** AddPass overload with deferred scatter count. GetMaxScattersFunction runs after prerequisite tasks
+	  * but before Lock, and returns the actual maximum number of scatters. Must be <= MaxNumElements. */
+	void AddPass(
+		FRDGBuilder& GraphBuilder,
+		FRDGAsyncScatterUploadBuffer& UploadBuffer,
+		FRDGViewableResource* DstResource,
+		uint32 MaxNumElements,
+		uint32 NumBytesPerElement,
+		const TCHAR* Name,
+		TFunction<uint32()>&& GetMaxScattersFunction,
+		FPassFunction&& Function)
+	{
+		Passes.Emplace(UploadBuffer, UploadBuffer.Begin(GraphBuilder, DstResource, MaxNumElements, NumBytesPerElement, Name), MoveTemp(Function));
+		Passes.Last().GetMaxScattersFunction = MoveTemp(GetMaxScattersFunction);
+		MaxBytes += MaxNumElements * NumBytesPerElement;
+	}
+
 	void AddFunction(FCommandListFunction&& InFunction)
 	{
 		CommandListFunctions.Emplace(MoveTemp(InFunction));
@@ -485,8 +513,8 @@ private:
 		FRDGAsyncScatterUploadBuffer& UploadBuffer;
 		FRDGScatterUploader* Uploader = nullptr;
 		FPassFunction Function;
+		TFunction<uint32()> GetMaxScattersFunction;
 	};
-
 	TArray<FPass, SceneRenderingAllocator> Passes;
 	TArray<FCommandListFunction, SceneRenderingAllocator> CommandListFunctions;
 	TArray<UE::Tasks::FTask, SceneRenderingAllocator> PrerequisiteTasks;
