@@ -949,7 +949,7 @@ bool AFunctionalTest::AssertEqual_Int(const int32 Actual, const int32 Expected, 
 	}
 	else
 	{
-		LogStep(ELogVerbosity::Log, FString::Printf(TEXT("Bool assertion passed (%s)"), *What));
+		LogStep(ELogVerbosity::Log, FString::Printf(TEXT("Int assertion passed (%s)"), *What));
 		return true;
 	}
 }
