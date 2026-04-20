@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraAIAssistantTools_Blueprint.h"
+#include "NiagaraToolset_Blueprint.h"
 
-#include "NiagaraAIAssistantToolsCommon.h"
-#include "NiagaraAIAssistantToolsSettings.h"
+#include "NiagaraToolsetsCommon.h"
+#include "NiagaraToolsetsSettings.h"
 
 #include "NiagaraSystem.h"
 #include "NiagaraComponent.h"
@@ -28,12 +28,12 @@
 
 #include "NiagaraExternalSystemEditorUtilities.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraAIAssistantTools_Blueprint)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraToolset_Blueprint)
 
-#define LOCTEXT_NAMESPACE "UNiagaraAIAssistantToolset_Blueprint"
+#define LOCTEXT_NAMESPACE "UNiagaraToolset_Blueprint"
 
 
-FString UNiagaraAIAssistantToolset_Blueprint::GetToolsetPrompt()const
+FString UNiagaraToolset_Blueprint::GetToolsetPrompt()const
 {
 	FString PromptStr(TEXT(R"(
 	General BP/Niagara interop tips:
@@ -45,7 +45,7 @@ FString UNiagaraAIAssistantToolset_Blueprint::GetToolsetPrompt()const
 	return PromptStr;
 }
 
-UBlueprint* UNiagaraAIAssistantToolset_Blueprint::CreateNewBPAsset_Internal(const FString& NewAssetPath, UClass* ParentClass)
+UBlueprint* UNiagaraToolset_Blueprint::CreateNewBPAsset_Internal(const FString& NewAssetPath, UClass* ParentClass)
 {
 	if (ParentClass == nullptr)
 	{
@@ -86,7 +86,7 @@ UBlueprint* UNiagaraAIAssistantToolset_Blueprint::CreateNewBPAsset_Internal(cons
 	return nullptr;
 }
 
-UEdGraph* UNiagaraAIAssistantToolset_Blueprint::GetConstructionScriptGraph(UBlueprint* BP)
+UEdGraph* UNiagaraToolset_Blueprint::GetConstructionScriptGraph(UBlueprint* BP)
 {
 	UEdGraph* Graph = FBlueprintEditorUtils::FindUserConstructionScript(BP);
 	if (!Graph)
@@ -96,7 +96,7 @@ UEdGraph* UNiagaraAIAssistantToolset_Blueprint::GetConstructionScriptGraph(UBlue
 	return Graph;
 }
 
-UActorComponent* UNiagaraAIAssistantToolset_Blueprint::AddComponent_Internal(UBlueprint* BP, TSubclassOf<UActorComponent> ComponentClass, FString ComponentName)
+UActorComponent* UNiagaraToolset_Blueprint::AddComponent_Internal(UBlueprint* BP, TSubclassOf<UActorComponent> ComponentClass, FString ComponentName)
 {
 	if (BP == nullptr || ComponentClass == nullptr)
 	{
@@ -127,7 +127,7 @@ UActorComponent* UNiagaraAIAssistantToolset_Blueprint::AddComponent_Internal(UBl
 
 }
 
-bool UNiagaraAIAssistantToolset_Blueprint::AddVariable_Internal(UBlueprint* Blueprint, FName Name, FEdGraphPinType Type, FString Tooltip, FString DefaultValue)
+bool UNiagaraToolset_Blueprint::AddVariable_Internal(UBlueprint* Blueprint, FName Name, FEdGraphPinType Type, FString Tooltip, FString DefaultValue)
 {
 	bool bResult = FBlueprintEditorUtils::AddMemberVariable(Blueprint, Name, Type, DefaultValue);
 	if (bResult)
@@ -149,7 +149,7 @@ bool UNiagaraAIAssistantToolset_Blueprint::AddVariable_Internal(UBlueprint* Blue
 }
 
 
-UBlueprint* UNiagaraAIAssistantToolset_Blueprint::ConstructNiagaraBPWrapperFromComponent(const FString& NewAssetPath, UNiagaraComponent* Component, UClass* ParentClass)
+UBlueprint* UNiagaraToolset_Blueprint::ConstructNiagaraBPWrapperFromComponent(const FString& NewAssetPath, UNiagaraComponent* Component, UClass* ParentClass)
 {
 	if (ParentClass)
 	{
@@ -179,7 +179,7 @@ UBlueprint* UNiagaraAIAssistantToolset_Blueprint::ConstructNiagaraBPWrapperFromC
 	return NewBP;
 }
 
-UBlueprint* UNiagaraAIAssistantToolset_Blueprint::ConstructNiagaraBPWrapperFromSystem(const FString& NewAssetPath, UNiagaraSystem* System, UClass* ParentClass)
+UBlueprint* UNiagaraToolset_Blueprint::ConstructNiagaraBPWrapperFromSystem(const FString& NewAssetPath, UNiagaraSystem* System, UClass* ParentClass)
 {
 	if (ParentClass)
 	{
@@ -200,7 +200,7 @@ UBlueprint* UNiagaraAIAssistantToolset_Blueprint::ConstructNiagaraBPWrapperFromS
 }
 
 
-UBlueprint* UNiagaraAIAssistantToolset_Blueprint::ConstructBPWrapper_Internal(const FString& NewAssetPath, UNiagaraSystem* System, UNiagaraComponent* SourceComponent, UClass* ParentClass)
+UBlueprint* UNiagaraToolset_Blueprint::ConstructBPWrapper_Internal(const FString& NewAssetPath, UNiagaraSystem* System, UNiagaraComponent* SourceComponent, UClass* ParentClass)
 {
 	//TODO: This is tinkering with BP internals more than I'd like. Would be nice to hide these away into a BP utilities class.
 	if (System == nullptr || ParentClass == nullptr)
@@ -420,7 +420,7 @@ UBlueprint* UNiagaraAIAssistantToolset_Blueprint::ConstructBPWrapper_Internal(co
 	return NewBP;
 }
 
-UFunction* UNiagaraAIAssistantToolset_Blueprint::GetSetVariablesFunctionForType(const FNiagaraTypeDefinition& TypeDef)
+UFunction* UNiagaraToolset_Blueprint::GetSetVariablesFunctionForType(const FNiagaraTypeDefinition& TypeDef)
 {
 	if (TypeDef == FNiagaraTypeHelper::GetDoubleDef() || TypeDef == FNiagaraTypeDefinition::GetFloatDef() || TypeDef == FNiagaraTypeDefinition::GetHalfDef())
 	{

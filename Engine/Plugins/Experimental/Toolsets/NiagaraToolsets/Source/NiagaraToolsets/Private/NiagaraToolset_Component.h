@@ -2,14 +2,14 @@
 
 #pragma once
 
-#include "NiagaraAIAssistantToolset.h"
+#include "NiagaraToolset.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
-#include "NiagaraAIAssistantTools_Component.generated.h"
+#include "NiagaraToolset_Component.generated.h"
 
 class UNiagaraComponent;
 
 /**
- * AI Assistant Toolset for Niagara Component operations.
+ * Niagara Toolset for Niagara Component operations.
  *
  * Use this toolset when working with:
  * - Niagara Components on actors
@@ -20,7 +20,7 @@ class UNiagaraComponent;
  * This is the primary toolset for runtime Niagara operations.
  */
 UCLASS(Blueprintable)
-class UNiagaraAIAssistantToolset_Component : public UNiagaraAIAssistantToolset
+class UNiagaraToolset_Component : public UNiagaraToolset
 {
 	GENERATED_BODY()
 

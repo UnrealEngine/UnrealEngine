@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraAIAssistantTools_Info.h"
+#include "NiagaraToolset_Info.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
-#include "NiagaraAIAssistantToolsSettings.h"
+#include "NiagaraToolsetsSettings.h"
 
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonObjectConverter.h"
@@ -11,15 +11,15 @@
 
 #include "NiagaraDataInterfaceSkeletalMesh.h"
 
-#include "NiagaraAIAssistantTools_System.h"
+#include "NiagaraToolset_System.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraAIAssistantTools_Info)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraToolset_Info)
 
-#define LOCTEXT_NAMESPACE "UNiagaraAIAssistantToolset_Info"
+#define LOCTEXT_NAMESPACE "UNiagaraToolset_Info"
 
 //Assistant was getting super confused about enum values so needed to give it some help.
 //TODO: Investigate why this doesn't just work in core functionality.
-FString UNiagaraAIAssistantToolset_Info::UEnum_Info(UEnum* Enum)
+FString UNiagaraToolset_Info::UEnum_Info(UEnum* Enum)
 {
 	if (Enum)
 	{
@@ -49,17 +49,17 @@ FString UNiagaraAIAssistantToolset_Info::UEnum_Info(UEnum* Enum)
 }
 
 
-TArray<FNiagaraAIAssistantAssetDiscoveryGroup> UNiagaraAIAssistantToolset_Info::GetAssetDiscoveryInfo()
+TArray<FNiagaraToolsetAssetDiscoveryGroup> UNiagaraToolset_Info::GetAssetDiscoveryInfo()
 {
-	TArray<FNiagaraAIAssistantAssetDiscoveryGroup> Groups;
+	TArray<FNiagaraToolsetAssetDiscoveryGroup> Groups;
 	
-	const UNiagaraAIAssistantToolsSettings* Settings = GetDefault<UNiagaraAIAssistantToolsSettings>();
+	const UNiagaraToolsetsSettings* Settings = GetDefault<UNiagaraToolsetsSettings>();
 	if(Settings)
 	{
 		return Settings->AssetDiscoveryGroups;
 	}
 
-	return TArray<FNiagaraAIAssistantAssetDiscoveryGroup>();
+	return TArray<FNiagaraToolsetAssetDiscoveryGroup>();
 }
 
 
@@ -157,7 +157,7 @@ FString UAgentSkill_NiagaraBase::GeneratePrompt_Implementation(const FString& In
 	{		
 		PromptBuilder << TEXT("\nBelow is information describing groups of assets and their locations.\n");
 		
-		for(const FNiagaraAIAssistantAssetDiscoveryGroup& Group : AssetDiscoveryGroups)
+		for(const FNiagaraToolsetAssetDiscoveryGroup& Group : AssetDiscoveryGroups)
 		{
 			TStringBuilder<1024> Paths;
 			for(auto& Path : Group.Paths)

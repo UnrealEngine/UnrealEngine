@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraAIAssistantTools_System.h"
-#include "NiagaraAIAssistantToolsSettings.h"
+#include "NiagaraToolset_System.h"
+#include "NiagaraToolsetsSettings.h"
 
 #include "NiagaraExternalSystemEditorUtilities.h"
 
@@ -17,9 +17,9 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraAIAssistantTools_System)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraToolset_System)
 
-#define LOCTEXT_NAMESPACE "UNiagaraAIAssistantToolset_System"
+#define LOCTEXT_NAMESPACE "UNiagaraToolset_System"
 
 
 static FString SystemToolPrompt = TEXT(R"(
@@ -66,12 +66,12 @@ Tool Structure:
 	* Do not use Stateless / Lightweight emitters as they are currently not supported.
 )");
 
-FString UNiagaraAIAssistantToolset_System::GetToolsetPrompt()const
+FString UNiagaraToolset_System::GetToolsetPrompt()const
 {
 	return SystemToolPrompt;
 }
 
-TArray<UNiagaraScript*> UNiagaraAIAssistantToolset_System::GetAvailableDynamicInputs(const FNiagaraTypeDefinition& Type)
+TArray<UNiagaraScript*> UNiagaraToolset_System::GetAvailableDynamicInputs(const FNiagaraTypeDefinition& Type)
 {
 	TArray<UNiagaraScript*> Ret;
 	FNiagaraExternalEditContext Context;
@@ -80,7 +80,7 @@ TArray<UNiagaraScript*> UNiagaraAIAssistantToolset_System::GetAvailableDynamicIn
 	return Ret;
 }
 
-UNiagaraSystem* UNiagaraAIAssistantToolset_System::CreateNiagaraSystem(FString AssetName, FString AssetPath, UNiagaraSystem* TemplateSystem)
+UNiagaraSystem* UNiagaraToolset_System::CreateNiagaraSystem(FString AssetName, FString AssetPath, UNiagaraSystem* TemplateSystem)
 {
 	const FString PackageName = (AssetPath / AssetName);
 	if (!FPackageName::IsValidLongPackageName(PackageName))
@@ -98,7 +98,7 @@ UNiagaraSystem* UNiagaraAIAssistantToolset_System::CreateNiagaraSystem(FString A
 }
 
 
-FNiagaraExt_SystemInfo UNiagaraAIAssistantToolset_System::GetSystemInfo(UNiagaraSystem* System)
+FNiagaraExt_SystemInfo UNiagaraToolset_System::GetSystemInfo(UNiagaraSystem* System)
 {
 	FNiagaraExt_SystemInfo SystemInfo;
 	FNiagaraExternalEditContext Context(System);
@@ -108,35 +108,35 @@ FNiagaraExt_SystemInfo UNiagaraAIAssistantToolset_System::GetSystemInfo(UNiagara
 }
 
 
-FNiagaraExt_SystemSchema UNiagaraAIAssistantToolset_System::GetSystemSchema()
+FNiagaraExt_SystemSchema UNiagaraToolset_System::GetSystemSchema()
 {
 	FNiagaraExt_SystemSchema Schema;
 	UNiagaraExternalEditUtilities::GetSystemSchema(Schema);
 	return Schema;
 }
 
-FNiagaraExt_EmitterSchema UNiagaraAIAssistantToolset_System::GetEmitterSchema()
+FNiagaraExt_EmitterSchema UNiagaraToolset_System::GetEmitterSchema()
 {
 	FNiagaraExt_EmitterSchema Schema;
 	UNiagaraExternalEditUtilities::GetEmitterSchema(Schema);
 	return Schema;
 }
 
-FNiagaraExt_RendererSchema UNiagaraAIAssistantToolset_System::GetRendererSchema(TSubclassOf<UNiagaraRendererProperties> RendererClass)
+FNiagaraExt_RendererSchema UNiagaraToolset_System::GetRendererSchema(TSubclassOf<UNiagaraRendererProperties> RendererClass)
 {
 	FNiagaraExt_RendererSchema Schema;
 	UNiagaraExternalEditUtilities::GetRendererSchema(RendererClass, Schema);
 	return Schema;
 }
 
-FNiagaraExt_DataInterfaceSchema UNiagaraAIAssistantToolset_System::GetDataInterfaceSchema(TSubclassOf<UNiagaraDataInterface> DataInterfaceClass)
+FNiagaraExt_DataInterfaceSchema UNiagaraToolset_System::GetDataInterfaceSchema(TSubclassOf<UNiagaraDataInterface> DataInterfaceClass)
 {
 	FNiagaraExt_DataInterfaceSchema Schema;
 	UNiagaraExternalEditUtilities::GetDataInterfaceSchema(DataInterfaceClass, Schema);
 	return Schema;
 }
 
-FNiagaraExt_StackInputSchema UNiagaraAIAssistantToolset_System::GetStackInputSchema(const FNiagaraExt_StackItemReference& InputReference)
+FNiagaraExt_StackInputSchema UNiagaraToolset_System::GetStackInputSchema(const FNiagaraExt_StackItemReference& InputReference)
 {
 	FNiagaraExternalEditContext Context(InputReference);
 	FNiagaraExt_StackInputSchema Schema;
@@ -145,7 +145,7 @@ FNiagaraExt_StackInputSchema UNiagaraAIAssistantToolset_System::GetStackInputSch
 	return Schema;
 }
 
-FNiagaraExt_ModuleSchema UNiagaraAIAssistantToolset_System::GetModuleSchema(const FNiagaraExt_StackItemReference& ModuleReference)
+FNiagaraExt_ModuleSchema UNiagaraToolset_System::GetModuleSchema(const FNiagaraExt_StackItemReference& ModuleReference)
 {
 	FNiagaraExternalEditContext Context(ModuleReference);
 	FNiagaraExt_ModuleSchema Schema;
@@ -154,7 +154,7 @@ FNiagaraExt_ModuleSchema UNiagaraAIAssistantToolset_System::GetModuleSchema(cons
 	return Schema;
 }
 
-FNiagaraExt_DynamicInputSchema UNiagaraAIAssistantToolset_System::GetDynamicInputSchema(const FNiagaraExt_StackItemReference& DynamicInputReference)
+FNiagaraExt_DynamicInputSchema UNiagaraToolset_System::GetDynamicInputSchema(const FNiagaraExt_StackItemReference& DynamicInputReference)
 {
 	FNiagaraExternalEditContext Context(DynamicInputReference);
 	FNiagaraExt_DynamicInputSchema Schema;
@@ -163,7 +163,7 @@ FNiagaraExt_DynamicInputSchema UNiagaraAIAssistantToolset_System::GetDynamicInpu
 	return Schema;
 }
 
-FNiagaraExt_ModuleSchema UNiagaraAIAssistantToolset_System::GetModuleSchemaFromAsset(const UNiagaraScript* ModuleAsset)
+FNiagaraExt_ModuleSchema UNiagaraToolset_System::GetModuleSchemaFromAsset(const UNiagaraScript* ModuleAsset)
 {
 	FNiagaraExternalEditContext Context;
 	FNiagaraExt_ModuleSchema Schema;
@@ -172,7 +172,7 @@ FNiagaraExt_ModuleSchema UNiagaraAIAssistantToolset_System::GetModuleSchemaFromA
 	return Schema;
 }
 
-FNiagaraExt_DynamicInputSchema UNiagaraAIAssistantToolset_System::GetDynamicInputSchemaFromAsset(const UNiagaraScript* DynamicInputAsset)
+FNiagaraExt_DynamicInputSchema UNiagaraToolset_System::GetDynamicInputSchemaFromAsset(const UNiagaraScript* DynamicInputAsset)
 {
 	FNiagaraExternalEditContext Context;
 	FNiagaraExt_DynamicInputSchema Schema;
@@ -184,7 +184,7 @@ FNiagaraExt_DynamicInputSchema UNiagaraAIAssistantToolset_System::GetDynamicInpu
 //////////////////////////////////////////////////////////////////////////
 //Topology Layer
 
-FNiagaraExt_SystemTopology UNiagaraAIAssistantToolset_System::GetSystemTopology(UNiagaraSystem* System)
+FNiagaraExt_SystemTopology UNiagaraToolset_System::GetSystemTopology(UNiagaraSystem* System)
 {
 	FNiagaraExternalEditContext Context(System);
 	FNiagaraExt_SystemTopology Topology;
@@ -193,7 +193,7 @@ FNiagaraExt_SystemTopology UNiagaraAIAssistantToolset_System::GetSystemTopology(
 	return Topology;
 }
 
-FNiagaraExt_ScriptStackTopology UNiagaraAIAssistantToolset_System::GetScriptStackTopology(const FNiagaraExt_StackItemReference& ScriptRef)
+FNiagaraExt_ScriptStackTopology UNiagaraToolset_System::GetScriptStackTopology(const FNiagaraExt_StackItemReference& ScriptRef)
 {
 	FNiagaraExternalEditContext Context(ScriptRef);
 	FNiagaraExt_ScriptStackTopology Topology;
@@ -202,7 +202,7 @@ FNiagaraExt_ScriptStackTopology UNiagaraAIAssistantToolset_System::GetScriptStac
 	return Topology;
 }
 
-FNiagaraExt_EmitterTopology UNiagaraAIAssistantToolset_System::GetEmitterTopology(const FNiagaraExt_StackItemReference& EmitterRef)
+FNiagaraExt_EmitterTopology UNiagaraToolset_System::GetEmitterTopology(const FNiagaraExt_StackItemReference& EmitterRef)
 {
 	FNiagaraExternalEditContext Context(EmitterRef);
 	FNiagaraExt_EmitterTopology Topology;
@@ -211,7 +211,7 @@ FNiagaraExt_EmitterTopology UNiagaraAIAssistantToolset_System::GetEmitterTopolog
 	return Topology;
 }
 
-FNiagaraExt_ModuleTopology UNiagaraAIAssistantToolset_System::GetModuleTopology(const FNiagaraExt_StackItemReference& ModuleRef)
+FNiagaraExt_ModuleTopology UNiagaraToolset_System::GetModuleTopology(const FNiagaraExt_StackItemReference& ModuleRef)
 {
 	FNiagaraExternalEditContext Context(ModuleRef);
 	FNiagaraExt_ModuleTopology Topology;
@@ -220,7 +220,7 @@ FNiagaraExt_ModuleTopology UNiagaraAIAssistantToolset_System::GetModuleTopology(
 	return Topology;
 }
 
-FNiagaraExt_StackInputTopology UNiagaraAIAssistantToolset_System::GetStackInputTopology(const FNiagaraExt_StackItemReference& StackInputRef)
+FNiagaraExt_StackInputTopology UNiagaraToolset_System::GetStackInputTopology(const FNiagaraExt_StackItemReference& StackInputRef)
 {
 	FNiagaraExternalEditContext Context(StackInputRef);
 	FNiagaraExt_StackInputTopology Topology;
@@ -232,7 +232,7 @@ FNiagaraExt_StackInputTopology UNiagaraAIAssistantToolset_System::GetStackInputT
 //////////////////////////////////////////////////////////////////////////
 //Data layer
 
-FNiagaraExt_UserVariables UNiagaraAIAssistantToolset_System::GetUserVariables(UNiagaraSystem* System)
+FNiagaraExt_UserVariables UNiagaraToolset_System::GetUserVariables(UNiagaraSystem* System)
 {
 	FNiagaraExternalEditContext Context(System);
 	FNiagaraExt_UserVariables Variables;
@@ -241,7 +241,7 @@ FNiagaraExt_UserVariables UNiagaraAIAssistantToolset_System::GetUserVariables(UN
 	return Variables;
 }
 
-FNiagaraExt_SystemData UNiagaraAIAssistantToolset_System::GetSystemData(UNiagaraSystem* System)
+FNiagaraExt_SystemData UNiagaraToolset_System::GetSystemData(UNiagaraSystem* System)
 {
 	FNiagaraExternalEditContext Context(System);
 	FNiagaraExt_SystemData Data;
@@ -250,7 +250,7 @@ FNiagaraExt_SystemData UNiagaraAIAssistantToolset_System::GetSystemData(UNiagara
 	return Data;
 }
 
-FNiagaraExt_EmitterData UNiagaraAIAssistantToolset_System::GetEmitterData(const FNiagaraExt_StackItemReference& EmitterRef)
+FNiagaraExt_EmitterData UNiagaraToolset_System::GetEmitterData(const FNiagaraExt_StackItemReference& EmitterRef)
 {
 	FNiagaraExternalEditContext Context(EmitterRef);
 	FNiagaraExt_EmitterData Data;
@@ -259,7 +259,7 @@ FNiagaraExt_EmitterData UNiagaraAIAssistantToolset_System::GetEmitterData(const 
 	return Data;
 }
 
-FNiagaraExt_RendererData UNiagaraAIAssistantToolset_System::GetRendererData(const FNiagaraExt_StackItemReference& RendererRef)
+FNiagaraExt_RendererData UNiagaraToolset_System::GetRendererData(const FNiagaraExt_StackItemReference& RendererRef)
 {
 	FNiagaraExternalEditContext Context(RendererRef);
 	FNiagaraExt_RendererData Data;
@@ -268,7 +268,7 @@ FNiagaraExt_RendererData UNiagaraAIAssistantToolset_System::GetRendererData(cons
 	return Data;
 }
 
-FNiagaraExt_StackInputValue UNiagaraAIAssistantToolset_System::GetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef)
+FNiagaraExt_StackInputValue UNiagaraToolset_System::GetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef)
 {
 	FNiagaraExternalEditContext Context(StackInputRef);	
 	FNiagaraExt_StackInputValue Data;
@@ -279,28 +279,28 @@ FNiagaraExt_StackInputValue UNiagaraAIAssistantToolset_System::GetStackInputData
 
 //////////////////////////////////////////////////////////////////////////
 
-void UNiagaraAIAssistantToolset_System::SetSystemData(UNiagaraSystem* System, const FNiagaraExt_SystemData& SystemData)
+void UNiagaraToolset_System::SetSystemData(UNiagaraSystem* System, const FNiagaraExt_SystemData& SystemData)
 {
 	FNiagaraExternalEditContext Context(System);
 	UNiagaraExternalEditUtilities::SetSystemData(System, SystemData, Context);
 	Error(Context.Errors);
 }
 
-void UNiagaraAIAssistantToolset_System::SetEmitterData(const FNiagaraExt_StackItemReference& Emitter, const FNiagaraExt_EmitterData& EmitterData)
+void UNiagaraToolset_System::SetEmitterData(const FNiagaraExt_StackItemReference& Emitter, const FNiagaraExt_EmitterData& EmitterData)
 {
 	FNiagaraExternalEditContext Context(Emitter);
 	UNiagaraExternalEditUtilities::SetEmitterData(Emitter, EmitterData, Context);
 	Error(Context.Errors);
 }
 
-void UNiagaraAIAssistantToolset_System::SetRendererData(const FNiagaraExt_StackItemReference& Renderer, const FNiagaraExt_RendererData& RendererData)
+void UNiagaraToolset_System::SetRendererData(const FNiagaraExt_StackItemReference& Renderer, const FNiagaraExt_RendererData& RendererData)
 {
 	FNiagaraExternalEditContext Context(Renderer);
 	UNiagaraExternalEditUtilities::SetRendererData(Renderer, RendererData, Context);
 	Error(Context.Errors);
 }
 
-FNiagaraExt_EmitterTopology UNiagaraAIAssistantToolset_System::AddEmitter(UNiagaraSystem* System, UNiagaraEmitter* TemplateEmitter, FName EmitterName)
+FNiagaraExt_EmitterTopology UNiagaraToolset_System::AddEmitter(UNiagaraSystem* System, UNiagaraEmitter* TemplateEmitter, FName EmitterName)
 {
 	FNiagaraExternalEditContext Context(System);
 	FNiagaraExt_EmitterTopology Topology;
@@ -309,28 +309,28 @@ FNiagaraExt_EmitterTopology UNiagaraAIAssistantToolset_System::AddEmitter(UNiaga
 	return Topology;
 }
 	
-void UNiagaraAIAssistantToolset_System::RemoveEmitter(const FNiagaraExt_StackItemReference& EmitterToRemove)
+void UNiagaraToolset_System::RemoveEmitter(const FNiagaraExt_StackItemReference& EmitterToRemove)
 {
 	FNiagaraExternalEditContext Context(EmitterToRemove);
 	UNiagaraExternalEditUtilities::RemoveEmitter(EmitterToRemove, Context);
 	Error(Context.Errors);
 }
 
-void UNiagaraAIAssistantToolset_System::AddRenderer(const FNiagaraExt_StackItemReference& NewRendererLocation, const TSubclassOf<UNiagaraRendererProperties> RendererClass)
+void UNiagaraToolset_System::AddRenderer(const FNiagaraExt_StackItemReference& NewRendererLocation, const TSubclassOf<UNiagaraRendererProperties> RendererClass)
 {
 	FNiagaraExternalEditContext Context(NewRendererLocation);
 	UNiagaraExternalEditUtilities::AddRenderer(NewRendererLocation, RendererClass, Context);
 	Error(Context.Errors);
 }
 	
-void UNiagaraAIAssistantToolset_System::RemoveRenderer(const FNiagaraExt_StackItemReference& RendererToRemove)
+void UNiagaraToolset_System::RemoveRenderer(const FNiagaraExt_StackItemReference& RendererToRemove)
 {
 	FNiagaraExternalEditContext Context(RendererToRemove);
 	UNiagaraExternalEditUtilities::RemoveRenderer(RendererToRemove, Context);
 	Error(Context.Errors);
 }
 
-FNiagaraExt_ModuleTopology UNiagaraAIAssistantToolset_System::AddModule(const FNiagaraExt_StackItemReference& ModuleLocationRef, const UNiagaraScript* ModuleAsset)
+FNiagaraExt_ModuleTopology UNiagaraToolset_System::AddModule(const FNiagaraExt_StackItemReference& ModuleLocationRef, const UNiagaraScript* ModuleAsset)
 {
 	FNiagaraExternalEditContext Context(ModuleLocationRef);
 	FNiagaraExt_ModuleTopology Topology;
@@ -339,21 +339,21 @@ FNiagaraExt_ModuleTopology UNiagaraAIAssistantToolset_System::AddModule(const FN
 	return Topology;
 }
 	
-void UNiagaraAIAssistantToolset_System::RemoveModule(const FNiagaraExt_StackItemReference& ModuleToRemove)
+void UNiagaraToolset_System::RemoveModule(const FNiagaraExt_StackItemReference& ModuleToRemove)
 {
 	FNiagaraExternalEditContext Context(ModuleToRemove);
 	UNiagaraExternalEditUtilities::RemoveModule(ModuleToRemove, Context);
 	Error(Context.Errors);
 }
 
-void UNiagaraAIAssistantToolset_System::SetModuleEnabled(const FNiagaraExt_StackItemReference& ModuleRef, bool bEnabled)
+void UNiagaraToolset_System::SetModuleEnabled(const FNiagaraExt_StackItemReference& ModuleRef, bool bEnabled)
 {
 	FNiagaraExternalEditContext Context(ModuleRef);
 	UNiagaraExternalEditUtilities::SetModuleEnabled(ModuleRef, bEnabled, Context);
 	Error(Context.Errors);
 }
 
-void UNiagaraAIAssistantToolset_System::AddUserVariables(UNiagaraSystem* System, const TArray<FNiagaraExt_UserVariable>& VariablesToAdd)
+void UNiagaraToolset_System::AddUserVariables(UNiagaraSystem* System, const TArray<FNiagaraExt_UserVariable>& VariablesToAdd)
 {
 	FNiagaraExternalEditContext Context(System);
 	for (const FNiagaraExt_UserVariable& VarToAdd : VariablesToAdd)
@@ -387,7 +387,7 @@ void UNiagaraAIAssistantToolset_System::AddUserVariables(UNiagaraSystem* System,
 	Error(Context.Errors);
 }
 
-void UNiagaraAIAssistantToolset_System::RemoveUserVariables(UNiagaraSystem* System, const TArray<FNiagaraExt_Variable>& VariablesToRemove)
+void UNiagaraToolset_System::RemoveUserVariables(UNiagaraSystem* System, const TArray<FNiagaraExt_Variable>& VariablesToRemove)
 {
 	FNiagaraExternalEditContext Context(System);
 	for(auto& VarToRemove : VariablesToRemove)
@@ -397,7 +397,7 @@ void UNiagaraAIAssistantToolset_System::RemoveUserVariables(UNiagaraSystem* Syst
 	Error(Context.Errors);
 }
 
-void UNiagaraAIAssistantToolset_System::SetStackInputData(const FNiagaraExt_StackItemReference& InputItemRef, const FNiagaraExt_StackInputValue& InputData)
+void UNiagaraToolset_System::SetStackInputData(const FNiagaraExt_StackItemReference& InputItemRef, const FNiagaraExt_StackInputValue& InputData)
 {
 	FNiagaraExternalEditContext Context(InputItemRef);
 	UNiagaraExternalEditUtilities::SetStackInputData(InputItemRef, InputData, Context);

@@ -79079,10 +79079,10 @@
     <File Name="Engine/Plugins/Experimental/Toolsets/ConversationToolset/Content/Python/conversation_toolset/toolsets/conversation.py" Hash="e5b8cce620bd4a4d77ce9d4a2128673af70ac7b3" />
     <File Name="Engine/Plugins/Experimental/Toolsets/ConversationToolset/Content/Python/init_unreal.py" Hash="ed8d535bcd6b5b5cfbbe713a00f9110fd6ef6783" />
     <File Name="Engine/Plugins/Experimental/Toolsets/ConversationToolset/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
-    <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraAIAssistantTools/Content/Skills/NiagaraWorkerSkill.uasset" Hash="bc1672db0093af602443305fd03f9eb81bef2aec" />
-    <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraAIAssistantTools/Content/Skills/Skill_Niagara_CoordinateSpaces.uasset" Hash="82f40791c4ab71a3a2ce2487e08e954251cb1910" />
-    <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraAIAssistantTools/Content/Skills/Skill_Niagara_LeaderTrailSetup.uasset" Hash="0b9e6d9572cfa20d7633af611ce18d6e5fe7cac1" />
-    <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraAIAssistantTools/Content/Skills/Skill_Niagara_Performance_Optimizations.uasset" Hash="e01c0fdc2ea664f13a621f51c1f82dd891a7fa1d" />
+    <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraToolsets/Content/Skills/NiagaraWorkerSkill.uasset" Hash="bc1672db0093af602443305fd03f9eb81bef2aec" />
+    <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraToolsets/Content/Skills/Skill_Niagara_CoordinateSpaces.uasset" Hash="82f40791c4ab71a3a2ce2487e08e954251cb1910" />
+    <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraToolsets/Content/Skills/Skill_Niagara_LeaderTrailSetup.uasset" Hash="0b9e6d9572cfa20d7633af611ce18d6e5fe7cac1" />
+    <File Name="Engine/Plugins/Experimental/Toolsets/NiagaraToolsets/Content/Skills/Skill_Niagara_Performance_Optimizations.uasset" Hash="e01c0fdc2ea664f13a621f51c1f82dd891a7fa1d" />
     <File Name="Engine/Plugins/Experimental/Toolsets/SequencerAnimMixerToolset/Content/Python/init_unreal.py" Hash="69463b06fa67581f57a02c8d123fe01eaca169c5" />
     <File Name="Engine/Plugins/Experimental/Toolsets/SequencerAnimMixerToolset/Content/Python/sequencer_animmixer_toolset/__init__.py" Hash="ea5b3fbe3b910350514fa9f68f3343826c738810" />
     <File Name="Engine/Plugins/Experimental/Toolsets/SequencerAnimMixerToolset/Content/Python/sequencer_animmixer_toolset/tests/__init__.py" Hash="ea5b3fbe3b910350514fa9f68f3343826c738810" />

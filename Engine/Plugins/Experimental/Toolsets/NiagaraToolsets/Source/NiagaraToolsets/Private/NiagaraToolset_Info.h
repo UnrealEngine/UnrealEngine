@@ -2,13 +2,13 @@
 
 #pragma once
 
-#include "NiagaraAIAssistantToolset.h"
+#include "NiagaraToolset.h"
 #include "StructUtils/InstancedStruct.h"
 #include "NiagaraExternalSystemEditorUtilities.h"
 
 #include "ToolsetRegistry/AgentSkill.h"
 
-#include "NiagaraAIAssistantTools_Info.generated.h"
+#include "NiagaraToolset_Info.generated.h"
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -19,7 +19,7 @@
  * with descriptions to guide asset discovery.
  */
 USTRUCT(BlueprintType)
-struct FNiagaraAIAssistantAssetDiscoveryGroup
+struct FNiagaraToolsetAssetDiscoveryGroup
 {
 	GENERATED_BODY()
 
@@ -33,7 +33,7 @@ struct FNiagaraAIAssistantAssetDiscoveryGroup
 };
 
 /**
- * AI Assistant Toolset for general Niagara information and guidance.
+ * Niagara Toolset for general Niagara information and guidance.
  *
  * Provides:
  * - Enum value lookups
@@ -43,7 +43,7 @@ struct FNiagaraAIAssistantAssetDiscoveryGroup
  * Call these functions when you need context about Niagara types or asset locations.
  */
 UCLASS(Blueprintable)
-class UNiagaraAIAssistantToolset_Info : public UNiagaraAIAssistantToolset
+class UNiagaraToolset_Info : public UNiagaraToolset
 {
 	GENERATED_BODY()
 
@@ -63,7 +63,7 @@ public:
 	 * ALWAYS call this when searching for Niagara assets to know where to look.
 	 */
 	UFUNCTION(meta = (AICallable), Category = "Asset Discovery")
-	static TArray<FNiagaraAIAssistantAssetDiscoveryGroup> GetAssetDiscoveryInfo();
+	static TArray<FNiagaraToolsetAssetDiscoveryGroup> GetAssetDiscoveryInfo();
 };
 
 
@@ -79,5 +79,5 @@ protected:
 
 	/// Asset discovery groups to include in the skill prompt for asset guidance
 	UPROPERTY(EditAnywhere, Category="Assets")
-	TArray<FNiagaraAIAssistantAssetDiscoveryGroup> AssetDiscoveryGroups;
+	TArray<FNiagaraToolsetAssetDiscoveryGroup> AssetDiscoveryGroups;
 };

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraAIAssistantToolsetJsonConverters.h"
+#include "NiagaraToolsetJsonConverters.h"
 
 #include "NiagaraTypes.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -13,9 +13,9 @@
 #include "StructUtilsMetadata.h"
 #include "UObject/UObjectIterator.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraAIAssistantToolsetJsonConverters)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraToolsetJsonConverters)
 
-#define LOCTEXT_NAMESPACE "NiagaraAIAssistantToolsetJsonConverters"
+#define LOCTEXT_NAMESPACE "NiagaraToolsetJsonConverters"
 
 
 FString FToolsetNiagaraTypeDefinitionConverter::GetName() const

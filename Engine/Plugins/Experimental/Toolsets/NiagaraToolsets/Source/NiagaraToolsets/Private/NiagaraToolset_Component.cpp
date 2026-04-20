@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "NiagaraAIAssistantTools_Component.h"
+#include "NiagaraToolset_Component.h"
 
-#include "NiagaraAIAssistantToolsCommon.h"
-#include "NiagaraAIAssistantToolsSettings.h"
+#include "NiagaraToolsetsCommon.h"
+#include "NiagaraToolsetsSettings.h"
 
 #include "NiagaraSystem.h"
 #include "NiagaraComponent.h"
@@ -16,11 +16,11 @@
 
 #include "Kismet/KismetSystemLibrary.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraAIAssistantTools_Component)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraToolset_Component)
 
-#define LOCTEXT_NAMESPACE "UNiagaraAIAssistantToolset_Component"
+#define LOCTEXT_NAMESPACE "UNiagaraToolset_Component"
 
-void UNiagaraAIAssistantToolset_Component::SetSystem(UNiagaraComponent* NiagaraComponent, UNiagaraSystem* System, bool bResetExistingOverrideParameters)
+void UNiagaraToolset_Component::SetSystem(UNiagaraComponent* NiagaraComponent, UNiagaraSystem* System, bool bResetExistingOverrideParameters)
 {
 	if(!ValidateSystem(System)) return;
 	if(!ValidateComponent(NiagaraComponent)) return;
@@ -34,7 +34,7 @@ void UNiagaraAIAssistantToolset_Component::SetSystem(UNiagaraComponent* NiagaraC
 	NiagaraComponent->SetAsset(System, bResetExistingOverrideParameters);
 }
 
-TArray<FNiagaraExt_VariableInst> UNiagaraAIAssistantToolset_Component::GetUserVariables(UNiagaraComponent* NiagaraComponent)
+TArray<FNiagaraExt_VariableInst> UNiagaraToolset_Component::GetUserVariables(UNiagaraComponent* NiagaraComponent)
 {
 	TArray<FNiagaraExt_VariableInst> VarInstArray;
 	if (NiagaraComponent == nullptr)
@@ -61,7 +61,7 @@ TArray<FNiagaraExt_VariableInst> UNiagaraAIAssistantToolset_Component::GetUserVa
 	return VarInstArray;
 }
 
-void UNiagaraAIAssistantToolset_Component::SetVariable(UNiagaraComponent* NiagaraComponent, FNiagaraExt_VariableInst Variable)
+void UNiagaraToolset_Component::SetVariable(UNiagaraComponent* NiagaraComponent, FNiagaraExt_VariableInst Variable)
 {
 	if (NiagaraComponent == nullptr)
 	{
@@ -87,7 +87,7 @@ void UNiagaraAIAssistantToolset_Component::SetVariable(UNiagaraComponent* Niagar
 	NiagaraComponent->PostEditChangeProperty(PropertyChangedEvent);
 }
 
-FNiagaraExt_VariableInst UNiagaraAIAssistantToolset_Component::GetVariable(UNiagaraComponent* NiagaraComponent, FNiagaraExt_Variable Var)
+FNiagaraExt_VariableInst UNiagaraToolset_Component::GetVariable(UNiagaraComponent* NiagaraComponent, FNiagaraExt_Variable Var)
 {
 	FNiagaraExt_VariableInst VarInst;
 	if (NiagaraComponent == nullptr)

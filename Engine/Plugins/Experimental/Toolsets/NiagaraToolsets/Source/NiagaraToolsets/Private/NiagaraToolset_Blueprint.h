@@ -3,11 +3,10 @@
 #pragma once
 
 
-#include "NiagaraAIAssistantToolset.h"
+#include "NiagaraToolset.h"
 #include "EdGraph/EdGraphPin.h"
-#include "NiagaraAIAssistantTools_Blueprint.generated.h"
+#include "NiagaraToolset_Blueprint.generated.h"
 
-struct FNiagaraAIAssistantToolResult;
 class UFunction;
 struct FNiagaraTypeDefinition;
 class UEdGraph;
@@ -18,7 +17,7 @@ class UNiagaraSystem;
 class UNiagaraComponent;
 
 /**
- * AI Assistant Toolset for Niagara and Blueprint integration.
+ * Niagara Toolset for Niagara and Blueprint integration.
  *
  * Provides utilities for creating Blueprint wrappers around Niagara Systems,
  * making it easier to expose Niagara effects as reusable Blueprint actors.
@@ -26,7 +25,7 @@ class UNiagaraComponent;
  * Use this toolset when you need to create Blueprint-based FX actors from Niagara systems.
  */
 UCLASS(Blueprintable)
-class UNiagaraAIAssistantToolset_Blueprint : public UNiagaraAIAssistantToolset
+class UNiagaraToolset_Blueprint : public UNiagaraToolset
 {
 	GENERATED_BODY()
 
