@@ -780,6 +780,121 @@ bool FInputTriggerKeyboardBooleanReleasedTest::RunTest(const FString& Parameters
 	return true;
 }
 
+// Regression tests for UE-226494: UInputTriggerRepeatedTap must remain in the Ongoing
+// state between taps instead of collapsing to None and firing a spurious Canceled.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerRepeatedTapTest, "Input.Triggers.RepeatedTap", BasicTriggerTestFlags)
+
+bool FInputTriggerRepeatedTapTest::RunTest(const FString& Parameters)
+{
+	const float FrameTime = 1.f / 60.f;
+	const int32 TapWindowFrames = 10;
+
+	TRIGGER_SUBTEST("bShouldAlwaysTick must be set so the pipeline keeps evaluating between taps")
+	{
+		UInputTriggerRepeatedTap* T = GIVEN(ATrigger<UInputTriggerRepeatedTap>());
+		THEN(TestTrue(TEXT("RepeatedTap must opt into always-tick"), T->bShouldAlwaysTick));
+	}
+
+	TRIGGER_SUBTEST("Double tap: state stays Ongoing between taps and fires Triggered on the second press")
+	{
+		UInputTriggerRepeatedTap* T = GIVEN(ATrigger<UInputTriggerRepeatedTap>());
+		T->TapReleaseTimeThreshold = FrameTime * TapWindowFrames;
+		T->NumberOfTapsWhichTriggerRepeat = 2;
+		// RepeatDelay default (0.5s) is larger than this test's wall-clock span, so the
+		// "within valid repeat time range" check stays true throughout.
+
+		// First press: Ongoing (held, HeldDuration < threshold).
+		WHEN(TriggerGetsValue(true, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
+
+		// Release within the tap window: bHasSingleTap fires, counter increments to 1,
+		// State is forced to Ongoing by the NumberOfTapsSinceLastTrigger > 0 clause.
+		WHEN(TriggerGetsValue(false, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
+
+		// Key still up: value=0. Without the always-tick fix, the pipeline skips
+		// evaluation here and the action-level state collapses to None (firing Canceled).
+		// At the trigger level the NumberOfTapsSinceLastTrigger > 0 guard keeps us Ongoing.
+		WHEN(TriggerGetsValue(false, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Ongoing));
+
+		// Second press within the repeat window: NumberOfTapsSinceLastTrigger hits the
+		// repeat threshold and state flips to Triggered.
+		WHEN(TriggerGetsValue(true, FrameTime));
+		AND(TriggerGetsValue(false, FrameTime));
+		THEN(TriggerStateIs(ETriggerState::Triggered));
+	}
+
+	return true;
+}
+
+// Integration regression for UE-226494: exercises the full UEnhancedPlayerInput pipeline,
+// which is where the bug actually manifests. Without bShouldAlwaysTick on RepeatedTap,
+// ProcessActionMappingEvent skips evaluation on idle frames, ActionsWithEventsThisTick
+// loses the action, the post-tick loop defaults TriggerState to None, and the action
+// fires Canceled between taps.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputIntegrationTriggerRepeatedTapTest, "Input.Integration.Triggers.RepeatedTap", BasicTriggerTestFlags)
+
+bool FInputIntegrationTriggerRepeatedTapTest::RunTest(const FString& Parameters)
+{
+	const float FrameTime = 1.f / 60.f;
+
+	UWorld* World =
+	GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+	AND(AControllablePlayer(World));
+
+	AND(AnInputContextIsAppliedToAPlayer(Data, TestContext, 0));
+	AND(AnInputAction(Data, TestAction, EInputActionValueType::Boolean));
+	AND(AnActionIsMappedToAKey(Data, TestContext, TestAction, TestKey));
+
+	UInputTriggerRepeatedTap* Trigger = Cast<UInputTriggerRepeatedTap>(
+		ATriggerIsAppliedToAnAction(Data, NewObject<UInputTriggerRepeatedTap>(), TestAction));
+	TestNotNull(TEXT("RepeatedTap trigger applied"), Trigger);
+	Trigger->TapReleaseTimeThreshold = FrameTime * 10;
+	Trigger->NumberOfTapsWhichTriggerRepeat = 2;
+
+	TRIGGER_SUBTEST("First press fires Started, not Canceled, not Triggered")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data, FrameTime));
+		THEN(PressingKeyTriggersStarted(Data, TestAction));
+		ANDALSO(!PressingKeyTriggersCanceled(Data, TestAction));
+		ANDALSO(!PressingKeyTriggersAction(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("Release keeps the action Ongoing (not Canceled)")
+	{
+		WHEN(AKeyIsReleased(Data, TestKey));
+		AND(InputIsTicked(Data, FrameTime));
+		THEN(ReleasingKeyTriggersOngoing(Data, TestAction));
+		ANDALSO(!ReleasingKeyTriggersCanceled(Data, TestAction));
+	}
+
+	TRIGGER_SUBTEST("Idle frames between taps keep Ongoing with no Canceled — UE-226494 regression")
+	{
+		for (int32 Frame = 0; Frame < 3; ++Frame)
+		{
+			WHEN(InputIsTicked(Data, FrameTime));
+			THEN(HoldingKeyTriggersOngoing(Data, TestAction));
+			ANDALSO(!HoldingKeyTriggersCanceled(Data, TestAction));
+			ANDALSO(!HoldingKeyTriggersAction(Data, TestAction));
+		}
+	}
+
+	TRIGGER_SUBTEST("Second press fires Triggered")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data, FrameTime));
+		AND(AKeyIsReleased(Data, TestKey));
+		AND(InputIsTicked(Data, FrameTime));
+		THEN(ReleasingKeyTriggersAction(Data, TestAction));
+	}
+
+	return true;
+}
+
 // TODO: Action level triggers (simple repeat of device level tests)
 // TODO: Variable frame delta tests
 // TODO: ActionEventData tests (timing, summed values, etc)
