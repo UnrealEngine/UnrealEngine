@@ -212,16 +212,16 @@ class RoboWebApp implements AppInterface {
 
 		const cl = parseInt(clStr)
 		if (isNaN(cl)) {
-			throw new Error(`Failed to parse alleged CL '${clStr}'`)
+			return {statusCode: 400, message: 'Invalid changelist number'}
 		}
 
-		let query = "/trackchange"
-		if (this.request.url.search.length > 0) {
-			query += `${this.request.url.search}&`
-		} else {
-			query += "?"
+		const params = new URLSearchParams()
+		params.set('cl', cl.toString())
+		for (const key of ['bots', 'depots', 'streams']) {
+			const val = this.request.url.searchParams.get(key)
+			if (val) params.set(key, val)
 		}
-		query += `cl=${clStr}`
+		const query = `/trackchange?${params.toString()}`
 
 		const template = await readUtf8File('public/trackchange.html')
 		return Mustache.render(template, {cl, query})
@@ -235,16 +235,21 @@ class RoboWebApp implements AppInterface {
 
 		const cl = parseInt(clStr)
 		if (isNaN(cl)) {
-			throw new Error(`Failed to parse alleged CL '${clStr}'`)
+			return {statusCode: 400, message: 'Invalid changelist number'}
 		}
 
-		let query = "/trackchange"
-		if (this.request.url.search.length > 0) {
-			query += `${this.request.url.search}&`
-		} else {
-			query += "?"
+		if (!/^[\w\-\.]+$/.test(serverId)) {
+			return {statusCode: 400, message: 'Invalid server ID'}
 		}
-		query += `cl=${clStr}&serverId=${serverId}`
+
+		const params = new URLSearchParams()
+		params.set('cl', cl.toString())
+		params.set('serverId', serverId)
+		for (const key of ['bots', 'depots', 'streams']) {
+			const val = this.request.url.searchParams.get(key)
+			if (val) params.set(key, val)
+		}
+		const query = `/trackchange?${params.toString()}`
 
 		const template = await readUtf8File('public/trackchange.html')
 		return Mustache.render(template, {cl, query})
@@ -276,17 +281,21 @@ class RoboWebApp implements AppInterface {
 		return clStr ? this.preview(clStr) : {statusCode: 400, message: "Query argument cl required"}
 	}
 
-	@Handler('GET', '/preview/*/*', {filetype: 'text/html'}) 
+	@Handler('GET', '/preview/*/*', {filetype: 'text/html'})
 	async preview(clStr: string, singleBot?: string) {
 
 		const cl = parseInt(clStr)
 		if (isNaN(cl)) {
-			throw new Error(`Failed to parse alleged CL '${clStr}'`)
+			return {statusCode: 400, message: 'Invalid changelist number'}
+		}
+
+		if (singleBot && !/^[\w\-\.]+$/.test(singleBot)) {
+			return {statusCode: 400, message: 'Invalid bot name'}
 		}
 
 		let query = `/preview?cl=${cl}`
 		if (singleBot) {
-			query += '&bot=' + singleBot
+			query += '&bot=' + encodeURIComponent(singleBot)
 		}
 
 		const template = await readUtf8File('public/preview.html')
