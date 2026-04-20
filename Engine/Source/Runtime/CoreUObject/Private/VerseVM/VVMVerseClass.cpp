@@ -1351,6 +1351,9 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 			continue;
 		}
 
+		// Record any uses of @field in the class hierarchy.
+		SolClassFlags |= VCLASS_HasFieldAttribute;
+
 		const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
 		const FOptionalProperty* OptionalProperty = nullptr;
 		if (!ObjectProperty)
