@@ -17,9 +17,28 @@ public class MetaHumanCrowd : ModuleRules
 			"Engine",
 			"ChaosOutfitAssetEngine",
 			"HairStrandsCore",
+			"MassAIBehavior",
+			"MassActors",
+			"MassCommon",
+			"MassCore",
+			"MassCrowd",
+			"MassEntity",
+			"MassLOD",
+			"MassMovement",
+			"MassCharacterTrajectory",
+			"MassNavMeshNavigation",
+			"MassNavigation",
+			"MassRepresentation",
+			"MassSimulation",
+			"MassSpawner",
 			"MetaHumanCharacter",
 			"MetaHumanCharacterPalette",
 			"MetaHumanDefaultPipeline",
+			"NavigationSystem",
+			"MassSmartObjects",
+			"PropertyBindingUtils",
+			"SmartObjectsModule",
+			"StateTreeModule"
 		});
 	}
 }
