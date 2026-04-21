@@ -381,6 +381,28 @@
 			"TargetAllowList": [
 				"Editor"
 			]
+		},
+		{
+			"Name": "PlatformDLC",
+			"Enabled": true
+		},
+		{
+			"Name": "GDKPlatformDLC",
+			"Enabled": true,
+			"SupportedTargetPlatforms": [
+				"Win64",
+				"WinGDK",
+				"XB1",
+				"XSX"
+			]
+		},
+		{
+			"Name": "SonyPlatformDLC",
+			"Enabled": true,
+			"SupportedTargetPlatforms": [
+				"PS4",
+				"PS5"
+			]
 		}
 	]
 }
