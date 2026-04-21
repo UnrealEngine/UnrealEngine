@@ -32,12 +32,34 @@ TSubclassOf<ULiveLinkDeviceSettings> ULiveLinkFaceDevice::GetSettingsClass() con
 
 EDeviceHealth ULiveLinkFaceDevice::GetDeviceHealth() const
 {
-	return EDeviceHealth::Nominal;
+	const ULiveLinkFaceDeviceSettings* DeviceSettings = GetSettings();
+	if (DeviceSettings->IpAddress.IpAddressString.IsEmpty())
+	{
+		return EDeviceHealth::Info;
+	}
+
+	if (!Device || !Device->IsConnected())
+	{
+		return EDeviceHealth::Warning;
+	}
+
+	return EDeviceHealth::Good;
 }
 
 FText ULiveLinkFaceDevice::GetHealthText() const
 {
-	return FText::FromString(TEXT("Example Health"));
+	const ULiveLinkFaceDeviceSettings* DeviceSettings = GetSettings();
+	if (DeviceSettings->IpAddress.IpAddressString.IsEmpty())
+	{
+		return NSLOCTEXT("LiveLinkFaceDevice", "HealthText_NoAddress", "IP address not set");
+	}
+
+	if (!Device || !Device->IsConnected())
+	{
+		return NSLOCTEXT("LiveLinkFaceDevice", "HealthText_NotConnected", "Not connected");
+	}
+
+	return FText::GetEmpty();
 }
 
 void ULiveLinkFaceDevice::OnDeviceAdded()
