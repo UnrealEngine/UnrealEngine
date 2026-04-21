@@ -42,6 +42,11 @@ public:
 
 	virtual void StartupModule() override
 	{
+#if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
+		extern void RegisterDynamicDelegatePayloadCallbacks();
+		RegisterDynamicDelegatePayloadCallbacks();
+#endif
+
 		// Register all classes that have been loaded so far. This is required for CVars to work.		
 		UClassRegisterAllCompiledInClasses();
 
