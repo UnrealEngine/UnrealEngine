@@ -944,9 +944,9 @@ namespace uba
 			dest.Append(storage.GetTempPath()).Append(TCV("TestCompress.tmp"));
 			if (!storage.WriteCompressedFile(res, TC("MemoryMap"), InvalidFileHandle, mem, fileSize, dest.data, &header, sizeof(header), 0))
 				return false;
+			logger.Info(TC("Compressing %s successful (Written to %s)"), testCompress.c_str(), dest.data);
 			if (fileToDecompress.empty())
 				return true;
-			logger.Info(TC("Compressing %s successful (Written to %s)"), testCompress.c_str(), dest.data);
 			exit = true;
 		}
 
@@ -1197,12 +1197,17 @@ namespace uba
 				{
 					u32 offset = *(u32*)(data + 0x3c);
 					u32* signaturePos = (u32*)(data + offset);
-					is64Bit = *signaturePos == 0x00004550;
-					if (is64Bit)
+					
+					bool isPEImage = *signaturePos == 0x00004550;
+					if (isPEImage)
 					{
 						u16 machine = *(u16*)(signaturePos + 1);
 						isX64 = machine == 0x8664;
 						isArm64 = machine == 0xaa64;
+
+						u16 magic = *(u16*)(data + offset + 0x18);
+						is64Bit = (magic == 0x20B);
+
 						if (fileSize > offset + 0x18 + 0x70 + 4)
 							isDotnet = *(u32*)(data + offset + 0x18 + 0x70);
 					}
