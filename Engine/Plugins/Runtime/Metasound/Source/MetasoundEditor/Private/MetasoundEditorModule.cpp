@@ -969,6 +969,7 @@ namespace Metasound::Editor
 				{
 					return MakeShareable(new FDynamicInterfaceNodeConfigurationCustomization(InStructProperty, InNode));
 				});
+			RegisteredCustomNodeConfigurationDetails.Add(FMetaSoundDynamicInterfaceNodeConfiguration::StaticStruct()->GetFName());
 
 			RegisterInputDefaultClasses();
 
@@ -1140,7 +1141,10 @@ namespace Metasound::Editor
 				GraphPanelPinFactory.Reset();
 			}
 
-			UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundDynamicInterfaceNodeConfiguration::StaticStruct()->GetFName());
+			for (const FName& NodeConfigStructName : RegisteredCustomNodeConfigurationDetails)
+			{
+				UnregisterCustomNodeConfigurationDetailsCustomization(NodeConfigStructName);
+			}
 
 			LiteralCustomizationFactories.Reset();
 
@@ -1204,6 +1208,10 @@ namespace Metasound::Editor
 		TSharedPtr<FSlateStyleSet> StyleSet;
 
 		TSet<const UClass*> ExplicitProxyClasses;
+		// Captures the node configuration details registered from this module in 
+		// order to track unregistration at module shutdown. It does not capture 
+		// all custom registrations;
+		TSet<FName> RegisteredCustomNodeConfigurationDetails;
 
 		// Whether or not the editor is in restricted mode: can only make new presets and not modify graphs
 		bool bIsRestrictedMode = false;
