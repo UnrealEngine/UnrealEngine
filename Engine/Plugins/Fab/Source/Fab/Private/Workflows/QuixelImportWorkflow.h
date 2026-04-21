@@ -20,6 +20,8 @@ public:
 	virtual void Execute() override;
 
 protected:
+	void CopyMaterialsToProject();
+
 	virtual void ImportContent(const TArray<FString>& SourceFiles) override;
 	virtual void DownloadContent() override;
 
