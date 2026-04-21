@@ -438,6 +438,45 @@ namespace UE::StateTree::InstanceData
 
 		return Private::GetTemporaryDataView(InstanceStorage, CurrentFrame, Handle);
 	}
+
+	bool DoesRequireExecutionContext(EStateTreeDataSourceType SourceType)
+	{
+		switch (SourceType)
+		{
+		case EStateTreeDataSourceType::ContextData:
+		case EStateTreeDataSourceType::EvaluationScopeInstanceData:
+		case EStateTreeDataSourceType::EvaluationScopeInstanceDataObject:
+		case EStateTreeDataSourceType::ExternalData:
+		case EStateTreeDataSourceType::TransitionEvent:
+		case EStateTreeDataSourceType::StateEvent:
+		case EStateTreeDataSourceType::ExternalGlobalParameterData:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	bool DoesRequireInstanceStorage(EStateTreeDataSourceType SourceType)
+	{
+		switch (SourceType)
+		{
+		case EStateTreeDataSourceType::GlobalInstanceData:
+		case EStateTreeDataSourceType::GlobalInstanceDataObject:
+		case EStateTreeDataSourceType::ActiveInstanceData:
+		case EStateTreeDataSourceType::ActiveInstanceDataObject:
+		case EStateTreeDataSourceType::SharedInstanceData:
+		case EStateTreeDataSourceType::SharedInstanceDataObject:
+		case EStateTreeDataSourceType::ExecutionRuntimeData:
+		case EStateTreeDataSourceType::ExecutionRuntimeDataObject:
+		case EStateTreeDataSourceType::ExecutionRuntimeDataAny:
+		case EStateTreeDataSourceType::GlobalParameterData:
+		case EStateTreeDataSourceType::SubtreeParameterData:
+		case EStateTreeDataSourceType::StateParameterData:
+			return true;
+		default:
+			return false;
+		}
+	}
 } // namespace
 
 FStateTreeInstanceStorage::FStateTreeInstanceStorage(const FStateTreeInstanceStorage& Other)
