@@ -536,7 +536,24 @@ static void LoadDDPIIniSettings(const FConfigFile& IniFile, FDataDrivenPlatformI
 	// we could look for Platform*, but then platforms that are a substring of another one could return a false positive (Windows* would find Windows31TargetPlatform)
 	Info.bHasCompiledTargetSupport = FDataDrivenPlatformInfoRegistry::HasCompiledSupportForPlatform(PlatformName, FDataDrivenPlatformInfoRegistry::EPlatformNameType::TargetPlatform);
 
-	ParsePreviewPlatforms(IniFile);
+	// Skip Preview Platform parsing if the Platforms are disabled
+	// Exception: Fake Platforms that have no real ShaderPlatform and only PreviewShaderPlatform for previewing.
+	auto IniHasRealShaderPlatforms = [&IniFile]()
+	{
+		for (const auto& Section : IniFile)
+		{
+			if (Section.Key.StartsWith(TEXT("ShaderPlatform ")))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	if (Info.bEnabledForUse || !IniHasRealShaderPlatforms())
+	{
+		ParsePreviewPlatforms(IniFile);
+	}
 #endif
 }
 
