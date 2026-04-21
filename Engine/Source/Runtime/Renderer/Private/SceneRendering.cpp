@@ -4798,8 +4798,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 						if (bNaniteEnabledButNoAtomics)
 						{
-							FString NaniteError = "Nanite is used in the scene but not supported by your graphics hardware and/or driver. Meshes will not render using Nanite.";
-							Writer.DrawLine(FText::FromString(NaniteError));
+							static const FText Message = NSLOCTEXT("Renderer", "NaniteNotSupported", "Nanite is used in the scene but not supported by your graphics hardware and/or driver. Meshes will not render using Nanite.");
+							Writer.DrawLine(Message);
 						}
 
 						if (bNaniteEnabledButDisabledInProject)
@@ -4816,8 +4816,8 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 						if (bShowDemotedLocalMemoryWarning)
 						{
-							FString String = FString::Printf(TEXT("Video memory has been exhausted (%.3f MB over budget). Expect extremely poor performance."), float(GDemotedLocalMemorySize) / 1048576.0f);
-							Writer.DrawLine(FText::FromString(String));
+							static const FTextFormat VideoMemoryExhaustedFmt = NSLOCTEXT("Renderer", "VideoMemoryExhausted", "Video memory has been exhausted ({0} MB over budget). Expect extremely poor performance.");
+							Writer.DrawLine(FText::Format(VideoMemoryExhaustedFmt, FText::AsNumber(float(GDemotedLocalMemorySize) / 1048576.0f)));
 						}
 
 						if (bShowAmbientCubemapMipGenSettingsWarning)
