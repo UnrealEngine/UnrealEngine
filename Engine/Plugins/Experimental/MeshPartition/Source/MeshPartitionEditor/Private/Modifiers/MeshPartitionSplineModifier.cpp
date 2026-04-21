@@ -142,7 +142,8 @@ void USplineModifier::PreEditChange(FProperty* InPropertyAboutToChange)
 {
 	Super::PreEditChange(InPropertyAboutToChange);
 
-	if (InPropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(USplineModifier, EdgeFalloffCurve))
+	if (InPropertyAboutToChange != nullptr &&
+		InPropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(USplineModifier, EdgeFalloffCurve))
 	{
 		if (EdgeFalloffCurve && EdgeFalloffUpdateHandle.IsValid())
 		{
@@ -150,16 +151,38 @@ void USplineModifier::PreEditChange(FProperty* InPropertyAboutToChange)
 			EdgeFalloffUpdateHandle.Reset();
 		}
 	}
-	
 }
 
 void USplineModifier::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
 
-	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(USplineModifier, EdgeFalloffCurve) && EdgeFalloffCurve != nullptr)
+	const FName PropertyName = InPropertyChangedEvent.Property ?
+		InPropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	// NAME_None indicates a bulk property restore (undo/redo)
+	if (PropertyName == NAME_None || PropertyName == GET_MEMBER_NAME_CHECKED(USplineModifier, EdgeFalloffCurve))
 	{
-		EdgeFalloffUpdateHandle = EdgeFalloffCurve->OnUpdateCurve.AddUObject(this, &USplineModifier::UpdateWhenEdgeFalloffChanges);
+		// PreEditChange removes the binding on explicit EdgeFalloffCurve changes,
+		// But not on bulk restore (NAME_None) since it only guards against null.
+		// Always remove here to cover the bulk restore case and prevent duplicate bindings.
+		if (EdgeFalloffUpdateHandle.IsValid())
+		{
+			if (EdgeFalloffCurve)
+			{
+				EdgeFalloffCurve->OnUpdateCurve.Remove(EdgeFalloffUpdateHandle);
+			}
+			EdgeFalloffUpdateHandle.Reset();
+		}
+
+		if (EdgeFalloffCurve)
+		{
+			EdgeFalloffUpdateHandle = EdgeFalloffCurve->OnUpdateCurve.AddUObject(this, &USplineModifier::UpdateWhenEdgeFalloffChanges);
+		}
+		else
+		{
+			EdgeFalloffUpdateHandle.Reset();
+		}
 	}
 	else if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(USplineModifier, MeshedInteriorNumTriTarget)
 		|| InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(USplineModifier, SplinePolygonErrorTolerance))

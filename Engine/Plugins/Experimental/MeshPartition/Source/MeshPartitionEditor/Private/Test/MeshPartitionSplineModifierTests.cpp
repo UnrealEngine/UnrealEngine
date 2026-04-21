@@ -18,7 +18,7 @@ using namespace UE::MeshPartition;
 /**
  * Tests for MeshPartition Spline Modifier
  */
-TEST_CLASS_WITH_FLAGS(SplineModifierTests, "MeshPartition.Modifier.Splines", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+TEST_CLASS_WITH_FLAGS(SplineModifierTests, "MeshPartition.Modifier", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 {
 	// Test environment and core objects
 	TUniquePtr<FScopedEditorWorld> ScopedEditorWorld;
@@ -747,6 +747,105 @@ TEST_CLASS_WITH_FLAGS(SplineModifierTests, "MeshPartition.Modifier.Splines", EAu
 		ASSERT_THAT(IsTrue(Extent.Y < OverExpectedExtent,
 			*FString::Printf(TEXT("Bounds Y extent (%.2f) should be < FalloffDistance * SplineScale = %.2f (should not use spline scale)"),
 				Extent.Y, OverExpectedExtent)));
+	}
+
+	// QMetry: UE - TC - 20613	
+	TEST_METHOD(Verify_Creating_A_Plateau_Surface_Inside_The_Spline_While_The_Spline_Is_Closed)
+	{
+		TestCommandBuilder
+			.Until(TEXT("Wait for initial modifier processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Do(TEXT("Set MeshClosedInterior baseline to false"), [this]()
+				{
+					SplineModifier->SetMeshClosedInterior(false);
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for circular spline processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Precondition step: Create a new spline, that has 12 points to make it roughly circular and is in a closed loop"), [this]()
+				{
+					SplineComponent->ClearSplinePoints();
+					for (int32 i = 0; i < 12; ++i)
+					{
+						const float Angle = (2.0f * UE_PI * i) / 12;
+						const FVector Point(FMath::Cos(Angle) * 200.0f, FMath::Sin(Angle) * 200.0f, 100.0f);
+						SplineComponent->AddSplinePoint(Point, ESplineCoordinateSpace::World);
+					}
+
+					SplineComponent->SetClosedLoop(true, true);
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for circular spline processing to complete"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Set Mesh Closed Interior to true"), [this]()
+				{
+					const FScopedTransaction Transaction(FText::FromString(TEXT("Set Mesh Closed Interior to true")));
+					SplineModifier->Modify();
+					SplineModifier->SetMeshClosedInterior(true);
+
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate generated mesh against ground truth"), [this]()
+				{
+					ASSERT_THAT(IsTrue(SplineModifier->GetMeshClosedInterior(), TEXT("Mesh Closed Interior is not set to true")));
+
+					const FString TestName = TEXT("Verify_Creating_A_Plateau_Surface_Inside_The_Spline_Mesh_Closed_Interior_True");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Undo function on the feature"), [this]()
+				{
+					GEditor->UndoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Undo function: Mesh Closed Interior should be reverted to false"), [this]()
+				{
+					ASSERT_THAT(IsFalse(SplineModifier->GetMeshClosedInterior(), TEXT("Undo did not set Mesh Closed Interior to false")));
+
+					const FString TestName = TEXT("Verify_Creating_A_Plateau_Surface_Inside_The_Spline_Mesh_Closed_Interior_False");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Test Redo function on the feature"), [this]()
+				{
+					GEditor->RedoTransaction();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate the effects of the Redo function: Mesh Closed Interior should be updated to true"), [this]()
+				{
+					ASSERT_THAT(IsTrue(SplineModifier->GetMeshClosedInterior(), TEXT("Redo did not set Mesh Closed Interior to true")));
+
+					const FString TestName = TEXT("Verify_Creating_A_Plateau_Surface_Inside_The_Spline_Mesh_Closed_Interior_True");
+					CompareToReferenceAsset(TestName);
+				})
+			.Then(TEXT("Set Closed Loop to false"), [this]()
+				{
+					SplineComponent->SetClosedLoop(false, true);
+					SplineModifier->UpdateSplineData();
+				})
+			.Until(TEXT("Wait for modifier update to process"), [this]()
+				{
+					return !MeshPartitionEditorComponent->IsModifierParticipatingInActivePreviewSectionBuild(SplineModifier);
+				})
+			.Then(TEXT("Validate generated mesh against ground truth"), [this]()
+				{
+					const FString TestName = TEXT("Verify_Creating_A_Plateau_Surface_Inside_The_Spline_Mesh_Closed_Interior_True_IsClosed_False");
+					CompareToReferenceAsset(TestName);
+				});
 	}
 
 	AFTER_EACH()

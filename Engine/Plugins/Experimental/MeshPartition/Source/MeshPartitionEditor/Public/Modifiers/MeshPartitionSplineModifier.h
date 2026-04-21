@@ -206,6 +206,11 @@ public:
 	}
 	UE_API void SetMaxProjectionHeightExtent(float InMaxProjectionHeightExtent);
 
+	bool GetMeshClosedInterior() const
+	{
+		return bMeshClosedInterior;
+	}
+
 	UE_API void SetMeshClosedInterior(bool InbMeshClosedInterior);
 
 	UE_API void SetUseSplineScaleForFalloff(bool bInUseSplineScaleForFalloff);
