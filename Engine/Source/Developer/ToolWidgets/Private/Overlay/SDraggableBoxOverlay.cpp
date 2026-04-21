@@ -19,6 +19,7 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 {
 	HorizontalAlignment = InArgs._HAlign;
 	VerticalAlignment = InArgs._VAlign;
+	MinimumBoxSize = InArgs._MinimumBoxSize;
 
 	ChildSlot
 	[
@@ -30,6 +31,10 @@ void SDraggableBoxOverlay::Construct(const FArguments& InArgs)
 			.IsDraggable(InArgs._IsDraggable)
 			.DragOverridesCenterAlignment(InArgs._DragOverridesCenterAlignment)
 			.OnUserDraggedToNewPosition(InArgs._OnUserDraggedToNewPosition)
+			.Resizable(InArgs._Resizable)
+			.ResizeHandleThickness(InArgs._ResizeHandleThickness)
+			.MinimumBoxSize(InArgs._MinimumBoxSize)
+			.OnUserResized(InArgs._OnUserResized)
 			[
 				InArgs._Content.Widget
 			]
@@ -235,7 +240,7 @@ FToolWidget_DragBoxPosition SDraggableBoxOverlay::GetDragBoxPosition() const
 	return FToolWidget_DragBoxPosition{ GetBoxAlignmentOffset(), HorizontalAlignment, VerticalAlignment };
 }
 
-void SDraggableBoxOverlay::RestoreFromDragBoxPosition(const FToolWidget_DragBoxPosition& InWidgetPosition)
+void SDraggableBoxOverlay::SetDragBoxPosition(const FToolWidget_DragBoxPosition& InWidgetPosition)
 {
 	SetBoxHorizontalAlignment(InWidgetPosition.HAlign);
 	SetBoxVerticalAlignment(InWidgetPosition.VAlign);
@@ -244,5 +249,29 @@ void SDraggableBoxOverlay::RestoreFromDragBoxPosition(const FToolWidget_DragBoxP
 	// If the user now increases the size of the viewport, the widget should stay anchored to the same corner as when it was saved.
 	constexpr bool bRecomputeAnchors = false;
 	SetBoxAlignmentOffset(InWidgetPosition.RelativeOffset, bRecomputeAnchors);
+}
+	
+void SDraggableBoxOverlay::RestoreFromDragBoxPosition(const FToolWidget_DragBoxPosition& InWidgetPosition)
+{
+	SetDragBoxPosition(InWidgetPosition);
+}
+
+TOptional<FVector2f> SDraggableBoxOverlay::GetBoxSize() const
+{
+	return BoxSizeOverride;
+}
+
+void SDraggableBoxOverlay::SetBoxSize(TOptional<FVector2f> NewSize)
+{
+	BoxSizeOverride = NewSize;
+	if (BoxSizeOverride.IsSet())
+	{
+		FVector2f Size = BoxSizeOverride.GetValue();
+		Size.X = FMath::Max(Size.X, MinimumBoxSize.X);
+		Size.Y = FMath::Max(Size.Y, MinimumBoxSize.Y);
+		BoxSizeOverride = Size;
+	}
+	// Invalidate layout so the bound WidthOverride/HeightOverride on SDraggableBox re-evaluates.
+	Invalidate(EInvalidateWidgetReason::Layout);
 }
 }
