@@ -1543,7 +1543,7 @@ FPBDSoftBodyCollisionConstraint::FPBDSoftBodyCollisionConstraint(
 
 	// Initialize the base class SoftBodyCollisionThicknessWeighted map
 	{
-		const FSolverVec2 SoftBodyWeightedValue(GetWeightedFloatClothCollisionThickness(PropertyCollection,
+		const FSolverVec2 SoftBodyWeightedValue(MeshScale * GetWeightedFloatClothCollisionThickness(PropertyCollection,
 			FSolverVec2(DefaultSoftBodyCollisionThickness, DefaultSoftBodyCollisionThickness)));
 		const FString SoftBodyWeightMapString = GetClothCollisionThicknessString(PropertyCollection, ClothCollisionThicknessName.ToString());
 		const TConstArrayView<FRealSingle>& SoftBodyWeightMap = WeightMaps.FindRef(SoftBodyWeightMapString);
@@ -1562,7 +1562,7 @@ void FPBDSoftBodyCollisionConstraint::SetProperties(
 	}
 	if (IsClothCollisionThicknessMutable(PropertyCollection))
 	{
-		const FSolverVec2 WeightedValue(GetWeightedFloatClothCollisionThickness(PropertyCollection));
+		const FSolverVec2 WeightedValue(MeshScale * GetWeightedFloatClothCollisionThickness(PropertyCollection));
 		if (IsClothCollisionThicknessStringDirty(PropertyCollection))
 		{
 			const FString& WeightMapName = GetClothCollisionThicknessString(PropertyCollection);
