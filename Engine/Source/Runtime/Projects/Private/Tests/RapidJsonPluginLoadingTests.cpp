@@ -357,6 +357,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(Descriptor.Plugins[0].TargetConfigurationDenyList.Num() == 1);
 	REQUIRE(Descriptor.Plugins[0].TargetConfigurationDenyList[0] == EBuildConfiguration::DebugGame);
 
+#if WITH_EDITOR
 	REQUIRE(Descriptor.PreBuildSteps.HostPlatformToCommands.Num() == 1);
 	REQUIRE(Descriptor.PreBuildSteps.HostPlatformToCommands.Contains(TEXT("PreBuildStepA")));
 	const TArray<FString>& PreBuildStepsA = Descriptor.PreBuildSteps.HostPlatformToCommands[TEXT("PreBuildStepA")];
@@ -364,6 +365,7 @@ TEST_CASE_NAMED(FProjectsLoadingPluginDescriptorTests, "System::Engine::Projects
 	REQUIRE(PreBuildStepsA[0] == TEXT("Step 1a"));
 	REQUIRE(PreBuildStepsA[1] == TEXT("Step 2a"));
 	REQUIRE(Descriptor.PostBuildSteps.HostPlatformToCommands.Num() == 2);
+#endif
 
 	REQUIRE(Descriptor.DisallowedPlugins.Num() == 1);
 	REQUIRE(Descriptor.DisallowedPlugins[0].Name == TEXT("ABC"));
