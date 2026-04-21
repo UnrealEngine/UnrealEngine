@@ -1446,27 +1446,16 @@ void FD3D12Adapter::InitializeDevices()
 			{
 				GSupportsEfficientAsyncCompute = true;
 			}
+#if INTEL_EXTENSIONS
 			else if (IsRHIDeviceIntel())
 			{
-#if INTEL_EXTENSIONS
 				bool bOutSupported{};
-				if (TryCheckIntelAsyncCompute(RootDevice, GRHIDeviceId, bOutSupported))
+				if (TryCheckIntelAsyncCompute(RootDevice, GRHIDeviceId, bOutSupported) && bOutSupported)
 				{
-					if (bOutSupported)
-					{
-						GSupportsEfficientAsyncCompute = true;
-					}
-				}
-				else
-#endif
-				{
-					// Unknown/Arc
-					if ((GRHIGlobals.GpuInfo.AdapterGeneration == 0) || (GRHIGlobals.GpuInfo.AdapterGeneration >= 100))
-					{
-						GSupportsEfficientAsyncCompute = true;
-					}
+					GSupportsEfficientAsyncCompute = true;
 				}
 			}
+#endif
 #if PLATFORM_WINDOWS
 			else if (IsRHIDeviceNVIDIA())
 			{
