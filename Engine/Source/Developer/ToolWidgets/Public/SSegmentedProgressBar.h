@@ -109,6 +109,7 @@ public:
 	SLATE_BEGIN_ARGS(SSegmentedProgressBar){}
 		SLATE_SLOT_ARGUMENT(FSlot, Slots)
 		SLATE_ARGUMENT(FSegmentedProgressBarStyle, Style)
+		SLATE_ARGUMENT_DEFAULT(bool, bAutoPromoteNextPending) = true;
 	SLATE_END_ARGS()
 
 	using FScopedWidgetSlotArguments = typename TPanelChildren<FSlot>::FScopedWidgetSlotArguments;
@@ -172,6 +173,7 @@ private:
 	TPanelChildren<FSlot> Children;
 	TArray<EState> CachedChildStates;
 	EState CachedOverallState = EState::None;
+	bool bAutoPromoteNextPending = true;
 
 	FCurveSequence ThrobberAnimation;
 	const float LineSize = 4;
