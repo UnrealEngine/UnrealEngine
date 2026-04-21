@@ -297,6 +297,31 @@ EFunctionBindingStatus ValidateFunctionBinding(
 namespace UE::UAF::Editor
 {
 
+bool FBindableValueCustomization::ShouldApplyPickerTypeFilter(const UScriptStruct* BindableStruct, bool bRequireBinding)
+{
+	if (BindableStruct == nullptr)
+	{
+		return true;
+	}
+
+	if (!bRequireBinding)
+	{
+		return true;
+	}
+
+	// For polymorphic bindables with RequireBinding, the type discriminator
+	// (EnumClass / StructClass / ObjectClass) is set from the picked variable.
+	// Filtering the picker by it would lock the user into the first-picked type.
+	return BindableStruct != FBindableEnum::StaticStruct()
+		&& BindableStruct != FBindableStruct::StaticStruct()
+		&& BindableStruct != FBindableObject::StaticStruct();
+}
+
+bool FBindableValueCustomization::IsEnumBindableCompatibleVariableType(const FAnimNextParamType& InType)
+{
+	return InType.GetValueType() == EPropertyBagPropertyType::Enum;
+}
+
 void FBindableValueCustomization::CustomizeHeader(
 	TSharedRef<IPropertyHandle>      InPropertyHandle,
 	FDetailWidgetRow&                InHeaderRow,
@@ -477,9 +502,25 @@ void FBindableValueCustomization::CustomizeHeader(
 
 	FVariablePickerArgs PickerArgs;
 
-	if (TargetParamType.IsValid())
+	if (TargetParamType.IsValid() && ShouldApplyPickerTypeFilter(BindableStruct, bRequireBinding))
 	{
 		PickerArgs.CompatibleTypes = { TargetParamType };
+	}
+
+	// Enum-only gate applied to every FBindableEnum picker. Redundant when
+	// CompatibleTypes is populated (RequireBinding=false), load-bearing when it
+	// is not (RequireBinding=true): without it, floats and other non-enums
+	// would appear in the picker via the empty-CompatibleTypes passthrough in
+	// SVariablePicker::IsDirectlyCompatible.
+	if (BindableStruct == FBindableEnum::StaticStruct())
+	{
+		PickerArgs.OnFilterVariableType = FOnFilterVariableType::CreateLambda(
+			[](const FAnimNextParamType& InType) -> EFilterVariableResult
+			{
+				return IsEnumBindableCompatibleVariableType(InType)
+					? EFilterVariableResult::Include
+					: EFilterVariableResult::Exclude;
+			});
 	}
 
 	// Helper: sets a binding by modifying raw data directly and firing a property change notification.

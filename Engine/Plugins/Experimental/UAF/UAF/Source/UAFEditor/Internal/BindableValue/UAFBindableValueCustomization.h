@@ -5,6 +5,8 @@
 #include "IPropertyTypeCustomization.h"
 #include "Variables/VariablePickerArgs.h"
 
+struct FAnimNextParamType;
+class UScriptStruct;
 class UUAFRigVMAsset;
 
 namespace UE::UAF::Editor
@@ -32,6 +34,27 @@ public:
 		TSharedRef<IPropertyHandle>      InPropertyHandle,
 		IDetailChildrenBuilder&          ChildBuilder,
 		IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+
+	/**
+	 * Returns true if the picker should restrict results to the bindable's
+	 * currently-resolved type. Returns false for RequireBinding polymorphic
+	 * bindables (FBindableEnum / FBindableStruct / FBindableObject) so the
+	 * user can switch to a different enum / struct / object class without
+	 * first clearing the binding (which isn't possible when binding is required).
+	 * Null BindableStruct returns true via an early return.
+	 */
+	static UAFEDITOR_API bool ShouldApplyPickerTypeFilter(const UScriptStruct* BindableStruct, bool bRequireBinding);
+
+	/**
+	 * Returns true if a variable of InType is a valid target for an FBindableEnum picker.
+	 * Accepts any enum variable regardless of specific UEnum class; rejects everything
+	 * else so implicit type promotion (e.g. float -> enum) cannot sneak in. Wired as
+	 * OnFilterVariableType for every FBindableEnum picker. For RequireBinding=true
+	 * fields (where CompatibleTypes is deliberately unset so the user can switch enum
+	 * class freely) this is the sole type gate; for RequireBinding=false fields it is
+	 * redundant with CompatibleTypes but harmless.
+	 */
+	static UAFEDITOR_API bool IsEnumBindableCompatibleVariableType(const FAnimNextParamType& InType);
 
 private:
 	TSharedPtr<IPropertyHandle> PropertyHandle;

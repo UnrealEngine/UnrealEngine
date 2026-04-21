@@ -43,6 +43,7 @@ public class UAFCQTestSuite : ModuleRules
 				"UAF",
 				"WorkspaceEditor",
 				"UAFEditor",
+				"StateTreeModule",
 				"UAFStateTree",
 				"UAFTestSuite",
 				"UAFStateTreeEditor",

@@ -21,19 +21,19 @@ struct FUAFEnumCompareCondition : public FUAFVariableConditionBase
 	FUAFEnumCompareCondition() = default;
 
 	bool TestCondition_Internal(FUAFAssetInstance* Instance) const;
-	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+	UAFSTATETREE_API virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
 
 #if WITH_EDITOR
-	virtual EDataValidationResult Compile(UE::StateTree::ICompileNodeContext& CompileContext) override;
+	UAFSTATETREE_API virtual EDataValidationResult Compile(UE::StateTree::ICompileNodeContext& CompileContext) override;
 
-	virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView,
+	UAFSTATETREE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView,
 		const IStateTreeBindingLookup& BindingLookup,
 		EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 
 	// Keeps CompareValue.EnumClass in sync with Value.EnumClass when the user changes
 	// the Value binding. Value is authoritative (RequireBinding); CompareValue is a
 	// constant compared against it and must resolve to the same UEnum.
-	virtual void PostEditNodeChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent,
+	UAFSTATETREE_API virtual void PostEditNodeChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent,
 		FStateTreeDataView InstanceDataView) override;
 #endif
 
