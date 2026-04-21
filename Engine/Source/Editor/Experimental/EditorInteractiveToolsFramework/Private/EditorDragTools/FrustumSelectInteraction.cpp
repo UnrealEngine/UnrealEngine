@@ -237,7 +237,7 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 
 	if (bEditorModeHandledSelection)
 	{
-		UE_LOGF(LogTemp, Log, "Mode tools handled frustum select");
+		UE_LOGF(LogITFViewportInteractions, Verbose, "Mode tools handled frustum select");
 	}
 
 	// Let the component visualizers try to handle the selection.
@@ -247,7 +247,7 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 
 	if (bComponentVisHandledSelection)
 	{
-		UE_LOGF(LogTemp, Log, "Component visualizer handled frustum select");
+		UE_LOGF(LogITFViewportInteractions, Verbose, "Component visualizer handled frustum select");
 	}
 
 	if (!bEditorModeHandledSelection && !bComponentVisHandledSelection)
@@ -384,7 +384,7 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 
 		if (ElementsToSelect.Num() > 0)
 		{
-			UE_LOGF(LogTemp, Log, "Hit %i things", ElementsToSelect.Num());
+			UE_LOGF(LogITFViewportInteractions, Verbose, "Hit %i things", ElementsToSelect.Num());
 		}
 
 		if (!FInputDeviceState::IsShiftKeyDown(InputState))
