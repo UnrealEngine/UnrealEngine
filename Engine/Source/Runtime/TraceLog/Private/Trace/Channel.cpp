@@ -26,18 +26,22 @@ struct FTraceChannel : public FChannel
 static FTraceChannel	TraceLogChannelDetail;
 FChannel&				TraceLogChannel			= TraceLogChannelDetail;
 
-///////////////////////////////////////////////////////////////////////////////
-UE_TRACE_MINIMAL_EVENT_BEGIN(Trace, ChannelAnnounce, NoSync|Important)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
-	UE_TRACE_MINIMAL_EVENT_FIELD(bool, IsEnabled)
-	UE_TRACE_MINIMAL_EVENT_FIELD(bool, ReadOnly)
-	UE_TRACE_MINIMAL_EVENT_FIELD(AnsiString, Name)
-UE_TRACE_MINIMAL_EVENT_END()
+#if TRACE_PRIVATE_FULL_ENABLED
 
-UE_TRACE_MINIMAL_EVENT_BEGIN(Trace, ChannelToggle, NoSync|Important)
-	UE_TRACE_MINIMAL_EVENT_FIELD(uint32, Id)
-	UE_TRACE_MINIMAL_EVENT_FIELD(bool, IsEnabled)
-UE_TRACE_MINIMAL_EVENT_END()
+///////////////////////////////////////////////////////////////////////////////
+UE_TRACE_EVENT_BEGIN(Trace, ChannelAnnounce, NoSync|Important)
+	UE_TRACE_EVENT_FIELD(uint32, Id)
+	UE_TRACE_EVENT_FIELD(bool, IsEnabled)
+	UE_TRACE_EVENT_FIELD(bool, ReadOnly)
+	UE_TRACE_EVENT_FIELD(AnsiString, Name)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(Trace, ChannelToggle, NoSync|Important)
+	UE_TRACE_EVENT_FIELD(uint32, Id)
+	UE_TRACE_EVENT_FIELD(bool, IsEnabled)
+UE_TRACE_EVENT_END()
+
+#endif // TRACE_PRIVATE_FULL_ENABLED
 
 ///////////////////////////////////////////////////////////////////////////////
 static FChannel* volatile	GHeadChannel;			// = nullptr;
@@ -172,11 +176,13 @@ void FChannel::Setup(const ANSICHAR* InChannelName, const InitArgs& InArgs)
 ///////////////////////////////////////////////////////////////////////////////
 void FChannel::Announce() const
 {
-	UE_TRACE_MINIMAL_LOG(Trace, ChannelAnnounce, TraceLogChannel, Name.Len * sizeof(ANSICHAR))
+#if TRACE_PRIVATE_FULL_ENABLED
+	UE_TRACE_LOG(Trace, ChannelAnnounce, TraceLogChannel, Name.Len * sizeof(ANSICHAR))
 		<< ChannelAnnounce.Id(Name.Hash)
 		<< ChannelAnnounce.IsEnabled(IsEnabled())
 		<< ChannelAnnounce.ReadOnly(Args.bReadOnly)
 		<< ChannelAnnounce.Name(Name.Ptr, Name.Len);
+#endif // TRACE_PRIVATE_FULL_ENABLED
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -342,9 +348,11 @@ bool FChannel::ToggleInternal(bool bEnabled, bool bIssueCallback, const TCHAR** 
 	{
 		AtomicStoreRelaxed(&Enabled, bEnabled ? 1 : -1);
 
-		UE_TRACE_MINIMAL_LOG(Trace, ChannelToggle, TraceLogChannel)
+#if TRACE_PRIVATE_FULL_ENABLED
+		UE_TRACE_LOG(Trace, ChannelToggle, TraceLogChannel)
 			<< ChannelToggle.Id(Name.Hash)
 			<< ChannelToggle.IsEnabled(IsEnabled());
+#endif // TRACE_PRIVATE_FULL_ENABLED
 
 		OnToggled(bEnabled);
 	}
