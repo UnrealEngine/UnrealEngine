@@ -95,8 +95,9 @@ private:
 	/** Get the combined (compacted + staging) posting list for a token hash. */
 	void GetMergedPostingList(uint32 TokenHash, TArray<FPostingEntry>& OutEntries) const;
 
-	/** Score a single document against query tokens. */
-	float ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenHashes) const;
+	/** Score a single document against query tokens using pre-built merged posting lists. */
+	float ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenHashes,
+		const TMap<uint32, TArray<FPostingEntry>>& MergedLists) const;
 
 	static constexpr float K1 = 1.5f;
 	static constexpr float B = 0.75f;

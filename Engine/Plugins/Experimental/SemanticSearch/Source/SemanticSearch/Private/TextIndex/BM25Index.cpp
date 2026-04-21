@@ -517,10 +517,12 @@ TArray<FBM25Result> FBM25Index::Search(FStringView Query, int32 K, TConstArrayVi
 	const bool bHasFilter = FilterSet.Num() > 0;
 
 	// Collect candidate documents: union of merged posting lists for query tokens
+	// Cache merged lists for reuse during scoring (avoids rebuilding per candidate)
+	TMap<uint32, TArray<FPostingEntry>> MergedLists;
 	TSet<int64> Candidates;
 	for (uint32 Hash : QueryTokenHashes)
 	{
-		TArray<FPostingEntry> Merged;
+		TArray<FPostingEntry>& Merged = MergedLists.FindOrAdd(Hash);
 		GetMergedPostingList(Hash, Merged);
 		for (const FPostingEntry& Entry : Merged)
 		{
@@ -537,7 +539,7 @@ TArray<FBM25Result> FBM25Index::Search(FStringView Query, int32 K, TConstArrayVi
 
 	for (int64 DocID : Candidates)
 	{
-		float Score = ScoreDocument(DocID, QueryTokenHashes);
+		float Score = ScoreDocument(DocID, QueryTokenHashes, MergedLists);
 		if (Score > 0.0f)
 		{
 			FBM25Result Result;
@@ -558,7 +560,8 @@ TArray<FBM25Result> FBM25Index::Search(FStringView Query, int32 K, TConstArrayVi
 	return Results;
 }
 
-float FBM25Index::ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenHashes) const
+float FBM25Index::ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenHashes,
+	const TMap<uint32, TArray<FPostingEntry>>& MergedLists) const
 {
 	const uint16* DocLenPtr = DocLengths.Find(DocID);
 	if (!DocLenPtr)
@@ -574,13 +577,12 @@ float FBM25Index::ScoreDocument(int64 DocID, TConstArrayView<uint32> QueryTokenH
 
 	for (uint32 Hash : QueryTokenHashes)
 	{
-		TArray<FPostingEntry> Merged;
-		GetMergedPostingList(Hash, Merged);
-
-		if (Merged.Num() == 0)
+		const TArray<FPostingEntry>* MergedPtr = MergedLists.Find(Hash);
+		if (!MergedPtr || MergedPtr->Num() == 0)
 		{
 			continue;
 		}
+		const TArray<FPostingEntry>& Merged = *MergedPtr;
 
 		// Find this document's TF in the merged posting list
 		uint8 TF = 0;
