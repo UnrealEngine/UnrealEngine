@@ -252,6 +252,7 @@ static void CreateDebugCapture(
 	const VEUV::FConfig& Config,
 	const VEUV::FResult& Result,
 	const VEUV::FVoxelGrid& Grid,
+	const VEUV::FGlobalSolveContext& SolveContext,
 	const VEUV::FNormalization& Norm)
 {
 	// Create capture
@@ -260,19 +261,24 @@ static void CreateDebugCapture(
 	Capture->Config = Config;
 	Capture->Result = Result;
 
-	for (int32 I = 0; I < Grid.Voxels.Num(); I++)
+	for (int32 i = 0; i < Grid.Voxels.Num(); i++)
 	{
-		const VEUV::FVoxelData& Voxel = Grid.Voxels[I];
+		const VEUV::FVoxelData& Voxel = Grid.Voxels[i];
+		
+		// Destination debug data
+		VEUV::FDebugCapture::FVoxelDebug& VoxelDebug = Capture->Voxels.Emplace_GetRef();
 
 		// Draw voxel bounds
 		if (!Voxel.Samples.IsEmpty())
 		{
+			VoxelDebug.bOccupied = true;
+			
 			Eigen::Vector3f WMin = Norm.ToWorld(Voxel.LogicalMin);
 			Eigen::Vector3f WMax = Norm.ToWorld(Voxel.LogicalMax);
 			FVector TMin = Config.DebugWorldTransform.TransformPosition(FVector(WMin.x(), WMin.y(), WMin.z()));
 			FVector TMax = Config.DebugWorldTransform.TransformPosition(FVector(WMax.x(), WMax.y(), WMax.z()));
-			Capture->VoxelBoxCenters.Add((TMin + TMax) * 0.5);
-			Capture->VoxelBoxExtents.Add((TMax - TMin).GetAbs() * 0.5);
+			VoxelDebug.Center = (TMin + TMax) * 0.5;
+			VoxelDebug.Extent = (TMax - TMin).GetAbs() * 0.5;
 		}
 
 		// Draw sample positions
@@ -290,6 +296,17 @@ static void CreateDebugCapture(
 		}
 	}
 
+	// Copy per-chart EV bounds from solve context
+	Capture->ChartEVs.SetNum(SolveContext.Charts.Num());
+	for (int32 ChartIdx = 0; ChartIdx < SolveContext.Charts.Num(); ChartIdx++)
+	{
+		const VEUV::FChartContext& Src = SolveContext.Charts[ChartIdx];
+		VEUV::FDebugCapture::FChartEVDebug& Dst = Capture->ChartEVs[ChartIdx];
+		Dst.Mean = FVector2f(Src.PackedEVBounds.Mean.x(), Src.PackedEVBounds.Mean.y());
+		Dst.EV0 = FVector2f(Src.PackedEVBounds.EV0.x(), Src.PackedEVBounds.EV0.y());
+		Dst.EV1 = FVector2f(Src.PackedEVBounds.EV1.x(), Src.PackedEVBounds.EV1.y());
+	}
+
 	VEUV::FDebugHistory::Get().Add(Capture);
 }
 
@@ -303,7 +320,6 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 	// Convert the mesh to Eigen typing
 	VEUV::FEigenMesh Mesh;
 	Mesh.Vertices = ToEigen(InputMesh.Vertices);
-	Mesh.Normals  = ToEigen(InputMesh.Normals);
 	Mesh.Faces    = ToEigen(InputMesh.Faces);
 
 	// Standard solving really does require normalization for well formed problems
@@ -441,7 +457,6 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 	// Restore the original mesh space
 	Norm.Denormalize(SeamSplitMesh.Vertices);
 	Result.OutputMesh.Vertices = FromEigen(SeamSplitMesh.Vertices);
-	Result.OutputMesh.Normals  = FromEigen(SeamSplitMesh.Normals);
 	Result.OutputMesh.Faces    = FromEigen(SeamSplitMesh.Faces);
 	Result.VertexUVs           = MoveTemp(VertexUVs);
 	Result.VertexSources       = MoveTemp(SplitVertexSources);
@@ -461,7 +476,7 @@ VEUV::FResult GenerateInternal(const VEUV::FMesh& InputMesh, const VEUV::FConfig
 	// If requested, create debug capture for visualization
 	if (CVarVEUVDebugCaptureEnabled.GetValueOnAnyThread() != 0)
 	{
-		CreateDebugCapture(Config, Result, Grid, Norm);
+		CreateDebugCapture(Config, Result, Grid, SolveContext, Norm);
 	}
 
 	return MoveTemp(Result);
