@@ -37,7 +37,7 @@ TArray<TSharedPtr<FSectionModel>> BuildSectionModels(
 
 	for (UMovieSceneSection* Section : Sections)
 	{
-		if (!Section)
+		if (!IsValid(Section))
 		{
 			SectionModels.Add(nullptr);
 			continue;
