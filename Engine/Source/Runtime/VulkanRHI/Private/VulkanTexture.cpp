@@ -115,6 +115,71 @@ static TStatId GetVulkanStatEnum(bool bIsCube, bool bIs3D, bool bIsRT)
 #endif
 }
 
+static VkImageLayout ChooseVRSLayout()
+{
+	if (GRHIVariableRateShadingImageDataType == VRSImage_Palette)
+	{
+		return VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
+	}
+	else if (GRHIVariableRateShadingImageDataType == VRSImage_Fractional)
+	{
+		return VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT;
+	}
+
+	checkNoEntry();
+	return VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
+static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bIsDepthStencilTarget, bool bSupportReadOnlyOptimal)
+{
+	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::RTV))
+	{
+		return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	}
+
+	if (RHIAccess == ERHIAccess::Present)
+	{
+		return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+	}
+
+	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::DSVWrite))
+	{
+		return VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
+	}
+
+	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::DSVRead))
+	{
+		return VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
+	}
+
+	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVMask))
+	{
+		if (bIsDepthStencilTarget)
+		{
+			return VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
+		}
+
+		return bSupportReadOnlyOptimal ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+	}
+
+	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::UAVMask))
+	{
+		return VK_IMAGE_LAYOUT_GENERAL;
+	}
+
+	switch (RHIAccess)
+	{
+	case ERHIAccess::Unknown:	return VK_IMAGE_LAYOUT_UNDEFINED;
+	case ERHIAccess::Discard:	return VK_IMAGE_LAYOUT_UNDEFINED;
+	case ERHIAccess::CopySrc:	return VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	case ERHIAccess::CopyDest:	return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	case ERHIAccess::ShadingRateSource:	return ChooseVRSLayout();
+	}
+
+	checkf(false, TEXT("Invalid initial access %d"), RHIAccess);
+	return VK_IMAGE_LAYOUT_UNDEFINED;
+}
+
 static void UpdateVulkanTextureStats(const FRHITextureDesc& TextureDesc, uint64 TextureSize, bool bAllocating)
 {
 	const bool bOnlyStreamableTexturesInTexturePool = false;
@@ -152,9 +217,12 @@ void FVulkanTexture::InternalLockWrite(FVulkanContextCommon& Context, FVulkanTex
 
 	if (bNeedsTransitions)
 	{
-		// :todo-jn: replace with cmdlist layout tracking
+		const bool bIsTargetable = EnumHasAnyFlags(Surface->GetDesc().Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable);
+		const ERHIAccess DefaultAccess = RHIGetDefaultResourceState(Surface->GetDesc().Flags, false);
+		const VkImageLayout DestLayout = GetInitialLayoutFromRHIAccess(DefaultAccess, bIsTargetable && Surface->IsDepthOrStencilAspect(), Surface->SupportsSampling());
+
 		FVulkanPipelineBarrier Barrier;
-		Barrier.AddImageLayoutTransition(Surface->Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, Surface->GetDefaultLayout(), SubresourceRange);
+		Barrier.AddImageLayoutTransition(Surface->Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, DestLayout, SubresourceRange);
 		Barrier.Execute(CmdBuffer);
 	}
 
@@ -553,71 +621,6 @@ void FVulkanTexture::GenerateImageCreateInfo(
 	{
 		ImageCreateInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 	}
-}
-
-static VkImageLayout ChooseVRSLayout()
-{
-	if(GRHIVariableRateShadingImageDataType == VRSImage_Palette)
-	{
-		return VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR;
-	}
-	else if(GRHIVariableRateShadingImageDataType == VRSImage_Fractional)
-	{
-		return VK_IMAGE_LAYOUT_FRAGMENT_DENSITY_MAP_OPTIMAL_EXT;
-	}
-
-	checkNoEntry();
-	return VK_IMAGE_LAYOUT_UNDEFINED;
-}
-
-static VkImageLayout GetInitialLayoutFromRHIAccess(ERHIAccess RHIAccess, bool bIsDepthStencilTarget, bool bSupportReadOnlyOptimal)
-{
-	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::RTV))
-	{
-		return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-	}
-
-	if (RHIAccess == ERHIAccess::Present)
-	{
-		return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-	}
-
-	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::DSVWrite))
-	{
-		return VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
-	}
-
-	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::DSVRead))
-	{
-		return VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-	}
-
-	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVMask))
-	{
-		if (bIsDepthStencilTarget)
-		{
-			return VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
-		}
-
-		return bSupportReadOnlyOptimal ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
-	}
-
-	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::UAVMask))
-	{
-		return VK_IMAGE_LAYOUT_GENERAL;
-	}
-
-	switch (RHIAccess)
-	{
-		case ERHIAccess::Unknown:	return VK_IMAGE_LAYOUT_UNDEFINED;
-		case ERHIAccess::Discard:	return VK_IMAGE_LAYOUT_UNDEFINED;
-		case ERHIAccess::CopySrc:	return VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-		case ERHIAccess::CopyDest:	return VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-		case ERHIAccess::ShadingRateSource:	return ChooseVRSLayout();
-	}
-
-	checkf(false, TEXT("Invalid initial access %d"), RHIAccess);
-	return VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
 void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommandListContext& Context, VulkanRHI::FVulkanAllocation& DestAllocation)
@@ -1179,13 +1182,12 @@ FVulkanDynamicRHI::FCreateTextureResult FVulkanDynamicRHI::BeginCreateTextureInt
 	}
 
 	const bool bIsTransientResource = (InTransientHeapAllocation != nullptr);
-	const bool bDoInitialClear = VKHasAnyFlags(Texture->ImageUsageFlags, VK_IMAGE_USAGE_SAMPLED_BIT) &&
-		EnumHasAnyFlags(CreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable) &&
-		!bIsTransientResource;
+	const bool bIsTargetable = EnumHasAnyFlags(CreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable);
+	const bool bDoInitialClear = VKHasAnyFlags(Texture->ImageUsageFlags, VK_IMAGE_USAGE_SAMPLED_BIT) && bIsTargetable && !bIsTransientResource;
 
 	FCreateTextureResult Result{};
 	Result.Texture = Texture;
-	Result.DefaultLayout = Texture->GetDefaultLayout();
+	Result.DefaultLayout = GetInitialLayoutFromRHIAccess(CreateDesc.InitialState, bIsTargetable && Texture->IsDepthOrStencilAspect(), Texture->SupportsSampling());
 	Result.bTransientResource = bIsTransientResource;
 	Result.bClear = bDoInitialClear;
 
@@ -1277,9 +1279,6 @@ namespace UE::VulkanTexture
 
 void FVulkanTexture::UploadInitialData(FRHICommandListBase& RHICmdList, VulkanRHI::FStagingBuffer* UploadBuffer)
 {
-	// InternalLockWrite leaves the image in VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, so make sure the requested resource state is SRV.
-	SetDefaultLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-
 	RHICmdList.EnqueueLambda(TEXT("FVulkanTexture::UploadInitialData"),
 		[this, UploadBuffer](FRHICommandListBase& ExecutingCmdList) mutable
 		{
@@ -1353,9 +1352,6 @@ void FVulkanTexture::HostUploadInitialData(FRHICommandListBase& RHICmdList, cons
 {
 	check(Device->GetOptionalExtensions().HasEXTHostImageCopy);
 	check(BulkData);
-
-	// InternalLockWrite leaves the image in VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, so make sure the requested resource state is SRV.
-	SetDefaultLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 
 	const FRHITextureDesc& Desc = GetDesc();
 	const uint32 LayerCount = GetNumberOfArrayLevels();
@@ -1959,8 +1955,6 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 	check(Tiling == VK_IMAGE_TILING_LINEAR || Tiling == VK_IMAGE_TILING_OPTIMAL);
 	ImageUsageFlags = ImageCreateInfo.ImageCreateInfo.usage;
 
-	DefaultLayout = GetInitialLayoutFromRHIAccess(InCreateDesc.InitialState, bRenderTarget && IsDepthOrStencilAspect(), SupportsSampling());
-
 	LLM_SCOPE_VULKAN(ELLMTagVulkan::VulkanTextures);
 	const VkImageViewType ViewType = GetViewType();
 	const bool bIsSRGB = EnumHasAllFlags(InCreateDesc.Flags, TexCreate_SRGB);
@@ -2007,7 +2001,6 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 			VULKAN_SET_DEBUG_NAME(InDevice, VK_OBJECT_TYPE_IMAGE, Image, TEXT("%s:(FVulkanTexture*)0x%p"), InCreateDesc.DebugName ? InCreateDesc.DebugName : TEXT("?"), this);
 
 			const bool bRenderTarget = EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable);
-			DefaultLayout = GetInitialLayoutFromRHIAccess(InCreateDesc.InitialState, bRenderTarget && IsDepthOrStencilAspect(), SupportsSampling());
 			const bool bDoInitialClear = bRenderTarget;
 			const VkImageLayout InitialLayout = VK_IMAGE_LAYOUT_UNDEFINED;  // use undefinied to avoid transitioning the texture when aliasing
 
@@ -2209,7 +2202,6 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 			VULKAN_SET_DEBUG_NAME(InDevice, VK_OBJECT_TYPE_IMAGE, Image, TEXT("%s:(FVulkanTexture*)0x%p"), InCreateDesc.DebugName ? InCreateDesc.DebugName : TEXT("?"), this);
 
 			const bool bRenderTarget = EnumHasAnyFlags(InCreateDesc.Flags, TexCreate_RenderTargetable | TexCreate_DepthStencilTargetable);
-			DefaultLayout = GetInitialLayoutFromRHIAccess(InCreateDesc.InitialState, bRenderTarget && IsDepthOrStencilAspect(), SupportsSampling());
 			const bool bDoInitialClear = bRenderTarget;
 			const VkImageLayout InitialLayout = VK_IMAGE_LAYOUT_UNDEFINED;  // use undefinied to avoid transitioning the texture when aliasing
 
@@ -2437,7 +2429,6 @@ void FVulkanTexture::AliasTextureResources(FTextureRHIRef& SrcTextureRHI)
 	DefaultView = SrcTexture->DefaultView;
 	PartialView = SrcTexture->PartialView;
 	AliasedTexture = SrcTexture;
-	DefaultLayout = SrcTexture->DefaultLayout;
 }
 
 void FVulkanTexture::UpdateLinkedViews(const FVulkanContextArray& Contexts)
