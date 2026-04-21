@@ -1009,7 +1009,7 @@ void UNiagaraDataInterfaceNeighborQuery::GetFeedback(UNiagaraSystem* InAsset, UN
 						));
 
 						// #todo(dmp): duplicate error since it doesn't propagate properly
-						UE_LOGF(LogNiagara, Warning, "NiagaraDataInterfaceNeighborQuery - AddParticle should be in a particle-writing stage.  Use at your own risk.'");
+						UE_LOGF(LogNiagara, Warning, "NiagaraDataInterfaceNeighborQuery - AddParticle should be in a particle-writing stage.  Use at your own risk.");
 					}
 				}
 			}
