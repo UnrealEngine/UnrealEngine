@@ -3170,6 +3170,7 @@ void FFindInBlueprintSearchManager::BuildCache()
 	TArray< FAssetData > BlueprintAssets;
 	FARFilter ClassFilter;
 	ClassFilter.bRecursiveClasses = true;
+	ClassFilter.bIncludeOnlyOnDiskAssets = true;
 
 	for (FTopLevelAssetPath ClassPathName : FBlueprintAssetHandler::Get().GetRegisteredClassNames())
 	{
