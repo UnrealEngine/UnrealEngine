@@ -1280,7 +1280,12 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged(c
 	TArray<TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>> PerformerRigs;
 
 	PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerFaceBindingId, InControlRigAssetReference, RecordControlRigFace, EFrameAnimationDataType::Face));
-	PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerBodyBindingId, FControlRigAssetStrongReference(LoadClass<UControlRig>(nullptr, TEXT("/Game/MetaHumans/Common/Common/MetaHuman_ControlRig.MetaHuman_ControlRig_C"))), RecordControlRigBody, EFrameAnimationDataType::Body)); // JGC Should this be selectable or read from MH rather than a hardwired path?
+
+	if (Performance->BodyTrackerMode != EMetaHumanBodyTrackerMode::None)
+	{
+		IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+		PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerBodyBindingId, FControlRigAssetStrongReference(LoadClass<UControlRig>(nullptr, *BodyTracker.GetBodyControlRigAssetPath())), RecordControlRigBody, EFrameAnimationDataType::Body)); // JGC Should this be selectable
+	}
 
 	for (const TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>& Item : PerformerRigs)
 	{

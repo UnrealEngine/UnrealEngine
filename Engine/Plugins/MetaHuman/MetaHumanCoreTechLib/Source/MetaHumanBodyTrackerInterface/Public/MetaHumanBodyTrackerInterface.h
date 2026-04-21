@@ -89,6 +89,8 @@ public:
 	virtual bool ExtendPipeline(const FBodyTrackerInputParams& InBodyTrackerInputParams, UE::MetaHuman::Pipeline::FPipeline& InOutPipeline, FBodyTrackerOutputParams& OutBodyTrackerOutputParams) const = 0;
 
 	virtual AMetaHumanBodyDriverActorInterface* MakeBodyDriverActor(UObject* InOuter) const = 0;
+
+	virtual FString GetBodyControlRigAssetPath() const = 0;
 };
 
 #undef UE_API
