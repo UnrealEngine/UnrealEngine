@@ -23,8 +23,6 @@
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 #include "UI/Widgets/SLiveLinkHubSettings.h"
-#include "UI/Widgets/SLiveLinkRecordingSessionInfo.h"
-#include "UI/Widgets/SLiveLinkTimecode.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -310,37 +308,6 @@ public:
 	virtual FSlateIcon GetModeIcon() const
 	{
 		return FSlateIcon("LiveLinkStyle", TEXT("LiveLinkHub.Subjects.Icon"));
-	}
-
-	virtual void PostActivateMode() override
-	{
-		FLiveLinkHubApplicationMode::PostActivateMode();
-
-		FToolMenuOwnerScoped OwnerScoped(GetModeName());
-
-		UToolMenu* Toolbar = UToolMenus::Get()->ExtendMenu(TEXT("AssetEditor.LiveLinkHub.ToolBar"));
-		
-		FToolMenuSection& MiddleSection = Toolbar->AddSection("SlateWidgets");
-
-		MiddleSection.AddEntry(
-			FToolMenuEntry::InitWidget("SlateWidget", SNew(SLiveLinkRecordingSessionInfo), FText::GetEmpty(), true, false)
-		);
-		MiddleSection.Alignment = EToolMenuSectionAlign::Last;
-
-
-		FToolMenuSection& RightSection = Toolbar->AddSection("TimecodeWidgets", FText::GetEmpty(), FToolMenuInsert{ "SlateWidgets", EToolMenuInsertType::After });
-		RightSection.Alignment = EToolMenuSectionAlign::Last;
-
-		FLiveLinkHubModule& LiveLinkHubModule = FModuleManager::Get().GetModuleChecked<FLiveLinkHubModule>("LiveLinkHub");
-		RightSection.AddEntry(
-			FToolMenuEntry::InitWidget("RecordButton", LiveLinkHubModule.GetRecordingController()->MakeRecordToolbarEntry(), FText::GetEmpty(), true, false)
-		);
-
-		RightSection.AddEntry(
-			FToolMenuEntry::InitWidget("Timecode", SNew(SLiveLinkTimecode), FText::GetEmpty(), true, false)
-		);
-
-		Toolbar->AddSection("MediaProfile", FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
 	}
 
 	virtual TArray<TSharedRef<SWidget>> GetStatusBarWidgets_Impl() override
