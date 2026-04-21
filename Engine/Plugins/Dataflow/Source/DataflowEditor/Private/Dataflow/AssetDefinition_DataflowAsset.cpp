@@ -228,6 +228,12 @@ namespace UE::DataflowAssetDefinitionHelpers
 	 */
 	bool SetDataflowFromTemplatePicker(UObject* Asset, bool bShowDefaultBlankOption)
 	{
+		const bool bIsNotInteractive = GIsAutomationTesting || FApp::IsUnattended() || IsRunningCommandlet() || GIsRunningUnattendedScript;
+		if (bIsNotInteractive)
+		{
+			return true;
+		}
+
 		if (!IsValid(Asset))
 		{
 			return true;
