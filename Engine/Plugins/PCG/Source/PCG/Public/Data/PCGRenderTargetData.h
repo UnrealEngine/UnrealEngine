@@ -47,8 +47,10 @@ protected:
 	//~End UPCGSpatialData interface
 
 public:
-	UFUNCTION(BlueprintCallable, Category = RenderTarget)
-	PCG_API void InitializeRenderTarget(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInTakeOwnershipOfRenderTarget = false);
+	PCG_API void Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInTakeOwnershipOfRenderTarget = false);
+
+	UFUNCTION(BlueprintCallable, Category = RenderTarget, meta = (DisplayName = "Initialize"))
+	void K2_Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget = false);
 
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
 	TObjectPtr<UTextureRenderTarget2D> RenderTarget = nullptr;
@@ -56,9 +58,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = Properties)
 	bool bOwnsRenderTarget = false;
 
+protected:
+	PCG_API void InitializeInternal(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInReadbackToCPU, bool bInTakeOwnershipOfRenderTarget);
+
 	// Deprecated section
 public:
-	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. CPU readback is now always deferred. Use InitializeRenderTarget instead.")
-	UFUNCTION(BlueprintCallable, Category = RenderTarget, meta = (DeprecatedFunction, DeprecationMessage = "bSkipReadbackToCPU has been removed. CPU readback is now always deferred. Use InitializeRenderTarget instead."))
+	UE_DEPRECATED(5.8, "bSkipReadbackToCPU has been removed. Use the overload without bSkipReadbackToCPU (readback is deferred). Call RequestCPUReadback to force immediate readback.")
+	UFUNCTION(BlueprintCallable, Category = RenderTarget, meta = (DeprecatedFunction, DeprecationMessage = "Use the overload with bInReadbackToCPU instead."))
 	PCG_API void Initialize(UTextureRenderTarget2D* InRenderTarget, const FTransform& InTransform, bool bInSkipReadbackToCPU, bool bInTakeOwnershipOfRenderTarget);
 };

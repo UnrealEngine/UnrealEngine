@@ -251,7 +251,7 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 	if (UTextureRenderTarget2D* RenderTarget = Cast<UTextureRenderTarget2D>(Texture))
 	{
 		UPCGRenderTargetData* RenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(Context);
-		RenderTargetData->InitializeRenderTarget(RenderTarget, Context->Transform);
+		RenderTargetData->Initialize(RenderTarget, Context->Transform);
 		BaseTextureData = RenderTargetData;
 	}
 	else
