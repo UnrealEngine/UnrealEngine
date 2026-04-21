@@ -35,6 +35,10 @@ void FAnimNode_AnimGenController::Initialize_AnyThread(const FAnimationInitializ
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Initialize_AnyThread);
 
 	FAnimNode_Base::Initialize_AnyThread(Context);
+	
+	GetEvaluateGraphExposedInputs().Execute(Context);
+
+	RandomState = Seed;
 }
 
 void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext& Context)

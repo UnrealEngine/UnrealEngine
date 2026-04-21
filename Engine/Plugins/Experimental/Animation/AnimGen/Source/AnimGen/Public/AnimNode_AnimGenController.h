@@ -160,6 +160,10 @@ struct FAnimNode_AnimGenController : public FAnimNode_Base
 
 public:
 
+	/** Random Seed to initialize sampling with */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PinHiddenByDefault, ClampMin = "0", UIMin = "0"))
+	int32 Seed = 1234;
+
 	/** If to draw debug the pose state */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bDrawDebugPoseState = false;
@@ -198,16 +202,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Additional Outputs")
 	TArray<FAnimGenControllerAnimNotifyStateOutput> AnimNotifyStateOutputs;
 
-private:
-
-	/** Internal buffer of AnimNotifyEvents */
-	UPROPERTY(Transient)
-	TArray<FAnimNotifyEvent> AnimNotifyEvents;
-
-	/** Internal buffer of AnimNotifyEventReferences */
-	UPROPERTY(Transient)
-	TArray<FAnimNotifyEventReference> AnimNotifyEventReferences;
-
 public:
 
 	// FAnimNode_Base interface
@@ -228,6 +222,14 @@ private:
 	/** Current active controller object */
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimGenController> ActiveController = nullptr;
+
+	/** Internal buffer of AnimNotifyEvents */
+	UPROPERTY(Transient)
+	TArray<FAnimNotifyEvent> AnimNotifyEvents;
+
+	/** Internal buffer of AnimNotifyEventReferences */
+	UPROPERTY(Transient)
+	TArray<FAnimNotifyEventReference> AnimNotifyEventReferences;
 
 	// Control Variables
 
