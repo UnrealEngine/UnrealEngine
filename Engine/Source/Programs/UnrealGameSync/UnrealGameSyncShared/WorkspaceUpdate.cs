@@ -46,7 +46,8 @@ namespace UnrealGameSync
 		FastSync = 0x40000,
 		ImportSnapshots = 0x80000,
 		SyncLocalProjects = 0x100000,
-		SyncBaseContent = 0x200000
+		SyncBaseContent = 0x200000,
+		PreferSlnx = 0x400000,
 	}
 
 	public enum WorkspaceUpdateResult
@@ -186,6 +187,10 @@ namespace UnrealGameSync
 			if (globalSettings.Perforce.UseFastSync is true)
 			{
 				options |= WorkspaceUpdateOptions.FastSync;
+			}
+			if (globalSettings.PreferSlnx)
+			{
+				options |= WorkspaceUpdateOptions.PreferSlnx;
 			}
 			return options;
 		}

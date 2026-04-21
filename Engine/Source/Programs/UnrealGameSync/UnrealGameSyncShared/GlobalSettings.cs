@@ -62,6 +62,7 @@ namespace UnrealGameSync
 		public bool AutoResolveConflicts { get; set; } = true;
 		public bool AlwaysClobberFiles { get; set; } = false;
 		public bool AlwaysDeleteFiles { get; set; } = false;
+		public bool PreferSlnx { get; set; } = true;
 	}
 
 	public class GlobalSettingsFile

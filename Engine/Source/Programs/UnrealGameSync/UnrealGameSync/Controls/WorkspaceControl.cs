@@ -5450,6 +5450,7 @@ namespace UnrealGameSync
 			OptionsContextMenu_AutoResolveConflicts.Checked = _settings.Global.AutoResolveConflicts;
 			OptionsContextMenu_AlwaysClobberFiles.Checked = _settings.Global.AlwaysClobberFiles;
 			OptionsContextMenu_AlwaysDeleteFiles.Checked = _settings.Global.AlwaysDeleteFiles;
+			OptionsContextMenu_PreferSlnx.Checked = _settings.Global.PreferSlnx;
 
 			OptionsContextMenu_SyncPrecompiledBinaries.DropDownItems.Clear();
 			OptionsContextMenu_SyncPrecompiledBinariesProjectOverride.DropDownItems.Clear();
@@ -6202,6 +6203,13 @@ namespace UnrealGameSync
 			_settings.Save(_logger);
 		}
 
+		private void OptionsContextMenu_PreferSlnx_Click(object sender, EventArgs e)
+		{
+			OptionsContextMenu_PreferSlnx.Checked = !OptionsContextMenu_PreferSlnx.Checked;
+			_settings.Global.PreferSlnx = OptionsContextMenu_PreferSlnx.Checked;
+			_settings.Save(_logger);
+		}
+
 		private void OptionsContextMenu_EditorArguments_Click(object sender, EventArgs e)
 		{
 			ModifyEditorArguments();
@@ -6300,7 +6308,55 @@ namespace UnrealGameSync
 
 		private void OpenSolution()
 		{
+			List<FileReference> attemptedSolutionPaths = [];
 			WorkspaceUpdateOptions options = WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
+
+			bool TryFindSolutionFile(FileReference? solutionFileCandidate, [NotNullWhen(true)] out FileReference? foundSolutionFile)
+			{
+				if (solutionFileCandidate is null)
+				{
+					foundSolutionFile = null;
+					return false;
+				}
+
+				FileReference? CheckPath(string ext)
+				{
+					FileReference candidate = solutionFileCandidate.ChangeExtension(ext);
+					attemptedSolutionPaths.Add(candidate);
+					return FileReference.Exists(candidate) ? candidate : null;
+				}
+
+				if (options.HasFlag(WorkspaceUpdateOptions.PreferSlnx))
+				{
+					if (CheckPath(".slnx") is FileReference foundSlnx)
+					{
+						foundSolutionFile = foundSlnx;
+						return true;
+					}
+					if (CheckPath(".sln") is FileReference foundSln)
+					{
+						foundSolutionFile = foundSln;
+						return true;
+					}
+				}
+				else
+				{
+					if (CheckPath(".sln") is FileReference foundSln)
+					{
+						foundSolutionFile = foundSln;
+						return true;
+					}
+					if (CheckPath(".slnx") is FileReference foundSlnx)
+					{
+						foundSolutionFile = foundSlnx;
+						return true;
+					}
+				}
+
+				foundSolutionFile = null;
+				return false;
+			}
+
 			FileReference? solutionFileName = null;
 
 			// Check PrimaryProjectPath.txt
@@ -6309,7 +6365,7 @@ namespace UnrealGameSync
 			{
 				try
 				{
-					solutionFileName = new FileReference(FileReference.ReadAllText(primaryProjectPathFileName).Trim() + ".sln");
+					solutionFileName = new FileReference(FileReference.ReadAllText(primaryProjectPathFileName).Trim());
 				}
 				catch (Exception ex)
 				{
@@ -6318,7 +6374,7 @@ namespace UnrealGameSync
 			}
 
 			// Check PrimaryProjectName.txt if PrimaryProjectPath.txt doesn't exist
-			if (solutionFileName == null || !FileReference.Exists(solutionFileName))
+			if (!TryFindSolutionFile(solutionFileName, out solutionFileName))
 			{
 				FileReference primaryProjectNameFileName = FileReference.Combine(BranchDirectoryName, "Engine", "Intermediate", "ProjectFiles", "PrimaryProjectName.txt");
 				if (!FileReference.Exists(primaryProjectNameFileName))
@@ -6331,7 +6387,7 @@ namespace UnrealGameSync
 					try
 					{
 						string primaryProjectName = FileReference.ReadAllText(primaryProjectNameFileName).Trim();
-						solutionFileName = FileReference.Combine(BranchDirectoryName, primaryProjectName + ".sln");
+						solutionFileName = FileReference.Combine(BranchDirectoryName, primaryProjectName);
 					}
 					catch (Exception ex)
 					{
@@ -6341,28 +6397,28 @@ namespace UnrealGameSync
 			}
 
 			// Fallback to opening the sln in the project if not including all projects in solution
-			if (solutionFileName == null || !FileReference.Exists(solutionFileName))
+			if (!TryFindSolutionFile(solutionFileName, out solutionFileName))
 			{
 				if (!options.HasFlag(WorkspaceUpdateOptions.IncludeAllProjectsInSolution) && SelectedFileName.HasExtension(".uproject"))
 				{
-					solutionFileName = SelectedFileName.ChangeExtension(".sln");
+					solutionFileName = SelectedFileName;
 				}
 			}
 
 			// Fallback to UE#.sln in the branch directory
-			if (solutionFileName == null || !FileReference.Exists(solutionFileName))
+			if (!TryFindSolutionFile(solutionFileName, out solutionFileName))
 			{
 				string primaryProjectName = "UE5";
 				if (FileReference.Exists(FileReference.Combine(BranchDirectoryName, "UE4.sln")))
 				{
 					primaryProjectName = "UE4";
 				}
-				solutionFileName = FileReference.Combine(BranchDirectoryName, primaryProjectName + ".sln");
+				solutionFileName = FileReference.Combine(BranchDirectoryName, primaryProjectName);
 			}
 
-			if (!FileReference.Exists(solutionFileName))
+			if (!TryFindSolutionFile(solutionFileName, out solutionFileName))
 			{
-				MessageBox.Show(String.Format("Couldn't find solution at {0}", solutionFileName));
+				MessageBox.Show($"Couldn't find solution. Tried:\n{String.Join("\n", attemptedSolutionPaths)}");
 			}
 			else
 			{
