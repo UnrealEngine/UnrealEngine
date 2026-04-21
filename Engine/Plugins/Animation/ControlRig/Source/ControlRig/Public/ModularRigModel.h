@@ -360,15 +360,23 @@ public:
 		Modules = Other.Modules;
 		PreviousModulePaths = Other.PreviousModulePaths;
 		Connections = Other.Connections;
+		for (FRigModuleReference& Module : Modules)
+		{
+			Module.Model = this;
+		}
 		UpdateCachedChildren();
 		Connections.UpdateFromConnectionList();
 	}
-	
+
 	FModularRigModel& operator=(const FModularRigModel& Other)
 	{
 		Modules = Other.Modules;
 		PreviousModulePaths = Other.PreviousModulePaths;
 		Connections = Other.Connections;
+		for (FRigModuleReference& Module : Modules)
+		{
+			Module.Model = this;
+		}
 		UpdateCachedChildren();
 		Connections.UpdateFromConnectionList();
 		return *this;
