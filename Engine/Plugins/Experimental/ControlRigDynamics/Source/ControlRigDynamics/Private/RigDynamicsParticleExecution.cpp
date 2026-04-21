@@ -98,6 +98,69 @@ FRigUnit_HierarchyDisableDynamicsCollisionWithCollider_Execute()
 }
 
 //======================================================================================================================
+FRigUnit_HierarchyAllowDynamicsCollisionWithCollider_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("AllowDynamicsCollisionWithCollider can only be used during Setup"));
+		return;
+	}
+
+	if (FRigDynamicsParticleComponent* ParticleComponent =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		ParticleComponent->ParticleProperties.NoCollisionColliders.Remove(DynamicsColliderComponentKey);
+	}
+	else
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("AllowDynamicsCollisionWithCollider Unable to find particle"));
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchySetDynamicsParticleNoCollisionColliders_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(
+			TEXT("SetDynamicsParticleNoCollisionColliders can only be used during Setup"));
+		return;
+	}
+
+	if (FRigDynamicsParticleComponent* ParticleComponent =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		ParticleComponent->ParticleProperties.NoCollisionColliders = NoCollisionColliders;
+	}
+	else
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("SetDynamicsParticleNoCollisionColliders Unable to find particle"));
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyGetDynamicsParticleNoCollisionColliders_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (const FRigDynamicsParticleComponent* ParticleComponent =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		NoCollisionColliders = ParticleComponent->ParticleProperties.NoCollisionColliders;
+	}
+}
+
+//======================================================================================================================
 FRigUnit_HierarchyEnableDynamicsCollisionWithParticle_Execute()
 {
 	if (!ExecuteContext.Hierarchy)
@@ -110,7 +173,7 @@ FRigUnit_HierarchyEnableDynamicsCollisionWithParticle_Execute()
 		return;
 	}
 
-	if (FRigDynamicsParticleComponent* ParticleComponent = 
+	if (FRigDynamicsParticleComponent* ParticleComponent =
 		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
 	{
 		ParticleComponent->ParticleProperties.CollisionParticles.AddUnique(OtherDynamicsParticleComponentKey);
@@ -118,6 +181,32 @@ FRigUnit_HierarchyEnableDynamicsCollisionWithParticle_Execute()
 	else
 	{
 		UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("EnableDynamicsCollisionWithParticle Unable to find particle"));
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyDisableDynamicsCollisionWithParticle_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("DisableDynamicsCollisionWithParticle can only be used during Setup"));
+		return;
+	}
+
+	if (FRigDynamicsParticleComponent* ParticleComponent =
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		ParticleComponent->ParticleProperties.CollisionParticles.Remove(OtherDynamicsParticleComponentKey);
+	}
+
+	if (FRigDynamicsParticleComponent* OtherParticleComponent =
+		GetParticle(*ExecuteContext.Hierarchy, OtherDynamicsParticleComponentKey))
+	{
+		OtherParticleComponent->ParticleProperties.CollisionParticles.Remove(DynamicsParticleComponentKey);
 	}
 }
 

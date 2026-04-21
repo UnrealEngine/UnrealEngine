@@ -63,6 +63,71 @@ struct FRigUnit_HierarchyDisableDynamicsCollisionWithCollider : public FRigUnit_
 };
 
 //======================================================================================================================
+// Allows collision between a particle and a specific collider, by removing it from the particle's
+// NoCollisionColliders list. Silent no-op if the collider is not in the list. Note that
+// bCollideWithColliders is still the master switch - allowing a specific collider does not
+// override that.
+USTRUCT(meta = (DisplayName = "Allow Dynamics Collision With Collider", Varying))
+struct FRigUnit_HierarchyAllowDynamicsCollisionWithCollider : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated (which must exist)
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+
+	// The Collider to re-enable collision with (which doesn't have to exist yet)
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsColliderComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsColliderComponent::GetDefaultName());
+};
+
+//======================================================================================================================
+// Replaces the entire NoCollisionColliders list on a particle.
+USTRUCT(meta = (DisplayName = "Set Dynamics Particle No-Collision Colliders", Varying))
+struct FRigUnit_HierarchySetDynamicsParticleNoCollisionColliders : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated (which must exist)
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// The list of colliders that this particle should not collide with
+	UPROPERTY(meta = (Input))
+	TArray<FRigComponentKey> NoCollisionColliders;
+};
+
+//======================================================================================================================
+// Returns the current NoCollisionColliders list on a particle.
+USTRUCT(meta = (DisplayName = "Get Dynamics Particle No-Collision Colliders", Varying))
+struct FRigUnit_HierarchyGetDynamicsParticleNoCollisionColliders : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to query (which must exist)
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// The list of colliders that this particle does not collide with
+	UPROPERTY(meta = (Output))
+	TArray<FRigComponentKey> NoCollisionColliders;
+};
+
+//======================================================================================================================
 // Enables collision between a particle and another particle. The collision will actually be between
 // segments, where the segment goes from a particle top its parent (if it has one), using the radius
 // of the particles to define a capsule. TODO Note that implementation isn't yet complete, so 
@@ -84,6 +149,30 @@ struct FRigUnit_HierarchyEnableDynamicsCollisionWithParticle : public FRigUnit_D
 	// The other particle to collide with (which doesn't have to exist yet). Collision will be
 	// handled between segments going from each particle to its parent (if it has one). TODO Note
 	// that implementation isn't yet complete, so currently it IS only sphere-sphere.
+	UPROPERTY(meta = (Input))
+	FRigComponentKey OtherDynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+};
+
+//======================================================================================================================
+// Disables collision between a particle and another particle by removing each key from the other's
+// CollisionParticles list. Silent no-op for either side if the particle is missing or the key is
+// not present in its list.
+USTRUCT(meta = (DisplayName = "Disable Dynamics Collision With Particle", Varying))
+struct FRigUnit_HierarchyDisableDynamicsCollisionWithParticle : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Particle to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsParticleComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+
+	// The other particle to stop colliding with
 	UPROPERTY(meta = (Input))
 	FRigComponentKey OtherDynamicsParticleComponentKey = FRigComponentKey(
 		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
