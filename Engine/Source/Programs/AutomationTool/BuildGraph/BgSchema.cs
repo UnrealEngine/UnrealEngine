@@ -915,9 +915,9 @@ namespace AutomationTool
 			macroChoice.Items.Add(CreateSchemaElement("Node", ScriptSchemaStandardType.Node));
 
 			// Node scope
-			macroChoice.Items.Add(CreateDoElement(ScriptSchemaStandardType.MacroBody));
-			macroChoice.Items.Add(CreateSwitchElement(ScriptSchemaStandardType.MacroBody));
-			macroChoice.Items.Add(CreateForEachElement(ScriptSchemaStandardType.MacroBody));
+			macroChoice.Items.Add(CreateDoElement(ScriptSchemaStandardType.NodeBody));
+			macroChoice.Items.Add(CreateSwitchElement(ScriptSchemaStandardType.NodeBody));
+			macroChoice.Items.Add(CreateForEachElement(ScriptSchemaStandardType.NodeBody));
 			foreach (KeyValuePair<string, XmlSchemaComplexType> pair in taskNameToType.OrderBy(x => x.Key))
 			{
 				macroChoice.Items.Add(CreateSchemaElement(pair.Key, new XmlQualifiedName(pair.Value.Name, NamespaceUri)));
