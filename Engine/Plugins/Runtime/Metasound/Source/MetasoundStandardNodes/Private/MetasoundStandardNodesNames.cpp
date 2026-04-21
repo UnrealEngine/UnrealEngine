@@ -7,7 +7,7 @@ namespace Metasound
 {
 	namespace StandardNodes
 	{
-		const FLazyName Namespace = "UE";
-		const FLazyName AudioVariant = "Audio";
+		const FName Namespace = "UE";
+		const FName AudioVariant = "Audio";
 	}
 }
