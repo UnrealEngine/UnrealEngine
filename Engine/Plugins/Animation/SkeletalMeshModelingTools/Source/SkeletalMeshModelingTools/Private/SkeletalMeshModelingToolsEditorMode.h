@@ -46,6 +46,10 @@ namespace UE
 }
 
 class USkeletalMeshModelingToolsEditorMode;
+
+// Mode Notifier simply serves as middle man between tools and editing cache to help
+// record bone selection during tool <-> cache transitions, it does not start notifications
+// instead it simply forwards the notification
 class FSkeletalMeshModelingToolsEditorModeNotifier: public ISkeletalMeshNotifier
 {
 public:
@@ -243,8 +247,6 @@ private:
 	UPROPERTY(NonTransactional)
 	TObjectPtr<USkeletonModifier> SkeletonReader = nullptr;
 
-	TValueWatcher<int32> CacheChangeCountWatcher;
-	
 	struct FSkeletonTreeHostStateFactors
 	{
 		bool bEnableDynamicMeshSkeleton = false;
@@ -255,7 +257,6 @@ private:
 	
 	// Decides which skeleton tree widget to show to the user
 	TValueWatcher<FSkeletonTreeHostStateFactors> SkeletonTreeHostStateUpdater;
-	TValueWatcher<int32> CacheSkeletonChangeCountWatcher;
 
 	bool bIsUsingToolSkeletonWidget = false;
 	bool bActiveToolModifiesSkeleton = false;
@@ -283,6 +284,14 @@ private:
 
 	UPROPERTY(NonTransactional)
 	TObjectPtr<USkeletalMeshGeometrySelectionTransformTweaker> SelectionTransformTweaker;
+	
+	void FlushPendingEvents();
+	bool bPendingPreviewMeshDeformedEvent = false;
+
+	// Handlers for USkeletalMeshEditingCache events. Wired up in RecreateEditingCache
+	void HandleEditingCacheComponentChanged();
+	void HandleEditingCacheSkeletonChanged();
+	void HandleEditingCachePoseChanged();
 
 	bool bSuspendGeometrySelection = false;
 
