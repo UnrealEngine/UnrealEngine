@@ -298,7 +298,7 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 		case SF_RayHitGroup:
 		case SF_RayCallable:
 		{
-			FMetalRayShader* RayShader = new FMetalRayShader(Device, FRHICreateShaderDesc(Code), (EShaderFrequency)ShaderEntry.GetFrequency(), LazyLibraries[LibraryIndex]->Library);
+			FMetalRayShader* RayShader = new FMetalRayShader(Device, FRHICreateShaderDesc(Code), (EShaderFrequency)ShaderEntry.GetFrequency(), Library);
 			Shader = TRefCountPtr<FRHIShader>(RayShader);
 			break;
 		}
