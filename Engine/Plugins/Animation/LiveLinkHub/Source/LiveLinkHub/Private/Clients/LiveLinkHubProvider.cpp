@@ -23,7 +23,6 @@
 #include "Session/LiveLinkHubSession.h"
 #include "Session/LiveLinkHubSessionManager.h"
 #include "Settings/LiveLinkHubSettings.h"
-#include "Settings/LiveLinkHubTimingUtils.h"
 #include "TimerManager.h"
 
 
@@ -544,12 +543,12 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 	// Update the timecode provider when a client establishes connection.
 	if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsTimecodeSource)
 	{
-		SendTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), *UpdatedClient);
+		SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, *UpdatedClient);
 	}
 
 	if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsCustomTimeStepSource)
 	{
-		SendCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), *UpdatedClient);
+		SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, *UpdatedClient);
 	}
 }
 	
@@ -581,12 +580,12 @@ void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMess
 	{
 		if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsTimecodeSource)
 		{
-			SendTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), ClientId);
+			SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, ClientId);
 		}
 
 		if (GetDefault<ULiveLinkHubTimeAndSyncSettings>()->bUseLiveLinkHubAsCustomTimeStepSource)
 		{
-			SendCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), ClientId);
+			SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, ClientId);
 		}
 
 		OnClientEventDelegate.Broadcast(ClientId, EClientEventType::Modified);
@@ -1002,7 +1001,7 @@ void FLiveLinkHubProvider::SetClientEnabled(FLiveLinkHubClientId Client, bool bI
 			if (bInEnable)
 			{
 				// Enabling client, send it up to date timecode and custom time step settings.
-				SendTimecodeSettings(UE::LiveLinkHubTimingUtils::Private::GetTimecodeSettingsFromActiveProfile(), Client);
+				SendTimecodeSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings, Client);
 			}
 			else
 			{
@@ -1015,7 +1014,7 @@ void FLiveLinkHubProvider::SetClientEnabled(FLiveLinkHubClientId Client, bool bI
 		{
 			if (bInEnable)
 			{
-				SendCustomTimeStepSettings(UE::LiveLinkHubTimingUtils::Private::GetCustomTimeStepSettingsFromActiveProfile(), Client);
+				SendCustomTimeStepSettings(GetDefault<ULiveLinkHubTimeAndSyncSettings>()->CustomTimeStepSettings, Client);
 			}
 			else
 			{

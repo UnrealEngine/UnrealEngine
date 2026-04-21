@@ -29,8 +29,6 @@
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Profile/IMediaProfileManager.h"
-#include "Profile/MediaProfile.h"
 #include "Recording/LiveLinkHubPlaybackController.h"
 #include "Recording/LiveLinkHubRecordingController.h"
 #include "Recording/LiveLinkHubRecordingListController.h"
@@ -202,12 +200,17 @@ void FLiveLinkHub::InitializePostEngineInit()
 
 	PlaybackController->Start();
 
-	// Timecode and genlock are now applied via the active MediaProfile.
-	// Observe MediaProfile changes to re-broadcast settings to connected clients.
-	MediaProfileChangedHandle = IMediaProfileManager::Get().OnMediaProfileChanged().AddSP(this, &FLiveLinkHub::OnMediaProfileChanged);
+	const ULiveLinkHubTimeAndSyncSettings* TimeAndSyncSettings = GetDefault<ULiveLinkHubTimeAndSyncSettings>();
 
-	// Also observe property edits within the active MediaProfile (e.g. changing the timecode provider's subject name).
-	ObjectPropertyChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FLiveLinkHub::OnObjectPropertyChanged);
+	if (TimeAndSyncSettings->bUseLiveLinkHubAsTimecodeSource)
+	{
+		TimeAndSyncSettings->ApplyTimecodeProvider();
+	}
+
+	if (TimeAndSyncSettings->bUseLiveLinkHubAsCustomTimeStepSource)
+	{
+		TimeAndSyncSettings->ApplyCustomTimeStep();
+	}
 
 	ILiveLinkModule& LiveLinkModule = FModuleManager::Get().GetModuleChecked<ILiveLinkModule>("LiveLink");
 	LiveLinkModule.OnSubjectOutboundNameModified().AddSP(this, &FLiveLinkHub::OnSubjectOutboundNameModified);
@@ -258,17 +261,6 @@ void FLiveLinkHub::OnEnginePreExit()
 
 FLiveLinkHub::~FLiveLinkHub()
 {
-	if (MediaProfileChangedHandle.IsValid()
-		&& FModuleManager::Get().IsModuleLoaded(TEXT("MediaFrameworkUtilities")))
-	{
-		IMediaProfileManager::Get().OnMediaProfileChanged().Remove(MediaProfileChangedHandle);
-	}
-
-	if (ObjectPropertyChangedHandle.IsValid())
-	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(ObjectPropertyChangedHandle);
-	}
-
 	IModularFeatures::Get().UnregisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), CommandExecutor.Get());
 	CommandExecutor.Reset();
 
@@ -284,42 +276,6 @@ FLiveLinkHub::~FLiveLinkHub()
 	IModularFeatures::Get().UnregisterModularFeature(ILiveLinkClient::ModularFeatureName, LiveLinkHubClient.Get());
 
 	FCoreDelegates::OnPreExit.RemoveAll(this);
-}
-
-void FLiveLinkHub::OnMediaProfileChanged(UMediaProfile* PreviousProfile, UMediaProfile* NewProfile)
-{
-	// When the active MediaProfile changes, re-broadcast timecode/genlock settings to all connected clients.
-	if (const ULiveLinkHubTimeAndSyncSettings* Settings = GetDefault<ULiveLinkHubTimeAndSyncSettings>())
-	{
-		Settings->BroadcastCurrentSettings();
-	}
-}
-
-void FLiveLinkHub::OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent)
-{
-	if (!Object || PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified)
-	{
-		return;
-	}
-
-	const UMediaProfile* ActiveProfile = IMediaProfileManager::Get().GetCurrentMediaProfile();
-	if (!ActiveProfile)
-	{
-		return;
-	}
-
-	// Check if the changed object is the active MediaProfile itself, or one of its timecode/genlock subobjects.
-	const bool bIsActiveProfile = (Object == ActiveProfile);
-	const bool bIsTimecodeProvider = (ActiveProfile->GetTimecodeProvider() && Object == ActiveProfile->GetTimecodeProvider());
-	const bool bIsCustomTimeStep = (ActiveProfile->GetCustomTimeStep() && Object == ActiveProfile->GetCustomTimeStep());
-
-	if (bIsActiveProfile || bIsTimecodeProvider || bIsCustomTimeStep)
-	{
-		if (const ULiveLinkHubTimeAndSyncSettings* Settings = GetDefault<ULiveLinkHubTimeAndSyncSettings>())
-		{
-			Settings->BroadcastCurrentSettings();
-		}
-	}
 }
 
 bool FLiveLinkHub::IsInPlayback() const
